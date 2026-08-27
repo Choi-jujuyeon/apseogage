@@ -1,0 +1,11 @@
+# 컨테이너로 실행할 때. 의존 서비스는 Compose 네트워크의 서비스명으로 붙는다.
+
+# Phase 2 에서 채운다
+# spring:
+#   datasource:
+#     url: ${EDGE_DB_URL}          # postgres:5432
+#   data:
+#     redis:
+#       host: ${REDIS_HOST}        # redis
+#   kafka:
+#     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}   # kafka:9092
