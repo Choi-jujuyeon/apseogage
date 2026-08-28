@@ -50,7 +50,7 @@ Commit / MR
 | 문서 | 역할 |
 |---|---|
 | `docs/요구사항 정의서.md` (v1.1) | 기능·비기능 요구사항. `FR-*` / `NFR-*` / `BR-*` ID의 출처 |
-| `docs/LocalFlow_architecture_1차최종안.html` (v41) | 서비스 경계 · Kafka Topic · 네트워크 구조의 기준 |
+| `docs/아키텍쳐.html` (v41) | 서비스 경계 · Kafka Topic · 네트워크 구조의 기준 |
 | `docs/기획서.md` | 기획 배경 · 도메인 규칙 |
 
 > 아키텍처 문서 안의 **`LocalFlow`는 `앞서가게`의 이전 명칭**이다. 같은 서비스를 가리킨다.

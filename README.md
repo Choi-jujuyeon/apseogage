@@ -177,7 +177,7 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 | 문서 | 언제 보는가 |
 |---|---|
 | [`docs/요구사항 정의서.md`](docs/요구사항%20정의서.md) | FR/NFR/BR ID 를 찾을 때. **가장 상위 기준** |
-| [`docs/LocalFlow_architecture_1차최종안.html`](docs/) | 서비스·Topic·네트워크 경계 |
+| [`docs/아키텍쳐.html`](docs/) | 서비스·Topic·네트워크 경계 |
 | [`docs/기획서.md`](docs/기획서.md) | 도메인 배경 |
 | [`docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md`](docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md) | 왜 이렇게 세팅했는지. **패키지 구조는 §1-3** |
 | [`docs/APSEOGAGE_PROJECT_SETUP_CHECKLIST.md`](docs/APSEOGAGE_PROJECT_SETUP_CHECKLIST.md) | 어디까지 됐고 뭐가 남았는지 |

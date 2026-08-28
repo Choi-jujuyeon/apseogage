@@ -122,7 +122,7 @@ notification-service/db/migration/
 
 ### V1 에 들어 있는 것
 
-ERD(`docs/1차 초안 최종.sql`, 45개 테이블)를 4개 스키마로 배분한 결과입니다.
+ERD(`docs/ERD.sql`, 45개 테이블)를 4개 스키마로 배분한 결과입니다.
 
 - 컬럼은 전부 `TIMESTAMPTZ` (`TIMESTAMP` 는 타임존을 버립니다)
 - 금액 컬럼은 전부 `BIGINT` (원 단위 정수. `FLOAT`/`DOUBLE` 금지)
@@ -375,7 +375,7 @@ ALTER TABLE core.store
 V1 파일들은 **변환 스크립트가 만든 것**입니다.
 
 ```bash
-python infra/erd/convert_erd.py "docs/1차 초안 최종.sql"
+python infra/erd/convert_erd.py "docs/ERD.sql"
 ```
 
 새 ERD 버전이 나오면 이 스크립트를 다시 돌립니다. V1 을 손으로 고치면 **다음 ERD 버전에 재적용할 수 없습니다.**

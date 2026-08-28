@@ -5,7 +5,7 @@
 손으로 고치면 다음 버전에 재적용할 수 없다.
 
 사용:
-    python infra/erd/convert_erd.py "docs/1차 초안 최종.sql"
+    python infra/erd/convert_erd.py "docs/ERD.sql"
 
 산출:
     infra/erd/out/V1__init_core.sql

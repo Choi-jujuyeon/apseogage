@@ -42,7 +42,7 @@
 ## 남은 확인
 
 - [ ] EC2 인스턴스 사양 확보: **최소 8GB RAM** (JVM 5개 = Edge·Financial·Scenario·Notification·Kafka)
-- [ ] 아키텍처 기준 문서 확인: `docs/LocalFlow_architecture_1차최종안.html` (v41)
+- [ ] 아키텍처 기준 문서 확인: `docs/아키텍쳐.html` (v41)
       ※ 문서 내 **`LocalFlow`는 `앞서가게`의 이전 명칭**이다. 같은 서비스를 가리킨다.
 - [ ] Jenkins 에이전트 Java 21 · Node 24 — **Phase 6에서 처리** (현재 Jenkins 미구축)
 
@@ -64,7 +64,7 @@
 - [x] **서비스 간 공유 모듈 금지** — `common-domain`·`common-entity` 만들지 않는다. `common/`은 서비스 내부만
 - [x] Spring Batch 메타 테이블 위치 — **`batch` 전용 스키마** (소유 `financial_app`)
       ※ `financial` 에 섞으면 도메인 테이블과 프레임워크 테이블이 한 Flyway 이력에 들어간다
-      ※ ERD 초안(`docs/1차 초안 수정본.sql`)은 **43개 테이블**이다. 파일 앞 BOM 때문에 `^CREATE TABLE` 로 세면 42개로 나온다
+      ※ ERD 초안(`docs/ERD.sql`)은 **43개 테이블**이다. 파일 앞 BOM 때문에 `^CREATE TABLE` 로 세면 42개로 나온다
 
 ---
 
