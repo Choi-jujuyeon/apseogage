@@ -1,70 +1,94 @@
-## Overview
+## 작업 개요
 
-> What was implemented or changed in this Merge Request?
-
-## Jira Issue
-
-- Jira Key:
-- Jira Link:
-
-## Requirements
-
-> Which FR / NFR / BR does this implement?
+> 이 Merge Request에서 구현하거나 변경한 내용을 작성해주세요.
 
 -
 
-## Changes
+## Jira 이슈
 
-### Change Type
+- Jira 키:
+- Jira 링크:
 
-- [ ] New feature
-- [ ] Bug fix
-- [ ] Refactoring
-- [ ] Test addition or update
-- [ ] Documentation update
-- [ ] Environment or build configuration
-- [ ] Breaking change
-- [ ] Other
+## 관련 요구사항
 
-## Implementation Details
+> 이 MR에서 구현한 FR / NFR / BR ID와 인수조건을 작성해주세요.
+
+-
+
+## 변경 영역
+
+- [ ] Frontend (FE)
+- [ ] Edge (EDGE)
+- [ ] Financial (FINANCIAL)
+- [ ] Scenario (SCENARIO)
+- [ ] Notification (NOTIFICATION)
+- [ ] AI
+- [ ] Infra
+- [ ] Common / Docs
+
+## 변경 유형
+
+- [ ] 새로운 기능
+- [ ] 버그 수정
+- [ ] 리팩터링
+- [ ] 테스트 추가·수정
+- [ ] 문서 작성·수정
+- [ ] 빌드·환경 설정
+- [ ] CI/CD
+- [ ] Breaking Change
+- [ ] 기타
+
+## 구현 상세
+
+> 리뷰어가 변경 목적과 구현 방식을 이해할 수 있도록 주요 내용을 작성해주세요.
 
 -
 -
 -
 
-## DB Change
+## DB 변경
 
-> Write `None` when this section is not applicable.
+> 해당하지 않으면 `없음`으로 작성해주세요.
 
-- Service:
-- Migration file:
-- Schema:
-- Requires `down -v`: No
+- 서비스:
+- 마이그레이션 파일:
+- 스키마:
+- `down -v` 필요 여부: 아니요
 
-## Event / API Change
+## 이벤트 / API 변경
 
-> Write `None` when this section is not applicable.
+> 해당하지 않으면 `없음`으로 작성해주세요.
 
-- Topic or Endpoint:
-- schemaVersion changed:
-- ENGINE_VERSION changed:
-- Consumer deployed first:
+- Topic 또는 Endpoint:
+- `schemaVersion` 변경 여부:
+- `ENGINE_VERSION` 변경 여부:
+- Consumer 선배포 여부:
 
-## Test Results
+## 검증 결과
 
-- [ ] `./gradlew test` passes (including ArchUnit rules).
-- [ ] Verified that the feature works correctly in the local environment.
-- [ ] Verified the primary success scenarios.
-- [ ] Verified failure and exception scenarios.
-- [ ] Verified that existing features have no regression issues.
+> 실제로 실행하고 확인한 항목만 선택해주세요.
 
-### Test Steps
+- [ ] 관련 서비스 테스트를 통과했습니다. (`./gradlew test` 및 ArchUnit 규칙 포함)
+- [ ] 로컬 환경에서 기능이 정상적으로 동작하는지 확인했습니다.
+- [ ] 주요 성공 시나리오를 확인했습니다.
+- [ ] 실패·예외 시나리오를 확인했습니다.
+- [ ] 기존 기능에 회귀 문제가 없는지 확인했습니다.
+- [ ] 실행하지 못한 검증을 아래 Notes에 작성했습니다.
+
+### 실행한 검증
+
+```text
+명령:
+결과:
+```
+
+### 테스트 절차
 
 1.
 2.
 3.
 
-## Related Merge Requests
+## 관련 Merge Request
 
 - EDGE:
 - FINANCIAL:
@@ -74,37 +98,52 @@
 - FE:
 - INFRA:
 
-## Checklist
+## 체크리스트
 
-- [ ] Is the target branch `Develop`?
-- [ ] Does the branch name include the Jira key at the end?
-- [ ] Does each commit message include the same Jira key at the beginning?
-- [ ] Does the MR title include the same Jira key and part at the beginning?
-- [ ] Are the branch name, commit messages, and MR title written in English?
-- [ ] Does `./gradlew test` pass?
-- [ ] Are unnecessary files excluded?
-- [ ] Are API keys, passwords, and account numbers excluded from the source code?
-- [ ] Does the code stay within its own service and schema?
-- [ ] Are all monetary values integer won (BIGINT / long)?
-- [ ] Was the API specification updated when the API changed?
-- [ ] Was `docs/event-contract.md` updated when the event changed?
-- [ ] Was `ENGINE_VERSION` bumped when the calculation changed?
-- [ ] Is the impact of the breaking change documented?
-- [ ] Are related MRs from other services ready?
-- [ ] Are the Jira acceptance criteria satisfied?
+- [ ] Target branch가 `Develop`인지 확인했습니다.
+- [ ] 브랜치명 마지막에 Jira 키를 포함했습니다.
+- [ ] 각 커밋 메시지 앞에 동일한 Jira 키를 포함했습니다.
+- [ ] MR 제목 앞에 동일한 Jira 키와 Part를 포함했습니다.
+- [ ] 브랜치의 Type·Part·작업 설명을 영문 소문자 kebab-case로 작성했습니다.
+- [ ] 관련 빌드와 테스트를 실행했습니다.
+- [ ] 불필요한 파일을 제외하고 셀프 리뷰를 완료했습니다.
+- [ ] API Key, 비밀번호, Token, 계좌번호 등 민감 정보를 제외했습니다.
+- [ ] 코드 변경이 담당 서비스와 스키마의 경계를 벗어나지 않는지 확인했습니다.
+- [ ] 모든 금액을 정수 원 단위(`BIGINT` / `long`)로 처리했습니다.
+- [ ] 환경변수 변경 시 `.env.example`과 관련 문서를 수정했습니다.
+- [ ] API 변경 시 API 명세를 수정했습니다.
+- [ ] DB 변경 시 ERD와 관련 문서를 수정했습니다.
+- [ ] 이벤트 변경 시 `docs/event-contract.md`를 수정했습니다.
+- [ ] 계산 규칙 변경 시 `ENGINE_VERSION`을 올렸습니다.
+- [ ] Breaking Change의 영향과 적용 방법을 작성했습니다.
+- [ ] 다른 서비스의 관련 MR이 준비됐는지 확인했습니다.
+- [ ] Jira 인수조건을 충족했습니다.
+- [ ] 본인을 제외한 Reviewer를 최소 1명 지정했습니다.
 
 ## Breaking Change
 
-> Write `None` when this section is not applicable.
+> 해당하지 않으면 `없음`으로 작성해주세요.
 
-- Change:
-- Impact:
-- Migration or application steps:
+- 변경 내용:
+- 영향 범위:
+- 적용 또는 마이그레이션 방법:
 
-## Screenshots
+## 스크린샷
 
-> Attach screenshots when the UI has changed.
+> UI가 변경된 경우 Before / After 이미지를 첨부해주세요.
+
+| Before | After |
+| --- | --- |
+|  |  |
+
+## 리뷰 요청 사항
+
+> 집중적으로 확인받고 싶은 부분을 작성해주세요.
+
+-
 
 ## Notes
 
-> Add any information reviewers should know.
+> 알려진 제한, 실행하지 못한 테스트, 후속 작업 등 리뷰어가 알아야 할 내용을 작성해주세요.
+
+-
