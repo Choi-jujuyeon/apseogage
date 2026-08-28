@@ -72,6 +72,13 @@ docker compose -f docker-compose.local.yml ps    # 4개 모두 healthy 확인
 docker exec -i apseogage-kafka bash < infra/kafka/create-topics.sh
 ```
 
+Windows PowerShell 은 파이프에 BOM 을 붙여 shebang 이 깨진다. 이렇게 한다.
+
+```powershell
+docker cp infra\kafka\create-topics.sh apseogage-kafka:/tmp/create-topics.sh
+docker exec apseogage-kafka bash /tmp/create-topics.sh
+```
+
 멱등하다. 여러 번 돌려도 된다.
 
 ### 4. 앱 실행

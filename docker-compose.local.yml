@@ -51,7 +51,9 @@ services:
       SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 .env 에 필요합니다}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 .env 에 필요합니다}
     ports:
-      - "5432:5432"          # 로컬 전용 — IDE 에서 붙기 위해
+      # 호스트 포트는 .env 로 바꿀 수 있다. 이미 로컬에 PostgreSQL 이 떠 있으면 충돌한다.
+      # 컨테이너 내부 포트(뒤쪽)는 바꾸지 않는다 — 서비스 간 통신이 그 값을 쓴다.
+      - "${POSTGRES_PORT:-5432}:5432"          # 로컬 전용 — IDE 에서 붙기 위해
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -72,7 +74,7 @@ services:
     environment:
       TZ: Asia/Seoul
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -113,7 +115,7 @@ services:
       # 기본 1GB 는 MVP 에 과하다
       KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
     ports:
-      - "9092:29092"         # 호스트 9092 → 컨테이너 PLAINTEXT_HOST
+      - "${KAFKA_PORT:-9092}:29092"         # 호스트 9092 → 컨테이너 PLAINTEXT_HOST
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
@@ -135,8 +137,8 @@ services:
       MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-minioadmin}
       MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
     ports:
-      - "9000:9000"          # API
-      - "9001:9001"          # Console
+      - "${MINIO_PORT:-9000}:9000"          # API
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"          # Console
     volumes:
       - minio-data:/data
     healthcheck:
