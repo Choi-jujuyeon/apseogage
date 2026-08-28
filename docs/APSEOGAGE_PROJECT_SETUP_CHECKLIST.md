@@ -44,7 +44,8 @@
 - [ ] EC2 인스턴스 사양 확보: **최소 8GB RAM** (JVM 5개 = Edge·Financial·Scenario·Notification·Kafka)
 - [ ] 아키텍처 기준 문서 확인: `docs/아키텍쳐.html` (v41)
       ※ 문서 내 **`LocalFlow`는 `앞서가게`의 이전 명칭**이다. 같은 서비스를 가리킨다.
-- [ ] Jenkins 에이전트 Java 21 · Node 24 — **Phase 6에서 처리** (현재 Jenkins 미구축)
+- [ ] Jenkins 에이전트 Java 21 · Node 24 — **Phase 7(CD)에서 처리** (현재 Jenkins 미구축)
+      ※ CI 는 GitLab CI 가 컨테이너 이미지로 처리한다 (`eclipse-temurin:21-jdk`, `node:24-alpine`)
 
 ## 확정된 결정 (변경하려면 팀 합의 필요)
 
@@ -651,15 +652,19 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 
 ---
 
-# 6. Jenkins / Registry / CI
+# 6. Registry / CI / CD 준비
 
-## Registry
+> **CI(검증)와 CD(배포)를 분리해서 진행한다.**
+> CI 는 GitLab CI (`.gitlab-ci.yml`) 로 완료. 배포·Registry 는 Phase 7 에서 Jenkins 로 한다.
+> 사용법은 `docs/environment/CI-가이드.md`.
+
+## Registry — Phase 7 (CD)
 - [ ] GitLab Container Registry
 - [ ] Service별 이미지명
 - [ ] Commit SHA Tag
 - [ ] `latest` 단독 의존 금지
 
-## Jenkins
+## Jenkins — Phase 7 (CD). CI 는 GitLab CI 로 대체
 - [ ] Jenkins LTS
 - [ ] Jenkins Volume
 - [ ] **에이전트에 Java 21 (Temurin)** — 로컬과 동일 버전
@@ -669,43 +674,58 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [ ] 운영 Secret Credential
 - [ ] Secret 로그 노출 차단
 
-## CI
-- [ ] Checkout
-- [ ] Compile
-- [ ] Unit Test
-- [ ] Integration Test
-- [ ] AI Test
-- [ ] **Frontend — 4스텝으로 분리**
-  - [ ] `npm ci`
-  - [ ] `npx tsc --noEmit` ← **필수.** `vite build`는 타입 에러를 무시하고 성공한다
-  - [ ] `npx eslint .`
-  - [ ] `npx vitest run`
-  - [ ] `npm run build`
+## CI — `.gitlab-ci.yml`
+- [x] Checkout — GitLab CI 기본 동작
+- [x] Compile — `./gradlew test` 가 컴파일을 포함한다
+- [x] Unit Test — Docker 불필요 81개
+- [x] Integration Test — Testcontainers 78개 (`docker:28-dind`)
+- [x] AI Test — `uv sync --frozen` → `uv run pytest`
+- [x] **Frontend — 4스텝으로 분리**
+  - [x] `npm ci`
+  - [x] `npm run typecheck` (`tsc -b`) ← **필수.** `vite build`는 타입 에러를 무시하고 성공한다
+  - [x] `npm run lint` — eslint 가 아니라 **oxlint** 를 쓴다
+  - [x] `npm test` (`vitest run`)
+  - [x] `npm run build`
 - [ ] **API 계약 드리프트 검사** — `openapi-typescript` 재생성 후 `git diff --exit-code`
-- [ ] Jenkins npm 캐시 설정
-- [ ] Docker Build
-- [ ] Compose Config Validation
-- [ ] 실패 시 Pipeline 즉시 중단
+      ※ CI 에서 edge-api 를 기동해 `/v3/api-docs` 를 뽑을 수 있게 된 뒤. springdoc 은 이미 있다
+- [x] npm 캐시 설정 — GitLab `cache:` (`npm_config_cache`, `UV_CACHE_DIR`, `GRADLE_USER_HOME`)
+      ※ Gradle 은 `.gradle/caches/modules-2` 만 캐시한다. `.gradle/caches` 통째로 캐시하면
+        build-cache 까지 잡혀 테스트가 `FROM-CACHE` 로 **실행되지 않고** 통과 처리된다
+- [ ] Docker Build — Phase 7 (CD)
+- [x] Compose Config Validation — local / prod 양쪽. `.env.example` 최신 여부까지 검사한다
+- [x] 실패 시 Pipeline 실패 처리 — 검증: 테스트를 일부러 깨뜨려 `gradle exit=1` 확인
+      ※ 4개 job 은 병렬이라 하나가 실패해도 나머지는 끝까지 돈다. "어디까지 깨졌는지"를 한 번에 보기 위함이다.
+        배포 단계가 생기는 Phase 7 에서는 test 스테이지 실패 시 배포 스테이지로 넘어가지 않는다
 
 ## CI — 계산 정확성 게이트 (이 프로젝트 필수)
-- [ ] **결정론 테스트** — 동일 엔진 버전 + 동일 입력 2회 실행 → 원 단위까지 동일 (NFR-001, FR-SIM-002)
+- [x] **결정론 테스트** — 동일 엔진 버전 + 동일 입력 2회 실행 → 원 단위까지 동일 (NFR-001, FR-SIM-002)
+      ※ `SimulationEngineTest` 17개가 CI 에서 매번 실행된다
 - [ ] **골든 데이터셋 테스트** — 수작업 정답과 원 단위 일치 (NFR-002, FR-BT-003)
-      ※ 골든 데이터셋은 저장소에서 버전 관리한다 (FR-BT-001). `.gitignore`에 걸리지 않는지 확인
-- [ ] **멱등성 테스트** — 동일 요청·파일·이벤트 2회 → 건수·합계 불변 (NFR-003)
+      ※ 데이터셋 미확정. 저장소에서 버전 관리한다 (FR-BT-001). `.gitignore`에 걸리지 않는지 확인
+- [x] **멱등성 테스트** — 동일 요청·파일·이벤트 2회 → 건수·합계 불변 (NFR-003)
+      ※ `IdempotencyTest` — Consumer 멱등성. 파일 Import 멱등성은 해당 기능 구현 시 추가
 - [ ] **AI ↔ Engine 교차검증** — AI 설명의 금액·날짜가 Engine 결과와 일치 (NFR-005)
-- [ ] 위 항목 실패 시 배포 중단
+      ※ AI 설명 생성 경로 구현 후
+- [ ] 위 항목 실패 시 배포 중단 — 배포 파이프라인이 생기는 Phase 7 에서
 
 ## Testcontainers
-- [ ] PostgreSQL
-- [ ] Kafka
-- [ ] Redis
+- [x] PostgreSQL
+- [x] Kafka
+- [ ] Redis — Redis 를 쓰는 테스트가 아직 없다. 해당 기능 구현 시
 
 ## 검증
-- [ ] MR/Develop Push 시 CI
-- [ ] 실패 Test → Pipeline 실패
-- [ ] Image Build
-- [ ] Registry Push
+- [x] MR/Develop Push 시 CI — `workflow:rules` (MR + Develop + 기본 브랜치)
+- [x] 실패 Test → Pipeline 실패 — 로컬에서 `gradle exit=1` 확인. **GitLab 에서는 첫 MR 로 재확인 필요**
+- [ ] Image Build — Phase 7 (CD)
+- [ ] Registry Push — Phase 7 (CD)
 - [ ] REVIEW 완료
+
+## 남은 팀 설정 (GitLab 웹에서)
+- [ ] Runner 확인 — Settings → CI/CD → Runners
+- [ ] 기본 브랜치를 `Develop` 로 변경 (현재 `docs/team-work-summary`)
+- [ ] Protected Branch: `Develop` — Force push 금지, MR 필수
+- [ ] **Pipelines must succeed** 활성화 → CI 실패 시 머지 버튼 비활성
+      ※ 파이프라인이 안정적으로 초록불이 되는 것을 확인한 뒤에 켠다
 
 ---
 
@@ -838,7 +858,8 @@ Infra           Docker Compose v2 (EC2 최소 8GB)
 Object Storage  AWS S3 (운영) / MinIO (로컬)
 Reverse Proxy   Nginx
 Cloud           AWS EC2 + S3
-CI/CD           Jenkins LTS + GitLab Container Registry
+CI (검증)       GitLab CI (.gitlab-ci.yml)
+CD (배포)       Jenkins LTS + GitLab Container Registry
 Testing         JUnit + Testcontainers / Vitest + Testing Library
 Timezone        Asia/Seoul (전 구간)
 ```

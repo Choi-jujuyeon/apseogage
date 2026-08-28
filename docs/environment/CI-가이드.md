@@ -1,0 +1,191 @@
+# CI 가이드
+
+> **MR 에 빨간 X 가 떴을 때 뭘 보면 되는지**를 정리한 문서입니다.
+> 파이프라인 정의는 저장소 루트의 `.gitlab-ci.yml` 하나입니다.
+
+---
+
+## CI 가 하는 일
+
+MR 을 올리거나 `Develop` 에 push 하면, GitLab 이 우리 코드를 받아서 **테스트를 대신 돌려봅니다.**
+
+왜 필요하냐면 — 사람은 "내가 고친 부분"만 확인합니다. 내가 고친 코드가 **남의 코드를 깼는지**는
+전체 테스트를 돌려보기 전엔 모릅니다. 그런데 매번 전체를 돌리는 사람은 없습니다.
+
+그래서 기계에게 시킵니다. 그게 CI 입니다.
+
+요구사항 문서의 `NFR-026` 은 이렇게 쓰여 있습니다.
+
+| ID | 항목 | 검증 방법 |
+|---|---|---|
+| NFR-026 | 핵심 계산·제약·AI Schema 에 자동 테스트가 있어야 한다 | **CI 통과** |
+
+즉 CI 는 "있으면 좋은 것"이 아니라 요구사항의 **합격 기준 그 자체**입니다.
+
+---
+
+## 지금 CI 가 검사하는 것
+
+파이프라인에는 job 이 4개 있고, **서로 독립이라 동시에** 돕니다.
+하나가 실패해도 나머지는 끝까지 돌기 때문에 "프론트만 깨진 건지, 전부 깨진 건지"를 한 번에 알 수 있습니다.
+
+| job | 검사 내용 | 개수 |
+|---|---|---|
+| **backend** | `./gradlew test` — 단위 + 통합 테스트 | 159개 |
+| **frontend** | `npm ci` → 타입검사 → 린트 → 테스트 → 빌드 | 21개 |
+| **ai** | `uv sync --frozen` → `pytest` | 2개 |
+| **compose** | `docker compose config` — local / prod 양쪽 | 2개 파일 |
+
+### backend 안에는 이런 것들이 들어 있습니다
+
+| 종류 | 뭘 막는가 |
+|---|---|
+| ArchUnit 규칙 | Scenario 가 Financial 스키마를 직접 조회하는 것 같은 **아키텍처 경계 위반** |
+| 공통 에러 응답 | 컨트롤러마다 다른 형식으로 오류를 내는 것 (API 공통규약 §8.1) |
+| 엔진 결정론 | 같은 입력인데 결과가 달라지는 것 (`NFR-001`) |
+| 멱등성 | 같은 이벤트를 두 번 처리해서 금액이 두 배가 되는 것 (`NFR-003`) |
+| Flyway 마이그레이션 | 마이그레이션 SQL 이 실제로 안 도는 것 |
+
+---
+
+## 언제 도는가
+
+```
+MR 을 열었을 때 / MR 브랜치에 push 했을 때   →  돈다
+Develop 에 push                              →  돈다
+개인 브랜치에 그냥 push (MR 없이)            →  안 돈다
+```
+
+개인 브랜치에서 안 도는 건 의도한 것입니다. Runner 자원이 넉넉하지 않기 때문입니다.
+**MR 을 열면 그때부터 push 마다 돕니다.**
+
+---
+
+## 빨간 X 가 떴을 때
+
+### 1. 어떤 job 이 실패했는지 먼저 봅니다
+
+MR 화면 하단에 job 이름이 뜹니다. 이름만 봐도 범위가 좁혀집니다.
+
+### 2. backend 라면 — 로그를 먼저 뒤지지 마세요
+
+MR 화면에 **실패한 테스트 이름이 직접 표시됩니다.** (`Tests` 탭)
+JUnit 리포트를 아티팩트로 올려두기 때문입니다.
+
+로컬에서 그 테스트만 다시 돌려봅니다.
+
+```bash
+./gradlew :scenario-service:test --tests '*MoneyTest'
+```
+
+### 3. frontend 라면 — 어느 스텝인지 봅니다
+
+| 실패 스텝 | 의미 |
+|---|---|
+| `npm ci` | `package-lock.json` 이 `package.json` 과 안 맞습니다. `npm install` 후 lock 파일도 커밋했는지 확인 |
+| `npm run typecheck` | **타입 에러입니다.** `vite build` 는 타입 에러를 무시하고 성공하기 때문에 이 스텝을 따로 둡니다 |
+| `npm run lint` | oxlint 규칙 위반 |
+| `npm test` | vitest 실패 |
+| `npm run build` | 번들 단계 실패 (여기까지 왔다면 타입은 통과한 것) |
+
+### 4. ai 라면
+
+`uv sync --frozen` 실패는 대개 **`pyproject.toml` 을 고치고 `uv.lock` 을 같이 커밋하지 않은 경우**입니다.
+로컬에서 `uv lock` 후 두 파일을 같이 커밋합니다.
+
+### 5. compose 라면 — 십중팔구 `.env.example`
+
+이 job 의 진짜 목적은 YAML 문법 검사가 아니라 **`.env.example` 이 최신인지** 확인하는 것입니다.
+
+`docker-compose.*.yml` 에 새 환경변수를 추가했는데 `.env.example` 에 안 적으면 여기서 실패합니다.
+그대로 두면 팀원은 clone 하고 기동할 때가 되어서야 그 사실을 알게 됩니다.
+
+**compose 에 환경변수를 추가했으면 `.env.example` 에도 반드시 같은 키를 추가하세요.**
+
+로컬에서 CI 와 똑같이 재현하는 법:
+
+```bash
+cp .env.example .env.ci
+sed -i 's/^\([A-Z_][A-Z0-9_]*\)=$/\1=ci-placeholder/' .env.ci
+docker compose --env-file .env.ci -f docker-compose.local.yml config -q
+docker compose --env-file .env.ci -f docker-compose.prod.yml config -q
+```
+
+(`.env.ci` 는 `.gitignore` 의 `.env.*` 규칙에 걸려 커밋되지 않습니다)
+
+---
+
+## 올리기 전에 로컬에서 미리 돌리기
+
+CI 를 기다리는 것보다 빠릅니다. CI 와 **같은 명령**입니다.
+
+```bash
+# backend  (약 50초)
+./gradlew test
+
+# frontend
+cd frontend && npm ci && npm run typecheck && npm run lint && npm test && npm run build
+
+# ai
+cd ai/ai-service && uv sync --frozen && uv run pytest
+```
+
+backend 통합 테스트는 Testcontainers 가 PostgreSQL / Kafka 컨테이너를 띄우므로
+**Docker Desktop 이 켜져 있어야** 합니다.
+
+---
+
+## 실패한 CI 를 통과시키는 방법
+
+**테스트를 고치지 말고 코드를 고칩니다.**
+
+특히 계산 결과가 안 맞아서 실패했을 때, 기대값을 실제값으로 바꿔서 통과시키면 안 됩니다.
+그 테스트들은 `NFR-001`(결정론) · `NFR-002`(골든 데이터셋) · `NFR-003`(멱등성)을 지키려고 있는 것이고,
+**금액이 조용히 틀어지는 것을 막는 마지막 방어선**입니다.
+
+값을 바꿔야 할 정당한 이유가 있다면 MR 설명에 그 이유를 적습니다.
+
+---
+
+## 아직 안 하는 것
+
+| 항목 | 언제 |
+|---|---|
+| 이미지 빌드 · Registry Push · 배포 | Phase 7 (CD) |
+| 골든 데이터셋 테스트 (`NFR-002`) | 데이터셋 확정 후 |
+| AI ↔ Engine 교차검증 (`NFR-005`) | AI 설명 생성 경로 구현 후 |
+| API 계약 드리프트 검사 | CI 에서 edge-api 를 띄워 `/v3/api-docs` 를 뽑을 수 있게 된 후 |
+| CI 실패 시 **머지 차단** | 파이프라인이 안정적으로 초록불이 되는 것을 확인한 뒤 |
+
+**커버리지 게이트는 넣지 않습니다.** 요구사항에 없고, 스켈레톤 단계의 커버리지 임계값은
+의미 없는 숫자 맞추기를 유발합니다.
+
+---
+
+## Runner 관련 (관리자용)
+
+### backend job 은 Docker 가 필요합니다
+
+Testcontainers 가 PostgreSQL / Kafka 컨테이너를 띄우기 때문에,
+GitLab Runner 안에서 Docker 를 쓸 수 있어야 합니다 (`docker:28-dind` 서비스).
+
+**dind 는 Runner 가 `privileged = true` 여야 동작합니다.**
+
+### backend job 만 실패하고 로그에 Docker 연결 오류가 뜬다면
+
+Runner 가 privileged 가 아니거나 dind 를 못 씁니다. 선택지는 둘입니다.
+
+1. 팀 EC2 에 Runner 를 직접 등록한다 (`docker` executor + `privileged = true`)
+2. backend job 을 **Docker 가 필요 없는 테스트만** 돌도록 축소한다
+
+2번으로 축소해도 CI 는 여전히 의미가 있습니다.
+ArchUnit 아키텍처 규칙, 공통 에러 응답 규약, 엔진 결정론 테스트는 전부 Docker 없이 돕니다.
+즉 **경계 위반과 계산 회귀는 Runner 가 빈약해도 잡힙니다.**
+
+### 캐시
+
+`.gradle/caches/modules-2` (의존성 jar) 와 `.gradle/wrapper` 만 캐시합니다.
+
+`.gradle/caches` 를 통째로 캐시하면 Gradle **build-cache** 까지 잡혀서
+테스트가 `FROM-CACHE` 로 **실행되지 않고 통과 처리**됩니다.
+CI 의 목적은 테스트를 실제로 돌리는 것이므로 그러면 안 됩니다.
