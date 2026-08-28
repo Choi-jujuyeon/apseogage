@@ -44,6 +44,10 @@ subprojects {
 		implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 		runtimeOnly 'org.postgresql:postgresql'
 
+		// ULID — API 공개 식별자 (API 공통규약 §5).
+		// UUID 대신 쓰는 이유: 26자로 짧고 생성 시각 순으로 정렬된다.
+		implementation 'com.github.f4b6a3:ulid-creator:5.2.4'
+
 		// Redis — idempotency key -> jobId 매핑, Dedup/Cooldown (OQ-004).
 		implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 
