@@ -1,0 +1,156 @@
+# ============================================================
+# 앞서가게 — CI 파이프라인 (검증 전용)
+#
+# 이 파이프라인이 하는 일은 하나다. **머지하기 전에 깨진 코드를 걸러낸다.**
+# 요구사항 NFR-026("핵심 계산·제약·AI Schema에 자동 테스트가 있어야 한다")의
+# 검증 방법이 "CI 통과"이므로, 이건 편의 기능이 아니라 수용 기준 그 자체다.
+#
+# 하지 않는 것: 이미지 빌드 / Registry Push / 배포 / Health Check.
+# 전부 Phase 7(CD)이다. 여기에 배포를 섞으면 "테스트를 건너뛰는 배포 경로"가 생긴다.
+#
+# 4개 job 은 서로 독립이라 병렬로 돈다. 하나가 실패해도 나머지는 끝까지 돌기 때문에
+# "프론트만 깨졌는지, 전부 깨졌는지"를 한 번에 알 수 있다.
+# ============================================================
+
+stages:
+  - test
+
+variables:
+  TZ: Asia/Seoul
+
+# 파이프라인을 언제 돌릴지.
+# MR 과 Develop / 기본 브랜치에서만 돈다. 그 외 브랜치 push 는 돌지 않는다.
+#
+# 이렇게 하지 않으면 MR 이 열린 브랜치에 push 할 때마다
+# "브랜치 파이프라인"과 "MR 파이프라인"이 **둘 다** 생성돼 Runner 를 두 배로 쓴다.
+# 개인 브랜치에서도 돌리고 싶으면 마지막에 `- if: $CI_COMMIT_BRANCH` 를 추가한다.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "Develop"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - when: never
+
+# ────────────────────────────────────────────────────────────
+# Backend — 단위 + 통합 테스트
+#
+# Testcontainers 가 PostgreSQL / Kafka 컨테이너를 띄우므로 Docker 가 필요하다.
+# GitLab Runner 안에서 Docker 를 쓰려면 dind(Docker-in-Docker) 서비스를 붙인다.
+#
+# ⚠ dind 는 Runner 가 privileged 모드여야 동작한다.
+#    Runner 가 privileged 가 아니면 이 job 만 실패한다 → docs/environment/CI-가이드.md 참고
+# ────────────────────────────────────────────────────────────
+backend:
+  stage: test
+  image: eclipse-temurin:21-jdk
+  interruptible: true
+  timeout: 30m
+  services:
+    - name: docker:28-dind
+      alias: docker
+  variables:
+    # Gradle 캐시를 프로젝트 안에 둬야 GitLab cache 가 잡을 수 있다.
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+    # CI 는 한 번 돌고 컨테이너가 사라진다. daemon 을 띄울 이유가 없다.
+    GRADLE_OPTS: "-Dorg.gradle.daemon=false"
+    DOCKER_HOST: "tcp://docker:2375"
+    DOCKER_TLS_CERTDIR: ""
+    # Testcontainers 는 컨테이너를 "localhost" 로 접속하려 한다.
+    # dind 환경에서 Docker 데몬은 별도 호스트(docker)에 있으므로 알려줘야 한다.
+    TESTCONTAINERS_HOST_OVERRIDE: "docker"
+    # Ryuk 은 테스트가 죽었을 때 남은 컨테이너를 청소하는 감시자다.
+    # CI 는 job 이 끝나면 dind 째로 사라지므로 청소할 대상이 없다.
+    TESTCONTAINERS_RYUK_DISABLED: "true"
+  cache:
+    key: "gradle-$CI_COMMIT_REF_SLUG"
+    paths:
+      # 의존성 jar 와 Gradle 배포판만 캐시한다.
+      # .gradle/caches 를 통째로 캐시하면 build-cache 까지 잡혀서
+      # 테스트가 FROM-CACHE 로 **실행되지 않고** 통과 처리된다.
+      # CI 의 목적은 테스트를 실제로 돌리는 것이므로 그러면 안 된다.
+      - .gradle/caches/modules-2
+      - .gradle/wrapper
+  script:
+    - ./gradlew test
+  artifacts:
+    # 실패했을 때야말로 리포트가 필요하다. always 가 아니면 성공한 빌드만 리포트가 남는다.
+    when: always
+    expire_in: 1 week
+    reports:
+      # MR 화면에 "어떤 테스트가 실패했는지"가 직접 표시된다.
+      junit: "**/build/test-results/test/TEST-*.xml"
+
+# ────────────────────────────────────────────────────────────
+# Frontend
+#
+# 4스텝으로 나누는 이유: `vite build` 는 esbuild 를 쓰기 때문에
+# **타입 에러를 무시하고 빌드에 성공한다.** typecheck 를 따로 두지 않으면
+# TypeScript 를 쓰는 의미가 절반 사라진다.
+# (현재 build 스크립트가 `tsc -b && vite build` 라 이중으로 막혀 있지만,
+#  분리해 두면 실패 원인이 "타입"인지 "번들"인지 로그에서 바로 보인다)
+# ────────────────────────────────────────────────────────────
+frontend:
+  stage: test
+  image: node:24-alpine
+  interruptible: true
+  timeout: 15m
+  variables:
+    npm_config_cache: "$CI_PROJECT_DIR/.npm"
+  cache:
+    key: "npm-$CI_COMMIT_REF_SLUG"
+    paths:
+      - .npm
+  script:
+    - cd frontend
+    # ci 는 install 과 달리 package-lock.json 을 그대로 따른다. 재현 가능한 설치.
+    - npm ci --prefer-offline --no-audit --fund=false
+    - npm run typecheck
+    - npm run lint
+    - npm test
+    - npm run build
+
+# ────────────────────────────────────────────────────────────
+# AI Service
+#
+# uv 버전은 Dockerfile(ai/ai-service/Dockerfile)과 같은 0.12.6 으로 고정한다.
+# CI 와 운영 이미지가 다른 해석기를 쓰면 "CI 는 통과했는데 배포하면 깨지는" 상황이 생긴다.
+# ────────────────────────────────────────────────────────────
+ai:
+  stage: test
+  image: ghcr.io/astral-sh/uv:0.12.6-python3.12-bookworm
+  interruptible: true
+  timeout: 15m
+  variables:
+    UV_CACHE_DIR: "$CI_PROJECT_DIR/.uv-cache"
+  cache:
+    key: "uv-$CI_COMMIT_REF_SLUG"
+    paths:
+      - .uv-cache
+  script:
+    - cd ai/ai-service
+    # --frozen: uv.lock 을 갱신하지 않는다. lock 과 pyproject 가 어긋나면 여기서 실패한다.
+    - uv sync --frozen
+    - uv run pytest
+
+# ────────────────────────────────────────────────────────────
+# Compose 설정 검증
+#
+# `docker compose config` 는 데몬 없이 YAML 을 파싱·치환만 한다. dind 가 필요 없다.
+#
+# 이 job 의 진짜 목적은 YAML 문법 검사가 아니라 **.env.example 이 최신인지** 확인하는 것이다.
+# compose 에 새 필수 환경변수를 추가하고 .env.example 에 안 적으면,
+# 팀원은 clone 후 기동할 때야 그 사실을 알게 된다. 여기서 미리 잡는다.
+#
+# .env 는 gitignore 라 CI 에 없다. .env.example 을 복사해 빈 값만 placeholder 로 채운다.
+# (compose 의 ${VAR:?msg} 가드는 "빈 문자열"도 미설정으로 취급한다)
+# ────────────────────────────────────────────────────────────
+compose:
+  stage: test
+  image: docker:28-cli
+  interruptible: true
+  timeout: 5m
+  script:
+    - cp .env.example .env.ci
+    - sed -i 's/^\([A-Z_][A-Z0-9_]*\)=$/\1=ci-placeholder/' .env.ci
+    - docker compose --env-file .env.ci -f docker-compose.local.yml config -q
+    - docker compose --env-file .env.ci -f docker-compose.prod.yml config -q
