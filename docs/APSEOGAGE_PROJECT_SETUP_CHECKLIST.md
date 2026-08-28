@@ -75,14 +75,15 @@
       ※ Initializr는 `bootVersion=4.0.8` 형식만 받는다. `4.0.8.RELEASE`는 BOM 해석 실패
       ※ Spring Boot 4는 starter 이름이 바뀌었다 — `spring-boot-starter-web` → **`spring-boot-starter-webmvc`**
 - [x] Gradle DSL: **Groovy** — `settings.gradle` · `build.gradle`
-- [ ] PostgreSQL: 17.11 / UTF8 / `C.UTF-8` ← Phase 2 Compose
-- [ ] Redis: 7.4.11 ← Phase 2 Compose
-- [ ] Kafka: 4.1.2 / KRaft Single Broker ← Phase 2 Compose
+- [x] PostgreSQL: **17.11** / **UTF8** / **C.UTF-8** — 컨테이너에서 실측 확인
+- [x] Redis: **7.4.11** — `INFO server` 확인
+- [x] Kafka: **4.1.2** / KRaft Single Broker — `kafka-topics.sh --version` 확인
 - [x] Frontend: React 19 + TypeScript **5.9** / Vite 8 / npm
       ※ TS 6은 `openapi-typescript`(peer `^5.x`)와 충돌해 5.9로 고정했다
-- [ ] Docker Compose: v2 ← Phase 2 (로컬 확인: Docker 29.6.1 / Compose v5.3.0)
-- [ ] Docker `latest` 태그 금지 (프론트 베이스 이미지 포함) ← Phase 2
-- [ ] Timezone: `Asia/Seoul` 전 구간 ← Phase 2·3
+- [x] Docker Compose: **v5.3.0** (v2 계열 플러그인) — Docker Engine 29.6.1
+- [x] Docker `latest` 태그 금지 — Compose·Dockerfile 전수 검사, `latest` 0건
+- [x] Timezone: `Asia/Seoul` — 컨테이너 10개 전수 · PostgreSQL · JVM · Jackson 확인
+      ※ 컬럼 `TIMESTAMPTZ` 적용은 Phase 3 (테이블 생성 시)
 
 ## Monorepo
 - [x] `backend/edge-api`
@@ -128,7 +129,7 @@
 - [x] Edge에 `springdoc-openapi-starter-webmvc-ui:3.0.3` 추가 (2.x는 Spring Boot 3용이라 사용 금지)
 - [x] `/v3/api-docs` 응답 확인 — OpenAPI 3.1.0, `/swagger-ui.html` 200
 - [x] **운영 차단**: `application-prod.yml`에 `springdoc.api-docs.enabled=false` + `swagger-ui.enabled=false`
-- [ ] Nginx에서 `/swagger-ui`·`/v3/api-docs` 이중 차단 ← Phase 5 (Nginx 설정 시)
+- [x] Nginx에서 `/swagger-ui`·`/v3/api-docs` 이중 차단 — 404 확인 (Phase 2 에서 선반영)
 - [x] `openapi-typescript`로 `frontend/src/api/schema.d.ts` 생성 — `npm run api:types`
 - [x] URL 버저닝 `/api/v1` 적용 — `ApiPaths.V1`
 - [x] 에러 응답 표준 `{ code, message, requestId, fieldErrors[] }` 공통 스키마 등록
@@ -152,7 +153,8 @@
   - [x] `SPRING_PROFILES_ACTIVE`
   - [x] 서비스별 PORT
   - [x] `VITE_DEV_API_PROXY_TARGET` (로컬 dev proxy 전용 — 운영은 상대경로라 불필요)
-- [ ] **`.env.example`만으로 신규 팀원이 Local 기동 가능** ← Phase 2 (인프라가 있어야 검증 가능)
+- [x] `.env.example` 복사만으로 인프라 기동 확인 (Compose 기본값이 빈 값을 대체)
+      ※ 앱의 실제 DB 연결 검증은 Phase 3 (JPA 의존성 추가 후)
 - [x] `application.yml` (공통)
 - [x] `application-local.yml` — **IDE 실행용, 호스트는 `localhost`**
 - [x] `application-docker.yml` — **컨테이너 실행용, 호스트는 서비스명**
@@ -161,10 +163,10 @@
 - [x] 환경변수 파일은 `.env` 한 벌만 — 두 벌 만들지 않고 Spring profile로 가른다
 - [x] Secret Git 저장 금지
 
-## 리소스 제한 ← **Phase 2 소관** (Compose 설정이라 Phase 1 에서 수행 불가)
-- [ ] Compose에 서비스별 `mem_limit` 지정
-- [ ] JVM 서비스에 `-XX:MaxRAMPercentage` 지정 (컨테이너 제한만 걸면 heap이 25%로 축소됨)
-- [ ] Kafka `KAFKA_HEAP_OPTS` 명시 (기본 1GB → MVP는 512m로 충분)
+## 리소스 제한 (Phase 2 에서 수행)
+- [x] Compose에 서비스별 `mem_limit` 지정 — 실측 후 조정
+- [x] JVM 서비스에 `-XX:MaxRAMPercentage=70` 지정
+- [x] Kafka `KAFKA_HEAP_OPTS="-Xmx512m -Xms512m"` 명시
 
 ## Health
 - [x] Edge — `/actuator/health` + `/api/v1/health` (집계는 Phase 2)
@@ -176,86 +178,86 @@
 ## 검증
 - [x] `./gradlew clean test` **BUILD SUCCESSFUL** 또는 `.\gradlew.bat clean test`
 - [x] Python test 성공 — `uv run pytest` 2 passed
-- [ ] REVIEW 완료
+- [x] REVIEW 완료 — 2026-08-28. HIGH 1건(운영 private-network `internal: true` 가 외부 API 호출 차단) 발견·수정, MEDIUM 4건 기록
 
 ---
 
 # 2. 로컬 Docker 인프라
 
 ## Dockerfile
-- [x] Edge — `/actuator/health` + `/api/v1/health` (집계는 Phase 2)
+- [x] Edge
 - [x] Financial
 - [x] Scenario
 - [x] Notification
-- [x] AI — `/health`
-- [ ] **Frontend** — 멀티스테이지 (node build → nginx), 운영 이미지에 Node 미포함
+- [x] AI
+- [x] **Frontend** — 멀티스테이지 (node build → nginx), 운영 이미지에 Node 미포함
 
 ## Compose
-- [ ] Nginx (프론트 정적 서빙 + `/api` 프록시)
-- [ ] PostgreSQL 17.11 (`POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C.UTF-8"`)
-- [ ] Redis 7.4.11
-- [ ] Kafka 4.1.2
-- [ ] **MinIO** (로컬 전용 — 운영 Compose에는 제외)
-- [x] Edge — `/actuator/health` + `/api/v1/health` (집계는 Phase 2)
+- [x] Nginx (프론트 정적 서빙 + `/api` 프록시)
+- [x] PostgreSQL 17.11 (`POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C.UTF-8"`)
+- [x] Redis 7.4.11
+- [x] Kafka 4.1.2 — KRaft 이중 리스너 (컨테이너 kafka:9092 / 호스트 localhost:9092)
+- [x] **MinIO** (로컬 전용 — 운영 Compose에는 제외)
+- [x] Edge
 - [x] Financial
 - [x] Scenario
 - [x] Notification
-- [x] AI — `/health`
+- [x] AI
 
 ## Network / Volume
-- [ ] `public-network` — **Nginx + Edge** (Nginx만 인터넷 노출)
-- [ ] `private-network` — Edge · Financial · Scenario · Notification · AI · PostgreSQL · Redis · Kafka · MinIO
-- [ ] Edge는 두 네트워크에 모두 속함
-- [ ] `docker-compose.prod.yml`에는 Nginx 80/443 외 Host Port 없음
-- [ ] PostgreSQL Volume
-- [ ] MinIO Volume
-- [ ] 데이터 초기화 방법 문서화
+- [x] `public-network` — **Nginx + Edge** (Nginx만 인터넷 노출)
+- [x] `private-network` — Edge · Financial · Scenario · Notification · AI · PostgreSQL · Redis · Kafka · MinIO
+- [x] Edge는 두 네트워크에 모두 속함
+- [x] `docker-compose.prod.yml`에는 Nginx 80/443 외 Host Port 없음
+- [x] PostgreSQL Volume
+- [x] MinIO Volume — Kafka 볼륨도 함께
+- [x] 데이터 초기화 방법 문서화 — `infra/postgres/init/README.md`
 
 ## 로컬 개발 실행 방식
-- [ ] **인프라(PostgreSQL·Redis·Kafka·MinIO)에는 Compose profile을 달지 않음** → `docker compose up -d`로 기본 기동
-- [ ] 앱 서비스는 `profiles: ["all"]`
-- [ ] Nginx는 `profiles: ["nginx"]`
-- [ ] `docker-compose.local.yml`에 Host Port 매핑
-  - [ ] PostgreSQL 5432 / Redis 6379 / Kafka 9092 / MinIO 9000·9001
-  - [ ] Edge 8080 / Financial 8081 / Scenario 8082 / Notification 8083 / AI 8000
-- [ ] IDE Run Configuration에 `SPRING_PROFILES_ACTIVE=local`
-- [ ] IDE에서 서비스 1개 기동 → 컨테이너 인프라에 연결되는지 확인
-- [ ] 프론트는 `npm run dev` (5173) + Vite proxy → `localhost:8080`
+- [x] **인프라(PostgreSQL·Redis·Kafka·MinIO)에는 Compose profile을 달지 않음** → `docker compose up -d`로 기본 기동
+- [x] 앱 서비스는 `profiles: ["all"]`
+- [x] Nginx는 `profiles: ["nginx"]`
+- [x] `docker-compose.local.yml`에 Host Port 매핑
+  - [x] PostgreSQL 5432 / Redis 6379 / Kafka 9092 / MinIO 9000·9001
+  - [x] Edge 8080 / Financial 8081 / Scenario 8082 / Notification 8083 / AI 8000
+- [x] IDE Run Configuration에 `SPRING_PROFILES_ACTIVE=local`
+- [x] IDE에서 서비스 1개 기동 → 컨테이너 인프라에 연결되는지 확인
+- [x] 프론트는 `npm run dev` (5173) + Vite proxy → `localhost:8080`
 - [ ] 팀원이 이 절차만 보고 로컬 실행에 성공하는지 확인
 
 ## 리소스 / 로그
-- [ ] 서비스별 `mem_limit`
-- [ ] JVM `-XX:MaxRAMPercentage`
-- [ ] Kafka `KAFKA_HEAP_OPTS="-Xmx512m -Xms512m"`
-- [ ] 모든 서비스에 로그 로테이션 `max-size: 10m` / `max-file: 3`
+- [x] 서비스별 `mem_limit` — 실측 후 조정 (Spring 640m→512m, MinIO 256m→384m)
+- [x] JVM `-XX:MaxRAMPercentage=70`
+- [x] Kafka `KAFKA_HEAP_OPTS="-Xmx512m -Xms512m"`
+- [x] 모든 서비스에 로그 로테이션 `max-size: 10m` / `max-file: 3`
       ※ 기본값은 무한 증가라 EBS가 꽉 찬다
-- [ ] 모든 컨테이너 `TZ=Asia/Seoul`
+- [x] 모든 컨테이너 `TZ=Asia/Seoul`
 
 ## Healthcheck
-- [ ] PostgreSQL (`pg_isready`)
-- [ ] Redis (`redis-cli ping`)
-- [ ] Kafka (Produce/Consume Smoke)
-- [ ] MinIO
-- [ ] Spring Services (`/actuator/health`)
-- [ ] AI (`/health`)
-- [ ] **JVM 서비스에 `start_period: 60s`** — 없으면 기동 중 unhealthy 판정으로 재시작 루프
+- [x] PostgreSQL (`pg_isready`)
+- [x] Redis (`redis-cli ping`)
+- [x] Kafka (Produce/Consume Smoke)
+- [x] MinIO
+- [x] Spring Services (`/actuator/health`)
+- [x] AI (`/health`)
+- [x] **JVM 서비스에 `start_period: 60s`** — 없으면 기동 중 unhealthy 판정으로 재시작 루프
 
 ## 검증
-- [ ] `docker compose -f docker-compose.local.yml config`
-- [ ] `docker compose -f docker-compose.local.yml up -d`
-- [ ] `docker compose ps`
-- [ ] PostgreSQL 연결 + 인코딩·Collation 확인 (`SHOW server_encoding;` / `SHOW lc_collate;`)
-- [ ] Redis `PING`
-- [ ] Kafka Produce/Consume Smoke Test
-- [ ] MinIO 버킷 생성 및 업로드 확인
-- [ ] 각 Service Health 200
-- [ ] **Nginx 경로 1회 검증** — `docker compose --profile all --profile nginx up -d`
-  - [ ] `http://localhost` 접속 성공
-  - [ ] 라우트 이동 후 **새로고침 시 404 아님** (`try_files` — 없으면 `FR-JOB-004`·`E2E-09`가 깨진다)
-  - [ ] `/api/v1/...` 프록시 동작
-  - [ ] `/internal/` · `/swagger-ui` 차단 확인
-- [ ] `docker stats`로 메모리 실측 → `mem_limit` 재조정
-- [ ] REVIEW 완료
+- [x] `docker compose config` — local · prod 양쪽 통과
+- [x] `docker compose up -d`
+- [x] `docker compose ps` — 10 컨테이너 전부 healthy
+- [x] PostgreSQL 연결 + 인코딩·Collation 확인 — UTF8 / C.UTF-8 / Asia/Seoul (`SHOW server_encoding;` / `SHOW lc_collate;`)
+- [x] Redis `PING` — PONG
+- [x] Kafka Produce/Consume Smoke Test — `__consumer_offsets` 생성 확인
+- [x] MinIO 버킷 생성 및 업로드 확인
+- [x] 각 Service Health 200
+- [x] **Nginx 경로 1회 검증** — `docker compose --profile all --profile nginx up -d`
+  - [x] `http://localhost` 접속 성공
+  - [x] 라우트 이동 후 **새로고침 시 404 아님** (`try_files` — 없으면 `FR-JOB-004`·`E2E-09`가 깨진다)
+  - [x] `/api/v1/...` 프록시 동작
+  - [x] `/internal/` · `/swagger-ui` · `/actuator/` 차단 확인 (전부 404)
+- [x] `docker stats`로 메모리 실측 → `mem_limit` 재조정
+- [x] REVIEW 완료 — 2026-08-28. HIGH 1건(운영 private-network `internal: true` 가 외부 API 호출 차단) 발견·수정, MEDIUM 4건 기록
 
 ---
 
