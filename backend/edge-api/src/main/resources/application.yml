@@ -15,6 +15,20 @@ spring:
       minimum-idle: 2
       connection-timeout: 10000
 
+  flyway:
+    # 이 서비스는 자기 Schema 만 마이그레이션한다 (CLAUDE.md 6 Data Ownership).
+    schemas: core
+    default-schema: core
+    # 4개 서비스가 같은 DB 를 쓴다. 히스토리 테이블을 공유하면
+    # 각자 V1 을 올릴 때 버전 번호가 충돌한다. 서비스별로 분리한다.
+    table: flyway_schema_history_core
+    # 스키마는 infra/postgres/init/02-schema.sql 이 미리 만든다.
+    # Flyway 가 만들게 두면 소유자·권한이 우리가 정한 것과 달라진다.
+    create-schemas: false
+    baseline-on-migrate: false
+    # 적용된 Migration 을 고치면 여기서 걸린다. 끄지 않는다.
+    validate-on-migrate: true
+
   jpa:
     # 영속성 컨텍스트를 요청 끝까지 열어두지 않는다.
     # 열어두면 Presentation 계층에서 Lazy 로딩이 일어나 N+1 과 커넥션 점유가 숨는다.

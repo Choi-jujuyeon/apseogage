@@ -16,12 +16,16 @@ import java.util.Objects;
  *
  * <p><b>1 SimulationRun = 1 TwinSnapshot</b> — Run 시작 시 한 번 받아 모든 후보에 같은 것을 쓴다.
  *
+ * @param storeId 어느 매장의 Twin 인지 (기획서 §77 Store 1:1 Financial Twin).
+ *     {@code business_id} 는 권한 경계이고 {@code store_id} 가 분석 단위다.
+ *     엔진은 권한을 판정하지 않으므로 businessId 를 받지 않는다 — Ownership 은 Edge 책임이다
  * @param twinVersion 어느 Twin 버전으로 계산했는지. 결과에 반드시 기록된다 (FR-SIM-015)
  * @param openingBalance 기준일 시작 잔액
  * @param minimumReserve 사용자가 정한 최소 유지 잔액 (BR-006, BR-007)
  * @param entries Twin 이 이미 알고 있는 현금흐름
  */
 public record TwinSnapshot(
+		long storeId,
 		long twinVersion,
 		Money openingBalance,
 		Money minimumReserve,

@@ -55,6 +55,7 @@ public final class SimulationEngine {
 
 		return new SimulationOutcome(
 				ENGINE_VERSION,
+				snapshot.storeId(),
 				snapshot.twinVersion(),
 				timeline,
 				findCashGap(timeline, lowest),

@@ -292,3 +292,59 @@ ERD 의 테이블명에 스키마 접두어가 없다. 3-B 에서 이 문서 기
 - [ ] MEDIUM-1 `AUDIT_LOG` 위치 결정
 - [ ] MEDIUM-2 `AUTH_IDENTITY` 통합 여부 결정
 - [ ] HIGH-1 · HIGH-2 분리안 승인
+
+---
+
+## 새 ERD 반영 (`docs/1차 초안 최종.sql`, 45개)
+
+### 가장 큰 변화 — STORE 도입
+
+`business_id` 는 **권한 경계**, `store_id` 는 **분석 단위**다 (기획서 §77).
+기존 43개 중 **19개 테이블에 `store_id` 가 추가**됐다.
+
+| 테이블 | `store_id` | 의미 |
+|---|---|---|
+| `FINANCIAL_TWIN` | NOT NULL | Store 1:1 Financial Twin. `UNIQUE(store_id)` |
+| `SCENARIO` | NOT NULL | Store 1:N Scenario |
+| `SIMULATION_JOB` | NOT NULL | 시뮬레이션은 매장 단위 |
+| `POS_DAILY_SALES` | NOT NULL | `UNIQUE(store_id, sales_date, payment_method)` |
+| `CASH_FLOW_EVENT` · `DATA_SOURCE` · `FINANCIAL_ACCOUNT` 등 | NULL 허용 | 대출·세금처럼 사업자 공용 항목은 NULL |
+
+### 신규 테이블 2개
+
+| 테이블 | 스키마 | 근거 |
+|---|---|---|
+| `STORE` | **`core`** | `BUSINESS` 와 같은 테넌시 모델이다. Ownership 검증이 Edge 책임이므로 core 가 소유한다. 다른 스키마는 `store_id` 를 **FK 없이 값으로만** 들고 간다 (`business_id` 와 같은 패턴) |
+| `POS_LINK_SESSION` | **`financial`** | `data_source_id` 를 참조한다. `DATA_SOURCE` 와 같은 스키마여야 FK 를 걸 수 있다. 담당 기능 폴더는 `financial/transaction/` |
+
+### 새로 추가한 제약
+
+새 ERD 가 주석으로 명시한 것들을 DDL 로 옮겼다.
+
+| 제약 | 대상 | 왜 |
+|---|---|---|
+| `uq_financial_twin_store` | `financial_twin(store_id)` | 한 매장에 Twin 은 하나 |
+| `uq_pos_daily_sales_store` | `pos_daily_sales(store_id, sales_date, payment_method)` | 같은 날 두 번 수집해도 중복되지 않는다 |
+| `uq_data_source_merchant` | `data_source(provider, external_merchant_id)` | 같은 Toss merchantId 가 두 STORE 에 연결되지 않는다 |
+| `uq_business_member` | `business_member(business_id, user_id)` | 같은 사용자를 같은 사업장에 두 번 넣지 않는다 |
+
+**부분 UNIQUE 인덱스** — `CONSTRAINT` 로는 "대표는 하나" 를 표현할 수 없다.
+`UNIQUE(business_id, is_primary)` 는 `is_primary=false` 인 행까지 하나로 묶어버린다.
+
+| 인덱스 | 대상 | 근거 |
+|---|---|---|
+| `uq_business_primary_per_owner` | `business(owner_user_id) WHERE is_primary` | FR-AUTH-005 |
+| `uq_store_primary_per_business` | `store(business_id) WHERE is_primary` | 기획서 §77 |
+
+> 실검증: 한 사업장에 비대표 매장 2개 + 대표 1개는 통과하고, 대표 두 번째는
+> `duplicate key value violates unique constraint "uq_store_primary_per_business"` 로 거부된다.
+
+### 스키마별 테이블 수
+
+| 스키마 | 테이블 | 비고 |
+|---|---|---|
+| `core` | 7 | `+ store` |
+| `financial` | 22 | `+ pos_link_session` |
+| `simulation` | 13 | |
+| `notification` | 4 | |
+| **합계** | **46** | ERD 45 − 대체 4 + `auth_identity` 1 + `outbox_event` 2 + `processed_event` 2 |

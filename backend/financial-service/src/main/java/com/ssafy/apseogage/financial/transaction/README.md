@@ -22,6 +22,7 @@
 - `SOURCE_RECORD`
 - `CASH_FLOW_EVENT`
 - `CLASSIFICATION_RULE`
+- `POS_LINK_SESSION`
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
 

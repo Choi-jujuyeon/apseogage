@@ -21,6 +21,7 @@ class SimulationEngineTest {
 
 	private static final LocalDate BASE = LocalDate.of(2026, 3, 2);
 	private static final Money RESERVE = Money.of(500_000L);
+	private static final long STORE_ID = 42L;
 
 	private final SimulationEngine engine = new SimulationEngine();
 
@@ -35,7 +36,7 @@ class SimulationEngineTest {
 	}
 
 	private static TwinSnapshot twin(long opening, List<CashflowEntry> entries) {
-		return new TwinSnapshot(7L, Money.of(opening), RESERVE, entries);
+		return new TwinSnapshot(STORE_ID, 7L, Money.of(opening), RESERVE, entries);
 	}
 
 	/** 일 단위 5일짜리 짧은 기간. 손으로 검산할 수 있는 크기로 잡는다. */
@@ -249,13 +250,16 @@ class SimulationEngineTest {
 
 			assertThat(outcome.engineVersion()).isEqualTo(SimulationEngine.ENGINE_VERSION);
 			assertThat(outcome.twinVersion()).isEqualTo(7L);
+			assertThat(outcome.storeId())
+					.as("어느 매장 기준 결과인지 남아야 한다 (기획서 §77)")
+					.isEqualTo(STORE_ID);
 		}
 
 		@Test
 		@DisplayName("기준일을 인자로 받으므로 과거 시점으로 그대로 돌릴 수 있다 (FR-BT-003)")
 		void runsFromAnyBaseDateForBacktest() {
 			LocalDate pastBase = LocalDate.of(2020, 1, 1);
-			TwinSnapshot snapshot = new TwinSnapshot(3L, Money.of(1_000_000L), RESERVE,
+			TwinSnapshot snapshot = new TwinSnapshot(STORE_ID, 3L, Money.of(1_000_000L), RESERVE,
 					List.of(new CashflowEntry(
 							pastBase.plusDays(2), Money.of(-1_500_000L),
 							CashflowEntry.Origin.OBSERVED)));

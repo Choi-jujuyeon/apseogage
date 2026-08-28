@@ -80,16 +80,12 @@ class DataSourceConfigTest {
 	}
 
 	@Test
-	@DisplayName("Hibernate 가 테이블을 만들지 않는다 — Schema 는 Flyway 소유다")
-	void hibernateDoesNotCreateSchema() throws Exception {
-		try (Connection c = dataSource.getConnection();
-				Statement st = c.createStatement();
-				ResultSet rs = st.executeQuery(
-						"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'notification'")) {
-			assertThat(rs.next()).isTrue();
-			assertThat(rs.getInt(1))
-					.as("ddl-auto=none 인데 테이블이 생겼다면 Hibernate 가 Schema 를 건드린 것이다")
-					.isZero();
-		}
+	@DisplayName("Hibernate 가 Schema 를 만들지 않는다 — 소유자는 Flyway 다")
+	void hibernateDoesNotOwnSchema() {
+		// ddl-auto 가 none 이 아니면 Hibernate 가 엔티티를 보고 테이블을 만들거나 고친다.
+		// 그러면 Flyway Migration 과 실제 스키마가 조용히 어긋나고,
+		// 로컬에서는 되는데 운영에서 안 되는 상황이 된다.
+		assertThat(entityManagerFactory.getProperties().get("hibernate.hbm2ddl.auto"))
+				.isIn(null, "none");
 	}
 }

@@ -8,13 +8,16 @@
 
 ## 이 폴더가 책임지는 것
 
-1. 한 사용자가 여러 사업장을 가질 수 있다. 대표 사업장을 하나 지정한다.
-2. 모든 도메인 데이터는 `businessId` 로 묶인다.
+1. 한 사용자가 여러 사업장을 가질 수 있다. 대표 사업장을 하나 지정한다 (FR-AUTH-005).
+2. 한 사업장이 여러 **매장**(`STORE`)을 가진다. 대표 매장도 하나다 (기획서 §77).
+3. **`business_id` 는 권한 경계, `store_id` 는 분석 단위다.** 이 구분이 전 서비스에 걸쳐 있다.
+4. "대표는 하나" 는 부분 UNIQUE 인덱스로 강제한다 — `CONSTRAINT` 로는 표현할 수 없다.
 
 ## 담당 테이블
 
 - `BUSINESS`
 - `BUSINESS_MEMBER`
+- `STORE`
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
 

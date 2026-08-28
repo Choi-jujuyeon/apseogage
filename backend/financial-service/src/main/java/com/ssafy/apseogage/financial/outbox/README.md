@@ -10,7 +10,11 @@
 
 1. 도메인 트랜잭션과 **같은 트랜잭션**에서 `OUTBOX_EVENT` 를 쓴다. Kafka 로 직접 쏘지 않는다.
 2. 발행 실패는 재시도한다. 이벤트 키는 `businessId` 다.
-3. **레퍼런스 B** — 4레이어 CRUD 예시가 3-E 에서 여기 완성된다.
+3. **레퍼런스 B (완성)** — 4레이어 구조의 예시다.
+   `domain` 상태·규칙 / `application` 트랜잭션 경계 / `infrastructure` JPA·Kafka / `presentation` 없음(외부 API 가 아니다).
+4. `OutboxAppender` 는 `Propagation.MANDATORY` 다. 트랜잭션 없이 부르면 **예외로 막는다** —
+   새 트랜잭션을 열어주면 도메인 변경과 분리돼 Outbox 의 의미가 조용히 사라진다.
+5. 재시도 상한(5)을 넘기면 `FAILED` 다. 무한 재시도하면 깨진 이벤트 하나가 뒤를 영원히 막는다.
 
 ## 담당 테이블
 

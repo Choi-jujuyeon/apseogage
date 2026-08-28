@@ -9,6 +9,7 @@
 ## 이 폴더가 책임지는 것
 
 1. Twin 은 **버전이 있는 스냅샷**이다. 과거 버전을 덮어쓰지 않는다.
+2. **매장당 Twin 은 하나다** — `UNIQUE(store_id)` (기획서 §77). 사업자 단위가 아니다.
 2. `GET /internal/twins/{businessId}/versions/{twinVersion}` 로 Scenario 에 제공한다.
 3. **1 SimulationRun = 1 Twin Snapshot** — 한 Run 안에서 후보마다 다시 주지 않는다 (CLAUDE.md 6).
 4. Twin 이 갱신되면 `FINANCIAL_TWIN_UPDATED` 를 발행한다.

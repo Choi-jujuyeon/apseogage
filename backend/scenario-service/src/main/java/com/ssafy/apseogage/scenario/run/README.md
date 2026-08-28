@@ -19,7 +19,7 @@
 - `SIMULATION_RUN`
 - `SIMULATION_RESULT`
 - `SIMULATION_TIMELINE`
-- `PROCESSED_EVENT`
+- `PROCESSED_EVENT` — 멱등성 키 `(event_id, processor, processor_version)`
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
 

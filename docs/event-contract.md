@@ -1,0 +1,216 @@
+# Event Contract
+
+> Kafka 를 통한 서비스 간 통신 규약. 아키텍처 v41 · NFR-020 · NFR-021 · 기획서 §49.
+
+---
+
+## 1. Envelope
+
+모든 토픽이 같은 봉투를 쓴다. Consumer 가 토픽마다 다른 파싱을 하지 않아도 되고,
+멱등성·Replay·추적을 한 곳에서 처리할 수 있다.
+
+```json
+{
+  "eventId":       "9f1c...-uuid",
+  "eventType":     "FINANCIAL_TWIN_UPDATED",
+  "schemaVersion": 1,
+  "occurredAt":    "2026-03-02T00:00:00Z",
+  "businessId":    77,
+  "payload":       { "storeId": 42, "twinVersion": 7, "changeReason": "SETTLEMENT_MATCHED" }
+}
+```
+
+| 필드 | 의미 | 주의 |
+|---|---|---|
+| `eventId` | 이벤트 고유 ID | Consumer 멱등성 키의 일부 |
+| `eventType` | 토픽명과 같다 | |
+| `schemaVersion` | **봉투 구조의 버전** | 도메인 버전이 아니다 — 아래 참조 |
+| `occurredAt` | **도메인 사건 시각** | 발행 시각이 아니다. Outbox 에 쌓였다 늦게 나가도 변하지 않는다 |
+| `businessId` | 권한 경계 | **Kafka Key 와 같은 값** |
+| `payload` | 이벤트별 본문 | `storeId` · `twinVersion` 등 도메인 정보가 여기 |
+
+### Kafka Key = `businessId`
+
+파티션 배정이 이 값으로 결정된다. 같은 사업자의 이벤트는 항상 같은 파티션으로 가므로
+파티션이 3개여도 순서가 보장된다. **Key 를 바꾸면 그 보장이 깨진다.**
+
+> 검증: `KafkaRoundTripTest.sameBusinessGoesToSamePartition` — 같은 Key 로 5건을 보내면
+> 파티션 1개에 보낸 순서대로 들어온다.
+
+### `schemaVersion` 과 도메인 버전을 합치지 않는다
+
+`schemaVersion` 은 "이 봉투에 어떤 필드가 있는가" 이고, `twinVersion` 은 "Twin 이 몇 번째 버전인가" 다.
+
+하나의 `version` 필드로 합치면 Twin 이 갱신될 때마다 Consumer 가
+"구조가 바뀐 줄" 알고 거부하게 된다. 그래서 도메인 버전은 **`payload` 안**에 둔다.
+
+### Version Guard
+
+Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **처리하지 않는다.**
+모르는 채로 처리하면 필드가 빠진 줄 모르고 잘못된 값을 쓴다.
+
+재시도해도 결과가 같으므로 **바로 DLT** 로 보낸다.
+
+---
+
+## 2. Topic
+
+| Topic | Producer | Consumer | 계기 |
+|---|---|---|---|
+| `SIMULATION_JOB_REQUESTED` | **Edge** | Scenario | 사용자가 시뮬레이션 실행 (FR-JOB-003) |
+| `FINANCIAL_TWIN_UPDATED` | **Financial** | Scenario | Twin 갱신 → 재평가 (FR-RES-011) |
+| `ANOMALY_DETECTED` | **Financial** | Notification | 이상 탐지 (FR-ALERT-008) |
+| `SCENARIO_RISK_CHANGED` | **Scenario** | Notification | 위험도 변화 (FR-ALERT-002) |
+
+- 파티션 **3** / 복제계수 **1** (단일 브로커. 운영 확장 시 3으로)
+- `auto.create.topics.enable=false` — 오타 토픽이 조용히 생기면 Producer 는 성공하고 Consumer 는 영원히 기다린다
+- 생성: `infra/kafka/create-topics.sh` (멱등)
+- DLT: `{topic}.DLT`, 보관 30일 (원본 7일보다 길다 — 사후 분석이 목적)
+
+### `TRANSACTION_CLASSIFICATION_CORRECTED` 는 만들지 않는다
+
+분류 정정도 결국 Twin 을 바꾸므로 `FINANCIAL_TWIN_UPDATED` 의 `changeReason` 으로 표현한다.
+토픽을 늘리면 Consumer 가 두 토픽 사이의 순서를 맞춰야 하는데, 그건 보장할 수 없다.
+
+---
+
+## 3. Producer 책임 — Transactional Outbox (NFR-020)
+
+**도메인 코드가 `KafkaTemplate` 을 직접 부르지 않는다.**
+
+DB 커밋과 Kafka 발행은 하나의 트랜잭션이 아니다.
+커밋 후 발행 전에 죽으면 이벤트가 사라지고, 발행 후 커밋 실패면 일어나지 않은 일을 알린 것이 된다.
+
+```
+업무 트랜잭션 ┬─ 도메인 테이블 UPDATE
+             └─ outbox_event INSERT      ← 같은 트랜잭션
+
+(별도) OutboxPublisher ── PENDING 조회 → Kafka 발행 → PUBLISHED
+```
+
+| 규칙 | 이유 |
+|---|---|
+| `OutboxAppender` 는 `Propagation.MANDATORY` | 트랜잭션 없이 부르면 **예외로 막는다.** 새 트랜잭션을 열어주면 도메인 변경과 분리돼 Outbox 의 의미가 조용히 사라진다 |
+| 발행 순서는 `occurredAt` 순 | 적재 순서대로 나가면 Consumer 가 보는 순서가 실제와 뒤집힌다 |
+| 재시도 상한 5, 넘으면 `FAILED` | 무한 재시도하면 깨진 이벤트 하나가 뒤의 정상 이벤트를 영원히 막는다 |
+| 한 건 실패가 나머지를 막지 않는다 | 배치 안에서 건별로 처리한다 |
+
+**at-least-once 다.** 발행 성공 후 상태 갱신 전에 죽으면 다시 발행된다.
+여기서 exactly-once 를 만들려 하지 않는다 — 분산 트랜잭션이 필요해지고 그만한 가치가 없다.
+중복은 Consumer 가 받아낸다.
+
+### Edge 는 Outbox 를 쓰지 않는다
+
+Outbox 는 **DB 변경과 이벤트를 한 트랜잭션으로 묶기** 위한 것인데,
+Edge 는 Job 접수 시 DB 를 바꾸지 않는다 (매핑은 Redis, Job 레코드는 Scenario 소유).
+묶을 트랜잭션이 없으므로 넣으면 복잡도만 는다.
+
+---
+
+## 4. Consumer 책임 — 멱등성 (NFR-021, 기획서 §49)
+
+### 멱등성 키 = `(event_id, processor, processor_version)`
+
+**`event_id` 단독 UNIQUE 는 금지다.**
+
+| 키 요소 | 왜 필요한가 |
+|---|---|
+| `event_id` | 같은 이벤트를 두 번 처리하면 금액이 두 배가 된다 |
+| `processor` | 한 이벤트를 여러 Consumer 가 각자 처리한다 (재평가 / 통계) |
+| `processor_version` | **계산 로직이 틀렸을 때 고친 버전으로 과거를 다시 돌리는 유일한 방법**이다. `event_id` 만 UNIQUE 면 V2 Replay 가 막힌다 (기획서 §49) |
+
+### 처리 순서
+
+```
+1. Version Guard   모르는 schemaVersion → 재시도 없이 DLT
+2. 멱등성 확보      이미 처리했으면 조용히 종료 (예외를 던지면 재시도·DLT 로 간다)
+3. 업무 처리        실패하면 1·2 도 함께 롤백 → 다음에 다시 시도
+```
+
+세 단계가 **한 트랜잭션**이다. 멱등성 기록을 따로 커밋하면
+"처리했다고 기록됐는데 실제로는 안 된" 상태가 된다.
+
+### 삽입은 `ON CONFLICT DO NOTHING`
+
+JPA `save()` 를 쓰지 않는다.
+
+1. ID 를 우리가 지정하므로 Spring Data 가 `merge()` 를 부른다 → 중복이 예외가 아니라 **조용한 UPDATE** 가 된다
+2. PK 충돌 예외를 잡아도 그 시점에 Hibernate 세션이 오염되고 트랜잭션이 rollback-only 로 마킹된다 → 호출자의 업무 처리가 커밋 시점에 통째로 실패한다
+
+> 검증: `IdempotencyTest.concurrentClaimsOnlyOneWins` — 8스레드 동시 요청에서 정확히 1건만 통과.
+> "조회 후 없으면 처리" 는 이 테스트를 통과하지 못한다.
+
+### `processing_mode` — Replay 시 알림 억제
+
+`REPLAY` 로 처리한 결과는 알림을 만들지 않는다.
+과거 이벤트를 다시 돌리는 것이므로 사용자에게 "방금 일어난 일" 처럼 알리면 안 된다.
+
+### Consumer Group 명명
+
+`{service}-{purpose}-{live|replay}`
+
+| Group | 용도 |
+|---|---|
+| `scenario-twin-live` | 평상시 |
+| `scenario-twin-replay` | Replay 전용. Live 의 offset 을 건드리지 않는다 |
+| `notification-alert-live` | 평상시 |
+
+### 재시도 · DLT
+
+- 지수 백오프 (500ms, ×2), 최대 4회. 고정 간격으로 몰아치면 장애 중인 상대를 더 밀어붙인다
+- 상한을 넘기면 `{topic}.DLT` 로. **조용히 버리지 않는다** — 무엇이 왜 실패했는지 모르면 고칠 수 없다
+- 파싱 실패·Version Guard 위반은 재시도해도 같으므로 **즉시** DLT
+- DLT 메시지에 원본 topic·partition·offset 과 예외가 헤더로 실린다
+
+---
+
+## 5. Simulation Job 접수 경로 (FR-JOB-003, FR-JOB-004, OQ-004)
+
+```
+사용자 ──POST──► Edge
+                  │  ① Redis SET NX  idempotency key → jobId(UUID)
+                  │  ② SIMULATION_JOB_REQUESTED 발행
+                  └──202 Accepted + jobId──► 사용자   (즉시)
+
+                     Kafka
+                       │
+                  Scenario Consumer
+                       │  ③ 멱등성 확보
+                       └─ simulation_job (status=QUEUED) 생성
+```
+
+| 규칙 | 이유 |
+|---|---|
+| Edge 가 **jobId 를 먼저 발급**한다 | `202` 를 즉시 돌려줘야 하는데 그 시점에 Job 레코드가 없다 |
+| jobId 는 **UUID** (`public_job_id`) | Edge 가 BIGINT 를 발급하려면 `simulation` 시퀀스를 당겨야 하고 그건 Data Ownership 위반 |
+| Redis 는 `SET NX` | "조회하고 없으면 저장" 은 동시 요청에서 둘 다 통과해 Job 이 두 개 생긴다 |
+| Redis 키에 `businessId` 포함 | 없으면 다른 사업자가 같은 키를 보냈을 때 남의 Job 을 받는다 (NFR-007) |
+| **레코드 생성 전 조회는 `QUEUED`** | 404 를 주면 화면이 "없는 작업" 으로 처리하는데 사실 접수는 됐다 (E2E-09) |
+| DB `idempotency_key` UNIQUE | Redis 가 사라져도 여기서 막힌다. **Redis 는 빠른 경로, DB 제약이 최종 방어선** |
+
+### 왜 동기 호출이 아닌가
+
+1. 최적화 탐색은 초 단위가 걸린다. HTTP 커넥션을 붙잡고 있으면 Edge 의 스레드가 먼저 고갈된다
+2. Scenario 가 밀릴 때 Kafka 가 완충해 준다. 직접 호출이면 그 부하가 Edge 로 역류한다 (아키텍처 v41 backpressure)
+
+---
+
+## 6. 검증 현황
+
+| 항목 | 테스트 |
+|---|---|
+| Commit → Publish | `OutboxTest.commitThenPublish` |
+| Rollback → 미발행 | `OutboxTest.rollbackMeansNoEvent` |
+| 트랜잭션 밖 적재 차단 | `OutboxTest.appendOutsideTransactionIsRejected` |
+| 재시도 상한 → FAILED | `OutboxTest.retriesThenGivesUp` |
+| 발생 순서 발행 | `OutboxTest.publishesInOccurrenceOrder` |
+| Kafka 왕복 | `KafkaRoundTripTest.sendAndReceive` |
+| Key → 파티션 | `KafkaRoundTripTest.sameBusinessGoesToSamePartition` |
+| Duplicate Event | `ConsumerIntegrationTest.duplicateEventHandledOnce` |
+| DLT (파싱 실패) | `ConsumerIntegrationTest.unparsableGoesToDeadLetter` |
+| DLT (Version Guard) | `ConsumerIntegrationTest.unknownSchemaVersionGoesToDeadLetter` |
+| Consumer 재시작 | `ConsumerIntegrationTest.survivesRestart` |
+| V2 Replay 허용 | `IdempotencyTest.newProcessorVersionCanReplay` |
+| 동시 요청 1건만 | `IdempotencyTest.concurrentClaimsOnlyOneWins` |
+| Job 멱등 접수 | `SimulationJobAcceptanceTest`, `SimulationJobIntakeTest` |
+| 레코드 전 QUEUED | `SimulationJobIntakeTest.unknownJobIdIsQueuedNotMissing` |

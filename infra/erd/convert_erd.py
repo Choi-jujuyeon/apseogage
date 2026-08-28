@@ -5,7 +5,7 @@
 손으로 고치면 다음 버전에 재적용할 수 없다.
 
 사용:
-    python infra/erd/convert_erd.py "docs/1차 초안 수정본.sql"
+    python infra/erd/convert_erd.py "docs/1차 초안 최종.sql"
 
 산출:
     infra/erd/out/V1__init_core.sql
@@ -32,11 +32,18 @@ SCHEMA_MAP: dict[str, str] = {
     "USER_IDENTITY": "core",
     "BUSINESS": "core",
     "BUSINESS_MEMBER": "core",
+    # STORE — BUSINESS 와 같은 테넌시 모델이다.
+    # business_id 는 권한 경계, store_id 는 분석 단위 (기획서 §77).
+    # Ownership 검증이 Edge 책임이므로 core 가 소유한다.
+    # 다른 스키마는 store_id 를 FK 없이 값으로만 들고 간다 (business_id 와 같은 패턴).
+    "STORE": "core",
     "AUDIT_LOG": "core",  # 결정: Edge 소유. Financial 은 Internal REST 로 기록
     # financial — Financial Service
     "FINANCIAL_ACCOUNT": "financial",
     "LOAN_ACCOUNT": "financial",
     "DATA_SOURCE": "financial",
+    # POS 연결 세션. data_source_id 를 참조하므로 DATA_SOURCE 와 같은 스키마여야 한다.
+    "POS_LINK_SESSION": "financial",
     "SYNC_JOB": "financial",
     "SOURCE_RECORD": "financial",
     "CASH_FLOW_EVENT": "financial",
@@ -90,7 +97,10 @@ NOT_FK = {
     "external_account_id",
     "external_loan_id",
     "external_record_id",
-    "external_org_id",
+    # 새 ERD: external_org_id 가 external_merchant_id 로 바뀌었다
+    "external_merchant_id",
+    "matched_merchant_id",       # Toss merchantId 문자열. 내부 PK 가 아니다
+    "installation_event_id",     # Toss Webhook eventId 문자열
     "verification_request_id",
 }
 
@@ -104,6 +114,7 @@ COLUMN_ALIAS = {
     "uploaded_by_user_id": "APP_USER",
     "requested_by_user_id": "APP_USER",
     "business_id": "BUSINESS",
+    "store_id": "STORE",
     "twin_version_id": "FINANCIAL_TWIN_VERSION",
     "base_twin_version_id": "FINANCIAL_TWIN_VERSION",
     "actual_cash_flow_event_id": "CASH_FLOW_EVENT",
@@ -127,7 +138,18 @@ TYPE_MAP = {
 # ─────────────────────────────────────────────────────────────
 
 UNIQUE_CONSTRAINTS: dict[str, list[tuple[str, list[str], str]]] = {
+    "core": [
+        ("uq_business_member", ["business_id", "user_id"],
+         "같은 사용자를 같은 사업장에 두 번 넣지 않는다"),
+    ],
     "financial": [
+        # ── 새 ERD(STORE 도입)가 주석으로 명시한 제약 ──
+        ("uq_financial_twin_store", ["store_id"],
+         "기획서 §77 Store 1:1 Financial Twin. 한 매장에 Twin 은 하나다"),
+        ("uq_pos_daily_sales_store", ["store_id", "sales_date", "payment_method"],
+         "매장·일자·결제수단당 매출 1행. 같은 날 두 번 수집해도 중복되지 않는다"),
+        ("uq_data_source_merchant", ["provider", "external_merchant_id"],
+         "같은 Toss merchantId 가 두 STORE 에 연결되지 않는다"),
         ("uq_source_record_external", ["data_source_id", "external_record_id"],
          "NFR-003 같은 소스의 같은 원본 거래는 한 번만 저장한다"),
         ("uq_import_file_hash", ["business_id", "file_hash"],
@@ -158,7 +180,27 @@ UNIQUE_TABLE = {
     "uq_loan_account_external": "loan_account",
     "uq_simulation_job_idempotency": "simulation_job",
     "uq_alert_dedup": "alert",
+    "uq_business_member": "business_member",
+    "uq_financial_twin_store": "financial_twin",
+    "uq_pos_daily_sales_store": "pos_daily_sales",
+    "uq_data_source_merchant": "data_source",
 }
+
+# ─────────────────────────────────────────────────────────────
+# 부분 UNIQUE 인덱스
+#
+# "대표는 하나" 는 CONSTRAINT 로 표현할 수 없다.
+# UNIQUE(business_id, is_primary) 는 is_primary=false 인 행까지 하나로 묶어버린다.
+# PostgreSQL 부분 인덱스(WHERE 절)를 써야 한다.
+#
+# (인덱스명, 스키마, 테이블, 컬럼들, WHERE, 근거)
+# ─────────────────────────────────────────────────────────────
+PARTIAL_UNIQUE: list[tuple[str, str, str, list[str], str, str]] = [
+    ("uq_business_primary_per_owner", "core", "business", ["owner_user_id"],
+     "is_primary", "FR-AUTH-005 사용자당 대표 사업장 1개"),
+    ("uq_store_primary_per_business", "core", "store", ["business_id"],
+     "is_primary", "기획서 §77 사업장당 대표 매장 1개"),
+]
 
 # ─────────────────────────────────────────────────────────────
 # 구조 결정 반영 — 원본 테이블을 대체하는 DDL
@@ -476,6 +518,22 @@ def render(schema: str, tables, schema_of, fks) -> str:
             out.append(
                 f"ALTER TABLE {schema}.{tbl}\n"
                 f"    ADD CONSTRAINT {cname} UNIQUE ({', '.join(cols)});"
+            )
+        out.append("")
+
+    partials = [x for x in PARTIAL_UNIQUE if x[1] == schema]
+    if partials:
+        out.append("-- ─────────────────────────────────────────────────────────")
+        out.append("-- 부분 UNIQUE 인덱스")
+        out.append("-- CONSTRAINT 로는 대표는 하나 를 표현할 수 없다.")
+        out.append("-- UNIQUE(a, is_primary) 는 is_primary=false 인 행까지 하나로 묶는다.")
+        out.append("-- ─────────────────────────────────────────────────────────")
+        for iname, _, tbl, cols, where, why in partials:
+            out.append(f"-- {why}")
+            out.append(
+                f"CREATE UNIQUE INDEX {iname}\n"
+                f"    ON {schema}.{tbl} ({', '.join(cols)})\n"
+                f"    WHERE {where};"
             )
         out.append("")
 

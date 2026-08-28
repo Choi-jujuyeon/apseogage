@@ -13,10 +13,12 @@ import java.util.Optional;
  * AI 가 만든 숫자를 여기에 채워 넣지 않는다 (FR-SIM-014, FR-AI-010).
  *
  * @param engineVersion 이 결과를 만든 엔진 버전. 재현에 필요하다 (FR-SIM-015)
+ * @param storeId 어느 매장 기준 결과인지 (기획서 §77)
  * @param twinVersion 입력으로 쓴 Twin 버전 (FR-SIM-015)
  */
 public record SimulationOutcome(
 		String engineVersion,
+		long storeId,
 		long twinVersion,
 		CashflowTimeline timeline,
 		CashGap cashGap,
