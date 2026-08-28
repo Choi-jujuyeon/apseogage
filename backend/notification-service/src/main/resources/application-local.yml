@@ -1,0 +1,16 @@
+# 로컬 IDE 실행용. 인프라 컨테이너(docker compose up)가 떠 있어야 한다.
+# 공통 DataSource/JPA 설정은 application.yml 에 있다.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/apseogage?currentSchema=notification
+    username: notification_app
+    password: ${NOTIFICATION_DB_PASSWORD}
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+  kafka:
+    bootstrap-servers: localhost:9092

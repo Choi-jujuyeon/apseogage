@@ -43,8 +43,16 @@ credentials.json
 service-account*.json
 application-secret.yml
 application-secret.yaml
-application-local.yml
-!application-local.yml.example
+
+# application-local.yml 은 무시하지 않는다.
+#
+# 흔한 Spring 관례는 이 파일을 무시하는 것이다. 보통 개인 비밀번호가 들어가기 때문이다.
+# 우리 구조는 다르다 — 접속 정보만 있고 비밀번호는 ${EDGE_DB_PASSWORD} 로 참조만 한다.
+# 값은 .env 에 있고 .env 는 무시된다.
+#
+# 이걸 무시하면 팀원이 clone 후 IDE 로 앱을 띄울 수 없다.
+# 우리 로컬 개발 방식이 "인프라만 Docker, 앱은 IDE(SPRING_PROFILES_ACTIVE=local)" 이므로
+# 이 파일이 없으면 개발을 시작할 수 없다.
 
 
 # ------------------------------------------------------------
