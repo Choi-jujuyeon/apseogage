@@ -390,7 +390,7 @@ SimulationOutcome run(TwinSnapshot snapshot, PlanningPeriod period,
 ```
 
 기준일은 `PlanningPeriod` 안에 있고, `engineVersion` 은 엔진이 자기 값을 결과에 찍는다.
-이렇게 두면 골든 데이터셋 테스트가 컨테이너 없이 돈다 — 실제로 엔진 테스트 32개가 DB 없이 돈다.
+이렇게 두면 골든 데이터셋 테스트가 컨테이너 없이 돈다 — 실제로 엔진 테스트 27개가 DB 없이 돈다.
 
 ### 이 규칙은 문서가 아니라 테스트가 지킨다
 

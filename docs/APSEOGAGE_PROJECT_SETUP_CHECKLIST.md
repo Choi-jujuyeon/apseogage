@@ -334,7 +334,7 @@
 - [x] **레퍼런스 A** — `scenario/engine/domain/` 순수 도메인 완성본 + 테스트
       ※ `Money` · `PlanningPeriod` · `CashflowEntry` · `TwinSnapshot` · `CashflowTimeline`
         · `CashGap` · `ReserveBreach` · `SafetyMargin` · `SimulationOutcome` · `SimulationEngine`
-      ※ 테스트 32개가 **컨테이너 없이** 돈다. 손으로 계산한 정답과 원 단위까지 맞춘다 (FR-SIM-004)
+      ※ 테스트 27개가 **컨테이너 없이** 돈다. 손으로 계산한 정답과 원 단위까지 맞춘다 (FR-SIM-004)
 - [x] **ArchUnit 규칙 + 테스트** — 문서가 아니라 `./gradlew test` 가 막는다
   - [x] `engine.domain` 이 `org.springframework` · `jakarta.persistence` 를 import 하면 실패
   - [x] `engine.domain` 이 `LocalDate.now()` · `Instant.now()` 를 호출하면 실패
