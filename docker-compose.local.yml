@@ -45,6 +45,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}
       # 인코딩·Collation 은 initdb 시점에 고정된다. 나중에 못 바꾼다.
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+      # 03-roles.sh 가 읽는다. SQL 파일에 비밀번호를 적지 않기 위해 .sh 로 만들었다.
+      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 .env 에 필요합니다}
+      FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 .env 에 필요합니다}
+      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 .env 에 필요합니다}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 .env 에 필요합니다}
     ports:
       - "5432:5432"          # 로컬 전용 — IDE 에서 붙기 위해
     volumes:

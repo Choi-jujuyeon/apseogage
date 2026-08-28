@@ -1,3 +1,39 @@
-/gradlew text eol=lf
-*.bat text eol=crlf
-*.jar binary
+# Windows 개발 PC + Linux 컨테이너 혼용 환경이다.
+# core.autocrlf=true 면 체크아웃 시 LF -> CRLF 로 바뀌는데,
+# 그 파일이 컨테이너 안에서 실행되면 `\r: command not found` 로 죽는다.
+# 컨테이너로 들어가거나 Linux 도구가 읽는 파일은 LF 로 고정한다.
+
+* text=auto
+
+# 셸 스크립트 — DB 초기화(`03-roles.sh`), 엔트리포인트 등
+*.sh            text eol=lf
+
+# 컨테이너 이미지 정의
+Dockerfile      text eol=lf
+*.Dockerfile    text eol=lf
+.dockerignore   text eol=lf
+
+# 컨테이너가 마운트해 읽는 설정·초기화 파일
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.conf          text eol=lf
+*.sql           text eol=lf
+.env.example    text eol=lf
+
+# Gradle Wrapper — Linux CI(Jenkins) 에서도 그대로 실행된다
+/gradlew        text eol=lf
+
+# Windows 전용
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+
+# 바이너리 — 줄바꿈 변환 금지
+*.jar           binary
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.gif           binary
+*.ico           binary
+*.pdf           binary
+*.woff          binary
+*.woff2         binary

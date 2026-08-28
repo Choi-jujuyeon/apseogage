@@ -303,26 +303,142 @@ com.ssafy.apseogage.scenario
 com.ssafy.apseogage.notification
 ```
 
-서비스 내부:
+### 서비스 내부 — 기능으로 먼저 나누고, 기능 안에서 역할로 나눈다
 
 ```text
-domain/
-application/
-infrastructure/
-presentation/
+{서비스}/
+├── {기능}/
+│   ├── domain/           업무 규칙 · Entity
+│   ├── application/      유스케이스 흐름 · 트랜잭션 경계
+│   ├── infrastructure/   Repository · 외부 Adapter
+│   └── presentation/     Controller
+└── common/               이 서비스 안에서만 공유
 ```
 
-정도로 시작한다.
+**역할(`domain`/`application`/…)을 최상위에 두지 않는다.**
+ERD 기준 Financial 에만 테이블이 15개쯤 몰리는데, 역할을 최상위로 두면
+`domain/` 하나에 엔티티 15개가 평평하게 쌓인다. 거래·Twin·정산 대사가 한 폴더에 섞이고,
+기능 하나를 고칠 때 네 폴더를 오가게 된다.
 
-초기부터 다음과 같은 대형 공통 Domain Module은 만들지 않는다.
+예 (Financial):
 
 ```text
-common-domain
-common-entity
-common-service
+com.ssafy.apseogage.financial/
+├── transaction/      거래 수집·정규화
+├── pattern/          반복 거래 탐지
+├── settlement/       POS ↔ 정산 ↔ 입금 대사
+├── twin/             Financial Twin 생성·버전
+├── anomaly/          Deterministic Anomaly
+├── importfile/       CSV·Excel Import + S3
+├── batch/            Initial / Incremental / Reconciliation
+├── outbox/           Transactional Outbox
+└── common/
 ```
 
-실제 공통 요구가 생겼을 때만 만든다.
+### 서비스마다 스타일이 다르다
+
+| 서비스 | 성격 | 스타일 |
+|---|---|---|
+| Edge | 인증·인가·라우팅. 로직이 얕다 | 얇은 레이어드 |
+| Financial | 수집·정규화·대사. CRUD + 배치 | 기능별 레이어드 |
+| **Scenario** | **순수 계산. 결정론 필수** | **`engine/domain/` 만 순수 도메인** |
+| AI | 자연어 변환 + 외부 호출 | 얇은 레이어드 (FastAPI) |
+| Notification | Consumer + CRUD | 얇은 레이어드 |
+
+하나의 패턴을 다섯 서비스에 강제하지 않는다. `CashFlowEvent` 같은 데이터에는
+지켜야 할 불변식이 거의 없어서 Aggregate 경계를 그어봐야 인터페이스만 늘어난다.
+
+### Scenario `engine/domain/` — 여기만 규칙이 다르다
+
+`NFR-001`(동일 입력 → 원 단위까지 동일 결과)과 `FR-BT-003`(골든 데이터셋이 수작업 정답과 일치)을
+만족하려면 계산 코어가 시계·DB·프레임워크에 의존하면 안 된다.
+
+```text
+scenario/engine/
+├── domain/            ← Spring · JPA · 시계 의존 0 (구현 완료 — 레퍼런스 A)
+│   ├── Money.java                원 단위 정수 VO. divide 없음
+│   ├── PlanningPeriod.java       30일 일단위 + 12개월 월단위. baseDate 를 인자로 받는다
+│   ├── CashflowEntry.java        엔진 입력 현금흐름 한 건
+│   ├── TwinSnapshot.java         주입받는 Twin. 엔진이 조회하지 않는다
+│   ├── CashflowTimeline.java     구간별 시작/수입/지출/종료
+│   ├── CashGap.java              BR-005
+│   ├── ReserveBreach.java        BR-006 — CashGap 과 다른 타입
+│   ├── SafetyMargin.java         BR-007
+│   ├── SimulationOutcome.java    결과 한 벌. engineVersion·twinVersion 포함
+│   └── SimulationEngine.java     순수 계산
+├── application/       트랜잭션 · 조회 · 저장
+└── infrastructure/    JPA · Internal REST
+```
+
+**새 도메인 로직을 쓸 때 이 폴더를 먼저 본다.** 규칙이 가장 엄격한 곳이라 예시로 삼기 좋다.
+
+이 패키지의 규칙:
+
+- `@Entity` · `@Service` · `@Component` · `@Autowired` 를 붙이지 않는다
+- Repository 를 호출하지 않는다. **Twin Snapshot 을 인자로 받는다**
+- `LocalDate.now()` · `Instant.now()` 를 호출하지 않는다. **기준일을 인자로 받는다**
+- `Money` 에 **`divide` 를 만들지 않는다** (FR-NORM-003).
+  나누는 순간 나머지를 어떻게 처리할지 정해야 하는데 그 규칙이 도메인마다 다르다
+  (분할 납부는 마지막 회차에 몰고, 배분은 큰 쪽부터 준다).
+  여기서 하나로 고정하면 부르는 쪽이 자기 규칙을 표현할 수 없다
+- `CashGap`(BR-005) 과 `ReserveBreach`(BR-006) 를 **다른 타입**으로 둔다.
+  둘을 `long` 으로 다니게 하면 화면에서 같은 "부족"으로 뭉뚱그려진다 (FR-RES-014)
+
+```java
+SimulationOutcome run(TwinSnapshot snapshot, PlanningPeriod period,
+                      List<CashflowEntry> scenarioEntries)
+```
+
+기준일은 `PlanningPeriod` 안에 있고, `engineVersion` 은 엔진이 자기 값을 결과에 찍는다.
+이렇게 두면 골든 데이터셋 테스트가 컨테이너 없이 돈다 — 실제로 엔진 테스트 32개가 DB 없이 돈다.
+
+### 이 규칙은 문서가 아니라 테스트가 지킨다
+
+위 규칙을 지키자고 적어두면 안 지켜진다. `ArchitectureRulesTest` 가 `./gradlew test` 에서 막는다.
+
+| 규칙 | 어디에 |
+|---|---|
+| `engine.domain` 이 `org.springframework` 를 의존하면 실패 | Scenario |
+| `engine.domain` 이 `jakarta.persistence` 를 의존하면 실패 | Scenario |
+| `engine.domain` 이 `*Repository` 를 의존하면 실패 | Scenario |
+| `engine.domain` 이 인자 없는 `now()` 를 호출하면 실패 | Scenario |
+| `engine.domain` 이 `Double`·`Float`·`BigDecimal` 을 쓰면 실패 | Scenario |
+| 서비스 최상위에 `domain`·`application` 패키지가 있으면 실패 | 4개 서비스 |
+| 다른 서비스 패키지를 import 하면 실패 | 4개 서비스 |
+
+규칙을 바꿔야 하면 그 파일을 고치는 것이 정상 경로다. 다만 **왜** 바꾸는지 커밋 메시지에 남긴다 —
+규칙을 지우는 것은 설계 결정이지 정리 작업이 아니다.
+
+> ArchUnit 주의: `that()` 에 걸리는 클래스가 0개면 기본적으로 **실패**한다.
+> "그런 패키지가 아예 없어야 한다" 류 금지 규칙에는 `.allowEmptyShould(true)` 가 필요하다.
+
+### 쓰는 패턴 · 쓰지 않는 패턴
+
+| 쓴다 | 어디에 | 근거 |
+|---|---|---|
+| Value Object | `engine/domain/Money` | 원 단위 정수를 타입으로 강제. `divide` 를 열지 않는다 (FR-NORM-003) |
+| Port & Adapter | 외부 연동 전부 | Mock 과 실제가 같은 정규화 결과 (FR-DATA-015) |
+| Strategy | Optimization 탐색 | 나중에 Solver 교체 (FR-OPT-012) |
+| Transactional Outbox | Financial → Kafka | DB 커밋과 발행 사이 유실 방지 |
+
+| 쓰지 않는다 | 이유 |
+|---|---|
+| CQRS | 읽기/쓰기 부하가 다르지 않다 |
+| Event Sourcing | Twin 버전 관리로 이력 추적이 충분하다 |
+| Saga | Outbox + Consumer 멱등성으로 충분하다 |
+| Repository 재추상화 | Spring Data JPA 위에 한 겹 더는 낭비다 |
+
+### 서비스 간 공유 모듈을 만들지 않는다
+
+```text
+common-domain     ✗
+common-entity     ✗
+common-service    ✗
+```
+
+"Money 를 네 서비스에서 다 쓰니까 공통 모듈로 빼자"는 유혹이 온다.
+그 순간 서비스끼리 컴파일 의존이 생기고 Bounded Context 가 사라진다.
+**중복을 감수하는 편이 낫다.** `common/` 은 각 서비스 안에서만 쓴다.
 
 ---
 

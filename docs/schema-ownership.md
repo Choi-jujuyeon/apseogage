@@ -1,0 +1,294 @@
+# 스키마 소유 배분 — Phase 3-A
+
+> ERD `docs/1차 초안 수정본.sql` 의 테이블을 논리 스키마 4종에 배분한다.
+> 이 문서가 3-B(DDL 변환)와 기능 폴더 README 의 기준이 된다.
+
+작성일: 2026-08-28
+기준 규칙: `CLAUDE.md` §6 · 가이드 §3-1 · 아키텍처 v41
+
+| 스키마 | 소유 서비스 |
+|---|---|
+| `core` | Edge API |
+| `financial` | Financial Service |
+| `simulation` | Scenario Service |
+| `notification` | Notification Service |
+
+**다른 서비스의 스키마를 직접 조회하지 않는다.** 필요하면 Internal REST · Kafka Event · Snapshot Contract.
+
+---
+
+## 먼저 — 테이블 수 정정
+
+ERD 파일 맨 앞에 **BOM(`EF BB BF`)** 이 있어서 첫 테이블 `AI_STRUCTURING_SESSION` 이
+`^CREATE TABLE` 패턴에 걸리지 않는다.
+
+```
+잘못된 셈    grep -c '^CREATE TABLE'   → 42
+실제         43개
+```
+
+이 문서는 **43개 전수**를 다룬다.
+
+---
+
+## core — Edge API (6개)
+
+사용자·인증·사업장·권한. Edge 가 유일한 외부 진입점이므로 인증 관련이 전부 여기 있다.
+
+| 테이블 | 근거 |
+|---|---|
+| `APP_USER` | Canonical Account (FR-AUTH-008) |
+| `LOCAL_CREDENTIAL` | 자체 이메일·비밀번호 (FR-AUTH-002). 단방향 Hash 저장 |
+| `SOCIAL_ACCOUNT` | Kakao / Toss (FR-AUTH-001) |
+| `USER_IDENTITY` | PortOne CI 보호값 (FR-AUTH-007, NFR-032). Raw CI 저장 금지 |
+| `BUSINESS` | 대표 사업장 (FR-AUTH-004, FR-AUTH-005) |
+| `BUSINESS_MEMBER` | 접근 권한 (NFR-007 businessId 격리) |
+
+> **네이밍 확인 필요** — 요구사항 §9 는 `AuthIdentity(provider: LOCAL/TOSS/KAKAO)` 하나로 정의한다.
+> ERD 는 `LOCAL_CREDENTIAL` 과 `SOCIAL_ACCOUNT` 로 나눴다.
+> 분리해도 동작하지만 `UNIQUE(provider, providerUserId)` 를 한 곳에서 보장하기 어렵다.
+> 3-B 에서 결정한다.
+
+---
+
+## financial — Financial Service (21개)
+
+수집·정규화·대사·Twin. 가장 크다.
+
+### 연결·수집 (5)
+
+| 테이블 | 근거 |
+|---|---|
+| `FINANCIAL_ACCOUNT` | 계좌 (FR-DATA-001) |
+| `LOAN_ACCOUNT` | 대출 (FR-DATA-004) |
+| `DATA_SOURCE` | 연결 상태·수집 범위·마지막 성공 (FR-DATA-014) |
+| `SYNC_JOB` | Initial / Incremental Sync (FR-JOB-001) |
+| `SOURCE_RECORD` | 원본 식별자·Hash·S3 Key (FR-DATA-011 중복 방지) |
+
+### 정규화·분류 (5)
+
+| 테이블 | 근거 |
+|---|---|
+| `CASH_FLOW_EVENT` | 공통 현금흐름 (FR-NORM-001, FR-NORM-002) |
+| `CLASSIFICATION_RULE` | 사용자 확정 분류 우선 (BR-004, FR-NORM-008) |
+| `RECURRING_PATTERN` | 반복 후보 (FR-NORM-004, FR-NORM-005) |
+| `RECURRING_PATTERN_EVENT` | 근거 거래 연결 |
+| `POS_DAILY_SALES` | POS 매출 (FR-DATA-006). **현금 유입이 아니다** (BR-001) |
+
+### 정산 대사 (2)
+
+| 테이블 | 근거 |
+|---|---|
+| `SETTLEMENT_EXPECTATION` | 정산 예정 = `EXPECTED` (BR-002) |
+| `SETTLEMENT_MATCH` | 예정 ↔ 실제 입금 연결 (FR-REC-003, FR-REC-005) |
+
+### Import (1)
+
+| 테이블 | 근거 |
+|---|---|
+| `IMPORT_FILE` | S3 Key + 메타데이터 (FR-DATA-008~011) |
+
+### Financial Twin (5)
+
+| 테이블 | 근거 |
+|---|---|
+| `FINANCIAL_TWIN` | Twin 본체 (FR-TWIN-001) |
+| `FINANCIAL_TWIN_VERSION` | 버전 관리 (FR-TWIN-003, FR-TWIN-004) |
+| `FINANCIAL_TWIN_CASH_FLOW` | Twin 스냅샷의 현금흐름 |
+| `FINANCIAL_TWIN_PATTERN` | Twin 스냅샷의 반복 패턴 |
+| `FINANCIAL_TWIN_ASSUMPTION` | 장기 가정 (FR-TWIN-009) |
+
+### 이상 탐지 (2)
+
+| 테이블 | 근거 |
+|---|---|
+| `ANOMALY_DETECTION` | Deterministic Anomaly (아키텍처 v41 Financial ②) |
+| `ANOMALY_DETECTION_POLICY` | 임계값·쿨다운 (FR-ALERT-008 Stretch) |
+
+### 이벤트 발행 (1)
+
+| 테이블 | 근거 |
+|---|---|
+| `OUTBOX_EVENT` | **Financial 전용으로 분리** — 아래 발견사항 참조 |
+
+---
+
+## simulation — Scenario Service (11개)
+
+시나리오·시뮬레이션·백테스트. AI 구조화 세션도 여기다.
+
+| 테이블 | 근거 |
+|---|---|
+| `SCENARIO` | 상태 `DRAFT`/`SAVED`/`ACTIVE`/`ARCHIVED` (FR-RES-005) |
+| `SCENARIO_VERSION` | 카드·정책·가정 Snapshot (FR-RES-010) |
+| `SCENARIO_ACTION` | Decision Card 효과 (FR-SCN-010) |
+| `SEARCH_POLICY` | fixed / searchable / preferences / excluded (FR-SCN-003) |
+| `SIMULATION_JOB` | `idempotency_key` 보유 (FR-JOB-006) |
+| `SIMULATION_RUN` | twinVersion · engineVersion 기록 (FR-SIM-001, FR-SIM-015) |
+| `SIMULATION_RESULT` | Cash Gap · 안전마진 등 (FR-SIM-005~010) |
+| `SIMULATION_TIMELINE` | 30일 일단위 + 12개월 월단위 (FR-SIM-003) |
+| `BACKTEST_RUN` | MAE · WAPE (FR-BT-004~007) |
+| `BACKTEST_TIMELINE` | 예측 vs 실제 (FR-BT-006) |
+| `AI_STRUCTURING_SESSION` | **AI 서비스가 아니라 Scenario 소유** — 아래 참조 |
+| `PROCESSED_EVENT` | Consumer 멱등성. **분리 후 Scenario 소유분** — HIGH-2 참조 |
+
+### `AI_STRUCTURING_SESSION` 이 `simulation` 에 있는 이유
+
+**AI Service 는 DB 에 직접 접근하지 않는다** (`CLAUDE.md` §5, 아키텍처 v41).
+그런데 이 테이블은 `scenario_version_id` 를 가지고 구조화 결과·승인 시각을 저장한다.
+
+→ **Scenario 가 소유**하고 AI 는 Internal REST 로만 읽고 쓴다.
+AI 서비스에 DB 커넥션이 생기면 `architecture-reviewer` 가 CRITICAL 로 잡는다.
+
+---
+
+## notification — Notification Service (3개)
+
+| 테이블 | 근거 |
+|---|---|
+| `ALERT` | 심각도·읽음·중복키 (FR-ALERT-004, FR-ALERT-005) |
+| `ALERT_IMPACT` | 변화 전후 값·원인 (FR-ALERT-002) |
+| `NOTIFICATION_PREFERENCE` | 동의·임계값 (FR-ALERT-007) |
+| `PROCESSED_EVENT` | Consumer 멱등성. **분리 후 Notification 소유분** — HIGH-2 참조 |
+
+---
+
+## 미배정 (1개)
+
+| 테이블 | 상태 |
+|---|---|
+| `AUDIT_LOG` | **소유 미정** — MEDIUM-1 참조. 사용자 결정 대기 |
+
+---
+
+## 발견사항 — 결정이 필요하다
+
+### 🔴 HIGH-1 · `OUTBOX_EVENT` 가 공유 테이블로 설계됐다
+
+```sql
+OUTBOX_EVENT (
+  event_id, producer_service, aggregate_type, aggregate_id,
+  event_type, payload, status, ...
+)
+```
+
+`producer_service` 컬럼이 있다는 건 **한 테이블을 여러 서비스가 쓴다**는 뜻이다.
+
+Producer 는 둘이다.
+- Financial → `FINANCIAL_TWIN_UPDATED` · `ANOMALY_DETECTED`
+- Scenario → `SCENARIO_RISK_CHANGED`
+
+공유 테이블이면 **Scenario 가 `financial` 스키마에 INSERT** 해야 한다. Data Ownership 위반이다.
+
+더 근본적인 문제가 있다. Transactional Outbox 는 **업무 데이터 변경과 같은 트랜잭션**에서
+Outbox 를 써야 유실이 없다. 스키마가 다르면 같은 트랜잭션으로 묶기 어렵다.
+
+**→ 분리한다.**
+
+```
+financial.outbox_event      Financial 이 소유
+simulation.outbox_event     Scenario 가 소유
+```
+
+`producer_service` 컬럼은 불필요해진다.
+
+### 🔴 HIGH-2 · `PROCESSED_EVENT` 도 같은 문제
+
+```sql
+PROCESSED_EVENT (
+  event_id, processor, processor_version,
+  consumer_service, event_type, processing_mode, ...
+)
+```
+
+Consumer 는 둘이다.
+- Scenario ← `SIMULATION_JOB_REQUESTED` · `FINANCIAL_TWIN_UPDATED`
+- Notification ← `ANOMALY_DETECTED` · `SCENARIO_RISK_CHANGED`
+
+**→ 분리한다.**
+
+```
+simulation.processed_event      UNIQUE(event_id, processor, processor_version)
+notification.processed_event    UNIQUE(event_id, processor, processor_version)
+```
+
+`consumer_service` 컬럼은 불필요해진다.
+
+### 🟡 MEDIUM-1 · `AUDIT_LOG` 소유가 정해지지 않았다
+
+```sql
+AUDIT_LOG (audit_log_id, request_id, action, target_type, target_id,
+           before_data, after_data, business_id, user_id, created_at)
+```
+
+감사 대상이 두 곳에서 발생한다.
+
+| 발생 위치 | 예 |
+|---|---|
+| Edge | 로그인 · 계정 연결 · 권한 변경 (FR-AUTH-009, FR-AUTH-011) |
+| Financial | 거래 분류 변경 · **제외 거래의 감사 이력** (FR-DATA-013, FR-NORM-010) |
+
+| 선택 | 장점 | 단점 |
+|---|---|---|
+| **A. `core` 에 한 벌** (추천) | 조회가 단순. 6주에 적합 | Financial 이 Edge 에 Internal REST 로 기록 요청해야 함 |
+| B. 스키마별로 각각 | 소유 규칙이 깔끔 | 감사 로그 조회가 4곳 조인 |
+
+**추천: A.** MVP 감사 요구가 무겁지 않고, 조회 단순함이 더 중요하다.
+Financial 은 `POST /internal/audit-logs` 로 기록한다.
+
+**사용자 결정 필요.**
+
+### 🟡 MEDIUM-2 · `LOCAL_CREDENTIAL` + `SOCIAL_ACCOUNT` 분리
+
+요구사항 §9 는 하나로 정의한다.
+
+```
+AuthIdentity(user, provider: LOCAL|TOSS|KAKAO, providerUserId, ...)
+UNIQUE(provider, providerUserId)
+```
+
+ERD 는 둘로 나눴다. 나눠도 되지만 `UNIQUE(provider, providerUserId)` 를 한 곳에서 보장할 수 없고,
+`FR-AUTH-008`("연결 후 어떤 방식으로 로그인해도 같은 내부 사용자 ID")을 확인하는 쿼리가 두 테이블을 봐야 한다.
+
+**추천: 요구사항대로 `AUTH_IDENTITY` 하나로 통합.** 비밀번호 해시는 `provider=LOCAL` 행의 별도 컬럼.
+
+**사용자 결정 필요.**
+
+### 🟡 MEDIUM-3 · FK 가 하나도 없다
+
+```
+PRIMARY KEY 선언   43개
+FOREIGN KEY 선언    0개
+```
+
+스키마를 넘는 FK 는 금지지만, **스키마 내부 FK 는 걸어야 한다.**
+없으면 `SCENARIO_VERSION` 이 존재하지 않는 `SCENARIO` 를 가리키는 상태가 DB 레벨에서 막히지 않는다.
+
+3-B 에서 스키마 내부 관계에 FK 를 추가한다. `business_id` 처럼 스키마를 넘는 참조는 **값 복사**로 둔다.
+
+### 🟡 MEDIUM-4 · 스키마가 지정되어 있지 않다
+
+ERD 의 테이블명에 스키마 접두어가 없다. 3-B 에서 이 문서 기준으로 부여한다.
+
+---
+
+## 배분 요약
+
+| 스키마 | 테이블 수 |
+|---|---|
+| `core` | 6 (+ `AUDIT_LOG` 결정 시 7) |
+| `financial` | 21 |
+| `simulation` | 11 |
+| `notification` | 3 |
+| 결정 대기 | `AUDIT_LOG` 1 |
+| **합계** | **43** |
+
+`OUTBOX_EVENT` 와 `PROCESSED_EVENT` 는 분리되므로 실제 생성되는 테이블은 43개보다 2개 많다.
+
+---
+
+## 3-B 로 넘기기 전 확인
+
+- [ ] MEDIUM-1 `AUDIT_LOG` 위치 결정
+- [ ] MEDIUM-2 `AUTH_IDENTITY` 통합 여부 결정
+- [ ] HIGH-1 · HIGH-2 분리안 승인

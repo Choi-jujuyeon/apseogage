@@ -59,7 +59,12 @@
 - [x] DB: **UTF8 / `C.UTF-8`** — initdb 시점 고정, 나중에 못 바꿈
 - [x] 타임존: **`Asia/Seoul`** (컬럼 `TIMESTAMPTZ` / PostgreSQL / JVM / 컨테이너 4곳 일치)
 - [x] 로컬 실행: **인프라만 Docker, 앱은 IDE** (`SPRING_PROFILES_ACTIVE=local`)
-- [ ] Spring Batch 메타 테이블 위치 — **ERD 확정 후 결정** (그 전까지 Batch Job 구현 보류)
+- [x] **패키지 구조: 기능 우선 + 기능 안에서 역할** — 역할을 최상위에 두지 않는다 (가이드 §1-3)
+- [x] **Scenario `engine/domain/` 만 순수 도메인** — Spring·JPA·시계 의존 0 (NFR-001, FR-BT-003)
+- [x] **서비스 간 공유 모듈 금지** — `common-domain`·`common-entity` 만들지 않는다. `common/`은 서비스 내부만
+- [x] Spring Batch 메타 테이블 위치 — **`batch` 전용 스키마** (소유 `financial_app`)
+      ※ `financial` 에 섞으면 도메인 테이블과 프레임워크 테이블이 한 Flyway 이력에 들어간다
+      ※ ERD 초안(`docs/1차 초안 수정본.sql`)은 **43개 테이블**이다. 파일 앞 BOM 때문에 `^CREATE TABLE` 로 세면 42개로 나온다
 
 ---
 
@@ -83,7 +88,7 @@
 - [x] Docker Compose: **v5.3.0** (v2 계열 플러그인) — Docker Engine 29.6.1
 - [x] Docker `latest` 태그 금지 — Compose·Dockerfile 전수 검사, `latest` 0건
 - [x] Timezone: `Asia/Seoul` — 컨테이너 10개 전수 · PostgreSQL · JVM · Jackson 확인
-      ※ 컬럼 `TIMESTAMPTZ` 적용은 Phase 3 (테이블 생성 시)
+      ※ 컬럼 `TIMESTAMPTZ` 적용 완료 — 3-B 에서 130개 전량 변환 확인
 
 ## Monorepo
 - [x] `backend/edge-api`
@@ -263,23 +268,127 @@
 
 # 3. PostgreSQL / Flyway / Kafka / Outbox
 
+> **진행 순서** — Phase 3 는 중간에 한 번 끊긴다.
+> 스키마 배분(3-A)이 끝나야 각 기능 폴더가 담당할 테이블이 정해지고,
+> 그래야 README 를 추측 없이 쓸 수 있다.
+>
+> ```
+> 3-A  ERD 스키마 배분           43개 테이블 → core / financial / simulation / notification
+> 3-B  DDL 변환                  TIMESTAMPTZ + PostgreSQL 문법 + 스키마 내부 FK
+> 3-C  스키마·계정 생성 스크립트   infra/postgres/init/
+> ───  패키지 골격 · README · ArchUnit · engine/domain 레퍼런스  ───
+> 3-D  Kafka 토픽 + Event Envelope
+> 3-E  Outbox + Consumer 멱등성   ← 여기서 4레이어 레퍼런스 완성
+> ```
+
+## 3-A. ERD 스키마 배분
+
+- [x] 43개 테이블을 4개 스키마에 배분하고 `docs/schema-ownership.md` 로 기록 — core 6 · financial 21 · simulation 13 · notification 4
+      ※ ERD 파일 앞에 **BOM** 이 있어 `^CREATE TABLE` 로 세면 42개로 나온다. 실제는 **43개**
+- [x] 경계가 애매한 테이블 확정 — `AUDIT_LOG`→`core`(Edge 소유), `AI_STRUCTURING_SESSION`→`simulation`(AI 는 DB 접근 금지)
+- [x] 공유 테이블 분리 — `OUTBOX_EVENT`→financial·simulation, `PROCESSED_EVENT`→simulation·notification. `producer_service`·`consumer_service` 컬럼 제거
+      ※ 하나의 테이블을 여러 서비스가 쓰면 Data Ownership 위반이다
+
+## 3-B. DDL 변환
+
+- [x] `TIMESTAMP` → **`TIMESTAMPTZ`** 전량 변환 — 실행 후 `timestamptz` 130개 / `timestamp` **0개** 확인
+- [x] MySQL 백틱 문법 → PostgreSQL DDL — `infra/erd/convert_erd.py` 로 변환
+- [x] 테이블·컬럼명 소문자 snake_case 로 통일
+- [x] **스키마 내부 FK 추가** — 원본 0건 → **45개**. 컬럼명·테이블명이 다른 경우는 별칭으로 해결
+- [x] **스키마를 넘는 FK 는 만들지 않는다** — 실행 후 스키마 간 FK **0건** 확인. 생략된 33건은 리포트에 기록
+- [x] 금액 컬럼 확인 — `bigint` 28 · `numeric` 1, **부동소수점 0건**
+- [x] 중복 방지 UNIQUE — ERD 에 없어서 **8개 추가** (NFR-003, FR-JOB-006, FR-DATA-011, FR-ALERT-005)
+      ※ `(event_id, processor, processor_version)` 동작 검증: 같은 버전 중복 거부 · V2 Replay 허용 (기획서 §49)
+
+## 3-C. 스키마·계정 생성
+
+- [x] `infra/postgres/init/02-schema.sql` — 논리 스키마 4종 + `batch`
+      ※ `REVOKE ALL ON SCHEMA public FROM PUBLIC` 도 여기서 한다
+- [x] `infra/postgres/init/03-roles.sh` — 서비스 계정 4종 + 권한
+      ※ `.sql` 이 아니라 `.sh` 다. 비밀번호를 파일에 박지 않고 환경변수로 받기 위해서다
+      ※ Flyway 는 계정을 만들지 못한다. 이 스크립트가 먼저 실행되어야 한다
+- [x] `down -v` 후 재기동으로 초기화 스크립트 재현 확인
+- [x] **격리 실검증** — `financial_app` 이 `financial` 에 CREATE 성공 / `core` 에 `permission denied`
+- [x] JPA + PostgreSQL 드라이버 추가 (Flyway 는 아직 넣지 않는다 — 새 ERD 확정 후 V1 배치)
+- [x] 서비스별 `application-{local,docker}.yml` DataSource — 접속 정보만 프로파일에, 공통 설정은 `application.yml`
+- [x] 4개 서비스 모두 각자 계정으로 실제 컨테이너 기동 확인 (`SPRING_PROFILES_ACTIVE=local`)
+- [x] Connection Pool: 서비스당 `hikari.maximum-pool-size=8` (합계 32, `max_connections=100` 여유)
+      ※ 테스트로 강제한다 — `DataSourceConfigTest` 가 8이 아니면 실패한다
+- [x] Testcontainers 도입 — JPA 가 올라오면서 `@SpringBootTest` 에 실제 DB 가 필요해졌다
+      ※ H2 로 대체하지 않는다. PostgreSQL 과 동작이 달라 검증이 무의미해진다
+      ※ Testcontainers **2.x** 는 아티팩트명이 `testcontainers-junit-jupiter` 로 바뀌었다 (1.x 는 `junit-jupiter`)
+      ※ 1.21.x 는 Docker Engine 29 와 API 협상에 실패한다 (`/info` 400). 2.0.5 이상을 쓴다
+
+## 패키지 골격 · 레퍼런스 · ArchUnit (3-C 와 3-D 사이)
+
+가이드 §1-3 을 실제 폴더로 만든다. 팀원이 각자 폴더에서 병렬 개발을 시작하는 시점이다.
+
+- [x] 기능 폴더 24개 생성 (아래 `## 패키지 구조` 참조) — 기능당 4레이어, 총 96개 폴더
+- [x] 폴더별 `README.md` — 담당 요구사항 ID · 핵심 업무 규칙 · **담당 테이블** · 소유 스키마 (24 + `common/` 4 = 28개)
+      ※ 클래스명·메서드 시그니처는 적지 않는다. 코드가 바뀌면 README 가 거짓말이 된다
+- [x] **레퍼런스 A** — `scenario/engine/domain/` 순수 도메인 완성본 + 테스트
+      ※ `Money` · `PlanningPeriod` · `CashflowEntry` · `TwinSnapshot` · `CashflowTimeline`
+        · `CashGap` · `ReserveBreach` · `SafetyMargin` · `SimulationOutcome` · `SimulationEngine`
+      ※ 테스트 32개가 **컨테이너 없이** 돈다. 손으로 계산한 정답과 원 단위까지 맞춘다 (FR-SIM-004)
+- [x] **ArchUnit 규칙 + 테스트** — 문서가 아니라 `./gradlew test` 가 막는다
+  - [x] `engine.domain` 이 `org.springframework` · `jakarta.persistence` 를 import 하면 실패
+  - [x] `engine.domain` 이 `LocalDate.now()` · `Instant.now()` 를 호출하면 실패
+  - [x] `engine.domain` 이 `Repository` 를 의존하면 실패 — Twin Snapshot 을 인자로 받는다
+  - [x] `engine.domain` 이 `Double`·`Float`·`BigDecimal` 을 쓰면 실패 (FR-NORM-003)
+  - [x] 서비스 최상위에 `domain` · `application` 패키지가 있으면 실패 (4개 서비스 전부)
+  - [x] 서비스 간 패키지를 import 하면 실패 (4개 서비스 전부)
+  - [x] **역검증 완료** — 일부러 위반을 심어 6개 규칙이 실제로 잡는 것을 확인했다
+        ※ ArchUnit 은 `that()` 에 걸리는 클래스가 0개면 기본 실패한다.
+          "그런 패키지가 없어야 한다" 류 규칙에는 `.allowEmptyShould(true)` 가 필요하다
+- [ ] 레퍼런스 B(`financial/outbox/` 4레이어 CRUD)는 **3-E 에서 완성**
+
+## 패키지 구조 (엔티티를 만들기 전에 확정한다)
+
+체크리스트는 "무엇을 만들지"만 말하고 "어디에 둘지"를 말하지 않는다.
+Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때는 되돌리기 어렵다.
+상세는 가이드 §1-3.
+
+- [x] **기능 우선** — `{서비스}/{기능}/{domain,application,infrastructure,presentation}`
+      ※ `domain/`·`application/` 을 서비스 최상위에 두지 않는다 — ArchUnit 이 막는다
+- [x] Financial 기능 폴더 — `transaction` · `pattern` · `settlement` · `twin` · `anomaly` · `importfile` · `batch` · `outbox`
+- [x] Scenario 기능 폴더 — `card` · `scenario` · `policy` · `engine` · `optimization` · `run` · `backtest` · `reevaluation`
+- [x] Edge 기능 폴더 — `auth` · `business` · `ownership` · `job` · `health`
+- [x] Notification 기능 폴더 — `alert` · `preference` · `consumer`
+- [x] 각 서비스에 `common/` (그 서비스 안에서만 공유)
+- [x] **서비스 간 공유 모듈 금지** — `common-domain`·`common-entity`·`common-service` 만들지 않는다 — ArchUnit 이 막는다
+
+### Scenario `engine/domain/` 규칙 (NFR-001, FR-BT-003)
+- [x] `@Entity` · `@Service` · `@Component` · `@Autowired` 를 붙이지 않는다
+- [x] Repository 를 호출하지 않는다 — **Twin Snapshot 을 인자로 받는다**
+- [x] `LocalDate.now()` 를 호출하지 않는다 — **기준일을 인자로 받는다**
+- [x] `Money` VO — 원 단위 정수 강제, `divide` 를 만들지 않는다 (FR-NORM-003)
+- [x] `CashGap`(BR-005) 과 `ReserveBreach`(BR-006) 를 **다른 타입**으로 분리 (FR-RES-014)
+- [ ] 골든 데이터셋 테스트가 **컨테이너 없이** 도는지 확인
+
 ## Schema
-- [ ] `core`
-- [ ] `financial`
-- [ ] `simulation`
-- [ ] `notification`
-- [ ] 인코딩 `UTF8` · Collation `C.UTF-8` (initdb 시점 고정 — 나중에 못 바꿈)
-- [ ] 컬럼은 `TIMESTAMPTZ` (`TIMESTAMP` 아님)
-- [ ] PostgreSQL `timezone=Asia/Seoul` · JVM `-Duser.timezone=Asia/Seoul` · 컨테이너 `TZ` 일치
-- [ ] Spring Batch 메타 테이블 위치 — **ERD 확정 후 결정** (후보: `financial` 스키마 / `batch` 전용 스키마)
-- [ ] Connection Pool: 서비스당 `hikari.maximum-pool-size=8` (합계 32, `max_connections=100` 여유 확보)
+- [x] `core`
+- [x] `financial`
+- [x] `simulation`
+- [x] `notification`
+- [x] `batch` (Spring Batch 메타 전용, 소유 `financial_app`)
+- [x] 인코딩 `UTF8` · Collation `C.UTF-8` (initdb 시점 고정 — 나중에 못 바꿈)
+- [x] 컬럼은 `TIMESTAMPTZ` (`TIMESTAMP` 아님) — 3-B 에서 130개 전량 변환
+- [x] PostgreSQL `timezone=Asia/Seoul` · JVM `-Duser.timezone=Asia/Seoul` · 컨테이너 `TZ` 일치
+      ※ JVM 은 `gradle.properties` 가 아니라 `build.gradle` 의 Test·JavaExec 태스크에 걸어야 한다.
+        `org.gradle.jvmargs` 는 Gradle 데몬용이라 포크되는 JVM 에 전달되지 않는다
+      ※ 개발 PC 가 KST 라 그냥 통과할 수 있다. `America/New_York` 로 바꿔 실패하는지 확인했다
+- [x] Spring Batch 메타 테이블 위치 — **`batch` 전용 스키마**로 확정
+- [x] Connection Pool: 서비스당 `hikari.maximum-pool-size=8` (합계 32, `max_connections=100` 여유 확보)
+      ※ `DataSourceConfigTest` 가 8이 아니면 실패한다 — 문서가 아니라 테스트가 지킨다
 
 ## DB Account / 권한
-- [ ] `edge_app`
-- [ ] `financial_app`
-- [ ] `scenario_app`
-- [ ] `notification_app`
-- [ ] 타 서비스 Schema 직접 접근 제한
+- [x] `edge_app` → `core`
+- [x] `financial_app` → `financial` + `batch`
+- [x] `scenario_app` → `simulation`
+- [x] `notification_app` → `notification`
+- [x] 타 서비스 Schema 직접 접근 제한
+      ※ DB 레벨 실검증: `financial_app` 이 `core` 에 `permission denied`, `edge_app` 이 `financial` 에 `permission denied`
+      ※ 앱 레벨: 4개 서비스가 각자 계정으로 기동 확인 (`SPRING_PROFILES_ACTIVE=local`)
 
 ## Flyway
 - [ ] Edge/core Migration
