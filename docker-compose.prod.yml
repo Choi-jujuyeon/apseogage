@@ -71,6 +71,11 @@ services:
     image: ${REGISTRY}/edge-api:${IMAGE_TAG}
     environment:
       <<: *jvm-env
+      # 앱 컨테이너는 Compose 의 environment 로 준 것만 받는다.
+      # .env 는 Compose 파일 안의 ${...} 치환에만 쓰이고 컨테이너로 자동 전달되지 않는다.
+      # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT Secret 까지 모든 컨테이너가 갖게 된다.
+      # 서비스는 자기 계정 비밀번호 하나만 받는다 (CLAUDE.md 9).
+      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -90,6 +95,7 @@ services:
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
+      FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -109,6 +115,7 @@ services:
     image: ${REGISTRY}/scenario-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
+      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     depends_on:
       postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
@@ -127,6 +134,7 @@ services:
     image: ${REGISTRY}/notification-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}

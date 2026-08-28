@@ -182,6 +182,11 @@ services:
     container_name: apseogage-edge-api
     environment:
       <<: *jvm-env
+      # 앱 컨테이너는 Compose 의 environment 로 준 것만 받는다.
+      # .env 는 Compose 파일 안의 ${...} 치환에만 쓰이고 컨테이너로 자동 전달되지 않는다.
+      # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT Secret 까지 모든 컨테이너가 갖게 된다.
+      # 서비스는 자기 계정 비밀번호 하나만 받는다 (CLAUDE.md 9).
+      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
       - "8080:8080"
     depends_on:
@@ -207,6 +212,7 @@ services:
     container_name: apseogage-financial
     environment:
       <<: *jvm-env
+      FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
       - "8081:8081"
     depends_on:
@@ -232,6 +238,7 @@ services:
     container_name: apseogage-scenario
     environment:
       <<: *jvm-env
+      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
       - "8082:8082"
     depends_on:
@@ -256,6 +263,7 @@ services:
     container_name: apseogage-notification
     environment:
       <<: *jvm-env
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
       - "8083:8083"
     depends_on:

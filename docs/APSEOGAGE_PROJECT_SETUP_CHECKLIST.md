@@ -308,6 +308,11 @@
       ※ `.sql` 이 아니라 `.sh` 다. 비밀번호를 파일에 박지 않고 환경변수로 받기 위해서다
       ※ Flyway 는 계정을 만들지 못한다. 이 스크립트가 먼저 실행되어야 한다
 - [x] `down -v` 후 재기동으로 초기화 스크립트 재현 확인
+- [x] **앱 컨테이너에 DB 비밀번호 주입** — `environment:` 에 서비스별로 하나씩
+      ※ `.env` 는 Compose 파일의 `${...}` 치환용이다. 컨테이너로 자동 전달되지 **않는다**
+      ※ `env_file: .env` 로 통째로 넣지 않는다 — LLM 키·JWT Secret 까지 모든 컨테이너가 갖게 된다
+      ※ `:?` 가드로 변수 누락 시 컨테이너가 뜨기 전에 거부시킨다.
+        없으면 빈 문자열로 풀려 `password authentication failed` 라는 엉뚱한 에러로 죽는다
 - [x] **격리 실검증** — `financial_app` 이 `financial` 에 CREATE 성공 / `core` 에 `permission denied`
 - [x] JPA + PostgreSQL 드라이버 추가 (Flyway 는 아직 넣지 않는다 — 새 ERD 확정 후 V1 배치)
 - [x] 서비스별 `application-{local,docker}.yml` DataSource — 접속 정보만 프로파일에, 공통 설정은 `application.yml`
