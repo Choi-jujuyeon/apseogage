@@ -245,6 +245,10 @@ services:
       - "8082:8082"
     depends_on:
       postgres: {condition: service_healthy}
+      # Scenario 는 단기 Job 상태를 Redis 에 둔다 (redis-cache SKILL 허용 용도 "공통").
+      # starter-data-redis 가 classpath 에 있으므로 RedisHealthIndicator 가 자동 등록된다 —
+      # redis 보다 먼저 뜨면 health 가 DOWN 이 되어 컨테이너가 unhealthy 로 남는다.
+      redis: {condition: service_healthy}
       kafka: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
