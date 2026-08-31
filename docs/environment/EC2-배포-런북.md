@@ -258,7 +258,7 @@ docker exec -i $(docker compose -f docker-compose.prod.yml ps -q kafka) \
 
 ```bash
 curl -I http://j15a308.p.ssafy.io          # 200
-curl  http://j15a308.p.ssafy.io/api/health # Edge 응답
+curl  http://j15a308.p.ssafy.io/api/v1/health # Edge 응답
 ```
 
 브라우저에서 `http://j15a308.p.ssafy.io` 가 열리면 4장 완료다.
@@ -294,9 +294,13 @@ sudo certbot certonly --webroot \
 sudo certbot certonly --webroot \
   -w /var/www/certbot \
   -d j15a308.p.ssafy.io \
-  --email <팀 대표 이메일> \
-  --agree-tos --no-eff-email
+  --non-interactive --agree-tos --register-unsafely-without-email
 ```
+
+> 이메일을 등록하지 않았다. 만료 경고 메일을 못 받는 대신 개인정보가 외부로 나가지 않는다.
+> 갱신은 5-4 의 `certbot.timer` + deploy hook 이 담당한다.
+> 팀 공용 메일로 경고를 받으려면 `--register-unsafely-without-email` 대신
+> `--email <주소> --no-eff-email` 을 쓴다.
 
 확인:
 
@@ -307,58 +311,61 @@ sudo ls -l /etc/letsencrypt/live/j15a308.p.ssafy.io/
 
 ## 5-3. TLS 설정으로 교체
 
-발급이 **끝난 뒤에만** 한다. 인증서 없이 443 설정을 올리면 nginx 가 기동 실패하고,
-그러면 발급에 필요한 80 번까지 같이 죽는다.
+저장소의 `docker-compose.prod.yml` 은 이미 `nginx-tls.conf` 를 마운트한다 (인증서 발급 완료 상태 기준).
+
+**인증서가 없는 새 서버에서 최초 기동할 때만** HTTP 설정으로 되돌린 뒤 5-2 를 하고 다시 돌린다.
 
 ```bash
-# compose 의 마운트 대상을 nginx-tls.conf 로 바꾼다
-sed -i 's#./infra/nginx/nginx.conf:#./infra/nginx/nginx-tls.conf:#' docker-compose.prod.yml
+# 최초 기동용 (인증서 없을 때만)
+sed -i 's#./infra/nginx/nginx-tls.conf:#./infra/nginx/nginx.conf:#' docker-compose.prod.yml
+# 발급 후 되돌리기
+git checkout docker-compose.prod.yml
+```
 
+적용:
+
+```bash
 docker compose -f docker-compose.prod.yml up -d nginx
 docker compose -f docker-compose.prod.yml exec nginx nginx -t
 ```
 
-## 5-4. nginx healthcheck 수정
+> nginx healthcheck 는 `curl -fk https://localhost/` 로 이미 맞춰져 있다.
+> HTTP 는 301 리다이렉트가 되므로 `curl -f http://localhost/` 는 실패한다 (`-f` 는 3xx 를 성공으로 보지 않는다).
 
-HTTP 가 301 리다이렉트로 바뀌므로 기존 healthcheck(`curl -f http://localhost/`)가 **실패한다.**
-`-f` 는 3xx 를 성공으로 보지 않는다.
+## 5-4. 자동 갱신 — cron 을 걸지 않는다
 
-`docker-compose.prod.yml` 의 nginx healthcheck 를 다음으로 바꾼다.
+Let's Encrypt 인증서는 **90일**이면 만료된다.
 
-```yaml
-    healthcheck:
-      test: ["CMD", "curl", "-fk", "https://localhost/"]
-```
-
-## 5-5. 자동 갱신
-
-Let's Encrypt 인증서는 **90일**이면 만료된다. 갱신을 걸지 않으면 서비스가 조용히 멈춘다.
+Ubuntu 의 certbot 패키지는 **`certbot.timer` (systemd) 를 이미 설치한다.** 확인:
 
 ```bash
-sudo crontab -e
+systemctl list-timers certbot.timer --all
 ```
 
-추가:
+**여기에 cron 을 추가하면 갱신이 이중으로 돌아 Let's Encrypt 요청을 낭비한다.**
+필요한 것은 갱신 뒤 Nginx 를 reload 하는 hook 하나뿐이다.
+타이머는 갱신 성공 시 `/etc/letsencrypt/renewal-hooks/deploy/*` 를 실행한다.
 
-```cron
-0 3 * * 1 certbot renew --quiet --webroot -w /var/www/certbot --deploy-hook "docker exec $(docker ps -qf name=nginx) nginx -s reload"
+```bash
+sudo cp infra/nginx/certbot-deploy-hook.sh         /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 ```
 
-> `--deploy-hook` 가 핵심이다. 갱신만 하고 nginx 를 reload 하지 않으면
-> **옛 인증서를 계속 들고 있다가 만료된다.**
+> hook 이 없으면 갱신은 되지만 **Nginx 가 옛 인증서를 계속 들고 있다가 만료된다.**
+> HTTPS 장애의 가장 흔한 원인이다.
 
-리허설:
+리허설 (hook 까지 실제로 도는지 확인):
 
 ```bash
 sudo certbot renew --dry-run
 ```
 
-## 5-6. 확인
+## 5-5. 확인
 
 ```bash
 curl -I http://j15a308.p.ssafy.io      # 301 → https
 curl -I https://j15a308.p.ssafy.io     # 200
-curl  https://j15a308.p.ssafy.io/api/health
+curl  https://j15a308.p.ssafy.io/api/v1/health
 ```
 
 ---

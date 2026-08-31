@@ -56,14 +56,19 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./infra/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # 인증서 발급 전 최초 기동에는 nginx.conf(HTTP 전용)를 쓴다.
+      # 인증서 없이 TLS 설정을 올리면 nginx 가 기동 실패하고, 발급에 필요한 80 번까지 죽는다.
+      # 절차: docs/environment/EC2-배포-런북.md 5장
+      - ./infra/nginx/nginx-tls.conf:/etc/nginx/conf.d/default.conf:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - /var/www/certbot:/var/www/certbot:ro
     depends_on:
       edge-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/"]
+      # HTTP 는 301 리다이렉트다. curl -f 는 3xx 를 성공으로 보지 않으므로
+      # HTTPS 를 직접 확인한다. -k 는 localhost 로 붙어 SNI 가 도메인과 달라서다.
+      test: ["CMD", "curl", "-fk", "https://localhost/"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -82,6 +87,7 @@ services:
       # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT Secret 까지 모든 컨테이너가 갖게 된다.
       # 서비스는 자기 계정 비밀번호 하나만 받는다 (CLAUDE.md 9).
       EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -102,6 +108,7 @@ services:
     environment:
       <<: *jvm-env
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -122,6 +129,7 @@ services:
     environment:
       <<: *jvm-env
       SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
       postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
@@ -141,6 +149,7 @@ services:
     environment:
       <<: *jvm-env
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
