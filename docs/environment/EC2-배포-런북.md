@@ -1,4 +1,4 @@
-# EC2 배포 런북 (Phase 5)
+# EC2 배포 런북 (Phase 5~6)
 
 > 대상 서버: `j15a308.p.ssafy.io` (43.201.146.153, ap-northeast-2)
 > 접속 키: `privateDocs/J15A308T.pem` — **저장소에 커밋하지 않는다** (`.gitignore` 25·36행)
@@ -174,8 +174,8 @@ chmod 600 .env
 | `KAFKA_CLUSTER_ID` | 아래 명령으로 생성 | **한 번 정하면 바꾸지 않는다** |
 | `JWT_SECRET` | 생성 (32바이트 이상) | |
 | `CI_HASH_SECRET` | 생성 | |
-| `REGISTRY` | GitLab Registry 주소 | Phase 6 |
-| `IMAGE_TAG` | 배포할 Commit SHA | Phase 7. `latest` 금지 |
+| `REGISTRY` | `apseogage` | **Registry 주소가 아니다.** 이미지 이름 접두사 (OQ-008) |
+| `IMAGE_TAG` | 배포할 Commit SHA | `git rev-parse --short HEAD`. `latest` 금지 |
 
 비밀번호 생성:
 
@@ -218,16 +218,56 @@ docker compose -f docker-compose.prod.yml config | grep "image:"
 
 ---
 
-# 4. HTTP 로 먼저 기동
+# 4. 이미지 빌드와 기동
 
-인증서가 아직 없으므로 **HTTP 설정으로 먼저 띄운다.** (`infra/nginx/nginx.conf`)
+## 4-0. Registry 를 쓰지 않는다 (OQ-008)
 
-> Phase 6(Registry) 전이라 이미지를 pull 할 수 없다면 서버에서 직접 빌드한다.
-> `docker compose -f docker-compose.prod.yml build` — 단 EC2 에서의 Gradle 빌드는 메모리를 많이 쓴다.
-> Phase 6 이 끝난 뒤 `pull` 로 하는 편이 안전하다.
+SSAFY GitLab 에는 Container Registry 가 없다. `lab.ssafy.com/v2/` 는
+`service="dependency_proxy"` — Docker Hub pull-through 캐시이고 우리 이미지를 push 할 수 없다.
+
+빌드 머신과 실행 머신이 같은 EC2 이므로 Registry 가 필요하지 않다.
+**Docker 로컬 이미지 저장소가 보관 역할을 한다.** 태그가 다르면 덮어쓰지 않으므로
+이전 SHA 이미지가 남아 롤백이 된다.
+
+`.env` 의 두 값은 이렇게 쓴다.
 
 ```bash
-docker compose -f docker-compose.prod.yml pull
+REGISTRY=apseogage     # Registry 주소가 아니라 이미지 이름 접두사
+IMAGE_TAG=<commit sha> # git rev-parse --short HEAD
+```
+
+> ### ⚠ `docker system prune -a` 를 쓰지 않는다
+>
+> 실행 중이 아닌 이미지를 **태그가 있어도** 삭제한다. 롤백 대상이 전멸한다.
+>
+> 디스크 정리는 이걸 쓴다.
+> ```bash
+> docker builder prune        # 빌드 캐시만. 실측 8.2GB 중 6.5GB 회수 가능
+> docker image ls             # 남길 태그를 눈으로 확인한 뒤
+> docker rmi apseogage/edge-api:<오래된sha>   # 필요하면 하나씩
+> ```
+> 실제로 자리를 차지하는 것은 이미지(3.4GB)가 아니라 **빌드 캐시(8.2GB)** 다.
+
+## 4-1. 빌드
+
+```bash
+cd /home/ubuntu/apseogage
+git pull
+bash infra/build-images.sh          # HEAD 의 short SHA 로 태깅
+```
+
+6개(edge / financial / scenario / notification / ai / frontend)를 임시 태그로 빌드한 뒤
+**전부 성공했을 때만** 최종 SHA 태그를 붙인다. 일부만 성공한 상태로 배포되면 옛 이미지와
+새 이미지가 섞이기 때문이다.
+
+콜드 빌드는 약 25분이다 (Gradle bootJar 4회 + Node + Python). 코드만 바뀌면 Docker 레이어
+캐시가 걸려 훨씬 짧다.
+
+## 4-2. 기동
+
+```bash
+SHA=$(git rev-parse --short HEAD)
+sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$SHA/" .env
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml ps
 ```
@@ -238,7 +278,22 @@ docker compose -f docker-compose.prod.yml ps
 watch -n 5 'docker compose -f docker-compose.prod.yml ps'
 ```
 
-## 4-1. Kafka 토픽 생성
+> 인증서가 아직 없는 새 서버라면 5-3 을 먼저 보고 nginx 설정을 HTTP 로 되돌린 뒤 기동한다.
+
+## 4-3. 롤백
+
+```bash
+# 보관 중인 태그 확인
+docker images --format '{{.Repository}}:{{.Tag}}' | grep apseogage/edge-api
+
+# 이전 SHA 로 되돌린다
+IMAGE_TAG=<이전sha> docker compose -f docker-compose.prod.yml up -d
+```
+
+**검증됨** (2026-08-31): `3f362c4` → `local` 롤백 후 컨테이너 9개 healthy, HTTPS 200.
+되돌린 뒤 `.env` 의 `IMAGE_TAG` 도 같이 고쳐야 다음 `up -d` 가 옛 버전을 유지한다.
+
+## 4-4. Kafka 토픽 생성
 
 `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false` 라서 토픽은 명시적으로 만든다.
 오타 난 토픽명이 조용히 새 토픽을 만들면 Producer 는 성공하고 Consumer 는 영원히 기다린다.
@@ -254,14 +309,14 @@ docker exec -i $(docker compose -f docker-compose.prod.yml ps -q kafka) \
 
 멱등하다. 이미 있으면 건너뛴다.
 
-## 4-2. 확인
+## 4-5. 확인
 
 ```bash
 curl -I http://j15a308.p.ssafy.io          # 200
 curl  http://j15a308.p.ssafy.io/api/v1/health # Edge 응답
 ```
 
-브라우저에서 `http://j15a308.p.ssafy.io` 가 열리면 4장 완료다.
+브라우저에서 열리면 4장 완료다. HTTPS 적용 후에는 `http://` 가 301 로 `https://` 로 넘어간다.
 
 ---
 

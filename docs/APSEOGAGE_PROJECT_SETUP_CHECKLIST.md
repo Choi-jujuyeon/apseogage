@@ -502,14 +502,18 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] 부분 UNIQUE 인덱스 — 비대표 매장 여러 개는 통과, 대표 두 번째는 거부
 - [ ] REVIEW 완료
 
-**테스트 총계: 120개, 실패 0** (`./gradlew test --rerun-tasks --no-build-cache`)
+**테스트 총계: 160개, 실패 0** (`./gradlew test --rerun-tasks --no-build-cache`, 2026-08-31 재측정)
 
 | 서비스 | 테스트 |
 |---|---|
-| edge-api | 20 |
+| edge-api | 60 |
 | financial-service | 25 |
 | scenario-service | 59 |
 | notification-service | 16 |
+
+> 이전 기록은 120개(edge-api 20)였다. Phase 6 시점에 재측정한 값이 160개다.
+> 증가분은 대부분 이 문서가 기록된 뒤 `Develop` 에 머지된 커밋에서 왔고,
+> Phase 6 이 추가한 것은 `OpenApiSpecTest` 1개다.
 
 ---
 
@@ -658,11 +662,20 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 > CI 는 GitLab CI (`.gitlab-ci.yml`) 로 완료. 배포·Registry 는 Phase 7 에서 Jenkins 로 한다.
 > 사용법은 `docs/environment/CI-가이드.md`.
 
-## Registry — Phase 7 (CD)
-- [ ] GitLab Container Registry
-- [ ] Service별 이미지명
-- [ ] Commit SHA Tag
-- [ ] `latest` 단독 의존 금지
+## Registry — **쓰지 않는다** (OQ-008, 2026-08-31)
+- [x] ~~GitLab Container Registry~~ — **SSAFY GitLab 에 없다.**
+      `lab.ssafy.com/v2/` 는 `service="dependency_proxy"`(Docker Hub 캐시)라 push 불가.
+      `registry.lab.ssafy.com` 부재, `:5050` 연결 거부 (2026-08-31, EC2·로컬 양쪽 확인)
+      ※ 상세 결정 기록은 `.claude/harness/open-questions.md` OQ-008 — **`.claude/` 는 `.gitignore` 대상이라
+        팀 저장소에 올라가지 않는다.** 이 절이 팀이 볼 수 있는 유일한 근거이므로 지우지 않는다
+- [x] **EC2 직접 빌드 + Commit SHA 태깅으로 대체** — `infra/build-images.sh`
+      빌드 머신 = 실행 머신이므로 Docker 로컬 이미지 저장소가 보관 역할을 한다
+- [x] Service별 이미지명 — `apseogage/{edge-api,financial-service,scenario-service,notification-service,ai-service,frontend}`
+- [x] Commit SHA Tag — 실서버 검증 완료 (`3f362c4`). `bash infra/build-images.sh` 가 6개를 일괄 태깅
+- [x] `latest` 단독 의존 금지 — `latest` 를 만들지 않는다
+- [x] **Rollback 검증** — `3f362c4` → `local` 되돌림 후 9 컨테이너 healthy, HTTPS 200
+- [ ] ⚠ 운영 주의: `docker system prune -a` 금지 (태그 있는 이미지도 삭제 → 롤백 대상 전멸).
+      정리는 `docker builder prune` (실측 캐시 8.2GB, 회수 6.5GB)
 
 ## Jenkins — Phase 7 (CD). CI 는 GitLab CI 로 대체
 - [ ] Jenkins LTS
@@ -686,8 +699,11 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
   - [x] `npm run lint` — eslint 가 아니라 **oxlint** 를 쓴다
   - [x] `npm test` (`vitest run`)
   - [x] `npm run build`
-- [ ] **API 계약 드리프트 검사** — `openapi-typescript` 재생성 후 `git diff --exit-code`
-      ※ CI 에서 edge-api 를 기동해 `/v3/api-docs` 를 뽑을 수 있게 된 뒤. springdoc 은 이미 있다
+- [x] **API 계약 드리프트 검사** — `openapi-typescript` 재생성 후 `git diff --exit-code`
+      ※ edge-api 를 별도 기동하지 않는다. `OpenApiSpecTest` 가 MockMvc 로 `/v3/api-docs` 를 읽어
+        `build/openapi.json` 으로 남기고, `contract` job 이 그 파일로 `schema.d.ts` 를 재생성해 비교한다.
+        `springdoc.paths-to-match: /api/**` 가 있어야 한다 — 없으면 테스트 전용 Controller(`/test/**`)가
+        명세에 섞이고, 로컬(URL 기반)과 CI(파일 기반) 결과가 갈린다
 - [x] npm 캐시 설정 — GitLab `cache:` (`npm_config_cache`, `UV_CACHE_DIR`, `GRADLE_USER_HOME`)
       ※ Gradle 은 `.gradle/caches/modules-2` 만 캐시한다. `.gradle/caches` 통째로 캐시하면
         build-cache 까지 잡혀 테스트가 `FROM-CACHE` 로 **실행되지 않고** 통과 처리된다
@@ -711,7 +727,8 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 ## Testcontainers
 - [x] PostgreSQL
 - [x] Kafka
-- [ ] Redis — Redis 를 쓰는 테스트가 아직 없다. 해당 기능 구현 시
+- [x] Redis — `PostgresTestSupport` 가 `redis:7.4.11` 컨테이너를 띄운다.
+      `SimulationJobAcceptanceTest` 가 `StringRedisTemplate` 로 idempotency(`SET NX`)를 검증한다
 
 ## 검증
 - [x] MR/Develop Push 시 CI — `workflow:rules` (MR + Develop + 기본 브랜치)
