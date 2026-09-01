@@ -738,18 +738,27 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
       `SimulationJobAcceptanceTest` 가 `StringRedisTemplate` 로 idempotency(`SET NX`)를 검증한다
 
 ## 검증
-- [x] MR/Develop Push 시 CI — `workflow:rules` (MR + Develop + 기본 브랜치)
-- [x] 실패 Test → Pipeline 실패 — 로컬에서 `gradle exit=1` 확인. **GitLab 에서는 첫 MR 로 재확인 필요**
+- [x] ~~MR/Develop Push 시 CI~~ → **Develop 머지 시에만** (2026-09-01 변경).
+      MR 파이프라인은 결과를 기다리지 않고 머지하는 팀 방식에서 Runner 만 낭비했다.
+      모든 파이프라인이 `Develop` 하나의 ref 가 되면서 Auto-cancel 이 완전히 작동한다
+- [x] **바뀐 영역만 검사** — `rules:changes`. 문서만 고치면 job 이 아예 안 생긴다
+- [x] 실패 Test → Pipeline 실패 — GitLab 에서 확인 완료.
+      `ai` job 이 이미지 태그 오류로 실패해 머지가 막혔고, 고친 뒤 통과했다
 - [ ] Image Build — Phase 7 (CD)
 - [ ] Registry Push — Phase 7 (CD)
 - [ ] REVIEW 완료
 
 ## 남은 팀 설정 (GitLab 웹에서)
-- [ ] Runner 확인 — Settings → CI/CD → Runners
+- [x] Runner 확인 — **하나도 없었다.** Instance/Group/Project 전부 비어 있어
+      팀 EC2 에 직접 등록했다 (`docker` executor · `privileged=true` · `concurrent=2`).
+      CI-가이드 §Runner 관련 참조
+- [x] **Auto-cancel redundant pipelines** 활성화
 - [ ] 기본 브랜치를 `Develop` 로 변경 (현재 `docs/team-work-summary`)
 - [ ] Protected Branch: `Develop` — Force push 금지, MR 필수
-- [ ] **Pipelines must succeed** 활성화 → CI 실패 시 머지 버튼 비활성
-      ※ 파이프라인이 안정적으로 초록불이 되는 것을 확인한 뒤에 켠다
+- [ ] ~~**Pipelines must succeed** 활성화~~ — **의도적으로 끈 상태로 둔다** (2026-09-01)
+      ※ 빠른 반복을 위해 머지를 막지 않는다. MR 파이프라인도 돌리지 않는다.
+        운영은 `infra/deploy.sh` 의 Health 판정 + 자동 롤백이 지킨다.
+        **팀원이 늘거나 시연을 준비할 때 이 항목과 MR 파이프라인을 같이 되살린다.**
 
 ---
 

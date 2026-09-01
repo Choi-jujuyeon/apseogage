@@ -1,13 +1,16 @@
 # CI 가이드
 
-> **MR 에 빨간 X 가 떴을 때 뭘 보면 되는지**를 정리한 문서입니다.
+> **CI 가 빨간 X 로 떴을 때 뭘 보면 되는지**를 정리한 문서입니다.
 > 파이프라인 정의는 저장소 루트의 `.gitlab-ci.yml` 하나입니다.
+>
+> ⚠ **2026-09-01 변경**: CI 는 이제 **머지된 뒤 `Develop` 에서만** 돕니다.
+> MR 화면에는 파이프라인이 뜨지 않습니다. 자세한 이유는 아래 "언제 도는가".
 
 ---
 
 ## CI 가 하는 일
 
-MR 을 올리거나 `Develop` 에 push 하면, GitLab 이 우리 코드를 받아서 **테스트를 대신 돌려봅니다.**
+`Develop` 에 머지되면, GitLab 이 우리 코드를 받아서 **테스트를 대신 돌려봅니다.**
 
 왜 필요하냐면 — 사람은 "내가 고친 부분"만 확인합니다. 내가 고친 코드가 **남의 코드를 깼는지**는
 전체 테스트를 돌려보기 전엔 모릅니다. 그런데 매번 전체를 돌리는 사람은 없습니다.
@@ -26,15 +29,16 @@ MR 을 올리거나 `Develop` 에 push 하면, GitLab 이 우리 코드를 받�
 
 ## 지금 CI 가 검사하는 것
 
-파이프라인에는 job 이 4개 있고, **서로 독립이라 동시에** 돕니다.
+파이프라인에는 job 이 5개 있습니다. **바뀐 영역의 job 만** 생성되고, Runner 설정상 **2개씩 병렬**로 돕니다.
 하나가 실패해도 나머지는 끝까지 돌기 때문에 "프론트만 깨진 건지, 전부 깨진 건지"를 한 번에 알 수 있습니다.
 
-| job | 검사 내용 | 개수 |
-|---|---|---|
-| **backend** | `./gradlew test` — 단위 + 통합 테스트 | 159개 |
-| **frontend** | `npm ci` → 타입검사 → 린트 → 테스트 → 빌드 | 21개 |
-| **ai** | `uv sync --frozen` → `pytest` | 2개 |
-| **compose** | `docker compose config` — local / prod 양쪽 | 2개 파일 |
+| job | 검사 내용 | 개수 | 언제 도나 |
+|---|---|---|---|
+| **backend** | `./gradlew test` — 단위 + 통합 테스트 | 169개 | `backend/**` 등이 바뀌면 |
+| **frontend** | `npm ci` → 타입검사 → 린트 → 테스트 → 빌드 | 21개 | `frontend/**` 가 바뀌면 |
+| **ai** | `uv sync --frozen` → `pytest` | 2개 | `ai/**` 가 바뀌면 |
+| **compose** | `docker compose config` — local / prod 양쪽 | 2개 파일 | compose·`infra/**`·`.env.example` 이 바뀌면 |
+| **contract** | API 명세 ↔ 프론트 타입 드리프트 | 1개 | backend 와 같은 조건 (backend artifact 를 씀) |
 
 ### backend 안에는 이런 것들이 들어 있습니다
 
@@ -51,13 +55,30 @@ MR 을 올리거나 `Develop` 에 push 하면, GitLab 이 우리 코드를 받�
 ## 언제 도는가
 
 ```
-MR 을 열었을 때 / MR 브랜치에 push 했을 때   →  돈다
-Develop 에 push                              →  돈다
-개인 브랜치에 그냥 push (MR 없이)            →  안 돈다
+Develop 에 머지됐을 때        →  돈다
+MR 을 열거나 push 했을 때     →  안 돈다
+개인 브랜치에 push            →  안 돈다
 ```
 
-개인 브랜치에서 안 도는 건 의도한 것입니다. Runner 자원이 넉넉하지 않기 때문입니다.
-**MR 을 열면 그때부터 push 마다 돕니다.**
+**MR 단계에서는 아무것도 돌지 않습니다.** 머지하고 나서 결과를 봅니다.
+
+이 팀은 MR 파이프라인 결과를 기다리지 않고 머지하기 때문에
+(`Pipelines must succeed` 가 꺼져 있습니다), 결과가 나오기도 전에 무의미해지는
+파이프라인이 Runner 를 25분씩 잡아먹고 있었습니다.
+
+연달아 머지하면 앞의 파이프라인은 **자동으로 취소되고 마지막 것만** 돕니다.
+5번 연속 머지해도 검사는 한 번입니다.
+
+### 그래서 실패를 언제 아나
+
+머지한 뒤입니다. `Develop` 이 잠시 빨간불일 수 있습니다.
+
+**운영은 안전합니다.** 배포는 `infra/deploy.sh` 가 따로 하고,
+컴파일이 깨지면 이미지 빌드 단계에서 멈춰 배포 자체를 하지 않으며,
+기동이 안 되면 Health 판정 후 이전 버전으로 자동 롤백합니다.
+
+고치는 방법은 **되돌리기(revert)가 아니라 정방향 수정**입니다.
+고친 커밋을 머지하면 그 시점의 `Develop` 전체를 기준으로 CI 가 새로 돕니다.
 
 ---
 
@@ -164,6 +185,51 @@ backend 통합 테스트는 Testcontainers 가 PostgreSQL / Kafka 컨테이너�
 
 ## Runner 관련 (관리자용)
 
+### 언제 도는가 — **머지된 뒤 Develop 에서만** (2026-09-01 변경)
+
+MR 파이프라인은 돌지 않습니다. MR 을 올리거나 브랜치에 push 해도 아무것도 안 돕니다.
+**`Develop` 에 머지된 뒤에 한 번** 돕니다.
+
+왜 그렇게 했나:
+
+- 이 팀은 MR 파이프라인 결과를 기다리지 않고 머지합니다
+  (`Settings > Merge requests` 의 `Pipelines must succeed` 가 꺼져 있습니다).
+  결과가 나오기도 전에 무의미해지는 파이프라인이 Runner 를 25분씩 잡아먹고 있었습니다
+- 모든 파이프라인이 `Develop` 하나의 ref 가 되면서
+  `Auto-cancel redundant pipelines` 가 완전히 작동합니다 —
+  연달아 머지하면 앞의 파이프라인이 전부 취소되고 마지막 것만 남습니다.
+  MR 파이프라인은 ref 가 달라 취소 대상이 아니었습니다
+
+**대가**: MR 화면에 파이프라인이 뜨지 않고, 실패를 머지 후에 알게 됩니다.
+`Develop` 이 잠시 빨간불일 수 있습니다. 운영은 `infra/deploy.sh` 의 Health 판정과
+자동 롤백이 지키므로 배포까지 나가지는 않습니다.
+
+**되돌리는 법** (팀원이 늘거나 시연을 준비할 때):
+`.gitlab-ci.yml` 의 `workflow:rules` 에
+`- if: $CI_PIPELINE_SOURCE == "merge_request_event"` 를 되살리고
+`Pipelines must succeed` 를 켭니다.
+
+### 바뀐 영역만 검사합니다
+
+`rules:changes` 로 job 별 실행 조건을 걸었습니다.
+README 오타 하나에 통합테스트 169개가 도는 일을 막습니다.
+
+| 고친 것 | 도는 job |
+|---|---|
+| 문서만 | 없음 |
+| `frontend/**` | frontend |
+| `ai/**` | ai |
+| `backend/**` | backend → contract |
+| `infra/**`, compose, `.env.example` | compose |
+| `.gitlab-ci.yml` | **전부** (파이프라인 정의 변경은 반드시 검증) |
+
+> ⚠ **`contract` 의 조건은 `backend` 의 부분집합이어야 합니다.**
+> `contract` 는 `backend` 의 artifact(`build/openapi.json`)를 받습니다.
+> `backend` 가 skip 되면 artifact 가 없어 `contract` 가 실패합니다.
+> 그래서 `frontend/src/api/**` 를 `backend` 목록에도 넣어두었습니다 —
+> 생성 파일을 손으로 고친 경우에도 `backend` 가 같이 돌아야 드리프트 검사가 성립합니다.
+> **`contract` 의 경로를 늘릴 때는 `backend` 에도 같이 넣으십시오.**
+
 ### backend job 은 Docker 가 필요합니다
 
 Testcontainers 가 PostgreSQL / Kafka 컨테이너를 띄우기 때문에,
@@ -177,6 +243,38 @@ Runner 가 privileged 가 아니거나 dind 를 못 씁니다. 선택지는 둘�
 
 1. 팀 EC2 에 Runner 를 직접 등록한다 (`docker` executor + `privileged = true`)
 2. backend job 을 **Docker 가 필요 없는 테스트만** 돌도록 축소한다
+
+**현재 상태 (2026-09-01)**: 1번으로 해결했습니다. SSAFY GitLab 에는 이 프로젝트가 쓸 수 있는
+Runner 가 하나도 없어서(Instance/Group/Project 전부 비어 있음) 팀 EC2 에 직접 등록했습니다.
+
+```toml
+# /home/ubuntu/gitlab-runner-config/config.toml
+concurrent = 2                # job 2개 병렬. 3 은 하지 마십시오 (아래 참고)
+[runners.docker]
+  privileged = true           # dind 에 필요
+  volumes = ["/cache"]        # 호스트 docker.sock 을 job 에 넣지 않습니다
+```
+
+> ⚠ **job 컨테이너에 `/var/run/docker.sock` 을 마운트하지 마십시오.**
+> Testcontainers 가 호스트 데몬에 컨테이너를 만들어놓고 접속은 dind(`docker`)로 시도해
+> `ConnectException` 이 납니다. 실제로 겪은 문제입니다.
+> `.gitlab-ci.yml` 이 `docker:28-dind` 를 service 로 띄우고 `DOCKER_HOST=tcp://docker:2375` 를 쓰므로
+> 소켓을 따로 넣을 이유가 없습니다. 보안상으로도 job 스크립트가 운영 컨테이너를 조작할 수 있게 됩니다.
+
+**`concurrent` 는 2 까지만.** Runner 가 운영 서버와 같은 EC2 에 있습니다.
+
+| | 메모리 |
+|---|---|
+| 운영 컨테이너 9개 | 4.3GB (`mem_limit` 합계) |
+| backend job (Testcontainers 포함) | 약 3.3GB |
+| frontend / ai / compose | 각 1GB 미만 |
+| 전체 | 15GB |
+
+같은 파이프라인의 job 2개가 동시에 돌면 약 8.6GB 로 여유가 있습니다.
+3 으로 올리면 Jenkins 배포 빌드까지 겹칠 때 넘칩니다.
+
+운영 컨테이너에는 `mem_limit` 이 걸려 있어 OOM Killer 는 제한 없는 CI job 을 먼저 죽입니다.
+즉 자원이 모자라도 **운영이 아니라 CI 가 실패**합니다.
 
 2번으로 축소해도 CI 는 여전히 의미가 있습니다.
 ArchUnit 아키텍처 규칙, 공통 에러 응답 규약, 엔진 결정론 테스트는 전부 Docker 없이 돕니다.
