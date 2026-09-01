@@ -20,17 +20,64 @@ variables:
   TZ: Asia/Seoul
 
 # 파이프라인을 언제 돌릴지.
-# MR 과 Develop / 기본 브랜치에서만 돈다. 그 외 브랜치 push 는 돌지 않는다.
 #
-# 이렇게 하지 않으면 MR 이 열린 브랜치에 push 할 때마다
-# "브랜치 파이프라인"과 "MR 파이프라인"이 **둘 다** 생성돼 Runner 를 두 배로 쓴다.
-# 개인 브랜치에서도 돌리고 싶으면 마지막에 `- if: $CI_COMMIT_BRANCH` 를 추가한다.
+# **머지된 뒤 Develop 에서만 돈다.** MR 파이프라인은 돌리지 않는다.
+#
+# 이 팀은 MR 파이프라인 결과를 기다리지 않고 머지한다
+# (Settings > Merge requests 의 `Pipelines must succeed` 가 꺼져 있다).
+# 그래서 MR 파이프라인은 결과가 나오기도 전에 무의미해지면서 Runner 를 25분씩 잡아먹었다.
+#
+# 부수 효과가 하나 더 있다. 모든 파이프라인이 Develop 이라는 하나의 ref 가 되므로
+# `Auto-cancel redundant pipelines` 가 완전히 작동한다 —
+# 연달아 머지하면 앞의 파이프라인이 전부 취소되고 마지막 것만 남는다.
+# MR 파이프라인은 ref 가 달라서 취소 대상이 아니었다.
+#
+# 되돌리려면: 아래에 `- if: $CI_PIPELINE_SOURCE == "merge_request_event"` 를 되살리고
+# `Pipelines must succeed` 를 켠다. 팀원이 늘거나 시연을 준비할 때 그렇게 한다.
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "Develop"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - when: never
+
+# ────────────────────────────────────────────────────────────
+# 어떤 파일이 바뀌면 어떤 job 을 돌릴지.
+#
+# 이게 없으면 README 오타 하나를 고쳐도 통합테스트 169개가 전부 돈다.
+#
+# `.gitlab-ci.yml` 은 모든 목록에 넣는다. 파이프라인 정의를 바꿨는데
+# 아무 job 도 안 돌면 그 변경이 검증되지 않은 채 머지된다.
+#
+# ⚠ contract 는 backend 의 artifact(build/openapi.json)를 받는다.
+#   backend 가 skip 되면 artifact 가 없어 contract 가 실패한다.
+#   그래서 **contract 의 조건은 backend 의 부분집합이어야 한다.**
+#   frontend/src/api/** 를 backend 목록에도 넣은 것이 그 때문이다 —
+#   생성 파일(schema.d.ts)을 손으로 고친 경우에도 backend 가 같이 돌아야 검증이 성립한다.
+# ────────────────────────────────────────────────────────────
+.backend-changes: &backend-changes
+  - "backend/**/*"
+  - "build.gradle"
+  - "settings.gradle"
+  - "gradle.properties"
+  - "gradle/**/*"
+  - "gradlew"
+  - "frontend/src/api/**/*"
+  - ".gitlab-ci.yml"
+
+.frontend-changes: &frontend-changes
+  - "frontend/**/*"
+  - ".gitlab-ci.yml"
+
+.ai-changes: &ai-changes
+  - "ai/**/*"
+  - ".gitlab-ci.yml"
+
+.compose-changes: &compose-changes
+  - "docker-compose.local.yml"
+  - "docker-compose.prod.yml"
+  - ".env.example"
+  - "infra/**/*"
+  - ".gitlab-ci.yml"
 
 # ────────────────────────────────────────────────────────────
 # Backend — 단위 + 통합 테스트
@@ -46,6 +93,8 @@ backend:
   image: eclipse-temurin:21-jdk
   interruptible: true
   timeout: 30m
+  rules:
+    - changes: *backend-changes
   services:
     - name: docker:28-dind
       alias: docker
@@ -99,6 +148,8 @@ frontend:
   image: node:24-alpine
   interruptible: true
   timeout: 15m
+  rules:
+    - changes: *frontend-changes
   variables:
     npm_config_cache: "$CI_PROJECT_DIR/.npm"
   cache:
@@ -131,6 +182,8 @@ ai:
   image: ghcr.io/astral-sh/uv:0.12.6-python3.12-trixie-slim
   interruptible: true
   timeout: 15m
+  rules:
+    - changes: *ai-changes
   variables:
     UV_CACHE_DIR: "$CI_PROJECT_DIR/.uv-cache"
   cache:
@@ -160,6 +213,8 @@ compose:
   image: docker:28-cli
   interruptible: true
   timeout: 5m
+  rules:
+    - changes: *compose-changes
   script:
     - cp .env.example .env.ci
     - sed -i 's/^\([A-Z_][A-Z0-9_]*\)=$/\1=ci-placeholder/' .env.ci
@@ -190,6 +245,8 @@ contract:
   image: node:24-alpine
   interruptible: true
   timeout: 10m
+  rules:
+    - changes: *backend-changes
   needs:
     - job: backend
       artifacts: true
