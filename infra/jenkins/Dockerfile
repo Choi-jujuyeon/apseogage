@@ -1,7 +1,11 @@
 # 배포 전용 Jenkins.
 #
 # 순정 jenkins/jenkins:lts 로는 배포할 수 없다 — docker CLI 가 들어있지 않다.
-# CLI 만 넣는다. Docker 데몬은 호스트 것을 socket 으로 빌려 쓴다 (Docker-out-of-Docker).
+# CLI 와 plugin 만 넣는다. Docker 데몬은 호스트 것을 socket 으로 빌려 쓴다 (Docker-out-of-Docker).
+#
+# buildx 를 반드시 함께 넣는다. 없으면 docker build 가 legacy builder 로 떨어지는데,
+# legacy 와 BuildKit 은 빌드 캐시 저장소가 다르다. 호스트에서 만든 캐시를 못 읽어
+# 배포마다 Gradle 배포판부터 새로 받는 콜드 빌드가 된다 (실측 25분 vs 캐시 시 3~5분).
 #
 # JDK / Node 를 넣지 않는다.
 # Gradle 빌드는 각 서비스 Dockerfile 의 멀티스테이지(eclipse-temurin:21-jdk-alpine) 안에서,
@@ -28,7 +32,8 @@ RUN apt-get update && \
 https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
         > /etc/apt/sources.list.d/docker.list && \
     apt-get update && \
-    apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin && \
+    apt-get install -y --no-install-recommends \
+        docker-ce-cli docker-buildx-plugin docker-compose-plugin && \
     rm -rf /var/lib/apt/lists/*
 
 USER jenkins
