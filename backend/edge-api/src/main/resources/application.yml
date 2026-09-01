@@ -63,3 +63,14 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+  # 명세에 담는 것은 외부 공개 API 뿐이다.
+  #
+  # 두 가지를 동시에 막는다.
+  #   1) /internal/** — 서비스 간 전용이다. 프론트 계약이 아니고 Nginx 도 외부에서 차단한다
+  #   2) 테스트 전용 Controller — @SpringBootTest 는 테스트 classpath 까지 스캔하므로
+  #      GlobalExceptionHandlerTest 의 TestController(/test/**) 가 명세에 섞인다.
+  #      그대로 두면 frontend/src/api/schema.d.ts 에 테스트 경로가 생성된다
+  #
+  # 이 값이 있어야 로컬(`npm run api:types`, 기동 중인 앱)과 CI(테스트가 뽑은 파일)가
+  # 같은 명세를 만든다. 다르면 드리프트 검사가 상시 실패한다.
+  paths-to-match: /api/**
