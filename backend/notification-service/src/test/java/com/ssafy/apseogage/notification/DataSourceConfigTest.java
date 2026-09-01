@@ -82,10 +82,14 @@ class DataSourceConfigTest {
 	@Test
 	@DisplayName("Hibernate 가 Schema 를 만들지 않는다 — 소유자는 Flyway 다")
 	void hibernateDoesNotOwnSchema() {
-		// ddl-auto 가 none 이 아니면 Hibernate 가 엔티티를 보고 테이블을 만들거나 고친다.
-		// 그러면 Flyway Migration 과 실제 스키마가 조용히 어긋나고,
+		// create / create-drop / update 가 되면 Hibernate 가 엔티티를 보고 테이블을 만들거나
+		// 고친다. 그러면 Flyway Migration 과 실제 스키마가 조용히 어긋나고,
 		// 로컬에서는 되는데 운영에서 안 되는 상황이 된다.
+		//
+		// validate 는 허용한다. 스키마를 바꾸지 않고 대조만 하므로 소유자는 여전히 Flyway 다.
+		// 오히려 엔티티와 스키마가 어긋난 채로 기동되는 것을 막아준다 —
+		// 롤백으로 스키마가 앞선 상태를 Health 가 감지하지 못하는 문제의 대응이다.
 		assertThat(entityManagerFactory.getProperties().get("hibernate.hbm2ddl.auto"))
-				.isIn(null, "none");
+				.isIn(null, "none", "validate");
 	}
 }

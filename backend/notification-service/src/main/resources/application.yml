@@ -47,7 +47,19 @@ spring:
     open-in-view: false
     hibernate:
       # Schema 는 Flyway 가 만든다. Hibernate 가 손대지 못하게 한다.
-      ddl-auto: none
+      #
+      # validate 는 스키마를 **만들거나 고치지 않는다.** 기동 시 엔티티와 실제 테이블이
+      # 맞는지 대조만 하고, 어긋나면 기동을 거부한다. 소유자는 여전히 Flyway 다.
+      #
+      # none 이 아니라 validate 인 이유:
+      # 롤백으로 "스키마가 앞선" 상태가 되면(예: 배포 N 이 DROP COLUMN 후 N-1 로 롤백)
+      # none 은 그것을 감지하지 못한다. Flyway 도 미래 버전을 경고로만 처리하고,
+      # Health 는 SELECT 1 이라 엔티티 쿼리를 하지 않는다.
+      # 그러면 deploy.sh 가 "롤백 성공" 을 보고하는데 실제로는 깨져 있다 (2026-09-01 실측).
+      #
+      # 이 프로젝트는 금액을 계산한다. 조용히 틀린 값을 내는 것보다
+      # 명확히 기동에 실패해서 사람이 개입하는 편이 낫다.
+      ddl-auto: validate
     properties:
       hibernate:
         # 이 서비스는 자기 Schema 만 본다 (CLAUDE.md 6 Data Ownership).
