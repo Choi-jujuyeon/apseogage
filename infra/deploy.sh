@@ -22,6 +22,30 @@
 
 set -uo pipefail
 
+# 동시 배포 차단.
+#
+# Jenkins 는 disableConcurrentBuilds() 로 막혀 있지만, 사람이 SSH 로 이 스크립트를
+# 직접 실행하는 경로는 막혀 있지 않았다. 그러면 두 프로세스가 .env 수정 ·
+# docker compose up · CURRENT_VERSION 갱신을 동시에 해서 배포가 뒤엉킨다.
+#
+# -n: 기다리지 않고 즉시 실패한다. 배포를 큐에 쌓는 것보다 명확히 거절하는 편이 낫다.
+#
+# flock 유무를 먼저 확인한다. 없는 환경(예: Git Bash)에서 `flock -n` 은
+# "command not found" 로 실패하는데, 그걸 "락 획득 실패" 로 오해하면
+# 배포가 없는데도 "다른 배포가 진행 중" 이라는 틀린 메시지를 낸다.
+if command -v flock >/dev/null 2>&1; then
+    exec 200>/var/lock/apseogage-deploy.lock
+    if ! flock -n 200; then
+        echo "ERROR: 다른 배포가 진행 중이다. 끝난 뒤 다시 실행한다." >&2
+        echo "       확인: sudo docker compose -f docker-compose.prod.yml ps" >&2
+        exit 1
+    fi
+else
+    echo "WARNING: flock 이 없어 동시 배포를 막을 수 없다." >&2
+    echo "         운영 EC2(Ubuntu)에는 util-linux 로 기본 설치돼 있다." >&2
+    echo "         이 경고가 배포 로그에 보이면 실행 환경을 확인한다." >&2
+fi
+
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(pwd)"
 
