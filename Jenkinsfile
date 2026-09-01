@@ -85,8 +85,9 @@ pipeline {
             sh '''
                 cd "$DEPLOY_DIR"
                 echo "===== 배포 실패 ====="
-                echo "현재 버전 : $(cat /home/ubuntu/.apseogage/CURRENT_VERSION 2>/dev/null || echo unknown)"
-                echo "이전 버전 : $(cat /home/ubuntu/.apseogage/PREVIOUS_VERSION 2>/dev/null || echo none)"
+                echo "실패한 버전 : $(cat /home/ubuntu/.apseogage/FAILED_VERSION 2>/dev/null || echo unknown)"
+                echo "현재 떠있음  : $(cat /home/ubuntu/.apseogage/CURRENT_VERSION 2>/dev/null || echo unknown)"
+                echo "직전 버전    : $(cat /home/ubuntu/.apseogage/PREVIOUS_VERSION 2>/dev/null || echo none)"
                 docker compose -f docker-compose.prod.yml ps --format "  {{.Name}}  {{.Status}}" || true
                 echo "--- 수동 롤백: bash infra/deploy.sh <이전sha> ---"
                 echo "--- 런북: docs/environment/EC2-배포-런북.md §7 ---"

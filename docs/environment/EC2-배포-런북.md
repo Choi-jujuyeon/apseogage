@@ -287,11 +287,54 @@ watch -n 5 'docker compose -f docker-compose.prod.yml ps'
 docker images --format '{{.Repository}}:{{.Tag}}' | grep apseogage/edge-api
 
 # 이전 SHA 로 되돌린다
-IMAGE_TAG=<이전sha> docker compose -f docker-compose.prod.yml up -d
+bash infra/deploy.sh <이전sha>
 ```
 
-**검증됨** (2026-08-31): `3f362c4` → `local` 롤백 후 컨테이너 9개 healthy, HTTPS 200.
-되돌린 뒤 `.env` 의 `IMAGE_TAG` 도 같이 고쳐야 다음 `up -d` 가 옛 버전을 유지한다.
+> ### ⚠ `IMAGE_TAG=x docker compose up -d` 로 직접 하지 않는다
+>
+> 그 방식은 환경변수만 덮어써서 **`.env` 는 옛 값 그대로 남는다.**
+> 다음에 누가 `docker compose up -d` 를 치면 `.env` 값으로 되돌아간다.
+>
+> 실제로 검증 중에 재현됐다.
+> ```
+> 도는 이미지 : 3f362c4     ← 롤백된 상태
+> .env        : b38b418     ← 파일은 안 바뀜   → 어긋남
+> ```
+> `deploy.sh` 는 `.env` 를 함께 고치고 Health 까지 확인한다.
+
+**검증됨** (2026-09-01, 실서버):
+
+| 검증 | 결과 |
+|---|---|
+| 수동 롤백 `b38b418` → `3f362c4` | 9/9 healthy, HTTPS 200 |
+| 롤백이 실제로 옛 코드인지 | `/internal/health` → **404** (Phase 7 코드가 없는 버전) |
+| 복귀 `3f362c4` → `b38b418` | 9/9 healthy, 집계 Health 전부 UP |
+
+## 4-3-1. 자동 롤백 (배포 실패 시)
+
+`infra/deploy.sh` 가 Health 판정에 실패하면 **스스로 이전 버전으로 되돌린다.**
+Jenkins 는 그래도 빨간불이다 — 배포 자체는 실패했기 때문이다.
+
+```
+빌드 → up -d → Health 판정 (컨테이너 9개 + Edge 집계)
+    성공 → CURRENT_VERSION 기록, exit 0
+    실패 → FAILED_VERSION 기록 → 이전 버전으로 기동 → Health 재확인 → exit 1
+```
+
+**검증됨** (2026-09-01, 실서버): edge-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
+`faulty-test` 태그로 배포 → Health 실패 감지 → `b38b418` 자동 롤백 →
+9/9 healthy, 집계 UP, `CURRENT_VERSION` 은 `b38b418` 유지 (실패 버전을 기록하지 않음).
+
+상태 파일 (`/home/ubuntu/.apseogage/`):
+
+| 파일 | 뜻 |
+|---|---|
+| `CURRENT_VERSION` | 지금 떠 있는 버전 |
+| `PREVIOUS_VERSION` | 그 직전 버전 |
+| `FAILED_VERSION` | 마지막으로 배포에 실패한 버전 |
+
+> **첫 배포에는 자동 롤백이 없다.** `CURRENT_VERSION` 기록이 없으면 되돌릴 대상을 모른다.
+> 그때는 `docker images` 로 태그를 확인해 수동 롤백한다.
 
 ## 4-4. Kafka 토픽 생성
 
@@ -465,35 +508,62 @@ curl -I https://j15a308.p.ssafy.io
 
 # 7. Jenkins (배포 전용)
 
-## 7-1. 역할 — 빌드하지 않는다
+## 7-1. 역할 — 빌드 검증을 하지 않는다
 
 | 단계 | 담당 |
 |---|---|
-| 컴파일 · 테스트 · 린트 | **GitLab CI** (`.gitlab-ci.yml`, 이미 동작 중) |
-| 이미지 빌드 · Registry Push | GitLab CI (Phase 6) |
-| **배포 (pull → up → health → rollback)** | **Jenkins** |
+| 컴파일 · 테스트 · 린트 · 계약 검사 | **GitLab CI** (`.gitlab-ci.yml`) |
+| **이미지 빌드 · 배포 · Health · 롤백** | **Jenkins** |
 
-Jenkins 에서 Gradle/Testcontainers 를 돌리면 **운영 컨테이너가 OOM 으로 죽는다.**
-통합테스트 78개가 PostgreSQL·Kafka 컨테이너를 또 띄우기 때문이다. 빌드는 GitLab CI 에 맡긴다.
+Jenkins 에서 Gradle/Testcontainers 를 돌리면 통합테스트가 PostgreSQL·Kafka 컨테이너를
+또 띄워 운영 컨테이너와 메모리를 다툰다. 빌드 검증은 GitLab CI 에 맡긴다.
 
-## 7-2. 실행 — 외부에 열지 않는다
+> 이미지 빌드는 Jenkins 가 한다. Registry 가 없어서 EC2 에서 빌드해야 하기 때문이다 (§4-0).
+> 다만 Gradle 은 각 서비스 Dockerfile 의 멀티스테이지 **안**에서 돌고,
+> Jenkins 는 `docker build` 를 호출할 뿐이라 Jenkins 자체에는 JDK/Node 가 필요 없다.
+
+## 7-2. 이미지 — 순정 이미지로는 배포할 수 없다
+
+`jenkins/jenkins:lts` 에는 docker CLI 가 없다. `infra/jenkins/Dockerfile` 이 이를 채운다.
 
 ```bash
-mkdir -p /home/ubuntu/jenkins-data
-
-sudo docker run -d \
-  -p 127.0.0.1:8080:8080 \
-  -v /home/ubuntu/jenkins-data:/var/jenkins_home \
-  --name jenkins \
-  --restart unless-stopped \
-  jenkins/jenkins:lts
+cd /home/ubuntu/apseogage
+docker build -t apseogage/jenkins:lts -f infra/jenkins/Dockerfile infra/jenkins
 ```
 
-> SSAFY 가이드의 `-p 8080:8080` 과 다르다. `127.0.0.1:` 을 붙이면 서버 자신에서만 접근 가능하다.
-> Jenkins 는 호스트 Docker 를 제어하는 권한을 갖게 되므로(7-4), 뚫리면 EC2 전체가 넘어간다.
-> SSAFY 가이드 §0 도 *"인터넷 전체에 직접 노출하기보다 접속 IP 제한"* 을 권장한다.
+들어가는 것: `docker-ce-cli` · **`docker-buildx-plugin`** · `docker-compose-plugin`
 
-## 7-3. 접속 — SSH 터널
+> **buildx 를 빼면 안 된다.** 없으면 `docker build` 가 legacy builder 로 떨어지는데,
+> legacy 와 BuildKit 은 **빌드 캐시 저장소가 다르다.** 호스트가 만든 캐시를 못 읽어
+> 배포마다 Gradle 배포판부터 새로 받는 콜드 빌드가 된다.
+> 실측: legacy 25분 → buildx **4분 45초**.
+
+## 7-3. 실행 — 외부에 열지 않는다
+
+```bash
+mkdir -p /home/ubuntu/jenkins-data /home/ubuntu/.apseogage
+sudo chown -R 1000:1000 /home/ubuntu/jenkins-data /home/ubuntu/.apseogage
+
+DOCKER_GID=$(getent group docker | cut -d: -f3)
+
+sudo docker run -d   --name jenkins   --restart unless-stopped   -p 127.0.0.1:8080:8080   --group-add "$DOCKER_GID"   -v /var/run/docker.sock:/var/run/docker.sock   -v /home/ubuntu/jenkins-data:/var/jenkins_home   -v /home/ubuntu/apseogage:/home/ubuntu/apseogage   -v /home/ubuntu/.apseogage:/home/ubuntu/.apseogage   --memory 1g   apseogage/jenkins:lts
+```
+
+각 옵션이 필요한 이유:
+
+| 옵션 | 이유 |
+|---|---|
+| `-p 127.0.0.1:8080:8080` | 외부 비노출. Jenkins 는 호스트 Docker 를 제어하므로 뚫리면 EC2 전체가 넘어간다 |
+| `--group-add $DOCKER_GID` | 호스트 `docker.sock` 에 접근할 권한 |
+| `-v /var/run/docker.sock` | Docker 데몬을 호스트 것으로 빌려 쓴다 (Docker-out-of-Docker) |
+| **`-v /home/ubuntu/apseogage:/home/ubuntu/apseogage`** | **호스트와 같은 경로**여야 한다. Jenkins 가 호스트 데몬에 명령하므로 compose 의 `./infra/...` 상대경로가 호스트 기준으로 해석된다. 경로가 다르면 빈 디렉터리가 마운트돼 nginx·postgres init 이 깨진다 |
+| `-v /home/ubuntu/.apseogage` | 배포 상태 파일(`CURRENT_VERSION` 등) |
+
+> SSAFY 가이드의 `-p 8080:8080` 과 다르다. 가이드 §0 도
+> *"인터넷 전체에 직접 노출하기보다 접속 IP 제한"* 을 권장한다.
+> **`ufw allow 8080` 은 하지 않는다** — Docker 가 ufw 를 우회하므로 무의미하다 (§0-3).
+
+## 7-4. 접속 — SSH 터널
 
 각자 로컬에서:
 
@@ -511,28 +581,54 @@ sudo cat /home/ubuntu/jenkins-data/secrets/initialAdminPassword
 
 > 이 값을 저장소·메신저·문서에 남기지 않는다.
 
-이후 SSAFY 가이드 §4 대로 진행한다 (Install suggested plugins → 관리자 계정 생성).
-플러그인 설치가 실패하면 가이드 §2·§5 의 Update Center 미러를 적용한다.
+초기 설정은 SSAFY 가이드 §4 대로 (Install suggested plugins → 관리자 계정 생성).
+보안 설정 (가이드 §3): Jenkins 자체 사용자 DB · `Allow anonymous read access` **해제**.
 
-보안 설정 (가이드 §3):
+## 7-5. Credential
 
-- Security Realm: Jenkins 자체 사용자 DB
-- `Allow anonymous read access` **해제**
-- `disableSignup` **true**
+```
+Jenkins 관리 → Credentials → System → Global → Add
+  Kind     : Username with password
+  Username : gitlab+deploy-token-XXXX
+  Password : GitLab Deploy Token (read_repository 만)
+  ID       : gitlab-deploy-token      ← Jenkinsfile 이 이 ID 를 참조한다
+```
 
-## 7-4. Phase 7 로 넘길 것
+> **ID 를 비워두면 Jenkins 가 랜덤 UUID 를 넣는다.** 그러면
+> `Could not find credentials entry with ID 'gitlab-deploy-token'` 으로 배포가 실패한다.
+>
+> 운영 Secret 은 Jenkins 에 넣지 않는다. `.env` 가 이미 서버에 `chmod 600` 으로 있고,
+> Jenkins 에 또 넣으면 노출 지점만 늘어난다.
 
-- `jenkins/jenkins:lts` 에는 **docker CLI 가 없다.** 배포하려면 CLI 설치 + `docker.sock` 마운트가 필요하다
-  (`-v /var/run/docker.sock:/var/run/docker.sock` + 호스트 docker 그룹 GID 매칭)
-- 트리거는 **Webhook 이 아니라 Polling** 을 쓴다. localhost 바인딩이라 외부에서 Jenkins 로 들어올 수 없다
+## 7-6. Pipeline Job
 
-  ```groovy
-  triggers { pollSCM('H/2 * * * *') }
-  ```
+```
+New Item → apseogage-deploy → Pipeline
+  Triggers : ☑ Poll SCM   H/2 * * * *
+  Pipeline : Pipeline script from SCM
+    SCM              : Git
+    Repository URL   : https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308.git
+    Credentials      : gitlab-deploy-token     ← ★ 반드시 선택. 기본값 `- none -` 이면
+                                                  HTTP Basic: Access denied 가 난다
+    Branch Specifier : */Develop
+    Script Path      : Jenkinsfile
+```
 
-- 이전 `IMAGE_TAG` 를 기록해 Health 실패 시 롤백
+**Webhook 이 아니라 Polling 이다.** Jenkins 가 `127.0.0.1` 바인딩이라 GitLab 이 밖에서
+들어올 수 없다. 나가는 방향인 polling 은 제약이 없다.
 
----
+> **첫 빌드는 수동으로 한 번 돌려야 한다.** 폴링은 "지난 빌드의 커밋"과 비교하는 방식이라
+> 기준점이 없으면 `No changes` 로 판정한다 (`Took 0 ms` 가 그 신호다).
+> `Build Now` 를 한 번 누르면 그다음부터 자동으로 돈다.
+
+## 7-7. 알아둘 동작 — Pipeline 은 재시작에도 살아남는다
+
+Jenkins 컨테이너를 재시작해도 **돌던 빌드가 죽지 않고 이어서 재개**된다
+(`Resuming build ... after Jenkins restart`).
+
+컨테이너를 갈아끼워 설정을 바꿨는데 옛 빌드가 옛 설정으로 계속 도는 상황이 생긴다.
+이럴 때는 빌드를 **명시적으로 중단**(Console 의 정지 → 안 죽으면 `Terminate`)하고
+새로 `Build Now` 한다.
 
 # 8. 문제 해결
 
@@ -546,6 +642,13 @@ sudo cat /home/ubuntu/jenkins-data/secrets/initialAdminPassword
 | certbot `Challenge failed` | 80 이 막혔거나 ACME 경로가 SPA 에 먹힘 | Security Group 80, `nginx.conf` 의 `/.well-known/` location 위치 확인 |
 | nginx 기동 실패 (`cannot load certificate`) | 인증서 없이 TLS 설정을 올림 | `nginx.conf`(HTTP)로 되돌리고 5-2 부터 다시 |
 | 배포 후에도 옛 화면 | `index.html` 캐시 | 설정상 `no-cache` 다. 브라우저 강력 새로고침으로 확인 |
+| Jenkins `Unable to find Jenkinsfile` | `Develop` 에 `Jenkinsfile` 이 없다 | 머지 여부 확인. clone 은 됐다는 뜻이라 Credential 은 정상이다 |
+| Jenkins 폴링이 `No changes`(`Took 0 ms`) | 비교할 기준 빌드가 없다 | `Build Now` 로 한 번 수동 실행 |
+| Jenkins `Could not find credentials entry` | Credential ID 가 `gitlab-deploy-token` 이 아니다 | ID 를 비워두면 랜덤 UUID 가 들어간다. 다시 만든다 |
+| Jenkins Git `HTTP Basic: Access denied` | Job 의 Credentials 가 `- none -` | Credential 등록과 **Job 에서 선택**은 별개다 |
+| 배포마다 콜드 빌드 (25분) | Jenkins 이미지에 buildx 가 없다 | legacy 와 BuildKit 은 캐시가 다르다. §7-2 |
+| 설정을 바꿨는데 옛 빌드가 계속 돈다 | Pipeline 이 재시작에도 재개된다 | 빌드를 명시적으로 중단 후 재실행. §7-7 |
+| 롤백했는데 다음 `up -d` 가 되돌아간다 | `IMAGE_TAG=x` 를 앞에 붙여 `.env` 가 안 바뀜 | `bash infra/deploy.sh <sha>` 를 쓴다. §4-3 |
 
 ## 볼륨 초기화 (개발 중에만)
 

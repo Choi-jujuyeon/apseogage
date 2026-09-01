@@ -502,18 +502,18 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] 부분 UNIQUE 인덱스 — 비대표 매장 여러 개는 통과, 대표 두 번째는 거부
 - [ ] REVIEW 완료
 
-**테스트 총계: 160개, 실패 0** (`./gradlew test --rerun-tasks --no-build-cache`, 2026-08-31 재측정)
+**테스트 총계: 169개, 실패 0** (`./gradlew test --rerun-tasks --no-build-cache`, 2026-09-01 재측정)
 
 | 서비스 | 테스트 |
 |---|---|
-| edge-api | 60 |
+| edge-api | 69 |
 | financial-service | 25 |
 | scenario-service | 59 |
 | notification-service | 16 |
 
-> 이전 기록은 120개(edge-api 20)였다. Phase 6 시점에 재측정한 값이 160개다.
-> 증가분은 대부분 이 문서가 기록된 뒤 `Develop` 에 머지된 커밋에서 왔고,
-> Phase 6 이 추가한 것은 `OpenApiSpecTest` 1개다.
+> 이전 기록은 120개(edge-api 20)였다. Phase 6 시점 재측정이 160개, Phase 7 후 169개다.
+> 증가분 대부분은 이 문서가 기록된 뒤 `Develop` 에 머지된 커밋에서 왔다.
+> Phase 6 이 `OpenApiSpecTest` 1개, Phase 7 이 `HealthAggregatorTest` 9개를 더했다.
 
 ---
 
@@ -677,15 +677,22 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [ ] ⚠ 운영 주의: `docker system prune -a` 금지 (태그 있는 이미지도 삭제 → 롤백 대상 전멸).
       정리는 `docker builder prune` (실측 캐시 8.2GB, 회수 6.5GB)
 
-## Jenkins — Phase 7 (CD). CI 는 GitLab CI 로 대체
-- [ ] Jenkins LTS
-- [ ] Jenkins Volume
-- [ ] **에이전트에 Java 21 (Temurin)** — 로컬과 동일 버전
-- [ ] **에이전트에 Node 24 LTS** — 프론트 빌드용
-- [ ] GitLab Credential
-- [ ] Registry Credential
-- [ ] 운영 Secret Credential
-- [ ] Secret 로그 노출 차단
+## Jenkins — 배포 전용 (2026-09-01 완료)
+- [x] Jenkins LTS — `infra/jenkins/Dockerfile` (`jenkins/jenkins:lts` + docker CLI + **buildx** + compose)
+      ※ 순정 이미지에는 docker CLI 가 없어 배포가 불가능하다
+      ※ buildx 를 빼면 legacy builder 로 떨어져 캐시를 못 읽는다 — 실측 25분 → **4분 45초**
+- [x] Jenkins Volume — `/home/ubuntu/jenkins-data`, 상태는 `/home/ubuntu/.apseogage`
+- [x] ~~에이전트에 Java 21 (Temurin)~~ — **불필요.** Gradle 은 각 서비스 Dockerfile 멀티스테이지
+      (`eclipse-temurin:21-jdk-alpine`) 안에서 돈다. Jenkins 는 `docker build` 를 호출할 뿐이다
+- [x] ~~에이전트에 Node 24 LTS~~ — **불필요.** 같은 이유 (`frontend/Dockerfile` 이 `node:24-alpine`)
+- [x] GitLab Credential — Deploy Token(`read_repository`), ID `gitlab-deploy-token`
+- [x] ~~Registry Credential~~ — **불필요.** Registry 를 쓰지 않는다 (OQ-008)
+- [x] ~~운영 Secret Credential~~ — **불필요.** `.env` 가 EC2 에 `chmod 600` 으로 있다.
+      Jenkins 에 또 넣으면 노출 지점만 늘어난다
+- [x] Secret 로그 노출 차단 — 빌드 로그에 `Masking supported pattern matches of $GIT_P` 확인.
+      `deploy.sh` 는 `.env` 값을 출력하지 않는다
+- [x] **외부 비노출** — `127.0.0.1:8080` 바인딩. Security Group 에 8080 을 열지 않는다.
+      접근은 SSH 터널. Jenkins 가 호스트 Docker 를 제어하므로 뚫리면 EC2 전체가 넘어간다
 
 ## CI — `.gitlab-ci.yml`
 - [x] Checkout — GitLab CI 기본 동작
@@ -748,30 +755,55 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 
 # 7. CD / Health / Rollback
 
+> **완료 (2026-09-01).** 실서버 `j15a308.p.ssafy.io` 에서 전부 검증했다.
+> 절차는 `docs/environment/EC2-배포-런북.md` §4·§7.
+
 ## CD
-- [ ] Registry Pull
-- [ ] Commit SHA 버전 지정
-- [ ] Compose Update
-- [ ] Service Start
-- [ ] Health Check
-- [ ] 성공/실패 판정
+- [x] ~~Registry Pull~~ → **EC2 빌드**로 대체 (OQ-008). `infra/build-images.sh`
+- [x] Commit SHA 버전 지정 — `.env` 의 `IMAGE_TAG`, 실측 `b38b418`
+- [x] Compose Update — `docker compose -f docker-compose.prod.yml up -d`
+- [x] Service Start — 컨테이너 9개
+- [x] Health Check — 2단계 (아래 Health Aggregation)
+- [x] 성공/실패 판정 — `infra/deploy.sh` 가 exit code 로 판정, Jenkins 가 그걸 본다
 
 ## Health Aggregation
-- [ ] Edge에서 주요 서비스 Health 확인
-- [ ] 배포 후 Edge Health 검사
+- [x] Edge에서 주요 서비스 Health 확인 — `GET /internal/health`
+      ```json
+      {"status":"UP","financial":"UP","scenario":"UP","notification":"UP","ai":"UP"}
+      ```
+      ※ `/internal` 아래에 둔다. 공개 `/api/v1/health` 에 붙이면 내부 토폴로지가 노출된다.
+        Nginx 가 `location /internal/` 을 `deny all` 로 막는다
+      ※ 하나라도 DOWN 이면 전체 DOWN. 응답 없음·비 JSON 도 DOWN —
+        "모르겠다"를 UP 으로 넘기면 깨진 배포가 통과한다
+- [x] 배포 후 Edge Health 검사 — `deploy.sh` 가 컨테이너 9개 healthy **와** 집계 UP 을 둘 다 본다.
+      컨테이너가 떴다고 서비스가 정상인 것은 아니기 때문이다
 
 ## Rollback
-- [ ] 이전 Commit SHA 기록
-- [ ] 이전 Image Tag 유지
-- [ ] Health 실패 시 Rollback
-- [ ] 수동 Rollback 명령 문서화
+- [x] 이전 Commit SHA 기록 — `/home/ubuntu/.apseogage/{CURRENT,PREVIOUS,FAILED}_VERSION`
+- [x] 이전 Image Tag 유지 — 태그가 다르면 덮어쓰지 않는다. 실측 `b38b418`·`3f362c4`·`local` 공존
+- [x] Health 실패 시 Rollback — **자동**. 아래 검증 참조
+- [x] 수동 Rollback 명령 문서화 — 런북 §4-3
+      ※ `IMAGE_TAG=x docker compose up -d` 로 하지 않는다. `.env` 가 안 바뀌어 다음 기동에 되돌아간다
 
 ## 알림 / 검증
-- [ ] Jenkins 배포 성공/실패 기록
-- [ ] 정상 배포 테스트
-- [ ] 의도적 실패 배포 테스트
-- [ ] Rollback 성공 확인
+- [x] Jenkins 배포 성공/실패 기록 — 빌드 히스토리 30개 보관(`logRotator`),
+      실패 시 `FAILED_VERSION`·`CURRENT_VERSION`·컨테이너 상태를 로그에 남긴다
+- [x] **정상 배포 테스트** — `b38b418` 배포 → 9/9 healthy → 집계 UP → HTTPS 200
+      빌드 4분 45초 (buildx)
+- [x] **의도적 실패 배포 테스트** — edge-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
+      `faulty-test` 태그로 배포 → Health 실패 감지
+- [x] **Rollback 성공 확인** — `b38b418` 로 자동 복구, 9/9 healthy, 집계 UP,
+      `CURRENT_VERSION` 은 `b38b418` 유지 (실패 버전을 기록하지 않는다)
+      ※ 수동 롤백도 검증: `b38b418` → `3f362c4` 시 `/internal/health` 가 **404** —
+        Phase 7 코드가 없는 옛 버전으로 실제로 돌아갔다는 증거
 - [ ] REVIEW 완료
+
+## 미검증 / 남은 것
+- [ ] **EC2 재부팅 후 자동 복구** — `restart: unless-stopped` 가 걸려 있으나 재부팅을 안 해봤다
+- [ ] **첫 배포에는 자동 롤백이 없다** — `CURRENT_VERSION` 기록이 없으면 되돌릴 대상을 모른다.
+      새 서버 구축 시 첫 배포는 수동 확인이 필요하다
+- [ ] Deploy Token 재발급 — Phase 7 진행 중 대화에 평문 노출됐다. revoke 후 재발급하고
+      Jenkins Credential 을 Update 한다
 
 ---
 
