@@ -531,7 +531,13 @@ cd /home/ubuntu/apseogage
 docker build -t apseogage/jenkins:lts -f infra/jenkins/Dockerfile infra/jenkins
 ```
 
-들어가는 것: `docker-ce-cli` · **`docker-buildx-plugin`** · `docker-compose-plugin`
+들어가는 것: `docker-ce-cli` · **`docker-buildx-plugin`** · `docker-compose-plugin` · `tzdata`
+
+> **`TZ=Asia/Seoul` 을 반드시 넣는다.** 호스트 EC2 는 UTC 다.
+> 안 넣으면 Jenkins 빌드 시각과 `deploy.sh` 로그가 운영 컨테이너·PostgreSQL 로그와
+> **9시간 어긋난다.** 장애가 나면 어느 로그가 어느 시점인지 맞출 수 없다.
+> `TZ` 와 `/etc/localtime` 링크만으로 셸과 JVM 이 둘 다 KST 를 쓴다
+> (검증: `java.util.TimeZone.getDefault()` → `Asia/Seoul`).
 
 > **buildx 를 빼면 안 된다.** 없으면 `docker build` 가 legacy builder 로 떨어지는데,
 > legacy 와 BuildKit 은 **빌드 캐시 저장소가 다르다.** 호스트가 만든 캐시를 못 읽어
@@ -649,6 +655,8 @@ Jenkins 컨테이너를 재시작해도 **돌던 빌드가 죽지 않고 이어�
 | 배포마다 콜드 빌드 (25분) | Jenkins 이미지에 buildx 가 없다 | legacy 와 BuildKit 은 캐시가 다르다. §7-2 |
 | 설정을 바꿨는데 옛 빌드가 계속 돈다 | Pipeline 이 재시작에도 재개된다 | 빌드를 명시적으로 중단 후 재실행. §7-7 |
 | 롤백했는데 다음 `up -d` 가 되돌아간다 | `IMAGE_TAG=x` 를 앞에 붙여 `.env` 가 안 바뀜 | `bash infra/deploy.sh <sha>` 를 쓴다. §4-3 |
+| Jenkins 빌드 시각이 9시간 어긋난다 | 컨테이너에 `TZ` 미설정. 호스트 EC2 가 UTC 다 | 이미지에 `TZ=Asia/Seoul` + `tzdata`. §7-2 |
+| Jenkins 컨테이너를 갈아끼웠는데 옛 빌드가 계속 돈다 | Pipeline 이 재시작에도 재개된다 | 빌드를 명시적으로 중단 후 재실행. §7-7 |
 
 ## 볼륨 초기화 (개발 중에만)
 

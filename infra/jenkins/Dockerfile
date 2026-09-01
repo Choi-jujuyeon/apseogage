@@ -20,6 +20,13 @@ FROM jenkins/jenkins:lts
 
 USER root
 
+# 전 계층 KST (NFR-001 결정론의 전제).
+# 호스트 EC2 는 UTC 다. 이걸 안 넣으면 Jenkins 빌드 시각과 deploy.sh 로그가
+# 운영 컨테이너·PostgreSQL 로그와 9시간 어긋나 장애 추적 때 시간을 맞출 수 없다.
+# TZ 환경변수와 /etc/localtime 링크만으로 셸과 JVM 이 둘 다 KST 를 쓴다.
+# -Duser.timezone 은 필요 없다 — 검증: java.util.TimeZone.getDefault() -> Asia/Seoul
+ENV TZ=Asia/Seoul
+
 # Docker 공식 apt 저장소에서 CLI 와 compose plugin 만 설치한다 (데몬 제외).
 # 호스트와 같은 출처를 써야 compose 파일 문법 해석이 어긋나지 않는다.
 RUN apt-get update && \
@@ -33,7 +40,8 @@ https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CO
         > /etc/apt/sources.list.d/docker.list && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
-        docker-ce-cli docker-buildx-plugin docker-compose-plugin && \
+        docker-ce-cli docker-buildx-plugin docker-compose-plugin tzdata && \
+    ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone && \
     rm -rf /var/lib/apt/lists/*
 
 USER jenkins
