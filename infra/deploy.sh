@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+#
+# 배포 · Health 판정 · 실패 시 자동 롤백 (체크리스트 §7, 가이드 §7-3/§7-4).
+#
+# "컨테이너가 떴다" 가 아니라 "정상 동작하는 버전이 배포됐다" 까지 판정한다.
+#
+# 사용:
+#   bash infra/deploy.sh              # HEAD 의 short SHA 를 배포
+#   bash infra/deploy.sh 601b345      # 특정 태그 배포 (수동 롤백에도 쓴다)
+#
+# 흐름:
+#   이전 버전 기록 → 빌드 → up -d → Health 대기
+#        성공 → CURRENT 갱신, 종료 0
+#        실패 → 이전 버전으로 되돌리고 Health 재확인, 종료 1
+#
+# Secret 을 출력하지 않는다. .env 값을 echo 하지 않고, 실패 시에도 컨테이너 로그의
+# 마지막 몇 줄만 보여준다 (Spring 은 기동 로그에 접속정보를 찍지 않는다).
+
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+REPO_ROOT="$(pwd)"
+
+COMPOSE="docker compose -f docker-compose.prod.yml"
+STATE_DIR="/home/ubuntu/.apseogage"
+CURRENT_FILE="$STATE_DIR/CURRENT_VERSION"
+PREVIOUS_FILE="$STATE_DIR/PREVIOUS_VERSION"
+
+# Spring 4개의 start_period 가 60s 다. 그보다 넉넉해야 정상 배포를 실패로 오판하지 않는다.
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
+HEALTH_INTERVAL=10
+EXPECTED_CONTAINERS=9
+
+mkdir -p "$STATE_DIR"
+
+log() { echo "[$(date '+%H:%M:%S')] $*"; }
+fail() { echo "[$(date '+%H:%M:%S')] ERROR: $*" >&2; }
+
+# ── 배포할 버전 결정 ────────────────────────────────────────
+TARGET="${1:-$(git rev-parse --short HEAD)}"
+PREVIOUS="$(cat "$CURRENT_FILE" 2>/dev/null || echo "")"
+
+log "배포 대상 : $TARGET"
+log "이전 버전 : ${PREVIOUS:-(없음 — 첫 배포)}"
+
+# ── Health 판정 ─────────────────────────────────────────────
+#
+# 2단계로 본다. 컨테이너가 healthy 라고 서비스가 정상인 것은 아니다.
+#   1) 컨테이너 9개가 전부 healthy    — 인프라 포함 기동 확인
+#   2) Edge 집계 Health 가 UP         — 하위 서비스까지 실제 응답 확인 (가이드 §7-2)
+check_health() {
+    local deadline=$(( SECONDS + HEALTH_TIMEOUT ))
+
+    while [ $SECONDS -lt $deadline ]; do
+        local healthy
+        healthy=$($COMPOSE ps --format '{{.Status}}' 2>/dev/null | grep -c healthy)
+
+        if [ "$healthy" -eq "$EXPECTED_CONTAINERS" ]; then
+            # 컨테이너는 다 떴다. Edge 가 하위 서비스를 실제로 부를 수 있는지 확인한다.
+            local body
+            body=$($COMPOSE exec -T edge-api \
+                       curl -sf --max-time 10 http://localhost:8080/internal/health 2>/dev/null)
+
+            if echo "$body" | grep -q '"status":"UP"'; then
+                log "Health OK — 컨테이너 $healthy/$EXPECTED_CONTAINERS, Edge 집계 UP"
+                echo "$body"
+                return 0
+            fi
+            log "컨테이너 $healthy/$EXPECTED_CONTAINERS healthy, Edge 집계 대기 중"
+        else
+            log "컨테이너 $healthy/$EXPECTED_CONTAINERS healthy — 대기"
+        fi
+
+        sleep "$HEALTH_INTERVAL"
+    done
+
+    fail "Health 판정 실패 (${HEALTH_TIMEOUT}s 초과)"
+    $COMPOSE ps --format '  {{.Name}}  {{.Status}}' >&2
+    return 1
+}
+
+# ── 기동 ────────────────────────────────────────────────────
+start_version() {
+    local tag="$1"
+    sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env
+    $COMPOSE up -d --remove-orphans
+}
+
+# ── 1. 빌드 ─────────────────────────────────────────────────
+log "===== 빌드 ====="
+if ! bash infra/build-images.sh "$TARGET"; then
+    fail "빌드 실패. 배포하지 않는다 — 실행 중인 ${PREVIOUS:-현재} 버전은 그대로 유지된다."
+    exit 1
+fi
+
+# ── 2. 배포 ─────────────────────────────────────────────────
+log "===== 배포 ($TARGET) ====="
+if ! start_version "$TARGET"; then
+    fail "compose up 실패"
+    # up 자체가 실패해도 롤백을 시도한다. 일부만 새 버전으로 바뀌었을 수 있다.
+    [ -n "$PREVIOUS" ] && { log "롤백 시도 → $PREVIOUS"; start_version "$PREVIOUS"; }
+    exit 1
+fi
+
+# ── 3. Health 판정 ──────────────────────────────────────────
+log "===== Health 판정 (최대 ${HEALTH_TIMEOUT}s) ====="
+if check_health; then
+    echo "$TARGET" > "$CURRENT_FILE"
+    [ -n "$PREVIOUS" ] && echo "$PREVIOUS" > "$PREVIOUS_FILE"
+    log "===== 배포 성공: $TARGET ====="
+    exit 0
+fi
+
+# ── 4. 자동 롤백 ────────────────────────────────────────────
+fail "배포한 $TARGET 이 Health 를 통과하지 못했다."
+$COMPOSE logs --tail=15 edge-api >&2 2>/dev/null || true
+
+if [ -z "$PREVIOUS" ]; then
+    fail "이전 버전 기록이 없어 롤백할 수 없다 (첫 배포). 서비스가 내려간 상태다."
+    exit 1
+fi
+
+if ! docker image inspect "apseogage/edge-api:$PREVIOUS" >/dev/null 2>&1; then
+    fail "이전 이미지 apseogage/edge-api:$PREVIOUS 가 없다. docker system prune -a 를 돌렸는가?"
+    exit 1
+fi
+
+log "===== 자동 롤백 → $PREVIOUS ====="
+start_version "$PREVIOUS"
+
+if check_health; then
+    log "===== 롤백 성공. $PREVIOUS 로 복구됐다 ====="
+    # CURRENT 는 그대로 PREVIOUS 다 — 실패한 TARGET 을 기록하지 않는다.
+    echo "$PREVIOUS" > "$CURRENT_FILE"
+    exit 1   # 배포 자체는 실패다. Jenkins 가 빨간불이어야 한다.
+fi
+
+fail "롤백마저 Health 를 통과하지 못했다. 수동 개입이 필요하다."
+fail "  런북: docs/environment/EC2-배포-런북.md §7"
+exit 1

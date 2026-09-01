@@ -17,3 +17,12 @@ spring:
 
   kafka:
     bootstrap-servers: kafka:9092
+
+# 배포 판정용 하위 서비스 Health URL (체크리스트 §7).
+# ai-service 만 FastAPI 라 경로가 /health 다. 나머지는 Actuator.
+apseogage:
+  health:
+    financial: http://financial-service:8081/actuator/health
+    scenario: http://scenario-service:8082/actuator/health
+    notification: http://notification-service:8083/actuator/health
+    ai: http://ai-service:8000/health

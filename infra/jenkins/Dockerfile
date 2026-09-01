@@ -1,0 +1,34 @@
+# 배포 전용 Jenkins.
+#
+# 순정 jenkins/jenkins:lts 로는 배포할 수 없다 — docker CLI 가 들어있지 않다.
+# CLI 만 넣는다. Docker 데몬은 호스트 것을 socket 으로 빌려 쓴다 (Docker-out-of-Docker).
+#
+# JDK / Node 를 넣지 않는다.
+# Gradle 빌드는 각 서비스 Dockerfile 의 멀티스테이지(eclipse-temurin:21-jdk-alpine) 안에서,
+# 프론트 빌드는 node:24-alpine 안에서 돈다. Jenkins 는 docker build 를 호출할 뿐이다.
+# 여기에 JDK 를 또 넣으면 "CI 와 운영이 다른 JDK 를 쓰는" 상황만 만든다.
+#
+# 빌드:
+#   docker build -t apseogage/jenkins:lts -f infra/jenkins/Dockerfile infra/jenkins
+#
+# 실행은 docs/environment/EC2-배포-런북.md §7 참조.
+FROM jenkins/jenkins:lts
+
+USER root
+
+# Docker 공식 apt 저장소에서 CLI 와 compose plugin 만 설치한다 (데몬 제외).
+# 호스트와 같은 출처를 써야 compose 파일 문법 해석이 어긋나지 않는다.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg && \
+    install -m 0755 -d /etc/apt/keyrings && \
+    curl -fsSL https://download.docker.com/linux/debian/gpg \
+        | gpg --dearmor -o /etc/apt/keyrings/docker.gpg && \
+    chmod a+r /etc/apt/keyrings/docker.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+        > /etc/apt/sources.list.d/docker.list && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin && \
+    rm -rf /var/lib/apt/lists/*
+
+USER jenkins
