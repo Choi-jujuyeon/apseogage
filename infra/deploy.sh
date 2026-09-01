@@ -8,6 +8,10 @@
 #   bash infra/deploy.sh              # HEAD 의 short SHA 를 배포
 #   bash infra/deploy.sh 601b345      # 특정 태그 배포 (수동 롤백에도 쓴다)
 #
+# 수동 롤백은 이 스크립트로 한다. `IMAGE_TAG=x docker compose up -d` 로 직접 하면
+# .env 는 그대로 남아 다음 `up -d` 가 옛 태그로 되돌린다 — 실제로 검증 중에 재현됐다.
+# 이 스크립트는 .env 를 함께 고치므로 그런 어긋남이 생기지 않는다.
+#
 # 흐름:
 #   이전 버전 기록 → 빌드 → up -d → Health 대기
 #        성공 → CURRENT 갱신, 종료 0
@@ -126,6 +130,10 @@ if ! docker image inspect "apseogage/edge-api:$PREVIOUS" >/dev/null 2>&1; then
 fi
 
 log "===== 자동 롤백 → $PREVIOUS ====="
+# 실패한 버전을 기록해 둔다. Jenkins 실패 로그와 수동 조사에서
+# "무엇이 깨졌는지" 를 알 수 있어야 한다. CURRENT 는 건드리지 않는다.
+echo "$TARGET" > "$STATE_DIR/FAILED_VERSION"
+echo "$PREVIOUS" > "$PREVIOUS_FILE"
 start_version "$PREVIOUS"
 
 if check_health; then
