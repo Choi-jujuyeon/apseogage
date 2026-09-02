@@ -1256,11 +1256,11 @@ Agent는 아래 표를 확인한 뒤 경로를 사용한다. **존재하지 않�
 
 | 가이드상 위치 | 현재 저장소 |
 |---|---|
-| `docs/requirements/FR-*.md`, `NFR.md`, `BR.md` | **미생성** — 현재는 `docs/요구사항 정의서.md` 단일 문서 |
-| `docs/api-spec/**` | **미생성** — 현재는 `docs/environment/API-공통규약.md`, `docs/environment/API명세-작성예시.md` |
+| `docs/requirements/FR-*.md`, `NFR.md`, `BR.md` | **존재** — v1.4 FR·NFR·BR 정본, `docs/요구사항 정의서.md`는 통합 기획 문서 |
+| `docs/api-spec/**` | **존재** — Git 기준 API 계약 정본 |
 | `docs/event-contract.md` | **존재** (정본) |
 | `docs/specs/**` | **미생성** |
 | `docs/open-questions.md` | 현재는 `.claude/harness/open-questions.md` |
 
-목표 구조로 옮기는 작업(요구사항 분할, api-spec 이관, specs 디렉터리 신설)은
-**별도 결정·별도 작업**이며, 이 문서 작성만으로 수행되지 않는다.
+요구사항 분할과 API 명세 이관은 완료됐다. `docs/specs/`와 `docs/open-questions.md` 신설은
+**별도 결정·별도 작업**이며, 이 문서만을 근거로 임의 생성하지 않는다.

@@ -1,0 +1,68 @@
+# Requirements
+
+이 디렉터리는 프로젝트의 기능 요구사항(FR), 비기능 요구사항(NFR), 업무 규칙(BR)을 관리하는 **Git 기준 원본(Source of Truth)** 이다.
+
+전체 서비스 배경, 화면, 데이터 개념, 오류 처리와 E2E 인수 시나리오는 [요구사항 정의서 v1.4](../요구사항%20정의서.md)에서 확인한다. 구현과 Spec에서 Requirement ID를 인용할 때는 이 디렉터리의 분할 문서를 기준으로 한다.
+
+## 읽는 순서
+
+1. 작업 도메인에 해당하는 `FR-*.md`를 확인한다.
+2. 품질·보안·성능·정합성 조건은 [NFR.md](NFR.md)에서 확인한다.
+3. 계산·상태·권한 등 반드시 지켜야 하는 업무 규칙은 [BR.md](BR.md)에서 확인한다.
+4. HTTP 계약은 [API 명세](../api-spec/README.md), 비동기 계약은 [Event Contract](../event-contract.md)에서 확인한다.
+5. 중요한 구현 작업은 [SDD 가이드](../SDD%20가이드.md)에 따라 작업별 Spec을 먼저 작성한다.
+
+## 문서 구성
+
+| 파일 | 영역 | 요구사항 수 |
+| --- | --- | ---: |
+| [FR-AUTH.md](FR-AUTH.md) | 인증·사업장 | 12 |
+| [FR-DATA.md](FR-DATA.md) | 데이터 연결·수집 | 25 |
+| [FR-NORM.md](FR-NORM.md) | 정규화·거래 분석 | 13 |
+| [FR-REC.md](FR-REC.md) | POS·정산·입금 대사 | 8 |
+| [FR-TWIN.md](FR-TWIN.md) | Financial Twin·기본 예상 | 22 |
+| [FR-SCN.md](FR-SCN.md) | 시나리오 입력·편집 | 26 |
+| [FR-JOB.md](FR-JOB.md) | 비동기 작업 | 9 |
+| [FR-SIM.md](FR-SIM.md) | Simulation Engine | 20 |
+| [FR-OPT.md](FR-OPT.md) | Optimization·제약 검증 | 12 |
+| [FR-AI.md](FR-AI.md) | AI Orchestrator·AI CFO | 17 |
+| [FR-RES.md](FR-RES.md) | 결과·비교·시나리오 생명주기 | 19 |
+| [FR-ALERT.md](FR-ALERT.md) | 지속 추적·알림 | 11 |
+| [FR-BT.md](FR-BT.md) | 계산 검증·백테스트 | 8 |
+| [NFR.md](NFR.md) | 비기능 요구사항 | 35 |
+| [BR.md](BR.md) | 업무 규칙 | 46 |
+| **합계** | FR·NFR·BR | **283** |
+
+## 우선순위
+
+| 우선순위 | 의미 |
+| --- | --- |
+| `Highest` | MVP 구현과 시연에 반드시 필요한 요구사항 |
+| `High` | MVP 완성도와 실제 사용성에 중요한 요구사항 |
+| `Medium` | 핵심 흐름 완료 후 적용할 확장 요구사항 |
+
+## 수정 원칙
+
+1. Requirement ID는 다른 의미로 재사용하거나 임의로 변경하지 않는다.
+2. 기능의 외부 행동이 바뀌면 관련 FR과 인수 조건을 먼저 검토한다.
+3. 품질·보안·성능·정합성 보장이 바뀌면 NFR을 검토한다.
+4. 계산식·상태 전이·처리 가능 조건 등 업무 규칙이 바뀌면 BR을 검토한다.
+5. API나 Event 계약에 영향이 있으면 관련 Living Document를 같은 변경에서 함께 수정한다.
+6. 내부 구현만 바뀌고 외부 행동과 규칙이 유지되면 Requirements를 불필요하게 수정하지 않는다.
+7. 문서 간 충돌이나 미결정 사항을 발견하면 임의로 해석하지 않고 팀 합의를 거친다.
+
+## Agent 작업 규칙
+
+- 구현 전에 관련 FR·NFR·BR을 먼저 확인한다.
+- 존재하지 않는 Requirement ID를 만들거나 인용하지 않는다.
+- Spec 안에서 새로운 Requirement를 정의하지 않는다.
+- 요구사항 문구와 인수·검증 기준을 축약하면서 의미를 바꾸지 않는다.
+- 요구사항과 API·Event·DB·코드가 충돌하면 구현 전에 충돌 위치와 영향을 보고한다.
+
+## Merge Request 확인 목록
+
+- [ ] 관련 FR·NFR·BR을 확인하고 실제 ID를 연결했다.
+- [ ] Requirement 문구 또는 우선순위를 바꾼 이유를 MR에 기록했다.
+- [ ] API·Event Contract·DB 영향 여부를 확인했다.
+- [ ] 신규·변경 요구사항의 인수 또는 검증 기준이 명확하다.
+- [ ] 전체 Requirement ID에 중복이나 잘못된 Prefix 파일 배치가 없다.
