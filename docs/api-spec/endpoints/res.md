@@ -1,18 +1,820 @@
 # 결과·생명주기 API
 
-> ID 접두사: `RES` · 계획 수: 6
+> ID 접두사: `RES` · 등록 6건 · 기준 버전: v1.5
 
-시나리오 저장·활성화·보관·재평가와 결과 버전·비교 계약을 관리한다.
+시나리오 저장·활성·재평가·비교 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `RES-01` | 작성 필요 | — | — | `DRAFT` |
-| `RES-02` | 작성 필요 | — | — | `DRAFT` |
-| `RES-03` | 작성 필요 | — | — | `DRAFT` |
-| `RES-04` | 작성 필요 | — | — | `DRAFT` |
-| `RES-05` | 작성 필요 | — | — | `DRAFT` |
-| `RES-06` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `RES-01` | 시나리오 저장 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/save` | `REVIEW` | 박재명 팀장 |
+| `RES-02` | 활성 시나리오 선택 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/activate` | `REVIEW` | 박재명 팀장 |
+| `RES-03` | 시나리오 보관 (Stretch) | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/archive` | `REVIEW` | 박재명 팀장 |
+| `RES-04` | SAVED 시나리오 최신 재평가 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/reevaluate` | `REVIEW` | 박재명 팀장 |
+| `RES-05` | 시나리오 버전 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/versions` | `REVIEW` | 최태선 |
+| `RES-06` | 시나리오 비교 | `GET` | `/businesses/{businessId}/stores/{storeId}/scenarios/compare` | `REVIEW` | 최태선 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [RES-01] 시나리오 저장
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-RES-006, FR-RES-010, BR-016 |
+| 관련 이벤트 | 없음 |
+
+초안을 이름과 함께 저장(`SAVED`)합니다. 저장 시점의 Twin · 카드 · 제약 · 가정 · 결과 Snapshot을 함께 보존합니다. **Preview 결과로는 저장할 수 없습니다.**
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/save
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `If-Match` | 낙관적 락. 조회 응답의 `ETag` 값 | String | O | `"7"` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| name | 저장 이름 (1~40자) | String | O | `10월 채용안` |
+| resultId | 저장 기준 결과 ID. FINAL만 허용 | String | O | `res_01JG8` |
+
+```json
+{
+	"name": "10월 채용안",
+	"resultId": "res_01JG8"
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 시나리오 ID | String | O | `scn_01JG2` |
+| name | 저장 이름 | String | O | `10월 채용안` |
+| status | 상태. `SAVED` | String(ENUM) | O | `SAVED` |
+| scenarioVersion | 저장된 버전 | number | O | 8 |
+| snapshotId | 보존된 Snapshot ID | String | O | `snp_01JQ0` |
+| resultId | 연결된 결과 ID | String | O | `res_01JG8` |
+| savedAt | 저장 시각 | String | O | `2026-09-05T11:58:00+09:00` |
+
+```json
+{
+  "scenarioId": "scn_01JG2",
+  "name": "10월 채용안",
+  "status": "SAVED",
+  "scenarioVersion": 8,
+  "snapshotId": "snp_01JQ0",
+  "resultId": "res_01JG8",
+  "savedAt": "2026-09-05T11:58:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 저장 성공 |
+| 404 | `SCENARIO_NOT_FOUND` / `RESULT_NOT_FOUND` |
+| 409 | `VERSION_CONFLICT` |
+| 422 | `PREVIEW_RESULT_NOT_SAVABLE` · Preview 결과로 저장 시도 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "SCENARIO_NOT_FOUND",
+  "message": "시나리오를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /stores/{storeId}/scenarios/{scenarioId}/save
+→ 200
+
+POST /stores/{storeId}/scenarios/{scenarioId}/activate
+→ [RES-02] 활성 시나리오 선택
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  저장 성공 → `200`
+- [ ]  / → `404` `SCENARIO_NOT_FOUND`
+- [ ]  오류 조건 → `409` `VERSION_CONFLICT`
+- [ ]  Preview 결과로 저장 시도 → `422` `PREVIEW_RESULT_NOT_SAVABLE`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [RES-02] 활성 시나리오 선택
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-RES-008, FR-RES-009, BR-017 |
+| 관련 이벤트 | 없음 |
+
+저장 시나리오를 `ACTIVE`로 전환합니다. 사업장에는 활성 시나리오가 최대 1개만 존재하므로 이전 활성은 자동으로 `SAVED`로 해제됩니다. 활성 시나리오는 대시보드의 목표 미래로 표시되고 자동 재평가 대상이 됩니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/activate
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 시나리오 ID | String | O | `scn_01JG2` |
+| status | 상태. `ACTIVE` | String(ENUM) | O | `ACTIVE` |
+| activatedAt | 활성 시각 | String | O | `2026-09-05T12:00:00+09:00` |
+| deactivatedScenario | 해제된 이전 활성 시나리오 | Object | X | `{}` |
+| deactivatedScenario.scenarioId | 이전 활성 ID | String | O | `scn_01JF7` |
+| deactivatedScenario.status | 변경된 상태. `SAVED` | String(ENUM) | O | `SAVED` |
+| autoReevaluationEnabled | 자동 재평가 동의 상태 | boolean | O | true |
+
+```json
+{
+  "scenarioId": "scn_01JG2",
+  "status": "ACTIVE",
+  "activatedAt": "2026-09-05T12:00:00+09:00",
+  "deactivatedScenario": { "scenarioId": "scn_01JF7", "status": "SAVED" },
+  "autoReevaluationEnabled": true
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 활성 전환 성공 |
+| 404 | `SCENARIO_NOT_FOUND` |
+| 409 | `SCENARIO_ALREADY_ACTIVE` |
+| 422 | `SCENARIO_NOT_SAVED` · DRAFT를 바로 활성화 시도 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "SCENARIO_NOT_FOUND",
+  "message": "시나리오를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /stores/{storeId}/scenarios/{scenarioId}/activate
+→ 200
+
+GET /alerts
+→ [ALT-01] 알림 목록 조회
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  활성 전환 성공 → `200`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  이미 활성 상태입니다. → `409` `SCENARIO_ALREADY_ACTIVE`
+- [ ]  DRAFT를 바로 활성화 시도 → `422` `SCENARIO_NOT_SAVED`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [RES-03] 시나리오 보관 (Stretch)
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-RES-016 (Stretch) |
+| 관련 이벤트 | 없음 |
+
+저장 시나리오를 보관(`ARCHIVED`) 상태로 전환합니다. 기본 목록에서 분리되지만 삭제되지는 않습니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/archive
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 시나리오 ID | String | O | `scn_01JF7` |
+| status | 상태. `ARCHIVED` | String(ENUM) | O | `ARCHIVED` |
+| archivedAt | 보관 시각 | String | O | `2026-09-05T12:05:00+09:00` |
+
+```json
+{
+	"scenarioId": "scn_01JF7",
+	"status": "ARCHIVED",
+	"archivedAt": "2026-09-05T12:05:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 보관 성공 |
+| 404 | `SCENARIO_NOT_FOUND` |
+| 409 | `ACTIVE_SCENARIO_NOT_ARCHIVABLE` · 활성 시나리오는 먼저 해제 필요 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "SCENARIO_NOT_FOUND",
+  "message": "시나리오를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /stores/{storeId}/scenarios/{scenarioId}/archive
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  보관 성공 → `200`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  활성 시나리오는 먼저 해제 필요 → `409` `ACTIVE_SCENARIO_NOT_ARCHIVABLE`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+## [RES-04] SAVED 시나리오 최신 재평가
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박재명 팀장 |
+| 담당 서비스 | Scenario/Simulation |
+| 요구사항 | FR-RES-012, FR-RES-013, FR-RES-020, FR-RES-021 · FR-JOB-003, FR-JOB-006 · BR-048 |
+| 인증 | Bearer Access Token |
+
+SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한 경우 최신 확정 Twin으로 재평가한다. ACTIVE 자동 재평가와는 별도 진입점이다.
+
+### 1. Request
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/reevaluate`
+
+
+
+| 필드 | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| trigger | USER_OPENED 또는 USER_REQUESTED | enum | O |
+| expectedTwinVersion | 클라이언트가 확인한 최신 Twin 버전 | integer | O |
+| compareWithSaved | 저장 당시 결과 비교 생성 | boolean | X(기본 true) |
+
+```json
+{
+  "trigger": "USER_REQUESTED",
+  "expectedTwinVersion": 14,
+  "compareWithSaved": true
+}
+```
+
+### 2. Response — 202 Accepted
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| jobId | 재평가 Job ID | string |
+| status | QUEUED | enum |
+| scenarioId | 대상 계획 | string |
+| sourceResultId | 저장 당시 결과 | string |
+| targetTwinVersion | 재평가 Twin 버전 | integer |
+
+```json
+{
+  "jobId": "job_reeval_01",
+  "status": "QUEUED",
+  "scenarioId": "scn_01",
+  "sourceResultId": "res_old",
+  "targetTwinVersion": 14
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 409 | ALREADY_LATEST | 같은 Twin 버전의 최신 재평가가 이미 존재 |
+| 422 | SCENARIO_NOT_SAVED | DRAFT 또는 ARCHIVED는 재평가 대상 아님 |
+
+### 4. 프런트 처리
+
+- 202의 Location으로 JOB-01을 Polling한다.
+- 완료 후 저장 당시 결과와 최신 결과를 함께 유지해 변화량을 표시한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- SAVED 전체를 순회하는 Scheduler를 MVP에 만들지 않는다.
+- scenarioId+twinVersion+engineVersion을 멱등 키에 포함하고 기존 완료 결과가 있으면 재사용한다.
+
+### 6. 검증 항목
+
+- [ ] 목록 조회만으로 Job이 생성되지 않는다.
+- [ ] 같은 SAVED와 Twin 버전의 중복 요청이 계산을 한 번만 실행한다.
+
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [RES-05] 시나리오 버전 목록 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-RES-010, FR-SIM-018, NFR-004 |
+| 관련 이벤트 | 없음 |
+
+시나리오 버전별 카드 · 정책 · 가정 Snapshot과 결과를 조회합니다. 과거 입력 근거를 다시 확인할 때 사용합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/versions
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| content | 버전 목록 | Array | O | `[{}]` |
+| scenarioVersion | 시나리오 버전 | number | O | 7 |
+| createdAt | 생성 시각 | String | O | `2026-09-05T11:35:00+09:00` |
+| cardCount | 카드 수 | number | O | 3 |
+| lockedCardCount | 잠긴 카드 수 | number | O | 1 |
+| operatingProfile | 운영 유형. OperatingProfile | String(ENUM) | X | `SAFETY_FIRST` |
+| baseTwinVersion | 기준 Twin 버전 | number | O | 18 |
+| resultId | 해당 버전의 결과 ID | String | X | `res_01JG8` |
+| snapshotId | Snapshot ID | String | X | `snp_01JJ7` |
+| isCurrent | 현재 버전 여부 | boolean | O | true |
+
+```json
+{
+  "content": [
+    {
+      "scenarioVersion": 7,
+      "createdAt": "2026-09-05T11:35:00+09:00",
+      "cardCount": 3,
+      "lockedCardCount": 1,
+      "operatingProfile": "SAFETY_FIRST",
+      "baseTwinVersion": 18,
+      "resultId": "res_01JG8",
+      "snapshotId": "snp_01JJ7",
+      "isCurrent": true
+    }
+  ],
+  "page": { "number": 0, "size": 20, "totalElements": 7, "totalPages": 1 }
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `SCENARIO_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "SCENARIO_NOT_FOUND",
+  "message": "시나리오를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/scenarios/{scenarioId}/versions
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [RES-06] 시나리오 비교
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-RES-002 ~ 004, FR-TWIN-011, FR-RES-003, FR-RES-004 |
+| 관련 이벤트 | 없음 |
+
+기준 미래와 최대 3개 시나리오를 동일 기간 축에서 비교합니다. 조건 · 최저 잔액 · Cash Gap · 안전마진 · 비용 · 지연을 함께 반환합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Query Parameter
+
+`/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/scenarios/compare?scenarioIds=scn_01JG2,scn_01JF7&includeBaseline=true&granularity=MONTHLY`
+
+| key | 설명 | 타입 | 기본값 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| scenarioIds | 비교 대상 (콤마 구분, 최대 3개) | String | - | O | `scn_01JG2,scn_01JF7` |
+| includeBaseline | 기준 미래 포함 여부 | boolean | true | X | true |
+| granularity | 집계 단위. `MONTHLY` \| `DAILY` | String(ENUM) | `MONTHLY` | X | `MONTHLY` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| period.from / to | 비교 기간 | String | O | `2026-09-05` |
+| period.granularity | 집계 단위. `MONTHLY` \| `DAILY` | String(ENUM) | O | `MONTHLY` |
+| twinVersion | 기준 Twin 버전 | number | O | 18 |
+| columns | 비교 열 목록 | Array | O | `[{}]` |
+| columns[].key | 열 식별자. `BASELINE` \| 시나리오 ID | String | O | `BASELINE` |
+| columns[].label | 표시명 | String | O | `기준 미래` |
+| columns[].resultId | 결과 ID. 기준 미래는 없음 | String | X | `res_01JG8` |
+| columns[].resultKind | 결과 종류. `FINAL` \| `REEVALUATED` | String(ENUM) | X | `FINAL` |
+| columns[].conditions | 적용 조건 목록 | Array | O | `["직원 1명 채용(10월, 잠금)"]` |
+| columns[].metrics.firstCashGapAt | Cash Gap 최초일 | String | X | `2027-02-25` |
+| columns[].metrics.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2027-01-18` |
+| columns[].metrics.minimumBalance | 최저 잔액(원) | number | O | -840000 |
+| columns[].metrics.safetyMargin | 안전마진(원) | number | O | -3840000 |
+| columns[].metrics.totalCost | 총 비용(원) | number | O | 18400000 |
+| columns[].metrics.scheduleDelayDays | 일정 지연(일) | number | O | 30 |
+| columns[].metrics.endingBalance | 기말 잔액(원) | number | O | 4120000 |
+| columns[].series | 기간별 잔액 추이 | Array | O | `[{}]` |
+| dataOrigin.actualUntil | 실제 데이터 구간 종료일 | String | O | `2026-09-04` |
+| dataOrigin.expectedUntil | 예정 데이터 구간 종료일 | String | O | `2026-10-04` |
+| dataOrigin.assumptionFrom | 가정 기반 구간 시작일 | String | O | `2026-10-05` |
+
+```json
+{
+  "period": { "from": "2026-09-05", "to": "2027-09-04", "granularity": "MONTHLY" },
+  "twinVersion": 18,
+  "columns": [
+    {
+      "key": "BASELINE",
+      "label": "기준 미래",
+      "conditions": [],
+      "metrics": {
+        "firstCashGapAt": null,
+        "firstReserveBreachAt": "2026-09-24",
+        "minimumBalance": 2410000,
+        "safetyMargin": -590000,
+        "totalCost": 0,
+        "scheduleDelayDays": 0,
+        "endingBalance": 8120000
+      },
+      "series": [{ "month": "2026-10", "endingBalance": 9820000 }]
+    },
+    {
+      "key": "scn_01JG2",
+      "label": "10월 채용 + 12월 머신",
+      "resultId": "res_01JG8",
+      "resultKind": "FINAL",
+      "conditions": ["직원 1명 채용(10월, 잠금)", "커피머신 구매(12월, 6개월 분할)"],
+      "metrics": {
+        "firstCashGapAt": "2027-02-25",
+        "firstReserveBreachAt": "2027-01-18",
+        "minimumBalance": -840000,
+        "safetyMargin": -3840000,
+        "totalCost": 18400000,
+        "scheduleDelayDays": 30,
+        "endingBalance": 4120000
+      },
+      "series": [{ "month": "2026-10", "endingBalance": 9410000 }]
+    }
+  ],
+  "dataOrigin": { "actualUntil": "2026-09-04", "expectedUntil": "2026-10-04", "assumptionFrom": "2026-10-05" }
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 400 | `TOO_MANY_SCENARIOS` · 4개 이상 요청 |
+| 404 | `SCENARIO_NOT_FOUND` |
+| 422 | `NO_RESULT_TO_COMPARE` · 계산 결과 없는 시나리오 포함 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "TOO_MANY_SCENARIOS",
+  "message": "한 번에 3개까지 비교할 수 있습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/scenarios/compare
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | 공통규약 §64 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  4개 이상 요청 → `400` `TOO_MANY_SCENARIOS`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  계산 결과 없는 시나리오 포함 → `422` `NO_RESULT_TO_COMPARE`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가

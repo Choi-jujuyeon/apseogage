@@ -1,18 +1,1044 @@
 # Financial Twin API
 
-> ID 접두사: `TWIN` · 계획 수: 6
+> ID 접두사: `TWIN` · 등록 6건 · 기준 버전: v1.5
 
-실제·예정·추정 데이터를 결합한 Financial Twin과 장기 가정 계약을 관리한다.
+Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `TWIN-01` | 작성 필요 | — | — | `DRAFT` |
-| `TWIN-02` | 작성 필요 | — | — | `DRAFT` |
-| `TWIN-03` | 작성 필요 | — | — | `DRAFT` |
-| `TWIN-04` | 작성 필요 | — | — | `DRAFT` |
-| `TWIN-05` | 작성 필요 | — | — | `DRAFT` |
-| `TWIN-06` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `TWIN-01` | Financial Twin 생성·재생성 | `POST` | `/businesses/{businessId}/stores/{storeId}/twins` | `REVIEW` | 김민서 |
+| `TWIN-02` | 최신 Twin 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/twins/current` | `REVIEW` | 김민서 |
+| `TWIN-03` | 특정 버전 Twin 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}` | `REVIEW` | 김민서 |
+| `TWIN-04` | 장기 가정 확인·수정 | `PUT` | `/businesses/{businessId}/stores/{storeId}/twins/current/assumptions` | `REVIEW` | 고대영 |
+| `TWIN-05` | 기준 미래 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/baseline` | `REVIEW` | 김민서 |
+| `TWIN-06` | 장기 매출 자료 입력 (Stretch) | `POST` | `/businesses/{businessId}/stores/{storeId}/long-term-records` | `REVIEW` | 고대영 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+
+## [TWIN-01] Financial Twin 생성·재생성
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-TWIN-001, FR-TWIN-003, FR-TWIN-004 |
+| 관련 이벤트 | 완료 시 `FINANCIAL_TWIN_UPDATED` 발행 |
+| 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
+
+확인 거래 · 반복 패턴 · 예정 정산 · 예정 지출로 Twin을 생성합니다. 덮어쓰지 않고 새 버전을 만들어 과거 Simulation 입력을 보존합니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/twins
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| reason | 생성 사유. `INITIAL` \| `USER_CONFIRMATION` \| `NEW_DATA` \| `CLASSIFICATION_CHANGED` | String(ENUM) | O | `USER_CONFIRMATION` |
+| baseDate | 기준 시점. 기본은 오늘 | String | X | `2026-09-05` |
+
+```json
+{
+	"reason": "USER_CONFIRMATION",
+	"baseDate": "2026-09-05"
+}
+```
+
+---
+
+### 2. Response — 202 Accepted
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| jobId | Job ID | String | O | `job_01JF1` |
+| type | 작업 유형. `TWIN_BUILD` | String(ENUM) | O | `TWIN_BUILD` |
+| status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+
+```json
+{
+  "jobId": "job_01JF1",
+  "type": "TWIN_BUILD",
+  "status": "QUEUED"
+}
+```
+
+---
+
+### 3. Response — 200 OK (중복 요청)
+
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+
+Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+---
+
+### 4. Status
+
+| status | response content |
+| --- | --- |
+| 202 | 접수 성공 |
+| 409 | `TWIN_BUILD_ALREADY_RUNNING` |
+| 422 | `UNCONFIRMED_CANDIDATES_EXIST` · 미확인 반복 후보 존재. `details`에 후보 수 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 409,
+  "code": "TWIN_BUILD_ALREADY_RUNNING",
+  "message": "이미 데이터를 준비하고 있습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 5. 이후 흐름
+
+```
+POST /stores/{storeId}/twins
+→ 202 { jobId }
+   Location: .../jobs/{jobId}
+
+GET .../jobs/{jobId}
+→ 200 { status: "RUNNING", progress }
+← 2초 간격
+
+GET .../jobs/{jobId}
+→ 200 { status: "SUCCEEDED", resultRef }
+
+GET /jobs/{jobId}
+→ [JOB-01] Job 상태 조회
+
+GET /stores/{storeId}/twins/current
+→ [TWIN-02] 최신 Twin 조회
+
+GET /stores/{storeId}/baseline
+→ [TWIN-05] 기준 미래 조회
+```
+
+Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+
+---
+
+### 6. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 7. ⚠️ 구현 전 필요한 것
+
+**1. TWIN_BUILD Job을 저장할 테이블이 없다**
+
+현재 ERD의 Job 테이블은 두 개이고, `TWIN_BUILD`는 **어느 쪽에도 들어가지 않는다.**
+
+```
+SYNC_JOB.job_type       INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT
+SYNC_JOB.data_source_id BIGINT NOT NULL   ← Twin 생성 Job은 데이터 소스가 없다
+
+SIMULATION_JOB.job_type BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST
+                        ← simulation 스키마. Financial 서비스가 쓰지 않는다
+```
+
+| 안 | 내용 | 영향 |
+| --- | --- | --- |
+| **A** | `SYNC_JOB.job_type`에 `TWIN_BUILD` 추가 + `data_source_id`를 `NULL` 허용 | 마이그레이션 2줄. Financial 서비스가 자기 스키마 안에서 처리 |
+| B | `SIMULATION_JOB.job_type`에 `TWIN_BUILD` 추가 | Financial이 simulation 스키마에 쓰게 됨. 스키마 소유 원칙 위반 |
+| C | `TWIN_BUILD_JOB` 테이블 신설 | Job 조회 API가 테이블 3개를 봐야 함 |
+
+**A를 권장한다.** Twin 생성은 Financial 서비스의 작업이므로 `financial` 스키마 안에 있어야 하고, `job_type`으로 유형을 구분할 수 있다.
+
+sql
+
+```sql
+ALTER TABLE SYNC_JOB ALTER COLUMN data_source_id DROP NOT NULL;COMMENT ON COLUMNSYNC_JOB.data_source_id IS    'SYNC·IMPORT 계열만 값을 가진다. TWIN_BUILD는 특정 소스에 묶이지 않아 NULL';
+```
+
+**2. `job_type`에 `TWIN_BUILD` 추가**
+
+`SYNC_JOB.job_type` 주석의 값 집합을 갱신하고 `CHECK` 제약을 건다.
+
+```
+INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT / TWIN_BUILD
+```
+
+**3. 진행률 필드**
+
+`SYNC_JOB.progress_percent`가 이미 있다. **어느 시점에 몇 %로 올릴지는 구현자가 정한다.**
+
+---
+
+### 8. 검증 항목
+
+- [ ]  접수 성공 → `202`
+- [ ]  이미 데이터를 준비하고 있습니다. → `409` `TWIN_BUILD_ALREADY_RUNNING`
+- [ ]  미확인 반복 후보 존재. `details`에 후보 수 → `422` `UNCONFIRMED_CANDIDATES_EXIST`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+
+## [TWIN-02] 최신 Twin 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-TWIN-002, FR-TWIN-003, FR-TWIN-008, FR-TWIN-011 |
+| 관련 이벤트 | 없음 |
+
+현재 현금 · 반복 수입/지출 · 예정 수입/지출 · 정산 패턴 · 장기 가정을 출처와 함께 반환합니다. 3개월 미만 자료에서는 확정 표현을 쓰지 않습니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `ETag` | 리소스 버전. 수정 시 `If-Match`에 사용 | `"7"` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| twinVersion | Twin 버전 | number | O | 18 |
+| baseDate | 기준 시점 | String | O | `2026-09-05` |
+| createdAt | 생성 시각 | String | O | `2026-09-05T10:50:00+09:00` |
+| currentCash | 현재 현금(원) | number | O | 10430000 |
+| dataRange.from / to / months | 사용 데이터 범위 | String / number | O | `2025-09-01` / 12 |
+| confidence.level | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
+| confidence.reason | 신뢰 수준 근거 | String | O | `12개월 계좌·POS 자료 확보` |
+| confidence.insufficientAreas | 자료 부족 영역 | Array | O | `[]` |
+| recurringOutflows | 반복 지출 패턴 | Array | O | `[{}]` |
+| recurringInflows | 반복 수입 패턴 | Array | O | `[{}]` |
+| ...[].patternId | 패턴 ID | String | O | `rp_01JC9` |
+| ...[].label | 표시 명칭 | String | O | `임대료` |
+| ...[].category | 분류. RecurringCategory | String(ENUM) | O | `RENT` |
+| ...[].amount | 금액(원) | number | O | 2500000 |
+| ...[].source | 값의 출처. `USER_INPUT` \| `FINANCIAL_DATA` \| `AI_INTERPRETED` \| `POLICY` | String(ENUM) | O | `USER_INPUT` |
+| scheduledCashflows | 예정 수입·지출 | Array | O | `[{}]` |
+| settlementPattern.cardLagDays | 카드 정산 시차(일) | number | O | 2 |
+| settlementPattern.deliveryLagDays | 배달 정산 시차(일) | number | O | 3 |
+| settlementPattern.averageFeeRate | 평균 수수료율 | number | O | 0.022 |
+| assumptions.revenueTrend | 매출 추세 가정. `GROWTH` \| `FLAT` \| `DECLINE` | Object | O | `{}` |
+| assumptions.materialCostRate | 재료비율 가정 | Object | O | `{}` |
+| assumptions.seasonality | 계절성 가정 | Array | O | `[{}]` |
+| versions | 재현성 버전 묶음 | Object | O | `{}` |
+| sourceWatermark | 수집 기준 시각 | String | O | `2026-09-04T23:59:59+09:00` |
+
+```json
+{
+  "twinVersion": 18,
+  "baseDate": "2026-09-05",
+  "createdAt": "2026-09-05T10:50:00+09:00",
+  "currentCash": 10430000,
+  "dataRange": { "from": "2025-09-01", "to": "2026-09-04", "months": 12 },
+  "confidence": { "level": "HIGH", "reason": "12개월 계좌·POS 자료 확보", "insufficientAreas": [] },
+  "recurringOutflows": [
+    { "patternId": "rp_01JC9", "label": "임대료", "category": "RENT", "amount": 2500000,
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 5 }, "source": "USER_INPUT" }
+  ],
+  "recurringInflows": [
+    { "patternId": "rp_01JD8", "label": "카드 정산", "category": "CARD_SETTLEMENT", "averageAmount": 1467000,
+      "frequency": { "type": "BUSINESS_DAY" }, "source": "FINANCIAL_DATA" }
+  ],
+  "scheduledCashflows": [
+    { "scheduledCashflowId": "sch_01JB6", "description": "9월 원두 발주대금", "amount": 1200000, "expectedAt": "2026-09-10", "source": "USER_INPUT" }
+  ],
+  "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
+  "assumptions": {
+    "revenueTrend": { "type": "FLAT", "monthlyGrowthRate": 0.0, "source": "SYSTEM_ESTIMATED", "userConfirmed": false },
+    "materialCostRate": { "value": 0.213, "source": "FINANCIAL_DATA", "userConfirmed": false },
+    "seasonality": [{ "month": 1, "revenueRate": -0.2, "source": "USER_INPUT" }]
+  },
+  "versions": { "classificationVersion": "v3", "patternVersion": "v2", "forecastVersion": "v1", "schemaVersion": "v1" },
+  "sourceWatermark": "2026-09-04T23:59:59+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 · `ETag` 헤더 포함 |
+| 404 | `TWIN_NOT_FOUND` · 아직 생성 전 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "TWIN_NOT_FOUND",
+  "message": "아직 데이터가 준비되지 않았습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/twins/current
+→ 200
+
+GET /stores/{storeId}/dashboard
+→ [DASH-01] 대시보드 조회
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 · `ETag` 헤더 포함 → `200`
+- [ ]  아직 생성 전 → `404` `TWIN_NOT_FOUND`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+
+## [TWIN-03] 특정 버전 Twin 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-TWIN-003, FR-TWIN-004 |
+| 관련 이벤트 | 없음 |
+
+과거 Simulation이 사용한 Twin 버전을 조회합니다. 결과 재현·비교에 사용합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `twinVersion` | Twin 버전 번호 | String | O | `18` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| twinVersion | Twin 버전 | number | O | 18 |
+| baseDate | 기준 시점 | String | O | `2026-09-05` |
+| createdAt | 생성 시각 | String | O | `2026-09-05T10:50:00+09:00` |
+| currentCash | 현재 현금(원) | number | O | 10430000 |
+| dataRange.from / to / months | 사용 데이터 범위 | String / number | O | `2025-09-01` / 12 |
+| confidence.level | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
+| confidence.reason | 신뢰 수준 근거 | String | O | `12개월 계좌·POS 자료 확보` |
+| recurringOutflows | 반복 지출 패턴 | Array | O | `[{}]` |
+| recurringInflows | 반복 수입 패턴 | Array | O | `[{}]` |
+| scheduledCashflows | 예정 수입·지출 | Array | O | `[{}]` |
+| settlementPattern.cardLagDays | 카드 정산 시차(일) | number | O | 2 |
+| settlementPattern.deliveryLagDays | 배달 정산 시차(일) | number | O | 3 |
+| assumptions.revenueTrend | 매출 추세 가정 | Object | O | `{}` |
+| assumptions.materialCostRate | 재료비율 가정 | Object | O | `{}` |
+| versions | 재현성 버전 묶음 | Object | O | `{}` |
+| sourceWatermark | 수집 기준 시각 | String | O | `2026-09-04T23:59:59+09:00` |
+
+```json
+{
+  "twinVersion": 17,
+  "baseDate": "2026-08-28",
+  "createdAt": "2026-08-28T09:10:00+09:00",
+  "currentCash": 9880000,
+  "dataRange": { "from": "2025-08-01", "to": "2026-08-27", "months": 12 },
+  "confidence": { "level": "HIGH", "reason": "12개월 계좌·POS 자료 확보", "insufficientAreas": [] },
+  "recurringOutflows": [
+    { "patternId": "rp_01JC9", "label": "임대료", "category": "RENT", "amount": 2500000,
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 5 }, "source": "USER_INPUT" }
+  ],
+  "recurringInflows": [
+    { "patternId": "rp_01JD8", "label": "카드 정산", "category": "CARD_SETTLEMENT", "averageAmount": 1440000,
+      "frequency": { "type": "BUSINESS_DAY" }, "source": "FINANCIAL_DATA" }
+  ],
+  "scheduledCashflows": [],
+  "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
+  "assumptions": {
+    "revenueTrend": { "type": "FLAT", "monthlyGrowthRate": 0.0, "source": "SYSTEM_ESTIMATED", "userConfirmed": false },
+    "materialCostRate": { "value": 0.213, "source": "FINANCIAL_DATA", "userConfirmed": false }
+  },
+  "versions": { "classificationVersion": "v3", "patternVersion": "v2", "forecastVersion": "v1", "schemaVersion": "v1" },
+  "sourceWatermark": "2026-08-27T23:59:59+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `TWIN_VERSION_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "TWIN_VERSION_NOT_FOUND",
+  "message": "해당 버전을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/twins/{twinVersion}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  해당 버전을 찾을 수 없습니다. → `404` `TWIN_VERSION_NOT_FOUND`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+
+## [TWIN-04] 장기 가정 확인·수정
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-TWIN-009, FR-TWIN-012, BR-009 |
+| 관련 이벤트 | 없음 |
+
+장기 매출 · 원가 가정을 확인하고 수정합니다. 승인한 가정으로만 재실행되며, `userConfirmed`가 false인 값은 계산에 사용하지 않습니다.
+
+---
+
+### 1. Request
+
+```
+PUT /api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `If-Match` | 낙관적 락. 조회 응답의 `ETag` 값 | String | O | `"7"` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| revenueTrend.type | 매출 추세. `GROWTH` \| `FLAT` \| `DECLINE` | String(ENUM) | O | `FLAT` |
+| revenueTrend.monthlyGrowthRate | 월 성장률 | number | △ (`GROWTH`/`DECLINE`일 때 O) | 0.02 |
+| materialCostRate | 재료비율. 0.0~1.0 | number | X | 0.22 |
+| seasonality | 월별 계절성 | Array | X | `[{}]` |
+| seasonality[].month | 월. 1~12 | number | △ (seasonality 전달 시 O) | 1 |
+| seasonality[].revenueRate | 매출 변화율 | number | △ (seasonality 전달 시 O) | -0.2 |
+| userConfirmed | 승인 여부. true여야 계산 사용 | boolean | O | true |
+
+```json
+{
+  "revenueTrend": { "type": "FLAT", "monthlyGrowthRate": 0.0 },
+  "materialCostRate": 0.22,
+  "seasonality": [{ "month": 1, "revenueRate": -0.2 }, { "month": 2, "revenueRate": -0.15 }],
+  "userConfirmed": true
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| twinVersion | 새로 생성된 Twin 버전 | number | O | 19 |
+| assumptions.revenueTrend | 매출 추세 가정 | Object | O | `{}` |
+| assumptions.materialCostRate | 재료비율 가정 | Object | O | `{}` |
+| assumptions.seasonality | 월별 계절성 가정 | Array | O | `[{}]` |
+| rerunRequired | 재실행 필요 여부 | boolean | O | true |
+| affectedScenarioIds | 영향받는 시나리오 목록 | Array | O | `["scn_01JG2"]` |
+
+```json
+{
+  "twinVersion": 19,
+  "assumptions": {
+    "revenueTrend": { "type": "FLAT", "monthlyGrowthRate": 0.0, "source": "USER_INPUT", "userConfirmed": true },
+    "materialCostRate": { "value": 0.22, "source": "USER_INPUT", "userConfirmed": true },
+    "seasonality": [
+      { "month": 1, "revenueRate": -0.2, "source": "USER_INPUT" },
+      { "month": 2, "revenueRate": -0.15, "source": "USER_INPUT" }
+    ]
+  },
+  "rerunRequired": true,
+  "affectedScenarioIds": ["scn_01JG2"]
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 수정 성공 |
+| 400 | `VALIDATION_ERROR` · 비율 범위 초과 |
+| 409 | `VERSION_CONFLICT` |
+| 422 | `ASSUMPTION_NOT_CONFIRMED` · `userConfirmed=false`로 계산 요청 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "비율 범위 초과",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+PUT /stores/{storeId}/twins/current/assumptions
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  수정 성공 → `200`
+- [ ]  비율 범위 초과 → `400` `VALIDATION_ERROR`
+- [ ]  오류 조건 → `409` `VERSION_CONFLICT`
+- [ ]  `userConfirmed=false`로 계산 요청 → `422` `ASSUMPTION_NOT_CONFIRMED`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+
+## [TWIN-05] 기준 미래 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-TWIN-005 ~ 008, BR-008, FR-TWIN-006, FR-TWIN-007 |
+| 관련 이벤트 | 없음 |
+
+아무 결정도 적용하지 않은 기준 미래를 반환합니다. 30일은 일 단위, 이후 12개월은 월 단위입니다. 모든 시나리오는 이 기준 미래와 비교됩니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Query Parameter
+
+`/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/baseline?twinVersion=18&include=daily,monthly`
+
+| key | 설명 | 타입 | 기본값 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| twinVersion | 기준 Twin 버전 | number | 최신 확정 | X | 18 |
+| include | 포함 구간. `daily` \| `monthly` | String | 둘 다 | X | `daily,monthly` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| baselineId | 기준 미래 ID | String | O | `bsl_01JF9` |
+| twinVersion | 기준 Twin 버전 | number | O | 18 |
+| baseDate | 계산 기준일 | String | O | `2026-09-05` |
+| engineVersion | 계산 엔진 버전 | String | O | `sim-1.2.0` |
+| minimumReserveAmount | 최소 유지 잔액(원) | number | O | 3000000 |
+| summary.firstCashGapAt | 잔액 0원 미만 최초일 | String | X | `null` |
+| summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2026-09-24` |
+| summary.minimumBalance | 최저 예상 잔액(원) | number | O | 2410000 |
+| summary.minimumBalanceAt | 최저 잔액 발생일 | String | O | `2026-09-25` |
+| summary.maximumShortfall | 최대 부족액(원). 최저 잔액이 음수면 절댓값, 아니면 0 | number | O | 0 |
+| summary.safetyMargin | 안전마진 = 최저 예상 잔액 - 최소 유지 잔액 | number | O | -590000 |
+| summary.recoveryAt | 회복 시점 | String | X | `2026-09-29` |
+| summary.endingBalance | 기간 말 예상 잔액(원) | number | O | 8120000 |
+| daily | 30일 일별 전망 | Array | O | `[{}]` |
+| daily[].date | 날짜 | String | O | `2026-09-05` |
+| daily[].startingBalance | 시작 잔액(원) | number | O | 10430000 |
+| daily[].cashIn | 유입(원) | number | O | 1467000 |
+| daily[].cashOut | 유출(원) | number | O | 2500000 |
+| daily[].endingBalance | 종료 잔액(원) | number | O | 9397000 |
+| daily[].confidence | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
+| monthly | 이후 12개월 시뮬레이션 | Array | O | `[{}]` |
+| monthly[].month | 연월 | String | O | `2026-10` |
+| monthly[].revenue | 예상 매출(원) | number | O | 21500000 |
+| monthly[].cost | 예상 비용(원) | number | O | 19800000 |
+| monthly[].netCashFlow | 순현금흐름(원) | number | O | 1700000 |
+| monthly[].endingBalance | 월말 잔액(원) | number | O | 9820000 |
+| monthly[].assumptions | 적용 가정 | Array | O | `["매출 추세 FLAT"]` |
+| notice | 장기 구간 안내 문구 | String | O | `30일 이후는 가정 기반 시뮬레이션입니다.` |
+
+```json
+{
+  "baselineId": "bsl_01JF9",
+  "twinVersion": 18,
+  "baseDate": "2026-09-05",
+  "engineVersion": "sim-1.2.0",
+  "minimumReserveAmount": 3000000,
+  "summary": {
+    "firstCashGapAt": null,
+    "firstReserveBreachAt": "2026-09-24",
+    "minimumBalance": 2410000,
+    "minimumBalanceAt": "2026-09-25",
+    "maximumShortfall": 0,
+    "safetyMargin": -590000,
+    "recoveryAt": "2026-09-29",
+    "endingBalance": 8120000
+  },
+  "daily": [
+    { "date": "2026-09-05", "startingBalance": 10430000, "cashIn": 1467000, "cashOut": 2500000, "endingBalance": 9397000, "confidence": "HIGH" }
+  ],
+  "monthly": [
+    { "month": "2026-10", "revenue": 21500000, "cost": 19800000, "netCashFlow": 1700000, "endingBalance": 9820000,
+      "confidence": "MEDIUM", "assumptions": ["매출 추세 FLAT", "재료비율 22%"] }
+  ],
+  "notice": "30일 이후 구간은 확정 예측이 아니라 선택한 가정 아래의 시뮬레이션입니다."
+}
+```
+
+> `firstCashGapAt`은 null인데 `firstReserveBreachAt`만 있는 경우가 자주 발생합니다. 잔액이 양수인데 "부족"으로 표시하면 안 됩니다.
+>
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `BASELINE_NOT_READY` · Twin 미생성 |
+| 422 | `INSUFFICIENT_DATA_PERIOD` · 데이터가 전혀 없는 경우만. 3개월 미만이면 결과를 생성하고 `confidence: LOW`로 표시 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "BASELINE_NOT_READY",
+  "message": "기준 미래가 아직 준비되지 않았습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/baseline
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | 공통규약 §64 |
+| 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  Twin 미생성 → `404` `BASELINE_NOT_READY`
+- [ ]  데이터가 전혀 없는 경우만. 3개월 미만이면 결과를 생성하고 `confidence: LOW`로 표시 → `422` `INSUFFICIENT_DATA_PERIOD`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+
+## [TWIN-06] 장기 매출 자료 입력 (Stretch)
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-DATA-018 (Stretch), FR-TWIN-012 (Stretch) |
+| 관련 이벤트 | 없음 |
+
+3~5년 연도별 매출 또는 부가가치세 신고 자료를 보조 입력으로 등록합니다. 장기 추세를 가정에 반영하기 위한 것이며, 입력하지 않아도 핵심 흐름은 차단되지 않습니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/long-term-records
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| recordType | 자료 종류. `ANNUAL_REVENUE` \| `VAT_RETURN` | String(ENUM) | O | `ANNUAL_REVENUE` |
+| records | 연도별 자료 목록 (최대 5건) | Array | O | `[{}]` |
+| records[].year | 연도. 2019~2026 | number | O | 2024 |
+| records[].revenue | 연 매출(원) | number | O | 248000000 |
+| records[].source | 자료 출처. `USER_INPUT` \| `VAT_DOCUMENT` | String(ENUM) | X | `VAT_DOCUMENT` |
+
+```json
+{
+  "recordType": "ANNUAL_REVENUE",
+  "records": [
+    { "year": 2024, "revenue": 248000000, "source": "VAT_DOCUMENT" },
+    { "year": 2025, "revenue": 263000000, "source": "VAT_DOCUMENT" }
+  ]
+}
+```
+
+---
+
+### 2. Response — 201 Created
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| storeId | 대상 매장 | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| recordType | 자료 종류. `ANNUAL_REVENUE` \| `VAT_RETURN` | String(ENUM) | O | `ANNUAL_REVENUE` |
+| savedCount | 저장된 연도 수 | number | O | 2 |
+| derivedTrend.type | 자료에서 도출한 추세. `GROWTH` \| `FLAT` \| `DECLINE` | String(ENUM) | O | `GROWTH` |
+| derivedTrend.monthlyGrowthRate | 월 환산 성장률 | number | O | 0.005 |
+| derivedTrend.userConfirmed | 사용자 승인 여부. `false`면 계산에 쓰지 않음 | boolean | O | false |
+| appliedFrom | 반영 시점. `NEXT_TWIN_BUILD` | String(ENUM) | O | `NEXT_TWIN_BUILD` |
+
+```json
+{
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+  "recordType": "ANNUAL_REVENUE",
+  "savedCount": 2,
+  "derivedTrend": { "type": "GROWTH", "monthlyGrowthRate": 0.005, "userConfirmed": false },
+  "appliedFrom": "NEXT_TWIN_BUILD"
+}
+```
+
+> 도출한 추세는 `userConfirmed: false` 상태로 저장된다. `TWIN-04`에서 사용자가 승인해야 계산에 쓰인다 (BR-009).
+>
+
+---
+
+### 3. Response — 200 OK (중복 요청)
+
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+
+Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+---
+
+### 4. Status
+
+| status | response content |
+| --- | --- |
+| 201 | 저장 성공 |
+| 400 | `VALIDATION_ERROR` · 연도 중복, 매출 음수 |
+| 404 | `RESOURCE_NOT_FOUND` · 매장이 없거나 타 사업장 매장 |
+| 422 | `INSUFFICIENT_DATA_PERIOD` · 2개 연도 미만이면 추세를 도출하지 않음 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "연도 중복, 매출 음수",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 5. 이후 흐름
+
+```
+POST /stores/{storeId}/long-term-records
+→ 201
+```
+
+---
+
+### 6. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 7. 검증 항목
+
+- [ ]  저장 성공 → `201`
+- [ ]  연도 중복, 매출 음수 → `400` `VALIDATION_ERROR`
+- [ ]  매장이 없거나 타 사업장 매장 → `404` `RESOURCE_NOT_FOUND`
+- [ ]  2개 연도 미만이면 추세를 도출하지 않음 → `422` `INSUFFICIENT_DATA_PERIOD`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가

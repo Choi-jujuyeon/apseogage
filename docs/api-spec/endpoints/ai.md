@@ -1,21 +1,1848 @@
-# AI API
+# AI·설명 API
 
-> ID 접두사: `AI` · 계획 수: 7
+> ID 접두사: `AI` · 등록 12건 · 기준 버전: v1.5
 
-계획 이해, 사용자 확인, Decision Card 생성과 결과 설명 등 AI 진입점 계약을 관리한다.
+AI 설명, AI CFO, 근거 기반 질의응답 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `AI-01` | 작성 필요 | — | — | `DRAFT` |
-| `AI-02` | 작성 필요 | — | — | `DRAFT` |
-| `AI-03` | 작성 필요 | — | — | `DRAFT` |
-| `AI-04` | 작성 필요 | — | — | `DRAFT` |
-| `AI-05` | 작성 필요 | — | — | `DRAFT` |
-| `AI-06` | 작성 필요 | — | — | `DRAFT` |
-| `AI-07` | 작성 필요 | — | — | `DRAFT` |
-
-AI는 금융 값을 임의로 계산하지 않으며, 계산 결과와 Tool 계약은 관련 도메인 명세를 함께 확인한다.
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `AI-01` | 자연어 → 카드 구조화 | `POST` | `/businesses/{businessId}/ai/decision-drafts` | `DEPRECATED` | 박상은 |
+| `AI-02` | 구조화 결과 조회 | `GET` | `/businesses/{businessId}/ai/decision-drafts/{draftId}` | `DEPRECATED` | 박상은 |
+| `AI-03` | 확인 질문 응답 | `POST` | `/businesses/{businessId}/ai/decision-drafts/{draftId}/answers` | `DEPRECATED` | 박상은 |
+| `AI-04` | 구조화 결과 승인 | `POST` | `/businesses/{businessId}/ai/decision-drafts/{draftId}/approve` | `DEPRECATED` | 박상은 |
+| `AI-05` | 구조화 결과 취소 | `DELETE` | `/businesses/{businessId}/ai/decision-drafts/{draftId}` | `DEPRECATED` | 박상은 |
+| `AI-06` | 시뮬레이션 결과 설명 | `GET` | `/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/explanation` | `REVIEW` | 고대영 |
+| `AI-07` | 이상변화 상세 설명 | `GET` | `/businesses/{businessId}/alerts/{alertId}/explanation` | `REVIEW` | 고대영 |
+| `AI-08` | AI CFO Agent 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/ai-cfo/runs` | `REVIEW` | 최태선 |
+| `AI-09` | AI CFO Agent 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai-cfo/runs/{runId}` | `REVIEW` | 최태선 |
+| `AI-10` | AI 질의 대화 생성 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `REVIEW` | 고대영 |
+| `AI-11` | AI 질문 전송 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages` | `REVIEW` | 고대영 |
+| `AI-12` | AI 대화 메시지 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages` | `REVIEW` | 고대영 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 박상은
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [AI-01] 자연어 → 카드 구조화
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-SCN-001 ~ 004, FR-AI-001 ~ 004, FR-AI-016, FR-SCN-002, FR-SCN-004, FR-AI-004 |
+| 관련 이벤트 | 없음 |
+
+사용자의 자연어 계획을 Decision Card와 제약조건으로 변환합니다. 정보가 부족하면 임의 값을 만들지 않고 필요한 필드만 질문합니다. 승인 전까지 시나리오에 반영되지 않습니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/ai/decision-drafts
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| utterance | 자연어 입력 (1~500자) | String | O | `10월에는 직원 한 명을 꼭 채용하고...` |
+| scenarioId | 편집 중 시나리오. 지정 시 기존 카드 문맥 반영 | String | X | `scn_01JG2` |
+| mode | 처리 방식. `CREATE_CARDS` \| `EDIT_CARDS` | String(ENUM) | X | `CREATE_CARDS` |
+
+```json
+{
+  "utterance": "10월에는 직원 한 명을 꼭 채용하고 머신은 올해 안에 사고 싶어. 대출은 받고 싶지 않아.",
+  "scenarioId": "scn_01JG2",
+  "mode": "CREATE_CARDS"
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| draftId | 구조화 결과 ID (24시간 유효) | String | O | `drf_01JJ1` |
+| status | 승인 가능 여부. `NEEDS_CONFIRMATION` \| `READY_TO_APPROVE` | String(ENUM) | O | `NEEDS_CONFIRMATION` |
+| cards | 생성된 카드 초안 | Array | O | `[{}]` |
+| cards[].tempCardId | 임시 카드 ID | String | O | `tmp_1` |
+| cards[].kind | 카드 종류. `DECISION` \| `SHOCK` | String(ENUM) | O | `DECISION` |
+| cards[].actionType | 카드 유형. DecisionActionType \| ShockActionType | String(ENUM) | O | `HIRE_STAFF` |
+| cards[].title | 표시명 | String | O | `직원 1명 채용` |
+| cards[].fields | 추출된 값 | Object | O | `{}` |
+| cards[].missingFields | 누락 필수값 | Array | O | `["monthlySalary"]` |
+| cards[].source | 값의 출처. `AI_INTERPRETED` | String(ENUM) | O | `AI_INTERPRETED` |
+| cards[].evidenceSpan | 원문 근거 구간. 출처 없는 값 생성 방지 | String | O | `10월에는 직원 한 명을 꼭 채용` |
+| searchPolicy.hardConstraints | 고정 조건 | Array | O | `[{}]` |
+| searchPolicy.searchableVariables | 탐색 변수와 허용값 | Array | O | `[{}]` |
+| searchPolicy.excludedOptions | 배제 수단 | Array | O | `[{ "type": "NEW_LOAN" }]` |
+| questions | 확인 질문. 이미 확인된 값은 다시 묻지 않음 | Array | O | `[{}]` |
+| questions[].questionId | 질문 ID | String | O | `q1` |
+| questions[].field | 대상 필드 | String | O | `monthlySalary` |
+| questions[].label | 질문 문구 | String | O | `채용할 직원의 월 급여는 얼마인가요?` |
+| questions[].inputType | 입력 형식. `AMOUNT` \| `DATE` \| `NUMBER` \| `TEXT` \| `SELECT` | String(ENUM) | O | `AMOUNT` |
+| schemaVersion | 승인된 Schema 버전 | String | O | `decision-card-v1` |
+
+```json
+{
+  "draftId": "drf_01JJ1",
+  "status": "NEEDS_CONFIRMATION",
+  "cards": [
+    {
+      "tempCardId": "tmp_1",
+      "kind": "DECISION",
+      "actionType": "HIRE_STAFF",
+      "title": "직원 1명 채용",
+      "fields": { "headcount": 1, "startAt": "2026-10-01" },
+      "missingFields": ["monthlySalary"],
+      "source": "AI_INTERPRETED",
+      "evidenceSpan": "10월에는 직원 한 명을 꼭 채용"
+    },
+    {
+      "tempCardId": "tmp_2",
+      "kind": "DECISION",
+      "actionType": "EQUIPMENT_PURCHASE",
+      "title": "커피머신 구매",
+      "fields": {},
+      "missingFields": ["price", "startAt"],
+      "source": "AI_INTERPRETED",
+      "evidenceSpan": "머신은 올해 안에 사고 싶어"
+    }
+  ],
+  "searchPolicy": {
+    "hardConstraints": [
+      { "type": "FIXED_CARD_DATE", "tempCardId": "tmp_1", "value": "2026-10-01", "evidenceSpan": "10월에는 ... 꼭" }
+    ],
+    "searchableVariables": [
+      { "tempCardId": "tmp_2", "field": "startAt", "allowedValues": ["2026-10-01", "2026-11-01", "2026-12-01"] }
+    ],
+    "preferences": [],
+    "excludedOptions": [{ "type": "NEW_LOAN", "evidenceSpan": "대출은 받고 싶지 않아" }]
+  },
+  "questions": [
+    { "questionId": "q1", "tempCardId": "tmp_1", "field": "monthlySalary", "label": "채용할 직원의 월 급여는 얼마인가요?", "inputType": "AMOUNT", "required": true },
+    { "questionId": "q2", "tempCardId": "tmp_2", "field": "price", "label": "커피머신 예상 구매가는 얼마인가요?", "inputType": "AMOUNT", "required": true }
+  ],
+  "schemaVersion": "decision-card-v1",
+  "createdAt": "2026-09-05T11:30:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 구조화 성공 |
+| 400 | `VALIDATION_ERROR` · 빈 문자열, 500자 초과 |
+| 422 | `AI_INTENT_NOT_RECOGNIZED` · 사업 계획으로 해석 불가. 직접 카드 추가 안내 |
+| 502 | `AI_SCHEMA_ERROR` · Schema 검증 2회 실패 → 수동 편집 전환 |
+| 503 | `AI_UNAVAILABLE` · AI 장애. 카드 직접 편집·Simulation 경로는 그대로 사용 가능 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "빈 문자열, 500자 초과",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /ai/decision-drafts
+→ 200
+
+POST /ai/decision-drafts/{draftId}/answers
+→ [AI-03] 확인 질문 응답
+
+POST /ai/decision-drafts/{draftId}/approve
+→ [AI-04] 구조화 결과 승인
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  구조화 성공 → `200`
+- [ ]  빈 문자열, 500자 초과 → `400` `VALIDATION_ERROR`
+- [ ]  사업 계획으로 해석 불가. 직접 카드 추가 안내 → `422` `AI_INTENT_NOT_RECOGNIZED`
+- [ ]  Schema 검증 2회 실패 → 수동 편집 전환 → `502` `AI_SCHEMA_ERROR`
+- [ ]  AI 장애. 카드 직접 편집·Simulation 경로는 그대로 사용 가능 → `503` `AI_UNAVAILABLE`
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 박상은
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [AI-02] 구조화 결과 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-SCN-005 |
+| 관련 이벤트 | 없음 |
+
+구조화 결과를 다시 조회합니다. 실행 전 사용자에게 카드 · 고정 · 탐색 · 선호 · 제외 조건을 보여주는 화면에 사용합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/ai/decision-drafts/{draftId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `draftId` | AI 구조화 결과 ID | String | O | `drf_01JJ1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| draftId | 구조화 결과 ID | String | O | `drf_01JJ1` |
+| status | 승인 가능 여부. `NEEDS_CONFIRMATION` \| `READY_TO_APPROVE` | String(ENUM) | O | `NEEDS_CONFIRMATION` |
+| cards | 카드 초안 목록 | Array | O | `[{}]` |
+| cards[].tempCardId | 임시 카드 ID | String | O | `tmp_1` |
+| cards[].kind | 카드 종류. `DECISION` \| `SHOCK` | String(ENUM) | O | `DECISION` |
+| cards[].fields | 추출된 값 | Object | O | `{}` |
+| cards[].missingFields | 누락 필수값 | Array | O | `["monthlySalary"]` |
+| cards[].evidenceSpan | 원문 근거 구간 | String | O | `10월에는 직원 한 명을 꼭 채용` |
+| searchPolicy.hardConstraints | 고정 조건 | Array | O | `[{}]` |
+| searchPolicy.searchableVariables | 탐색 변수와 허용값 | Array | O | `[{}]` |
+| searchPolicy.excludedOptions | 배제 수단 | Array | O | `[{}]` |
+| questions | 확인 질문 | Array | O | `[{}]` |
+| questions[].label | 질문 문구 | String | O | `채용할 직원의 월 급여는 얼마인가요?` |
+| questions[].inputType | 입력 형식. `AMOUNT` \| `DATE` \| `NUMBER` \| `TEXT` \| `SELECT` | String(ENUM) | O | `AMOUNT` |
+| schemaVersion | 승인된 Schema 버전 | String | O | `decision-card-v1` |
+
+```json
+{
+  "draftId": "drf_01JJ1",
+  "status": "NEEDS_CONFIRMATION",
+  "cards": [
+    {
+      "tempCardId": "tmp_1",
+      "kind": "DECISION",
+      "actionType": "HIRE_STAFF",
+      "title": "직원 1명 채용",
+      "fields": { "headcount": 1, "startAt": "2026-10-01" },
+      "missingFields": ["monthlySalary"],
+      "source": "AI_INTERPRETED",
+      "evidenceSpan": "10월에는 직원 한 명을 꼭 채용"
+    }
+  ],
+  "searchPolicy": {
+    "hardConstraints": [{ "type": "FIXED_CARD_DATE", "tempCardId": "tmp_1", "value": "2026-10-01" }],
+    "searchableVariables": [{ "tempCardId": "tmp_2", "field": "startAt", "allowedValues": ["2026-10-01", "2026-11-01", "2026-12-01"] }],
+    "excludedOptions": [{ "type": "NEW_LOAN" }]
+  },
+  "questions": [
+    { "questionId": "q1", "tempCardId": "tmp_1", "field": "monthlySalary", "label": "채용할 직원의 월 급여는 얼마인가요?", "inputType": "AMOUNT", "required": true }
+  ],
+  "schemaVersion": "decision-card-v1",
+  "createdAt": "2026-09-05T11:30:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `DRAFT_NOT_FOUND` · 만료(24시간) 또는 없음 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "DRAFT_NOT_FOUND",
+  "message": "입력 내용이 만료되었습니다. 다시 입력해 주세요.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /ai/decision-drafts/{draftId}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  만료(24시간) 또는 없음 → `404` `DRAFT_NOT_FOUND`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 박상은
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [AI-03] 확인 질문 응답
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-AI-002, SCR-07 |
+| 관련 이벤트 | 없음 |
+
+누락 필드에 대한 사용자 응답을 반영합니다. 남은 질문이 없으면 `status`가 `READY_TO_APPROVE`로 바뀝니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/ai/decision-drafts/{draftId}/answers
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `draftId` | AI 구조화 결과 ID | String | O | `drf_01JJ1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| answers | 응답 목록 | Array | O | `[{}]` |
+| answers[].questionId | AI-01의 질문 ID | String | O | `q1` |
+| answers[].value | `inputType`에 맞는 값 | Any | O | 2600000 |
+
+```json
+{
+	"answers": [
+		{ "questionId": "q1", "value": 2600000 },
+		{ "questionId": "q2", "value": 12000000 }
+	]
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| draftId | 구조화 결과 ID | String | O | `drf_01JJ1` |
+| status | 승인 가능 여부. `NEEDS_CONFIRMATION` \| `READY_TO_APPROVE` | String(ENUM) | O | `READY_TO_APPROVE` |
+| cards | 값이 채워진 카드 목록 | Array | O | `[{}]` |
+| questions | 남은 질문. 없으면 빈 배열 | Array | O | `[]` |
+
+```json
+{
+  "draftId": "drf_01JJ1",
+  "status": "READY_TO_APPROVE",
+  "cards": [
+    { "tempCardId": "tmp_1", "title": "직원 1명 채용", "fields": { "headcount": 1, "monthlySalary": 2600000, "startAt": "2026-10-01" }, "missingFields": [] }
+  ],
+  "questions": []
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 반영 성공 |
+| 400 | `VALIDATION_ERROR` · `inputType`과 불일치 |
+| 404 | `DRAFT_NOT_FOUND` |
+| 409 | `DRAFT_ALREADY_APPROVED` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "`inputType`과 불일치",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /ai/decision-drafts/{draftId}/answers
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  반영 성공 → `200`
+- [ ]  `inputType`과 불일치 → `400` `VALIDATION_ERROR`
+- [ ]  입력 내용이 만료되었습니다. 다시 입력해 주세요. → `404` `DRAFT_NOT_FOUND`
+- [ ]  이미 반영된 내용입니다. → `409` `DRAFT_ALREADY_APPROVED`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 박상은
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [AI-04] 구조화 결과 승인
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-SCN-006, FR-SCN-014, FR-AI-003, BR-009 |
+| 관련 이벤트 | 없음 |
+
+사용자가 승인하면 카드가 시나리오에 확정 반영됩니다. 승인 상태는 입력 Snapshot에 기록되며, **승인 전에는 Optimization·Simulation을 시작하지 않습니다.**
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/ai/decision-drafts/{draftId}/approve
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `draftId` | AI 구조화 결과 ID | String | O | `drf_01JJ1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 카드를 반영할 시나리오 | String | O | `scn_01JG2` |
+| modifiedCards | 사용자가 화면에서 수정한 값 | Array | X | `[{}]` |
+| modifiedCards[].tempCardId | 대상 임시 카드 | String | △ (modifiedCards 전달 시 O) | `tmp_2` |
+| modifiedCards[].fields | 수정 값 | Object | △ (modifiedCards 전달 시 O) | `{ "price": 11500000 }` |
+| unknownRevenueEffect.tempCardId | 매출 효과가 불확실한 카드 | String | △ | `tmp_3` |
+| unknownRevenueEffect.revenueChangeRate | 사용자가 직접 입력한 영향 범위 | number | △ | 0.05 |
+
+```json
+{
+  "scenarioId": "scn_01JG2",
+  "modifiedCards": [{ "tempCardId": "tmp_2", "fields": { "price": 11500000 } }],
+  "unknownRevenueEffect": { "tempCardId": "tmp_3", "revenueChangeRate": 0.05 }
+}
+```
+
+---
+
+### 2. Response — 201 Created
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 반영된 시나리오 ID | String | O | `scn_01JG2` |
+| scenarioVersion | 증가된 시나리오 버전 | number | O | 7 |
+| createdCardIds | 생성된 카드 ID 목록 | Array | O | `["card_01JJ5"]` |
+| appliedSearchPolicy | 탐색 정책 반영 여부 | boolean | O | true |
+| approvedAt | 승인 시각 | String | O | `2026-09-05T11:35:00+09:00` |
+| approvalSnapshotId | 입력 Snapshot ID | String | O | `snp_01JJ7` |
+
+```json
+{
+  "scenarioId": "scn_01JG2",
+  "scenarioVersion": 7,
+  "createdCardIds": ["card_01JJ5", "card_01JJ6"],
+  "appliedSearchPolicy": true,
+  "approvedAt": "2026-09-05T11:35:00+09:00",
+  "approvalSnapshotId": "snp_01JJ7"
+}
+```
+
+---
+
+### 3. Response — 200 OK (중복 요청)
+
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+
+Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+---
+
+### 4. Status
+
+| status | response content |
+| --- | --- |
+| 201 | 승인·반영 성공 |
+| 404 | `DRAFT_NOT_FOUND` |
+| 409 | `DRAFT_ALREADY_APPROVED` |
+| 422 | `UNANSWERED_QUESTION_EXISTS` · 미확인 값으로 승인 시도 |
+| 422 | `UNKNOWN_REVENUE_EFFECT_REQUIRED` · 매출 효과 범위 미입력 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "DRAFT_NOT_FOUND",
+  "message": "입력 내용이 만료되었습니다. 다시 입력해 주세요.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 5. 이후 흐름
+
+```
+POST /ai/decision-drafts/{draftId}/approve
+→ 201
+
+POST /stores/{storeId}/scenarios/{scenarioId}/preview
+→ [CARD-08] 편집기 미리보기
+
+POST /stores/{storeId}/scenarios/{scenarioId}/simulations
+→ [SIM-01] 시뮬레이션 실행
+```
+
+---
+
+### 6. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 7. 검증 항목
+
+- [ ]  승인·반영 성공 → `201`
+- [ ]  입력 내용이 만료되었습니다. 다시 입력해 주세요. → `404` `DRAFT_NOT_FOUND`
+- [ ]  이미 반영된 내용입니다. → `409` `DRAFT_ALREADY_APPROVED`
+- [ ]  미확인 값으로 승인 시도 → `422` `UNANSWERED_QUESTION_EXISTS`
+- [ ]  매출 효과 범위 미입력 → `422` `UNKNOWN_REVENUE_EFFECT_REQUIRED`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 박상은
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [AI-05] 구조화 결과 취소
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-SCN-006 |
+| 관련 이벤트 | 없음 |
+
+구조화 결과를 폐기합니다. 시나리오에는 아무 변경도 반영되지 않습니다.
+
+---
+
+### 1. Request
+
+```
+DELETE /api/v1/businesses/{businessId}/ai/decision-drafts/{draftId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `draftId` | AI 구조화 결과 ID | String | O | `drf_01JJ1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 204 No Content
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+본문 없음 (`204 No Content`)
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 204 | 취소 성공 |
+| 404 | `DRAFT_NOT_FOUND` |
+| 409 | `DRAFT_ALREADY_APPROVED` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "DRAFT_NOT_FOUND",
+  "message": "입력 내용이 만료되었습니다. 다시 입력해 주세요.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+DELETE /ai/decision-drafts/{draftId}
+→ 204
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  취소 성공 → `204`
+- [ ]  입력 내용이 만료되었습니다. 다시 입력해 주세요. → `404` `DRAFT_NOT_FOUND`
+- [ ]  이미 반영된 내용입니다. → `409` `DRAFT_ALREADY_APPROVED`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는
+
+---
+
+> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+
+## [AI-06] 시뮬레이션 결과 설명
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-AI-005, FR-AI-008 ~ 010, FR-AI-014, NFR-005, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-015 |
+| 관련 이벤트 | 없음 |
+
+Scenario Engine이 만든 Safe Context만 사용해 결과를 설명합니다. 설명의 금액·날짜는 Engine 결과와 교차검증하며, 불일치하면 AI 응답을 폐기하고 Engine 값을 표시합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/explanation
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `resultId` | 시뮬레이션 결과 ID | String | O | `res_01JG8M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| resultId | 결과 ID | String | O | `res_01JG8` |
+| explanationStatus | 교차검증 결과. `VERIFIED` \| `DISCARDED` \| `UNAVAILABLE` | String(ENUM) | O | `VERIFIED` |
+| when | 언제 문제가 생기는가 | String | X | `2027년 2월 25일 급여 지급 이후...` |
+| howMuch | 얼마가 부족한가 | String | X | `최대 부족액은 840,000원...` |
+| why | 왜 부족해졌는가 (Engine 계산값) | Array | O | `[{}]` |
+| why[].cardId | 원인 카드. 가정이면 null | String | X | `card_01JJ5` |
+| why[].label | 원인 명칭 | String | O | `신규 직원 인건비` |
+| why[].impactAmount | 영향 금액(원) | number | O | -2800000 |
+| why[].share | 기여 비율. 0.0~1.0 | number | O | 0.52 |
+| whatIf | 무엇을 바꾸면 해결되는가 | String | X | `머신 구매를 12월로 미루면...` |
+| basis.twinVersion | 사용 Twin 버전 | number | O | 18 |
+| basis.scenarioVersion | 사용 시나리오 버전 | number | O | 7 |
+| basis.engineVersion | 엔진 버전 | String | O | `sim-1.2.0` |
+| basis.dataSyncedAt | 데이터 기준 시각 | String | O | `2026-09-05T09:00:00+09:00` |
+| basis.assumptions | 적용 가정 | Array | O | `["매출 추세 FLAT"]` |
+| verification.checkedFigures | 교차검증한 수치 개수 | number | O | 6 |
+| verification.mismatchCount | 불일치 개수 | number | O | 0 |
+| notice | 폐기 시 안내 문구 | String | X | `AI 설명이 계산 결과와 일치하지 않아 표시하지 않습니다.` |
+
+**교차검증 통과**
+
+```json
+{
+  "resultId": "res_01JG8",
+  "explanationStatus": "VERIFIED",
+  "when": "2027년 2월 25일 급여 지급 이후 예상 잔액이 처음으로 0원 아래로 내려갑니다.",
+  "howMuch": "최대 부족액은 840,000원이며 3일간 이어집니다.",
+  "why": [
+    { "cardId": "card_01JJ5", "label": "신규 직원 인건비", "impactAmount": -2800000, "share": 0.52 },
+    { "cardId": null, "label": "겨울 매출 감소 가정", "impactAmount": -1750000, "share": 0.33 }
+  ],
+  "whatIf": "머신 구매를 12월로 미루면 2월 최저 잔액이 0원 이상으로 회복됩니다.",
+  "basis": {
+    "twinVersion": 18,
+    "scenarioVersion": 7,
+    "engineVersion": "sim-1.2.0",
+    "dataSyncedAt": "2026-09-05T09:00:00+09:00",
+    "assumptions": ["매출 추세 FLAT", "1~2월 매출 -20%", "재료비율 22%"]
+  },
+  "verification": { "checkedFigures": 6, "mismatchCount": 0 },
+  "generatedAt": "2026-09-05T11:40:00+09:00"
+}
+```
+
+**교차검증 실패 (AI 응답 폐기, Engine 값만 제공)**
+
+```json
+{
+  "resultId": "res_01JG8",
+  "explanationStatus": "DISCARDED",
+  "when": null,
+  "howMuch": null,
+  "whatIf": null,
+  "why": [{ "cardId": "card_01JJ5", "label": "신규 직원 인건비", "impactAmount": -2800000, "share": 0.52 }],
+  "verification": { "checkedFigures": 6, "mismatchCount": 2 },
+  "notice": "AI 설명이 계산 결과와 일치하지 않아 표시하지 않습니다. 아래 계산값을 확인해 주세요."
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 설명 반환 (폐기·미제공 포함) |
+| 404 | `RESULT_NOT_FOUND` |
+| 409 | `EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW` · Preview 결과는 설명 대상 아님 |
+| 503 | `AI_UNAVAILABLE` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "RESULT_NOT_FOUND",
+  "message": "계산 결과를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/simulation-results/{resultId}/explanation
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  설명 반환 (폐기·미제공 포함) → `200`
+- [ ]  계산 결과를 찾을 수 없습니다. → `404` `RESULT_NOT_FOUND`
+- [ ]  Preview 결과는 설명 대상 아님 → `409` `EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW`
+- [ ]  오류 조건 → `503` `AI_UNAVAILABLE`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+
+## [AI-07] 이상변화 상세 설명
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | AI |
+| 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
+| 요구사항 | FR-ALERT-006, SCR-15 |
+| 관련 이벤트 | 없음 |
+
+알림 상세 화면에서 사용자가 열 때만 호출합니다. 숫자 판정은 Backend가 하고 AI는 의미만 해석합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/alerts/{alertId}/explanation
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `alertId` | 알림 ID | String | O | `alt_01JK1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| alertId | 알림 ID | String | O | `alt_01JK1` |
+| explanationStatus | 교차검증 결과. `VERIFIED` \| `DISCARDED` \| `UNAVAILABLE` | String(ENUM) | O | `VERIFIED` |
+| summary | 핵심 해석 | String | X | `최근 월요일 매출이 4주 평균보다 22.8% 낮습니다.` |
+| context | 함께 발생한 변화 | Array | O | `["재료비 비중이 상승했습니다."]` |
+| affectedScenarios | 영향받은 저장 시나리오 | Array | O | `[{}]` |
+| affectedScenarios[].safetyMarginBefore | 변화 전 안전마진(원) | number | O | 3910000 |
+| affectedScenarios[].safetyMarginAfter | 변화 후 안전마진(원) | number | O | 870000 |
+| basis.detectorVersion | 탐지기 버전 | String | O | `sales-drop-v1` |
+| basis.baselineWindow | 비교 기준 구간 | String | O | `최근 4주 동일 요일` |
+| basis.twinVersion | 사용 Twin 버전 | number | O | 19 |
+
+```json
+{
+  "alertId": "alt_01JK1",
+  "explanationStatus": "VERIFIED",
+  "summary": "최근 월요일 매출이 최근 4주 같은 요일 평균보다 22.8% 낮습니다.",
+  "context": [
+    "같은 기간 재료비 비중은 21.3%에서 27.7%로 상승했습니다.",
+    "저장한 '10월 채용' 시나리오의 안전마진이 함께 감소했습니다."
+  ],
+  "affectedScenarios": [
+    { "scenarioId": "scn_01JG2", "name": "10월 채용 + 12월 머신", "safetyMarginBefore": 3910000, "safetyMarginAfter": 870000 }
+  ],
+  "basis": { "detectorVersion": "sales-drop-v1", "baselineWindow": "최근 4주 동일 요일", "twinVersion": 19 }
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 설명 반환 |
+| 404 | `ALERT_NOT_FOUND` |
+| 503 | `AI_UNAVAILABLE` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "ALERT_NOT_FOUND",
+  "message": "알림을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /alerts/{alertId}/explanation
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  설명 반환 → `200`
+- [ ]  알림을 찾을 수 없습니다. → `404` `ALERT_NOT_FOUND`
+- [ ]  오류 조건 → `503` `AI_UNAVAILABLE`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+{
+"timestamp": "2026-09-05T10:23:11+09:00",
+"status": 404,
+"code": "ALERT_NOT_FOUND",
+"message": "알림을 찾을 수 없습니다.",
+"details": [],
+"requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [AI-08] AI CFO Agent 대안 탐색 실행
+
+현재 Scenario의 카드 · 잠금 조건 · Search Policy · Simulation 결과를 기준으로
+**AI CFO Agent가 실행 가능한 대안을 탐색하는 작업을 시작합니다.**
+
+AI CFO는 금융 금액을 직접 계산하지 않습니다.
+
+변경 가능한 변수를 선택하고 Optimization / Simulation Tool을 호출하며,
+조건을 만족하지 못하면 허용된 범위 안에서 탐색 전략을 변경해 다시 Tool을 호출합니다.
+
+실행 가능한 후보가 있으면 서로 다른 Trade-off를 가진 Rescue Plan을 최대 3개 구성합니다.
+
+**요구사항** — FR-AI-003 ~ FR-AI-015, FR-OPT-001 ~ FR-OPT-011, FR-JOB-001 ~ FR-JOB-007
+
+**관련 이벤트** — 직접 발행 없음
+
+> AI CFO Agent의 Tool Calling은 내부 REST를 사용합니다.
+>
+>
+> Agent가 호출한 Optimization · Simulation은 각각 기존 비동기 Job / Event 규약을 따릅니다.
+>
+> AI가 잔액 · 이자 · Cash Gap을 직접 계산하거나 수정해서는 안 됩니다.
+> 금융 숫자의 최종 기준은 Simulation Engine입니다.
+>
+
+---
+
+### Request
+
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/ai-cfo/runs
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| businessId | 사업장 ID | String | O | biz_01JAV8Q3M7XKPZ9WY2RTBCDEF |
+| storeId | 매장 ID | String | O | str_01JAV8Q3M7XKPZ9WY2RTBCDEG |
+| scenarioId | 대안을 탐색할 Scenario ID | String | O | scn_01JG2M7XKPZ9WY2RTBCDEFGH |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| Authorization | 액세스 토큰 | String | O | Bearer eyJhbGciOi... |
+| Idempotency-Key | 동일 Agent 중복 실행 방지 | String(UUID) | **O** | 4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f |
+| X-Request-Id | 전체 Agent · Tool 호출 추적 ID. 없으면 서버 생성 | String(UUID) | X | 9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11 |
+
+> **Idempotency-Key가 필수인 이유:**
+>
+>
+> AI CFO 탐색은 비동기 Job입니다.
+>
+> 사용자가 [이 미래 살리기] 버튼을 여러 번 눌러도 동일 요청이면
+> 새로운 Agent Job을 생성하지 않습니다.
+>
+
+#### Body
+
+없음.
+
+현재 Scenario에 저장된 다음 정보를 입력 Snapshot으로 사용합니다.
+
+- Decision Card
+- Card Lock
+- Hard Constraint
+- Search Variable
+- Preference
+- Scenario Version
+- Financial Twin Version
+- 기존 Simulation Result
+
+> 사용자 의도는 AI-01 ~ AI-04 및 Scenario 편집 과정에서 이미 구조화되어 있습니다.
+>
+>
+> AI-08에서 같은 정보를 다시 Body로 받지 않습니다.
+>
+> 같은 정보의 출처가 여러 개가 되면 Scenario와 AI 요청 Body가 서로 달라질 수 있습니다.
+>
+
+---
+
+### 처리 흐름
+
+현재 Scenario 조회
+→ Scenario Version 고정
+→ Financial Twin Version 고정
+→ 기존 Simulation Result / Cash Gap 확인
+→ LangGraph AI CFO Agent 시작
+→ 변경 가능한 Search Variable 선택
+→ Optimization Tool 호출
+→ Simulation Tool 결과 평가
+→ 조건 만족 여부 확인
+→ 미충족 시 허용 범위 내 Search Policy 수정
+→ Optimization / Simulation Tool 재호출
+→ 실행 가능한 Rescue Plan 후보 구성
+→ Job 완료
+
+> LangGraph가 수행하는 것은 **탐색 순서와 Tool 호출 오케스트레이션**입니다.
+>
+>
+> 실제 금융 계산은 Optimization / Simulation Engine이 수행합니다.
+>
+
+---
+
+### Response — 202 Accepted
+
+AI CFO 탐색은 동기 처리하지 않습니다.
+
+Optimization과 Simulation을 여러 번 호출할 수 있으므로
+HTTP 요청을 유지하지 않고 비동기 Job으로 처리합니다.
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| Location | Job 상태 조회 URL | /api/v1/businesses/biz_01JAV8.../jobs/job_01JF1... |
+| X-Request-Id | 요청 추적 ID | 9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11 |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| jobId | AI CFO Agent Job ID | String | O | job_01JF1M7XKPZ9WY2RTBCDEFGH |
+| type | Job 유형 | String(ENUM) | O | AI_CFO |
+| status | Job 상태 | String(ENUM) | O | QUEUED |
+| storeId | 대상 매장 ID | String | O | str_01JAV8Q3M7XKPZ9WY2RTBCDEG |
+| scenarioId | 탐색 대상 Scenario ID | String | O | scn_01JG2M7XKPZ9WY2RTBCDEFGH |
+| scenarioVersion | 탐색 시작 시 고정한 Scenario Version | number(int64) | O | 7 |
+| twinVersion | 탐색 시작 시 고정한 Financial Twin Version | number(int64) | O | 18 |
+| requestedAt | 접수 시각 | String | O | 2026-09-05T11:50:00+09:00 |
+
+```json
+{
+  "jobId": "job_01JF1M7XKPZ9WY2RTBCDEFGH",
+  "type": "AI_CFO",
+  "status": "QUEUED",
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+  "scenarioId": "scn_01JG2M7XKPZ9WY2RTBCDEFGH",
+  "scenarioVersion": 7,
+  "twinVersion": 18,
+  "requestedAt": "2026-09-05T11:50:00+09:00"
+}
+```
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [AI-09] AI CFO Agent 대안 탐색 결과 조회
+
+카테고리: AI
+
+Method: GET
+
+URL: /businesses/{businessId}/stores/{storeId}/ai-cfo/runs/{jobId}
+
+기타: FR-AI-004 ~ 010, FR-AI-014 ~ 015, FR-OPT-007 ~ 010
+
+사용자: 유저
+
+완료된 AI CFO Agent 탐색 결과를 조회합니다.
+
+Agent가 어떤 변수를 변경 대상으로 선택했는지,
+
+어떤 조건을 유지했는지,
+
+어떤 Optimization 결과를 통해 Rescue Plan을 구성했는지를 반환합니다.
+
+**금융 숫자를 AI 응답에 복제하지 않습니다.**
+
+Cash Gap · 최저 잔액 · Safety Margin · 비용 · 날짜 등 정확한 계산값은
+
+`simulationResultId` 및 `optimizationId`를 통해 Simulation / Optimization 결과 API에서 조회합니다.
+
+**요구사항** — FR-AI-004 ~ FR-AI-010, FR-AI-014 ~ FR-AI-015, FR-OPT-007 ~ FR-OPT-010
+
+**관련 이벤트** — 없음
+
+---
+
+### Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/ai-cfo/runs/{jobId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| businessId | 사업장 ID | String | O | biz_01JAV8Q3M7XKPZ9WY2RTBCDEF |
+| storeId | 매장 ID | String | O | str_01JAV8Q3M7XKPZ9WY2RTBCDEG |
+| jobId | AI CFO Agent Job ID | String | O | job_01JF1M7XKPZ9WY2RTBCDEFGH |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| Authorization | 액세스 토큰 | String | O | Bearer eyJhbGciOi... |
+| X-Request-Id | 요청 추적 ID. 없으면 서버 생성 | String(UUID) | X | 9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11 |
+
+#### Body
+
+없음.
+
+---
+
+### Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| X-Request-Id | 요청 추적 ID | 9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11 |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| jobId | AI CFO Agent Job ID | String | O | job_01JF1M7XKPZ9WY2RTBCDEFGH |
+| scenarioId | 탐색 대상 Scenario ID | String | O | scn_01JG2M7XKPZ9WY2RTBCDEFGH |
+| scenarioVersion | 탐색에 사용한 Scenario Version | number(int64) | O | 7 |
+| twinVersion | 탐색에 사용한 Financial Twin Version | number(int64) | O | 18 |
+| feasible | 실행 가능한 대안 존재 여부 | boolean | O | true |
+| selectedVariables | Agent가 변경 대상으로 선택한 변수 | Array | O | 아래 예시 |
+| excludedVariables | 변경 대상에서 제외한 변수 | Array | O | 아래 예시 |
+| optimizationIds | Agent가 수행한 Optimization 결과 ID 목록 | Array<String> | O | ["opt_01JK..."] |
+| plans | 최종 Rescue Plan 참조 목록. 없으면 빈 배열 | Array | O | 아래 예시 |
+| explanation | 사용자가 이해할 수 있는 결과 요약 | String | O | 직원 채용 조건은 유지하면서... |
+| conflicts | feasible=false일 때 충돌한 제약. 없으면 빈 배열 | Array | O | [] |
+
+#### selectedVariables
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| key | Search Variable 식별 키 | String | O | equipmentPurchaseDate |
+| reason | 외부 공개 가능한 선택 사유 | String | O | 잠금되지 않은 변경 가능 변수 |
+
+#### excludedVariables
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| key | 제외된 변수 식별 키 | String | O | employeeHiringDate |
+| reason | 제외 사유 | String(ENUM) | O | USER_LOCKED |
+
+#### plans
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| planId | Rescue Plan ID | String | O | pln_01JM2M7XKPZ9WY2RTBCDEFGH |
+| perspective | Plan 관점 | String(ENUM) | O | STABILITY |
+| optimizationId | 이 Plan을 만든 Optimization ID | String | O | opt_01JL9M7XKPZ9WY2RTBCDEFGH |
+| simulationResultId | 정확한 금융 결과가 저장된 Simulation Result ID | String | O | res_01JN1M7XKPZ9WY2RTBCDEFGH |
+| summary | 어떤 계획을 변경했는지 정성적 설명 | String | O | 장비 구매 조건을 조정해 현금 유출 시점을 분산한 대안입니다. |
+| tradeOff | 이 대안의 Trade-off 설명 | String | O | 기존 일정 일부를 조정하는 대신 신규 차입을 사용하지 않습니다. |
+
+#### conflicts
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| key | 충돌한 Constraint 식별 키 | String | O | employeeHiringDate |
+| reason | 충돌 원인 | String | O | 잠금 조건을 유지하면 실행 가능한 후보가 없습니다. |
+
+#### Response 예시
+
+```json
+{
+  "jobId": "job_01JF1M7XKPZ9WY2RTBCDEFGH",
+  "scenarioId": "scn_01JG2M7XKPZ9WY2RTBCDEFGH",
+  "scenarioVersion": 7,
+  "twinVersion": 18,
+  "feasible": true,
+  "selectedVariables": [
+    {
+      "key": "equipmentPurchaseDate",
+      "reason": "잠금되지 않은 변경 가능 변수"
+    },
+    {
+      "key": "equipmentPaymentType",
+      "reason": "사용자가 변경을 허용한 조건"
+    }
+  ],
+  "excludedVariables": [
+    {
+      "key": "employeeHiringDate",
+      "reason": "USER_LOCKED"
+    },
+    {
+      "key": "newLoan",
+      "reason": "USER_DISALLOWED"
+    }
+  ],
+  "optimizationIds": [
+    "opt_01JL9M7XKPZ9WY2RTBCDEFGH",
+    "opt_01JLAM7XKPZ9WY2RTBCDEFGH"
+  ],
+  "plans": [
+    {
+      "planId": "pln_01JM2M7XKPZ9WY2RTBCDEFGH",
+      "perspective": "STABILITY",
+      "optimizationId": "opt_01JLAM7XKPZ9WY2RTBCDEFGH",
+      "simulationResultId": "res_01JN1M7XKPZ9WY2RTBCDEFGH",
+      "summary": "장비 구매 조건을 조정해 현금 유출 시점을 분산한 대안입니다.",
+      "tradeOff": "일정 일부를 조정하는 대신 신규 차입을 사용하지 않습니다."
+    },
+    {
+      "planId": "pln_01JM3M7XKPZ9WY2RTBCDEFGH",
+      "perspective": "SCHEDULE",
+      "optimizationId": "opt_01JLAM7XKPZ9WY2RTBCDEFGH",
+      "simulationResultId": "res_01JN2M7XKPZ9WY2RTBCDEFGH",
+      "summary": "핵심 일정은 유지하고 변경 가능한 다른 계획의 조건을 조정한 대안입니다.",
+      "tradeOff": "핵심 일정은 유지하지만 다른 계획의 변경 폭이 커질 수 있습니다."
+    }
+  ],
+  "explanation": "현재 고정된 계획은 유지하면서 변경 가능한 조건을 조정한 실행 후보를 찾았습니다.",
+  "conflicts": []
+}
+```
+
+> AI-09에는 금액 · 잔액 · Cash Gap 금액 등의 필드를 넣지 않습니다.
+>
+>
+> 정확한 금융 결과는 각 `simulationResultId`를 이용해 Simulation Result API에서 조회합니다.
+>
+> AI가 Engine 값을 복사해 별도 금융 데이터처럼 가지고 있으면 Engine 재계산 후 두 값이 서로 달라질 수 있습니다.
+>
+
+---
+
+### Response — 200 OK (실행 가능한 대안 없음)
+
+실행 가능한 Rescue Plan을 찾지 못한 것은 API 실패가 아닙니다.
+
+정상적인 탐색 결과이므로 `200 OK`와 `feasible=false`를 반환합니다.
+
+```json
+{
+  "jobId": "job_01JF1M7XKPZ9WY2RTBCDEFGH",
+  "scenarioId": "scn_01JG2M7XKPZ9WY2RTBCDEFGH",
+  "scenarioVersion": 7,
+  "twinVersion": 18,
+  "feasible": false,
+  "selectedVariables": [],
+  "excludedVariables": [
+    {
+      "key": "employeeHiringDate",
+      "reason": "USER_LOCKED"
+    },
+    {
+      "key": "newLoan",
+      "reason": "USER_DISALLOWED"
+    }
+  ],
+  "optimizationIds": [
+    "opt_01JL9M7XKPZ9WY2RTBCDEFGH"
+  ],
+  "plans": [],
+  "explanation": "현재 잠금 조건과 제한을 모두 유지하면서 실행 가능한 대안을 찾지 못했습니다.",
+  "conflicts": [
+    {
+      "key": "searchConstraints",
+      "reason": "현재 고정 조건을 함께 만족하는 유효 후보가 없습니다."
+    }
+  ]
+}
+```
+
+> `feasible=false`를 422로 반환하지 않습니다.
+>
+>
+> 입력 오류가 아니라 Optimization을 정상 수행한 결과 실행 가능한 후보가 없다는 뜻입니다.
+>
+> Agent가 사용자의 Constraint를 임의로 풀어서 가짜 Plan을 만들면 안 됩니다.
+>
+
+---
+
+### Status
+
+| 코드 | 상황 | code |
+| --- | --- | --- |
+| 200 | 결과 조회 성공. feasible=false 포함 | — |
+| 404 | Job · 매장 · Scenario가 없거나 타 사업장/타 매장 자원 | RESOURCE_NOT_FOUND |
+| 409 | Agent Job이 아직 성공 완료되지 않아 최종 결과가 없음 | AI_CFO_RESULT_NOT_AVAILABLE |
+
+> Job의 현재 상태 자체는 AI-09에서 조회하지 않습니다.
+>
+>
+> 진행 상태는 기존 JOB-01 `GET /businesses/{businessId}/jobs/{jobId}`에서 조회합니다.
+>
+> 같은 상태를 Job API와 AI API 두 곳에서 관리하지 않습니다.
+>
+
+---
+
+### 새로 추가한 에러 코드
+
+이 API 때문에 새로 추가되는 코드입니다.
+
+`ErrorCode` enum에 등록해야 합니다.
+
+```
+AI_CFO_RESULT_NOT_AVAILABLE
+409
+"대안 탐색이 아직 완료되지 않았습니다."
+```
+
+> Job이 `QUEUED` 또는 `RUNNING`이면 JOB-01의 Location을 따라 상태 조회를 계속합니다.
+>
+>
+> `FAILED` 또는 `CANCELLED`이면 JOB-01의 실패 사유를 표시하고 AI-09 결과를 만들지 않습니다.
+>
+
+---
+
+### 새로 추가하는 Enum
+
+#### Rescue Plan 관점
+
+| 구분 | 값 |
+| --- | --- |
+| Rescue Plan 관점 | STABILITY / SCHEDULE / GROWTH |
+- `STABILITY` — 현금 안정성 중심
+- `SCHEDULE` — 기존 일정 유지 중심
+- `GROWTH` — 사업 계획 및 성장 목표 유지 중심
+
+#### 변수 제외 사유
+
+| 값 | 의미 |
+| --- | --- |
+| USER_LOCKED | 사용자가 해당 Card 또는 조건을 잠금 |
+| HARD_CONSTRAINT | Hard Constraint 때문에 변경 불가 |
+| USER_DISALLOWED | 사용자가 해당 선택을 허용하지 않음 |
+| NOT_SEARCHABLE | Search Variable로 허용되지 않은 값 |
+
+> 화면 · API · DB가 동일한 문자열을 사용합니다.
+>
+
+---
+
+### 이후 흐름
+
+```
+GET .../jobs/{jobId}
+→ 200 {
+    status: "SUCCEEDED",
+    resultRef: "/api/v1/businesses/{businessId}/stores/{storeId}/ai-cfo/runs/{jobId}"
+  }
+
+GET .../ai-cfo/runs/{jobId}
+→ 200 {
+    feasible: true,
+    plans: [
+      {
+        planId,
+        simulationResultId
+      }
+    ]
+  }
+
+GET .../simulation-results/{simulationResultId}
+→ 정확한 Cash Gap · 최저잔액 · Safety Margin · 날짜 조회
+```
+
+필요하면 Optimization 상세 API에서 Optimization 탐색 결과와 Constraint 검증 결과를 조회합니다.
+
+---
+
+### 구현 시 주의
+
+| 주의사항 | 근거 |
+| --- | --- |
+| AI 결과에 금융 금액 필드를 별도로 저장하지 않는다. | BR-013, FR-AI-005 |
+| 금액 · 날짜가 필요하면 Simulation Result를 참조한다. | FR-AI-005 |
+| 하나의 Plan을 "최적"이라고 단정하지 않는다. | FR-AI-009 |
+| 서로 다른 Trade-off의 Plan을 최대 3개 제공한다. | FR-AI-007, FR-OPT-008 |
+| feasible=false도 정상 결과다. | FR-OPT-010, BR-014 |
+| 사용 데이터의 scenarioVersion · twinVersion을 항상 노출한다. | FR-AI-014 |
+| selectedVariables의 reason은 공개 가능한 업무 사유만 저장한다. | FR-AI-004, FR-AI-015 |
+| LLM의 내부 Chain-of-Thought를 응답하거나 저장하지 않는다. | 구현 보안 원칙 |
+
+---
+
+## [AI-10] AI 질의 대화 생성
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 고대영 |
+| 담당 서비스 | AI Orchestrator |
+| 요구사항 | FR-AI-016, FR-AI-018, FR-AI-019, FR-AI-020 · BR-044, BR-045 |
+| 인증 | Bearer Access Token |
+
+현재 사업장과 선택 저장 계획을 근거 범위로 고정한 조회·설명 전용 대화를 생성한다.
+
+### 1. Request
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations`
+
+
+
+| 필드 | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| scenarioId | 질문의 기준으로 삼을 저장 계획 | string | X |
+| allowExternalSources | 허용된 외부 상권 데이터 사용 여부 | boolean | X(기본 false) |
+
+```json
+{
+  "scenarioId": "scn_01",
+  "allowExternalSources": false
+}
+```
+
+### 2. Response — 201 Created
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| conversationId | 대화 ID | string |
+| businessId/storeId | 권한·분석 범위 | string |
+| basis | Twin·Scenario 버전 | object |
+| capabilities | 허용된 조회 Tool | array<string> |
+| createdAt | 생성 시각 | datetime |
+
+```json
+{
+  "conversationId": "conv_01",
+  "businessId": "biz_01",
+  "storeId": "str_01",
+  "basis": {
+    "twinVersion": 14,
+    "scenarioVersion": 5
+  },
+  "capabilities": [
+    "STORE_SUMMARY_READ",
+    "PLAN_READ"
+  ],
+  "createdAt": "2026-09-02T10:00:00+09:00"
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+
+### 4. 프런트 처리
+
+- 사용 중인 가게와 계획 이름을 대화 상단에 표시한다.
+- 변경·송금 기능이 없음을 안내한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- Tool에 원문 계좌번호·인증정보를 제공하지 않는다.
+- 대화 생성 시 기준 버전을 고정해 답변마다 추적한다.
+
+### 6. 검증 항목
+
+- [ ] 다른 사업장 scenarioId를 404로 처리한다.
+- [ ] capabilities에 쓰기 Tool이 포함되지 않는다.
+
+
+---
+
+## [AI-11] AI 질문 전송
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 고대영 |
+| 담당 서비스 | AI Orchestrator |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020 |
+| 인증 | Bearer Access Token |
+
+가게 매출·비용·순현금흐름·정산·저장 계획에 대한 질문을 접수한다. 답변의 금융 숫자는 조회 Tool 결과에서만 가져온다.
+
+### 1. Request
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages`
+
+
+
+| 필드 | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| content | 사용자 질문 | string | O |
+| expectedBasis | 사용자가 보고 있는 Twin·Scenario 버전 | object | O |
+
+```json
+{
+  "content": "이 계획에서 가장 위험한 달과 이유가 뭐야?",
+  "expectedBasis": {
+    "twinVersion": 14,
+    "scenarioVersion": 5
+  }
+}
+```
+
+### 2. Response — 202 Accepted
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| jobId | 답변 생성 Job | string |
+| messageId | 사용자 메시지 ID | string |
+| status | QUEUED | enum |
+
+```json
+{
+  "jobId": "job_ai_01",
+  "messageId": "msg_01",
+  "status": "QUEUED"
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 422 | QUESTION_OUT_OF_SCOPE | 지원하지 않는 상태 변경·금융 실행 요청 |
+| 429 | AI_RATE_LIMITED | AI 사용량 제한 |
+
+### 4. 프런트 처리
+
+- 202 Location으로 Job 상태를 조회하고 중복 전송을 막는다.
+- 상태 변경 질문은 관련 화면 링크로 안내한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- 사용자 질문과 Tool 결과를 분리 저장한다.
+- 응답 숫자가 Tool 결과에 존재하지 않으면 답변을 폐기한다.
+
+### 6. 검증 항목
+
+- [ ] 같은 Idempotency-Key의 질문 Job이 하나만 생성된다.
+- [ ] 다른 사업장 데이터가 Tool 결과에 포함되지 않는다.
+
+
+---
+
+## [AI-12] AI 대화 메시지 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 고대영 |
+| 담당 서비스 | AI Orchestrator |
+| 요구사항 | FR-AI-018, FR-AI-019, FR-AI-020 |
+| 인증 | Bearer Access Token |
+
+사용자 질문과 완료된 AI 답변, 근거·출처·한계·후속 질문을 페이지 단위로 조회한다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages`
+
+Query: `page`, `size`, `sort=createdAt,asc`.
+
+요청 본문 없음.
+
+
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| content | 메시지 목록 | array |
+| content[].role | USER 또는 ASSISTANT | enum |
+| content[].content | 질문 또는 답변 | string |
+| content[].sources | STORE, PLAN, EXTERNAL 근거 | array |
+| content[].basis | Twin·Scenario 버전과 기준 시각 | object |
+| content[].limitations | 해석 한계 | array<string> |
+| content[].followUpQuestions | 후속 질문 | array<string> |
+| page | 페이지 정보 | object |
+
+```json
+{
+  "content": [
+    {
+      "messageId": "msg_02",
+      "role": "ASSISTANT",
+      "content": "가장 적게 남는 달은 2027년 1월입니다.",
+      "sources": [
+        {
+          "type": "PLAN",
+          "referenceId": "res_01",
+          "label": "겨울 확장 계획 결과"
+        }
+      ],
+      "basis": {
+        "twinVersion": 14,
+        "scenarioVersion": 5,
+        "asOf": "2026-09-02T10:00:00+09:00"
+      },
+      "limitations": [
+        "향후 매출은 예측값입니다."
+      ],
+      "followUpQuestions": [
+        "광고 실행 월을 바꿔볼까요?"
+      ]
+    }
+  ],
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1
+  }
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+
+### 4. 프런트 처리
+
+- 출처를 답변 가까이에 표시하고 외부 출처는 기관·지역·기간을 함께 표시한다.
+- 답변 실패 메시지는 사용자 질문과 구분한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- 민감정보 마스킹 후 저장·반환한다.
+- 대화 기준 버전과 다른 최신 데이터를 조용히 섞지 않는다.
+
+### 6. 검증 항목
+
+- [ ] 모든 ASSISTANT 메시지에 sources·basis·limitations가 존재한다.
+- [ ] 원문 계좌번호와 CI가 응답에 없다.

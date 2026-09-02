@@ -1,18 +1,643 @@
 # 시나리오 API
 
-> ID 접두사: `SCN` · 계획 수: 6
+> ID 접두사: `SCN` · 등록 6건 · 기준 버전: v1.5
 
-시나리오 생성, 조회, 수정과 상태 전환 계약을 관리한다.
+초안·히스토리·상세·복제 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `SCN-01` | 작성 필요 | — | — | `DRAFT` |
-| `SCN-02` | 작성 필요 | — | — | `DRAFT` |
-| `SCN-03` | 작성 필요 | — | — | `DRAFT` |
-| `SCN-04` | 작성 필요 | — | — | `DRAFT` |
-| `SCN-05` | 작성 필요 | — | — | `DRAFT` |
-| `SCN-06` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `SCN-01` | 시나리오 목록·히스토리 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/scenarios` | `REVIEW` | 박재명 팀장 |
+| `SCN-02` | 시나리오 초안 생성 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios` | `REVIEW` | 박재명 팀장 |
+| `SCN-03` | 시나리오 상세 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}` | `REVIEW` | 박재명 팀장 |
+| `SCN-04` | 시나리오 이름 변경 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}` | `REVIEW` | 박재명 팀장 |
+| `SCN-05` | 시나리오 삭제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}` | `REVIEW` | 박재명 팀장 |
+| `SCN-06` | 시나리오 복제 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/copy` | `REVIEW` | 박재명 팀장 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+## [SCN-01] 시나리오 목록·히스토리 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박재명 팀장 |
+| 담당 서비스 | Scenario |
+| 요구사항 | FR-RES-005, FR-RES-007, FR-RES-008, FR-RES-010, FR-RES-020, FR-RES-021 · BR-017, BR-048 |
+| 인증 | Bearer Access Token |
+
+초안·저장·활성·보관 시나리오를 조회한다. 히스토리 화면에서는 저장 당시 결과와 이미 존재하는 최신 재평가 결과를 함께 반환하되 목록 조회만으로 SAVED 재평가 Job을 만들지 않는다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios`
+
+Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeCardTimeline`.
+
+요청 본문 없음.
+
+
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| content | 시나리오 목록 | array |
+| content[].status | DRAFT, SAVED, ACTIVE, ARCHIVED | enum |
+| content[].active | 현재 적용 계획 여부 | boolean |
+| content[].savedEvaluation | 저장 당시 결과 요약 | object\|null |
+| content[].latestReevaluation | 이미 완료된 최신 재평가 요약 | object\|null |
+| content[].stale | 최신 Twin보다 오래된 결과인지 | boolean |
+| content[].lastReevaluatedAt | 마지막 재평가 시각 | datetime\|null |
+| content[].cardTimeline | 카드명·실행 월·완료 여부 | array |
+| page | 페이지 정보 | object |
+
+```json
+{
+  "content": [
+    {
+      "scenarioId": "scn_01",
+      "name": "겨울 확장 계획",
+      "status": "SAVED",
+      "active": false,
+      "savedEvaluation": {
+        "resultId": "res_old",
+        "twinVersion": 12,
+        "minimumBalance": 4700000
+      },
+      "latestReevaluation": {
+        "resultId": "res_new",
+        "twinVersion": 14,
+        "minimumBalance": 4200000,
+        "minimumBalanceDelta": -500000
+      },
+      "stale": false,
+      "lastReevaluatedAt": "2026-09-02T10:00:00+09:00",
+      "cardTimeline": [
+        {
+          "cardId": "card_01",
+          "title": "광고",
+          "executionMonths": [
+            "2026-10",
+            "2026-12"
+          ],
+          "completed": false
+        }
+      ]
+    }
+  ],
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1
+  }
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+
+### 4. 프런트 처리
+
+- ACTIVE 계획을 상단에 분리하고 SAVED는 저장·재평가 결과의 기준 시각을 구분한다.
+- stale=true이면 `최신 데이터로 다시 계산`을 제공하며 RES-04를 명시적으로 호출한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- 목록 GET은 어떤 Simulation Job도 생성하지 않는다.
+- SAVED_SNAPSHOT과 LATEST_REEVALUATION을 별도 평가 레코드로 조회한다.
+
+### 6. 검증 항목
+
+- [ ] 목록 조회만 반복해도 Job 수가 증가하지 않는다.
+- [ ] 다른 매장의 시나리오가 섞이지 않는다.
+
+
+---
+
+## [SCN-02] 시나리오 초안 생성
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박재명 팀장 |
+| 담당 서비스 | Scenario |
+| 요구사항 | FR-SCN-015, FR-SCN-016 · FR-RES-005 |
+| 인증 | Bearer Access Token |
+
+선택 매장과 기준 Twin으로 비어 있는 DRAFT를 생성한다. 이후 카드는 자연어가 아니라 CARD-01 선택과 CARD-02 직접 입력으로 추가한다.
+
+### 1. Request
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios`
+
+
+
+| 필드 | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| name | 시나리오 이름, 1~40자 | string | O |
+| horizonMonths | 예측 기간, MVP 12개월 | integer | X(기본 12) |
+| baseTwinVersion | 기준 Twin 버전 | integer | X(기본 최신) |
+
+```json
+{
+  "name": "겨울 확장 계획",
+  "horizonMonths": 12,
+  "baseTwinVersion": 14
+}
+```
+
+### 2. Response — 201 Created
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| scenarioId | 생성된 시나리오 ID | string |
+| name | 시나리오 이름 | string |
+| status | DRAFT | enum |
+| scenarioVersion | 초기 버전 1 | integer |
+| baseTwinVersion | 기준 Twin 버전 | integer |
+| horizonMonths | 예측 기간 | integer |
+| cards | 빈 배열 | array |
+| createdAt | 생성 시각 | datetime |
+
+```json
+{
+  "scenarioId": "scn_01",
+  "name": "겨울 확장 계획",
+  "status": "DRAFT",
+  "scenarioVersion": 1,
+  "baseTwinVersion": 14,
+  "horizonMonths": 12,
+  "cards": [],
+  "createdAt": "2026-09-02T10:00:00+09:00"
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 409 | SCENARIO_DRAFT_LIMIT_EXCEEDED | 초안 개수 제한 초과 |
+| 409 | TWIN_NOT_READY | 기준 Twin 미생성 |
+
+### 4. 프런트 처리
+
+- 생성 후 카드 라이브러리로 이동하고 CARD-01을 조회한다.
+- 자연어 카드 입력 또는 AI-01 링크를 노출하지 않는다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- Idempotency-Key 재요청은 같은 DRAFT를 반환한다.
+- 현재 매장의 baseTwinVersion을 검증하고 다른 매장 Twin을 참조하지 않는다.
+
+### 6. 검증 항목
+
+- [ ] 생성 직후 cards가 빈 배열이다.
+- [ ] 동일 멱등 키로 DRAFT가 하나만 생성된다.
+
+
+---
+
+## [SCN-03] 시나리오 상세 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박재명 팀장 |
+| 담당 서비스 | Scenario |
+| 요구사항 | FR-SCN-005, FR-SCN-016, FR-SCN-017, FR-SCN-020, FR-SCN-030 · FR-RES-010, FR-RES-020 |
+| 인증 | Bearer Access Token |
+
+시나리오 현재 버전, 카드 복수 효과, 실행 월, 운영 유형과 평가 상태를 한 번에 조회한다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}`
+
+
+
+요청 본문 없음.
+
+
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| scenarioId | 시나리오 ID | string |
+| name/status | 이름과 상태 | string/enum |
+| scenarioVersion | 현재 버전 | integer |
+| twinVersion | 입력 기준 Twin 버전 | integer |
+| operatingProfile | 유형·최소 유지 잔액·근거 | object |
+| cards | 카드 목록 | array |
+| cards[].effects | 복수 효과 | array |
+| cards[].scheduleMode | 실행 방식 | enum |
+| cards[].executionMonths | 확정 실행 월 | array<string> |
+| cards[].allowedMonths | 자동 배치 허용 월 | array<string> |
+| evaluation | 저장·최신 평가 요약과 stale | object |
+
+```json
+{
+  "scenarioId": "scn_01",
+  "name": "겨울 확장 계획",
+  "status": "SAVED",
+  "scenarioVersion": 5,
+  "twinVersion": 14,
+  "operatingProfile": {
+    "type": "BALANCED",
+    "reserveFloor": 5000000
+  },
+  "cards": [
+    {
+      "cardId": "card_01",
+      "title": "광고",
+      "locked": false,
+      "effects": [
+        {
+          "effectType": "RECURRING_EXPENSE",
+          "value": 700000
+        }
+      ],
+      "scheduleMode": "USER_SELECTED",
+      "executionMonths": [
+        "2026-10",
+        "2026-12"
+      ],
+      "allowedMonths": []
+    }
+  ],
+  "evaluation": {
+    "savedResultId": "res_old",
+    "latestResultId": "res_new",
+    "stale": false
+  }
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+
+### 4. 프런트 처리
+
+- 편집 진입 전 scenarioVersion과 ETag을 보관한다.
+- 카드 클릭 시 복수 효과와 실행 월을 동일 모달에 표시한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- 카드·효과·실행 월·평가는 한 ScenarioVersion 기준으로 조합한다.
+- SAVED 상세 GET 자체는 자동 재평가를 강제하지 않으며 화면이 stale일 때 RES-04를 호출한다.
+
+### 6. 검증 항목
+
+- [ ] 비연속 실행 월 순서와 값이 저장값과 일치한다.
+- [ ] stale 판정이 currentTwinVersion과 평가 Twin 버전 비교와 일치한다.
+
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [SCN-04] 시나리오 이름 변경
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-SCN-016 |
+| 관련 이벤트 | 없음 |
+
+초안 이름을 변경합니다. 재접속·불러오기 후에도 내용이 유지됩니다.
+
+---
+
+### 1. Request
+
+```
+PATCH /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `If-Match` | 낙관적 락. 조회 응답의 `ETag` 값 | String | O | `"7"` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| name | 새 시나리오명 (1~40자) | String | O | `안전 우선안` |
+
+```json
+{ "name": "안전 우선안" }
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 시나리오 ID | String | O | `scn_01JG2` |
+| name | 변경된 이름 | String | O | `안전 우선안` |
+| version | 증가된 버전 | number | O | 8 |
+| updatedAt | 수정 시각 | String | O | `2026-09-05T11:40:00+09:00` |
+
+```json
+{
+  "scenarioId": "scn_01JG2",
+  "name": "안전 우선안",
+  "version": 8,
+  "updatedAt": "2026-09-05T11:40:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 수정 성공 |
+| 400 | `VALIDATION_ERROR` · 이름 길이 위반 |
+| 404 | `SCENARIO_NOT_FOUND` |
+| 409 | `VERSION_CONFLICT` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "이름 길이 위반",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+PATCH /stores/{storeId}/scenarios/{scenarioId}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  수정 성공 → `200`
+- [ ]  이름 길이 위반 → `400` `VALIDATION_ERROR`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  오류 조건 → `409` `VERSION_CONFLICT`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [SCN-05] 시나리오 삭제
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-RES-007 |
+| 관련 이벤트 | 없음 |
+
+시나리오를 삭제합니다. 활성(ACTIVE) 시나리오는 삭제할 수 없습니다.
+
+---
+
+### 1. Request
+
+```
+DELETE /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 204 No Content
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+본문 없음 (`204 No Content`)
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 204 | 삭제 성공 |
+| 404 | `SCENARIO_NOT_FOUND` |
+| 409 | `ACTIVE_SCENARIO_NOT_DELETABLE` · 활성 시나리오 삭제 시도 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "SCENARIO_NOT_FOUND",
+  "message": "시나리오를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+DELETE /stores/{storeId}/scenarios/{scenarioId}
+→ 204
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  삭제 성공 → `204`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  활성 시나리오 삭제 시도 → `409` `ACTIVE_SCENARIO_NOT_DELETABLE`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+## [SCN-06] 시나리오 복제
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박재명 팀장 |
+| 담당 서비스 | Scenario |
+| 요구사항 | FR-RES-007, FR-RES-010 · FR-SCN-017, FR-SCN-020, FR-SCN-030 |
+| 인증 | Bearer Access Token |
+
+저장 또는 활성 계획의 카드·효과·실행 월·운영 유형을 새 DRAFT로 복제한다. 결과와 평가 이력은 복제하지 않는다.
+
+### 1. Request
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/copy`
+
+
+
+| 필드 | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| name | 복제본 이름 | string | X |
+| useLatestTwin | 최신 Twin으로 초안 기준을 바꿀지 | boolean | X(기본 false) |
+
+```json
+{
+  "name": "겨울 확장 계획 복사본",
+  "useLatestTwin": false
+}
+```
+
+### 2. Response — 201 Created
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| scenarioId | 새 DRAFT ID | string |
+| status | DRAFT | enum |
+| sourceScenarioId | 원본 ID | string |
+| scenarioVersion | 초기 버전 | integer |
+| cards | 복제된 카드·효과·scheduleMode·executionMonths | array |
+| evaluation | 항상 null | null |
+
+```json
+{
+  "scenarioId": "scn_copy",
+  "status": "DRAFT",
+  "sourceScenarioId": "scn_01",
+  "scenarioVersion": 1,
+  "cards": [
+    {
+      "cardId": "card_copy",
+      "title": "광고",
+      "scheduleMode": "USER_SELECTED",
+      "executionMonths": [
+        "2026-10",
+        "2026-12"
+      ],
+      "effects": []
+    }
+  ],
+  "evaluation": null
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 422 | ARCHIVED_COPY_NOT_ALLOWED | 정책상 복제할 수 없는 보관 계획 |
+
+### 4. 프런트 처리
+
+- 복제본을 편집 중 초안으로 열고 결과 재실행 전임을 표시한다.
+- 원본과 복제본의 카드 ID가 다름을 전제로 상태를 관리한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- 평가·SimulationResult·Job·알림은 복제하지 않는다.
+- 비연속 실행 월과 복수 효과는 값만 깊은 복사하고 새 public_id를 발급한다.
+
+### 6. 검증 항목
+
+- [ ] 원본 수정이 복제본 카드·효과를 변경하지 않는다.
+- [ ] 복제 직후 evaluation이 없다.

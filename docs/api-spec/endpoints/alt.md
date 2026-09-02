@@ -1,19 +1,968 @@
 # 알림 API
 
-> ID 접두사: `ALT` · 계획 수: 7
+> ID 접두사: `ALT` · 등록 7건 · 기준 버전: v1.5
 
-위험 판정 변화 알림의 생성, 조회, 읽음 처리, 중복 방지와 Cooldown 계약을 관리한다.
+인앱 알림과 알림 설정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `ALT-01` | 작성 필요 | — | — | `DRAFT` |
-| `ALT-02` | 작성 필요 | — | — | `DRAFT` |
-| `ALT-03` | 작성 필요 | — | — | `DRAFT` |
-| `ALT-04` | 작성 필요 | — | — | `DRAFT` |
-| `ALT-05` | 작성 필요 | — | — | `DRAFT` |
-| `ALT-06` | 작성 필요 | — | — | `DRAFT` |
-| `ALT-07` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `ALT-01` | 알림 목록 조회 | `GET` | `/businesses/{businessId}/alerts` | `REVIEW` | 박재명 팀장 |
+| `ALT-02` | 알림 상세 조회 | `GET` | `/businesses/{businessId}/alerts/{alertId}` | `REVIEW` | 박재명 팀장 |
+| `ALT-03` | 알림 읽음 처리 | `PATCH` | `/businesses/{businessId}/alerts/{alertId}` | `REVIEW` | 박재명 팀장 |
+| `ALT-04` | 알림 전체 읽음 처리 | `POST` | `/businesses/{businessId}/alerts/read-all` | `REVIEW` | 박재명 팀장 |
+| `ALT-05` | 알림 설정 조회 | `GET` | `/businesses/{businessId}/notification-preferences` | `REVIEW` | 박재명 팀장 |
+| `ALT-06` | 알림 설정 변경 | `PUT` | `/businesses/{businessId}/notification-preferences` | `REVIEW` | 박재명 팀장 |
+| `ALT-07` | 디바이스 토큰 등록 (Stretch) | `POST` | `/devices` | `REVIEW` | 박재명 팀장 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-01] 알림 목록 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | FR-ALERT-002 ~ 005, FR-ALERT-003, FR-ALERT-005 |
+| 관련 이벤트 | `ANOMALY_DETECTED` · `SCENARIO_RISK_CHANGED` 소비 결과 조회 |
+
+판정 · Cash Gap · 최소 유지 잔액 · 최저 잔액의 유의미한 변화와 큰 지출 · 매출 감소 · 원재료비 상승 · 정산 지연 · 예측 경로 이탈을 인앱 알림으로 제공합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/alerts
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Query Parameter
+
+`/api/v1/businesses/biz_01JAV8/alerts?severity=WARNING,CRITICAL&read=false`
+
+| key | 설명 | 타입 | 기본값 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| severity | 심각도 필터 (콤마 다중). `INFO` \| `WARNING` \| `CRITICAL` | String(ENUM) | 전체 심각도 | X | `CRITICAL` |
+| read | 읽음 상태 필터 | boolean | 읽음·미읽음 모두 | X | false |
+| type | 알림 유형 필터 (콤마 다중). AlertType | String(ENUM) | 전체 유형 | X | `SALES_DROP` |
+| page / size / sort | 공통 페이지 파라미터 | - | `createdAt,desc` | X | `0` / `20` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| content | 알림 목록 | Array | O | `[{}]` |
+| alertId | 알림 ID | String | O | `alt_01JK1` |
+| type | 알림 유형. `SALES_DROP` \| `MATERIAL_COST_RATIO_SPIKE` \| `SETTLEMENT_AMOUNT_MISMATCH` \| `SETTLEMENT_DELAY` \| `RECURRING_COST_CHANGED` \| `LARGE_EXPENSE` \| `FORECAST_DEVIATION` \| `SCENARIO_RISK_CHANGED` \| `SCENARIO_SAFETY_MARGIN_DROPPED` | String(ENUM) | O | `SALES_DROP` |
+| severity | 심각도. `INFO` \| `WARNING` \| `CRITICAL` | String(ENUM) | O | `CRITICAL` |
+| title | 알림 제목 | String | O | `월요일 매출이 평소보다 크게 낮습니다` |
+| body | 알림 본문 | String | O | `4주 평균 대비 22.8% 감소했습니다.` |
+| previousValue | 변화 전 값 | Object | X | `{}` |
+| currentValue | 변화 후 값 | Object | X | `{}` |
+| changeRate | 변화율 | number | X | -0.228 |
+| causeEventIds | 근거 이벤트 ID | Array | O | `["cfe_01JR1"]` |
+| relatedRef | 연결 대상. 삭제되면 `available: false` | Object | X | `{}` |
+| relatedRef.type | 연결 대상 유형. `SCENARIO` \| `SIMULATION_RESULT` \| `TRANSACTION` | String(ENUM) | O | `TRANSACTION` |
+| relatedRef.available | 연결 대상 존재 여부 | boolean | O | true |
+| dedupKey | 중복 억제 키 | String | O | `SALES_DROP:2026-09-01:twin19` |
+| read | 읽음 상태 | boolean | O | false |
+| createdAt | 생성 시각 | String | O | `2026-09-05T09:05:00+09:00` |
+| unreadCount | 미읽음 총 개수 | number | O | 2 |
+
+```json
+{
+  "content": [
+    {
+      "alertId": "alt_01JK1",
+      "type": "SALES_DROP",
+      "severity": "CRITICAL",
+      "title": "월요일 매출이 평소보다 크게 낮습니다",
+      "body": "최근 4주 같은 요일 평균 대비 22.8% 감소했습니다.",
+      "previousValue": { "label": "4주 평균 매출", "amount": 1450000 },
+      "currentValue": { "label": "이번 매출", "amount": 1120000 },
+      "changeRate": -0.228,
+      "causeEventIds": ["cfe_01JR1"],
+      "relatedRef": { "type": "TRANSACTION", "id": "cfe_01JR1", "available": true },
+      "dedupKey": "SALES_DROP:2026-09-01:twin19",
+      "read": false,
+      "createdAt": "2026-09-05T09:05:00+09:00"
+    },
+    {
+      "alertId": "alt_01JK2",
+      "type": "SCENARIO_SAFETY_MARGIN_DROPPED",
+      "severity": "WARNING",
+      "title": "저장한 계획의 안전마진이 줄었습니다",
+      "previousValue": { "label": "안전마진", "amount": 3910000 },
+      "currentValue": { "label": "안전마진", "amount": 870000 },
+      "relatedRef": { "type": "SIMULATION_RESULT", "id": "res_01JQ1", "available": true },
+      "read": false,
+      "createdAt": "2026-09-05T09:06:00+09:00"
+    }
+  ],
+  "page": { "number": 0, "size": 20, "totalElements": 2, "totalPages": 1 },
+  "unreadCount": 2
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `BUSINESS_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "BUSINESS_NOT_FOUND",
+  "message": "사업장을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /alerts
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  사업장을 찾을 수 없습니다. → `404` `BUSINESS_NOT_FOUND`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-02] 알림 상세 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | FR-ALERT-004, FR-ALERT-006, SCR-15 |
+| 관련 이벤트 | `ANOMALY_DETECTED` · `SCENARIO_RISK_CHANGED` 소비 결과 조회 |
+
+알림의 근거 데이터 · 탐지 기준 · 변화 전후 값 · 연결 결과를 조회합니다. 연결 대상이 삭제된 경우 알림 내용은 유지하고 대상 없음을 안내합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/alerts/{alertId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `alertId` | 알림 ID | String | O | `alt_01JK1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+ALT-01의 단건 구조에 아래 필드가 추가됩니다.
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| detector.name | 탐지기 이름 | String | O | `SALES_DROP` |
+| detector.version | 탐지기 버전 | String | O | `sales-drop-v1` |
+| detector.baselineWindow | 비교 기준 구간 | String | O | `최근 4주 동일 요일` |
+| detector.minimumSamples | 최소 표본 수 | number | O | 3 |
+| detector.threshold.warning | WARNING 임계값 | number | O | -0.15 |
+| detector.threshold.critical | CRITICAL 임계값 | number | O | -0.25 |
+| evidence | 근거 데이터 | Array | O | `[{}]` |
+| evidence[].label | 항목명 | String | O | `최근 4주 월요일 평균` |
+| evidence[].amount | 금액(원) | number | O | 1450000 |
+| twinVersion | 판정 기준 Twin 버전 | number | O | 19 |
+
+```json
+{
+  "alertId": "alt_01JK1",
+  "type": "SALES_DROP",
+  "severity": "CRITICAL",
+  "title": "월요일 매출이 평소보다 크게 낮습니다",
+  "detector": {
+    "name": "SALES_DROP",
+    "version": "sales-drop-v1",
+    "baselineWindow": "최근 4주 동일 요일",
+    "minimumSamples": 3,
+    "threshold": { "warning": -0.15, "critical": -0.25 }
+  },
+  "evidence": [
+    { "label": "최근 4주 월요일 평균", "amount": 1450000 },
+    { "label": "2026-09-01 월요일", "amount": 1120000 }
+  ],
+  "relatedRef": { "type": "TRANSACTION", "id": "cfe_01JR1", "available": true },
+  "twinVersion": 19,
+  "read": true
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `ALERT_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "ALERT_NOT_FOUND",
+  "message": "알림을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /alerts/{alertId}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  알림을 찾을 수 없습니다. → `404` `ALERT_NOT_FOUND`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-03] 알림 읽음 처리
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | FR-ALERT-004 |
+| 관련 이벤트 | 없음 |
+
+알림을 읽음으로 표시합니다. 처리 후 상태가 유지됩니다.
+
+---
+
+### 1. Request
+
+```
+PATCH /api/v1/businesses/{businessId}/alerts/{alertId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `alertId` | 알림 ID | String | O | `alt_01JK1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| read | 읽음 여부 | boolean | O | true |
+
+```json
+{ "read": true }
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| alertId | 알림 ID | String | O | `alt_01JK1` |
+| read | 읽음 상태 | boolean | O | true |
+| unreadCount | 남은 미읽음 수 | number | O | 1 |
+
+```json
+{
+	"alertId": "alt_01JK1",
+	"read": true,
+	"unreadCount": 1
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 처리 성공 |
+| 404 | `ALERT_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "ALERT_NOT_FOUND",
+  "message": "알림을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+PATCH /alerts/{alertId}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  처리 성공 → `200`
+- [ ]  알림을 찾을 수 없습니다. → `404` `ALERT_NOT_FOUND`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-04] 알림 전체 읽음 처리
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | SCR-14 |
+| 관련 이벤트 | 없음 |
+
+미읽음 알림을 한 번에 읽음 처리합니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/alerts/read-all
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 기본값 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| before | 이 시각 이전 알림만 처리 | String | 제한 없음 (미읽음 전체) | X | `2026-09-05T12:00:00+09:00` |
+
+```json
+{ "before": "2026-09-05T12:00:00+09:00" }
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| updatedCount | 읽음 처리된 개수 | number | O | 12 |
+| unreadCount | 남은 미읽음 수 | number | O | 0 |
+
+```json
+{ "updatedCount": 12, "unreadCount": 0 }
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 처리 성공 |
+| 400 | `VALIDATION_ERROR` · 잘못된 시각 형식 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "잘못된 시각 형식",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /alerts/read-all
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  처리 성공 → `200`
+- [ ]  잘못된 시각 형식 → `400` `VALIDATION_ERROR`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-05] 알림 설정 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | FR-ALERT-001, FR-ALERT-007 |
+| 관련 이벤트 | 없음 |
+
+활성 시나리오 자동 재평가와 인앱 알림 동의 상태, 탐지 임계값을 조회합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/notification-preferences
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| autoReevaluationEnabled | 자동 재평가 동의 | boolean | O | true |
+| inAppAlertEnabled | 인앱 알림 동의 | boolean | O | true |
+| pushEnabled | Push 동의 (Stretch) | boolean | O | false |
+| thresholds.salesDropWarning | 매출 감소 WARNING 임계값 | number | O | -0.15 |
+| thresholds.salesDropCritical | 매출 감소 CRITICAL 임계값 | number | O | -0.25 |
+| thresholds.cooldownMinutes | 중복 알림 억제 시간(분) | number | O | 180 |
+| updatedAt | 최근 변경 시각 | String | O | `2026-09-05T12:10:00+09:00` |
+
+```json
+{
+  "autoReevaluationEnabled": true,
+  "inAppAlertEnabled": true,
+  "pushEnabled": false,
+  "thresholds": { "salesDropWarning": -0.15, "salesDropCritical": -0.25, "cooldownMinutes": 180 },
+  "updatedAt": "2026-09-05T12:10:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `BUSINESS_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "BUSINESS_NOT_FOUND",
+  "message": "사업장을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /notification-preferences
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  사업장을 찾을 수 없습니다. → `404` `BUSINESS_NOT_FOUND`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-06] 알림 설정 변경
+
+카테고리: 알림
+Method: PUT
+URL: /businesses/{businessId}/notification-preferences
+기타: FR-ALERT-007, FR-ALERT-008 (Stretch)
+사용자: 유저
+순번: 1020
+
+## ALT-06] 알림 설정 변경
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | FR-ALERT-007, FR-ALERT-008 (Stretch) |
+| 관련 이벤트 | 없음 |
+
+자동 재평가와 인앱 알림 동의를 변경합니다. 철회 후에는 새 알림을 생성하지 않습니다. 임계값 편집은 Stretch입니다.
+
+---
+
+### 1. Request
+
+```
+PUT /api/v1/businesses/{businessId}/notification-preferences
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| autoReevaluationEnabled | 자동 재평가 동의 | boolean | O | true |
+| inAppAlertEnabled | 인앱 알림 동의 | boolean | O | true |
+| pushEnabled | Push 동의 (Stretch) | boolean | X | false |
+| thresholds | 임계값·쿨다운 (Stretch) | Object | X | `{}` |
+
+```json
+{
+	"autoReevaluationEnabled": true,
+	"inAppAlertEnabled": true,
+	"pushEnabled": false
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| autoReevaluationEnabled | 자동 재평가 동의 | boolean | O | true |
+| inAppAlertEnabled | 인앱 알림 동의 | boolean | O | true |
+| pushEnabled | Push 동의 (Stretch) | boolean | O | false |
+| thresholds.salesDropWarning | 매출 감소 WARNING 임계값 | number | O | -0.15 |
+| thresholds.salesDropCritical | 매출 감소 CRITICAL 임계값 | number | O | -0.25 |
+| thresholds.cooldownMinutes | 중복 알림 억제 시간(분) | number | O | 180 |
+| appliedFrom | 변경값 반영 시점. `NEXT_DETECTION` | String(ENUM) | O | `NEXT_DETECTION` |
+| updatedAt | 최근 변경 시각 | String | O | `2026-09-05T12:10:00+09:00` |
+
+```json
+{
+  "autoReevaluationEnabled": true,
+  "inAppAlertEnabled": true,
+  "pushEnabled": false,
+  "thresholds": { "salesDropWarning": -0.15, "salesDropCritical": -0.25, "cooldownMinutes": 180 },
+  "appliedFrom": "NEXT_DETECTION",
+  "updatedAt": "2026-09-05T12:10:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 변경 성공 |
+| 400 | `VALIDATION_ERROR` · 임계값 범위 초과 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "임계값 범위 초과",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+PUT /notification-preferences
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  변경 성공 → `200`
+- [ ]  임계값 범위 초과 → `400` `VALIDATION_ERROR`
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+
+## [ALT-07] 디바이스 토큰 등록 (Stretch)
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Notification |
+| 소유 스키마 | `notification` |
+| 요구사항 | FR-ALERT-009 (Stretch) |
+| 관련 이벤트 | 없음 |
+
+Push 발송을 위한 FCM 토큰을 등록·갱신합니다. 동의한 사용자에게만 발송합니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/devices
+```
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| fcmToken | FCM 토큰 | String | O | `fcm_ey...` |
+| platform | 플랫폼. `WEB` \| `IOS` \| `ANDROID` | String(ENUM) | O | `WEB` |
+| deviceId | 기기 식별자 | String | O | `web-chrome-01` |
+
+```json
+{
+	"fcmToken": "fcm_eyJhbGci...",
+	"platform": "WEB",
+	"deviceId": "web-chrome-01"
+}
+```
+
+---
+
+### 2. Response — 201 Created
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| deviceId | 기기 식별자 | String | O | `web-chrome-01` |
+| registeredAt | 등록 시각 | String | O | `2026-09-05T12:11:00+09:00` |
+
+```json
+{
+	"deviceId": "web-chrome-01",
+	"registeredAt": "2026-09-05T12:11:00+09:00"
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 201 | 등록 성공 |
+| 200 | 기존 기기 토큰 갱신 |
+| 400 | `INVALID_FCM_TOKEN` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "INVALID_FCM_TOKEN",
+  "message": "기기 정보를 확인할 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /devices
+→ 201
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  등록 성공 → `201`
+- [ ]  기존 기기 토큰 갱신 → `200`
+- [ ]  기기 정보를 확인할 수 없습니다. → `400` `INVALID_FCM_TOKEN`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가

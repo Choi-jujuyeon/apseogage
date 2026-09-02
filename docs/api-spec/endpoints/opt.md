@@ -1,15 +1,544 @@
-# Optimization API
+# 개선안 탐색 API
 
-> ID 접두사: `OPT` · 계획 수: 3
+> ID 접두사: `OPT` · 등록 3건 · 기준 버전: v1.5
 
-허용된 조건 안에서 대안을 생성·평가·선택하는 계약을 관리한다.
+Simulation Engine 기반 개선안 탐색 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `OPT-01` | 작성 필요 | — | — | `DRAFT` |
-| `OPT-02` | 작성 필요 | — | — | `DRAFT` |
-| `OPT-03` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `OPT-01` | 「이 미래 살리기」 탐색 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/rescue-plans` | `REVIEW` | 최태선 |
+| `OPT-02` | 탐색 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}` | `REVIEW` | 최태선 |
+| `OPT-03` | 선택 Plan 반영 | `POST` | `/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply` | `REVIEW` | 최태선 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [OPT-01] 「이 미래 살리기」 탐색 실행
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-OPT-001 ~ 011, FR-AI-006, FR-AI-007, NFR-013, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-009, FR-OPT-012 |
+| 관련 이벤트 | 접수 시 `SIMULATION_JOB_REQUESTED` 발행 |
+
+허용된 탐색 변수로 후보를 생성하고 모든 후보를 Simulation Engine으로 계산한 뒤, Hard Constraint 위반 후보를 제거하고 서로 다른 Trade-off의 대표 후보를 선택합니다. AI는 결과 숫자를 작성하지 않습니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/rescue-plans
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 기본값 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| goal | 달성 목표. `NO_CASH_GAP` \| `KEEP_MINIMUM_RESERVE` | String(ENUM) | - | O | `NO_CASH_GAP` |
+| allowNewLoan | false면 대출 후보를 생성하지 않음 | boolean | - | O | false |
+| maxCandidates | 최대 후보 수. 1~1000 | number | 100 | X | 100 |
+| preferences | 우선순위 재지정 | Array | 시나리오 정책 | X | `[{}]` |
+
+```json
+{
+	"goal": "NO_CASH_GAP",
+	"allowNewLoan": false,
+	"maxCandidates": 100
+}
+```
+
+---
+
+### 2. Response — 202 Accepted
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| jobId | Job ID | String | O | `job_01JL1` |
+| type | 작업 유형. `OPTIMIZATION` | String(ENUM) | O | `OPTIMIZATION` |
+| status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+
+```json
+{
+  "jobId": "job_01JL1",
+  "type": "OPTIMIZATION",
+  "status": "QUEUED"
+}
+```
+
+---
+
+### 3. Response — 200 OK (중복 요청)
+
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+
+Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+---
+
+### 4. Status
+
+| status | response content |
+| --- | --- |
+| 202 | 접수 성공 |
+| 409 | `OPTIMIZATION_ALREADY_RUNNING` |
+| 422 | `SEARCH_SPACE_TOO_LARGE` · `details`에 조합 수와 축소 권장 변수 |
+| 422 | `NO_SEARCHABLE_VARIABLE` · 모든 카드가 잠겨 탐색 변수 없음 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 409,
+  "code": "OPTIMIZATION_ALREADY_RUNNING",
+  "message": "이미 대안을 찾고 있습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 5. 이후 흐름
+
+```
+POST /stores/{storeId}/scenarios/{scenarioId}/rescue-plans
+→ 202 { jobId }
+   Location: .../jobs/{jobId}
+
+GET .../jobs/{jobId}
+→ 200 { status: "RUNNING", progress }
+← 2초 간격
+
+GET .../jobs/{jobId}
+→ 200 { status: "SUCCEEDED", resultRef }
+
+GET /jobs/{jobId}
+→ [JOB-01] Job 상태 조회
+
+GET /stores/{storeId}/optimizations/{optimizationId}
+→ [OPT-02] 탐색 결과 조회
+```
+
+Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+
+---
+
+### 6. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 7. 검증 항목
+
+- [ ]  접수 성공 → `202`
+- [ ]  이미 대안을 찾고 있습니다. → `409` `OPTIMIZATION_ALREADY_RUNNING`
+- [ ]  `details`에 조합 수와 축소 권장 변수 → `422` `SEARCH_SPACE_TOO_LARGE`
+- [ ]  모든 카드가 잠겨 탐색 변수 없음 → `422` `NO_SEARCHABLE_VARIABLE`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [OPT-02] 탐색 결과 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-AI-007 ~ 009, FR-OPT-007 ~ 010, BR-014, BR-015, FR-OPT-008, FR-OPT-010, FR-AI-009 |
+| 관련 이벤트 | 없음 |
+
+안정성 · 일정 유지 · 성장 관점의 Rescue Plan을 최대 3개 제시합니다. 하나를 절대적 최적안으로 강요하지 않으며 최종 선택은 사용자에게 남깁니다. **유효 후보가 없어도 오류가 아니라 200으로 반환합니다.**
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `optimizationId` | 탐색 ID | String | O | `opt_01JL9M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| optimizationId | 탐색 ID | String | O | `opt_01JL9` |
+| scenarioId | 시나리오 ID | String | O | `scn_01JG2` |
+| scenarioVersion | 시나리오 버전 | number | O | 7 |
+| twinVersion | 기준 Twin 버전 | number | O | 18 |
+| goal | 달성 목표. `NO_CASH_GAP` \| `KEEP_MINIMUM_RESERVE` | String(ENUM) | O | `NO_CASH_GAP` |
+| feasible | 유효 후보 존재 여부 | boolean | O | true |
+| generatedCandidates | 생성 후보 수 | number | O | 96 |
+| evaluatedCandidates | 평가 후보 수 | number | O | 96 |
+| rejectedByConstraint | 제약 위반으로 제거된 수 | number | O | 71 |
+| retryCount | 재탐색 횟수 | number | O | 0 |
+| plans | 대표 대안 (최대 3개) | Array | O | `[{}]` |
+| plans[].planId | Plan ID | String | O | `pln_1` |
+| plans[].perspective | 관점. `STABILITY` \| `SCHEDULE` \| `GROWTH` | String(ENUM) | O | `STABILITY` |
+| plans[].title | 표시명 | String | O | `안정성 우선` |
+| plans[].changes | 변경 내역 | Array | O | `[{}]` |
+| plans[].changes[].field | 변경 필드 | String | O | `startAt` |
+| plans[].changes[].from / to | 변경 전·후 값 | Any | O | `2026-11-01` / `2026-12-01` |
+| plans[].changes[].label | 변경 설명 | String | O | `머신 구매 1개월 연기` |
+| plans[].kept | 유지된 항목 (잠금 카드 등) | Array | O | `[{}]` |
+| plans[].simulationResultId | 해당 Plan의 결과 ID | String | O | `res_01JP1` |
+| plans[].metrics.firstCashGapAt | Cash Gap 최초일 | String | X | `null` |
+| plans[].metrics.minimumBalance | 최저 잔액(원) | number | O | 1420000 |
+| plans[].metrics.safetyMargin | 안전마진(원) | number | O | -1580000 |
+| plans[].metrics.additionalFinanceCost | 추가 금융비용(원) | number | O | 180000 |
+| plans[].metrics.scheduleDelayDays | 일정 지연(일) | number | O | 30 |
+| plans[].metrics.newDebt | 신규 부채(원) | number | O | 0 |
+| plans[].tradeOff | 감수해야 하는 점 | String | X | `머신 도입이 1개월 늦어집니다.` |
+| plans[].actions | 실행 행동 | Array | X | `["12월 1일 계약"]` |
+| conflicts | 충돌 조건. `feasible: true`면 빈 배열 | Array | O | `[{}]` |
+| minimumRelaxations | 최소 완화 조건. `feasible: true`면 빈 배열 | Array | O | `[{}]` |
+| notice | 안내 문구 | String | O | `최종 선택과 실행 책임은 사용자에게 있습니다.` |
+
+**해 있음**
+
+```json
+{
+  "optimizationId": "opt_01JL9",
+  "scenarioId": "scn_01JG2",
+  "scenarioVersion": 7,
+  "twinVersion": 18,
+  "goal": "NO_CASH_GAP",
+  "feasible": true,
+  "generatedCandidates": 96,
+  "evaluatedCandidates": 96,
+  "rejectedByConstraint": 71,
+  "retryCount": 0,
+  "plans": [
+    {
+      "planId": "pln_1",
+      "perspective": "STABILITY",
+      "title": "안정성 우선",
+      "changes": [
+        { "cardId": "card_01JJ6", "field": "startAt", "from": "2026-11-01", "to": "2026-12-01", "label": "머신 구매 1개월 연기" },
+        { "cardId": "card_01JJ6", "field": "paymentTerms.months", "from": 1, "to": 6, "label": "6개월 분할" }
+      ],
+      "kept": [{ "cardId": "card_01JJ5", "label": "10월 채용 유지(잠금)" }],
+      "simulationResultId": "res_01JP1",
+      "metrics": {
+        "firstCashGapAt": null,
+        "firstReserveBreachAt": null,
+        "minimumBalance": 1420000,
+        "safetyMargin": -1580000,
+        "additionalFinanceCost": 180000,
+        "scheduleDelayDays": 30,
+        "newDebt": 0
+      },
+      "tradeOff": "머신 도입이 1개월 늦어지지만 현금 부족은 발생하지 않습니다.",
+      "actions": ["12월 1일 계약", "6개월 분할 결제 협의"]
+    },
+    {
+      "planId": "pln_2",
+      "perspective": "SCHEDULE",
+      "title": "일정 유지",
+      "changes": [
+        { "cardId": "card_01JJ6", "field": "paymentTerms.months", "from": 1, "to": 6, "label": "결제 방식만 변경" }
+      ],
+      "simulationResultId": "res_01JP2",
+      "metrics": {
+        "firstCashGapAt": null,
+        "minimumBalance": 320000,
+        "safetyMargin": -2680000,
+        "additionalFinanceCost": 260000,
+        "scheduleDelayDays": 0,
+        "newDebt": 0
+      },
+      "tradeOff": "일정은 유지되지만 안전마진이 낮습니다."
+    }
+  ],
+  "notice": "최종 선택과 실행 책임은 사용자에게 있습니다.",
+  "computedAt": "2026-09-05T11:45:08+09:00"
+}
+```
+
+**유효 후보 없음 (임의 대안을 만들지 않고 충돌 조건과 최소 완화 조건 표시)**
+
+```json
+{
+  "optimizationId": "opt_01JLA",
+  "feasible": false,
+  "plans": [],
+  "conflicts": [
+    {
+      "constraints": ["FIXED_CARD_DATE(직원 채용 10월)", "NO_NEW_LOAN", "MAX_DELAY_2_MONTHS(장비)"],
+      "reason": "세 조건을 동시에 만족하는 조합이 없습니다."
+    }
+  ],
+  "minimumRelaxations": [
+    { "constraint": "MAX_DELAY_2_MONTHS", "suggestedValue": "3개월", "expectedEffect": "최저 잔액 +1,240,000원" },
+    { "constraint": "NO_NEW_LOAN", "suggestedValue": "허용", "expectedEffect": "최저 잔액 +3,800,000원" }
+  ],
+  "generatedCandidates": 42,
+  "rejectedByConstraint": 42
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 (`feasible: false` 포함) |
+| 404 | `OPTIMIZATION_NOT_FOUND` |
+| 409 | `OPTIMIZATION_NOT_FINISHED` · Job 진행 중 (`Retry-After` 포함) |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "OPTIMIZATION_NOT_FOUND",
+  "message": "탐색 결과를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/optimizations/{optimizationId}
+→ 200
+
+POST /stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply
+→ [OPT-03] 선택 Plan 반영
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | 공통규약 §64 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 (`feasible: false` 포함) → `200`
+- [ ]  탐색 결과를 찾을 수 없습니다. → `404` `OPTIMIZATION_NOT_FOUND`
+- [ ]  Job 진행 중 (`Retry-After` 포함) → `409` `OPTIMIZATION_NOT_FINISHED`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [OPT-03] 선택 Plan 반영
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-SCN-017, BR-015 |
+| 관련 이벤트 | 없음 |
+
+사용자가 선택한 Plan을 시나리오 카드에 반영합니다. 잠긴 카드는 변경하지 않습니다. 반영 후 최종 Simulation을 다시 실행해야 합니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `optimizationId` | 탐색 ID | String | O | `opt_01JL9M7XKPZ9WY2RTBCDEF` |
+| `planId` | Rescue Plan ID | String | O | `pln_1` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `If-Match` | 낙관적 락. 조회 응답의 `ETag` 값 | String | O | `"7"` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| scenarioId | 시나리오 ID | String | O | `scn_01JG2` |
+| scenarioVersion | 증가된 버전 | number | O | 8 |
+| appliedPlanId | 반영된 Plan ID | String | O | `pln_1` |
+| appliedChanges | 반영된 변경 내역 | Array | O | `[{}]` |
+| skippedChanges | 잠금 등으로 건너뛴 변경 | Array | O | `[]` |
+| simulationRequired | 최종 Simulation 재실행 필요 여부 | boolean | O | true |
+
+```json
+{
+  "scenarioId": "scn_01JG2",
+  "scenarioVersion": 8,
+  "appliedPlanId": "pln_1",
+  "appliedChanges": [{ "cardId": "card_01JJ6", "field": "startAt", "to": "2026-12-01" }],
+  "skippedChanges": [],
+  "simulationRequired": true
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 반영 성공 |
+| 404 | `PLAN_NOT_FOUND` |
+| 409 | `VERSION_CONFLICT` · 적용 사이 시나리오 변경 |
+| 422 | `PLAN_STALE` · 탐색 이후 Twin·카드 변경으로 재탐색 필요 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "PLAN_NOT_FOUND",
+  "message": "대안을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply
+→ 200
+
+POST /stores/{storeId}/scenarios/{scenarioId}/simulations
+→ [SIM-01] 시뮬레이션 실행
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  반영 성공 → `200`
+- [ ]  대안을 찾을 수 없습니다. → `404` `PLAN_NOT_FOUND`
+- [ ]  적용 사이 시나리오 변경 → `409` `VERSION_CONFLICT`
+- [ ]  탐색 이후 Twin·카드 변경으로 재탐색 필요 → `422` `PLAN_STALE`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가

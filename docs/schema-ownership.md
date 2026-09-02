@@ -113,32 +113,35 @@ ERD 파일 맨 앞에 **BOM(`EF BB BF`)** 이 있어서 첫 테이블 `AI_STRUCT
 
 ---
 
-## simulation — Scenario Service (11개)
+> [!IMPORTANT]
+> 아래 표의 기존 ERD 진단은 이력을 위해 유지한다. v1.5 구현 기준은 [ERD 변경 가이드 v1.5](ERD_CHANGE_GUIDE_v1.5.md)를 함께 적용한다. 자연어 카드 구조화·역산 테이블은 신규 구현에서 제외하며, 카드·효과·실행 월·평가·개선안을 분리한다.
 
-시나리오·시뮬레이션·백테스트. AI 구조화 세션도 여기다.
+## simulation — Scenario Service (v1.5 보완 대상)
+
+시나리오·시뮬레이션·백테스트를 소유한다. AI 구조화 세션은 v1.5 MVP 신규 구현 대상이 아니다.
 
 | 테이블 | 근거 |
 |---|---|
 | `SCENARIO` | 상태 `DRAFT`/`SAVED`/`ACTIVE`/`ARCHIVED` (FR-RES-005) |
 | `SCENARIO_VERSION` | 카드·정책·가정 Snapshot (FR-RES-010) |
-| `SCENARIO_ACTION` | Decision Card 효과 (FR-SCN-010) |
+| `SCENARIO_CARD` | 카드 자체의 상태·잠금·실행 방식 (FR-SCN-020, FR-SCN-030) |
+| `SCENARIO_CARD_EFFECT` | 카드의 복수 긍정·부정 효과 (FR-SCN-008, FR-SCN-020) |
+| `SCENARIO_CARD_EXECUTION_MONTH` | 비연속 실행 월과 선택 출처 (FR-SCN-030, BR-047) |
 | `SEARCH_POLICY` | fixed / searchable / preferences / excluded (FR-SCN-003) |
 | `SIMULATION_JOB` | `idempotency_key` 보유 (FR-JOB-006) |
 | `SIMULATION_RUN` | twinVersion · engineVersion 기록 (FR-SIM-001, FR-SIM-015) |
 | `SIMULATION_RESULT` | Cash Gap · 안전마진 등 (FR-SIM-005~010) |
 | `SIMULATION_TIMELINE` | 30일 일단위 + 12개월 월단위 (FR-SIM-003) |
+| `SCENARIO_EVALUATION` | 저장 당시 결과와 최신 재평가 결과 구분 (FR-RES-020, FR-RES-021) |
+| `SIMULATION_SUGGESTION` | Engine 재실행 결과를 참조하는 개선안 (FR-SIM-023) |
 | `BACKTEST_RUN` | MAE · WAPE (FR-BT-004~007) |
 | `BACKTEST_TIMELINE` | 예측 vs 실제 (FR-BT-006) |
-| `AI_STRUCTURING_SESSION` | **AI 서비스가 아니라 Scenario 소유** — 아래 참조 |
+| `AI_STRUCTURING_SESSION` | `DEPRECATED` — 자연어 카드 생성 제외. 기존 마이그레이션이 있으면 신규 코드 사용 금지 |
 | `PROCESSED_EVENT` | Consumer 멱등성. **분리 후 Scenario 소유분** — HIGH-2 참조 |
 
-### `AI_STRUCTURING_SESSION` 이 `simulation` 에 있는 이유
+### `AI_STRUCTURING_SESSION` 처리 원칙
 
-**AI Service 는 DB 에 직접 접근하지 않는다** (`CLAUDE.md` §5, 아키텍처 v41).
-그런데 이 테이블은 `scenario_version_id` 를 가지고 구조화 결과·승인 시각을 저장한다.
-
-→ **Scenario 가 소유**하고 AI 는 Internal REST 로만 읽고 쓴다.
-AI 서비스에 DB 커넥션이 생기면 `architecture-reviewer` 가 CRITICAL 로 잡는다.
+신규 구현에서는 생성하지 않는다. 이미 마이그레이션이 적용됐다면 `simulation` 소유로 유지하되 API AI-01~05와 함께 `DEPRECATED`로 관리하고 새 기능에서 참조하지 않는다. AI Service가 DB에 직접 접근하지 않는 원칙은 유지한다.
 
 ---
 

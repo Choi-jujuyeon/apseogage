@@ -1,13 +1,114 @@
 # 대시보드 API
 
-> ID 접두사: `DASH` · 계획 수: 1
+> ID 접두사: `DASH` · 등록 1건 · 기준 버전: v1.5
 
-Financial Twin, 활성 시나리오와 Simulation 결과를 조합한 대시보드 계약을 관리한다.
+가게 현황과 적용 결과 대시보드 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `DASH-01` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `DASH-01` | 대시보드 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/dashboard` | `REVIEW` | 박재명 팀장 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+## [DASH-01] 대시보드 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박재명 팀장 |
+| 담당 서비스 | Financial/Scenario |
+| 요구사항 | FR-TWIN-018, FR-TWIN-019, FR-TWIN-020, FR-TWIN-022 · FR-RES-009, FR-RES-019 · BR-028, BR-037 |
+| 인증 | Bearer Access Token |
+
+한 화면에서 현재 실제 현금 상태, 직전 12개월 실적, ACTIVE 계획 또는 기본 예상의 향후 12개월 결과와 확인할 변화를 조회한다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/dashboard`
+
+Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
+
+요청 본문 없음.
+
+
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| asOf | 데이터 기준 시각 | datetime |
+| current | 현재 잔액·사용 가능 현금·이번 달 순현금 | object |
+| appliedResult | ACTIVE_PLAN 또는 BASELINE과 결과 ID | object |
+| historicalMonthly | 직전 12개월 실제 유입·유출·순현금흐름 | array |
+| forecastMonthly | 적용 결과의 향후 12개월 월별 값 | array |
+| forecastSummary | 최저 잔액·종료 잔액·Cash Gap·유보금 위반 | object |
+| upcomingCashflows | 향후 30일 예정 유입·유출 | array |
+| changes | 미확인 중요 변화 | array |
+| dataQuality | 수집 범위·신뢰 수준 | object |
+
+```json
+{
+  "asOf": "2026-09-02T10:00:00+09:00",
+  "current": {
+    "cashBalance": 12800000,
+    "availableCash": 7600000,
+    "currentMonthNetCashFlow": 1400000
+  },
+  "appliedResult": {
+    "type": "ACTIVE_PLAN",
+    "scenarioId": "scn_01",
+    "resultId": "res_01",
+    "label": "겨울 확장 계획"
+  },
+  "historicalMonthly": [
+    {
+      "month": "2025-09",
+      "netCashFlow": 1100000
+    }
+  ],
+  "forecastMonthly": [
+    {
+      "month": "2026-09",
+      "netCashFlow": 1400000,
+      "endingBalance": 14200000
+    }
+  ],
+  "forecastSummary": {
+    "minimumBalance": 6200000,
+    "endingBalance": 9100000,
+    "firstCashGapAt": null,
+    "reserveBreachMonthCount": 0
+  },
+  "upcomingCashflows": [],
+  "changes": [],
+  "dataQuality": {
+    "actualFrom": "2025-09-01",
+    "actualTo": "2026-09-01",
+    "confidence": "HIGH"
+  }
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+
+### 4. 프런트 처리
+
+- 현재 잔액·사용 가능 현금·순현금흐름을 서로 다른 용어로 표시한다.
+- 한 화면에 핵심 KPI와 차트를 우선 배치하고 과도한 보조 카드는 제거한다.
+- ACTIVE가 없으면 적용 결과 라벨을 `기본 예상`으로 표시한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- KPI와 forecastMonthly는 동일 resultId·baseMonth에서 생성한다.
+- 직전 12개월 실제와 향후 12개월 예측을 연속된 하나의 시계열로 위장하지 않는다.
+
+### 6. 검증 항목
+
+- [ ] ACTIVE 유무에 따라 appliedResult가 정확히 전환된다.
+- [ ] 월 라벨이 결과 상세와 한 칸도 어긋나지 않는다.
