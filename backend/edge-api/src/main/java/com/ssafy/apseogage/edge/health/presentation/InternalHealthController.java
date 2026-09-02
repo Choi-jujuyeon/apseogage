@@ -18,6 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>호출 경로: {@code infra/deploy.sh} 가 {@code docker compose exec edge-api curl} 로
  * 컨테이너 안에서 부른다. 외부에서 닿지 않는다.
+ *
+ * <p><b>이 엔드포인트는 Swagger 에 나오지 않는다.</b> {@code springdoc.paths-to-match} 가
+ * {@code /api/**} 라서 {@code /internal/**} 은 명세에서 빠진다 (application.yml).
+ * 명세에 담는 것은 프론트와의 계약뿐이고, {@code frontend/src/api/schema.d.ts} 가
+ * 그 명세에서 생성되기 때문이다 — 내부 경로가 섞이면 CI 의 드리프트 검사가 깨진다.
+ *
+ * <p>내부 서비스(financial · scenario · notification)는 반대로 {@code /internal/**} 만 담는다.
+ * 그쪽은 외부 진입점이 아니라 가진 API 가 그것뿐이다. 두 값을 같게 맞추지 않는다.
  */
 @RestController
 @RequestMapping(ApiPaths.INTERNAL + "/health")
