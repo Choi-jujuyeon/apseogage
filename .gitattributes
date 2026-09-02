@@ -26,6 +26,9 @@ Dockerfile      text eol=lf
 # Windows 전용
 *.bat           text eol=crlf
 *.cmd           text eol=crlf
+# Windows PowerShell 5.1 은 BOM 이 없는 파일을 ANSI(949) 로 읽어 한글이 깨진다.
+# scripts/dev.ps1 은 UTF-8 BOM 으로 저장돼 있다 — 편집기에서 BOM 을 지우지 않는다.
+*.ps1           text eol=crlf
 
 # 바이너리 — 줄바꿈 변환 금지
 *.jar           binary
