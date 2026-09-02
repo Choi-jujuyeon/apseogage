@@ -602,6 +602,31 @@ Jenkins 관리 → Credentials → System → Global → Add
 
 > **ID 를 비워두면 Jenkins 가 랜덤 UUID 를 넣는다.** 그러면
 > `Could not find credentials entry with ID 'gitlab-deploy-token'` 으로 배포가 실패한다.
+
+### CI 검증용 토큰 (2026-09-02 추가)
+
+Jenkins 가 배포 전에 그 커밋의 GitLab 파이프라인 상태를 조회한다 (CI 가이드 참조).
+위 Deploy Token 은 **API 를 호출할 수 없다** — 스코프가 `read_repository`/`read_registry`
+뿐이라 `/api/v4/**` 는 401 이 된다. 별도 토큰이 필요하다.
+
+```
+GitLab 프로젝트 → Settings → Access tokens → Add new token
+  Name   : jenkins-ci-status
+  Role   : Reporter
+  Scopes : read_api        ← 이것만
+
+Jenkins 관리 → Credentials → System → Global → Add
+  Kind   : Secret text
+  Secret : glpat-...       ← 위에서 발급한 값
+  ID     : gitlab-api-token    ← Jenkinsfile 이 이 ID 를 참조한다
+```
+
+> `Settings > Access tokens` 메뉴가 없으면 SSAFY GitLab 이 Project Access Token 을
+> 막아둔 것이다. 팀원 계정의 Personal Access Token(`read_api`)으로 대체한다.
+>
+> 이 토큰은 `.env` 에 넣지 않는다. `.env` 는 애플리케이션 런타임 설정이고 이건
+> 파이프라인용이다. 무엇보다 `withCredentials` 로 넣어야 Jenkins 가 빌드 로그에서
+> 값을 마스킹한다 — 셸 변수로 두면 `set -x` 나 curl 에러 한 번에 콘솔로 샌다.
 >
 > 운영 Secret 은 Jenkins 에 넣지 않는다. `.env` 가 이미 서버에 `chmod 600` 으로 있고,
 > Jenkins 에 또 넣으면 노출 지점만 늘어난다.
@@ -651,6 +676,9 @@ Jenkins 컨테이너를 재시작해도 **돌던 빌드가 죽지 않고 이어�
 | Jenkins `Unable to find Jenkinsfile` | `Develop` 에 `Jenkinsfile` 이 없다 | 머지 여부 확인. clone 은 됐다는 뜻이라 Credential 은 정상이다 |
 | Jenkins 폴링이 `No changes`(`Took 0 ms`) | 비교할 기준 빌드가 없다 | `Build Now` 로 한 번 수동 실행 |
 | Jenkins `Could not find credentials entry` | Credential ID 가 `gitlab-deploy-token` 이 아니다 | ID 를 비워두면 랜덤 UUID 가 들어간다. 다시 만든다 |
+| Jenkins `GitLab API 가 HTTP 401` | `gitlab-api-token` 이 Deploy Token(`gldt-`) 이다 | `read_api` 스코프의 Access Token(`glpat-`)으로 교체. §7-5 |
+| Jenkins `CI 가 ...초 안에 끝나지 않았다` | GitLab CI 가 30분을 넘겼거나 Runner 가 멈췄다 | GitLab 파이프라인 화면 확인. Runner 문제면 CI 가이드 §Runner |
+| Jenkins 가 `NOT_BUILT` 로 끝난다 | CI 가 `canceled` — 더 새 커밋이 머지됐다 | 정상이다. 다음 폴링이 최신 커밋을 배포한다 |
 | Jenkins Git `HTTP Basic: Access denied` | Job 의 Credentials 가 `- none -` | Credential 등록과 **Job 에서 선택**은 별개다 |
 | 배포마다 콜드 빌드 (25분) | Jenkins 이미지에 buildx 가 없다 | legacy 와 BuildKit 은 캐시가 다르다. §7-2 |
 | 설정을 바꿨는데 옛 빌드가 계속 돈다 | Pipeline 이 재시작에도 재개된다 | 빌드를 명시적으로 중단 후 재실행. §7-7 |
