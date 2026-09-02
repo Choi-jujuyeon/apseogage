@@ -114,6 +114,13 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       # 기본 1GB 는 MVP 에 과하다
       KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+      # 이 줄이 없으면 아래 kafka-data 볼륨은 마운트만 되고 아무도 쓰지 않는다.
+      # apache/kafka 의 기본 log.dirs 는 /tmp/kafka-logs 이고 그건 컨테이너 쓰기 레이어라,
+      # `docker compose down` 으로 컨테이너가 지워질 때 토픽이 통째로 사라진다 (2026-09-02 실측).
+      #
+      # 경로를 바꾸면 CLUSTER_ID 로 새로 포맷된다. 볼륨이 한번 포맷된 뒤에
+      # CLUSTER_ID 를 바꾸면 브로커가 cluster id mismatch 로 기동에 실패한다 — 바꾸지 않는다.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
     ports:
       - "${KAFKA_PORT:-9092}:29092"         # 호스트 9092 → 컨테이너 PLAINTEXT_HOST
     volumes:
@@ -190,7 +197,9 @@ services:
       # 서비스는 자기 계정 비밀번호 하나만 받는다 (CLAUDE.md 9).
       EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
-      - "8080:8080"
+      # 호스트 포트만 .env 로 바꾼다. 컨테이너 내부 포트(뒤쪽)는 고정이다 —
+      # Nginx 가 edge-api:8080 으로 프록시하고 healthcheck 도 그 값을 쓴다.
+      - "${EDGE_PORT:-8080}:8080"
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -216,7 +225,7 @@ services:
       <<: *jvm-env
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
-      - "8081:8081"
+      - "${FINANCIAL_PORT:-8081}:8081"
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -242,7 +251,7 @@ services:
       <<: *jvm-env
       SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
-      - "8082:8082"
+      - "${SCENARIO_PORT:-8082}:8082"
     depends_on:
       postgres: {condition: service_healthy}
       # Scenario 는 단기 Job 상태를 Redis 에 둔다 (redis-cache SKILL 허용 용도 "공통").
@@ -271,7 +280,7 @@ services:
       <<: *jvm-env
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
-      - "8083:8083"
+      - "${NOTIFICATION_PORT:-8083}:8083"
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -296,7 +305,7 @@ services:
     environment:
       TZ: Asia/Seoul
     ports:
-      - "8000:8000"
+      - "${AI_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
