@@ -1,4 +1,7 @@
 // 공통 설정은 루트 build.gradle 의 subprojects 블록에 있다.
 // 이 파일에는 이 모듈만의 의존성을 둔다.
 dependencies {
+	// API 문서. dev/local 에서만 노출하고 운영에서는 application-prod.yml 로 끈다.
+	// 2.x 는 Spring Boot 3 용이라 사용 금지. 3.0.3 이 Boot 4.0.x 대응 버전이다.
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3'
 }

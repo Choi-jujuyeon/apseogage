@@ -51,7 +51,34 @@ NOTIFICATION_DB_PASSWORD=localdev_notification
 > 값이 비어 있으면 `docker compose` 가 컨테이너를 띄우기 **전에** 거부한다 —
 > 빈 값으로 넘어가면 나중에 `password authentication failed` 라는 엉뚱한 에러로 나타나기 때문이다.
 
-### 2. 인프라 기동
+### 2. 한 번에 띄우기
+
+아래 3·4·5 단계(인프라 → 토픽 → 앱)를 한 명령으로 묶어 뒀다.
+
+```powershell
+.\scripts\dev.ps1          # Windows
+```
+```bash
+bash scripts/dev.sh        # Mac / Linux
+```
+
+인프라를 띄우고, healthy 를 기다리고, Kafka 토픽을 만들고, 백엔드 4개 · AI · 프론트를
+백그라운드로 실행한 뒤 헬스까지 확인한다. 로그는 `logs/` 에 서비스별로 쌓인다.
+
+| | |
+|---|---|
+| `dev.ps1 up -InfraOnly` | 인프라만. 앱은 IDE 에서 띄울 때 |
+| `dev.ps1 up -Services edge-api,web` | 담당 서비스만 (JVM 4개는 무겁다) |
+| `dev.ps1 status` | 컨테이너 · 포트 점유 확인 |
+| `dev.ps1 down` | 앱 종료 + 컨테이너 중지 (데이터 유지) |
+| `dev.ps1 down -Clean` | 볼륨까지 삭제. 다음 `up` 이 스키마·토픽을 다시 만든다 |
+
+Mac/Linux 는 `--infra-only` · `--services edge-api,web` · `--clean` 으로 같다.
+
+**아래 3~5 단계는 이 스크립트가 무엇을 하는지에 대한 설명이다.** 스크립트가 실패하면
+어느 단계에서 막혔는지 아래를 보고 손으로 확인한다.
+
+### 3. 인프라 기동
 
 ```bash
 docker compose -f docker-compose.local.yml up -d
@@ -63,7 +90,7 @@ PostgreSQL · Redis · Kafka · MinIO 4개가 뜬다 (~1.4GB). 앱은 뜨지 않
 docker compose -f docker-compose.local.yml ps    # 4개 모두 healthy 확인
 ```
 
-### 3. Kafka 토픽 생성
+### 4. Kafka 토픽 생성
 
 **자동으로 만들어지지 않는다.** `auto.create.topics.enable=false` 이기 때문이다 —
 오타 난 토픽이 조용히 생기면 Producer 는 성공하고 Consumer 는 영원히 기다린다.
@@ -81,7 +108,7 @@ docker exec apseogage-kafka bash /tmp/create-topics.sh
 
 멱등하다. 여러 번 돌려도 된다.
 
-### 4. 앱 실행
+### 5. 앱 실행
 
 **인프라만 Docker, 앱은 IDE 에서 띄운다.** 코드 고칠 때마다 이미지를 다시 빌드하지 않기 위해서다.
 
@@ -98,15 +125,27 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 
 첫 실행 시 **Flyway 가 자기 스키마에 테이블을 만든다.** 로그에 `Successfully applied` 가 보이면 된다.
 
-| 서비스 | 포트 | 스키마 |
-|---|---|---|
-| edge-api | 8080 | `core` |
-| financial-service | 8081 | `financial` |
-| scenario-service | 8082 | `simulation` |
-| notification-service | 8083 | `notification` |
-| ai-service | 8000 | (DB 없음) |
+| 서비스 | 포트 | 스키마 | API 문서 |
+|---|---|---|---|
+| edge-api | 8080 | `core` | `/swagger-ui.html` — `/api/**` |
+| financial-service | 8081 | `financial` | `/swagger-ui.html` — `/internal/**` |
+| scenario-service | 8082 | `simulation` | `/swagger-ui.html` — `/internal/**` |
+| notification-service | 8083 | `notification` | `/swagger-ui.html` — `/internal/**` |
+| ai-service | 8000 | (DB 없음) | `/docs` (FastAPI) |
 
-### 5. 확인
+**edge-api 는 `/api/**` 만, 나머지는 `/internal/**` 만 명세에 담는다.**
+`/api/**` 는 프론트와의 계약이고 `frontend/src/api/schema.d.ts` 가 그 명세에서 생성되므로
+내부 경로가 섞이면 안 된다. 나머지 3개는 외부 진입점이 아니라 가진 API 가 `/internal/**` 뿐이다.
+운영 프로파일에서는 4개 모두 꺼진다 (`application-prod.yml`).
+
+> **Jenkins 를 ssh 터널(`-L 8080:...`)로 열어두고 개발한다면 8080 이 겹친다.**
+> `.env` 에서 `EDGE_PORT` 를 비어 있는 포트(예: `8090`)로 바꾸고
+> `VITE_DEV_API_PROXY_TARGET` 도 같은 포트로 함께 바꾼다. `.env` 는 커밋되지 않으므로 나만 바뀐다.
+> `docker-compose.local.yml` 의 호스트 포트도 이 값을 따르고, 컨테이너 내부 포트와
+> Nginx 의 `edge-api:8080` 은 그대로다.
+> 다만 `npm run api:types` 는 `localhost:8080` 이 박혀 있어 포트를 바꿨다면 직접 지정해야 한다.
+
+### 6. 확인
 
 ```bash
 ./gradlew test                          # 백엔드 120개
@@ -199,10 +238,12 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 
 지금은 아직 초기라 스키마를 고쳐도 된다. 고쳤으면 **팀 전체에 알리고** 각자 아래를 실행한다.
 
-```bash
-docker compose -f docker-compose.local.yml down -v
-docker compose -f docker-compose.local.yml up -d
+```powershell
+.\scripts\dev.ps1 down -Clean    # Mac/Linux: bash scripts/dev.sh down --clean
+.\scripts\dev.ps1 up
 ```
+
+`-Clean` 은 볼륨을 지우므로 Kafka 토픽도 같이 사라진다. 이어지는 `up` 이 다시 만든다.
 
 운영에 배포한 뒤부터는 `V4`, `V5` 로 쌓는다.
 
@@ -217,5 +258,7 @@ docker compose -f docker-compose.local.yml up -d
 | `Migration checksum mismatch` | 적용된 마이그레이션 파일을 고쳤다. `down -v` 하거나 새 버전으로 만든다 |
 | `\r: command not found` (컨테이너 안) | `.sh` 가 CRLF 로 체크아웃됐다. `.gitattributes` 가 막지만, 이미 받았다면 다시 clone |
 | Consumer 가 아무것도 못 받음 | 토픽을 안 만들었다. `create-topics.sh` 실행 |
+| `down` 만 했는데 토픽이 매번 새로 생김 (`+`) | Kafka 가 볼륨이 아닌 곳에 쓰고 있다. compose 의 `KAFKA_LOG_DIRS` 를 확인 |
+| `이미 사용 중인 포트가 있습니다` | 앱이 이미 떠 있으면 `dev.ps1 down`. 다른 프로그램(ssh 터널 등)이면 `dev.ps1 status` 로 확인 |
 | 테스트에서 Docker 를 못 찾음 | Docker Desktop 이 꺼져 있거나, `~/.testcontainers.properties` 에 옛 설정이 남아 있다 |
 | `git status` 에 파일이 삭제로 표시됨 | 경로가 너무 길다. 짧은 경로에 다시 clone |
