@@ -1,0 +1,43 @@
+# NFR — 비기능 요구사항
+
+> ID 접두사: `NFR` · 요구사항 수: 35 · 기준 버전: v1.4
+
+이 문서는 성능·보안·정합성·안정성·운영 품질 등 시스템이 만족해야 하는 비기능 요구사항의 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
+
+| ID | 구분 | 요구사항 | 검증 기준 | 우선순위 |
+| --- | --- | --- | --- | --- |
+| NFR-001 | 정확성 | 동일 엔진 버전과 동일 입력은 동일 결과를 반환해야 한다. | 반복 결과 원 단위 동일 | Highest |
+| NFR-002 | 정확성 | 골든 데이터의 결과는 수작업 정답과 일치해야 한다. | 자동 테스트 통과 | Highest |
+| NFR-003 | 멱등성 | 외부 거래·파일 행·Job 요청이 중복 반영되지 않아야 한다. | 동일 요청 2회 후 합계·결과 불변 | Highest |
+| NFR-004 | 추적성 | Simulation은 Twin·입력·가정·엔진 버전을 추적해야 한다. | 결과 상세 조회 가능 | Highest |
+| NFR-005 | AI 신뢰성 | AI 설명의 금융 숫자는 Engine 결과와 일치해야 한다. | 응답 교차검증 통과 | Highest |
+| NFR-006 | 보안 | 계좌번호·개인정보를 화면·로그에서 마스킹해야 한다. | 로그·화면 점검 | Highest |
+| NFR-007 | 보안 | 타 사업장 데이터 접근을 차단해야 한다. | 권한 우회 테스트 차단 | Highest |
+| NFR-008 | 보안 | 외부 계정 비밀번호·API Key 원문을 저장하지 않고, 영속 연결정보와 Refresh Token은 암호화 저장하며 모든 Token 원문을 로그에 남기지 않아야 한다. | 저장소·로그·암호화 설정 점검 | Highest |
+| NFR-009 | 네트워크 | Public Endpoint는 Edge/API Server로 제한해야 한다. | 내부 서비스 직접 접근 차단 | Highest |
+| NFR-010 | 네트워크 | 금융·Simulation·AI·Notification 서비스는 Private 영역에 배치해야 한다. | 네트워크 정책 확인 | Highest |
+| NFR-011 | 인증 | Auth/Identity Service가 인증·계정 연결을 처리하고 API Server가 서비스 Token과 권한을 검증해 내부 요청에 사용자·사업장 문맥을 전달해야 한다. | 위변조 요청과 타 사용자 Identity 연결 차단 | Highest |
+| NFR-012 | 성능 | 일반 조회 API는 P95 2초 이내를 목표로 한다. | 대표 부하 테스트 | Highest |
+| NFR-013 | 성능 | 1,000개 이하 후보 Simulation은 10초 이내 완료를 목표로 한다. | 시연 환경 측정 | Highest |
+| NFR-014 | 성능 | 10,000행 이하 Import는 30초 이내 완료를 목표로 한다. | 대표 파일 측정 | Highest |
+| NFR-015 | 가용성 | 일부 외부 소스 실패가 전체 조회 실패로 이어지지 않아야 한다. | 장애 주입 후 기존 데이터 조회 | Highest |
+| NFR-016 | 복구성 | 실패 시 마지막 성공 시각과 재시도 수단을 제공해야 한다. | 오류 화면에서 확인·재시도 | Highest |
+| NFR-017 | 메시징 | Kafka Producer와 Consumer 책임을 분리해야 한다. | Topic별 생산·소비 주체 문서화 | Highest |
+| NFR-018 | 메시징 | Kafka 메시지는 Consumer Service를 거쳐 DB에 반영해야 한다. | Kafka와 DB 직접 연결 없음 | Highest |
+| NFR-019 | 캐시 | Redis는 Session·인가 결과·외부 API Access Token·멱등성·단기 Job 상태·알림 Dedup/Cooldown 용도로 제한해야 한다. | PostgreSQL·암호화 영속정보와 Cache 역할 구분 | Highest |
+| NFR-020 | 저장소 | PostgreSQL을 사용자·업무·Snapshot·결과의 System of Record로 사용해야 한다. | 영속 데이터 복구 가능 | Highest |
+| NFR-021 | 사용성 | 데이터 연결 후 `카드 선택 → 기간 설정 → 운영 유형 선택 → 카드 배치 → 결과`의 5개 주요 단계로 핵심 시뮬레이션을 완료해야 한다. | 단계 표시·뒤로 가기·입력 보존을 포함한 사용성 테스트 | Highest |
+| NFR-022 | 반응형 | 데스크톱·모바일에서 핵심 정보를 확인해야 한다. | 대표 해상도 검증 | Highest |
+| NFR-023 | 접근성 | 색상만으로 안전·위험을 구분하지 않아야 한다. | 텍스트·아이콘 병행 | Highest |
+| NFR-024 | 관측성 | Sync·Import·Simulation·AI 영향 요약·결과 설명의 성공·실패를 추적해야 한다. | requestId로 로그 연결 | Highest |
+| NFR-025 | 유지보수성 | 수집·Simulation·Optimization·AI 설명 모듈을 분리해야 한다. | 인터페이스·계약 테스트 존재 | Highest |
+| NFR-026 | 테스트 | 핵심 계산·제약·카드 입력 검증·AI 설명 근거에 자동 테스트가 있어야 한다. | CI 통과 | Highest |
+| NFR-027 | 개인정보 | 업로드 원본은 Private 저장소와 최소 권한을 사용해야 한다. | 접근 정책 점검 | Highest |
+| NFR-028 | 배포 | 개발·시연 환경의 설정과 시크릿을 분리해야 한다. | 환경별 기동 재현 | Highest |
+| NFR-029 | 복구 | PostgreSQL과 업로드 파일의 백업·복구 절차를 제공해야 한다. | 복원 리허설 성공 | Highest |
+| NFR-030 | 운영 모니터링 | 운영자용 고급 모니터링 Dashboard와 분산 추적은 Highest 완료 후 적용할 수 있다. | 사용자 Financial Twin Dashboard와 구분하고 기본 로그·헬스체크를 먼저 확보 | Medium |
+| NFR-031 | Token Cache | 외부 API Access Token은 제공자 만료 시각을 넘지 않는 TTL로 Redis에 저장하고 로그아웃·연결 해제·폐기 시 삭제해야 한다. | 만료·해제 후 Cache Token 재사용 차단 | Highest |
+| NFR-032 | 개인정보 | CI는 계정 연결 비교에 필요한 보호된 값으로만 저장하고 화면·로그·일반 API 응답에 노출하지 않아야 한다. | 암호화 또는 Keyed Hash 적용과 노출 테스트 | Highest |
+| NFR-033 | 사용성 | 사용자 화면 이동은 현재 맥락의 CTA와 연결 버튼으로 제공하고 프로토타입용 전체 화면 이동 바는 배포 화면에 노출하지 않아야 한다. | 주요 사용자 흐름별 이전·다음·상세 이동 경로 검증 | Highest |
+| NFR-034 | AI 개인정보 | AI Tool은 질문에 필요한 마스킹·집계 데이터만 전달하고 원문 계좌번호·인증정보·개인식별정보를 전달하지 않아야 한다. | Prompt·Tool Payload·로그 민감정보 점검 | Highest |
+| NFR-035 | 용어 일관성 | `현재 잔액`, `지금 사용 가능한 현금`, `순현금흐름`, `기본 예상`, `최소 유지 잔액`을 서로 다른 개념으로 표시해야 한다. | 화면·API·도움말 용어 검수 | Highest |
