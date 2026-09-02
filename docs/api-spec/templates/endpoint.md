@@ -1,5 +1,7 @@
 # {API_ID} — {API 이름}
 
+적용되지 않는 Headers, Parameters, Body 항목은 placeholder 행을 남기지 말고 `없음`이라고 명시한다.
+
 ## 기본 정보
 
 | 항목 | 값 |

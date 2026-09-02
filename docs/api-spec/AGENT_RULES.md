@@ -7,7 +7,8 @@
 1. `docs/api-spec/README.md`를 읽는다.
 2. `docs/api-spec/common.md`를 읽는다.
 3. 작업 대상 API가 있는 `docs/api-spec/endpoints/*.md` 파일을 읽는다.
-4. `DRAFT`, `작성 필요`, `—`, placeholder는 확정 계약으로 간주하지 않는다.
+4. 필수 항목이 모두 작성된 `READY` API만 신규 구현 계약으로 사용한다.
+5. `DRAFT`, `REVIEW`, `DEPRECATED`, `작성 필요`, `—`, placeholder는 신규 구현 계약으로 사용하지 않는다.
 
 ## 구현과 수정
 
@@ -25,4 +26,4 @@
 3. 변경된 계약의 소비자와 호환성 영향을 보고한다.
 4. 명세를 수정하지 않았다면 수정이 불필요한 이유를 결과에 적는다.
 
-Git의 `docs/api-spec/`가 기준 원본이며 외부 문서에서 자동으로 덮어쓰지 않는다.
+Git의 `docs/api-spec/`가 기준 원본이며 외부 문서에서 자동으로 덮어쓰지 않는다. 기준 원본이라는 표현은 모든 초안이 승인됐다는 뜻이 아니다.

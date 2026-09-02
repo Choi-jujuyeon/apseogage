@@ -13,6 +13,7 @@ API 작업을 시작하기 전에 각 팀원이 자신의 에이전트에게 아
 4. 이번 작업과 관련된 docs/api-spec/endpoints/*.md
 
 Git의 docs/api-spec/가 API 계약의 기준 원본이야.
+필수 항목이 모두 작성된 READY API만 신규 구현 계약으로 사용하고, DRAFT·REVIEW·DEPRECATED 또는 placeholder가 남은 항목은 구현 기준으로 사용하지 마.
 명세에 없는 필드를 임의로 만들지 말고, 코드와 명세가 충돌하면 구현 전에 충돌 내용을 알려줘.
 API 계약을 변경하는 작업이라면 코드와 관련 Markdown을 함께 수정하고, 완료 전에 요청·응답·오류 예시가 실제 코드와 일치하는지 확인해줘.
 ```
@@ -32,7 +33,7 @@ Before any API-related task, read:
 3. `docs/api-spec/common.md`
 4. The relevant file under `docs/api-spec/endpoints/`
 
-Treat `docs/api-spec/` as the source of truth. Do not invent undocumented fields. Report code/spec conflicts before implementation, and update the relevant Markdown whenever an approved API contract changes.
+Treat `docs/api-spec/` as the source of truth, but use only fully populated `READY` APIs as contracts for new implementation. `DRAFT`, `REVIEW`, `DEPRECATED`, and placeholder values are not approved contracts for new work. Do not invent undocumented fields. Report code/spec conflicts before implementation, and update the relevant Markdown whenever an approved API contract changes.
 ```
 
 - Codex 사용자는 위 블록을 로컬 `AGENTS.md`에 추가한다.

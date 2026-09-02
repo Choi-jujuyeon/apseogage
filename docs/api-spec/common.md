@@ -92,13 +92,13 @@
 
 ```json
 {
-  "code": "{ERROR_CODE}",
-  "message": "{human-readable message}",
-  "details": {}
+  "{error_code_field}": "{error_code_value}",
+  "{message_field}": "{message_value}",
+  "{details_field}": {}
 }
 ```
 
-위 구조는 초안이며, 실제 공통 오류 계약이 합의되기 전에는 구현 기준으로 사용하지 않는다.
+위 필드명과 값은 모두 placeholder다. 실제 공통 오류 envelope이 합의되기 전에는 구현 기준으로 사용하지 않는다.
 
 | HTTP 상태 | 사용 조건 | 공통 오류 코드 |
 | ---: | --- | --- |
