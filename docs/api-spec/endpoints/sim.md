@@ -1,17 +1,801 @@
-# Simulation API
+# 시뮬레이션 API
 
-> ID 접두사: `SIM` · 계획 수: 5
+> ID 접두사: `SIM` · 등록 5건 · 기준 버전: v1.5
 
-Simulation 실행, 결과 저장·조회와 Stress Test 계약을 관리한다.
+시뮬레이션 실행과 결과 조회 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `SIM-01` | 작성 필요 | — | — | `DRAFT` |
-| `SIM-02` | 작성 필요 | — | — | `DRAFT` |
-| `SIM-03` | 작성 필요 | — | — | `DRAFT` |
-| `SIM-04` | 작성 필요 | — | — | `DRAFT` |
-| `SIM-05` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `SIM-01` | 시뮬레이션 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/simulations` | `REVIEW` | 최태선 |
+| `SIM-02` | 시뮬레이션 결과 리포트 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}` | `REVIEW` | 최태선 |
+| `SIM-03` | 일별 상세 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/daily` | `REVIEW` | 최태선 |
+| `SIM-04` | 한계 역산 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/limit-analysis` | `DEPRECATED` | 최태선 |
+| `SIM-05` | 한계 역산 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/limit-analyses/{limitAnalysisId}` | `DEPRECATED` | 최태선 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [SIM-01] 시뮬레이션 실행
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-SIM-001 ~ 003, FR-JOB-001, NFR-013, FR-SIM-002, FR-SIM-014, FR-SIM-015 |
+| 관련 이벤트 | 접수 시 `SIMULATION_JOB_REQUESTED` 발행 |
+
+Twin 버전 · 기준 시점 · 카드 · 가정 · 제약조건을 입력으로 최종 시뮬레이션을 실행합니다. Edge API가 검증 후 Kafka에 등록하고 즉시 202를 반환합니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/simulations
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 기본값 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| twinVersion | 기준 Twin 버전 | number | 최신 확정 | X | 18 |
+| horizonMonths | 시뮬레이션 기간(월). 1~12 | number | 12 | X | 12 |
+| includeCardIds | 계산 대상 카드. 미지정 시 활성 카드 전체 | Array | 전체 | X | `["card_01JJ5"]` |
+
+```json
+{ "twinVersion": 18, "horizonMonths": 12 }
+```
+
+---
+
+### 2. Response — 202 Accepted
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| jobId | Job ID | String | O | `job_01JM1` |
+| type | 작업 유형. `SIMULATION` | String(ENUM) | O | `SIMULATION` |
+| status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+| scenarioVersion | 계산 대상 시나리오 버전 | number | O | 7 |
+| twinVersion | 기준 Twin 버전 | number | O | 18 |
+| acceptedAt | 접수 시각 | String | O | `2026-09-05T11:50:00+09:00` |
+
+```json
+{
+  "jobId": "job_01JM1",
+  "type": "SIMULATION",
+  "status": "QUEUED",
+  "scenarioVersion": 7,
+  "twinVersion": 18,
+  "acceptedAt": "2026-09-05T11:50:00+09:00"
+}
+```
+
+---
+
+### 3. Response — 200 OK (중복 요청)
+
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+
+Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+---
+
+### 4. Status
+
+| status | response content |
+| --- | --- |
+| 202 | 접수 성공 · `Location` 헤더 포함 |
+| 200 | 동일 `Idempotency-Key` 재요청 → 기존 Job 반환 |
+| 409 | `TWIN_NOT_READY` · Twin 미생성·생성 중 |
+| 409 | `SIMULATION_ALREADY_RUNNING` · 동일 시나리오 실행 중 |
+| 422 | `INCOMPLETE_CARD_EXISTS` · `details`에 `cardId`와 누락 필드 |
+| 422 | `NO_ACTIVE_CARD` · 활성 카드 0개 |
+| 429 | `RATE_LIMITED` · 사업장당 10 req/min 초과 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 409,
+  "code": "TWIN_NOT_READY",
+  "message": "Twin 미생성·생성 중",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 5. 이후 흐름
+
+```
+POST /stores/{storeId}/scenarios/{scenarioId}/simulations
+→ 202 { jobId }
+   Location: .../jobs/{jobId}
+
+GET .../jobs/{jobId}
+→ 200 { status: "RUNNING", progress }
+← 2초 간격
+
+GET .../jobs/{jobId}
+→ 200 { status: "SUCCEEDED", resultRef }
+
+GET /jobs/{jobId}
+→ [JOB-01] Job 상태 조회
+
+GET /stores/{storeId}/simulation-results/{resultId}
+→ [SIM-02] 시뮬레이션 결과 조회
+```
+
+Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+
+---
+
+### 6. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 7. 검증 항목
+
+- [ ]  접수 성공 · `Location` 헤더 포함 → `202`
+- [ ]  동일 `Idempotency-Key` 재요청 → 기존 Job 반환 → `200`
+- [ ]  Twin 미생성·생성 중 → `409` `TWIN_NOT_READY`
+- [ ]  동일 시나리오 실행 중 → `409` `SIMULATION_ALREADY_RUNNING`
+- [ ]  `details`에 `cardId`와 누락 필드 → `422` `INCOMPLETE_CARD_EXISTS`
+- [ ]  활성 카드 0개 → `422` `NO_ACTIVE_CARD`
+- [ ]  사업장당 10 req/min 초과 → `429` `RATE_LIMITED`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+## [SIM-02] 시뮬레이션 결과 리포트 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 최태선 |
+| 담당 서비스 | Scenario/Simulation |
+| 요구사항 | FR-SIM-011, FR-SIM-012, FR-SIM-018, FR-SIM-022, FR-SIM-023 · FR-RES-001, FR-RES-002, FR-RES-018, FR-RES-019 |
+| 인증 | Bearer Access Token |
+
+WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 계산 데이터를 반환한다. LLM 설명이 없어도 화면을 구성할 수 있어야 한다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}`
+
+
+
+요청 본문 없음.
+
+
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| resultId/runType | 결과 ID와 FINAL/REEVALUATED | string/enum |
+| basis | 기준월·Twin·Scenario·Engine 버전 | object |
+| verdict | 안전·주의·위험 판정과 근거 | object |
+| summary | 최저 잔액·시점·종료 잔액·Cash Gap·유보금 위반 | object |
+| historicalActualMonthly | 직전 12개월 실제 월별 유입·유출·순현금흐름 | array |
+| scenarioMonthly | 향후 12개월 계획 결과 | array |
+| baselineMonthly | 동일 축 기본 예상 | array |
+| profileEvaluation | 운영 유형 적합성·위반 월 | object |
+| causeContributions | 카드·요인별 영향 | array |
+| improvementSuggestions | Engine 재실행 기반 개선안 | array |
+| dataBasis | 출처·수집 기간·신뢰 수준·한계 | object |
+
+```json
+{
+  "resultId": "res_01",
+  "runType": "FINAL",
+  "basis": {
+    "baseMonth": "2026-09",
+    "twinVersion": 14,
+    "scenarioVersion": 5,
+    "engineVersion": "1.3.0"
+  },
+  "verdict": {
+    "level": "WARNING",
+    "reason": "최소 유지 잔액을 1개월 위반"
+  },
+  "summary": {
+    "minimumBalance": 4200000,
+    "minimumBalanceMonth": "2027-01",
+    "endingBalance": 7600000,
+    "firstCashGapAt": null,
+    "reserveBreachMonthCount": 1
+  },
+  "historicalActualMonthly": [
+    {
+      "month": "2025-10",
+      "cashIn": 21000000,
+      "cashOut": 18500000,
+      "netCashFlow": 2500000
+    }
+  ],
+  "scenarioMonthly": [
+    {
+      "month": "2026-10",
+      "cashIn": 23000000,
+      "cashOut": 20500000,
+      "netCashFlow": 2500000,
+      "endingBalance": 8100000
+    }
+  ],
+  "baselineMonthly": [
+    {
+      "month": "2026-10",
+      "netCashFlow": 3000000,
+      "endingBalance": 8600000
+    }
+  ],
+  "profileEvaluation": {
+    "profileType": "BALANCED",
+    "reserveFloor": 5000000,
+    "fit": false
+  },
+  "causeContributions": [
+    {
+      "cardId": "card_01",
+      "label": "광고",
+      "amount": -700000
+    }
+  ],
+  "improvementSuggestions": [
+    {
+      "suggestionId": "sug_01",
+      "change": "광고 실행을 12월로 이동",
+      "candidateResultId": "res_candidate",
+      "minimumBalance": 5100000,
+      "minimumBalanceDelta": 900000
+    }
+  ],
+  "dataBasis": {
+    "actualRange": {
+      "from": "2025-09-01",
+      "to": "2026-08-31"
+    },
+    "confidence": "MEDIUM",
+    "limitations": [
+      "실제 데이터 11개월"
+    ]
+  }
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 409 | RESULT_NOT_READY | Simulation Job 미완료 |
+| 410 | RESULT_EXPIRED | 임시 Preview 결과 만료 |
+
+### 4. 프런트 처리
+
+- 전년도 실제와 계획을 같은 12개 월 위치에 나란히 비교하되 실제·예측 색과 라벨을 명확히 구분한다.
+- 개선안 선택 시 candidateResultId의 계산 근거를 보여주고 즉시 원본 계획을 덮어쓰지 않는다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- summary·월별 배열·기여도·개선안 숫자는 동일 엔진 버전의 저장 결과만 반환한다.
+- historicalActualMonthly는 관측값이며 baselineMonthly와 혼합하지 않는다.
+
+### 6. 검증 항목
+
+- [ ] 월별 배열에서 재계산한 최저 잔액과 summary가 일치한다.
+- [ ] AI 설명을 제거해도 모든 필수 결과가 남는다.
+
+
+---
+
+> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+
+## [SIM-03] 일별 상세 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-SIM-003, FR-SIM-004, SCR-12 |
+| 관련 이벤트 | 없음 |
+
+날짜별 시작 잔액 · 수입 · 지출 · 종료 잔액과 해당 일의 이벤트 목록을 반환합니다. 30일 구간만 일 단위로 제공합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/daily
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `resultId` | 시뮬레이션 결과 ID | String | O | `res_01JG8M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Query Parameter
+
+`/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/simulation-results/res_01JG8/daily?from=2026-09-05&to=2026-10-04`
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| from / to | 조회 기간 (기준일부터 30일 이내) | String | X | `2026-09-05` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| resultId | 결과 ID | String | O | `res_01JG8` |
+| granularity | 집계 단위. `DAILY` | String(ENUM) | O | `DAILY` |
+| days | 일별 목록 | Array | O | `[{}]` |
+| days[].date | 날짜 | String | O | `2026-09-25` |
+| days[].startingBalance | 시작 잔액(원) | number | O | 8210000 |
+| days[].cashIn | 유입(원) | number | O | 1467000 |
+| days[].cashOut | 유출(원) | number | O | 5820000 |
+| days[].endingBalance | 종료 잔액(원) | number | O | 3857000 |
+| days[].confidence | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
+| days[].events | 해당 일 이벤트 목록 | Array | O | `[{}]` |
+| days[].events[].label | 이벤트 명칭 | String | O | `직원 급여` |
+| days[].events[].direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
+| days[].events[].amount | 금액(원) | number | O | 5820000 |
+| days[].events[].status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | O | `EXPECTED` |
+| days[].events[].sourceType | 출처. DataSourceType \| `USER_INPUT` | String(ENUM) | O | `BANK_ACCOUNT` |
+
+```json
+{
+  "resultId": "res_01JG8",
+  "granularity": "DAILY",
+  "days": [
+    {
+      "date": "2026-09-25",
+      "startingBalance": 8210000,
+      "cashIn": 1467000,
+      "cashOut": 5820000,
+      "endingBalance": 3857000,
+      "confidence": "HIGH",
+      "events": [
+        { "eventId": "cfe_01JC5", "label": "직원 급여", "direction": "OUT", "amount": 5820000, "status": "EXPECTED", "sourceType": "BANK_ACCOUNT" },
+        { "eventId": "cfe_01JC6", "label": "카드 정산", "direction": "IN", "amount": 1467000, "status": "EXPECTED", "sourceType": "CARD_SETTLEMENT" }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 400 | `INVALID_DATE_RANGE` · 30일 구간을 벗어난 일 단위 요청 |
+| 404 | `RESULT_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "INVALID_DATE_RANGE",
+  "message": "조회 기간을 확인해 주세요.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/simulation-results/{resultId}/daily
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  30일 구간을 벗어난 일 단위 요청 → `400` `INVALID_DATE_RANGE`
+- [ ]  계산 결과를 찾을 수 없습니다. → `404` `RESULT_NOT_FOUND`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 최태선
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [SIM-04] 한계 역산 실행
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-SIM-013 |
+| 관련 이벤트 | 없음 |
+
+선택한 변수 하나의 최대·최소 한계를 역산합니다. 예: 감당 가능한 최대 장비 금액, 필요한 최소 연기 기간.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/limit-analysis
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `scenarioId` | 시나리오 ID | String | O | `scn_01JG2M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| variable.cardId | 대상 카드 | String | △ (카드 변수일 때 O) | `card_01JJ6` |
+| variable.field | 역산할 필드. `amount` \| `startAt` \| `paymentTerms.months` \| `revenueChangeRate` | String | O | `amount` |
+| objective | 만족시킬 목표. `NO_CASH_GAP` \| `KEEP_MINIMUM_RESERVE` | String(ENUM) | O | `NO_CASH_GAP` |
+| direction | 역산 방향. `MAX` \| `MIN` | String(ENUM) | O | `MAX` |
+
+```json
+{
+  "variable": { "cardId": "card_01JJ6", "field": "amount" },
+  "objective": "NO_CASH_GAP",
+  "direction": "MAX"
+}
+```
+
+---
+
+### 2. Response — 202 Accepted
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| jobId | Job ID | String | O | `job_01JN0` |
+| type | 작업 유형. `LIMIT_ANALYSIS` | String(ENUM) | O | `LIMIT_ANALYSIS` |
+| status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+
+```json
+{
+  "jobId": "job_01JN0",
+  "type": "LIMIT_ANALYSIS",
+  "status": "QUEUED"
+}
+```
+
+---
+
+### 3. Response — 200 OK (중복 요청)
+
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+
+Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+---
+
+### 4. Status
+
+| status | response content |
+| --- | --- |
+| 202 | 접수 성공 |
+| 404 | `SCENARIO_NOT_FOUND` |
+| 422 | `UNSUPPORTED_VARIABLE` · 역산 미지원 필드 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "SCENARIO_NOT_FOUND",
+  "message": "시나리오를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 5. 이후 흐름
+
+```
+POST /stores/{storeId}/scenarios/{scenarioId}/limit-analysis
+→ 202 { jobId }
+   Location: .../jobs/{jobId}
+
+GET .../jobs/{jobId}
+→ 200 { status: "RUNNING", progress }
+← 2초 간격
+
+GET .../jobs/{jobId}
+→ 200 { status: "SUCCEEDED", resultRef }
+
+GET /stores/{storeId}/limit-analyses/{limitAnalysisId}
+→ [SIM-05] 한계 역산 결과 조회
+```
+
+Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+
+---
+
+### 6. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 7. 검증 항목
+
+- [ ]  접수 성공 → `202`
+- [ ]  시나리오를 찾을 수 없습니다. → `404` `SCENARIO_NOT_FOUND`
+- [ ]  역산 미지원 필드 → `422` `UNSUPPORTED_VARIABLE`
+- [ ]  `Location` 헤더가 있는가
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 최태선
+> v1.5에서는 자연어 카드 구조화 또는 역산 흐름을 구현하지 않는다. 신규 호출을 금지하고 카드 직접 입력 또는 Engine 기반 개선안 탐색을 사용한다.
+
+## [SIM-05] 한계 역산 결과 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Scenario |
+| 소유 스키마 | `simulation` |
+| 요구사항 | FR-SIM-013 |
+| 관련 이벤트 | 없음 |
+
+역산 결과를 조회합니다. Job 완료 응답의 `resultRef.id`를 사용합니다. 어떤 값으로도 목표를 만족할 수 없으면 오류가 아니라 `feasible: false`로 반환합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/limit-analyses/{limitAnalysisId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `limitAnalysisId` | 한계 역산 결과 ID | String | O | `lim_01JN1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| limitAnalysisId | 역산 결과 ID | String | O | `lim_01JN1` |
+| variable.cardId | 대상 카드 | String | X | `card_01JJ6` |
+| variable.field | 역산 필드 | String | O | `amount` |
+| variable.label | 화면 표시명 | String | O | `커피머신 구매 금액` |
+| objective | 만족시킬 목표. `NO_CASH_GAP` \| `KEEP_MINIMUM_RESERVE` | String(ENUM) | O | `NO_CASH_GAP` |
+| limitValue | 한계값 | number | X | 8600000 |
+| unit | 단위. `KRW` \| `DAYS` \| `MONTHS` \| `RATE` | String(ENUM) | O | `KRW` |
+| currentValue | 현재 설정값 | number | O | 12000000 |
+| feasible | 목표 달성 가능 여부 | boolean | O | true |
+| message | 사용자 안내 문구 | String | O | `Cash Gap 없이 감당 가능한 최대 금액은 8,600,000원입니다.` |
+| engineVersion | 엔진 버전 | String | O | `sim-1.2.0` |
+| evaluatedCandidates | 평가한 후보 수 | number | O | 24 |
+
+```json
+{
+  "limitAnalysisId": "lim_01JN1",
+  "variable": { "cardId": "card_01JJ6", "field": "amount", "label": "커피머신 구매 금액" },
+  "objective": "NO_CASH_GAP",
+  "limitValue": 8600000,
+  "unit": "KRW",
+  "currentValue": 12000000,
+  "feasible": true,
+  "message": "현재 계획에서 Cash Gap 없이 감당 가능한 최대 장비 금액은 8,600,000원입니다.",
+  "engineVersion": "sim-1.2.0",
+  "evaluatedCandidates": 24
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 (`feasible: false` 포함) |
+| 404 | `LIMIT_ANALYSIS_NOT_FOUND` |
+| 409 | `LIMIT_ANALYSIS_NOT_FINISHED` · Job 진행 중 (`Retry-After` 포함) |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "LIMIT_ANALYSIS_NOT_FOUND",
+  "message": "계산 결과를 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/limit-analyses/{limitAnalysisId}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 (`feasible: false` 포함) → `200`
+- [ ]  계산 결과를 찾을 수 없습니다. → `404` `LIMIT_ANALYSIS_NOT_FOUND`
+- [ ]  Job 진행 중 (`Retry-After` 포함) → `409` `LIMIT_ANALYSIS_NOT_FINISHED`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가

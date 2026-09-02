@@ -1,15 +1,486 @@
-# 반복 탐지 API
+# 반복 거래 API
 
-> ID 접두사: `REC` · 계획 수: 3
+> ID 접두사: `REC` · 등록 3건 · 기준 버전: v1.5
 
-반복 거래와 이상 변화 탐지에 필요한 계약을 관리한다.
+반복 후보 확인·수정·확정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-| ID | API 이름 | Method | Path | 상태 |
-| --- | --- | --- | --- | --- |
-| `REC-01` | 작성 필요 | — | — | `DRAFT` |
-| `REC-02` | 작성 필요 | — | — | `DRAFT` |
-| `REC-03` | 작성 필요 | — | — | `DRAFT` |
+| ID | API 이름 | Method | Path | 상태 | 담당자 |
+| --- | --- | --- | --- | --- | --- |
+| `REC-01` | 반복 거래 후보 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates` | `REVIEW` | 박상은 |
+| `REC-02` | 반복 후보 확인·수정·제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}` | `REVIEW` | 박상은 |
+| `REC-03` | 반복 후보 일괄 확정 | `POST` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm` | `REVIEW` | 박상은 |
 
 ## 상세 명세
 
-[엔드포인트 템플릿](../templates/endpoint.md)을 복사해 API ID 순서대로 추가한다.
+> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+
+## [REC-01] 반복 거래 후보 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-NORM-004, FR-NORM-005, FR-NORM-007 |
+| 관련 이벤트 | 없음 |
+
+거래일 · 금액 · 상대방 · 적요 · 주기로 탐지한 반복 후보를 분류 · 주기 · 평균 금액 · 근거 거래와 함께 제시합니다. 직원 수는 확정하지 않고 급여성 반복 수취인 수만 후보로 제시합니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Query Parameter
+
+`/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/recurring-candidates?status=DETECTED`
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| status | 후보 상태 필터. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | X | `DETECTED` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| content | 후보 목록 | Array | O | `[{}]` |
+| candidateId | 후보 ID | String | O | `rc_01JD1` |
+| status | 후보 상태. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `DETECTED` |
+| suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `OTHER` | String(ENUM) | O | `RENT` |
+| alternativeCategories | 화면 선택지 (대출/리스/기타) | Array | O | `["LEASE","OTHER"]` |
+| frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
+| frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
+| averageAmount | 평균 금액(원) | number | O | 2500000 |
+| amountVariance | 금액 편차(원) | number | X | 0 |
+| counterparty | 거래 상대방 | String | X | `김○○` |
+| occurrenceCount | 반복 발생 횟수 | number | O | 12 |
+| payeeCount | 급여성 반복 수취인 수 (직원 수 아님) | number | X | 6 |
+| confidence | 탐지 신뢰도. 0.0~1.0 | number | O | 0.94 |
+| evidenceTransactions | 근거 거래 목록 | Array | O | `[{}]` |
+| evidenceTransactions[].transactionId | 근거 거래 ID | String | O | `cfe_01JC1` |
+| evidenceTransactions[].occurredAt | 발생 시각 | String | O | `2026-08-05T09:12:00+09:00` |
+| evidenceTransactions[].amount | 금액(원) | number | O | 2500000 |
+| expectedNextAt | 다음 예상 발생일 | String | X | `2026-10-05` |
+| note | 판단 불가 시 사용자 확인 요청 문구 | String | X | `급여성 반복 수취인 6명으로 추정됩니다.` |
+
+```json
+{
+  "content": [
+    {
+      "candidateId": "rc_01JD1",
+      "status": "DETECTED",
+      "suggestedCategory": "RENT",
+      "alternativeCategories": ["LEASE", "OTHER"],
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 5 },
+      "averageAmount": 2500000,
+      "amountVariance": 0,
+      "counterparty": "김○○",
+      "occurrenceCount": 12,
+      "confidence": 0.94,
+      "evidenceTransactions": [
+        { "transactionId": "cfe_01JC1", "occurredAt": "2026-08-05T09:12:00+09:00", "amount": 2500000 },
+        { "transactionId": "cfe_01JC0", "occurredAt": "2026-07-05T09:08:00+09:00", "amount": 2500000 }
+      ],
+      "expectedNextAt": "2026-10-05"
+    },
+    {
+      "candidateId": "rc_01JD2",
+      "status": "DETECTED",
+      "suggestedCategory": "PAYROLL",
+      "alternativeCategories": ["SUPPLY"],
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 25 },
+      "averageAmount": 5820000,
+      "payeeCount": 6,
+      "confidence": 0.88,
+      "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
+    }
+  ],
+  "page": { "number": 0, "size": 20, "totalElements": 9, "totalPages": 1 }
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 404 | `BUSINESS_NOT_FOUND` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 404,
+  "code": "BUSINESS_NOT_FOUND",
+  "message": "사업장을 찾을 수 없습니다.",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+GET /stores/{storeId}/recurring-candidates
+→ 200
+
+PATCH /stores/{storeId}/recurring-candidates/{candidateId}
+→ [REC-02] 반복 후보 확인·수정·제외
+
+POST /stores/{storeId}/recurring-candidates/bulk-confirm
+→ [REC-03] 반복 후보 일괄 확정
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  사업장을 찾을 수 없습니다. → `404` `BUSINESS_NOT_FOUND`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+
+## [REC-02] 반복 후보 확인·수정·제외
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-NORM-006 |
+| 관련 이벤트 | 없음 |
+
+탐지 후보를 확인 · 수정 · 제외합니다. 사용자의 결정이 Twin 생성에 반영됩니다.
+
+---
+
+### 1. Request
+
+```
+PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `candidateId` | 반복 후보 ID | String | O | `rc_01JD1M7XKPZ9WY2RTBCDEF` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| status | 처리 결과. `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `MODIFIED` |
+| category | 수정할 분류. RecurringCategory | String(ENUM) | △ (`MODIFIED`일 때 O) | `LEASE` |
+| amount | 금액 보정(원) | number | X | 743200 |
+| frequency | 주기 보정 | Object | X | `{}` |
+| endsAt | 반복 종료 예정일 | String | X | `2027-06-30` |
+| label | 사용자 지정 명칭 | String | X | `커피머신 리스료` |
+
+```json
+{
+	"status": "MODIFIED",
+	"category": "LEASE",
+	"amount": 743200,
+	"label": "커피머신 리스료"
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| candidateId | 후보 ID | String | O | `rc_01JD3` |
+| status | 처리 결과. `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `MODIFIED` |
+| category | 확정 분류. RecurringCategory | String(ENUM) | O | `LEASE` |
+| amount | 확정 금액(원) | number | O | 743200 |
+| label | 표시 명칭 | String | X | `커피머신 리스료` |
+| recurringPatternId | 생성된 반복 패턴 ID | String | X | `rp_01JD3` |
+| reflectedInTwin | Twin 반영 여부 | boolean | O | false |
+| twinRebuildRequired | Twin 재생성 필요 여부 | boolean | O | true |
+
+```json
+{
+  "candidateId": "rc_01JD3",
+  "status": "MODIFIED",
+  "category": "LEASE",
+  "amount": 743200,
+  "label": "커피머신 리스료",
+  "recurringPatternId": "rp_01JD3",
+  "reflectedInTwin": false,
+  "twinRebuildRequired": true
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 처리 성공 |
+| 400 | `VALIDATION_ERROR` · `MODIFIED`인데 category 누락 |
+| 404 | `CANDIDATE_NOT_FOUND` |
+| 409 | `CANDIDATE_ALREADY_PROCESSED` |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "인데 category 누락",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+PATCH /stores/{storeId}/recurring-candidates/{candidateId}
+→ 200
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  처리 성공 → `200`
+- [ ]  인데 category 누락 → `400` `VALIDATION_ERROR`
+- [ ]  반복 거래 후보를 찾을 수 없습니다. → `404` `CANDIDATE_NOT_FOUND`
+- [ ]  이미 처리한 후보입니다. → `409` `CANDIDATE_ALREADY_PROCESSED`
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+
+## [REC-03] 반복 후보 일괄 확정
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-NORM-006, SCR-04 |
+| 관련 이벤트 | 없음 |
+
+여러 후보를 한 번에 확정하거나 제외합니다. 자동 탐지 확인 화면의 일괄 적용 버튼에 사용합니다.
+
+---
+
+### 1. Request
+
+```
+POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| candidateIds | 대상 후보 ID 목록 | Array | O | `["rc_01JD1","rc_01JD2"]` |
+| status | 일괄 적용할 상태. `CONFIRMED` \| `EXCLUDED` | String(ENUM) | O | `CONFIRMED` |
+
+```json
+{
+	"candidateIds": ["rc_01JD1", "rc_01JD2", "rc_01JD4"],
+	"status": "CONFIRMED"
+}
+```
+
+---
+
+### 2. Response — 200 OK
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| confirmedCount | 성공 건수 | number | O | 3 |
+| failedCount | 실패 건수 | number | O | 0 |
+| failures | 실패 목록 | Array | O | `[]` |
+| failures[].candidateId | 실패 후보 ID | String | O | `rc_01JD5` |
+| failures[].reason | 실패 사유 | String | O | `이미 처리된 후보입니다.` |
+| twinRebuildRequired | Twin 재생성 필요 여부 | boolean | O | true |
+
+```json
+{
+	"confirmedCount": 3,
+	"failedCount": 0,
+	"failures": [],
+	"twinRebuildRequired": true
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 일괄 처리 완료 (부분 실패는 `failures`로 반환) |
+| 400 | `VALIDATION_ERROR` · `candidateIds` 빈 배열 |
+
+---
+
+#### 에러 응답 예시
+
+```json
+{
+  "timestamp": "2026-09-05T10:23:11+09:00",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "`candidateIds` 빈 배열",
+  "details": [],
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
+}
+```
+
+---
+
+### 4. 이후 흐름
+
+```
+POST /stores/{storeId}/recurring-candidates/bulk-confirm
+→ 200
+
+POST /stores/{storeId}/twins
+→ [TWIN-01] Financial Twin 생성·재생성
+```
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  일괄 처리 완료 (부분 실패는 `failures`로 반환) → `200`
+- [ ]  `candidateIds` 빈 배열 → `400` `VALIDATION_ERROR`
+- [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가

@@ -1,6 +1,6 @@
 # FR-OPT — Optimization·제약 검증
 
-> ID 접두사: `FR-OPT` · 요구사항 수: 12 · 기준 버전: v1.4
+> ID 접두사: `FR-OPT` · 요구사항 수: 12 · 기준 버전: v1.5
 
 이 문서는 Optimization·제약 검증 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 

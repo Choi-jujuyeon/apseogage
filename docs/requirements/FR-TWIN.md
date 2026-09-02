@@ -1,6 +1,6 @@
 # FR-TWIN — Financial Twin·기본 예상
 
-> ID 접두사: `FR-TWIN` · 요구사항 수: 22 · 기준 버전: v1.4
+> ID 접두사: `FR-TWIN` · 요구사항 수: 22 · 기준 버전: v1.5
 
 이 문서는 Financial Twin·기본 예상 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 

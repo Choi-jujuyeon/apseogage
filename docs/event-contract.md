@@ -57,8 +57,8 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 | Topic | Producer | Consumer | 계기 |
 |---|---|---|---|
-| `SIMULATION_JOB_REQUESTED` | **Edge** | Scenario | 사용자가 시뮬레이션 실행 (FR-JOB-003) |
-| `FINANCIAL_TWIN_UPDATED` | **Financial** | Scenario | Twin 갱신 → 재평가 (FR-RES-011) |
+| `SIMULATION_JOB_REQUESTED` | **Edge** | Scenario | 사용자 Simulation 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021) |
+| `FINANCIAL_TWIN_UPDATED` | **Financial** | Scenario | Twin 갱신 → ACTIVE만 자동 재평가 (FR-ALERT-001, BR-048) |
 | `ANOMALY_DETECTED` | **Financial** | Notification | 이상 탐지 (FR-ALERT-008) |
 | `SCENARIO_RISK_CHANGED` | **Scenario** | Notification | 위험도 변화 (FR-ALERT-002) |
 
@@ -66,6 +66,8 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 - `auto.create.topics.enable=false` — 오타 토픽이 조용히 생기면 Producer 는 성공하고 Consumer 는 영원히 기다린다
 - 생성: `infra/kafka/create-topics.sh` (멱등)
 - DLT: `{topic}.DLT`, 보관 30일 (원본 7일보다 길다 — 사후 분석이 목적)
+
+`FINANCIAL_TWIN_UPDATED` Consumer는 해당 매장의 ACTIVE 시나리오 최대 1개만 조회한다. SAVED 전체를 순회하지 않는다. SAVED는 RES-04 요청이 Edge에서 검증된 뒤 `SIMULATION_JOB_REQUESTED`의 `jobType=REEVALUATION`, `triggerType=USER_OPENED|USER_REQUESTED`로 전달한다.
 
 ### `TRANSACTION_CLASSIFICATION_CORRECTED` 는 만들지 않는다
 
