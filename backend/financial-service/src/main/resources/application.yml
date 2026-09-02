@@ -71,3 +71,17 @@ management:
 
 # Phase 2 에서 추가할 것 (지금 넣으면 인프라가 없어 기동 실패한다)
 #   spring.datasource.*  / spring.data.redis.*  / spring.kafka.*
+
+# API 문서 — 기본은 켜두고 운영 프로파일에서 끈다
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+  # 이 서비스는 외부 진입점이 아니다. 가진 API 는 서비스 간 전용인 /internal/** 뿐이므로
+  # 그것을 명세에 담는다.
+  #
+  # edge-api 는 반대로 /api/** 만 담는다 — 그쪽은 프론트와의 계약이고
+  # frontend/src/api/schema.d.ts 가 그 명세에서 생성되기 때문이다.
+  # 두 서비스의 paths-to-match 를 같게 맞추지 않는다.
+  paths-to-match: /internal/**
