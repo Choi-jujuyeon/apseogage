@@ -108,6 +108,21 @@ check_health() {
 }
 
 # ── 기동 ────────────────────────────────────────────────────
+#
+# ⚠ 이 스크립트는 Kafka 토픽을 만들지 않는다.
+#
+# auto.create.topics.enable=false 라 토픽은 명시적으로 만들어야 하고,
+# 그건 배포마다 할 일이 아니다. 토픽은 kafka-data 볼륨에 남아 재배포를 넘어 유지된다
+# (compose 의 KAFKA_LOG_DIRS 참고 — 이게 없으면 컨테이너 쓰기 레이어에 쌓여 사라졌다).
+#
+# 한 번만 돌리면 되는 경우:
+#   - 볼륨을 비운 뒤 첫 배포 (docker compose down -v 이후)
+#   - KAFKA_LOG_DIRS 수정이 처음 반영되는 배포
+#
+#   docker cp infra/kafka/create-topics.sh apseogage-kafka:/tmp/create-topics.sh
+#   docker exec apseogage-kafka bash /tmp/create-topics.sh
+#
+# 멱등하므로 확신이 없으면 그냥 돌린다. 이미 있으면 건너뛴다.
 start_version() {
     local tag="$1"
     sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env
