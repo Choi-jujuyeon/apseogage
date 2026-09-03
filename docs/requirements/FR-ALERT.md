@@ -4,6 +4,26 @@
 
 이 문서는 지속 추적·알림 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 6건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009, FR-ALERT-010, FR-ALERT-011 |
+| [BE-045](../요구사항%20정의서.md#work-be-045) | 알림 읽음·중복 억제·기본 임계값 API 구현 | 박재명 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009, FR-ALERT-010, FR-ALERT-011 |
+| [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-ALERT-011 |
+| [FE-019](../요구사항%20정의서.md#work-fe-019) | 이상 변화 근거·정상 처리·계획 반영·재평가 진입 구현 | 박재명 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009, FR-ALERT-011 |
+| [FE-022](../요구사항%20정의서.md#work-fe-022) | 마이페이지 복수 사업장·데이터 소스·알림 동의 관리 구현 | 최주연 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009 |
+| [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-ALERT-010, FR-ALERT-011 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-ALERT-001 | 신규 실제 데이터 반영 후 ACTIVE 시나리오를 자동 재평가해야 한다. | 같은 데이터 버전으로 중복 재평가하지 않는다. | Highest |

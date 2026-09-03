@@ -4,6 +4,39 @@
 
 이 문서는 Simulation Engine 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 19건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [BE-006](../요구사항%20정의서.md#work-be-006) | 부채 계정·대출 잔액·상환 정보 분리 구현 | 김민서 | High | FR-SIM-020 |
+| [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-SIM-020 |
+| [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
+| [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
+| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-019, FR-SIM-020 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·ReservePolicy 핵심 지표 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-020, FR-SIM-021 |
+| [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
+| [BE-027](../요구사항%20정의서.md#work-be-027) | Simulation 입력 무결성·AI 숫자 차단 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
+| [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-SIM-023 |
+| [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-SIM-023 |
+| [BE-039](../요구사항%20정의서.md#work-be-039) | SAVED 히스토리 요청형 최신 재평가·변화 비교 구현 | 최태선 | High | FR-SIM-019 |
+| [BE-044](../요구사항%20정의서.md#work-be-044) | Preview·최종 리포트·히스토리 평가 버전 분리 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-019, FR-SIM-021, FR-SIM-022, FR-SIM-023 |
+| [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-SIM-019 |
+| [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | FE 담당자 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-019, FR-SIM-022 |
+| [FE-010](../요구사항%20정의서.md#work-fe-010) | 직접 카드·복수 효과·잠금·타임라인 계획 편집기 구현 | 박상은 | Highest | FR-SIM-021 |
+| [FE-013](../요구사항%20정의서.md#work-fe-013) | 카드 실행 월·운영 유형 선택·5단계 진행 화면 구현 | FE 담당자 | High | FR-SIM-021 |
+| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | FE 담당자 | Highest | FR-SIM-019, FR-SIM-022, FR-SIM-023 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-SIM-019, FR-SIM-020, FR-SIM-022, FR-SIM-023 |
+| [QA-010](../요구사항%20정의서.md#work-qa-010) | v1.5 요구사항·API·ERD 계약 정합성 검토 | 박재명 | High | FR-SIM-022, FR-SIM-023 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-SIM-001 | Engine은 Twin 버전·기준 시점·카드·가정·제약조건을 입력받아야 한다. | 실행 기록에 입력 Snapshot을 저장한다. | Highest |

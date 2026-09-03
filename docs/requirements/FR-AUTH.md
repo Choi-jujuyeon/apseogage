@@ -4,6 +4,27 @@
 
 이 문서는 인증·사업장 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 7건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [BE-002](../요구사항%20정의서.md#work-be-002) | 3종 인증·비밀번호 재설정·복수 사업장 API 구현 | 최주연 | Highest | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011, FR-AUTH-012 |
+| [BE-040](../요구사항%20정의서.md#work-be-040) | 복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝 | 최주연 | Highest | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011 |
+| [BE-046](../요구사항%20정의서.md#work-be-046) | PortOne CI 본인인증·AuthIdentity 계정 연결 API 구현 | 최주연 | High | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011 |
+| [FE-001](../요구사항%20정의서.md#work-fe-001) | 3종 로그인·회원가입·비밀번호 재설정·사업장 온보딩 구현 | 최주연 | Highest | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011, FR-AUTH-012 |
+| [FE-023](../요구사항%20정의서.md#work-fe-023) | PortOne 본인인증·로그인 수단 연결 관리 UX 구현 | 최주연 | High | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011 |
+| [INF-010](../요구사항%20정의서.md#work-inf-010) | Redis 인증·Token·멱등성·알림 Cache 구성 | 최주연 | High | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011 |
+| [QA-011](../요구사항%20정의서.md#work-qa-011) | 3종 인증·CI 계정 연결·Token 보안 통합 검증 | 최주연 | High | FR-AUTH-001, FR-AUTH-002, FR-AUTH-003, FR-AUTH-004, FR-AUTH-005, FR-AUTH-006, FR-AUTH-007, FR-AUTH-008, FR-AUTH-009, FR-AUTH-010, FR-AUTH-011, FR-AUTH-012 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-AUTH-001 | 시스템은 토스 로그인, 카카오 로그인, 서비스 자체 이메일·비밀번호 회원가입·로그인을 제공해야 한다. | 세 방식 중 하나로 인증하면 동일 형식의 서비스 Token이 발급되고 미인증 사용자는 사업 데이터에 접근할 수 없다. | Highest |

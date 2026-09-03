@@ -4,6 +4,27 @@
 
 이 문서는 Optimization·제약 검증 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 7건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [AI-003](../요구사항%20정의서.md#work-ai-003) | Engine 추천 실행 월·제약 미충족 사유 설명 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [BE-032](../요구사항%20정의서.md#work-be-032) | 비연속 실행 월·자동 배치 허용 월·ReservePolicy 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [BE-033](../요구사항%20정의서.md#work-be-033) | 허용 실행 월 기반 자동 배치·Simulation 후보 평가 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [BE-034](../요구사항%20정의서.md#work-be-034) | Hard Constraint·실행 월·금융/사업 제약 Validator 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [FE-013](../요구사항%20정의서.md#work-fe-013) | 카드 실행 월·운영 유형 선택·5단계 진행 화면 구현 | FE 담당자 | High | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-OPT-001 | 허용된 Searchable Variable로 후보를 생성해야 한다. | 고정 변수는 후보 간 바뀌지 않는다. | Highest |

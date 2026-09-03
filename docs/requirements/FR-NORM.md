@@ -4,6 +4,30 @@
 
 이 문서는 정규화·거래 분석 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 10건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [AI-001](../요구사항%20정의서.md#work-ai-001) | 반복 거래·고정비·일회성 지출 후보 탐지 구현 | 박상은 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012 |
+| [AI-007](../요구사항%20정의서.md#work-ai-007) | AI 거래 분류 신뢰도·근거 제시 Medium 구현 | 박상은 | Medium | FR-NORM-009, FR-NORM-011 |
+| [BE-001](../요구사항%20정의서.md#work-be-001) | Backend 공통 구조·도메인 모델·API 오류 규격 구성 | 박재명 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
+| [BE-012](../요구사항%20정의서.md#work-be-012) | 반복·일회성 확인·분류 규칙·미분류 보존 API 구현 | 박상은 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013 |
+| [BE-013](../요구사항%20정의서.md#work-be-013) | CashFlowEvent 정규화 파이프라인 구현 | 김민서 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
+| [BE-014](../요구사항%20정의서.md#work-be-014) | 원본 출처·신뢰도·정규화 감사 추적 구현 | 김민서 | High | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
+| [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | FR-NORM-012 |
+| [FE-006](../요구사항%20정의서.md#work-fe-006) | 반복·일회성 자동 탐지 확인 화면 구현 | 박상은 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013 |
+| [QA-002](../요구사항%20정의서.md#work-qa-002) | Sprint 1 인증·복수 사업장/계좌·Import·분류 통합 검증 | 박재명 | High | FR-NORM-012 |
+| [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-NORM-013 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-NORM-001 | 계좌·POS·정산·사용자 입력을 공통 CashFlowEvent로 변환해야 한다. | 사업장·금액·방향·날짜·상태·출처·원본 식별자가 존재한다. | Highest |

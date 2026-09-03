@@ -4,6 +4,38 @@
 
 이 문서는 AI Orchestrator·AI CFO 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 18건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [AI-002](../요구사항%20정의서.md#work-ai-002) | 직접 입력 카드 복수 효과 종합 영향 요약 구현 | 박상은 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-003](../요구사항%20정의서.md#work-ai-003) | Engine 추천 실행 월·제약 미충족 사유 설명 구현 | 최태선 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-004](../요구사항%20정의서.md#work-ai-004) | Tool 결과 전용 금융 설명·가정·기준 시점 표시 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-005](../요구사항%20정의서.md#work-ai-005) | 기본 예상·사용자 계획 Trade-off 설명 구현 | 고대영 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-007, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-006](../요구사항%20정의서.md#work-ai-006) | AI 요약·설명 장애 Fallback·금융 안전정책 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-019, FR-AI-020 |
+| [AI-008](../요구사항%20정의서.md#work-ai-008) | AI 카드 영향 요약·결과 설명 Orchestration PoC | 최태선 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-009](../요구사항%20정의서.md#work-ai-009) | AI 요약·결과 설명 응답 숫자 검증·Fallback 구현 | 고대영 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-010](../요구사항%20정의서.md#work-ai-010) | 내 가게·계획·외부 상권 근거 기반 AI 질의응답 구현 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020 |
+| [BE-031](../요구사항%20정의서.md#work-be-031) | 직접 카드 복수 효과·필수값 검증 API 구현 | 최태선 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-AI-007 |
+| [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-AI-007 |
+| [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020 |
+| [FE-011](../요구사항%20정의서.md#work-fe-011) | 직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현 | 박상은 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | FE 담당자 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [FE-024](../요구사항%20정의서.md#work-fe-024) | AI에게 물어보기·출처·근거·한계 화면 구현 | FE 담당자 | High | FR-AI-016, FR-AI-017, FR-AI-018 |
+| [INF-001](../요구사항%20정의서.md#work-inf-001) | 외부 금융·POS·정산 연동 범위 및 접근성 검증 | 김민서 | High | FR-AI-017 |
+| [QA-006](../요구사항%20정의서.md#work-qa-006) | 권한·민감정보·외부 장애·성능 통합 검증 | 최주연 | High | FR-AI-019 |
+| [QA-007](../요구사항%20정의서.md#work-qa-007) | AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가 | 고대영 | High | FR-AI-018, FR-AI-020 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-AI-004 | AI는 직접 입력된 카드 효과와 적용 조건을 종합해 예상되는 변화 방향을 요약해야 한다. | 입력에 없는 금액·날짜·효과를 추가하지 않고 요약 근거를 카드 필드로 추적한다. | Highest |

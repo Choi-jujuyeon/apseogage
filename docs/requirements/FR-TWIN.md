@@ -4,6 +4,40 @@
 
 이 문서는 Financial Twin·기본 예상 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 20건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [AI-001](../요구사항%20정의서.md#work-ai-001) | 반복 거래·고정비·일회성 지출 후보 탐지 구현 | 박상은 | Highest | FR-TWIN-021 |
+| [BE-002](../요구사항%20정의서.md#work-be-002) | 3종 인증·비밀번호 재설정·복수 사업장 API 구현 | 최주연 | Highest | FR-TWIN-016 |
+| [BE-012](../요구사항%20정의서.md#work-be-012) | 반복·일회성 확인·분류 규칙·미분류 보존 API 구현 | 박상은 | Highest | FR-TWIN-021 |
+| [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-017, FR-TWIN-018, FR-TWIN-019, FR-TWIN-022 |
+| [BE-019](../요구사항%20정의서.md#work-be-019) | Financial Twin 버전·기준 시점·Snapshot 관리 구현 | 김민서 | High | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012 |
+| [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-017, FR-TWIN-022 |
+| [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-020 |
+| [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013 |
+| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-TWIN-014 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·ReservePolicy 핵심 지표 계산 구현 | 최태선 | Highest | FR-TWIN-014, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020 |
+| [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-TWIN-013, FR-TWIN-014 |
+| [BE-040](../요구사항%20정의서.md#work-be-040) | 복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝 | 최주연 | Highest | FR-TWIN-016 |
+| [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-TWIN-015, FR-TWIN-021 |
+| [BE-045](../요구사항%20정의서.md#work-be-045) | 알림 읽음·중복 억제·기본 임계값 API 구현 | 박재명 | High | FR-TWIN-015 |
+| [FE-002](../요구사항%20정의서.md#work-fe-002) | 반응형 앱 셸·사업장 선택·맥락형 이동 구조 구현 | 최주연 | High | FR-TWIN-016 |
+| [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-014, FR-TWIN-015, FR-TWIN-016, FR-TWIN-017, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020, FR-TWIN-022 |
+| [FE-019](../요구사항%20정의서.md#work-fe-019) | 이상 변화 근거·정상 처리·계획 반영·재평가 진입 구현 | 박재명 | High | FR-TWIN-015, FR-TWIN-021 |
+| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | FE 담당자 | High | FR-TWIN-017 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-TWIN-013, FR-TWIN-014, FR-TWIN-019 |
+| [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-TWIN-015, FR-TWIN-016 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-TWIN-001 | 확인 거래·반복 패턴·예정 정산·예정 지출로 Financial Twin을 생성해야 한다. | 사용자 확인 후 기본 예상을 실행할 수 있다. | Highest |

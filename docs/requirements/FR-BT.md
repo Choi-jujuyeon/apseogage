@@ -4,6 +4,24 @@
 
 이 문서는 계산 검증·백테스트 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 4건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [INF-003](../요구사항%20정의서.md#work-inf-003) | 12개월 골든·Seed 데이터셋과 9→3 백테스트 구성 | 최태선 | Highest | FR-BT-001, FR-BT-002, FR-BT-003, FR-BT-004, FR-BT-005, FR-BT-006, FR-BT-007, FR-BT-008 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-BT-001, FR-BT-002, FR-BT-003, FR-BT-004, FR-BT-005, FR-BT-006, FR-BT-007, FR-BT-008 |
+| [QA-008](../요구사항%20정의서.md#work-qa-008) | 12개월 Seed 시연·운영 체크리스트·대체 경로 확정 | 박재명 | High | FR-BT-001, FR-BT-002, FR-BT-003, FR-BT-004, FR-BT-005, FR-BT-006, FR-BT-007, FR-BT-008 |
+| [QA-009](../요구사항%20정의서.md#work-qa-009) | 9개월 입력·3개월 검증 백테스트·오차 지표 구현 | 최태선 | High | FR-BT-001, FR-BT-002, FR-BT-003, FR-BT-004, FR-BT-005, FR-BT-006, FR-BT-007, FR-BT-008 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-BT-001 | 대표 계좌·POS·정산·예정 지출을 포함한 비식별 골든 데이터셋을 유지해야 한다. | 저장소에서 버전과 변경 이력을 확인한다. | Highest |
