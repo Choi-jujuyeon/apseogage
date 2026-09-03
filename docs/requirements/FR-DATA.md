@@ -4,6 +4,43 @@
 
 이 문서는 데이터 연결·수집 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 23건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [BE-003](../요구사항%20정의서.md#work-be-003) | 데이터 소스 등록·연결 요약·상태·재시도 API 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023, FR-DATA-024, FR-DATA-025 |
+| [BE-004](../요구사항%20정의서.md#work-be-004) | 사업용 계좌 1원 인증·복수 계좌·12개월 목표 Initial Sync 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-019, FR-DATA-024 |
+| [BE-005](../요구사항%20정의서.md#work-be-005) | 계좌 거래 증분 동기화·중복 방지 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [BE-006](../요구사항%20정의서.md#work-be-006) | 부채 계정·대출 잔액·상환 정보 분리 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-020 |
+| [BE-007](../요구사항%20정의서.md#work-be-007) | Toss POS 서비스 코드·사업장 확인·표준 Import 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023 |
+| [BE-008](../요구사항%20정의서.md#work-be-008) | 카드 정산 예정내역 Import 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [BE-009](../요구사항%20정의서.md#work-be-009) | 배달 정산내역 Import 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [BE-010](../요구사항%20정의서.md#work-be-010) | Import 사전 검증·부분 오류·중복 처리 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [BE-011](../요구사항%20정의서.md#work-be-011) | 예정 수입·지출 등록과 분석 제외 API 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-DATA-019, FR-DATA-020 |
+| [BE-042](../요구사항%20정의서.md#work-be-042) | 공통 비동기 Job 상태·재시도·멱등성 API 구현 | 최태선 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [FE-003](../요구사항%20정의서.md#work-fe-003) | POS·계좌 단계형 연결 안내·데이터 연결 센터 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-019, FR-DATA-020, FR-DATA-023, FR-DATA-024, FR-DATA-025 |
+| [FE-004](../요구사항%20정의서.md#work-fe-004) | 카드·배달 파일 업로드와 오류 결과 화면 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [FE-005](../요구사항%20정의서.md#work-fe-005) | 예정 현금흐름·제외 거래 관리 화면 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-DATA-019, FR-DATA-020 |
+| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | FE 담당자 | High | FR-DATA-025 |
+| [INF-001](../요구사항%20정의서.md#work-inf-001) | 외부 금융·POS·정산 연동 범위 및 접근성 검증 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023 |
+| [INF-003](../요구사항%20정의서.md#work-inf-003) | 12개월 골든·Seed 데이터셋과 9→3 백테스트 구성 | 최태선 | Highest | FR-DATA-021, FR-DATA-022 |
+| [QA-002](../요구사항%20정의서.md#work-qa-002) | Sprint 1 인증·복수 사업장/계좌·Import·분류 통합 검증 | 박재명 | High | FR-DATA-019, FR-DATA-020 |
+| [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-DATA-021 |
+| [QA-006](../요구사항%20정의서.md#work-qa-006) | 권한·민감정보·외부 장애·성능 통합 검증 | 최주연 | High | FR-DATA-024 |
+| [QA-008](../요구사항%20정의서.md#work-qa-008) | 12개월 Seed 시연·운영 체크리스트·대체 경로 확정 | 박재명 | High | FR-DATA-021, FR-DATA-022 |
+| [QA-009](../요구사항%20정의서.md#work-qa-009) | 9개월 입력·3개월 검증 백테스트·오차 지표 구현 | 최태선 | High | FR-DATA-022 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-DATA-001 | 사용자는 선택 사업장에 하나 이상의 사업용 계좌를 연결 또는 선택할 수 있어야 한다. | 계좌별 은행명, 마스킹 계좌번호, 현재 잔액, 마지막 성공 시각을 표시한다. | Highest |

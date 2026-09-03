@@ -4,6 +4,43 @@
 
 이 문서는 결과·비교·시나리오 생명주기 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 23건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-RES-019 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·ReservePolicy 핵심 지표 계산 구현 | 최태선 | Highest | FR-RES-018 |
+| [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-RES-017, FR-RES-018 |
+| [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-RES-003 |
+| [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-RES-003 |
+| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [BE-039](../요구사항%20정의서.md#work-be-039) | SAVED 히스토리 요청형 최신 재평가·변화 비교 구현 | 최태선 | High | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-012, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-019, FR-RES-020, FR-RES-021 |
+| [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-RES-021 |
+| [BE-042](../요구사항%20정의서.md#work-be-042) | 공통 비동기 Job 상태·재시도·멱등성 API 구현 | 최태선 | High | FR-RES-012, FR-RES-021 |
+| [BE-043](../요구사항%20정의서.md#work-be-043) | 시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [BE-044](../요구사항%20정의서.md#work-be-044) | Preview·최종 리포트·히스토리 평가 버전 분리 구현 | 최태선 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-RES-019 |
+| [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | FE 담당자 | Highest | FR-RES-017, FR-RES-018, FR-RES-019 |
+| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | FE 담당자 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-017, FR-RES-018, FR-RES-019 |
+| [FE-015](../요구사항%20정의서.md#work-fe-015) | 시뮬레이션 히스토리·저장/최신 결과 비교 화면 구현 | FE 담당자 | Highest | FR-RES-001, FR-RES-002, FR-RES-003, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-012, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-017, FR-RES-020, FR-RES-021 |
+| [FE-016](../요구사항%20정의서.md#work-fe-016) | 저장된 미래 목록·복제·편집·삭제 화면 구현 | 박재명 | High | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [FE-017](../요구사항%20정의서.md#work-fe-017) | 저장 시나리오 최신 Twin 재평가·변화 화면 구현 | 박재명 | Medium | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | FE 담당자 | High | FR-RES-012, FR-RES-021 |
+| [FE-021](../요구사항%20정의서.md#work-fe-021) | 계획 초안 1개·임시 저장·활성 선택 UX 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-RES-018, FR-RES-019 |
+| [QA-004](../요구사항%20정의서.md#work-qa-004) | Sprint 3 비연속 실행 월·계획 결과·저장 통합 검증 | 박상은 | High | FR-RES-017 |
+| [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-RES-020, FR-RES-021 |
+| [QA-010](../요구사항%20정의서.md#work-qa-010) | v1.5 요구사항·API·ERD 계약 정합성 검토 | 박재명 | High | FR-RES-020, FR-RES-021 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-RES-001 | 결과는 WHEN·HOW MUCH·WHY·WHAT IF 순서로 제공해야 한다. | 네 영역에 계산값 또는 근거 설명이 존재한다. | Highest |

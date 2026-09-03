@@ -4,6 +4,44 @@
 
 이 문서는 시나리오 입력·편집 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+<!-- GENERATED_RELATED_WORK_ITEMS_START -->
+## 관련 구현 업무
+
+아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
+
+<details>
+<summary>관련 구현 업무 24건 보기</summary>
+
+| 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
+| --- | --- | --- | --- | --- |
+| [AI-002](../요구사항%20정의서.md#work-ai-002) | 직접 입력 카드 복수 효과 종합 영향 요약 구현 | 박상은 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-022, FR-SCN-029 |
+| [AI-009](../요구사항%20정의서.md#work-ai-009) | AI 요약·결과 설명 응답 숫자 검증·Fallback 구현 | 고대영 | High | FR-SCN-022 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·ReservePolicy 핵심 지표 계산 구현 | 최태선 | Highest | FR-SCN-027, FR-SCN-028 |
+| [BE-028](../요구사항%20정의서.md#work-be-028) | DecisionCard·CardEffect 복수 효과 Schema 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020 |
+| [BE-029](../요구사항%20정의서.md#work-be-029) | 직접 카드 CRUD·잠금·활성 상태 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020 |
+| [BE-030](../요구사항%20정의서.md#work-be-030) | 카드 프리셋·효과 상세·직접·범위 입력 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-005, FR-SCN-006, FR-SCN-007, FR-SCN-008, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-021, FR-SCN-029 |
+| [BE-031](../요구사항%20정의서.md#work-be-031) | 직접 카드 복수 효과·필수값 검증 API 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020 |
+| [BE-032](../요구사항%20정의서.md#work-be-032) | 비연속 실행 월·자동 배치 허용 월·ReservePolicy 구현 | 최태선 | Highest | FR-SCN-005, FR-SCN-008, FR-SCN-018, FR-SCN-019, FR-SCN-023, FR-SCN-027, FR-SCN-028, FR-SCN-030 |
+| [BE-033](../요구사항%20정의서.md#work-be-033) | 허용 실행 월 기반 자동 배치·Simulation 후보 평가 구현 | 최태선 | Highest | FR-SCN-018, FR-SCN-030 |
+| [BE-034](../요구사항%20정의서.md#work-be-034) | Hard Constraint·실행 월·금융/사업 제약 Validator 구현 | 최태선 | Highest | FR-SCN-023, FR-SCN-027, FR-SCN-030 |
+| [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-SCN-022 |
+| [BE-043](../요구사항%20정의서.md#work-be-043) | 시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현 | 박재명 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
+| [BE-044](../요구사항%20정의서.md#work-be-044) | Preview·최종 리포트·히스토리 평가 버전 분리 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
+| [FE-010](../요구사항%20정의서.md#work-fe-010) | 직접 카드·복수 효과·잠금·타임라인 계획 편집기 구현 | 박상은 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020, FR-SCN-026 |
+| [FE-011](../요구사항%20정의서.md#work-fe-011) | 직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현 | 박상은 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020, FR-SCN-022 |
+| [FE-012](../요구사항%20정의서.md#work-fe-012) | 간결한 카드 라이브러리·설정 모달·사용자 정의 카드 UI 구현 | 박상은 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-005, FR-SCN-006, FR-SCN-007, FR-SCN-008, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-021, FR-SCN-025, FR-SCN-029 |
+| [FE-013](../요구사항%20정의서.md#work-fe-013) | 카드 실행 월·운영 유형 선택·5단계 진행 화면 구현 | FE 담당자 | High | FR-SCN-005, FR-SCN-008, FR-SCN-018, FR-SCN-019, FR-SCN-023, FR-SCN-026, FR-SCN-027, FR-SCN-030 |
+| [FE-018](../요구사항%20정의서.md#work-fe-018) | 반응형·접근성·맥락형 이동·로딩/빈/오류 UX 마감 | 박재명 | High | FR-SCN-025 |
+| [FE-021](../요구사항%20정의서.md#work-fe-021) | 계획 초안 1개·임시 저장·활성 선택 UX 구현 | 박재명 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-SCN-028 |
+| [QA-004](../요구사항%20정의서.md#work-qa-004) | Sprint 3 비연속 실행 월·계획 결과·저장 통합 검증 | 박상은 | High | FR-SCN-020 |
+| [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-SCN-026, FR-SCN-030 |
+| [QA-007](../요구사항%20정의서.md#work-qa-007) | AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가 | 고대영 | High | FR-SCN-022 |
+| [QA-010](../요구사항%20정의서.md#work-qa-010) | v1.5 요구사항·API·ERD 계약 정합성 검토 | 박재명 | High | FR-SCN-030 |
+
+</details>
+<!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-SCN-003 | 직접 편집 화면에서 고정 조건·추천 가능한 시점 범위·선호·제외 옵션을 구분해 입력할 수 있어야 한다. | 고정 조건과 추천 가능 범위가 별도 필드와 상태로 표시된다. | Highest |
