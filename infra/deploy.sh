@@ -30,14 +30,31 @@ set -uo pipefail
 #
 # -n: 기다리지 않고 즉시 실패한다. 배포를 큐에 쌓는 것보다 명확히 거절하는 편이 낫다.
 #
+# **락 파일을 /var/lock 에 두지 않는다.** Jenkins 는 이 스크립트를 `jenkins` 컨테이너
+# 안에서 실행하고, 그 컨테이너에 /var/lock 은 마운트돼 있지 않다. 그래서 컨테이너의
+# /var/lock/... 과 호스트의 같은 경로가 **서로 다른 파일**이 되고, 두 배포가 각자
+# 자기 락을 잡고 나란히 진행한다 — 이 락이 존재하는 유일한 이유(Jenkins x SSH)를
+# 정확히 못 막는다. 2026-09-07 실측:
+#   호스트    /var/lock/apseogage-deploy.lock -> 29:6
+#   컨테이너  /var/lock/apseogage-deploy.lock -> 87:3938637
+#
+# 상태 파일이 있는 /home/ubuntu/.apseogage 는 Jenkins 컨테이너에 bind mount 돼
+# 있다(같은 inode 확인). CURRENT_VERSION 을 이미 양쪽이 공유하고 있으므로,
+# **정의상 같은 파일을 보는 곳**이다. 락을 여기 두면 마운트 설정에 의존하지 않는다.
+# /var/lock 을 컨테이너에 새로 마운트하는 대안은, Jenkins 를 다시 만들 때 그
+# 마운트를 빠뜨리면 경고 없이 다시 무력화된다.
+#
 # flock 유무를 먼저 확인한다. 없는 환경(예: Git Bash)에서 `flock -n` 은
 # "command not found" 로 실패하는데, 그걸 "락 획득 실패" 로 오해하면
 # 배포가 없는데도 "다른 배포가 진행 중" 이라는 틀린 메시지를 낸다.
 if command -v flock >/dev/null 2>&1; then
-    exec 200>/var/lock/apseogage-deploy.lock
+    # 신규 서버에는 이 디렉터리가 없다. 락을 잡기 전에 만든다.
+    mkdir -p /home/ubuntu/.apseogage
+    exec 200>/home/ubuntu/.apseogage/deploy.lock
     if ! flock -n 200; then
         echo "ERROR: 다른 배포가 진행 중이다. 끝난 뒤 다시 실행한다." >&2
         echo "       확인: sudo docker compose -f docker-compose.prod.yml ps" >&2
+        echo "       Jenkins 가 배포 중일 수 있다: http://127.0.0.1:8080 (apseogage-deploy)" >&2
         exit 1
     fi
 else
@@ -86,6 +103,31 @@ PREVIOUS="$(cat "$CURRENT_FILE" 2>/dev/null || echo "")"
 
 log "배포 대상 : $TARGET"
 log "이전 버전 : ${PREVIOUS:-(없음 — 첫 배포)}"
+
+# 같은 커밋 재배포는 예외 상황이 아니다 — 실패한 배포를 다시 누르거나, 수동 절차
+# (런북 §3-4) 뒤에 Jenkins 가 확인 삼아 한 번 더 도는 경로에서 일상적으로 생긴다.
+#
+# 이때 PREVIOUS_VERSION 을 갱신하면 CURRENT 와 같은 값이 들어가고, 다음 배포가
+# 실패했을 때 "이전 버전으로 되돌리기" 가 같은 버전으로 되돌려 **아무것도 하지 않는다.**
+# 자동 롤백이 조용히 무력화된다. 2026-09-07 에 실제로 이 상태가 됐다
+# (CURRENT=5c7a0ce / PREVIOUS=5c7a0ce).
+#
+# 그래서 아래 성공 처리에서 TARGET != PREVIOUS 일 때만 PREVIOUS_FILE 을 갱신한다.
+# 건너뛰는 것이지 지우지 않으므로, 재배포를 여러 번 해도 롤백 대상은 마지막으로
+# 버전이 실제로 바뀐 시점의 값으로 남는다.
+
+# 되돌릴 버전을 **여기서 한 번** 정한다. 실패 경로가 두 개(compose up 실패 ·
+# Health 실패)라, 각자 계산하면 한쪽만 고쳐지고 다른 쪽이 남는다.
+#
+# 보통은 PREVIOUS(= 방금까지 떠 있던 CURRENT_VERSION)다. 그런데 **같은 커밋을
+# 재배포했다가 실패한 경우** PREVIOUS == TARGET 이라, 그대로 쓰면 방금 실패한 그
+# 버전으로 되돌리려 한다 — 420초를 한 번 더 쓰고 같은 자리에 선다.
+# 그때는 한 세대 더 뒤(PREVIOUS_VERSION)로 간다.
+ROLLBACK_TO="$PREVIOUS"
+if [ -n "$PREVIOUS" ] && [ "$TARGET" = "$PREVIOUS" ]; then
+    ROLLBACK_TO="$(cat "$PREVIOUS_FILE" 2>/dev/null || echo "")"
+    log "같은 버전 재배포 — 롤백 대상은 한 세대 더 뒤: ${ROLLBACK_TO:-(기록 없음)}"
+fi
 
 # ── Health 판정 ─────────────────────────────────────────────
 #
@@ -165,7 +207,13 @@ log "===== 배포 ($TARGET) ====="
 if ! start_version "$TARGET"; then
     fail "compose up 실패"
     # up 자체가 실패해도 롤백을 시도한다. 일부만 새 버전으로 바뀌었을 수 있다.
-    [ -n "$PREVIOUS" ] && { log "롤백 시도 → $PREVIOUS"; start_version "$PREVIOUS"; }
+    # 같은 커밋 재배포였다면 ROLLBACK_TO 가 한 세대 더 뒤를 가리킨다.
+    if [ -n "$ROLLBACK_TO" ] && [ "$ROLLBACK_TO" != "$TARGET" ]; then
+        log "롤백 시도 → $ROLLBACK_TO"
+        start_version "$ROLLBACK_TO"
+    else
+        fail "되돌릴 다른 버전이 없다. 서비스가 부분 기동 상태일 수 있다 — 런북 §7"
+    fi
     exit 1
 fi
 
@@ -173,8 +221,12 @@ fi
 log "===== Health 판정 (최대 ${HEALTH_TIMEOUT}s) ====="
 if check_health; then
     echo "$TARGET" > "$CURRENT_FILE"
-    [ -n "$PREVIOUS" ] && echo "$PREVIOUS" > "$PREVIOUS_FILE"
+    # TARGET == PREVIOUS 면 갱신하지 않는다 (위 "같은 커밋 재배포" 주석 참고).
+    if [ -n "$PREVIOUS" ] && [ "$TARGET" != "$PREVIOUS" ]; then
+        echo "$PREVIOUS" > "$PREVIOUS_FILE"
+    fi
     log "===== 배포 성공: $TARGET ====="
+    log "롤백 대상 : $(cat "$PREVIOUS_FILE" 2>/dev/null || echo "없음 — 자동 롤백 불가")"
     exit 0
 fi
 
@@ -184,6 +236,13 @@ $COMPOSE logs --tail=15 gateway-api >&2 2>/dev/null || true
 
 if [ -z "$PREVIOUS" ]; then
     fail "이전 버전 기록이 없어 롤백할 수 없다 (첫 배포). 서비스가 내려간 상태다."
+    exit 1
+fi
+
+if [ -z "$ROLLBACK_TO" ] || [ "$ROLLBACK_TO" = "$TARGET" ]; then
+    fail "되돌릴 다른 버전이 없다 (TARGET=$TARGET / CURRENT=$PREVIOUS / PREVIOUS=${ROLLBACK_TO:-없음})."
+    fail "자동 롤백을 시도하지 않는다 — 같은 버전을 다시 띄우는 것은 복구가 아니다."
+    fail "  런북: docs/environment/EC2-배포-런북.md §4-3 (수동 롤백) · §7"
     exit 1
 fi
 
@@ -210,19 +269,19 @@ ROLLBACK_IMAGES=(
 
 missing=()
 for name in "${ROLLBACK_IMAGES[@]}"; do
-    docker image inspect "$REGISTRY_PREFIX/$name:$PREVIOUS" >/dev/null 2>&1 || missing+=("$name")
+    docker image inspect "$REGISTRY_PREFIX/$name:$ROLLBACK_TO" >/dev/null 2>&1 || missing+=("$name")
 done
 
 if [ ${#missing[@]} -gt 0 ]; then
-    fail "이전 버전($PREVIOUS)의 이미지가 없다: ${missing[*]}"
+    fail "되돌릴 버전($ROLLBACK_TO)의 이미지가 없다: ${missing[*]}"
     fail "자동 롤백을 시도하지 않는다 — 시도하면 부분 기동으로 상태가 더 나빠진다."
     fail ""
     fail "수동 복구 — 보관한 옛 compose 로 되돌린다:"
-    fail "       cp /home/ubuntu/rollback-$PREVIOUS.env .env"
-    fail "       IMAGE_TAG=$PREVIOUS docker compose -f /home/ubuntu/rollback-$PREVIOUS-compose.yml up -d"
-    fail "       echo $PREVIOUS > $CURRENT_FILE"
+    fail "       cp $STATE_DIR/rollback-$ROLLBACK_TO/.env .env"
+    fail "       IMAGE_TAG=$ROLLBACK_TO docker compose -f $STATE_DIR/rollback-$ROLLBACK_TO/docker-compose.prod.yml up -d"
+    fail "       echo $ROLLBACK_TO > $CURRENT_FILE"
     fail ""
-    fail "  ⚠ 'bash infra/build-images.sh $PREVIOUS' 를 쓰지 마라."
+    fail "  ⚠ 'bash infra/build-images.sh $ROLLBACK_TO' 를 쓰지 마라."
     fail "    그 명령은 **현재 checkout 코드에 옛 태그를 붙인다** — 가짜 롤백 대상이 된다."
     fail "    새 서비스를 추가한 배포라면 옛 코드에 그 모듈이 없어 이미지를 만들 수도 없다."
     fail "  B. 이전 compose 파일 사본이 있으면 그것으로 기동"
@@ -230,17 +289,20 @@ if [ ${#missing[@]} -gt 0 ]; then
     exit 1
 fi
 
-log "===== 자동 롤백 → $PREVIOUS ====="
+log "===== 자동 롤백 → $ROLLBACK_TO ====="
 # 실패한 버전을 기록해 둔다. Jenkins 실패 로그와 수동 조사에서
 # "무엇이 깨졌는지" 를 알 수 있어야 한다. CURRENT 는 건드리지 않는다.
 echo "$TARGET" > "$STATE_DIR/FAILED_VERSION"
-echo "$PREVIOUS" > "$PREVIOUS_FILE"
-start_version "$PREVIOUS"
+# PREVIOUS_FILE 은 **건드리지 않는다.** 되돌린 뒤 CURRENT 가 ROLLBACK_TO 가 되는데,
+# 여기에 같은 값을 쓰면 CURRENT == PREVIOUS 가 되어 다음 롤백 대상이 사라진다.
+# 그대로 두면 한 세대 더 뒤가 남아 다음 실패에도 되돌릴 수 있다.
+start_version "$ROLLBACK_TO"
 
 if check_health; then
-    log "===== 롤백 성공. $PREVIOUS 로 복구됐다 ====="
-    # CURRENT 는 그대로 PREVIOUS 다 — 실패한 TARGET 을 기록하지 않는다.
-    echo "$PREVIOUS" > "$CURRENT_FILE"
+    log "===== 롤백 성공. $ROLLBACK_TO 로 복구됐다 ====="
+    # 실패한 TARGET 을 CURRENT 로 기록하지 않는다. 지금 떠 있는 것은 ROLLBACK_TO 다.
+    echo "$ROLLBACK_TO" > "$CURRENT_FILE"
+    log "롤백 대상 : $(cat "$PREVIOUS_FILE" 2>/dev/null || echo "없음 — 다음 실패는 수동 개입")"
     exit 1   # 배포 자체는 실패다. Jenkins 가 빨간불이어야 한다.
 fi
 
