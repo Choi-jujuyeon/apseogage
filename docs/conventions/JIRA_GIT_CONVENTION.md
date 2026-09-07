@@ -163,7 +163,7 @@ git switch -c docs/common-git-convention-S15P21A308-31
 ```text
 [S15P21A308-40] feat: 카카오 로그인 화면 구현
 [S15P21A308-41] feat: 현금흐름 조회 API 추가
-[S15P21A308-42] test: AI 구조화 응답 테스트 추가
+[S15P21A308-42] test: AI 결과 설명 응답 테스트 추가
 [S15P21A308-43] fix: Redis 상태 확인 오류 수정
 [S15P21A308-31] docs: Jira 및 Git 컨벤션 작성
 ```

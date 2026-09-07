@@ -1,6 +1,6 @@
 # AI·설명 API
 
-> ID 접두사: `AI` · 등록 12건 · 기준 버전: v1.5
+> ID 접두사: `AI` · 등록 13건 · 기준 버전: v1.5
 
 AI 설명, AI CFO, 근거 기반 질의응답 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -17,7 +17,8 @@ AI 설명, AI CFO, 근거 기반 질의응답 계약을 관리한다. 공통 인
 | `AI-09` | AI CFO Agent 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai-cfo/runs/{runId}` | `REVIEW` | 최태선 |
 | `AI-10` | AI 질의 대화 생성 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `REVIEW` | 고대영 |
 | `AI-11` | AI 질문 전송 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages` | `REVIEW` | 고대영 |
-| `AI-12` | AI 대화 메시지 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages` | `REVIEW` | 고대영 |
+| `AI-12` | AI 대화 상세·메시지 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}` | `REVIEW` | 고대영 |
+| `AI-13` | AI 대화 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `REVIEW` | 고대영 |
 
 ## 상세 명세
 
@@ -31,7 +32,7 @@ AI 설명, AI CFO, 근거 기반 질의응답 계약을 관리한다. 공통 인
 | --- | --- |
 | 담당 서비스 | AI |
 | 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
-| 요구사항 | FR-SCN-001 ~ 004, FR-AI-001 ~ 004, FR-AI-016, FR-SCN-002, FR-SCN-004, FR-AI-004 |
+| 요구사항 | 없음 — v1.5에서 폐기된 자연어 카드 생성 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 사용자의 자연어 계획을 Decision Card와 제약조건으로 변환합니다. 정보가 부족하면 임의 값을 만들지 않고 필요한 필드만 질문합니다. 승인 전까지 시나리오에 반영되지 않습니다.
@@ -74,8 +75,6 @@ POST /api/v1/businesses/{businessId}/ai/decision-drafts
   "mode": "CREATE_CARDS"
 }
 ```
-
----
 
 ### 2. Response — 200 OK
 
@@ -203,10 +202,10 @@ POST /ai/decision-drafts/{draftId}/approve
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -233,7 +232,7 @@ POST /ai/decision-drafts/{draftId}/approve
 | --- | --- |
 | 담당 서비스 | AI |
 | 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
-| 요구사항 | FR-SCN-005 |
+| 요구사항 | 없음 — v1.5에서 폐기된 자연어 카드 생성 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 구조화 결과를 다시 조회합니다. 실행 전 사용자에게 카드 · 고정 · 탐색 · 선호 · 제외 조건을 보여주는 화면에 사용합니다.
@@ -358,10 +357,10 @@ GET /ai/decision-drafts/{draftId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -384,7 +383,7 @@ GET /ai/decision-drafts/{draftId}
 | --- | --- |
 | 담당 서비스 | AI |
 | 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
-| 요구사항 | FR-AI-002, SCR-07 |
+| 요구사항 | 없음 — v1.5에서 폐기된 자연어 카드 생성 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 누락 필드에 대한 사용자 응답을 반영합니다. 남은 질문이 없으면 `status`가 `READY_TO_APPROVE`로 바뀝니다.
@@ -500,9 +499,9 @@ POST /ai/decision-drafts/{draftId}/answers
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -527,7 +526,7 @@ POST /ai/decision-drafts/{draftId}/answers
 | --- | --- |
 | 담당 서비스 | AI |
 | 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
-| 요구사항 | FR-SCN-006, FR-SCN-014, FR-AI-003, BR-009 |
+| 요구사항 | 없음 — v1.5에서 폐기된 자연어 카드 생성 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 사용자가 승인하면 카드가 시나리오에 확정 반영됩니다. 승인 상태는 입력 Snapshot에 기록되며, **승인 전에는 Optimization·Simulation을 시작하지 않습니다.**
@@ -612,7 +611,7 @@ POST /api/v1/businesses/{businessId}/ai/decision-drafts/{draftId}/approve
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -664,11 +663,11 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -696,7 +695,7 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 | --- | --- |
 | 담당 서비스 | AI |
 | 소유 스키마 | 없음 (financial · simulation 읽기 전용) |
-| 요구사항 | FR-SCN-006 |
+| 요구사항 | 없음 — v1.5에서 폐기된 자연어 카드 생성 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 구조화 결과를 폐기합니다. 시나리오에는 아무 변경도 반영되지 않습니다.
@@ -777,9 +776,9 @@ DELETE /ai/decision-drafts/{draftId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -943,12 +942,12 @@ GET /stores/{storeId}/simulation-results/{resultId}/explanation
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -1081,9 +1080,9 @@ GET /alerts/{alertId}/explanation
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -1120,7 +1119,7 @@ AI CFO는 금융 금액을 직접 계산하지 않습니다.
 
 실행 가능한 후보가 있으면 서로 다른 Trade-off를 가진 Rescue Plan을 최대 3개 구성합니다.
 
-**요구사항** — FR-AI-003 ~ FR-AI-015, FR-OPT-001 ~ FR-OPT-011, FR-JOB-001 ~ FR-JOB-007
+**요구사항** — FR-AI-004 ~ FR-AI-015, FR-OPT-001 ~ FR-OPT-011, FR-JOB-001 ~ FR-JOB-007
 
 **관련 이벤트** — 직접 발행 없음
 
@@ -1179,12 +1178,14 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/ai-
 - Financial Twin Version
 - 기존 Simulation Result
 
-> 사용자 의도는 AI-01 ~ AI-04 및 Scenario 편집 과정에서 이미 구조화되어 있습니다.
+> 사용자 의도와 실행 조건은 카드 편집기에서 사용자가 직접 입력하고 Scenario에 저장합니다.
 >
 >
 > AI-08에서 같은 정보를 다시 Body로 받지 않습니다.
 >
 > 같은 정보의 출처가 여러 개가 되면 Scenario와 AI 요청 Body가 서로 달라질 수 있습니다.
+>
+> `AI-01~04`는 `DEPRECATED`이며 AI-08의 선행 조건이 아닙니다.
 >
 
 ---
@@ -1252,6 +1253,29 @@ HTTP 요청을 유지하지 않고 비동기 Job으로 처리합니다.
   "requestedAt": "2026-09-05T11:50:00+09:00"
 }
 ```
+
+### 오류 계약
+
+| status | code | 상황 |
+| --- | --- | --- |
+| `400` | `VALIDATION_ERROR` | 사업장·매장·시나리오 ID 형식 오류 |
+| `401` | `UNAUTHORIZED` | 인증 실패 또는 Access Token 만료 |
+| `404` | `RESOURCE_NOT_FOUND` | 사업장·매장·시나리오가 없거나 접근할 수 없음 |
+| `409` | `TWIN_NOT_READY` | 계산에 사용할 Financial Twin이 아직 준비되지 않음 |
+| `409` | `RESULT_NOT_READY` | 현재 Scenario 버전의 성공한 Simulation 결과가 없음 |
+| `422` | `INCOMPLETE_CARD_EXISTS` | 필수값이 확정되지 않은 카드가 있음 |
+| `422` | `SEARCH_SPACE_TOO_LARGE` | 허용된 탐색 조합 상한을 초과함 |
+| `429` | `RATE_LIMITED` | 사용자·사업장 단위 Agent 실행 한도 초과 |
+| `503` | `SERVICE_UNAVAILABLE` | Job 접수 인프라를 일시적으로 사용할 수 없음 |
+
+### 검증 항목
+
+- [ ] 같은 `Idempotency-Key` 재요청은 새 Agent Job을 만들지 않고 같은 `jobId`를 반환한다.
+- [ ] 요청 시점의 `scenarioVersion`, `twinVersion`, 성공한 `simulationResultId`를 하나의 입력 Snapshot으로 고정한다.
+- [ ] 잠근 카드·직접 선택 실행 월·Hard Constraint는 Agent가 변경하지 않는다.
+- [ ] 탐색 횟수·후보 수·Tool 호출 시간을 Backend 정책으로 제한한다.
+- [ ] 금융 금액·날짜·Cash Gap 판정은 Simulation·Optimization 결과만 참조한다.
+- [ ] `202` 응답의 `Location`은 `JOB-01` 상태 조회 URL과 일치한다.
 
 ---
 
@@ -1592,6 +1616,12 @@ GET .../simulation-results/{simulationResultId}
 
 ---
 
+### 검증 항목
+
+- [ ] AI_CFO가 JOB-01·02에서 조회되고 성공한 resultRef가 해당 AI-09 결과를 가리킨다.
+- [ ] Job 미완료·타 사업장·해 없음·AI 설명 장애를 구분한다.
+- [ ] 수치·날짜는 후보 Engine 결과와 같고 잠긴 조건을 변경하지 않는다.
+
 ## [AI-10] AI 질의 대화 생성
 
 | 항목 | 내용 |
@@ -1599,7 +1629,7 @@ GET .../simulation-results/{simulationResultId}
 | 상태 | `REVIEW` |
 | 담당자 | 고대영 |
 | 담당 서비스 | AI Orchestrator |
-| 요구사항 | FR-AI-016, FR-AI-018, FR-AI-019, FR-AI-020 · BR-044, BR-045 |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 · BR-044, BR-045 |
 | 인증 | Bearer Access Token |
 
 현재 사업장과 선택 저장 계획을 근거 범위로 고정한 조회·설명 전용 대화를 생성한다.
@@ -1613,7 +1643,7 @@ GET .../simulation-results/{simulationResultId}
 | 필드 | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
 | scenarioId | 질문의 기준으로 삼을 저장 계획 | string | X |
-| allowExternalSources | 허용된 외부 상권 데이터 사용 여부 | boolean | X(기본 false) |
+| allowExternalSources | 이 대화에서 외부 상권 데이터를 사용하도록 사용자가 명시적으로 허용했는지 여부. 기본값 `false` | boolean | X |
 
 ```json
 {
@@ -1622,30 +1652,94 @@ GET .../simulation-results/{simulationResultId}
 }
 ```
 
+`allowExternalSources=true`는 대화 생성 화면의 별도 선택을 거쳐야 하며 이 대화에만 적용한다. 선택값은 생성 후 변경하지 않는다. 외부 자료를 새로 허용하거나 철회하려면 새 대화를 생성해 기존 답변의 출처 조건을 보존한다.
+
+`capabilities[].reasonCode`는 `EXTERNAL_SOURCE_CONSENT_REQUIRED`, `CAPABILITY_NOT_INTEGRATED`, `NO_DATA_AVAILABLE`, `DATA_SOURCE_DISCONNECTED`, `DATA_STALE`, `EXTERNAL_PROVIDER_UNAVAILABLE` 중 하나를 사용한다. 동의 없음은 `DISABLED_BY_USER`, 오래된 자료는 `DEGRADED`, 미연동·자료 없음·연결 해제는 `UNAVAILABLE`로 표현한다. 제공자 장애가 일부 기능에만 영향을 주면 `DEGRADED`, 해당 기능 전체를 막으면 `UNAVAILABLE`로 표현한다.
+
 ### 2. Response — 201 Created
+
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `Location` | `/api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}` |
+| `X-Request-Id` | 요청 추적 ID |
+
+#### Body
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
 | conversationId | 대화 ID | string |
-| businessId/storeId | 권한·분석 범위 | string |
+| businessId | 권한 사업장 범위 | string |
+| storeId | 분석 매장 범위 | string |
+| status | 대화 상태. `ACTIVE` | enum |
+| title | 목록 표시용 제목. 첫 질문 전에는 `새 대화` | string |
+| scenario | 고정한 저장 계획 ID·이름 Snapshot. 계획을 선택하지 않았으면 null | object |
 | basis | Twin·Scenario 버전 | object |
-| capabilities | 허용된 조회 Tool | array<string> |
+| externalSources | 외부 자료 허용·가용 상태 | object |
+| externalSources.allowed | 사용자가 이 대화에 외부 자료 사용을 허용했는지 | boolean |
+| externalSources.consentStatus | `GRANTED` \| `NOT_GRANTED` | enum |
+| externalSources.consentedAt | 허용 시각. 미허용이면 null | datetime |
+| externalSources.availability | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` | enum |
+| capabilities | 화면이 노출할 수 있는 질의 기능과 현재 가용 상태 | array<object> |
+| capabilities[].code | 공개 기능 코드. 내부 Tool 이름을 노출하지 않음 | string |
+| capabilities[].sourceType | `STORE` \| `PLAN` \| `EXTERNAL` | enum |
+| capabilities[].status | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` | enum |
+| capabilities[].reasonCode | 비가용 이유. 가용하면 null | string |
+| capabilities[].asOf | 데이터 기준 시각. 알 수 없으면 null | datetime |
 | createdAt | 생성 시각 | datetime |
+| updatedAt | 마지막 메시지 시각. 질문 전에는 createdAt과 같음 | datetime |
+| expiresAt | MVP 기본 마지막 활동 후 90일인 보존 만료 시각. 배포 설정 가능 | datetime |
 
 ```json
 {
   "conversationId": "conv_01",
   "businessId": "biz_01",
   "storeId": "str_01",
+  "status": "ACTIVE",
+  "title": "새 대화",
+  "scenario": {
+    "scenarioId": "scn_01",
+    "name": "겨울 확장 계획"
+  },
   "basis": {
     "twinVersion": 14,
-    "scenarioVersion": 5
+    "scenarioVersion": 5,
+    "asOf": "2026-09-02T10:00:00+09:00",
+    "stale": false
+  },
+  "externalSources": {
+    "allowed": false,
+    "consentStatus": "NOT_GRANTED",
+    "consentedAt": null,
+    "availability": "DISABLED_BY_USER"
   },
   "capabilities": [
-    "STORE_SUMMARY_READ",
-    "PLAN_READ"
+    {
+      "code": "STORE_FINANCIAL_READ",
+      "sourceType": "STORE",
+      "status": "AVAILABLE",
+      "reasonCode": null,
+      "asOf": "2026-09-02T10:00:00+09:00"
+    },
+    {
+      "code": "PLAN_RESULT_READ",
+      "sourceType": "PLAN",
+      "status": "AVAILABLE",
+      "reasonCode": null,
+      "asOf": "2026-09-02T10:00:00+09:00"
+    },
+    {
+      "code": "COMMERCIAL_AREA_READ",
+      "sourceType": "EXTERNAL",
+      "status": "DISABLED_BY_USER",
+      "reasonCode": "EXTERNAL_SOURCE_CONSENT_REQUIRED",
+      "asOf": null
+    }
   ],
-  "createdAt": "2026-09-02T10:00:00+09:00"
+  "createdAt": "2026-09-02T10:00:00+09:00",
+  "updatedAt": "2026-09-02T10:00:00+09:00",
+  "expiresAt": "2026-12-01T10:00:00+09:00"
 }
 ```
 
@@ -1655,22 +1749,29 @@ GET .../simulation-results/{simulationResultId}
 | --- | --- | --- |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
-| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 409 | TWIN_NOT_READY | 확정 Twin이 없어 질의 근거를 고정할 수 없음 |
+| 409 | VERSION_CONFLICT | 저장 계획 또는 기준 버전 충돌 |
 
 ### 4. 프런트 처리
 
 - 사용 중인 가게와 계획 이름을 대화 상단에 표시한다.
 - 변경·송금 기능이 없음을 안내한다.
+- 외부 자료 허용 선택은 대화 생성 전에 표시하고 기본값을 끈 상태로 둔다.
+- `capabilities[].status=AVAILABLE`인 범위만 추천 질문으로 노출한다. 배달·SNS·경쟁업체·행사 기능은 실제 Adapter가 `AVAILABLE`로 반환하기 전까지 표시하지 않는다.
 
 ### 5. 백엔드·데이터 구현 메모
 
 - Tool에 원문 계좌번호·인증정보를 제공하지 않는다.
 - 대화 생성 시 기준 버전을 고정해 답변마다 추적한다.
+- 대화와 메시지의 보존 기간은 MVP 기본 마지막 활동 후 90일이며 배포 설정으로 조정하고 `expiresAt`을 갱신한다. 정책은 `REVIEW` 합의에서 확정하며 새 대화 생성은 기존 대화를 삭제하지 않는다.
+- 외부 자료 허용 여부와 capability 결과를 감사 로그에 남기되 내부 Tool 이름과 민감정보는 응답하지 않는다.
 
 ### 6. 검증 항목
 
 - [ ] 다른 사업장 scenarioId를 404로 처리한다.
-- [ ] capabilities에 쓰기 Tool이 포함되지 않는다.
+- [ ] capabilities에 쓰기 Tool이 포함되지 않고 비가용 기능이 추천 질문에 노출되지 않는다.
+- [ ] `allowExternalSources=false`이면 외부 Tool을 호출하지 않는다.
+- [ ] `Location`이 AI-12의 canonical 대화 조회 URL과 일치한다.
 
 
 ---
@@ -1682,7 +1783,7 @@ GET .../simulation-results/{simulationResultId}
 | 상태 | `REVIEW` |
 | 담당자 | 고대영 |
 | 담당 서비스 | AI Orchestrator |
-| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020 |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | 인증 | Bearer Access Token |
 
 가게 매출·비용·순현금흐름·정산·저장 계획에 대한 질문을 접수한다. 답변의 금융 숫자는 조회 Tool 결과에서만 가져온다.
@@ -1691,6 +1792,13 @@ GET .../simulation-results/{simulationResultId}
 
 `POST /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages`
 
+#### Header
+
+| Header | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| `Authorization` | Bearer Access Token | string | O |
+| `Idempotency-Key` | 질문·답변 Job 중복 생성 방지 UUID | string | O |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | string | X |
 
 
 | 필드 | 설명 | 타입 | 필수 |
@@ -1710,19 +1818,38 @@ GET .../simulation-results/{simulationResultId}
 
 ### 2. Response — 202 Accepted
 
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `Location` | `/api/v1/businesses/{businessId}/jobs/{jobId}` · `JOB-01` 상태 조회 |
+| `X-Request-Id` | 요청 추적 ID |
+
+#### Body
+
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
+| conversationId | 대화 ID | string |
 | jobId | 답변 생성 Job | string |
-| messageId | 사용자 메시지 ID | string |
+| type | Job 유형. 항상 `AI_ANSWER` | enum |
+| userMessageId | 저장된 사용자 질문 ID | string |
+| assistantMessageId | Job이 채울 ASSISTANT placeholder 메시지 ID | string |
 | status | QUEUED | enum |
+| createdAt | 질문과 placeholder 생성 시각 | datetime |
 
 ```json
 {
+  "conversationId": "conv_01",
   "jobId": "job_ai_01",
-  "messageId": "msg_01",
-  "status": "QUEUED"
+  "type": "AI_ANSWER",
+  "userMessageId": "msg_01",
+  "assistantMessageId": "msg_02",
+  "status": "QUEUED",
+  "createdAt": "2026-09-02T10:05:00+09:00"
 }
 ```
+
+동일한 `Idempotency-Key`로 같은 요청을 다시 보내면 새 질문·placeholder·Job을 만들지 않고 같은 세 ID를 `200 OK`로 반환한다. Key는 같지만 질문 본문 또는 `expectedBasis`가 다르면 `409 IDEMPOTENCY_KEY_REUSED`로 거절한다.
 
 ### 3. 오류 계약
 
@@ -1731,43 +1858,55 @@ GET .../simulation-results/{simulationResultId}
 | 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
-| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 409 | IDEMPOTENCY_KEY_REUSED | 같은 Key를 다른 질문 본문 또는 expectedBasis에 재사용 |
+| 409 | VERSION_CONFLICT | expectedBasis가 대화에 고정된 기준 버전과 다름 |
+| 409 | AI_ANSWER_ALREADY_RUNNING | 같은 대화의 이전 답변 Job이 진행 중 |
+| 410 | AI_CONVERSATION_EXPIRED | 대화 보존 기간이 만료됨 |
 | 422 | QUESTION_OUT_OF_SCOPE | 지원하지 않는 상태 변경·금융 실행 요청 |
+| 422 | AI_CAPABILITY_UNAVAILABLE | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | AI_RATE_LIMITED | AI 사용량 제한 |
+| 503 | AI_UNAVAILABLE | AI 또는 필수 조회 Tool이 일시적으로 응답하지 않음 |
+
+`429`와 재시도 가능한 `503`은 `Retry-After` 헤더를 반환한다. 외부 상권 Tool만 실패하고 내 가게·계획 근거로 답할 수 있으면 Job을 실패시키지 않고 ASSISTANT 메시지의 `warnings`와 `limitations`에 외부 자료 이용 불가를 기록한다.
 
 ### 4. 프런트 처리
 
 - 202 Location으로 Job 상태를 조회하고 중복 전송을 막는다.
 - 상태 변경 질문은 관련 화면 링크로 안내한다.
+- ASSISTANT placeholder를 즉시 표시하고 AI-12의 `generation.status`와 JOB-01을 이용해 준비 중·실패·재시도 상태를 복원한다.
 
 ### 5. 백엔드·데이터 구현 메모
 
 - 사용자 질문과 Tool 결과를 분리 저장한다.
 - 응답 숫자가 Tool 결과에 존재하지 않으면 답변을 폐기한다.
+- 질문·ASSISTANT placeholder·`AI_ANSWER` Job을 원자적으로 연결한다. Job 성공 시 placeholder 하나만 완성하고 `resultRef.type=AI_MESSAGE`, `resultRef.id=assistantMessageId`를 반환한다.
+- `allowExternalSources=false`이거나 해당 capability가 비가용이면 외부 Tool을 호출하지 않는다.
 
 ### 6. 검증 항목
 
 - [ ] 같은 Idempotency-Key의 질문 Job이 하나만 생성된다.
+- [ ] 같은 Idempotency-Key 재요청이 같은 userMessageId·assistantMessageId·jobId를 반환한다.
 - [ ] 다른 사업장 데이터가 Tool 결과에 포함되지 않는다.
+- [ ] 외부 Tool만 실패하면 내 가게 답변과 외부 자료 이용 불가 경고를 함께 반환한다.
 
 
 ---
 
-## [AI-12] AI 대화 메시지 조회
+## [AI-12] AI 대화 상세·메시지 조회
 
 | 항목 | 내용 |
 | --- | --- |
 | 상태 | `REVIEW` |
 | 담당자 | 고대영 |
 | 담당 서비스 | AI Orchestrator |
-| 요구사항 | FR-AI-018, FR-AI-019, FR-AI-020 |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | 인증 | Bearer Access Token |
 
-사용자 질문과 완료된 AI 답변, 근거·출처·한계·후속 질문을 페이지 단위로 조회한다.
+대화의 고정 Context와 사용자 질문, 준비 중·완료·실패한 AI 답변, 근거·출처·한계·후속 질문을 페이지 단위로 조회한다. AI-10의 `Location`이 가리키는 canonical 대화 조회 API다.
 
 ### 1. Request
 
-`GET /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages`
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}`
 
 Query: `page`, `size`, `sort=createdAt,asc`.
 
@@ -1779,27 +1918,163 @@ Query: `page`, `size`, `sort=createdAt,asc`.
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
+| conversation | 대화 Context·허용 범위·보존 정보 | object |
+| conversation.conversationId | 대화 ID | string |
+| conversation.status | `ACTIVE` | enum |
+| conversation.title | 목록 표시용 제목 | string |
+| conversation.scenario | 고정한 계획 ID·이름 Snapshot. 없으면 null | object |
+| conversation.basis | 고정한 Twin·Scenario 버전, 기준 시각, 최신 대비 오래됨 여부 | object |
+| conversation.externalSources | AI-10에서 고정한 외부 자료 허용·가용 상태 | object |
+| conversation.capabilities | 공개 질의 기능별 현재 상태 | array<object> |
+| conversation.createdAt / updatedAt / expiresAt | 생성·마지막 활동·보존 만료 시각 | datetime |
 | content | 메시지 목록 | array |
+| content[].messageId | 메시지 ID | string |
 | content[].role | USER 또는 ASSISTANT | enum |
-| content[].content | 질문 또는 답변 | string |
-| content[].sources | STORE, PLAN, EXTERNAL 근거 | array |
+| content[].content | 질문 또는 답변. ASSISTANT 준비 중·실패 시 null | string |
+| content[].replyToMessageId | ASSISTANT가 답하는 USER 메시지 ID | string |
+| content[].createdAt / completedAt | 생성·완료 시각 | datetime |
+| content[].generation | ASSISTANT 생성 Job 상태. USER 메시지는 null | object |
+| content[].generation.jobId | `AI_ANSWER` Job ID | string |
+| content[].generation.status | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` | enum |
+| content[].generation.retryable | JOB-03 재시도 가능 여부 | boolean |
+| content[].generation.error | 실패 code·message·hint. 정상이면 null | object |
+| content[].metrics | 답변 숫자 요약. 숫자가 없으면 빈 배열 | array<object> |
+| content[].metrics[].code / label | 안정적인 지표 코드와 표시 이름 | string |
+| content[].metrics[].value / unit | Tool에서 검증한 값과 `KRW` \| `PERCENT` \| `COUNT` \| `DAYS` | number / enum |
+| content[].metrics[].period | 지표 기준 시작·종료일. 시점 지표는 같은 날짜 | object |
+| content[].metrics[].sourceIds | 값을 뒷받침하는 sources[].sourceId | array<string> |
+| content[].sources | STORE, PLAN, EXTERNAL 근거 | array<object> |
+| content[].sources[].sourceId / type / label | 메시지 내 출처 ID, 유형, 표시 이름 | string / enum / string |
+| content[].sources[].reference | 내부 원본의 resourceType·referenceId·version. EXTERNAL이면 null | object |
+| content[].sources[].provider / dataset | 외부 제공 기관·자료명. EXTERNAL일 때 필수 | string |
+| content[].sources[].region | 기준 지역 code·name. EXTERNAL일 때 필수 | object |
+| content[].sources[].period | 기준 기간 from·to. EXTERNAL일 때 필수 | object |
+| content[].sources[].updatedAt / retrievedAt | 원자료 갱신·조회 시각. EXTERNAL일 때 필수 | datetime |
+| content[].sources[].freshness | `CURRENT` \| `STALE` | enum |
+| content[].sources[].navigation | `IN_APP` \| `EXTERNAL` 원본 이동 kind·href·label | object |
 | content[].basis | Twin·Scenario 버전과 기준 시각 | object |
+| content[].warnings | 일부 자료 없음·연결 해제·외부 장애 등 비치명 경고 | array<object> |
+| content[].warnings[].code | `NO_DATA_AVAILABLE` \| `DATA_SOURCE_DISCONNECTED` \| `DATA_STALE` \| `EXTERNAL_PROVIDER_UNAVAILABLE` | enum |
+| content[].warnings[].message | 사용자에게 표시할 안전한 안내 | string |
+| content[].warnings[].capabilityCode | 영향을 받은 공개 기능 코드. 전체 답변이면 null | string |
+| content[].warnings[].retryable | 같은 대화에서 다시 시도할 수 있는지 | boolean |
 | content[].limitations | 해석 한계 | array<string> |
 | content[].followUpQuestions | 후속 질문 | array<string> |
 | page | 페이지 정보 | object |
 
 ```json
 {
+  "conversation": {
+    "conversationId": "conv_01",
+    "status": "ACTIVE",
+    "title": "겨울 확장 계획의 위험한 달",
+    "scenario": {
+      "scenarioId": "scn_01",
+      "name": "겨울 확장 계획"
+    },
+    "basis": {
+      "twinVersion": 14,
+      "scenarioVersion": 5,
+      "asOf": "2026-09-02T10:00:00+09:00",
+      "stale": false
+    },
+    "externalSources": {
+      "allowed": false,
+      "consentStatus": "NOT_GRANTED",
+      "consentedAt": null,
+      "availability": "DISABLED_BY_USER"
+    },
+    "capabilities": [
+      {
+        "code": "STORE_FINANCIAL_READ",
+        "sourceType": "STORE",
+        "status": "AVAILABLE",
+        "reasonCode": null,
+        "asOf": "2026-09-02T10:00:00+09:00"
+      },
+      {
+        "code": "PLAN_RESULT_READ",
+        "sourceType": "PLAN",
+        "status": "AVAILABLE",
+        "reasonCode": null,
+        "asOf": "2026-09-02T10:00:00+09:00"
+      }
+    ],
+    "createdAt": "2026-09-02T10:00:00+09:00",
+    "updatedAt": "2026-09-02T10:05:08+09:00",
+    "expiresAt": "2026-12-01T10:05:08+09:00"
+  },
   "content": [
+    {
+      "messageId": "msg_01",
+      "role": "USER",
+      "content": "이 계획에서 가장 위험한 달과 이유가 뭐야?",
+      "replyToMessageId": null,
+      "createdAt": "2026-09-02T10:05:00+09:00",
+      "completedAt": "2026-09-02T10:05:00+09:00",
+      "generation": null,
+      "metrics": [],
+      "sources": [],
+      "basis": {
+        "twinVersion": 14,
+        "scenarioVersion": 5,
+        "asOf": "2026-09-02T10:00:00+09:00"
+      },
+      "warnings": [],
+      "limitations": [],
+      "followUpQuestions": []
+    },
     {
       "messageId": "msg_02",
       "role": "ASSISTANT",
       "content": "가장 적게 남는 달은 2027년 1월입니다.",
+      "replyToMessageId": "msg_01",
+      "createdAt": "2026-09-02T10:05:00+09:00",
+      "completedAt": "2026-09-02T10:05:08+09:00",
+      "generation": {
+        "jobId": "job_ai_01",
+        "status": "SUCCEEDED",
+        "retryable": false,
+        "error": null
+      },
+      "metrics": [
+        {
+          "code": "MINIMUM_BALANCE",
+          "label": "최저 잔액",
+          "value": 1420000,
+          "unit": "KRW",
+          "period": {
+            "from": "2027-01-01",
+            "to": "2027-01-31"
+          },
+          "sourceIds": ["src_01"]
+        }
+      ],
       "sources": [
         {
+          "sourceId": "src_01",
           "type": "PLAN",
-          "referenceId": "res_01",
-          "label": "겨울 확장 계획 결과"
+          "label": "겨울 확장 계획 결과",
+          "reference": {
+            "resourceType": "SIMULATION_RESULT",
+            "referenceId": "res_01",
+            "version": 5
+          },
+          "provider": null,
+          "dataset": null,
+          "region": null,
+          "period": {
+            "from": "2026-10-01",
+            "to": "2027-09-30"
+          },
+          "updatedAt": "2026-09-02T10:00:00+09:00",
+          "retrievedAt": "2026-09-02T10:05:03+09:00",
+          "freshness": "CURRENT",
+          "navigation": {
+            "kind": "IN_APP",
+            "href": "/stores/str_01/scenarios/scn_01/results/res_01",
+            "label": "계획 결과 보기"
+          }
         }
       ],
       "basis": {
@@ -1807,12 +2082,129 @@ Query: `page`, `size`, `sort=createdAt,asc`.
         "scenarioVersion": 5,
         "asOf": "2026-09-02T10:00:00+09:00"
       },
+      "warnings": [],
       "limitations": [
         "향후 매출은 예측값입니다."
       ],
       "followUpQuestions": [
         "광고 실행 월을 바꿔볼까요?"
       ]
+    }
+  ],
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 2,
+    "totalPages": 1
+  }
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
+| 410 | AI_CONVERSATION_EXPIRED | 마지막 활동 후 보존 기간이 지나 메시지를 조회할 수 없음 |
+
+### 4. 프런트 처리
+
+- 출처를 답변 가까이에 표시하고 외부 출처는 기관·지역·기간·갱신 시점과 원본 이동 링크를 함께 표시한다.
+- `generation.status`로 준비 중·성공·실패를 복원한다. `FAILED`이면서 `retryable=true`이면 JOB-03 재시도를 제공하고, 재시도해도 같은 ASSISTANT placeholder를 사용한다.
+- `basis.stale=true` 또는 `sources[].freshness=STALE`이면 오래된 데이터임을 표시하고 최신 기준은 새 대화에서 사용하도록 안내한다.
+- `warnings`로 데이터 없음·연결 해제·외부 자료 장애를 답변과 구분해 표시한다.
+- `metrics`는 API가 준 값·단위만 렌더링하며 본문에서 숫자를 다시 파싱하지 않는다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- 민감정보 마스킹 후 저장·반환한다.
+- 대화 기준 버전과 다른 최신 데이터를 조용히 섞지 않는다.
+- `metrics[].value`는 Tool 결과와 검증된 표시용 Snapshot이며 별도의 금융 정본으로 사용하지 않는다. 각 값은 하나 이상의 `sourceIds`와 연결한다.
+- `navigation.href`는 Backend가 생성한 허용된 내부 경로 또는 외부 제공기관 URL만 반환하며 LLM이 임의 URL을 만들지 못하게 한다.
+- ASSISTANT placeholder는 AI-11에서 한 번만 만들고 JOB-03 재시도 시 새 메시지를 추가하지 않는다.
+
+### 6. 검증 항목
+
+- [ ] 모든 완료 ASSISTANT 메시지에 metrics·sources·basis·warnings·limitations·followUpQuestions가 존재한다.
+- [ ] 모든 metric이 존재하는 sourceId를 참조하고 값·단위가 Tool 결과와 일치한다.
+- [ ] 외부 출처에 제공 기관·자료명·지역·기간·갱신·조회 시각과 허용된 원본 링크가 있다.
+- [ ] 새로고침 후 QUEUED·RUNNING·FAILED 상태와 재시도 가능 여부가 복원된다.
+- [ ] 원문 계좌번호와 CI가 응답에 없다.
+
+---
+
+## [AI-13] AI 대화 목록 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 고대영 |
+| 담당 서비스 | AI Orchestrator |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 · BR-044 |
+| 인증 | Bearer Access Token |
+
+현재 사업장·매장의 보존 중인 AI 대화를 최근 활동 순으로 조회한다. 사용자는 목록에서 기존 대화를 다시 열고 AI-12로 메시지와 답변 Job 상태를 복원한다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations`
+
+Query: `page`, `size`, `sort=updatedAt,desc`.
+
+요청 본문 없음.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| content | 보존 중인 대화 목록 | array<object> |
+| content[].conversationId | 대화 ID | string |
+| content[].status | `ACTIVE` | enum |
+| content[].title | 첫 질문을 바탕으로 생성한 안전한 제목. 질문 전에는 `새 대화` | string |
+| content[].scenario | 계획 ID·이름 Snapshot. 없으면 null | object |
+| content[].basis | Twin·Scenario 버전, 기준 시각, stale 여부 | object |
+| content[].externalSources | 외부 자료 허용·가용 상태 | object |
+| content[].messageCount | USER·ASSISTANT placeholder를 포함한 메시지 수 | number |
+| content[].lastMessage | 마지막 메시지 ID·role·마스킹된 preview·createdAt | object |
+| content[].activeAnswer | 진행·실패 중인 AI_ANSWER의 jobId·status·retryable. 없으면 null | object |
+| content[].createdAt / updatedAt / expiresAt | 생성·마지막 활동·MVP 기본 보존 만료 시각 | datetime |
+| page | 페이지 정보 | object |
+
+```json
+{
+  "content": [
+    {
+      "conversationId": "conv_01",
+      "status": "ACTIVE",
+      "title": "겨울 확장 계획의 위험한 달",
+      "scenario": {
+        "scenarioId": "scn_01",
+        "name": "겨울 확장 계획"
+      },
+      "basis": {
+        "twinVersion": 14,
+        "scenarioVersion": 5,
+        "asOf": "2026-09-02T10:00:00+09:00",
+        "stale": false
+      },
+      "externalSources": {
+        "allowed": false,
+        "consentStatus": "NOT_GRANTED",
+        "consentedAt": null,
+        "availability": "DISABLED_BY_USER"
+      },
+      "messageCount": 2,
+      "lastMessage": {
+        "messageId": "msg_02",
+        "role": "ASSISTANT",
+        "preview": "가장 적게 남는 달은 2027년 1월입니다.",
+        "createdAt": "2026-09-02T10:05:00+09:00"
+      },
+      "activeAnswer": null,
+      "createdAt": "2026-09-02T10:00:00+09:00",
+      "updatedAt": "2026-09-02T10:05:08+09:00",
+      "expiresAt": "2026-12-01T10:05:08+09:00"
     }
   ],
   "page": {
@@ -1829,20 +2221,26 @@ Query: `page`, `size`, `sort=createdAt,asc`.
 | HTTP | code | 조건 |
 | --- | --- | --- |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
-| 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
-| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장이 없거나 접근할 수 없음 |
+
+만료된 대화는 목록에서 제외한다. 목록을 반복 조회해도 대화·메시지·Job을 새로 만들지 않는다.
 
 ### 4. 프런트 처리
 
-- 출처를 답변 가까이에 표시하고 외부 출처는 기관·지역·기간을 함께 표시한다.
-- 답변 실패 메시지는 사용자 질문과 구분한다.
+- `updatedAt` 내림차순으로 대화 목록을 표시하고 선택 시 AI-12를 호출한다.
+- 화면의 `새 대화`는 AI-10을 호출하며 기존 대화를 삭제하지 않는다. v1.5에는 대화 삭제 API가 없다.
+- `activeAnswer`가 있으면 준비 중·실패 상태를 목록에도 표시한다.
+- `expiresAt`은 MVP 기본 90일 보존 정책의 예상 만료 시각이며 배포 설정과 최종 합의에 따라 달라질 수 있음을 안내한다.
 
 ### 5. 백엔드·데이터 구현 메모
 
-- 민감정보 마스킹 후 저장·반환한다.
-- 대화 기준 버전과 다른 최신 데이터를 조용히 섞지 않는다.
+- 목록은 현재 userId·businessId·storeId가 모두 일치하는 대화만 반환한다.
+- title·preview는 마스킹된 저장값만 사용하고 원문 계좌번호·인증정보를 포함하지 않는다.
+- 보존 기간은 MVP 기본 마지막 활동 후 90일이며 배포 설정으로 조정할 수 있다. 계약은 `REVIEW` 상태에서 담당자 합의 후 확정한다.
 
 ### 6. 검증 항목
 
-- [ ] 모든 ASSISTANT 메시지에 sources·basis·limitations가 존재한다.
-- [ ] 원문 계좌번호와 CI가 응답에 없다.
+- [ ] 다른 사업장·매장 대화가 섞이지 않는다.
+- [ ] 목록에서 대화를 다시 열면 같은 basis·메시지·Job 상태가 복원된다.
+- [ ] 새 대화를 생성해도 이전 대화와 메시지가 사라지지 않는다.
+- [ ] 목록 조회만으로 대화·메시지·Job 수가 증가하지 않는다.

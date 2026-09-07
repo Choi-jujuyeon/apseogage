@@ -147,7 +147,7 @@ POST /api/v1/businesses/{businessId}/stores
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -199,11 +199,24 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 POST /businesses/{bizId}/stores
 → 201 { storeId }
 
-POST /businesses/{bizId}/stores/{storeId}/pos-link-sessions   [POS-01]
-→ 201 { linkCode }
+POST /businesses/{bizId}/stores/{storeId}/pos-connection-sessions   [POS-05]
+  Body { serviceCode }
+→ 201 { sessionId, providerBusiness, snapshotVersion }
+
+GET  /businesses/{bizId}/stores/{storeId}/pos-connection-sessions/{sessionId}     [POS-06]
+→ 200 { providerBusiness, snapshotVersion }
+
+POST /businesses/{bizId}/stores/{storeId}/pos-connection-sessions/{sessionId}/confirm   [POS-08]
+→ 201 { dataSourceId }
 또는
+POST /businesses/{bizId}/bank-account-verifications          [DS-07]
+→ POST /businesses/{bizId}/bank-account-verifications/{verificationId}/verify   [DS-08]
+
 POST /businesses/{bizId}/data-sources                          [DS-02]
 → 201 { dataSourceId }
+
+POST /businesses/{bizId}/sync-jobs                             [SYNC-01]
+→ 202 { jobId }
 
 POST /businesses/{bizId}/stores/{storeId}/twins                [TWIN-01]
 → 202 { jobId }
@@ -417,9 +430,9 @@ GET /stores
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -564,13 +577,13 @@ GET /stores/{storeId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | [API 공통 규약](../common.md#3-공통-요청-헤더) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 

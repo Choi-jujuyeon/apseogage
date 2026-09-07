@@ -6,6 +6,8 @@
 >
 > 한 단계가 완전히 검증되기 전에는 다음 단계로 넘어가지 않는다.
 
+> 기능 범위와 요구사항 ID는 v1.5 `docs/requirements/`를 정본으로 사용한다. API는 `docs/api-spec/`에서 상태를 확인한다. `REVIEW`는 합의 중인 초안이므로 구현·연동의 최종 계약으로 사용하지 않고, 담당자 합의를 마친 `READY`만 구현한다. `DEPRECATED` 계약은 신규 구현하지 않는다.
+
 
 
 # 0. 착수 전 확인
@@ -43,7 +45,6 @@
 
 - [ ] EC2 인스턴스 사양 확보: **최소 8GB RAM** (JVM 5개 = Edge·Financial·Scenario·Notification·Kafka)
 - [ ] 아키텍처 기준 문서 확인: `docs/아키텍쳐.html` (v41)
-      ※ 문서 내 **`LocalFlow`는 `앞서가게`의 이전 명칭**이다. 같은 서비스를 가리킨다.
 - [ ] Jenkins 에이전트 Java 21 · Node 24 — **Phase 7(CD)에서 처리** (현재 Jenkins 미구축)
       ※ CI 는 GitLab CI 가 컨테이너 이미지로 처리한다 (`eclipse-temurin:21-jdk`, `node:24-alpine`)
 
@@ -290,6 +291,8 @@
 - [x] 공유 테이블 분리 — `OUTBOX_EVENT`→financial·simulation, `PROCESSED_EVENT`→simulation·notification. `producer_service`·`consumer_service` 컬럼 제거
       ※ 하나의 테이블을 여러 서비스가 쓰면 Data Ownership 위반이다
 
+> **ERD 담당 확인 필요:** `AI_STRUCTURING_SESSION`은 자연어 카드 생성 흐름의 기존 구조다. v1.5에서는 `AI-01~05`가 `DEPRECATED`이므로 이 테이블의 유지·제거·대체 여부는 ERD 담당 변경안에서 확정한다. 이 체크리스트에서는 DB 결정을 변경하지 않는다.
+
 ## 3-B. DDL 변환
 
 - [x] `TIMESTAMP` → **`TIMESTAMPTZ`** 전량 변환 — 실행 후 `timestamptz` 130개 / `timestamp` **0개** 확인
@@ -528,7 +531,10 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [ ] **전환 스위치** `ADAPTER_*=real|mock` 환경변수 (`@ConditionalOnProperty`) — 재빌드 없이 전환
 - [ ] Mock과 실제 Adapter가 **같은 정규화 결과**를 내는지 테스트 (FR-DATA-015)
 - [ ] LLM 상한: `LLM_MAX_TOKENS` / `LLM_TIMEOUT_SECONDS` / `LLM_DAILY_CALL_LIMIT`
-- [ ] 상한 초과 시 수동 편집 경로로 fallback (FR-AI-013), Schema 재시도 최대 2회 (FR-AI-016)
+- [ ] 상한 초과·AI 장애 시 직접 카드 편집·저장·Simulation과 Engine 결과 조회 경로 유지 (FR-AI-013)
+- [ ] 카드 영향 요약·결과 설명·질의응답 Context에서 사업장 권한 확인과 민감정보 최소화·마스킹 적용 (FR-AI-019)
+- [ ] `AI에게 물어보기` Tool을 조회·설명 전용으로 제한하고 상태 변경 API 호출 차단 (FR-AI-020)
+- [ ] 자연어 카드 생성 `AI-01~05`와 한계 역산 `SIM-04~05`를 신규 구현·호출하지 않음
 
 ## S3
 - [ ] Private Import Bucket 설계
