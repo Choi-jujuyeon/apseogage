@@ -4,10 +4,25 @@
 
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
-| core | Edge API | 10 |
+| core | **Auth Service** | 10 |
 | financial | Financial Service | 28 |
 | simulation | Scenario Service | 25 |
 | notification | Notification Service | 5 |
+
+> **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
+> 근거 `NFR-011` — Auth/Identity Service 가 인증·계정 연결을 처리하고 **API Server 가
+> 서비스 Token 과 권한을 검증**한다. Spec `docs/specs/2026-09-07-auth-service-split.md`.
+>
+> - **Gateway(edge-api)는 스키마도 DB 계정도 갖지 않는다.** Ownership *판정*은 Gateway 가
+>   하지만 판정 입력은 JWT claim 과 Auth 가 채운 Redis 권한 캐시이며, 캐시 miss 는
+>   Auth Internal REST 로 채운다 — **DB 로 fallback 하지 않는다.**
+> - DB 계정은 스키마를 소유한 4개뿐이다: `auth_app` / `financial_app` / `scenario_app` /
+>   `notification_app` (`infra/postgres/init/03-roles.sh`). `edge_app` 은 폐지됐다.
+> - `core` 는 내부 FK 때문에 **쪼개지 않는다.**
+> - 현재 적용된 마이그레이션(`backend/auth-service/src/main/resources/db/migration/`)은
+>   `app_user` · `auth_identity` · `user_identity` · `business` · `business_member` · `store` ·
+>   `audit_log` **7개**다. 위 표의 10개는 이 ERD 검토본의 목표치이며
+>   `password_reset_token` · `outbox_event` · `processed_event` 는 아직 미적용이다.
 
 서비스는 자신의 스키마만 조회·변경한다. 같은 스키마의 FK만 선언하고 다른 서비스 ID는 논리 참조로 유지한다. 다른 서비스의 사용자·사업장·Twin 값은 권한 확인한 Internal REST/Event/Snapshot으로 검증한다. 생성 DDL의 BIGINT identity는 내부 PK이며 Public API는 public_id를 노출한다. 기존 UUID 기반 Job ID 이전은 운영 Migration 설계에서 검토한다.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 이미지 6개를 Commit SHA 로 태깅해 빌드한다.
+# 이미지 7개를 Commit SHA 로 태깅해 빌드한다.
 #
 # Registry 를 쓰지 않는다 (OQ-008). 빌드 머신과 실행 머신이 같은 EC2 이므로
 # Docker 로컬 이미지 저장소가 보관 역할을 한다. 태그가 다르면 덮어쓰지 않으므로
@@ -40,10 +40,11 @@ echo
 
 # 서비스명:Dockerfile경로:빌드컨텍스트
 #
-# 백엔드 4개는 컨텍스트가 저장소 루트다 — Dockerfile 이 gradlew·settings.gradle·backend/ 를
+# 백엔드 5개는 컨텍스트가 저장소 루트다 — Dockerfile 이 gradlew·settings.gradle·backend/ 를
 # 복사하기 때문이다. ai/frontend 는 자기 디렉터리만 쓴다.
 BUILDS=(
     "edge-api:backend/edge-api/Dockerfile:."
+    "auth-service:backend/auth-service/Dockerfile:."
     "financial-service:backend/financial-service/Dockerfile:."
     "scenario-service:backend/scenario-service/Dockerfile:."
     "notification-service:backend/notification-service/Dockerfile:."
@@ -53,7 +54,7 @@ BUILDS=(
 
 # 임시 태그로 전부 빌드한 뒤 마지막에 한꺼번에 최종 태그를 붙인다.
 #
-# 6개 중 일부만 성공한 상태로 배포하면 옛 이미지와 새 이미지가 섞인다.
+# 7개 중 일부만 성공한 상태로 배포하면 옛 이미지와 새 이미지가 섞인다.
 # 실패하면 최종 태그가 하나도 안 만들어지므로, up -d 가 존재하지 않는 태그를 만나
 # 즉시 실패한다 — 섞인 배포보다 낫다.
 STAGING="build-in-progress-$$"
@@ -77,7 +78,7 @@ for entry in "${BUILDS[@]}"; do
 done
 
 echo
-echo "===== 6개 전부 성공. 태그 '$TAG' 확정 ====="
+echo "===== 7개 전부 성공. 태그 '$TAG' 확정 ====="
 for name in "${BUILT[@]}"; do
     docker tag "$REGISTRY/$name:$STAGING" "$REGISTRY/$name:$TAG"
     echo "  $REGISTRY/$name:$TAG"
@@ -87,8 +88,17 @@ echo
 echo "배포:"
 echo "  IMAGE_TAG=$TAG docker compose -f docker-compose.prod.yml up -d"
 echo
-echo "현재 보관 중인 태그 (롤백 대상):"
+# 롤백 가능한 태그를 센다.
+#
+# edge-api 태그만 보면 안 된다. deploy.sh 의 자동 롤백은 7개 이미지가 **전부** 있어야
+# 동작한다. 서비스를 추가한 배포 이후에는 이전 SHA 에 그 이미지가 없어서
+# edge-api 태그가 보여도 실제로는 롤백이 불가능하다.
+echo "현재 보관 중인 태그 (7개가 다 있는 SHA 만 롤백 가능):"
 docker images --format '{{.Repository}}:{{.Tag}}' \
-    | grep "^$REGISTRY/edge-api:" \
+    | grep "^$REGISTRY/" \
     | grep -v "build-in-progress" \
-    | sed 's/^/  /'
+    | awk -F: -v n="${#BUILDS[@]}" '{ tag[$NF]++ } END {
+          for (t in tag) printf "  %-12s %d/%d %s\n", t, tag[t], n,
+              (tag[t] == n ? "✔ 롤백 가능" : "✘ 이미지 부족 — 자동 롤백 불가")
+      }' \
+    | sort -r

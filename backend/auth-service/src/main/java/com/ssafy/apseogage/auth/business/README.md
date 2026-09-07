@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| 서비스 | `edge-api` |
+| 서비스 | `auth-service` |
 | 소유 스키마 | `core` |
 | 요구사항 | FR-AUTH-004, FR-AUTH-005 |
 
@@ -16,7 +16,9 @@
 ## 담당 테이블
 
 - `BUSINESS`
-- `BUSINESS_MEMBER`
+- `BUSINESS_MEMBER` — **이 폴더가 유일한 소유자다.** 이전에는 `ownership/` 도 자기 소유로
+  적고 있었으나(v53 이전 결함), `ownership/` 은 Gateway 에 남아 테이블을 갖지 않는다.
+  Gateway 는 Auth 가 채운 권한 캐시를 읽어 판정만 한다.
 - `STORE`
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).

@@ -1,16 +1,20 @@
-package com.ssafy.apseogage.edge;
+package com.ssafy.apseogage.auth;
 
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
  * 통합 테스트용 PostgreSQL.
  *
- * <p>JPA 가 classpath 에 올라오면서 @SpringBootTest 에 실제 DataSource 가 필요해졌다.
+ * <p>이 서비스는 {@code core} 스키마를 소유하므로 JPA 와 Flyway 가 classpath 에 있고
+ * {@code @SpringBootTest} 에 실제 DataSource 가 필요하다.
  * H2 로 대체하지 않는다 — PostgreSQL 과 동작이 달라 검증이 무의미해진다.
+ *
+ * <p>Redis 컨테이너는 두지 않는다. 권한 캐시(reader 는 gateway, writer 는 Auth)는
+ * 아직 코드가 없어 쓰지 않는 컨테이너를 띄우면 테스트만 느려진다.
+ * 캐시 구현 Spec 에서 필요해지는 시점에 추가한다.
  *
  * <p>운영과 같은 이미지·인코딩·타임존을 쓴다.
  */
@@ -28,18 +32,5 @@ public class PostgresTestSupport {
 				.withEnv("TZ", "Asia/Seoul")
 				.withCommand("postgres", "-c", "timezone=Asia/Seoul")
 				.withInitScript("db/init-test-schema.sql");
-	}
-
-	/**
-	 * Job 접수의 idempotency 매핑용 (OQ-004).
-	 *
-	 * <p>운영과 같은 이미지를 쓴다. 인메모리 대체품은 TTL·SET NX 동작이 달라
-	 * "동시 요청에서 하나만 통과" 를 검증할 수 없다.
-	 */
-	@Bean
-	@ServiceConnection(name = "redis")
-	@SuppressWarnings("resource")
-	GenericContainer<?> redisContainer() {
-		return new GenericContainer<>("redis:7.4.11").withExposedPorts(6379);
 	}
 }

@@ -95,7 +95,7 @@ load_dotenv() {
 	export SPRING_PROFILES_ACTIVE=local
 
 	local missing=()
-	for key in EDGE_DB_PASSWORD FINANCIAL_DB_PASSWORD SCENARIO_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
+	for key in AUTH_DB_PASSWORD FINANCIAL_DB_PASSWORD SCENARIO_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
 		[ -n "${!key:-}" ] || missing+=("$key")
 	done
 	if [ ${#missing[@]} -gt 0 ]; then

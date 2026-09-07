@@ -92,14 +92,21 @@ services:
       <<: *jvm-env
       # 앱 컨테이너는 Compose 의 environment 로 준 것만 받는다.
       # .env 는 Compose 파일 안의 ${...} 치환에만 쓰이고 컨테이너로 자동 전달되지 않는다.
-      # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT Secret 까지 모든 컨테이너가 갖게 된다.
+      # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT 키까지 모든 컨테이너가 갖게 된다.
       # 서비스는 자기 계정 비밀번호 하나만 받는다 (CLAUDE.md 9).
-      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      #
+      # DB 비밀번호가 없다. 이 서비스는 스키마를 소유하지 않는다
+      # (Spec 2026-09-07-auth-service-split, NFR-011).
+      # JWT 는 **공개키만** 받는다 — 개인키는 auth-service 에만 있다.
+      JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:?JWT_PUBLIC_KEY_BASE64 가 필요합니다 (RS256 공개키. 개인키는 주지 않는다)}
+      AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
+      OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
-      postgres: {condition: service_healthy}
+      # postgres 의존이 없다 — DB 커넥션을 갖지 않는다.
       redis: {condition: service_healthy}
       kafka: {condition: service_healthy}
+      auth-service: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
       interval: 30s
@@ -109,6 +116,32 @@ services:
     mem_limit: 512m
     logging: *default-logging
     networks: [public-network, private-network]
+
+  # Auth — 인증/인가 전용. core 스키마 소유자 (NFR-011).
+  # 외부에 공개하지 않는다 (NFR-009, NFR-010). host port 를 열지 않고 private-network 만 붙는다.
+  auth-service:
+    <<: *restart
+    image: ${REGISTRY}/auth-service:${IMAGE_TAG}
+    environment:
+      <<: *jvm-env
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 개인키는 여기에만 있다. gateway 는 공개키만 받는다.
+      JWT_PRIVATE_KEY_BASE64: ${JWT_PRIVATE_KEY_BASE64:?JWT_PRIVATE_KEY_BASE64 가 필요합니다 (RS256 개인키)}
+      JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:?JWT_PUBLIC_KEY_BASE64 가 필요합니다}
+      OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [private-network]
 
   financial-service:
     <<: *restart
@@ -201,9 +234,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
       # 03-roles.sh 가 읽는다. 이게 없으면 최초 기동 시 init 이 중단되어
-      # edge_app/financial_app/scenario_app/notification_app 계정이 생기지 않고
-      # 4개 서비스가 전부 인증 실패한다.
-      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다}
+      # auth_app/financial_app/scenario_app/notification_app 계정이 생기지 않고
+      # 스키마 소유 서비스 4개가 전부 인증 실패한다.
+      #
+      # ⚠ init 스크립트는 **빈 볼륨에서만** 실행된다. 이미 배포된 환경에
+      # auth_app 을 추가하려면 볼륨을 지우고 재기동해야 한다(데이터가 사라진다).
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 필요합니다}
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다}
       SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 필요합니다}

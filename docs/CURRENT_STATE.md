@@ -41,6 +41,29 @@ git branch --contains 7e0ca52 --all
 
 ## v1.5 확정 결정
 
+### 서비스 경계 — 아키텍처 v53 (2026-09-07)
+
+기준 문서는 [아키텍처 v53](아키텍쳐_v2.html)이다. `아키텍쳐.html`(v41)은 이전 버전이다.
+
+- **서비스는 6개다.** Gateway(Edge API) / **Auth** / Financial / Scenario / AI / Notification.
+  Auth 를 별도 배포 서비스로 분리했다 — 근거 `NFR-011`.
+  이전 결정(Auth = Edge 내부 모듈)은 폐기됐다.
+- **`core` 스키마 소유자는 Auth Service 다.** Gateway 는 스키마도 DB 계정도 갖지 않는다.
+  Ownership *판정*은 Gateway 가 하되 입력은 JWT claim(RS256 공개키 로컬 검증)과
+  Auth 가 채운 Redis 권한 캐시이며, 캐시 miss 는 Auth Internal REST 로 채운다.
+  **DB 로 fallback 하지 않는다.**
+- **JWT 는 RS256.** 개인키는 auth-service 에만, Gateway 는 공개키만 받는다.
+- DB 계정은 스키마 소유 4개뿐이다 — `auth_app` / `financial_app` / `scenario_app` /
+  `notification_app`. `edge_app` 은 폐지됐다.
+- 운영 컨테이너 **10개**, `mem_limit` 합계 약 4.8GB, EC2 16GB.
+
+구현 Spec: [`specs/2026-09-07-auth-service-split.md`](specs/2026-09-07-auth-service-split.md) (완료)
+
+**아직 코드에 없는 v53 항목** — [`specs/2026-09-07-deploy-topology-v53.md`](specs/2026-09-07-deploy-topology-v53.md) 범위다.
+모듈 개명(`edge-api`→`gateway-api`, `scenario-service`→`simulation-service`),
+Financial API/Batch 분리, Simulation Server A/B 수평 확장, Kafka Topic 4→6.
+그때까지 Kafka Topic 은 **4개**이고 모듈명은 기존 이름을 쓴다.
+
 ### 데이터 연결
 
 - 사용자는 Toss POS에서 발급·복사한 서비스 코드를 앞서가게에 입력한다. 신규 연결은 `POS-05 → POS-06 → POS-08` 순서로 코드 검증·후보 사업장 확인·사용자 확정을 거치며, 취소할 때는 `POS-07`을 사용한다. 사용자 확정 전에는 POS DataSource를 만들지 않는다.
@@ -162,6 +185,6 @@ v1.5 API는 23개 카테고리에 121건이 등록되어 있다.
 3. [요구사항 정의서 v1.5](요구사항%20정의서.md)
 4. [API 명세](api-spec/README.md) 또는 [Event Contract](event-contract.md)
 5. [API·구현 업무 분담](API_WORK_ASSIGNMENT.md)
-6. [아키텍처 배경](아키텍쳐.html)
+6. [아키텍처 v53](아키텍쳐_v2.html)
 
 기획서·프로토타입·과거 디자인 명세는 화면 의도와 도메인 배경을 이해하는 참고 자료다. 현재 정본과 충돌하는 이전 명칭, 자연어 카드 생성, 확인 질문 Agent Loop나 역산 흐름을 구현 근거로 사용하지 않는다.

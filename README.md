@@ -39,13 +39,18 @@ cp .env.example .env
 
 ```bash
 POSTGRES_PASSWORD=localdev
-EDGE_DB_PASSWORD=localdev_edge
+AUTH_DB_PASSWORD=localdev_auth
 FINANCIAL_DB_PASSWORD=localdev_financial
 SCENARIO_DB_PASSWORD=localdev_scenario
 NOTIFICATION_DB_PASSWORD=localdev_notification
 ```
 
-나머지(`JWT_SECRET`·`LLM_API_KEY` 등)는 Phase 4 에서 채운다.
+> DB 계정은 **스키마를 소유한 서비스** 4개만 갖는다. `edge-api`(Gateway)는 DB 커넥션이
+> 없어서 계정도 없다. `core` 는 `auth-service` 가 소유한다.
+
+나머지(`JWT_*_BASE64`·`LLM_API_KEY` 등)는 **비워둬도 로컬은 뜬다.**
+Phase 4(로그인 구현)에서 채운다 — 생성 명령은 `.env.example` 의 인증 절에 있다.
+운영(`docker-compose.prod.yml`)에서는 필수다.
 
 > `.env` 는 커밋되지 않는다. `.env.example` 만 공유한다.
 > 값이 비어 있으면 `docker compose` 가 컨테이너를 띄우기 **전에** 거부한다 —
@@ -62,13 +67,13 @@ NOTIFICATION_DB_PASSWORD=localdev_notification
 bash scripts/dev.sh        # Mac / Linux
 ```
 
-인프라를 띄우고, healthy 를 기다리고, Kafka 토픽을 만들고, 백엔드 4개 · AI · 프론트를
+인프라를 띄우고, healthy 를 기다리고, Kafka 토픽을 만들고, 백엔드 5개 · AI · 프론트를
 백그라운드로 실행한 뒤 헬스까지 확인한다. 로그는 `logs/` 에 서비스별로 쌓인다.
 
 | | |
 |---|---|
 | `dev.ps1 up -InfraOnly` | 인프라만. 앱은 IDE 에서 띄울 때 |
-| `dev.ps1 up -Services edge-api,web` | 담당 서비스만 (JVM 4개는 무겁다) |
+| `dev.ps1 up -Services edge-api,web` | 담당 서비스만 (JVM 5개는 무겁다) |
 | `dev.ps1 status` | 컨테이너 · 포트 점유 확인 |
 | `dev.ps1 down` | 앱 종료 + 컨테이너 중지 (데이터 유지) |
 | `dev.ps1 down -Clean` | 볼륨까지 삭제. 다음 `up` 이 스키마·토픽을 다시 만든다 |
@@ -128,7 +133,8 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 
 | 서비스 | 포트 | 스키마 | API 문서 |
 |---|---|---|---|
-| edge-api | 8080 | `core` | `/swagger-ui.html` — `/api/**` |
+| edge-api (Gateway) | 8080 | **없음** (DB 커넥션 없음) | `/swagger-ui.html` — `/api/**` |
+| auth-service | 8084 | `core` | `/swagger-ui.html` — `/internal/**` |
 | financial-service | 8081 | `financial` | `/swagger-ui.html` — `/internal/**` |
 | scenario-service | 8082 | `simulation` | `/swagger-ui.html` — `/internal/**` |
 | notification-service | 8083 | `notification` | `/swagger-ui.html` — `/internal/**` |
@@ -136,8 +142,12 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 
 **edge-api 는 `/api/**` 만, 나머지는 `/internal/**` 만 명세에 담는다.**
 `/api/**` 는 프론트와의 계약이고 `frontend/src/api/schema.d.ts` 가 그 명세에서 생성되므로
-내부 경로가 섞이면 안 된다. 나머지 3개는 외부 진입점이 아니라 가진 API 가 `/internal/**` 뿐이다.
-운영 프로파일에서는 4개 모두 꺼진다 (`application-prod.yml`).
+내부 경로가 섞이면 안 된다. 나머지는 외부 진입점이 아니라 가진 API 가 `/internal/**` 뿐이다.
+운영 프로파일에서는 전부 꺼진다 (`application-prod.yml`).
+
+> **`edge-api` 는 스키마를 소유하지 않는다.** `core` 는 `auth-service` 소유이고,
+> Ownership 판정은 JWT 로컬 검증 + Redis 권한 캐시로 한다
+> (Spec `docs/specs/2026-09-07-auth-service-split.md`).
 
 > **Jenkins 를 ssh 터널(`-L 8080:...`)로 열어두고 개발한다면 8080 이 겹친다.**
 > `.env` 에서 `EDGE_PORT` 를 비어 있는 포트(예: `8090`)로 바꾸고
@@ -149,7 +159,7 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 ### 6. 확인
 
 ```bash
-./gradlew test                          # 백엔드 120개
+./gradlew test                          # 백엔드 172개
 cd frontend && npm ci && npm test -- --run   # 21개
 cd ai/ai-service && uv sync && uv run pytest # 2개
 ```
@@ -221,8 +231,9 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 | [`docs/요구사항 정의서.md`](docs/요구사항%20정의서.md) | v1.5 서비스 범위·화면·데이터·E2E 인수 시나리오 |
 | [`docs/api-spec/`](docs/api-spec/README.md) | HTTP 계약과 API 승인 상태. `READY` 계약만 구현·연동의 최종 기준 |
 | [`docs/API_WORK_ASSIGNMENT.md`](docs/API_WORK_ASSIGNMENT.md) | API 명세 책임자, 구현 담당, 공동 검토 경계와 미배정 FE 업무 |
+| [`docs/specs/`](docs/specs/) | 작업별 Spec (동결 문서). 중요한 구현은 여기부터 읽는다 |
 | [`docs/event-contract.md`](docs/event-contract.md) | Kafka 비동기 메시지 계약 |
-| [`docs/아키텍쳐.html`](docs/아키텍쳐.html) | 서비스·Topic·네트워크 경계의 배경 자료 |
+| [`docs/아키텍쳐_v2.html`](docs/아키텍쳐_v2.html) | 서비스·Topic·네트워크 경계 (**v53**). `아키텍쳐.html`(v41)은 이전 버전 |
 | [`docs/README.md`](docs/README.md) | 전체 문서의 권한 순서와 변경 시 함께 확인할 문서 |
 | [`docs/기획서.md`](docs/기획서.md) | 도메인 배경. 현재 요구사항과 충돌하면 v1.5 정본을 우선 |
 | [`docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md`](docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md) | 왜 이렇게 세팅했는지. **패키지 구조는 §1-3** |

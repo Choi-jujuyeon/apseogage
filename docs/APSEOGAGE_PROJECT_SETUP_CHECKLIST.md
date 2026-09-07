@@ -1,5 +1,23 @@
 # 앞서가게 프로젝트 초기 세팅 체크리스트
 
+> [!IMPORTANT]
+> ### 일부 항목이 아키텍처 v53 으로 대체됐다 (2026-09-07)
+>
+> **이 문서의 체크 표시는 그 시점의 검증 기록이다.** 사실을 보존하기 위해 고쳐 쓰지 않는다.
+> 아래 항목은 현재 구조와 다르므로 **최신 기준을 따로 확인한다.**
+>
+> | 이 문서의 서술 | 현재 (v53) | 최신 기준 |
+> |---|---|---|
+> | 서비스 5개, Auth = Edge 내부 모듈 | **6개.** Auth 는 별도 서비스, `core` 소유 | `CLAUDE.md` §5 · `.claude/harness/architecture-rules.md` §1 |
+> | DB 계정 `edge_app` / `EDGE_DB_*` | **폐지.** `auth_app` / `AUTH_DB_*`. Gateway 는 DB 계정 없음 | `docs/schema-ownership.md` · `infra/postgres/init/03-roles.sh` |
+> | 컨테이너 9개 / EC2 최소 8GB / 이미지 6개 | **10개 / 16GB / 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
+> | `JWT_SECRET` (대칭키) | **RS256 비대칭키** `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` | `.env.example` 인증 절 |
+> | `edge_app` 권한 격리 실검증 (§393·§398·§494) | 같은 검증을 `auth_app` 기준으로 재실행함 | Spec `docs/specs/2026-09-07-auth-service-split.md` 테스트 기준 |
+>
+> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md`.
+> 아직 반영되지 않은 v53 항목(Financial API/Batch, Simulation A/B, Topic 6개)은
+> `docs/specs/2026-09-07-deploy-topology-v53.md` 범위다.
+
 > 목표: **빈 Repository → 팀원이 바로 개발 가능한 로컬 환경 → EC2 자동 배포 → 기본 운영 안정성 확보**
 >
 > 공통 규칙: **PLAN → DEVELOP → 실제 검증 → REVIEW → Commit/MR → 다음 단계**

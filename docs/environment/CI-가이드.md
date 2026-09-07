@@ -300,7 +300,7 @@ concurrent = 2                # job 2개 병렬. 3 은 하지 마십시오 (아�
 
 | | 메모리 |
 |---|---|
-| 운영 컨테이너 9개 | 4.3GB (`mem_limit` 합계) |
+| 운영 컨테이너 10개 | 4.8GB (`mem_limit` 합계) |
 | backend job (Testcontainers 포함) | 약 3.3GB |
 | frontend / ai / compose | 각 1GB 미만 |
 | 전체 | 15GB |

@@ -64,7 +64,7 @@
 
 | 것 | 어디에 적혀 있나 | 어기면 |
 |---|---|---|
-| 서비스 5개 (Edge / Financial / Scenario / AI / Notification) | `CLAUDE.md` §5, `docs/아키텍쳐.html` | 리뷰에서 막힌다 |
+| 서비스 6개 (Gateway / Auth / Financial / Scenario / AI / Notification) | `CLAUDE.md` §5, `docs/아키텍쳐_v2.html` | 리뷰에서 막힌다 |
 | 스키마 소유권 (`core` `financial` `simulation` `notification`) | `CLAUDE.md` §6, `docs/schema-ownership.md` | 서비스가 다시 붙는다 |
 | AI 는 금액·날짜를 계산하지 않는다 | `CLAUDE.md` §7 | 서비스 존재 이유가 없어진다 |
 | 금액은 원 단위 정수 | `CLAUDE.md` §14, `FR-NORM-003` | **`./gradlew test` 가 막는다** |

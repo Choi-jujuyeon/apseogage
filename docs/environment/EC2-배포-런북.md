@@ -4,15 +4,15 @@
 > 접속 키: `privateDocs/J15A308T.pem` — **저장소에 커밋하지 않는다** (`.gitignore` 25·36행)
 >
 > 이 문서는 SSAFY 공용 가이드가 아니라 **앞서가게 전용 절차서**다.
-> 컨테이너 9개·`.env` 값·스키마 초기화까지 이 프로젝트 기준으로 채워져 있다.
+> 컨테이너 10개·`.env` 값·스키마 초기화까지 이 프로젝트 기준으로 채워져 있다.
 
 ## 이 문서가 만드는 상태
 
 ```
 j15a308.p.ssafy.io
 └─ EC2 (Ubuntu)
-   ├─ [앱] docker compose -f docker-compose.prod.yml   ← 9 컨테이너
-   │   nginx(80/443) · edge · financial · scenario · notification
+   ├─ [앱] docker compose -f docker-compose.prod.yml   ← 10 컨테이너
+   │   nginx(80/443) · edge · auth · financial · scenario · notification
    │   · ai · postgres · redis · kafka
    └─ [배포] jenkins 컨테이너 (127.0.0.1:8080, 외부 비노출)
 ```
@@ -114,16 +114,17 @@ docker run --rm hello-world
 free -h
 ```
 
-`docker-compose.prod.yml` 의 `mem_limit` 합계는 **약 4.3GB** 다.
+`docker-compose.prod.yml` 의 `mem_limit` 합계는 **약 4.8GB** 다.
 
 ```
-nginx 128m + edge 512m + financial 512m + scenario 512m + notification 512m
-+ ai 384m + postgres 768m + redis 192m + kafka 896m = 4,416m
+nginx 128m + edge 512m + auth 512m + financial 512m + scenario 512m
++ notification 512m + ai 384m + postgres 768m + redis 192m + kafka 896m = 4,928m
 ```
 
 - **8GB 미만이면 컨테이너가 `exit 137`(OOM Killer)로 죽는다.** t3.medium(4GB)에서는 기동조차 안 된다
-- 8GB 라면 앱 4.3GB + OS 약 0.5GB → 여유 3GB 정도. Jenkins(약 1GB)를 얹어도 된다.
-  **단 Jenkins 가 빌드를 돌리지 않을 때만** 그렇다 (7장 참고)
+- 8GB 라면 앱 4.8GB + OS 약 0.5GB → 여유 **2.5GB**. Jenkins(약 1GB)를 얹으면 1.5GB 만 남는다.
+  거기서 `build-images.sh` 가 **JDK 빌드 컨테이너를 7회** 돌리므로 8GB 에서는 배포 중 OOM 여유가 거의 없다
+- **16GB 를 쓴다.** v53 의 Financial Batch·Simulation Server B 가 들어오면 5.9GB / 12 컨테이너가 된다
 
 스왑이 없으면 최소한의 완충을 만들어 둔다.
 
@@ -166,23 +167,60 @@ chmod 600 .env
 | `POSTGRES_DB` | `apseogage` | |
 | `POSTGRES_USER` | `apseogage` | |
 | `POSTGRES_PASSWORD` | 생성 | 관리자 계정 |
-| `EDGE_DB_PASSWORD` | 생성 | `03-roles.sh` 가 계정을 만들 때 쓴다 |
+| `AUTH_DB_PASSWORD` | 생성 | `03-roles.sh` 가 `auth_app` 계정을 만들 때 쓴다. **`EDGE_DB_PASSWORD` 는 폐지됐다** — Gateway 는 DB 커넥션이 없다 |
 | `FINANCIAL_DB_PASSWORD` | 생성 | |
 | `SCENARIO_DB_PASSWORD` | 생성 | |
 | `NOTIFICATION_DB_PASSWORD` | 생성 | |
 | `REDIS_PASSWORD` | 생성 | |
 | `KAFKA_CLUSTER_ID` | 아래 명령으로 생성 | **한 번 정하면 바꾸지 않는다** |
-| `JWT_SECRET` | 생성 (32바이트 이상) | |
+| `JWT_PRIVATE_KEY_BASE64` / `JWT_PUBLIC_KEY_BASE64` | 아래 명령으로 생성 | **RS256 비대칭키.** `JWT_SECRET`(대칭키)은 폐지. 개인키는 auth-service 만, Gateway 는 공개키만 받는다 |
 | `CI_HASH_SECRET` | 생성 | |
 | `REGISTRY` | `apseogage` | **Registry 주소가 아니다.** 이미지 이름 접두사 (OQ-008) |
 | `IMAGE_TAG` | 배포할 Commit SHA | `git rev-parse --short HEAD`. `latest` 금지 |
+
+> **DB 계정은 스키마를 소유한 서비스 4개만 갖는다** — `auth_app` / `financial_app` /
+> `scenario_app` / `notification_app`. Gateway 와 AI 는 계정이 없다
+> (Spec `docs/specs/2026-09-07-auth-service-split.md`).
 
 비밀번호 생성:
 
 ```bash
 openssl rand -base64 24     # 각 비밀번호마다 한 번씩
-openssl rand -base64 48     # JWT_SECRET
 ```
+
+JWT RS256 키페어 (**최초 1회**):
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
+openssl rsa -in jwt-private.pem -pubout -out jwt-public.pem
+
+# .env 에는 base64(PEM) 를 한 줄로 넣는다
+openssl base64 -A -in jwt-private.pem     # → JWT_PRIVATE_KEY_BASE64
+openssl base64 -A -in jwt-public.pem      # → JWT_PUBLIC_KEY_BASE64
+
+rm jwt-private.pem jwt-public.pem         # .env 에 넣은 뒤 파일은 지운다
+```
+
+> ### ⚠ PEM 원문을 `.env` 에 그대로 넣지 않는다
+>
+> `.env` 파서는 **multi-line 값을 지원하지 않는다.** PEM 을 여러 줄로 두면
+> compose 가 base64 내용을 변수명으로 읽어
+> `unexpected character "+" in variable name` 으로 **파일 전체를 거부**한다.
+> 그러면 `up -d` 뿐 아니라 `ps`·`down` 까지 막혀 운영이 멈춘다 (2026-09-07 실측).
+>
+> `\n` 으로 치환하는 방법(`awk`/`sed`/`perl`)은 구현마다 백슬래시 처리가 달라
+> 서버에서 조용히 실패한다. **base64 만 쓴다.**
+
+넣은 뒤 검증한다.
+
+```bash
+grep '^JWT_PRIVATE_KEY_BASE64=' .env | cut -d= -f2- \
+  | openssl base64 -d -A | openssl rsa -check -noout      # → RSA key ok
+grep -c '^-----BEGIN' .env                                 # → 0 (0이 아니면 줄이 퍼진 것)
+docker compose -f docker-compose.prod.yml config -q        # → 출력 없음
+```
+
+`*.pem` 은 `.gitignore` 대상이지만 서버에 남겨둘 이유가 없다.
 
 Kafka 클러스터 ID (**최초 1회만**):
 
@@ -215,6 +253,66 @@ docker compose -f docker-compose.prod.yml config -q
 # 이미지 이름이 제대로 만들어졌는지 (REGISTRY/IMAGE_TAG 확인)
 docker compose -f docker-compose.prod.yml config | grep "image:"
 ```
+
+## 3-4. 이미 배포된 서버에 auth-service 를 도입할 때 (1회성)
+
+> Spec `docs/specs/2026-09-07-auth-service-split.md` 적용 시 **한 번만** 하는 절차다.
+> 새로 구축하는 서버는 3-1~3-3 만 하면 된다.
+
+**왜 필요한가**: `03-roles.sh` 는 `/docker-entrypoint-initdb.d` 에 있어 **PGDATA 가 빈 경우에만**
+실행된다. 기존 볼륨이 있으면 파일을 고쳐도 `auth_app` 이 생기지 않고, `core` 소유자도
+`edge_app` 으로 남아 auth-service 가 Flyway 히스토리 테이블에 쓸 수 없다.
+
+**순서를 지킨다. 뒤집으면 복구가 안 된다.**
+
+```bash
+cd /home/ubuntu/apseogage
+
+# ① 업무 데이터가 정말 없는지 먼저 확인한다 (Flyway 히스토리만 남아야 한다)
+docker exec apseogage-postgres-1 psql -U apseogage -d apseogage -tAc \
+  "SELECT schemaname, relname, n_live_tup FROM pg_stat_user_tables WHERE n_live_tup > 0;"
+#   → flyway_schema_history_* 외에 행이 있으면 여기서 멈추고 백업부터 한다 (§Backup)
+
+# ② .env 백업 후 값 교체
+cp .env .env.bak.$(date +%Y%m%d)
+#   - EDGE_DB_URL / EDGE_DB_USERNAME / EDGE_DB_PASSWORD  삭제
+#   - AUTH_DB_PASSWORD / AUTH_PORT=8084 / AUTH_INTERNAL_BASE_URL
+#     / OWNERSHIP_CACHE_TTL_SECONDS=300  추가
+#   - JWT_SECRET 삭제, JWT_PRIVATE_KEY_BASE64 / JWT_PUBLIC_KEY_BASE64 추가 (3-1 의 keygen 참고)
+docker compose -f docker-compose.prod.yml config -q   # 통과해야 다음으로
+
+# ③ 새 이미지를 먼저 빌드한다 — 볼륨을 지우기 전에 해야 한다
+git pull
+bash infra/build-images.sh                            # 7개
+
+# ④ 롤백 대상 확보: 이전 SHA 로도 auth-service 이미지를 만들어 둔다
+#    이걸 안 하면 배포 실패 시 자동 롤백이 "no such image" 로 실패한다
+PREV=$(cat /home/ubuntu/.apseogage/CURRENT_VERSION)
+bash infra/build-images.sh "$PREV"
+
+# ⑤ 볼륨 초기화 — 여기서 서비스가 내려간다
+docker compose -f docker-compose.prod.yml down -v
+
+# ⑥ 배포
+bash infra/deploy.sh                                  # HEAD
+
+# ⑦ Kafka 토픽 재생성 (down -v 로 kafka-data 도 지워졌다)
+docker exec -i apseogage-kafka-1 bash < infra/kafka/create-topics.sh
+
+# ⑧ 검증
+docker exec apseogage-postgres-1 psql -U apseogage -d apseogage -tAc \
+  "SELECT nspname, pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='core';"
+#   → core | auth_app
+docker exec apseogage-postgres-1 psql -U apseogage -d apseogage -tAc \
+  "SELECT rolname FROM pg_roles WHERE rolname LIKE '%\_app' ORDER BY 1;"
+#   → auth_app / financial_app / notification_app / scenario_app  (edge_app 없음)
+curl -s https://j15a308.p.ssafy.io/api/v1/health
+```
+
+> ### ⚠ Jenkins 자동 배포를 먼저 멈춘다
+> `Jenkinsfile` 의 `pollSCM('H/2 * * * *')` 이 머지 2분 뒤 배포를 시작한다.
+> 위 절차 중간에 끼어들면 `.env` 가 아직 안 고쳐진 상태로 배포가 돌아 실패한다.
+> **머지 전에** ②까지 끝내두거나, Jenkins job 을 일시 정지하고 ⑥을 수동으로 실행한다.
 
 ---
 
@@ -256,7 +354,7 @@ git pull
 bash infra/build-images.sh          # HEAD 의 short SHA 로 태깅
 ```
 
-6개(edge / financial / scenario / notification / ai / frontend)를 임시 태그로 빌드한 뒤
+7개(edge / auth / financial / scenario / notification / ai / frontend)를 임시 태그로 빌드한 뒤
 **전부 성공했을 때만** 최종 SHA 태그를 붙인다. 일부만 성공한 상태로 배포되면 옛 이미지와
 새 이미지가 섞이기 때문이다.
 
@@ -272,7 +370,7 @@ docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml ps
 ```
 
-전부 `healthy` 가 될 때까지 기다린다 (Spring 4개는 `start_period: 60s`).
+전부 `healthy` 가 될 때까지 기다린다 (Spring 5개는 `start_period: 60s`).
 
 ```bash
 watch -n 5 'docker compose -f docker-compose.prod.yml ps'
@@ -316,7 +414,7 @@ bash infra/deploy.sh <이전sha>
 Jenkins 는 그래도 빨간불이다 — 배포 자체는 실패했기 때문이다.
 
 ```
-빌드 → up -d → Health 판정 (컨테이너 9개 + Edge 집계)
+빌드 → up -d → Health 판정 (컨테이너 10개 + Edge 집계)
     성공 → CURRENT_VERSION 기록, exit 0
     실패 → FAILED_VERSION 기록 → 이전 버전으로 기동 → Health 재확인 → exit 1
 ```
@@ -665,8 +763,8 @@ Jenkins 컨테이너를 재시작해도 **돌던 빌드가 죽지 않고 이어�
 
 | 증상 | 원인 | 조치 |
 |---|---|---|
-| Spring 4개가 `Failed to configure a DataSource: 'url' attribute is not specified` | `SPRING_PROFILES_ACTIVE` 에 `docker` 가 빠짐. 접속정보는 `application-docker.yml` 에만 있다 | `docker,prod` 인지 확인 |
-| `role "edge_app" does not exist` | 최초 기동 때 `03-roles.sh` 가 실패 (비밀번호 env 누락) | `.env` 확인 후 **볼륨을 지우고 재기동**. init 스크립트는 빈 볼륨에서만 실행된다 |
+| Spring 5개 중 하나가 `Failed to configure a DataSource: 'url' attribute is not specified` | `SPRING_PROFILES_ACTIVE` 에 `docker` 가 빠짐. 접속정보는 `application-docker.yml` 에만 있다 | `docker,prod` 인지 확인 |
+| `role "auth_app" does not exist` | 최초 기동 때 `03-roles.sh` 가 실패 (`AUTH_DB_PASSWORD` 등 누락) | `.env` 확인 후 **볼륨을 지우고 재기동**. init 스크립트는 빈 볼륨에서만 실행된다 |
 | Kafka `InconsistentClusterIdException` | `KAFKA_CLUSTER_ID` 가 볼륨과 불일치 | 원래 값으로 되돌리거나 `kafka-data` 볼륨 삭제 |
 | 컨테이너가 `exit 137` | OOM Killer | `free -h` / `docker stats` 확인. 인스턴스 증설 또는 `mem_limit` 조정 |
 | `invalid reference format` | `REGISTRY`/`IMAGE_TAG` 미설정 | `.env` 확인 |

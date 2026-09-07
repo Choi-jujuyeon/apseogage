@@ -12,7 +12,7 @@
 2. [Requirements 안내](requirements/README.md)에서 담당 영역의 FR·NFR·BR 정본을 찾는다.
 3. [요구사항 정의서 v1.5](요구사항%20정의서.md)에서 서비스 범위, 전체 흐름, 화면과 E2E 인수 시나리오를 확인한다.
 4. HTTP 작업은 [API 명세](api-spec/README.md), 비동기 작업은 [Event Contract](event-contract.md)를 확인한다.
-5. 서비스 경계와 배포 구조를 이해할 때 [아키텍처](아키텍쳐.html)를 배경 자료로 확인한다.
+5. 서비스 경계와 배포 구조를 이해할 때 [아키텍처 v53](아키텍쳐_v2.html)를 배경 자료로 확인한다.
 6. 중요한 구현은 [SDD 가이드](SDD%20가이드.md)에 따라 짧은 작업 Spec을 먼저 작성한다.
 
 ## 문서 권한 순서
@@ -37,7 +37,8 @@
 | API·구현 담당 | [`API_WORK_ASSIGNMENT.md`](API_WORK_ASSIGNMENT.md) | 110개 활성 API와 구현 업무 분담 | 계약 책임과 실제 구현 책임을 구분해 확인 |
 | 비동기 메시지 | [`event-contract.md`](event-contract.md) | Living Document | Producer·Consumer·버전·멱등성 함께 확인 |
 | 데이터 모델 | [ERD.sql](ERD.sql), [스키마 소유](schema-ownership.md) | PostgreSQL REVIEW 검토본 | Backend·운영 Migration 미반영 |
-| 구조 배경 | [`아키텍쳐.html`](아키텍쳐.html) | 배경 자료 | 정본과 충돌하는 이전 흐름은 채택하지 않음 |
+| 구조 배경 | [`아키텍쳐_v2.html`](아키텍쳐_v2.html) | **v53. 현재 기준** | 정본과 충돌하는 이전 흐름은 채택하지 않음 |
+| 구조 배경 (이전) | [`아키텍쳐.html`](아키텍쳐.html) | v41. 참고용 | v53 이 대체함 — 구현 기준으로 쓰지 않음 |
 | 화면 탐색 | [`prototypes/`](prototypes/README.md) | 참고 자료 | 제품 동작이나 API 계약을 확정하지 않음 |
 
 ## 변경 시 함께 확인할 문서

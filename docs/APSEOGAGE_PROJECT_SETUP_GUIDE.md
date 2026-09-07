@@ -1,5 +1,23 @@
 # 앞서가게 프로젝트 초기 세팅 상세 실행 가이드
 
+> [!IMPORTANT]
+> ### 일부 절이 아키텍처 v53 으로 대체됐다 (2026-09-07)
+>
+> **이 문서는 초기 세팅 시점의 실행 기록이다.** 아래 절을 그대로 따라 하면 지금 구조와 어긋난다.
+>
+> | 이 문서의 절 | 무엇이 달라졌나 | 최신 기준 |
+> |---|---|---|
+> | `:511-512`, `:524-526` edge-api DataSource 설정 | **Gateway 는 DataSource·JPA·Flyway 를 갖지 않는다.** `core` 는 auth-service 소유 | `backend/auth-service/src/main/resources/application.yml` |
+> | `:562-564` `EDGE_DB_*` | **폐지.** `AUTH_DB_*` | `.env.example` |
+> | `:1297` `edge_app` | **폐지.** `auth_app` | `infra/postgres/init/03-roles.sh` |
+> | `:145-147` 디렉터리 트리 | `backend/auth-service/` 추가 | `settings.gradle` |
+> | 8GB / t3.large 사양 · 이미지 태그 목록 | **16GB / 컨테이너 10개 / 이미지 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
+> | Nginx → edge-api 프록시 | 유지 (개명은 후속 Spec) | `infra/nginx/nginx.conf` |
+>
+> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md`.
+> **EC2 배포 절차는 이 문서가 아니라 `docs/environment/EC2-배포-런북.md` 를 따른다** —
+> 기존 서버에 auth-service 를 도입하는 1회성 절차는 그 문서 §3-4 에 있다.
+
 > 이 문서는 `APSEOGAGE_PROJECT_SETUP_CHECKLIST.md`를 실제로 순서대로 수행하기 위한 상세 지침서다.
 >
 > 목표: **빈 Repository → 팀원이 즉시 개발 가능한 로컬 환경 → 검증된 CI/CD → 복구 가능한 운영 기반**
