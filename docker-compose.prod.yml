@@ -143,11 +143,17 @@ services:
     logging: *default-logging
     networks: [private-network]
 
+  # Financial 은 배포 단위가 2개다. 서비스는 하나이고 프로파일만 다르다 —
+  # 같은 이미지·같은 모듈·같은 DB 계정(financial_app)을 쓴다 (CLAUDE.md §6 스키마 공유 조건).
+  #   api   → 조회 API · Sync Job 접수 · Scheduler · Flyway 실행
+  #   batch → Kafka 소비 · 수집·정규화 · Twin 갱신 · **Outbox 발행**
   financial-service:
     <<: *restart
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
+      # x-jvm-env 의 docker,prod 에 api 를 더한다. 나중 프로파일이 이긴다.
+      SPRING_PROFILES_ACTIVE: docker,prod,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
@@ -164,11 +170,42 @@ services:
     logging: *default-logging
     networks: [private-network]
 
+  financial-batch:
+    <<: *restart
+    # api 와 **같은 이미지**다. 프로파일만 다르다.
+    image: ${REGISTRY}/financial-service:${IMAGE_TAG}
+    environment:
+      <<: *jvm-env
+      SPRING_PROFILES_ACTIVE: docker,prod,batch
+      FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 컨테이너 내부 포트를 바꿔 api 와 구분한다. 같은 이미지라 기본값이 8081 이다.
+      FINANCIAL_PORT: 8085
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      # api 가 Flyway 를 먼저 돌려야 한다. batch 는 flyway.enabled=false 이고
+      # ddl-auto=validate 라, 스키마가 없으면 기동에 실패한다.
+      financial-service: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8085/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [private-network]
+
+  # Simulation Server A — 기본 인스턴스. API + Worker 를 함께 수행한다.
   scenario-service:
     <<: *restart
     image: ${REGISTRY}/scenario-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
+      # api 를 **마지막에** 둔다. worker 프로파일이 뒤에 오면 그쪽 설정이 이긴다.
+      SPRING_PROFILES_ACTIVE: docker,prod,worker,api
       SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
@@ -186,6 +223,48 @@ services:
       start_period: 60s
     mem_limit: 512m
     logging: *default-logging
+    networks: [private-network]
+
+  # Simulation Server B — 확장 Worker Only.
+  #
+  # 평시에는 뜨지 않는다. 부하 검증·시연 때만 띄운다.
+  #   docker compose -f docker-compose.prod.yml --profile scale up -d simulation-b
+  #   docker compose -f docker-compose.prod.yml stop simulation-b      # 안정화되면 종료
+  #
+  # 확장 판단 지표: Kafka Consumer Lag · CPU · 평균 처리시간.
+  # 자동 판단 체계는 NFR-030(Medium)이라 이번 범위가 아니다 — 사람이 보고 띄운다.
+  #
+  # deploy.sh 는 `-ge` 로 세므로 이걸 켜도(12개) 배포 판정이 깨지지 않는다.
+  # Gateway 집계 Health 에서도 optional 로 등록돼 있어 꺼져 있어도 status 를 떨어뜨리지 않는다.
+  simulation-b:
+    <<: *restart
+    profiles: ["scale"]
+    # Server A 와 **같은 이미지**다. 프로파일만 다르다 (v53: 동일 Image / Worker 전용 모드).
+    image: ${REGISTRY}/scenario-service:${IMAGE_TAG}
+    environment:
+      <<: *jvm-env
+      # worker 만. api 를 주지 않는다 → REST 를 담당하지 않는다.
+      SPRING_PROFILES_ACTIVE: docker,prod,worker
+      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 마이그레이션은 Server A 만 한다. 프로파일 순서에 의존하지 않도록 여기서 못박는다.
+      SPRING_FLYWAY_ENABLED: "false"
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      # A 가 Flyway 를 끝낸 뒤에 붙는다.
+      scenario-service: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 512m
+    logging: *default-logging
+    # host port 를 열지 않는다. Nginx upstream 에도 넣지 않는다 —
+    # 열면 Gateway 를 우회하는 두 번째 진입점이 되어 NFR-009 를 깬다.
     networks: [private-network]
 
   notification-service:

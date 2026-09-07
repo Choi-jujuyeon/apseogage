@@ -16,10 +16,11 @@ apseogage:
   outbox:
     scheduler:
       enabled: false
-  # health 대상은 비워둔다. 통합 테스트에 하위 서비스가 없으므로
+  # health 대상을 비워둔다. 통합 테스트에 하위 서비스가 없으므로
   # 실제 호출이 일어나면 타임아웃만큼 느려진다. 집계 규칙은 단위 테스트가 검증한다.
+  #
+  # HealthTargets.asMap() 이 빈 URL 대상을 걸러내므로 targets 를 아예 두지 않으면
+  # 집계 대상이 0개가 된다 — 이게 의도다.
   health:
-    financial: ""
-    scenario: ""
-    notification: ""
-    ai: ""
+    targets: {}
+    optional: []

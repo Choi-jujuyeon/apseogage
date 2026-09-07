@@ -27,16 +27,26 @@ PARTITIONS=3
 REPLICATION=1
 
 # 토픽명 : 설명
+#
+# 아키텍처 v53 기준 6개. 계약 정본은 docs/event-contract.md 다.
+# Topics.java (4개 모듈) 와 이 목록이 어긋나면 Producer 는 성공하고 Consumer 는 대기한다.
 TOPICS=(
-	"SIMULATION_JOB_REQUESTED:Edge -> Scenario. Job 접수 (FR-JOB-003, 아키텍처 v41)"
-	"FINANCIAL_TWIN_UPDATED:Financial -> Scenario. Twin 갱신 -> 재평가 (FR-RES-011)"
-	"ANOMALY_DETECTED:Financial -> Notification. 이상 탐지 (FR-ALERT-008)"
-	"SCENARIO_RISK_CHANGED:Scenario -> Notification. 위험도 변화 (FR-ALERT-002)"
+	# ── 작업 큐 — 서로 순서 관계가 없다 ──
+	"SIMULATION_JOB_REQUESTED:Gateway -> Simulation. Job 접수 (FR-JOB-003, FR-JOB-006)"
+	"FINANCIAL_SYNC_REQUESTED:Financial API -> Financial Batch. 수집·동기화 Job 접수 (FR-JOB-001)"
+	"AI_EXPLANATION_REQUESTED:Simulation -> AI. 긴 설명 비동기 생성 (Producer/Consumer 미구현)"
+	# ── 도메인 이벤트 — businessId 기준 순서 보장 ──
+	"FINANCIAL_TWIN_UPDATED:Financial Batch -> Simulation. Twin 갱신 -> 재평가 (FR-RES-011)"
+	"ANOMALY_DETECTED:Financial Batch -> Notification. 이상 탐지 (FR-ALERT-003)"
+	"SCENARIO_RISK_CHANGED:Simulation -> Notification. 위험도 변화 (FR-ALERT-002)"
 )
 
 # TRANSACTION_CLASSIFICATION_CORRECTED 는 만들지 않는다.
 # 분류 정정도 결국 Twin 을 바꾸므로 FINANCIAL_TWIN_UPDATED 의 changeReason 으로 표현한다.
-# 토픽을 늘리면 Consumer 가 두 토픽의 순서를 맞춰야 하는데, 그건 보장할 수 없다.
+#
+# "토픽을 늘리면 순서를 맞출 수 없다" 는 논거는 **도메인 이벤트에만** 해당한다.
+# 같은 현실 변화가 두 경로로 전파되면 BR-019 가 깨진다.
+# v53 에서 추가한 2개는 작업 큐라서 서로 순서 관계가 없고, 이 판단은 그대로 유효하다.
 
 create() {
 	local topic="$1" desc="$2"

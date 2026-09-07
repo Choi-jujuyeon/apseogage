@@ -1,6 +1,6 @@
 # Event Contract
 
-> Kafka 를 통한 서비스 간 통신 규약. 아키텍처 v41 · NFR-020 · NFR-021 · 기획서 §49.
+> Kafka 를 통한 서비스 간 통신 규약. 아키텍처 v53 · NFR-017 · NFR-018 · NFR-020 · 기획서 §49.
 
 ---
 
@@ -57,12 +57,43 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 ## 2. Topic
 
+아키텍처 v53 기준 **6개**다. 작업 큐와 도메인 이벤트를 구분한다 — 이 구분이
+`TRANSACTION_CLASSIFICATION_CORRECTED` 를 거부한 논거와 토픽 2개를 추가한 논거를 함께 설명한다.
+
+**작업 큐** — 오래 걸리는 작업을 API 요청과 분리한다. 서로 순서 관계가 없다.
+
 | Topic | Producer | Consumer | 계기 |
 |---|---|---|---|
-| `SIMULATION_JOB_REQUESTED` | **Edge** | Scenario | 사용자 Simulation 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021) |
-| `FINANCIAL_TWIN_UPDATED` | **Financial** | Scenario | Twin 갱신 → ACTIVE만 자동 재평가 (FR-ALERT-001, BR-048) |
-| `ANOMALY_DETECTED` | **Financial** | Notification | 이상 탐지 (FR-ALERT-008) |
-| `SCENARIO_RISK_CHANGED` | **Scenario** | Notification | 위험도 변화 (FR-ALERT-002) |
+| `SIMULATION_JOB_REQUESTED` | **Simulation** (Outbox) | Simulation A·B | 사용자 Simulation 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021). Gateway 는 접수를 중계하고 `202`+`jobId` 를 반환한다 — §5 |
+| `FINANCIAL_SYNC_REQUESTED` | **Financial `api`** | Financial `batch` | 정기·수동 동기화 요청 (FR-JOB-001) |
+| `AI_EXPLANATION_REQUESTED` | (미구현) | (미구현) | 긴 설명·리포트 비동기 생성 |
+
+**도메인 이벤트** — 현실 상태 변경을 전파한다. `businessId` 기준 순서가 보장돼야 한다.
+
+| Topic | Producer | Consumer | 계기 |
+|---|---|---|---|
+| `FINANCIAL_TWIN_UPDATED` | **Financial `batch`** | Simulation A·B | Twin 갱신 → ACTIVE만 자동 재평가 (FR-ALERT-001, BR-048) |
+| `ANOMALY_DETECTED` | **Financial `batch`** | Notification | 이상 탐지 (FR-ALERT-003) |
+| `SCENARIO_RISK_CHANGED` | **Simulation A** | Notification | 위험도 변화 (FR-ALERT-002) |
+
+> ### `AI_EXPLANATION_REQUESTED` — 토픽만 존재한다
+>
+> Producer·Consumer 가 **없다.** 두 가지가 미정이기 때문이다.
+> - AI Service 에 Kafka 라이브러리가 없다 (`ai/ai-service/pyproject.toml`)
+> - **완성된 설명을 저장할 경로가 정해지지 않았다.** AI 는 스키마가 없으므로
+>   `simulation` 에 직접 쓰면 CLAUDE.md §6 위반이다 → Simulation Internal REST 콜백이
+>   필요하고, 그 지점에서 금액·날짜를 Engine 결과와 교차검증해야 한다 (NFR-005, FR-AI-010)
+>
+> 화면에서 사용자가 기다리는 설명은 **이 토픽이 아니라 동기 REST** 로 처리한다.
+> 이 토픽은 긴 리포트 같은 사용자 화면과 무관한 트리거에만 쓴다.
+> 상위 요구사항 근거가 없는 항목이라(FR-JOB-001 의 비동기 Job 열거에 AI 설명은 없다)
+> 실제 필요가 생길 때 계약을 확정한다.
+
+> ### Financial 도메인 이벤트는 `batch` 프로파일만 발행한다
+>
+> `api` 프로파일이 `FINANCIAL_TWIN_UPDATED` 를 발행하면 같은 현실 변화가 두 경로로
+> 전파되어 **BR-019**(같은 원본 이벤트·데이터 버전은 한 번만 계산·알림 처리)가 깨진다.
+> Outbox 스케줄러도 `batch` 에서만 켠다 — 양쪽에서 돌면 같은 행을 이중 발행한다.
 
 - 파티션 **3** / 복제계수 **1** (단일 브로커. 운영 확장 시 3으로)
 - `auto.create.topics.enable=false` — 오타 토픽이 조용히 생기면 Producer 는 성공하고 Consumer 는 영원히 기다린다
@@ -75,6 +106,10 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 분류 정정도 결국 Twin 을 바꾸므로 `FINANCIAL_TWIN_UPDATED` 의 `changeReason` 으로 표현한다.
 토픽을 늘리면 Consumer 가 두 토픽 사이의 순서를 맞춰야 하는데, 그건 보장할 수 없다.
+
+**이 논거는 도메인 이벤트에만 적용된다.** v53 이 추가한 `FINANCIAL_SYNC_REQUESTED` ·
+`AI_EXPLANATION_REQUESTED` 는 작업 큐라서 서로 순서 관계가 없고, 같은 현실 변화를
+두 경로로 전파하지도 않는다. 그래서 이 판단은 v53 에서도 그대로 유효하다.
 
 ---
 

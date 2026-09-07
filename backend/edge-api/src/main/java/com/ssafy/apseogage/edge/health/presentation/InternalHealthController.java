@@ -24,8 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
  * 명세에 담는 것은 프론트와의 계약뿐이고, {@code frontend/src/api/schema.d.ts} 가
  * 그 명세에서 생성되기 때문이다 — 내부 경로가 섞이면 CI 의 드리프트 검사가 깨진다.
  *
- * <p>내부 서비스(financial · scenario · notification)는 반대로 {@code /internal/**} 만 담는다.
- * 그쪽은 외부 진입점이 아니라 가진 API 가 그것뿐이다. 두 값을 같게 맞추지 않는다.
+ * <p>내부 서비스(auth · financial · simulation · notification)는 반대로
+ * {@code /internal/**} 만 담는다. 그쪽은 외부 진입점이 아니라 가진 API 가 그것뿐이다.
+ * 두 값을 같게 맞추지 않는다.
+ *
+ * <p>집계 대상은 {@code apseogage.health.targets} 가 정한다 (프로파일별 yml).
+ * {@code apseogage.health.optional} 에 등록된 대상은 DOWN 이어도 전체 status 를
+ * 떨어뜨리지 않는다 — Simulation Server B 처럼 평시에 꺼져 있는 것이 정상인 대상용이다.
  */
 @RestController
 @RequestMapping(ApiPaths.INTERNAL + "/health")

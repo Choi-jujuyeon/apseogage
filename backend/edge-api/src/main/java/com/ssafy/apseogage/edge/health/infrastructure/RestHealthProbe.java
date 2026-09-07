@@ -13,7 +13,7 @@ import org.springframework.web.client.RestClient;
  * 하위 서비스의 Health 엔드포인트를 직접 호출한다.
  *
  * <p>경로를 코드에서 만들지 않고 설정이 준 URL 을 그대로 쓴다.
- * Spring 3개는 {@code /actuator/health} 지만 ai-service 는 FastAPI 라 {@code /health} 다.
+ * Spring 서비스는 {@code /actuator/health} 지만 ai-service 는 FastAPI 라 {@code /health} 다.
  *
  * <p>Actuator 는 {@code health,info} 만 노출되고(prod), Nginx 가 {@code /actuator/} 를
  * 외부에서 차단한다. 이 호출은 compose private-network 안에서만 일어난다.
@@ -24,8 +24,11 @@ public class RestHealthProbe implements HealthProbe {
 	private static final Logger log = LoggerFactory.getLogger(RestHealthProbe.class);
 
 	/**
-	 * 타임아웃을 짧게 잡는다. 4개를 순차로 확인하므로 하나가 오래 걸리면 전체가 밀리고,
-	 * deploy.sh 의 Health 대기(기본 300s)를 잡아먹는다.
+	 * 타임아웃을 짧게 잡는다.
+	 *
+	 * <p>{@code HealthAggregator} 가 대상을 <b>병렬로</b> 측정하므로 전체 응답 시간은
+	 * 대상 수와 무관하게 이 값 근처다. {@code infra/deploy.sh} 는 이 엔드포인트를
+	 * {@code curl --max-time 10} 으로 부르므로 그보다 충분히 작아야 한다.
 	 */
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
 

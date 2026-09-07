@@ -285,10 +285,25 @@ docker compose -f docker-compose.prod.yml config -q   # 통과해야 다음으�
 git pull
 bash infra/build-images.sh                            # 7개
 
-# ④ 롤백 대상 확보: 이전 SHA 로도 auth-service 이미지를 만들어 둔다
-#    이걸 안 하면 배포 실패 시 자동 롤백이 "no such image" 로 실패한다
+# ④ 롤백 자산 보관
+#
+#    ⚠ `bash infra/build-images.sh "$PREV"` 를 쓰지 않는다. 그 명령은
+#      **현재 checkout 코드에 옛 태그를 붙인다** — 가짜 롤백 대상이 된다.
+#      게다가 서비스를 새로 추가하는 배포라면 옛 코드에는 그 모듈이 없어
+#      이미지를 만들 수조차 없다 (2026-09-07 실측: PREV 시점에 auth-service 부재).
+#
+#    대신 **옛 compose 파일과 .env 를 보관**한다. 옛 compose 는 옛 이미지만 참조하므로
+#    이미 보관된 이미지로 그대로 되돌릴 수 있다.
 PREV=$(cat /home/ubuntu/.apseogage/CURRENT_VERSION)
-bash infra/build-images.sh "$PREV"
+git show "$PREV:docker-compose.prod.yml"        > /home/ubuntu/rollback-$PREV-compose.yml
+git show "$PREV:infra/postgres/init/03-roles.sh" > /home/ubuntu/rollback-$PREV-roles.sh
+cp .env /home/ubuntu/rollback-$PREV.env
+
+# 그 compose 가 요구하는 이미지가 다 남아 있는지 확인한다 (하나라도 없으면 롤백 불가)
+for n in edge-api financial-service scenario-service notification-service ai-service frontend; do
+  docker image inspect "apseogage/$n:$PREV" >/dev/null 2>&1 \
+    && echo "  OK $n:$PREV" || echo "  MISSING $n:$PREV"
+done
 
 # ⑤ 볼륨 초기화 — 여기서 서비스가 내려간다
 docker compose -f docker-compose.prod.yml down -v
@@ -312,7 +327,38 @@ curl -s https://j15a308.p.ssafy.io/api/v1/health
 > ### ⚠ Jenkins 자동 배포를 먼저 멈춘다
 > `Jenkinsfile` 의 `pollSCM('H/2 * * * *')` 이 머지 2분 뒤 배포를 시작한다.
 > 위 절차 중간에 끼어들면 `.env` 가 아직 안 고쳐진 상태로 배포가 돌아 실패한다.
-> **머지 전에** ②까지 끝내두거나, Jenkins job 을 일시 정지하고 ⑥을 수동으로 실행한다.
+>
+> ```bash
+> docker stop jenkins      # 절차 시작 전
+> docker start jenkins     # ⑧ 검증 끝난 뒤
+> ```
+>
+> Jenkins 가 CI 게이트에서 대기 중이면 아직 배포에 도달하지 않은 것이다
+> (`docker logs jenkins` 에 `CI running — 완료 대기 중`). 그 사이에 멈추면 안전하다.
+
+### 3-4-1. 이 절차가 실패했을 때 되돌리는 법
+
+④에서 보관한 자산으로 되돌린다. **`infra/deploy.sh` 는 쓰지 않는다** — 그 스크립트는
+현재 저장소의 compose 를 쓰므로 새 서비스 이미지를 찾다가 실패한다.
+
+```bash
+PREV=<이전 SHA>
+cd /home/ubuntu/apseogage
+
+# 새 스택을 내린다 (볼륨은 남긴다 — 옛 계정이 필요하면 아래 주석 참고)
+docker compose -f docker-compose.prod.yml down
+
+# 보관한 옛 compose + 옛 .env 로 기동
+cp /home/ubuntu/rollback-$PREV.env .env
+IMAGE_TAG=$PREV docker compose -f /home/ubuntu/rollback-$PREV-compose.yml up -d
+
+curl -s https://j15a308.p.ssafy.io/api/v1/health
+echo "$PREV" > /home/ubuntu/.apseogage/CURRENT_VERSION
+```
+
+> DB 계정까지 옛 상태로 돌려야 한다면 볼륨을 비우고(`down -v`)
+> `/home/ubuntu/rollback-$PREV-roles.sh` 가 init 으로 실행되도록
+> 저장소를 `$PREV` 로 checkout 한 뒤 기동한다. **데이터가 사라진다.**
 
 ---
 

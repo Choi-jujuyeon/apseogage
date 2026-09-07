@@ -6,6 +6,8 @@ import com.ssafy.apseogage.edge.health.application.HealthAggregator;
 import com.ssafy.apseogage.edge.health.application.HealthProbe;
 import com.ssafy.apseogage.edge.health.application.HealthTargets;
 import com.ssafy.apseogage.edge.health.domain.ServiceHealth;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -21,12 +23,18 @@ import org.junit.jupiter.api.Test;
  */
 class HealthAggregatorTest {
 
+	/** 운영 프로파일과 같은 구성 — 필수 6개 + 선택 1개(simulation-b). */
 	private static HealthTargets targets() {
 		HealthTargets t = new HealthTargets();
-		t.setFinancial("http://financial-service:8081/actuator/health");
-		t.setScenario("http://scenario-service:8082/actuator/health");
-		t.setNotification("http://notification-service:8083/actuator/health");
-		t.setAi("http://ai-service:8000/health");
+		t.setTargets(new LinkedHashMap<>(Map.of(
+				"auth", "http://auth-service:8084/actuator/health",
+				"financial", "http://financial-service:8081/actuator/health",
+				"financial-batch", "http://financial-batch:8085/actuator/health",
+				"simulation", "http://scenario-service:8082/actuator/health",
+				"simulation-b", "http://simulation-b:8082/actuator/health",
+				"notification", "http://notification-service:8083/actuator/health",
+				"ai", "http://ai-service:8000/health")));
+		t.setOptional(new LinkedHashSet<>(List.of("simulation-b")));
 		return t;
 	}
 
@@ -41,26 +49,29 @@ class HealthAggregatorTest {
 	class Overall {
 
 		@Test
-		@DisplayName("4개가 모두 UP 이면 status 는 UP")
+		@DisplayName("전부 UP 이면 status 는 UP")
 		void allUp() {
 			Map<String, String> result = new HealthAggregator(probeWithDown(), targets()).aggregate();
 
 			assertThat(result.get("status")).isEqualTo("UP");
 			assertThat(result)
+					.containsEntry("auth", "UP")
 					.containsEntry("financial", "UP")
-					.containsEntry("scenario", "UP")
+					.containsEntry("financial-batch", "UP")
+					.containsEntry("simulation", "UP")
+					.containsEntry("simulation-b", "UP")
 					.containsEntry("notification", "UP")
 					.containsEntry("ai", "UP");
 		}
 
 		@Test
-		@DisplayName("하나라도 DOWN 이면 status 는 DOWN — 부분 정상을 UP 으로 보고하지 않는다")
+		@DisplayName("필수 대상 하나라도 DOWN 이면 status 는 DOWN — 부분 정상을 UP 으로 보고하지 않는다")
 		void oneDownMakesOverallDown() {
 			Map<String, String> result =
-					new HealthAggregator(probeWithDown("scenario"), targets()).aggregate();
+					new HealthAggregator(probeWithDown("simulation"), targets()).aggregate();
 
 			assertThat(result.get("status")).isEqualTo("DOWN");
-			assertThat(result.get("scenario")).isEqualTo("DOWN");
+			assertThat(result.get("simulation")).isEqualTo("DOWN");
 			// 나머지는 그대로 UP 이어야 한다 — 어디가 문제인지 배포 로그에서 보여야 한다
 			assertThat(result.get("financial")).isEqualTo("UP");
 		}
@@ -75,12 +86,72 @@ class HealthAggregatorTest {
 		}
 
 		@Test
-		@DisplayName("응답 키 순서가 고정된다 — status 가 맨 앞")
+		@DisplayName("auth 가 죽으면 배포는 실패다 — 인증·인가의 하드 의존이다")
+		void authDownFailsDeploy() {
+			Map<String, String> result =
+					new HealthAggregator(probeWithDown("auth"), targets()).aggregate();
+
+			assertThat(result.get("status")).isEqualTo("DOWN");
+			assertThat(result.get("auth")).isEqualTo("DOWN");
+		}
+
+		@Test
+		@DisplayName("응답 키 순서가 고정된다 — status 가 맨 앞, 나머지는 대상명 사전순")
 		void keyOrderIsStable() {
 			Map<String, String> result = new HealthAggregator(probeWithDown(), targets()).aggregate();
 
-			assertThat(result.keySet())
-					.containsExactly("status", "financial", "scenario", "notification", "ai");
+			// 사전순으로 고정한다. yml 선언 순서나 Map 바인딩 구현에 의존하지 않는다.
+			assertThat(result.keySet()).containsExactly(
+					"status", "ai", "auth", "financial", "financial-batch",
+					"notification", "simulation", "simulation-b");
+		}
+	}
+
+	@Nested
+	@DisplayName("선택 실행 대상 (Simulation Server B)")
+	class OptionalTargets {
+
+		@Test
+		@DisplayName("optional 이 DOWN 이어도 status 는 UP — 평시에 꺼진 것이 정상이다")
+		void optionalDownDoesNotFailDeploy() {
+			Map<String, String> result =
+					new HealthAggregator(probeWithDown("simulation-b"), targets()).aggregate();
+
+			// 이게 DOWN 이면 --profile scale 을 안 띄운 평시 배포가 전부 자동 롤백된다.
+			assertThat(result.get("status")).isEqualTo("UP");
+		}
+
+		@Test
+		@DisplayName("optional 이 DOWN 이면 응답에는 DOWN 으로 남는다 — 감추지 않는다")
+		void optionalDownIsStillReported() {
+			Map<String, String> result =
+					new HealthAggregator(probeWithDown("simulation-b"), targets()).aggregate();
+
+			assertThat(result.get("simulation-b")).isEqualTo("DOWN");
+		}
+
+		@Test
+		@DisplayName("optional 과 필수가 함께 DOWN 이면 status 는 DOWN")
+		void requiredDownStillFailsEvenWithOptionalDown() {
+			Map<String, String> result =
+					new HealthAggregator(probeWithDown("simulation-b", "auth"), targets()).aggregate();
+
+			assertThat(result.get("status")).isEqualTo("DOWN");
+		}
+
+		@Test
+		@DisplayName("URL 이 빈 대상은 아예 측정하지 않는다 — 빈 URL probe 는 타임아웃만 낭비한다")
+		void blankUrlTargetsAreSkipped() {
+			HealthTargets t = new HealthTargets();
+			t.setTargets(new LinkedHashMap<>(Map.of(
+					"auth", "http://auth-service:8084/actuator/health",
+					"financial", "",
+					"ai", "   ")));
+
+			Map<String, String> result = new HealthAggregator(probeWithDown(), t).aggregate();
+
+			assertThat(result.keySet()).containsExactly("status", "auth");
+			assertThat(result.get("status")).isEqualTo("UP");
 		}
 	}
 

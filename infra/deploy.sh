@@ -54,13 +54,22 @@ STATE_DIR="/home/ubuntu/.apseogage"
 CURRENT_FILE="$STATE_DIR/CURRENT_VERSION"
 PREVIOUS_FILE="$STATE_DIR/PREVIOUS_VERSION"
 
-# Spring 5개의 start_period 가 60s 다. 그보다 넉넉해야 정상 배포를 실패로 오판하지 않는다.
+# Spring 앱 6~7개의 start_period 가 60s 다. 그보다 넉넉해야 정상 배포를 실패로 오판하지 않는다.
 #
 # 기동이 직렬화돼 있다: postgres → auth-service → edge-api → nginx.
-# 계층마다 healthcheck interval(30s)만큼 밀리므로 최악 150~210s 다.
-HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
+# financial-batch 와 simulation-b 도 각각 api/A 를 기다리므로 계층이 더 늘었다.
+# 계층마다 healthcheck interval(30s)만큼 밀리므로 여유를 뒀다.
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-420}"
 HEALTH_INTERVAL=10
-EXPECTED_CONTAINERS=10
+
+# 평시 기동 컨테이너 수 **하한**.
+#
+# nginx · edge-api · auth-service · financial-service · financial-batch
+# · scenario-service · ai-service · notification-service · postgres · redis · kafka = 11
+#
+# `-eq` 가 아니라 `-ge` 로 비교한다. Simulation Server B 는 `--profile scale` 로만 떠서
+# 평시 11 / 확장 12 다. 어느 쪽으로 상수를 고정해도 나머지 상태에서 정상 배포가 롤백된다.
+EXPECTED_CONTAINERS=11
 
 # 이미지 이름 접두사. Registry 주소가 아니다 (OQ-008).
 # .env 의 REGISTRY 와 같은 값이어야 한다 — 접두사를 바꾸면 롤백 검사가 어긋난다.
@@ -81,29 +90,32 @@ log "이전 버전 : ${PREVIOUS:-(없음 — 첫 배포)}"
 # ── Health 판정 ─────────────────────────────────────────────
 #
 # 2단계로 본다. 컨테이너가 healthy 라고 서비스가 정상인 것은 아니다.
-#   1) 컨테이너 10개가 전부 healthy   — 인프라 포함 기동 확인
-#   2) Edge 집계 Health 가 UP         — 하위 서비스까지 실제 응답 확인 (가이드 §7-2)
+#   1) 컨테이너가 11개 이상 healthy   — 인프라 포함 기동 확인
+#   2) Gateway 집계 Health 가 UP      — 하위 서비스까지 실제 응답 확인 (가이드 §7-2)
+#
+# 2단계는 Simulation Server B 를 optional 로 다루므로(apseogage.health.optional)
+# B 가 꺼져 있어도 UP 이다. 대상은 병렬로 측정돼 응답이 ~3초다.
 check_health() {
     local deadline=$(( SECONDS + HEALTH_TIMEOUT ))
 
     while [ $SECONDS -lt $deadline ]; do
         local healthy
         # '(healthy)' 로 정확히 센다. 'healthy' 로 세면 'Up 2 minutes (unhealthy)' 도
-        # 부분문자열 매치로 잡혀서, 절반이 unhealthy 인데 10/10 통과로 오판한다.
+        # 부분문자열 매치로 잡혀서, 절반이 unhealthy 인데 통과로 오판한다.
         healthy=$($COMPOSE ps --format '{{.Status}}' 2>/dev/null | grep -c '(healthy)')
 
-        if [ "$healthy" -eq "$EXPECTED_CONTAINERS" ]; then
+        if [ "$healthy" -ge "$EXPECTED_CONTAINERS" ]; then
             # 컨테이너는 다 떴다. Edge 가 하위 서비스를 실제로 부를 수 있는지 확인한다.
             local body
             body=$($COMPOSE exec -T edge-api \
                        curl -sf --max-time 10 http://localhost:8080/internal/health 2>/dev/null)
 
             if echo "$body" | grep -q '"status":"UP"'; then
-                log "Health OK — 컨테이너 $healthy/$EXPECTED_CONTAINERS, Edge 집계 UP"
+                log "Health OK — 컨테이너 $healthy(>=$EXPECTED_CONTAINERS), Gateway 집계 UP"
                 echo "$body"
                 return 0
             fi
-            log "컨테이너 $healthy/$EXPECTED_CONTAINERS healthy, Edge 집계 대기 중"
+            log "컨테이너 $healthy/$EXPECTED_CONTAINERS healthy, Gateway 집계 대기 중"
         else
             log "컨테이너 $healthy/$EXPECTED_CONTAINERS healthy — 대기"
         fi
@@ -128,8 +140,11 @@ check_health() {
 #   - 볼륨을 비운 뒤 첫 배포 (docker compose down -v 이후)
 #   - KAFKA_LOG_DIRS 수정이 처음 반영되는 배포
 #
-#   docker cp infra/kafka/create-topics.sh apseogage-kafka:/tmp/create-topics.sh
-#   docker exec apseogage-kafka bash /tmp/create-topics.sh
+#   docker exec -i apseogage-kafka-1 bash < infra/kafka/create-topics.sh
+#
+# 컨테이너명이 `-1` 로 끝나는 이유: docker-compose.prod.yml 에는 container_name 이 없어
+# Compose 가 `<project>-<service>-<index>` 로 이름을 만든다. `apseogage-kafka` 로 쓰면
+# `No such container` 가 난다 (local compose 에만 container_name 이 있다).
 #
 # 멱등하므로 확신이 없으면 그냥 돌린다. 이미 있으면 건너뛴다.
 start_version() {
@@ -202,12 +217,14 @@ if [ ${#missing[@]} -gt 0 ]; then
     fail "이전 버전($PREVIOUS)의 이미지가 없다: ${missing[*]}"
     fail "자동 롤백을 시도하지 않는다 — 시도하면 부분 기동으로 상태가 더 나빠진다."
     fail ""
-    fail "수동 복구 (택1):"
-    fail "  A. 없는 이미지를 이전 SHA 로 빌드한 뒤 다시 롤백"
-    fail "       git stash && git checkout $PREVIOUS"
-    fail "       bash infra/build-images.sh $PREVIOUS"
-    fail "       git checkout - && git stash pop"
-    fail "       bash infra/deploy.sh $PREVIOUS"
+    fail "수동 복구 — 보관한 옛 compose 로 되돌린다:"
+    fail "       cp /home/ubuntu/rollback-$PREVIOUS.env .env"
+    fail "       IMAGE_TAG=$PREVIOUS docker compose -f /home/ubuntu/rollback-$PREVIOUS-compose.yml up -d"
+    fail "       echo $PREVIOUS > $CURRENT_FILE"
+    fail ""
+    fail "  ⚠ 'bash infra/build-images.sh $PREVIOUS' 를 쓰지 마라."
+    fail "    그 명령은 **현재 checkout 코드에 옛 태그를 붙인다** — 가짜 롤백 대상이 된다."
+    fail "    새 서비스를 추가한 배포라면 옛 코드에 그 모듈이 없어 이미지를 만들 수도 없다."
     fail "  B. 이전 compose 파일 사본이 있으면 그것으로 기동"
     fail "  런북: docs/environment/EC2-배포-런북.md §3-4 · §7"
     exit 1

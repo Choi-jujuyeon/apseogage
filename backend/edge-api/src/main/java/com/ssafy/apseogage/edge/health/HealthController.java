@@ -8,9 +8,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Edge 는 하위 서비스 Health 를 집계하는 단일 창구다 (아키텍처 v41).
- * Phase 1 에서는 Edge 자신의 상태만 반환하고,
- * 하위 서비스 집계는 Phase 2 에서 컨테이너가 올라온 뒤 붙인다.
+ * 공개 Health — <b>이 서비스 자신의 상태만</b> 반환한다.
+ *
+ * <p>하위 서비스 집계는 {@code /internal/health} 가 한다
+ * ({@code health/presentation/InternalHealthController}). 여기에 붙이지 않는다 —
+ * 집계 응답은 내부 서비스 구성과 각각의 상태를 그대로 드러내므로
+ * 인터넷에 노출되면 내부 토폴로지가 새어나간다.
  */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/health")

@@ -1,0 +1,24 @@
+# Financial Batch Worker 배포 단위 (아키텍처 v53).
+#
+# 같은 모듈·같은 이미지를 api 프로파일과 공유한다.
+#
+# 이쪽 책임: FINANCIAL_SYNC_REQUESTED 소비 · POS/금융 API/CSV 수집 · 정규화·정합성
+#            · Twin 새 버전 생성 · Deterministic Anomaly · **Outbox 발행**
+
+spring:
+  application:
+    name: financial-batch
+
+  flyway:
+    # 마이그레이션은 api 프로파일만 실행한다 (CLAUDE.md §6 스키마 공유 조건 2).
+    # 양쪽이 켜져 있으면 동시 기동 시 flyway_schema_history_financial 락을 다툰다.
+    #
+    # 끄더라도 Hibernate ddl-auto=validate 가 엔티티와 실제 테이블을 대조하므로,
+    # api 가 아직 마이그레이션하지 않은 상태로 batch 가 뜨면 기동에 실패한다 — 의도된 것이다.
+    enabled: false
+
+apseogage:
+  outbox:
+    scheduler:
+      # 도메인 이벤트 발행은 여기서만 한다. api 는 끈다 (application-api.yml 주석 참조).
+      enabled: true
