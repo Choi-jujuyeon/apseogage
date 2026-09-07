@@ -169,7 +169,7 @@ chmod 600 .env
 | `POSTGRES_PASSWORD` | 생성 | 관리자 계정 |
 | `AUTH_DB_PASSWORD` | 생성 | `03-roles.sh` 가 `auth_app` 계정을 만들 때 쓴다. **`EDGE_DB_PASSWORD` 는 폐지됐다** — Gateway 는 DB 커넥션이 없다 |
 | `FINANCIAL_DB_PASSWORD` | 생성 | |
-| `SCENARIO_DB_PASSWORD` | 생성 | |
+| `SIMULATION_DB_PASSWORD` | 생성 | |
 | `NOTIFICATION_DB_PASSWORD` | 생성 | |
 | `REDIS_PASSWORD` | 생성 | |
 | `KAFKA_CLUSTER_ID` | 아래 명령으로 생성 | **한 번 정하면 바꾸지 않는다** |
@@ -179,7 +179,7 @@ chmod 600 .env
 | `IMAGE_TAG` | 배포할 Commit SHA | `git rev-parse --short HEAD`. `latest` 금지 |
 
 > **DB 계정은 스키마를 소유한 서비스 4개만 갖는다** — `auth_app` / `financial_app` /
-> `scenario_app` / `notification_app`. Gateway 와 AI 는 계정이 없다
+> `simulation_app` / `notification_app`. Gateway 와 AI 는 계정이 없다
 > (Spec `docs/specs/2026-09-07-auth-service-split.md`).
 
 비밀번호 생성:
@@ -300,7 +300,7 @@ git show "$PREV:infra/postgres/init/03-roles.sh" > /home/ubuntu/rollback-$PREV-r
 cp .env /home/ubuntu/rollback-$PREV.env
 
 # 그 compose 가 요구하는 이미지가 다 남아 있는지 확인한다 (하나라도 없으면 롤백 불가)
-for n in edge-api financial-service scenario-service notification-service ai-service frontend; do
+for n in gateway-api financial-service simulation-service notification-service ai-service frontend; do
   docker image inspect "apseogage/$n:$PREV" >/dev/null 2>&1 \
     && echo "  OK $n:$PREV" || echo "  MISSING $n:$PREV"
 done
@@ -320,7 +320,7 @@ docker exec apseogage-postgres-1 psql -U apseogage -d apseogage -tAc \
 #   → core | auth_app
 docker exec apseogage-postgres-1 psql -U apseogage -d apseogage -tAc \
   "SELECT rolname FROM pg_roles WHERE rolname LIKE '%\_app' ORDER BY 1;"
-#   → auth_app / financial_app / notification_app / scenario_app  (edge_app 없음)
+#   → auth_app / financial_app / notification_app / simulation_app  (edge_app 없음)
 curl -s https://j15a308.p.ssafy.io/api/v1/health
 ```
 
@@ -388,7 +388,7 @@ IMAGE_TAG=<commit sha> # git rev-parse --short HEAD
 > ```bash
 > docker builder prune        # 빌드 캐시만. 실측 8.2GB 중 6.5GB 회수 가능
 > docker image ls             # 남길 태그를 눈으로 확인한 뒤
-> docker rmi apseogage/edge-api:<오래된sha>   # 필요하면 하나씩
+> docker rmi apseogage/gateway-api:<오래된sha>   # 필요하면 하나씩
 > ```
 > 실제로 자리를 차지하는 것은 이미지(3.4GB)가 아니라 **빌드 캐시(8.2GB)** 다.
 
@@ -428,7 +428,7 @@ watch -n 5 'docker compose -f docker-compose.prod.yml ps'
 
 ```bash
 # 보관 중인 태그 확인
-docker images --format '{{.Repository}}:{{.Tag}}' | grep apseogage/edge-api
+docker images --format '{{.Repository}}:{{.Tag}}' | grep apseogage/gateway-api
 
 # 이전 SHA 로 되돌린다
 bash infra/deploy.sh <이전sha>
@@ -465,7 +465,7 @@ Jenkins 는 그래도 빨간불이다 — 배포 자체는 실패했기 때문�
     실패 → FAILED_VERSION 기록 → 이전 버전으로 기동 → Health 재확인 → exit 1
 ```
 
-**검증됨** (2026-09-01, 실서버): edge-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
+**검증됨** (2026-09-01, 실서버): gateway-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
 `faulty-test` 태그로 배포 → Health 실패 감지 → `b38b418` 자동 롤백 →
 9/9 healthy, 집계 UP, `CURRENT_VERSION` 은 `b38b418` 유지 (실패 버전을 기록하지 않음).
 
@@ -844,7 +844,7 @@ docker compose -f docker-compose.prod.yml up -d
 # 9. 로그
 
 ```bash
-docker compose -f docker-compose.prod.yml logs -f edge-api
+docker compose -f docker-compose.prod.yml logs -f gateway-api
 docker compose -f docker-compose.prod.yml logs --tail=200 postgres
 docker logs -f jenkins
 ```

@@ -13,10 +13,10 @@
 > 근거 `NFR-011` — Auth/Identity Service 가 인증·계정 연결을 처리하고 **API Server 가
 > 서비스 Token 과 권한을 검증**한다. Spec `docs/specs/2026-09-07-auth-service-split.md`.
 >
-> - **Gateway(edge-api)는 스키마도 DB 계정도 갖지 않는다.** Ownership *판정*은 Gateway 가
+> - **Gateway(gateway-api)는 스키마도 DB 계정도 갖지 않는다.** Ownership *판정*은 Gateway 가
 >   하지만 판정 입력은 JWT claim 과 Auth 가 채운 Redis 권한 캐시이며, 캐시 miss 는
 >   Auth Internal REST 로 채운다 — **DB 로 fallback 하지 않는다.**
-> - DB 계정은 스키마를 소유한 4개뿐이다: `auth_app` / `financial_app` / `scenario_app` /
+> - DB 계정은 스키마를 소유한 4개뿐이다: `auth_app` / `financial_app` / `simulation_app` /
 >   `notification_app` (`infra/postgres/init/03-roles.sh`). `edge_app` 은 폐지됐다.
 > - `core` 는 내부 FK 때문에 **쪼개지 않는다.**
 > - 현재 적용된 마이그레이션(`backend/auth-service/src/main/resources/db/migration/`)은

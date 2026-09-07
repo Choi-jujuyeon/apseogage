@@ -56,7 +56,7 @@ PREVIOUS_FILE="$STATE_DIR/PREVIOUS_VERSION"
 
 # Spring 앱 6~7개의 start_period 가 60s 다. 그보다 넉넉해야 정상 배포를 실패로 오판하지 않는다.
 #
-# 기동이 직렬화돼 있다: postgres → auth-service → edge-api → nginx.
+# 기동이 직렬화돼 있다: postgres → auth-service → gateway-api → nginx.
 # financial-batch 와 simulation-b 도 각각 api/A 를 기다리므로 계층이 더 늘었다.
 # 계층마다 healthcheck interval(30s)만큼 밀리므로 여유를 뒀다.
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-420}"
@@ -64,8 +64,8 @@ HEALTH_INTERVAL=10
 
 # 평시 기동 컨테이너 수 **하한**.
 #
-# nginx · edge-api · auth-service · financial-service · financial-batch
-# · scenario-service · ai-service · notification-service · postgres · redis · kafka = 11
+# nginx · gateway-api · auth-service · financial-service · financial-batch
+# · simulation-service · ai-service · notification-service · postgres · redis · kafka = 11
 #
 # `-eq` 가 아니라 `-ge` 로 비교한다. Simulation Server B 는 `--profile scale` 로만 떠서
 # 평시 11 / 확장 12 다. 어느 쪽으로 상수를 고정해도 나머지 상태에서 정상 배포가 롤백된다.
@@ -107,7 +107,7 @@ check_health() {
         if [ "$healthy" -ge "$EXPECTED_CONTAINERS" ]; then
             # 컨테이너는 다 떴다. Edge 가 하위 서비스를 실제로 부를 수 있는지 확인한다.
             local body
-            body=$($COMPOSE exec -T edge-api \
+            body=$($COMPOSE exec -T gateway-api \
                        curl -sf --max-time 10 http://localhost:8080/internal/health 2>/dev/null)
 
             if echo "$body" | grep -q '"status":"UP"'; then
@@ -180,7 +180,7 @@ fi
 
 # ── 4. 자동 롤백 ────────────────────────────────────────────
 fail "배포한 $TARGET 이 Health 를 통과하지 못했다."
-$COMPOSE logs --tail=15 edge-api >&2 2>/dev/null || true
+$COMPOSE logs --tail=15 gateway-api >&2 2>/dev/null || true
 
 if [ -z "$PREVIOUS" ]; then
     fail "이전 버전 기록이 없어 롤백할 수 없다 (첫 배포). 서비스가 내려간 상태다."
@@ -189,9 +189,9 @@ fi
 
 # 롤백 대상 이미지가 **전부** 있는지 확인한다.
 #
-# edge-api 하나만 보면 안 된다. compose 는 7개 이미지를 참조하고, 그중 하나라도
+# gateway-api 하나만 보면 안 된다. compose 는 7개 이미지를 참조하고, 그중 하나라도
 # 없으면 up -d 가 "no such image" 로 실패한다. 그런데 depends_on 사슬 때문에
-# auth-service 가 없으면 edge-api 도 nginx 도 뜨지 못한다 → 80/443 이 함께 죽는다.
+# auth-service 가 없으면 gateway-api 도 nginx 도 뜨지 못한다 → 80/443 이 함께 죽는다.
 #
 # 실제로 이런 상황이 생긴다: 새 서비스를 추가한 배포를 롤백할 때,
 # 이전 SHA 에는 그 서비스의 이미지가 존재하지 않는다.
@@ -199,10 +199,10 @@ fi
 #
 # 목록은 infra/build-images.sh 의 BUILDS 와 같아야 한다.
 ROLLBACK_IMAGES=(
-    edge-api
+    gateway-api
     auth-service
     financial-service
-    scenario-service
+    simulation-service
     notification-service
     ai-service
     frontend

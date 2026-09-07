@@ -111,9 +111,9 @@
       ※ 컬럼 `TIMESTAMPTZ` 적용 완료 — 3-B 에서 130개 전량 변환 확인
 
 ## Monorepo
-- [x] `backend/edge-api`
+- [x] `backend/gateway-api`
 - [x] `backend/financial-service`
-- [x] `backend/scenario-service`
+- [x] `backend/simulation-service`
 - [x] `backend/notification-service`
 - [x] `ai/ai-service`
 - [x] `frontend/`
@@ -164,7 +164,7 @@
 ## 설정
 - [x] `.gitignore`
 - [x] `.env.example` — 59개 항목, 아래 전부 포함
-  - [x] 서비스별 DB URL·계정 4벌 (`EDGE_DB_*` / `FINANCIAL_DB_*` / `SCENARIO_DB_*` / `NOTIFICATION_DB_*`)
+  - [x] 서비스별 DB URL·계정 4벌 (`EDGE_DB_*` / `FINANCIAL_DB_*` / `SIMULATION_DB_*` / `NOTIFICATION_DB_*`)
   - [x] `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` (컨테이너 부트스트랩용)
   - [x] `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
   - [x] `KAFKA_BOOTSTRAP_SERVERS`
@@ -413,7 +413,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 ## DB Account / 권한
 - [x] `edge_app` → `core`
 - [x] `financial_app` → `financial` + `batch`
-- [x] `scenario_app` → `simulation`
+- [x] `simulation_app` → `simulation`
 - [x] `notification_app` → `notification`
 - [x] 타 서비스 Schema 직접 접근 제한
       ※ DB 레벨 실검증: `financial_app` 이 `core` 에 `permission denied`, `edge_app` 이 `financial` 에 `permission denied`
@@ -457,7 +457,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] 파티션 **3** / 복제계수 **1** — 실검증: `PartitionCount: 3  ReplicationFactor: 1`
       ※ Key 가 `businessId` 라 파티션이 3개여도 같은 사업자의 순서는 보장된다.
         `KafkaRoundTripTest` 가 5건을 보내 파티션 1개·순서 유지를 확인한다
-- [x] Consumer Group 명명 `{service}-{purpose}-{live|replay}` — `scenario-twin-live` · `notification-alert-live`
+- [x] Consumer Group 명명 `{service}-{purpose}-{live|replay}` — `simulation-twin-live` · `notification-alert-live`
 - [x] DLT 명명 `{topic}.DLT` — 8개 토픽(원본 4 + DLT 4). DLT 보관 30일(원본 7일)
 
 ## Event Contract
@@ -506,7 +506,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] `processed_event` 에 `processing_mode` 포함 — `REPLAY` 는 알림을 만들지 않는다
 - [x] Version Guard — 모르는 `schemaVersion` 은 재시도 없이 DLT
 - [x] DLT (실패 원인·원본 topic·partition·offset 헤더 기록)
-- [x] Replay 전략 — Live/Replay Consumer Group 분리 (`scenario-twin-live` / `-replay`)
+- [x] Replay 전략 — Live/Replay Consumer Group 분리 (`simulation-twin-live` / `-replay`)
 
 ## 검증
 - [x] 빈 DB Migration 성공 — `down -v` 후 4개 서비스가 각자 계정으로 자기 스키마만 마이그레이션.
@@ -527,12 +527,12 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 
 | 서비스 | 테스트 |
 |---|---|
-| edge-api | 69 |
+| gateway-api | 69 |
 | financial-service | 25 |
-| scenario-service | 59 |
+| simulation-service | 59 |
 | notification-service | 16 |
 
-> 이전 기록은 120개(edge-api 20)였다. Phase 6 시점 재측정이 160개, Phase 7 후 169개다.
+> 이전 기록은 120개(gateway-api 20)였다. Phase 6 시점 재측정이 160개, Phase 7 후 169개다.
 > 증가분 대부분은 이 문서가 기록된 뒤 `Develop` 에 머지된 커밋에서 왔다.
 > Phase 6 이 `OpenApiSpecTest` 1개, Phase 7 이 `HealthAggregatorTest` 9개를 더했다.
 
@@ -652,7 +652,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [ ] **`location /internal/ { deny all; }`** — Edge의 internal 엔드포인트 외부 차단
 - [ ] **`/swagger-ui`·`/v3/api-docs` 차단** — `application-prod.yml`과 이중 방어
 - [ ] `/actuator/` 외부 미노출
-- [ ] `/api/` → `edge-api` 프록시 + `X-Forwarded-*` 헤더
+- [ ] `/api/` → `gateway-api` 프록시 + `X-Forwarded-*` 헤더
 - [ ] `/assets/` 장기 캐시, `index.html`은 캐시하지 않음 (배포 후 옛 번들 참조 방지)
 - [ ] Upload Size (`client_max_body_size` — Import 10,000행 기준, NFR-014)
 - [ ] Timeout
@@ -694,7 +694,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
         팀 저장소에 올라가지 않는다.** 이 절이 팀이 볼 수 있는 유일한 근거이므로 지우지 않는다
 - [x] **EC2 직접 빌드 + Commit SHA 태깅으로 대체** — `infra/build-images.sh`
       빌드 머신 = 실행 머신이므로 Docker 로컬 이미지 저장소가 보관 역할을 한다
-- [x] Service별 이미지명 — `apseogage/{edge-api,financial-service,scenario-service,notification-service,ai-service,frontend}`
+- [x] Service별 이미지명 — `apseogage/{gateway-api,financial-service,simulation-service,notification-service,ai-service,frontend}`
 - [x] Commit SHA Tag — 실서버 검증 완료 (`3f362c4`). `bash infra/build-images.sh` 가 6개를 일괄 태깅
 - [x] `latest` 단독 의존 금지 — `latest` 를 만들지 않는다
 - [x] **Rollback 검증** — `3f362c4` → `local` 되돌림 후 9 컨테이너 healthy, HTTPS 200
@@ -731,7 +731,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
   - [x] `npm test` (`vitest run`)
   - [x] `npm run build`
 - [x] **API 계약 드리프트 검사** — `openapi-typescript` 재생성 후 `git diff --exit-code`
-      ※ edge-api 를 별도 기동하지 않는다. `OpenApiSpecTest` 가 MockMvc 로 `/v3/api-docs` 를 읽어
+      ※ gateway-api 를 별도 기동하지 않는다. `OpenApiSpecTest` 가 MockMvc 로 `/v3/api-docs` 를 읽어
         `build/openapi.json` 으로 남기고, `contract` job 이 그 파일로 `schema.d.ts` 를 재생성해 비교한다.
         `springdoc.paths-to-match: /api/**` 가 있어야 한다 — 없으면 테스트 전용 Controller(`/test/**`)가
         명세에 섞이고, 로컬(URL 기반)과 CI(파일 기반) 결과가 갈린다
@@ -823,7 +823,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
       실패 시 `FAILED_VERSION`·`CURRENT_VERSION`·컨테이너 상태를 로그에 남긴다
 - [x] **정상 배포 테스트** — `b38b418` 배포 → 9/9 healthy → 집계 UP → HTTPS 200
       빌드 4분 45초 (buildx)
-- [x] **의도적 실패 배포 테스트** — edge-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
+- [x] **의도적 실패 배포 테스트** — gateway-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
       `faulty-test` 태그로 배포 → Health 실패 감지
 - [x] **Rollback 성공 확인** — `b38b418` 로 자동 복구, 9/9 healthy, 집계 UP,
       `CURRENT_VERSION` 은 `b38b418` 유지 (실패 버전을 기록하지 않는다)

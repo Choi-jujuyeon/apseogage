@@ -96,7 +96,7 @@ JUnit 리포트를 아티팩트로 올려두기 때문입니다.
 로컬에서 그 테스트만 다시 돌려봅니다.
 
 ```bash
-./gradlew :scenario-service:test --tests '*MoneyTest'
+./gradlew :simulation-service:test --tests '*MoneyTest'
 ```
 
 ### 3. frontend 라면 — 어느 스텝인지 봅니다
@@ -211,7 +211,7 @@ Jenkins 가 `소스 갱신` 뒤 `CI 검증` 스테이지에서 그 커밋의 파
 | 이미지 빌드 · Registry Push · 배포 | Phase 7 (CD) |
 | 골든 데이터셋 테스트 (`NFR-002`) | 데이터셋 확정 후 |
 | AI ↔ Engine 교차검증 (`NFR-005`) | AI 설명 생성 경로 구현 후 |
-| API 계약 드리프트 검사 | CI 에서 edge-api 를 띄워 `/v3/api-docs` 를 뽑을 수 있게 된 후 |
+| API 계약 드리프트 검사 | CI 에서 gateway-api 를 띄워 `/v3/api-docs` 를 뽑을 수 있게 된 후 |
 
 **커버리지 게이트는 넣지 않습니다.** 요구사항에 없고, 스켈레톤 단계의 커버리지 임계값은
 의미 없는 숫자 맞추기를 유발합니다.

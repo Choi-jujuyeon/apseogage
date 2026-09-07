@@ -7,12 +7,12 @@
 >
 > | 이 문서의 절 | 무엇이 달라졌나 | 최신 기준 |
 > |---|---|---|
-> | `:511-512`, `:524-526` edge-api DataSource 설정 | **Gateway 는 DataSource·JPA·Flyway 를 갖지 않는다.** `core` 는 auth-service 소유 | `backend/auth-service/src/main/resources/application.yml` |
+> | `:511-512`, `:524-526` gateway-api DataSource 설정 | **Gateway 는 DataSource·JPA·Flyway 를 갖지 않는다.** `core` 는 auth-service 소유 | `backend/auth-service/src/main/resources/application.yml` |
 > | `:562-564` `EDGE_DB_*` | **폐지.** `AUTH_DB_*` | `.env.example` |
 > | `:1297` `edge_app` | **폐지.** `auth_app` | `infra/postgres/init/03-roles.sh` |
 > | `:145-147` 디렉터리 트리 | `backend/auth-service/` 추가 | `settings.gradle` |
 > | 8GB / t3.large 사양 · 이미지 태그 목록 | **16GB / 컨테이너 10개 / 이미지 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
-> | Nginx → edge-api 프록시 | 유지 (개명은 후속 Spec) | `infra/nginx/nginx.conf` |
+> | Nginx → gateway-api 프록시 | 유지 (개명은 후속 Spec) | `infra/nginx/nginx.conf` |
 >
 > 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md`.
 > **EC2 배포 절차는 이 문서가 아니라 `docs/environment/EC2-배포-런북.md` 를 따른다** —
@@ -164,9 +164,9 @@ Linux/macOS:
 apseogage/
 │
 ├─ backend/
-│  ├─ edge-api/
+│  ├─ gateway-api/
 │  ├─ financial-service/
-│  ├─ scenario-service/
+│  ├─ simulation-service/
 │  └─ notification-service/
 │
 ├─ ai/
@@ -319,9 +319,9 @@ MVP는 In-app Alert 중심이고 FCM은 필수 아님.
 예:
 
 ```text
-com.ssafy.apseogage.edge
+com.ssafy.apseogage.gateway
 com.ssafy.apseogage.financial
-com.ssafy.apseogage.scenario
+com.ssafy.apseogage.simulation
 com.ssafy.apseogage.notification
 ```
 
@@ -589,9 +589,9 @@ FINANCIAL_DB_URL=jdbc:postgresql://postgres:5432/apseogage?currentSchema=financi
 FINANCIAL_DB_USERNAME=financial_app
 FINANCIAL_DB_PASSWORD=
 
-SCENARIO_DB_URL=jdbc:postgresql://postgres:5432/apseogage?currentSchema=simulation
-SCENARIO_DB_USERNAME=scenario_app
-SCENARIO_DB_PASSWORD=
+SIMULATION_DB_URL=jdbc:postgresql://postgres:5432/apseogage?currentSchema=simulation
+SIMULATION_DB_USERNAME=simulation_app
+SIMULATION_DB_PASSWORD=
 
 NOTIFICATION_DB_URL=jdbc:postgresql://postgres:5432/apseogage?currentSchema=notification
 NOTIFICATION_DB_USERNAME=notification_app
@@ -651,7 +651,7 @@ SPRING_PROFILES_ACTIVE=local
 TZ=Asia/Seoul
 EDGE_PORT=8080
 FINANCIAL_PORT=8081
-SCENARIO_PORT=8082
+SIMULATION_PORT=8082
 NOTIFICATION_PORT=8083
 AI_PORT=8000
 
@@ -735,7 +735,7 @@ Node            24 LTS (.nvmrc + package.json engines)
 
 ```
 https://api.<domain>/          → index.html
-https://api.<domain>/api/v1/…  → Nginx가 edge-api로 프록시
+https://api.<domain>/api/v1/…  → Nginx가 gateway-api로 프록시
 ```
 
 따라서:
@@ -1135,7 +1135,7 @@ services:
   kafka:                       # 태그 없음 → 항상 켜짐
   minio:                       # 태그 없음 → 항상 켜짐
 
-  edge-api:
+  gateway-api:
     profiles: ["all"]          # --profile all 일 때만
   financial-service:
     profiles: ["all"]
@@ -1318,7 +1318,7 @@ Financial이 Spring Batch를 쓰므로 `BATCH_JOB_INSTANCE` 등 메타 테이블
 ```text
 edge_app
 financial_app
-scenario_app
+simulation_app
 notification_app
 ```
 
@@ -1408,7 +1408,7 @@ Key가 `businessId`이므로 파티션이 3개여도 **사업장 단위 순서�
 
 ```text
 Consumer Group   {service}-{purpose}-{live|replay}
-                 예) scenario-twin-live · scenario-twin-replay
+                 예) simulation-twin-live · simulation-twin-replay
                      notification-anomaly-live
 
 DLT              {topic}.DLT
@@ -1873,7 +1873,7 @@ location ~ ^/(swagger-ui|v3/api-docs) {
 
 # 프론트와 같은 오리진 → CORS 설정이 필요 없다
 location /api/ {
-    proxy_pass http://edge-api:8080;
+    proxy_pass http://gateway-api:8080;
     proxy_set_header Host              $host;
     proxy_set_header X-Real-IP         $remote_addr;
     proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
@@ -1963,9 +1963,9 @@ GitLab Container Registry.
 Tag:
 
 ```text
-edge-api:<commitSha>
+gateway-api:<commitSha>
 financial-service:<commitSha>
-scenario-service:<commitSha>
+simulation-service:<commitSha>
 notification-service:<commitSha>
 ai-service:<commitSha>
 ```

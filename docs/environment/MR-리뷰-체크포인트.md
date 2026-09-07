@@ -112,7 +112,7 @@ API 는 반대다.
 ```text
 financial-service V3  — 정산 예정 테이블 (담당: OO)
 financial-service V4  — 거래 인덱스 (담당: XX)
-edge-api          V3  — 매장 영업시간 (담당: △△)
+gateway-api          V3  — 매장 영업시간 (담당: △△)
 ```
 
 ### MR 설명에 반드시 적을 것

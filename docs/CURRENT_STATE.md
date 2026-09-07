@@ -53,14 +53,14 @@ git branch --contains 7e0ca52 --all
   Auth 가 채운 Redis 권한 캐시이며, 캐시 miss 는 Auth Internal REST 로 채운다.
   **DB 로 fallback 하지 않는다.**
 - **JWT 는 RS256.** 개인키는 auth-service 에만, Gateway 는 공개키만 받는다.
-- DB 계정은 스키마 소유 4개뿐이다 — `auth_app` / `financial_app` / `scenario_app` /
+- DB 계정은 스키마 소유 4개뿐이다 — `auth_app` / `financial_app` / `simulation_app` /
   `notification_app`. `edge_app` 은 폐지됐다.
 - 운영 컨테이너 **10개**, `mem_limit` 합계 약 4.8GB, EC2 16GB.
 
 구현 Spec: [`specs/2026-09-07-auth-service-split.md`](specs/2026-09-07-auth-service-split.md) (완료)
 
 **아직 코드에 없는 v53 항목** — [`specs/2026-09-07-deploy-topology-v53.md`](specs/2026-09-07-deploy-topology-v53.md) 범위다.
-모듈 개명(`edge-api`→`gateway-api`, `scenario-service`→`simulation-service`),
+모듈 개명(`gateway-api`→`gateway-api`, `simulation-service`→`simulation-service`),
 Financial API/Batch 분리, Simulation Server A/B 수평 확장, Kafka Topic 4→6.
 그때까지 Kafka Topic 은 **4개**이고 모듈명은 기존 이름을 쓴다.
 

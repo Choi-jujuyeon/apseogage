@@ -57,7 +57,7 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 |---|---|---|---|
 | auth-service | `backend/auth-service/src/main/resources/db/migration/` | `core` | `core.flyway_schema_history_core` |
 | financial-service | `backend/financial-service/src/main/resources/db/migration/` | `financial` | `financial.flyway_schema_history_financial` |
-| scenario-service | `backend/scenario-service/src/main/resources/db/migration/` | `simulation` | `simulation.flyway_schema_history_simulation` |
+| simulation-service | `backend/simulation-service/src/main/resources/db/migration/` | `simulation` | `simulation.flyway_schema_history_simulation` |
 | notification-service | `backend/notification-service/src/main/resources/db/migration/` | `notification` | `notification.flyway_schema_history_notification` |
 
 ### 여기서 따라오는 규칙 3가지
@@ -67,7 +67,7 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 `financial` 테이블을 바꾸고 싶으면 `financial-service` 폴더에 씁니다.
 `auth-service` 폴더에 `financial` 스키마 SQL 을 넣으면 **`auth_app` 계정에 권한이 없어서 실패**합니다.
 
-> `edge-api`(Gateway)는 **Flyway 를 갖지 않습니다.** 스키마를 소유하지 않으므로
+> `gateway-api`(Gateway)는 **Flyway 를 갖지 않습니다.** 스키마를 소유하지 않으므로
 > `db/migration/` 폴더 자체가 없습니다. 여기에 마이그레이션을 넣으려 하지 마세요.
 
 ```
@@ -96,7 +96,7 @@ ERROR: permission denied for schema financial
 ## 현재 상태
 
 ```
-edge-api/db/migration/
+gateway-api/db/migration/
   V1__init_core.sql                   11 KB
   V2__pk_identity.sql
 
@@ -104,7 +104,7 @@ financial-service/db/migration/
   V1__init_financial.sql              44 KB   ← 제일 큼
   V2__pk_identity.sql
 
-scenario-service/db/migration/
+simulation-service/db/migration/
   V1__init_simulation.sql             25 KB
   V2__simulation_job_public_id.sql
   V3__pk_identity.sql
@@ -121,7 +121,7 @@ notification-service/db/migration/
 | `simulation` | **V3** | 13 |
 | `notification` | V2 | 4 |
 
-`scenario-service` 만 V3 인 이유는 Job 의 외부 공개 ID(`public_job_id`)를 추가하는 마이그레이션이 하나 더 있어서입니다.
+`simulation-service` 만 V3 인 이유는 Job 의 외부 공개 ID(`public_job_id`)를 추가하는 마이그레이션이 하나 더 있어서입니다.
 
 ### V1 에 들어 있는 것
 
@@ -267,10 +267,10 @@ Migration 만 만들고 Entity 를 안 쓰거나, 그 반대가 되지 않게 �
 
 ## 기존 테이블에 컬럼 추가
 
-`store` 테이블에 영업시간을 추가한다고 하면 — `store` 는 `core` 소유이므로 **`edge-api`** 폴더입니다.
+`store` 테이블에 영업시간을 추가한다고 하면 — `store` 는 `core` 소유이므로 **`gateway-api`** 폴더입니다.
 
 ```
-backend/edge-api/src/main/resources/db/migration/V3__add_store_business_hours.sql
+backend/gateway-api/src/main/resources/db/migration/V3__add_store_business_hours.sql
 ```
 
 ```sql
@@ -428,7 +428,7 @@ ls backend/financial-service/src/main/resources/db/migration/
 ```
 financial-service V3  — 정산 예정 테이블 (담당: OO)
 financial-service V4  — 거래 인덱스 (담당: XX)
-edge-api         V3  — 매장 영업시간 (담당: △△)
+gateway-api         V3  — 매장 영업시간 (담당: △△)
 ```
 
 MR 올리기 전에 최신 `Develop` 을 다시 받아 번호가 겹치지 않는지 확인합니다.
@@ -599,7 +599,7 @@ Migration 실패 뒤에는 Bean 생성 실패·서버 실행 실패가 줄줄이
 
 **`permission denied for schema xxx`** ⚠️ 우리 프로젝트에서만 나옴
 
-**남의 서비스 폴더에 SQL 을 넣었습니다.** 예를 들어 `edge-api` 폴더에 `financial` 스키마 SQL 을 넣으면
+**남의 서비스 폴더에 SQL 을 넣었습니다.** 예를 들어 `gateway-api` 폴더에 `financial` 스키마 SQL 을 넣으면
 해당 계정에 권한이 없어서 막힙니다. 올바른 서비스 폴더로 옮기세요.
 
 **`relation already exists`**

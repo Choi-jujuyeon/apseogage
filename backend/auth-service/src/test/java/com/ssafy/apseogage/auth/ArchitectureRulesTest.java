@@ -56,9 +56,9 @@ class ArchitectureRulesTest {
 		ArchRule rule = noClasses()
 				.that().resideInAPackage(ROOT + "..")
 				.should().dependOnClassesThat().resideInAnyPackage(
-						"com.ssafy.apseogage.edge..",
+						"com.ssafy.apseogage.gateway..",
 						"com.ssafy.apseogage.financial..",
-						"com.ssafy.apseogage.scenario..",
+						"com.ssafy.apseogage.simulation..",
 						"com.ssafy.apseogage.notification..")
 				.because("""
 						서비스를 나눈 이유가 배포와 스키마를 분리하기 위해서인데 \

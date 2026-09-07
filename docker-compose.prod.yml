@@ -71,7 +71,7 @@ services:
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - /var/www/certbot:/var/www/certbot:ro
     depends_on:
-      edge-api:
+      gateway-api:
         condition: service_healthy
     healthcheck:
       # HTTP 는 301 리다이렉트다. curl -f 는 3xx 를 성공으로 보지 않으므로
@@ -85,9 +85,9 @@ services:
     logging: *default-logging
     networks: [public-network]
 
-  edge-api:
+  gateway-api:
     <<: *restart
-    image: ${REGISTRY}/edge-api:${IMAGE_TAG}
+    image: ${REGISTRY}/gateway-api:${IMAGE_TAG}
     environment:
       <<: *jvm-env
       # 앱 컨테이너는 Compose 의 environment 로 준 것만 받는다.
@@ -199,14 +199,14 @@ services:
     networks: [private-network]
 
   # Simulation Server A — 기본 인스턴스. API + Worker 를 함께 수행한다.
-  scenario-service:
+  simulation-service:
     <<: *restart
-    image: ${REGISTRY}/scenario-service:${IMAGE_TAG}
+    image: ${REGISTRY}/simulation-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
       # api 를 **마지막에** 둔다. worker 프로파일이 뒤에 오면 그쪽 설정이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,prod,worker,api
-      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:
       postgres: {condition: service_healthy}
@@ -240,12 +240,12 @@ services:
     <<: *restart
     profiles: ["scale"]
     # Server A 와 **같은 이미지**다. 프로파일만 다르다 (v53: 동일 Image / Worker 전용 모드).
-    image: ${REGISTRY}/scenario-service:${IMAGE_TAG}
+    image: ${REGISTRY}/simulation-service:${IMAGE_TAG}
     environment:
       <<: *jvm-env
       # worker 만. api 를 주지 않는다 → REST 를 담당하지 않는다.
       SPRING_PROFILES_ACTIVE: docker,prod,worker
-      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
       # 마이그레이션은 Server A 만 한다. 프로파일 순서에 의존하지 않도록 여기서 못박는다.
       SPRING_FLYWAY_ENABLED: "false"
@@ -254,7 +254,7 @@ services:
       redis: {condition: service_healthy}
       kafka: {condition: service_healthy}
       # A 가 Flyway 를 끝낸 뒤에 붙는다.
-      scenario-service: {condition: service_healthy}
+      simulation-service: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
       interval: 30s
@@ -313,14 +313,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
       # 03-roles.sh 가 읽는다. 이게 없으면 최초 기동 시 init 이 중단되어
-      # auth_app/financial_app/scenario_app/notification_app 계정이 생기지 않고
+      # auth_app/financial_app/simulation_app/notification_app 계정이 생기지 않고
       # 스키마 소유 서비스 4개가 전부 인증 실패한다.
       #
       # ⚠ init 스크립트는 **빈 볼륨에서만** 실행된다. 이미 배포된 환경에
       # auth_app 을 추가하려면 볼륨을 지우고 재기동해야 한다(데이터가 사라진다).
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 필요합니다}
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다}
-      SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 필요합니다}
+      SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 필요합니다}
     volumes:
       - postgres-data:/var/lib/postgresql/data

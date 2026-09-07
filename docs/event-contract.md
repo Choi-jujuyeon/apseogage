@@ -190,8 +190,8 @@ JPA `save()` 를 쓰지 않는다.
 
 | Group | 용도 |
 |---|---|
-| `scenario-twin-live` | 평상시 |
-| `scenario-twin-replay` | Replay 전용. Live 의 offset 을 건드리지 않는다 |
+| `simulation-twin-live` | 평상시 |
+| `simulation-twin-replay` | Replay 전용. Live 의 offset 을 건드리지 않는다 |
 | `notification-alert-live` | 평상시 |
 
 ### 재시도 · DLT

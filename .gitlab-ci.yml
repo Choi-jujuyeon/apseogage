@@ -132,7 +132,7 @@ backend:
     paths:
       # OpenApiSpecTest 가 뽑은 명세. contract job 이 이 파일을 받아
       # 프론트 타입을 재생성해 드리프트를 판정한다.
-      - backend/edge-api/build/openapi.json
+      - backend/gateway-api/build/openapi.json
 
 # ────────────────────────────────────────────────────────────
 # Frontend
@@ -229,14 +229,14 @@ compose:
 # schema.d.ts 는 손으로 관리되는 파일이 아니라 생성물이기 때문이다.
 #
 # 입력은 backend job 의 OpenApiSpecTest 가 뽑은 build/openapi.json 이다.
-# CI 에서 edge-api 를 따로 기동해 포트를 기다리지 않는다. 이미 컨텍스트를 올리는
+# CI 에서 gateway-api 를 따로 기동해 포트를 기다리지 않는다. 이미 컨텍스트를 올리는
 # 테스트 단계에서 MockMvc 로 /v3/api-docs 를 읽어 파일로 남긴다.
 #
 # 명세 범위는 springdoc.paths-to-match=/api/** 로 고정돼 있다.
 # 그래야 로컬(`npm run api:types`, 기동 중인 앱)과 CI(파일)가 같은 결과를 낸다.
 #
 # 깨졌을 때 개발자가 할 일:
-#   ./gradlew :edge-api:test --tests '*OpenApiSpecTest*'
+#   ./gradlew :gateway-api:test --tests '*OpenApiSpecTest*'
 #   cd frontend && npm run api:types:file
 #   git add frontend/src/api/schema.d.ts && commit
 # ────────────────────────────────────────────────────────────
@@ -261,7 +261,7 @@ contract:
     # git diff 를 쓰므로 git 이 필요하다. node:alpine 에는 없다.
     - apk add --no-cache git
   script:
-    - test -f backend/edge-api/build/openapi.json || (echo "명세 파일이 없다. backend job 의 OpenApiSpecTest 를 확인한다." && exit 1)
+    - test -f backend/gateway-api/build/openapi.json || (echo "명세 파일이 없다. backend job 의 OpenApiSpecTest 를 확인한다." && exit 1)
     - cd frontend
     - npm ci --prefer-offline --no-audit --fund=false
     - npm run api:types:file
@@ -272,7 +272,7 @@ contract:
         echo ""
         echo "API 계약과 프론트 타입이 어긋났다."
         echo "고치는 방법:"
-        echo "  ./gradlew :edge-api:test --tests '*OpenApiSpecTest*'"
+        echo "  ./gradlew :gateway-api:test --tests '*OpenApiSpecTest*'"
         echo "  cd frontend && npm run api:types:file"
         echo "  git add frontend/src/api/schema.d.ts"
         exit 1
@@ -282,4 +282,4 @@ contract:
     expire_in: 1 week
     paths:
       - frontend/src/api/schema.d.ts
-      - backend/edge-api/build/openapi.json
+      - backend/gateway-api/build/openapi.json
