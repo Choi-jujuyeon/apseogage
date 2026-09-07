@@ -205,7 +205,7 @@ services:
       # 읽는 코드가 없다. `:?` 로 필수화하면 compose 가 파일 전체를 보간하면서
       # 인프라만 띄우는 `up -d` 와 `down`·`ps` 까지 전부 막힌다.
       # 운영(docker-compose.prod.yml)은 `:?` 로 필수다 — 그때는 실제 키가 있어야 한다.
-      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:-}
       AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
     ports:
@@ -240,9 +240,9 @@ services:
       <<: *jvm-env
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       # 개인키는 여기에만 있다. gateway 는 공개키만 받는다.
-      # 로컬에서는 필수로 걸지 않는다 — 이유는 edge-api 의 JWT_PUBLIC_KEY 주석 참조.
-      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
-      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      # 로컬에서는 필수로 걸지 않는다 — 이유는 edge-api 의 JWT_PUBLIC_KEY_BASE64 주석 참조.
+      JWT_PRIVATE_KEY_BASE64: ${JWT_PRIVATE_KEY_BASE64:-}
+      JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:-}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
     ports:
       # 로컬에서 IDE·psql 로 붙기 위해서만 연다. 운영(prod)에서는 열지 않는다.

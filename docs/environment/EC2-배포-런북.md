@@ -173,7 +173,7 @@ chmod 600 .env
 | `NOTIFICATION_DB_PASSWORD` | 생성 | |
 | `REDIS_PASSWORD` | 생성 | |
 | `KAFKA_CLUSTER_ID` | 아래 명령으로 생성 | **한 번 정하면 바꾸지 않는다** |
-| `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | 아래 명령으로 생성 | **RS256 비대칭키.** `JWT_SECRET`(대칭키)은 폐지. 개인키는 auth-service 만, Gateway 는 공개키만 받는다 |
+| `JWT_PRIVATE_KEY_BASE64` / `JWT_PUBLIC_KEY_BASE64` | 아래 명령으로 생성 | **RS256 비대칭키.** `JWT_SECRET`(대칭키)은 폐지. 개인키는 auth-service 만, Gateway 는 공개키만 받는다 |
 | `CI_HASH_SECRET` | 생성 | |
 | `REGISTRY` | `apseogage` | **Registry 주소가 아니다.** 이미지 이름 접두사 (OQ-008) |
 | `IMAGE_TAG` | 배포할 Commit SHA | `git rev-parse --short HEAD`. `latest` 금지 |
@@ -194,11 +194,30 @@ JWT RS256 키페어 (**최초 1회**):
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
 openssl rsa -in jwt-private.pem -pubout -out jwt-public.pem
 
-# .env 에는 PEM 전문을 한 줄로 넣는다 (줄바꿈을 \n 으로)
-awk 'BEGIN{ORS="\\n"} {print}' jwt-private.pem   # → JWT_PRIVATE_KEY
-awk 'BEGIN{ORS="\\n"} {print}' jwt-public.pem    # → JWT_PUBLIC_KEY
+# .env 에는 base64(PEM) 를 한 줄로 넣는다
+openssl base64 -A -in jwt-private.pem     # → JWT_PRIVATE_KEY_BASE64
+openssl base64 -A -in jwt-public.pem      # → JWT_PUBLIC_KEY_BASE64
 
-rm jwt-private.pem jwt-public.pem   # .env 에 넣은 뒤 파일은 지운다
+rm jwt-private.pem jwt-public.pem         # .env 에 넣은 뒤 파일은 지운다
+```
+
+> ### ⚠ PEM 원문을 `.env` 에 그대로 넣지 않는다
+>
+> `.env` 파서는 **multi-line 값을 지원하지 않는다.** PEM 을 여러 줄로 두면
+> compose 가 base64 내용을 변수명으로 읽어
+> `unexpected character "+" in variable name` 으로 **파일 전체를 거부**한다.
+> 그러면 `up -d` 뿐 아니라 `ps`·`down` 까지 막혀 운영이 멈춘다 (2026-09-07 실측).
+>
+> `\n` 으로 치환하는 방법(`awk`/`sed`/`perl`)은 구현마다 백슬래시 처리가 달라
+> 서버에서 조용히 실패한다. **base64 만 쓴다.**
+
+넣은 뒤 검증한다.
+
+```bash
+grep '^JWT_PRIVATE_KEY_BASE64=' .env | cut -d= -f2- \
+  | openssl base64 -d -A | openssl rsa -check -noout      # → RSA key ok
+grep -c '^-----BEGIN' .env                                 # → 0 (0이 아니면 줄이 퍼진 것)
+docker compose -f docker-compose.prod.yml config -q        # → 출력 없음
 ```
 
 `*.pem` 은 `.gitignore` 대상이지만 서버에 남겨둘 이유가 없다.
@@ -259,7 +278,7 @@ cp .env .env.bak.$(date +%Y%m%d)
 #   - EDGE_DB_URL / EDGE_DB_USERNAME / EDGE_DB_PASSWORD  삭제
 #   - AUTH_DB_PASSWORD / AUTH_PORT=8084 / AUTH_INTERNAL_BASE_URL
 #     / OWNERSHIP_CACHE_TTL_SECONDS=300  추가
-#   - JWT_SECRET 삭제, JWT_PRIVATE_KEY / JWT_PUBLIC_KEY 추가 (3-1 의 keygen 참고)
+#   - JWT_SECRET 삭제, JWT_PRIVATE_KEY_BASE64 / JWT_PUBLIC_KEY_BASE64 추가 (3-1 의 keygen 참고)
 docker compose -f docker-compose.prod.yml config -q   # 통과해야 다음으로
 
 # ③ 새 이미지를 먼저 빌드한다 — 볼륨을 지우기 전에 해야 한다
