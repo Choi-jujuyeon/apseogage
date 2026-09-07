@@ -1,11 +1,8 @@
 # 컨테이너 내부 실행용. 호스트명이 compose 서비스명이라는 점만 local 과 다르다.
+#
+# datasource 가 없다 — 이 서비스는 스키마를 소유하지 않는다. application.yml 주석 참조.
 
 spring:
-  datasource:
-    url: jdbc:postgresql://postgres:5432/apseogage?currentSchema=core
-    username: edge_app
-    password: ${EDGE_DB_PASSWORD}
-
   data:
     redis:
       host: redis

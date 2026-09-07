@@ -2,20 +2,36 @@
 
 | | |
 |---|---|
-| 서비스 | `edge-api` |
-| 소유 스키마 | `core` |
-| 요구사항 | NFR-007, NFR-008 |
+| 서비스 | `edge-api` (Gateway) |
+| 소유 스키마 | **없음** |
+| 요구사항 | NFR-007, NFR-008, NFR-011 |
 
 ## 이 폴더가 책임지는 것
 
-1. 요청한 사용자가 그 `businessId` 에 접근 가능한지 **Edge 에서** 판정한다.
-2. 하위 서비스는 Ownership 을 다시 검사하지 않는다 — Edge 를 통과한 요청만 받는다.
+1. 요청한 사용자가 그 `businessId` 에 접근 가능한지 **Gateway 에서** 판정한다.
+   NFR-011 이 검증 주체를 "API Server" 로 지정한다 — Auth 에 위임하지 않는다.
+2. 하위 서비스는 Ownership 을 다시 검사하지 않는다 — Gateway 를 통과한 요청만 받는다.
 3. `/internal/**` 은 Nginx 에서 차단된다. 외부에서 직접 부를 수 없다.
+4. **DB 를 조회하지 않는다.** 판정 입력은 세 가지다 (Spec `docs/specs/2026-09-07-auth-service-split.md`):
+
+```
+① 인증  JWT 서명·만료를 공개키로 로컬 검증        네트워크 0회
+② 인가  Redis authz:{userId}:{businessId} 조회
+            HIT   통과                              네트워크 0회
+            MISS  Auth Internal REST 로 채움
+③ 라우팅 사용자·사업장 문맥을 붙여 도메인 서비스로 전달
+```
+
+5. **캐시 miss 를 DB 로 fallback 하지 않는다.** `core` 는 `auth-service` 소유이고,
+   Gateway 가 직접 SELECT 하면 CLAUDE.md §6 위반이다. Auth Internal REST 로만 채운다.
+6. 캐시 **writer 는 Auth 단독**이다. 이 폴더는 read-only 다.
+7. Redis·Auth 가 동시에 죽으면 **판정 불가 → 요청 거부(5xx)** 다. 열어주지 않는다 —
+   NFR-007 이 Highest 이므로 fail-closed 가 맞다.
 
 ## 담당 테이블
 
-- `BUSINESS_MEMBER`
-- `AUDIT_LOG`
+- **없음.** `BUSINESS_MEMBER` 와 `AUDIT_LOG` 는 `auth-service` 가 소유한다 (`core` 스키마).
+  이 폴더는 판정 로직만 갖는다.
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
 

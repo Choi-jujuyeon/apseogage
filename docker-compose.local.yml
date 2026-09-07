@@ -46,7 +46,8 @@ services:
       # 인코딩·Collation 은 initdb 시점에 고정된다. 나중에 못 바꾼다.
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
       # 03-roles.sh 가 읽는다. SQL 파일에 비밀번호를 적지 않기 위해 .sh 로 만들었다.
-      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 .env 에 필요합니다}
+      # 계정은 스키마를 소유한 4개 서비스만 갖는다. gateway 는 DB 커넥션이 없어 계정도 없다.
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 .env 에 필요합니다}
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 .env 에 필요합니다}
       SCENARIO_DB_PASSWORD: ${SCENARIO_DB_PASSWORD:?SCENARIO_DB_PASSWORD 가 .env 에 필요합니다}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD 가 .env 에 필요합니다}
@@ -193,17 +194,29 @@ services:
       <<: *jvm-env
       # 앱 컨테이너는 Compose 의 environment 로 준 것만 받는다.
       # .env 는 Compose 파일 안의 ${...} 치환에만 쓰이고 컨테이너로 자동 전달되지 않는다.
-      # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT Secret 까지 모든 컨테이너가 갖게 된다.
+      # env_file: .env 로 통째로 넣지 않는다 — LLM 키·JWT 키까지 모든 컨테이너가 갖게 된다.
       # 서비스는 자기 계정 비밀번호 하나만 받는다 (CLAUDE.md 9).
-      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?EDGE_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      #
+      # DB 비밀번호가 없다. 이 서비스는 스키마를 소유하지 않는다
+      # (Spec 2026-09-07-auth-service-split, NFR-011).
+      # JWT 는 **공개키만** 받는다 — 개인키는 auth-service 에만 있다.
+      #
+      # 로컬에서는 필수로 걸지 않는다. 로그인·토큰 검증은 Phase 4 이고 아직 이 값을
+      # 읽는 코드가 없다. `:?` 로 필수화하면 compose 가 파일 전체를 보간하면서
+      # 인프라만 띄우는 `up -d` 와 `down`·`ps` 까지 전부 막힌다.
+      # 운영(docker-compose.prod.yml)은 `:?` 로 필수다 — 그때는 실제 키가 있어야 한다.
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
+      OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
     ports:
       # 호스트 포트만 .env 로 바꾼다. 컨테이너 내부 포트(뒤쪽)는 고정이다 —
       # Nginx 가 edge-api:8080 으로 프록시하고 healthcheck 도 그 값을 쓴다.
       - "${EDGE_PORT:-8080}:8080"
     depends_on:
-      postgres: {condition: service_healthy}
+      # postgres 의존이 없다 — DB 커넥션을 갖지 않는다.
       redis: {condition: service_healthy}
       kafka: {condition: service_healthy}
+      auth-service: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
       interval: 15s
@@ -213,6 +226,39 @@ services:
     mem_limit: 512m
     logging: *default-logging
     networks: [public-network, private-network]   # Nginx 수신 + 내부 호출
+
+  # Auth — 인증/인가 전용. core 스키마 소유자 (NFR-011).
+  # 외부에 공개하지 않는다 (NFR-009, NFR-010). private-network 만.
+  auth-service:
+    profiles: ["all"]
+    build:
+      context: .
+      dockerfile: backend/auth-service/Dockerfile
+    image: apseogage/auth-service:local
+    container_name: apseogage-auth
+    environment:
+      <<: *jvm-env
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      # 개인키는 여기에만 있다. gateway 는 공개키만 받는다.
+      # 로컬에서는 필수로 걸지 않는다 — 이유는 edge-api 의 JWT_PUBLIC_KEY 주석 참조.
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
+    ports:
+      # 로컬에서 IDE·psql 로 붙기 위해서만 연다. 운영(prod)에서는 열지 않는다.
+      - "${AUTH_PORT:-8084}:8084"
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [private-network]
 
   financial-service:
     profiles: ["all"]

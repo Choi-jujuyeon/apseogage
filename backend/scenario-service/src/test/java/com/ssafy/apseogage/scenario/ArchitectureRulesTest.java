@@ -137,6 +137,7 @@ class ArchitectureRulesTest {
 				.that().resideInAPackage(ROOT + "..")
 				.should().dependOnClassesThat().resideInAnyPackage(
 						"com.ssafy.apseogage.edge..",
+						"com.ssafy.apseogage.auth..",
 						"com.ssafy.apseogage.financial..",
 						"com.ssafy.apseogage.notification..")
 				.because("""

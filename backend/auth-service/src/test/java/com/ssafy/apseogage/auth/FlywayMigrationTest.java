@@ -1,4 +1,4 @@
-package com.ssafy.apseogage.edge;
+package com.ssafy.apseogage.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

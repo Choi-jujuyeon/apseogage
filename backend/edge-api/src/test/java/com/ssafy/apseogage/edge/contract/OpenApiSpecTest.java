@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ssafy.apseogage.edge.PostgresTestSupport;
+import com.ssafy.apseogage.edge.RedisTestSupport;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(PostgresTestSupport.class)
+@Import(RedisTestSupport.class)
 class OpenApiSpecTest {
 
 	/** CI 의 contract job 이 읽는 경로. Gradle 테스트 작업 디렉터리는 모듈 루트다. */

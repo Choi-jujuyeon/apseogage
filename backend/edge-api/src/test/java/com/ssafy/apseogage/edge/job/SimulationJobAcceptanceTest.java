@@ -2,7 +2,7 @@ package com.ssafy.apseogage.edge.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ssafy.apseogage.edge.PostgresTestSupport;
+import com.ssafy.apseogage.edge.RedisTestSupport;
 import com.ssafy.apseogage.edge.common.event.EventEnvelope;
 import com.ssafy.apseogage.edge.common.event.Topics;
 import com.ssafy.apseogage.edge.job.application.SimulationJobAcceptor;
@@ -45,7 +45,7 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest
 @ActiveProfiles("test")
-@Import({PostgresTestSupport.class, SimulationJobAcceptanceTest.RecordingSenderConfig.class})
+@Import({RedisTestSupport.class, SimulationJobAcceptanceTest.RecordingSenderConfig.class})
 class SimulationJobAcceptanceTest {
 
 	private static final long BUSINESS_ID = 77L;

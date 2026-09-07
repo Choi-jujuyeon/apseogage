@@ -1,0 +1,7 @@
+# 통합 테스트용. DataSource 접속 정보는 Testcontainers 가 @ServiceConnection 으로 주입한다.
+# Hikari / JPA 설정은 application.yml 을 그대로 상속한다 — 운영과 같은 설정을 검증하기 위해서다.
+
+logging:
+  level:
+    org.testcontainers: INFO
+    com.github.dockerjava: WARN

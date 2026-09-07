@@ -117,7 +117,7 @@ function Import-DotEnv {
     $env:SPRING_PROFILES_ACTIVE = 'local'
 
     $missing = @()
-    foreach ($key in 'EDGE_DB_PASSWORD', 'FINANCIAL_DB_PASSWORD', 'SCENARIO_DB_PASSWORD', 'NOTIFICATION_DB_PASSWORD') {
+    foreach ($key in 'AUTH_DB_PASSWORD', 'FINANCIAL_DB_PASSWORD', 'SCENARIO_DB_PASSWORD', 'NOTIFICATION_DB_PASSWORD') {
         if (-not [Environment]::GetEnvironmentVariable($key, 'Process')) { $missing += $key }
     }
     if ($missing.Count -gt 0) {

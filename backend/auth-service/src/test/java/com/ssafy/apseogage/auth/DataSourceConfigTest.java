@@ -1,4 +1,4 @@
-package com.ssafy.apseogage.edge;
+package com.ssafy.apseogage.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,14 +40,14 @@ class DataSourceConfigTest {
 	private EntityManagerFactory entityManagerFactory;
 
 	@Test
-	@DisplayName("Connection Pool 은 서비스당 8개다 (4개 서비스 합계 32, max_connections=100 여유)")
+	@DisplayName("Connection Pool 은 서비스당 8개다 (스키마 소유 4개 합계 32, max_connections=100 여유)")
 	void connectionPoolIsSizedAsDesigned() {
 		assertThat(dataSource).isInstanceOf(HikariDataSource.class);
 
 		HikariDataSource hikari = (HikariDataSource) dataSource;
 		assertThat(hikari.getMaximumPoolSize()).isEqualTo(8);
 		assertThat(hikari.getMinimumIdle()).isEqualTo(2);
-		assertThat(hikari.getPoolName()).isEqualTo("edge-api-pool");
+		assertThat(hikari.getPoolName()).isEqualTo("auth-service-pool");
 	}
 
 	@Test

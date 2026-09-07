@@ -5,55 +5,21 @@ spring:
     time-zone: Asia/Seoul
     default-property-inclusion: non_null
 
-  # DataSource 접속 정보(url/username/password)는 프로파일별 파일에만 둔다.
-  # 여기에는 환경이 달라져도 같아야 하는 값만 둔다 — 그래야 테스트가 운영과 같은 설정을 검증한다.
-  datasource:
-    hikari:
-      pool-name: edge-api-pool
-      # 4개 서비스 x 8 = 32. PostgreSQL max_connections=100 대비 여유를 남긴다.
-      maximum-pool-size: 8
-      minimum-idle: 2
-      connection-timeout: 10000
-
-  flyway:
-    # 이 서비스는 자기 Schema 만 마이그레이션한다 (CLAUDE.md 6 Data Ownership).
-    schemas: core
-    default-schema: core
-    # 4개 서비스가 같은 DB 를 쓴다. 히스토리 테이블을 공유하면
-    # 각자 V1 을 올릴 때 버전 번호가 충돌한다. 서비스별로 분리한다.
-    table: flyway_schema_history_core
-    # 스키마는 infra/postgres/init/02-schema.sql 이 미리 만든다.
-    # Flyway 가 만들게 두면 소유자·권한이 우리가 정한 것과 달라진다.
-    create-schemas: false
-    baseline-on-migrate: false
-    # 적용된 Migration 을 고치면 여기서 걸린다. 끄지 않는다.
-    validate-on-migrate: true
-
-  jpa:
-    # 영속성 컨텍스트를 요청 끝까지 열어두지 않는다.
-    # 열어두면 Presentation 계층에서 Lazy 로딩이 일어나 N+1 과 커넥션 점유가 숨는다.
-    open-in-view: false
-    hibernate:
-      # Schema 는 Flyway 가 만든다. Hibernate 가 손대지 못하게 한다.
-      #
-      # validate 는 스키마를 **만들거나 고치지 않는다.** 기동 시 엔티티와 실제 테이블이
-      # 맞는지 대조만 하고, 어긋나면 기동을 거부한다. 소유자는 여전히 Flyway 다.
-      #
-      # none 이 아니라 validate 인 이유:
-      # 롤백으로 "스키마가 앞선" 상태가 되면(예: 배포 N 이 DROP COLUMN 후 N-1 로 롤백)
-      # none 은 그것을 감지하지 못한다. Flyway 도 미래 버전을 경고로만 처리하고,
-      # Health 는 SELECT 1 이라 엔티티 쿼리를 하지 않는다.
-      # 그러면 deploy.sh 가 "롤백 성공" 을 보고하는데 실제로는 깨져 있다 (2026-09-01 실측).
-      #
-      # 이 프로젝트는 금액을 계산한다. 조용히 틀린 값을 내는 것보다
-      # 명확히 기동에 실패해서 사람이 개입하는 편이 낫다.
-      ddl-auto: validate
-    properties:
-      hibernate:
-        # 이 서비스는 자기 Schema 만 본다 (CLAUDE.md 6 Data Ownership).
-        default_schema: core
-        jdbc:
-          time_zone: Asia/Seoul
+  # DataSource · Flyway · JPA 설정이 없다. 의도된 것이다.
+  #
+  # 이 서비스는 스키마를 소유하지 않는다 (Spec 2026-09-07-auth-service-split).
+  # core 는 auth-service 가 소유하고, Ownership 판정은 DB 조회가 아니라
+  #   ① JWT 서명·만료 로컬 검증 (공개키)
+  #   ② Redis 권한 캐시 조회 (writer 는 Auth 단독, 이 서비스는 read-only)
+  #   ③ 캐시 miss 시 Auth Internal REST
+  # 로 한다. NFR-011 이 검증 주체를 API Server 로 지정한 것을 그대로 구현한 것이다.
+  #
+  # 캐시 miss 를 DB 로 fallback 하지 않는다 — 그러면 남의 스키마를 직접 조회하는 것이고
+  # CLAUDE.md §6 위반이다.
+  #
+  # JPA 가 classpath 에 없으므로 루트 build.gradle 의 subprojects 에서
+  # data-jpa / postgresql / flyway 를 빼두었다. 되돌리면
+  # "Failed to configure a DataSource: url attribute is not specified" 로 기동에 실패한다.
 
 server:
   port: ${EDGE_PORT:8080}

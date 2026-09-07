@@ -56,6 +56,7 @@ class ArchitectureRulesTest {
 		ArchRule rule = noClasses()
 				.that().resideInAPackage(ROOT + "..")
 				.should().dependOnClassesThat().resideInAnyPackage(
+						"com.ssafy.apseogage.auth..",
 						"com.ssafy.apseogage.financial..",
 						"com.ssafy.apseogage.scenario..",
 						"com.ssafy.apseogage.notification..")
