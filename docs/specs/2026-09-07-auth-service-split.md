@@ -88,8 +88,17 @@ Event Contract 변경 여부:
 10. **ArchUnit**
     `auth-service` 에 `ArchitectureRulesTest` 를 기존 모듈과 동일 구조로 신설한다. 기존 4개 모듈의 cross-service 금지 목록에 `com.ssafy.apseogage.auth..` 를 추가한다.
 
-11. **패키지 README 이관과 `BUSINESS_MEMBER` 단일 소유 확정**
-    `edge/auth/README.md` → `auth-service` 로 이동. `edge/business/README.md` 도 `auth-service` 로 이동(`BUSINESS`·`BUSINESS_MEMBER`·`STORE` 소유). `edge/ownership/README.md` 는 Gateway 에 남기되 **담당 테이블을 `없음` 으로 바꾸고** 판정 경로(JWT claim + Redis 캐시 + Auth Internal REST)를 기술한다. 이로써 `BUSINESS_MEMBER` 소유자는 `business/`(auth-service) 하나가 된다.
+11. **패키지 폴더 이관과 `BUSINESS_MEMBER` 단일 소유 확정**
+    `edge/auth/` 와 `edge/business/` 를 `auth-service` 로 옮긴다. **README 만 옮기면 안 된다** —
+    이 저장소는 기능 폴더의 4레이어 골격을 `{domain,application,infrastructure,presentation}/.gitkeep`
+    으로 git 에 올리는 관례다(전체 82개). `.gitkeep` 8개를 함께 `git mv` 해야
+    ⑴ 팀원이 clone 할 때 auth-service 에 4레이어 폴더가 생기고
+    ⑵ edge-api 에 README 없는 유령 폴더가 남지 않는다.
+    옮긴 뒤 `edge-api` 쪽 빈 디렉터리는 디스크에서도 제거한다.
+
+    `edge/ownership/` 은 Gateway 에 남긴다(README + `.gitkeep` 4개 유지). 단
+    **담당 테이블을 `없음` 으로 바꾸고** 판정 경로(JWT claim + Redis 캐시 + Auth Internal REST)를
+    기술한다. 이로써 `BUSINESS_MEMBER` 소유자는 `business/`(auth-service) 하나가 된다.
 
 ## 제외 범위
 
@@ -241,6 +250,15 @@ docker compose -f docker-compose.local.yml logs edge-api | grep -i "hikari\|flyw
 ./gradlew :auth-service:test --tests '*ArchitectureRulesTest*'
 grep -rn "com.ssafy.apseogage.auth" backend/financial-service/src/test backend/scenario-service/src/test backend/notification-service/src/test backend/edge-api/src/test
 # 기존 4개 모듈 전부에서 발견돼야 한다
+
+# 폴더 골격이 git 에 올라갔는지 — 빈 디렉터리는 git 이 추적하지 않는다
+git ls-files backend/auth-service/src/main/java/com/ssafy/apseogage/auth | grep -c gitkeep
+#   → 8 (auth 4 + business 4)
+git ls-files | grep -c gitkeep
+#   → 82 (이동만 했으므로 총수가 변하지 않아야 한다)
+git ls-files backend/edge-api/src/main/java/com/ssafy/apseogage/edge/auth \
+             backend/edge-api/src/main/java/com/ssafy/apseogage/edge/business
+#   → 출력 없음 (edge-api 에 유령 폴더가 남지 않아야 한다)
 ```
 
 ### 실패 흐름
