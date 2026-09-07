@@ -1,5 +1,7 @@
 # API 명세
 
+기본 예상·공헌이익·나비효과 변경은 [계산 API 보완안](financial-calculation.md)을 함께 확인한다. 기존 API ID·등록 개수는 유지하며 보완 필드와 이행 방식은 담당자 합의 전 `REVIEW`다.
+
 이 디렉터리는 프로젝트 API 계약의 **Git 기준 원본(Source of Truth)** 이다.
 Notion과 자동으로 연결하거나 생성하지 않으며, 개발 중 계약이 바뀌면 관련 Markdown을 코드와 함께 수정한다.
 
