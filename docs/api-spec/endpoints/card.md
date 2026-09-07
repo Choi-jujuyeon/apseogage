@@ -1,6 +1,8 @@
 # 카드·편집기 API
 
-> ID 접두사: `CARD` · 등록 8건 · 기준 버전: v1.5
+매출 원인·비용 연동·직접/나비효과·단위·기간·겹침은 [효과 공통 계약](../card-effect.md)과 [계산 보완안](../financial-calculation.md)을 함께 확인한다. CARD-02·03의 기존 단순 effect 예시는 보완 필드를 생략한 과거 형식이며 READY 전 요청·응답·복원 이행을 맞춰야 한다. AI 정성 추천의 전달 경로는 미정이고 CARD-09는 기존 입력 요약 계약을 유지한다.
+
+> ID 접두사: `CARD` · 등록 9건 · 기준 버전: v1.5
 
 의사결정 카드, 실행 월, 운영 유형, 미리보기 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -14,6 +16,7 @@
 | `CARD-06` | 운영 유형 적용·자동 배치 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/operating-profile` | `REVIEW` | 박상은 |
 | `CARD-07` | 타임라인 실행 월 편집 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/timeline` | `REVIEW` | 박상은 |
 | `CARD-08` | 편집기 미리보기 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/preview` | `REVIEW` | 박상은 |
+| `CARD-09` | 저장 전 직접 카드 영향 요약 | `POST` | `/businesses/{businessId}/stores/{storeId}/card-impact-summary` | `REVIEW` | 박상은 |
 
 ## 상세 명세
 
@@ -136,7 +139,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 | 요구사항 | FR-SCN-005, FR-SCN-007, FR-SCN-008, FR-SCN-013, FR-SCN-020, FR-SCN-030 · BR-047 |
 | 인증 | Bearer Access Token |
 
-프리셋 또는 직접 입력으로 복수 효과를 가진 카드를 추가한다. 카드의 실행 시점은 연속 기간이 아니라 직접 선택한 월 집합 또는 자동 배치 제약으로 저장한다.
+효과의 요청·응답·편집 복원은 [효과 공통 계약](../card-effect.md)을 따른다. 프리셋 또는 직접 입력으로 복수 효과를 가진 카드를 추가한다. 카드의 실행 시점은 연속 기간이 아니라 직접 선택한 월 집합 또는 자동 배치 제약으로 저장한다.
 
 ### 1. Request
 
@@ -156,6 +159,8 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 | effects[].value/rangeMin/rangeMax | 금액·비율 입력값 | int64/number | 조건부 O |
 | effects[].startOffsetMonths | 각 실행 월 기준 효과 시작 상대 월 | integer | X(기본 0) |
 | effects[].durationMonths | 효과 지속 개월 수 | integer | X |
+| effects[].recurrence | NONE, WEEKLY, MONTHLY. 반복 효과는 WEEKLY 또는 MONTHLY 필수 | enum | 조건부 O |
+| effects[].paymentTerms | [효과 공통 계약](../card-effect.md)의 일시불·분할 결제 조건 | object 또는 null | 조건부 O |
 | scheduleMode | USER_SELECTED 또는 AUTO_PLACED | enum | O |
 | executionMonths | 직접 선택 실행 월. 비연속 허용, YYYY-MM | array<string> | USER_SELECTED일 때 O |
 | allowedMonths | 자동 배치가 사용할 수 있는 월 목록, YYYY-MM | array<string> | AUTO_PLACED일 때 O |
@@ -172,6 +177,8 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
       "effectType": "RECURRING_EXPENSE",
       "inputMode": "DIRECT",
       "value": 700000,
+      "recurrence": "MONTHLY",
+      "paymentTerms": {"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},
       "startOffsetMonths": 0,
       "durationMonths": 1
     },
@@ -196,6 +203,15 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 ```
 
 ### 2. Response — 201 Created
+
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `Location` | `/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}` |
+| `X-Request-Id` | 요청 추적 ID |
+
+#### Body
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
@@ -258,6 +274,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 
 - `executionMonths`는 중복 제거 후 정렬하되 사용자가 고르지 않은 중간 월을 채우지 않는다.
 - 효과는 각 실행 월을 기준으로 상대 시작·지속 기간을 확장한다.
+- 같은 대상·기간의 효과는 확인 없이 합산·복리 적용하지 않는다. 반복 집행과 지속형 원가 변경을 구분하며 겹침 처리 규칙이 없는 활성 입력은 INCOMPLETE로 유지한다.
 - Idempotency-Key와 If-Match를 검증하고 카드·효과·실행 월을 한 트랜잭션으로 저장한다.
 
 ### 6. 검증 항목
@@ -279,7 +296,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 | 요구사항 | FR-SCN-006, FR-SCN-009, FR-SCN-017, FR-SCN-019, FR-SCN-030 · BR-047 |
 | 인증 | Bearer Access Token |
 
-카드 효과, 상태, 잠금과 실행 월 정책을 부분 수정한다. 전달하지 않은 필드는 유지한다.
+카드 효과, 상태, 잠금과 실행 월 정책을 부분 수정한다. 전달하지 않은 필드는 유지한다. effects 전체 교체는 [효과 공통 계약](../card-effect.md)의 recurrence·paymentTerms를 포함하며, 각 기존 효과의 effectId를 유지한다.
 
 ### 1. Request
 
@@ -456,11 +473,11 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | [API 공통 규약](../common.md#3-공통-요청-헤더) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -616,7 +633,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 | 요구사항 | FR-SCN-018, FR-SCN-023, FR-SCN-027, FR-SCN-028, FR-SCN-030 · FR-OPT-004, FR-OPT-005 |
 | 인증 | Bearer Access Token |
 
-안정형·균형형·성장형 최소 유지 잔액 정책을 적용하고 AUTO_PLACED 카드의 안전한 실행 월을 Engine 후보 평가로 정한다.
+안정형·균형형·성장형 최소 유지 잔액 정책과 AUTO_PLACED 카드의 실행 월 후보를 계산한다. 이 호출은 PREVIEW이며 카드·정책·ScenarioVersion을 저장하지 않는다. 사용자가 결과를 확인하고 승인하면 CARD-07로 profileType과 선택한 moves를 함께 보낸다.
 
 ### 1. Request
 
@@ -627,7 +644,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 | 필드 | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
 | profileType | STABLE, BALANCED, GROWTH | enum | O |
-| autoPlace | AUTO_PLACED 카드 배치 실행 여부 | boolean | O |
+| autoPlace | AUTO_PLACED 카드 배치 후보 계산 여부 | boolean | O |
 | expectedScenarioVersion | 현재 시나리오 버전 | integer | O |
 
 ```json
@@ -642,16 +659,18 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
+| resultKind | PREVIEW | enum |
 | profileType | 선택 운영 유형 | enum |
 | reserveFloor | 유효 최소 유지 잔액 | int64 |
 | reserveBasis | 산정 근거 | object |
-| placements | 자동 배치 카드와 확정 월 | array |
+| placements | 자동 배치 카드와 제안 월. 아직 저장되지 않음 | array |
 | previewSummary | 배치 후 미리보기 지표 | object |
-| scenarioVersion | 배치 확정 버전 | integer |
+| scenarioVersion | 후보를 계산한 원본 버전. 이 호출에서 증가하지 않음 | integer |
 
 ```json
 {
   "profileType": "BALANCED",
+  "resultKind": "PREVIEW",
   "reserveFloor": 5000000,
   "reserveBasis": {
     "source": "PROFILE_AND_USER_MAX"
@@ -669,7 +688,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
     "minimumBalance": 6200000,
     "reserveBreachMonthCount": 0
   },
-  "scenarioVersion": 4
+  "scenarioVersion": 3
 }
 ```
 
@@ -697,6 +716,8 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 - [ ] 운영 유형만 바꿀 때 동일 입력의 현금흐름 값은 변하지 않는다.
 - [ ] AUTO_PLACED 카드가 allowedMonths 밖으로 이동하지 않는다.
+- [ ] 후보를 확인하고 취소하면 카드·운영 유형·ScenarioVersion이 바뀌지 않는다.
+- [ ] 승인 시 CARD-07에서 최신 버전·허용 월·잠금·제약을 다시 검증한다.
 
 
 ---
@@ -721,7 +742,8 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 | 필드 | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
-| moves | 변경할 카드 목록 | array | O |
+| profileType | CARD-06에서 확인한 운영 유형. 승인 시 같이 반영 | enum | X |
+| moves | 사용자 승인한 카드별 실행 월. 정책만 변경할 때 빈 배열 허용 | array | O |
 | moves[].cardId | 카드 ID | string | O |
 | moves[].scheduleMode | USER_SELECTED 또는 AUTO_PLACED | enum | O |
 | moves[].executionMonths | 직접 선택 또는 확정된 실행 월 | array<string> | 조건부 |
@@ -742,6 +764,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
     {
       "cardId": "card_02",
       "scheduleMode": "AUTO_PLACED",
+      "executionMonths": ["2026-11"],
       "allowedMonths": [
         "2026-11",
         "2027-01"
@@ -795,6 +818,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 ### 5. 백엔드·데이터 구현 메모
 
+- 승인된 profileType과 moves를 최신 Twin·ScenarioVersion 및 잠금·허용 월·제약으로 다시 검증하고 한 트랜잭션에서 반영한다. AUTO_PLACED의 승인 요청에는 executionMonths와 allowedMonths가 모두 필요하다.
 - 요청 전체를 원자적으로 검증·반영한다.
 - 카드 실행 월과 효과 적용 시점을 혼동해 덮어쓰지 않는다.
 
@@ -809,6 +833,8 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 > 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
 
 ## [CARD-08] 편집기 미리보기
+
+매출·변동비·공헌이익과 실제 현금 영향을 분리하고 기본 예상 대비 전체 변화와 직접 효과만 대비 나비효과를 구분한다. 세부 응답 필드·위험 해상도는 [계산 보완안](../financial-calculation.md)의 REVIEW 사항이며 미완성 효과를 AI 가정으로 채워 실행하지 않는다.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -949,13 +975,13 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| `PREVIEW` 결과는 저장·비교·알림 판정에 쓰지 않는다 | 공통규약 §56 |
-| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | 공통규약 §64 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| `PREVIEW` 결과는 저장·비교·알림 판정에 쓰지 않는다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -968,3 +994,64 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+
+## [CARD-09] 저장 전 직접 카드 영향 요약
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 박상은 |
+| 담당 서비스 | Scenario Tool Gateway / AI |
+| 요구사항 | FR-SCN-022, FR-AI-004, BR-035, NFR-034 |
+| 인증 | Bearer Access Token. 사업장·매장 권한 검증 |
+
+### 1. Request
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/card-impact-summary`
+
+Content-Type: application/json. X-Request-Id는 공통 규약을 따른다. 저장·Job 접수가 없는 동기 설명 요청이다.
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| title | string | O | 직접 작성한 카드명 1~100자 |
+| effects | array | O | 1개 이상. [효과 공통 계약](../card-effect.md)의 직접 입력값 |
+| scheduleMode | enum | O | USER_SELECTED 또는 AUTO_PLACED |
+| executionMonths / allowedMonths | array<string> | 조건부 | 공통 실행 월 계약 |
+
+```json
+{"title":"직원 채용","effects":[{"effectType":"RECURRING_EXPENSE","inputMode":"DIRECT","value":2800000,"recurrence":"MONTHLY","paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},"startOffsetMonths":0,"durationMonths":3}],"scheduleMode":"USER_SELECTED","executionMonths":["2026-10"],"allowedMonths":[]}
+```
+
+### 2. Response — 200 OK
+
+```json
+{"status":"AVAILABLE","summary":"선택한 실행 월부터 3개월간 매달 입력한 인건비가 추가되는 계획입니다. 실제 잔액과 자금 부족 여부는 시뮬레이션 결과에서 확인합니다.","limitations":["직접 입력 효과 설명이며 금융 예측 결과가 아닙니다."]}
+```
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| status | enum | AVAILABLE 또는 UNAVAILABLE |
+| summary | string 또는 null | 요약. 장애 또는 입력과 불일치한 출력이면 null |
+| limitations | array<string> | 직접 입력·예측 미실행이라는 한계 |
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 효과·실행 월 형식 또는 범위 위반 |
+| 401 | UNAUTHORIZED | 인증 실패 |
+| 404 | RESOURCE_NOT_FOUND | 매장 없음·접근 불가 |
+| 429 | TOO_MANY_REQUESTS | 공통 AI 요청 제한 초과 |
+
+### 4. 처리 규칙
+
+- 서버가 검증한 직접 입력 최소 필드만 전달한다. AI는 카드 생성·수정, 금융 숫자 계산, Tool 탐색을 실행하지 않는다.
+- AI 타임아웃·장애·입력값과 불일치한 출력은 200, status=UNAVAILABLE, summary=null로 반환한다. FE는 입력 내용과 저장/Simulation 경로를 유지한다.
+- 결과를 금융 입력으로 사용하지 않으며 미저장 카드·대화·Job·ScenarioVersion을 생성하지 않는다.
+
+### 5. 검증 항목
+
+- [ ] 아직 저장하지 않은 카드의 복수 효과를 설명할 수 있다.
+- [ ] 입력에 없는 금융 숫자를 추가하거나 카드·시나리오를 변경하지 않는다.
+- [ ] AI 장애 시 요약만 비가용이고 카드 저장과 Simulation은 계속 가능하다.

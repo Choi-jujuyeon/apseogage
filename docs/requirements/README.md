@@ -1,8 +1,11 @@
 # Requirements
 
+기본 예상·공헌이익·나비효과 관련 FR·BR의 계산식과 인수 예시는 [공통 계산 정책](../FINANCIAL_SIMULATION_POLICY.md)을 함께 읽는다. 새 Requirement ID를 별도로 만들지 않고 아래 분할 정본과 통합 문서의 기존 항목을 보완했다.
+
 이 디렉터리는 프로젝트의 기능 요구사항(FR), 비기능 요구사항(NFR), 업무 규칙(BR)을 관리하는 **Git 기준 원본(Source of Truth)** 이다.
 
 전체 서비스 배경, 화면, 데이터 개념, 오류 처리와 E2E 인수 시나리오는 [요구사항 정의서 v1.5](../요구사항%20정의서.md)에서 확인한다.
+작업을 시작하기 전에는 [현재 상태](../CURRENT_STATE.md)에서 기준 버전, 제외 기능, 계약 준비 상태와 병렬 작업 주의사항을 먼저 확인한다.
 
 구현 업무의 담당자·선행 작업·처리 예외·완료 기준은 통합 문서의 [구현 요구사항 상세](../요구사항%20정의서.md#15-구현-요구사항-상세)에서 확인한다. 구현과 Spec에서 Requirement ID를 인용할 때는 이 디렉터리의 분할 문서를 기준으로 한다.
 
@@ -27,13 +30,13 @@
 | [FR-JOB.md](FR-JOB.md) | 비동기 작업 | 9 |
 | [FR-SIM.md](FR-SIM.md) | Simulation Engine | 22 |
 | [FR-OPT.md](FR-OPT.md) | Optimization·제약 검증 | 12 |
-| [FR-AI.md](FR-AI.md) | AI Orchestrator·AI CFO | 17 |
+| [FR-AI.md](FR-AI.md) | AI Orchestrator·AI CFO | 18 |
 | [FR-RES.md](FR-RES.md) | 결과·비교·시나리오 생명주기 | 21 |
 | [FR-ALERT.md](FR-ALERT.md) | 지속 추적·알림 | 11 |
 | [FR-BT.md](FR-BT.md) | 계산 검증·백테스트 | 8 |
 | [NFR.md](NFR.md) | 비기능 요구사항 | 35 |
 | [BR.md](BR.md) | 업무 규칙 | 48 |
-| **합계** | FR·NFR·BR | **290** |
+| **합계** | FR·NFR·BR | **291** |
 
 ## 우선순위
 

@@ -1249,14 +1249,14 @@ Living Document 수정
 
 ---
 
-## 부록 A. 현재 저장소 상태 (2026-09-02 기준)
+## 부록 A. 현재 저장소 상태 (2026-09-07 기준)
 
 이 가이드가 정의하는 **목표 구조**와 현재 저장소에 **실제로 존재하는 파일**은 다르다.
 Agent는 아래 표를 확인한 뒤 경로를 사용한다. **존재하지 않는 경로를 존재하는 것처럼 인용하지 않는다.**
 
 | 가이드상 위치 | 현재 저장소 |
 |---|---|
-| `docs/requirements/FR-*.md`, `NFR.md`, `BR.md` | **존재** — v1.4 FR·NFR·BR 정본, `docs/요구사항 정의서.md`는 통합 기획 문서 |
+| `docs/requirements/FR-*.md`, `NFR.md`, `BR.md` | **존재** — v1.5 FR·NFR·BR 정본, `docs/요구사항 정의서.md`는 통합 기획 문서 |
 | `docs/api-spec/**` | **존재** — Git 기준 API 계약 정본 |
 | `docs/event-contract.md` | **존재** (정본) |
 | `docs/specs/**` | **미생성** |

@@ -1,759 +1,439 @@
 # POS 연결 API
 
-> ID 접두사: `POS` · 등록 4건 · 기준 버전: v1.5
+> ID 접두사: `POS` · 등록 8건 · 기준 버전: v1.5
 
-Toss POS 연결과 Webhook 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
+Toss POS 서비스 코드 확인, 연결 후보 사업장 확인, 사용자 확정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
+
+> `POS-05~08`은 `REVIEW`, 구형 링크·Webhook 계약 `POS-01~04`는 `DEPRECATED`다. Toss가 실제로 제공하는 코드 검증 방식과 조회 가능 필드는 외부 연동 검증 후 확정하고, 담당자 합의를 마친 `READY` 계약만 구현한다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `POS-01` | POS 링크 코드 발급 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-link-sessions` | `REVIEW` | 김민서 |
-| `POS-02` | POS 링크 세션 상태 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/pos-link-sessions/{sessionId}` | `REVIEW` | 김민서 |
-| `POS-03` | POS 링크 세션 취소 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-link-sessions/{sessionId}/cancel` | `REVIEW` | 김민서 |
-| `POS-04` | Toss 설치 Webhook 수신 | `POST` | `/webhooks/toss/app-installation` | `REVIEW` | 고대영 |
+| `POS-01` | POS 링크 코드 발급 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-link-sessions` | `DEPRECATED` | 김민서 |
+| `POS-02` | POS 링크 세션 상태 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/pos-link-sessions/{sessionId}` | `DEPRECATED` | 김민서 |
+| `POS-03` | POS 링크 세션 취소 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-link-sessions/{sessionId}/cancel` | `DEPRECATED` | 김민서 |
+| `POS-04` | Toss 설치 Webhook 수신 | `POST` | `/webhooks/toss/app-installation` | `DEPRECATED` | 김민서 |
+| `POS-05` | POS 서비스 코드 확인 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-connection-sessions` | `REVIEW` | 김민서 |
+| `POS-06` | POS 연결 후보 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{sessionId}` | `REVIEW` | 김민서 |
+| `POS-07` | POS 연결 후보 취소 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{sessionId}/cancel` | `REVIEW` | 김민서 |
+| `POS-08` | POS 연결 확정 | `POST` | `/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{sessionId}/confirm` | `REVIEW` | 김민서 |
+
+## 상태 흐름
+
+```text
+서비스 코드 입력(신규 연결 또는 기존 POS 재연결)
+  → POS-05 코드 검증·사업장 Snapshot 생성
+  → AWAITING_CONFIRMATION
+  → POS-06에서 연결 후보 사업장 확인
+      ├─ POS-07 → CANCELLED
+      └─ POS-08 사용자 확정 → COMPLETED
+           ├─ NEW → DataSource 생성
+           └─ RECONNECT → 기존 DataSource ID 유지·재활성화
+  → 연결 결과 확인 후 NEW는 SYNC-01 Initial, RECONNECT는 Incremental Sync 시작
+```
+
+사업장명·사업자번호 마스킹값·대표자·연락처·주소·영업시간 중 제공 가능한 항목을 사용자가 확인하기 전에는 `DataSource`를 만들지 않는다.
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 김민서 · 추적용 보존
 
 ## [POS-01] POS 링크 코드 발급
 
-| 항목 | 내용 |
-| --- | --- |
-| 담당 서비스 | Financial |
-| 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-005, FR-DATA-015 |
-| 관련 이벤트 | 없음 |
-| 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
-
-Toss Place 연결용 링크 코드를 발급한다. 사장님이 이 코드를 **POS 단말에 직접 입력**한다.
-
-> **`DS-02`로 처리할 수 없는 이유.**`DS-02`(데이터 소스 연결)는 인증하고 끝나는 동기 흐름이다. Toss Place는 다르다.
->
->
-> ```
-> ① 우리가 link_code 발급          "A7K2M9"
-> ② 사장님이 POS 단말에 입력        ← 우리 서버 밖에서 일어남
-> ③ Toss가 설치 Webhook 전송        app.installation.created.v1
-> ④ merchantId로 매칭 → 연결 완료
-> ```
->
-> ②가 우리 서버 밖이라 응답을 기다릴 수 없다. 세션을 만들어 두고 **폴링해야** 한다.
-> `DS-02` 하나로는 `WAITING` 상태를 표현할 방법이 없다.
->
+우리 서버가 코드를 발급하고 사용자가 POS 단말에 입력하던 이전 계약이다. 사용자에게 연결 후보 사업장 정보를 보여주고 명시적으로 확정받는 v1.5 흐름을 표현하지 못해 폐기했다. 신규 구현·호출하지 않으며 `POS-05`를 사용한다.
 
 ---
 
-### 1. Request
-
-```
-POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-link-sessions
-```
-
-#### Path Parameter
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
-| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
-
-#### Header
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
-| `Idempotency-Key` | 중복 실행 방지 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
-| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
-| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
-
----
-
-### 2. Response — 201 Created
-
-#### Header
-
-| key | 설명 | 예시 |
-| --- | --- | --- |
-| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
-| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
-
-#### Body
-
-**201 Created**
-
-**Header**
-
-| key | 설명 | 예시 |
-| --- | --- | --- |
-| `Location` | 세션 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../stores/str_01JAV8.../pos-link-sessions/pls_01JT7...` |
-
-**Body**
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `sessionId` | 링크 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTBCDEF` |
-| `storeId` | 대상 매장 | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
-| `linkCode` | **사장님이 POS 단말에 입력할 코드.** 대문자+숫자 6자 | String | O | `A7K2M9` |
-| `status` | 세션 상태. 발급 직후 항상 `WAITING` | String(ENUM) | O | `WAITING` |
-| `expiresAt` | 코드 만료 시각 (발급 후 10분) | String | O | `2026-09-05T10:33:11+09:00` |
-| `pollIntervalSeconds` | 권장 폴링 주기 | number | O | `3` |
-| `createdAt` | 발급 시각 | String | O | `2026-09-05T10:23:11+09:00` |
-
-```json
-{
-  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
-  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
-  "linkCode": "A7K2M9",
-  "status": "WAITING",
-  "expiresAt": "2026-09-05T10:33:11+09:00",
-  "pollIntervalSeconds": 3,
-  "createdAt": "2026-09-05T10:23:11+09:00"
-}
-```
-
-> `linkCode`에서 혼동되는 문자(`0`/`O`, `1`/`I`)를 제외한다. 사장님이 POS 단말 키패드로 직접 입력하기 때문이다.
->
->
-> `pollIntervalSeconds`를 서버가 내리는 이유: 폴링 주기를 클라이언트가 정하면 부하 조절을 서버가 못 한다. 규약 §11의 일반 Job 폴링(2초)보다 길게 잡았다 — 사람이 단말에 입력하는 시간이 필요하다.
->
-
----
-
-### 3. Response — 200 OK (중복 요청)
-
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
-
-Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
-
----
-
-### 4. Status
-
-| 코드 | 상황 | code |
-| --- | --- | --- |
-| `201` | 발급 성공 | — |
-| `200` | 동일 `Idempotency-Key` 재요청. 기존 세션 반환 | — |
-| `404` | 매장이 없거나 타 사업장 매장 | `RESOURCE_NOT_FOUND` |
-| `409` | 이 매장에 `WAITING` 세션이 이미 있음 | `POS_LINK_SESSION_ALREADY_ACTIVE` |
-| `409` | 이 매장에 이미 POS가 연결됨 | `POS_MERCHANT_ALREADY_LINKED` |
-| `422` | 폐업(`CLOSED`) 매장 | `STORE_STATUS_INVALID_TRANSITION` |
-
-#### **에러 응답 예시**
-
-```json
-{
-  "timestamp": "2026-09-05T10:23:11+09:00",
-  "status": 409,
-  "code": "POS_LINK_SESSION_ALREADY_ACTIVE",
-  "message": "이미 발급된 연결 코드가 있습니다.",
-  "details": [
-    { "field": "sessionId", "reason": "진행 중 세션", "value": "pls_01JT7K3M2Q8XZWY2RTBCDEF" },
-    { "field": "expiresAt", "reason": "만료 예정", "value": "2026-09-05T10:33:11+09:00" }
-  ],
-  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
-}
-```
-
-> `409`의 `details`에 기존 `sessionId`를 넣는 이유: 화면이 "이미 발급된 코드가 있습니다 → 그 코드 보기 / 취소하고 새로 발급"을 제시하려면 기존 세션을 가리킬 수 있어야 한다.
->
-
-#### 에러 응답 예시
-
-```json
-{
-  "timestamp": "2026-09-05T10:23:11+09:00",
-  "status": 404,
-  "code": "RESOURCE_NOT_FOUND",
-  "message": "매장이 없거나 타 사업장 매장 |",
-  "details": [],
-  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
-}
-```
-
----
-
-### 5. 이후 흐름
-
-```
-POST .../pos-link-sessions
-→ 201 { sessionId, linkCode: "A7K2M9", expiresAt }
-
-     사장님이 POS 단말에 A7K2M9 입력    ← 우리 서버 밖
-
-GET .../pos-link-sessions/{sessionId}          [POS-02]
-→ 200 { status: "WAITING" }
-← 3초 간격
-
-     Toss → POST /webhooks/toss/app-installation   [POS-04]
-
-GET .../pos-link-sessions/{sessionId}          [POS-02]
-→ 200 { status: "COMPLETED", dataSourceId }
-
-POST .../stores/{storeId}/twins                [TWIN-01]
-```
-
----
-
-### 6. 구현 시 지킬 것
-
-| 항목 | 근거 |
-| --- | --- |
-| `linkCode`는 사업장이 아니라 **전역 유일**해야 한다. Webhook에 `businessId`가 없다 | POS-04는 코드로만 세션을 찾는다 |
-| 혼동 문자(`0O1I`)를 제외한 문자셋을 쓴다 | 단말 수기 입력 |
-| 코드 생성은 CSPRNG를 쓴다. 순차·시간 기반 금지 | 추측으로 타 매장 세션을 가로챌 수 있음 |
-| `expires_at`을 발급 시점에 확정 저장한다 | 조회 시점 계산이면 서버 시각 변경에 취약 |
-| 만료 판정은 **조회 시점**에 한다 (§6.3 참조) | 배치 없이도 정확한 상태를 준다 |
-
----
-
-### 7. ⚠️ 구현 전 필요한 것
-
-**1. 만료 처리 주체 — 결정 필요**
-
-`expires_at`은 있는데 **누가 `EXPIRED`로 바꾸는지** 정해져 있지 않다.
-
-| 안 | 내용 | 영향 |
-| --- | --- | --- |
-| **A** | 조회 시점(POS-02)에 `expires_at < now()`면 `EXPIRED`로 갱신 후 반환 | 배치 불필요. 조회가 없으면 DB는 `WAITING`으로 남음 |
-| B | 스케줄러가 1분마다 일괄 갱신 | 배치 추가. DB 상태가 항상 정확 |
-
-**A를 권장한다.** 세션은 사용자가 화면을 보며 폴링하는 동안만 의미가 있다. 아무도 안 보는 세션의 DB 상태가 `WAITING`으로 남아도 문제가 없고, `POS-01`의 중복 검사는 `status = 'WAITING' AND expires_at > now()`로 걸면 된다.
-
----
-
-### 8. 검증 항목
-
-- [ ]  발급 → `status = WAITING`, `linkCode` 6자, 혼동 문자 없음
-- [ ]  같은 매장에 재발급 → `409 POS_LINK_SESSION_ALREADY_ACTIVE`
-- [ ]  만료된 세션이 있는 매장에 재발급 → `201` (기존 세션은 `EXPIRED`)
-- [ ]  동일 `Idempotency-Key` 재요청 → `200`, 세션 1개, `linkCode` 동일
-- [ ]  타 사업장 `storeId` → `404`
-- [ ]  `Location` 헤더에 세션 조회 URL이 있는가
-- [ ]  발급 100회 → `linkCode` 중복 없음
-
----
-
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 김민서 · 추적용 보존
 
 ## [POS-02] POS 링크 세션 상태 조회
 
-| 항목 | 내용 |
-| --- | --- |
-| 담당 서비스 | Financial |
-| 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-005, FR-DATA-014 |
-| 관련 이벤트 | 없음 |
-
-링크 세션 상태를 조회한다. 화면이 **3초 간격으로 폴링**해 `WAITING → COMPLETED` 전환을 감지한다.
+발급 코드와 Webhook 매칭 상태를 폴링하던 이전 계약이다. 신규 구현·호출하지 않으며 사업장 Snapshot 확인은 `POS-06`을 사용한다.
 
 ---
 
-### 1. Request
+> 상태: `DEPRECATED` · 담당자: 김민서 · 추적용 보존
 
-```
-GET /api/v1/businesses/{businessId}/stores/{storeId}/pos-link-sessions/{sessionId}
-```
+## [POS-03] POS 링크 세션 취소
 
-#### Path Parameter
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
-| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
-| `sessionId` | POS 링크 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTB` |
-
-#### Header
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
-| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+발급 코드 세션을 취소하던 이전 계약이다. 신규 구현·호출하지 않으며 새 확인 세션 취소는 `POS-07`을 사용한다.
 
 ---
 
-### 2. Response — 200 OK
+> 상태: `DEPRECATED` · 담당자: 김민서 · 추적용 보존
 
-#### Header
+## [POS-04] Toss 설치 Webhook 수신
 
-| key | 설명 | 예시 |
-| --- | --- | --- |
-| `Retry-After` | 다음 폴링까지 권장 초. `WAITING`일 때만 | `3` |
-| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
-
-#### Body
-
-**200 OK**
-
-**Header**
-
-| key | 설명 | 예시 |
-| --- | --- | --- |
-| `Retry-After` | 다음 폴링까지 권장 초. `WAITING`일 때만 | `3` |
-
-**Body**
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `sessionId` | 링크 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTBCDEF` |
-| `storeId` | 대상 매장 | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
-| `linkCode` | 발급된 코드. `COMPLETED` 이후에는 `null` | String | X | `A7K2M9` |
-| `status` | `WAITING` / `MATCHED` / `COMPLETED` / `EXPIRED` / `CANCELLED` | String(ENUM) | O | `COMPLETED` |
-| `expiresAt` | 코드 만료 시각 | String | O | `2026-09-05T10:33:11+09:00` |
-| `matchedMerchantId` | Webhook으로 받은 Toss merchantId. 매칭 전에는 `null` | String | X | `toss_mch_88213` |
-| `dataSourceId` | 생성된 데이터 소스 ID. `COMPLETED`일 때만 | String | X | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
-| `failureReason` | 실패 사유. `CANCELLED`일 때만 | String | X | `다른 매장에 이미 연결된 merchantId입니다.` |
-| `completedAt` | 연결 완료 시각 | String | X | `2026-09-05T10:26:40+09:00` |
-
-**대기 중**
-
-```json
-{
-  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
-  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
-  "linkCode": "A7K2M9",
-  "status": "WAITING",
-  "expiresAt": "2026-09-05T10:33:11+09:00",
-  "matchedMerchantId": null,
-  "dataSourceId": null,
-  "failureReason": null,
-  "completedAt": null
-}
-```
-
-**연결 완료**
-
-```json
-{
-  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
-  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
-  "linkCode": null,
-  "status": "COMPLETED",
-  "expiresAt": "2026-09-05T10:33:11+09:00",
-  "matchedMerchantId": "toss_mch_88213",
-  "dataSourceId": "ds_01JB2M7XKPZ9WY2RTBCDEF",
-  "failureReason": null,
-  "completedAt": "2026-09-05T10:26:40+09:00"
-}
-```
-
-**실패 (이미 연결된 merchantId)**
-
-```json
-{
-  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
-  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
-  "linkCode": null,
-  "status": "CANCELLED",
-  "expiresAt": "2026-09-05T10:33:11+09:00",
-  "matchedMerchantId": "toss_mch_88213",
-  "dataSourceId": null,
-  "failureReason": "다른 매장에 이미 연결된 merchantId입니다.",
-  "completedAt": null
-}
-```
-
-> **실패를 `4xx`로 주지 않는다.** 조회 자체는 성공했고 세션이 실패 상태인 것뿐이다. 규약 §9의 "해 없음은 `200`" 원칙과 같다. 화면은 `status`로 분기한다.
->
->
-> `COMPLETED` 이후 `linkCode`를 `null`로 지우는 이유: 이미 쓰인 코드가 화면에 남아 있으면 사장님이 다시 입력한다.
->
-
----
-
-### 3. Status
-
-| 코드 | 상황 | code |
-| --- | --- | --- |
-| `200` | 조회 성공 (실패 상태 포함) | — |
-| `404` | 세션이 없거나 타 매장 세션 | `RESOURCE_NOT_FOUND` |
-
-#### 에러 응답 예시
-
-```json
-{
-  "timestamp": "2026-09-05T10:23:11+09:00",
-  "status": 404,
-  "code": "RESOURCE_NOT_FOUND",
-  "message": "세션이 없거나 타 매장 세션 |",
-  "details": [],
-  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
-}
-```
-
----
-
-### 4. 이후 흐름
-
-```
-GET /stores/{storeId}/pos-link-sessions/{sessionId}
-→ 200
-
-POST /sync-jobs
-→ [SYNC-01] 동기화 실행
-```
-
----
-
-### 5. 구현 시 지킬 것
-
-| 항목 | 근거 |
-| --- | --- |
-| 조회 시점에 `expires_at < now() AND status = 'WAITING'`이면 `EXPIRED`로 갱신 후 반환 | POS-01 §6.3 A안 |
-| `WAITING`일 때만 `Retry-After`를 준다. 종료 상태에서 주면 클라이언트가 계속 폰다 | 규약 §5 |
-| `matchedMerchantId`는 마스킹하지 않는다. 내부 식별자이고 계좌번호가 아니다 | NFR-006 대상 아님 |
-
----
-
-### 6. 검증 항목
-
-- [ ]  `WAITING` 조회 → `Retry-After: 3` 헤더
-- [ ]  `COMPLETED` 조회 → `Retry-After` 없음, `linkCode: null`
-- [ ]  만료 시각 경과 후 조회 → `EXPIRED`로 갱신되어 반환
-- [ ]  타 매장 `sessionId` → `404`
-- [ ]  `CANCELLED` 조회 → `200`, `failureReason` 존재
+Webhook 매칭 즉시 연결을 완료하던 이전 계약이다. 사용자 확인 전에 DataSource를 생성할 수 있어 폐기했다. 신규 구현·외부 공개하지 않으며 명시적 확정은 `POS-08`을 사용한다.
 
 ---
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
-## [POS-03] POS 링크 세션 취소
+## [POS-05] POS 서비스 코드 확인
 
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-016 |
+| 요구사항 | FR-DATA-005, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-023, FR-DATA-025 |
 | 관련 이벤트 | 없음 |
 
-사장님이 연결을 중단한다. 코드를 즉시 무효화해 재발급할 수 있게 한다.
+사용자가 Toss POS에서 발급·복사한 서비스 코드를 앞서가게 연결 화면에 입력한다. 서버는 POS Adapter로 코드를 검증하고 연결 가능한 사업장 정보를 Snapshot으로 저장해 반환한다. 이 단계에서는 `DataSource`와 Sync Job을 만들거나 기존 DataSource 상태를 변경하지 않는다.
 
----
+실제 API 접근이 불가능한 환경에서는 같은 내부 계약의 `MOCK` Adapter를 사용한다. 응답의 `adapterMode`를 화면에 표시해 실제 데이터와 시연 데이터를 구분한다.
 
 ### 1. Request
 
-```
-POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-link-sessions/{sessionId}/cancel
+```http
+POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions
 ```
 
-#### Path Parameter
+| 구분 | key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| Path | `businessId` | 권한을 확인할 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| Path | `storeId` | POS를 연결할 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| Header | `Idempotency-Key` | 중복 세션 생성 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| Header | `X-Request-Id` | 요청 추적 ID | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+| Body | `serviceCode` | Toss POS에서 발급한 서비스 코드 | String | O | `A7K2M9` |
+| Body | `reconnectDataSourceId` | 다시 연결할 기존 POS DataSource ID | String | X | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
+
+```json
+{
+  "serviceCode": "A7K2M9",
+  "reconnectDataSourceId": null
+}
+```
+
+재연결 화면에서 호출하면 `reconnectDataSourceId`를 보낸다. 이때 코드 검증에 사용한 Adapter와 기존 소스의 `adapterMode`가 같아야 한다. 생략했더라도 서비스 코드가 현재 사업장·매장의 `FAILED` 또는 `DISCONNECTED` POS 소스와 동일한 `adapterMode`·제공자 사업장으로 확인되면 서버는 중복 소스를 만들지 않고 `RECONNECT` 세션으로 묶는다. `CONNECTED` 소스와 일치하거나 `adapterMode`가 다르면 새 연결·재연결 모두 거절한다. Mock↔Real 전환은 과거 이력과 출처가 섞이지 않도록 기존 ID 재활성화가 아닌 별도 신규 연결·이관 절차로 처리한다.
+
+`serviceCode`는 Secret으로 취급한다. 원문을 애플리케이션·감사 로그와 오류 응답에 남기지 않고, 검증 후 마스킹값과 재사용 방지 fingerprint만 보존한다.
+
+### 2. Response — 201 Created
+
+| Header | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | 연결 후보 조회 URL | `/api/v1/businesses/biz_01JAV8.../stores/str_01JAV8.../pos-connection-sessions/pls_01JT7...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
-| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
-| `sessionId` | POS 링크 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTB` |
+| `sessionId` | 연결 확인 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTBCDEF` |
+| `storeId` | 연결 대상 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `status` | 항상 `AWAITING_CONFIRMATION` | String(ENUM) | O | `AWAITING_CONFIRMATION` |
+| `connectionMode` | `NEW` \| `RECONNECT` | String(ENUM) | O | `NEW` |
+| `reconnectDataSourceId` | 재활성화할 기존 소스 ID. 신규 연결이면 `null` | String | X | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
+| `serviceCodeMasked` | 화면 재확인용 마스킹 코드 | String | O | `A7****` |
+| `adapterMode` | 코드 검증에 사용한 `REAL` \| `MOCK`. 재연결이면 기존 DataSource와 동일해야 함 | String(ENUM) | O | `REAL` |
+| `snapshotVersion` | 사용자가 확인할 Snapshot 버전 | String | O | `snp_01JT7M` |
+| `providerBusiness.providerBusinessId` | 제공자 사업장 식별자 | String | O | `toss_mch_88213` |
+| `providerBusiness.businessName` | 사업장명 | String | X | `앞서카페 강남점` |
+| `providerBusiness.businessRegistrationNumberMasked` | 마스킹 사업자번호 | String | X | `123-**-67890` |
+| `providerBusiness.representativeName` | 대표자명 | String | X | `박사장` |
+| `providerBusiness.contactMasked` | 마스킹 연락처 | String | X | `010-****-5678` |
+| `providerBusiness.address` | 주소 | String | X | `서울 강남구 테헤란로 123` |
+| `providerBusiness.businessHours` | 제공된 영업시간 | Array<Object> | X | `[{"day":"MON","open":"09:00","close":"21:00"}]` |
+| `providedFields` | 실제 제공된 정보 필드 | Array<String> | O | `["BUSINESS_NAME","ADDRESS"]` |
+| `capabilities` | 수집 가능한 POS 데이터 | Array<String> | O | `["PAYMENT","CANCEL","REFUND","ORDER_COUNT"]` |
+| `expiresAt` | 사용자 확인 만료 시각 | String | O | `2026-09-07T16:20:00+09:00` |
+| `createdAt` | 세션 생성 시각 | String | O | `2026-09-07T16:10:00+09:00` |
 
-#### Header
+```json
+{
+  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+  "status": "AWAITING_CONFIRMATION",
+  "connectionMode": "NEW",
+  "reconnectDataSourceId": null,
+  "serviceCodeMasked": "A7****",
+  "adapterMode": "REAL",
+  "snapshotVersion": "snp_01JT7M",
+  "providerBusiness": {
+    "providerBusinessId": "toss_mch_88213",
+    "businessName": "앞서카페 강남점",
+    "businessRegistrationNumberMasked": "123-**-67890",
+    "representativeName": "박사장",
+    "contactMasked": "010-****-5678",
+    "address": "서울 강남구 테헤란로 123",
+    "businessHours": [{ "day": "MON", "open": "09:00", "close": "21:00" }]
+  },
+  "providedFields": ["BUSINESS_NAME", "BUSINESS_REGISTRATION_NUMBER", "REPRESENTATIVE_NAME", "CONTACT", "ADDRESS", "BUSINESS_HOURS"],
+  "capabilities": ["PAYMENT", "CANCEL", "REFUND", "ORDER_COUNT"],
+  "expiresAt": "2026-09-07T16:20:00+09:00",
+  "createdAt": "2026-09-07T16:10:00+09:00"
+}
+```
 
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
-| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
-| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+### 3. Status
+
+| status | 상황 | code |
+| --- | --- | --- |
+| `201` | 코드 확인 성공, 후보 생성 | — |
+| `200` | 동일 멱등 요청의 기존 세션 반환 | — |
+| `400` | 형식 오류 | `VALIDATION_ERROR` |
+| `404` | 매장·재연결 대상이 없거나 타 사업장·매장 자원 | `RESOURCE_NOT_FOUND` |
+| `409` | 이미 연결된 POS, 확인 중 세션, 재연결 불가 상태·대상 불일치 | `POS_ALREADY_CONNECTED` / `POS_LINK_SESSION_ALREADY_ACTIVE` / `DATA_SOURCE_NOT_RECONNECTABLE` |
+| `422` | 코드 불일치·만료·사업장 정보 없음 | `POS_SERVICE_CODE_INVALID` / `POS_SERVICE_CODE_EXPIRED` / `POS_BUSINESS_INFO_UNAVAILABLE` |
+| `502` | 제공자 확인 실패 | `EXTERNAL_PROVIDER_UNAVAILABLE` |
+
+### 4. 검증 기준
+
+- [ ] 사용자 확인 전에는 `DataSource`를 생성하지 않는다.
+- [ ] `RECONNECT` 세션 생성만으로 기존 DataSource 상태·Credential을 변경하지 않는다.
+- [ ] 동일 `adapterMode`·제공자 사업장의 실패·해제 소스를 발견하면 새 소스를 만들지 않고 기존 ID에 연결한다.
+- [ ] `CONNECTED` 소스 또는 타 사업장·매장 소스를 재연결 대상으로 사용할 수 없다.
+- [ ] 기존 DataSource와 다른 `adapterMode`로 재연결할 수 없고 Mock·Real 이력을 같은 ID에 섞지 않는다.
+- [ ] 제공자가 반환하지 않은 값은 임의로 채우지 않는다.
+- [ ] `REAL`과 `MOCK`이 같은 내부 Schema와 오류 체계를 사용한다.
+- [ ] 서비스 코드 원문이 로그·DB·오류 응답에 남지 않는다.
+- [ ] 동일 멱등 요청은 세션 하나만 만든다.
 
 ---
 
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+
+## [POS-06] POS 연결 후보 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-DATA-014, FR-DATA-023, FR-DATA-025 |
+| 관련 이벤트 | 없음 |
+
+페이지 재진입 후 사용자가 확인해야 할 사업장 Snapshot과 세션 상태를 조회한다. 원본 서비스 코드는 반환하지 않는다.
+
+### 1. Request
+
+```http
+GET /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{sessionId}
+```
+
+| 구분 | key | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- | --- |
+| Path | `businessId` | 권한 경계 사업장 ID | String | O |
+| Path | `storeId` | 연결 대상 매장 ID | String | O |
+| Path | `sessionId` | 연결 확인 세션 ID | String | O |
+| Header | `Authorization` | 액세스 토큰 | String | O |
+| Header | `X-Request-Id` | 요청 추적 ID | String | X |
+
 ### 2. Response — 200 OK
 
-#### Header
-
-| key | 설명 | 예시 |
-| --- | --- | --- |
-| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
-
-#### Body
-
-**200 OK**
-
-**Body**
+Body는 POS-05의 세션·Snapshot·`connectionMode`·`reconnectDataSourceId` 필드와 다음 상태 필드를 반환한다.
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| `sessionId` | 링크 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTBCDEF` |
+| `status` | `AWAITING_CONFIRMATION` \| `COMPLETED` \| `EXPIRED` \| `CANCELLED` | String(ENUM) | O | `AWAITING_CONFIRMATION` |
+| `dataSourceId` | 확정 후 생성된 소스 ID | String | X | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
+| `completedAt` | 연결 확정 시각 | String | X | `2026-09-07T16:14:00+09:00` |
+| `cancelledAt` | 취소 시각 | String | X | `2026-09-07T16:13:00+09:00` |
+
+```json
+{
+  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+  "status": "AWAITING_CONFIRMATION",
+  "connectionMode": "NEW",
+  "reconnectDataSourceId": null,
+  "serviceCodeMasked": "A7****",
+  "adapterMode": "REAL",
+  "snapshotVersion": "snp_01JT7M",
+  "providerBusiness": {
+    "providerBusinessId": "toss_mch_88213",
+    "businessName": "앞서카페 강남점",
+    "address": "서울 강남구 테헤란로 123"
+  },
+  "providedFields": ["BUSINESS_NAME", "ADDRESS"],
+  "capabilities": ["PAYMENT", "CANCEL", "REFUND", "ORDER_COUNT"],
+  "dataSourceId": null,
+  "expiresAt": "2026-09-07T16:20:00+09:00",
+  "createdAt": "2026-09-07T16:10:00+09:00",
+  "completedAt": null,
+  "cancelledAt": null
+}
+```
+
+만료 시각이 지났고 확인 대기라면 조회 시 `EXPIRED`로 전환해 반환한다.
+
+### 3. Status·검증 기준
+
+| status | 상황 | code |
+| --- | --- | --- |
+| `200` | 조회 성공. 만료·취소 상태 포함 | — |
+| `404` | 세션이 없거나 타 사업장·매장 세션 | `RESOURCE_NOT_FOUND` |
+
+- [ ] 확인 화면에 Snapshot과 `providedFields`를 표시한다.
+- [ ] `COMPLETED`이면 `dataSourceId`가 있고 확인 전에는 없다.
+- [ ] 타 사업장 세션은 존재 여부를 감추기 위해 `404`로 처리한다.
+
+---
+
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+
+## [POS-07] POS 연결 후보 취소
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-DATA-016, FR-DATA-023 |
+| 관련 이벤트 | 없음 |
+
+조회된 사업장이 연결 대상이 아니거나 사용자가 중단할 때 확인 세션을 취소한다.
+
+### 1. Request
+
+```http
+POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{sessionId}/cancel
+```
+
+Path에는 `businessId`, `storeId`, `sessionId`가 필요하고 `Authorization`과 선택적 `X-Request-Id` Header를 사용한다.
+
+### 2. Response — 200 OK
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `sessionId` | 취소한 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTBCDEF` |
 | `status` | 항상 `CANCELLED` | String(ENUM) | O | `CANCELLED` |
-| `failureReason` | 취소 사유. 사용자 취소는 고정 문구 | String | O | `사용자가 연결을 중단했습니다.` |
-| `cancelledAt` | 취소 시각 | String | O | `2026-09-05T10:28:00+09:00` |
+| `cancelledAt` | 취소 시각 | String | O | `2026-09-07T16:13:00+09:00` |
 
 ```json
 {
   "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
   "status": "CANCELLED",
-  "failureReason": "사용자가 연결을 중단했습니다.",
-  "cancelledAt": "2026-09-05T10:28:00+09:00"
+  "cancelledAt": "2026-09-07T16:13:00+09:00"
 }
 ```
 
----
+### 3. Status·검증 기준
 
-### 3. Status
-
-| 코드 | 상황 | code |
+| status | 상황 | code |
 | --- | --- | --- |
-| `200` | 취소 성공 | — |
-| `200` | 이미 `CANCELLED`. 멱등 처리 | — |
-| `404` | 세션이 없거나 타 매장 세션 | `RESOURCE_NOT_FOUND` |
-| `409` | 이미 `COMPLETED`라 취소 불가 | `POS_LINK_SESSION_ALREADY_COMPLETED` |
-| `410` | 이미 만료됨 | `POS_LINK_SESSION_EXPIRED` |
+| `200` | 취소 성공 또는 이미 취소됨 | — |
+| `404` | 세션이 없거나 타 사업장·매장 세션 | `RESOURCE_NOT_FOUND` |
+| `409` | 이미 연결 확정됨 | `POS_LINK_SESSION_ALREADY_COMPLETED` |
+| `410` | 확인 기한 만료 | `POS_LINK_SESSION_EXPIRED` |
 
-> 이미 `CANCELLED`인 세션에 재요청하면 `409`가 아니라 `200`이다. 취소는 멱등해야 한다 — 사용자가 취소 버튼을 두 번 눌렀다고 에러를 보여줄 이유가 없다.
->
-
-#### 에러 응답 예시
-
-```json
-{
-  "timestamp": "2026-09-05T10:23:11+09:00",
-  "status": 404,
-  "code": "RESOURCE_NOT_FOUND",
-  "message": "세션이 없거나 타 매장 세션 |",
-  "details": [],
-  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
-}
-```
+- [ ] `AWAITING_CONFIRMATION`만 취소하고 재취소는 멱등하게 `200`을 반환한다.
+- [ ] 취소와 확정의 동시 요청은 하나만 반영한다.
+- [ ] 취소만으로 이미 존재하는 다른 데이터 소스를 삭제하지 않는다.
 
 ---
 
-### 4. 이후 흐름
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
-```
-POST /stores/{storeId}/pos-link-sessions/{sessionId}/cancel
-→ 200
-```
-
----
-
-### 5. 구현 시 지킬 것
-
-| 항목 | 근거 |
-| --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
-
----
-
-### 6. 검증 항목
-
-- [ ]  `WAITING` 세션 취소 → `200`, `CANCELLED`
-- [ ]  취소된 세션 재취소 → `200` (`409` 아님)
-- [ ]  `COMPLETED` 세션 취소 → `409`
-- [ ]  취소 후 `POS-01` 재발급 → `201` 성공
-- [ ]  취소와 Webhook 동시 요청 → 한쪽만 반영, 데이터 정합성 유지
-
----
-
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
-
-## [POS-04] Toss 설치 Webhook 수신
+## [POS-08] POS 연결 확정
 
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-005, FR-DATA-011, NFR-003 |
-| 관련 이벤트 | 매칭 성공 시 `POS_LINK_COMPLETED` 발행 (⚠️ 신규 등록 필요) |
-| 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
+| 요구사항 | FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-011, FR-DATA-015, FR-DATA-016, FR-DATA-023, FR-DATA-025 |
+| 관련 이벤트 | 없음. Initial Sync는 `SYNC-01`로 별도 요청 |
 
-Toss가 POS 앱 설치를 알리는 Webhook을 수신해 `linkCode`와 매칭한다.
-
-> **우리 서비스에서 유일하게 밖에서 들어오는 엔드포인트다.**
->
->
->
-> |  | 일반 API | POS-04 |
-> | --- | --- | --- |
-> | 인증 | `Bearer` 토큰 | **서명 검증** (Toss 시크릿) |
-> | 호출자 | 우리 프론트 | **Toss 서버** |
-> | 경로 | `/businesses/{bizId}/...` | `businessId` 없음 |
-> | 권한 | Ownership 검증 | **불가능.** payload로 대상 판단 |
-
----
+사용자가 표시된 사업장 정보를 확인한 뒤 연결을 확정한다. 요청한 `snapshotVersion`이 현재 세션과 같을 때만 `NEW` 세션은 POS DataSource를 생성하고, `RECONNECT` 세션은 기존 DataSource와 Snapshot의 `adapterMode`·provider 사업장이 모두 같을 때에만 기존 ID를 유지한 채 Credential과 연결 상태를 갱신한다.
 
 ### 1. Request
 
+```http
+POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{sessionId}/confirm
 ```
-POST /api/v1/webhooks/toss/app-installation
-```
 
-#### Header
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `Toss-Signature` | HMAC-SHA256 서명 | String | O | `t=1757035391,v1=5257a869e7...` |
-| `Toss-Event-Id` | 이벤트 고유 ID. 멱등 키 | String | O | `evt_01JT8K3M2Q8XZWY2RTB` |
-| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
-
-> `Authorization` 헤더가 없다. Bearer 토큰으로 검증할 수 없는 외부 호출이다.
->
-
-#### Body
-
-| key | 설명 | 타입 | 필수 | 예시 |
-| --- | --- | --- | --- | --- |
-| `eventId` | 이벤트 ID. 헤더 값과 일치해야 함 | String | O | `evt_01JT8K3M2Q8XZWY2RTBCDEF` |
-| `eventType` | 이벤트 유형. `app.installation.created.v1`만 처리 | String | O | `app.installation.created.v1` |
-| `occurredAt` | 발생 시각 | String | O | `2026-09-05T10:26:38+09:00` |
-| `data.merchantId` | Toss 상점 ID | String | O | `toss_mch_88213` |
-| `data.linkCode` | 사장님이 단말에 입력한 코드 | String | O | `A7K2M9` |
-| `data.storeName` | Toss에 등록된 상호명. 대조용 | String | X | `로컬카페 강남점` |
+| 구분 | key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| Path | `businessId` | 권한 경계 사업장 ID | String | O | `biz_01JAV8...` |
+| Path | `storeId` | 연결 대상 매장 ID | String | O | `str_01JAV8...` |
+| Path | `sessionId` | 확정할 세션 ID | String | O | `pls_01JT7...` |
+| Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| Header | `Idempotency-Key` | DataSource 중복 생성 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| Body | `snapshotVersion` | 사용자가 확인한 Snapshot 버전 | String | O | `snp_01JT7M` |
+| Body | `confirmed` | 명시적 확인. `true`만 허용 | boolean | O | true |
 
 ```json
 {
-  "eventId": "evt_01JT8K3M2Q8XZWY2RTBCDEF",
-  "eventType": "app.installation.created.v1",
-  "occurredAt": "2026-09-05T10:26:38+09:00",
-  "data": {
-    "merchantId": "toss_mch_88213",
-    "linkCode": "A7K2M9",
-    "storeName": "로컬카페 강남점"
-  }
+  "snapshotVersion": "snp_01JT7M",
+  "confirmed": true
 }
 ```
 
----
+### 2. Response — 201 Created / 200 OK
 
-### 2. Response — 200 OK
-
-#### Header
-
-| key | 설명 | 예시 |
+| Header | 설명 | 예시 |
 | --- | --- | --- |
+| `Location` | 신규 생성 시 DataSource 조회 URL | `/api/v1/businesses/biz_01JAV8.../data-sources/ds_01JB2...` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
-#### Body
-
-**200 OK**
-
-**어떤 결과든 `200`을 반환한다.** 매칭 실패도, 중복 전송도, 만료된 코드도 `200`이다.
-
-**Body**
-
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| `received` | 수신 확인. 항상 `true` | boolean | O | `true` |
-| `eventId` | 처리한 이벤트 ID | String | O | `evt_01JT8K3M2Q8XZWY2RTBCDEF` |
-| `result` | 처리 결과. `MATCHED` / `DUPLICATE` / `NO_SESSION` / `EXPIRED` / `MERCHANT_CONFLICT` / `IGNORED` | String(ENUM) | O | `MATCHED` |
+| `sessionId` | 확정된 세션 ID | String | O | `pls_01JT7K3M2Q8XZWY2RTBCDEF` |
+| `status` | 항상 `COMPLETED` | String(ENUM) | O | `COMPLETED` |
+| `dataSourceId` | 생성한 POS 데이터 소스 ID | String | O | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
+| `dataSourceAction` | `CREATED` \| `RECONNECTED` | String(ENUM) | O | `CREATED` |
+| `adapterMode` | `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
+| `displayName` | 확인한 POS 사업장명. 제공되지 않으면 `null` | String | X | `앞서카페 강남점` |
+| `capabilities` | 수집 가능한 데이터 항목 | Array<String> | O | `["PAYMENT","CANCEL","REFUND","ORDER_COUNT"]` |
+| `completedAt` | 연결 확정 시각 | String | O | `2026-09-07T16:14:00+09:00` |
+| `nextAction` | 신규 `START_INITIAL_SYNC` \| 재연결 `START_INCREMENTAL_SYNC` | String(ENUM) | O | `START_INITIAL_SYNC` |
 
 ```json
 {
-  "received": true,
-  "eventId": "evt_01JT8K3M2Q8XZWY2RTBCDEF",
-  "result": "MATCHED"
+  "sessionId": "pls_01JT7K3M2Q8XZWY2RTBCDEF",
+  "status": "COMPLETED",
+  "dataSourceId": "ds_01JB2M7XKPZ9WY2RTBCDEF",
+  "dataSourceAction": "CREATED",
+  "adapterMode": "REAL",
+  "displayName": "앞서카페 강남점",
+  "capabilities": ["PAYMENT", "CANCEL", "REFUND", "ORDER_COUNT"],
+  "completedAt": "2026-09-07T16:14:00+09:00",
+  "nextAction": "START_INITIAL_SYNC"
 }
 ```
 
-> **`4xx`를 주면 안 되는 이유:** Toss는 실패 응답을 받으면 재시도한다. 매칭할 세션이 없는 것은 우리 쪽 상태 문제이지 Toss의 요청 오류가 아니다. `404`를 주면 존재하지 않는 세션을 찾아 Toss가 계속 재시도한다.
->
->
-> 예외는 **서명 검증 실패뿐**이다. 이건 요청 자체가 신뢰할 수 없으므로 `401`로 즉시 거절한다.
->
+재연결 성공 예시는 다음과 같다.
 
----
+```json
+{
+  "sessionId": "pls_01JT8R4N3P9Y",
+  "status": "COMPLETED",
+  "dataSourceId": "ds_01JB2M7XKPZ9WY2RTBCDEF",
+  "dataSourceAction": "RECONNECTED",
+  "adapterMode": "REAL",
+  "displayName": "앞서카페 강남점",
+  "capabilities": ["PAYMENT", "CANCEL", "REFUND", "ORDER_COUNT"],
+  "completedAt": "2026-09-07T17:02:00+09:00",
+  "nextAction": "START_INCREMENTAL_SYNC"
+}
+```
+
+신규 연결은 `201`과 `Location`을 반환한다. 재연결은 기존 `dataSourceId`를 유지하고 `dataSourceAction: RECONNECTED`, `nextAction: START_INCREMENTAL_SYNC`와 함께 `200`을 반환한다. 같은 멱등 키 또는 완료된 동일 세션의 재요청도 새 DataSource를 만들지 않고 기존 결과를 `200`으로 반환한다.
 
 ### 3. Status
 
-| 코드 | 상황 | code |
+| status | 상황 | code |
 | --- | --- | --- |
-| `200` | 수신 완료 (매칭 성공·실패·중복 모두) | — |
-| `400` | `eventType` 미지원, 필수 필드 누락 | `VALIDATION_ERROR` |
-| `401` | 서명 검증 실패 | `WEBHOOK_SIGNATURE_INVALID` |
+| `201` | 사용자 확인 후 신규 DataSource 생성 | — |
+| `200` | 기존 DataSource 재연결 또는 동일 확정 요청 재시도 | — |
+| `400` | `confirmed`가 `true`가 아니거나 Body 오류 | `VALIDATION_ERROR` |
+| `404` | 세션이 없거나 타 사업장·매장 세션 | `RESOURCE_NOT_FOUND` |
+| `409` | Snapshot 변경, 동일 POS 활성 연결, 재연결 대상 상태·adapterMode·제공자 불일치 | `POS_BUSINESS_SNAPSHOT_CHANGED` / `POS_ALREADY_CONNECTED` / `DATA_SOURCE_NOT_RECONNECTABLE` |
+| `410` | 세션 만료 또는 취소 | `POS_LINK_SESSION_EXPIRED` / `POS_LINK_SESSION_CANCELLED` |
 
-공통 에러 중 `403 FORBIDDEN_BUSINESS`는 적용되지 않는다 — 이 엔드포인트에는 사용자 문맥이 없다.
+### 4. 이후 흐름·검증 기준
 
-#### 에러 응답 예시
-
-```json
-{
-  "timestamp": "2026-09-05T10:23:11+09:00",
-  "status": 400,
-  "code": "VALIDATION_ERROR",
-  "message": "`eventType` 미지원, 필수 필드 누락 |",
-  "details": [],
-  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
-}
+```text
+POS-08 → COMPLETED + dataSourceId + dataSourceAction
+  → 연결 완료 화면에서 POS·마스킹 계좌·수집 목표 범위 확인
+  → NEW이면 SYNC-01 INITIAL, RECONNECT이면 SYNC-01 INCREMENTAL
+  → DS-01에서 실제 수집 기간·건수·부족 기간·신뢰 수준 확인
 ```
 
----
-
-### 4. 이후 흐름
-
-```
-Toss → POST /webhooks/toss/app-installation
-     → 200 { result: "MATCHED" }
-     → POS_LINK_COMPLETED 발행 (Outbox 경유)
-
-GET .../pos-link-sessions/{sessionId}      [POS-02]
-→ 200 { status: "COMPLETED", dataSourceId }
-
-POST .../sync-jobs                          [SYNC-01]
-→ 202 { jobId }   POS 매출 초기 수집
-
-POST .../stores/{storeId}/twins             [TWIN-01]
-```
-
----
-
-### 5. 구현 시 지킬 것
-
-| 항목 | 근거 |
-| --- | --- |
-| 서명 검증을 **본문 파싱 전에** 한다. 검증 실패 시 파싱하지 않는다 | 신뢰할 수 없는 입력 |
-| 서명 검증에 timing-safe 비교를 쓴다 (`MessageDigest.isEqual`) | 타이밍 공격 |
-| 시크릿을 코드·로그에 남기지 않는다. 환경변수로 주입 | NFR-008, NFR-028 |
-| 3초 이내에 `200`을 반환한다. 무거운 작업은 이벤트로 넘긴다 | 규약 §16 |
-| 이벤트 발행은 Outbox 경유. `KafkaTemplate` 직접 호출 금지 | NFR-020 |
-| 세션 행은 `SELECT ... FOR UPDATE`로 잠근다 | POS-03과 경합 |
-| Webhook 본문 전체를 원본 그대로 저장한다 | 장애 시 재처리 |
-
----
-
-### 6. ⚠️ 구현 전 필요한 것
-
-**1. Nginx `/webhooks/` 경로 개방**
-
-공통규약 §7은 외부 차단 경로만 정의하고 Webhook 진입 정책이 없다. 일반 API와 다른 값이 필요하다.
-
-| 항목 | 일반 API | Webhook |
-| --- | --- | --- |
-| 인증 | Bearer | Toss 서명 |
-| 요청 크기 | 20MB | **64KB** |
-| 타임아웃 | 30초 | **3초** |
-| Rate Limit | 사용자당 120/min | IP 화이트리스트 |
-
-nginx
-
-```
-location /api/v1/webhooks/ {
-    client_max_body_size 64k;
-    proxy_read_timeout 3s;
-    # allow <Toss 발신 IP 대역>;   ← 공식 문서 확인 후 적용
-    proxy_pass http://edge-api;
-}
-```
-
-**2. `POS_LINK_COMPLETED` 이벤트 등록**
-
-`OUTBOX_EVENT` 테이블은 있으나 이 이벤트 타입이 `docs/event-contract.md`에 없다.
-
-| 이벤트 | 발행 | 소비 | 트리거 |
-| --- | --- | --- | --- |
-| `POS_LINK_COMPLETED` | Financial | Notification | POS-04 매칭 완료 |
-
-> `PROCESSED_EVENT` 테이블은 이미 존재한다. `processor_version`까지 있어 Replay를 지원하므로 멱등 처리에 그대로 쓴다.
->
-
----
-
-### 7. 검증 항목
-
-- [ ]  서명 없는 요청 → `401`
-- [ ]  서명 위조 → `401`, 본문 파싱 로그 없음
-- [ ]  정상 요청 → `200 { result: "MATCHED" }`, 세션 `COMPLETED`, `data_source` 생성
-- [ ]  같은 `eventId` 재전송 → `200 { result: "DUPLICATE" }`, `data_source` 1개
-- [ ]  존재하지 않는 `linkCode` → `200 { result: "NO_SESSION" }` (`404` 아님)
-- [ ]  만료된 코드 → `200 { result: "EXPIRED" }`
-- [ ]  다른 매장에 연결된 merchantId → `200 { result: "MERCHANT_CONFLICT" }`, 세션 `CANCELLED` + `failureReason`
-- [ ]  사용자가 먼저 취소한 세션 → `200 { result: "IGNORED" }`
-- [ ]  `POS_LINK_COMPLETED`가 Outbox를 거쳐 발행되는가
-- [ ]  응답 시간 3초 이내
+- [ ] 확인 대기 중이고 만료되지 않은 세션만 확정한다.
+- [ ] 사용자가 확인한 `snapshotVersion`이 다르면 새 정보를 보여주고 재확인을 받는다.
+- [ ] 확정과 취소가 경합해도 DataSource가 중복 생성되지 않는다.
+- [ ] `RECONNECT` 확정은 기존 `dataSourceId`를 유지하고 새 DataSource를 생성하지 않는다.
+- [ ] 재연결 대상은 현재 사업장·매장, POS 유형, `FAILED` 또는 `DISCONNECTED`, 동일 `adapterMode`·제공자 사업장 조건을 모두 만족한다.
+- [ ] Mock↔Real 전환은 기존 ID를 재활성화하지 않으며 별도 신규 DataSource와 명시적 이관 정책 없이는 과거 이력을 합치지 않는다.
+- [ ] 재연결 완료 전 과거 거래·수집 이력은 삭제하거나 초기화하지 않는다.
+- [ ] POS 원본에 없는 상품명·수량은 ‘미제공’으로 보존한다.
+- [ ] 연결 확정만으로 Initial Sync를 몰래 시작하지 않는다.
+- [ ] `MOCK`이면 시연 데이터임을 숨기지 않는다.

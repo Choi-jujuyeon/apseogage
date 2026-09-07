@@ -6,6 +6,8 @@
 
 ## 1. Envelope
 
+기본 예상·공헌이익·나비효과 정책 보완은 [계산 정책](FINANCIAL_SIMULATION_POLICY.md) 및 [API 보완안](api-spec/financial-calculation.md)을 참조한다. 이번 문서 보완에서는 Topic·Envelope·Payload를 변경하지 않는다. 예측·원가·효과의 세부 정보는 해당 버전 Snapshot에서 조회하고 `FINANCIAL_TWIN_UPDATED`는 기존 버전 참조를 유지한다. 서비스 간 Snapshot 전달 Schema가 실제로 바뀌면 별도 계약 검토·버전 이행을 거쳐야 한다. 모델 버전 변경만으로 Envelope schemaVersion을 바꾸지 않는다.
+
 모든 토픽이 같은 봉투를 쓴다. Consumer 가 토픽마다 다른 파싱을 하지 않아도 되고,
 멱등성·Replay·추적을 한 곳에서 처리할 수 있다.
 
@@ -166,38 +168,33 @@ JPA `save()` 를 쓰지 않는다.
 
 ---
 
-## 5. Simulation Job 접수 경로 (FR-JOB-003, FR-JOB-004, OQ-004)
+## 5. Simulation Job 접수 경로 (REVIEW 수정 계약)
 
-```
-사용자 ──POST──► Edge
-                  │  ① Redis SET NX  idempotency key → jobId(UUID)
-                  │  ② SIMULATION_JOB_REQUESTED 발행
-                  └──202 Accepted + jobId──► 사용자   (즉시)
+FR-JOB-003·004·006, NFR-003·007의 영속 멱등성과 기존 Job 반환을 보장한다. 아래는 수정된 설계이며 현재 Backend가 반영됐다는 뜻은 아니다.
 
-                     Kafka
-                       │
-                  Scenario Consumer
-                       │  ③ 멱등성 확보
-                       └─ simulation_job (status=QUEUED) 생성
-```
+1. Edge는 사용자·businessId·storeId와 요청 본문을 검증한다. Redis는 사업장·연산 범위·멱등 키의 조회 가속에만 사용한다.
+2. Scenario 소유 서비스의 내부 접수 API가 짧은 트랜잭션으로 영속 Job과 요청 해시, 같은 트랜잭션의 Outbox를 기록한다. 계산 자체는 동기로 실행하지 않는다.
+3. DB 복합 UNIQUE(business_id, operation_scope, idempotency_key)가 중복을 중재한다. 같은 키·본문은 기존 canonical Job ID, 다른 본문은 IDEMPOTENCY_KEY_REUSED를 반환한다.
+4. 접수 응답을 확인한 Edge만 최초 202 또는 재사용 200을 반환한다. 응답 유실·Redis 초기화 뒤에도 소유 서비스의 영속 기록에서 같은 Job ID를 복원한다.
+5. Outbox가 SIMULATION_JOB_REQUESTED를 발행하고 Consumer는 이미 접수된 Job을 실행한다. Consumer가 새 공개 Job ID를 발급하거나 중복을 조용히 버리고 끝내지 않는다.
+6. 레코드가 없는 임의 ID를 QUEUED로 응답하지 않는다. 권한이 확인된 접수 Job만 조회하고, Outbox 발행 장애는 재시도·추적 가능해야 한다.
 
-| 규칙 | 이유 |
-|---|---|
-| Edge 가 **jobId 를 먼저 발급**한다 | `202` 를 즉시 돌려줘야 하는데 그 시점에 Job 레코드가 없다 |
-| jobId 는 **UUID** (`public_job_id`) | Edge 가 BIGINT 를 발급하려면 `simulation` 시퀀스를 당겨야 하고 그건 Data Ownership 위반 |
-| Redis 는 `SET NX` | "조회하고 없으면 저장" 은 동시 요청에서 둘 다 통과해 Job 이 두 개 생긴다 |
-| Redis 키에 `businessId` 포함 | 없으면 다른 사업자가 같은 키를 보냈을 때 남의 Job 을 받는다 (NFR-007) |
-| **레코드 생성 전 조회는 `QUEUED`** | 404 를 주면 화면이 "없는 작업" 으로 처리하는데 사실 접수는 됐다 (E2E-09) |
-| DB `idempotency_key` UNIQUE | Redis 가 사라져도 여기서 막힌다. **Redis 는 빠른 경로, DB 제약이 최종 방어선** |
+| 검증 | 기대 결과 |
+| --- | --- |
+| 서로 다른 사업장에 같은 키 | 독립 Job 2개 |
+| 같은 사업장·연산·키·본문 | 기존 Job 1개와 동일 ID |
+| 같은 키·다른 본문 | 409, 새 실행 없음 |
+| Redis 매핑 유실 후 재시도 | DB에서 기존 ID 복원 |
+| DB commit 후 Kafka 장애 | 접수 Job과 Outbox 유지, 발행 재시도 |
+| 멤버십 없는 사업장 또는 임의 Job ID | 404, 상태 노출 없음 |
 
-### 왜 동기 호출이 아닌가
-
-1. 최적화 탐색은 초 단위가 걸린다. HTTP 커넥션을 붙잡고 있으면 Edge 의 스레드가 먼저 고갈된다
-2. Scenario 가 밀릴 때 Kafka 가 완충해 준다. 직접 호출이면 그 부하가 Edge 로 역류한다 (아키텍처 v41 backpressure)
+기존 Redis 선점 후 바로 202를 반환하는 구현은 이 계약과 충돌하므로 API READY 전환 전에 Backend 담당자가 접수·조회·Consumer·Migration을 함께 수정해야 한다. 이번 변경은 계약 문서만 갱신한다.
 
 ---
 
-## 6. 검증 현황
+## 6. 기존 구현의 테스트 목록과 재검증 범위
+
+아래 이름은 기존 구현의 테스트 목록이며 이번 문서 수정에서 실행한 결과가 아니다. 특히 5절의 durable 접수 설계는 Backend에 미반영이므로 이 목록을 새 계약의 통과 근거로 사용하지 않는다.
 
 | 항목 | 테스트 |
 |---|---|
@@ -215,4 +212,4 @@ JPA `save()` 를 쓰지 않는다.
 | V2 Replay 허용 | `IdempotencyTest.newProcessorVersionCanReplay` |
 | 동시 요청 1건만 | `IdempotencyTest.concurrentClaimsOnlyOneWins` |
 | Job 멱등 접수 | `SimulationJobAcceptanceTest`, `SimulationJobIntakeTest` |
-| 레코드 전 QUEUED | `SimulationJobIntakeTest.unknownJobIdIsQueuedNotMissing` |
+| 레코드 전 QUEUED | 기존 `SimulationJobIntakeTest.unknownJobIdIsQueuedNotMissing`는 새 계약과 충돌. 권한 확인된 영속 접수만 QUEUED, 미등록 ID는 404로 수정 필요 |

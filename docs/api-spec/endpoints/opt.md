@@ -98,7 +98,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/res
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -151,7 +151,7 @@ GET /stores/{storeId}/optimizations/{optimizationId}
 → [OPT-02] 탐색 결과 조회
 ```
 
-Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+권한이 확인된 영속 접수 Job이 아직 실행되지 않았으면 `QUEUED`를 반환한다. 영속 접수 기록이 없는 ID나 접근할 수 없는 Job은 `404`로 처리한다 (FR-JOB-004, [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 ---
 
@@ -159,12 +159,12 @@ Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
-| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -247,8 +247,9 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
 | plans[].perspective | 관점. `STABILITY` \| `SCHEDULE` \| `GROWTH` | String(ENUM) | O | `STABILITY` |
 | plans[].title | 표시명 | String | O | `안정성 우선` |
 | plans[].changes | 변경 내역 | Array | O | `[{}]` |
-| plans[].changes[].field | 변경 필드 | String | O | `startAt` |
-| plans[].changes[].from / to | 변경 전·후 값 | Any | O | `2026-11-01` / `2026-12-01` |
+| plans[].changes[].effectId | 효과 속성을 바꿀 때 필수인 효과 ID | String | X | `eff_machine` |
+| plans[].changes[].field | 실행 월은 executionMonths, 효과 필드는 [효과 계약](../card-effect.md) 기준 | String | O | `executionMonths` |
+| plans[].changes[].from / to | 변경 전·후 값 | Any | O | `["2026-11"]` / `["2026-12"]` |
 | plans[].changes[].label | 변경 설명 | String | O | `머신 구매 1개월 연기` |
 | plans[].kept | 유지된 항목 (잠금 카드 등) | Array | O | `[{}]` |
 | plans[].simulationResultId | 해당 Plan의 결과 ID | String | O | `res_01JP1` |
@@ -284,8 +285,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
       "perspective": "STABILITY",
       "title": "안정성 우선",
       "changes": [
-        { "cardId": "card_01JJ6", "field": "startAt", "from": "2026-11-01", "to": "2026-12-01", "label": "머신 구매 1개월 연기" },
-        { "cardId": "card_01JJ6", "field": "paymentTerms.months", "from": 1, "to": 6, "label": "6개월 분할" }
+        { "cardId": "card_01JJ6", "field": "executionMonths", "from": ["2026-11"], "to": ["2026-12"], "label": "머신 구매 1개월 연기" },
+        { "cardId": "card_01JJ6", "effectId": "eff_machine", "field": "paymentTerms.installmentMonths", "from": 1, "to": 6, "label": "6개월 분할" }
       ],
       "kept": [{ "cardId": "card_01JJ5", "label": "10월 채용 유지(잠금)" }],
       "simulationResultId": "res_01JP1",
@@ -306,7 +307,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
       "perspective": "SCHEDULE",
       "title": "일정 유지",
       "changes": [
-        { "cardId": "card_01JJ6", "field": "paymentTerms.months", "from": 1, "to": 6, "label": "결제 방식만 변경" }
+        { "cardId": "card_01JJ6", "effectId": "eff_machine", "field": "paymentTerms.installmentMonths", "from": 1, "to": 6, "label": "결제 방식만 변경" }
       ],
       "simulationResultId": "res_01JP2",
       "metrics": {
@@ -390,13 +391,13 @@ POST /stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | 공통규약 §64 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -475,7 +476,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizatio
   "scenarioId": "scn_01JG2",
   "scenarioVersion": 8,
   "appliedPlanId": "pln_1",
-  "appliedChanges": [{ "cardId": "card_01JJ6", "field": "startAt", "to": "2026-12-01" }],
+  "appliedChanges": [{ "cardId": "card_01JJ6", "field": "executionMonths", "to": ["2026-12"] }],
   "skippedChanges": [],
   "simulationRequired": true
 }
@@ -525,11 +526,11 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | [API 공통 규약](../common.md#3-공통-요청-헤더) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 

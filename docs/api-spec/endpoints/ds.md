@@ -1,21 +1,23 @@
 # 데이터 소스 API
 
-> ID 접두사: `DS` · 등록 6건 · 기준 버전: v1.5
+> ID 접두사: `DS` · 등록 8건 · 기준 버전: v1.5
 
 계좌 등 데이터 소스 연결 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `DS-01` | 데이터 소스 목록 조회 | `GET` | `/businesses/{businessId}/data-sources` | `REVIEW` | 고대영 |
-| `DS-02` | 데이터 소스 연결 | `POST` | `/businesses/{businessId}/data-sources` | `REVIEW` | 고대영 |
-| `DS-03` | 데이터 소스 상세 조회 | `GET` | `/businesses/{businessId}/data-sources/{dataSourceId}` | `REVIEW` | 고대영 |
-| `DS-04` | 데이터 소스 재연결 | `POST` | `/businesses/{businessId}/data-sources/{dataSourceId}/reconnect` | `REVIEW` | 고대영 |
-| `DS-05` | 데이터 소스 연결 해제 | `DELETE` | `/businesses/{businessId}/data-sources/{dataSourceId}` | `REVIEW` | 고대영 |
-| `DS-06` | 연결 가능 계좌 목록 조회 | `GET` | `/businesses/{businessId}/bank-accounts` | `REVIEW` | 고대영 |
+| `DS-01` | 데이터 소스 목록 조회 | `GET` | `/businesses/{businessId}/data-sources` | `REVIEW` | 김민서 |
+| `DS-02` | 데이터 소스 연결 | `POST` | `/businesses/{businessId}/data-sources` | `REVIEW` | 김민서 |
+| `DS-03` | 데이터 소스 상세 조회 | `GET` | `/businesses/{businessId}/data-sources/{dataSourceId}` | `REVIEW` | 김민서 |
+| `DS-04` | 데이터 소스 재연결 | `POST` | `/businesses/{businessId}/data-sources/{dataSourceId}/reconnect` | `REVIEW` | 김민서 |
+| `DS-05` | 데이터 소스 연결 해제 | `DELETE` | `/businesses/{businessId}/data-sources/{dataSourceId}` | `REVIEW` | 김민서 |
+| `DS-06` | 연결 가능 계좌 목록 조회 | `GET` | `/businesses/{businessId}/bank-accounts` | `REVIEW` | 김민서 |
+| `DS-07` | 계좌 소유 확인 시작 | `POST` | `/businesses/{businessId}/bank-account-verifications` | `REVIEW` | 김민서 |
+| `DS-08` | 계좌 소유 확인 검증 | `POST` | `/businesses/{businessId}/bank-account-verifications/{verificationId}/verify` | `REVIEW` | 김민서 |
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [DS-01] 데이터 소스 목록 조회
 
@@ -73,6 +75,10 @@ GET /api/v1/businesses/{businessId}/data-sources
 | currentBalance | 현재 잔액(원). 계좌만 | number | X | 10430000 |
 | collectedFrom | 확보 데이터 시작일 | String | X | `2025-09-01` |
 | collectedTo | 확보 데이터 종료일 | String | X | `2026-09-04` |
+| collectionGaps | 12개월 목표 중 확보하지 못한 기간. 임의 데이터로 채우지 않음 | Array<Object> | O | `[]` |
+| collectionGaps[].from | 부족 기간 시작일 | String | O | `2025-09-01` |
+| collectionGaps[].to | 부족 기간 종료일 | String | O | `2025-10-31` |
+| collectionGaps[].reason | 부족 사유. `PROVIDER_LIMIT` \| `CONNECTION_FAILED` \| `NO_SOURCE_DATA` | String(ENUM) | O | `PROVIDER_LIMIT` |
 | transactionCount | 수집 건수 | number | O | 1842 |
 | lastSucceededAt | 마지막 성공 시각 | String | X | `2026-09-05T09:00:00+09:00` |
 | error | 실패 원인. 정상이면 null | Object | X | `{}` |
@@ -81,6 +87,8 @@ GET /api/v1/businesses/{businessId}/data-sources
 | error.hint | 대체 경로 안내 | String | X | `재연결 또는 표준 파일 업로드로 진행할 수 있습니다.` |
 | analysisReadiness.ready | 기준 미래 생성 가능 여부 | boolean | O | true |
 | analysisReadiness.missing | 누락 데이터 안내 | Array | O | `["배달 정산 자료"]` |
+| analysisReadiness.confidenceLevel | 분석 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `MEDIUM` |
+| analysisReadiness.reason | 신뢰 수준 근거 | String | O | `계좌 거래는 12개월 확보했지만 배달 정산 자료가 없습니다.` |
 
 ```json
 {
@@ -95,6 +103,7 @@ GET /api/v1/businesses/{businessId}/data-sources
       "currentBalance": 10430000,
       "collectedFrom": "2025-09-01",
       "collectedTo": "2026-09-04",
+      "collectionGaps": [],
       "transactionCount": 1842,
       "lastSucceededAt": "2026-09-05T09:00:00+09:00",
       "error": null
@@ -105,6 +114,9 @@ GET /api/v1/businesses/{businessId}/data-sources
       "status": "FAILED",
       "adapterMode": "REAL",
       "displayName": "Toss Place",
+      "collectionGaps": [
+        { "from": "2025-09-01", "to": "2026-09-04", "reason": "CONNECTION_FAILED" }
+      ],
       "transactionCount": 12043,
       "lastSucceededAt": "2026-09-04T09:00:00+09:00",
       "error": {
@@ -114,7 +126,12 @@ GET /api/v1/businesses/{businessId}/data-sources
       }
     }
   ],
-  "analysisReadiness": { "ready": true, "missing": ["배달 정산 자료"] }
+  "analysisReadiness": {
+    "ready": true,
+    "missing": ["배달 정산 자료"],
+    "confidenceLevel": "MEDIUM",
+    "reason": "계좌 거래는 12개월 확보했지만 배달 정산 자료가 없습니다."
+  }
 }
 ```
 
@@ -157,12 +174,12 @@ GET /data-sources
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -175,7 +192,7 @@ GET /data-sources
 
 ---
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [DS-02] 데이터 소스 연결
 
@@ -183,10 +200,10 @@ GET /data-sources
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-001, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-015, FR-DATA-017 |
+| 요구사항 | FR-DATA-001, FR-DATA-004, FR-DATA-015, FR-DATA-017, FR-DATA-024, FR-DATA-025 |
 | 관련 이벤트 | 없음 |
 
-사업용 계좌 또는 POS를 연결합니다. 실제 API 접근이 불가한 소스는 동일 내부 계약의 `MOCK` 어댑터로 연결하며 정규화 결과는 같습니다. 연결 성공 시 Initial Sync Job이 함께 생성됩니다.
+사업용 계좌 또는 대출 데이터 소스를 연결합니다. 실제 API 접근이 불가한 소스는 동일 내부 계약의 `MOCK` Adapter를 사용하며 정규화 결과는 같습니다. POS는 사업장 정보 확인과 사용자 확정이 필요한 `POS-05~08`을 사용합니다. 이 API는 데이터 소스만 만들고 Initial Sync는 연결 결과 확인 후 `SYNC-01`로 별도 시작합니다.
 
 ---
 
@@ -215,15 +232,13 @@ POST /api/v1/businesses/{businessId}/data-sources
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| type | 소스 유형. `BANK_ACCOUNT` \| `POS` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
-| storeId | 귀속 매장. 계좌·대출은 사업장 공용이라 불필요 | String | △ (`POS`·정산 소스일 때 O) | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| type | 소스 유형. `BANK_ACCOUNT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
-| provider | 제공자. `SSAFY_FINANCE` \| `TOSS_PLACE` \| `MOCK_BANK` | String | O | `SSAFY_FINANCE` |
-| authorizationCode | 제공자 인가 코드. **비밀번호·API Key 원문 전달 금지** | String | △ (`REAL`일 때 O) | `AC_9f2a...` |
-| accountId | DS-06에서 선택한 계좌 식별자 | String | △ (계좌 연결 시 O) | `acc_882` |
-| autoSyncEnabled | 자동 동기화 여부 | boolean | X | true |
+| provider | 제공자. `SSAFY_FINANCE` \| `MOCK_BANK` | String | O | `SSAFY_FINANCE` |
+| ownershipVerificationId | `DS-08`에서 `VERIFIED`가 되었고 아직 만료·사용되지 않은 계좌 소유 확인 ID | String | △ (`BANK_ACCOUNT`일 때 O) | `bav_01JT9K3M2Q8X` |
+| authorizationCode | 대출 제공자 인가 코드. **비밀번호·API Key 원문 전달 금지** | String | △ (`LOAN`·`REAL`일 때 O) | `AC_9f2a...` |
 
-> **POS 연결 시 수집 항목** — 일시 · 결제금액 · 결제수단 · 취소 · 환불 · 주문 수를 수집한다. 원본에 없는 값은 `'미제공'`으로 보존하고 임의로 채우지 않는다 (FR-DATA-006). 상품명 · 수량 · 상품별 매출은 POS가 제공하는 경우에만 수집하며 제공 여부를 응답의 `capabilities`로 알린다 (FR-DATA-007, Stretch).
+> **POS 연결은 이 API로 우회하지 않는다.** `POS-05`에서 서비스 코드를 확인하고 `POS-06`으로 사업장 Snapshot을 보여준 뒤, 사용자가 `POS-08`로 확정해야 POS DataSource를 만든다.
 >
 
 > **계좌이체 API는 연결하지 않는다** — SSAFY 금융 API의 이체 기능은 테스트 거래 생성 범위로만 쓰고, 일반 사용자 화면과 AI Tool에 송금 권한을 주지 않는다 (FR-DATA-017).
@@ -234,15 +249,15 @@ POST /api/v1/businesses/{businessId}/data-sources
   "type": "BANK_ACCOUNT",
   "adapterMode": "REAL",
   "provider": "SSAFY_FINANCE",
-  "authorizationCode": "AC_9f2a1b8c",
-  "accountId": "acc_882",
-  "autoSyncEnabled": true
+  "ownershipVerificationId": "bav_01JT9K3M2Q8X"
 }
 ```
 
+`BANK_ACCOUNT`는 `DS-08` 검증 성공 전 연결할 수 없다. 검증 ID에 묶인 계좌·사업장·사용자가 현재 요청과 모두 같고, 아직 만료·사용되지 않았는지 서버가 확인한다. DataSource 생성과 검증 ID의 일회 소비는 한 트랜잭션에서 처리해 동시 요청이 같은 검증 ID를 재사용하지 못하게 한다.
+
 ---
 
-### 2. Response — 201 Created
+### 2. Response — 201 Created / 200 OK
 
 #### Header
 
@@ -257,26 +272,22 @@ POST /api/v1/businesses/{businessId}/data-sources
 | --- | --- | --- | --- | --- |
 | dataSourceId | 생성된 소스 ID | String | O | `ds_01JB1` |
 | type | 소스 유형 | String(ENUM) | O | `BANK_ACCOUNT` |
-| status | 연결 상태. `CONNECTING` \| `CONNECTED` | String(ENUM) | O | `CONNECTING` |
+| status | 연결 상태. 소유 확인이 끝난 신규 소스는 `CONNECTED` | String(ENUM) | O | `CONNECTED` |
 | adapterMode | 연동 방식 | String(ENUM) | O | `REAL` |
 | displayName | 화면 표시명 | String | O | `신한은행 사업용 계좌` |
 | accountNumberMasked | 마스킹 계좌번호 | String | X | `110-***-****89` |
-| initialSyncJob.jobId | 초기 수집 Job ID | String | O | `job_01JB1A` |
-| initialSyncJob.status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+| nextAction | 다음 단계. 항상 `START_INITIAL_SYNC` | String(ENUM) | O | `START_INITIAL_SYNC` |
 | createdAt | 연결 시각 | String | O | `2026-09-05T10:25:00+09:00` |
 
 ```json
 {
   "dataSourceId": "ds_01JB1",
   "type": "BANK_ACCOUNT",
-  "status": "CONNECTING",
+  "status": "CONNECTED",
   "adapterMode": "REAL",
   "displayName": "신한은행 사업용 계좌",
   "accountNumberMasked": "110-***-****89",
-  "initialSyncJob": {
-    "jobId": "job_01JB1A",
-    "status": "QUEUED"
-  },
+  "nextAction": "START_INITIAL_SYNC",
   "createdAt": "2026-09-05T10:25:00+09:00"
 }
 ```
@@ -285,7 +296,7 @@ POST /api/v1/businesses/{businessId}/data-sources
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -298,6 +309,9 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | 201 | 연결 성공 · `Location` 헤더 포함 |
 | 400 | `VALIDATION_ERROR` · 미지원 provider |
 | 401 | `EXTERNAL_AUTH_FAILED` · 인가 코드 만료 |
+| 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` · 이미 연결에 사용한 검증 ID |
+| 410 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` · 소유 확인 만료 |
+| 422 | `BANK_ACCOUNT_NOT_VERIFIED` · 소유 확인 미완료 |
 | 409 | `DATA_SOURCE_ALREADY_CONNECTED` · 동일 유형·계좌 중복 연결 |
 | 502 | `EXTERNAL_PROVIDER_UNAVAILABLE` · 외부 API 장애. 기존 데이터 유지, Mock·파일 경로 안내 |
 
@@ -334,12 +348,13 @@ POST /sync-jobs
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
-| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 계좌 DataSource 생성과 소유 확인 ID의 일회 소비를 원자적으로 처리한다 | FR-DATA-024 · 데이터 정합성 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -348,6 +363,9 @@ POST /sync-jobs
 - [ ]  연결 성공 · `Location` 헤더 포함 → `201`
 - [ ]  미지원 provider → `400` `VALIDATION_ERROR`
 - [ ]  인가 코드 만료 → `401` `EXTERNAL_AUTH_FAILED`
+- [ ]  계좌 소유 확인 전 연결 → `422 BANK_ACCOUNT_NOT_VERIFIED`, DataSource 생성 없음
+- [ ]  만료·재사용된 검증 ID → `410` 또는 `409 BANK_ACCOUNT_VERIFICATION_ALREADY_USED`, DataSource 생성 없음
+- [ ]  같은 검증 ID로 동시 연결 요청 → 하나만 DataSource 생성·ID 소비, 나머지는 동일 멱등 결과 또는 `409`
 - [ ]  동일 유형·계좌 중복 연결 → `409` `DATA_SOURCE_ALREADY_CONNECTED`
 - [ ]  외부 API 장애. 기존 데이터 유지, Mock·파일 경로 안내 → `502` `EXTERNAL_PROVIDER_UNAVAILABLE`
 - [ ]  `Location` 헤더가 있는가
@@ -357,7 +375,7 @@ POST /sync-jobs
 
 ---
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [DS-03] 데이터 소스 상세 조회
 
@@ -472,12 +490,12 @@ GET /data-sources/{dataSourceId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -490,7 +508,7 @@ GET /data-sources/{dataSourceId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [DS-04] 데이터 소스 재연결
 
@@ -501,7 +519,9 @@ GET /data-sources/{dataSourceId}
 | 요구사항 | FR-DATA-016 |
 | 관련 이벤트 | 없음 |
 
-인증이 만료되거나 실패한 소스를 다시 연결합니다. 재연결 후 증분 수집 Job이 생성됩니다.
+인증이 만료되거나 실패해 상태가 `FAILED` 또는 `DISCONNECTED`인 사업용 계좌·대출 소스를 다시 연결합니다. 기존 DataSource의 유형·provider·외부 계좌 또는 대출 식별자는 유지하고 새 자격 증명만 교체하며, 과거 거래와 수집 이력을 초기화하지 않습니다. POS는 이 API로 재연결하지 않고 `POS-05`에 기존 `dataSourceId`를 `reconnectDataSourceId`로 보내 사업장 Snapshot을 다시 확인한 뒤 `POS-08`로 확정합니다. 재연결 성공 후 증분 수집은 `SYNC-01`로 별도 시작합니다.
+
+존재하지 않거나 타 사업장에 속한 `dataSourceId`와 소유 확인 ID는 존재 여부를 숨기기 위해 `404`로 처리합니다. 같은 사업장 범위라도 기존 소스가 재연결 가능한 상태가 아니거나 새 자격 증명이 다른 유형·provider·외부 계좌 또는 대출을 가리키면 `409 DATA_SOURCE_NOT_RECONNECTABLE`을 반환하고 기존 상태를 변경하지 않습니다.
 
 ---
 
@@ -531,12 +551,13 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| authorizationCode | 새 인가 코드 | String | △ (`REAL`일 때 O) | `AC_1a2b3c` |
-| adapterMode | 연동 방식 변경 시 지정. `REAL` \| `MOCK` | String(ENUM) | X | `REAL` |
+| ownershipVerificationId | `DS-08`에서 `VERIFIED`되었고 아직 만료·사용되지 않았으며 기존 소스와 같은 사용자·사업장·provider·계좌 fingerprint를 가진 소유 확인 ID | String | △ (계좌 재연결 시 O) | `bav_01JT9K3M2Q8X` |
+| authorizationCode | 교환 결과가 기존 소스와 같은 provider·외부 대출 식별자를 가리키는 새 인가 코드 | String | △ (대출·`REAL`일 때 O) | `AC_1a2b3c` |
+| adapterMode | 기존 연동 방식 확인용. 생략하면 기존 값을 사용하며 다른 값으로 전환하려면 연결 해제 후 새 DataSource를 만든다 | String(ENUM) | X | `REAL` |
 
 ```json
 {
-	"authorizationCode": "AC_1a2b3c",
+	"ownershipVerificationId": "bav_01JT9K3M2Q8X",
 	"adapterMode": "REAL"
 }
 ```
@@ -556,25 +577,23 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | dataSourceId | 소스 ID | String | O | `ds_01JB2` |
-| type | 소스 유형. `BANK_ACCOUNT` \| `POS` \| `LOAN` | String(ENUM) | O | `POS` |
-| status | 연결 상태. `CONNECTING` \| `CONNECTED` | String(ENUM) | O | `CONNECTING` |
+| type | 소스 유형. `BANK_ACCOUNT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
+| status | 연결 상태. 재인증 성공 시 `CONNECTED` | String(ENUM) | O | `CONNECTED` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
-| displayName | 화면 표시명 | String | O | `Toss Place` |
+| displayName | 화면 표시명 | String | O | `신한은행 사업용 계좌` |
 | accountNumberMasked | 마스킹 계좌번호. 계좌 소스만 | String | X | `110-***-****89` |
-| syncJob.jobId | 재연결 후 생성된 동기화 Job ID | String | O | `job_01JB7` |
-| syncJob.type | Job 유형. `INCREMENTAL_SYNC` | String(ENUM) | O | `INCREMENTAL_SYNC` |
-| syncJob.status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+| nextAction | 다음 단계. 항상 `START_INCREMENTAL_SYNC` | String(ENUM) | O | `START_INCREMENTAL_SYNC` |
 | reconnectedAt | 재연결 시각 | String | O | `2026-09-05T10:41:00+09:00` |
 
 ```json
 {
   "dataSourceId": "ds_01JB2",
-  "type": "POS",
-  "status": "CONNECTING",
+  "type": "BANK_ACCOUNT",
+  "status": "CONNECTED",
   "adapterMode": "REAL",
-  "displayName": "Toss Place",
-  "accountNumberMasked": null,
-  "syncJob": { "jobId": "job_01JB7", "type": "INCREMENTAL_SYNC", "status": "QUEUED" },
+  "displayName": "신한은행 사업용 계좌",
+  "accountNumberMasked": "110-***-****89",
+  "nextAction": "START_INCREMENTAL_SYNC",
   "reconnectedAt": "2026-09-05T10:41:00+09:00"
 }
 ```
@@ -585,9 +604,12 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 
 | status | response content |
 | --- | --- |
-| 200 | 재연결 접수 |
+| 200 | 재연결 완료 |
 | 401 | `EXTERNAL_AUTH_FAILED` |
-| 404 | `DATA_SOURCE_NOT_FOUND` |
+| 404 | `DATA_SOURCE_NOT_FOUND` · 소스 또는 소유 확인 ID가 없거나 타 사업장·사용자 자원 |
+| 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` · 소유 확인 ID 재사용 / `DATA_SOURCE_NOT_RECONNECTABLE` · 상태·유형·adapterMode·provider·외부 자원 불일치 / `POS_RECONNECT_REQUIRES_CONFIRMATION` · POS는 새 사업장 확인 흐름 필요 |
+| 410 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` |
+| 422 | `BANK_ACCOUNT_NOT_VERIFIED` |
 | 502 | `EXTERNAL_PROVIDER_UNAVAILABLE` |
 
 ---
@@ -620,20 +642,31 @@ POST /data-sources/{dataSourceId}/reconnect
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
-| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `FAILED`·`DISCONNECTED`만 재연결하고 기존 유형·provider·외부 자원 식별자를 바꾸지 않는다 | FR-DATA-016 · 데이터 정합성 |
+| 계좌는 원문 대신 검증 기록의 결정적 계좌 fingerprint, 대출은 provider의 불변 외부 식별자로 동일 자원인지 확인한다 | NFR-008 · 데이터 정합성 |
+| 계좌 DataSource 갱신과 소유 확인 ID의 일회 소비를 한 트랜잭션에서 처리한다 | FR-DATA-024 · 데이터 정합성 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
 ### 6. 검증 항목
 
-- [ ]  재연결 접수 → `200`
+- [ ]  재연결 완료 → `200`
 - [ ]  연동 인증이 만료되었습니다. 다시 연결해 주세요. → `401` `EXTERNAL_AUTH_FAILED`
-- [ ]  데이터 소스를 찾을 수 없습니다. → `404` `DATA_SOURCE_NOT_FOUND`
+- [ ]  데이터 소스·소유 확인 ID가 없거나 타 사업장·사용자 자원 → `404` `DATA_SOURCE_NOT_FOUND`
+- [ ]  POS 소스 재연결 시도 → `409 POS_RECONNECT_REQUIRES_CONFIRMATION`, `POS-05`의 `reconnectDataSourceId` 안내
+- [ ]  계좌 소유 확인 전·만료 후 재연결 → `422` 또는 `410`, 상태 변경 없음
+- [ ]  이미 연결에 사용한 계좌 소유 확인 ID → `409 BANK_ACCOUNT_VERIFICATION_ALREADY_USED`, 상태 변경 없음
+- [ ]  같은 검증 ID로 동시 재연결 요청 → 하나만 DataSource 갱신·ID 소비, 나머지는 동일 멱등 결과 또는 `409`
+- [ ]  기존 소스가 `CONNECTED`·`CONNECTING`·`PARTIAL` 상태 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, 상태 변경 없음
+- [ ]  새 계좌 확인 기록이 기존 소스와 다른 계좌·provider를 가리킴 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, ID와 과거 이력 유지
+- [ ]  새 대출 인가 결과가 기존 소스와 다른 외부 대출·provider를 가리킴 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, ID와 과거 이력 유지
+- [ ]  `adapterMode` 변경 시도 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, 연결 해제 후 신규 연결 안내
 - [ ]  연동 기관에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요. → `502` `EXTERNAL_PROVIDER_UNAVAILABLE`
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
@@ -641,7 +674,7 @@ POST /data-sources/{dataSourceId}/reconnect
 
 ---
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [DS-05] 데이터 소스 연결 해제
 
@@ -757,10 +790,10 @@ DELETE /data-sources/{dataSourceId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -773,7 +806,7 @@ DELETE /data-sources/{dataSourceId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [DS-06] 연결 가능 계좌 목록 조회
 
@@ -830,7 +863,7 @@ GET /api/v1/businesses/{businessId}/bank-accounts
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | accounts | 계좌 목록 | Array | O | `[{}]` |
-| accountId | 계좌 식별자 (DS-02에 전달) | String | O | `acc_882` |
+| accountId | 계좌 식별자 (`DS-07` 소유 확인 시작에 전달) | String | O | `acc_882` |
 | bankName | 은행명 | String | O | `신한은행` |
 | accountNumberMasked | 마스킹 계좌번호 | String | O | `110-***-****89` |
 | accountType | 계좌 종류. `CHECKING` \| `SAVINGS` | String(ENUM) | O | `CHECKING` |
@@ -883,7 +916,11 @@ GET /api/v1/businesses/{businessId}/bank-accounts
 
 ```
 GET /bank-accounts
-→ 200
+→ 200 { accountId }
+
+POST /bank-account-verifications [DS-07]
+→ POST /bank-account-verifications/{verificationId}/verify [DS-08]
+→ POST /data-sources [DS-02]
 ```
 
 ---
@@ -892,10 +929,10 @@ GET /bank-accounts
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | 공통규약 §70 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -907,3 +944,178 @@ GET /bank-accounts
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 - [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 김민서 · 요구사항 v1.5 보완 계약
+
+## [DS-07] 계좌 소유 확인 시작
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-DATA-001, FR-DATA-015, FR-DATA-024, FR-AI-019, NFR-006, NFR-008 |
+| 관련 이벤트 | 없음 |
+
+사업용 계좌를 활성화하기 전에 제공자가 지원하는 1원 인증 등 소유 확인 절차를 시작한다. 실제 연동이 불가능한 시연 환경은 같은 상태·오류 계약의 `MOCK` Adapter를 사용하고 화면에 시연 데이터임을 표시한다.
+
+### 1. Request
+
+```http
+POST /api/v1/businesses/{businessId}/bank-account-verifications
+```
+
+| 구분 | key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| Path | `businessId` | 권한을 확인할 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| Header | `Idempotency-Key` | 중복 인증 요청 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
+| Body | `provider` | `SSAFY_FINANCE` \| `MOCK_BANK` | String(ENUM) | O | `SSAFY_FINANCE` |
+| Body | `accountId` | `DS-06`에서 선택한 외부 계좌 식별자 | String | △ (목록에서 선택한 경우 O) | `acc_882` |
+| Body | `bankCode` | 직접 입력 계좌의 금융기관 코드 | String | △ (`accountId`가 없을 때 O) | `088` |
+| Body | `accountNumber` | 직접 입력 계좌번호 원문 | String | △ (`accountId`가 없을 때 O) | `110123456789` |
+| Body | `accountHolderName` | 제공자가 요구할 때의 예금주명 | String | X | `박재명` |
+
+```json
+{
+  "provider": "SSAFY_FINANCE",
+  "accountId": "acc_882"
+}
+```
+
+`accountId`와 직접 입력 필드는 동시에 보내지 않는다. 계좌 목록을 제공하지 않는 Adapter만 `bankCode + accountNumber` 직접 입력을 허용한다. 계좌번호 원문은 외부 확인 요청에 필요한 순간에만 사용한다. 애플리케이션 로그·오류 응답·분석 데이터에는 남기지 않고, 저장이 필요하면 승인된 암호화 정책과 최소 보유기간을 적용한다.
+
+### 2. Response — 201 Created
+
+#### Header
+
+| key | 설명 | 예시 |
+| --- | --- | --- |
+| `Location` | 생성된 소유 확인 리소스의 canonical URI | `/api/v1/businesses/biz_01JAV8.../bank-account-verifications/bav_01JT9...` |
+| `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이언트는 Body의 `verificationId`를 보관하고 `Location`에 `/verify`를 붙인 `DS-08`로 인증값을 제출한다. 같은 사용자·사업장·provider·계좌에 만료되지 않은 `PENDING` 요청이 있으면 새 1원 인증을 만들지 않고 기존 리소스와 `Location`을 `200`으로 반환하므로 새로고침 후에도 같은 입력으로 절차를 복원할 수 있다. 타 사용자 요청의 존재는 반환하지 않는다.
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `verificationId` | 계좌 소유 확인 ID | String | O | `bav_01JT9K3M2Q8X` |
+| `status` | 항상 `PENDING` | String(ENUM) | O | `PENDING` |
+| `verificationMethod` | `ONE_WON` \| `PROVIDER_AUTH` | String(ENUM) | O | `ONE_WON` |
+| `bankName` | 금융기관 표시명 | String | O | `신한은행` |
+| `accountNumberMasked` | 마스킹 계좌번호 | String | O | `110-***-****89` |
+| `challengeHint` | 사용자가 다음에 할 일. 인증값 자체는 포함하지 않음 | String | O | `입금자명에 표시된 인증 코드 3자리를 입력해 주세요.` |
+| `attemptsRemaining` | 남은 검증 횟수 | number | O | 5 |
+| `expiresAt` | 검증 만료 시각 | String | O | `2026-09-07T16:20:00+09:00` |
+| `createdAt` | 시작 시각 | String | O | `2026-09-07T16:10:00+09:00` |
+
+```json
+{
+  "verificationId": "bav_01JT9K3M2Q8X",
+  "status": "PENDING",
+  "verificationMethod": "ONE_WON",
+  "bankName": "신한은행",
+  "accountNumberMasked": "110-***-****89",
+  "challengeHint": "입금자명에 표시된 인증 코드 3자리를 입력해 주세요.",
+  "attemptsRemaining": 5,
+  "expiresAt": "2026-09-07T16:20:00+09:00",
+  "createdAt": "2026-09-07T16:10:00+09:00"
+}
+```
+
+동일 멱등 요청 또는 같은 범위의 유효한 `PENDING` 요청은 새 확인 요청을 만들지 않고 기존 결과를 `200`으로 반환한다.
+
+### 3. Status·검증 기준
+
+| status | 상황 | code |
+| --- | --- | --- |
+| `201` | 소유 확인 시작 | — |
+| `200` | 동일 멱등 요청 또는 같은 사용자·사업장·provider·계좌의 유효한 `PENDING` 요청 반환 | — |
+| `400` | 계좌 선택·계좌번호·은행 코드 형식 오류 또는 두 입력 방식 동시 사용 | `VALIDATION_ERROR` |
+| `429` | 시작 요청 횟수 제한 | `RATE_LIMITED` |
+| `502` | 외부 금융 제공자 장애 | `EXTERNAL_PROVIDER_UNAVAILABLE` |
+
+- [ ] 응답과 로그에는 마스킹 계좌번호만 남긴다.
+- [ ] `201` 응답은 생성된 확인 리소스 canonical URI를 `Location`에 반환한다.
+- [ ] `DS-06`에서 받은 `accountId`가 현재 사용자·사업장·provider에 속하는지 확인한다.
+- [ ] `accountId` 방식과 직접 입력 방식을 동시에 사용하면 `400`을 반환한다.
+- [ ] 같은 멱등 요청과 동시 요청은 하나의 1원 인증만 실행하고 모든 성공 요청에 같은 `verificationId`를 반환한다.
+- [ ] 같은 범위의 유효한 `PENDING` 요청을 다시 시작하면 `200`으로 복원한다.
+- [ ] 타 사용자가 같은 계좌번호를 입력해도 기존 검증·연결 여부를 노출하지 않는다.
+- [ ] `MOCK` Adapter는 실제 계좌로 오인할 수 없게 표시한다.
+
+---
+
+> 상태: `REVIEW` · 담당자: 김민서 · 요구사항 v1.5 보완 계약
+
+## [DS-08] 계좌 소유 확인 검증
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-DATA-001, FR-DATA-024, FR-AI-019, NFR-006, NFR-008 |
+| 관련 이벤트 | 없음 |
+
+사용자가 입력한 인증값을 검증해 계좌 소유 확인 상태를 `VERIFIED`로 바꾼다. 성공한 `verificationId`만 `DS-02` 신규 계좌 연결 또는 `DS-04` 기존 계좌 재연결에 사용할 수 있으며, 검증 성공만으로 DataSource를 만들거나 갱신하지 않는다.
+
+### 1. Request
+
+```http
+POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}/verify
+```
+
+| 구분 | key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- | --- |
+| Path | `businessId` | 권한을 확인할 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| Path | `verificationId` | DS-07에서 발급한 확인 ID | String | O | `bav_01JT9K3M2Q8X` |
+| Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| Body | `verificationCode` | 제공자가 요구한 인증값 | String | O | `308` |
+
+```json
+{
+  "verificationCode": "308"
+}
+```
+
+### 2. Response — 200 OK
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `verificationId` | 계좌 소유 확인 ID | String | O | `bav_01JT9K3M2Q8X` |
+| `status` | 성공 시 `VERIFIED` | String(ENUM) | O | `VERIFIED` |
+| `bankName` | 금융기관 표시명 | String | O | `신한은행` |
+| `accountNumberMasked` | 마스킹 계좌번호 | String | O | `110-***-****89` |
+| `verifiedAt` | 검증 성공 시각 | String | O | `2026-09-07T16:13:00+09:00` |
+| `usableUntil` | DS-02 신규 연결 또는 DS-04 재연결에 사용할 수 있는 기한 | String | O | `2026-09-07T16:23:00+09:00` |
+
+```json
+{
+  "verificationId": "bav_01JT9K3M2Q8X",
+  "status": "VERIFIED",
+  "bankName": "신한은행",
+  "accountNumberMasked": "110-***-****89",
+  "verifiedAt": "2026-09-07T16:13:00+09:00",
+  "usableUntil": "2026-09-07T16:23:00+09:00"
+}
+```
+
+이미 성공한 동일 검증의 재요청은 같은 결과를 반환하고 시도 횟수를 차감하지 않는다.
+
+### 3. Status·검증 기준
+
+| status | 상황 | code |
+| --- | --- | --- |
+| `200` | 검증 성공 또는 이미 성공한 검증 재조회 | — |
+| `404` | 확인 ID가 없거나 타 사업장 요청 | `RESOURCE_NOT_FOUND` |
+| `410` | 확인 또는 연결 사용 기한 만료 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` |
+| `422` | 인증값 불일치 | `BANK_ACCOUNT_VERIFICATION_FAILED` |
+| `429` | 허용 시도 횟수 초과 | `BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED` |
+| `502` | 외부 금융 제공자 장애 | `EXTERNAL_PROVIDER_UNAVAILABLE` |
+
+- [ ] 실패 시 남은 횟수만 알려주고 기대 인증값은 노출하지 않는다.
+- [ ] 성공 전에는 DS-02가 계좌 DataSource를 생성하거나 DS-04가 기존 계좌 DataSource를 갱신하지 못한다.
+- [ ] 검증 ID는 같은 `businessId`·사용자·계좌에만 사용하고 연결 후 재사용을 막는다.
+- [ ] 만료·횟수 초과·성공 상태 전이를 원자적으로 처리한다.

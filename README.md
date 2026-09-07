@@ -1,7 +1,7 @@
 # 앞서가게
 
 > 자영업자의 금융·매출 데이터를 Cashflow 중심 **Financial Twin** 으로 복제하고,
-> 자연어 사업 계획을 **Decision Card / 제약조건** 으로 구조화한 뒤
+> 카드 라이브러리와 직접 입력으로 미래 계획을 **Decision Card / 실행 조건** 으로 구성한 뒤
 > 여러 미래를 시뮬레이션해 **언제·얼마가 부족한지와 대안** 을 계산하는 AI CFO 서비스.
 
 **제1원칙: 숫자 판정은 Backend, 의미 해석은 AI.**
@@ -120,6 +120,7 @@ docker exec apseogage-kafka bash /tmp/create-topics.sh
 ```bash
 # 환경변수를 셸에 올리고 실행
 set -a && . ./.env && set +a
+export SPRING_PROFILES_ACTIVE=local
 ./gradlew :edge-api:bootRun
 ```
 
@@ -215,7 +216,7 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 테스트로 잡히지 않지만 리뷰에서 보는 것:
 
 - **다른 서비스의 스키마를 직접 조회하지 않는다.** Internal REST · Kafka Event · Snapshot Contract 를 쓴다
-- **AI 는 금액·날짜를 계산하지 않는다.** 구조화와 설명만 한다
+- **AI 는 금액·날짜를 계산하지 않는다.** 사용자가 입력한 카드 효과를 요약하고 Engine 결과와 근거 기반 질의에 답한다
 - **모든 금액은 원 단위 정수다**
 - **Secret 을 커밋하지 않는다.** `.env.example` 만 추적한다
 
@@ -225,19 +226,24 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 
 | 문서 | 언제 보는가 |
 |---|---|
-| [`docs/requirements/`](docs/requirements/) | **FR/NFR/BR ID 정본.** ID 를 인용할 때는 여기를 쓴다 (290개) |
-| [`docs/요구사항 정의서.md`](docs/요구사항%20정의서.md) | 배경·화면·E2E 인수 시나리오 (v1.5). ID 정본은 위 디렉터리 |
-| [`docs/아키텍쳐_v2.html`](docs/) | 서비스·Topic·네트워크 경계 (**v53**). `아키텍쳐.html`(v41)은 참고용 이전 버전 |
-| [`docs/specs/`](docs/specs/) | 작업별 Spec (동결 문서). 구현 전에 읽는다 |
-| [`docs/기획서.md`](docs/기획서.md) | 도메인 배경 |
+| [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | 새 작업을 시작할 때. 현재 버전·확정 결정·폐기 기능·안전한 다음 작업 |
+| [`docs/requirements/`](docs/requirements/README.md) | FR/NFR/BR 정본과 작업 도메인별 요구사항 |
+| [`docs/요구사항 정의서.md`](docs/요구사항%20정의서.md) | v1.5 서비스 범위·화면·데이터·E2E 인수 시나리오 |
+| [`docs/api-spec/`](docs/api-spec/README.md) | HTTP 계약과 API 승인 상태. `READY` 계약만 구현·연동의 최종 기준 |
+| [`docs/API_WORK_ASSIGNMENT.md`](docs/API_WORK_ASSIGNMENT.md) | API 명세 책임자, 구현 담당, 공동 검토 경계와 미배정 FE 업무 |
+| [`docs/specs/`](docs/specs/) | 작업별 Spec (동결 문서). 중요한 구현은 여기부터 읽는다 |
+| [`docs/event-contract.md`](docs/event-contract.md) | Kafka 비동기 메시지 계약 |
+| [`docs/아키텍쳐_v2.html`](docs/아키텍쳐_v2.html) | 서비스·Topic·네트워크 경계 (**v53**). `아키텍쳐.html`(v41)은 이전 버전 |
+| [`docs/README.md`](docs/README.md) | 전체 문서의 권한 순서와 변경 시 함께 확인할 문서 |
+| [`docs/기획서.md`](docs/기획서.md) | 도메인 배경. 현재 요구사항과 충돌하면 v1.5 정본을 우선 |
 | [`docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md`](docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md) | 왜 이렇게 세팅했는지. **패키지 구조는 §1-3** |
 | [`docs/APSEOGAGE_PROJECT_SETUP_CHECKLIST.md`](docs/APSEOGAGE_PROJECT_SETUP_CHECKLIST.md) | 어디까지 됐고 뭐가 남았는지 |
-| [`docs/event-contract.md`](docs/event-contract.md) | Kafka 를 건드릴 때 |
 | [`docs/schema-ownership.md`](docs/schema-ownership.md) | 테이블이 어느 서비스 소유인지 |
 | [`docs/environment/CI-가이드.md`](docs/environment/CI-가이드.md) | **MR 에 CI 가 빨간 X 로 실패했을 때** |
 | [`docs/harness/README.md`](docs/harness/README.md) | 에이전트 하네스를 써보고 싶을 때. **선택 사항** — 안 써도 된다 |
 
-> 아키텍처 문서의 **`LocalFlow` 는 `앞서가게` 의 이전 명칭**이다. 같은 서비스다.
+새 세션은 `CURRENT_STATE → requirements → API/Event → 아키텍처 배경` 순서로 읽는다.
+아키텍처·기획·프로토타입에 남은 이전 명칭이나 흐름은 구현 기준이 아니며, 충돌하면 v1.5 요구사항 정본을 우선한다.
 
 ---
 

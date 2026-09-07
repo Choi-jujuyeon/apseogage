@@ -67,11 +67,15 @@ Commit / MR
 
 | 문서 | 역할 |
 |---|---|
-| `docs/요구사항 정의서.md` (v1.1) | 기능·비기능 요구사항. `FR-*` / `NFR-*` / `BR-*` ID의 출처 |
-| `docs/아키텍쳐.html` (v41) | 서비스 경계 · Kafka Topic · 네트워크 구조의 기준 |
-| `docs/기획서.md` | 기획 배경 · 도메인 규칙 |
+| `docs/requirements/` (v1.5) | 개발 구현과 작업별 Spec에서 사용하는 `FR-*` / `NFR-*` / `BR-*` 정본 |
+| `docs/요구사항 정의서.md` (v1.5) | 서비스 범위·사용자 흐름·화면·데이터·상세 구현 업무를 함께 보는 통합 문서 |
+| `docs/api-spec/` (v1.5) | API 공통 계약과 23개 카테고리별 상세 계약. 등록 121건 중 활성 110건은 `REVIEW`, 11건은 `DEPRECATED`이며 합의된 `READY`만 구현 |
+| `docs/아키텍쳐.html` (v41) | 서비스 경계 · Kafka Topic · 네트워크 구조를 설명하는 배경 자료 |
+| `docs/기획서.md` | 서비스 방향과 사용자 흐름을 설명하는 참고 자료 |
 
-> 아키텍처 문서 안의 **`LocalFlow`는 `앞서가게`의 이전 명칭**이다. 같은 서비스를 가리킨다.
+> 중복된 요구사항 내용이 충돌하면 `docs/requirements/`를 우선한다. `REVIEW`는 합의 중인 초안이므로 구현·연동의 최종 계약이 아니다. API 구현 전 대상 계약이 담당자 합의를 마친 `READY`인지 확인하고, `DEPRECATED` API를 신규 호출하지 않는다.
+>
+> v1.5 연결 흐름은 POS가 `POS-05 → POS-06 → POS-08`(취소 `POS-07`), 계좌가 `DS-07 → DS-08 → DS-02`다. `POS-01~04`는 이전 링크 코드·Webhook 방식이므로 신규 구현하지 않는다.
 
 ## 착수 전 확인
 
@@ -360,7 +364,7 @@ com.ssafy.apseogage.financial/
 | Edge | 인증·인가·라우팅. 로직이 얕다 | 얇은 레이어드 |
 | Financial | 수집·정규화·대사. CRUD + 배치 | 기능별 레이어드 |
 | **Scenario** | **순수 계산. 결정론 필수** | **`engine/domain/` 만 순수 도메인** |
-| AI | 자연어 변환 + 외부 호출 | 얇은 레이어드 (FastAPI) |
+| AI | 직접 입력 카드 영향 요약 + Engine 결과 설명 + 근거 기반 질의응답 | 얇은 레이어드 (FastAPI) |
 | Notification | Consumer + CRUD | 얇은 레이어드 |
 
 하나의 패턴을 다섯 서비스에 강제하지 않는다. `CashFlowEvent` 같은 데이터에는
@@ -1422,27 +1426,24 @@ Live와 Replay를 분리해야 운영 Consumer의 Offset을 되돌리지 않고 
 
 ## 3-4-1. Simulation Job 접수 경로
 
-`SIMULATION_JOB_REQUESTED`를 Kafka로 접수하는 이유는 **백프레셔**다.
-작업이 몰려도 Scenario가 감당 가능한 만큼만 소비한다 (아키텍처 v41).
+2026-09-07 REVIEW 수정 기준이다. [Event Contract 5절](event-contract.md#5-simulation-job-접수-경로-review-수정-계약)과 API 담당자 합의 후 Backend에 적용한다. 현재 코드의 Redis 선점 후 즉시 202 경로는 아래 영속 접수 계약을 아직 충족하지 않는다.
 
-```text
-Client → Edge : POST /simulations
-Edge          : Redis에서 idempotency key 조회
-                ├ 있으면 → 기존 jobId 반환
-                └ 없으면 → jobId 생성 · Redis 저장
-Edge → Client : 202 Accepted + jobId
-Edge → Kafka  : PRODUCE SIMULATION_JOB_REQUESTED
-Scenario      : CONSUME → SimulationRun(QUEUED) 생성 → 실행
-Client        : Job Status REST Polling
-```
+~~~text
+Client → Edge    : POST /simulations + Idempotency-Key
+Edge             : 인증·사업장·대상 권한·요청 검증
+Edge → Scenario  : Internal REST 접수 요청
+Scenario         : business/operation/key + requestHash 확인
+                   기존 접수 → 기존 jobId 반환
+                   새 접수   → Job + Outbox 같은 트랜잭션 저장
+Edge → Client    : 새 접수 202, 기존 접수 200 + canonical jobId
+Scenario Outbox  : Kafka에 실행 요청 발행
+Scenario Worker  : 접수된 Job 실행, 상태·결과 저장
+Client           : 권한 확인된 Job Status REST 조회
+~~~
 
-이 경로가 요구사항을 만족하려면 세 가지를 지켜야 한다.
+Edge는 simulation 스키마를 직접 읽거나 쓰지 않는다. Redis는 영속 접수 결과의 캐시로 사용한다. Redis 유실에도 같은 범위·키는 같은 Job을 반환하며, 같은 키에 다른 요청 해시이면 409다. Worker가 아직 시작하지 않은 접수 Job은 QUEUED다. 영속 접수가 없는 임의 ID나 타 사업장 ID에는 404를 반환한다.
 
-1. **Edge는 `simulation` 스키마에 쓸 수 없다.** 그래서 `idempotency key → jobId` 매핑을 Redis에 둔다
-   (`FR-JOB-006` — 동일 key 재요청 시 기존 Job 반환)
-2. **발행 직후 ~ Consumer가 레코드를 만들기 전 구간**에 상태 조회가 들어올 수 있다.
-   이 구간은 `QUEUED`(접수됨·미착수)로 응답한다. **404를 반환하면 `FR-JOB-004`/`E2E-09` 새로고침 복원이 깨진다**
-3. Redis가 비어도(재시작·TTL 만료) 중복 Run이 생기지 않도록 Scenario 측 DB에 idempotency key UNIQUE 제약을 함께 둔다
+Kafka는 저장이 끝난 Job의 실행을 비동기로 분리한다. Outbox 발행 실패·중복 소비·재시도·Replay는 Event Contract에 따라 복구한다.
 
 ---
 
@@ -2296,8 +2297,8 @@ LLM_TIMEOUT_SECONDS=30
 LLM_DAILY_CALL_LIMIT=500
 ```
 
-상한 초과 시 실패로 처리하고 **수동 편집 경로로 fallback**한다 (`FR-AI-013`).
-`FR-AI-016`에 따라 Schema 오류 재시도는 최대 2회로 제한한다.
+상한 초과 시 AI 보조 기능만 실패로 처리한다. **직접 카드 편집·저장·Simulation과 Engine 결과 조회 경로는 계속 제공**한다 (`FR-AI-013`).
+카드 생성용 자연어 구조화와 해당 Schema 재시도 규칙은 v1.5에서 폐기됐다. Provider 재시도는 공통 비동기 Job 계약으로 제한하고, 다른 사업장 데이터나 민감정보가 재시도 요청·로그에 포함되지 않게 한다 (`FR-AI-019`).
 
 ---
 

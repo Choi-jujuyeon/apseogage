@@ -11,7 +11,7 @@
 | Base URL (로컬) | `http://localhost:8080/api/v1` |
 | 요청 형식 | `application/json;charset=UTF-8` · 파일 업로드만 `multipart/form-data` |
 | 응답 형식 | 리소스 객체 직접 반환 · 성공/실패는 HTTP status로 판단 |
-| 엔드포인트 수 | 등록 112개 · 구현 검토 105개 · DEPRECATED 7개 |
+| 엔드포인트 수 | 등록 121개 · 구현 검토 110개 · DEPRECATED 11개 |
 
 **진입점** — 클라이언트는 Nginx → Edge API만 호출합니다. Financial · Scenario · AI · Notification 서비스는 Private 영역이라 직접 호출할 수 없습니다.
 
@@ -50,8 +50,8 @@ pos_daily_sales   store_id NOT NULL
 매장이 없으면 이 4개 테이블에 아무것도 넣을 수 없습니다. **온보딩에서 매장 등록이 빠지면 그 뒤 전부 막힙니다.**
 
 ```
-회원가입 → 사업장 등록 → 대표 매장 등록 → 데이터 연결 → Twin 생성 → 이용 시작
-AUTH-02    BIZ-01        STORE-01         DS-02/POS-01   TWIN-01
+회원가입 → 사업장 등록 → 대표 매장 등록 → 데이터 연결·확정                         → Twin 생성 → 이용 시작
+AUTH-02    BIZ-01        STORE-01         계좌: DS-07→DS-08→DS-02 / POS: POS-05→POS-06→POS-08   TWIN-01
 ```
 
 ### URL 규칙
@@ -60,7 +60,7 @@ AUTH-02    BIZ-01        STORE-01         DS-02/POS-01   TWIN-01
 | --- | --- |
 | 사업장 단위 | `/businesses/{businessId}/...` |
 | **매장 단위** | `/businesses/{businessId}/stores/{storeId}/...` |
-| 전역 | `/auth/...`, `/card-presets`, `/webhooks/...` |
+| 전역 | `/auth/...`, `/card-presets` |
 
 **매장 단위 리소스** — Twin, 시나리오, 카드, 시뮬레이션, 결과, 거래·분류, 반복 탐지, 정산·대사, 예정 수입·지출, 파일 Import, 백테스트, POS 연결. 명세를 쓸 때 `storeId`가 빠지지 않았는지 반드시 확인하세요.
 
@@ -95,20 +95,13 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 | 로그인 수단 | 토스 소셜 · 카카오 소셜 · 서비스 자체 이메일/비밀번호 (3종) |
 | 계정 연결 | PortOne V2 본인인증의 **서버 검증** 결과와 CI 일치 + 사용자 동의 |
 
-**Public 엔드포인트 — 9개**
+**Public 엔드포인트 — 8개**
 
 | 엔드포인트 | 인증 방식 |
 | --- | --- |
 | `GET /health` | 없음 |
 | `POST /auth/signup` · `POST /auth/login` · `POST /auth/social/login` · `POST /auth/token/refresh` · `GET /auth/email-availability` | 없음 (Body·Query로 검증) |
 | `POST /auth/password-reset-requests` · `POST /auth/password-resets` | 없음. 계정 존재 여부 은닉·일회용 Token 검증 |
-| **`POST /webhooks/toss/app-installation`** (POS-04) | **Toss 서명 검증** (Bearer 아님) |
-
-> POS-04는 우리 서비스에서 **유일하게 밖에서 들어오는 엔드포인트**입니다. 경로에 `businessId`가 없어 Ownership 검증이 불가능하고 payload로 대상을 판단합니다.
->
->
-> **Nginx에 `/webhooks/` 경로 개방이 필요합니다.** 현재는 `/api/`만 열려 있습니다. 요청 크기 64KB, 타임아웃 3초로 일반 API와 다른 정책을 겁니다.
->
 
 **권한 규칙**
 
@@ -142,11 +135,13 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 
 | key | 설명 | 언제 |
 | --- | --- | --- |
-| `Location` | **생성된 리소스 또는 Job 상태 조회 URL** | `201`, `202` 필수 |
+| `Location` | **생성된 리소스의 canonical URI 또는 Job 상태 조회 URL** | `201`, `202` 필수. 계정 존재 은닉이 필요한 Public `AUTH-13`만 예외 |
 | `ETag` | 리소스 현재 버전 | 낙관적 락 대상 |
 | `X-Request-Id` | 요청 추적 ID | 항상 |
 | `Retry-After` | 재시도 권장 초 | `429`, `503`, 진행 중 조회 |
 
+> `AUTH-13` 비밀번호 재설정 메일 요청은 계정 존재 여부와 내부 발송 Job을 숨겨야 하므로 `202`이지만 `Location`을 반환하지 않는 유일한 보안 예외다. 이 예외는 다른 비동기 API에 확대 적용하지 않는다.
+>
 > **`statusUrl`을 응답 Body에 넣지 않습니다.** `Location` 헤더가 그 역할입니다. 같은 정보를 두 곳에 두면 언젠가 어긋납니다.
 >
 
@@ -199,7 +194,7 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 | `aid_` | 로그인 수단(AuthIdentity) | `card_` | 의사결정·충격 카드 |
 | `iv_` | 본인인증 | `res_` | 시뮬레이션 결과(FINAL) |
 | `biz_` | 사업장 | `prv_` | 미리보기 결과(PREVIEW) |
-| **`str_`** | **매장** | **`pls_`** | **POS 링크 세션** |
+| **`str_`** | **매장** | **`pls_`** | **POS 연결 확인 세션** |
 | `ds_` | 데이터 소스 | `opt_` / `pln_` | 탐색 / Rescue Plan |
 | `job_` | 비동기 Job | `eval_` | 시나리오 평가 |
 | `cfe_` | 현금흐름 이벤트 | `bsl_` | 기준 미래 |
@@ -209,6 +204,7 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 | `rule_` | 분류 규칙 | `stl_` / `rcn_` | 정산 건 / 대사 |
 | `conv_` / `msg_` | AI 대화 / 메시지 | `sug_` | Engine 기반 개선 제안 |
 | `preset_` | 카드 프리셋 | `acc_` | 외부 계좌(연결 전) |
+| `bav_` | 계좌 소유 확인 |  |  |
 | `txn_` | 외부 원본 거래 식별자 | `rt_` | 리프레시 토큰 |
 
 ---
@@ -238,10 +234,12 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 
 ## 5.6 시나리오 재평가 계약
 
+기본 예상·공헌이익·나비효과의 단위·비용 연동·원본 버전·결과 해상도는 [계산 보완 계약](financial-calculation.md)도 확인한다. 새 필드 이행은 REVIEW이며 기존 필드를 다른 의미로 조용히 재사용하지 않는다.
+
 - 신규 확정 Twin 데이터가 반영되면 `ACTIVE` 계획만 자동 재평가한다.
 - `SAVED` 계획은 저장 당시 결과를 보존하고, 사용자가 히스토리를 열거나 재계산을 요청할 때 `RES-04`로 최신 결과를 생성한다.
 - `SCN-01` 목록 조회는 재평가 Job을 만들지 않는다. `stale`과 기존 최신 결과만 반환한다.
-- SAVED 재평가 멱등 기준은 최소 `scenarioId + twinVersion + engineVersion`을 포함한다.
+- SAVED 재평가 멱등 기준은 최소 `scenarioId + scenarioVersion + twinVersion + engineVersion`을 포함한다.
 - 저장 당시 결과(`SAVED_SNAPSHOT`)와 최신 재평가(`LATEST_REEVALUATION`)는 별도 참조로 유지한다.
 
 ---
@@ -362,6 +360,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | status | code | 상황 |
 | --- | --- | --- |
 | 409 | `TWIN_NOT_READY` | Twin 생성 전에 계산 요청 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 Idempotency-Key를 다른 요청 내용에 재사용 |
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
 | 409 | `DUPLICATE_IMPORT` | 동일 파일 재업로드 |
@@ -371,10 +370,20 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 422 | `FILE_COLUMN_MISSING` | 업로드 파일 필수 열 누락 |
 | 422 | `PREVIEW_RESULT_NOT_SAVABLE` | 미리보기 결과로 저장 시도 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
+| 409 | `AI_ANSWER_ALREADY_RUNNING` | 같은 AI 대화의 이전 답변 Job이 진행 중 |
+| 410 | `AI_CONVERSATION_EXPIRED` | AI 대화의 설정된 보존 기간이 만료됨 |
+| 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
+| 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |
 | 422 | `INVALID_EXECUTION_MONTHS` | 실행 월 누락·중복·허용 월 위반 |
-| 409 | `ALREADY_LATEST` | 동일 Twin·Engine 버전의 SAVED 재평가 결과가 이미 존재 |
+| 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` | 연결에 사용한 계좌 소유 확인 ID를 다시 사용 |
+| 409 | `DATA_SOURCE_NOT_RECONNECTABLE` | 같은 사업장·매장 범위의 재연결 대상이 실패·연결 해제 상태가 아니거나 기존 소스의 유형·adapterMode·provider·외부 자원과 새 자격 증명이 일치하지 않음 |
+| 410 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` | 계좌 소유 확인 또는 연결 사용 기한 만료 |
+| 422 | `BANK_ACCOUNT_NOT_VERIFIED` | 계좌 소유 확인을 완료하지 않고 연결·재연결 시도 |
+| 422 | `BANK_ACCOUNT_VERIFICATION_FAILED` | 계좌 소유 확인 값 불일치 |
+| 429 | `BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED` | 계좌 소유 확인 허용 시도 횟수 초과 |
+| 502 | `EXTERNAL_PROVIDER_UNAVAILABLE` | 외부 금융·POS 제공자 일시 장애 |
 
-### 8.5 매장 · POS — 신규
+### 8.5 매장 · POS 연결 확인
 
 `ErrorCode` enum 등록이 필요합니다.
 
@@ -384,17 +393,22 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 409 | `STORE_ALREADY_PRIMARY` | 이미 대표 매장입니다. |
 | 422 | `STORE_STATUS_INVALID_TRANSITION` | 폐업한 매장은 다시 열 수 없습니다. |
 | 409 | `STORE_HAS_ACTIVE_RESOURCES` | 진행 중인 시나리오가 있어 폐업 처리할 수 없습니다. |
-| 409 | `POS_LINK_SESSION_ALREADY_ACTIVE` | 이미 발급된 연결 코드가 있습니다. |
-| 409 | `POS_MERCHANT_ALREADY_LINKED` | 다른 매장에 이미 연결된 POS입니다. |
+| 409 | `POS_LINK_SESSION_ALREADY_ACTIVE` | 확인 중인 POS 연결 후보가 있습니다. |
+| 409 | `POS_ALREADY_CONNECTED` | 동일 POS가 이미 연결되어 있습니다. |
 | 409 | `POS_LINK_SESSION_ALREADY_COMPLETED` | 이미 연결이 완료되어 취소할 수 없습니다. |
-| 410 | `POS_LINK_SESSION_EXPIRED` | 연결 코드가 만료되었습니다. 다시 발급해 주세요. |
-| 401 | `WEBHOOK_SIGNATURE_INVALID` | 요청을 확인할 수 없습니다. |
+| 409 | `POS_BUSINESS_SNAPSHOT_CHANGED` | 확인한 사업장 정보가 변경되었습니다. 최신 정보를 다시 확인해 주세요. |
+| 410 | `POS_LINK_SESSION_EXPIRED` | 사업장 정보 확인 시간이 만료되었습니다. 서비스 코드를 다시 입력해 주세요. |
+| 410 | `POS_LINK_SESSION_CANCELLED` | 취소된 POS 연결 후보입니다. |
+| 422 | `POS_SERVICE_CODE_INVALID` | POS 서비스 코드를 확인할 수 없습니다. |
+| 422 | `POS_SERVICE_CODE_EXPIRED` | POS 서비스 코드가 만료되었습니다. 새 코드를 발급해 주세요. |
+| 422 | `POS_BUSINESS_INFO_UNAVAILABLE` | 연결 전에 확인할 사업장 정보를 가져올 수 없습니다. |
+| 409 | `POS_RECONNECT_REQUIRES_CONFIRMATION` | POS는 새 연결 확인 세션에서 사업장 정보를 다시 확인해야 합니다. |
 
 ---
 
 ## 9. 비동기 처리 (202 + Job 폴링)
 
-동기화 · 파일 Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트에 적용합니다.
+동기화 · 파일 Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트 · AI 답변 생성에 적용합니다.
 
 ```
 POST .../stores/{storeId}/simulations
@@ -406,26 +420,32 @@ GET  .../simulation-results/{id}  → 200 결과
 
 | 규칙 | 내용 |
 | --- | --- |
-| 중복 요청 | 동일 `Idempotency-Key`는 새 Job 생성 없이 기존 Job을 `200`으로 반환 |
+| 중복 요청 | 사업장·연산 범위·Idempotency-Key가 같으면 요청 해시를 검사해 기존 Job을 200으로 반환. 다른 본문은 409 IDEMPOTENCY_KEY_REUSED |
 | 새로고침 복원 | `GET .../jobs?status=QUEUED,RUNNING`으로 진행 중 Job 복원 |
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true`로 재실행 안내 |
 | 실패 재시도 | `retryable: true`인 Job만 `/retry` 호출 가능. 중복 거래를 만들지 않음 |
-| Job 레코드 생성 전 조회 | `404`가 아니라 `QUEUED`를 반환 (FR-JOB-004) |
+| Job 레코드 생성 전 조회 | 권한이 확인된 영속 접수 기록이 있을 때만 QUEUED를 반환한다. 임의/타 사업장 ID는 404 (FR-JOB-004, NFR-007) |
+| AI 답변 연결 | `type: AI_ANSWER` 성공 결과는 `resultRef: { type: "AI_MESSAGE", id: assistantMessageId }`. 재시도해도 질문·ASSISTANT placeholder를 중복 생성하지 않음 |
 
-> 편집기 미리보기(`/preview`)만 예외로 **동기 처리**입니다. 결과에 `resultKind: "PREVIEW"`가 붙고 저장·비교·알림 판정에는 쓰지 않습니다.
+> 편집기 미리보기(CARD-06·08)와 저장 전 영향 요약(CARD-09)은 동기 처리합니다. 계산 미리보기는 `resultKind: "PREVIEW"`이며 저장·비교·알림 판정에는 쓰지 않습니다. CARD-09의 AI 설명은 확정 계산 결과가 아닙니다.
 >
 
 ---
 
 ## 10. 공통 Enum
 
-**화면 · API · DB가 같은 문자열을 씁니다.** 여기서 어긋나면 3계층을 동시에 고쳐야 합니다.
+아래 값은 **화면 · API · DB가 최종적으로 맞춰야 하는 목표 문자열**입니다. API가 `REVIEW`이거나 ERD·Migration 미반영 항목이면 현재 DB 적용이 끝났다고 가정하지 않습니다.
 
 | 구분 | 값 |
 | --- | --- |
 | 현금흐름 상태 | `OBSERVED`(실제) \| `EXPECTED`(정산 예정) \| `PLANNED`(사용자 예정) \| `SCENARIO`(가정) |
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
+| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_ANSWER` \| `AI_CFO` |
+| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_MESSAGE` \| `AI_CFO` |
+| AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
+| AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
+| AI Capability 비가용 사유 | `EXTERNAL_SOURCE_CONSENT_REQUIRED` \| `CAPABILITY_NOT_INTEGRATED` \| `NO_DATA_AVAILABLE` \| `DATA_SOURCE_DISCONNECTED` \| `DATA_STALE` \| `EXTERNAL_PROVIDER_UNAVAILABLE` |
 | 시나리오 상태 | `DRAFT` \| `SAVED` \| `ACTIVE` \| `ARCHIVED` |
 | 카드 실행 방식 | `USER_SELECTED` \| `AUTO_PLACED` |
 | 시나리오 평가 종류 | `SAVED_SNAPSHOT` \| `LATEST_REEVALUATION` |
@@ -436,7 +456,11 @@ GET  .../simulation-results/{id}  → 200 결과
 | 로그인 수단 상태 | `ACTIVE` \| `UNLINKED` |
 | 본인인증 상태 | `READY` \| `VERIFIED` \| `FAILED` \| `EXPIRED` |
 | **매장 상태** | `PREPARING` \| `ACTIVE` \| `CLOSED` |
-| **POS 링크 세션 상태** | `WAITING` \| `MATCHED` \| `COMPLETED` \| `EXPIRED` \| `CANCELLED` |
+| **계좌 소유 확인 상태** | `PENDING` \| `VERIFIED` \| `FAILED` \| `EXPIRED` (일회 소비는 별도 `usedAt`) |
+| **POS 연결 유형** | `NEW` \| `RECONNECT` |
+| **POS 연결 확인 세션 상태** | `AWAITING_CONFIRMATION` \| `COMPLETED` \| `EXPIRED` \| `CANCELLED` |
+
+> 계좌 소유 확인과 POS 연결 확인 관련 값은 현재 `REVIEW` 계약이다. 검토용 ERD에는 반영했고 Backend·운영 Migration은 미반영 상태다. API 담당자와 ERD 담당자가 이름·제약을 합의해 `READY`로 전환한 뒤 화면·API·DB에 함께 적용한다.
 
 **시나리오 상태 전이** — 사업장에 `ACTIVE`는 최대 1개만 존재합니다.
 
@@ -454,7 +478,7 @@ DRAFT ──저장──> SAVED ──활성 선택──> ACTIVE ──새 활�
 
 | No | 규칙 | 근거 |
 | --- | --- | --- |
-| 1 | 금융 숫자의 최종 기준은 Simulation Engine. AI 응답에는 금액 필드를 두지 않고 결과 ID만 참조 | BR-013 |
+| 1 | 금융 숫자의 최종 기준은 Simulation Engine·허용된 조회 Tool. AI `metrics[].value`는 표시용 Snapshot으로만 반환하고 반드시 결과 ID와 sourceId를 참조하며 별도 정본으로 사용하지 않음 | BR-013 |
 | 2 | 모든 금액은 원 단위 정수. 소수점·문자열 금액 금지 | FR-NORM-003 |
 | 3 | **Cash Gap(잔액 0원 미만)과 최소 유지 잔액 위반은 다른 상태.** `firstCashGapAt` / `firstReserveBreachAt`를 끝까지 분리 | BR-005, BR-006 |
 | 4 | 양수 잔액을 "부족"으로 표시하지 않음 | FR-RES-014 |

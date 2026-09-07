@@ -1,20 +1,75 @@
-# API 업무 분담 v1.5
+# API 명세·구현 업무 분담 v1.5
 
-> 구현 검토 대상 105건 기준. `DEPRECATED` 7건은 신규 구현 수에서 제외한다.
+> 기준: [`docs/requirements/`](requirements/README.md)의 v1.5 요구사항과 [`docs/api-spec/`](api-spec/README.md)의 API 121건
+>
+> 구현 검토 대상은 110건이며 `DEPRECATED` 11건은 신규 구현 수에서 제외한다. 아래 첫 표는 **API 계약을 정리하고 `READY` 합의를 이끄는 명세 책임자**를 뜻한다. 실제 코드를 작성하는 구현 담당은 두 번째 표와 요구사항 정의서의 상세 업무를 따른다.
 
-| 담당자 | 구현 검토 API 수 | 담당 ID | 비고 |
+## 1. API 명세 책임자
+
+| 명세 책임자 | 구현 검토 API 수 | 관리 대상 API | DEPRECATED 이력 관리 |
 | --- | ---: | --- | --- |
-| 박재명 팀장 | 19 | ALT-01, ALT-02, ALT-03, ALT-04, ALT-05, ALT-06, ALT-07, DASH-01, RES-01, RES-02, RES-03, RES-04, SCN-01, SCN-02, SCN-03, SCN-04, SCN-05, SCN-06, SYS-01 |  |
-| 최주연 | 22 | AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTH-07, AUTH-08, AUTH-09, AUTH-10, AUTH-11, AUTH-12, AUTH-13, AUTH-14, BIZ-01, BIZ-02, BIZ-03, STORE-01, STORE-02, STORE-03, STORE-04, STORE-05 |  |
-| 박상은 | 15 | CARD-01, CARD-02, CARD-03, CARD-04, CARD-05, CARD-06, CARD-07, CARD-08, REC-01, REC-02, REC-03, TX-01, TX-02, TX-03, TX-04 | AI-01~05 이력 관리(신규 구현 제외) |
-| 김민서 | 15 | POS-01, POS-02, POS-03, SCH-01, SCH-02, SCH-03, SCH-04, SET-01, SET-02, SET-03, SET-04, TWIN-01, TWIN-02, TWIN-03, TWIN-05 |  |
-| 최태선 | 16 | AI-08, AI-09, BT-01, BT-02, JOB-01, JOB-02, JOB-03, JOB-04, OPT-01, OPT-02, OPT-03, RES-05, RES-06, SIM-01, SIM-02, SIM-03 | SIM-04~05 이력 관리(신규 구현 제외) |
-| 고대영 | 18 | AI-06, AI-07, AI-10, AI-11, AI-12, DS-01, DS-02, DS-03, DS-04, DS-05, DS-06, IMP-01, IMP-02, IMP-03, POS-04, SYNC-01, TWIN-04, TWIN-06 |  |
-| **합계** | **105** |  |  |
+| 박재명 팀장 | 19 | ALT-01, ALT-02, ALT-03, ALT-04, ALT-05, ALT-06, ALT-07, DASH-01, RES-01, RES-02, RES-03, RES-04, SCN-01, SCN-02, SCN-03, SCN-04, SCN-05, SCN-06, SYS-01 | 없음 |
+| 최주연 | 23 | AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTH-07, AUTH-08, AUTH-09, AUTH-10, AUTH-11, AUTH-12, AUTH-13, AUTH-14, BIZ-01, BIZ-02, BIZ-03, BIZ-04, STORE-01, STORE-02, STORE-03, STORE-04, STORE-05 | 없음 |
+| 박상은 | 16 | CARD-01, CARD-02, CARD-03, CARD-04, CARD-05, CARD-06, CARD-07, CARD-08, CARD-09, REC-01, REC-02, REC-03, TX-01, TX-02, TX-03, TX-04 | AI-01~05 |
+| 김민서 | 30 | DS-01, DS-02, DS-03, DS-04, DS-05, DS-06, DS-07, DS-08, IMP-01, IMP-02, IMP-03, POS-05, POS-06, POS-07, POS-08, SCH-01, SCH-02, SCH-03, SCH-04, SET-01, SET-02, SET-03, SET-04, SYNC-01, TWIN-01, TWIN-02, TWIN-03, TWIN-04, TWIN-05, TWIN-06 | POS-01~04 |
+| 최태선 | 16 | AI-08, AI-09, BT-01, BT-02, JOB-01, JOB-02, JOB-03, JOB-04, OPT-01, OPT-02, OPT-03, RES-05, RES-06, SIM-01, SIM-02, SIM-03 | SIM-04~05 |
+| 고대영 | 6 | AI-06, AI-07, AI-10, AI-11, AI-12, AI-13 | 없음 |
+| **합계** | **110** | **각 활성 API를 정확히 한 번 배정** | **11건** |
 
-## 협업 기준
+### 분배 원칙
 
-- 카테고리 담당자는 API 계약 초안을 관리하되, 소비하는 FE와 소유 DB·AI 담당자가 함께 `READY` 전환을 승인한다.
-- 신규 API 5건은 AUTH-13~14(최주연), AI-10~12(고대영)에게 배정한다.
-- 카드 실행 월 계약은 박상은·박재명·최태선이 함께 검토한다.
-- SAVED 재평가는 박재명(RES-04/SCN)과 최태선(Job/Simulation)이 함께 검토한다.
+- 금융·POS·데이터 소스·동기화·Import·Financial Twin 계약은 팀 결정에 따라 김민서가 한 흐름으로 관리한다.
+- 거래 분류·반복 거래와 카드·편집기 계약은 박상은이 관리한다.
+- Simulation·Optimization·비동기 Job·백테스트와 관련 AI CFO 탐색 계약은 최태선이 관리한다.
+- 고대영은 결과·이상변화 설명과 근거 기반 AI 질의응답 `AI-06`, `AI-07`, `AI-10~13`에 집중한다.
+- `AI-01~05` 자연어 카드 구조화, `SIM-04~05` 한계 역산, `POS-01~04` 구형 링크·Webhook 연결은 `DEPRECATED`다. 추적을 위해 ID와 문서는 보존하지만 신규 구현·호출하지 않는다.
+
+## 2. 구현 담당
+
+> 아래 `BE-*`, `FE-*`, `AI-*`, `INF-*`, `QA-*`는 **요구사항 정의서의 구현 업무 ID**다. 위 표의 API ID와 이름이 같아도 역할이 다르므로 혼동하지 않는다. 상세 동작·예외·완료 기준은 [`docs/요구사항 정의서.md` §15.4](요구사항%20정의서.md#154-업무-상세)를 따른다.
+
+| 구현 담당 | 주요 구현 영역 | v1.5 상세 업무 ID |
+| --- | --- | --- |
+| 박재명 팀장 | 공통 Backend 기준, 시나리오 저장·생명주기·알림, Dashboard·히스토리 UX, 환경·E2E 총괄 | BE-001, BE-038, BE-043, BE-045 · FE-008, FE-016, FE-017, FE-018, FE-019, FE-021 · INF-002, INF-005, INF-006, INF-007 · QA-001, QA-002, QA-005, QA-008, QA-010 |
+| 최주연 | 3종 인증·PortOne CI 계정 연결·사업장 권한·보안, 인증/사업장 FE | BE-002, BE-040, BE-046 · FE-001, FE-002, FE-022, FE-023 · INF-008, INF-010 · QA-006, QA-011 |
+| 박상은 | 반복·일회성 거래 탐지/확인, 카드·편집기 FE, 직접 입력 카드 영향 요약 | BE-012 · AI-001, AI-002, AI-007 · FE-006, FE-010, FE-011, FE-012 · QA-004 |
+| 김민서 | 데이터 소스·계좌·POS·Import·정산 대사·Financial Twin 전 과정과 연결/관리 FE | BE-003, BE-004, BE-005, BE-006, BE-007, BE-008, BE-009, BE-010, BE-011, BE-013, BE-014, BE-015, BE-016, BE-017, BE-018, BE-019, BE-020 · FE-003, FE-004, FE-005, FE-007 · INF-001 |
+| 최태선 | 카드/효과 Backend, 실행 월·자동 배치·Validator, Simulation·Optimization·Job·백테스트·재평가 | BE-021, BE-022, BE-023, BE-024, BE-025, BE-027, BE-028, BE-029, BE-030, BE-031, BE-032, BE-033, BE-034, BE-035, BE-036, BE-039, BE-041, BE-042, BE-044 · AI-003, AI-008 · INF-003, INF-004, INF-009 · QA-003, QA-009 |
+| 고대영 | AI Tool Gateway, Engine 결과 설명·Fallback, 근거 기반 질의응답·화면과 안전 평가 | BE-037 · AI-004, AI-005, AI-006, AI-009, AI-010 · FE-024 · QA-007 |
+| FE 담당자 | 결과 비교·리포트·히스토리·Job 화면 | FE-009, FE-013, FE-014, FE-015, FE-020 |
+
+## 3. 공동 책임이 필요한 경계
+
+### CARD 계약과 구현
+
+- 박상은은 `CARD-01~09`의 **명세 책임자**로서 카드 선택·직접 입력·복수 효과·실행 월 계약을 관리한다.
+- 카드 UI와 영향 요약은 박상은의 `FE-010~12`, `AI-002` 범위다.
+- 카드 Schema, CRUD, 프리셋, 검증, 실행 월·ReservePolicy Backend는 최태선의 `BE-028~32` 범위다.
+- 따라서 CARD 계약을 `READY`로 바꾸기 전에 박상은과 최태선이 요청·응답·Enum을 함께 승인한다.
+
+### RES-04 재평가 계약과 구현
+
+- 박재명은 `RES-04`의 **명세·시나리오 생명주기 책임자**다. SAVED 계획의 저장 당시 결과, 최신 결과, `stale` 표시와 사용자 요청 재평가 UX를 관리한다.
+- 최태선은 `BE-039`, `BE-041`, `BE-042`와 Simulation/Job 영역에서 실제 재평가 실행·멱등성·결과 생성·ACTIVE 자동 재평가를 구현한다.
+- SAVED 목록 조회만으로 Job을 만들지 않는다. 사용자가 히스토리를 열거나 `최신 데이터로 다시 계산`을 요청할 때 `RES-04`를 사용한다.
+- `scenarioId + scenarioVersion + twinVersion + engineVersion`이 같으면 기존 Job 또는 결과를 재사용한다.
+
+### AI 설명·질의응답과 Job 계약
+
+- 최태선은 `AI-08~09`의 대안 탐색과 Simulation/Optimization 참조 계약을 관리한다.
+- 고대영은 `AI-06~07`, `AI-10~13`의 설명·출처·근거·한계·질의응답 계약, `BE-037` Tool Gateway와 `FE-024` 화면을 구현한다.
+- `AI-10~13`은 사업장별 대화 생성·질문·상세·목록을 제공한다. `새 대화`는 기존 대화를 삭제하지 않으며, 대화는 마지막 활동 후 MVP 기본 90일 동안 보존하되 배포 설정으로 조정하고 `expiresAt`으로 만료를 알린다. 서버 삭제 API는 MVP에서 제공하지 않는다.
+- 최태선은 `JOB-01~04`와 `BE-042`의 공통 상태·재시도·멱등성을 관리하고, 고대영은 `AI-11`의 질문과 생성된 답변 메시지 연결을 관리한다. `AI_ANSWER` 유형과 성공 결과의 `resultRef.type=AI_MESSAGE`, `resultRef.id=assistantMessageId` 계약은 두 담당자가 함께 승인한다.
+- 금융 금액·날짜·실행 가능 여부는 Engine 결과만 정본으로 사용하며 AI가 별도 계산하지 않는다.
+
+## 4. `READY` 전환 기준
+
+1. 명세 책임자가 요구사항 ID와 v1.5 상세 업무를 연결한다.
+2. 소비하는 FE, 구현 BE/AI, 데이터 소유 담당자가 요청·응답·Enum·오류·멱등성을 검토한다.
+3. 자연어 카드 생성·한계 역산·구형 POS 링크/Webhook 등 `DEPRECATED` 계약을 신규 흐름에서 참조하지 않는지 확인한다.
+4. 관련 ERD 변경은 ERD 담당자가 별도로 확인한다.
+5. 합의가 끝난 계약만 MR에서 `REVIEW`에서 `READY`로 변경한다.
+
+## 5. 아직 확정할 항목
+
+- `FE-009`, `FE-013`, `FE-014`, `FE-015`, `FE-020`의 실명 담당자가 요구사항 v1.5에 아직 `FE 담당자`로 남아 있다. 구현 착수 전에 다섯 업무의 담당자를 확정해야 한다.
