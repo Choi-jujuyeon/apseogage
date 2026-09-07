@@ -145,12 +145,12 @@ POST /stores/{storeId}/scenarios/{scenarioId}/activate
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | [API 공통 규약](../common.md#3-공통-요청-헤더) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -278,11 +278,11 @@ GET /alerts
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -400,11 +400,11 @@ POST /stores/{storeId}/scenarios/{scenarioId}/archive
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -433,6 +433,8 @@ SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한
 
 ### 1. Request
 
+Authorization과 Idempotency-Key는 필수다. 서버는 현재 사용자·사업장·시나리오 접근을 검증하고 요청 해시를 비교한 뒤 재사용 여부를 결정한다.
+
 `POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/reevaluate`
 
 
@@ -440,18 +442,29 @@ SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한
 | 필드 | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
 | trigger | USER_OPENED 또는 USER_REQUESTED | enum | O |
+| expectedScenarioVersion | 재평가할 불변 ScenarioVersion | integer | O |
 | expectedTwinVersion | 클라이언트가 확인한 최신 Twin 버전 | integer | O |
 | compareWithSaved | 저장 당시 결과 비교 생성 | boolean | X(기본 true) |
 
 ```json
 {
   "trigger": "USER_REQUESTED",
+  "expectedScenarioVersion": 5,
   "expectedTwinVersion": 14,
   "compareWithSaved": true
 }
 ```
 
 ### 2. Response — 202 Accepted
+
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `Location` | `/api/v1/businesses/{businessId}/jobs/{jobId}` · `JOB-01` 상태 조회 |
+| `X-Request-Id` | 요청 추적 ID |
+
+#### Body
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
@@ -471,6 +484,16 @@ SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한
 }
 ```
 
+### 2.1 Response — 200 OK (기존 Job/결과 재사용)
+
+인증·권한·요청 본문 해시 검증 후 같은 Idempotency-Key이면 기존 Job을 우선 반환한다. 다른 키라도 사업장·scenarioId·scenarioVersion·twinVersion·engineVersion이 같으면 기존 진행/완료 Job을 반환한다. 같은 키에 다른 본문은 409 IDEMPOTENCY_KEY_REUSED다. 최신 결과의 존재 자체는 오류가 아니다.
+
+```json
+{"jobId":"job_reeval_01","status":"SUCCEEDED","scenarioId":"scn_01","scenarioVersion":5,"sourceResultId":"res_old","targetTwinVersion":14,"reused":true,"resultRef":{"type":"SIMULATION_RESULT","id":"res_latest"}}
+```
+
+200 응답은 jobId, status, scenarioId, scenarioVersion, sourceResultId, targetTwinVersion, reused=true, resultRef를 포함한다. 진행 중 또는 실패/취소이면 실제 Job status와 resultRef=null을 반환한다. 실패 시 JOB-01의 retryable을 확인해 JOB-03을 사용하며 같은 의미의 새 Job을 만들지 않는다. Location은 기존 JOB-01이며 신규 접수만 202다. 같은 키 재시도는 원접수의 Engine 버전·원본 결과를 유지한다. 새 키 요청만 현재 Engine 버전으로 의미 키를 평가한다.
+
 ### 3. 오류 계약
 
 | HTTP | code | 조건 |
@@ -478,24 +501,25 @@ SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한
 | 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
-| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
-| 409 | ALREADY_LATEST | 같은 Twin 버전의 최신 재평가가 이미 존재 |
-| 422 | SCENARIO_NOT_SAVED | DRAFT 또는 ARCHIVED는 재평가 대상 아님 |
+| 409 | VERSION_CONFLICT | 신규 접수 시 현재 Scenario 또는 Twin 버전이 요청 expected 버전과 다름 |
+| 409 | IDEMPOTENCY_KEY_REUSED | 같은 사업장·연산 범위·키에 다른 요청 본문 |
+| 422 | SCENARIO_NOT_SAVED | 현재 상태가 SAVED가 아님. ACTIVE는 자동 재평가 경로 사용 |
 
 ### 4. 프런트 처리
 
-- 202의 Location으로 JOB-01을 Polling한다.
+- 신규 202 또는 재사용 200의 Location을 사용한다. QUEUED/RUNNING은 JOB-01을 조회하고 SUCCEEDED는 resultRef를 연다.
 - 완료 후 저장 당시 결과와 최신 결과를 함께 유지해 변화량을 표시한다.
 
 ### 5. 백엔드·데이터 구현 메모
 
 - SAVED 전체를 순회하는 Scheduler를 MVP에 만들지 않는다.
-- scenarioId+twinVersion+engineVersion을 멱등 키에 포함하고 기존 완료 결과가 있으면 재사용한다.
+- scenarioId+scenarioVersion+twinVersion+engineVersion을 멱등 키에 포함하고 기존 완료 결과가 있으면 재사용한다.
 
 ### 6. 검증 항목
 
 - [ ] 목록 조회만으로 Job이 생성되지 않는다.
-- [ ] 같은 SAVED와 Twin 버전의 중복 요청이 계산을 한 번만 실행한다.
+- [ ] 같은 불변 ScenarioVersion·Twin·Engine 조합의 중복 요청이 계산을 한 번만 실행하고 기존 Job ID를 반환한다.
+- [ ] SAVED 내용을 수정해 ScenarioVersion이 증가하면 기존 결과를 재사용하지 않는다.
 
 
 ---
@@ -555,7 +579,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/vers
 | createdAt | 생성 시각 | String | O | `2026-09-05T11:35:00+09:00` |
 | cardCount | 카드 수 | number | O | 3 |
 | lockedCardCount | 잠긴 카드 수 | number | O | 1 |
-| operatingProfile | 운영 유형. OperatingProfile | String(ENUM) | X | `SAFETY_FIRST` |
+| operatingProfile | 운영 유형. OperatingProfile | String(ENUM) | X | `STABLE` |
 | baseTwinVersion | 기준 Twin 버전 | number | O | 18 |
 | resultId | 해당 버전의 결과 ID | String | X | `res_01JG8` |
 | snapshotId | Snapshot ID | String | X | `snp_01JJ7` |
@@ -619,11 +643,11 @@ GET /stores/{storeId}/scenarios/{scenarioId}/versions
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -800,12 +824,12 @@ GET /stores/{storeId}/scenarios/compare
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | 공통규약 §64 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 

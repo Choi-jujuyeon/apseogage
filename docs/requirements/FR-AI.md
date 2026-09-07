@@ -1,6 +1,6 @@
 # FR-AI — AI Orchestrator·AI CFO
 
-> ID 접두사: `FR-AI` · 요구사항 수: 17 · 기준 버전: v1.5
+> ID 접두사: `FR-AI` · 요구사항 수: 18 · 기준 버전: v1.5
 
 이 문서는 AI Orchestrator·AI CFO 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
@@ -21,17 +21,17 @@
 | [AI-006](../요구사항%20정의서.md#work-ai-006) | AI 요약·설명 장애 Fallback·금융 안전정책 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-019, FR-AI-020 |
 | [AI-008](../요구사항%20정의서.md#work-ai-008) | AI 카드 영향 요약·결과 설명 Orchestration PoC | 최태선 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [AI-009](../요구사항%20정의서.md#work-ai-009) | AI 요약·결과 설명 응답 숫자 검증·Fallback 구현 | 고대영 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
-| [AI-010](../요구사항%20정의서.md#work-ai-010) | 내 가게·계획·외부 상권 근거 기반 AI 질의응답 구현 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020 |
+| [AI-010](../요구사항%20정의서.md#work-ai-010) | 내 가게·계획·외부 상권 근거 기반 AI 질의응답 구현 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | [BE-031](../요구사항%20정의서.md#work-be-031) | 직접 카드 복수 효과·필수값 검증 API 구현 | 최태선 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-AI-007 |
 | [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-AI-007 |
-| [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020 |
+| [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | [FE-011](../요구사항%20정의서.md#work-fe-011) | 직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현 | 박상은 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | FE 담당자 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
-| [FE-024](../요구사항%20정의서.md#work-fe-024) | AI에게 물어보기·출처·근거·한계 화면 구현 | FE 담당자 | High | FR-AI-016, FR-AI-017, FR-AI-018 |
+| [FE-024](../요구사항%20정의서.md#work-fe-024) | AI에게 물어보기·출처·근거·한계 화면 구현 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | [INF-001](../요구사항%20정의서.md#work-inf-001) | 외부 금융·POS·정산 연동 범위 및 접근성 검증 | 김민서 | High | FR-AI-017 |
 | [QA-006](../요구사항%20정의서.md#work-qa-006) | 권한·민감정보·외부 장애·성능 통합 검증 | 최주연 | High | FR-AI-019 |
-| [QA-007](../요구사항%20정의서.md#work-qa-007) | AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가 | 고대영 | High | FR-AI-018, FR-AI-020 |
+| [QA-007](../요구사항%20정의서.md#work-qa-007) | AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 
 </details>
 <!-- GENERATED_RELATED_WORK_ITEMS_END -->
@@ -55,3 +55,4 @@
 | FR-AI-018 | AI 질의응답은 사용한 데이터 출처·근거 수치·해석 한계와 후속 질문을 함께 제공해야 한다. | 사용자는 각 근거가 내 가게 데이터·저장 계획·외부 상권 데이터 중 어디에서 왔는지 구분할 수 있다. | High |
 | FR-AI-019 | AI에는 원문 계좌번호·인증정보·불필요한 개인정보를 전달하지 않아야 한다. | Tool은 마스킹·집계·최소 필드만 반환하고 요청·응답 로그에서 민감정보가 노출되지 않는다. | Highest |
 | FR-AI-020 | AI 질의응답은 기본적으로 조회·설명 전용이어야 하며 거래·계정·활성 시나리오를 직접 변경하지 않아야 한다. | 변경이 필요한 경우 사용자를 해당 화면으로 안내하고 명시적 확인 전 상태 변경 API를 호출하지 않는다. | Highest |
+| FR-AI-021 | 사용자는 현재 사업장의 보존 중인 AI 대화 목록을 조회하고 이전 대화를 다시 열거나 새 대화를 시작할 수 있어야 한다. | `새 대화`는 기존 대화를 삭제하지 않고 새 `conversationId`를 만든다. 대화는 마지막 활동 후 MVP 기본 90일 동안 보존하되 배포 설정으로 조정할 수 있고 응답에 `expiresAt`을 제공한다. 만료된 대화는 복원하지 않고 새 대화 시작을 안내하며 서버 삭제 API는 MVP에서 제공하지 않는다. | High |

@@ -10,7 +10,7 @@
 아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
 
 <details>
-<summary>관련 구현 업무 20건 보기</summary>
+<summary>관련 구현 업무 22건 보기</summary>
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
@@ -23,6 +23,7 @@
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | NFR-035 |
 | [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | FE 담당자 | Highest | NFR-035 |
 | [FE-018](../요구사항%20정의서.md#work-fe-018) | 반응형·접근성·맥락형 이동·로딩/빈/오류 UX 마감 | 박재명 | High | NFR-033 |
+| [FE-024](../요구사항%20정의서.md#work-fe-024) | AI에게 물어보기·출처·근거·한계 화면 구현 | 고대영 | High | NFR-034 |
 | [INF-002](../요구사항%20정의서.md#work-inf-002) | 개발·시연 환경, DB·파일 저장소·시크릿 구성 | 박재명 | Highest | NFR-008, NFR-020, NFR-027, NFR-028, NFR-029, NFR-032 |
 | [INF-005](../요구사항%20정의서.md#work-inf-005) | 조회·Simulation·Import 성능·부하 검증 | 박재명 | Medium | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 | [INF-006](../요구사항%20정의서.md#work-inf-006) | 외부 실패 격리·재시도·관측성·복구 운영 구성 | 박재명 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
@@ -33,6 +34,7 @@
 | [QA-001](../요구사항%20정의서.md#work-qa-001) | v1.5 실행 월·결과 리포트·히스토리·재평가 정책 확정 | 박재명 | Highest | NFR-035 |
 | [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032, NFR-033, NFR-035 |
 | [QA-006](../요구사항%20정의서.md#work-qa-006) | 권한·민감정보·외부 장애·성능 통합 검증 | 최주연 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032, NFR-034 |
+| [QA-007](../요구사항%20정의서.md#work-qa-007) | AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가 | 고대영 | High | NFR-034 |
 | [QA-011](../요구사항%20정의서.md#work-qa-011) | 3종 인증·CI 계정 연결·Token 보안 통합 검증 | 최주연 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 
 </details>

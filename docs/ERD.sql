@@ -1,922 +1,2244 @@
-﻿CREATE TABLE `AI_STRUCTURING_SESSION` (
-	`ai_structuring_session_id`	BIGINT	NOT NULL,
-	`request_id`	VARCHAR(100)	NULL	COMMENT 'FR-AI-015 / NFR-024 requestId',
-	`raw_utterance`	VARCHAR(1000)	NOT NULL	COMMENT '사용자 자연어 원문. 예 '10월에 직원 한 명 뽑고 머신도 올해 사고 싶어'',
-	`status`	VARCHAR(30)	NOT NULL	COMMENT 'STRUCTURING / NEEDS_CLARIFICATION / AWAITING_APPROVAL / APPROVED / CANCELLED / FAILED',
-	`current_stage`	VARCHAR(30)	NULL	COMMENT 'FR-AI-015 STRUCTURE / VALIDATE / TOOL_CALL / VERIFY / EXPLAIN',
-	`missing_fields`	JSONB	NULL	COMMENT 'FR-SCN-004 필수값 누락 목록. 임의 생성하지 않는다',
-	`clarification`	JSONB	NULL	COMMENT 'FR-AI-002 확인 질문과 사용자 응답. 이미 확인된 값은 다시 묻지 않는다',
-	`structured_output`	JSONB	NULL	COMMENT 'FR-AI-001 승인된 Schema 를 만족하는 Decision Card / Search Policy',
-	`schema_retry_count`	INT	NOT NULL	COMMENT 'FR-AI-016 최대 2회',
-	`approved_at`	TIMESTAMP	NULL	COMMENT 'FR-AI-003 승인 전 Tool 실행 금지',
-	`error_code`	VARCHAR(100)	NULL,
-	`error_message`	VARCHAR(500)	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NOT NULL,
-	`scenario_version_id`	BIGINT	NULL,
-	`store_id`	BIGINT	NULL	COMMENT '어느 매장 기준으로 구조화했는지'
-);
-
-CREATE TABLE `SIMULATION_TIMELINE` (
-	`simulation_timeline_id`	BIGINT	NOT NULL,
-	`simulation_run_id`	BIGINT	NOT NULL,
-	`granularity`	VARCHAR(20)	NOT NULL	COMMENT 'DAY / MONTH - FR-SIM-003 30일 일 단위, 이후 12개월 월 단위',
-	`period_start`	TIMESTAMP	NOT NULL,
-	`period_end`	TIMESTAMP	NOT NULL,
-	`opening_balance`	BIGINT	NOT NULL,
-	`cash_in`	BIGINT	NOT NULL,
-	`cash_out`	BIGINT	NOT NULL,
-	`closing_balance`	BIGINT	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `RECURRING_PATTERN_EVENT` (
-	`recurring_pattern_event_id`	BIGINT	NOT NULL,
-	`cash_flow_event_id`	BIGINT	NOT NULL,
-	`recurring_pattern_id`	BIGINT	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `FINANCIAL_ACCOUNT` (
-	`financial_account_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NOT NULL,
-	`external_account_id`	VARCHAR(255)	NULL,
-	`bank_code`	VARCHAR(50)	NULL,
-	`bank_name`	VARCHAR(100)	NULL,
-	`account_number_masked`	VARCHAR(100)	NULL	COMMENT 'NFR-006 계좌번호는 마스킹해 저장·표시',
-	`account_type`	VARCHAR(30)	NULL	COMMENT 'CHECKING / SAVINGS / SETTLEMENT',
-	`current_balance`	BIGINT	NOT NULL,
-	`is_primary`	BOOLEAN	NOT NULL,
-	`last_synced_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`account_alias`	VARCHAR(100)	NULL	COMMENT '프로토타입 '사업자금 입출금 및 정산 계좌' 사용자 별칭',
-	`store_id`	BIGINT	NULL	COMMENT '매장 전용 계좌면 store_id, 사업자 공용 계좌면 NULL'
-);
-
-CREATE TABLE `SOCIAL_ACCOUNT` (
-	`social_account_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NOT NULL,
-	`provider`	VARCHAR(20)	NOT NULL	COMMENT 'KAKAO / TOSS',
-	`provider_user_id`	VARCHAR(255)	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`last_login_at`	TIMESTAMP	NULL,
-	`linked_by`	VARCHAR(20)	NOT NULL	COMMENT 'SIGNUP / CI_MERGE - CI 일치로 기존 계정에 통합된 소셜계정인지 추적'
-);
-
-CREATE TABLE `LOAN_ACCOUNT` (
-	`loan_account_id`	BIGINT	NOT NULL,
-	`external_loan_id`	VARCHAR(255)	NULL	COMMENT 'UNIQUE(data_source_id, external_loan_id)',
-	`product_name`	VARCHAR(100)	NULL,
-	`outstanding_balance`	BIGINT	NOT NULL	COMMENT 'FR-DATA-004 대출잔액',
-	`interest_rate`	DECIMAL(10,6)	NULL,
-	`rate_type`	VARCHAR(20)	NULL	COMMENT 'FIXED / VARIABLE',
-	`repayment_amount`	BIGINT	NULL	COMMENT 'FR-DATA-004 월 원리금',
-	`repayment_day`	INT	NULL,
-	`next_repayment_at`	TIMESTAMP	NULL	COMMENT 'FR-DATA-004 상환일',
-	`repayment_type`	VARCHAR(30)	NULL	COMMENT 'EQUAL_PRINCIPAL_INTEREST / EQUAL_PRINCIPAL / INTEREST_ONLY / UNKNOWN',
-	`remaining_months`	INT	NULL,
-	`prepayment_fee_rate`	DECIMAL(10,6)	NULL	COMMENT '기획서 §34 조기상환 - 정보 부족 시 재계산하지 않는다',
-	`maturity_at`	TIMESTAMP	NULL,
-	`last_synced_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NOT NULL,
-	`store_id`	BIGINT	NULL	COMMENT '대출은 보통 사업자 단위이므로 NULL 허용'
-);
-
-CREATE TABLE `SETTLEMENT_MATCH` (
-	`settlement_match_id`	BIGINT	NOT NULL,
-	`settlement_expectation_id`	BIGINT	NOT NULL,
-	`actual_cash_flow_event_id`	BIGINT	NOT NULL,
-	`matched_amount`	BIGINT	NOT NULL,
-	`confidence`	DECIMAL(5,4)	NULL,
-	`match_method`	VARCHAR(20)	NOT NULL	COMMENT 'AUTO / MANUAL - FR-REC-008 사용자 수동 연결',
-	`match_status`	VARCHAR(20)	NOT NULL	COMMENT 'MATCHED / PARTIAL / UNMATCHED / DELAYED / AMOUNT_MISMATCH - FR-REC-005 자동 일치 처리 금지',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL
-);
-
-CREATE TABLE `IMPORT_FILE` (
-	`import_file_id`	BIGINT	NOT NULL,
-	`file_type`	VARCHAR(50)	NOT NULL	COMMENT 'CARD_SETTLEMENT / DELIVERY_SETTLEMENT / POS_SALES',
-	`original_file_name`	VARCHAR(255)	NOT NULL,
-	`storage_location`	VARCHAR(500)	NOT NULL	COMMENT 'S3 Private Import Bucket key',
-	`file_hash`	VARCHAR(255)	NOT NULL	COMMENT 'UNIQUE(business_id, data_source_id, file_hash) - FR-DATA-011 동일 파일 재업로드 차단',
-	`total_row_count`	INT	NOT NULL,
-	`valid_row_count`	INT	NOT NULL	COMMENT 'FR-DATA-010 정상 행 수',
-	`invalid_row_count`	INT	NOT NULL	COMMENT 'FR-DATA-010 오류 행 수',
-	`validation_errors`	JSONB	NULL	COMMENT 'FR-DATA-010 오류 행과 오류 이유',
-	`status`	VARCHAR(30)	NOT NULL	COMMENT 'QUEUED / VALIDATING / VALIDATED / IMPORTING / SUCCEEDED / FAILED / REJECTED_DUPLICATE',
-	`uploaded_at`	TIMESTAMP	NOT NULL,
-	`completed_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NOT NULL,
-	`sync_job_id`	BIGINT	NULL,
-	`uploaded_by_user_id`	BIGINT	NULL,
-	`store_id`	BIGINT	NULL	COMMENT '사업자 공용이면 NULL. 기획서 §77 매장 단위 귀속 - business_id 는 권한 경계, store_id 는 분석 단위'
-);
-
-CREATE TABLE `CLASSIFICATION_RULE` (
-	`classification_rule_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`created_by_user_id`	BIGINT	NOT NULL,
-	`rule_type`	VARCHAR(30)	NOT NULL	COMMENT 'MERCHANT / DESCRIPTION / AMOUNT_RANGE',
-	`merchant_name_normalized`	VARCHAR(255)	NULL,
-	`direction`	VARCHAR(10)	NULL,
-	`category`	VARCHAR(50)	NOT NULL,
-	`rule_status`	VARCHAR(20)	NOT NULL	COMMENT 'ACTIVE / REVERTED / ARCHIVED - FR-NORM-010 되돌리기. 변경 이력은 AUDIT_LOG',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `PROCESSED_EVENT` (
-	`event_id`	VARCHAR(100)	NOT NULL,
-	`processor`	VARCHAR(100)	NOT NULL,
-	`processor_version`	VARCHAR(20)	NOT NULL	COMMENT 'PK. 기획서 §47~50 Replay - 같은 event 라도 processor version 이 다르면 재처리 가능',
-	`consumer_service`	VARCHAR(50)	NOT NULL,
-	`event_type`	VARCHAR(100)	NOT NULL,
-	`processed_at`	TIMESTAMP	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`processing_mode`	VARCHAR(20)	NOT NULL	COMMENT 'LIVE / REPLAY'
-);
-
-CREATE TABLE `BUSINESS_MEMBER` (
-	`business_member_id`	BIGINT	NOT NULL,
-	`role`	VARCHAR(20)	NOT NULL	COMMENT 'OWNER / MANAGER / MEMBER - 기획서 §61① businessId 의 Owner/Member 검증',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'ACTIVE / REVOKED',
-	`granted_at`	TIMESTAMP	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NOT NULL
-);
-
-CREATE TABLE `SCENARIO` (
-	`scenario_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`created_by_user_id`	BIGINT	NOT NULL,
-	`name`	VARCHAR(100)	NOT NULL,
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'DRAFT / SAVED / ACTIVE / ARCHIVED - FR-RES-005. BR-017 사업장당 ACTIVE 최대 1개',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`store_id`	BIGINT	NOT NULL	COMMENT '기획서 §77 Store 1:N Scenario. 매장당 ACTIVE 1개(BR-017 재해석)'
-);
-
-CREATE TABLE `USER_IDENTITY` (
-	`identity_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NOT NULL,
-	`identity_type`	VARCHAR(20)	NOT NULL	COMMENT 'CI / DI',
-	`identity_hash`	VARCHAR(255)	NOT NULL	COMMENT 'UNIQUE(identity_type, identity_hash) 가 계정 통합 키. 원문은 저장하지 않는다 (NFR-008)',
-	`verified_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`verification_provider`	VARCHAR(30)	NULL	COMMENT 'PORTONE',
-	`verification_request_id`	VARCHAR(255)	NULL	COMMENT '본인인증 요청 추적 ID'
-);
-
-CREATE TABLE `AUDIT_LOG` (
-	`audit_log_id`	BIGINT	NOT NULL,
-	`request_id`	VARCHAR(100)	NULL	COMMENT 'NFR-024 requestId 로그 연결',
-	`action`	VARCHAR(100)	NOT NULL	COMMENT 'TRANSACTION_EXCLUDED / CLASSIFICATION_CORRECTED / RULE_CHANGED / PATTERN_CONFIRMED / SCENARIO_CHANGED / ACCOUNT_MERGED',
-	`target_type`	VARCHAR(50)	NOT NULL	COMMENT '다형 참조이므로 물리 FK 없음',
-	`target_id`	VARCHAR(100)	NOT NULL,
-	`before_data`	JSONB	NULL,
-	`after_data`	JSONB	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NULL
-);
-
-CREATE TABLE `SYNC_JOB` (
-	`sync_job_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NOT NULL,
-	`job_type`	VARCHAR(30)	NOT NULL	COMMENT 'INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT - 기획서 §19 Spring Batch Job',
-	`trigger_type`	VARCHAR(30)	NOT NULL	COMMENT 'USER / SYSTEM / SCHEDULE',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED - FR-JOB-002',
-	`progress_percent`	INT	NOT NULL,
-	`range_start_at`	TIMESTAMP	NULL	COMMENT '기획서 §17 Watermark + Overlap Window. 마지막 성공 시각보다 앞으로 당겨 조회한다',
-	`range_end_at`	TIMESTAMP	NULL,
-	`processed_count`	BIGINT	NOT NULL,
-	`created_count`	BIGINT	NOT NULL,
-	`duplicate_count`	BIGINT	NOT NULL	COMMENT 'NFR-003 Overlap 구간의 중복은 멱등 적재로 제거된다',
-	`failed_count`	BIGINT	NOT NULL,
-	`request_id`	VARCHAR(100)	NULL,
-	`idempotency_key`	VARCHAR(255)	NULL,
-	`retry_count`	INT	NOT NULL,
-	`max_retries`	INT	NOT NULL,
-	`error_code`	VARCHAR(100)	NULL,
-	`error_message`	VARCHAR(500)	NULL,
-	`requested_at`	TIMESTAMP	NOT NULL,
-	`started_at`	TIMESTAMP	NULL,
-	`completed_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`store_id`	BIGINT	NULL	COMMENT '사업자 공용이면 NULL. 기획서 §77 매장 단위 귀속 - business_id 는 권한 경계, store_id 는 분석 단위'
-);
-
-CREATE TABLE `FINANCIAL_TWIN` (
-	`financial_twin_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`store_id`	BIGINT	NOT NULL	COMMENT '기획서 §77 Store 1:1 Financial Twin. UNIQUE(store_id)'
-);
-
-CREATE TABLE `BACKTEST_RUN` (
-	`backtest_run_id`	BIGINT	NOT NULL,
-	`simulation_run_id`	BIGINT	NOT NULL,
-	`train_start_at`	TIMESTAMP	NOT NULL	COMMENT 'FR-BT-004 앞 9개월 학습 구간',
-	`train_end_at`	TIMESTAMP	NOT NULL,
-	`validation_start_at`	TIMESTAMP	NOT NULL	COMMENT 'FR-BT-004 뒤 3개월 검증 구간',
-	`validation_end_at`	TIMESTAMP	NOT NULL,
-	`sales_mae`	DECIMAL(20,4)	NULL,
-	`sales_wape`	DECIMAL(10,6)	NULL,
-	`expense_mae`	DECIMAL(20,4)	NULL,
-	`expense_wape`	DECIMAL(10,6)	NULL,
-	`net_cash_flow_mae`	DECIMAL(20,4)	NULL,
-	`net_cash_flow_wape`	DECIMAL(10,6)	NULL,
-	`balance_mae`	DECIMAL(20,4)	NULL,
-	`data_version`	VARCHAR(100)	NOT NULL	COMMENT 'FR-BT-001 골든 데이터셋은 Repository Fixture 로 버전 관리하고 여기서 참조만 한다',
-	`feature_version`	VARCHAR(100)	NULL,
-	`model_version`	VARCHAR(100)	NULL,
-	`assumption_version`	VARCHAR(100)	NULL,
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'QUEUED / RUNNING / SUCCEEDED / FAILED',
-	`error_message`	VARCHAR(500)	NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `SCENARIO_ACTION` (
-	`scenario_action_id`	BIGINT	NOT NULL,
-	`scenario_version_id`	BIGINT	NOT NULL,
-	`action_type`	VARCHAR(50)	NOT NULL	COMMENT 'EMPLOYEE_HIRING / EQUIPMENT_PURCHASE / INTERIOR / ADVERTISING / OPERATING_HOURS / LOAN_DRAWDOWN / LOAN_PREPAYMENT / PRICE_CHANGE / COST_STRUCTURE_CHANGE / SALES_DROP / MATERIAL_COST_RISE / SETTLEMENT_DELAY / EMERGENCY_EXPENSE / TEMPORARY_CLOSURE - FR-SCN-011 / FR-SCN-012 프리셋',
-	`effect_type`	VARCHAR(50)	NOT NULL	COMMENT 'ONE_TIME / RECURRING / SALES_RATE / COST_RATE / SHIFT_TIMING / SUSPEND_OPERATION - FR-SCN-010 모든 프리셋은 공통 효과로 변환된다',
-	`amount`	BIGINT	NULL,
-	`rate`	DECIMAL(10,6)	NULL,
-	`start_at`	TIMESTAMP	NULL,
-	`end_at`	TIMESTAMP	NULL,
-	`recurrence`	VARCHAR(30)	NULL	COMMENT 'NONE / WEEKLY / MONTHLY',
-	`payment_terms`	VARCHAR(50)	NULL,
-	`action_config`	JSONB	NULL	COMMENT '카드별 특수 입력값. 예 EMPLOYEE_HIRING headCount / EQUIPMENT_PURCHASE installmentMonths',
-	`source`	VARCHAR(30)	NOT NULL	COMMENT 'USER_INPUT / FINANCIAL_DATA / POLICY / AI_INTERPRETED - 기획서 §33. AI 가 출처 없는 금융 숫자를 만들지 못하게 한다',
-	`user_confirmed`	BOOLEAN	NOT NULL,
-	`locked`	BOOLEAN	NOT NULL	COMMENT 'BR-010 Hard Constraint. 잠근 조건은 탐색·재탐색에서 변경하지 않는다',
-	`enabled`	BOOLEAN	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `FINANCIAL_TWIN_VERSION` (
-	`twin_version_id`	BIGINT	NOT NULL,
-	`financial_twin_id`	BIGINT	NOT NULL,
-	`version_no`	BIGINT	NOT NULL,
-	`as_of_at`	TIMESTAMP	NOT NULL,
-	`data_start_at`	TIMESTAMP	NULL,
-	`data_end_at`	TIMESTAMP	NULL,
-	`current_cash_balance`	BIGINT	NOT NULL,
-	`confidence_level`	VARCHAR(20)	NULL	COMMENT 'HIGH / MEDIUM / LOW - FR-TWIN-008 3개월 미만 자료에서 확정 표현 금지',
-	`data_coverage_days`	INT	NULL,
-	`generation_reason`	VARCHAR(30)	NOT NULL	COMMENT 'INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / USER_CORRECTION / ASSUMPTION_CHANGE - 기획서 §17 Twin Version 은 Sync Cycle 단위로 만든다',
-	`source_synced_at`	TIMESTAMP	NULL,
-	`snapshot_hash`	VARCHAR(255)	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`unclassified_transaction_count`	INT	NOT NULL	COMMENT '기획서 §61③',
-	`unmatched_settlement_count`	INT	NOT NULL	COMMENT '기획서 §61③',
-	`material_change_triggers`	JSONB	NULL	COMMENT '기획서 §72 판정 근거. balanceImpactRate / monthlyOutflowImpactRate / strong·weak trigger 목록. 'AI가 판단하지 않고 설명 가능한 Rule로 판정'',
-	`material_change_detector_version`	VARCHAR(20)	NULL	COMMENT '기획서 §72 Rule 은 초기값이며 조정된다 - 판정 재현용'
-);
-
-CREATE TABLE `BUSINESS` (
-	`business_id`	BIGINT	NOT NULL,
-	`owner_user_id`	BIGINT	NOT NULL,
-	`name`	VARCHAR(100)	NOT NULL,
-	`business_type`	VARCHAR(50)	NOT NULL	COMMENT 'CAFE / RESTAURANT / ETC - FR-AUTH-004 업종',
-	`minimum_reserve_balance`	BIGINT	NOT NULL	COMMENT 'FR-AUTH-006 최소 유지 희망 잔액. BR-007 안전마진 = 최저 예상 잔액 - 이 값',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'ACTIVE / ARCHIVED',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_registration_number`	VARCHAR(20)	NULL	COMMENT '사업자등록번호. 우리 서비스가 검증한 값만 넣는다. 테스트 가맹점 단계에서는 NULL. Provider 가 준 값은 DATA_SOURCE.external_business_number 에 따로 보관한다',
-	`is_primary`	BOOLEAN	NOT NULL	COMMENT '대표 사업자. UNIQUE(owner_user_id) WHERE is_primary. 대표 '매장' 은 STORE.is_primary 로 별도 관리한다',
-	`verification_status`	VARCHAR(20)	NOT NULL	COMMENT 'UNVERIFIED / VERIFIED - 토스 테스트 가맹점 단계에서는 실제 사업자번호가 없어도 가맹점을 만들 수 있으므로, 토스가 준 테스트 사업자번호를 검증된 값으로 취급하지 않는다'
-);
-
-CREATE TABLE `ALERT` (
-	`alert_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`scenario_id`	BIGINT	NULL,
-	`alert_type`	VARCHAR(50)	NOT NULL	COMMENT 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_NEW_CASH_GAP / UNKNOWN_TRANSACTION - 기획서 §51 알림 후보 + §74',
-	`severity`	VARCHAR(20)	NOT NULL	COMMENT 'INFO / WARNING / CRITICAL - 요구사항 §9.1',
-	`title`	VARCHAR(200)	NOT NULL,
-	`message`	VARCHAR(1000)	NOT NULL,
-	`source_event_id`	VARCHAR(100)	NULL	COMMENT 'OUTBOX_EVENT.event_id 를 trace id 로만 사용. 물리 FK 없음',
-	`is_read`	BOOLEAN	NOT NULL,
-	`read_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`previous_value`	JSONB	NULL	COMMENT 'FR-ALERT-002 변화 전 값',
-	`current_value`	JSONB	NULL	COMMENT 'FR-ALERT-002 변화 후 값',
-	`dedup_key`	VARCHAR(255)	NOT NULL	COMMENT 'UNIQUE(business_id, dedup_key) - FR-ALERT-005 / BR-019 중복 알림 억제. 예 business:10:twin:18:SALES_DROP',
-	`target_type`	VARCHAR(50)	NULL	COMMENT 'FR-ALERT-006 연결 대상 종류. 다형 참조이므로 물리 FK 없음',
-	`target_id`	VARCHAR(100)	NULL	COMMENT 'FR-ALERT-006 연결 대상 ID',
-	`anomaly_detection_id`	BIGINT	NULL,
-	`ai_explanation`	VARCHAR(1000)	NULL	COMMENT '프로토타입 'AI 도우미의 설명'. 숫자 판정(ANOMALY_DETECTION)과 분리해 보관',
-	`store_id`	BIGINT	NULL	COMMENT '기획서 §77 Store - Anomaly / Notification'
-);
-
-CREATE TABLE `SOURCE_RECORD` (
-	`source_record_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`external_record_id`	VARCHAR(255)	NULL,
-	`source_fingerprint`	VARCHAR(255)	NULL	COMMENT '기획서 §20 외부 API 가 안정적인 거래 ID 를 주지 않을 때의 보조 멱등키 Hash',
-	`record_type`	VARCHAR(50)	NOT NULL	COMMENT 'BANK_TRANSACTION / POS_SALE / CARD_SETTLEMENT / DELIVERY_SETTLEMENT / LOAN / USER_INPUT',
-	`occurred_at`	TIMESTAMP	NULL,
-	`received_at`	TIMESTAMP	NOT NULL,
-	`payload_location`	VARCHAR(500)	NULL,
-	`payload_hash`	VARCHAR(255)	NULL,
-	`record_status`	VARCHAR(30)	NOT NULL	COMMENT 'RECEIVED / NORMALIZED / DUPLICATE / UPDATED / CANCELED / REVERSED / AMOUNT_MISMATCH / FAILED - 기획서 §18 Reconciliation 판정. 임의 삭제하지 않고 보정 이력을 보존한다',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`financial_account_id`	BIGINT	NULL,
-	`import_file_id`	BIGINT	NULL,
-	`store_id`	BIGINT	NULL	COMMENT '원본이 특정 매장으로 확정되지 않을 수 있어 NULL 허용'
-);
-
-CREATE TABLE `BACKTEST_TIMELINE` (
-	`backtest_timeline_id`	BIGINT	NOT NULL,
-	`backtest_run_id`	BIGINT	NOT NULL,
-	`period_start`	TIMESTAMP	NOT NULL,
-	`period_end`	TIMESTAMP	NOT NULL,
-	`predicted_sales`	BIGINT	NOT NULL,
-	`actual_sales`	BIGINT	NOT NULL,
-	`predicted_expense`	BIGINT	NOT NULL,
-	`actual_expense`	BIGINT	NOT NULL,
-	`predicted_net_cash_flow`	BIGINT	NOT NULL,
-	`actual_net_cash_flow`	BIGINT	NOT NULL,
-	`predicted_closing_balance`	BIGINT	NOT NULL,
-	`actual_closing_balance`	BIGINT	NOT NULL,
-	`balance_difference`	BIGINT	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `ALERT_IMPACT` (
-	`alert_impact_id`	BIGINT	NOT NULL,
-	`impact_type`	VARCHAR(30)	NOT NULL	COMMENT 'NEW_CASH_GAP / SAFETY_MARGIN_DROP / RESERVE_BREACH / VERDICT_CHANGED',
-	`previous_verdict`	VARCHAR(20)	NULL	COMMENT 'SAFE / WARNING / RISK',
-	`current_verdict`	VARCHAR(20)	NULL	COMMENT '기획서 §74 SAFE -> WARNING / RISK',
-	`previous_value`	BIGINT	NULL	COMMENT '예 기존 안전마진 +500만원',
-	`current_value`	BIGINT	NULL	COMMENT '예 새 안전마진 -300만원',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`alert_id`	BIGINT	NOT NULL,
-	`scenario_id`	BIGINT	NULL,
-	`simulation_run_id`	BIGINT	NULL
-);
-
-CREATE TABLE `APP_USER` (
-	`user_id`	BIGINT	NOT NULL,
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'ACTIVE / SUSPENDED / WITHDRAWN',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`display_name`	VARCHAR(100)	NULL	COMMENT '프로토타입 마이페이지 계정 정보',
-	`email`	VARCHAR(255)	NULL	COMMENT '소셜 제공자 또는 로컬 가입 이메일. 화면·로그 노출 시 마스킹 (NFR-006)'
-);
-
-CREATE TABLE `SETTLEMENT_EXPECTATION` (
-	`settlement_expectation_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`source_record_id`	BIGINT	NULL,
-	`cash_flow_event_id`	BIGINT	NOT NULL,
-	`payment_channel`	VARCHAR(50)	NOT NULL	COMMENT 'CARD / DELIVERY / EASY_PAY',
-	`sales_date`	DATE	NULL,
-	`sales_period_start`	DATE	NULL,
-	`sales_period_end`	DATE	NULL,
-	`gross_amount`	BIGINT	NOT NULL,
-	`deduction_amount`	BIGINT	NOT NULL,
-	`expected_net_amount`	BIGINT	NOT NULL,
-	`expected_settlement_at`	TIMESTAMP	NOT NULL,
-	`settlement_status`	VARCHAR(30)	NOT NULL	COMMENT 'PENDING / MATCHED / PARTIAL / UNMATCHED / DELAYED / AMOUNT_MISMATCH - 기획서 §15',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`store_id`	BIGINT	NULL	COMMENT '정산은 매장·채널 단위'
-);
-
-CREATE TABLE `LOCAL_CREDENTIAL` (
-	`local_credential_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NOT NULL,
-	`login_id`	VARCHAR(100)	NOT NULL,
-	`password_hash`	VARCHAR(255)	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`last_login_at`	TIMESTAMP	NULL
-);
-
-CREATE TABLE `FINANCIAL_TWIN_CASH_FLOW` (
-	`twin_cash_flow_id`	BIGINT	NOT NULL,
-	`twin_version_id`	BIGINT	NOT NULL,
-	`source_cash_flow_event_id`	BIGINT	NOT NULL,
-	`event_type`	VARCHAR(50)	NOT NULL,
-	`direction`	VARCHAR(10)	NOT NULL,
-	`amount`	BIGINT	NOT NULL,
-	`flow_status`	VARCHAR(20)	NOT NULL,
-	`category`	VARCHAR(50)	NULL,
-	`occurred_at`	TIMESTAMP	NULL,
-	`expected_at`	TIMESTAMP	NULL,
-	`affects_cash_balance`	BOOLEAN	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `CASH_FLOW_EVENT` (
-	`cash_flow_event_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`source_record_id`	BIGINT	NULL,
-	`event_type`	VARCHAR(50)	NOT NULL	COMMENT 'BANK_TRANSACTION / POS_SALE / SETTLEMENT / PAYROLL / RENT / UTILITY / MATERIAL / LOAN_REPAYMENT / TAX / EQUIPMENT / INTERNAL_TRANSFER / OWNER_INJECTION / OWNER_WITHDRAWAL / USER_PLANNED',
-	`direction`	VARCHAR(10)	NOT NULL	COMMENT 'IN / OUT',
-	`amount`	BIGINT	NOT NULL	COMMENT 'NFR/FR-NORM-003 원 단위 정수',
-	`flow_status`	VARCHAR(20)	NOT NULL	COMMENT 'OBSERVED / EXPECTED / PLANNED / SCENARIO - FR-NORM-002. 화면·API·DB 가 같은 값을 쓴다',
-	`occurred_at`	TIMESTAMP	NULL,
-	`expected_at`	TIMESTAMP	NULL,
-	`category`	VARCHAR(50)	NULL	COMMENT '기획서 §21 MVP 대분류: SALES / MATERIAL_COST / PAYROLL / FIXED_OPEX / VARIABLE_OPEX / FACILITY / FINANCE_COST / TAX_ETC / INTERNAL_TRANSFER / OWNER_INJECTION / OWNER_WITHDRAWAL / UNKNOWN',
-	`description`	VARCHAR(255)	NULL,
-	`source_type`	VARCHAR(50)	NOT NULL	COMMENT 'BANK / POS / SETTLEMENT_FILE / LOAN / USER / SCENARIO',
-	`affects_cash_balance`	BOOLEAN	NOT NULL	COMMENT 'BR-001 POS 매출은 매출 발생 정보이며 계좌 현금 유입이 아니다. BR-003 실제 입금이 잔액 기준',
-	`is_excluded`	BOOLEAN	NOT NULL	COMMENT 'FR-DATA-013 개인·분석 제외 거래. 감사 이력은 AUDIT_LOG 에 남는다',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`counterparty_name`	VARCHAR(255)	NULL	COMMENT '상대방 원본 표기',
-	`counterparty_name_normalized`	VARCHAR(255)	NULL	COMMENT 'CLASSIFICATION_RULE.merchant_name_normalized 와 매칭되는 정규화 상대방',
-	`classification_source`	VARCHAR(20)	NOT NULL	COMMENT 'USER / RULE / AI / UNCLASSIFIED - BR-004 사용자 확정 우선',
-	`classification_confidence`	DECIMAL(5,4)	NULL	COMMENT 'AI 분류 신뢰도',
-	`user_confirmed`	BOOLEAN	NOT NULL	COMMENT 'FR-NORM-008 사용자 확정 여부',
-	`recurrence_rule`	JSONB	NULL	COMMENT 'FR-DATA-012 사용자 등록 예정 수입/지출의 반복 규칙',
-	`event_metadata`	JSONB	NULL	COMMENT 'FR-DATA-006 POS 결제수단/취소/환불/주문수 등 원본 부가정보',
-	`review_status`	VARCHAR(20)	NOT NULL	COMMENT 'NONE / NEEDS_REVIEW / REVIEWED - 기획서 §71 reviewStatus. FR-NORM-009 미분류 보존',
-	`store_id`	BIGINT	NULL	COMMENT '매장 귀속 현금흐름은 store_id. 대출 원리금·세금처럼 사업자 공용 항목은 NULL'
-);
-
-CREATE TABLE `NOTIFICATION_PREFERENCE` (
-	`notification_preference_id`	BIGINT	NOT NULL,
-	`user_id`	BIGINT	NOT NULL,
-	`auto_reevaluation_enabled`	BOOLEAN	NOT NULL	COMMENT 'FR-ALERT-007 철회 후 새 알림을 생성하지 않는다',
-	`in_app_notification_enabled`	BOOLEAN	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `FINANCIAL_TWIN_ASSUMPTION` (
-	`twin_assumption_id`	BIGINT	NOT NULL,
-	`twin_version_id`	BIGINT	NOT NULL,
-	`assumption_type`	VARCHAR(50)	NOT NULL	COMMENT 'SALES_GROWTH / MATERIAL_COST_RATE / SETTLEMENT_LAG / SEASONALITY / MIN_RESERVE / STRESS',
-	`value_type`	VARCHAR(20)	NOT NULL	COMMENT 'AMOUNT / RATE / TEXT',
-	`amount_value`	BIGINT	NULL,
-	`rate_value`	DECIMAL(10,6)	NULL,
-	`text_value`	VARCHAR(255)	NULL,
-	`effective_from`	TIMESTAMP	NULL,
-	`effective_to`	TIMESTAMP	NULL,
-	`assumption_source`	VARCHAR(30)	NOT NULL	COMMENT 'SYSTEM_DEFAULT / USER_APPROVED / USER_INPUT - BR-009 불확실한 매출 효과는 사용자 입력·승인 가정',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`created_by_user_id`	BIGINT	NULL
-);
-
-CREATE TABLE `SIMULATION_RUN` (
-	`simulation_run_id`	BIGINT	NOT NULL,
-	`twin_version_id`	BIGINT	NOT NULL	COMMENT 'BR-020 장기 Job 은 시작 시점 Twin 버전으로 완료한다',
-	`simulation_job_id`	BIGINT	NOT NULL,
-	`scenario_version_id`	BIGINT	NULL,
-	`run_type`	VARCHAR(30)	NOT NULL	COMMENT 'BASELINE / SCENARIO / CANDIDATE / REEVALUATION / BACKTEST',
-	`result_type`	VARCHAR(30)	NOT NULL	COMMENT 'PREVIEW / FINAL / REEVALUATED / BACKTEST - 요구사항 §9.1. BR-016 PREVIEW 는 저장·비교·알림 판정에 사용하지 않는다',
-	`engine_version`	VARCHAR(50)	NOT NULL	COMMENT 'FR-SIM-015 계산식 변경 전후를 구분한다',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED',
-	`input_snapshot`	JSONB	NOT NULL	COMMENT 'FR-SIM-001 / NFR-004 입력 Snapshot 을 저장해 재현한다',
-	`started_at`	TIMESTAMP	NULL,
-	`completed_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`forecast_rule_version`	VARCHAR(50)	NULL	COMMENT '기획서 §40 결과 재현성',
-	`candidate_no`	INT	NULL	COMMENT 'Optimization Job 내 후보 번호',
-	`is_representative`	BOOLEAN	NOT NULL	COMMENT 'FR-OPT-008 대표 Rescue Plan (최대 3개)',
-	`tradeoff_type`	VARCHAR(30)	NULL	COMMENT 'SAFETY / BALANCED / GROWTH / CUSTOM - 프로토타입 안정형 / 균형형 / 성장형',
-	`rank_no`	INT	NULL	COMMENT 'FR-OPT-007 Preference 기반 순위',
-	`baseline_run_id`	BIGINT	NULL	COMMENT '논리 FK -> SIMULATION_RUN.simulation_run_id (self). FR-RES-002 비교 기준 Baseline Run 고정. ERD Cloud self-relation 은 컬럼명이 오염되므로 물리 관계선 없이 논리 참조로 둔다',
-	`horizon_start_at`	TIMESTAMP	NULL	COMMENT '프로토타입 '시뮬레이션 기간'',
-	`horizon_end_at`	TIMESTAMP	NULL	COMMENT 'FR-SIM-003 30일 + 이후 12개월',
-	`constraint_violations`	JSONB	NULL	COMMENT 'FR-OPT-005 / FR-OPT-006 Hard Constraint 위반 사유. 프로토타입 '가능 / 불가''
-);
-
-CREATE TABLE `FINANCIAL_TWIN_PATTERN` (
-	`twin_pattern_id`	BIGINT	NOT NULL,
-	`twin_version_id`	BIGINT	NOT NULL,
-	`source_recurring_pattern_id`	BIGINT	NOT NULL,
-	`category`	VARCHAR(50)	NULL,
-	`direction`	VARCHAR(10)	NOT NULL,
-	`frequency`	VARCHAR(20)	NOT NULL,
-	`interval_value`	INT	NOT NULL,
-	`average_amount`	BIGINT	NOT NULL,
-	`expected_day`	INT	NULL,
-	`merchant_name_normalized`	VARCHAR(255)	NULL,
-	`pattern_status`	VARCHAR(20)	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `SIMULATION_JOB` (
-	`simulation_job_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`scenario_version_id`	BIGINT	NULL,
-	`requested_by_user_id`	BIGINT	NULL,
-	`job_type`	VARCHAR(30)	NOT NULL	COMMENT 'BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST',
-	`trigger_type`	VARCHAR(30)	NOT NULL	COMMENT 'USER / SYSTEM / SCHEDULE / EVENT',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED - FR-JOB-002',
-	`progress_percent`	INT	NOT NULL,
-	`request_id`	VARCHAR(100)	NULL,
-	`idempotency_key`	VARCHAR(255)	NULL	COMMENT 'FR-JOB-006 동일 키 요청은 중복 실행하지 않는다',
-	`retry_count`	INT	NOT NULL,
-	`max_retries`	INT	NOT NULL,
-	`error_code`	VARCHAR(100)	NULL,
-	`error_message`	VARCHAR(500)	NULL,
-	`requested_at`	TIMESTAMP	NOT NULL,
-	`started_at`	TIMESTAMP	NULL,
-	`completed_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`current_stage`	VARCHAR(50)	NULL	COMMENT 'STRUCTURING / GENERATING_CANDIDATES / SIMULATING / VALIDATING / RANKING / COMPLETED - FR-JOB-004',
-	`generated_candidate_count`	INT	NOT NULL	COMMENT 'FR-OPT-002 생성 후보 수',
-	`evaluated_candidate_count`	INT	NOT NULL	COMMENT 'FR-OPT-002 평가 후보 수',
-	`valid_candidate_count`	INT	NOT NULL	COMMENT 'FR-OPT-005 제약 통과 후보 수',
-	`infeasible_reason`	JSONB	NULL	COMMENT 'FR-OPT-010 충돌 조건과 최소 완화 조건. 프로토타입 후보 카드 '불가' 표시 근거',
-	`store_id`	BIGINT	NOT NULL	COMMENT '기획서 §77 매장 단위 Simulation. SIMULATION_RUN 은 이 Job 을 경유해 매장이 결정된다'
-);
-
-CREATE TABLE `SEARCH_POLICY` (
-	`search_policy_id`	BIGINT	NOT NULL,
-	`scenario_version_id`	BIGINT	NOT NULL,
-	`fixed_conditions`	JSONB	NULL,
-	`searchable_variables`	JSONB	NULL,
-	`preferences`	JSONB	NULL,
-	`excluded_options`	JSONB	NULL,
-	`financial_constraints`	JSONB	NULL,
-	`max_candidates`	INT	NOT NULL	COMMENT 'FR-OPT-002 / 기획서 §39 MAX_SIMULATION_CANDIDATES = 100',
-	`max_retries`	INT	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL
-);
-
-CREATE TABLE `DATA_SOURCE` (
-	`data_source_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`source_type`	VARCHAR(50)	NOT NULL	COMMENT 'BANK_ACCOUNT / POS / CARD_SETTLEMENT / DELIVERY_SETTLEMENT / LOAN / MANUAL',
-	`connection_status`	VARCHAR(20)	NOT NULL	COMMENT 'CONNECTING / CONNECTED / PARTIAL / FAILED / DISCONNECTED - 요구사항 §9.1',
-	`collection_start_at`	TIMESTAMP	NULL,
-	`collection_end_at`	TIMESTAMP	NULL,
-	`last_success_at`	TIMESTAMP	NULL,
-	`last_error_code`	VARCHAR(100)	NULL,
-	`last_error_message`	VARCHAR(500)	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`provider`	VARCHAR(50)	NULL	COMMENT 'TOSS_PLACE / SSAFY_FINANCE / CARD_SETTLEMENT_FILE / DELIVERY_SETTLEMENT_FILE / MOCK',
-	`external_merchant_id`	VARCHAR(255)	NULL	COMMENT 'Toss Place merchantId. 앱이 설치된 매장에서만 해당 앱 키로 API 접근이 가능하고 설치 Webhook 이 이 값을 내려준다. 주문·결제·상품 데이터도 이 값 기준으로 내부 store_id 를 찾는다. UNIQUE(provider, external_merchant_id)',
-	`credential_ref`	VARCHAR(255)	NULL	COMMENT '자격증명 저장소 참조 키만 보관. 토스 Access Key/Secret Key, SSAFY 금융망 API Key 원문은 저장하지 않는다 (NFR-008)',
-	`token_expires_at`	TIMESTAMP	NULL	COMMENT '아키텍처 'External Access Token Cache · 만료형 Token 사용 시'',
-	`is_mock`	BOOLEAN	NOT NULL	COMMENT 'FR-DATA-015 Mock Adapter 여부',
-	`external_merchant_name`	VARCHAR(100)	NULL	COMMENT 'Provider 가 알려준 가맹점명. 토스 Merchant API 의 name / displayName',
-	`external_business_number`	VARCHAR(20)	NULL	COMMENT 'Provider 가 알려준 사업자번호. BUSINESS.business_registration_number(우리가 검증한 값)와 의미가 다르다. 운영 전환 시 두 값을 비교해 매칭 검증한다',
-	`connected_at`	TIMESTAMP	NULL	COMMENT '연결 완료 시각',
-	`disconnected_at`	TIMESTAMP	NULL	COMMENT 'FR-DATA-016 연결 해제 시각',
-	`store_id`	BIGINT	NULL	COMMENT 'POS 연결은 매장 단위. 사업용 계좌 연결은 사업자 공용이면 NULL'
-);
-
-CREATE TABLE `SIMULATION_RESULT` (
-	`simulation_result_id`	BIGINT	NOT NULL,
-	`simulation_run_id`	BIGINT	NOT NULL,
-	`first_cash_gap_at`	TIMESTAMP	NULL	COMMENT 'BR-005 예상 종료 잔액이 0원 미만인 첫 시점',
-	`first_reserve_breach_at`	TIMESTAMP	NULL	COMMENT 'BR-006 최소 유지 잔액 위반은 Cash Gap 과 별도 상태 (FR-RES-014)',
-	`minimum_balance`	BIGINT	NOT NULL	COMMENT 'FR-SIM-007 전체 기간 최소 종료 잔액',
-	`minimum_balance_at`	TIMESTAMP	NULL,
-	`maximum_shortfall`	BIGINT	NOT NULL	COMMENT 'FR-SIM-008 최저 잔액이 음수면 절댓값, 아니면 0',
-	`safety_margin`	BIGINT	NOT NULL	COMMENT 'BR-007 최저 예상 잔액 - 최소 유지 잔액',
-	`cash_gap_recovery_at`	TIMESTAMP	NULL	COMMENT 'FR-SIM-010 0원 이상 회복 시점',
-	`ending_balance`	BIGINT	NOT NULL,
-	`cause_contributions`	JSONB	NULL	COMMENT 'FR-SIM-012 카드·요인별 결과 기여도 (WHY)',
-	`assumption_snapshot`	JSONB	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`reserve_recovery_at`	TIMESTAMP	NULL	COMMENT 'FR-SIM-010 최소 유지 잔액 이상 회복 시점 (cash_gap_recovery_at 과 별개, FR-RES-014)',
-	`comparison_metrics`	JSONB	NULL	COMMENT 'FR-SIM-011 추가 금융비용 / 신규 부채 / 일정 지연 / 계획 변경량',
-	`source_synced_at`	TIMESTAMP	NULL	COMMENT '기획서 §61② 데이터 Freshness. 프로토타입 '사업계좌 · 14:03 기준'',
-	`risk_verdict`	VARCHAR(20)	NOT NULL	COMMENT 'SAFE / WARNING / RISK - 기획서 §74 판정 변화가 알림 트리거. FR-RES-013'
-);
-
-CREATE TABLE `ANOMALY_DETECTION` (
-	`anomaly_detection_id`	BIGINT	NOT NULL,
-	`alert_type`	VARCHAR(50)	NOT NULL,
-	`severity`	VARCHAR(20)	NOT NULL	COMMENT 'INFO / WARNING / CRITICAL',
-	`detector_version`	VARCHAR(20)	NOT NULL	COMMENT '재현성. 프로토타입 '같은 조건이면 언제든 같은 결과가 나와요'',
-	`baseline_value`	BIGINT	NULL	COMMENT '프로토타입 '기준 평균 145만원'',
-	`current_value`	BIGINT	NULL	COMMENT '프로토타입 '이번 월요일 112만원'',
-	`change_rate`	DECIMAL(10,6)	NULL	COMMENT '프로토타입 '변화율 -22.8%'',
-	`threshold_applied`	DECIMAL(10,6)	NULL	COMMENT '판정에 사용한 임계값',
-	`sample_count`	INT	NULL	COMMENT '프로토타입 '최소 표본 3회'',
-	`baseline_window`	VARCHAR(30)	NULL	COMMENT '프로토타입 '기준 구간 최근 4주 동일 요일'',
-	`evidence`	JSONB	NULL	COMMENT '근거 거래 목록 / 제외된 영업일 등',
-	`detected_at`	TIMESTAMP	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`anomaly_detection_policy_id`	BIGINT	NULL,
-	`twin_version_id`	BIGINT	NULL,
-	`store_id`	BIGINT	NULL	COMMENT '기획서 §77 Store - Anomaly / Notification'
-);
-
-CREATE TABLE `ANOMALY_DETECTION_POLICY` (
-	`anomaly_detection_policy_id`	BIGINT	NOT NULL,
-	`alert_type`	VARCHAR(50)	NOT NULL	COMMENT 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_NEW_CASH_GAP',
-	`detector_version`	VARCHAR(20)	NOT NULL	COMMENT '기획서 §24 detectorVersion',
-	`baseline_window`	VARCHAR(30)	NULL	COMMENT '기획서 §24 baselineWindow. 예 RECENT_4W_SAME_WEEKDAY',
-	`minimum_samples`	INT	NOT NULL	COMMENT '기획서 §24 minimumSamples',
-	`warning_threshold`	DECIMAL(10,6)	NULL	COMMENT '기획서 §24 warningThreshold',
-	`high_threshold`	DECIMAL(10,6)	NULL	COMMENT '기획서 §24 highThreshold',
-	`threshold_unit`	VARCHAR(20)	NOT NULL	COMMENT 'PERCENT / PERCENT_POINT / DAY / AMOUNT - 지표마다 단위가 다르다',
-	`exception_rule`	JSONB	NULL	COMMENT '기획서 §24 exceptionRule. 예 휴무일·공휴일·비정상 영업일 제외',
-	`cooldown_hours`	INT	NOT NULL	COMMENT '기획서 §51 같은 이상 반복 시 Cooldown',
-	`is_user_edited`	BOOLEAN	NOT NULL	COMMENT 'FR-ALERT-008 사용자 편집 여부',
-	`is_enabled`	BOOLEAN	NOT NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`store_id`	BIGINT	NULL	COMMENT 'NULL 이면 사업자 기본 정책, store_id 가 있으면 매장별 오버라이드'
-);
-
-CREATE TABLE `SCENARIO_VERSION` (
-	`scenario_version_id`	BIGINT	NOT NULL,
-	`scenario_id`	BIGINT	NOT NULL,
-	`base_twin_version_id`	BIGINT	NOT NULL,
-	`version_no`	BIGINT	NOT NULL,
-	`operation_mode`	VARCHAR(30)	NULL	COMMENT 'SAFETY / BALANCED / GROWTH / CUSTOM - FR-SCN-018 운영 유형. 프로토타입 안정형 / 균형형 / 성장형',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`created_by_user_id`	BIGINT	NOT NULL
-);
-
-CREATE TABLE `OUTBOX_EVENT` (
-	`event_id`	VARCHAR(100)	NOT NULL,
-	`producer_service`	VARCHAR(50)	NOT NULL,
-	`aggregate_type`	VARCHAR(50)	NOT NULL	COMMENT 'BUSINESS / FINANCIAL_TWIN / SCENARIO / CASH_FLOW_EVENT - 물리 FK 없는 논리 참조',
-	`aggregate_id`	VARCHAR(100)	NOT NULL,
-	`event_type`	VARCHAR(100)	NOT NULL	COMMENT 'FINANCIAL_TWIN_UPDATED / ANOMALY_DETECTED / SCENARIO_RISK_CHANGED / TRANSACTION_CLASSIFICATION_CORRECTED / SIMULATION_JOB_REQUESTED - 기획서 §54 / 아키텍처 v41',
-	`payload`	JSONB	NOT NULL	COMMENT '기획서 §61⑤ 계좌번호·Raw Transaction 을 싣지 않는다. 식별자 중심 최소 Payload',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'PENDING / PUBLISHED / FAILED',
-	`occurred_at`	TIMESTAMP	NOT NULL,
-	`published_at`	TIMESTAMP	NULL,
-	`retry_count`	INT	NOT NULL,
-	`error_message`	VARCHAR(500)	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`partition_key`	VARCHAR(100)	NOT NULL	COMMENT '아키텍처 v41 businessId 기준 Kafka 순서 보장. aggregate_id 가 항상 business_id 는 아니므로 분리',
-	`event_schema_version`	VARCHAR(20)	NOT NULL	COMMENT '이벤트 포맷 변경 대응'
-);
-
-CREATE TABLE `POS_DAILY_SALES` (
-	`pos_daily_sales_id`	BIGINT	NOT NULL,
-	`sales_date`	DATE	NOT NULL	COMMENT 'UNIQUE(business_id, sales_date, payment_method)',
-	`day_of_week`	VARCHAR(10)	NOT NULL	COMMENT '기획서 §31 Baseline - 최근 4~8주 동일 요일 매출 조회용',
-	`is_business_day`	BOOLEAN	NOT NULL	COMMENT '휴무일/비정상 영업일 제외 (기획서 §24)',
-	`payment_method`	VARCHAR(30)	NOT NULL	COMMENT 'CARD / CASH / EASY_PAY / DELIVERY',
-	`gross_sales_amount`	BIGINT	NOT NULL,
-	`cancel_amount`	BIGINT	NOT NULL	COMMENT 'FR-DATA-006 취소',
-	`refund_amount`	BIGINT	NOT NULL	COMMENT 'FR-DATA-006 환불',
-	`net_sales_amount`	BIGINT	NOT NULL,
-	`order_count`	INT	NOT NULL	COMMENT 'FR-DATA-006 주문 수',
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NOT NULL,
-	`source_record_id`	BIGINT	NULL,
-	`store_id`	BIGINT	NOT NULL	COMMENT '매장별 매출. UNIQUE(store_id, sales_date, payment_method)'
-);
-
-CREATE TABLE `RECURRING_PATTERN` (
-	`recurring_pattern_id`	BIGINT	NOT NULL,
-	`business_id`	BIGINT	NOT NULL,
-	`category`	VARCHAR(50)	NULL,
-	`direction`	VARCHAR(10)	NOT NULL	COMMENT 'IN / OUT',
-	`frequency`	VARCHAR(20)	NOT NULL	COMMENT 'DAILY / WEEKLY / MONTHLY / BUSINESS_DAY',
-	`interval_value`	INT	NOT NULL,
-	`average_amount`	BIGINT	NOT NULL,
-	`expected_day`	INT	NULL,
-	`merchant_name_normalized`	VARCHAR(255)	NULL,
-	`pattern_status`	VARCHAR(20)	NOT NULL	COMMENT 'DETECTED / CONFIRMED / MODIFIED / EXCLUDED - 요구사항 §9.1. FR-NORM-006 사용자 확인·수정·제외',
-	`confidence`	DECIMAL(5,4)	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`store_id`	BIGINT	NULL	COMMENT '매장별 반복 패턴. 사업자 공용 고정비는 NULL'
-);
-
-CREATE TABLE `STORE` (
-	`store_id`	BIGINT	NOT NULL,
-	`name`	VARCHAR(100)	NOT NULL	COMMENT '기획서 §77 강남점 / 성수점 / 잠실점',
-	`address`	VARCHAR(255)	NULL	COMMENT '프로토타입 '서울특별시 강남구 테헤란로 123'. BUSINESS 에서 이 컬럼으로 이동',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'PREPARING / ACTIVE / CLOSED',
-	`is_primary`	BOOLEAN	NOT NULL	COMMENT '기획서 §77 '최초 회원가입 시 대표 매장 1개를 먼저 등록'. 매장 전환 UX 의 기본 선택 매장. UNIQUE(business_id) WHERE is_primary',
-	`opened_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`business_id`	BIGINT	NOT NULL
-);
-
-CREATE TABLE `POS_LINK_SESSION` (
-	`pos_link_session_id`	BIGINT	NOT NULL,
-	`provider`	VARCHAR(30)	NOT NULL	COMMENT 'TOSS_PLACE',
-	`status`	VARCHAR(20)	NOT NULL	COMMENT 'WAITING / MATCHED / COMPLETED / EXPIRED / CANCELLED',
-	`link_code`	VARCHAR(50)	NULL	COMMENT '사장님이 POS 단말에 입력하는 서비스 코드',
-	`matched_merchant_id`	VARCHAR(100)	NULL	COMMENT '설치 Webhook 으로 받은 Toss merchantId',
-	`installation_event_id`	VARCHAR(100)	NULL	COMMENT 'app.installation.created.v1 의 eventId. 멱등 처리는 PROCESSED_EVENT 담당',
-	`failure_reason`	VARCHAR(500)	NULL	COMMENT '매칭 실패·만료 사유. 예 다른 STORE 에 이미 연결된 merchantId',
-	`expires_at`	TIMESTAMP	NULL,
-	`completed_at`	TIMESTAMP	NULL,
-	`created_at`	TIMESTAMP	NOT NULL,
-	`updated_at`	TIMESTAMP	NOT NULL,
-	`store_id`	BIGINT	NOT NULL,
-	`data_source_id`	BIGINT	NULL,
-	`requested_by_user_id`	BIGINT	NULL
-);
-
-ALTER TABLE `AI_STRUCTURING_SESSION` ADD CONSTRAINT `PK_AI_STRUCTURING_SESSION` PRIMARY KEY (
-	`ai_structuring_session_id`
-);
-
-ALTER TABLE `SIMULATION_TIMELINE` ADD CONSTRAINT `PK_SIMULATION_TIMELINE` PRIMARY KEY (
-	`simulation_timeline_id`
-);
-
-ALTER TABLE `RECURRING_PATTERN_EVENT` ADD CONSTRAINT `PK_RECURRING_PATTERN_EVENT` PRIMARY KEY (
-	`recurring_pattern_event_id`
-);
-
-ALTER TABLE `FINANCIAL_ACCOUNT` ADD CONSTRAINT `PK_FINANCIAL_ACCOUNT` PRIMARY KEY (
-	`financial_account_id`
-);
-
-ALTER TABLE `SOCIAL_ACCOUNT` ADD CONSTRAINT `PK_SOCIAL_ACCOUNT` PRIMARY KEY (
-	`social_account_id`
-);
-
-ALTER TABLE `LOAN_ACCOUNT` ADD CONSTRAINT `PK_LOAN_ACCOUNT` PRIMARY KEY (
-	`loan_account_id`
-);
-
-ALTER TABLE `SETTLEMENT_MATCH` ADD CONSTRAINT `PK_SETTLEMENT_MATCH` PRIMARY KEY (
-	`settlement_match_id`
-);
-
-ALTER TABLE `IMPORT_FILE` ADD CONSTRAINT `PK_IMPORT_FILE` PRIMARY KEY (
-	`import_file_id`
-);
-
-ALTER TABLE `CLASSIFICATION_RULE` ADD CONSTRAINT `PK_CLASSIFICATION_RULE` PRIMARY KEY (
-	`classification_rule_id`
-);
-
-ALTER TABLE `PROCESSED_EVENT` ADD CONSTRAINT `PK_PROCESSED_EVENT` PRIMARY KEY (
-	`event_id`,
-	`processor`,
-	`processor_version`
-);
-
-ALTER TABLE `BUSINESS_MEMBER` ADD CONSTRAINT `PK_BUSINESS_MEMBER` PRIMARY KEY (
-	`business_member_id`
-);
-
-ALTER TABLE `SCENARIO` ADD CONSTRAINT `PK_SCENARIO` PRIMARY KEY (
-	`scenario_id`
-);
-
-ALTER TABLE `USER_IDENTITY` ADD CONSTRAINT `PK_USER_IDENTITY` PRIMARY KEY (
-	`identity_id`
-);
-
-ALTER TABLE `AUDIT_LOG` ADD CONSTRAINT `PK_AUDIT_LOG` PRIMARY KEY (
-	`audit_log_id`
-);
-
-ALTER TABLE `SYNC_JOB` ADD CONSTRAINT `PK_SYNC_JOB` PRIMARY KEY (
-	`sync_job_id`
-);
-
-ALTER TABLE `FINANCIAL_TWIN` ADD CONSTRAINT `PK_FINANCIAL_TWIN` PRIMARY KEY (
-	`financial_twin_id`
-);
-
-ALTER TABLE `BACKTEST_RUN` ADD CONSTRAINT `PK_BACKTEST_RUN` PRIMARY KEY (
-	`backtest_run_id`
-);
-
-ALTER TABLE `SCENARIO_ACTION` ADD CONSTRAINT `PK_SCENARIO_ACTION` PRIMARY KEY (
-	`scenario_action_id`
-);
-
-ALTER TABLE `FINANCIAL_TWIN_VERSION` ADD CONSTRAINT `PK_FINANCIAL_TWIN_VERSION` PRIMARY KEY (
-	`twin_version_id`
-);
-
-ALTER TABLE `BUSINESS` ADD CONSTRAINT `PK_BUSINESS` PRIMARY KEY (
-	`business_id`
-);
-
-ALTER TABLE `ALERT` ADD CONSTRAINT `PK_ALERT` PRIMARY KEY (
-	`alert_id`
-);
-
-ALTER TABLE `SOURCE_RECORD` ADD CONSTRAINT `PK_SOURCE_RECORD` PRIMARY KEY (
-	`source_record_id`
-);
-
-ALTER TABLE `BACKTEST_TIMELINE` ADD CONSTRAINT `PK_BACKTEST_TIMELINE` PRIMARY KEY (
-	`backtest_timeline_id`
-);
-
-ALTER TABLE `ALERT_IMPACT` ADD CONSTRAINT `PK_ALERT_IMPACT` PRIMARY KEY (
-	`alert_impact_id`
-);
-
-ALTER TABLE `APP_USER` ADD CONSTRAINT `PK_APP_USER` PRIMARY KEY (
-	`user_id`
-);
-
-ALTER TABLE `SETTLEMENT_EXPECTATION` ADD CONSTRAINT `PK_SETTLEMENT_EXPECTATION` PRIMARY KEY (
-	`settlement_expectation_id`
-);
-
-ALTER TABLE `LOCAL_CREDENTIAL` ADD CONSTRAINT `PK_LOCAL_CREDENTIAL` PRIMARY KEY (
-	`local_credential_id`
-);
-
-ALTER TABLE `FINANCIAL_TWIN_CASH_FLOW` ADD CONSTRAINT `PK_FINANCIAL_TWIN_CASH_FLOW` PRIMARY KEY (
-	`twin_cash_flow_id`
-);
-
-ALTER TABLE `CASH_FLOW_EVENT` ADD CONSTRAINT `PK_CASH_FLOW_EVENT` PRIMARY KEY (
-	`cash_flow_event_id`
-);
-
-ALTER TABLE `NOTIFICATION_PREFERENCE` ADD CONSTRAINT `PK_NOTIFICATION_PREFERENCE` PRIMARY KEY (
-	`notification_preference_id`
-);
-
-ALTER TABLE `FINANCIAL_TWIN_ASSUMPTION` ADD CONSTRAINT `PK_FINANCIAL_TWIN_ASSUMPTION` PRIMARY KEY (
-	`twin_assumption_id`
-);
-
-ALTER TABLE `SIMULATION_RUN` ADD CONSTRAINT `PK_SIMULATION_RUN` PRIMARY KEY (
-	`simulation_run_id`
-);
-
-ALTER TABLE `FINANCIAL_TWIN_PATTERN` ADD CONSTRAINT `PK_FINANCIAL_TWIN_PATTERN` PRIMARY KEY (
-	`twin_pattern_id`
-);
-
-ALTER TABLE `SIMULATION_JOB` ADD CONSTRAINT `PK_SIMULATION_JOB` PRIMARY KEY (
-	`simulation_job_id`
-);
-
-ALTER TABLE `SEARCH_POLICY` ADD CONSTRAINT `PK_SEARCH_POLICY` PRIMARY KEY (
-	`search_policy_id`
-);
-
-ALTER TABLE `DATA_SOURCE` ADD CONSTRAINT `PK_DATA_SOURCE` PRIMARY KEY (
-	`data_source_id`
-);
-
-ALTER TABLE `SIMULATION_RESULT` ADD CONSTRAINT `PK_SIMULATION_RESULT` PRIMARY KEY (
-	`simulation_result_id`
-);
-
-ALTER TABLE `ANOMALY_DETECTION` ADD CONSTRAINT `PK_ANOMALY_DETECTION` PRIMARY KEY (
-	`anomaly_detection_id`
-);
-
-ALTER TABLE `ANOMALY_DETECTION_POLICY` ADD CONSTRAINT `PK_ANOMALY_DETECTION_POLICY` PRIMARY KEY (
-	`anomaly_detection_policy_id`
-);
-
-ALTER TABLE `SCENARIO_VERSION` ADD CONSTRAINT `PK_SCENARIO_VERSION` PRIMARY KEY (
-	`scenario_version_id`
-);
-
-ALTER TABLE `OUTBOX_EVENT` ADD CONSTRAINT `PK_OUTBOX_EVENT` PRIMARY KEY (
-	`event_id`
-);
-
-ALTER TABLE `POS_DAILY_SALES` ADD CONSTRAINT `PK_POS_DAILY_SALES` PRIMARY KEY (
-	`pos_daily_sales_id`
-);
-
-ALTER TABLE `RECURRING_PATTERN` ADD CONSTRAINT `PK_RECURRING_PATTERN` PRIMARY KEY (
-	`recurring_pattern_id`
-);
-
-ALTER TABLE `STORE` ADD CONSTRAINT `PK_STORE` PRIMARY KEY (
-	`store_id`
-);
-
-ALTER TABLE `POS_LINK_SESSION` ADD CONSTRAINT `PK_POS_LINK_SESSION` PRIMARY KEY (
-	`pos_link_session_id`
-);
-
+-- PostgreSQL REVIEW DDL — 2026-09-07. Fresh empty database only; NOT a migration.
+-- Source: reviews/input/ERD-provided-2026-09-07.sql (immutable user export).
+-- Changes and service transaction requirements: reviews/ERD_REMEDIATION_2026-09-07.md.
+-- API contracts remain REVIEW. Backend entities/migrations are not changed by this file.
+BEGIN;
+CREATE SCHEMA core;
+CREATE SCHEMA financial;
+CREATE SCHEMA simulation;
+CREATE SCHEMA notification;
+
+CREATE TABLE notification.alert (
+  alert_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  scenario_id BIGINT NULL,
+  alert_type VARCHAR(50) NOT NULL,
+  severity VARCHAR(20) NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  message VARCHAR(1000) NOT NULL,
+  source_event_id VARCHAR(100) NULL,
+  is_read BOOLEAN NOT NULL,
+  read_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  previous_value JSONB NULL,
+  current_value JSONB NULL,
+  dedup_key VARCHAR(255) NOT NULL,
+  target_type VARCHAR(50) NULL,
+  target_id VARCHAR(100) NULL,
+  anomaly_detection_id BIGINT NULL,
+  ai_explanation VARCHAR(1000) NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  threshold_applied DECIMAL(10, 6) NULL,
+  CONSTRAINT alert_pk PRIMARY KEY (alert_id)
+);
+
+CREATE TABLE simulation.ai_conversation (
+  ai_conversation_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  public_id VARCHAR(40) NOT NULL,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  scenario_id BIGINT NULL,
+  scenario_version_id BIGINT NULL,
+  twin_version_id BIGINT NULL,
+  title VARCHAR(200) NULL,
+  allow_external_sources BOOLEAN NOT NULL DEFAULT false,
+  external_sources_consented_at TIMESTAMPTZ NULL,
+  basis_snapshot JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT ai_conversation_pk PRIMARY KEY (ai_conversation_id)
+);
+
+CREATE TABLE core.store (
+  store_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  name VARCHAR(100) NOT NULL,
+  address VARCHAR(255) NULL,
+  status VARCHAR(20) NOT NULL,
+  is_primary BOOLEAN NOT NULL,
+  opened_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT store_pk PRIMARY KEY (store_id)
+);
+
+CREATE TABLE notification.alert_impact (
+  alert_impact_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  impact_type VARCHAR(30) NOT NULL,
+  previous_verdict VARCHAR(20) NULL,
+  current_verdict VARCHAR(20) NULL,
+  previous_value BIGINT NULL,
+  current_value BIGINT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  alert_id BIGINT NOT NULL,
+  scenario_id BIGINT NULL,
+  simulation_run_id BIGINT NULL,
+  CONSTRAINT alert_impact_pk PRIMARY KEY (alert_impact_id)
+);
+
+CREATE TABLE financial.financial_twin (
+  financial_twin_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  store_id BIGINT NOT NULL,
+  CONSTRAINT financial_twin_pk PRIMARY KEY (financial_twin_id)
+);
+
+CREATE TABLE financial.data_source (
+  data_source_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  source_type VARCHAR(50) NOT NULL,
+  connection_status VARCHAR(20) NOT NULL,
+  collection_start_at TIMESTAMPTZ NULL,
+  collection_end_at TIMESTAMPTZ NULL,
+  last_success_at TIMESTAMPTZ NULL,
+  last_error_code VARCHAR(100) NULL,
+  last_error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  provider VARCHAR(50) NULL,
+  external_merchant_id VARCHAR(255) NULL,
+  credential_ref VARCHAR(255) NULL,
+  token_expires_at TIMESTAMPTZ NULL,
+  is_mock BOOLEAN NOT NULL,
+  external_merchant_name VARCHAR(100) NULL,
+  external_business_number VARCHAR(20) NULL,
+  connected_at TIMESTAMPTZ NULL,
+  disconnected_at TIMESTAMPTZ NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  seed_version VARCHAR(50) NULL,
+  provides_item_level_sales BOOLEAN NOT NULL,
+  CONSTRAINT data_source_pk PRIMARY KEY (data_source_id)
+);
+
+CREATE TABLE financial.financial_twin_version (
+  twin_version_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  financial_twin_id BIGINT NOT NULL,
+  version_no BIGINT NOT NULL,
+  as_of_at TIMESTAMPTZ NOT NULL,
+  data_start_at TIMESTAMPTZ NULL,
+  data_end_at TIMESTAMPTZ NULL,
+  current_cash_balance BIGINT NOT NULL,
+  debt_balance BIGINT NULL,
+  confidence_level VARCHAR(20) NULL,
+  data_coverage_days INT NULL,
+  generation_reason VARCHAR(30) NOT NULL,
+  source_synced_at TIMESTAMPTZ NULL,
+  snapshot_hash VARCHAR(255) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  unclassified_transaction_count INT NOT NULL,
+  unmatched_settlement_count INT NOT NULL,
+  material_change_triggers JSONB NULL,
+  material_change_detector_version VARCHAR(20) NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT financial_twin_version_pk PRIMARY KEY (twin_version_id)
+);
+
+CREATE TABLE financial.account_verification (
+  account_verification_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NULL,
+  data_source_id BIGINT NULL,
+  financial_account_id BIGINT NULL,
+  bank_code VARCHAR(50) NULL,
+  account_number_masked VARCHAR(100) NOT NULL,
+  verification_method VARCHAR(30) NOT NULL,
+  verification_status VARCHAR(20) NOT NULL,
+  verification_code_hash VARCHAR(255) NULL,
+  provider_reference VARCHAR(255) NULL,
+  attempt_count INT NOT NULL,
+  max_attempts INT NOT NULL,
+  requested_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ NULL,
+  failure_reason VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  requested_by_user_id BIGINT NOT NULL,
+  account_identity_hash VARCHAR(255) NOT NULL,
+  provider VARCHAR(50) NOT NULL,
+  adapter_mode VARCHAR(10) NOT NULL,
+  used_at TIMESTAMPTZ NULL,
+  CONSTRAINT account_verification_pk PRIMARY KEY (account_verification_id)
+);
+
+CREATE TABLE core.password_reset_token (
+  password_reset_token_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  user_id BIGINT NOT NULL,
+  token_hash VARCHAR(255) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ NULL,
+  revoked_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT password_reset_token_pk PRIMARY KEY (password_reset_token_id)
+);
+
+CREATE TABLE financial.pos_link_session (
+  pos_link_session_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  provider VARCHAR(30) NOT NULL,
+  status VARCHAR(30) NOT NULL,
+  matched_merchant_id VARCHAR(255) NOT NULL,
+  failure_reason VARCHAR(500) NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  completed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  store_id BIGINT NOT NULL,
+  data_source_id BIGINT NULL,
+  requested_by_user_id BIGINT NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  business_id BIGINT NOT NULL,
+  connection_mode VARCHAR(10) NOT NULL,
+  adapter_mode VARCHAR(10) NOT NULL,
+  snapshot_version BIGINT NOT NULL,
+  target_data_source_id BIGINT NULL,
+  CONSTRAINT pos_link_session_pk PRIMARY KEY (pos_link_session_id)
+);
+
+CREATE TABLE financial.sync_job (
+  sync_job_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  data_source_id BIGINT NOT NULL,
+  job_type VARCHAR(30) NOT NULL,
+  trigger_type VARCHAR(30) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  progress_percent INT NOT NULL,
+  range_start_at TIMESTAMPTZ NULL,
+  range_end_at TIMESTAMPTZ NULL,
+  processed_count BIGINT NOT NULL,
+  created_count BIGINT NOT NULL,
+  duplicate_count BIGINT NOT NULL,
+  failed_count BIGINT NOT NULL,
+  request_id VARCHAR(100) NULL,
+  idempotency_key VARCHAR(255) NULL,
+  retry_count INT NOT NULL,
+  max_retries INT NOT NULL,
+  error_code VARCHAR(100) NULL,
+  error_message VARCHAR(500) NULL,
+  requested_at TIMESTAMPTZ NOT NULL,
+  started_at TIMESTAMPTZ NULL,
+  completed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  current_stage VARCHAR(50) NULL,
+  stage_progress JSONB NULL,
+  operation_scope VARCHAR(100) NOT NULL,
+  request_hash VARCHAR(64) NULL,
+  CONSTRAINT sync_job_pk PRIMARY KEY (sync_job_id)
+);
+
+CREATE TABLE simulation.ai_cfo_run (
+  ai_cfo_run_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  simulation_job_id BIGINT NULL,
+  scenario_id BIGINT NOT NULL,
+  scenario_version_id BIGINT NOT NULL,
+  twin_version_id BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  feasible BOOLEAN NOT NULL,
+  selected_variables JSONB NULL,
+  excluded_variables JSONB NULL,
+  conflicts JSONB NULL,
+  explanation VARCHAR(1000) NULL,
+  assumption_snapshot JSONB NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  completed_at TIMESTAMPTZ NULL,
+  public_id VARCHAR(40) NOT NULL,
+  request_id VARCHAR(100) NULL,
+  current_stage VARCHAR(30) NULL,
+  CONSTRAINT ai_cfo_run_pk PRIMARY KEY (ai_cfo_run_id)
+);
+
+CREATE TABLE financial.financial_twin_cash_flow (
+  twin_cash_flow_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  twin_version_id BIGINT NOT NULL,
+  source_cash_flow_event_id BIGINT NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  direction VARCHAR(10) NOT NULL,
+  amount BIGINT NOT NULL,
+  flow_status VARCHAR(20) NOT NULL,
+  category VARCHAR(50) NULL,
+  occurred_at TIMESTAMPTZ NULL,
+  expected_at TIMESTAMPTZ NULL,
+  affects_cash_balance BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT financial_twin_cash_flow_pk PRIMARY KEY (twin_cash_flow_id)
+);
+
+CREATE TABLE simulation.simulation_suggestion (
+  simulation_suggestion_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  simulation_result_id BIGINT NOT NULL,
+  scenario_card_id BIGINT NULL,
+  suggestion_type VARCHAR(30) NOT NULL,
+  current_config JSONB NULL,
+  suggested_config JSONB NULL,
+  projected_minimum_balance BIGINT NULL,
+  improvement_amount BIGINT NULL,
+  reason VARCHAR(500) NULL,
+  rank_no INT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  target_field VARCHAR(50) NULL,
+  candidate_simulation_result_id BIGINT NULL,
+  safety_margin_change BIGINT NULL,
+  constraint_satisfied BOOLEAN NOT NULL,
+  CONSTRAINT simulation_suggestion_pk PRIMARY KEY (simulation_suggestion_id)
+);
+
+CREATE TABLE financial.recurring_pattern_event (
+  recurring_pattern_event_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  cash_flow_event_id BIGINT NOT NULL,
+  recurring_pattern_id BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT recurring_pattern_event_pk PRIMARY KEY (recurring_pattern_event_id)
+);
+
+CREATE TABLE simulation.scenario_card_effect (
+  card_effect_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_card_id BIGINT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  direction VARCHAR(10) NOT NULL,
+  effect_type VARCHAR(50) NOT NULL,
+  input_mode VARCHAR(20) NOT NULL,
+  value_type VARCHAR(20) NOT NULL,
+  unit VARCHAR(20) NOT NULL,
+  amount BIGINT NULL,
+  rate DECIMAL(10, 6) NULL,
+  minimum_value DECIMAL(20, 6) NULL,
+  maximum_value DECIMAL(20, 6) NULL,
+  recurrence VARCHAR(30) NOT NULL,
+  payment_terms JSONB NULL,
+  start_offset_month INT NOT NULL DEFAULT 0,
+  duration_months INT NULL,
+  display_order INT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  effect_source VARCHAR(20) NOT NULL,
+  user_confirmed BOOLEAN NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT scenario_card_effect_pk PRIMARY KEY (card_effect_id)
+);
+
+CREATE TABLE simulation.optimization_candidate (
+  optimization_candidate_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  optimization_run_id BIGINT NOT NULL,
+  candidate_no INT NOT NULL,
+  modified_conditions JSONB NULL,
+  simulation_result_id BIGINT NULL,
+  constraint_violations JSONB NULL,
+  score DECIMAL(20, 6) NULL,
+  perspective VARCHAR(30) NULL,
+  is_duplicate BOOLEAN NOT NULL,
+  selection_reason VARCHAR(500) NULL,
+  rank_no INT NULL,
+  selected BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT optimization_candidate_pk PRIMARY KEY (optimization_candidate_id)
+);
+
+CREATE TABLE notification.notification_preference (
+  notification_preference_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  user_id BIGINT NOT NULL,
+  auto_reevaluation_enabled BOOLEAN NOT NULL,
+  in_app_notification_enabled BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  push_notification_enabled BOOLEAN NOT NULL,
+  CONSTRAINT notification_preference_pk PRIMARY KEY (notification_preference_id)
+);
+
+CREATE TABLE financial.settlement_match (
+  settlement_match_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  settlement_expectation_id BIGINT NOT NULL,
+  actual_cash_flow_event_id BIGINT NOT NULL,
+  matched_amount BIGINT NOT NULL,
+  settlement_lag_days INT NULL,
+  amount_difference BIGINT NULL,
+  confidence DECIMAL(5, 4) NULL,
+  match_method VARCHAR(20) NOT NULL,
+  match_status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  CONSTRAINT settlement_match_pk PRIMARY KEY (settlement_match_id)
+);
+
+CREATE TABLE financial.source_record (
+  source_record_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  data_source_id BIGINT NOT NULL,
+  business_id BIGINT NOT NULL,
+  external_record_id VARCHAR(255) NULL,
+  source_fingerprint VARCHAR(255) NULL,
+  record_type VARCHAR(50) NOT NULL,
+  occurred_at TIMESTAMPTZ NULL,
+  received_at TIMESTAMPTZ NOT NULL,
+  payload_location VARCHAR(500) NULL,
+  payload_hash VARCHAR(255) NULL,
+  record_status VARCHAR(30) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  financial_account_id BIGINT NULL,
+  import_file_id BIGINT NULL,
+  store_id BIGINT NULL,
+  CONSTRAINT source_record_pk PRIMARY KEY (source_record_id)
+);
+
+CREATE TABLE core.business_member (
+  business_member_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  role VARCHAR(20) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  granted_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  CONSTRAINT business_member_pk PRIMARY KEY (business_member_id)
+);
+
+CREATE TABLE financial.store_profile (
+  store_profile_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  data_source_id BIGINT NULL,
+  pos_provider VARCHAR(50) NOT NULL,
+  external_merchant_id VARCHAR(255) NOT NULL,
+  merchant_name VARCHAR(100) NULL,
+  business_number_masked VARCHAR(20) NULL,
+  representative_name VARCHAR(100) NULL,
+  contact_number VARCHAR(50) NULL,
+  address VARCHAR(255) NULL,
+  business_hours JSONB NULL,
+  profile_snapshot JSONB NULL,
+  fetched_at TIMESTAMPTZ NOT NULL,
+  user_confirmed_at TIMESTAMPTZ NULL,
+  confirmed_by_user_id BIGINT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  pos_link_session_id BIGINT NOT NULL,
+  snapshot_version BIGINT NOT NULL,
+  adapter_mode VARCHAR(10) NOT NULL,
+  CONSTRAINT store_profile_pk PRIMARY KEY (store_profile_id)
+);
+
+CREATE TABLE core.user_identity (
+  identity_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  user_id BIGINT NOT NULL,
+  identity_type VARCHAR(20) NOT NULL,
+  identity_hash VARCHAR(255) NOT NULL,
+  verified_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  verification_provider VARCHAR(30) NULL,
+  verification_request_id VARCHAR(255) NULL,
+  public_id VARCHAR(40) NOT NULL,
+  verification_status VARCHAR(20) NULL,
+  identity_verification_id VARCHAR(255) NULL,
+  expires_at TIMESTAMPTZ NULL,
+  CONSTRAINT user_identity_pk PRIMARY KEY (identity_id)
+);
+
+CREATE TABLE financial.financial_twin_assumption (
+  twin_assumption_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  twin_version_id BIGINT NOT NULL,
+  assumption_type VARCHAR(50) NOT NULL,
+  value_type VARCHAR(20) NOT NULL,
+  amount_value BIGINT NULL,
+  rate_value DECIMAL(10, 6) NULL,
+  text_value VARCHAR(255) NULL,
+  effective_from TIMESTAMPTZ NULL,
+  effective_to TIMESTAMPTZ NULL,
+  assumption_source VARCHAR(30) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  created_by_user_id BIGINT NULL,
+  CONSTRAINT financial_twin_assumption_pk PRIMARY KEY (twin_assumption_id)
+);
+
+CREATE TABLE financial.financial_twin_pattern (
+  twin_pattern_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  twin_version_id BIGINT NOT NULL,
+  source_recurring_pattern_id BIGINT NOT NULL,
+  category VARCHAR(50) NULL,
+  direction VARCHAR(10) NOT NULL,
+  frequency VARCHAR(20) NOT NULL,
+  interval_value INT NOT NULL,
+  average_amount BIGINT NOT NULL,
+  expected_day INT NULL,
+  merchant_name_normalized VARCHAR(255) NULL,
+  pattern_status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT financial_twin_pattern_pk PRIMARY KEY (twin_pattern_id)
+);
+
+CREATE TABLE simulation.optimization_run (
+  optimization_run_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  simulation_job_id BIGINT NOT NULL,
+  scenario_version_id BIGINT NOT NULL,
+  twin_version_id BIGINT NOT NULL,
+  search_policy_id BIGINT NULL,
+  status VARCHAR(20) NOT NULL,
+  engine_version VARCHAR(50) NOT NULL,
+  feasible BOOLEAN NOT NULL,
+  sampling_applied BOOLEAN NOT NULL,
+  retry_no INT NOT NULL,
+  retried_variables JSONB NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  completed_at TIMESTAMPTZ NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT optimization_run_pk PRIMARY KEY (optimization_run_id)
+);
+
+CREATE TABLE financial.classification_rule (
+  classification_rule_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  created_by_user_id BIGINT NOT NULL,
+  rule_type VARCHAR(30) NOT NULL,
+  merchant_name_normalized VARCHAR(255) NULL,
+  direction VARCHAR(10) NULL,
+  category VARCHAR(50) NOT NULL,
+  apply_scope VARCHAR(20) NOT NULL,
+  rule_status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT classification_rule_pk PRIMARY KEY (classification_rule_id)
+);
+
+CREATE TABLE simulation.search_policy (
+  search_policy_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_version_id BIGINT NOT NULL,
+  fixed_conditions JSONB NULL,
+  searchable_variables JSONB NULL,
+  preferences JSONB NULL,
+  excluded_options JSONB NULL,
+  financial_constraints JSONB NULL,
+  max_candidates INT NOT NULL,
+  max_retries INT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  reserve_policy_type VARCHAR(20) NULL,
+  reserve_floor BIGINT NULL,
+  reserve_basis VARCHAR(500) NULL,
+  CONSTRAINT search_policy_pk PRIMARY KEY (search_policy_id)
+);
+
+CREATE TABLE financial.diagnostic_snapshot (
+  diagnostic_snapshot_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  twin_version_id BIGINT NOT NULL,
+  snapshot_type VARCHAR(30) NOT NULL,
+  analysis_start_at TIMESTAMPTZ NOT NULL,
+  analysis_end_at TIMESTAMPTZ NOT NULL,
+  transaction_count INT NULL,
+  recurring_pattern_count INT NULL,
+  unclassified_count INT NULL,
+  actual_cash_in BIGINT NOT NULL,
+  actual_cash_out BIGINT NOT NULL,
+  actual_net_cash_flow BIGINT NOT NULL,
+  monthly_average_cash_in BIGINT NULL,
+  monthly_average_cash_out BIGINT NULL,
+  cost_structure JSONB NULL,
+  current_cash_balance BIGINT NOT NULL,
+  remaining_fixed_cost BIGINT NOT NULL,
+  tax_reserve BIGINT NOT NULL,
+  available_cash BIGINT NOT NULL,
+  available_cash_basis JSONB NULL,
+  forecast_30d JSONB NULL,
+  reserve_first_breach_at TIMESTAMPTZ NULL,
+  confidence_level VARCHAR(20) NULL,
+  as_of_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT diagnostic_snapshot_pk PRIMARY KEY (diagnostic_snapshot_id)
+);
+
+CREATE TABLE simulation.scenario_version (
+  scenario_version_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_id BIGINT NOT NULL,
+  base_twin_version_id BIGINT NOT NULL,
+  version_no BIGINT NOT NULL,
+  operation_mode VARCHAR(30) NULL,
+  wizard_step VARCHAR(30) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  created_by_user_id BIGINT NOT NULL,
+  reserve_policy_type VARCHAR(20) NULL,
+  reserve_floor_amount BIGINT NULL,
+  reserve_basis VARCHAR(500) NULL,
+  effective_reserve_amount BIGINT NULL,
+  reserve_source VARCHAR(20) NULL,
+  CONSTRAINT scenario_version_pk PRIMARY KEY (scenario_version_id)
+);
+
+CREATE TABLE simulation.scenario (
+  scenario_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  created_by_user_id BIGINT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  store_id BIGINT NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  current_version_id BIGINT NULL,
+  source_scenario_id BIGINT NULL,
+  activated_at TIMESTAMPTZ NULL,
+  archived_at TIMESTAMPTZ NULL,
+  CONSTRAINT scenario_pk PRIMARY KEY (scenario_id)
+);
+
+CREATE TABLE financial.financial_account (
+  financial_account_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  data_source_id BIGINT NOT NULL,
+  external_account_id VARCHAR(255) NULL,
+  bank_code VARCHAR(50) NULL,
+  bank_name VARCHAR(100) NULL,
+  account_number_masked VARCHAR(100) NULL,
+  account_type VARCHAR(30) NULL,
+  current_balance BIGINT NOT NULL,
+  is_primary BOOLEAN NOT NULL,
+  last_synced_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  account_alias VARCHAR(100) NULL,
+  store_id BIGINT NULL,
+  verification_status VARCHAR(20) NOT NULL,
+  activated_at TIMESTAMPTZ NULL,
+  CONSTRAINT financial_account_pk PRIMARY KEY (financial_account_id)
+);
+
+CREATE TABLE simulation.ai_answer_source (
+  ai_answer_source_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  source_type VARCHAR(20) NOT NULL,
+  provider_name VARCHAR(100) NULL,
+  region VARCHAR(100) NULL,
+  period_start DATE NULL,
+  period_end DATE NULL,
+  source_updated_at TIMESTAMPTZ NULL,
+  reference_value JSONB NULL,
+  display_order INT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  ai_message_id BIGINT NOT NULL,
+  source_id VARCHAR(100) NOT NULL,
+  label VARCHAR(255) NOT NULL,
+  retrieved_at TIMESTAMPTZ NULL,
+  interpretation_limit TEXT NULL,
+  source_metadata JSONB NULL,
+  CONSTRAINT ai_answer_source_pk PRIMARY KEY (ai_answer_source_id)
+);
+
+CREATE TABLE financial.recurring_pattern (
+  recurring_pattern_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  category VARCHAR(50) NULL,
+  direction VARCHAR(10) NOT NULL,
+  frequency VARCHAR(20) NOT NULL,
+  interval_value INT NOT NULL,
+  average_amount BIGINT NOT NULL,
+  expected_day INT NULL,
+  merchant_name_normalized VARCHAR(255) NULL,
+  pattern_status VARCHAR(20) NOT NULL,
+  confidence DECIMAL(5, 4) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT recurring_pattern_pk PRIMARY KEY (recurring_pattern_id)
+);
+
+CREATE TABLE financial.loan_account (
+  loan_account_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  external_loan_id VARCHAR(255) NULL,
+  product_name VARCHAR(100) NULL,
+  outstanding_balance BIGINT NOT NULL,
+  interest_rate DECIMAL(10, 6) NULL,
+  rate_type VARCHAR(20) NULL,
+  repayment_amount BIGINT NULL,
+  repayment_day INT NULL,
+  next_repayment_at TIMESTAMPTZ NULL,
+  repayment_type VARCHAR(30) NULL,
+  remaining_months INT NULL,
+  prepayment_fee_rate DECIMAL(10, 6) NULL,
+  maturity_at TIMESTAMPTZ NULL,
+  last_synced_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  data_source_id BIGINT NOT NULL,
+  store_id BIGINT NULL,
+  CONSTRAINT loan_account_pk PRIMARY KEY (loan_account_id)
+);
+
+CREATE TABLE simulation.simulation_run (
+  simulation_run_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  twin_version_id BIGINT NOT NULL,
+  simulation_job_id BIGINT NOT NULL,
+  scenario_version_id BIGINT NULL,
+  run_type VARCHAR(30) NOT NULL,
+  result_type VARCHAR(30) NOT NULL,
+  engine_version VARCHAR(50) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  input_snapshot JSONB NOT NULL,
+  started_at TIMESTAMPTZ NULL,
+  completed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  forecast_rule_version VARCHAR(50) NULL,
+  candidate_no INT NULL,
+  is_representative BOOLEAN NOT NULL,
+  tradeoff_type VARCHAR(30) NULL,
+  rank_no INT NULL,
+  baseline_run_id BIGINT NULL,
+  horizon_start_at TIMESTAMPTZ NULL,
+  horizon_end_at TIMESTAMPTZ NULL,
+  constraint_violations JSONB NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT simulation_run_pk PRIMARY KEY (simulation_run_id)
+);
+
+CREATE TABLE core.audit_log (
+  audit_log_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  request_id VARCHAR(100) NULL,
+  action VARCHAR(100) NOT NULL,
+  target_type VARCHAR(50) NOT NULL,
+  target_id VARCHAR(100) NOT NULL,
+  before_data JSONB NULL,
+  after_data JSONB NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  user_id BIGINT NULL,
+  CONSTRAINT audit_log_pk PRIMARY KEY (audit_log_id)
+);
+
+CREATE TABLE simulation.scenario_card_execution_month (
+  card_execution_month_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_card_id BIGINT NOT NULL,
+  execution_month DATE NOT NULL,
+  selection_source VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  is_confirmed BOOLEAN NOT NULL,
+  confirmed_at TIMESTAMPTZ NULL,
+  placement_reason VARCHAR(500) NULL,
+  display_order INT NOT NULL,
+  CONSTRAINT scenario_card_execution_month_pk PRIMARY KEY (card_execution_month_id)
+);
+
+CREATE TABLE simulation.scenario_card_allowed_month (
+  card_allowed_month_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_card_id BIGINT NOT NULL,
+  allowed_month DATE NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT scenario_card_allowed_month_pk PRIMARY KEY (card_allowed_month_id)
+);
+
+CREATE TABLE simulation.ai_structuring_session (
+  ai_structuring_session_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  request_id VARCHAR(100) NULL,
+  raw_utterance VARCHAR(1000) NOT NULL,
+  status VARCHAR(30) NOT NULL,
+  current_stage VARCHAR(30) NULL,
+  missing_fields JSONB NULL,
+  clarification JSONB NULL,
+  structured_output JSONB NULL,
+  schema_retry_count INT NOT NULL,
+  approved_at TIMESTAMPTZ NULL,
+  error_code VARCHAR(100) NULL,
+  error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  scenario_version_id BIGINT NULL,
+  store_id BIGINT NULL,
+  CONSTRAINT ai_structuring_session_pk PRIMARY KEY (ai_structuring_session_id)
+);
+
+CREATE TABLE financial.import_file (
+  import_file_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  file_type VARCHAR(50) NOT NULL,
+  original_file_name VARCHAR(255) NOT NULL,
+  storage_location VARCHAR(500) NOT NULL,
+  file_hash VARCHAR(255) NOT NULL,
+  total_row_count INT NOT NULL,
+  valid_row_count INT NOT NULL,
+  invalid_row_count INT NOT NULL,
+  validation_errors JSONB NULL,
+  status VARCHAR(30) NOT NULL,
+  uploaded_at TIMESTAMPTZ NOT NULL,
+  completed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  data_source_id BIGINT NOT NULL,
+  sync_job_id BIGINT NULL,
+  uploaded_by_user_id BIGINT NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT import_file_pk PRIMARY KEY (import_file_id)
+);
+
+CREATE TABLE simulation.scenario_evaluation (
+  scenario_evaluation_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_id BIGINT NOT NULL,
+  scenario_version_id BIGINT NOT NULL,
+  simulation_run_id BIGINT NOT NULL,
+  simulation_result_id BIGINT NOT NULL,
+  twin_version_id BIGINT NOT NULL,
+  evaluation_type VARCHAR(30) NOT NULL,
+  trigger_type VARCHAR(30) NOT NULL,
+  is_current BOOLEAN NOT NULL,
+  evaluated_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  is_stale BOOLEAN NOT NULL,
+  latest_twin_version_id BIGINT NULL,
+  previous_evaluation_id BIGINT NULL,
+  delta_summary JSONB NULL,
+  CONSTRAINT scenario_evaluation_pk PRIMARY KEY (scenario_evaluation_id)
+);
+
+CREATE TABLE financial.external_credential (
+  external_credential_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  user_id BIGINT NULL,
+  data_source_id BIGINT NULL,
+  provider VARCHAR(50) NOT NULL,
+  credential_type VARCHAR(30) NOT NULL,
+  credential_ref VARCHAR(255) NOT NULL,
+  scope VARCHAR(500) NULL,
+  status VARCHAR(20) NOT NULL,
+  issued_at TIMESTAMPTZ NULL,
+  expires_at TIMESTAMPTZ NULL,
+  last_refreshed_at TIMESTAMPTZ NULL,
+  revoked_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT external_credential_pk PRIMARY KEY (external_credential_id)
+);
+
+CREATE TABLE simulation.backtest_run (
+  backtest_run_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  simulation_run_id BIGINT NOT NULL,
+  train_start_at TIMESTAMPTZ NOT NULL,
+  train_end_at TIMESTAMPTZ NOT NULL,
+  validation_start_at TIMESTAMPTZ NOT NULL,
+  validation_end_at TIMESTAMPTZ NOT NULL,
+  dataset_type VARCHAR(20) NOT NULL,
+  sales_mae DECIMAL(20, 4) NULL,
+  sales_wape DECIMAL(10, 6) NULL,
+  expense_mae DECIMAL(20, 4) NULL,
+  expense_wape DECIMAL(10, 6) NULL,
+  net_cash_flow_mae DECIMAL(20, 4) NULL,
+  net_cash_flow_wape DECIMAL(10, 6) NULL,
+  balance_mae DECIMAL(20, 4) NULL,
+  metric_limitation VARCHAR(500) NULL,
+  data_version VARCHAR(100) NOT NULL,
+  feature_version VARCHAR(100) NULL,
+  model_version VARCHAR(100) NULL,
+  assumption_version VARCHAR(100) NULL,
+  status VARCHAR(20) NOT NULL,
+  error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT backtest_run_pk PRIMARY KEY (backtest_run_id)
+);
+
+CREATE TABLE simulation.simulation_timeline (
+  simulation_timeline_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  simulation_run_id BIGINT NOT NULL,
+  granularity VARCHAR(20) NOT NULL,
+  period_start TIMESTAMPTZ NOT NULL,
+  period_end TIMESTAMPTZ NOT NULL,
+  axis_month_offset INT NULL,
+  opening_balance BIGINT NOT NULL,
+  cash_in BIGINT NOT NULL,
+  cash_out BIGINT NOT NULL,
+  closing_balance BIGINT NOT NULL,
+  net_cash_flow BIGINT NOT NULL,
+  data_type VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT simulation_timeline_pk PRIMARY KEY (simulation_timeline_id)
+);
+
+CREATE TABLE simulation.simulation_job (
+  simulation_job_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  scenario_version_id BIGINT NULL,
+  requested_by_user_id BIGINT NULL,
+  job_type VARCHAR(30) NOT NULL,
+  trigger_type VARCHAR(30) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  progress_percent INT NOT NULL,
+  request_id VARCHAR(100) NULL,
+  idempotency_key VARCHAR(255) NULL,
+  retry_count INT NOT NULL,
+  max_retries INT NOT NULL,
+  error_code VARCHAR(100) NULL,
+  error_message VARCHAR(500) NULL,
+  requested_at TIMESTAMPTZ NOT NULL,
+  started_at TIMESTAMPTZ NULL,
+  completed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  current_stage VARCHAR(50) NULL,
+  generated_candidate_count INT NOT NULL,
+  evaluated_candidate_count INT NOT NULL,
+  valid_candidate_count INT NOT NULL,
+  infeasible_reason JSONB NULL,
+  store_id BIGINT NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  twin_version_id BIGINT NULL,
+  engine_version VARCHAR(50) NULL,
+  operation_scope VARCHAR(100) NOT NULL,
+  request_hash VARCHAR(64) NULL,
+  CONSTRAINT simulation_job_pk PRIMARY KEY (simulation_job_id)
+);
+
+CREATE TABLE financial.settlement_expectation (
+  settlement_expectation_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  source_record_id BIGINT NULL,
+  cash_flow_event_id BIGINT NOT NULL,
+  payment_channel VARCHAR(50) NOT NULL,
+  sales_date DATE NULL,
+  sales_period_start DATE NULL,
+  sales_period_end DATE NULL,
+  gross_amount BIGINT NOT NULL,
+  deduction_amount BIGINT NOT NULL,
+  expected_net_amount BIGINT NOT NULL,
+  expected_settlement_at TIMESTAMPTZ NOT NULL,
+  settlement_status VARCHAR(30) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT settlement_expectation_pk PRIMARY KEY (settlement_expectation_id)
+);
+
+CREATE TABLE financial.pos_daily_sales (
+  pos_daily_sales_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  sales_date DATE NOT NULL,
+  day_of_week VARCHAR(10) NOT NULL,
+  is_business_day BOOLEAN NOT NULL,
+  payment_method VARCHAR(30) NOT NULL,
+  gross_sales_amount BIGINT NOT NULL,
+  cancel_amount BIGINT NOT NULL,
+  refund_amount BIGINT NOT NULL,
+  net_sales_amount BIGINT NOT NULL,
+  order_count INT NOT NULL,
+  item_sales JSONB NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  data_source_id BIGINT NOT NULL,
+  source_record_id BIGINT NULL,
+  store_id BIGINT NOT NULL,
+  CONSTRAINT pos_daily_sales_pk PRIMARY KEY (pos_daily_sales_id)
+);
+
+CREATE TABLE simulation.backtest_timeline (
+  backtest_timeline_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  backtest_run_id BIGINT NOT NULL,
+  period_start TIMESTAMPTZ NOT NULL,
+  period_end TIMESTAMPTZ NOT NULL,
+  predicted_sales BIGINT NOT NULL,
+  actual_sales BIGINT NOT NULL,
+  predicted_expense BIGINT NOT NULL,
+  actual_expense BIGINT NOT NULL,
+  predicted_net_cash_flow BIGINT NOT NULL,
+  actual_net_cash_flow BIGINT NOT NULL,
+  predicted_closing_balance BIGINT NOT NULL,
+  actual_closing_balance BIGINT NOT NULL,
+  balance_difference BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT backtest_timeline_pk PRIMARY KEY (backtest_timeline_id)
+);
+
+CREATE TABLE core.business (
+  business_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  owner_user_id BIGINT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  business_type VARCHAR(50) NOT NULL,
+  minimum_reserve_balance BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_registration_number VARCHAR(20) NULL,
+  is_primary BOOLEAN NOT NULL,
+  verification_status VARCHAR(20) NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT business_pk PRIMARY KEY (business_id)
+);
+
+CREATE TABLE simulation.simulation_result (
+  simulation_result_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  simulation_run_id BIGINT NOT NULL,
+  first_cash_gap_at TIMESTAMPTZ NULL,
+  first_reserve_breach_at TIMESTAMPTZ NULL,
+  minimum_balance BIGINT NOT NULL,
+  minimum_balance_at TIMESTAMPTZ NULL,
+  maximum_shortfall BIGINT NOT NULL,
+  safety_margin BIGINT NOT NULL,
+  cash_gap_recovery_at TIMESTAMPTZ NULL,
+  reserve_recovery_at TIMESTAMPTZ NULL,
+  ending_balance BIGINT NOT NULL,
+  cause_contributions JSONB NULL,
+  assumption_snapshot JSONB NULL,
+  comparison_metrics JSONB NULL,
+  source_synced_at TIMESTAMPTZ NULL,
+  risk_verdict VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  profile_evaluation JSONB NULL,
+  limitation_snapshot JSONB NULL,
+  comparison_summary JSONB NULL,
+  base_month DATE NOT NULL,
+  three_month_net_cash_flow BIGINT NULL,
+  annual_net_cash_flow BIGINT NULL,
+  average_monthly_net_cash_flow BIGINT NULL,
+  negative_net_cash_flow_month_count INT NULL,
+  reserve_breach_month_count INT NULL,
+  locked_card_count INT NULL,
+  debt_balance BIGINT NULL,
+  effective_reserve_amount BIGINT NOT NULL,
+  reserve_source VARCHAR(20) NULL,
+  CONSTRAINT simulation_result_pk PRIMARY KEY (simulation_result_id)
+);
+
+CREATE TABLE financial.cash_flow_event (
+  cash_flow_event_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  source_record_id BIGINT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  direction VARCHAR(10) NOT NULL,
+  amount BIGINT NOT NULL,
+  flow_status VARCHAR(20) NOT NULL,
+  occurred_at TIMESTAMPTZ NULL,
+  expected_at TIMESTAMPTZ NULL,
+  category VARCHAR(50) NULL,
+  description VARCHAR(255) NULL,
+  source_type VARCHAR(50) NOT NULL,
+  affects_cash_balance BOOLEAN NOT NULL,
+  is_excluded BOOLEAN NOT NULL,
+  is_one_time BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  counterparty_name VARCHAR(255) NULL,
+  counterparty_name_normalized VARCHAR(255) NULL,
+  classification_source VARCHAR(20) NOT NULL,
+  classification_confidence DECIMAL(5, 4) NULL,
+  classification_evidence JSONB NULL,
+  user_confirmed BOOLEAN NOT NULL,
+  recurrence_rule JSONB NULL,
+  event_metadata JSONB NULL,
+  review_status VARCHAR(20) NOT NULL,
+  store_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT cash_flow_event_pk PRIMARY KEY (cash_flow_event_id)
+);
+
+CREATE TABLE financial.anomaly_detection_policy (
+  anomaly_detection_policy_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  alert_type VARCHAR(50) NOT NULL,
+  detector_version VARCHAR(20) NOT NULL,
+  baseline_window VARCHAR(30) NULL,
+  minimum_samples INT NOT NULL,
+  warning_threshold DECIMAL(10, 6) NULL,
+  high_threshold DECIMAL(10, 6) NULL,
+  threshold_unit VARCHAR(20) NOT NULL,
+  exception_rule JSONB NULL,
+  cooldown_hours INT NOT NULL,
+  is_user_edited BOOLEAN NOT NULL,
+  is_enabled BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NULL,
+  CONSTRAINT anomaly_detection_policy_pk PRIMARY KEY (anomaly_detection_policy_id)
+);
+
+CREATE TABLE financial.annual_financial_input (
+  annual_financial_input_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NULL,
+  fiscal_year INT NOT NULL,
+  annual_revenue BIGINT NULL,
+  vat_declared_amount BIGINT NULL,
+  input_source VARCHAR(30) NOT NULL,
+  note VARCHAR(500) NULL,
+  created_by_user_id BIGINT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT annual_financial_input_pk PRIMARY KEY (annual_financial_input_id)
+);
+
+CREATE TABLE core.auth_identity (
+  auth_identity_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  app_user_id BIGINT NOT NULL,
+  provider VARCHAR(20) NOT NULL,
+  provider_user_id VARCHAR(255) NOT NULL,
+  password_hash VARCHAR(255) NULL,
+  link_status VARCHAR(20) NOT NULL,
+  verified_at TIMESTAMPTZ NULL,
+  linked_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  last_login_at TIMESTAMPTZ NULL,
+  linked_by VARCHAR(20) NULL,
+  CONSTRAINT auth_identity_pk PRIMARY KEY (auth_identity_id)
+);
+
+CREATE TABLE core.app_user (
+  user_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  display_name VARCHAR(100) NULL,
+  email VARCHAR(255) NULL,
+  public_id VARCHAR(40) NOT NULL,
+  CONSTRAINT app_user_pk PRIMARY KEY (user_id)
+);
+
+CREATE TABLE financial.anomaly_detection (
+  anomaly_detection_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  alert_type VARCHAR(50) NOT NULL,
+  severity VARCHAR(20) NOT NULL,
+  detector_version VARCHAR(20) NOT NULL,
+  baseline_value BIGINT NULL,
+  current_value BIGINT NULL,
+  change_rate DECIMAL(10, 6) NULL,
+  threshold_applied DECIMAL(10, 6) NULL,
+  sample_count INT NULL,
+  baseline_window VARCHAR(30) NULL,
+  cash_impact_amount BIGINT NULL,
+  is_persistent BOOLEAN NULL,
+  handling_status VARCHAR(30) NOT NULL,
+  handled_at TIMESTAMPTZ NULL,
+  linked_scenario_card_id BIGINT NULL,
+  evidence JSONB NULL,
+  detected_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  business_id BIGINT NOT NULL,
+  anomaly_detection_policy_id BIGINT NULL,
+  twin_version_id BIGINT NULL,
+  store_id BIGINT NULL,
+  CONSTRAINT anomaly_detection_pk PRIMARY KEY (anomaly_detection_id)
+);
+
+CREATE TABLE simulation.scenario_card (
+  scenario_card_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  scenario_version_id BIGINT NOT NULL,
+  preset_id VARCHAR(50) NULL,
+  category VARCHAR(30) NULL,
+  kind VARCHAR(20) NOT NULL,
+  action_type VARCHAR(50) NOT NULL,
+  title VARCHAR(100) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  source VARCHAR(30) NOT NULL,
+  locked BOOLEAN NOT NULL,
+  enabled BOOLEAN NOT NULL,
+  user_confirmed BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  schedule_mode VARCHAR(20) NOT NULL,
+  creation_method VARCHAR(20) NOT NULL,
+  ai_impact_summary VARCHAR(1000) NULL,
+  ai_summary_status VARCHAR(20) NOT NULL,
+  allowed_month_start DATE NULL,
+  allowed_month_end DATE NULL,
+  guidance_snapshot JSONB NULL,
+  CONSTRAINT scenario_card_pk PRIMARY KEY (scenario_card_id)
+);
+
+CREATE TABLE simulation.ai_message (
+  ai_message_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  public_id VARCHAR(40) NOT NULL,
+  ai_conversation_id BIGINT NOT NULL,
+  sequence_no BIGINT NOT NULL,
+  role VARCHAR(20) NOT NULL,
+  content TEXT NULL,
+  generation_status VARCHAR(20) NULL,
+  request_id VARCHAR(100) NULL,
+  basis_snapshot JSONB NULL,
+  metrics JSONB NULL,
+  next_actions JSONB NULL,
+  warnings JSONB NULL,
+  interpretation_limits JSONB NULL,
+  follow_up_questions JSONB NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  completed_at TIMESTAMPTZ NULL,
+  CONSTRAINT ai_message_pk PRIMARY KEY (ai_message_id)
+);
+
+CREATE TABLE simulation.ai_answer_job (
+  ai_answer_job_id BIGINT GENERATED BY DEFAULT AS IDENTITY,
+  public_id VARCHAR(40) NOT NULL,
+  business_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  requested_by_user_id BIGINT NOT NULL,
+  ai_conversation_id BIGINT NOT NULL,
+  user_message_id BIGINT NOT NULL,
+  assistant_message_id BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  current_stage VARCHAR(50) NULL,
+  progress_percent INT NOT NULL,
+  retry_count INT NOT NULL,
+  max_retries INT NOT NULL,
+  request_id VARCHAR(100) NULL,
+  idempotency_key VARCHAR(255) NULL,
+  error_code VARCHAR(100) NULL,
+  error_message VARCHAR(500) NULL,
+  basis_snapshot JSONB NOT NULL,
+  requested_at TIMESTAMPTZ NOT NULL,
+  started_at TIMESTAMPTZ NULL,
+  completed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  operation_scope VARCHAR(100) NOT NULL,
+  request_hash VARCHAR(64) NULL,
+  CONSTRAINT ai_answer_job_pk PRIMARY KEY (ai_answer_job_id)
+);
+
+CREATE TABLE core.outbox_event (
+  event_id UUID NOT NULL,
+  aggregate_type VARCHAR(50) NOT NULL,
+  aggregate_id VARCHAR(100) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  schema_version INT NOT NULL DEFAULT 1,
+  business_id BIGINT NOT NULL,
+  payload JSONB NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL,
+  published_at TIMESTAMPTZ NULL,
+  retry_count INT NOT NULL DEFAULT 0,
+  error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT outbox_event_pk PRIMARY KEY (event_id)
+);
+
+CREATE TABLE core.processed_event (
+  event_id UUID NOT NULL,
+  processor VARCHAR(50) NOT NULL,
+  processor_version VARCHAR(20) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  processing_mode VARCHAR(20) NOT NULL DEFAULT 'LIVE',
+  processed_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT processed_event_pk PRIMARY KEY (event_id, processor, processor_version)
+);
+
+CREATE TABLE financial.outbox_event (
+  event_id UUID NOT NULL,
+  aggregate_type VARCHAR(50) NOT NULL,
+  aggregate_id VARCHAR(100) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  schema_version INT NOT NULL DEFAULT 1,
+  business_id BIGINT NOT NULL,
+  payload JSONB NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL,
+  published_at TIMESTAMPTZ NULL,
+  retry_count INT NOT NULL DEFAULT 0,
+  error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT outbox_event_pk PRIMARY KEY (event_id)
+);
+
+CREATE TABLE financial.processed_event (
+  event_id UUID NOT NULL,
+  processor VARCHAR(50) NOT NULL,
+  processor_version VARCHAR(20) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  processing_mode VARCHAR(20) NOT NULL DEFAULT 'LIVE',
+  processed_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT processed_event_pk PRIMARY KEY (event_id, processor, processor_version)
+);
+
+CREATE TABLE simulation.outbox_event (
+  event_id UUID NOT NULL,
+  aggregate_type VARCHAR(50) NOT NULL,
+  aggregate_id VARCHAR(100) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  schema_version INT NOT NULL DEFAULT 1,
+  business_id BIGINT NOT NULL,
+  payload JSONB NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL,
+  published_at TIMESTAMPTZ NULL,
+  retry_count INT NOT NULL DEFAULT 0,
+  error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT outbox_event_pk PRIMARY KEY (event_id)
+);
+
+CREATE TABLE simulation.processed_event (
+  event_id UUID NOT NULL,
+  processor VARCHAR(50) NOT NULL,
+  processor_version VARCHAR(20) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  processing_mode VARCHAR(20) NOT NULL DEFAULT 'LIVE',
+  processed_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT processed_event_pk PRIMARY KEY (event_id, processor, processor_version)
+);
+
+CREATE TABLE notification.outbox_event (
+  event_id UUID NOT NULL,
+  aggregate_type VARCHAR(50) NOT NULL,
+  aggregate_id VARCHAR(100) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  schema_version INT NOT NULL DEFAULT 1,
+  business_id BIGINT NOT NULL,
+  payload JSONB NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL,
+  published_at TIMESTAMPTZ NULL,
+  retry_count INT NOT NULL DEFAULT 0,
+  error_message VARCHAR(500) NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT outbox_event_pk PRIMARY KEY (event_id)
+);
+
+CREATE TABLE notification.processed_event (
+  event_id UUID NOT NULL,
+  processor VARCHAR(50) NOT NULL,
+  processor_version VARCHAR(20) NOT NULL,
+  event_type VARCHAR(50) NOT NULL,
+  processing_mode VARCHAR(20) NOT NULL DEFAULT 'LIVE',
+  processed_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT processed_event_pk PRIMARY KEY (event_id, processor, processor_version)
+);
+
+ALTER TABLE notification.alert ADD CONSTRAINT alert_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.ai_conversation ADD CONSTRAINT ai_conversation_public_id_uq UNIQUE (public_id);
+ALTER TABLE core.store ADD CONSTRAINT store_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.data_source ADD CONSTRAINT data_source_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.financial_twin_version ADD CONSTRAINT financial_twin_version_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_public_id_uq UNIQUE (public_id);
+ALTER TABLE core.password_reset_token ADD CONSTRAINT password_reset_token_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.ai_cfo_run ADD CONSTRAINT ai_cfo_run_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.simulation_suggestion ADD CONSTRAINT simulation_suggestion_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.optimization_candidate ADD CONSTRAINT optimization_candidate_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_public_id_uq UNIQUE (public_id);
+ALTER TABLE core.user_identity ADD CONSTRAINT user_identity_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.optimization_run ADD CONSTRAINT optimization_run_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.diagnostic_snapshot ADD CONSTRAINT diagnostic_snapshot_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.scenario ADD CONSTRAINT scenario_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.recurring_pattern ADD CONSTRAINT recurring_pattern_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.simulation_run ADD CONSTRAINT simulation_run_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.import_file ADD CONSTRAINT import_file_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.backtest_run ADD CONSTRAINT backtest_run_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.settlement_expectation ADD CONSTRAINT settlement_expectation_public_id_uq UNIQUE (public_id);
+ALTER TABLE core.business ADD CONSTRAINT business_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_public_id_uq UNIQUE (public_id);
+ALTER TABLE financial.cash_flow_event ADD CONSTRAINT cash_flow_event_public_id_uq UNIQUE (public_id);
+ALTER TABLE core.auth_identity ADD CONSTRAINT auth_identity_public_id_uq UNIQUE (public_id);
+ALTER TABLE core.app_user ADD CONSTRAINT app_user_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.scenario_card ADD CONSTRAINT scenario_card_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_public_id_uq UNIQUE (public_id);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_public_id_uq UNIQUE (public_id);
+CREATE UNIQUE INDEX business_one_primary_uq ON core.business (owner_user_id) WHERE is_primary;
+CREATE UNIQUE INDEX store_one_primary_uq ON core.store (business_id) WHERE is_primary;
+ALTER TABLE core.business_member ADD CONSTRAINT business_member_membership_uq UNIQUE (business_id, user_id);
+ALTER TABLE core.auth_identity ADD CONSTRAINT auth_identity_provider_identity_uq UNIQUE (provider, provider_user_id);
+ALTER TABLE core.auth_identity ADD CONSTRAINT auth_identity_user_provider_uq UNIQUE (app_user_id, provider);
+ALTER TABLE core.user_identity ADD CONSTRAINT user_identity_identity_uq UNIQUE (identity_type, identity_hash);
+ALTER TABLE core.password_reset_token ADD CONSTRAINT password_reset_token_token_hash_uq UNIQUE (token_hash);
+ALTER TABLE financial.financial_twin ADD CONSTRAINT financial_twin_store_uq UNIQUE (store_id);
+ALTER TABLE financial.financial_twin_version ADD CONSTRAINT financial_twin_version_version_uq UNIQUE (financial_twin_id, version_no);
+CREATE UNIQUE INDEX scenario_one_active_uq ON simulation.scenario (business_id) WHERE status = 'ACTIVE';
+ALTER TABLE simulation.scenario_version ADD CONSTRAINT scenario_version_version_uq UNIQUE (scenario_id, version_no);
+ALTER TABLE simulation.scenario_version ADD CONSTRAINT scenario_version_parent_pair_uq UNIQUE (scenario_version_id, scenario_id);
+CREATE UNIQUE INDEX scenario_evaluation_current_uq ON simulation.scenario_evaluation (scenario_id) WHERE is_current;
+ALTER TABLE simulation.scenario_card_execution_month ADD CONSTRAINT scenario_card_execution_month_month_uq UNIQUE (scenario_card_id, execution_month);
+ALTER TABLE simulation.scenario_card_allowed_month ADD CONSTRAINT scenario_card_allowed_month_month_uq UNIQUE (scenario_card_id, allowed_month);
+CREATE UNIQUE INDEX source_record_external_record_uq ON financial.source_record (data_source_id, external_record_id) WHERE external_record_id IS NOT NULL;
+CREATE UNIQUE INDEX source_record_fingerprint_uq ON financial.source_record (data_source_id, source_fingerprint) WHERE external_record_id IS NULL AND source_fingerprint IS NOT NULL;
+CREATE UNIQUE INDEX data_source_pos_identity_uq ON financial.data_source (store_id, provider, is_mock, external_merchant_id) WHERE source_type = 'POS' AND external_merchant_id IS NOT NULL;
+ALTER TABLE financial.financial_account ADD CONSTRAINT financial_account_external_account_uq UNIQUE (data_source_id, external_account_id);
+CREATE UNIQUE INDEX financial_account_primary_uq ON financial.financial_account (business_id) WHERE is_primary;
+ALTER TABLE financial.loan_account ADD CONSTRAINT loan_account_external_loan_uq UNIQUE (data_source_id, external_loan_id);
+ALTER TABLE financial.import_file ADD CONSTRAINT import_file_file_uq UNIQUE (business_id, file_hash);
+ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_snapshot_uq UNIQUE (pos_link_session_id, snapshot_version);
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_snapshot_pair_uq UNIQUE (pos_link_session_id, snapshot_version);
+ALTER TABLE financial.recurring_pattern_event ADD CONSTRAINT recurring_pattern_event_pair_uq UNIQUE (cash_flow_event_id, recurring_pattern_id);
+ALTER TABLE financial.pos_daily_sales ADD CONSTRAINT pos_daily_sales_daily_uq UNIQUE (data_source_id, store_id, sales_date, payment_method);
+ALTER TABLE simulation.optimization_candidate ADD CONSTRAINT optimization_candidate_candidate_uq UNIQUE (optimization_run_id, candidate_no);
+ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_run_uq UNIQUE (simulation_run_id);
+ALTER TABLE notification.alert ADD CONSTRAINT alert_dedup_uq UNIQUE (business_id, dedup_key);
+ALTER TABLE notification.notification_preference ADD CONSTRAINT notification_preference_user_uq UNIQUE (user_id);
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_sequence_uq UNIQUE (ai_conversation_id, sequence_no);
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_parent_pair_uq UNIQUE (ai_message_id, ai_conversation_id);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_assistant_message_uq UNIQUE (assistant_message_id);
+ALTER TABLE simulation.ai_answer_source ADD CONSTRAINT ai_answer_source_message_source_uq UNIQUE (ai_message_id, source_id);
+ALTER TABLE financial.annual_financial_input ADD CONSTRAINT annual_financial_input_year_uq UNIQUE NULLS NOT DISTINCT (business_id, store_id, fiscal_year);
+CREATE UNIQUE INDEX simulation_job_intake_uq ON simulation.simulation_job (business_id, operation_scope, idempotency_key) WHERE idempotency_key IS NOT NULL;
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_request_hash_ck CHECK (idempotency_key IS NULL OR request_hash IS NOT NULL);
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_progress_ck CHECK (progress_percent BETWEEN 0 AND 100);
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_retry_ck CHECK (retry_count >= 0 AND max_retries >= 0);
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_status_ck CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED'));
+CREATE UNIQUE INDEX sync_job_intake_uq ON financial.sync_job (business_id, operation_scope, idempotency_key) WHERE idempotency_key IS NOT NULL;
+ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_request_hash_ck CHECK (idempotency_key IS NULL OR request_hash IS NOT NULL);
+ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_progress_ck CHECK (progress_percent BETWEEN 0 AND 100);
+ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_retry_ck CHECK (retry_count >= 0 AND max_retries >= 0);
+ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_status_ck CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED'));
+CREATE UNIQUE INDEX ai_answer_job_intake_uq ON simulation.ai_answer_job (business_id, operation_scope, idempotency_key) WHERE idempotency_key IS NOT NULL;
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_request_hash_ck CHECK (idempotency_key IS NULL OR request_hash IS NOT NULL);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_progress_ck CHECK (progress_percent BETWEEN 0 AND 100);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_retry_ck CHECK (retry_count >= 0 AND max_retries >= 0);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_status_ck CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED'));
+CREATE UNIQUE INDEX simulation_job_reevaluation_basis_uq ON simulation.simulation_job (business_id, scenario_version_id, twin_version_id, engine_version) WHERE job_type = 'REEVALUATION';
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_reevaluation_basis_ck CHECK (job_type <> 'REEVALUATION' OR (scenario_version_id IS NOT NULL AND twin_version_id IS NOT NULL AND engine_version IS NOT NULL));
+ALTER TABLE core.business ADD CONSTRAINT business_reserve_ck CHECK (minimum_reserve_balance >= 0);
+ALTER TABLE simulation.scenario ADD CONSTRAINT scenario_status_ck CHECK (status IN ('DRAFT','SAVED','ACTIVE','ARCHIVED'));
+ALTER TABLE financial.source_record ADD CONSTRAINT source_record_dedup_identity_ck CHECK (external_record_id IS NOT NULL OR source_fingerprint IS NOT NULL);
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_attempts_ck CHECK (attempt_count >= 0 AND max_attempts > 0 AND attempt_count <= max_attempts);
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_consumption_ck CHECK (used_at IS NULL OR (verification_status = 'VERIFIED' AND verified_at IS NOT NULL AND data_source_id IS NOT NULL AND used_at < expires_at));
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_expiry_ck CHECK (expires_at > requested_at);
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_adapter_ck CHECK (adapter_mode IN ('MOCK','REAL'));
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_adapter_ck CHECK (adapter_mode IN ('MOCK','REAL'));
+ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_adapter_ck CHECK (adapter_mode IN ('MOCK','REAL'));
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_status_ck CHECK (status IN ('AWAITING_CONFIRMATION','COMPLETED','EXPIRED','CANCELLED'));
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_mode_ck CHECK ((connection_mode = 'NEW' AND target_data_source_id IS NULL) OR (connection_mode = 'RECONNECT' AND target_data_source_id IS NOT NULL));
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_confirmation_ck CHECK (status <> 'COMPLETED' OR (data_source_id IS NOT NULL AND completed_at IS NOT NULL AND completed_at < expires_at));
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_snapshot_ck CHECK (snapshot_version > 0);
+ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_confirmation_ck CHECK (user_confirmed_at IS NULL OR (data_source_id IS NOT NULL AND confirmed_by_user_id IS NOT NULL));
+ALTER TABLE simulation.scenario_card_execution_month ADD CONSTRAINT scenario_card_execution_month_month_start_ck CHECK (EXTRACT(DAY FROM execution_month) = 1);
+ALTER TABLE simulation.scenario_card_allowed_month ADD CONSTRAINT scenario_card_allowed_month_month_start_ck CHECK (EXTRACT(DAY FROM allowed_month) = 1);
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_recurrence_ck CHECK (recurrence IN ('NONE','WEEKLY','MONTHLY'));
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_duration_ck CHECK (start_offset_month >= 0 AND (duration_months IS NULL OR duration_months > 0));
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_range_ck CHECK (minimum_value IS NULL OR maximum_value IS NULL OR minimum_value <= maximum_value);
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_payment_object_ck CHECK (payment_terms IS NULL OR jsonb_typeof(payment_terms) = 'object');
+ALTER TABLE simulation.ai_conversation ADD CONSTRAINT ai_conversation_expiry_ck CHECK (expires_at > updated_at AND updated_at >= created_at);
+ALTER TABLE simulation.ai_conversation ADD CONSTRAINT ai_conversation_consent_ck CHECK ((allow_external_sources AND external_sources_consented_at IS NOT NULL) OR (NOT allow_external_sources AND external_sources_consented_at IS NULL));
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_role_ck CHECK (role IN ('USER','ASSISTANT'));
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_sequence_ck CHECK (sequence_no > 0);
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_generation_ck CHECK ((role = 'USER' AND content IS NOT NULL AND generation_status IS NULL) OR (role = 'ASSISTANT' AND generation_status IS NOT NULL AND generation_status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED') AND (generation_status <> 'SUCCEEDED' OR content IS NOT NULL)));
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_message_pair_ck CHECK (user_message_id <> assistant_message_id);
+ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_reserve_ck CHECK (effective_reserve_amount >= 0);
+ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_safety_margin_ck CHECK (safety_margin = minimum_balance - effective_reserve_amount);
+ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_shortfall_ck CHECK (maximum_shortfall = GREATEST(0::bigint, -minimum_balance));
+ALTER TABLE simulation.simulation_timeline ADD CONSTRAINT simulation_timeline_balance_ck CHECK (net_cash_flow = cash_in - cash_out AND closing_balance = opening_balance + net_cash_flow);
+ALTER TABLE simulation.simulation_timeline ADD CONSTRAINT simulation_timeline_axis_ck CHECK (axis_month_offset IS NULL OR axis_month_offset BETWEEN 0 AND 11);
+ALTER TABLE simulation.simulation_timeline ADD CONSTRAINT simulation_timeline_period_ck CHECK (period_end > period_start);
+ALTER TABLE financial.cash_flow_event ADD CONSTRAINT cash_flow_event_direction_ck CHECK (direction IN ('IN','OUT'));
+ALTER TABLE financial.cash_flow_event ADD CONSTRAINT cash_flow_event_amount_ck CHECK (amount >= 0);
+ALTER TABLE financial.financial_twin_cash_flow ADD CONSTRAINT financial_twin_cash_flow_direction_ck CHECK (direction IN ('IN','OUT'));
+ALTER TABLE financial.financial_twin_cash_flow ADD CONSTRAINT financial_twin_cash_flow_amount_ck CHECK (amount >= 0);
+ALTER TABLE simulation.ai_conversation ADD CONSTRAINT ai_conversation_scenario_id_fk FOREIGN KEY (scenario_id) REFERENCES simulation.scenario (scenario_id);
+ALTER TABLE simulation.ai_conversation ADD CONSTRAINT ai_conversation_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE core.store ADD CONSTRAINT store_business_id_fk FOREIGN KEY (business_id) REFERENCES core.business (business_id);
+ALTER TABLE notification.alert_impact ADD CONSTRAINT alert_impact_alert_id_fk FOREIGN KEY (alert_id) REFERENCES notification.alert (alert_id);
+ALTER TABLE financial.financial_twin_version ADD CONSTRAINT financial_twin_version_financial_twin_id_fk FOREIGN KEY (financial_twin_id) REFERENCES financial.financial_twin (financial_twin_id);
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE financial.account_verification ADD CONSTRAINT account_verification_financial_account_id_fk FOREIGN KEY (financial_account_id) REFERENCES financial.financial_account (financial_account_id);
+ALTER TABLE core.password_reset_token ADD CONSTRAINT password_reset_token_user_id_fk FOREIGN KEY (user_id) REFERENCES core.app_user (user_id);
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_target_data_source_id_fk FOREIGN KEY (target_data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE simulation.ai_cfo_run ADD CONSTRAINT ai_cfo_run_simulation_job_id_fk FOREIGN KEY (simulation_job_id) REFERENCES simulation.simulation_job (simulation_job_id);
+ALTER TABLE simulation.ai_cfo_run ADD CONSTRAINT ai_cfo_run_scenario_id_fk FOREIGN KEY (scenario_id) REFERENCES simulation.scenario (scenario_id);
+ALTER TABLE simulation.ai_cfo_run ADD CONSTRAINT ai_cfo_run_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE financial.financial_twin_cash_flow ADD CONSTRAINT financial_twin_cash_flow_twin_version_id_fk FOREIGN KEY (twin_version_id) REFERENCES financial.financial_twin_version (twin_version_id);
+ALTER TABLE financial.financial_twin_cash_flow ADD CONSTRAINT financial_twin_cash_flow_source_cash_flow_event_id_fk FOREIGN KEY (source_cash_flow_event_id) REFERENCES financial.cash_flow_event (cash_flow_event_id);
+ALTER TABLE simulation.simulation_suggestion ADD CONSTRAINT simulation_suggestion_simulation_result_id_fk FOREIGN KEY (simulation_result_id) REFERENCES simulation.simulation_result (simulation_result_id);
+ALTER TABLE simulation.simulation_suggestion ADD CONSTRAINT simulation_suggestion_scenario_card_id_fk FOREIGN KEY (scenario_card_id) REFERENCES simulation.scenario_card (scenario_card_id);
+ALTER TABLE simulation.simulation_suggestion ADD CONSTRAINT simulation_suggestion_candidate_simulation_result_id_fk FOREIGN KEY (candidate_simulation_result_id) REFERENCES simulation.simulation_result (simulation_result_id);
+ALTER TABLE financial.recurring_pattern_event ADD CONSTRAINT recurring_pattern_event_cash_flow_event_id_fk FOREIGN KEY (cash_flow_event_id) REFERENCES financial.cash_flow_event (cash_flow_event_id);
+ALTER TABLE financial.recurring_pattern_event ADD CONSTRAINT recurring_pattern_event_recurring_pattern_id_fk FOREIGN KEY (recurring_pattern_id) REFERENCES financial.recurring_pattern (recurring_pattern_id);
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_scenario_card_id_fk FOREIGN KEY (scenario_card_id) REFERENCES simulation.scenario_card (scenario_card_id);
+ALTER TABLE simulation.optimization_candidate ADD CONSTRAINT optimization_candidate_optimization_run_id_fk FOREIGN KEY (optimization_run_id) REFERENCES simulation.optimization_run (optimization_run_id);
+ALTER TABLE simulation.optimization_candidate ADD CONSTRAINT optimization_candidate_simulation_result_id_fk FOREIGN KEY (simulation_result_id) REFERENCES simulation.simulation_result (simulation_result_id);
+ALTER TABLE financial.settlement_match ADD CONSTRAINT settlement_match_settlement_expectation_id_fk FOREIGN KEY (settlement_expectation_id) REFERENCES financial.settlement_expectation (settlement_expectation_id);
+ALTER TABLE financial.settlement_match ADD CONSTRAINT settlement_match_actual_cash_flow_event_id_fk FOREIGN KEY (actual_cash_flow_event_id) REFERENCES financial.cash_flow_event (cash_flow_event_id);
+ALTER TABLE financial.source_record ADD CONSTRAINT source_record_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE financial.source_record ADD CONSTRAINT source_record_financial_account_id_fk FOREIGN KEY (financial_account_id) REFERENCES financial.financial_account (financial_account_id);
+ALTER TABLE financial.source_record ADD CONSTRAINT source_record_import_file_id_fk FOREIGN KEY (import_file_id) REFERENCES financial.import_file (import_file_id);
+ALTER TABLE core.business_member ADD CONSTRAINT business_member_business_id_fk FOREIGN KEY (business_id) REFERENCES core.business (business_id);
+ALTER TABLE core.business_member ADD CONSTRAINT business_member_user_id_fk FOREIGN KEY (user_id) REFERENCES core.app_user (user_id);
+ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE core.user_identity ADD CONSTRAINT user_identity_user_id_fk FOREIGN KEY (user_id) REFERENCES core.app_user (user_id);
+ALTER TABLE financial.financial_twin_assumption ADD CONSTRAINT financial_twin_assumption_twin_version_id_fk FOREIGN KEY (twin_version_id) REFERENCES financial.financial_twin_version (twin_version_id);
+ALTER TABLE financial.financial_twin_pattern ADD CONSTRAINT financial_twin_pattern_twin_version_id_fk FOREIGN KEY (twin_version_id) REFERENCES financial.financial_twin_version (twin_version_id);
+ALTER TABLE financial.financial_twin_pattern ADD CONSTRAINT financial_twin_pattern_source_recurring_pattern_id_fk FOREIGN KEY (source_recurring_pattern_id) REFERENCES financial.recurring_pattern (recurring_pattern_id);
+ALTER TABLE simulation.optimization_run ADD CONSTRAINT optimization_run_simulation_job_id_fk FOREIGN KEY (simulation_job_id) REFERENCES simulation.simulation_job (simulation_job_id);
+ALTER TABLE simulation.optimization_run ADD CONSTRAINT optimization_run_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE simulation.optimization_run ADD CONSTRAINT optimization_run_search_policy_id_fk FOREIGN KEY (search_policy_id) REFERENCES simulation.search_policy (search_policy_id);
+ALTER TABLE simulation.search_policy ADD CONSTRAINT search_policy_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE financial.diagnostic_snapshot ADD CONSTRAINT diagnostic_snapshot_twin_version_id_fk FOREIGN KEY (twin_version_id) REFERENCES financial.financial_twin_version (twin_version_id);
+ALTER TABLE simulation.scenario_version ADD CONSTRAINT scenario_version_scenario_id_fk FOREIGN KEY (scenario_id) REFERENCES simulation.scenario (scenario_id);
+ALTER TABLE simulation.scenario ADD CONSTRAINT scenario_source_scenario_id_fk FOREIGN KEY (source_scenario_id) REFERENCES simulation.scenario (scenario_id);
+ALTER TABLE financial.financial_account ADD CONSTRAINT financial_account_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE simulation.ai_answer_source ADD CONSTRAINT ai_answer_source_ai_message_id_fk FOREIGN KEY (ai_message_id) REFERENCES simulation.ai_message (ai_message_id);
+ALTER TABLE financial.loan_account ADD CONSTRAINT loan_account_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE simulation.simulation_run ADD CONSTRAINT simulation_run_simulation_job_id_fk FOREIGN KEY (simulation_job_id) REFERENCES simulation.simulation_job (simulation_job_id);
+ALTER TABLE simulation.simulation_run ADD CONSTRAINT simulation_run_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE simulation.simulation_run ADD CONSTRAINT simulation_run_baseline_run_id_fk FOREIGN KEY (baseline_run_id) REFERENCES simulation.simulation_run (simulation_run_id);
+ALTER TABLE core.audit_log ADD CONSTRAINT audit_log_business_id_fk FOREIGN KEY (business_id) REFERENCES core.business (business_id);
+ALTER TABLE core.audit_log ADD CONSTRAINT audit_log_user_id_fk FOREIGN KEY (user_id) REFERENCES core.app_user (user_id);
+ALTER TABLE simulation.scenario_card_execution_month ADD CONSTRAINT scenario_card_execution_month_scenario_card_id_fk FOREIGN KEY (scenario_card_id) REFERENCES simulation.scenario_card (scenario_card_id);
+ALTER TABLE simulation.scenario_card_allowed_month ADD CONSTRAINT scenario_card_allowed_month_scenario_card_id_fk FOREIGN KEY (scenario_card_id) REFERENCES simulation.scenario_card (scenario_card_id);
+ALTER TABLE simulation.ai_structuring_session ADD CONSTRAINT ai_structuring_session_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE financial.import_file ADD CONSTRAINT import_file_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE financial.import_file ADD CONSTRAINT import_file_sync_job_id_fk FOREIGN KEY (sync_job_id) REFERENCES financial.sync_job (sync_job_id);
+ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_scenario_id_fk FOREIGN KEY (scenario_id) REFERENCES simulation.scenario (scenario_id);
+ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_simulation_run_id_fk FOREIGN KEY (simulation_run_id) REFERENCES simulation.simulation_run (simulation_run_id);
+ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_simulation_result_id_fk FOREIGN KEY (simulation_result_id) REFERENCES simulation.simulation_result (simulation_result_id);
+ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_previous_evaluation_id_fk FOREIGN KEY (previous_evaluation_id) REFERENCES simulation.scenario_evaluation (scenario_evaluation_id);
+ALTER TABLE financial.external_credential ADD CONSTRAINT external_credential_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE simulation.backtest_run ADD CONSTRAINT backtest_run_simulation_run_id_fk FOREIGN KEY (simulation_run_id) REFERENCES simulation.simulation_run (simulation_run_id);
+ALTER TABLE simulation.simulation_timeline ADD CONSTRAINT simulation_timeline_simulation_run_id_fk FOREIGN KEY (simulation_run_id) REFERENCES simulation.simulation_run (simulation_run_id);
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE financial.settlement_expectation ADD CONSTRAINT settlement_expectation_source_record_id_fk FOREIGN KEY (source_record_id) REFERENCES financial.source_record (source_record_id);
+ALTER TABLE financial.settlement_expectation ADD CONSTRAINT settlement_expectation_cash_flow_event_id_fk FOREIGN KEY (cash_flow_event_id) REFERENCES financial.cash_flow_event (cash_flow_event_id);
+ALTER TABLE financial.pos_daily_sales ADD CONSTRAINT pos_daily_sales_data_source_id_fk FOREIGN KEY (data_source_id) REFERENCES financial.data_source (data_source_id);
+ALTER TABLE financial.pos_daily_sales ADD CONSTRAINT pos_daily_sales_source_record_id_fk FOREIGN KEY (source_record_id) REFERENCES financial.source_record (source_record_id);
+ALTER TABLE simulation.backtest_timeline ADD CONSTRAINT backtest_timeline_backtest_run_id_fk FOREIGN KEY (backtest_run_id) REFERENCES simulation.backtest_run (backtest_run_id);
+ALTER TABLE core.business ADD CONSTRAINT business_owner_user_id_fk FOREIGN KEY (owner_user_id) REFERENCES core.app_user (user_id);
+ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_simulation_run_id_fk FOREIGN KEY (simulation_run_id) REFERENCES simulation.simulation_run (simulation_run_id);
+ALTER TABLE financial.cash_flow_event ADD CONSTRAINT cash_flow_event_source_record_id_fk FOREIGN KEY (source_record_id) REFERENCES financial.source_record (source_record_id);
+ALTER TABLE core.auth_identity ADD CONSTRAINT auth_identity_app_user_id_fk FOREIGN KEY (app_user_id) REFERENCES core.app_user (user_id);
+ALTER TABLE financial.anomaly_detection ADD CONSTRAINT anomaly_detection_anomaly_detection_policy_id_fk FOREIGN KEY (anomaly_detection_policy_id) REFERENCES financial.anomaly_detection_policy (anomaly_detection_policy_id);
+ALTER TABLE financial.anomaly_detection ADD CONSTRAINT anomaly_detection_twin_version_id_fk FOREIGN KEY (twin_version_id) REFERENCES financial.financial_twin_version (twin_version_id);
+ALTER TABLE simulation.scenario_card ADD CONSTRAINT scenario_card_scenario_version_id_fk FOREIGN KEY (scenario_version_id) REFERENCES simulation.scenario_version (scenario_version_id);
+ALTER TABLE simulation.ai_message ADD CONSTRAINT ai_message_ai_conversation_id_fk FOREIGN KEY (ai_conversation_id) REFERENCES simulation.ai_conversation (ai_conversation_id);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_ai_conversation_id_fk FOREIGN KEY (ai_conversation_id) REFERENCES simulation.ai_conversation (ai_conversation_id);
+ALTER TABLE simulation.scenario ADD CONSTRAINT scenario_current_version_fk FOREIGN KEY (current_version_id, scenario_id) REFERENCES simulation.scenario_version (scenario_version_id, scenario_id);
+ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_session_snapshot_fk FOREIGN KEY (pos_link_session_id, snapshot_version) REFERENCES financial.pos_link_session (pos_link_session_id, snapshot_version);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_user_message_fk FOREIGN KEY (user_message_id, ai_conversation_id) REFERENCES simulation.ai_message (ai_message_id, ai_conversation_id);
+ALTER TABLE simulation.ai_answer_job ADD CONSTRAINT ai_answer_job_assistant_message_fk FOREIGN KEY (assistant_message_id, ai_conversation_id) REFERENCES simulation.ai_message (ai_message_id, ai_conversation_id);
+CREATE INDEX fk_lookup_1 ON simulation.ai_conversation (scenario_id);
+CREATE INDEX fk_lookup_2 ON simulation.ai_conversation (scenario_version_id);
+CREATE INDEX fk_lookup_3 ON core.store (business_id);
+CREATE INDEX fk_lookup_4 ON notification.alert_impact (alert_id);
+CREATE INDEX fk_lookup_5 ON financial.financial_twin_version (financial_twin_id);
+CREATE INDEX fk_lookup_6 ON financial.account_verification (data_source_id);
+CREATE INDEX fk_lookup_7 ON financial.account_verification (financial_account_id);
+CREATE INDEX fk_lookup_8 ON core.password_reset_token (user_id);
+CREATE INDEX fk_lookup_9 ON financial.pos_link_session (data_source_id);
+CREATE INDEX fk_lookup_10 ON financial.pos_link_session (target_data_source_id);
+CREATE INDEX fk_lookup_11 ON financial.sync_job (data_source_id);
+CREATE INDEX fk_lookup_12 ON simulation.ai_cfo_run (simulation_job_id);
+CREATE INDEX fk_lookup_13 ON simulation.ai_cfo_run (scenario_id);
+CREATE INDEX fk_lookup_14 ON simulation.ai_cfo_run (scenario_version_id);
+CREATE INDEX fk_lookup_15 ON financial.financial_twin_cash_flow (twin_version_id);
+CREATE INDEX fk_lookup_16 ON financial.financial_twin_cash_flow (source_cash_flow_event_id);
+CREATE INDEX fk_lookup_17 ON simulation.simulation_suggestion (simulation_result_id);
+CREATE INDEX fk_lookup_18 ON simulation.simulation_suggestion (scenario_card_id);
+CREATE INDEX fk_lookup_19 ON simulation.simulation_suggestion (candidate_simulation_result_id);
+CREATE INDEX fk_lookup_20 ON financial.recurring_pattern_event (cash_flow_event_id);
+CREATE INDEX fk_lookup_21 ON financial.recurring_pattern_event (recurring_pattern_id);
+CREATE INDEX fk_lookup_22 ON simulation.scenario_card_effect (scenario_card_id);
+CREATE INDEX fk_lookup_23 ON simulation.optimization_candidate (optimization_run_id);
+CREATE INDEX fk_lookup_24 ON simulation.optimization_candidate (simulation_result_id);
+CREATE INDEX fk_lookup_25 ON financial.settlement_match (settlement_expectation_id);
+CREATE INDEX fk_lookup_26 ON financial.settlement_match (actual_cash_flow_event_id);
+CREATE INDEX fk_lookup_27 ON financial.source_record (data_source_id);
+CREATE INDEX fk_lookup_28 ON financial.source_record (financial_account_id);
+CREATE INDEX fk_lookup_29 ON financial.source_record (import_file_id);
+CREATE INDEX fk_lookup_30 ON core.business_member (business_id);
+CREATE INDEX fk_lookup_31 ON core.business_member (user_id);
+CREATE INDEX fk_lookup_32 ON financial.store_profile (data_source_id);
+CREATE INDEX fk_lookup_33 ON core.user_identity (user_id);
+CREATE INDEX fk_lookup_34 ON financial.financial_twin_assumption (twin_version_id);
+CREATE INDEX fk_lookup_35 ON financial.financial_twin_pattern (twin_version_id);
+CREATE INDEX fk_lookup_36 ON financial.financial_twin_pattern (source_recurring_pattern_id);
+CREATE INDEX fk_lookup_37 ON simulation.optimization_run (simulation_job_id);
+CREATE INDEX fk_lookup_38 ON simulation.optimization_run (scenario_version_id);
+CREATE INDEX fk_lookup_39 ON simulation.optimization_run (search_policy_id);
+CREATE INDEX fk_lookup_40 ON simulation.search_policy (scenario_version_id);
+CREATE INDEX fk_lookup_41 ON financial.diagnostic_snapshot (twin_version_id);
+CREATE INDEX fk_lookup_42 ON simulation.scenario_version (scenario_id);
+CREATE INDEX fk_lookup_43 ON simulation.scenario (source_scenario_id);
+CREATE INDEX fk_lookup_44 ON financial.financial_account (data_source_id);
+CREATE INDEX fk_lookup_45 ON simulation.ai_answer_source (ai_message_id);
+CREATE INDEX fk_lookup_46 ON financial.loan_account (data_source_id);
+CREATE INDEX fk_lookup_47 ON simulation.simulation_run (simulation_job_id);
+CREATE INDEX fk_lookup_48 ON simulation.simulation_run (scenario_version_id);
+CREATE INDEX fk_lookup_49 ON simulation.simulation_run (baseline_run_id);
+CREATE INDEX fk_lookup_50 ON core.audit_log (business_id);
+CREATE INDEX fk_lookup_51 ON core.audit_log (user_id);
+CREATE INDEX fk_lookup_52 ON simulation.scenario_card_execution_month (scenario_card_id);
+CREATE INDEX fk_lookup_53 ON simulation.scenario_card_allowed_month (scenario_card_id);
+CREATE INDEX fk_lookup_54 ON simulation.ai_structuring_session (scenario_version_id);
+CREATE INDEX fk_lookup_55 ON financial.import_file (data_source_id);
+CREATE INDEX fk_lookup_56 ON financial.import_file (sync_job_id);
+CREATE INDEX fk_lookup_57 ON simulation.scenario_evaluation (scenario_id);
+CREATE INDEX fk_lookup_58 ON simulation.scenario_evaluation (scenario_version_id);
+CREATE INDEX fk_lookup_59 ON simulation.scenario_evaluation (simulation_run_id);
+CREATE INDEX fk_lookup_60 ON simulation.scenario_evaluation (simulation_result_id);
+CREATE INDEX fk_lookup_61 ON simulation.scenario_evaluation (previous_evaluation_id);
+CREATE INDEX fk_lookup_62 ON financial.external_credential (data_source_id);
+CREATE INDEX fk_lookup_63 ON simulation.backtest_run (simulation_run_id);
+CREATE INDEX fk_lookup_64 ON simulation.simulation_timeline (simulation_run_id);
+CREATE INDEX fk_lookup_65 ON simulation.simulation_job (scenario_version_id);
+CREATE INDEX fk_lookup_66 ON financial.settlement_expectation (source_record_id);
+CREATE INDEX fk_lookup_67 ON financial.settlement_expectation (cash_flow_event_id);
+CREATE INDEX fk_lookup_68 ON financial.pos_daily_sales (data_source_id);
+CREATE INDEX fk_lookup_69 ON financial.pos_daily_sales (source_record_id);
+CREATE INDEX fk_lookup_70 ON simulation.backtest_timeline (backtest_run_id);
+CREATE INDEX fk_lookup_71 ON core.business (owner_user_id);
+CREATE INDEX fk_lookup_72 ON simulation.simulation_result (simulation_run_id);
+CREATE INDEX fk_lookup_73 ON financial.cash_flow_event (source_record_id);
+CREATE INDEX fk_lookup_74 ON core.auth_identity (app_user_id);
+CREATE INDEX fk_lookup_75 ON financial.anomaly_detection (anomaly_detection_policy_id);
+CREATE INDEX fk_lookup_76 ON financial.anomaly_detection (twin_version_id);
+CREATE INDEX fk_lookup_77 ON simulation.scenario_card (scenario_version_id);
+CREATE INDEX fk_lookup_78 ON simulation.ai_message (ai_conversation_id);
+CREATE INDEX fk_lookup_79 ON simulation.ai_answer_job (ai_conversation_id);
+CREATE INDEX fk_lookup_80 ON simulation.scenario (current_version_id, scenario_id);
+CREATE INDEX fk_lookup_81 ON financial.store_profile (pos_link_session_id, snapshot_version);
+CREATE INDEX fk_lookup_82 ON simulation.ai_answer_job (user_message_id, ai_conversation_id);
+CREATE INDEX fk_lookup_83 ON simulation.ai_answer_job (assistant_message_id, ai_conversation_id);
+CREATE INDEX outbox_pending_idx ON core.outbox_event (status, occurred_at);
+CREATE INDEX outbox_pending_idx ON financial.outbox_event (status, occurred_at);
+CREATE INDEX outbox_pending_idx ON simulation.outbox_event (status, occurred_at);
+CREATE INDEX outbox_pending_idx ON notification.outbox_event (status, occurred_at);
+CREATE INDEX conversation_history_idx ON simulation.ai_conversation (business_id, store_id, user_id, updated_at DESC);
+
+COMMENT ON TABLE notification.alert IS 'REVIEW; 소유 서비스 스키마: notification';
+COMMENT ON COLUMN notification.alert.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN notification.alert.scenario_id IS '논리 FK -> simulation.SCENARIO';
+COMMENT ON COLUMN notification.alert.alert_type IS 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_NEW_CASH_GAP / UNKNOWN_TRANSACTION - FR-ALERT-003';
+COMMENT ON COLUMN notification.alert.severity IS 'INFO / WARNING / CRITICAL - FR-ALERT-004 / FR-ALERT-011 필터링 기준';
+COMMENT ON COLUMN notification.alert.source_event_id IS 'OUTBOX_EVENT.event_id 를 trace id 로만 사용. 물리 FK 없음';
+COMMENT ON COLUMN notification.alert.is_read IS 'FR-ALERT-004 읽음 상태';
+COMMENT ON COLUMN notification.alert.previous_value IS 'FR-ALERT-002 변화 전 값';
+COMMENT ON COLUMN notification.alert.current_value IS 'FR-ALERT-002 변화 후 값';
+COMMENT ON COLUMN notification.alert.dedup_key IS 'UNIQUE(business_id, dedup_key) - FR-ALERT-005 / BR-019 중복 알림 억제';
+COMMENT ON COLUMN notification.alert.target_type IS 'FR-ALERT-006 연결 대상 종류. 다형 참조이므로 물리 FK 없음';
+COMMENT ON COLUMN notification.alert.target_id IS 'FR-ALERT-006 연결 대상 ID';
+COMMENT ON COLUMN notification.alert.anomaly_detection_id IS '논리 FK -> financial.ANOMALY_DETECTION';
+COMMENT ON COLUMN notification.alert.ai_explanation IS '프로토타입 AI 도우미의 설명. 숫자 판정(ANOMALY_DETECTION)과 분리해 보관';
+COMMENT ON COLUMN notification.alert.store_id IS '논리 FK -> core.STORE';
+COMMENT ON COLUMN notification.alert.public_id IS 'API 공개 식별자 (alt_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN notification.alert.threshold_applied IS 'FR-ALERT-002 알림 생성에 적용한 임계값. FR-ALERT-010 운영 설정 기본값 또는 사용자 편집값';
+COMMENT ON TABLE simulation.ai_conversation IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON TABLE core.store IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.store.name IS '기획서 §77 강남점 / 성수점 / 잠실점';
+COMMENT ON COLUMN core.store.address IS '프로토타입 서울특별시 강남구 테헤란로 123. BUSINESS 에서 이 컬럼으로 이동';
+COMMENT ON COLUMN core.store.status IS 'PREPARING / ACTIVE / CLOSED';
+COMMENT ON COLUMN core.store.is_primary IS '기획서 §77 최초 회원가입 시 대표 매장 1개를 먼저 등록. 매장 전환 UX 의 기본 선택 매장. UNIQUE(business_id) WHERE is_primary';
+COMMENT ON COLUMN core.store.public_id IS 'API 공개 식별자 (str_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE notification.alert_impact IS 'REVIEW; 소유 서비스 스키마: notification';
+COMMENT ON COLUMN notification.alert_impact.impact_type IS 'NEW_CASH_GAP / SAFETY_MARGIN_DROP / RESERVE_BREACH / VERDICT_CHANGED';
+COMMENT ON COLUMN notification.alert_impact.previous_verdict IS 'SAFE / WARNING / RISK';
+COMMENT ON COLUMN notification.alert_impact.current_verdict IS '기획서 §74 SAFE -> WARNING / RISK. FR-RES-013 판정 변화';
+COMMENT ON COLUMN notification.alert_impact.previous_value IS '예 기존 안전마진 +500만원';
+COMMENT ON COLUMN notification.alert_impact.current_value IS '예 새 안전마진 -300만원';
+COMMENT ON COLUMN notification.alert_impact.scenario_id IS '논리 FK -> simulation.SCENARIO';
+COMMENT ON COLUMN notification.alert_impact.simulation_run_id IS '논리 FK -> simulation.SIMULATION_RUN';
+COMMENT ON TABLE financial.financial_twin IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.financial_twin.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.financial_twin.store_id IS '논리 FK -> core.STORE. 기획서 §77 Store 1:1 Financial Twin. UNIQUE(store_id) - v1.5 §7.1';
+COMMENT ON TABLE financial.data_source IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.data_source.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.data_source.source_type IS 'BANK_ACCOUNT / POS / CARD_SETTLEMENT / DELIVERY_SETTLEMENT / LOAN / MANUAL';
+COMMENT ON COLUMN financial.data_source.connection_status IS 'CONNECTING / CONNECTED / PARTIAL / FAILED / DISCONNECTED - 요구사항 §9.1';
+COMMENT ON COLUMN financial.data_source.provider IS 'TOSS_PLACE / SSAFY_FINANCE / CARD_SETTLEMENT_FILE / DELIVERY_SETTLEMENT_FILE / MOCK';
+COMMENT ON COLUMN financial.data_source.external_merchant_id IS 'POS-05 서비스 코드 검증으로 조회한 provider 사업장 ID. POS-08 사용자 확정 시 저장. POS 식별 유일 범위는 store_id/provider/is_mock/external_merchant_id이다.';
+COMMENT ON COLUMN financial.data_source.credential_ref IS '자격증명 저장소 참조 키만 보관. 원문은 저장하지 않는다 (NFR-008). 상세 이력은 EXTERNAL_CREDENTIAL 에서 관리한다';
+COMMENT ON COLUMN financial.data_source.token_expires_at IS '아키텍처 External Access Token Cache. 만료형 Token 사용 시 (NFR-031)';
+COMMENT ON COLUMN financial.data_source.is_mock IS 'FR-DATA-015 Mock Adapter 여부';
+COMMENT ON COLUMN financial.data_source.external_merchant_name IS 'Provider 가 알려준 가맹점명. 토스 Merchant API 의 name / displayName';
+COMMENT ON COLUMN financial.data_source.external_business_number IS 'Provider 가 알려준 사업자번호. BUSINESS.business_registration_number(우리가 검증한 값)와 의미가 다르다';
+COMMENT ON COLUMN financial.data_source.connected_at IS '연결 완료 시각';
+COMMENT ON COLUMN financial.data_source.disconnected_at IS 'FR-DATA-016 연결 해제 시각';
+COMMENT ON COLUMN financial.data_source.store_id IS '논리 FK -> core.STORE. POS 연결은 매장 단위. 사업용 계좌 연결은 사업자 공용이면 NULL';
+COMMENT ON COLUMN financial.data_source.public_id IS 'API 공개 식별자 (ds_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN financial.data_source.seed_version IS 'FR-DATA-022 Seed 데이터 버전. 같은 Seed 버전과 엔진 버전이면 동일한 시연 결과를 재현한다. 요구사항 §9 DataSource';
+COMMENT ON COLUMN financial.data_source.provides_item_level_sales IS 'FR-DATA-007 상품명·수량·상품별 매출 제공 여부. 연결 화면에 표시한다';
+COMMENT ON TABLE financial.financial_twin_version IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.financial_twin_version.version_no IS 'FR-TWIN-003 / FR-TWIN-004 신규 데이터·사용자 수정 시 새 버전';
+COMMENT ON COLUMN financial.financial_twin_version.as_of_at IS 'FR-TWIN-003 Twin 생성 기준 시점';
+COMMENT ON COLUMN financial.financial_twin_version.current_cash_balance IS 'FR-DATA-019 복수 현금성 계좌 합산 잔액. BR-031 부채와 상계하지 않는다';
+COMMENT ON COLUMN financial.financial_twin_version.debt_balance IS 'FR-DATA-020 / BR-031 부채 계정 합계. 현금과 상계하지 않고 별도로 보관한다';
+COMMENT ON COLUMN financial.financial_twin_version.confidence_level IS 'HIGH / MEDIUM / LOW - FR-TWIN-008 3개월 미만 자료에서 확정 표현 금지';
+COMMENT ON COLUMN financial.financial_twin_version.data_coverage_days IS 'FR-TWIN-008 부족 범위 표시';
+COMMENT ON COLUMN financial.financial_twin_version.generation_reason IS 'INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / USER_CORRECTION / ASSUMPTION_CHANGE';
+COMMENT ON COLUMN financial.financial_twin_version.unclassified_transaction_count IS '기획서 §61③';
+COMMENT ON COLUMN financial.financial_twin_version.unmatched_settlement_count IS '기획서 §61③';
+COMMENT ON COLUMN financial.financial_twin_version.material_change_triggers IS '기획서 §72 판정 근거. AI가 판단하지 않고 설명 가능한 Rule로 판정';
+COMMENT ON COLUMN financial.financial_twin_version.material_change_detector_version IS '기획서 §72 판정 재현용';
+COMMENT ON COLUMN financial.financial_twin_version.public_id IS 'API 공개 식별자 (snp_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE financial.account_verification IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.account_verification.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.account_verification.store_id IS '논리 FK -> core.STORE. 사업자 공용 계좌면 NULL';
+COMMENT ON COLUMN financial.account_verification.data_source_id IS 'DS-07/08에서는 NULL. DS-02/04 성공 트랜잭션에서 연결 ID와 used_at을 함께 기록한다.';
+COMMENT ON COLUMN financial.account_verification.financial_account_id IS '인증 성공 후 활성화된 계좌. 인증 진행 중에는 NULL (FR-DATA-024)';
+COMMENT ON COLUMN financial.account_verification.account_number_masked IS 'NFR-006 계좌번호는 마스킹해 저장·표시한다';
+COMMENT ON COLUMN financial.account_verification.verification_method IS 'ONE_WON / OPEN_BANKING / PROVIDER_CONSENT - FR-DATA-024 제공자가 지원하는 소유 확인 절차';
+COMMENT ON COLUMN financial.account_verification.verification_status IS 'PENDING / VERIFIED / FAILED / EXPIRED - 인증 성공 전에는 계좌를 활성화하지 않는다';
+COMMENT ON COLUMN financial.account_verification.verification_code_hash IS '1원 입금 표기 코드의 단방향 Hash. 원문은 저장하지 않는다 (NFR-008)';
+COMMENT ON COLUMN financial.account_verification.provider_reference IS '요구사항 §9 AccountVerification 제공자 참조값';
+COMMENT ON COLUMN financial.account_verification.attempt_count IS 'FR-DATA-024 시도 횟수. 오류·예외 처리 - 1원 인증 실패 시 시도 횟수 제한';
+COMMENT ON COLUMN financial.account_verification.expires_at IS '인증 만료 시각. 만료 시 재인증을 안내한다';
+COMMENT ON COLUMN financial.account_verification.verified_at IS '소유 확인 완료 시각';
+COMMENT ON COLUMN financial.account_verification.public_id IS 'API 공개 식별자 (av_ULID). v1.5_260907 신규';
+COMMENT ON COLUMN financial.account_verification.requested_by_user_id IS 'core.app_user 논리 참조. 권한 확인한 신청 사용자.';
+COMMENT ON COLUMN financial.account_verification.account_identity_hash IS '정규화한 provider/은행/계좌 식별값의 서버 HMAC. 원문 계좌번호가 아니다.';
+COMMENT ON COLUMN financial.account_verification.used_at IS '만료 전 VERIFIED ID를 조건부 UPDATE로 한 번 소비. 사용자/사업장/계좌 결합 검사는 서비스 트랜잭션이 수행한다.';
+COMMENT ON TABLE core.password_reset_token IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.password_reset_token.token_hash IS 'NFR-008 토큰 원문은 저장·로그하지 않고 단방향 Hash 만 보관한다. UNIQUE(token_hash)';
+COMMENT ON COLUMN core.password_reset_token.expires_at IS '만료 시각. FR-AUTH-012 발급 후 30분에 만료된다';
+COMMENT ON COLUMN core.password_reset_token.used_at IS '사용 완료 시각. 1회용';
+COMMENT ON COLUMN core.password_reset_token.revoked_at IS 'FR-AUTH-012 재발급 시 이전 토큰은 사용할 수 없다. 비밀번호 변경·로그아웃 등으로 폐기된 시각';
+COMMENT ON COLUMN core.password_reset_token.public_id IS 'API 공개 식별자 (prt_ULID). v1.5 §8 신규';
+COMMENT ON TABLE financial.pos_link_session IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.pos_link_session.provider IS 'TOSS_PLACE';
+COMMENT ON COLUMN financial.pos_link_session.status IS 'AWAITING_CONFIRMATION / COMPLETED / EXPIRED / CANCELLED. 폐기 POS-01~04 상태는 신규 저장하지 않는다.';
+COMMENT ON COLUMN financial.pos_link_session.matched_merchant_id IS '서비스 코드로 조회한 provider 사업장 식별자. 원문 서비스 코드는 저장하지 않는다.';
+COMMENT ON COLUMN financial.pos_link_session.failure_reason IS '매칭 실패·만료 사유. 예 다른 STORE 에 이미 연결된 merchantId';
+COMMENT ON COLUMN financial.pos_link_session.store_id IS '논리 FK -> core.STORE';
+COMMENT ON COLUMN financial.pos_link_session.requested_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN financial.pos_link_session.public_id IS 'API 공개 식별자 (pls_ULID). v1.5 §6 최소 적용 대상으로 추가';
+COMMENT ON COLUMN financial.pos_link_session.target_data_source_id IS 'RECONNECT 대상. 동일 사업장/provider/adapterMode/provider 사업장인지는 서비스가 행 잠금 후 검증.';
+COMMENT ON TABLE financial.sync_job IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.sync_job.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.sync_job.job_type IS 'INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT - 기획서 §19 Spring Batch Job';
+COMMENT ON COLUMN financial.sync_job.trigger_type IS 'USER / SYSTEM / SCHEDULE';
+COMMENT ON COLUMN financial.sync_job.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED - FR-JOB-002';
+COMMENT ON COLUMN financial.sync_job.range_start_at IS '기획서 §17 Watermark + Overlap Window. 마지막 성공 시각보다 앞으로 당겨 조회한다';
+COMMENT ON COLUMN financial.sync_job.duplicate_count IS 'NFR-003 Overlap 구간의 중복은 멱등 적재로 제거된다';
+COMMENT ON COLUMN financial.sync_job.idempotency_key IS 'business_id + operation_scope + idempotency_key 유일. Redis는 캐시이며 durable 접수 결과를 대체하지 않는다.';
+COMMENT ON COLUMN financial.sync_job.store_id IS '논리 FK -> core.STORE. 사업자 공용이면 NULL. business_id 는 권한 경계, store_id 는 분석 단위';
+COMMENT ON COLUMN financial.sync_job.public_id IS 'API 공개 식별자 (job_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN financial.sync_job.current_stage IS 'POS_FETCH / ACCOUNT_FETCH / SETTLEMENT_RECONCILE / CLASSIFY / PATTERN_DETECT / COMPLETED - FR-JOB-009 Initial Sync 단계 구분';
+COMMENT ON COLUMN financial.sync_job.stage_progress IS 'FR-JOB-009 단계별 처리 건수·완료·실패. 일부 실패 시 성공 데이터와 실패 범위를 구분한다';
+COMMENT ON COLUMN financial.sync_job.operation_scope IS '서버가 정규화한 operation + 대상 자원 범위. Client 임의 범위를 신뢰하지 않는다.';
+COMMENT ON COLUMN financial.sync_job.request_hash IS '정규화한 요청 SHA-256. 같은 범위/키의 다른 요청은 409.';
+COMMENT ON TABLE simulation.ai_cfo_run IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.ai_cfo_run.twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. FR-AI-014 설명에 사용한 Twin 버전';
+COMMENT ON COLUMN simulation.ai_cfo_run.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED';
+COMMENT ON COLUMN simulation.ai_cfo_run.feasible IS 'FR-AI-009 / BR-014 유효 대안이 없으면 임의 Plan 을 만들지 않는다';
+COMMENT ON COLUMN simulation.ai_cfo_run.selected_variables IS '탐색에 사용한 변수';
+COMMENT ON COLUMN simulation.ai_cfo_run.excluded_variables IS '사용자가 제외한 변수';
+COMMENT ON COLUMN simulation.ai_cfo_run.conflicts IS '제약 충돌 내역';
+COMMENT ON COLUMN simulation.ai_cfo_run.explanation IS 'FR-AI-006 / FR-AI-008 설명 문장. BR-013 금액·날짜는 Engine 결과로 추적 가능해야 한다';
+COMMENT ON COLUMN simulation.ai_cfo_run.assumption_snapshot IS 'FR-AI-014 설명에 사용한 가정과 데이터 기준 시점';
+COMMENT ON COLUMN simulation.ai_cfo_run.public_id IS 'API 공개 식별자 (aicfo_ULID). v1.5 §4.3 신규';
+COMMENT ON COLUMN simulation.ai_cfo_run.request_id IS 'NFR-024 / FR-AI-015 요청 ID 로 단계별 상태·지연·오류를 추적한다';
+COMMENT ON COLUMN simulation.ai_cfo_run.current_stage IS 'IMPACT_SUMMARY / TOOL_VERIFY / EXPLAIN / COMPLETED - FR-AI-015 영향 요약·Tool 결과 검증·결과 설명 단계를 각각 추적한다';
+COMMENT ON TABLE financial.financial_twin_cash_flow IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON TABLE simulation.simulation_suggestion IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.simulation_suggestion.scenario_card_id IS '개선 대상 카드. 카드와 무관한 제안이면 NULL';
+COMMENT ON COLUMN simulation.simulation_suggestion.suggestion_type IS 'MOVE_CARD / CHANGE_PAYMENT / REMOVE_CARD';
+COMMENT ON COLUMN simulation.simulation_suggestion.current_config IS '현재 배치·설정';
+COMMENT ON COLUMN simulation.simulation_suggestion.suggested_config IS '제안 배치·설정. 사용자가 버튼을 누르면 이 값으로 편집기에 적용한다';
+COMMENT ON COLUMN simulation.simulation_suggestion.projected_minimum_balance IS '제안 적용 시 예상 최저 잔액. Engine 계산값만 저장한다 (FR-SIM-014)';
+COMMENT ON COLUMN simulation.simulation_suggestion.improvement_amount IS '현재 대비 최저 잔액 개선폭';
+COMMENT ON COLUMN simulation.simulation_suggestion.reason IS 'FR-AI-006 설명. 금액·날짜는 Engine 결과에서만 가져온다 (BR-013)';
+COMMENT ON COLUMN simulation.simulation_suggestion.rank_no IS '개선 효과 순위';
+COMMENT ON COLUMN simulation.simulation_suggestion.public_id IS 'API 공개 식별자 (sug_ULID). v1.5 §3.3 신규';
+COMMENT ON COLUMN simulation.simulation_suggestion.target_field IS '요구사항 §9 SimulationSuggestion 변경 대상 필드. 예 execution_month / payment_terms';
+COMMENT ON COLUMN simulation.simulation_suggestion.candidate_simulation_result_id IS '논리 FK -> SIMULATION_RESULT. FR-SIM-023 제안은 실제 Engine 으로 재계산한 후보 결과에서 생성한다. 요구사항 §9 후보 결과 ID';
+COMMENT ON COLUMN simulation.simulation_suggestion.safety_margin_change IS '요구사항 §9 SimulationSuggestion 안전마진 변화';
+COMMENT ON COLUMN simulation.simulation_suggestion.constraint_satisfied IS 'FR-OPT-005 / FR-OPT-006 제약 충족 여부. 위반 후보는 제안으로 노출하지 않는다';
+COMMENT ON TABLE financial.recurring_pattern_event IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON TABLE simulation.scenario_card_effect IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario_card_effect.name IS '효과명. 예 광고비 지출 / 기대 매출 증가';
+COMMENT ON COLUMN simulation.scenario_card_effect.direction IS 'IN / OUT';
+COMMENT ON COLUMN simulation.scenario_card_effect.effect_type IS 'ONE_TIME / RECURRING / SALES_RATE / COST_RATE / SHIFT_TIMING / SUSPEND_OPERATION - FR-SCN-010';
+COMMENT ON COLUMN simulation.scenario_card_effect.input_mode IS 'DIRECT / RANGE - FR-SCN-008 효과별 입력 방식. 요구사항 §9 CardEffect inputMode';
+COMMENT ON COLUMN simulation.scenario_card_effect.value_type IS 'AMOUNT / RATE / RANGE - FR-SCN-020 DIRECT 입력은 AMOUNT·RATE, 범위 입력은 RANGE. BR-009 잘 모르겠어요·자동 가정은 제공하지 않는다';
+COMMENT ON COLUMN simulation.scenario_card_effect.unit IS 'AMOUNT / RATE - 요구사항 §9 CardEffect unit. 값의 단위를 입력 방식과 분리해 보관한다';
+COMMENT ON COLUMN simulation.scenario_card_effect.amount IS 'value_type=AMOUNT 일 때 사용. FR-NORM-003 원 단위 정수';
+COMMENT ON COLUMN simulation.scenario_card_effect.rate IS 'value_type=RATE 일 때 사용. 0.05 = 5퍼센트';
+COMMENT ON COLUMN simulation.scenario_card_effect.minimum_value IS 'value_type=RANGE 하한. effect_type 이 SALES_RATE·COST_RATE 면 비율, 그 외에는 원 단위 금액';
+COMMENT ON COLUMN simulation.scenario_card_effect.maximum_value IS 'value_type=RANGE 상한. minimum_value <= maximum_value 를 검증하고 범위 역전은 폼 검증에서 차단한다 (QA-004)';
+COMMENT ON COLUMN simulation.scenario_card_effect.recurrence IS 'NONE / WEEKLY / MONTHLY. API card-effect.md 기준.';
+COMMENT ON COLUMN simulation.scenario_card_effect.payment_terms IS 'REVIEW card-effect.md의 mode/installmentMonths/upfrontRate. 비율 효과는 NULL. 객체 내부 조합은 서비스 검증 대상.';
+COMMENT ON COLUMN simulation.scenario_card_effect.start_offset_month IS 'API startOffsetMonths. 각 실행 월 기준 상대 시작 월.';
+COMMENT ON COLUMN simulation.scenario_card_effect.duration_months IS '효과 지속 개월수. NULL 이면 시뮬레이션 기간 끝까지';
+COMMENT ON COLUMN simulation.scenario_card_effect.display_order IS '편집기·요약 화면 노출 순서';
+COMMENT ON COLUMN simulation.scenario_card_effect.effect_source IS 'PRESET / USER - 요구사항 §9 CardEffect effectSource. BR-042 프리셋·사용자 입력·근거 데이터의 출처를 구분한다';
+COMMENT ON COLUMN simulation.scenario_card_effect.user_confirmed IS 'FR-SCN-014 / BR-042 효과 단위 확정 여부. 미확정 효과는 Simulation 입력값으로 사용하지 않는다';
+COMMENT ON COLUMN simulation.scenario_card_effect.public_id IS 'API effectId. 저장된 효과 수정과 OPT 변경 대상을 식별한다.';
+COMMENT ON TABLE simulation.optimization_candidate IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.optimization_candidate.candidate_no IS 'Run 내 후보 번호';
+COMMENT ON COLUMN simulation.optimization_candidate.modified_conditions IS 'FR-OPT-001 Searchable Variable 로 바꾼 값';
+COMMENT ON COLUMN simulation.optimization_candidate.simulation_result_id IS 'FR-OPT-004 모든 후보는 Simulation Engine 으로 계산한다. AI 는 금융 숫자를 따로 저장하지 않고 이 결과를 참조한다';
+COMMENT ON COLUMN simulation.optimization_candidate.constraint_violations IS 'FR-OPT-005 / FR-OPT-006 Hard Constraint 위반 사유. 비어 있지 않으면 후보에서 제거된다';
+COMMENT ON COLUMN simulation.optimization_candidate.score IS 'FR-OPT-007 Preference 기반 점수';
+COMMENT ON COLUMN simulation.optimization_candidate.perspective IS 'STABILITY / SCHEDULE / GROWTH - FR-AI-007 안정성·일정 유지·성장 유지 Rescue Plan 관점. 운영 유형(STABLE/BALANCED/GROWTH)과는 다른 축이다';
+COMMENT ON COLUMN simulation.optimization_candidate.is_duplicate IS 'FR-OPT-008 유사 후보 제거 대상. TRUE 면 추천 후보에서 제외한다';
+COMMENT ON COLUMN simulation.optimization_candidate.selection_reason IS 'FR-OPT-008 추천 시기·조건과 선택 근거. 사용자가 적용 여부를 결정한다';
+COMMENT ON COLUMN simulation.optimization_candidate.rank_no IS 'FR-OPT-007 순위';
+COMMENT ON COLUMN simulation.optimization_candidate.selected IS 'FR-OPT-008 추천 실행안 1개만 TRUE';
+COMMENT ON COLUMN simulation.optimization_candidate.public_id IS 'API 공개 식별자 (cand_ULID). v1.5 §4.2 신규';
+COMMENT ON TABLE notification.notification_preference IS 'REVIEW; 소유 서비스 스키마: notification';
+COMMENT ON COLUMN notification.notification_preference.user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN notification.notification_preference.auto_reevaluation_enabled IS 'FR-ALERT-007 철회 후 새 알림을 생성하지 않는다. BR-048 ACTIVE 계획만 자동 재평가';
+COMMENT ON COLUMN notification.notification_preference.in_app_notification_enabled IS 'FR-ALERT-007 인앱 알림 동의';
+COMMENT ON COLUMN notification.notification_preference.push_notification_enabled IS 'FR-ALERT-009 모바일 Push 동의. 동의한 사용자에게만 발송한다 (Medium)';
+COMMENT ON TABLE financial.settlement_match IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.settlement_match.settlement_lag_days IS 'FR-REC-004 정산 시차. FR-REC-007 POS 발생 시점과 계좌 입금 시점의 2~3일 차이를 허용하되 원본 시점은 보존한다';
+COMMENT ON COLUMN financial.settlement_match.amount_difference IS 'FR-REC-004 정산 차이';
+COMMENT ON COLUMN financial.settlement_match.match_method IS 'AUTO / MANUAL - FR-REC-008 사용자 수동 연결·해제';
+COMMENT ON COLUMN financial.settlement_match.match_status IS 'MATCHED / PARTIAL / UNMATCHED / DELAYED / AMOUNT_MISMATCH - FR-REC-005 미대사 표시';
+COMMENT ON COLUMN financial.settlement_match.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON TABLE financial.source_record IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.source_record.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.source_record.external_record_id IS 'UNIQUE(data_source_id, external_record_id)';
+COMMENT ON COLUMN financial.source_record.source_fingerprint IS '안정적인 provider 거래 ID가 없는 경우의 결정적 보조 키. external_record_id가 NULL인 행에서 data_source_id + source_fingerprint 부분 Unique를 적용한다.';
+COMMENT ON COLUMN financial.source_record.record_type IS 'BANK_TRANSACTION / POS_SALE / CARD_SETTLEMENT / DELIVERY_SETTLEMENT / LOAN / USER_INPUT';
+COMMENT ON COLUMN financial.source_record.record_status IS 'RECEIVED / NORMALIZED / DUPLICATE / UPDATED / CANCELED / REVERSED / AMOUNT_MISMATCH / FAILED - 기획서 §18 Reconciliation 판정. 임의 삭제하지 않고 보정 이력을 보존한다';
+COMMENT ON COLUMN financial.source_record.store_id IS '논리 FK -> core.STORE. 원본이 특정 매장으로 확정되지 않을 수 있어 NULL 허용';
+COMMENT ON TABLE core.business_member IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.business_member.role IS 'OWNER / MANAGER / MEMBER - 기획서 §61① businessId 의 Owner/Member 검증';
+COMMENT ON COLUMN core.business_member.status IS 'ACTIVE / REVOKED';
+COMMENT ON COLUMN core.business_member.business_id IS 'UNIQUE(business_id, user_id) - v1.5 §7.1';
+COMMENT ON TABLE financial.store_profile IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.store_profile.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.store_profile.store_id IS '논리 FK -> core.STORE. POS 연결은 매장 단위';
+COMMENT ON COLUMN financial.store_profile.data_source_id IS '확인 전 Snapshot 저장을 허용. POS-08 성공과 함께 연결 ID를 기록.';
+COMMENT ON COLUMN financial.store_profile.pos_provider IS 'TOSS_PLACE - 요구사항 §9 StoreProfile POS 제공자';
+COMMENT ON COLUMN financial.store_profile.external_merchant_id IS 'Toss merchantId. DATA_SOURCE.external_merchant_id 와 같은 값';
+COMMENT ON COLUMN financial.store_profile.merchant_name IS 'FR-DATA-023 사용자가 확인하는 사업장명';
+COMMENT ON COLUMN financial.store_profile.business_number_masked IS 'FR-DATA-023 사업자번호 마스킹값. NFR-006 원문을 저장·표시하지 않는다';
+COMMENT ON COLUMN financial.store_profile.representative_name IS 'FR-DATA-023 대표자';
+COMMENT ON COLUMN financial.store_profile.contact_number IS 'FR-DATA-023 연락처';
+COMMENT ON COLUMN financial.store_profile.address IS 'FR-DATA-023 주소';
+COMMENT ON COLUMN financial.store_profile.business_hours IS 'FR-DATA-023 영업시간';
+COMMENT ON COLUMN financial.store_profile.profile_snapshot IS '요구사항 §9 StoreProfile 사업장 정보 Snapshot. 제공자가 준 원본 항목을 그대로 보존한다';
+COMMENT ON COLUMN financial.store_profile.fetched_at IS '제공자에서 조회한 시각';
+COMMENT ON COLUMN financial.store_profile.user_confirmed_at IS 'FR-DATA-023 사용자가 확인하고 연결을 확정한 시각. 요구사항 §9 사용자 확인 시각';
+COMMENT ON COLUMN financial.store_profile.confirmed_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN financial.store_profile.public_id IS 'API 공개 식별자 (sp_ULID). v1.5_260907 신규';
+COMMENT ON TABLE core.user_identity IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.user_identity.identity_type IS 'CI / DI';
+COMMENT ON COLUMN core.user_identity.identity_hash IS 'UNIQUE(identity_type, identity_hash) 가 계정 통합 키 (v1.5 §7.1 실제 제약조건으로 구현). 원문은 저장하지 않는다 (NFR-008 / NFR-032)';
+COMMENT ON COLUMN core.user_identity.verification_provider IS 'PORTONE';
+COMMENT ON COLUMN core.user_identity.verification_request_id IS '본인인증 요청 추적 ID';
+COMMENT ON COLUMN core.user_identity.public_id IS 'API 공개 식별자 (iv_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN core.user_identity.verification_status IS 'VERIFIED / FAILED / EXPIRED / CANCELLED - FR-AUTH-007 Client 응답이 아니라 서버 조회 결과가 VERIFIED 인 경우에만 연결 절차를 진행한다';
+COMMENT ON COLUMN core.user_identity.identity_verification_id IS 'PortOne V2 identityVerificationId. 요구사항 §9 IdentityVerification';
+COMMENT ON COLUMN core.user_identity.expires_at IS 'FR-AUTH-010 본인인증 만료 시각. 만료된 인증으로 계정을 연결하지 않는다';
+COMMENT ON TABLE financial.financial_twin_assumption IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.financial_twin_assumption.assumption_type IS 'SALES_GROWTH / MATERIAL_COST_RATE / SETTLEMENT_LAG / SEASONALITY / MIN_RESERVE / STRESS / TREND / LONG_TERM_REVENUE - FR-TWIN-012 / BR-030 추세·계절성 가정을 결과에서 확인할 수 있어야 한다';
+COMMENT ON COLUMN financial.financial_twin_assumption.value_type IS 'AMOUNT / RATE / TEXT';
+COMMENT ON COLUMN financial.financial_twin_assumption.assumption_source IS 'SYSTEM_DEFAULT / USER_APPROVED / USER_INPUT - BR-009 불확실한 매출 효과는 사용자 입력·승인 가정';
+COMMENT ON COLUMN financial.financial_twin_assumption.created_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON TABLE financial.financial_twin_pattern IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON TABLE simulation.optimization_run IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.optimization_run.twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. BR-020 시작 시점 Twin 버전으로 완료한다';
+COMMENT ON COLUMN simulation.optimization_run.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED - FR-JOB-002';
+COMMENT ON COLUMN simulation.optimization_run.engine_version IS 'FR-SIM-015 / NFR-001 재현성';
+COMMENT ON COLUMN simulation.optimization_run.feasible IS 'FR-OPT-010 유효 후보가 없으면 FALSE (불가능 상태)';
+COMMENT ON COLUMN simulation.optimization_run.sampling_applied IS 'FR-OPT-003 탐색공간이 상한을 넘어 안전한 샘플링을 적용했는지. 무제한 탐색이 발생하지 않는다';
+COMMENT ON COLUMN simulation.optimization_run.retry_no IS 'FR-OPT-009 제한 재탐색 실행 횟수';
+COMMENT ON COLUMN simulation.optimization_run.retried_variables IS 'FR-OPT-009 재탐색에서 변경한 허용 변수';
+COMMENT ON COLUMN simulation.optimization_run.public_id IS 'API 공개 식별자 (opt_ULID). v1.5 §4.1 신규';
+COMMENT ON TABLE financial.classification_rule IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.classification_rule.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.classification_rule.created_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN financial.classification_rule.rule_type IS 'MERCHANT / DESCRIPTION / AMOUNT_RANGE';
+COMMENT ON COLUMN financial.classification_rule.apply_scope IS 'SINGLE / MERCHANT_ALL - FR-NORM-010 이번 거래만인지 같은 거래처 일치 거래 전체인지';
+COMMENT ON COLUMN financial.classification_rule.rule_status IS 'ACTIVE / REVERTED / ARCHIVED - FR-NORM-010 되돌리기. 변경 이력은 AUDIT_LOG';
+COMMENT ON TABLE simulation.search_policy IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.search_policy.fixed_conditions IS 'FR-SCN-003 고정 조건';
+COMMENT ON COLUMN simulation.search_policy.searchable_variables IS 'FR-OPT-001 허용된 Searchable Variable';
+COMMENT ON COLUMN simulation.search_policy.preferences IS 'FR-OPT-007 / BR-011 후보 순위에만 영향';
+COMMENT ON COLUMN simulation.search_policy.excluded_options IS 'FR-SCN-003 제외 옵션';
+COMMENT ON COLUMN simulation.search_policy.financial_constraints IS 'FR-OPT-006 부채·날짜·최소 잔액 제약. FR-OPT-011 / BR-012 신규 대출 허용 여부를 포함한다';
+COMMENT ON COLUMN simulation.search_policy.max_candidates IS 'FR-OPT-002 / 기획서 §39 MAX_SIMULATION_CANDIDATES = 100';
+COMMENT ON COLUMN simulation.search_policy.max_retries IS 'FR-OPT-009 제한 재탐색 횟수';
+COMMENT ON COLUMN simulation.search_policy.reserve_policy_type IS 'STABLE / BALANCED / GROWTH / CUSTOM - 요구사항 §9 SearchPolicy reservePolicyType';
+COMMENT ON COLUMN simulation.search_policy.reserve_floor IS '요구사항 §9 SearchPolicy reserveFloor. 탐색이 지켜야 하는 최소 유지 잔액';
+COMMENT ON COLUMN simulation.search_policy.reserve_basis IS '요구사항 §9 SearchPolicy reserveBasis. 산정 근거';
+COMMENT ON TABLE financial.diagnostic_snapshot IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.diagnostic_snapshot.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.diagnostic_snapshot.store_id IS '논리 FK -> core.STORE. 진단은 매장 단위';
+COMMENT ON COLUMN financial.diagnostic_snapshot.snapshot_type IS 'INITIAL_REPORT / DIAGNOSIS - FR-TWIN-017 Initial Sync 직후 최초 분석 보고서와 이후 내 가게 진단을 구분한다';
+COMMENT ON COLUMN financial.diagnostic_snapshot.analysis_start_at IS 'FR-TWIN-017 최근 12개월 분석 기간 시작';
+COMMENT ON COLUMN financial.diagnostic_snapshot.transaction_count IS 'FR-TWIN-017 거래 수';
+COMMENT ON COLUMN financial.diagnostic_snapshot.recurring_pattern_count IS 'FR-TWIN-017 반복 패턴 수';
+COMMENT ON COLUMN financial.diagnostic_snapshot.unclassified_count IS 'FR-TWIN-017 미분류 건수';
+COMMENT ON COLUMN financial.diagnostic_snapshot.actual_cash_in IS 'FR-TWIN-018 이번 달 실제 유입. 전망값과 섞지 않는다';
+COMMENT ON COLUMN financial.diagnostic_snapshot.actual_cash_out IS 'FR-TWIN-018 이번 달 실제 유출';
+COMMENT ON COLUMN financial.diagnostic_snapshot.actual_net_cash_flow IS 'FR-TWIN-018 이번 달 실제 순현금흐름';
+COMMENT ON COLUMN financial.diagnostic_snapshot.monthly_average_cash_in IS 'FR-TWIN-017 월평균 유입';
+COMMENT ON COLUMN financial.diagnostic_snapshot.monthly_average_cash_out IS 'FR-TWIN-017 월평균 유출';
+COMMENT ON COLUMN financial.diagnostic_snapshot.cost_structure IS 'FR-TWIN-017 / FR-TWIN-022 비용 구성';
+COMMENT ON COLUMN financial.diagnostic_snapshot.current_cash_balance IS 'FR-TWIN-018 오늘의 현금성 계좌 잔액. BR-031 부채와 상계하지 않는다';
+COMMENT ON COLUMN financial.diagnostic_snapshot.remaining_fixed_cost IS 'BR-039 기준 기간 내 남은 고정비';
+COMMENT ON COLUMN financial.diagnostic_snapshot.tax_reserve IS 'BR-039 세금 준비금';
+COMMENT ON COLUMN financial.diagnostic_snapshot.available_cash IS 'BR-039 지금 사용 가능한 현금 = 현금성 계좌 잔액 - 남은 고정비 - 세금 준비금. 현재 잔액·순현금흐름과 같은 용어로 쓰지 않는다';
+COMMENT ON COLUMN financial.diagnostic_snapshot.available_cash_basis IS 'FR-TWIN-019 구성 내역·기준 기간·각 값의 출처';
+COMMENT ON COLUMN financial.diagnostic_snapshot.forecast_30d IS 'FR-TWIN-020 향후 30일 예상 잔액과 주요 예정 유입·유출을 날짜 순서로 보관한다';
+COMMENT ON COLUMN financial.diagnostic_snapshot.reserve_first_breach_at IS 'FR-TWIN-020 최소 유지 잔액 최초 위반일';
+COMMENT ON COLUMN financial.diagnostic_snapshot.confidence_level IS 'HIGH / MEDIUM / LOW - FR-TWIN-008 3개월 미만 자료에서 확정 표현 금지';
+COMMENT ON COLUMN financial.diagnostic_snapshot.as_of_at IS 'FR-TWIN-018 실제값과 잔액이 같은 기준 시각을 사용한다';
+COMMENT ON COLUMN financial.diagnostic_snapshot.public_id IS 'API 공개 식별자 (diag_ULID). v1.5_260907 신규';
+COMMENT ON TABLE simulation.scenario_version IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario_version.base_twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. FR-SIM-018 결과에 Twin 버전을 포함한다';
+COMMENT ON COLUMN simulation.scenario_version.version_no IS 'UNIQUE(scenario_id, version_no) - v1.5 §7.1';
+COMMENT ON COLUMN simulation.scenario_version.operation_mode IS 'STABLE / BALANCED / GROWTH / CUSTOM - 요구사항 §9.1 운영 유형(안정형 / 균형형 / 성장형). BR-040 최소 유지 잔액 정책일 뿐 예측을 바꾸지 않는다';
+COMMENT ON COLUMN simulation.scenario_version.wizard_step IS 'CARD_SELECT / MONTH_SELECT / PROFILE_SELECT / CARD_PLACE / RESULT - FR-SCN-026 5단계 진행 상태. 이전 단계로 돌아가도 입력값이 유지된다';
+COMMENT ON COLUMN simulation.scenario_version.created_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN simulation.scenario_version.reserve_policy_type IS 'STABLE / BALANCED / GROWTH / CUSTOM - FR-SCN-027 운영 유형별 최소 유지 잔액 정책. BR-040 예측을 보수적·기준·낙관적으로 바꾸지 않는다';
+COMMENT ON COLUMN simulation.scenario_version.reserve_floor_amount IS 'FR-SCN-027 선택한 운영 유형이 산정한 최소 유지 잔액';
+COMMENT ON COLUMN simulation.scenario_version.reserve_basis IS 'FR-SCN-027 산정 근거. 선택 전 사용자에게 표시한다';
+COMMENT ON COLUMN simulation.scenario_version.effective_reserve_amount IS 'BR-046 reserve_floor_amount 와 BUSINESS.minimum_reserve_balance 중 더 높은 값. 이 실행의 유효 기준';
+COMMENT ON COLUMN simulation.scenario_version.reserve_source IS 'PROFILE / BUSINESS_SETTING - BR-046 유효 기준이 어느 값에서 왔는지 함께 표시한다';
+COMMENT ON TABLE simulation.scenario IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN simulation.scenario.created_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN simulation.scenario.name IS 'FR-RES-006 사용자가 이름을 지정해 저장';
+COMMENT ON COLUMN simulation.scenario.status IS 'DRAFT / SAVED / ACTIVE / ARCHIVED. 사업장(business_id)마다 ACTIVE는 최대 하나.';
+COMMENT ON COLUMN simulation.scenario.store_id IS '논리 FK -> core.STORE. 기획서 §77 Store 1:N Scenario';
+COMMENT ON COLUMN simulation.scenario.public_id IS 'API 공개 식별자 (scn_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN simulation.scenario.current_version_id IS '논리 FK -> simulation.SCENARIO_VERSION (순환 참조라 물리 FK 를 걸지 않는다). v1.5 §2.2 현재 편집 중인 버전';
+COMMENT ON COLUMN simulation.scenario.source_scenario_id IS '논리 FK -> simulation.SCENARIO(self). FR-RES-007 복제 원본. 복제본 수정이 원본을 변경하지 않는다';
+COMMENT ON COLUMN simulation.scenario.activated_at IS 'v1.5 §2.2 ACTIVE 로 전환한 시각. FR-RES-008';
+COMMENT ON COLUMN simulation.scenario.archived_at IS 'v1.5 §2.2 ARCHIVED 로 전환한 시각. FR-RES-016';
+COMMENT ON TABLE financial.financial_account IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.financial_account.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.financial_account.external_account_id IS 'UNIQUE(data_source_id, external_account_id)';
+COMMENT ON COLUMN financial.financial_account.account_number_masked IS 'NFR-006 계좌번호는 마스킹해 저장·표시';
+COMMENT ON COLUMN financial.financial_account.account_type IS 'CHECKING / SAVINGS / SETTLEMENT';
+COMMENT ON COLUMN financial.financial_account.current_balance IS 'FR-DATA-019 계좌별 원본 잔액. 합산은 FINANCIAL_TWIN_VERSION.current_cash_balance';
+COMMENT ON COLUMN financial.financial_account.account_alias IS '프로토타입 사업자금 입출금 및 정산 계좌 사용자 별칭';
+COMMENT ON COLUMN financial.financial_account.store_id IS '논리 FK -> core.STORE. 매장 전용 계좌면 store_id, 사업자 공용 계좌면 NULL';
+COMMENT ON COLUMN financial.financial_account.verification_status IS 'UNVERIFIED / PENDING / VERIFIED / FAILED - FR-DATA-024 소유 확인 전에는 계좌를 활성화하지 않는다';
+COMMENT ON COLUMN financial.financial_account.activated_at IS 'FR-DATA-024 소유 확인 완료 후 활성화된 시각';
+COMMENT ON TABLE simulation.ai_answer_source IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.ai_answer_source.source_type IS 'STORE / PLAN / EXTERNAL - FR-AI-018 사용자가 근거 출처를 구분할 수 있어야 한다';
+COMMENT ON COLUMN simulation.ai_answer_source.provider_name IS 'BR-045 제공 기관. 예 소상공인365';
+COMMENT ON COLUMN simulation.ai_answer_source.region IS 'FR-AI-017 기준 지역';
+COMMENT ON COLUMN simulation.ai_answer_source.period_start IS 'FR-AI-017 기준 기간 시작';
+COMMENT ON COLUMN simulation.ai_answer_source.source_updated_at IS 'FR-AI-017 외부 자료 갱신 시점';
+COMMENT ON COLUMN simulation.ai_answer_source.reference_value IS 'FR-AI-018 근거 참조값·근거 수치. BR-045 연결되지 않은 지표를 추정해 채우지 않는다';
+COMMENT ON COLUMN simulation.ai_answer_source.ai_message_id IS '각 ASSISTANT 답변별 출처. 대화 전체에 묶지 않는다.';
+COMMENT ON COLUMN simulation.ai_answer_source.source_id IS '메시지 내 sourceId. metrics.sourceIds와 매핑한다.';
+COMMENT ON COLUMN simulation.ai_answer_source.source_metadata IS 'AI-12 source 계약의 reference, dataset, region.code/name, freshness, navigation을 그대로 보존. 서비스 DTO 검증 필요.';
+COMMENT ON TABLE financial.recurring_pattern IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.recurring_pattern.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.recurring_pattern.direction IS 'IN / OUT';
+COMMENT ON COLUMN financial.recurring_pattern.frequency IS 'DAILY / WEEKLY / MONTHLY / BUSINESS_DAY';
+COMMENT ON COLUMN financial.recurring_pattern.merchant_name_normalized IS 'FR-NORM-007 급여성 반복 수취인 수를 후보로 제시할 때 사용';
+COMMENT ON COLUMN financial.recurring_pattern.pattern_status IS 'DETECTED / CONFIRMED / MODIFIED / EXCLUDED - FR-NORM-006 사용자 확인·수정·제외';
+COMMENT ON COLUMN financial.recurring_pattern.store_id IS '논리 FK -> core.STORE. 매장별 반복 패턴. 사업자 공용 고정비는 NULL';
+COMMENT ON COLUMN financial.recurring_pattern.public_id IS 'API 공개 식별자 (rp_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE financial.loan_account IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.loan_account.external_loan_id IS 'UNIQUE(data_source_id, external_loan_id)';
+COMMENT ON COLUMN financial.loan_account.outstanding_balance IS 'FR-DATA-004 대출잔액. BR-031 현금과 상계하지 않는다';
+COMMENT ON COLUMN financial.loan_account.rate_type IS 'FIXED / VARIABLE';
+COMMENT ON COLUMN financial.loan_account.repayment_amount IS 'FR-DATA-004 월 원리금';
+COMMENT ON COLUMN financial.loan_account.next_repayment_at IS 'FR-DATA-004 상환일';
+COMMENT ON COLUMN financial.loan_account.repayment_type IS 'EQUAL_PRINCIPAL_INTEREST / EQUAL_PRINCIPAL / INTEREST_ONLY / UNKNOWN';
+COMMENT ON COLUMN financial.loan_account.prepayment_fee_rate IS '기획서 §34 조기상환 - 정보 부족 시 재계산하지 않는다';
+COMMENT ON COLUMN financial.loan_account.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.loan_account.store_id IS '논리 FK -> core.STORE. 대출은 보통 사업자 단위이므로 NULL 허용';
+COMMENT ON TABLE simulation.simulation_run IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.simulation_run.twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. BR-020 장기 Job 은 시작 시점 Twin 버전으로 완료한다';
+COMMENT ON COLUMN simulation.simulation_run.run_type IS 'BASELINE / SCENARIO / CANDIDATE / REEVALUATION / BACKTEST. FR-TWIN-005 BASELINE 이 기본 예상(BR-027 사용자 화면 표기)';
+COMMENT ON COLUMN simulation.simulation_run.result_type IS 'PREVIEW / FINAL / REEVALUATED / BACKTEST - FR-SIM-016. BR-016 PREVIEW 는 저장·비교·알림 판정에 사용하지 않는다';
+COMMENT ON COLUMN simulation.simulation_run.engine_version IS 'FR-SIM-015 / NFR-001 계산식 변경 전후를 구분한다';
+COMMENT ON COLUMN simulation.simulation_run.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED';
+COMMENT ON COLUMN simulation.simulation_run.input_snapshot IS 'FR-SIM-001 / NFR-004 입력 Snapshot 을 저장해 재현한다';
+COMMENT ON COLUMN simulation.simulation_run.completed_at IS '완료 시각. 조회 INDEX(scenario_version_id, completed_at) - v1.5 §7.2';
+COMMENT ON COLUMN simulation.simulation_run.forecast_rule_version IS '기획서 §40 결과 재현성';
+COMMENT ON COLUMN simulation.simulation_run.candidate_no IS 'Optimization Job 내 후보 번호';
+COMMENT ON COLUMN simulation.simulation_run.is_representative IS 'FR-OPT-008 대표 실행안. v1.4 에서 추천 실행안은 1개로 축소됐다';
+COMMENT ON COLUMN simulation.simulation_run.tradeoff_type IS 'STABLE / BALANCED / GROWTH / CUSTOM - 요구사항 §9.1 운영 유형 값 집합과 일치시킨다';
+COMMENT ON COLUMN simulation.simulation_run.rank_no IS 'FR-OPT-007 Preference 기반 순위';
+COMMENT ON COLUMN simulation.simulation_run.baseline_run_id IS '논리 FK -> SIMULATION_RUN.simulation_run_id (self). FR-RES-002 비교 기준 Baseline Run 고정. ERD Cloud self-relation 은 컬럼명이 오염되므로 물리 관계선 없이 논리 참조로 둔다';
+COMMENT ON COLUMN simulation.simulation_run.horizon_start_at IS '프로토타입 시뮬레이션 기간. FR-RES-019 기간 라벨의 기준월';
+COMMENT ON COLUMN simulation.simulation_run.horizon_end_at IS '기준월부터 12개월의 종료 경계(exclusive). 첫 30일 상세 전망은 같은 기간에 겹치며 13개월로 더하지 않는다.';
+COMMENT ON COLUMN simulation.simulation_run.constraint_violations IS 'FR-OPT-005 / FR-OPT-006 Hard Constraint 위반 사유. 프로토타입 가능 / 불가';
+COMMENT ON COLUMN simulation.simulation_run.public_id IS 'API 공개 식별자 (bsl_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE core.audit_log IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.audit_log.request_id IS 'NFR-024 requestId 로그 연결';
+COMMENT ON COLUMN core.audit_log.action IS 'TRANSACTION_EXCLUDED / CLASSIFICATION_CORRECTED / RULE_CHANGED / PATTERN_CONFIRMED / SCENARIO_CHANGED / ACCOUNT_MERGED / THRESHOLD_CHANGED';
+COMMENT ON COLUMN core.audit_log.target_type IS '다형 참조이므로 물리 FK 없음';
+COMMENT ON TABLE simulation.scenario_card_execution_month IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario_card_execution_month.execution_month IS '해당 월 1일로 정규화해 저장한다. 예 2026-09-01. UNIQUE(scenario_card_id, execution_month) - v1.5 §1.3. FR-SCN-019 / BR-047 9월·11월처럼 연속되지 않은 월을 저장할 수 있다';
+COMMENT ON COLUMN simulation.scenario_card_execution_month.selection_source IS 'USER_SELECTED / AUTO_PLACED - FR-SCN-018 추천 배치인지 FR-SCN-019 사용자가 직접 옮긴 것인지';
+COMMENT ON COLUMN simulation.scenario_card_execution_month.is_confirmed IS 'FR-SCN-030 AUTO_PLACED 결과는 사용자가 승인한 뒤 ScenarioVersion 에 고정된다. 요구사항 §9 CardExecutionMonth 확정 상태';
+COMMENT ON COLUMN simulation.scenario_card_execution_month.confirmed_at IS 'FR-SCN-030 사용자 승인 시각';
+COMMENT ON COLUMN simulation.scenario_card_execution_month.placement_reason IS 'FR-SCN-018 추천 근거. 과거 추세·계절성·현금흐름 위험을 반영한 추천 월임을 표시한다';
+COMMENT ON COLUMN simulation.scenario_card_execution_month.display_order IS '요구사항 §9 CardExecutionMonth 정렬 순서. FR-SCN-005 요약·타임라인 노출 순서';
+COMMENT ON TABLE simulation.scenario_card_allowed_month IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario_card_allowed_month.allowed_month IS '해당 월 1일로 정규화해 저장한다. UNIQUE(scenario_card_id, allowed_month). FR-SCN-023 허용 월 목록 방식';
+COMMENT ON TABLE simulation.ai_structuring_session IS 'DEPRECATED: AI-01~05 이력 보존용. 신규 구현 경로에서 사용하지 않는다.';
+COMMENT ON COLUMN simulation.ai_structuring_session.ai_structuring_session_id IS 'DEPRECATED - v1.5 §5.1 / 요구사항 v1.5 §0.2 자연어 카드 구조화는 신규 구현 대상에서 제외됐다. BR-044 AI 에게 물어보기는 카드 자연어 생성 기능이 아니다. 신규 코드에서 사용하지 않는다';
+COMMENT ON COLUMN simulation.ai_structuring_session.request_id IS 'NFR-024 requestId';
+COMMENT ON COLUMN simulation.ai_structuring_session.raw_utterance IS '사용자 자연어 원문. v1.4 부터 FR-SCN-020 자연어 없이 카드를 구성한다';
+COMMENT ON COLUMN simulation.ai_structuring_session.status IS 'STRUCTURING / NEEDS_CLARIFICATION / AWAITING_APPROVAL / APPROVED / CANCELLED / FAILED';
+COMMENT ON COLUMN simulation.ai_structuring_session.current_stage IS 'STRUCTURE / VALIDATE / TOOL_CALL / VERIFY / EXPLAIN';
+COMMENT ON COLUMN simulation.ai_structuring_session.missing_fields IS 'FR-SCN-004 필수값 누락 목록. 임의 생성하지 않는다';
+COMMENT ON COLUMN simulation.ai_structuring_session.clarification IS '확인 질문과 사용자 응답';
+COMMENT ON COLUMN simulation.ai_structuring_session.structured_output IS '승인된 Schema 를 만족하는 Decision Card / Search Policy';
+COMMENT ON COLUMN simulation.ai_structuring_session.approved_at IS '승인 전 Tool 실행 금지';
+COMMENT ON COLUMN simulation.ai_structuring_session.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN simulation.ai_structuring_session.user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN simulation.ai_structuring_session.store_id IS '논리 FK -> core.STORE';
+COMMENT ON TABLE financial.import_file IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.import_file.file_type IS 'CARD_SETTLEMENT / DELIVERY_SETTLEMENT / POS_SALES';
+COMMENT ON COLUMN financial.import_file.storage_location IS 'NFR-027 S3 Private Import Bucket key';
+COMMENT ON COLUMN financial.import_file.file_hash IS 'UNIQUE(business_id, file_hash) - FR-DATA-011 동일 파일 재업로드 차단';
+COMMENT ON COLUMN financial.import_file.valid_row_count IS 'FR-DATA-010 정상 행 수';
+COMMENT ON COLUMN financial.import_file.invalid_row_count IS 'FR-DATA-010 오류 행 수';
+COMMENT ON COLUMN financial.import_file.validation_errors IS 'FR-DATA-010 오류 행과 오류 이유';
+COMMENT ON COLUMN financial.import_file.status IS 'QUEUED / VALIDATING / VALIDATED / IMPORTING / SUCCEEDED / FAILED / REJECTED_DUPLICATE';
+COMMENT ON COLUMN financial.import_file.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.import_file.uploaded_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN financial.import_file.store_id IS '논리 FK -> core.STORE. 사업자 공용이면 NULL';
+COMMENT ON COLUMN financial.import_file.public_id IS 'API 공개 식별자 (imp_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE simulation.scenario_evaluation IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario_evaluation.twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. FR-RES-012 재평가에 사용한 Twin 버전';
+COMMENT ON COLUMN simulation.scenario_evaluation.evaluation_type IS 'SAVED_SNAPSHOT / LATEST_REEVALUATION - 요구사항 §9 ScenarioEvaluation 평가 종류. FR-RES-010 저장 당시 Snapshot 과 FR-ALERT-001 자동 재평가 결과를 구분';
+COMMENT ON COLUMN simulation.scenario_evaluation.trigger_type IS 'USER / DATA_SYNC / SCHEDULE / EVENT - BR-048 ACTIVE 는 DATA_SYNC 자동, SAVED 는 USER 요청만';
+COMMENT ON COLUMN simulation.scenario_evaluation.is_current IS '시나리오당 TRUE 는 하나. 결과 화면의 지금 다시 계산한 값. INDEX(scenario_id, is_current) - v1.5 §7.2';
+COMMENT ON COLUMN simulation.scenario_evaluation.evaluated_at IS 'FR-RES-015 / FR-RES-020 마지막 재계산 시각';
+COMMENT ON COLUMN simulation.scenario_evaluation.public_id IS 'API 공개 식별자 (eval_ULID). v1.5 §2.1 신규';
+COMMENT ON COLUMN simulation.scenario_evaluation.is_stale IS 'FR-RES-020 저장 결과의 Twin 버전이 최신 Twin 과 다르면 오래된 결과임을 표시한다. 요구사항 §9 ScenarioEvaluation stale 여부';
+COMMENT ON COLUMN simulation.scenario_evaluation.latest_twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. stale 판정에 사용한 최신 Twin 버전';
+COMMENT ON COLUMN simulation.scenario_evaluation.previous_evaluation_id IS '논리 FK -> SCENARIO_EVALUATION(self). FR-RES-012 저장 당시 결과와 비교 기준';
+COMMENT ON COLUMN simulation.scenario_evaluation.delta_summary IS 'FR-RES-012 / FR-RES-020 이전 결과 대비 변화량. 최저 잔액·Cash Gap·안전마진·판정 변화';
+COMMENT ON TABLE financial.external_credential IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.external_credential.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.external_credential.user_id IS '논리 FK -> core.APP_USER. 사용자 동의로 발급된 자격증명이면 채운다';
+COMMENT ON COLUMN financial.external_credential.data_source_id IS '연결원이 확정되기 전 자격증명은 NULL';
+COMMENT ON COLUMN financial.external_credential.provider IS 'TOSS_PLACE / SSAFY_FINANCE / PORTONE / MOCK';
+COMMENT ON COLUMN financial.external_credential.credential_type IS 'OAUTH_REFRESH_TOKEN / API_KEY / CONNECTION_INFO - 요구사항 §9 ExternalCredential';
+COMMENT ON COLUMN financial.external_credential.credential_ref IS '자격증명 저장소 참조 키만 보관한다. Refresh Token·API Key 원문은 DB 에 저장하지 않는다 (NFR-008)';
+COMMENT ON COLUMN financial.external_credential.scope IS '요구사항 §9 ExternalCredential Scope. 허용된 조회 범위';
+COMMENT ON COLUMN financial.external_credential.status IS 'ACTIVE / EXPIRED / REVOKED';
+COMMENT ON COLUMN financial.external_credential.expires_at IS 'NFR-031 만료형 Token. 만료 시 Redis Cache 를 삭제하고 재인가한다';
+COMMENT ON COLUMN financial.external_credential.revoked_at IS 'FR-DATA-016 연결 해제·폐기 시각';
+COMMENT ON TABLE simulation.backtest_run IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.backtest_run.train_start_at IS 'FR-BT-004 앞 9개월 학습 구간';
+COMMENT ON COLUMN simulation.backtest_run.validation_start_at IS 'FR-BT-004 뒤 3개월 검증 구간';
+COMMENT ON COLUMN simulation.backtest_run.dataset_type IS 'GOLDEN / SEED / USER - FR-BT-004 사용자 이력이 부족해도 골든·Seed 백테스트를 시연할 수 있다';
+COMMENT ON COLUMN simulation.backtest_run.sales_mae IS 'FR-BT-005 매출 MAE';
+COMMENT ON COLUMN simulation.backtest_run.sales_wape IS 'FR-BT-005 매출 WAPE. 분모가 0이면 NULL 로 두고 계산 불가 사유를 표시한다';
+COMMENT ON COLUMN simulation.backtest_run.balance_mae IS 'FR-BT-006 잔액 차이';
+COMMENT ON COLUMN simulation.backtest_run.metric_limitation IS 'FR-BT-005 계산 불가 사유. FR-BT-008 / BR-023 데이터 범위·지표·한계를 함께 공개한다';
+COMMENT ON COLUMN simulation.backtest_run.data_version IS 'FR-BT-007 골든·Seed 데이터셋 버전. Fixture 로 관리하고 여기서 참조만 한다';
+COMMENT ON COLUMN simulation.backtest_run.feature_version IS 'FR-BT-007';
+COMMENT ON COLUMN simulation.backtest_run.model_version IS 'FR-BT-007';
+COMMENT ON COLUMN simulation.backtest_run.assumption_version IS 'FR-BT-007';
+COMMENT ON COLUMN simulation.backtest_run.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED';
+COMMENT ON COLUMN simulation.backtest_run.public_id IS 'API 공개 식별자 (bt_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE simulation.simulation_timeline IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.simulation_timeline.granularity IS 'DAILY / MONTHLY - FR-SIM-003 30일 일 단위 + 12개월 월 단위. 조회 INDEX(simulation_run_id, granularity, period_start) - v1.5 §7.2';
+COMMENT ON COLUMN simulation.simulation_timeline.axis_month_offset IS 'FR-SIM-022 / FR-TWIN-013 기준월 12개월 축의 위치(0~11). 전년도 실제와 현재 계획을 같은 축에 겹쳐 표시할 때 사용하며 24개월 연속 시간축으로 연결하지 않는다';
+COMMENT ON COLUMN simulation.simulation_timeline.opening_balance IS 'FR-SIM-004 시작 잔액';
+COMMENT ON COLUMN simulation.simulation_timeline.cash_in IS 'FR-SIM-004 수입';
+COMMENT ON COLUMN simulation.simulation_timeline.cash_out IS 'FR-SIM-004 지출';
+COMMENT ON COLUMN simulation.simulation_timeline.closing_balance IS 'FR-SIM-004 종료 잔액';
+COMMENT ON COLUMN simulation.simulation_timeline.net_cash_flow IS 'v1.5 §3.2 cash_in - cash_out. 결과 Snapshot 재현을 위해 저장한다. FR-RES-017 월별 순현금흐름 중심 비교';
+COMMENT ON COLUMN simulation.simulation_timeline.data_type IS 'ACTUAL / BASELINE / SCENARIO - v1.5 §3.2. FR-TWIN-011 실제·기본 예상·계획 구분. FR-SIM-022 전년도 실제는 ACTUAL';
+COMMENT ON TABLE simulation.simulation_job IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.simulation_job.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN simulation.simulation_job.requested_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON COLUMN simulation.simulation_job.job_type IS 'BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST';
+COMMENT ON COLUMN simulation.simulation_job.trigger_type IS 'USER / SYSTEM / SCHEDULE / EVENT';
+COMMENT ON COLUMN simulation.simulation_job.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED - FR-JOB-002 / FR-JOB-008 취소';
+COMMENT ON COLUMN simulation.simulation_job.progress_percent IS 'FR-JOB-004 진행 단계 표시';
+COMMENT ON COLUMN simulation.simulation_job.idempotency_key IS 'business_id + operation_scope + idempotency_key 유일. Redis는 캐시이며 durable 접수 결과를 대체하지 않는다.';
+COMMENT ON COLUMN simulation.simulation_job.retry_count IS 'FR-JOB-005 안전한 경우 재시도';
+COMMENT ON COLUMN simulation.simulation_job.requested_at IS '접수 시각. FR-JOB-003 즉시 Job 식별자 반환. 조회 INDEX(store_id, status, requested_at) - v1.5 §7.2';
+COMMENT ON COLUMN simulation.simulation_job.current_stage IS 'GENERATING_CANDIDATES / SIMULATING / VALIDATING / RANKING / COMPLETED - FR-JOB-004';
+COMMENT ON COLUMN simulation.simulation_job.generated_candidate_count IS 'FR-OPT-002 생성 후보 수';
+COMMENT ON COLUMN simulation.simulation_job.evaluated_candidate_count IS 'FR-OPT-002 평가 후보 수';
+COMMENT ON COLUMN simulation.simulation_job.valid_candidate_count IS 'FR-OPT-005 제약 통과 후보 수';
+COMMENT ON COLUMN simulation.simulation_job.infeasible_reason IS 'FR-OPT-010 충돌 조건과 최소 완화 조건. 프로토타입 후보 카드 불가 표시 근거';
+COMMENT ON COLUMN simulation.simulation_job.store_id IS '논리 FK -> core.STORE. SIMULATION_RUN 은 이 Job 을 경유해 매장이 결정된다';
+COMMENT ON COLUMN simulation.simulation_job.public_id IS 'Public API의 불투명 jobId. 기존 UUID 데이터 이전은 별도 Migration 설계가 필요하다.';
+COMMENT ON COLUMN simulation.simulation_job.operation_scope IS '서버가 정규화한 operation + 대상 자원 범위. Client 임의 범위를 신뢰하지 않는다.';
+COMMENT ON COLUMN simulation.simulation_job.request_hash IS '정규화한 요청 SHA-256. 같은 범위/키의 다른 요청은 409.';
+COMMENT ON TABLE financial.settlement_expectation IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.settlement_expectation.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.settlement_expectation.payment_channel IS 'CARD / DELIVERY / EASY_PAY';
+COMMENT ON COLUMN financial.settlement_expectation.gross_amount IS 'FR-REC-002 매출액';
+COMMENT ON COLUMN financial.settlement_expectation.deduction_amount IS 'FR-REC-002 수수료·공제';
+COMMENT ON COLUMN financial.settlement_expectation.expected_net_amount IS 'FR-REC-002 정산 예정액';
+COMMENT ON COLUMN financial.settlement_expectation.settlement_status IS 'PENDING / MATCHED / PARTIAL / UNMATCHED / DELAYED / AMOUNT_MISMATCH - 기획서 §15';
+COMMENT ON COLUMN financial.settlement_expectation.store_id IS '논리 FK -> core.STORE. 정산은 매장·채널 단위';
+COMMENT ON COLUMN financial.settlement_expectation.public_id IS 'API 공개 식별자 (sch_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE financial.pos_daily_sales IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.pos_daily_sales.day_of_week IS '기획서 §31 Baseline - 최근 4~8주 동일 요일 매출 조회용';
+COMMENT ON COLUMN financial.pos_daily_sales.is_business_day IS '휴무일/비정상 영업일 제외 (기획서 §24)';
+COMMENT ON COLUMN financial.pos_daily_sales.payment_method IS 'CARD / CASH / EASY_PAY / DELIVERY';
+COMMENT ON COLUMN financial.pos_daily_sales.cancel_amount IS 'FR-DATA-006 취소';
+COMMENT ON COLUMN financial.pos_daily_sales.refund_amount IS 'FR-DATA-006 환불';
+COMMENT ON COLUMN financial.pos_daily_sales.order_count IS 'FR-DATA-006 주문 수';
+COMMENT ON COLUMN financial.pos_daily_sales.item_sales IS 'FR-DATA-007 POS 가 제공하면 상품명·수량·상품별 매출을 보존한다 (Medium). 미제공이면 NULL';
+COMMENT ON COLUMN financial.pos_daily_sales.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.pos_daily_sales.store_id IS 'core.STORE 논리 참조. data_source_id/store_id/sales_date/payment_method 조합 유일. 여러 소스의 합산·중복 제외는 정규화 규칙으로 검증한다.';
+COMMENT ON TABLE simulation.backtest_timeline IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.backtest_timeline.balance_difference IS 'FR-BT-006 예측과 실제의 잔액 차이';
+COMMENT ON TABLE core.business IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.business.business_type IS 'CAFE / RESTAURANT / ETC - FR-AUTH-004 업종';
+COMMENT ON COLUMN core.business.minimum_reserve_balance IS '사용자 최소 유지 희망 잔액. 실제 판정 기준은 max(운영 유형 권장 잔액, 사용자 희망 잔액)의 결과 Snapshot이다.';
+COMMENT ON COLUMN core.business.status IS 'ACTIVE / ARCHIVED';
+COMMENT ON COLUMN core.business.business_registration_number IS '사업자등록번호. 우리 서비스가 검증한 값만 넣는다. 테스트 가맹점 단계에서는 NULL. Provider 가 준 값은 DATA_SOURCE.external_business_number 에 따로 보관한다';
+COMMENT ON COLUMN core.business.is_primary IS '대표 사업자. UNIQUE(owner_user_id) WHERE is_primary. 대표 매장은 STORE.is_primary 로 별도 관리한다';
+COMMENT ON COLUMN core.business.verification_status IS 'UNVERIFIED / VERIFIED - 토스 테스트 가맹점 단계에서는 실제 사업자번호가 없어도 가맹점을 만들 수 있으므로, 토스가 준 테스트 사업자번호를 검증된 값으로 취급하지 않는다';
+COMMENT ON COLUMN core.business.public_id IS 'API 공개 식별자 (biz_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE simulation.simulation_result IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.simulation_result.first_cash_gap_at IS 'BR-005 예상 종료 잔액이 0원 미만인 첫 시점 (FR-SIM-005)';
+COMMENT ON COLUMN simulation.simulation_result.first_reserve_breach_at IS 'BR-006 최소 유지 잔액 위반은 Cash Gap 과 별도 상태 (FR-SIM-006 / FR-RES-014)';
+COMMENT ON COLUMN simulation.simulation_result.minimum_balance IS 'FR-SIM-007 전체 기간 최소 종료 잔액';
+COMMENT ON COLUMN simulation.simulation_result.minimum_balance_at IS 'FR-SIM-007 최저 잔액 시점';
+COMMENT ON COLUMN simulation.simulation_result.maximum_shortfall IS 'FR-SIM-008 최저 잔액이 음수면 절댓값, 아니면 0';
+COMMENT ON COLUMN simulation.simulation_result.safety_margin IS 'BR-007 최저 예상 잔액 - 최소 유지 잔액 (FR-SIM-009)';
+COMMENT ON COLUMN simulation.simulation_result.cash_gap_recovery_at IS 'FR-SIM-010 0원 이상 회복 시점';
+COMMENT ON COLUMN simulation.simulation_result.reserve_recovery_at IS 'FR-SIM-010 최소 유지 잔액 이상 회복 시점 (cash_gap_recovery_at 과 별개)';
+COMMENT ON COLUMN simulation.simulation_result.cause_contributions IS 'FR-SIM-012 카드·요인별 결과 기여도 (WHY). FR-SIM-022 카드별 기여도';
+COMMENT ON COLUMN simulation.simulation_result.assumption_snapshot IS 'FR-SIM-018 사용한 가정';
+COMMENT ON COLUMN simulation.simulation_result.comparison_metrics IS 'FR-SIM-011 추가 금융비용 / 신규 부채 / 일정 지연 / 계획 변경량';
+COMMENT ON COLUMN simulation.simulation_result.source_synced_at IS '기획서 §61② 데이터 Freshness. 프로토타입 사업계좌 14:03 기준';
+COMMENT ON COLUMN simulation.simulation_result.risk_verdict IS 'SAFE / WARNING / RISK - 기획서 §74 판정 변화가 알림 트리거. FR-RES-013';
+COMMENT ON COLUMN simulation.simulation_result.public_id IS 'API 공개 식별자 (res_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN simulation.simulation_result.profile_evaluation IS 'v1.5 §3.1 / FR-SIM-022 운영 유형(안정형/균형형/성장형) 적합성 조건별 충족 여부';
+COMMENT ON COLUMN simulation.simulation_result.limitation_snapshot IS 'v1.5 §3.1 계산에 포함하지 않은 정보. BR-023 한계를 함께 공개한다';
+COMMENT ON COLUMN simulation.simulation_result.comparison_summary IS 'v1.5 §3.1 저장 당시·기본 예상과의 차이 요약. FR-RES-002 / FR-RES-017';
+COMMENT ON COLUMN simulation.simulation_result.base_month IS 'FR-RES-019 / BR-028 기준월(해당 월 1일). 편집기·결과·Dashboard 가 같은 기준월을 사용한다. 요구사항 §9 SimulationResult 기준월';
+COMMENT ON COLUMN simulation.simulation_result.three_month_net_cash_flow IS 'BR-036 기준월 다음 달부터 3개월 순현금흐름 합계. FR-TWIN-010 Dashboard 향후 3개월 누적 순현금';
+COMMENT ON COLUMN simulation.simulation_result.annual_net_cash_flow IS 'FR-RES-018 연간 누적 순현금흐름';
+COMMENT ON COLUMN simulation.simulation_result.average_monthly_net_cash_flow IS 'FR-RES-018 월평균 순현금흐름';
+COMMENT ON COLUMN simulation.simulation_result.negative_net_cash_flow_month_count IS 'FR-RES-018 순현금흐름 음수 월 수';
+COMMENT ON COLUMN simulation.simulation_result.reserve_breach_month_count IS 'FR-SIM-021 / FR-RES-018 최소 유지 잔액 위반 월 수';
+COMMENT ON COLUMN simulation.simulation_result.locked_card_count IS 'FR-SIM-021 Preview 지표. 잠금 카드 수';
+COMMENT ON COLUMN simulation.simulation_result.debt_balance IS '요구사항 §9 SimulationResult debtBalance. BR-031 현금과 상계하지 않고 별도 잔액으로 표시한다';
+COMMENT ON COLUMN simulation.simulation_result.effective_reserve_amount IS 'Engine 판정 당시 적용한 최소 유지 잔액 Snapshot.';
+COMMENT ON COLUMN simulation.simulation_result.reserve_source IS 'PROFILE / BUSINESS_SETTING - BR-046 유효 기준의 출처';
+COMMENT ON TABLE financial.cash_flow_event IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.cash_flow_event.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.cash_flow_event.event_type IS 'BANK_TRANSACTION / POS_SALE / SETTLEMENT / PAYROLL / RENT / UTILITY / MATERIAL / LOAN_REPAYMENT / TAX / EQUIPMENT / INTERNAL_TRANSFER / OWNER_INJECTION / OWNER_WITHDRAWAL / USER_PLANNED';
+COMMENT ON COLUMN financial.cash_flow_event.direction IS 'IN / OUT';
+COMMENT ON COLUMN financial.cash_flow_event.amount IS 'FR-NORM-003 원 단위 정수. FLOAT/DOUBLE 금지';
+COMMENT ON COLUMN financial.cash_flow_event.flow_status IS 'OBSERVED / EXPECTED / PLANNED / SCENARIO - FR-NORM-002. 화면·API·DB 가 같은 값을 쓴다';
+COMMENT ON COLUMN financial.cash_flow_event.occurred_at IS '실제 발생 시각 (flow_status=OBSERVED). 조회 INDEX(store_id, occurred_at) - v1.5 §7.2';
+COMMENT ON COLUMN financial.cash_flow_event.category IS '기획서 §21 MVP 대분류: SALES / MATERIAL_COST / PAYROLL / FIXED_OPEX / VARIABLE_OPEX / FACILITY / FINANCE_COST / TAX_ETC / INTERNAL_TRANSFER / OWNER_INJECTION / OWNER_WITHDRAWAL / UNKNOWN';
+COMMENT ON COLUMN financial.cash_flow_event.source_type IS 'BANK / POS / SETTLEMENT_FILE / LOAN / USER / SCENARIO';
+COMMENT ON COLUMN financial.cash_flow_event.affects_cash_balance IS 'BR-001 POS 매출은 매출 발생 정보이며 계좌 현금 유입이 아니다. BR-003 실제 입금이 잔액 기준';
+COMMENT ON COLUMN financial.cash_flow_event.is_excluded IS 'FR-DATA-013 개인·분석 제외 거래. 감사 이력은 AUDIT_LOG 에 남는다';
+COMMENT ON COLUMN financial.cash_flow_event.is_one_time IS 'FR-NORM-012 / BR-029 일회성으로 확정된 지출은 다음 기간 반복 기준선에 자동 포함하지 않는다. 과거 거래 자체는 보존한다';
+COMMENT ON COLUMN financial.cash_flow_event.counterparty_name IS '상대방 원본 표기';
+COMMENT ON COLUMN financial.cash_flow_event.counterparty_name_normalized IS 'CLASSIFICATION_RULE.merchant_name_normalized 와 매칭되는 정규화 상대방';
+COMMENT ON COLUMN financial.cash_flow_event.classification_source IS 'USER / RULE / AI / UNCLASSIFIED - BR-004 사용자 확정 우선';
+COMMENT ON COLUMN financial.cash_flow_event.classification_confidence IS 'FR-NORM-011 AI 분류 신뢰도';
+COMMENT ON COLUMN financial.cash_flow_event.classification_evidence IS 'FR-NORM-011 / FR-NORM-013 분류 근거. 사용자가 거래별 근거를 보고 확인한다';
+COMMENT ON COLUMN financial.cash_flow_event.user_confirmed IS 'FR-NORM-008 사용자 확정 여부';
+COMMENT ON COLUMN financial.cash_flow_event.recurrence_rule IS 'FR-DATA-012 사용자 등록 예정 수입/지출의 반복 규칙';
+COMMENT ON COLUMN financial.cash_flow_event.event_metadata IS 'FR-DATA-006 POS 결제수단/취소/환불/주문수 등 원본 부가정보';
+COMMENT ON COLUMN financial.cash_flow_event.review_status IS 'NONE / NEEDS_REVIEW / REVIEWED - 기획서 §71 reviewStatus. FR-NORM-009 미분류 보존';
+COMMENT ON COLUMN financial.cash_flow_event.store_id IS '논리 FK -> core.STORE. 매장 귀속 현금흐름은 store_id. 대출 원리금·세금처럼 사업자 공용 항목은 NULL';
+COMMENT ON COLUMN financial.cash_flow_event.public_id IS 'API 공개 식별자 (cfe_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE financial.anomaly_detection_policy IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.anomaly_detection_policy.alert_type IS 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_NEW_CASH_GAP';
+COMMENT ON COLUMN financial.anomaly_detection_policy.detector_version IS '기획서 §24 detectorVersion';
+COMMENT ON COLUMN financial.anomaly_detection_policy.baseline_window IS '기획서 §24 baselineWindow. 예 RECENT_4W_SAME_WEEKDAY';
+COMMENT ON COLUMN financial.anomaly_detection_policy.minimum_samples IS '기획서 §24 minimumSamples';
+COMMENT ON COLUMN financial.anomaly_detection_policy.warning_threshold IS 'FR-ALERT-010 기본 임계값을 운영 설정으로 관리. 초기값 매출 -15%, 재료비 비중 +3%p, 정산 지연 +1일, 고정비 +5%, 활성 계획 잔여 현금 -30%';
+COMMENT ON COLUMN financial.anomaly_detection_policy.threshold_unit IS 'PERCENT / PERCENT_POINT / DAY / AMOUNT - 지표마다 단위가 다르다';
+COMMENT ON COLUMN financial.anomaly_detection_policy.exception_rule IS '기획서 §24 exceptionRule. 예 휴무일·공휴일·비정상 영업일 제외';
+COMMENT ON COLUMN financial.anomaly_detection_policy.cooldown_hours IS 'FR-ALERT-005 기본 24시간 Cooldown. FR-ALERT-008 사용자별 편집 가능';
+COMMENT ON COLUMN financial.anomaly_detection_policy.is_user_edited IS 'FR-ALERT-008 사용자 편집 여부. 변경 이력은 AUDIT_LOG(action=THRESHOLD_CHANGED)';
+COMMENT ON COLUMN financial.anomaly_detection_policy.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.anomaly_detection_policy.store_id IS '논리 FK -> core.STORE. NULL 이면 사업자 기본 정책, store_id 가 있으면 매장별 오버라이드';
+COMMENT ON TABLE financial.annual_financial_input IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.annual_financial_input.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.annual_financial_input.store_id IS '논리 FK -> core.STORE. 사업자 전체 자료면 NULL';
+COMMENT ON COLUMN financial.annual_financial_input.fiscal_year IS 'FR-DATA-018 3~5년 연도별 보조 입력. UNIQUE(business_id, store_id, fiscal_year)';
+COMMENT ON COLUMN financial.annual_financial_input.annual_revenue IS 'FR-DATA-018 연도별 매출';
+COMMENT ON COLUMN financial.annual_financial_input.vat_declared_amount IS 'FR-DATA-018 부가가치세 신고 금액';
+COMMENT ON COLUMN financial.annual_financial_input.input_source IS 'USER_INPUT / VAT_DOCUMENT - 장기 자료 미입력으로 Highest 흐름이 차단되지 않는다';
+COMMENT ON COLUMN financial.annual_financial_input.created_by_user_id IS '논리 FK -> core.APP_USER';
+COMMENT ON TABLE core.auth_identity IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.auth_identity.provider IS 'LOCAL / TOSS / KAKAO - FR-AUTH-001. UNIQUE(provider, provider_user_id) + UNIQUE(app_user_id, provider) 사용자당 제공자별 1개 (v1.5 §7.1)';
+COMMENT ON COLUMN core.auth_identity.provider_user_id IS 'LOCAL 이면 이메일, 소셜이면 제공자 사용자 ID';
+COMMENT ON COLUMN core.auth_identity.password_hash IS 'FR-AUTH-002 단방향 Hash. 원문 저장 금지. CHECK: LOCAL 이면 NOT NULL, 소셜이면 NULL';
+COMMENT ON COLUMN core.auth_identity.link_status IS 'PENDING / LINKED / UNLINKED - FR-AUTH-009 CI 일치와 사용자 동의를 모두 충족해야 LINKED';
+COMMENT ON COLUMN core.auth_identity.public_id IS 'API 공개 식별자 (aid_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN core.auth_identity.last_login_at IS 'FR-AUTH-011 마이페이지 연결 로그인 수단 조회에 표시한다';
+COMMENT ON COLUMN core.auth_identity.linked_by IS 'SIGNUP / CI_MERGE - BR-025 CI 일치와 사용자 동의로 연결된 수단의 병합 증적. BR-026 단순 일치 병합 금지';
+COMMENT ON TABLE core.app_user IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.app_user.status IS 'ACTIVE / SUSPENDED / WITHDRAWN';
+COMMENT ON COLUMN core.app_user.display_name IS '프로토타입 마이페이지 계정 정보';
+COMMENT ON COLUMN core.app_user.email IS '소셜 제공자 또는 로컬 가입 이메일. 화면·로그 노출 시 마스킹 (NFR-006)';
+COMMENT ON COLUMN core.app_user.public_id IS 'API 공개 식별자 (usr_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON TABLE financial.anomaly_detection IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.anomaly_detection.severity IS 'INFO / WARNING / CRITICAL';
+COMMENT ON COLUMN financial.anomaly_detection.detector_version IS '재현성. 프로토타입 같은 조건이면 언제든 같은 결과가 나와요';
+COMMENT ON COLUMN financial.anomaly_detection.baseline_value IS '프로토타입 기준 평균 145만원';
+COMMENT ON COLUMN financial.anomaly_detection.current_value IS '프로토타입 이번 월요일 112만원';
+COMMENT ON COLUMN financial.anomaly_detection.change_rate IS '프로토타입 변화율 -22.8 퍼센트';
+COMMENT ON COLUMN financial.anomaly_detection.threshold_applied IS '판정에 사용한 임계값';
+COMMENT ON COLUMN financial.anomaly_detection.sample_count IS '프로토타입 최소 표본 3회';
+COMMENT ON COLUMN financial.anomaly_detection.baseline_window IS '프로토타입 기준 구간 최근 4주 동일 요일';
+COMMENT ON COLUMN financial.anomaly_detection.cash_impact_amount IS 'FR-TWIN-021 이상 변화의 현금 영향. BR-043 Rule·분석 결과로 계산하고 AI 설명과 구분한다';
+COMMENT ON COLUMN financial.anomaly_detection.is_persistent IS 'FR-TWIN-021 지속성 여부. 일시적 변동과 구분한다';
+COMMENT ON COLUMN financial.anomaly_detection.handling_status IS 'DETECTED / ACKNOWLEDGED / NORMAL / APPLIED_TO_SCENARIO - 요구사항 §9.1 이상 변화 처리. FR-TWIN-021 정상 처리 이력은 보존된다';
+COMMENT ON COLUMN financial.anomaly_detection.handled_at IS 'FR-TWIN-021 사용자가 정상으로 처리하거나 계획에 반영한 시각';
+COMMENT ON COLUMN financial.anomaly_detection.linked_scenario_card_id IS '논리 FK -> simulation.SCENARIO_CARD. FR-TWIN-021 계획 반영 시 생성된 카드 초안. 사용자 확인 전 Simulation 에 적용되지 않는다';
+COMMENT ON COLUMN financial.anomaly_detection.evidence IS 'FR-TWIN-021 근거 거래 목록 / 평소 범위 / 제외된 영업일 등';
+COMMENT ON COLUMN financial.anomaly_detection.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.anomaly_detection.store_id IS '논리 FK -> core.STORE';
+COMMENT ON TABLE simulation.scenario_card IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.scenario_card.preset_id IS '카드 라이브러리 프리셋 코드. FR-SCN-011 / FR-SCN-012 프리셋. 사용자 정의 카드는 NULL';
+COMMENT ON COLUMN simulation.scenario_card.category IS 'ALL / STAFF / FACILITY / SALES_MARKETING / FINANCE_FIXED / SUPPLY_OPERATION / EXTERNAL_CHANGE / DIRECT - FR-SCN-021 카드 선택 목록 카테고리';
+COMMENT ON COLUMN simulation.scenario_card.kind IS 'DECISION / SHOCK - 내가 실행하는 의사결정인지 외부에서 오는 충격인지';
+COMMENT ON COLUMN simulation.scenario_card.action_type IS 'EMPLOYEE_HIRING / EQUIPMENT_PURCHASE / INTERIOR / ADVERTISING / OPERATING_HOURS / LOAN_DRAWDOWN / LOAN_PREPAYMENT / PRICE_CHANGE / COST_STRUCTURE_CHANGE / SALES_DROP / MATERIAL_COST_RISE / SETTLEMENT_DELAY / EMERGENCY_EXPENSE / TEMPORARY_CLOSURE / CUSTOM - FR-SCN-013 사용자 정의는 CUSTOM';
+COMMENT ON COLUMN simulation.scenario_card.title IS '카드명. FR-SCN-005 저장·실행 전 요약에 노출';
+COMMENT ON COLUMN simulation.scenario_card.status IS 'INCOMPLETE / READY / INACTIVE - FR-SCN-004 필수값 누락은 INCOMPLETE, FR-SCN-009 비활성화는 INACTIVE';
+COMMENT ON COLUMN simulation.scenario_card.source IS 'USER_INPUT / FINANCIAL_DATA - FR-SIM-014 AI 는 금융 숫자를 만들지 않는다';
+COMMENT ON COLUMN simulation.scenario_card.locked IS 'BR-010 Hard Constraint. 잠근 카드는 탐색·재탐색에서 시점이 바뀌지 않는다 (FR-SCN-017)';
+COMMENT ON COLUMN simulation.scenario_card.enabled IS 'FR-SCN-009 삭제 대신 비활성화';
+COMMENT ON COLUMN simulation.scenario_card.user_confirmed IS 'FR-SCN-014 불확실한 효과는 사용자가 직접 값 또는 승인 가정을 선택해야 확정된다';
+COMMENT ON COLUMN simulation.scenario_card.public_id IS 'API 공개 식별자 (card_ULID). v1.5 §1.1 신규';
+COMMENT ON COLUMN simulation.scenario_card.schedule_mode IS 'USER_SELECTED / AUTO_PLACED - FR-SCN-030 카드별 실행 방식. BR-047 실행 시점 관리 기준. AUTO_PLACED 는 월이 확정되기 전에도 카드를 저장할 수 있다';
+COMMENT ON COLUMN simulation.scenario_card.creation_method IS 'PRESET / DIRECT - FR-SCN-007 카드 라이브러리 선택인지 사용자 정의 입력인지. 요구사항 §9 DecisionCard 생성 방식';
+COMMENT ON COLUMN simulation.scenario_card.ai_impact_summary IS 'FR-SCN-022 저장 전 AI 종합 영향 요약. BR-035 사용자 입력 효과만 설명하며 새 금액·날짜를 생성하지 않는다';
+COMMENT ON COLUMN simulation.scenario_card.ai_summary_status IS 'NONE / GENERATED / FAILED - FR-AI-013 요약 실패해도 카드 저장과 Engine 실행을 계속할 수 있다';
+COMMENT ON COLUMN simulation.scenario_card.allowed_month_start IS 'FR-SCN-023 자동 배치 허용 실행 월 범위 시작(해당 월 1일). BR-041 자동 배치는 이 범위를 벗어나지 않는다';
+COMMENT ON COLUMN simulation.scenario_card.allowed_month_end IS 'FR-SCN-023 자동 배치 허용 실행 월 범위 끝. 목록 방식으로 지정하면 SCENARIO_CARD_ALLOWED_MONTH 를 사용한다';
+COMMENT ON COLUMN simulation.scenario_card.guidance_snapshot IS 'FR-SCN-029 / BR-042 예상 연쇄 효과·방향·출처·불확실성·함께 쓰기 좋은 카드·충돌 카드 안내값. 사용자 확정 전 Simulation 입력값으로 사용하지 않는다';
+COMMENT ON TABLE simulation.ai_message IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON TABLE simulation.ai_answer_job IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.ai_answer_job.idempotency_key IS 'business_id + operation_scope + idempotency_key 유일. Redis는 캐시이며 durable 접수 결과를 대체하지 않는다.';
+COMMENT ON COLUMN simulation.ai_answer_job.operation_scope IS '서버가 정규화한 operation + 대상 자원 범위. Client 임의 범위를 신뢰하지 않는다.';
+COMMENT ON COLUMN simulation.ai_answer_job.request_hash IS '정규화한 요청 SHA-256. 같은 범위/키의 다른 요청은 409.';
+COMMENT ON TABLE core.outbox_event IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.outbox_event.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN core.outbox_event.status IS 'PENDING / PUBLISHED / FAILED. INDEX(status, occurred_at) WHERE status = PENDING. NFR-017 Producer 책임 분리';
+COMMENT ON TABLE core.processed_event IS 'REVIEW; 소유 서비스 스키마: core';
+COMMENT ON COLUMN core.processed_event.processing_mode IS 'LIVE / REPLAY';
+COMMENT ON TABLE financial.outbox_event IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.outbox_event.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN financial.outbox_event.status IS 'PENDING / PUBLISHED / FAILED. INDEX(status, occurred_at) WHERE status = PENDING. NFR-017 Producer 책임 분리';
+COMMENT ON TABLE financial.processed_event IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.processed_event.processing_mode IS 'LIVE / REPLAY';
+COMMENT ON TABLE simulation.outbox_event IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.outbox_event.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN simulation.outbox_event.status IS 'PENDING / PUBLISHED / FAILED. INDEX(status, occurred_at) WHERE status = PENDING. NFR-017 Producer 책임 분리';
+COMMENT ON TABLE simulation.processed_event IS 'REVIEW; 소유 서비스 스키마: simulation';
+COMMENT ON COLUMN simulation.processed_event.processing_mode IS 'LIVE / REPLAY';
+COMMENT ON TABLE notification.outbox_event IS 'REVIEW; 소유 서비스 스키마: notification';
+COMMENT ON COLUMN notification.outbox_event.business_id IS '논리 FK -> core.BUSINESS';
+COMMENT ON COLUMN notification.outbox_event.status IS 'PENDING / PUBLISHED / FAILED. INDEX(status, occurred_at) WHERE status = PENDING. NFR-017 Producer 책임 분리';
+COMMENT ON TABLE notification.processed_event IS 'REVIEW; 소유 서비스 스키마: notification';
+COMMENT ON COLUMN notification.processed_event.processing_mode IS 'LIVE / REPLAY';
+COMMIT;

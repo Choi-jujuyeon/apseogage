@@ -154,6 +154,15 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 
 ### 2. Response — 201 Created
 
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `Location` | `/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}` · `SCN-03` 상세 조회 |
+| `X-Request-Id` | 요청 추적 ID |
+
+#### Body
+
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
 | scenarioId | 생성된 시나리오 ID | string |
@@ -425,12 +434,12 @@ PATCH /stores/{storeId}/scenarios/{scenarioId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | [API 공통 규약](../common.md#3-공통-요청-헤더) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -536,10 +545,10 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -585,6 +594,17 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}
 ```
 
 ### 2. Response — 201 Created
+
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `Location` | `/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{newScenarioId}` · `SCN-03` 복제본 상세 조회 |
+| `X-Request-Id` | 요청 추적 ID |
+
+`newScenarioId`는 응답 Body의 `scenarioId` 값이다.
+
+#### Body
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |

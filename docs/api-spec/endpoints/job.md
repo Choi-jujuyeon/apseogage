@@ -20,12 +20,14 @@
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Edge API |
-| 소유 스키마 | `financial` · `simulation` (조회) |
+| 소유 스키마 | `financial` · `simulation` · AI Job 저장소 (조회) |
 | 요구사항 | FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-006, FR-JOB-007 |
 | 관련 이벤트 | 없음 |
 | 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
 
-모든 비동기 작업(동기화 · Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트)이 이 엔드포인트를 공유합니다. 새로고침 후에도 같은 `jobId`로 진행 상황이 복원됩니다.
+AI_CFO는 Scenario 서비스가 소유하고 성공 시 resultRef={type:AI_CFO,id:agentRunId}로 AI-09를 조회한다. JOB-02의 type 필터도 AI_CFO를 허용한다.
+
+모든 비동기 작업(동기화 · Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트 · AI 답변 생성)이 이 엔드포인트를 공유합니다. 새로고침 후에도 같은 `jobId`로 진행 상황이 복원됩니다.
 
 ---
 
@@ -65,11 +67,11 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
 | --- | --- | --- | --- | --- |
 | jobId | Job ID | String | O | `job_01JL1` |
 | requestId | 요청 추적 ID | String | O | `9f1c3a5e-2b41-...` |
-| type | 작업 유형. `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` | String(ENUM) | O | `OPTIMIZATION` |
+| type | 작업 유형. `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_ANSWER` \| `AI_CFO` | String(ENUM) | O | `OPTIMIZATION` |
 | status | Job 상태. `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` | String(ENUM) | O | `SUCCEEDED` |
 | progress | 진행률. 0~100 | number | O | 100 |
-| phase | 현재 단계. 화면 진행 문구로 사용. `COLLECTING` \| `NORMALIZING` \| `SIMULATING` \| `COMPLETED` | String | O | `COMPLETED` |
-| processedCount | 처리 건수 | number | O | 100 |
+| phase | 현재 단계. 공통 완료 `COMPLETED`; AI_ANSWER는 `CONTEXT_LOADING` \| `TOOL_CALLING` \| `ANSWER_GENERATING` \| `ANSWER_VALIDATING`을 사용 | String(ENUM) | O | `COMPLETED` |
+| processedCount | 처리 건수. 건수 개념이 없는 AI_ANSWER 등은 null | number | X | 100 |
 | totalCount | 전체 건수. 추정 불가 시 null | number | X | 100 |
 | retryable | 재시도 가능 여부 | boolean | O | false |
 | error | 실패 원인. 정상이면 null | Object | X | `null` |
@@ -77,7 +79,7 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
 | error.message | 오류 메시지 | String | O | `88행 금액 형식 오류` |
 | error.hint | 대응 안내 | String | X | `오류 행을 건너뛰고 재시도할 수 있습니다.` |
 | resultRef | 결과 리소스 위치 | Object | X | `{}` |
-| resultRef.type | 결과 유형. `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` | String(ENUM) | O | `OPTIMIZATION` |
+| resultRef.type | 결과 유형. `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_MESSAGE` \| `AI_CFO` | String(ENUM) | O | `OPTIMIZATION` |
 | resultRef.id | 결과 ID | String | O | `opt_01JL9` |
 | staleTwin | 실행 중 Twin 갱신됨 → 재실행 안내 | boolean | O | false |
 | lastSucceededAt | 실패 시 마지막 성공 시각 | String | X | `2026-09-05T11:44:00+09:00` |
@@ -117,6 +119,30 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
   "resultRef": { "type": "OPTIMIZATION", "id": "opt_01JL9" },
   "staleTwin": false,
   "finishedAt": "2026-09-05T11:45:08+09:00"
+}
+```
+
+**AI 답변 완료**
+
+```json
+{
+  "jobId": "job_ai_01",
+  "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11",
+  "type": "AI_ANSWER",
+  "status": "SUCCEEDED",
+  "progress": 100,
+  "phase": "COMPLETED",
+  "processedCount": null,
+  "totalCount": null,
+  "retryable": false,
+  "error": null,
+  "resultRef": {
+    "type": "AI_MESSAGE",
+    "id": "msg_02"
+  },
+  "staleTwin": false,
+  "startedAt": "2026-09-02T10:05:00+09:00",
+  "finishedAt": "2026-09-02T10:05:08+09:00"
 }
 ```
 
@@ -177,38 +203,43 @@ GET /jobs/{jobId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
 ### 6. ⚠️ 구현 전 필요한 것
 
-**1. Job 테이블이 두 개다**
+**1. Job 저장소가 도메인별로 나뉜다**
 
-`GET .../jobs/{jobId}` 하나로 모든 Job을 조회하는데, ERD의 Job 테이블은 스키마가 다른 두 개다.
+`GET .../jobs/{jobId}` 하나로 모든 Job을 조회하지만 Job은 도메인 소유 서비스별 저장소에 있다. AI 질문도 같은 공통 조회 계약을 사용하므로 AI Orchestrator가 `AI_ANSWER` 상태 조회 Adapter를 제공해야 한다.
 
 ```
 financial.SYNC_JOB        INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT
 simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST
+ai.AI_ANSWER_JOB          AI_ANSWER
 ```
 
-컬럼 구성도 다르다. `SYNC_JOB`은 `processed_count`·`created_count`·`duplicate_count`를, `SIMULATION_JOB`은 `generated_candidate_count`·`evaluated_candidate_count`·`infeasible_reason`을 가진다.
+컬럼 구성도 다르다. `SYNC_JOB`은 `processed_count`·`created_count`·`duplicate_count`를, `SIMULATION_JOB`은 `generated_candidate_count`·`evaluated_candidate_count`·`infeasible_reason`을 가진다. `AI_ANSWER_JOB`은 conversation·USER 메시지·ASSISTANT placeholder와 단계·오류를 연결한다.
 
 | 안 | 내용 | 영향 |
 | --- | --- | --- |
-| **A** | `jobId` 접두어로 분기. Edge API가 두 서비스에 나눠 조회 후 공통 형태로 변환 | Edge에 매핑 로직. 응답 스키마는 하나로 유지 |
+| **A** | `jobId` 접두어 또는 등록된 owner로 분기. Edge API가 소유 서비스의 Adapter를 조회해 공통 형태로 변환 | Edge에 매핑 로직. 응답 스키마는 하나로 유지 |
 | B | Job 테이블 통합 | 마이그레이션 큼. 서비스 간 스키마 소유 원칙 위반 |
-| C | `/sync-jobs/{id}`, `/simulation-jobs/{id}`로 분리 | 클라이언트가 두 경로를 알아야 함. 폴링 코드 이원화 |
+| C | `/sync-jobs/{id}`, `/simulation-jobs/{id}`, `/ai-answer-jobs/{id}`로 분리 | 클라이언트 폴링 코드가 도메인별로 나뉨 |
 
 **A를 권장한다.** 클라이언트는 어떤 작업이든 `jobId` 하나로 폴링하면 되고, 서비스 경계도 지켜진다.
 
 **2. 유형별 상세 필드**
 
-응답의 `processedCount`·`totalCount`는 SYNC 계열에서만 값이 있고, 탐색 계열은 `generatedCandidateCount` 등을 쓴다. 공통 필드로 매핑할지 `detail` 객체로 분리할지 정해야 한다.
+응답의 `processedCount`·`totalCount`는 SYNC 계열에서만 값이 있고, 탐색 계열은 `generatedCandidateCount` 등을 쓴다. `AI_ANSWER`는 건수 개념이 없으므로 두 필드를 null로 반환하고 `phase`로 진행 상태를 표시한다.
+
+**3. AI 답변 메시지 연결**
+
+AI-11은 USER 메시지와 ASSISTANT placeholder를 먼저 생성한 뒤 `AI_ANSWER` Job과 연결한다. 성공 시 `resultRef.type=AI_MESSAGE`, `resultRef.id=assistantMessageId`를 반환한다. 실패 Job을 JOB-03으로 재시도해도 같은 placeholder를 갱신하며 USER·ASSISTANT 메시지를 추가 생성하지 않는다.
 
 ---
 
@@ -220,6 +251,7 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 - [ ]  작업을 찾을 수 없습니다. → `404` `JOB_NOT_FOUND`
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  AI_ANSWER 성공 → `resultRef.type=AI_MESSAGE`, `id=assistantMessageId`
 
 ---
 
@@ -230,11 +262,11 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Edge API |
-| 소유 스키마 | `financial` · `simulation` (조회) |
+| 소유 스키마 | `financial` · `simulation` · AI Job 저장소 (조회) |
 | 요구사항 | FR-JOB-004, E2E-09 |
 | 관련 이벤트 | 없음 |
 
-새로고침 후 진행 중이던 작업을 복원할 때 사용합니다. 중복 Job을 생성하지 않고 기존 Job의 진행 상황을 이어서 표시합니다.
+새로고침 후 진행 중이던 작업을 복원할 때 사용합니다. `type=AI_ANSWER`도 같은 목록에 포함되며, AI 대화 화면은 AI-13 목록과 AI-12 상세의 `activeAnswer`·`generation.jobId`를 함께 사용해 해당 대화를 찾습니다. 중복 Job을 생성하지 않고 기존 Job의 진행 상황을 이어서 표시합니다.
 
 ---
 
@@ -259,12 +291,12 @@ GET /api/v1/businesses/{businessId}/jobs
 
 #### Query Parameter
 
-`/api/v1/businesses/biz_01JAV8/jobs?status=QUEUED,RUNNING&type=SIMULATION`
+`/api/v1/businesses/biz_01JAV8/jobs?status=QUEUED,RUNNING&type=AI_ANSWER`
 
 | key | 설명 | 타입 | 기본값 | 필수 | 예시 |
 | --- | --- | --- | --- | --- | --- |
 | status | 상태 필터 (콤마 다중). JobStatus | String(ENUM) | 전체 상태 | X | `QUEUED,RUNNING` |
-| type | 작업 유형 필터 (콤마 다중). JobType | String(ENUM) | 전체 유형 | X | `SIMULATION` |
+| type | 작업 유형 필터 (콤마 다중). JobType이며 `AI_ANSWER` 포함 | String(ENUM) | 전체 유형 | X | `AI_ANSWER` |
 
 ---
 
@@ -294,7 +326,7 @@ GET /api/v1/businesses/{businessId}/jobs
 ```json
 {
   "content": [
-    { "jobId": "job_01JM1", "type": "SIMULATION", "status": "RUNNING", "progress": 45, "phase": "SIMULATING" }
+    { "jobId": "job_ai_01", "type": "AI_ANSWER", "status": "RUNNING", "progress": 70, "phase": "ANSWER_GENERATING" }
   ],
   "page": { "number": 0, "size": 20, "totalElements": 1, "totalPages": 1 }
 }
@@ -339,9 +371,9 @@ GET /jobs
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -351,6 +383,7 @@ GET /jobs
 - [ ]  `status`·`type`에 정의되지 않은 값 전달 → `400` `VALIDATION_ERROR`
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  `type=AI_ANSWER` 필터로 진행 중인 AI 답변 Job을 조회할 수 있는가
 
 ---
 
@@ -361,11 +394,11 @@ GET /jobs
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Edge API |
-| 소유 스키마 | `financial` · `simulation` (조회) |
+| 소유 스키마 | `financial` · `simulation` · AI Job 저장소 (조회) |
 | 요구사항 | FR-JOB-005, NFR-003, NFR-016 |
 | 관련 이벤트 | 없음 |
 
-실패한 Job을 안전한 경우에 한해 재시도합니다. 재시도가 중복 거래·중복 결과를 만들지 않습니다.
+실패한 Job을 안전한 경우에 한해 재시도합니다. 재시도가 중복 거래·중복 결과를 만들지 않습니다. `AI_ANSWER` 재시도는 원래 USER 메시지와 ASSISTANT placeholder를 그대로 사용하고 AI-12의 `generation.jobId`만 새 Job으로 바꿉니다.
 
 ---
 
@@ -423,9 +456,11 @@ POST /api/v1/businesses/{businessId}/jobs/{jobId}/retry
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
+
+`type=AI_ANSWER`이면 응답 후 AI-12를 다시 조회해 같은 `assistantMessageId`의 새 `generation.jobId`를 사용한다. 재시도 Job 성공 시 JOB-01의 `resultRef.id`도 그 `assistantMessageId`와 같아야 한다.
 
 ---
 
@@ -469,7 +504,7 @@ GET .../jobs/{jobId}
 → 200 { status: "SUCCEEDED", resultRef }
 ```
 
-Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+권한이 확인된 영속 접수 Job이 아직 실행되지 않았으면 `QUEUED`를 반환한다. 영속 접수 기록이 없는 ID나 접근할 수 없는 Job은 `404`로 처리한다 (FR-JOB-004, [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 ---
 
@@ -477,12 +512,12 @@ Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `
 
 | 항목 | 근거 |
 | --- | --- |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
-| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -493,6 +528,8 @@ Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `
 - [ ]  `retryable: false` → `409` `JOB_NOT_RETRYABLE`
 - [ ]  `Location` 헤더가 있는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  AI_ANSWER 재시도 → USER·ASSISTANT 메시지 수 불변, placeholder의 generation.jobId만 새 Job ID로 변경
+- [ ]  AI_ANSWER 재시도 성공 → resultRef.id가 기존 assistantMessageId와 일치
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
@@ -599,10 +636,10 @@ POST /jobs/{jobId}/cancel
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 

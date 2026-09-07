@@ -101,7 +101,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/sim
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -157,7 +157,7 @@ GET /stores/{storeId}/simulation-results/{resultId}
 → [SIM-02] 시뮬레이션 결과 조회
 ```
 
-Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+권한이 확인된 영속 접수 Job이 아직 실행되지 않았으면 `QUEUED`를 반환한다. 영속 접수 기록이 없는 ID나 접근할 수 없는 Job은 `404`로 처리한다 (FR-JOB-004, [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 ---
 
@@ -165,13 +165,13 @@ Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `
 
 | 항목 | 근거 |
 | --- | --- |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
-| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -222,7 +222,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | basis | 기준월·Twin·Scenario·Engine 버전 | object |
 | verdict | 안전·주의·위험 판정과 근거 | object |
 | summary | 최저 잔액·시점·종료 잔액·Cash Gap·유보금 위반 | object |
-| historicalActualMonthly | 직전 12개월 실제 월별 유입·유출·순현금흐름 | array |
+| historicalActualMonthly | 기준월의 전년도 같은 월부터 12개월 실제값. 배열에는 실제 관측이 없는 월도 null/품질 표시로 유지 | array |
 | scenarioMonthly | 향후 12개월 계획 결과 | array |
 | baselineMonthly | 동일 축 기본 예상 | array |
 | profileEvaluation | 운영 유형 적합성·위반 월 | object |
@@ -253,7 +253,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
   },
   "historicalActualMonthly": [
     {
-      "month": "2025-10",
+      "month": "2025-09",
       "cashIn": 21000000,
       "cashOut": 18500000,
       "netCashFlow": 2500000
@@ -261,7 +261,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
   ],
   "scenarioMonthly": [
     {
-      "month": "2026-10",
+      "month": "2026-09",
       "cashIn": 23000000,
       "cashOut": 20500000,
       "netCashFlow": 2500000,
@@ -270,7 +270,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
   ],
   "baselineMonthly": [
     {
-      "month": "2026-10",
+      "month": "2026-09",
       "netCashFlow": 3000000,
       "endingBalance": 8600000
     }
@@ -309,6 +309,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 }
 ```
 
+예시는 첫 월만 발췌한 축약본이다. 실제 historicalActualMonthly·scenarioMonthly·baselineMonthly는 같은 월 위치 12개를 반환한다. baseMonth=2026-09이면 전망은 2026-09~2027-08, 전년도 실제는 2025-09~2026-08이다. summary 위험 지표는 월말 최솟값으로 재계산하지 않는다.
+
 ### 3. 오류 계약
 
 | HTTP | code | 조건 |
@@ -331,7 +333,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 ### 6. 검증 항목
 
-- [ ] 월별 배열에서 재계산한 최저 잔액과 summary가 일치한다.
+- [ ] 월별 합계·종료 잔액은 월별 배열과 일치하고 minimumBalance·firstCashGapAt은 일별 상세를 포함한 원래 계산 해상도의 Engine 결과와 일치한다.
+- [ ] 월중 음수 후 월말 회복 사례의 Cash Gap을 월말 잔액으로 숨기지 않는다.
 - [ ] AI 설명을 제거해도 모든 필수 결과가 남는다.
 
 
@@ -472,12 +475,12 @@ GET /stores/{storeId}/simulation-results/{resultId}/daily
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
 | 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -503,7 +506,7 @@ GET /stores/{storeId}/simulation-results/{resultId}/daily
 | --- | --- |
 | 담당 서비스 | Scenario |
 | 소유 스키마 | `simulation` |
-| 요구사항 | FR-SIM-013 |
+| 요구사항 | 없음 — v1.5에서 폐기된 한계 역산 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 선택한 변수 하나의 최대·최소 한계를 역산합니다. 예: 감당 가능한 최대 장비 금액, 필요한 최소 연기 기간.
@@ -581,7 +584,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/lim
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -630,7 +633,7 @@ GET /stores/{storeId}/limit-analyses/{limitAnalysisId}
 → [SIM-05] 한계 역산 결과 조회
 ```
 
-Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `QUEUED`를 반환한다 (FR-JOB-004, 공통규약 §54).
+권한이 확인된 영속 접수 Job이 아직 실행되지 않았으면 `QUEUED`를 반환한다. 영속 접수 기록이 없는 ID나 접근할 수 없는 Job은 `404`로 처리한다 (FR-JOB-004, [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 ---
 
@@ -638,14 +641,14 @@ Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
-| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | 공통규약 §52 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -672,7 +675,7 @@ Job 레코드가 생성되기 전에 상태를 조회하면 `404`가 아니라 `
 | --- | --- |
 | 담당 서비스 | Scenario |
 | 소유 스키마 | `simulation` |
-| 요구사항 | FR-SIM-013 |
+| 요구사항 | 없음 — v1.5에서 폐기된 한계 역산 계약의 이력만 보존 |
 | 관련 이벤트 | 없음 |
 
 역산 결과를 조회합니다. Job 완료 응답의 `resultRef.id`를 사용합니다. 어떤 값으로도 목표를 만족할 수 없으면 오류가 아니라 `feasible: false`로 반환합니다.
@@ -782,11 +785,11 @@ GET /stores/{storeId}/limit-analyses/{limitAnalysisId}
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 

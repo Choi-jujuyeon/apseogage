@@ -1,7 +1,9 @@
 # API 공통 규약
 
-> 이 문서는 앞서가게(구 LocalFlow)의 REST API 공통 규약입니다.
+> 이 문서는 앞서가게의 REST API 공통 규약입니다.
 > 개별 API 명세서는 이 문서를 전제로 작성되며, 여기 정의된 내용은 각 명세서에서 반복하지 않습니다.
+>
+> 기준 버전은 요구사항 v1.5다. 구현 시 [`docs/api-spec/common.md`](../api-spec/common.md)와 [`docs/api-spec/endpoints/`](../api-spec/endpoints/README.md)를 함께 확인한다. 개별 경로·필드·상태가 충돌하면 v1.5 API 명세를 우선한다. `REVIEW`는 합의 중인 초안이므로 구현·연동의 최종 계약으로 사용하지 않으며, 담당자 합의를 마친 `READY`만 구현한다. `DEPRECATED` 계약은 신규 구현하지 않는다.
 
 ---
 
@@ -15,7 +17,7 @@
 | 2 | 에러 응답 필드 | 규약대로 6개 필드 | ✅ 반영 |
 | 3 | `minimumReserveAmount` | **규약 그대로.** API 필드명과 DB 컬럼명은 달라도 된다 | ✅ 규약 유지 |
 | 4 | 페이지 응답 | 규약대로 `page` 객체로 감싼다 | ✅ 반영 |
-| 5 | 도메인 `localflow.kr` | 미정 — 실제 도메인 확인 필요 | ⏳ |
+| 5 | 운영·개발 API 도메인 | 미정 — 배포 전 실제 도메인 확인 필요 | ⏳ |
 
 ### 1번이 실제로 어떻게 됐나
 
@@ -58,8 +60,10 @@ PublicId.parse(Prefix.SCENARIO, pathVariable);      // 접두어가 다르면 40
 반대로 접두어는 있는데 **테이블이 없는 것**도 있습니다 — Phase 5 에서 생기거나 비영속 응답으로 보입니다.
 
 ```
-val_  파일 검증      opt_ / pln_  탐색 / Rescue Plan      lim_  한계 역산
+val_  파일 검증      opt_ / pln_  탐색 / Rescue Plan
 ```
+
+`lim_`은 `DEPRECATED`된 한계 역산 `SIM-04~05`의 레거시 접두어다. 기존 이력 식별용으로만 보존하고 신규 리소스에는 발급하지 않는다.
 
 ---
 
@@ -69,12 +73,12 @@ val_  파일 검증      opt_ / pln_  탐색 / Rescue Plan      lim_  한계 역
 |---|---|
 | 서비스 | 소상공인 AI 현금흐름 시뮬레이션 |
 | API 유형 | REST / JSON |
-| Base URL (운영) | `https://api.localflow.kr/api/v1` |
-| Base URL (개발) | `https://dev-api.localflow.kr/api/v1` |
+| Base URL (운영) | `https://{운영-api-domain}/api/v1` — 도메인 확정 전 placeholder |
+| Base URL (개발) | `https://{개발-api-domain}/api/v1` — 도메인 확정 전 placeholder |
 | Base URL (로컬) | `http://localhost:8080/api/v1` |
 | 요청 형식 | `application/json;charset=UTF-8` · 파일 업로드만 `multipart/form-data` |
 | 응답 형식 | 리소스 객체 직접 반환 · 성공/실패는 HTTP status 로 판단 |
-| 엔드포인트 수 | 95개 (Must 90 / Stretch 5) |
+| 엔드포인트 수 | 등록 121건 · 활성 구현 검토 110건(`REVIEW`) · `DEPRECATED` 11건 |
 
 ### 진입점
 
@@ -91,6 +95,12 @@ Client → Nginx(443) → Edge API ─┬→ Auth/Identity (Edge 내부 모듈)
 
 Nginx 가 `/internal/`, `/actuator/`, `/swagger-ui`, `/v3/api-docs` 를 외부에서 차단합니다.
 
+### 데이터 소스 연결 순서
+
+- Toss POS: `POS-05` 서비스 코드 확인 → `POS-06` 후보 사업장 확인 → `POS-08` 사용자 확정·DataSource 생성. 취소는 `POS-07`을 사용한다.
+- 사업용 계좌: `DS-07` 소유 확인 시작 → `DS-08` 인증값 검증 → `DS-02` DataSource 생성. 검증 성공만으로 연결을 완료하지 않는다.
+- 이전 POS 링크 코드·설치 Webhook 계약인 `POS-01~04`는 `DEPRECATED`이며 신규 구현·호출하지 않는다.
+
 ### URL 규칙
 
 사업장에 속한 모든 업무 리소스는 `/businesses/{businessId}` 하위에 둡니다.
@@ -99,10 +109,12 @@ Edge API 가 **"경로의 businessId 를 이 사용자가 소유하는가"** 라
 경로마다 다른 방식으로 검증하면 언젠가 한 곳이 빠집니다.
 
 ```
-/api/v1/businesses/{businessId}/scenarios
-/api/v1/businesses/{businessId}/cash-flow-events
-/api/v1/businesses/{businessId}/simulations
+/api/v1/businesses/{businessId}/stores/{storeId}/scenarios
+/api/v1/businesses/{businessId}/stores/{storeId}/cash-flow-events
+/api/v1/businesses/{businessId}/stores/{storeId}/simulations
 ```
+
+실제 자원 계층과 경로는 카테고리별 v1.5 명세를 그대로 사용한다. 위 예시를 복사해 개별 계약을 새로 만들지 않는다.
 
 ---
 
@@ -116,7 +128,7 @@ Edge API 가 **"경로의 businessId 를 이 사용자가 소유하는가"** 라
 | 로그인 수단 | 토스 소셜 · 카카오 소셜 · 서비스 자체 이메일/비밀번호 (3종) |
 | 계정 연결 | PortOne V2 본인인증의 서버 검증 결과와 CI 일치 + 사용자 동의 |
 
-### Public 엔드포인트 (토큰 불필요) — 6개뿐
+### Public 엔드포인트 (토큰 불필요) — 8개
 
 ```
 GET  /health
@@ -125,7 +137,11 @@ POST /auth/login
 POST /auth/social/login
 POST /auth/token/refresh
 GET  /auth/email-availability
+POST /auth/password-reset-requests
+POST /auth/password-resets
 ```
+
+비밀번호 재설정 요청은 계정 존재 여부를 응답으로 구분하지 않으며, 재설정 확정은 만료 가능한 일회용 Token을 검증한다.
 
 ### 권한 규칙
 
@@ -163,8 +179,10 @@ GET  /auth/email-availability
 |---|---|
 | `X-Request-Id` | 항상. 오류 문의 시 이 값을 받습니다 |
 | `ETag` | 조회 응답. 수정 요청의 `If-Match` 에 그대로 넣습니다 |
-| `Location` | 201 / 202 — 생성된 리소스 위치 |
+| `Location` | 201 / 202 — 생성된 리소스의 canonical URI 또는 Job 상태 조회 URL. 계정 존재 은닉이 필요한 Public `AUTH-13`만 예외 |
 | `Retry-After` | 429 / 503 — 재시도 권장 초 |
+
+> `AUTH-13` 비밀번호 재설정 메일 요청은 계정 존재 여부와 내부 발송 Job을 숨기기 위해 `202`이지만 `Location`을 반환하지 않는 유일한 보안 예외다. 다른 비동기 API는 이 예외를 사용하지 않는다.
 
 ---
 
@@ -226,14 +244,17 @@ GET  /auth/email-availability
 | `iv_` | 본인인증 | `res_` | 시뮬레이션 결과(FINAL) |
 | `biz_` | 사업장 | `prv_` | 미리보기 결과(PREVIEW) |
 | `ds_` | 데이터 소스 | `opt_` / `pln_` | 탐색 / Rescue Plan |
-| `job_` | 비동기 Job | `lim_` | 한계 역산 결과 |
+| `job_` | 비동기 Job | `conv_` | AI 질의 대화 |
 | `cfe_` | 현금흐름 이벤트 | `bsl_` | 기준 미래 |
 | `rp_` / `rc_` | 반복 패턴 / 반복 후보 | `alt_` | 알림 |
 | `sch_` | 예정 수입·지출 | `bt_` | 백테스트 |
 | `imp_` / `val_` | Import / 파일 검증 | `snp_` | Snapshot |
+| `bav_` | 계좌 소유 확인 | `pls_` | POS 연결 확인 세션 |
 
 > 내부 PK 는 BIGINT 이고, 위 값은 별도의 `public_id` 컬럼입니다. 상단 "결정 사항" 참조.
 > `store` 는 새 ERD 추가분이라 규약 표에 없었습니다. **`str_`** 로 정했습니다.
+>
+> `lim_`은 `DEPRECATED`된 `SIM-04~05`의 기존 이력에만 사용한다. 자연어 카드 구조화 `AI-01~05`, 한계 역산 `SIM-04~05`, 이전 POS 연결 `POS-01~04`의 ID·경로를 신규 기능에 재사용하지 않는다.
 
 ---
 
@@ -288,7 +309,7 @@ Request 와 Response 표 모두 **필수 열 하나만** 씁니다. 의미가 �
 
 ### 200 으로 처리하는 "실패"
 
-조건을 만족하는 대안이 없는 경우(Rescue Plan 탐색 결과 없음, 한계 역산 불가)는
+조건을 만족하는 Rescue Plan 후보가 없는 경우는
 **정상 계산 결과**이므로 4xx 가 아니라 `200` + `feasible: false` 로 반환합니다.
 
 **임의 대안을 만들지 않는 것이 업무 규칙**이기 때문입니다 (BR-014).
@@ -390,6 +411,7 @@ Request 와 Response 표 모두 **필수 열 하나만** 씁니다. 의미가 �
 | status | code | 상황 |
 |---|---|---|
 | 409 | `TWIN_NOT_READY` | Twin 생성 전에 계산 요청 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 Idempotency-Key를 다른 요청 내용에 재사용 |
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
 | 409 | `DUPLICATE_IMPORT` | 동일 파일 재업로드 |
@@ -398,20 +420,34 @@ Request 와 Response 표 모두 **필수 열 하나만** 씁니다. 의미가 �
 | 422 | `SEARCH_SPACE_TOO_LARGE` | 탐색 조합 상한 초과 |
 | 422 | `FILE_COLUMN_MISSING` | 업로드 파일 필수 열 누락 |
 | 422 | `PREVIEW_RESULT_NOT_SAVABLE` | 미리보기 결과로 저장 시도 |
-| 502 | `AI_SCHEMA_ERROR` | AI 구조화 2회 실패 → 수동 편집 전환 |
+| 409 | `AI_CFO_RESULT_NOT_AVAILABLE` | AI CFO 탐색 Job이 아직 성공 완료되지 않음 |
+| 422 | `QUESTION_OUT_OF_SCOPE` | 조회·설명 범위를 벗어난 상태 변경·금융 실행 질문 |
+| 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
+| 409 | `AI_ANSWER_ALREADY_RUNNING` | 같은 AI 대화의 이전 답변 Job이 진행 중 |
+| 410 | `AI_CONVERSATION_EXPIRED` | AI 대화의 설정된 보존 기간이 만료됨 |
+| 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
+| 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` | 연결에 사용한 계좌 소유 확인 ID를 다시 사용 |
+| 409 | `DATA_SOURCE_NOT_RECONNECTABLE` | 같은 사업장·매장 범위의 재연결 대상이 실패·연결 해제 상태가 아니거나 기존 소스의 유형·adapterMode·provider·외부 자원과 새 자격 증명이 일치하지 않음 |
+| 410 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` | 계좌 소유 확인 또는 연결 사용 기한 만료 |
+| 422 | `BANK_ACCOUNT_NOT_VERIFIED` | 계좌 소유 확인을 완료하지 않고 연결·재연결 시도 |
+| 422 | `BANK_ACCOUNT_VERIFICATION_FAILED` | 계좌 소유 확인 값 불일치 |
+| 429 | `BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED` | 계좌 소유 확인 허용 시도 횟수 초과 |
+| 409 | `POS_RECONNECT_REQUIRES_CONFIRMATION` | POS 사업장 정보를 새 확인 세션에서 다시 확인해야 함 |
+| 502 | `EXTERNAL_PROVIDER_UNAVAILABLE` | 외부 금융·POS 제공자 일시 장애 |
 
-> AI 가 죽어도 서비스가 멈추지 않습니다. AI 는 구조화를 **도와주는** 것이지
-> 없으면 아무것도 못 하는 필수 경로가 아닙니다.
+> `AI_SCHEMA_ERROR`와 `AI_INTENT_NOT_RECOGNIZED`는 `DEPRECATED`된 자연어 카드 구조화 `AI-01~05`의 이력 코드다. 신규 API의 공통 오류로 사용하지 않는다.
+>
+> AI가 실패해도 서비스는 멈추지 않는다. 카드 영향 요약·결과 설명·질의응답은 보조 기능이며, 직접 카드 편집·Simulation·Engine 결과 조회 경로는 유지한다.
 
 ---
 
 ## 9. 비동기 처리 (202 + Job 폴링)
 
-동기화 · 파일 Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트에 적용합니다.
+동기화 · 파일 Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트 · AI 답변 생성에 적용합니다.
 
 ```text
-POST .../simulations              → 202 { jobId, statusUrl }
+POST .../simulations              → 202 { jobId } · Location: /api/v1/businesses/{businessId}/jobs/{jobId}
 GET  .../jobs/{jobId}             → 200 { status: "RUNNING", progress: 45 }   ← 2초 간격
 GET  .../jobs/{jobId}             → 200 { status: "SUCCEEDED", resultRef }
 GET  .../simulation-results/{id}  → 200 결과
@@ -419,36 +455,40 @@ GET  .../simulation-results/{id}  → 200 결과
 
 | 규칙 | 내용 |
 |---|---|
-| 중복 요청 | 동일 `Idempotency-Key` 는 새 Job 생성 없이 기존 Job 을 200 으로 반환 |
+| 중복 요청 | 같은 사업장·서버 연산 범위·Idempotency-Key는 요청 해시를 확인해 기존 Job을 200으로 반환. 다른 본문은 409 |
 | 새로고침 복원 | `GET .../jobs?status=QUEUED,RUNNING` 으로 진행 중 Job 복원 |
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true` 로 재실행 안내 |
 | 실패 재시도 | `retryable: true` 인 Job 만 `/retry` 호출 가능. **중복 거래를 만들지 않음** |
+| AI 답변 연결 | `AI_ANSWER` 성공 결과는 `resultRef: { type: "AI_MESSAGE", id: assistantMessageId }`. 재시도해도 질문·ASSISTANT placeholder를 중복 생성하지 않음 |
 
-### 레코드 생성 전 상태 조회는 404 가 아니라 QUEUED
+### 영속 접수와 상태 조회
 
-Edge 가 `202` 를 돌려준 직후 Scenario 가 아직 이벤트를 소비하지 않았을 수 있습니다.
-이때 404 를 주면 화면은 "없는 작업"으로 처리하는데 **사실 접수는 됐습니다.**
+202 전에 소유 서비스가 Job과 Outbox를 원자적으로 저장합니다. 아직 실행되지 않은 접수 Job은 권한을 확인한 뒤 QUEUED로 반환합니다. 접수 기록이 없는 임의 ID나 타 사업장 ID는 404입니다. [Event Contract 5절](../event-contract.md#5-simulation-job-접수-경로-review-수정-계약)을 따르며 기존 Redis 선점 구현은 수정 대상입니다.
 
 ```
 GET /jobs/{jobId}  →  200 { status: "QUEUED" }
 ```
 
-### 편집기 미리보기만 예외로 동기 처리
+### 미리보기와 저장 전 영향 요약
 
-`/preview` 는 동기입니다. 결과에 `resultKind: "PREVIEW"` 가 붙고
-**저장·비교·알림 판정에는 쓰지 않습니다** (BR-016).
+CARD-06·08의 PREVIEW와 CARD-09의 저장 전 영향 요약은 동기입니다. 계산 미리보기에는 `resultKind: "PREVIEW"`가 붙고 저장·비교·알림 판정에는 쓰지 않습니다(BR-016). CARD-09의 AI 설명은 확정 계산 결과가 아닙니다.
 
 ---
 
 ## 10. 공통 Enum
 
-**화면 · API · DB 가 같은 문자열을 씁니다.** 여기서 어긋나면 3계층을 동시에 고쳐야 합니다.
+아래 값은 **화면 · API · DB가 최종적으로 맞춰야 하는 목표 문자열**입니다. API가 `REVIEW`이거나 ERD·Migration 미반영 항목이면 현재 DB 적용이 끝났다고 가정하지 않습니다.
 
 | 구분 | 값 |
 |---|---|
 | 현금흐름 상태 | `OBSERVED`(실제) \| `EXPECTED`(정산 예정) \| `PLANNED`(사용자 예정) \| `SCENARIO`(가정) |
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
+| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_ANSWER` \| `AI_CFO` |
+| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_MESSAGE` \| `AI_CFO` |
+| AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
+| AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
+| AI Capability 비가용 사유 | `EXTERNAL_SOURCE_CONSENT_REQUIRED` \| `CAPABILITY_NOT_INTEGRATED` \| `NO_DATA_AVAILABLE` \| `DATA_SOURCE_DISCONNECTED` \| `DATA_STALE` \| `EXTERNAL_PROVIDER_UNAVAILABLE` |
 | 시나리오 상태 | `DRAFT` \| `SAVED` \| `ACTIVE` \| `ARCHIVED` |
 | 반복 후보 상태 | `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` |
 | 결과 종류 | `PREVIEW` \| `FINAL` \| `REEVALUATED` \| `BACKTEST` |
@@ -456,10 +496,13 @@ GET /jobs/{jobId}  →  200 { status: "QUEUED" }
 | 로그인 제공자 | `LOCAL` \| `TOSS` \| `KAKAO` |
 | 로그인 수단 상태 | `ACTIVE` \| `UNLINKED` |
 | 본인인증 상태 | `READY` \| `VERIFIED` \| `FAILED` \| `EXPIRED` |
+| 계좌 소유 확인 상태 | `PENDING` \| `VERIFIED` \| `FAILED` \| `EXPIRED` (일회 소비는 별도 `usedAt`) |
+| POS 연결 유형 | `NEW` \| `RECONNECT` |
+| POS 연결 확인 세션 상태 | `AWAITING_CONFIRMATION` \| `COMPLETED` \| `EXPIRED` \| `CANCELLED` |
 
-> DB 에도 `CHECK` 제약으로 같은 값이 걸려 있습니다.
+> 기존 구현에 반영된 Enum은 DB `CHECK` 제약과 같은 값을 사용한다.
 > 예: `ck_auth_identity_provider CHECK (provider IN ('LOCAL', 'TOSS', 'KAKAO'))`
-> 값을 추가하려면 **API · 화면 · DB 마이그레이션을 함께** 바꿔야 합니다.
+> 계좌 소유 확인과 POS 연결 확인 관련 값은 현재 `REVIEW` 계약이다. 검토용 ERD에는 반영했고 Backend·운영 Migration은 미반영 상태다. API 담당자와 ERD 담당자가 이름·제약을 합의해 `READY`로 전환한 뒤 화면·API·DB에 함께 적용한다.
 
 ### 시나리오 상태 전이
 
@@ -471,8 +514,7 @@ DRAFT ──저장──> SAVED ──활성 선택──> ACTIVE ──새 활�
                   └──────── 보관 ────────> ARCHIVED <─┘
 ```
 
-> 새 ERD 에서 시나리오가 **매장(Store) 단위**가 됐습니다.
-> "사업장에 ACTIVE 1개"인지 "매장마다 ACTIVE 1개"인지 확인이 필요합니다 (BR-017 재해석).
+> v1.5 기준은 **사업장당 ACTIVE 최대 1개**다 (`FR-RES-008`, `BR-017`). 매장 경로를 사용하더라도 활성 상태 제약을 매장별 여러 개로 완화하지 않는다.
 
 ---
 
@@ -482,7 +524,7 @@ DRAFT ──저장──> SAVED ──활성 선택──> ACTIVE ──새 활�
 
 | No | 규칙 | 근거 |
 |---|---|---|
-| 1 | 금융 숫자의 최종 기준은 Simulation Engine. **AI 응답에는 금액 필드를 두지 않고 결과 ID 만 참조** | BR-013 |
+| 1 | 금융 숫자의 최종 기준은 Simulation Engine·허용된 조회 Tool. AI `metrics[].value`는 표시용 Snapshot으로만 반환하고 반드시 결과 ID와 sourceId를 참조하며 별도 정본으로 사용하지 않음 | BR-013 |
 | 2 | 모든 금액은 원 단위 정수. 소수점·문자열 금액 금지 | FR-NORM-003 |
 | 3 | Cash Gap(잔액 0원 미만)과 최소 유지 잔액 위반은 **다른 상태**. `firstCashGapAt` / `firstReserveBreachAt` 를 끝까지 분리 | BR-005, BR-006 |
 | 4 | **양수 잔액을 "부족"으로 표시하지 않음** | FR-RES-014 |
@@ -510,7 +552,7 @@ DRAFT ──저장──> SAVED ──활성 선택──> ACTIVE ──새 활�
 | 일반 조회 API | P95 2초 이내 | 사용자당 120 req/min |
 | Simulation | 후보 1,000개 이하 10초 이내 | 사업장당 10 req/min |
 | Import | 10,000행 이하 30초 이내 | 파일 20MB |
-| AI 구조화 | 15초 타임아웃 | 사업장당 20 req/min |
+| AI 설명·근거 기반 질의응답 | 15초 타임아웃 | 사업장당 20 req/min |
 
 Rate limit 초과 시 `429 RATE_LIMITED` + `Retry-After` 헤더를 반환합니다.
 
@@ -521,10 +563,12 @@ Rate limit 초과 시 `429 RATE_LIMITED` + `Retry-After` 헤더를 반환합니�
 | 항목 | 상태 | 위치 (`{서비스}/common/...`) |
 |---|---|---|
 | `ApiPaths` (`/api/v1`, `/internal`) | ✅ | `api/ApiPaths.java` |
-| `PublicId` + `Prefix` (18종) | ✅ | `api/PublicId.java` |
+| `PublicId` + 기존 `Prefix` 18종 | ✅ 기존 구현 | `api/PublicId.java` |
+| API 규약 표의 추가 `Prefix` (`bav_`, `pls_`, `conv_` 등) | ❌ 계약 검토 중 | `READY` 전환 후 각 서비스 `PublicId.java` |
 | `PageResponse` (`page` 객체) | ✅ | `api/PageResponse.java` |
 | `ErrorResponse` (6필드) | ✅ | `error/ErrorResponse.java` |
-| `ErrorCode` (28종) | ✅ | `error/ErrorCode.java` |
+| 기존 `ErrorCode` 28종 | ✅ 기존 구현 | `error/ErrorCode.java` |
+| v1.5 신규 계좌·POS·AI 오류 코드 | ❌ 계약 검토 중 | `READY` 전환 후 각 서비스 `ErrorCode.java` |
 | `BusinessException` | ✅ | `error/BusinessException.java` |
 | `GlobalExceptionHandler` | ✅ | `error/GlobalExceptionHandler.java` |
 | `RequestIdFilter` (`X-Request-Id`) | ✅ | `web/RequestIdFilter.java` |
@@ -555,7 +599,7 @@ return PageResponse.of(items, page, size, total);
 
 ### 검증된 것
 
-`PublicIdTest` 27개, `GlobalExceptionHandlerTest` 12개가 확인합니다.
+`PublicIdTest` 27개, `GlobalExceptionHandlerTest` 12개는 **현재 코드에 있는 기존 18개 Prefix와 28개 ErrorCode 범위**를 확인합니다. API 규약 표에 먼저 추가된 v1.5 Prefix·오류 코드·Enum은 아직 코드·테스트·ERD 반영이 끝나지 않았습니다.
 
 | 확인 | 왜 |
 |---|---|
@@ -572,8 +616,7 @@ return PageResponse.of(items, page, size, total);
 
 ### 남은 것
 
-`ETag`/`If-Match` 와 Rate limit 은 **실제 수정 API 가 생길 때** 붙이는 게 낫습니다.
-지금 만들면 쓰는 곳이 없어 검증할 수 없습니다.
+`ETag`/`If-Match`와 Rate limit, v1.5 신규 Prefix·오류 코드·Enum은 관련 API가 `READY`가 될 때 소유 서비스의 코드·테스트에 함께 반영합니다. DB에 저장되는 값은 ERD 담당자와 제약 이름까지 합의하기 전 임의로 고정하지 않습니다.
 
 ---
 
@@ -581,7 +624,9 @@ return PageResponse.of(items, page, size, total);
 
 | 문서 | 내용 |
 |---|---|
-| `docs/요구사항 정의서.md` | FR/NFR/BR 원문 |
+| `docs/requirements/README.md` | v1.5 FR/NFR/BR 정본과 문서 우선순위 |
+| `docs/요구사항 정의서.md` | v1.5 통합 기획·상세 구현 업무 |
+| `docs/api-spec/README.md` | API 명세 정본·상태·카테고리 안내 |
 | `docs/event-contract.md` | Kafka Event 규약 (서비스 간 통신) |
 | `docs/schema-ownership.md` | 테이블 소유권 |
 | Git 브랜치·MR 컨벤션 | API 변경 시 Breaking Change 처리 |

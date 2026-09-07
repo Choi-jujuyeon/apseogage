@@ -2,13 +2,24 @@
 
 이 규칙은 Codex, Claude Code 등 저장소에서 작업하는 모든 개발 에이전트에 공통으로 적용한다.
 
+## v1.5 레지스트리 기준
+
+- 23개 카테고리, 등록 121건, 활성 `REVIEW` 110건, `DEPRECATED` 11건이다.
+- `AI-01~05`, `SIM-04~05`, `POS-01~04`는 신규 구현·호출하지 않는다.
+- POS 신규 연결은 `POS-05 → POS-06 → POS-08`이며 취소는 `POS-07`을 사용한다.
+- 실패·연결 해제된 POS 재연결도 같은 확인 흐름을 사용하고 기존 DataSource ID·수집 이력을 유지한다.
+- 계좌 연결은 `DS-07 → DS-08 → DS-02` 순서로 소유 확인 후 DataSource를 생성한다.
+- AI 질의응답은 `AI-10 → AI-11 → JOB-01 → AI-12`로 처리하고 `AI-13`으로 대화를 복원한다. `AI-11`에는 `Idempotency-Key`를 사용하며 `AI-01~05`를 재사용하지 않는다.
+
 ## 작업 전
 
-1. `docs/api-spec/README.md`를 읽는다.
-2. `docs/api-spec/common.md`를 읽는다.
-3. 작업 대상 API가 있는 `docs/api-spec/endpoints/*.md` 파일을 읽는다.
-4. 필수 항목이 모두 작성된 `READY` API만 신규 구현 계약으로 사용한다.
-5. `DRAFT`, `REVIEW`, `DEPRECATED`, `작성 필요`, `—`, placeholder는 신규 구현 계약으로 사용하지 않는다.
+1. `docs/CURRENT_STATE.md`에서 현재 기준 버전과 제외 범위를 확인한다.
+2. `docs/requirements/README.md`와 작업 영역의 `FR-*.md`, `NFR.md`, `BR.md`를 읽는다.
+3. `docs/api-spec/README.md`와 `docs/api-spec/common.md`를 읽는다.
+4. 작업 대상 API가 있는 `docs/api-spec/endpoints/*.md` 파일을 읽는다.
+5. 필수 항목이 모두 작성된 `READY` API만 신규 구현 계약으로 사용한다.
+6. `DRAFT`, `REVIEW`, `DEPRECATED`, `작성 필요`, `—`, placeholder는 신규 구현 계약으로 사용하지 않는다. `REVIEW` API는 구현보다 계약 검토와 합의가 먼저다.
+7. POS·계좌 연결 작업은 위 v1.5 순서를 확인하고 검증 또는 후보 조회만으로 DataSource를 생성하지 않는다.
 
 ## 구현과 수정
 
@@ -26,4 +37,4 @@
 3. 변경된 계약의 소비자와 호환성 영향을 보고한다.
 4. 명세를 수정하지 않았다면 수정이 불필요한 이유를 결과에 적는다.
 
-Git의 `docs/api-spec/`가 기준 원본이며 외부 문서에서 자동으로 덮어쓰지 않는다. 기준 원본이라는 표현은 모든 초안이 승인됐다는 뜻이 아니다.
+Git의 `docs/requirements/`가 제품 동작의 정본이고 `docs/api-spec/`가 HTTP 계약의 기준 원본이다. 외부 문서에서 자동으로 덮어쓰지 않는다. 기준 원본이라는 표현은 모든 초안이 승인됐다는 뜻이 아니다.

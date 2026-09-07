@@ -1,20 +1,21 @@
 # 사업장 API
 
-> ID 접두사: `BIZ` · 등록 3건 · 기준 버전: v1.5
+> ID 접두사: `BIZ` · 등록 4건 · 기준 버전: v1.5
 
 사업장 생성·조회·수정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `BIZ-01` | 대표 사업장 생성 | `POST` | `/businesses` | `REVIEW` | 최주연 |
+| `BIZ-01` | 사업장 생성 | `POST` | `/businesses` | `REVIEW` | 최주연 |
 | `BIZ-02` | 사업장 조회 | `GET` | `/businesses/{businessId}` | `REVIEW` | 최주연 |
 | `BIZ-03` | 사업장 정보 수정 | `PATCH` | `/businesses/{businessId}` | `REVIEW` | 최주연 |
+| `BIZ-04` | 내 사업장 목록 조회 | `GET` | `/businesses` | `REVIEW` | 최주연 |
 
 ## 상세 명세
 
 > 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
 
-## [BIZ-01] 대표 사업장 생성
+## [BIZ-01] 사업장 생성
 
 | 항목 | 내용 |
 | --- | --- |
@@ -23,7 +24,7 @@
 | 요구사항 | FR-AUTH-004, FR-AUTH-005, FR-AUTH-006 |
 | 관련 이벤트 | 없음 |
 
-사업장명 · 업종 · 최소 유지 희망 잔액으로 대표 사업장을 생성합니다. MVP는 사용자당 1개만 허용합니다.
+사업장명 · 업종 · 최소 유지 희망 잔액으로 사업장을 생성합니다. 사용자는 하나 이상의 사업장을 생성할 수 있으며 BIZ-04로 접근 가능한 사업장을 조회·선택합니다. 최초 생성은 대표 사업장으로, 이후 생성은 일반 사업장으로 저장하며 대표 사업장을 덮어쓰지 않습니다. 대표 지정과 회원 권한 생성은 같은 트랜잭션에서 처리합니다.
 
 ---
 
@@ -99,7 +100,7 @@ POST /api/v1/businesses
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 (공통규약 §50).
+동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -111,7 +112,7 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- |
 | 201 | 생성 성공 · `Location: /api/v1/businesses/biz_01JAV8` |
 | 400 | `VALIDATION_ERROR` · 필수값 누락 시 저장하지 않고 `details`에 누락 항목 표시 |
-| 409 | `BUSINESS_ALREADY_EXISTS` · 이미 대표 사업장 보유 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키를 다른 생성 본문에 재사용 |
 
 ---
 
@@ -146,11 +147,11 @@ POST /stores
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | 공통규약 §50 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -158,7 +159,7 @@ POST /stores
 
 - [ ]  생성 성공 · `Location: /api/v1/businesses/biz_01JAV8` → `201`
 - [ ]  필수값 누락 시 저장하지 않고 `details`에 누락 항목 표시 → `400` `VALIDATION_ERROR`
-- [ ]  이미 대표 사업장 보유 → `409` `BUSINESS_ALREADY_EXISTS`
+- [ ]  같은 키를 다른 본문에 재사용 → `409` `IDEMPOTENCY_KEY_REUSED`
 - [ ]  `Location` 헤더가 있는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
@@ -274,11 +275,11 @@ GET
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -413,12 +414,12 @@ PATCH
 
 | 항목 | 근거 |
 | --- | --- |
-| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, 공통규약 §27 |
-| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | 공통규약 §25 |
-| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | 공통규약 §2 |
-| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | 공통규약 §13 |
-| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | 공통규약 §18 |
-| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | 공통규약 §75, §79 |
+| 금액은 원 단위 Integer. 실수형으로 내리지 않는다 | FR-NORM-003, [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 시각은 offset 포함(`+09:00`). 없으면 클라이언트가 자기 타임존으로 해석한다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| `If-Match` 불일치는 `409 VERSION_CONFLICT`. 조용히 덮어쓰지 않는다 | [API 공통 규약](../common.md#3-공통-요청-헤더) |
+| `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
@@ -431,3 +432,45 @@ PATCH
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 - [ ]  금액이 Integer인가, 시각에 offset이 있는가
+
+
+## [BIZ-04] 내 사업장 목록 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 최주연 |
+| 요구사항 | FR-AUTH-004, FR-AUTH-005, NFR-007 |
+| 인증 | Bearer Access Token |
+
+### 1. Request
+
+`GET /api/v1/businesses`
+
+본문 없음. Query는 공통 `page=0`, `size=20`을 사용한다. 서버가 인증 사용자의 소유/활성 멤버십을 조회하며 userId를 요청받지 않는다.
+
+### 2. Response — 200 OK
+
+```json
+{"content":[{"businessId":"biz_01","name":"로컬카페","role":"OWNER","primaryStoreId":"str_01"}],"page":0,"size":20,"totalElements":1,"totalPages":1}
+```
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| content[].businessId / name | string | 접근 가능한 사업장 공개 ID·명칭 |
+| content[].role | string | 인증 사용자의 현재 멤버십 역할 |
+| content[].primaryStoreId | string 또는 null | 대표 매장. 미등록이면 null |
+| page / size / totalElements / totalPages | integer | 공통 페이지 메타데이터 |
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | page/size 범위 위반 |
+| 401 | UNAUTHORIZED | 인증 실패 |
+
+### 4. 검증 항목
+
+- [ ] 사업장 두 개를 생성하면 두 항목이 반환되고 선택 후 모든 조회 경로의 businessId가 바뀐다.
+- [ ] 탈퇴·권한 해제된 사업장과 타 사용자 사업장은 목록에 포함되지 않는다.
+- [ ] 사업장이 없으면 빈 content와 0건 메타데이터를 반환한다.
