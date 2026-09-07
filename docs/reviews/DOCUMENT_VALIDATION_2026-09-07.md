@@ -115,7 +115,7 @@ Redis 키는 businessId를 포함하지만 DB 최종 방어선은 `idempotency_k
 
 ### DOC-11 · P2 · README의 호스트 bootRun 명령이 docker 프로필을 사용
 
-근거: [루트 README](../../README.md) 90~91행, [.env.example](../../.env.example) 106행, [로컬 실행 가이드](../environment/로컬-개발환경-실행가이드.md) 300~304행, [docker 설정](../../backend/edge-api/src/main/resources/application-docker.yml).
+근거: [루트 README](../../README.md) 90~91행, [.env.example](../../.env.example) 106행, [로컬 실행 가이드](../environment/로컬-개발환경-실행가이드.md) 300~304행, [docker 설정](../../backend/gateway-api/src/main/resources/application-docker.yml).
 
 `.env.example`을 복사한 후 README의 `set -a && . ./.env && set +a`와 bootRun을 따르면 `SPRING_PROFILES_ACTIVE=docker`가 적용된다. 호스트에서 실행하는 앱이 Compose 내부 `postgres/redis/kafka` 이름을 사용하게 된다. 별도 로컬 가이드처럼 환경변수를 읽은 뒤 `SPRING_PROFILES_ACTIVE=local`을 명시해야 한다. 설정/명령의 정적 검증이며 이번 감사에서 bootRun을 실행한 것은 아니다.
 

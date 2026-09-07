@@ -7,7 +7,7 @@ dependencies {
 
 	// DB — 이 모듈이 소유한 스키마(core)를 마이그레이션하고 매핑한다 (CLAUDE.md §6).
 	//
-	// core 는 edge-api 가 아니라 여기가 소유한다 (NFR-011).
+	// core 는 gateway-api 가 아니라 여기가 소유한다 (NFR-011).
 	// 루트 subprojects 에 두지 않는 이유: gateway 는 스키마를 갖지 않으므로
 	// JPA 가 classpath 에 있으면 DataSource 를 찾다가 기동에 실패한다.
 	//

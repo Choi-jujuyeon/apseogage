@@ -8,13 +8,13 @@
 #   2. 인프라 컨테이너 4개 기동 (PostgreSQL · Redis · Kafka · MinIO)
 #   3. 전부 healthy 될 때까지 대기
 #   4. Kafka 토픽 생성 (멱등 — 볼륨을 지웠을 때만 실제로 만들어진다)
-#   5. 백엔드 4개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
+#   5. 백엔드 5개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
 #   6. 헬스 확인
 #
 # 사용:
 #   bash scripts/dev.sh                       전부 띄운다
 #   bash scripts/dev.sh up --infra-only       인프라만 (앱은 IDE 에서)
-#   bash scripts/dev.sh up --services edge-api,web
+#   bash scripts/dev.sh up --services gateway-api,web
 #   bash scripts/dev.sh status
 #   bash scripts/dev.sh down                  앱 종료 + 컨테이너 중지 (데이터 유지)
 #   bash scripts/dev.sh down --clean          볼륨까지 삭제. 다음 up 에서 스키마·토픽 재생성
@@ -31,9 +31,10 @@ INFRA_CONTAINERS=(apseogage-postgres apseogage-redis apseogage-kafka apseogage-m
 # name|kind|기본포트|포트 환경변수|헬스 경로
 # 기본 포트는 docker-compose.local.yml · application-*.yml 과 같다.
 APPS=(
-	"edge-api|gradle|8080|EDGE_PORT|/actuator/health"
+	"gateway-api|gradle|8080|EDGE_PORT|/actuator/health"
+	"auth-service|gradle|8084|AUTH_PORT|/actuator/health"
 	"financial-service|gradle|8081|FINANCIAL_PORT|/actuator/health"
-	"scenario-service|gradle|8082|SCENARIO_PORT|/actuator/health"
+	"simulation-service|gradle|8082|SIMULATION_PORT|/actuator/health"
 	"notification-service|gradle|8083|NOTIFICATION_PORT|/actuator/health"
 	"ai|ai|8000|AI_PORT|/health"
 	"web|web|5173||/"
@@ -42,7 +43,7 @@ APPS=(
 COMMAND="up"
 INFRA_ONLY=0
 CLEAN=0
-SERVICES="edge-api,financial-service,scenario-service,notification-service,ai,web"
+SERVICES="gateway-api,auth-service,financial-service,simulation-service,notification-service,ai,web"
 
 step() { printf '\n== %s\n' "$1"; }
 ok()   { printf '   OK  %s\n' "$1"; }
@@ -95,7 +96,7 @@ load_dotenv() {
 	export SPRING_PROFILES_ACTIVE=local
 
 	local missing=()
-	for key in AUTH_DB_PASSWORD FINANCIAL_DB_PASSWORD SCENARIO_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
+	for key in AUTH_DB_PASSWORD FINANCIAL_DB_PASSWORD SIMULATION_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
 		[ -n "${!key:-}" ] || missing+=("$key")
 	done
 	if [ ${#missing[@]} -gt 0 ]; then
@@ -360,7 +361,7 @@ do_up() {
 	for entry in "${SELECTED[@]}"; do
 		printf '   %-22s http://localhost:%s\n' "$(app_field "$entry" 1)" "$(app_port "$entry")"
 	done
-	echo "   로그 보기 : tail -f logs/edge-api.log"
+	echo "   로그 보기 : tail -f logs/gateway-api.log"
 	echo "   종료      : bash scripts/dev.sh down"
 
 	return $all_up

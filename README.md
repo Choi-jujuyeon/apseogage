@@ -41,12 +41,18 @@ cp .env.example .env
 POSTGRES_PASSWORD=localdev
 AUTH_DB_PASSWORD=localdev_auth
 FINANCIAL_DB_PASSWORD=localdev_financial
-SCENARIO_DB_PASSWORD=localdev_scenario
+SIMULATION_DB_PASSWORD=localdev_simulation
 NOTIFICATION_DB_PASSWORD=localdev_notification
 ```
 
-> DB 계정은 **스키마를 소유한 서비스** 4개만 갖는다. `edge-api`(Gateway)는 DB 커넥션이
+> DB 계정은 **스키마를 소유한 서비스** 4개만 갖는다. `gateway-api`(Gateway)는 DB 커넥션이
 > 없어서 계정도 없다. `core` 는 `auth-service` 가 소유한다.
+
+> **이미 `.env` 가 있는 사람은 v53 개명을 반영해야 뜬다.**
+> `EDGE_DB_*` → `AUTH_DB_*`, `SCENARIO_DB_*` → `SIMULATION_DB_*`, `SCENARIO_PORT` →
+> `SIMULATION_PORT`, 값 `scenario_app` → `simulation_app`, 그리고 `FINANCIAL_BATCH_PORT=8085` 추가.
+> DB 역할 이름이 바뀌었으니 **`docker compose -f docker-compose.local.yml down -v` 로
+> 볼륨을 지운 뒤** 다시 띄운다. 역할은 빈 볼륨에서 최초 기동할 때만 만들어진다.
 
 나머지(`JWT_*_BASE64`·`LLM_API_KEY` 등)는 **비워둬도 로컬은 뜬다.**
 Phase 4(로그인 구현)에서 채운다 — 생성 명령은 `.env.example` 의 인증 절에 있다.
@@ -73,12 +79,12 @@ bash scripts/dev.sh        # Mac / Linux
 | | |
 |---|---|
 | `dev.ps1 up -InfraOnly` | 인프라만. 앱은 IDE 에서 띄울 때 |
-| `dev.ps1 up -Services edge-api,web` | 담당 서비스만 (JVM 5개는 무겁다) |
+| `dev.ps1 up -Services gateway-api,web` | 담당 서비스만 (JVM 5개는 무겁다) |
 | `dev.ps1 status` | 컨테이너 · 포트 점유 확인 |
 | `dev.ps1 down` | 앱 종료 + 컨테이너 중지 (데이터 유지) |
 | `dev.ps1 down -Clean` | 볼륨까지 삭제. 다음 `up` 이 스키마·토픽을 다시 만든다 |
 
-Mac/Linux 는 `--infra-only` · `--services edge-api,web` · `--clean` 으로 같다.
+Mac/Linux 는 `--infra-only` · `--services gateway-api,web` · `--clean` 으로 같다.
 
 **아래 3~5 단계는 이 스크립트가 무엇을 하는지에 대한 설명이다.** 스크립트가 실패하면
 어느 단계에서 막혔는지 아래를 보고 손으로 확인한다.
@@ -111,7 +117,9 @@ docker cp infra\kafka\create-topics.sh apseogage-kafka:/tmp/create-topics.sh
 docker exec apseogage-kafka bash /tmp/create-topics.sh
 ```
 
-멱등하다. 여러 번 돌려도 된다.
+멱등하다. 여러 번 돌려도 된다. 토픽 **6개 + DLT 6개 = 12개** 가 생긴다.
+6개 중 3개는 작업 큐(`*_REQUESTED`)고 3개는 도메인 이벤트다 —
+구분과 계약은 `docs/event-contract.md` 를 본다.
 
 ### 5. 앱 실행
 
@@ -121,7 +129,7 @@ docker exec apseogage-kafka bash /tmp/create-topics.sh
 # 환경변수를 셸에 올리고 실행
 set -a && . ./.env && set +a
 export SPRING_PROFILES_ACTIVE=local
-./gradlew :edge-api:bootRun
+./gradlew :gateway-api:bootRun
 ```
 
 IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
@@ -133,19 +141,34 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 
 | 서비스 | 포트 | 스키마 | API 문서 |
 |---|---|---|---|
-| edge-api (Gateway) | 8080 | **없음** (DB 커넥션 없음) | `/swagger-ui.html` — `/api/**` |
+| gateway-api (Gateway) | 8080 | **없음** (DB 커넥션 없음) | `/swagger-ui.html` — `/api/**` |
 | auth-service | 8084 | `core` | `/swagger-ui.html` — `/internal/**` |
 | financial-service | 8081 | `financial` | `/swagger-ui.html` — `/internal/**` |
-| scenario-service | 8082 | `simulation` | `/swagger-ui.html` — `/internal/**` |
+| simulation-service | 8082 | `simulation` | `/swagger-ui.html` — `/internal/**` |
 | notification-service | 8083 | `notification` | `/swagger-ui.html` — `/internal/**` |
 | ai-service | 8000 | (DB 없음) | `/docs` (FastAPI) |
 
-**edge-api 는 `/api/**` 만, 나머지는 `/internal/**` 만 명세에 담는다.**
+배포 단위는 6개가 아니라 **11개 컨테이너**다. `financial-service` 와 `simulation-service` 는
+**같은 모듈을 프로파일로 나눠** 두 컨테이너로 뜬다.
+
+| 배포 단위 | 프로파일 | 포트 | Flyway | 하는 일 |
+|---|---|---|---|---|
+| financial-service | `api` | 8081 | **ON** | Internal REST 응답. Outbox 발행 안 함 |
+| financial-batch | `batch` | 8085 | OFF | 수집·정산·이상탐지 배치. **Outbox 발행은 여기만** |
+| simulation-service (A) | `api,worker` | 8082 | **ON** | API + Job 워커 |
+| simulation-b (B) | `worker` | (미개방) | OFF | 워커만. `--profile scale` 로만 뜬다 |
+
+Flyway 와 Outbox 스케줄러를 한쪽만 켜는 이유는 같다 — **양쪽에서 돌면 충돌한다.**
+Flyway 는 같은 마이그레이션을 동시에 잡고, Outbox 는 같은 행을 두 번 발행한다.
+로컬에서 `financial-batch` 와 `simulation-b` 는 IDE 로 띄우지 않는다.
+필요하면 compose 로 띄운다 (`docker compose -f docker-compose.local.yml --profile scale up -d simulation-b`).
+
+**gateway-api 는 `/api/**` 만, 나머지는 `/internal/**` 만 명세에 담는다.**
 `/api/**` 는 프론트와의 계약이고 `frontend/src/api/schema.d.ts` 가 그 명세에서 생성되므로
 내부 경로가 섞이면 안 된다. 나머지는 외부 진입점이 아니라 가진 API 가 `/internal/**` 뿐이다.
 운영 프로파일에서는 전부 꺼진다 (`application-prod.yml`).
 
-> **`edge-api` 는 스키마를 소유하지 않는다.** `core` 는 `auth-service` 소유이고,
+> **`gateway-api` 는 스키마를 소유하지 않는다.** `core` 는 `auth-service` 소유이고,
 > Ownership 판정은 JWT 로컬 검증 + Redis 권한 캐시로 한다
 > (Spec `docs/specs/2026-09-07-auth-service-split.md`).
 
@@ -153,7 +176,7 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 > `.env` 에서 `EDGE_PORT` 를 비어 있는 포트(예: `8090`)로 바꾸고
 > `VITE_DEV_API_PROXY_TARGET` 도 같은 포트로 함께 바꾼다. `.env` 는 커밋되지 않으므로 나만 바뀐다.
 > `docker-compose.local.yml` 의 호스트 포트도 이 값을 따르고, 컨테이너 내부 포트와
-> Nginx 의 `edge-api:8080` 은 그대로다.
+> Nginx 의 `gateway-api:8080` 은 그대로다.
 > 다만 `npm run api:types` 는 `localhost:8080` 이 박혀 있어 포트를 바꿨다면 직접 지정해야 한다.
 
 ### 6. 확인
@@ -196,7 +219,7 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 
 | | 위치 | 무엇의 예시인가 |
 |---|---|---|
-| **A** | `scenario/engine/domain/` | 순수 도메인. Spring·JPA·시계 의존 0. 컨테이너 없이 테스트가 돈다 |
+| **A** | `simulation/engine/domain/` | 순수 도메인. Spring·JPA·시계 의존 0. 컨테이너 없이 테스트가 돈다 |
 | **B** | `financial/outbox/` | 4레이어 CRUD + Transactional Outbox |
 
 ---

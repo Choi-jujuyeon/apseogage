@@ -43,10 +43,10 @@ echo
 # 백엔드 5개는 컨텍스트가 저장소 루트다 — Dockerfile 이 gradlew·settings.gradle·backend/ 를
 # 복사하기 때문이다. ai/frontend 는 자기 디렉터리만 쓴다.
 BUILDS=(
-    "edge-api:backend/edge-api/Dockerfile:."
+    "gateway-api:backend/gateway-api/Dockerfile:."
     "auth-service:backend/auth-service/Dockerfile:."
     "financial-service:backend/financial-service/Dockerfile:."
-    "scenario-service:backend/scenario-service/Dockerfile:."
+    "simulation-service:backend/simulation-service/Dockerfile:."
     "notification-service:backend/notification-service/Dockerfile:."
     "ai-service:ai/ai-service/Dockerfile:ai/ai-service"
     "frontend:frontend/Dockerfile:frontend"
@@ -90,9 +90,9 @@ echo "  IMAGE_TAG=$TAG docker compose -f docker-compose.prod.yml up -d"
 echo
 # 롤백 가능한 태그를 센다.
 #
-# edge-api 태그만 보면 안 된다. deploy.sh 의 자동 롤백은 7개 이미지가 **전부** 있어야
+# gateway-api 태그만 보면 안 된다. deploy.sh 의 자동 롤백은 7개 이미지가 **전부** 있어야
 # 동작한다. 서비스를 추가한 배포 이후에는 이전 SHA 에 그 이미지가 없어서
-# edge-api 태그가 보여도 실제로는 롤백이 불가능하다.
+# gateway-api 태그가 보여도 실제로는 롤백이 불가능하다.
 echo "현재 보관 중인 태그 (7개가 다 있는 SHA 만 롤백 가능):"
 docker images --format '{{.Repository}}:{{.Tag}}' \
     | grep "^$REGISTRY/" \

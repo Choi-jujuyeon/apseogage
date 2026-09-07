@@ -34,7 +34,7 @@
 
 | job | 검사 내용 | 개수 | 언제 도나 |
 |---|---|---|---|
-| **backend** | `./gradlew test` — 단위 + 통합 테스트 | 169개 | `backend/**` 등이 바뀌면 |
+| **backend** | `./gradlew test` — 단위 + 통합 테스트 | 177개 | `backend/**` 등이 바뀌면 |
 | **frontend** | `npm ci` → 타입검사 → 린트 → 테스트 → 빌드 | 21개 | `frontend/**` 가 바뀌면 |
 | **ai** | `uv sync --frozen` → `pytest` | 2개 | `ai/**` 가 바뀌면 |
 | **compose** | `docker compose config` — local / prod 양쪽 | 2개 파일 | compose·`infra/**`·`.env.example` 이 바뀌면 |
@@ -96,7 +96,7 @@ JUnit 리포트를 아티팩트로 올려두기 때문입니다.
 로컬에서 그 테스트만 다시 돌려봅니다.
 
 ```bash
-./gradlew :scenario-service:test --tests '*MoneyTest'
+./gradlew :simulation-service:test --tests '*MoneyTest'
 ```
 
 ### 3. frontend 라면 — 어느 스텝인지 봅니다
@@ -211,7 +211,7 @@ Jenkins 가 `소스 갱신` 뒤 `CI 검증` 스테이지에서 그 커밋의 파
 | 이미지 빌드 · Registry Push · 배포 | Phase 7 (CD) |
 | 골든 데이터셋 테스트 (`NFR-002`) | 데이터셋 확정 후 |
 | AI ↔ Engine 교차검증 (`NFR-005`) | AI 설명 생성 경로 구현 후 |
-| API 계약 드리프트 검사 | CI 에서 edge-api 를 띄워 `/v3/api-docs` 를 뽑을 수 있게 된 후 |
+| API 계약 드리프트 검사 | CI 에서 gateway-api 를 띄워 `/v3/api-docs` 를 뽑을 수 있게 된 후 |
 
 **커버리지 게이트는 넣지 않습니다.** 요구사항에 없고, 스켈레톤 단계의 커버리지 임계값은
 의미 없는 숫자 맞추기를 유발합니다.
@@ -247,7 +247,7 @@ MR 파이프라인은 돌지 않습니다. MR 을 올리거나 브랜치에 push
 ### 바뀐 영역만 검사합니다
 
 `rules:changes` 로 job 별 실행 조건을 걸었습니다.
-README 오타 하나에 통합테스트 169개가 도는 일을 막습니다.
+README 오타 하나에 통합테스트 177개가 도는 일을 막습니다.
 
 | 고친 것 | 도는 job |
 |---|---|
@@ -300,12 +300,12 @@ concurrent = 2                # job 2개 병렬. 3 은 하지 마십시오 (아�
 
 | | 메모리 |
 |---|---|
-| 운영 컨테이너 10개 | 4.8GB (`mem_limit` 합계) |
+| 운영 컨테이너 11개 | 5.4GB (`mem_limit` 합계) |
 | backend job (Testcontainers 포함) | 약 3.3GB |
 | frontend / ai / compose | 각 1GB 미만 |
 | 전체 | 15GB |
 
-같은 파이프라인의 job 2개가 동시에 돌면 약 8.6GB 로 여유가 있습니다.
+같은 파이프라인의 job 2개가 동시에 돌면 약 9.2GB 로 여유가 있습니다.
 3 으로 올리면 Jenkins 배포 빌드까지 겹칠 때 넘칩니다.
 
 운영 컨테이너에는 `mem_limit` 이 걸려 있어 OOM Killer 는 제한 없는 CI job 을 먼저 죽입니다.

@@ -1,7 +1,7 @@
 # Flyway 사용 가이드
 
 > **DB 구조를 바꾸는 작업은 시작 전에 팀에 공유해주세요.**
-> 우리는 서비스가 4개라 마이그레이션 폴더도 4개입니다. 남의 서비스 폴더에 파일을 넣으면 안 됩니다.
+> 스키마를 소유한 서비스가 4개라 마이그레이션 폴더도 4개입니다. 남의 서비스 폴더에 파일을 넣으면 안 됩니다.
 
 ---
 
@@ -50,15 +50,35 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 
 전 프로젝트와 가장 크게 다른 부분입니다. **꼭 읽어주세요.**
 
-우리는 서비스가 4개고, **각 서비스가 자기 DB 스키마만 소유**합니다.
+**스키마를 소유한 서비스가 4개**고, 각 서비스는 자기 DB 스키마만 소유합니다.
+`gateway-api`(Gateway)는 DB 커넥션이 없어 마이그레이션 폴더도 없습니다.
 그래서 마이그레이션 폴더도 서비스마다 따로 있습니다.
 
 | 서비스 | 마이그레이션 폴더 | 소유 스키마 | 히스토리 테이블 |
 |---|---|---|---|
 | auth-service | `backend/auth-service/src/main/resources/db/migration/` | `core` | `core.flyway_schema_history_core` |
 | financial-service | `backend/financial-service/src/main/resources/db/migration/` | `financial` | `financial.flyway_schema_history_financial` |
-| scenario-service | `backend/scenario-service/src/main/resources/db/migration/` | `simulation` | `simulation.flyway_schema_history_simulation` |
+| simulation-service | `backend/simulation-service/src/main/resources/db/migration/` | `simulation` | `simulation.flyway_schema_history_simulation` |
 | notification-service | `backend/notification-service/src/main/resources/db/migration/` | `notification` | `notification.flyway_schema_history_notification` |
+
+### 배포 단위 2개가 같은 폴더를 공유하는 경우 (v53)
+
+`financial-service` 와 `simulation-service` 는 **같은 모듈이 프로파일 2개로 두 컨테이너**가 됩니다.
+마이그레이션 폴더는 하나지만 **적용하는 쪽은 한쪽뿐**입니다.
+
+| 컨테이너 | 프로파일 | Flyway | 이유 |
+|---|---|---|---|
+| financial-service | `api` | **ON** | 여기가 적용한다 |
+| financial-batch | `batch` | OFF | 양쪽에서 돌면 같은 마이그레이션을 동시에 잡는다 |
+| simulation-service (Server A) | `api,worker` | **ON** | 여기가 적용한다 |
+| simulation-b (Server B) | `worker` | OFF | 같은 이유. `SPRING_FLYWAY_ENABLED=false` 로 못박았다 |
+
+**마이그레이션을 추가할 때 달라지는 것은 없습니다.** 폴더도, 파일명 규칙도 그대로입니다.
+다만 확인할 때는 **Flyway 가 켜진 쪽 로그**를 봅니다 — `financial-batch` 로그에는
+`Successfully applied` 가 영원히 안 나옵니다. 그게 정상입니다.
+
+로컬(`SPRING_PROFILES_ACTIVE=local`)에서 IDE 로 띄우면 프로파일이 `api` 쪽이므로
+평소처럼 Flyway 가 돕니다.
 
 ### 여기서 따라오는 규칙 3가지
 
@@ -67,7 +87,7 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 `financial` 테이블을 바꾸고 싶으면 `financial-service` 폴더에 씁니다.
 `auth-service` 폴더에 `financial` 스키마 SQL 을 넣으면 **`auth_app` 계정에 권한이 없어서 실패**합니다.
 
-> `edge-api`(Gateway)는 **Flyway 를 갖지 않습니다.** 스키마를 소유하지 않으므로
+> `gateway-api`(Gateway)는 **Flyway 를 갖지 않습니다.** 스키마를 소유하지 않으므로
 > `db/migration/` 폴더 자체가 없습니다. 여기에 마이그레이션을 넣으려 하지 마세요.
 
 ```
@@ -96,7 +116,7 @@ ERROR: permission denied for schema financial
 ## 현재 상태
 
 ```
-edge-api/db/migration/
+gateway-api/db/migration/
   V1__init_core.sql                   11 KB
   V2__pk_identity.sql
 
@@ -104,7 +124,7 @@ financial-service/db/migration/
   V1__init_financial.sql              44 KB   ← 제일 큼
   V2__pk_identity.sql
 
-scenario-service/db/migration/
+simulation-service/db/migration/
   V1__init_simulation.sql             25 KB
   V2__simulation_job_public_id.sql
   V3__pk_identity.sql
@@ -121,7 +141,7 @@ notification-service/db/migration/
 | `simulation` | **V3** | 13 |
 | `notification` | V2 | 4 |
 
-`scenario-service` 만 V3 인 이유는 Job 의 외부 공개 ID(`public_job_id`)를 추가하는 마이그레이션이 하나 더 있어서입니다.
+`simulation-service` 만 V3 인 이유는 Job 의 외부 공개 ID(`public_job_id`)를 추가하는 마이그레이션이 하나 더 있어서입니다.
 
 ### V1 에 들어 있는 것
 
@@ -267,10 +287,10 @@ Migration 만 만들고 Entity 를 안 쓰거나, 그 반대가 되지 않게 �
 
 ## 기존 테이블에 컬럼 추가
 
-`store` 테이블에 영업시간을 추가한다고 하면 — `store` 는 `core` 소유이므로 **`edge-api`** 폴더입니다.
+`store` 테이블에 영업시간을 추가한다고 하면 — `store` 는 `core` 소유이므로 **`gateway-api`** 폴더입니다.
 
 ```
-backend/edge-api/src/main/resources/db/migration/V3__add_store_business_hours.sql
+backend/gateway-api/src/main/resources/db/migration/V3__add_store_business_hours.sql
 ```
 
 ```sql
@@ -428,7 +448,7 @@ ls backend/financial-service/src/main/resources/db/migration/
 ```
 financial-service V3  — 정산 예정 테이블 (담당: OO)
 financial-service V4  — 거래 인덱스 (담당: XX)
-edge-api         V3  — 매장 영업시간 (담당: △△)
+gateway-api         V3  — 매장 영업시간 (담당: △△)
 ```
 
 MR 올리기 전에 최신 `Develop` 을 다시 받아 번호가 겹치지 않는지 확인합니다.
@@ -599,7 +619,7 @@ Migration 실패 뒤에는 Bean 생성 실패·서버 실행 실패가 줄줄이
 
 **`permission denied for schema xxx`** ⚠️ 우리 프로젝트에서만 나옴
 
-**남의 서비스 폴더에 SQL 을 넣었습니다.** 예를 들어 `edge-api` 폴더에 `financial` 스키마 SQL 을 넣으면
+**남의 서비스 폴더에 SQL 을 넣었습니다.** 예를 들어 `gateway-api` 폴더에 `financial` 스키마 SQL 을 넣으면
 해당 계정에 권한이 없어서 막힙니다. 올바른 서비스 폴더로 옮기세요.
 
 **`relation already exists`**

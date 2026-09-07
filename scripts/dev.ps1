@@ -8,13 +8,13 @@
       2. 인프라 컨테이너 4개 기동 (PostgreSQL · Redis · Kafka · MinIO)
       3. 전부 healthy 될 때까지 대기
       4. Kafka 토픽 생성 (멱등 — 볼륨을 지웠을 때만 실제로 만들어진다)
-      5. 백엔드 4개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
+      5. 백엔드 5개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
       6. 헬스 확인
 
 .EXAMPLE
     .\scripts\dev.ps1                      # 전부 띄운다
     .\scripts\dev.ps1 up -InfraOnly        # 인프라만 (앱은 IDE 에서 띄울 때)
-    .\scripts\dev.ps1 up -Services edge-api,web
+    .\scripts\dev.ps1 up -Services gateway-api,web
     .\scripts\dev.ps1 status
     .\scripts\dev.ps1 down                 # 앱 종료 + 컨테이너 중지 (데이터 유지)
     .\scripts\dev.ps1 down -Clean          # 볼륨까지 삭제. 다음 up 에서 스키마·토픽 재생성
@@ -28,9 +28,9 @@ param(
     # 인프라만 띄운다. 앱은 IDE 에서 SPRING_PROFILES_ACTIVE=local 로 실행.
     [switch]$InfraOnly,
 
-    # 띄울 앱을 고른다. 백엔드 4개를 다 띄우면 JVM 메모리가 3GB 넘게 든다.
-    [ValidateSet('edge-api', 'financial-service', 'scenario-service', 'notification-service', 'ai', 'web')]
-    [string[]]$Services = @('edge-api', 'financial-service', 'scenario-service', 'notification-service', 'ai', 'web'),
+    # 띄울 앱을 고른다. 백엔드 5개를 다 띄우면 JVM 메모리가 4GB 넘게 든다.
+    [ValidateSet('gateway-api', 'auth-service', 'financial-service', 'simulation-service', 'notification-service', 'ai', 'web')]
+    [string[]]$Services = @('gateway-api', 'auth-service', 'financial-service', 'simulation-service', 'notification-service', 'ai', 'web'),
 
     # down 전용. 볼륨까지 삭제한다.
     [switch]$Clean
@@ -61,9 +61,10 @@ $AppProcessNames = @('java', 'node', 'npm', 'uv', 'uvicorn', 'python', 'pythonw'
 # Port 기본값은 docker-compose.local.yml · application-*.yml 과 같다.
 # .env 에서 EDGE_PORT 등을 바꿨으면 Get-AppPort 가 그 값을 쓴다.
 $Apps = @(
-    @{ Name = 'edge-api';             Kind = 'gradle'; Port = 8080; PortVar = 'EDGE_PORT';         Health = '/actuator/health' }
+    @{ Name = 'gateway-api';          Kind = 'gradle'; Port = 8080; PortVar = 'EDGE_PORT';        Health = '/actuator/health' }
+    @{ Name = 'auth-service';         Kind = 'gradle'; Port = 8084; PortVar = 'AUTH_PORT';        Health = '/actuator/health' }
     @{ Name = 'financial-service';    Kind = 'gradle'; Port = 8081; PortVar = 'FINANCIAL_PORT';    Health = '/actuator/health' }
-    @{ Name = 'scenario-service';     Kind = 'gradle'; Port = 8082; PortVar = 'SCENARIO_PORT';     Health = '/actuator/health' }
+    @{ Name = 'simulation-service';     Kind = 'gradle'; Port = 8082; PortVar = 'SIMULATION_PORT';     Health = '/actuator/health' }
     @{ Name = 'notification-service'; Kind = 'gradle'; Port = 8083; PortVar = 'NOTIFICATION_PORT'; Health = '/actuator/health' }
     @{ Name = 'ai';                   Kind = 'ai';     Port = 8000; PortVar = 'AI_PORT';           Health = '/health' }
     @{ Name = 'web';                  Kind = 'web';    Port = 5173; PortVar = $null;               Health = '/' }
@@ -117,7 +118,7 @@ function Import-DotEnv {
     $env:SPRING_PROFILES_ACTIVE = 'local'
 
     $missing = @()
-    foreach ($key in 'AUTH_DB_PASSWORD', 'FINANCIAL_DB_PASSWORD', 'SCENARIO_DB_PASSWORD', 'NOTIFICATION_DB_PASSWORD') {
+    foreach ($key in 'AUTH_DB_PASSWORD', 'FINANCIAL_DB_PASSWORD', 'SIMULATION_DB_PASSWORD', 'NOTIFICATION_DB_PASSWORD') {
         if (-not [Environment]::GetEnvironmentVariable($key, 'Process')) { $missing += $key }
     }
     if ($missing.Count -gt 0) {
@@ -354,7 +355,7 @@ function Invoke-Up {
     foreach ($app in $selected) {
         Write-Host ("   {0,-22} http://localhost:{1}" -f $app.Name, (Get-AppPort $app))
     }
-    Write-Host "   로그 보기 : Get-Content logs\edge-api.log -Wait" -ForegroundColor DarkGray
+    Write-Host "   로그 보기 : Get-Content logs\gateway-api.log -Wait" -ForegroundColor DarkGray
     Write-Host "   종료      : .\scripts\dev.ps1 down" -ForegroundColor DarkGray
 
     if (-not $allUp) { exit 1 }

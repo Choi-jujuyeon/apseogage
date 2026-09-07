@@ -10,13 +10,17 @@
 > |---|---|---|
 > | 서비스 5개, Auth = Edge 내부 모듈 | **6개.** Auth 는 별도 서비스, `core` 소유 | `CLAUDE.md` §5 · `.claude/harness/architecture-rules.md` §1 |
 > | DB 계정 `edge_app` / `EDGE_DB_*` | **폐지.** `auth_app` / `AUTH_DB_*`. Gateway 는 DB 계정 없음 | `docs/schema-ownership.md` · `infra/postgres/init/03-roles.sh` |
-> | 컨테이너 9개 / EC2 최소 8GB / 이미지 6개 | **10개 / 16GB / 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
+> | 컨테이너 9개 / EC2 최소 8GB / 이미지 6개 | **11개(확장 시 12개) / 16GB / 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
 > | `JWT_SECRET` (대칭키) | **RS256 비대칭키** `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` | `.env.example` 인증 절 |
 > | `edge_app` 권한 격리 실검증 (§393·§398·§494) | 같은 검증을 `auth_app` 기준으로 재실행함 | Spec `docs/specs/2026-09-07-auth-service-split.md` 테스트 기준 |
+> | `edge-api` / `scenario-service` | **`gateway-api` / `simulation-service`** 로 개명 | Spec `docs/specs/2026-09-07-deploy-topology-v53.md` 구현 범위 1 |
+> | Kafka Topic 4개 (+DLT 4개) | **6개 (+DLT 6개).** 작업 큐 3 / 도메인 이벤트 3 | `docs/event-contract.md` §2 |
+> | Financial·Simulation 각 1 컨테이너 | **프로파일로 2개씩.** `api`/`batch`, `api,worker`/`worker` | `docs/environment/Flyway-사용가이드.md` |
 >
-> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md`.
-> 아직 반영되지 않은 v53 항목(Financial API/Batch, Simulation A/B, Topic 6개)은
-> `docs/specs/2026-09-07-deploy-topology-v53.md` 범위다.
+> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md` ·
+> `docs/specs/2026-09-07-deploy-topology-v53.md`.
+> 이 체크리스트 본문은 **Phase 1~7 을 실제로 수행한 기록**이므로 당시 표현을 남긴다.
+> 지금 기준은 위 표와 근거 문서를 본다.
 
 > 목표: **빈 Repository → 팀원이 바로 개발 가능한 로컬 환경 → EC2 자동 배포 → 기본 운영 안정성 확보**
 >
@@ -111,9 +115,9 @@
       ※ 컬럼 `TIMESTAMPTZ` 적용 완료 — 3-B 에서 130개 전량 변환 확인
 
 ## Monorepo
-- [x] `backend/edge-api`
+- [x] `backend/gateway-api`
 - [x] `backend/financial-service`
-- [x] `backend/scenario-service`
+- [x] `backend/simulation-service`
 - [x] `backend/notification-service`
 - [x] `ai/ai-service`
 - [x] `frontend/`
@@ -164,7 +168,7 @@
 ## 설정
 - [x] `.gitignore`
 - [x] `.env.example` — 59개 항목, 아래 전부 포함
-  - [x] 서비스별 DB URL·계정 4벌 (`EDGE_DB_*` / `FINANCIAL_DB_*` / `SCENARIO_DB_*` / `NOTIFICATION_DB_*`)
+  - [x] 서비스별 DB URL·계정 4벌 (`EDGE_DB_*` / `FINANCIAL_DB_*` / `SIMULATION_DB_*` / `NOTIFICATION_DB_*`)
   - [x] `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` (컨테이너 부트스트랩용)
   - [x] `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
   - [x] `KAFKA_BOOTSTRAP_SERVERS`
@@ -305,7 +309,7 @@
 
 - [x] 43개 테이블을 4개 스키마에 배분하고 `docs/schema-ownership.md` 로 기록 — core 6 · financial 21 · simulation 13 · notification 4
       ※ ERD 파일 앞에 **BOM** 이 있어 `^CREATE TABLE` 로 세면 42개로 나온다. 실제는 **43개**
-- [x] 경계가 애매한 테이블 확정 — `AUDIT_LOG`→`core`(Edge 소유), `AI_STRUCTURING_SESSION`→`simulation`(AI 는 DB 접근 금지)
+- [x] 경계가 애매한 테이블 확정 — `AUDIT_LOG`→`core`(v53: Auth 소유), `AI_STRUCTURING_SESSION`→`simulation`(AI 는 DB 접근 금지)
 - [x] 공유 테이블 분리 — `OUTBOX_EVENT`→financial·simulation, `PROCESSED_EVENT`→simulation·notification. `producer_service`·`consumer_service` 컬럼 제거
       ※ 하나의 테이블을 여러 서비스가 쓰면 Data Ownership 위반이다
 
@@ -353,7 +357,7 @@
 - [x] 기능 폴더 24개 생성 (아래 `## 패키지 구조` 참조) — 기능당 4레이어, 총 96개 폴더
 - [x] 폴더별 `README.md` — 담당 요구사항 ID · 핵심 업무 규칙 · **담당 테이블** · 소유 스키마 (24 + `common/` 4 = 28개)
       ※ 클래스명·메서드 시그니처는 적지 않는다. 코드가 바뀌면 README 가 거짓말이 된다
-- [x] **레퍼런스 A** — `scenario/engine/domain/` 순수 도메인 완성본 + 테스트
+- [x] **레퍼런스 A** — `simulation/engine/domain/` 순수 도메인 완성본 + 테스트
       ※ `Money` · `PlanningPeriod` · `CashflowEntry` · `TwinSnapshot` · `CashflowTimeline`
         · `CashGap` · `ReserveBreach` · `SafetyMargin` · `SimulationOutcome` · `SimulationEngine`
       ※ 테스트 27개가 **컨테이너 없이** 돈다. 손으로 계산한 정답과 원 단위까지 맞춘다 (FR-SIM-004)
@@ -413,7 +417,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 ## DB Account / 권한
 - [x] `edge_app` → `core`
 - [x] `financial_app` → `financial` + `batch`
-- [x] `scenario_app` → `simulation`
+- [x] `simulation_app` → `simulation`
 - [x] `notification_app` → `notification`
 - [x] 타 서비스 Schema 직접 접근 제한
       ※ DB 레벨 실검증: `financial_app` 이 `core` 에 `permission denied`, `edge_app` 이 `financial` 에 `permission denied`
@@ -457,7 +461,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] 파티션 **3** / 복제계수 **1** — 실검증: `PartitionCount: 3  ReplicationFactor: 1`
       ※ Key 가 `businessId` 라 파티션이 3개여도 같은 사업자의 순서는 보장된다.
         `KafkaRoundTripTest` 가 5건을 보내 파티션 1개·순서 유지를 확인한다
-- [x] Consumer Group 명명 `{service}-{purpose}-{live|replay}` — `scenario-twin-live` · `notification-alert-live`
+- [x] Consumer Group 명명 `{service}-{purpose}-{live|replay}` — `simulation-twin-live` · `notification-alert-live`
 - [x] DLT 명명 `{topic}.DLT` — 8개 토픽(원본 4 + DLT 4). DLT 보관 30일(원본 7일)
 
 ## Event Contract
@@ -506,7 +510,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] `processed_event` 에 `processing_mode` 포함 — `REPLAY` 는 알림을 만들지 않는다
 - [x] Version Guard — 모르는 `schemaVersion` 은 재시도 없이 DLT
 - [x] DLT (실패 원인·원본 topic·partition·offset 헤더 기록)
-- [x] Replay 전략 — Live/Replay Consumer Group 분리 (`scenario-twin-live` / `-replay`)
+- [x] Replay 전략 — Live/Replay Consumer Group 분리 (`simulation-twin-live` / `-replay`)
 
 ## 검증
 - [x] 빈 DB Migration 성공 — `down -v` 후 4개 서비스가 각자 계정으로 자기 스키마만 마이그레이션.
@@ -527,12 +531,12 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 
 | 서비스 | 테스트 |
 |---|---|
-| edge-api | 69 |
+| gateway-api | 69 |
 | financial-service | 25 |
-| scenario-service | 59 |
+| simulation-service | 59 |
 | notification-service | 16 |
 
-> 이전 기록은 120개(edge-api 20)였다. Phase 6 시점 재측정이 160개, Phase 7 후 169개다.
+> 이전 기록은 120개(gateway-api 20)였다. Phase 6 시점 재측정이 160개, Phase 7 후 169개다.
 > 증가분 대부분은 이 문서가 기록된 뒤 `Develop` 에 머지된 커밋에서 왔다.
 > Phase 6 이 `OpenApiSpecTest` 1개, Phase 7 이 `HealthAggregatorTest` 9개를 더했다.
 
@@ -652,7 +656,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [ ] **`location /internal/ { deny all; }`** — Edge의 internal 엔드포인트 외부 차단
 - [ ] **`/swagger-ui`·`/v3/api-docs` 차단** — `application-prod.yml`과 이중 방어
 - [ ] `/actuator/` 외부 미노출
-- [ ] `/api/` → `edge-api` 프록시 + `X-Forwarded-*` 헤더
+- [ ] `/api/` → `gateway-api` 프록시 + `X-Forwarded-*` 헤더
 - [ ] `/assets/` 장기 캐시, `index.html`은 캐시하지 않음 (배포 후 옛 번들 참조 방지)
 - [ ] Upload Size (`client_max_body_size` — Import 10,000행 기준, NFR-014)
 - [ ] Timeout
@@ -694,7 +698,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
         팀 저장소에 올라가지 않는다.** 이 절이 팀이 볼 수 있는 유일한 근거이므로 지우지 않는다
 - [x] **EC2 직접 빌드 + Commit SHA 태깅으로 대체** — `infra/build-images.sh`
       빌드 머신 = 실행 머신이므로 Docker 로컬 이미지 저장소가 보관 역할을 한다
-- [x] Service별 이미지명 — `apseogage/{edge-api,financial-service,scenario-service,notification-service,ai-service,frontend}`
+- [x] Service별 이미지명 — `apseogage/{gateway-api,financial-service,simulation-service,notification-service,ai-service,frontend}`
 - [x] Commit SHA Tag — 실서버 검증 완료 (`3f362c4`). `bash infra/build-images.sh` 가 6개를 일괄 태깅
 - [x] `latest` 단독 의존 금지 — `latest` 를 만들지 않는다
 - [x] **Rollback 검증** — `3f362c4` → `local` 되돌림 후 9 컨테이너 healthy, HTTPS 200
@@ -731,7 +735,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
   - [x] `npm test` (`vitest run`)
   - [x] `npm run build`
 - [x] **API 계약 드리프트 검사** — `openapi-typescript` 재생성 후 `git diff --exit-code`
-      ※ edge-api 를 별도 기동하지 않는다. `OpenApiSpecTest` 가 MockMvc 로 `/v3/api-docs` 를 읽어
+      ※ gateway-api 를 별도 기동하지 않는다. `OpenApiSpecTest` 가 MockMvc 로 `/v3/api-docs` 를 읽어
         `build/openapi.json` 으로 남기고, `contract` job 이 그 파일로 `schema.d.ts` 를 재생성해 비교한다.
         `springdoc.paths-to-match: /api/**` 가 있어야 한다 — 없으면 테스트 전용 Controller(`/test/**`)가
         명세에 섞이고, 로컬(URL 기반)과 CI(파일 기반) 결과가 갈린다
@@ -795,7 +799,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] ~~Registry Pull~~ → **EC2 빌드**로 대체 (OQ-008). `infra/build-images.sh`
 - [x] Commit SHA 버전 지정 — `.env` 의 `IMAGE_TAG`, 실측 `b38b418`
 - [x] Compose Update — `docker compose -f docker-compose.prod.yml up -d`
-- [x] Service Start — 컨테이너 9개
+- [x] Service Start — 컨테이너 9개 (당시. 현재 11개)
 - [x] Health Check — 2단계 (아래 Health Aggregation)
 - [x] 성공/실패 판정 — `infra/deploy.sh` 가 exit code 로 판정, Jenkins 가 그걸 본다
 
@@ -808,7 +812,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
         Nginx 가 `location /internal/` 을 `deny all` 로 막는다
       ※ 하나라도 DOWN 이면 전체 DOWN. 응답 없음·비 JSON 도 DOWN —
         "모르겠다"를 UP 으로 넘기면 깨진 배포가 통과한다
-- [x] 배포 후 Edge Health 검사 — `deploy.sh` 가 컨테이너 9개 healthy **와** 집계 UP 을 둘 다 본다.
+- [x] 배포 후 Gateway Health 검사 — `deploy.sh` 가 컨테이너 11개 이상 healthy **와** 집계 UP 을 둘 다 본다.
       컨테이너가 떴다고 서비스가 정상인 것은 아니기 때문이다
 
 ## Rollback
@@ -823,7 +827,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
       실패 시 `FAILED_VERSION`·`CURRENT_VERSION`·컨테이너 상태를 로그에 남긴다
 - [x] **정상 배포 테스트** — `b38b418` 배포 → 9/9 healthy → 집계 UP → HTTPS 200
       빌드 4분 45초 (buildx)
-- [x] **의도적 실패 배포 테스트** — edge-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
+- [x] **의도적 실패 배포 테스트** — gateway-api 의 DB 호스트를 존재하지 않는 값으로 바꿔
       `faulty-test` 태그로 배포 → Health 실패 감지
 - [x] **Rollback 성공 확인** — `b38b418` 로 자동 복구, 9/9 healthy, 집계 UP,
       `CURRENT_VERSION` 은 `b38b418` 유지 (실패 버전을 기록하지 않는다)

@@ -42,7 +42,7 @@ subprojects {
 		//
 		// 스키마를 소유한 모듈의 build.gradle 에만 둔다:
 		//   auth-service(core) · financial-service(financial)
-		//   · scenario-service(simulation) · notification-service(notification)
+		//   · simulation-service(simulation) · notification-service(notification)
 		//
 		// gateway 는 스키마를 갖지 않는다 (Spec 2026-09-07-auth-service-split).
 		// 여기에 두면 DataSource 를 찾다가

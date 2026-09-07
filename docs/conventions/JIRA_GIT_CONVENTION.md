@@ -91,7 +91,7 @@ S15P21A308-31
 | 영역 | 코드 | 대상 |
 | --- | --- | --- |
 | Frontend | `fe` | React 화면, 상태 관리, API 연동, 사용자 경험 |
-| Backend | `be` | Edge API, 금융, 시나리오, 알림 서비스 및 공통 서버 기능 |
+| Backend | `be` | Gateway API, 인증, 금융, 시뮬레이션, 알림 서비스 및 공통 서버 기능 |
 | AI | `ai` | AI Orchestrator, Structured Output, Tool Calling 및 모델 연동 |
 | Infra | `infra` | Docker, CI/CD, 서버, 네트워크, 배포 및 모니터링 |
 | Common | `common` | 공통 문서, 아키텍처, API 명세, ERD 및 프로젝트 설정 |

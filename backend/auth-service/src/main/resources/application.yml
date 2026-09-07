@@ -10,7 +10,10 @@ spring:
   datasource:
     hikari:
       pool-name: auth-service-pool
-      # 스키마 소유 서비스 4개 x 8 = 32. PostgreSQL max_connections=100 대비 여유를 남긴다.
+      # 배포 단위 6개 x 8 = 48 (Simulation Server B 를 켜면 7개 x 8 = 56).
+      # 스키마 소유 서비스는 4개지만 Financial(api/batch) 과 Simulation(A/B) 은
+      # 배포 단위가 2개씩이라 같은 계정으로 풀도 2개가 뜬다.
+      # PostgreSQL max_connections=100 (기본값) 대비 여유를 남긴다.
       # gateway 는 DataSource 를 갖지 않으므로 이 합계에 들어가지 않는다.
       maximum-pool-size: 8
       minimum-idle: 2
@@ -19,8 +22,8 @@ spring:
   flyway:
     # 이 서비스는 자기 Schema 만 마이그레이션한다 (CLAUDE.md 6 Data Ownership).
     #
-    # core 를 edge-api 가 아니라 여기가 소유한다 (NFR-011).
-    # V1~V3 은 edge-api 에서 **파일명·내용 그대로** 옮겨왔다.
+    # core 를 gateway-api 가 아니라 여기가 소유한다 (NFR-011).
+    # V1~V3 은 gateway-api 에서 **파일명·내용 그대로** 옮겨왔다.
     # flyway_schema_history_core 는 script(파일명)와 checksum(내용)만 기록하고
     # 경로는 기록하지 않으므로 이동만으로는 validate 가 깨지지 않는다.
     # 파일명을 바꾸거나 내용을 손대면 기동이 거부된다.
