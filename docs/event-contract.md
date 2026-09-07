@@ -6,6 +6,8 @@
 
 ## 1. Envelope
 
+기본 예상·공헌이익·나비효과 정책 보완은 [계산 정책](FINANCIAL_SIMULATION_POLICY.md) 및 [API 보완안](api-spec/financial-calculation.md)을 참조한다. 이번 문서 보완에서는 Topic·Envelope·Payload를 변경하지 않는다. 예측·원가·효과의 세부 정보는 해당 버전 Snapshot에서 조회하고 `FINANCIAL_TWIN_UPDATED`는 기존 버전 참조를 유지한다. 서비스 간 Snapshot 전달 Schema가 실제로 바뀌면 별도 계약 검토·버전 이행을 거쳐야 한다. 모델 버전 변경만으로 Envelope schemaVersion을 바꾸지 않는다.
+
 모든 토픽이 같은 봉투를 쓴다. Consumer 가 토픽마다 다른 파싱을 하지 않아도 되고,
 멱등성·Replay·추적을 한 곳에서 처리할 수 있다.
 

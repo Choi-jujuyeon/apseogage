@@ -1,5 +1,7 @@
 # 카드·편집기 API
 
+매출 원인·비용 연동·직접/나비효과·단위·기간·겹침은 [효과 공통 계약](../card-effect.md)과 [계산 보완안](../financial-calculation.md)을 함께 확인한다. CARD-02·03의 기존 단순 effect 예시는 보완 필드를 생략한 과거 형식이며 READY 전 요청·응답·복원 이행을 맞춰야 한다. AI 정성 추천의 전달 경로는 미정이고 CARD-09는 기존 입력 요약 계약을 유지한다.
+
 > ID 접두사: `CARD` · 등록 9건 · 기준 버전: v1.5
 
 의사결정 카드, 실행 월, 운영 유형, 미리보기 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -272,6 +274,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 
 - `executionMonths`는 중복 제거 후 정렬하되 사용자가 고르지 않은 중간 월을 채우지 않는다.
 - 효과는 각 실행 월을 기준으로 상대 시작·지속 기간을 확장한다.
+- 같은 대상·기간의 효과는 확인 없이 합산·복리 적용하지 않는다. 반복 집행과 지속형 원가 변경을 구분하며 겹침 처리 규칙이 없는 활성 입력은 INCOMPLETE로 유지한다.
 - Idempotency-Key와 If-Match를 검증하고 카드·효과·실행 월을 한 트랜잭션으로 저장한다.
 
 ### 6. 검증 항목
@@ -830,6 +833,8 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 > 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
 
 ## [CARD-08] 편집기 미리보기
+
+매출·변동비·공헌이익과 실제 현금 영향을 분리하고 기본 예상 대비 전체 변화와 직접 효과만 대비 나비효과를 구분한다. 세부 응답 필드·위험 해상도는 [계산 보완안](../financial-calculation.md)의 REVIEW 사항이며 미완성 효과를 AI 가정으로 채워 실행하지 않는다.
 
 | 항목 | 내용 |
 | --- | --- |

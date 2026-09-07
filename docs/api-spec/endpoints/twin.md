@@ -1,5 +1,7 @@
 # Financial Twin API
 
+기본 예상·원가 가정·예측 검증·결과 해상도는 [계산 API 보완안](../financial-calculation.md)을 함께 적용 검토한다. TWIN-02·03의 원가 구성 조회와 TWIN-04의 승인/버전 필드, TWIN-05의 손익·현금 구분은 REVIEW 보완 대상이며 기존 예시는 전체 보완 필드를 포함하지 않는다.
+
 > ID 접두사: `TWIN` · 등록 6건 · 기준 버전: v1.5
 
 Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -712,7 +714,7 @@ PUT /stores/{storeId}/twins/current/assumptions
 | 요구사항 | FR-TWIN-005 ~ 008, BR-008, FR-TWIN-006, FR-TWIN-007 |
 | 관련 이벤트 | 없음 |
 
-아무 결정도 적용하지 않은 기준 미래를 반환합니다. 30일은 일 단위, 이후 12개월은 월 단위입니다. 모든 시나리오는 이 기준 미래와 비교됩니다.
+새 계획 카드를 적용하지 않고 현재 운영·확정 일정·승인 가정을 유지하는 기본 예상을 반환한다. 월별 결과는 기준월 포함 12개월이며 30일 일별 진단은 겹치는 별도 조회 구간이다. 모든 시나리오는 같은 기준 시점·초기 잔액·Twin 버전의 기본 예상과 비교한다. 월별 화면은 include=monthly로 조회할 수 있고 30일 차트 표시를 강제하지 않는다.
 
 ---
 
@@ -772,21 +774,23 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
 | summary.safetyMargin | 안전마진 = 최저 예상 잔액 - 최소 유지 잔액 | number | O | -590000 |
 | summary.recoveryAt | 회복 시점 | String | X | `2026-09-29` |
 | summary.endingBalance | 기간 말 예상 잔액(원) | number | O | 8120000 |
-| daily | 30일 일별 전망 | Array | O | `[{}]` |
+| daily | 기준일부터 30일 일별 진단. include에 daily가 있을 때 반환 | Array | 조건부 | `[{}]` |
 | daily[].date | 날짜 | String | O | `2026-09-05` |
 | daily[].startingBalance | 시작 잔액(원) | number | O | 10430000 |
 | daily[].cashIn | 유입(원) | number | O | 1467000 |
 | daily[].cashOut | 유출(원) | number | O | 2500000 |
 | daily[].endingBalance | 종료 잔액(원) | number | O | 9397000 |
 | daily[].confidence | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
-| monthly | 이후 12개월 시뮬레이션 | Array | O | `[{}]` |
-| monthly[].month | 연월 | String | O | `2026-10` |
+| monthly | 기준월 포함 12개월. include에 monthly가 있을 때 반환 | Array | 조건부 | `[{}]` |
+| monthly[].month | 연월. baseDate=2026-09-05이면 2026-09부터 | String | O | `2026-09` |
 | monthly[].revenue | 예상 매출(원) | number | O | 21500000 |
-| monthly[].cost | 예상 비용(원) | number | O | 19800000 |
-| monthly[].netCashFlow | 순현금흐름(원) | number | O | 1700000 |
+| monthly[].cost | 발생 기준 예상 비용(원). 현금 유출과 구분하며 세부 구성은 계산 보완 계약 참조 | number | O | 19800000 |
+| monthly[].cashIn | 정산 일정 반영 현금 유입(원) | number | O | 21500000 |
+| monthly[].cashOut | 지급 일정 반영 현금 유출(원) | number | O | 19800000 |
+| monthly[].netCashFlow | cashIn-cashOut. revenue-cost로 대체하지 않음 | number | O | 1700000 |
 | monthly[].endingBalance | 월말 잔액(원) | number | O | 9820000 |
 | monthly[].assumptions | 적용 가정 | Array | O | `["매출 추세 FLAT"]` |
-| notice | 장기 구간 안내 문구 | String | O | `30일 이후는 가정 기반 시뮬레이션입니다.` |
+| notice | 예상과 관측값·계산 한계 안내 | String | O | `기준월 포함 12개월의 가정 기반 시뮬레이션입니다.` |
 
 ```json
 {
@@ -809,15 +813,19 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
     { "date": "2026-09-05", "startingBalance": 10430000, "cashIn": 1467000, "cashOut": 2500000, "endingBalance": 9397000, "confidence": "HIGH" }
   ],
   "monthly": [
-    { "month": "2026-10", "revenue": 21500000, "cost": 19800000, "netCashFlow": 1700000, "endingBalance": 9820000,
+    { "month": "2026-09", "revenue": 21500000, "cost": 19800000, "cashIn": 21500000, "cashOut": 19800000, "netCashFlow": 1700000, "endingBalance": 9820000,
       "confidence": "MEDIUM", "assumptions": ["매출 추세 FLAT", "재료비율 22%"] }
   ],
-  "notice": "30일 이후 구간은 확정 예측이 아니라 선택한 가정 아래의 시뮬레이션입니다."
+  "notice": "기준월 포함 12개월의 가정 기반 시뮬레이션입니다. 기준월은 실제 누적과 잔여 예상을 결합하며 예측 정확도를 보장하지 않습니다."
 }
 ```
 
 > `firstCashGapAt`은 null인데 `firstReserveBreachAt`만 있는 경우가 자주 발생합니다. 잔액이 양수인데 "부족"으로 표시하면 안 됩니다.
 >
+
+예시는 일별/월별 배열의 첫 항목만 발췌했다. 실제 monthly는 2026-09~2027-08의 12개이며 summary는 전체 평가 범위 값이다. 예시의 revenue와 cashIn, cost와 cashOut이 같은 것은 같은 기간 발생·정산을 가정했기 때문이며 일반 등식이 아니다. 기준월 실제 누적은 월초 잔액에, 잔여 예상은 기준 시점 잔액에 연결하여 이중 합산하지 않는다.
+
+위험 지표의 해상도·평가 구간, 판정 불가와 미발생의 구분은 [보완 계약](../financial-calculation.md#5-위험-지표의-해상도)의 READY 전 합의 사항이다. 월말 값으로 월중 최저 잔액이나 정확한 부족일을 만들어내지 않는다.
 
 ---
 

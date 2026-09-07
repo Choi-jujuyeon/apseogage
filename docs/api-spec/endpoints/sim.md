@@ -1,5 +1,7 @@
 # 시뮬레이션 API
 
+기본 예상·매출 원인별 비용·공헌이익·현금흐름·위험 해상도는 [계산 API 보완안](../financial-calculation.md)을 함께 검토한다. 새 비용/효과/결과 필드는 REVIEW이며 기존 단순 예시만으로 최종 계약을 확정하지 않는다.
+
 > ID 접두사: `SIM` · 등록 5건 · 기준 버전: v1.5
 
 시뮬레이션 실행과 결과 조회 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -204,6 +206,8 @@ GET /stores/{storeId}/simulation-results/{resultId}
 
 WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 계산 데이터를 반환한다. LLM 설명이 없어도 화면을 구성할 수 있어야 한다.
 
+기본 예상·계획의 손익 항목은 매출·변동비·공헌이익·추가 운영비로 구분하고 현금 배열과 별도로 제공하는 보완안을 사용한다. effectImpacts에는 BASELINE 또는 DIRECT_ONLY 비교 기준이 필요하다. 구조와 필수성은 [공통 보완안](../financial-calculation.md#4-월별-결과와-비교-응답)에서 REVIEW하며, 원두 교체+판매량 골든 사례를 만족해야 한다.
+
 ### 1. Request
 
 `GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}`
@@ -352,6 +356,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | 관련 이벤트 | 없음 |
 
 날짜별 시작 잔액 · 수입 · 지출 · 종료 잔액과 해당 일의 이벤트 목록을 반환합니다. 30일 구간만 일 단위로 제공합니다.
+
+이 상세는 기준월 포함 12개월 시뮬레이션과 기간이 겹치며 앞에 붙는 추가 30일이 아니다. 시뮬레이션 화면에 일별 차트를 강제하지 않으며 이 결과만으로 12개월 전체의 정확한 자금 부족일을 주장하지 않는다.
 
 ---
 

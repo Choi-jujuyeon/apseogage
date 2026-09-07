@@ -1,5 +1,7 @@
 # 백테스트 API
 
+예측 거리별 검증 범위·단순 기준 방법·표본 수는 [계산 API 보완안](../financial-calculation.md#7-백테스트-응답-보완)을 함께 검토한다. 9개월 학습→3개월 평가 결과는 12개월 전망 정확도나 실제 점포 전체의 성능을 입증하지 않는다.
+
 > ID 접두사: `BT` · 등록 2건 · 기준 버전: v1.5
 
 9개월 입력·3개월 검증 백테스트 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -231,7 +233,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
 | metrics.cost.wape | 비용 WAPE | number | X | 0.039 |
 | metrics.netCashFlow.mae | 순현금흐름 MAE(원) | number | O | 1120000 |
 | metrics.netCashFlow.wape | 순현금흐름 WAPE. 분모 0이면 null | number | X | `null` |
-| metrics.netCashFlow.wapeUnavailableReason | WAPE 계산 불가 사유 | String | X | `검증 구간 합계가 0입니다.` |
+| metrics.netCashFlow.wapeUnavailableReason | WAPE 계산 불가 사유. 실제값 절댓값 합이 0일 때 | String | X | `검증 구간 실제값 절댓값 합이 0입니다.` |
 | monthly | 월별 실제/예측 비교 | Array | O | `[{}]` |
 | monthly[].month | 연월 | String | O | `2026-06` |
 | monthly[].actualRevenue | 실제 매출(원) | number | O | 21400000 |
@@ -257,7 +259,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
     "netCashFlow": {
       "mae": 1120000,
       "wape": null,
-      "wapeUnavailableReason": "검증 구간 실제 순현금흐름 합계가 0이어서 WAPE를 계산할 수 없습니다."
+      "wapeUnavailableReason": "검증 구간 실제 순현금흐름의 절댓값 합이 0이어서 WAPE를 계산할 수 없습니다."
     }
   },
   "monthly": [
