@@ -48,6 +48,12 @@ NOTIFICATION_DB_PASSWORD=localdev_notification
 > DB 계정은 **스키마를 소유한 서비스** 4개만 갖는다. `gateway-api`(Gateway)는 DB 커넥션이
 > 없어서 계정도 없다. `core` 는 `auth-service` 가 소유한다.
 
+> **이미 `.env` 가 있는 사람은 v53 개명을 반영해야 뜬다.**
+> `EDGE_DB_*` → `AUTH_DB_*`, `SCENARIO_DB_*` → `SIMULATION_DB_*`, `SCENARIO_PORT` →
+> `SIMULATION_PORT`, 값 `scenario_app` → `simulation_app`, 그리고 `FINANCIAL_BATCH_PORT=8085` 추가.
+> DB 역할 이름이 바뀌었으니 **`docker compose -f docker-compose.local.yml down -v` 로
+> 볼륨을 지운 뒤** 다시 띄운다. 역할은 빈 볼륨에서 최초 기동할 때만 만들어진다.
+
 나머지(`JWT_*_BASE64`·`LLM_API_KEY` 등)는 **비워둬도 로컬은 뜬다.**
 Phase 4(로그인 구현)에서 채운다 — 생성 명령은 `.env.example` 의 인증 절에 있다.
 운영(`docker-compose.prod.yml`)에서는 필수다.
@@ -111,7 +117,9 @@ docker cp infra\kafka\create-topics.sh apseogage-kafka:/tmp/create-topics.sh
 docker exec apseogage-kafka bash /tmp/create-topics.sh
 ```
 
-멱등하다. 여러 번 돌려도 된다.
+멱등하다. 여러 번 돌려도 된다. 토픽 **6개 + DLT 6개 = 12개** 가 생긴다.
+6개 중 3개는 작업 큐(`*_REQUESTED`)고 3개는 도메인 이벤트다 —
+구분과 계약은 `docs/event-contract.md` 를 본다.
 
 ### 5. 앱 실행
 
@@ -139,6 +147,21 @@ IDE(IntelliJ / VSCode)에서 실행할 때는 두 가지를 설정한다.
 | simulation-service | 8082 | `simulation` | `/swagger-ui.html` — `/internal/**` |
 | notification-service | 8083 | `notification` | `/swagger-ui.html` — `/internal/**` |
 | ai-service | 8000 | (DB 없음) | `/docs` (FastAPI) |
+
+배포 단위는 6개가 아니라 **11개 컨테이너**다. `financial-service` 와 `simulation-service` 는
+**같은 모듈을 프로파일로 나눠** 두 컨테이너로 뜬다.
+
+| 배포 단위 | 프로파일 | 포트 | Flyway | 하는 일 |
+|---|---|---|---|---|
+| financial-service | `api` | 8081 | **ON** | Internal REST 응답. Outbox 발행 안 함 |
+| financial-batch | `batch` | 8085 | OFF | 수집·정산·이상탐지 배치. **Outbox 발행은 여기만** |
+| simulation-service (A) | `api,worker` | 8082 | **ON** | API + Job 워커 |
+| simulation-b (B) | `worker` | (미개방) | OFF | 워커만. `--profile scale` 로만 뜬다 |
+
+Flyway 와 Outbox 스케줄러를 한쪽만 켜는 이유는 같다 — **양쪽에서 돌면 충돌한다.**
+Flyway 는 같은 마이그레이션을 동시에 잡고, Outbox 는 같은 행을 두 번 발행한다.
+로컬에서 `financial-batch` 와 `simulation-b` 는 IDE 로 띄우지 않는다.
+필요하면 compose 로 띄운다 (`docker compose -f docker-compose.local.yml --profile scale up -d simulation-b`).
 
 **gateway-api 는 `/api/**` 만, 나머지는 `/internal/**` 만 명세에 담는다.**
 `/api/**` 는 프론트와의 계약이고 `frontend/src/api/schema.d.ts` 가 그 명세에서 생성되므로
@@ -196,7 +219,7 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 
 | | 위치 | 무엇의 예시인가 |
 |---|---|---|
-| **A** | `scenario/engine/domain/` | 순수 도메인. Spring·JPA·시계 의존 0. 컨테이너 없이 테스트가 돈다 |
+| **A** | `simulation/engine/domain/` | 순수 도메인. Spring·JPA·시계 의존 0. 컨테이너 없이 테스트가 돈다 |
 | **B** | `financial/outbox/` | 4레이어 CRUD + Transactional Outbox |
 
 ---

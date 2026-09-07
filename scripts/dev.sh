@@ -8,7 +8,7 @@
 #   2. 인프라 컨테이너 4개 기동 (PostgreSQL · Redis · Kafka · MinIO)
 #   3. 전부 healthy 될 때까지 대기
 #   4. Kafka 토픽 생성 (멱등 — 볼륨을 지웠을 때만 실제로 만들어진다)
-#   5. 백엔드 4개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
+#   5. 백엔드 5개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
 #   6. 헬스 확인
 #
 # 사용:
@@ -32,6 +32,7 @@ INFRA_CONTAINERS=(apseogage-postgres apseogage-redis apseogage-kafka apseogage-m
 # 기본 포트는 docker-compose.local.yml · application-*.yml 과 같다.
 APPS=(
 	"gateway-api|gradle|8080|EDGE_PORT|/actuator/health"
+	"auth-service|gradle|8084|AUTH_PORT|/actuator/health"
 	"financial-service|gradle|8081|FINANCIAL_PORT|/actuator/health"
 	"simulation-service|gradle|8082|SIMULATION_PORT|/actuator/health"
 	"notification-service|gradle|8083|NOTIFICATION_PORT|/actuator/health"
@@ -42,7 +43,7 @@ APPS=(
 COMMAND="up"
 INFRA_ONLY=0
 CLEAN=0
-SERVICES="gateway-api,financial-service,simulation-service,notification-service,ai,web"
+SERVICES="gateway-api,auth-service,financial-service,simulation-service,notification-service,ai,web"
 
 step() { printf '\n== %s\n' "$1"; }
 ok()   { printf '   OK  %s\n' "$1"; }

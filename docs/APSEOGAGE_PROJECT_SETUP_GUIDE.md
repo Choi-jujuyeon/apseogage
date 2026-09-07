@@ -11,10 +11,14 @@
 > | `:562-564` `EDGE_DB_*` | **폐지.** `AUTH_DB_*` | `.env.example` |
 > | `:1297` `edge_app` | **폐지.** `auth_app` | `infra/postgres/init/03-roles.sh` |
 > | `:145-147` 디렉터리 트리 | `backend/auth-service/` 추가 | `settings.gradle` |
-> | 8GB / t3.large 사양 · 이미지 태그 목록 | **16GB / 컨테이너 10개 / 이미지 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
-> | Nginx → gateway-api 프록시 | 유지 (개명은 후속 Spec) | `infra/nginx/nginx.conf` |
+> | 8GB / t3.large 사양 · 이미지 태그 목록 | **16GB / 컨테이너 11개(확장 시 12개) / 이미지 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
+> | Nginx → gateway-api 프록시 | `edge-api` → **`gateway-api`** 로 개명 완료 | `infra/nginx/nginx.conf` |
+> | `scenario-service` · `SCENARIO_DB_*` · `scenario_app` | **`simulation-service` · `SIMULATION_DB_*` · `simulation_app`** | `settings.gradle` · `.env.example` · `03-roles.sh` |
+> | Financial·Simulation 각 1 컨테이너 | **프로파일로 2개씩** (`api`/`batch`, `api,worker`/`worker`) | `docs/environment/Flyway-사용가이드.md` |
+> | Kafka Topic 4개 | **6개** (작업 큐 3 / 도메인 이벤트 3) | `docs/event-contract.md` §2 |
 >
-> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md`.
+> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md` ·
+> `docs/specs/2026-09-07-deploy-topology-v53.md`.
 > **EC2 배포 절차는 이 문서가 아니라 `docs/environment/EC2-배포-런북.md` 를 따른다** —
 > 기존 서버에 auth-service 를 도입하는 1회성 절차는 그 문서 §3-4 에 있다.
 
@@ -275,7 +279,7 @@ AWS SDK는 실제 S3 작업 Phase에서 추가해도 된다.
 
 ---
 
-### Scenario Service
+### Simulation Service
 
 ```text
 Spring Web
@@ -376,7 +380,7 @@ com.ssafy.apseogage.financial/
 만족하려면 계산 코어가 시계·DB·프레임워크에 의존하면 안 된다.
 
 ```text
-scenario/engine/
+simulation/engine/
 ├── domain/            ← Spring · JPA · 시계 의존 0 (구현 완료 — 레퍼런스 A)
 │   ├── Money.java                원 단위 정수 VO. divide 없음
 │   ├── PlanningPeriod.java       30일 일단위 + 12개월 월단위. baseDate 를 인자로 받는다
@@ -675,7 +679,8 @@ VITE_DEV_API_PROXY_TARGET=http://localhost:8080
 
 ## 1-6-1. 컨테이너 리소스 제한
 
-컨테이너 9개 중 **JVM이 5개**(Edge · Financial · Scenario · Notification · Kafka)다.
+컨테이너 11개 중 **JVM이 7개**(Gateway · Auth · Financial · Financial Batch ·
+Simulation · Notification · Kafka)다.
 제한을 걸지 않으면 각 JVM이 호스트 RAM의 25%씩을 자기 heap 상한으로 잡아 물리 메모리를 초과한다.
 
 ```yaml
@@ -1737,10 +1742,12 @@ Redis 장애로 영속 업무 데이터가 없어지면 안 된다.
 
 ### 사양 — 최소 8GB RAM
 
-컨테이너 9개가 한 대에서 돈다.
+컨테이너 11개가 한 대에서 돈다 (확장 시 12개).
 
 ```text
-Nginx / Edge / Financial / Scenario / Notification / AI / PostgreSQL / Redis / Kafka
+Nginx / Gateway / Auth / Financial / Financial Batch / Simulation / Notification / AI
+/ PostgreSQL / Redis / Kafka
+( + Simulation Server B — `--profile scale` 로만 )
 ```
 
 이 중 **JVM이 5개**다 — Edge · Financial · Scenario · Notification, 그리고 **Kafka**(Kafka도 JVM이다).
@@ -2273,8 +2280,11 @@ Nginx에서도 `/actuator/`를 외부에 노출하지 않는다 (Edge Health는 
 
 ### DB Connection Pool — 합계를 계산한다
 
-서비스 4개가 각각 풀을 갖는다. HikariCP 기본값(10)을 그대로 두면
-`4 × 10 = 40`에 Batch까지 더해져 PostgreSQL `max_connections=100`에 근접한다.
+스키마를 소유한 서비스는 4개지만 Financial·Simulation 은 배포 단위가 **2개씩**이라
+같은 계정으로 풀도 2개가 뜬다 — 상시 **6개**, Server B 를 켜면 7개다.
+HikariCP 기본값(10)을 그대로 두면 `6 × 10 = 60`, 확장 시 70 이 되어
+PostgreSQL `max_connections=100`(기본값)에 위험하게 가까워진다.
+그래서 `maximum-pool-size: 8` 로 낮춰 `6 × 8 = 48`(확장 시 56)로 잡았다.
 연결 하나당 메모리도 쓰므로 8GB EC2에서는 부담이 된다.
 
 ```yaml

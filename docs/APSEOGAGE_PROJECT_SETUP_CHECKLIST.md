@@ -10,13 +10,17 @@
 > |---|---|---|
 > | 서비스 5개, Auth = Edge 내부 모듈 | **6개.** Auth 는 별도 서비스, `core` 소유 | `CLAUDE.md` §5 · `.claude/harness/architecture-rules.md` §1 |
 > | DB 계정 `edge_app` / `EDGE_DB_*` | **폐지.** `auth_app` / `AUTH_DB_*`. Gateway 는 DB 계정 없음 | `docs/schema-ownership.md` · `infra/postgres/init/03-roles.sh` |
-> | 컨테이너 9개 / EC2 최소 8GB / 이미지 6개 | **10개 / 16GB / 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
+> | 컨테이너 9개 / EC2 최소 8GB / 이미지 6개 | **11개(확장 시 12개) / 16GB / 7개** | `docs/environment/EC2-배포-런북.md` §1-1 |
 > | `JWT_SECRET` (대칭키) | **RS256 비대칭키** `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` | `.env.example` 인증 절 |
 > | `edge_app` 권한 격리 실검증 (§393·§398·§494) | 같은 검증을 `auth_app` 기준으로 재실행함 | Spec `docs/specs/2026-09-07-auth-service-split.md` 테스트 기준 |
+> | `edge-api` / `scenario-service` | **`gateway-api` / `simulation-service`** 로 개명 | Spec `docs/specs/2026-09-07-deploy-topology-v53.md` 구현 범위 1 |
+> | Kafka Topic 4개 (+DLT 4개) | **6개 (+DLT 6개).** 작업 큐 3 / 도메인 이벤트 3 | `docs/event-contract.md` §2 |
+> | Financial·Simulation 각 1 컨테이너 | **프로파일로 2개씩.** `api`/`batch`, `api,worker`/`worker` | `docs/environment/Flyway-사용가이드.md` |
 >
-> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md`.
-> 아직 반영되지 않은 v53 항목(Financial API/Batch, Simulation A/B, Topic 6개)은
-> `docs/specs/2026-09-07-deploy-topology-v53.md` 범위다.
+> 근거 Spec: `docs/specs/2026-09-07-auth-service-split.md` ·
+> `docs/specs/2026-09-07-deploy-topology-v53.md`.
+> 이 체크리스트 본문은 **Phase 1~7 을 실제로 수행한 기록**이므로 당시 표현을 남긴다.
+> 지금 기준은 위 표와 근거 문서를 본다.
 
 > 목표: **빈 Repository → 팀원이 바로 개발 가능한 로컬 환경 → EC2 자동 배포 → 기본 운영 안정성 확보**
 >
@@ -305,7 +309,7 @@
 
 - [x] 43개 테이블을 4개 스키마에 배분하고 `docs/schema-ownership.md` 로 기록 — core 6 · financial 21 · simulation 13 · notification 4
       ※ ERD 파일 앞에 **BOM** 이 있어 `^CREATE TABLE` 로 세면 42개로 나온다. 실제는 **43개**
-- [x] 경계가 애매한 테이블 확정 — `AUDIT_LOG`→`core`(Edge 소유), `AI_STRUCTURING_SESSION`→`simulation`(AI 는 DB 접근 금지)
+- [x] 경계가 애매한 테이블 확정 — `AUDIT_LOG`→`core`(v53: Auth 소유), `AI_STRUCTURING_SESSION`→`simulation`(AI 는 DB 접근 금지)
 - [x] 공유 테이블 분리 — `OUTBOX_EVENT`→financial·simulation, `PROCESSED_EVENT`→simulation·notification. `producer_service`·`consumer_service` 컬럼 제거
       ※ 하나의 테이블을 여러 서비스가 쓰면 Data Ownership 위반이다
 
@@ -353,7 +357,7 @@
 - [x] 기능 폴더 24개 생성 (아래 `## 패키지 구조` 참조) — 기능당 4레이어, 총 96개 폴더
 - [x] 폴더별 `README.md` — 담당 요구사항 ID · 핵심 업무 규칙 · **담당 테이블** · 소유 스키마 (24 + `common/` 4 = 28개)
       ※ 클래스명·메서드 시그니처는 적지 않는다. 코드가 바뀌면 README 가 거짓말이 된다
-- [x] **레퍼런스 A** — `scenario/engine/domain/` 순수 도메인 완성본 + 테스트
+- [x] **레퍼런스 A** — `simulation/engine/domain/` 순수 도메인 완성본 + 테스트
       ※ `Money` · `PlanningPeriod` · `CashflowEntry` · `TwinSnapshot` · `CashflowTimeline`
         · `CashGap` · `ReserveBreach` · `SafetyMargin` · `SimulationOutcome` · `SimulationEngine`
       ※ 테스트 27개가 **컨테이너 없이** 돈다. 손으로 계산한 정답과 원 단위까지 맞춘다 (FR-SIM-004)
@@ -795,7 +799,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [x] ~~Registry Pull~~ → **EC2 빌드**로 대체 (OQ-008). `infra/build-images.sh`
 - [x] Commit SHA 버전 지정 — `.env` 의 `IMAGE_TAG`, 실측 `b38b418`
 - [x] Compose Update — `docker compose -f docker-compose.prod.yml up -d`
-- [x] Service Start — 컨테이너 9개
+- [x] Service Start — 컨테이너 9개 (당시. 현재 11개)
 - [x] Health Check — 2단계 (아래 Health Aggregation)
 - [x] 성공/실패 판정 — `infra/deploy.sh` 가 exit code 로 판정, Jenkins 가 그걸 본다
 
@@ -808,7 +812,7 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
         Nginx 가 `location /internal/` 을 `deny all` 로 막는다
       ※ 하나라도 DOWN 이면 전체 DOWN. 응답 없음·비 JSON 도 DOWN —
         "모르겠다"를 UP 으로 넘기면 깨진 배포가 통과한다
-- [x] 배포 후 Edge Health 검사 — `deploy.sh` 가 컨테이너 9개 healthy **와** 집계 UP 을 둘 다 본다.
+- [x] 배포 후 Gateway Health 검사 — `deploy.sh` 가 컨테이너 11개 이상 healthy **와** 집계 UP 을 둘 다 본다.
       컨테이너가 떴다고 서비스가 정상인 것은 아니기 때문이다
 
 ## Rollback

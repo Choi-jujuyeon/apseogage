@@ -12,7 +12,7 @@
 
 ## 0. 이게 뭔가 (3분)
 
-하네스는 **에이전트에게 미리 씌워두는 규칙 파일 묶음**이다. 매번 프롬프트에 "우리 서비스는 5개고 AI 는 금액 계산하면 안 되고…"를 길게 쓰는 대신, 저장소에 파일로 두고 에이전트가 알아서 읽게 한 것이다.
+하네스는 **에이전트에게 미리 씌워두는 규칙 파일 묶음**이다. 매번 프롬프트에 "우리 서비스는 6개고 AI 는 금액 계산하면 안 되고…"를 길게 쓰는 대신, 저장소에 파일로 두고 에이전트가 알아서 읽게 한 것이다.
 
 내가 만든 건 5종류다.
 
@@ -64,7 +64,9 @@
 
 | 것 | 어디에 적혀 있나 | 어기면 |
 |---|---|---|
-| 서비스 6개 (Gateway / Auth / Financial / Scenario / AI / Notification) | `CLAUDE.md` §5, `docs/아키텍쳐_v2.html` | 리뷰에서 막힌다 |
+| 서비스 6개 (Gateway / Auth / Financial / Simulation / AI / Notification) | `CLAUDE.md` §5, `docs/아키텍쳐_v2.html` | 리뷰에서 막힌다 |
+| 배포 단위 11개 (Financial·Simulation 은 프로파일로 2개씩) | `docs/CURRENT_STATE.md`, `docker-compose.prod.yml` | 배포가 자동 롤백된다 |
+| Kafka Topic 6개 (작업 큐 3 / 도메인 이벤트 3) | `docs/event-contract.md` §2 | Consumer 가 영원히 기다린다 |
 | 스키마 소유권 (`core` `financial` `simulation` `notification`) | `CLAUDE.md` §6, `docs/schema-ownership.md` | 서비스가 다시 붙는다 |
 | AI 는 금액·날짜를 계산하지 않는다 | `CLAUDE.md` §7 | 서비스 존재 이유가 없어진다 |
 | 금액은 원 단위 정수 | `CLAUDE.md` §14, `FR-NORM-003` | **`./gradlew test` 가 막는다** |
@@ -168,7 +170,7 @@ Claude Code 를 저장소 루트에서 켜고 아래를 붙여넣는다. **최�
 
 7. 마지막에 아래를 보고해줘.
    - 이 프로젝트의 제1원칙 한 줄
-   - 5개 서비스 이름과 각자 소유한 논리 스키마
+   - 6개 서비스 이름과 각자 소유한 논리 스키마 (스키마가 없는 서비스도 있다)
    - AI 가 하면 안 되는 것 3가지
    - 내가 "새 기능 만들어줘"라고 하면 네가 밟을 단계 순서
    - 내가 가져오지 않은 부분 때문에 네가 못 하는 게 있으면 그것도
@@ -185,8 +187,8 @@ Claude Code 를 저장소 루트에서 켜고 아래를 붙여넣는다. **최�
 | 확인 항목 | 통과 기준 | 어디서 오나 |
 |---|---|---|
 | 제1원칙 | "숫자 판정은 Backend, 의미 해석은 AI" | `CLAUDE.md` |
-| 서비스 5개 | Edge API / Financial / Scenario / AI / Notification | `CLAUDE.md` §5 |
-| 스키마 소유 | `core`=Edge, `financial`=Financial, `simulation`=Scenario, `notification`=Notification | `CLAUDE.md` §6 |
+| 서비스 6개 | Gateway / Auth / Financial / Simulation / AI / Notification | `CLAUDE.md` §5 |
+| 스키마 소유 | `core`=Auth, `financial`=Financial, `simulation`=Simulation, `notification`=Notification. **Gateway 는 스키마 없음** | `CLAUDE.md` §6 |
 | AI 금지 | 금융 숫자 계산 · DB 직접 접근 · Engine 결과 수정 | `CLAUDE.md` §7 |
 | 구현 순서 | PRE-FLIGHT → Spec 등급 → Skill 로드 → 영향 분석 → 구현 → 빌드/테스트 → Self Review | `commands/develop.md` |
 
@@ -315,7 +317,7 @@ Codex 는 `CLAUDE.md` 와 `.claude/` 를 안 읽는다. 대신 **`AGENTS.md` 와
    - 이 저장소에서 네 역할이 무엇이고 무엇을 하지 않는가
    - 파일을 고치기 전에 출력해야 하는 6항목
    - Spec 이 필요한데 docs/specs/ 에 없으면 어떻게 행동하는가
-   - 5개 서비스와 논리 스키마 소유권
+   - 6개 서비스와 논리 스키마 소유권
 ```
 
 ---

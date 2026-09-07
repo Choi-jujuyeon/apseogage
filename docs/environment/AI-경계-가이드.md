@@ -25,7 +25,7 @@
 ```text
 Client
   → Nginx / Edge API
-    → Financial·Scenario Service가 권한 확인 및 Safe Context 구성
+    → Financial·Simulation Service가 권한 확인 및 Safe Context 구성
       → AI Service가 요약·설명·질의응답 생성
     → Simulation·Optimization Engine이 금융 계산과 후보 유효성 판정
 ```

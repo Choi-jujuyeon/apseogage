@@ -10,7 +10,10 @@ spring:
   datasource:
     hikari:
       pool-name: auth-service-pool
-      # 스키마 소유 서비스 4개 x 8 = 32. PostgreSQL max_connections=100 대비 여유를 남긴다.
+      # 배포 단위 6개 x 8 = 48 (Simulation Server B 를 켜면 7개 x 8 = 56).
+      # 스키마 소유 서비스는 4개지만 Financial(api/batch) 과 Simulation(A/B) 은
+      # 배포 단위가 2개씩이라 같은 계정으로 풀도 2개가 뜬다.
+      # PostgreSQL max_connections=100 (기본값) 대비 여유를 남긴다.
       # gateway 는 DataSource 를 갖지 않으므로 이 합계에 들어가지 않는다.
       maximum-pool-size: 8
       minimum-idle: 2

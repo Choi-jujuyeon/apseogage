@@ -45,7 +45,7 @@ git branch --contains 7e0ca52 --all
 
 기준 문서는 [아키텍처 v53](아키텍쳐_v2.html)이다. `아키텍쳐.html`(v41)은 이전 버전이다.
 
-- **서비스는 6개다.** Gateway(Edge API) / **Auth** / Financial / Scenario / AI / Notification.
+- **서비스는 6개다.** Gateway / **Auth** / Financial / **Simulation** / AI / Notification.
   Auth 를 별도 배포 서비스로 분리했다 — 근거 `NFR-011`.
   이전 결정(Auth = Edge 내부 모듈)은 폐기됐다.
 - **`core` 스키마 소유자는 Auth Service 다.** Gateway 는 스키마도 DB 계정도 갖지 않는다.
@@ -55,14 +55,31 @@ git branch --contains 7e0ca52 --all
 - **JWT 는 RS256.** 개인키는 auth-service 에만, Gateway 는 공개키만 받는다.
 - DB 계정은 스키마 소유 4개뿐이다 — `auth_app` / `financial_app` / `simulation_app` /
   `notification_app`. `edge_app` 은 폐지됐다.
-- 운영 컨테이너 **10개**, `mem_limit` 합계 약 4.8GB, EC2 16GB.
+- 모듈·패키지 이름은 **`gateway-api` / `simulation-service`** 다 (`com.ssafy.apseogage.{gateway,simulation}`).
+  **시나리오는 도메인 개념으로 남는다** — `SCENARIO_RISK_CHANGED` · Decision Card ·
+  ScenarioVersion 같은 이름은 바꾸지 않았다. 개명 대상은 서비스 이름뿐이다.
+- **Financial 과 Simulation 은 서비스 하나가 배포 단위 2개다.** 같은 모듈·같은 이미지·같은
+  DB 계정을 쓰고 Spring 프로파일만 다르다.
 
-구현 Spec: [`specs/2026-09-07-auth-service-split.md`](specs/2026-09-07-auth-service-split.md) (완료)
+  | 배포 단위 | 프로파일 | 포트 | Flyway | Outbox 발행 |
+  |---|---|---|---|---|
+  | financial-service | `api` | 8081 | **ON** | X (Outbox 에 쓰기만) |
+  | financial-batch | `batch` | 8085 | OFF | **O** |
+  | simulation-service (A) | `api,worker` | 8082 | **ON** | — |
+  | simulation-b (B) | `worker` | 미개방 | OFF | — |
 
-**아직 코드에 없는 v53 항목** — [`specs/2026-09-07-deploy-topology-v53.md`](specs/2026-09-07-deploy-topology-v53.md) 범위다.
-모듈 개명(`gateway-api`→`gateway-api`, `simulation-service`→`simulation-service`),
-Financial API/Batch 분리, Simulation Server A/B 수평 확장, Kafka Topic 4→6.
-그때까지 Kafka Topic 은 **4개**이고 모듈명은 기존 이름을 쓴다.
+  Server B 는 `--profile scale` 로만 뜬다 (평소 미기동). 조건 4개는 OQ-010.
+- **Kafka Topic 은 6개다** — 작업 큐 3(`*_REQUESTED`) + 도메인 이벤트 3.
+  `FINANCIAL_SYNC_REQUESTED` · `AI_EXPLANATION_REQUESTED` 는 **토픽만 있고 Producer/Consumer 가 없다.**
+  계약 정본은 [`event-contract.md`](event-contract.md) §2.
+- 운영 컨테이너 상시 **11개** (`mem_limit` 약 5.4GB), Server B 를 켜면 **12개** (약 5.9GB). EC2 16GB.
+
+구현 Spec (둘 다 완료):
+[`specs/2026-09-07-auth-service-split.md`](specs/2026-09-07-auth-service-split.md) ·
+[`specs/2026-09-07-deploy-topology-v53.md`](specs/2026-09-07-deploy-topology-v53.md)
+
+**v53 에서 토폴로지는 다 들어왔고, 남은 것은 기능이다.** `financial/batch/` 는 `.java` 0개,
+AI Service 에는 Kafka 라이브러리가 없다. 엔진·SearchPolicy·Butterfly·Risk Analysis 는 전부 미구현이다.
 
 ### 데이터 연결
 

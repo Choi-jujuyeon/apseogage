@@ -4,7 +4,7 @@
 > 접속 키: `privateDocs/J15A308T.pem` — **저장소에 커밋하지 않는다** (`.gitignore` 25·36행)
 >
 > 이 문서는 SSAFY 공용 가이드가 아니라 **앞서가게 전용 절차서**다.
-> 컨테이너 10개·`.env` 값·스키마 초기화까지 이 프로젝트 기준으로 채워져 있다.
+> 컨테이너 11개(+ 확장 시 12개)·`.env` 값·스키마 초기화까지 이 프로젝트 기준으로 채워져 있다.
 
 ## 이 문서가 만드는 상태
 
@@ -114,17 +114,25 @@ docker run --rm hello-world
 free -h
 ```
 
-`docker-compose.prod.yml` 의 `mem_limit` 합계는 **약 4.8GB** 다.
+`docker-compose.prod.yml` 의 `mem_limit` 합계는 상시 **약 5.4GB / 11 컨테이너** 다.
 
 ```
-nginx 128m + edge 512m + auth 512m + financial 512m + scenario 512m
-+ notification 512m + ai 384m + postgres 768m + redis 192m + kafka 896m = 4,928m
+nginx 128m + gateway 512m + auth 512m + financial 512m + financial-batch 512m
++ simulation 512m + notification 512m + ai 384m
++ postgres 768m + redis 192m + kafka 896m = 5,440m
+```
+
+`--profile scale` 로 Simulation Server B(512m)를 켜면 **약 5.9GB / 12 컨테이너** 가 된다.
+
+```
+5,440m + simulation-b 512m = 5,952m
 ```
 
 - **8GB 미만이면 컨테이너가 `exit 137`(OOM Killer)로 죽는다.** t3.medium(4GB)에서는 기동조차 안 된다
-- 8GB 라면 앱 4.8GB + OS 약 0.5GB → 여유 **2.5GB**. Jenkins(약 1GB)를 얹으면 1.5GB 만 남는다.
-  거기서 `build-images.sh` 가 **JDK 빌드 컨테이너를 7회** 돌리므로 8GB 에서는 배포 중 OOM 여유가 거의 없다
-- **16GB 를 쓴다.** v53 의 Financial Batch·Simulation Server B 가 들어오면 5.9GB / 12 컨테이너가 된다
+- 8GB 라면 앱 5.4GB + OS 약 0.5GB → 여유 **2.1GB**. Jenkins(약 1GB)를 얹으면 1.1GB 만 남는다.
+  거기서 `build-images.sh` 가 **JDK 빌드 컨테이너를 7회** 돌리므로 8GB 에서는 배포 중 OOM 이 사실상 확정이다
+- **16GB 를 쓴다.** 상시 5.4GB + Jenkins 1GB + OS 0.5GB → 여유 약 9GB.
+  Server B 를 켜도 8.5GB 가 남는다
 
 스왑이 없으면 최소한의 완충을 만들어 둔다.
 
@@ -254,10 +262,12 @@ docker compose -f docker-compose.prod.yml config -q
 docker compose -f docker-compose.prod.yml config | grep "image:"
 ```
 
-## 3-4. 이미 배포된 서버에 auth-service 를 도입할 때 (1회성)
+## 3-4. 이미 배포된 서버에 v53 을 도입할 때 (1회성)
 
-> Spec `docs/specs/2026-09-07-auth-service-split.md` 적용 시 **한 번만** 하는 절차다.
+> Spec `docs/specs/2026-09-07-auth-service-split.md` 와
+> `docs/specs/2026-09-07-deploy-topology-v53.md` 적용 시 **한 번만** 하는 절차다.
 > 새로 구축하는 서버는 3-1~3-3 만 하면 된다.
+> **두 Spec 을 한 번에 적용한다.** 둘 다 `down -v` 를 요구하므로 나눠 하면 정지가 두 번 생긴다.
 
 **왜 필요한가**: `03-roles.sh` 는 `/docker-entrypoint-initdb.d` 에 있어 **PGDATA 가 빈 경우에만**
 실행된다. 기존 볼륨이 있으면 파일을 고쳐도 `auth_app` 이 생기지 않고, `core` 소유자도
@@ -275,10 +285,21 @@ docker exec apseogage-postgres-1 psql -U apseogage -d apseogage -tAc \
 
 # ② .env 백업 후 값 교체
 cp .env .env.bak.$(date +%Y%m%d)
+#   [Auth 분리]
 #   - EDGE_DB_URL / EDGE_DB_USERNAME / EDGE_DB_PASSWORD  삭제
 #   - AUTH_DB_PASSWORD / AUTH_PORT=8084 / AUTH_INTERNAL_BASE_URL
 #     / OWNERSHIP_CACHE_TTL_SECONDS=300  추가
 #   - JWT_SECRET 삭제, JWT_PRIVATE_KEY_BASE64 / JWT_PUBLIC_KEY_BASE64 추가 (3-1 의 keygen 참고)
+#
+#   [v53 개명·분리]
+#   - SCENARIO_DB_URL / SCENARIO_DB_USERNAME / SCENARIO_DB_PASSWORD
+#     → SIMULATION_DB_URL / SIMULATION_DB_USERNAME / SIMULATION_DB_PASSWORD
+#   - SIMULATION_DB_USERNAME 값도 scenario_app → simulation_app
+#   - SCENARIO_PORT → SIMULATION_PORT
+#   - FINANCIAL_BATCH_PORT=8085 추가
+#
+#   ⚠ simulation_app 은 새 DB 역할이다. 03-roles.sh 는 빈 PGDATA 에서만 돌기 때문에
+#     이 개명도 ⑤ 의 `down -v` 를 반드시 거쳐야 반영된다. 업무 데이터가 있으면 하지 않는다.
 docker compose -f docker-compose.prod.yml config -q   # 통과해야 다음으로
 
 # ③ 새 이미지를 먼저 빌드한다 — 볼륨을 지우기 전에 해야 한다
@@ -460,7 +481,7 @@ bash infra/deploy.sh <이전sha>
 Jenkins 는 그래도 빨간불이다 — 배포 자체는 실패했기 때문이다.
 
 ```
-빌드 → up -d → Health 판정 (컨테이너 10개 + Edge 집계)
+빌드 → up -d → Health 판정 (컨테이너 11개 이상 + Gateway 집계)
     성공 → CURRENT_VERSION 기록, exit 0
     실패 → FAILED_VERSION 기록 → 이전 버전으로 기동 → Health 재확인 → exit 1
 ```
@@ -489,12 +510,16 @@ Jenkins 는 그래도 빨간불이다 — 배포 자체는 실패했기 때문�
 docker exec -i $(docker compose -f docker-compose.prod.yml ps -q kafka) \
   bash < infra/kafka/create-topics.sh
 
-# 확인
+# 확인 — 12개 (원본 6개 + DLT 6개)
 docker exec -i $(docker compose -f docker-compose.prod.yml ps -q kafka) \
-  /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+  /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list | wc -l
 ```
 
 멱등하다. 이미 있으면 건너뛴다.
+
+> **v53 에서 토픽 2개가 늘었다** (`FINANCIAL_SYNC_REQUESTED` · `AI_EXPLANATION_REQUESTED`).
+> `deploy.sh` 는 토픽을 만들지 않으므로, v53 을 처음 배포할 때는 **`up -d` 전에** 이 절을
+> 한 번 실행한다. 순서가 뒤바뀌면 Consumer 가 없는 토픽을 구독해 기동이 지연된다.
 
 ## 4-5. 확인
 
@@ -504,6 +529,40 @@ curl  http://j15a308.p.ssafy.io/api/v1/health # Edge 응답
 ```
 
 브라우저에서 열리면 4장 완료다. HTTPS 적용 후에는 `http://` 가 301 로 `https://` 로 넘어간다.
+
+## 4-6. Simulation Server B — 필요할 때만 켠다
+
+Server B 는 `simulation-service` 와 **같은 이미지**로, Spring 프로파일만 다르다 —
+A 는 `docker,prod,worker,api`, B 는 `docker,prod,worker`.
+API 를 끄고 워커만 돌려 `SIMULATION_JOB_REQUESTED` 파티션을 Server A 와 나눠 가진다.
+평소에 띄우지 않으므로 `scale` 프로파일로 분리해 뒀다 — `deploy.sh` 도 켜지 않는다.
+
+```bash
+cd /home/ubuntu/apseogage
+set -a && . ./.env && set +a
+
+# 켜기 (12번째 컨테이너, +512m)
+docker compose -f docker-compose.prod.yml --profile scale up -d simulation-b
+
+# 파티션이 실제로 나뉘었는지 — 같은 그룹에 CONSUMER-ID 가 2개여야 한다
+docker exec -i $(docker compose -f docker-compose.prod.yml ps -q kafka)   /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092   --group simulation-twin-live --describe
+
+# 끄기
+docker compose -f docker-compose.prod.yml --profile scale stop simulation-b
+docker compose -f docker-compose.prod.yml --profile scale rm -f simulation-b
+```
+
+지켜야 할 것:
+
+- **Nginx 에 등록하지 않는다.** B 는 API 가 없다. 호스트 포트도 열지 않는다
+- **Flyway 는 B 에서 꺼져 있다** (`SPRING_FLYWAY_ENABLED=false`). 양쪽에서 돌면 같은
+  마이그레이션을 동시에 잡는다. B 를 켤 때 A 가 이미 스키마를 올려둔 상태여야 한다
+- `deploy.sh` 의 컨테이너 개수 검사는 `-ge 11` 이라 B 를 켠 상태(12개)에서도 통과한다.
+  `-eq` 로 되돌리면 정상 배포가 300초 대기 후 롤백된다
+- 메모리는 5.4GB → 5.9GB. 16GB 서버에서는 문제없다
+
+Lag/CPU 를 보고 자동으로 켜는 판단 체계는 아직 없다. NFR-030 이 "고급 모니터링은
+Highest 완료 후" 로 규정하므로, 현재는 **사람이 위 명령으로 켠다.**
 
 ---
 

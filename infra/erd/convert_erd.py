@@ -27,17 +27,17 @@ from pathlib import Path
 # ─────────────────────────────────────────────────────────────
 
 SCHEMA_MAP: dict[str, str] = {
-    # core — Edge API
+    # core — Auth Service (v53: Edge API 에서 이관, NFR-011)
     "APP_USER": "core",
     "USER_IDENTITY": "core",
     "BUSINESS": "core",
     "BUSINESS_MEMBER": "core",
     # STORE — BUSINESS 와 같은 테넌시 모델이다.
     # business_id 는 권한 경계, store_id 는 분석 단위 (기획서 §77).
-    # Ownership 검증이 Edge 책임이므로 core 가 소유한다.
+    # Ownership 판정 근거 데이터를 Auth 가 소유하므로 core 가 소유한다.
     # 다른 스키마는 store_id 를 FK 없이 값으로만 들고 간다 (business_id 와 같은 패턴).
     "STORE": "core",
-    "AUDIT_LOG": "core",  # 결정: Edge 소유. Financial 은 Internal REST 로 기록
+    "AUDIT_LOG": "core",  # 결정: Auth 소유. Financial 은 Internal REST 로 기록
     # financial — Financial Service
     "FINANCIAL_ACCOUNT": "financial",
     "LOAN_ACCOUNT": "financial",
@@ -61,7 +61,7 @@ SCHEMA_MAP: dict[str, str] = {
     "FINANCIAL_TWIN_ASSUMPTION": "financial",
     "ANOMALY_DETECTION": "financial",
     "ANOMALY_DETECTION_POLICY": "financial",
-    # simulation — Scenario Service
+    # simulation — Simulation Service
     "SCENARIO": "simulation",
     "SCENARIO_VERSION": "simulation",
     "SCENARIO_ACTION": "simulation",
@@ -249,7 +249,7 @@ COMMENT ON COLUMN core.auth_identity.password_hash IS 'FR-AUTH-002 단방향 Has
 -- OUTBOX_EVENT — Financial 전용
 --
 -- 원본 ERD 는 producer_service 컬럼을 둔 공유 테이블이었다.
--- 그러면 Scenario 가 financial 스키마에 INSERT 해야 해서 Data Ownership 위반이고,
+-- 그러면 Simulation 이 financial 스키마에 INSERT 해야 해서 Data Ownership 위반이고,
 -- Transactional Outbox 는 업무 데이터 변경과 같은 트랜잭션에서 써야 하므로
 -- 스키마가 다르면 성립하지 않는다. 스키마별로 분리한다.
 -- ─────────────────────────────────────────────────────────
@@ -306,7 +306,7 @@ CREATE INDEX ix_simulation_outbox_pending
     WHERE status = 'PENDING';
 
 -- ─────────────────────────────────────────────────────────
--- PROCESSED_EVENT — Scenario Consumer 멱등성
+-- PROCESSED_EVENT — Simulation Consumer 멱등성
 --
 -- 기획서 §49: 단순 event_id UNIQUE 는 V1 에서 처리한 Event 를
 -- V2 로 Replay 할 수 없다. processor_version 을 키에 넣는다.

@@ -4,7 +4,7 @@
 
 CREATE SCHEMA IF NOT EXISTS core;          -- Auth Service
 CREATE SCHEMA IF NOT EXISTS financial;     -- Financial Service
-CREATE SCHEMA IF NOT EXISTS simulation;    -- Scenario Service
+CREATE SCHEMA IF NOT EXISTS simulation;    -- Simulation Service
 CREATE SCHEMA IF NOT EXISTS notification;  -- Notification Service
 
 -- Spring Batch 메타데이터 전용 스키마.
@@ -14,7 +14,7 @@ CREATE SCHEMA IF NOT EXISTS batch;
 
 COMMENT ON SCHEMA core         IS 'Auth Service — User · AuthIdentity · Business · 권한 · AuditLog';
 COMMENT ON SCHEMA financial    IS 'Financial Service — 거래 · 정산 · Twin · Outbox';
-COMMENT ON SCHEMA simulation   IS 'Scenario Service — Scenario · SimulationRun · Backtest';
+COMMENT ON SCHEMA simulation   IS 'Simulation Service — Scenario · SimulationRun · Backtest';
 COMMENT ON SCHEMA notification IS 'Notification Service — Alert · Preference';
 COMMENT ON SCHEMA batch        IS 'Spring Batch 메타데이터 (Financial 소유)';
 

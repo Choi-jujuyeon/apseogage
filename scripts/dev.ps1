@@ -8,7 +8,7 @@
       2. 인프라 컨테이너 4개 기동 (PostgreSQL · Redis · Kafka · MinIO)
       3. 전부 healthy 될 때까지 대기
       4. Kafka 토픽 생성 (멱등 — 볼륨을 지웠을 때만 실제로 만들어진다)
-      5. 백엔드 4개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
+      5. 백엔드 5개 · AI · 프론트를 백그라운드로 실행, 로그는 logs/ 로
       6. 헬스 확인
 
 .EXAMPLE
@@ -28,9 +28,9 @@ param(
     # 인프라만 띄운다. 앱은 IDE 에서 SPRING_PROFILES_ACTIVE=local 로 실행.
     [switch]$InfraOnly,
 
-    # 띄울 앱을 고른다. 백엔드 4개를 다 띄우면 JVM 메모리가 3GB 넘게 든다.
-    [ValidateSet('gateway-api', 'financial-service', 'simulation-service', 'notification-service', 'ai', 'web')]
-    [string[]]$Services = @('gateway-api', 'financial-service', 'simulation-service', 'notification-service', 'ai', 'web'),
+    # 띄울 앱을 고른다. 백엔드 5개를 다 띄우면 JVM 메모리가 4GB 넘게 든다.
+    [ValidateSet('gateway-api', 'auth-service', 'financial-service', 'simulation-service', 'notification-service', 'ai', 'web')]
+    [string[]]$Services = @('gateway-api', 'auth-service', 'financial-service', 'simulation-service', 'notification-service', 'ai', 'web'),
 
     # down 전용. 볼륨까지 삭제한다.
     [switch]$Clean
@@ -61,7 +61,8 @@ $AppProcessNames = @('java', 'node', 'npm', 'uv', 'uvicorn', 'python', 'pythonw'
 # Port 기본값은 docker-compose.local.yml · application-*.yml 과 같다.
 # .env 에서 EDGE_PORT 등을 바꿨으면 Get-AppPort 가 그 값을 쓴다.
 $Apps = @(
-    @{ Name = 'gateway-api';             Kind = 'gradle'; Port = 8080; PortVar = 'EDGE_PORT';         Health = '/actuator/health' }
+    @{ Name = 'gateway-api';          Kind = 'gradle'; Port = 8080; PortVar = 'EDGE_PORT';        Health = '/actuator/health' }
+    @{ Name = 'auth-service';         Kind = 'gradle'; Port = 8084; PortVar = 'AUTH_PORT';        Health = '/actuator/health' }
     @{ Name = 'financial-service';    Kind = 'gradle'; Port = 8081; PortVar = 'FINANCIAL_PORT';    Health = '/actuator/health' }
     @{ Name = 'simulation-service';     Kind = 'gradle'; Port = 8082; PortVar = 'SIMULATION_PORT';     Health = '/actuator/health' }
     @{ Name = 'notification-service'; Kind = 'gradle'; Port = 8083; PortVar = 'NOTIFICATION_PORT'; Health = '/actuator/health' }

@@ -19,7 +19,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p>ai-service 를 포함한다. AI 는 숫자를 계산하지 않지만(CLAUDE.md §7) 죽으면 설명 생성이
  * 실패하므로 배포 판정 대상이다.
  *
- * <p><b>고정 필드가 아니라 Map 이다.</b> v53 에서 대상이 4개(financial/scenario/notification/ai)
+ * <p><b>고정 필드가 아니라 Map 이다.</b> v53 에서 대상이 4개(financial/simulation/notification/ai)
  * 에서 6개 이상으로 늘었고 앞으로도 늘어난다. 필드로 두면 대상 추가마다 getter/setter 한 쌍과
  * {@code asMap()} 을 함께 고쳐야 하고, 빠뜨리면 조용히 검사에서 누락된다.
  * 이제 yml 만 고치면 된다.

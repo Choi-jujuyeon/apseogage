@@ -105,7 +105,7 @@ check_health() {
         healthy=$($COMPOSE ps --format '{{.Status}}' 2>/dev/null | grep -c '(healthy)')
 
         if [ "$healthy" -ge "$EXPECTED_CONTAINERS" ]; then
-            # 컨테이너는 다 떴다. Edge 가 하위 서비스를 실제로 부를 수 있는지 확인한다.
+            # 컨테이너는 다 떴다. Gateway 가 하위 서비스를 실제로 부를 수 있는지 확인한다.
             local body
             body=$($COMPOSE exec -T gateway-api \
                        curl -sf --max-time 10 http://localhost:8080/internal/health 2>/dev/null)

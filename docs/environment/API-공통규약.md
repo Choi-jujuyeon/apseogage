@@ -572,10 +572,10 @@ Rate limit 초과 시 `429 RATE_LIMITED` + `Retry-After` 헤더를 반환합니�
 | `BusinessException` | ✅ | `error/BusinessException.java` |
 | `GlobalExceptionHandler` | ✅ | `error/GlobalExceptionHandler.java` |
 | `RequestIdFilter` (`X-Request-Id`) | ✅ | `web/RequestIdFilter.java` |
-| `Idempotency-Key` | 🔶 Job 접수만 | `edge/job/` |
+| `Idempotency-Key` | 🔶 Job 접수만 | `gateway/job/` |
 | `ETag` / `If-Match` | ❌ | — |
 | Rate limit (`429`) | ❌ | — |
-| 공통 Enum 클래스 | 🔶 `JobStatus` 만 | `scenario/run/domain/` |
+| 공통 Enum 클래스 | 🔶 `JobStatus` 만 | `simulation/run/domain/` |
 
 **4개 서비스 전부에 같은 사본**이 있습니다. 서비스 간 공유 모듈을 만들지 않기 때문입니다
 (만들면 독립 배포라는 분리 이유가 컴파일 의존성으로 다시 붙습니다).

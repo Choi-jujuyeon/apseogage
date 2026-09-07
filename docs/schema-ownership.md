@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | core | **Auth Service** | 10 |
 | financial | Financial Service | 28 |
-| simulation | Scenario Service | 25 |
+| simulation | **Simulation Service** | 25 |
 | notification | Notification Service | 5 |
 
 > **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
@@ -19,6 +19,10 @@
 > - DB 계정은 스키마를 소유한 4개뿐이다: `auth_app` / `financial_app` / `simulation_app` /
 >   `notification_app` (`infra/postgres/init/03-roles.sh`). `edge_app` 은 폐지됐다.
 > - `core` 는 내부 FK 때문에 **쪼개지 않는다.**
+> - **`simulation` 은 배포 단위 2개가 공유한다** (Server A `api,worker` / Server B `worker`).
+>   `financial` 도 같다 (`api` / `batch`). 소유 *서비스* 는 여전히 하나이고,
+>   같은 모듈·같은 DB 계정을 프로파일로 나눈 것이다 — CLAUDE.md §6 의 스키마 공유 조건에 따라
+>   **Flyway 실행 주체는 각각 한쪽뿐**이다 (Financial=`api`, Simulation=Server A).
 > - 현재 적용된 마이그레이션(`backend/auth-service/src/main/resources/db/migration/`)은
 >   `app_user` · `auth_identity` · `user_identity` · `business` · `business_member` · `store` ·
 >   `audit_log` **7개**다. 위 표의 10개는 이 ERD 검토본의 목표치이며

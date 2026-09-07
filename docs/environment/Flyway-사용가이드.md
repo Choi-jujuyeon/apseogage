@@ -1,7 +1,7 @@
 # Flyway 사용 가이드
 
 > **DB 구조를 바꾸는 작업은 시작 전에 팀에 공유해주세요.**
-> 우리는 서비스가 4개라 마이그레이션 폴더도 4개입니다. 남의 서비스 폴더에 파일을 넣으면 안 됩니다.
+> 스키마를 소유한 서비스가 4개라 마이그레이션 폴더도 4개입니다. 남의 서비스 폴더에 파일을 넣으면 안 됩니다.
 
 ---
 
@@ -50,7 +50,8 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 
 전 프로젝트와 가장 크게 다른 부분입니다. **꼭 읽어주세요.**
 
-우리는 서비스가 4개고, **각 서비스가 자기 DB 스키마만 소유**합니다.
+**스키마를 소유한 서비스가 4개**고, 각 서비스는 자기 DB 스키마만 소유합니다.
+`gateway-api`(Gateway)는 DB 커넥션이 없어 마이그레이션 폴더도 없습니다.
 그래서 마이그레이션 폴더도 서비스마다 따로 있습니다.
 
 | 서비스 | 마이그레이션 폴더 | 소유 스키마 | 히스토리 테이블 |
@@ -59,6 +60,25 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 | financial-service | `backend/financial-service/src/main/resources/db/migration/` | `financial` | `financial.flyway_schema_history_financial` |
 | simulation-service | `backend/simulation-service/src/main/resources/db/migration/` | `simulation` | `simulation.flyway_schema_history_simulation` |
 | notification-service | `backend/notification-service/src/main/resources/db/migration/` | `notification` | `notification.flyway_schema_history_notification` |
+
+### 배포 단위 2개가 같은 폴더를 공유하는 경우 (v53)
+
+`financial-service` 와 `simulation-service` 는 **같은 모듈이 프로파일 2개로 두 컨테이너**가 됩니다.
+마이그레이션 폴더는 하나지만 **적용하는 쪽은 한쪽뿐**입니다.
+
+| 컨테이너 | 프로파일 | Flyway | 이유 |
+|---|---|---|---|
+| financial-service | `api` | **ON** | 여기가 적용한다 |
+| financial-batch | `batch` | OFF | 양쪽에서 돌면 같은 마이그레이션을 동시에 잡는다 |
+| simulation-service (Server A) | `api,worker` | **ON** | 여기가 적용한다 |
+| simulation-b (Server B) | `worker` | OFF | 같은 이유. `SPRING_FLYWAY_ENABLED=false` 로 못박았다 |
+
+**마이그레이션을 추가할 때 달라지는 것은 없습니다.** 폴더도, 파일명 규칙도 그대로입니다.
+다만 확인할 때는 **Flyway 가 켜진 쪽 로그**를 봅니다 — `financial-batch` 로그에는
+`Successfully applied` 가 영원히 안 나옵니다. 그게 정상입니다.
+
+로컬(`SPRING_PROFILES_ACTIVE=local`)에서 IDE 로 띄우면 프로파일이 `api` 쪽이므로
+평소처럼 Flyway 가 돕니다.
 
 ### 여기서 따라오는 규칙 3가지
 
