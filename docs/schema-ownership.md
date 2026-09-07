@@ -4,11 +4,11 @@
 > 이 문서가 3-B(DDL 변환)와 기능 폴더 README 의 기준이 된다.
 
 작성일: 2026-08-28
-기준 규칙: `CLAUDE.md` §6 · 가이드 §3-1 · 아키텍처 v41
+기준 규칙: `CLAUDE.md` §6 · 가이드 §3-1 · 아키텍처 v53 (`docs/아키텍쳐_v2.html`)
 
 | 스키마 | 소유 서비스 |
 |---|---|
-| `core` | Edge API |
+| `core` | **Auth Service** |
 | `financial` | Financial Service |
 | `simulation` | Scenario Service |
 | `notification` | Notification Service |
@@ -31,23 +31,34 @@ ERD 파일 맨 앞에 **BOM(`EF BB BF`)** 이 있어서 첫 테이블 `AI_STRUCT
 
 ---
 
-## core — Edge API (6개)
+## core — Auth Service (7개)
 
-사용자·인증·사업장·권한. Edge 가 유일한 외부 진입점이므로 인증 관련이 전부 여기 있다.
+사용자·인증·사업장·권한. **Auth Service 가 소유한다** (NFR-011,
+Spec `docs/specs/2026-09-07-auth-service-split.md`).
 
-| 테이블 | 근거 |
-|---|---|
-| `APP_USER` | Canonical Account (FR-AUTH-008) |
-| `LOCAL_CREDENTIAL` | 자체 이메일·비밀번호 (FR-AUTH-002). 단방향 Hash 저장 |
-| `SOCIAL_ACCOUNT` | Kakao / Toss (FR-AUTH-001) |
-| `USER_IDENTITY` | PortOne CI 보호값 (FR-AUTH-007, NFR-032). Raw CI 저장 금지 |
-| `BUSINESS` | 대표 사업장 (FR-AUTH-004, FR-AUTH-005) |
-| `BUSINESS_MEMBER` | 접근 권한 (NFR-007 businessId 격리) |
+`Gateway`(edge-api)는 스키마도 DB 계정도 갖지 않는다. Ownership **판정**은 Gateway 가 하지만
+판정 입력은 JWT claim 과 Auth 가 채운 Redis 권한 캐시이며, 캐시 miss 는 Auth Internal REST 로
+채운다 — **DB 로 fallback 하지 않는다.**
 
-> **네이밍 확인 필요** — 요구사항 §9 는 `AuthIdentity(provider: LOCAL/TOSS/KAKAO)` 하나로 정의한다.
-> ERD 는 `LOCAL_CREDENTIAL` 과 `SOCIAL_ACCOUNT` 로 나눴다.
-> 분리해도 동작하지만 `UNIQUE(provider, providerUserId)` 를 한 곳에서 보장하기 어렵다.
-> 3-B 에서 결정한다.
+`core` 는 내부 FK 6개(`fk_business_owner_user`, `fk_business_member_business`,
+`fk_business_member_user`, `fk_store_business`, `fk_audit_log_business`, `fk_audit_log_user`)
+때문에 **쪼개지 않는다.**
+
+실제 DDL 기준 (`backend/auth-service/src/main/resources/db/migration/V1__init_core.sql`):
+
+| 테이블 | 근거 | 담당 폴더 |
+|---|---|---|
+| `APP_USER` | Canonical Account (FR-AUTH-008) | `auth/` |
+| `AUTH_IDENTITY` | 로그인 수단 3종 통합 — `provider: LOCAL/TOSS/KAKAO`, `UNIQUE(provider, provider_user_id)` (FR-AUTH-001, FR-AUTH-002, FR-AUTH-008) | `auth/` |
+| `USER_IDENTITY` | PortOne CI 보호값 (FR-AUTH-007, NFR-032). Raw CI 저장 금지 | `auth/` |
+| `BUSINESS` | 대표 사업장 (FR-AUTH-004, FR-AUTH-005) | `business/` |
+| `BUSINESS_MEMBER` | 접근 권한 (NFR-007 businessId 격리). **`business/` 가 유일한 소유자다** | `business/` |
+| `STORE` | 매장. `business_id` 는 권한 경계, `store_id` 는 분석 단위 (기획서 §77) | `business/` |
+| `AUDIT_LOG` | 감사 이력. MEDIUM-1 결정 A 채택 — 아래 참조 | `auth/` |
+
+> **MEDIUM-2 해소됨.** ERD 의 `LOCAL_CREDENTIAL` + `SOCIAL_ACCOUNT` 분리안은 채택되지 않았다.
+> 실제 DDL 은 요구사항 §9 대로 **`AUTH_IDENTITY` 하나로 통합**했고
+> `UNIQUE(provider, provider_user_id)` 를 한 곳에서 보장한다.
 
 ---
 
@@ -102,7 +113,7 @@ ERD 파일 맨 앞에 **BOM(`EF BB BF`)** 이 있어서 첫 테이블 `AI_STRUCT
 
 | 테이블 | 근거 |
 |---|---|
-| `ANOMALY_DETECTION` | Deterministic Anomaly (아키텍처 v41 Financial ②) |
+| `ANOMALY_DETECTION` | Deterministic Anomaly (아키텍처 Financial ②) |
 | `ANOMALY_DETECTION_POLICY` | 임계값·쿨다운 (FR-ALERT-008 Stretch) |
 
 ### 이벤트 발행 (1)
@@ -156,11 +167,12 @@ ERD 파일 맨 앞에 **BOM(`EF BB BF`)** 이 있어서 첫 테이블 `AI_STRUCT
 
 ---
 
-## 미배정 (1개)
+## 미배정 — 없음
 
-| 테이블 | 상태 |
-|---|---|
-| `AUDIT_LOG` | **소유 미정** — MEDIUM-1 참조. 사용자 결정 대기 |
+`AUDIT_LOG` 는 **`core` (Auth Service) 소유로 확정**됐다. MEDIUM-1 결정 A 채택
+(Spec `docs/specs/2026-09-07-auth-service-split.md` 핵심 설계).
+`core` 안에 FK 2개(`fk_audit_log_business`, `fk_audit_log_user`)가 있어 다른 스키마로
+옮기면 참조 무결성이 애플리케이션 코드로 내려간다. 쓰기는 Auth Internal REST 로 통일한다.
 
 ---
 
@@ -228,18 +240,18 @@ AUDIT_LOG (audit_log_id, request_id, action, target_type, target_id,
 
 | 발생 위치 | 예 |
 |---|---|
-| Edge | 로그인 · 계정 연결 · 권한 변경 (FR-AUTH-009, FR-AUTH-011) |
+| Auth | 로그인 · 계정 연결 · 권한 변경 (FR-AUTH-009, FR-AUTH-011) |
 | Financial | 거래 분류 변경 · **제외 거래의 감사 이력** (FR-DATA-013, FR-NORM-010) |
 
 | 선택 | 장점 | 단점 |
 |---|---|---|
-| **A. `core` 에 한 벌** (추천) | 조회가 단순. 6주에 적합 | Financial 이 Edge 에 Internal REST 로 기록 요청해야 함 |
+| **A. `core` 에 한 벌** (추천) | 조회가 단순. 6주에 적합 | Financial 이 Auth 에 Internal REST 로 기록 요청해야 함 |
 | B. 스키마별로 각각 | 소유 규칙이 깔끔 | 감사 로그 조회가 4곳 조인 |
 
-**추천: A.** MVP 감사 요구가 무겁지 않고, 조회 단순함이 더 중요하다.
-Financial 은 `POST /internal/audit-logs` 로 기록한다.
-
-**사용자 결정 필요.**
+**결정: A** (2026-09-07 확정). MVP 감사 요구가 무겁지 않고, 조회 단순함이 더 중요하다.
+`core` 안에 FK 2개가 걸려 있어 옮기면 참조 무결성을 잃는다.
+Financial·Simulation 은 `POST /internal/audit-logs` 로 Auth 에 기록을 요청한다
+(엔드포인트 구현은 별도 Spec).
 
 ### 🟡 MEDIUM-2 · `LOCAL_CREDENTIAL` + `SOCIAL_ACCOUNT` 분리
 
@@ -317,7 +329,7 @@ ERD 의 테이블명에 스키마 접두어가 없다. 3-B 에서 이 문서 기
 
 | 테이블 | 스키마 | 근거 |
 |---|---|---|
-| `STORE` | **`core`** | `BUSINESS` 와 같은 테넌시 모델이다. Ownership 검증이 Edge 책임이므로 core 가 소유한다. 다른 스키마는 `store_id` 를 **FK 없이 값으로만** 들고 간다 (`business_id` 와 같은 패턴) |
+| `STORE` | **`core`** | `BUSINESS` 와 같은 테넌시 모델이다. Ownership 판정은 Gateway 가 하지만 데이터는 Auth 가 소유한다. 다른 스키마는 `store_id` 를 **FK 없이 값으로만** 들고 간다 (`business_id` 와 같은 패턴) |
 | `POS_LINK_SESSION` | **`financial`** | `data_source_id` 를 참조한다. `DATA_SOURCE` 와 같은 스키마여야 FK 를 걸 수 있다. 담당 기능 폴더는 `financial/transaction/` |
 
 ### 새로 추가한 제약

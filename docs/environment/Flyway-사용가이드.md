@@ -55,7 +55,7 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 
 | 서비스 | 마이그레이션 폴더 | 소유 스키마 | 히스토리 테이블 |
 |---|---|---|---|
-| edge-api | `backend/edge-api/src/main/resources/db/migration/` | `core` | `core.flyway_schema_history_core` |
+| auth-service | `backend/auth-service/src/main/resources/db/migration/` | `core` | `core.flyway_schema_history_core` |
 | financial-service | `backend/financial-service/src/main/resources/db/migration/` | `financial` | `financial.flyway_schema_history_financial` |
 | scenario-service | `backend/scenario-service/src/main/resources/db/migration/` | `simulation` | `simulation.flyway_schema_history_simulation` |
 | notification-service | `backend/notification-service/src/main/resources/db/migration/` | `notification` | `notification.flyway_schema_history_notification` |
@@ -65,7 +65,10 @@ DB 구조가 바뀌는 작업에서는 Entity 와 Migration SQL 을 **둘 다** 
 **1. 자기 서비스 폴더에만 넣습니다.**
 
 `financial` 테이블을 바꾸고 싶으면 `financial-service` 폴더에 씁니다.
-`edge-api` 폴더에 `financial` 스키마 SQL 을 넣으면 **`edge_app` 계정에 권한이 없어서 실패**합니다.
+`auth-service` 폴더에 `financial` 스키마 SQL 을 넣으면 **`auth_app` 계정에 권한이 없어서 실패**합니다.
+
+> `edge-api`(Gateway)는 **Flyway 를 갖지 않습니다.** 스키마를 소유하지 않으므로
+> `db/migration/` 폴더 자체가 없습니다. 여기에 마이그레이션을 넣으려 하지 마세요.
 
 ```
 ERROR: permission denied for schema financial
@@ -597,7 +600,7 @@ Migration 실패 뒤에는 Bean 생성 실패·서버 실행 실패가 줄줄이
 **`permission denied for schema xxx`** ⚠️ 우리 프로젝트에서만 나옴
 
 **남의 서비스 폴더에 SQL 을 넣었습니다.** 예를 들어 `edge-api` 폴더에 `financial` 스키마 SQL 을 넣으면
-`edge_app` 계정에 권한이 없어서 막힙니다. 올바른 서비스 폴더로 옮기세요.
+해당 계정에 권한이 없어서 막힙니다. 올바른 서비스 폴더로 옮기세요.
 
 **`relation already exists`**
 

@@ -54,10 +54,17 @@ STATE_DIR="/home/ubuntu/.apseogage"
 CURRENT_FILE="$STATE_DIR/CURRENT_VERSION"
 PREVIOUS_FILE="$STATE_DIR/PREVIOUS_VERSION"
 
-# Spring 4개의 start_period 가 60s 다. 그보다 넉넉해야 정상 배포를 실패로 오판하지 않는다.
+# Spring 5개의 start_period 가 60s 다. 그보다 넉넉해야 정상 배포를 실패로 오판하지 않는다.
+#
+# 기동이 직렬화돼 있다: postgres → auth-service → edge-api → nginx.
+# 계층마다 healthcheck interval(30s)만큼 밀리므로 최악 150~210s 다.
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
 HEALTH_INTERVAL=10
-EXPECTED_CONTAINERS=9
+EXPECTED_CONTAINERS=10
+
+# 이미지 이름 접두사. Registry 주소가 아니다 (OQ-008).
+# .env 의 REGISTRY 와 같은 값이어야 한다 — 접두사를 바꾸면 롤백 검사가 어긋난다.
+REGISTRY_PREFIX="${REGISTRY:-apseogage}"
 
 mkdir -p "$STATE_DIR"
 
@@ -74,14 +81,16 @@ log "이전 버전 : ${PREVIOUS:-(없음 — 첫 배포)}"
 # ── Health 판정 ─────────────────────────────────────────────
 #
 # 2단계로 본다. 컨테이너가 healthy 라고 서비스가 정상인 것은 아니다.
-#   1) 컨테이너 9개가 전부 healthy    — 인프라 포함 기동 확인
+#   1) 컨테이너 10개가 전부 healthy   — 인프라 포함 기동 확인
 #   2) Edge 집계 Health 가 UP         — 하위 서비스까지 실제 응답 확인 (가이드 §7-2)
 check_health() {
     local deadline=$(( SECONDS + HEALTH_TIMEOUT ))
 
     while [ $SECONDS -lt $deadline ]; do
         local healthy
-        healthy=$($COMPOSE ps --format '{{.Status}}' 2>/dev/null | grep -c healthy)
+        # '(healthy)' 로 정확히 센다. 'healthy' 로 세면 'Up 2 minutes (unhealthy)' 도
+        # 부분문자열 매치로 잡혀서, 절반이 unhealthy 인데 10/10 통과로 오판한다.
+        healthy=$($COMPOSE ps --format '{{.Status}}' 2>/dev/null | grep -c '(healthy)')
 
         if [ "$healthy" -eq "$EXPECTED_CONTAINERS" ]; then
             # 컨테이너는 다 떴다. Edge 가 하위 서비스를 실제로 부를 수 있는지 확인한다.
@@ -163,8 +172,44 @@ if [ -z "$PREVIOUS" ]; then
     exit 1
 fi
 
-if ! docker image inspect "apseogage/edge-api:$PREVIOUS" >/dev/null 2>&1; then
-    fail "이전 이미지 apseogage/edge-api:$PREVIOUS 가 없다. docker system prune -a 를 돌렸는가?"
+# 롤백 대상 이미지가 **전부** 있는지 확인한다.
+#
+# edge-api 하나만 보면 안 된다. compose 는 7개 이미지를 참조하고, 그중 하나라도
+# 없으면 up -d 가 "no such image" 로 실패한다. 그런데 depends_on 사슬 때문에
+# auth-service 가 없으면 edge-api 도 nginx 도 뜨지 못한다 → 80/443 이 함께 죽는다.
+#
+# 실제로 이런 상황이 생긴다: 새 서비스를 추가한 배포를 롤백할 때,
+# 이전 SHA 에는 그 서비스의 이미지가 존재하지 않는다.
+# 그때는 **시도해서 더 망가뜨리지 말고** 멈추고 사람을 부른다.
+#
+# 목록은 infra/build-images.sh 의 BUILDS 와 같아야 한다.
+ROLLBACK_IMAGES=(
+    edge-api
+    auth-service
+    financial-service
+    scenario-service
+    notification-service
+    ai-service
+    frontend
+)
+
+missing=()
+for name in "${ROLLBACK_IMAGES[@]}"; do
+    docker image inspect "$REGISTRY_PREFIX/$name:$PREVIOUS" >/dev/null 2>&1 || missing+=("$name")
+done
+
+if [ ${#missing[@]} -gt 0 ]; then
+    fail "이전 버전($PREVIOUS)의 이미지가 없다: ${missing[*]}"
+    fail "자동 롤백을 시도하지 않는다 — 시도하면 부분 기동으로 상태가 더 나빠진다."
+    fail ""
+    fail "수동 복구 (택1):"
+    fail "  A. 없는 이미지를 이전 SHA 로 빌드한 뒤 다시 롤백"
+    fail "       git stash && git checkout $PREVIOUS"
+    fail "       bash infra/build-images.sh $PREVIOUS"
+    fail "       git checkout - && git stash pop"
+    fail "       bash infra/deploy.sh $PREVIOUS"
+    fail "  B. 이전 compose 파일 사본이 있으면 그것으로 기동"
+    fail "  런북: docs/environment/EC2-배포-런북.md §3-4 · §7"
     exit 1
 fi
 

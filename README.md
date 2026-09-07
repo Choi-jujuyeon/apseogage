@@ -39,13 +39,18 @@ cp .env.example .env
 
 ```bash
 POSTGRES_PASSWORD=localdev
-EDGE_DB_PASSWORD=localdev_edge
+AUTH_DB_PASSWORD=localdev_auth
 FINANCIAL_DB_PASSWORD=localdev_financial
 SCENARIO_DB_PASSWORD=localdev_scenario
 NOTIFICATION_DB_PASSWORD=localdev_notification
 ```
 
-나머지(`JWT_SECRET`·`LLM_API_KEY` 등)는 Phase 4 에서 채운다.
+> DB 계정은 **스키마를 소유한 서비스** 4개만 갖는다. `edge-api`(Gateway)는 DB 커넥션이
+> 없어서 계정도 없다. `core` 는 `auth-service` 가 소유한다.
+
+나머지(`JWT_PRIVATE_KEY`·`JWT_PUBLIC_KEY`·`LLM_API_KEY` 등)는 **비워둬도 로컬은 뜬다.**
+Phase 4(로그인 구현)에서 채운다 — 생성 명령은 `.env.example` 의 인증 절에 있다.
+운영(`docker-compose.prod.yml`)에서는 필수다.
 
 > `.env` 는 커밋되지 않는다. `.env.example` 만 공유한다.
 > 값이 비어 있으면 `docker compose` 가 컨테이너를 띄우기 **전에** 거부한다 —
