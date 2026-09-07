@@ -223,6 +223,7 @@ backend/financial-service/src/main/java/com/ssafy/apseogage/financial/
 | [`docs/event-contract.md`](docs/event-contract.md) | Kafka 를 건드릴 때 |
 | [`docs/schema-ownership.md`](docs/schema-ownership.md) | 테이블이 어느 서비스 소유인지 |
 | [`docs/environment/CI-가이드.md`](docs/environment/CI-가이드.md) | **MR 에 CI 가 빨간 X 로 실패했을 때** |
+| [`docs/harness/README.md`](docs/harness/README.md) | 에이전트 하네스를 써보고 싶을 때. **선택 사항** — 안 써도 된다 |
 
 > 아키텍처 문서의 **`LocalFlow` 는 `앞서가게` 의 이전 명칭**이다. 같은 서비스다.
 
