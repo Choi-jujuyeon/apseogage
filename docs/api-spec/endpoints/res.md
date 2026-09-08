@@ -1,5 +1,9 @@
 # 결과·생명주기 API
 
+> 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
+
+2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
+
 > ID 접두사: `RES` · 등록 6건 · 기준 버전: v1.5
 
 시나리오 저장·활성·재평가·비교 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -12,6 +16,10 @@
 | `RES-04` | SAVED 시나리오 최신 재평가 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/reevaluate` | `REVIEW` | 박재명 팀장 |
 | `RES-05` | 시나리오 버전 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/versions` | `REVIEW` | 최태선 |
 | `RES-06` | 시나리오 비교 | `GET` | `/businesses/{businessId}/stores/{storeId}/scenarios/compare` | `REVIEW` | 최태선 |
+
+## v6 결과 확장
+
+RES-05의 각 버전에는 `operatingPolicy`를, RES-06의 각 비교 열에는 `operatingPolicy`와 `goalEvaluation`을 추가한다. 결과 상세는 SIM-02이며 RES-03은 상세 조회가 아닌 보관 처리다. [GoalEvaluation](../prototype-v6.md#3-goalevaluation)의 월별 targetBalance/shortfall·계획 매출·운영손익·목표 미달/현금 부족 상태를 같은 Result Snapshot에서 읽는다. `BASELINE`은 operatingPolicy=null이다. 기존 스칼라 reserveFloor만으로 월별 목표를 표현하지 않는다. 역사 결과의 단일 기준은 당시 정책 버전과 함께 유지한다.
 
 ## 상세 명세
 
@@ -579,7 +587,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/vers
 | createdAt | 생성 시각 | String | O | `2026-09-05T11:35:00+09:00` |
 | cardCount | 카드 수 | number | O | 3 |
 | lockedCardCount | 잠긴 카드 수 | number | O | 1 |
-| operatingProfile | 운영 유형. OperatingProfile | String(ENUM) | X | `STABLE` |
+| operatingPolicy | v6 OperatingPolicy Snapshot. 기본 예상은 null | object/null | O | 공통 계약 참조 |
 | baseTwinVersion | 기준 Twin 버전 | number | O | 18 |
 | resultId | 해당 버전의 결과 ID | String | X | `res_01JG8` |
 | snapshotId | Snapshot ID | String | X | `snp_01JJ7` |
@@ -593,14 +601,25 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/vers
       "createdAt": "2026-09-05T11:35:00+09:00",
       "cardCount": 3,
       "lockedCardCount": 1,
-      "operatingProfile": "SAFETY_FIRST",
+      "operatingPolicy": {
+        "profileType": "KEEP_RESERVE",
+        "reserveRatio": 0.3,
+        "basis": "BASELINE_REVENUE",
+        "targetMetric": "MONTH_END_CASH_BALANCE",
+        "policyVersion": "V6_20260908"
+      },
       "baseTwinVersion": 18,
       "resultId": "res_01JG8",
       "snapshotId": "snp_01JJ7",
       "isCurrent": true
     }
   ],
-  "page": { "number": 0, "size": 20, "totalElements": 7, "totalPages": 1 }
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 7,
+    "totalPages": 1
+  }
 }
 ```
 
@@ -728,6 +747,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
 | columns[].label | 표시명 | String | O | `기준 미래` |
 | columns[].resultId | 결과 ID. 기준 미래는 없음 | String | X | `res_01JG8` |
 | columns[].resultKind | 결과 종류. `FINAL` \| `REEVALUATED` | String(ENUM) | X | `FINAL` |
+| columns[].operatingPolicy | v6 OperatingPolicy Snapshot, BASELINE은 null | object/null | O | 공통 계약 참조 |
+| columns[].goalEvaluation | 해당 resultId의 목표 평가, BASELINE은 null | object/null | O | SIM-02와 동일 |
 | columns[].conditions | 적용 조건 목록 | Array | O | `["직원 1명 채용(10월, 잠금)"]` |
 | columns[].metrics.firstCashGapAt | Cash Gap 최초일 | String | X | `2027-02-25` |
 | columns[].metrics.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2027-01-18` |
@@ -736,7 +757,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
 | columns[].metrics.totalCost | 총 비용(원) | number | O | 18400000 |
 | columns[].metrics.scheduleDelayDays | 일정 지연(일) | number | O | 30 |
 | columns[].metrics.endingBalance | 기말 잔액(원) | number | O | 4120000 |
-| columns[].series | 기간별 잔액 추이 | Array | O | `[{}]` |
+| columns[].series | 월별 cashIn/cashOut/netCashFlow/endingBalance. 성과 그래프는 netCashFlow | Array | O | `[{}]` |
 | dataOrigin.actualUntil | 실제 데이터 구간 종료일 | String | O | `2026-09-04` |
 | dataOrigin.expectedUntil | 예정 데이터 구간 종료일 | String | O | `2026-10-04` |
 | dataOrigin.assumptionFrom | 가정 기반 구간 시작일 | String | O | `2026-10-05` |

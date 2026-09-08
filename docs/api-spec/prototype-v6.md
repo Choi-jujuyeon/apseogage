@@ -1,0 +1,126 @@
+# v6 카드·배치·결과 API 연결 규칙
+
+상태: **REVIEW** · 제품 기준: [v6 반영 기준](../PROTOTYPE_V6_ALIGNMENT.md) · 요청 접두사 `/api/v1`.
+
+이 문서는 새 엔드포인트를 중복 정의하지 않는다. 아래 공통 객체는 각 API 상세의 요청·응답에 그대로 포함한다. 동명의 필드를 다르게 해석하지 않는다. 기존 API 계약의 인증·권한·낙관적 락·멱등성 규칙은 유지한다.
+
+## 1. 5단계 호출 순서
+
+| 단계 | API | 계약 |
+| --- | --- | --- |
+| 초안/카드 선택 | SCN-02, CARD-01 → CARD-02·03 | 초안 생성 후 금액/단위 입력. 일정 미선택 카드는 INCOMPLETE 저장 가능. SCN-03으로 재접속 복원 |
+| 선택 카드 추천 | CARD-10 | 정성적인 나비효과 후보만 제공. 카드 값·기간 생성/저장 금지. AI 실패해도 직접 입력 가능 |
+| 기간 지정 | CARD-03·05·07 | 회차 시작 월·회차 길이·허용 월·잠금 저장. 비연속 월 보존 |
+| 유형/배치 | CARD-06 → 승인 CARD-07 | 두 유형별 추천은 같은 기준 Snapshot 사용. 승인 전 저장 금지. 승인 시 유형·비율·배치 원자적 반영 |
+| 나비효과 편집 | CARD-03 → CARD-09·08 | 모달의 %·비용 분모·기간·켜짐 저장. 요약은 입력값 설명, Preview는 Engine 계산 |
+| 결과/저장 | SIM-01 → JOB-01 → SIM-02·03 → RES-01·02 | 12개월 매출·비용·현금·목표별 결과. 결과 Snapshot과 활성화 정책 유지 |
+| 히스토리/대시보드 | SCN-01·03, RES-04·05·06, SIM-02, DASH-01 | 저장 당시 유형/비율/입력과 새 평가를 분리. 기본 예상의 유형은 null |
+
+## 2. OperatingPolicy
+
+CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 사용한다. 구형 `reservePolicy`/`operatingProfile` 필드는 v6 입력으로 조용히 혼용하지 않으며 아래 이행 규칙을 따른다.
+
+| 필드 | 타입 | 필수·규칙 |
+| --- | --- | --- |
+| profileType | enum | KEEP_RESERVE / MAX_REVENUE. 기존 STABLE/BALANCED/GROWTH는 역사 조회 전용 |
+| reserveRatio | number 또는 null | KEEP_RESERVE에서 0.10~0.70, MAX_REVENUE에서 null. UI 기본값 0.30은 사용자 확인 후 저장 |
+| basis | enum | BASELINE_REVENUE. 계획 적용 전 월별 예상 매출 기준 |
+| targetMetric | enum | MONTH_END_CASH_BALANCE. 순현금흐름/누적 저축 아님 |
+| policyVersion | string | V6_20260908. 결과 및 구형 입력 이행 식별 |
+
+사업장 희망 잔액은 STORE 설정 Snapshot에서 읽고 별도 사용자 Hard Constraint와 혼동하지 않는다. 클라이언트는 계산된 목표 금액을 수정 필드로 보내지 않는다.
+
+```json
+{
+  "profileType": "KEEP_RESERVE",
+  "reserveRatio": 0.30,
+  "basis": "BASELINE_REVENUE",
+  "targetMetric": "MONTH_END_CASH_BALANCE",
+  "policyVersion": "V6_20260908"
+}
+```
+
+```json
+{
+  "profileType": "MAX_REVENUE",
+  "reserveRatio": null,
+  "basis": "BASELINE_REVENUE",
+  "targetMetric": "MONTH_END_CASH_BALANCE",
+  "policyVersion": "V6_20260908"
+}
+```
+
+## 3. GoalEvaluation
+
+아래 필드는 CARD-06/08 Preview, SIM-02 최종 결과, RES-06 비교 열, DASH-01 적용 결과에서 제공한다. SCN-03의 evaluation은 해당 resultId를 참조한다. 결과가 없거나 운영 유형이 없는 BASELINE의 goalEvaluation은 null이며 0으로 위장하지 않는다. 기본 예상의 현금 위험은 기존 summary로 제공한다.
+
+| 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| operatingPolicy | object 또는 null | 위 객체의 저장 Snapshot. 기본 예상은 null |
+| goalEvaluation.monthly | array | 기준월 포함 12개. 일반 month별 결과와 키/순서 동일 |
+| monthly[].month | YYYY-MM | 예측 월 |
+| monthly[].baselineRevenue | int64 | 목표선 분모 |
+| monthly[].storeReserveWish | int64 | 해당 실행에서 확인한 사업장 희망 잔액 |
+| monthly[].targetBalance | int64 | max(storeReserveWish, baselineRevenue × ratio), MAX_REVENUE의 비율 항은 0 |
+| monthly[].endingBalance | int64 | 계획 월말 현금 잔액 |
+| monthly[].shortfall | int64 | max(0, targetBalance - endingBalance) |
+| goalEvaluation.shortfallMonthCount | integer | shortfall > 0인 월 수 |
+| goalEvaluation.totalShortfall | int64 | 월별 shortfall 합계. 실제 대출 필요액/최대 부족액과 다름 |
+| goalEvaluation.minimumGoalMargin | int64 | min(endingBalance - targetBalance). 최저 잔액에서 평균 목표를 빼지 않음 |
+| goalEvaluation.totalRevenue | int64 | 12개월 계획 매출 합계. 대출/자기자금 입금 제외 |
+| goalEvaluation.totalOperatingResult | int64 | 모델에 포함된 운영손익 합계. 회계 순이익 보장 아님 |
+| goalEvaluation.hardConstraintsSatisfied | boolean 또는 null | 모든 명시 Hard Constraint 평가 결과. 데이터 부족 시 null |
+| goalEvaluation.status | enum | MET / TARGET_SHORTFALL / INFEASIBLE / NOT_EVALUABLE |
+| goalEvaluation.riskResolution | enum | DAILY / MONTHLY / MIXED |
+| goalEvaluation.limitations | array<string> | 일별 자료가 없는 구간, 가정 한계 등 |
+
+12개월 밖 날짜를 임의 채우지 않는다. 일별 부족일/30일 진단은 기존 위험 해상도 계약을 따른다. `TARGET_SHORTFALL`은 목표 미달이지 Cash Gap/하드 제약 실패가 아니다.
+
+## 4. 일정·효과 저장과 재현
+
+- `runDurationMonths`: 카드 한 실행 회차의 길이(1~12). `executionMonths`는 회차 시작 월 집합이다. `allowedMonths`도 시작 월 범위다. 회차 전체가 유효 기간에 들어오는지 확인한다.
+- v6 표준 나비효과는 `periodAnchor=FIRST_EXECUTION`과 상대 시작/기간을 저장한다. 전체 회차별 복제 적용을 하지 않는다. 서버는 조회 시 `resolvedPeriod={startMonth,endMonth}`를 제공한다. 실제 월 문자열만 저장해 드래그 때 효과가 남겨지지 않게 한다.
+- CARD-02는 선택 단계에서 일정이 비어 있는 카드를 INCOMPLETE로 저장하고 missingFields를 반환할 수 있다. 유효하지 않은 숫자·단위는 400, 아직 안 정한 일정은 미완성 상태다. 다음 단계에서 CARD-03·07로 완료한다. 설정하지 않은 기간을 자동 1개월로 확정하지 않는다.
+- 카드 직접 금액은 `effects[effectRole=DIRECT].value`에만 둔다. 중복 `card.amount`를 추가하지 않는다. 프리셋의 `directInputSchema`가 요구한 단위/효과를 사용한다.
+- 나비효과는 [CardEffect](card-effect.md)의 `rateBasis`, `scope`, `enabled`, `confirmedByUser`, `periodAnchor`를 응답에서도 빠짐없이 복원한다.
+- 비용 비율을 적용할 대상 구성은 서버가 Twin Snapshot에서 해결한다. 응답 `resolvedBasis={metric,twinVersion,componentIds,monthly:[{month,amount}]}`는 읽기 전용이다. 기준을 못 구하면 NOT_EVALUABLE와 누락 항목을 반환한다.
+- 자동 비용 연동과 수동 나비효과가 같은 항목을 설명하면 `422 OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION`으로 충돌 effectId와 componentId를 반환한다. 단순 이름 유사성이 아니라 대상·기간·계산 driver로 검사한다.
+- 원가 구조가 없으면 매출 증가를 자동 판매량 증가로 가정하지 않는다. `changeCause=USER_ESTIMATE`는 사용자가 확인한 집계 가정만 사용하고 자동 원가 연결을 추정하지 않는다. 필요한 비용 정보가 누락되면 INCOMPLETE로 반환하며, 비용을 0으로 계산하거나 안전한 추천으로 표시하지 않는다. 명시적으로 0을 확인한 경우와 미입력은 구분한다. 판매량/가격 원인이 확인된 경우 기존 공헌이익 정책을 적용한다.
+
+## 5. 오류·동시성·이행
+
+| HTTP | code | 조건·FE 처리 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 음수 금액, 비율/단위/분모 조합 오류, 기간 종료가 시작보다 빠름. errors/details에서 필드 위치 표시 |
+| 409 | VERSION_CONFLICT | 입력 변경 후 예전 후보/요약 승인. 최신 Snapshot을 확인하고 재계산 |
+| 422 | INCOMPLETE_CARD_EXISTS | 켜진 효과의 비율/기간/기준 자료 또는 직접 금액 미확정. 해당 입력으로 이동 |
+| 422 | INVALID_EXECUTION_MONTHS | 회차 겹침·기간 초과·중복 시작 월. 원본 입력 보존 |
+| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 같은 분모·기간 효과 중복. 상세 설명 후 수정/비활성화/명시 합산 확인 |
+| 422 | LEGACY_CARD_RECONFIRMATION_REQUIRED | 구형 분모/유형/기간을 현재 정책으로 복원할 수 없음. 사용자 재확인, 무단 변환 금지 |
+| 422 | NO_VALID_PLACEMENT | 하드 제약을 충족하는 후보 없음. 목표 미달만으로 이 오류를 반환하지 않음 |
+
+CARD-06 후보 응답은 `source={scenarioVersion,twinVersion,engineVersion,policyVersion}`을 포함한다. CARD-07 승인 요청은 이 source와 정책/moves를 함께 전달하고 하나라도 현재 버전과 다르면 409다. CARD-03에서 금액/효과를 고친 후 이전 결과를 최종 저장하지 않는다. 재시도/If-Match/타 사업장 404 규칙은 [공통 규약](common.md)을 유지한다.
+
+## 6. 최소 계약 테스트
+
+1. 매출 10,000,000원·대상 운영비 6,000,000원에서 비용 +10%는 600,000원. 직접 광고비 1,000,000원은 분모에 포함하지 않는다.
+2. 비용 6,000,000/8,000,000원인 두 달의 +10%는 600,000/800,000원이며 전월 결과에 재적용하지 않는다.
+3. 금액을 안 정한 카드는 INCOMPLETE, 0원은 허용하는 Schema에서만 확정값. 미선택 나비효과는 실행 가능, 켠 미완성 효과는 422.
+4. 시작 10월·1월, 회차 2개월의 월 반복비는 10·11·1·2월만 적용. 일회 장비비는 각 시작 월만 적용.
+5. FIRST_EXECUTION 나비효과 1개월 뒤·3개월은 11~1월 한 번. 카드 묶음을 1개월 이동하면 12~2월 한 번.
+6. 월 순현금 -2,000,000원, 기초 현금 5,000,000원이면 월말 3,000,000원. 순현금 음수라는 이유로 자금 부족 판정 금지.
+7. 모든 후보가 희망 목표에 미달해도 하드 제약 유효 후보는 TARGET_SHORTFALL 추천 가능. 현금 음수 후보는 제외.
+8. 유형 변경은 같은 배치/입력의 매출·비용을 바꾸지 않음. MAX_REVENUE 순위는 잔액 합계가 아닌 계획 매출 합계 사용.
+9. SCN-03 복원 → CARD-03 수정 → SIM-02 결과 → SCN-03/RES-06/DASH-01에서 금액·비율·분모·기간·유형이 일치.
+
+이는 작성된 인수 기준이며 런타임 테스트 통과 보고가 아니다.
+
+## 7. 최종 오프라인 UI 추가 계약
+
+2026-09-08 [최종 프로토타입 반영 기준](../PROTOTYPE_FINAL_ALIGNMENT.md)을 적용한다. `policyVersion=V6_20260908`과 기존 API ID는 유지하며 오프라인 파일명 변경만으로 새 계산 버전을 만들지 않는다.
+
+- 인라인 금액 편집은 CARD-02/03의 DIRECT 효과 value를 사용한다. UI의 만원은 정확히 정수 원으로 환산하고 방향은 별도 필드로 보낸다. `1.5만원=15000원`, 빈 값은 null/미완성이지 0이 아니다. 잘못된 문자열에서 숫자만 추출해 금액을 바꾸지 않는다.
+- 수정 응답 ETag/scenarioVersion을 보관하고 해당 입력 버전에 대한 CARD-08만 표시한다. 편집 직후 STALE, 요청 중 계산 중, 실패 시 재시도를 표시하며 과거 요청의 늦은 응답을 버린다.
+- 배치 화면 상단은 CARD-08 `monthly[].endingBalance` 막대다. 목표선은 같은 월의 `goalEvaluation.monthly[].targetBalance`이며 순현금흐름(`netCashFlow`)과 별개다. 월말값에서 월중 최저일을 산출하지 않는다.
+- undo/redo·배치 메모는 현재 편집 세션의 배치/잠금과 기준 입력 버전을 대상으로 한다. 메모 삭제는 서버 결과 삭제/보관이 아니다. 최종 결과 저장·활성화는 성공한 SIM 결과로만 RES-01/02를 호출한다. RES-03은 보관 API이므로 메모 삭제 버튼에서 사용하지 않는다.
+- 화면의 자동 재계산은 Preview 갱신이며 비동기 최종 SIM-01 Job의 완료·저장과 구분한다. 화면 밖 영속 초안 복원은 기존 SCN-03을 사용한다. 로컬 메모를 위한 새 서버 엔드포인트는 추가하지 않는다.

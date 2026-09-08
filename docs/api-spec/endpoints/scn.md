@@ -1,5 +1,9 @@
 # 시나리오 API
 
+> 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
+
+2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
+
 > ID 접두사: `SCN` · 등록 6건 · 기준 버전: v1.5
 
 초안·히스토리·상세·복제 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -245,7 +249,9 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 | name/status | 이름과 상태 | string/enum |
 | scenarioVersion | 현재 버전 | integer |
 | twinVersion | 입력 기준 Twin 버전 | integer |
-| operatingProfile | 유형·최소 유지 잔액·근거 | object |
+| operatingPolicy | v6 OperatingPolicy Snapshot | object |
+| cards[].runDurationMonths | 실행 회차 길이 | integer |
+| cards[].effects[].rateBasis/periodAnchor/enabled | 분모·기간 기준·켜짐 상태를 공통 효과 계약으로 완전 복원 | object |
 | cards | 카드 목록 | array |
 | cards[].effects | 복수 효과 | array |
 | cards[].scheduleMode | 실행 방식 | enum |
@@ -260,9 +266,12 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
   "status": "SAVED",
   "scenarioVersion": 5,
   "twinVersion": 14,
-  "operatingProfile": {
-    "type": "BALANCED",
-    "reserveFloor": 5000000
+  "operatingPolicy": {
+    "profileType": "KEEP_RESERVE",
+    "reserveRatio": 0.3,
+    "basis": "BASELINE_REVENUE",
+    "targetMetric": "MONTH_END_CASH_BALANCE",
+    "policyVersion": "V6_20260908"
   },
   "cards": [
     {
@@ -271,8 +280,60 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
       "locked": false,
       "effects": [
         {
-          "effectType": "RECURRING_EXPENSE",
-          "value": 700000
+          "effectRole": "DIRECT",
+          "effectType": "ONE_TIME_EXPENSE",
+          "enabled": true,
+          "inputMode": "DIRECT",
+          "value": 1000000,
+          "valueUnit": "KRW",
+          "direction": "INCREASE",
+          "valueOperation": "DELTA",
+          "rateBasis": null,
+          "scope": {
+            "type": "STORE",
+            "referenceKey": null
+          },
+          "changeCause": "COST_CHANGE",
+          "costLink": {
+            "driver": "FIXED"
+          },
+          "periodAnchor": "EACH_EXECUTION",
+          "startOffsetMonths": 0,
+          "durationMonths": 1,
+          "recurrence": "NONE",
+          "paymentTerms": {
+            "mode": "LUMP_SUM",
+            "installmentMonths": 1,
+            "upfrontRate": 0
+          },
+          "source": "USER_INPUT",
+          "confirmedByUser": true,
+          "effectId": "effect_01"
+        },
+        {
+          "effectRole": "BUTTERFLY",
+          "effectType": "EXPENSE_RATE_CHANGE",
+          "enabled": true,
+          "inputMode": "DIRECT",
+          "value": 0.1,
+          "valueUnit": "RATE",
+          "direction": "INCREASE",
+          "valueOperation": "DELTA",
+          "rateBasis": "BASELINE_OPERATING_EXPENSE",
+          "scope": {
+            "type": "STORE",
+            "referenceKey": null
+          },
+          "changeCause": "COST_CHANGE",
+          "costLink": null,
+          "periodAnchor": "FIRST_EXECUTION",
+          "startOffsetMonths": 0,
+          "durationMonths": 3,
+          "recurrence": "NONE",
+          "paymentTerms": null,
+          "source": "USER_INPUT",
+          "confirmedByUser": true,
+          "effectId": "effect_02"
         }
       ],
       "scheduleMode": "USER_SELECTED",
@@ -280,7 +341,8 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
         "2026-10",
         "2026-12"
       ],
-      "allowedMonths": []
+      "allowedMonths": [],
+      "runDurationMonths": 1
     }
   ],
   "evaluation": {
@@ -302,7 +364,7 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 ### 4. 프런트 처리
 
 - 편집 진입 전 scenarioVersion과 ETag을 보관한다.
-- 카드 클릭 시 복수 효과와 실행 월을 동일 모달에 표시한다.
+- 카드 클릭 시 나비효과 모달을 열어 저장된 비율·분모·기간·켜짐을 복원한다. 직접 금액·회차 길이는 선택/기간 단계에서도 같은 값을 사용한다.
 
 ### 5. 백엔드·데이터 구현 메모
 

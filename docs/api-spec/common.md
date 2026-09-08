@@ -11,7 +11,7 @@
 | Base URL (로컬) | `http://localhost:8080/api/v1` |
 | 요청 형식 | `application/json;charset=UTF-8` · 파일 업로드만 `multipart/form-data` |
 | 응답 형식 | 리소스 객체 직접 반환 · 성공/실패는 HTTP status로 판단 |
-| 엔드포인트 수 | 등록 121개 · 구현 검토 110개 · DEPRECATED 11개 |
+| 엔드포인트 수 | 등록 122개 · 구현 검토 111개 · DEPRECATED 11개 |
 
 **진입점** — 클라이언트는 Nginx → Edge API만 호출합니다. Financial · Scenario · AI · Notification 서비스는 Private 영역이라 직접 호출할 수 없습니다.
 

@@ -29,7 +29,7 @@
 | [FE-004](../요구사항%20정의서.md#work-fe-004) | 카드·배달 파일 업로드와 오류 결과 화면 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
 | [FE-005](../요구사항%20정의서.md#work-fe-005) | 예정 현금흐름·제외 거래 관리 화면 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-DATA-019, FR-DATA-020 |
-| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | FE 담당자 | High | FR-DATA-025 |
+| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | 박재명 | High | FR-DATA-025 |
 | [INF-001](../요구사항%20정의서.md#work-inf-001) | 외부 금융·POS·정산 연동 범위 및 접근성 검증 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023 |
 | [INF-003](../요구사항%20정의서.md#work-inf-003) | 12개월 골든·Seed 데이터셋과 9→3 백테스트 구성 | 최태선 | Highest | FR-DATA-021, FR-DATA-022 |
 | [QA-002](../요구사항%20정의서.md#work-qa-002) | Sprint 1 인증·복수 사업장/계좌·Import·분류 통합 검증 | 박재명 | High | FR-DATA-019, FR-DATA-020 |

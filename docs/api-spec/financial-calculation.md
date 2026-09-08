@@ -1,8 +1,8 @@
 # 기본 예상·공헌이익·나비효과 API 보완 계약
 
-상태: **REVIEW** · 정리일: 2026-09-07
+상태: **REVIEW** · 정리일: 2026-09-08
 
-계산 의미의 기준은 [상세 정책](../FINANCIAL_SIMULATION_POLICY.md)과 연결된 FR·BR이다. 아래 필드명·Enum·이행 방식은 FE·BE·AI 검토안이며 `READY` 계약이나 구현 완료를 의미하지 않는다. 새 endpoint/ID를 추가하지 않으며 등록 121건의 개수는 유지한다.
+계산 의미의 기준은 [상세 정책](../FINANCIAL_SIMULATION_POLICY.md)과 연결된 FR·BR이다. 아래 필드명·Enum·이행 방식은 FE·BE·AI 검토안이며 `READY` 계약이나 구현 완료를 의미하지 않는다. v6에서 CARD-10 정성 추천을 추가하여 등록 122건·활성 검토 111건이다. 직접 금액·분모·기간·두 운영 유형은 [v6 계약](prototype-v6.md)을 함께 적용한다.
 
 ## 1. 적용 범위와 호환성
 
@@ -15,7 +15,7 @@
 | BT-01~02 | 예측 거리별 검증 범위, MAE/WAPE, 단순 기준 방법 비교 |
 | RES 및 DASH | 동일 Result 참조, 월중 최저와 월말 최저 구분, 새 수치 재계산 금지 |
 
-기존 endpoint의 단순 `effectType + value` 예시는 새 원가 연동 계약을 충족하는 완전한 예시가 아니다. 아래 검토안과 기존 JSON을 임의로 섞어 구현하지 않는다. 기존 카드의 의미를 복원할 수 없다면 `INCOMPLETE`와 부족 필드를 표시하는 방향으로 이행한다. 숫자 0이나 추정 원가를 넣어 `READY`로 승격하지 않는다.
+CARD-02·03·09와 SCN-03의 효과 예시는 v6 공통 필드를 반영했다. 남은 세부 원가 구성·Adapter 합의와 DTO 검토는 별도로 수행하며 구형 단순 effectType+value 형식을 새 요청에 섞지 않는다. 기존 카드의 의미를 복원할 수 없다면 `INCOMPLETE`와 부족 필드를 표시하는 방향으로 이행한다. 숫자 0이나 추정 원가를 넣어 `READY`로 승격하지 않는다.
 
 관련 API가 `READY`로 전환되기 전에 기존 예시·DTO·저장 매핑·소비자와 이 문서의 필드/검증/오류를 함께 확정해야 한다. DB Enum과 API Enum이 같다고 가정하지 않는다.
 
@@ -26,7 +26,9 @@
 | 추가 필드안 | 형식 | 의미·검증 |
 | --- | --- | --- |
 | effectRole | DIRECT / BUTTERFLY | 카드 자체 변화와 선택한 파급 가정 구분 |
-| changeCause | SALES_VOLUME / SELLING_PRICE / COST_CHANGE | 판매량, 판매가격, 비용 변화. 매출 증가의 원인 미확정 시 실행 불가 |
+| rateBasis | BASELINE_REVENUE / BASELINE_OPERATING_EXPENSE / BASELINE_COST_ITEM 또는 null | 나비효과 매출/운영비/선택 비용의 분모. 지출을 매출 기준으로 계산 금지 |
+| periodAnchor/enabled/direction | 공통 효과 계약 | 첫 실행/회차별 적용, 켜짐, 대상 증감 방향 |
+| changeCause | SALES_VOLUME / SELLING_PRICE / COST_CHANGE / USER_ESTIMATE | 판매량/가격/비용 또는 사용자 확인 집계 가정. 원가 연동에 필요한 정보가 없으면 임의 추론하지 않고 누락 안내 |
 | scope.type | STORE / MENU / CHANNEL / COST_ITEM | 계산이 적용되는 범위. 서버가 실제 지원 가능한 범위만 허용 |
 | scope.referenceKey | string 또는 null | 품목·채널·원가 항목 식별자. STORE 외에는 필수. 사업장 소유/가용성 확인 |
 | valueUnit | KRW / RATE / RATE_POINT | 원 정수 / 상대 비율 / 비율 차이. RATE·RATE_POINT의 0.05는 5%·5%p |
@@ -50,7 +52,7 @@
 | 기존 원두 비용 100→200만 원 | COST_CHANGE, 새 총값 REPLACE. 기존 비용 위에 200만 원을 더하지 않음 |
 | 수수료율 2%→3% | RATE_POINT=0.01, DELTA 또는 RATE=0.03, REPLACE. 기존 2%에 상대 +1%와 다름 |
 
-새 총값 대체에 필요한 기존 항목과 기준 단위가 없으면 임의 대체하지 않는다. 비율은 소수로 전송하고 화면에서 % 또는 %p로 표시한다. RATE=-1은 100% 감소이며 감소 후 음수는 금지한다. 원가율 전체가 아닌 특정 비용 비중 변경은 적용 대상을 명시해야 한다.
+새 총값 대체에 필요한 기존 항목과 기준 단위가 없으면 임의 대체하지 않는다. 비율은 소수로 전송하고 화면에서 % 또는 %p로 표시한다. v6는 양수 크기와 direction=DECREASE로 감소를 표현한다. 음수 value와 direction을 중복 사용하지 않는다. 원가율 전체가 아닌 특정 비용 비중 변경은 적용 대상을 명시해야 한다.
 
 ### 2.2 저장·편집·실행 검증
 
@@ -60,7 +62,9 @@
 - 서버는 사용자 입력 원가 항목·기준월이 실제 기준 Snapshot과 같은 사업장인지 확인한다.
 - 실행 월 이동 시 상대 시작/지속 기간을 다시 해석한다. 비연속 실행 월은 유지하되 같은 기간에 겹치는 효과를 무조건 더하지 않는다.
 - 상태 변경형 원가 대체와 반복 지출을 구분한다. 겹침·종료 복원·RANGE 평가 정책이 미정인 입력을 `READY`로 저장하지 않는다.
-- 미완성 상태 허용 여부는 저장/실행을 구분한다. 형식·단위 오류는 기존 400 `VALIDATION_ERROR`, 활성 미완성 효과가 있는 실행은 기존 422 `INCOMPLETE_CARD_EXISTS`를 사용하고 `details`에 카드/효과/필드를 식별한다. 겹침 충돌 전용 오류 코드는 아직 확정하지 않는다.
+- 미완성 상태 허용 여부는 저장/실행을 구분한다. 형식·단위 오류는 기존 400 `VALIDATION_ERROR`, 활성 미완성 효과가 있는 실행은 기존 422 `INCOMPLETE_CARD_EXISTS`를 사용하고 `details`에 카드/효과/필드를 식별한다. v6 겹침 검증은 422 OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION, 구형 입력 재확인은 422 LEGACY_CARD_RECONFIRMATION_REQUIRED로 문서화했다.
+
+v6 지출 증가율은 운영비 금액 변화다. 매출 대비 수수료율/원가율 변경과 별개이며 수량/매출 자동 비용 연동분과 중복되지 않는 추가 변화로 확인받는다. 기간/분모는 [CardEffect](card-effect.md)를 따른다.
 
 ## 3. 기본 예상 입력과 추적 필드
 
@@ -129,13 +133,13 @@ TWIN-05 및 SIM-02의 기본/계획 월별 결과는 다음 의미를 공유한�
 - 기간 전체 최저값·최초일을 필수로 요구하는 기존 응답과 새 월별 전용 경로의 null/필수성 이행은 **REVIEW 차단 항목**이다. 구현자가 월말일을 가짜 발생일로 채우지 않는다.
 - SIM-03의 30일 상세는 유지하며 12개월 전체의 일별 상세가 있는 것처럼 표시하지 않는다. DASH와 RES는 동일 결과의 원래 지표를 사용한다.
 
-## 6. 나비효과 정성 추천 — 전달 경로 미정
+## 6. 나비효과 정성 추천 — CARD-10
 
-FR-SCN-029·FR-AI-004의 추천은 기존 CARD-09의 입력 후 요약과 구분한다. 새 URL·API ID는 아직 부여하지 않는다.
+FR-SCN-029·FR-AI-004의 추천은 [CARD-10](endpoints/card.md#card-10-카드-나비효과-정성-추천)으로 제공한다. 기존 CARD-09는 입력 후 요약이며 서로 다른 목적이다. 자세한 경로·요청·출처·오류·권한은 CARD-10 정본을 따른다.
 
-추천 데이터 검토안은 `title`, `reason`, `direction`, `suggestedChangeCause`, `suggestedScope`, `source`, `evidenceRefs`, `limitations`다. 증감 수치·기간·확률의 무근거 기본값은 없다. 다른 사업장 데이터나 미허용 외부 출처를 사용하지 않는다.
+추천은 title·reason·direction·rateBasis·sourceRefs·limitations를 반환하며 증감 수치·기간·확률을 임의로 채우지 않는다. 후보가 충분하면 2~3개, 부족하면 더 적게 또는 없음으로 반환한다. 선택은 사용자 상태이고 조회 자체가 ScenarioVersion을 변경하지 않는다. 외부 문맥은 기본 비활성으로 사용자 허용과 제공 가능한 출처만 사용한다. 장애 시 직접 입력을 유지한다.
 
-후보가 충분하면 2~3개, 부족하면 더 적게 또는 없음으로 반환한다. 선택 여부는 사용자 상태이고 추천 자체가 ScenarioVersion을 변경하지 않는다. 서버 장애·근거 부족 상태와 비선택 상태를 구분하며 직접 입력 경로를 유지한다. endpoint·요청 기준 Snapshot·오류·제한·추천 참조 수명은 담당자 합의가 필요하다.
+
 
 ## 7. 백테스트 응답 보완
 
@@ -149,6 +153,6 @@ WAPE는 `sum(abs(actual-predicted))/sum(abs(actual))`다. 실제값 합계가 �
 - [ ] 반복/지속·겹침·RANGE의 평가 정책과 미완성 저장/실행 오류를 합의했다.
 - [ ] TWIN 가정과 CARD 편집 응답의 왕복 복원 및 기존 카드 이행 정책을 확인했다.
 - [ ] 신규 원가/예측/위험 필드를 endpoint JSON·DTO·저장 매핑까지 일치시켰다.
-- [ ] 정성 추천 전달 경로를 확정하되 CARD-09 요약과 폐기된 AI-01~05를 혼동하지 않는다.
+- [ ] CARD-10 정성 추천의 요청/출처/장애 계약을 검토하고 CARD-09 요약 및 폐기된 AI-01~05와 구분했다.
 - [ ] [상세 정책의 골든 사례](../FINANCIAL_SIMULATION_POLICY.md#9-인수골든-테스트-기준)를 실제 구현 테스트로 추가했다.
 - [ ] FE·Financial·Scenario/Engine·AI·QA가 상태를 합의했다. 문서 검사 통과를 READY 승인으로 대체하지 않는다.

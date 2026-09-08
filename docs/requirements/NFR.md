@@ -21,10 +21,10 @@
 | [BE-046](../요구사항%20정의서.md#work-be-046) | PortOne CI 본인인증·AuthIdentity 계정 연결 API 구현 | 최주연 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 | [FE-002](../요구사항%20정의서.md#work-fe-002) | 반응형 앱 셸·사업장 선택·맥락형 이동 구조 구현 | 최주연 | High | NFR-033 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | NFR-035 |
-| [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | FE 담당자 | Highest | NFR-035 |
+| [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | 박재명 | Highest | NFR-035 |
 | [FE-018](../요구사항%20정의서.md#work-fe-018) | 반응형·접근성·맥락형 이동·로딩/빈/오류 UX 마감 | 박재명 | High | NFR-033 |
 | [FE-024](../요구사항%20정의서.md#work-fe-024) | AI에게 물어보기·출처·근거·한계 화면 구현 | 고대영 | High | NFR-034 |
-| [INF-002](../요구사항%20정의서.md#work-inf-002) | 개발·시연 환경, DB·파일 저장소·시크릿 구성 | 박재명 | Highest | NFR-008, NFR-020, NFR-027, NFR-028, NFR-029, NFR-032 |
+| [INF-002](../요구사항%20정의서.md#work-inf-002) | 개발·시연 환경, DB·파일 저장소·시크릿 구성 | 최태선 | Highest | NFR-008, NFR-020, NFR-027, NFR-028, NFR-029, NFR-032 |
 | [INF-005](../요구사항%20정의서.md#work-inf-005) | 조회·Simulation·Import 성능·부하 검증 | 박재명 | Medium | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 | [INF-006](../요구사항%20정의서.md#work-inf-006) | 외부 실패 격리·재시도·관측성·복구 운영 구성 | 박재명 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 | [INF-007](../요구사항%20정의서.md#work-inf-007) | 모듈 경계·배포·백업·운영 문서 최종화 | 박재명 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
