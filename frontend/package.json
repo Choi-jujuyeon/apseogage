@@ -12,8 +12,8 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "test:watch": "vitest",
-    "api:types": "openapi-typescript http://localhost:8080/v3/api-docs -o src/api/schema.d.ts",
-    "api:types:file": "openapi-typescript ../backend/gateway-api/build/openapi.json -o src/api/schema.d.ts"
+    "api:types": "openapi-typescript http://localhost:8080/v3/api-docs -o src/shared/api/schema.d.ts",
+    "api:types:file": "openapi-typescript ../backend/gateway-api/build/openapi.json -o src/shared/api/schema.d.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -34,7 +34,6 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.6",
@@ -47,7 +46,6 @@
     "openapi-typescript": "^7.13.0",
     "oxlint": "^1.79.0",
     "prettier": "^3.9.6",
-    "tailwindcss": "^4.3.3",
     "typescript": "~5.9",
     "vite": "^8.2.2",
     "vitest": "^4.1.11"
