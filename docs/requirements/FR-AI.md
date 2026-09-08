@@ -27,7 +27,7 @@
 | [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-AI-007 |
 | [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | [FE-011](../요구사항%20정의서.md#work-fe-011) | 직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현 | 박상은 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
-| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | FE 담당자 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | 박재명 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [FE-024](../요구사항%20정의서.md#work-fe-024) | AI에게 물어보기·출처·근거·한계 화면 구현 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | [INF-001](../요구사항%20정의서.md#work-inf-001) | 외부 금융·POS·정산 연동 범위 및 접근성 검증 | 김민서 | High | FR-AI-017 |
 | [QA-006](../요구사항%20정의서.md#work-qa-006) | 권한·민감정보·외부 장애·성능 통합 검증 | 최주연 | High | FR-AI-019 |

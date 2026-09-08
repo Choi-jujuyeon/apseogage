@@ -15,23 +15,23 @@
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
 | [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-RES-019 |
-| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·ReservePolicy 핵심 지표 계산 구현 | 최태선 | Highest | FR-RES-018 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-RES-018 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-RES-017, FR-RES-018 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-RES-003 |
 | [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-RES-003 |
-| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 최태선 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [BE-039](../요구사항%20정의서.md#work-be-039) | SAVED 히스토리 요청형 최신 재평가·변화 비교 구현 | 최태선 | High | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-012, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-019, FR-RES-020, FR-RES-021 |
 | [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-RES-021 |
 | [BE-042](../요구사항%20정의서.md#work-be-042) | 공통 비동기 Job 상태·재시도·멱등성 API 구현 | 최태선 | High | FR-RES-012, FR-RES-021 |
-| [BE-043](../요구사항%20정의서.md#work-be-043) | 시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [BE-043](../요구사항%20정의서.md#work-be-043) | 시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현 | 최태선 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [BE-044](../요구사항%20정의서.md#work-be-044) | Preview·최종 리포트·히스토리 평가 버전 분리 구현 | 최태선 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-RES-019 |
-| [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | FE 담당자 | Highest | FR-RES-017, FR-RES-018, FR-RES-019 |
-| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | FE 담당자 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-017, FR-RES-018, FR-RES-019 |
-| [FE-015](../요구사항%20정의서.md#work-fe-015) | 시뮬레이션 히스토리·저장/최신 결과 비교 화면 구현 | FE 담당자 | Highest | FR-RES-001, FR-RES-002, FR-RES-003, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-012, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-017, FR-RES-020, FR-RES-021 |
+| [FE-009](../요구사항%20정의서.md#work-fe-009) | 전년도 실제·계획·기본 예상 결과 비교 화면 구현 | 박재명 | Highest | FR-RES-017, FR-RES-018, FR-RES-019 |
+| [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-017, FR-RES-018, FR-RES-019 |
+| [FE-015](../요구사항%20정의서.md#work-fe-015) | 시뮬레이션 히스토리·저장/최신 결과 비교 화면 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-003, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-012, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-017, FR-RES-020, FR-RES-021 |
 | [FE-016](../요구사항%20정의서.md#work-fe-016) | 저장된 미래 목록·복제·편집·삭제 화면 구현 | 박재명 | High | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [FE-017](../요구사항%20정의서.md#work-fe-017) | 저장 시나리오 최신 Twin 재평가·변화 화면 구현 | 박재명 | Medium | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
-| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | FE 담당자 | High | FR-RES-012, FR-RES-021 |
+| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | 박재명 | High | FR-RES-012, FR-RES-021 |
 | [FE-021](../요구사항%20정의서.md#work-fe-021) | 계획 초안 1개·임시 저장·활성 선택 UX 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-RES-018, FR-RES-019 |
 | [QA-004](../요구사항%20정의서.md#work-qa-004) | Sprint 3 비연속 실행 월·계획 결과·저장 통합 검증 | 박상은 | High | FR-RES-017 |
@@ -52,7 +52,7 @@
 | FR-RES-007 | 저장 시나리오를 조회·복제·수정·삭제할 수 있어야 한다. | 복제본 수정이 원본을 변경하지 않는다. | Highest |
 | FR-RES-008 | 사업장당 하나의 시나리오만 ACTIVE로 선택할 수 있어야 한다. | 새 활성 선택 시 이전 활성 상태가 해제된다. | Highest |
 | FR-RES-009 | 활성 계획은 Dashboard의 현재 적용 결과로 반영해야 하며 활성 계획이 없으면 최신 기본 예상을 적용해야 한다. | Dashboard의 두 그래프 보기는 같은 적용 결과 하나를 표현하며, 기본 예상과 사용자 계획의 직접 비교는 결과 화면에서 제공한다. | Highest |
-| FR-RES-010 | 저장 당시 Twin·카드·제약·가정·결과 Snapshot을 보존해야 한다. | 과거 입력 근거를 다시 확인한다. | Highest |
+| FR-RES-010 | 저장 당시 Twin·카드·제약·가정·결과 Snapshot을 보존해야 한다. | 직접 금액·효과 비율·비용 분모·기간 기준·회차 길이·켜짐·두 운영 유형/비율을 저장 당시 버전으로 복원한다. 구형 분모/3유형은 재확인 전 무단 변환하지 않는다. | Highest |
 | FR-RES-011 | 불러오기가 편집 중 초안을 덮어쓸 경우 확인해야 한다. | 확인 전 기존 초안을 변경하지 않는다. | Highest |
 | FR-RES-012 | SAVED 시나리오를 히스토리에서 열거나 사용자가 요청하면 최신 Twin으로 재평가할 수 있어야 한다. | 저장 당시 결과와 최신 재평가 결과·기준 시각·변화량을 구분해 비교한다. | Highest |
 | FR-RES-013 | 재평가 시 판정 변화와 주요 원인을 표시해야 한다. | 최저 잔액·Cash Gap 변화 원인을 제공한다. | Highest |
@@ -60,7 +60,7 @@
 | FR-RES-015 | Result의 계산 상태와 버전을 표시해야 한다. | Preview·최종·과거 결과를 구분한다. | Highest |
 | FR-RES-016 | 사용자는 저장 시나리오를 보관 상태로 전환할 수 있어야 한다. | ARCHIVED는 기본 목록에서 분리된다. | Medium |
 | FR-RES-017 | MVP 결과 비교는 사용자 화면의 `기본 예상`과 현재 실행한 계획 1개를 기본 단위로 해야 한다. | 두 결과가 같은 기준월·기간·Twin 버전으로 나란히 표시된다. | Highest |
-| FR-RES-018 | 결과는 연간 누적 순현금흐름·월평균 순현금흐름·최저 잔액과 시점·순현금흐름 음수 월 수·Cash Gap·최소 유지 잔액 위반을 표시해야 한다. | 월별 유입·유출·순현금흐름 합계와 월말 잔액 기반 지표는 월별 배열로 재계산한다. 최저 잔액·Cash Gap·최대 부족액·안전마진은 일별 상세를 포함한 원래 계산 해상도의 Engine 결과와 일치하고 월중 음수 후 월말 회복을 누락하지 않는다. | Highest |
+| FR-RES-018 | 결과는 연간 누적 순현금흐름·월평균 순현금흐름·최저 잔액과 시점·순현금흐름 음수 월 수·Cash Gap·최소 유지 잔액 위반을 표시해야 한다. | 월별 유입·유출·순현금흐름은 같은 결과 배열로 검증한다. Cash Gap/최저 잔액은 원래 계산 해상도를 보존하며 v6 월별 보유 목표의 안전마진은 min(월말 잔액-해당 월 목표)로 계산한다. 월중 위험과 월말 목표 미달을 분리한다. | Highest |
 | FR-RES-019 | 결과와 Dashboard의 기간 라벨은 동일 기준월에서 생성해야 한다. | 편집기·결과·Dashboard 사이에 월이 한 칸씩 어긋나지 않는다. | Highest |
 | FR-RES-020 | 시뮬레이션 히스토리는 ACTIVE 계획과 SAVED 계획을 구분하고 카드 흐름·저장 시각·저장 당시 요약·최신 재평가 요약·변화량·최종 재평가 시각을 제공해야 한다. | 최신 Twin과 저장 결과의 Twin 버전이 다르면 오래된 결과임을 표시하며 사용자가 상세 조회·편집·활성화를 선택할 수 있다. | Highest |
 | FR-RES-021 | MVP에서는 ACTIVE 계획만 신규 확정 데이터 반영 시 자동 재평가하고 SAVED 계획은 일괄·일일 자동 재평가하지 않아야 한다. | SAVED 재평가는 히스토리 상세를 열거나 사용자가 재계산을 요청한 경우에만 Job으로 생성되고 중복 요청은 멱등 처리된다. | Highest |

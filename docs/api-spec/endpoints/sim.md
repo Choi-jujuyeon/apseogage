@@ -1,5 +1,9 @@
 # 시뮬레이션 API
 
+> 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
+
+2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
+
 기본 예상·매출 원인별 비용·공헌이익·현금흐름·위험 해상도는 [계산 API 보완안](../financial-calculation.md)을 함께 검토한다. 새 비용/효과/결과 필드는 REVIEW이며 기존 단순 예시만으로 최종 계약을 확정하지 않는다.
 
 > ID 접두사: `SIM` · 등록 5건 · 기준 버전: v1.5
@@ -13,6 +17,10 @@
 | `SIM-03` | 일별 상세 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/daily` | `REVIEW` | 최태선 |
 | `SIM-04` | 한계 역산 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/limit-analysis` | `DEPRECATED` | 최태선 |
 | `SIM-05` | 한계 역산 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/limit-analyses/{limitAnalysisId}` | `DEPRECATED` | 최태선 |
+
+## v6 결과 확장
+
+최종 결과 또는 현재 적용 결과 응답에 `operatingPolicy`와 `goalEvaluation`을 추가한다. [GoalEvaluation](../prototype-v6.md#3-goalevaluation)의 월별 targetBalance/shortfall·계획 매출·운영손익·목표 미달/현금 부족 상태를 같은 Result Snapshot에서 읽는다. `BASELINE`은 operatingPolicy=null이다. 기존 스칼라 reserveFloor만으로 월별 목표를 표현하지 않는다. 역사 결과의 단일 기준은 당시 정책 버전과 함께 유지한다.
 
 ## 상세 명세
 
@@ -229,7 +237,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | historicalActualMonthly | 기준월의 전년도 같은 월부터 12개월 실제값. 배열에는 실제 관측이 없는 월도 null/품질 표시로 유지 | array |
 | scenarioMonthly | 향후 12개월 계획 결과 | array |
 | baselineMonthly | 동일 축 기본 예상 | array |
-| profileEvaluation | 운영 유형 적합성·위반 월 | object |
+| operatingPolicy | v6 OperatingPolicy Snapshot, 기본 예상은 null | object/null |
+| goalEvaluation | v6 GoalEvaluation의 월별 목표·미달·성과·해상도 | object |
 | causeContributions | 카드·요인별 영향 | array |
 | improvementSuggestions | Engine 재실행 기반 개선안 | array |
 | dataBasis | 출처·수집 기간·신뢰 수준·한계 | object |
@@ -269,21 +278,20 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
       "cashIn": 23000000,
       "cashOut": 20500000,
       "netCashFlow": 2500000,
-      "endingBalance": 8100000
+      "endingBalance": 8100000,
+      "revenue": 23000000,
+      "operatingExpense": 20500000
     }
   ],
   "baselineMonthly": [
     {
       "month": "2026-09",
       "netCashFlow": 3000000,
-      "endingBalance": 8600000
+      "endingBalance": 8600000,
+      "revenue": 20000000,
+      "operatingExpense": 17000000
     }
   ],
-  "profileEvaluation": {
-    "profileType": "BALANCED",
-    "reserveFloor": 5000000,
-    "fit": false
-  },
   "causeContributions": [
     {
       "cardId": "card_01",
@@ -309,11 +317,49 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
     "limitations": [
       "실제 데이터 11개월"
     ]
+  },
+  "operatingPolicy": {
+    "profileType": "KEEP_RESERVE",
+    "reserveRatio": 0.3,
+    "basis": "BASELINE_REVENUE",
+    "targetMetric": "MONTH_END_CASH_BALANCE",
+    "policyVersion": "V6_20260908"
+  },
+  "goalEvaluation": {
+    "monthly": [
+      {
+        "month": "2026-09",
+        "baselineRevenue": 20000000,
+        "storeReserveWish": 2000000,
+        "targetBalance": 6000000,
+        "endingBalance": 8100000,
+        "shortfall": 0
+      },
+      {
+        "month": "2027-01",
+        "baselineRevenue": 20000000,
+        "storeReserveWish": 2000000,
+        "targetBalance": 6000000,
+        "endingBalance": 4200000,
+        "shortfall": 1800000
+      }
+    ],
+    "shortfallMonthCount": 1,
+    "totalShortfall": 1800000,
+    "minimumGoalMargin": -1800000,
+    "totalRevenue": 276000000,
+    "totalOperatingResult": 24000000,
+    "hardConstraintsSatisfied": true,
+    "status": "TARGET_SHORTFALL",
+    "riskResolution": "MONTHLY",
+    "limitations": [
+      "월말 자료 기반이며 월중 자금 부족을 배제할 수 없습니다."
+    ]
   }
 }
 ```
 
-예시는 첫 월만 발췌한 축약본이다. 실제 historicalActualMonthly·scenarioMonthly·baselineMonthly는 같은 월 위치 12개를 반환한다. baseMonth=2026-09이면 전망은 2026-09~2027-08, 전년도 실제는 2025-09~2026-08이다. summary 위험 지표는 월말 최솟값으로 재계산하지 않는다.
+일반 월별 배열은 첫 월, goalEvaluation.monthly는 첫 월과 목표 미달 월을 발췌한 예시다. 두 배열의 같은 월 endingBalance는 동일하다. 실제 historicalActualMonthly·scenarioMonthly·baselineMonthly는 같은 월 위치 12개를 반환한다. baseMonth=2026-09이면 전망은 2026-09~2027-08, 전년도 실제는 2025-09~2026-08이다. summary 위험 지표는 월말 최솟값으로 재계산하지 않는다.
 
 ### 3. 오류 계약
 

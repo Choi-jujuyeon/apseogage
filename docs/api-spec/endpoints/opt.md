@@ -1,5 +1,7 @@
 # 개선안 탐색 API
 
+2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
+
 > ID 접두사: `OPT` · 등록 3건 · 기준 버전: v1.5
 
 Simulation Engine 기반 개선안 탐색 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -543,3 +545,7 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+## v6 두 목표와 개선안의 관계
+
+카드 배치의 기본 비교 목표는 KEEP_RESERVE/MAX_REVENUE이며 저장된 OperatingPolicy를 따른다. OPT의 STABILITY/SCHEDULE/GROWTH는 구조화된 Rescue Plan 설명 관점으로만 남기고 운영 유형 enum으로 재사용하지 않는다. NO_CASH_GAP은 현금 부족 금지, KEEP_MINIMUM_RESERVE는 사용자가 명시적으로 보유 목표를 Hard Constraint로 승격해 재탐색할 때만 사용한다. 기본 지키기형의 목표 미달만으로 NO_SOLUTION을 만들지 않는다. 허용하지 않은 금액·비율·기간·신규 대출은 바꾸지 않는다.

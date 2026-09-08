@@ -25,7 +25,7 @@
 ```text
 Client
   → Nginx / Edge API
-    → Financial·Scenario Service가 권한 확인 및 Safe Context 구성
+    → Financial·Simulation Service가 권한 확인 및 Safe Context 구성
       → AI Service가 요약·설명·질의응답 생성
     → Simulation·Optimization Engine이 금융 계산과 후보 유효성 판정
 ```
@@ -299,3 +299,7 @@ FR-AI-014·015·018을 만족하려면 다음 정보를 요청 ID로 연결한�
 | [`docs/api-spec/common.md`](../api-spec/common.md) | 공통 인증·오류·멱등성·비동기 규약 |
 | [`docs/environment/API-공통규약.md`](API-공통규약.md) | REST 공통 표기와 업무 규칙 |
 | [`docs/requirements/NFR.md`](../requirements/NFR.md) | 보안·성능·관측성 기준 |
+
+## v6 선택형 나비효과 추천
+
+[CARD-10](../api-spec/endpoints/card.md#card-10-카드-나비효과-정성-추천)은 읽기 전용 정성 추천이다. 금액·비율·기간은 사용자가 입력하고 Engine이 계산한다. 지출 비율은 매출이 아닌 확인된 대상 운영비를 분모로 사용한다. 입력 후 요약 CARD-09와 폐기된 자연어 카드 생성 AI-01~05를 혼동하지 않는다. 새 Kafka 토픽·서버 직접 쓰기는 추가하지 않는다.

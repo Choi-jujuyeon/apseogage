@@ -1,8 +1,12 @@
 # 앞서가게 문서 안내
 
+> 최신 참고본: `앞서가게 프로토타입 (오프라인).html` (2026-09-08). [최종 추가 반영 기준](PROTOTYPE_FINAL_ALIGNMENT.md)을 함께 적용한다. v6 계산 정책은 유지하며 인라인 금액 편집·배치 메모·Preview 표시를 보완했다.
+
 이 문서는 팀원과 새로운 작업 세션이 같은 기준에서 시작하도록 문서의 읽는 순서와 권한을 정리한다.
 
 기본 예상·공헌이익·나비효과를 개발할 때는 [팀 공통 계산 정책](FINANCIAL_SIMULATION_POLICY.md)을 먼저 읽는다. 원두 교체 등 계산 예시, 사용자 입력, 예측 검증, 미결정 항목을 함께 정리했다. HTTP 보완 필드는 [계산 계약 보완안](api-spec/financial-calculation.md)에서 `REVIEW`로 관리한다.
+
+최신 화면·제품 변경은 [LocalFlow-v6 반영 기준](PROTOTYPE_V6_ALIGNMENT.md)과 [v6 API 연결 규칙](api-spec/prototype-v6.md)을 함께 읽는다. 요구사항 버전 v1.5/기존 ID를 유지한 2026-09-08 개정이다. 원격 Develop 인프라 v53의 변경을 이전 작업 디렉터리 기준으로 되돌리지 않는다.
 
 ## 새 작업을 시작할 때
 
@@ -33,8 +37,8 @@
 | --- | --- | --- | --- |
 | 기능·품질·업무 규칙 | [`requirements/`](requirements/README.md) | FR·NFR·BR 291건 | Requirement ID의 정본 |
 | 통합 기획·인수 | [`요구사항 정의서.md`](요구사항%20정의서.md) | v1.5 | 범위·흐름·화면·E2E 확인 |
-| HTTP API | [`api-spec/`](api-spec/README.md) | 121건 등록, 활성 110건 `REVIEW`, 11건 `DEPRECATED` | `READY`만 최종 구현·연동 계약으로 사용 |
-| API·구현 담당 | [`API_WORK_ASSIGNMENT.md`](API_WORK_ASSIGNMENT.md) | 110개 활성 API와 구현 업무 분담 | 계약 책임과 실제 구현 책임을 구분해 확인 |
+| HTTP API | [`api-spec/`](api-spec/README.md) | 122건 등록, 활성 111건 `REVIEW`, 11건 `DEPRECATED` | `READY`만 최종 구현·연동 계약으로 사용 |
+| API·구현 담당 | [`API_WORK_ASSIGNMENT.md`](API_WORK_ASSIGNMENT.md) | 111개 활성 API와 구현 업무 분담 | 계약 책임과 실제 구현 책임을 구분해 확인 |
 | 비동기 메시지 | [`event-contract.md`](event-contract.md) | Living Document | Producer·Consumer·버전·멱등성 함께 확인 |
 | 데이터 모델 | [ERD.sql](ERD.sql), [스키마 소유](schema-ownership.md) | PostgreSQL REVIEW 검토본 | Backend·운영 Migration 미반영 |
 | 구조 배경 | [`아키텍쳐.html`](아키텍쳐.html) | 배경 자료 | 정본과 충돌하는 이전 흐름은 채택하지 않음 |
@@ -62,3 +66,7 @@
 - [현재 문서 수정 결과](reviews/DOCUMENT_REMEDIATION_2026-09-07.md)
 - [현재 ERD 수정 결과와 적용 과제](reviews/ERD_REMEDIATION_2026-09-07.md)
 - [수정 전 문서 감사](reviews/DOCUMENT_VALIDATION_2026-09-07.md), [수정 전 ERD 감사](reviews/ERD_REVIEW_2026-09-07.md)
+
+## 2026-09-08 v6 개정
+
+[v6 문서 반영 결과](reviews/PROTOTYPE_V6_SYNC_2026-09-08.md)에서 수정 범위·검증 결과·후속 계약 검토 항목을 확인한다.

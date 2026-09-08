@@ -1,5 +1,7 @@
 # Financial Twin API
 
+2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
+
 기본 예상·원가 가정·예측 검증·결과 해상도는 [계산 API 보완안](../financial-calculation.md)을 함께 적용 검토한다. TWIN-02·03의 원가 구성 조회와 TWIN-04의 승인/버전 필드, TWIN-05의 손익·현금 구분은 REVIEW 보완 대상이며 기존 예시는 전체 보완 필드를 포함하지 않는다.
 
 > ID 접두사: `TWIN` · 등록 6건 · 기준 버전: v1.5
@@ -781,6 +783,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
 | daily[].cashOut | 유출(원) | number | O | 2500000 |
 | daily[].endingBalance | 종료 잔액(원) | number | O | 9397000 |
 | daily[].confidence | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
+| costComponents | 비용 분모 구성 목록. componentId, label, includedInOperatingExpenseBasis | array | O | 아래 예시 |
+| baselineOperatingExpenseMonthly | 월별 비용 분모. month, amount, componentIds, excludedComponentIds, dataStatus | array | O | 12개월; 미확정 amount=null/INCOMPLETE |
 | monthly | 기준월 포함 12개월. include에 monthly가 있을 때 반환 | Array | 조건부 | `[{}]` |
 | monthly[].month | 연월. baseDate=2026-09-05이면 2026-09부터 | String | O | `2026-09` |
 | monthly[].revenue | 예상 매출(원) | number | O | 21500000 |
@@ -810,20 +814,57 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
     "endingBalance": 8120000
   },
   "daily": [
-    { "date": "2026-09-05", "startingBalance": 10430000, "cashIn": 1467000, "cashOut": 2500000, "endingBalance": 9397000, "confidence": "HIGH" }
+    {
+      "date": "2026-09-05",
+      "startingBalance": 10430000,
+      "cashIn": 1467000,
+      "cashOut": 2500000,
+      "endingBalance": 9397000,
+      "confidence": "HIGH"
+    }
   ],
   "monthly": [
-    { "month": "2026-09", "revenue": 21500000, "cost": 19800000, "cashIn": 21500000, "cashOut": 19800000, "netCashFlow": 1700000, "endingBalance": 9820000,
-      "confidence": "MEDIUM", "assumptions": ["매출 추세 FLAT", "재료비율 22%"] }
+    {
+      "month": "2026-09",
+      "revenue": 21500000,
+      "cost": 19800000,
+      "cashIn": 21500000,
+      "cashOut": 19800000,
+      "netCashFlow": 1700000,
+      "endingBalance": 9820000,
+      "confidence": "MEDIUM",
+      "assumptions": [
+        "매출 추세 FLAT",
+        "재료비율 22%"
+      ]
+    }
   ],
-  "notice": "기준월 포함 12개월의 가정 기반 시뮬레이션입니다. 기준월은 실제 누적과 잔여 예상을 결합하며 예측 정확도를 보장하지 않습니다."
+  "notice": "기준월 포함 12개월의 가정 기반 시뮬레이션입니다. 기준월은 실제 누적과 잔여 예상을 결합하며 예측 정확도를 보장하지 않습니다.",
+  "costComponents": [
+    {
+      "componentId": "cost_operating_confirmed",
+      "label": "확인된 반복 운영비",
+      "includedInOperatingExpenseBasis": true
+    }
+  ],
+  "baselineOperatingExpenseMonthly": [
+    {
+      "month": "2026-09",
+      "amount": 19800000,
+      "componentIds": [
+        "cost_operating_confirmed"
+      ],
+      "excludedComponentIds": [],
+      "dataStatus": "AVAILABLE"
+    }
+  ]
 }
 ```
 
 > `firstCashGapAt`은 null인데 `firstReserveBreachAt`만 있는 경우가 자주 발생합니다. 잔액이 양수인데 "부족"으로 표시하면 안 됩니다.
 >
 
-예시는 일별/월별 배열의 첫 항목만 발췌했다. 실제 monthly는 2026-09~2027-08의 12개이며 summary는 전체 평가 범위 값이다. 예시의 revenue와 cashIn, cost와 cashOut이 같은 것은 같은 기간 발생·정산을 가정했기 때문이며 일반 등식이 아니다. 기준월 실제 누적은 월초 잔액에, 잔여 예상은 기준 시점 잔액에 연결하여 이중 합산하지 않는다.
+예시는 일별/월별/비용 분모 배열의 첫 항목만 발췌했다. 여기서는 cost 전체가 확인된 반복 운영비여서 비용 분모와 같지만, 실제로는 포함/제외 구성 항목을 합산한다. baselineOperatingExpenseMonthly.amount를 은행 출금 합계나 카드 적용 후 비용으로 대체하지 않는다. 실제 monthly는 2026-09~2027-08의 12개이며 summary는 전체 평가 범위 값이다. 예시의 revenue와 cashIn, cost와 cashOut이 같은 것은 같은 기간 발생·정산을 가정했기 때문이며 일반 등식이 아니다. 기준월 실제 누적은 월초 잔액에, 잔여 예상은 기준 시점 잔액에 연결하여 이중 합산하지 않는다.
 
 위험 지표의 해상도·평가 구간, 판정 불가와 미발생의 구분은 [보완 계약](../financial-calculation.md#5-위험-지표의-해상도)의 READY 전 합의 사항이다. 월말 값으로 월중 최저 잔액이나 정확한 부족일을 만들어내지 않는다.
 
@@ -1050,3 +1091,7 @@ POST /stores/{storeId}/long-term-records
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+## v6 나비효과 분모 제공
+
+TWIN 기본 예상/조회 응답의 `costComponents`와 월별 운영비 집계는 나비효과 rateBasis를 해결하는 기준이다. `baselineOperatingExpenseMonthly[{month,amount,componentIds,excludedComponentIds,dataStatus}]`를 제공하고 dataStatus는 AVAILABLE/INCOMPLETE이다. 운영비 구성에서 장비·대출 원금·세금 납부·이체·신규 카드 비용은 제외한다. 기준을 모르면 amount=null/INCOMPLETE이며 0으로 대체하지 않는다. 12개월의 기본 예상 매출은 보유 목표와 매출 효과의 분모다. 비용 구성·버전은 [계산 계약](../financial-calculation.md)과 [v6 제품 기준](../../PROTOTYPE_V6_ALIGNMENT.md)을 따른다.

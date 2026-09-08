@@ -107,7 +107,7 @@ const results = {
   },
   tasks,
 };
-for (const [label, actual, expected] of [['work count', tasks.length, 100], ['story points', results.workItems.storyPoints, 277], ['dependency edges', results.workItems.dependencyEdges, 222], ['requirements count', requirementIds.length, 291], ['active APIs', activeApis.length, 110], ['deprecated APIs', deprecatedApis.length, 11], ['unassigned FE count', results.workItems.unassignedFrontend.length, 5]]) check(label, actual, expected);
+for (const [label, actual, expected] of [['work count', tasks.length, 100], ['story points', results.workItems.storyPoints, 277], ['dependency edges', results.workItems.dependencyEdges, 222], ['requirements count', requirementIds.length, 291], ['active APIs', activeApis.length, 111], ['deprecated APIs', deprecatedApis.length, 11], ['unassigned FE count', results.workItems.unassignedFrontend.length, 0]]) check(label, actual, expected);
 for (const [section, value] of Object.entries({ workItems: results.workItems, requirements: results.requirements, apis: results.apis })) {
   for (const [key, entries] of Object.entries(value)) {
     if (Array.isArray(entries) && key !== 'unassignedFrontend') check(`${section}.${key}`, entries.length, 0);

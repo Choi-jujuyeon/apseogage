@@ -23,7 +23,7 @@
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-020 |
 | [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013 |
 | [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-TWIN-014 |
-| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·ReservePolicy 핵심 지표 계산 구현 | 최태선 | Highest | FR-TWIN-014, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-TWIN-014, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-TWIN-013, FR-TWIN-014 |
 | [BE-040](../요구사항%20정의서.md#work-be-040) | 복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝 | 최주연 | Highest | FR-TWIN-016 |
 | [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-TWIN-015, FR-TWIN-021 |
@@ -31,7 +31,7 @@
 | [FE-002](../요구사항%20정의서.md#work-fe-002) | 반응형 앱 셸·사업장 선택·맥락형 이동 구조 구현 | 최주연 | High | FR-TWIN-016 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-014, FR-TWIN-015, FR-TWIN-016, FR-TWIN-017, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020, FR-TWIN-022 |
 | [FE-019](../요구사항%20정의서.md#work-fe-019) | 이상 변화 근거·정상 처리·계획 반영·재평가 진입 구현 | 박재명 | High | FR-TWIN-015, FR-TWIN-021 |
-| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | FE 담당자 | High | FR-TWIN-017 |
+| [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | 박재명 | High | FR-TWIN-017 |
 | [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-TWIN-013, FR-TWIN-014, FR-TWIN-019 |
 | [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-TWIN-015, FR-TWIN-016 |
 
@@ -48,7 +48,7 @@
 | FR-TWIN-006 | 향후 30일을 일 단위로 계산해야 한다. | 일별 시작 잔액·수입·지출·종료 잔액을 확인한다. | Highest |
 | FR-TWIN-007 | 기준월을 포함한 향후 12개월의 월별 결과를 제공해야 한다. | 2026-09 기준이면 2026-09~2027-08의 12칸이다. 30일 뒤에 12개월을 붙이지 않고 기준월의 실제 누적과 잔여 예상을 중복 없이 결합한다. | Highest |
 | FR-TWIN-008 | 자료가 부족한 구간은 신뢰 수준·부족 항목·근사 가정·검증 한계를 표시해야 한다. | 3개월 미만 자료나 미확인 원가를 확정값으로 표현하지 않는다. 모르는 원가율을 0으로 채우거나 검증되지 않은 범위를 확률로 표시하지 않는다. | Highest |
-| FR-TWIN-009 | 사용자는 장기 매출·비용 가정과 비용 항목의 연동 기준·적용 범위·효력 기간을 확인·수정할 수 있어야 한다. | 시스템 추정과 사용자 승인값을 구분하고 판매량 연동·매출 비율·고정 금액의 근거를 새 버전에 반영한다. | Highest |
+| FR-TWIN-009 | 사용자는 장기 매출·비용 가정과 비용 항목의 연동 기준·적용 범위·효력 기간을 확인·수정할 수 있어야 한다. | 시스템 추정과 사용자 승인값을 구분하고 판매량 연동·매출 비율·고정 금액의 근거를 새 버전에 반영한다. v6 지출 나비효과의 월별 운영비/항목별 분모와 제외 구성·버전을 제공하며 은행 출금 총액으로 대체하지 않는다. | Highest |
 | FR-TWIN-010 | 시뮬레이션 Dashboard는 현재 현금·이번 달 순현금흐름·향후 3개월 누적 순현금·예상 최저 잔액·이번 달 예상 유입/유출·현재 적용 결과 상태를 표시해야 한다. | 모든 전망 지표가 선택 사업장에 현재 적용된 하나의 SimulationResult에서 파생된다. | Highest |
 | FR-TWIN-011 | 실제·예정·추정·사용자 가정을 시각적으로 구분해야 한다. | 색상 외 텍스트·아이콘으로도 출처가 구분된다. | Highest |
 | FR-TWIN-012 | 기본 예상은 최근 매출 수준·영업일·완만한 추세와 근거 있는 계절성을 반영하고 비용은 성격별로 전망해야 한다. | 전년도 복사 대신 단순 기준 방법과 비교 검증한다. 12개월 이력만으로 연간 계절성을 검증했다고 표시하지 않으며 확정 고정비·일회성 지출·정산 일정을 구분한다. | Highest |
