@@ -15,6 +15,8 @@ export const SCREEN_ROUTES: ScreenRoute[] = [
   { id: 'SCR-03', path: '/connections/sync', title: '동기화 진행' },
   { id: 'SCR-04', path: '/detections', title: '자동 탐지 확인' },
   { id: 'SCR-05', path: '/dashboard', title: 'Financial Twin Dashboard' },
+  { id: 'UI-DIAG', path: '/diagnosis', title: '내 가게 진단 · 연결 전' },
+  { id: 'UI-CHAT', path: '/ai/chat', title: 'AI에게 물어보기 · 연결 전' },
   { id: 'SCR-06', path: '/scenarios/editor', title: '시나리오 편집기' },
   { id: 'SCR-07', path: '/scenarios/editor/questions', title: 'AI 확인 질문' },
   { id: 'SCR-08', path: '/scenarios/editor/review', title: '구조화 결과 확인' },

@@ -1,8 +1,19 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { ScreenStub } from './pages/ScreenStub'
 import { SCREEN_ROUTES } from './pages/routes'
+import { DashboardPreview } from './features/dashboard/DashboardPreview'
 
 export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/dashboard" element={<DashboardPreview />} />
+      <Route path="*" element={<SkeletonScreens />} />
+    </Routes>
+  )
+}
+
+function SkeletonScreens() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white px-6 py-3">
@@ -25,7 +36,7 @@ export default function App() {
       <main>
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          {SCREEN_ROUTES.map((s) => (
+          {SCREEN_ROUTES.filter((s) => s.path !== '/dashboard').map((s) => (
             <Route key={s.id} path={s.path} element={<ScreenStub screen={s} />} />
           ))}
         </Routes>
