@@ -1,0 +1,137 @@
+import React from 'react'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { PrototypeV7App } from './PrototypeV7App'
+
+const prototypeRoutes = [
+  'intro',
+  'login',
+  'signup',
+  'reset',
+  'reset-sent',
+  'reset-new',
+  'guide',
+  'connect',
+  'connect-toss',
+  'connect-fin',
+  'connect-bank',
+  'connect-card',
+  'connect-delivery',
+  'connect-done',
+  'sync',
+  'twin',
+  'twin-review',
+  'first',
+  'first-flow',
+  'first-anomaly',
+  'month-detail',
+  'sim-intro',
+  'sim-pick',
+  'sim-when',
+  'sim-type',
+  'sim-place',
+  'sim-result',
+  'sim-empty',
+  'saved',
+  'aichat',
+  'ai',
+  'ask',
+  'dash-plan',
+  'mypage',
+] as const
+
+beforeAll(() => {
+  window.scrollTo = vi.fn()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  window.location.hash = ''
+})
+
+describe('PrototypeV7App', () => {
+  it('원본과 같은 React 18.3.1 런타임을 사용한다', () => {
+    expect(React.version).toBe('18.3.1')
+  })
+
+  it.each(prototypeRoutes)('#%s 화면을 독립적으로 렌더링한다', (route) => {
+    vi.useFakeTimers()
+    window.location.hash = route
+
+    const result = render(<PrototypeV7App />)
+
+    expect(result.container.firstElementChild).toBeInTheDocument()
+  })
+
+  it('로그인에서 회원가입 화면으로 이동한다', async () => {
+    window.location.hash = 'login'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(screen.getByRole('link', { name: '회원가입' }))
+
+    expect(screen.getByText('회원가입', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeEnabled()
+  })
+
+  it('로그인 버튼으로 연결 안내 화면에 진입한다', async () => {
+    window.location.hash = 'login'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(screen.getByRole('button', { name: /^로그인/ }))
+
+    expect(screen.getByRole('button', { name: /연결 시작하기/ })).toBeInTheDocument()
+    expect(screen.getByText('매장 POS에 코드 한 번')).toBeInTheDocument()
+  })
+
+  it('POS 연결 안내의 원본 이미지 슬롯 3개를 구현체와 함께 표시한다', () => {
+    window.location.hash = 'connect'
+    render(<PrototypeV7App />)
+
+    const slots = [...document.querySelectorAll('image-slot')]
+
+    expect(customElements.get('image-slot')).toBeDefined()
+    expect(slots).toHaveLength(3)
+    expect(slots.map((slot) => slot.shadowRoot?.textContent)).toEqual([
+      expect.stringContaining('토스 POS 설정 화면 캡처 (기타설정 → 서비스 연동)'),
+      expect.stringContaining('서비스 연동 화면 캡처 ([서비스 코드로 연결] 버튼)'),
+      expect.stringContaining('서비스 코드 입력 화면 캡처'),
+    ])
+  })
+
+  it('카드 선택부터 배치 확정과 결과 화면까지 이어진다', async () => {
+    window.location.hash = 'sim-pick'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(screen.getByRole('button', { name: /2장으로 시작/ }))
+    expect(screen.getByText('언제부터 몇 달 하실 건지 정해주세요')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))
+    expect(screen.getByText('무엇을 먼저 챙길까요?')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))
+    expect(screen.getByText('카드를 옮기며 1년을 맞춰보세요')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /결과 보기/ }))
+    expect(screen.getByText('이 배치로 결과를 볼까요?')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /이 배치로 확정/ }))
+    expect(screen.getByText('시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요')).toBeInTheDocument()
+  })
+
+  it('해시 변경 시 해당 프로토타입 화면으로 이동한다', () => {
+    window.location.hash = 'login'
+    render(<PrototypeV7App />)
+
+    act(() => {
+      window.location.hash = 'sim-empty'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+
+    expect(screen.getByText('아직 분석할 결과가 없어요')).toBeInTheDocument()
+  })
+})

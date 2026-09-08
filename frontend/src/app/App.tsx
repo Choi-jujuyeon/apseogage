@@ -1,5 +1,5 @@
-import { AppRouter } from './router/AppRouter'
+import { PrototypeV7App } from './prototype'
 
 export function App() {
-  return <AppRouter />
+  return <PrototypeV7App />
 }
