@@ -6,13 +6,27 @@
 
 새로운 팀원이나 작업 세션은 이 문서를 먼저 읽고, 담당 영역의 요구사항과 계약을 확인한 뒤 작업한다.
 
+## 고정 UI 기준
+
+프론트·디자인은 사용자가 지정한 **최종 오프라인 프로토타입을 99% 그대로 따르는 방향**이다. 현재 원본·구체적 배치·필수 예외는 [최종 프로토타입 기준](PROTOTYPE_FINAL_ALIGNMENT.md)의 §0을 읽는다. 프로토타입을 단순 분위기 참고로 취급해 새 디자인을 만들지 않는다. 계산·권한·실제 데이터 처리는 요구사항/API, 서비스 경계는 아래 고정 아키텍처를 따른다.
+
+## 고정 아키텍처와 개발 중 문서 동기화
+
+2026-09-08 사용자 지정 기준은 [아키텍쳐_v2.html](아키텍쳐_v2.html)이다. **이 HTML은 수정하지 않고**, 서비스 경계·통신·데이터 소유 구조는 이 파일을 따른다. 개발하면서 영향을 받는 요구사항·ERD·API·Event·정책에 명확한 불일치가 있으면 함께 수정한다. 절차와 권한 경계는 [하네스의 상시 확인 규칙](harness/README.md#개발-시-항상-확인할-기준--2026-09-08-사용자-지정)을 따른다.
+
+HTML의 브라우저 제목(v54)과 본문 제목(v53)은 다르므로 숫자만으로 최신성을 판단하지 않는다. 그림 안에서 Gateway의 Job 등록 설명과 Simulation A의 Kafka Producer 화살표가 함께 보이는 등 세부 책임이 모호한 부분은 해당 구현 시 명시적으로 정리하며, 그림이나 이미 구현된 인증·Job 경로를 임의로 다시 설계하지 않는다.
+
 ## 브랜치 상태
 
-2026-09-08 읽기 전용 대조 시 원격 Develop은 `b8bb536577abf26611f4ba90affea7d7e80b886c`였다. 기존 `docs/requirements-spec` 작업 디렉터리에서 v6·최종 프로토타입 문서를 개정했고, 사용자 승인에 따라 `docs/common-prototype-final-S15P21A308-29` 브랜치로 이어서 관리한다. 이 브랜치는 기존 문서 이력 `6a9f7d5`를 보존하며 최신 Develop을 자동 merge/rebase하지 않았다. 커밋·푸시 상태는 해당 브랜치의 실제 Git 이력으로 확인한다. Develop 병합은 별도 MR·리뷰 대상이며 루트 로컬 Develop을 최신화했다고 가정하지 않는다.
+2026-09-08 대시보드 구현 시 확인한 루트 로컬 `Develop` HEAD는 `336da370565bca06a2e7d0bd02e3ed5cc7f0f1ac`이다. 최종 프로토타입 문서 커밋 `e1c0cca`가 이 merge commit으로 반영되어 있다. 과거 대조 기준 `b8bb536`과 문서 브랜치 `docs/common-prototype-final-S15P21A308-29`의 미병합 안내는 당시 기록이며 현재 상태가 아니다. 별도 `.worktrees/requirements-spec`의 미커밋 변경은 루트에 반영됐다고 간주하지 않는다.
 
-원격의 최신 인프라 기준은 아키텍처 v53이며 Gateway/Auth/Financial/Simulation/AI/Notification 6개 서비스다. Auth 분리, Gateway의 DB 미접근, 금융 API/Batch 배포 분리 등 원격의 후속 인프라 변경을 이전 문서로 덮어쓰지 않는다. 이 작업은 제품 계약 변경이며 서비스 코드·배포 설정·Event Payload를 변경하지 않는다.
+현재 체크아웃의 인프라 기준은 고정 아키텍처 파일의 Gateway/Auth/Financial/Simulation/AI/Notification 6개 서비스다. Auth 분리, Gateway의 DB 미접근, 금융 API/Batch 배포 분리 등 후속 인프라 변경을 이전 문서로 덮어쓰지 않는다. 원격 최신성은 이 로컬 스냅샷만으로 단정하지 않는다.
 
 작업 시작 시 `git status --short --branch`와 원격 Develop을 다시 확인하고, 사용자 변경이 있는 작업 트리를 강제 pull/전환하지 않는다.
+
+### FE-008 화면 구현 범위
+
+박재명 담당 [S15P21A308-271](https://ssafy.atlassian.net/browse/S15P21A308-271)의 샘플 기반 대시보드를 `frontend/src/features/dashboard`에 구현했다. [Spec](specs/2026-09-08-dashboard-fe008.md)에 검증과 남은 연동을 기록한다. 실제 인증·사업장 맥락·DASH-01은 연결 전이며, API `REVIEW`나 Jira 개발 상태를 이 화면 작업만으로 완료 처리하지 않는다. 커밋·푸시는 별도 요청 전까지 하지 않는다.
 
 
 
