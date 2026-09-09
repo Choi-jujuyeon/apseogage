@@ -2,12 +2,14 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { ScreenStub } from './pages/ScreenStub'
 import { SCREEN_ROUTES } from './pages/routes'
 import { DashboardPreview } from './features/dashboard/DashboardPreview'
+import { ComparisonPreview } from './features/result-comparison/ComparisonPreview'
 
 export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="/dashboard" element={<DashboardPreview />} />
+      <Route path="/scenarios/result" element={<ComparisonPreview />} />
       <Route path="*" element={<SkeletonScreens />} />
     </Routes>
   )
@@ -36,9 +38,11 @@ function SkeletonScreens() {
       <main>
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          {SCREEN_ROUTES.filter((s) => s.path !== '/dashboard').map((s) => (
-            <Route key={s.id} path={s.path} element={<ScreenStub screen={s} />} />
-          ))}
+          {SCREEN_ROUTES.filter((s) => !['/dashboard', '/scenarios/result'].includes(s.path)).map(
+            (s) => (
+              <Route key={s.id} path={s.path} element={<ScreenStub screen={s} />} />
+            ),
+          )}
         </Routes>
       </main>
     </div>
