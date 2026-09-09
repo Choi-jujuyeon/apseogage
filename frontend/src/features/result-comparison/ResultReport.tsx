@@ -6,7 +6,7 @@ import '../dashboard/dashboard.css'
 import './comparison.css'
 import styles from './ResultReport.module.css'
 
-type Navigation = { onEdit?: () => void; hideTopEdit?: boolean }
+type Navigation = { onEdit?: () => void; hideTopEdit?: boolean; onSave?: () => void }
 type Props = Navigation & {
   businessId: string
   storeId: string

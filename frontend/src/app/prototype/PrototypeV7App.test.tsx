@@ -170,7 +170,7 @@ describe('PrototypeV7App', () => {
     expect(table).toHaveTextContent('계획으로 달라지는 돈')
     expect(table).toHaveTextContent('작년 같은 달')
     expect(screen.getByRole('button', { name: '표 접기' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /이 계획을 목표로 저장/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /이 계획을 목표로 저장/ })).toBeEnabled()
     expect(screen.getByText(/방금 편집한 배치의 계산 결과가 아닙니다/)).toBeInTheDocument()
     expect(screen.getByText('11월 25일에는 420만원까지 내려가요')).toBeInTheDocument()
     expect(screen.getByText('직원 채용을 12월로 옮기면')).toBeInTheDocument()

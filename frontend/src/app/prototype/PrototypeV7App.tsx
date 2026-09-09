@@ -5,6 +5,7 @@ import '@/entities/prototype-data'
 import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { SimulationExecution } from '@/features/job-status'
+import { PrototypeHistory } from '@/features/simulation-history'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -49,36 +50,6 @@ import { SimulationExecution } from '@/features/job-status'
     const [modal, setModal] = React.useState(false);
     const [leave, setLeave] = React.useState(null);
     const [drafts, setDrafts] = React.useState([]);
-    /* 목표로 저장한 계획들 — 시뮬레이션 히스토리에 쌓입니다 */
-    const [savedPlans, setSavedPlans] = React.useState([]);
-    const [activePlan, setActivePlan] = React.useState(prototypeWindow.ACTIVE_PLAN);
-    const savePlan = () => {
-      /* 리포트가 쓰는 기본값과 같게 맞춥니다 */
-      const names = picked && picked.length
-        ? picked
-        : ['가격 인상', '광고비 집행', '신메뉴 출시', '대출 상환', '직원 채용', '커피머신 구매'];
-      const cards = names.map((n, k) => {
-        const sp = (spans && spans[n]) || [2 + (k % 6), 3 + (k % 6)];
-        const p = plans && plans[n];
-        const len = prototypeWindow.simRunLen ? prototypeWindow.simRunLen(spans, plans, n) : sp[1] - sp[0] + 1;
-        const offs = [0];
-        return [n, sp[0], sp[1], len, offs];
-      });
-      const st = prototypeWindow.simPlanStats(cards) || { low: 0, lowM: 0, end: 0 };
-      const M2 = prototypeWindow.SIM_MONTHS;
-      const name = cards.map(c => M2[c[1]] + ' ' + c[0]).slice(0, 2).join(' + ');
-      const plan = {
-        name, what: cards.map(c => c[0]).join(' · ') + '을 이 순서로 해봐요',
-        season: '2026 하반기', type: simType, state: 'ACTIVE',
-        savedLow: st.low, nowLow: st.low, lowM: st.lowM, end: st.end,
-        saved: '방금', re: '방금', cards, done: 0,
-        why: '방금 저장한 계획이에요. 새 거래가 들어오면 매일 다시 계산해드려요.'
-      };
-      setSavedPlans(v => [plan, ...v.filter(p => p.name !== name)]);
-      setActivePlan(name);
-      setApplied(name);
-      setView('saved');
-    };
     const [picked, setPicked] = React.useState(null);
     const [connectionDraft, setConnectionDraft] = React.useState(null);
     const [spans, setSpans] = React.useState(null);
@@ -122,7 +93,7 @@ import { SimulationExecution } from '@/features/job-status'
       onMypage: () => setView('mypage'),
       nav: NAV_OF[view],
       onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? (ran ? 'dash-plan' : 'sim-intro') : 'aichat'),
-      subnav: isSim ? [['시뮬레이션 돌려보기', 'run'], ['결과 분석', 'result'], ['시뮬레이션 히스토리', 'saved', (savedPlans.length > 0 || applied) ? savedPlans.length + 4 : 0]] : null,
+      subnav: isSim ? [['시뮬레이션 돌려보기', 'run'], ['결과 분석', 'result'], ['시뮬레이션 히스토리', 'saved']] : null,
       subValue: isSim ? SIM_SUB[view] : null,
       onSub: k => setView(SUB_HOME[k])
     };
@@ -229,8 +200,7 @@ import { SimulationExecution } from '@/features/job-status'
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
             <prototypeWindow.SimStepBar at={4} />
             <prototypeWindow.SimReport type={simType} pct={keepPct} ripples={simRip} picked={picked} spans={spans} plans={plans}
-              onEdit={() => setView('sim-place')}
-              onSave={savePlan} />
+              onEdit={() => setView('sim-place')} />
           </div>
         )
       },
@@ -243,15 +213,7 @@ import { SimulationExecution } from '@/features/job-status'
         render: () => <prototypeWindow.AiCompose onNext={() => setView('sim-pick')} />
       },
       saved: {
-        render: () => <prototypeWindow.SavedPlans hasRun={savedPlans.length > 0 || !!applied} drafts={drafts} extra={savedPlans} active={activePlan} onActive={n => { setActivePlan(n); setApplied(n); }} onOpen={() => setView('sim-result')} onNew={() => setView('sim-intro')}
-          onEdit={p => {
-            if (p && p.cards) {
-              setPicked(p.cards.map(c => c[0]));
-              setSpans(Object.fromEntries(p.cards.map(c => [c[0], [c[1], c[2]]])));
-              if (p.type && p.type !== '—') setSimType(p.type);
-            }
-            setView('sim-place');
-          }} />
+        render: () => <PrototypeHistory onNew={() => setView('sim-intro')} />
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />
