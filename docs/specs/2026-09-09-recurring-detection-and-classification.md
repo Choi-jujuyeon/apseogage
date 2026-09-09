@@ -6,10 +6,10 @@
 - Jira: [S15P21A308-244](https://ssafy.atlassian.net/browse/S15P21A308-244) (`AI-001`) · [S15P21A308-237](https://ssafy.atlassian.net/browse/S15P21A308-237) (`BE-012`) · Sprint 3
 - 근거 Requirement: FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013, FR-TWIN-021, FR-REC-001, FR-REC-006 / BR-004, BR-029, BR-043
 - 관련 API: [REC-01](../api-spec/endpoints/rec.md) · [REC-02](../api-spec/endpoints/rec.md) · [REC-03](../api-spec/endpoints/rec.md) · [TX-02](../api-spec/endpoints/tx.md) · [TX-03](../api-spec/endpoints/tx.md) · [TX-04](../api-spec/endpoints/tx.md)
-- 관련 Event: 없음 (2026-09-09 김민서 확인 완료 — §Event 영향)
+- 관련 Event: 없음 (2026-09-09 확인 완료 — §Event 영향)
 - 이전 Spec: 없음
-- 요구사항과 차이: 있음. `AI-001` 의 `기술·연동` 이 `Python Service` 로 적혀 있으나 이 Spec 은 **Financial(Java)** 구현을 전제한다. 근거는 §핵심 설계 1. 요구사항 정의서 표기 수정은 박재명 합의 대상이다.
-- API 변경 여부: 있음(완료). `REC-01` 은 커밋 `e37a14a` 에서 보완했다. `REC-02`·`REC-03` 은 김민서 확인 대기다. 상태는 모두 `REVIEW` 를 유지한다.
+- 요구사항과 차이: 있음. `AI-001` 의 `기술·연동` 이 `Python Service` 로 적혀 있으나 이 Spec 은 **Financial(Java)** 구현을 전제한다. 근거는 §핵심 설계 1. `요구사항 정의서.md` 1656행의 표기는 담당자가 직접 반영한다.
+- API 변경 여부: 있음(완료). `REC-01` 은 커밋 `e37a14a` 에서 보완했다. `REC-02`·`REC-03` 은 2026-09-09 확인으로 확정했다. 상태는 모두 `REVIEW` 를 유지한다.
 - Event Contract 변경 여부: 없음
 
 ## 목표
@@ -51,10 +51,10 @@
 
 - **AI 카테고리 추정** — `classificationSource = AI_INTERPRETED` 는 [`AI-007`](https://ssafy.atlassian.net/browse/S15P21A308-320)(Medium) 범위다. 이번에 LLM 을 쓰지 않는다
 - **화면** — `FE-006` (`ClassifyModal`·`TwinReport`). [프론트엔드 화면 구현 계약](../FRONTEND_PROTOTYPE_CONTRACT.md) 참조
-- **Twin 생성·재생성** — `TWIN-01`, 김민서 범위. 이 Spec 은 후보 확정까지만 다룬다
-- **거래 수집·정규화** — `BE-005`(증분 동기화)·`BE-007`(POS Import)·`BE-013`(CashFlowEvent 정규화)이 선행이며 김민서 범위다
+- **Twin 생성·재생성** — `TWIN-01` 범위. 이 Spec 은 후보 확정까지만 다룬다
+- **거래 수집·정규화** — `BE-005`(증분 동기화)·`BE-007`(POS Import)·`BE-013`(CashFlowEvent 정규화)이 선행이다
 - **DB Migration 작성** — §DB 영향의 컬럼 부족을 기록만 한다. 스키마 변경은 소유자 합의 후 별도 작업
-- **`REC-02`·`REC-03` 계약 확정** — `twinRebuildRequired` 등 김민서 확인 대기
+- **`REC-02`·`REC-03` 계약 확정** — 2026-09-09 확인으로 완료. §API 영향
 - Jira 상태 변경·브랜치 조작·푸시·MR 생성
 
 ## 핵심 설계
@@ -133,7 +133,7 @@ n  = 1 :  amountVariance = 0
 
 ### 8. 후보와 패턴은 단일 테이블이다
 
-김민서 님이 선결 질문으로 제기했고 (2026-09-09) 대조 결과 **단일**로 확정했다.
+선결 질문으로 제기됐고 (2026-09-09) 대조 결과 **단일**로 확정했다.
 
 | 근거 | 확인 |
 | --- | --- |
@@ -151,7 +151,7 @@ n  = 1 :  amountVariance = 0
 
 `REC-01` 은 커밋 `e37a14a` 에서 보완을 마쳤다 — `UNCLASSIFIED` 추가, `classificationSource`·`categoryConfidence`·`categoryReason`·`needsReview` 추가, `confidence` → `detectionConfidence` 개명, `endsAt`·`page` 추가. 필드명과 신뢰도 임계값은 같은 파일의 `TX-01` 을 따랐다.
 
-`REC-02`·`REC-03` 은 **2026-09-09 김민서 확인으로 확정**했다.
+`REC-02`·`REC-03` 은 **2026-09-09 확인으로 확정**했다.
 
 | 결정 | 근거 |
 | --- | --- |
@@ -168,9 +168,9 @@ n  = 1 :  amountVariance = 0
 
 ## DB 영향
 
-**스키마 변경이 필요하다. 컬럼 안은 김민서 님께 회신했고 확정 대기다. 이번 Spec 에서는 Migration 을 쓰지 않는다.**
+**스키마 변경이 필요하다. 컬럼 안은 회신했고 확정 대기다. 이번 Spec 에서는 Migration 을 쓰지 않는다.**
 
-`financial.recurring_pattern` 현재 컬럼으로는 보완된 `REC-01` 계약을 저장할 수 없다. 김민서 님 지적대로 **추정값과 확정값을 같은 컬럼에 덮어쓰지 않는 구조**로 정리했다 — 덮어쓰면 `FR-NORM-010` 되돌리기의 원본이 사라진다.
+`financial.recurring_pattern` 현재 컬럼으로는 보완된 `REC-01` 계약을 저장할 수 없다. 검토 의견대로 **추정값과 확정값을 같은 컬럼에 덮어쓰지 않는 구조**로 정리했다 — 덮어쓰면 `FR-NORM-010` 되돌리기의 원본이 사라진다.
 
 | 컬럼 | 타입 | 성격 |
 | --- | --- | --- |
@@ -200,15 +200,15 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 
 `financial.classification_rule` 은 현재 컬럼으로 `FR-NORM-010`·`TX-03`·`TX-04` 를 충족한다. 변경 없음.
 
-**`docs/ERD.sql` 과 요구사항 9장 621행의 `RecurringPattern` 행은 김민서 님 소유라 이번에 수정하지 않았다.** 계약이 ERD 보다 앞서 나간 상태가 유지되며, 컬럼 확정 후 반영 주체를 정한다.
+**`docs/ERD.sql` 과 요구사항 9장 621행의 `RecurringPattern` 행은 `financial` 스키마·요구사항 정본 소유 범위라 이번에 수정하지 않았다.** 계약이 ERD 보다 앞서 나간 상태가 유지되며, 컬럼 확정 후 반영 주체를 정한다.
 
 ## Event 영향
 
-**없음. 2026-09-09 김민서 확인 완료.**
+**없음. 2026-09-09 확인 완료.**
 
 `REC-01~03` 모두 `관련 이벤트: 없음` 을 유지한다. `FINANCIAL_TWIN_UPDATED` 의 Producer 가 **Financial `batch`** 이고 ([Event Contract](../event-contract.md) 75행), *"`api` 프로파일이 발행하면 같은 현실 변화가 두 경로로 전파된다"* 는 경고가 있다(94행). `REC` 는 `api` 프로파일이므로 발행하지 않고, Twin 재생성(`batch`)이 발행한다.
 
-`twin.md` 의 *"`TWIN-01` 완료 시 발행"* 표기는 `TWIN-01` 이 202 접수만 하고 실제 빌드는 Job 이 하므로 부정확하다. **김민서 님이 자기 문서에서 정리하기로 했다.**
+`twin.md` 의 *"`TWIN-01` 완료 시 발행"* 표기는 `TWIN-01` 이 202 접수만 하고 실제 빌드는 Job 이 하므로 부정확하다. **Twin 문서 담당이 정리하기로 했다.**
 
 이 Spec 은 **새 Topic 을 만들지 않는다.** `BR-021` 에 해당하는 변경도 없다.
 
@@ -272,11 +272,11 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 
 ## 남은 작업 및 인계
 
-- **컬럼 확정 3건 (김민서)** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부. 회신했고 답 대기다
-- **`docs/ERD.sql` 컬럼 10개 반영** — 김민서 님 소유. 확정 후 반영 주체를 정한다
-- **요구사항 9장 621행 `RecurringPattern` 행 갱신** — 현재 *"분류, 주기, 평균 금액, 근거 거래, 상태"* 뿐이라 위 컬럼들이 없다. 김민서 님 소유
+- **컬럼 확정 3건 (스키마 소유 담당)** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부. 회신했고 답 대기다
+- **`docs/ERD.sql` 컬럼 10개 반영** — `financial` 스키마 소유 범위. 확정 후 반영 주체를 정한다
+- **요구사항 9장 621행 `RecurringPattern` 행 갱신** — 현재 *"분류, 주기, 평균 금액, 근거 거래, 상태"* 뿐이라 위 컬럼들이 없다. 요구사항 정본 소유 범위
 - **`AI-001` 의 `기술·연동` 표기 수정** — `요구사항 정의서.md` 1656행의 `Python Service` → Financial. 담당자가 직접 반영한다
 - **후보 상태 되돌리기 API 경로** — `FR-NORM-010` 충족을 위해 `REC-02` 계약에 추가 검토. 저장 원본은 컬럼 분리로 확보됐다
 - **`OQ-011` 정산 외 반복 유입** — 임대 수입·정기 납품 대금 등을 `REC` 가 다루는지 요구사항에 답이 없다. `.claude/harness/open-questions.md` 에 기록했으나 **그 파일은 `.gitignore` 대상이라 팀에 공유되지 않는다.** 팀 결정이 필요하다
-- **선행 대기** — `BE-005`·`BE-007`(김민서) 거래 데이터, `BE-001`(박재명) 공통 구조. 도착 전에는 골든 거래셋으로 규칙을 검증한다
+- **선행 대기** — `BE-005`·`BE-007` 거래 데이터, `BE-001` 공통 구조. 도착 전에는 골든 거래셋으로 규칙을 검증한다
 - 이번 Spec 시점에는 구현·테스트를 실행하지 않았다. 구현 검증 기록은 작업 후 이 문서에 추가한다
