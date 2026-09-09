@@ -1,7 +1,7 @@
 package com.ssafy.apseogage.financial.integration.infrastructure.ssafy;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationErrorType;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;

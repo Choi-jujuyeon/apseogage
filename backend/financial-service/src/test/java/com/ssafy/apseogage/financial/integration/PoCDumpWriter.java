@@ -1,9 +1,9 @@
 package com.ssafy.apseogage.financial.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -89,7 +89,9 @@ final class PoCDumpWriter {
 
 	private JsonNode mask(JsonNode node) {
 		if (node instanceof ObjectNode object) {
-			object.fieldNames().forEachRemaining(field -> {
+			// Jackson 3 에는 fieldNames() 가 없다. propertyNames() 가 대체이고 Collection 을 준다.
+			// 순회 중 put() 으로 값을 바꾸므로 이름 목록을 먼저 복사해 둔다.
+			for (String field : List.copyOf(object.propertyNames())) {
 				JsonNode value = object.get(field);
 				if (value.isValueNode()) {
 					if (FULLY_MASKED.contains(field)) {
@@ -102,7 +104,7 @@ final class PoCDumpWriter {
 				else {
 					mask(value);
 				}
-			});
+			}
 		}
 		else if (node instanceof ArrayNode array) {
 			array.forEach(this::mask);

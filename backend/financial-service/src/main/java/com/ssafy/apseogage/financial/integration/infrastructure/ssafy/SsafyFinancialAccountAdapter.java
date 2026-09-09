@@ -1,6 +1,6 @@
 package com.ssafy.apseogage.financial.integration.infrastructure.ssafy;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.ssafy.apseogage.financial.integration.domain.AccountRef;
 import com.ssafy.apseogage.financial.integration.domain.AccountTokens;
 import com.ssafy.apseogage.financial.integration.domain.AccountType;

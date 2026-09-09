@@ -1,8 +1,8 @@
 package com.ssafy.apseogage.financial.integration.infrastructure.ssafy;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationErrorType;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
@@ -27,7 +27,7 @@ final class SsafyResponses {
 		try {
 			return objectMapper.readTree(body);
 		}
-		catch (JsonProcessingException e) {
+		catch (JacksonException e) {
 			throw new IntegrationException(IntegrationErrorType.UNKNOWN, ProviderCode.SSAFY_FINANCE, null,
 					"응답 JSON 파싱 실패: path=" + path);
 		}

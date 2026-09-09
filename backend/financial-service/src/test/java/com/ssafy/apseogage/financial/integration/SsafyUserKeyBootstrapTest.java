@@ -3,7 +3,7 @@ package com.ssafy.apseogage.financial.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationErrorType;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
 import com.ssafy.apseogage.financial.integration.infrastructure.config.IntegrationProperties;

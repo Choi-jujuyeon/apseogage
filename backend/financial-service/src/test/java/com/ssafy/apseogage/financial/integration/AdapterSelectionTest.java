@@ -2,7 +2,7 @@ package com.ssafy.apseogage.financial.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ssafy.apseogage.financial.common.config.ClockConfig;
 import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
 import com.ssafy.apseogage.financial.integration.domain.PaymentChannel;
 import com.ssafy.apseogage.financial.integration.domain.PosPort;
@@ -16,15 +16,13 @@ import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockSettlem
 import com.ssafy.apseogage.financial.integration.infrastructure.settlementfile.SettlementFileAdapter;
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyFinancialAccountAdapter;
 import com.ssafy.apseogage.financial.integration.infrastructure.tossplace.TossPlacePosAdapter;
-import java.time.Clock;
-import java.time.ZoneId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.PropertyPlaceholderAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * {@code ADAPTER_FINANCIAL} / {@code ADAPTER_POS} / {@code ADAPTER_SETTLEMENT} 전환이
@@ -42,23 +40,20 @@ import org.springframework.context.annotation.Configuration;
  */
 class AdapterSelectionTest {
 
+	/**
+	 * <b>테스트가 {@code ObjectMapper} 를 직접 만들어 주지 않는다.</b>
+	 *
+	 * <p>예전에는 {@code TestSupport} 가 Jackson 2 {@code ObjectMapper} 빈을 올렸고, 그것이
+	 * "real 모드가 Boot 기본 설정에서는 아예 기동되지 않는다" 는 사실을 가리고 있었다.
+	 * Boot 4 의 기본 JSON 자동 설정은 Jackson 3({@code tools.jackson}) 빈만 만든다.
+	 *
+	 * <p>그래서 여기서는 {@link JacksonAutoConfiguration} 을 <b>Boot 가 실제로 쓰는 그대로</b>
+	 * 얹는다. 우리 Adapter 가 요구하는 타입이 Boot 가 주는 타입과 어긋나면 이 러너가 깨진다.
+	 */
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
-			.withConfiguration(AutoConfigurations.of(PropertyPlaceholderAutoConfiguration.class))
-			.withUserConfiguration(TestSupport.class, IntegrationConfig.class, AdapterSelectionConfig.class);
-
-	@Configuration(proxyBeanMethods = false)
-	static class TestSupport {
-
-		@Bean
-		Clock clock() {
-			return Clock.system(ZoneId.of("Asia/Seoul"));
-		}
-
-		@Bean
-		ObjectMapper objectMapper() {
-			return new ObjectMapper();
-		}
-	}
+			.withConfiguration(AutoConfigurations.of(
+					PropertyPlaceholderAutoConfiguration.class, JacksonAutoConfiguration.class))
+			.withUserConfiguration(ClockConfig.class, IntegrationConfig.class, AdapterSelectionConfig.class);
 
 	// ────────────────────────────────────────────────────────────
 
@@ -78,16 +73,7 @@ class AdapterSelectionTest {
 	@Test
 	@DisplayName("ADAPTER_FINANCIAL=real 이면 SSAFY Adapter 가 선택된다")
 	void realFinancialSelectsSsafy() {
-		runner.withPropertyValues(
-				"apseogage.integration.financial.adapter=real",
-				"apseogage.integration.financial.ssafy.base-url=https://finopenapi.ssafy.io/ssafy/api/v1",
-				"apseogage.integration.financial.ssafy.api-key=dummy-api-key",
-				"apseogage.integration.financial.ssafy.user-key=dummy-user-key",
-				"apseogage.integration.financial.ssafy.institution-code=00100",
-				"apseogage.integration.financial.ssafy.fintech-app-no=001",
-				"apseogage.integration.financial.ssafy.connect-timeout=5s",
-				"apseogage.integration.financial.ssafy.read-timeout=60s",
-				"apseogage.integration.account-token-secret=dummy-token-secret")
+		realProperties()
 				.run(context -> {
 					assertThat(context).hasNotFailed();
 					FinancialAccountPort port = context.getBean(FinancialAccountPort.class);
@@ -95,6 +81,26 @@ class AdapterSelectionTest {
 					assertThat(port.provider()).isEqualTo(ProviderCode.SSAFY_FINANCE);
 					assertThat(port.real()).isTrue();
 				});
+	}
+
+	@Test
+	@DisplayName("real 모드가 Boot 기본 자동 설정만으로 기동된다 — 테스트가 빈을 만들어 주지 않는다")
+	void realModeStartsOnBootDefaults() {
+		realProperties().run(context -> {
+			// 이 단정이 회귀 방지선이다. Adapter 가 요구하는 JSON 매퍼 타입이 Boot 가 만드는
+			// 타입과 어긋나면 여기서 UnsatisfiedDependencyException 으로 잡힌다.
+			assertThat(context).hasNotFailed();
+
+			// Boot 가 만든 매퍼가 하나 있고, 그것이 Jackson 3 이다.
+			assertThat(context).hasSingleBean(ObjectMapper.class);
+			assertThat(context.getBean(ObjectMapper.class).getClass().getName())
+					.startsWith("tools.jackson.");
+
+			// Jackson 2 매퍼 빈은 없어야 한다 — 있으면 예전처럼 문제를 가린다.
+			assertThat(context.getBeanNamesForType(com.fasterxml.jackson.databind.ObjectMapper.class))
+					.as("Jackson 2 ObjectMapper 빈이 있으면 real 모드 배선 문제가 다시 가려진다")
+					.isEmpty();
+		});
 	}
 
 	@Test
@@ -179,5 +185,19 @@ class AdapterSelectionTest {
 		runner.withPropertyValues("apseogage.integration.settlement.adapter=real")
 				.run(context -> assertThat(context.getBeansOfType(SettlementImportPort.class).values())
 						.allMatch(port -> port.requiredColumns().isEmpty()));
+	}
+
+	/** real 금융 Adapter 를 조립하는 데 필요한 최소 설정. 자격증명은 형식만 채운 더미다. */
+	private ApplicationContextRunner realProperties() {
+		return runner.withPropertyValues(
+				"apseogage.integration.financial.adapter=real",
+				"apseogage.integration.financial.ssafy.base-url=https://finopenapi.ssafy.io/ssafy/api/v1",
+				"apseogage.integration.financial.ssafy.api-key=dummy-api-key",
+				"apseogage.integration.financial.ssafy.user-key=dummy-user-key",
+				"apseogage.integration.financial.ssafy.institution-code=00100",
+				"apseogage.integration.financial.ssafy.fintech-app-no=001",
+				"apseogage.integration.financial.ssafy.connect-timeout=5s",
+				"apseogage.integration.financial.ssafy.read-timeout=60s",
+				"apseogage.integration.account-token-secret=dummy-token-secret");
 	}
 }

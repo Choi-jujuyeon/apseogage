@@ -2,7 +2,7 @@ package com.ssafy.apseogage.financial.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.financial.integration.domain.AccountRef;
 import com.ssafy.apseogage.financial.integration.domain.AccountTokens;
 import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
