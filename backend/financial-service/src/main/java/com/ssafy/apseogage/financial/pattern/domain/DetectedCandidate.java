@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.pattern.domain;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -77,7 +78,7 @@ public record DetectedCandidate(
 	/**
 	 * 이 값 이상이면 금액이 한 가지를 설명하지 못한다고 본다. 변동계수 50 % 다.
 	 *
-	 * <p>요구사항에 값이 없어 여기서 고정한다. 실제 사례로 경계를 확인했다.
+	 * <p>요구사항에 값이 없어 여기서 고정한다.
 	 * <pre>
 	 *   완전 정액                              0.0 %
 	 *   임대료 인상 (2.5M 3 회 → 2.6M 3 회)     2.1 %
@@ -85,8 +86,17 @@ public record DetectedCandidate(
 	 *   상여 있는 급여 (2M 5 회 + 4M 1 회)      35.0 %
 	 *   월세와 청소료 혼합                     100.0 % (상한)
 	 * </pre>
-	 * 정상적으로 금액이 흔들리는 반복은 35 % 아래에 모이고, 서로 다른 반복이 섞인 경우만
-	 * 50 % 를 넘는다.
+	 *
+	 * <p><b>이것은 판별식이 아니라 휴리스틱이다.</b> 위 예시는 임계값을 정한 근거이고
+	 * "50 % 를 넘으면 서로 다른 반복이 섞였다" 를 보증하지 않는다. 오탐과 미탐이 둘 다 있다.
+	 * <pre>
+	 *   미탐: 주간 10 만원 13 건 + 월간 15 만원 3 건  → 1842bp, 경고 없음
+	 *         실제로 두 흐름인데 금액이 비슷해 걸리지 않는다
+	 *   오탐: 한 공과금의 [10만, 10만, 10만, 40만]    → 8571bp, 경고
+	 *         단일 비용의 변동인데 걸린다
+	 * </pre>
+	 * 그래서 이 값이 참이라고 <b>서로 다른 거래가 섞였다고 단정하지 않는다.</b> 화면은
+	 * "금액 변동이 커 확인이 필요하다" 로 다루고 판단은 사용자에게 맡긴다 (FR-NORM-013).
 	 */
 	public static final int MIXED_AMOUNT_THRESHOLD_BASIS_POINTS = 5_000;
 
@@ -107,14 +117,26 @@ public record DetectedCandidate(
 	 * 상한을 둔다 — 평균보다 편차가 큰 경우가 실제로 있고, 그때 비율의 크기 자체는 더
 	 * 알려주는 것이 없다.
 	 *
+	 * <p><b>{@link BigInteger} 로 곱한다.</b> {@code amountVariance * 10000} 을
+	 * {@code long} 으로 하면 편차가 9.2 x 10^14 를 넘는 순간 상한을 넘어 <b>음수로
+	 * 감싸인다.</b> 그러면 {@code Math.min} 이 그것을 복구하지 못하고
+	 * {@link #amountsLookMixed()} 가 {@code false} 를 돌려준다 — 확인이 필요한 후보를
+	 * 안전하다고 판정하는 방향이라 가장 나쁘다. 결과를 0 으로 보정하는 것도 그 잘못된
+	 * 판정을 숨기는 것이라 하지 않는다.
+	 *
+	 * <p>같은 이유로 {@link SampleStatistics} 도 편차 제곱합을 {@code BigInteger} 로
+	 * 누적한다.
+	 *
 	 * <p>평균이 0 이면 0 이다. 금액 0 원 거래만 모인 반복은 편차도 0 이다.
 	 */
 	public int amountVariationBasisPoints() {
 		if (averageAmount == 0L) {
 			return 0;
 		}
-		long ratio = amountVariance * 10_000L / averageAmount;
-		return (int) Math.min(ratio, 10_000L);
+		BigInteger ratio = BigInteger.valueOf(amountVariance)
+				.multiply(BigInteger.valueOf(10_000L))
+				.divide(BigInteger.valueOf(averageAmount));
+		return ratio.min(BigInteger.valueOf(10_000L)).intValueExact();
 	}
 
 	/**

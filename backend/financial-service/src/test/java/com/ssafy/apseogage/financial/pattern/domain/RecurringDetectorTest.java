@@ -371,17 +371,68 @@ class RecurringDetectorTest {
 		}
 
 		@Test
+		@DisplayName("3차 재검토 · 금액이 커도 변동 비율이 0~10000 을 벗어나지 않는다")
+		void amountVariationDoesNotOverflow() {
+			// amountVariance * 10000 이 long 상한(약 9.2e18)을 넘으면 음수로 감싸이고
+			// Math.min 이 그것을 복구하지 못해 amountsLookMixed() 가 false 가 된다.
+			// 거짓 안전 판정이므로 결과를 0 으로 보정해 숨겨서도 안 된다.
+			List<CashFlowSample> samples = new ArrayList<>();
+			samples.add(sample(1L, "가나법인", 1_000_000_000_000_000L, LocalDate.of(2026, 5, 10)));
+			samples.add(sample(2L, "가나법인", 1_000_000_000_000_000L, LocalDate.of(2026, 6, 10)));
+			samples.add(sample(3L, "가나법인", 1_000_000_000_000_000L, LocalDate.of(2026, 7, 10)));
+			samples.add(sample(4L, "가나법인", 4_000_000_000_000_000L, LocalDate.of(2026, 8, 10)));
+
+			DetectedCandidate candidate = RecurringDetector.detect(samples, BASE_DATE).get(0);
+
+			assertThat(candidate.averageAmount()).isEqualTo(1_750_000_000_000_000L);
+			assertThat(candidate.amountVariance()).isEqualTo(1_500_000_000_000_000L);
+			assertThat(candidate.amountVariationBasisPoints())
+					.as("1.5e15 * 10000 / 1.75e15 = 8571. 곱셈이 먼저면 -1969 이 된다")
+					.isEqualTo(8_571);
+			assertThat(candidate.amountsLookMixed())
+					.as("음수가 되면 임계값 비교가 false 로 뒤집힌다")
+					.isTrue();
+		}
+
+		@Test
+		@DisplayName("3차 재검토 · 같은 거래처에 월간 흐름이 둘이면 후보가 없다 (한계 관측)")
+		void twoMonthlyStreamsToSameMerchantYieldNothing() {
+			// 일회성 거래가 전혀 없어도 발생한다. 매월 5일 월세와 20일 보험료를 섞으면
+			// 간격이 15·16 일로 번갈아 나와 중앙값이 어느 주기 구간에도 들지 않는다.
+			List<CashFlowSample> samples = new ArrayList<>();
+			for (int month = 3; month <= 8; month++) {
+				samples.add(sample(month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 5)));
+				samples.add(sample(100L + month, "가나관리", 200_000L, LocalDate.of(2026, month, 20)));
+			}
+
+			assertThat(RecurringDetector.detect(samples, BASE_DATE))
+					.as("키 충돌은 사라졌지만 탐지 범위가 줄었다. 검토 후보 하나로 전환되지도 않는다 "
+							+ "— Spec 핵심 설계 4-1 의 한계다")
+					.isEmpty();
+		}
+
+		@Test
 		@DisplayName("거래처·주기당 후보가 하나라 동일성 키가 겹치지 않는다")
 		void candidateKeysAreUnique() {
-			// 같은 거래처의 5일·20일 지출. 분리기가 있을 때는 후보 2 개가 같은 키를 가졌다.
+			// 분리기가 있을 때는 한 거래처에서 후보 2 개가 나와 같은 키를 공유했다.
+			// 지금은 거래처별로 하나씩 나오므로 키가 겹치지 않는다.
+			//
+			// 입력을 서로 다른 거래처로 둔 이유는 후보가 실제로 만들어져야 이 단언이
+			// 의미를 갖기 때문이다. 같은 거래처의 5일·20일 지출은 후보가 0 개여서
+			// 키 유일성을 검사하지 못한다 — 그 한계는
+			// twoMonthlyStreamsToSameMerchantYieldNothing 이 따로 관측한다.
 			List<CashFlowSample> samples = new ArrayList<>();
-			for (int month = 1; month <= 4; month++) {
-				samples.add(sample(month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 5)));
-				samples.add(sample(100L + month, "가나관리", 300_000L, LocalDate.of(2026, month, 20)));
+			samples.addAll(monthlyOn5th("가나부동산", 2_500_000L, 3, 8));
+			for (int month = 3; month <= 8; month++) {
+				samples.add(sample(100L + month, "한국전력", 180_000L, LocalDate.of(2026, month, 20)));
 			}
 
 			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
 
+			assertThat(candidates)
+					.as("후보가 비어 있으면 이 단언은 0 == 0 으로 공허하게 통과한다. "
+							+ "키 유일성을 실제로 검사하려면 후보가 있어야 한다")
+					.isNotEmpty();
 			assertThat(candidates.stream().map(DetectedCandidate::key).distinct().count())
 					.as("키가 겹치면 재동기화에서 어느 후보를 갱신할지 알 수 없다 (Spec 핵심 설계 5)")
 					.isEqualTo(candidates.size());

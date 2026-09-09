@@ -253,6 +253,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |
 | `needsReview`와 `reviewReason`은 **한쪽만 있을 수 없다.** 검토가 필요하면 사유가 있고, 필요 없으면 사유가 없다 | FR-NORM-013 |
 | 후보는 **거래처·주기당 하나**다. 한 거래처에 성격이 다른 반복이 함께 있으면 `averageAmount`가 두 흐름의 혼합이 된다 — 매주 10만원 13건과 매월 100만원 3건이면 268,750원이다. `amountVariance / averageAmount`가 **50% 이상**이면 그 평균을 확정값으로 제시하지 않고 `needsReview: true` · `reviewReason: MIXED_AMOUNTS`로 내린다 | FR-NORM-013, BR-013 |
+| `MIXED_AMOUNTS`는 **판별식이 아니라 휴리스틱**이다. *"금액 변동이 커 확인이 필요하다"*는 뜻이며 **서로 다른 거래가 섞였다고 단정하지 않는다.** 오탐(단일 공과금의 큰 변동)과 미탐(금액이 비슷한 두 흐름)이 둘 다 있다. 화면도 단정하지 않는다 | FR-NORM-013 |
 | `alternativeCategories`는 **엔진이 함께 걸었던 후보**다. 교정 UI 의 선택 목록이 아니다 — 화면은 `RecurringCategory` 전체(`OTHER` 포함)를 제시하고, 이 배열은 *"엔진도 이것들을 의심했다"* 는 힌트로만 쓴다 | FR-NORM-009, FR-NORM-011 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 

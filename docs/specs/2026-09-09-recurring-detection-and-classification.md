@@ -207,10 +207,9 @@ amountVariationBasisPoints = amountVariance * 10000 / averageAmount   (10000 상
 50% 이상이면  needsReview: true · reviewReason: MIXED_AMOUNTS
 ```
 
-임계값 5000bp 는 실제 사례로 경계를 확인했다. 정상적으로 금액이 흔들리는 반복은 35 % 아래에
-모이고, 서로 다른 반복이 섞인 경우만 50 % 를 넘는다.
+임계값 5000bp 는 아래 사례로 정했다.
 
-| 사례 | 변동계수 | 혼합 |
+| 사례 | 변동계수 | 경고 |
 | --- | --- | --- |
 | 완전 정액 | 0.0 % | 아니오 |
 | 임대료 인상 (2.5M 3 회 → 2.6M 3 회) | 2.1 % | 아니오 |
@@ -218,13 +217,35 @@ amountVariationBasisPoints = amountVariance * 10000 / averageAmount   (10000 상
 | 상여 있는 급여 (2M 5 회 + 4M 1 회) | 35.0 % | 아니오 |
 | 월세와 청소료 혼합 | 100 % (상한) | **예** |
 
+**이것은 판별식이 아니라 휴리스틱이다 (2026-09-09 3 차 재검토).** 위 표는 임계값을 정한
+근거이며 *"50 % 를 넘으면 서로 다른 반복이 섞였다"* 를 보증하지 않는다. 오탐과 미탐이 둘 다
+있다.
+
+| 유형 | 입력 | 비율 | 실제 |
+| --- | --- | --- | --- |
+| 미탐 | 주간 10 만원 13 건 + 월간 15 만원 3 건 | 1842bp · 경고 없음 | 실제로 두 흐름인데 금액이 비슷해 걸리지 않는다 |
+| 오탐 | 한 공과금의 `[10만, 10만, 10만, 40만]` | 8571bp · 경고 | 단일 비용의 변동인데 걸린다 |
+
+그래서 이 값은 *"금액 변동이 커 확인이 필요한 후보"* 를 고르는 신호이고, **서로 다른
+거래가 섞였다고 단정하지 않는다.** 화면도 그렇게 표시해야 한다.
+
 이 판정은 **1 층에 둔다.** *"금액이 흩어져 있다"* 는 데이터에서 나오는 사실이고 의미 해석이
 아니다. `detectionConfidence` 는 건드리지 않았다 — 그것은 주기 규칙성을 재는 값이고 금액
 혼합은 별개 사실이다 (`BR-043`).
 
-**남는 한계.** 한 거래처에 일회성 지출이 많고 그 사이에 월간 반복이 섞여 있으면 간격
-중앙값이 어느 구간에도 들지 않아 후보가 나오지 않는다. 이것은 분리기가 만든 회귀가 아니라
-**"거래처당 후보 하나" 설계의 한계**이며 분리기 도입 전에도 같았다.
+**남는 한계 — 키 충돌 제거와 탐지 범위 축소는 다르다 (2026-09-09 3 차 재검토).**
+
+거래처당 후보 하나로 돌아가 `CandidateKey` 충돌은 사라졌다. 그러나 **혼합 거래처가 검토
+후보 하나로 전환되는 것은 아니다** — 다음 두 경우는 후보가 **0 개**다.
+
+| 경우 | 왜 |
+| --- | --- |
+| 같은 거래처에 **월간 흐름이 둘** (매월 5 일 월세 + 20 일 보험료) | 간격이 15·16 일로 번갈아 나와 중앙값이 어느 주기 구간에도 들지 않는다. **일회성 거래가 전혀 없어도 발생한다** |
+| 일회성 지출이 많고 그 사이에 월간 반복이 섞인 경우 | 같은 이유다 |
+
+둘 다 분리기가 만든 회귀가 아니라 **"거래처당 후보 하나" 설계의 한계**이며 도입 전에도
+같았다. `RecurringDetectorTest.twoMonthlyStreamsToSameMerchantYieldNothing` 이 이 한계를
+관측으로 고정한다 — **통과가 기능 인수를 뜻하지 않는다.**
 
 ### 5. 후보 동일성과 재동기화
 
@@ -315,7 +336,7 @@ amountVariationBasisPoints = amountVariance * 10000 / averageAmount   (10000 상
 | `category_reason` | `VARCHAR(500) NULL` | 분류 근거. **저장 직전 앱 레이어에서 자른다** (§예외 상황) |
 | `confirmed_category` | `VARCHAR(50) NULL` | **사용자 확정** 분류 |
 | `needs_review` | `BOOLEAN NOT NULL` | 검토 필요 |
-| `review_reason` | `VARCHAR(50) NULL` | `LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `UNCLASSIFIED` |
+| `review_reason` | `VARCHAR(50) NULL` | `LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `UNCLASSIFIED` / `MIXED_AMOUNTS` |
 | `ends_at` | `DATE NULL` | 반복 종료 예정일 |
 | `occurrence_count` | `INT NOT NULL` | 발생 횟수 |
 
@@ -593,6 +614,30 @@ ArchitectureRulesTest                                 3건
 섞였다"* 를 표현할 수 없었다. `REC-01` 이 `REVIEW` 이고 소비자가 0 건이라 비용은 없으나
 `BE-012` 인수조건에 반영해야 한다.
 
+**2026-09-09 (6) — 3차 재검토 반영**
+
+방향(분리기 폐기 + 금액 경고)은 수용됐고 `P2` 두 건과 부수 지적 3 건을 고쳤다.
+
+| # | 문제 | 처리 |
+| --- | --- | --- |
+| P2 | `amountVariance * 10000` 이 `long` 을 넘어 음수로 감싸였다. 편차 1.5×10^15 에서 기대 8571bp 대신 **-1969bp** 가 나오고 `Math.min` 이 복구하지 못해 `amountsLookMixed()` 가 `false` — **거짓 안전 판정**이다 | `BigInteger` 로 곱한다. 결과를 0 으로 보정하지 않는다 — 그것은 잘못된 판정을 숨긴다. `SampleStatistics` 가 같은 이유로 `BigInteger` 를 쓴다 |
+| P2 | 새 `INF-003` 표가 `category_source` 를 *"분류가 정해진 행에만"* 이라 했는데, 같은 Spec §DB 영향과 `noMatch()` 는 **미분류도 `MERCHANT_RULE`** 이다. 표대로 하면 `NOT NULL` 계약을 못 채운다 | 출처는 *"누가 판정했는가"* 이고 *"분류에 성공했는가"* 가 아니라고 명시. `needs_review` 조건에 금액 혼합을 추가하고, `review_reason` 컬럼 목록도 4 개로 맞췄다 |
+| 관측 | `candidateKeysAreUnique` 가 후보 0 개일 때 `0 == 0` 으로 **공허하게 통과**했다. 5 일·20 일 입력이 실제로 후보 0 개여서 *"보존했다"* 의 근거가 못 됐다 | 입력을 후보가 나오는 것(서로 다른 두 거래처)으로 바꾸고 `isNotEmpty()` 를 앞에 뒀다. 5 일·20 일 한계는 별도 관측 테스트로 분리 |
+| 관측 | 한계를 *"일회성 지출이 많은 경우"* 로만 적었다. **일회성이 전혀 없어도** 같은 거래처에 월간 흐름이 둘이면 후보가 0 개다 | 두 경우를 표로 나눴다. **키 충돌 제거와 탐지 범위 축소를 구분**했다 |
+| 관측 | 임계값을 *"정상은 35 % 아래, 섞인 경우만 50 % 초과"* 로 일반화해 적었다 | **판별식이 아니라 휴리스틱**으로 재서술하고 오탐·미탐 반례를 표로 넣었다 |
+
+**반례 (리뷰 제시, 검산 일치)**
+
+| 유형 | 입력 | 비율 |
+| --- | --- | --- |
+| 미탐 | 주간 10 만원 13 건 + 월간 15 만원 3 건 | 1842bp · 경고 없음 |
+| 오탐 | 한 공과금의 `[10만, 10만, 10만, 40만]` | 8571bp · 경고 |
+
+**`BE-012` 로 넘기는 것** — `amountsLookMixed()` 를 최종 `needsReview` 로 합성하는 경로가
+아직 없다. ① 이 사실을 알리고 `ReviewReason`·API 문구는 갖췄으나 행을 조립하는 코드는
+`BE-012` 범위다. 미분류·급여 불확실성·금액 경고가 동시에 있을 때 **단일 `reviewReason` 선택
+규칙**도 그때 정한다. 사용자 확인 이후의 해제·재동기화 정책과 함께 검증한다.
+
 **남은 것**
 - **묶음 거절 시 상대방별 후보로 되돌릴 경로가 계약에 없다.** 비파괴 설계라 데이터는 남지만 `REC-02` 가 그것을 표현하지 못한다. §예외 상황의 *"`DETECTED` 로 되돌리는 경로가 없다"* 와 같은 뿌리다
 - **마이그레이션은 `financial-service` 의 `V2` 다 (2026-09-09 확인)** — `S15P21A308-413` 이 Flyway 를 **서비스별 `V1` 하나로 재구성**했다 (`V2`·`V3` 삭제, `public_id` 를 `V1` 에 통합). `financial-service` 에는 `V1__init_financial.sql` 하나만 있으므로 다음은 `V2` 다.
@@ -615,10 +660,10 @@ ArchitectureRulesTest                                 3건
 
 | 컬럼 | 값 |
 | --- | --- |
-| `category_source` | `MERCHANT_RULE`. Rule 이 판정했다는 뜻이므로 분류가 정해진 행에만 |
+| `category_source` | Rule 판정으로 만든 행이면 **성공·미분류 모두 `MERCHANT_RULE`** 이다. 출처는 "누가 판정했는가" 이고 "분류에 성공했는가" 가 아니다 — Rule 이 *"일치 항목 없음"* 을 판정한 것도 Rule 판정이며, 그래서 이 컬럼이 `NOT NULL` 로 성립한다 (§DB 영향, `CategoryClassifier.noMatch()`) |
 | `occurrence_count` | 그 행의 근거 거래 수. 상수로 채우지 않는다 |
-| `needs_review` | **행마다 다르다.** `suggested_category` 가 `UNCLASSIFIED` 이거나 `category_confidence` 가 0.85 미만이거나 급여 수취인 수가 불확실하면 `true` 다 |
-| `review_reason` | `needs_review` 가 참인 행에만. `UNCLASSIFIED` / `LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `MIXED_AMOUNTS` |
+| `needs_review` | **행마다 다르다.** 다음 중 하나라도 해당하면 `true` — ① `suggested_category` 가 `UNCLASSIFIED` ② `category_confidence` 가 0.85 미만 ③ 급여 수취인 수가 불확실 ④ **금액 변동이 커 확인이 필요** (§핵심 설계 4-1) |
+| `review_reason` | `needs_review` 가 참인 행에만. `UNCLASSIFIED` / `LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `MIXED_AMOUNTS`. 둘 이상 해당하는 행의 단일 값 선택 규칙은 `BE-012` 에서 정한다 |
 
 **일괄 `needs_review = false` 는 미분류나 불확실한 급여 후보까지 확정된 것처럼 만든다** — `FR-NORM-009`·`FR-NORM-013` 이 확인 대상으로 남기라고 요구한 행들이 확인 목록에서 빠진다.
 
