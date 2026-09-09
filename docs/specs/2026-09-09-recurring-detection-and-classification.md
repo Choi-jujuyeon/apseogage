@@ -335,7 +335,10 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 
 ## 구현 검증 기록
 
-**2026-09-09 — 구현 범위 ① (반복성 탐지) 완료**
+**2026-09-09 (1) — 구현 범위 ① 중 주기·금액·결정론**
+
+> 최초에 이 항목을 *"① 완료"* 로 적었으나 **틀렸다.** ① 의 네 항목 중 `FR-NORM-007`
+> 급여성 수취인 수를 구현하지 않은 상태였다. 아래 (2) 에서 보완했다.
 
 `financial/pattern/domain` 에 결정론 탐지를 구현했다. **② Rule 카테고리 판정은 아직이다.**
 후보에 분류 필드가 없는 것은 의도적이다 — §핵심 설계 2 의 1 층 산출물이며, 아직 돌지 않은
@@ -368,7 +371,49 @@ ArchitectureRulesTest                tests=3   failures=0
 
 - 테스트 기대값은 **구현을 호출해 얻지 않았다.** 실수 연산으로 참 표본표준편차를 따로 구해 반올림한 값이다. 구현을 그대로 불러 비교하면 산식이 틀려도 통과한다
 - `LocalDate.now()` 금지 ArchUnit 규칙을 추가했고, **임시로 위반을 넣어 실제로 실패하는 것을 확인한 뒤 되돌렸다.** 통과만 보고 넘어가면 무력한 규칙일 수 있다
-- 남은 것: ② Rule 카테고리 판정, `FR-NORM-007` 급여성 수취인 수(② 의 급여 판정이 선행), `V4` 마이그레이션(Docker 확보 후 `FlywayMigrationTest` 까지 실행)
+- 이 시점에 빠져 있던 것: `FR-NORM-007` 급여성 수취인 수, 계약의 `alternativeCategories`(필수) · `payeeCount` · `note`
+
+**2026-09-09 (2) — 구현 범위 ① 중 `FR-NORM-007` 수취인 묶기**
+
+계약의 `rc_01JD2` 예시가 후보 하나로 **상대방 6인**을 덮는다. ① 은 `merchantNameNormalized`
+로 묶으므로 이 경우 후보 6 개가 나온다. 급여는 사람마다 계좌가 다르고 사람 이름(`박○○`)
+에는 걸릴 키워드가 없어서 **날짜 구조가 유일한 신호**다. ① 의 출력을 입력으로 받는
+후처리로 얹었다 — `RecurringDetector` 를 고치지 않았다.
+
+| 파일 | 역할 |
+| --- | --- |
+| `PayeeClusterKey` | 묶음 키. `merchantNameNormalized` 가 **없는** 것이 요점이다 |
+| `PayeeCluster` | 같은 날 여러 수취인 묶음. `payeeCount` 와 총액 |
+| `ClusteringResult` | 원본 후보 전체 + 묶음. 비파괴 |
+| `PayeeClusterer` | 묶기 |
+
+설계 판단 네 가지다.
+
+- **묶음은 카테고리를 말하지 않는다.** `PAYROLL` 판정은 ② 의 몫이다. *"같은 날 N 명에게 나간다"* 는 숫자이고 *"그것이 급여다"* 는 의미다. 여기서 단정하면 `category_source NOT NULL` 을 정당화한 층 분리가 무너진다
+- **원본을 지우지 않는다.** 5 일에 나가는 임대료와 공과금도 *"같은 날 2 명"* 이라 오탐이 흔하다. 상대방별 후보를 지우면 사용자가 묶음을 거절했을 때 되돌릴 것이 없다. 무엇을 저장할지는 급여 판정 후에 정한다
+- **금액 유사성을 요구하지 않는다.** 점장 500 만원과 알바 80 만원은 둘 다 급여다. 유사성을 조건에 넣으면 실제 급여가 잡히지 않는다
+- **날짜에 허용 오차를 두지 않는다.** 25 일 급여가 주말이면 밀리므로 오차를 두고 싶어지지만, 25·26·27 이 사슬로 이어져 어디서 끊는지가 입력 순서에 달리고 묶기가 **비결정적**이 된다 (`FR-NORM-004`). 정확 일치로 두고 놓치는 경우는 사용자 확인에 맡긴다
+
+```text
+./gradlew :financial-service:test --rerun-tasks   --tests '*SampleStatisticsTest' --tests '*RecurringDetectorTest'   --tests '*PayeeClustererTest' --tests '*ArchitectureRulesTest'
+
+SampleStatisticsTest                                12건
+RecurringDetectorTest$Detection                      5건
+RecurringDetectorTest$NotDetected                    8건
+RecurringDetectorTest$Determinism                    5건
+PayeeClustererTest$Clustered                         7건
+PayeeClustererTest$NotClustered                      5건
+PayeeClustererTest$NonDestructiveAndDeterministic    4건
+ArchitectureRulesTest                                3건
+합계 49건 실패 0 · 2 회 연속 실행 결과 동일
+```
+
+**남은 것**
+
+- **② Rule 카테고리 판정** — 7 종 판정 · `categoryConfidence` · `categoryReason` · `alternativeCategories`(계약 필수) · `needsReview`. 임계값은 계약이 준 0.85 / 0.60 을 쓴다. 내장 키워드 사전은 **코드**가 정본이다 — `classification_rule` 은 `created_by_user_id NOT NULL` 인 **사용자 규칙** 저장소이고(`TX-03` 의 `revertible`), `FR-NORM-005` 여섯 항목을 잡는 사전은 테이블이 없다. 사용자 규칙은 infrastructure 가 읽어 도메인에 주입한다
+- **`OTHER` 는 enum 에 있다.** 계약 `suggestedCategory` 에 `OTHER` 가 존재한다. 사용자가 *"기타"* 를 **고른** 결과이며 Rule 이 판정 실패로 내리는 값이 아니다 (`FR-NORM-009`). enum 에는 넣고 Rule 산출은 금지한다
+- **묶음 거절 시 상대방별 후보로 되돌릴 경로가 계약에 없다.** 비파괴 설계라 데이터는 남지만 `REC-02` 가 그것을 표현하지 못한다. §예외 상황의 *"`DETECTED` 로 되돌리는 경로가 없다"* 와 같은 뿌리다
+- **`V4` 마이그레이션** — Docker 확보 후 `FlywayMigrationTest` 까지 실행한다
 
 ## 남은 작업 및 인계
 
