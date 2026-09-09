@@ -124,6 +124,91 @@ function Import-DotEnv {
     if ($missing.Count -gt 0) {
         throw ".env 에 값이 비어 있습니다: $($missing -join ', ')`n   빈 값으로 두면 나중에 'password authentication failed' 로 나타납니다."
     }
+
+    Set-JwtKeyIfMissing
+}
+
+# .env 의 KEY= 줄을 값으로 바꾼다. 그 줄이 없으면 끝에 붙인다.
+function Set-DotEnvValue {
+    param($Key, $Value)
+
+    $envPath = Join-Path $Root '.env'
+    $lines = Get-Content $envPath
+    if ($lines -match "^$Key=") {
+        # 값에 정규식 특수문자가 있을 수 있으므로 치환 대상만 패턴으로 쓴다.
+        $lines = $lines | ForEach-Object {
+            if ($_ -match "^$Key=") { "$Key=$Value" } else { $_ }
+        }
+        Set-Content -Path $envPath -Value $lines -Encoding utf8
+    }
+    else {
+        Add-Content -Path $envPath -Value "$Key=$Value" -Encoding utf8
+    }
+}
+
+# openssl 을 찾는다.
+#
+# PowerShell 의 PATH 에는 없는 경우가 많지만 Git for Windows 가 번들로 갖고 있다
+# (C:\Program Files\Git\usr\bin\openssl.exe). 그것까지 찾아야 Windows 에서 막히지 않는다.
+function Resolve-OpenSsl {
+    $onPath = (Get-Command openssl -ErrorAction SilentlyContinue).Source
+    if ($onPath) { return $onPath }
+
+    $git = (Get-Command git -ErrorAction SilentlyContinue).Source
+    if ($git) {
+        # git.exe 는 <Git>\cmd 에 있고 openssl 은 <Git>\usr\bin 에 있다.
+        $bundled = Join-Path (Split-Path (Split-Path $git)) 'usr\bin\openssl.exe'
+        if (Test-Path $bundled) { return $bundled }
+    }
+    return $null
+}
+
+# JWT 키가 없으면 로컬 전용 RS256 키페어를 만들어 .env 에 넣는다.
+#
+# auth-service 는 키가 없으면 기동을 거부한다 (JwtConfiguration). 운영에서는 그게 맞지만
+# 로컬에서 그 때문에 스택이 안 뜨면 원인을 찾기 어렵다 — auth 가 unhealthy 면
+# gateway 도 depends_on 으로 함께 막힌다.
+#
+# 저장소에는 키를 두지 않는다 (CLAUDE.md §9, .gitignore 의 *.pem). 여기서 만들어
+# .env 에만 남기며 .env 는 커밋하지 않는다. 이미 값이 있으면 건드리지 않는다.
+function Set-JwtKeyIfMissing {
+    $priv = [Environment]::GetEnvironmentVariable('JWT_PRIVATE_KEY_BASE64', 'Process')
+    $pub = [Environment]::GetEnvironmentVariable('JWT_PUBLIC_KEY_BASE64', 'Process')
+    if ($priv -and $pub) { return }
+
+    $openssl = Resolve-OpenSsl
+    if (-not $openssl) {
+        throw "JWT 키가 .env 에 없고 openssl 도 찾을 수 없습니다.`n   키를 직접 만들어 .env 의 JWT_PRIVATE_KEY_BASE64 · JWT_PUBLIC_KEY_BASE64 에 넣으세요.`n   명령은 .env.example 의 '인증' 항목에 있습니다."
+    }
+
+    Write-Step 'JWT 키 생성 (로컬 전용, .env 에만 저장)'
+
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) "apseogage-jwt-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    try {
+        $keyFile = Join-Path $dir 'jwt.pem'
+        $pubFile = Join-Path $dir 'jwt.pub'
+
+        # openssl 은 진행 상황을 stderr 로 쓴다. PS 5.1 에서 그것을 리다이렉트하면
+        # ErrorRecord 로 감싸져 종료 코드가 0 이어도 예외가 된다 — Invoke-Native 를 쓴다.
+        Invoke-Native `
+            { & $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $keyFile } `
+            'RSA 키 생성에 실패했습니다.'
+        Invoke-Native { & $openssl rsa -in $keyFile -pubout -out $pubFile } '공개키 추출에 실패했습니다.'
+
+        $privValue = (& $openssl base64 -A -in $keyFile)
+        $pubValue = (& $openssl base64 -A -in $pubFile)
+
+        Set-DotEnvValue -Key 'JWT_PRIVATE_KEY_BASE64' -Value $privValue
+        Set-DotEnvValue -Key 'JWT_PUBLIC_KEY_BASE64' -Value $pubValue
+        [Environment]::SetEnvironmentVariable('JWT_PRIVATE_KEY_BASE64', $privValue, 'Process')
+        [Environment]::SetEnvironmentVariable('JWT_PUBLIC_KEY_BASE64', $pubValue, 'Process')
+    }
+    finally {
+        Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+    }
+
+    Write-Ok 'RS256 키페어를 .env 에 넣었습니다 — 이 키는 로컬 전용이며 운영 키가 아닙니다'
 }
 
 # down / status 는 .env 가 깨져 있어도 동작해야 한다.

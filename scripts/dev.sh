@@ -103,6 +103,58 @@ load_dotenv() {
 		die ".env 에 값이 비어 있습니다: ${missing[*]}
    빈 값으로 두면 나중에 'password authentication failed' 로 나타납니다."
 	fi
+
+	ensure_jwt_keys
+}
+
+# .env 의 KEY= 줄을 값으로 바꾼다. 그 줄이 없으면 끝에 붙인다.
+#
+# 구분자를 | 로 쓴다. base64 값에는 / 가 들어가지만 | 는 들어가지 않는다.
+set_dotenv() {
+	local key="$1" value="$2" file="$ROOT/.env"
+	if grep -q "^${key}=" "$file"; then
+		sed -i.bak "s|^${key}=.*|${key}=${value}|" "$file"
+		rm -f "$file.bak"
+	else
+		printf '%s=%s\n' "$key" "$value" >>"$file"
+	fi
+}
+
+# JWT 키가 없으면 로컬 전용 RS256 키페어를 만들어 .env 에 넣는다.
+#
+# auth-service 는 키가 없으면 기동을 거부한다 (JwtConfiguration). 운영에서는 그게 맞지만
+# 로컬에서 그 때문에 스택이 안 뜨면 원인을 찾기 어렵다 — auth 가 unhealthy 면
+# gateway 도 depends_on 으로 함께 막힌다.
+#
+# 저장소에는 키를 두지 않는다 (CLAUDE.md §9, .gitignore 의 *.pem). 여기서 만들어
+# .env 에만 남기며 .env 는 커밋하지 않는다. 이미 값이 있으면 건드리지 않는다.
+ensure_jwt_keys() {
+	if [ -n "${JWT_PRIVATE_KEY_BASE64:-}" ] && [ -n "${JWT_PUBLIC_KEY_BASE64:-}" ]; then
+		return
+	fi
+
+	command -v openssl >/dev/null 2>&1 || die "JWT 키가 .env 에 없고 openssl 도 찾을 수 없습니다.
+   키를 직접 만들어 .env 의 JWT_PRIVATE_KEY_BASE64 · JWT_PUBLIC_KEY_BASE64 에 넣으세요.
+   명령은 .env.example 의 '인증' 항목에 있습니다."
+
+	step "JWT 키 생성 (로컬 전용, .env 에만 저장)"
+
+	local dir priv pub
+	dir="$(mktemp -d)"
+	if ! openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$dir/jwt.pem" 2>/dev/null \
+		|| ! openssl rsa -in "$dir/jwt.pem" -pubout -out "$dir/jwt.pub" 2>/dev/null; then
+		rm -rf "$dir"
+		die "RSA 키페어 생성에 실패했습니다. openssl 설치 상태를 확인하세요."
+	fi
+	priv="$(openssl base64 -A -in "$dir/jwt.pem")"
+	pub="$(openssl base64 -A -in "$dir/jwt.pub")"
+	rm -rf "$dir"
+
+	set_dotenv JWT_PRIVATE_KEY_BASE64 "$priv"
+	set_dotenv JWT_PUBLIC_KEY_BASE64 "$pub"
+	export JWT_PRIVATE_KEY_BASE64="$priv" JWT_PUBLIC_KEY_BASE64="$pub"
+
+	ok "RS256 키페어를 .env 에 넣었습니다 — 이 키는 로컬 전용이며 운영 키가 아닙니다"
 }
 
 # down / status 는 .env 가 깨져 있어도 동작해야 한다.
