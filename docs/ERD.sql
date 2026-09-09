@@ -1631,7 +1631,7 @@ COMMENT ON TABLE core.refresh_token IS 'REVIEW; 소유 서비스 스키마: core
 COMMENT ON COLUMN core.refresh_token.token_hash IS 'NFR-008 토큰 원문은 저장·로그하지 않고 단방향 Hash 만 보관한다. UNIQUE(token_hash)';
 COMMENT ON COLUMN core.refresh_token.expires_at IS '만료 시각. FR-AUTH-003 발급 후 14일에 만료된다';
 COMMENT ON COLUMN core.refresh_token.used_at IS 'Rotation 으로 소비된 시각. 한 Token 은 한 번만 재발급에 쓸 수 있다';
-COMMENT ON COLUMN core.refresh_token.revoked_at IS '로그아웃·비밀번호 재설정·재사용 탐지로 폐기된 시각';
+COMMENT ON COLUMN core.refresh_token.revoked_at IS '로그아웃·비밀번호 재설정으로 폐기된 시각. 재사용 탐지 폐기는 미구현 (BE-040)';
 COMMENT ON COLUMN core.refresh_token.public_id IS 'API 공개 식별자 (rt_ULID). 행을 지목하는 ID 이며 클라이언트에 보내는 Token 원문이 아니다';
 COMMENT ON TABLE financial.pos_link_session IS 'REVIEW; 소유 서비스 스키마: financial';
 COMMENT ON COLUMN financial.pos_link_session.provider IS 'TOSS_PLACE';

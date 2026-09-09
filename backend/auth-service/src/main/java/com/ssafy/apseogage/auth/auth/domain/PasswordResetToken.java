@@ -18,7 +18,7 @@ import java.util.Objects;
  * LOCAL 계정 비밀번호 재설정 Token (FR-AUTH-012).
  *
  * <p>일회용이며 발급 후 30분에 만료된다. 재발급하면 이전 Token 은 폐기한다.
- * Token 원문은 이 Entity 가 갖지 않는다 — {@link ResetToken} 참조.
+ * Token 원문은 이 Entity 가 갖지 않는다 — {@link SecretToken} 참조.
  */
 @Entity
 @Table(name = "password_reset_token")

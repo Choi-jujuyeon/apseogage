@@ -54,6 +54,11 @@ public class JwtProvider {
 		}
 	}
 
+	/** Access Token 의 유효기간. AUTH-03·05 응답의 expiresIn 이 이 값이다. */
+	public Duration accessTtl() {
+		return accessTtl;
+	}
+
 	/**
 	 * 사용자에게 발급할 Access Token 을 만든다.
 	 *
@@ -63,11 +68,6 @@ public class JwtProvider {
 	 *
 	 * <p>내부 PK(BIGINT)가 아니라 공개 식별자({@code usr_...})를 넣는 이유도 같다 (규약 §5).
 	 */
-	/** Access Token 의 유효기간. AUTH-03·05 응답의 expiresIn 이 이 값이다. */
-	public Duration accessTtl() {
-		return accessTtl;
-	}
-
 	public String createAccessToken(PublicId userId) {
 		Objects.requireNonNull(userId, "userId");
 		if (!userId.hasPrefix(PublicId.Prefix.USER)) {
