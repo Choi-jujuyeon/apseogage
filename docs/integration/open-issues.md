@@ -626,7 +626,7 @@ Breaking Change 로 규정한다. 이번 변경이 여기 해당하므로 MR 설
 ```markdown
 ## Breaking Change
 
-### 환경변수 추가 (12개)
+### 환경변수 추가 (13개)
 
 `.env.example` 에 아래를 추가했다. **팀원은 각자 로컬 `.env` 를 갱신해야 하고,
 EC2 `.env` 도 함께 갱신해야 한다.** 갱신하지 않으면 어떻게 되는지는 아래에 적었다.
@@ -673,6 +673,10 @@ gateway·auth·simulation·notification 컨테이너에는 Credential 을 주지
 
 **없다.** 기존 `V1__init_financial.sql` 의 컬럼에 매핑했다. 새 마이그레이션을 만들지 않았다.
 
+우리가 만든 스키마 변경은 없다. 다만 이 브랜치는 Develop 의 `dd40fa8`
+(`refactor!: Flyway 를 ERD 기준 서비스별 V1 하나로 재생성`) 위에 rebase 됐고,
+`534a13a` 에서 INF-001 문서 4개를 새 V1 기준으로 정정했다.
+
 ### API 계약 변경
 
 **없다.** `docs/api-spec` 의 요청·응답은 손대지 않았다.
@@ -701,6 +705,40 @@ INF-001 은 2 SP 검증 작업인데, 아래 3개 파일(618 LOC)은 **BE-007·B
 - **12개월 조회 상한 미확인** — 실계좌 이력이 10건뿐이라 부하를 만들 수 없었다.
   페이징 파라미터가 없다는 사실은 그대로다 (OI-010 과 함께 QA-006 에서 본다)
 - **외부 상권 데이터(FR-AI-017) 미조사** — 행만 추가하고 범위 판단을 OI-019 로 넘겼다
+
+### 리뷰 전 알아둘 것 (rebase 후 바뀐 것)
+
+**OI-012 해소** — `import_file` 의 컬럼 주석과 UNIQUE 제약이 어긋나던 문제가 새 V1 에서
+사라졌다. 제약은 `import_file_file_uq UNIQUE (business_id, file_hash)` 이고 주석도 같아졌다.
+제안했던 V4 마이그레이션은 필요 없다. 항목을 닫았다.
+
+**OI-017 정정 — 이전 보고가 틀렸다.** "1원 인증 시도 횟수 카운터를 둘 자리가 없다" 고
+적었으나, `financial.account_verification` 에 `attempt_count` · `max_attempts` 와
+`account_verification_attempts_ck` 가 이미 있다. 계좌 단위 시도 제한은 값만 정하면
+DDL 만으로 구현된다. 남은 공백은 **사업장 단위 상한** 하나다 — `attempt_count` 는 인증 행
+단위라 계좌를 바꿔가며 시도하는 경로를 세지 못한다.
+
+또 하나, `account_verification_consumption_ck` 가 `used_at < expires_at` 을 요구하므로
+**`expires_at` 은 "코드 입력 시한" 이 아니라 "연결 완료까지의 시한"** 이다. 사용자가
+거래내역 확인 → 코드 입력 → 데이터 소스 연결까지 끝내야 한다. **제안값 10분은 재검토가
+필요하다.**
+
+**OI-023 신설** — `pos_daily_sales_daily_uq` 가
+`(data_source_id, store_id, sales_date, payment_method)` 라 `data_source_id` 가 키에 있다.
+Toss Place 연동과 표준 파일 Import 를 같은 매장에 붙이면 **같은 매출이 두 행으로 들어갈 수
+있고 DB 는 막지 않는다.** 컬럼 주석도 "여러 소스의 합산·중복 제외는 정규화 규칙으로
+검증한다" 로 책임을 애플리케이션에 넘긴다. **BE-010 · BE-018 을 막는 항목이다.**
+
+> 요구사항 대응 관계를 정확히 적는다. FR-REC-001 의 인수 조건은 "POS 매출이 **현금
+> 유입으로** 중복 합산되지 않는다" 로, 이벤트 종류를 분리하라는 요구다(그쪽은
+> `cash_flow_event` 분리로 이미 지킨다). OI-023 은 **같은 매출이 서로 다른 DataSource 로
+> 두 번 적재되는** 다른 축의 중복이고, 더 가까운 조항은 FR-DATA-019(합산 시 중복 계상)다.
+> 두 조항 모두 "중복 합산 금지" 를 요구하지만 막아야 하는 지점이 다르다.
+
+**로컬 DB 볼륨** — 기존 볼륨(`s15p21a308_postgres-data`)에는 옛 V1·V2·V3 가 적용돼 있어
+새 마이그레이션 세트와 맞지 않는다. **V1 체크섬 불일치 + V2·V3 미해결**로 앱 기동이
+막힌다. 볼륨 초기화가 필요하고, 그러면 `core` · `notification` · `simulation` 스키마도 함께
+사라진다. **테스트는 Testcontainers 로 빈 DB 를 띄우므로 영향받지 않는다** (233 tests 통과).
 
 ### 실호출 PoC 결과 (2026-09-09)
 
