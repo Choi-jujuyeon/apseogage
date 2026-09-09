@@ -28,8 +28,13 @@ import java.util.Objects;
 @Table(name = "refresh_token")
 public class RefreshToken {
 
-	/** 발급 후 만료까지의 시간. AUTH-03·05 의 "리프레시 토큰 (14일)" 이다. */
-	public static final Duration TIME_TO_LIVE = Duration.ofDays(14);
+	/**
+	 * 발급 후 만료까지의 기본 시간. AUTH-03·05 의 "리프레시 토큰 (14일)" 이다.
+	 *
+	 * <p>운영에서는 {@code JWT_REFRESH_TTL_SECONDS} 가 이 값을 덮는다
+	 * ({@code SessionProperties}). 여기 남겨둔 것은 설정이 없는 곳의 기준값이다.
+	 */
+	public static final Duration DEFAULT_TIME_TO_LIVE = Duration.ofDays(14);
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -62,15 +67,17 @@ public class RefreshToken {
 		// JPA
 	}
 
-	public static RefreshToken issue(AppUser user, String tokenHash, Instant now) {
+	public static RefreshToken issue(
+			AppUser user, String tokenHash, Instant now, Duration timeToLive) {
 		Objects.requireNonNull(user, "user");
 		Objects.requireNonNull(tokenHash, "tokenHash");
 		Objects.requireNonNull(now, "now");
+		Objects.requireNonNull(timeToLive, "timeToLive");
 
 		RefreshToken token = new RefreshToken();
 		token.user = user;
 		token.tokenHash = tokenHash;
-		token.expiresAt = now.plus(TIME_TO_LIVE);
+		token.expiresAt = now.plus(timeToLive);
 		token.createdAt = now;
 		token.publicId = PublicId.generate(PublicId.Prefix.REFRESH_TOKEN).value();
 		return token;

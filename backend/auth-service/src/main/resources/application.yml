@@ -92,6 +92,9 @@ apseogage:
       private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}
       public-key-base64: ${JWT_PUBLIC_KEY_BASE64:}
       access-ttl: ${JWT_ACCESS_TTL_SECONDS:1800}s
+    session:
+      # Refresh Token 수명. 키 설정과 달리 통합 테스트에서도 필요하므로 jwt 아래에 두지 않는다.
+      refresh-ttl: ${JWT_REFRESH_TTL_SECONDS:1209600}s
 
 # API 문서 — 기본은 켜두고 운영 프로파일에서 끈다
 springdoc:

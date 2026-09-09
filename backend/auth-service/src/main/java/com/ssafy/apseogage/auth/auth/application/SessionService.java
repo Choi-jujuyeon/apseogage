@@ -8,6 +8,7 @@ import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration.RefreshTokenTtl;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.time.Clock;
@@ -34,16 +35,19 @@ public class SessionService {
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final AuthIdentityRepository identityRepository;
 	private final JwtProvider jwtProvider;
+	private final RefreshTokenTtl refreshTokenTtl;
 	private final Clock clock;
 
 	public SessionService(
 			RefreshTokenRepository refreshTokenRepository,
 			AuthIdentityRepository identityRepository,
 			JwtProvider jwtProvider,
+			RefreshTokenTtl refreshTokenTtl,
 			Clock clock) {
 		this.refreshTokenRepository = refreshTokenRepository;
 		this.identityRepository = identityRepository;
 		this.jwtProvider = jwtProvider;
+		this.refreshTokenTtl = refreshTokenTtl;
 		this.clock = clock;
 	}
 
@@ -52,7 +56,8 @@ public class SessionService {
 	public AuthenticatedSession open(AppUser user) {
 		SecretToken secret = SecretToken.generate();
 		refreshTokenRepository.save(
-				RefreshToken.issue(user, secret.hash(), clock.instant()));
+				RefreshToken.issue(
+						user, secret.hash(), clock.instant(), refreshTokenTtl.value()));
 		return session(user, secret.raw());
 	}
 
@@ -84,7 +89,8 @@ public class SessionService {
 		refreshTokenRepository.save(token);
 
 		SecretToken next = SecretToken.generate();
-		refreshTokenRepository.save(RefreshToken.issue(token.user(), next.hash(), now));
+		refreshTokenRepository.save(RefreshToken.issue(
+				token.user(), next.hash(), now, refreshTokenTtl.value()));
 		return session(token.user(), next.raw());
 	}
 

@@ -14,6 +14,7 @@ import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.security.KeyPairGenerator;
@@ -36,6 +37,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class SessionServiceTest {
 
 	private static final Instant NOW = Instant.parse("2026-09-09T06:00:00Z");
+	/** 운영 기본값과 같다 (JWT_REFRESH_TTL_SECONDS=1209600). */
+	private static final Duration TTL = RefreshToken.DEFAULT_TIME_TO_LIVE;
 
 	@Mock
 	private RefreshTokenRepository refreshTokenRepository;
@@ -55,7 +58,8 @@ class SessionServiceTest {
 		jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		service = new SessionService(
-				refreshTokenRepository, identityRepository, jwtProvider, clock);
+				refreshTokenRepository, identityRepository, jwtProvider,
+				new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
 	}
 
@@ -159,7 +163,7 @@ class SessionServiceTest {
 	@DisplayName("만료 시각과 현재 시각이 같으면 만료로 처리한다")
 	void treatsExactExpiryInstantAsExpired() {
 		SecretToken secret = SecretToken.generate();
-		givenStoredToken(secret, NOW.minus(RefreshToken.TIME_TO_LIVE));
+		givenStoredToken(secret, NOW.minus(TTL));
 
 		assertThatThrownBy(() -> service.rotate(secret.raw()))
 				.isInstanceOf(BusinessException.class)
@@ -203,8 +207,8 @@ class SessionServiceTest {
 	@Test
 	@DisplayName("전체 폐기는 살아 있는 세션만 끊고 그 수를 돌려준다")
 	void closeAllRevokesLiveSessions() {
-		RefreshToken first = RefreshToken.issue(user, "hash-1", NOW);
-		RefreshToken second = RefreshToken.issue(user, "hash-2", NOW);
+		RefreshToken first = RefreshToken.issue(user, "hash-1", NOW, TTL);
+		RefreshToken second = RefreshToken.issue(user, "hash-2", NOW, TTL);
 		when(refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user))
 				.thenReturn(List.of(first, second));
 
@@ -217,7 +221,7 @@ class SessionServiceTest {
 	}
 
 	private RefreshToken givenStoredToken(SecretToken secret, Instant issuedAt) {
-		RefreshToken stored = RefreshToken.issue(user, secret.hash(), issuedAt);
+		RefreshToken stored = RefreshToken.issue(user, secret.hash(), issuedAt, TTL);
 		when(refreshTokenRepository.findByTokenHash(secret.hash())).thenReturn(Optional.of(stored));
 		return stored;
 	}
