@@ -134,6 +134,33 @@ class SampleStatisticsTest {
 	}
 
 	@Test
+	@DisplayName("평균에 소수가 남아도 편차를 잃지 않는다 (리뷰 재현 · P2-5)")
+	void keepsHalfUnitWhenMeanIsNotAnInteger() {
+		// 간격 [7, 7, 7, 8] — 참 표본평균 7.25, 표본분산 0.25, 표본표준편차 0.5 → 반올림 1
+		// 평균을 먼저 7 로 반올림하면 편차 제곱합이 1 이 되고 1/3 을 정수화해 0 이 된다.
+		assertThat(SampleStatistics.of(7L, 7L, 7L, 8L).standardDeviation())
+				.as("참값 0.5 → 1. 중간 반올림으로 0 이 되면 서로 다른 간격이 완전 일정으로 평가된다")
+				.isEqualTo(1L);
+
+		assertThat(SampleStatistics.of(10L, 10L, 10L, 11L).standardDeviation())
+				.as("참값 0.5 → 1")
+				.isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("표시용 평균은 정수로 반올림하되 편차는 정확한 평균에서 잰다")
+	void meanIsRoundedButDeviationIsNot() {
+		SampleStatistics stats = SampleStatistics.of(7L, 7L, 7L, 8L);
+
+		assertThat(stats.mean())
+				.as("average_amount 는 BIGINT 다. 7.25 → 7")
+				.isEqualTo(7L);
+		assertThat(stats.standardDeviation())
+				.as("편차는 반올림한 7 이 아니라 참평균 7.25 기준이다")
+				.isEqualTo(1L);
+	}
+
+	@Test
 	@DisplayName("빈 표본은 평균을 정의할 수 없어 예외다 — 0 으로 넘기지 않는다")
 	void rejectsEmptySample() {
 		assertThatThrownBy(SampleStatistics::of)

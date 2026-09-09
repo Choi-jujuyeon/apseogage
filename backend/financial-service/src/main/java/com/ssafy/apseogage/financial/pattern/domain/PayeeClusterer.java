@@ -1,9 +1,11 @@
 package com.ssafy.apseogage.financial.pattern.domain;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /**
@@ -23,6 +25,7 @@ import java.util.TreeMap;
  *   <li>주기가 {@link Frequency#MONTHLY}
  *   <li>{@code expectedDayOfMonth} 가 <b>정확히</b> 같다
  *   <li>서로 다른 상대방이 {@link PayeeCluster#MINIMUM_PAYEES} 명 이상
+ *   <li><b>그 사람들이 같은 시기에 함께 나간다</b> — 기간이 겹치지 않으면 묶지 않는다
  * </ul>
  *
  * <h2>일부러 넣지 않은 조건</h2>
@@ -63,9 +66,8 @@ public final class PayeeClusterer {
 
 		List<PayeeCluster> clusters = new ArrayList<>();
 		for (Map.Entry<PayeeClusterKey, List<DetectedCandidate>> entry : byDay.entrySet()) {
-			if (distinctPayees(entry.getValue()) >= PayeeCluster.MINIMUM_PAYEES) {
-				clusters.add(PayeeCluster.of(entry.getKey(), entry.getValue()));
-			}
+			simultaneousMembers(entry.getValue())
+					.ifPresent(members -> clusters.add(PayeeCluster.of(entry.getKey(), members)));
 		}
 		clusters.sort(null);
 
@@ -85,16 +87,52 @@ public final class PayeeClusterer {
 	}
 
 	/**
-	 * 서로 다른 상대방 수.
+	 * 실제로 <b>같은 시기에 함께</b> 나가는 구성원을 고른다 (FR-NORM-007).
 	 *
-	 * <p>후보 수를 그대로 세지 않는다. 같은 상대방이 같은 날 두 후보로 갈릴 일은
-	 * {@link CandidateKey} 상 없지만, 세는 대상이 <b>사람 수</b> 라는 것을 코드가
-	 * 말해두는 편이 낫다 — FR-NORM-007 이 세라고 한 것은 수취인이다.
+	 * <p>월 중 일자가 같다는 것만으로는 동시 지급이 아니다. 직원 A 가 1~4 월, 직원 B 가
+	 * 5~8 월에 각각 25 일에 200 만원을 받았다면 두 사람이 함께 나간 달이 없다 —
+	 * <b>직원 교체</b>다. 그런데도 묶으면 "매월 400 만원이 두 사람에게 나간다" 는 근거
+	 * 없는 숫자가 만들어진다. 실제 급여 지출은 매월 200 만원이다.
+	 *
+	 * <p>각 구성원의 첫 발생일을 후보 시점으로 삼아 그 시점을 자기 기간
+	 * {@code [firstOccurredOn, lastOccurredOn]} 안에 담는 구성원을 센다. 가장 많이
+	 * 겹치는 시점의 구성원들이 묶음이 된다. 동점이면 <b>이른 시점</b>을 쓴다 —
+	 * 순회 순서에 결과가 달리지 않게 고정한다 (FR-NORM-004).
+	 *
+	 * <p><b>한계.</b> 기간의 시작과 끝만 보므로 중간의 공백은 보이지 않는다. 정확히
+	 * 하려면 {@link DetectedCandidate} 가 발생일 목록을 들고 있어야 하는데 그것은 1 층의
+	 * 산출물을 키우는 일이다. 리뷰가 든 직원 교체 사례는 이 판정으로 걸러진다.
+	 *
+	 * @return 동시에 나가는 구성원이 {@link PayeeCluster#MINIMUM_PAYEES} 명 이상일 때만
 	 */
-	private static long distinctPayees(List<DetectedCandidate> members) {
-		return members.stream()
+	private static Optional<List<DetectedCandidate>> simultaneousMembers(
+			List<DetectedCandidate> members) {
+
+		List<LocalDate> points = members.stream()
+				.map(DetectedCandidate::firstOccurredOn)
+				.distinct()
+				.sorted()
+				.toList();
+
+		List<DetectedCandidate> best = List.of();
+		for (LocalDate point : points) {
+			List<DetectedCandidate> covering = members.stream()
+					.filter(member -> covers(member, point))
+					.toList();
+			// 크기가 같으면 바꾸지 않는다 — 이른 시점이 남는다.
+			if (covering.size() > best.size()) {
+				best = covering;
+			}
+		}
+
+		long payees = best.stream()
 				.map(member -> member.key().group().merchantNameNormalized())
 				.distinct()
 				.count();
+		return payees >= PayeeCluster.MINIMUM_PAYEES ? Optional.of(best) : Optional.empty();
+	}
+
+	private static boolean covers(DetectedCandidate member, LocalDate point) {
+		return !member.firstOccurredOn().isAfter(point) && !member.lastOccurredOn().isBefore(point);
 	}
 }

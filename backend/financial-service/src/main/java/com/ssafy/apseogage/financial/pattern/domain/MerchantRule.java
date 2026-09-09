@@ -23,8 +23,9 @@ import java.util.Objects;
  *
  * <p>사용자 규칙의 {@code target} 은 {@code classification_rule.rule_type} 에서 온다.
  *
- * @param category 이 규칙이 가리키는 분류. {@link RecurringCategory#UNCLASSIFIED} 와
- *                 {@link RecurringCategory#OTHER} 는 규칙이 될 수 없다
+ * @param category 이 규칙이 가리키는 분류. {@link RecurringCategory#UNCLASSIFIED} 는 규칙이
+ *                 될 수 없고, {@link RecurringCategory#OTHER} 는 <b>사용자 규칙만</b> 쓸 수 있다 —
+ *                 자동 추정의 기타 폴백과 사용자의 명시적 선택은 다르다
  * @param keyword  찾을 낱말. 부분 일치로 본다
  * @param target   어디에서 찾는가
  * @param origin   누가 만든 규칙인가
@@ -63,10 +64,15 @@ public record MerchantRule(
 		Objects.requireNonNull(keyword, "keyword");
 		Objects.requireNonNull(target, "target");
 		Objects.requireNonNull(origin, "origin");
-		if (category == RecurringCategory.UNCLASSIFIED || category == RecurringCategory.OTHER) {
+		if (category == RecurringCategory.UNCLASSIFIED) {
 			throw new IllegalArgumentException(
-					category + " 는 규칙의 결론이 될 수 없다. UNCLASSIFIED 는 판정 실패이고 "
-							+ "OTHER 는 사용자가 고르는 값이다 (FR-NORM-009)");
+					"UNCLASSIFIED 는 판정 실패이지 규칙의 결론이 아니다 (FR-NORM-009)");
+		}
+		if (category == RecurringCategory.OTHER && origin == Origin.BUILT_IN) {
+			throw new IllegalArgumentException(
+					"내장 사전은 OTHER 를 결론으로 쓸 수 없다. 자동 추정이 판정 실패를 기타로 숨기면 "
+							+ "사용자가 확인할 목록에서 빠진다 (FR-NORM-009). "
+							+ "사용자가 직접 고른 OTHER 는 Origin.USER 로 표현한다");
 		}
 		if (keyword.isBlank()) {
 			throw new IllegalArgumentException("빈 낱말은 모든 문자열에 일치한다");

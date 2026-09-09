@@ -157,7 +157,7 @@ class CategoryClassifierTest {
 			assertThatThrownBy(() ->
 					MerchantRule.builtIn(RecurringCategory.OTHER, "기타"))
 					.isInstanceOf(IllegalArgumentException.class)
-					.hasMessageContaining("사용자가 고르는 값");
+					.hasMessageContaining("내장 사전은 OTHER");
 		}
 
 		@Test
@@ -169,11 +169,21 @@ class CategoryClassifierTest {
 		}
 
 		@Test
-		@DisplayName("판정에 OTHER 를 담으면 터진다")
-		void judgementCannotBeOther() {
-			assertThatThrownBy(() -> new CategoryJudgement(
+		@DisplayName("판정에 OTHER 를 담을 수 있다 — 사용자가 고른 결론이다")
+		void judgementMayBeOtherWhenUserChoseIt() {
+			CategoryJudgement judgement = new CategoryJudgement(
 					RecurringCategory.OTHER, ClassificationSource.MERCHANT_RULE,
-					9_000, "근거", false, null, List.of(), null))
+					10_000, "사용자 규칙 '가나업체' 일치", false, null, List.of(), null);
+
+			assertThat(judgement.category()).isEqualTo(RecurringCategory.OTHER);
+		}
+
+		@Test
+		@DisplayName("미분류를 검토 없이 두면 터진다 — 확인 목록에서 빠진다")
+		void unclassifiedMustNeedReview() {
+			assertThatThrownBy(() -> new CategoryJudgement(
+					RecurringCategory.UNCLASSIFIED, ClassificationSource.MERCHANT_RULE,
+					0, "근거", false, null, List.of(), null))
 					.isInstanceOf(IllegalArgumentException.class)
 					.hasMessageContaining("FR-NORM-009");
 		}
@@ -263,6 +273,83 @@ class CategoryClassifierTest {
 		void rejectsBlankKeyword() {
 			assertThatThrownBy(() -> MerchantRule.builtIn(RecurringCategory.RENT, "  "))
 					.isInstanceOf(IllegalArgumentException.class);
+		}
+	}
+
+	@Nested
+	@DisplayName("리뷰 재현 (2026-09-09)")
+	class ReviewRegression {
+
+		@Test
+		@DisplayName("P1 · 사용자 규칙은 충돌하는 내장 낱말을 이긴다 (FR-NORM-008, BR-004)")
+		void explicitUserRuleBeatsConflictingBuiltInKeyword() {
+			// 사용자가 가나부동산 → LEASE 로 교정했다. 내장 사전은 '부동산' 으로 RENT 를 가리킨다.
+			MerchantRuleSet withUserRule = MerchantRuleSet.withUserRules(List.of(
+					MerchantRule.user(RecurringCategory.LEASE, "가나부동산", MerchantRule.Target.MERCHANT)));
+
+			CategoryJudgement judgement =
+					CategoryClassifier.classify("가나부동산", List.of("가나부동산 자동이체"), withUserRule);
+
+			assertThat(judgement.category())
+					.as("두 분류를 한 점수표에 넣고 10000/2=5000 으로 나누면 임계값 아래로 떨어져 "
+							+ "사용자가 교정한 거래처가 다시 미분류로 제시된다")
+					.isEqualTo(RecurringCategory.LEASE);
+			assertThat(judgement.confidenceBasisPoints()).isEqualTo(10_000);
+			assertThat(judgement.needsReview()).isFalse();
+			assertThat(judgement.alternatives())
+					.as("내장 추정은 채택되지 않은 후보로 남는다")
+					.containsExactly(RecurringCategory.RENT);
+		}
+
+		@Test
+		@DisplayName("사용자 규칙끼리 충돌하면 그때는 미분류다 — 층 안에서만 모호성을 따진다")
+		void conflictingUserRulesRemainAmbiguous() {
+			MerchantRuleSet conflicting = MerchantRuleSet.withUserRules(List.of(
+					MerchantRule.user(RecurringCategory.LEASE, "가나", MerchantRule.Target.MERCHANT),
+					MerchantRule.user(RecurringCategory.SUPPLY, "부동산", MerchantRule.Target.MERCHANT)));
+
+			CategoryJudgement judgement =
+					CategoryClassifier.classify("가나부동산", List.of(), conflicting);
+
+			assertThat(judgement.category()).isEqualTo(RecurringCategory.UNCLASSIFIED);
+			assertThat(judgement.alternatives())
+					.as("걸린 분류 전체다. 내장 사전의 '부동산'→RENT 도 실제로 걸렸으므로 "
+							+ "채택되지 않은 후보로 함께 남는다")
+					.containsExactly(
+							RecurringCategory.RENT, RecurringCategory.LEASE, RecurringCategory.SUPPLY);
+		}
+
+		@Test
+		@DisplayName("P2 · 사용자가 고른 OTHER 도 재사용 가능한 규칙으로 표현된다")
+		void explicitUserChoiceOfOtherIsRepresentable() {
+			MerchantRule rule =
+					MerchantRule.user(RecurringCategory.OTHER, "가나업체", MerchantRule.Target.MERCHANT);
+
+			CategoryJudgement judgement = CategoryClassifier.classify(
+					"가나업체", List.of("가나업체 정기이체"), MerchantRuleSet.withUserRules(List.of(rule)));
+
+			assertThat(judgement.category())
+					.as("자동 추정의 OTHER 폴백 금지와 사용자의 명시적 선택은 다르다")
+					.isEqualTo(RecurringCategory.OTHER);
+			assertThat(judgement.needsReview()).isFalse();
+		}
+
+		@Test
+		@DisplayName("내장 사전은 여전히 OTHER 를 결론으로 쓸 수 없다 (FR-NORM-009)")
+		void builtInStillCannotConcludeOther() {
+			assertThatThrownBy(() -> MerchantRule.builtIn(RecurringCategory.OTHER, "기타"))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
+
+		@Test
+		@DisplayName("P2 · 수취인 묶기만으로 SUPPLY 규칙 일치를 만들어내지 않는다")
+		void payeeGroupingDoesNotInventASupplyMatch() {
+			CategoryJudgement judgement = CategoryClassifier.classifyPayeeCluster(payrollCluster());
+
+			assertThat(judgement.alternatives())
+					.as("alternativeCategories 는 실제로 규칙이 걸린 분류다. 날짜 구조만 보는 "
+							+ "함수가 식자재 판정 근거를 만들 수는 없다")
+					.isEmpty();
 		}
 	}
 

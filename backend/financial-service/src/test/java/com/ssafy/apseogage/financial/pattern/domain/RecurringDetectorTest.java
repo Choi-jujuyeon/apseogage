@@ -311,6 +311,83 @@ class RecurringDetectorTest {
 		}
 	}
 
+	@Nested
+	@DisplayName("리뷰 재현 (2026-09-09)")
+	class ReviewRegression {
+
+		@Test
+		@DisplayName("P1 · 같은 거래처의 주간·월간 지출은 서로 다른 후보로 남는다")
+		void weeklyAndMonthlyToSameMerchantRemainSeparate() {
+			// 가나관리: 매주 청소료 10만원(1/5 부터 매주 월요일), 매월 10일 월세 100만원
+			List<CashFlowSample> samples = new ArrayList<>();
+			long id = 1L;
+			for (LocalDate d = LocalDate.of(2026, 1, 5); !d.isAfter(LocalDate.of(2026, 3, 30));
+					d = d.plusWeeks(1)) {
+				samples.add(sample(id++, "가나관리", 100_000L, d));
+			}
+			for (int month = 1; month <= 3; month++) {
+				samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 10)));
+			}
+
+			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
+
+			assertThat(candidates)
+					.as("상대방으로만 묶고 한 번만 판정하면 주기 하나로 합쳐지고 "
+							+ "평균이 430만/16 = 268,750원 이라는 뜻 없는 값이 된다")
+					.extracting(candidate -> candidate.key().frequency())
+					.containsExactlyInAnyOrder(Frequency.MONTHLY, Frequency.WEEKLY);
+		}
+
+		@Test
+		@DisplayName("분리된 후보는 각자의 금액을 갖는다 — 서로 섞이지 않는다")
+		void separatedStreamsKeepTheirOwnAmounts() {
+			List<CashFlowSample> samples = new ArrayList<>();
+			long id = 1L;
+			for (LocalDate d = LocalDate.of(2026, 1, 5); !d.isAfter(LocalDate.of(2026, 3, 30));
+					d = d.plusWeeks(1)) {
+				samples.add(sample(id++, "가나관리", 100_000L, d));
+			}
+			for (int month = 1; month <= 3; month++) {
+				samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 10)));
+			}
+
+			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
+
+			DetectedCandidate monthly = candidates.stream()
+					.filter(c -> c.key().frequency() == Frequency.MONTHLY).findFirst().orElseThrow();
+			DetectedCandidate weekly = candidates.stream()
+					.filter(c -> c.key().frequency() == Frequency.WEEKLY).findFirst().orElseThrow();
+
+			assertThat(monthly.averageAmount()).isEqualTo(1_000_000L);
+			assertThat(monthly.periodicity().expectedDayOfMonth()).isEqualTo(10);
+			assertThat(monthly.occurrenceCount()).isEqualTo(3);
+			assertThat(weekly.averageAmount()).isEqualTo(100_000L);
+			assertThat(weekly.occurrenceCount()).isEqualTo(13);
+			assertThat(monthly.amountVariance()).isZero();
+			assertThat(weekly.amountVariance()).isZero();
+		}
+
+		@Test
+		@DisplayName("근거 거래가 두 후보에 중복되지 않는다")
+		void evidenceIsNotSharedBetweenStreams() {
+			List<CashFlowSample> samples = new ArrayList<>();
+			long id = 1L;
+			for (LocalDate d = LocalDate.of(2026, 1, 5); !d.isAfter(LocalDate.of(2026, 3, 30));
+					d = d.plusWeeks(1)) {
+				samples.add(sample(id++, "가나관리", 100_000L, d));
+			}
+			for (int month = 1; month <= 3; month++) {
+				samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 10)));
+			}
+
+			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
+
+			List<Long> all = candidates.stream()
+					.flatMap(candidate -> candidate.evidenceEventIds().stream()).toList();
+			assertThat(all).doesNotHaveDuplicates();
+		}
+	}
+
 	// ────────────────────────────────────────────────────────────
 	// 픽스처
 

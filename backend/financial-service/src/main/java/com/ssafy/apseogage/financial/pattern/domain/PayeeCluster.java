@@ -24,8 +24,10 @@ import java.util.Objects;
  *
  * @param key            묶음 키
  * @param members        상대방별 후보. {@link CandidateKey} 순서다
- * @param payeeCount     수취인 수. <b>직원 수가 아니다</b> (FR-NORM-007)
- * @param totalAverageAmount 수취인별 평균 금액의 합. 매달 이 묶음으로 나가는 총액
+ * @param payeeCount     수취인 수. <b>직원 수가 아니다</b> (FR-NORM-007).
+ *                       기간이 겹치는 시점의 인원이며 이 상대방에게 나간 사람 총수가 아니다
+ * @param totalAverageAmount 수취인별 평균 금액의 합. <b>함께 나가는 시점</b>의 합이다 —
+ *                       직원 교체로 시기가 갈리면 그 사람들은 애초에 묶이지 않는다
  */
 public record PayeeCluster(
 		PayeeClusterKey key,

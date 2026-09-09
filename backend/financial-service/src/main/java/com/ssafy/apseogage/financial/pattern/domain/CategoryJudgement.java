@@ -17,7 +17,9 @@ import java.util.Objects;
  * <i>"일치 항목 없음"</i> 을 판정한 것이며, 그 덕에 {@code category_source} 를
  * {@code NOT NULL} 로 둘 수 있다.
  *
- * <p>{@link RecurringCategory#OTHER} 를 내지 않는다. 그것은 사용자가 고르는 값이다.
+ * <p>{@link RecurringCategory#OTHER} 는 <b>사용자 규칙이 가리킬 때만</b> 나온다.
+ * 자동 추정이 판정에 실패한 것을 기타로 내리지 않는다 — 그 보호는 {@code noMatch()} 가
+ * {@code UNCLASSIFIED} 를 돌려주는 것과 내장 사전의 {@code OTHER} 금지가 담당한다.
  *
  * @param category      판정 결과
  * @param source        분류 출처. 이 클래스는 {@code MERCHANT_RULE} 만 만든다
@@ -51,9 +53,10 @@ public record CategoryJudgement(
 		Objects.requireNonNull(alternatives, "alternatives");
 		alternatives = List.copyOf(alternatives);
 
-		if (category == RecurringCategory.OTHER) {
+		if (category == RecurringCategory.UNCLASSIFIED && !needsReview) {
 			throw new IllegalArgumentException(
-					"OTHER 는 사용자가 고르는 값이다. 판정 실패는 UNCLASSIFIED 다 (FR-NORM-009)");
+					"미분류는 사용자가 확인할 대상이다. needsReview 없이 미분류로 두면 "
+							+ "확인 목록에서 빠진다 (FR-NORM-009, FR-NORM-013)");
 		}
 		if (needsReview == (reviewReason == null)) {
 			throw new IllegalArgumentException(

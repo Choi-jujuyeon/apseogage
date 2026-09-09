@@ -262,6 +262,48 @@ class PayeeClustererTest {
 		}
 	}
 
+	@Nested
+	@DisplayName("리뷰 재현 (2026-09-09)")
+	class ReviewRegression {
+
+		@Test
+		@DisplayName("P2 · 지급 기간이 겹치지 않는 수취인은 동시 지급 묶음이 아니다")
+		void payeesFromDisjointPeriodsAreNotAGroup() {
+			// 직원 A 는 1~4월, 직원 B 는 5~8월. 같은 날짜에 함께 지급한 적이 없다 — 직원 교체다.
+			List<CashFlowSample> samples = new ArrayList<>();
+			samples.addAll(monthlyOnDay(25, 601L, "박○○", 2_000_000L, 1, 4));
+			samples.addAll(monthlyOnDay(25, 701L, "이○○", 2_000_000L, 5, 8));
+
+			ClusteringResult result =
+					PayeeClusterer.cluster(RecurringDetector.detect(samples, BASE_DATE));
+
+			assertThat(result.clusters())
+					.as("월 400만원이라는 묶음 근거가 없다. 실제 급여 지출은 매월 200만원이다")
+					.isEmpty();
+			assertThat(result.candidates())
+					.as("상대방별 후보는 그대로 남는다")
+					.hasSize(2);
+		}
+
+		@Test
+		@DisplayName("기간이 겹치면 묶고, 겹치는 시점의 구성원만 센다")
+		void countsOnlyPayeesPresentAtTheSameTime() {
+			// A 는 1~8월, B 는 5~8월 (신규 입사). 5월부터 둘이 함께 나간다.
+			List<CashFlowSample> samples = new ArrayList<>();
+			samples.addAll(monthlyOnDay(25, 801L, "박○○", 2_000_000L, 1, 8));
+			samples.addAll(monthlyOnDay(25, 901L, "이○○", 1_500_000L, 5, 8));
+
+			ClusteringResult result =
+					PayeeClusterer.cluster(RecurringDetector.detect(samples, BASE_DATE));
+
+			assertThat(result.clusters()).hasSize(1);
+			assertThat(result.clusters().get(0).payeeCount()).isEqualTo(2);
+			assertThat(result.clusters().get(0).totalAverageAmount())
+					.as("둘이 함께 나가는 시점의 합이다")
+					.isEqualTo(3_500_000L);
+		}
+	}
+
 	// ────────────────────────────────────────────────────────────
 	// 픽스처
 
@@ -290,6 +332,17 @@ class PayeeClustererTest {
 		long id = firstId;
 		for (int month = 3; month <= 8; month++) {
 			samples.add(sample(id++, merchant, amount, LocalDate.of(2026, month, dayOfMonth), storeId));
+		}
+		return samples;
+	}
+
+	/** 시작·종료 월을 지정한다. 기간이 겹치는지 보는 테스트에 쓴다. */
+	private static List<CashFlowSample> monthlyOnDay(
+			int dayOfMonth, long firstId, String merchant, long amount, int fromMonth, int toMonth) {
+		List<CashFlowSample> samples = new ArrayList<>();
+		long id = firstId;
+		for (int month = fromMonth; month <= toMonth; month++) {
+			samples.add(sample(id++, merchant, amount, LocalDate.of(2026, month, dayOfMonth), STORE_ID));
 		}
 		return samples;
 	}

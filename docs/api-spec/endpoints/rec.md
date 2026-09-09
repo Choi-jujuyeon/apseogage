@@ -57,6 +57,24 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | page | 페이지 번호 (0부터). [공통 규약](../common.md#4-목록--페이지네이션) | number | X | 0 |
 | size | 페이지 크기 (기본 20, 최대 100). [공통 규약](../common.md#4-목록--페이지네이션) | number | X | 20 |
 
+정렬 기준은 클라이언트가 지정하지 않는다. **서버가 고정 순서로 내린다** — 아래 참조.
+
+---
+
+#### 정렬 — 확인이 필요한 후보를 먼저 내린다
+
+`FR-NORM-013` 이 *"미분류·낮은 신뢰도 거래를 우선 노출"* 을 요구한다. 필드를 주는 것만으로는 부족하다. **전체 대상을 정렬한 뒤 페이지로 자른다** — 필터 → 정렬 → 페이지 순서다. 페이지 안에서만 정렬하면 확인할 후보가 뒤 페이지에 남는다.
+
+| 순위 | 기준 | 방향 | 왜 |
+| --- | --- | --- | --- |
+| 1 | `needsReview` | `true` 먼저 | 확인이 필요한 것이 첫 화면에 온다 |
+| 2 | `suggestedCategory == UNCLASSIFIED` | 미분류 먼저 | `FR-NORM-013` 이 미분류를 먼저 적었다 |
+| 3 | `categoryConfidence` | 오름차순 | 덜 확실한 분류부터 확인한다. `null` 은 가장 먼저 |
+| 4 | `detectionConfidence` | 내림차순 | 반복성이 확실한데 분류만 못 정한 후보가 확인 가치가 높다 |
+| 5 | `candidateId` | 오름차순 | **동점 처리.** 이것이 없으면 같은 요청이 다른 순서를 낸다 |
+
+5 번을 규칙에 넣은 이유는 결정론이다. 앞의 네 기준이 모두 같은 후보들의 순서가 정렬 구현에 따라 흔들리면, 페이지 경계에 걸린 후보가 어느 페이지에도 안 나오거나 두 번 나올 수 있다.
+
 ---
 
 ### 2. Response — 200 OK
@@ -72,7 +90,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | content | 후보 목록 | Array | O | `[{}]` |
-| candidateId | 후보 ID | String | O | `rc_01JD1` |
+| candidateId | 후보 ID | String | O | `rp_01JD1` |
 | status | 후보 상태. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `DETECTED` |
 | suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
@@ -107,7 +125,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 {
   "content": [
     {
-      "candidateId": "rc_01JD1",
+      "candidateId": "rp_01JD1",
       "status": "DETECTED",
       "suggestedCategory": "RENT",
       "alternativeCategories": [],
@@ -129,24 +147,29 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "reflectedTwinVersionNo": 7
     },
     {
-      "candidateId": "rc_01JD2",
+      "candidateId": "rp_01JD2",
       "status": "DETECTED",
       "suggestedCategory": "PAYROLL",
       "alternativeCategories": ["SUPPLY"],
       "reviewReason": "PAYEE_COUNT_UNCERTAIN",
       "frequency": { "type": "MONTHLY", "dayOfMonth": 25 },
       "averageAmount": 5820000,
+      "occurrenceCount": 6,
       "payeeCount": 6,
       "detectionConfidence": 0.92,
       "classificationSource": "MERCHANT_RULE",
       "categoryConfidence": 0.60,
       "categoryReason": "상대방 6인에게 매월 25일 반복 이체",
       "needsReview": true,
+      "evidenceTransactions": [
+        { "transactionId": "cfe_01JC7", "occurredAt": "2026-08-25T09:03:00+09:00", "amount": 2400000 },
+        { "transactionId": "cfe_01JC8", "occurredAt": "2026-08-25T09:03:00+09:00", "amount": 1800000 }
+      ],
       "reflectedTwinVersionNo": null,
       "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
     },
     {
-      "candidateId": "rc_01JD7",
+      "candidateId": "rp_01JD7",
       "status": "DETECTED",
       "suggestedCategory": "UNCLASSIFIED",
       "alternativeCategories": [],
@@ -159,6 +182,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "categoryConfidence": 0.0,
       "categoryReason": "상대방·적요에 일치하는 규칙이 없음",
       "needsReview": true,
+      "evidenceTransactions": [
+        { "transactionId": "cfe_01JD0", "occurredAt": "2026-08-12T14:20:00+09:00", "amount": 310000 },
+        { "transactionId": "cfe_01JCZ", "occurredAt": "2026-07-12T14:18:00+09:00", "amount": 310000 }
+      ],
       "reflectedTwinVersionNo": null
     }
   ],
@@ -242,6 +269,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  `categoryConfidence` 0.60~0.85 구간에서 `needsReview: true`인가
 - [ ]  `needsReview: true`면 `reviewReason`이 있고, `false`면 없는가
 - [ ]  분류를 확정한 후보의 `alternativeCategories`가 빈 배열로 오는가 (화면 선택지가 아니다)
+- [ ]  `needsReview: true` 후보가 첫 페이지에 오는가 — **전체 정렬 후 페이지 분할**인가
+- [ ]  같은 요청을 두 번 보내면 순서가 같은가 (`candidateId` 동점 처리)
 - [ ]  `classificationSource`가 `USER_INPUT`이면 `categoryConfidence`·`categoryReason`이 없어도 되는가
 - [ ]  `detectionConfidence`와 `categoryConfidence`가 서로 다른 값으로 내려오는가
 - [ ]  `page`·`size` 요청이 `page` 응답 객체와 일치하는가
@@ -278,7 +307,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 | --- | --- | --- | --- | --- |
 | `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
 | `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
-| `candidateId` | 반복 후보 ID | String | O | `rc_01JD1M7XKPZ9WY2RTBCDEF` |
+| `candidateId` | 반복 후보 ID | String | O | `rp_01JD1M7XKPZ9WY2RTBCDEF` |
 
 #### Header
 
@@ -322,7 +351,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| candidateId | 후보 ID | String | O | `rc_01JD3` |
+| candidateId | 후보 ID | String | O | `rp_01JD3` |
 | status | 처리 결과. `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `MODIFIED` |
 | category | 확정 분류. RecurringCategory | String(ENUM) | O | `LEASE` |
 | amount | 확정 금액(원) | number | O | 743200 |
@@ -331,7 +360,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 
 ```json
 {
-  "candidateId": "rc_01JD3",
+  "candidateId": "rp_01JD3",
   "status": "MODIFIED",
   "category": "LEASE",
   "amount": 743200,
@@ -448,12 +477,12 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| candidateIds | 대상 후보 ID 목록 | Array | O | `["rc_01JD1","rc_01JD2"]` |
+| candidateIds | 대상 후보 ID 목록 | Array | O | `["rp_01JD1","rp_01JD2"]` |
 | status | 일괄 적용할 상태. `CONFIRMED` \| `EXCLUDED` | String(ENUM) | O | `CONFIRMED` |
 
 ```json
 {
-	"candidateIds": ["rc_01JD1", "rc_01JD2", "rc_01JD4"],
+	"candidateIds": ["rp_01JD1", "rp_01JD2", "rp_01JD4"],
 	"status": "CONFIRMED"
 }
 ```
@@ -475,7 +504,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-
 | confirmedCount | 성공 건수 | number | O | 3 |
 | failedCount | 실패 건수 | number | O | 0 |
 | failures | 실패 목록 | Array | O | `[]` |
-| failures[].candidateId | 실패 후보 ID | String | O | `rc_01JD5` |
+| failures[].candidateId | 실패 후보 ID | String | O | `rp_01JD5` |
 | failures[].reason | 실패 사유 | String | O | `이미 처리된 후보입니다.` |
 | twinRebuildRequired | **현재 Twin이 낡았다는 상태 표시.** 즉시 재생성 지시가 아니다 | boolean | O | true |
 
