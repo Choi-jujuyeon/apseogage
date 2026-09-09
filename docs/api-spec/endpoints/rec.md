@@ -20,7 +20,7 @@
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-NORM-004, FR-NORM-005, FR-NORM-007 |
+| 요구사항 | FR-NORM-004, FR-NORM-005, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-011 |
 | 관련 이벤트 | 없음 |
 
 거래일 · 금액 · 상대방 · 적요 · 주기로 탐지한 반복 후보를 분류 · 주기 · 평균 금액 · 근거 거래와 함께 제시합니다. 직원 수는 확정하지 않고 급여성 반복 수취인 수만 후보로 제시합니다.
@@ -54,6 +54,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | status | 후보 상태 필터. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | X | `DETECTED` |
+| page | 페이지 번호 (0부터). [공통 규약](../common.md#4-목록--페이지네이션) | number | X | 0 |
+| size | 페이지 크기 (기본 20, 최대 100). [공통 규약](../common.md#4-목록--페이지네이션) | number | X | 20 |
 
 ---
 
@@ -72,7 +74,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | content | 후보 목록 | Array | O | `[{}]` |
 | candidateId | 후보 ID | String | O | `rc_01JD1` |
 | status | 후보 상태. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `DETECTED` |
-| suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `OTHER` | String(ENUM) | O | `RENT` |
+| suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
+| classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
+| categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
+| categoryReason | 분류 근거. Rule·AI 모두 채운다 | String | △ (`USER_INPUT`이 아니면 O) | `상대방 6인에게 매월 25일 정액 이체` |
+| needsReview | 검토 필요 표시. `categoryConfidence` 0.60~0.85 구간 | boolean | O | false |
 | alternativeCategories | 화면 선택지 (대출/리스/기타) | Array | O | `["LEASE","OTHER"]` |
 | frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
 | frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
@@ -81,13 +87,19 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | counterparty | 거래 상대방 | String | X | `김○○` |
 | occurrenceCount | 반복 발생 횟수 | number | O | 12 |
 | payeeCount | 급여성 반복 수취인 수 (직원 수 아님) | number | X | 6 |
-| confidence | 탐지 신뢰도. 0.0~1.0 | number | O | 0.94 |
+| detectionConfidence | 반복성 탐지 신뢰도. 분류 신뢰도(`categoryConfidence`)와 구분한다 | number | O | 0.94 |
 | evidenceTransactions | 근거 거래 목록 | Array | O | `[{}]` |
 | evidenceTransactions[].transactionId | 근거 거래 ID | String | O | `cfe_01JC1` |
 | evidenceTransactions[].occurredAt | 발생 시각 | String | O | `2026-08-05T09:12:00+09:00` |
 | evidenceTransactions[].amount | 금액(원) | number | O | 2500000 |
 | expectedNextAt | 다음 예상 발생일 | String | X | `2026-10-05` |
+| endsAt | 반복 종료 예정일. `REC-02`에서 설정한 값 | String | X | `2027-06-30` |
 | note | 판단 불가 시 사용자 확인 요청 문구 | String | X | `급여성 반복 수취인 6명으로 추정됩니다.` |
+| page | 페이지 정보. [공통 규약](../common.md#4-목록--페이지네이션) | Object | O | `{}` |
+| page.number | 현재 페이지 (0부터) | number | O | 0 |
+| page.size | 페이지 크기 | number | O | 20 |
+| page.totalElements | 전체 건수 | number | O | 9 |
+| page.totalPages | 전체 페이지 수 | number | O | 1 |
 
 ```json
 {
@@ -102,7 +114,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "amountVariance": 0,
       "counterparty": "김○○",
       "occurrenceCount": 12,
-      "confidence": 0.94,
+      "detectionConfidence": 0.94,
+      "classificationSource": "MERCHANT_RULE",
+      "categoryConfidence": 0.91,
+      "categoryReason": "동일 상대방에게 매월 5일 정액 이체",
+      "needsReview": false,
       "evidenceTransactions": [
         { "transactionId": "cfe_01JC1", "occurredAt": "2026-08-05T09:12:00+09:00", "amount": 2500000 },
         { "transactionId": "cfe_01JC0", "occurredAt": "2026-07-05T09:08:00+09:00", "amount": 2500000 }
@@ -117,8 +133,26 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "frequency": { "type": "MONTHLY", "dayOfMonth": 25 },
       "averageAmount": 5820000,
       "payeeCount": 6,
-      "confidence": 0.88,
+      "detectionConfidence": 0.92,
+      "classificationSource": "MERCHANT_RULE",
+      "categoryConfidence": 0.88,
+      "categoryReason": "상대방 6인에게 매월 25일 정액 이체",
+      "needsReview": false,
       "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
+    },
+    {
+      "candidateId": "rc_01JD7",
+      "status": "DETECTED",
+      "suggestedCategory": "UNCLASSIFIED",
+      "alternativeCategories": ["UTILITY", "SUBSCRIPTION", "OTHER"],
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 12 },
+      "averageAmount": 310000,
+      "occurrenceCount": 4,
+      "detectionConfidence": 0.81,
+      "classificationSource": "MERCHANT_RULE",
+      "categoryConfidence": 0.42,
+      "categoryReason": "매월 정액이지만 상대방 규칙에 일치하는 항목이 없음",
+      "needsReview": true
     }
   ],
   "page": { "number": 0, "size": 20, "totalElements": 9, "totalPages": 1 }
@@ -176,6 +210,10 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
 | 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
 | 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
+| 분류하지 못하면 `OTHER`가 아니라 `UNCLASSIFIED`로 내린다. 임의 분류하거나 숨기지 않는다 | FR-NORM-009 |
+| `classificationSource`는 `USER_INPUT` > `MERCHANT_RULE` > `AI_INTERPRETED` 우선순위를 그대로 반영한다. 사용자 확정이 있으면 Rule·AI 판정으로 덮지 않는다 | FR-NORM-008, BR-004 |
+| 반복성 판정(`detectionConfidence`)은 결정론이다. 같은 입력이면 같은 후보·같은 값이 나온다 | FR-NORM-004 |
+| 분류 신뢰도·근거는 금액·주기와 분리한다. AI는 `suggestedCategory`만 제안하고 `averageAmount`·`frequency`를 만들지 않는다 | FR-NORM-011, BR-043 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -188,6 +226,11 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 - [ ]  금액이 Integer인가, 시각에 offset이 있는가
+- [ ]  분류 실패 후보가 `UNCLASSIFIED`로 오는가 (`OTHER` 아님)
+- [ ]  `categoryConfidence` 0.60~0.85 구간에서 `needsReview: true`인가
+- [ ]  `classificationSource`가 `USER_INPUT`이면 `categoryConfidence`·`categoryReason`이 없어도 되는가
+- [ ]  `detectionConfidence`와 `categoryConfidence`가 서로 다른 값으로 내려오는가
+- [ ]  `page`·`size` 요청이 `page` 응답 객체와 일치하는가
 
 ---
 
