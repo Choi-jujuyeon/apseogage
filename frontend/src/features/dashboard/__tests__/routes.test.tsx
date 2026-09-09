@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BrowserRouter } from 'react-router-dom'
 import { afterEach, expect, it } from 'vitest'
@@ -9,7 +9,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-it('/#dash-plan에서 추가된 대시보드를 열고 기존 프로토타입 화면으로 이동한다', async () => {
+it('/#dash-plan에서 원본 화면 안에 추가 분석 기능만 표시한다', async () => {
   window.history.replaceState(null, '', '/#dash-plan')
   const user = userEvent.setup()
   render(
@@ -17,25 +17,12 @@ it('/#dash-plan에서 추가된 대시보드를 열고 기존 프로토타입 �
       <App />
     </BrowserRouter>,
   )
-  await screen.findByRole('region', { name: '적용 결과 요약' })
-  await user.click(screen.getByRole('link', { name: '내 가게 진단' }))
-  await waitFor(() => expect(window.location.hash).toBe('#first'))
-  expect(screen.queryByRole('region', { name: '적용 결과 요약' })).not.toBeInTheDocument()
-})
+  expect(screen.getByText('앞으로 1년, 돈이 모자라는 달 없이 버틸 수 있어요.')).toBeInTheDocument()
+  expect(screen.getByText('맞춤 계획 일정')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: /비교 보기/ })).toBeInTheDocument()
+  expect(screen.getByText('월별 수치를 표로 보기')).toBeInTheDocument()
+  expect(screen.getByText('상세 수치와 데이터 기준')).toBeInTheDocument()
 
-it('프로토타입 내부에서 #dash-plan으로 이동해도 추가된 대시보드로 전환한다', async () => {
-  window.history.replaceState(null, '', '/#sim-empty')
-  render(
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>,
-  )
-
-  expect(screen.getByText('아직 분석할 결과가 없어요')).toBeInTheDocument()
-
-  act(() => {
-    window.history.pushState(null, '', '/#dash-plan')
-  })
-
-  await screen.findByRole('region', { name: '적용 결과 요약' })
+  await user.click(screen.getByRole('button', { name: '전망 보기' }))
+  expect(screen.getByRole('img', { name: /전망 보기/ })).toBeInTheDocument()
 })

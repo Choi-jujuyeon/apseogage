@@ -165,6 +165,19 @@ function sourceRange(start, end) {
   return screenLines.slice(start - 1, end).join('\n').replaceAll('window.', 'prototypeWindow.')
 }
 
+function applyDashboardInsights(source) {
+  const titleIndex = source.indexOf('지난 1년과 앞으로 1년, 나란히 보기')
+  const blockStart = source.lastIndexOf('            {has ? (', titleIndex)
+  const closingMarker = '\n            ) : null}'
+  const blockEnd = source.indexOf(closingMarker, titleIndex)
+
+  if (titleIndex < 0 || blockStart < 0 || blockEnd < 0) {
+    throw new Error('Could not locate the v7 dash-plan chart block')
+  }
+
+  return `${source.slice(0, blockStart)}            {has ? <PrototypeDashboardInsights /> : null}${source.slice(blockEnd + closingMarker.length)}`
+}
+
 const screenModules = [
   ['shell.tsx', 11, 197],
   ['scenario-editor.tsx', 198, 422],
@@ -178,7 +191,15 @@ const screenModules = [
 ]
 
 for (const [filename, start, end] of screenModules) {
-  await write(`src/pages/ui/${filename}`, `${modulePrefix}${sourceRange(start, end)}\n`)
+  const isDiagnostics = filename === 'diagnostics.tsx'
+  const prefix = isDiagnostics
+    ? modulePrefix.replace(
+        "import React from 'react'",
+        "import React from 'react'\nimport { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'",
+      )
+    : modulePrefix
+  const source = isDiagnostics ? applyDashboardInsights(sourceRange(start, end)) : sourceRange(start, end)
+  await write(`src/pages/ui/${filename}`, `${prefix}${source}\n`)
 }
 
 let appSource = sourceRange(8784, 9104)

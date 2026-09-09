@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { DashboardPreview } from '@/features/dashboard/DashboardPreview'
 import { PrototypeV7App } from './prototype'
@@ -15,12 +14,6 @@ const prototypeViewsByPath = {
 } as const
 
 export function App() {
-  const hash = useBrowserHash()
-
-  if (hash === '#dash-plan') {
-    return <DashboardPreview />
-  }
-
   return (
     <Routes>
       <Route path="/dashboard" element={<DashboardPreview />} />
@@ -44,34 +37,4 @@ function PrototypeScreen({ view }: PrototypeScreenProps) {
   }
 
   return <PrototypeV7App key={view} />
-}
-
-function useBrowserHash() {
-  const [hash, setHash] = useState(() => window.location.hash)
-
-  useEffect(() => {
-    const syncHash = () => setHash(window.location.hash)
-    const originalPushState = window.history.pushState
-    const originalReplaceState = window.history.replaceState
-
-    window.history.pushState = function (...args) {
-      originalPushState.apply(this, args)
-      syncHash()
-    }
-    window.history.replaceState = function (...args) {
-      originalReplaceState.apply(this, args)
-      syncHash()
-    }
-    window.addEventListener('hashchange', syncHash)
-    window.addEventListener('popstate', syncHash)
-
-    return () => {
-      window.history.pushState = originalPushState
-      window.history.replaceState = originalReplaceState
-      window.removeEventListener('hashchange', syncHash)
-      window.removeEventListener('popstate', syncHash)
-    }
-  }, [])
-
-  return hash
 }

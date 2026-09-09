@@ -1,5 +1,13 @@
 @import './prototype-fonts.css';
 
+.df-app.df-prototype-insights {
+  min-height: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .df-app {
   --df-ink: #171514;
   --df-body: #46402f;

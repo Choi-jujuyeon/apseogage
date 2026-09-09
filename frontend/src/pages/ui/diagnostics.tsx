@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -2218,29 +2219,7 @@ const LFASSET = A;
                 <Button variant="primary" size="lg" trailing="›" onClick={onCreate}>다른 계획 만들기</Button>
               </span>
             ) : null}
-            {has ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 30 }}>
-            <span style={{ display: 'flex', alignItems: 'flex-end', gap: 12 }}>
-              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span style={{ font: 'var(--fw-bold) var(--fs-h4)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>지난 1년과 앞으로 1년, 나란히 보기</span>
-                <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-회색은 지난 1년 실제 기록이고, 검정은 이 계획을 적용했을 때의 앞으로 1년 예상이에요.
-                </span>
-              </span>
-              <span style={{ display: 'flex', gap: 16, font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 14, height: 2, background: 'var(--ink-300)' }} />지난 1년 실적
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 14, height: 2, background: 'var(--ink-900)' }} />계획 적용 · 앞으로 1년 예상
-                </span>
-              </span>
-            </span>
-            <LineChart height={221} unit="만원" labels={d.months}
-              series={[{ name: '지난 1년 실적', color: 'var(--ink-300)', values: d.baselineM },
-                       { name: '계획 적용 · 앞으로 1년 예상', color: 'var(--ink-900)', values: d.planM }]} />
-          </div>
-            ) : null}
+            {has ? <PrototypeDashboardInsights /> : null}
 
           </span>
           {has ? (
