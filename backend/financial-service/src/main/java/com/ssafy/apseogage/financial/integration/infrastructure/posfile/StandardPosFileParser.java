@@ -69,7 +69,12 @@ public class StandardPosFileParser {
 		List<NormalizedPosDailySales> valid = new ArrayList<>();
 		List<InvalidRow> invalid = new ArrayList<>();
 		int total = 0;
-		// 같은 (일자, 결제수단) 이 두 행이면 DB 의 UNIQUE 가 막기 전에 여기서 잡는다.
+		// DB 의 유일 키는 pos_daily_sales_daily_uq
+		// (data_source_id, store_id, sales_date, payment_method) 다.
+		// data_source_id 는 Import 한 건 안에서 고정이므로 여기서는 나머지 셋으로 본다.
+		//
+		// 매장을 빼고 (일자, 결제수단) 만 보면 매장이 다른 행이 중복으로 지워진다 —
+		// 한 파일에 여러 매장이 들어오는 것은 정상이고, DB 는 그 둘을 서로 다른 행으로 받는다.
 		Set<String> seen = new HashSet<>();
 
 		try (BufferedReader reader = new BufferedReader(new InputStreamReader(content, StandardCharsets.UTF_8))) {
@@ -95,9 +100,10 @@ public class StandardPosFileParser {
 				total++;
 				try {
 					NormalizedPosDailySales row = toRow(businessId, defaultStoreCode, index, splitCsv(line));
-					String key = row.salesDate() + "|" + row.paymentMethod();
+					String key = row.storeCode() + "|" + row.salesDate() + "|" + row.paymentMethod();
 					if (!seen.add(key)) {
-						invalid.add(new InvalidRow(rowNumber, "영업일자, 결제수단", "같은 일자·결제수단이 두 번 있다"));
+						invalid.add(new InvalidRow(rowNumber, "매장코드, 영업일자, 결제수단",
+								"같은 매장·일자·결제수단이 두 번 있다"));
 						continue;
 					}
 					valid.add(row);

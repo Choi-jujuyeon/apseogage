@@ -6,6 +6,7 @@ import com.ssafy.apseogage.financial.integration.domain.PaymentChannel;
 import com.ssafy.apseogage.financial.integration.domain.PosPaymentMethod;
 import com.ssafy.apseogage.financial.integration.domain.SettlementImportResult;
 import com.ssafy.apseogage.financial.integration.infrastructure.config.SettlementColumnProfile;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedPosDailySales;
 import com.ssafy.apseogage.financial.integration.infrastructure.posfile.StandardPosFileParser;
 import com.ssafy.apseogage.financial.integration.infrastructure.settlementfile.SettlementFileAdapter;
 import java.io.ByteArrayInputStream;
@@ -109,7 +110,7 @@ class FileImportTest {
 		}
 
 		@Test
-		@DisplayName("같은 일자·결제수단이 두 번이면 오류다 — DB UNIQUE 가 막기 전에 잡는다")
+		@DisplayName("같은 매장·일자·결제수단이 두 번이면 오류다 — DB UNIQUE 가 막기 전에 잡는다")
 		void rejectsDuplicateKey() {
 			StandardPosFileParser.Result result = parser.parse(BUSINESS_ID, "S1", csv("""
 					영업일자,결제수단,총매출금액,주문건수
@@ -120,6 +121,54 @@ class FileImportTest {
 			assertThat(result.validRows()).hasSize(1);
 			assertThat(result.invalidRows()).singleElement()
 					.satisfies(row -> assertThat(row.reason()).contains("두 번"));
+		}
+
+		@Test
+		@DisplayName("매장이 다르면 같은 일자·결제수단이어도 정상이다 — 서로 다른 매장의 매출을 지우지 않는다")
+		void differentStoresAreNotDuplicates() {
+			// MR 리뷰 P2-4 재현. DDL 의 유일 키는
+			// pos_daily_sales_daily_uq (data_source_id, store_id, sales_date, payment_method) 다.
+			// 파서가 (일자, 결제수단) 만 보면 S2 의 매출이 중복으로 지워진다.
+			StandardPosFileParser.Result result = parser.parse(BUSINESS_ID, null, csv("""
+					매장코드,영업일자,결제수단,총매출금액,주문건수
+					S1,2026-09-01,CARD,1000,1
+					S2,2026-09-01,CARD,2000,1
+					"""));
+
+			assertThat(result.invalidRows()).isEmpty();
+			assertThat(result.validRows()).hasSize(2);
+			assertThat(result.validRows()).extracting(NormalizedPosDailySales::storeCode)
+					.containsExactly("S1", "S2");
+			assertThat(result.validRows()).extracting(NormalizedPosDailySales::grossSalesAmount)
+					.containsExactly(1_000L, 2_000L);
+		}
+
+		@Test
+		@DisplayName("같은 매장이 두 번이면 여전히 막는다 — 매장을 키에 넣어도 실제 중복은 잡아야 한다")
+		void sameStoreStillRejected() {
+			StandardPosFileParser.Result result = parser.parse(BUSINESS_ID, null, csv("""
+					매장코드,영업일자,결제수단,총매출금액,주문건수
+					S1,2026-09-01,CARD,1000,1
+					S2,2026-09-01,CARD,2000,1
+					S1,2026-09-01,CARD,3000,1
+					"""));
+
+			assertThat(result.validRows()).hasSize(2);
+			assertThat(result.invalidRows()).singleElement()
+					.satisfies(row -> assertThat(row.reason()).contains("두 번"));
+		}
+
+		@Test
+		@DisplayName("매장코드 열이 없으면 기본 매장으로 묶인다 — 그때는 일자·결제수단이 곧 중복 키다")
+		void defaultStoreCollapsesToDateAndMethod() {
+			StandardPosFileParser.Result result = parser.parse(BUSINESS_ID, "S1", csv("""
+					영업일자,결제수단,총매출금액,주문건수
+					2026-09-01,CARD,1000,1
+					2026-09-01,CARD,2000,1
+					"""));
+
+			assertThat(result.validRows()).hasSize(1);
+			assertThat(result.invalidRows()).hasSize(1);
 		}
 
 		@Test
