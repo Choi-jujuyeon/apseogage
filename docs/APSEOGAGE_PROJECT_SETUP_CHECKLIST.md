@@ -424,10 +424,10 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
       ※ 앱 레벨: 4개 서비스가 각자 계정으로 기동 확인 (`SPRING_PROFILES_ACTIVE=local`)
 
 ## Flyway
-- [x] Edge/core Migration — `V1__init_core.sql` · `V2__pk_identity.sql`
-- [x] Financial Migration — `V1__init_financial.sql` · `V2__pk_identity.sql`
-- [x] Scenario Migration — `V1__init_simulation.sql` · `V2__simulation_job_public_id.sql` · `V3__pk_identity.sql`
-- [x] Notification Migration — `V1__init_notification.sql` · `V2__pk_identity.sql`
+- [x] Auth/core Migration — `V1__init_core.sql` (2026-09-09 ERD 기준 재생성)
+- [x] Financial Migration — `V1__init_financial.sql` (2026-09-09 ERD 기준 재생성)
+- [x] Simulation Migration — `V1__init_simulation.sql` (2026-09-09 ERD 기준 재생성)
+- [x] Notification Migration — `V1__init_notification.sql` (2026-09-09 ERD 기준 재생성)
 - [x] **서비스별 `spring.flyway.schemas` 지정** (자기 스키마만)
 - [x] **서비스별 `spring.flyway.table` 분리** — 실제 4개 분리 확인
       ※ 4개 서비스가 같은 DB를 쓰므로 히스토리 테이블을 공유하면 버전 번호가 충돌한다
@@ -514,7 +514,8 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 
 ## 검증
 - [x] 빈 DB Migration 성공 — `down -v` 후 4개 서비스가 각자 계정으로 자기 스키마만 마이그레이션.
-      히스토리 4개 분리 확인, V1~V3 전부 `success=t`
+      히스토리 4개 분리 확인, 각 스키마 V1 이 `success=t`
+      (재생성 전 DB 는 checksum 불일치로 기동 거부 → `down -v` 후 재기동)
 - [x] Schema 권한 테스트 — `financial_app` 이 `core` 에 `permission denied`,
       `edge_app` 이 `financial` 에 `permission denied`
 - [x] Kafka 왕복 테스트 — `KafkaRoundTripTest` (실제 브로커). 직렬화 + Key→파티션 배정

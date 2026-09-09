@@ -115,37 +115,55 @@ ERROR: permission denied for schema financial
 
 ## 현재 상태
 
+> **2026-09-09: 서비스별 V1 하나로 재생성했습니다.**
+> 기존 V1~V4 는 ERD 보다 테이블 19개가 뒤처져 있었습니다 (46개 vs 64개).
+> `docs/ERD.sql` 을 스키마별로 분할해 baseline 을 다시 만들었습니다.
+>
+> **checksum 이 바뀌었으므로 기존 DB 는 기동을 거부합니다.** 아래 "재생성 이후 해야 할 일"을 보세요.
+
 ```
-gateway-api/db/migration/
-  V1__init_core.sql                   11 KB
-  V2__pk_identity.sql
+auth-service/db/migration/
+  V1__init_core.sql                   16 KB
 
 financial-service/db/migration/
-  V1__init_financial.sql              44 KB   ← 제일 큼
-  V2__pk_identity.sql
-
+  V1__init_financial.sql              72 KB   ← 제일 큼
+                                              (테이블 28 · 제약 74 · 인덱스 39)
 simulation-service/db/migration/
-  V1__init_simulation.sql             25 KB
-  V2__simulation_job_public_id.sql
-  V3__pk_identity.sql
-
+  V1__init_simulation.sql             68 KB
+                                              (테이블 21 · 제약 69 · 인덱스 38)
 notification-service/db/migration/
-  V1__init_notification.sql            7 KB
-  V2__pk_identity.sql
+  V1__init_notification.sql           12 KB
 ```
 
-| 스키마 | 현재 버전 | 테이블 수 |
-|---|---|---|
-| `core` | V2 | 7 |
-| `financial` | V2 | 22 |
-| `simulation` | **V3** | 13 |
-| `notification` | V2 | 4 |
+`core` 가 `gateway-api` 가 아니라 `auth-service` 로 옮겨진 것은 v53 결정입니다 (`NFR-011`).
 
-`simulation-service` 만 V3 인 이유는 Job 의 외부 공개 ID(`public_job_id`)를 추가하는 마이그레이션이 하나 더 있어서입니다.
+| 스키마 | 현재 버전 | 테이블 수 | 소유 서비스 |
+|---|---|---|---|
+| `core` | V1 | 10 | auth-service |
+| `financial` | V1 | 28 | financial-service |
+| `simulation` | V1 | 21 | simulation-service |
+| `notification` | V1 | 5 | notification-service |
+| **합계** | | **64** | |
+
+네 서비스 모두 V1 하나입니다. 정정은 V2 부터 쌓습니다.
+
+### 재생성 이후 해야 할 일
+
+기존 DB 가 있으면 **`flyway_schema_history_*` 에 옛 V1 의 checksum 이 남아 있어 기동이 거부됩니다.**
+로컬은 볼륨을 지우고 다시 올립니다.
+
+```bash
+docker compose -f docker-compose.local.yml down -v
+docker compose -f docker-compose.local.yml up -d
+```
+
+`-v` 가 없으면 볼륨이 남아 같은 오류가 반복됩니다. 로컬 데이터는 사라집니다 — 개발 데이터라 문제 없지만, 남겨야 할 것이 있으면 먼저 덤프하세요.
 
 ### V1 에 들어 있는 것
 
-ERD(`docs/ERD.sql`, 45개 테이블)를 4개 스키마로 배분한 결과입니다.
+ERD(`docs/ERD.sql`, 64개 테이블)를 4개 스키마로 배분한 결과입니다.
+**손으로 쓰지 않고 자동 분할했습니다** — 문장 개수를 원본과 대조해 하나도 잃지 않은 것을 확인했습니다
+(테이블 64 · 제약 169 · 인덱스 91 · 주석 613 · FK 76).
 
 - 컬럼은 전부 `TIMESTAMPTZ` (`TIMESTAMP` 는 타임존을 버립니다)
 - 금액 컬럼은 전부 `BIGINT` (원 단위 정수. `FLOAT`/`DOUBLE` 금지)
