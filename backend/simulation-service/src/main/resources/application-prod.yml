@@ -4,7 +4,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info      # env / heapdump / beans 를 열지 않는다
+        # metrics 는 연다 — 운영에서 큐 적체·워커 복구를 볼 유일한 창이다 (계약 §INF-004).
+        # env / heapdump / beans 는 여전히 닫는다. 그쪽은 시크릿·힙을 담는다.
+        # /actuator/ 자체를 Nginx 가 외부에서 deny 하므로 사설망 안에서만 닿는다.
+        include: health,info,metrics
   endpoint:
     health:
       show-details: never

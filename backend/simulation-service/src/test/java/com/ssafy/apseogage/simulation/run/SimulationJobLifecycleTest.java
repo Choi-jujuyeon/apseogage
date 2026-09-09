@@ -301,7 +301,7 @@ class SimulationJobLifecycleTest {
 			Integer staleHeartbeat = tx.execute(s -> jobs.heartbeat(
 					jobId, "dead-worker", 1, Instant.now().plusSeconds(60), T));
 			Integer staleProgress = tx.execute(s -> jobs.updateProgress(
-					jobId, "dead-worker", 1, "CALCULATING", 10, null, T));
+					jobId, "dead-worker", 1, "CALCULATING", "PERIOD", 10, null, T));
 			assertThat(staleComplete).isZero();
 			assertThat(staleHeartbeat).isZero();
 			assertThat(staleProgress).isZero();
@@ -340,7 +340,7 @@ class SimulationJobLifecycleTest {
 			assertThat(queued.progress()).as("QUEUED 의 stage 는 null 이다").isNull();
 
 			claimedBy(jobId, "w1", T.plusSeconds(60));
-			tx.execute(s -> jobs.updateProgress(jobId, "w1", 1, "CALCULATING", 30, null, T));
+			tx.execute(s -> jobs.updateProgress(jobId, "w1", 1, "CALCULATING", "PERIOD", 30, null, T));
 
 			var running = query.findFor(BUSINESS_ID, jobId).orElseThrow();
 			assertThat(running.progress().stage()).isEqualTo("CALCULATING");

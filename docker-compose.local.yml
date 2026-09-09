@@ -332,6 +332,8 @@ services:
       # api 를 마지막에 둔다 — 프로파일 순서상 나중이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,worker,api
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      # FIN-I01 Twin Snapshot (Worker 실행, Spec inf-004). private-network 안의 서비스명이다.
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
     ports:
       - "${SIMULATION_PORT:-8082}:8082"
     depends_on:
@@ -365,6 +367,8 @@ services:
       # worker 만. api 를 주지 않는다.
       SPRING_PROFILES_ACTIVE: docker,worker
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      # FIN-I01 Twin Snapshot (Worker 실행, Spec inf-004). private-network 안의 서비스명이다.
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
       # 마이그레이션은 A 만. 프로파일 순서에 의존하지 않도록 못박는다.
       SPRING_FLYWAY_ENABLED: "false"
     # host port 를 열지 않는다 — Server A 와 같은 8082 라 충돌하고,

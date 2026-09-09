@@ -90,9 +90,14 @@ public class SimulationJob {
 	@Column(name = "status", nullable = false, length = 20)
 	private JobStatus status;
 
-	/** V1 의 NOT NULL 컬럼. 서버는 백분율을 만들지 않으므로 0 으로만 둔다 (OQ-018). */
-	@Column(name = "progress_percent", nullable = false)
-	private int progressPercent;
+	// progress_percent 컬럼은 매핑하지 않는다 (OQ-018).
+	//
+	// "전체 수를 모르면 백분율을 만들지 않는다" 로 결정되면서 서버가 저장할 백분율이 사라졌다.
+	// 진행은 current_stage · unit · processed_count · total_count 로 표현하고,
+	// 백분율은 전체 수를 아는 클라이언트가 계산한다.
+	//
+	// 컬럼은 V5 에서 NULL 허용으로 완화해 남겨 뒀다 — 지우는 것은 ERD·타 팀원 작업에 영향이 있어
+	// 별도 판단이다. 필드를 남겨 0 을 계속 쓰면 "진행률이 왜 다 0% 인가" 라는 오해만 만든다.
 
 	@Column(name = "retry_count", nullable = false)
 	private int retryCount;
@@ -174,6 +179,10 @@ public class SimulationJob {
 	@Column(name = "total_count")
 	private Integer totalCount;
 
+	/** processedCount 의 단위. PERIOD / CANDIDATE / RESULT. 건수 개념이 없는 단계는 null (FR-JOB-004). */
+	@Column(name = "unit", length = 20)
+	private String unit;
+
 	@Column(name = "error_code", length = 100)
 	private String errorCode;
 
@@ -227,7 +236,6 @@ public class SimulationJob {
 		// 사용자 실행 요청. 재평가의 USER_OPENED / TWIN_UPDATED 는 그 경로가 붙을 때 넣는다 (계약 §INF-004 범위).
 		job.triggerType = "USER_REQUESTED";
 		job.status = JobStatus.QUEUED;
-		job.progressPercent = 0;
 		job.retryCount = 0;
 		job.maxRetries = 3;
 		job.requestedAt = requestedAt;
@@ -350,6 +358,10 @@ public class SimulationJob {
 
 	public int getProcessedCount() {
 		return processedCount;
+	}
+
+	public String getUnit() {
+		return unit;
 	}
 
 	public String getTriggerType() {

@@ -49,9 +49,9 @@ class SimulationStorageMigrationTest {
 	@Test
 	void upgradesWithoutRewritingLegacyDataOrV1Checksum() throws Exception {
 		String checksum = scalar("SELECT checksum FROM simulation.flyway_schema_history_simulation WHERE version='1'");
-		// V2(v6 storage mapping) 뒤에 Job 마이그레이션 3개가 붙었다 — V3 접수 식별자 · V4 생명주기 ·
-		// V5 멱등 키 매핑 (Spec 2026-09-09-durable-simulation-job-acceptance).
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(4);
+		// V2(v6 storage mapping) 뒤에 Job 마이그레이션 4개가 붙었다 — V3 접수 식별자 · V4 생명주기 ·
+		// V5 멱등 키 매핑 · V6 실행 진행/사업장 잠금 (Spec 2026-09-09-inf-004 · durable-acceptance).
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(5);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();

@@ -1,0 +1,84 @@
+package com.ssafy.apseogage.simulation.run.support;
+
+import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
+import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
+import com.ssafy.apseogage.simulation.engine.domain.Money;
+import com.ssafy.apseogage.simulation.engine.domain.TwinSnapshot;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+
+/**
+ * FIN-I01 스텁. Financial 이 아직 FIN-I01 을 구현하지 않았고, 구현돼도 Worker 검증이 다른 서비스
+ * 기동에 묶이면 안 된다. 결정론 검증을 위해 Snapshot 은 고정값이다.
+ *
+ * <p>{@code mode} 로 장애를 흉내낸다. {@code onFetch} 는 "Twin 을 읽는 동안 사용자가 취소를 눌렀다"
+ * 같은 경합을 확인 지점 사이에 끼워 넣는 용도다.
+ */
+public class StubTwinSnapshotPort implements TwinSnapshotPort {
+
+	public enum Mode { OK, UNAVAILABLE, NOT_FOUND }
+
+	public static final LocalDate BASE_DATE = LocalDate.of(2026, 3, 2);
+	public static final long TWIN_VERSION_ID = 4417L;
+	public static final long OPENING_BALANCE = 1_000_000L;
+
+	private volatile Mode mode = Mode.OK;
+	private volatile Consumer<Long> onFetch = jobTwinVersion -> { };
+	private final AtomicInteger fetchCount = new AtomicInteger();
+
+	public void mode(Mode mode) {
+		this.mode = mode;
+	}
+
+	public void onFetch(Consumer<Long> hook) {
+		this.onFetch = hook;
+	}
+
+	public int fetchCount() {
+		return fetchCount.get();
+	}
+
+	public void reset() {
+		mode = Mode.OK;
+		onFetch = v -> { };
+		fetchCount.set(0);
+	}
+
+	@Override
+	public Fetched fetch(long businessId, long storeId, long twinVersion, String requestId) {
+		fetchCount.incrementAndGet();
+		onFetch.accept(twinVersion);
+		switch (mode) {
+			case UNAVAILABLE -> throw new TwinUnavailableException("stub: financial down", null);
+			case NOT_FOUND -> throw new TwinNotFoundException("stub: no such version");
+			default -> { }
+		}
+		// 월 25일 임대료 30만원 유출 × 13개월, 3/10 정산 20만원 유입. 잔액 100만원에서 시작.
+		// → 4월 25일 이후 어느 시점에 0원 미만이 되는 Cash Gap 이 있다.
+		List<CashflowEntry> entries = new java.util.ArrayList<>();
+		for (int m = 0; m < 13; m++) {
+			entries.add(new CashflowEntry(BASE_DATE.plusMonths(m).withDayOfMonth(25),
+					Money.of(-300_000L), CashflowEntry.Origin.PLANNED));
+		}
+		entries.add(new CashflowEntry(LocalDate.of(2026, 3, 10), Money.of(200_000L),
+				CashflowEntry.Origin.EXPECTED));
+		TwinSnapshot snapshot = new TwinSnapshot(storeId, twinVersion,
+				Money.of(OPENING_BALANCE), Money.ZERO, entries);
+		return new Fetched(snapshot, TWIN_VERSION_ID, BASE_DATE);
+	}
+
+	@TestConfiguration
+	public static class Config {
+
+		@Bean
+		@Primary
+		public StubTwinSnapshotPort stubTwinSnapshotPort() {
+			return new StubTwinSnapshotPort();
+		}
+	}
+}
