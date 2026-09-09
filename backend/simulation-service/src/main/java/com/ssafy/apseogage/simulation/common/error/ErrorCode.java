@@ -71,6 +71,21 @@ public enum ErrorCode {
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
+	/** 같은 Idempotency-Key 로 다른 요청 본문이 왔다 (FR-JOB-006). 키를 새로 만들어야 한다. */
+	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
+			"같은 요청 키로 다른 내용이 접수되었습니다. 새 요청으로 다시 시도해 주세요."),
+	/**
+	 * 미등록·타 사업장 Job (FR-JOB-004, job.md).
+	 * 타 사업장도 403 이 아니라 404 다 — 403 은 "그 Job 은 존재한다" 를 알려준다.
+	 */
+	JOB_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"작업을 찾을 수 없습니다."),
+	/** 사용자 재시도는 FAILED + retryable=true 에서만 허용된다 (FR-JOB-005). */
+	JOB_NOT_RETRYABLE(HttpStatus.CONFLICT,
+			"다시 시도할 수 없는 작업입니다."),
+	/** 성공·실패가 먼저 확정된 Job 은 취소할 수 없다 (FR-JOB-008). */
+	JOB_ALREADY_FINISHED(HttpStatus.CONFLICT,
+			"이미 완료된 작업은 취소할 수 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,

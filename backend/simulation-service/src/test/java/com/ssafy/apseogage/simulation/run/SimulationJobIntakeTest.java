@@ -1,18 +1,30 @@
 package com.ssafy.apseogage.simulation.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.PostgresTestSupport;
-import com.ssafy.apseogage.simulation.common.event.EventEnvelope;
+import com.ssafy.apseogage.simulation.common.error.BusinessException;
+import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import com.ssafy.apseogage.simulation.common.event.Topics;
+import com.ssafy.apseogage.simulation.outbox.domain.OutboxEvent;
+import com.ssafy.apseogage.simulation.outbox.infrastructure.OutboxEventRepository;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
+import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand;
+import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeResult;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobQuery;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
-import com.ssafy.apseogage.simulation.run.infrastructure.ProcessedEventRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -21,17 +33,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Job 접수 경로 — Scenario 쪽 (FR-JOB-001, FR-JOB-004, E2E-09).
+ * Simulation Job 영속 접수 (FR-JOB-003, FR-JOB-006, OQ-012).
  *
- * <p>Edge 쪽은 {@code SimulationJobAcceptanceTest} 가 본다. 여기서는 그 이벤트를 받은 뒤를 본다.
- *
+ * <p>확인하는 것:
  * <ul>
- *   <li>CONSUME 후 {@code SimulationRun(QUEUED)} 생성
- *   <li><b>레코드 생성 전 상태 조회에 404 가 아니라 {@code QUEUED}</b> — E2E-09
- *   <li>Redis 매핑이 사라진 뒤 같은 키가 다시 와도 Job 이 두 개 생기지 않는다
- *   <li>Edge 는 {@code simulation} 스키마에 쓰지 않는다 — Job 레코드는 여기서만 만들어진다
+ *   <li>접수 성공 = Job 과 {@code SIMULATION_JOB_REQUESTED} Outbox 가 <b>같은 commit</b> 에 각 1건
+ *   <li>같은 키·같은 본문 재요청은 기존 canonical {@code jobId} — 새 Job·Outbox 없음
+ *   <li>같은 키·다른 본문은 {@code 409 IDEMPOTENCY_KEY_REUSED}
+ *   <li>동시 접수 경합에서도 Job 은 하나 — DB UNIQUE 가 최종 방어선이다 (BR-022)
+ *   <li>사업자가 다르면 같은 키여도 별개 Job 이다 (NFR-007)
  * </ul>
  */
 @SpringBootTest
@@ -52,132 +65,272 @@ class SimulationJobIntakeTest {
 	private SimulationJobRepository jobs;
 
 	@Autowired
-	private ProcessedEventRepository processed;
+	private OutboxEventRepository outbox;
+
+	@Autowired
+	private TransactionTemplate transaction;
 
 	@BeforeEach
 	void reset() {
 		jobs.deleteAll();
-		processed.deleteAll();
+		outbox.deleteAll();
 	}
 
-	private static EventEnvelope envelope(UUID eventId) {
-		return new EventEnvelope(eventId, Topics.SIMULATION_JOB_REQUESTED,
-				EventEnvelope.CURRENT_SCHEMA_VERSION,
-				Instant.parse("2026-03-02T00:00:00Z"), BUSINESS_ID, Map.of());
-	}
+	private static final String SCENARIO_ID = "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF";
+	private static final long SCENARIO_VERSION = 7L;
+	private static final long TWIN_VERSION = 18L;
 
-	/**
-	 * Job 요청 payload.
-	 *
-	 * <p>{@code scenarioVersionId} 를 넣지 않는다. {@code SCENARIO_VERSION} 에 FK 가 걸려 있어
-	 * 실제 시나리오를 먼저 만들어야 하는데, 그건 이 테스트의 관심사가 아니다.
-	 * Job 접수 자체는 시나리오 없이도 되어야 한다 — 기준 미래(baseline) 시뮬레이션이 그 경우다.
-	 */
-	private static Map<String, Object> payload(UUID jobId, String key) {
-		return Map.of(
-				"jobId", jobId.toString(),
-				"storeId", STORE_ID,
-				"idempotencyKey", key);
+	private static IntakeCommand command(String key) {
+		return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key);
 	}
 
 	@Nested
-	@DisplayName("FR-JOB-001 — CONSUME 후 Job 생성")
+	@DisplayName("FR-JOB-003 — 영속 접수와 Outbox 는 같은 트랜잭션이다")
 	class Intake {
 
 		@Test
-		@DisplayName("접수된 Job 의 상태는 QUEUED 다")
-		void createsQueuedJob() {
-			UUID jobId = UUID.randomUUID();
-			intake.onJobRequested(envelope(UUID.randomUUID()), payload(jobId, "key-1"));
+		@DisplayName("접수하면 QUEUED Job 과 PENDING Outbox 가 각각 한 건 생긴다")
+		void createsJobAndOutboxTogether() {
+			IntakeResult result = intake.accept(command("key-1"));
 
-			var job = jobs.findByPublicJobId(jobId).orElseThrow();
+			assertThat(result.reused()).isFalse();
+			assertThat(result.status()).isEqualTo(JobStatus.QUEUED);
+
+			var job = jobs.findByPublicId(result.jobId()).orElseThrow();
 			assertThat(job.getStatus()).isEqualTo(JobStatus.QUEUED);
 			assertThat(job.getBusinessId()).isEqualTo(BUSINESS_ID);
-			assertThat(job.getStoreId())
-					.as("기획서 §77 — 시뮬레이션은 매장 단위다")
-					.isEqualTo(STORE_ID);
+			assertThat(job.getStoreId()).isEqualTo(STORE_ID);
+			assertThat(job.getRequestHash()).as("같은 키·다른 본문 판정 근거").isNotBlank();
+			assertThat(job.getScenarioPublicId()).isEqualTo(SCENARIO_ID);
+			assertThat(job.getScenarioVersionNo())
+					.as("버전 번호는 scenario_version_id(FK) 가 아니라 전용 컬럼에 저장된다")
+					.isEqualTo(SCENARIO_VERSION);
+			assertThat(job.getScenarioVersionId())
+					.as("FK 해석은 Scenario 도메인 구현 시 연결한다 (Spec 제외 범위)")
+					.isNull();
+			assertThat(job.getTwinVersionId())
+					.as("BR-020 — 접수 시 고정한다")
+					.isEqualTo(TWIN_VERSION);
+
+			assertThat(result.type()).isEqualTo("SIMULATION");
+			assertThat(result.scenarioVersion()).isEqualTo(SCENARIO_VERSION);
+			assertThat(result.twinVersion()).isEqualTo(TWIN_VERSION);
+			assertThat(result.acceptedAt()).as("SIM-01 202 Body 의 acceptedAt").isNotNull();
+
+			List<OutboxEvent> pending = outbox.findByStatusOrderByOccurredAtAsc(
+					OutboxEvent.Status.PENDING, org.springframework.data.domain.Limit.of(10));
+			assertThat(pending).hasSize(1);
+			assertThat(pending.get(0).getEventType()).isEqualTo(Topics.SIMULATION_JOB_REQUESTED);
+			assertThat(pending.get(0).getBusinessId()).isEqualTo(BUSINESS_ID);
+			assertThat(pending.get(0).getPayload())
+					.as("Consumer 는 payload 의 jobId 로 영속 Job 을 찾는다")
+					.contains(result.jobId().toString());
 		}
 
 		@Test
-		@DisplayName("jobId 는 Edge 가 발급한 값을 그대로 쓴다 — 여기서 새로 만들지 않는다")
-		void usesEdgeIssuedJobId() {
-			// 여기서 새로 만들면 Edge 가 이미 사용자에게 준 jobId 와 달라져
-			// 상태 조회가 영원히 QUEUED 로 보인다.
-			UUID jobIdFromEdge = UUID.randomUUID();
-			intake.onJobRequested(envelope(UUID.randomUUID()), payload(jobIdFromEdge, "key-2"));
+		@DisplayName("jobId 는 접수 commit 뒤에만 존재한다 — 조회가 즉시 실제 상태를 돌려준다")
+		void jobIdOnlyExistsAfterCommit() {
+			IntakeResult result = intake.accept(command("key-2"));
 
-			assertThat(jobs.findByPublicJobId(jobIdFromEdge)).isPresent();
+			assertThat(query.findFor(BUSINESS_ID, result.jobId()))
+					.map(SimulationJobQuery.JobDetail::status)
+					.contains(JobStatus.QUEUED);
 		}
 
 		@Test
-		@DisplayName("requestedAt 은 Edge 가 요청받은 시각이다 — Consumer 처리 시각이 아니다")
-		void requestedAtIsDomainTime() {
-			UUID jobId = UUID.randomUUID();
-			intake.onJobRequested(envelope(UUID.randomUUID()), payload(jobId, "key-3"));
-
-			assertThat(jobs.findByPublicJobId(jobId).orElseThrow().getRequestedAt())
-					.isEqualTo(Instant.parse("2026-03-02T00:00:00Z"));
+		@DisplayName("접수된 적 없는 jobId 는 QUEUED 로 추정하지 않는다 (FR-JOB-004)")
+		void unknownJobIdIsNotAssumedQueued() {
+			assertThat(query.findFor(BUSINESS_ID, PublicId.generate(PublicId.Prefix.JOB).value()))
+					.as("영속 접수 뒤에는 '레코드보다 먼저 나간 ID' 가 없다. 미등록 = 404 다")
+					.isEmpty();
 		}
 	}
 
 	@Nested
-	@DisplayName("FR-JOB-006 — 중복 접수 차단")
+	@DisplayName("FR-JOB-006 — 멱등 접수")
 	class Deduplication {
 
 		@Test
-		@DisplayName("같은 이벤트를 두 번 받아도 Job 은 하나다")
-		void duplicateEventCreatesOneJob() {
-			UUID eventId = UUID.randomUUID();
-			UUID jobId = UUID.randomUUID();
+		@DisplayName("같은 키·같은 본문은 기존 canonical jobId 를 돌려주고 Outbox 가 늘지 않는다")
+		void sameKeySameBodyReturnsCanonicalJob() {
+			IntakeResult first = intake.accept(command("key-3"));
+			IntakeResult second = intake.accept(command("key-3"));
 
-			intake.onJobRequested(envelope(eventId), payload(jobId, "key-4"));
-			intake.onJobRequested(envelope(eventId), payload(jobId, "key-4"));
+			assertThat(second.reused()).isTrue();
+			assertThat(second.jobId()).isEqualTo(first.jobId());
+			assertThat(jobs.count()).isEqualTo(1);
+			assertThat(outbox.count())
+					.as("재요청으로 이벤트가 또 나가면 Consumer 가 두 번 실행을 시도한다")
+					.isEqualTo(1);
+		}
 
+		@Test
+		@DisplayName("같은 키·다른 본문은 409 IDEMPOTENCY_KEY_REUSED 다")
+		void sameKeyDifferentBodyIsRejected() {
+			intake.accept(command("key-4"));
+
+			IntakeCommand differentBody = new IntakeCommand(
+					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-4", "req-key-4b");
+
+			// 같은 키인데 twinVersion 이 다르다 — 다른 계산이다.
+			assertThatThrownBy(() -> intake.accept(differentBody))
+					.isInstanceOfSatisfying(BusinessException.class, e ->
+							assertThat(e.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+			assertThat(jobs.count()).as("거부된 요청은 Job 을 만들지 않는다").isEqualTo(1);
+			assertThat(outbox.count()).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("사업자가 다르면 같은 키여도 별개다 (NFR-007)")
+		void keyIsScopedByBusiness() {
+			IntakeResult mine = intake.accept(command("same-key"));
+			IntakeResult other = intake.accept(new IntakeCommand(
+					88L, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "same-key", "req-other"));
+
+			assertThat(other.jobId()).isNotEqualTo(mine.jobId());
+			assertThat(other.reused()).isFalse();
+		}
+
+		@Test
+		@DisplayName("동시에 같은 키로 들어와도 Job 은 하나다 — UNIQUE 충돌이 기존 Job 으로 수렴한다")
+		void concurrentSameKeyProducesOneJob() throws Exception {
+			int threads = 8;
+			ExecutorService pool = Executors.newFixedThreadPool(threads);
+			try {
+				AtomicInteger accepted = new AtomicInteger();
+				List<Callable<String>> tasks = new ArrayList<>();
+				for (int i = 0; i < threads; i++) {
+					tasks.add(() -> {
+						IntakeResult r = intake.accept(command("race-key"));
+						if (!r.reused()) {
+							accepted.incrementAndGet();
+						}
+						return r.jobId();
+					});
+				}
+
+				List<String> ids = new ArrayList<>();
+				for (Future<String> f : pool.invokeAll(tasks)) {
+					ids.add(f.get());
+				}
+
+				assertThat(accepted.get())
+						.as("'조회하고 없으면 저장' 은 동시 요청에서 둘 다 통과한다. DB UNIQUE 가 심판이다")
+						.isEqualTo(1);
+				assertThat(ids).as("모두 같은 canonical jobId 를 받아야 한다").containsOnly(ids.get(0));
+				assertThat(jobs.count()).isEqualTo(1);
+				assertThat(outbox.count()).isEqualTo(1);
+			} finally {
+				pool.shutdownNow();
+			}
+		}
+	}
+
+	/**
+	 * 계약 §키가 다른 실행 중 중복 요청.
+	 *
+	 * <p>실제 중복은 키가 다른 쪽에서 온다 — 응답이 늦어 다시 누르거나, 탭이 두 개거나,
+	 * 프론트가 재시도하며 새 UUID 를 만들 때다. 키만 보면 같은 계산이 두 번 돈다.
+	 */
+	@Nested
+	@DisplayName("FR-JOB-006 — 키가 달라도 같은 계산이면 실행 중 Job 으로 병합한다")
+	class MergeDifferentKey {
+
+		@Test
+		@DisplayName("다른 키·같은 본문이 실행 중이면 새 Job 없이 기존 jobId 를 돌려준다")
+		void differentKeySameBodyMergesIntoActiveJob() {
+			IntakeResult first = intake.accept(command("key-a"));
+			IntakeResult second = intake.accept(command("key-b"));
+
+			assertThat(second.jobId()).isEqualTo(first.jobId());
+			assertThat(second.reused()).isTrue();
+			assertThat(jobs.count()).as("키가 달라도 같은 계산은 Job 하나다").isEqualTo(1);
+			assertThat(outbox.count())
+					.as("병합된 요청이 이벤트를 또 내면 Consumer 가 두 번 실행을 시도한다")
+					.isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("병합된 두 번째 키로 다시 물어봐도 같은 jobId 가 복원된다")
+		void mergedKeyResolvesToSameJob() {
+			IntakeResult first = intake.accept(command("key-c"));
+			intake.accept(command("key-d"));
+
+			// 응답이 유실돼 클라이언트가 key-d 로 재요청하는 상황.
+			// Job 행에는 key-c 만 남아 있으므로 매핑 테이블이 없으면 여기서 새 Job 이 생긴다.
+			IntakeResult again = intake.accept(command("key-d"));
+
+			assertThat(again.jobId()).isEqualTo(first.jobId());
+			assertThat(again.reused()).isTrue();
 			assertThat(jobs.count()).isEqualTo(1);
 		}
 
 		@Test
-		@DisplayName("Redis 매핑이 사라져 새 eventId 로 다시 와도 Job 이 두 개 생기지 않는다")
-		void redisLossDoesNotDuplicateJob() {
-			// Redis TTL 만료·재시작이면 Edge 가 새 jobId 로 새 이벤트를 보낸다.
-			// 그때 막는 것은 simulation_job.idempotency_key 의 UNIQUE 다.
-			intake.onJobRequested(envelope(UUID.randomUUID()),
-					payload(UUID.randomUUID(), "same-key"));
-			intake.onJobRequested(envelope(UUID.randomUUID()),
-					payload(UUID.randomUUID(), "same-key"));
+		@DisplayName("끝난 Job 과 같은 본문이어도 새 키면 새 실행이다")
+		void finishedJobIsNotMerged() {
+			IntakeResult first = intake.accept(command("key-e"));
+			// @Modifying 쿼리는 트랜잭션 안에서만 실행된다.
+			transaction.executeWithoutResult(status ->
+					jobs.cancelQueued(first.jobId(), BUSINESS_ID, Instant.now()));
 
-			assertThat(jobs.count())
-					.as("Redis 는 빠른 경로이고 DB 제약이 최종 방어선이다")
-					.isEqualTo(1);
-		}
-	}
+			IntakeResult rerun = intake.accept(command("key-f"));
 
-	@Nested
-	@DisplayName("E2E-09 — 레코드 생성 전 상태 조회")
-	class StatusBeforeRecordExists {
-
-		@Test
-		@DisplayName("Scenario 가 아직 소비하지 않은 jobId 도 404 가 아니라 QUEUED 다")
-		void unknownJobIdIsQueuedNotMissing() {
-			UUID jobIdEdgeJustIssued = UUID.randomUUID();
-
-			assertThat(jobs.findByPublicJobId(jobIdEdgeJustIssued))
-					.as("아직 레코드가 없는 상태")
-					.isEmpty();
-
-			assertThat(query.statusOf(jobIdEdgeJustIssued))
-					.as("Edge 가 202 로 접수했는데 '없는 작업' 이라고 답하면 화면이 거짓말을 한다")
-					.isEqualTo(JobStatus.QUEUED);
+			assertThat(rerun.jobId())
+					.as("같은 계획을 다시 돌리는 것은 정상적인 재실행이다")
+					.isNotEqualTo(first.jobId());
+			assertThat(rerun.reused()).isFalse();
+			assertThat(jobs.count()).isEqualTo(2);
 		}
 
 		@Test
-		@DisplayName("소비된 뒤에는 실제 레코드의 상태를 돌려준다")
-		void afterIntakeReturnsRealStatus() {
-			UUID jobId = UUID.randomUUID();
-			intake.onJobRequested(envelope(UUID.randomUUID()), payload(jobId, "key-5"));
+		@DisplayName("본문이 다르면 키가 달라도 별개 Job 이다")
+		void differentBodyIsNotMerged() {
+			IntakeResult first = intake.accept(command("key-g"));
+			IntakeResult other = intake.accept(new IntakeCommand(
+					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-h", "req-key-h"));
 
-			assertThat(query.statusOf(jobId)).isEqualTo(JobStatus.QUEUED);
-			assertThat(jobs.findByPublicJobId(jobId)).isPresent();
+			assertThat(other.jobId()).isNotEqualTo(first.jobId());
+			assertThat(other.reused()).isFalse();
+			assertThat(jobs.count()).isEqualTo(2);
+		}
+
+		@Test
+		@DisplayName("서로 다른 키가 동시에 들어와도 Job 은 하나다 — 활성 부분 UNIQUE 가 심판이다")
+		void concurrentDifferentKeysProduceOneJob() throws Exception {
+			int threads = 8;
+			ExecutorService pool = Executors.newFixedThreadPool(threads);
+			try {
+				AtomicInteger accepted = new AtomicInteger();
+				List<Callable<String>> tasks = new ArrayList<>();
+				for (int i = 0; i < threads; i++) {
+					String key = "concurrent-key-" + i;
+					tasks.add(() -> {
+						IntakeResult r = intake.accept(command(key));
+						if (!r.reused()) {
+							accepted.incrementAndGet();
+						}
+						return r.jobId();
+					});
+				}
+
+				List<String> ids = new ArrayList<>();
+				for (Future<String> f : pool.invokeAll(tasks)) {
+					ids.add(f.get());
+				}
+
+				assertThat(accepted.get())
+						.as("조회로는 못 막는다 — 부분 UNIQUE 위반을 받은 쪽이 이긴 Job 에 수렴해야 한다")
+						.isEqualTo(1);
+				assertThat(ids).containsOnly(ids.get(0));
+				assertThat(jobs.count()).isEqualTo(1);
+				assertThat(outbox.count()).isEqualTo(1);
+			} finally {
+				pool.shutdownNow();
+			}
 		}
 	}
 }

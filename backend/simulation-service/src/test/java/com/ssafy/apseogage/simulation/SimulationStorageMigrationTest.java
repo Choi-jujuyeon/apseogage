@@ -49,7 +49,9 @@ class SimulationStorageMigrationTest {
 	@Test
 	void upgradesWithoutRewritingLegacyDataOrV1Checksum() throws Exception {
 		String checksum = scalar("SELECT checksum FROM simulation.flyway_schema_history_simulation WHERE version='1'");
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+		// V2(v6 storage mapping) 뒤에 Job 마이그레이션 3개가 붙었다 — V3 접수 식별자 · V4 생명주기 ·
+		// V5 멱등 키 매핑 (Spec 2026-09-09-durable-simulation-job-acceptance).
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(4);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -65,7 +67,8 @@ class SimulationStorageMigrationTest {
 		assertThat(flyway("latest").migrate().migrationsExecuted).isZero();
 		assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema='simulation' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.isEqualTo("21");
+				.as("V5 가 job_idempotency_key 를 추가했다")
+				.isEqualTo("22");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('core','financial','notification')"))
 				.isEqualTo("0");
 		assertThat(scalar("SELECT count(*) FROM information_schema.columns WHERE table_schema='simulation' AND column_name IN ('run_duration_months','period_anchor','operating_policy') AND column_default IS NOT NULL"))

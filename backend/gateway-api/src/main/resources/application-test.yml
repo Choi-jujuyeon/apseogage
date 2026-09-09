@@ -7,6 +7,10 @@ logging:
     com.github.dockerjava: WARN
 
 apseogage:
+  # 테스트에는 simulation-service 가 없다. 빈 생성에만 필요한 값이고,
+  # 접수 테스트는 stub client 를 @Primary 로 꽂아 실제 호출이 일어나지 않는다.
+  simulation:
+    base-url: http://localhost:0
   # Kafka 를 띄우지 않는 테스트에서 리스너·스케줄러가 붙으면
   # 연결 실패 로그가 계속 나고 테스트가 느려진다.
   # 필요한 테스트는 @SpringBootTest(properties = ...) 로 켠다.
