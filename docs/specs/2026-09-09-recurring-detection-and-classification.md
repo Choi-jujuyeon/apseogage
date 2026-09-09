@@ -53,6 +53,8 @@
 - **화면** — `FE-006` (`ClassifyModal`·`TwinReport`). [프론트엔드 화면 구현 계약](../FRONTEND_PROTOTYPE_CONTRACT.md) 참조
 - **Twin 생성·재생성** — `TWIN-01` 범위. 이 Spec 은 후보 확정까지만 다룬다
 - **거래 수집·정규화** — `BE-005`(증분 동기화)·`BE-007`(POS Import)·`BE-013`(CashFlowEvent 정규화)이 선행이다
+- **반복 유입 탐지** — `REC` 는 **유출(`direction = OUT`) 반복만** 다룬다. `FR-NORM-005` 가 제시하는 6개가 전부 유출이고 반복 유입 탐지를 요구하는 요구사항이 없다 (`docs/requirements/` 전체 확인). `CLAUDE.md` §8 최소 변경에 따라 요구사항이 요구하지 않는 범위를 만들지 않는다.
+  Twin 의 `recurringInflows` 는 비지 않는다 — 정산 유입은 대사 경로(`source: FINANCIAL_DATA`)가 채우고 `REC` 책임이 아니다 (`TWIN-02`). `recurring_pattern.direction` 컬럼은 유지하므로, 비정산 반복 유입(임대 수입·정기 납품 대금 등)을 요구하는 요구사항이 생기면 스키마 변경 없이 확장할 수 있다.
 - **DB Migration 작성** — §DB 영향의 컬럼 부족을 기록만 한다. 스키마 변경은 소유자 합의 후 별도 작업
 - **`REC-02`·`REC-03` 계약 확정** — 2026-09-09 확인으로 완료. §API 영향
 - Jira 상태 변경·브랜치 조작·푸시·MR 생성
@@ -300,6 +302,5 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 - **`docs/ERD.sql` 컬럼 10개 반영** — 컬럼은 확정됐다. `financial` 스키마 소유 범위라 **반영 주체만 정하면 된다**
 - **요구사항 9장 621행 `RecurringPattern` 행 갱신** — 현재 *"분류, 주기, 평균 금액, 근거 거래, 상태"* 뿐이라 위 컬럼들이 없다. 요구사항 정본 소유 범위
 - **후보 상태 되돌리기 API 경로** — `FR-NORM-010` 충족을 위해 `REC-02` 계약에 추가 검토. 저장 원본은 컬럼 분리로 확보됐다
-- **`OQ-011` 정산 외 반복 유입** — 임대 수입·정기 납품 대금 등을 `REC` 가 다루는지 요구사항에 답이 없다. `.claude/harness/open-questions.md` 에 기록했으나 **그 파일은 `.gitignore` 대상이라 팀에 공유되지 않는다.** 팀 결정이 필요하다
 - **선행 대기** — `BE-005`·`BE-007` 거래 데이터, `BE-001` 공통 구조. 도착 전에는 골든 거래셋으로 규칙을 검증한다
 - 이번 Spec 시점에는 구현·테스트를 실행하지 않았다. 구현 검증 기록은 작업 후 이 문서에 추가한다

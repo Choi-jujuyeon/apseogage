@@ -219,6 +219,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | 반복성 판정(`detectionConfidence`)은 결정론이다. 같은 입력이면 같은 후보·같은 값이 나온다 | FR-NORM-004 |
 | 분류 신뢰도·근거는 금액·주기와 분리한다. AI는 `suggestedCategory`만 제안하고 `averageAmount`·`frequency`를 만들지 않는다 | FR-NORM-011, BR-043 |
 | 정산 입금을 반복 유입 후보로 만들지 않는다. `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 세게 된다 | FR-REC-001, FR-REC-006 |
+| 후보는 **유출(`direction = OUT`) 반복만** 만든다. `FR-NORM-005`가 제시하는 6개(임대료·급여·대출/리스·공과금·구독·식자재)가 전부 유출이고, 반복 유입 탐지를 요구하는 요구사항이 없다. `recurring_pattern.direction` 컬럼은 유지하므로 요구사항이 생기면 확장할 수 있다 | FR-NORM-005, CLAUDE.md §8 |
 | `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
@@ -239,6 +240,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  `page`·`size` 요청이 `page` 응답 객체와 일치하는가
 - [ ]  미반영 후보의 `reflectedTwinVersionNo` 가 `null` 인가
 - [ ]  `suggestedCategory` 에 `CARD_SETTLEMENT`·`DELIVERY_SETTLEMENT` 가 없는가
+- [ ]  유입 거래(`direction = IN`)가 반복적이어도 후보로 만들어지지 않는가
 
 ---
 
