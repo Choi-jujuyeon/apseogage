@@ -183,7 +183,7 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 
 ## 검증 기록
 
-2026-09-09 `./gradlew :auth-service:test` (JDK 21, Temurin 21.0.12.1) **119개 전부 통과**다.
+2026-09-09 `./gradlew :auth-service:test` (JDK 21, Temurin 21.0.12.1) **122개 전부 통과**다.
 
 | 테스트 | 개수 |
 | --- | --- |
@@ -199,6 +199,7 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 | `SessionPersistenceTest` | 4 |
 | `PasswordPolicyTest` | 4 |
 | `JwtConfigurationTest` | 4 |
+| `SessionConfigurationTest` | 3 |
 | `ArchitectureRulesTest` | 3 |
 | `PasswordResetPersistenceTest` | 2 |
 | `LocalAuthPersistenceTest` | 1 |
