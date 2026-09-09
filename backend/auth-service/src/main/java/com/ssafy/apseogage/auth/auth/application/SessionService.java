@@ -1,8 +1,11 @@
 package com.ssafy.apseogage.auth.auth.application;
 
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
+import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
+import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -29,14 +32,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class SessionService {
 
 	private final RefreshTokenRepository refreshTokenRepository;
+	private final AuthIdentityRepository identityRepository;
 	private final JwtProvider jwtProvider;
 	private final Clock clock;
 
 	public SessionService(
 			RefreshTokenRepository refreshTokenRepository,
+			AuthIdentityRepository identityRepository,
 			JwtProvider jwtProvider,
 			Clock clock) {
 		this.refreshTokenRepository = refreshTokenRepository;
+		this.identityRepository = identityRepository;
 		this.jwtProvider = jwtProvider;
 		this.clock = clock;
 	}
@@ -115,6 +121,14 @@ public class SessionService {
 		return live.size();
 	}
 
+	/** 연결된 로그인 수단 (AUTH-03 응답의 linkedProviders). */
+	private List<AuthProvider> linkedProviders(AppUser user) {
+		return identityRepository.findByUser(user).stream()
+				.map(AuthIdentity::provider)
+				.distinct()
+				.toList();
+	}
+
 	private AuthenticatedSession session(AppUser user, String rawRefreshToken) {
 		return new AuthenticatedSession(
 				jwtProvider.createAccessToken(user.publicId()),
@@ -122,6 +136,7 @@ public class SessionService {
 				jwtProvider.accessTtl(),
 				user.publicId(),
 				user.email(),
-				user.displayName());
+				user.displayName(),
+				linkedProviders(user));
 	}
 }

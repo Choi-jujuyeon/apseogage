@@ -124,6 +124,10 @@ public class AuthIdentity {
 		return passwordHash;
 	}
 
+	public AuthProvider provider() {
+		return provider;
+	}
+
 	public String providerUserId() {
 		return providerUserId;
 	}

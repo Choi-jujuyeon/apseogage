@@ -3,6 +3,7 @@ package com.ssafy.apseogage.auth.auth.infrastructure;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -19,4 +20,7 @@ public interface AuthIdentityRepository extends JpaRepository<AuthIdentity, Long
 	 * <p>비밀번호 재설정은 Token 에서 사용자를 얻으므로 이메일이 아니라 사용자로 찾아야 한다.
 	 */
 	Optional<AuthIdentity> findByUserAndProvider(AppUser user, AuthProvider provider);
+
+	/** 연결된 로그인 수단 목록 (AUTH-03 응답의 linkedProviders). */
+	List<AuthIdentity> findByUser(AppUser user);
 }

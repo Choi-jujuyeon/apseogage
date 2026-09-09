@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -38,6 +39,8 @@ class SessionServiceTest {
 
 	@Mock
 	private RefreshTokenRepository refreshTokenRepository;
+	@Mock
+	private AuthIdentityRepository identityRepository;
 
 	private SessionService service;
 	private JwtProvider jwtProvider;
@@ -51,7 +54,8 @@ class SessionServiceTest {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
-		service = new SessionService(refreshTokenRepository, jwtProvider, clock);
+		service = new SessionService(
+				refreshTokenRepository, identityRepository, jwtProvider, clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
 	}
 

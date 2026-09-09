@@ -60,7 +60,7 @@ class LocalAuthServiceTest {
 		JwtProvider jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		SessionService sessionService = new SessionService(
-				refreshTokenRepository, jwtProvider, clock);
+				refreshTokenRepository, identityRepository, jwtProvider, clock);
 		service = new LocalAuthService(
 				userRepository, identityRepository, passwordEncoder, sessionService, clock);
 	}
