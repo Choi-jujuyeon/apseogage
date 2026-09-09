@@ -160,8 +160,8 @@ AI Service 에는 Kafka 라이브러리가 없다. 엔진·SearchPolicy·Butterf
 - AI는 잔액·이자·Cash Gap을 직접 계산하거나 Engine 결과를 수정하지 않는다.
 - AI 장애가 발생해도 직접 카드 편집과 Simulation 경로는 유지한다.
 - 외부 상권 데이터를 사용하는 답변은 제공 기관·기준 지역·기간·갱신 시점과 해석 한계를 표시한다.
-- `AI에게 물어보기`는 사업장별 이전 대화 목록과 보존 중인 대화 복원을 제공한다. `새 대화`는 새 Context를 만들 뿐 기존 대화를 삭제하지 않으며 서버 삭제 API는 MVP에서 제공하지 않는다.
-- 대화는 마지막 활동 후 MVP 기본 90일 동안 보존하되 배포 설정으로 조정할 수 있고 API는 `expiresAt`을 반환한다. 만료된 대화는 복원하지 않고 새 대화 시작을 안내하며, 이 보존 계약은 구현 전에 `REVIEW`에서 합의한다.
+- **`AI에게 물어보기`는 대화 내역을 서버에 저장하지 않는다** (2026-09-08 결정, FR-AI-021·BR-044). 대화는 화면 세션 동안만 유지되고 새로고침·이탈 시 사라진다. 화면이 질문 전에 그 사실을 안내한다.
+- `AI-11`(질문 전송)은 동기 응답이며 Job·폴링·대화 복원이 없다. 질의 가능 범위는 `AI-14`로 조회한다. `AI-10`·`AI-12`·`AI-13`은 `DEPRECATED`이고 ERD 의 AI 대화 테이블 4개를 제거했다.
 
 ## 신규 구현에서 제외한 API
 
@@ -177,11 +177,13 @@ AI Service 에는 Kafka 라이브러리가 없다. 엔진·SearchPolicy·Butterf
 
 ## API 계약 상태
 
-v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
+v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 
-- 활성 구현 검토 대상: 111건, 현재 `REVIEW`
-- 신규 구현 제외: 11건, `DEPRECATED`
+- 활성 구현 검토 대상: 110건, 현재 `REVIEW`
+- 신규 구현 제외: 14건, `DEPRECATED`
 - 최종 구현·연동 기준: 담당자 합의를 마친 `READY` 계약
+
+2026-09-08 개정으로 `AI-14`(질의 가능 범위)·`AI-15`(진단 요약)가 신설되고 `AI-10`·`AI-12`·`AI-13`이 `DEPRECATED`가 됐다 (`OQ-011`). 요구사항은 292건이며 `FR-AI-022`가 신설됐다.
 
 `REVIEW`는 요구사항과 프로토타입을 반영했지만 FE·BE·AI 및 관련 데이터 담당자의 계약 합의가 끝나지 않은 상태다. 요청·응답 필드, Enum, 오류 코드나 임시 JSON 구조를 코드에서 먼저 확정하지 않는다.
 
@@ -191,7 +193,7 @@ v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
 2. `SCN-01·03`, `RES-04`: 히스토리와 요청형 재평가 계약
 3. `SIM-02`, `DASH-01`: 12개월 배열과 KPI 정의
 4. `AUTH-13·14`: 비밀번호 재설정
-5. `AI-10~13`: 내 가게·계획·외부 근거 기반 질의응답과 대화 목록·복원
+5. `AI-14` → `AI-11`: 내 가게·계획·외부 근거 기반 질의응답 (동기·무저장)
 6. `POS-05~08`: 서비스 코드 확인 → 사업장 Snapshot 확인 → 사용자 확정 → DataSource 생성 경계
 7. `DS-07 → DS-08 → DS-02`: 계좌 소유 확인 시작 → 인증값 검증 → DataSource 생성 경계
 8. `AI-08~09`: 조회 Tool과 횟수·범위를 제한한 Simulation·Optimization Job 접수 경계
@@ -200,18 +202,22 @@ v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
 
 ### ERD 검토본과 구현 반영 경계
 
-2026-09-07 수정에서 [ERD.sql](ERD.sql)과 [스키마 배분](schema-ownership.md)을 PostgreSQL REVIEW 검토본으로 갱신했다. 62개 논리 모델/68개 물리 테이블이며, 첨부·기존 원문은 reviews/input에 보존했다. 아래 구조는 검토본에 반영했고 Backend·운영 Migration은 미반영이다. API를 READY로 바꾸기 전에 이름·제약·트랜잭션을 담당자와 합의해야 한다.
+2026-09-07 수정에서 [ERD.sql](ERD.sql)과 [스키마 배분](schema-ownership.md)을 PostgreSQL REVIEW 검토본으로 갱신했다. 58개 논리 모델/64개 물리 테이블이며, 첨부·기존 원문은 reviews/input에 보존했다. 2026-09-07 검토본은 62/68이었고, 챗봇 무저장 결정(`OQ-011`)으로 `ai_conversation`·`ai_message`·`ai_answer_job`·`ai_answer_source` 4개가 빠졌다. **그 4개는 적용된 적이 없어 Migration이 필요하지 않다.** 아래 구조는 검토본에 반영했고 Backend·운영 Migration은 미반영이다. API를 READY로 바꾸기 전에 이름·제약·트랜잭션을 담당자와 합의해야 한다.
 
 - `POS-05~08`: 연결 확인 세션, 사업장 Snapshot 버전, `NEW/RECONNECT`, `AWAITING_CONFIRMATION → COMPLETED/EXPIRED/CANCELLED` 상태, 동일 `adapterMode`·provider 사업장 제약, 사용자 확정과 DataSource 생성·기존 ID 재활성화의 원자성
 - `DS-07~08`: 계좌 소유 확인 ID, 만료·시도 횟수·사용 여부, 사업장·사용자·계좌 결합, DS-02 신규 연결·DS-04 재연결 시 일회 소비 제약
 - `SYNC-01`: `dataSourceId + providerTransactionId` 또는 결정적 fingerprint 기반 거래 중복 방지 Unique/Upsert 기준
-- `AI-10~13`: 사업장별 대화·메시지 저장 위치, 마지막 활동 시각, 배포 설정 가능한 기본 90일 보존과 `expiresAt` 만료 기준
+- `AI-11`·`AI-14`: 응답 예산 40초 안에서 LLM 2회 호출과 Tool 조회를 끝내는 것. 초과 시 서버가 Nginx(60s)보다 먼저 끊고 `503` + `Retry-After`를 반환한다
 
 검토용 DDL의 JSON과 Enum은 최종 구현 승인이 아니다. [ERD 수정 결과](reviews/ERD_REMEDIATION_2026-09-07.md)의 API 매핑·트랜잭션·Migration 과제를 적용 전에 검토한다.
 
 ## 아직 남은 결정과 병목
 
-- 현재 `READY` API는 0건이다. 111개 활성 계약은 모두 `REVIEW`이므로, 담당 API의 요청·응답·오류·Enum을 소비자와 합의해 `READY`로 바꾸는 일이 구현보다 먼저다.
+- **Internal REST 계약을 담을 자리가 명세에 없다** (`OQ-012`). `docs/api-spec/**`에 `/internal` 경로가 0건인데 CLAUDE.md §6가 이 경로를 요구한다. Gateway→Auth(권한 캐시), Gateway→Notification(Alert), Simulation→Financial(Twin Safe Context), 소유 서비스→AI 네 경계가 모두 여기서 막힌다. 문서 구조 결정이므로 임의로 만들지 않았다.
+- **서비스 간 사용자·사업장 문맥 전달 규약이 없다** (`OQ-013`). Gateway가 Ownership을 판정한 뒤 그 값을 넘기는 방법이 정의돼 있지 않다. DB 권한은 스키마 단위여서 사업장 격리(`NFR-007`)가 전적으로 이 값의 신뢰성에 달려 있다. 헤더 방식을 제안했고 확정은 아니다.
+- **`twinVersion`이 두 서비스에서 다른 값을 가리킨다** (`OQ-014`). financial은 `version_no`, simulation은 `twin_version_id`를 쓴다. 계약(`TWIN-03`)은 번호를 뜻하므로 simulation이 어긋난 쪽이다. 조회가 0건이 되어 조용한 오작동으로 보인다.
+- **AI Service 오케스트레이션 방식을 최태선과 합의해야 한다** (`OQ-015`). 챗봇(`AI-010`)은 무상태 2회 호출로 설계했고 AI CFO 탐색(`AI-008`)은 반복 탐색이라 다른 구조가 맞을 수 있다. 한 AI Service에 두 방식이 공존하면 안 되고, 둘 다 Sprint 3이다.
+- 현재 `READY` API는 0건이다. 110개 활성 계약은 모두 `REVIEW`이므로, 담당 API의 요청·응답·오류·Enum을 소비자와 합의해 `READY`로 바꾸는 일이 구현보다 먼저다.
 - `FE-024`는 고대영이다. 실명 미정이던 FE 5건은 위의 Jira 현행 배정으로 정리했고, 명세 책임/구현 담당 구분은 `API_WORK_ASSIGNMENT.md`를 따른다.
 - POS 연결 확인 세션, 계좌 소유 확인, 거래 중복 방지 구조는 ERD 검토본에 반영했다. 담당자의 명칭·제약 합의와 Backend·운영 Migration 반영이 필요하다.
 - Toss POS·금융·외부 상권 데이터의 실제 접근 범위가 확인되지 않았다면 실제 연동을 전제하지 않고 같은 내부 계약의 Mock·Seed·파일 경로를 유지한다.
@@ -224,8 +230,11 @@ v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
 - 담당 API를 FE·BE·AI 및 관련 데이터 담당자와 검토해 `READY` 전환 조건 정리
 - 이미 `READY`인 계약이 생긴 뒤 해당 요청·응답 DTO와 연동 구현
 - 직접 카드 입력, ACTIVE/SAVED 재평가와 AI 계산 금지 원칙을 위반하는 이전 문구·코드 발견 시 충돌 보고
+- 소유 서비스 안의 Tool Gateway 구현 — 조회 Tool은 자기 스키마만 읽으므로 위 미결정 4건에 막히지 않는다 (`S15P21A308-340`·`-404`가 이 경로다)
 
 `REVIEW` API를 최종 계약으로 가정한 FE·BE 병렬 구현, `DEPRECATED` API 신규 구현, 과거 프로토타입만 근거로 한 기능 추가는 시작하지 않는다.
+
+**대화 내역 저장을 전제한 구현도 시작하지 않는다** (`OQ-011`) — 대화 목록·복원·삭제 화면, `AI_ANSWER` Job 폴링·재시도 UI, `ai_conversation` 계열 테이블 접근이 여기 해당한다. 프로토타입 v7에 남아 있는 관련 화면은 폐기된 설계다.
 
 ## 최근 수정·검증
 
@@ -239,7 +248,8 @@ v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
 2. [Requirements 정본](requirements/README.md)
 3. [요구사항 정의서 v1.5](요구사항%20정의서.md)
 4. [API 명세](api-spec/README.md) 또는 [Event Contract](event-contract.md)
-5. [API·구현 업무 분담](API_WORK_ASSIGNMENT.md)
-6. [아키텍처 v53](아키텍쳐_v2.html)
+5. [Open Questions](open-questions.md) — 결정되지 않은 항목. **구현 전에 여기서 막혀 있는지 먼저 본다**
+6. [API·구현 업무 분담](API_WORK_ASSIGNMENT.md)
+7. [아키텍처 v53](아키텍쳐_v2.html)
 
 **화면 디자인 정본은 최종 `앞서가게 프로토타입 (오프라인).html`**이며 [프론트엔드 화면 구현 계약](FRONTEND_PROTOTYPE_CONTRACT.md)의 구획·배치·동작 기준을 따른다. 과거 프로토타입·기획서·디자인 명세는 배경 참고 자료다. 계산·권한·영속 저장 정책은 요구사항/API 정본을 따르며, 최종 화면에 있더라도 데모 계산·가짜 성공은 복사하지 않는다. 현재 정본과 충돌하는 이전 명칭, 자연어 카드 생성, 확인 질문 Agent Loop나 역산 흐름을 구현 근거로 사용하지 않는다.

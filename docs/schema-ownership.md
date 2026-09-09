@@ -1,12 +1,14 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
-[검토용 ERD](ERD.sql)는 첨부 60개 논리 테이블에 AI_MESSAGE·AI_ANSWER_JOB을 추가한 62개 논리 모델이다. OUTBOX_EVENT·PROCESSED_EVENT를 네 소유 서비스에 각각 배치하므로 물리 테이블은 68개다. 이 문서는 현재 ERD 파일의 배분을 설명하며 운영 DB 반영을 뜻하지 않는다.
+[검토용 ERD](ERD.sql)는 58개 논리 모델이다. OUTBOX_EVENT·PROCESSED_EVENT를 네 소유 서비스에 각각 배치하므로 물리 테이블은 64개다.
+
+> **2026-09-08 — AI 대화 테이블 4개를 제거했다.** 챗봇 대화 내역을 서버에 저장하지 않기로 결정했다 (FR-AI-021, BR-044). `ai_conversation` · `ai_message` · `ai_answer_job` · `ai_answer_source` 를 ERD 에서 삭제했고 Flyway 에는 애초에 적용되지 않았다. 근거 Spec: [`specs/2026-09-08-ai-tool-gateway.md`](specs/2026-09-08-ai-tool-gateway.md). 이 문서는 현재 ERD 파일의 배분을 설명하며 운영 DB 반영을 뜻하지 않는다.
 
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 10 |
 | financial | Financial Service | 28 |
-| simulation | **Simulation Service** | 25 |
+| simulation | **Simulation Service** | 21 |
 | notification | Notification Service | 5 |
 
 > **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
@@ -82,7 +84,6 @@
 
 | 테이블 | 컬럼 수 |
 | --- | --- |
-| `simulation.ai_conversation` | 15 |
 | `simulation.ai_cfo_run` | 17 |
 | `simulation.simulation_suggestion` | 16 |
 | `simulation.scenario_card_effect` | 21 |
@@ -91,7 +92,6 @@
 | `simulation.search_policy` | 13 |
 | `simulation.scenario_version` | 13 |
 | `simulation.scenario` | 13 |
-| `simulation.ai_answer_source` | 16 |
 | `simulation.simulation_run` | 22 |
 | `simulation.scenario_card_execution_month` | 9 |
 | `simulation.scenario_card_allowed_month` | 4 |
@@ -103,8 +103,6 @@
 | `simulation.backtest_timeline` | 14 |
 | `simulation.simulation_result` | 31 |
 | `simulation.scenario_card` | 22 |
-| `simulation.ai_message` | 17 |
-| `simulation.ai_answer_job` | 25 |
 | `simulation.outbox_event` | 13 |
 | `simulation.processed_event` | 7 |
 
