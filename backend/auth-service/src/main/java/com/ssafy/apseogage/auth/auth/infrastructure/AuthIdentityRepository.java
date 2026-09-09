@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.auth.auth.infrastructure;
 
+import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import java.util.Optional;
@@ -11,4 +12,11 @@ public interface AuthIdentityRepository extends JpaRepository<AuthIdentity, Long
 
 	Optional<AuthIdentity> findByProviderAndProviderUserId(
 			AuthProvider provider, String providerUserId);
+
+	/**
+	 * 사용자의 특정 Provider 로그인 수단을 찾는다.
+	 *
+	 * <p>비밀번호 재설정은 Token 에서 사용자를 얻으므로 이메일이 아니라 사용자로 찾아야 한다.
+	 */
+	Optional<AuthIdentity> findByUserAndProvider(AppUser user, AuthProvider provider);
 }

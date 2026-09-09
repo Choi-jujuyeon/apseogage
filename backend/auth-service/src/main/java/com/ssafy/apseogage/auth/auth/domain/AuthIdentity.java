@@ -94,6 +94,22 @@ public class AuthIdentity {
 		updatedAt = now;
 	}
 
+	/**
+	 * 비밀번호 Hash 를 교체한다 (FR-AUTH-012).
+	 *
+	 * <p>받는 값은 이미 BCrypt 로 Hash 된 문자열이다 — 원문은 이 Entity 에 들어오지 않는다.
+	 * LOCAL 이 아닌 수단은 비밀번호를 갖지 않으므로 거부한다.
+	 */
+	public void changePassword(String newPasswordHash, Instant now) {
+		Objects.requireNonNull(newPasswordHash, "newPasswordHash");
+		Objects.requireNonNull(now, "now");
+		if (provider != AuthProvider.LOCAL) {
+			throw new IllegalStateException("LOCAL 이 아닌 로그인 수단은 비밀번호를 갖지 않는다: " + provider);
+		}
+		passwordHash = newPasswordHash;
+		updatedAt = now;
+	}
+
 	public boolean isUsableLocalIdentity() {
 		return provider == AuthProvider.LOCAL
 				&& linkStatus == IdentityLinkStatus.LINKED

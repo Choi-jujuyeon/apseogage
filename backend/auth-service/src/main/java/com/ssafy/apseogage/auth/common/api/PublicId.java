@@ -85,6 +85,16 @@ public record PublicId(String value) {
 		USER("usr_"),
 		/** 로그인 수단 — core.auth_identity */
 		AUTH_IDENTITY("aid_"),
+		/**
+		 * 비밀번호 재설정 Token — core.password_reset_token.
+		 *
+		 * <p>규약 §5 표에는 없지만 ERD 의 {@code public_id} 주석이 {@code prt_ULID} 로 정해둔 값이다.
+		 * 임의로 만든 접두어가 아니다.
+		 *
+		 * <p>이 ID 는 응답에 나가지 않는다 — AUTH-13 은 접수 여부만, AUTH-14 는 Token 원문만 다룬다.
+		 * {@code NOT NULL} 컬럼을 채우고 로그에서 행을 지목하기 위해서만 쓴다.
+		 */
+		PASSWORD_RESET_TOKEN("prt_"),
 		/** 본인인증 — core.user_identity */
 		IDENTITY_VERIFICATION("iv_"),
 		/** 사업장 — core.business */

@@ -61,6 +61,19 @@ public enum ErrorCode {
 	EXTERNAL_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,
 			"연결이 만료되었습니다. 다시 연결해 주세요."),
 
+	/**
+	 * 비밀번호 재설정 Token 이 만료됐다 (FR-AUTH-012 의 30분).
+	 *
+	 * <p><b>없는 Token 도 이 코드로 답한다.</b> "만료됨"과 "그런 Token 은 없음"을 구분하면
+	 * 유효한 Token 을 찾는 수단이 된다 — 로그인 실패를 {@link #INVALID_CREDENTIALS} 하나로
+	 * 합친 것과 같은 이유다.
+	 */
+	RESET_TOKEN_EXPIRED(HttpStatus.GONE,
+			"재설정 링크가 만료되었습니다. 다시 요청해 주세요."),
+	/** 이미 사용했거나 재발급으로 폐기된 Token 이다. 일회용 보장(FR-AUTH-012). */
+	RESET_TOKEN_ALREADY_USED(HttpStatus.CONFLICT,
+			"이미 사용한 재설정 링크입니다. 다시 요청해 주세요."),
+
 	// ─────────────────────────────────────────────────────────
 	// 업무 (규약 §8.4)
 	// ─────────────────────────────────────────────────────────
