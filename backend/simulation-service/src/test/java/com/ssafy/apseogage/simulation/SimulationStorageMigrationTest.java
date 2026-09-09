@@ -1,0 +1,231 @@
+package com.ssafy.apseogage.simulation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/** V1→V2 upgrade and SQL persistence contract, not an HTTP/engine implementation test. */
+@Testcontainers
+class SimulationStorageMigrationTest {
+
+	@Container
+	static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17.11")
+			.withDatabaseName("storage_migration_test")
+			.withInitScript("db/init-test-schema.sql");
+
+	private static final String KEEP = """
+			{"profileType":"KEEP_RESERVE","reserveRatio":0.30,"basis":"BASELINE_REVENUE",
+			 "targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}
+			""";
+	private static final String MAX = KEEP.replace("KEEP_RESERVE", "MAX_REVENUE").replace("0.30", "null");
+
+	@BeforeEach
+	void seedExistingV1() throws Exception {
+		// This class owns its container; never clean a developer/shared application DataSource.
+		try (var c = connection(); var statement = c.createStatement()) {
+			statement.execute("DROP SCHEMA simulation CASCADE");
+			statement.execute("CREATE SCHEMA simulation");
+		}
+		flyway("1").migrate();
+		try (var c = connection()) {
+			ScriptUtils.executeSqlScript(c, new ClassPathResource("db/v1-storage-mapping-fixture.sql"));
+		}
+	}
+
+	@Test
+	void upgradesWithoutRewritingLegacyDataOrV1Checksum() throws Exception {
+		String checksum = scalar("SELECT checksum FROM simulation.flyway_schema_history_simulation WHERE version='1'");
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
+		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
+		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
+		assertThat(scalar("SELECT operation_mode || ':' || effective_reserve_amount FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("BALANCED:300000");
+		assertThat(scalar("SELECT start_offset_month || ':' || duration_months FROM simulation.scenario_card_effect WHERE card_effect_id=1"))
+				.isEqualTo("1:3");
+		assertThat(scalar("SELECT profile_evaluation->>'profileType' FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("BALANCED");
+		assertThat(scalar("SELECT assumption_snapshot->>'legacyAssumption' FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("preserve");
+		assertThat(scalar("SELECT checksum FROM simulation.flyway_schema_history_simulation WHERE version='1'")).isEqualTo(checksum);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isZero();
+		assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
+		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema='simulation' AND table_name NOT LIKE 'flyway_schema_history%'"))
+				.isEqualTo("21");
+		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('core','financial','notification')"))
+				.isEqualTo("0");
+		assertThat(scalar("SELECT count(*) FROM information_schema.columns WHERE table_schema='simulation' AND column_name IN ('run_duration_months','period_anchor','operating_policy') AND column_default IS NOT NULL"))
+				.isEqualTo("0");
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(ints = {1, 12})
+	void acceptsNullableDurationAndBoundaryValues(Integer months) throws Exception {
+		flyway("latest").migrate();
+		update("UPDATE simulation.scenario_card SET run_duration_months=? WHERE scenario_card_id=1", months);
+		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1"))
+				.isEqualTo(months == null ? null : months.toString());
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {-1, 0, 13})
+	void rejectsInvalidDuration(int months) {
+		flyway("latest").migrate();
+		assertCheckViolation("UPDATE simulation.scenario_card SET run_duration_months=? WHERE scenario_card_id=1", months);
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = {"FIRST_EXECUTION", "EACH_EXECUTION"})
+	void restoresExplicitAnchorWithoutChangingOffset(String anchor) throws Exception {
+		flyway("latest").migrate();
+		update("UPDATE simulation.scenario_card_effect SET period_anchor=? WHERE card_effect_id=1", anchor);
+		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isEqualTo(anchor);
+		assertThat(scalar("SELECT start_offset_month || ':' || duration_months FROM simulation.scenario_card_effect WHERE card_effect_id=1"))
+				.isEqualTo("1:3");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "first_execution", "MONTHLY"})
+	void rejectsUnknownAnchor(String anchor) {
+		flyway("latest").migrate();
+		assertCheckViolation("UPDATE simulation.scenario_card_effect SET period_anchor=? WHERE card_effect_id=1", anchor);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"0.10", "0.30", "0.70"})
+	void acceptsReservePolicyAndRoundTripsJsonNumber(String ratio) throws Exception {
+		flyway("latest").migrate();
+		updatePolicy(KEEP.replace("0.30", ratio));
+		assertThat(scalar("SELECT operating_policy->>'reserveRatio' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo(ratio);
+		assertThat(scalar("SELECT jsonb_typeof(operating_policy->'reserveRatio') FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("number");
+	}
+
+	@Test
+	void maxRevenueUsesExplicitJsonNullAndDraftUsesSqlNull() throws Exception {
+		flyway("latest").migrate();
+		updatePolicy(MAX);
+		assertThat(scalar("SELECT operating_policy ? 'reserveRatio' FROM simulation.scenario_version WHERE scenario_version_id=1")).isEqualTo("t");
+		assertThat(scalar("SELECT jsonb_typeof(operating_policy->'reserveRatio') FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("null");
+		updatePolicy(null);
+		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"0", "0.09", "0.71", "-1", "1", "null", "\"0.30\"", "true", "{}", "[]"})
+	void rejectsInvalidReserveRatio(String ratio) {
+		flyway("latest").migrate();
+		assertCheckViolation("UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1",
+				KEEP.replace("0.30", ratio));
+	}
+
+	@Test
+	void rejectsIncompletePolicyWrongEnumsAndMaxRevenueZero() {
+		flyway("latest").migrate();
+		for (String invalid : new String[] {"{}", "[]", "null", "\"text\"",
+				KEEP.replace("\"reserveRatio\":0.30,", ""),
+				KEEP.replace("\"policyVersion\":\"V6_20260908\"", "\"other\":1"),
+				KEEP.replace("KEEP_RESERVE", "GROWTH"), KEEP.replace("BASELINE_REVENUE", "NET_CASH_FLOW"),
+				KEEP.replace("MONTH_END_CASH_BALANCE", "MONTHLY_REVENUE"),
+				KEEP.replace("V6_20260908", "future"), MAX.replace("null", "0")}) {
+			assertCheckViolation("UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1", invalid);
+		}
+	}
+
+	@Test
+	void resultSnapshotRemainsBoundToItsVersionAndReusesExistingEvaluationColumn() throws Exception {
+		flyway("latest").migrate();
+		updatePolicy(KEEP);
+		try (var c = connection(); var statement = c.createStatement()) {
+			statement.executeUpdate("""
+					UPDATE simulation.simulation_result
+					SET assumption_snapshot = assumption_snapshot || jsonb_build_object('operatingPolicy',
+					    (SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1)),
+					    profile_evaluation = jsonb_build_object(
+					      'monthly', (SELECT jsonb_agg(jsonb_build_object(
+					        'month', to_char(month, 'YYYY-MM'), 'baselineRevenue', 1000000,
+					        'storeReserveWish', 200000, 'targetBalance', 300000,
+					        'endingBalance', 2000000, 'shortfall', 0) ORDER BY month)
+					        FROM generate_series(DATE '2026-09-01', DATE '2027-08-01', INTERVAL '1 month') month),
+					      'shortfallMonthCount', 0, 'totalShortfall', 0, 'minimumGoalMargin', 1700000,
+					      'totalRevenue', 12000000, 'totalOperatingResult', 1200000,
+					      'status', 'MET', 'hardConstraintsSatisfied', true,
+					      'riskResolution', 'MONTHLY', 'limitations', jsonb_build_array('test fixture; monthly only'))
+					WHERE simulation_result_id=1
+					""");
+			statement.executeUpdate("""
+					INSERT INTO simulation.scenario_version
+					  (scenario_version_id, scenario_id, base_twin_version_id, version_no, created_at, created_by_user_id, operating_policy)
+					SELECT 2, scenario_id, base_twin_version_id, 2, now(), created_by_user_id,
+					       jsonb_set(operating_policy, '{reserveRatio}', '0.70')
+					FROM simulation.scenario_version WHERE scenario_version_id=1
+					""");
+			statement.executeUpdate("UPDATE simulation.scenario SET current_version_id=2 WHERE scenario_id=1");
+		}
+		assertThat(scalar("SELECT assumption_snapshot->'operatingPolicy'->>'reserveRatio' FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("0.30");
+		assertThat(scalar("SELECT assumption_snapshot->>'legacyAssumption' FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("preserve");
+		assertThat(scalar("SELECT profile_evaluation->>'status' FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("MET");
+		assertThat(scalar("SELECT jsonb_array_length(profile_evaluation->'monthly') FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("12");
+		assertThat(scalar("SELECT profile_evaluation->'monthly'->11->>'month' FROM simulation.simulation_result WHERE simulation_result_id=1"))
+				.isEqualTo("2027-08");
+		assertThat(scalar("SELECT count(*) FROM information_schema.columns WHERE table_schema='simulation' AND table_name='simulation_result' AND column_name='goal_evaluation'"))
+				.isEqualTo("0");
+		update("UPDATE simulation.simulation_result SET profile_evaluation=?::jsonb WHERE simulation_result_id=1", null);
+		assertThat(scalar("SELECT profile_evaluation FROM simulation.simulation_result WHERE simulation_result_id=1")).isNull();
+	}
+
+	private Flyway flyway(String target) {
+		return Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+				.schemas("simulation").defaultSchema("simulation").table("flyway_schema_history_simulation")
+				.locations("classpath:db/migration").target(target).load();
+	}
+
+	private Connection connection() throws SQLException {
+		return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+	}
+
+	private String scalar(String sql) throws SQLException {
+		try (var c = connection(); var statement = c.createStatement(); var rows = statement.executeQuery(sql)) {
+			assertThat(rows.next()).isTrue();
+			return rows.getString(1);
+		}
+	}
+
+	private void updatePolicy(String policy) throws SQLException {
+		update("UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1", policy);
+	}
+
+	private void update(String sql, Object value) throws SQLException {
+		try (var c = connection(); var statement = c.prepareStatement(sql)) {
+			statement.setObject(1, value);
+			assertThat(statement.executeUpdate()).isEqualTo(1);
+		}
+	}
+
+	private void assertCheckViolation(String sql, Object value) {
+		assertThatThrownBy(() -> update(sql, value)).isInstanceOfSatisfying(SQLException.class,
+				error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+	}
+}

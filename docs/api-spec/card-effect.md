@@ -98,4 +98,4 @@
 - 분할은 일회 금액 유출만 허용한다. 원금 합계를 보존하고 나머지는 마지막 회차에 반영한다. 반복 비용은 MONTHLY와 기간으로 표시하고 LUMP_SUM이다. 이자·수수료는 별도 확인 효과이며 임의 생성하지 않는다. 일시불 installmentMonths=1/upfrontRate=0, 분할 installmentMonths≥2/0≤upfrontRate<1이다.
 - CARD-03의 effects 배열은 전체 교체다. 생략은 유지, 빈 배열은 유효성 검증, 남겨둘 효과는 effectId 포함. 꺼짐과 삭제를 구분한다.
 
-API·DB Enum은 동일하다고 가정하지 않는다. 분모·방향·기간 기준과 기존 저장값의 Adapter/Migration은 ERD 담당자 확인 후 적용한다. 분모 없는 과거 효과를 자동으로 비용 기준으로 바꾸지 않는다.
+API·DB Enum은 동일하다고 가정하지 않는다. 2026-09-09 합의한 기간 매핑은 `periodAnchor → scenario_card_effect.period_anchor`, `startOffsetMonths → start_offset_month`, `durationMonths → duration_months`다. `FIRST_EXECUTION`/`EACH_EXECUTION`을 명시 저장하고 기존 NULL은 재확인한다. [v6 저장 매핑](prototype-v6.md#8-물리-저장-매핑--2026-09-09-합의)을 따른다. 나머지 분모·방향·효과 속성의 저장 Adapter는 해당 CRUD 구현에서 계약 전체와 대조한다. 분모 없는 과거 효과를 자동으로 비용 기준으로 바꾸지 않는다.
