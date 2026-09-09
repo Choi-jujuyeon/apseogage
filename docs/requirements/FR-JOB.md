@@ -1,6 +1,6 @@
 # FR-JOB — 비동기 작업
 
-2026-09-09 확정 보완: 모든 장기 Job은 접수 성공 전에 복원 가능한 영속 기록을 확보한다. Sync·Import·AI Answer의 서비스별 상세 전환은 별도 계약으로 진행한다.
+2026-09-09 확정 보완: 모든 장기 Job은 접수 성공 전에 복원 가능한 영속 기록을 확보한다. Sync·Import의 서비스별 상세 전환은 별도 계약으로 진행한다. AI-11 챗봇은 동기·무저장이므로 Job·폴링·복원 대상이 아니다.
 FR-JOB-004의 Simulation 진행 정보는 PREPARING / CALCULATING / SAVING, unit, processedCount, nullable totalCount, updatedAt이다. QUEUED의 stage는 null이며 실제 totalCount가 있을 때만 백분율을 계산한다. 실패는 code·사용자용 message·retryable로 표현한다.
 FR-JOB-003·006의 내부 접수·scope·503 및 FR-JOB-005·008의 상세 응답은 [Simulation Job 계약](../api-spec/simulation-job-contract.md)을 따른다.
 

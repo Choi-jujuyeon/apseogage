@@ -52,6 +52,21 @@ afterEach(() => {
 })
 
 describe('PrototypeV7App', () => {
+  it('데이터 분석은 연결 전 가짜 진행이나 자동 완료를 표시하지 않는다', async () => {
+    vi.useFakeTimers()
+    window.location.hash = 'sync'
+    render(<PrototypeV7App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12000)
+    })
+    expect(
+      screen.getByRole('heading', { name: '가게 정보를 연결하면 분석을 시작해요' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.queryByText(/초 남음|곧 이동합니다/)).not.toBeInTheDocument()
+    expect(window.location.hash).toBe('#sync')
+  })
+
   it('원본과 같은 React 18.3.1 런타임을 사용한다', () => {
     expect(React.version).toBe('18.3.1')
   })

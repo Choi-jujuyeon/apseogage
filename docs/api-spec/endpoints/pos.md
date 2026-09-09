@@ -4,7 +4,7 @@
 
 Toss POS 서비스 코드 확인, 연결 후보 사업장 확인, 사용자 확정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
-> `POS-05~08`은 `REVIEW`, 구형 링크·Webhook 계약 `POS-01~04`는 `DEPRECATED`다. Toss가 실제로 제공하는 코드 검증 방식과 조회 가능 필드는 외부 연동 검증 후 확정하고, 담당자 합의를 마친 `READY` 계약만 구현한다.
+> **2026-09-09 교정:** 공식 방향은 앞서가게가 안내하는 앱 서비스 코드를 사용자가 POS에 입력하는 것이다. 아래 POS-05의 역방향 `serviceCode` 입력·교환 예시는 폐기 대상 초안이며 구현 금지다. POS-05~08은 설치·사업장 소유 매칭 보완 전까지 `REVIEW` 차단 상태다. [연결 흐름 검토](../connection-flow-review.md)를 먼저 읽는다. `POS-01~04`는 계속 `DEPRECATED`이며 자동 복구하지 않는다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
@@ -20,8 +20,9 @@ Toss POS 서비스 코드 확인, 연결 후보 사업장 확인, 사용자 확�
 ## 상태 흐름
 
 ```text
-서비스 코드 입력(신규 연결 또는 기존 POS 재연결)
-  → POS-05 코드 검증·사업장 Snapshot 생성
+앞서가게 앱 서비스 코드 안내 → 사용자가 Toss POS에 입력
+  → 서버 설치 확인·사업장 소유 매칭 (공개 HTTP 계약 미확정, 실제 연결 차단)
+  → POS-05 연결 시도·사업장 Snapshot 계약 재검토
   → AWAITING_CONFIRMATION
   → POS-06에서 연결 후보 사업장 확인
       ├─ POS-07 → CANCELLED
@@ -39,7 +40,7 @@ Toss POS 서비스 코드 확인, 연결 후보 사업장 확인, 사용자 확�
 
 ## [POS-01] POS 링크 코드 발급
 
-우리 서버가 코드를 발급하고 사용자가 POS 단말에 입력하던 이전 계약이다. 사용자에게 연결 후보 사업장 정보를 보여주고 명시적으로 확정받는 v1.5 흐름을 표현하지 못해 폐기했다. 신규 구현·호출하지 않으며 `POS-05`를 사용한다.
+우리 서버가 코드를 발급하던 이전 내부 계약이며 추적용으로 보존한다. 실제 공식 앱 서비스 코드와 동일한 계약이 아니다. 신규 구현·호출하지 않는다. POS에 코드를 입력하는 공식 방향을 따르더라도 서버의 설치·소유 확인과 사용자 확정이 필요하며, 후속 계약은 위 교정 사항을 따른다.
 
 ---
 
@@ -78,7 +79,7 @@ Webhook 매칭 즉시 연결을 완료하던 이전 계약이다. 사용자 확�
 | 요구사항 | FR-DATA-005, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-023, FR-DATA-025 |
 | 관련 이벤트 | 없음 |
 
-사용자가 Toss POS에서 발급·복사한 서비스 코드를 앞서가게 연결 화면에 입력한다. 서버는 POS Adapter로 코드를 검증하고 연결 가능한 사업장 정보를 Snapshot으로 저장해 반환한다. 이 단계에서는 `DataSource`와 Sync Job을 만들거나 기존 DataSource 상태를 변경하지 않는다.
+**아래 Request·Response·오류 예시는 이전 역방향 계약의 추적용 초안이다. 실제 구현·호출 금지.** 공식 앱 서비스 코드만으로 `merchantId`를 교환하거나 로그인 사용자의 소유를 증명할 수 있다고 가정하지 않는다. 설치 확인·소유 검증을 거친 사업장 Snapshot 확인 흐름으로 요청·응답을 함께 재설계한 후 승인한다. 그 전에는 `DataSource`와 Sync Job을 만들거나 기존 DataSource 상태를 변경하지 않는다.
 
 실제 API 접근이 불가능한 환경에서는 같은 내부 계약의 `MOCK` Adapter를 사용한다. 응답의 `adapterMode`를 화면에 표시해 실제 데이터와 시연 데이터를 구분한다.
 
@@ -95,7 +96,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions
 | Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
 | Header | `Idempotency-Key` | 중복 세션 생성 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
 | Header | `X-Request-Id` | 요청 추적 ID | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
-| Body | `serviceCode` | Toss POS에서 발급한 서비스 코드 | String | O | `A7K2M9` |
+| Body | `serviceCode` | 이전 역방향 초안의 입력값. 사용 금지·대체 매칭 계약 미확정 | String | O | `A7K2M9` |
 | Body | `reconnectDataSourceId` | 다시 연결할 기존 POS DataSource ID | String | X | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
 
 ```json

@@ -56,6 +56,8 @@ AUTH-02    BIZ-01        STORE-01         계좌: DS-07→DS-08→DS-02 / POS: P
 
 ### URL 규칙
 
+> POS 순서는 설치·사업장 소유 매칭을 보완할 REVIEW 초안이다. 공식 코드 방향과 차단 조건은 [연결 흐름 검토](connection-flow-review.md)를 따른다. 계좌 소유 확인은 그대로 유지한다. Initial Sync는 최대 36개월 수집이며 화면의 12개월 표시와 다르다.
+
 | 대상 | 경로 |
 | --- | --- |
 | 사업장 단위 | `/businesses/{businessId}/...` |

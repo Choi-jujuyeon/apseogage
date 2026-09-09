@@ -79,6 +79,7 @@ import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
       setView('saved');
     };
     const [picked, setPicked] = React.useState(null);
+    const [connectionDraft, setConnectionDraft] = React.useState(null);
     const [spans, setSpans] = React.useState(null);
     const [autos, setAutos] = React.useState(null);
     const [plans, setPlans] = React.useState(null);
@@ -134,14 +135,11 @@ import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('guide')} onLogin={() => setView('login')} />;
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
-    if (view === 'connect') return <prototypeWindow.ConnectScreen onNext={() => setView('sync')} />;
-    if (view === 'connect-toss') return <prototypeWindow.ConnectScreen stage="toss" onNext={() => setView('sync')} />;
-    if (view === 'connect-fin') return <prototypeWindow.ConnectScreen stage="fin" onNext={() => setView('sync')} />;
-    if (view === 'connect-bank') return <prototypeWindow.ConnectScreen stage="bank" onNext={() => setView('sync')} />;
-    if (view === 'connect-card') return <prototypeWindow.ConnectScreen stage="card" onNext={() => setView('sync')} />;
-    if (view === 'connect-delivery') return <prototypeWindow.ConnectScreen stage="delivery" onNext={() => setView('sync')} />;
-    if (view === 'connect-done') return <prototypeWindow.ConnectScreen stage="done" onNext={() => setView('sync')} />;
-    if (view === 'sync') return <prototypeWindow.SyncScreen autoAdvance={live} onDone={() => setView('twin')} />;
+    if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
+      stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
+      onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
+    if (view === 'sync') return <prototypeWindow.SyncScreen previewConfirmed={!!connectionDraft}
+      onPreview={() => setView('twin')} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
     if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} />;
 
     const BARE = {

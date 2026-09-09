@@ -20,12 +20,12 @@
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Gateway API |
-| 소유 스키마 | `financial` · `simulation` · AI Job 저장소 (조회) |
+| 소유 스키마 | `financial` · `simulation` (Gateway가 소유 서비스 조회를 중계; 별도 AI 대화 Job 저장소 없음) |
 | 요구사항 | FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-006, FR-JOB-007 |
 | 관련 이벤트 | 없음 |
 | 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
 
-AI_CFO는 Scenario 서비스가 소유하고 성공 시 resultRef={type:AI_CFO,id:agentRunId}로 AI-09를 조회한다. JOB-02의 type 필터도 AI_CFO를 허용한다.
+AI_CFO는 Simulation 서비스가 소유하고 성공 시 resultRef={type:AI_CFO,id:agentRunId}로 AI-09를 조회한다. JOB-02의 type 필터도 AI_CFO를 허용한다. 동기·무저장 챗봇 AI-11과는 별개다.
 
 모든 비동기 작업(동기화 · Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트)이 이 엔드포인트를 공유합니다. 새로고침 후에도 같은 `jobId`로 진행 상황이 복원됩니다.
 
@@ -214,7 +214,9 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 
 **2. 유형별 상세 필드**
 
-응답의 `processedCount`·`totalCount`는 SYNC 계열에서만 값이 있고, 탐색 계열은 `generatedCandidateCount` 등을 쓴다.
+응답의 `processedCount`·`totalCount`는 현재 처리 단계와 단위를 기준으로 매핑한다. Simulation 계열은 [상세 계약](../simulation-job-contract.md)의 PERIOD/CANDIDATE/RESULT 규칙을 따른다. SYNC의 단계 목록·부분 실패 전달 필드는 관련 담당자가 별도로 합의해야 하며, 저장소 컬럼이나 프로토타입 수치를 공통 진행률로 그대로 복사하지 않는다.
+
+2026-09-09 FE-020은 [내부 표시 모델/주입 adapter](../../specs/2026-09-09-job-status-fe020.md)까지만 구현한다. 이 모델의 scope·steps·count·result는 wire DTO가 아니며 새로운 응답 필드로 확정한 것이 아니다. JOB-01~03의 REVIEW 상태와 실제 HTTP 연동 경계는 유지한다.
 
 ---
 
@@ -234,7 +236,7 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Gateway API |
-| 소유 스키마 | `financial` · `simulation` · AI Job 저장소 (조회) |
+| 소유 스키마 | `financial` · `simulation` (소유 서비스 조회 중계; AI-11 제외) |
 | 요구사항 | FR-JOB-004, E2E-09 |
 | 관련 이벤트 | 없음 |
 
@@ -366,7 +368,7 @@ GET /jobs
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Gateway API |
-| 소유 스키마 | `financial` · `simulation` · AI Job 저장소 (조회) |
+| 소유 스키마 | `financial` · `simulation` (소유 서비스 조회 중계; AI-11 제외) |
 | 요구사항 | FR-JOB-005, NFR-003, NFR-016 |
 | 관련 이벤트 | 없음 |
 

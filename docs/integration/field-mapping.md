@@ -170,7 +170,7 @@ FR-DATA-019(합산 시 중복 계상) 에 영향을 주므로 BE-018 착수 전�
 > `TransactionSlice` 는 불완전(partial)으로 온다. 그 목록은 기본 접근자
 > `transactions()` 로는 꺼낼 수 없고 `transactionsAllowingPartial()` 을 명시적으로
 > 불러야 한다 — 그 경로가 곧 "부족 기간·신뢰 수준을 표시하겠다" 는 선언이다.
-> 표시에 쓰는 값은 `CollectionWindow` 의 `coveredMonths()` / `shortfallMonths(12)` 이고,
+> 기간 길이 참고값은 `CollectionWindow` 의 `coveredMonths()` / `shortfallMonths(36)` 이다. 이것만으로 중간 누락이나 무거래 기간의 수집 성공을 판정하지 않는다.
 > 저장할 때는 `sync_job` 을 PARTIAL 로 남기고 수집 완료 지점을 전진시키지 않는다
 > (open-issues OI-024). 부족 기간을 0으로 만들려고 없는 기간을 추정 생성하지 않는다 (BR-045).
 
@@ -186,8 +186,7 @@ FR-DATA-002 는 "제공자가 지원하는 **실제 수집 기간·거래 건수
 | `last_error_code` / `last_error_message` | 제공자 에러코드(`H1xxx`/`A1xxx`)와 메시지. **`apiKey`·`userKey`·계좌번호가 섞이지 않도록 정제 후 저장** |
 | `is_mock` | `ADAPTER_*=mock` 으로 수집했으면 `true`. 시연 데이터를 실데이터로 오인하지 않게 하는 값이다 |
 
-**부족 기간 = 목표 12개월 − (`collection_end_at` − `collection_start_at`)** 로 계산해
-화면에 표시한다. 이 값을 0으로 만들기 위해 없는 기간을 추정 생성하지 않는다 (BR-045).
+최대 36개월 요청 구간과 제공자가 확인한 조회 가능 범위·분할 요청 성공/실패 구간을 대조해 부족 기간을 표시한다. 처음·마지막 거래 날짜의 차이만으로 중간의 모든 기간이 확보됐다고 판단하지 않는다. 거래 0건인 정상 조회와 수집 실패를 구분한다. 확인하지 못한 구간을 임의로 0원 거래로 채우지 않는다(BR-045). [수집 기준](../api-spec/connection-flow-review.md#1-수집과-표시-범위)을 따른다.
 
 **소급 거래를 만들 수단이 제공자에 없다** (capability-matrix 2.4) — 즉 SSAFY 계정으로는
 "12개월치 실거래" 가 구조적으로 만들어지지 않는다. 시연용 12개월은 Mock/Seed 경로가
