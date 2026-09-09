@@ -411,6 +411,14 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 위 표는 읽기 응답의 표시 대응 검토안이다. FE 내부 report 객체를 그대로 API DTO로 승인하지 않는다. 신규 API/DB 테이블/실제 계산 로직은 추가하지 않는다.
 
+#### FE-014-2 분석 표시 보완 — REVIEW, 2026-09-09
+
+- 개선안에는 원본 결과와 같은 기준월·Twin·Engine·해상도와 별도 candidateResultId가 필요하다. 변경 조건·최저 잔액·원본 대비 차이는 Engine 값만 표시하며 프론트가 차이/안전을 재계산하지 않는다.
+- 원인/개선안/출처 각각 미제공·대기·실패·제공을 식별해야 한다. 제공된 빈 후보 배열은 ‘계산된 후보 없음’이지 ‘현재 배치가 최적’이 아니다. 상태 enum/응답 위치는 담당자 합의 전이며 FE 내부 상태값을 그대로 서버 계약으로 확정하지 않는다.
+- 후보를 펼치면 전달된 Trade-off·한계·계산 근거를 조회한다. AI 설명이 없거나 실패해도 Engine 사실은 제공할 수 있어야 한다. 후보를 확인하는 동작으로 원본을 덮어쓰거나 저장하지 않는다.
+- dataBasis의 출처별 기간·갱신 시각·품질, 적용 가정·한계는 사용자에게 표시한다. 예측 모델 버전·재계산 결과 ID·Result/Scenario·Twin/Engine 정보는 내부 추적·검증용으로 유지하고 결과 화면에는 표시하지 않는다. 분석의 사업장/매장·Result·Scenario·Twin·Engine·기준월·결과 시각/runType이 현재 리포트와 다르면 섞지 않는다. 잘못된 분석은 원본 수치와 분리해 오류로 표시한다.
+- 현재 구현은 주입 loader를 통한 FE 내부 projection과 명시적 샘플이다. 새 HTTP/Job/DB 계약을 추가하지 않았으며 재시도는 기존 결과 읽기 loader를 재호출한다. 실제 어댑터 연결은 위 응답 보완을 합의한 후 수행한다. [343 Spec](../../specs/2026-09-09-result-analysis-fe014-2.md)을 참고한다.
+
 #### FE-009 비교 표시 보완안 — REVIEW
 
 2026-09-08 샘플 UI 구현 대조 기록이다. 실제 서버 구현·소비자 승인은 완료되지 않았으며 상태를 READY로 올리지 않는다. FR-RES-017/018 및 NFR-035가 요구하는 필드를 아래처럼 구체화한다. FE 내부 `ComparisonSnapshot` 이름을 그대로 API DTO로 확정하지 않는다.
@@ -424,7 +432,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | 월별 현금 `cashIn`, `cashOut`, `netCashFlow`, `endingBalance` | 이번 계획의 상세·그래프·표가 동일 scenarioMonthly에서 나옴. baselineMonthly 유입/유출은 비교 상세 확장 시 같은 정의로 제공하며 `revenue`/`operatingExpense`를 현금 유입/유출로 대신 쓰지 않음 |
 | `summary.minimumBalanceAt`, `summary.firstCashGapAt`, `goalEvaluation.riskResolution` | 월중 위험은 원래 일별 시점 보존. 월별 응답은 월 기준으로 표시하며 월중 안전을 단정하지 않음. 기존 minimumBalanceMonth는 월 요약용이지 일별 시점의 대체 필드가 아님 |
 | `historicalActualMonthly[].netCashFlow` | 정확히 1년 전 동일 월과 대응. 미관측 월도 12칸 유지하고 null/자료 품질 표시. 0원 실적과 미관측은 다름 |
-| `dataBasis`의 계산/데이터 기준 시각 | 조회 시각을 계산 기준 시각으로 가장하지 않음. 결과/Scenario/Twin/Engine 버전과 함께 표시 |
+| `dataBasis`의 계산/데이터 기준 시각 | 조회 시각을 계산 기준 시각으로 가장하지 않음. 시각·기간은 표시하고 결과/Scenario/Twin/Engine 식별자·버전은 내부 검증용으로만 유지 |
 
 금액은 원 단위 안전 정수(현재 JSON number 사용 범위)인지 확인한다. 범위를 넘는 BIGINT가 필요하면 문자열 전송 계약을 먼저 합의하고 Number로 강제 변환하지 않는다. 실제 연동은 Client → Nginx → Gateway의 기존 경로를 따르며 Simulation/DB 직접 접근은 하지 않는다. 현재 FE-009에는 HTTP 호출·백엔드 계산 구현이 없다.
 
