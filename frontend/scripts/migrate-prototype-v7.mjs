@@ -2,6 +2,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { applyResultReport } from './prototype-result-adapter.mjs'
 
 const sourcePath = process.argv[2]
 const verifyOnly = process.argv.includes('--verify')
@@ -178,26 +179,6 @@ function applyDashboardInsights(source) {
   return `${source.slice(0, blockStart)}            {has ? <PrototypeDashboardInsights /> : null}${source.slice(blockEnd + closingMarker.length)}`
 }
 
-function applyComparisonTable(source) {
-  const chapterIndex = source.indexOf('title="작년과 겹쳐 보기"')
-  const blockStart = source.indexOf('\n          {table ? (', chapterIndex)
-  const closingMarker = '\n          ) : null}'
-  const blockEnd = source.indexOf(closingMarker, blockStart)
-
-  if (chapterIndex < 0 || blockStart < 0 || blockEnd < 0) {
-    throw new Error('Could not locate the v7 sim-result comparison table block')
-  }
-
-  const replacement = [
-    '',
-    '          {table ? (',
-    '            <PrototypeComparisonTable selectedMonthIndex={openM} onSelectMonth={setOpenM} />',
-    '          ) : null}',
-  ].join('\n')
-
-  return `${source.slice(0, blockStart)}${replacement}${source.slice(blockEnd + closingMarker.length)}`
-}
-
 const screenModules = [
   ['shell.tsx', 11, 197],
   ['scenario-editor.tsx', 198, 422],
@@ -226,9 +207,9 @@ for (const [filename, start, end] of screenModules) {
   if (isSimulationResult) {
     prefix = prefix.replace(
       "import React from 'react'",
-      "import React from 'react'\nimport { PrototypeComparisonTable } from '@/features/result-comparison/PrototypeComparisonTable'",
+      "import React from 'react'\nimport { PrototypeResultReport } from '@/features/result-comparison'",
     )
-    source = applyComparisonTable(source)
+    source = applyResultReport(source)
   }
   await write(`src/pages/ui/${filename}`, `${prefix}${source}\n`)
 }

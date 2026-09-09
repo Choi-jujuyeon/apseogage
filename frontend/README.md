@@ -77,8 +77,8 @@ npm run api:types:file
 
 ## v7 프로토타입
 
-제공된 오프라인 v7 프로토타입은 화면·동작·문구·수치를 바꾸지 않고 TypeScript/React
-모듈로 옮겼다. 앱 컨트롤러는 `src/app/prototype`, 화면은
+오프라인 v7 프로토타입을 기준으로 TypeScript/React 모듈로 옮겼다. 원본의 시각 구성을
+유지하되, 실제 기능으로 교체하는 구획의 샘플·미연동·오류 상태는 구분한다. 앱 컨트롤러는 `src/app/prototype`, 화면은
 `src/pages/ui`, 목 데이터는 `src/entities`, 공통 UI와 런타임
 호환 계층은 각각 `src/shared/ui`, `src/shared/lib`에 둔다. 원본 이미지와 글꼴은
 `public/assets`에서 로컬로 제공한다.
@@ -98,3 +98,13 @@ node scripts/migrate-prototype-v7.mjs "<오프라인 프로토타입 HTML 경로
 생성된 프로토타입 모듈은 원본 동작 보존을 우선하는 호환 코드다. 기능을 변경할 때는
 생성 스크립트와 테스트를 함께 수정하고, `npm run test`로 34개 화면 렌더링과 주요
 화면 전환을 확인한다.
+
+### 결과 리포트 · FE-014-1 / S15P21A308-342
+
+- `sim-result`의 `SimReport`는 `features/result-comparison`의 공개 진입점을 사용한다.
+- 현재 v7 진입은 `PrototypeResultReport`의 고정 샘플 미리보기다. 편집한 카드로 실행한 결과나 서버 조회 성공이 아니다.
+- 실제 연결용 `ResultReport`에는 사업장·결과 식별 정보와 `ComparisonLoader`를 주입한다. SIM-02가 REVIEW이므로 HTTP 어댑터는 만들지 않았다. `ComparisonSnapshot`은 내부 표시 모델이며 API DTO가 아니다.
+- 판정·잔액 세 장면·적합도·기여도와 FE-009 그래프/표는 같은 스냅샷을 사용한다. 로딩·없음·오류·재시도와 요청 변경 시 이전 응답 무시를 검증한다.
+- FE-014-2/343의 원인·개선안·상세 근거는 원래 위치에서 미연동으로 표시한다. FE-015 최종 저장은 비활성 상태이며, 배치 다시 하기는 기존 편집 화면으로 이동한다.
+- 재생성 시 `prototype-result-adapter.mjs`가 같은 교체를 적용하며 어댑터 테스트도 `npm run test`에 포함된다.
+- 이번 실행에서는 다운로드 폴더의 HTML과 현재 생성 파일·글꼴이 일치하지 않아 전체 `--verify`가 실패했다. 임의 재생성하지 않았으며, 정확한 v7 원본 확보 후 다시 대조해야 한다. 상세 근거와 남은 검증은 [342 Spec](../docs/specs/2026-09-09-result-summary-fe014-1.md)에 기록한다.

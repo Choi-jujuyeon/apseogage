@@ -368,10 +368,10 @@ class ReadToolIntegrationTest {
 				   job_type, trigger_type, status, progress_percent, retry_count, max_retries,
 				   requested_at, created_at, updated_at,
 				   generated_candidate_count, evaluated_candidate_count, valid_candidate_count,
-				   public_job_id)
+				   public_job_id, public_id, operation_scope)
 				VALUES (:id, :businessId, :storeId, :versionId,
 				        'SIMULATION', 'USER_REQUESTED', 'SUCCEEDED', 100, 0, 3,
-				        :now, :now, :now, 1, 1, 1, :publicJobId)
+				        :now, :now, :now, 1, 1, 1, :publicJobId, :publicId, 'SIMULATION')
 				""")
 				.param("id", jobId)
 				.param("businessId", BUSINESS_ID)
@@ -379,6 +379,7 @@ class ReadToolIntegrationTest {
 				.param("versionId", SCENARIO_VERSION_ID)
 				.param("now", NOW)
 				.param("publicJobId", UUID.randomUUID())
+				.param("publicId", "job_" + jobId)
 				.update();
 	}
 
@@ -411,9 +412,11 @@ class ReadToolIntegrationTest {
 		jdbc.sql("""
 				INSERT INTO simulation.simulation_result
 				  (simulation_result_id, simulation_run_id, minimum_balance, maximum_shortfall,
-				   safety_margin, ending_balance, created_at, risk_verdict, public_id)
+				   safety_margin, ending_balance, created_at, risk_verdict, public_id,
+				   base_month, effective_reserve_amount)
 				VALUES (:id, :runId, :minimumBalance, :maximumShortfall,
-				        :safetyMargin, :endingBalance, :now, :riskVerdict, :publicId)
+				        :safetyMargin, :endingBalance, :now, :riskVerdict, :publicId,
+				        :baseMonth, :effectiveReserve)
 				""")
 				.param("id", resultId)
 				.param("runId", runId)
@@ -424,6 +427,16 @@ class ReadToolIntegrationTest {
 				.param("now", NOW)
 				.param("riskVerdict", riskVerdict)
 				.param("publicId", publicId)
+				// FR-RES-019 / BR-028 기준월은 해당 월 1일이다.
+				.param("baseMonth", NOW.atZoneSameInstant(java.time.ZoneId.of("Asia/Seoul"))
+						.toLocalDate().withDayOfMonth(1))
+				// Engine 판정 당시 적용한 최소 유지 잔액 Snapshot.
+				//
+				// 값을 고정하지 않고 불변식에서 유도한다 —
+				// simulation_result_safety_margin_ck 가
+				// safety_margin = minimum_balance - effective_reserve_amount 를 강제한다.
+				// 임의 값을 넣으면 테스트 데이터가 스스로 모순된다.
+				.param("effectiveReserve", minimumBalance - safetyMargin)
 				.update();
 	}
 
@@ -432,17 +445,24 @@ class ReadToolIntegrationTest {
 				INSERT INTO simulation.simulation_timeline
 				  (simulation_timeline_id, simulation_run_id, granularity,
 				   period_start, period_end, opening_balance, cash_in, cash_out,
-				   closing_balance, created_at)
+				   closing_balance, created_at, net_cash_flow, data_type)
 				VALUES (:id, :runId, 'MONTH', :start, :end, :opening, :cashIn, :cashOut,
-				        :closing, :now)
+				        :closing, :now, :netCashFlow, 'SCENARIO')
 				""")
 				.param("id", timelineId)
 				.param("runId", runId)
 				.param("start", NOW.plusMonths(monthOffset))
 				.param("end", NOW.plusMonths(monthOffset + 1L))
-				.param("opening", 1_000_000L)
+				// simulation_timeline_balance_ck 가 두 불변식을 강제한다.
+				//   net_cash_flow   = cash_in - cash_out
+				//   closing_balance = opening_balance + net_cash_flow
+				// 테스트가 단언하는 값은 closingBalance 뿐이므로 opening 을 역산한다.
+				// 임의 값을 넣으면 테스트 데이터가 스스로 모순된다.
+				.param("opening", closingBalance - (5_000_000L - 4_500_000L))
 				.param("cashIn", 5_000_000L)
 				.param("cashOut", 4_500_000L)
+				// v1.5 §3.2 cash_in - cash_out. 결과 Snapshot 재현을 위해 저장한다.
+				.param("netCashFlow", 5_000_000L - 4_500_000L)
 				.param("closing", closingBalance)
 				.param("now", NOW)
 				.update();

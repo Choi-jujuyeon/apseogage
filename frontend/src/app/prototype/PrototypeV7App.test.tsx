@@ -135,7 +135,7 @@ describe('PrototypeV7App', () => {
     expect(screen.getByText('아직 분석할 결과가 없어요')).toBeInTheDocument()
   })
 
-  it('결과 화면은 원본 구성을 유지하고 펼친 비교 표만 FE-009 표를 사용한다', async () => {
+  it('결과 화면은 원본 구성을 유지하고 FE-009 그래프·표와 342 리포트를 함께 표시한다', async () => {
     window.location.hash = 'sim-result'
     const user = userEvent.setup()
     render(<PrototypeV7App />)
@@ -152,5 +152,10 @@ describe('PrototypeV7App', () => {
     expect(table).toHaveTextContent('계획으로 달라지는 돈')
     expect(table).toHaveTextContent('작년 같은 달')
     expect(screen.getByRole('button', { name: '표 접기' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /이 계획을 목표로 저장/ })).toBeDisabled()
+    expect(screen.getByText(/방금 편집한 배치의 계산 결과가 아닙니다/)).toBeInTheDocument()
+    expect(screen.getByText('원인 분석 연동 전')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: /배치 다시 하기/ })[0]!)
+    expect(screen.getByText('카드를 옮기며 1년을 맞춰보세요')).toBeInTheDocument()
   })
 })

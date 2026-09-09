@@ -3,7 +3,7 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-09 (OQ-011~016 전부 RESOLVED)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-09 (OQ-011~016 RESOLVED · OQ-017 신설)
 
 ## 이 문서를 읽는 방법
 
@@ -319,9 +319,96 @@ LangGraph가 Tool을 직접 부르는 구조라면 불투명 Grant 토큰이 필
 
 ---
 
+## OQ-017 — `simulation_job` 이 두 ID 체계 사이에 걸쳐 있다
+
+**상태**: `OPEN` — 최태선 결정·구현 필요
+
+### 어떻게 드러났나
+
+2026-09-09 Migration 을 `docs/ERD.sql` 기준으로 재생성하면서 **테스트가 잡아냈다.**
+ERD 와 코드가 `simulation.simulation_job` 에서 서로 다른 설계를 갖고 있었다.
+
+| | ID 컬럼 | 상태 |
+|---|---|---|
+| **ERD (목적지)** | `public_id VARCHAR(40)` — `{접두어}_{ULID}` 규약 | `PublicId.JOB("job_")` 이 이미 있다 |
+| **코드 (현재)** | `public_job_id UUID` | `SimulationJob` 엔티티가 이 컬럼을 쓴다 |
+
+ERD 주석이 전환 의도를 남겨 뒀다.
+
+> `public_id` IS 'Public API의 불투명 jobId. **기존 UUID 데이터 이전은 별도 Migration 설계가 필요하다.**'
+
+즉 ERD 작성자는 UUID → ULID 전환을 의도했고, 코드가 아직 따라오지 않았다.
+
+### baseline 에 넣은 잠정 조치 3개
+
+Migration 재생성은 **현재 코드에 적용 가능해야** 하므로, 세 곳을 전환 상태로 뒀다.
+전부 `docs/ERD.sql` 에 같은 내용으로 반영해 두 산출물이 어긋나지 않게 했다.
+
+| 대상 | 잠정 상태 | 목표 |
+|---|---|---|
+| `public_job_id UUID NOT NULL` | **추가했다.** ERD 에 없었으나 엔티티가 필수로 쓴다 | 전환 후 제거 |
+| `public_id VARCHAR(40)` | **`NULL` 허용.** 엔티티가 값을 넣지 않는다 | backfill 후 `NOT NULL` |
+| `operation_scope VARCHAR(100)` | **`DEFAULT 'UNSPECIFIED'`.** 엔티티가 이 컬럼을 모른다 | 접수 경로가 job_type 별 정규화 범위를 넣고 DEFAULT 제거 |
+
+`simulation_job.public_id` 만 `NULL` 을 허용한다. **다른 테이블의 `public_id` 는 모두 `NOT NULL` 이다.**
+
+### 되살려야 하는 제약 하나
+
+```sql
+-- 원래 의도 (ERD)
+CHECK (idempotency_key IS NULL OR request_hash IS NOT NULL)
+
+-- 현재 (뒤집어 걸었다)
+CHECK (request_hash IS NULL OR idempotency_key IS NOT NULL)
+```
+
+접수 경로가 `request_hash` 를 채우지 않아 원래 방향으로는 모든 INSERT 가 실패한다.
+
+**상수 `DEFAULT` 로 통과시키지 않았다.** `request_hash` 는 "같은 키로 다른 요청이 오는 것"을 잡는 장치인데, 상수를 넣으면 보호는 0인데 **보호가 있는 것처럼 보인다.** 그게 없는 것보다 위험하다.
+
+지금 뒤집은 제약도 의미는 있다 — 해시는 키가 있을 때만 뜻이 있다. 다만 원래의 보호는 아니다.
+
+### 지금 무엇이 약해져 있나
+
+| 항목 | 영향 |
+|---|---|
+| `operation_scope` 가 상수 | 멱등 판정이 `(business_id, idempotency_key)` 로 동작한다. `simulation_job_intake_uq` 는 `(business_id, operation_scope, idempotency_key)` 이므로, **operation 별 구분이 없다** — 같은 키를 다른 operation 에 재사용할 수 없다 |
+| `request_hash` 를 안 채움 | **같은 키로 다른 요청이 와도 잡지 못한다.** 클라이언트가 키를 재사용하며 payload 를 바꾸면 첫 요청의 결과를 돌려준다 (`409` 가 나가야 한다) |
+
+두 번째가 실제 위험이다. `FR-JOB-006`(중복 접수 차단)이 의도한 보호의 일부가 비어 있다.
+
+### 결정해야 할 것
+
+1. **`public_job_id` → `public_id` 전환을 할 것인가, UUID 를 유지할 것인가**
+   - 전환: `PublicId.JOB` 규약과 일치. 다른 모든 자원과 같은 모양. 엔티티·`SimulationJobIntake`·`SimulationJobQuery`·`SimulationJobRepository` 4개 파일과 Edge 의 발급 지점이 바뀐다
+   - 유지: ERD 의 `public_id` 를 `simulation_job` 에서 제거. `AI-11`·`JOB-01~04` 응답의 `jobId` 모양이 다른 자원과 달라진다
+2. **`operation_scope` 를 무엇으로 채울 것인가** — `job_type` 그대로? `job_type` + 대상 자원 식별자?
+3. **`request_hash` 를 무엇의 해시로 할 것인가** — 이벤트 payload 전체? 멱등성에 영향을 주는 필드만?
+
+3번이 가장 중요하다. 해시 범위가 좁으면 다른 요청을 같다고 판정하고, 넓으면 같은 요청을 다르다고 판정한다.
+
+### 영향 범위
+
+```
+backend/simulation-service/.../run/domain/SimulationJob.java
+backend/simulation-service/.../run/application/SimulationJobIntake.java
+backend/simulation-service/.../run/application/SimulationJobQuery.java
+backend/simulation-service/.../run/infrastructure/SimulationJobRepository.java
+docs/ERD.sql (simulation_job 3개 컬럼 + 제약 1개)
+backend/simulation-service/.../db/migration/V2__... (새 Migration)
+```
+
+`financial.sync_job` 이 **같은 구조를 갖고 있다** (`operation_scope` · `request_hash` · `sync_job_intake_uq`). 아직 엔티티가 없어 문제가 드러나지 않았지만, 붙는 순간 같은 벽에 부딪힌다. 함께 정하는 편이 낫다.
+
+**결정 필요**: 최태선(`simulation_job`·`JOB-01~04`) · 김민서(`sync_job`) · 박재명(멱등성 공통 규약)
+
+**반영 위치**: `docs/ERD.sql`(잠정 조치 3개 + 제약 1개, 각 주석에 `OQ-017` 명시) · 4개 서비스 `V1__init_*.sql`
+
+---
+
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **017**)
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **018**)
 - 결정이 나오면 `RESOLVED`로 바꾸고 **결정 내용 · 근거 · 반영 위치 · 날짜**를 적는다
 - `PROVISIONAL`을 확정으로 인용하지 않는다. 구현 근거로 쓰려면 먼저 담당자 확인을 받는다
 - 상위 문서(요구사항·API 명세·Event Contract)를 고쳤으면 **반영 위치**에 그 경로를 적는다
