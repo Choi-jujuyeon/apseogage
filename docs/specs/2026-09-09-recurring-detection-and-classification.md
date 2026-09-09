@@ -69,7 +69,7 @@
 | --- | --- |
 | `architecture-guard` 책임 귀속표에서 **정규화·Deterministic 탐지는 Financial**. AI 행에는 패턴 탐지가 없다 | 하네스 Skill |
 | `recurring_pattern`·`recurring_pattern_event`·`classification_rule` 이 `financial` 스키마 | `ERD.sql`, `schema-ownership.md` |
-| Flyway 마이그레이션이 `backend/financial-service` 에 있다 | 파일 3개 |
+| Flyway 마이그레이션이 `backend/financial-service` 에 있다 | `db/migration/` |
 | `ai-service` 에 DB 드라이버가 없다. `CLAUDE.md` §6 상 AI 는 DB 계정도 없다 | `pyproject.toml` |
 | `financial/pattern/{domain,application,infrastructure,presentation}` 골격이 이미 있다 | `.gitkeep` |
 | 티켓의 `관련 API 범주: TX, TWIN, DASH` 가 전부 Financial 소유 | Jira |
@@ -481,7 +481,19 @@ ArchitectureRulesTest                                 3건
 
 **남은 것**
 - **묶음 거절 시 상대방별 후보로 되돌릴 경로가 계약에 없다.** 비파괴 설계라 데이터는 남지만 `REC-02` 가 그것을 표현하지 못한다. §예외 상황의 *"`DETECTED` 로 되돌리는 경로가 없다"* 와 같은 뿌리다
-- **`V4` 마이그레이션** — Docker 확보 후 `FlywayMigrationTest` 까지 실행한다
+- **마이그레이션은 `financial-service` 의 `V2` 다 (2026-09-09 확인)** — `S15P21A308-413` 이 Flyway 를 **서비스별 `V1` 하나로 재구성**했다 (`V2`·`V3` 삭제, `public_id` 를 `V1` 에 통합). `financial-service` 에는 `V1__init_financial.sql` 하나만 있으므로 다음은 `V2` 다.
+
+  ```text
+  backend/financial-service/src/main/resources/db/migration/V2__recurring_pattern_classification.sql
+  ```
+
+  **번호는 서비스마다 따로 센다.** `S15P21A308-224` 가 `simulation-service` 에 `V2__add_v6_storage_mapping.sql` 를 올렸지만 그것은 이 번호를 잡아먹지 않는다 — 디렉터리가 서비스별로 나뉘어 있고 이력 테이블도 `flyway_schema_history_{core,financial,simulation,notification}` 로 분리돼 있다. 같은 번호를 서비스별로 각자 쓴다.
+
+  Docker 는 확보됐다 (Engine 29.7.2). `FlywayMigrationTest` 5건이 재구성된 `V1` 에서 통과하는 것도 확인했다.
+
+  **파일을 만들기 직전에 `ls backend/financial-service/src/main/resources/db/migration/` 로 번호를 다시 확인한다.** 원격 브랜치 조회는 **푸시된 작업만** 보여주므로 계획 단계의 예약을 놓친다 — 실제로 이 Spec 을 쓰는 동안 번호가 `V4` → `V3` → `V2` 로 두 번 바뀌었다.
+
+  `S15P21A308-224` 의 `SimulationStorageMigrationTest` 와 `src/test/resources/db/v1-storage-mapping-fixture.sql` 가 **기존 DB 에서 업그레이드하는 검증 패턴**을 만들어 뒀다. 같은 방식을 쓴다
 
 ## 남은 작업 및 인계
 
