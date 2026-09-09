@@ -65,12 +65,12 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 		List<NormalizedTransaction> transactions = seed.transactions(from, to);
 
 		if (transactions.isEmpty()) {
-			return new TransactionSlice(transactions, CollectionWindow.empty(from, to));
+			return TransactionSlice.complete(transactions, CollectionWindow.empty(from, to));
 		}
 		// 요청 구간이 아니라 실제로 준 구간을 돌려준다. real 과 같은 규칙이다 (FR-DATA-002).
 		LocalDate actualFrom = transactions.get(0).occurredAt().toLocalDate();
 		LocalDate actualTo = transactions.get(transactions.size() - 1).occurredAt().toLocalDate();
-		return new TransactionSlice(transactions,
+		return TransactionSlice.complete(transactions,
 				new CollectionWindow(from, to, actualFrom, actualTo, transactions.size()));
 	}
 

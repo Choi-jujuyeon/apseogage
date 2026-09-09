@@ -148,6 +148,13 @@ public class SsafyFinancialAccountAdapter implements FinancialAccountPort {
 		JsonNode rec = root.path("REC");
 		JsonNode list = rec.path("list");
 
+		// 명세상 list 는 필수가 아니다(N) — 없으면 거래가 없는 것이다.
+		// 그러나 있는데 배열이 아니면 응답 계약 위반이라 빈 목록으로 삼키지 않는다.
+		if (!list.isMissingNode() && !list.isNull() && !list.isArray()) {
+			throw new IntegrationException(IntegrationErrorType.UNKNOWN, ProviderCode.SSAFY_FINANCE, null,
+					"REC.list 가 배열이 아니다 — 응답 계약 위반이다. nodeType=" + list.getNodeType());
+		}
+
 		List<NormalizedTransaction> transactions = new ArrayList<>();
 		LocalDate actualFrom = null;
 		LocalDate actualTo = null;
@@ -166,16 +173,38 @@ public class SsafyFinancialAccountAdapter implements FinancialAccountPort {
 			}
 		}
 
-		// totalCount 와 실제 목록 길이가 다르면 조용히 넘기지 않는다 —
-		// 페이징 파라미터가 없는 API 라 잘려서 왔다는 뜻일 수 있다 (capability-matrix §2.4).
-		int declared = rec.path("totalCount").asInt(transactions.size());
-		if (declared != transactions.size()) {
-			log.warn("SSAFY 거래내역 totalCount({}) 와 목록 길이({}) 가 다르다. 기간 분할이 필요할 수 있다",
-					declared, transactions.size());
-		}
+		CollectionWindow window = new CollectionWindow(from, to, actualFrom, actualTo, transactions.size());
 
-		return new TransactionSlice(transactions,
-				new CollectionWindow(from, to, actualFrom, actualTo, transactions.size()));
+		// totalCount 와 실제 목록 길이가 다르면 잘려서 왔다는 뜻일 수 있다 —
+		// 페이징 파라미터가 없는 API 다 (capability-matrix §2.4).
+		// 그 사실을 로그가 아니라 반환값에 담는다. 로그는 호출자가 읽지 않는다.
+		Integer declared = declaredCount(rec);
+		if (declared == null || declared == transactions.size()) {
+			return TransactionSlice.complete(transactions, window);
+		}
+		log.warn("SSAFY 거래내역 totalCount({}) 와 목록 길이({}) 가 다르다 — 불완전한 슬라이스로 반환한다",
+				declared, transactions.size());
+		return TransactionSlice.partial(transactions, window, declared);
+	}
+
+	/**
+	 * {@code REC.totalCount} 를 읽는다. 명세상 필수가 아니라 없을 수 있다(N).
+	 *
+	 * @return 선언 건수. 필드가 없으면 {@code null} — 비교할 대상이 없다는 뜻이다
+	 * @throws IntegrationException 값이 있는데 정수가 아닐 때. 조용히 0 으로 읽지 않는다
+	 */
+	private static Integer declaredCount(JsonNode rec) {
+		String raw = text(rec, "totalCount");
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		try {
+			return Integer.valueOf(raw.trim());
+		}
+		catch (NumberFormatException e) {
+			throw new IntegrationException(IntegrationErrorType.UNKNOWN, ProviderCode.SSAFY_FINANCE, null,
+					"REC.totalCount 가 정수가 아니다 — 응답 계약 위반이다");
+		}
 	}
 
 	private NormalizedTransaction toTransaction(Long businessId, AccountRef account, JsonNode node) {
