@@ -360,3 +360,7 @@ Codex 는 `CLAUDE.md` 와 `.claude/` 를 안 읽는다. 대신 **`AGENTS.md` 와
 루트 2개: `CLAUDE.md`, `AGENTS.md`
 
 > `.agents/skills/` 에 `develop` 과 `change-scope` 가 더 있는 이유: Claude 쪽에서는 그 역할을 `.claude/commands/develop.md` 슬래시 커맨드가 한다. Codex 에는 슬래시 커맨드가 없어 Skill 로 넣었다.
+
+## 프론트엔드 화면 교정 추가 규칙 (2026-09-08)
+
+FE 작업 시작 시 `docs/FRONTEND_PROTOTYPE_CONTRACT.md`의 해당 업무 행을 확인한다. Jira/Spec의 일부 기능만 구현하더라도 원본 전체 화면 구획을 삭제하거나 자체 KPI 줄로 바꾸지 않는다. 여러 이슈가 같은 화면을 공유하면 공통 화면을 사용하고 미연동 구획은 상태와 사유를 표시한다. 완료 보고에 기능 테스트와 원본 시각 대조를 분리하고 검증하지 않은 일치율을 주장하지 않는다.
