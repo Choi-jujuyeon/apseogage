@@ -55,7 +55,9 @@ import org.junit.jupiter.api.TestMethodOrder;
  *   <li>1원 인증 시도 제한·만료</li>
  *   <li>{@code transactionAfterBalance} 누적과 {@code accountBalance} 일치 여부</li>
  * </ol>
- * 여기에 {@code H1007}(기관거래고유번호 중복) 거절과 2회 수집 불변(FR-DATA-011)을 더한다.
+ * 여기에 {@code H1007}(기관거래고유번호 중복) 거절과 제공자 응답의 반복 조회 안정성을 더한다.
+ * 뒤엣것은 FR-DATA-011 의 <b>저장</b> 멱등성이 아니다 — DB 를 거치지 않으므로 중복 적재가
+ * 막히는지는 BE-005 등 저장 경로의 통합 테스트로 확인한다.
  *
  * <h2>실행 조건 — 기본으로 돌지 않는다</h2>
  * 이 테스트는 <b>교육용 금융망에 실제로 계좌와 거래를 만든다.</b> 그래서 일반
@@ -435,7 +437,7 @@ class SsafyFinancePoCTest {
 
 	@Test
 	@Order(7)
-	@DisplayName("7. 두 번 수집해도 건수·합계가 늘지 않는다 (FR-DATA-011)")
+	@DisplayName("7. 같은 구간을 두 번 조회하면 응답이 같다 (저장 멱등성은 BE-005 에서 확인한다)")
 	void repeatedCollectionIsStable() {
 		TransactionSlice first = adapter.fetchTransactions(BUSINESS_ID, credential, primary,
 				twelveMonthsAgo(), today());
@@ -450,8 +452,12 @@ class SsafyFinancePoCTest {
 		assertThat(secondIds).isEqualTo(firstIds);
 		assertThat(secondIds).doesNotHaveDuplicates();
 
-		record("7. 2회 수집 불변",
-				"건수 %d → %d, 합계 %,d → %,d, external_record_id 목록 동일. UNIQUE(data_source_id, external_record_id) 로 중복 적재가 막힌다."
+		record("7. 제공자 응답의 반복 조회 안정성",
+				("같은 구간을 연속 2회 조회: 건수 %d → %d, 합계 %,d → %,d, external_record_id 목록 동일. "
+						+ "이것은 제공자가 같은 요청에 같은 식별자를 돌려준다는 확인이고, "
+						+ "FR-DATA-011 의 저장 멱등성을 확인한 것이 아니다 — DB 를 거치지 않았다. "
+						+ "중복 적재가 실제로 막히는지는 UNIQUE(data_source_id, external_record_id) 와 정규화 규칙이 "
+						+ "함께 만드는 성질이라 BE-005 등 저장 경로의 통합 테스트로 확인한다.")
 						.formatted(first.transactions().size(), second.transactions().size(),
 								first.totalAmount(), second.totalAmount()));
 	}

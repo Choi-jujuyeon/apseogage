@@ -166,6 +166,15 @@ FR-DATA-019(합산 시 중복 계상) 에 영향을 주므로 BE-018 착수 전�
 
 ## 4. 수집 기간 — `data_source` (FR-DATA-002)
 
+> **부분 수집도 표시 대상이다.** 제공자가 선언한 건수보다 적게 왔을 때
+> `TransactionSlice` 는 불완전(partial)으로 온다. 그 목록은 기본 접근자
+> `transactions()` 로는 꺼낼 수 없고 `transactionsAllowingPartial()` 을 명시적으로
+> 불러야 한다 — 그 경로가 곧 "부족 기간·신뢰 수준을 표시하겠다" 는 선언이다.
+> 표시에 쓰는 값은 `CollectionWindow` 의 `coveredMonths()` / `shortfallMonths(12)` 이고,
+> 저장할 때는 `sync_job` 을 PARTIAL 로 남기고 수집 완료 지점을 전진시키지 않는다
+> (open-issues OI-024). 부족 기간을 0으로 만들려고 없는 기간을 추정 생성하지 않는다 (BR-045).
+
+
 FR-DATA-002 는 "제공자가 지원하는 **실제 수집 기간·거래 건수·부족 기간과 분석 신뢰 수준**"을
 표시하라고 요구한다. 우리가 요청한 구간이 아니라 **실제로 받은 구간**을 저장해야 한다.
 

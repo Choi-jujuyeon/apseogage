@@ -16,7 +16,7 @@
 
 아래 1·3·5·7번에 나오는 **계좌 A 10건 / 합계 4,010,000원은 이 수동 거래 1건(500,000원)을
 포함한 값**이다. 순수하게 테스트만 돌려 만든 값은 9건 / 3,510,000원이 된다.
-2회 수집 불변(7번)과 잔액 정합성(5번) 판정에는 영향이 없다 — 어느 쪽이든 같은 계좌를
+반복 조회 안정성(7번)과 잔액 정합성(5번) 판정에는 영향이 없다 — 어느 쪽이든 같은 계좌를
 두 번 읽어 비교하는 것이라 시작 건수와 무관하다.
 
 **금액은 실제 자산이 아니다.** 잔액·거래금액은 전부 SSAFY 교육용 샌드박스의 테스트 계좌
@@ -54,7 +54,7 @@ updateDemandDepositAccountDeposit / updateDemandDepositAccountWithdrawal 의 tra
 
 같은 institutionTransactionUniqueNo 로 두 번 호출 → 두 번째가 H1007 로 거절된다. 즉 재시도에 같은 번호를 재사용할 수 없다. 멱등성은 외부 요청 단위가 아니라 source_record.external_record_id / source_fingerprint 로 잡아야 한다 (BE-005).
 
-## 7. 2회 수집 불변
+## 7. 제공자 응답의 반복 조회 안정성
 
-건수 10 → 10, 합계 4,010,000 → 4,010,000, external_record_id 목록 동일. UNIQUE(data_source_id, external_record_id) 로 중복 적재가 막힌다.
+같은 구간을 연속 2회 조회: 건수 10 → 10, 합계 4,010,000 → 4,010,000, external_record_id 목록 동일. 이것은 제공자가 같은 요청에 같은 식별자를 돌려준다는 확인이고, FR-DATA-011 의 저장 멱등성을 확인한 것이 아니다 — DB 를 거치지 않았다. 중복 적재가 실제로 막히는지는 UNIQUE(data_source_id, external_record_id) 와 정규화 규칙이 함께 만드는 성질이라 BE-005 등 저장 경로의 통합 테스트로 확인한다.
 
