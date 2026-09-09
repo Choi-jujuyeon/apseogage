@@ -183,41 +183,41 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 
 ## 검증 기록
 
-2026-09-09 `./gradlew :auth-service:test` (JDK 21, Temurin 21.0.12.1) 기준 **105개 중 88개 통과**다.
+2026-09-09 `./gradlew :auth-service:test` (JDK 21, Temurin 21.0.12.1) **119개 전부 통과**다.
 
-실패 17개는 전부 Testcontainers가 `postgres:17.11` 이미지를 받지 못해 ApplicationContext 로딩에서
-끝난 것이다 (`DockerClientException: Could not pull image ... httpReadSeeker: ... EOF`).
-`docker pull`을 네 번 재시도했지만 매번 같은 지점에서 끊겼다.
-단정 실패(`AssertionError`)는 한 건도 없다.
-
-| 테스트 | 결과 |
+| 테스트 | 개수 |
 | --- | --- |
-| `JwtProviderTest` | 13개 통과 |
-| `PasswordResetServiceTest` | 14개 통과 |
-| `SessionServiceTest` | 12개 통과 |
-| `LocalAuthServiceTest` | 8개 통과 |
-| `SecretTokenTest` | 7개 통과 |
-| `JwtConfigurationTest` | 4개 통과 |
-| `PasswordPolicyTest` | 4개 통과 |
-| `CommonErrorContractTest` | 23개 통과 |
-| `ArchitectureRulesTest` | 3개 통과 |
-| `DataSourceConfigTest` | 5개 미실행 (Docker) |
-| `FlywayMigrationTest` | 5개 미실행 (Docker) |
-| `SessionPersistenceTest` | 4개 미실행 (Docker) |
-| `PasswordResetPersistenceTest` | 2개 미실행 (Docker) |
-| `LocalAuthPersistenceTest` | 1개 미실행 (Docker) |
+| `CommonErrorContractTest` | 23 |
+| `PasswordResetServiceTest` | 14 |
+| `AuthInternalApiTest` | 14 |
+| `JwtProviderTest` | 13 |
+| `SessionServiceTest` | 12 |
+| `LocalAuthServiceTest` | 8 |
+| `SecretTokenTest` | 7 |
+| `DataSourceConfigTest` | 5 |
+| `FlywayMigrationTest` | 5 |
+| `SessionPersistenceTest` | 4 |
+| `PasswordPolicyTest` | 4 |
+| `JwtConfigurationTest` | 4 |
+| `ArchitectureRulesTest` | 3 |
+| `PasswordResetPersistenceTest` | 2 |
+| `LocalAuthPersistenceTest` | 1 |
 
-`DataSourceConfigTest`·`FlywayMigrationTest`는 이번 변경 이전부터 있던 테스트이므로 같은 원인임을
-확인했다. **이미지를 받을 수 있는 환경에서 통합 테스트 17개를 다시 실행해야 MR 병합 조건을 채운다.**
-특히 Flyway V2 적용과 `core.refresh_token` 매핑은 통합 테스트만 확인할 수 있어 미검증 상태다.
+통합 테스트는 격리된 PostgreSQL 17.11 Testcontainer에서 실행했다. **Flyway V2 적용과
+`core.refresh_token` 매핑이 실제 DB에서 확인됐고**, `FlywayMigrationTest`의 테이블 수
+단정(11개)도 통과한다. 공용·개발·운영 DB에는 적용하지 않았다.
+
+작업 중 한때 Docker Hub에서 `postgres:17.11` 이미지를 받지 못해 통합 테스트 17개가
+실행되지 않았다. 이미지 수급이 복구된 뒤 전체를 다시 실행해 위 결과를 얻었다.
 
 ## 이 브랜치를 벗어나는 후속 작업
 
 | 할 일 | 어디서 | 선행 |
 | --- | --- | --- |
-| AUTH 계약 `REVIEW → READY` 전환과 오류 코드 표 보완 | 공통 문서 브랜치 | 담당자 합의 |
-| AUTH-01·02·03·05·07·13·14 Controller·DTO | 계약 `READY` 이후 이 티켓의 후속 | 위 항목 |
-| 재설정 메일 발송 | Notification 연동 브랜치 | AUTH-13 계약 `READY` |
-| Redis 세션·인가 Cache와 요청 제한 | S15P21A308-230 | 230 병합 |
-| Rotation 재사용 탐지 대응 | BE-040 보안 하드닝 | 없음 |
-| `onboardingStep` 조립 | Financial 연동 | 내부 API 확정 |
+| 공개 `/api/v1/auth/**` 를 `/internal/auth/**` 로 라우팅 | Gateway 경계 `S15P21A308-228` | 없음 |
+| 재설정 메일 발송 | `S15P21A308-416` | AUTH-13 계약 `READY` (완료) |
+| Redis 세션·인가 Cache와 요청 제한 | `S15P21A308-230` | 230 병합 |
+| 응답의 `user.businessId` 채우기 | `S15P21A308-333` | 없음 |
+| 응답의 `onboardingStep` 채우기 | Financial 연동 | 내부 API 확정 |
+| Rotation 재사용 탐지 대응 | 보안 하드닝 BE-040 | 없음 |
+| `AUTH-04`·`06`·`08`~`12` 계약 전환과 구현 | `S15P21A308-332`·`243`·`333` | 담당자 합의 |
