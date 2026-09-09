@@ -305,6 +305,7 @@ CREATE TABLE simulation.scenario_card_effect (
   effect_source VARCHAR(20) NOT NULL,
   user_confirmed BOOLEAN NOT NULL,
   public_id VARCHAR(40) NOT NULL,
+  period_anchor VARCHAR(20) NULL,
   CONSTRAINT scenario_card_effect_pk PRIMARY KEY (card_effect_id)
 );
 
@@ -554,6 +555,7 @@ CREATE TABLE simulation.scenario_version (
   reserve_basis VARCHAR(500) NULL,
   effective_reserve_amount BIGINT NULL,
   reserve_source VARCHAR(20) NULL,
+  operating_policy JSONB NULL,
   CONSTRAINT scenario_version_pk PRIMARY KEY (scenario_version_id)
 );
 
@@ -1117,6 +1119,7 @@ CREATE TABLE simulation.scenario_card (
   allowed_month_start DATE NULL,
   allowed_month_end DATE NULL,
   guidance_snapshot JSONB NULL,
+  run_duration_months INT NULL,
   CONSTRAINT scenario_card_pk PRIMARY KEY (scenario_card_id)
 );
 
@@ -1326,6 +1329,29 @@ ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_
 ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_duration_ck CHECK (start_offset_month >= 0 AND (duration_months IS NULL OR duration_months > 0));
 ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_range_ck CHECK (minimum_value IS NULL OR maximum_value IS NULL OR minimum_value <= maximum_value);
 ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_payment_object_ck CHECK (payment_terms IS NULL OR jsonb_typeof(payment_terms) = 'object');
+
+-- S15P21A308-224: V2 storage mapping; existing V1 migration remains unchanged.
+ALTER TABLE simulation.scenario_card ADD CONSTRAINT scenario_card_run_duration_ck CHECK (run_duration_months BETWEEN 1 AND 12);
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_period_anchor_ck CHECK (period_anchor IN ('FIRST_EXECUTION', 'EACH_EXECUTION'));
+ALTER TABLE simulation.scenario_version
+  ADD CONSTRAINT scenario_version_operating_policy_ck CHECK (
+    operating_policy IS NULL OR COALESCE(
+      jsonb_typeof(operating_policy) = 'object'
+      AND operating_policy ?& ARRAY['profileType', 'reserveRatio', 'basis', 'targetMetric', 'policyVersion']
+      AND operating_policy->>'basis' = 'BASELINE_REVENUE'
+      AND operating_policy->>'targetMetric' = 'MONTH_END_CASH_BALANCE'
+      AND operating_policy->>'policyVersion' = 'V6_20260908'
+      AND CASE
+        WHEN operating_policy->>'profileType' = 'KEEP_RESERVE'
+          AND jsonb_typeof(operating_policy->'reserveRatio') = 'number'
+          THEN (operating_policy->>'reserveRatio')::numeric BETWEEN 0.10 AND 0.70
+        WHEN operating_policy->>'profileType' = 'MAX_REVENUE'
+          THEN operating_policy->'reserveRatio' = 'null'::jsonb
+        ELSE false
+      END,
+      false
+    )
+  );
 ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_reserve_ck CHECK (effective_reserve_amount >= 0);
 ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_safety_margin_ck CHECK (safety_margin = minimum_balance - effective_reserve_amount);
 ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_shortfall_ck CHECK (maximum_shortfall = GREATEST(0::bigint, -minimum_balance));
@@ -1644,7 +1670,7 @@ COMMENT ON COLUMN simulation.scenario_card_effect.minimum_value IS 'value_type=R
 COMMENT ON COLUMN simulation.scenario_card_effect.maximum_value IS 'value_type=RANGE 상한. minimum_value <= maximum_value 를 검증하고 범위 역전은 폼 검증에서 차단한다 (QA-004)';
 COMMENT ON COLUMN simulation.scenario_card_effect.recurrence IS 'NONE / WEEKLY / MONTHLY. API card-effect.md 기준.';
 COMMENT ON COLUMN simulation.scenario_card_effect.payment_terms IS 'REVIEW card-effect.md의 mode/installmentMonths/upfrontRate. 비율 효과는 NULL. 객체 내부 조합은 서비스 검증 대상.';
-COMMENT ON COLUMN simulation.scenario_card_effect.start_offset_month IS 'API startOffsetMonths. 각 실행 월 기준 상대 시작 월.';
+COMMENT ON COLUMN simulation.scenario_card_effect.start_offset_month IS 'API startOffsetMonths. period_anchor가 지정한 실행 월 기준 상대 시작 월. FIRST_EXECUTION은 최초 회차, EACH_EXECUTION은 각 회차 기준. 기존 period_anchor NULL은 재확인';
 COMMENT ON COLUMN simulation.scenario_card_effect.duration_months IS '효과 지속 개월수. NULL 이면 시뮬레이션 기간 끝까지';
 COMMENT ON COLUMN simulation.scenario_card_effect.display_order IS '편집기·요약 화면 노출 순서';
 COMMENT ON COLUMN simulation.scenario_card_effect.effect_source IS 'PRESET / USER - 요구사항 §9 CardEffect effectSource. BR-042 프리셋·사용자 입력·근거 데이터의 출처를 구분한다';
@@ -1909,7 +1935,7 @@ COMMENT ON COLUMN simulation.backtest_run.assumption_version IS 'FR-BT-007';
 COMMENT ON COLUMN simulation.backtest_run.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED';
 COMMENT ON COLUMN simulation.backtest_run.public_id IS 'API 공개 식별자 (bt_ULID). 내부 PK 는 노출하지 않는다';
 COMMENT ON TABLE simulation.simulation_timeline IS 'REVIEW; 소유 서비스 스키마: simulation';
-COMMENT ON COLUMN simulation.simulation_timeline.granularity IS 'DAILY / MONTHLY - FR-SIM-003 30일 일 단위 + 12개월 월 단위. 조회 INDEX(simulation_run_id, granularity, period_start) - v1.5 §7.2';
+COMMENT ON COLUMN simulation.simulation_timeline.granularity IS 'DAILY / MONTHLY - FR-SIM-003·FR-SIM-022 기준월 포함 12개월 월 단위. 첫 30일 일 단위 상세는 같은 전망 기간과 겹치며 12개월 뒤에 추가하지 않음. 조회 INDEX(simulation_run_id, granularity, period_start) - v1.5 §7.2';
 COMMENT ON COLUMN simulation.simulation_timeline.axis_month_offset IS 'FR-SIM-022 / FR-TWIN-013 기준월 12개월 축의 위치(0~11). 전년도 실제와 현재 계획을 같은 축에 겹쳐 표시할 때 사용하며 24개월 연속 시간축으로 연결하지 않는다';
 COMMENT ON COLUMN simulation.simulation_timeline.opening_balance IS 'FR-SIM-004 시작 잔액';
 COMMENT ON COLUMN simulation.simulation_timeline.cash_in IS 'FR-SIM-004 수입';
@@ -1976,12 +2002,15 @@ COMMENT ON COLUMN simulation.simulation_result.safety_margin IS 'BR-007 최저 �
 COMMENT ON COLUMN simulation.simulation_result.cash_gap_recovery_at IS 'FR-SIM-010 0원 이상 회복 시점';
 COMMENT ON COLUMN simulation.simulation_result.reserve_recovery_at IS 'FR-SIM-010 최소 유지 잔액 이상 회복 시점 (cash_gap_recovery_at 과 별개)';
 COMMENT ON COLUMN simulation.simulation_result.cause_contributions IS 'FR-SIM-012 카드·요인별 결과 기여도 (WHY). FR-SIM-022 카드별 기여도';
-COMMENT ON COLUMN simulation.simulation_result.assumption_snapshot IS 'FR-SIM-018 사용한 가정';
+COMMENT ON COLUMN simulation.simulation_result.assumption_snapshot IS '계산 당시 가정 Snapshot. v6 결과 operatingPolicy는 assumption_snapshot.operatingPolicy에 복사하여 goalEvaluation과 같은 트랜잭션으로 저장. 현재 매장 설정으로 과거 결과를 재해석하지 않음';
 COMMENT ON COLUMN simulation.simulation_result.comparison_metrics IS 'FR-SIM-011 추가 금융비용 / 신규 부채 / 일정 지연 / 계획 변경량';
 COMMENT ON COLUMN simulation.simulation_result.source_synced_at IS '기획서 §61② 데이터 Freshness. 프로토타입 사업계좌 14:03 기준';
 COMMENT ON COLUMN simulation.simulation_result.risk_verdict IS 'SAFE / WARNING / RISK - 기획서 §74 판정 변화가 알림 트리거. FR-RES-013';
 COMMENT ON COLUMN simulation.simulation_result.public_id IS 'API 공개 식별자 (res_ULID). 내부 PK 는 노출하지 않는다';
-COMMENT ON COLUMN simulation.simulation_result.profile_evaluation IS 'v1.5 §3.1 / FR-SIM-022 운영 유형(안정형/균형형/성장형) 적합성 조건별 충족 여부';
+COMMENT ON COLUMN simulation.simulation_result.profile_evaluation IS 'BR-040·BR-046 / FR-SIM-022 API goalEvaluation 객체 저장. 정책은 assumption_snapshot.operatingPolicy로 구분. KEEP_RESERVE / MAX_REVENUE 목표 미달과 Cash Gap은 별개. 기존 JSON 보존; BASELINE 또는 평가 없음은 NULL';
+COMMENT ON COLUMN simulation.scenario_card.run_duration_months IS 'FR-SCN-030·BR-047 runDurationMonths: 한 회차 길이 1~12개월. 미확정/기존 행은 NULL, 자동 1개월 기본값 없음';
+COMMENT ON COLUMN simulation.scenario_card_effect.period_anchor IS 'BR-047 periodAnchor: FIRST_EXECUTION / EACH_EXECUTION. 나비효과는 FIRST_EXECUTION. 기존 NULL은 사용자 재확인 후 명시 저장';
+COMMENT ON COLUMN simulation.scenario_version.operating_policy IS 'BR-040·BR-046 operatingPolicy 버전별 Snapshot: profileType, reserveRatio, basis, targetMetric, policyVersion. MAX_REVENUE의 reserveRatio는 JSON null. 기존 reserve_policy_*에서 자동 변환하지 않음';
 COMMENT ON COLUMN simulation.simulation_result.limitation_snapshot IS 'v1.5 §3.1 계산에 포함하지 않은 정보. BR-023 한계를 함께 공개한다';
 COMMENT ON COLUMN simulation.simulation_result.comparison_summary IS 'v1.5 §3.1 저장 당시·기본 예상과의 차이 요약. FR-RES-002 / FR-RES-017';
 COMMENT ON COLUMN simulation.simulation_result.base_month IS 'FR-RES-019 / BR-028 기준월(해당 월 1일). 편집기·결과·Dashboard 가 같은 기준월을 사용한다. 요구사항 §9 SimulationResult 기준월';

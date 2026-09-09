@@ -141,23 +141,23 @@ notification-service/db/migration/
 |---|---|---|---|
 | `core` | V1 | 10 | auth-service |
 | `financial` | V1 | 28 | financial-service |
-| `simulation` | V1 | 21 | simulation-service |
+| `simulation` | V2 | 21 | simulation-service |
 | `notification` | V1 | 5 | notification-service |
 | **합계** | | **64** | |
 
-네 서비스 모두 V1 하나입니다. 정정은 V2 부터 쌓습니다.
+413에서 네 서비스의 V1을 재생성했다. 이후 정정은 새 버전으로 쌓는다. 224에서는 Simulation에 `V2__add_v6_storage_mapping.sql`을 추가했다. 회차 길이·효과 기준 시점·운영 정책 컬럼과 JSON 저장 계약을 보완하며, V1 체크섬과 기존 데이터는 보존한다. [V2 Spec](../specs/2026-09-09-simulation-storage-mapping.md)을 참고한다.
 
-### 재생성 이후 해야 할 일
+### 413 이전 V1을 사용하던 환경만 확인
 
 기존 DB 가 있으면 **`flyway_schema_history_*` 에 옛 V1 의 checksum 이 남아 있어 기동이 거부됩니다.**
-로컬은 볼륨을 지우고 다시 올립니다.
+이 경우는 **413의 과거 baseline 교체**로 생긴 문제이며 이번 V2 추가와 다르다. 먼저 저장할 데이터·사용 중인 V1 체크섬을 확인하고 담당자와 이행 방법을 정한다. 아래 초기화는 데이터를 버려도 되는 본인 로컬 환경에서 명시적으로 동의한 경우에만 사용한다.
 
 ```bash
 docker compose -f docker-compose.local.yml down -v
 docker compose -f docker-compose.local.yml up -d
 ```
 
-`-v` 가 없으면 볼륨이 남아 같은 오류가 반복됩니다. 로컬 데이터는 사라집니다 — 개발 데이터라 문제 없지만, 남겨야 할 것이 있으면 먼저 덤프하세요.
+`-v`는 PostgreSQL·Kafka·MinIO 볼륨의 데이터를 삭제한다. 개발 데이터도 임의 삭제하지 않는다. **413의 새 V1을 이미 적용한 환경은 초기화 없이 V2만 적용한다. 이번 작업은 실제 개발/공용 DB를 초기화하지 않았다.**
 
 ### V1 에 들어 있는 것
 
@@ -197,9 +197,9 @@ Spring Boot 실행 완료
 정상 적용되면 로그에 이렇게 나옵니다.
 
 ```
-Migrating schema "core" to version "1 - init core"
-Migrating schema "core" to version "2 - pk identity"
-Successfully applied 2 migrations to schema "core"
+Migrating schema "simulation" to version "1 - init simulation"
+Migrating schema "simulation" to version "2 - add v6 storage mapping"
+Successfully applied 2 migrations to schema "simulation"
 ```
 
 이미 적용된 상태면 이렇게 나옵니다.
@@ -299,16 +299,16 @@ COMMENT ON TABLE financial.payout_schedule IS '정산 예정 (FR-REC-003)';
 
 **5) Entity 와 Repository 를 같은 브랜치에서 함께 씁니다.**
 
-Migration 만 만들고 Entity 를 안 쓰거나, 그 반대가 되지 않게 주의합니다.
+기존 Entity가 영향을 받으면 함께 수정한다. 아직 해당 CRUD/Entity가 없는 선행 저장 계약 작업은 예외로, Migration·SQL 저장/조회 테스트·매핑 문서를 먼저 추가하고 미구현 유스케이스를 명시한다. 224의 V2가 이에 해당한다.
 
 ---
 
 ## 기존 테이블에 컬럼 추가
 
-`store` 테이블에 영업시간을 추가한다고 하면 — `store` 는 `core` 소유이므로 **`gateway-api`** 폴더입니다.
+`store` 테이블에 영업시간을 추가한다고 하면 — `store` 는 `core` 소유이므로 **`auth-service`** 폴더입니다.
 
 ```
-backend/gateway-api/src/main/resources/db/migration/V3__add_store_business_hours.sql
+backend/auth-service/src/main/resources/db/migration/V3__add_store_business_hours.sql
 ```
 
 ```sql
@@ -374,28 +374,9 @@ Migration checksum mismatch for migration version 1
 
 실제로 확인해봤습니다. V1 에 **주석 한 줄만 추가해도** 기동에 실패하고, 원복하면 정상으로 돌아옵니다.
 
-### 다만 — 지금은 아직 V1 을 고쳐도 됩니다
+### 413 이후 — 기존 V1은 고정하고 새 버전으로 정정
 
-전 프로젝트와 다른 부분입니다. 우리는 **아직 운영에 배포하지 않았고, 실데이터도 없습니다.**
-
-| 시점 | V1 수정 |
-|---|---|
-| **지금 (로컬만)** | **가능.** DB 를 날리고 다시 만들면 된다 |
-| 팀원이 각자 DB 를 만든 뒤 | 가능하지만 **"다들 `down -v` 하세요" 공지 필수** |
-| 운영 배포 후 (Phase 7~) | **불가.** 실데이터가 있으므로 새 버전으로 정정 |
-
-**초기 스키마 정정은 지금 몰아서 하는 게 좋습니다.** 나중에 `V2`, `V3`, `V4` 로 쌓이면 이력이 지저분해집니다.
-
-V1 을 고쳤다면 **반드시 팀 채팅에 공유**하고, 각자 아래를 실행해야 합니다.
-
-```bash
-docker compose -f docker-compose.local.yml down -v
-docker compose -f docker-compose.local.yml up -d
-# 토픽도 사라지므로 다시 만들기
-docker exec -i apseogage-kafka bash < infra/kafka/create-topics.sh
-```
-
-운영 배포 이후에는 기존 파일을 절대 고치지 않고 새 버전으로 정정합니다.
+2026-09-09 합의에 따라 운영 배포 전이라도 공유된 V1을 다시 생성·수정하지 않는다. 기존 DB의 데이터·체크섬을 보존하고 변경분을 V2 이후 Migration에 추가한다. 새로운 baseline 재생성은 별도 팀 합의·데이터 이행 계획 없이는 수행하지 않는다.
 
 ```
 V2__add_store_business_hour.sql        ← 오타로 컬럼명을 잘못 만듦
@@ -411,28 +392,14 @@ ALTER TABLE core.store
 
 ---
 
-## ERD 가 바뀌면 — 손으로 고치지 마세요
+## ERD 가 바뀌면 — 검토 DDL과 새 Migration을 함께 수정
 
-V1 파일들은 **변환 스크립트가 만든 것**입니다.
+1. 고정 아키텍처와 소유 스키마를 확인한다.
+2. 검토용 `docs/ERD.sql`에는 최종 구조를 반영한다.
+3. 해당 서비스의 다음 버전 SQL에는 기존 구조 대비 변경분만 작성한다.
+4. 빈 DB 전체 적용과 기존 V1 데이터가 있는 DB의 추가 적용을 모두 검증한다.
 
-```bash
-python infra/erd/convert_erd.py "docs/ERD.sql"
-```
-
-새 ERD 버전이 나오면 이 스크립트를 다시 돌립니다. V1 을 손으로 고치면 **다음 ERD 버전에 재적용할 수 없습니다.**
-
-스크립트가 하는 일:
-
-- MySQL 문법 → PostgreSQL
-- `TIMESTAMP` → `TIMESTAMPTZ` 전량 변환
-- 45개 테이블을 4개 스키마로 배분
-- FK 를 `CREATE TABLE` 뒤에 `ALTER` 로 분리 발행 (ERD 순서대로 넣으면 `relation does not exist` 가 남)
-- 스키마를 넘는 참조는 FK 생략
-
-새 테이블이 ERD 에 추가되면 스크립트의 `SCHEMA_MAP` 에 어느 스키마인지 넣어야 합니다.
-빠뜨리면 리포트에 `스키마 미지정` 으로 나옵니다.
-
-> ERD 변경 반영은 담당자와 상의해주세요. 스크립트 수정 + 4개 파일 재생성 + 영향 확인이 함께 필요합니다.
+`infra/erd/convert_erd.py`는 기존 ERD 변환 도구이며 이 안내는 도구의 출력/동작을 변경하지 않는다. 도구 실행으로 공유된 V1 또는 최신 검토 DDL을 덮어쓰지 않도록 격리된 출력에서 먼저 확인한다. 413의 일회성 baseline 재생성을 일반 작업 순서로 반복하지 않는다.
 
 ---
 
@@ -466,7 +433,7 @@ ls backend/financial-service/src/main/resources/db/migration/
 ```
 financial-service V3  — 정산 예정 테이블 (담당: OO)
 financial-service V4  — 거래 인덱스 (담당: XX)
-gateway-api         V3  — 매장 영업시간 (담당: △△)
+auth-service       V3  — 매장 영업시간 (담당: △△)
 ```
 
 MR 올리기 전에 최신 `Develop` 을 다시 받아 번호가 겹치지 않는지 확인합니다.
@@ -507,14 +474,10 @@ ORDER BY 1, 2;
     schema    | version |       description        | success
 --------------+---------+--------------------------+---------
  core         | 1       | init core                | t
- core         | 2       | pk identity              | t
  financial    | 1       | init financial           | t
- financial    | 2       | pk identity              | t
  notification | 1       | init notification        | t
- notification | 2       | pk identity              | t
  simulation   | 1       | init simulation          | t
- simulation   | 2       | simulation job public id | t
- simulation   | 3       | pk identity              | t
+ simulation   | 2       | add v6 storage mapping   | t
 ```
 
 `success` 가 전부 `t` 여야 합니다.
@@ -637,7 +600,7 @@ Migration 실패 뒤에는 Bean 생성 실패·서버 실행 실패가 줄줄이
 
 **`permission denied for schema xxx`** ⚠️ 우리 프로젝트에서만 나옴
 
-**남의 서비스 폴더에 SQL 을 넣었습니다.** 예를 들어 `gateway-api` 폴더에 `financial` 스키마 SQL 을 넣으면
+**남의 서비스 폴더에 SQL 을 넣었을 수 있습니다.** 예를 들어 `auth-service` 폴더에 `financial` 스키마 SQL 을 넣으면
 해당 계정에 권한이 없어서 막힙니다. 올바른 서비스 폴더로 옮기세요.
 
 **`relation already exists`**
@@ -670,7 +633,7 @@ Entity 변경
   PayoutSchedule, PayoutScheduleRepository 추가
 
 검증 내용
-  빈 DB(down -v)에서 V1~V3 이 순서대로 적용되는 것을 확인
+  격리된 PostgreSQL Testcontainer의 빈 DB에서 V1~V3 순차 적용 확인
   기존 DB에서 V3 만 추가 적용되는 것을 확인
   flyway_schema_history_financial 의 success 가 true
   ./gradlew test 통과
@@ -690,7 +653,7 @@ Entity 변경
 | PK | `GENERATED BY DEFAULT AS IDENTITY` |
 | FK | 같은 스키마 안에서만 걸었다 |
 | Entity | DB 변경과 Java 코드가 일치한다 |
-| 빈 DB | `down -v` 후 V1 부터 끝까지 적용된다 |
+| 빈 DB | 격리된 Testcontainer에서 V1 부터 끝까지 적용된다. 개발 볼륨 삭제 불필요 |
 | 기존 DB | 새 Migration 만 정상 적용된다 |
 | 이력 | `success = true` |
 | 테스트 | `./gradlew test` 통과 |
@@ -709,10 +672,10 @@ Entity 변경
 7. 같은 서비스를 동시에 건드릴 때는 팀 채팅에서 번호를 먼저 공유한다
 8. Entity 변경과 Migration SQL 을 **같은 브랜치**에서 함께 관리한다
 9. DBeaver 에서 테이블 구조를 직접 수정하지 않는다
-10. **지금은 V1 을 고쳐도 되지만 반드시 팀에 공유한다.** 운영 배포 후에는 새 버전으로만 정정한다
+10. **공유된 V1은 수정하지 않는다.** 변경은 새 버전으로만 정정한다
 11. 오류가 나도 히스토리 테이블을 임의로 수정하지 않는다
 12. 컬럼·테이블 삭제는 팀에 먼저 공유한다
-13. ERD 가 바뀌면 V1 을 손으로 고치지 않고 `convert_erd.py` 를 다시 돌린다
+13. ERD 검토 DDL과 새 Migration의 최종 구조를 맞춘다. 변환기로 공유된 V1을 덮어쓰지 않는다
 
 **최종적으로 Git 에 있는 Migration 파일만으로 빈 데이터베이스를 똑같이 만들 수 있어야 합니다.**
 

@@ -10,6 +10,8 @@
 
 1. 상태는 `DRAFT`/`SAVED`/`ACTIVE`/`ARCHIVED` 만 쓴다.
 2. 버전은 카드·정책·가정의 **Snapshot** 이다. 참조가 아니라 값을 복사해 고정한다.
+3. v6 `operatingPolicy`는 `scenario_version.operating_policy` JSONB에 저장한다. `KEEP_RESERVE`/`MAX_REVENUE`, 비율·분모·목표 지표·정책 버전을 함께 보관한다. MAX_REVENUE 비율은 JSON null이며 0이 아니다.
+4. 구형 `operation_mode`·`reserve_policy_*`는 과거 해석용으로 보존하고 v6와 이중 쓰기하거나 자동 변환하지 않는다. 상세 저장 계약은 `docs/api-spec/prototype-v6.md` §8을 따른다.
 
 ## 담당 테이블
 

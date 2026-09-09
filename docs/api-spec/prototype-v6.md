@@ -124,3 +124,24 @@ CARD-06 후보 응답은 `source={scenarioVersion,twinVersion,engineVersion,poli
 - 배치 화면 상단은 CARD-08 `monthly[].endingBalance` 막대다. 목표선은 같은 월의 `goalEvaluation.monthly[].targetBalance`이며 순현금흐름(`netCashFlow`)과 별개다. 월말값에서 월중 최저일을 산출하지 않는다.
 - undo/redo·배치 메모는 현재 편집 세션의 배치/잠금과 기준 입력 버전을 대상으로 한다. 메모 삭제는 서버 결과 삭제/보관이 아니다. 최종 결과 저장·활성화는 성공한 SIM 결과로만 RES-01/02를 호출한다. RES-03은 보관 API이므로 메모 삭제 버튼에서 사용하지 않는다.
 - 화면의 자동 재계산은 Preview 갱신이며 비동기 최종 SIM-01 Job의 완료·저장과 구분한다. 화면 밖 영속 초안 복원은 기존 SCN-03을 사용한다. 로컬 메모를 위한 새 서버 엔드포인트는 추가하지 않는다.
+
+## 8. 물리 저장 매핑 — 2026-09-09 합의
+
+S15P21A308-224의 저장 매핑은 사용자 전달 담당자 동의로 확정했다. Simulation V2와 검토 ERD가 아래 위치를 사용한다. **HTTP 계약 전체는 기존 REVIEW이며, Migration 검증은 CRUD/Engine 구현 완료를 뜻하지 않는다.**
+
+| API 필드 | Simulation 저장 위치 | 저장·복원 규칙 |
+| --- | --- | --- |
+| runDurationMonths | scenario_card.run_duration_months | INT NULL 또는 1~12. 기본값 없음. 미확정 상태/기존 행의 NULL을 1개월로 바꾸지 않음 |
+| effects[].periodAnchor | scenario_card_effect.period_anchor | FIRST_EXECUTION / EACH_EXECUTION. 기존 start_offset_month·duration_months와 함께 복원. 기존 NULL은 재확인 필요 |
+| 계획 operatingPolicy | scenario_version.operating_policy | §2의 JSON 키를 그대로 저장. KEEP_RESERVE 비율은 JSON 숫자, MAX_REVENUE는 명시적 JSON null |
+| 결과 operatingPolicy | simulation_result.assumption_snapshot.operatingPolicy | 해당 실행의 정책 값을 복사. 현재 매장/최신 계획 설정으로 재구성하지 않음 |
+| 결과 goalEvaluation | simulation_result.profile_evaluation | §3의 goalEvaluation 객체 자체를 저장. 중복 goal_evaluation 컬럼/테이블 없음 |
+
+- 운영 정책의 SQL NULL은 초안·구형 데이터용이다. JSON 객체의 필수 키 누락·잘못된 enum/비율은 허용하지 않는다. policyVersion은 V6_20260908이다.
+- 결과 생성 시 정책 Snapshot과 목표 평가를 같은 트랜잭션에 저장한다. assumption_snapshot의 다른 가정 키도 보존한다. 결과 읽기는 해당 resultId의 Snapshot을 사용한다.
+- 저장 당시 결과는 고정하고 재평가 결과는 새 run/result로 분리한다(BR-048). Migration은 UPDATE 방지 트리거를 추가하지 않으므로 불변성은 후속 저장 유스케이스에서 지켜야 한다.
+- BASELINE/평가 없음의 goalEvaluation은 SQL NULL ↔ API null이며 0으로 채우지 않는다. NOT_EVALUABLE 상세 객체를 제공한다면 §3의 월 축/한계 규칙을 따른다.
+- 기존 operation_mode·reserve_policy_*·profile_evaluation JSON은 과거 조회용으로 보존한다. 새 형식 판별은 결과의 operatingPolicy.policyVersion으로 하며, 구형 데이터에 v6 유형·목표를 추정해 붙이지 않는다.
+- 카드의 직접 금액·분모 등 나머지 효과 속성을 이번 세 컬럼으로 대체하지 않는다. 저장 API 구현은 [효과 계약](card-effect.md) 전체에 대한 어댑터/검증이 필요하다.
+
+구현·검증 범위: [V2 Spec](../specs/2026-09-09-simulation-storage-mapping.md).
