@@ -1,0 +1,450 @@
+package com.ssafy.apseogage.simulation.ai.toolgateway;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ssafy.apseogage.simulation.PostgresTestSupport;
+import com.ssafy.apseogage.simulation.ai.toolgateway.application.ToolExecutor;
+import com.ssafy.apseogage.simulation.ai.toolgateway.application.ToolRegistry;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityReason;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
+import com.ssafy.apseogage.simulation.ai.toolgateway.infrastructure.ScenarioReadTool;
+import com.ssafy.apseogage.simulation.ai.toolgateway.infrastructure.SimulationResultReadTool;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+
+/**
+ * 실제 조회 Tool 2종의 통합 검증.
+ *
+ * <p>{@code infra/seed/} 가 비어 있고 {@code simulation_result} 에 쓰는 코드도 아직 없다
+ * (BE-023, 최태선). 그래서 픽스처를 직접 적재한다.
+ *
+ * <p>여기서 확인하는 것은 SQL 이 맞는지가 아니라 <b>격리와 기준 버전이 지켜지는지</b>다.
+ * 조회가 되는 것보다 <b>안 되어야 할 때 안 되는 것</b>이 중요하다.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(PostgresTestSupport.class)
+class ReadToolIntegrationTest {
+
+	private static final long BUSINESS_ID = 77L;
+	private static final long OTHER_BUSINESS_ID = 99L;
+	private static final long STORE_ID = 42L;
+	private static final long OTHER_STORE_ID = 43L;
+	private static final long USER_ID = 7L;
+	private static final long SCENARIO_ID = 500L;
+	private static final long SCENARIO_VERSION_ID = 600L;
+	private static final long VERSION_NO = 5L;
+	private static final long TWIN_VERSION_ID = 14L;
+	private static final long OTHER_TWIN_VERSION_ID = 15L;
+
+	private static final OffsetDateTime NOW =
+			OffsetDateTime.of(2026, 9, 8, 10, 0, 0, 0, ZoneOffset.ofHours(9));
+
+	@Autowired
+	private JdbcClient jdbc;
+
+	@Autowired
+	private ScenarioReadTool scenarioReadTool;
+
+	@Autowired
+	private SimulationResultReadTool resultReadTool;
+
+	@Autowired
+	private ToolExecutor toolExecutor;
+
+	@Autowired
+	private ToolRegistry registry;
+
+	@BeforeEach
+	void resetFixtures() {
+		clean();
+		insertScenario();
+		insertVersion();
+		insertJob(700L);
+		// 확정 결과 (FINAL · 대표 · 성공) — 읽혀야 한다
+		insertRun(800L, 700L, TWIN_VERSION_ID, "FINAL", "SUCCEEDED", true);
+		insertResult(900L, 800L, "res_final", 1_420_000L, 0L, 870_000L, "WARNING");
+		insertTimeline(1_000L, 800L, 1, 1_420_000L);
+		insertTimeline(1_001L, 800L, 2, 2_100_000L);
+	}
+
+	/**
+	 * 뒷정리를 반드시 한다.
+	 *
+	 * <p>Testcontainer 는 Spring 컨텍스트를 공유하는 테스트 전체가 함께 쓴다.
+	 * 여기서 만든 {@code simulation_run} 이 남으면 다른 테스트의
+	 * {@code DELETE FROM simulation_job} 이 FK 위반으로 실패한다.
+	 * 실제로 그렇게 깨졌고, 그래서 {@code @BeforeEach} 만으로는 부족하다.
+	 */
+	@AfterEach
+	void cleanUpFixtures() {
+		clean();
+	}
+
+	private void clean() {
+		jdbc.sql("DELETE FROM simulation.simulation_timeline").update();
+		jdbc.sql("DELETE FROM simulation.simulation_result").update();
+		jdbc.sql("DELETE FROM simulation.simulation_run").update();
+		jdbc.sql("DELETE FROM simulation.simulation_job").update();
+		jdbc.sql("DELETE FROM simulation.scenario_version").update();
+		jdbc.sql("DELETE FROM simulation.scenario").update();
+	}
+
+	private AiRequestContext context() {
+		return context(BUSINESS_ID, STORE_ID, TWIN_VERSION_ID);
+	}
+
+	private AiRequestContext context(long businessId, long storeId, long twinVersion) {
+		return new AiRequestContext(USER_ID, businessId, storeId, SCENARIO_ID,
+				new ToolBasis(twinVersion, VERSION_NO), false,
+				ToolGatewayFixtures.allAvailable());
+	}
+
+	@Nested
+	@DisplayName("ScenarioReadTool")
+	class ScenarioRead {
+
+		@Test
+		@DisplayName("고정된 계획 버전을 읽고 public_id 만 노출한다")
+		void readsFixedScenarioVersion() {
+			Map<String, Object> payload = scenarioReadTool.read(context(), Map.of());
+
+			assertThat(payload)
+					.containsEntry("scenarioId", "scn_test-1")
+					.containsEntry("name", "겨울 확장 계획")
+					.containsEntry("status", "SAVED")
+					.containsEntry("scenarioVersion", VERSION_NO)
+					.containsEntry("operationMode", "BALANCED");
+			assertThat(payload).as("내부 PK 를 노출하지 않는다")
+					.doesNotContainKeys("scenario_id", "scenarioInternalId");
+		}
+
+		@Test
+		@DisplayName("다른 사업장 컨텍스트로는 읽히지 않는다 (FR-AI-016 · NFR-007)")
+		void isolatedByBusiness() {
+			assertThat(scenarioReadTool.read(
+					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_ID), Map.of()))
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("다른 매장 컨텍스트로는 읽히지 않는다")
+		void isolatedByStore() {
+			assertThat(scenarioReadTool.read(
+					context(BUSINESS_ID, OTHER_STORE_ID, TWIN_VERSION_ID), Map.of()))
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("고정 버전과 다른 계획 버전은 읽지 않는다 (FR-AI-014)")
+		void doesNotFallBackToAnotherVersion() {
+			AiRequestContext staleVersion = new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID,
+					SCENARIO_ID, new ToolBasis(TWIN_VERSION_ID, VERSION_NO + 1), false,
+					ToolGatewayFixtures.allAvailable());
+
+			assertThat(scenarioReadTool.read(staleVersion, Map.of())).isEmpty();
+		}
+
+		@Test
+		@DisplayName("계획을 고정하지 않은 대화는 빈 결과다 — 오류가 아니다")
+		void emptyWhenNoScenarioPinned() {
+			AiRequestContext noPlan = new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID,
+					null, ToolBasis.ofTwin(TWIN_VERSION_ID), false,
+					ToolGatewayFixtures.allAvailable());
+
+			assertThat(scenarioReadTool.read(noPlan, Map.of())).isEmpty();
+		}
+	}
+
+	@Nested
+	@DisplayName("SimulationResultReadTool")
+	class ResultRead {
+
+		@Test
+		@DisplayName("확정 결과의 지표와 월별 흐름을 읽는다")
+		void readsFinalResultWithTimeline() {
+			Map<String, Object> payload = resultReadTool.read(context(), Map.of());
+
+			assertThat(payload)
+					.containsEntry("resultId", "res_final")
+					.containsEntry("riskVerdict", "WARNING")
+					.containsEntry("minimumBalance", 1_420_000L)
+					.containsEntry("maximumShortfall", 0L)
+					.containsEntry("safetyMargin", 870_000L)
+					.containsEntry("engineVersion", "sim-1.2.0")
+					.containsEntry("twinVersion", TWIN_VERSION_ID);
+
+			@SuppressWarnings("unchecked")
+			List<Map<String, Object>> timeline =
+					(List<Map<String, Object>>) payload.get("monthlyTimeline");
+
+			assertThat(timeline).hasSize(2);
+			assertThat(timeline).extracting(m -> m.get("closingBalance"))
+					.containsExactly(1_420_000L, 2_100_000L);
+		}
+
+		@Test
+		@DisplayName("금액은 모두 원 단위 정수다 (FR-NORM-003)")
+		void amountsAreIntegers() {
+			Map<String, Object> payload = resultReadTool.read(context(), Map.of());
+
+			assertThat(payload.get("minimumBalance")).isInstanceOf(Long.class);
+			assertThat(payload.get("maximumShortfall")).isInstanceOf(Long.class);
+			assertThat(payload.get("safetyMargin")).isInstanceOf(Long.class);
+			assertThat(payload.get("endingBalance")).isInstanceOf(Long.class);
+		}
+
+		@Test
+		@DisplayName("PREVIEW 결과는 읽지 않는다 (BR-016)")
+		void excludesPreviewResult() {
+			clean();
+			insertScenario();
+			insertVersion();
+			insertJob(701L);
+			insertRun(801L, 701L, TWIN_VERSION_ID, "PREVIEW", "SUCCEEDED", true);
+			insertResult(901L, 801L, "res_preview", 500L, 0L, 100L, "SAFE");
+
+			assertThat(resultReadTool.read(context(), Map.of()))
+					.as("Preview 는 저장·비교·알림 판정에 쓰지 않는다")
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("성공하지 않은 Run 의 결과는 읽지 않는다")
+		void excludesUnsuccessfulRun() {
+			clean();
+			insertScenario();
+			insertVersion();
+			insertJob(702L);
+			insertRun(802L, 702L, TWIN_VERSION_ID, "FINAL", "FAILED", true);
+			insertResult(902L, 802L, "res_failed", 500L, 0L, 100L, "SAFE");
+
+			assertThat(resultReadTool.read(context(), Map.of())).isEmpty();
+		}
+
+		@Test
+		@DisplayName("대표가 아닌 후보 결과는 읽지 않는다 (FR-OPT-008)")
+		void excludesNonRepresentativeCandidate() {
+			clean();
+			insertScenario();
+			insertVersion();
+			insertJob(703L);
+			insertRun(803L, 703L, TWIN_VERSION_ID, "FINAL", "SUCCEEDED", false);
+			insertResult(903L, 803L, "res_candidate", 500L, 0L, 100L, "SAFE");
+
+			assertThat(resultReadTool.read(context(), Map.of())).isEmpty();
+		}
+
+		@Test
+		@DisplayName("고정 Twin 버전과 다른 결과로 대체하지 않는다 (AI 경계 가이드 §3.3)")
+		void doesNotSubstituteAnotherTwinVersion() {
+			assertThat(resultReadTool.read(
+					context(BUSINESS_ID, STORE_ID, OTHER_TWIN_VERSION_ID), Map.of()))
+					.as("최신 결과를 조용히 섞지 않는다")
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("다른 사업장 컨텍스트로는 읽히지 않는다")
+		void isolatedByBusiness() {
+			assertThat(resultReadTool.read(
+					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_ID), Map.of()))
+					.isEmpty();
+		}
+	}
+
+	@Nested
+	@DisplayName("게이트를 거친 실행")
+	class ThroughGateway {
+
+		@Test
+		@DisplayName("Tool 2종이 Registry 에 붙고 미연동 2종은 비어 있다")
+		void registersOnlyImplementedTools() {
+			assertThat(registry.registered().keySet())
+					.containsExactlyInAnyOrder(
+							ToolCode.SCENARIO_READ, ToolCode.SIMULATION_RESULT_READ);
+			assertThat(registry.lookup(ToolCode.STORE_FINANCIAL_READ))
+					.as("BE-018 계약 합의 전이다. 기동은 실패하지 않는다")
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("게이트를 거쳐 두 Tool 이 함께 실행된다")
+		void executesBothToolsThroughGateway() {
+			List<ToolResult> results = toolExecutor.execute(context(), List.of(
+					ToolCallRequest.of(ToolCode.SCENARIO_READ),
+					ToolCallRequest.of(ToolCode.SIMULATION_RESULT_READ)));
+
+			assertThat(results).hasSize(2);
+			assertThat(results).allMatch(ToolResult::usable);
+			assertThat(results).allSatisfy(r ->
+					assertThat(r.warning()).as("경고 없이 성공한다").isNull());
+		}
+
+		@Test
+		@DisplayName("미연동 Tool 은 CAPABILITY_NOT_INTEGRATED 로 안내된다")
+		void reportsNotIntegratedTool() {
+			List<ToolResult> results = toolExecutor.execute(context(),
+					List.of(ToolCallRequest.of(ToolCode.STORE_FINANCIAL_READ,
+							Map.of("from", "2026-09-01", "to", "2026-09-30"))));
+
+			assertThat(results).singleElement().satisfies(r ->
+					assertThat(r.warning().code())
+							.isEqualTo(CapabilityReason.CAPABILITY_NOT_INTEGRATED));
+		}
+
+		@Test
+		@DisplayName("조회 결과가 없으면 NO_DATA_AVAILABLE 경고가 붙는다")
+		void reportsNoDataWhenIsolated() {
+			List<ToolResult> results = toolExecutor.execute(
+					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_ID),
+					List.of(ToolCallRequest.of(ToolCode.SCENARIO_READ)));
+
+			assertThat(results).singleElement().satisfies(r -> {
+				assertThat(r.usable()).isTrue();
+				assertThat(r.warning().code()).isEqualTo(CapabilityReason.NO_DATA_AVAILABLE);
+			});
+		}
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// 픽스처 적재
+	// ────────────────────────────────────────────────────────────
+
+	private void insertScenario() {
+		jdbc.sql("""
+				INSERT INTO simulation.scenario
+				  (scenario_id, business_id, created_by_user_id, name, status,
+				   created_at, updated_at, store_id, public_id)
+				VALUES (:id, :businessId, :userId, :name, 'SAVED', :now, :now, :storeId, :publicId)
+				""")
+				.param("id", SCENARIO_ID)
+				.param("businessId", BUSINESS_ID)
+				.param("userId", USER_ID)
+				.param("name", "겨울 확장 계획")
+				.param("now", NOW)
+				.param("storeId", STORE_ID)
+				.param("publicId", "scn_test-1")
+				.update();
+	}
+
+	private void insertVersion() {
+		jdbc.sql("""
+				INSERT INTO simulation.scenario_version
+				  (scenario_version_id, scenario_id, base_twin_version_id, version_no,
+				   operation_mode, created_at, created_by_user_id)
+				VALUES (:id, :scenarioId, :twinVersionId, :versionNo, 'BALANCED', :now, :userId)
+				""")
+				.param("id", SCENARIO_VERSION_ID)
+				.param("scenarioId", SCENARIO_ID)
+				.param("twinVersionId", TWIN_VERSION_ID)
+				.param("versionNo", VERSION_NO)
+				.param("now", NOW)
+				.param("userId", USER_ID)
+				.update();
+	}
+
+	private void insertJob(long jobId) {
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_job
+				  (simulation_job_id, business_id, store_id, scenario_version_id,
+				   job_type, trigger_type, status, progress_percent, retry_count, max_retries,
+				   requested_at, created_at, updated_at,
+				   generated_candidate_count, evaluated_candidate_count, valid_candidate_count,
+				   public_job_id)
+				VALUES (:id, :businessId, :storeId, :versionId,
+				        'SIMULATION', 'USER_REQUESTED', 'SUCCEEDED', 100, 0, 3,
+				        :now, :now, :now, 1, 1, 1, :publicJobId)
+				""")
+				.param("id", jobId)
+				.param("businessId", BUSINESS_ID)
+				.param("storeId", STORE_ID)
+				.param("versionId", SCENARIO_VERSION_ID)
+				.param("now", NOW)
+				.param("publicJobId", UUID.randomUUID())
+				.update();
+	}
+
+	private void insertRun(long runId, long jobId, long twinVersionId, String resultType,
+			String status, boolean representative) {
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_run
+				  (simulation_run_id, twin_version_id, simulation_job_id, scenario_version_id,
+				   run_type, result_type, engine_version, status, input_snapshot,
+				   created_at, is_representative, public_id)
+				VALUES (:id, :twinVersionId, :jobId, :versionId,
+				        'SCENARIO', :resultType, 'sim-1.2.0', :status, CAST(:snapshot AS JSONB),
+				        :now, :representative, :publicId)
+				""")
+				.param("id", runId)
+				.param("twinVersionId", twinVersionId)
+				.param("jobId", jobId)
+				.param("versionId", SCENARIO_VERSION_ID)
+				.param("resultType", resultType)
+				.param("status", status)
+				.param("snapshot", "{}")
+				.param("now", NOW)
+				.param("representative", representative)
+				.param("publicId", "run_test-" + runId)
+				.update();
+	}
+
+	private void insertResult(long resultId, long runId, String publicId, long minimumBalance,
+			long maximumShortfall, long safetyMargin, String riskVerdict) {
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_result
+				  (simulation_result_id, simulation_run_id, minimum_balance, maximum_shortfall,
+				   safety_margin, ending_balance, created_at, risk_verdict, public_id)
+				VALUES (:id, :runId, :minimumBalance, :maximumShortfall,
+				        :safetyMargin, :endingBalance, :now, :riskVerdict, :publicId)
+				""")
+				.param("id", resultId)
+				.param("runId", runId)
+				.param("minimumBalance", minimumBalance)
+				.param("maximumShortfall", maximumShortfall)
+				.param("safetyMargin", safetyMargin)
+				.param("endingBalance", 3_000_000L)
+				.param("now", NOW)
+				.param("riskVerdict", riskVerdict)
+				.param("publicId", publicId)
+				.update();
+	}
+
+	private void insertTimeline(long timelineId, long runId, int monthOffset, long closingBalance) {
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_timeline
+				  (simulation_timeline_id, simulation_run_id, granularity,
+				   period_start, period_end, opening_balance, cash_in, cash_out,
+				   closing_balance, created_at)
+				VALUES (:id, :runId, 'MONTH', :start, :end, :opening, :cashIn, :cashOut,
+				        :closing, :now)
+				""")
+				.param("id", timelineId)
+				.param("runId", runId)
+				.param("start", NOW.plusMonths(monthOffset))
+				.param("end", NOW.plusMonths(monthOffset + 1L))
+				.param("opening", 1_000_000L)
+				.param("cashIn", 5_000_000L)
+				.param("cashOut", 4_500_000L)
+				.param("closing", closingBalance)
+				.param("now", NOW)
+				.update();
+	}
+}

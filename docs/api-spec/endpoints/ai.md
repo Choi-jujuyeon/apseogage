@@ -1,6 +1,6 @@
 # AI·설명 API
 
-> ID 접두사: `AI` · 등록 13건 · 기준 버전: v1.5
+> ID 접두사: `AI` · 등록 15건 · 기준 버전: v1.5
 
 AI 설명, AI CFO, 근거 기반 질의응답 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -15,10 +15,12 @@ AI 설명, AI CFO, 근거 기반 질의응답 계약을 관리한다. 공통 인
 | `AI-07` | 이상변화 상세 설명 | `GET` | `/businesses/{businessId}/alerts/{alertId}/explanation` | `REVIEW` | 고대영 |
 | `AI-08` | AI CFO Agent 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/ai-cfo/runs` | `REVIEW` | 최태선 |
 | `AI-09` | AI CFO Agent 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai-cfo/runs/{runId}` | `REVIEW` | 최태선 |
-| `AI-10` | AI 질의 대화 생성 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `REVIEW` | 고대영 |
-| `AI-11` | AI 질문 전송 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages` | `REVIEW` | 고대영 |
-| `AI-12` | AI 대화 상세·메시지 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}` | `REVIEW` | 고대영 |
-| `AI-13` | AI 대화 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `REVIEW` | 고대영 |
+| `AI-10` | AI 질의 대화 생성 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `DEPRECATED` | 고대영 |
+| `AI-11` | AI 질문 전송 | `POST` | `/businesses/{businessId}/stores/{storeId}/ai/questions` | `REVIEW` | 고대영 |
+| `AI-12` | AI 대화 상세·메시지 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}` | `DEPRECATED` | 고대영 |
+| `AI-13` | AI 대화 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/conversations` | `DEPRECATED` | 고대영 |
+| `AI-14` | AI 질의 가능 범위 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/ai/context` | `REVIEW` | 고대영 |
+| `AI-15` | 내 가게 진단 요약 리포트 | `GET` | `/businesses/{businessId}/stores/{storeId}/diagnostics/summary` | `REVIEW` | 고대영 |
 
 ## 상세 명세
 
@@ -1623,12 +1625,17 @@ GET .../simulation-results/{simulationResultId}
 - [ ] 수치·날짜는 후보 Engine 결과와 같고 잠긴 조건을 변경하지 않는다.
 
 ## [AI-10] AI 질의 대화 생성
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 고대영
+> 챗봇 대화 내역을 서버에 저장하지 않기로 결정했다 (FR-AI-021, BR-044). 서버에 대화를 만들지 않는다. 질의 가능 범위는 `AI-14`, 질문은 `AI-11`을 사용한다.
+> 대체 API: `AI-11` · 종료 일정: v1.5 구현 착수 시점부터 신규 호출 금지. 행은 이력 추적을 위해 남긴다.
+
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | `REVIEW` |
+| 상태 | `DEPRECATED` |
 | 담당자 | 고대영 |
-| 담당 서비스 | AI Orchestrator |
+| 담당 서비스 | Simulation Service (AI Orchestrator 연동) |
 | 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 · BR-044, BR-045 |
 | 인증 | Bearer Access Token |
 
@@ -1782,123 +1789,234 @@ GET .../simulation-results/{simulationResultId}
 | --- | --- |
 | 상태 | `REVIEW` |
 | 담당자 | 고대영 |
-| 담당 서비스 | AI Orchestrator |
-| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
+| 담당 서비스 | Simulation Service (AI Orchestrator 연동) |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 · BR-044, BR-045 |
 | 인증 | Bearer Access Token |
 
-가게 매출·비용·순현금흐름·정산·저장 계획에 대한 질문을 접수한다. 답변의 금융 숫자는 조회 Tool 결과에서만 가져온다.
+가게 매출·비용·순현금흐름·정산·저장 계획에 대한 질문에 **동기로 답한다**. 답변의 금융 숫자는 조회 Tool 결과에서만 가져오고, 서버는 질문·답변을 저장하지 않는다 (FR-AI-021).
+
+> [!IMPORTANT]
+> **대화 상태가 서버에 없다.** 이전 대화 맥락이 필요하면 클라이언트가 `history`로 보낸다.
+> 서버는 그것을 참고 텍스트로만 쓰고, **Tool 선택·권한·기준 버전은 요청 컨텍스트로 고정**한다.
+> 그래서 `history`가 조작돼도 답변의 금액·날짜는 매번 Tool 결과로 재검증되어 잘못된 값이 나올 수 없다.
 
 ### 1. Request
 
-`POST /api/v1/businesses/{businessId}/stores/{storeId}/ai/conversations/{conversationId}/messages`
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/ai/questions`
 
 #### Header
 
 | Header | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
 | `Authorization` | Bearer Access Token | string | O |
-| `Idempotency-Key` | 질문·답변 Job 중복 생성 방지 UUID | string | O |
 | `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | string | X |
 
+`Idempotency-Key`를 쓰지 않는다. 서버 상태를 만들지 않으므로 중복 요청이 중복 레코드를 만들 수 없다.
+
+#### Body
 
 | 필드 | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
-| content | 사용자 질문 | string | O |
-| expectedBasis | 사용자가 보고 있는 Twin·Scenario 버전 | object | O |
+| content | 사용자 질문. 최대 1,000자 | string | O |
+| scenarioId | 질문의 기준으로 삼을 저장 계획. 없으면 계획 근거 없이 답한다 | string | X |
+| allowExternalSources | 이 질문에 외부 상권 자료 사용을 허용하는지. 기본값 `false` | boolean | X |
+| expectedBasis | 사용자가 보고 있는 Twin·Scenario 버전 | object | X |
+| history | 이전 대화 맥락. 최근 **10턴**·총 **4,000자** 이내로 클라이언트가 보낸다 | array&lt;object&gt; | X |
+| history[].role | `USER` 또는 `ASSISTANT` | enum | O |
+| history[].content | 해당 턴의 텍스트 | string | O |
 
 ```json
 {
   "content": "이 계획에서 가장 위험한 달과 이유가 뭐야?",
-  "expectedBasis": {
-    "twinVersion": 14,
-    "scenarioVersion": 5
-  }
+  "scenarioId": "scn_01",
+  "allowExternalSources": false,
+  "expectedBasis": { "twinVersion": 14, "scenarioVersion": 5 },
+  "history": [
+    { "role": "USER", "content": "9월 매출 알려줘" },
+    { "role": "ASSISTANT", "content": "9월 매출은 12,400,000원입니다." }
+  ]
 }
 ```
 
-### 2. Response — 202 Accepted
+`allowExternalSources`는 **요청 단위**다. 대화 상태가 없으므로 대화 생성 시 고정하는 방식을 쓰지 않는다. 화면은 외부 자료 사용 여부를 질문마다 유지하거나 매번 물어볼 수 있고, 어느 쪽이든 서버는 이 요청의 값만 본다.
+
+`history`가 상한을 넘으면 서버가 **오래된 턴부터 잘라내고** 요청을 거절하지 않는다. 맥락은 보조 정보이므로 잘려도 답변이 성립한다.
+
+### 2. Response — 200 OK
 
 #### Header
 
 | Header | 설명 |
 | --- | --- |
-| `Location` | `/api/v1/businesses/{businessId}/jobs/{jobId}` · `JOB-01` 상태 조회 |
 | `X-Request-Id` | 요청 추적 ID |
 
 #### Body
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
-| conversationId | 대화 ID | string |
-| jobId | 답변 생성 Job | string |
-| type | Job 유형. 항상 `AI_ANSWER` | enum |
-| userMessageId | 저장된 사용자 질문 ID | string |
-| assistantMessageId | Job이 채울 ASSISTANT placeholder 메시지 ID | string |
-| status | QUEUED | enum |
-| createdAt | 질문과 placeholder 생성 시각 | datetime |
+| answer | 답변 본문. 검증 실패로 폐기되면 null | string |
+| answerStatus | 교차검증 결과. `VERIFIED` / `DISCARDED` / `UNAVAILABLE` | enum |
+| metrics | 답변 숫자 요약. 숫자가 없으면 빈 배열 | array&lt;object&gt; |
+| metrics[].code / label | 안정적인 지표 코드와 표시 이름 | string |
+| metrics[].value / unit | Tool에서 검증한 값과 `KRW` / `PERCENT` / `COUNT` / `DAYS` | number / enum |
+| metrics[].period | 지표 기준 시작·종료일. 시점 지표는 같은 날짜 | object |
+| metrics[].sourceIds | 값을 뒷받침하는 sources[].sourceId | array&lt;string&gt; |
+| sources | STORE, PLAN, EXTERNAL 근거 | array&lt;object&gt; |
+| sources[].sourceId / type / label | 응답 내 출처 ID, 유형, 표시 이름 | string / enum / string |
+| sources[].reference | 내부 원본의 resourceType·referenceId·version. EXTERNAL이면 null | object |
+| sources[].provider / dataset | 외부 제공 기관·자료명. EXTERNAL일 때 필수 | string |
+| sources[].region / period | 기준 지역·기간. EXTERNAL일 때 필수 | object |
+| sources[].updatedAt / retrievedAt | 원자료 갱신·조회 시각. EXTERNAL일 때 필수 | datetime |
+| sources[].freshness | `CURRENT` / `STALE` | enum |
+| sources[].navigation | `IN_APP` / `EXTERNAL` 원본 이동 kind·href·label | object |
+| basis | 사용한 Twin·Scenario 버전과 기준 시각 | object |
+| warnings | 일부 자료 없음·연결 해제·외부 장애 등 비치명 경고 | array&lt;object&gt; |
+| warnings[].code | `NO_DATA_AVAILABLE` / `DATA_SOURCE_DISCONNECTED` / `DATA_STALE` / `EXTERNAL_PROVIDER_UNAVAILABLE` | enum |
+| warnings[].message | 사용자에게 표시할 안전한 안내 | string |
+| warnings[].capabilityCode | 영향을 받은 공개 기능 코드. 전체 답변이면 null | string |
+| warnings[].retryable | 다시 시도할 수 있는지 | boolean |
+| limitations | 해석 한계 | array&lt;string&gt; |
+| followUpQuestions | 후속 질문 | array&lt;string&gt; |
+| notice | 폐기 시 안내 문구. 정상이면 null | string |
+| elapsedMs | 서버 처리 시간. 응답 예산 관측용 | number |
 
 ```json
 {
-  "conversationId": "conv_01",
-  "jobId": "job_ai_01",
-  "type": "AI_ANSWER",
-  "userMessageId": "msg_01",
-  "assistantMessageId": "msg_02",
-  "status": "QUEUED",
-  "createdAt": "2026-09-02T10:05:00+09:00"
+  "answer": "가장 적게 남는 달은 2027년 1월입니다.",
+  "answerStatus": "VERIFIED",
+  "metrics": [
+    {
+      "code": "MINIMUM_BALANCE",
+      "label": "최저 잔액",
+      "value": 1420000,
+      "unit": "KRW",
+      "period": { "from": "2027-01-01", "to": "2027-01-31" },
+      "sourceIds": ["src_01"]
+    }
+  ],
+  "sources": [
+    {
+      "sourceId": "src_01",
+      "type": "PLAN",
+      "label": "겨울 확장 계획 결과",
+      "reference": { "resourceType": "SIMULATION_RESULT", "referenceId": "res_01", "version": 5 },
+      "provider": null,
+      "dataset": null,
+      "region": null,
+      "period": { "from": "2026-10-01", "to": "2027-09-30" },
+      "updatedAt": "2026-09-02T10:00:00+09:00",
+      "retrievedAt": "2026-09-02T10:05:03+09:00",
+      "freshness": "CURRENT",
+      "navigation": { "kind": "IN_APP", "href": "/stores/str_01/scenarios/scn_01/results/res_01", "label": "계획 결과 보기" }
+    }
+  ],
+  "basis": { "twinVersion": 14, "scenarioVersion": 5, "asOf": "2026-09-02T10:00:00+09:00", "stale": false },
+  "warnings": [],
+  "limitations": ["향후 매출은 예측값입니다."],
+  "followUpQuestions": ["광고 실행 월을 바꿔볼까요?"],
+  "notice": null,
+  "elapsedMs": 8120
 }
 ```
 
-동일한 `Idempotency-Key`로 같은 요청을 다시 보내면 새 질문·placeholder·Job을 만들지 않고 같은 세 ID를 `200 OK`로 반환한다. Key는 같지만 질문 본문 또는 `expectedBasis`가 다르면 `409 IDEMPOTENCY_KEY_REUSED`로 거절한다.
+**교차검증 실패 (AI 답변 폐기)**
 
-### 3. 오류 계약
+```json
+{
+  "answer": null,
+  "answerStatus": "DISCARDED",
+  "metrics": [],
+  "sources": [],
+  "basis": { "twinVersion": 14, "scenarioVersion": 5, "asOf": "2026-09-02T10:00:00+09:00", "stale": false },
+  "warnings": [],
+  "limitations": [],
+  "followUpQuestions": [],
+  "notice": "답변이 계산 결과와 일치하지 않아 표시하지 않습니다. 계획 결과 화면에서 값을 확인해 주세요.",
+  "elapsedMs": 11430
+}
+```
+
+### 3. 응답 예산 — 60초 벽을 넘기지 않는다
+
+동기 처리이므로 Nginx `proxy_read_timeout 60s` 안에서 끝나야 한다. **서버가 Nginx보다 먼저 끊는다** — 그래야 사용자가 `504` 대신 원인과 재시도 안내를 받는다.
+
+| 단계 | 상한 |
+| --- | --- |
+| Tool 선택 (LLM 1차) | 8초 |
+| Tool 조회 (병렬) | 5초 |
+| 답변 생성 (LLM 2차, 자기검증 재생성 포함) | 25초 |
+| 교차검증 | 2초 |
+| **합계 예산** | **40초** |
+
+예산을 초과하면 `503 AI_UNAVAILABLE`에 `Retry-After`를 붙여 반환한다. 부분 결과를 억지로 만들지 않는다.
+
+### 4. 오류 계약
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
 | 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
-| 409 | IDEMPOTENCY_KEY_REUSED | 같은 Key를 다른 질문 본문 또는 expectedBasis에 재사용 |
-| 409 | VERSION_CONFLICT | expectedBasis가 대화에 고정된 기준 버전과 다름 |
-| 409 | AI_ANSWER_ALREADY_RUNNING | 같은 대화의 이전 답변 Job이 진행 중 |
-| 410 | AI_CONVERSATION_EXPIRED | 대화 보존 기간이 만료됨 |
+| 409 | VERSION_CONFLICT | expectedBasis가 서버가 확인한 기준 버전과 다름 |
+| 409 | TWIN_NOT_READY | 확정 Twin이 없어 질의 근거를 고정할 수 없음 |
 | 422 | QUESTION_OUT_OF_SCOPE | 지원하지 않는 상태 변경·금융 실행 요청 |
-| 422 | AI_CAPABILITY_UNAVAILABLE | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
+| 422 | AI_CAPABILITY_UNAVAILABLE | 질문에 필요한 데이터가 **전부** 없거나 연결·허용되지 않음 |
 | 429 | AI_RATE_LIMITED | AI 사용량 제한 |
-| 503 | AI_UNAVAILABLE | AI 또는 필수 조회 Tool이 일시적으로 응답하지 않음 |
+| 503 | AI_UNAVAILABLE | AI 또는 필수 조회 Tool 장애, 응답 예산 초과 |
 
-`429`와 재시도 가능한 `503`은 `Retry-After` 헤더를 반환한다. 외부 상권 Tool만 실패하고 내 가게·계획 근거로 답할 수 있으면 Job을 실패시키지 않고 ASSISTANT 메시지의 `warnings`와 `limitations`에 외부 자료 이용 불가를 기록한다.
+`429`와 `503`은 `Retry-After` 헤더를 반환한다.
 
-### 4. 프런트 처리
+**`422`와 `warnings`의 경계**: 필요한 근거가 **하나라도** 있으면 `200`으로 답하고 나머지를 `warnings`에 남긴다. 하나도 없을 때만 `422`다.
 
-- 202 Location으로 Job 상태를 조회하고 중복 전송을 막는다.
-- 상태 변경 질문은 관련 화면 링크로 안내한다.
-- ASSISTANT placeholder를 즉시 표시하고 AI-12의 `generation.status`와 JOB-01을 이용해 준비 중·실패·재시도 상태를 복원한다.
+### 5. 프런트 처리
 
-### 5. 백엔드·데이터 구현 메모
+- 요청 하나로 답변까지 받는다. 폴링·Job 조회가 없다.
+- **질문 전에 "대화는 이 화면을 벗어나면 사라집니다"를 안내한다** (FR-AI-021).
+- `새 대화`는 화면 상태 초기화이며 **서버를 호출하지 않는다**.
+- 멀티턴이 필요하면 최근 10턴·4,000자 이내로 `history`를 보낸다.
+- `answerStatus=DISCARDED`이면 `answer` 대신 `notice`를 표시하고 원본 근거 화면으로 안내한다.
+- `metrics`는 API가 준 값·단위만 렌더링하며 본문에서 숫자를 다시 파싱하지 않는다.
+- `basis.stale=true` 또는 `sources[].freshness=STALE`이면 오래된 데이터임을 표시한다.
+- 사업장·매장을 전환하면 화면 대화를 초기화한다.
 
-- 사용자 질문과 Tool 결과를 분리 저장한다.
-- 응답 숫자가 Tool 결과에 존재하지 않으면 답변을 폐기한다.
-- 질문·ASSISTANT placeholder·`AI_ANSWER` Job을 원자적으로 연결한다. Job 성공 시 placeholder 하나만 완성하고 `resultRef.type=AI_MESSAGE`, `resultRef.id=assistantMessageId`를 반환한다.
+### 6. 백엔드·데이터 구현 메모
+
+- **대화·메시지·Job 레코드를 만들지 않는다.** 서버 상태가 없다 (FR-AI-021, BR-044).
+- `history`는 프롬프트의 참고 구간에만 넣는다. Tool 선택·권한·기준 버전은 요청 컨텍스트로 고정한다.
+- 응답 숫자가 Tool 결과에 존재하지 않으면 답변 전체를 폐기한다. 부분 수정하지 않는다.
 - `allowExternalSources=false`이거나 해당 capability가 비가용이면 외부 Tool을 호출하지 않는다.
+- `navigation.href`는 Backend가 생성한 허용된 내부 경로 또는 외부 제공기관 URL만 반환하며 LLM이 임의 URL을 만들지 못하게 한다.
+- 로그에 질문·답변 본문을 남기지 않는다. `requestId`·Tool·기준 버전·소요·성공 여부만 남긴다 (NFR-034).
 
-### 6. 검증 항목
+### 7. 검증 항목
 
-- [ ] 같은 Idempotency-Key의 질문 Job이 하나만 생성된다.
-- [ ] 같은 Idempotency-Key 재요청이 같은 userMessageId·assistantMessageId·jobId를 반환한다.
-- [ ] 다른 사업장 데이터가 Tool 결과에 포함되지 않는다.
-- [ ] 외부 Tool만 실패하면 내 가게 답변과 외부 자료 이용 불가 경고를 함께 반환한다.
+- [ ]  요청 하나로 답변이 반환되고 서버에 대화·메시지 레코드가 생기지 않는다.
+- [ ]  같은 질문을 두 번 보내도 서버 상태가 증가하지 않는다.
+- [ ]  `history`를 조작해도 답변의 금액·날짜가 Tool 결과와 일치한다.
+- [ ]  `history`가 상한을 넘으면 오래된 턴이 잘리고 요청은 성공한다.
+- [ ]  다른 사업장 데이터가 Tool 결과에 포함되지 않는다.
+- [ ]  외부 Tool만 실패하면 내 가게 답변과 외부 자료 이용 불가 경고를 함께 반환한다.
+- [ ]  필요한 근거가 전부 없으면 `422 AI_CAPABILITY_UNAVAILABLE`이다.
+- [ ]  응답 예산 초과 시 `503 AI_UNAVAILABLE` + `Retry-After`이며 `504`가 아니다.
+- [ ]  숫자 불일치 시 `answerStatus=DISCARDED`이고 `answer`가 null이다.
+- [ ]  로그·응답에 원문 계좌번호와 내부 Tool 이름이 없다.
 
 
 ---
 
 ## [AI-12] AI 대화 상세·메시지 조회
 
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 고대영
+> 챗봇 대화 내역을 서버에 저장하지 않기로 결정했다 (FR-AI-021, BR-044). 대화 내역을 서버에 저장하지 않으므로 조회할 대상이 없다. 답변은 `AI-11` 응답으로 즉시 받는다.
+> 대체 API: `AI-11` · 종료 일정: v1.5 구현 착수 시점부터 신규 호출 금지. 행은 이력 추적을 위해 남긴다.
+
+
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | `REVIEW` |
+| 상태 | `DEPRECATED` |
 | 담당자 | 고대영 |
-| 담당 서비스 | AI Orchestrator |
+| 담당 서비스 | Simulation Service (AI Orchestrator 연동) |
 | 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | 인증 | Bearer Access Token |
 
@@ -2135,12 +2253,17 @@ Query: `page`, `size`, `sort=createdAt,asc`.
 ---
 
 ## [AI-13] AI 대화 목록 조회
+> [!WARNING]
+> 상태: `DEPRECATED` · 담당자: 고대영
+> 챗봇 대화 내역을 서버에 저장하지 않기로 결정했다 (FR-AI-021, BR-044). 서버에 보존되는 대화가 없다. 대화 목록·복원 기능을 제공하지 않는다.
+> 대체 API: `AI-11` · 종료 일정: v1.5 구현 착수 시점부터 신규 호출 금지. 행은 이력 추적을 위해 남긴다.
+
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | `REVIEW` |
+| 상태 | `DEPRECATED` |
 | 담당자 | 고대영 |
-| 담당 서비스 | AI Orchestrator |
+| 담당 서비스 | Simulation Service (AI Orchestrator 연동) |
 | 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 · BR-044 |
 | 인증 | Bearer Access Token |
 
@@ -2244,3 +2367,321 @@ Query: `page`, `size`, `sort=updatedAt,desc`.
 - [ ] 목록에서 대화를 다시 열면 같은 basis·메시지·Job 상태가 복원된다.
 - [ ] 새 대화를 생성해도 이전 대화와 메시지가 사라지지 않는다.
 - [ ] 목록 조회만으로 대화·메시지·Job 수가 증가하지 않는다.
+
+---
+
+## [AI-14] AI 질의 가능 범위 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 고대영 |
+| 담당 서비스 | Simulation Service (AI Orchestrator 연동) |
+| 요구사항 | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-020, FR-AI-021 · BR-044, BR-045 |
+| 인증 | Bearer Access Token |
+
+질문을 보내기 전에 **무엇을 물어볼 수 있는지**와 **어느 기준 시점인지**를 조회한다. 서버 상태를 만들지 않는 순수 조회다 — 대화를 생성하지 않는다 (FR-AI-021).
+
+> [!NOTE]
+> `AI-10`(대화 생성)을 대체한다. 화면이 추천 질문을 노출하려면 질문 *전에* 가용 범위를 알아야 하는데,
+> 대화를 저장하지 않으므로 `POST`로 무언가를 만들 이유가 없다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/ai/context`
+
+Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의 버전을 함께 받는다.
+
+요청 본문 없음.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| retention | 대화 보관 정책. 항상 `SESSION_ONLY` | enum |
+| retentionNotice | 화면이 질문 전에 표시할 안내 문구 | string |
+| scenario | 기준으로 삼은 계획 ID·이름. `scenarioId`를 주지 않았으면 null | object |
+| basis | Twin·Scenario 버전, 기준 시각, 최신 대비 오래됨 여부 | object |
+| basis.twinVersion / scenarioVersion | 확정 기준 버전 | number |
+| basis.asOf | 데이터 기준 시각 | datetime |
+| basis.stale | 최신 Twin 보다 오래됐는지 | boolean |
+| capabilities | 화면이 노출할 수 있는 질의 기능과 현재 가용 상태 | array&lt;object&gt; |
+| capabilities[].code | 공개 기능 코드. 내부 Tool 이름을 노출하지 않음 | string |
+| capabilities[].sourceType | `STORE` / `PLAN` / `EXTERNAL` | enum |
+| capabilities[].status | `AVAILABLE` / `DEGRADED` / `UNAVAILABLE` / `DISABLED_BY_USER` | enum |
+| capabilities[].reasonCode | 비가용 이유. 가용하면 null | string |
+| capabilities[].asOf | 데이터 기준 시각. 알 수 없으면 null | datetime |
+| suggestedQuestions | `AVAILABLE`인 기능만으로 만든 추천 질문 | array&lt;string&gt; |
+| externalSourcesAvailable | 외부 상권 자료를 요청에서 허용할 수 있는 상태인지 | boolean |
+
+`capabilities[].reasonCode`는 `EXTERNAL_SOURCE_CONSENT_REQUIRED`, `CAPABILITY_NOT_INTEGRATED`, `NO_DATA_AVAILABLE`, `DATA_SOURCE_DISCONNECTED`, `DATA_STALE`, `EXTERNAL_PROVIDER_UNAVAILABLE` 중 하나를 사용한다.
+
+외부 자료는 대화 단위 동의가 아니라 **요청 단위**이므로, 여기서는 `externalSourcesAvailable`로 "허용할 수 있는지"만 알려준다. 실제 허용은 `AI-11`의 `allowExternalSources`로 전달한다.
+
+```json
+{
+  "retention": "SESSION_ONLY",
+  "retentionNotice": "대화는 이 화면을 벗어나면 사라집니다.",
+  "scenario": { "scenarioId": "scn_01", "name": "겨울 확장 계획" },
+  "basis": {
+    "twinVersion": 14,
+    "scenarioVersion": 5,
+    "asOf": "2026-09-02T10:00:00+09:00",
+    "stale": false
+  },
+  "capabilities": [
+    {
+      "code": "STORE_FINANCIAL_READ",
+      "sourceType": "STORE",
+      "status": "AVAILABLE",
+      "reasonCode": null,
+      "asOf": "2026-09-02T10:00:00+09:00"
+    },
+    {
+      "code": "PLAN_RESULT_READ",
+      "sourceType": "PLAN",
+      "status": "AVAILABLE",
+      "reasonCode": null,
+      "asOf": "2026-09-02T10:00:00+09:00"
+    },
+    {
+      "code": "COMMERCIAL_AREA_READ",
+      "sourceType": "EXTERNAL",
+      "status": "UNAVAILABLE",
+      "reasonCode": "CAPABILITY_NOT_INTEGRATED",
+      "asOf": null
+    }
+  ],
+  "suggestedQuestions": [
+    "이 계획에서 가장 위험한 달은 언제야?",
+    "지난달 대비 재료비가 얼마나 늘었어?"
+  ],
+  "externalSourcesAvailable": false
+}
+```
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장·계획이 없거나 접근할 수 없음 |
+| 409 | TWIN_NOT_READY | 확정 Twin이 없어 기준 시점을 고정할 수 없음 |
+
+### 4. 프런트 처리
+
+- 챗봇 화면 진입 시 한 번 호출하고, `retentionNotice`를 **질문 입력 전에** 표시한다.
+- `capabilities[].status=AVAILABLE`인 범위만 `suggestedQuestions`로 노출한다. 배달·SNS·경쟁업체·행사 기능은 실제 Adapter가 `AVAILABLE`을 반환하기 전까지 표시하지 않는다.
+- `externalSourcesAvailable=false`이면 외부 자료 허용 토글을 비활성화한다.
+- `basis`를 `AI-11`의 `expectedBasis`로 그대로 전달한다.
+- `basis.stale=true`이면 오래된 기준임을 표시하고 최신 기준으로 다시 조회할 수 있게 한다.
+- 이 응답을 캐시해 두고 사업장·매장·계획이 바뀌면 다시 조회한다.
+
+### 5. 백엔드·데이터 구현 메모
+
+- **레코드를 만들지 않는다.** 조회 전용이며 반복 호출해도 서버 상태가 변하지 않는다.
+- capability 상태는 Tool Registry 등록 여부와 데이터 소스 연결 상태로 계산한다. 내부 Tool 이름은 응답하지 않는다.
+- `suggestedQuestions`는 `AVAILABLE`인 기능만으로 구성한다. 비가용 기능을 유도하는 질문을 만들지 않는다.
+- 기준 버전은 조회 시점의 확정 Twin·계획 버전이다. `AI-11`이 `expectedBasis`로 다시 확인한다.
+
+### 6. 검증 항목
+
+- [ ]  반복 조회해도 서버에 레코드가 생기지 않는다.
+- [ ]  `retention`이 항상 `SESSION_ONLY`이고 `retentionNotice`가 비어 있지 않다.
+- [ ]  비가용 기능이 `suggestedQuestions`에 노출되지 않는다.
+- [ ]  응답에 내부 Tool 이름이 없다.
+- [ ]  다른 사업장·매장의 `scenarioId`는 `404`로 처리한다.
+- [ ]  확정 Twin이 없으면 `409 TWIN_NOT_READY`다.
+
+---
+
+## [AI-15] 내 가게 진단 요약 리포트
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | `REVIEW` |
+| 담당자 | 고대영 |
+| 담당 서비스 | Financial Service (AI Orchestrator 연동) |
+| 요구사항 | FR-AI-022, FR-AI-010, FR-AI-013, FR-AI-014, FR-AI-019 · NFR-034 |
+| 인증 | Bearer Access Token |
+
+확정된 Financial Twin 수치를 근거로 이번 달 현금흐름 상황을 문장으로 요약한다. 프로토타입 `내 가게 진단`의 `[요약 리포트]` 탭이 소비한다.
+
+> [!IMPORTANT]
+> **숫자는 Twin, 문장만 AI다.** 요약의 모든 금액·비율·기간은 Twin 확정값과 교차검증하고,
+> 하나라도 다르면 요약 전체를 폐기하고 수치만 표시한다 (FR-AI-010, FR-AI-022).
+> AI 는 예측값을 만들지 않는다 — 향후 전망은 Baseline·Simulation 영역이다.
+
+### 1. Request
+
+`GET /api/v1/businesses/{businessId}/stores/{storeId}/diagnostics/summary`
+
+Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
+
+요청 본문 없음.
+
+### 2. Response — 200 OK
+
+#### Header
+
+| Header | 설명 |
+| --- | --- |
+| `X-Request-Id` | 요청 추적 ID |
+
+#### Body
+
+| 필드 | 설명 | 타입 |
+| --- | --- | --- |
+| month | 요약 대상 월 `YYYY-MM` | string |
+| summaryStatus | 교차검증 결과. `VERIFIED` / `DISCARDED` / `UNAVAILABLE` | enum |
+| headline | 한 줄 요약. 폐기되면 null | string |
+| body | 상황 설명 문단. 폐기되면 null | array&lt;string&gt; |
+| metrics | 요약이 인용한 Twin 확정 수치 | array&lt;object&gt; |
+| metrics[].code / label | 안정적인 지표 코드와 표시 이름 | string |
+| metrics[].value / unit | Twin 확정값과 `KRW` / `PERCENT` / `COUNT` / `DAYS` | number / enum |
+| metrics[].period | 지표 기준 시작·종료일 | object |
+| basis | 근거 기준 | object |
+| basis.twinVersion | 사용한 Twin 버전 | number |
+| basis.asOf | 데이터 기준 시각 | datetime |
+| basis.sourceSyncedAt | 원자료 마지막 동기화 시각 | datetime |
+| basis.stale | 최신 Twin 보다 오래됐는지 | boolean |
+| coverage | 요약이 다루지 못한 범위 | object |
+| coverage.unclassifiedTransactionCount | 미분류 거래 수 | number |
+| coverage.unmatchedSettlementCount | 미대사 정산 수 | number |
+| limitations | 해석 한계 | array&lt;string&gt; |
+| notice | 폐기·미제공 시 안내 문구. 정상이면 null | string |
+| verification.checkedFigures | 교차검증한 수치 개수 | number |
+| verification.mismatchCount | 불일치 개수 | number |
+
+```json
+{
+  "month": "2026-08",
+  "summaryStatus": "VERIFIED",
+  "headline": "8월은 순현금흐름이 1,240,000원 늘었지만 재료비 비중이 4.2%p 올랐습니다.",
+  "body": [
+    "매출은 32,400,000원으로 7월보다 6.1% 늘었습니다.",
+    "재료비 비중이 21.3%에서 25.5%로 올라 증가한 매출의 일부를 상쇄했습니다.",
+    "현재 사용 가능한 현금은 8,700,000원입니다."
+  ],
+  "metrics": [
+    {
+      "code": "NET_CASH_FLOW",
+      "label": "순현금흐름",
+      "value": 1240000,
+      "unit": "KRW",
+      "period": { "from": "2026-08-01", "to": "2026-08-31" }
+    },
+    {
+      "code": "MATERIAL_COST_RATIO",
+      "label": "재료비 비중",
+      "value": 25.5,
+      "unit": "PERCENT",
+      "period": { "from": "2026-08-01", "to": "2026-08-31" }
+    }
+  ],
+  "basis": {
+    "twinVersion": 18,
+    "asOf": "2026-09-01T09:00:00+09:00",
+    "sourceSyncedAt": "2026-09-01T08:55:00+09:00",
+    "stale": false
+  },
+  "coverage": {
+    "unclassifiedTransactionCount": 3,
+    "unmatchedSettlementCount": 0
+  },
+  "limitations": [
+    "미분류 거래 3건은 요약에 반영되지 않았습니다."
+  ],
+  "notice": null,
+  "verification": { "checkedFigures": 5, "mismatchCount": 0 }
+}
+```
+
+**교차검증 실패 (AI 요약 폐기, 수치만 제공)**
+
+```json
+{
+  "month": "2026-08",
+  "summaryStatus": "DISCARDED",
+  "headline": null,
+  "body": null,
+  "metrics": [
+    {
+      "code": "NET_CASH_FLOW",
+      "label": "순현금흐름",
+      "value": 1240000,
+      "unit": "KRW",
+      "period": { "from": "2026-08-01", "to": "2026-08-31" }
+    }
+  ],
+  "basis": {
+    "twinVersion": 18,
+    "asOf": "2026-09-01T09:00:00+09:00",
+    "sourceSyncedAt": "2026-09-01T08:55:00+09:00",
+    "stale": false
+  },
+  "coverage": { "unclassifiedTransactionCount": 3, "unmatchedSettlementCount": 0 },
+  "limitations": [],
+  "notice": "요약이 계산 결과와 일치하지 않아 표시하지 않습니다. 아래 수치를 확인해 주세요.",
+  "verification": { "checkedFigures": 5, "mismatchCount": 2 }
+}
+```
+
+### 3. 응답 예산
+
+동기 처리이므로 Nginx `proxy_read_timeout 60s` 안에서 끝나야 한다. 서버가 먼저 끊는다.
+
+| 단계 | 상한 |
+| --- | --- |
+| Twin 확정 수치 조회 | 3초 |
+| 요약 생성 (LLM) | 20초 |
+| 교차검증 | 2초 |
+| **합계 예산** | **25초** |
+
+`AI-11`(챗봇)보다 예산이 작다. Tool 선택 단계가 없고 조회 대상이 고정이기 때문이다.
+
+### 4. 오류 계약
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | `month` 형식 위반 또는 미래 월 |
+| 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
+| 404 | RESOURCE_NOT_FOUND | 사업장·매장이 없거나 접근할 수 없음 |
+| 409 | TWIN_NOT_READY | 확정 Twin 이 없어 요약할 근거가 없음 |
+| 429 | AI_RATE_LIMITED | AI 사용량 제한 |
+| 503 | AI_UNAVAILABLE | AI 장애 또는 응답 예산 초과 |
+
+`429`와 `503`은 `Retry-After` 헤더를 반환한다.
+
+**AI 장애는 화면을 막지 않는다** (FR-AI-013). `503` 대신 `200` + `summaryStatus=UNAVAILABLE` + `metrics`·`basis` 만 반환하는 것도 허용한다 — 어느 쪽을 쓸지는 `READY` 합의에서 확정한다.
+
+### 5. 프런트 처리
+
+- `내 가게 진단`의 `[요약 리포트]` 탭 진입 시 호출한다.
+- `summaryStatus=VERIFIED` 이면 `headline` + `body` 를 표시한다.
+- `DISCARDED` · `UNAVAILABLE` 이면 `notice` 와 `metrics` 만 표시하고 **탭·차트·다른 탭 이동은 그대로 동작**해야 한다 (FR-AI-013).
+- `metrics` 는 API 가 준 값·단위만 렌더링하며 본문에서 숫자를 다시 파싱하지 않는다.
+- `basis.stale=true` 이면 오래된 기준임을 표시한다.
+- `coverage` 값이 0 보다 크면 "미분류 거래가 남아 있습니다" 안내와 확인 화면 링크를 제공한다.
+
+### 6. 백엔드·데이터 구현 메모
+
+- 근거는 `financial` 스키마의 확정 Twin 값이다. Financial Service 가 소유하므로 직접 조회한다.
+- **AI 에는 집계·마스킹된 Safe Context 만 전달한다** (FR-AI-019, NFR-034). 원문 거래·계좌번호·거래 상대방 실명을 넣지 않는다.
+- 요약 문장의 금액·비율·기간을 추출해 `metrics` 와 대조한다. 하나라도 없거나 다르면 **요약 전체를 폐기**하고 부분 수정하지 않는다.
+- 예측값을 요약에 넣지 않는다. 향후 전망은 `TWIN-05`(기준 미래)·`SIM-*` 영역이다.
+- 같은 `month` + 같은 `twinVersion` 이면 요약이 바뀌지 않아야 한다. 캐시 여부는 구현 판단이며 계약에 노출하지 않는다.
+- 로그에 요약 본문과 프롬프트를 남기지 않는다. `requestId`·`twinVersion`·검증 결과·소요만 남긴다.
+
+### 7. 검증 항목
+
+- [ ]  확정 Twin 이 있으면 `200` 과 `summaryStatus=VERIFIED` 를 반환한다.
+- [ ]  요약의 모든 금액·비율이 `metrics` 값과 일치한다.
+- [ ]  숫자 불일치 시 `summaryStatus=DISCARDED` 이고 `headline`·`body` 가 null 이며 `metrics` 는 남는다.
+- [ ]  AI 장애 시에도 수치·차트·탭 이동이 동작한다 (FR-AI-013).
+- [ ]  확정 Twin 이 없으면 `409 TWIN_NOT_READY` 다.
+- [ ]  미래 월 요청은 `400` 이다.
+- [ ]  다른 사업장·매장은 `404` 다 (`403` 아님).
+- [ ]  응답·로그에 원문 계좌번호와 거래 상대방 실명이 없다.
+- [ ]  응답 예산 초과 시 `503` + `Retry-After` 이며 `504` 가 아니다.
+- [ ]  금액이 원 단위 정수이고 시각에 offset 이 있다.

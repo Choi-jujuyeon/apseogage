@@ -160,8 +160,8 @@ AI Service 에는 Kafka 라이브러리가 없다. 엔진·SearchPolicy·Butterf
 - AI는 잔액·이자·Cash Gap을 직접 계산하거나 Engine 결과를 수정하지 않는다.
 - AI 장애가 발생해도 직접 카드 편집과 Simulation 경로는 유지한다.
 - 외부 상권 데이터를 사용하는 답변은 제공 기관·기준 지역·기간·갱신 시점과 해석 한계를 표시한다.
-- `AI에게 물어보기`는 사업장별 이전 대화 목록과 보존 중인 대화 복원을 제공한다. `새 대화`는 새 Context를 만들 뿐 기존 대화를 삭제하지 않으며 서버 삭제 API는 MVP에서 제공하지 않는다.
-- 대화는 마지막 활동 후 MVP 기본 90일 동안 보존하되 배포 설정으로 조정할 수 있고 API는 `expiresAt`을 반환한다. 만료된 대화는 복원하지 않고 새 대화 시작을 안내하며, 이 보존 계약은 구현 전에 `REVIEW`에서 합의한다.
+- **`AI에게 물어보기`는 대화 내역을 서버에 저장하지 않는다** (2026-09-08 결정, FR-AI-021·BR-044). 대화는 화면 세션 동안만 유지되고 새로고침·이탈 시 사라진다. 화면이 질문 전에 그 사실을 안내한다.
+- `AI-11`(질문 전송)은 동기 응답이며 Job·폴링·대화 복원이 없다. 질의 가능 범위는 `AI-14`로 조회한다. `AI-10`·`AI-12`·`AI-13`은 `DEPRECATED`이고 ERD 의 AI 대화 테이블 4개를 제거했다.
 
 ## 신규 구현에서 제외한 API
 
@@ -191,7 +191,7 @@ v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
 2. `SCN-01·03`, `RES-04`: 히스토리와 요청형 재평가 계약
 3. `SIM-02`, `DASH-01`: 12개월 배열과 KPI 정의
 4. `AUTH-13·14`: 비밀번호 재설정
-5. `AI-10~13`: 내 가게·계획·외부 근거 기반 질의응답과 대화 목록·복원
+5. `AI-14` → `AI-11`: 내 가게·계획·외부 근거 기반 질의응답 (동기·무저장)
 6. `POS-05~08`: 서비스 코드 확인 → 사업장 Snapshot 확인 → 사용자 확정 → DataSource 생성 경계
 7. `DS-07 → DS-08 → DS-02`: 계좌 소유 확인 시작 → 인증값 검증 → DataSource 생성 경계
 8. `AI-08~09`: 조회 Tool과 횟수·범위를 제한한 Simulation·Optimization Job 접수 경계
@@ -205,7 +205,7 @@ v1.5 API는 23개 카테고리에 122건이 등록되어 있다.
 - `POS-05~08`: 연결 확인 세션, 사업장 Snapshot 버전, `NEW/RECONNECT`, `AWAITING_CONFIRMATION → COMPLETED/EXPIRED/CANCELLED` 상태, 동일 `adapterMode`·provider 사업장 제약, 사용자 확정과 DataSource 생성·기존 ID 재활성화의 원자성
 - `DS-07~08`: 계좌 소유 확인 ID, 만료·시도 횟수·사용 여부, 사업장·사용자·계좌 결합, DS-02 신규 연결·DS-04 재연결 시 일회 소비 제약
 - `SYNC-01`: `dataSourceId + providerTransactionId` 또는 결정적 fingerprint 기반 거래 중복 방지 Unique/Upsert 기준
-- `AI-10~13`: 사업장별 대화·메시지 저장 위치, 마지막 활동 시각, 배포 설정 가능한 기본 90일 보존과 `expiresAt` 만료 기준
+- `AI-11`·`AI-14`: 응답 예산 40초 안에서 LLM 2회 호출과 Tool 조회를 끝내는 것. 초과 시 서버가 Nginx(60s)보다 먼저 끊고 `503` + `Retry-After`를 반환한다
 
 검토용 DDL의 JSON과 Enum은 최종 구현 승인이 아니다. [ERD 수정 결과](reviews/ERD_REMEDIATION_2026-09-07.md)의 API 매핑·트랜잭션·Migration 과제를 적용 전에 검토한다.
 
