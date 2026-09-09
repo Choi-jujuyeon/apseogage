@@ -375,6 +375,38 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 - 전년도 실제와 계획을 같은 12개 월 위치에 나란히 비교하되 실제·예측 색과 라벨을 명확히 구분한다.
 - 개선안 선택 시 candidateResultId의 계산 근거를 보여주고 즉시 원본 계획을 덮어쓰지 않는다.
+- 화면 구성은 [FE 화면 계약](../../FRONTEND_PROTOTYPE_CONTRACT.md)의 SimReport 전체 순서를 따른다. FE-009/014/015가 같은 화면을 공유하며 일부 API 미연동을 이유로 구획을 제거하지 않는다. 원본 잔액 세 장면과 비교 그래프(순현금흐름)의 단위를 구분한다.
+
+#### 전체 리포트 표시 대응 — REVIEW
+
+| 원본 구획 | 데이터와 미제공 처리 |
+| --- | --- |
+| 판정·한 줄 설명 | 같은 Result의 판정/설명 근거. 값이 없으면 미제공 표시하고 프론트가 안전을 판정하지 않음 |
+| 잔액 세 장면 | dataBasis와 연결된 현재 관측 잔액·관측 시각, summary의 엔진 최저 잔액/시점/해상도, 마지막 scenarioMonthly.endingBalance. 현재 관측 잔액은 별도 관측 시점 표시가 필요하며 계산 당시 기초 현금과 혼동하지 않음 |
+| 유형 적합도 | operatingPolicy/goalEvaluation의 동일 정책 버전 결과. 미제공/미달/충족을 구분하고 임의 3항목 점수를 생성하지 않음 |
+| 월 선택 띠·숫자 표 | 결과 생성 당시 카드 Snapshot의 cardId·이름·실행 월/회차와 월별 배열 대응. 최신 편집 중인 카드나 대시보드 일정을 임의로 붙이지 않음. 미조회와 빈 실행 월은 구분 |
+| 원인·카드별 영향 | causeContributions의 원 단위 순현금 영향·합계·근거. 기여도 계산/비용 중복 방지는 엔진 소유. 미제공은 샘플값으로 대체하지 않음 |
+| 개선 방법 | improvementSuggestions와 candidateResultId. 계산된 후보 없음 / 아직 미계산 / 실패를 구분. 빈 배열만으로 최적·안전을 단정하지 않음 |
+| 하단 저장·재배치 | 원래 위치의 UI를 유지하고 실제 연결 전 비활성 이유 표시. RES-01/02와 최신 성공 결과·사용자 확인 계약 준수 |
+
+위 표는 읽기 응답의 표시 대응 검토안이다. FE 내부 report 객체를 그대로 API DTO로 승인하지 않는다. 신규 API/DB 테이블/실제 계산 로직은 추가하지 않는다.
+
+#### FE-009 비교 표시 보완안 — REVIEW
+
+2026-09-08 샘플 UI 구현 대조 기록이다. 실제 서버 구현·소비자 승인은 완료되지 않았으며 상태를 READY로 올리지 않는다. FR-RES-017/018 및 NFR-035가 요구하는 필드를 아래처럼 구체화한다. FE 내부 `ComparisonSnapshot` 이름을 그대로 API DTO로 확정하지 않는다.
+
+| 응답 위치 / 보완 필드 | 의미 및 검증 |
+| --- | --- |
+| `basis` 및 기본 예상의 결과 ID/기준 정보 | 현재 계획과 기본 예상이 동일 baseMonth·12개월·twinVersion·engineVersion 기준임을 응답 또는 승인된 어댑터에서 검증. 다른 저장 버전의 결과를 임의로 붙이지 않음 |
+| `summary.annualNetCashFlow`, `summary.averageMonthlyNetCashFlow`, `summary.negativeNetCashFlowMonthCount` | 연간 누적·월평균 순현금흐름·음수 월 수. 기존 ERD 필드와 대응하며 엔진 산출값으로 제공. 평균은 원 단위 정수와 서버 반올림 규칙을 확정 후 전달 |
+| 기본 예상의 같은 요약 지표 | 계획과 같은 기준에서 비교 가능한 누적/평균 지표. 구체적 summary 포장 구조는 서버 담당자와 REVIEW |
+| 월별·연간 `plan - baseline` 순현금흐름 차이 | `comparisonMetrics` 등 승인된 응답 위치로 엔진 계산값 제공. 전년도 실적 차이를 카드의 인과 효과로 오인하지 않음. 브라우저에서 재계산하지 않음 |
+| 월별 현금 `cashIn`, `cashOut`, `netCashFlow`, `endingBalance` | 이번 계획의 상세·그래프·표가 동일 scenarioMonthly에서 나옴. baselineMonthly 유입/유출은 비교 상세 확장 시 같은 정의로 제공하며 `revenue`/`operatingExpense`를 현금 유입/유출로 대신 쓰지 않음 |
+| `summary.minimumBalanceAt`, `summary.firstCashGapAt`, `goalEvaluation.riskResolution` | 월중 위험은 원래 일별 시점 보존. 월별 응답은 월 기준으로 표시하며 월중 안전을 단정하지 않음. 기존 minimumBalanceMonth는 월 요약용이지 일별 시점의 대체 필드가 아님 |
+| `historicalActualMonthly[].netCashFlow` | 정확히 1년 전 동일 월과 대응. 미관측 월도 12칸 유지하고 null/자료 품질 표시. 0원 실적과 미관측은 다름 |
+| `dataBasis`의 계산/데이터 기준 시각 | 조회 시각을 계산 기준 시각으로 가장하지 않음. 결과/Scenario/Twin/Engine 버전과 함께 표시 |
+
+금액은 원 단위 안전 정수(현재 JSON number 사용 범위)인지 확인한다. 범위를 넘는 BIGINT가 필요하면 문자열 전송 계약을 먼저 합의하고 Number로 강제 변환하지 않는다. 실제 연동은 Client → Nginx → Gateway의 기존 경로를 따르며 Simulation/DB 직접 접근은 하지 않는다. 현재 FE-009에는 HTTP 호출·백엔드 계산 구현이 없다.
 
 ### 5. 백엔드·데이터 구현 메모
 
