@@ -1,0 +1,114 @@
+package com.ssafy.apseogage.auth.auth.domain;
+
+import com.ssafy.apseogage.auth.common.api.PublicId;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.Objects;
+
+@Entity
+@Table(name = "auth_identity")
+public class AuthIdentity {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	@Column(name = "auth_identity_id", nullable = false)
+	private Long authIdentityId;
+
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "app_user_id", nullable = false)
+	private AppUser user;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "provider", nullable = false, length = 20)
+	private AuthProvider provider;
+
+	@Column(name = "provider_user_id", nullable = false, length = 255)
+	private String providerUserId;
+
+	@Column(name = "password_hash", length = 255)
+	private String passwordHash;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "link_status", nullable = false, length = 20)
+	private IdentityLinkStatus linkStatus;
+
+	@Column(name = "verified_at")
+	private Instant verifiedAt;
+
+	@Column(name = "linked_at")
+	private Instant linkedAt;
+
+	@Column(name = "created_at", nullable = false)
+	private Instant createdAt;
+
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
+
+	@Column(name = "public_id", nullable = false, unique = true, length = PublicId.MAX_LENGTH)
+	private String publicId;
+
+	@Column(name = "last_login_at")
+	private Instant lastLoginAt;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "linked_by", length = 20)
+	private IdentityLinkedBy linkedBy;
+
+	protected AuthIdentity() {
+		// JPA
+	}
+
+	public static AuthIdentity local(
+			AppUser user, String normalizedEmail, String passwordHash, Instant now) {
+		Objects.requireNonNull(user, "user");
+		Objects.requireNonNull(normalizedEmail, "normalizedEmail");
+		Objects.requireNonNull(passwordHash, "passwordHash");
+		Objects.requireNonNull(now, "now");
+
+		AuthIdentity identity = new AuthIdentity();
+		identity.user = user;
+		identity.provider = AuthProvider.LOCAL;
+		identity.providerUserId = normalizedEmail;
+		identity.passwordHash = passwordHash;
+		identity.linkStatus = IdentityLinkStatus.LINKED;
+		identity.linkedAt = now;
+		identity.createdAt = now;
+		identity.updatedAt = now;
+		identity.publicId = PublicId.generate(PublicId.Prefix.AUTH_IDENTITY).value();
+		identity.linkedBy = IdentityLinkedBy.SIGNUP;
+		return identity;
+	}
+
+	public void recordLogin(Instant now) {
+		lastLoginAt = Objects.requireNonNull(now, "now");
+		updatedAt = now;
+	}
+
+	public boolean isUsableLocalIdentity() {
+		return provider == AuthProvider.LOCAL
+				&& linkStatus == IdentityLinkStatus.LINKED
+				&& user.status() == UserStatus.ACTIVE;
+	}
+
+	public AppUser user() {
+		return user;
+	}
+
+	public String passwordHash() {
+		return passwordHash;
+	}
+
+	public String providerUserId() {
+		return providerUserId;
+	}
+}

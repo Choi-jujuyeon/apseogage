@@ -1,0 +1,132 @@
+package com.ssafy.apseogage.auth.auth.application;
+
+import com.ssafy.apseogage.auth.auth.domain.AppUser;
+import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
+import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
+import com.ssafy.apseogage.auth.auth.domain.EmailAddress;
+import com.ssafy.apseogage.auth.auth.domain.PasswordPolicy;
+import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
+import com.ssafy.apseogage.auth.common.error.BusinessException;
+import com.ssafy.apseogage.auth.common.error.ErrorCode;
+import com.ssafy.apseogage.auth.common.error.ErrorResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class LocalAuthService {
+
+	private final AppUserRepository userRepository;
+	private final AuthIdentityRepository identityRepository;
+	private final PasswordEncoder passwordEncoder;
+	private final JwtProvider jwtProvider;
+	private final Clock clock;
+	private final String dummyPasswordHash;
+
+	public LocalAuthService(
+			AppUserRepository userRepository,
+			AuthIdentityRepository identityRepository,
+			PasswordEncoder passwordEncoder,
+			JwtProvider jwtProvider,
+			Clock clock) {
+		this.userRepository = userRepository;
+		this.identityRepository = identityRepository;
+		this.passwordEncoder = passwordEncoder;
+		this.jwtProvider = jwtProvider;
+		this.clock = clock;
+		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
+		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
+	}
+
+	@Transactional(readOnly = true)
+	public EmailAvailability checkEmailAvailability(String email) {
+		String normalized = EmailAddress.normalizeOrNull(email);
+		if (normalized == null) {
+			return new EmailAvailability(email, false, EmailAvailability.UnavailableReason.INVALID_FORMAT);
+		}
+		boolean exists = identityRepository.existsByProviderAndProviderUserId(
+				AuthProvider.LOCAL, normalized);
+		return new EmailAvailability(
+				normalized,
+				!exists,
+				exists ? EmailAvailability.UnavailableReason.ALREADY_REGISTERED : null);
+	}
+
+	@Transactional
+	public LocalAuthentication signup(
+			String email, String password, String nickname, boolean termsAgreed) {
+		String normalizedEmail = EmailAddress.require(email);
+		PasswordPolicy.validate(password);
+		String normalizedNickname = requireNickname(nickname);
+		if (!termsAgreed) {
+			throw validation("termsAgreed", "이용약관에 동의해 주세요.");
+		}
+
+		if (identityRepository.existsByProviderAndProviderUserId(
+				AuthProvider.LOCAL, normalizedEmail)) {
+			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+		}
+
+		Instant now = clock.instant();
+		AppUser user = userRepository.save(AppUser.register(normalizedEmail, normalizedNickname, now));
+		String passwordHash = passwordEncoder.encode(password);
+		try {
+			identityRepository.saveAndFlush(
+					AuthIdentity.local(user, normalizedEmail, passwordHash, now));
+		} catch (DataIntegrityViolationException e) {
+			// 사전 조회 이후 동시에 같은 이메일로 가입한 요청은 DB UNIQUE가 최종 차단한다.
+			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+		}
+
+		return authenticated(user);
+	}
+
+	@Transactional
+	public LocalAuthentication login(String email, String password) {
+		String normalizedEmail = EmailAddress.normalizeOrNull(email);
+		AuthIdentity identity = normalizedEmail == null
+				? null
+				: identityRepository.findByProviderAndProviderUserId(
+						AuthProvider.LOCAL, normalizedEmail).orElse(null);
+
+		String hashToCheck = identity == null ? dummyPasswordHash : identity.passwordHash();
+		boolean passwordMatches = passwordEncoder.matches(password == null ? "" : password, hashToCheck);
+		if (identity == null || !passwordMatches || !identity.isUsableLocalIdentity()) {
+			throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+		}
+
+		identity.recordLogin(clock.instant());
+		return authenticated(identity.user());
+	}
+
+	private LocalAuthentication authenticated(AppUser user) {
+		return new LocalAuthentication(
+				jwtProvider.createAccessToken(user.publicId()),
+				user.publicId(),
+				user.email(),
+				user.displayName());
+	}
+
+	private static String requireNickname(String nickname) {
+		if (nickname == null) {
+			throw validation("nickname", "표시명을 입력해 주세요.");
+		}
+		String normalized = nickname.trim();
+		if (normalized.isEmpty() || normalized.length() > 20) {
+			throw validation("nickname", "표시명은 1~20자로 입력해 주세요.");
+		}
+		return normalized;
+	}
+
+	private static BusinessException validation(String field, String reason) {
+		return new BusinessException(
+				ErrorCode.VALIDATION_ERROR,
+				List.of(ErrorResponse.FieldError.of(field, reason)));
+	}
+}
