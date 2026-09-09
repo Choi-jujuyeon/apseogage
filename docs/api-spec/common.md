@@ -370,8 +370,6 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 422 | `FILE_COLUMN_MISSING` | 업로드 파일 필수 열 누락 |
 | 422 | `PREVIEW_RESULT_NOT_SAVABLE` | 미리보기 결과로 저장 시도 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
-| 409 | `AI_ANSWER_ALREADY_RUNNING` | 같은 AI 대화의 이전 답변 Job이 진행 중 |
-| 410 | `AI_CONVERSATION_EXPIRED` | AI 대화의 설정된 보존 기간이 만료됨 |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |
 | 422 | `INVALID_EXECUTION_MONTHS` | 실행 월 누락·중복·허용 월 위반 |
@@ -425,7 +423,6 @@ GET  .../simulation-results/{id}  → 200 결과
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true`로 재실행 안내 |
 | 실패 재시도 | `retryable: true`인 Job만 `/retry` 호출 가능. 중복 거래를 만들지 않음 |
 | Job 레코드 생성 전 조회 | 권한이 확인된 영속 접수 기록이 있을 때만 QUEUED를 반환한다. 임의/타 사업장 ID는 404 (FR-JOB-004, NFR-007) |
-| AI 답변 연결 | `type: AI_ANSWER` 성공 결과는 `resultRef: { type: "AI_MESSAGE", id: assistantMessageId }`. 재시도해도 질문·ASSISTANT placeholder를 중복 생성하지 않음 |
 
 > 편집기 미리보기(CARD-06·08)와 저장 전 영향 요약(CARD-09)은 동기 처리합니다. 계산 미리보기는 `resultKind: "PREVIEW"`이며 저장·비교·알림 판정에는 쓰지 않습니다. CARD-09의 AI 설명은 확정 계산 결과가 아닙니다.
 >
@@ -441,8 +438,8 @@ GET  .../simulation-results/{id}  → 200 결과
 | 현금흐름 상태 | `OBSERVED`(실제) \| `EXPECTED`(정산 예정) \| `PLANNED`(사용자 예정) \| `SCENARIO`(가정) |
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
-| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_ANSWER` \| `AI_CFO` |
-| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_MESSAGE` \| `AI_CFO` |
+| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` |
+| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_CFO` |
 | AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
 | AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
 | AI Capability 비가용 사유 | `EXTERNAL_SOURCE_CONSENT_REQUIRED` \| `CAPABILITY_NOT_INTEGRATED` \| `NO_DATA_AVAILABLE` \| `DATA_SOURCE_DISCONNECTED` \| `DATA_STALE` \| `EXTERNAL_PROVIDER_UNAVAILABLE` |

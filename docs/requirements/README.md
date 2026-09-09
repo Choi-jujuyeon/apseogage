@@ -40,13 +40,13 @@
 | [FR-JOB.md](FR-JOB.md) | 비동기 작업 | 9 |
 | [FR-SIM.md](FR-SIM.md) | Simulation Engine | 22 |
 | [FR-OPT.md](FR-OPT.md) | Optimization·제약 검증 | 12 |
-| [FR-AI.md](FR-AI.md) | AI Orchestrator·AI CFO | 18 |
+| [FR-AI.md](FR-AI.md) | AI Orchestrator·AI CFO | 19 |
 | [FR-RES.md](FR-RES.md) | 결과·비교·시나리오 생명주기 | 21 |
 | [FR-ALERT.md](FR-ALERT.md) | 지속 추적·알림 | 11 |
 | [FR-BT.md](FR-BT.md) | 계산 검증·백테스트 | 8 |
 | [NFR.md](NFR.md) | 비기능 요구사항 | 35 |
 | [BR.md](BR.md) | 업무 규칙 | 48 |
-| **합계** | FR·NFR·BR | **291** |
+| **합계** | FR·NFR·BR | **292** |
 
 ## 우선순위
 
