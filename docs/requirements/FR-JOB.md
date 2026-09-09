@@ -14,7 +14,7 @@ FR-JOB-003·006의 내부 접수·scope·503 및 FR-JOB-005·008의 상세 응�
 아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
 
 <details>
-<summary>관련 구현 업무 5건 보기</summary>
+<summary>관련 구현 업무 6건 보기</summary>
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ FR-JOB-003·006의 내부 접수·scope·503 및 FR-JOB-005·008의 상세 응�
 | [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | 박재명 | High | FR-JOB-001, FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-005, FR-JOB-006, FR-JOB-007, FR-JOB-008, FR-JOB-009 |
 | [INF-004](../요구사항%20정의서.md#work-inf-004) | 장기 Simulation·Optimization·재평가 비동기 Job 구성 | 최태선 | High | FR-JOB-001, FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-005, FR-JOB-006, FR-JOB-007, FR-JOB-008 |
 | [INF-009](../요구사항%20정의서.md#work-inf-009) | Kafka Producer·Consumer·비동기 실행 구조 구성 | 최태선 | High | FR-JOB-001, FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-005, FR-JOB-006, FR-JOB-007, FR-JOB-008 |
+| [QA-009](../요구사항%20정의서.md#work-qa-009) | 9→3 백테스트 실행 및 예측 오차 지표 검증 | 최태선 | High | FR-JOB-003, FR-JOB-004, FR-JOB-006, FR-JOB-007 |
 
 </details>
 <!-- GENERATED_RELATED_WORK_ITEMS_END -->
