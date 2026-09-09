@@ -80,6 +80,19 @@ management:
     health:
       show-details: when-authorized
 
+# 주의 — 다른 작업 브랜치도 이 루트 아래에 형제 키를 추가한다
+# (예: S15P21A308-230 의 external-token-cache).
+# 병합할 때 두 번째 `apseogage:` 를 새로 만들지 말고 아래 `auth:` 안으로 합친다.
+# Git 은 삽입 위치가 달라 충돌 없이 병합하지만, top-level 키가 중복되면
+# Spring Boot 가 기동 시 거부한다 (OriginTrackedYamlLoader 는 중복 키를 허용하지 않는다).
+apseogage:
+  auth:
+    jwt:
+      # 운영·로컬의 실제 키는 환경변수에서만 받는다. 저장소에는 키를 넣지 않는다.
+      private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}
+      public-key-base64: ${JWT_PUBLIC_KEY_BASE64:}
+      access-ttl: ${JWT_ACCESS_TTL_SECONDS:1800}s
+
 # API 문서 — 기본은 켜두고 운영 프로파일에서 끈다
 springdoc:
   api-docs:
