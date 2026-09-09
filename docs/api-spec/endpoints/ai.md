@@ -1948,7 +1948,9 @@ GET .../simulation-results/{simulationResultId}
 | 교차검증 | 2초 |
 | **합계 예산** | **40초** |
 
-예산을 초과하면 `503 AI_UNAVAILABLE`에 `Retry-After`를 붙여 반환한다. 부분 결과를 억지로 만들지 않는다.
+**전체** 예산을 초과하면 `503 AI_UNAVAILABLE`에 `Retry-After`를 붙여 반환한다. 부분 결과를 억지로 만들지 않는다.
+
+다만 LLM 단계만 실패·초과하고 예산이 남아 있으면 `200` + `answerStatus=UNAVAILABLE`로 **조회한 수치는 돌려준다** (`OQ-016`). 수치는 이미 손에 있으므로 버릴 이유가 없다.
 
 ### 4. 오류 계약
 
@@ -1962,9 +1964,22 @@ GET .../simulation-results/{simulationResultId}
 | 422 | QUESTION_OUT_OF_SCOPE | 지원하지 않는 상태 변경·금융 실행 요청 |
 | 422 | AI_CAPABILITY_UNAVAILABLE | 질문에 필요한 데이터가 **전부** 없거나 연결·허용되지 않음 |
 | 429 | AI_RATE_LIMITED | AI 사용량 제한 |
-| 503 | AI_UNAVAILABLE | AI 또는 필수 조회 Tool 장애, 응답 예산 초과 |
+| 503 | AI_UNAVAILABLE | **응답 예산(40초) 초과.** AI 장애는 여기 해당하지 않는다 — 아래 참조 |
 
 `429`와 `503`은 `Retry-After` 헤더를 반환한다.
+
+> [!IMPORTANT]
+> **AI 장애는 `200` + `answerStatus=UNAVAILABLE` 이다** (2026-09-09 결정, `OQ-016` `RESOLVED`).
+>
+> `AI-15`와 같은 판정을 쓴다. **두 API 가 다르게 동작하면 프런트가 분기를 두 벌 만들어야 한다.**
+
+| 상황 | 응답 |
+| --- | --- |
+| LLM 실패·타임아웃을 예산 안에서 감지 | `200` + `answerStatus=UNAVAILABLE` + 조회한 `metrics`·`sources` |
+| 조회 Tool 일부 장애 | `200` + `answerStatus=UNAVAILABLE` 또는 `VERIFIED` + `warnings`. **나머지 근거로 답할 수 있으면 답한다** (FR-AI-020) |
+| **전체 응답 예산 초과** | `503` + `Retry-After` |
+
+`AI_RATE_LIMITED`(429)는 공통 `RATE_LIMITED`와 다르게 다룬다 — **AI 영역만 막고 수치·차트 조회는 계속된다** (FR-AI-013).
 
 **`422`와 `warnings`의 경계**: 필요한 근거가 **하나라도** 있으면 `200`으로 답하고 나머지를 `warnings`에 남긴다. 하나도 없을 때만 `422`다.
 
@@ -1997,7 +2012,9 @@ GET .../simulation-results/{simulationResultId}
 - [ ]  다른 사업장 데이터가 Tool 결과에 포함되지 않는다.
 - [ ]  외부 Tool만 실패하면 내 가게 답변과 외부 자료 이용 불가 경고를 함께 반환한다.
 - [ ]  필요한 근거가 전부 없으면 `422 AI_CAPABILITY_UNAVAILABLE`이다.
-- [ ]  응답 예산 초과 시 `503 AI_UNAVAILABLE` + `Retry-After`이며 `504`가 아니다.
+- [ ]  **AI 장애 시 `200` + `answerStatus=UNAVAILABLE`이며 `503`이 아니다** (OQ-016).
+- [ ]  `UNAVAILABLE` 응답에도 조회에 성공한 `metrics`·`sources`가 담겨 있다.
+- [ ]  전체 응답 예산 초과 시에만 `503 AI_UNAVAILABLE` + `Retry-After`이며 `504`가 아니다.
 - [ ]  숫자 불일치 시 `answerStatus=DISCARDED`이고 `answer`가 null이다.
 - [ ]  로그·응답에 원문 계좌번호와 내부 Tool 이름이 없다.
 
@@ -2649,11 +2666,24 @@ Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장이 없거나 접근할 수 없음 |
 | 409 | TWIN_NOT_READY | 확정 Twin 이 없어 요약할 근거가 없음 |
 | 429 | AI_RATE_LIMITED | AI 사용량 제한 |
-| 503 | AI_UNAVAILABLE | AI 장애 또는 응답 예산 초과 |
+| 503 | AI_UNAVAILABLE | **응답 예산(25초) 초과.** AI 장애는 여기 해당하지 않는다 — 아래 참조 |
 
 `429`와 `503`은 `Retry-After` 헤더를 반환한다.
 
-**AI 장애는 화면을 막지 않는다** (FR-AI-013). `503` 대신 `200` + `summaryStatus=UNAVAILABLE` + `metrics`·`basis` 만 반환하는 것도 허용한다 — 어느 쪽을 쓸지는 `READY` 합의에서 확정한다.
+> [!IMPORTANT]
+> **AI 장애는 `200` + `summaryStatus=UNAVAILABLE` 이다** (2026-09-09 결정, `OQ-016` `RESOLVED`).
+>
+> 이전 판(`503` 도 허용)에서 확정으로 바뀌었다.
+
+| 상황 | 응답 | 이유 |
+| --- | --- | --- |
+| LLM 실패·타임아웃을 **예산 안에서 감지** | `200` + `summaryStatus=UNAVAILABLE` + `metrics`·`basis` | **수치는 이미 조회를 마쳤다.** 화면을 막을 이유가 없다 (FR-AI-013) |
+| 확정 Twin 조회 실패 | `409` `TWIN_NOT_READY` | 돌려줄 근거 자체가 없다 |
+| **전체 응답 예산 초과** | `503` + `Retry-After` | 상태를 알 수 없다. 클라이언트가 재시도해야 한다 |
+
+`503`은 **서버가 예산 안에 응답 자체를 만들 수 없을 때만**이다. 정책 선택이 아니라 전송 층의 현실이다.
+
+따라서 프런트는 **AI 장애를 오류 처리로 다루지 않는다** — `summaryStatus` 세 값 (`VERIFIED` / `DISCARDED` / `UNAVAILABLE`)을 모두 정상 응답 분기로 그린다.
 
 ### 5. 프런트 처리
 
@@ -2683,5 +2713,7 @@ Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
 - [ ]  미래 월 요청은 `400` 이다.
 - [ ]  다른 사업장·매장은 `404` 다 (`403` 아님).
 - [ ]  응답·로그에 원문 계좌번호와 거래 상대방 실명이 없다.
-- [ ]  응답 예산 초과 시 `503` + `Retry-After` 이며 `504` 가 아니다.
+- [ ]  **AI 장애 시 `200` + `summaryStatus=UNAVAILABLE` 이며 `503` 이 아니다** (OQ-016).
+- [ ]  `UNAVAILABLE` 응답에도 `metrics` 와 `basis` 가 담겨 있다.
+- [ ]  전체 응답 예산 초과 시에만 `503` + `Retry-After` 이며 `504` 가 아니다.
 - [ ]  금액이 원 단위 정수이고 시각에 offset 이 있다.

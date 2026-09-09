@@ -27,12 +27,21 @@ docs/api-spec/
 ├── TEAM_AGENT_SETUP.md        # 팀원에게 공유할 에이전트 설정 안내
 ├── templates/
 │   └── endpoint.md            # API 상세 명세 작성 템플릿
-└── endpoints/
-    ├── README.md              # 23개 카테고리 목차
-    ├── auth.md
-    ├── biz.md
-    └── ...
+├── endpoints/                 # 사용자용 API (124건)
+│   ├── README.md              # 23개 카테고리 목차
+│   ├── auth.md
+│   ├── biz.md
+│   └── ...
+└── internal/                  # 서비스 간 계약 (Internal REST)
+    ├── README.md              # 네 개 경계와 ID 체계
+    ├── auth.md                # Gateway → Auth (골격)
+    ├── financial.md           # Simulation → Financial
+    ├── notification.md        # Gateway → Notification (골격)
+    └── ai.md                  # 소유 서비스 → AI Service
 ```
+
+`endpoints/`는 클라이언트가 소비하는 계약이고 `internal/`은 서비스끼리만 부른다.
+**인증 방식과 개수 체계가 달라** 나눠 둔다 — 자세한 이유는 [internal/README.md](internal/README.md).
 
 ## 상태 값
 
