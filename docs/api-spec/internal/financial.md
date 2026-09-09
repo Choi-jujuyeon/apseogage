@@ -10,6 +10,7 @@
 |---|---|---|---|
 | [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | `REVIEW` |
+| [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
 
 ---
 
@@ -219,3 +220,89 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 - [ ] 매출 0인 달의 `materialCostRatio`가 `null`이다
 - [ ] `coverage`가 0이어도 반환된다
 - [ ] 응답·로그에 계좌번호와 거래 상대방 실명이 없다
+
+---
+
+## [FIN-I03] 내 가게 진단 요약
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-414`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `AI-15` 를 여기로 라우팅한다 |
+| 타임아웃 | 25초 (`AI-15` 응답 예산) |
+| 근거 | `AI-15`, `FR-AI-022`, `FR-AI-010`, `FR-AI-013`, `FR-AI-014` |
+
+> [!IMPORTANT]
+> **저장소 최초의 도메인 서비스 엔드포인트다.** 여기서 정한 구조가 나머지 4개 서비스의 기준이 된다 — 새 내부 엔드포인트를 만들기 전에 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest) 과 Spec `2026-09-09-diagnostics-summary-controller.md` 를 읽는다.
+
+### 1. Request
+
+```
+GET /internal/stores/{storeId}/diagnostics/summary?month={YYYY-MM}
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `month` | | `YYYY-MM`. 없으면 현재 월 (KST) |
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
+
+> [!IMPORTANT]
+> **`businessId` 를 경로에 받지 않는다.** 공개 경로(`AI-15`)에는 있지만 여기서는 **헤더가 정본**이다 (`OQ-013`). 경로에도 두면 출처가 둘이 되고 어긋날 때 무엇을 믿을지가 또 하나의 규약이 된다.
+>
+> `storeId` 는 REST 자원 식별자 역할만 하고 권한 판정에는 쓰지 않는다. 헤더와 다르면 **`404`** 다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `AI-15`) | `GET /api/v1/businesses/{businessId}/stores/{storeId}/diagnostics/summary` |
+| Financial (내부, `FIN-I03`) | `GET /internal/stores/{storeId}/diagnostics/summary` |
+
+**Gateway 라우팅은 아직 없다.** 일반 라우팅 계층이 만들어지면 연결된다.
+
+### 3. Response — 200 OK
+
+`AI-15` 의 응답 본문과 **같다.** Gateway 는 변환하지 않고 그대로 전달한다.
+
+`month` · `summaryStatus` · `headline` · `body` · `metrics[]` · `basis` · `coverage` · `limitations` · `notice` · `verification`
+
+`AI-15` §2 를 정본으로 본다. 다만 `verification` 에서 **`mismatchedCodes` 는 응답에 담지 않는다** — 개수만 알린다. 코드를 노출하면 AI 가 무엇을 틀렸는지가 사용자 화면에 드러난다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | `month` 형식 오류 또는 미래 월 |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치, 또는 `X-Store-Id` 없음 |
+| `409` | `TWIN_NOT_READY` | 확정 Twin 이 없다 |
+
+> [!IMPORTANT]
+> **AI 장애는 `200` + `summaryStatus=UNAVAILABLE` 이다** (`OQ-016`). `503` 이 아니다.
+> `metrics` 와 `basis` 는 어떤 상태에서도 담긴다 (`FR-AI-013`).
+
+형식 오류가 `400` 이 아니라 `401` 인 이유: 이 헤더는 클라이언트 입력이 아니라 **Gateway 가 붙이는 인증 결과**다. 형식이 틀렸다면 호출자가 규약을 지키지 않은 것이고 그건 인증 실패다.
+
+### 5. 기준 버전을 서버가 고정한다
+
+`AI-11`(챗봇)은 클라이언트가 Twin 버전을 고정하지만 **`AI-15` 는 서버가 최신 확정본으로 정한다.** "이번 달 상황"을 묻는 화면이라 최신본이 곧 답이다.
+
+Tool 을 호출하기 전에 `version_no` 를 한 번 읽어 고정하므로, 조회 도중 새 버전이 확정돼도 응답의 숫자와 `basis.twinVersion` 이 어긋나지 않는다 (`FR-AI-014`).
+
+### 6. 검증 항목
+
+- [x] 필수 헤더가 없으면 `401` 이다 (fail-closed)
+- [x] 숫자가 아닌·0·음수 헤더도 `401` 이다
+- [x] `X-Internal-Caller` 가 없으면 `401` 이다 — 감사 로그가 쓸모없어진다
+- [x] 경로와 `X-Store-Id` 가 다르면 `404` 다 (`403` 아님)
+- [x] 확정 Twin 이 없으면 `409` 다. 0원 요약을 만들지 않는다
+- [x] `month` 형식 오류는 `400` 이다 (`500` 아님)
+- [x] AI 미연동·장애 시 `200` + `UNAVAILABLE` + `metrics`·`basis`
+- [x] 기준 버전을 서버가 고정해 넘긴다
+- [x] 금액이 원 단위 정수고 시각에 `+09:00` offset 이 있다
+- [x] `coverage` 가 0이어도 반환된다
+- [x] 어긋난 지표 코드를 응답에 노출하지 않는다
+- [x] `springdoc` 이 이 경로를 공개 명세에 담지 않는다 (`contract` 잡 무차이 확인)

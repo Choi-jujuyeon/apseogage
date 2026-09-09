@@ -40,8 +40,17 @@ public class TwinReadTool implements ReadOnlyTool {
 	 * DB 계정 권한은 스키마 단위라 사업장을 구분하지 못한다 — 격리는 이 조건이 한다
 	 * (FR-AI-016, NFR-007).
 	 *
-	 * <p>월별로 버전을 되감지 않는다. 최신 확정 버전 하나를 쓰고 그 안에서 월을 자른다
+	 * <p>월별로 버전을 되감지 않는다. 고정된 버전 하나를 쓰고 그 안에서 월을 자른다
 	 * (Spec 의 API 영향 — {@code month} 와 Twin 버전 관계).
+	 *
+	 * <p><b>{@code context.basis()} 가 고정한 버전만 읽는다</b> (FR-AI-014).
+	 * 이전에는 {@code ORDER BY version_no DESC LIMIT 1} 로 항상 최신을 읽었는데,
+	 * 그러면 요청이 v18 을 고정했는데 조회 도중 v19 가 확정되면 v19 를 읽는다 —
+	 * 응답의 숫자와 {@code basis.twinVersion} 이 어긋난다. 재현성이 깨지는 지점이었다.
+	 *
+	 * <p>버전을 정하는 주체는 경로에 따라 다르다. {@code AI-11}(챗봇)은 클라이언트가,
+	 * {@code AI-15}(진단 요약)는 {@code TwinVersionResolver} 가 최신 확정본으로 정한다.
+	 * 어느 쪽이든 <b>Tool 은 정해진 버전만 읽는다.</b>
 	 */
 	private static final String VERSION_SQL = """
 			SELECT v.twin_version_id                 AS twin_version_id,
@@ -58,8 +67,7 @@ public class TwinReadTool implements ReadOnlyTool {
 			    ON v.financial_twin_id = t.financial_twin_id
 			 WHERE t.business_id = :businessId
 			   AND t.store_id    = :storeId
-			 ORDER BY v.version_no DESC
-			 LIMIT 1
+			   AND v.version_no  = :versionNo
 			""";
 
 	/**
@@ -112,6 +120,8 @@ public class TwinReadTool implements ReadOnlyTool {
 		Optional<VersionRow> found = jdbcClient.sql(VERSION_SQL)
 				.param("businessId", context.businessId())
 				.param("storeId", context.storeId())
+				// 고정한 기준 버전만 읽는다 (FR-AI-014). 최신을 다시 고르지 않는다.
+				.param("versionNo", context.basis().twinVersion())
 				.query((rs, rowNum) -> new VersionRow(
 						rs.getLong("twin_version_id"),
 						rs.getLong("version_no"),
