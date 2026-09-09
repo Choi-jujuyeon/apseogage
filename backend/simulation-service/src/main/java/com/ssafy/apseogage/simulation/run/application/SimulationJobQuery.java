@@ -3,6 +3,7 @@ package com.ssafy.apseogage.simulation.run.application;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
@@ -34,18 +35,30 @@ public class SimulationJobQuery {
 	static final int ACTIVE_LIMIT = 50;
 
 	private final SimulationJobRepository repository;
+	private final SimulationResultRepository results;
 
-	public SimulationJobQuery(SimulationJobRepository repository) {
+	public SimulationJobQuery(SimulationJobRepository repository, SimulationResultRepository results) {
 		this.repository = repository;
+		this.results = results;
 	}
 
 	/** JOB-01. empty 는 미등록이거나 타 사업장이며 호출자가 404 로 바꾼다. */
 	@Transactional(readOnly = true)
 	public Optional<JobDetail> findFor(long businessId, String publicId) {
 		return repository.findByPublicIdAndBusinessId(publicId, businessId)
-				.map(SimulationJobQuery::toDetail);
+				.map(this::toDetailWithResult);
 	}
 
+	/** SUCCEEDED 면 결과 위치를 붙인다. 성공이 아닌데 결과가 있을 수는 없다 — 같은 트랜잭션으로 확정된다. */
+	private JobDetail toDetailWithResult(SimulationJob job) {
+		JobDetail detail = toDetail(job);
+		if (job.getStatus() != JobStatus.SUCCEEDED) {
+			return detail;
+		}
+		return results.findByJobId(job.getSimulationJobId())
+				.map(r -> detail.withResultRef(new ResultRef("SIMULATION_RESULT", r.getPublicId())))
+				.orElse(detail);
+	}
 
 	/**
 	 * JOB-02 — 진행 중({@code QUEUED}·{@code RUNNING}) Job 목록.
@@ -65,7 +78,7 @@ public class SimulationJobQuery {
 				: null;
 		JobProgress progress = job.getStatus() == JobStatus.QUEUED
 				? null
-				: new JobProgress(job.getCurrentStage(), job.getProcessedCount(),
+				: new JobProgress(job.getCurrentStage(), job.getUnit(), job.getProcessedCount(),
 						job.getTotalCount(), job.getUpdatedAt());
 		return new JobDetail(
 				job.getPublicId(),
@@ -75,6 +88,7 @@ public class SimulationJobQuery {
 				job.getTwinVersionId(),
 				progress,
 				error,
+				null,
 				job.getRetryOfJobId(),
 				job.getCancelRequestedAt(),
 				job.getCancelledAt(),
@@ -106,6 +120,9 @@ public class SimulationJobQuery {
 			@Schema(description = "실패 원인. FAILED 가 아니면 null")
 			JobError error,
 
+			@Schema(description = "성공 결과의 위치. SUCCEEDED 가 아니면 null")
+			ResultRef resultRef,
+
 			@Schema(description = "사용자 재시도(JOB-03)로 만들어진 Job 이면 원본 jobId. "
 					+ "시스템 복구는 같은 Job 을 유지하므로 여기 남지 않는다")
 			String retryOfJobId,
@@ -125,6 +142,10 @@ public class SimulationJobQuery {
 			@Schema(description = "성공·실패로 확정된 시각")
 			Instant completedAt) {
 
+		JobDetail withResultRef(ResultRef ref) {
+			return new JobDetail(jobId, type, status, scenarioVersion, twinVersion, progress, error,
+					ref, retryOfJobId, cancelRequestedAt, cancelledAt, requestedAt, startedAt, completedAt);
+		}
 	}
 
 	/**
@@ -138,6 +159,10 @@ public class SimulationJobQuery {
 					example = "CALCULATING")
 			String stage,
 
+			@Schema(description = "처리 건수의 단위. PERIOD(계산 기간 구간) / CANDIDATE(탐색 후보) / RESULT(저장 0→1). "
+					+ "건수 개념이 없는 단계는 null — 이 값이 없으면 processedCount 를 해석하지 않는다",
+					example = "PERIOD")
+			String unit,
 
 			@Schema(description = "현재 단계의 실제 처리 건수. 단계가 바뀌면 기준도 바뀐다", example = "18")
 			int processedCount,
@@ -163,5 +188,15 @@ public class SimulationJobQuery {
 			boolean retryable) {
 	}
 
+	/** 성공 결과의 위치 (계약 §INF-004 결과). SIMULATION·REEVALUATION 은 SIMULATION_RESULT 다. */
+	@Schema(description = "성공 결과의 위치")
+	public record ResultRef(
+			@Schema(description = "결과 유형. SIMULATION·REEVALUATION 은 SIMULATION_RESULT 다",
+					example = "SIMULATION_RESULT")
+			String type,
+
+			@Schema(description = "결과 식별자. SIM-02 결과 조회에 쓴다", example = "res_01JP1M7XKPZ9WY2RTBCDEF")
+			String id) {
+	}
 
 }

@@ -1,7 +1,9 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.run.domain.JobFailure;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
 import org.slf4j.Logger;
@@ -38,15 +40,29 @@ public class SimulationJobLeaseRecovery {
 	private final SimulationJobIntake intake;
 	private final TransactionTemplate transaction;
 	private final Clock clock;
+	private final MeterRegistry meters;
+	private final int maxAttempts;
 
 	public SimulationJobLeaseRecovery(SimulationJobRepository repository,
-			SimulationJobIntake intake, TransactionTemplate transaction, Clock clock) {
+			SimulationJobIntake intake, TransactionTemplate transaction, Clock clock,
+			MeterRegistry meters, JobWorkerProperties properties) {
 		this.repository = repository;
 		this.intake = intake;
 		this.transaction = transaction;
 		this.clock = clock;
+		this.meters = meters;
+		this.maxAttempts = properties.maxAttempts();
 	}
 
+	/**
+	 * 복구 횟수 (계약 §INF-004 관측성).
+	 *
+	 * <p><b>이 값은 DB 로 대체할 수 없다.</b> 재큐된 Job 은 QUEUED 로 돌아가 흔적이 남지 않으므로,
+	 * 워커가 하루에 몇 번 죽었는지는 이 카운터에만 있다.
+	 */
+	private void countRecovery(String outcome) {
+		meters.counter("simulation_job_lease_recovery_total", "outcome", outcome).increment();
+	}
 
 	/** @return 복구(재큐 또는 취소 확정)한 건수 */
 	public int recoverExpired() {
@@ -74,10 +90,24 @@ public class SimulationJobLeaseRecovery {
 			int confirmed = repository.confirmCancelled(job.getPublicId(), clock.instant());
 			if (confirmed == 1) {
 				log.info("만료 lease 취소 확정 jobId={}", job.getPublicId());
+				countRecovery("CANCELLED");
 			}
 			return confirmed == 1;
 		}
 
+		if (job.getAttemptNo() >= maxAttempts) {
+			// 시도를 다 썼다 (계약 §INF-004 — 전체 3회). 죽는 이유가 그대로인 Job 을 영원히 재큐하지 않는다.
+			// retryable=true — 사용자가 원인(예: Financial 복구)을 확인한 뒤 새 Job 으로 다시 시도할 수 있다.
+			int failed = repository.failExpiredExhausted(job.getPublicId(), job.getAttemptNo(),
+					JobFailure.WORKER_INTERRUPTED.name(), JobFailure.WORKER_INTERRUPTED.message(),
+					JobFailure.WORKER_INTERRUPTED.retryable(), clock.instant());
+			if (failed == 1) {
+				log.warn("실행 시도 소진 — FAILED 확정 jobId={} attempts={}",
+						job.getPublicId(), job.getAttemptNo());
+				countRecovery("EXHAUSTED");
+			}
+			return failed == 1;
+		}
 
 		// attempt 조건으로, 스캔과 이 UPDATE 사이에 상태가 바뀐 Job(완료·새 claim)을 건드리지 않는다.
 		int requeued = repository.requeueExpired(
@@ -90,6 +120,7 @@ public class SimulationJobLeaseRecovery {
 		// 아무 워커도 다시 잡지 않는다. 중복 전달은 Consumer 멱등과 claim 조건이 방어한다.
 		intake.appendJobRequestedEvent(job, "lease-recovery");
 		log.info("만료 lease 재큐 jobId={} attempt={}", job.getPublicId(), job.getAttemptNo());
+		countRecovery("REQUEUED");
 		return true;
 	}
 }

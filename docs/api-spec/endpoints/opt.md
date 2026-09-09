@@ -2,6 +2,8 @@
 
 2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
 
+2026-09-09 반영: OPT-01의 내부 접수·멱등성·진행 정보·취소·Worker 실행은 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. `jobType=OPTIMIZATION`이며 진행 단위는 `CANDIDATE`다.
+
 > ID 접두사: `OPT` · 등록 3건 · 기준 버전: v1.5
 
 Simulation Engine 기반 개선안 탐색 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -102,6 +104,8 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/res
 
 동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
+키가 달라도 `(businessId, operationScope=OPTIMIZATION, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 그 키를 기존 canonical Job에 매핑해 `200 reused=true`를 반환한다. 네트워크 재시도·중복 클릭·다중 탭이 Job을 두 개 만들지 않는다 ([상세 계약](../simulation-job-contract.md#키가-다른-실행-중-중복-요청)).
+
 Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
 ---
@@ -111,9 +115,15 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | status | response content |
 | --- | --- |
 | 202 | 접수 성공 |
-| 409 | `OPTIMIZATION_ALREADY_RUNNING` |
+| 200 | 같은 키 재요청 또는 같은 요청 해시의 실행 중 Job 재사용 (`reused=true`) |
+| 409 | `OPTIMIZATION_ALREADY_RUNNING` · **요청 해시가 다른** 탐색이 이미 QUEUED·RUNNING |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키를 다른 요청 본문에 재사용 |
 | 422 | `SEARCH_SPACE_TOO_LARGE` · `details`에 조합 수와 축소 권장 변수 |
 | 422 | `NO_SEARCHABLE_VARIABLE` · 모든 카드가 잠겨 탐색 변수 없음 |
+| 503 | `SIMULATION_INTAKE_UNAVAILABLE` · 접수 commit을 확인하지 못함. `jobId`를 반환하지 않는다 |
+
+`SEARCH_SPACE_TOO_LARGE`·`NO_SEARCHABLE_VARIABLE`은 **접수 단계**에서 탐색을 시작할 수 없는 경우다.
+탐색을 실행했으나 Hard Constraint를 만족하는 후보가 하나도 없는 경우는 **실패가 아니다.** Job은 `SUCCEEDED`로 끝나고 OPT-02가 `feasible: false`와 `conflicts`·`minimumRelaxations`·평가 후보 수를 반환한다 (FR-OPT-010, FR-OPT-002). 이 경우 프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다. 동기 배치 API의 `422 NO_VALID_PLACEMENT`는 이 비동기 결과를 대체하지 않는다.
 
 ---
 
@@ -140,7 +150,8 @@ POST /stores/{storeId}/scenarios/{scenarioId}/rescue-plans
    Location: .../jobs/{jobId}
 
 GET .../jobs/{jobId}
-→ 200 { status: "RUNNING", progress }
+→ 200 { status: "RUNNING", phase: "CALCULATING", unit: "CANDIDATE",
+        processedCount: 40, totalCount: 100 }
 ← 2초 간격
 
 GET .../jobs/{jobId}
@@ -167,17 +178,27 @@ GET /stores/{storeId}/optimizations/{optimizationId}
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
 | 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
+| Job·요청 해시·Outbox의 DB commit을 확인하기 전에는 `202`나 `jobId`를 반환하지 않는다 | FR-JOB-003, NFR-020 |
+| 진행 정보는 `CALCULATING` 단계에서 `unit=CANDIDATE`와 실제 평가 후보 수를 쓴다. 추정 백분율을 만들지 않는다 | [상세 계약](../simulation-job-contract.md#job-01-진행-정보) |
+| 실행 제한 시간은 Optimization 기본 30초이며 초과 시 `JOB_EXECUTION_TIMEOUT`(retryable) | [상세 계약](../simulation-job-contract.md#leasetimeout취소) |
+| 취소는 후보 또는 후보 묶음 계산 사이에서 확인하고 부분 후보를 결과로 공개하지 않는다 | FR-JOB-008 |
+| 유효 후보 0건은 `FAILED`가 아니라 `SUCCEEDED` + OPT-02 `feasible: false` 결과다 | FR-OPT-010 |
 
 ---
 
 ### 7. 검증 항목
 
 - [ ]  접수 성공 → `202`
-- [ ]  이미 대안을 찾고 있습니다. → `409` `OPTIMIZATION_ALREADY_RUNNING`
+- [ ]  요청 해시가 다른 탐색이 실행 중 → `409` `OPTIMIZATION_ALREADY_RUNNING`
 - [ ]  `details`에 조합 수와 축소 권장 변수 → `422` `SEARCH_SPACE_TOO_LARGE`
 - [ ]  모든 카드가 잠겨 탐색 변수 없음 → `422` `NO_SEARCHABLE_VARIABLE`
 - [ ]  `Location` 헤더가 있는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
+- [ ]  **다른 키·같은 요청 본문**을 실행 중에 재요청 → 새 Job 없이 `200` `reused=true`, 같은 `jobId`
+- [ ]  DB commit 미확인 → `503` `SIMULATION_INTAKE_UNAVAILABLE`, `jobId` 없음
+- [ ]  RUNNING 진행 조회 → `unit=CANDIDATE`, `processedCount` 증가, `totalCount`를 모르면 백분율 null
+- [ ]  Hard Constraint 만족 후보 0건 → `SUCCEEDED` + OPT-02 `feasible: false`, 재시도 버튼 미노출
+- [ ]  30초 초과 → `FAILED` `JOB_EXECUTION_TIMEOUT`, `retryable=true`
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가

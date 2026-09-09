@@ -15,9 +15,13 @@ import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.Intake
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.infrastructure.ProcessedEventRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationRunRepository;
+import com.ssafy.apseogage.simulation.run.support.StubTwinSnapshotPort;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -40,7 +44,7 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest
 @ActiveProfiles("test")
-@Import(PostgresTestSupport.class)
+@Import({PostgresTestSupport.class, StubTwinSnapshotPort.Config.class})
 class SimulationJobExecutorTest {
 
 	private static final long BUSINESS_ID = 77L;
@@ -58,10 +62,25 @@ class SimulationJobExecutorTest {
 	@Autowired
 	private ProcessedEventRepository processed;
 
+	@Autowired
+	private SimulationRunRepository runs;
+
+	@Autowired
+	private SimulationResultRepository results;
+
 	@BeforeEach
 	void reset() {
+		// 실행이 붙은 뒤로 Job 은 Run·Result 를 남긴다. FK 순서대로 지운다.
+		cleanRunsAndResults();
 		jobs.deleteAll();
 		processed.deleteAll();
+	}
+
+	/** 다른 테스트 클래스의 {@code jobs.deleteAll()} 이 FK 에 걸리지 않게 여기서 만든 행은 여기서 치운다. */
+	@AfterEach
+	void cleanRunsAndResults() {
+		results.deleteAll();
+		runs.deleteAll();
 	}
 
 	private String acceptedJobId(String key) {
@@ -88,7 +107,7 @@ class SimulationJobExecutorTest {
 	class Execution {
 
 		@Test
-		@DisplayName("접수된 Job 을 RUNNING 으로 전이하고 새 Job 을 만들지 않는다")
+		@DisplayName("접수된 Job 을 선점해 끝까지 실행하고 새 Job 을 만들지 않는다")
 		void claimsExistingJob() {
 			String jobId = acceptedJobId("key-1");
 
@@ -96,7 +115,8 @@ class SimulationJobExecutorTest {
 					EventEnvelope.CURRENT_SCHEMA_VERSION), payload(jobId));
 
 			assertThat(jobs.findByPublicId(jobId).orElseThrow().getStatus())
-					.isEqualTo(JobStatus.RUNNING);
+					.as("Consumer 는 실행자다 — 신호를 받은 Job 은 Worker 가 끝까지 돌린다 (Spec inf-004)")
+					.isEqualTo(JobStatus.SUCCEEDED);
 			assertThat(jobs.count()).as("이벤트로 Job 을 새로 만들면 접수 ID 와 갈라진다").isEqualTo(1);
 		}
 
@@ -132,8 +152,10 @@ class SimulationJobExecutorTest {
 					EventEnvelope.CURRENT_SCHEMA_VERSION), payload(jobId));
 
 			assertThat(jobs.findByPublicId(jobId).orElseThrow().getStatus())
-					.isEqualTo(JobStatus.RUNNING);
+					.isEqualTo(JobStatus.SUCCEEDED);
 			assertThat(processed.count()).isEqualTo(1);
+			assertThat(jobs.findByPublicId(jobId).orElseThrow().getAttemptNo())
+					.as("두 번째 전달은 멱등 기록에서 걸려 실행을 시도하지 않는다").isEqualTo(1);
 		}
 
 		@Test
@@ -150,8 +172,8 @@ class SimulationJobExecutorTest {
 			var job = jobs.findByPublicId(jobId).orElseThrow();
 			assertThat(job.getStatus())
 					.as("조건부 UPDATE 에서 진 쪽은 조용히 물러난다 — 예외가 아니다")
-					.isEqualTo(JobStatus.RUNNING);
-			assertThat(job.getAttemptNo()).as("이미 RUNNING 인 Job 은 다시 선점되지 않는다").isEqualTo(1);
+					.isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(job.getAttemptNo()).as("이미 끝난 Job 은 다시 선점되지 않는다").isEqualTo(1);
 		}
 	}
 

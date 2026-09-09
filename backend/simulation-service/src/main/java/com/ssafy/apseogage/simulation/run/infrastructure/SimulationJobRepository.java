@@ -68,6 +68,11 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 	 * <p>attempt 를 올리고 lease 를 잡는다. 이후의 모든 워커 쓰기(heartbeat·진행률·완료)는
 	 * {@code (workerId, attemptNo)} 가 맞아야 통과한다 — lease 만료로 복구된 Job 에
 	 * 이전 워커가 늦게 쓰는 것을 거부하는 장치다.
+	 *
+	 * <p><b>사업장당 RUNNING 하나</b> (계약 §INF-004 범위와 우선순위). NOT EXISTS 는 빠른 거절이고,
+	 * 최종 심판은 {@code simulation_job_one_running_per_business_uq} 부분 UNIQUE 다 —
+	 * 두 워커가 같은 사업장의 다른 Job 을 동시에 잡으면 조회는 둘 다 통과하고 UNIQUE 가 한쪽을 막는다.
+	 * 호출자는 그 위반을 "선점 실패" 로 다룬다.
 	 */
 	@Modifying(clearAutomatically = true)
 	@Query("""
@@ -78,15 +83,80 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 			       j.leaseExpiresAt = :leaseUntil,
 			       j.startedAt = :now,
 			       j.currentStage = 'PREPARING',
+			       j.unit = null,
 			       j.processedCount = 0,
 			       j.totalCount = null,
 			       j.updatedAt = :now
 			 WHERE j.publicId = :publicId
 			   AND j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.QUEUED
+			   AND NOT EXISTS (
+			       SELECT 1 FROM SimulationJob r
+			        WHERE r.businessId = j.businessId
+			          AND r.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.RUNNING)
 			""")
 	int claimForRun(@Param("publicId") String publicId, @Param("workerId") String workerId,
 			@Param("leaseUntil") Instant leaseUntil, @Param("now") Instant now);
 
+	/**
+	 * 다음에 실행할 QUEUED Job 하나 (계약 §INF-004 우선순위).
+	 *
+	 * <p>사용자 요청 → SAVED 사용자 재평가 → ACTIVE 자동 재평가 순, 같은 우선순위는 접수 순이다.
+	 * 실행 중인 Job 이 끝났을 때와 주기 스윕이 이 조회로 다음 것을 고른다.
+	 * Kafka 메시지는 이미 소비됐을 수 있으므로 (사업장당 하나 규칙에 밀려 선점 실패) 여기 없으면 그 Job 은 잊힌다.
+	 */
+	@Query("""
+			SELECT j FROM SimulationJob j
+			 WHERE j.businessId = :businessId
+			   AND j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.QUEUED
+			 ORDER BY CASE j.triggerType
+			              WHEN 'USER_REQUESTED' THEN 1
+			              WHEN 'USER_OPENED' THEN 2
+			              WHEN 'TWIN_UPDATED' THEN 3
+			              ELSE 4 END ASC,
+			          j.requestedAt ASC
+			""")
+	List<SimulationJob> findNextQueued(@Param("businessId") long businessId, Limit limit);
+
+	// ─────────────────────────────────────────────────────────
+	// 관측성 집계 (계약 §INF-004 관측성)
+	//
+	// 개별 Job 은 로그로 추적한다. 여기 셋은 "지금 전체가 건강한가" 에 답하는 값이라
+	// 행을 훑지 않고 집계만 돌려준다 — 스윕 주기마다 불리므로 가벼워야 한다.
+	// ─────────────────────────────────────────────────────────
+
+	/** 대기 중인 Job 수. 늘어나기만 하면 워커가 못 따라가고 있는 것이다. */
+	long countByStatus(JobStatus status);
+
+	/**
+	 * 가장 오래 기다린 대기 Job 의 접수 시각.
+	 *
+	 * <p>대기 수만으로는 정상(금방 처리)과 사고(방치)를 구분할 수 없다 — 이 값이 그 구분이다.
+	 * 대기가 없으면 empty.
+	 */
+	@Query("""
+			SELECT MIN(j.requestedAt) FROM SimulationJob j
+			 WHERE j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.QUEUED
+			""")
+	Optional<Instant> findOldestQueuedRequestedAt();
+
+	/**
+	 * lease 가 이미 만료됐는데 아직 RUNNING 인 Job 수 — 복구를 기다리는 것들이다.
+	 *
+	 * <p>0 을 유지해야 정상이다. 계속 쌓이면 복구 스케줄러가 멈췄거나 복구보다 빨리 죽고 있다.
+	 */
+	@Query("""
+			SELECT COUNT(j) FROM SimulationJob j
+			 WHERE j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.RUNNING
+			   AND j.leaseExpiresAt < :now
+			""")
+	long countStaleLeases(@Param("now") Instant now);
+
+	/** 주기 스윕 대상 — QUEUED 가 있는 사업장. RUNNING 이 있는 사업장은 선점 단계에서 자연히 걸러진다. */
+	@Query("""
+			SELECT DISTINCT j.businessId FROM SimulationJob j
+			 WHERE j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.QUEUED
+			""")
+	List<Long> findBusinessIdsWithQueued(Limit limit);
 
 	/** lease 연장. 현재 시도의 워커만 통과한다. */
 	@Modifying(clearAutomatically = true)
@@ -104,11 +174,13 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 
 	/**
 	 * 진행 정보 갱신 (FR-JOB-004). {@code totalCount} 는 모르면 null 그대로 둔다.
-		 */
+	 * {@code unit} 은 건수의 뜻이다 — 건수 개념이 없는 PREPARING 은 null 이다.
+	 */
 	@Modifying(clearAutomatically = true)
 	@Query("""
 			UPDATE SimulationJob j
 			   SET j.currentStage = :stage,
+			       j.unit = :unit,
 			       j.processedCount = :processedCount,
 			       j.totalCount = :totalCount,
 			       j.updatedAt = :now
@@ -118,7 +190,7 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 			   AND j.attemptNo = :attemptNo
 			""")
 	int updateProgress(@Param("publicId") String publicId, @Param("workerId") String workerId,
-			@Param("attemptNo") int attemptNo, @Param("stage") String stage,
+			@Param("attemptNo") int attemptNo, @Param("stage") String stage, @Param("unit") String unit,
 			@Param("processedCount") int processedCount, @Param("totalCount") Integer totalCount,
 			@Param("now") Instant now);
 
@@ -232,6 +304,27 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 	int requeueExpired(@Param("publicId") String publicId,
 			@Param("attemptNo") int attemptNo, @Param("now") Instant now);
 
+	/**
+	 * 실행 시도를 다 쓴 만료 lease 는 되살리지 않고 실패로 확정한다 (계약 §INF-004 — 전체 3회).
+	 *
+	 * <p>{@code requeueExpired} 와 같은 조건이되 상한에 닿은 Job 만 여기로 온다.
+	 * 무한히 재큐하면 죽는 이유가 그대로인 Job 이 워커를 영원히 점유한다.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query("""
+			UPDATE SimulationJob j
+			   SET j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.FAILED,
+			       j.errorCode = :errorCode, j.errorMessage = :errorMessage,
+			       j.retryable = :retryable,
+			       j.completedAt = :now, j.leaseExpiresAt = null, j.updatedAt = :now
+			 WHERE j.publicId = :publicId
+			   AND j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.RUNNING
+			   AND j.attemptNo = :attemptNo
+			   AND j.leaseExpiresAt < :now
+			""")
+	int failExpiredExhausted(@Param("publicId") String publicId, @Param("attemptNo") int attemptNo,
+			@Param("errorCode") String errorCode, @Param("errorMessage") String errorMessage,
+			@Param("retryable") boolean retryable, @Param("now") Instant now);
 
 	// ─────────────────────────────────────────────────────────
 	// JOB-02 진행 중 Job 목록 (FR-JOB-004)
