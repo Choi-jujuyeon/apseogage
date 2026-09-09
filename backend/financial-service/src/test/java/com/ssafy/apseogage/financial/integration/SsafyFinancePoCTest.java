@@ -38,6 +38,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
@@ -56,17 +57,27 @@ import org.junit.jupiter.api.TestMethodOrder;
  * </ol>
  * 여기에 {@code H1007}(기관거래고유번호 중복) 거절과 2회 수집 불변(FR-DATA-011)을 더한다.
  *
- * <h2>실행 조건</h2>
- * 저장소 루트 {@code .env} 에 {@code SSAFY_FINANCE_API_KEY} 와,
- * {@code SSAFY_FINANCE_USER_ID}(이메일) 또는 {@code SSAFY_FINANCE_USER_KEY} 중 하나가
- * 있어야 한다. 없으면 <b>건너뛴다</b> — 자격증명이 없는 CI 와 팀원의 빌드를 깨지 않는다.
+ * <h2>실행 조건 — 기본으로 돌지 않는다</h2>
+ * 이 테스트는 <b>교육용 금융망에 실제로 계좌와 거래를 만든다.</b> 그래서 일반
+ * {@code :financial-service:test} 에서는 실행되지 않는다. 방어선이 두 겹이다.
+ * <ol>
+ *   <li>Gradle 이 모든 {@code Test} 태스크에서 {@code external-write} 태그를 제외한다</li>
+ *   <li>태그 필터를 우회하더라도 {@code ssafy.poc.enabled=true} 가 없으면 건너뛴다</li>
+ * </ol>
+ *
+ * <p><b>자격증명이 있다는 것을 실행 의사로 보지 않는다.</b> 키는 앱을 연동하려고 넣는
+ * 것이지 이 테스트를 돌리려고 넣는 것이 아니다 (판정은 {@link PoCExecutionPolicy}).
+ *
+ * <p>돌리려면 저장소 루트 {@code .env} 에 {@code SSAFY_FINANCE_API_KEY} 와,
+ * {@code SSAFY_FINANCE_USER_ID}(이메일) 또는 {@code SSAFY_FINANCE_USER_KEY} 중 하나를
+ * 두고 아래를 실행한다. 자격증명이 없으면 실패가 아니라 <b>건너뛴다</b>.
  *
  * <p>{@code userKey} 는 따로 발급받는 값이 아니다. {@code apiKey} + {@code userId} 로
  * 계정 API(§2.2)에서 얻는다 — {@link SsafyUserKeyProvider} 가
  * "설정에 있으면 쓰고, 없으면 조회·생성해 얻는" 부트스트랩을 담당한다.
  *
  * <pre>
- *   ./gradlew :financial-service:test --tests '*SsafyFinancePoCTest'
+ *   ./gradlew :financial-service:ssafyPoc
  * </pre>
  *
  * <h2>부작용</h2>
@@ -76,6 +87,7 @@ import org.junit.jupiter.api.TestMethodOrder;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@Tag(PoCExecutionPolicy.EXTERNAL_WRITE_TAG)
 class SsafyFinancePoCTest {
 
 	private static final Long BUSINESS_ID = 1L;
@@ -109,12 +121,17 @@ class SsafyFinancePoCTest {
 	@BeforeAll
 	void setUp() {
 		env = DotEnv.load();
-		assumeTrue(env.has("SSAFY_FINANCE_API_KEY"),
-				"SSAFY_FINANCE_API_KEY 가 .env 에 없다 — PoC 를 건너뛴다");
+
+		// 자격증명 존재를 실행 의사로 해석하지 않는다 — 키는 앱을 연동하려고 넣는 것이지
+		// 이 테스트를 돌리려고 넣는 것이 아니다. 진리표는 PoCExecutionPolicyTest 가 고정한다.
+		//
 		// userKey 는 발급받아 보관하는 값이 아니라 apiKey + userId 로 얻는 값이다 (§2.2).
-		// 둘 중 하나만 있으면 된다 — 이미 얻어 둔 키, 또는 얻을 수단.
-		assumeTrue(env.has("SSAFY_FINANCE_USER_KEY") || env.has("SSAFY_FINANCE_USER_ID"),
-				"SSAFY_FINANCE_USER_KEY 와 SSAFY_FINANCE_USER_ID 가 모두 없다 — PoC 를 건너뛴다");
+		// 그래서 USER_KEY 와 USER_ID 는 둘 중 하나만 있으면 된다.
+		boolean hasCredentials = env.has("SSAFY_FINANCE_API_KEY")
+				&& (env.has("SSAFY_FINANCE_USER_KEY") || env.has("SSAFY_FINANCE_USER_ID"));
+		String optIn = System.getProperty(PoCExecutionPolicy.OPT_IN_PROPERTY);
+		assumeTrue(PoCExecutionPolicy.enabled(optIn, hasCredentials),
+				PoCExecutionPolicy.skipReason(optIn, hasCredentials));
 
 		Clock clock = Clock.system(KST);
 		IntegrationProperties.Ssafy config = new IntegrationProperties.Ssafy(
