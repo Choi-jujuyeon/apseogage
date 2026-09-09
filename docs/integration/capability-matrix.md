@@ -308,8 +308,13 @@
 
 규칙
 
-- 중복 방어선은 DB 의 `uq_pos_daily_sales_store UNIQUE (store_id, sales_date, payment_method)` 다.
+- 중복 방어선은 DB 의 `pos_daily_sales_daily_uq UNIQUE (data_source_id, store_id, sales_date, payment_method)` 다.
   파일 안에 같은 조합이 두 행 있으면 적재 전에 FR-DATA-010 검증 오류로 되돌린다.
+  **`data_source_id` 가 키에 들어 있다는 점에 주의한다** — 같은 매장·같은 날·같은 결제수단이어도
+  DataSource 가 다르면 **두 행이 들어간다.** 즉 Toss Place 연동과 표준 파일 Import 를 같은
+  매장에 동시에 붙이면 같은 매출이 두 번 계상될 수 있고, DB 제약은 그것을 막지 않는다.
+  컬럼 주석도 "여러 소스의 합산·중복 제외는 정규화 규칙으로 검증한다" 로 그 책임을 넘긴다 —
+  BE-010 이 다뤄야 할 몫이다 (OI-023).
   `pos_daily_sales.store_id` 는 `NOT NULL` 이므로 표준 파일 Import 에는 **매장 지정이 필수**다
   (열 9가 비면 연결된 DataSource 의 단일 매장을 쓰고, 매장이 여럿이면 오류).
 - 6번 순매출금액이 비어 있으면 `총매출 - 취소 - 환불` 로 계산한다. 값이 있는데 계산과

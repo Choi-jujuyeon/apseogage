@@ -163,12 +163,15 @@
 - 비용: 중
 
 **C. `financial` 스키마에 암호화 저장 + `credential_ref` 가 그 행을 가리킴**
-- 새 테이블(예: `external_credential`) 또는 컬럼 + 애플리케이션 레벨 암호화(AES-GCM,
-  키는 env). NFR-008 의 "영속 연결정보는 암호화 저장" 이 직접 허용하는 경로
-- 장점: 인프라 추가 없음. 로컬·운영이 같은 방식
-- 단점: **마이그레이션(V4)이 필요하다** — DB Schema 변경은 컨벤션 §7.4 Breaking Change 다.
-  암호화 키 관리 문제가 `ACCOUNT_TOKEN_SECRET`(OI-015)에 이어 하나 더 생긴다
-- 비용: 중
+- **2026-09-09 갱신 — 새 V1 에 `financial.external_credential` 테이블이 이미 있다.**
+  `provider` `credential_type` `credential_ref` `scope` `status` `issued_at` `expires_at`
+  `last_refreshed_at` `revoked_at` 컬럼을 갖고, `data_source.credential_ref` 주석도
+  "상세 이력은 EXTERNAL_CREDENTIAL 에서 관리한다" 로 이 테이블을 가리킨다
+- 장점: 인프라 추가 없음. 로컬·운영이 같은 방식. **마이그레이션도 이제 필요 없다**
+- 단점: 이 테이블도 `credential_ref` 는 **참조 키**만 담는 구조다 — 값 자체를 어디 둘지는
+  여전히 정해야 한다. 즉 C 는 B(외부 시크릿 저장소)를 대체하지 않고 그 앞단 이력 테이블이다.
+  암호화해 넣으려면 컬럼을 추가해야 하고 그때는 마이그레이션이 생긴다
+- 비용: 낮~중 (참조만 넣으면 낮음, 값을 넣으면 중)
 
 **D. 저장하지 않는다 — 필요할 때 계정 API 로 다시 얻고 Redis 에만 캐시** *(권장)*
 - `data_source` 에는 `userId` 를 가리키는 참조만 두고 `userKey` 는 영속화하지 않는다.
@@ -296,15 +299,18 @@ D 의 최대 단점(계정 API 의존)은 **어차피 존재한다** — B·C �
   `true` 로 두면 화면이 "상품별 매출 제공" 이라고 잘못 안내한다
 - 선행: OI-001
 
-### OI-012 · `import_file` UNIQUE 제약과 컬럼 주석 불일치
+### OI-012 · `import_file` UNIQUE 제약과 컬럼 주석 불일치 — **해소됨 (2026-09-09)**
 
-컬럼 주석은 `UNIQUE(business_id, data_source_id, file_hash)` 인데
-적용된 제약은 `uq_import_file_hash UNIQUE (business_id, file_hash)` 다.
-**적용된 제약이 정본**이므로 같은 파일을 다른 DataSource 로 올려도 막힌다.
-- 결정할 것: 의도한 동작인지. 카드사가 여럿이면 서로 다른 DataSource 로 같은 파일을
-  올릴 일이 없어 보이므로 현재 제약이 더 안전하다고 판단했다
-- 할 일: 주석을 제약에 맞게 고치는 마이그레이션 (V4) 또는 주석 그대로 두고 문서로 처리
-- 기한: BE-010 착수 전
+**2026-09-09 해소됐다.** Develop 의 `refactor!: Flyway 를 ERD 기준 서비스별 V1 하나로
+재생성`(S15P21A308-413)에서 주석과 제약이 같아졌다.
+
+- 제약: `import_file_file_uq UNIQUE (business_id, file_hash)` (이름이 `uq_import_file_hash`
+  에서 바뀌었다)
+- 주석: `'UNIQUE(business_id, file_hash) - FR-DATA-011 동일 파일 재업로드 차단'`
+
+동작은 그대로다 — 같은 파일을 다른 DataSource 로 올려도 막힌다. 우리가 제안했던
+마이그레이션(V4)은 필요 없어졌다.
+- **남은 할 일: 없음.** BE-010 은 이 제약을 그대로 전제하면 된다
 
 ### OI-013 · 계좌 간 내부 이체 판정
 
@@ -354,7 +360,7 @@ FR-DATA-019(복수 계좌 합산) 에서 **같은 돈이 두 번 계상**된다.
 | --- | --- |
 | 성격 | **UNKNOWN 아님.** 제공자가 정해주지 않는 값이므로 우리가 정하고 우리가 막는다 |
 | 막히는 작업 | **BE-004** (계좌 소유 확인) — 시도 카운터·만료 저장소 설계가 여기에 달렸다 |
-| 결정권자 | 기획 (사용자가 거래내역을 확인할 시간) · 보안 리뷰어 (시도 제한 강도) |
+| 결정권자 | 기획 (사용자가 거래내역을 확인할 시간) · 보안 리뷰어 (시도 제한 강도) · **DDL 소유자 (사업장 단위 카운터를 어디 둘지)** |
 | 기한 | **BE-004 착수 전** |
 | 근거 | `capability-matrix.md` §2.5 의 3.4, `samples/ssafy-poc-findings.md` §4 |
 
@@ -384,7 +390,7 @@ FR-DATA-019(복수 계좌 합산) 에서 **같은 돈이 두 번 계상**된다.
 | --- | --- | --- |
 | 코드 만료 | 10분 | 사용자가 은행 앱에서 거래내역을 확인하는 데 걸리는 시간 |
 | 계좌당 시도 | 5회 | 10,000분의 5. 오타 여유는 주되 탐색은 막는다 |
-| 사업장당 시도 | 별도 상한 필요 | 계좌를 바꿔가며 시도하는 경로를 막는다. 값 미정 |
+| 사업장당 시도 | 별도 상한 필요 | 계좌를 바꿔가며 시도하는 경로를 막는다. **값·저장 위치 모두 미정** (아래 A/B/C) |
 | 잠금 해제 | 재발급으로만 | 시간 경과로 자동 해제하면 느린 탐색이 통한다 |
 
 **이 표의 값은 제안이고 확정이 아니다.** 기획·보안 리뷰어가 정하기 전에 코드에 박지 않는다.
@@ -393,6 +399,92 @@ FR-DATA-019(복수 계좌 합산) 에서 **같은 돈이 두 번 계상**된다.
 
 제공자 쪽 `A1087` 만료 시간 값. 다만 **우리 만료가 더 짧으면 제공자 만료는 관측되지
 않으므로 실무적으로 문제가 되지 않는다.** 우리 값을 정하는 데 이 값은 필요 없다.
+
+#### 새 V1 DDL 이 이미 마련해 둔 것 (2026-09-09 확인)
+
+`financial.account_verification` 을 실제로 읽어 보니 **저장 자리는 만료·시도 카운터가
+둘 다 이미 있다.** 이 문서가 앞서 "카운터 자리가 없다" 고 적었던 것은 DDL 을 읽기 전의
+추정이었고, 틀렸다.
+
+| 컬럼 / 제약 | 내용 |
+| --- | --- |
+| `expires_at TIMESTAMPTZ NOT NULL` | 인증 만료 시각. `account_verification_expiry_ck CHECK (expires_at > requested_at)` |
+| `attempt_count INT NOT NULL` | 주석: "FR-DATA-024 시도 횟수. 1원 인증 실패 시 시도 횟수 제한" |
+| `max_attempts INT NOT NULL` | 상한을 **행마다** 저장한다 |
+| `account_verification_attempts_ck` | `CHECK (attempt_count >= 0 AND max_attempts > 0 AND attempt_count <= max_attempts)` |
+| `verification_code_hash` | 코드 원문을 저장하지 않는다 (NFR-008) |
+| `account_identity_hash NOT NULL` | provider/은행/계좌 식별값의 서버 HMAC. **계좌 단위 집계 키로 쓸 수 있다** |
+
+즉 **계좌 단위 시도 제한은 DDL 만으로 구현 가능하다.** 값(`max_attempts`)을 정해 넣기만
+하면 된다.
+
+#### 그래도 남는 공백 — 사업장 단위 상한
+
+`attempt_count` 는 인증 행 하나(= 계좌 하나의 한 시도 묶음) 단위다. **계좌를 바꿔가며
+시도하는 경로를 막지 못한다.** 사업장 단위 상한을 두려면 여러 행을 가로질러 세야 하는데
+그 자리는 없다.
+
+선택지 — **어디에 둘지가 결정 항목이다.**
+
+| 안 | 방식 | 장점 | 단점 |
+| --- | --- | --- | --- |
+| A | `account_verification` 을 `business_id` + 기간으로 집계 쿼리 | 추가 스키마 없음. System of Record 가 하나 | 매 시도마다 집계. 만료된 행까지 세는 범위를 정해야 한다 |
+| B | 별도 테이블 (예: `verification_attempt_quota`) | 명시적. 잠금 상태를 행으로 표현 | **마이그레이션이 필요하다** (컨벤션 §7.4 Breaking Change) |
+| C | Redis 카운터 (`authz:` 계열과 같은 자리) | 빠르고 TTL 이 자연스럽다. NFR-019 의 허용 용도에 들어간다 | 휘발성 — Redis 가 비면 잠금이 풀린다. 느린 탐색에 취약 |
+
+권장은 **A + C 조합**이다. 판정의 근거는 A(DB)에 두고 C 는 빠른 거절용 캐시로만 쓴다.
+Redis 가 비어도 DB 집계로 다시 막힌다. 다만 이것은 제안이고 확정이 아니다.
+
+**결정권자에 DDL 소유자를 포함한다** — B 를 고르면 마이그레이션이 생기고, A 를 골라도
+집계 인덱스가 필요할 수 있다.
+
+#### `account_verification_consumption_ck` 와 재발급 흐름 — 충돌하지 않는다
+
+```
+CHECK (used_at IS NULL OR (verification_status = 'VERIFIED'
+       AND verified_at IS NOT NULL AND data_source_id IS NOT NULL
+       AND used_at < expires_at))
+```
+
+읽는 법 — 소비(`used_at`) 는 **VERIFIED 이고, 연결 대상(`data_source_id`)이 정해졌고,
+만료 전**일 때만 기록할 수 있다. 컬럼 주석도 "만료 전 VERIFIED ID 를 조건부 UPDATE 로
+한 번 소비" 로 같은 말을 한다.
+
+- **재발급과 충돌하지 않는다.** 재발급은 기존 행을 되살리는 것이 아니라 **새 행을 INSERT**
+  하는 흐름이다. 이전 행은 `EXPIRED`/`FAILED` 로 남고 `used_at` 은 NULL 인 채 제약을
+  만족한다. 잠금 해제를 "재발급으로만" 하기로 한 제안과도 맞는다
+- **다만 만료 시간의 의미가 우리가 가정한 것보다 넓다.** `used_at < expires_at` 이므로
+  `expires_at` 은 "코드 입력 시한" 이 아니라 **"연결 완료까지의 시한"** 이다. 사용자가
+  거래내역에서 코드를 확인하고, 입력하고, 데이터 소스 연결까지 끝내야 한다.
+  앞의 제안값 10분은 이 전제로 다시 봐야 한다 — 입력만 10분이면 짧지 않지만
+  연결 완료까지 10분이면 빠듯할 수 있다
+- DS-07/DS-08 계약에 만료를 노출할 때 이 의미 차이를 그대로 적는다
+
+### OI-023 · `pos_daily_sales` 유니크에 `data_source_id` 가 들어 있다 (중복 계상 위험)
+
+| | |
+| --- | --- |
+| 상태 | 새 V1 확인으로 드러난 항목. 결정 필요 |
+| 막히는 작업 | **BE-010** (사전 검증) · BE-018 (Twin 매출 합산) |
+| 결정권자 | BE-010 담당 · DDL 소유자 |
+| 기한 | BE-010 착수 전 |
+| 근거 | 새 `V1__init_financial.sql` 의 `pos_daily_sales_daily_uq` |
+
+```
+pos_daily_sales_daily_uq UNIQUE (data_source_id, store_id, sales_date, payment_method)
+```
+
+`data_source_id` 가 키에 있으므로 **같은 매장·같은 날·같은 결제수단이어도 DataSource 가
+다르면 두 행이 들어간다.** Toss Place 연동과 표준 POS 파일 Import 를 같은 매장에 함께
+붙이면 같은 매출이 두 번 계상될 수 있고 **DB 는 막지 않는다.**
+
+컬럼 주석이 그 책임을 명시적으로 넘긴다 — "여러 소스의 합산·중복 제외는 정규화 규칙으로
+검증한다".
+
+- 결정할 것: 한 매장에 POS 계열 DataSource 를 **하나만** 허용할지, 여럿을 허용하고
+  집계 시점에 우선순위로 고를지
+- FR-DATA-005 가 "실제 연동이 불가해도 표준 파일로" 를 요구하므로 연동 복구 후
+  파일 소스를 어떻게 정리할지도 같이 정해야 한다
 
 ### OI-022 · 연동원 담당자 미지정 3건 (완료 기준 미달)
 
@@ -430,6 +522,11 @@ FR-DATA-019(복수 계좌 합산) 에서 **같은 돈이 두 번 계상**된다.
 `openAccountAuth`(1원 인증)는 **실제 1원 입금 거래를 남기고 되돌릴 수단이 없다.**
 PoC 를 한 번 돌 때마다 인증 대상 계좌에 거래가 1건씩 영구히 쌓인다. 실제로 연속
 4회 실행에서 12 → 13 → 14 → 15건으로 늘었다.
+
+**계좌 B 건수는 실행마다 증가하므로 문서에 적힌 수치는 특정 시점 기준이며 정확한
+값이 아니다.** 이 문서와 `capability-matrix.md` §2.5 의 B 건수·번호 범위는 갱신하지
+않는다 — 테스트를 돌릴 때마다 문서를 고치는 것은 유지되지 않는다. 정확한 현재 값이
+필요하면 `samples/ssafy-poc-findings.md` 를 본다. 계좌 A 의 수치는 불변이므로 그대로 쓴다.
 
 그래서 PoC 계좌 2개의 역할을 나눠 놨다.
 

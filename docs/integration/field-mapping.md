@@ -96,9 +96,10 @@ source_fingerprint = SHA-256(
   다시 올렸을 때 중복이 통과한다 (FR-DATA-011 "동일 파일·동일 원본 거래").
   같은 파일 재업로드는 `UNIQUE(business_id, file_hash)` 가 따로 막는다.
 
-> DDL 실제 제약은 `uq_import_file_hash UNIQUE (business_id, file_hash)` 다.
-> `import_file.file_hash` 의 컬럼 주석은 `(business_id, data_source_id, file_hash)` 로 적혀
-> 있으나 **적용된 제약이 정본**이다. 즉 같은 파일을 다른 DataSource 로 올려도 막힌다 (OI-012).
+> DDL 실제 제약은 `import_file_file_uq UNIQUE (business_id, file_hash)` 다
+> (2026-09-09 재생성된 V1 기준. 이전 이름은 `uq_import_file_hash` 였다).
+> 같은 파일을 다른 DataSource 로 올려도 막힌다. **컬럼 주석과 제약이 어긋나던 문제는
+> 새 V1 에서 해소됐다** — 주석도 `UNIQUE(business_id, file_hash)` 로 같아졌다 (OI-012 종료).
 
 ## 2. SSAFY 금융망 → 계좌 (CASH)
 
@@ -271,7 +272,7 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | `Payment.amount` 합 (state=CANCELLED) | `cancel_amount` | 취소·환불 구분 가능 여부 미확인 (OI-011) |
 | — | `refund_amount` | 구분 불가하면 `0` 으로 두고 `cancel_amount` 에 합산하되 그 사실을 표시 (G1) |
 | 주문 건수 | `order_count` | |
-| `merchantId` | `data_source.external_merchant_id` | `UNIQUE(provider, external_merchant_id)` |
+| `merchantId` | `data_source.external_merchant_id` | `data_source_pos_identity_uq UNIQUE (store_id, provider, is_mock, external_merchant_id) WHERE source_type = 'POS'` — 부분 유니크 인덱스다. **`is_mock` 이 키에 있어 같은 가맹점의 mock 과 real 이 공존할 수 있다** |
 
 `pos_daily_sales.net_sales_amount = gross - cancel - refund` 로 계산한다.
 `day_of_week` 는 `sales_date` 의 결정적 파생값이라 생성 허용 (G1 예외).
