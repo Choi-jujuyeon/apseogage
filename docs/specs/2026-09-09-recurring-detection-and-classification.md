@@ -148,6 +148,25 @@ MONTHLY      : 중앙값 간격 25~35 일 최소 3 회
 - 간격 일관성에 더 큰 몫을 준 이유는 반복인지 아닌지를 가리는 것이 **간격의 규칙성**이기 때문이다. 횟수는 그 판단을 얼마나 믿을 수 있는지를 보탠다
 - **정수 basis point 로 계산**하고 `DECIMAL(5,4)` 노출 지점에서만 소수로 바꾼다. `double` 을 계산 경로에 두면 같은 입력에서 같은 값이 나온다는 것을 증명하는 대신 오차 범위를 논의하게 된다
 
+**(4) `categoryConfidence` — Rule 일치 점수**
+
+```text
+사용자 규칙 일치        10000
+내장 · 상대방명 일치     9000
+내장 · 적요 일치         7500
+내장 · 양쪽 일치         9500
+
+후보 분류가 N 개면      점수 / N
+일치 없음                0
+```
+
+임계값은 **계약이 준 값**이다 (`REC-01` 필드 설명) — `0.85` 이상 자동 적용, `0.60~0.85` 검토 필요, `0.60` 미만 `UNCLASSIFIED`.
+
+- **모호하면 고르지 않는다.** `관리비` 는 임대료에도 공과금에도 쓰인다. 둘이 걸리면 `7500 / 2 = 3750` 으로 임계값 아래로 떨어져 `UNCLASSIFIED` 가 되고, 걸렸던 분류는 `alternativeCategories` 로 남는다. 하나를 임의로 고르면 틀렸을 때 사용자가 알아차릴 방법이 없다 (`FR-NORM-009`)
+- **일치가 없으면 신뢰도는 0 이다.** 어떤 분류에도 근거가 없으므로 0 이 아닌 값은 무엇의 신뢰도인지 설명할 수 없다 (`BR-013` — 모든 숫자는 추적 가능해야 한다)
+- **넓은 낱말은 적요에서만 본다.** `상사`·`유통`·`도매` 는 상호에 흔하다. `가나상사` 를 `SUPPLY` 로 단정하면 무관한 지출이 식자재가 된다
+- **사용자 규칙이 내장 사전보다 강하다.** 사용자가 만든 규칙이 키워드보다 약할 이유가 없다
+
 ### 5. 후보 동일성과 재동기화
 
 재동기화 때 같은 패턴이 새 후보로 다시 뜨면 사용자가 같은 확인을 반복한다.
@@ -408,10 +427,46 @@ ArchitectureRulesTest                                3건
 합계 49건 실패 0 · 2 회 연속 실행 결과 동일
 ```
 
-**남은 것**
+**2026-09-09 (3) — 구현 범위 ② Rule 카테고리 1차 판정**
 
-- **② Rule 카테고리 판정** — 7 종 판정 · `categoryConfidence` · `categoryReason` · `alternativeCategories`(계약 필수) · `needsReview`. 임계값은 계약이 준 0.85 / 0.60 을 쓴다. 내장 키워드 사전은 **코드**가 정본이다 — `classification_rule` 은 `created_by_user_id NOT NULL` 인 **사용자 규칙** 저장소이고(`TX-03` 의 `revertible`), `FR-NORM-005` 여섯 항목을 잡는 사전은 테이블이 없다. 사용자 규칙은 infrastructure 가 읽어 도메인에 주입한다
-- **`OTHER` 는 enum 에 있다.** 계약 `suggestedCategory` 에 `OTHER` 가 존재한다. 사용자가 *"기타"* 를 **고른** 결과이며 Rule 이 판정 실패로 내리는 값이 아니다 (`FR-NORM-009`). enum 에는 넣고 Rule 산출은 금지한다
+| 파일 | 역할 |
+| --- | --- |
+| `RecurringCategory` | 7 종 + `OTHER` + `UNCLASSIFIED` |
+| `ReviewReason` · `ClassificationSource` | 검토 사유 · 분류 출처 |
+| `MerchantRule` | 낱말 하나를 분류에 잇는 규칙. 내장/사용자 · 상대방명/적요 |
+| `MerchantRuleSet` | 내장 사전 + 주입된 사용자 규칙 |
+| `CategoryJudgement` | 판정 결과. 임계값 상수를 들고 있다 |
+| `CategoryClassifier` | 판정 |
+
+- **내장 사전은 코드가 정본이다.** `classification_rule` 은 `business_id` 와 `created_by_user_id` 가 둘 다 `NOT NULL` 인 **사용자별** 저장소이고 `rule_status` 로 되돌리기를 표현한다 (`TX-03`·`TX-04`, `FR-NORM-010`). `FR-NORM-005` 여섯 항목을 잡는 사전은 사업장마다 다르지 않고 엔진 버전에 묶이는 지식이다. 사용자 규칙은 도메인이 **주입받고** 테이블 읽기는 infrastructure 로 미뤘다 — 그래서 판정 로직이 Docker 없이 검증된다
+- **`OTHER` 는 판정 결과가 될 수 없다.** enum 에는 있지만 사용자가 *"기타"* 를 **고른** 결과이며 Rule 이 판정 실패로 내리는 값이 아니다 (`FR-NORM-009`). `MerchantRule`·`CategoryJudgement` 생성자가 막고 테스트가 잠근다
+- **`FR-NORM-007` 묶음 판정** — 구조 신호만으로는 급여를 확정할 수 없어 신뢰도를 자동 적용 임계값 아래로 두고 `PAYEE_COUNT_UNCERTAIN` + `note` 를 붙인다
+
+```text
+./gradlew :financial-service:test --rerun-tasks   --tests '*pattern.domain*' --tests '*ArchitectureRulesTest'
+
+SampleStatisticsTest                                12건
+RecurringDetectorTest (3 묶음)                       18건
+PayeeClustererTest (3 묶음)                          16건
+CategoryClassifierTest$Classified                     3건
+CategoryClassifierTest$Unclassified                   5건
+CategoryClassifierTest$OtherIsNotAVerdict             4건
+CategoryClassifierTest$PayeeClusterJudgement          2건
+CategoryClassifierTest$DeterminismAndContract         5건
+ArchitectureRulesTest                                 3건
+합계 68건 실패 0 · 2 회 연속 실행 결과 동일
+```
+
+**계약 예시와 어긋나는 곳 2 건 (정리 필요)**
+
+구현은 Spec 의 *"상대방 정규화명·적요 키워드로 판정"* 을 따랐고, `REC-01` 예시는 그보다 먼저 쓰였다. 예시를 구현과 맞추는 편이 맞다고 본다.
+
+| 예시 | 문제 | 구현 |
+| --- | --- | --- |
+| `rc_01JD7` `categoryConfidence: 0.42` | `categoryReason` 이 *"일치하는 항목이 없음"* 인데 0.42 가 무엇의 신뢰도인지 설명되지 않는다 | `0` |
+| `rc_01JD1` 상대방 `김○○` → `RENT` 0.91 | 사람 이름에 `RENT` 낱말이 없다. `categoryReason` 도 순수 구조 신호다 | 사용자 규칙이 있으면 `1.0`, 없으면 `UNCLASSIFIED` |
+
+**남은 것**
 - **묶음 거절 시 상대방별 후보로 되돌릴 경로가 계약에 없다.** 비파괴 설계라 데이터는 남지만 `REC-02` 가 그것을 표현하지 못한다. §예외 상황의 *"`DETECTED` 로 되돌리는 경로가 없다"* 와 같은 뿌리다
 - **`V4` 마이그레이션** — Docker 확보 후 `FlywayMigrationTest` 까지 실행한다
 
