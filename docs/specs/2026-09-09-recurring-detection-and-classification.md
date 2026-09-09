@@ -8,7 +8,7 @@
 - 관련 API: [REC-01](../api-spec/endpoints/rec.md) · [REC-02](../api-spec/endpoints/rec.md) · [REC-03](../api-spec/endpoints/rec.md) · [TX-02](../api-spec/endpoints/tx.md) · [TX-03](../api-spec/endpoints/tx.md) · [TX-04](../api-spec/endpoints/tx.md)
 - 관련 Event: 없음 (2026-09-09 확인 완료 — §Event 영향)
 - 이전 Spec: 없음
-- 요구사항과 차이: 있음. `AI-001` 의 `기술·연동` 이 `Python Service` 로 적혀 있으나 이 Spec 은 **Financial(Java)** 구현을 전제한다. 근거는 §핵심 설계 1. `요구사항 정의서.md` 1656행의 표기는 담당자가 직접 반영한다.
+- 요구사항과 차이: 없음. `AI-001` 의 `기술·연동` 표기를 `Python Service` → `Financial Service` 로 정정해 이 Spec 의 Financial(Java) 전제와 일치시켰다 (`요구사항 정의서.md` 1656행). 근거는 §핵심 설계 1. 업무 코드 `AI-001` 과 `Part: AI` 는 `AI-002`·`AI-007` 의 선행 참조 때문에 그대로 둔다.
 - API 변경 여부: 있음(완료). `REC-01` 은 커밋 `e37a14a` 에서 보완했다. `REC-02`·`REC-03` 은 2026-09-09 확인으로 확정했다. 상태는 모두 `REVIEW` 를 유지한다.
 - Event Contract 변경 여부: 없음
 
@@ -61,7 +61,7 @@
 
 ### 1. 구현 위치는 Financial 이다
 
-`AI-001` 의 티켓 표기는 `Python Service` 이나 아래 근거로 **Financial(Java)** 에 둔다. 사용자 승인을 받았다.
+`AI-001` 의 표기는 `Python Service` 였으나 아래 근거로 **Financial(Java)** 에 둔다. 2026-09-09 `요구사항 정의서.md` 1656행을 `Financial Service` 로 정정했다. 업무 코드와 `Part: AI` 는 `AI-002`·`AI-007` 의 선행 참조 때문에 유지한다.
 
 | 근거 | 확인 |
 | --- | --- |
@@ -275,7 +275,6 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 - **컬럼 확정 3건 (스키마 소유 담당)** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부. 회신했고 답 대기다
 - **`docs/ERD.sql` 컬럼 10개 반영** — `financial` 스키마 소유 범위. 확정 후 반영 주체를 정한다
 - **요구사항 9장 621행 `RecurringPattern` 행 갱신** — 현재 *"분류, 주기, 평균 금액, 근거 거래, 상태"* 뿐이라 위 컬럼들이 없다. 요구사항 정본 소유 범위
-- **`AI-001` 의 `기술·연동` 표기 수정** — `요구사항 정의서.md` 1656행의 `Python Service` → Financial. 담당자가 직접 반영한다
 - **후보 상태 되돌리기 API 경로** — `FR-NORM-010` 충족을 위해 `REC-02` 계약에 추가 검토. 저장 원본은 컬럼 분리로 확보됐다
 - **`OQ-011` 정산 외 반복 유입** — 임대 수입·정기 납품 대금 등을 `REC` 가 다루는지 요구사항에 답이 없다. `.claude/harness/open-questions.md` 에 기록했으나 **그 파일은 `.gitignore` 대상이라 팀에 공유되지 않는다.** 팀 결정이 필요하다
 - **선행 대기** — `BE-005`·`BE-007` 거래 데이터, `BE-001` 공통 구조. 도착 전에는 골든 거래셋으로 규칙을 검증한다
