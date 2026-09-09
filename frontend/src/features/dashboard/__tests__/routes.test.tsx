@@ -1,22 +1,28 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { BrowserRouter } from 'react-router-dom'
 import { afterEach, expect, it } from 'vitest'
-import App from '../../../App'
+import { App } from '@/app/App'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  window.history.replaceState(null, '', '/')
+})
 
-it('루트에서 구현된 대시보드를 열고 기존 화면에서도 SCR-05 링크로 돌아온다', async () => {
+it('/#dash-plan에서 원본 화면 안에 추가 분석 기능만 표시한다', async () => {
+  window.history.replaceState(null, '', '/#dash-plan')
   const user = userEvent.setup()
   render(
-    <MemoryRouter initialEntries={['/']}>
+    <BrowserRouter>
       <App />
-    </MemoryRouter>,
+    </BrowserRouter>,
   )
-  await screen.findByRole('region', { name: '적용 결과 요약' })
-  await user.click(screen.getByRole('link', { name: '내 가게 진단' }))
-  expect(screen.getByText('Phase 1 Skeleton')).toBeInTheDocument()
-  await user.click(screen.getByRole('link', { name: 'SCR-05' }))
-  await screen.findByRole('region', { name: '적용 결과 요약' })
-  expect(screen.queryByText('Phase 1 Skeleton')).not.toBeInTheDocument()
+  expect(screen.getByText('앞으로 1년, 돈이 모자라는 달 없이 버틸 수 있어요.')).toBeInTheDocument()
+  expect(screen.getByText('맞춤 계획 일정')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: /비교 보기/ })).toBeInTheDocument()
+  expect(screen.getByText('월별 수치를 표로 보기')).toBeInTheDocument()
+  expect(screen.getByText('상세 수치와 데이터 기준')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: '전망 보기' }))
+  expect(screen.getByRole('img', { name: /전망 보기/ })).toBeInTheDocument()
 })

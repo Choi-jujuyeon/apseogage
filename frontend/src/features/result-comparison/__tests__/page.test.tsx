@@ -2,7 +2,6 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from '../../../App'
 import { ComparisonPage } from '../ComparisonPage'
 import type { ComparisonLoader, ComparisonSnapshot } from '../model'
 import { demoComparison } from '../sample'
@@ -134,22 +133,6 @@ describe('FE-009 결과 비교 화면', () => {
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
-  it('대시보드 결과 분석 링크로 열고 하위 탭과 샘플 표시를 유지한다', async () => {
-    const user = userEvent.setup()
-    render(
-      <MemoryRouter initialEntries={['/dashboard']}>
-        <App />
-      </MemoryRouter>,
-    )
-    await screen.findByRole('region', { name: '적용 결과 요약' })
-    await user.click(screen.getByRole('link', { name: '결과 분석' }))
-    await screen.findByRole('heading', { name: '작년과 겹쳐 보기' })
-    expect(screen.getByRole('link', { name: '결과 분석' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('샘플 데이터')).toBeInTheDocument()
-    expect(screen.queryByText('Phase 1 Skeleton')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: '시뮬레이션 돌려보기' }))
-    await screen.findByRole('region', { name: '적용 결과 요약' })
-  })
   it('전년도와 전망의 연도를 명시하고 기본 예상 표시를 전환한다', async () => {
     const user = userEvent.setup()
     renderPage()

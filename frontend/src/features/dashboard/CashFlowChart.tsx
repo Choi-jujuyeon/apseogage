@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatWon, formatWonDelta } from '../../lib/money'
+import { formatWon, formatWonDelta } from '@/shared/lib/money'
 import { formatManWon } from './format'
 import { createChartMonths, monthLabel } from './model'
 import type { DashboardSnapshot } from './model'

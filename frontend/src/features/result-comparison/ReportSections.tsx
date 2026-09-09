@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import { formatManWon } from '../dashboard/format'
-import { formatWonDelta } from '../../lib/money'
+import { formatWonDelta } from '@/shared/lib/money'
 import type { ComparisonSnapshot } from './model'
 
 // Structure and measurements ported from final prototype's SimReport, not ResultScreen.

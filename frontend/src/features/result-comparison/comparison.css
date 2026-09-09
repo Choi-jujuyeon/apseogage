@@ -1,5 +1,13 @@
 /* Final prototype SimReport: same section order and desktop measurements.
    Only data semantics, missing/disabled states and narrow-screen wrapping differ. */
+.df-app.rc-prototype-table {
+  min-height: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .rc-content {
   display: flex;
   flex-direction: column;

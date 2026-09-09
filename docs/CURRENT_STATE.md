@@ -36,7 +36,7 @@ HTML의 브라우저 제목(v54)과 본문 제목(v53)은 다르므로 숫자만
 
 사용자 교정에 따라 원본 SimReport의 판정·잔액 세 장면·유형 적합도·원인/개선안·기여도·하단 액션을 복원한다. FE-009/014/015는 같은 화면 안의 개발 책임 분담이며 미연동 구획을 제거할 근거가 아니다. [FE 24개 화면 계약](FRONTEND_PROTOTYPE_CONTRACT.md)을 공통 인수 기준으로 적용한다.
 
-실제 SIM-02/인증·사업장 선택, FE-014의 실제 원인/개선안 데이터, FE-015 저장/히스토리·FE-020 Job 연결은 완료되지 않았다. 내부 FE 모델은 확정 API DTO가 아니며 SIM-02 REVIEW 보완안을 합의 후 어댑터로 연결한다. 공통 셸은 `features/simulation/SimulationShell.tsx`의 임시 재사용 컴포넌트이며 FE-002 정본을 대체하지 않는다.
+실제 SIM-02/인증·사업장 선택, FE-014의 실제 원인/개선안 데이터, FE-015 저장/히스토리·FE-020 Job 연결은 완료되지 않았다. 내부 FE 모델은 확정 API DTO가 아니며 SIM-02 REVIEW 보완안을 합의 후 어댑터로 연결한다. 공통 셸은 `features/result-comparison/SimulationShell.tsx`의 임시 재사용 컴포넌트이며 FE-002 정본을 대체하지 않는다.
 
 작업 브랜치 `feature/fe-result-comparison-S15P21A308-272`는 사용자 승인으로 대시보드 커밋 `0b05afd`에서 분리했다. 후속 숫자 표 교정과 커밋·푸시를 명시적으로 승인받았으며, 원격 확인 후 대시보드 MR 병합 커밋 `af7c1bb`까지 fast-forward했다. 2026-09-09 재조회에서 기준 `origin/Develop`은 `af7c1bb`로 확인했다. 이후 작업도 새로 fetch하여 최신성을 확인해야 한다. MR 생성·병합·Jira 개발 완료 전환은 이번 승인에 포함되지 않는다.
 

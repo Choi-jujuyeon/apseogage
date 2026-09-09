@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { SimulationShell } from '../simulation/SimulationShell'
+import { SimulationShell } from './SimulationShell'
 import { ComparisonContent } from './ComparisonContent'
 import { validateComparison } from './model'
 import type { ComparisonLoader, ComparisonSnapshot } from './model'
