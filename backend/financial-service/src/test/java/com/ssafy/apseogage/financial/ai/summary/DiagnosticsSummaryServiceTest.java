@@ -1,0 +1,376 @@
+package com.ssafy.apseogage.financial.ai.summary;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ssafy.apseogage.financial.ai.summary.application.DiagnosticsSummaryService;
+import com.ssafy.apseogage.financial.ai.summary.application.FigureExtractor;
+import com.ssafy.apseogage.financial.ai.summary.application.MetricAssembler;
+import com.ssafy.apseogage.financial.ai.summary.application.SummaryGenerationException;
+import com.ssafy.apseogage.financial.ai.summary.application.SummaryGenerator;
+import com.ssafy.apseogage.financial.ai.summary.application.SummaryVerifier;
+import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
+import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
+import com.ssafy.apseogage.financial.ai.summary.domain.SafeContext;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryStatus;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityCode;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityStatus;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ReadOnlyTool;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolBasis;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.financial.common.error.BusinessException;
+import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 조회 → 생성 → 검증 → 조립 전 과정.
+ *
+ * <p><b>Docker 가 필요하지 않다.</b> {@code TwinReadTool} 은 통합 테스트로 이미 검증했고
+ * ({@code TwinReadToolIntegrationTest}), 이 테스트는 그 payload 를 입력으로 받는다.
+ *
+ * <p>{@link SummaryGenerator} 를 Fake 로 바꿔 <b>환각·예측값·장애·타임아웃·빈 응답을
+ * 모두 주입</b>한다 — 실제 LLM 보다 재현성 있게 검증된다.
+ */
+class DiagnosticsSummaryServiceTest {
+
+	private static final YearMonth MONTH = YearMonth.of(2026, 8);
+
+	private static final AiRequestContext CONTEXT = new AiRequestContext(
+			10L, 20L, 30L, null, ToolBasis.ofTwin(18L), false,
+			Map.of(CapabilityCode.STORE_FINANCIAL_READ, CapabilityStatus.AVAILABLE));
+
+	/** {@code TwinReadTool} 이 실제로 돌려주는 모양의 payload. */
+	private static Map<String, Object> payload() {
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("month", "2026-08");
+		p.put("cashIn", 40_000_000L);
+		p.put("cashOut", 38_760_000L);
+		p.put("netCashFlow", 1_240_000L);
+		p.put("currentCashBalance", 8_700_000L);
+		p.put("sales", 32_400_000L);
+		p.put("materialCost", 8_262_000L);
+		p.put("materialCostRatio", 25.5);
+		p.put("twinVersion", 18L);
+		p.put("asOf", OffsetDateTime.of(2026, 9, 1, 9, 0, 0, 0, ZoneOffset.ofHours(9)));
+		p.put("sourceSyncedAt", OffsetDateTime.of(2026, 9, 1, 8, 55, 0, 0, ZoneOffset.ofHours(9)));
+		p.put("confidenceLevel", "HIGH");
+		p.put("dataCoverageDays", 45);
+		p.put("unclassifiedTransactionCount", 3);
+		p.put("unmatchedSettlementCount", 0);
+		return p;
+	}
+
+	/** payload 를 그대로 돌려주는 Fake Tool. */
+	private static ReadOnlyTool tool(Map<String, Object> result) {
+		return new ReadOnlyTool() {
+			@Override
+			public ToolCode code() {
+				return ToolCode.TWIN_SUMMARY_READ;
+			}
+
+			@Override
+			public Map<String, Object> read(AiRequestContext context, Map<String, String> params) {
+				return result;
+			}
+		};
+	}
+
+	private static DiagnosticsSummaryService service(
+			Map<String, Object> toolResult, Function<SafeContext, GeneratedSummary> generator) {
+
+		return new DiagnosticsSummaryService(
+				List.of(tool(toolResult)),
+				new MetricAssembler(),
+				java.util.Optional.of(generator::apply),
+				new SummaryVerifier(new FigureExtractor()));
+	}
+
+	/** AI Service 미연동 — SummaryGenerator 빈이 없는 상태. */
+	private static DiagnosticsSummaryService withoutGenerator(Map<String, Object> toolResult) {
+		return new DiagnosticsSummaryService(
+				List.of(tool(toolResult)),
+				new MetricAssembler(),
+				java.util.Optional.empty(),
+				new SummaryVerifier(new FigureExtractor()));
+	}
+
+	@Nested
+	@DisplayName("정상 흐름")
+	class Verified {
+
+		@Test
+		@DisplayName("숫자가 모두 일치하면 VERIFIED 이고 문장이 담긴다")
+		void verified() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"8월은 순현금흐름이 1,240,000원 늘었습니다.",
+					List.of("매출은 32,400,000원입니다.", "재료비 비중은 25.5%입니다."),
+					List.of("미분류 거래 3건은 요약에 반영되지 않았습니다.")))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(result.headline()).contains("1,240,000원");
+			assertThat(result.body()).hasSize(2);
+			assertThat(result.limitations()).hasSize(1);
+			assertThat(result.notice()).isNull();
+			assertThat(result.verification().mismatchCount()).isZero();
+			assertThat(result.verification().checkedFigures()).isEqualTo(4);
+		}
+
+		@Test
+		@DisplayName("basis 에 Twin 버전과 기준 시각이 담긴다 (FR-AI-014)")
+		void basis() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"순현금흐름 1,240,000원.", List.of(), List.of())).summarize(CONTEXT, MONTH);
+
+			assertThat(result.basis().twinVersion()).isEqualTo(18L);
+			assertThat(result.basis().asOf().getOffset()).isEqualTo(ZoneOffset.ofHours(9));
+			assertThat(result.basis().sourceSyncedAt()).isNotNull();
+		}
+
+		@Test
+		@DisplayName("coverage 는 0이어도 담긴다 (감추면 요약이 거짓이 된다)")
+		void coverageAlwaysPresent() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"순현금흐름 1,240,000원.", List.of(), List.of())).summarize(CONTEXT, MONTH);
+
+			assertThat(result.coverage().unclassifiedTransactionCount()).isEqualTo(3);
+			assertThat(result.coverage().unmatchedSettlementCount()).isZero();
+		}
+
+		@Test
+		@DisplayName("metrics 는 Tool payload 에서만 조립된다 (Spec 설계 5)")
+		void metricsFromToolOnly() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"순현금흐름 1,240,000원.", List.of(), List.of())).summarize(CONTEXT, MONTH);
+
+			assertThat(result.metrics())
+					.extracting(m -> m.code())
+					.contains("NET_CASH_FLOW", "SALES", "MATERIAL_COST",
+							"MATERIAL_COST_RATIO", "CURRENT_CASH_BALANCE",
+							"UNCLASSIFIED_TRANSACTION_COUNT", "DATA_COVERAGE_DAYS");
+			assertThat(MetricAssembler.valueOf(result.metrics(), "NET_CASH_FLOW"))
+					.isEqualByComparingTo("1240000");
+		}
+
+		@Test
+		@DisplayName("매출이 0이면 materialCostRatio 지표를 만들지 않는다")
+		void noRatioWhenNoSales() {
+			Map<String, Object> p = payload();
+			p.put("sales", 0L);
+			p.put("materialCostRatio", null);
+
+			DiagnosticsSummary result = service(p, ctx -> new GeneratedSummary(
+					"순현금흐름 1,240,000원.", List.of(), List.of())).summarize(CONTEXT, MONTH);
+
+			assertThat(result.metrics()).extracting(m -> m.code())
+					.doesNotContain("MATERIAL_COST_RATIO");
+		}
+	}
+
+	@Nested
+	@DisplayName("폐기 흐름 — AI 가 틀린 숫자를 말했다")
+	class Discarded {
+
+		@Test
+		@DisplayName("숫자가 어긋나면 DISCARDED 이고 문장은 null, 수치는 남는다")
+		void discarded() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"8월은 순현금흐름이 9,999,999원 늘었습니다.", List.of(), List.of()))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(result.headline()).isNull();
+			assertThat(result.body()).isNull();
+			// 수치는 남는다. 화면이 계속 동작해야 한다 (FR-AI-013).
+			assertThat(result.metrics()).isNotEmpty();
+			assertThat(result.basis()).isNotNull();
+			assertThat(result.notice()).isNotBlank();
+			assertThat(result.verification().mismatchCount()).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("폐기 시 한계 문구도 함께 버린다 (근거가 없다)")
+		void limitationsDropped() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"순현금흐름이 9,999,999원 늘었습니다.", List.of(),
+					List.of("미분류 거래 3건은 반영되지 않았습니다.")))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(result.limitations()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("예측값을 넣으면 폐기된다 (Spec E2)")
+		void forecastDiscarded() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"순현금흐름이 1,240,000원 늘었습니다.",
+					List.of("다음 달 예상 매출은 35,000,000원입니다."), List.of()))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("근거 숫자가 없는 문장도 폐기된다 (Spec 설계 2)")
+		void noFiguresDiscarded() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"이번 달은 전반적으로 어려운 달이었습니다.", List.of(), List.of()))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(result.verification().checkedFigures()).isZero();
+		}
+	}
+
+	@Nested
+	@DisplayName("미제공 흐름 — AI 장애가 화면을 막지 않는다 (FR-AI-013, Spec 설계 6)")
+	class Unavailable {
+
+		@Test
+		@DisplayName("생성기가 예외를 던지면 UNAVAILABLE 이고 수치는 남는다")
+		void generatorThrows() {
+			DiagnosticsSummary result = service(payload(), ctx -> {
+				throw new SummaryGenerationException("AI 응답 실패");
+			}).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+			assertThat(result.headline()).isNull();
+			assertThat(result.metrics()).isNotEmpty();
+			assertThat(result.basis().twinVersion()).isEqualTo(18L);
+			assertThat(result.notice()).isNotBlank();
+		}
+
+		@Test
+		@DisplayName("예상 못 한 런타임 예외도 화면을 막지 않는다")
+		void anyRuntimeException() {
+			DiagnosticsSummary result = service(payload(), ctx -> {
+				throw new IllegalStateException("커넥션 풀 고갈");
+			}).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+			assertThat(result.metrics()).isNotEmpty();
+		}
+
+		@Test
+		@DisplayName("타임아웃도 UNAVAILABLE 이다 (503 이 아니다)")
+		void timeout() {
+			DiagnosticsSummary result = service(payload(), ctx -> {
+				throw new SummaryGenerationException(
+						"예산 초과", new java.util.concurrent.TimeoutException());
+			}).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+			assertThat(result.metrics()).isNotEmpty();
+		}
+
+		@Test
+		@DisplayName("빈 문장을 정상처럼 통과시키지 않는다")
+		void blankSummary() {
+			DiagnosticsSummary result = service(payload(),
+					ctx -> new GeneratedSummary("   ", List.of("", "  "), List.of()))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+		}
+
+		@Test
+		@DisplayName("생성기가 null 을 돌려줘도 죽지 않는다")
+		void nullSummary() {
+			DiagnosticsSummary result = service(payload(), ctx -> null).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+		}
+
+		@Test
+		@DisplayName("AI Service 미연동이면 UNAVAILABLE 이고 수치는 정상 반환된다")
+		void generatorNotWired() {
+			// 구현체가 없을 때 Fake 를 기본 빈으로 두면 운영에 가짜 요약이 나간다.
+			// 미연동은 오류가 아니라 "아직 안 된 것" 이다 (S15P21A308-340 과 같은 원칙).
+			DiagnosticsSummary result = withoutGenerator(payload()).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+			assertThat(result.headline()).isNull();
+			assertThat(result.metrics()).isNotEmpty();
+			assertThat(result.basis().twinVersion()).isEqualTo(18L);
+			assertThat(result.coverage().unclassifiedTransactionCount()).isEqualTo(3);
+			assertThat(result.notice()).isNotBlank();
+		}
+
+		@Test
+		@DisplayName("미연동 상태에서도 확정 Twin 이 없으면 TWIN_NOT_READY 다")
+		void notWiredButNoTwin() {
+			// 미연동을 이유로 근거 없는 응답을 만들지 않는다.
+			assertThatThrownBy(() -> withoutGenerator(Map.of()).summarize(CONTEXT, MONTH))
+					.isInstanceOf(BusinessException.class);
+		}
+	}
+
+	@Nested
+	@DisplayName("근거가 없으면 요약하지 않는다")
+	class NoBasis {
+
+		@Test
+		@DisplayName("확정 Twin 이 없으면 TWIN_NOT_READY 다 (0원 요약을 만들지 않는다)")
+		void twinNotReady() {
+			assertThatThrownBy(() -> service(Map.of(), ctx -> new GeneratedSummary(
+					"요약", List.of(), List.of())).summarize(CONTEXT, MONTH))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.TWIN_NOT_READY);
+		}
+	}
+
+	@Nested
+	@DisplayName("Safe Context — LLM 에 넘어가는 것 (NFR-034, FR-AI-019)")
+	class SafeContextBoundary {
+
+		@Test
+		@DisplayName("생성기가 받는 값은 집계 수치뿐이다")
+		void onlyAggregates() {
+			AtomicReference<SafeContext> captured = new AtomicReference<>();
+
+			service(payload(), ctx -> {
+				captured.set(ctx);
+				return new GeneratedSummary("순현금흐름 1,240,000원.", List.of(), List.of());
+			}).summarize(CONTEXT, MONTH);
+
+			SafeContext ctx = captured.get();
+			assertThat(ctx.month()).isEqualTo(MONTH);
+			assertThat(ctx.metrics()).isNotEmpty();
+			assertThat(ctx.unclassifiedCount()).isEqualTo(3);
+			assertThat(ctx.confidenceLevel()).isEqualTo("HIGH");
+
+			// 원문 거래·계좌번호를 담을 필드 자체가 없다. 타입이 경계를 강제한다.
+			assertThat(SafeContext.class.getRecordComponents())
+					.extracting(java.lang.reflect.RecordComponent::getName)
+					.containsExactlyInAnyOrder("month", "metrics", "unclassifiedCount",
+							"unmatchedCount", "dataCoverageDays", "confidenceLevel");
+		}
+
+		@Test
+		@DisplayName("LLM 이 보는 숫자와 대조하는 숫자가 같은 출처다")
+		void sameSource() {
+			AtomicReference<SafeContext> captured = new AtomicReference<>();
+
+			DiagnosticsSummary result = service(payload(), ctx -> {
+				captured.set(ctx);
+				return new GeneratedSummary("순현금흐름 1,240,000원.", List.of(), List.of());
+			}).summarize(CONTEXT, MONTH);
+
+			// 같은 출처라서 LLM 이 값을 바꾸면 반드시 잡힌다.
+			assertThat(captured.get().metrics()).isEqualTo(result.metrics());
+		}
+	}
+}

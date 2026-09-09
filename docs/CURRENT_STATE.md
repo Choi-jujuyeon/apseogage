@@ -221,10 +221,12 @@ v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 
 ## 아직 남은 결정과 병목
 
-- **Internal REST 계약을 담을 자리가 명세에 없다** (`OQ-012`). `docs/api-spec/**`에 `/internal` 경로가 0건인데 CLAUDE.md §6가 이 경로를 요구한다. Gateway→Auth(권한 캐시), Gateway→Notification(Alert), Simulation→Financial(Twin Safe Context), 소유 서비스→AI 네 경계가 모두 여기서 막힌다. 문서 구조 결정이므로 임의로 만들지 않았다.
-- **서비스 간 사용자·사업장 문맥 전달 규약이 없다** (`OQ-013`). Gateway가 Ownership을 판정한 뒤 그 값을 넘기는 방법이 정의돼 있지 않다. DB 권한은 스키마 단위여서 사업장 격리(`NFR-007`)가 전적으로 이 값의 신뢰성에 달려 있다. 헤더 방식을 제안했고 확정은 아니다.
-- **`twinVersion`이 두 서비스에서 다른 값을 가리킨다** (`OQ-014`). financial은 `version_no`, simulation은 `twin_version_id`를 쓴다. 계약(`TWIN-03`)은 번호를 뜻하므로 simulation이 어긋난 쪽이다. 조회가 0건이 되어 조용한 오작동으로 보인다.
-- **AI Service 오케스트레이션 방식을 최태선과 합의해야 한다** (`OQ-015`). 챗봇(`AI-010`)은 무상태 2회 호출로 설계했고 AI CFO 탐색(`AI-008`)은 반복 탐색이라 다른 구조가 맞을 수 있다. 한 AI Service에 두 방식이 공존하면 안 되고, 둘 다 Sprint 3이다.
+> **2026-09-09: `OQ-011`~`OQ-016` 여섯 건이 모두 `RESOLVED`가 됐다.** 근거·선택지·반영 위치는 [Open Questions](open-questions.md)에 있다. 아래는 그 결정에서 **따라 나온 실행 과제**다.
+
+- **`internal/` 계약 4개 중 2개가 골격만 있다** (`OQ-012` `RESOLVED`). [`api-spec/internal/`](api-spec/internal/README.md)을 신설했고 `financial.md`(`FIN-I01`·`FIN-I02`)·`ai.md`(`AI-I01`~`I03`)는 초안이 있다. **`auth.md`는 최주연, `notification.md`는 Notification 담당·박재명이 채운다** — 소비자 요구만 적어 뒀다. Auth를 임의로 정하지 않은 이유는 권한 모델을 잘못 추측하면 그 어긋남이 인증 경로에 생겨 fail-closed로 전체가 막히기 때문이다.
+- **`simulation_run`에 `twin_version_no` Migration이 필요하다** (`OQ-014` `RESOLVED`). 계약의 `twinVersion`은 번호이고 `simulation_run`은 내부 PK만 저장한다. `FIN-I01`이 두 값을 함께 주도록 정했으니, 받는 쪽 컬럼을 새 Flyway 버전으로 쌓아야 한다. **`simulation` 스키마는 최태선 소유**이므로 Migration은 작성하지 않았다. `scenario_version.base_twin_version_id`도 같은 판단이 필요하다.
+- **도메인 서비스에 HTTP 엔드포인트가 아직 하나도 없다.** 저장소 전체 Controller 2개가 모두 `gateway-api`의 Health이고 `ApiPaths`도 거기에만 있다. `OQ-012`·`OQ-013`으로 규약은 정했으니, **첫 도메인 엔드포인트를 만드는 사람이 그 패턴을 세운다** — `common.md` §13을 먼저 읽는다.
+- **AI Service 자체가 없다** (`OQ-015` `RESOLVED`). 무상태 조언자 구조와 `AI-I01`~`I03` 계약은 정했다. `ai/` 디렉터리에 구현이 붙기 전까지 모든 AI 기능은 인터페이스 + Fake 상태로 `UNAVAILABLE`을 반환한다.
 - 현재 `READY` API는 0건이다. 110개 활성 계약은 모두 `REVIEW`이므로, 담당 API의 요청·응답·오류·Enum을 소비자와 합의해 `READY`로 바꾸는 일이 구현보다 먼저다.
 - `FE-024`는 고대영이다. 실명 미정이던 FE 5건은 위의 Jira 현행 배정으로 정리했고, 명세 책임/구현 담당 구분은 `API_WORK_ASSIGNMENT.md`를 따른다.
 - POS 연결 확인 세션, 계좌 소유 확인, 거래 중복 방지 구조는 ERD 검토본에 반영했다. 담당자의 명칭·제약 합의와 Backend·운영 Migration 반영이 필요하다.

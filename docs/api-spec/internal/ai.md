@@ -1,0 +1,259 @@
+# Internal — AI Service
+
+> 제공: AI Service (최태선·고대영) · 소비: Simulation·Financial·Notification
+>
+> 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.
+
+| ID | 용도 | 소비자 | 상태 |
+|---|---|---|---|
+| [`AI-I01`](#ai-i01-tool-선택-제안) | Tool 선택 제안 | Simulation (`AI-11`) | `REVIEW` |
+| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`) | `REVIEW` |
+| [`AI-I03`](#ai-i03-구조화-변환) | 자연어 → 구조화 | Simulation (`AI-08` 탐색 전략) | `REVIEW` |
+
+---
+
+## AI Service의 위치 — `OQ-015` `RESOLVED`
+
+> [!IMPORTANT]
+> **AI Service는 무상태 조언자다. 루프는 항상 소유 서비스가 돌린다.**
+
+```
+소유 서비스 → AI Service ①   "이 질문에 어떤 Tool 이 필요해?"   → Tool 제안 (AI-I01)
+소유 서비스   Tool Gateway 로 검증·거절·실행                    → Tool 결과
+소유 서비스 → AI Service ②   "이 결과로 답 만들어"              → 문장 초안 (AI-I02)
+소유 서비스   교차검증 → 불일치면 폐기
+```
+
+챗봇은 N=2회, AI CFO 탐색(`AI-08`)은 상한까지 N회. **호출 횟수만 다르고 구조는 같다.**
+
+### 왜 이 구조인가
+
+| 이유 | 근거 |
+|---|---|
+| **AI Service가 루프를 소유하면 턴 간 상태를 들어야 한다.** 스키마도 DB 계정도 없고, 인메모리에 두면 Simulation A/B 수평 확장에서 깨진다 | CLAUDE.md §5·§6 |
+| **탐색 상한은 숫자 판정이다.** 후보 100/하드 1,000을 AI가 정하면 안 된다 | 제1원칙, `NFR-013` |
+| **LLM은 Tool을 선택할 수 있으나 실행 권한을 갖지 않는다.** AI Service가 Tool Gateway를 부르면 그 요청에 `businessId`가 실려야 하고, AI Service가 주장하는 값을 신뢰할 수 없다 | CLAUDE.md §7 |
+| **생성자와 검증자가 분리된다.** 숫자 교차검증을 소유 서비스가 하므로 AI가 자기 응답을 검증하는 구조가 되지 않는다 | `FR-AI-010` |
+| `AI-08`은 이미 `202` + Job이다. Job 워커가 루프의 자연스러운 주인이다 | `AI-08`, `JOB-01~04` |
+
+### LangGraph를 쓸 수 있는 범위
+
+**단일 호출 안에서만** 쓴다 — 프롬프트 체이닝, 구조화 출력 재시도, 조건부 분기, 상한 있는 재생성 루프. `FR-AI-009`의 "불일치 응답 폐기·재생성"이 그 지점이다.
+
+**Tool 실행은 절대 하지 않는다.** LangGraph 노드에서 HTTP로 Tool Gateway나 DB를 부르지 않는다.
+
+### Grant 토큰은 만들지 않는다
+
+LangGraph가 Tool을 직접 부르는 구조라면 불투명 Grant 토큰이 필요했다. **이 결정으로 필요가 사라졌다** — AI Service는 범위를 알 필요가 없다.
+
+---
+
+## [AI-I01] Tool 선택 제안
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 소비 | Simulation (`AI-11` 챗봇 1단계) |
+| 타임아웃 | 8초 (`AI-11` 40초 예산 안) |
+| 근거 | `FR-AI-016`, `FR-AI-017`, CLAUDE.md §7 |
+
+### 1. Request
+
+```
+POST /internal/ai/tool-plans
+```
+
+| 필드 | 필수 | 설명 |
+|---|---|---|
+| question | O | 사용자 질문 원문 |
+| history | | 화면 세션의 이전 대화. 최대 10턴·4,000자. **서버에 저장하지 않는다** (`FR-AI-021`) |
+| availableTools | O | 호출 가능한 Tool 목록. Backend가 정한 Allowlist다 |
+| availableTools[].code | O | Tool 코드 |
+| availableTools[].parameters | O | 이름·타입·필수 여부 |
+| availableTools[].description | O | 무엇을 조회하는지 |
+
+> [!IMPORTANT]
+> **`availableTools`는 요청마다 Backend가 넣는다.** AI Service가 Tool 목록을 갖지 않는다 — 갖고 있으면 Allowlist가 두 곳에 생기고 어긋난다. Allowlist 정본은 Backend의 `ToolCode` enum이다.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 |
+|---|---|
+| toolCalls | 제안. 최대 3개 |
+| toolCalls[].code | Tool 코드 |
+| toolCalls[].parameters | 파라미터 (문자열 map) |
+| toolCalls[].reason | 왜 필요한지 (감사 로그용) |
+| answerableWithoutTools | Tool 없이 답할 수 있는지 |
+| outOfScope | 서비스 범위를 벗어난 질문인지 |
+
+```json
+{
+  "toolCalls": [
+    {
+      "code": "STORE_FINANCIAL_READ",
+      "parameters": { "from": "2026-06-01", "to": "2026-08-31" },
+      "reason": "최근 3개월 재료비 추이 비교"
+    }
+  ],
+  "answerableWithoutTools": false,
+  "outOfScope": false
+}
+```
+
+> [!WARNING]
+> **이 응답은 제안일 뿐이다.** Backend의 Tool Gateway가 Registry → OwnershipGuard → Validator → BasisGuard → CapabilityGate를 거쳐 검증·거절한다. AI가 없는 Tool 이름이나 범위 파라미터(`businessId`·`storeId`·`userId`·`scenarioId`·`twinVersion`·`scenarioVersion`)를 넣으면 **버려진다** — 오류로 만들지 않는다.
+
+### 3. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 필수 필드 누락 |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 |
+| `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
+| `503` | `AI_UNAVAILABLE` | LLM 장애 |
+
+---
+
+## [AI-I02] 문장 생성
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 소비 | Simulation (`AI-11`·`AI-06`·`AI-07`) · Financial (`AI-15`) |
+| 타임아웃 | 20초 |
+| 근거 | `FR-AI-010`, `FR-AI-022`, `NFR-034` |
+
+**`S15P21A308-409`의 `SummaryGenerator`가 부를 계약이다.**
+
+### 1. Request
+
+```
+POST /internal/ai/narratives
+```
+
+| 필드 | 필수 | 설명 |
+|---|---|---|
+| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` |
+| question | | 챗봇일 때 사용자 질문 |
+| metrics | O | **인용 가능한 확정 수치.** 이 밖의 숫자를 쓰면 폐기된다 |
+| metrics[].code / label | O | 지표 코드와 표시 이름 |
+| metrics[].value / unit | O | 값과 `KRW` / `PERCENT` / `COUNT` / `DAYS` |
+| metrics[].period | | 기준 기간 |
+| coverage | | 다루지 못한 범위 (미분류·미대사 건수) |
+| sources | | 근거 출처 (`PLAN` / `STORE` / `EXTERNAL`) |
+
+> [!IMPORTANT]
+> **Safe Context만 보낸다** (`NFR-034`, `FR-AI-019`). 원문 거래·계좌번호·거래 상대방 실명·CI·Token을 넣지 않는다. 소비자 쪽은 담을 필드가 없는 타입(`SafeContext` record)으로 이 경계를 강제한다.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 |
+|---|---|
+| headline | 한 줄 요약 |
+| body | 문단 배열 |
+| limitations | 해석 한계 문구 |
+| followUpQuestions | 이어 물을 만한 질문 (챗봇) |
+
+```json
+{
+  "headline": "8월은 순현금흐름이 1,240,000원 늘었지만 재료비 비중이 올랐습니다.",
+  "body": [
+    "매출은 32,400,000원입니다.",
+    "재료비 비중은 25.5%입니다."
+  ],
+  "limitations": ["미분류 거래 3건은 반영되지 않았습니다."],
+  "followUpQuestions": ["재료비가 오른 항목을 볼까요?"]
+}
+```
+
+### 3. 구현이 지켜야 할 것
+
+| 규칙 | 이유 |
+|---|---|
+| **`metrics`의 값을 그대로 쓴다. 어림하지 않는다** | `약 124만원`처럼 쓰면 교차검증에서 폐기된다. **오탐을 만드는 주된 원인이다** |
+| **`metrics`에 없는 숫자를 만들지 않는다** | 소비자가 문장의 모든 숫자를 `metrics`와 대조한다. 하나라도 없으면 **요약 전체가 버려진다** |
+| **예측값을 만들지 않는다** | 향후 전망은 `TWIN-05`·`SIM-*` 영역이다 (`FR-AI-010`) |
+| **숫자가 최소 하나는 들어가야 한다** | 근거 수치가 없는 문장은 소비자가 폐기한다 |
+| **프롬프트와 응답 본문을 로그에 남기지 않는다** | `NFR-032` |
+
+### 4. 소비자의 교차검증 (참고)
+
+AI Service가 알아야 할 것은 아니지만, **왜 위 규칙이 강제인지**를 이해하는 데 필요하다.
+
+소비자는 문장에서 금액·비율·건수·일수를 추출해 `metrics`와 대조한다. 표기 변형(`1,240,000원` = `124만원` = `1억 2000만원`)은 정규화하지만 **값은 관용하지 않는다** — 1원 차이도 폐기다. 불일치가 하나라도 있으면 **문장 전체를 버리고 수치만 표시**한다. 부분 수정하지 않는다 (`FR-AI-010`).
+
+구현: `financial-service`의 `SummaryVerifier` (`S15P21A308-409`).
+
+### 5. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | `metrics` 누락 |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 |
+| `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
+| `503` | `AI_UNAVAILABLE` | LLM 장애·타임아웃 |
+
+**빈 문장을 `200`으로 돌려주지 않는다.** 실패는 실패로 알린다 — 소비자가 빈 문장을 정상으로 오인하면 빈 요약이 사용자에게 나간다.
+
+### 6. 소비자 처리 — `OQ-016` `RESOLVED`
+
+| AI Service 응답 | 사용자 응답 |
+|---|---|
+| `200` + 검증 통과 | `200` + `VERIFIED` |
+| `200` + 검증 실패 | `200` + `DISCARDED` + 수치만 |
+| `4xx`·`5xx`·타임아웃 | **`200` + `UNAVAILABLE` + 수치만** |
+
+**AI 실패를 사용자에게 오류로 전달하지 않는다** (`FR-AI-013`). 수치·차트·탭 이동은 계속 동작한다. `503`은 서버가 응답 예산 안에 응답 자체를 만들 수 없을 때만이다.
+
+---
+
+## [AI-I03] 구조화 변환
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 소비 | Simulation (`AI-08` 탐색 전략) |
+| 타임아웃 | 10초 |
+| 근거 | `FR-AI-004`~`FR-AI-006`, `NFR-013` |
+
+자연어를 Decision Card·제약조건·SearchPolicy로 구조화한다. **`AI-08` 탐색 루프의 매 턴에서 "다음에 무엇을 바꿔볼지"를 받는 데 쓴다.**
+
+### 1. Request
+
+```
+POST /internal/ai/structures
+```
+
+| 필드 | 필수 | 설명 |
+|---|---|---|
+| target | O | `SEARCH_POLICY` / `CONSTRAINT` / `NEXT_MOVE` |
+| text | | 자연어 입력 (사용자 계획 등) |
+| currentState | | 현재 카드·제약·직전 Simulation 결과 요약 |
+| bounds | O | **허용 범위.** Backend가 정한다 |
+
+> [!IMPORTANT]
+> **`bounds`를 AI가 정하지 않는다.** 탐색 후보 상한(기본 100 / 하드 1,000, `NFR-013`), 변경 가능 변수, 잠긴 카드는 Backend 판정이다 (제1원칙). AI는 그 범위 안에서 무엇을 시도할지만 고른다.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 |
+|---|---|
+| structured | 구조화 결과. `target`에 따라 형태가 다르다 |
+| exhausted | 더 시도할 것이 없다고 판단했는지 |
+| confidence | 확신도 |
+
+**`exhausted=true`여도 루프를 끝내는 것은 Backend다.** AI의 판단은 힌트이고, 상한·중단 조건은 Job 워커가 관리한다.
+
+### 3. 오류
+
+`AI-I01`과 같다.
+
+---
+
+## 공통 — 이 서비스가 절대 하지 않는 것
+
+- **금융 숫자를 계산하거나 수정하지 않는다** (CLAUDE.md §7)
+- **DB에 직접 접근하지 않는다.** 스키마도 DB 계정도 없다 (`03-roles.sh`의 계정 4개)
+- **Tool Gateway를 호출하지 않는다**
+- **대화 내역을 저장하지 않는다** (`FR-AI-021`, `OQ-011`)
+- **Kafka Producer·Consumer를 갖지 않는다**

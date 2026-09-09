@@ -1,0 +1,221 @@
+# Internal — Financial Service
+
+> 제공: Financial Service (김민서) · 소비: Simulation Service (최태선·고대영)
+>
+> 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.
+
+`financial` 스키마는 Financial Service가 소유한다. 다른 서비스는 **여기 있는 계약으로만** 그 데이터를 받는다 (CLAUDE.md §6).
+
+| ID | 용도 | 소비자 | 상태 |
+|---|---|---|---|
+| [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
+| [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | `REVIEW` |
+
+---
+
+## [FIN-I01] 확정 Twin Snapshot 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | Financial Service |
+| 소비 | Simulation Service — Simulation/Optimization Job 시작 시 1회 |
+| 타임아웃 | 3초 (호출자가 정한다) |
+| 근거 | `CLAUDE.md §6`, `BR-020`, `TWIN-03` |
+
+**`1 SimulationRun = 1 Financial Twin Snapshot`.** 한 Run에서 후보마다 다시 가져오지 않는다 (CLAUDE.md §6). Job이 시작할 때 한 번 받아 고정한다 — 계산 중 Twin이 바뀌어도 그 Run의 기준은 변하지 않는다 (`BR-020`).
+
+### 1. Request
+
+```
+GET /internal/twins/{businessId}/versions/{twinVersion}
+```
+
+| 항목 | 내용 |
+|---|---|
+| `businessId` | 사업장 ID |
+| `twinVersion` | **버전 번호** (`version_no`). 내부 PK가 아니다 — 아래 참조 |
+
+`latest`를 값으로 허용한다. 최신 확정 버전을 뜻한다.
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
+
+### 2. Response — 200 OK
+
+> [!IMPORTANT]
+> **`twinVersionId`와 `versionNo`를 함께 반환한다** — `OQ-014` `RESOLVED`의 핵심이다.
+>
+> `simulation.simulation_run`은 `twin_version_id`(내부 PK)를 저장하는데, 계약(`TWIN-03`·`AI-11`·`AI-15`)의 `twinVersion`은 **번호**를 뜻한다. Simulation은 `financial` 스키마를 읽을 수 없어 번호↔id 변환 수단이 없다.
+>
+> **두 값을 함께 넘겨 Simulation이 둘 다 저장하게 한다.** `V1__init_simulation.sql`의 "스키마를 넘는 참조는 값 복사로 둔다"는 기존 관례와 같다. 조회 시점에 변환 호출을 추가하지 않으므로 `AI-11`의 40초 예산에 부담이 없다.
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| twinVersionId | Financial 내부 PK. **Simulation이 그대로 저장한다** | number |
+| versionNo | 버전 번호. **계약의 `twinVersion`이 이 값이다** | number |
+| businessId / storeId | 범위 | number |
+| asOf | 데이터 기준 시각 | datetime |
+| sourceSyncedAt | 원자료 마지막 동기화 시각 | datetime |
+| confidenceLevel | Twin 신뢰 수준 | enum |
+| dataCoverageDays | 데이터 보유 일수 | number |
+| currentCashBalance | 기준 시점 현금 잔액 (원 단위 정수) | number |
+| recurringFlows | 반복 현금흐름 (`CONFIRMED`·`MODIFIED`만) | array&lt;object&gt; |
+| recurringFlows[].direction | `IN` / `OUT` | enum |
+| recurringFlows[].category | 분류 | string |
+| recurringFlows[].amount | 금액 (원 단위 정수) | number |
+| recurringFlows[].dayOfMonth | 발생일 | number |
+| expectedFlows | 확정 예정 흐름 (`EXPECTED`) | array&lt;object&gt; |
+| unclassifiedTransactionCount | 미분류 거래 수 | number |
+| unmatchedSettlementCount | 미대사 정산 수 | number |
+
+```json
+{
+  "twinVersionId": 4417,
+  "versionNo": 18,
+  "businessId": 1024,
+  "storeId": 2048,
+  "asOf": "2026-09-01T09:00:00+09:00",
+  "sourceSyncedAt": "2026-09-01T08:55:00+09:00",
+  "confidenceLevel": "HIGH",
+  "dataCoverageDays": 45,
+  "currentCashBalance": 8700000,
+  "recurringFlows": [
+    { "direction": "OUT", "category": "RENT", "amount": 2200000, "dayOfMonth": 25 },
+    { "direction": "OUT", "category": "LABOR_COST", "amount": 5400000, "dayOfMonth": 10 }
+  ],
+  "expectedFlows": [
+    { "direction": "IN", "category": "SETTLEMENT", "amount": 3120000, "expectedAt": "2026-09-03T09:00:00+09:00" }
+  ],
+  "unclassifiedTransactionCount": 3,
+  "unmatchedSettlementCount": 0
+}
+```
+
+**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-032`, `FR-AI-019`). Simulation은 계산에 필요한 집계만 받는다.
+
+### 3. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락 (fail-closed) |
+| `404` | `RESOURCE_NOT_FOUND` | 사업장이 없거나 그 버전이 없음 |
+| `409` | `TWIN_NOT_READY` | 확정 Twin이 아직 없음 |
+
+### 4. 검증 항목
+
+- [ ] `twinVersionId`와 `versionNo`가 **둘 다** 반환된다
+- [ ] `latest`로 요청하면 최신 확정 버전이 온다
+- [ ] `X-Business-Id`와 경로의 `businessId`가 다르면 `404`다 (`403`이 아니다)
+- [ ] 필수 헤더가 없으면 `401`이다
+- [ ] 응답에 계좌번호·거래 상대방 실명이 없다
+- [ ] 금액이 원 단위 정수고 시각에 `+09:00` offset이 있다
+- [ ] 확정 Twin이 없으면 `409`다 (빈 Snapshot을 만들지 않는다)
+
+---
+
+## [FIN-I02] 챗봇용 금융 Safe Context
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | Financial Service |
+| 소비 | Simulation Service — `AI-11` 챗봇의 `STORE_FINANCIAL_READ` Tool |
+| 타임아웃 | 3초 |
+| 근거 | `FR-AI-016`, `FR-AI-019`, `NFR-034`, `NFR-007` |
+
+**`S15P21A308-340`의 `StoreFinancialReadTool`이 부를 계약이다.** 그 Tool이 인터페이스 + `CAPABILITY_NOT_INTEGRATED`로 멈춰 있던 이유가 이 계약의 부재였다 (`OQ-012`).
+
+`FIN-I01`과 나눠 두는 이유: Twin Snapshot은 **계산 입력**이고 이건 **설명 근거**다. 필요한 필드가 다르고, 이쪽은 사용자가 물어본 기간만 잘라 준다.
+
+### 1. Request
+
+```
+GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID |
+| `from` / `to` | O | 조회 기간. `to` 포함. **최대 12개월** |
+
+**기간 상한을 계약에 둔다.** LLM이 Tool 파라미터를 고르므로, 상한이 없으면 전체 이력을 요청할 수 있다.
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller`
+
+> [!IMPORTANT]
+> **범위는 헤더가 정한다.** 요청에 `businessId`를 파라미터로 받지 않는다 — LLM이 그 값을 고를 수 있으면 사업장 격리가 무너진다 (`FR-AI-016`, `NFR-007`). 경로의 `storeId`는 `X-Store-Id`와 일치해야 하고, 다르면 `404`다.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| period | 실제 집계 기간 | object |
+| basis.twinVersionId / versionNo | 근거 Twin | number |
+| basis.asOf / sourceSyncedAt | 기준 시각 | datetime |
+| monthly | 월별 집계 | array&lt;object&gt; |
+| monthly[].month | `YYYY-MM` | string |
+| monthly[].cashIn / cashOut / netCashFlow | 확정 실적 (`OBSERVED`만) | number |
+| monthly[].sales / materialCost / laborCost / rent | 주요 항목 | number |
+| monthly[].materialCostRatio | 재료비 비중. 매출 0이면 `null` | number |
+| currentCashBalance | 현재 현금 잔액 | number |
+| coverage.unclassifiedTransactionCount | 미분류 거래 수 | number |
+| coverage.unmatchedSettlementCount | 미대사 정산 수 | number |
+
+```json
+{
+  "period": { "from": "2026-06-01", "to": "2026-08-31" },
+  "basis": {
+    "twinVersionId": 4417,
+    "versionNo": 18,
+    "asOf": "2026-09-01T09:00:00+09:00",
+    "sourceSyncedAt": "2026-09-01T08:55:00+09:00"
+  },
+  "monthly": [
+    {
+      "month": "2026-08",
+      "cashIn": 40000000, "cashOut": 38760000, "netCashFlow": 1240000,
+      "sales": 32400000, "materialCost": 8262000, "laborCost": 5400000, "rent": 2200000,
+      "materialCostRatio": 25.5
+    }
+  ],
+  "currentCashBalance": 8700000,
+  "coverage": { "unclassifiedTransactionCount": 3, "unmatchedSettlementCount": 0 }
+}
+```
+
+**`OBSERVED`만 집계한다.** 예정·계획을 섞으면 사용자가 실적으로 읽는다 (`FR-NORM-002`). 계좌 간 이동(`INTERNAL_TRANSFER`)은 매출도 비용도 아니므로 제외한다 (기획서 §21).
+
+**월 경계는 KST 반열린 구간이다.** UTC로 자르면 1일 09:00 이전 거래가 앞 달로 밀린다.
+
+`coverage`는 0이어도 반환한다. **감추면 답변이 거짓이 된다** — 미분류 거래 40건이 있는데 "8월 순현금흐름 +124만원"만 말하면 사용자는 완전한 수치로 믿는다.
+
+### 3. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 기간 형식 오류, 12개월 초과, `from > to` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락 |
+| `404` | `RESOURCE_NOT_FOUND` | 매장이 없거나 `X-Store-Id`와 불일치 |
+| `409` | `TWIN_NOT_READY` | 확정 Twin 없음 |
+
+### 4. 소비자 처리 (Simulation)
+
+`409`·타임아웃은 오류로 전달하지 않는다. 해당 조회 기능만 `UNAVAILABLE` + 사유로 바꾸고 **나머지 답변은 계속 만든다** (`FR-AI-020`, §13.5).
+
+| 응답 | Tool 결과 |
+|---|---|
+| `200` | 정상. payload를 교차검증 기준으로 쓴다 |
+| `409 TWIN_NOT_READY` | `UNAVAILABLE` + `NO_DATA_AVAILABLE` |
+| 타임아웃·`5xx` | `UNAVAILABLE` + `EXTERNAL_PROVIDER_UNAVAILABLE` |
+
+### 5. 검증 항목
+
+- [ ] `X-Store-Id`와 경로 `storeId`가 다르면 `404`다
+- [ ] 요청에 `businessId`를 파라미터로 받지 않는다
+- [ ] 13개월을 요청하면 `400`이다
+- [ ] `OBSERVED`만 집계된다 (예정·계획이 섞이지 않는다)
+- [ ] `INTERNAL_TRANSFER`가 매출·비용에서 제외된다
+- [ ] 월 경계가 KST다 (1일 00:00 KST 거래가 그 달에 든다)
+- [ ] 매출 0인 달의 `materialCostRatio`가 `null`이다
+- [ ] `coverage`가 0이어도 반환된다
+- [ ] 응답·로그에 계좌번호와 거래 상대방 실명이 없다
