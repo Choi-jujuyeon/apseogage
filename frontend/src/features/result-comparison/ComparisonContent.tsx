@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { formatWon, formatWonDelta } from '@/shared/lib/money'
 import { formatManWon } from '../dashboard/format'
 import { monthAt, monthLabel } from '../dashboard/model'
+import { PrototypeComparisonTable } from './PrototypeComparisonTable'
 import { ComparisonChart } from './ComparisonChart'
 import { ReportIntro, CashScenes, ReportCauses, ReportActions } from './ReportSections'
 import { comparisonMonths } from './model'
@@ -11,7 +12,19 @@ const range = (base: string) => `${base.replace('-', '.')}–${monthAt(base, 11)
 const moneyClass = (amount: number) =>
   amount < 0 ? 'df-negative' : amount > 0 ? 'df-positive' : ''
 
-export function ComparisonContent({ data }: { data: ComparisonSnapshot }) {
+export function ComparisonContent({
+  data,
+  embedded = false,
+  pendingAnalysis = false,
+  onEdit,
+  hideTopEdit,
+}: {
+  data: ComparisonSnapshot
+  embedded?: boolean
+  pendingAnalysis?: boolean
+  onEdit?: () => void
+  hideTopEdit?: boolean
+}) {
   const months = comparisonMonths(data)
   const [selectedMonth, setSelectedMonth] = useState(data.plan.summary.minimumBalanceAt.slice(0, 7))
   const [showBaseline, setShowBaseline] = useState(false)
@@ -27,17 +40,19 @@ export function ComparisonContent({ data }: { data: ComparisonSnapshot }) {
       : '일정 정보가 아직 제공되지 않았어요.'
   return (
     <div className="rc-content">
-      <ol className="rc-steps" aria-label="시뮬레이션 단계">
-        {['카드 고르기', '기간 정하기', '유형 정하기', '카드 배치하기', '결과 확인'].map(
-          (label, i) => (
-            <li key={label} aria-current={i === 4 ? 'step' : undefined}>
-              <span aria-hidden="true">{i < 4 ? '✓' : '5'}</span>
-              {label}
-            </li>
-          ),
-        )}
-      </ol>
-      <ReportIntro data={data} />
+      {!embedded && (
+        <ol className="rc-steps" aria-label="시뮬레이션 단계">
+          {['카드 고르기', '기간 정하기', '유형 정하기', '카드 배치하기', '결과 확인'].map(
+            (label, i) => (
+              <li key={label} aria-current={i === 4 ? 'step' : undefined}>
+                <span aria-hidden="true">{i < 4 ? '✓' : '5'}</span>
+                {label}
+              </li>
+            ),
+          )}
+        </ol>
+      )}
+      <ReportIntro data={data} onEdit={onEdit} hideTopEdit={hideTopEdit} />
       <CashScenes data={data} />
       <section className="rc-comparison" aria-labelledby="comparison-heading">
         <div className="rc-chapter">
@@ -141,110 +156,15 @@ export function ComparisonContent({ data }: { data: ComparisonSnapshot }) {
           </dl>
         </section>
         {showTable && (
-          <div
-            className="rc-table-scroll"
-            id="comparison-table"
-            tabIndex={0}
-            role="region"
-            aria-label="월별 숫자 표 스크롤"
-          >
-            <span id="comparison-low-month-note" hidden>
-              최저 잔액이 발생하는 달이에요. 순현금흐름이 가장 낮은 달과는 달라요.
-            </span>
-            <table
-              aria-labelledby="comparison-table-title"
-              aria-describedby="comparison-table-help"
-            >
-              <caption>
-                <span id="comparison-table-title">월별 순현금흐름 비교 · 단위 원</span>
-                <span id="comparison-table-help">행을 누르면 해당 월을 자세히 볼 수 있어요.</span>
-              </caption>
-              <colgroup>
-                <col className="rc-table-month-col" />
-                <col />
-                <col className="rc-table-money-col" span={4} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">월</th>
-                  <th scope="col">이 달에 실행하는 카드</th>
-                  <th scope="col" className="rc-table-plan-heading">
-                    현재 계획<small>계획대로 할 때 · 예측</small>
-                  </th>
-                  <th scope="col">
-                    기본 예상<small>카드를 안 할 때 · 예측</small>
-                  </th>
-                  <th scope="col">
-                    계획으로 달라지는 돈<small>현재 계획 − 기본 예상</small>
-                  </th>
-                  <th scope="col">
-                    작년 같은 달<small>전년도 실제 기록</small>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {months.map((m) => (
-                  <tr
-                    key={m.month}
-                    className={
-                      m.month === summary.minimumBalanceAt.slice(0, 7)
-                        ? 'rc-table-low-month'
-                        : undefined
-                    }
-                    aria-current={m.month === selected.month ? 'true' : undefined}
-                    onClick={() => setSelectedMonth(m.month)}
-                  >
-                    <th scope="row">
-                      <button
-                        type="button"
-                        aria-label={`${monthLabel(m.month)} 선택`}
-                        aria-pressed={m.month === selected.month}
-                        aria-describedby={
-                          m.month === summary.minimumBalanceAt.slice(0, 7)
-                            ? 'comparison-low-month-note'
-                            : undefined
-                        }
-                        onClick={() => setSelectedMonth(m.month)}
-                      >
-                        <strong>{Number(m.month.slice(5))}월</strong>
-                        <small>{m.month.slice(0, 4)}</small>
-                      </button>
-                    </th>
-                    <td className="rc-table-cards">
-                      <div>
-                        {data.report?.schedule.some((item) => item.month === m.month) ? (
-                          data.report.schedule
-                            .filter((item) => item.month === m.month)
-                            .map((item, i) => (
-                              <span className="rc-table-card" key={`${item.label}-${i}`}>
-                                {item.label}
-                              </span>
-                            ))
-                        ) : (
-                          <span className="rc-table-empty">
-                            {data.report ? '실행 카드 없음' : '일정 정보 미제공'}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="rc-table-plan-value">{formatWon(m.plan.netCashFlow)}</td>
-                    <td className="rc-table-secondary">{formatWon(m.baseline.netCashFlow)}</td>
-                    <td className={`rc-table-delta ${moneyClass(m.delta)}`}>
-                      {formatWonDelta(m.delta)}
-                    </td>
-                    <td className="rc-table-secondary">
-                      {m.actual === null ? '자료 없음' : formatWon(m.actual)}
-                      <small>{m.actualMonth.replace('-', '.')} · 실제</small>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <PrototypeComparisonTable
+            data={data}
+            selectedMonthIndex={months.indexOf(selected)}
+            onSelectMonth={(index) => setSelectedMonth(months[index]!.month)}
+          />
         )}
       </section>
-      <ReportCauses data={data} />
-      <ReportActions data={data} />
+      <ReportCauses data={data} pendingAnalysis={pendingAnalysis} />
+      <ReportActions data={data} onEdit={onEdit} pendingAnalysis={pendingAnalysis} />
       <details className="rc-basis">
         <summary>위험 지표와 데이터 기준</summary>
         <section aria-label="위험 지표" className="rc-risk-grid">
