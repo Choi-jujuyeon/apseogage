@@ -1,6 +1,6 @@
 # 내부 서비스 간 계약 (Internal REST)
 
-> 결정: 2026-09-09 · [`OQ-012`](../../open-questions.md#oq-012--internal-rest-계약을-담을-자리가-명세에-없다) `RESOLVED`
+> 결정: 2026-09-09 · [`OQ-012`](../../open-questions.md#oq-012--internal-rest-계약을-담을-자리가-없었다) `RESOLVED`
 >
 > **여기 있는 계약은 서비스끼리만 부른다.** 클라이언트가 호출하지 않고, Nginx가 외부로 라우팅하지 않는다.
 

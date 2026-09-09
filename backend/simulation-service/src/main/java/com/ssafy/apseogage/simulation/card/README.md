@@ -4,18 +4,23 @@
 |---|---|
 | 서비스 | `simulation-service` |
 | 소유 스키마 | `simulation` |
-| 요구사항 | FR-SCN-010, FR-STR-001~004 |
+| 요구사항 | FR-SCN-010, FR-SCN-030, BR-047 |
 
 ## 이 폴더가 책임지는 것
 
-1. 카드의 **구조화**는 AI 가 한다. **금액 계산**은 여기서 한다 (CLAUDE.md 7).
-2. AI 가 만든 카드는 사용자 승인 전까지 확정값이 아니다.
-3. `AI_STRUCTURING_SESSION` 은 AI 서비스가 아니라 **Scenario 가 소유**한다 (AI 는 DB 를 갖지 않는다).
+1. 프리셋 선택과 사용자 직접 입력으로 카드·효과·실행 월을 저장한다. 자연어 카드 생성은 폐기된 흐름이며 복구하지 않는다.
+2. AI는 정성적인 효과 후보·입력 설명을 보조한다. 수치·기간을 임의 확정하지 않고 금액 계산은 Simulation Engine이 수행한다.
+3. 회차 길이는 `scenario_card.run_duration_months`, 효과 기준 시점은 `scenario_card_effect.period_anchor`에 저장한다. NULL을 1개월/기본 anchor로 추정하지 않는다.
+4. 확정 저장 매핑과 구형 데이터 재확인은 `docs/api-spec/prototype-v6.md` §8을 따른다. V2는 DB 구조 보완이며 카드 CRUD 구현 자체가 아니다.
 
 ## 담당 테이블
 
-- `SCENARIO_ACTION`
-- `AI_STRUCTURING_SESSION`
+- `SCENARIO_CARD`
+- `SCENARIO_CARD_EFFECT`
+- `SCENARIO_CARD_EXECUTION_MONTH`
+- `SCENARIO_CARD_ALLOWED_MONTH`
+
+V1의 `AI_STRUCTURING_SESSION`은 이번 Migration에서 삭제하지 않지만 신규 카드 생성 경로에 사용하지 않는다.
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
 

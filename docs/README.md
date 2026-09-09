@@ -35,12 +35,12 @@
 
 | 영역 | 기준 문서 | 현재 상태 | 사용 원칙 |
 | --- | --- | --- | --- |
-| 기능·품질·업무 규칙 | [`requirements/`](requirements/README.md) | FR·NFR·BR 291건 | Requirement ID의 정본 |
+| 기능·품질·업무 규칙 | [`requirements/`](requirements/README.md) | FR·NFR·BR 292건 | Requirement ID의 정본 |
 | 통합 기획·인수 | [`요구사항 정의서.md`](요구사항%20정의서.md) | v1.5 | 범위·흐름·화면·E2E 확인 |
-| HTTP API | [`api-spec/`](api-spec/README.md) | 122건 등록, 활성 111건 `REVIEW`, 11건 `DEPRECATED` | `READY`만 최종 구현·연동 계약으로 사용 |
-| API·구현 담당 | [`API_WORK_ASSIGNMENT.md`](API_WORK_ASSIGNMENT.md) | 111개 활성 API와 구현 업무 분담 | 계약 책임과 실제 구현 책임을 구분해 확인 |
+| HTTP API | [`api-spec/`](api-spec/README.md) | 124건 등록, 활성 110건 `REVIEW`, 14건 `DEPRECATED` | `READY`만 최종 구현·연동 계약으로 사용 |
+| API·구현 담당 | [`API_WORK_ASSIGNMENT.md`](API_WORK_ASSIGNMENT.md) | 110개 활성 API와 구현 업무 분담 | 계약 책임과 실제 구현 책임을 구분해 확인 |
 | 비동기 메시지 | [`event-contract.md`](event-contract.md) | Living Document | Producer·Consumer·버전·멱등성 함께 확인 |
-| 데이터 모델 | [ERD.sql](ERD.sql), [스키마 소유](schema-ownership.md) | PostgreSQL REVIEW 검토본 | Backend·운영 Migration 미반영 |
+| 데이터 모델 | [ERD.sql](ERD.sql), [스키마 소유](schema-ownership.md) | PostgreSQL REVIEW 검토본 | 서비스별 V1·Simulation V2 파일 반영, 공용/운영 DB 적용은 별도 |
 | 구조 배경 | [`아키텍쳐_v2.html`](아키텍쳐_v2.html) | **v53. 현재 기준** | 정본과 충돌하는 이전 흐름은 채택하지 않음 |
 | 구조 배경 (이전) | [`아키텍쳐.html`](아키텍쳐.html) | v41. 참고용 | v53 이 대체함 — 구현 기준으로 쓰지 않음 |
 | 화면 탐색 | [`prototypes/`](prototypes/README.md) | 참고 자료 | 제품 동작이나 API 계약을 확정하지 않음 |

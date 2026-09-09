@@ -12,6 +12,8 @@
 2. Consumer 멱등성 키는 `(event_id, processor, processor_version)` 다 (기획서 §49).
 3. Run 은 사용한 `twinVersion` 과 `engineVersion` 을 반드시 기록한다 (재현 가능성).
 4. 결과 종류는 `PREVIEW`/`FINAL`/`REEVALUATED`/`BACKTEST` 다.
+5. 결과 생성 시 실행 정책을 `simulation_result.assumption_snapshot.operatingPolicy`에 복사하고 API `goalEvaluation` 객체를 기존 `profile_evaluation`에 같은 트랜잭션으로 저장한다. 상세는 `docs/api-spec/prototype-v6.md` §8을 따른다.
+6. 과거 결과를 최신 설정으로 재해석하지 않는다. 재평가는 새 run/result로 만들며, BASELINE/평가 없음은 API null로 표현한다. 이 저장 유스케이스의 구현은 V2 Migration 자체와 별도다.
 
 ## 담당 테이블
 

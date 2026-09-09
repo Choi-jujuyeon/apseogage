@@ -2512,6 +2512,8 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 
 ---
 
+<a id="ai-15"></a>
+
 ## [AI-15] 내 가게 진단 요약 리포트
 
 | 항목 | 내용 |
@@ -2520,6 +2522,8 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 | 담당자 | 고대영 |
 | 담당 서비스 | Financial Service (AI Orchestrator 연동) |
 | 요구사항 | FR-AI-022, FR-AI-010, FR-AI-013, FR-AI-014, FR-AI-019 · NFR-034 |
+| 구현 업무 | [AI-009 · 응답 숫자 검증·Fallback](../../요구사항%20정의서.md#work-ai-009)의 진단 요약 적용 범위 |
+| 관련 Jira | [S15P21A308-409 · 진단 요약 응답 조립·숫자 교차검증](https://ssafy.atlassian.net/browse/S15P21A308-409) — 기존 고대영 담당 업무. Controller·HTTP 연동 완료 또는 이 API의 READY 승인을 대신하지 않음 |
 | 인증 | Bearer Access Token |
 
 확정된 Financial Twin 수치를 근거로 이번 달 현금흐름 상황을 문장으로 요약한다. 프로토타입 `내 가게 진단`의 `[요약 리포트]` 탭이 소비한다.

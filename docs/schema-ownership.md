@@ -25,10 +25,9 @@
 >   `financial` 도 같다 (`api` / `batch`). 소유 *서비스* 는 여전히 하나이고,
 >   같은 모듈·같은 DB 계정을 프로파일로 나눈 것이다 — CLAUDE.md §6 의 스키마 공유 조건에 따라
 >   **Flyway 실행 주체는 각각 한쪽뿐**이다 (Financial=`api`, Simulation=Server A).
-> - 현재 적용된 마이그레이션(`backend/auth-service/src/main/resources/db/migration/`)은
->   `app_user` · `auth_identity` · `user_identity` · `business` · `business_member` · `store` ·
->   `audit_log` **7개**다. 위 표의 10개는 이 ERD 검토본의 목표치이며
->   `password_reset_token` · `outbox_event` · `processed_event` 는 아직 미적용이다.
+> - 2026-09-09 S15P21A308-413에서 4개 서비스 V1을 ERD 기준으로 재생성했다.
+>   Auth V1에는 위 표의 10개 테이블이 모두 포함된다. 이는 Git Migration 파일 기준이며 공용/운영 DB 적용 여부는 별도 확인한다.
+> - S15P21A308-224의 Simulation V2는 컬럼 3개·제약·주석만 추가한다. 테이블 수와 스키마 소유자는 바뀌지 않는다. [저장 매핑](api-spec/prototype-v6.md#8-물리-저장-매핑--2026-09-09-합의)을 따른다.
 
 서비스는 자신의 스키마만 조회·변경한다. 같은 스키마의 FK만 선언하고 다른 서비스 ID는 논리 참조로 유지한다. 다른 서비스의 사용자·사업장·Twin 값은 권한 확인한 Internal REST/Event/Snapshot으로 검증한다. 생성 DDL의 BIGINT identity는 내부 PK이며 Public API는 public_id를 노출한다. 기존 UUID 기반 Job ID 이전은 운영 Migration 설계에서 검토한다.
 
@@ -86,11 +85,11 @@
 | --- | --- |
 | `simulation.ai_cfo_run` | 17 |
 | `simulation.simulation_suggestion` | 16 |
-| `simulation.scenario_card_effect` | 21 |
+| `simulation.scenario_card_effect` | 22 |
 | `simulation.optimization_candidate` | 14 |
 | `simulation.optimization_run` | 14 |
 | `simulation.search_policy` | 13 |
-| `simulation.scenario_version` | 13 |
+| `simulation.scenario_version` | 14 |
 | `simulation.scenario` | 13 |
 | `simulation.simulation_run` | 22 |
 | `simulation.scenario_card_execution_month` | 9 |
@@ -99,10 +98,10 @@
 | `simulation.scenario_evaluation` | 16 |
 | `simulation.backtest_run` | 23 |
 | `simulation.simulation_timeline` | 13 |
-| `simulation.simulation_job` | 30 |
+| `simulation.simulation_job` | 31 |
 | `simulation.backtest_timeline` | 14 |
 | `simulation.simulation_result` | 31 |
-| `simulation.scenario_card` | 22 |
+| `simulation.scenario_card` | 23 |
 | `simulation.outbox_event` | 13 |
 | `simulation.processed_event` | 7 |
 
