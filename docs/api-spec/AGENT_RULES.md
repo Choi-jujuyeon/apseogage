@@ -14,6 +14,7 @@
 ## 작업 전
 
 1. `docs/CURRENT_STATE.md`에서 현재 기준 버전과 제외 범위를 확인한다.
+   `docs/아키텍쳐_v2.html`도 직접 읽는다. 이 파일은 수정하지 않는 고정 아키텍처다. API의 외부 Gateway 진입·내부 담당 서비스·스키마 소유·Job 통신을 대조하고, 명확한 문서 불일치는 관련 요구사항·ERD·Event와 함께 고친다. 모호한 책임은 임의로 정하지 않는다. 자세한 절차는 `docs/harness/README.md`의 상시 확인 규칙을 따른다.
 2. `docs/requirements/README.md`와 작업 영역의 `FR-*.md`, `NFR.md`, `BR.md`를 읽는다.
 3. `docs/api-spec/README.md`와 `docs/api-spec/common.md`를 읽는다.
 4. 작업 대상 API가 있는 `docs/api-spec/endpoints/*.md` 파일을 읽는다.
