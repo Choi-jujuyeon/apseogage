@@ -129,6 +129,14 @@ export function useJobStatus({ scope, adapter, jobId }: JobBinding) {
 
   const forbidden = query.error instanceof JobReadError
   return {
+    /** Adopt only a checked response from an explicit, idempotent intake. */
+    adopt: (job: JobSnapshot) => {
+      checkedJob(job, scope)
+      cursor.current = { jobId: job.jobId, ancestors: [] }
+      const saved = writeCursor(storageKey, cursor.current)
+      client.setQueryData(queryKey, job)
+      return saved
+    },
     job: forbidden ? null : (query.data ?? null),
     loading: query.isPending || query.isFetching,
     readError: query.error ? ((forbidden ? 'ACCESS' : 'NETWORK') as 'ACCESS' | 'NETWORK') : null,

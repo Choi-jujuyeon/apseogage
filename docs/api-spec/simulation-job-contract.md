@@ -121,7 +121,7 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 ## 적용 범위와 업무 연결
 
-Sync·Import·AI Answer도 접수 성공 전에 복원 가능한 Job을 저장한다는 원칙을 공유한다.
+Sync·Import도 접수 성공 전에 복원 가능한 Job을 저장한다는 원칙을 공유한다. AI-11 챗봇은 동기·무저장이므로 Job·폴링·복원 대상에서 제외한다 (FR-JOB-001·003·004).
 이번 상세 계약과 구현 대상은 Simulation 계열이며 다른 서비스의 접수·저장·실행 계약은 담당자와 별도로 정의한다.
 문서 업무 ID INF-009(S15P21A308-255)는 Kafka/Outbox/Consumer 수신, BE-042(S15P21A308-269)는 접수/조회/멱등성/재시도/취소, INF-004(S15P21A308-254)는 Simulation·Optimization·재평가 Worker 실행, QA-009(S15P21A308-253)는 BACKTEST 접수 입력·실행·진행·결과에 연결한다.
 

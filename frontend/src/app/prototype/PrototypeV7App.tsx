@@ -4,6 +4,7 @@ import React from 'react'
 import '@/entities/prototype-data'
 import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
+import { SimulationExecution } from '@/features/job-status'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -194,8 +195,11 @@ import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
           onBack={() => setView('sim-when')} />
       },
       'sim-place': {
-        render: () => <prototypeWindow.SimPlace key={JSON.stringify(spans)} picked={picked} spans={spans} plans={plans} autos={autos} type={simType} pct={keepPct} onType={setSimType} onRipples={setSimRip}
-          onNext={() => setView('sim-result')} onBack={() => setView('sim-type')} />
+        // Saved scenario/version + public SIM/JOB adapters are not yet available here.
+        render: () => <SimulationExecution onPreview={() => setView('sim-result')}>
+          {({ start, blocked, panel }) => <prototypeWindow.SimPlace key={JSON.stringify(spans)} picked={picked} spans={spans} plans={plans} autos={autos} type={simType} pct={keepPct} onType={setSimType} onRipples={setSimRip}
+            onNext={start} executionBlocked={blocked} executionStatus={panel} onBack={() => setView('sim-type')} />}
+        </SimulationExecution>
       },
       'sim-empty': {
         render: () => (
