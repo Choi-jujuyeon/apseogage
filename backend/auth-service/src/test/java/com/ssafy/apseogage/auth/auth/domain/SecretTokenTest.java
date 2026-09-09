@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** NFR-008: Token 원문은 저장·로그하지 않고 Hash 만 남긴다. */
-class ResetTokenTest {
+class SecretTokenTest {
 
 	@Test
 	@DisplayName("Hash는 원문을 담지 않고 원문으로 되돌릴 수 없다")
