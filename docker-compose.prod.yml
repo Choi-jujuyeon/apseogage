@@ -23,6 +23,40 @@ x-jvm-env: &jvm-env
   # "Failed to configure a DataSource: url attribute is not specified" 로 기동 실패한다.
   SPRING_PROFILES_ACTIVE: docker,prod
 
+# INF-001 외부 연동 — financial-service / financial-batch 에만 준다.
+#
+# .env 는 compose 의 ${VAR} 치환에만 자동으로 쓰인다. 컨테이너 안 환경변수는
+# 여기 적은 것만 들어간다 (.env.example 머리말 참고).
+#
+# Credential 을 gateway·auth·simulation 컨테이너에 주지 않는다 —
+# 그 컨테이너들은 외부 금융 API 를 부르지 않는다.
+x-financial-integration-env: &financial-integration-env
+  # Adapter 전환. 기본은 mock 이다. 설정을 빠뜨렸을 때 외부를 실제로 호출하지 않는다.
+  ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:-mock}
+  ADAPTER_POS: ${ADAPTER_POS:-mock}
+  ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:-mock}
+
+  # SSAFY 금융망 API. ADAPTER_FINANCIAL=real 일 때만 실제로 쓰인다.
+  # 값이 비어 있는데 real 이면 기동에 실패한다 — 조용히 mock 으로 떨어지지 않는다.
+  SSAFY_FINANCE_BASE_URL: ${SSAFY_FINANCE_BASE_URL:-https://finopenapi.ssafy.io/ssafy/api/v1}
+  SSAFY_FINANCE_API_KEY: ${SSAFY_FINANCE_API_KEY:-}
+  SSAFY_FINANCE_USER_KEY: ${SSAFY_FINANCE_USER_KEY:-}
+  SSAFY_FINANCE_USER_ID: ${SSAFY_FINANCE_USER_ID:-}
+  SSAFY_FINANCE_INSTITUTION_CODE: ${SSAFY_FINANCE_INSTITUTION_CODE:-00100}
+  SSAFY_FINANCE_FINTECH_APP_NO: ${SSAFY_FINANCE_FINTECH_APP_NO:-001}
+  SSAFY_FINANCE_CONNECT_TIMEOUT_SECONDS: ${SSAFY_FINANCE_CONNECT_TIMEOUT_SECONDS:-5}
+  SSAFY_FINANCE_READ_TIMEOUT_SECONDS: ${SSAFY_FINANCE_READ_TIMEOUT_SECONDS:-60}
+
+  # 계좌번호 -> external_account_id 결정적 토큰 키 (NFR-006).
+  # ADAPTER_FINANCIAL=real 일 때 필수다.
+  ACCOUNT_TOKEN_SECRET: ${ACCOUNT_TOKEN_SECRET:-}
+
+  # Toss Place POS. 2026-09-08 기준 접근 수단 미확보 (open-issues OI-001).
+  # auth-service 의 TOSS_CLIENT_* 와 다른 것이다.
+  TOSS_PLACE_BASE_URL: ${TOSS_PLACE_BASE_URL:-}
+  TOSS_PLACE_CLIENT_ID: ${TOSS_PLACE_CLIENT_ID:-}
+  TOSS_PLACE_CLIENT_SECRET: ${TOSS_PLACE_CLIENT_SECRET:-}
+
 x-restart: &restart
   restart: unless-stopped
 
@@ -151,7 +185,7 @@ services:
     <<: *restart
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
     environment:
-      <<: *jvm-env
+      <<: [*jvm-env, *financial-integration-env]
       # x-jvm-env 의 docker,prod 에 api 를 더한다. 나중 프로파일이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,prod,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
@@ -175,7 +209,7 @@ services:
     # api 와 **같은 이미지**다. 프로파일만 다르다.
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
     environment:
-      <<: *jvm-env
+      <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,prod,batch
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}

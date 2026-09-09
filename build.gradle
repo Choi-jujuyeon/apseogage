@@ -103,7 +103,18 @@ subprojects {
 	// Simulation Engine 은 기준 시각을 입력으로 주입받아야 하고
 	// LocalDate.now() 를 직접 호출하지 않는다 (NFR-001, FR-SIM-002).
 	tasks.withType(Test).configureEach {
-		useJUnitPlatform()
+		useJUnitPlatform {
+			// 외부 제공자에 실제로 쓰기를 하는 테스트는 기본으로 돌리지 않는다.
+			//
+			// SSAFY 교육용 금융망 PoC 가 여기 해당한다 — 사용자·상품·계좌를 만들고
+			// 입출금과 1원 인증을 실행한다. 되돌릴 수단이 없다.
+			//
+			// 예전에는 실행 조건이 ".env 에 키가 있는가" 뿐이어서, 앱 연동을 위해 키를
+			// 설정한 개발자가 test 를 돌리면 의도치 않게 실행됐다.
+			//
+			// 실행: ./gradlew :financial-service:ssafyPoc
+			excludeTags 'external-write'
+		}
 		systemProperty 'user.timezone', 'Asia/Seoul'
 	}
 
