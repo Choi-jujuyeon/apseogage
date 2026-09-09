@@ -88,7 +88,20 @@ public enum ErrorCode {
 			"자동 정리에 실패했습니다. 직접 입력해 주세요."),
 	/** AI 가 죽어도 직접 카드 편집 경로는 유지된다. */
 	AI_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
-			"AI 기능을 일시적으로 사용할 수 없습니다. 직접 입력은 가능합니다.");
+			"AI 기능을 일시적으로 사용할 수 없습니다. 직접 입력은 가능합니다."),
+
+	/**
+	 * AI 사용량 제한 (규약 §8.4).
+	 *
+	 * <p>공통 {@code RATE_LIMITED} 와 나눠 쓴다. 클라이언트는 이 둘을 다르게 다룬다 —
+	 * 공통 제한은 전체 요청을 늦추지만, AI 제한은 AI 영역만 막고 수치·차트 조회는 계속된다
+	 * (FR-AI-013). 한 코드로 합치면 화면이 구분할 수 없다.
+	 *
+	 * <p>simulation 의 같은 코드와 값이 일치해야 한다 — 복제이므로 어긋나면 프런트가
+	 * 서비스에 따라 다르게 동작한다.
+	 */
+	AI_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS,
+			"AI 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
 
 	private final HttpStatus status;
 	private final String message;
