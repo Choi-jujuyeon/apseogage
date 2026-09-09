@@ -4,9 +4,9 @@
 
 - 담당자: 박상은
 - Jira: [S15P21A308-244](https://ssafy.atlassian.net/browse/S15P21A308-244) (`AI-001`) · [S15P21A308-237](https://ssafy.atlassian.net/browse/S15P21A308-237) (`BE-012`) · Sprint 3
-- 근거 Requirement: FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013, FR-TWIN-021 / BR-004, BR-029, BR-043
+- 근거 Requirement: FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013, FR-TWIN-021, FR-REC-001, FR-REC-006 / BR-004, BR-029, BR-043
 - 관련 API: [REC-01](../api-spec/endpoints/rec.md) · [REC-02](../api-spec/endpoints/rec.md) · [REC-03](../api-spec/endpoints/rec.md) · [TX-02](../api-spec/endpoints/tx.md) · [TX-03](../api-spec/endpoints/tx.md) · [TX-04](../api-spec/endpoints/tx.md)
-- 관련 Event: 없음 (확인 대기 — §Event 영향)
+- 관련 Event: 없음 (2026-09-09 김민서 확인 완료 — §Event 영향)
 - 이전 Spec: 없음
 - 요구사항과 차이: 있음. `AI-001` 의 `기술·연동` 이 `Python Service` 로 적혀 있으나 이 Spec 은 **Financial(Java)** 구현을 전제한다. 근거는 §핵심 설계 1. 요구사항 정의서 표기 수정은 박재명 합의 대상이다.
 - API 변경 여부: 있음(완료). `REC-01` 은 커밋 `e37a14a` 에서 보완했다. `REC-02`·`REC-03` 은 김민서 확인 대기다. 상태는 모두 `REVIEW` 를 유지한다.
@@ -131,16 +131,36 @@ n  = 1 :  amountVariance = 0
 - `REC-03` 일괄 확정은 `Idempotency-Key` 로 중복 실행을 막는다. **건별 실패가 나머지를 막지 않고** `failures` 로 반환한다
 - 이미 처리한 후보에 `REC-02` 재요청은 `409 CANDIDATE_ALREADY_PROCESSED`
 
+### 8. 후보와 패턴은 단일 테이블이다
+
+김민서 님이 선결 질문으로 제기했고 (2026-09-09) 대조 결과 **단일**로 확정했다.
+
+| 근거 | 확인 |
+| --- | --- |
+| `financial.recurring_pattern` 하나. 후보 전용 테이블이 없다 | `ERD.sql` |
+| `pattern_status` 가 `DETECTED / CONFIRMED / MODIFIED / EXCLUDED` 를 담는다 | `ERD.sql` `COMMENT ON COLUMN` — `FR-NORM-006` 근거까지 명시 |
+| `public_id` 가 하나뿐이라 `rc_` 와 `rp_` 를 동시에 발급할 수 없다 | `ERD.sql` |
+| 요구사항 9장 개념 모델에 `RecurringPattern` 하나 | `요구사항 정의서.md` 621행 |
+| 계약은 `candidateId` 가 전부. `recurringPatternId` 는 `REC-02` 응답 한 곳, 필수도 아니었다 | `rec.md` |
+
+→ `recurringPatternId` 는 이전 설계의 흔적으로 보고 제거했다. **`rc_` 접두사가 `recurring_pattern.public_id` 다.**
+
+단일 테이블이므로 **추정값과 확정값을 같은 컬럼에 덮어쓰지 않는다** — §DB 영향.
+
 ## API 영향
 
 `REC-01` 은 커밋 `e37a14a` 에서 보완을 마쳤다 — `UNCLASSIFIED` 추가, `classificationSource`·`categoryConfidence`·`categoryReason`·`needsReview` 추가, `confidence` → `detectionConfidence` 개명, `endsAt`·`page` 추가. 필드명과 신뢰도 임계값은 같은 파일의 `TX-01` 을 따랐다.
 
-`REC-02`·`REC-03` 은 아래가 정해져야 확정된다 (김민서 확인 대기).
+`REC-02`·`REC-03` 은 **2026-09-09 김민서 확인으로 확정**했다.
 
-- `twinRebuildRequired` 가 `true` 일 때 Twin 재생성을 누가 트리거하는가
-- `reflectedInTwin` 이 언제 `true` 가 되는가. `REC-01` 응답에도 필요한가
-- `관련 이벤트: 없음` 이 맞는가
-- `CARD_SETTLEMENT`·`DELIVERY_SETTLEMENT` 를 반복 후보 카테고리에서 제거하는가
+| 결정 | 근거 |
+| --- | --- |
+| `twinRebuildRequired` 유지. 의미는 **"현재 Twin 이 낡았다"는 상태 표시**이며 즉시 재생성 지시가 아니다 | `TWIN-01` 이 `422 UNCONFIRMED_CANDIDATES_EXIST` 로 미확인 후보를 게이트한다. 후보마다 재생성하는 모델이 아니다 |
+| `REC-02` 이후 흐름에 `TWIN-01` 추가. **후보 확정을 모두 마친 뒤 1회**만 호출한다 | 단건마다 호출하면 위 422 로 막힌다. `TWIN-01` `reason` enum 의 `USER_CONFIRMATION`·`CLASSIFICATION_CHANGED` 도 같은 맥락 |
+| `reflectedInTwin`(boolean) → **`reflectedTwinVersionNo`**(미반영 시 `null`). `REC-01` 에만 둔다 | boolean 으로는 *"그 뒤 Twin 이 재생성됐는데 이 후보는 그때 제외됐다"* 를 표현할 수 없다. `REC-02` 시점은 Twin 재생성 전이라 항상 `false` 였고, `REC-03` 에는 원래 없어 비대칭이었다 |
+| `recurringPatternId` 제거. `candidateId` 하나로 통일 | 후보와 패턴이 **단일 테이블**이다 — §핵심 설계 8 |
+| `CARD_SETTLEMENT`·`DELIVERY_SETTLEMENT` 를 `REC` enum 에서 제거 | `FR-REC-001`·`FR-REC-006`(Highest). 정산 입금을 반복 유입 후보로 확정하면 `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 센다 |
+| **Twin 의 enum 은 건드리지 않는다** | `TWIN-02` 의 `recurringInflows` 에 `CARD_SETTLEMENT` / `source: FINANCIAL_DATA` 가 대사 경로의 정당한 값이다. `REC` 와 Twin 의 enum 은 같은 집합이 아니다 |
 
 `TX-02`·`TX-03`·`TX-04` 는 이번에 계약을 바꾸지 않는다. `TX-01` 은 이미 `classificationSource`·`needsReview` 를 갖고 있다.
 
@@ -148,33 +168,49 @@ n  = 1 :  amountVariance = 0
 
 ## DB 영향
 
-**스키마 변경이 필요하다. 이번 Spec 에서는 기록만 하고 Migration 을 쓰지 않는다.**
+**스키마 변경이 필요하다. 컬럼 안은 김민서 님께 회신했고 확정 대기다. 이번 Spec 에서는 Migration 을 쓰지 않는다.**
 
-`financial.recurring_pattern` 현재 컬럼으로는 보완된 `REC-01` 계약을 저장할 수 없다.
+`financial.recurring_pattern` 현재 컬럼으로는 보완된 `REC-01` 계약을 저장할 수 없다. 김민서 님 지적대로 **추정값과 확정값을 같은 컬럼에 덮어쓰지 않는 구조**로 정리했다 — 덮어쓰면 `FR-NORM-010` 되돌리기의 원본이 사라진다.
 
-| 필요한 값 | 현재 | 필요 |
+| 컬럼 | 타입 | 성격 |
 | --- | --- | --- |
-| 반복성 탐지 신뢰도 | `confidence` | 유지 (`detectionConfidence` 로 매핑) |
-| 분류 신뢰도 | **없음** | `category_confidence DECIMAL(5,4) NULL` |
-| 분류 출처 | **없음** | `category_source VARCHAR(20) NOT NULL` |
-| 분류 근거 | **없음** | `category_reason VARCHAR(500) NULL` |
-| 검토 필요 | **없음** | `needs_review BOOLEAN NOT NULL` |
-| 반복 종료 예정일 | **없음** | `ends_at DATE NULL` |
-| 발생 횟수 | **없음** | `occurrence_count INT NOT NULL` |
+| `confidence` | 기존 유지 | **반복성 탐지** 신뢰도 (`FR-NORM-004`) |
+| `suggested_category` | `VARCHAR(50) NULL` | Rule/AI **추정** 분류 |
+| `category_source` | `VARCHAR(20) NOT NULL` | `MERCHANT_RULE` / `AI_INTERPRETED` |
+| `category_confidence` | `DECIMAL(5,4) NULL` | **분류** 신뢰도 (`FR-NORM-005`·`011`) |
+| `category_reason` | `VARCHAR(500) NULL` | 분류 근거 |
+| `confirmed_category` | `VARCHAR(50) NULL` | **사용자 확정** 분류 |
+| `needs_review` | `BOOLEAN NOT NULL` | 검토 필요 |
+| `review_reason` | `VARCHAR(50) NULL` | `LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `UNCLASSIFIED` |
+| `ends_at` | `DATE NULL` | 반복 종료 예정일 |
+| `occurrence_count` | `INT NOT NULL` | 발생 횟수 |
 
-`confidence` 컬럼이 하나뿐이라 **탐지 신뢰도와 분류 신뢰도를 분리 저장할 수 없다.** `BR-043` 이 둘의 구분을 요구하므로 컬럼 추가가 필요하다.
+기존 `category` 컬럼이 `suggested_category` / `confirmed_category` 로 나뉘고, 응답의 `classificationSource` 는 저장값에서 파생한다.
 
-`financial.classification_rule` 은 현재 컬럼(`rule_type`·`merchant_name_normalized`·`direction`·`category`·`apply_scope`·`rule_status`)으로 `FR-NORM-010`(적용 범위)·`TX-03`·`TX-04` 를 충족한다. 변경 없음.
+```text
+confirmed_category IS NOT NULL  ->  USER_INPUT
+그 외                            ->  category_source
+```
 
-스키마 소유는 Financial 이고 이 테이블을 채우는 `BE-013` 이 김민서 범위이므로 **컬럼 추가는 김민서 합의 후 별도 Migration 작업**으로 진행한다.
+`FR-NORM-008` 의 3단 우선순위가 **저장 구조로 강제**된다. `confirmed_category` 가 채워져도 `category_source` 는 원래 추정 출처를 유지해 *"Rule 은 임대료라 했는데 사용자가 리스로 고쳤다"* 는 이력이 남는다.
+
+`needs_review` 는 파생이 아니라 저장한다. `category_confidence` 임계값만이면 파생 가능하지만 `FR-NORM-007`(급여성 수취인 수 판단 불가)은 신뢰도로 잡히지 않고 `FR-NORM-013` 도 미분류·낮은 신뢰도를 함께 요구하므로 사유가 둘 이상이다. 그래서 `review_reason` 을 함께 둔다.
+
+**확정 대기 3건** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부(Rule 이 *"일치 항목 없음"* 을 판정한 경우도 Rule 판정으로 보아 `UNCLASSIFIED` 여도 `MERCHANT_RULE` 을 갖는다는 전제).
+
+`financial.classification_rule` 은 현재 컬럼으로 `FR-NORM-010`·`TX-03`·`TX-04` 를 충족한다. 변경 없음.
+
+**`docs/ERD.sql` 과 요구사항 9장 621행의 `RecurringPattern` 행은 김민서 님 소유라 이번에 수정하지 않았다.** 계약이 ERD 보다 앞서 나간 상태가 유지되며, 컬럼 확정 후 반영 주체를 정한다.
 
 ## Event 영향
 
-없음 — 단, **확인이 필요하다.**
+**없음. 2026-09-09 김민서 확인 완료.**
 
-`REC-01~03` 모두 `관련 이벤트: 없음` 인데 `FR-NORM-006` 의 인수 기준이 *"결정이 Twin 생성에 반영된다"* 이고 Twin 갱신은 [Event Contract](../event-contract.md) 상 `FINANCIAL_TWIN_UPDATED` 를 발행한다. 후보 확정 → Twin 재생성 → 이벤트 경로가 맞다면 REC 계약에 관련 이벤트를 적어야 한다. 김민서 확인 대기다.
+`REC-01~03` 모두 `관련 이벤트: 없음` 을 유지한다. `FINANCIAL_TWIN_UPDATED` 의 Producer 가 **Financial `batch`** 이고 ([Event Contract](../event-contract.md) 75행), *"`api` 프로파일이 발행하면 같은 현실 변화가 두 경로로 전파된다"* 는 경고가 있다(94행). `REC` 는 `api` 프로파일이므로 발행하지 않고, Twin 재생성(`batch`)이 발행한다.
 
-이 Spec 은 **새 Topic 을 만들지 않는다.** `BR-021`(Kafka 메시지를 DB 가 직접 소비하지 않는다)에 해당하는 변경도 없다.
+`twin.md` 의 *"`TWIN-01` 완료 시 발행"* 표기는 `TWIN-01` 이 202 접수만 하고 실제 빌드는 Job 이 하므로 부정확하다. **김민서 님이 자기 문서에서 정리하기로 했다.**
+
+이 Spec 은 **새 Topic 을 만들지 않는다.** `BR-021` 에 해당하는 변경도 없다.
 
 ## 예외 상황
 
@@ -183,7 +219,7 @@ n  = 1 :  amountVariance = 0
 - **주기 경계** — 28·30·31일 월과 영업일 기준이 섞이면 `MONTHLY` 판정이 흔들린다. 일자 오차 허용폭을 고정하고 그 값을 결정론 입력으로 다룬다
 - **금액 변동** — 공과금처럼 매달 금액이 다른 반복은 편차가 크다. 편차만으로 반복성을 부정하지 않는다
 - **사용자 확정 보호** — 재동기화·재탐지가 `USER_INPUT` 을 덮으면 `BR-004` 위반이다
-- **되돌리기 경로 부재** — `FR-NORM-010` 이 *"이후 되돌릴 수 있다"* 를 요구하는데 `REC-02` 는 처리 완료 후보에 `409` 를 낸다. `TX-04` 는 규칙만 되돌린다. **후보 상태를 `DETECTED` 로 되돌리는 경로가 계약에 없다.** `REC-02` 확정 시 함께 정한다
+- **되돌리기 원본은 보존된다 (2026-09-09 해소)** — `FR-NORM-010` 이 *"이후 되돌릴 수 있다"* 를 요구하는데, `suggested_category` 와 `confirmed_category` 를 분리하면 되돌릴 원본이 남는다. 다만 **후보 상태를 `DETECTED` 로 되돌리는 API 경로는 아직 계약에 없다** — `REC-02` 는 처리 완료 후보에 `409` 를 내고 `TX-04` 는 규칙만 되돌린다. 경로 추가는 별도 검토 대상이다
 - **부분 실패** — `REC-03` 일괄 확정에서 일부 실패해도 나머지는 처리하고 `failures` 로 반환한다
 - **타 사업장 자원** — `403` 이 아니라 `404` ([API 공통 규약](../api-spec/common.md))
 
@@ -236,9 +272,11 @@ n  = 1 :  amountVariance = 0
 
 ## 남은 작업 및 인계
 
-- **김민서 확인 4건** — `twinRebuildRequired` 주체, `reflectedInTwin` 갱신 시점, 관련 이벤트 적정성, 정산 카테고리 2개 제거. `REC-02`·`REC-03` 확정을 막고 있다
-- **`recurring_pattern` 컬럼 6개 추가** — 김민서 합의 후 Migration. 이 Spec 은 필요성만 기록했다
-- **`AI-001` 티켓 `기술·연동` 표기 수정** — `Python Service` → Financial. 박재명 합의 대상
-- **후보 되돌리기 경로** — `FR-NORM-010` 충족을 위해 `REC-02` 계약에 추가 검토
+- **컬럼 확정 3건 (김민서)** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부. 회신했고 답 대기다
+- **`docs/ERD.sql` 컬럼 10개 반영** — 김민서 님 소유. 확정 후 반영 주체를 정한다
+- **요구사항 9장 621행 `RecurringPattern` 행 갱신** — 현재 *"분류, 주기, 평균 금액, 근거 거래, 상태"* 뿐이라 위 컬럼들이 없다. 김민서 님 소유
+- **`AI-001` 의 `기술·연동` 표기 수정** — `요구사항 정의서.md` 1656행의 `Python Service` → Financial. 담당자가 직접 반영한다
+- **후보 상태 되돌리기 API 경로** — `FR-NORM-010` 충족을 위해 `REC-02` 계약에 추가 검토. 저장 원본은 컬럼 분리로 확보됐다
+- **`OQ-011` 정산 외 반복 유입** — 임대 수입·정기 납품 대금 등을 `REC` 가 다루는지 요구사항에 답이 없다. `.claude/harness/open-questions.md` 에 기록했으나 **그 파일은 `.gitignore` 대상이라 팀에 공유되지 않는다.** 팀 결정이 필요하다
 - **선행 대기** — `BE-005`·`BE-007`(김민서) 거래 데이터, `BE-001`(박재명) 공통 구조. 도착 전에는 골든 거래셋으로 규칙을 검증한다
 - 이번 Spec 시점에는 구현·테스트를 실행하지 않았다. 구현 검증 기록은 작업 후 이 문서에 추가한다

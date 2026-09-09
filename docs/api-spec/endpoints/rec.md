@@ -74,7 +74,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | content | 후보 목록 | Array | O | `[{}]` |
 | candidateId | 후보 ID | String | O | `rc_01JD1` |
 | status | 후보 상태. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `DETECTED` |
-| suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
+| suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
 | categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
 | categoryReason | 분류 근거. Rule·AI 모두 채운다 | String | △ (`USER_INPUT`이 아니면 O) | `상대방 6인에게 매월 25일 정액 이체` |
@@ -94,6 +94,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | evidenceTransactions[].amount | 금액(원) | number | O | 2500000 |
 | expectedNextAt | 다음 예상 발생일 | String | X | `2026-10-05` |
 | endsAt | 반복 종료 예정일. `REC-02`에서 설정한 값 | String | X | `2027-06-30` |
+| reflectedTwinVersionNo | 이 후보가 반영된 Twin 버전 번호. 미반영이면 `null` | number | X | 7 |
 | note | 판단 불가 시 사용자 확인 요청 문구 | String | X | `급여성 반복 수취인 6명으로 추정됩니다.` |
 | page | 페이지 정보. [공통 규약](../common.md#4-목록--페이지네이션) | Object | O | `{}` |
 | page.number | 현재 페이지 (0부터) | number | O | 0 |
@@ -123,7 +124,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
         { "transactionId": "cfe_01JC1", "occurredAt": "2026-08-05T09:12:00+09:00", "amount": 2500000 },
         { "transactionId": "cfe_01JC0", "occurredAt": "2026-07-05T09:08:00+09:00", "amount": 2500000 }
       ],
-      "expectedNextAt": "2026-10-05"
+      "expectedNextAt": "2026-10-05",
+      "reflectedTwinVersionNo": 7
     },
     {
       "candidateId": "rc_01JD2",
@@ -138,6 +140,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "categoryConfidence": 0.88,
       "categoryReason": "상대방 6인에게 매월 25일 정액 이체",
       "needsReview": false,
+      "reflectedTwinVersionNo": null,
       "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
     },
     {
@@ -152,7 +155,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "classificationSource": "MERCHANT_RULE",
       "categoryConfidence": 0.42,
       "categoryReason": "매월 정액이지만 상대방 규칙에 일치하는 항목이 없음",
-      "needsReview": true
+      "needsReview": true,
+      "reflectedTwinVersionNo": null
     }
   ],
   "page": { "number": 0, "size": 20, "totalElements": 9, "totalPages": 1 }
@@ -214,6 +218,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `classificationSource`는 `USER_INPUT` > `MERCHANT_RULE` > `AI_INTERPRETED` 우선순위를 그대로 반영한다. 사용자 확정이 있으면 Rule·AI 판정으로 덮지 않는다 | FR-NORM-008, BR-004 |
 | 반복성 판정(`detectionConfidence`)은 결정론이다. 같은 입력이면 같은 후보·같은 값이 나온다 | FR-NORM-004 |
 | 분류 신뢰도·근거는 금액·주기와 분리한다. AI는 `suggestedCategory`만 제안하고 `averageAmount`·`frequency`를 만들지 않는다 | FR-NORM-011, BR-043 |
+| 정산 입금을 반복 유입 후보로 만들지 않는다. `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 세게 된다 | FR-REC-001, FR-REC-006 |
+| `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -231,6 +237,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  `classificationSource`가 `USER_INPUT`이면 `categoryConfidence`·`categoryReason`이 없어도 되는가
 - [ ]  `detectionConfidence`와 `categoryConfidence`가 서로 다른 값으로 내려오는가
 - [ ]  `page`·`size` 요청이 `page` 응답 객체와 일치하는가
+- [ ]  미반영 후보의 `reflectedTwinVersionNo` 가 `null` 인가
+- [ ]  `suggestedCategory` 에 `CARD_SETTLEMENT`·`DELIVERY_SETTLEMENT` 가 없는가
 
 ---
 
@@ -310,9 +318,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 | category | 확정 분류. RecurringCategory | String(ENUM) | O | `LEASE` |
 | amount | 확정 금액(원) | number | O | 743200 |
 | label | 표시 명칭 | String | X | `커피머신 리스료` |
-| recurringPatternId | 생성된 반복 패턴 ID | String | X | `rp_01JD3` |
-| reflectedInTwin | Twin 반영 여부 | boolean | O | false |
-| twinRebuildRequired | Twin 재생성 필요 여부 | boolean | O | true |
+| twinRebuildRequired | **현재 Twin이 낡았다는 상태 표시.** 즉시 재생성 지시가 아니다 | boolean | O | true |
 
 ```json
 {
@@ -321,8 +327,6 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
   "category": "LEASE",
   "amount": 743200,
   "label": "커피머신 리스료",
-  "recurringPatternId": "rp_01JD3",
-  "reflectedInTwin": false,
   "twinRebuildRequired": true
 }
 ```
@@ -360,6 +364,11 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 ```
 PATCH /stores/{storeId}/recurring-candidates/{candidateId}
 → 200
+
+POST /stores/{storeId}/twins
+→ [TWIN-01] Financial Twin 생성·재생성
+   후보 확정을 모두 마친 뒤 1회만 호출한다.
+   단건마다 호출하면 TWIN-01 이 422 UNCONFIRMED_CANDIDATES_EXIST 로 막는다.
 ```
 
 ---
@@ -459,7 +468,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-
 | failures | 실패 목록 | Array | O | `[]` |
 | failures[].candidateId | 실패 후보 ID | String | O | `rc_01JD5` |
 | failures[].reason | 실패 사유 | String | O | `이미 처리된 후보입니다.` |
-| twinRebuildRequired | Twin 재생성 필요 여부 | boolean | O | true |
+| twinRebuildRequired | **현재 Twin이 낡았다는 상태 표시.** 즉시 재생성 지시가 아니다 | boolean | O | true |
 
 ```json
 {
