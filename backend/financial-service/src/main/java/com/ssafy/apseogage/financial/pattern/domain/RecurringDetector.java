@@ -1,0 +1,210 @@
+package com.ssafy.apseogage.financial.pattern.domain;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
+
+/**
+ * 반복 지출 후보를 찾는다 (AI-001, FR-NORM-004).
+ *
+ * <p>Spec 핵심 설계 2 의 <b>1 층</b>이다. 숫자만 만든다 — 의미는 2 층(Rule) 과
+ * 3 층(AI) 이 얹는다. "숫자 판정은 Backend, 의미 해석은 AI" (CLAUDE.md 제1원칙).
+ *
+ * <h2>결정론 (FR-NORM-004)</h2>
+ * 같은 {@code (businessId, storeId, 기준일, 거래 집합)} 이면 같은 후보 집합·같은 값·
+ * 같은 순서가 나온다. 그것을 위해 지키는 것들이다.
+ * <ul>
+ *   <li>{@link TreeMap} 만 쓴다. {@link java.util.HashMap} 은 순회 순서가 보장되지
+ *       않아 후보 순서가 실행마다 흔들린다
+ *   <li>{@code LocalDate.now()} 를 부르지 않는다. 기준일을 인자로 받는다.
+ *       현재 시각을 읽으면 어제 통과한 테스트가 오늘 깨진다
+ *   <li>금액은 원 단위 정수다. 실수 연산이 계산 경로에 없다 (FR-NORM-003)
+ *   <li>입력 순서에 의존하지 않는다. 안에서 정렬한다
+ * </ul>
+ *
+ * <h2>유출만 다룬다</h2>
+ * FR-NORM-005 가 제시하도록 요구한 여섯 항목(임대료·급여·대출/리스·공과금·구독·식자재)
+ * 이 모두 유출이고, 반복 유입 탐지를 요구하는 요구사항이 없다. 정산 입금을 반복 유입
+ * 후보로 만들면 {@code settlement_expectation} 경로와 같은 돈을 두 번 센다
+ * (FR-REC-001, FR-REC-006). Twin 의 {@code recurringInflows} 는 대사 경로가 채운다.
+ *
+ * <p>{@code recurring_pattern.direction} 컬럼은 그대로 있으므로, 비정산 반복 유입을
+ * 요구하는 요구사항이 생기면 스키마 변경 없이 확장할 수 있다.
+ */
+public final class RecurringDetector {
+
+	/** 신뢰도에서 간격 일관성이 차지하는 몫 (10 분의 7). */
+	private static final int CONSISTENCY_WEIGHT = 7;
+
+	/** 신뢰도에서 발생 횟수가 차지하는 몫 (10 분의 3). */
+	private static final int COUNT_WEIGHT = 3;
+
+	/** 횟수 요소가 만점이 되는 발생 횟수. 6 회면 반년치 월 반복이다. */
+	private static final int COUNT_SATURATION = 6;
+
+	private RecurringDetector() {
+	}
+
+	/**
+	 * 거래 집합에서 반복 후보를 찾는다.
+	 *
+	 * @param samples  거래. 순서는 상관없다. 탐지 대상이 아닌 것은 안에서 걸러낸다
+	 * @param baseDate 기준일. {@code nextExpectedOn} 을 이 날짜 이후로 계산한다.
+	 *                 <b>주입받는다</b> — 시계를 직접 읽지 않는다
+	 * @return 후보 목록. {@link CandidateKey} 순서로 정렬돼 있다. 없으면 빈 목록
+	 */
+	public static List<DetectedCandidate> detect(List<CashFlowSample> samples, LocalDate baseDate) {
+		Objects.requireNonNull(samples, "samples");
+		Objects.requireNonNull(baseDate, "baseDate");
+
+		Map<MerchantGroup, List<CashFlowSample>> grouped = groupEligible(samples);
+
+		List<DetectedCandidate> candidates = new ArrayList<>();
+		for (Map.Entry<MerchantGroup, List<CashFlowSample>> entry : grouped.entrySet()) {
+			buildCandidate(entry.getKey(), entry.getValue(), baseDate).ifPresent(candidates::add);
+		}
+		candidates.sort(null);
+		return List.copyOf(candidates);
+	}
+
+	/**
+	 * 탐지 대상만 묶는다.
+	 *
+	 * <p>{@link TreeMap} 인 이유는 결정론이다. 묶음 순서가 실행마다 달라지면 후보
+	 * 순서도 달라지고, 그러면 "같은 입력 → 같은 결과"를 증명할 수 없다.
+	 */
+	private static Map<MerchantGroup, List<CashFlowSample>> groupEligible(List<CashFlowSample> samples) {
+		Map<MerchantGroup, List<CashFlowSample>> grouped = new TreeMap<>();
+		for (CashFlowSample sample : samples) {
+			if (sample.direction() != Direction.OUT || !sample.eligibleForDetection()) {
+				continue;
+			}
+			grouped.computeIfAbsent(sample.group(), key -> new ArrayList<>()).add(sample);
+		}
+		return grouped;
+	}
+
+	private static Optional<DetectedCandidate> buildCandidate(
+			MerchantGroup group, List<CashFlowSample> groupSamples, LocalDate baseDate) {
+
+		// 발생일 오름차순으로 고정한다. 같은 날 거래는 식별자 순으로 둬 순서를 재현 가능하게 만든다.
+		List<CashFlowSample> ordered = new ArrayList<>(groupSamples);
+		ordered.sort(Comparator
+				.comparing(CashFlowSample::occurredOn)
+				.thenComparingLong(CashFlowSample::cashFlowEventId));
+
+		List<LocalDate> occurrences = new ArrayList<>(ordered.size());
+		long[] amounts = new long[ordered.size()];
+		List<Long> evidence = new ArrayList<>(ordered.size());
+		for (int i = 0; i < ordered.size(); i++) {
+			CashFlowSample sample = ordered.get(i);
+			occurrences.add(sample.occurredOn());
+			amounts[i] = sample.amount();
+			evidence.add(sample.cashFlowEventId());
+		}
+
+		Optional<Periodicity> periodicity = Periodicity.analyze(occurrences);
+		if (periodicity.isEmpty()) {
+			return Optional.empty();
+		}
+		Periodicity found = periodicity.get();
+
+		SampleStatistics amountStats = SampleStatistics.of(amounts);
+		LocalDate first = occurrences.get(0);
+		LocalDate last = occurrences.get(occurrences.size() - 1);
+
+		return Optional.of(new DetectedCandidate(
+				new CandidateKey(group, found.frequency()),
+				found,
+				amountStats.mean(),
+				amountStats.standardDeviation(),
+				ordered.size(),
+				first,
+				last,
+				nextExpectedOn(found, last, baseDate),
+				confidence(found.consistencyBasisPoints(), ordered.size()),
+				evidence));
+	}
+
+	/**
+	 * 반복성 신뢰도 (0~10000).
+	 *
+	 * <p>요구사항에 산식이 없다. 재현성을 위해 여기서 고정한다.
+	 * <pre>
+	 *   신뢰도 = (7 x 간격일관성 + 3 x 횟수요소) / 10
+	 *   횟수요소 = min(발생횟수, 6) / 6
+	 * </pre>
+	 * 간격 일관성에 더 큰 몫을 준 이유는, 반복인지 아닌지를 가리는 것이 <b>간격의
+	 * 규칙성</b>이기 때문이다. 횟수는 그 판단을 얼마나 믿을 수 있는지를 보탠다.
+	 * 30 일 간격이 두 번 반복된 것보다 여섯 번 반복된 것이 더 확실하다.
+	 *
+	 * <p>정수만 쓴다. {@code double} 로 계산하면 같은 입력에서 같은 값이 나온다는 것을
+	 * 증명하는 대신 오차 범위를 논의하게 된다.
+	 */
+	private static int confidence(int consistencyBasisPoints, int occurrences) {
+		int countFactor = Math.min(occurrences, COUNT_SATURATION) * Periodicity.FULL_SCALE
+				/ COUNT_SATURATION;
+		int weighted = (CONSISTENCY_WEIGHT * consistencyBasisPoints + COUNT_WEIGHT * countFactor)
+				/ (CONSISTENCY_WEIGHT + COUNT_WEIGHT);
+		return Math.clamp(weighted, 0, Periodicity.FULL_SCALE);
+	}
+
+	/**
+	 * 기준일 <b>다음</b> 예상 발생일.
+	 *
+	 * <p>기준일 당일은 세지 않는다. 오늘 이미 나갔는지는 거래 데이터가 답할 문제이고,
+	 * 이 값은 "앞으로 언제 나갈 것인가"를 말한다.
+	 */
+	private static LocalDate nextExpectedOn(Periodicity periodicity, LocalDate last, LocalDate baseDate) {
+		return switch (periodicity.frequency()) {
+			case MONTHLY -> nextMonthlyOn(periodicity.expectedDayOfMonth(), baseDate);
+			case WEEKLY -> nextByStep(last, baseDate, 7);
+			case BUSINESS_DAY -> nextBusinessDay(baseDate);
+		};
+	}
+
+	/**
+	 * 다음 달력상 해당 일자.
+	 *
+	 * <p>31 일이 예상 일자인데 그 달이 30 일까지면 말일로 당긴다. 임대료가 31 일
+	 * 계약이면 2 월에는 28 일이나 29 일에 나가는데, 그것을 "다음 달 31 일"로 표시하면
+	 * 존재하지 않는 날짜가 된다.
+	 */
+	private static LocalDate nextMonthlyOn(int expectedDayOfMonth, LocalDate baseDate) {
+		LocalDate candidate = atDayOfMonth(baseDate, expectedDayOfMonth);
+		return candidate.isAfter(baseDate) ? candidate : atDayOfMonth(baseDate.plusMonths(1), expectedDayOfMonth);
+	}
+
+	private static LocalDate atDayOfMonth(LocalDate month, int dayOfMonth) {
+		return month.withDayOfMonth(Math.min(dayOfMonth, month.lengthOfMonth()));
+	}
+
+	/** 마지막 발생일에서 일정 간격으로 더해 기준일을 넘는 첫 날짜. */
+	private static LocalDate nextByStep(LocalDate last, LocalDate baseDate, int stepDays) {
+		LocalDate next = last;
+		while (!next.isAfter(baseDate)) {
+			next = next.plusDays(stepDays);
+		}
+		return next;
+	}
+
+	/**
+	 * 기준일 다음 평일.
+	 *
+	 * <p>공휴일은 모른다. 휴업일 정보가 있어야 하고 그것은 이 작업 범위가 아니다.
+	 * 주말만 건너뛴다는 사실을 값의 의미로 남긴다.
+	 */
+	private static LocalDate nextBusinessDay(LocalDate baseDate) {
+		LocalDate next = baseDate.plusDays(1);
+		while (next.getDayOfWeek() == DayOfWeek.SATURDAY || next.getDayOfWeek() == DayOfWeek.SUNDAY) {
+			next = next.plusDays(1);
+		}
+		return next;
+	}
+}

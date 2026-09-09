@@ -97,18 +97,56 @@
 - 금액은 원 단위 정수. `double`·`BigDecimal` 을 쓰지 않는다 (`FR-NORM-003`)
 - 같은 `(businessId, storeId, 기준일, 거래 집합)` 이면 같은 후보 집합·같은 값·같은 순서
 
-### 4. `amountVariance` 산식 — 표본표준편차, 원 단위 반올림
+### 4. 요구사항에 없어 이 Spec 에서 고정한 산식
 
-요구사항에 산식이 없어 이 Spec 에서 정한다. 재현성을 위해 하나로 고정한다.
+세 가지 모두 요구사항에 값이 없다. `FR-NORM-004` 의 재현성을 위해 하나로 고정한다.
+**다른 구현자가 같은 값을 내려면 평가 순서까지 같아야 하므로** 정수 연산의 순서를 함께 적는다.
+
+**(1) `amountVariance` — 표본표준편차, 원 단위**
 
 ```text
 n >= 2 :  amountVariance = round( sqrt( sum((xi - mean)^2) / (n - 1) ) )
 n  = 1 :  amountVariance = 0
 ```
 
-- 계산은 정수 누적으로 하고 **마지막에 한 번만 반올림**한다. 중간 반올림을 하지 않는다
+평가 순서는 다음과 같다.
+
+| 단계 | 처리 |
+| --- | --- |
+| ① `mean` | `sum / n` 을 **반올림**(HALF_UP)한 정수 |
+| ② `sumSq` | `sum((xi - mean)^2)`. ① 의 **정수** 평균 기준 |
+| ③ `q` | `sumSq / (n - 1)` 을 **반올림** |
+| ④ 결과 | `sqrt(q)` 를 **가장 가까운 정수로** |
+
+- 편차를 실수 평균이 아니라 **저장되는 정수 평균**에서 재는 이유는, 화면과 DB 가 보는 평균이 그 정수이기 때문이다. 기준이 다르면 사용자가 검산할 수 없다
+- `sumSq` 는 `BigInteger` 로 누적한다. 금액 10^11 의 편차 제곱이 10^22 이고 몇 건만 모여도 `long` 상한을 **예외 없이** 넘어 편차가 0 으로 보고된다
 - 최대−최소(range)가 아니라 표준편차를 쓰는 이유는 이상치 1건이 편차를 과대 표시하지 않게 하기 위해서다
 - `n = 1` 이면 반복 후보로 만들지 않으므로 실제로는 `n >= 2` 만 존재한다
+
+**(2) 주기 판정 — 간격의 중앙값**
+
+```text
+BUSINESS_DAY : 중앙값 간격 1~3 일   최소 5 회
+WEEKLY       : 중앙값 간격 5~9 일   최소 3 회
+MONTHLY      : 중앙값 간격 25~35 일 최소 3 회
+그 외        : 후보로 만들지 않는다
+```
+
+- **평균이 아니라 중앙값**이다. 매달 5일에 나가던 임대료가 한 번 밀려 두 달 만에 나가면 평균 간격이 38 일이 되어 월 주기 판정을 놓친다. 중앙값은 그 한 건을 무시한다
+- 구간 사이(4 일, 15 일 등)가 비어 있는 것은 의도적이다. 억지로 한쪽에 넣으면 *"이게 왜 월 반복인가"* 에 답할 근거가 없다
+- 최소 3 회인 이유는 간격이 2 개 있어야 일관성을 **측정**할 수 있기 때문이다. 2 회면 우연히 30 일 떨어진 두 지출과 구분되지 않는다. `BUSINESS_DAY` 는 간격이 짧아 우연이 겹치기 쉬워 5 회로 둔다
+- `expectedDay` 는 발생일의 월 중 일자 중앙값이다. `MONTHLY` 에만 둔다
+
+**(3) `detectionConfidence` — 정수 basis point (0~10000)**
+
+```text
+간격일관성 = clamp( 10000 - 간격표본표준편차 x 10000 / 중앙값간격,  0, 10000 )
+횟수요소   = min(발생횟수, 6) x 10000 / 6
+신뢰도     = (7 x 간격일관성 + 3 x 횟수요소) / 10
+```
+
+- 간격 일관성에 더 큰 몫을 준 이유는 반복인지 아닌지를 가리는 것이 **간격의 규칙성**이기 때문이다. 횟수는 그 판단을 얼마나 믿을 수 있는지를 보탠다
+- **정수 basis point 로 계산**하고 `DECIMAL(5,4)` 노출 지점에서만 소수로 바꾼다. `double` 을 계산 경로에 두면 같은 입력에서 같은 값이 나온다는 것을 증명하는 대신 오차 범위를 논의하게 된다
 
 ### 5. 후보 동일성과 재동기화
 
@@ -294,6 +332,43 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 ```bash
 ./gradlew test
 ```
+
+## 구현 검증 기록
+
+**2026-09-09 — 구현 범위 ① (반복성 탐지) 완료**
+
+`financial/pattern/domain` 에 결정론 탐지를 구현했다. **② Rule 카테고리 판정은 아직이다.**
+후보에 분류 필드가 없는 것은 의도적이다 — §핵심 설계 2 의 1 층 산출물이며, 아직 돌지 않은
+Rule 의 결과를 `UNCLASSIFIED` 로 채워두면 *"Rule 이 판정했으나 못 정했다"* 와 *"Rule 이 아직
+돌지 않았다"* 를 구분할 수 없다.
+
+| 파일 | 역할 |
+| --- | --- |
+| `Direction` · `Frequency` | 방향·주기 값 집합. `DAILY` 는 탐지가 만들지 않는다 |
+| `CashFlowSample` | 탐지 입력. Entity 가 아니라 `cash_flow_event` 에서 필요한 것만 뽑은 값 |
+| `MerchantGroup` · `CandidateKey` | 묶음과 동일성 키 (§핵심 설계 5) |
+| `SampleStatistics` | 정수 평균·표본표준편차. 금액과 간격에 함께 쓴다 |
+| `Periodicity` | 주기 판정과 간격 일관성 |
+| `DetectedCandidate` | 1 층 산출물 |
+| `RecurringDetector` | 묶기·정렬·조립 |
+
+실행 결과다. Docker 가 없어 Testcontainers 테스트는 돌리지 못했고, 이 범위는 순수 계산이라
+필요하지 않다.
+
+```text
+./gradlew :financial-service:test --rerun-tasks   --tests '*SampleStatisticsTest' --tests '*RecurringDetectorTest' --tests '*ArchitectureRulesTest'
+
+SampleStatisticsTest                 tests=12  failures=0
+RecurringDetectorTest$Detection      tests=5   failures=0
+RecurringDetectorTest$NotDetected    tests=8   failures=0
+RecurringDetectorTest$Determinism    tests=5   failures=0
+ArchitectureRulesTest                tests=3   failures=0
+합계 33건 · 2 회 연속 실행 결과 동일
+```
+
+- 테스트 기대값은 **구현을 호출해 얻지 않았다.** 실수 연산으로 참 표본표준편차를 따로 구해 반올림한 값이다. 구현을 그대로 불러 비교하면 산식이 틀려도 통과한다
+- `LocalDate.now()` 금지 ArchUnit 규칙을 추가했고, **임시로 위반을 넣어 실제로 실패하는 것을 확인한 뒤 되돌렸다.** 통과만 보고 넘어가면 무력한 규칙일 수 있다
+- 남은 것: ② Rule 카테고리 판정, `FR-NORM-007` 급여성 수취인 수(② 의 급여 판정이 선행), `V4` 마이그레이션(Docker 확보 후 `FlywayMigrationTest` 까지 실행)
 
 ## 남은 작업 및 인계
 
