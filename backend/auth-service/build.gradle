@@ -20,4 +20,19 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	runtimeOnly 'org.postgresql:postgresql'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+
+	// JWT — 서비스 Token 을 **발급**하는 것은 이 모듈뿐이다 (CURRENT_STATE.md, NFR-011).
+	//
+	// RS256 이라 개인키는 여기에만 둔다. Gateway 는 공개키로 검증만 하므로
+	// 나중에 gateway 의 build.gradle 에 같은 라이브러리를 따로 추가하게 된다.
+	// 루트 subprojects 에 올리지 않는 이유는 DB 와 같다 — 필요한 모듈만 갖는다.
+	//
+	// api / impl / jackson 3개로 쪼개져 있다. 컴파일 시점에 api 만 보이게 하고
+	// 구현체는 runtime 에만 올린다 — 우리 코드가 내부 클래스에 의존하지 못하게 막는다.
+	implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+	runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
+	runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
+
+	// LOCAL 비밀번호는 원문을 저장하지 않고 BCrypt 단방향 Hash로만 보관한다.
+	implementation 'org.springframework.security:spring-security-crypto'
 }
