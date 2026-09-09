@@ -20,6 +20,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -120,7 +121,7 @@ public class SettlementFileAdapter implements SettlementImportPort {
 
 	private SettlementImportResult parseRows(Long businessId, SettlementColumnProfile profile,
 			Map<String, Integer> index, BufferedReader reader) throws IOException {
-		DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern(
+		DateTimeFormatter dateFormat = strictFormatter(
 				profile.dateFormat() == null || profile.dateFormat().isBlank()
 						? DEFAULT_DATE_FORMAT
 						: profile.dateFormat());
@@ -225,6 +226,49 @@ public class SettlementFileAdapter implements SettlementImportPort {
 		}
 	}
 
+	/**
+	 * 존재하지 않는 날짜를 <b>거절하는</b> 포매터를 만든다.
+	 *
+	 * <p>{@link DateTimeFormatter#ofPattern(String)} 의 기본 해석은 {@code SMART} 다.
+	 * {@code 2026-02-30} 을 오류로 보지 않고 <b>2026-02-28 로 조용히 당긴다.</b> 그러면
+	 * 사용자가 파일에 적은 정산 예정일과 다른 현금 일정이 만들어진다 — 추정값을 확정
+	 * 정산일처럼 쓰는 것이라 BR-045 위반이다.
+	 *
+	 * <p>그래서 {@code STRICT} 로 바꾸는데, 그냥 붙이면 <b>정상 날짜까지 거절한다.</b>
+	 * {@code STRICT} 에서 {@code yyyy} 는 연대(era)와 함께 와야 하는 "연대 기준 연도" 라
+	 * 연대 필드가 없는 {@code 2026-08-01} 이 파싱되지 않는다. 실제 연도를 뜻하는 패턴은
+	 * {@code uuuu} 다.
+	 *
+	 * <p>프로파일 설정에는 사람이 익숙한 {@code yyyy-MM-dd} 를 그대로 쓰게 두고,
+	 * 여기서 {@code u} 로 바꿔 컴파일한다. 설정을 쓰는 사람이 이 차이를 알 필요가 없다.
+	 */
+	/** 패턴 안의 리터럴 구간을 여는·닫는 문자. */
+	private static final char QUOTE = "'".charAt(0);
+
+	static DateTimeFormatter strictFormatter(String pattern) {
+		return DateTimeFormatter.ofPattern(toProlepticYear(pattern))
+				.withResolverStyle(ResolverStyle.STRICT);
+	}
+
+	/**
+	 * 패턴의 {@code y} 를 {@code u} 로 바꾼다. 작은따옴표로 묶인 리터럴은 건드리지 않는다 —
+	 * {@code "yyyy'년' MM'월'"} 같은 패턴에서 리터럴 안의 글자까지 바꾸면 안 된다.
+	 */
+	private static String toProlepticYear(String pattern) {
+		StringBuilder out = new StringBuilder(pattern.length());
+		boolean inLiteral = false;
+		for (char c : pattern.toCharArray()) {
+			if (c == QUOTE) {
+				inLiteral = !inLiteral;
+				out.append(c);
+			}
+			else {
+				out.append(!inLiteral && c == 'y' ? 'u' : c);
+			}
+		}
+		return out.toString();
+	}
+
 	private static LocalDate date(String raw, String column, DateTimeFormatter format) {
 		if (raw == null || raw.isBlank()) {
 			// expected_settlement_at 은 NOT NULL 이고, 없다고 우리가 계산해 채우면
@@ -235,7 +279,7 @@ public class SettlementFileAdapter implements SettlementImportPort {
 			return LocalDate.parse(raw.trim(), format);
 		}
 		catch (DateTimeParseException e) {
-			throw new RowException(column, "날짜 형식이 프로파일의 date-format 과 다르다");
+			throw new RowException(column, "날짜를 읽을 수 없다 — 형식이 프로파일의 date-format 과 다르거나 존재하지 않는 날짜다");
 		}
 	}
 
@@ -252,7 +296,7 @@ public class SettlementFileAdapter implements SettlementImportPort {
 			return LocalDate.parse(raw.trim(), format);
 		}
 		catch (DateTimeParseException e) {
-			throw new RowException(column, "날짜 형식이 프로파일의 date-format 과 다르다");
+			throw new RowException(column, "날짜를 읽을 수 없다 — 형식이 프로파일의 date-format 과 다르거나 존재하지 않는 날짜다");
 		}
 	}
 

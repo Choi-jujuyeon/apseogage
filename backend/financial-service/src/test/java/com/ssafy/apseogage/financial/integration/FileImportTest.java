@@ -240,6 +240,81 @@ class FileImportTest {
 		}
 
 		@Test
+		@DisplayName("존재하지 않는 날짜는 오류다 — 다른 날짜로 보정하지 않는다 (MR 리뷰 P2-5)")
+		void rejectsNonExistentDate() {
+			// DateTimeFormatter.ofPattern 의 기본 해석은 SMART 다. 2026-02-30 을 거절하지 않고
+			// 2026-02-28 로 조용히 당긴다. 사용자가 적은 정산 예정일과 다른 현금 일정이 생긴다.
+			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(cardProfile()));
+
+			SettlementImportResult result = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2026-02-01,1000000,21000,979000,2026-02-30
+					"""));
+
+			assertThat(result.validRows()).isEmpty();
+			assertThat(result.invalidRows()).singleElement()
+					.satisfies(row -> assertThat(row.column()).isEqualTo("입금일"));
+		}
+
+		@Test
+		@DisplayName("정상 날짜는 그대로 읽는다 — 엄격 해석이 멀쩡한 날짜를 거절하면 안 된다")
+		void acceptsOrdinaryDate() {
+			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(cardProfile()));
+
+			SettlementImportResult result = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2026-08-01,1000000,21000,979000,2026-12-31
+					"""));
+
+			assertThat(result.invalidRows()).isEmpty();
+			assertThat(result.validRows()).singleElement().satisfies(row ->
+					assertThat(row.expectedSettlementAt().toLocalDate()).isEqualTo(LocalDate.of(2026, 12, 31)));
+		}
+
+		@Test
+		@DisplayName("윤년 2월 29일은 정상이다 — 2028-02-29 는 실제로 존재한다")
+		void acceptsLeapDay() {
+			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(cardProfile()));
+
+			SettlementImportResult result = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2028-02-01,1000000,21000,979000,2028-02-29
+					"""));
+
+			assertThat(result.invalidRows()).isEmpty();
+			assertThat(result.validRows()).singleElement().satisfies(row ->
+					assertThat(row.expectedSettlementAt().toLocalDate()).isEqualTo(LocalDate.of(2028, 2, 29)));
+		}
+
+		@Test
+		@DisplayName("평년 2월 29일은 오류다 — 2026-02-29 는 존재하지 않는다")
+		void rejectsLeapDayInNonLeapYear() {
+			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(cardProfile()));
+
+			SettlementImportResult result = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2026-02-01,1000000,21000,979000,2026-02-29
+					"""));
+
+			assertThat(result.validRows()).isEmpty();
+			assertThat(result.invalidRows()).hasSize(1);
+		}
+
+		@Test
+		@DisplayName("13월도 오류다 — 월 자체가 범위 밖이면 SMART 해석도 12월로 당긴다")
+		void rejectsMonthOutOfRange() {
+			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(cardProfile()));
+
+			SettlementImportResult result = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2026-08-01,1000000,21000,979000,2026-13-01
+					"""));
+
+			assertThat(result.validRows()).isEmpty();
+			assertThat(result.invalidRows()).hasSize(1);
+		}
+
+		@Test
 		@DisplayName("총액 - 공제 가 실정산액과 다르면 오류다 — 어느 쪽도 보정하지 않는다 (BR-045)")
 		void rejectsInconsistentAmounts() {
 			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(cardProfile()));
@@ -298,6 +373,33 @@ class FileImportTest {
 							"주문금액", List.of("중개이용료"), "지급액", "지급일", "yyyy-MM-dd")));
 
 			assertThat(cardAdapter.requiredColumns()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("프로파일이 한글 리터럴이 든 형식을 줘도 동작한다 — 리터럴 안의 글자를 건드리지 않는다")
+		void supportsPatternWithLiterals() {
+			SettlementColumnProfile profile = new SettlementColumnProfile("카드사B", PaymentChannel.CARD,
+					"매출일자", null, null, "매출금액", List.of("가맹점수수료"), "입금액", "입금일",
+					"yyyy년 MM월 dd일");
+			SettlementFileAdapter adapter = new SettlementFileAdapter(PaymentChannel.CARD, List.of(profile));
+
+			SettlementImportResult ok = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2026년 08월 01일,1000000,21000,979000,2026년 08월 10일
+					"""));
+
+			assertThat(ok.invalidRows()).isEmpty();
+			assertThat(ok.validRows()).singleElement().satisfies(row ->
+					assertThat(row.expectedSettlementAt().toLocalDate()).isEqualTo(LocalDate.of(2026, 8, 10)));
+
+			// 같은 형식에서도 존재하지 않는 날짜는 거절한다
+			SettlementImportResult bad = adapter.parse(BUSINESS_ID, "정산.csv", csv("""
+					매출일자,매출금액,가맹점수수료,입금액,입금일
+					2026년 02월 01일,1000000,21000,979000,2026년 02월 30일
+					"""));
+
+			assertThat(bad.validRows()).isEmpty();
+			assertThat(bad.invalidRows()).hasSize(1);
 		}
 
 		private SettlementColumnProfile cardProfile() {
