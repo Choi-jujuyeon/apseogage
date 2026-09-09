@@ -79,9 +79,9 @@ npm run api:types:file
 
 제공된 오프라인 v7 프로토타입은 화면·동작·문구·수치를 바꾸지 않고 TypeScript/React
 모듈로 옮겼다. 앱 컨트롤러는 `src/app/prototype`, 화면은
-`src/pages/ui`, 목 데이터는 `src/entities/model`, 공통 UI와 런타임
+`src/pages/ui`, 목 데이터는 `src/entities`, 공통 UI와 런타임
 호환 계층은 각각 `src/shared/ui`, `src/shared/lib`에 둔다. 원본 이미지와 글꼴은
-`public/assets/prototype-v7`에서 로컬로 제공한다.
+`public/assets`에서 로컬로 제공한다.
 
 원본 HTML에서 동일한 결과물을 다시 추출해야 할 때만 아래 명령을 사용한다.
 

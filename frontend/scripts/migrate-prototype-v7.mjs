@@ -72,7 +72,7 @@ for (const id of new Set(cssResourceIds)) {
   const entry = manifest[id]
   if (!entry) throw new Error(`CSS resource is absent from manifest: ${id}`)
   const extension = entry.mime === 'font/woff2' ? '.woff2' : extname(id) || '.bin'
-  const publicPath = `/assets/prototype-v7/fonts/${id}${extension}`
+  const publicPath = `/assets/fonts/${id}${extension}`
   await write(`public${publicPath}`, decodedResource(id))
   prototypeCss = prototypeCss.replaceAll(id, publicPath)
 }
@@ -80,7 +80,7 @@ for (const id of new Set(cssResourceIds)) {
 await write('src/app/styles/prototype-v7.css', prototypeCss)
 
 for (const { id: filename, uuid } of externalResources) {
-  await write(`public/assets/prototype-v7/images/${filename}`, decodedResource(uuid))
+  await write(`public/assets/images/${filename}`, decodedResource(uuid))
 }
 
 const imageSlotResource = Object.keys(manifest)
@@ -107,7 +107,7 @@ const dataSource = inlineScripts.find((script) => script.includes('window.LF_DAT
 if (!dataSource) throw new Error('Prototype data source was not found')
 
 await write(
-  'src/entities/model/prototype-data.ts',
+  'src/entities/prototype-data.ts',
   [
     '// Generated from the supplied v7 prototype. Keep values unchanged for visual parity.',
     "const prototypeWindow = window as unknown as Window & Record<string, any>",
@@ -128,7 +128,7 @@ await write(
     '// @ts-nocheck -- mechanically preserved v7 component behavior; typed at the module boundary.',
     '/* eslint-disable */',
     "import React from 'react'",
-    "const LFASSET = (name: string) => `/assets/prototype-v7/images/${name}`",
+    "const LFASSET = (name: string) => `/assets/images/${name}`",
     designSystemSource,
     '',
   ].join('\n'),
@@ -145,7 +145,7 @@ await write(
     'prototypeWindow.앞서가게DS = PrototypeDS',
     'prototypeWindow.DS = PrototypeDS',
     '',
-    "export const A = (name: string) => `/assets/prototype-v7/images/${name}`",
+    "export const A = (name: string) => `/assets/images/${name}`",
     '',
   ].join('\n'),
 )
@@ -243,7 +243,7 @@ const appPrefix = [
   '// @ts-nocheck -- faithful controller migration; public component boundary is TypeScript.',
   '/* eslint-disable */',
   "import React from 'react'",
-  "import '@/entities/model/prototype-data'",
+  "import '@/entities/prototype-data'",
   "import '@/pages'",
   "import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'",
   '',

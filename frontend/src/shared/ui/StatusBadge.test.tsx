@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { ShortfallLabel, StatusBadge } from '..'
+import { ShortfallLabel, StatusBadge } from './index'
 
 describe('StatusBadge (NFR-023, FR-TWIN-011)', () => {
   it('색상 외에 텍스트를 반드시 렌더한다', () => {

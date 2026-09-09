@@ -11,7 +11,7 @@
 ## 코드·문서 변경
 
 - `frontend/src/features/result-comparison/`: 원본 리포트 구획·스타일·표의 실행 카드 열, 초기 최저 잔액 월 선택, report 미제공 상태 및 금액 검증 보완.
-- `frontend/src/features/simulation/SimulationShell.tsx`: 대시보드와 결과 화면의 공통 임시 셸. FE-002의 실제 공통 셸/인증 연동을 완료한 것은 아니다.
+- `frontend/src/features/result-comparison/SimulationShell.tsx`: 결과 화면의 임시 셸. FE-002의 실제 공통 셸/인증 연동을 완료한 것은 아니다.
 - [프론트엔드 화면 계약](../FRONTEND_PROTOTYPE_CONTRACT.md): FE-001~024의 원본 화면·업무 경계·시각 검수 기준.
 - [통합 요구사항](../요구사항%20정의서.md): 기존 FE 24개 업무 상세에 원본 인수 기준 추가. 기존 업무 ID·담당자·SP·우선순위·Sprint는 변경하지 않음.
 - [FR-SIM](../requirements/FR-SIM.md): FR-SIM-022의 전체 리포트 구성을 통합 요구사항과 동일하게 보완.

@@ -32,6 +32,6 @@ app → pages → features → entities → shared
 
 `prototype-v7` slice는 단일 HTML 프로토타입을 동작 변화 없이 이전하기 위한 호환
 경계다. 화면 코드는 `pages/ui`, 원본 목 데이터는
-`entities/model`, 디자인 시스템과 자산 경로 호환 코드는 `shared/ui`와 `shared/lib`에 배치한다.
+`entities`, 디자인 시스템과 자산 경로 호환 코드는 `shared/ui`와 `shared/lib`에 배치한다.
 신규 비즈니스 기능은 이 전역 호환 패턴을 복제하지 않고 위의 일반 의존성 규칙에
 따라 구현한다.

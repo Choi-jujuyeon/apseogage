@@ -1,7 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 component behavior; typed at the module boundary.
 /* eslint-disable */
 import React from 'react'
-const LFASSET = (name: string) => `/assets/prototype-v7/images/${name}`
+const LFASSET = (name: string) => `/assets/images/${name}`
 const NS: Record<string, any> = {};
 (function(){
 

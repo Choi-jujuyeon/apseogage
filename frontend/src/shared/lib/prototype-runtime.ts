@@ -6,4 +6,4 @@ export const DS = PrototypeDS
 prototypeWindow.앞서가게DS = PrototypeDS
 prototypeWindow.DS = PrototypeDS
 
-export const A = (name: string) => `/assets/prototype-v7/images/${name}`
+export const A = (name: string) => `/assets/images/${name}`

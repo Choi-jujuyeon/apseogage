@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import '../dashboard/dashboard.css'
 
-/** Temporary prototype shell shared by FE-008/009 until FE-002 is connected. */
+/** Temporary result-page shell used until FE-002 is connected. */
 export function SimulationShell({
   children,
   storeName,

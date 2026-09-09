@@ -1,7 +1,7 @@
 // @ts-nocheck -- faithful controller migration; public component boundary is TypeScript.
 /* eslint-disable */
 import React from 'react'
-import '@/entities/model/prototype-data'
+import '@/entities/prototype-data'
 import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 
