@@ -109,7 +109,7 @@ public record PublicId(String value) {
 
 		/** 시나리오 — simulation.scenario */
 		SCENARIO("scn_"),
-		/** 의사결정·충격 카드 — simulation.scenario_action */
+		/** 의사결정·충격 카드 — simulation.scenario_card */
 		CARD("card_"),
 		/** 시뮬레이션 결과 — simulation.simulation_result. PREVIEW(prv_)도 같은 테이블이다 */
 		RESULT("res_"),

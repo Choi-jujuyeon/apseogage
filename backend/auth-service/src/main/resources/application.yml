@@ -23,10 +23,11 @@ spring:
     # 이 서비스는 자기 Schema 만 마이그레이션한다 (CLAUDE.md 6 Data Ownership).
     #
     # core 를 gateway-api 가 아니라 여기가 소유한다 (NFR-011).
-    # V1~V3 은 gateway-api 에서 **파일명·내용 그대로** 옮겨왔다.
-    # flyway_schema_history_core 는 script(파일명)와 checksum(내용)만 기록하고
-    # 경로는 기록하지 않으므로 이동만으로는 validate 가 깨지지 않는다.
-    # 파일명을 바꾸거나 내용을 손대면 기동이 거부된다.
+    # 2026-09-09: V1 을 docs/ERD.sql 기준으로 재생성했다 (이전 V1~V3 대체).
+    # flyway_schema_history_core 는 script(파일명)와 checksum(내용)을 기록하므로
+    # **기존 DB 는 checksum 불일치로 기동을 거부한다.**
+    # docker compose -f docker-compose.local.yml down -v 로 볼륨을 지우고 다시 올린다.
+    # 적용된 뒤에는 이 파일을 수정하지 않는다. 정정은 V2 부터 쌓는다.
     schemas: core
     default-schema: core
     # 스키마 소유 서비스 4개가 같은 DB 를 쓴다. 히스토리 테이블을 공유하면

@@ -423,11 +423,13 @@ class TwinReadToolIntegrationTest {
 				  (cash_flow_event_id, business_id, store_id, event_type, direction, amount,
 				   flow_status, category, source_type, affects_cash_balance, is_excluded,
 				   occurred_at, created_at, updated_at,
-				   classification_source, user_confirmed, review_status, public_id)
+				   classification_source, user_confirmed, review_status, public_id, is_one_time)
 				VALUES (:id, :businessId, :storeId, 'TRANSACTION', :direction, :amount,
 				        :flowStatus, :category, 'BANK_TRANSACTION', :affectsBalance, FALSE,
 				        :occurredAt, :now, :now,
-				        'USER_INPUT', TRUE, 'CONFIRMED', :publicId)
+				        -- FR-NORM-012 / BR-029 일회성 확정 지출은 반복 기준선에 넣지 않는다.
+				        -- 이 픽스처의 거래는 반복 판정 대상이므로 FALSE 다.
+				        'USER_INPUT', TRUE, 'CONFIRMED', :publicId, FALSE)
 				""")
 				.param("id", id)
 				.param("businessId", BUSINESS_ID)
