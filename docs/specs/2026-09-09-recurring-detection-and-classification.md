@@ -9,7 +9,7 @@
 - 관련 Event: 없음 (2026-09-09 확인 완료 — §Event 영향)
 - 이전 Spec: 없음
 - 요구사항과 차이: 없음. `AI-001` 의 `기술·연동` 표기를 `Python Service` → `Financial Service` 로 정정해 이 Spec 의 Financial(Java) 전제와 일치시켰다 (`요구사항 정의서.md` 1656행). 근거는 §핵심 설계 1. 업무 코드 `AI-001` 과 `Part: AI` 는 `AI-002`·`AI-007` 의 선행 참조 때문에 그대로 둔다.
-- API 변경 여부: 있음(완료). `REC-01` 은 커밋 `e37a14a` 에서 보완했다. `REC-02`·`REC-03` 은 2026-09-09 확인으로 확정했다. 상태는 모두 `REVIEW` 를 유지한다.
+- API 변경 여부: 있음(완료). `REC-01` 은 커밋 `e37a14a` 에서 보완하고 2026-09-09 구현 결과에 맞춰 `reviewReason` 을 더했다. `REC-02`·`REC-03` 은 2026-09-09 확인으로 확정했다. 상태는 모두 `REVIEW` 를 유지한다.
 - Event Contract 변경 여부: 없음
 
 ## 목표
@@ -219,6 +219,16 @@ MONTHLY      : 중앙값 간격 25~35 일 최소 3 회
 | `reflectedInTwin`(boolean) → **`reflectedTwinVersionNo`**(미반영 시 `null`). `REC-01` 에만 둔다 | boolean 으로는 *"그 뒤 Twin 이 재생성됐는데 이 후보는 그때 제외됐다"* 를 표현할 수 없다. `REC-02` 시점은 Twin 재생성 전이라 항상 `false` 였고, `REC-03` 에는 원래 없어 비대칭이었다 |
 | `recurringPatternId` 제거. `candidateId` 하나로 통일 | 후보와 패턴이 **단일 테이블**이다 — §핵심 설계 8 |
 | `CARD_SETTLEMENT`·`DELIVERY_SETTLEMENT` 를 `REC` enum 에서 제거 | `FR-REC-001`·`FR-REC-006`(Highest). 정산 입금을 반복 유입 후보로 확정하면 `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 센다 |
+
+**2026-09-09 구현 후 `REC-01` 추가 조정 (사용자 결정)**
+
+| 결정 | 근거 |
+| --- | --- |
+| **`reviewReason` 응답 필드 추가** (`LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `UNCLASSIFIED`) | §DB 영향이 `review_reason` 을 저장하기로 한 근거가 *"사유를 저장하지 않으면 화면이 왜 확인해야 하는지 말할 수 없다"* 였는데, 응답에 없으면 화면이 받지 못해 그 근거가 성립하지 않았다. `FR-NORM-013` 이 미분류와 낮은 신뢰도를 **구분해서** 우선 노출하라고 요구한다. 다른 필드로 파생은 가능하지만, 서버가 저장할 만큼 중요하다고 판단한 값을 클라이언트가 재조립하면 두 곳이 어긋난다 |
+| **`alternativeCategories` 의미를 "규칙이 걸렸으나 채택하지 않은 분류" 로 정정** | 기존 설명은 *"화면 선택지 (대출/리스/기타)"* 였다. 화면 선택지로 읽으면 확신한 후보에도 유사 분류를 채워야 하고 그러려면 유사도 지도가 필요한데 요구사항에 근거가 없다 (`CLAUDE.md` §8). 교정 UI 는 `RecurringCategory` 전체(`OTHER` 포함)를 프론트가 그리고, 이 배열은 엔진이 함께 의심한 후보라는 힌트로만 쓴다 |
+| `needsReview` 와 `reviewReason` 은 한쪽만 있을 수 없다는 규칙 명시 | 도메인의 `CategoryJudgement` 생성자가 이미 그 조합을 거부한다. 계약과 코드가 같은 규칙을 갖는다 |
+
+`TX-01` 에는 `reviewReason` 을 넣지 않았다. `cash_flow_event` 에 이름이 비슷한 `review_status` 가 있지만 성격이 다르고, `TX-01` 은 거래 단위·`REC-01` 은 후보 단위라 사유 집합이 같지 않다. 필요해지면 그때 각자의 집합으로 정의한다.
 | **Twin 의 enum 은 건드리지 않는다** | `TWIN-02` 의 `recurringInflows` 에 `CARD_SETTLEMENT` / `source: FINANCIAL_DATA` 가 대사 경로의 정당한 값이다. `REC` 와 Twin 의 enum 은 같은 집합이 아니다 |
 
 `TX-02`·`TX-03`·`TX-04` 는 이번에 계약을 바꾸지 않는다. `TX-01` 은 이미 `classificationSource`·`needsReview` 를 갖고 있다.
@@ -457,14 +467,17 @@ ArchitectureRulesTest                                 3건
 합계 68건 실패 0 · 2 회 연속 실행 결과 동일
 ```
 
-**계약 예시와 어긋나는 곳 2 건 (정리 필요)**
+**계약 예시 정리 완료 (2026-09-09)**
 
-구현은 Spec 의 *"상대방 정규화명·적요 키워드로 판정"* 을 따랐고, `REC-01` 예시는 그보다 먼저 쓰였다. 예시를 구현과 맞추는 편이 맞다고 본다.
+구현은 Spec 의 *"상대방 정규화명·적요 키워드로 판정"* 을 따랐고 `REC-01` 예시는 그보다 먼저 쓰였다. 예시 3 건을 구현이 실제로 내는 값으로 맞췄다. 필드 표·enum·상태·구현 규칙의 임계값은 건드리지 않았다.
 
-| 예시 | 문제 | 구현 |
+| 예시 | 고친 것 | 왜 |
 | --- | --- | --- |
-| `rc_01JD7` `categoryConfidence: 0.42` | `categoryReason` 이 *"일치하는 항목이 없음"* 인데 0.42 가 무엇의 신뢰도인지 설명되지 않는다 | `0` |
-| `rc_01JD1` 상대방 `김○○` → `RENT` 0.91 | 사람 이름에 `RENT` 낱말이 없다. `categoryReason` 도 순수 구조 신호다 | 사용자 규칙이 있으면 `1.0`, 없으면 `UNCLASSIFIED` |
+| `rc_01JD1` | 상대방 `김○○` → `가나부동산`, 신뢰도 `0.91` → `0.95`, `alternativeCategories` → `[]` | 사람 이름에는 걸릴 낱말이 없어 내장 사전으로 재현되지 않았다. `부동산` 이 상대방명·적요 양쪽에 걸려 9500 이다. 사용자 규칙 경로는 별도로 존재하며 테스트가 덮는다 |
+| `rc_01JD2` | `needsReview` `false` → `true`, `reviewReason` 추가, 신뢰도 `0.88` → `0.60` | 수취인 묶음은 구조 신호만이라 확정할 수 없다 (`FR-NORM-007`) |
+| `rc_01JD7` | 신뢰도 `0.42` → `0.0`, `alternativeCategories` → `[]`, `reviewReason` 추가 | 일치가 없으면 어떤 분류에도 근거가 없다. 0 이 아닌 값은 무엇의 신뢰도인지 설명할 수 없다 (`BR-013`) |
+
+예시 JSON 8 블록 전체를 파싱해 확인했고, `needsReview` 와 `reviewReason` 이 세 예시에서 짝을 이룬다.
 
 **남은 것**
 - **묶음 거절 시 상대방별 후보로 되돌릴 경로가 계약에 없다.** 비파괴 설계라 데이터는 남지만 `REC-02` 가 그것을 표현하지 못한다. §예외 상황의 *"`DETECTED` 로 되돌리는 경로가 없다"* 와 같은 뿌리다

@@ -78,8 +78,9 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
 | categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
 | categoryReason | 분류 근거. Rule·AI 모두 채운다 | String | △ (`USER_INPUT`이 아니면 O) | `상대방 6인에게 매월 25일 정액 이체` |
-| needsReview | 검토 필요 표시. `categoryConfidence` 0.60~0.85 구간 | boolean | O | false |
-| alternativeCategories | 화면 선택지 (대출/리스/기타) | Array | O | `["LEASE","OTHER"]` |
+| needsReview | 검토 필요 표시 | boolean | O | false |
+| reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
+| alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열 | Array | O | `["RENT","UTILITY"]` |
 | frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
 | frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
 | averageAmount | 평균 금액(원) | number | O | 2500000 |
@@ -109,16 +110,16 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "candidateId": "rc_01JD1",
       "status": "DETECTED",
       "suggestedCategory": "RENT",
-      "alternativeCategories": ["LEASE", "OTHER"],
+      "alternativeCategories": [],
       "frequency": { "type": "MONTHLY", "dayOfMonth": 5 },
       "averageAmount": 2500000,
       "amountVariance": 0,
-      "counterparty": "김○○",
+      "counterparty": "가나부동산",
       "occurrenceCount": 12,
       "detectionConfidence": 0.94,
       "classificationSource": "MERCHANT_RULE",
-      "categoryConfidence": 0.91,
-      "categoryReason": "동일 상대방에게 매월 5일 정액 이체",
+      "categoryConfidence": 0.95,
+      "categoryReason": "상대방·적요에서 '부동산' 일치",
       "needsReview": false,
       "evidenceTransactions": [
         { "transactionId": "cfe_01JC1", "occurredAt": "2026-08-05T09:12:00+09:00", "amount": 2500000 },
@@ -132,14 +133,15 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "status": "DETECTED",
       "suggestedCategory": "PAYROLL",
       "alternativeCategories": ["SUPPLY"],
+      "reviewReason": "PAYEE_COUNT_UNCERTAIN",
       "frequency": { "type": "MONTHLY", "dayOfMonth": 25 },
       "averageAmount": 5820000,
       "payeeCount": 6,
       "detectionConfidence": 0.92,
       "classificationSource": "MERCHANT_RULE",
-      "categoryConfidence": 0.88,
-      "categoryReason": "상대방 6인에게 매월 25일 정액 이체",
-      "needsReview": false,
+      "categoryConfidence": 0.60,
+      "categoryReason": "상대방 6인에게 매월 25일 반복 이체",
+      "needsReview": true,
       "reflectedTwinVersionNo": null,
       "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
     },
@@ -147,14 +149,15 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       "candidateId": "rc_01JD7",
       "status": "DETECTED",
       "suggestedCategory": "UNCLASSIFIED",
-      "alternativeCategories": ["UTILITY", "SUBSCRIPTION", "OTHER"],
+      "alternativeCategories": [],
+      "reviewReason": "UNCLASSIFIED",
       "frequency": { "type": "MONTHLY", "dayOfMonth": 12 },
       "averageAmount": 310000,
       "occurrenceCount": 4,
       "detectionConfidence": 0.81,
       "classificationSource": "MERCHANT_RULE",
-      "categoryConfidence": 0.42,
-      "categoryReason": "매월 정액이지만 상대방 규칙에 일치하는 항목이 없음",
+      "categoryConfidence": 0.0,
+      "categoryReason": "상대방·적요에 일치하는 규칙이 없음",
       "needsReview": true,
       "reflectedTwinVersionNo": null
     }
@@ -221,6 +224,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | 정산 입금을 반복 유입 후보로 만들지 않는다. `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 세게 된다 | FR-REC-001, FR-REC-006 |
 | 후보는 **유출(`direction = OUT`) 반복만** 만든다. `FR-NORM-005`가 제시하는 6개(임대료·급여·대출/리스·공과금·구독·식자재)가 전부 유출이고, 반복 유입 탐지를 요구하는 요구사항이 없다. `recurring_pattern.direction` 컬럼은 유지하므로 요구사항이 생기면 확장할 수 있다 | FR-NORM-005, CLAUDE.md §8 |
 | `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |
+| `needsReview`와 `reviewReason`은 **한쪽만 있을 수 없다.** 검토가 필요하면 사유가 있고, 필요 없으면 사유가 없다 | FR-NORM-013 |
+| `alternativeCategories`는 **엔진이 함께 걸었던 후보**다. 교정 UI 의 선택 목록이 아니다 — 화면은 `RecurringCategory` 전체(`OTHER` 포함)를 제시하고, 이 배열은 *"엔진도 이것들을 의심했다"* 는 힌트로만 쓴다 | FR-NORM-009, FR-NORM-011 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -235,6 +240,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  금액이 Integer인가, 시각에 offset이 있는가
 - [ ]  분류 실패 후보가 `UNCLASSIFIED`로 오는가 (`OTHER` 아님)
 - [ ]  `categoryConfidence` 0.60~0.85 구간에서 `needsReview: true`인가
+- [ ]  `needsReview: true`면 `reviewReason`이 있고, `false`면 없는가
+- [ ]  분류를 확정한 후보의 `alternativeCategories`가 빈 배열로 오는가 (화면 선택지가 아니다)
 - [ ]  `classificationSource`가 `USER_INPUT`이면 `categoryConfidence`·`categoryReason`이 없어도 되는가
 - [ ]  `detectionConfidence`와 `categoryConfidence`가 서로 다른 값으로 내려오는가
 - [ ]  `page`·`size` 요청이 `page` 응답 객체와 일치하는가
