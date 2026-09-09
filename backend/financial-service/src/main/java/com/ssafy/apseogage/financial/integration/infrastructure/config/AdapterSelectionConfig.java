@@ -1,0 +1,143 @@
+package com.ssafy.apseogage.financial.integration.infrastructure.config;
+
+import tools.jackson.databind.ObjectMapper;
+import com.ssafy.apseogage.financial.integration.domain.AccountTokens;
+import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
+import com.ssafy.apseogage.financial.integration.domain.PaymentChannel;
+import com.ssafy.apseogage.financial.integration.domain.PosPort;
+import com.ssafy.apseogage.financial.integration.domain.SettlementImportPort;
+import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinancialAccountAdapter;
+import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockPosAdapter;
+import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockSettlementImportAdapter;
+import com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedDatasets;
+import com.ssafy.apseogage.financial.integration.infrastructure.settlementfile.SettlementFileAdapter;
+import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.InstitutionTransactionUniqueNoGenerator;
+import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyFinanceClient;
+import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyFinancialAccountAdapter;
+import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyHeaderFactory;
+import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyMemberClient;
+import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyUserKeyProvider;
+import com.ssafy.apseogage.financial.integration.infrastructure.tossplace.TossPlacePosAdapter;
+import java.time.Clock;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * {@code ADAPTER_FINANCIAL} / {@code ADAPTER_POS} / {@code ADAPTER_SETTLEMENT} 배선.
+ *
+ * <p>흐름은 {@code .env} → compose {@code environment} →
+ * {@code apseogage.integration.{financial,pos,settlement}.adapter} →
+ * {@link ConditionalOnProperty} 로 real/mock 빈 선택이다. 새 전환 체계를 만들지 않는다.
+ *
+ * <p>기본값은 {@code mock} 이다({@code matchIfMissing = true} 를 mock 쪽에 둔다) —
+ * 설정을 빠뜨렸을 때 외부를 실제로 호출하는 쪽으로 떨어지면 안 된다.
+ *
+ * <p>반대로 {@code real} 인데 Credential 이 비어 있으면 <b>기동에 실패한다.</b>
+ * 런타임에 조용히 mock 으로 대체하지 않는다 — 그러면 시연 데이터가 실데이터로 보인다.
+ */
+@Configuration
+public class AdapterSelectionConfig {
+
+	// ────────────────────────────────────────────────────────────
+	// 공통
+
+	@Bean
+	SeedDatasets seedDatasets(Clock clock) {
+		return new SeedDatasets(clock);
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// ADAPTER_FINANCIAL
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.financial.adapter", havingValue = "mock",
+			matchIfMissing = true)
+	FinancialAccountPort mockFinancialAccountPort(SeedDatasets datasets) {
+		return new MockFinancialAccountAdapter(datasets);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.financial.adapter", havingValue = "real")
+	FinancialAccountPort ssafyFinancialAccountPort(IntegrationProperties properties, ObjectMapper objectMapper,
+			Clock clock) {
+		IntegrationProperties.Ssafy ssafy = properties.financial().ssafy();
+		requireFilled("SSAFY_FINANCE_API_KEY", ssafy.apiKey());
+		requireFilled("SSAFY_FINANCE_BASE_URL", ssafy.baseUrl());
+		// 계좌 토큰 키는 real 경로에서만 필요하다. 없으면 계좌번호를 저장할 방법이 없으므로
+		// 기동을 멈춘다 — 평문 저장으로 떨어지지 않는다 (NFR-006).
+		requireFilled("ACCOUNT_TOKEN_SECRET", properties.accountTokenSecret());
+
+		// userKey 는 발급받아 보관하는 값이 아니라 apiKey + userId 로 계정 API(§2.2)에서
+		// 얻는 값이다. 그래서 둘 중 하나만 있으면 된다 — 이미 얻어 둔 키, 또는 얻을 수단.
+		if (ssafy.userKey().isBlank() && ssafy.userId().isBlank()) {
+			throw new IllegalStateException(
+					"SSAFY_FINANCE_USER_KEY 와 SSAFY_FINANCE_USER_ID 가 모두 비어 있다. "
+							+ "userKey 는 apiKey + userId 로 계정 API(§2.2)에서 얻는 값이므로 "
+							+ "둘 중 하나는 있어야 한다 — 이미 얻어 둔 userKey 를 넣거나, "
+							+ "발급받을 userId(이메일)를 넣는다");
+		}
+
+		SsafyUserKeyProvider userKeyProvider = new SsafyUserKeyProvider(ssafy,
+				new SsafyMemberClient(ssafy, objectMapper));
+		SsafyHeaderFactory headerFactory = new SsafyHeaderFactory(ssafy,
+				new InstitutionTransactionUniqueNoGenerator(clock), clock, userKeyProvider);
+		return new SsafyFinancialAccountAdapter(new SsafyFinanceClient(ssafy, headerFactory, objectMapper),
+				new AccountTokens(properties.accountTokenSecret()));
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// ADAPTER_POS
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.pos.adapter", havingValue = "mock", matchIfMissing = true)
+	PosPort mockPosPort(SeedDatasets datasets) {
+		return new MockPosAdapter(datasets);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.pos.adapter", havingValue = "real")
+	PosPort tossPlacePosPort(IntegrationProperties properties) {
+		// 생성자가 Credential 을 검증한다. 비어 있으면 여기서 기동이 멈춘다 (OI-001).
+		return new TossPlacePosAdapter(properties.pos().tossPlace());
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// ADAPTER_SETTLEMENT
+	//
+	// 카드와 배달은 파일 형태가 달라 구현이 둘이다. 채널별로 빈을 나누고
+	// 호출자는 SettlementImportPort#channel() 로 고른다.
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.settlement.adapter", havingValue = "mock",
+			matchIfMissing = true)
+	SettlementImportPort mockCardSettlementPort(SeedDatasets datasets) {
+		return new MockSettlementImportAdapter(datasets, PaymentChannel.CARD);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.settlement.adapter", havingValue = "mock",
+			matchIfMissing = true)
+	SettlementImportPort mockDeliverySettlementPort(SeedDatasets datasets) {
+		return new MockSettlementImportAdapter(datasets, PaymentChannel.DELIVERY);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.settlement.adapter", havingValue = "real")
+	SettlementImportPort cardSettlementFilePort(IntegrationProperties properties) {
+		return new SettlementFileAdapter(PaymentChannel.CARD, properties.settlement().profiles());
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.settlement.adapter", havingValue = "real")
+	SettlementImportPort deliverySettlementFilePort(IntegrationProperties properties) {
+		return new SettlementFileAdapter(PaymentChannel.DELIVERY, properties.settlement().profiles());
+	}
+
+	private static void requireFilled(String envName, String value) {
+		if (value == null || value.isBlank()) {
+			throw new IllegalStateException(envName + " 이 비어 있다. real Adapter 를 쓰려면 값을 채운다 "
+					+ "— 조용히 mock 으로 떨어지지 않는다");
+		}
+	}
+}

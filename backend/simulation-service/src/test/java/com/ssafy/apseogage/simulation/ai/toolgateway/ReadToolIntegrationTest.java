@@ -368,18 +368,23 @@ class ReadToolIntegrationTest {
 				   job_type, trigger_type, status, progress_percent, retry_count, max_retries,
 				   requested_at, created_at, updated_at,
 				   generated_candidate_count, evaluated_candidate_count, valid_candidate_count,
-				   public_job_id, public_id, operation_scope)
+				   public_id, operation_scope,
+				   scenario_public_id, scenario_version_no, twin_version_id)
 				VALUES (:id, :businessId, :storeId, :versionId,
 				        'SIMULATION', 'USER_REQUESTED', 'SUCCEEDED', 100, 0, 3,
-				        :now, :now, :now, 1, 1, 1, :publicJobId, :publicId, 'SIMULATION')
+				        :now, :now, :now, 1, 1, 1, :publicId, 'SIMULATION',
+				        :scenarioPublicId, :versionNo, :twinVersionId)
 				""")
 				.param("id", jobId)
 				.param("businessId", BUSINESS_ID)
 				.param("storeId", STORE_ID)
 				.param("versionId", SCENARIO_VERSION_ID)
 				.param("now", NOW)
-				.param("publicJobId", UUID.randomUUID())
 				.param("publicId", "job_" + jobId)
+				// 접수 시 고정하는 실행 기준 — V3 이후 NOT NULL 이다 (BR-020)
+				.param("scenarioPublicId", "scn_test-1")
+				.param("versionNo", VERSION_NO)
+				.param("twinVersionId", TWIN_VERSION_ID)
 				.update();
 	}
 

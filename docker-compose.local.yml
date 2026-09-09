@@ -20,6 +20,40 @@ x-jvm-env: &jvm-env
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k -Duser.timezone=Asia/Seoul"
   SPRING_PROFILES_ACTIVE: docker
 
+# INF-001 외부 연동 — financial-service / financial-batch 에만 준다.
+#
+# .env 는 compose 의 ${VAR} 치환에만 자동으로 쓰인다. 컨테이너 안 환경변수는
+# 여기 적은 것만 들어간다 (.env.example 머리말 참고).
+#
+# Credential 을 gateway·auth·simulation 컨테이너에 주지 않는다 —
+# 그 컨테이너들은 외부 금융 API 를 부르지 않는다.
+x-financial-integration-env: &financial-integration-env
+  # Adapter 전환. 기본은 mock 이다. 설정을 빠뜨렸을 때 외부를 실제로 호출하지 않는다.
+  ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:-mock}
+  ADAPTER_POS: ${ADAPTER_POS:-mock}
+  ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:-mock}
+
+  # SSAFY 금융망 API. ADAPTER_FINANCIAL=real 일 때만 실제로 쓰인다.
+  # 값이 비어 있는데 real 이면 기동에 실패한다 — 조용히 mock 으로 떨어지지 않는다.
+  SSAFY_FINANCE_BASE_URL: ${SSAFY_FINANCE_BASE_URL:-https://finopenapi.ssafy.io/ssafy/api/v1}
+  SSAFY_FINANCE_API_KEY: ${SSAFY_FINANCE_API_KEY:-}
+  SSAFY_FINANCE_USER_KEY: ${SSAFY_FINANCE_USER_KEY:-}
+  SSAFY_FINANCE_USER_ID: ${SSAFY_FINANCE_USER_ID:-}
+  SSAFY_FINANCE_INSTITUTION_CODE: ${SSAFY_FINANCE_INSTITUTION_CODE:-00100}
+  SSAFY_FINANCE_FINTECH_APP_NO: ${SSAFY_FINANCE_FINTECH_APP_NO:-001}
+  SSAFY_FINANCE_CONNECT_TIMEOUT_SECONDS: ${SSAFY_FINANCE_CONNECT_TIMEOUT_SECONDS:-5}
+  SSAFY_FINANCE_READ_TIMEOUT_SECONDS: ${SSAFY_FINANCE_READ_TIMEOUT_SECONDS:-60}
+
+  # 계좌번호 -> external_account_id 결정적 토큰 키 (NFR-006).
+  # ADAPTER_FINANCIAL=real 일 때 필수다.
+  ACCOUNT_TOKEN_SECRET: ${ACCOUNT_TOKEN_SECRET:-}
+
+  # Toss Place POS. 2026-09-08 기준 접근 수단 미확보 (open-issues OI-001).
+  # auth-service 의 TOSS_CLIENT_* 와 다른 것이다.
+  TOSS_PLACE_BASE_URL: ${TOSS_PLACE_BASE_URL:-}
+  TOSS_PLACE_CLIENT_ID: ${TOSS_PLACE_CLIENT_ID:-}
+  TOSS_PLACE_CLIENT_SECRET: ${TOSS_PLACE_CLIENT_SECRET:-}
+
 networks:
   public-network:
     driver: bridge
@@ -268,7 +302,7 @@ services:
     image: apseogage/financial-service:local
     container_name: apseogage-financial
     environment:
-      <<: *jvm-env
+      <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
     ports:
@@ -296,7 +330,7 @@ services:
     image: apseogage/financial-service:local
     container_name: apseogage-financial-batch
     environment:
-      <<: *jvm-env
+      <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,batch
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       FINANCIAL_PORT: 8085
@@ -332,6 +366,8 @@ services:
       # api 를 마지막에 둔다 — 프로파일 순서상 나중이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,worker,api
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      # FIN-I01 Twin Snapshot (Worker 실행, Spec inf-004). private-network 안의 서비스명이다.
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
     ports:
       - "${SIMULATION_PORT:-8082}:8082"
     depends_on:
@@ -365,6 +401,8 @@ services:
       # worker 만. api 를 주지 않는다.
       SPRING_PROFILES_ACTIVE: docker,worker
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      # FIN-I01 Twin Snapshot (Worker 실행, Spec inf-004). private-network 안의 서비스명이다.
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
       # 마이그레이션은 A 만. 프로파일 순서에 의존하지 않도록 못박는다.
       SPRING_FLYWAY_ENABLED: "false"
     # host port 를 열지 않는다 — Server A 와 같은 8082 라 충돌하고,

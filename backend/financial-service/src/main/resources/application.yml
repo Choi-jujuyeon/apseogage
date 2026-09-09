@@ -88,3 +88,46 @@ springdoc:
   # frontend/src/api/schema.d.ts 가 그 명세에서 생성되기 때문이다.
   # 두 서비스의 paths-to-match 를 같게 맞추지 않는다.
   paths-to-match: /internal/**
+
+# ── 외부 연동 (INF-001) ────────────────────────────
+#
+# .env -> compose environment -> 여기 -> @ConditionalOnProperty 로 real/mock 빈 선택.
+# 기존 ADAPTER_FINANCIAL / ADAPTER_POS / ADAPTER_SETTLEMENT 스위치를 그대로 쓴다.
+#
+# 기본값이 mock 인 것은 의도적이다 — 설정을 빠뜨렸을 때 외부를 실제로 호출하는 쪽으로
+# 떨어지면 안 된다. 반대로 real 인데 Credential 이 비어 있으면 기동에 실패한다.
+apseogage:
+  integration:
+    # 계좌번호 -> external_account_id 결정적 토큰용 Keyed Hash 키 (NFR-006).
+    # real 금융 Adapter 에서만 필요하다. mock 은 없어도 뜬다.
+    account-token-secret: ${ACCOUNT_TOKEN_SECRET:}
+
+    financial:
+      adapter: ${ADAPTER_FINANCIAL:mock}
+      ssafy:
+        # /edu 를 붙이지 않는다 — 계정 API 는 /member, 업무 API 는 /edu/**,
+        # 일괄 API 는 /bulk/** 라 접두사가 공통이 아니다.
+        base-url: ${SSAFY_FINANCE_BASE_URL:https://finopenapi.ssafy.io/ssafy/api/v1}
+        api-key: ${SSAFY_FINANCE_API_KEY:}
+        user-key: ${SSAFY_FINANCE_USER_KEY:}
+        user-id: ${SSAFY_FINANCE_USER_ID:}
+        # 명세(§2.3.1)가 상수로 못박은 값이다.
+        institution-code: ${SSAFY_FINANCE_INSTITUTION_CODE:00100}
+        fintech-app-no: ${SSAFY_FINANCE_FINTECH_APP_NO:001}
+        connect-timeout: ${SSAFY_FINANCE_CONNECT_TIMEOUT_SECONDS:5}s
+        # 거래내역 조회에 페이징 파라미터가 없다. 12개월을 한 번에 받을 수 있어야 한다.
+        read-timeout: ${SSAFY_FINANCE_READ_TIMEOUT_SECONDS:60}s
+
+    pos:
+      adapter: ${ADAPTER_POS:mock}
+      toss-place:
+        base-url: ${TOSS_PLACE_BASE_URL:}
+        client-id: ${TOSS_PLACE_CLIENT_ID:}
+        client-secret: ${TOSS_PLACE_CLIENT_SECRET:}
+
+    settlement:
+      adapter: ${ADAPTER_SETTLEMENT:mock}
+      # 정산 엑셀 헤더 대응표. **비워 둔다** — 실제 샘플을 확보하기 전에
+      # 열 이름을 추측해 넣으면 헤더가 우연히 맞는 순간 잘못된 열을 금액으로 읽는다
+      # (open-issues OI-002, OI-003).
+      profiles: []

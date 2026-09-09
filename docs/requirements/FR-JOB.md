@@ -1,5 +1,9 @@
 # FR-JOB — 비동기 작업
 
+2026-09-09 확정 보완: 모든 장기 Job은 접수 성공 전에 복원 가능한 영속 기록을 확보한다. Sync·Import·AI Answer의 서비스별 상세 전환은 별도 계약으로 진행한다.
+FR-JOB-004의 Simulation 진행 정보는 PREPARING / CALCULATING / SAVING, unit, processedCount, nullable totalCount, updatedAt이다. QUEUED의 stage는 null이며 실제 totalCount가 있을 때만 백분율을 계산한다. 실패는 code·사용자용 message·retryable로 표현한다.
+FR-JOB-003·006의 내부 접수·scope·503 및 FR-JOB-005·008의 상세 응답은 [Simulation Job 계약](../api-spec/simulation-job-contract.md)을 따른다.
+
 > ID 접두사: `FR-JOB` · 요구사항 수: 9 · 기준 버전: v1.5
 
 이 문서는 비동기 작업 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
@@ -25,12 +29,13 @@
 
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
-| FR-JOB-001 | 동기화·Import, 장기 Simulation·Optimization·시나리오 재평가는 비동기 Job으로 식별해야 한다. | 각 장기 요청에 `jobId`와 `requestId`가 존재하며 편집기 PREVIEW와 구분된다. ACTIVE 자동·SAVED 요청형 재평가를 유지하고, 동기 응답하는 챗봇 AI-11은 Job을 생성하지 않는다. | Highest |
+| FR-JOB-001 | 동기화·Import, 장기 Simulation·Optimization·ACTIVE 자동 재평가·SAVED 사용자 재평가는 비동기 Job으로 식별해야 한다. | Simulation 계열은 `SIMULATION`, `OPTIMIZATION`, `REEVALUATION` 유형과 `USER_REQUESTED`, `USER_OPENED`, `TWIN_UPDATED` trigger를 구분한다. 각 장기 요청에 `jobId`와 `requestId`가 존재하고 편집기 PREVIEW와 구분된다. 동기 응답하는 챗봇 AI-11은 Job을 생성하지 않는다. | Highest |
 | FR-JOB-002 | Job 상태를 `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`로 구분해야 한다. | API·DB·화면이 같은 상태값을 사용한다. | Highest |
-| FR-JOB-003 | 장기 Simulation·Optimization·재평가 접수 시 완료를 기다리지 않고 즉시 Job 식별자를 반환해야 한다. | Client는 Polling 또는 SSE 상태 조회로 진행 상황과 최종 결과 위치를 확인한다. 챗봇 AI-11의 답변은 같은 HTTP 요청의 동기 응답으로 받으며 Job 조회·폴링 대상에 포함하지 않는다. | Highest |
-| FR-JOB-004 | Client는 비동기 Job의 진행 단계·처리 수·실패 원인을 표시해야 한다. | 새로고침 후에도 진행 중 Job을 복원하고 JOB-01의 resultRef로 완료 결과를 조회한다. 챗봇 대화·답변은 이 복원 대상이 아니며 새로고침·화면 이탈 시 사라진다. | Highest |
-| FR-JOB-005 | 실패 Job은 안전한 경우 재시도할 수 있어야 한다. | 재시도가 중복 거래·중복 결과를 만들지 않는다. | Highest |
-| FR-JOB-006 | 동일 idempotency key의 요청은 중복 실행하지 않아야 한다. | 기존 Job 또는 결과를 반환한다. | Highest |
-| FR-JOB-007 | 실행 중 Twin이 갱신되어도 시작 버전으로 완료해야 한다. | 완료 후 최신 버전 재실행을 안내한다. | Highest |
-| FR-JOB-008 | 사용자는 장기 탐색 Job을 취소할 수 있어야 한다. | 취소된 Job은 최종 저장 결과로 사용되지 않는다. | Medium |
+| FR-JOB-003 | 장기 Simulation·Optimization·재평가 접수 시 계산 완료를 기다리지 않고 Job 식별자를 반환해야 한다. | Simulation 계열 요청은 Simulation 서비스가 영속 Job·요청 해시·Outbox를 같은 DB 트랜잭션으로 commit한 뒤에만 Gateway가 최초 `202`와 `jobId`를 반환한다. Client는 Polling 또는 SSE로 진행 상황과 최종 결과 위치를 확인한다. 챗봇 AI-11의 답변은 같은 HTTP 요청의 동기 응답으로 받으며 Job 조회·폴링 대상에 포함하지 않는다. | Highest |
+| FR-JOB-004 | Client는 진행 단계·처리 단위·처리 수·실패 원인을 표시해야 한다. | Simulation 계열은 `PREPARING`, `CALCULATING`, `SAVING`과 `PERIOD`, `CANDIDATE`, `RESULT` 단위를 사용한다. 전체 수를 아는 경우에만 백분율을 계산하고 새로고침 후에도 진행 중 Job을 복원한다. 미등록·타 사업장 `jobId`는 `404`다. 완료 결과는 JOB-01의 `resultRef`로 조회한다. 챗봇 대화·답변은 이 복원 대상이 아니며 새로고침·화면 이탈 시 사라진다. | Highest |
+| FR-JOB-005 | 실패 Job은 안전한 경우 재시도할 수 있어야 한다. | Simulation 계열 시스템 복구는 같은 Job을 유지한다. 사용자 재시도는 FAILED 및 retryable=true일 때 새 Job과 retryOfJobId를 생성하며 원본 입력·Twin 버전을 유지한다. 재시도 요청도 멱등 처리하여 중복 결과를 만들지 않는다. | Highest |
+| FR-JOB-006 | 동일 논리 요청은 중복 실행하지 않아야 한다. | Simulation 계열은 영속 `Idempotency-Key → canonical jobId` 매핑과 요청 해시로 같은 키를 판정한다. 다른 키라도 `(businessId, operationScope, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이면 해당 키도 기존 Job에 매핑해 `200`으로 반환한다. 같은 키·다른 본문은 `409 IDEMPOTENCY_KEY_REUSED`이며 Redis 소실·동시 요청 뒤에도 Job과 최초 Outbox는 하나다. | Highest |
+| FR-JOB-007 | 실행 중 Twin이 갱신되어도 시작 버전으로 완료해야 한다. | 접수 시 `scenarioVersion`, `twinVersion`, 기준 시점, 카드·가정·제약, Engine·예측 규칙 버전을 불변 입력 Snapshot으로 고정한다. 실행·복구·재시도는 같은 Snapshot을 사용하고 최신 데이터 계산은 새 Job으로 구분한다. | Highest |
+| FR-JOB-008 | 사용자는 장기 탐색 Job을 취소할 수 있어야 한다. | Simulation 계열 QUEUED는 즉시 취소하고 RUNNING은 취소 요청을 202로 접수한 뒤 워커 중단 확인 시 CANCELLED로 확정한다. DB에서 취소 요청과 완료를 원자적으로 중재하며 취소 요청이 먼저 확정되면 성공 결과를 공개하지 않는다. | Medium |
+
 | FR-JOB-009 | Initial Sync는 POS 조회·계좌 조회·정산 대사·거래 분류·반복 흐름 탐지 단계를 구분해 진행 상태를 제공해야 한다. | 단계별 처리 건수·완료·실패 상태를 표시하고 일부 실패 시 성공 데이터와 실패 범위를 구분한다. | Highest |

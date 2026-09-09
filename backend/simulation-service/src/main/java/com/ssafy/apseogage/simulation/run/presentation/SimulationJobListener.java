@@ -2,7 +2,7 @@ package com.ssafy.apseogage.simulation.run.presentation;
 
 import com.ssafy.apseogage.simulation.common.config.KafkaConsumerErrorConfig;
 import com.ssafy.apseogage.simulation.common.event.EventEnvelope;
-import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
+import com.ssafy.apseogage.simulation.run.application.SimulationJobExecutor;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
@@ -17,6 +17,7 @@ import tools.jackson.core.type.TypeReference;
  * {@code SIMULATION_JOB_REQUESTED} 수신 지점.
  *
  * <p>파싱해서 안쪽으로 넘길 뿐 업무 판단을 하지 않는다.
+ * Job 은 접수 시점에 이미 영속화되어 있고, 이 Consumer 는 실행자다 (OQ-012).
  */
 @Component
 @ConditionalOnProperty(name = "apseogage.kafka.consumer.enabled", havingValue = "true",
@@ -25,11 +26,11 @@ public class SimulationJobListener {
 
 	private static final Logger log = LoggerFactory.getLogger(SimulationJobListener.class);
 
-	private final SimulationJobIntake intake;
+	private final SimulationJobExecutor executor;
 	private final ObjectMapper objectMapper;
 
-	public SimulationJobListener(SimulationJobIntake intake, ObjectMapper objectMapper) {
-		this.intake = intake;
+	public SimulationJobListener(SimulationJobExecutor executor, ObjectMapper objectMapper) {
+		this.executor = executor;
 		this.objectMapper = objectMapper;
 	}
 
@@ -46,6 +47,6 @@ public class SimulationJobListener {
 
 		Map<String, Object> payload = objectMapper.convertValue(
 				envelope.payload(), new TypeReference<Map<String, Object>>() {});
-		intake.onJobRequested(envelope, payload);
+		executor.onJobRequested(envelope, payload);
 	}
 }

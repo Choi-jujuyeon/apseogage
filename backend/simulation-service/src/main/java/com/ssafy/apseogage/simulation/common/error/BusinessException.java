@@ -55,4 +55,15 @@ public class BusinessException extends RuntimeException {
 	public static BusinessException notFound() {
 		return new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
 	}
+
+	/**
+	 * Job 자원 없음 (FR-JOB-004).
+	 *
+	 * <p>클라이언트가 {@code code} 로 분기하므로 일반 {@code RESOURCE_NOT_FOUND} 와 구분한다 —
+	 * {@code job.md} 가 JOB-01·03·04 의 404 를 {@code JOB_NOT_FOUND} 로 명시한다.
+	 * 타 사업장 Job 도 같은 코드다. 존재 여부를 알려주지 않는다.
+	 */
+	public static BusinessException jobNotFound() {
+		return new BusinessException(ErrorCode.JOB_NOT_FOUND);
+	}
 }

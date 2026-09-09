@@ -9,19 +9,19 @@ import { comparisonMonths } from './model'
 import type { ComparisonSnapshot } from './model'
 
 const range = (base: string) => `${base.replace('-', '.')}–${monthAt(base, 11).replace('-', '.')}`
-const moneyClass = (amount: number) =>
-  amount < 0 ? 'df-negative' : amount > 0 ? 'df-positive' : ''
 
 export function ComparisonContent({
   data,
   embedded = false,
-  pendingAnalysis = false,
+  onRetryAnalysis,
+  analysisRefreshState,
   onEdit,
   hideTopEdit,
 }: {
   data: ComparisonSnapshot
   embedded?: boolean
-  pendingAnalysis?: boolean
+  onRetryAnalysis?: () => void
+  analysisRefreshState?: 'loading' | 'error'
   onEdit?: () => void
   hideTopEdit?: boolean
 }) {
@@ -29,6 +29,7 @@ export function ComparisonContent({
   const [selectedMonth, setSelectedMonth] = useState(data.plan.summary.minimumBalanceAt.slice(0, 7))
   const [showBaseline, setShowBaseline] = useState(false)
   const [showTable, setShowTable] = useState(false)
+  const [showMonthDetails, setShowMonthDetails] = useState(false)
   const selected = months.find((m) => m.month === selectedMonth) ?? months[0]!
   const summary = data.plan.summary
   const cardsInMonth = (month: string) =>
@@ -59,7 +60,10 @@ export function ComparisonContent({
           <span className="rc-chapter-number">02</span>
           <div>
             <h2 id="comparison-heading">작년과 겹쳐 보기</h2>
-            <p>같은 월 위치에서 비교해요. 붉은 선은 이번 계획의 예상 순현금흐름이에요.</p>
+            <p>
+              붉은 선은 계획대로 할 때, 회색 선은 작년 기록이에요. 한 달간 들어온 돈에서 나간 돈을
+              뺀 금액(순현금흐름)을 비교해요.
+            </p>
           </div>
           <button
             className="rc-outline"
@@ -91,8 +95,8 @@ export function ComparisonContent({
               <span className="rc-legend">
                 <i className="rc-line-baseline" />
                 <span>
-                  <b>기본 예상</b>
-                  <small>아무 계획도 적용하지 않은 예상</small>
+                  <b>계획을 안 할 때</b>
+                  <small>새 계획을 추가하지 않고 운영할 때</small>
                 </span>
               </span>
             )}
@@ -103,7 +107,7 @@ export function ComparisonContent({
               checked={showBaseline}
               onChange={(e) => setShowBaseline(e.target.checked)}
             />
-            기본 예상도 보기
+            계획을 안 할 때도 보기
           </label>
           <span className="rc-unit">단위: 만원</span>
         </div>
@@ -114,46 +118,68 @@ export function ComparisonContent({
           showBaseline={showBaseline}
         />
         <section className="rc-month-detail" aria-label="선택 월 비교" aria-live="polite">
-          <div className="rc-selected-heading">
-            <h3>{monthLabel(selected.month)}</h3>
-            <span>{cardsInMonth(selected.month)}</span>
+          <div className="rc-month-summary">
+            <div className="rc-selected-heading">
+              <h3 aria-label={monthLabel(selected.month)}>{Number(selected.month.slice(5))}월</h3>
+              <span>{cardsInMonth(selected.month)}</span>
+            </div>
+            <dl className="rc-month-totals">
+              <div>
+                <dt>작년 같은 달 · 실제</dt>
+                <dd className="rc-context-money">
+                  {selected.actual === null ? '자료 없음' : formatManWon(selected.actual)}
+                </dd>
+              </div>
+              <div>
+                <dt>이 계획대로 할 때 · 예측</dt>
+                <dd className="rc-plan-money">{formatManWon(selected.plan.netCashFlow)}</dd>
+              </div>
+              <div>
+                <dt>계획을 안 할 때 · 예측</dt>
+                <dd className="rc-context-money">{formatManWon(selected.baseline.netCashFlow)}</dd>
+              </div>
+              <div>
+                <dt>계획으로 달라지는 돈</dt>
+                <dd>{formatManWon(selected.delta, true)}</dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              className="rc-month-toggle"
+              aria-label="이달 입출금 자세히 보기"
+              title={showMonthDetails ? '입출금 상세 접기' : '이달 입출금 자세히 보기'}
+              aria-expanded={showMonthDetails}
+              aria-controls="selected-month-flow"
+              onClick={() => setShowMonthDetails((value) => !value)}
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="m5 7.5 5 5 5-5" />
+              </svg>
+            </button>
           </div>
-          <dl className="rc-month-totals">
-            <div>
-              <dt>작년 같은 달 · 실제</dt>
-              <dd>{selected.actual === null ? '자료 없음' : formatWon(selected.actual)}</dd>
-              <small>{monthLabel(selected.actualMonth)}</small>
+          {showMonthDetails && (
+            <div className="rc-month-expanded" id="selected-month-flow">
+              <p>
+                {monthLabel(selected.actualMonth)} 실제 기록과 {monthLabel(selected.month)} 예측을
+                비교해요. ‘계획을 안 할 때’는 새 계획을 추가하지 않고 운영할 때예요. ‘계획으로
+                달라지는 돈’은 계획을 실행할 때와 실행하지 않을 때의 차이예요.
+              </p>
+              <dl className="rc-flow-detail">
+                <div>
+                  <dt>이달 들어올 돈</dt>
+                  <dd>{formatWon(selected.plan.inflow)}</dd>
+                </div>
+                <div>
+                  <dt>이달 나갈 돈</dt>
+                  <dd>{formatWon(selected.plan.outflow)}</dd>
+                </div>
+                <div>
+                  <dt>월말 통장에 남을 돈</dt>
+                  <dd>{formatWon(selected.plan.endingBalance)}</dd>
+                </div>
+              </dl>
             </div>
-            <div>
-              <dt>현재 계획 · 예측</dt>
-              <dd className="rc-plan-money">{formatWon(selected.plan.netCashFlow)}</dd>
-              <small>{monthLabel(selected.month)}</small>
-            </div>
-            <div>
-              <dt>기본 예상 · 예측</dt>
-              <dd>{formatWon(selected.baseline.netCashFlow)}</dd>
-              <small>계획을 적용하지 않은 경우</small>
-            </div>
-            <div>
-              <dt>계획으로 달라지는 돈</dt>
-              <dd className={moneyClass(selected.delta)}>{formatWonDelta(selected.delta)}</dd>
-              <small>현재 계획 − 기본 예상</small>
-            </div>
-          </dl>
-          <dl className="rc-flow-detail">
-            <div>
-              <dt>현재 계획 유입</dt>
-              <dd>{formatWon(selected.plan.inflow)}</dd>
-            </div>
-            <div>
-              <dt>현재 계획 유출</dt>
-              <dd>{formatWon(selected.plan.outflow)}</dd>
-            </div>
-            <div>
-              <dt>월말 잔액 · 별도 지표</dt>
-              <dd>{formatWon(selected.plan.endingBalance)}</dd>
-            </div>
-          </dl>
+          )}
         </section>
         {showTable && (
           <PrototypeComparisonTable
@@ -163,43 +189,55 @@ export function ComparisonContent({
           />
         )}
       </section>
-      <ReportCauses data={data} pendingAnalysis={pendingAnalysis} />
-      <ReportActions data={data} onEdit={onEdit} pendingAnalysis={pendingAnalysis} />
+      <ReportCauses
+        data={data}
+        onRetryAnalysis={onRetryAnalysis}
+        analysisRefreshState={analysisRefreshState}
+      />
+      <ReportActions data={data} onEdit={onEdit} onRetryAnalysis={onRetryAnalysis} />
       <details className="rc-basis">
-        <summary>위험 지표와 데이터 기준</summary>
+        <summary>돈이 부족해지는 시점과 상세 금액 보기</summary>
         <section aria-label="위험 지표" className="rc-risk-grid">
           <div>
-            <span>1년 순현금흐름</span>
+            <span>1년간 들어올 돈 − 나갈 돈</span>
             <strong>{formatManWon(summary.annualNetCashFlow)}</strong>
             <small>월평균 {formatWon(summary.averageMonthlyNetCashFlow)}</small>
           </div>
           <div>
-            <span>기본 예상 대비 · 1년</span>
+            <span>계획으로 달라지는 돈 · 1년</span>
             <strong>{formatWonDelta(data.annualNetCashFlowDelta)}</strong>
-            <small>같은 기준의 계획 − 기본 예상</small>
+            <small>계획을 실행할 때 − 실행하지 않을 때</small>
           </div>
           <div>
-            <span>예상 최저 잔액</span>
+            <span>
+              {summary.riskResolution === 'DAILY'
+                ? '가장 빠듯할 때 남을 돈'
+                : '월말에 가장 적게 남을 돈'}
+            </span>
             <strong>{formatWon(summary.minimumBalance)}</strong>
             <small>
               {summary.minimumBalanceAt} ·{' '}
-              {summary.riskResolution === 'DAILY' ? '일별 계산' : '월말 계산'}
+              {summary.riskResolution === 'DAILY' ? '이날의 예상 잔액' : '이달 말의 예상 잔액'}
             </small>
           </div>
           <div>
-            <span>순현금흐름이 음수인 달</span>
+            <span>들어올 돈보다 나갈 돈이 많은 달</span>
             <strong>{summary.negativeMonthCount}개월</strong>
-            <small>유출이 유입보다 많은 달</small>
+            <small>통장에 돈이 부족하다는 뜻은 아니에요</small>
           </div>
           <div>
-            <span>최초 자금 부족 · Cash Gap</span>
-            <strong>{summary.firstCashGapAt ?? '계산 범위에서 없음'}</strong>
-            <small>예상 잔액이 0원 미만</small>
+            <span>
+              {summary.riskResolution === 'DAILY'
+                ? '돈이 처음 부족해질 날'
+                : '월말에 돈이 처음 부족해질 달'}
+            </span>
+            <strong>{summary.firstCashGapAt ?? '예상한 기간에는 없어요'}</strong>
+            <small>잔액이 0원 아래로 내려가는지 확인해요</small>
           </div>
           <div>
-            <span>월말 보유 목표 미달</span>
+            <span>월말에 남겨둘 목표 금액이 모자라는 달</span>
             <strong>{summary.reserveBreachMonthCount}개월</strong>
-            <small>자금 부족과 별도 판단</small>
+            <small>목표보다 적어도 통장 잔액은 남아 있을 수 있어요</small>
           </div>
         </section>
         {summary.riskResolution === 'MONTHLY' && (
@@ -211,14 +249,7 @@ export function ComparisonContent({
           ))}
         </ul>
         <p>
-          계산 기준 {data.asOf} · 기준월 {data.plan.basis.baseMonth}
-        </p>
-        <p className="rc-version">
-          결과 {data.plan.id} · Scenario {data.scenarioVersion} · Twin {data.plan.basis.twinVersion}{' '}
-          · Engine {data.plan.basis.engineVersion}
-        </p>
-        <p className="rc-version">
-          비교 기본 예상 {data.baseline.id} · 두 결과는 같은 기간·Twin·Engine 기준입니다.
+          계산한 시각 {data.asOf} · 시작 월 {data.plan.basis.baseMonth}
         </p>
       </details>
     </div>
