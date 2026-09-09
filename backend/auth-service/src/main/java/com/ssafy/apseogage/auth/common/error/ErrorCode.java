@@ -74,6 +74,19 @@ public enum ErrorCode {
 	RESET_TOKEN_ALREADY_USED(HttpStatus.CONFLICT,
 			"이미 사용한 재설정 링크입니다. 다시 요청해 주세요."),
 
+	/** Refresh Token 이 14일을 넘겼다 (AUTH-05). 재로그인이 필요하다. */
+	REFRESH_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,
+			"로그인이 만료되었습니다. 다시 로그인해 주세요."),
+	/**
+	 * 위조·폐기된 Refresh Token 이다 (AUTH-05).
+	 *
+	 * <p>이미 Rotation 으로 소비된 Token 이 다시 오는 경우도 여기다. 그때는 탈취로 보고
+	 * 그 사용자의 살아 있는 세션을 전부 끊는다 — 공격자와 사용자 중 누가 보낸 것인지
+	 * 알 수 없으므로, 둘 다 다시 로그인하게 만드는 편이 안전하다.
+	 */
+	REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED,
+			"로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
+
 	// ─────────────────────────────────────────────────────────
 	// 업무 (규약 §8.4)
 	// ─────────────────────────────────────────────────────────

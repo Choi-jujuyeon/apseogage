@@ -35,16 +35,19 @@ public class PasswordResetService {
 	private final AuthIdentityRepository identityRepository;
 	private final PasswordResetTokenRepository tokenRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final SessionService sessionService;
 	private final Clock clock;
 
 	public PasswordResetService(
 			AuthIdentityRepository identityRepository,
 			PasswordResetTokenRepository tokenRepository,
 			PasswordEncoder passwordEncoder,
+			SessionService sessionService,
 			Clock clock) {
 		this.identityRepository = identityRepository;
 		this.tokenRepository = tokenRepository;
 		this.passwordEncoder = passwordEncoder;
+		this.sessionService = sessionService;
 		this.clock = clock;
 	}
 
@@ -119,12 +122,16 @@ public class PasswordResetService {
 
 		identity.changePassword(passwordEncoder.encode(newPassword), now);
 		token.markUsed(now);
-		// 같은 사용자에게 남아 있는 다른 Token 도 함께 폐기한다.
+		// 같은 사용자에게 남아 있는 다른 재설정 Token 도 함께 폐기한다.
 		revokeLiveTokens(token.user(), now);
 
-		// 아직 하지 않은 것: AUTH-14 §5 의 "기존 Refresh Token 폐기·Redis 세션/인가 Cache 제거".
-		// Refresh Token 의 저장 모델이 정해지지 않았고 Redis 는 S15P21A308-230 이 들어와야 한다.
-		// 즉 이 시점에 이미 발급된 Access Token 은 남은 TTL 동안 살아 있다.
+		// AUTH-14 §5: 비밀번호가 바뀌면 기존 로그인 세션을 남겨둘 수 없다.
+		// 같은 트랜잭션이라 비밀번호 변경과 함께 커밋된다.
+		sessionService.closeAll(token.user());
+
+		// 아직 하지 않은 것: 같은 항목의 "Redis 세션·인가 Cache 제거".
+		// Redis 는 S15P21A308-230 이 들어와야 한다. 그때까지는 이미 발급된 Access Token 이
+		// 남은 TTL(최대 30분) 동안 살아 있다 — Refresh 로 이어지지는 않는다.
 		return identity.user().publicId();
 	}
 

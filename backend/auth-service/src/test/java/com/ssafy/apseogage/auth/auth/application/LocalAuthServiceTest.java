@@ -14,6 +14,7 @@ import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
+import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.security.KeyPairGenerator;
@@ -44,6 +45,8 @@ class LocalAuthServiceTest {
 	private AuthIdentityRepository identityRepository;
 	@Mock
 	private PasswordEncoder passwordEncoder;
+	@Mock
+	private RefreshTokenRepository refreshTokenRepository;
 
 	private LocalAuthService service;
 
@@ -56,8 +59,10 @@ class LocalAuthServiceTest {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		JwtProvider jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
+		SessionService sessionService = new SessionService(
+				refreshTokenRepository, jwtProvider, clock);
 		service = new LocalAuthService(
-				userRepository, identityRepository, passwordEncoder, jwtProvider, clock);
+				userRepository, identityRepository, passwordEncoder, sessionService, clock);
 	}
 
 	@Test
@@ -68,7 +73,7 @@ class LocalAuthServiceTest {
 		when(userRepository.save(any(AppUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
 		when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn("bcrypt-hash");
 
-		LocalAuthentication result = service.signup(
+		AuthenticatedSession result = service.signup(
 				" Owner@Example.COM ", RAW_PASSWORD, " 김사장 ", true);
 
 		ArgumentCaptor<AuthIdentity> identityCaptor = ArgumentCaptor.forClass(AuthIdentity.class);
@@ -120,7 +125,7 @@ class LocalAuthServiceTest {
 				AuthProvider.LOCAL, "owner@example.com")).thenReturn(Optional.of(identity));
 		when(passwordEncoder.matches(RAW_PASSWORD, "bcrypt-hash")).thenReturn(true);
 
-		LocalAuthentication result = service.login(" Owner@Example.COM ", RAW_PASSWORD);
+		AuthenticatedSession result = service.login(" Owner@Example.COM ", RAW_PASSWORD);
 
 		assertThat(result.userId()).isEqualTo(user.publicId());
 		assertThat(result.email()).isEqualTo("owner@example.com");

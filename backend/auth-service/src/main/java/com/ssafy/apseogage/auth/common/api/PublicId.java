@@ -95,6 +95,14 @@ public record PublicId(String value) {
 		 * {@code NOT NULL} 컬럼을 채우고 로그에서 행을 지목하기 위해서만 쓴다.
 		 */
 		PASSWORD_RESET_TOKEN("prt_"),
+		/**
+		 * Refresh Token 행 — core.refresh_token.
+		 *
+		 * <p>행을 지목하는 ID 다. <b>클라이언트에 보내는 Token 원문이 아니다</b> —
+		 * 원문은 ULID 가 아닌 난수다 ({@link
+		 * com.ssafy.apseogage.auth.auth.domain.SecretToken} 의 이유 참조).
+		 */
+		REFRESH_TOKEN("rt_"),
 		/** 본인인증 — core.user_identity */
 		IDENTITY_VERIFICATION("iv_"),
 		/** 사업장 — core.business */

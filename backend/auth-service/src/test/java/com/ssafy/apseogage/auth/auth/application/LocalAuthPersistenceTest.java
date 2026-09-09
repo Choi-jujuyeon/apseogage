@@ -32,7 +32,7 @@ class LocalAuthPersistenceTest {
 	void signupPersistsHashedPasswordAndLoginReturnsSamePublicUser() {
 		String rawPassword = "Example!2026";
 
-		LocalAuthentication signup = localAuthService.signup(
+		AuthenticatedSession signup = localAuthService.signup(
 				" Owner@Example.COM ", rawPassword, "김사장", true);
 
 		assertThat(signup.userId().value()).startsWith("usr_");
@@ -45,7 +45,7 @@ class LocalAuthPersistenceTest {
 				.startsWith("$2")
 				.doesNotContain(rawPassword);
 
-		LocalAuthentication login = localAuthService.login(
+		AuthenticatedSession login = localAuthService.login(
 				"owner@example.com", rawPassword);
 		assertThat(login.userId()).isEqualTo(signup.userId());
 		assertThat(login.accessToken()).isNotBlank();

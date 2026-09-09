@@ -7,7 +7,6 @@ import com.ssafy.apseogage.auth.auth.domain.EmailAddress;
 import com.ssafy.apseogage.auth.auth.domain.PasswordPolicy;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
-import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import com.ssafy.apseogage.auth.common.error.ErrorResponse;
@@ -25,7 +24,7 @@ public class LocalAuthService {
 	private final AppUserRepository userRepository;
 	private final AuthIdentityRepository identityRepository;
 	private final PasswordEncoder passwordEncoder;
-	private final JwtProvider jwtProvider;
+	private final SessionService sessionService;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
@@ -33,12 +32,12 @@ public class LocalAuthService {
 			AppUserRepository userRepository,
 			AuthIdentityRepository identityRepository,
 			PasswordEncoder passwordEncoder,
-			JwtProvider jwtProvider,
+			SessionService sessionService,
 			Clock clock) {
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
 		this.passwordEncoder = passwordEncoder;
-		this.jwtProvider = jwtProvider;
+		this.sessionService = sessionService;
 		this.clock = clock;
 		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
@@ -59,7 +58,7 @@ public class LocalAuthService {
 	}
 
 	@Transactional
-	public LocalAuthentication signup(
+	public AuthenticatedSession signup(
 			String email, String password, String nickname, boolean termsAgreed) {
 		String normalizedEmail = EmailAddress.require(email);
 		PasswordPolicy.validate(password);
@@ -88,7 +87,7 @@ public class LocalAuthService {
 	}
 
 	@Transactional
-	public LocalAuthentication login(String email, String password) {
+	public AuthenticatedSession login(String email, String password) {
 		String normalizedEmail = EmailAddress.normalizeOrNull(email);
 		AuthIdentity identity = normalizedEmail == null
 				? null
@@ -105,12 +104,8 @@ public class LocalAuthService {
 		return authenticated(identity.user());
 	}
 
-	private LocalAuthentication authenticated(AppUser user) {
-		return new LocalAuthentication(
-				jwtProvider.createAccessToken(user.publicId()),
-				user.publicId(),
-				user.email(),
-				user.displayName());
+	private AuthenticatedSession authenticated(AppUser user) {
+		return sessionService.open(user);
 	}
 
 	private static String requireNickname(String nickname) {

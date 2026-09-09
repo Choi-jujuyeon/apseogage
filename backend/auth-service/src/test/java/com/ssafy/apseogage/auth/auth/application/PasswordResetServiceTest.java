@@ -46,6 +46,8 @@ class PasswordResetServiceTest {
 	private PasswordResetTokenRepository tokenRepository;
 	@Mock
 	private PasswordEncoder passwordEncoder;
+	@Mock
+	private SessionService sessionService;
 
 	private PasswordResetService service;
 	private AppUser user;
@@ -57,6 +59,7 @@ class PasswordResetServiceTest {
 				identityRepository,
 				tokenRepository,
 				passwordEncoder,
+				sessionService,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 		user = AppUser.register(EMAIL, "김사장", NOW);
 		identity = AuthIdentity.local(user, EMAIL, "old-bcrypt-hash", NOW);
@@ -163,6 +166,8 @@ class PasswordResetServiceTest {
 				.isEqualTo("new-bcrypt-hash")
 				.doesNotContain(NEW_PASSWORD);
 		assertThat(stored.usedAt()).isEqualTo(NOW);
+		// AUTH-14 §5: 비밀번호가 바뀌면 기존 로그인 세션도 함께 끊긴다.
+		verify(sessionService).closeAll(user);
 	}
 
 	@Test
