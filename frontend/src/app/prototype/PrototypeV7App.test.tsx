@@ -134,4 +134,23 @@ describe('PrototypeV7App', () => {
 
     expect(screen.getByText('아직 분석할 결과가 없어요')).toBeInTheDocument()
   })
+
+  it('결과 화면은 원본 구성을 유지하고 펼친 비교 표만 FE-009 표를 사용한다', async () => {
+    window.location.hash = 'sim-result'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    expect(screen.getByText('시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요')).toBeInTheDocument()
+    expect(screen.getByText('왜 이렇게 됐고, 어떻게 개선하면 좋을까?')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '달마다 숫자로 보기' }))
+
+    const table = screen.getByRole('region', { name: '월별 숫자 표 스크롤' })
+    expect(table).toHaveTextContent('월별 순현금흐름 비교 · 단위 원')
+    expect(table).toHaveTextContent('현재 계획')
+    expect(table).toHaveTextContent('기본 예상')
+    expect(table).toHaveTextContent('계획으로 달라지는 돈')
+    expect(table).toHaveTextContent('작년 같은 달')
+    expect(screen.getByRole('button', { name: '표 접기' })).toBeInTheDocument()
+  })
 })

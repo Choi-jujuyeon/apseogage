@@ -178,6 +178,26 @@ function applyDashboardInsights(source) {
   return `${source.slice(0, blockStart)}            {has ? <PrototypeDashboardInsights /> : null}${source.slice(blockEnd + closingMarker.length)}`
 }
 
+function applyComparisonTable(source) {
+  const chapterIndex = source.indexOf('title="작년과 겹쳐 보기"')
+  const blockStart = source.indexOf('\n          {table ? (', chapterIndex)
+  const closingMarker = '\n          ) : null}'
+  const blockEnd = source.indexOf(closingMarker, blockStart)
+
+  if (chapterIndex < 0 || blockStart < 0 || blockEnd < 0) {
+    throw new Error('Could not locate the v7 sim-result comparison table block')
+  }
+
+  const replacement = [
+    '',
+    '          {table ? (',
+    '            <PrototypeComparisonTable selectedMonthIndex={openM} onSelectMonth={setOpenM} />',
+    '          ) : null}',
+  ].join('\n')
+
+  return `${source.slice(0, blockStart)}${replacement}${source.slice(blockEnd + closingMarker.length)}`
+}
+
 const screenModules = [
   ['shell.tsx', 11, 197],
   ['scenario-editor.tsx', 198, 422],
@@ -192,13 +212,24 @@ const screenModules = [
 
 for (const [filename, start, end] of screenModules) {
   const isDiagnostics = filename === 'diagnostics.tsx'
-  const prefix = isDiagnostics
-    ? modulePrefix.replace(
-        "import React from 'react'",
-        "import React from 'react'\nimport { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'",
-      )
-    : modulePrefix
-  const source = isDiagnostics ? applyDashboardInsights(sourceRange(start, end)) : sourceRange(start, end)
+  const isSimulationResult = filename === 'simulation-result.tsx'
+  let prefix = modulePrefix
+  let source = sourceRange(start, end)
+
+  if (isDiagnostics) {
+    prefix = prefix.replace(
+      "import React from 'react'",
+      "import React from 'react'\nimport { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'",
+    )
+    source = applyDashboardInsights(source)
+  }
+  if (isSimulationResult) {
+    prefix = prefix.replace(
+      "import React from 'react'",
+      "import React from 'react'\nimport { PrototypeComparisonTable } from '@/features/result-comparison/PrototypeComparisonTable'",
+    )
+    source = applyComparisonTable(source)
+  }
   await write(`src/pages/ui/${filename}`, `${prefix}${source}\n`)
 }
 

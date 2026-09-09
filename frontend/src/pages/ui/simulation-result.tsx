@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { PrototypeComparisonTable } from '@/features/result-comparison/PrototypeComparisonTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -592,62 +593,7 @@ const LFASSET = A;
           </div>
 
           {table ? (
-            <div style={{ display: 'flex', flexDirection: 'column', animation: 'lfCollapse .22s cubic-bezier(.2,.8,.2,1) both' }}>
-              <span style={{
-                display: 'flex', alignItems: 'flex-end', gap: 14, padding: '4px 12px 9px',
-                font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)',
-                borderBottom: '1px solid var(--ink-900)'
-              }}>
-                <span style={{ width: 40 }}>달</span>
-                <span style={{ flex: 1 }}>이 달에 실행하는 카드</span>
-                <span style={{ width: 104, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <span style={{ font: 'var(--fw-bold) 11px/1.3 var(--font-ui)', color: 'var(--brand)' }}>이 계획대로 할 때</span>
-                  <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--ink-300)' }}>예측</span>
-                </span>
-                <span style={{ width: 104, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <span>카드를 안 할 때</span>
-                  <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--ink-300)' }}>예측</span>
-                </span>
-                <span style={{ width: 96, textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <span>계획으로 달라지는 돈</span>
-                  <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--ink-300)' }}>두 값의 차이</span>
-                </span>
-              </span>
-              {M.map((m, k) => {
-                const gap = PLAN[k] - SIM_BASE[k];
-                const act = CARDS.filter(n => inRun(n, k));
-                return (
-                  <button type="button" key={m} onClick={() => setOpenM(k)} style={{
-                    all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14, padding: '11px 12px',
-                    borderTop: k ? '1px solid var(--line-soft)' : 'none',
-                    background: openM === k ? 'var(--ivory-100)' : 'transparent',
-                    boxShadow: k === lowM ? 'inset 2px 0 0 var(--brand)' : 'none'
-                  }}>
-                    <span style={{
-                      width: 40, font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)',
-                      color: k === lowM ? 'var(--brand)' : 'var(--text-title)'
-                    }}>{m}</span>
-                    <span style={{
-                      flex: 1, minWidth: 0, font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)',
-                      color: act.length ? 'var(--text-body)' : 'var(--ink-300)'
-                    }}>{act.join(' · ') || '없음'}</span>
-                    <span style={{
-                      width: 104, textAlign: 'right', font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-num)',
-                      fontVariantNumeric: 'tabular-nums', color: 'var(--text-title)'
-                    }}>{PLAN[k].toLocaleString()}</span>
-                    <span style={{
-                      width: 104, textAlign: 'right', font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-num)',
-                      fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)'
-                    }}>{SIM_BASE[k].toLocaleString()}</span>
-                    <span style={{
-                      width: 96, textAlign: 'right', font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-num)', fontVariantNumeric: 'tabular-nums',
-                      color: gap > 0 ? 'var(--money-in)' : gap < 0 ? 'var(--money-out)' : 'var(--ink-300)'
-                    }}>{gap === 0 ? '—' : (gap > 0 ? '+' : '') + gap.toLocaleString()}</span>
-                  </button>
-                );
-              })}
-              <span style={{ borderTop: '1px solid var(--line)' }} />
-            </div>
+            <PrototypeComparisonTable selectedMonthIndex={openM} onSelectMonth={setOpenM} />
           ) : null}
         </div>
 

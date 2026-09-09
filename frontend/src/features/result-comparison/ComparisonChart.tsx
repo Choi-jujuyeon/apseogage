@@ -1,0 +1,150 @@
+import { useState } from 'react'
+import { monthLabel } from '../dashboard/model'
+import { formatManWon } from '../dashboard/format'
+import type { ComparisonMonth } from './model'
+
+/** SVG geometry only. All financial values have already been calculated by the engine. */
+export function ComparisonChart({
+  months,
+  selectedMonth,
+  onSelect,
+  showBaseline,
+}: {
+  months: ComparisonMonth[]
+  selectedMonth: string
+  onSelect: (month: string) => void
+  showBaseline: boolean
+}) {
+  const [focusedMonth, setFocusedMonth] = useState<string | null>(null)
+  const values = months.flatMap((m) => [
+    m.plan.netCashFlow,
+    ...(m.actual === null ? [] : [m.actual]),
+    ...(showBaseline ? [m.baseline.netCashFlow] : []),
+  ])
+  const min = Math.min(0, ...values),
+    max = Math.max(0, ...values)
+  const pad = (max - min) * 0.16 || 1_000_000
+  const hi = max + pad,
+    lo = min - pad
+  const x = (i: number) => 59 + (i + 0.5) * (1109.2 / 12)
+  const y = (value: number) => 20 + ((hi - value) / (hi - lo)) * 204
+  const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4)
+  const series = (kind: 'plan' | 'actual' | 'baseline') => {
+    let connected = false
+    return months
+      .map((m, i) => {
+        const value = kind === 'actual' ? m.actual : m[kind].netCashFlow
+        if (value === null) {
+          connected = false
+          return ''
+        }
+        const point = `${connected ? 'L' : 'M'}${x(i)},${y(value)}`
+        connected = true
+        return point
+      })
+      .join(' ')
+  }
+  return (
+    <div
+      className="rc-chart-scroll"
+      role="region"
+      aria-label="월별 비교 그래프 스크롤"
+      tabIndex={0}
+    >
+      <div className="rc-chart-plot">
+        <svg
+          viewBox="0 0 1180 240"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="월별 순현금흐름 · 전년도 실제와 현재 계획 비교"
+        >
+          <title>월별 순현금흐름 비교</title>
+          <desc>
+            같은 12개 월 위치에 실제와 예측을 구분합니다. 월 버튼 또는 숫자 표로 정확한 금액을
+            확인하세요.
+          </desc>
+          {ticks.map((value, i) => (
+            <g key={i}>
+              <line x1="59" x2="1168.2" y1={y(value)} y2={y(value)} stroke="#eeece7" />
+              <text x="50" y={y(value) + 4} textAnchor="end" fontSize="10" fill="#6e6a63">
+                {Math.round(value / 10_000).toLocaleString('ko-KR')}
+              </text>
+            </g>
+          ))}
+          <line x1="59" x2="1168.2" y1={y(0)} y2={y(0)} stroke="#87817a" strokeDasharray="3 4" />
+          <path
+            d={`${series('plan')} L${x(11)},${y(0)} L${x(0)},${y(0)} Z`}
+            fill="#e8442c"
+            opacity=".06"
+          />
+          <path
+            data-series="actual"
+            d={series('actual')}
+            fill="none"
+            stroke="#9a9791"
+            strokeWidth="2"
+            strokeDasharray="6 5"
+            vectorEffect="non-scaling-stroke"
+          />
+          {showBaseline && (
+            <path
+              data-series="baseline"
+              d={series('baseline')}
+              fill="none"
+              stroke="#171514"
+              strokeWidth="1.5"
+              strokeDasharray="2 4"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+          <path
+            data-series="plan"
+            d={series('plan')}
+            fill="none"
+            stroke="#e8442c"
+            strokeWidth="3"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          {months.map((m, i) => (
+            <g key={m.month}>
+              <circle
+                cx={x(i)}
+                cy={y(m.plan.netCashFlow)}
+                r={m.month === selectedMonth ? 5 : 3}
+                fill="white"
+                stroke="#e8442c"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+              {m.actual !== null && <circle cx={x(i)} cy={y(m.actual)} r="2.5" fill="#9a9791" />}
+            </g>
+          ))}
+        </svg>
+        <div className="rc-month-buttons" role="group" aria-label="비교할 월 선택">
+          {months.map((m) => (
+            <button
+              type="button"
+              key={m.month}
+              aria-label={`${monthLabel(m.month)} 상세 보기`}
+              aria-pressed={m.month === selectedMonth}
+              onFocus={() => setFocusedMonth(m.month)}
+              onBlur={() => setFocusedMonth(null)}
+              onClick={() => onSelect(m.month)}
+            >
+              <span className="rc-month-selected">
+                {m.month === selectedMonth
+                  ? '지금 보는 달'
+                  : focusedMonth === m.month
+                    ? '선택하기'
+                    : ''}
+              </span>
+              <span className="rc-month-value">{formatManWon(m.plan.netCashFlow)}</span>
+              <span className="rc-month-label">{Number(m.month.slice(5))}월</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
