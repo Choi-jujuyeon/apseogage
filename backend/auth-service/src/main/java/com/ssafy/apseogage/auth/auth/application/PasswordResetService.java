@@ -6,7 +6,7 @@ import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.EmailAddress;
 import com.ssafy.apseogage.auth.auth.domain.PasswordPolicy;
 import com.ssafy.apseogage.auth.auth.domain.PasswordResetToken;
-import com.ssafy.apseogage.auth.auth.domain.ResetToken;
+import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.PasswordResetTokenRepository;
 import com.ssafy.apseogage.auth.common.api.PublicId;
@@ -72,7 +72,7 @@ public class PasswordResetService {
 		// FR-AUTH-012: 재발급하면 이전 Token 은 쓸 수 없다.
 		revokeLiveTokens(identity.user(), now);
 
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		PasswordResetToken saved = tokenRepository.save(
 				PasswordResetToken.issue(identity.user(), token.hash(), now));
 
@@ -93,12 +93,12 @@ public class PasswordResetService {
 	@Transactional
 	public PublicId confirmReset(String rawToken, String newPassword) {
 		Instant now = clock.instant();
-		String requestedHash = ResetToken.hashOf(rawToken);
+		String requestedHash = SecretToken.hashOf(rawToken);
 
 		PasswordResetToken token = tokenRepository.findByTokenHash(requestedHash)
 				// UNIQUE(token_hash) 조회로 값은 이미 확인됐지만, 조회 결과를 그대로 믿지 않고
 				// 상수 시간으로 한 번 더 비교한다 (AUTH-14 §5).
-				.filter(found -> ResetToken.matches(found.tokenHash(), requestedHash))
+				.filter(found -> SecretToken.matches(found.tokenHash(), requestedHash))
 				.orElseThrow(() -> new BusinessException(ErrorCode.RESET_TOKEN_EXPIRED));
 
 		if (token.isConsumed()) {

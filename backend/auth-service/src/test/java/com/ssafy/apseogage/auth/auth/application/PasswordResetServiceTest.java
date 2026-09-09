@@ -12,7 +12,7 @@ import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.PasswordResetToken;
-import com.ssafy.apseogage.auth.auth.domain.ResetToken;
+import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.PasswordResetTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -82,7 +82,7 @@ class PasswordResetServiceTest {
 		PasswordResetToken saved = captor.getValue();
 
 		assertThat(saved.tokenHash())
-				.isEqualTo(ResetToken.hashOf(issued.rawToken()))
+				.isEqualTo(SecretToken.hashOf(issued.rawToken()))
 				.isNotEqualTo(issued.rawToken())
 				.doesNotContain(issued.rawToken());
 		assertThat(issued.email()).isEqualTo(EMAIL);
@@ -148,7 +148,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("확정은 비밀번호 Hash를 교체하고 Token을 사용 처리한다")
 	void confirmReplacesPasswordHashAndConsumesToken() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		PasswordResetToken stored = givenStoredToken(token, NOW);
 		when(identityRepository.findByUserAndProvider(user, AuthProvider.LOCAL))
 				.thenReturn(Optional.of(identity));
@@ -168,7 +168,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("확정 후 남아 있던 다른 Token도 폐기한다")
 	void revokesRemainingTokensAfterConfirm() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		givenStoredToken(token, NOW);
 		PasswordResetToken other = PasswordResetToken.issue(user, "other-hash", NOW);
 		when(identityRepository.findByUserAndProvider(user, AuthProvider.LOCAL))
@@ -185,7 +185,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("이미 사용한 Token은 RESET_TOKEN_ALREADY_USED로 거절한다")
 	void rejectsUsedToken() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		PasswordResetToken stored = givenStoredToken(token, NOW);
 		stored.markUsed(NOW);
 
@@ -199,7 +199,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("재발급으로 폐기된 Token도 RESET_TOKEN_ALREADY_USED로 거절한다")
 	void rejectsRevokedToken() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		PasswordResetToken stored = givenStoredToken(token, NOW);
 		stored.revoke(NOW);
 
@@ -212,7 +212,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("만료된 Token은 RESET_TOKEN_EXPIRED로 거절한다")
 	void rejectsExpiredToken() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		givenStoredToken(token, NOW.minus(Duration.ofMinutes(31)));
 
 		assertThatThrownBy(() -> service.confirmReset(token.raw(), NEW_PASSWORD))
@@ -225,7 +225,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("만료 시각과 현재 시각이 같으면 만료로 처리한다")
 	void treatsExactExpiryInstantAsExpired() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		givenStoredToken(token, NOW.minus(PasswordResetToken.TIME_TO_LIVE));
 
 		assertThatThrownBy(() -> service.confirmReset(token.raw(), NEW_PASSWORD))
@@ -248,7 +248,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("LOCAL 로그인 수단이 없으면 만료와 같은 코드로 거절한다")
 	void rejectsWhenLocalIdentityIsGone() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		givenStoredToken(token, NOW);
 		when(identityRepository.findByUserAndProvider(user, AuthProvider.LOCAL))
 				.thenReturn(Optional.empty());
@@ -262,7 +262,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("정책에 맞지 않는 새 비밀번호는 Token을 소비하지 않고 원문도 노출하지 않는다")
 	void rejectsWeakPasswordWithoutConsumingToken() {
-		ResetToken token = ResetToken.generate();
+		SecretToken token = SecretToken.generate();
 		PasswordResetToken stored = givenStoredToken(token, NOW);
 		when(identityRepository.findByUserAndProvider(user, AuthProvider.LOCAL))
 				.thenReturn(Optional.of(identity));
@@ -284,7 +284,7 @@ class PasswordResetServiceTest {
 				.thenReturn(Optional.of(identity));
 	}
 
-	private PasswordResetToken givenStoredToken(ResetToken token, Instant issuedAt) {
+	private PasswordResetToken givenStoredToken(SecretToken token, Instant issuedAt) {
 		PasswordResetToken stored = PasswordResetToken.issue(user, token.hash(), issuedAt);
 		when(tokenRepository.findByTokenHash(token.hash())).thenReturn(Optional.of(stored));
 		return stored;

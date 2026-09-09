@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.auth.PostgresTestSupport;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
-import com.ssafy.apseogage.auth.auth.domain.ResetToken;
+import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.PasswordResetTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -53,7 +53,7 @@ class PasswordResetPersistenceTest {
 
 		PasswordResetIssued issued = passwordResetService.requestReset(EMAIL).orElseThrow();
 
-		var stored = tokenRepository.findByTokenHash(ResetToken.hashOf(issued.rawToken()))
+		var stored = tokenRepository.findByTokenHash(SecretToken.hashOf(issued.rawToken()))
 				.orElseThrow();
 		assertThat(stored.tokenHash()).doesNotContain(issued.rawToken());
 		assertThat(stored.publicId().value()).startsWith("prt_");
@@ -88,10 +88,10 @@ class PasswordResetPersistenceTest {
 		PasswordResetIssued first = passwordResetService.requestReset(EMAIL).orElseThrow();
 		PasswordResetIssued second = passwordResetService.requestReset(EMAIL).orElseThrow();
 
-		var firstRow = tokenRepository.findByTokenHash(ResetToken.hashOf(first.rawToken()))
+		var firstRow = tokenRepository.findByTokenHash(SecretToken.hashOf(first.rawToken()))
 				.orElseThrow();
 		assertThat(firstRow.revokedAt()).isNotNull();
-		assertThat(tokenRepository.findByTokenHash(ResetToken.hashOf(second.rawToken())).orElseThrow()
+		assertThat(tokenRepository.findByTokenHash(SecretToken.hashOf(second.rawToken())).orElseThrow()
 				.revokedAt()).isNull();
 
 		assertThatThrownBy(() -> passwordResetService.confirmReset(first.rawToken(), NEW_PASSWORD))
