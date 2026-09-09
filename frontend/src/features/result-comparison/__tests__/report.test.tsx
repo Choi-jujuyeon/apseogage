@@ -29,8 +29,9 @@ describe('FE-014-1 결과 리포트', () => {
     expect(
       within(screen.getByRole('region', { name: '카드별 영향' })).getAllByText('+12.3456만원'),
     ).toHaveLength(2)
-    expect(screen.getByText(/원인 분석 연동 전/)).toBeVisible()
-    expect(screen.getByText(/Engine 개선안 연동 전/)).toBeVisible()
+    expect(screen.getByText(/원인 분석을 아직 받지 못했어요/)).toBeVisible()
+    expect(screen.getByText(/개선안을 아직 받지 못했어요/)).toBeVisible()
+    expect(screen.queryByText(/FE-015/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /이 계획을 목표로 저장/ })).toBeDisabled()
     expect(screen.getByText(/방금 편집한 배치의 계산 결과가 아닙니다/)).toBeVisible()
   })
@@ -51,7 +52,7 @@ describe('FE-014-1 결과 리포트', () => {
     )
     expect(within(row).getAllByText('0원')).toHaveLength(1)
     expect(screen.getByRole('region', { name: '선택 월 비교' })).toHaveTextContent(
-      '현재 계획 · 예측0원',
+      '이 계획대로 할 때 · 예측0만원',
     )
   })
 
@@ -72,9 +73,9 @@ describe('FE-014-1 결과 리포트', () => {
     data.report!.contributions = null
     data.report!.contributionTotal = null
     render(<ResultReportContent data={data} />)
-    expect(screen.getByText(/적합도 평가 미제공/)).toBeVisible()
+    expect(screen.getByText(/고른 운영 유형에 맞는지 아직 확인할 수 없어요/)).toBeVisible()
     const section = screen.getByRole('region', { name: '카드별 영향' })
-    expect(section).toHaveTextContent('기여도 미제공')
+    expect(section).toHaveTextContent('카드별로 얼마나 달라지는지 아직 확인할 수 없어요')
     expect(section).not.toHaveTextContent('0만원')
   })
 
@@ -99,15 +100,17 @@ describe('FE-014-1 결과 리포트', () => {
     data.plan.summary.minimumBalanceAt = '2026-11'
     render(<ResultReportContent data={data} />)
     expect(screen.getByText(/월중 자금 부족을 배제할 수 없어요/)).toBeVisible()
-    expect(screen.getByText(/관측 시각 미제공/)).toBeVisible()
+    expect(screen.getByText(/언제 확인한 잔액인지 알 수 없어/)).toBeVisible()
   })
 
   it('report 미제공 시 이전 판정 대신 미제공 영역을 표시한다', () => {
     const data = fresh()
     delete data.report
     render(<ResultReportContent data={data} />)
-    expect(screen.getByRole('heading', { name: '판정 정보 미제공' })).toBeVisible()
-    expect(screen.getByText(/적합도 평가 미제공/)).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: '이 계획이 괜찮은지 아직 확인할 수 없어요' }),
+    ).toBeVisible()
+    expect(screen.getByText(/고른 운영 유형에 맞는지 아직 확인할 수 없어요/)).toBeVisible()
     expect(screen.queryByText('지키기형에 맞았나요')).not.toBeInTheDocument()
   })
 
@@ -176,8 +179,8 @@ describe('FE-014-1 결과 리포트', () => {
     const data = fresh()
     data.report!.currentBalanceObservedAt = '2026-09-01T01:02:03+09:00'
     render(<ResultReportContent data={data} />)
-    expect(screen.getByText('관측 시각 2026-09-01T01:02:03+09:00')).toBeVisible()
-    expect(screen.queryByText(/관측 시각 미제공/)).not.toBeInTheDocument()
+    expect(screen.getByText('확인한 시각 2026-09-01T01:02:03+09:00')).toBeVisible()
+    expect(screen.queryByText(/언제 확인한 잔액인지 알 수 없어/)).not.toBeInTheDocument()
   })
 
   it('잘못된 관측 시각을 정상 리포트로 표시하지 않는다', async () => {

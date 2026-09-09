@@ -1,5 +1,5 @@
 import { ResultReportContent } from './ResultReport'
-import { demoComparison } from './sample'
+import { demoAnalysisComparison } from './analysis-sample'
 
 export { ResultReport } from './ResultReport'
 export type { ComparisonLoader, ComparisonSnapshot } from './model'
@@ -12,5 +12,7 @@ export function PrototypeResultReport({
   onEdit?: () => void
   hideTopEdit?: boolean
 }) {
-  return <ResultReportContent data={demoComparison} onEdit={onEdit} hideTopEdit={hideTopEdit} />
+  return (
+    <ResultReportContent data={demoAnalysisComparison} onEdit={onEdit} hideTopEdit={hideTopEdit} />
+  )
 }
