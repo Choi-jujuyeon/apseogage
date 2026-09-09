@@ -1,0 +1,241 @@
+package com.ssafy.apseogage.financial.ai.toolgateway.infrastructure;
+
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ReadOnlyTool;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.financial.common.error.BusinessException;
+import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/**
+ * 확정 Financial Twin 의 최신 버전과 요청 월 집계를 읽는다 (AI-15, FR-AI-022).
+ *
+ * <p><b>SELECT 만 한다.</b> {@code financial} 스키마는 이 서비스가 소유하므로
+ * 직접 조회가 정상 경로다 (CLAUDE.md §6). Internal REST 가 필요하지 않다.
+ *
+ * <p><b>이 Tool 이 돌려주는 값이 요약의 금융 정본이다.</b> AI 는 이 숫자를 인용만 하고
+ * 다시 계산하지 않는다 (FR-AI-010). 상위 계층은 요약 문장의 금액·비율이 여기 있는 값과
+ * 일치하는지 교차검증하고, 다르면 요약 전체를 폐기한다.
+ *
+ * <p>금액은 모두 <b>원 단위 정수</b>다 (FR-NORM-003). 비율만 소수점을 쓴다 — 금액이
+ * 아니므로 정수 규칙에 걸리지 않는다.
+ */
+@Component
+public class TwinReadTool implements ReadOnlyTool {
+
+	/** 전 구간 KST 다 (컬럼 TIMESTAMPTZ / PostgreSQL / JVM / 컨테이너가 일치). */
+	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+	/**
+	 * 최신 확정 Twin 버전.
+	 *
+	 * <p>{@code business_id} · {@code store_id} 가 WHERE 절에 함께 들어간다.
+	 * DB 계정 권한은 스키마 단위라 사업장을 구분하지 못한다 — 격리는 이 조건이 한다
+	 * (FR-AI-016, NFR-007).
+	 *
+	 * <p>월별로 버전을 되감지 않는다. 최신 확정 버전 하나를 쓰고 그 안에서 월을 자른다
+	 * (Spec 의 API 영향 — {@code month} 와 Twin 버전 관계).
+	 */
+	private static final String VERSION_SQL = """
+			SELECT v.twin_version_id                 AS twin_version_id,
+			       v.version_no                      AS version_no,
+			       v.as_of_at                        AS as_of_at,
+			       v.source_synced_at                AS source_synced_at,
+			       v.current_cash_balance            AS current_cash_balance,
+			       v.confidence_level                AS confidence_level,
+			       v.data_coverage_days              AS data_coverage_days,
+			       v.unclassified_transaction_count  AS unclassified_count,
+			       v.unmatched_settlement_count      AS unmatched_count
+			  FROM financial.financial_twin t
+			  JOIN financial.financial_twin_version v
+			    ON v.financial_twin_id = t.financial_twin_id
+			 WHERE t.business_id = :businessId
+			   AND t.store_id    = :storeId
+			 ORDER BY v.version_no DESC
+			 LIMIT 1
+			""";
+
+	/**
+	 * 요청 월의 확정 현금흐름 집계.
+	 *
+	 * <p>조건이 각각 이유를 갖는다.
+	 *
+	 * <ul>
+	 *   <li>{@code flow_status = 'OBSERVED'} — 확정 실적만. 예정·계획을 섞으면 사용자가
+	 *       실적으로 읽는다 (FR-NORM-002, Spec 설계 2)
+	 *   <li>{@code affects_cash_balance} — 잔액에 영향 없는 항목 제외
+	 *   <li>{@code category <> 'INTERNAL_TRANSFER'} — 계좌 간 이동은 매출도 비용도 아니다
+	 *       (기획서 §21)
+	 *   <li>{@code COALESCE(occurred_at, expected_at)} — 확정 흐름은 occurred_at 이 있지만
+	 *       null 대비로 둔다
+	 * </ul>
+	 *
+	 * <p>월 경계는 KST 반열린 구간이다. UTC 로 자르면 1일 09:00 이전 거래가 앞 달로 밀린다
+	 * (Spec 설계 3).
+	 */
+	private static final String FLOW_SQL = """
+			SELECT cf.direction                       AS direction,
+			       cf.category                        AS category,
+			       SUM(cf.amount)                     AS total
+			  FROM financial.financial_twin_cash_flow cf
+			 WHERE cf.twin_version_id      = :twinVersionId
+			   AND cf.flow_status          = 'OBSERVED'
+			   AND cf.affects_cash_balance = TRUE
+			   AND (cf.category IS NULL OR cf.category <> 'INTERNAL_TRANSFER')
+			   AND COALESCE(cf.occurred_at, cf.expected_at) >= :from
+			   AND COALESCE(cf.occurred_at, cf.expected_at) <  :to
+			 GROUP BY cf.direction, cf.category
+			""";
+
+	private final JdbcClient jdbcClient;
+
+	public TwinReadTool(JdbcClient jdbcClient) {
+		this.jdbcClient = jdbcClient;
+	}
+
+	@Override
+	public ToolCode code() {
+		return ToolCode.TWIN_SUMMARY_READ;
+	}
+
+	@Override
+	public Map<String, Object> read(AiRequestContext context, Map<String, String> params) {
+		YearMonth month = YearMonth.parse(params.get("month"));
+
+		Optional<VersionRow> found = jdbcClient.sql(VERSION_SQL)
+				.param("businessId", context.businessId())
+				.param("storeId", context.storeId())
+				.query((rs, rowNum) -> new VersionRow(
+						rs.getLong("twin_version_id"),
+						rs.getLong("version_no"),
+						rs.getObject("as_of_at", OffsetDateTime.class),
+						rs.getObject("source_synced_at", OffsetDateTime.class),
+						rs.getLong("current_cash_balance"),
+						rs.getString("confidence_level"),
+						(Integer) rs.getObject("data_coverage_days"),
+						rs.getInt("unclassified_count"),
+						rs.getInt("unmatched_count")))
+				.optional();
+
+		if (found.isEmpty()) {
+			// 확정 Twin 이 없다. 오류가 아니다 — 게이트가 NO_DATA_AVAILABLE 로 바꾸고
+			// 상위 계층이 409 TWIN_NOT_READY 를 판정한다.
+			return Map.of();
+		}
+
+		VersionRow version = found.get();
+		rejectFutureMonth(month, version.asOfAt());
+
+		return aggregate(version, month);
+	}
+
+	/**
+	 * 기준 시각보다 뒤인 월은 거절한다 (Spec 설계 4).
+	 *
+	 * <p>Twin 에 데이터가 없으면 0원 요약이 만들어지고, 사용자는 그것을
+	 * "이번 달 매출 0원"으로 읽는다. 빈 결과보다 거절이 정확하다.
+	 */
+	private static void rejectFutureMonth(YearMonth month, OffsetDateTime asOfAt) {
+		YearMonth basis = YearMonth.from(asOfAt.atZoneSameInstant(KST));
+		if (month.isAfter(basis)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "아직 집계되지 않은 기간입니다.");
+		}
+	}
+
+	private Map<String, Object> aggregate(VersionRow version, YearMonth month) {
+		OffsetDateTime from = month.atDay(1).atStartOfDay(KST).toOffsetDateTime();
+		OffsetDateTime to = month.plusMonths(1).atDay(1).atStartOfDay(KST).toOffsetDateTime();
+
+		long cashIn = 0L;
+		long cashOut = 0L;
+		long sales = 0L;
+		long materialCost = 0L;
+
+		for (FlowRow row : jdbcClient.sql(FLOW_SQL)
+				.param("twinVersionId", version.twinVersionId())
+				.param("from", from)
+				.param("to", to)
+				.query((rs, rowNum) -> new FlowRow(
+						rs.getString("direction"),
+						rs.getString("category"),
+						rs.getLong("total")))
+				.list()) {
+
+			if ("IN".equals(row.direction())) {
+				cashIn += row.total();
+			} else {
+				cashOut += row.total();
+			}
+			if ("SALES".equals(row.category())) {
+				sales += row.total();
+			} else if ("MATERIAL_COST".equals(row.category())) {
+				materialCost += row.total();
+			}
+		}
+
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("month", month.toString());
+		payload.put("cashIn", cashIn);
+		payload.put("cashOut", cashOut);
+		payload.put("netCashFlow", cashIn - cashOut);
+		payload.put("currentCashBalance", version.currentCashBalance());
+		payload.put("sales", sales);
+		payload.put("materialCost", materialCost);
+		// 매출이 0이면 비율을 만들지 않는다. 0으로 나눈 값을 억지로 채우면
+		// 근거 없는 수치가 요약에 들어간다 (FR-AI-022).
+		payload.put("materialCostRatio", sales == 0 ? null : ratio(materialCost, sales));
+		// 기준 시점과 버전을 함께 돌려준다 (FR-AI-014).
+		payload.put("twinVersion", version.versionNo());
+		payload.put("asOf", kst(version.asOfAt()));
+		payload.put("sourceSyncedAt", kst(version.sourceSyncedAt()));
+		payload.put("confidenceLevel", version.confidenceLevel());
+		payload.put("dataCoverageDays", version.dataCoverageDays());
+		// 요약이 다루지 못한 범위. 감추면 요약이 거짓이 된다 (Spec 설계 5).
+		payload.put("unclassifiedTransactionCount", version.unclassifiedCount());
+		payload.put("unmatchedSettlementCount", version.unmatchedCount());
+		return payload;
+	}
+
+	/** 소수점 첫째 자리 백분율. 금액이 아니므로 정수 규칙에 걸리지 않는다. */
+	private static double ratio(long part, long whole) {
+		return Math.round(part * 1000.0 / whole) / 10.0;
+	}
+
+	/**
+	 * 시각을 KST 오프셋으로 정규화한다.
+	 *
+	 * <p>JDBC 드라이버는 {@code TIMESTAMPTZ} 를 UTC 오프셋({@code +00:00})의
+	 * {@link OffsetDateTime} 으로 돌려준다. 같은 순간이지만 그대로 직렬화하면 응답에
+	 * {@code 2026-09-01T00:00:00Z} 가 나가고, API 공통규약이 요구하는 {@code +09:00} 표기와
+	 * 어긋난다 — 사용자가 9시간 이른 시각으로 읽는다.
+	 *
+	 * <p>이 프로젝트는 컬럼·PostgreSQL·JVM·컨테이너가 모두 KST 다. 표기도 맞춘다.
+	 */
+	private static OffsetDateTime kst(OffsetDateTime value) {
+		return value == null ? null : value.atZoneSameInstant(KST).toOffsetDateTime();
+	}
+
+	/** 확정 Twin 버전 한 행. */
+	private record VersionRow(
+			long twinVersionId,
+			long versionNo,
+			OffsetDateTime asOfAt,
+			OffsetDateTime sourceSyncedAt,
+			long currentCashBalance,
+			String confidenceLevel,
+			Integer dataCoverageDays,
+			int unclassifiedCount,
+			int unmatchedCount) {
+	}
+
+	/** 방향·카테고리별 집계 한 행. */
+	private record FlowRow(String direction, String category, long total) {
+	}
+}

@@ -1,0 +1,327 @@
+# Open Questions — 결정 기록
+
+> 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
+> **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
+>
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-09 (OQ-011~016 전부 RESOLVED)
+
+## 이 문서를 읽는 방법
+
+| 상태 | 의미 | 구현해도 되나 |
+|---|---|---|
+| `OPEN` | 담당자 결정이 필요하다 | **아니오.** 우회 설계로 진행하고 결정 후 붙인다 |
+| `PROVISIONAL` | 판단은 했으나 확정이 아니다 | **조건부.** 추천안대로 진행해도 되지만 확정 사실로 인용하지 않는다 |
+| `RESOLVED` | 확정됐다. 근거와 반영 위치가 적혀 있다 | 예 |
+
+> **`PROVISIONAL`을 확정으로 읽지 않는다.** 팀 전원이 AI 도구로 작업하므로, 잠정 판단이
+> 문서에 있다는 사실만으로 사실이 되어버리는 것을 막아야 한다. 상태 표기를 먼저 본다.
+
+## OQ-001 ~ OQ-010 은 어디에 있는가
+
+2026-08-27 ~ 09-07 사이의 결정 10건은 `.claude/harness/open-questions.md`에 있고,
+**그 디렉터리는 `.gitignore` 대상이라 저장소에 없다** (`docs/harness/README.md` 참조).
+
+결정 *내용* 자체는 아래 문서에 이미 반영돼 있어 정보 손실은 없다.
+
+| OQ | 결정 | 반영 위치 |
+|---|---|---|
+| 001 | 서비스명은 `앞서가게` (`LocalFlow`는 이전 명칭) | 전 문서 |
+| 002 | 서비스 6개 · Auth 별도 분리 | `CURRENT_STATE.md` §서비스 경계 |
+| 004·009 | Kafka Topic 6개 (작업 큐 3 + 도메인 이벤트 3) | `event-contract.md` §2 |
+| 005 | In-app Alert = P0, FCM Push = Stretch | `FR-ALERT-009` |
+| 006 | 탐색 후보 상한 기본 100 / 하드 1,000 | `NFR-013`, 기획서 §39 |
+| 007 | 상시 11 컨테이너 · EC2 16GB | `EC2-배포-런북.md` §1-1 |
+| 008 | GitLab Container Registry 미존재 → EC2 빌드 + SHA 태깅 | `infra/build-images.sh` |
+| 010 | 같은 스키마를 배포 단위 2개가 공유하는 조건 4개 | `schema-ownership.md` |
+
+**판단 근거와 대안 비교는 하네스 파일에만 남는다.** 그 근거가 필요하면 담당자에게 요청한다.
+
+---
+
+## OQ-011 — AI 질의응답의 서빙 주체와 대화 저장
+
+**상태**: `RESOLVED` (2026-09-08, 사용자 결정)
+
+### 문제
+
+`AI-10~13`의 담당 서비스가 세 문서에서 달랐다.
+
+| 문서 | 표기 |
+|---|---|
+| `api-spec/endpoints/ai.md` | `담당 서비스: AI Orchestrator` |
+| `schema-ownership.md` | `simulation.ai_conversation` 등 4테이블을 Simulation 소유로 배분 |
+| `environment/AI-경계-가이드.md` §1 | "AI Orchestrator는 … 전용 저장소를 제공한다" |
+
+AI Service는 스키마도 DB 계정도 갖지 않는다 (CLAUDE.md §6·§7, `03-roles.sh`의 계정 4개).
+**대화를 저장할 수단이 없으므로 앞의 두 표기가 틀렸다.**
+
+### 결정 1 — `AI-11`·`AI-14`는 Simulation Service가 서빙한다
+
+AI Service는 LLM 호출·프롬프트·구조화 응답만 담당한다. 게이트·검증·조립은 Simulation에 있다.
+
+근거 — 데이터 소유자만 (1) 권한을 판정하고 (2) 자기 스키마를 읽고 (3) **AI가 만든 숫자를
+Engine 값과 대조**할 수 있다 (`FR-AI-010`, 제1원칙). 중앙 AI 게이트웨이를 두면 그 검증이
+불가능해지고, 마스킹 관문(AI 경계 가이드 §4)도 우회된다.
+
+### 결정 2 — 대화 내역을 서버에 저장하지 않는다
+
+`FR-AI-021`·`BR-044`를 개정했다. 대화는 화면 세션 동안만 유지되고 새로고침·이탈 시 사라진다.
+
+따라온 계약 변경:
+
+| 대상 | 변경 |
+|---|---|
+| `AI-11` | `202` + Job → **동기 `200`**. 경로 `.../ai/questions` |
+| `AI-14` | **신설** — 질의 가능 범위 조회 (`GET .../ai/context`) |
+| `AI-10`·`AI-12`·`AI-13` | **`DEPRECATED`** |
+| `AI_ANSWER` Job 유형 · `resultRef.type=AI_MESSAGE` | 삭제 |
+| `AI_ANSWER_ALREADY_RUNNING` · `AI_CONVERSATION_EXPIRED` | 삭제 |
+| ERD | `ai_conversation`·`ai_message`·`ai_answer_job`·`ai_answer_source` 제거 (물리 68 → 64) |
+
+**Flyway Migration은 필요 없다** — 그 4테이블은 적용된 적이 없다.
+
+### 남은 약점 (기록용)
+
+Simulation 소유의 근거 3개 중 2개가 이 결정으로 사라졌다 (ERD 배분·"검증한 주체가 기록한다"·
+Job 인프라 재사용). 남은 근거는 결과 설명·CFO·카드 설명이 모두 Simulation이라는 점이다.
+
+**재검토 조건**: 챗봇 질문의 대부분이 금융 데이터만 쓰게 되면 소유를 Financial로 옮기는 편이 낫다.
+
+**반영 위치**: `requirements/FR-AI.md`(FR-AI-021) · `requirements/BR.md`(BR-044) ·
+`요구사항 정의서.md` · `api-spec/endpoints/{ai,job}.md` · `api-spec/common.md` ·
+`environment/{AI-경계-가이드,API-공통규약}.md` · `ERD.sql` · `schema-ownership.md` ·
+Spec `specs/2026-09-08-ai-tool-gateway.md` E1·E2·E7
+
+---
+
+## OQ-012 — Internal REST 계약을 담을 자리가 없었다
+
+**상태**: `RESOLVED` (2026-09-09, 사용자 결정 — A안)
+
+### 문제였던 것
+
+`docs/api-spec/**`에 `/internal` 경로가 **0건**이었다. 등록 API 124건이 전부 사용자용인데, 아키텍처는 Internal REST를 요구한다 (CLAUDE.md §5·§6). 코드에도 `ApiPaths.INTERNAL`이 있었다.
+
+네 개 경계가 전부 여기서 막혀 있었다.
+
+| 호출 | 막힌 것 |
+|---|---|
+| Gateway → Auth | Ownership 실배선 (`NFR-011`) |
+| Gateway → Notification | `SCR-14`·`SCR-15` |
+| Simulation → Financial | 챗봇의 금융 질문 (`STORE_FINANCIAL_READ`) |
+| 소유 서비스 → AI Service | **모든 AI 기능.** 문장 생성 자체 |
+
+`S15P21A308-340`의 Tool 2종이 `CAPABILITY_NOT_INTEGRATED`로 멈춰 있던 실제 이유가 이것이다. `BE-018`이 미완인 것이 아니라 **부를 계약의 종류 자체가 정의된 적이 없었다.**
+
+### 결정 — `docs/api-spec/internal/` 신설
+
+```
+docs/api-spec/internal/
+├── README.md        # 네 개 경계 · ID 체계 (AUTH-I / FIN-I / NOTI-I / AI-I)
+├── auth.md          # 골격만 — 최주연
+├── financial.md     # FIN-I01 Twin Snapshot · FIN-I02 금융 Safe Context
+├── notification.md  # 골격만 — Notification 담당 · 박재명
+└── ai.md            # AI-I01 Tool 제안 · AI-I02 문장 생성 · AI-I03 구조화
+```
+
+**`endpoints/`와 나눈 이유**
+
+1. **인증 방식이 애초에 다르다.** 공개 API는 사용자 JWT, 내부는 Gateway가 판정한 문맥을 신뢰한다. 같은 파일에 섞으면 리뷰어가 "이건 누가 부르는가"를 매번 다시 판단해야 한다
+2. **개수 체계가 오염된다.** 124/110/14는 프런트가 소비하는 계약의 수다. `validate-contracts.cjs`가 `## [XX-NN]` 헤딩을 세므로 같은 파일에 넣으면 검증기·`API_WORK_ASSIGNMENT.md`·`CURRENT_STATE.md`가 뜻하는 바가 달라진다
+
+**검증**: 신설 후 `validate-contracts.cjs` → API `124` / 활성 `110` 유지. 개수가 오염되지 않았다.
+
+### 골격만 남긴 두 파일
+
+`auth.md`·`notification.md`는 **소비자(Gateway)가 무엇을 필요로 하는지만** 적었다. `core`·`notification` 스키마 소유자가 실제 계약을 채운다.
+
+Auth를 제가 정하지 않은 이유가 특히 중요하다 — 권한 모델을 잘못 추측하면 그 어긋남이 인증 경로에 생기고, **fail-closed로 전체가 막힌다.**
+
+**반영 위치**: `api-spec/internal/**`(신설) · `api-spec/common.md` §13(호출 규약) · `api-spec/README.md`(디렉터리 구성) · `.env.example`(Base URL 4개)
+
+---
+
+## OQ-013 — 서비스 간 사용자·사업장 문맥 전달
+
+**상태**: `RESOLVED` (2026-09-09, A안 — 헤더. 신뢰 경계는 네트워크 격리)
+
+### 결정
+
+Gateway가 Ownership을 판정하고 **헤더로 넘긴다.** 도메인 서비스는 그 값을 신뢰한다.
+
+```
+X-User-Id · X-Business-Id · X-Store-Id · X-Request-Id · X-Internal-Caller
+```
+
+JWT를 그대로 전달하지 않는다 (B안 기각) — Gateway 로컬 검증(RS256 공개키)의 이점이 사라지고 인증이 이중화된다.
+
+### 서명 토큰(C안)을 쓰지 않은 이유
+
+**배포 상태를 확인해 판단했다.**
+
+```
+docker-compose.prod.yml — ports 를 선언하는 서비스는 nginx(80/443) 하나뿐이다.
+앱 서비스 6개 전부 ports 없음 → docker 네트워크 안에서만 닿는다.
+```
+
+`NFR-009`·`NFR-010`이 요구하는 private 격리가 **배포로 실제 강제되고 있다.**
+
+헤더를 위조하려면 먼저 그 네트워크 안에 들어와야 하고, 그 지점이면 PostgreSQL에도 직접 닿는다 (DB 비밀번호는 컨테이너 env에 있다). **서명 토큰을 추가해도 신뢰 경계가 실질적으로 바뀌지 않는데**, 오설정 시 전면 `401`이 되는 실패 모드가 새로 생긴다.
+
+### 유지돼야 하는 두 조건
+
+1. 내부 서비스는 **공개 포트를 갖지 않는다**
+2. 도메인 서비스는 **필수 헤더가 없으면 거절한다** (fail-closed → `401`)
+
+### 승급 조건 — 하나라도 생기면 서명 토큰으로 바꾼다
+
+- 내부 서비스가 서로 다른 호스트·서브넷으로 흩어진다 (수평 확장으로 EC2가 늘 때)
+- 내부 서비스가 공개 포트를 갖게 된다
+- 팀 외부 시스템이 `/internal`을 부르게 된다
+
+**이 조건을 문서에 못박아 둔 것이 이 결정의 핵심이다.** 지금 안 만드는 것이 아니라, 언제 만들어야 하는지를 정해 둔 것이다.
+
+### 이미 반영된 것
+
+`AiRequestContext`는 **HTTP를 모르는 값 타입**으로 만들어 뒀다 (`S15P21A308-340`·`-409`). 헤더 해석기만 붙이면 되고 Guard·서비스 로직은 손대지 않는다.
+
+**반영 위치**: `api-spec/common.md` §13.2 · `.env.example`
+
+---
+
+## OQ-014 — `twinVersion`이 두 서비스에서 다른 값을 가리켰다
+
+**상태**: `RESOLVED` (2026-09-09, B안 — 값 복사)
+
+### 문제였던 것
+
+`financial.financial_twin_version`에 두 값이 있다.
+
+```
+twin_version_id  BIGINT   내부 PK
+version_no       BIGINT   버전 번호
+```
+
+계약(`TWIN-03`·`AI-11`·`AI-15`)의 `twinVersion`은 **번호**를 뜻하는데, `simulation.simulation_run`은 `twin_version_id` **하나만** 저장한다. Simulation은 `financial` 스키마를 읽을 수 없어 변환 수단이 없었다 (CLAUDE.md §6). **계약과 어긋난 쪽은 simulation이다.**
+
+### 결정 — Twin Snapshot이 두 값을 함께 주고, Simulation이 둘 다 저장한다
+
+`FIN-I01` 응답에 `twinVersionId`와 `versionNo`를 모두 담는다. `simulation_run`에 `twin_version_no BIGINT` 컬럼을 추가한다.
+
+**A안(번호→id 조회 API 추가)을 택하지 않은 이유**: 챗봇 `AI-11`의 40초 예산 경로에 **실패 가능한 네트워크 호출을 하나 더** 얹는다. Snapshot에 두 값을 실으면 추가 호출이 0이다.
+
+**C안(계약을 `twin_version_id`로 통일)을 택하지 않은 이유**: `TWIN-03`의 경로 변수 의미가 바뀐다. 이미 공유된 계약이고, 내부 PK를 URL에 노출하는 것도 좋지 않다.
+
+**B안이 기존 관례와 같다** — `V1__init_simulation.sql:339`이 이미 정해 뒀다.
+
+> 스키마를 넘는 참조(business_id, twin_version_id 등)는 값 복사로 둔다.
+
+`1 SimulationRun = 1 Financial Twin Snapshot`이므로 (CLAUDE.md §6) Run은 이미 한 버전을 고정한다. 그 번호를 함께 적어 두는 것이 자연스럽다.
+
+### 남은 작업 — Migration은 제가 쓰지 않았다
+
+`simulation` 스키마는 **최태선 소유**다. 적용된 `V1`~`V4`는 수정하지 않고 새 버전으로 쌓는다.
+
+```sql
+-- V5__simulation_run_twin_version_no.sql (예시. 최태선이 확정)
+ALTER TABLE simulation.simulation_run ADD COLUMN twin_version_no BIGINT;
+COMMENT ON COLUMN simulation.simulation_run.twin_version_no
+  IS 'OQ-014 계약(TWIN-03·AI-11·AI-15)의 twinVersion 은 번호다. 값 복사로 둔다';
+```
+
+`scenario_version.base_twin_version_id`도 같은 판단이 필요하다.
+
+**반영 위치**: `api-spec/internal/financial.md` `FIN-I01` · Spec `2026-09-08-ai-tool-gateway.md` E6 · `2026-09-08-diagnostics-summary-ai.md` E4
+
+---
+
+## OQ-015 — AI Service 오케스트레이션 방식과 게이트 복제
+
+**상태**: `RESOLVED` (2026-09-09)
+
+### 결정 1 — 게이트는 소유 서비스마다 둔다 (기존 결정 유지)
+
+Tool Gateway는 데이터 소유 서비스 내부 컴포넌트다. `S15P21A308-404`에서 `simulation` → `financial`로 기계 20개 파일을 복제했다 (`package` 선언만 다르다).
+
+`ArchUnit`이 크로스 서비스 import를 막고, 공유 라이브러리 모듈이 없으며, 이 저장소가 `PublicId`·`ErrorCode`·`BusinessException`·`RequestIdFilter`를 5개 서비스에 각각 두는 관례와 같다.
+
+복제 정합은 `docs/reviews/tools/validate-ai-contract-parity.cjs`가 검사한다. **세 번째 복제가 생기면 다시 판단한다.**
+
+### 결정 2 — AI Service는 무상태 조언자다. 루프는 항상 소유 서비스가 돌린다
+
+```
+소유 서비스 → AI Service ①   "어떤 Tool 이 필요해?"    → Tool 제안 (AI-I01)
+소유 서비스   Tool Gateway 로 검증·거절·실행           → Tool 결과
+소유 서비스 → AI Service ②   "이 결과로 답 만들어"     → 문장 초안 (AI-I02)
+소유 서비스   교차검증 → 불일치면 폐기
+```
+
+**챗봇은 N=2회, AI CFO 탐색(`AI-08`)은 상한까지 N회.** 호출 횟수만 다르고 구조는 같다.
+
+| 이유 | 근거 |
+|---|---|
+| AI Service가 루프를 소유하면 **턴 간 상태를 들어야 한다.** 스키마도 DB 계정도 없고, 인메모리에 두면 Simulation A/B 수평 확장에서 깨진다 | CLAUDE.md §5·§6 |
+| **탐색 상한은 숫자 판정이다.** 후보 100/하드 1,000을 AI가 정하면 안 된다 | 제1원칙, `NFR-013` |
+| **LLM은 Tool을 선택할 수 있으나 실행 권한을 갖지 않는다.** AI Service가 Tool Gateway를 부르면 그 요청에 `businessId`가 실려야 하고, AI Service가 주장하는 값을 신뢰할 수 없다 | CLAUDE.md §7 |
+| **생성자와 검증자가 분리된다.** 교차검증을 소유 서비스가 하므로 AI가 자기 응답을 검증하지 않는다 | `FR-AI-010` |
+| `AI-08`은 이미 `202` + Job이다. **Job 워커가 루프의 자연스러운 주인이다** | `AI-08`, `JOB-01~04` |
+
+### LangGraph를 쓸 수 있는 범위
+
+**단일 호출 안에서만** 쓴다 — 프롬프트 체이닝, 구조화 출력 재시도, 조건부 분기, 상한 있는 재생성 루프. `FR-AI-009`의 "불일치 응답 폐기·재생성"이 그 지점이다.
+
+**Tool 실행은 절대 하지 않는다.** LangGraph 노드에서 HTTP로 Tool Gateway나 DB를 부르지 않는다.
+
+### Grant 토큰은 만들지 않는다
+
+LangGraph가 Tool을 직접 부르는 구조라면 불투명 Grant 토큰이 필요했다. **이 결정으로 필요가 사라졌다** — AI Service는 범위를 알 필요가 없다. `OQ-013`도 그만큼 단순해졌다.
+
+**반영 위치**: `api-spec/internal/ai.md`(§AI Service의 위치) · Spec `2026-09-08-ai-tool-gateway.md` E1
+
+---
+
+## OQ-016 — AI 장애 시 `503`인가 `200` + `UNAVAILABLE`인가
+
+**상태**: `RESOLVED` (2026-09-09, 사용자 결정 — `200` + `UNAVAILABLE`)
+
+### 문제였던 것
+
+`AI-15` 명세 §4가 스스로 미결정을 남겼고, §7 검증 항목 두 개가 서로 충돌했다.
+
+| 검증 항목 | 함의 |
+|---|---|
+| "AI 장애 시에도 수치·차트·탭 이동이 동작한다" | `200` + `UNAVAILABLE` |
+| "응답 예산 초과 시 `503` + `Retry-After`이며 `504`가 아니다" | `503` |
+
+### 결정
+
+| 상황 | 응답 | 이유 |
+|---|---|---|
+| LLM 실패·타임아웃을 **예산 안에서 감지** | **`200` + `UNAVAILABLE` + 조회한 수치** | **수치는 이미 조회를 마쳤다.** 화면을 막을 이유가 없다 (`FR-AI-013`) |
+| Twin 조회 실패 | `409 TWIN_NOT_READY` | 돌려줄 근거 자체가 없다 |
+| **전체 응답 예산 초과** | `503` + `Retry-After` | 상태를 알 수 없다. 클라이언트가 재시도해야 한다 |
+
+**`503`은 서버가 예산 안에 응답 자체를 만들 수 없을 때만이다.** 정책 선택이 아니라 전송 층의 현실이다. 검증 항목 두 개는 서로 다른 상황을 말하고 있었다.
+
+### 프런트에 미치는 영향
+
+**AI 장애를 오류 처리로 다루지 않는다.** `summaryStatus`·`answerStatus` 세 값(`VERIFIED`/`DISCARDED`/`UNAVAILABLE`)을 모두 **정상 응답 분기**로 그린다. `503` 처리는 예산 초과에만 남는다.
+
+`AI-11`과 `AI-15`에 **같은 판정**을 적용했다 — 두 API가 다르게 동작하면 프런트가 분기를 두 벌 만들어야 한다.
+
+`AI_RATE_LIMITED`(429)는 공통 `RATE_LIMITED`와 다르게 다룬다 — AI 영역만 막고 수치·차트 조회는 계속된다.
+
+### 이미 구현돼 있다
+
+`S15P21A308-409`의 `DiagnosticsSummaryService`가 이 판정대로 동작한다. `SummaryGenerator` 실패·타임아웃·빈 응답·**미연동**을 모두 `UNAVAILABLE` + `metrics`로 처리하고 테스트로 잠갔다.
+
+**반영 위치**: `api-spec/endpoints/ai.md` `AI-11` §4·§7 · `AI-15` §4·§7 · `api-spec/internal/ai.md` `AI-I02` §6 · Spec `2026-09-09-diagnostics-summary-assembly.md` 설계 6
+
+---
+
+## 갱신 규칙
+
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **017**)
+- 결정이 나오면 `RESOLVED`로 바꾸고 **결정 내용 · 근거 · 반영 위치 · 날짜**를 적는다
+- `PROVISIONAL`을 확정으로 인용하지 않는다. 구현 근거로 쓰려면 먼저 담당자 확인을 받는다
+- 상위 문서(요구사항·API 명세·Event Contract)를 고쳤으면 **반영 위치**에 그 경로를 적는다

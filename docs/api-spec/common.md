@@ -370,8 +370,6 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 422 | `FILE_COLUMN_MISSING` | 업로드 파일 필수 열 누락 |
 | 422 | `PREVIEW_RESULT_NOT_SAVABLE` | 미리보기 결과로 저장 시도 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
-| 409 | `AI_ANSWER_ALREADY_RUNNING` | 같은 AI 대화의 이전 답변 Job이 진행 중 |
-| 410 | `AI_CONVERSATION_EXPIRED` | AI 대화의 설정된 보존 기간이 만료됨 |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |
 | 422 | `INVALID_EXECUTION_MONTHS` | 실행 월 누락·중복·허용 월 위반 |
@@ -425,7 +423,6 @@ GET  .../simulation-results/{id}  → 200 결과
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true`로 재실행 안내 |
 | 실패 재시도 | `retryable: true`인 Job만 `/retry` 호출 가능. 중복 거래를 만들지 않음 |
 | Job 레코드 생성 전 조회 | 권한이 확인된 영속 접수 기록이 있을 때만 QUEUED를 반환한다. 임의/타 사업장 ID는 404 (FR-JOB-004, NFR-007) |
-| AI 답변 연결 | `type: AI_ANSWER` 성공 결과는 `resultRef: { type: "AI_MESSAGE", id: assistantMessageId }`. 재시도해도 질문·ASSISTANT placeholder를 중복 생성하지 않음 |
 
 > 편집기 미리보기(CARD-06·08)와 저장 전 영향 요약(CARD-09)은 동기 처리합니다. 계산 미리보기는 `resultKind: "PREVIEW"`이며 저장·비교·알림 판정에는 쓰지 않습니다. CARD-09의 AI 설명은 확정 계산 결과가 아닙니다.
 >
@@ -441,8 +438,8 @@ GET  .../simulation-results/{id}  → 200 결과
 | 현금흐름 상태 | `OBSERVED`(실제) \| `EXPECTED`(정산 예정) \| `PLANNED`(사용자 예정) \| `SCENARIO`(가정) |
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
-| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_ANSWER` \| `AI_CFO` |
-| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_MESSAGE` \| `AI_CFO` |
+| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` |
+| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_CFO` |
 | AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
 | AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
 | AI Capability 비가용 사유 | `EXTERNAL_SOURCE_CONSENT_REQUIRED` \| `CAPABILITY_NOT_INTEGRATED` \| `NO_DATA_AVAILABLE` \| `DATA_SOURCE_DISCONNECTED` \| `DATA_STALE` \| `EXTERNAL_PROVIDER_UNAVAILABLE` |
@@ -499,3 +496,122 @@ DRAFT ──저장──> SAVED ──활성 선택──> ACTIVE ──새 활�
 | Simulation | 후보 1,000개 이하 10초 이내 | 사업장당 10 req/min |
 | Import | 10,000행 이하 30초 이내 | 파일 20MB |
 | AI 설명·질의응답 | 15초 타임아웃 | 사업장당 20 req/min |
+
+---
+
+## 13. 내부 호출 규약 (Internal REST)
+
+> 결정: 2026-09-09 · `OQ-012`(계약 위치) · `OQ-013`(문맥 전달) `RESOLVED`
+>
+> 계약 목록은 [`internal/README.md`](internal/README.md)에 있다. 이 절은 **그 계약들이 공통으로 지키는 규칙**이다.
+
+### 13.1 경로와 노출
+
+| 항목 | 규약 |
+|---|---|
+| 경로 | `/internal/...` (`ApiPaths.INTERNAL`) |
+| 버전 | **붙이지 않는다.** 소비자가 같은 저장소 안에 있어 함께 배포된다 |
+| Nginx | **라우팅하지 않는다.** `/api/v1`만 Gateway로 보낸다 |
+| Compose | 내부 서비스에 `ports:`를 **선언하지 않는다.** 현재 prod에서 포트를 여는 것은 Nginx(80/443)뿐이다 |
+
+`NFR-009`·`NFR-010`이 내부 서비스를 private으로 요구하고, 배포가 그것을 실제로 강제한다.
+
+### 13.2 사용자·사업장 문맥 전달
+
+**Gateway가 Ownership을 판정하고, 그 결과를 헤더로 넘긴다.** 도메인 서비스는 그 값을 신뢰한다.
+
+| 헤더 | 필수 | 내용 |
+|---|---|---|
+| `X-User-Id` | O | 판정된 사용자 ID (내부 숫자 ID) |
+| `X-Business-Id` | 사업장 범위 호출에 O | 판정된 사업장 ID |
+| `X-Store-Id` | 매장 범위 호출에 O | 판정된 매장 ID |
+| `X-Request-Id` | O | 요청 추적 ID. **호출 체인 전체에서 같은 값을 쓴다** |
+| `X-Internal-Caller` | O | 호출한 서비스 이름 (`gateway` / `simulation` / `financial` / `notification`) |
+
+**JWT를 그대로 전달하지 않는다.** Gateway가 로컬 검증(RS256 공개키)을 하는 이점이 사라지고 인증이 이중화된다.
+
+#### 신뢰 경계는 네트워크 격리다
+
+이 헤더를 위조하려면 **먼저 docker 네트워크 안에 들어와야 한다.** 그 지점이면 PostgreSQL에도 직접 닿으므로, 서명 토큰을 추가해도 신뢰 경계가 실질적으로 바뀌지 않는다. 대신 오설정 시 전면 `401`이 되는 실패 모드가 생긴다.
+
+**따라서 서명 토큰·공유 키를 쓰지 않는다.** 대신 아래 두 조건이 반드시 유지돼야 한다.
+
+1. 내부 서비스는 **공개 포트를 갖지 않는다** (§13.1)
+2. 도메인 서비스는 **필수 헤더가 없으면 거절한다** (fail-closed, §13.4)
+
+#### 승급 조건 — 이 중 하나라도 생기면 서명 토큰으로 바꾼다
+
+- 내부 서비스가 서로 다른 호스트·서브넷으로 흩어진다 (수평 확장으로 EC2가 늘어날 때)
+- 내부 서비스가 공개 포트를 갖게 된다
+- 팀 외부 시스템이 `/internal`을 부르게 된다
+
+이때의 방식은 Gateway가 `(userId, businessId, storeId, 만료)`를 서명한 짧은 수명의 토큰을 발급하고, 도메인 서비스가 공개키로 검증하는 것이다. **지금 만들지 않는다** — 위 조건이 생기기 전에는 복잡도만 늘린다.
+
+### 13.3 문맥 없는 호출
+
+Gateway → Auth의 권한 캐시 채우기처럼 **사용자 문맥 자체가 조회 대상**인 호출이 있다. 그때는 `X-Business-Id`·`X-Store-Id`를 넣지 않고, 요청 본문·경로에 대상을 담는다. `X-Request-Id`·`X-Internal-Caller`는 여전히 필수다.
+
+### 13.4 오류 형식
+
+**공개 API와 같은 형식을 쓴다** (§8). 코드도 같은 `ErrorCode`를 쓴다 — 내부 전용 코드를 따로 만들지 않는다.
+
+```json
+{ "code": "RESOURCE_NOT_FOUND", "message": "요청하신 정보를 찾을 수 없습니다." }
+```
+
+내부 호출에만 적용되는 판정:
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락 또는 형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 대상이 없거나 그 사업장 소유가 아님 |
+
+**`403`을 쓰지 않는다.** 남의 사업장 자원은 `404`다 — `403`은 "그 자원이 존재한다"를 알려준다 (§7과 같은 이유).
+
+호출자는 내부 오류를 **사용자에게 그대로 전달하지 않는다.** 무엇을 부르다 실패했는지가 응답에 드러나면 내부 구조가 노출된다.
+
+### 13.5 타임아웃과 예산
+
+**호출자가 타임아웃을 정한다.** 제공자가 정하면 소비자의 응답 예산을 지킬 수 없다.
+
+| 호출 | 상한 | 근거 |
+|---|---|---|
+| Gateway → Auth (권한) | 1초 | 모든 요청 경로에 있다 |
+| Simulation → Financial (Twin) | 3초 | `AI-11` 40초 예산 안의 조회 단계 |
+| 소유 서비스 → AI Service | 20초 | `AI-11`·`AI-15`의 LLM 단계 |
+
+Nginx `proxy_read_timeout 60s`가 전체 상한이다. **서버가 Nginx보다 먼저 끊는다.**
+
+타임아웃 시 호출자의 처리:
+
+| 경계 | 처리 |
+|---|---|
+| Gateway → Auth | **fail-closed.** `5xx`. Redis·Auth 동시 장애 시 요청을 통과시키지 않는다 (CLAUDE.md §5) |
+| Simulation → Financial | 해당 조회 기능만 `UNAVAILABLE`. 나머지 답변은 계속 만든다 |
+| → AI Service | `200` + `UNAVAILABLE`. **AI 장애가 화면을 막지 않는다** (`FR-AI-013`, `OQ-016`) |
+
+### 13.6 재시도
+
+**멱등한 조회만 재시도한다.** 최대 1회, 즉시.
+
+Kafka 소비 경로에는 재시도를 두지 않는다 — 그쪽은 Consumer의 Retry/DLT가 담당한다 ([`event-contract.md`](../event-contract.md)).
+
+### 13.7 Base URL
+
+환경변수로 주입한다. 기존 `AUTH_INTERNAL_BASE_URL` 패턴을 따른다.
+
+```
+AUTH_INTERNAL_BASE_URL=http://auth-service:8084
+FINANCIAL_INTERNAL_BASE_URL=http://financial-service:8081
+NOTIFICATION_INTERNAL_BASE_URL=http://notification-service:8083
+AI_INTERNAL_BASE_URL=http://ai-service:8000
+```
+
+`.env.example`에만 예시를 둔다. 실제 값·Secret은 커밋하지 않는다 (CLAUDE.md §9).
+
+### 13.8 로그
+
+`X-Request-Id`를 호출 체인 전체에 전파해 하나의 요청을 추적할 수 있게 한다.
+
+**남기지 않는 것**: 계좌번호·CI·Token 원문, AI 프롬프트와 응답 본문, Safe Context의 금액 상세.
+**남기는 것**: `requestId`, 호출자, 대상 경로, 상태 코드, 소요 시간.

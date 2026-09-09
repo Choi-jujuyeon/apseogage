@@ -1,0 +1,469 @@
+package com.ssafy.apseogage.financial.ai.toolgateway;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ssafy.apseogage.financial.PostgresTestSupport;
+import com.ssafy.apseogage.financial.ai.toolgateway.application.ToolExecutor;
+import com.ssafy.apseogage.financial.ai.toolgateway.application.ToolRegistry;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityCode;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityReason;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityStatus;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolBasis;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolCallRequest;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolResult;
+import com.ssafy.apseogage.financial.ai.toolgateway.infrastructure.TwinReadTool;
+import com.ssafy.apseogage.financial.common.error.BusinessException;
+import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+
+/**
+ * {@code TwinReadTool} 통합 검증 (AI-15, FR-AI-022).
+ *
+ * <p>{@code financial_twin_*} 에 쓰는 코드가 아직 없다 (BE-016~018, 김민서). 픽스처를 직접 적재한다.
+ *
+ * <p>여기서 확인하는 것은 조회가 되는지가 아니라 <b>안 되어야 할 때 안 되는지</b>다 —
+ * 사업장 격리, 확정 실적만 집계, 월 경계, 미래 월 거절.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(PostgresTestSupport.class)
+class TwinReadToolIntegrationTest {
+
+	private static final long BUSINESS_ID = 77L;
+	private static final long OTHER_BUSINESS_ID = 99L;
+	private static final long STORE_ID = 42L;
+	private static final long OTHER_STORE_ID = 43L;
+	private static final long USER_ID = 7L;
+	private static final long TWIN_ID = 300L;
+	private static final long TWIN_VERSION_ID = 400L;
+	private static final long VERSION_NO = 18L;
+
+	/** 기준 시각 = 2026-09-01. 요청 월 2026-08 이 확정 구간이다. */
+	private static final OffsetDateTime AS_OF =
+			OffsetDateTime.of(2026, 9, 1, 9, 0, 0, 0, ZoneOffset.ofHours(9));
+
+	@Autowired
+	private JdbcClient jdbc;
+
+	@Autowired
+	private TwinReadTool tool;
+
+	@Autowired
+	private ToolExecutor toolExecutor;
+
+	@Autowired
+	private ToolRegistry registry;
+
+	@BeforeEach
+	void loadFixtures() {
+		clean();
+		insertTwin();
+		insertVersion(3, 0);
+
+		// 2026-08 확정 실적
+		insertFlow(500L, "IN", "SALES", 32_400_000L, "OBSERVED", true, day(8, 15));
+		insertFlow(501L, "OUT", "MATERIAL_COST", 8_262_000L, "OBSERVED", true, day(8, 20));
+		insertFlow(502L, "OUT", "PAYROLL", 6_000_000L, "OBSERVED", true, day(8, 25));
+
+		// 집계에서 빠져야 하는 것들
+		insertFlow(503L, "IN", "SALES", 99_000_000L, "EXPECTED", true, day(8, 28));
+		insertFlow(504L, "OUT", "FIXED_OPEX", 88_000_000L, "OBSERVED", false, day(8, 28));
+		insertFlow(505L, "IN", "INTERNAL_TRANSFER", 77_000_000L, "OBSERVED", true, day(8, 28));
+		insertFlow(506L, "IN", "SALES", 66_000_000L, "OBSERVED", true, day(7, 31));
+	}
+
+	/**
+	 * 뒷정리를 반드시 한다. Testcontainer 를 테스트 전체가 공유하므로 남긴 행이
+	 * 다른 테스트의 삭제를 FK 위반으로 실패시킨다.
+	 */
+	@AfterEach
+	void cleanUpFixtures() {
+		clean();
+	}
+
+	private void clean() {
+		jdbc.sql("DELETE FROM financial.financial_twin_cash_flow").update();
+		jdbc.sql("DELETE FROM financial.financial_twin_version").update();
+		jdbc.sql("DELETE FROM financial.financial_twin").update();
+		jdbc.sql("DELETE FROM financial.cash_flow_event").update();
+	}
+
+	private static OffsetDateTime day(int month, int dayOfMonth) {
+		return OffsetDateTime.of(2026, month, dayOfMonth, 12, 0, 0, 0, ZoneOffset.ofHours(9));
+	}
+
+	private AiRequestContext context() {
+		return context(BUSINESS_ID, STORE_ID);
+	}
+
+	private AiRequestContext context(long businessId, long storeId) {
+		Map<CapabilityCode, CapabilityStatus> capabilities = new EnumMap<>(CapabilityCode.class);
+		for (CapabilityCode code : CapabilityCode.values()) {
+			capabilities.put(code, CapabilityStatus.AVAILABLE);
+		}
+		return new AiRequestContext(USER_ID, businessId, storeId, null,
+				ToolBasis.ofTwin(VERSION_NO), false, capabilities);
+	}
+
+	private static Map<String, String> month(String value) {
+		return Map.of("month", value);
+	}
+
+	@Nested
+	@DisplayName("확정 실적만 집계한다 (Spec 설계 2)")
+	class ObservedOnly {
+
+		@Test
+		@DisplayName("OBSERVED · 잔액영향 · 내부이동 제외 조건으로 유입·유출을 센다")
+		void aggregatesObservedFlowsOnly() {
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			assertThat(payload)
+					.containsEntry("month", "2026-08")
+					.containsEntry("cashIn", 32_400_000L)
+					.containsEntry("cashOut", 14_262_000L)
+					.containsEntry("netCashFlow", 18_138_000L)
+					.containsEntry("sales", 32_400_000L)
+					.containsEntry("materialCost", 8_262_000L);
+		}
+
+		@Test
+		@DisplayName("재료비 비중을 소수점 첫째 자리로 계산한다")
+		void computesMaterialCostRatio() {
+			assertThat(tool.read(context(), month("2026-08")))
+					.containsEntry("materialCostRatio", 25.5);
+		}
+
+		@Test
+		@DisplayName("매출이 0이면 비중을 만들지 않는다 — 근거 없는 수치를 채우지 않는다")
+		void noRatioWhenNoSales() {
+			clean();
+			insertTwin();
+			insertVersion(0, 0);
+			insertFlow(600L, "OUT", "MATERIAL_COST", 1_000_000L, "OBSERVED", true, day(8, 10));
+
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			assertThat(payload).containsEntry("sales", 0L);
+			assertThat(payload).containsEntry("materialCostRatio", null);
+		}
+
+		@Test
+		@DisplayName("금액은 모두 원 단위 정수다 (FR-NORM-003)")
+		void amountsAreIntegers() {
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			assertThat(payload.get("cashIn")).isInstanceOf(Long.class);
+			assertThat(payload.get("cashOut")).isInstanceOf(Long.class);
+			assertThat(payload.get("netCashFlow")).isInstanceOf(Long.class);
+			assertThat(payload.get("currentCashBalance")).isInstanceOf(Long.class);
+		}
+	}
+
+	@Nested
+	@DisplayName("월 경계는 KST 로 자른다 (Spec 설계 3)")
+	class MonthBoundary {
+
+		@Test
+		@DisplayName("1일 00:30 KST 거래가 그 달에 포함된다")
+		void includesFirstDayEarlyMorning() {
+			clean();
+			insertTwin();
+			insertVersion(0, 0);
+			insertFlow(700L, "IN", "SALES", 1_000_000L, "OBSERVED", true,
+					OffsetDateTime.of(2026, 8, 1, 0, 30, 0, 0, ZoneOffset.ofHours(9)));
+
+			assertThat(tool.read(context(), month("2026-08")))
+					.containsEntry("cashIn", 1_000_000L);
+		}
+
+		@Test
+		@DisplayName("다음 달 1일 00:30 KST 거래는 제외된다")
+		void excludesNextMonthFirstDay() {
+			clean();
+			insertTwin();
+			insertVersion(0, 0);
+			insertFlow(701L, "IN", "SALES", 1_000_000L, "OBSERVED", true,
+					OffsetDateTime.of(2026, 9, 1, 0, 30, 0, 0, ZoneOffset.ofHours(9)));
+
+			assertThat(tool.read(context(), month("2026-08")))
+					.containsEntry("cashIn", 0L);
+		}
+
+		@Test
+		@DisplayName("앞 달 거래는 제외된다")
+		void excludesPreviousMonth() {
+			assertThat(tool.read(context(), month("2026-08")))
+					.as("7월 31일 66,000,000원이 섞이면 안 된다")
+					.containsEntry("cashIn", 32_400_000L);
+		}
+	}
+
+	@Nested
+	@DisplayName("격리와 거절")
+	class IsolationAndRejection {
+
+		@Test
+		@DisplayName("다른 사업장 컨텍스트로는 읽히지 않는다 (NFR-007)")
+		void isolatedByBusiness() {
+			assertThat(tool.read(context(OTHER_BUSINESS_ID, STORE_ID), month("2026-08")))
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("다른 매장 컨텍스트로는 읽히지 않는다")
+		void isolatedByStore() {
+			assertThat(tool.read(context(BUSINESS_ID, OTHER_STORE_ID), month("2026-08")))
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("확정 Twin 이 없으면 빈 결과다 — 오류가 아니다")
+		void emptyWhenNoTwin() {
+			clean();
+			assertThat(tool.read(context(), month("2026-08"))).isEmpty();
+		}
+
+		@Test
+		@DisplayName("기준 시각보다 미래 월은 거절한다 (Spec 설계 4)")
+		void rejectsFutureMonth() {
+			assertThatThrownBy(() -> tool.read(context(), month("2026-10")))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		}
+
+		@Test
+		@DisplayName("기준 시각과 같은 월은 허용한다")
+		void acceptsBasisMonth() {
+			assertThat(tool.read(context(), month("2026-09"))).isNotEmpty();
+		}
+	}
+
+	@Nested
+	@DisplayName("요약이 다루지 못한 범위를 노출한다 (Spec 설계 5)")
+	class Coverage {
+
+		@Test
+		@DisplayName("미분류·미대사 건수를 payload 에 담는다")
+		void exposesCoverage() {
+			assertThat(tool.read(context(), month("2026-08")))
+					.containsEntry("unclassifiedTransactionCount", 3)
+					.containsEntry("unmatchedSettlementCount", 0);
+		}
+
+		@Test
+		@DisplayName("기준 시점과 Twin 버전을 함께 돌려준다 (FR-AI-014)")
+		void exposesBasis() {
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			assertThat(payload).containsEntry("twinVersion", VERSION_NO);
+			assertThat(payload).containsKey("sourceSyncedAt");
+			assertThat((OffsetDateTime) payload.get("asOf")).isEqualTo(AS_OF);
+		}
+
+		@Test
+		@DisplayName("시각은 KST 오프셋(+09:00)으로 나간다 — 드라이버는 UTC 로 돌려준다")
+		void timestampsUseKstOffset() {
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			// TIMESTAMPTZ 를 그대로 두면 +00:00 이 나가고 공통규약의 offset 표기와 어긋난다.
+			assertThat(((OffsetDateTime) payload.get("asOf")).getOffset())
+					.isEqualTo(ZoneOffset.ofHours(9));
+			assertThat(((OffsetDateTime) payload.get("sourceSyncedAt")).getOffset())
+					.isEqualTo(ZoneOffset.ofHours(9));
+		}
+	}
+
+	@Nested
+	@DisplayName("복제한 게이트가 financial 에서 제대로 배선됐다")
+	class ClonedGatewayWiring {
+
+		@Test
+		@DisplayName("Registry 에 TWIN_SUMMARY_READ 가 붙는다")
+		void registersTwinReadTool() {
+			assertThat(registry.registered().keySet())
+					.containsExactly(ToolCode.TWIN_SUMMARY_READ);
+		}
+
+		@Test
+		@DisplayName("게이트를 거쳐 실행되면 SUCCEEDED 다")
+		void executesThroughGateway() {
+			List<ToolResult> results = toolExecutor.execute(context(),
+					List.of(ToolCallRequest.of(ToolCode.TWIN_SUMMARY_READ, month("2026-08"))));
+
+			assertThat(results).singleElement().satisfies(r -> {
+				assertThat(r.usable()).isTrue();
+				assertThat(r.capability()).isEqualTo(CapabilityCode.STORE_FINANCIAL_READ);
+				assertThat(r.payload()).containsEntry("cashIn", 32_400_000L);
+			});
+		}
+
+		@Test
+		@DisplayName("LLM 이 제안한 businessId 는 버려지고 컨텍스트 범위로 실행된다")
+		void dropsProposedScope() {
+			Map<String, String> params = new java.util.LinkedHashMap<>();
+			params.put("businessId", String.valueOf(OTHER_BUSINESS_ID));
+			params.put("month", "2026-08");
+
+			List<ToolResult> results = toolExecutor.execute(context(),
+					List.of(ToolCallRequest.of(ToolCode.TWIN_SUMMARY_READ, params)));
+
+			assertThat(results).singleElement().satisfies(r -> {
+				assertThat(r.usable()).isTrue();
+				assertThat(r.payload()).containsEntry("cashIn", 32_400_000L);
+			});
+		}
+
+		@Test
+		@DisplayName("month 형식이 틀리면 조회 전에 거절된다")
+		void rejectsBadMonthBeforeQuery() {
+			assertThatThrownBy(() -> toolExecutor.execute(context(),
+					List.of(ToolCallRequest.of(ToolCode.TWIN_SUMMARY_READ, month("지난달")))))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		}
+
+		@Test
+		@DisplayName("capability 가 비가용이면 호출하지 않는다")
+		void skipsUnavailableCapability() {
+			Map<CapabilityCode, CapabilityStatus> blocked = new EnumMap<>(CapabilityCode.class);
+			blocked.put(CapabilityCode.STORE_FINANCIAL_READ, CapabilityStatus.UNAVAILABLE);
+			AiRequestContext ctx = new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID, null,
+					ToolBasis.ofTwin(VERSION_NO), false, blocked);
+
+			assertThat(toolExecutor.execute(ctx,
+					List.of(ToolCallRequest.of(ToolCode.TWIN_SUMMARY_READ, month("2026-08")))))
+					.singleElement()
+					.satisfies(r -> assertThat(r.warning().code())
+							.isEqualTo(CapabilityReason.CAPABILITY_NOT_INTEGRATED));
+		}
+
+		@Test
+		@DisplayName("확정 Twin 이 없으면 NO_DATA_AVAILABLE 경고가 붙는다")
+		void warnsWhenNoData() {
+			clean();
+
+			assertThat(toolExecutor.execute(context(),
+					List.of(ToolCallRequest.of(ToolCode.TWIN_SUMMARY_READ, month("2026-08")))))
+					.singleElement()
+					.satisfies(r -> {
+						assertThat(r.usable()).isTrue();
+						assertThat(r.warning().code())
+								.isEqualTo(CapabilityReason.NO_DATA_AVAILABLE);
+					});
+		}
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// 픽스처 적재
+	// ────────────────────────────────────────────────────────────
+
+	private void insertTwin() {
+		jdbc.sql("""
+				INSERT INTO financial.financial_twin
+				  (financial_twin_id, business_id, store_id, created_at, updated_at)
+				VALUES (:id, :businessId, :storeId, :now, :now)
+				""")
+				.param("id", TWIN_ID)
+				.param("businessId", BUSINESS_ID)
+				.param("storeId", STORE_ID)
+				.param("now", AS_OF)
+				.update();
+	}
+
+	private void insertVersion(int unclassified, int unmatched) {
+		jdbc.sql("""
+				INSERT INTO financial.financial_twin_version
+				  (twin_version_id, financial_twin_id, version_no, as_of_at,
+				   current_cash_balance, generation_reason, source_synced_at, created_at,
+				   unclassified_transaction_count, unmatched_settlement_count,
+				   confidence_level, data_coverage_days, public_id)
+				VALUES (:id, :twinId, :versionNo, :asOf, :balance, 'SCHEDULED_SYNC',
+				        :syncedAt, :asOf, :unclassified, :unmatched, 'HIGH', 92, :publicId)
+				""")
+				.param("publicId", "snp_test-" + TWIN_VERSION_ID)
+				.param("id", TWIN_VERSION_ID)
+				.param("twinId", TWIN_ID)
+				.param("versionNo", VERSION_NO)
+				.param("asOf", AS_OF)
+				.param("balance", 8_700_000L)
+				.param("syncedAt", AS_OF.minusMinutes(5))
+				.param("unclassified", unclassified)
+				.param("unmatched", unmatched)
+				.update();
+	}
+
+	/**
+	 * {@code financial_twin_cash_flow} 는 원본 이벤트를 FK 로 참조한다.
+	 * Twin 은 확정 거래의 스냅샷이므로 원본이 반드시 있어야 한다 — 픽스처도 같이 만든다.
+	 */
+	private void insertSourceEvent(long id, String direction, String category, long amount,
+			String flowStatus, boolean affectsBalance, OffsetDateTime occurredAt) {
+		jdbc.sql("""
+				INSERT INTO financial.cash_flow_event
+				  (cash_flow_event_id, business_id, store_id, event_type, direction, amount,
+				   flow_status, category, source_type, affects_cash_balance, is_excluded,
+				   occurred_at, created_at, updated_at,
+				   classification_source, user_confirmed, review_status, public_id)
+				VALUES (:id, :businessId, :storeId, 'TRANSACTION', :direction, :amount,
+				        :flowStatus, :category, 'BANK_TRANSACTION', :affectsBalance, FALSE,
+				        :occurredAt, :now, :now,
+				        'USER_INPUT', TRUE, 'CONFIRMED', :publicId)
+				""")
+				.param("id", id)
+				.param("businessId", BUSINESS_ID)
+				.param("storeId", STORE_ID)
+				.param("direction", direction)
+				.param("amount", amount)
+				.param("flowStatus", flowStatus)
+				.param("category", category)
+				.param("affectsBalance", affectsBalance)
+				.param("occurredAt", occurredAt)
+				.param("now", AS_OF)
+				.param("publicId", "cfe_test-" + id)
+				.update();
+	}
+
+	private void insertFlow(long id, String direction, String category, long amount,
+			String flowStatus, boolean affectsBalance, OffsetDateTime occurredAt) {
+		insertSourceEvent(id, direction, category, amount, flowStatus, affectsBalance, occurredAt);
+		jdbc.sql("""
+				INSERT INTO financial.financial_twin_cash_flow
+				  (twin_cash_flow_id, twin_version_id, source_cash_flow_event_id,
+				   event_type, direction, amount, flow_status, category,
+				   occurred_at, affects_cash_balance, created_at)
+				VALUES (:id, :versionId, :sourceId, 'TRANSACTION', :direction, :amount,
+				        :flowStatus, :category, :occurredAt, :affectsBalance, :now)
+				""")
+				.param("id", id)
+				.param("versionId", TWIN_VERSION_ID)
+				.param("sourceId", id)
+				.param("direction", direction)
+				.param("amount", amount)
+				.param("flowStatus", flowStatus)
+				.param("category", category)
+				.param("occurredAt", occurredAt)
+				.param("affectsBalance", affectsBalance)
+				.param("now", AS_OF)
+				.update();
+	}
+}

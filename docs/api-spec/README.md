@@ -27,12 +27,21 @@ docs/api-spec/
 ├── TEAM_AGENT_SETUP.md        # 팀원에게 공유할 에이전트 설정 안내
 ├── templates/
 │   └── endpoint.md            # API 상세 명세 작성 템플릿
-└── endpoints/
-    ├── README.md              # 23개 카테고리 목차
-    ├── auth.md
-    ├── biz.md
-    └── ...
+├── endpoints/                 # 사용자용 API (124건)
+│   ├── README.md              # 23개 카테고리 목차
+│   ├── auth.md
+│   ├── biz.md
+│   └── ...
+└── internal/                  # 서비스 간 계약 (Internal REST)
+    ├── README.md              # 네 개 경계와 ID 체계
+    ├── auth.md                # Gateway → Auth (골격)
+    ├── financial.md           # Simulation → Financial
+    ├── notification.md        # Gateway → Notification (골격)
+    └── ai.md                  # 소유 서비스 → AI Service
 ```
+
+`endpoints/`는 클라이언트가 소비하는 계약이고 `internal/`은 서비스끼리만 부른다.
+**인증 방식과 개수 체계가 달라** 나눠 둔다 — 자세한 이유는 [internal/README.md](internal/README.md).
 
 ## 상태 값
 
@@ -55,7 +64,7 @@ v1.5에서 이관·보완한 API는 우선 `REVIEW` 상태다. 필수 항목이 
 4. API를 제거할 때는 행을 삭제하지 말고 `DEPRECATED`로 표시한 뒤 대체 API와 종료 일정을 적는다.
 5. 공통 규칙이 바뀌면 `common.md`와 영향을 받는 모든 카테고리 파일을 함께 확인한다.
 6. 명세와 구현이 충돌하면 한쪽을 조용히 맞추지 말고 Merge Request에 충돌 내용을 기록한다.
-7. 승인된 API를 추가하거나 제거하면 23개 카테고리·등록 122개·구현 검토 111개·DEPRECATED 11개라는 계획 수치와 카테고리 목차를 같은 변경에서 갱신한다.
+7. 승인된 API를 추가하거나 제거하면 23개 카테고리·등록 124개·구현 검토 110개·DEPRECATED 14개라는 계획 수치와 카테고리 목차를 같은 변경에서 갱신한다.
 
 ## v1.5 핵심 결정
 
@@ -70,8 +79,8 @@ v1.5에서 이관·보완한 API는 우선 `REVIEW` 상태다. 필수 항목이 
 - 자연어 카드 구조화 `AI-01~05`와 역산 `SIM-04~05`는 `DEPRECATED`다.
 - Webhook 기반 구형 POS 연결 `POS-01~04`는 `DEPRECATED`이며, 서비스 코드 확인과 사용자 확정을 분리한 `POS-05~08`을 사용한다.
 - 사업용 계좌는 `DS-07 → DS-08 → DS-02` 순서로 소유 확인을 완료한 뒤 연결한다.
-- 비밀번호 재설정 `AUTH-13~14`, AI 질의응답·대화 복원 `AI-10~13`을 추가했다.
-- AI 질문은 `AI_ANSWER` Job으로 처리하고 성공 결과를 `AI_MESSAGE`에 연결한다. `새 대화`는 기존 이력을 삭제하지 않으며 v1.5에는 대화 삭제 API가 없다.
+- 비밀번호 재설정 `AUTH-13~14`를 추가했다. AI 질의응답은 `AI-14`(질의 가능 범위 조회) → `AI-11`(질문 전송, 동기)이며 대화를 서버에 저장하지 않는다. `AI-10`·`AI-12`·`AI-13`은 `DEPRECATED`다.
+- AI 질문은 동기 응답이며 Job 을 만들지 않는다. 대화 내역을 서버에 저장하지 않으므로 대화 목록·복원·삭제 API 가 없고 `새 대화`는 화면 Context 초기화다 (FR-AI-021, BR-044).
 
 ## Merge Request 확인 목록
 

@@ -244,7 +244,7 @@ POST /auth/password-resets
 | `iv_` | 본인인증 | `res_` | 시뮬레이션 결과(FINAL) |
 | `biz_` | 사업장 | `prv_` | 미리보기 결과(PREVIEW) |
 | `ds_` | 데이터 소스 | `opt_` / `pln_` | 탐색 / Rescue Plan |
-| `job_` | 비동기 Job | `conv_` | AI 질의 대화 |
+| `job_` | 비동기 Job | | |
 | `cfe_` | 현금흐름 이벤트 | `bsl_` | 기준 미래 |
 | `rp_` / `rc_` | 반복 패턴 / 반복 후보 | `alt_` | 알림 |
 | `sch_` | 예정 수입·지출 | `bt_` | 백테스트 |
@@ -424,8 +424,6 @@ Request 와 Response 표 모두 **필수 열 하나만** 씁니다. 의미가 �
 | 422 | `QUESTION_OUT_OF_SCOPE` | 조회·설명 범위를 벗어난 상태 변경·금융 실행 질문 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
-| 409 | `AI_ANSWER_ALREADY_RUNNING` | 같은 AI 대화의 이전 답변 Job이 진행 중 |
-| 410 | `AI_CONVERSATION_EXPIRED` | AI 대화의 설정된 보존 기간이 만료됨 |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` | 연결에 사용한 계좌 소유 확인 ID를 다시 사용 |
 | 409 | `DATA_SOURCE_NOT_RECONNECTABLE` | 같은 사업장·매장 범위의 재연결 대상이 실패·연결 해제 상태가 아니거나 기존 소스의 유형·adapterMode·provider·외부 자원과 새 자격 증명이 일치하지 않음 |
@@ -459,7 +457,6 @@ GET  .../simulation-results/{id}  → 200 결과
 | 새로고침 복원 | `GET .../jobs?status=QUEUED,RUNNING` 으로 진행 중 Job 복원 |
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true` 로 재실행 안내 |
 | 실패 재시도 | `retryable: true` 인 Job 만 `/retry` 호출 가능. **중복 거래를 만들지 않음** |
-| AI 답변 연결 | `AI_ANSWER` 성공 결과는 `resultRef: { type: "AI_MESSAGE", id: assistantMessageId }`. 재시도해도 질문·ASSISTANT placeholder를 중복 생성하지 않음 |
 
 ### 영속 접수와 상태 조회
 
@@ -484,8 +481,8 @@ CARD-06·08의 PREVIEW와 CARD-09의 저장 전 영향 요약은 동기입니다
 | 현금흐름 상태 | `OBSERVED`(실제) \| `EXPECTED`(정산 예정) \| `PLANNED`(사용자 예정) \| `SCENARIO`(가정) |
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
-| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_ANSWER` \| `AI_CFO` |
-| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_MESSAGE` \| `AI_CFO` |
+| Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` |
+| Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_CFO` |
 | AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
 | AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
 | AI Capability 비가용 사유 | `EXTERNAL_SOURCE_CONSENT_REQUIRED` \| `CAPABILITY_NOT_INTEGRATED` \| `NO_DATA_AVAILABLE` \| `DATA_SOURCE_DISCONNECTED` \| `DATA_STALE` \| `EXTERNAL_PROVIDER_UNAVAILABLE` |
