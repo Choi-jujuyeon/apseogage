@@ -1,21 +1,22 @@
 import { formatWon, formatWonDelta } from '@/shared/lib/money'
 import { monthLabel } from '../dashboard/model'
 import { comparisonMonths } from './model'
-import { demoComparison } from './sample'
+import type { ComparisonSnapshot } from './model'
 import '../dashboard/dashboard.css'
 import './comparison.css'
 
 interface PrototypeComparisonTableProps {
+  data: ComparisonSnapshot
   selectedMonthIndex: number
   onSelectMonth: (index: number) => void
 }
 
 /** FE-009의 펼친 월별 비교 표만 v7 SimReport 안에서 사용한다. */
 export function PrototypeComparisonTable({
+  data,
   selectedMonthIndex,
   onSelectMonth,
 }: PrototypeComparisonTableProps) {
-  const data = demoComparison
   const months = comparisonMonths(data)
   const lowMonth = data.plan.summary.minimumBalanceAt.slice(0, 7)
 

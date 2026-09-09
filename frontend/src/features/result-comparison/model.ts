@@ -41,6 +41,7 @@ export interface ComparisonSnapshot {
   /** Optional report projection; never substitute a demo when server evidence is missing. */
   report?: {
     currentBalance: number
+    currentBalanceObservedAt?: string
     policyLabel: string
     cardCount: number
     verdict: {
@@ -96,6 +97,8 @@ export function validateComparison(data: ComparisonSnapshot, request: Comparison
     if (
       !Number.isInteger(report.cardCount) ||
       report.cardCount < 0 ||
+      (report.currentBalanceObservedAt !== undefined &&
+        !Number.isFinite(Date.parse(report.currentBalanceObservedAt))) ||
       !['positive', 'warning', 'negative'].includes(report.verdict.tone) ||
       report.goalChecks.some((check) => typeof check.passed !== 'boolean') ||
       report.schedule.some((item) => !data.plan.monthly.some((month) => month.month === item.month))

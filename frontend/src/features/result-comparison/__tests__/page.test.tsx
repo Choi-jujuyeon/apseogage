@@ -61,8 +61,8 @@ describe('FE-009 결과 비교 화면', () => {
     delete data.report
     renderPage(async () => data)
     await screen.findByRole('heading', { name: '어느 카드 때문에 이렇게 됐나' })
-    expect(screen.getByText('카드별 기여도는 아직 제공되지 않았어요.')).toBeInTheDocument()
-    expect(screen.getByText('운영 유형 평가를 아직 받지 못했어요.')).toBeInTheDocument()
+    expect(screen.getByText(/카드별 기여도는 아직 제공되지 않았어요/)).toBeInTheDocument()
+    expect(screen.getByText(/운영 유형 평가를 아직 받지 못했어요/)).toBeInTheDocument()
     expect(screen.getByText('일정 정보가 아직 제공되지 않았어요.')).toBeInTheDocument()
     expect(screen.queryByText('계산 범위에서 자금 부족 없음')).not.toBeInTheDocument()
   })

@@ -29,21 +29,30 @@ export function Chapter({
 }
 
 const pending = '배치 편집·최종 저장은 아직 연결 전이에요.'
-export function EditButton() {
+export function EditButton({ onEdit }: { onEdit?: () => void }) {
   return (
     <button
       type="button"
       className="rc-action"
-      disabled
-      title={pending}
-      aria-describedby="report-action-note"
+      disabled={!onEdit}
+      onClick={onEdit}
+      title={onEdit ? undefined : pending}
+      aria-describedby={onEdit ? undefined : 'report-action-note'}
     >
       ‹ &nbsp; 배치 다시 하기
     </button>
   )
 }
 
-export function ReportIntro({ data }: { data: ComparisonSnapshot }) {
+export function ReportIntro({
+  data,
+  onEdit,
+  hideTopEdit,
+}: {
+  data: ComparisonSnapshot
+  onEdit?: () => void
+  hideTopEdit?: boolean
+}) {
   const r = data.report
   return (
     <header className="rc-intro">
@@ -56,12 +65,17 @@ export function ReportIntro({ data }: { data: ComparisonSnapshot }) {
           <span>{data.plan.label}</span>
         </span>
         {data.isSample && <span className="rc-sample">샘플 데이터</span>}
-        <EditButton />
+        {!hideTopEdit && <EditButton onEdit={onEdit} />}
       </div>
-      <h1>{r?.verdict.headline ?? '계산 결과와 근거를 확인해 주세요.'}</h1>
+      <h1>{r?.verdict.headline ?? '판정 정보 미제공'}</h1>
       <p>
         {r?.verdict.description ?? '판정·원인 데이터가 제공되면 같은 위치에서 확인할 수 있어요.'}
       </p>
+      {data.isSample && (
+        <p className="rc-sample-note">
+          화면 확인용 샘플이며, 방금 편집한 배치의 계산 결과가 아닙니다.
+        </p>
+      )}
     </header>
   )
 }
@@ -71,9 +85,11 @@ export function CashScenes({ data }: { data: ComparisonSnapshot }) {
     s = data.plan.summary
   const scenes = [
     {
-      label: '오늘 잔액 · 실제 기록',
+      label: '관측 잔액 · 실제 기록',
       value: r ? formatManWon(r.currentBalance) : '자료 없음',
-      note: '지금 통장에 있는 돈',
+      note: r?.currentBalanceObservedAt
+        ? `관측 시각 ${r.currentBalanceObservedAt}`
+        : '관측 시각 미제공 · 현재 잔액과 다를 수 있어요',
       tone: '',
     },
     {
@@ -120,10 +136,8 @@ export function CashScenes({ data }: { data: ComparisonSnapshot }) {
         <section aria-label="운영 유형 적합도" className="rc-fit">
           <div className="rc-fit-title">
             <h3>{r?.policyLabel ?? '운영 유형'}에 맞았나요</h3>
-            {r && (
-              <span
-                className={r.goalChecks.every((c) => c.passed) ? 'df-positive' : 'rc-plan-money'}
-              >
+            {!!r?.goalChecks.length && (
+              <span className={r.goalChecks.every((c) => c.passed) ? 'df-positive' : 'df-negative'}>
                 {r.goalChecks.filter((c) => c.passed).length}/{r.goalChecks.length}
               </span>
             )}
@@ -137,19 +151,30 @@ export function CashScenes({ data }: { data: ComparisonSnapshot }) {
                 >
                   {c.passed ? '✓' : '·'}
                 </span>
-                <p>{c.label}</p>
+                <p>
+                  {c.passed ? '충족' : '미충족'} · {c.label}
+                </p>
               </div>
             ))
           ) : (
-            <p>운영 유형 평가를 아직 받지 못했어요.</p>
+            <p>적합도 평가 미제공 · 운영 유형 평가를 아직 받지 못했어요.</p>
           )}
         </section>
       </div>
+      {s.riskResolution === 'MONTHLY' && (
+        <p className="rc-pending">월말 자료 기준이므로 월중 자금 부족을 배제할 수 없어요.</p>
+      )}
     </section>
   )
 }
 
-export function ReportCauses({ data }: { data: ComparisonSnapshot }) {
+export function ReportCauses({
+  data,
+  pendingAnalysis = false,
+}: {
+  data: ComparisonSnapshot
+  pendingAnalysis?: boolean
+}) {
   const r = data.report,
     items = r?.contributions
   // Relative bar widths are drawing geometry, not contribution calculation.
@@ -162,18 +187,25 @@ export function ReportCauses({ data }: { data: ComparisonSnapshot }) {
           <span className="rc-eyebrow">
             가장 적게 남는 시점 · {data.plan.summary.minimumBalanceAt}
           </span>
-          <h3>{r?.cause.title ?? '원인 분석을 아직 받지 못했어요.'}</h3>
+          <h3>
+            {pendingAnalysis
+              ? '원인 분석 연동 전'
+              : (r?.cause.title ?? '원인 분석을 아직 받지 못했어요.')}
+          </h3>
           <p>
-            {r?.cause.description ??
+            {(pendingAnalysis ? undefined : r?.cause.description) ??
               '금액만으로 원인을 추측하지 않고, 계산 결과의 근거를 기다려요.'}
           </p>
           <dl>
-            {r?.cause.rows.map((row) => (
-              <div key={row.label}>
-                <dt>{row.label}</dt>
-                <dd className={row.amount < 0 ? 'df-negative' : ''}>{formatManWon(row.amount)}</dd>
-              </div>
-            ))}
+            {!pendingAnalysis &&
+              r?.cause.rows.map((row) => (
+                <div key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd className={row.amount < 0 ? 'df-negative' : ''}>
+                    {formatManWon(row.amount)}
+                  </dd>
+                </div>
+              ))}
           </dl>
         </section>
         <section className="rc-improvement-panel" aria-label="개선 방법">
@@ -181,8 +213,7 @@ export function ReportCauses({ data }: { data: ComparisonSnapshot }) {
           <h3>이렇게 바꿔보면</h3>
           <p>실행 월이나 조건을 바꿔 다시 계산한 결과를 이곳에서 비교해요.</p>
           <p className="rc-pending">
-            개선안 재계산은 아직 연결 전이에요. 검증된 후보가 없으므로 더 안전한 배치를 단정하지
-            않아요.
+            Engine 개선안 연동 전이에요. 검증된 후보가 없으므로 더 안전한 배치를 단정하지 않아요.
           </p>
           <button
             className="rc-action"
@@ -205,8 +236,18 @@ export function ReportCauses({ data }: { data: ComparisonSnapshot }) {
           </div>
           <div>
             <span>1년 동안 쌓인 영향</span>
-            <strong className={(r?.contributionTotal ?? 0) < 0 ? 'df-negative' : 'df-positive'}>
-              {r?.contributionTotal != null ? formatWonDelta(r.contributionTotal) : '자료 없음'}
+            <strong
+              className={
+                r?.contributionTotal == null || r.contributionTotal === 0
+                  ? ''
+                  : r.contributionTotal < 0
+                    ? 'df-negative'
+                    : 'df-positive'
+              }
+            >
+              {r?.contributionTotal != null
+                ? formatManWon(r.contributionTotal, true)
+                : '합계 미제공'}
             </strong>
           </div>
         </div>
@@ -227,21 +268,36 @@ export function ReportCauses({ data }: { data: ComparisonSnapshot }) {
                   {c.amount > 0 && <i style={{ width: `${(c.amount / scale) * 100}%` }} />}
                 </span>
               </div>
-              <strong className={c.amount < 0 ? 'df-negative' : 'df-positive'}>
-                {formatWonDelta(c.amount)}
+              <strong
+                className={c.amount === 0 ? '' : c.amount < 0 ? 'df-negative' : 'df-positive'}
+                title={formatWonDelta(c.amount)}
+              >
+                {formatManWon(c.amount, true)}
               </strong>
               <small>{c.note}</small>
             </div>
           ))
         ) : (
-          <p className="rc-pending">카드별 기여도는 아직 제공되지 않았어요.</p>
+          <p className="rc-pending">
+            {items
+              ? '이 결과에는 카드별 영향 항목이 없어요.'
+              : '기여도 미제공 · 카드별 기여도는 아직 제공되지 않았어요.'}
+          </p>
         )}
       </section>
     </section>
   )
 }
 
-export function ReportActions({ data }: { data: ComparisonSnapshot }) {
+export function ReportActions({
+  data,
+  onEdit,
+  pendingAnalysis = false,
+}: {
+  data: ComparisonSnapshot
+  onEdit?: () => void
+  pendingAnalysis?: boolean
+}) {
   return (
     <footer className="rc-report-footer">
       <div>
@@ -251,11 +307,13 @@ export function ReportActions({ data }: { data: ComparisonSnapshot }) {
           {data.report?.policyLabel ?? '운영 유형 확인 중'} · 같은 Twin·Engine 기준의 결과예요.
         </p>
         <p id="report-action-note">
-          {pending} {data.isSample && '현재 화면은 샘플 결과이며 실제 저장되지 않아요.'}
+          저장은 FE-015 연동 전이에요.{' '}
+          {data.isSample && '현재 화면은 샘플 결과이며 실제 저장되지 않아요.'}
         </p>
+        {pendingAnalysis && <p>상세 출처·계산 근거 연결은 별도 작업으로 진행해요.</p>}
       </div>
       <div className="rc-footer-actions">
-        <EditButton />
+        <EditButton onEdit={onEdit} />
         <button
           className="rc-action rc-primary"
           type="button"
