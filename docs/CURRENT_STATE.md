@@ -24,6 +24,14 @@ HTML의 브라우저 제목(v54)과 본문 제목(v53)은 다르므로 숫자만
 
 작업 시작 시 `git status --short --branch`와 원격 Develop을 다시 확인하고, 사용자 변경이 있는 작업 트리를 강제 pull/전환하지 않는다.
 
+### BE-001 공통 오류·요청 추적 검증 범위
+
+2026-09-09 [S15P21A308-231](https://ssafy.atlassian.net/browse/S15P21A308-231) 작업은
+Gateway·Auth·Financial·Simulation·Notification의 HTTP 오류 응답/요청 추적 회귀 테스트 보강이다.
+[Spec과 검증 기록](specs/2026-09-09-common-error-tracing-tests.md)을 확인한다.
+MockMvc·Filter 검증은 실제 인증/권한·서비스 간 네트워크·비동기 Job 추적이나 BE-001 전체 완료를 뜻하지 않는다.
+API REVIEW 상태, Jira 개발 상태와 고정 아키텍처는 변경하지 않는다.
+
 ### FE-008 화면 구현 범위
 
 박재명 담당 [S15P21A308-271](https://ssafy.atlassian.net/browse/S15P21A308-271)의 샘플 기반 대시보드를 `frontend/src/features/dashboard`에 구현했다. [Spec](specs/2026-09-08-dashboard-fe008.md)에 검증과 남은 연동을 기록한다. 실제 인증·사업장 맥락·DASH-01은 연결 전이며, API `REVIEW`나 Jira 개발 상태를 이 화면 작업만으로 완료 처리하지 않는다. 커밋·푸시는 별도 요청 전까지 하지 않는다.
