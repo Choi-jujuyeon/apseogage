@@ -51,7 +51,7 @@ workflow:
 # ⚠ contract 는 backend 의 artifact(build/openapi.json)를 받는다.
 #   backend 가 skip 되면 artifact 가 없어 contract 가 실패한다.
 #   그래서 **contract 의 조건은 backend 의 부분집합이어야 한다.**
-#   frontend/src/api/** 를 backend 목록에도 넣은 것이 그 때문이다 —
+#   frontend/src/shared/api/** 를 backend 목록에도 넣은 것이 그 때문이다 —
 #   생성 파일(schema.d.ts)을 손으로 고친 경우에도 backend 가 같이 돌아야 검증이 성립한다.
 # ────────────────────────────────────────────────────────────
 .backend-changes: &backend-changes
@@ -61,7 +61,7 @@ workflow:
   - "gradle.properties"
   - "gradle/**/*"
   - "gradlew"
-  - "frontend/src/api/**/*"
+  - "frontend/src/shared/api/**/*"
   - ".gitlab-ci.yml"
 
 .frontend-changes: &frontend-changes
@@ -224,7 +224,7 @@ compose:
 # ────────────────────────────────────────────────────────────
 # API 계약 드리프트
 #
-# Backend 가 API 를 바꿨는데 프론트 타입(frontend/src/api/schema.d.ts)을 갱신하지 않으면
+# Backend 가 API 를 바꿨는데 프론트 타입(frontend/src/shared/api/schema.d.ts)을 갱신하지 않으면
 # 여기서 깨진다. 컴파일도 테스트도 이 불일치를 잡지 못한다 —
 # schema.d.ts 는 손으로 관리되는 파일이 아니라 생성물이기 때문이다.
 #
@@ -238,7 +238,7 @@ compose:
 # 깨졌을 때 개발자가 할 일:
 #   ./gradlew :gateway-api:test --tests '*OpenApiSpecTest*'
 #   cd frontend && npm run api:types:file
-#   git add frontend/src/api/schema.d.ts && commit
+#   git add frontend/src/shared/api/schema.d.ts && commit
 # ────────────────────────────────────────────────────────────
 contract:
   stage: contract
@@ -252,6 +252,10 @@ contract:
       artifacts: true
   variables:
     npm_config_cache: "$CI_PROJECT_DIR/.npm"
+    # frontend/package.json 의 api:types / api:types:file 출력 경로와 같아야 한다.
+    # 2026-09-09: frontend/src/api → frontend/src/shared/api 로 옮겨졌는데 이 파일이
+    # 갱신되지 않아, 없는 경로를 diff 하며 **항상 통과하는** 상태였다 (아래 존재 검사 참고).
+    SCHEMA_PATH: "frontend/src/shared/api/schema.d.ts"
   cache:
     key: "npm-$CI_COMMIT_REF_SLUG"
     paths:
@@ -266,20 +270,34 @@ contract:
     - npm ci --prefer-offline --no-audit --fund=false
     - npm run api:types:file
     - cd ..
+    # 생성 파일이 있어야 diff 가 의미를 갖는다.
+    #
+    # `git diff --exit-code -- <없는 경로>` 는 **항상 0** 이다. 그래서 경로가 어긋나면
+    # 이 잡은 실패하지 않고 아무것도 검사하지 않은 채 통과한다 — 계약 드리프트를
+    # 잡으려고 만든 잡이 통과 도장만 찍어주는 상태가 된다. 실제로 2026-09-09 까지
+    # 그랬다. 경로가 또 바뀌면 조용히 통과하는 대신 여기서 멈춘다.
+    - |
+      if [ ! -f "$SCHEMA_PATH" ]; then
+        echo "생성 경로에 파일이 없다: $SCHEMA_PATH"
+        echo ""
+        echo "frontend/package.json 의 api:types:file 출력 경로가 바뀐 것으로 보인다."
+        echo ".gitlab-ci.yml 의 SCHEMA_PATH 와 .backend-changes 목록을 같이 맞춘다."
+        exit 1
+      fi
     # --exit-code: 차이가 있으면 1 을 반환한다. 차이 내용도 로그에 남는다.
     - |
-      if ! git diff --exit-code -- frontend/src/api/schema.d.ts; then
+      if ! git diff --exit-code -- "$SCHEMA_PATH"; then
         echo ""
         echo "API 계약과 프론트 타입이 어긋났다."
         echo "고치는 방법:"
         echo "  ./gradlew :gateway-api:test --tests '*OpenApiSpecTest*'"
         echo "  cd frontend && npm run api:types:file"
-        echo "  git add frontend/src/api/schema.d.ts"
+        echo "  git add $SCHEMA_PATH"
         exit 1
       fi
   artifacts:
     when: on_failure
     expire_in: 1 week
     paths:
-      - frontend/src/api/schema.d.ts
+      - frontend/src/shared/api/schema.d.ts
       - backend/gateway-api/build/openapi.json
