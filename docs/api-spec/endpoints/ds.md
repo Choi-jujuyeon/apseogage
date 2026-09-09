@@ -70,6 +70,7 @@ GET /api/v1/businesses/{businessId}/data-sources
 | type | 소스 유형. `BANK_ACCOUNT` \| `POS` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
 | status | 연결 상태. `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` | String(ENUM) | O | `CONNECTED` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` \| `FILE` | String(ENUM) | O | `REAL` |
+| seedVersion | 합성 Seed 버전. `adapterMode=MOCK`일 때 필수이며 REAL·FILE이면 null 또는 생략 | String | △ | `1.0.0` |
 | displayName | 화면 표시명 | String | O | `신한은행 사업용 계좌` |
 | accountNumberMasked | 마스킹 계좌번호. 원문은 미제공 | String | X | `110-***-****89` |
 | currentBalance | 현재 잔액(원). 계좌만 | number | X | 10430000 |
@@ -274,6 +275,7 @@ POST /api/v1/businesses/{businessId}/data-sources
 | type | 소스 유형 | String(ENUM) | O | `BANK_ACCOUNT` |
 | status | 연결 상태. 소유 확인이 끝난 신규 소스는 `CONNECTED` | String(ENUM) | O | `CONNECTED` |
 | adapterMode | 연동 방식 | String(ENUM) | O | `REAL` |
+| seedVersion | 연결된 합성 Seed 버전. `adapterMode=MOCK`일 때 필수이며 REAL이면 null 또는 생략 | String | △ | `1.0.0` |
 | displayName | 화면 표시명 | String | O | `신한은행 사업용 계좌` |
 | accountNumberMasked | 마스킹 계좌번호 | String | X | `110-***-****89` |
 | nextAction | 다음 단계. 항상 `START_INITIAL_SYNC` | String(ENUM) | O | `START_INITIAL_SYNC` |
@@ -422,7 +424,7 @@ GET /api/v1/businesses/{businessId}/data-sources/{dataSourceId}
 
 #### Body
 
-DS-01의 `sources[]` 단건 구조에 아래 필드가 추가됩니다.
+DS-01의 `sources[]` 단건 구조(`seedVersion` 포함)에 아래 필드가 추가됩니다.
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
@@ -580,6 +582,7 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 | type | 소스 유형. `BANK_ACCOUNT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
 | status | 연결 상태. 재인증 성공 시 `CONNECTED` | String(ENUM) | O | `CONNECTED` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
+| seedVersion | 재연결된 합성 Seed 버전. `adapterMode=MOCK`일 때 필수이며 기존 DataSource의 값과 같아야 함 | String | △ | `1.0.0` |
 | displayName | 화면 표시명 | String | O | `신한은행 사업용 계좌` |
 | accountNumberMasked | 마스킹 계좌번호. 계좌 소스만 | String | X | `110-***-****89` |
 | nextAction | 다음 단계. 항상 `START_INCREMENTAL_SYNC` | String(ENUM) | O | `START_INCREMENTAL_SYNC` |
@@ -667,6 +670,7 @@ POST /data-sources/{dataSourceId}/reconnect
 - [ ]  새 계좌 확인 기록이 기존 소스와 다른 계좌·provider를 가리킴 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, ID와 과거 이력 유지
 - [ ]  새 대출 인가 결과가 기존 소스와 다른 외부 대출·provider를 가리킴 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, ID와 과거 이력 유지
 - [ ]  `adapterMode` 변경 시도 → `409 DATA_SOURCE_NOT_RECONNECTABLE`, 연결 해제 후 신규 연결 안내
+- [ ]  `adapterMode=MOCK` 응답은 `seedVersion`을 포함하고 재연결 전후 값이 바뀌지 않음
 - [ ]  연동 기관에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요. → `502` `EXTERNAL_PROVIDER_UNAVAILABLE`
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  응답에 내부 PK(BIGINT)가 없는가

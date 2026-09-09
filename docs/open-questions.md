@@ -416,8 +416,8 @@ CHECK (request_hash IS NULL OR idempotency_key IS NOT NULL)
 3번이 가장 중요하다. 해시 범위가 좁으면 다른 요청을 같다고 판정하고, 넓으면 같은 요청을 다르다고 판정한다.
 
 > **2·3번은 2026-09-09 승인된 [Simulation Job 상세 계약](api-spec/simulation-job-contract.md)이 답을 갖고 있다.**
-> `operationScope`는 서버가 `jobType`에서 결정한다(`SIMULATION` / `OPTIMIZATION` / `REEVALUATION`). 클라이언트 지정값은 신뢰하지 않는다.
-> `requestHash`는 자원 ID·시나리오 버전·Twin 버전·작업 종류·계산 입력을 정규화해 서버가 계산하며 추적 ID와 인증 토큰은 제외한다.
+> `operationScope`는 서버가 `jobType`에서 결정한다(`SIMULATION` / `OPTIMIZATION` / `REEVALUATION` / `BACKTEST`). 클라이언트 지정값은 신뢰하지 않는다.
+> `requestHash`는 자원 ID·조건부 시나리오 버전·Twin 버전·작업 종류·계산 입력을 정규화해 서버가 계산하며, BACKTEST는 데이터 유형·Seed 버전·평가 기준 월·고정 9→3 계약을 포함한다. 추적 ID와 인증 토큰은 제외한다.
 > 1번(`public_job_id` UUID ↔ `public_id` ULID)은 아직 결정되지 않았으므로 이 항목은 `OPEN`으로 둔다.
 
 ### 영향 범위

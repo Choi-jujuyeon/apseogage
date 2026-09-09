@@ -1,6 +1,6 @@
 # Simulation Job 상세 계약
 
-2026-09-09 사용자 승인. FR-JOB-003~008의 Simulation 계열에 적용한다.
+2026-09-09 사용자 승인. FR-JOB-003~008의 Simulation·Optimization·재평가·Backtest에 적용한다.
 기능 구현 완료나 계산 DTO의 READY 전환을 의미하지 않는다.
 
 ## 내부 접수
@@ -12,15 +12,16 @@
 | Header | Authorization | 기존 서비스 인증이 있으면 통일. 없으면 짧은 수명의 서비스 JWT로 Gateway 신원 검증. 서명·issuer·audience·만료 검증 및 내부망 접근 제한 |
 | Header | Idempotency-Key | 필수. 동일 요청 복구 시 유지 |
 | Header | X-Request-Id | Gateway가 전달하는 추적 ID |
-| Body | businessId, storeId, scenarioId | 필수 자원 식별자 |
-| Body | jobType | SIMULATION, OPTIMIZATION, REEVALUATION |
-| Body | scenarioVersion | 실행 대상의 고정 버전. 필수 |
+| Body | businessId, storeId | 모든 작업의 필수 자원 식별자 |
+| Body | scenarioId | SIMULATION·OPTIMIZATION·REEVALUATION에서 필수. BACKTEST에서는 없음 |
+| Body | jobType | SIMULATION, OPTIMIZATION, REEVALUATION, BACKTEST |
+| Body | scenarioVersion | SIMULATION·OPTIMIZATION·REEVALUATION의 고정 버전. BACKTEST에서는 없음 |
 | Body | twinVersion | 기준 Twin 버전. 필수. 실행 중 Twin이 갱신돼도 이 버전으로 완료한다 (BR-020, FR-JOB-007) |
-| Body | input | 작업 종류별 계산 입력. 각 계산 API 계약을 따르며 임의 필드를 허용하지 않음 |
-| Response | jobId, type, status, scenarioVersion, twinVersion, acceptedAt, reused | 최초 202/reused=false, 재사용 200/reused=true. Gateway는 이 값으로 SIM-01 응답 Body를 구성한다 |
+| Body | input | 작업 종류별 계산 입력. BACKTEST는 `datasetType`, 조건부 `seedVersion`, `evaluationBaseMonth`를 포함하고 BT-01을 따른다. 임의 필드를 허용하지 않음 |
+| Response | jobId, type, status, scenarioVersion, twinVersion, acceptedAt, reused | 최초 202/reused=false, 재사용 200/reused=true. `scenarioVersion`은 해당 작업에만 포함하며 Gateway는 외부 API 응답 Body를 구성한다 |
 
 `scenarioVersion`·`twinVersion`은 Gateway가 만들어낼 수 없다 — 시나리오는 `simulation`, Twin은 `financial` 소유다.
-따라서 두 값은 SIM-01 요청 Body로 들어오며 Gateway는 검증 후 그대로 중계한다.
+SIM-01은 두 값을, BT-01은 `twinVersion`을 요청 Body로 받고 Gateway는 검증 후 그대로 중계한다.
 서버가 "최신 확정"을 해석하지 않는다: 접수 경로에 Financial 조회를 넣으면 접수 가용성이 Financial에 묶인다.
 
 `scenario_version_id` FK 해석(공개 시나리오 ID + 버전 번호 → 내부 PK)은 Scenario 도메인 구현 시 연결한다.
@@ -28,8 +29,8 @@
 
 서비스 JWT는 사용자 JWT와 구별한다. 키 발급·배포 설정은 구현 시 기존 인증 인프라와 연결하고 비밀을 문서에 기록하지 않는다.
 Simulation이 operationScope를 jobType에서 결정한다. 클라이언트 지정 scope와 requestHash는 신뢰하지 않는다.
-scope는 SIMULATION / OPTIMIZATION / REEVALUATION이다. 영속 요청 매핑은 `(businessId, operationScope, idempotencyKey)`를 UNIQUE로 갖고 requestHash와 canonicalJobId를 저장한다.
-해시는 자원 ID·시나리오 버전·Twin 버전·작업 종류·계산 입력을 포함한 의미 있는 요청을 정규화하여 서버에서 계산한다. 추적 ID와 인증 토큰은 제외한다.
+scope는 SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST다. 영속 요청 매핑은 `(businessId, operationScope, idempotencyKey)`를 UNIQUE로 갖고 requestHash와 canonicalJobId를 저장한다.
+해시는 자원 ID·조건부 시나리오 버전·Twin 버전·작업 종류·계산 입력을 포함한 의미 있는 요청을 정규화하여 서버에서 계산한다. BACKTEST는 `datasetType`·`seedVersion`·`evaluationBaseMonth`·고정 9→3 계약도 포함한다. 추적 ID와 인증 토큰은 제외한다.
 Job과 요청 해시, Outbox는 한 트랜잭션으로 저장하고 commit 확인 뒤에만 성공을 반환한다.
 
 ### 키가 다른 실행 중 중복 요청
@@ -51,9 +52,9 @@ Client는 기존 멱등 키와 동일 본문으로 재요청한다. 입력 오�
 
 ## JOB-01 진행 정보
 
-Simulation 계열 progress는 stage, unit, processedCount, totalCount, updatedAt을 제공한다. 여기의 stage는 **새 필드가 아니라 JOB-01·JOB-02 응답의 기존 `phase` 필드**다 — 같은 개념의 필드를 두 개 만들지 않는다 (`docs/open-questions.md` OQ-018).
+Simulation 서비스 장기 Job progress는 stage, unit, processedCount, totalCount, updatedAt을 제공한다. 여기의 stage는 **새 필드가 아니라 JOB-01·JOB-02 응답의 기존 `phase` 필드**다 — 같은 개념의 필드를 두 개 만들지 않는다 (`docs/open-questions.md` OQ-018).
 stage는 PREPARING → CALCULATING → SAVING이며 QUEUED 상태에서는 null이다.
-PREPARING의 unit과 건수는 null이다. CALCULATING은 Simulation·재평가에 PERIOD, Optimization에 CANDIDATE를 사용하고, SAVING은 RESULT 0/1을 사용한다.
+PREPARING의 unit과 건수는 null이다. CALCULATING은 Simulation·재평가·Backtest에 PERIOD, Optimization에 CANDIDATE를 사용하고, SAVING은 RESULT 0/1을 사용한다. Backtest의 CALCULATING은 검증 월 3개를 기준으로 `processedCount=0~3`, `totalCount=3`이다.
 processedCount는 해당 단계의 실제 처리 건수이며 totalCount는 알 수 없으면 null이다. `progress` 백분율은 같은 단위의 totalCount가 있을 때만 계산하며 그 외에는 null이다. 단계가 바뀌면 건수 기준도 바뀐다.
 진행 정보는 최대 1초 또는 설정한 처리 묶음마다 갱신한다. 실패 정보는 error.code, error.message와 retryable로 표현하며 내부 예외·개인정보를 노출하지 않는다.
 성공 결과의 위치는 기존 resultRef 계약을 유지한다.
@@ -81,7 +82,7 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 ### 범위와 우선순위
 
-- 실행 대상은 SIMULATION, OPTIMIZATION, REEVALUATION이다. REEVALUATION triggerType은 TWIN_UPDATED, USER_OPENED, USER_REQUESTED다. PREVIEW는 제외한다.
+- INF-004의 기존 실행 대상은 SIMULATION, OPTIMIZATION, REEVALUATION이다. REEVALUATION triggerType은 TWIN_UPDATED, USER_OPENED, USER_REQUESTED다. PREVIEW는 제외한다. BACKTEST 확장은 QA-009가 담당하며 INF-004 완료 범위에 소급 포함하지 않는다.
 - Kafka Consumer는 메시지를 검증·멱등 수신하고 영속 Job을 Worker Coordinator에 전달한다. 장기 Engine 호출을 Kafka poll thread에서 수행하지 않는다.
 - A/B는 DB 조건부 갱신으로 Job을 선점하고 사업장당 CALCULATING Job 하나만 허용한다. 서로 다른 사업장은 병렬 실행할 수 있다.
 - 순서는 사용자 Simulation·Optimization, SAVED 사용자 재평가, ACTIVE 자동 재평가 순이며 같은 우선순위는 createdAt 순이다.
@@ -89,11 +90,11 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 ### 입력 Snapshot
 
-접수 시 businessId, storeId, scenarioId, scenarioVersion, twinVersion, baseDate/baseMonth, 카드·실행 월·직접 입력 금액·효과 가정, Hard Constraint, SearchPolicy, 운영 목표·월별 보유 목표, simulationEngineVersion, forecastRuleVersion, inputSchemaVersion과 requestHash를 불변 Snapshot으로 저장한다. Worker는 `GET /internal/twins/{businessId}/versions/{twinVersion}`로 정확한 Twin을 한 번 읽으며 다른 스키마를 직접 조회하지 않는다. 복구·사용자 재시도도 같은 Snapshot을 사용한다.
+접수 시 공통으로 businessId, storeId, twinVersion, jobType, simulationEngineVersion, forecastRuleVersion, inputSchemaVersion과 requestHash를 불변 Snapshot으로 저장한다. Simulation·Optimization·재평가는 scenarioId, scenarioVersion, baseDate/baseMonth, 카드·실행 월·직접 입력 금액·효과 가정, Hard Constraint, SearchPolicy, 운영 목표·월별 보유 목표를 추가 저장한다. Backtest는 datasetType, seedVersion, evaluationBaseMonth, 고정 trainMonths=9/testMonths=3, Feature·모델·Benchmark·가정 버전을 추가 저장한다. Worker는 `GET /internal/twins/{businessId}/versions/{twinVersion}`로 정확한 Twin을 한 번 읽으며 다른 스키마를 직접 조회하지 않는다. 복구·사용자 재시도도 같은 Snapshot을 사용한다.
 
 ### Lease·Timeout·취소
 
-- 기본값은 heartbeat 10초, lease 30초, 전체 실행 시도 최대 3회다. Simulation·재평가 timeout은 60초, Optimization은 30초다. 모두 환경설정으로 분리한다.
+- 기본값은 heartbeat 10초, lease 30초, 전체 실행 시도 최대 3회다. Simulation·재평가 timeout은 60초, Optimization은 30초다. Backtest timeout은 별도 환경설정으로 분리하고 9→3 기준 실측 전 다른 작업의 값을 재사용하지 않는다.
 - workerId, executionAttempt, leaseExpiresAt을 저장하고 DB 시간을 기준으로 갱신한다. 결과·진행률·heartbeat는 현재 executionAttempt와 일치할 때만 저장한다.
 - Twin 조회·입력 검증 전후, Simulation 기간 사이, Optimization 후보 또는 후보 묶음 사이, 결과 저장 직전에 취소를 확인한다. 실행 중에는 최대 1초 간격으로 확인하며 부분 결과를 공개하지 않는다.
 - Result 저장과 SUCCEEDED 전이는 같은 트랜잭션이다. 취소·완료·더 최신 결과 적용은 조건부 갱신으로 중재한다.
@@ -112,7 +113,7 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 | UNSUPPORTED_ENGINE_VERSION | false | Engine 버전 미지원 |
 | ENGINE_EXECUTION_FAILED | false | 재시도로 해결되지 않는 계산 오류 |
 
-유효 Optimization 후보가 없으면 FAILED가 아니라 SUCCEEDED로 끝내고 OPT-02가 `feasible: false`와 충돌 조건·평가 후보 수를 반환한다 (FR-OPT-010). SIMULATION·REEVALUATION은 `SIMULATION_RESULT`, OPTIMIZATION은 기존 enum `OPTIMIZATION`을 resultRef.type으로 쓴다 (`common.md` §Job 결과 유형). ACTIVE 최신 재평가만 Dashboard 현재 결과에 적용하고, SAVED·ACTIVE 해제·과거 Twin 결과는 기존 결과를 덮어쓰지 않는 이력으로 보존한다.
+유효 Optimization 후보가 없으면 FAILED가 아니라 SUCCEEDED로 끝내고 OPT-02가 `feasible: false`와 충돌 조건·평가 후보 수를 반환한다 (FR-OPT-010). SIMULATION·REEVALUATION은 `SIMULATION_RESULT`, OPTIMIZATION은 `OPTIMIZATION`, BACKTEST는 `BACKTEST`를 resultRef.type으로 쓴다 (`common.md` §Job 결과 유형). Backtest 결과는 BT-02에서만 조회하며 성공 전 상태·실패 원인은 JOB-01을 사용한다. ACTIVE 최신 재평가만 Dashboard 현재 결과에 적용하고, SAVED·ACTIVE 해제·과거 Twin 결과는 기존 결과를 덮어쓰지 않는 이력으로 보존한다.
 
 ### 관측성
 
@@ -122,6 +123,6 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 Sync·Import·AI Answer도 접수 성공 전에 복원 가능한 Job을 저장한다는 원칙을 공유한다.
 이번 상세 계약과 구현 대상은 Simulation 계열이며 다른 서비스의 접수·저장·실행 계약은 담당자와 별도로 정의한다.
-문서 업무 ID INF-009(S15P21A308-255)는 Kafka/Outbox/Consumer 수신, BE-042(S15P21A308-269)는 접수/조회/멱등성/재시도/취소, INF-004(S15P21A308-254)는 Worker 실행·진행률·Timeout·복구·관측성에 연결한다.
+문서 업무 ID INF-009(S15P21A308-255)는 Kafka/Outbox/Consumer 수신, BE-042(S15P21A308-269)는 접수/조회/멱등성/재시도/취소, INF-004(S15P21A308-254)는 Simulation·Optimization·재평가 Worker 실행, QA-009(S15P21A308-253)는 BACKTEST 접수 입력·실행·진행·결과에 연결한다.
 
 INF-004의 실행 설계·DB 영향·테스트 기준은 [INF-004 Spec](../specs/2026-09-09-inf-004-simulation-job-worker-execution.md)에 있다.

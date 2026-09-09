@@ -418,9 +418,9 @@ GET  .../simulation-results/{id}  → 200 결과
 
 | 규칙 | 내용 |
 | --- | --- |
-| 접수 성공 경계 | Simulation 계열은 Simulation 서비스가 영속 Job·요청 해시·Outbox를 같은 DB 트랜잭션으로 commit한 뒤에만 Gateway가 최초 `202`를 반환. DB commit 미확인 시 성공 응답·`jobId` 반환 금지 |
+| 접수 성공 경계 | Simulation 서비스의 장기 Job(`SIMULATION`·`OPTIMIZATION`·`REEVALUATION`·`BACKTEST`)은 영속 Job·요청 해시·Outbox를 같은 DB 트랜잭션으로 commit한 뒤에만 Gateway가 최초 `202`를 반환. DB commit 미확인 시 성공 응답·`jobId` 반환 금지 |
 | 중복 요청 | 사업장·연산 범위·Idempotency-Key가 같으면 요청 해시를 검사해 기존 Job을 200으로 반환. 다른 본문은 409 IDEMPOTENCY_KEY_REUSED |
-| 키가 다른 중복 요청 | Simulation 계열은 키가 달라도 `(businessId, operationScope, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 그 키를 기존 canonical Job에 매핑해 200 `reused=true`로 반환. 최종 상태 이후의 새 키는 새 실행 (FR-JOB-006) |
+| 키가 다른 중복 요청 | Simulation 서비스 장기 Job은 키가 달라도 `(businessId, operationScope, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 그 키를 기존 canonical Job에 매핑해 200 `reused=true`로 반환. 최종 상태 이후의 새 키는 새 실행 (FR-JOB-006) |
 | 새로고침 복원 | `GET .../jobs?status=QUEUED,RUNNING`으로 진행 중 Job 복원 |
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true`로 재실행 안내 |
 | 실패 재시도 | `retryable: true`인 Job만 `/retry` 호출 가능. 중복 거래를 만들지 않음 |
@@ -442,6 +442,7 @@ GET  .../simulation-results/{id}  → 200 결과
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
 | Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` |
+| Simulation 서비스 Operation Scope | `SIMULATION` \| `OPTIMIZATION` \| `REEVALUATION` \| `BACKTEST` |
 | Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_CFO` |
 | AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
 | AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
@@ -622,4 +623,4 @@ AI_INTERNAL_BASE_URL=http://ai-service:8000
 
 ## 14. Simulation Job 상세 계약
 
-2026-09-09 승인한 내부 접수·503·진행률·재시도·취소 계약은 [Simulation Job 상세 계약](simulation-job-contract.md)을 따른다. Simulation 계열의 해당 항목은 이 계약으로 구체화한다.
+2026-09-09 승인한 내부 접수·503·진행률·재시도·취소 계약은 [Simulation Job 상세 계약](simulation-job-contract.md)을 따른다. Simulation·Optimization·재평가·Backtest의 해당 항목은 이 계약으로 구체화한다.
