@@ -14,3 +14,8 @@ spring:
 
   kafka:
     bootstrap-servers: localhost:${KAFKA_PORT:9092}
+
+apseogage:
+  # 로컬 IDE 에서 simulation-service 를 함께 띄웠을 때의 접수 경로 (OQ-012).
+  simulation:
+    base-url: http://localhost:${SIMULATION_PORT:8082}

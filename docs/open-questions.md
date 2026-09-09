@@ -3,7 +3,7 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-09 (OQ-011~016 RESOLVED · OQ-017 신설)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-09 (OQ-017 RESOLVED · OQ-019 신설)
 
 ## 이 문서를 읽는 방법
 
@@ -321,7 +321,35 @@ LangGraph가 Tool을 직접 부르는 구조라면 불투명 Grant 토큰이 필
 
 ## OQ-017 — `simulation_job` 이 두 ID 체계 사이에 걸쳐 있다
 
-**상태**: `OPEN` — 최태선 결정·구현 필요
+**상태**: `RESOLVED` (2026-09-09) — 최태선 결정
+
+### 결정
+
+**`public_id VARCHAR(40)` 하나로 통일한다.** `public_job_id`(UUID)와 그 UNIQUE 제약을 제거했다.
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| 공개 jobId | `job_{ULID}` | `docs/api-spec/common.md` §5 접두어 표가 `job_` 을 "비동기 Job" 으로 정의한다. Job 만 UUID 로 남으면 다른 자원과 모양이 다르다 |
+| 발급 주체 | Simulation (접수 commit 시점) | OQ-012. Gateway 는 받은 값을 그대로 돌려준다 |
+| `operation_scope` | `VARCHAR(30) NOT NULL`, DEFAULT 제거 | `SimulationJobIntake` 가 `jobType.operationScope()` 로 항상 채운다. 상수가 들어가면 `simulation_job_intake_uq` 가 operation 을 구분하지 못한다 |
+| `request_hash` | CHECK 원래 방향 복원 | 접수가 canonical JSON 의 SHA-256 을 채운다. `FR-JOB-006` 의 "같은 키·다른 본문" 보호가 이제 실제로 동작한다 |
+| `retry_of_job_id` | `VARCHAR(40)` | 원본의 `public_id` 를 가리키므로 같은 타입이어야 한다 |
+
+`PublicId.Prefix.JOB` 은 `financial.sync_job` 과 접두어를 공유한다. 명세가 그렇게 정했으므로 따르되,
+**ID 만으로 두 Job 을 구분할 수 없다.** 조회 경로가 서로 다르므로 실무상 문제는 없으나,
+`sync_job` 에 엔티티가 붙을 때 같은 전환이 필요하다 — 김민서 확인 필요.
+
+### 반영 위치
+
+`backend/simulation-service/.../db/migration/V3__job_intake_identity_and_hash.sql` ·
+`SimulationJob`·`SimulationJobIntake`·`SimulationJobQuery`·`SimulationJobCancel`·`SimulationJobRetry`·
+`SimulationJobExecutor`·`SimulationJobRepository`·`InternalSimulationJobController` ·
+`gateway-api` 의 `JobAcceptance`·`SimulationJobAcceptor` ·
+5개 서비스 `PublicId.Prefix.JOB` 주석 · `docs/ERD.sql`
+
+### 아래는 결정 전 기록이다
+
+
 
 ### 어떻게 드러났나
 
@@ -387,6 +415,11 @@ CHECK (request_hash IS NULL OR idempotency_key IS NOT NULL)
 
 3번이 가장 중요하다. 해시 범위가 좁으면 다른 요청을 같다고 판정하고, 넓으면 같은 요청을 다르다고 판정한다.
 
+> **2·3번은 2026-09-09 승인된 [Simulation Job 상세 계약](api-spec/simulation-job-contract.md)이 답을 갖고 있다.**
+> `operationScope`는 서버가 `jobType`에서 결정한다(`SIMULATION` / `OPTIMIZATION` / `REEVALUATION`). 클라이언트 지정값은 신뢰하지 않는다.
+> `requestHash`는 자원 ID·시나리오 버전·Twin 버전·작업 종류·계산 입력을 정규화해 서버가 계산하며 추적 ID와 인증 토큰은 제외한다.
+> 1번(`public_job_id` UUID ↔ `public_id` ULID)은 아직 결정되지 않았으므로 이 항목은 `OPEN`으로 둔다.
+
 ### 영향 범위
 
 ```
@@ -406,9 +439,101 @@ backend/simulation-service/.../db/migration/V2__... (새 Migration)
 
 ---
 
+## OQ-018 — Job 진행률 백분율이 "필수"와 "추정 금지" 사이에 걸려 있었다
+
+**상태**: `RESOLVED` (2026-09-09) — 최태선 결정
+
+### 무엇이 충돌했나
+
+| 문서 | 내용 |
+|---|---|
+| `api-spec/endpoints/job.md` JOB-01·JOB-02 | `progress` = 진행률 0~100 **필수** |
+| `requirements/FR-JOB.md` FR-JOB-004 · `api-spec/simulation-job-contract.md` | Simulation 계열은 **추정 백분율을 만들지 않는다.** 전체 수를 모르면 `totalCount`는 `null` |
+
+Optimization은 후보를 생성하기 전에는 전체 후보 수를 모른다. 그 단계에서 백분율을 필수로 채우려면
+근거 없는 숫자를 지어내야 한다. 사용자는 그 숫자를 실제 진행으로 읽는다.
+
+### 결정
+
+**백분율은 같은 단위의 `totalCount`를 알 때만 채운다. 모르면 `null`이고, 프론트는 처리 건수로 표시한다.**
+
+- `progress`를 `필수 O` → `X(nullable)`로 완화한다
+- 실제 진행 정보는 `phase` · `unit` · `processedCount` · `totalCount` · `updatedAt`으로 표현한다
+- `unit`은 Simulation·재평가 `PERIOD`, Optimization `CANDIDATE`, 저장 `RESULT`
+- 계약이 말하는 `stage`는 **새 필드가 아니라 기존 `phase` 필드**다. 같은 개념의 필드를 두 개 만들지 않는다
+- 단계 기반 고정값(PREPARING 0 / CALCULATING 50 / SAVING 90)으로 채우는 안은 **채택하지 않았다.**
+  화면은 그대로지만 사용자가 보는 숫자가 실제 진행과 무관해진다 — "추정 백분율 금지"를 화면에서만 되돌리는 것이다
+
+### 반영 위치
+
+`docs/api-spec/endpoints/job.md`(JOB-01·JOB-02 `progress`·`phase`·`unit`·`updatedAt`) ·
+`docs/api-spec/simulation-job-contract.md` §JOB-01 진행 정보 ·
+`docs/requirements/FR-JOB.md` FR-JOB-004 · `docs/요구사항 정의서.md` 통합표 ·
+`docs/api-spec/endpoints/opt.md` OPT-01(`unit=CANDIDATE`) · `docs/api-spec/endpoints/res.md` RES-04
+
+**프론트 영향**: `FE-020`은 `progress`가 `null`인 상태를 렌더링할 수 있어야 한다. 백분율 대신 "40개 후보 평가 중"처럼 처리 건수를 표시한다.
+
+---
+
+## OQ-019 — 재평가(`REEVALUATION`) 접수가 `scenario_version_id` 를 채울 수 없다
+
+> **참고 — `V4__job_lifecycle_lease_retry_cancel.sql` 주석은 이 항목을 `OQ-018` 로 가리킨다.**
+> V3 작성 시점에는 다음 번호가 018 이었고, 그 번호는 진행률 백분율 건(OQ-018)이 먼저 가져갔다.
+> V3 는 이미 적용된 Migration 이라 주석을 고치면 checksum 이 바뀌어
+> `validate-on-migrate: true` 에 걸린다. **고치지 않는다** — 이 각주로 대신한다.
+
+**상태**: `OPEN` — 최태선(Job 접수) · Scenario 도메인 담당자 결정 필요
+
+### 어떻게 드러났나
+
+2026-09-09 OQ-017 을 해소하며 `V1` 의 제약을 확인하다 드러났다.
+
+```sql
+simulation_job_reevaluation_basis_ck
+  CHECK (job_type <> 'REEVALUATION' OR
+         (scenario_version_id IS NOT NULL AND twin_version_id IS NOT NULL
+          AND engine_version IS NOT NULL))
+```
+
+세 값 중 둘은 채워졌다 — `twin_version_id` 는 접수가 받고(`BR-020`),
+`engine_version` 은 이번에 엔티티에 추가해 `SimulationEngine.ENGINE_VERSION` 을 넣는다.
+
+**`scenario_version_id` 만 채울 수 없다.** 접수가 받는 것은 공개 ID(`scenario_public_id`)와
+버전 번호(`scenario_version_no`)이고, 이것을 내부 PK 로 해석하는 Scenario 도메인이 아직 없다.
+
+### 지금 상태
+
+`SimulationJobIntake.JobType` 에 `REEVALUATION` 이 선언돼 있지만 **아무도 호출하지 않는다.**
+따라서 현재 동작에는 영향이 없다. 재평가 기능을 실제로 붙이는 순간 INSERT 가 이 제약에 막힌다.
+
+### 제약을 약화하지 않은 이유
+
+`scenario_version_id` 조건을 빼면 재평가 Job 이 접수는 되지만 **무엇을 재평가하는지 가리키지 못한다.**
+`simulation_job_reevaluation_basis_uq`(같은 기준의 재평가 중복 방지)도 함께 무력해진다.
+`request_hash` 때와 같은 판단이다 — 보호가 0 인데 있는 것처럼 보이는 편이 더 위험하다.
+
+### 결정해야 할 것
+
+1. 공개 시나리오 ID + 버전 번호 → `scenario_version_id` 해석을 **접수 경로에 둘 것인가, 워커에 둘 것인가**
+   - 접수: 존재하지 않는 시나리오를 즉시 400/404 로 거른다. 대신 접수가 Scenario 조회에 의존한다
+   - 워커: 접수 가용성이 유지된다. 대신 잘못된 시나리오가 `FAILED` 로만 드러난다
+2. 재평가를 **누가 트리거하는가** — 사용자 요청인가, Twin 갱신 이벤트인가 (`trigger_type` 이 갈린다)
+
+### 영향 범위
+
+```
+backend/simulation-service/.../run/application/SimulationJobIntake.java (REEVALUATION 접수 경로)
+backend/simulation-service/.../run/domain/SimulationJob.java (scenarioVersionId 채움)
+docs/api-spec/endpoints/sim.md · docs/api-spec/simulation-job-contract.md
+```
+
+**반영 위치**: `backend/simulation-service/.../db/migration/V4__job_lifecycle_lease_retry_cancel.sql` 주석에 이 항목을 명시했다
+
+---
+
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **018**)
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **020**)
 - 결정이 나오면 `RESOLVED`로 바꾸고 **결정 내용 · 근거 · 반영 위치 · 날짜**를 적는다
 - `PROVISIONAL`을 확정으로 인용하지 않는다. 구현 근거로 쓰려면 먼저 담당자 확인을 받는다
 - 상위 문서(요구사항·API 명세·Event Contract)를 고쳤으면 **반영 위치**에 그 경로를 적는다

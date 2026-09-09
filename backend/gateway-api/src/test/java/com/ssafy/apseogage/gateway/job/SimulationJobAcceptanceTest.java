@@ -1,209 +1,121 @@
 package com.ssafy.apseogage.gateway.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ssafy.apseogage.gateway.RedisTestSupport;
-import com.ssafy.apseogage.gateway.common.event.EventEnvelope;
-import com.ssafy.apseogage.gateway.common.event.Topics;
+import com.ssafy.apseogage.gateway.common.api.PublicId;
 import com.ssafy.apseogage.gateway.job.application.SimulationJobAcceptor;
+import com.ssafy.apseogage.gateway.job.application.SimulationJobAcceptor.IntakeRequest;
+import com.ssafy.apseogage.gateway.job.application.SimulationJobAcceptor.IntakeResult;
 import com.ssafy.apseogage.gateway.job.domain.JobAcceptance;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.test.context.ActiveProfiles;
 
 /**
- * Simulation Job 접수 경로 검증 (FR-JOB-003, FR-JOB-006, OQ-004).
+ * Simulation Job 접수 중계 (FR-JOB-003, OQ-012).
  *
- * <p>확인하는 것:
+ * <p>Gateway 는 더 이상 접수를 <b>판정하지 않는다.</b> 확인하는 것:
  * <ul>
- *   <li>같은 idempotency key 는 <b>같은 jobId</b> 를 받는다 — 버튼을 두 번 눌러도 Job 은 하나
- *   <li>동시 요청에서도 하나만 발행된다 — {@code SET NX} 가 원자적이어야 한다
- *   <li>Edge 는 Kafka 로 넘길 뿐 시뮬레이션을 돌리지 않는다
- *   <li>idempotency key 에 businessId 가 들어간다 — 남의 Job 을 받으면 안 된다 (NFR-007)
+ *   <li>요청을 그대로 Simulation 내부 접수로 넘기고, 돌려받은 {@code jobId} 만 반환한다
+ *   <li>{@code jobId} 를 여기서 발급하지 않는다 — commit 전에 밖으로 나갈 ID 가 없어야 한다
+ *   <li>접수 호출 실패는 예외로 올라간다 — 삼키고 성공을 흉내내지 않는다
  * </ul>
  *
- * <p>Redis 는 운영과 같은 이미지를 띄운다. 인메모리 대체품은 {@code SET NX} 와 TTL 동작이 달라
- * 이 검증이 의미를 잃는다.
+ * <p>멱등성·동시성·같은 키 다른 본문 판정은 Simulation DB 가 한다.
+ * 그 검증은 {@code simulation-service} 의 {@code SimulationJobIntakeTest} 에 있다.
+ * 과거의 Redis SET NX·Kafka 발행 검증은 경로 폐기와 함께 삭제됐다.
  */
-@SpringBootTest
-@ActiveProfiles("test")
-@Import({RedisTestSupport.class, SimulationJobAcceptanceTest.RecordingSenderConfig.class})
 class SimulationJobAcceptanceTest {
 
 	private static final long BUSINESS_ID = 77L;
 	private static final long STORE_ID = 42L;
 	private static final long SCENARIO_VERSION_ID = 9L;
 
-	@Autowired
-	private SimulationJobAcceptor acceptor;
+	private final RecordingIntakeClient client = new RecordingIntakeClient();
+	private final SimulationJobAcceptor acceptor = new SimulationJobAcceptor(client);
 
-	@Autowired
-	private RecordingSender sender;
+	private static final String SCENARIO_ID = "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF";
+	private static final long TWIN_VERSION = 18L;
 
-	@Autowired
-	private StringRedisTemplate redis;
-
-	@BeforeEach
-	void reset() {
-		sender.sent.clear();
-		redis.getConnectionFactory().getConnection().serverCommands().flushAll();
+	private static IntakeRequest request(String idempotencyKey, String requestId) {
+		return new IntakeRequest(BUSINESS_ID, STORE_ID, SCENARIO_ID, "SIMULATION",
+				SCENARIO_VERSION_ID, TWIN_VERSION, Map.of(), idempotencyKey, requestId);
 	}
 
-	@Nested
-	@DisplayName("FR-JOB-006 — 멱등 접수")
-	class Idempotency {
+	@Test
+	@DisplayName("접수 요청을 그대로 중계하고 Simulation 이 발급한 jobId 를 반환한다")
+	void relaysRequestAndReturnsSimulationIssuedJobId() {
+		String simulationIssued = PublicId.generate(PublicId.Prefix.JOB).value();
+		client.respondWith("key-x", new IntakeResult(simulationIssued, "SIMULATION", "QUEUED",
+				SCENARIO_VERSION_ID, TWIN_VERSION, java.time.Instant.parse("2026-03-02T00:00:00Z"),
+				false));
 
-		@Test
-		@DisplayName("같은 idempotency key 는 같은 jobId 를 받고 Kafka 로는 한 번만 나간다")
-		void sameKeySameJobId() {
-			JobAcceptance first = acceptor.accept(
-					BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "key-1");
-			JobAcceptance second = acceptor.accept(
-					BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "key-1");
+		JobAcceptance acceptance = acceptor.accept(request("key-x", "req-1"));
 
-			assertThat(first.newlyAccepted()).isTrue();
-			assertThat(second.newlyAccepted()).isFalse();
-			assertThat(second.jobId())
-					.as("버튼을 두 번 누르면 결과가 두 개 생기고 어느 쪽이 맞는지 알 수 없게 된다")
-					.isEqualTo(first.jobId());
+		assertThat(acceptance.jobId())
+				.as("jobId 는 Simulation commit 의 산물이다 — Gateway 가 만들면 안 된다")
+				.isEqualTo(simulationIssued);
+		assertThat(acceptance.newlyAccepted()).isTrue();
 
-			assertThat(sender.sent)
-					.as("두 번째 요청으로 이벤트가 또 나가면 Scenario 가 두 번 계산한다")
-					.hasSize(1);
-		}
-
-		@Test
-		@DisplayName("키가 다르면 별개의 Job 이다")
-		void differentKeysDifferentJobs() {
-			JobAcceptance a = acceptor.accept(BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "key-a");
-			JobAcceptance b = acceptor.accept(BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "key-b");
-
-			assertThat(a.jobId()).isNotEqualTo(b.jobId());
-			assertThat(sender.sent).hasSize(2);
-		}
-
-		@Test
-		@DisplayName("사업자가 다르면 같은 키여도 별개다 — 남의 Job 을 받으면 안 된다 (NFR-007)")
-		void keyIsScopedByBusiness() {
-			JobAcceptance mine = acceptor.accept(77L, STORE_ID, SCENARIO_VERSION_ID, "same-key");
-			JobAcceptance other = acceptor.accept(88L, STORE_ID, SCENARIO_VERSION_ID, "same-key");
-
-			assertThat(other.jobId()).isNotEqualTo(mine.jobId());
-			assertThat(other.newlyAccepted()).isTrue();
-		}
-
-		@Test
-		@DisplayName("동시에 같은 키로 들어와도 Job 은 하나다")
-		void concurrentSameKeyProducesOneJob() throws Exception {
-			int threads = 8;
-			ExecutorService pool = Executors.newFixedThreadPool(threads);
-			try {
-				AtomicInteger accepted = new AtomicInteger();
-				List<Callable<UUID>> tasks = new ArrayList<>();
-				for (int i = 0; i < threads; i++) {
-					tasks.add(() -> {
-						JobAcceptance r = acceptor.accept(
-								BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "race-key");
-						if (r.newlyAccepted()) {
-							accepted.incrementAndGet();
-						}
-						return r.jobId();
-					});
-				}
-
-				List<UUID> ids = new ArrayList<>();
-				for (Future<UUID> f : pool.invokeAll(tasks)) {
-					ids.add(f.get());
-				}
-
-				assertThat(accepted.get())
-						.as("'조회하고 없으면 저장' 이면 동시 요청에서 둘 다 통과한다. SET NX 여야 한다")
-						.isEqualTo(1);
-				assertThat(ids).as("모두 같은 jobId 를 받아야 한다").containsOnly(ids.get(0));
-				assertThat(sender.sent).hasSize(1);
-			} finally {
-				pool.shutdownNow();
-			}
-		}
+		assertThat(client.submitted).hasSize(1);
+		IntakeRequest sent = client.submitted.get(0);
+		assertThat(sent.businessId()).isEqualTo(BUSINESS_ID);
+		assertThat(sent.storeId()).isEqualTo(STORE_ID);
+		assertThat(sent.jobType()).isEqualTo("SIMULATION");
+		assertThat(sent.scenarioId()).isEqualTo(SCENARIO_ID);
+		assertThat(sent.scenarioVersion()).isEqualTo(SCENARIO_VERSION_ID);
+		assertThat(sent.twinVersion())
+				.as("BR-020 — 접수 시 고정할 Twin 버전을 그대로 중계한다")
+				.isEqualTo(TWIN_VERSION);
+		assertThat(sent.idempotencyKey()).isEqualTo("key-x");
+		assertThat(sent.requestId()).as("Simulation 로그와 추적을 잇는다 (NFR-024)").isEqualTo("req-1");
 	}
 
-	@Nested
-	@DisplayName("FR-JOB-003 — Edge 는 계산하지 않는다")
-	class EdgeDoesNotCompute {
+	@Test
+	@DisplayName("같은 키의 기존 접수는 newlyAccepted=false 로 구분된다 — 202/200 분기 근거")
+	void existingJobIsMarkedAsNotNew() {
+		String canonical = PublicId.generate(PublicId.Prefix.JOB).value();
+		client.respondWith("key-dup", new IntakeResult(canonical, "SIMULATION", "QUEUED",
+				SCENARIO_VERSION_ID, TWIN_VERSION, java.time.Instant.parse("2026-03-02T00:00:00Z"),
+				true));
 
-		@Test
-		@DisplayName("SIMULATION_JOB_REQUESTED 로 넘기고 jobId 를 즉시 돌려준다")
-		void publishesRequestAndReturnsJobId() {
-			JobAcceptance r = acceptor.accept(
-					BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "key-x");
+		JobAcceptance acceptance = acceptor.accept(request("key-dup", "req-2"));
 
-			assertThat(sender.sent).hasSize(1);
-			EventEnvelope envelope = sender.sent.get(0);
+		assertThat(acceptance.jobId()).isEqualTo(canonical);
+		assertThat(acceptance.newlyAccepted()).isFalse();
+	}
 
-			assertThat(envelope.eventType()).isEqualTo(Topics.SIMULATION_JOB_REQUESTED);
-			assertThat(envelope.businessId()).isEqualTo(BUSINESS_ID);
-			assertThat(envelope.kafkaKey())
-					.as("Key 가 businessId 여야 같은 사업자의 요청 순서가 보장된다")
-					.isEqualTo(Long.toString(BUSINESS_ID));
-
-			@SuppressWarnings("unchecked")
-			Map<String, Object> payload = (Map<String, Object>) envelope.payload();
-			assertThat(payload.get("jobId")).isEqualTo(r.jobId().toString());
-			assertThat(payload.get("storeId"))
-					.as("기획서 §77 — 시뮬레이션은 매장 단위다")
-					.isEqualTo(STORE_ID);
-			assertThat(payload.get("scenarioVersionId")).isEqualTo(SCENARIO_VERSION_ID);
-		}
-
-		@Test
-		@DisplayName("jobId 는 Edge 가 미리 발급한다 — Scenario 를 기다리지 않는다")
-		void jobIdIsIssuedUpFront() {
-			// Scenario 가 Job 을 만들 때까지 기다리면 202 를 즉시 돌려줄 수 없다.
-			// Edge 가 먼저 발급하고 그 값을 이벤트에 실어 보낸다.
-			JobAcceptance r = acceptor.accept(BUSINESS_ID, STORE_ID, SCENARIO_VERSION_ID, "key-y");
-
-			assertThat(r.jobId()).isNotNull();
-			assertThat(sender.sent.get(0).payload().toString()).contains(r.jobId().toString());
-		}
+	@Test
+	@DisplayName("접수 호출 실패는 예외로 올라간다 — commit 을 못 봤으면 202 도 없다")
+	void intakeFailurePropagates() {
+		// respondWith 를 등록하지 않은 키 → 클라이언트가 예외를 던진다.
+		assertThatThrownBy(() -> acceptor.accept(request("key-down", "req-3")))
+				.isInstanceOf(IllegalStateException.class);
 	}
 
 	// ────────────────────────────────────────────────────────
 
-	static class RecordingSender implements SimulationJobAcceptor.JobRequestSender {
+	static class RecordingIntakeClient implements SimulationJobAcceptor.SimulationJobIntakeClient {
 
-		final List<EventEnvelope> sent = java.util.Collections.synchronizedList(new ArrayList<>());
+		final List<IntakeRequest> submitted = new ArrayList<>();
+		private final Map<String, IntakeResult> responses = new HashMap<>();
+
+		void respondWith(String idempotencyKey, IntakeResult result) {
+			responses.put(idempotencyKey, result);
+		}
 
 		@Override
-		public void send(EventEnvelope envelope) {
-			sent.add(envelope);
-		}
-	}
-
-	@TestConfiguration(proxyBeanMethods = false)
-	static class RecordingSenderConfig {
-
-		@Bean
-		@Primary
-		RecordingSender recordingSender() {
-			return new RecordingSender();
+		public IntakeResult submit(IntakeRequest request) {
+			submitted.add(request);
+			IntakeResult result = responses.get(request.idempotencyKey());
+			if (result == null) {
+				throw new IllegalStateException("Simulation 접수 계층이 응답하지 않는다");
+			}
+			return result;
 		}
 	}
 }
