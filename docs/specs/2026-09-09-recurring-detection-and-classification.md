@@ -168,7 +168,7 @@ n  = 1 :  amountVariance = 0
 
 ## DB 영향
 
-**스키마 변경이 필요하다. 컬럼 안은 회신했고 확정 대기다. 이번 Spec 에서는 Migration 을 쓰지 않는다.**
+**스키마 변경이 필요하다. 컬럼 안은 2026-09-09 확정됐다. 이번 Spec 에서는 Migration 을 쓰지 않는다** — `financial` 스키마 소유 범위이기 때문이다.
 
 `financial.recurring_pattern` 현재 컬럼으로는 보완된 `REC-01` 계약을 저장할 수 없다. 검토 의견대로 **추정값과 확정값을 같은 컬럼에 덮어쓰지 않는 구조**로 정리했다 — 덮어쓰면 `FR-NORM-010` 되돌리기의 원본이 사라진다.
 
@@ -178,7 +178,7 @@ n  = 1 :  amountVariance = 0
 | `suggested_category` | `VARCHAR(50) NULL` | Rule/AI **추정** 분류 |
 | `category_source` | `VARCHAR(20) NOT NULL` | `MERCHANT_RULE` / `AI_INTERPRETED` |
 | `category_confidence` | `DECIMAL(5,4) NULL` | **분류** 신뢰도 (`FR-NORM-005`·`011`) |
-| `category_reason` | `VARCHAR(500) NULL` | 분류 근거 |
+| `category_reason` | `VARCHAR(500) NULL` | 분류 근거. **저장 직전 앱 레이어에서 자른다** (§예외 상황) |
 | `confirmed_category` | `VARCHAR(50) NULL` | **사용자 확정** 분류 |
 | `needs_review` | `BOOLEAN NOT NULL` | 검토 필요 |
 | `review_reason` | `VARCHAR(50) NULL` | `LOW_CONFIDENCE` / `PAYEE_COUNT_UNCERTAIN` / `UNCLASSIFIED` |
@@ -196,11 +196,28 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 
 `needs_review` 는 파생이 아니라 저장한다. `category_confidence` 임계값만이면 파생 가능하지만 `FR-NORM-007`(급여성 수취인 수 판단 불가)은 신뢰도로 잡히지 않고 `FR-NORM-013` 도 미분류·낮은 신뢰도를 함께 요구하므로 사유가 둘 이상이다. 그래서 `review_reason` 을 함께 둔다.
 
-**확정 대기 3건** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부(Rule 이 *"일치 항목 없음"* 을 판정한 경우도 Rule 판정으로 보아 `UNCLASSIFIED` 여도 `MERCHANT_RULE` 을 갖는다는 전제).
+**확정 3건 (2026-09-09, 스키마 소유 담당 회신)**
+
+| 항목 | 결과 |
+| --- | --- |
+| `NOT NULL` 3개 기존 행 기본값 | **불필요.** `recurring_pattern` 에 데이터가 없어 backfill 없이 `NOT NULL` 로 추가한다 |
+| `category_reason` 500자 | **충분.** 무제한 `TEXT` 보다 낫다. 대신 앱 레이어 절단이 필요하다 |
+| `category_source` `NOT NULL` | **유지.** 근거는 아래 |
+
+`category_source` 는 AI 실패 시 폴백을 쓸지 재시도 큐로 넘길지 **고르지 않아도** `NOT NULL` 이 성립한다. §핵심 설계 2 의 층 순서 때문이다.
+
+행을 만드는 것은 ①② (Financial 결정론) 이고, ② 는 *"일치 항목 없음"* 을 포함해 **항상** 판정을 낸다. ③ AI 는 이미 있는 행을 갱신할 뿐 행을 만들지 않는다. 그래서
+
+- Rule 값으로 남기면 → `MERCHANT_RULE`
+- 재시도 큐로 넘기면 → 큐에 들어가는 행이 **이미** `MERCHANT_RULE` 을 갖고 있다
+
+어느 쪽이든 `category_source` 가 빈 행은 생기지 않는다. "AI 판정을 아직 못 받았다" 는 중간 상태는 `category_source` 가 아니라 `needs_review` 로 표현된다.
+
+덧붙여 **이번 범위에는 LLM 호출이 없다.** `AI-001` 은 티켓 코드만 `AI` 이고 구현은 Financial 결정론이다 (§핵심 설계 1 의 근거 7개, 요구사항 9장 `기술·연동` 을 `Financial Service` 로 정정). LLM 은 `AI-007`(Medium) 에서 처음 생기고 그것은 제외 범위다. 따라서 AI 호출 실패 창은 이 Spec 의 구현 범위에 존재하지 않는다.
 
 `financial.classification_rule` 은 현재 컬럼으로 `FR-NORM-010`·`TX-03`·`TX-04` 를 충족한다. 변경 없음.
 
-**`docs/ERD.sql` 과 요구사항 9장 621행의 `RecurringPattern` 행은 `financial` 스키마·요구사항 정본 소유 범위라 이번에 수정하지 않았다.** 계약이 ERD 보다 앞서 나간 상태가 유지되며, 컬럼 확정 후 반영 주체를 정한다.
+**`docs/ERD.sql` 과 요구사항 9장 621행의 `RecurringPattern` 행은 `financial` 스키마·요구사항 정본 소유 범위라 이번에 수정하지 않았다.** 계약이 ERD 보다 앞서 나간 상태가 유지된다. 컬럼은 확정됐으니 **반영 주체만 정하면 된다.**
 
 ## Event 영향
 
@@ -220,6 +237,7 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 - **금액 변동** — 공과금처럼 매달 금액이 다른 반복은 편차가 크다. 편차만으로 반복성을 부정하지 않는다
 - **사용자 확정 보호** — 재동기화·재탐지가 `USER_INPUT` 을 덮으면 `BR-004` 위반이다
 - **되돌리기 원본은 보존된다 (2026-09-09 해소)** — `FR-NORM-010` 이 *"이후 되돌릴 수 있다"* 를 요구하는데, `suggested_category` 와 `confirmed_category` 를 분리하면 되돌릴 원본이 남는다. 다만 **후보 상태를 `DETECTED` 로 되돌리는 API 경로는 아직 계약에 없다** — `REC-02` 는 처리 완료 후보에 `409` 를 내고 `TX-04` 는 규칙만 되돌린다. 경로 추가는 별도 검토 대상이다
+- **분류 근거 길이** — PostgreSQL 은 `VARCHAR(500)` 초과를 잘라주지 않고 `22001` 오류를 낸다. **저장 직전 앱 레이어에서 500자로 자른다.** 자르기는 방어선이고, `AI-007` 도입 시 구조화 출력 스키마에서 길이를 먼저 제한한다 — 문장 중간에서 끊긴 근거는 `FR-NORM-011` 의 근거 표시 품질을 떨어뜨린다
 - **부분 실패** — `REC-03` 일괄 확정에서 일부 실패해도 나머지는 처리하고 `failures` 로 반환한다
 - **타 사업장 자원** — `403` 이 아니라 `404` ([API 공통 규약](../api-spec/common.md))
 
@@ -251,6 +269,11 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 - `EXCLUDED` 확정 후 기준선에서 빠진다
 - **`cash_flow_event` 원본이 남아 있다**
 
+**저장 제약**
+
+- `category_reason` 이 500자를 넘는 입력 → 잘려서 저장되고 `INSERT` 가 실패하지 않는다
+- 새로 만든 후보는 `category_source` 가 항상 채워져 있다. `UNCLASSIFIED` 여도 `MERCHANT_RULE` 이다
+
 **API**
 
 - `REC-01` 상태 필터·페이지네이션이 `page` 응답과 일치
@@ -272,8 +295,9 @@ confirmed_category IS NOT NULL  ->  USER_INPUT
 
 ## 남은 작업 및 인계
 
-- **컬럼 확정 3건 (스키마 소유 담당)** — `NOT NULL` 3개의 기존 행 기본값, `category_reason` 500자 충분성, `category_source` 의 `NOT NULL` 성립 여부. 회신했고 답 대기다
-- **`docs/ERD.sql` 컬럼 10개 반영** — `financial` 스키마 소유 범위. 확정 후 반영 주체를 정한다
+- **`INF-003` 골든 데이터셋 조율 (확인 필요)** — 스키마 소유 담당이 *"골든 데이터셋이 이 테이블에 행을 넣는다면 그쪽도 같이 갱신돼야 한다"* 고 지적했다. 이 Spec 은 `INF-003` 이 **거래를 공급하고 탐지가 패턴을 만든다**고 전제한다 — `recurring_pattern` 에 직접 INSERT 하면 `FR-NORM-004` 의 재현성 검증 대상을 우회한다. `FR-DATA-022` 는 Seed 에 *"반복비"* 포함만 요구하고 거래인지 패턴 행인지는 정하지 않았다. 직접 INSERT 하고 있다면 `category_source = 'MERCHANT_RULE'` · `needs_review = false` · `occurrence_count = 근거 거래 수` 를 채워야 한다
+- **DDL 적용 시점** — "데이터가 없어 backfill 불필요" 는 현재 상태 기준이다. `BE-005`·`BE-007` 이 거래를 넣기 전에 적용하는 편이 안전하다
+- **`docs/ERD.sql` 컬럼 10개 반영** — 컬럼은 확정됐다. `financial` 스키마 소유 범위라 **반영 주체만 정하면 된다**
 - **요구사항 9장 621행 `RecurringPattern` 행 갱신** — 현재 *"분류, 주기, 평균 금액, 근거 거래, 상태"* 뿐이라 위 컬럼들이 없다. 요구사항 정본 소유 범위
 - **후보 상태 되돌리기 API 경로** — `FR-NORM-010` 충족을 위해 `REC-02` 계약에 추가 검토. 저장 원본은 컬럼 분리로 확보됐다
 - **`OQ-011` 정산 외 반복 유입** — 임대 수입·정기 납품 대금 등을 `REC` 가 다루는지 요구사항에 답이 없다. `.claude/harness/open-questions.md` 에 기록했으나 **그 파일은 `.gitignore` 대상이라 팀에 공유되지 않는다.** 팀 결정이 필요하다
