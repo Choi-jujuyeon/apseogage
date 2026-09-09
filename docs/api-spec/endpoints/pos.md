@@ -125,6 +125,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions
 | `reconnectDataSourceId` | 재활성화할 기존 소스 ID. 신규 연결이면 `null` | String | X | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
 | `serviceCodeMasked` | 화면 재확인용 마스킹 코드 | String | O | `A7****` |
 | `adapterMode` | 코드 검증에 사용한 `REAL` \| `MOCK`. 재연결이면 기존 DataSource와 동일해야 함 | String(ENUM) | O | `REAL` |
+| `seedVersion` | 합성 POS Seed 버전. `adapterMode=MOCK`일 때 필수이며 REAL이면 null 또는 생략 | String | △ | `1.0.0` |
 | `snapshotVersion` | 사용자가 확인할 Snapshot 버전 | String | O | `snp_01JT7M` |
 | `providerBusiness.providerBusinessId` | 제공자 사업장 식별자 | String | O | `toss_mch_88213` |
 | `providerBusiness.businessName` | 사업장명 | String | X | `앞서카페 강남점` |
@@ -219,7 +220,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{se
 
 ### 2. Response — 200 OK
 
-Body는 POS-05의 세션·Snapshot·`connectionMode`·`reconnectDataSourceId` 필드와 다음 상태 필드를 반환한다.
+Body는 POS-05의 세션·Snapshot·`connectionMode`·`reconnectDataSourceId`·`seedVersion` 필드와 다음 상태 필드를 반환한다.
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
@@ -370,6 +371,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/pos-connection-sessions/{s
 | `dataSourceId` | 생성한 POS 데이터 소스 ID | String | O | `ds_01JB2M7XKPZ9WY2RTBCDEF` |
 | `dataSourceAction` | `CREATED` \| `RECONNECTED` | String(ENUM) | O | `CREATED` |
 | `adapterMode` | `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
+| `seedVersion` | 확정한 합성 POS Seed 버전. `adapterMode=MOCK`일 때 필수이며 REAL이면 null 또는 생략 | String | △ | `1.0.0` |
 | `displayName` | 확인한 POS 사업장명. 제공되지 않으면 `null` | String | X | `앞서카페 강남점` |
 | `capabilities` | 수집 가능한 데이터 항목 | Array<String> | O | `["PAYMENT","CANCEL","REFUND","ORDER_COUNT"]` |
 | `completedAt` | 연결 확정 시각 | String | O | `2026-09-07T16:14:00+09:00` |
@@ -437,3 +439,4 @@ POS-08 → COMPLETED + dataSourceId + dataSourceAction
 - [ ] POS 원본에 없는 상품명·수량은 ‘미제공’으로 보존한다.
 - [ ] 연결 확정만으로 Initial Sync를 몰래 시작하지 않는다.
 - [ ] `MOCK`이면 시연 데이터임을 숨기지 않는다.
+- [ ] `MOCK`이면 POS-05·06·08과 생성 또는 재연결된 DataSource의 `seedVersion`이 모두 같다.

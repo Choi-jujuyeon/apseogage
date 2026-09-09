@@ -109,6 +109,7 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- | --- |
 | 안정적인 외부 거래 ID 제공 | `businessId + dataSourceId + providerTransactionId` | 동일 키를 upsert하고 새 거래 건수를 늘리지 않는다. 취소·정정 필드는 최신 제공자 버전으로 갱신한다. |
 | 외부 거래 ID 미제공 | `businessId + dataSourceId + transactionFingerprint` | 계좌·승인 식별자, 발생 시각, 입출금 방향, 원 단위 금액, 정규화 적요, 제공자 순번으로 결정적 fingerprint를 만들고 같은 키를 upsert한다. |
+| `adapterMode=MOCK` Seed | `businessId + dataSourceId + seedVersion + sourceType + sourceRecordId` | 같은 Seed 버전을 전체 또는 일부 재적재해도 기존 원본을 upsert하고 거래·POS·정산 건수와 월 합계를 늘리지 않는다. |
 
 `providerTransactionId`와 fingerprint는 제공자·소스 범위를 벗어나 전역 비교하지 않는다. 원본 payload hash와 최초·최종 수집 시각을 감사 정보로 남기되 계좌번호·Token 원문은 포함하지 않는다. 재수집 결과가 동일하면 거래 건수·월 합계·Twin 입력 합계가 변하지 않아야 한다.
 
@@ -175,6 +176,7 @@ GET /stores/{storeId}/recurring-candidates
 | 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 다른 Job에서 같은 외부 거래가 재수집돼도 제공자 ID 또는 결정적 fingerprint 기준으로 upsert한다 | FR-DATA-003, FR-DATA-011, NFR-003 |
+| MOCK DataSource는 `seedVersion + sourceType + sourceRecordId`를 결정론적으로 유지하고 REAL 이력과 섞지 않는다 | FR-DATA-021, FR-DATA-022, NFR-003 |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
 | 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
@@ -195,5 +197,6 @@ GET /stores/{storeId}/recurring-candidates
 - [ ]  같은 외부 거래가 다음 증분 Job에 다시 포함됨 → 기존 거래 upsert, 중복 행 없음
 - [ ]  제공자가 취소·정정한 동일 거래를 재수집 → 새 행이 아니라 기존 행의 상태·정정 값 갱신
 - [ ]  외부 거래 ID 미제공 Adapter → 동일 입력에서 같은 fingerprint가 생성됨
+- [ ]  같은 MOCK Seed 버전을 두 번 적재 → 거래·POS·정산 건수와 월 합계 및 Twin 입력 합계 불변
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가

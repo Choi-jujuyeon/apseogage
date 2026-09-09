@@ -194,7 +194,7 @@ GET /stores/{storeId}/simulation-results/{resultId}
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
 | 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | Job·요청 해시·Outbox의 DB commit을 확인하기 전에는 `202`나 `jobId`를 반환하지 않는다 | FR-JOB-003, NFR-020 |
-| Gateway는 Kafka를 직접 발행하지 않고 Simulation 내부 접수를 중계한다 | [Event Contract](../../event-contract.md#5-simulation-job-접수-경로-확정-계약--oq-012) |
+| Gateway는 Kafka를 직접 발행하지 않고 Simulation 내부 접수를 중계한다 | [Event Contract](../../event-contract.md#5-simulation-job-접수-경로-확정-계약) |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
 | 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |

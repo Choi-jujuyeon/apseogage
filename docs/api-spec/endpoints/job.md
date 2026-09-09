@@ -70,8 +70,8 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
 | type | 작업 유형. `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` | String(ENUM) | O | `OPTIMIZATION` |
 | status | Job 상태. `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` | String(ENUM) | O | `SUCCEEDED` |
 | progress | 진행률. 0~100. **같은 단위의 `totalCount`를 알 때만 채우고 모르면 null** (OQ-013) | number | X | 100 |
-| phase | 현재 단계. 공통 완료 `COMPLETED`; Simulation 계열(`SIMULATION`·`OPTIMIZATION`·`REEVALUATION`)은 `PREPARING` \| `CALCULATING` \| `SAVING`을 사용하고 `QUEUED`에서는 null | String(ENUM) | X | `COMPLETED` |
-| unit | 처리 단위. Simulation·재평가 `PERIOD`, Optimization `CANDIDATE`, 저장 `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `CANDIDATE` |
+| phase | 현재 단계. 공통 완료 `COMPLETED`; Simulation 서비스 장기 Job(`SIMULATION`·`OPTIMIZATION`·`REEVALUATION`·`BACKTEST`)은 `PREPARING` \| `CALCULATING` \| `SAVING`을 사용하고 `QUEUED`에서는 null | String(ENUM) | X | `COMPLETED` |
+| unit | 처리 단위. Simulation·재평가·Backtest `PERIOD`, Optimization `CANDIDATE`, 저장 `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `CANDIDATE` |
 | processedCount | 현재 단계의 실제 처리 건수. 건수 개념이 없으면 null | number | X | 100 |
 | totalCount | 현재 단계의 전체 건수. 추정 불가 시 null. **추정값을 만들지 않는다** | number | X | 100 |
 | updatedAt | 진행 정보 갱신 시각. 최대 1초 또는 설정한 처리 묶음마다 갱신 | String | X | `2026-09-09T12:00:00+09:00` |
@@ -289,7 +289,7 @@ GET /api/v1/businesses/{businessId}/jobs
 | content[].type | 작업 유형. JobType | String(ENUM) | O | `SIMULATION` |
 | content[].status | Job 상태. `QUEUED` \| `RUNNING` | String(ENUM) | O | `RUNNING` |
 | content[].progress | 진행률 (0~100). 같은 단위의 `totalCount`를 알 때만 채우고 모르면 null (OQ-013) | number | X | 45 |
-| content[].phase | 현재 단계. Simulation 계열은 `PREPARING` \| `CALCULATING` \| `SAVING`, `QUEUED`에서는 null | String | X | `CALCULATING` |
+| content[].phase | 현재 단계. Simulation·Optimization·재평가·Backtest는 `PREPARING` \| `CALCULATING` \| `SAVING`, `QUEUED`에서는 null | String | X | `CALCULATING` |
 | content[].unit | 처리 단위. `PERIOD` \| `CANDIDATE` \| `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `PERIOD` |
 | content[].processedCount | 현재 단계의 처리 건수 | number | X | 18 |
 | content[].totalCount | 현재 단계의 전체 건수. 추정 불가 시 null | number | X | 40 |
@@ -626,4 +626,4 @@ POST /jobs/{jobId}/cancel
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 # Simulation 계열 JOB 계약 보완
 
-JOB-01 진행 정보, JOB-03 사용자 재시도, JOB-04 취소는 [2026-09-09 승인 계약](../simulation-job-contract.md)을 따른다. 아래 공통 예시는 다른 Job 종류에 자동 확대 적용하지 않는다.
+JOB-01 진행 정보, JOB-03 사용자 재시도, JOB-04 취소는 [2026-09-09 승인 계약](../simulation-job-contract.md)을 따른다. `BACKTEST`는 `CALCULATING`에서 `unit=PERIOD`, `processedCount=0~3`, `totalCount=3`을 사용한다. 아래 공통 예시는 그 밖의 Job 종류에 자동 확대 적용하지 않는다.
