@@ -28,11 +28,20 @@ import java.util.TreeMap;
  *   <li>입력 순서에 의존하지 않는다. 안에서 정렬한다
  * </ul>
  *
- * <h2>한 상대방에 여러 반복이 있을 수 있다</h2>
- * 건물관리 업체에 <b>매월 월세</b>와 <b>매주 청소료</b>를 함께 보내는 경우가 있다.
- * 상대방으로만 묶어 한 번 판정하면 둘 중 하나만 남고 평균 금액이 두 흐름의 혼합이 된다.
- * {@link RecurringStreamSplitter} 가 흐름을 먼저 나눈다 — {@link CandidateKey} 가 주기를
- * 키에 포함하는 이유가 이것이다.
+ * <h2>거래처당 후보 하나다</h2>
+ * 건물관리 업체에 <b>매월 월세</b>와 <b>매주 청소료</b>를 함께 보내는 경우가 있다. 그런
+ * 거래처는 후보가 하나 나오고 평균 금액이 두 흐름의 혼합이 된다 — 매주 10 만원 13 건과
+ * 매월 100 만원 3 건이면 268,750 원이다.
+ *
+ * <p>흐름을 날짜 구조로 나누려 시도했으나 <b>되돌렸다</b> (2026-09-09 2 차 리뷰). 요일로
+ * 먼저 빼면 같은 요일에 걸린 월세가 주간에 흡수되고, 일자로 먼저 빼면 주간 거래의 흩어진
+ * 일자가 가짜 월간을 만든다. 말일 반복({@code 1/31·2/28·3/31})과 평일 매일 반복도 깨졌다.
+ * 한 거래처의 흐름을 가르는 실제 신호는 날짜가 아니라 <b>금액</b>이며, 그 정확도는
+ * {@code AI-001} 의 인수조건이 요구하는 범위를 넘는다 (CLAUDE.md 8).
+ *
+ * <p>대신 <b>확정적인 평균으로 제시하지 않는다.</b>
+ * {@link DetectedCandidate#amountsLookMixed()} 가 금액이 한 가지를 설명하지 못한다는
+ * 사실을 알리고, 화면은 그것을 사용자 확인 대상으로 다룬다 (FR-NORM-013).
  *
  * <h2>유출만 다룬다</h2>
  * FR-NORM-005 가 제시하도록 요구한 여섯 항목(임대료·급여·대출/리스·공과금·구독·식자재)
@@ -64,7 +73,7 @@ public final class RecurringDetector {
 	 * @param baseDate 기준일. {@code nextExpectedOn} 을 이 날짜 이후로 계산한다.
 	 *                 <b>주입받는다</b> — 시계를 직접 읽지 않는다
 	 * @return 후보 목록. {@link CandidateKey} 순서로 정렬돼 있다. 없으면 빈 목록.
-	 *         한 상대방에서 여러 개가 나올 수 있다 — {@link RecurringStreamSplitter} 참조
+	 *         상대방·주기당 하나다
 	 */
 	public static List<DetectedCandidate> detect(List<CashFlowSample> samples, LocalDate baseDate) {
 		Objects.requireNonNull(samples, "samples");
@@ -74,11 +83,7 @@ public final class RecurringDetector {
 
 		List<DetectedCandidate> candidates = new ArrayList<>();
 		for (Map.Entry<MerchantGroup, List<CashFlowSample>> entry : grouped.entrySet()) {
-			// 한 상대방에 성격이 다른 반복이 함께 있을 수 있다 — 매월 월세와 매주 청소료.
-			// 상대방으로만 묶어 한 번 판정하면 하나만 남고 평균이 섞인다.
-			for (List<CashFlowSample> stream : RecurringStreamSplitter.split(entry.getValue())) {
-				buildCandidate(entry.getKey(), stream, baseDate).ifPresent(candidates::add);
-			}
+			buildCandidate(entry.getKey(), entry.getValue(), baseDate).ifPresent(candidates::add);
 		}
 		candidates.sort(null);
 		return List.copyOf(candidates);
@@ -105,7 +110,6 @@ public final class RecurringDetector {
 			MerchantGroup group, List<CashFlowSample> groupSamples, LocalDate baseDate) {
 
 		// 발생일 오름차순으로 고정한다. 같은 날 거래는 식별자 순으로 둬 순서를 재현 가능하게 만든다.
-		// 분리기가 이미 정렬해 넘기지만, 이 메서드가 그 전제 없이도 옳게 동작하도록 다시 정렬한다.
 		List<CashFlowSample> ordered = new ArrayList<>(groupSamples);
 		ordered.sort(Comparator
 				.comparing(CashFlowSample::occurredOn)

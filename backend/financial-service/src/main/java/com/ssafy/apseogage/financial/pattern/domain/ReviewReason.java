@@ -19,5 +19,16 @@ public enum ReviewReason {
 	PAYEE_COUNT_UNCERTAIN,
 
 	/** 반복성은 확실하지만 분류하지 못했다 (FR-NORM-009). */
-	UNCLASSIFIED
+	UNCLASSIFIED,
+
+	/**
+	 * 근거 거래의 금액이 흩어져 있어 평균이 한 가지를 설명하지 못한다.
+	 *
+	 * <p>한 거래처에 성격이 다른 반복이 함께 있을 때 나온다 — 건물관리 업체에 매월 월세와
+	 * 매주 청소료를 보내면 평균이 두 흐름의 혼합이 된다. 탐지는 거래처당 후보 하나를
+	 * 만들므로 그 사실을 숨기지 않고 사용자 확인으로 넘긴다.
+	 *
+	 * @see DetectedCandidate#amountsLookMixed()
+	 */
+	MIXED_AMOUNTS
 }

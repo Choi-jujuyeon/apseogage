@@ -97,12 +97,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
 | categoryReason | 분류 근거. Rule·AI 모두 채운다 | String | △ (`USER_INPUT`이 아니면 O) | `상대방 6인에게 매월 25일 정액 이체` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
-| reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
+| reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` \| `MIXED_AMOUNTS` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
 | alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열 | Array | O | `["RENT","UTILITY"]` |
 | frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
 | frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
 | averageAmount | 평균 금액(원) | number | O | 2500000 |
-| amountVariance | 금액 편차(원) | number | X | 0 |
+| amountVariance | 금액 편차(원). 표본표준편차다 | number | X | 0 |
 | counterparty | 거래 상대방 | String | X | `김○○` |
 | occurrenceCount | 반복 발생 횟수 | number | O | 12 |
 | payeeCount | 급여성 반복 수취인 수 (직원 수 아님) | number | X | 6 |
@@ -125,6 +125,48 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 {
   "content": [
     {
+      "candidateId": "rp_01JD7",
+      "status": "DETECTED",
+      "suggestedCategory": "UNCLASSIFIED",
+      "alternativeCategories": [],
+      "reviewReason": "UNCLASSIFIED",
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 12 },
+      "averageAmount": 310000,
+      "occurrenceCount": 4,
+      "detectionConfidence": 0.81,
+      "classificationSource": "MERCHANT_RULE",
+      "categoryConfidence": 0.0,
+      "categoryReason": "상대방·적요에 일치하는 규칙이 없음",
+      "needsReview": true,
+      "evidenceTransactions": [
+        { "transactionId": "cfe_01JD0", "occurredAt": "2026-08-12T14:20:00+09:00", "amount": 310000 },
+        { "transactionId": "cfe_01JCZ", "occurredAt": "2026-07-12T14:18:00+09:00", "amount": 310000 }
+      ],
+      "reflectedTwinVersionNo": null
+    },
+    {
+      "candidateId": "rp_01JD2",
+      "status": "DETECTED",
+      "suggestedCategory": "PAYROLL",
+      "alternativeCategories": [],
+      "reviewReason": "PAYEE_COUNT_UNCERTAIN",
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 25 },
+      "averageAmount": 5820000,
+      "occurrenceCount": 6,
+      "payeeCount": 6,
+      "detectionConfidence": 0.92,
+      "classificationSource": "MERCHANT_RULE",
+      "categoryConfidence": 0.60,
+      "categoryReason": "상대방 6인에게 매월 25일 반복 이체",
+      "needsReview": true,
+      "evidenceTransactions": [
+        { "transactionId": "cfe_01JC7", "occurredAt": "2026-08-25T09:03:00+09:00", "amount": 2400000 },
+        { "transactionId": "cfe_01JC8", "occurredAt": "2026-08-25T09:03:00+09:00", "amount": 1800000 }
+      ],
+      "reflectedTwinVersionNo": null,
+      "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
+    },
+    {
       "candidateId": "rp_01JD1",
       "status": "DETECTED",
       "suggestedCategory": "RENT",
@@ -145,48 +187,6 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
       ],
       "expectedNextAt": "2026-10-05",
       "reflectedTwinVersionNo": 7
-    },
-    {
-      "candidateId": "rp_01JD2",
-      "status": "DETECTED",
-      "suggestedCategory": "PAYROLL",
-      "alternativeCategories": ["SUPPLY"],
-      "reviewReason": "PAYEE_COUNT_UNCERTAIN",
-      "frequency": { "type": "MONTHLY", "dayOfMonth": 25 },
-      "averageAmount": 5820000,
-      "occurrenceCount": 6,
-      "payeeCount": 6,
-      "detectionConfidence": 0.92,
-      "classificationSource": "MERCHANT_RULE",
-      "categoryConfidence": 0.60,
-      "categoryReason": "상대방 6인에게 매월 25일 반복 이체",
-      "needsReview": true,
-      "evidenceTransactions": [
-        { "transactionId": "cfe_01JC7", "occurredAt": "2026-08-25T09:03:00+09:00", "amount": 2400000 },
-        { "transactionId": "cfe_01JC8", "occurredAt": "2026-08-25T09:03:00+09:00", "amount": 1800000 }
-      ],
-      "reflectedTwinVersionNo": null,
-      "note": "급여성 반복 수취인 6명으로 추정됩니다. 직원 수는 확정하지 않습니다."
-    },
-    {
-      "candidateId": "rp_01JD7",
-      "status": "DETECTED",
-      "suggestedCategory": "UNCLASSIFIED",
-      "alternativeCategories": [],
-      "reviewReason": "UNCLASSIFIED",
-      "frequency": { "type": "MONTHLY", "dayOfMonth": 12 },
-      "averageAmount": 310000,
-      "occurrenceCount": 4,
-      "detectionConfidence": 0.81,
-      "classificationSource": "MERCHANT_RULE",
-      "categoryConfidence": 0.0,
-      "categoryReason": "상대방·적요에 일치하는 규칙이 없음",
-      "needsReview": true,
-      "evidenceTransactions": [
-        { "transactionId": "cfe_01JD0", "occurredAt": "2026-08-12T14:20:00+09:00", "amount": 310000 },
-        { "transactionId": "cfe_01JCZ", "occurredAt": "2026-07-12T14:18:00+09:00", "amount": 310000 }
-      ],
-      "reflectedTwinVersionNo": null
     }
   ],
   "page": { "number": 0, "size": 20, "totalElements": 9, "totalPages": 1 }
@@ -252,6 +252,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | 후보는 **유출(`direction = OUT`) 반복만** 만든다. `FR-NORM-005`가 제시하는 6개(임대료·급여·대출/리스·공과금·구독·식자재)가 전부 유출이고, 반복 유입 탐지를 요구하는 요구사항이 없다. `recurring_pattern.direction` 컬럼은 유지하므로 요구사항이 생기면 확장할 수 있다 | FR-NORM-005, CLAUDE.md §8 |
 | `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |
 | `needsReview`와 `reviewReason`은 **한쪽만 있을 수 없다.** 검토가 필요하면 사유가 있고, 필요 없으면 사유가 없다 | FR-NORM-013 |
+| 후보는 **거래처·주기당 하나**다. 한 거래처에 성격이 다른 반복이 함께 있으면 `averageAmount`가 두 흐름의 혼합이 된다 — 매주 10만원 13건과 매월 100만원 3건이면 268,750원이다. `amountVariance / averageAmount`가 **50% 이상**이면 그 평균을 확정값으로 제시하지 않고 `needsReview: true` · `reviewReason: MIXED_AMOUNTS`로 내린다 | FR-NORM-013, BR-013 |
 | `alternativeCategories`는 **엔진이 함께 걸었던 후보**다. 교정 UI 의 선택 목록이 아니다 — 화면은 `RecurringCategory` 전체(`OTHER` 포함)를 제시하고, 이 배열은 *"엔진도 이것들을 의심했다"* 는 힌트로만 쓴다 | FR-NORM-009, FR-NORM-011 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 

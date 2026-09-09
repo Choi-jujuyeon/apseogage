@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -312,79 +313,130 @@ class RecurringDetectorTest {
 	}
 
 	@Nested
-	@DisplayName("리뷰 재현 (2026-09-09)")
+	@DisplayName("리뷰 재현 — 거래처당 후보 하나 (2026-09-09 2차)")
 	class ReviewRegression {
 
+		/**
+		 * 흐름 분리기를 폐기한 뒤의 기대값이다.
+		 *
+		 * <p>1 차 리뷰가 "같은 거래처의 주간·월간이 섞인다" 를 지적해 날짜 구조로 흐름을
+		 * 나누는 분리기를 넣었으나, 2 차 리뷰에서 다섯 갈래로 깨졌다 — 같은 요일의 월세가
+		 * 주간에 흡수되고, 주간 거래의 흩어진 일자가 가짜 월간을 만들고, 평일 매일 반복이
+		 * 주간 다섯 개가 되고, 말일 반복이 사라지고, 앵커 실패 시 다른 앵커를 안 찾았다.
+		 *
+		 * <p>되돌리고 <b>금액이 섞였다는 사실을 알리는</b> 방향으로 바꿨다. 한 거래처의
+		 * 흐름을 가르는 실제 신호는 날짜가 아니라 금액이며, 정확한 분리는 AI-001 의
+		 * 인수조건을 넘는다.
+		 */
 		@Test
-		@DisplayName("P1 · 같은 거래처의 주간·월간 지출은 서로 다른 후보로 남는다")
-		void weeklyAndMonthlyToSameMerchantRemainSeparate() {
-			// 가나관리: 매주 청소료 10만원(1/5 부터 매주 월요일), 매월 10일 월세 100만원
+		@DisplayName("주간·월간이 섞인 거래처는 후보 하나이고 금액이 섞였다고 알린다")
+		void mixedMerchantIsFlaggedInsteadOfSplit() {
+			List<CashFlowSample> samples = mixedWeeklyAndMonthly();
+
+			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
+
+			assertThat(candidates).hasSize(1);
+			DetectedCandidate mixed = candidates.get(0);
+			assertThat(mixed.averageAmount())
+					.as("13 x 100,000 + 3 x 1,000,000 = 4,300,000 을 16 으로 나눈 값이다. "
+							+ "청소료도 월세도 아닌 값이며 1 차 리뷰가 지적한 바로 그 숫자다")
+					.isEqualTo(268_750L);
+			assertThat(mixed.amountsLookMixed())
+					.as("변동계수가 임계값을 넘어 확정된 평균으로 제시하지 않는다")
+					.isTrue();
+			assertThat(mixed.amountVariationBasisPoints())
+					.as("편차 362,802 / 평균 268,750 = 135% 이며 10000 에서 상한")
+					.isEqualTo(10_000);
+		}
+
+		@Test
+		@DisplayName("정상 반복은 금액이 섞였다고 하지 않는다")
+		void cleanStreamsAreNotFlagged() {
+			assertThat(RecurringDetector.detect(monthlyOn5th("가나부동산", 2_500_000L, 3, 8), BASE_DATE)
+					.get(0).amountsLookMixed())
+					.as("완전 정액 — 변동계수 0%")
+					.isFalse();
+
+			List<CashFlowSample> utility = new ArrayList<>();
+			utility.add(sample(1L, "한국전력", 120_000L, LocalDate.of(2026, 5, 12)));
+			utility.add(sample(2L, "한국전력", 135_000L, LocalDate.of(2026, 6, 12)));
+			utility.add(sample(3L, "한국전력", 128_000L, LocalDate.of(2026, 7, 12)));
+			utility.add(sample(4L, "한국전력", 141_000L, LocalDate.of(2026, 8, 12)));
+
+			DetectedCandidate bill = RecurringDetector.detect(utility, BASE_DATE).get(0);
+			assertThat(bill.amountVariationBasisPoints())
+					.as("공과금형 변동은 6.9% 다 — 정상 반복이다")
+					.isEqualTo(691);
+			assertThat(bill.amountsLookMixed()).isFalse();
+		}
+
+		@Test
+		@DisplayName("거래처·주기당 후보가 하나라 동일성 키가 겹치지 않는다")
+		void candidateKeysAreUnique() {
+			// 같은 거래처의 5일·20일 지출. 분리기가 있을 때는 후보 2 개가 같은 키를 가졌다.
+			List<CashFlowSample> samples = new ArrayList<>();
+			for (int month = 1; month <= 4; month++) {
+				samples.add(sample(month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 5)));
+				samples.add(sample(100L + month, "가나관리", 300_000L, LocalDate.of(2026, month, 20)));
+			}
+
+			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
+
+			assertThat(candidates.stream().map(DetectedCandidate::key).distinct().count())
+					.as("키가 겹치면 재동기화에서 어느 후보를 갱신할지 알 수 없다 (Spec 핵심 설계 5)")
+					.isEqualTo(candidates.size());
+		}
+
+		@Test
+		@DisplayName("평일 매일 반복은 BUSINESS_DAY 하나다")
+		void weekdayDailyIsOneBusinessDayCandidate() {
 			List<CashFlowSample> samples = new ArrayList<>();
 			long id = 1L;
-			for (LocalDate d = LocalDate.of(2026, 1, 5); !d.isAfter(LocalDate.of(2026, 3, 30));
-					d = d.plusWeeks(1)) {
-				samples.add(sample(id++, "가나관리", 100_000L, d));
-			}
-			for (int month = 1; month <= 3; month++) {
-				samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 10)));
+			for (LocalDate date = LocalDate.of(2026, 1, 5);
+					!date.isAfter(LocalDate.of(2026, 1, 30)); date = date.plusDays(1)) {
+				if (date.getDayOfWeek() != DayOfWeek.SATURDAY
+						&& date.getDayOfWeek() != DayOfWeek.SUNDAY) {
+					samples.add(sample(id++, "마바식자재", 50_000L, date));
+				}
 			}
 
 			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
 
 			assertThat(candidates)
-					.as("상대방으로만 묶고 한 번만 판정하면 주기 하나로 합쳐지고 "
-							+ "평균이 430만/16 = 268,750원 이라는 뜻 없는 값이 된다")
-					.extracting(candidate -> candidate.key().frequency())
-					.containsExactlyInAnyOrder(Frequency.MONTHLY, Frequency.WEEKLY);
+					.as("요일별로 나누면 주간 다섯 개가 된다")
+					.hasSize(1);
+			assertThat(candidates.get(0).key().frequency()).isEqualTo(Frequency.BUSINESS_DAY);
+			assertThat(candidates.get(0).occurrenceCount()).isEqualTo(20);
 		}
 
 		@Test
-		@DisplayName("분리된 후보는 각자의 금액을 갖는다 — 서로 섞이지 않는다")
-		void separatedStreamsKeepTheirOwnAmounts() {
+		@DisplayName("말일 반복도 월간 후보가 된다 — 1/31 · 2/28 · 3/31")
+		void monthEndRecurrenceIsMonthly() {
 			List<CashFlowSample> samples = new ArrayList<>();
-			long id = 1L;
-			for (LocalDate d = LocalDate.of(2026, 1, 5); !d.isAfter(LocalDate.of(2026, 3, 30));
-					d = d.plusWeeks(1)) {
-				samples.add(sample(id++, "가나관리", 100_000L, d));
-			}
-			for (int month = 1; month <= 3; month++) {
-				samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 10)));
-			}
+			samples.add(sample(1L, "가나부동산", 2_000_000L, LocalDate.of(2026, 1, 31)));
+			samples.add(sample(2L, "가나부동산", 2_000_000L, LocalDate.of(2026, 2, 28)));
+			samples.add(sample(3L, "가나부동산", 2_000_000L, LocalDate.of(2026, 3, 31)));
 
 			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
 
-			DetectedCandidate monthly = candidates.stream()
-					.filter(c -> c.key().frequency() == Frequency.MONTHLY).findFirst().orElseThrow();
-			DetectedCandidate weekly = candidates.stream()
-					.filter(c -> c.key().frequency() == Frequency.WEEKLY).findFirst().orElseThrow();
-
-			assertThat(monthly.averageAmount()).isEqualTo(1_000_000L);
-			assertThat(monthly.periodicity().expectedDayOfMonth()).isEqualTo(10);
-			assertThat(monthly.occurrenceCount()).isEqualTo(3);
-			assertThat(weekly.averageAmount()).isEqualTo(100_000L);
-			assertThat(weekly.occurrenceCount()).isEqualTo(13);
-			assertThat(monthly.amountVariance()).isZero();
-			assertThat(weekly.amountVariance()).isZero();
+			assertThat(candidates)
+					.as("정확 일자 3 회를 요구하면 말일 반복이 사라진다. 간격 중앙값 30 일로 잡는다")
+					.hasSize(1);
+			assertThat(candidates.get(0).key().frequency()).isEqualTo(Frequency.MONTHLY);
 		}
 
 		@Test
-		@DisplayName("근거 거래가 두 후보에 중복되지 않는다")
-		void evidenceIsNotSharedBetweenStreams() {
+		@DisplayName("지급일이 흔들려도 월간 후보가 된다 — 1/25 · 2/26 · 3/25")
+		void shiftedPaydayIsMonthly() {
 			List<CashFlowSample> samples = new ArrayList<>();
-			long id = 1L;
-			for (LocalDate d = LocalDate.of(2026, 1, 5); !d.isAfter(LocalDate.of(2026, 3, 30));
-					d = d.plusWeeks(1)) {
-				samples.add(sample(id++, "가나관리", 100_000L, d));
-			}
-			for (int month = 1; month <= 3; month++) {
-				samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 10)));
-			}
+			samples.add(sample(1L, "가나부동산", 2_000_000L, LocalDate.of(2026, 1, 25)));
+			samples.add(sample(2L, "가나부동산", 2_000_000L, LocalDate.of(2026, 2, 26)));
+			samples.add(sample(3L, "가나부동산", 2_000_000L, LocalDate.of(2026, 3, 25)));
 
 			List<DetectedCandidate> candidates = RecurringDetector.detect(samples, BASE_DATE);
 
-			List<Long> all = candidates.stream()
-					.flatMap(candidate -> candidate.evidenceEventIds().stream()).toList();
-			assertThat(all).doesNotHaveDuplicates();
+			assertThat(candidates).hasSize(1);
+			assertThat(candidates.get(0).key().frequency()).isEqualTo(Frequency.MONTHLY);
 		}
 	}
 
@@ -407,6 +459,20 @@ class RecurringDetectorTest {
 		samples.add(sample(102L, "마바식자재", 470_000L, LocalDate.of(2026, 8, 10)));
 		samples.add(sample(103L, "마바식자재", 460_000L, LocalDate.of(2026, 8, 17)));
 		samples.add(sample(104L, "마바식자재", 480_000L, LocalDate.of(2026, 8, 24)));
+		return samples;
+	}
+
+	/** 매주 청소료 10 만원 13 건 + 매월 5 일 월세 100 만원 3 건. 평균이 섞인다. */
+	private static List<CashFlowSample> mixedWeeklyAndMonthly() {
+		List<CashFlowSample> samples = new ArrayList<>();
+		long id = 1L;
+		for (LocalDate date = LocalDate.of(2026, 1, 5);
+				!date.isAfter(LocalDate.of(2026, 3, 30)); date = date.plusWeeks(1)) {
+			samples.add(sample(id++, "가나관리", 100_000L, date));
+		}
+		for (int month = 1; month <= 3; month++) {
+			samples.add(sample(100L + month, "가나관리", 1_000_000L, LocalDate.of(2026, month, 5)));
+		}
 		return samples;
 	}
 
