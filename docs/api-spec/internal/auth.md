@@ -32,7 +32,7 @@ CLAUDE.md §5   Redis·Auth 동시 장애 시 fail-closed(5xx)
 | 항목 | 소비자 요구 |
 |---|---|
 | 입력 | `userId` (JWT `sub`에서 나온 값) |
-| 출력 | 그 사용자가 접근할 수 있는 `businessId` 목록과 각 사업장의 `storeId` 목록, 역할 |
+| 출력 | 그 사용자가 접근할 수 있는 `businessId` 목록과 각 사업장의 `storeId` 목록, 역할. Simulation 접수 소비자는 선택 사업장의 서버 소유 `minimumReserveAmount`도 필요하며 구체 응답 위치는 Auth 소유자 검토로 확정 |
 | 타임아웃 | **1초.** 모든 요청 경로에 있으므로 여기서 늦어지면 전체가 늦어진다 (§13.5) |
 | 실패 시 | Gateway는 **fail-closed.** `5xx`를 반환하고 요청을 통과시키지 않는다 |
 | 캐시 | Auth가 **권한 캐시의 유일한 writer**다 (`NFR-011`). Gateway는 read-only |
@@ -44,6 +44,7 @@ CLAUDE.md §5   Redis·Auth 동시 장애 시 fail-closed(5xx)
    - 단건: 응답이 작다. 여러 사업장을 순회하면 호출이 늘어난다
 2. **캐시 TTL과 무효화** — 권한이 바뀌었을 때 Gateway의 캐시를 어떻게 지우는가 (Kafka 이벤트? TTL만?)
 3. **`X-User-Id` 헤더 없이 부르는 경로인지** — 이 호출은 사용자 문맥 자체가 조회 대상이다 (§13.3)
+4. **Simulation 접수 설정 전달 방식** — `AUTH-I01` 단건 권한 응답에 `minimumReserveAmount`를 포함할지 별도 Auth 내부 조회로 분리할지. 어느 방식이든 Gateway가 확인한 값을 Simulation 접수 Snapshot에 고정하고 외부 Client 값이나 0원 기본값은 사용하지 않는다.
 
 ### 골격만 남긴 이유
 

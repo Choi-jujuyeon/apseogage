@@ -125,13 +125,14 @@ TWIN-05 및 SIM-02의 기본/계획 월별 결과는 다음 의미를 공유한�
 
 ## 5. 위험 지표의 해상도
 
-기존 `summary.minimumBalance`·`firstCashGapAt` 등은 평가 범위·해상도 없이는 의미가 모호하다. 기존 필드를 월말 값으로 조용히 바꾸지 않는다.
+기존 `summary.minimumBalance`·`firstCashGapAt` 등은 평가 범위·해상도 없이는 의미가 모호하다. 일별 위험과 월별 위험을 아래처럼 분리하고 기존 필드를 월말 값으로 조용히 바꾸지 않는다.
 
-- `riskBasis` 보완안: `from`, `to`, `resolution`, `limitations`. 날짜 원장이 있는 구간과 월말만 평가한 구간은 별도 항목으로 반환한다.
-- 월말 전용 필드안: `minimumMonthEndBalance`, `minimumMonthEndBalanceMonth`, `firstCashGapMonth`, `reserveBreachMonthCount`.
-- 기존 일자형 필드는 해당 구간의 원장으로 계산될 때만 값이 유효하다. `null`이 “미발생”인지 “해당 해상도 판정 불가”인지 상태/사유로 구분해야 한다.
-- 기간 전체 최저값·최초일을 필수로 요구하는 기존 응답과 새 월별 전용 경로의 null/필수성 이행은 **REVIEW 차단 항목**이다. 구현자가 월말일을 가짜 발생일로 채우지 않는다.
-- SIM-03의 30일 상세는 유지하며 12개월 전체의 일별 상세가 있는 것처럼 표시하지 않는다. DASH와 RES는 동일 결과의 원래 지표를 사용한다.
+- `dailyRisk`: `riskBasis {from,to,resolution:"DAILY",limitations}`, `minimumReserveAmount`, `firstCashGapAt`, `firstReserveBreachAt`, `minimumBalance`, `minimumBalanceAt`, `maximumShortfall`, `minimumReserveMargin`, `cashGapRecoveryAt`, `reserveRecoveryAt`.
+- `monthlyRisk`: `riskBasis {from,to,resolution:"MONTHLY",limitations}`, `minimumMonthEndBalance`, `minimumMonthEndBalanceMonth`, `firstCashGapMonth`, `reserveBreachMonthCount`, `minimumGoalMargin`, `cashGapRecoveryMonth`, `reserveRecoveryMonth`.
+- `dailyRisk`는 `baseDate`부터 `baseDate + 29일`까지 정확히 30개 캘린더 날짜의 일별 원장으로 계산한다. 일 종료 잔액이 0원 미만일 때만 Cash Gap이고 `minimumReserveAmount` 미만일 때 Reserve Breach다. 기준과 같은 값은 위반이 아니다.
+- `minimumReserveMargin`은 30일 일별 최저 잔액과 최소 유지 잔액의 차이다. `minimumGoalMargin`은 월별 보유 목표 대비 `min(월말 잔액 - 해당 월 목표)`다. API에서 둘을 `safetyMargin` 하나로 합치지 않는다.
+- 일자형 필드의 `null`은 해당 `riskBasis` 범위 안에서 미발생 또는 미회복을 뜻한다. 원장이 없어 판정할 수 없으면 `limitations`와 별도 가용 상태로 표현하고 미발생으로 가장하지 않는다.
+- SIM-03의 30일 상세는 유지하며 12개월 전체의 일별 상세가 있는 것처럼 표시하지 않는다. SIM-02·TWIN-05·DASH와 RES는 동일 결과의 원래 지표와 해상도를 사용하고 월말일을 가짜 발생일로 채우지 않는다.
 
 ## 6. 나비효과 정성 추천 — CARD-10
 

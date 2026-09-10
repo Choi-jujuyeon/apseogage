@@ -10,11 +10,12 @@
 아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
 
 <details>
-<summary>관련 구현 업무 23건 보기</summary>
+<summary>관련 구현 업무 24건 보기</summary>
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
 | [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-RES-019 |
+| [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-RES-014 |
 | [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-RES-018 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-RES-017, FR-RES-018 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-RES-003 |
@@ -33,7 +34,7 @@
 | [FE-017](../요구사항%20정의서.md#work-fe-017) | 저장 시나리오 최신 Twin 재평가·변화 화면 구현 | 박재명 | Medium | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [FE-020](../요구사항%20정의서.md#work-fe-020) | Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현 | 박재명 | High | FR-RES-012, FR-RES-021 |
 | [FE-021](../요구사항%20정의서.md#work-fe-021) | 계획 초안 1개·임시 저장·활성 선택 UX 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
-| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-RES-018, FR-RES-019 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 회귀·KPI·결과 계약 일관성 검증 | 최태선 | High | FR-RES-017, FR-RES-018, FR-RES-019 |
 | [QA-004](../요구사항%20정의서.md#work-qa-004) | Sprint 3 비연속 실행 월·계획 결과·저장 통합 검증 | 박상은 | High | FR-RES-017 |
 | [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-RES-020, FR-RES-021 |
 | [QA-010](../요구사항%20정의서.md#work-qa-010) | v1.5 요구사항·API·ERD 계약 정합성 검토 | 박재명 | High | FR-RES-020, FR-RES-021 |
@@ -56,7 +57,7 @@
 | FR-RES-011 | 불러오기가 편집 중 초안을 덮어쓸 경우 확인해야 한다. | 확인 전 기존 초안을 변경하지 않는다. | Highest |
 | FR-RES-012 | SAVED 시나리오를 히스토리에서 열어 명시적으로 재평가를 접수하거나 사용자가 재계산을 요청하면 최신 Twin으로 재평가할 수 있어야 한다. | 상세 GET 자체는 Job을 만들지 않고 `RES-04` 호출로 `USER_OPENED` 또는 `USER_REQUESTED` Job을 만든다. 저장 당시 결과는 보존하고 최신 재평가 결과·기준 시각·변화량을 별도 이력으로 비교하며 SAVED를 자동 활성화하지 않는다. | Highest |
 | FR-RES-013 | 재평가 시 판정 변화와 주요 원인을 표시해야 한다. | 최저 잔액·Cash Gap 변화 원인을 제공한다. | Highest |
-| FR-RES-014 | 결과 화면의 ‘부족’ 용어는 Cash Gap과 최소 유지 잔액 위반 중 무엇인지 표시해야 한다. | 양수 잔액을 Cash Gap으로 표시하지 않는다. | Highest |
+| FR-RES-014 | 결과 화면의 ‘부족’ 용어는 Cash Gap과 최소 유지 잔액 위반 중 무엇인지 표시해야 한다. | 일 종료 잔액이 0원 미만일 때만 Cash Gap이고, 0원 이상이지만 `minimumReserveAmount` 미만이면 최소 유지 잔액 위반으로 표시한다. 두 위반과 회복 시점을 각각 구분한다. | Highest |
 | FR-RES-015 | Result의 계산 상태·계산 기준 시각을 표시하고 식별자·버전은 내부 추적·검증에 유지해야 한다. | Preview·최종·과거 결과와 오래된 결과를 구분하되 Result/Scenario ID·Twin/Engine·예측 모델 버전은 사용자에게 표시하지 않는다. | Highest |
 | FR-RES-016 | 사용자는 저장 시나리오를 보관 상태로 전환할 수 있어야 한다. | ARCHIVED는 기본 목록에서 분리된다. | Medium |
 | FR-RES-017 | MVP 결과 비교는 사용자 화면의 `기본 예상`과 현재 실행한 계획 1개를 기본 단위로 해야 한다. | 두 결과가 같은 기준월·기간·Twin 버전으로 나란히 표시된다. | Highest |

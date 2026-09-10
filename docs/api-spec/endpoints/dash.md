@@ -42,14 +42,16 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
+| businessId/storeId | 응답이 속한 권한 경계와 분석 단위 | string/string |
+| baseMonth | 전망 12개월의 첫 달. 적용 Result의 기준월 | YYYY-MM |
 | asOf | 데이터 기준 시각 | datetime |
-| current | 현재 잔액·사용 가능 현금·이번 달 순현금 | object |
+| current | 현재 잔액·사용 가능 현금과 차감 구성·이번 달 실제 유입/유출/순현금 | object |
 | operatingPolicy | v6 운영 목표 Snapshot. 기본 예상은 null | object/null |
 | goalEvaluation | 적용 결과의 월별 목표·미달·성과·해상도. BASELINE은 null | object/null |
-| appliedResult | ACTIVE_PLAN 또는 BASELINE과 결과 ID | object |
+| appliedResult | ACTIVE_PLAN 또는 BASELINE과 결과 ID·Twin·Scenario·Engine 버전 | object |
 | historicalMonthly | 직전 12개월 실제 유입·유출·순현금흐름 | array |
 | forecastMonthly | 적용 결과의 향후 12개월 월별 값 | array |
-| forecastSummary | 최저 잔액·종료 잔액·Cash Gap·유보금 위반 | object |
+| forecastSummary | 향후 3개월/연간/월평균 순현금·음수 월 수·최저 순현금 월·최저 잔액과 원래 해상도의 시점·종료 잔액·Cash Gap·최소 유지 잔액 위반·한계 | object |
 | upcomingCashflows | 향후 30일 예정 유입·유출 | array |
 | planSchedule | 현재 적용 결과의 12개월 카드/효과 일정. 아래 상세 정의 참고. BASELINE은 빈 배열, 조회 불가는 null | array/null |
 | changes | 미확인 중요 변화 | array |
@@ -57,36 +59,66 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 
 ```json
 {
+  "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+  "baseMonth": "2026-09",
   "asOf": "2026-09-02T10:00:00+09:00",
   "current": {
     "cashBalance": 12800000,
     "availableCash": 7600000,
+    "availableCashBreakdown": {
+      "remainingFixedCosts": 4200000,
+      "taxReserve": 1000000
+    },
+    "currentMonthCashIn": 9500000,
+    "currentMonthCashOut": 8100000,
     "currentMonthNetCashFlow": 1400000
   },
   "appliedResult": {
     "type": "ACTIVE_PLAN",
     "scenarioId": "scn_01",
     "resultId": "res_01",
-    "label": "겨울 확장 계획"
+    "label": "겨울 확장 계획",
+    "twinVersion": 14,
+    "scenarioVersion": 5,
+    "engineVersion": "1.3.0"
   },
   "historicalMonthly": [
     {
       "month": "2025-09",
+      "cashIn": 9800000,
+      "cashOut": 8700000,
       "netCashFlow": 1100000
     }
   ],
   "forecastMonthly": [
     {
       "month": "2026-09",
+      "cashIn": 23000000,
+      "cashOut": 20500000,
       "netCashFlow": 2500000,
       "endingBalance": 8100000
     }
   ],
   "forecastSummary": {
+    "nextThreeMonthsNetCashFlow": 6800000,
+    "annualNetCashFlow": 25000000,
+    "averageMonthlyNetCashFlow": 2083333,
+    "negativeNetCashFlowMonthCount": 2,
+    "lowestNetCashFlowMonth": "2026-11",
     "minimumBalance": 4200000,
+    "minimumBalanceAt": "2027-01",
+    "riskResolution": "MONTHLY",
     "endingBalance": 7600000,
     "firstCashGapAt": null,
-    "reserveBreachMonthCount": 1
+    "firstReserveBreachAt": "2027-01",
+    "reserveBreachMonthCount": 1,
+    "maximumShortfall": 0,
+    "safetyMargin": -1800000,
+    "recoveryAt": "2027-02",
+    "limitations": [
+      "2026-10 이후는 월말 해상도입니다."
+    ]
   },
   "upcomingCashflows": [],
   "planSchedule": [
@@ -147,7 +179,7 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 }
 ```
 
-배열 예시는 SIM-02의 동일 res_01에서 일부 월만 발췌했다. 실제 forecastMonthly/goalEvaluation.monthly는 12개월이며 같은 월의 잔액이 일치해야 한다.
+배열 예시는 SIM-02의 동일 res_01에서 일부 월만 발췌했다. 실제 forecastMonthly/goalEvaluation.monthly는 12개월이며 같은 월의 잔액이 일치해야 한다. `nextThreeMonthsNetCashFlow`는 `baseMonth` 다음 달부터 3개월의 `forecastMonthly[].netCashFlow` 합계다. `annualNetCashFlow`·`averageMonthlyNetCashFlow`·`negativeNetCashFlowMonthCount`의 정의와 반올림 규칙은 SIM-02와 같다. `lowestNetCashFlowMonth`는 12개월 중 순현금흐름이 가장 작은 월이며 최저 잔액 발생 시점과 같은 개념이 아니다. 위험 시점은 `riskResolution`이 나타내는 원래 계산 해상도를 유지하고 판정 한계는 `limitations`에서 숨기지 않는다.
 
 ### 2-1. 맞춤 계획 일정 — 최종 프로토타입 정합화, REVIEW
 
@@ -188,11 +220,16 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 - [고정 아키텍처](../../아키텍쳐_v2.html)를 따른다. 브라우저는 같은 오리진의 `/api/v1`을 통해 Nginx → Gateway로 요청한다. Financial/Simulation의 Private 주소나 DB에 직접 접근하지 않는다.
 - 현재 금융정보는 Financial, 적용 계획·Run·Result는 Simulation 책임이다. 이 문서는 별도 Scenario Service 신설을 뜻하지 않는다. 통합 응답을 조합하는 구체적 내부 구현은 서비스 간 계약과 함께 확인하며 FE가 금융 수치를 재계산하지 않는다.
 - KPI와 forecastMonthly는 동일 resultId·baseMonth에서 생성한다.
+- current의 실제 확정값과 forecastMonthly의 전망값을 섞지 않는다. `availableCash`는 `cashBalance - remainingFixedCosts - taxReserve`이며 부채를 차감하거나 상계하지 않는다.
 - 직전 12개월 실제와 향후 12개월 예측을 연속된 하나의 시계열로 위장하지 않는다.
 
 ### 6. 검증 항목
 
 - [ ] ACTIVE 유무에 따라 appliedResult가 정확히 전환된다.
 - [ ] 월 라벨이 결과 상세와 한 칸도 어긋나지 않는다.
+- [ ] `businessId`·`storeId`·`baseMonth` 및 appliedResult의 resultId·Twin·Scenario·Engine 버전이 SIM-02의 동일 결과와 일치한다.
+- [ ] forecastMonthly 12개월의 현금 필드·월말 잔액·요약 KPI가 SIM-02의 같은 배열과 원 단위까지 일치한다.
+- [ ] 향후 3개월 누적은 기준월을 제외한 다음 달부터 3개월이며, 자료 부족·미관측을 0원으로 채우지 않는다.
+- [ ] 현재 잔액·가용 현금·이번 달 실제 순현금·전망 순현금·월중 최저·최저 월말잔액을 서로 다른 개념으로 유지한다.
 - [ ] 계획 일정의 결과 ID·월말 잔액이 현재 적용 Result/forecastMonthly와 일치한다.
 - [ ] 일정 없음·조회 전 상태에서 임의 일정/금액을 채우지 않는다.
