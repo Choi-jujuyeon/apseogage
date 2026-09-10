@@ -7,6 +7,10 @@ logging:
     com.github.dockerjava: WARN
 
 apseogage:
+  gateway:
+    jwt:
+      # 공통 Context 테스트는 실제 RSA 키가 필요하지 않다. JWT 설정 테스트가 별도로 검증한다.
+      enabled: false
   # Kafka 를 띄우지 않는 테스트에서 리스너·스케줄러가 붙으면
   # 연결 실패 로그가 계속 나고 테스트가 느려진다.
   # 필요한 테스트는 @SpringBootTest(properties = ...) 로 켠다.

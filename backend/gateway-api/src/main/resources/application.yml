@@ -35,6 +35,12 @@ management:
     health:
       show-details: when-authorized
 
+apseogage:
+  gateway:
+    jwt:
+      # Auth 개인키는 Gateway에 주입하지 않는다. 공개키로 검증만 한다.
+      public-key-base64: ${JWT_PUBLIC_KEY_BASE64:}
+
 # API 문서 — 기본은 켜두고 운영 프로파일에서 끈다
 springdoc:
   api-docs:
