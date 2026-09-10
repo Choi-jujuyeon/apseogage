@@ -2,6 +2,8 @@
 /* eslint-disable */
 import React from 'react'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
+import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
+import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
 const LFASSET = A;
 (function () {
   const { Panel, Button, Badge, TipBox, StatCard, GameCard, LineChart, InsightItem, Input, IconButton, Tabs } = prototypeWindow.DS;
@@ -337,20 +339,23 @@ const LFASSET = A;
     </svg>
   );
 
-  prototypeWindow.SimPick = function SimPick({ onNext, onBack }) {
-    const [sel, setSel] = React.useState(['직원 채용', '광고비 집행']);
+  prototypeWindow.SimPick = function SimPick({ onNext, onBack, picked, amounts, draftState, onDraftChange }) {
+    const [sel, setSel] = React.useState(() => picked ?? ['직원 채용', '광고비 집행']);
+    const [moneyValues, setMoneyValues] = React.useState(() => ({ ...(amounts || prototypeWindow.SIM_MONEY) }));
+    const cancelledAmount = React.useRef(false);
+    const [amountError, setAmountError] = React.useState(null);
     const [cat, setCat] = React.useState('인력');
     const [q, setQ] = React.useState('');
     const [focus, setFocus] = React.useState(null);
     const [amtOn, setAmtOn] = React.useState(null);
     const [amtVal, setAmtVal] = React.useState('');
-    const [amtTick, bumpAmt] = React.useReducer(x => x + 1, 0);
-    const [mine, setMine] = React.useState([]);
+    const [mine, setMine] = React.useState(() => structuredClone(draftState?.mine || []));
     const [draft, setDraft] = React.useState({ name: '' });
     const [making, setMaking] = React.useState(null);
     /* AI가 낸 연쇄를 사장님이 고치거나 더할 수 있게 */
     const [editing, setEditing] = React.useState(null);
-    const [chainEdit, setChainEdit] = React.useState({});
+    const [chainEdit, setChainEdit] = React.useState(() => structuredClone(draftState?.chainEdit || {}));
+    React.useEffect(() => { onDraftChange?.(sel, moneyValues, { mine, chainEdit }); }, [sel, moneyValues, mine, chainEdit]);
     const [hist, setHist] = React.useState({ past: [], future: [] });
     const commit = next => { setHist(h => ({ past: [...h.past, chainEdit], future: [] })); setChainEdit(next); };
     const undo = () => {
@@ -610,12 +615,18 @@ const LFASSET = A;
                     </span>
                     <span style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 14 }}>
                       {(() => {
-                        const money = prototypeWindow.SIM_MONEY[name];
+                        const money = moneyValues[name];
                         const editable = money != null && cost.indexOf('—') < 0;
                         const commit = () => {
-                          const v = Number(String(amtVal).replace(/[^0-9-]/g, ''));
-                          if (!isNaN(v) && String(amtVal).trim() !== '') prototypeWindow.SIM_MONEY[name] = v;
-                          setAmtOn(null); bumpAmt();
+                          if (cancelledAmount.current) return;
+                          const text = String(amtVal).trim();
+                          const v = Number(text);
+                          if (!/^-?\d+(?:\.\d{1,4})?$/.test(text) || !Number.isSafeInteger(Math.round(v * 10000))) {
+                            setAmountError('금액을 숫자로 입력해주세요. 소수점은 4자리까지 가능해요.'); return;
+                          }
+                          cancelledAmount.current = true;
+                          setMoneyValues(values => ({ ...values, [name]: v }));
+                          setAmountError(null); setAmtOn(null);
                         };
                         if (!editable) {
                           return (
@@ -628,9 +639,9 @@ const LFASSET = A;
                         if (amtOn === name) {
                           return (
                             <span style={{ minWidth: 108, display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
-                              <input autoFocus value={amtVal}
+                              <input autoFocus aria-label={name + ' 금액 (만원)'} value={amtVal}
                                 onChange={e => setAmtVal(e.target.value)}
-                                onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setAmtOn(null); }}
+                                onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { cancelledAmount.current = true; setAmountError(null); setAmtOn(null); } }}
                                 onBlur={commit}
                                 onClick={e => e.stopPropagation()}
                                 style={{
@@ -640,12 +651,13 @@ const LFASSET = A;
                                   font: 'var(--fw-bold) 14px/1 var(--font-num)', color: 'var(--text-title)'
                                 }} />
                               <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>만원</span>
+                              {amountError && <span role="alert" style={{ maxWidth: 180, whiteSpace: 'normal', fontSize: 12 }}>{amountError}</span>}
                             </span>
                           );
                         }
                         return (
                           <button type="button" title="금액 고치기"
-                            onClick={e => { e.stopPropagation(); setAmtVal(String(money)); setAmtOn(name); }}
+                            onClick={e => { e.stopPropagation(); cancelledAmount.current = false; setAmountError(null); setAmtVal(String(money)); setAmtOn(name); }}
                             style={{
                               all: 'unset', cursor: 'pointer', boxSizing: 'border-box', minWidth: 108,
                               display: 'inline-flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 5,
@@ -825,15 +837,16 @@ const LFASSET = A;
   /* 3. 기간 정하기 — 고른 카드를 언제 할지 */
   const WHEN_MONTHS = prototypeWindow.SIM_MONTHS;
 
-  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans }) {
+  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, onDraftChange }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     /* 카드마다 몇 달 할지를 먼저 정하고, 시작 달은 여러 번 고를 수 있습니다 */
     const [plan, setPlan] = React.useState(() =>
       Object.fromEntries(CARDS.map((n, k) => {
+        if (plans?.[n]) return [n, structuredClone(plans[n])];
         const sp = spans && spans[n];
         return [n, sp ? { starts: [sp[0]], len: Math.max(1, sp[1] - sp[0] + 1) } : { starts: [2 + (k % 6)], len: 1 }];
       })));
-    const [auto, setAuto] = React.useState({});
+    const [auto, setAuto] = React.useState(() => Object.fromEntries(CARDS.filter(n => autos && Object.hasOwn(autos, n)).map(n => [n, autos[n]])));
     const maxLen = p => 12 - (p.starts.length ? Math.max.apply(null, p.starts) : 0);
     const endOf = (m, len) => Math.min(11, m + len - 1);
     const toggleStart = (n, m) => setPlan(s2 => {
@@ -853,6 +866,7 @@ const LFASSET = A;
       if (!p.starts.length) return [n, [2, 2]];
       return [n, [p.starts[0], endOf(p.starts[p.starts.length - 1], p.len)]];
     }));
+    React.useEffect(() => { onDraftChange?.(span, auto, plan); }, [plan, auto]);
 
     /* 시작 달 — 여러 달을 골라 같은 기간으로 반복할 수 있습니다 */
     const StartRail = ({ n, disabled }) => {
@@ -1093,7 +1107,7 @@ const LFASSET = A;
     return st || { low: 0, lowM: 0, end: 0, gain: 0 };
   };
 
-  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus }) {
+  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     const [mode, setMode] = React.useState(type === '최고 매출형' ? '최고 매출형' : '지키기형');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
@@ -1102,7 +1116,7 @@ const LFASSET = A;
     const TGT = SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
     const FLOOR = Math.round(TGT.reduce((s2, v) => s2 + v, 0) / 12);
     const BASE = [1000, 1080, 1110, 1150, 1120, 1220, 1140, 1230, 930, 1010, 1090, 1160];
-    const COST = prototypeWindow.SIM_MONEY;
+    const COST = amounts || prototypeWindow.SIM_MONEY;
     const LIFT = prototypeWindow.SIM_EFFECT;
 
     /* 첫 회차를 옮기면 나머지 회차도 같은 간격으로 따라옵니다 */
@@ -1110,19 +1124,18 @@ const LFASSET = A;
     /* 회차 사이의 빈 달에는 그 카드가 돌지 않습니다 */
     const inRun = (n, m) => runsOf(SPAN, n).some(([ra, rb]) => m >= ra && m <= rb);
     const initial = () => spans || Object.fromEntries(CARDS.map((n, k) => [n, [2 + (k % 6), 3 + (k % 6)]]));
-    const [span, setSpan] = React.useState(initial);
-    const [locks, setLocks] = React.useState({});
+    const [restoredPlacement] = React.useState(() => reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
+    const [layout, dispatchLayout] = React.useReducer(layoutHistory, null, () => createLayoutHistory({ span: restoredPlacement.span, locks: restoredPlacement.locks }));
+    const { span, locks } = layout.present;
+    const { past, future, memos: saves, activeMemoId: vAct } = layout;
+    const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
     const [drag, setDrag] = React.useState(null);
     const [sel, setSel] = React.useState(CARDS[0]);
-    const [saves, setSaves] = React.useState([]);
-    const [vAct, setVAct] = React.useState(null);
     const [busy, setBusy] = React.useState(false);
     const [tip, setTip] = React.useState(null);
     const [ripOpen, setRipOpen] = React.useState(0);
     const [ripModal, setRipModal] = React.useState(null);
     const [hover, setHover] = React.useState(null);
-    const [past, setPast] = React.useState([]);
-    const [future, setFuture] = React.useState([]);
     const [confirm, setConfirm] = React.useState(false);
     /* 카드가 많으면 스크롤 대신 페이지로 나눠서 보여줍니다 */
     const PER = 6;
@@ -1137,38 +1150,20 @@ const LFASSET = A;
       const first = CARDS[np * PER];
       if (first) setSel(first);
     };
-    const remember = () => {
-      setPast(p => [...p.slice(-19), { span: { ...span }, locks: { ...locks } }]);
-      setFuture([]);
-    };
-    const undo = () => setPast(p => {
-      if (!p.length) return p;
-      const last = p[p.length - 1];
-      setFuture(f => [{ span: { ...span }, locks: { ...locks } }, ...f.slice(0, 19)]);
-      setSpan(last.span); setLocks(last.locks);
-      return p.slice(0, -1);
-    });
-    const redo = () => setFuture(f => {
-      if (!f.length) return f;
-      const next = f[0];
-      setPast(p => [...p.slice(-19), { span: { ...span }, locks: { ...locks } }]);
-      setSpan(next.span); setLocks(next.locks);
-      return f.slice(1);
-    });
-
-    const move = (n, to) => setSpan(s2 => {
-      if (locks[n]) return s2;
-      setPast(p => [...p.slice(-19), { span: { ...s2 }, locks: { ...locks } }]);
-      setFuture([]);
+    const undo = () => dispatchLayout({ type: 'undo' });
+    const redo = () => dispatchLayout({ type: 'redo' });
+    const move = (n, to) => {
+      if (locks[n]) return;
       setNote(null);
-      const [a, b] = s2[n], w = b - a;
+      const [a, b] = span[n], w = b - a;
       const na = Math.max(0, Math.min(11 - w, to));
-      return { ...s2, [n]: [na, na + w] };
-    });
-    const toggleLock = n => setLocks(l => ({ ...l, [n]: !l[n] }));
+      setSpan({ ...span, [n]: [na, na + w] });
+    };
+    const toggleLock = n => dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
 
     /* 나비효과 — 항목마다 비율(%)과 기간(달)을 사장님이 정합니다 */
-    const [rip, setRip] = React.useState(() => prototypeWindow.ripConfig(CARDS));
+    const [rip, setRip] = React.useState(() => restoredPlacement.rip);
+    React.useEffect(() => { onPlacementChange?.({ span, locks, rip }); }, [span, locks, rip]);
     const editRip = (n, side, patch) => setRip(v => {
       const cur = prototypeWindow.ripCfgOf(n, v);
       const next = side === 'on'
@@ -1188,7 +1183,7 @@ const LFASSET = A;
         for (let m = 0; m < 12; m++) out[m] += d[m];
       });
       return out;
-    }, [CARDS.join(), rip]);
+    }, [CARDS.join(), rip, COST, plans]);
 
     const curve = React.useMemo(() => balance(span), [span, balance]);
     const low = Math.min(...curve);
@@ -1226,20 +1221,13 @@ const LFASSET = A;
           const sc = scoreOf(trial, floor);
           if (sc < bestScore) { bestScore = sc; best = trial; }
         }
-        if (bestScore < current) { remember(); setSpan(best); }
+        if (bestScore < current) { setSpan(best); }
         setBusy(false);
       }, 900);
     };
 
-    const save = () => setSaves(v => {
-      const id = v.length + 1;
-      setVAct(id);
-      return [...v, {
-        id: id, low: Math.min(...curve), end: curve[11],
-        breaks: curve.filter(x => x < FLOOR).length, span: { ...span }, locks: { ...locks }
-      }];
-    });
-    const restore = sv => { remember(); setSpan({ ...sv.span }); setLocks({ ...sv.locks }); setVAct(sv.id); };
+    const save = () => dispatchLayout({ type: 'save', basis: String(inputVersion) });
+    const restore = sv => dispatchLayout({ type: 'restore', id: sv.id, validate: value => validPreviewLayout(value, CARDS, initial(), plans) });
 
     const lockCount = CARDS.filter(n => locks[n]).length;
 
@@ -1306,7 +1294,6 @@ const LFASSET = A;
     }, [recSig]);
     const aiSpan = recPick != null ? RECS[recPick].span : null;
     const applyRec = i => {
-      remember();
       setRecPick(i);
       setSpan(Object.assign({}, RECS[i].span));
       setMode(RECS[i].key);
@@ -1527,12 +1514,16 @@ const LFASSET = A;
             </span>
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
+            {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
             <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
 
         {executionStatus}
+        <span style={{ font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+          {draftName && <><strong>{draftName}</strong> · </>}화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.
+        </span>
         {/* 달마다 통장에 남는 돈 — 화면 위쪽 메인 자리 */}
         <div style={{
           flex: '0 0 auto', display: 'flex', flexDirection: 'column', padding: '18px 22px 16px',
@@ -1776,7 +1767,7 @@ const LFASSET = A;
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: future.length ? 'var(--text-body)' : 'var(--ink-300)'
                 }}>다시 실행</button>
 
-                <button type="button" onClick={save} title="지금 화면의 배치를 저장해요"
+                <button type="button" onClick={save} title="현재 화면에서만 쓸 배치 메모를 남겨요"
                   onMouseDown={e => { e.currentTarget.style.transform = 'translateY(3px)'; e.currentTarget.style.boxShadow = '0 1px 0 var(--brand-deep)'; }}
                   onMouseUp={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
                   onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
@@ -1835,7 +1826,7 @@ const LFASSET = A;
                 display: 'flex', alignItems: 'center', gap: 8,
                 paddingTop: 10, borderTop: '1px solid var(--line-soft)'
               }}>
-                <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap', flex: '0 0 auto' }}>저장한 배치</span>
+                <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap', flex: '0 0 auto' }}>배치 메모</span>
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
                 {saves.map(sv => {
                   const on = vAct === sv.id;
@@ -1843,16 +1834,16 @@ const LFASSET = A;
                     <span key={sv.id} onMouseEnter={() => setHover(sv.id)} onMouseLeave={() => setHover(null)}
                       style={{ position: 'relative', display: 'inline-flex' }}>
                       <button type="button" onClick={() => restore(sv)}
-                        title={'가장 적은 잔액 ' + sv.low.toLocaleString() + '만원 · 눌러서 이 버전으로'} style={{
+                        title={'입력 기준 ' + sv.basis + ' · 현재 금액·효과로 배치를 다시 확인해요'} style={{
                           all: 'unset', cursor: 'pointer', boxSizing: 'border-box', whiteSpace: 'nowrap',
                           display: 'inline-flex', alignItems: 'center', padding: '7px 26px 7px 12px', borderRadius: 11,
                           background: on ? 'var(--ink-900)' : 'var(--white)',
                           color: on ? 'var(--white)' : 'var(--text-body)',
                           boxShadow: on ? '0 2px 0 #000' : 'inset 0 0 0 1px var(--line)',
                           font: 'var(--fw-bold) 12px/1 var(--font-ui)'
-                        }}>버전 {sv.id}</button>
-                      <button type="button" aria-label={'버전 ' + sv.id + ' 삭제'}
-                        onClick={() => { setSaves(v => v.filter(x => x.id !== sv.id)); if (vAct === sv.id) setVAct(null); setHover(null); }}
+                        }}>메모 {sv.id}</button>
+                      <button type="button" aria-label={'배치 메모 ' + sv.id + ' 삭제'}
+                        onClick={() => { dispatchLayout({ type: 'remove', id: sv.id }); setHover(null); }}
                         style={{
                           all: 'unset', cursor: 'pointer', position: 'absolute', top: 6, right: 7,
                           width: 15, height: 15, borderRadius: 999,
@@ -1867,6 +1858,7 @@ const LFASSET = A;
                 </span>
               </span>
             ) : null}
+            {layout.error && <span role="alert" style={{ fontSize: 12 }}>{layout.error}</span>}
           </div>
 
             <div style={{
@@ -2255,11 +2247,12 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0 }) {
+  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange }) {
     /* 유형은 둘 — 매출의 일부를 지키기 / 1년 매출을 가장 크게 */
     const SALES = prototypeWindow.SALES_M;
     const [sel, setSel] = React.useState(value === '최고 매출형' ? '최고 매출형' : '지키기형');
     const [pct, setPct] = React.useState(pct0 || 30);
+    React.useEffect(() => { onDraftChange?.(sel, pct); }, [sel, pct]);
     const avgTgt = Math.round(SALES.reduce((s2, v) => s2 + v, 0) / SALES.length * pct / 100);
     const loTgt = Math.round(Math.min.apply(null, SALES) * pct / 100);
     const hiTgt = Math.round(Math.max.apply(null, SALES) * pct / 100);
