@@ -43,6 +43,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -134,6 +135,46 @@ class CommonErrorContractTest {
 				.andExpect(jsonPath("$.details[0].field").value(field))
 				.andExpect(jsonPath("$.details[0].value").value("***"))
 				.andExpect(content().string(not(containsString(value))));
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void missingRequiredHeaderIsBadRequestWithSafeDetailsAndMatchingRequestId(
+			boolean suppliedRequestId) throws Exception {
+		var request = get("/contract/required-header")
+				.header("X-Test-Password", PASSWORD)
+				.header("X-Test-Account-Number", ACCOUNT);
+		if (suppliedRequestId) {
+			request.header(RequestIdFilter.HEADER, REQUEST_ID);
+		}
+
+		MvcResult result = assertError(mvc.perform(request), 400, "VALIDATION_ERROR")
+				.andExpect(jsonPath("$.message").value(ErrorCode.VALIDATION_ERROR.message()))
+				.andExpect(jsonPath("$.details.length()").value(1))
+				.andExpect(jsonPath("$.details[0].field").value("Idempotency-Key"))
+				.andExpect(jsonPath("$.details[0].reason").value("필수값 누락"))
+				.andExpect(jsonPath("$.details[0].value").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(content().string(not(containsString("MissingRequestHeaderException"))))
+				.andExpect(content().string(not(containsString(PASSWORD))))
+				.andExpect(content().string(not(containsString(ACCOUNT))))
+				.andReturn();
+		String id = result.getResponse().getHeader(RequestIdFilter.HEADER);
+		if (suppliedRequestId) {
+			assertThat(id).isEqualTo(REQUEST_ID);
+		} else {
+			assertThat(UUID.fromString(id).toString()).isEqualTo(id);
+		}
+	}
+
+	@Test
+	void suppliedRequiredHeaderReachesController() throws Exception {
+		mvc.perform(get("/contract/required-header")
+						.header("Idempotency-Key", REQUEST_ID)
+						.header(RequestIdFilter.HEADER, REQUEST_ID))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.accepted").value(true))
+				.andExpect(header().string(RequestIdFilter.HEADER, REQUEST_ID));
+		assertThat(MDC.get(RequestIdFilter.MDC_KEY)).isNull();
 	}
 
 	@Test
@@ -245,6 +286,11 @@ class CommonErrorContractTest {
 
 		@GetMapping("/contract/count")
 		void count(@RequestParam("count") int count) {
+		}
+
+		@GetMapping("/contract/required-header")
+		Map<String, Boolean> requiredHeader(@RequestHeader("Idempotency-Key") String key) {
+			return Map.of("accepted", !key.isBlank());
 		}
 
 		@GetMapping("/contract/number/password")
