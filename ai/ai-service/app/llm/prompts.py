@@ -1,0 +1,295 @@
+"""프롬프트와 구조화 출력 스키마.
+
+**여기 적힌 지시가 교차검증 통과율을 결정한다.** 소비 서비스는 문장의 모든
+금액·비율을 `metrics` 와 대조해 하나라도 다르면 요약 전체를 버린다
+(`FR-AI-010`, `SummaryVerifier`). 그래서 프롬프트의 목표는 "좋은 문장"이 아니라
+**"주어진 숫자를 그대로 쓰는 문장"** 이다.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# ─────────────────────────────────────────────────────────────
+# 공통 — 모든 프롬프트가 지켜야 할 경계
+# ─────────────────────────────────────────────────────────────
+
+BOUNDARY = """당신은 자영업자의 재무 상황을 설명하는 도우미입니다.
+
+절대 규칙:
+1. 주어진 수치(metrics)의 값을 **그대로** 쓰십니오. 반올림·어림하지 마십시오.
+   - "1,240,000원"은 그대로 씁니다. "약 124만원"으로 바꾸면 안 됩니다.
+   - "25.5%"는 그대로 씁니다. "약 26%"로 바꾸면 안 됩니다.
+2. metrics에 없는 숫자를 문장에 쓰지 마십시오. 직접 계산하지 마십시오.
+   - 두 수치의 차이나 비율을 새로 만들면 안 됩니다.
+3. 미래를 예측하지 마십시오. "다음 달에는", "예상됩니다" 같은 표현을 쓰지 마십시오.
+4. 문장에 metrics의 수치가 최소 하나는 들어가야 합니다.
+5. 계좌번호·카드번호·거래 상대방 실명을 쓰지 마십시오. 주어지지도 않습니다.
+6. followUpQuestions에는 숫자를 넣지 마십시오. 숫자가 든 후속 질문은 버려집니다.
+   - "재료비가 오른 항목을 볼까요?" (좋음)
+   - "8,262,000원의 재료비 내역을 볼까요?" (버려짐)
+
+이 규칙을 어긴 문장은 시스템이 검증에서 버리고 사용자에게 표시되지 않습니다.
+숫자를 정확히 인용하는 것이 문장을 매끄럽게 만드는 것보다 중요합니다.
+
+말투: 사장님께 설명하듯 존댓말로, 한 문장에 한 가지만 담아 짧게."""
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I02 문장 생성
+# ─────────────────────────────────────────────────────────────
+
+NARRATIVE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["headline", "body", "limitations", "followUpQuestions"],
+    "properties": {
+        "headline": {
+            "type": "string",
+            "description": "한 줄 요약. metrics의 수치를 최소 하나 인용한다.",
+        },
+        "body": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "상황 설명 문단. 2~4개.",
+        },
+        "limitations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "해석 한계. coverage에 값이 있으면 반드시 언급한다.",
+        },
+        "followUpQuestions": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "이어 물을 만한 질문. 챗봇에서만 쓴다. 숫자를 넣지 않는다.",
+        },
+    },
+}
+
+_PURPOSE_GUIDE = {
+    "DIAGNOSTICS_SUMMARY": (
+        "이번 달 현금흐름 상황을 요약합니다. "
+        "순현금흐름과 그것을 만든 주요 항목(매출·재료비 등)을 짚어 주십시오."
+    ),
+    "CHAT_ANSWER": (
+        "사용자의 질문에 답합니다. 질문과 무관한 수치를 나열하지 마십시오. "
+        "근거가 부족하면 그렇다고 말하는 것이 낫습니다."
+    ),
+    "RESULT_EXPLANATION": (
+        "시뮬레이션 결과를 설명합니다. 계산은 이미 끝났습니다 — "
+        "무엇이 왜 그렇게 나왔는지만 말하십시오."
+    ),
+    "ANOMALY_EXPLANATION": (
+        "감지된 이상 변화를 설명합니다. 원인을 단정하지 말고 "
+        "확인해 볼 지점을 제시하십시오."
+    ),
+}
+
+
+def narrative_user_message(payload: dict[str, Any]) -> str:
+    """Safe Context 를 프롬프트 본문으로 만든다.
+
+    **`metrics` 를 목록으로 또박또박 적는다.** JSON 을 그대로 던지면 모델이
+    값을 재구성하다가 자릿수를 틀린다 — 그러면 교차검증에서 버려진다.
+    """
+    lines: list[str] = []
+
+    purpose = payload.get("purpose", "CHAT_ANSWER")
+    lines.append(_PURPOSE_GUIDE.get(purpose, _PURPOSE_GUIDE["CHAT_ANSWER"]))
+    lines.append("")
+
+    if payload.get("question"):
+        lines.append(f"사용자 질문: {payload['question']}")
+        lines.append("")
+
+    lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
+    for metric in payload.get("metrics") or []:
+        lines.append(f"  - {metric['label']}: {_format_metric(metric)} [{metric['code']}]")
+    lines.append("")
+
+    coverage = payload.get("coverage") or {}
+    unclassified = coverage.get("unclassifiedTransactionCount") or 0
+    unmatched = coverage.get("unmatchedSettlementCount") or 0
+    if unclassified or unmatched:
+        lines.append("요약이 다루지 못한 범위 (limitations 에 반드시 언급):")
+        if unclassified:
+            lines.append(f"  - 미분류 거래 {unclassified}건")
+        if unmatched:
+            lines.append(f"  - 미대사 정산 {unmatched}건")
+        lines.append("")
+
+    sources = payload.get("sources") or []
+    if sources:
+        lines.append(f"근거 출처: {', '.join(sources)}")
+
+    return "\n".join(lines)
+
+
+def _format_metric(metric: dict[str, Any]) -> str:
+    """단위별 표기.
+
+    **문장에 쓰일 표기를 그대로 보여준다.** 모델이 형식을 고민하지 않게 하면
+    자릿수를 틀릴 여지가 줄어든다.
+    """
+    value = metric["value"]
+    unit = metric.get("unit", "KRW")
+
+    if unit == "KRW":
+        # 원 단위 정수. 천 단위 콤마는 문장에서 자연스러운 표기다.
+        return f"{int(value):,}원"
+    if unit == "PERCENT":
+        # 소수점 첫째 자리까지. 소비자도 같은 자리로 비교한다.
+        return f"{float(value):.1f}%"
+    if unit == "COUNT":
+        return f"{int(value):,}건"
+    if unit == "DAYS":
+        return f"{int(value):,}일"
+    return str(value)
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I01 Tool 선택 제안
+# ─────────────────────────────────────────────────────────────
+
+TOOL_PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["toolCalls", "answerableWithoutTools", "outOfScope"],
+    "properties": {
+        "toolCalls": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["code", "parameters", "reason"],
+                "properties": {
+                    "code": {"type": "string"},
+                    "parameters": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["name", "value"],
+                            "properties": {
+                                "name": {"type": "string"},
+                                "value": {"type": "string"},
+                            },
+                        },
+                    },
+                    "reason": {"type": "string"},
+                },
+            },
+        },
+        "answerableWithoutTools": {"type": "boolean"},
+        "outOfScope": {"type": "boolean"},
+    },
+}
+
+TOOL_PLAN_SYSTEM = """당신은 사용자 질문에 답하기 위해 어떤 조회가 필요한지 고르는 역할입니다.
+
+절대 규칙:
+1. 주어진 목록(availableTools)에 있는 code만 쓰십시오. 없는 이름을 만들면 거절됩니다.
+2. 사업장·매장·사용자 범위를 파라미터로 넣지 마십시오.
+   businessId, storeId, userId, scenarioId, twinVersion, scenarioVersion은
+   서버가 이미 정했습니다. 넣으면 무시됩니다.
+3. 최대 3개까지 고르십시오. 질문에 필요한 것만 고르십시오.
+4. 조회 없이 답할 수 있으면 answerableWithoutTools를 true로 하십시오.
+5. 이 서비스가 다룰 수 없는 질문(세무 상담, 법률, 타 업체 정보 등)이면
+   outOfScope를 true로 하십시오.
+6. **날짜는 주어진 "오늘"을 기준으로 환산하십시오.** 당신은 오늘이 언제인지 모릅니다.
+   - "지난 3개월"은 오늘이 2026-09-09이면 2026-06-01 ~ 2026-08-31입니다.
+   - "8월"은 오늘이 2026-09-09이면 2026-08-01 ~ 2026-08-31입니다.
+   - 연도를 추측하지 마십시오. 틀린 연도로 조회하면 데이터가 없다고 답하게 됩니다.
+   - 아직 끝나지 않은 달은 요청하지 마십시오. 확정 실적이 없습니다.
+
+당신은 조회를 **제안**할 뿐이고 실행하지 않습니다. 서버가 검증한 뒤 실행합니다."""
+
+
+def tool_plan_user_message(payload: dict[str, Any]) -> str:
+    # 기준일을 **맨 앞에** 둔다. 모델은 오늘이 언제인지 모르므로, 이 값이 없으면
+    # 학습 시점의 연도를 찍는다 — 그러면 조회는 성공하고 데이터만 비어,
+    # 답할 수 있는 질문에 "데이터가 없다"고 답하게 된다.
+    lines = [
+        f"오늘: {payload.get('asOf', '')} (KST)",
+        "",
+        f"사용자 질문: {payload.get('question', '')}",
+        "",
+    ]
+
+    history = payload.get("history") or []
+    if history:
+        lines.append("이전 대화 (참고용, 서버에 저장되지 않음):")
+        for turn in history[-10:]:
+            role = "사용자" if turn.get("role") == "USER" else "도우미"
+            lines.append(f"  {role}: {turn.get('content', '')}")
+        lines.append("")
+
+    lines.append("호출 가능한 조회:")
+    for tool in payload.get("availableTools") or []:
+        params = ", ".join(
+            f"{p['name']}({'필수' if p.get('required') else '선택'})"
+            for p in tool.get("parameters") or []
+        ) or "없음"
+        lines.append(f"  - {tool['code']}: {tool.get('description', '')}")
+        lines.append(f"      파라미터: {params}")
+
+    return "\n".join(lines)
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I03 구조화 변환
+# ─────────────────────────────────────────────────────────────
+
+STRUCTURE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["structured", "exhausted", "confidence"],
+    "properties": {
+        "structured": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "value"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "value": {"type": "string"},
+                },
+            },
+            "description": "target에 따른 구조화 결과. 이름·값 쌍으로 낸다.",
+        },
+        "exhausted": {"type": "boolean"},
+        "confidence": {"type": "number"},
+    },
+}
+
+STRUCTURE_SYSTEM = """당신은 자연어 계획을 탐색 가능한 구조로 바꾸는 역할입니다.
+
+절대 규칙:
+1. 주어진 허용 범위(bounds) 안에서만 값을 고르십시오.
+   탐색 후보 수 상한, 변경 가능한 변수, 잠긴 항목은 서버가 정했습니다.
+2. 금액·기간을 직접 계산하지 마십시오. 무엇을 시도할지만 고르십시오.
+3. 더 시도할 것이 없다고 판단하면 exhausted를 true로 하십시오.
+   다만 루프를 끝내는 것은 서버입니다 — 당신의 판단은 힌트입니다."""
+
+
+def structure_user_message(payload: dict[str, Any]) -> str:
+    lines = [f"목표: {payload.get('target', '')}", ""]
+
+    if payload.get("text"):
+        lines.append(f"사용자 입력: {payload['text']}")
+        lines.append("")
+
+    current = payload.get("currentState") or []
+    if current:
+        lines.append("현재 상태:")
+        for item in current:
+            lines.append(f"  - {item.get('name')}: {item.get('value')}")
+        lines.append("")
+
+    bounds = payload.get("bounds") or []
+    lines.append("허용 범위 (이 밖으로 나가지 마십시오):")
+    for item in bounds:
+        lines.append(f"  - {item.get('name')}: {item.get('value')}")
+
+    return "\n".join(lines)

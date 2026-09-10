@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.ai.summary.application;
 
+import com.ssafy.apseogage.financial.ai.summary.domain.ExtractedDate;
 import com.ssafy.apseogage.financial.ai.summary.domain.ExtractedFigure;
 import com.ssafy.apseogage.financial.ai.summary.domain.MetricUnit;
 import java.math.BigDecimal;
@@ -48,6 +49,25 @@ public class FigureExtractor {
 	 */
 	private static final Pattern PERCENT = Pattern.compile("([+-]?\\d+(?:\\.\\d+)?)\\s*%p?");
 
+	/**
+	 * 날짜. <b>일수({@code 일})보다 먼저 뽑아 지운다.</b>
+	 *
+	 * <p>"9월 10일" 의 {@code 10일} 이 일수로 잡히면 확정 수치에 없어서
+	 * 정상 답변이 폐기된다 (오탐). 순서가 정확성을 결정한다.
+	 *
+	 * <p>세 표기를 받는다.
+	 * <ul>
+	 *   <li>{@code 2026-09-10} — 계약이 쓰는 ISO 표기
+	 *   <li>{@code 2026년 9월 10일}
+	 *   <li>{@code 9월 10일} — 연도 없는 자연스러운 한국어. 월·일만 대조한다
+	 * </ul>
+	 */
+	private static final Pattern ISO_DATE = Pattern.compile(
+			"(\\d{4})-(\\d{1,2})-(\\d{1,2})");
+
+	private static final Pattern KOREAN_DATE = Pattern.compile(
+			"(?:(\\d{4})\\s*년\\s*)?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일");
+
 	/** 건수. */
 	private static final Pattern COUNT = Pattern.compile("([+-]?[\\d,]+)\\s*건");
 
@@ -69,9 +89,13 @@ public class FigureExtractor {
 			if (sentence == null || sentence.isBlank()) {
 				continue;
 			}
-			// 금액을 먼저 뽑고 그 구간을 지운다. 같은 숫자를 두 단위로 세면
-			// checkedFigures 가 부풀려진다.
+			// 순서가 정확성을 결정한다.
+			//   1. 금액 — "8,262,000원" 의 숫자가 다른 단위로 잡히면 안 된다
+			//   2. 날짜 — "9월 10일" 의 10일이 일수로 잡히면 정상 답변이 폐기된다
+			//   3. 나머지
+			// 뽑은 구간을 공백으로 덮어 같은 숫자를 두 번 세지 않는다.
 			String rest = collectMoney(sentence, figures);
+			rest = eraseDates(rest);
 			rest = collect(rest, PERCENT, figures, MetricUnit.PERCENT);
 			rest = collect(rest, COUNT, figures, MetricUnit.COUNT);
 			collect(rest, DAYS, figures, MetricUnit.DAYS);
@@ -139,6 +163,73 @@ public class FigureExtractor {
 			}
 		}
 		return rest.toString();
+	}
+
+	/**
+	 * 문장 목록에서 날짜 언급을 모두 뽑는다.
+	 *
+	 * <p>{@link #extract} 와 따로 부른다 — 숫자와 날짜는 대조 대상이 다르다
+	 * (확정 수치 vs 확정 시점).
+	 */
+	public List<ExtractedDate> extractDates(List<String> sentences) {
+		List<ExtractedDate> dates = new ArrayList<>();
+		for (String sentence : sentences) {
+			if (sentence == null || sentence.isBlank()) {
+				continue;
+			}
+			collectDates(sentence, dates);
+		}
+		return List.copyOf(dates);
+	}
+
+	/** 날짜 구간을 공백으로 덮은 문장을 돌려준다. 숫자 추출이 오인하지 않게 한다. */
+	private static String eraseDates(String sentence) {
+		StringBuilder rest = new StringBuilder(sentence);
+		for (Pattern pattern : new Pattern[] {ISO_DATE, KOREAN_DATE}) {
+			Matcher m = pattern.matcher(rest.toString());
+			while (m.find()) {
+				erase(rest, m.start(), m.end());
+			}
+		}
+		return rest.toString();
+	}
+
+	/** ISO 표기를 먼저 뽑고, 남은 부분에서 한국어 표기를 뽑는다. */
+	private static void collectDates(String sentence, List<ExtractedDate> sink) {
+		StringBuilder rest = new StringBuilder(sentence);
+
+		Matcher iso = ISO_DATE.matcher(sentence);
+		while (iso.find()) {
+			add(sink, iso.group().trim(),
+					Integer.valueOf(iso.group(1)),
+					Integer.parseInt(iso.group(2)),
+					Integer.parseInt(iso.group(3)));
+			erase(rest, iso.start(), iso.end());
+		}
+
+		Matcher ko = KOREAN_DATE.matcher(rest.toString());
+		while (ko.find()) {
+			Integer year = ko.group(1) == null ? null : Integer.valueOf(ko.group(1));
+			add(sink, ko.group().trim(), year,
+					Integer.parseInt(ko.group(2)),
+					Integer.parseInt(ko.group(3)));
+		}
+	}
+
+	/**
+	 * 범위를 벗어난 표기는 담지 않는다.
+	 *
+	 * <p>{@code 13월 40일} 은 애초에 날짜가 아니다. 여기서 예외를 던지면 검증 자체가
+	 * 실패해 "AI 응답을 판정할 수 없다"가 된다 — 그건 폐기보다 나쁘다.
+	 */
+	private static void add(
+			List<ExtractedDate> sink, String raw, Integer year, int month, int day) {
+
+		try {
+			sink.add(new ExtractedDate(raw, year, month, day));
+		} catch (IllegalArgumentException e) {
+			// 날짜가 아니다. 무시한다.
+		}
 	}
 
 	/** 뽑은 구간을 같은 길이의 공백으로 덮는다. 인덱스가 밀리지 않는다. */

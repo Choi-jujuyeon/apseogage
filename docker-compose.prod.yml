@@ -190,6 +190,8 @@ services:
       SPRING_PROFILES_ACTIVE: docker,prod,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 주지 않으면 진단 요약이 UNAVAILABLE + 수치로 동작한다 (OQ-016).
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -242,6 +244,9 @@ services:
       SPRING_PROFILES_ACTIVE: docker,prod,worker,api
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 챗봇의 금융 질문이 FIN-I02 로 간다.
+      # 주지 않으면 그 Tool 만 CAPABILITY_NOT_INTEGRATED 로 남는다.
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
     depends_on:
       postgres: {condition: service_healthy}
       # Simulation 은 단기 Job 상태를 Redis 에 둔다 (redis-cache SKILL 허용 용도 "공통").
@@ -327,6 +332,14 @@ services:
     image: ${REGISTRY}/ai-service:${IMAGE_TAG}
     environment:
       TZ: Asia/Seoul
+      # 운영은 키를 필수로 건다. 비어 있으면 AI 기능 전체가 503 이 되는데,
+      # 그 상태로 배포되면 사용자가 "AI 를 쓸 수 없습니다"만 보게 된다.
+      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2048}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-20}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s

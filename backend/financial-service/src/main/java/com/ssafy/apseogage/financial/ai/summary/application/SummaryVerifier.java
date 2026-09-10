@@ -1,9 +1,11 @@
 package com.ssafy.apseogage.financial.ai.summary.application;
 
+import com.ssafy.apseogage.financial.ai.summary.domain.ExtractedDate;
 import com.ssafy.apseogage.financial.ai.summary.domain.ExtractedFigure;
 import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.MetricUnit;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryTimepoint;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,6 +39,23 @@ public class SummaryVerifier {
 	 * @param metrics 확정 수치. 이 목록에 없는 숫자는 근거가 없다
 	 */
 	public VerificationResult verify(GeneratedSummary summary, List<SummaryMetric> metrics) {
+		return verify(summary, metrics, List.of());
+	}
+
+	/**
+	 * 숫자와 <b>시점</b>을 함께 대조한다.
+	 *
+	 * <p>날짜를 검증하지 않으면 챗봇에서 가장 흔한 질문("언제 부족해져요?")의 답이
+	 * 무검증으로 나간다. AI 가 시점을 틀리게 말해도 잡지 못하면 사용자가 그 날짜를 믿고
+	 * 자금을 준비한다 — 금액을 틀리는 것과 같은 무게의 피해다 (FR-AI-010).
+	 *
+	 * @param timepoints 확정 시점. 비어 있으면 문장에 날짜가 있으면 안 된다
+	 */
+	public VerificationResult verify(
+			GeneratedSummary summary,
+			List<SummaryMetric> metrics,
+			List<SummaryTimepoint> timepoints) {
+
 		List<ExtractedFigure> figures = extractor.extract(summary.allSentences());
 
 		// 단위별로 허용 값 집합을 만든다. 같은 값이 여러 지표에 있을 수 있으므로
@@ -70,7 +89,61 @@ public class SummaryVerifier {
 			codes = suspectCodes(figures, allowed);
 		}
 
-		return new VerificationResult(figures.size(), mismatches, codes);
+		DateCheck dates = checkDates(summary, timepoints);
+		if (dates.mismatches() > 0) {
+			mismatches += dates.mismatches();
+			for (String code : dates.codes()) {
+				if (!codes.contains(code)) {
+					codes.add(code);
+				}
+			}
+		}
+
+		return new VerificationResult(figures.size() + dates.checked(), mismatches, codes);
+	}
+
+	/**
+	 * 문장의 날짜를 확정 시점과 대조한다.
+	 *
+	 * <p>문장에 날짜가 있는데 확정 시점 목록이 비어 있으면 <b>전부 불일치다</b> —
+	 * 근거 없는 시점을 말한 것이다.
+	 *
+	 * <p>{@code date} 가 {@code null} 인 시점은 "해당 없음" 이므로 대조 대상이 아니다
+	 * (예: 자금 부족이 발생하지 않으면 {@code firstCashGapAt} 가 null 이다, FR-SIM-009).
+	 * 그런 시점을 두고 AI 가 날짜를 말하면 잡힌다 — 없는 일을 말한 것이다.
+	 */
+	private DateCheck checkDates(GeneratedSummary summary, List<SummaryTimepoint> timepoints) {
+		List<ExtractedDate> mentioned = extractor.extractDates(summary.allSentences());
+		if (mentioned.isEmpty()) {
+			return new DateCheck(0, 0, List.of());
+		}
+
+		List<SummaryTimepoint> confirmed = timepoints.stream()
+				.filter(SummaryTimepoint::exists)
+				.toList();
+
+		int mismatches = 0;
+		List<String> codes = new ArrayList<>();
+
+		for (ExtractedDate date : mentioned) {
+			boolean matched = confirmed.stream().anyMatch(tp -> date.matches(tp.date()));
+			if (!matched) {
+				mismatches++;
+			}
+		}
+
+		if (mismatches > 0) {
+			// 어느 시점에서 어긋났는지 특정할 수 없다 — 문장의 날짜가 어느 시점을
+			// 가리키려 한 것인지 알 방법이 없다. 코드만 남겨 볼 범위를 좁혀 준다.
+			confirmed.stream().map(SummaryTimepoint::code)
+					.filter(c -> !codes.contains(c)).forEach(codes::add);
+		}
+
+		return new DateCheck(mentioned.size(), mismatches, codes);
+	}
+
+	/** 날짜 대조 결과. */
+	private record DateCheck(int checked, int mismatches, List<String> codes) {
 	}
 
 	/**

@@ -237,10 +237,18 @@ v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 
 > **2026-09-09: `OQ-011`~`OQ-016` 여섯 건이 모두 `RESOLVED`가 됐다.** 근거·선택지·반영 위치는 [Open Questions](open-questions.md)에 있다. 아래는 그 결정에서 **따라 나온 실행 과제**다.
 
-- **`internal/` 계약 4개 중 2개가 골격만 있다** (`OQ-012` `RESOLVED`). [`api-spec/internal/`](api-spec/internal/README.md)을 신설했고 `financial.md`(`FIN-I01`·`FIN-I02`)·`ai.md`(`AI-I01`~`I03`)는 초안이 있다. **`auth.md`는 최주연, `notification.md`는 Notification 담당·박재명이 채운다** — 소비자 요구만 적어 뒀다. Auth를 임의로 정하지 않은 이유는 권한 모델을 잘못 추측하면 그 어긋남이 인증 경로에 생겨 fail-closed로 전체가 막히기 때문이다.
+- **`internal/` 계약 4개 중 2개가 골격만 있다** (`OQ-012` `RESOLVED`). [`api-spec/internal/`](api-spec/internal/README.md)을 신설했고 `financial.md`의 **`FIN-I02`·`FIN-I03`은 구현됐고** `FIN-I01`은 초안이다. `ai.md`(`AI-I01`~`I03`)는 구현됐다. **`auth.md`는 최주연, `notification.md`는 Notification 담당·박재명이 채운다** — 소비자 요구만 적어 뒀다. Auth를 임의로 정하지 않은 이유는 권한 모델을 잘못 추측하면 그 어긋남이 인증 경로에 생겨 fail-closed로 전체가 막히기 때문이다.
 - **`simulation_run`에 `twin_version_no` Migration이 필요하다** (`OQ-014` `RESOLVED`). 계약의 `twinVersion`은 번호이고 `simulation_run`은 내부 PK만 저장한다. `FIN-I01`이 두 값을 함께 주도록 정했으니, 받는 쪽 컬럼을 새 Flyway 버전으로 쌓아야 한다. **`simulation` 스키마는 최태선 소유**이므로 Migration은 작성하지 않았다. `scenario_version.base_twin_version_id`도 같은 판단이 필요하다.
-- **도메인 서비스에 HTTP 엔드포인트가 아직 하나도 없다.** 저장소 전체 Controller 2개가 모두 `gateway-api`의 Health이고 `ApiPaths`도 거기에만 있다. `OQ-012`·`OQ-013`으로 규약은 정했으니, **첫 도메인 엔드포인트를 만드는 사람이 그 패턴을 세운다** — `common.md` §13을 먼저 읽는다.
-- **AI Service 자체가 없다** (`OQ-015` `RESOLVED`). 무상태 조언자 구조와 `AI-I01`~`I03` 계약은 정했다. `ai/` 디렉터리에 구현이 붙기 전까지 모든 AI 기능은 인터페이스 + Fake 상태로 `UNAVAILABLE`을 반환한다.
+- **도메인 서비스의 `/internal` 패턴은 세워졌다.** Financial에 `FIN-I03`(진단 요약)과 `FIN-I02`(챗봇용 금융 Safe Context) 두 엔드포인트가 있다. 문맥 헤더는 필터가 아니라 `InternalContextResolver`(`HandlerMethodArgumentResolver`)로 받아 **Controller 시그니처에 `InternalContext` 타입으로 드러난다** — 헤더 요구가 코드에 보인다. 헤더 누락·형식 오류는 `401`(fail-closed), 경로와 헤더의 매장 불일치는 `403`이 아니라 `404`다. 새 `/internal` 엔드포인트는 이 두 개를 본뜨고 `common.md` §13을 먼저 읽는다.
+- **Gateway 라우팅이 없어 공개 경로로는 아직 닿지 않는다.** `FIN-I02`·`FIN-I03`·`AI-11`은 서비스 간 호출로만 도달한다. 프런트가 쓰려면 Gateway에 `/api/v1/...` → `/internal/...` 라우팅과 Ownership 판정이 필요하다.
+- **`AI-11` 챗봇은 구현됐다** ([Spec](specs/2026-09-09-chatbot-answer-orchestration.md)). `AI-I01`(Tool 계획) → Tool Gateway → `AI-I02`(문장 생성) → 교차검증 → **재생성 1회**까지 40초 예산 안에서 돈다. 루프는 Simulation이 소유한다 (`OQ-015`) — LangGraph를 쓰지 않는다.
+  - 근거 없는 숫자·날짜는 재생성 1회 후 답변 전체를 폐기한다 (`DISCARDED` + 수치만).
+  - LLM 장애는 `200` + `UNAVAILABLE` + 수치다. `503`은 응답 예산(40초) 초과일 때만이며 `Retry-After`를 붙인다.
+  - **기준 Twin 버전은 요청이 준다** (`OQ-020` `RESOLVED`) — Simulation이 최신 버전을 스스로 확인할 수단이 없어 `expectedBasis.twinVersion`을 필수로 확정했다. `AI-14`의 `basis`를 그대로 넘긴다. 조회 후 실제 버전과 다르면 `409`다.
+- **AI Service는 구현됐다** (`OQ-015` `RESOLVED`). `ai/ai-service`에 `AI-I01`(Tool 계획)·`AI-I02`(문장 생성)·`AI-I03`(구조화) 세 엔드포인트가 있고, SSAFY GMS 프록시를 통해 `gpt-4o-mini`를 Structured Output(`json_schema` `strict`)으로 부른다. **무상태 조언자다** — 루프와 Tool 실행은 항상 소유 서비스가 갖는다.
+  - `LLM_API_KEY`가 비어 있으면 문장을 만들지 않고 `503`을 반환한다. **가짜 요약을 정상처럼 돌려주지 않는다.**
+  - 소비 측(`apseogage.ai.base-url` 미설정)에서는 빈이 만들어지지 않아 `UNAVAILABLE` + 확정 수치로 동작한다 (`OQ-016`).
+  - 교차검증은 금액·비율·건수·일수에 **날짜까지** 대조한다. 확정 시점과 어긋나면 요약 전체를 폐기한다 (`FR-AI-010`).
 - 현재 `READY` API는 0건이다. 110개 활성 계약은 모두 `REVIEW`이므로, 담당 API의 요청·응답·오류·Enum을 소비자와 합의해 `READY`로 바꾸는 일이 구현보다 먼저다.
 - `FE-024`는 고대영이다. 실명 미정이던 FE 5건은 위의 Jira 현행 배정으로 정리했고, 명세 책임/구현 담당 구분은 `API_WORK_ASSIGNMENT.md`를 따른다.
 - POS 연결 확인 세션, 계좌 소유 확인, 거래 중복 방지 구조는 ERD와 413의 V1에 반영했다. 해당 API·트랜잭션 구현 및 실제 환경 적용 상태는 담당자에게 확인한다.
@@ -255,6 +263,8 @@ v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 - 이미 `READY`인 계약이 생긴 뒤 해당 요청·응답 DTO와 연동 구현
 - 직접 카드 입력, ACTIVE/SAVED 재평가와 AI 계산 금지 원칙을 위반하는 이전 문구·코드 발견 시 충돌 보고
 - 소유 서비스 안의 Tool Gateway 구현 — 조회 Tool은 자기 스키마만 읽으므로 위 미결정 4건에 막히지 않는다 (`S15P21A308-340`·`-404`가 이 경로다)
+- Gateway 라우팅 — `AI-11`·`FIN-I02`·`FIN-I03`이 모두 `/internal`에 있고 공개 경로가 없다. 라우팅 계층은 AI 기능이 아니라 공통 인프라다
+- 외부 상권 Adapter(`INF-001`) — `COMMERCIAL_AREA_READ`만 미연동으로 남아 있다. **사용자 동의 없이 조회하지 않는다** (`FR-AI-019`)
 
 `REVIEW` API를 최종 계약으로 가정한 FE·BE 병렬 구현, `DEPRECATED` API 신규 구현, 과거 프로토타입만 근거로 한 기능 추가는 시작하지 않는다.
 

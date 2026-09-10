@@ -89,14 +89,29 @@ springdoc:
   # 두 서비스의 paths-to-match 를 같게 맞추지 않는다.
   paths-to-match: /internal/**
 
-# ── 외부 연동 (INF-001) ────────────────────────────
-#
-# .env -> compose environment -> 여기 -> @ConditionalOnProperty 로 real/mock 빈 선택.
-# 기존 ADAPTER_FINANCIAL / ADAPTER_POS / ADAPTER_SETTLEMENT 스위치를 그대로 쓴다.
-#
-# 기본값이 mock 인 것은 의도적이다 — 설정을 빠뜨렸을 때 외부를 실제로 호출하는 쪽으로
-# 떨어지면 안 된다. 반대로 real 인데 Credential 이 비어 있으면 기동에 실패한다.
+# apseogage 최상위 키는 하나다. AI 연동(-415)과 외부 Adapter(INF-001)가
+# 같은 위치에 블록을 더해 충돌했다 — YAML 은 같은 키를 두 번 쓸 수 없고,
+# 두 번 쓰면 뒤 블록이 앞 블록을 조용히 덮는다.
 apseogage:
+  # ── AI Service 연동 ──────────────────────────────────────────
+  #
+  # 비어 있으면 AiServiceSummaryGenerator 빈을 만들지 않는다.
+  # 그러면 DiagnosticsSummaryService 가 UNAVAILABLE + 수치를 반환한다 —
+  # 미연동도 정상 동작이다 (OQ-016).
+  #
+  # 판정은 @ConditionalOnExpression 이 값의 공백 여부로 한다.
+  # @ConditionalOnProperty 는 빈 문자열을 "설정됨" 으로 보므로 쓸 수 없다.
+  ai:
+    base-url: ${AI_INTERNAL_BASE_URL:}
+
+
+  # ── 외부 연동 (INF-001) ────────────────────────────
+  #
+  # .env -> compose environment -> 여기 -> @ConditionalOnProperty 로 real/mock 빈 선택.
+  # 기존 ADAPTER_FINANCIAL / ADAPTER_POS / ADAPTER_SETTLEMENT 스위치를 그대로 쓴다.
+  #
+  # 기본값이 mock 인 것은 의도적이다 — 설정을 빠뜨렸을 때 외부를 실제로 호출하는 쪽으로
+  # 떨어지면 안 된다. 반대로 real 인데 Credential 이 비어 있으면 기동에 실패한다.
   integration:
     # 계좌번호 -> external_account_id 결정적 토큰용 Keyed Hash 키 (NFR-006).
     # real 금융 Adapter 에서만 필요하다. mock 은 없어도 뜬다.
