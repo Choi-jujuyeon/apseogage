@@ -249,6 +249,99 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 
 담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
 
+### OI-034 · Redis 장애 시 DS-02·DS-04 는 `503` 이다 — **확정 (2026-09-10)**
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 — **확정** |
+| 상태 | **확정.** 재검토는 아래 조건이 갖춰질 때만 |
+
+Redis 를 쓸 수 없으면 DS-02·DS-04 를 **`503 SERVICE_UNAVAILABLE` 로 거부**한다.
+통과시키지 않는다.
+
+#### 영향 범위
+
+| 대상 | Redis 장애 시 |
+| --- | --- |
+| DS-02 연결 · DS-04 재연결 | **`503`** (`Retry-After` 는 `GlobalExceptionHandler` 가 붙인다) |
+| DS-01 · DS-03 · DS-05 · DS-06 | **영향 없음** — Redis 를 쓰지 않는다 |
+| 기존 기능 (Twin · AI · 거래) | **영향 없음** |
+
+즉 "Redis 가 죽으면 앱이 멈춘다" 가 아니라 **"새 소스를 연결할 수 없다"** 다.
+기존 사용자는 영향이 없고 온보딩만 막힌다.
+
+#### 통과 정책을 택할 수 없었던 이유
+
+계좌 경로는 {@code account_verification.used_at} 의 조건부 소비가 중복 생성을 구조적으로
+막는다. 그런데 **`DS-02` + `LOAN` 에는 그 방어가 없다.**
+
+```
+data_source_public_id_uq       UNIQUE (public_id)            -- 매번 새 ULID라 방어 안 됨
+data_source_pos_identity_uq    ... WHERE source_type = 'POS' -- POS 전용
+loan_account_external_loan_uq  UNIQUE (data_source_id, ...)  -- data_source_id 가 다르면 통과
+```
+
+대출은 소유 확인을 요구하지 않아 소비할 검증행도 없다. 멱등성이 사라지면 **대출 소스가
+중복 생성되고 부채 합계가 조용히 2배**가 된다 (FR-DATA-020 · BR-031 이 별도 보관하라는
+그 숫자다). `adapterMode=MOCK` 이어도 `data_source` 행은 생기므로 같다.
+
+조용히 틀린 금액보다 정직한 실패가 낫다 — `application.yml` 이 `ddl-auto: validate` 를
+고른 것과 같은 판단이다.
+
+경로별 분기(계좌는 통과, 대출은 거부)도 검토했으나 배제했다. 같은 장애가 요청마다 다르게
+동작하는 것을 화면과 운영자에게 설명하는 비용이, 얻는 것("장애 중에도 계좌 연결은 된다")
+보다 크다.
+
+#### 함께 고정한 것
+
+- **기동 시점에 Redis 를 확인하지 않는다.** `RedisOptionalBootTest` 가 컨테이너 없이 기동을
+  검증한다 — 확인하면 프런트 작업만 하려는 팀원도 Redis 를 띄워야 앱이 뜬다
+- Redis 장애를 `IdempotencyGuard` 밖으로 흘리지 않는다. 정책이 두 곳에 있으면 언젠가 달라진다
+- 새 `ErrorCode` 를 만들지 않았다. 공통 §8.2 의 `SERVICE_UNAVAILABLE` 을 쓴다
+- `IdempotencyGuardRedisFailureTest` 가 **닿을 수 없는 포트를 주입해 실제 장애를 재현**한다.
+  mock 으로 확인하지 않는다 — 실제로 Spring 이 어떤 예외를 어느 계층으로 던지는지가
+  곧 `500` 과 `503` 의 차이다
+
+#### 재검토 조건
+
+`data_source` 에 `idempotency_key` + 유니크 인덱스를 넣으면 대출 경로에도 DB 방어가 생겨
+통과 정책을 다시 검토할 수 있다. **다만 마이그레이션이 필요하다** — BE-003 은 D-1 에서
+마이그레이션 0개로 정했으므로 그 결정도 함께 되돌려야 한다.
+
+### OI-033 · 사업장별 `userKey` 를 만들 수 없다 — Financial 이 `businessPublicId` 를 모른다
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 · Gateway 담당 |
+| 기한 | **다중 사업장을 지원하기 전** |
+| 영향 | DS-06 · DS-02 의 REAL 경로 · OI-005 Q1(D)의 실행 |
+
+OI-005 Q1 은 D(저장하지 않고 Redis 캐시 + 계정 API 재획득), OI-018 은
+`userId = {businessPublicId}@apseogage.local` 로 확정됐다. **그런데 그 주소를 Financial 이
+만들 수 없다.** Gateway 가 `X-Business-Id` 로 넘기는 것은 **내부 숫자 ID** 이고,
+`core.business` 는 Auth 소유라 우리가 읽지 않는다 (CLAUDE.md §6).
+
+#### 현재 상태
+
+`AdapterConfiguredCredentialResolver` 가 `ProviderCredential.none()` 을 돌려준다.
+빈 값이면 `SsafyHeaderFactory` 가 설정된 `SsafyUserKeyProvider` 로 폴백하므로 **동작은
+지금까지와 정확히 같다** — 사용자 1명 전제(OI-005 안 A)다.
+
+> [!WARNING]
+> **다중 사업장이 되는 순간 두 번째 사업장이 첫 번째의 계좌를 본다.** 데이터 격리를
+> `businessId` 로 코드에서 막아도, 제공자 호출 자체가 남의 계정으로 나간다.
+> 그 전에 아래를 해결해야 한다.
+
+#### 필요한 것 세 가지
+
+1. `businessId`(숫자) → `businessPublicId` 매핑. 후보 — ① Gateway 가 헤더를 하나 더 넘긴다
+   ② Internal REST 로 Auth 에 묻는다 ③ Financial 이 사본을 갖는다
+2. `SsafyMemberClient` 를 빈으로 노출 (지금은 `AdapterSelectionConfig` 안에서만 만들어진다)
+3. Redis 캐시 `ssafy:userkey:{businessId}`
+
+셋 다 `AdapterConfiguredCredentialResolver` 하나만 갈아 끼우면 되고 `FinancialAccountPort`
+시그니처는 바뀌지 않는다 — 그것이 포트가 `ProviderCredential` 을 인자로 받는 이유다.
+
 ### OI-032 · `MANUAL` source_type 은 `ds.md` 의 `type` enum 에 없다
 
 | | |
@@ -1114,7 +1207,7 @@ Toss Place 연동과 표준 파일 Import 를 같은 매장에 붙이면 **같�
 | QA-001 | 없음 — capability-matrix 의 `CONFIRMED`/`ASSUMED`/`UNKNOWN` 구분을 그대로 검증 항목으로 쓴다 |
 | 전 작업 공통 | **OI-022 (연동원 담당자 미지정 3건)** — 담당자가 없으면 OI-001·OI-002·OI-003 이 진행되지 않는다 |
 | BE-001 | 없음 |
-| BE-003 | ~~OI-005 · OI-018~~ **둘 다 해소됐다 (2026-09-10)** — OI-005 Q1 = D, OI-018 = 합성 주소 + 사업장 단위. 착수함 (`S15P21A308-233`). 남긴 것: **OI-025 (Gateway 프록시 없이는 외부 호출 불가)** · OI-026 · OI-027 · OI-028 · OI-029 · OI-030 · OI-031 · OI-032 |
+| BE-003 | ~~OI-005 · OI-018~~ **둘 다 해소됐다 (2026-09-10)** — OI-005 Q1 = D, OI-018 = 합성 주소 + 사업장 단위. 착수함 (`S15P21A308-233`). 남긴 것: **OI-025 (Gateway 프록시 없이는 외부 호출 불가)** · OI-026 · OI-027 · OI-028 · OI-029 · OI-030 · OI-031 · OI-032 · OI-033 · **OI-034 (Redis 장애 시 503 — 확정)** |
 | BE-004 | **OI-017 (1원 인증 시도 제한·만료 — 제공자가 막지 않으므로 우리가 구현한다)**, OI-021 (계좌 B 사용) · **OI-030 (`av_` 로 발급해야 한다 — 다른 값을 쓰면 배포된 DS-02·04 가 전부 400)**. ~~OI-005 · OI-018~~ 해소됨 |
 | DS-07 / DS-08 계약 | **OI-017** — 시도 제한·만료 파라미터가 API 계약에 드러나야 한다. 현재 `ds.md` 는 429 시도초과 / 410 만료 응답만 정의하고 **임계값·만료 시간을 어디에도 적지 않는다.** 값이 정해지면 계약 문서에 명시한다 |
 | BE-005 | 없음 — H1007 제약과 `source_fingerprint` 규칙이 확정됐다. 단 **OI-024 (불완전 슬라이스 저장 계약)** 를 구현하고, §3 의 `AccountTokens`·`MaskingRules` 소유권과 **OI-021 (멱등성 검증은 계좌 A 에서)** 를 지킨다. **OI-029 (`opened_at` 을 저장할지 — 저장하면 `NO_SOURCE_DATA` 를 낼 수 있다)** 도 여기서 판단한다 |
