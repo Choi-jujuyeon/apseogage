@@ -1992,7 +1992,7 @@ GET .../simulation-results/{simulationResultId}
 | 상황 | 응답 |
 | --- | --- |
 | LLM 실패·타임아웃을 예산 안에서 감지 | `200` + `answerStatus=UNAVAILABLE` + 조회한 `metrics`·`sources` |
-| 조회 Tool 일부 장애 | `200` + `answerStatus=UNAVAILABLE` 또는 `VERIFIED` + `warnings`. **나머지 근거로 답할 수 있으면 답한다** (FR-AI-020) |
+| 조회 Tool 일부 장애 | `200` + `answerStatus=UNAVAILABLE` 또는 `VERIFIED` + `warnings`. **나머지 근거로 답할 수 있으면 답한다** (FR-AI-017, FR-AI-018) |
 | **전체 응답 예산 초과** | `503` + `Retry-After` |
 
 `AI_RATE_LIMITED`(429)는 공통 `RATE_LIMITED`와 다르게 다룬다 — **AI 영역만 막고 수치·차트 조회는 계속된다** (FR-AI-013).
@@ -2032,7 +2032,17 @@ GET .../simulation-results/{simulationResultId}
 - [ ]  `UNAVAILABLE` 응답에도 조회에 성공한 `metrics`·`sources`가 담겨 있다.
 - [ ]  전체 응답 예산 초과 시에만 `503 AI_UNAVAILABLE` + `Retry-After`이며 `504`가 아니다.
 - [ ]  숫자 불일치 시 `answerStatus=DISCARDED`이고 `answer`가 null이다.
-- [ ]  로그·응답에 원문 계좌번호와 내부 Tool 이름이 없다.
+- [ ]  로그·응답에 원문 계좌번호가 없다.
+- [ ]  응답의 `warnings[].capabilityCode`가 **공개 기능 코드**이고, 내부 Tool 목록·파라미터·개수를 드러내지 않는다.
+
+> [!NOTE]
+> **"내부 Tool 이름을 노출하지 않는다"의 정확한 뜻** (2026-09-10 정정).
+>
+> 응답에 나가는 것은 `CapabilityCode`(공개 기능 코드)이고 내부 `ToolCode`가 아니다. 다만 **두 열거형의 상수 이름이 일부 겹친다** — `STORE_FINANCIAL_READ`·`COMMERCIAL_AREA_READ`가 그렇다. 이름이 같다는 사실만으로 계약 위반은 아니다. 공개 코드는 내부 Tool 과 **1:1이 아니며**, 실제로 `PLAN_RESULT_READ` 하나가 내부 `SCENARIO_READ`·`SIMULATION_RESULT_READ` 두 개를 덮는다.
+>
+> 이 항목이 막으려는 것은 **내부 Tool 의 목록·개수·파라미터 이름이 사용자에게 드러나는 것**이다. 그것이 드러나면 프롬프트 인젝션이 무엇을 노려야 하는지 알게 된다. 상수 이름의 우연한 일치는 그 정보를 주지 않는다.
+>
+> 이전 문구("응답에 내부 Tool 이름이 없다")는 이 구분을 하지 않아, 구현이 계약을 위반한 것처럼 읽혔다. 공개 코드를 내부와 다른 이름으로 바꾸는 방법도 있으나 두 서비스에 복제된 열거형과 프런트 계약을 함께 바꿔야 해서 채택하지 않았다.
 
 
 ---

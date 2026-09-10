@@ -76,7 +76,7 @@ public class AiServiceAnswerPlanner implements AnswerPlanner {
 					.retrieve()
 					.body(Response.class);
 		} catch (RuntimeException e) {
-			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-032).
+			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-034).
 			throw new PlanningException(
 					"Tool 계획 호출 실패: " + e.getClass().getSimpleName(), e);
 		}
@@ -131,7 +131,7 @@ public class AiServiceAnswerPlanner implements AnswerPlanner {
 	 *
 	 * <p><b>모르는 Tool 이름은 버린다.</b> {@code ToolCode.resolve} 는 예외를 던지므로
 	 * 여기서 잡는다 — AI 가 이름 하나를 틀렸다고 질문 전체를 실패시킬 이유가 없다.
-	 * 나머지 Tool 로 답할 수 있으면 답한다 ({@code FR-AI-020}).
+	 * 나머지 Tool 로 답할 수 있으면 답한다 ({@code FR-AI-017}, {@code FR-AI-018}).
 	 *
 	 * <p>범위 파라미터({@code businessId} 등)는 여기서 걷어내지 않는다 —
 	 * {@code OwnershipGuard} 가 감사 로그를 남기며 버린다. 조용히 지우면 AI 가

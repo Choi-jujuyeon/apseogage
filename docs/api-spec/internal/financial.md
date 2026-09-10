@@ -11,6 +11,7 @@
 | [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | **구현됨** |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
+| [`FIN-I04`](#fin-i04-twin-기준-버전-조회) | Twin 기준 버전 조회 (번호·시각만) | Simulation (`AI-14`) | `REVIEW` |
 
 ---
 
@@ -92,7 +93,7 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 }
 ```
 
-**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-032`, `FR-AI-019`). Simulation은 계산에 필요한 집계만 받는다.
+**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-006`, `FR-AI-019`). Simulation은 계산에 필요한 집계만 받는다.
 
 ### 3. 오류
 
@@ -213,7 +214,7 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 
 ### 4. 소비자 처리 (Simulation)
 
-`409`·타임아웃은 오류로 전달하지 않는다. 해당 조회 기능만 `UNAVAILABLE` + 사유로 바꾸고 **나머지 답변은 계속 만든다** (`FR-AI-020`, §13.5).
+`409`·타임아웃은 오류로 전달하지 않는다. 해당 조회 기능만 `UNAVAILABLE` + 사유로 바꾸고 **나머지 답변은 계속 만든다** (`FR-AI-017`, `FR-AI-018`, §13.5).
 
 | 응답 | Tool 결과 |
 |---|---|
@@ -320,3 +321,110 @@ Tool 을 호출하기 전에 `version_no` 를 한 번 읽어 고정하므로, �
 - [x] `coverage` 가 0이어도 반환된다
 - [x] 어긋난 지표 코드를 응답에 노출하지 않는다
 - [x] `springdoc` 이 이 경로를 공개 명세에 담지 않는다 (`contract` 잡 무차이 확인)
+
+---
+
+## [FIN-I04] Twin 기준 버전 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` — 제공자 확인 대기 (김민서) |
+| 제공 | Financial Service |
+| 소비 | Simulation Service — `AI-14` 질의 가능 범위 조회 |
+| 타임아웃 | 3초 (`FIN-I02` 와 동일) |
+| 근거 | `AI-14`, `FR-AI-014`, [`OQ-021`](../../open-questions.md), `OQ-014` |
+
+**`AI-14` 의 전제 조건이다.** Simulation 은 `financial` 스키마를 읽을 수 없으므로(CLAUDE.md §6) 최신 확정 Twin 의 버전 번호를 스스로 알 수 없다. `AI-11` 이 `expectedBasis.twinVersion` 을 필수로 받고(`OQ-020`) 그 값의 출처가 `AI-14` 인 이상, 이 계약 없이는 챗봇 진입 경로가 성립하지 않는다.
+
+기존 계약으로 대신하지 않는 이유:
+
+| 계약 | 왜 안 되는가 |
+|---|---|
+| `FIN-I01` | `latest` 를 허용하지만(§1) 돌려주는 것이 반복 흐름·예정 흐름·잔액까지 담은 **계산 입력 전체**다. 그리고 **제공자가 없다** (`financial/twin` 이 빈 패키지, `TWIN-01~06`) |
+| `FIN-I02` | 버전을 돌려주지만 **월별 집계를 함께 계산한다.** 그리고 `from`·`to` 가 필수인데, 버전만 알고 싶은 호출이 기간을 지어내면 그 값이 감사 로그에 남아 설명되지 않는다 |
+| `FIN-I03` | 25초 예산의 AI 호출까지 포함한다. 논외 |
+
+> [!IMPORTANT]
+> **숫자를 담지 않는다.** 잔액·매출을 하나라도 넣으면 `FIN-I01`(계산 입력)·`FIN-I02`(설명 근거)와 책임이 겹친다. 이 계약이 답하는 질문은 하나다 — **"지금 기준으로 삼을 Twin 버전이 무엇이고 언제 것인가."**
+
+### 1. Request
+
+```
+GET /internal/stores/{storeId}/twin-basis?versionId={twinVersionId}
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `versionId` | | `financial_twin_version.twin_version_id` (내부 PK). 주면 그 버전의 번호를 함께 돌려준다 |
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller` ([§13.2](../common.md#13-내부-호출-규약-internal-rest))
+
+**`versionId` 가 PK 인 이유 — `OQ-014` 의 잔여물.** `simulation.scenario_version.base_twin_version_id` 는 버전 *번호* 가 아니라 PK 를 들고 있다. Simulation 은 그 PK 가 몇 번 버전인지 알 수 없어 "이 계획이 최신 Twin 기반인가"를 판정하지 못한다. 여기서 변환해 준다.
+
+> [!IMPORTANT]
+> **`stale` 판정은 이 계약이 하지 않는다.** Financial 은 시나리오를 모른다. 두 숫자를 돌려주고 비교는 Simulation(`AI-14`)이 한다.
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| `latest.twinVersion` | 최신 확정 Twin 의 `version_no` | number |
+| `latest.asOf` | 그 버전의 기준 시각 | datetime |
+| `latest.sourceSyncedAt` | 원천 동기화 시각. 없으면 `null` | datetime |
+| `requested` | `versionId` 를 준 경우만. 아니면 `null` | object |
+| `requested.twinVersion` | 그 PK 의 `version_no` | number |
+| `requested.asOf` | 그 버전의 기준 시각 | datetime |
+
+```json
+{
+  "latest": {
+    "twinVersion": 14,
+    "asOf": "2026-09-02T10:00:00+09:00",
+    "sourceSyncedAt": "2026-09-02T09:55:00+09:00"
+  },
+  "requested": {
+    "twinVersion": 12,
+    "asOf": "2026-08-19T10:00:00+09:00"
+  }
+}
+```
+
+**"확정"의 현재 정의는 `MAX(version_no)` 다.** `financial_twin_version` 에 확정 상태 컬럼이 없다. 기존 `TwinVersionResolver`(`FIN-I03`)와 같은 기준을 쓴다 — 두 계약이 서로 다른 버전을 가리키면 `AI-14` 와 `AI-15` 가 같은 화면에서 다른 시점을 말하게 된다.
+
+### 3. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | `versionId` 가 양수가 아니다 |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로 `storeId` 와 `X-Store-Id` 불일치, 또는 `versionId` 가 이 매장 Twin 의 것이 아니다 |
+| `409` | `TWIN_NOT_READY` | 확정 Twin 이 없다 |
+
+> `versionId` 가 남의 매장 것이면 `404` 다. `403` 으로 "존재하지만 당신 것이 아니다"를 알려주지 않는다 ([공통규약 §13.4](../common.md#13-내부-호출-규약-internal-rest)).
+
+**`409` 를 빈 `200` 으로 바꾸지 않는다.** 소비자(`AI-14`)가 빈 `basis` 를 받으면 그것을 `AI-11` 에 넘기게 되고, 근거 없는 버전으로 답변이 만들어진다.
+
+### 4. 소비자 처리 (Simulation `AI-14`)
+
+| 응답 | `AI-14` 동작 |
+|---|---|
+| `200` | `basis` 를 만든다. `stale = requested != null && requested.twinVersion < latest.twinVersion` |
+| `409 TWIN_NOT_READY` | 그대로 `409` 로 전달. 화면이 "아직 분석할 자료가 준비되지 않았다"를 표시한다 |
+| 타임아웃·`5xx` | `503 AI_UNAVAILABLE`. **부분 성공이 없다** — `basis` 없이는 질문을 보낼 수 없다 |
+
+`FIN-I02` 와 다른 점: 저쪽의 실패는 답변의 일부가 빠지는 것이고, 이쪽의 실패는 **진입 자체가 불가능**하다.
+
+### 5. 검증 항목
+
+- [ ] 필수 헤더가 없으면 `401` 이다 (fail-closed)
+- [ ] 경로와 `X-Store-Id` 가 다르면 `404` 다 (`403` 아님)
+- [ ] 확정 Twin 이 없으면 `409` 다
+- [ ] `versionId` 를 주지 않으면 `requested` 가 `null` 이다
+- [ ] 타 매장의 `versionId` 는 `404` 다
+- [ ] `versionId` 가 `0`·음수·비숫자면 `400` 이다
+- [ ] 응답에 금액 필드가 하나도 없다
+- [ ] 응답에 내부 PK(`twin_version_id`·`financial_twin_id`)가 없다
+- [ ] 시각에 `+09:00` offset 이 있다
+- [ ] `FIN-I03` 과 같은 `version_no` 를 가리킨다
+- [ ] `springdoc` 이 이 경로를 공개 명세에 담지 않는다

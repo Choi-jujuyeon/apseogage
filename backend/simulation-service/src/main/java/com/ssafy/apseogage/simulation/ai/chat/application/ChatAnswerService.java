@@ -93,7 +93,7 @@ public class ChatAnswerService {
 	public ChatAnswer answer(
 			AiRequestContext context, ChatQuestion question, ResponseBudget budget) {
 
-		// 쓸 수 있는 근거가 하나도 없으면 조회할 것이 없다. 422 다 (FR-AI-020).
+		// 쓸 수 있는 근거가 하나도 없으면 조회할 것이 없다. 422 다 (FR-AI-016, FR-AI-018).
 		if (!CapabilityResolver.anyAvailable(context.capabilities())) {
 			throw new BusinessException(ErrorCode.AI_CAPABILITY_UNAVAILABLE);
 		}
@@ -270,7 +270,7 @@ public class ChatAnswerService {
 						context.basis(), warnings, draft.limitations(), draft.followUpQueries());
 			}
 
-			// 값은 로그에 남기지 않는다. 코드와 개수만 남긴다 (NFR-032).
+			// 값은 로그에 남기지 않는다. 코드와 개수만 남긴다 (NFR-034).
 			log.info("교차검증 불일치. attempt={} checked={} mismatch={} codes={}",
 					attempt, verification.checkedFigures(), verification.mismatchCount(),
 					verification.mismatchedCodes());

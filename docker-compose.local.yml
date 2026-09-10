@@ -380,6 +380,10 @@ services:
       #   FIN-I01 Twin Snapshot   (Worker 실행, Spec inf-004)
       #   FIN-I02 챗봇 금융 조회  (없으면 그 Tool 만 미연동으로 남는다)
       FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
+      # AI-11 챗봇의 AI-I01 Tool 계획 · AI-I02 문장 생성이 이 주소로 간다.
+      # 주지 않으면 두 빈이 없어 모든 질문이 UNAVAILABLE 로 답한다.
+      # api 프로파일을 가진 Server A 만 필요하다 — B 는 worker 전용이다.
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
     ports:
       - "${SIMULATION_PORT:-8082}:8082"
     depends_on:
