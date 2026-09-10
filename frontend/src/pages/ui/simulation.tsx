@@ -1,6 +1,8 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
+import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
@@ -13,7 +15,7 @@ const LFASSET = A;
   const SIM_STEPS = [['카드 고르기', 'pick'], ['기간 정하기', 'when'], ['유형 정하기', 'type'], ['카드 배치하기', 'place'], ['결과 보기', 'result']];
 
   const SimStepBar = prototypeWindow.SimStepBar = ({ at }) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <div className="simulation-steps" aria-label="시뮬레이션 진행 단계" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
       {SIM_STEPS.map(([label, key], k) => {
         const done = k < at, on = k === at;
         return (
@@ -90,7 +92,7 @@ const LFASSET = A;
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 34, paddingBottom: 40 }}>
         <SimStepBar at={-1} />
         <Art />
-        <div key={i} style={{
+        <div className="simulation-intro-copy" key={i} style={{
           width: 520, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', textAlign: 'center',
           animation: 'lfRise .55s cubic-bezier(.22,.8,.2,1) both'
         }}>
@@ -106,7 +108,7 @@ const LFASSET = A;
             }} />
           ))}
         </span>
-        <div style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
+        <div className="simulation-intro-actions" style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
           <Button variant="primary" size="lg" full trailing="›" onClick={onNext}>카드 고르러 가기</Button>
           <button type="button" onClick={onSkip || onNext} style={{
             all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)'
@@ -431,7 +433,7 @@ const LFASSET = A;
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 20 }}>
 
         {/* 제목 + 고른 카드 */}
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 20 }}>
+        <div className="simulation-heading" style={{ display: 'flex', alignItems: 'flex-end', gap: 20 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <SimStepBar at={0} />
             <span style={{ font: '700 24px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', paddingTop: 10 }}>
@@ -484,7 +486,7 @@ const LFASSET = A;
           ) : null}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', gap: 24, alignItems: 'start' }}>
+        <div className="simulation-pick-columns" style={{ display: 'grid', gridTemplateColumns: '190px minmax(0, 1fr)', gap: 24, alignItems: 'start' }}>
 
           {/* 분류 레일 */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, position: 'sticky', top: 12 }}>
@@ -577,7 +579,7 @@ const LFASSET = A;
             ) : null}
 
             <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+              display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))',
               columnGap: 28, alignContent: 'start'
             }}>
               {items.length === 0 ? (
@@ -687,8 +689,8 @@ const LFASSET = A;
                     const ed = editing === name;
                     const list = rows(name, r);
                     return (
-                      <div style={{
-                        display: 'grid', gridTemplateColumns: '1fr 320px', gap: 48,
+                      <div className="simulation-card-detail" style={{
+                        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 320px', gap: 48,
                         padding: '26px 24px 30px 54px', background: 'var(--ivory-100)',
                         animation: 'lfCollapse .24s cubic-bezier(.2,.8,.2,1) both'
                       }}>
@@ -869,7 +871,7 @@ const LFASSET = A;
     React.useEffect(() => { onDraftChange?.(span, auto, plan); }, [plan, auto]);
 
     /* 시작 달 — 여러 달을 골라 같은 기간으로 반복할 수 있습니다 */
-    const StartRail = ({ n, disabled }) => {
+    const renderStartRail = ({ n, disabled }) => {
       const p = plan[n];
       const covered = mk => p.starts.some(st => mk >= st && mk <= endOf(st, p.len));
       return (
@@ -898,11 +900,11 @@ const LFASSET = A;
     };
 
     /* 몇 달 할지 — 빼기·더하기로 정합니다 */
-    const LenStepper = ({ n, disabled }) => {
+    const renderLenStepper = ({ n, disabled }) => {
       const p = plan[n], lim = maxLen(p);
       const btn = (label, d, off) => (
         <button type="button" disabled={disabled || off} onClick={() => bumpLen(n, d)}
-          aria-label={d < 0 ? '기간 줄이기' : '기간 늘리기'} style={{
+          aria-label={n + (d < 0 ? ' 기간 줄이기' : ' 기간 늘리기')} style={{
             all: 'unset', cursor: disabled || off ? 'default' : 'pointer', boxSizing: 'border-box',
             width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             border: '1px solid ' + (off ? 'var(--line)' : 'var(--line-strong)'),
@@ -924,7 +926,7 @@ const LFASSET = A;
 
     return (
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <div style={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-end', gap: 16 }}>
+        <div className="simulation-heading" style={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-end', gap: 16 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <SimStepBar at={1} />
             <span style={{ font: '700 24px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', paddingTop: 10 }}>
@@ -1005,11 +1007,11 @@ const LFASSET = A;
         </div>
 
         {/* 카드별 시작 달과 기간 */}
-        <div style={{
+        <div className="simulation-period-list" style={{
           maxHeight: 320, overflowY: 'auto', scrollbarGutter: 'stable',
           display: 'flex', flexDirection: 'column', paddingRight: 4
         }}>
-          <span style={{
+          <span className="simulation-period-header" style={{
             position: 'sticky', top: 0, zIndex: 5, background: 'var(--bg-app)',
             display: 'flex', alignItems: 'center', gap: 16, padding: '0 2px 9px',
             font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)'
@@ -1023,7 +1025,7 @@ const LFASSET = A;
             const off = !!auto[n];
             const p = plan[n];
             return (
-              <span key={n} style={{
+              <span className="simulation-period-row" key={n} style={{
                 display: 'flex', alignItems: 'center', gap: 16, padding: '14px 2px',
                 borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)')
               }}>
@@ -1036,14 +1038,14 @@ const LFASSET = A;
                 </span>
 
                 <span style={{ width: 148, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line-soft)' }}>
-                  <LenStepper n={n} disabled={false} />
+                  {renderLenStepper({ n: n, disabled: false })}
                 </span>
                 <span style={{
                   width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line-soft)',
                   position: 'relative'
                 }}>
                   <span style={{ display: 'block', opacity: off ? 0.32 : 1, pointerEvents: off ? 'none' : 'auto' }}>
-                    <StartRail n={n} disabled={off} />
+                    {renderStartRail({ n: n, disabled: off })}
                   </span>
                   {off ? (
                     <span style={{
@@ -1130,6 +1132,14 @@ const LFASSET = A;
     const { past, future, memos: saves, activeMemoId: vAct } = layout;
     const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
     const [drag, setDrag] = React.useState(null);
+    const timeline = React.useRef(null);
+    const keyboardTarget = React.useRef(null);
+    React.useLayoutEffect(() => {
+      const target = keyboardTarget.current;
+      if (!target) return;
+      const button = Array.from(timeline.current?.querySelectorAll('[data-placement-card]') || []).find(el => el.dataset.placementCard === target);
+      if (button) { button.focus(); button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); keyboardTarget.current = null; }
+    }, [span]);
     const [sel, setSel] = React.useState(CARDS[0]);
     const [busy, setBusy] = React.useState(false);
     const [tip, setTip] = React.useState(null);
@@ -1463,7 +1473,7 @@ const LFASSET = A;
         ) : null}
 
         {confirm ? (
-          <span onClick={() => setConfirm(false)} style={{
+          <PrototypeDialog label="이 배치로 결과를 볼까요?" onClose={() => setConfirm(false)} style={{
             position: 'fixed', inset: 0, zIndex: 200, background: 'var(--scrim)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
           }}>
@@ -1474,7 +1484,7 @@ const LFASSET = A;
               animation: 'lfRise .24s cubic-bezier(.22,.8,.2,1) both', textAlign: 'left'
             }}>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span style={{ font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>이 배치로 결과를 볼까요?</span>
+                <PrototypeDialogTitle style={{ margin: 0,  font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>이 배치로 결과를 볼까요?</PrototypeDialogTitle>
                 <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.65 var(--font-ui)', color: 'var(--text-muted)' }}>
                   지금 화면의 배치로 앞으로 1년을 계산해요. 결과를 본 뒤에도 다시 돌아와 바꿀 수 있어요.
                 </span>
@@ -1502,11 +1512,11 @@ const LFASSET = A;
                 <Button variant="primary" size="lg" full disabled={executionBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
-          </span>
+          </PrototypeDialog>
         ) : null}
 
         {/* 머리 — 단계 · 제목 · 다음 */}
-        <div style={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-end', gap: 16 }}>
+        <div className="simulation-heading" style={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-end', gap: 16 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <SimStepBar at={3} />
             <span style={{ font: '700 25px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.02em', paddingTop: 8 }}>
@@ -1530,7 +1540,7 @@ const LFASSET = A;
           background: 'var(--white)', borderRadius: 18,
           boxShadow: '0 1px 2px rgba(23,21,20,.06), 0 10px 28px rgba(23,21,20,.05)'
         }}>
-              <span style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6 }}>
+              <span className="preview-balance-heading" style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6 }}>
                 <span style={{ font: '700 17px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>달마다 통장에 남는 돈</span>
                 <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                   {keepMode ? '점선은 그 달에 남기려는 돈이에요.' : '마이너스가 되면 빨갛게 표시돼요.'}
@@ -1538,6 +1548,7 @@ const LFASSET = A;
                 <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>단위: 만원</span>
               </span>
 
+              <div className="preview-balance-scroll" role="region" aria-label="월별 예상 잔액 그래프 스크롤" tabIndex={0}><div className="preview-balance-plot">
               <span style={{ position: 'relative', display: 'block', height: H_CH, marginTop: 44 }}>
                 {/* 0원 선 */}
                 <span aria-hidden="true" style={{
@@ -1622,9 +1633,12 @@ const LFASSET = A;
                   }}>{WHEN_MONTHS[k]}</span>
                 ))}
               </span>
+              </div></div>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '300px 1fr', gap: 16, alignItems: 'start' }}>
+        <PreviewBalanceTable months={WHEN_MONTHS} balances={curve} targets={TGT} keepMode={keepMode} />
+
+        <div className="placement-columns" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '300px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
 
           {/* 왼쪽 기둥 — 스크롤해도 함께 따라오게 */}
           <div style={{
@@ -1664,34 +1678,34 @@ const LFASSET = A;
                 const [a] = span[n];
                 const runs = runsOf(span, n), reps = runs.length, runLen = prototypeWindow.simRunLen(span, plans, n);
                 return (
-                  <button type="button" key={n} onClick={() => { setSel(n); setRipModal(n); }} title="눌러서 나비효과 고치기" style={{
+                  <div className="placement-card" onClick={() => { setSel(n); setRipModal(n); }}  key={n}   style={{
                     all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
                     display: 'flex', alignItems: 'center', gap: 10, padding: '12px 12px', borderRadius: 12,
                     background: on ? '#F4F5F7' : 'transparent',
                     boxShadow: on ? 'inset 0 0 0 1.5px var(--ink-900)' : 'inset 0 0 0 1px var(--line-soft)',
                     transition: 'background .14s, box-shadow .14s'
                   }}>
-                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <button type="button" title="눌러서 나비효과 고치기" onClick={() => { setSel(n); setRipModal(n); }} style={{ all: 'unset', cursor: 'pointer',  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{n}</span>
                       <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-num)', color: 'var(--text-muted)' }}>
                         {reps > 1 ? runLen + '달씩 ' + reps + '회 · ' + WHEN_MONTHS[a] + ' 시작'
                           : WHEN_MONTHS[a] + '–' + WHEN_MONTHS[runs[0][1]] + ' · ' + runLen + '개월'}
                       </span>
-                    </span>
+                    </button>
                     <span aria-label={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} title={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} style={{
                       flex: '0 0 auto', width: 28, height: 28, borderRadius: 999, boxSizing: 'border-box',
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                       background: ripOnOf(n) ? '#FAE100' : '#F4F5F7',
                       color: ripOnOf(n) ? 'var(--text-title)' : 'var(--ink-300)'
                     }}>{prototypeWindow.lineIcon('butterfly', 15)}</span>
-                    <span role="button" tabIndex={0} onClick={e => { e.stopPropagation(); toggleLock(n); }}
-                      title={lock ? '고정 해제' : '이 카드 고정'} style={{
+                    <button type="button"  onClick={e => { e.stopPropagation(); toggleLock(n); }}
+                      aria-pressed={lock} aria-label={n + (lock ? ' 고정 해제' : ' 고정')} title={lock ? '고정 해제' : '이 카드 고정'} style={{ all: 'unset',
                         cursor: 'pointer', flex: '0 0 auto', width: 28, height: 28, borderRadius: 999,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         background: lock ? 'var(--brand)' : '#F4F5F7',
                         color: lock ? 'var(--white)' : 'var(--ink-300)'
-                      }}>{prototypeWindow.lineIcon(lock ? 'lock' : 'unlock', 13)}</span>
-                  </button>
+                      }}>{prototypeWindow.lineIcon(lock ? 'lock' : 'unlock', 13)}</button>
+                  </div>
                 );
               })}
             </div>
@@ -1868,12 +1882,12 @@ const LFASSET = A;
             }}>
               <span style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 14 }}>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>1년 배치</span>
-                <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  카드를 끌어 다른 달에 놓아보세요. 아래 그래프가 바로 바뀌어요.
+                <span id="placement-keyboard-help" style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                  카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.
                 </span>
               </span>
 
-              <span style={{ display: 'block', overflowX: 'auto', overflowY: 'hidden', paddingBottom: 2 }}>
+              <span ref={timeline} role="region" aria-label="1년 배치 스크롤" tabIndex={0} style={{ display: 'block', overflowX: 'auto', overflowY: 'hidden', paddingBottom: 2 }}>
               <span style={{ display: 'block', minWidth: 1560 }}>
               <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', paddingBottom: 6 }}>
                 {WHEN_MONTHS.map((m, k) => (
@@ -1919,12 +1933,23 @@ const LFASSET = A;
                       const lock = !!locks[n];
                       const SHADES = ['#171514', '#3E4450', '#6B717C', '#A4AAB4'];
                       return runsOf(span, n).map(([a, b], ri) => (
-                        <span key={n + '-' + ri} draggable={!lock && ri === 0}
+                        <button type="button" data-placement-card={ri === 0 ? n : undefined} aria-label={n + ' 배치 ' + (ri + 1) + '회차 · ' + WHEN_MONTHS[a] + '–' + WHEN_MONTHS[b] + (lock ? ' · 고정' : '')} aria-describedby="placement-keyboard-help" onKeyDown={e => {
+                          if (ri !== 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+                          e.preventDefault();
+                          keyboardTarget.current = null;
+                          if (lock) return;
+                          const [from, to] = span[n];
+                          const next = Math.max(0, Math.min(11 - (to - from), from + (e.key === 'ArrowRight' ? 1 : -1)));
+                          if (next === from) return;
+                          keyboardTarget.current = n;
+                          setOpenLanes(true);
+                          move(n, next);
+                        }} key={n + '-' + ri} draggable={!lock && ri === 0}
                           onDragStart={e => { try { e.dataTransfer.setData('text/plain', n); e.dataTransfer.effectAllowed = 'move'; } catch (err) {} setDrag(n); }}
                           onDragEnd={() => setDrag(null)}
                           onDragOver={e => { if (drag) e.preventDefault(); }}
                           onClick={() => { setSel(n); setRipOpen(0); setRipModal(n); }}
-                          style={{
+                          style={{ all: 'unset',
                             position: 'absolute', top: 0, height: 30, zIndex: on ? 4 : 1,
                             left: 'calc(' + (a / 12) * 100 + '% + 2px)',
                             width: 'calc(' + ((b - a + 1) / 12) * 100 + '% - 4px)',
@@ -1941,7 +1966,7 @@ const LFASSET = A;
                             flex: 1, minWidth: 0, font: 'var(--fw-bold) 11px/1.3 var(--font-ui)',
                             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                           }}>{n}</span>
-                        </span>
+                        </button>
                       ));
                     })}
                     {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
@@ -1972,9 +1997,9 @@ const LFASSET = A;
                             display: 'flex', alignItems: 'center', opacity: n === sel ? 1 : 0.6,
                             transition: 'left .28s cubic-bezier(.2,.8,.2,1), width .28s cubic-bezier(.2,.8,.2,1), opacity .16s'
                           }}>
-                          <span role="button" tabIndex={0}
+                          <button type="button"
                             onClick={e => { e.stopPropagation(); setSel(n); setRipModal(n); }}
-                            title={n + ' 나비효과 · ' + WHEN_MONTHS[from] + '~' + WHEN_MONTHS[to]} style={{
+                            title={n + ' 나비효과 · ' + WHEN_MONTHS[from] + '~' + WHEN_MONTHS[to]} style={{ all: 'unset',
                             cursor: 'pointer', flex: '0 0 auto', height: 20, borderRadius: 6, boxSizing: 'border-box',
                             display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 8px',
                             background: '#FAE100', border: '1.5px solid #C9B400'
@@ -1994,7 +2019,7 @@ const LFASSET = A;
                                 <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-num)', color: '#9E1C13' }}>−{cfg.down.pct}%</span>
                               ) : null}
                             </span>
-                          </span>
+                          </button>
                           {/* 적용되는 남은 기간 — 점선 화살표 */}
                           <span aria-hidden="true" style={{ flex: 1, minWidth: 0, height: 0, borderTop: '1.5px dashed #C9B400' }} />
                           <span aria-hidden="true" style={{
@@ -2045,14 +2070,14 @@ const LFASSET = A;
                 return WHEN_MONTHS[r[0]] + ' ~ ' + WHEN_MONTHS[r[1]];
               };
               const net = upSum + downSum;
-              const Side = ({ side, sign, col, bg, edge }) => {
+              const renderSide = ({ side, sign, col, bg, edge }) => {
                 const c = cfg[side];
                 const sum = side === 'up' ? upSum : downSum;
                 const set = patch => { if (cfg.on) editRip(name, side, patch); };
                 const r0 = prototypeWindow.ripRange(span, plans, name, rip, side) || [runsOf(span, name)[0][0], 11];
                 const cur = [r0[0], r0[1]];
-                const MonthPick = ({ val, onPick, min }) => (
-                  <select value={val} disabled={!cfg.on} onChange={e => onPick(Number(e.target.value))} style={{
+                const renderMonthPick = ({ val, onPick, min, label }) => (
+                  <select aria-label={label} value={val} disabled={!cfg.on} onChange={e => onPick(Number(e.target.value))} style={{
                     flex: 1, minWidth: 0, cursor: cfg.on ? 'pointer' : 'default', appearance: 'none', textAlign: 'center',
                     padding: '10px 8px', borderRadius: 10, border: '1px solid ' + edge, boxSizing: 'border-box',
                     background: 'var(--white)', color: 'var(--text-title)',
@@ -2063,14 +2088,14 @@ const LFASSET = A;
                     ))}
                   </select>
                 );
-                const Bump = ({ lab, fn, off }) => (
-                  <span role="button" tabIndex={0} onClick={() => { if (!off && cfg.on) fn(); }} style={{
+                const renderBump = ({ lab, fn, off }) => (
+                  <button type="button" disabled={off || !cfg.on} aria-label={(sign > 0 ? '매출' : '지출') + ' 효과 비율 ' + (lab === '+' ? '늘리기' : '줄이기')} onClick={() => { if (!off && cfg.on) fn(); }} style={{ all: 'unset',
                     cursor: off || !cfg.on ? 'default' : 'pointer', flex: '0 0 auto', width: 32, height: 32, borderRadius: 999,
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     background: off ? '#F4F5F7' : 'var(--white)',
                     border: '1px solid ' + (off ? 'transparent' : edge),
                     font: 'var(--fw-bold) 16px/1 var(--font-ui)', color: off ? 'var(--ink-300)' : 'var(--text-title)'
-                  }}>{lab}</span>
+                  }}>{lab}</button>
                 );
                 return (
                   <span style={{
@@ -2102,12 +2127,12 @@ const LFASSET = A;
                           display: 'flex', alignItems: 'center', gap: 8, padding: 4, borderRadius: 12,
                           background: 'var(--white)', border: '1px solid ' + edge, boxSizing: 'border-box'
                         }}>
-                          <Bump lab="−" off={c.pct <= 0} fn={() => set({ pct: Math.max(0, c.pct - 1) })} />
+                          {renderBump({ lab: "−", off: c.pct <= 0, fn: () => set({ pct: Math.max(0, c.pct - 1) }) })}
                           <span style={{
                             flex: 1, textAlign: 'center', font: 'var(--fw-bold) 18px/1 var(--font-num)',
                             fontVariantNumeric: 'tabular-nums', color: cfg.on ? col : 'var(--ink-300)'
                           }}>{sign > 0 ? '+' : '−'}{c.pct}%</span>
-                          <Bump lab="+" off={c.pct >= 60} fn={() => set({ pct: Math.min(60, c.pct + 1) })} />
+                          {renderBump({ lab: "+", off: c.pct >= 60, fn: () => set({ pct: Math.min(60, c.pct + 1) }) })}
                         </span>
                       </span>
 
@@ -2117,9 +2142,9 @@ const LFASSET = A;
                           <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-body)' }}>{cur[1] - cur[0] + 1}달</span>
                         </span>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <MonthPick val={cur[0]} onPick={m => set({ from: m, to: Math.max(m, cur[1]) })} />
+                          {renderMonthPick({ label: (sign > 0 ? '매출' : '지출') + ' 효과 시작 달', val: cur[0], onPick: m => set({ from: m, to: Math.max(m, cur[1]) }) })}
                           <span style={{ flex: '0 0 auto', font: 'var(--fw-regular) 12px/1 var(--font-ui)', color: 'var(--text-muted)' }}>~</span>
-                          <MonthPick val={cur[1]} onPick={m => set({ from: Math.min(m, cur[0]), to: m })} min={cur[0]} />
+                          {renderMonthPick({ label: (sign > 0 ? '매출' : '지출') + ' 효과 종료 달', val: cur[1], onPick: m => set({ from: Math.min(m, cur[0]), to: m }), min: cur[0] })}
                         </span>
                       </span>
                     </span>
@@ -2138,7 +2163,7 @@ const LFASSET = A;
               );
 
               return (
-                <span onClick={() => setRipModal(null)} style={{
+                <PrototypeDialog label={name + "을 하면 따라오는 일"} onClose={() => setRipModal(null)} style={{
                   position: 'fixed', inset: 0, zIndex: 300, background: 'var(--scrim)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
                 }}>
@@ -2148,7 +2173,7 @@ const LFASSET = A;
                   background: 'var(--white)', borderRadius: 22, boxShadow: '0 20px 56px rgba(23,21,20,.3)'
                 }}>
                   {/* 머리 — 무엇을 정하는 화면인지 한 줄로 */}
-                  <span style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                  <span className="ripple-heading" style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                     <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 7 }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <Wing size={15} color="#4A3E00" />
@@ -2160,17 +2185,17 @@ const LFASSET = A;
                           font: 'var(--fw-bold) 10px/1.3 var(--font-ui)', color: cfg.on ? 'var(--text-title)' : 'var(--text-muted)'
                         }}>{cfg.on ? '적용 중' : '적용 안 함'}</span>
                       </span>
-                      <span style={{ font: '700 20px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
+                      <PrototypeDialogTitle style={{ margin: 0,  font: '700 20px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
                         {name}을 하면 따라오는 일
-                      </span>
+                      </PrototypeDialogTitle>
                       <span style={{ font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                         따라오는 매출과 지출을 직접 정해서 시뮬레이션에 적용해보세요.
                       </span>
                     </span>
                     {/* 이 카드 고정 — 다시 배치해도 그 자리에 남습니다 */}
-                    <span role="button" tabIndex={0} aria-label={locks[name] ? '고정 해제' : '이 카드 고정'}
+                    <button type="button"  aria-label={locks[name] ? '고정 해제' : '이 카드 고정'}
                       title={locks[name] ? '고정 해제' : '이 카드 고정'}
-                      onClick={() => toggleLock(name)} style={{
+                      onClick={() => toggleLock(name)} style={{ all: 'unset',
                       cursor: 'pointer', flex: '0 0 auto', boxSizing: 'border-box',
                       display: 'inline-flex', alignItems: 'center', gap: 7, height: 34, padding: '0 13px', borderRadius: 999,
                       background: locks[name] ? 'var(--brand)' : '#F4F5F7',
@@ -2179,12 +2204,12 @@ const LFASSET = A;
                     }}>
                       <span style={{ display: 'inline-flex', flex: '0 0 auto' }}>{prototypeWindow.lineIcon('lock', 13)}</span>
                       {locks[name] ? '고정됨' : '카드 고정'}
-                    </span>
-                    <span role="button" tabIndex={0} aria-label="닫기" onClick={() => setRipModal(null)} style={{
+                    </button>
+                    <button type="button"  aria-label="닫기" onClick={() => setRipModal(null)} style={{ all: 'unset',
                       cursor: 'pointer', flex: '0 0 auto', width: 34, height: 34, borderRadius: 999,
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                       background: '#F4F5F7', font: 'var(--fw-bold) 16px/1 var(--font-ui)', color: 'var(--text-muted)'
-                    }}>×</span>
+                    }}>×</button>
                   </span>
 
                   {/* 따라올 수 있는 일 — 이득과 손실을 한 번에 */}
@@ -2213,13 +2238,13 @@ const LFASSET = A;
                     </span>
                   </span>
 
-                  <span style={{ display: 'flex', gap: 12 }}>
-                    <Side side="up" sign={1} col="var(--money-in)" bg="#EDF7F2" edge="rgba(26,107,71,.18)" />
-                    <Side side="down" sign={-1} col="#D92D20" bg="#FDF0EE" edge="rgba(217,45,32,.18)" />
+                  <span className="ripple-sides" style={{ display: 'flex', gap: 12 }}>
+                    {renderSide({ side: "up", sign: 1, col: "var(--money-in)", bg: "#EDF7F2", edge: "rgba(26,107,71,.18)" })}
+                    {renderSide({ side: "down", sign: -1, col: "#D92D20", bg: "#FDF0EE", edge: "rgba(217,45,32,.18)" })}
                   </span>
 
                   {/* 마무리 — 적용할지 말지 한 번에 고릅니다 */}
-                  <span style={{ display: 'flex', gap: 10, paddingTop: 4 }}>
+                  <span className="ripple-actions" style={{ display: 'flex', gap: 10, paddingTop: 4 }}>
                     <button type="button" onClick={() => { editRip(name, 'on', { on: false }); setRipModal(null); }} style={{
                       all: 'unset', cursor: 'pointer', boxSizing: 'border-box', flex: '0 0 auto',
                       padding: '15px 20px', borderRadius: 14, textAlign: 'center',
@@ -2237,7 +2262,7 @@ const LFASSET = A;
                   </span>
 
                 </div>
-                </span>
+                </PrototypeDialog>
               );
             })()}
 
@@ -2279,7 +2304,7 @@ const LFASSET = A;
 
     return (
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16 }}>
+        <div className="simulation-heading" style={{ display: 'flex', alignItems: 'flex-end', gap: 16 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <SimStepBar at={2} />
             <span style={{ font: '700 24px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', paddingTop: 10 }}>
@@ -2295,25 +2320,25 @@ const LFASSET = A;
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16, alignItems: 'stretch' }}>
+        <div className="simulation-type-columns" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16, alignItems: 'stretch' }}>
           {TYPES.map(t => {
             const on = sel === t.key;
             const keep = t.key === '지키기형';
             return (
-              <button type="button" key={t.key} onClick={() => setSel(t.key)} style={{
+              <div className="simulation-type-card" onClick={() => setSel(t.key)} key={t.key}  style={{
                 all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
                 display: 'flex', flexDirection: 'column', gap: 16, padding: '24px 24px 22px',
                 border: (on ? 2 : 1) + 'px solid ' + (on ? 'var(--brand)' : 'var(--line)'),
                 margin: on ? 0 : 1, transition: 'border-color .18s'
               }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" aria-label={t.key} aria-pressed={on} onClick={() => setSel(t.key)} style={{ all: 'unset', cursor: 'pointer',  display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{
                     width: 16, height: 16, flex: '0 0 auto', borderRadius: 8, boxSizing: 'border-box',
                     border: (on ? 5 : 1) + 'px solid ' + (on ? 'var(--brand)' : 'var(--line-strong)')
                   }} />
                   <span style={{ flex: 1, font: '700 19px/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{t.key}</span>
                   <span style={{ font: 'var(--fw-bold) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-body)' }}>{t.rule}</span>
-                </span>
+                </button>
 
                 {keep ? (
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 18px 16px', background: 'var(--ivory-100)' }}>
@@ -2332,15 +2357,15 @@ const LFASSET = A;
                               <span style={{ font: 'var(--fw-bold) 17px/1 var(--font-ui)', color: on ? 'var(--brand)' : 'var(--text-title)' }}>%</span>
                             </span>
                           ) : null}
-                          <span role="button" tabIndex={0}
+                          <button type="button" aria-label={d < 0 ? '남겨둘 비율 줄이기' : '남겨둘 비율 늘리기'} disabled={d < 0 ? pct <= 10 : pct >= 70}
                             onClick={e => { e.stopPropagation(); setSel('지키기형'); bump(d); }}
-                            style={{
+                            style={{ all: 'unset',
                               cursor: 'pointer', boxSizing: 'border-box', width: 40, height: 40,
                               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                               border: '1px solid var(--line-strong)', background: 'var(--white)',
                               font: 'var(--fw-bold) 18px/1 var(--font-ui)',
                               color: (d < 0 ? pct <= 10 : pct >= 70) ? 'var(--ink-300)' : 'var(--text-title)'
-                            }}>{lab}</span>
+                            }}>{lab}</button>
                         </React.Fragment>
                       ))}
                       <span style={{ flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 7 }}>
@@ -2352,15 +2377,15 @@ const LFASSET = A;
                             달마다 남길 돈
                           </span>
                         </span>
-                        <span role="button" tabIndex={0} title="이 금액은 어떻게 나왔나요?"
+                        <button type="button"  aria-label="이 금액은 어떻게 나왔나요?" title="이 금액은 어떻게 나왔나요?"
                           onClick={e => { e.stopPropagation(); setWhy(true); }}
-                          style={{
+                          style={{ all: 'unset',
                             cursor: 'pointer', boxSizing: 'border-box', flex: '0 0 auto',
                             width: 18, height: 18, borderRadius: 9,
                             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                             border: '1px solid var(--line-strong)', background: 'var(--white)',
                             font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)'
-                          }}>?</span>
+                          }}>?</button>
                       </span>
                     </span>
                     {/* 막대 하나가 그 달 예상 매출 — 아래 칠한 부분이 지킬 몫입니다 */}
@@ -2452,13 +2477,13 @@ const LFASSET = A;
                     {t.fit} {t.note}
                   </span>
                 </span>
-              </button>
+              </div>
             );
           })}
         </div>
 
         {why ? (
-          <span onClick={() => setWhy(false)} style={{
+          <PrototypeDialog label="이 금액은 어떻게 나왔나요?" onClose={() => setWhy(false)} style={{
             position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(23,21,20,.42)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
           }}>
@@ -2468,12 +2493,12 @@ const LFASSET = A;
               background: 'var(--white)', border: '1px solid var(--line-strong)'
             }}>
               <span style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                <span style={{ flex: 1, font: '700 17px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
+                <PrototypeDialogTitle style={{ margin: 0,  flex: 1, font: '700 17px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
 이 금액은 어떻게 나왔나요?
-                </span>
-                <span role="button" tabIndex={0} onClick={() => setWhy(false)} style={{
+                </PrototypeDialogTitle>
+                <button type="button" aria-label="닫기" onClick={() => setWhy(false)} style={{ all: 'unset',
                   cursor: 'pointer', font: 'var(--fw-regular) 16px/1 var(--font-ui)', color: 'var(--text-muted)'
-                }}>×</span>
+                }}>×</button>
               </span>
               <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-body)', textWrap: 'pretty' }}>
 지난 1년 매출을 보고 앞으로 1년 매출을 예상했어요. 그 예상 매출의 {pct}%가 그 달에 남겨둘 돈이에요.
@@ -2492,7 +2517,7 @@ const LFASSET = A;
 예상이라 실제와 다를 수 있어요. 매출이 들어오는 대로 다시 계산해요.
               </span>
             </span>
-          </span>
+          </PrototypeDialog>
         ) : null}
       </div>
     );

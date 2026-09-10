@@ -19,14 +19,14 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
   const markRead = id => setRead(r => ({ ...r, [id]: true }));
   const markAll = () => setRead(Object.fromEntries(prototypeWindow.LF_DATA.notifications.map(n => [n.id, true])));
   return (
-    <div style={{ width: '100%', minWidth: 1280, minHeight: 'var(--app-h, 100vh)', background: 'var(--bg-app)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+    <div className="prototype-shell" style={{ width: '100%', minWidth: 1280, minHeight: 'var(--app-h, 100vh)', background: 'var(--bg-app)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
       <Topbar
         logo={<prototypeWindow.Wordmark size={26} />}
-        center={nav ? <span style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
+        center={nav ? <span className="prototype-primary-nav" style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
           {[['내 가게 진단', 'diagnose'], ['시뮬레이션 대시보드', 'sim'], ['AI에게 물어보기', 'ai']].map(([label, key]) => {
             const on = nav === key;
             return (
-              <button type="button" key={key} onClick={() => onNav && onNav(key)} style={{
+              <button type="button" key={key} aria-current={on ? 'page' : undefined} onClick={() => onNav && onNav(key)} style={{
                 all: 'unset', cursor: 'pointer', position: 'relative', padding: '3px 0',
                 font: 'var(--fw-bold) var(--fs-body)/1.4 var(--font-ui)',
                 color: on ? 'var(--brand)' : 'var(--text-muted)'
@@ -101,11 +101,11 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
         </div>
       ) : null}
       {subnav ? (
-        <div style={{ display: 'flex', gap: 30, padding: '26px 48px 0' }}>
+        <div className="prototype-subnav" style={{ display: 'flex', gap: 30, padding: '26px 48px 0' }}>
           {subnav.map(([label, key, badge]) => {
             const on = subValue === key;
             return (
-              <button type="button" key={key} onClick={() => onSub && onSub(key)} style={{
+              <button type="button" key={key} aria-current={on ? 'page' : undefined} onClick={() => onSub && onSub(key)} style={{
                 all: 'unset', cursor: 'pointer', position: 'relative',
                 display: 'flex', alignItems: 'center', gap: 6, padding: '0 0 12px',
                 font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)',
@@ -138,7 +138,7 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
           }))} />
         </div>
       ) : null}
-      <main style={{
+      <main className="prototype-main" style={{
         flex: 1, padding: steps ? '24px 48px 0' : subnav ? '26px 48px 0' : '32px 48px 0', display: 'flex', gap: 'var(--gutter)',
         flexDirection: column ? 'column' : 'row', alignItems: 'stretch', minHeight: 0
       }}>
