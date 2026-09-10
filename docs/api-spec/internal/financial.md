@@ -11,7 +11,7 @@
 | [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | **구현됨** |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
-| [`FIN-I04`](#fin-i04-twin-기준-버전-조회) | Twin 기준 버전 조회 (번호·시각만) | Simulation (`AI-14`) | `REVIEW` |
+| [`FIN-I04`](#fin-i04-twin-기준-버전-조회) | Twin 기준 버전 조회 (번호·시각만) | Simulation (`AI-14`) | **구현됨** |
 
 ---
 
@@ -328,7 +328,7 @@ Tool 을 호출하기 전에 `version_no` 를 한 번 읽어 고정하므로, �
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | `REVIEW` — 제공자 확인 대기 (김민서) |
+| 상태 | **구현됨** (`S15P21A308-391`) · 계약 `READY` 승인은 제공자 확인 대기 (김민서) |
 | 제공 | Financial Service |
 | 소비 | Simulation Service — `AI-14` 질의 가능 범위 조회 |
 | 타임아웃 | 3초 (`FIN-I02` 와 동일) |
@@ -417,14 +417,16 @@ GET /internal/stores/{storeId}/twin-basis?versionId={twinVersionId}
 
 ### 5. 검증 항목
 
-- [ ] 필수 헤더가 없으면 `401` 이다 (fail-closed)
-- [ ] 경로와 `X-Store-Id` 가 다르면 `404` 다 (`403` 아님)
-- [ ] 확정 Twin 이 없으면 `409` 다
-- [ ] `versionId` 를 주지 않으면 `requested` 가 `null` 이다
-- [ ] 타 매장의 `versionId` 는 `404` 다
-- [ ] `versionId` 가 `0`·음수·비숫자면 `400` 이다
-- [ ] 응답에 금액 필드가 하나도 없다
-- [ ] 응답에 내부 PK(`twin_version_id`·`financial_twin_id`)가 없다
-- [ ] 시각에 `+09:00` offset 이 있다
-- [ ] `FIN-I03` 과 같은 `version_no` 를 가리킨다
-- [ ] `springdoc` 이 이 경로를 공개 명세에 담지 않는다
+- [x] 필수 헤더가 없으면 `401` 이다 (fail-closed)
+- [x] 경로와 `X-Store-Id` 가 다르면 `404` 다 (`403` 아님)
+- [x] 확정 Twin 이 없으면 `409` 다
+- [x] `versionId` 를 주지 않으면 `requested` 가 `null` 이다
+- [x] 타 매장의 `versionId` 는 `404` 다
+- [x] `versionId` 가 `0`·음수·비숫자면 `400` 이다
+- [x] 응답에 금액 필드가 하나도 없다
+- [x] 응답에 내부 PK(`twin_version_id`·`financial_twin_id`)가 없다
+- [x] 시각에 `+09:00` offset 이 있다
+- [x] `FIN-I03`(`TwinVersionResolver`) 과 같은 `version_no` 를 가리킨다
+- [x] 프론트 타입을 생성하는 `gateway-api` 공개 명세에 이 경로가 없다
+
+> 앞서 쓴 계약들의 "`springdoc` 이 이 경로를 공개 명세에 담지 않는다" 는 문구는 오해를 불렀다. **Financial 의 `springdoc` 은 `/internal/**` 을 의도적으로 담는다** (`application.yml` 의 `paths-to-match` — 이 서비스가 가진 API 가 그것뿐이다). 담지 않는 것은 프론트 타입이 생성되는 `gateway-api` 의 명세다 — 그쪽은 `/api/**` 만 담는다.
