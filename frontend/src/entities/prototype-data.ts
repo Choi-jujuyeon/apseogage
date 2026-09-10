@@ -9,7 +9,8 @@ prototypeWindow.SHOP = {
   owner: '김철수', tel: '02-337-1204',
   addr: '서울특별시 마포구 월드컵로19길 12 (망원동)',
   hours: '월–금 10:00–22:00 · 토·일 11:00–21:00',
-  id: '42', branch: '연남점', branchAddr: '서울 마포구 연남로 45 · 카페'
+  id: '42', branch: '연남점', branchAddr: '서울 마포구 연남로 45 · 카페',
+  industry: 'CAFE' /* biz.md 업종 Enum — 업종 카드 필터 (FE-012) */
 };
 prototypeWindow.ACTIVE_PLAN_CARDS = [['직원 채용', 2, 3], ['커피머신 구매', 3, 4], ['가격 인상', 5, 6], ['광고비 집행', 6, 7]];
 prototypeWindow.LF_DATA = {

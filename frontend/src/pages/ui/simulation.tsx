@@ -6,6 +6,12 @@ import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
+import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLabelOf } from '@/entities/scenario-card'
+import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
+import {
+  IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, beginAmountEdit, beginClassification, cancelAmountEdit,
+  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier
+} from '@/features/card-library'
 const LFASSET = A;
 (function () {
   const { Panel, Button, Badge, TipBox, StatCard, GameCard, LineChart, InsightItem, Input, IconButton, Tabs } = prototypeWindow.DS;
@@ -119,29 +125,19 @@ const LFASSET = A;
   };
 
   /* 2. 카드 고르기 — 분류 레일 · 카드 목록 · 나비효과 패널 */
-  const PICK_CATS = [
-    ['인력', 'people', [
-      ['직원 채용', '월 -280만원', '매출 +8%', 'people'], ['알바 채용', '월 -120만원', '매출 +3%', 'people'],
-      ['급여 인상 · 보너스', '월 -60만원', '이직 위험 감소', 'people'], ['근무시간 변경', '월 -40만원', '피크타임 대응', 'people'],
-      ['외주 활용', '월 -30만원', '고정비 없음', 'people']]],
-    ['매장 · 설비', 'store', [
-      ['커피머신 구매', '월 -500만원', '회전율 +12%', 'store'], ['장비 렌탈', '월 -35만원', '초기비용 없음', 'store'],
-      ['인테리어 공사', '월 -800만원', '객단가 +6%', 'store'], ['매장 확장 · 이전', '월 -2,000만원', '좌석 +40%', 'store'],
-      ['리모델링 · 유지보수', '월 -300만원', '고장 위험 감소', 'store']]],
-    ['판매 · 마케팅', 'megaphone', [
-      ['광고비 집행', '월 -100만원', '신규 고객 +15%', 'megaphone'], ['배달앱 입점', '월 +180만원', '매출 +18% · 수수료 12%', 'megaphone'],
-      ['신메뉴 출시', '월 -80만원', '매출 +7%', 'megaphone'], ['가격 인상', '월 +76만원', '매출 +5%', 'megaphone'],
-      ['멤버십 · 쿠폰', '월 -20만원', '재방문 +9%', 'megaphone']]],
-    ['자금 · 고정비', 'money', [
-      ['대출 상환', '월 -300만원', '이자 부담 감소', 'money'], ['추가 대출', '월 +1,000만원', '월 -45만원 상환', 'money'],
-      ['임대료 재계약', '월 -20만원', '2년 고정', 'money'], ['보험 · 세금 정리', '월 -12만원', '연말 부담 감소', 'money']]],
-    ['공급 · 운영', 'box', [
-      ['원재료 거래처 변경', '월 -45만원', '원가 -8%', 'box'], ['대량 선구매', '월 -400만원', '원가 -12%', 'box'],
-      ['재고 관리 개선', '월 -50만원', '폐기 -30%', 'box']]],
-    ['외부 변화', 'bolt', [
-      ['원재료비 상승', '월 -70만원', '통제 불가', 'megaphone'], ['정산 지연', '월 —', '입금이 3일 늦어져요', 'box'],
-      ['매출 급감', '월 -230만원', '비수기 · 경기', 'megaphone'], ['돌발 지출', '월 -100만원', '수리 · 사고', 'bolt']]]
-  ];
+  /* 카드 목록은 entities/scenario-card 프리셋에서 파생한다 (FE-012).
+     튜플 모양 [name, cost, eff, icon, categoryLabel, presetId, source] 은 화면이 그대로 쓰도록 유지한다.
+     금액은 정수 원 절댓값이고 부호는 카드의 방향이 정한다 — 예시 금액을 확정값으로 채우지 않는다. */
+  const costLabelOf = preset => {
+    const { exampleValue, valueUnit } = preset.directInputSchema;
+    const unit = unitLabelOf(preset);
+    if (valueUnit !== 'KRW' || exampleValue == null) return unit + ' —';
+    return unit + ' ' + (isCashOutflow(preset.directInputSchema) ? '-' : '+') + formatManWon(exampleValue);
+  };
+  const buildPickCats = industry => CARD_CATEGORIES.map(c => [
+    c.label, c.icon,
+    listCardPresets({ category: c.code, industry }).map(p => [p.title, costLabelOf(p), p.exampleEffectLabel, p.icon, undefined, p.presetId])
+  ]);
 
   /* 카드를 고르면 무엇이 연달아 벌어지는지 */
   const RIPPLE = {
@@ -341,16 +337,19 @@ const LFASSET = A;
     </svg>
   );
 
-  prototypeWindow.SimPick = function SimPick({ onNext, onBack, picked, amounts, draftState, onDraftChange }) {
+  prototypeWindow.SimPick = function SimPick({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier }) {
+    const PICK_CATS = React.useMemo(() => buildPickCats((prototypeWindow.SHOP && prototypeWindow.SHOP.industry) || null), []);
     const [sel, setSel] = React.useState(() => picked ?? ['직원 채용', '광고비 집행']);
     const [moneyValues, setMoneyValues] = React.useState(() => ({ ...(amounts || prototypeWindow.SIM_MONEY) }));
-    const cancelledAmount = React.useRef(false);
-    const [amountError, setAmountError] = React.useState(null);
+    /* 금액 편집과 사용자 정의 카드 분류는 features/card-library 의 순수 상태 기계를 쓴다 (FE-012) */
+    const [amountEdit, setAmountEdit] = React.useState(IDLE_AMOUNT_EDIT);
+    const classification = React.useRef(IDLE_CLASSIFICATION);
+    const classifyRequest = React.useRef(0);
+    const classifyAbort = React.useRef(null);
+    React.useEffect(() => () => { if (classifyAbort.current) classifyAbort.current.abort(); }, []);
     const [cat, setCat] = React.useState('인력');
     const [q, setQ] = React.useState('');
     const [focus, setFocus] = React.useState(null);
-    const [amtOn, setAmtOn] = React.useState(null);
-    const [amtVal, setAmtVal] = React.useState('');
     const [mine, setMine] = React.useState(() => structuredClone(draftState?.mine || []));
     const [draft, setDraft] = React.useState({ name: '' });
     const [making, setMaking] = React.useState(null);
@@ -397,35 +396,47 @@ const LFASSET = A;
     };
     const MAX = Infinity;
 
-    const ALL_CATS = [...PICK_CATS, ['직접 입력', 'pencil', mine]];
-    const meta = Object.fromEntries(ALL_CATS.flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3] }])));
+    const MINE_CAT = ['직접 입력', 'pencil', mine];
+    const meta = Object.fromEntries([...PICK_CATS, MINE_CAT].flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3], preset: it[5] ? findCardPreset(it[5]) : null }])));
+    /* 화면 계약·Jira 구현 범위의 "전체/6개 카테고리" — 전체 탭은 모든 프리셋을 한 목록으로 */
+    const ALL_CATS = [['전체', 'chart', PICK_CATS.flatMap(c => c[2])], ...PICK_CATS, MINE_CAT];
     const toggle = n => setSel(v => (v.includes(n) ? v.filter(x => x !== n) : v.length >= MAX ? v : [...v, n]));
+    /* 금액이 필요한 카드에 값이 없으면 다음 단계로 가지 않는다 — 가정값으로 대체하지 않는다 (FR-SCN-004) */
+    const needsAmount = n => {
+      const preset = (meta[n] || {}).preset;
+      const schema = preset ? preset.directInputSchema : null;
+      return (schema ? schema.required && schema.valueUnit === 'KRW' : true) && moneyValues[n] == null;
+    };
+    const missingAmount = sel.filter(needsAmount);
 
     const searching = q.trim().length > 0;
     const items = searching
       ? ALL_CATS.flatMap(([, , its]) => its).filter(it => it[0].includes(q))
       : (ALL_CATS.find(c => c[0] === cat) || ALL_CATS[0])[2];
-    /* 입력한 말에서 분류·금액·효과를 뽑아냅니다 */
-    const GUESS = [
-      [/채용|알바|직원|사람|급여|인건/, '인력', 'people', '월 -180만원', '매출 +6% 예상'],
-      [/기계|장비|머신|인테리어|공사|매장|이전|확장|리모델|수리/, '매장 · 설비', 'store', '-500만원', '회전율 +8% 예상'],
-      [/광고|홍보|마케팅|배달|메뉴|가격|쿠폰|멤버십|SNS|이벤트/, '판매 · 마케팅', 'megaphone', '월 -80만원', '매출 +9% 예상'],
-      [/대출|상환|이자|임대|보험|세금|자금/, '자금 · 고정비', 'money', '-300만원', '고정비 조정'],
-      [/원재료|재료|거래처|재고|구매|납품|공급/, '공급 · 운영', 'box', '월 -45만원', '원가 -8% 예상'],
-      [/상승|급감|지연|사고|돌발|위기/, '외부 변화', 'bolt', '월 -70만원', '통제 불가']
-    ];
+    /* 사용자 정의 카드 — 분류(카테고리·일회/반복)는 CARD-10 제안 또는 로컬 규칙, 값은 사용자 입력.
+       늦은 응답은 requestId 로 버린다 (CARD-10 §4). 예시 금액을 채우지 않는다. */
     const addMine = () => {
       const n = draft.name.trim();
       if (!n || meta[n] || making) return;
       setMaking(n);
       setDraft({ name: '' });
-      setTimeout(() => {
-        const hit = GUESS.find(g => g[0].test(n));
-        const [, g, icon, cost, eff] = hit || [null, '직접 입력', 'pencil', '-100만원', '효과 확인 중'];
-        setMine(v => [...v, [n, cost, eff, icon, g]]);
-        setSel(v => (v.includes(n) ? v : [...v, n]));
-        setMaking(null);
-      }, 1800);
+      const requestId = ++classifyRequest.current;
+      classification.current = beginClassification(classification.current, n, requestId);
+      const controller = new AbortController();
+      classifyAbort.current = controller;
+      classifier({ title: n, signal: controller.signal })
+        .catch(err => { if (err && err.name === 'AbortError') throw err; return null; })
+        .then(result => {
+          const next = resolveClassification(classification.current, requestId, result);
+          if (next === classification.current) return; // 늦은 응답 — 버린다
+          classification.current = next;
+          const sug = next.suggestion || {};
+          const label = (CARD_CATEGORIES.find(c => c.code === sug.category) || {}).label || '직접 입력';
+          const unit = sug.effectType && sug.effectType.startsWith('ONE_TIME') ? '한 번' : '매월';
+          setMine(v => [...v, [n, unit + ' —', '효과 확인 중', 'pencil', label, null, next.source]]);
+          setSel(v => (v.includes(n) ? v : [...v, n]));
+          setMaking(null);
+        }, () => setMaking(null));
     };
 
 
@@ -442,8 +453,8 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={!sel.length} onClick={() => onNext && onNext(sel)}>
-              {sel.length ? sel.length + '장으로 시작' : '카드를 골라주세요'}
+            <Button variant="primary" size="lg" trailing="›" disabled={!sel.length || missingAmount.length > 0} onClick={() => onNext && onNext(sel)}>
+              {!sel.length ? '카드를 골라주세요' : missingAmount.length ? '금액을 입력해주세요 (' + missingAmount.length + '장)' : sel.length + '장으로 시작'}
             </Button>
           </span>
         </div>
@@ -611,24 +622,23 @@ const LFASSET = A;
                           {it[4] ? <span style={{
                             padding: '2px 6px', background: 'var(--ivory-100)',
                             font: 'var(--fw-bold) 9px/1.4 var(--font-ui)', color: 'var(--text-muted)'
-                          }}>AI 분류 · {it[4]}</span> : null}
+                          }}>{it[6] === 'AI' ? 'AI 분류' : '추정 분류'} · {it[4]}</span> : null}
                         </span>
                       </span>
                     </span>
                     <span style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 14 }}>
                       {(() => {
                         const money = moneyValues[name];
-                        const editable = money != null && cost.indexOf('—') < 0;
+                        const m = meta[name] || {};
+                        const schema = m.preset ? m.preset.directInputSchema : { valueUnit: 'KRW', min: 0, max: 1000000000000 };
+                        const editable = schema.valueUnit === 'KRW';
+                        const outflow = m.preset ? isCashOutflow(schema) : true;
+                        const unit = m.preset ? unitLabelOf(m.preset) : cost.split(' ')[0];
                         const commit = () => {
-                          if (cancelledAmount.current) return;
-                          const text = String(amtVal).trim();
-                          const v = Number(text);
-                          if (!/^-?\d+(?:\.\d{1,4})?$/.test(text) || !Number.isSafeInteger(Math.round(v * 10000))) {
-                            setAmountError('금액을 숫자로 입력해주세요. 소수점은 4자리까지 가능해요.'); return;
-                          }
-                          cancelledAmount.current = true;
-                          setMoneyValues(values => ({ ...values, [name]: v }));
-                          setAmountError(null); setAmtOn(null);
+                          const { state, commit: result } = commitAmountEdit(amountEdit, schema);
+                          setAmountEdit(state);
+                          if (result.kind === 'SAVED') setMoneyValues(values => ({ ...values, [name]: (outflow ? -1 : 1) * wonToManWon(result.won) }));
+                          if (result.kind === 'CLEARED') setMoneyValues(values => ({ ...values, [name]: null }));
                         };
                         if (!editable) {
                           return (
@@ -638,12 +648,12 @@ const LFASSET = A;
                             </span>
                           );
                         }
-                        if (amtOn === name) {
+                        if (amountEdit.cardId === name) {
                           return (
                             <span style={{ minWidth: 108, display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
-                              <input autoFocus aria-label={name + ' 금액 (만원)'} value={amtVal}
-                                onChange={e => setAmtVal(e.target.value)}
-                                onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { cancelledAmount.current = true; setAmountError(null); setAmtOn(null); } }}
+                              <input autoFocus aria-label={name + ' 금액 (만원)'} value={amountEdit.text}
+                                onChange={e => setAmountEdit(s2 => changeAmountText(s2, e.target.value))}
+                                onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setAmountEdit(cancelAmountEdit()); }}
                                 onBlur={commit}
                                 onClick={e => e.stopPropagation()}
                                 style={{
@@ -653,24 +663,24 @@ const LFASSET = A;
                                   font: 'var(--fw-bold) 14px/1 var(--font-num)', color: 'var(--text-title)'
                                 }} />
                               <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>만원</span>
-                              {amountError && <span role="alert" style={{ maxWidth: 180, whiteSpace: 'normal', fontSize: 12 }}>{amountError}</span>}
+                              {amountEdit.error && <span role="alert" style={{ maxWidth: 180, whiteSpace: 'normal', fontSize: 12 }}>{amountEdit.error}</span>}
                             </span>
                           );
                         }
                         return (
                           <button type="button" title="금액 고치기"
-                            onClick={e => { e.stopPropagation(); cancelledAmount.current = false; setAmountError(null); setAmtVal(String(money)); setAmtOn(name); }}
+                            onClick={e => { e.stopPropagation(); setAmountEdit(beginAmountEdit(name, money == null ? null : Math.round(Math.abs(money) * WON_PER_MAN))); }}
                             style={{
                               all: 'unset', cursor: 'pointer', boxSizing: 'border-box', minWidth: 108,
                               display: 'inline-flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 5,
                               padding: '4px 6px', borderRadius: 8, whiteSpace: 'nowrap'
                             }}>
-                            <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>{cost.split(' ')[0]}</span>
+                            <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>{unit}</span>
                             <span style={{
                               fontVariantNumeric: 'tabular-nums',
                               font: 'var(--fw-bold) 15px/1 var(--font-num)',
-                              color: money < 0 ? 'var(--brand-deep)' : 'var(--money-in)'
-                            }}>{(money > 0 ? '+' : '') + money.toLocaleString()}만원</span>
+                              color: money == null ? 'var(--ink-300)' : money < 0 ? 'var(--brand-deep)' : 'var(--money-in)'
+                            }}>{money == null ? '—' : (money > 0 ? '+' : '') + money.toLocaleString() + '만원'}</span>
                             <span style={{ display: 'inline-flex', alignSelf: 'center', color: 'var(--ink-300)' }}>{prototypeWindow.lineIcon('pencil', 12)}</span>
                           </button>
                         );

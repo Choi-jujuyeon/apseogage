@@ -90,7 +90,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
     await user.click(screen.getAllByTitle('금액 고치기')[0]!)
     const input = screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' })
     await user.clear(input)
-    await user.type(input, '-1.5{Enter}')
+    await user.type(input, '1.5{Enter}') // 부호는 받지 않는다 — 방향은 카드가 정한다 (FE-012)
     expect(screen.getByRole('button', { name: /-1.5만원/ })).toBeInTheDocument()
     expect(prototypeWindow.SIM_MONEY['직원 채용']).toBe(original)
     await user.click(screen.getByRole('button', { name: /2장으로 시작/ }))
@@ -98,7 +98,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
     expect(screen.getByRole('button', { name: /-1.5만원/ })).toBeInTheDocument()
     await user.click(screen.getAllByTitle('금액 고치기')[0]!)
     await user.clear(screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' }))
-    await user.type(screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' }), '-9{Escape}')
+    await user.type(screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' }), '9{Escape}')
     expect(screen.getByRole('button', { name: /-1.5만원/ })).toBeInTheDocument()
   })
 
