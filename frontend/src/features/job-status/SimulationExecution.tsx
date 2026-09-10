@@ -25,28 +25,30 @@ export interface SimulationRunBinding extends JobBinding {
   }>
   loadResult: ComparisonLoader
 }
-interface Controls {
+export interface ExecutionControls {
   start: () => void
   blocked: boolean
   panel: ReactNode
   result: ReactNode
+  completedJob: JobSnapshot | null
 }
 interface Props {
   binding?: SimulationRunBinding
+  kind?: 'SIMULATION' | 'REEVALUATION'
   onPreview?: () => void
-  children: (controls: Controls) => ReactNode
+  children: (controls: ExecutionControls) => ReactNode
 }
 function ExecutionContent({
   children,
   controls,
-}: Pick<Props, 'children'> & { controls: Controls }) {
+}: Pick<Props, 'children'> & { controls: ExecutionControls }) {
   return children(controls)
 }
 export function SimulationExecution(props: Props) {
   const b = props.binding
   return b &&
     validScope(b.scope) &&
-    b.scope.kind === 'SIMULATION' &&
+    b.scope.kind === (props.kind ?? 'SIMULATION') &&
     b.scenarioVersion.trim() &&
     b.twinVersion.trim() ? (
     <ConnectedExecution
@@ -65,6 +67,7 @@ function UnconnectedExecution({ children, onPreview }: Props) {
     start: () => setRequested(true),
     blocked: false,
     result: null,
+    completedJob: null,
     panel: requested ? (
       <section className={styles.panel} aria-label="시뮬레이션 실행 상태">
         <div role="status">
@@ -97,7 +100,11 @@ function readCommand(key: string): { key: string | null; error: boolean } {
   }
 }
 
-function ConnectedExecution({ binding, children }: Props & { binding: SimulationRunBinding }) {
+function ConnectedExecution({
+  binding,
+  children,
+  kind = 'SIMULATION',
+}: Props & { binding: SimulationRunBinding }) {
   const state = useJobStatus(binding)
   const storageKey = `apseogage:simulation-intake:v1:${scopeKey(binding.scope)}`
   const [initialCommand] = useState(() => readCommand(storageKey))
@@ -221,13 +228,14 @@ function ConnectedExecution({ binding, children }: Props & { binding: Simulation
               ? '브라우저 저장 기능을 확인해 주세요'
               : '이 배치로 계산할 준비가 됐어요'
 
-  const controls: Controls = {
+  const controls: ExecutionControls = {
     start: () => {
       void start()
     },
     blocked,
+    completedJob: ready ? job : null,
     result:
-      showResult && ready ? (
+      kind === 'SIMULATION' && showResult && ready ? (
         <ResultReport
           businessId={binding.scope.businessId}
           storeId={binding.scope.storeId}
@@ -237,7 +245,10 @@ function ConnectedExecution({ binding, children }: Props & { binding: Simulation
         />
       ) : null,
     panel: (
-      <section className={styles.panel} aria-label="시뮬레이션 실행 상태">
+      <section
+        className={styles.panel}
+        aria-label={kind === 'REEVALUATION' ? '저장 계획 재계산 상태' : '시뮬레이션 실행 상태'}
+      >
         <div className={styles.details} role="status">
           <strong>{title}</strong>
           {job?.status === 'RUNNING' && !state.readError && job.currentStepLabel && (
@@ -323,7 +334,7 @@ function ConnectedExecution({ binding, children }: Props & { binding: Simulation
               {state.retrying ? '재시도 접수 중' : '같은 조건으로 다시 계산'}
             </button>
           )}
-          {ready && (
+          {ready && kind === 'SIMULATION' && (
             <button type="button" onClick={() => setShowResult(true)}>
               계산 결과 보기
             </button>

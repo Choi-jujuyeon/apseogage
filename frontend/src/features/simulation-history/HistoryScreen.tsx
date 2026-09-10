@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatManWon } from '../dashboard/format'
 import { monthAt } from '../dashboard/model'
 import { ResultReport } from '../result-comparison/ResultReport'
 import type { ComparisonLoader } from '../result-comparison/model'
 import { PlanDialog } from './PlanDialog'
+import { SavedPlanReevaluation, type ReevaluationConnection } from './SavedPlanReevaluation'
 import { comparable, validateHistory } from './model'
 import type {
   ActivatePlan,
@@ -20,6 +21,7 @@ interface Props extends Scope {
   loadResult?: ComparisonLoader
   activate?: ActivatePlan
   onNew?: () => void
+  reevaluation?: ReevaluationConnection
 }
 const statusLabel = {
   ACTIVE: '목표 계획',
@@ -113,6 +115,7 @@ function HistoryContent({
   activate,
   onNew,
   onReload,
+  reevaluation,
 }: Props & { initial: HistorySnapshot; onReload: () => void }) {
   const [data, setData] = useState(initial)
   const [selectedId, setSelectedId] = useState(
@@ -126,6 +129,19 @@ function HistoryContent({
   const [busy, setBusy] = useState(false)
   const [activationError, setActivationError] = useState(false)
   const [notice, setNotice] = useState('')
+  const updateReevaluation = useCallback((updated: HistoryPlan) => {
+    setData((previous) => ({
+      ...previous,
+      plans: previous.plans.map((p) =>
+        p.scenarioId === updated.scenarioId &&
+        p.scenarioVersion === updated.scenarioVersion &&
+        p.status === 'SAVED' &&
+        p.saved?.resultId === updated.saved?.resultId
+          ? { ...p, latest: updated.latest, stale: updated.stale }
+          : p,
+      ),
+    }))
+  }, [])
   const lock = useRef(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
@@ -327,18 +343,24 @@ function HistoryContent({
             selected={cardId}
             onSelect={(id) => setCardId(cardId === id ? null : id)}
           />
-          <div className="sh-refresh">
-            <p>
-              {current.stale
-                ? '새 데이터가 있어요. 현재 보이는 결과는 이전 계산이에요.'
-                : current.status === 'ACTIVE'
-                  ? '목표 계획은 새 데이터에 맞춰 자동 재계산 대상이 돼요.'
-                  : '저장한 계획은 요청할 때 다시 계산해요. 저장 당시 결과는 유지돼요.'}
-            </p>
-            <button className="sh-btn" disabled title="재계산 진행 화면 연결 후 사용할 수 있어요">
-              최근 데이터로 다시 계산
-            </button>
-          </div>
+          <SavedPlanReevaluation
+            key={JSON.stringify([
+              reevaluation?.userId,
+              businessId,
+              storeId,
+              current.scenarioId,
+              current.scenarioVersion,
+              current.status,
+              current.saved,
+            ])}
+            plan={current}
+            isSample={data.isSample}
+            businessId={businessId}
+            storeId={storeId}
+            load={load}
+            connection={reevaluation}
+            onUpdated={updateReevaluation}
+          />
         </section>
       )}
       <section className="sh-list" aria-label="저장 계획 목록">

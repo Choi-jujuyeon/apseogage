@@ -433,11 +433,13 @@ POST /stores/{storeId}/scenarios/{scenarioId}/archive
 | --- | --- |
 | 상태 | `REVIEW` |
 | 담당자 | 박재명 팀장 |
-| 담당 서비스 | Scenario/Simulation |
+| 담당 서비스 | Simulation Service (Scenario 도메인) · 공개 진입 Gateway |
 | 요구사항 | FR-RES-012, FR-RES-013, FR-RES-020, FR-RES-021 · FR-JOB-003, FR-JOB-006 · BR-048 |
 | 인증 | Bearer Access Token |
 
 SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한 경우 최신 확정 Twin으로 재평가한다. ACTIVE 자동 재평가와는 별도 진입점이다.
+
+> **2026-09-10 FE 구현 현황:** 273은 기존 304 히스토리의 명시적 `USER_REQUESTED` 버튼 → Job 상태/복원/재시도 → 원본·버전 검증 후 최신 결과 갱신 연결부를 구현했다. 현재 공개 Gateway RES/JOB/SIM 경로와 인증된 저장 계획 맥락은 미구현이므로 실제 HTTP 통합 완료가 아니다. 샘플에서는 재계산을 비활성화한다. 내부 FE binding은 아래 HTTP DTO와 별개이며 이 API는 **REVIEW 유지**다. [구현 Spec](../../specs/2026-09-10-saved-reevaluation-fe020.md).
 
 `jobType=REEVALUATION`이며 `trigger`는 Job의 `triggerType`으로 저장한다. 시나리오 상세·버전 목록 등 조회 API 자체는 Job을 만들지 않고, 이 RES-04 호출만 `USER_OPENED`·`USER_REQUESTED` Job을 접수한다 (FR-RES-012). ACTIVE의 `TWIN_UPDATED` 자동 재평가는 이 API를 쓰지 않는다 (FR-RES-021). 접수·멱등성·진행 정보·재시도·취소·Worker 실행은 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다.
 
