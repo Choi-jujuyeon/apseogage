@@ -204,18 +204,18 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 ## 검증 기록
 
 2026-09-10 `./gradlew :auth-service:test --rerun-tasks` (JDK 21, Temurin 21.0.12.1)
-**139개 전부 통과**다. 실제 PostgreSQL 동시성 회귀 8개와 Internal HTTP 경계 회귀를
+**143개 전부 통과**다. 실제 PostgreSQL 동시성 회귀 8개와 Internal HTTP 경계 회귀를
 함께 실행했다.
 
 | 테스트 | 개수 |
 | --- | --- |
 | `CommonErrorContractTest` | 23 |
-| `PasswordResetServiceTest` | 14 |
+| `PasswordResetServiceTest` | 15 |
 | `AuthInternalApiTest` | 18 |
 | `AuthConcurrencyRegressionTest` | 8 |
-| `AuthInternalHeaderIntegrationTest` | 3 |
+| `AuthInternalHeaderIntegrationTest` | 4 |
 | `JwtProviderTest` | 13 |
-| `SessionServiceTest` | 12 |
+| `SessionServiceTest` | 13 |
 | `LocalAuthServiceTest` | 8 |
 | `SecretTokenTest` | 7 |
 | `DataSourceConfigTest` | 5 |
@@ -226,7 +226,7 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 | `SessionConfigurationTest` | 3 |
 | `ArchitectureRulesTest` | 3 |
 | `PasswordResetPersistenceTest` | 2 |
-| `LocalAuthPersistenceTest` | 2 |
+| `LocalAuthPersistenceTest` | 3 |
 | `PasswordResetResponseTimingTest` | 1 |
 
 통합 테스트는 격리된 PostgreSQL 17.11 Testcontainer에서 실행했다. **Flyway V2·V3 적용과
