@@ -424,11 +424,27 @@ class RecurringCandidateControllerTest {
 		}
 
 		@Test
-		@DisplayName("Idempotency-Key 헤더가 없으면 400 이다 — 500 으로 새지 않는다")
+		@DisplayName("Idempotency-Key 헤더가 없으면 400 이고 어느 헤더인지 알려준다")
 		void missingIdempotencyKey() throws Exception {
-			// 헤더를 required=false 로 받고 유스케이스가 검증한다. Spring 의
-			// MissingRequestHeaderException 은 핸들러 매핑이 없어 500 이 된다.
-			when(bulkConfirm.apply(anyLong(), anyLong(), isNull(), any(), any()))
+			// S15P21A308-231 이 MissingRequestHeaderException 을 400 으로 매핑했다.
+			// 그 전에는 핸들러 매핑이 없어 500 이 나갔다.
+			mvc.perform(post(PATH + "/bulk-confirm", STORE_ID)
+							.header(InternalContextResolver.USER_ID, USER_ID)
+							.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
+							.header(InternalContextResolver.STORE_ID, STORE_ID)
+							.header(InternalContextResolver.CALLER, "gateway")
+							.contentType(MediaType.APPLICATION_JSON).content(BODY))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+					.andExpect(jsonPath("$.details[0].field").value("Idempotency-Key"));
+
+			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("Idempotency-Key 가 빈 값이면 유스케이스가 400 을 만든다 — 누락 예외로는 안 잡힌다")
+		void blankIdempotencyKey() throws Exception {
+			when(bulkConfirm.apply(anyLong(), anyLong(), any(), any(), any()))
 					.thenThrow(new BusinessException(ErrorCode.VALIDATION_ERROR, "Idempotency-Key 가 필요합니다."));
 
 			mvc.perform(post(PATH + "/bulk-confirm", STORE_ID)
@@ -436,6 +452,7 @@ class RecurringCandidateControllerTest {
 							.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
 							.header(InternalContextResolver.STORE_ID, STORE_ID)
 							.header(InternalContextResolver.CALLER, "gateway")
+							.header(RecurringCandidateController.IDEMPOTENCY_KEY, "   ")
 							.contentType(MediaType.APPLICATION_JSON).content(BODY))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));

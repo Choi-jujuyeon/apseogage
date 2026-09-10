@@ -135,10 +135,10 @@ public class RecurringCandidateController {
 	 * <p>{@code Idempotency-Key} 는 <b>필수</b>다. 같은 키·같은 내용이면 저장된 당시
 	 * 결과를 준다 (BR-022).
 	 *
-	 * <p>{@code required = false} 로 받아 <b>유스케이스가 검증한다.</b> Spring 이 던지는
-	 * {@code MissingRequestHeaderException} 은 {@code GlobalExceptionHandler} 에 매핑이
-	 * 없어 {@code 500} 이 되고, 있다 해도 "빠졌다" 와 "빈 값이다" 가 서로 다른 경로로
-	 * 갈려 메시지가 둘이 된다. 한 곳에서 {@code 400} 을 만든다.
+	 * <p>헤더가 <b>아예 없으면</b> Spring 이 {@code MissingRequestHeaderException} 을 던지고
+	 * {@code GlobalExceptionHandler} 가 어느 헤더인지까지 담아 {@code 400} 을 만든다
+	 * ({@code S15P21A308-231}). 빈 값이나 과도한 길이는 그 예외로 잡히지 않으므로
+	 * 유스케이스가 마저 본다.
 	 *
 	 * @throws BusinessException {@code UNAUTHORIZED} — 필수 헤더 누락 (Resolver 판정).
 	 *                           {@code RESOURCE_NOT_FOUND} — 경로와 헤더의 매장 불일치.
@@ -148,7 +148,7 @@ public class RecurringCandidateController {
 	@PostMapping("/bulk-confirm")
 	public RecurringCandidateBulkConfirmResponse bulkConfirm(
 			@PathVariable long storeId,
-			@RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+			@RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
 			@Valid @RequestBody RecurringCandidateBulkConfirmRequest request,
 			InternalContext context) {
 

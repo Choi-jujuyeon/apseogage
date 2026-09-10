@@ -417,9 +417,9 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 키 INSERT 가 경합에서 지면 그 트랜잭션은 롤백되고, 저장된 결과를 읽으려면 새 트랜잭션이 필요하다. **한 클래스 안에서 `@Transactional` 메서드를 자기 호출하면 프록시를 타지 않아 애너테이션이 무시된다.** 그래서 `RecurringCandidateBulkConfirm`(검증·정규화·재시도)과 `BulkConfirmExecutor`(트랜잭션 단위)로 빈을 나눴다.
 
-**`Idempotency-Key` 를 `required = false` 로 받는다.** Spring 의 `MissingRequestHeaderException` 은 `GlobalExceptionHandler` 에 매핑이 없어 `500` 이 되고, 있다 해도 "빠졌다" 와 "빈 값이다" 가 다른 경로로 갈려 메시지가 둘이 된다. 유스케이스가 한 곳에서 `400` 을 만든다.
+**`Idempotency-Key` 는 `@RequestHeader` 필수로 받는다.** 헤더가 아예 없으면 Spring 이 `MissingRequestHeaderException` 을 던지고 `GlobalExceptionHandler` 가 어느 헤더인지까지 `details` 에 담아 `400` 을 만든다. 빈 값과 과도한 길이는 그 예외로 잡히지 않으므로 유스케이스가 마저 본다.
 
-> **공통 핸들러의 빈틈.** `MissingRequestHeaderException` 이 매핑되지 않아 `500` 이 나가는 것은 이 엔드포인트만의 문제가 아니다. 현재 다른 곳은 `@RequestHeader` 필수 인자를 쓰지 않아 드러나지 않을 뿐이다. `BE-001` 소유 파일이라 여기서 고치지 않고 공유한다.
+> **처음에는 `required = false` 로 우회했다.** 당시 `MissingRequestHeaderException` 매핑이 없어 `500` 이 나갔기 때문이다. `BE-001` 소유 파일이라 고치지 않고 MR 에 공유했는데, **`S15P21A308-231` 이 5개 서비스에 매핑을 넣어 해결됐다.** 우회를 되돌렸다 — 남겨 두면 *"매핑이 없어 500 이 된다"* 는 주석이 거짓이 되고, 다음 사람이 그것을 근거로 같은 우회를 반복한다.
 
 ### 11. 사용자 입력 길이를 요청 경계에서 막는다 (2026-09-10 리뷰)
 
