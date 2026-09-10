@@ -96,4 +96,16 @@ class ArchitectureRulesTest {
 		rule.check(classes);
 	}
 
+	@Test
+	@DisplayName("반복 탐지 도메인은 JPA 에 의존하지 않는다")
+	void patternDomainHasNoJpaDependency() {
+		ArchRule rule = noClasses()
+				.that().resideInAPackage(ROOT + ".pattern.domain..")
+				.should().dependOnClassesThat().resideInAnyPackage("jakarta.persistence..")
+				.because("""
+						@Entity 를 붙이는 순간 도메인 모델이 테이블 구조에 묶인다. 						탐지·분류 산출물은 record 이고 컨테이너 없이 검증된다 — 						여기에 JPA 가 들어오면 결정론 테스트가 DB 를 필요로 하게 된다. 						행 모양으로 옮기는 것은 pattern.infrastructure 의 RecurringPatternEntity 가 한다.""");
+
+		rule.check(classes);
+	}
+
 }

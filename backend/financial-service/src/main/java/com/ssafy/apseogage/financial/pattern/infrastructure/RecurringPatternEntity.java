@@ -1,0 +1,350 @@
+package com.ssafy.apseogage.financial.pattern.infrastructure;
+
+import com.ssafy.apseogage.financial.pattern.domain.CandidateKey;
+import com.ssafy.apseogage.financial.pattern.domain.CandidateReview;
+import com.ssafy.apseogage.financial.pattern.domain.CategoryJudgement;
+import com.ssafy.apseogage.financial.pattern.domain.ClassificationSource;
+import com.ssafy.apseogage.financial.pattern.domain.DetectedCandidate;
+import com.ssafy.apseogage.financial.pattern.domain.Direction;
+import com.ssafy.apseogage.financial.pattern.domain.Frequency;
+import com.ssafy.apseogage.financial.pattern.domain.PatternStatus;
+import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
+import com.ssafy.apseogage.financial.pattern.domain.ReviewReason;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Objects;
+
+/**
+ * {@code financial.recurring_pattern} 한 행 (BE-012).
+ *
+ * <h2>왜 {@code domain/} 이 아니라 여기인가</h2>
+ * 이 저장소의 다른 {@code @Entity} 는 모두 {@code {기능}/domain/} 에 있다. 그 클래스들은
+ * <b>그 자체가 도메인 모델</b>이라서다 — {@code SimulationRun} 말고 실행을 표현하는 다른
+ * 타입이 없다.
+ *
+ * <p>여기는 다르다. 반복 후보의 도메인 모델은 이미 있다 —
+ * {@link DetectedCandidate}(1 층) · {@link CategoryJudgement}(2 층) ·
+ * {@link CandidateReview}(합성). 전부 {@code record} 이고 순수하다. 이 클래스는 그
+ * 모델을 <b>테이블 한 행의 모양으로 옮긴 두 번째 표현</b>이지 세 번째 도메인 모델이
+ * 아니다. 그런 코드는 {@code pattern/README.md} 의 표대로 {@code infrastructure/} 다.
+ *
+ * <p>기술적으로도 {@code domain/} 에 둘 수 없다. {@code record} 는 {@code @Entity} 가
+ * 될 수 없고(무인자 생성자·가변 필드가 필요하다), {@code pattern.domain} 은 결정론을
+ * 위해 프레임워크를 들이지 않기로 한 계층이다. Simulation 이 같은 판단을 이미
+ * 규칙으로 적어 두었다 — <i>"@Entity 를 붙이는 순간 도메인 모델이 테이블 구조에
+ * 묶인다"</i>({@code simulation} 의 {@code ArchitectureRulesTest}). 그쪽은 순수 계층이
+ * {@code engine.domain}, 저장 계층이 {@code run.domain} 으로 <b>기능이 갈리지만</b>,
+ * 여기서는 {@code pattern/README.md} 가 두 테이블을 이 기능의 소유로 못박았으므로
+ * 기능을 쪼개지 않고 레이어로 나눈다.
+ *
+ * <h2>연관관계를 만들지 않는다</h2>
+ * 근거 거래는 {@link RecurringPatternEventEntity} 가 별도로 들고 FK 는 {@code long}
+ * 컬럼이다. 저장소 전체가 그렇게 되어 있다 — {@code SimulationResult} 도
+ * {@code simulationRunId} 를 {@code long} 으로 갖고 조회는 JPQL 조인으로 한다.
+ * {@code open-in-view: false} 라 지연 로딩이 뷰까지 열려 있지 않고, 연관을 걸면
+ * 트랜잭션 밖에서 터지는 경로가 생긴다.
+ */
+@Entity
+@Table(name = "recurring_pattern")
+public class RecurringPatternEntity {
+
+	/** {@code category_reason} 컬럼 길이. V2 의 {@code VARCHAR(500)} 이다. */
+	static final int REASON_MAX_LENGTH = 500;
+
+	/**
+	 * 탐지가 쓰는 반복 간격.
+	 *
+	 * <p>탐지는 {@link CandidateKey} 하나당 후보 하나를 만들고 주기의 배수를 판정하지
+	 * 않는다 — "격주" 와 "매주" 를 가르려면 간격 12~16 일 구간을 새로 정의해야 하는데
+	 * {@link com.ssafy.apseogage.financial.pattern.domain.Periodicity} 는 그 구간을
+	 * 비워 두었다. 컬럼이 {@code NOT NULL} 이므로 1 을 쓴다.
+	 */
+	private static final int DETECTED_INTERVAL = 1;
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	@Column(name = "recurring_pattern_id", nullable = false)
+	private Long recurringPatternId;
+
+	@Column(name = "public_id", nullable = false, unique = true, length = 40)
+	private String publicId;
+
+	@Column(name = "business_id", nullable = false)
+	private long businessId;
+
+	/** 사업자 공용 고정비는 매장에 매이지 않는다 — {@code NULL} 이 정상값이다. */
+	@Column(name = "store_id")
+	private Long storeId;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "direction", nullable = false, length = 10)
+	private Direction direction;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "frequency", nullable = false, length = 20)
+	private Frequency frequency;
+
+	@Column(name = "interval_value", nullable = false)
+	private int intervalValue;
+
+	@Column(name = "merchant_name_normalized", length = 255)
+	private String merchantNameNormalized;
+
+	@Column(name = "average_amount", nullable = false)
+	private long averageAmount;
+
+	/** {@code MONTHLY} 가 아니면 {@code null} 이다. */
+	@Column(name = "expected_day")
+	private Integer expectedDay;
+
+	@Column(name = "occurrence_count", nullable = false)
+	private int occurrenceCount;
+
+	/** 반복성 탐지 신뢰도. 분류 신뢰도와 다른 값이다 (BR-043). */
+	@Column(name = "confidence", precision = 5, scale = 4)
+	private BigDecimal confidence;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "pattern_status", nullable = false, length = 20)
+	private PatternStatus patternStatus;
+
+	/**
+	 * Rule/AI 추정 분류.
+	 *
+	 * <p>판정하지 못했으면 {@code NULL} 이 아니라
+	 * {@link RecurringCategory#UNCLASSIFIED} 를 쓴다 (V2 컬럼 주석). {@code NULL} 은
+	 * V2 이전에 만들어진 행의 표현이다.
+	 */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "suggested_category", length = 50)
+	private RecurringCategory suggestedCategory;
+
+	/** 사용자가 확정한 분류 (FR-NORM-008). {@code REC-02} 가 채운다. */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "confirmed_category", length = 50)
+	private RecurringCategory confirmedCategory;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "category_source", nullable = false, length = 20)
+	private ClassificationSource categorySource;
+
+	@Column(name = "category_confidence", precision = 5, scale = 4)
+	private BigDecimal categoryConfidence;
+
+	@Column(name = "category_reason", length = REASON_MAX_LENGTH)
+	private String categoryReason;
+
+	@Column(name = "needs_review", nullable = false)
+	private boolean needsReview;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "review_reason", length = 50)
+	private ReviewReason reviewReason;
+
+	/** 반복 종료 예정일. 탐지는 만들지 않는다 (BR-013). {@code REC-02} 가 채운다. */
+	@Column(name = "ends_at")
+	private LocalDate endsAt;
+
+	@Column(name = "created_at", nullable = false)
+	private Instant createdAt;
+
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
+
+	protected RecurringPatternEntity() {
+		// JPA
+	}
+
+	/**
+	 * 탐지·분류 결과를 한 행으로 조립한다.
+	 *
+	 * <p>세 산출물이 여기서 만난다. {@code candidate} 는 숫자를, {@code judgement} 는
+	 * 의미를, {@code review} 는 둘을 합친 확인 상태를 준다 (제1원칙).
+	 *
+	 * @param publicId  발급된 {@code rp_} 식별자
+	 * @param candidate 1 층 산출물
+	 * @param judgement 2 층 산출물. {@link ClassificationSource#USER_INPUT} 은 받지 않는다
+	 * @param review    {@link CandidateReview#of} 가 만든 확인 상태
+	 * @param now       생성 시각. 도메인이 시계를 읽지 않으므로 밖에서 받는다
+	 */
+	public static RecurringPatternEntity detected(String publicId, DetectedCandidate candidate,
+			CategoryJudgement judgement, CandidateReview review, Instant now) {
+
+		Objects.requireNonNull(publicId, "publicId");
+		Objects.requireNonNull(candidate, "candidate");
+		Objects.requireNonNull(judgement, "judgement");
+		Objects.requireNonNull(review, "review");
+		Objects.requireNonNull(now, "now");
+
+		// category_source 는 "추정을 누가 했는가" 이고 사용자 확정은 confirmed_category 로
+		// 표현한다 (V2 컬럼 주석). USER_INPUT 을 넣으면 DB CHECK 가 거절하는데, 그때는
+		// 어느 후보가 문제인지 알기 어렵다. 여기서 막는다.
+		if (judgement.source() == ClassificationSource.USER_INPUT) {
+			throw new IllegalArgumentException(
+					"category_source 는 추정 출처다. 사용자 확정은 confirmed_category 로 남긴다 "
+							+ "(FR-NORM-008)");
+		}
+
+		CandidateKey key = candidate.key();
+		RecurringPatternEntity entity = new RecurringPatternEntity();
+		entity.publicId = publicId;
+		entity.businessId = key.group().businessId();
+		entity.storeId = key.group().storeId();
+		entity.direction = key.group().direction();
+		entity.frequency = key.frequency();
+		entity.intervalValue = DETECTED_INTERVAL;
+		entity.merchantNameNormalized = key.group().merchantNameNormalized();
+
+		entity.averageAmount = candidate.averageAmount();
+		entity.expectedDay = candidate.periodicity().expectedDayOfMonth();
+		entity.occurrenceCount = candidate.occurrenceCount();
+		entity.confidence = candidate.detectionConfidence();
+
+		entity.patternStatus = PatternStatus.DETECTED;
+		entity.suggestedCategory = judgement.category();
+		entity.categorySource = judgement.source();
+		entity.categoryConfidence = judgement.confidence();
+		entity.categoryReason = fitReason(judgement.reason());
+
+		entity.needsReview = review.needsReview();
+		entity.reviewReason = review.reason();
+
+		entity.createdAt = now;
+		entity.updatedAt = now;
+		return entity;
+	}
+
+	/**
+	 * 분류 근거를 컬럼 길이에 맞춘다.
+	 *
+	 * <p>PostgreSQL 은 {@code VARCHAR} 초과를 잘라주지 않고 {@code 22001} 로 거절한다.
+	 * 근거 문장 하나 때문에 후보 저장 전체가 실패하는 것은 균형이 맞지 않으므로 자른다 —
+	 * V2 컬럼 주석이 <i>"앱 레이어에서 자른다"</i> 고 정한 지점이 여기다.
+	 *
+	 * <p>잘랐다는 사실은 남긴다. 말줄임표 없이 자르면 사용자가 문장이 원래 그렇게 끝난
+	 * 줄 안다.
+	 */
+	private static String fitReason(String reason) {
+		if (reason.length() <= REASON_MAX_LENGTH) {
+			return reason;
+		}
+		return reason.substring(0, REASON_MAX_LENGTH - 1) + "…";
+	}
+
+	public Long getRecurringPatternId() {
+		return recurringPatternId;
+	}
+
+	public String getPublicId() {
+		return publicId;
+	}
+
+	public long getBusinessId() {
+		return businessId;
+	}
+
+	public Long getStoreId() {
+		return storeId;
+	}
+
+	public Direction getDirection() {
+		return direction;
+	}
+
+	public Frequency getFrequency() {
+		return frequency;
+	}
+
+	public int getIntervalValue() {
+		return intervalValue;
+	}
+
+	public String getMerchantNameNormalized() {
+		return merchantNameNormalized;
+	}
+
+	public long getAverageAmount() {
+		return averageAmount;
+	}
+
+	public Integer getExpectedDay() {
+		return expectedDay;
+	}
+
+	public int getOccurrenceCount() {
+		return occurrenceCount;
+	}
+
+	public BigDecimal getConfidence() {
+		return confidence;
+	}
+
+	public PatternStatus getPatternStatus() {
+		return patternStatus;
+	}
+
+	public RecurringCategory getSuggestedCategory() {
+		return suggestedCategory;
+	}
+
+	public RecurringCategory getConfirmedCategory() {
+		return confirmedCategory;
+	}
+
+	public ClassificationSource getCategorySource() {
+		return categorySource;
+	}
+
+	public BigDecimal getCategoryConfidence() {
+		return categoryConfidence;
+	}
+
+	public String getCategoryReason() {
+		return categoryReason;
+	}
+
+	public boolean isNeedsReview() {
+		return needsReview;
+	}
+
+	public ReviewReason getReviewReason() {
+		return reviewReason;
+	}
+
+	public LocalDate getEndsAt() {
+		return endsAt;
+	}
+
+	public Instant getCreatedAt() {
+		return createdAt;
+	}
+
+	public Instant getUpdatedAt() {
+		return updatedAt;
+	}
+
+	/**
+	 * 화면에 보여줄 분류 출처 (FR-NORM-008, BR-004).
+	 *
+	 * <p>확정값이 있으면 {@link ClassificationSource#USER_INPUT} 이다. 저장하지 않고
+	 * 파생하는 이유는, 저장하면 {@code category_source} 를 덮게 되어 <b>원래 추정을
+	 * 누가 했는지</b> 가 사라지기 때문이다 (Spec §DB 영향).
+	 */
+	public ClassificationSource effectiveSource() {
+		return confirmedCategory != null ? ClassificationSource.USER_INPUT : categorySource;
+	}
+
+	/** 화면에 보여줄 분류. 사용자 확정이 추정을 이긴다 (BR-004). */
+	public RecurringCategory effectiveCategory() {
+		return confirmedCategory != null ? confirmedCategory : suggestedCategory;
+	}
+}
