@@ -68,6 +68,63 @@ NARRATIVE_SCHEMA: dict[str, Any] = {
     },
 }
 
+#: `RESULT_EXPLANATION` 전용 스키마 (`AI-06`).
+#:
+#: 소비자가 `when`·`howMuch`·`whatIf` 를 **각각 다른 자리**에 넣는다. `body[]` 로
+#: 주면 순서로 맞춰야 하는데, 모델이 문단 개수를 바꾸면 엉뚱한 자리에 들어가고도
+#: 교차검증은 통과한다 — 숫자는 맞기 때문이다. 그래서 이름을 붙여 받는다.
+#:
+#: `headline`·`body`·`followUpQuestions` 를 빼는 이유: 이 계약이 쓰지 않는다.
+#: 요구하면 모델이 같은 내용을 두 번 쓰고, 그 문장도 교차검증 대상이 되어
+#: 폐기 확률만 올린다.
+EXPLANATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["sections", "limitations"],
+    "properties": {
+        "sections": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["when", "howMuch", "whatIf"],
+            "properties": {
+                "when": {
+                    "type": "string",
+                    "description": (
+                        "언제 문제가 생기는가. 주어진 확정 시점만 인용한다. "
+                        "'없음' 인 시점은 날짜를 쓰지 말고 발생하지 않는다고 적는다."
+                    ),
+                },
+                "howMuch": {
+                    "type": "string",
+                    "description": "얼마가 부족한가. metrics 의 값을 그대로 인용한다.",
+                },
+                "whatIf": {
+                    "type": "string",
+                    "description": (
+                        "무엇을 바꾸면 해결되는가. 개선안 근거가 주어지지 않으면 "
+                        "빈 문자열로 둔다. 추측해서 만들지 않는다."
+                    ),
+                },
+            },
+        },
+        "limitations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "해석 한계.",
+        },
+    },
+}
+
+
+def narrative_schema(purpose: str) -> dict[str, Any]:
+    """purpose 에 맞는 구조화 출력 스키마.
+
+    `AI-06` 만 이름 붙은 문단을 요구한다. 나머지는 기존 모양 그대로다 —
+    스키마를 하나로 합쳐 모든 purpose 에 `sections` 를 요구하면, 쓰지도 않는
+    문단을 모델이 매번 만들고 그 문장까지 교차검증 대상이 된다.
+    """
+    return EXPLANATION_SCHEMA if purpose == "RESULT_EXPLANATION" else NARRATIVE_SCHEMA
+
 _PURPOSE_GUIDE = {
     "DIAGNOSTICS_SUMMARY": (
         "이번 달 현금흐름 상황을 요약합니다. "

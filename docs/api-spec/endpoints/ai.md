@@ -955,18 +955,59 @@ GET /stores/{storeId}/simulation-results/{resultId}/explanation
 
 ### 6. 검증 항목
 
-- [ ]  설명 반환 (폐기·미제공 포함) → `200`
-- [ ]  계산 결과를 찾을 수 없습니다. → `404` `RESULT_NOT_FOUND`
-- [ ]  Preview 결과는 설명 대상 아님 → `409` `EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW`
-- [ ]  오류 조건 → `503` `AI_UNAVAILABLE`
-- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
-- [ ]  응답에 내부 PK(BIGINT)가 없는가
-- [ ]  `X-Request-Id`가 응답 헤더에 있는가
-- [ ]  금액이 Integer인가, 시각에 offset이 있는가
+- [x]  설명 반환 (폐기·미제공 포함) → `200`
+- [x]  계산 결과를 찾을 수 없습니다. → `404` `RESULT_NOT_FOUND`
+- [x]  Preview 결과는 설명 대상 아님 → `409` `EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW`
+- [ ]  ~~오류 조건 → `503` `AI_UNAVAILABLE`~~ — **이 경로에서 쓰지 않는다** (아래 정정 2)
+- [x]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [x]  응답에 내부 PK(BIGINT)가 없는가
+- [x]  `X-Request-Id`가 응답 헤더에 있는가
+- [x]  금액이 Integer인가, 시각에 offset이 있는가
 
 ---
 
-> 상태: `REVIEW` · 담당자: 고대영 · Notion 상세 계약 이관본
+### 7. 구현 시 확정한 것 (2026-09-10 · `S15P21A308-294`)
+
+구현: `simulation-service` 의 `ai/explanation/**`.
+Spec: [`docs/specs/2026-09-10-simulation-result-explanation.md`](../../specs/2026-09-10-simulation-result-explanation.md).
+
+> **정정 1 — 필수 필드가 빈 값으로 나갈 수 있다.** `why[]` 와 `basis.assumptions` 는
+> 표에 필수(`O`)로 적혀 있으나, 출처인 `simulation_result.cause_contributions` ·
+> `assumption_snapshot` 에 **쓰는 코드가 없다.** 생산자는 `BE-025`(원인 기여도 계산)이고
+> 착수 전이다.
+>
+> 세 가지 중 하나를 골라야 했다 — (A) 여기서 기여도를 계산한다, (B) AI 에게 추정하게
+> 한다, (C) 비우고 사유를 표시한다. A 는 `BE-025` 와 계산 주체가 둘이 되어 같은 결과에
+> 다른 값이 나온다. B 는 `FR-AI-010` 위반이고 대조할 기준이 없어 교차검증이 성립하지
+> 않는다. **C 를 택했다** — `FR-SIM-022` 가 "미제공 근거와 미연동 액션은 원래 위치에
+> 상태/사유를 표시한다"고 이미 정하고 있다.
+>
+> 지금 동작: `why: []` · `basis.assumptions: []` · `notice` 에 "원인 분석은 아직
+> 제공되지 않습니다". `when` · `howMuch` 는 정상이다. **`BE-025` 가 들어오면 코드 변경
+> 없이 채워진다** — 읽는 자리를 미리 만들어 두었다. 미결 판단은 `OQ-032`.
+
+> **정정 2 — AI 장애는 `503` 이 아니라 `200` + `UNAVAILABLE` 이다.** 위 Status 표의
+> `503 AI_UNAVAILABLE` 과 내부 계약 [`AI-I02` §6](../internal/ai.md)(`OQ-016` `RESOLVED`)이
+> 어긋난다. 후자는 AI Service 의 `4xx`·`5xx`·타임아웃을 **`200` + `UNAVAILABLE` + 수치만**
+> 으로 흡수하라고 정한다.
+>
+> `FR-AI-013`("AI 장애 시에도 경로를 유지한다")에 비추면 후자가 맞다. 설명이 없다고
+> 계산 결과까지 못 보게 할 이유가 없다. **이 경로는 `503` 을 반환하지 않는다.**
+> Status 표의 `503` 행을 지울지는 `OQ-032` 에서 함께 결정한다.
+
+> **정정 3 — `whatIf` 는 현재 항상 `null` 이다.** 개선안은 **다시 계산해야 알 수 있는
+> 값**이다. 내부 계약이 "예측값을 만들지 않는다. 향후 전망은 `TWIN-05`·`SIM-*` 영역이다"
+> 라고 명시하므로 AI 에게 시킬 수 없고, `simulation.simulation_suggestion` 에 쓰는 코드도
+> 없다. 계약상 선택 필드(`X`)라 계약 위반은 아니다. 생산자가 정해지면 채운다.
+
+> **참고 — 예시 ID 가 짧다.** 본문 예시 `res_01JG8M7XKPZ9WY2RTBCDEF` 는 ULID 부분이
+> 22자다. 실제 규약은 **26자**(`PublicId`)이므로 이 값은 `400` 으로 거절된다.
+> 예시를 그대로 테스트에 넣으면 전부 실패한다 — 실제로 겪었다.
+> 올바른 형태: `res_01JAV8Q3M7XKPZ9WY2RTBCDEFG`.
+
+---
+
+> 상태: `구현됨` (2026-09-10, `S15P21A308-294` — `why`·`whatIf`·`assumptions` 는 §7 참고) · 담당자: 고대영 · Notion 상세 계약 이관본
 
 ## [AI-07] 이상변화 상세 설명
 
