@@ -260,7 +260,9 @@ class ChatQuestionControllerTest {
 		@DisplayName("공개 ID 를 내부 PK 로 바꿔 넘긴다")
 		void resolvesPublicId() throws Exception {
 			when(scenarioResolver.resolve(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString()))
-					.thenReturn(Optional.of(new ChatScenarioResolver.Resolved(4242L, 5L)));
+					.thenReturn(Optional.of(new ChatScenarioResolver.Resolved(
+							4242L, "겨울 확장 계획", 5L, 900L,
+							java.time.OffsetDateTime.parse("2026-09-01T10:00:00+09:00"))));
 			when(service.answer(any(), any(), any())).thenReturn(verifiedAnswer());
 
 			mvc.perform(ask(body("\"scenarioId\":\"scn_01JAV8Q3M7XKPZ9WY2RTBCDEF\"")))

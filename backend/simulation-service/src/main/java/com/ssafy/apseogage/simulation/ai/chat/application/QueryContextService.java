@@ -1,0 +1,126 @@
+package com.ssafy.apseogage.simulation.ai.chat.application;
+
+import com.ssafy.apseogage.simulation.ai.chat.domain.QueryBasis;
+import com.ssafy.apseogage.simulation.ai.chat.domain.QueryCapability;
+import com.ssafy.apseogage.simulation.ai.chat.domain.QueryContext;
+import com.ssafy.apseogage.simulation.ai.chat.infrastructure.ChatScenarioResolver;
+import com.ssafy.apseogage.simulation.common.error.BusinessException;
+import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import java.util.List;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * {@code AI-14} — 질문을 보내기 전에 <b>무엇을 물어볼 수 있고 어느 시점인지</b> 조립한다.
+ *
+ * <pre>
+ * 요청 ─→ [계획 확인]  simulation 스키마 (자기 소유)
+ *           │           존재·권한·최신 버전·base_twin_version_id
+ *           ↓
+ *        [FIN-I04]    financial 스키마 (소유자만 읽는다)
+ *           │           최신 version_no · as_of_at · 요청 버전의 번호
+ *           ↓
+ *        [기능 판정] ─→ [추천 질문] ─→ QueryContext
+ * </pre>
+ *
+ * <p><b>서버 상태를 만들지 않는다.</b> {@code SELECT} 만 하고 {@code INSERT}·
+ * {@code UPDATE} 가 없다. 멱등성 키도 쓰지 않는다 — 만들 레코드가 없으므로 중복될 것이
+ * 없다 ({@code FR-AI-021}, {@code BR-044}).
+ *
+ * <p><b>부분 성공이 없다.</b> {@code AI-11} 은 조회 하나가 실패해도 나머지로 답하지만,
+ * 여기서 기준 버전을 못 만들면 화면이 질문을 보낼 수 없다 — {@code AI-11} 이
+ * {@code expectedBasis.twinVersion} 을 필수로 받기 때문이다 ({@code OQ-020}).
+ */
+@Service
+public class QueryContextService {
+
+	private static final Logger log = LoggerFactory.getLogger(QueryContextService.class);
+
+	private final CapabilityResolver capabilityResolver;
+	private final ChatScenarioResolver scenarioResolver;
+	private final TwinBasisPort twinBasis;
+
+	public QueryContextService(
+			CapabilityResolver capabilityResolver,
+			ChatScenarioResolver scenarioResolver,
+			Optional<TwinBasisPort> twinBasis) {
+
+		// Optional 로 받는다. Financial 주소가 없으면 빈이 없다 — 그때는 기준 버전을
+		// 만들 수 없으므로 503 이다. 기동 자체는 되어야 한다 (다른 API 가 살아 있다).
+		this.capabilityResolver = capabilityResolver;
+		this.scenarioResolver = scenarioResolver;
+		this.twinBasis = twinBasis.orElse(null);
+	}
+
+	/**
+	 * 질의 가능 범위를 조회한다.
+	 *
+	 * @param scenarioPublicId 기준 계획의 공개 ID. 없으면 {@code null}
+	 * @throws BusinessException {@code RESOURCE_NOT_FOUND}(계획 없음·타 사업장) ·
+	 *                           {@code TWIN_NOT_READY}(확정 Twin 없음) ·
+	 *                           {@code AI_UNAVAILABLE}(Financial 미연동·장애)
+	 */
+	public QueryContext describe(
+			long userId, long businessId, long storeId, String scenarioPublicId) {
+
+		// 1. 계획을 지정했으면 먼저 확인한다. 없거나 남의 것이면 404 다 —
+		//    Twin 을 조회하기 전에 끊어 불필요한 왕복을 만들지 않는다.
+		ChatScenarioResolver.Resolved scenario = null;
+		if (scenarioPublicId != null && !scenarioPublicId.isBlank()) {
+			scenario = scenarioResolver.resolve(businessId, storeId, scenarioPublicId)
+					// 없는 계획인지 남의 계획인지 구분해 알려주지 않는다 (공통규약 §13.4).
+					.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+		}
+
+		// 2. 기준 Twin. 이것이 없으면 답할 것이 없다.
+		if (twinBasis == null) {
+			log.info("Financial 미연동으로 기준 버전을 만들 수 없다");
+			throw new BusinessException(ErrorCode.AI_UNAVAILABLE);
+		}
+
+		TwinBasisPort.Basis fetched;
+		try {
+			fetched = twinBasis.fetch(userId, businessId, storeId,
+					scenario == null ? null : scenario.baseTwinVersionId());
+		} catch (TwinBasisPort.TwinNotReadyException e) {
+			// 확정 Twin 이 없다. 빈 basis 로 200 을 주지 않는다 — 화면이 그것을
+			// AI-11 에 넘기면 근거 없는 버전으로 답변이 만들어진다.
+			throw new BusinessException(ErrorCode.TWIN_NOT_READY);
+		} catch (TwinBasisPort.TwinBasisUnavailableException e) {
+			log.info("Twin 기준 조회 실패. cause={}", e.getClass().getSimpleName());
+			throw new BusinessException(ErrorCode.AI_UNAVAILABLE);
+		}
+
+		QueryBasis basis = scenario == null
+				? QueryBasis.ofLatestTwin(fetched.twinVersion(), fetched.asOf())
+				: QueryBasis.ofScenario(
+						fetched.twinVersion(), fetched.asOf(),
+						scenario.versionNo(), fetched.requestedVersion());
+
+		// 3. 기능 판정. AI-14 는 요청 단위 외부 자료 동의를 받지 않는다 —
+		//    실제 허용은 AI-11 의 allowExternalSources 로 전달된다 (FR-AI-017).
+		List<QueryCapability> capabilities = capabilityResolver.describe(
+				scenario != null,
+				false,
+				fetched.asOf(),
+				scenario == null ? null : scenario.createdAt());
+
+		QueryContext context = new QueryContext(
+				scenario == null
+						? null
+						: new QueryContext.Scenario(scenarioPublicId.trim(), scenario.name()),
+				basis,
+				capabilities,
+				SuggestedQuestions.of(capabilities));
+
+		// 값은 남기지 않는다. 개수와 판정만 남긴다 (NFR-034).
+		log.debug("질의 범위 조립 완료. available={} stale={} suggestions={}",
+				capabilities.stream().filter(QueryCapability::usable).count(),
+				basis.stale(),
+				context.suggestedQuestions().size());
+
+		return context;
+	}
+}
