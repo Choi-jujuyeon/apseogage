@@ -53,7 +53,7 @@ public class CapabilityResolver {
 		return out;
 	}
 
-	/** 쓸 수 있는 기능이 하나라도 있는지. 하나도 없으면 {@code 422} 다 ({@code FR-AI-020}). */
+	/** 쓸 수 있는 기능이 하나라도 있는지. 하나도 없으면 {@code 422} 다 ({@code FR-AI-016}, {@code FR-AI-018}). */
 	public static boolean anyAvailable(Map<CapabilityCode, CapabilityStatus> capabilities) {
 		return capabilities.containsValue(CapabilityStatus.AVAILABLE);
 	}

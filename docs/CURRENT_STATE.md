@@ -315,6 +315,11 @@ v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 - **도메인 서비스의 `/internal` 패턴은 세워졌다.** Financial에 `FIN-I03`(진단 요약)과 `FIN-I02`(챗봇용 금융 Safe Context) 두 엔드포인트가 있다. 문맥 헤더는 필터가 아니라 `InternalContextResolver`(`HandlerMethodArgumentResolver`)로 받아 **Controller 시그니처에 `InternalContext` 타입으로 드러난다** — 헤더 요구가 코드에 보인다. 헤더 누락·형식 오류는 `401`(fail-closed), 경로와 헤더의 매장 불일치는 `403`이 아니라 `404`다. 새 `/internal` 엔드포인트는 이 두 개를 본뜨고 `common.md` §13을 먼저 읽는다.
 - **Gateway 라우팅이 없어 공개 경로로는 아직 닿지 않는다.** `FIN-I02`·`FIN-I03`·`AI-11`은 서비스 간 호출로만 도달한다. 프런트가 쓰려면 Gateway에 `/api/v1/...` → `/internal/...` 라우팅과 Ownership 판정이 필요하다.
 - **`AI-11` 챗봇은 구현됐다** ([Spec](specs/2026-09-09-chatbot-answer-orchestration.md)). `AI-I01`(Tool 계획) → Tool Gateway → `AI-I02`(문장 생성) → 교차검증 → **재생성 1회**까지 40초 예산 안에서 돈다. 루프는 Simulation이 소유한다 (`OQ-015`) — LangGraph를 쓰지 않는다.
+  - > [!WARNING]
+    > **2026-09-10 이전에는 이 문단이 배포 상태에서 사실이 아니었다.** `apseogage.ai.base-url`이 simulation-service의 `application.yml`에 **선언된 적이 없고** compose도 `AI_INTERNAL_BASE_URL`을 simulation 컨테이너에 넣지 않아, `AI-I01`·`AI-I02` 빈이 어떤 환경에서도 만들어지지 않았다. 모든 질문이 `UNAVAILABLE` + **빈 수치**로 답했다 (계획 실패 경로는 조회조차 하지 않는다).
+    >
+    > 테스트 298건이 통과하는 동안 그랬다 — 단위 테스트가 포트를 mock으로 주입하기 때문이다. 셋 다 고쳤고 `AiServiceWiringTest`가 재발을 막는다. 그 테스트는 `@ConditionalOnExpression`이 참조하는 **모든** 프로퍼티가 `application.yml`에 선언됐는지 확인하므로, 다음에 추가되는 조건부 클라이언트에도 자동으로 적용된다.
+  - **아직 아무도 부를 수 없다.** `expectedBasis.twinVersion`이 필수인데 그 값을 알려주는 `AI-14`(질의 가능 범위 조회)가 미구현이다. [S15P21A308-391](https://ssafy.atlassian.net/browse/S15P21A308-391)에서 이어 작업한다.
   - 근거 없는 숫자·날짜는 재생성 1회 후 답변 전체를 폐기한다 (`DISCARDED` + 수치만).
   - LLM 장애는 `200` + `UNAVAILABLE` + 수치다. `503`은 응답 예산(40초) 초과일 때만이며 `Retry-After`를 붙인다.
   - **기준 Twin 버전은 요청이 준다** (`OQ-020` `RESOLVED`) — Simulation이 최신 버전을 스스로 확인할 수단이 없어 `expectedBasis.twinVersion`을 필수로 확정했다. `AI-14`의 `basis`를 그대로 넘긴다. 조회 후 실제 버전과 다르면 `409`다.

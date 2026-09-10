@@ -404,7 +404,7 @@ class TestGmsClient:
 
     @pytest.mark.asyncio
     async def test_error_messages_do_not_leak_prompt(self):
-        """예외 메시지에 프롬프트·응답 본문을 담지 않는다 (NFR-032)."""
+        """예외 메시지에 프롬프트·응답 본문을 담지 않는다 (NFR-034)."""
         secret = "계좌번호 110-1234-5678"
         try:
             await self._call(

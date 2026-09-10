@@ -39,11 +39,27 @@ public record AnswerSource(
 				"FINANCIAL_TWIN", null, twinVersion);
 	}
 
-	/** 저장 계획 근거. */
+	/**
+	 * 계산 결과 근거. 프런트는 결과 화면으로 보낸다.
+	 */
 	public static AnswerSource plan(
 			String sourceId, String label, String publicId, Long scenarioVersion) {
 		return new AnswerSource(sourceId, SourceType.PLAN,
 				label == null ? "저장 계획" : label,
 				"SIMULATION_RESULT", publicId, scenarioVersion);
+	}
+
+	/**
+	 * 계획 자체가 근거일 때. 프런트는 <b>계획 화면</b>으로 보낸다.
+	 *
+	 * <p>{@link #plan} 과 나눠 두는 이유: 둘 다 {@code SourceType.PLAN} 이지만
+	 * {@code resourceType} 이 다르다. 하나로 묶어 {@code SIMULATION_RESULT} 로 고정하면,
+	 * "겨울 확장 계획 기준입니다" 라는 근거를 눌렀을 때 존재하지 않는 결과 화면으로 간다.
+	 */
+	public static AnswerSource scenario(
+			String sourceId, String label, String publicId, Long scenarioVersion) {
+		return new AnswerSource(sourceId, SourceType.PLAN,
+				label == null ? "저장 계획" : label,
+				"SCENARIO", publicId, scenarioVersion);
 	}
 }

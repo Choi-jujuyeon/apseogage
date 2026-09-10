@@ -17,7 +17,7 @@ import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
  *       ({@code NFR-034}, {@code FR-AI-019})
  *   <li><b>맥락({@code history})을 보내지 않는다.</b> 이전 턴의 숫자가 재인용되면 그
  *       숫자는 이번 {@code metrics} 에 없어서 답변 전체가 폐기된다
- *   <li><b>프롬프트와 응답 본문을 로그에 남기지 않는다</b> ({@code NFR-032})
+ *   <li><b>프롬프트와 응답 본문을 로그에 남기지 않는다</b> ({@code NFR-034})
  * </ul>
  *
  * <h2>실패 처리</h2>

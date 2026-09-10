@@ -10,11 +10,21 @@ Jira: S15P21A308-415 (Sprint 3)
 - [2026-09-09-diagnostics-summary-assembly.md](2026-09-09-diagnostics-summary-assembly.md) — 조립·교차검증 (동결)
 - [2026-09-09-diagnostics-summary-controller.md](2026-09-09-diagnostics-summary-controller.md) — `/internal` 엔드포인트 패턴 (동결)
 
-근거 Requirement: `FR-AI-010` · `FR-AI-013` · `FR-AI-014` · `FR-AI-016` · `FR-AI-017` · `FR-AI-018` · `FR-AI-019` · `FR-AI-020` · `FR-AI-021` · `BR-044` · `BR-045` · `NFR-007` · `NFR-032` · `NFR-034`
+근거 Requirement: `FR-AI-010` · `FR-AI-013` · `FR-AI-014` · `FR-AI-016` · `FR-AI-017` · `FR-AI-018` · `FR-AI-019` · `FR-AI-020` · `FR-AI-021` · `BR-044` · `BR-045` · `NFR-007` · `NFR-034`
 
 근거 결정: [`OQ-011`](../open-questions.md) (대화 무저장) · `OQ-012` (계약 위치) · `OQ-013` (문맥 전달) · `OQ-015` (AI Service 위치·루프 소유) · `OQ-016` (AI 장애 응답) · `OQ-020` (기준 버전 전달)
 
 계약: [`AI-11`](../api-spec/endpoints/ai.md) · [`AI-I01`](../api-spec/internal/ai.md) · [`AI-I02`](../api-spec/internal/ai.md) · [`FIN-I02`](../api-spec/internal/financial.md)
+
+관련 Event: 없음
+
+API 변경 여부: **있음** — `AI-11` 의 `expectedBasis` 를 선택 → **필수**로 승격(`OQ-020`, FE 파괴적 변경) · `AI-I01` 에 `asOf` 필수 추가 · `AI-I01` 의 `parameters` 를 map → 배열로 변경 · `FIN-I02` 상태를 `REVIEW` → `구현됨`
+
+Event Contract 변경 여부: 없음
+
+요구사항과 차이: `OQ-016`(AI 장애 시 `200`) · `OQ-020`(기준 버전 전달). `OQ-020` 의 `BR-020` 인용 오류는 `OQ-021` 에서 정정했다
+
+> 이 세 항목은 SDD §9 필수인데 최초 작성 시 빠뜨렸다 (2026-09-10 보완). `API 변경 여부: 있음` 이 처음부터 적혔다면 `AI-11` 의 파괴적 변경이 소비자 확인 없이 넘어가지 않았을 것이다.
 
 ---
 
@@ -144,7 +154,7 @@ payload 키 → 지표 매핑은 Tool마다 고정한다. **모르는 키는 버
 
 **동의 판정을 미연동 판정보다 먼저 한다.** 동의하지 않은 사용자에게 "아직 연동되지 않았습니다"라고 답하면, 동의만 하면 쓸 수 있다는 오해를 준다.
 
-`422 AI_CAPABILITY_UNAVAILABLE`은 **쓸 수 있는 기능이 하나도 없을 때만**이다. 하나라도 있으면 `200`으로 답하고 나머지를 `warnings`에 남긴다 (`FR-AI-020`).
+`422 AI_CAPABILITY_UNAVAILABLE`은 **쓸 수 있는 기능이 하나도 없을 때만**이다. 하나라도 있으면 `200`으로 답하고 나머지를 `warnings`에 남긴다 (`FR-AI-017`, `FR-AI-018`).
 
 ### 설계 8 — `history`는 참고 텍스트다. 잘라내고 거절하지 않는다
 
