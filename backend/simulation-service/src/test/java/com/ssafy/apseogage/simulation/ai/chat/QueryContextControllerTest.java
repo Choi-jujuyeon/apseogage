@@ -42,7 +42,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  * 상태 코드 · 응답 모양</b>이다.
  *
  * <p><b>이 엔드포인트가 챗봇의 진입점이다.</b> 여기가 없으면 {@code AI-11} 을 호출할 수
- * 있는 클라이언트가 존재하지 않는다 ({@code OQ-020}, {@code OQ-021}).
+ * 있는 클라이언트가 존재하지 않는다 ({@code OQ-020}, {@code OQ-026}).
  */
 class QueryContextControllerTest {
 

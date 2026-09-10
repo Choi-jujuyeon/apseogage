@@ -36,7 +36,7 @@ public record QueryBasis(
 	/**
 	 * 계획을 기준으로 삼는다.
 	 *
-	 * <p><b>{@code stale} 의 뜻</b> ({@code OQ-021}). 계약의 정의는 "최신 Twin 보다
+	 * <p><b>{@code stale} 의 뜻</b> ({@code OQ-026}). 계약의 정의는 "최신 Twin 보다
 	 * 오래됐는지" 인데, {@code AI-14} 는 항상 최신 Twin 을 고정하므로 글자 그대로 읽으면
 	 * 이 값은 언제나 {@code false} 이고 계약 §4 의 프런트 처리는 도달할 수 없는 분기가 된다.
 	 *

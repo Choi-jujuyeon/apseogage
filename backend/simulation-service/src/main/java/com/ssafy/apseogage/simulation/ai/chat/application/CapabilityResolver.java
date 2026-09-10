@@ -79,7 +79,7 @@ public class CapabilityResolver {
 		//
 		// 계약이 reasonCode 를 6개로 못박았는데 "조회할 대상을 지정하지 않았다" 에
 		// 해당하는 값이 없다. 가장 가까운 NO_DATA_AVAILABLE 을 쓴다 — 값을 늘리면
-		// 프런트가 모르는 코드를 받아 안내 문구를 분기할 수 없다 (OQ-021).
+		// 프런트가 모르는 코드를 받아 안내 문구를 분기할 수 없다 (OQ-026).
 		out.add(hasScenario
 				? QueryCapability.available(CapabilityCode.PLAN_RESULT_READ, scenarioAsOf)
 				: QueryCapability.unavailable(

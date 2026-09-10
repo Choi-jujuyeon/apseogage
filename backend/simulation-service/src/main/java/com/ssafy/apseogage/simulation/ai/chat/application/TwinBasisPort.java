@@ -8,7 +8,7 @@ import java.time.OffsetDateTime;
  * <p><b>왜 포트인가.</b> Simulation 은 {@code financial} 스키마를 읽을 수 없으므로
  * (CLAUDE.md §6) 최신 확정 Twin 의 버전 번호를 스스로 알 수 없다. 그런데
  * {@code AI-14} 는 그 값을 응답에 담아야 하고, {@code AI-11} 은 그것을
- * {@code expectedBasis} 로 필수로 받는다 ({@code OQ-020}, {@code OQ-021}).
+ * {@code expectedBasis} 로 필수로 받는다 ({@code OQ-020}, {@code OQ-026}).
  *
  * <p>인터페이스로 분리해 두면 조립 로직({@link QueryContextService})이 HTTP 를 모른다 —
  * 테스트가 스텁으로 기준 버전을 고정할 수 있다.

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>왜 별도 계약인가.</b> Simulation 은 {@code financial} 스키마를 읽을 수 없는데
  * ({@code CLAUDE.md} §6) {@code AI-14}(질의 가능 범위 조회)가 최신 확정 Twin 의 버전
- * 번호를 응답에 담아야 한다 ({@code OQ-021}). 기존 계약으로는 안 된다:
+ * 번호를 응답에 담아야 한다 ({@code OQ-026}). 기존 계약으로는 안 된다:
  *
  * <ul>
  *   <li>{@code FIN-I01} — 계약상 {@code latest} 를 허용하지만 돌려주는 것이 반복 흐름·

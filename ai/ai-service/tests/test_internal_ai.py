@@ -127,14 +127,25 @@ class TestNarratives:
             "/internal/ai/narratives",
             json={"purpose": "CHAT_ANSWER", "metrics": []},
         )
-        assert res.status_code == 422
+        # 요청 형식 오류는 400 이다 (internal/ai.md §3). 모델 출력 오류(422
+        # AI_SCHEMA_ERROR)와 나눠야 소비자가 "내가 잘못 보냈다"와 "모델이
+        # 이상하게 답했다"를 구분한다 — 전자는 재시도해도 소용없다.
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
 
     def test_rejects_unknown_field(self):
         """규약 밖의 값을 조용히 무시하지 않는다 — 원문 거래 유입을 막는다."""
         use(FakeLlm(NARRATIVE_OK))
         payload = dict(NARRATIVE_REQUEST, rawTransactions=[{"account": "110-123"}])
         res = client.post("/internal/ai/narratives", json=payload)
-        assert res.status_code == 422
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
+
+        # **거절하는 것만으로 부족하다.** FastAPI 기본 핸들러는 거절하면서
+        # 입력값을 응답에 되비친다 — 계좌번호가 오류 본문으로 돌아와 호출자의
+        # 로그에 남는다 (NFR-034, NFR-006, FR-AI-019). 실제로 그랬다.
+        assert "110-123" not in res.text
+        assert "rawTransactions" not in res.text
 
     @pytest.mark.parametrize(
         "error,status,code",
@@ -229,7 +240,8 @@ class TestToolPlans:
             "/internal/ai/tool-plans",
             json={"question": "안녕", "asOf": "2026-09-09", "availableTools": []},
         )
-        assert res.status_code == 422
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
 
     def test_as_of_reaches_the_prompt(self):
         """기준일이 프롬프트에 실제로 들어가는지.
@@ -255,7 +267,8 @@ class TestToolPlans:
         body = {k: v for k, v in TOOL_PLAN_REQUEST.items() if k != "asOf"}
         res = client.post("/internal/ai/tool-plans", json=body)
 
-        assert res.status_code == 422
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
 
     def test_history_capped_at_ten(self):
         """대화는 화면 세션 동안만 유지되고 서버에 저장되지 않는다 (FR-AI-021)."""
@@ -266,7 +279,11 @@ class TestToolPlans:
             "/internal/ai/tool-plans",
             json=dict(TOOL_PLAN_REQUEST, history=history),
         )
-        assert res.status_code == 422
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
+
+        # 대화 내용이 오류 본문으로 되돌아오지 않는다 (FR-AI-021, NFR-034).
+        assert "q10" not in res.text
 
 
 # ─────────────────────────────────────────────────────────────
@@ -295,7 +312,8 @@ class TestStructures:
         res = client.post("/internal/ai/structures", json={
             "target": "NEXT_MOVE", "bounds": [],
         })
-        assert res.status_code == 422
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
 
     def test_prompt_says_server_owns_the_loop(self):
         fake = use(FakeLlm({"structured": [], "exhausted": True, "confidence": 0.0}))
@@ -414,3 +432,118 @@ class TestGmsClient:
             assert secret not in str(exc)
         else:
             pytest.fail("예외가 발생해야 한다")
+
+
+# ─────────────────────────────────────────────────────────────
+# 오류 경계 (S15P21A308-341)
+#
+# 아래 두 결함은 위 테스트가 전부 통과하는 동안 존재했다. 형식이 잘못된
+# 입력·출력이 어떻게 처리되는지를 아무도 확인하지 않았기 때문이다.
+# ─────────────────────────────────────────────────────────────
+
+
+class TestErrorBoundary:
+    """입력·출력 검증 실패가 안전한 오류로 끝나는가."""
+
+    # 합성 표식. 실제 개인정보를 테스트에 쓰지 않는다.
+    SENTINEL = "SYNTHETIC_PRIVATE_SENTINEL"
+
+    def test_input_error_does_not_reflect_value(self):
+        """거절하면서 입력값을 되비치지 않는다 (NFR-034·NFR-006·FR-AI-019).
+
+        FastAPI 기본 핸들러는 `{"input": "<원문>"}` 를 응답에 넣는다.
+        모르는 필드에 계좌번호가 실려 오면 그 값이 오류 본문으로 돌아오고
+        호출자의 로그에 남는다. **거절하는 것만으로는 부족하다.**
+        """
+        use(FakeLlm(NARRATIVE_OK))
+        res = client.post(
+            "/internal/ai/narratives",
+            json=dict(NARRATIVE_REQUEST, rawAccount=self.SENTINEL),
+        )
+
+        assert res.status_code == 400
+        assert res.json() == {
+            "code": "VALIDATION_ERROR",
+            "message": "요청 형식이 올바르지 않습니다.",
+        }
+        assert self.SENTINEL not in res.text
+        # 필드 이름도 알려주지 않는다 — 스키마 구조를 추측하는 단서가 된다.
+        assert "rawAccount" not in res.text
+
+    def test_input_error_body_has_no_detail_array(self):
+        """오류 봉투는 `{code, message}` 뿐이다. `detail` 배열을 노출하지 않는다."""
+        use(FakeLlm(NARRATIVE_OK))
+        res = client.post("/internal/ai/narratives", json={"purpose": "CHAT_ANSWER"})
+
+        assert res.status_code == 400
+        assert set(res.json().keys()) == {"code", "message"}
+
+    def test_malformed_json_is_400_not_500(self):
+        """본문이 JSON 이 아니어도 안전한 오류다."""
+        use(FakeLlm(NARRATIVE_OK))
+        res = client.post(
+            "/internal/ai/narratives",
+            content=b'{"purpose": "CHAT_ANSWER",',
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
+
+    @pytest.mark.parametrize(
+        "bad,label",
+        [
+            ({"headline": [], "body": [], "limitations": [], "followUpQuestions": []},
+             "headline 이 문자열이 아니다"),
+            ({"body": ["x"]}, "필수 키가 없다"),
+            ({"headline": "ok", "body": "문자열", "limitations": [],
+              "followUpQuestions": []}, "body 가 배열이 아니다"),
+            ({"headline": None, "body": [], "limitations": [],
+              "followUpQuestions": []}, "headline 이 null 이다"),
+        ],
+    )
+    def test_bad_model_output_is_422_not_500(self, bad, label):
+        """모델이 계약과 다른 모양을 주면 `422 AI_SCHEMA_ERROR` 다.
+
+        그대로 두면 미처리 `500` 이 나가고, 소비자는 그것을 **제공자 장애**로
+        읽어 `AI_UNAVAILABLE` 경로를 탄다 — 재생성으로 회복될 수 있는 상황인데
+        장애로 처리된다. 실제로 `{"headline": []}` 가 `500` 이었다.
+        """
+        use(FakeLlm(bad))
+        res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert res.status_code == 422, label
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    def test_bad_model_output_does_not_leak_payload(self):
+        """모델 출력이 오류 본문으로 새지 않는다."""
+        use(FakeLlm({"headline": [self.SENTINEL], "body": [],
+                     "limitations": [], "followUpQuestions": []}))
+        res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert res.status_code == 422
+        assert self.SENTINEL not in res.text
+
+    def test_provider_failures_keep_their_codes(self):
+        """이번 변경이 기존 장애 분류를 흔들지 않았다."""
+        for error, status, code in [
+            (LlmRateLimited("x"), 429, "AI_RATE_LIMITED"),
+            (LlmUnavailable("x"), 503, "AI_UNAVAILABLE"),
+            (LlmSchemaError("x"), 422, "AI_SCHEMA_ERROR"),
+        ]:
+            use(FakeLlm(error=error))
+            res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+            assert res.status_code == status
+            assert res.json()["code"] == code
+
+    def test_happy_path_unaffected(self):
+        """정상 경로는 그대로다."""
+        use(FakeLlm(NARRATIVE_OK))
+        res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert res.status_code == 200
+        assert res.json()["headline"] == NARRATIVE_OK["headline"]
+
+    def test_health_is_not_affected(self):
+        """오류 핸들러가 health 를 건드리지 않는다."""
+        assert client.get("/health").status_code == 200

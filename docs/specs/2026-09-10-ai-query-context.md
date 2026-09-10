@@ -15,7 +15,7 @@ Jira: [S15P21A308-391](https://ssafy.atlassian.net/browse/S15P21A308-391) (Sprin
 
 근거 Requirement: `FR-AI-014` · `FR-AI-016` · `FR-AI-017` · `FR-AI-018` · `FR-AI-019` · `FR-AI-021` · `BR-020` · `BR-044` · `BR-045` · `NFR-007` · `NFR-034`
 
-근거 결정: [`OQ-013`](../open-questions.md) (문맥 전달) · `OQ-014` (`twinVersion` 의 정체) · `OQ-020` (기준 버전 전달) · **`OQ-021`** (이 Spec 이 만든다 — `basis` 의 출처와 `stale` 의 뜻)
+근거 결정: [`OQ-013`](../open-questions.md) (문맥 전달) · `OQ-014` (`twinVersion` 의 정체) · `OQ-020` (기준 버전 전달) · **`OQ-026`** (이 Spec 이 만든다 — `basis` 의 출처와 `stale` 의 뜻)
 
 관련 API:
 - `AI-14` 질의 가능 범위 조회 (`REVIEW` · 고대영) — 구현
@@ -24,7 +24,7 @@ Jira: [S15P21A308-391](https://ssafy.atlassian.net/browse/S15P21A308-391) (Sprin
 
 관련 Event: 없음
 
-요구사항과 차이: `OQ-021` 참조 (`basis.stale` 의 정의가 구현 가능한 형태가 아니었다)
+요구사항과 차이: `OQ-026` 참조 (`basis.stale` 의 정의가 구현 가능한 형태가 아니었다)
 
 API 변경 여부: **있음** — `FIN-I04` 신설, `AI-14` 계약 정정
 
@@ -44,7 +44,7 @@ ChatQuestionController.java:71
 `OQ-020` 이 `expectedBasis.twinVersion` 을 필수로 확정했고, 그 값의 출처를 `AI-14` 로 지정했다 (`AI-14` §5 — "`basis` 를 `AI-11` 의 `expectedBasis` 로 그대로 전달한다"). `AI-14` 가 없으면 챗봇 전체가 도달 불가능하다.
 
 > [!IMPORTANT]
-> **`OQ-020` 의 `BR-020` 인용이 틀렸다** (2026-09-10 확인, `OQ-021` 에 정정 기록). `BR-020` 원문은 "장기 Job 은 시작 시점 Twin 버전으로 완료한다"이며 "서버가 최신을 해석하지 않는다"가 아니다. `FIN-I01` 은 계약상 `latest` 를 허용한다 (`api-spec/internal/financial.md` §1).
+> **`OQ-020` 의 `BR-020` 인용이 틀렸다** (2026-09-10 확인, `OQ-026` 에 정정 기록). `BR-020` 원문은 "장기 Job 은 시작 시점 Twin 버전으로 완료한다"이며 "서버가 최신을 해석하지 않는다"가 아니다. `FIN-I01` 은 계약상 `latest` 를 허용한다 (`api-spec/internal/financial.md` §1).
 > 
 > `FIN-I04` 가 여전히 필요한 이유는 다르다 — `FIN-I01` 은 **제공자가 없고**, 돌려주는 것이 반복 흐름·예정 흐름·잔액까지 담은 **계산 입력 전체**이며, `base_twin_version_id`(PK) → `version_no` 변환을 하지 않는다.
 
@@ -56,7 +56,7 @@ ChatQuestionController.java:71
 
 **이 문장은 `AI-14` 가 그 값을 이미 안다고 전제했다. 그 전제가 틀렸다.** `AI-14` 도 Simulation Service 소관이고, Simulation 은 `financial` 스키마를 읽을 수 없다 (CLAUDE.md §6). 즉 "최신 버전만 돌려주는 계약"은 `409` 왕복을 줄이는 선택적 최적화가 아니라 **`AI-14` 의 전제 조건**이다.
 
-`OQ-021` 에 이 사실을 기록하고 `FIN-I04` 를 만든다.
+`OQ-026` 에 이 사실을 기록하고 `FIN-I04` 를 만든다.
 
 ---
 
@@ -127,7 +127,7 @@ Financial 쪽은 반대다. `FIN-I04` 는 `FIN-I02`(`ai/context`)와 소비자�
 
 **`stale` 판정 자체는 Financial 이 하지 않는다.** Financial 은 시나리오를 모른다. 두 숫자를 주고, 비교는 Simulation 이 한다.
 
-### 5.3 `basis.stale` 의 뜻 — `OQ-021`
+### 5.3 `basis.stale` 의 뜻 — `OQ-026`
 
 계약의 정의는 "최신 Twin 보다 오래됐는지"다. 그런데 `AI-14` 는 **항상 최신을 고정**하므로, 글자 그대로 읽으면 이 필드는 언제나 `false` 이고 프런트 처리(§4 — "`stale=true` 이면 오래된 기준임을 표시")는 도달할 수 없는 분기가 된다.
 

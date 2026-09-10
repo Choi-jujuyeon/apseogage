@@ -349,7 +349,7 @@ Tool 을 호출하기 전에 `version_no` 를 한 번 읽어 고정하므로, �
 | 제공 | Financial Service |
 | 소비 | Simulation Service — `AI-14` 질의 가능 범위 조회 |
 | 타임아웃 | 3초 (`FIN-I02` 와 동일) |
-| 근거 | `AI-14`, `FR-AI-014`, [`OQ-021`](../../open-questions.md), `OQ-014` |
+| 근거 | `AI-14`, `FR-AI-014`, [`OQ-026`](../../open-questions.md), `OQ-014` |
 
 **`AI-14` 의 전제 조건이다.** Simulation 은 `financial` 스키마를 읽을 수 없으므로(CLAUDE.md §6) 최신 확정 Twin 의 버전 번호를 스스로 알 수 없다. `AI-11` 이 `expectedBasis.twinVersion` 을 필수로 받고(`OQ-020`) 그 값의 출처가 `AI-14` 인 이상, 이 계약 없이는 챗봇 진입 경로가 성립하지 않는다.
 
