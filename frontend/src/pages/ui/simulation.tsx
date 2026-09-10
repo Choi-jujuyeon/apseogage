@@ -1093,7 +1093,7 @@ const LFASSET = A;
     return st || { low: 0, lowM: 0, end: 0, gain: 0 };
   };
 
-  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, type = '지키기형', pct = 30, onType, onRipples }) {
+  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     const [mode, setMode] = React.useState(type === '최고 매출형' ? '최고 매출형' : '지키기형');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
@@ -1512,7 +1512,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', gap: 8 }}>
                 <Button variant="secondary" size="lg" full onClick={() => setConfirm(false)}>더 손보기</Button>
-                <Button variant="primary" size="lg" full onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
+                <Button variant="primary" size="lg" full disabled={executionBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
           </span>
@@ -1528,10 +1528,11 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" onClick={() => setConfirm(true)}>결과 보기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
 
+        {executionStatus}
         {/* 달마다 통장에 남는 돈 — 화면 위쪽 메인 자리 */}
         <div style={{
           flex: '0 0 auto', display: 'flex', flexDirection: 'column', padding: '18px 22px 16px',

@@ -27,10 +27,13 @@ import java.util.stream.Collectors;
 public enum ToolCode {
 
 	/** 요청에 지정된 저장 계획과 그 버전을 읽는다. */
-	SCENARIO_READ(CapabilityCode.PLAN_RESULT_READ, List.of()),
+	SCENARIO_READ(CapabilityCode.PLAN_RESULT_READ, List.of(),
+			"사용자가 저장한 계획의 이름·상태·운영 유형"),
 
 	/** 요청에 지정된 계획의 계산 결과와 월별 흐름을 읽는다. */
-	SIMULATION_RESULT_READ(CapabilityCode.PLAN_RESULT_READ, List.of()),
+	SIMULATION_RESULT_READ(CapabilityCode.PLAN_RESULT_READ, List.of(),
+			"계획의 계산 결과: 최저 잔액·최대 부족액·안전마진·기말 잔액과 "
+					+ "자금 부족·회복 시점, 월별 현금 흐름"),
 
 	/**
 	 * 현재 사업장의 집계된 매출·비용·순현금흐름·정산을 읽는다.
@@ -40,18 +43,23 @@ public enum ToolCode {
 	 */
 	STORE_FINANCIAL_READ(CapabilityCode.STORE_FINANCIAL_READ, List.of(
 			new Param("from", ParamRule.ISO_LOCAL_DATE, true),
-			new Param("to", ParamRule.ISO_LOCAL_DATE, true))),
+			new Param("to", ParamRule.ISO_LOCAL_DATE, true)),
+			"내 가게의 확정 실적: 월별 매출·재료비·인건비·임대료·현금 유입/유출·"
+					+ "순현금흐름·재료비 비중과 현재 현금 잔액. 기간은 최대 12개월"),
 
 	/** 허용된 외부 상권 지표를 읽는다. */
 	COMMERCIAL_AREA_READ(CapabilityCode.COMMERCIAL_AREA_READ, List.of(
-			new Param("metric", ParamRule.NON_BLANK, true)));
+			new Param("metric", ParamRule.NON_BLANK, true)),
+			"같은 업종·지역의 외부 상권 지표");
 
 	private final CapabilityCode capability;
 	private final List<Param> parameters;
+	private final String description;
 
-	ToolCode(CapabilityCode capability, List<Param> parameters) {
+	ToolCode(CapabilityCode capability, List<Param> parameters, String description) {
 		this.capability = capability;
 		this.parameters = List.copyOf(parameters);
+		this.description = description;
 	}
 
 	public CapabilityCode capability() {
@@ -60,6 +68,19 @@ public enum ToolCode {
 
 	public List<Param> parameters() {
 		return parameters;
+	}
+
+	/**
+	 * 이 Tool 이 무엇을 조회하는지 ({@code AI-I01} 의 {@code availableTools[].description}).
+	 *
+	 * <p><b>여기 두는 이유.</b> AI 가 Tool 을 고르는 근거이므로 Allowlist 와 같은 곳에
+	 * 있어야 한다. 클라이언트나 설정에 두면 Tool 을 늘릴 때 설명을 빠뜨릴 수 있고,
+	 * 그러면 AI 가 그 Tool 을 영원히 고르지 않는다.
+	 *
+	 * <p>사용자에게 보이는 문구가 아니다 — 화면 문구는 {@link CapabilityCode} 쪽이다.
+	 */
+	public String description() {
+		return description;
 	}
 
 	public Optional<Param> parameter(String name) {

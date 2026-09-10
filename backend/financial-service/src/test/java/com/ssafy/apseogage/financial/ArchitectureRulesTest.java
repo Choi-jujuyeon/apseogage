@@ -6,6 +6,11 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +69,29 @@ class ArchitectureRulesTest {
 						서비스를 나눈 이유가 배포와 스키마를 분리하기 위해서인데 \
 						컴파일 의존성이 생기면 그 경계가 다시 붙는다. \
 						데이터가 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md 6).""");
+
+		rule.check(classes);
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// 결정론 — 탐지 도메인은 시계를 읽지 않는다 (FR-NORM-004, NFR-001)
+
+	@Test
+	@DisplayName("반복 탐지 도메인은 현재 시각을 읽지 않는다")
+	void patternDomainDoesNotReadTheClock() {
+		ArchRule rule = noClasses()
+				.that().resideInAPackage(ROOT + ".pattern.domain..")
+				.should().callMethod(LocalDate.class, "now")
+				.orShould().callMethod(LocalDate.class, "now", Clock.class)
+				.orShould().callMethod(LocalDate.class, "now", ZoneId.class)
+				.orShould().callMethod(LocalDateTime.class, "now")
+				.orShould().callMethod(LocalDateTime.class, "now", Clock.class)
+				.orShould().callMethod(Instant.class, "now")
+				.orShould().callMethod(Instant.class, "now", Clock.class)
+				.orShould().callMethod(System.class, "currentTimeMillis")
+				.orShould().callMethod(System.class, "nanoTime")
+				.because("""
+						FR-NORM-004 는 반복 후보가 재현 가능하게 생성될 것을 요구한다. 						도메인이 현재 시각을 읽으면 어제 통과한 테스트가 오늘 깨지고, 						같은 거래 집합에서 같은 후보가 나온다는 것을 증명할 수 없다. 						기준일은 인자로 주입받는다 — RecurringDetector.detect(samples, baseDate). 						시계가 필요한 곳은 application 레이어이며 ClockConfig 의 Clock 빈을 받는다.""");
 
 		rule.check(classes);
 	}

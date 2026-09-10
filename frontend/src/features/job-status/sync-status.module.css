@@ -1,0 +1,204 @@
+.panel {
+  width: 560px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  padding-block: 24px;
+  container-type: inline-size;
+}
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.header h1 {
+  margin: 0;
+  font: 700 30px/1.4 var(--font-ui);
+  color: var(--text-title);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.header p {
+  margin: 0;
+  font: 400 15px/1.75 var(--font-ui);
+  color: var(--text-muted);
+}
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.progressLabel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font: 700 13px/1.5 var(--font-ui);
+  color: var(--text-body);
+}
+.track {
+  position: relative;
+  height: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.progress p,
+.step p {
+  margin: 0;
+  font: 400 13px/1.6 var(--font-ui);
+  color: var(--text-muted);
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  gap: 13px;
+  padding: 13px 0;
+  color: var(--text-muted);
+}
+.step + .step {
+  border-top: 1px solid var(--line-soft);
+}
+.icon {
+  width: 20px;
+  height: 20px;
+  margin: 1px 2px 0 0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 11px/1 var(--font-ui);
+}
+.stepBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stepHeading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.stepHeading strong {
+  flex: 1;
+  font: 700 15px/1.4 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.stepHeading span {
+  font: 700 13px/1.4 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.privacy {
+  margin: 0;
+  font: 400 13px/1.6 var(--font-ui);
+  color: var(--text-muted);
+  text-align: center;
+}
+.button {
+  align-self: center;
+  padding: 12px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--text-title);
+  font: 700 14px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+.button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fill,
+.indeterminate {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-900);
+}
+.indeterminate {
+  width: 40%;
+  animation: jobSweep 1.6s ease-in-out infinite;
+}
+.step[data-state='SUCCEEDED'] {
+  opacity: 0.6;
+  color: var(--text-title);
+}
+.step[data-state='SUCCEEDED'] .icon {
+  background: var(--decision-dot);
+  color: var(--white);
+  border-color: transparent;
+}
+.step[data-state='RUNNING'] {
+  color: var(--text-title);
+}
+.step[data-state='FAILED'] .icon {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.spinning {
+  border-width: 2px;
+  border-top-color: var(--ink-900);
+  animation: jobSpin 0.8s linear infinite;
+}
+.notice {
+  font: 400 14px/1.6 var(--font-ui);
+  color: var(--text-title);
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.actions p {
+  margin: 0;
+  font: 400 13px/1.6 var(--font-ui);
+  color: var(--text-muted);
+  text-align: center;
+}
+@keyframes jobSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@keyframes jobSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .indeterminate,
+  .spinning {
+    animation: none;
+  }
+}
+@container (max-width: 400px) {
+  .header h1 {
+    font-size: 25px;
+  }
+  .stepHeading strong {
+    flex-basis: 100%;
+  }
+}

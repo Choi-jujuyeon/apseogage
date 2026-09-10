@@ -117,6 +117,19 @@ class ReadToolIntegrationTest {
 				ToolGatewayFixtures.allAvailable());
 	}
 
+	/**
+	 * 외부 자료 사용에 동의한 문맥.
+	 *
+	 * <p>게이트는 <b>동의를 미연동보다 먼저</b> 판정한다 — 동의하지 않은 사용자에게
+	 * "아직 연동되지 않았습니다" 라고 답하면 동의만 하면 쓸 수 있다는 오해를 준다.
+	 * 그래서 미연동을 확인하려면 동의가 있어야 한다.
+	 */
+	private AiRequestContext contextWithExternalConsent() {
+		return new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID, SCENARIO_ID,
+				new ToolBasis(TWIN_VERSION_ID, VERSION_NO), true,
+				ToolGatewayFixtures.allAvailable());
+	}
+
 	@Nested
 	@DisplayName("ScenarioReadTool")
 	class ScenarioRead {
@@ -275,13 +288,19 @@ class ReadToolIntegrationTest {
 	class ThroughGateway {
 
 		@Test
-		@DisplayName("Tool 2종이 Registry 에 붙고 미연동 2종은 비어 있다")
+		@DisplayName("구현된 Tool 3종이 Registry 에 붙고 외부 상권만 비어 있다")
 		void registersOnlyImplementedTools() {
+			// STORE_FINANCIAL_READ 는 FIN-I02 가 구현되면서 붙었다.
 			assertThat(registry.registered().keySet())
 					.containsExactlyInAnyOrder(
-							ToolCode.SCENARIO_READ, ToolCode.SIMULATION_RESULT_READ);
-			assertThat(registry.lookup(ToolCode.STORE_FINANCIAL_READ))
-					.as("BE-018 계약 합의 전이다. 기동은 실패하지 않는다")
+							ToolCode.SCENARIO_READ,
+							ToolCode.SIMULATION_RESULT_READ,
+							ToolCode.STORE_FINANCIAL_READ);
+
+			// 외부 상권만 Adapter(INF-001)가 없다. 그래도 기동은 실패하지 않는다 —
+			// 남의 작업이 끝날 때까지 이 서비스를 띄울 수 없으면 안 된다.
+			assertThat(registry.lookup(ToolCode.COMMERCIAL_AREA_READ))
+					.as("미연동 Tool 이 있어도 기동은 실패하지 않는다")
 					.isEmpty();
 		}
 
@@ -301,9 +320,11 @@ class ReadToolIntegrationTest {
 		@Test
 		@DisplayName("미연동 Tool 은 CAPABILITY_NOT_INTEGRATED 로 안내된다")
 		void reportsNotIntegratedTool() {
-			List<ToolResult> results = toolExecutor.execute(context(),
-					List.of(ToolCallRequest.of(ToolCode.STORE_FINANCIAL_READ,
-							Map.of("from", "2026-09-01", "to", "2026-09-30"))));
+			// 외부 상권으로 확인한다. STORE_FINANCIAL_READ 는 이제 구현체가 있으므로
+			// 미연동의 예가 아니다 — 그걸로 검증하면 "구현했는데도 미연동" 을 요구하게 된다.
+			List<ToolResult> results = toolExecutor.execute(contextWithExternalConsent(),
+					List.of(ToolCallRequest.of(ToolCode.COMMERCIAL_AREA_READ,
+							Map.of("metric", "FOOT_TRAFFIC"))));
 
 			assertThat(results).singleElement().satisfies(r ->
 					assertThat(r.warning().code())
@@ -368,18 +389,23 @@ class ReadToolIntegrationTest {
 				   job_type, trigger_type, status, progress_percent, retry_count, max_retries,
 				   requested_at, created_at, updated_at,
 				   generated_candidate_count, evaluated_candidate_count, valid_candidate_count,
-				   public_job_id, public_id, operation_scope)
+				   public_id, operation_scope,
+				   scenario_public_id, scenario_version_no, twin_version_id)
 				VALUES (:id, :businessId, :storeId, :versionId,
 				        'SIMULATION', 'USER_REQUESTED', 'SUCCEEDED', 100, 0, 3,
-				        :now, :now, :now, 1, 1, 1, :publicJobId, :publicId, 'SIMULATION')
+				        :now, :now, :now, 1, 1, 1, :publicId, 'SIMULATION',
+				        :scenarioPublicId, :versionNo, :twinVersionId)
 				""")
 				.param("id", jobId)
 				.param("businessId", BUSINESS_ID)
 				.param("storeId", STORE_ID)
 				.param("versionId", SCENARIO_VERSION_ID)
 				.param("now", NOW)
-				.param("publicJobId", UUID.randomUUID())
 				.param("publicId", "job_" + jobId)
+				// 접수 시 고정하는 실행 기준 — V3 이후 NOT NULL 이다 (BR-020)
+				.param("scenarioPublicId", "scn_test-1")
+				.param("versionNo", VERSION_NO)
+				.param("twinVersionId", TWIN_VERSION_ID)
 				.update();
 	}
 

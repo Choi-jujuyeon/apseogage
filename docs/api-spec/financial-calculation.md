@@ -143,9 +143,13 @@ FR-SCN-029·FR-AI-004의 추천은 [CARD-10](endpoints/card.md#card-10-카드-�
 
 ## 7. 백테스트 응답 보완
 
-BT-02에 `evaluationMethod`, `benchmark`, `metricsByHorizon`, `sampleCount`, `evaluatedHorizons`, `limitations`를 연결하는 안을 검토한다. 검증된 예측 거리만 숫자를 제공하고 12개월 평가 자료가 없으면 그 한계를 표시한다.
+BT-01은 실행 시점의 오늘 날짜를 사용하지 않고 `datasetType`, 고정 `twinVersion`, 조건부 `seedVersion`, `evaluationBaseMonth`를 받는다. MVP는 평가 기준 월 직전 9개월을 입력으로 하고 이후 3개월을 검증하는 `HOLDOUT`으로 고정하며, 다른 기간 조합과 미래 정보 유입을 허용하지 않는다.
 
-WAPE는 `sum(abs(actual-predicted))/sum(abs(actual))`다. 실제값 합계가 아니라 **절댓값 합계**가 0일 때만 분모 0이다. MAE와 WAPE는 매출·비용·순현금흐름 각각 계산하고 동일 기간·같은 실제값에 대한 단순 방법의 결과를 함께 비교한다.
+BT-02는 성공 결과에 `dataset`, `evaluationMethod`, `metrics`, `metricsByHorizon`, `sampleCount`, `evaluatedHorizons`, `benchmarks`, 월별 실제/예측, 전체 재현 버전과 구조화된 `limitations`를 제공한다. 검증된 예측 거리만 숫자를 제공하고 12개월 평가 자료가 없으면 그 한계를 표시한다. `QUEUED`·`RUNNING`·`FAILED`·`CANCELLED`는 결과 Body에 섞지 않고 JOB-01에서 조회한다.
+
+WAPE는 `sum(abs(actual-predicted))/sum(abs(actual))`다. 실제값 합계가 아니라 **절댓값 합계**가 0일 때만 분모 0이며 값은 null과 `ZERO_ACTUAL_DENOMINATOR` 사유로 반환한다. MAE와 WAPE는 매출·비용·순현금흐름 각각 계산하고 종료 잔액 MAE를 추가한다. MAE는 마지막 단계에서 원 단위 `HALF_UP`, WAPE는 소수점 6자리로 산출한다. `balanceDiff`는 `actualEndingBalance - predictedEndingBalance`다.
+
+기준 방법은 `RECENT_3_MONTH_SAME_WEEKDAY_AVERAGE`를 PRIMARY, `PREVIOUS_MONTH_SAME_DAY`를 SECONDARY로 고정하고 동일 기간·같은 실제값으로 계산한다. 상세 필드와 오류 계약은 [BT-01·02](endpoints/bt.md)를 정본으로 사용한다.
 
 ## 8. READY 전 점검
 

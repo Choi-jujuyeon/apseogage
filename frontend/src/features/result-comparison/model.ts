@@ -1,5 +1,6 @@
 import { monthAt } from '../dashboard/model'
 import type { ForecastMonth } from '../dashboard/model'
+import type { ResultAnalysis } from './analysis'
 
 /** Internal FE view model, NOT the REVIEW SIM-02 DTO. All amounts are engine outputs. */
 export interface ResultBasis {
@@ -38,6 +39,7 @@ export interface ComparisonSnapshot {
   monthlyDeltas: { month: string; netCashFlow: number }[]
   annualNetCashFlowDelta: number
   limitations: string[]
+  analysis?: ResultAnalysis
   /** Optional report projection; never substitute a demo when server evidence is missing. */
   report?: {
     currentBalance: number

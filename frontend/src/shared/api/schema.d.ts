@@ -11,6 +11,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Gateway 자신의 상태 확인
+         * @description Gateway 프로세스가 요청을 받을 수 있는지만 알려준다. 인증이 필요 없다.
+         *
+         *     **하위 서비스 상태는 여기에 포함하지 않는다.** 집계 결과는 내부 서비스 구성과
+         *     각각의 상태를 그대로 드러내므로, 인터넷에 노출되면 내부 토폴로지가 새어나간다.
+         *     집계가 필요하면 내부 전용 /internal/health 를 쓴다.
+         */
         get: operations["health"];
         put?: never;
         post?: never;

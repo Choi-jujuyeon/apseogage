@@ -64,7 +64,7 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 | Topic | Producer | Consumer | 계기 |
 |---|---|---|---|
-| `SIMULATION_JOB_REQUESTED` | **Simulation** (Outbox) | Simulation A·B | 사용자 Simulation 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021). Gateway 는 접수를 중계하고 `202`+`jobId` 를 반환한다 — §5 |
+| `SIMULATION_JOB_REQUESTED` | **Simulation** (Outbox) | Simulation A·B | 사용자 Simulation·Optimization·Backtest 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021, FR-BT-004). Gateway 는 접수를 중계하고 `202`+`jobId` 를 반환한다 — §5 |
 | `FINANCIAL_SYNC_REQUESTED` | **Financial `api`** | Financial `batch` | 정기·수동 동기화 요청 (FR-JOB-001) |
 | `AI_EXPLANATION_REQUESTED` | (미구현) | (미구현) | 긴 설명·리포트 비동기 생성 |
 
@@ -100,7 +100,7 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 - 생성: `infra/kafka/create-topics.sh` (멱등)
 - DLT: `{topic}.DLT`, 보관 30일 (원본 7일보다 길다 — 사후 분석이 목적)
 
-`FINANCIAL_TWIN_UPDATED` Consumer는 해당 매장의 ACTIVE 시나리오 최대 1개만 조회한다. SAVED 전체를 순회하지 않는다. SAVED는 RES-04 요청이 Edge에서 검증된 뒤 `SIMULATION_JOB_REQUESTED`의 `jobType=REEVALUATION`, `triggerType=USER_OPENED|USER_REQUESTED`로 전달한다.
+`FINANCIAL_TWIN_UPDATED` Consumer는 해당 매장의 ACTIVE 시나리오 최대 1개만 조회한다. SAVED 전체를 순회하지 않는다. SAVED는 RES-04 요청이 Gateway에서 검증된 뒤 `SIMULATION_JOB_REQUESTED`의 `jobType=REEVALUATION`, `triggerType=USER_OPENED|USER_REQUESTED`로 전달한다.
 
 ### `TRANSACTION_CLASSIFICATION_CORRECTED` 는 만들지 않는다
 
@@ -138,11 +138,11 @@ DB 커밋과 Kafka 발행은 하나의 트랜잭션이 아니다.
 여기서 exactly-once 를 만들려 하지 않는다 — 분산 트랜잭션이 필요해지고 그만한 가치가 없다.
 중복은 Consumer 가 받아낸다.
 
-### Edge 는 Outbox 를 쓰지 않는다
+### Simulation Job Outbox의 소유자는 Simulation이다
 
-Outbox 는 **DB 변경과 이벤트를 한 트랜잭션으로 묶기** 위한 것인데,
-Edge 는 Job 접수 시 DB 를 바꾸지 않는다 (매핑은 Redis, Job 레코드는 Scenario 소유).
-묶을 트랜잭션이 없으므로 넣으면 복잡도만 는다.
+Gateway는 DB 커넥션이 없으므로 Job·Outbox를 저장하거나 Kafka를 직접 발행하지 않는다.
+Simulation 서비스가 영속 Job·요청 해시·`SIMULATION_JOB_REQUESTED` Outbox를 **같은 DB 트랜잭션**으로 저장한다.
+Gateway는 해당 commit이 확인된 뒤에만 접수 성공을 중계한다. Outbox Publisher는 commit 이후 별도로 발행한다.
 
 ---
 
@@ -203,15 +203,32 @@ JPA `save()` 를 쓰지 않는다.
 
 ---
 
-## 5. Simulation Job 접수 경로 (REVIEW 수정 계약)
+## 5. Simulation Job 접수 경로 (확정 계약)
 
-FR-JOB-003·004·006, NFR-003·007의 영속 멱등성과 기존 Job 반환을 보장한다. 아래는 수정된 설계이며 현재 Backend가 반영됐다는 뜻은 아니다.
+> 이 절이 참조하는 접수 시점 결정은 `.claude/harness/open-questions.md`의 OQ-012(로컬 하네스 대장)다.
+> **저장소의 [`docs/open-questions.md`](open-questions.md) OQ-012는 Internal REST 계약 건으로 서로 다른 항목이다.**
+> 혼동을 막기 위해 이 절은 번호 대신 [Simulation Job 상세 계약](api-spec/simulation-job-contract.md)을 정본으로 인용한다.
 
-1. Edge는 사용자·businessId·storeId와 요청 본문을 검증한다. Redis는 사업장·연산 범위·멱등 키의 조회 가속에만 사용한다.
-2. Scenario 소유 서비스의 내부 접수 API가 짧은 트랜잭션으로 영속 Job과 요청 해시, 같은 트랜잭션의 Outbox를 기록한다. 계산 자체는 동기로 실행하지 않는다.
+2026-09-09 상세 승인: payload는 `jobId`, `jobType`, `storeId`, `requestId`다. jobType은 SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST다. 계산 입력·조건부 시나리오 버전·Twin 버전·Backtest 데이터셋과 평가 기준 월은 영속 Job에서 읽는다. 기존 DTO와의 호환성은 배포 전 검증한다. BACKTEST enum은 Consumer가 먼저 인식하도록 배포한 뒤 Producer가 발행하며, payload 구조가 바뀌지 않으므로 Envelope `schemaVersion`은 유지한다.
+
+A/B는 같은 Consumer Group과 DB 조건부 선점을 사용한다. workerId·실행 시도 번호·leaseExpiresAt으로 소유권을 관리하고 heartbeat 및 만료 복구를 적용한다. 이전 실행 시도 번호의 결과 저장은 거부한다. 계산 중 장기 DB 잠금은 유지하지 않는다. 장애 복구에서 계산이 반복될 수 있어도 최종 결과 확정은 중복되지 않아야 한다.
+
+**업무 경계** — Kafka Topic·Outbox 발행·Consumer 수신·Retry/DLT·이벤트 멱등성까지가 INF-009이고,
+Consumer가 넘긴 영속 Job의 **선점·Engine 실행·진행률·Heartbeat/Lease·Timeout·취소·복구·관측성은 INF-004**다.
+장기 Engine 호출을 Kafka poll thread에서 수행하지 않는다. Consumer는 실행 신호만 넘기고 Worker Coordinator가 DB에서 Job을 선점한다.
+Job 접수·조회·재시도·취소 API와 Job DB·요청 멱등성은 BE-042다. 세 업무의 상세는
+[Simulation Job 상세 계약](api-spec/simulation-job-contract.md) §INF-004 Worker 실행 계약과
+[INF-004 Spec](specs/2026-09-09-inf-004-simulation-job-worker-execution.md)을 따른다.
+
+BACKTEST는 같은 Topic·Outbox·Consumer 수신 계약을 재사용하되, `operationScope=BACKTEST`, 고정 9→3 입력 Snapshot, `unit=PERIOD` 진행률과 BT-02 결과 저장은 QA-009가 담당한다. 이는 INF-004의 기존 완료 범위를 소급 확대하지 않는다.
+
+FR-JOB-003·004·006, NFR-003·007·020의 영속 멱등성과 기존 Job 반환을 보장한다. 2026-09-09 사용자 결정으로 확정됐으며, 현재 Backend가 반영됐다는 뜻은 아니다.
+
+1. Gateway는 사용자·businessId·storeId와 요청 본문을 검증한다. Redis는 조회 가속에만 사용하며 접수 성공의 근거가 아니다.
+2. Simulation 소유 내부 접수 API가 짧은 트랜잭션으로 영속 Job과 요청 해시, 같은 트랜잭션의 Outbox를 기록한다. 계산 자체는 동기로 실행하지 않는다.
 3. DB 복합 UNIQUE(business_id, operation_scope, idempotency_key)가 중복을 중재한다. 같은 키·본문은 기존 canonical Job ID, 다른 본문은 IDEMPOTENCY_KEY_REUSED를 반환한다.
-4. 접수 응답을 확인한 Edge만 최초 202 또는 재사용 200을 반환한다. 응답 유실·Redis 초기화 뒤에도 소유 서비스의 영속 기록에서 같은 Job ID를 복원한다.
-5. Outbox가 SIMULATION_JOB_REQUESTED를 발행하고 Consumer는 이미 접수된 Job을 실행한다. Consumer가 새 공개 Job ID를 발급하거나 중복을 조용히 버리고 끝내지 않는다.
+4. DB commit을 확인한 Gateway만 최초 202 또는 재사용 200을 반환한다. DB rollback·접속 실패·timeout으로 commit을 확인하지 못하면 성공 응답이나 `jobId`를 반환하지 않는다. 응답 유실·Redis 초기화 뒤에도 Simulation의 영속 기록에서 같은 Job ID를 복원한다.
+5. Outbox가 SIMULATION_JOB_REQUESTED를 발행하고 Consumer는 이미 접수된 Job을 실행한다. Consumer가 새 공개 Job ID를 발급하거나 중복을 조용히 버리고 끝내지 않는다. `jobType=BACKTEST`도 별도 Topic 없이 같은 경로로 전달한다.
 6. 레코드가 없는 임의 ID를 QUEUED로 응답하지 않는다. 권한이 확인된 접수 Job만 조회하고, Outbox 발행 장애는 재시도·추적 가능해야 한다.
 
 | 검증 | 기대 결과 |
@@ -223,7 +240,7 @@ FR-JOB-003·004·006, NFR-003·007의 영속 멱등성과 기존 Job 반환을 �
 | DB commit 후 Kafka 장애 | 접수 Job과 Outbox 유지, 발행 재시도 |
 | 멤버십 없는 사업장 또는 임의 Job ID | 404, 상태 노출 없음 |
 
-기존 Redis 선점 후 바로 202를 반환하는 구현은 이 계약과 충돌하므로 API READY 전환 전에 Backend 담당자가 접수·조회·Consumer·Migration을 함께 수정해야 한다. 이번 변경은 계약 문서만 갱신한다.
+기존 Redis 선점 후 바로 202를 반환하거나 Gateway가 Kafka에 직접 발행하는 구현은 이 계약과 충돌한다. Backend 담당자는 확인된 후속 Spec에 따라 접수·조회·Consumer·Outbox·Migration을 함께 수정해야 한다. 이번 변경은 계약과 Spec만 갱신한다.
 
 ---
 
@@ -247,4 +264,5 @@ FR-JOB-003·004·006, NFR-003·007의 영속 멱등성과 기존 Job 반환을 �
 | V2 Replay 허용 | `IdempotencyTest.newProcessorVersionCanReplay` |
 | 동시 요청 1건만 | `IdempotencyTest.concurrentClaimsOnlyOneWins` |
 | Job 멱등 접수 | `SimulationJobAcceptanceTest`, `SimulationJobIntakeTest` |
+| Backtest Job 전달 | `jobType=BACKTEST`를 Consumer가 수신하고 같은 `jobId`의 영속 Job을 한 번만 Worker에 전달 |
 | 레코드 전 QUEUED | 기존 `SimulationJobIntakeTest.unknownJobIdIsQueuedNotMissing`는 새 계약과 충돌. 권한 확인된 영속 접수만 QUEUED, 미등록 ID는 404로 수정 필요 |

@@ -6,7 +6,7 @@ import '../dashboard/dashboard.css'
 import './comparison.css'
 import styles from './ResultReport.module.css'
 
-type Navigation = { onEdit?: () => void; hideTopEdit?: boolean }
+type Navigation = { onEdit?: () => void; hideTopEdit?: boolean; onSave?: () => void }
 type Props = Navigation & {
   businessId: string
   storeId: string
@@ -38,20 +38,26 @@ export function ResultReport({ businessId, storeId, resultId, load, ...navigatio
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setState({ key, load, attempt, status: 'error', data: null })
+          setState((previous) => ({
+            key,
+            load,
+            attempt,
+            status: 'error',
+            data: previous?.key === key && previous.load === load ? previous.data : null,
+          }))
       })
     return () => controller.abort()
   }, [businessId, storeId, resultId, key, load, attempt])
-  const current =
-    state?.key === key && state.load === load && state.attempt === attempt ? state : null
-  if (!current)
+  const current = state?.key === key && state.load === load ? state : null
+  const refreshing = current !== null && current.attempt !== attempt
+  if (!current || (!current.data && refreshing))
     return (
       <div className={styles.state} role="status">
         <h1>결과를 불러오고 있어요</h1>
         <p>같은 기준의 계획과 기본 예상을 가져옵니다.</p>
       </div>
     )
-  if (current.status === 'error')
+  if (current.status === 'error' && !current.data)
     return (
       <div className={styles.state} role="alert">
         <h1>결과를 불러오지 못했어요</h1>
@@ -68,14 +74,27 @@ export function ResultReport({ businessId, storeId, resultId, load, ...navigatio
         <p>시뮬레이션이 완료된 뒤 결과를 확인할 수 있어요.</p>
       </div>
     )
-  return <ResultReportContent data={current.data} {...navigation} />
+  return (
+    <ResultReportContent
+      data={current.data}
+      {...navigation}
+      onRetryAnalysis={refreshing ? undefined : () => setAttempt((v) => v + 1)}
+      analysisRefreshState={
+        refreshing ? 'loading' : current.status === 'error' ? 'error' : undefined
+      }
+    />
+  )
 }
 
 /** One immutable result snapshot feeds every visible section, including the FE-009 table. */
 export function ResultReportContent({
   data,
   ...navigation
-}: Navigation & { data: ComparisonSnapshot }) {
+}: Navigation & {
+  data: ComparisonSnapshot
+  onRetryAnalysis?: () => void
+  analysisRefreshState?: 'loading' | 'error'
+}) {
   const key = JSON.stringify([
     data.businessId,
     data.storeId,
@@ -86,7 +105,7 @@ export function ResultReportContent({
   ])
   return (
     <div className={`df-app ${styles.root}`}>
-      <ComparisonContent key={key} data={data} embedded pendingAnalysis {...navigation} />
+      <ComparisonContent key={key} data={data} embedded {...navigation} />
     </div>
   )
 }

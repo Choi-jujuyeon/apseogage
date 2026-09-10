@@ -433,11 +433,15 @@ POST /stores/{storeId}/scenarios/{scenarioId}/archive
 | --- | --- |
 | 상태 | `REVIEW` |
 | 담당자 | 박재명 팀장 |
-| 담당 서비스 | Scenario/Simulation |
+| 담당 서비스 | Simulation Service (Scenario 도메인) · 공개 진입 Gateway |
 | 요구사항 | FR-RES-012, FR-RES-013, FR-RES-020, FR-RES-021 · FR-JOB-003, FR-JOB-006 · BR-048 |
 | 인증 | Bearer Access Token |
 
 SAVED 계획을 사용자가 히스토리에서 열거나 재계산을 요청한 경우 최신 확정 Twin으로 재평가한다. ACTIVE 자동 재평가와는 별도 진입점이다.
+
+> **2026-09-10 FE 구현 현황:** 273은 기존 304 히스토리의 명시적 `USER_REQUESTED` 버튼 → Job 상태/복원/재시도 → 원본·버전 검증 후 최신 결과 갱신 연결부를 구현했다. 현재 공개 Gateway RES/JOB/SIM 경로와 인증된 저장 계획 맥락은 미구현이므로 실제 HTTP 통합 완료가 아니다. 샘플에서는 재계산을 비활성화한다. 내부 FE binding은 아래 HTTP DTO와 별개이며 이 API는 **REVIEW 유지**다. [구현 Spec](../../specs/2026-09-10-saved-reevaluation-fe020.md).
+
+`jobType=REEVALUATION`이며 `trigger`는 Job의 `triggerType`으로 저장한다. 시나리오 상세·버전 목록 등 조회 API 자체는 Job을 만들지 않고, 이 RES-04 호출만 `USER_OPENED`·`USER_REQUESTED` Job을 접수한다 (FR-RES-012). ACTIVE의 `TWIN_UPDATED` 자동 재평가는 이 API를 쓰지 않는다 (FR-RES-021). 접수·멱등성·진행 정보·재시도·취소·Worker 실행은 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다.
 
 ### 1. Request
 
@@ -522,12 +526,21 @@ Authorization과 Idempotency-Key는 필수다. 서버는 현재 사용자·사�
 
 - SAVED 전체를 순회하는 Scheduler를 MVP에 만들지 않는다.
 - scenarioId+scenarioVersion+twinVersion+engineVersion을 멱등 키에 포함하고 기존 완료 결과가 있으면 재사용한다.
+- 키가 달라도 `(businessId, operationScope=REEVALUATION, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 그 키를 기존 canonical Job에 매핑해 `200 reused=true`를 반환한다.
+- 저장 당시 결과는 수정하지 않는다. 재평가 결과는 새 Result로 저장하고 최신 재평가 포인터만 갱신해 여러 재평가 이력을 보존한다 (FR-RES-012, FR-RES-020).
+- 재평가 성공이 SAVED를 자동으로 ACTIVE로 바꾸지 않는다. 활성화는 사용자 명시 동작(RES-02)뿐이다.
+- 진행 정보는 `PREPARING → CALCULATING(unit=PERIOD) → SAVING(unit=RESULT)`이며 실행 제한은 기본 60초다.
+- 사용자 요청 재평가는 ACTIVE 자동 재평가보다 Worker 우선순위가 높다.
 
 ### 6. 검증 항목
 
 - [ ] 목록 조회만으로 Job이 생성되지 않는다.
+- [ ] 상세 GET만으로 Job이 생성되지 않고, RES-04 호출에서만 접수된다.
 - [ ] 같은 불변 ScenarioVersion·Twin·Engine 조합의 중복 요청이 계산을 한 번만 실행하고 기존 Job ID를 반환한다.
+- [ ] 다른 키·같은 요청 본문을 실행 중에 재요청 → 새 Job 없이 `200` `reused=true`, 같은 `jobId`.
 - [ ] SAVED 내용을 수정해 ScenarioVersion이 증가하면 기존 결과를 재사용하지 않는다.
+- [ ] 재평가 성공 후에도 저장 당시 결과가 남아 있고 변화량을 비교할 수 있다.
+- [ ] 재평가 성공이 시나리오 상태를 SAVED에서 ACTIVE로 바꾸지 않는다.
 
 
 ---

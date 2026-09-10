@@ -50,10 +50,10 @@ export function PrototypeComparisonTable({
                 현재 계획<small>계획대로 할 때 · 예측</small>
               </th>
               <th scope="col">
-                기본 예상<small>카드를 안 할 때 · 예측</small>
+                계획을 안 할 때<small>새 계획 없이 운영할 때 · 예측</small>
               </th>
               <th scope="col">
-                계획으로 달라지는 돈<small>현재 계획 − 기본 예상</small>
+                계획으로 달라지는 돈<small>실행할 때 − 안 할 때</small>
               </th>
               <th scope="col">
                 작년 같은 달<small>전년도 실제 기록</small>

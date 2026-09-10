@@ -20,3 +20,50 @@ dependencies {
 	runtimeOnly 'org.postgresql:postgresql'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 }
+
+// ── 실호출 PoC (INF-001) ─────────────────────────────────
+//
+// 교육용 금융망에 실제로 계좌와 거래를 만드는 테스트다. 일반 `test` 에서는
+// external-write 태그로 제외되고, 이 태스크로만 돌린다.
+//
+//   ./gradlew :financial-service:ssafyPoc
+//
+// 저장소 루트 .env 에 SSAFY_FINANCE_API_KEY 와, SSAFY_FINANCE_USER_ID 또는
+// SSAFY_FINANCE_USER_KEY 중 하나가 있어야 한다. 없으면 실패가 아니라 건너뛴다.
+tasks.register('ssafyPoc', Test) {
+	group = 'verification'
+	description = 'SSAFY 금융망 실호출 PoC. 교육용 금융망에 계좌·거래를 실제로 만든다'
+
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+
+	useJUnitPlatform {
+		// 루트 build.gradle 의 configureEach 가 모든 Test 태스크에 excludeTags 를 걸어 둔다.
+		// JUnit 은 include 와 exclude 가 겹치면 exclude 를 택하므로, 그대로 두면 이 태스크가
+		// 테스트를 하나도 실행하지 않고 BUILD SUCCESSFUL 이 난다. 여기서 제외를 비운다.
+		excludeTags = [] as Set
+		includeTags 'external-write'
+	}
+	// 태스크를 직접 부른 것 자체가 실행 의사다. 그래도 프로퍼티로 한 번 더 명시한다 —
+	// 테스트 쪽 게이트(PoCExecutionPolicy)가 이 값을 본다.
+	systemProperty 'ssafy.poc.enabled', 'true'
+	systemProperty 'user.timezone', 'Asia/Seoul'
+
+	// 외부 상태를 바꾸므로 캐시된 결과를 재사용하지 않는다.
+	outputs.upToDateWhen { false }
+
+	// 0건 실행을 성공으로 보고하지 않는다.
+	//
+	// 처음 이 태스크를 만들었을 때 루트의 excludeTags 에 걸려 아무것도 실행하지 않고
+	// BUILD SUCCESSFUL 이 났다. --dry-run 으로는 잡히지 않았다 — 태스크가 등록됐는지만
+	// 확인했기 때문이다. 실행 건수를 세서 그런 성공을 실패로 바꾼다.
+	def executedTests = new java.util.concurrent.atomic.AtomicInteger()
+	afterTest { descriptor, result -> executedTests.incrementAndGet() }
+	doLast {
+		if (executedTests.get() == 0) {
+			throw new GradleException(
+					'ssafyPoc 가 테스트를 하나도 실행하지 않았다. 태그 필터가 어긋났을 가능성이 크다 — ' +
+					'루트 build.gradle 의 excludeTags 와 이 태스크의 includeTags 를 확인한다.')
+		}
+	}
+}

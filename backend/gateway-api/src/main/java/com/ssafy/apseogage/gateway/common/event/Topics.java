@@ -15,7 +15,7 @@ public final class Topics {
 	// ── 작업 큐 ────────────────────────────────────────────────
 	// 오래 걸리는 작업을 API 요청과 분리한다. 서로 순서 관계가 없다.
 
-	/** Gateway -> Simulation. Job 접수 (FR-JOB-003, FR-JOB-006) */
+	/** Simulation Outbox -> Simulation A/B. 영속 접수된 Job 의 실행 요청 (FR-JOB-003, OQ-012) */
 	public static final String SIMULATION_JOB_REQUESTED = "SIMULATION_JOB_REQUESTED";
 
 	/** Financial API -> Financial Batch. 수집·동기화 Job 접수 (FR-JOB-001) */

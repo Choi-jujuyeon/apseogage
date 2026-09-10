@@ -66,6 +66,7 @@ POST /internal/ai/tool-plans
 | 필드 | 필수 | 설명 |
 |---|---|---|
 | question | O | 사용자 질문 원문 |
+| asOf | O | 요청 기준일 (`YYYY-MM-DD`, KST). **상대 기간을 이 날짜로 환산한다** |
 | history | | 화면 세션의 이전 대화. 최대 10턴·4,000자. **서버에 저장하지 않는다** (`FR-AI-021`) |
 | availableTools | O | 호출 가능한 Tool 목록. Backend가 정한 Allowlist다 |
 | availableTools[].code | O | Tool 코드 |
@@ -73,6 +74,9 @@ POST /internal/ai/tool-plans
 | availableTools[].description | O | 무엇을 조회하는지 |
 
 > [!IMPORTANT]
+> [!IMPORTANT]
+> **`asOf`가 없으면 모델이 연도를 찍는다.** LLM 은 오늘이 언제인지 모르므로 "지난 3개월"을 학습 시점 기준으로 환산한다 — 실제로 2026년 질문에 `2023-07-01 ~ 2023-09-30`을 제안했다. 그러면 조회는 성공하고 데이터만 비어, **답할 수 있는 질문에 "데이터가 없다"고 답한다.** 검증으로는 잡히지 않는 종류의 오류다.
+
 > **`availableTools`는 요청마다 Backend가 넣는다.** AI Service가 Tool 목록을 갖지 않는다 — 갖고 있으면 Allowlist가 두 곳에 생기고 어긋난다. Allowlist 정본은 Backend의 `ToolCode` enum이다.
 
 ### 2. Response — 200 OK
@@ -81,7 +85,7 @@ POST /internal/ai/tool-plans
 |---|---|
 | toolCalls | 제안. 최대 3개 |
 | toolCalls[].code | Tool 코드 |
-| toolCalls[].parameters | 파라미터 (문자열 map) |
+| toolCalls[].parameters | 파라미터. **`[{name, value}]` 배열이다** (아래 참조) |
 | toolCalls[].reason | 왜 필요한지 (감사 로그용) |
 | answerableWithoutTools | Tool 없이 답할 수 있는지 |
 | outOfScope | 서비스 범위를 벗어난 질문인지 |
@@ -91,7 +95,10 @@ POST /internal/ai/tool-plans
   "toolCalls": [
     {
       "code": "STORE_FINANCIAL_READ",
-      "parameters": { "from": "2026-06-01", "to": "2026-08-31" },
+      "parameters": [
+        { "name": "from", "value": "2026-06-01" },
+        { "name": "to", "value": "2026-08-31" }
+      ],
       "reason": "최근 3개월 재료비 추이 비교"
     }
   ],
@@ -99,6 +106,9 @@ POST /internal/ai/tool-plans
   "outOfScope": false
 }
 ```
+
+> [!NOTE]
+> **`parameters`가 객체가 아니라 배열인 이유.** 구조화 출력의 `strict` 모드는 자유 형태 객체를 표현할 수 없다 — 모든 객체에 `additionalProperties: false`와 명시된 `properties`가 강제된다. 키를 미리 알 수 없는 map 은 스키마로 쓸 수 없으므로 이름·값 배열로 받는다. 소비자가 `Map`으로 되돌린다.
 
 > [!WARNING]
 > **이 응답은 제안일 뿐이다.** Backend의 Tool Gateway가 Registry → OwnershipGuard → Validator → BasisGuard → CapabilityGate를 거쳐 검증·거절한다. AI가 없는 Tool 이름이나 범위 파라미터(`businessId`·`storeId`·`userId`·`scenarioId`·`twinVersion`·`scenarioVersion`)를 넣으면 **버려진다** — 오류로 만들지 않는다.
@@ -174,6 +184,7 @@ POST /internal/ai/narratives
 | **`metrics`에 없는 숫자를 만들지 않는다** | 소비자가 문장의 모든 숫자를 `metrics`와 대조한다. 하나라도 없으면 **요약 전체가 버려진다** |
 | **예측값을 만들지 않는다** | 향후 전망은 `TWIN-05`·`SIM-*` 영역이다 (`FR-AI-010`) |
 | **숫자가 최소 하나는 들어가야 한다** | 근거 수치가 없는 문장은 소비자가 폐기한다 |
+| **`followUpQuestions`에는 숫자를 넣지 않는다** | 이 값은 교차검증 대상이 아니다 — 진단 요약은 표시하지 않으므로 검증에 넣으면 오탐이 된다. 그래서 소비자는 **숫자가 든 후속 질문을 버린다** |
 | **프롬프트와 응답 본문을 로그에 남기지 않는다** | `NFR-032` |
 
 ### 4. 소비자의 교차검증 (참고)

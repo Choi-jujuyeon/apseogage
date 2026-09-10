@@ -1,5 +1,7 @@
 # 시뮬레이션 API
 
+SIM-01의 내부 접수는 `POST /internal/simulation-jobs`이며, 접수 확인 불가 오류는 `503 SIMULATION_INTAKE_UNAVAILABLE`다. [승인된 상세 계약](../simulation-job-contract.md)을 따른다.
+
 > 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
 
 2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
@@ -30,12 +32,12 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 담당 서비스 | Scenario |
+| 담당 서비스 | Simulation |
 | 소유 스키마 | `simulation` |
-| 요구사항 | FR-SIM-001 ~ 003, FR-JOB-001, NFR-013, FR-SIM-002, FR-SIM-014, FR-SIM-015 |
+| 요구사항 | FR-SIM-001 ~ 003, FR-JOB-001, FR-JOB-003, FR-JOB-004, FR-JOB-006, NFR-003, NFR-007, NFR-013, NFR-020, FR-SIM-002, FR-SIM-014, FR-SIM-015 |
 | 관련 이벤트 | 접수 시 `SIMULATION_JOB_REQUESTED` 발행 |
 
-Twin 버전 · 기준 시점 · 카드 · 가정 · 제약조건을 입력으로 최종 시뮬레이션을 실행합니다. Edge API가 검증 후 Kafka에 등록하고 즉시 202를 반환합니다.
+Twin 버전 · 기준 시점 · 카드 · 가정 · 제약조건을 입력으로 최종 시뮬레이션을 실행합니다. Gateway가 인증·사업장 권한·요청을 검증한 뒤 Simulation의 내부 접수를 중계합니다. Simulation이 영속 Job·요청 해시·Outbox를 같은 DB 트랜잭션으로 commit하면 Gateway가 최초 `202`를 반환하고, 계산은 Kafka Consumer가 비동기로 실행합니다.
 
 ---
 
@@ -66,13 +68,24 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/sim
 
 | key | 설명 | 타입 | 기본값 | 필수 | 예시 |
 | --- | --- | --- | --- | --- | --- |
-| twinVersion | 기준 Twin 버전 | number | 최신 확정 | X | 18 |
+| scenarioVersion | 실행 대상 시나리오 버전. 이 버전으로 고정해 실행한다 | number | - | O | 7 |
+| twinVersion | 기준 Twin 버전. 실행 중 Twin이 갱신돼도 이 버전으로 완료한다 | number | - | O | 18 |
 | horizonMonths | 시뮬레이션 기간(월). 1~12 | number | 12 | X | 12 |
 | includeCardIds | 계산 대상 카드. 미지정 시 활성 카드 전체 | Array | 전체 | X | `["card_01JJ5"]` |
 
 ```json
-{ "twinVersion": 18, "horizonMonths": 12 }
+{ "scenarioVersion": 7, "twinVersion": 18, "horizonMonths": 12 }
 ```
+
+> **2026-09-09 변경 — `scenarioVersion`·`twinVersion` 필수 승격.**
+> 이전에는 `twinVersion`이 선택이고 미지정 시 서버가 "최신 확정"으로 해석했다.
+> 그 해석은 Financial이 소유한 최신 Twin 버전 조회를 접수 경로에서 호출해야 하므로,
+> **접수 가용성이 Financial 장애에 묶이고** 접수 트랜잭션 밖 외부 호출이 하나 더 생긴다.
+> 두 값 모두 `202` 응답의 **필수 필드**이므로 접수 시점에 확정돼야 하고,
+> 클라이언트는 대시보드·시나리오 화면에서 이미 두 값을 알고 있다.
+> 그래서 클라이언트가 명시적으로 보내는 값으로 고정한다 (BR-020, FR-JOB-007).
+> 두 값은 접수 요청 해시에 포함되어 같은 키·다른 버전을 `409 IDEMPOTENCY_KEY_REUSED`로 가른다.
+> 영향: `FE-020`(Job 상태 UI)·프론트 SIM-01 호출부는 두 필드를 항상 실어야 한다.
 
 ---
 
@@ -123,6 +136,7 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- |
 | 202 | 접수 성공 · `Location` 헤더 포함 |
 | 200 | 동일 `Idempotency-Key` 재요청 → 기존 Job 반환 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키를 다른 요청 본문에 재사용 |
 | 409 | `TWIN_NOT_READY` · Twin 미생성·생성 중 |
 | 409 | `SIMULATION_ALREADY_RUNNING` · 동일 시나리오 실행 중 |
 | 422 | `INCOMPLETE_CARD_EXISTS` · `details`에 `cardId`와 누락 필드 |
@@ -179,6 +193,8 @@ GET /stores/{storeId}/simulation-results/{resultId}
 | 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
 | 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
+| Job·요청 해시·Outbox의 DB commit을 확인하기 전에는 `202`나 `jobId`를 반환하지 않는다 | FR-JOB-003, NFR-020 |
+| Gateway는 Kafka를 직접 발행하지 않고 Simulation 내부 접수를 중계한다 | [Event Contract](../../event-contract.md#5-simulation-job-접수-경로-확정-계약) |
 | 이벤트 발행은 Outbox를 거친다. `KafkaTemplate`을 직접 부르지 않는다 | NFR-020 |
 | 실행 중 데이터가 갱신돼도 시작 시점 버전으로 완료한다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
@@ -189,6 +205,10 @@ GET /stores/{storeId}/simulation-results/{resultId}
 
 - [ ]  접수 성공 · `Location` 헤더 포함 → `202`
 - [ ]  동일 `Idempotency-Key` 재요청 → 기존 Job 반환 → `200`
+- [ ]  동일 키·다른 본문 → `409` `IDEMPOTENCY_KEY_REUSED`, 새 Job 없음
+- [ ]  DB rollback·접속 실패·commit timeout → `202`와 `jobId`를 반환하지 않음
+- [ ]  DB commit 후 Kafka 장애 → 영속 Job·Outbox 유지, 발행 재시도
+- [ ]  Redis 초기화 후 같은 요청 → DB의 동일 canonical `jobId` 반환
 - [ ]  Twin 미생성·생성 중 → `409` `TWIN_NOT_READY`
 - [ ]  동일 시나리오 실행 중 → `409` `SIMULATION_ALREADY_RUNNING`
 - [ ]  `details`에 `cardId`와 누락 필드 → `422` `INCOMPLETE_CARD_EXISTS`
@@ -391,6 +411,14 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 위 표는 읽기 응답의 표시 대응 검토안이다. FE 내부 report 객체를 그대로 API DTO로 승인하지 않는다. 신규 API/DB 테이블/실제 계산 로직은 추가하지 않는다.
 
+#### FE-014-2 분석 표시 보완 — REVIEW, 2026-09-09
+
+- 개선안에는 원본 결과와 같은 기준월·Twin·Engine·해상도와 별도 candidateResultId가 필요하다. 변경 조건·최저 잔액·원본 대비 차이는 Engine 값만 표시하며 프론트가 차이/안전을 재계산하지 않는다.
+- 원인/개선안/출처 각각 미제공·대기·실패·제공을 식별해야 한다. 제공된 빈 후보 배열은 ‘계산된 후보 없음’이지 ‘현재 배치가 최적’이 아니다. 상태 enum/응답 위치는 담당자 합의 전이며 FE 내부 상태값을 그대로 서버 계약으로 확정하지 않는다.
+- 후보를 펼치면 전달된 Trade-off·한계·계산 근거를 조회한다. AI 설명이 없거나 실패해도 Engine 사실은 제공할 수 있어야 한다. 후보를 확인하는 동작으로 원본을 덮어쓰거나 저장하지 않는다.
+- dataBasis의 출처별 기간·갱신 시각·품질, 적용 가정·한계는 사용자에게 표시한다. 예측 모델 버전·재계산 결과 ID·Result/Scenario·Twin/Engine 정보는 내부 추적·검증용으로 유지하고 결과 화면에는 표시하지 않는다. 분석의 사업장/매장·Result·Scenario·Twin·Engine·기준월·결과 시각/runType이 현재 리포트와 다르면 섞지 않는다. 잘못된 분석은 원본 수치와 분리해 오류로 표시한다.
+- 현재 구현은 주입 loader를 통한 FE 내부 projection과 명시적 샘플이다. 새 HTTP/Job/DB 계약을 추가하지 않았으며 재시도는 기존 결과 읽기 loader를 재호출한다. 실제 어댑터 연결은 위 응답 보완을 합의한 후 수행한다. [343 Spec](../../specs/2026-09-09-result-analysis-fe014-2.md)을 참고한다.
+
 #### FE-009 비교 표시 보완안 — REVIEW
 
 2026-09-08 샘플 UI 구현 대조 기록이다. 실제 서버 구현·소비자 승인은 완료되지 않았으며 상태를 READY로 올리지 않는다. FR-RES-017/018 및 NFR-035가 요구하는 필드를 아래처럼 구체화한다. FE 내부 `ComparisonSnapshot` 이름을 그대로 API DTO로 확정하지 않는다.
@@ -404,7 +432,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | 월별 현금 `cashIn`, `cashOut`, `netCashFlow`, `endingBalance` | 이번 계획의 상세·그래프·표가 동일 scenarioMonthly에서 나옴. baselineMonthly 유입/유출은 비교 상세 확장 시 같은 정의로 제공하며 `revenue`/`operatingExpense`를 현금 유입/유출로 대신 쓰지 않음 |
 | `summary.minimumBalanceAt`, `summary.firstCashGapAt`, `goalEvaluation.riskResolution` | 월중 위험은 원래 일별 시점 보존. 월별 응답은 월 기준으로 표시하며 월중 안전을 단정하지 않음. 기존 minimumBalanceMonth는 월 요약용이지 일별 시점의 대체 필드가 아님 |
 | `historicalActualMonthly[].netCashFlow` | 정확히 1년 전 동일 월과 대응. 미관측 월도 12칸 유지하고 null/자료 품질 표시. 0원 실적과 미관측은 다름 |
-| `dataBasis`의 계산/데이터 기준 시각 | 조회 시각을 계산 기준 시각으로 가장하지 않음. 결과/Scenario/Twin/Engine 버전과 함께 표시 |
+| `dataBasis`의 계산/데이터 기준 시각 | 조회 시각을 계산 기준 시각으로 가장하지 않음. 시각·기간은 표시하고 결과/Scenario/Twin/Engine 식별자·버전은 내부 검증용으로만 유지 |
 
 금액은 원 단위 안전 정수(현재 JSON number 사용 범위)인지 확인한다. 범위를 넘는 BIGINT가 필요하면 문자열 전송 계약을 먼저 합의하고 Number로 강제 변환하지 않는다. 실제 연동은 Client → Nginx → Gateway의 기존 경로를 따르며 Simulation/DB 직접 접근은 하지 않는다. 현재 FE-009에는 HTTP 호출·백엔드 계산 구현이 없다.
 

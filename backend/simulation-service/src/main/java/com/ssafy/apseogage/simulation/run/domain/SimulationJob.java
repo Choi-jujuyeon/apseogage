@@ -9,24 +9,24 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
- * 시뮬레이션 실행 요청 (FR-JOB-001~006).
+ * 시뮬레이션 실행 요청 (FR-JOB-001~008).
  *
  * <p><b>식별자가 둘이다.</b>
  * <ul>
  *   <li>{@code simulationJobId} (BIGINT) — 내부 PK. {@code SIMULATION_RUN} 이 FK 로 참조한다
- *   <li>{@code publicJobId} (UUID) — 외부에 노출하는 값. <b>Edge 가 발급</b>한다
+ *   <li>{@code publicId} ({@code job_ULID}) — 외부에 노출하는 값. <b>Simulation 이 접수 commit 시점에 발급</b>한다 (OQ-012)
  * </ul>
  *
- * <p>Edge 가 발급하는 이유: {@code 202 Accepted} 와 함께 jobId 를 즉시 반환해야 하는데
- * (FR-JOB-003), 그 시점에 이 레코드는 아직 없다. Edge 가 BIGINT 를 발급하려면
- * {@code simulation} 스키마의 시퀀스를 당겨야 하고 그건 Data Ownership 위반이다 (V2 주석 참조).
+ * <p>멱등 판정의 최종 방어선은 {@code (business_id, operation_scope, idempotency_key)}
+ * 복합 UNIQUE 다 (FR-JOB-006). Redis 는 판정에 관여하지 않는다 (BR-022).
  *
- * <p>{@code idempotencyKey} 에 UNIQUE 가 걸려 있다. Edge 의 Redis 매핑이 사라져도
- * (TTL 만료·재시작) 여기서 중복 생성이 막힌다 —
- * <b>Redis 는 빠른 경로이고 DB 제약이 최종 방어선이다.</b>
+ * <p><b>상태 전이는 조건부 UPDATE 로만 한다</b> ({@code SimulationJobRepository}).
+ * "조회하고 상태 보고 저장" 은 A/B 워커·취소·완료가 경합할 때 둘 다 통과한다 —
+ * WHERE 절이 원자적 심판이고, 이 엔티티는 그 결과를 읽는 뷰에 가깝다.
  */
 @Entity
 @Table(name = "simulation_job")
@@ -37,8 +37,8 @@ public class SimulationJob {
 	@Column(name = "simulation_job_id", nullable = false)
 	private Long simulationJobId;
 
-	@Column(name = "public_job_id", nullable = false, unique = true)
-	private UUID publicJobId;
+	@Column(name = "public_id", nullable = false, unique = true, length = 40)
+	private String publicId;
 
 	@Column(name = "business_id", nullable = false)
 	private long businessId;
@@ -46,11 +46,39 @@ public class SimulationJob {
 	@Column(name = "store_id", nullable = false)
 	private long storeId;
 
+	/**
+	 * {@code simulation.scenario_version} 의 내부 PK. 조인용이다.
+	 *
+	 * <p><b>API 계약의 {@code scenarioVersion}(버전 번호)과 다른 값이다.</b>
+	 * 버전 번호를 여기 넣으면 존재하지 않는 행을 가리키거나 FK 위반이 된다.
+	 * 공개 ID + 버전 번호 → 내부 PK 해석은 Scenario 도메인 구현 시 연결한다 (Spec 제외 범위).
+	 */
 	@Column(name = "scenario_version_id")
 	private Long scenarioVersionId;
 
+	/** API 공개 시나리오 식별자 (scn_ULID). 접수 요청이 준 값 그대로다. */
+	@Column(name = "scenario_public_id", nullable = false, length = 40)
+	private String scenarioPublicId;
+
+	/** API 계약의 {@code scenarioVersion} — 실행 대상으로 고정한 버전 번호다. */
+	@Column(name = "scenario_version_no", nullable = false)
+	private long scenarioVersionNo;
+
 	@Column(name = "idempotency_key", length = 255)
 	private String idempotencyKey;
+
+	/**
+	 * 멱등 판정 범위 (FR-JOB-006). 서버가 jobType 에서 결정한다 — 클라이언트 지정 값을 신뢰하지 않는다.
+	 */
+	@Column(name = "operation_scope", nullable = false, length = 30)
+	private String operationScope;
+
+	/**
+	 * 정규화된 요청 본문의 SHA-256 (hex).
+	 * 같은 키·같은 해시 = 기존 canonical Job 반환, 같은 키·다른 해시 = 409 (FR-JOB-006).
+	 */
+	@Column(name = "request_hash", length = 64)
+	private String requestHash;
 
 	@Column(name = "job_type", nullable = false, length = 30)
 	private String jobType;
@@ -62,8 +90,14 @@ public class SimulationJob {
 	@Column(name = "status", nullable = false, length = 20)
 	private JobStatus status;
 
-	@Column(name = "progress_percent", nullable = false)
-	private int progressPercent;
+	// progress_percent 컬럼은 매핑하지 않는다 (OQ-018).
+	//
+	// "전체 수를 모르면 백분율을 만들지 않는다" 로 결정되면서 서버가 저장할 백분율이 사라졌다.
+	// 진행은 current_stage · unit · processed_count · total_count 로 표현하고,
+	// 백분율은 전체 수를 아는 클라이언트가 계산한다.
+	//
+	// 컬럼은 V5 에서 NULL 허용으로 완화해 남겨 뒀다 — 지우는 것은 ERD·타 팀원 작업에 영향이 있어
+	// 별도 판단이다. 필드를 남겨 0 을 계속 쓰면 "진행률이 왜 다 0% 인가" 라는 오해만 만든다.
 
 	@Column(name = "retry_count", nullable = false)
 	private int retryCount;
@@ -80,8 +114,89 @@ public class SimulationJob {
 	@Column(name = "valid_candidate_count", nullable = false)
 	private int validCandidateCount;
 
+	/**
+	 * 접수 시점의 정규화된 계산 입력 (JSON).
+	 * 사용자 재시도가 <b>이 값을 복사</b>해 원본 입력을 보존한다 (FR-JOB-005).
+	 * Outbox payload 에는 싣지 않는다 — Consumer 는 영속 Job 에서 읽는다.
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "input")
+	private String input;
+
+	/**
+	 * BR-020 — <b>접수 시점에</b> 고정하는 Twin 버전. 실행 중 Twin 이 갱신돼도 이 버전으로 완료한다.
+	 *
+	 * <p>서버가 "최신 확정" 을 해석하지 않는다 — 접수 경로에 Financial 조회를 넣으면
+	 * 접수 가용성이 Financial 장애에 묶인다. SIM-01 에서 필수로 받는다 (2026-09-09 결정).
+	 * 재시도는 원본 값을 복사한다.
+	 */
+	@Column(name = "twin_version_id", nullable = false)
+	private long twinVersionId;
+
+	/**
+	 * 이 Job 을 실행한 엔진 버전 (FR-SIM-015). 접수 시점에 고정한다.
+	 *
+	 * <p>결정론(NFR-001)의 재현 단위다 — 같은 엔진 버전 + 같은 입력이면 원 단위까지 같은 결과다.
+	 * V1 의 {@code simulation_job_reevaluation_basis_ck} 가 REEVALUATION 에 이 값을 요구한다.
+	 */
+	@Column(name = "engine_version", length = 50)
+	private String engineVersion;
+
+	/** 사용자 재시도의 원본 public_id (FR-JOB-005). 시스템 복구는 같은 Job 이라 없다. */
+	@Column(name = "retry_of_job_id", length = 40)
+	private String retryOfJobId;
+
+	/** FAILED 일 때 사용자 재시도 허용 여부 (FR-JOB-005). */
+	@Column(name = "retryable", nullable = false)
+	private boolean retryable;
+
+	@Column(name = "cancel_requested_at")
+	private Instant cancelRequestedAt;
+
+	@Column(name = "cancelled_at")
+	private Instant cancelledAt;
+
+	/** 현재 실행 시도를 잡은 워커 (Simulation A/B). */
+	@Column(name = "worker_id", length = 100)
+	private String workerId;
+
+	/** 실행 시도 번호. 이전 워커의 결과·heartbeat 를 거부하는 기준이다. */
+	@Column(name = "attempt_no", nullable = false)
+	private int attemptNo;
+
+	@Column(name = "lease_expires_at")
+	private Instant leaseExpiresAt;
+
+	/** PREPARING / CALCULATING / SAVING. QUEUED 에서는 null (FR-JOB-004). */
+	@Column(name = "current_stage", length = 50)
+	private String currentStage;
+
+	/** 현재 단계의 실제 처리 건수. 추정 백분율을 만들지 않는다 (FR-JOB-004). */
+	@Column(name = "processed_count", nullable = false)
+	private int processedCount;
+
+	/** 알 수 없으면 null (FR-JOB-004). */
+	@Column(name = "total_count")
+	private Integer totalCount;
+
+	/** processedCount 의 단위. PERIOD / CANDIDATE / RESULT. 건수 개념이 없는 단계는 null (FR-JOB-004). */
+	@Column(name = "unit", length = 20)
+	private String unit;
+
+	@Column(name = "error_code", length = 100)
+	private String errorCode;
+
+	@Column(name = "error_message", length = 500)
+	private String errorMessage;
+
 	@Column(name = "requested_at", nullable = false)
 	private Instant requestedAt;
+
+	@Column(name = "started_at")
+	private Instant startedAt;
+
+	@Column(name = "completed_at")
+	private Instant completedAt;
 
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
@@ -96,22 +211,31 @@ public class SimulationJob {
 	/**
 	 * 접수 직후 상태는 항상 {@code QUEUED} 다 (FR-JOB-004).
 	 *
-	 * @param publicJobId Edge 가 발급해 이벤트에 실어 보낸 값
-	 * @param requestedAt Edge 가 요청을 받은 시각. Consumer 가 처리한 시각이 아니다
+	 * <p>{@code publicId} 는 <b>Simulation 이 발급한다</b> (OQ-012) —
+	 * commit 전에는 밖으로 나갈 ID 가 없다.
 	 */
-	public static SimulationJob queued(UUID publicJobId, long businessId, long storeId,
-			Long scenarioVersionId, String idempotencyKey, Instant requestedAt, Instant now) {
+	public static SimulationJob queued(String publicId, long businessId, long storeId,
+			String scenarioPublicId, long scenarioVersionNo, long twinVersionId,
+			String engineVersion, String idempotencyKey, String operationScope,
+			String requestHash, String jobType, String input, Instant requestedAt, Instant now) {
 
 		SimulationJob job = new SimulationJob();
-		job.publicJobId = publicJobId;
+		job.publicId = publicId;
 		job.businessId = businessId;
 		job.storeId = storeId;
-		job.scenarioVersionId = scenarioVersionId;
+		job.scenarioPublicId = scenarioPublicId;
+		job.scenarioVersionNo = scenarioVersionNo;
+		job.twinVersionId = twinVersionId;
+		job.engineVersion = engineVersion;
+		// scenarioVersionId(FK) 는 Scenario 도메인이 붙을 때 해석해 채운다 (Spec 제외 범위).
 		job.idempotencyKey = idempotencyKey;
-		job.jobType = "SIMULATION";
-		job.triggerType = "USER_REQUEST";
+		job.operationScope = operationScope;
+		job.requestHash = requestHash;
+		job.jobType = jobType;
+		job.input = input;
+		// 사용자 실행 요청. 재평가의 USER_OPENED / TWIN_UPDATED 는 그 경로가 붙을 때 넣는다 (계약 §INF-004 범위).
+		job.triggerType = "USER_REQUESTED";
 		job.status = JobStatus.QUEUED;
-		job.progressPercent = 0;
 		job.retryCount = 0;
 		job.maxRetries = 3;
 		job.requestedAt = requestedAt;
@@ -120,12 +244,36 @@ public class SimulationJob {
 		return job;
 	}
 
+	/**
+	 * 사용자 재시도 Job (FR-JOB-005).
+	 *
+	 * <p><b>원본의 실행 입력과 고정 Twin 버전·엔진 버전을 복사한다.</b> 최신 데이터로 다시 계산하고
+	 * 싶으면 재시도가 아니라 새 실행 요청이다. 엔진 버전도 같은 이유로 원본을 따른다 —
+	 * 재시도는 "같은 조건으로 다시" 이지 "새 조건으로" 가 아니다 (NFR-001 결정론).
+	 * 시스템 복구는 같은 Job 을 유지하므로 이 팩토리를 쓰지 않는다.
+	 */
+	public static SimulationJob retryOf(SimulationJob original, String publicId,
+			String idempotencyKey, String requestHash, Instant requestedAt, Instant now) {
+
+		SimulationJob job = queued(publicId, original.businessId, original.storeId,
+				original.scenarioPublicId, original.scenarioVersionNo, original.twinVersionId,
+				original.engineVersion, idempotencyKey, original.operationScope,
+				requestHash, original.jobType, original.input, requestedAt, now);
+		job.scenarioVersionId = original.scenarioVersionId;
+		job.retryOfJobId = original.publicId;
+		return job;
+	}
+
 	public Long getSimulationJobId() {
 		return simulationJobId;
 	}
 
-	public UUID getPublicJobId() {
-		return publicJobId;
+	public String getPublicId() {
+		return publicId;
+	}
+
+	public String getEngineVersion() {
+		return engineVersion;
 	}
 
 	public JobStatus getStatus() {
@@ -140,11 +288,111 @@ public class SimulationJob {
 		return storeId;
 	}
 
+	public Long getScenarioVersionId() {
+		return scenarioVersionId;
+	}
+
 	public String getIdempotencyKey() {
 		return idempotencyKey;
 	}
 
+	public String getOperationScope() {
+		return operationScope;
+	}
+
+	public String getRequestHash() {
+		return requestHash;
+	}
+
+	public String getJobType() {
+		return jobType;
+	}
+
+	public String getInput() {
+		return input;
+	}
+
+	public long getTwinVersionId() {
+		return twinVersionId;
+	}
+
+	public String getScenarioPublicId() {
+		return scenarioPublicId;
+	}
+
+	public long getScenarioVersionNo() {
+		return scenarioVersionNo;
+	}
+
+	public String getRetryOfJobId() {
+		return retryOfJobId;
+	}
+
+	public boolean isRetryable() {
+		return retryable;
+	}
+
+	public Instant getCancelRequestedAt() {
+		return cancelRequestedAt;
+	}
+
+	public Instant getCancelledAt() {
+		return cancelledAt;
+	}
+
+	public String getWorkerId() {
+		return workerId;
+	}
+
+	public int getAttemptNo() {
+		return attemptNo;
+	}
+
+	public Instant getLeaseExpiresAt() {
+		return leaseExpiresAt;
+	}
+
+	public String getCurrentStage() {
+		return currentStage;
+	}
+
+	public int getProcessedCount() {
+		return processedCount;
+	}
+
+	public String getUnit() {
+		return unit;
+	}
+
+	public String getTriggerType() {
+		return triggerType;
+	}
+
+	public Integer getTotalCount() {
+		return totalCount;
+	}
+
+	public String getErrorCode() {
+		return errorCode;
+	}
+
+	public String getErrorMessage() {
+		return errorMessage;
+	}
+
 	public Instant getRequestedAt() {
 		return requestedAt;
+	}
+
+	public Instant getStartedAt() {
+		return startedAt;
+	}
+
+	public Instant getCompletedAt() {
+		return completedAt;
+	}
+
+	public Instant getUpdatedAt() {
+		return updatedAt;
 	}
 }

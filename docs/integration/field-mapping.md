@@ -1,0 +1,353 @@
+# 원본 필드 → DB 컬럼 매핑
+
+> INF-001 · 기준일 2026-09-08
+> 대상 스키마 `financial` (`V1__init_financial.sql` ~ `V3__public_id.sql`)
+> 관련 요구사항 FR-DATA-002, FR-DATA-003, FR-DATA-006, FR-DATA-008, FR-DATA-009,
+> FR-DATA-011, FR-DATA-019, FR-DATA-020, FR-NORM-003, BR-045
+
+이 문서는 **컬럼 이름 수준의 계약**이다. BE-004·BE-005·BE-007~010 은 여기 적힌 컬럼에만
+값을 넣는다. 새 테이블·새 컬럼을 만들지 않는다.
+
+## 0. 전역 규칙
+
+| # | 규칙 | 근거 |
+| --- | --- | --- |
+| G1 | **원본에 없는 값은 만들지 않는다.** 컬럼이 NULL 허용이면 NULL, 화면 표기는 "미제공" | FR-DATA-006, BR-045 |
+| G2 | 모든 금액은 **원 단위 정수(BIGINT)**. 부동소수 타입을 거치지 않는다 | FR-NORM-003, DDL 주석 |
+| G3 | 모든 행은 `business_id` 를 갖는다. 조회는 항상 `business_id` 조건을 건다 | NFR |
+| G4 | 계좌번호 원문을 저장하지 않는다. `account_number_masked` 만 저장한다 | NFR-006, DDL 주석 |
+| G5 | 원본 응답 전문은 Object Storage(로컬 MinIO)에 두고 DB 에는 `payload_location` + `payload_hash` 만 남긴다 | INF-001 스코프 |
+| G6 | 시각은 전부 `TIMESTAMPTZ`, `Asia/Seoul` 기준 | DDL 헤더 주석 |
+| G7 | CASH(`financial_account`)와 DEBT(`loan_account`)를 상계하지 않는다. 적재 테이블부터 분리한다 | FR-DATA-020 |
+
+### 0.1 개념명 ↔ 실제 컬럼
+
+요구사항 9장의 개념명과 DDL 이 다른 지점은 **DDL 을 따른다**.
+
+| 요구사항 개념명 | 실제 컬럼 |
+| --- | --- |
+| `status` (현금흐름 상태) | `cash_flow_event.flow_status` — 값은 `OBSERVED`/`EXPECTED`/`PLANNED`/`SCENARIO` 로 동일 |
+| `confidence` | `cash_flow_event.classification_confidence` `DECIMAL(5,4)` |
+| `sourceId` | **컬럼 없음.** 내부 참조는 `cash_flow_event.source_record_id` (FK), 원문 식별자는 `source_record.external_record_id` |
+
+## 1. 공통 계층 — `source_record`
+
+모든 제공자의 원본 1건은 먼저 `source_record` 1행이 된다. 정규화 결과는 그 다음이다.
+`cash_flow_event` 를 `source_record` 없이 만들지 않는다 (사용자 직접 입력 제외).
+
+| 컬럼 | 채우는 값 | 비고 |
+| --- | --- | --- |
+| `data_source_id` | 연결(DataSource) FK | |
+| `business_id` | 격리 키 | G3 |
+| `external_record_id` | 제공자의 불변 원문 식별자. **아래 1.1 규칙** | `UNIQUE(data_source_id, external_record_id)` |
+| `source_fingerprint` | 원본 값들로 만든 결정적 해시. `external_record_id` 가 없을 때의 중복 방어선 | 아래 1.2 |
+| `record_type` | `BANK_TRANSACTION` / `POS_SALE` / `CARD_SETTLEMENT` / `DELIVERY_SETTLEMENT` / `LOAN` / `USER_INPUT` | DDL 주석 |
+| `occurred_at` | 원본의 거래·매출 발생 시각 | 없으면 NULL (G1) |
+| `received_at` | 우리가 수집한 시각 | NOT NULL |
+| `payload_location` | Object Storage 키 | G5 |
+| `payload_hash` | 원본 payload 의 SHA-256 | G5 |
+| `record_status` | 최초 `RECEIVED`, 정규화 성공 시 `NORMALIZED` | DDL 주석 |
+| `financial_account_id` | 계좌 거래일 때 | |
+| `import_file_id` | 파일 유래일 때 | |
+| `store_id` | 매장 귀속이면 채우고 사업자 공용이면 NULL | |
+
+### 1.1 `external_record_id` — providerTransactionId 를 쓸 수 있는가
+
+DB 의 중복 방어선은 `UNIQUE(data_source_id, external_record_id)` 다.
+그런데 하나의 DataSource 아래 **계좌가 여러 개** 붙을 수 있다
+(`UNIQUE(data_source_id, external_account_id)` 가 계좌를 여러 행 허용한다).
+
+따라서 SSAFY 의 `transactionUniqueNo` 를 그대로 넣어도 되는지는
+**채번 범위가 전역인지 계좌 단위인지**에 달려 있다.
+
+| 채번 범위 | `external_record_id` 구성 | 상태 |
+| --- | --- | --- |
+| 전역(모든 계좌 통틀어 유일) | `transactionUniqueNo` 그대로 | **SSAFY 는 전역으로 확인됨** (2026-09-09 호출) |
+| 계좌 단위 | `{accountToken}:{transactionUniqueNo}` — 계좌를 원문 대신 결정적 토큰으로 | **우리가 채택하는 구성** |
+
+`accountToken` 은 계좌번호 원문이 아니다 (G4). `financial_account.external_account_id` 에
+저장하는 것과 같은 결정적 토큰을 쓴다.
+
+> **전역으로 확인됐지만 계좌 토큰을 계속 붙인다.** 2026-09-09 PoC 에서 두 계좌에 교차로
+> 거래를 만든 결과 번호 구간이 맞물리면서도 교집합이 0건이었다
+> (`capability-matrix.md` §2.5 의 3.2). 그래도 구성을 `transactionUniqueNo` 단독으로
+> 바꾸지 않는다 — **전역 채번은 SSAFY 교육용 샌드박스의 특성이지 제공자 일반의 성질이
+> 아니다.** 계좌 단위로 채번하는 제공자가 붙는 순간 다른 계좌의 거래가 서로를 덮는다.
+> 전역인데 계좌를 붙이면 유일성이 더 강해질 뿐 손해가 없고, 반대는 데이터가 사라진다.
+> 손해가 비대칭이므로 확인 결과를 근거로 제약을 느슨하게 만들지 않는다.
+>
+> 같은 이유로 **`source_record` 의 유니크 제약은 `(data_source_id, external_record_id)`
+> 복합키를 유지한다.** `external_record_id` 단독 유니크로 바꾸지 않는다.
+
+### 1.2 `source_fingerprint`
+
+`external_record_id` 가 있으면 그것이 1차 키다. `source_fingerprint` 는 보조 방어선이며,
+파일 Import 처럼 제공자 식별자가 아예 없는 경우에는 **유일한** 방어선이다.
+
+```
+source_fingerprint = SHA-256(
+    provider | dataSourceId | recordType |
+    occurredAt(ISO-8601) | amount | direction | counterpartyRaw | externalRecordIdOrEmpty
+)
+```
+
+- 재실행해도 같은 값이 나와야 하므로 입력에 수집 시각·랜덤·순번을 넣지 않는다.
+- 파일 Import 는 여기에 `importFileId` 를 넣지 **않는다**. 넣으면 같은 내용을 다른 파일로
+  다시 올렸을 때 중복이 통과한다 (FR-DATA-011 "동일 파일·동일 원본 거래").
+  같은 파일 재업로드는 `UNIQUE(business_id, file_hash)` 가 따로 막는다.
+
+> DDL 실제 제약은 `import_file_file_uq UNIQUE (business_id, file_hash)` 다
+> (2026-09-09 재생성된 V1 기준. 이전 이름은 `uq_import_file_hash` 였다).
+> 같은 파일을 다른 DataSource 로 올려도 막힌다. **컬럼 주석과 제약이 어긋나던 문제는
+> 새 V1 에서 해소됐다** — 주석도 `UNIQUE(business_id, file_hash)` 로 같아졌다 (OI-012 종료).
+
+## 2. SSAFY 금융망 → 계좌 (CASH)
+
+`provider = SSAFY_FINANCE` · `source_type = BANK_ACCOUNT`
+원본: `inquireDemandDepositAccountList` (§2.4.4)
+
+`accountTypeCode = 1`(수시입출금) 만 `financial_account` 로 간다 (G7).
+
+| 원본 필드 | → 컬럼 | 변환 |
+| --- | --- | --- |
+| `accountNo` | `financial_account.external_account_id` | 원문 저장 금지. 결정적 토큰으로 치환 (G4) |
+| `accountNo` | `financial_account.account_number_masked` | 앞 4 + `*` + 뒤 4 (아래 6장) |
+| `bankCode` | `financial_account.bank_code` | 그대로 |
+| `bankName` | `financial_account.bank_name` | 그대로 |
+| `accountTypeCode` | `financial_account.account_type` | `1` → `CHECKING`. `2`/`3` 은 MVP 미수집 (OI-009) |
+| `accountBalance` | `financial_account.current_balance` | 응답이 문자열로 와도 정수 파싱 (G2) |
+| `lastTransactionDate` | `financial_account.last_synced_at` 아님 | **매핑하지 않는다.** `last_synced_at` 은 우리가 성공적으로 수집한 시각이지 제공자의 최종거래일이 아니다. 최종거래일은 `data_source.collection_end_at` 산정에만 쓴다 |
+| `accountCreatedDate` | 컬럼 없음 | `data_source.collection_start_at` 하한 계산에 쓴다 (아래 4장) |
+| `accountName` | `financial_account.account_alias` 아님 | **매핑하지 않는다.** `account_alias` 는 사용자가 붙이는 별칭이다 (DDL 주석). 제공자 상품명을 넣으면 사용자 입력과 구분이 사라진다 |
+| `currency` | 컬럼 없음 | KRW 가 아니면 수집 대상에서 제외하고 사유를 기록 |
+| `userName` | 컬럼 없음 | 예금주명. 저장하지 않는다 (수집 목적 밖) |
+| `dailyTransferLimit` / `oneTimeTransferLimit` / `accountExpiryDate` / `accountTypeName` | 컬럼 없음 | 저장하지 않는다 |
+
+## 3. SSAFY 금융망 → 거래 (CASH FLOW)
+
+원본: `inquireTransactionHistoryList` (§2.4.12) — `REC.list[]`
+
+### 3.1 → `source_record`
+
+| 원본 필드 | → 컬럼 |
+| --- | --- |
+| `transactionUniqueNo` | `external_record_id` (1.1 규칙 적용) |
+| `transactionDate` + `transactionTime` | `occurred_at` — `YYYYMMDD` + `HHMMSS` 를 `Asia/Seoul` 로 결합 |
+| — | `record_type = BANK_TRANSACTION` |
+| — | `financial_account_id` = 조회한 계좌 |
+
+### 3.2 → `cash_flow_event`
+
+| 원본 필드 | → 컬럼 | 변환 |
+| --- | --- | --- |
+| `transactionType` | `direction` | `1`(입금) → `IN`, `2`(출금) → `OUT`. **`transactionTypeName` 문자열로 판정하지 않는다** (`입금`/`출금`/`입금(이체)`/`출금(이체)` 4종이라 파싱이 깨지기 쉽다) |
+| `transactionBalance` | `amount` | 절대값 정수. 부호는 `direction` 이 가진다 |
+| `transactionSummary` | `description` | 255자 절단 |
+| `transactionSummary` | `counterparty_name` | 상대방을 추출할 수 있을 때만. 못 하면 NULL (G1) |
+| — | `counterparty_name_normalized` | 정규화 규칙은 BE-013 범위. 이번에는 NULL |
+| `transactionAccountNo` | `event_metadata.counterpartyAccountMasked` | 원문 저장 금지 (G4). 빈 문자열이면 키를 넣지 않는다 |
+| `transactionAfterBalance` | `event_metadata.balanceAfter` | 잔액 정합성 대사용 (PoC 5번). 정규 컬럼이 없다 |
+| `transactionMemo` | `event_metadata.memo` | 비어 있으면 키 없음 |
+| — | `event_type = BANK_TRANSACTION` | DDL 주석 허용값 |
+| — | `flow_status = OBSERVED` | 이미 발생한 거래다 |
+| — | `source_type = BANK` | DDL 주석 허용값 |
+| — | `occurred_at` | `source_record.occurred_at` 과 같은 값 |
+| — | `expected_at = NULL` | 예정이 아니다 |
+| — | `affects_cash_balance = true` | 계좌 실입출금이다 |
+| — | `is_excluded = false` | 사용자가 지정하기 전까지 |
+| — | `classification_source` | 이번 단계에서는 `RULE` 이 아니라 미분류 상태. 분류는 BE-013 |
+| — | `classification_confidence = NULL` | 분류하지 않았으므로 신뢰도도 없다 (G1) |
+| — | `user_confirmed = false`, `review_status` 기본값 | |
+
+**내부 이체 주의** — `transactionTypeName` 이 `입금(이체)`/`출금(이체)` 인 건은 사업자 본인의
+다른 계좌 간 이동일 수 있다. 이것을 `INTERNAL_TRANSFER` 로 판정하려면 양쪽 계좌를 모두
+연결해야 알 수 있다. 이번 스코프에서는 판정하지 않고 `BANK_TRANSACTION` 으로 둔다.
+FR-DATA-019(합산 시 중복 계상) 에 영향을 주므로 BE-018 착수 전에 정한다 (OI-013).
+
+## 4. 수집 기간 — `data_source` (FR-DATA-002)
+
+> **부분 수집도 표시 대상이다.** 제공자가 선언한 건수보다 적게 왔을 때
+> `TransactionSlice` 는 불완전(partial)으로 온다. 그 목록은 기본 접근자
+> `transactions()` 로는 꺼낼 수 없고 `transactionsAllowingPartial()` 을 명시적으로
+> 불러야 한다 — 그 경로가 곧 "부족 기간·신뢰 수준을 표시하겠다" 는 선언이다.
+> 기간 길이 참고값은 `CollectionWindow` 의 `coveredMonths()` / `shortfallMonths(36)` 이다. 이것만으로 중간 누락이나 무거래 기간의 수집 성공을 판정하지 않는다.
+> 저장할 때는 `sync_job` 을 PARTIAL 로 남기고 수집 완료 지점을 전진시키지 않는다
+> (open-issues OI-024). 부족 기간을 0으로 만들려고 없는 기간을 추정 생성하지 않는다 (BR-045).
+
+
+FR-DATA-002 는 "제공자가 지원하는 **실제 수집 기간·거래 건수·부족 기간과 분석 신뢰 수준**"을
+표시하라고 요구한다. 우리가 요청한 구간이 아니라 **실제로 받은 구간**을 저장해야 한다.
+
+| 컬럼 | 채우는 값 |
+| --- | --- |
+| `collection_start_at` | 실제 반환된 거래 중 가장 이른 `occurred_at`. 거래가 0건이면 `max(요청 startDate, accountCreatedDate)` |
+| `collection_end_at` | 실제 반환된 거래 중 가장 늦은 `occurred_at` |
+| `last_success_at` | 수집이 성공한 시각 |
+| `last_error_code` / `last_error_message` | 제공자 에러코드(`H1xxx`/`A1xxx`)와 메시지. **`apiKey`·`userKey`·계좌번호가 섞이지 않도록 정제 후 저장** |
+| `is_mock` | `ADAPTER_*=mock` 으로 수집했으면 `true`. 시연 데이터를 실데이터로 오인하지 않게 하는 값이다 |
+
+최대 36개월 요청 구간과 제공자가 확인한 조회 가능 범위·분할 요청 성공/실패 구간을 대조해 부족 기간을 표시한다. 처음·마지막 거래 날짜의 차이만으로 중간의 모든 기간이 확보됐다고 판단하지 않는다. 거래 0건인 정상 조회와 수집 실패를 구분한다. 확인하지 못한 구간을 임의로 0원 거래로 채우지 않는다(BR-045). [수집 기준](../api-spec/connection-flow-review.md#1-수집과-표시-범위)을 따른다.
+
+**소급 거래를 만들 수단이 제공자에 없다** (capability-matrix 2.4) — 즉 SSAFY 계정으로는
+"12개월치 실거래" 가 구조적으로 만들어지지 않는다. 시연용 12개월은 Mock/Seed 경로가
+담당하고(FR-DATA-021, FR-DATA-022), `is_mock = true` 로 구분한다.
+
+## 5. SSAFY 금융망 → 대출·마이너스통장 (DEBT)
+
+`source_type = LOAN` · 적재 테이블 `loan_account` (G7 — `financial_account` 와 섞지 않는다)
+
+### 5.1 대출 (§2.7.8, §2.7.9)
+
+| 원본 필드 | → 컬럼 | 변환 |
+| --- | --- | --- |
+| `accountNo` (대출) | `loan_account.external_loan_id` | 결정적 토큰. `UNIQUE(data_source_id, external_loan_id)` |
+| `accountName` | `loan_account.product_name` | |
+| `loanBalance` | `loan_account.outstanding_balance` | Long → BIGINT |
+| `remainingLoanBalance` | `loan_account.outstanding_balance` (§2.7.9 조회 시) | **Double 로 온다.** 아래 5.3 변환 규칙 |
+| `interestRate` | `loan_account.interest_rate` `DECIMAL(10,6)` | Double → BigDecimal. `new BigDecimal(String.valueOf(v))` 로 문자열 경유 (`BigDecimal.valueOf(double)` 의 이진 오차 회피) |
+| `maturityDate` | `loan_account.maturity_at` | `YYYYMMDD` → `Asia/Seoul` 자정 |
+| `withdrawalAccountNo` | `event_metadata` / 미저장 | 컬럼 없음. 원문 저장 금지 (G4) |
+| `loanDate` / `loanPeriod` | 컬럼 없음 | `remaining_months` 산출에만 사용 |
+| `status`(개설/상환중/연체) | 컬럼 없음 | `data_source.connection_status` 가 아니다. 연체 여부는 `event_metadata` 로도 안 되므로 미저장 (OI-014) |
+| `repaymentRecords[].paymentBalance` | `loan_account.repayment_amount` | 최근 회차 금액 |
+| `repaymentRecords[].repaymentAttemptDate` | `loan_account.repayment_day` | 일(day) 성분만 |
+| — | `loan_account.next_repayment_at` | 상환일 규칙(개설일 다음날부터 매일 08:30 자동상환, §2.7.9)으로 산출 |
+| — | `loan_account.rate_type` / `repayment_type` / `prepayment_fee_rate` | 제공자가 주지 않는다 → NULL (G1) |
+
+### 5.2 마이너스통장 (§2.17.6, §2.17.7)
+
+마이너스통장은 **DEBT** 다. 잔액이 있는 현금 계좌처럼 보이지만 한도 대출이다.
+
+| 원본 필드 | → 컬럼 |
+| --- | --- |
+| `loanAccountNo` | `loan_account.external_loan_id` (토큰화) |
+| `productName` | `loan_account.product_name` |
+| `usedAmount` | `loan_account.outstanding_balance` — **`creditLimit` 이 아니라 사용액이 부채다** |
+| `interestRate` | `loan_account.interest_rate` |
+| `maturityDate` | `loan_account.maturity_at` |
+| `interestPaymentDay` | `loan_account.repayment_day` |
+| `nextInterestDate` | `loan_account.next_repayment_at` |
+| `repaymentType` | `loan_account.repayment_type` |
+| `creditLimit` / `availableAmount` / `accruedInterest` / `overdueDays` / `linkedAccountNo` | 컬럼 없음 → 미저장 (OI-014) |
+
+§2.17 응답은 금액이 전부 **String** 이다. `usedAmount` 등은 문자열 → 정수 파싱한다.
+
+### 5.3 `remainingLoanBalance`(Double) → BIGINT 변환 규칙
+
+```
+long toWon(double v) {
+    BigDecimal d = new BigDecimal(String.valueOf(v));      // 이진 오차 방지
+    if (d.stripTrailingZeros().scale() > 0) {              // 소수부가 실제로 존재
+        log.warn("소수부가 있는 금액 수신: scale={}", d.scale());   // 값 자체는 로그에 남기지 않는다
+    }
+    return d.setScale(0, RoundingMode.HALF_UP).longValueExact();
+}
+```
+
+- **`HALF_UP` 반올림**이다. 버림·올림이 아니다 — §2.7.9 의 이자 산출식이 "반올림하여 이자 계산"
+  이라고 명시하므로 제공자와 같은 규칙을 쓴다.
+- 소수부가 실제로 있으면 경고를 남긴다. 조용히 잃지 않는다.
+- `longValueExact()` 로 오버플로를 예외로 만든다.
+- **이 변환은 이 한 지점에서만 한다.** Double 이 도메인 안쪽으로 흘러들어가지 않게
+  Adapter 경계에서 즉시 `long` 으로 바꾼다 (G2).
+
+## 6. 마스킹 규칙
+
+| 대상 | 규칙 | 적용 지점 |
+| --- | --- | --- |
+| 계좌번호 | 앞 4자리 + `*`×(길이−8) + 뒤 4자리. 8자 이하면 전부 `*` | 저장(`account_number_masked`) · 로그 · 덤프 |
+| `apiKey` / `userKey` | **전부 `*`.** 앞뒤 일부도 남기지 않는다 | 로그 · 덤프 · 에러 메시지 |
+| 사업자등록번호 | `123-**-67890` | 저장 · 표시 |
+| 연락처 | `010-****-5678` | 저장 · 표시 |
+| CI / Token | 저장하지 않는다 | — |
+
+계좌번호는 뒤 4자리를 남긴다 — 사용자가 어느 계좌인지 화면에서 구분해야 하기 때문이다
+(FR-DATA-001 "마스킹 계좌번호"를 표시하라고 요구한다). 반대로 키는 식별 필요가 없으므로
+남기지 않는다. 이 차이를 `MaskingRules` 한 곳에 두고 grep 검증 테스트로 고정한다.
+
+## 7. POS → `pos_daily_sales`
+
+표준 파일 스키마와 열 매핑은 [capability-matrix.md §3.2](./capability-matrix.md) 에 있다.
+Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로 확인하기 전까지
+구현하지 않는다 (OI-001).
+
+| Toss Place 필드 | → 컬럼 | 비고 |
+| --- | --- | --- |
+| `Order.id` | `source_record.external_record_id` | 주문 단위 원본 |
+| `Payment.approvedAt` (일자 부분) | `pos_daily_sales.sales_date` | 일자 집계 후 적재 |
+| `Payment.paymentMethod` | `pos_daily_sales.payment_method` | `CARD_NFC`/`CASH` → 우리 코드로 사상. 대응표는 실호출 확인 후 (OI-011) |
+| `Payment.amount` 합 (state=APPROVED) | `gross_sales_amount` | |
+| `Payment.amount` 합 (state=CANCELLED) | `cancel_amount` | 취소·환불 구분 가능 여부 미확인 (OI-011) |
+| — | `refund_amount` | 구분 불가하면 `0` 으로 두고 `cancel_amount` 에 합산하되 그 사실을 표시 (G1) |
+| 주문 건수 | `order_count` | |
+| `merchantId` | `data_source.external_merchant_id` | `data_source_pos_identity_uq UNIQUE (store_id, provider, is_mock, external_merchant_id) WHERE source_type = 'POS'` — 부분 유니크 인덱스다. **`is_mock` 이 키에 있어 같은 가맹점의 mock 과 real 이 공존할 수 있다** |
+
+`pos_daily_sales.net_sales_amount = gross - cancel - refund` 로 계산한다.
+`day_of_week` 는 `sales_date` 의 결정적 파생값이라 생성 허용 (G1 예외).
+
+**POS 매출은 현금 유입이 아니다** (BR-001, `settlement/README.md`). `pos_daily_sales` 를
+`cash_flow_event` 로 바로 옮기지 않는다. 현금이 되는 것은 정산 입금이다.
+
+## 8. 정산 파일 → `settlement_expectation`
+
+`import_file.file_type = CARD_SETTLEMENT` / `DELIVERY_SETTLEMENT`
+
+실제 엑셀 헤더는 미확인이므로 (OI-002, OI-003) 여기서 확정하는 것은 **목적지 컬럼과
+계산 규칙**이다. 헤더 문자열 → 아래 개념 항목의 대응만 Mapping Profile 로 나중에 채운다.
+
+| 개념 항목 | → 컬럼 | 규칙 |
+| --- | --- | --- |
+| 총매출 / 주문금액 / 매출금액 | `gross_amount` | 양수 BIGINT |
+| 수수료 · 공제액 (여러 열이면 **합계**) | `deduction_amount` | 양수 BIGINT. 성분 내역은 `cash_flow_event.event_metadata` 에 원본 열 이름 그대로 보존 |
+| 실정산액 / 입금액 / 최종지급액 | `expected_net_amount` | 양수 BIGINT |
+| 정산 예정일 / 입금일 | `expected_settlement_at` | `NOT NULL`. 파일에 없으면 **추정하지 않고 Import 실패** (BR-045) |
+| 매출일 | `sales_date` | 건별 파일일 때 |
+| 정산 기간 | `sales_period_start` / `sales_period_end` | 기간 집계 파일일 때 |
+| — | `payment_channel` | 카드 → `CARD`, 배달 → `DELIVERY` (DDL 주석 허용값) |
+| — | `settlement_status` | 최초 `PENDING`. 실입금과 매칭되면 `MATCHED` (BE-012 범위) |
+
+검증 규칙
+
+1. `gross_amount - deduction_amount == expected_net_amount` 를 확인한다.
+   어긋나면 **파일 값을 보존한 채** FR-DATA-010 오류 행으로 되돌린다. 어느 쪽도 보정하지 않는다.
+2. 셋 중 하나라도 없으면 오류 행이다. 두 값으로 나머지 하나를 계산해 채우지 않는다 (G1).
+3. 금액 문자열의 천 단위 구분자·통화 기호·괄호 음수 표기는 파싱 단계에서 제거하되,
+   소수점이 있으면 **오류**다 (G2 — 원 단위 정수).
+
+### 8.1 `cash_flow_event` 와의 관계
+
+`settlement_expectation.cash_flow_event_id` 는 **NOT NULL** 이다. 즉 정산 예정 1건마다
+`cash_flow_event` 1행을 **먼저** 만들어야 한다. 순서를 뒤집으면 적재가 불가능하다.
+
+| 컬럼 | 값 |
+| --- | --- |
+| `event_type` | `SETTLEMENT` |
+| `direction` | `IN` |
+| `amount` | `expected_net_amount` 와 같은 값 (실제로 들어올 현금) |
+| `flow_status` | `EXPECTED` — 아직 입금되지 않았다 (BR-002) |
+| `occurred_at` | `NULL` |
+| `expected_at` | `expected_settlement_at` 과 같은 값 |
+| `source_type` | `SETTLEMENT_FILE` |
+| `affects_cash_balance` | `true` |
+| `event_metadata` | 공제 성분 내역 + 원본 열 이름 |
+
+## 9. 미매핑 원본 필드 (의도적으로 버리는 것)
+
+"컬럼이 없어서 못 넣었다"와 "안 넣기로 했다"를 구분해 남긴다. 나중에 컬럼을 늘릴지
+판단하는 근거가 된다.
+
+| 제공자 | 필드 | 버리는 이유 |
+| --- | --- | --- |
+| SSAFY | `userName` (예금주명) | 수집 목적 밖. 개인정보를 늘리지 않는다 |
+| SSAFY | `dailyTransferLimit`, `oneTimeTransferLimit` | 이체를 하지 않으므로 무의미 (FR-DATA-017) |
+| SSAFY | `accountExpiryDate`, `accountTypeName` | 분석에 쓰지 않는다 |
+| SSAFY | `withdrawalAccountNo` (대출 출금계좌) | 계좌번호 원문 (G4). 토큰화해 넣을 컬럼도 없다 |
+| SSAFY | 대출 `status`(개설/상환중/연체) | 대응 컬럼 없음 → OI-014 |
+| SSAFY | 마이너스통장 `creditLimit`/`availableAmount`/`accruedInterest`/`overdueDays` | 대응 컬럼 없음 → OI-014 |
+| Toss Place | `taxAmount`/`supplyAmount`/`taxExemptAmount`/`tipAmount` | `pos_daily_sales` 에 세부 컬럼 없음. 필요해지면 `event_metadata` |
+
+## 10. 다음 단계
+
+- [ ] PoC 2번 결과로 1.1 표의 `external_record_id` 구성을 확정한다
+- [ ] Toss Place 실호출 자격 확보 후 7장을 `ASSUMED` → `CONFIRMED` 로 올린다
+- [ ] 정산 엑셀 샘플 확보 후 8장에 Mapping Profile(헤더 문자열 대응표)을 추가한다
