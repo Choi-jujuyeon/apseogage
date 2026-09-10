@@ -135,6 +135,136 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		return new Fetched(snapshot, twinVersionId, baseDate);
 	}
 
+	/**
+	 * FIN-I01 응답을 {@link com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput}으로 정규화한다
+	 * (BE-021, Spec 2026-09-10-daily-cashflow-engine §6).
+	 *
+	 * <p>기존 {@link #toFetched}(두 축 결합 경로, {@code run()})와 <b>다른 규칙</b>을 쓴다:
+	 * <ul>
+	 *   <li>{@code reconciliationStatus == MATCHED} 인 정산은 <b>버린다</b> — 실제 입금과 이미
+	 *       대사돼 계좌 거래로 잔액에 반영돼 있다. 다시 더하면 이중 계산이다 (BR-002, BR-003)
+	 *   <li>반복 흐름은 {@code effectiveFrom}~{@code effectiveTo} 안에서만 펼친다
+	 *   <li>{@code flowId} 를 {@code eventId} 의 근간으로 쓴다 — 아래 "eventId 규칙" 참조
+	 *   <li>펼치는 상한을 {@code baseDate + 29일} 로 줄인다 (기존은 13개월치를 만들어 버렸다)
+	 *   <li>{@code confidenceLevel}·{@code limitations}·{@code invalidDayPolicy} 가 없거나
+	 *       모르는 값이면 추정하지 않고 거부한다
+	 * </ul>
+	 *
+	 * <p><b>eventId 규칙(Spec §6 개정).</b> Spec 초안은 "{@code flowId} 를 그대로 옮긴다,
+	 * 어댑터가 새로 만들지 않는다"였다. 그런데 반복 흐름 하나가 30일 창 안에 <b>두 번</b> 나올 수
+	 * 있다 — 예를 들어 {@code dayOfMonth=31}인 흐름이 1월 31일과(clamp 없이) 그 다음 펼침에서
+	 * 2월 28일(clamp)로 나오면 같은 {@code flowId}가 서로 다른 날짜에 두 번 나타난다. {@code flowId}를
+	 * 그대로 쓰면 {@link com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput}의 eventId
+	 * 중복 검사에 걸려 Job이 통째로 거부된다.
+	 *
+	 * <p>그래서 <b>발생 건마다 유일해야 하는 반복 흐름</b>({@code recurringFlows})은
+	 * {@code flowId + ":" + date}로 만든다. {@code date}는 이미 결정론적으로 계산된 값이라
+	 * "어댑터가 만든 데이터"가 아니라 "발생 시점을 이름에 반영"한 것이다. 한 번만 나오는
+	 * {@code expectedFlows}는 {@code flowId}를 그대로 쓴다 — 계약이 그 값을 이미 발생 건 단위로
+	 * 발급한다(FIN-I01 §2 {@code expectedFlows[].flowId}: "Twin 버전 안에서 안정적인 흐름 ID").
+	 *
+	 * @param minimumReserve 접수 시 고정한 최소 유지 잔액. 출처는 OQ 미결정 — 호출자가 넘긴다
+	 * @param baseDate 계산 기준일. 출처는 OQ 미결정 — 호출자가 넘긴다
+	 * @throws IllegalArgumentException 응답이 계약을 어김 — 재시도해도 같은 결과다
+	 */
+	public static com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput toDailyLedgerInput(
+			Map<String, Object> body, long storeId, long twinVersion, Money minimumReserve, LocalDate baseDate) {
+		try {
+			return toDailyLedgerInputOrThrow(body, storeId, twinVersion, minimumReserve, baseDate);
+		} catch (TwinUnavailableException | java.time.format.DateTimeParseException | ClassCastException malformed) {
+			// str()/lng() 는 원래 toFetched() 의 "네트워크·타임아웃은 재시도 가능" 문맥에서
+			// TwinUnavailableException 을 던진다. DateTimeParseException(날짜 형식 오류)·
+			// ClassCastException(타입이 다른 필드, 예: limitations 가 문자열)도 같은 성격이다.
+			// 이 메서드는 이미 응답 본문을 받은 뒤라 재시도로 나아지지 않는다 — 필드가 없거나
+			// 형식이 틀리면 그건 계약 위반이지 일시 장애가 아니다.
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+		}
+	}
+
+	private static com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput toDailyLedgerInputOrThrow(
+			Map<String, Object> body, long storeId, long twinVersion, Money minimumReserve, LocalDate baseDate) {
+
+		// 알려진 한계: asOf 는 시각(OffsetDateTime)인데 여기서 날짜로 자른다. recurringFlows 는
+		// dayOfMonth 만 주고 시각을 안 준다 — asOf 당일에 발생하는 반복 흐름이 asOf 이전인지
+		// 이후인지 이 계약만으로는 구분할 수 없다(예: asOf=09-01T09:00, 월세 dayOfMonth=1 이
+		// 이미 그날 아침 빠져나갔는지 그날 이후 나갈 예정인지). 잘못 세면 이중 계산이나 누락이
+		// 생길 수 있다. FIN-I01 이 recurringFlows 에 시각을 추가하거나 "이미 반영됨" 플래그를
+		// 주기 전까지는 날짜 단위로만 자르고, 그 경계값(같은 날)은 "아직 반영 안 됨"으로 본다 —
+		// 원장에 포함해 최소한 누락은 만들지 않는다(이중 계산 쪽으로 치우친 보수적 선택이다).
+		LocalDate balanceAsOf = OffsetDateTime.parse(str(body, "asOf")).atZoneSameInstant(KST).toLocalDate();
+		String confidenceLevel = (String) body.get("confidenceLevel");
+		if (!"HIGH".equals(confidenceLevel) && !"MEDIUM".equals(confidenceLevel) && !"LOW".equals(confidenceLevel)) {
+			// FR-TWIN-008 — 모르는 신뢰 수준을 LOW 로 추정하지 않는다. 거부한다.
+			throw new IllegalArgumentException("FIN-I01 confidenceLevel 이 없거나 알 수 없다: " + confidenceLevel);
+		}
+		@SuppressWarnings("unchecked")
+		List<String> limitations = (List<String>) body.get("limitations");
+		if (limitations == null) {
+			throw new IllegalArgumentException("FIN-I01 응답에 limitations 가 없다");
+		}
+		// currentCashBalance 는 필수다 — lng() 가 없으면 TwinUnavailableException 을 던지고
+		// 바깥 toDailyLedgerInput() 이 IllegalArgumentException 으로 다시 던진다.
+		Money openingBalance = Money.of(lng(body.get("currentCashBalance")));
+
+		LocalDate horizonEnd = baseDate.plusDays(29);
+		List<CashflowEntry> entries = new ArrayList<>();
+
+		for (Map<String, Object> flow : list(body.get("recurringFlows"))) {
+			String policy = (String) flow.get("invalidDayPolicy");
+			if (!"LAST_CALENDAR_DAY".equals(policy)) {
+				// null 도 거부한다 — MVP 는 이 값만 정의됐다. 모르는 규칙을 추측하지 않는다.
+				throw new IllegalArgumentException("지원하지 않는 invalidDayPolicy: " + policy);
+			}
+			Object effectiveFromRaw = flow.get("effectiveFrom");
+			if (effectiveFromRaw == null) {
+				throw new IllegalArgumentException("recurringFlow 에 effectiveFrom 이 없다: " + flow.get("flowId"));
+			}
+			LocalDate effectiveFrom = LocalDate.parse((String) effectiveFromRaw);
+			Object effectiveToRaw = flow.get("effectiveTo");
+			LocalDate effectiveTo = effectiveToRaw == null ? null : LocalDate.parse((String) effectiveToRaw);
+
+			Money amount = signed(flow);
+			int dayOfMonth = (int) lng(flow.get("dayOfMonth"));
+			String flowId = (String) flow.get("flowId");
+			YearMonth ym = YearMonth.from(baseDate.isAfter(effectiveFrom) ? baseDate : effectiveFrom);
+			while (!ym.atDay(1).isAfter(horizonEnd)) {
+				LocalDate date = ym.atDay(Math.min(dayOfMonth, ym.lengthOfMonth()));
+				boolean inHorizon = !date.isBefore(baseDate) && !date.isAfter(horizonEnd);
+				boolean inEffect = !date.isBefore(effectiveFrom) && (effectiveTo == null || !date.isAfter(effectiveTo));
+				if (inHorizon && inEffect) {
+					// eventId 규칙은 클래스 상단 javadoc "eventId 규칙" 참조 — 발생일을 붙여
+					// 같은 flowId 가 30일 창 안에 두 번 나와도 유일성이 유지되게 한다.
+					entries.add(new CashflowEntry(date, amount, CashflowEntry.Origin.PLANNED,
+							flowId == null ? null : flowId + ":" + date, (String) flow.get("category"), null));
+				}
+				ym = ym.plusMonths(1);
+			}
+		}
+		for (Map<String, Object> flow : list(body.get("expectedFlows"))) {
+			if ("MATCHED".equals(flow.get("reconciliationStatus"))) {
+				// 실제 입금과 이미 대사됐다 — 계좌 거래로 잔액에 이미 반영돼 있다 (BR-002, BR-003).
+				continue;
+			}
+			LocalDate date = OffsetDateTime.parse(str(flow, "expectedAt")).atZoneSameInstant(KST).toLocalDate();
+			if (date.isAfter(horizonEnd)) {
+				continue;
+			}
+			entries.add(new CashflowEntry(date, signed(flow), CashflowEntry.Origin.EXPECTED,
+					(String) flow.get("flowId"), (String) flow.get("sourceType"), null));
+		}
+
+		return new com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput(
+				storeId,
+				twinVersion,
+				baseDate,
+				balanceAsOf,
+				openingBalance,
+				minimumReserve,
+				confidenceLevel,
+				limitations,
+				entries);
+	}
+
 	/** {@code direction} 이 OUT 이면 음수다 — Engine 은 부호로 유입·유출을 가른다. */
 	private static Money signed(Map<String, Object> flow) {
 		long amount = lng(flow.get("amount"));

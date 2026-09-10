@@ -17,7 +17,7 @@
 | [BE-006](../요구사항%20정의서.md#work-be-006) | 부채 계정·대출 잔액·상환 정보 분리 구현 | 김민서 | High | FR-SIM-020 |
 | [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-SIM-020 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-010 |
-| [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
+| [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-009, FR-SIM-015, FR-SIM-018 |
 | [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-019, FR-SIM-020 |
 | [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-020, FR-SIM-021 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
@@ -47,7 +47,7 @@
 | FR-SIM-006 | 최소 유지 잔액 위반 최초 시점을 Cash Gap과 별도로 계산해야 한다. | 일 종료 잔액이 접수 시 고정한 `minimumReserveAmount` 미만인 가장 이른 날을 반환한다. 기준과 같은 잔액은 위반이 아니며, 양수 잔액 위반을 Cash Gap으로 표시하지 않는다. | Highest |
 | FR-SIM-007 | 최저 예상 잔액과 시점·평가 구간·계산 해상도를 제공해야 한다. | 일별 원장 최소값이 여러 날 같으면 가장 이른 날을 선택하고 최저 월말잔액과 구분한다. 월말 배열만으로 월중 최저값·최초 부족일을 만들어내지 않는다. | Highest |
 | FR-SIM-008 | 최대 부족액을 계산해야 한다. | 최저 잔액이 음수면 절댓값, 아니면 0원을 반환한다. | Highest |
-| FR-SIM-009 | 월별 보유 목표 대비 안전마진을 계산해야 한다. | 월별 목표가 다르면 min(월말 잔액 - 해당 월 목표)로 계산한다. 최저 잔액에서 평균 목표를 빼지 않고 일별 현금 부족 지표와 구분한다. | Highest |
+| FR-SIM-009 | 월별 보유 목표 대비 안전마진을 계산해야 한다. | 월별 목표가 다르면 min(월말 잔액 - 해당 월 목표)로 계산한다. 최저 잔액에서 평균 목표를 빼지 않고 일별 현금 부족 지표와 구분한다. 월별 목표가 없는 기본 예상에서는 `minimumGoalMargin`을 `null`로 반환하고 목표를 0원으로 가정하지 않는다. | Highest |
 | FR-SIM-010 | Cash Gap 이후 0원 이상 회복 시점과 최소 유지 잔액 위반 이후 기준 이상 회복 시점을 각각 계산해야 한다. | `cashGapRecoveryAt`과 `reserveRecoveryAt`을 분리하고 30일 평가 구간 안에서 미회복이면 각각 ‘기간 내 회복 없음’으로 표시한다. | Highest |
 | FR-SIM-011 | 기본 예상과 사용자 계획 1개의 잔액·매출·변동비·공헌이익·운영비·현금흐름·일정 차이를 계산해야 한다. | 공헌이익은 매출-변동비로 산출하고 순이익·현금잔액과 구분한다. 같은 변동비를 두 번 차감하지 않으며 정산·지급 시점 차이를 반영한다. | Highest |
 | FR-SIM-012 | 카드·요인별 결과 기여도를 계산하고 직접 효과와 나비효과의 비교 기준을 표시해야 한다. | WHY에 상위 영향 요인과 계산값을 표시한다. 전체 계획의 기본 예상 대비 변화와 나비효과의 직접 효과만 대비 변화를 구분하고 상호작용을 각 카드에 중복 귀속하지 않는다. | Highest |

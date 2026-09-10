@@ -265,6 +265,93 @@ class GoldenBaselineTest {
 	}
 
 	// ────────────────────────────────────────────────────────────
+	// runDaily 골든 대조 (BE-021, Spec 2026-09-10-daily-cashflow-engine §테스트 기준)
+
+	@Test
+	@DisplayName("runDaily 30칸 전체가 골든 정답과 원 단위로 같다 (Baseline)")
+	void runDailyMatchesGoldenBaselineRowByRow() {
+		DailyLedger ledger = runDaily(List.of());
+		JsonNode expectedDays = baseline.path("daily").path("timeline");
+
+		assertThat(ledger.days()).hasSize(expectedDays.size());
+		for (int i = 0; i < expectedDays.size(); i++) {
+			DailyLedger.Day actual = ledger.days().get(i);
+			JsonNode want = expectedDays.get(i);
+			String at = "runDaily baseline " + want.path("date").asText();
+
+			assertThat(actual.date()).as("%s 날짜", at).isEqualTo(LocalDate.parse(want.path("date").asText()));
+			assertThat(actual.startingBalance().won()).as("%s 시작 잔액", at)
+					.isEqualTo(want.path("openingBalance").asLong());
+			assertThat(actual.cashIn().won()).as("%s 유입", at).isEqualTo(want.path("inflow").asLong());
+			assertThat(actual.cashOut().won()).as("%s 유출", at).isEqualTo(want.path("outflow").asLong());
+			assertThat(actual.endingBalance().won()).as("%s 종료 잔액", at)
+					.isEqualTo(want.path("closingBalance").asLong());
+		}
+
+		assertDailyRiskMatches(ledger.risk(), baseline.path("daily"),
+				Money.of(twin.path("minimumReserve").asLong()), "runDaily baseline");
+	}
+
+	@Test
+	@DisplayName("runDaily CASE-09 — 월중 Cash Gap 2026-09-12 → 2026-09-16, 최저 -1,371,300원 (hand-check.md §7)")
+	void runDailyCase09CashGapMatchesGolden() {
+		DailyLedger ledger = runDaily(entriesOf(scenarioEntries("CASE-09-MIDMONTH-CASHGAP")));
+		JsonNode expected = caseOf(read("golden/scenario-results.json").path("cases"),
+				"CASE-09-MIDMONTH-CASHGAP").path("daily");
+
+		assertThat(ledger.risk().cashGapRecoveryAt())
+				.isEqualTo(dateOrNull(expected.path("cashGap").path("recoveredOn")));
+		assertThat(ledger.risk().minimumBalance().won())
+				.isEqualTo(expected.path("lowestPoint").path("closingBalance").asLong());
+		assertThat(ledger.risk().minimumBalanceAt())
+				.isEqualTo(LocalDate.parse(expected.path("lowestPoint").path("date").asText()));
+
+		// firstCashGapAt·firstReserveBreachAt 은 golden 의 cashGap/reserveBreach 필드를 그대로
+		// 재사용하지 않고 hand-check.md §7 의 유도를 리터럴로 박는다.
+		//
+		// golden(scenario-results.json)의 reserveBreach.firstOccurredOn = 2026-09-16 은
+		// "음수 구간은 위반이 아니라 Gap"(개정 전 BR-006, CashflowTimeline.Point.isReserveBreach)
+		// 규칙으로 생성됐다. 이 Spec 이 구현하는 개정 BR-006/FR-SIM-006(2026-09-10 요구사항
+		// 개정, docs/요구사항 정의서.md)은 "미만이면 위반"이라 음수인 09-12~09-15 도 위반에
+		// 포함되고, firstReserveBreachAt 은 firstCashGapAt 과 같은 09-12 여야 한다.
+		//
+		// 골든을 지금 고치지 않는 이유: 생성기(infra/seed/tools/generate_seed.py)가 개정 전
+		// 규칙으로 만들어졌고, 그 파일은 INF-003(MR !56)이 이미 Develop 에 병합했다. BE-023 이
+		// 두 축을 통합할 때 golden 재생성과 함께 정리한다 — 그 전까지는 이 리터럴이 근거다.
+		assertThat(ledger.risk().firstCashGapAt()).as("hand-check.md §7 CASE-09")
+				.isEqualTo(LocalDate.of(2026, 9, 12));
+		assertThat(ledger.risk().firstReserveBreachAt())
+				.as("개정 BR-006 — 음수 구간도 위반에 포함해 Gap 과 같은 날")
+				.isEqualTo(LocalDate.of(2026, 9, 12));
+
+		// reserveRecoveryAt 은 golden 의 reserveBreach.recoveredOn(2026-09-29) 과 신구 규칙에서
+		// 값이 같다 — firstReserveBreachAt 이 09-12 로 당겨져도, 09-12~09-15 는 모두 여전히
+		// minimumReserve 미만(Gap 구간)이라 "처음 기준 이상으로 회복하는 날"은 그대로 09-29 다.
+		assertThat(ledger.risk().reserveRecoveryAt())
+				.isEqualTo(dateOrNull(expected.path("reserveBreach").path("recoveredOn")));
+	}
+
+	@Test
+	@DisplayName("runDaily CASE-10 — 위반 2026-09-04 → 2026-09-09, Cash Gap 없음, 최저 128,700원 (hand-check.md §7)")
+	void runDailyCase10ReserveBreachMatchesGolden() {
+		DailyLedger ledger = runDaily(entriesOf(scenarioEntries("CASE-10-RESERVE-BREACH")));
+		JsonNode expected = caseOf(read("golden/scenario-results.json").path("cases"),
+				"CASE-10-RESERVE-BREACH").path("daily");
+
+		// CASE-10 은 음수 구간이 없어(최저 128,700원 양수) 개정 전/후 BR-006 판정이 같다.
+		assertDailyRiskMatches(ledger.risk(), expected, Money.of(twin.path("minimumReserve").asLong()),
+				"runDaily CASE-10");
+		assertThat(ledger.risk().firstCashGapAt()).isNull();
+	}
+
+	@Test
+	@DisplayName("runDaily 도 같은 입력을 두 번 계산하면 원 단위까지 같다 (NFR-001)")
+	void runDailyRepeatedRunsAreIdentical() {
+		List<CashflowEntry> entries = entriesOf(scenarioEntries("CASE-09-MIDMONTH-CASHGAP"));
+		assertThat(runDaily(entries).risk()).isEqualTo(runDaily(entries).risk());
+	}
+
+	// ────────────────────────────────────────────────────────────
 
 	private PlanningPeriod dailyAxis() {
 		return new PlanningPeriod(baseDate(), PlanningPeriod.DEFAULT_DAILY_DAYS, 0);
@@ -291,6 +378,66 @@ class GoldenBaselineTest {
 				entriesOf(twin.path("entries")));
 
 		return engine.run(snapshot, period, scenarioEntries);
+	}
+
+	private DailyLedger runDaily(List<CashflowEntry> scenarioEntries) {
+		List<CashflowEntry> entries = new ArrayList<>(entriesOf(twin.path("entries")));
+		entries.addAll(scenarioEntries);
+
+		DailyLedgerInput input = new DailyLedgerInput(
+				twin.path("storeId").asLong(),
+				twin.path("twinVersion").asLong(),
+				baseDate(),
+				LocalDate.parse(twin.path("asOfDate").asText()),
+				Money.of(twin.path("openingBalance").asLong()),
+				Money.of(twin.path("minimumReserve").asLong()),
+				"HIGH",
+				List.of(),
+				entries);
+
+		return engine.runDaily(input);
+	}
+
+	private static void assertDailyRiskMatches(
+			DailyRisk risk, JsonNode expectedDaily, Money expectedMinimumReserve, String label) {
+		assertThat(risk.minimumReserveAmount()).as("%s minimumReserveAmount", label)
+				.isEqualTo(expectedMinimumReserve);
+
+		JsonNode lowest = expectedDaily.path("lowestPoint");
+		assertThat(risk.minimumBalance().won()).as("%s 최저 잔액", label)
+				.isEqualTo(lowest.path("closingBalance").asLong());
+		assertThat(risk.minimumBalanceAt()).as("%s 최저 잔액 시점", label)
+				.isEqualTo(LocalDate.parse(lowest.path("date").asText()));
+
+		JsonNode margin = expectedDaily.path("safetyMargin");
+		assertThat(risk.minimumReserveMargin().won()).as("%s 최소 유지 마진", label)
+				.isEqualTo(margin.path("amount").asLong());
+
+		JsonNode gap = expectedDaily.path("cashGap");
+		if (gap.isNull() || gap.isMissingNode()) {
+			assertThat(risk.firstCashGapAt()).as("%s Cash Gap 없음", label).isNull();
+			assertThat(risk.cashGapRecoveryAt()).as("%s Cash Gap 없으니 회복 시점도 없음", label).isNull();
+			assertThat(risk.maximumShortfall()).as("%s Cash Gap 없으면 최대 부족액 0원", label)
+					.isEqualTo(Money.ZERO);
+		} else {
+			assertThat(risk.firstCashGapAt()).as("%s Cash Gap 시작", label)
+					.isEqualTo(LocalDate.parse(gap.path("firstOccurredOn").asText()));
+			assertThat(risk.maximumShortfall().won()).as("%s 최대 부족액", label)
+					.isEqualTo(gap.path("maximumShortfall").asLong());
+			assertThat(risk.cashGapRecoveryAt()).as("%s Cash Gap 회복 시점", label)
+					.isEqualTo(dateOrNull(gap.path("recoveredOn")));
+		}
+
+		JsonNode breach = expectedDaily.path("reserveBreach");
+		if (breach.isNull() || breach.isMissingNode()) {
+			assertThat(risk.firstReserveBreachAt()).as("%s 위반 없음", label).isNull();
+			assertThat(risk.reserveRecoveryAt()).as("%s 위반 없으니 회복 시점도 없음", label).isNull();
+		} else {
+			assertThat(risk.firstReserveBreachAt()).as("%s 위반 시작", label)
+					.isEqualTo(LocalDate.parse(breach.path("firstOccurredOn").asText()));
+			assertThat(risk.reserveRecoveryAt()).as("%s 위반 회복 시점", label)
+					.isEqualTo(dateOrNull(breach.path("recoveredOn")));
+		}
 	}
 
 	private JsonNode scenarioEntries(String caseId) {
