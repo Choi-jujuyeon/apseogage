@@ -19,22 +19,26 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(name = "SignupRequest", description = "이메일 회원가입 요청 (AUTH-02)")
 public record SignupRequest(
 
-		@Schema(description = "로그인 이메일. RFC 5322 형식",
+		@Schema(description = "로그인 이메일. RFC 5322 형식", format = "email",
 				example = "owner@example.com",
 				requiredMode = Schema.RequiredMode.REQUIRED)
 		String email,
 
 		@Schema(description = "비밀번호. 8~64자, 영문·숫자·특수문자 중 2종 이상",
 				example = "Example!2026",
+				minLength = 8,
+				maxLength = 64,
 				requiredMode = Schema.RequiredMode.REQUIRED)
 		String password,
 
 		@Schema(description = "표시명 (1~20자)",
 				example = "김사장",
+				minLength = 1,
+				maxLength = 20,
 				requiredMode = Schema.RequiredMode.REQUIRED)
 		String nickname,
 
-		@Schema(description = "이용약관 동의",
+		@Schema(description = "이용약관 동의. true여야 한다",
 				example = "true",
 				requiredMode = Schema.RequiredMode.REQUIRED)
 		boolean termsAgreed) {

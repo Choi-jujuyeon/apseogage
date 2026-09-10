@@ -88,6 +88,33 @@ class GatewayJwtVerifierTest {
 	}
 
 	@Test
+	void rejectsMissingExpiration() {
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsMissingSubject() {
+		String token = Jwts.builder()
+				.issuedAt(Date.from(ISSUED_AT))
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsMalformedToken() {
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId("not-a-jwt"), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
 	void rejectsInternalNumericUserId() {
 		String token = tokenAt(ISSUED_AT, TTL, "42");
 

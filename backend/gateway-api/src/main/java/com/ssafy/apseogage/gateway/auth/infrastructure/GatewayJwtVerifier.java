@@ -9,6 +9,7 @@ import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import java.security.PublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
 import java.util.Date;
 import java.util.Objects;
@@ -24,6 +25,10 @@ public class GatewayJwtVerifier {
 		this.clock = Objects.requireNonNull(clock, "clock");
 		if (!"RSA".equalsIgnoreCase(publicKey.getAlgorithm())) {
 			throw new IllegalArgumentException("JWT public key algorithm must be RSA");
+		}
+		if (!(publicKey instanceof RSAPublicKey rsaPublicKey)
+				|| rsaPublicKey.getModulus().bitLength() < 2048) {
+			throw new IllegalArgumentException("JWT RSA public key must be at least 2048 bits");
 		}
 	}
 

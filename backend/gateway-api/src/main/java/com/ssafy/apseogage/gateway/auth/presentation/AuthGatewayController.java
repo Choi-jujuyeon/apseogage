@@ -13,6 +13,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -66,8 +68,9 @@ public class AuthGatewayController {
 					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
 							schema = @Schema(implementation = ErrorResponse.class))),
 			@ApiResponse(responseCode = "409",
-					description = "EMAIL_ALREADY_EXISTS — 새 계정을 만들지 않는다. "
-							+ "기존 로그인 또는 본인인증 기반 계정 연결로 안내한다",
+					description = "EMAIL_ALREADY_EXISTS — 기존 로그인·계정 연결 안내, "
+							+ "IDEMPOTENCY_KEY_REUSED — 같은 키로 다른 본문을 보냈거나 "
+							+ "이전 가입 상태가 변경됨",
 					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
 							schema = @Schema(implementation = ErrorResponse.class))),
 			@ApiResponse(responseCode = "503",
@@ -88,6 +91,8 @@ public class AuthGatewayController {
 		var response = authServiceClient.signup(idempotencyKey, requestId, body);
 		return ResponseEntity.status(response.status())
 				.contentType(response.contentType())
+				.cacheControl(CacheControl.noStore())
+				.header(HttpHeaders.PRAGMA, "no-cache")
 				.body(response.body());
 	}
 }

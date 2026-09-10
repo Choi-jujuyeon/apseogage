@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
+import com.ssafy.apseogage.gateway.common.error.BusinessException;
+import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import com.ssafy.apseogage.gateway.common.error.GlobalExceptionHandler;
 import com.ssafy.apseogage.gateway.common.web.RequestIdFilter;
 import java.time.Clock;
@@ -56,6 +58,8 @@ class AuthGatewayControllerTest {
 						.content(BODY))
 				.andExpect(status().isCreated())
 				.andExpect(header().string("X-Request-Id", "request-123"))
+				.andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(header().string("Pragma", "no-cache"))
 				.andExpect(jsonPath("$.accessToken").value("token"));
 
 		verify(client).signup(KEY, "request-123", BODY);
@@ -70,7 +74,37 @@ class AuthGatewayControllerTest {
 						.header("Idempotency-Key", KEY)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(BODY))
-				.andExpect(status().isOk());
+				.andExpect(status().isOk())
+				.andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(header().string("Pragma", "no-cache"));
+	}
+
+	@Test
+	void preservesAuthContractErrorStatusAndBody() throws Exception {
+		when(client.signup(any(), any(), any())).thenReturn(
+				new AuthServiceClient.AuthResponse(HttpStatus.CONFLICT, MediaType.APPLICATION_JSON,
+						"{\"code\":\"IDEMPOTENCY_KEY_REUSED\",\"details\":[]}"));
+
+		mvc.perform(post("/api/v1/auth/signup")
+						.header("Idempotency-Key", KEY)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(BODY))
+				.andExpect(status().isConflict())
+				.andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+	}
+
+	@Test
+	void mapsAuthTransportFailureToServiceUnavailable() throws Exception {
+		when(client.signup(any(), any(), any()))
+				.thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+
+		mvc.perform(post("/api/v1/auth/signup")
+						.header("Idempotency-Key", KEY)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(BODY))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
 	}
 
 	@Test

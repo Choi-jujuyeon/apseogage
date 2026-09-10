@@ -58,6 +58,16 @@ class GatewayJwtConfigurationTest {
 	}
 
 	@Test
+	void rejectsRsaKeyShorterThan2048Bits() throws Exception {
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(1024);
+		KeyPair weakKeyPair = generator.generateKeyPair();
+
+		context(publicKey(weakKeyPair)).run(context -> assertThat(context.getStartupFailure())
+				.hasRootCauseMessage("JWT RSA public key must be at least 2048 bits"));
+	}
+
+	@Test
 	void canDisableJwtConfigurationForIsolatedTests() {
 		runner()
 				.withPropertyValues("apseogage.gateway.jwt.enabled=false")

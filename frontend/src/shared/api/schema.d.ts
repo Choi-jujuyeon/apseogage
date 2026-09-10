@@ -61,6 +61,7 @@ export interface components {
         /** @description 이메일 회원가입 요청 (AUTH-02) */
         SignupRequest: {
             /**
+             * Format: email
              * @description 로그인 이메일. RFC 5322 형식
              * @example owner@example.com
              */
@@ -76,7 +77,7 @@ export interface components {
              */
             nickname: string;
             /**
-             * @description 이용약관 동의
+             * @description 이용약관 동의. true여야 한다
              * @example true
              */
             termsAgreed: boolean;
@@ -87,37 +88,33 @@ export interface components {
              * @description 액세스 토큰 (30분)
              * @example eyJhbGciOiJSUzI1NiJ9...
              */
-            accessToken?: string;
+            accessToken: string;
             /**
-             * @description 리프레시 토큰 (14일)
-             * @example rt_01JAV7K3M2Q8XZ
+             * @description 리프레시 토큰 (14일). 형식에 의존하지 않는 불투명 값
+             * @example 8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP
              */
-            refreshToken?: string;
+            refreshToken: string;
             /**
              * @description 토큰 타입. 항상 Bearer
              * @example Bearer
+             * @enum {string}
              */
-            tokenType?: string;
+            tokenType: "Bearer";
             /**
              * Format: int64
              * @description 액세스 토큰 만료까지 남은 초
              * @example 1800
              */
-            expiresIn?: number;
+            expiresIn: number;
             /**
              * @description 이번 요청으로 새로 만들어진 계정인지. 회원가입은 항상 true
              * @example true
              */
-            isNewUser?: boolean;
+            isNewUser: boolean;
             /** @description 가입한 사용자 */
-            user?: components["schemas"]["SignupResponseUser"];
-            /**
-             * @description 연결된 로그인 수단
-             * @example [
-             *       "LOCAL"
-             *     ]
-             */
-            linkedProviders?: string[];
+            user: components["schemas"]["SignupResponseUser"];
+            /** @description 연결된 로그인 수단 */
+            linkedProviders: ("LOCAL" | "TOSS" | "KAKAO")[];
         };
         /** @description 가입한 사용자 */
         SignupResponseUser: {
@@ -125,31 +122,32 @@ export interface components {
              * @description 사용자 공개 ID. 내부 PK 를 노출하지 않는다 (공통규약 §5)
              * @example usr_01JAV7K3M2Q8XZPWY4RTBCDEFG
              */
-            userId?: string;
+            userId: string;
             /**
+             * Format: email
              * @description 가입 이메일
              * @example owner@example.com
              */
-            email?: string;
+            email: string;
             /**
              * @description 표시명
              * @example 김사장
              */
-            nickname?: string;
+            nickname: string;
         };
         ErrorResponse: {
             /** Format: date-time */
-            timestamp?: string;
+            timestamp: string;
             /** Format: int32 */
-            status?: number;
-            code?: string;
-            message?: string;
-            details?: components["schemas"]["FieldError"][];
-            requestId?: string;
+            status: number;
+            code: string;
+            message: string;
+            details: components["schemas"]["FieldError"][];
+            requestId: string;
         };
         FieldError: {
-            field?: string;
-            reason?: string;
+            field: string;
+            reason: string;
             value?: unknown;
         };
     };
@@ -207,7 +205,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description EMAIL_ALREADY_EXISTS — 새 계정을 만들지 않는다. 기존 로그인 또는 본인인증 기반 계정 연결로 안내한다 */
+            /** @description EMAIL_ALREADY_EXISTS — 기존 로그인·계정 연결 안내, IDEMPOTENCY_KEY_REUSED — 같은 키로 다른 본문을 보냈거나 이전 가입 상태가 변경됨 */
             409: {
                 headers: {
                     [name: string]: unknown;

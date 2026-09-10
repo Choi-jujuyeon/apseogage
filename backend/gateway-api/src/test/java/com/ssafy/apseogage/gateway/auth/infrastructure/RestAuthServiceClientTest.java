@@ -1,7 +1,10 @@
 package com.ssafy.apseogage.gateway.auth.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ssafy.apseogage.gateway.common.error.BusinessException;
+import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +22,7 @@ class RestAuthServiceClientTest {
 		AtomicReference<String> idempotencyKey = new AtomicReference<>();
 		AtomicReference<String> requestId = new AtomicReference<>();
 		AtomicReference<String> caller = new AtomicReference<>();
+		AtomicReference<String> accept = new AtomicReference<>();
 		AtomicReference<String> requestBody = new AtomicReference<>();
 		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
 		server.createContext("/internal/auth/signup", exchange -> {
@@ -27,6 +31,7 @@ class RestAuthServiceClientTest {
 			idempotencyKey.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
 			requestId.set(exchange.getRequestHeaders().getFirst("X-Request-Id"));
 			caller.set(exchange.getRequestHeaders().getFirst("X-Internal-Caller"));
+			accept.set(exchange.getRequestHeaders().getFirst("Accept"));
 			requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
 			byte[] response = "{\"accessToken\":\"token\"}".getBytes(StandardCharsets.UTF_8);
 			exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -50,9 +55,25 @@ class RestAuthServiceClientTest {
 			assertThat(idempotencyKey.get()).isEqualTo(key.toString());
 			assertThat(requestId.get()).isEqualTo("request-123");
 			assertThat(caller.get()).isEqualTo("gateway");
+			assertThat(accept.get()).isEqualTo("application/json");
 			assertThat(requestBody.get()).isEqualTo(body);
 		} finally {
 			server.stop(0);
 		}
+	}
+
+	@Test
+	void mapsTransportFailureToServiceUnavailable() throws Exception {
+		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+		int unavailablePort = server.getAddress().getPort();
+		server.stop(0);
+		RestAuthServiceClient client = new RestAuthServiceClient(
+				"http://localhost:" + unavailablePort);
+
+		assertThatThrownBy(() -> client.signup(
+					UUID.randomUUID(), "request-123", "{}"))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.SERVICE_UNAVAILABLE);
 	}
 }

@@ -123,6 +123,18 @@ class GatewayAuthenticationFilterTest {
 		assertError(response, ErrorCode.UNAUTHORIZED);
 	}
 
+	@Test
+	@DisplayName("context-path 뒤의 /api 요청도 인증을 우회하지 못한다")
+	void guardsApiPathBehindServletContextPath() throws Exception {
+		MockHttpServletRequest request = request("GET", "/gateway" + GUARDED);
+		request.setContextPath("/gateway");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		doFilter(request, response, NOW);
+
+		assertError(response, ErrorCode.UNAUTHORIZED);
+	}
+
 	@ParameterizedTest(name = "[{index}] {0}")
 	@DisplayName("Bearer 가 아닌 인증 방식도 401 로 통일한다")
 	@CsvSource({"Basic dXNlcjpwYXNz", "Token abc", "Bearer"})
@@ -213,6 +225,9 @@ class GatewayAuthenticationFilterTest {
 		assertThat(response.getStatus()).isEqualTo(expected.status().value());
 		assertThat(response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
 		assertThat(response.getContentType()).startsWith(MediaType.APPLICATION_JSON_VALUE);
+		assertThat(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+		assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+		assertThat(response.getHeader(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
 
 		Map<String, Object> body = MAPPER.readValue(response.getContentAsString(), Map.class);
 		assertThat(body.get("code")).isEqualTo(expected.name());

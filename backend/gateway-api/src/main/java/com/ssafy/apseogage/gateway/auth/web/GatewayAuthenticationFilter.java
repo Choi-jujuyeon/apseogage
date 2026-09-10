@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.web.util.UrlPathHelper;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -92,7 +93,7 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	/** {@code /actuator/**}, {@code /v3/api-docs}, Swagger UI 는 공개 API 가 아니다. */
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
-		return !request.getRequestURI().startsWith(API_PREFIX);
+		return !requestPath(request).startsWith(API_PREFIX);
 	}
 
 	@Override
@@ -117,7 +118,12 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 
 	private static boolean isPublic(HttpServletRequest request) {
 		return PUBLIC_ENDPOINTS.contains(
-				request.getMethod() + " " + request.getRequestURI());
+				request.getMethod() + " " + requestPath(request));
+	}
+
+	/** DispatcherServlet 과 같은 기준으로 context-path 제거·URL 디코딩한 경로를 쓴다. */
+	private static String requestPath(HttpServletRequest request) {
+		return UrlPathHelper.defaultInstance.getPathWithinApplication(request);
 	}
 
 	/**
@@ -148,6 +154,9 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 		response.setStatus(code.status().value());
 		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+		response.setHeader(HttpHeaders.PRAGMA, "no-cache");
 		objectMapper.writeValue(response.getOutputStream(), body);
 	}
 }

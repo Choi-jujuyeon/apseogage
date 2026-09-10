@@ -40,6 +40,7 @@ public class RestAuthServiceClient implements AuthServiceClient {
 			return restClient.post()
 					.uri("/internal/auth/signup")
 					.contentType(MediaType.APPLICATION_JSON)
+					.accept(MediaType.APPLICATION_JSON)
 					.header("Idempotency-Key", idempotencyKey.toString())
 					.header("X-Request-Id", requestId)
 					.header("X-Internal-Caller", INTERNAL_CALLER)
