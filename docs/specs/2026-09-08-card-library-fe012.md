@@ -58,7 +58,7 @@ Sprint 3(2026-09-08~15) 의 `FE-012` 를 진행한다. **2026-09-09 에 전제�
 | 카드는 `presetId` 로 구분 (§핵심 설계 3) | `:401` `meta[n]` · `SIM_MONEY['직원 채용']` 처럼 **이름 문자열**이 키다. 동명 카드를 구분할 수 없다 |
 | 빈 값은 `null` 이고 `0` 과 다르다 | `:621` `money != null` 로 편집 가능 여부만 가른다. 빈 값 상태가 없다 |
 | 늦은 응답 `STALE` · `계산 중` | 없다. 로컬 상태만 바꾼다 |
-| 프리셋 26장은 `entities` | `:122` 안에 리터럴로 박혀 있다. `frontend/src/entities/` 는 **파일이 하나도 없다** |
+| 프리셋 26장은 `entities` | `:122` 안에 리터럴로 박혀 있다. `frontend/src/entities/` 에는 v7 호환 목 `prototype-data.ts`(전역 `prototypeWindow` 주입, 이전 세대 16장 `cardLibrary`)와 `README.md` 만 있고 **slice 가 하나도 없다** |
 | 잘못된 입력에 오류 표시 | `:626` 에 있으나 만원 기준 정규식이라 원 환산 규칙과 함께 다시 판정해야 한다 |
 
 `usePreviewDraft` 의 `PreviewDraftInput.amounts` 도 `Record<string, number>` 로 **이름 → 만원** 이다. ③ 은 새 저장소를 만드는 일이 아니라 이 타입을 `presetId` · 정수 원 기준으로 바꾸는 일이다.
