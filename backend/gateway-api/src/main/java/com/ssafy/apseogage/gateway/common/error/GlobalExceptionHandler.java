@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -86,6 +87,24 @@ public class GlobalExceptionHandler {
 
 		return badRequest(List.of(
 				ErrorResponse.FieldError.of("body", "요청 본문 형식이 올바르지 않습니다.")), request);
+	}
+
+	/**
+	 * 요청 {@code Content-Type} 이 계약과 다르다.
+	 *
+	 * <p>HTTP 상으로는 415 지만 규약 §8.2 의 코드 목록에 415 가 없다. 새 코드를 만들면
+	 * 클라이언트가 분기할 목록만 늘고, 실제로 할 일은 "본문 형식을 고쳐 다시 보내라"로
+	 * {@code VALIDATION_ERROR} 와 같다. <b>파싱조차 못 한 요청</b>이므로 400 으로 모은다.
+	 *
+	 * <p>이 핸들러가 없으면 {@code consumes} 를 선언한 Controller 의 415 가
+	 * 마지막 방어선({@link #handleUnexpected})으로 떨어져 <b>500</b> 이 된다.
+	 */
+	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+	public ResponseEntity<ErrorResponse> handleUnsupportedMediaType(
+			HttpMediaTypeNotSupportedException e, HttpServletRequest request) {
+
+		return badRequest(List.of(ErrorResponse.FieldError.of(
+				"Content-Type", "지원하지 않는 요청 본문 형식입니다.")), request);
 	}
 
 	@ExceptionHandler(MissingServletRequestParameterException.class)

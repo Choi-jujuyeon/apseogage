@@ -90,4 +90,20 @@ class AuthGatewayControllerTest {
 
 		verify(client, never()).signup(any(), any(), any());
 	}
+
+	/**
+	 * Gateway 는 본문을 파싱하지 않지만 <b>형식은 계약대로 강제한다.</b>
+	 * 이게 없으면 {@code text/plain} 요청도 받아 Auth 에는 JSON 이라고 넘긴다.
+	 */
+	@Test
+	void rejectsNonJsonContentTypeBeforeCallingAuth() throws Exception {
+		mvc.perform(post("/api/v1/auth/signup")
+						.header("Idempotency-Key", KEY)
+						.contentType(MediaType.TEXT_PLAIN)
+						.content(BODY))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+		verify(client, never()).signup(any(), any(), any());
+	}
 }
