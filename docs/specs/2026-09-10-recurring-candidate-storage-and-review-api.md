@@ -202,7 +202,7 @@ CONFIRMED / MODIFIED / EXCLUDED ──> 409 CANDIDATE_ALREADY_PROCESSED
 | `FIN-I05` | `REC-02` | `PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}` |
 | `FIN-I06` | `REC-03` | `POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm` |
 
-`FIN-I03` 의 형식을 그대로 따른다 — 항목표 · Request · **공개 계약과의 대응** 표 · Response · 오류 · 검증 항목. ID 번호는 문서 소유자와 겹치지 않게 확인한 뒤 확정한다.
+`FIN-I03` 의 형식을 그대로 따른다 — 항목표 · Request · **공개 계약과의 대응** 표 · Response · 오류 · 검증 항목. `FIN-I04` 는 2026-09-10 등록했다(번호 미사용 확인). `FIN-I05` · `FIN-I06` 은 각 구현과 함께 등록한다.
 
 이 문서의 제공자 표기는 Financial Service 이고 `REC` 는 이 작업 범위이므로 추가 자체는 소유 범위 안이지만, **문서 머리말의 담당 표기가 다른 사람**이라 등록 시점에 알린다.
 
@@ -370,6 +370,24 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - **적용된 `V1` · `V2` 는 수정하지 않는다.** 정정은 `V3` 부터 쌓는다 (Flyway checksum)
 - **`V3` · `docs/ERD.sql` · `rec.md` · 요구사항 9장 621행은 같은 변경에서 맞춘다.** 이번 누락은 `REC-02` 의 수정 기능이 계약에 먼저 들어가고 저장 구조가 따라가지 못한 것이다 — 한 곳만 고치면 같은 일이 반복된다. ERD · 요구사항 9장은 소유 범위가 달라 반영 주체를 정한 뒤 함께 낸다
 
+### 5. `REC-01` 은 사업자 공용 후보(`store_id IS NULL`)를 매장 목록에 포함한다
+
+사업자 공용 고정비는 매장에 매이지 않는다(`MerchantGroup`). 매장 목록에서 빼면 어느 화면에서도 보이지 않아 확정할 수 없고, `TWIN-01` 이 `UNCONFIRMED_CANDIDATES_EXIST` 로 막힌다. MVP 는 1 사업자 1 매장이라 실질 차이가 없지만, 규칙으로 남겨 두어 멀티매장이 되면 그때 다시 본다.
+
+### 6. `counterparty` 는 `PAYROLL` 일 때만 가린다
+
+급여성 반복의 상대방은 수취인, 즉 사람이다 (`FR-NORM-007`). 이름 원문을 응답에 두지 않는다 (CLAUDE.md §9). 나머지 여섯 분류의 상대방은 정의상 사업체라 가리지 않는다 — 가리면 "가○○○" 가 되어 어느 거래처인지 알 수 없다. 확정 분류가 있으면 그것으로 판단한다.
+
+규칙(`김철수 → 김○○`)은 `MaskingRules.personName` 으로 **한 곳에** 뒀다 — 그 클래스가 *"마스킹 규칙을 한 곳에 둔다"* 를 목적으로 한다. 다른 규칙은 `*` 인데 이름만 `○` 인 이유는 한국어 화면 관례이고 계약 예시(`김○○`)와 같다.
+
+**한계.** `UNCLASSIFIED` · `OTHER` 의 상대방이 사람일 수 있으나 도메인이 그것을 알 방법이 없다. 이름 모양 휴리스틱(2~4 자 한글)은 "우리마트" 같은 사업체를 잘못 가리므로 쓰지 않는다. 화면(`FE-006`)이 필요하면 표시 단계에서 추가로 판단한다.
+
+### 7. `REC-01` 의 `sort` 는 무시하고 `size` 는 잘라낸다
+
+- `sort` — 계약이 *"정렬 기준은 클라이언트가 지정하지 않는다"* 고 정했다. 규약 §4 의 `sort` 는 "리소스별" 위임이라 충돌이 아니다. 받아도 무시하고 `400` 을 내지 않는다 — 공통 클라이언트가 습관적으로 붙이는 파라미터로 목록이 깨지면 안 된다
+- `size` — 규약이 "최대 100" 이라고만 정했다. 1~100 으로 잘라낸다. `page` 가 음수인 것은 잘라낼 방법이 없으므로 `400`
+- `suggested_category` `NULL`(`V1` 시절 행)은 응답에서 `UNCLASSIFIED` 다 — 계약이 필수 필드로 두고, 정렬 규칙의 `COALESCE` 와 같은 해석이다
+
 ## Event 영향
 
 **없음.**
@@ -489,3 +507,20 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 | `amountsLookMixed()` 를 최종 `needsReview` 로 합성 | 완료 — `CandidateReview.of()` |
 | 단일 `reviewReason` 선택 규칙 정의 | 완료 — §핵심 설계 2 |
 | 사용자 확정 해제 · 재동기화 정책 | `REC-02` 구현에서 정한다 |
+
+### 5. `NextOccurrence` 추출 (2026-09-10, 커밋 `1b83074`)
+
+`RecurringDetector` 의 private 4개를 `pattern.domain.NextOccurrence` 로 옮겼다. 규칙 불변 — `RecurringDetectorTest` 의 `nextExpectedOn` 단언 3건이 그대로 통과했다. `forStored()` 가 조회 전용 규칙 2개(`ends_at` 뒤 · `WEEKLY` 시작점 없음 → 비움)를 얹고 `after()` 를 호출하므로 규칙 코드는 한 곳이다.
+
+`NextOccurrenceTest` **26건** — 월말 28일 · 윤년 29일 · 2월 말일 기준 → 3월 31일 · 연말 · 7일 고정 · 6주 뒤 한 번에 · 요일 유지 · 금→월 · 주말 기준일 · **공휴일 모름(한글날 전날 → 한글날)** · 종료일 당일 유효 · 결측 · **탐지 값 == 조회 값**(MONTHLY · WEEKLY 픽스처를 `RecurringDetector` 에 실제로 넣어 비교). 전체 866건.
+
+### 6. `REC-01` 후보 목록 (2026-09-10)
+
+`RecurringCandidateController` (`/internal/stores/{storeId}/recurring-candidates`) · `RecurringCandidateQuery` · `RecurringCandidateView` · `RecurringCandidateResponse` · `RecurringPatternRepository.findForReview`(네이티브, 5단계 `ORDER BY`) · `RecurringPatternEvidenceReader`(`JdbcTemplate`, 타 기능 테이블 읽기) · `common/api/PageResponse`(gateway 사본) · `MaskingRules.personName`.
+
+- `RecurringCandidateQueryTest` **14건** (Testcontainers, 시계 고정) — 5단계 정렬 순서, **전체 정렬 후 페이지 분할**, 결정론, `V1` 행 `UNCLASSIFIED`, 상태 필터, 사업자 공용 포함 · 타 매장 · 타 사업장 제외, 음수 페이지 `400`, `size` 절단, 근거 거래 최신순 · `+09:00`, Twin 버전 조인(최신), 기준일 계산, 종료된 반복 비움, 급여 마스킹 · `note`, 확정값이 추정값과 나란히
+- `RecurringCandidateControllerTest` **6건** (standalone MockMvc) — 응답 모양 · 파라미터 전달 · `sort` 무시 · 매장 불일치 `404` · 헤더 누락 `401` · 모르는 `status` `400`
+- `MaskingRulesTest` +5 — `김○○` · 한 글자 `○` · 원문 미노출 · trim · `null`
+- `internal/financial.md` 에 `FIN-I04` 등록
+
+전체 회귀 **891건 통과** (실패 0 · 오류 0 · 건너뜀 0).

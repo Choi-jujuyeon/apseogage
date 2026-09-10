@@ -3,6 +3,8 @@ package com.ssafy.apseogage.financial.pattern.infrastructure;
 import com.ssafy.apseogage.financial.pattern.domain.Direction;
 import com.ssafy.apseogage.financial.pattern.domain.Frequency;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -43,4 +45,54 @@ public interface RecurringPatternRepository extends JpaRepository<RecurringPatte
 			@Param("direction") Direction direction,
 			@Param("merchantNameNormalized") String merchantNameNormalized,
 			@Param("frequency") Frequency frequency);
+
+	/**
+	 * {@code REC-01} 목록 — 필터 → <b>DB 정렬</b> → 페이지 (FR-NORM-013).
+	 *
+	 * <p>정렬을 애플리케이션에서 하면 안 된다. 페이지를 먼저 자르고 그 안에서 정렬하면
+	 * 확인해야 할 후보가 뒤 페이지에 남는다. 계약이 정한 5단계를 {@code ORDER BY} 에
+	 * 그대로 둔다 (Spec §핵심 설계 3).
+	 *
+	 * <ul>
+	 *   <li>{@code COALESCE(suggested_category, 'UNCLASSIFIED')} — {@code V1} 시절 행은
+	 *       {@code NULL} 이고 {@code V2} backfill 이 그 행을 미분류로 다뤘다. 정렬도 같게 본다
+	 *   <li>{@code confidence DESC NULLS LAST} — PostgreSQL 의 {@code DESC} 기본은
+	 *       {@code NULLS FIRST} 라 그대로 두면 탐지 신뢰도가 없는 행이 맨 위로 온다
+	 *   <li>{@code public_id ASC} — 동점 처리. 없으면 같은 요청이 다른 순서를 낸다
+	 * </ul>
+	 *
+	 * <p><b>{@code store_id IS NULL} 행을 포함한다.</b> 사업자 공용 고정비는 매장에 매이지
+	 * 않는데({@code MerchantGroup}), 매장 목록에서 빼면 어느 화면에서도 보이지 않아 확정할
+	 * 수 없고 {@code TWIN-01} 이 {@code UNCONFIRMED_CANDIDATES_EXIST} 로 막힌다.
+	 *
+	 * <p>{@code status} 는 {@code CAST} 로 타입을 고정한다 — PostgreSQL 은 타입 없는
+	 * {@code NULL} 파라미터의 {@code IS NULL} 판정에서 "could not determine data type" 을 낸다.
+	 * 네이티브인 이유는 {@code NULLS FIRST/LAST} 와 {@code COALESCE} 비교식을 JPQL 이
+	 * 그대로 표현하지 못하기 때문이다.
+	 */
+	@Query(value = """
+			SELECT p.*
+			  FROM financial.recurring_pattern p
+			 WHERE p.business_id = :businessId
+			   AND (p.store_id = :storeId OR p.store_id IS NULL)
+			   AND (CAST(:status AS varchar) IS NULL OR p.pattern_status = CAST(:status AS varchar))
+			 ORDER BY p.needs_review DESC,
+			          (COALESCE(p.suggested_category, 'UNCLASSIFIED') = 'UNCLASSIFIED') DESC,
+			          p.category_confidence ASC NULLS FIRST,
+			          p.confidence DESC NULLS LAST,
+			          p.public_id ASC
+			""",
+			countQuery = """
+			SELECT count(*)
+			  FROM financial.recurring_pattern p
+			 WHERE p.business_id = :businessId
+			   AND (p.store_id = :storeId OR p.store_id IS NULL)
+			   AND (CAST(:status AS varchar) IS NULL OR p.pattern_status = CAST(:status AS varchar))
+			""",
+			nativeQuery = true)
+	Page<RecurringPatternEntity> findForReview(
+			@Param("businessId") long businessId,
+			@Param("storeId") long storeId,
+			@Param("status") String status,
+			Pageable pageable);
 }

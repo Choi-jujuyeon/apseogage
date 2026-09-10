@@ -11,6 +11,7 @@
 | [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | `REVIEW` |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
+| [`FIN-I04`](#fin-i04-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
 
 ---
 
@@ -306,3 +307,84 @@ Tool 을 호출하기 전에 `version_no` 를 한 번 읽어 고정하므로, �
 - [x] `coverage` 가 0이어도 반환된다
 - [x] 어긋난 지표 코드를 응답에 노출하지 않는다
 - [x] `springdoc` 이 이 경로를 공개 명세에 담지 않는다 (`contract` 잡 무차이 확인)
+
+
+---
+
+## [FIN-I04] 반복 후보 목록
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-237`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `REC-01` 을 여기로 라우팅한다 |
+| 타임아웃 | 호출자가 정한다 (§13.5). 목록 조회라 3초 안에 답한다 |
+| 근거 | `REC-01`, `FR-NORM-005`, `FR-NORM-007`, `FR-NORM-008`, `FR-NORM-009`, `FR-NORM-011`, `FR-NORM-013` |
+
+`FIN-I03` 이 세운 구조를 그대로 따른다 — `InternalContext` 헤더가 범위의 정본이고, 경로의 `storeId` 는 자원 식별자다. Spec: `docs/specs/2026-09-10-recurring-candidate-storage-and-review-api.md` §핵심 설계 3·7.
+
+### 1. Request
+
+```
+GET /internal/stores/{storeId}/recurring-candidates?status={PatternStatus}&page={n}&size={n}
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `status` | | `DETECTED` · `CONFIRMED` · `MODIFIED` · `EXCLUDED`. 없으면 전체 |
+| `page` | | 0부터. 기본 0 |
+| `size` | | 기본 20, **1~100 으로 잘라낸다** (규약 §4 "최대 100") |
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
+
+> [!IMPORTANT]
+> **`sort` 를 받지 않는다.** `REC-01` 은 *"정렬 기준은 클라이언트가 지정하지 않는다 — 서버가 고정 순서로 내린다"* (`FR-NORM-013`). 보내도 무시된다. 규약 §4 의 `sort` 는 "리소스별" 이고 이 리소스는 고정이다.
+>
+> **`store_id IS NULL` 후보를 포함한다.** 사업자 공용 고정비는 매장에 매이지 않는데, 매장 목록에서 빼면 어느 화면에서도 보이지 않아 확정할 수 없다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `REC-01`) | `GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates` |
+| Financial (내부, `FIN-I04`) | `GET /internal/stores/{storeId}/recurring-candidates` |
+
+**Gateway 라우팅은 아직 없다** (`FIN-I03` 과 같은 상태). 일반 라우팅 계층이 만들어지면 연결된다.
+
+### 3. Response — 200 OK
+
+`REC-01` 의 응답 본문과 **같다.** Gateway 는 변환하지 않고 그대로 전달한다. `content[]` 의 필드는 [`rec.md`](../endpoints/rec.md) §2 가 정본이다.
+
+내부에서 파생하는 값 — 저장하지 않고 조회 시 만든다:
+
+| 필드 | 어디서 |
+|---|---|
+| `classificationSource` | `confirmed_category` 가 있으면 `USER_INPUT`, 아니면 `category_source` |
+| `suggestedCategory` | `V1` 시절 행의 `NULL` 은 `UNCLASSIFIED` 로 내린다 (`FR-NORM-009`) |
+| `expectedNextAt` | 기준일(서버 시계, KST)로 계산. `ends_at` 이 지났거나 시작점이 없으면 없음 |
+| `reflectedTwinVersionNo` | `financial_twin_pattern` ⋈ `financial_twin_version` 의 최대 `version_no`. 미반영이면 없음 |
+| `note` | `payee_count` 가 있으면 `"급여성 반복 수취인 N명으로 추정됩니다."` |
+| `counterparty` | **`PAYROLL` 이면 `김○○` 로 가린다** — 수취인은 사람이다 (CLAUDE.md §9). 나머지 분류의 상대방은 사업체라 그대로 |
+
+정렬은 DB 가 한다 — 필터 → 5단계 `ORDER BY` → 페이지. 페이지 안에서만 정렬하면 확인할 후보가 뒤 페이지에 남는다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 모르는 `status` 값, 음수 `page` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치, 또는 `X-Store-Id` 없음 |
+
+`REC-01` 의 `404 BUSINESS_NOT_FOUND` 는 여기 없다 — 사업장 판정은 Gateway 가 하고 Financial 에는 판정된 문맥만 도착한다.
+
+### 5. 검증 항목
+
+- [x] `needsReview: true` 후보가 첫 페이지에 온다 — 전체 정렬 후 페이지 분할 (`RecurringCandidateQueryTest`)
+- [x] 같은 요청을 두 번 보내면 순서가 같다 (`candidateId` 동점 처리)
+- [x] `store_id IS NULL` 후보가 포함되고 다른 매장·사업장은 보이지 않는다
+- [x] 근거 거래가 최근 것부터, 시각은 `+09:00`
+- [x] `PAYROLL` 후보의 `counterparty` 가 가려진다
+- [x] 필수 헤더 누락 `401` · 매장 불일치 `404` · 모르는 `status` `400` (`RecurringCandidateControllerTest`)
+- [x] `sort` 쿼리가 무시된다

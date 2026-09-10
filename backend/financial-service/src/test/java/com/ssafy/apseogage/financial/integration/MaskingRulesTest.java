@@ -53,6 +53,43 @@ class MaskingRulesTest {
 	}
 
 	@Nested
+	@DisplayName("사람 이름")
+	class PersonName {
+
+		@Test
+		@DisplayName("첫 글자만 남기고 나머지는 글자 수만큼 ○ 다 — REC-01 계약의 김○○")
+		void keepsFirstCharacterOnly() {
+			assertThat(MaskingRules.personName("김철수")).isEqualTo("김○○");
+			assertThat(MaskingRules.personName("남궁민수")).isEqualTo("남○○○");
+		}
+
+		@Test
+		@DisplayName("원문의 나머지 글자가 어디에도 남지 않는다")
+		void leaksNothingBeyondFirstCharacter() {
+			assertThat(MaskingRules.personName("김철수")).doesNotContain("철").doesNotContain("수");
+		}
+
+		@Test
+		@DisplayName("한 글자 이름은 ○ 하나다 — 첫 글자를 남기면 원문이 그대로 드러난다")
+		void singleCharacterIsFullyMasked() {
+			assertThat(MaskingRules.personName("김")).isEqualTo("○");
+		}
+
+		@Test
+		@DisplayName("앞뒤 공백은 이름의 일부가 아니다")
+		void trimsBeforeMasking() {
+			assertThat(MaskingRules.personName("  김철수 ")).isEqualTo("김○○");
+		}
+
+		@Test
+		@DisplayName("null·빈 값은 null 이다 — 값이 있는 것처럼 보이게 하지 않는다")
+		void nullAndBlankStayNull() {
+			assertThat(MaskingRules.personName(null)).isNull();
+			assertThat(MaskingRules.personName("   ")).isNull();
+		}
+	}
+
+	@Nested
 	@DisplayName("키·토큰")
 	class Secrets {
 
