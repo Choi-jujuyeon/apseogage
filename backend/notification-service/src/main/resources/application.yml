@@ -1,3 +1,24 @@
+# ── 로그 추적 (S15P21A308-341) ──────────────────────────────
+#
+# RequestIdFilter 가 MDC 에 requestId 를 넣지만, 그것만으로는 로그에 나오지 않는다.
+# Spring Boot 기본 콘솔 패턴은 MDC 를 출력하지 않고, micrometer-tracing 이 없어
+# correlation 패턴도 비어 있다. 이 설정이 없으면 로그에서 요청을 특정할 수 없다.
+#
+# 5개 서비스에 모두 넣는다. requestId 는 Gateway -> 도메인 서비스로 전파되는
+# 추적 축이라 한 곳만 빠지면 그 구간에서 끊긴다.
+#
+# correlation 을 쓰는 이유: Boot 가 기본 패턴 안의 정해진 자리에 끼워 넣으므로
+# 전체 패턴을 복사해 유지보수할 필요가 없다. Boot 가 패턴을 바꿔도 따라간다.
+#
+# 값이 없을 때 빈 문자열이 아니라 `-` 를 찍는다. 빈 칸이면 "필터를 안 탄 로그"와
+# "ID 가 비어 있는 로그"를 구분할 수 없다.
+#
+# 실제 출력 여부는 simulation-service 의 RequestIdLoggingTest 가 표준 출력을
+# 가로채 확인한다 — 설정값만 단언하면 Boot 가 그것을 쓰는지 알 수 없다.
+logging:
+  pattern:
+    correlation: "[${spring.application.name:-},%X{requestId:--}] "
+
 spring:
   application:
     name: notification-service

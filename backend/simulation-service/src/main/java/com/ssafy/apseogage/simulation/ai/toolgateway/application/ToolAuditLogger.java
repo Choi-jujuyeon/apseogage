@@ -13,9 +13,13 @@ import org.springframework.stereotype.Component;
  * <p>{@code requestId} 는 {@code RequestIdFilter} 가 MDC 에 넣어둔 값이 로그 패턴으로
  * 따라온다. 그래서 여기서 다시 찍지 않는다 — 중복이면 그 중 하나가 틀릴 수 있다.
  *
- * <p><b>payload 를 남기지 않는다.</b> 마스킹 규칙은 BE-037-2 범위이고, 그게 붙기 전에
- * 조회 결과를 로그에 옮기면 원문이 남을 수 있다. 지금은 <b>구조적으로 들어갈 수 없게</b>
- * 값을 아예 받지 않는다 (FR-AI-019, NFR-034).
+ * <p><b>payload 를 남기지 않는다.</b> 조심해서 안 넣는 것이 아니라 <b>로그 포맷에
+ * payload 자리가 없다</b> — 값을 아예 읽지 않는다 (FR-AI-019, NFR-034).
+ *
+ * <p>BE-037-2 의 마스킹({@code redaction.py})이 붙었다고 해서 이 규칙이 풀리지 않는다.
+ * 그쪽은 <b>외부 LLM 으로 나가는 자유 텍스트</b>를 지우는 것이고, Tool 조회 결과는
+ * 대상이 아니다. 감사 로그에 조회 결과를 옮기면 마스킹을 지나지 않은 값이 그대로 남는다.
+ * 이 제약은 임시가 아니라 영구다 — {@code ToolAuditLoggerTest} 가 고정한다.
  *
  * <p>프롬프트 원문과 내부 Chain-of-Thought 도 남기지 않는다 (AI 경계 가이드 §4·§8) —
  * 추적성을 이유로 민감 정보를 저장하지 않는다.
