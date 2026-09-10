@@ -65,12 +65,48 @@ Sprint 3(2026-09-08~15) 의 `FE-012` 를 진행한다. **2026-09-09 에 전제�
 
 **따라서 겉모습은 바뀌지 않는다.** 이번 작업의 성과는 화면이 아니라 계약이다.
 
+## 2026-09-10 설계 개정 ② — 일회성·할부, 사용자 정의 카드 분류, 업종 카드
+
+세 가지 제품 결정이 추가됐다. 셋 다 기존 계약에 자리가 있고, 하나만 계약 확장이 필요하다.
+
+| 결정 | 계약 근거 | 이 Spec 의 반영 |
+| --- | --- | --- |
+| 일회성 카드는 기간 단계에서 달 대신 **일시불/할부** 를 고른다 | [효과 공통 계약](../api-spec/card-effect.md) `effectType` `ONE_TIME_*` · `paymentTerms{mode, installmentMonths, upfrontRate}`. 분할은 일회 금액 유출만 | `directInputSchema.effectType` 이 분기 축. `allowsInstallment()` 는 `ONE_TIME_EXPENSE`+`KRW` 만 true. **개월 수만 받고 `upfrontRate=0` 고정.** 실행 월은 `SimPlace` 배치가 정하므로 `SimWhen` 은 달을 묻지 않는다. `SimWhen` 분기 자체는 `FE-013`(306) 범위 |
+| 사용자 정의 카드는 **LLM 이 카테고리·일회/반복을 판단하고 나비효과를 만든다** | [CARD-10](../api-spec/endpoints/card.md) 이 `customTitle` 로 정성 제안을 돌려준다. 숫자는 만들지 않는다 (FR-SCN-014). 늦은 응답 폐기를 §4 가 요구 | 카테고리·일회/반복 판단은 어느 계약에도 없어 **`CARD-10` 응답에 `classification{suggestedCategory, suggestedEffectType}` 를 비구속 제안으로 추가** 한다(미승인). 실패 시 지금의 `GUESS` 규칙으로 초안 + 직접 선택 (FR-AI-013). 상태 기계 `IDLE → CLASSIFYING → SUGGESTED \| UNAVAILABLE`, 입력 변경 시 `STALE`. "자연어 카드 생성 구현 안 함"(정의서 §909) 과의 경계: LLM 은 분류·제안만, 값은 사용자 |
+| 더미 카드를 늘리되 **카페·요식업 한정** | `CARD-01` 에 업종 파라미터 없음. 업종 Enum 은 [biz.md](../api-spec/endpoints/biz.md) `CAFE\|RESTAURANT\|BAKERY\|BAR\|OTHER` | 프리셋에 `industries` 를 두고 매장 업종으로 거른다. 없거나 `OTHER` 면 공통 26장만 (FR-SCN-025). `CARD-01` 에 `industry` 쿼리 제안(미승인). 카테고리당 4장, 24장 초안을 작성해 검토받는다. 새 카드는 손으로 쓴 `RIPPLE` 이 필요 없다 — `CARD-10` 이 `presetId` 로도 제안한다 |
+
+**어휘를 계약 것으로 바꿨다.** ① 의 첫 구현이 쓰던 `MONTHLY / ONE_TIME / TIMES_PER_YEAR / AS_NEEDED` 는 계약에 없는 말이었다. `effectType`(`ONE_TIME_EXPENSE`·`RECURRING_EXPENSE`·`ONE_TIME_INCOME`·…) + `recurrence` + `valueUnit`(`KRW`·`DAY`) 으로 같은 것을 표현한다. `TIMES_PER_YEAR`(돌발 지출)·`AS_NEEDED`(외주 활용)는 계약상 **`ONE_TIME_EXPENSE` + 비연속 시작 월 여러 개** 이고 `SimWhen` 이 이미 `starts[]` 로 지원한다. `정산 지연` 은 금액이 아니라 일수(`valueUnit: DAY`)다. 카테고리 코드도 `CARD-01` Query 의 `STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL` 을 쓴다 — 어제 "Enum 대응 미확정" 이라 적었으나 Query 에 문서화돼 있었다.
+
+계약이 "…등" 으로 열어 둔 자리에 프리셋 Schema 유형으로 `RECURRING_INCOME`(배달앱 입점·가격 인상·절감 카드)·`SETTLEMENT_DELAY` 를 뒀다. `contractNote` 로 표시했고 `CARD-01` 승인 때 확정한다.
+
+"설정 모달" 의문은 해소됐다 — 정의서 §3578 의 "선택 후 열리는 효과 설정 모달" 은 화면 계약이 `FE-011`(301) 로 보낸 나비효과 모달이다. 이 Spec 범위가 아니다.
+
+### 초안 상태 모델 (③ 의 목표 형태)
+
+```ts
+interface CardDraft {
+  cardId: string                                   // 초안 내 식별자 — 같은 프리셋 여러 장 가능
+  source:
+    | { kind: 'PRESET'; presetId: string }
+    | { kind: 'CUSTOM'; title: string; category: CardCategoryCode | null;
+        classification: 'IDLE' | 'CLASSIFYING' | 'SUGGESTED' | 'UNAVAILABLE' | 'STALE' }
+  effectType: EffectType                           // 분기 축 — 프리셋 값 또는 제안을 사용자가 확정
+  amountWon: number | null                         // 정수 원 절댓값, null = 미입력
+  paymentTerms: PaymentTerms | null                // ONE_TIME_EXPENSE 만
+  schedule: { starts: number[]; len: number } | null  // 반복 카드만 (SimWhen)
+  autoPlaced: boolean
+}
+```
+
+`PreviewDraftInput.picked`/`amounts`(이름→만원)는 `SimWhen`·`SimPlace`·결과 화면이 읽고 있다. **`cards` 를 옆에 추가하고 기존 필드는 어댑터로 파생**시킨 뒤 화면별로 옮긴다. 한 번에 바꾸면 세 화면이 깨진다.
+
 ## 구현 범위
 
 **① 카드 프리셋 데이터 (`entities`)**
 
-- 프로토타입 `PICK_CATS` 6분류 26장을 `CARD-01` 응답 형태의 데이터로 정의한다.
-- `presetId` · `title` · `icon` · `category` · `directInputSchema` · `effectSchemas[]` · `scheduleSchema` · `relatedPresetIds` · `conflictPresetIds`.
+- 프로토타입 `PICK_CATS` 6분류 26장을 `CARD-01` 응답 형태의 데이터로 정의한다. **여기에 카페·요식업 24장(카테고리당 4장) 초안을 더한다.**
+- `presetId` · `title` · `icon` · `category` · `kind` · `industries` · `directInputSchema{effectType, valueUnit, …}` · `effectSchemas[]` · `scheduleSchema` · `relatedPresetIds` · `conflictPresetIds`. 어휘는 계약 것이다 (§2026-09-10 설계 개정 ②).
+- `rules.ts` 에 계약 해석 순수 함수를 둔다 — `isOneTime` · `allowsInstallment` · `installmentTerms` · `unitLabelOf`. `SimWhen`(`FE-013`) 이 같은 함수로 분기한다.
 - `CARD-01` 검증 항목대로 **모든 프리셋에 `directInputSchema`·`scheduleSchema` 와 1개 이상의 `effectSchema`** 를 둔다.
 - 금액은 `defaultValue = null`. 프리셋 예시 금액을 확정값으로 채우지 않는다 (`CARD-01` 구현 메모).
 
@@ -168,7 +204,12 @@ Sprint 3(2026-09-08~15) 의 `FE-012` 를 진행한다. **2026-09-09 에 전제�
 
 ## API 영향
 
-없음. 요청·응답 필드를 추가하거나 상태를 승격하지 않는다.
+**제안 2건, 승인 전.** 상태는 승격하지 않는다.
+
+- `CARD-01` 요청에 `industry` 쿼리(선택), 응답 `content[].industries`.
+- `CARD-10` 응답에 `classification{suggestedCategory, suggestedEffectType, limitations}` — `customTitle` 요청에만, 비구속.
+
+둘 다 `card.md` 에 "2026-09-10 제안, 미승인" 으로 적어 두었다. `BE-030` 담당과 합의 대상이다.
 
 `CARD-01` 의 `content[].category` 는 예시가 `MARKETING` 인데 프로토타입 분류는 `인력 / 매장·설비 / 판매·마케팅 / 자금·고정비 / 공급·운영 / 외부 변화` 6개다. **Enum 값과 표시 이름의 대응은 확정되지 않았다.** 표시 모델에서 내부 코드와 라벨을 분리해 두고, `CARD-01` 승인 시 어댑터에서 매핑한다. 이 Spec 이 Enum 을 확정하지 않는다.
 
