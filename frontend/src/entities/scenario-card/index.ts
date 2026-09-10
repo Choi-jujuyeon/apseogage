@@ -4,6 +4,7 @@ export {
   allowsInstallment,
   installmentTerms,
   isCashOutflow,
+  isCostReduction,
   isOneTime,
   recurrenceOf,
   unitLabelOf,

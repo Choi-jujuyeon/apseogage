@@ -77,7 +77,7 @@ Sprint 3(2026-09-08~15) 의 `FE-012` 를 진행한다. **2026-09-09 에 전제�
 
 **어휘를 계약 것으로 바꿨다.** ① 의 첫 구현이 쓰던 `MONTHLY / ONE_TIME / TIMES_PER_YEAR / AS_NEEDED` 는 계약에 없는 말이었다. `effectType`(`ONE_TIME_EXPENSE`·`RECURRING_EXPENSE`·`ONE_TIME_INCOME`·…) + `recurrence` + `valueUnit`(`KRW`·`DAY`) 으로 같은 것을 표현한다. `TIMES_PER_YEAR`(돌발 지출)·`AS_NEEDED`(외주 활용)는 계약상 **`ONE_TIME_EXPENSE` + 비연속 시작 월 여러 개** 이고 `SimWhen` 이 이미 `starts[]` 로 지원한다. `정산 지연` 은 금액이 아니라 일수(`valueUnit: DAY`)다. 카테고리 코드도 `CARD-01` Query 의 `STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL` 을 쓴다 — 어제 "Enum 대응 미확정" 이라 적었으나 Query 에 문서화돼 있었다.
 
-계약이 "…등" 으로 열어 둔 자리에 프리셋 Schema 유형으로 `RECURRING_INCOME`(배달앱 입점·가격 인상·절감 카드)·`SETTLEMENT_DELAY` 를 뒀다. `contractNote` 로 표시했고 `CARD-01` 승인 때 확정한다.
+계약이 "…등" 으로 열어 둔 자리에 프리셋 Schema 유형으로 `RECURRING_INCOME`(배달앱 입점·가격 인상 — 실제 매출 유입)·`SETTLEMENT_DELAY` 를 뒀다. **비용 절감은 수입이 아니다** — `RECURRING_EXPENSE` + `direction: DECREASE` 로 둔다(수수료 재협상·요금제 변경·임대료 재계약·보험 정리). 수입 증가와 비용 절감을 섞으면 손익 계산과 문구가 흐려진다(2026-09-10 결정). `contractNote` 로 표시했고 `CARD-01` 승인 때 확정한다.
 
 "설정 모달" 의문은 해소됐다 — 정의서 §3578 의 "선택 후 열리는 효과 설정 모달" 은 화면 계약이 `FE-011`(301) 로 보낸 나비효과 모달이다. 이 Spec 범위가 아니다.
 

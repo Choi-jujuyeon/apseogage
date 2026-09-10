@@ -28,8 +28,8 @@ export type CardKind = 'DECISION' | 'SHOCK'
 
 /**
  * card-effect.md `effectType`. 계약은 "…등 프리셋 Schema 의 유형" 으로 열어 두었다.
- * `RECURRING_INCOME` · `SETTLEMENT_DELAY` 는 프로토타입 카드를 옮기는 데 필요해 프리셋
- * Schema 로 정의한 값이며, CARD-01 승인 때 확정한다.
+ * `RECURRING_INCOME`(실제 매출 유입) · `SETTLEMENT_DELAY` 는 프로토타입 카드를 옮기는 데 필요해
+ * 프리셋 Schema 로 정의한 값이며, CARD-01 승인 때 확정한다. 비용 절감은 여기 속하지 않는다.
  */
 export type EffectType =
   | 'ONE_TIME_EXPENSE'
@@ -64,6 +64,12 @@ export interface PaymentTerms {
 
 export interface DirectInputSchema {
   effectType: EffectType
+  /**
+   * 대상 값의 증감 (card-effect.md). 숫자 자체는 양수다.
+   * 비용 절감은 수입이 아니라 **`RECURRING_EXPENSE` + `DECREASE`** 다 — 수입 증가와 비용 절감을
+   * 섞지 않는다 (2026-09-10 결정).
+   */
+  direction: EffectDirection
   valueUnit: ValueUnit
   amountBasis: 'PER_EXECUTION'
   /** 금액을 요구하지 않는 프리셋은 false 다. */

@@ -9,13 +9,14 @@
  * (이전 세대 16장)도 `월` 접두어 없는 금액을 일시금으로 쓴다. 어긋난 카드에는 `contractNote` 를 남겼다.
  *
  * 카페·요식업 20장은 검토용 초안이다. 외부 충격·가정 카드는 두지 않는다 (2026-09-10 결정 —
- * 외부 변화는 프로토타입 공통 4장만). 절감은 `RECURRING_INCOME` 으로 둔다 — 숫자는 양수,
- * 방향은 `effectType` 이 정한다는 계약 규칙과 같다.
+ * 외부 변화는 프로토타입 공통 4장만). 비용 절감은 수입이 아니라 `RECURRING_EXPENSE` + `DECREASE` 다 —
+ * 숫자는 양수, 증감은 `direction` 이 정한다는 계약 규칙 그대로다.
  */
 import type {
   CardCategory,
   CardCategoryCode,
   CardPreset,
+  EffectDirection,
   EffectSchema,
   EffectType,
   Industry,
@@ -67,6 +68,8 @@ interface PresetSeed {
   icon: string
   category: CardCategoryCode
   effectType: EffectType
+  /** 기본 INCREASE. 비용 절감은 RECURRING_EXPENSE + DECREASE 다. */
+  direction?: EffectDirection
   /** KRW 는 정수 원 절댓값, DAY 는 일수. 없으면 금액을 요구하지 않는 카드다. */
   example: number | null
   effect: string
@@ -89,6 +92,7 @@ const preset = (s: PresetSeed): CardPreset => {
     industries: s.industries ?? 'ALL',
     directInputSchema: {
       effectType: s.effectType,
+      direction: s.direction ?? 'INCREASE',
       valueUnit: unit,
       amountBasis: 'PER_EXECUTION',
       required,
@@ -118,8 +122,8 @@ const preset = (s: PresetSeed): CardPreset => {
 
 const ONE_TIME_NOTE =
   '프로토타입 카드는 월 로 표시하지만 같은 카드의 나비효과는 한 번에 나가는 돈으로 설명한다. 주기는 나비효과를 따랐다.'
-const REVERSED_NOTE =
-  '프로토타입 카드는 나가는 돈으로 표시하지만 같은 카드의 나비효과는 들어오는 돈(절감)으로 설명한다. 방향은 카드 표기를 유지했고 CARD-01 승인 때 확정한다.'
+const REDUCTION_NOTE =
+  '프로토타입 카드는 -금액 으로 표시하지만 같은 카드의 나비효과는 기존 비용이 줄어드는 것으로 설명한다. RECURRING_EXPENSE + DECREASE 로 둔다.'
 const INCOME_NOTE =
   'RECURRING_INCOME 은 card-effect.md 의 "등" 에 해당하는 프리셋 Schema 유형이다. 매출 비율(REVENUE_RATE_CHANGE)로 바꿀지 CARD-01 승인 때 확정한다.'
 
@@ -321,10 +325,11 @@ const PROTOTYPE: readonly CardPreset[] = [
     icon: 'money',
     category: 'FINANCE',
     effectType: 'RECURRING_EXPENSE',
+    direction: 'DECREASE',
     example: 200_000,
     effect: '2년 고정',
     conflict: ['expand-store'],
-    note: REVERSED_NOTE,
+    note: REDUCTION_NOTE,
   }),
   preset({
     id: 'tidy-insurance-tax',
@@ -332,9 +337,10 @@ const PROTOTYPE: readonly CardPreset[] = [
     icon: 'money',
     category: 'FINANCE',
     effectType: 'RECURRING_EXPENSE',
+    direction: 'DECREASE',
     example: 120_000,
     effect: '연말 부담 감소',
-    note: REVERSED_NOTE,
+    note: REDUCTION_NOTE,
   }),
 
   /* ── 공급 · 운영 ───────────────────────────────────────── */
@@ -563,11 +569,11 @@ const CAFE_FOOD: readonly CardPreset[] = [
     title: '카드 수수료 재협상',
     icon: 'money',
     category: 'FINANCE',
-    effectType: 'RECURRING_INCOME',
+    effectType: 'RECURRING_EXPENSE',
+    direction: 'DECREASE',
     example: 150_000,
     effect: '수수료 -0.3%p',
     industries: FOOD,
-    note: INCOME_NOTE,
   }),
   preset({
     id: 'policy-loan',
@@ -585,11 +591,11 @@ const CAFE_FOOD: readonly CardPreset[] = [
     title: '전기 · 가스 요금제 변경',
     icon: 'money',
     category: 'FINANCE',
-    effectType: 'RECURRING_INCOME',
+    effectType: 'RECURRING_EXPENSE',
+    direction: 'DECREASE',
     example: 80_000,
     effect: '고정비 절감',
     industries: FOOD,
-    note: INCOME_NOTE,
   }),
   preset({
     id: 'buy-liability-insurance',

@@ -5,6 +5,7 @@ import {
   allowsInstallment,
   installmentTerms,
   isCashOutflow,
+  isCostReduction,
   isOneTime,
   recurrenceOf,
   unitLabelOf,
@@ -138,9 +139,29 @@ describe('결제 조건 — 일시불/할부 (2026-09-10 결정)', () => {
   })
 
   it('현금 유출 여부는 표시에만 쓰고 부호를 저장하지 않는다', () => {
-    expect(isCashOutflow('ONE_TIME_EXPENSE')).toBe(true)
-    expect(isCashOutflow('RECURRING_INCOME')).toBe(false)
-    expect(isCashOutflow('SETTLEMENT_DELAY')).toBe(false)
+    expect(isCashOutflow({ effectType: 'ONE_TIME_EXPENSE', direction: 'INCREASE' })).toBe(true)
+    expect(isCashOutflow({ effectType: 'RECURRING_INCOME', direction: 'INCREASE' })).toBe(false)
+    expect(isCashOutflow({ effectType: 'SETTLEMENT_DELAY', direction: 'INCREASE' })).toBe(false)
+  })
+
+  it('비용 절감은 수입이 아니라 RECURRING_EXPENSE + DECREASE 다 (2026-09-10 결정)', () => {
+    for (const id of [
+      'renegotiate-card-fee',
+      'change-utility-plan',
+      'renegotiate-rent',
+      'tidy-insurance-tax',
+    ]) {
+      const d = findCardPreset(id)!.directInputSchema
+      expect(d.effectType, id).toBe('RECURRING_EXPENSE')
+      expect(d.direction, id).toBe('DECREASE')
+      expect(isCostReduction(d), id).toBe(true)
+      expect(isCashOutflow(d), id).toBe(false)
+    }
+    const incomes = CARD_PRESETS.filter(
+      (p) => p.directInputSchema.effectType === 'RECURRING_INCOME',
+    )
+    expect(incomes.map((p) => p.presetId)).toEqual(['join-delivery-app', 'raise-price'])
+    expect(allowsInstallment(findCardPreset('renegotiate-rent')!)).toBe(false)
   })
 })
 
