@@ -1,0 +1,146 @@
+package com.ssafy.apseogage.gateway.auth.web;
+
+import tools.jackson.databind.ObjectMapper;
+import com.ssafy.apseogage.gateway.auth.infrastructure.GatewayJwtVerifier;
+import com.ssafy.apseogage.gateway.common.api.ApiPaths;
+import com.ssafy.apseogage.gateway.common.api.PublicId;
+import com.ssafy.apseogage.gateway.common.error.BusinessException;
+import com.ssafy.apseogage.gateway.common.error.ErrorCode;
+import com.ssafy.apseogage.gateway.common.error.ErrorResponse;
+import com.ssafy.apseogage.gateway.common.web.RequestIdFilter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * 공개 API 의 인증 경계 (NFR-011).
+ *
+ * <p>{@link GatewayJwtVerifier} 를 <b>실제 요청 경로에 붙이는 곳</b>이다.
+ * 검증기만 있고 이 필터가 없으면 토큰은 아무도 확인하지 않는다.
+ *
+ * <p><b>fail-closed 다.</b> {@code /api/} 아래는 기본이 인증 필요이고,
+ * 공통규약 §2 가 나열한 Public 엔드포인트만 예외로 지나간다. 새 API 가 생기면
+ * 별도 조치 없이 인증이 걸린다 — 반대로 만들면 누락된 경로가 조용히 열린다.
+ *
+ * <p><b>버전이 아니라 {@code /api/} 전체를 본다.</b> {@code /api/v2} 가 생겼을 때
+ * 이 필터를 고치는 것을 잊어도 열리지 않게 하기 위해서다.
+ *
+ * <p>Auth 로 넘길 사용자 문맥 헤더({@code X-User-Id}, 공통규약 §13.2)는 아직 붙이지 않는다.
+ * 그 헤더는 <b>내부 숫자 ID</b> 인데 토큰의 {@code sub} 는 {@code usr_} 공개 ID 라
+ * 변환에 Auth 조회가 필요하고, 지금 라우팅된 경로(회원가입)는 공개 경로라 문맥이 없다.
+ * 검증 결과는 {@link #USER_ID_ATTRIBUTE} 로 남겨두고, 첫 인증 필요 라우트를 붙일 때
+ * 그 매핑과 함께 헤더 전달을 넣는다.
+ */
+public class GatewayAuthenticationFilter extends OncePerRequestFilter {
+
+	/** 검증된 사용자 공개 ID. 값 타입은 {@link PublicId} 다. */
+	public static final String USER_ID_ATTRIBUTE = "apseogage.userId";
+
+	/**
+	 * 인증 경계의 시작 경로.
+	 *
+	 * <p>{@link ApiPaths#V1} 이 아니라 {@code /api/} 인 것이 의도다 — 위 클래스 주석 참조.
+	 */
+	private static final String API_PREFIX = "/api/";
+
+	private static final String BEARER_PREFIX = "bearer ";
+
+	/**
+	 * 인증 없이 지나가는 경로 (공통규약 §2 의 Public 엔드포인트 8개).
+	 *
+	 * <p>{@code /auth/**} 로 뭉뚱그리지 않는다. 같은 접두어 아래에 로그아웃·계정 연결처럼
+	 * <b>인증이 필요한</b> 경로가 있다 (AUTH-07·10·11·12).
+	 */
+	private static final Set<String> PUBLIC_ENDPOINTS = Set.of(
+			"GET " + ApiPaths.V1 + "/health",
+			"POST " + ApiPaths.V1 + "/auth/signup",
+			"POST " + ApiPaths.V1 + "/auth/login",
+			"POST " + ApiPaths.V1 + "/auth/social/login",
+			"POST " + ApiPaths.V1 + "/auth/token/refresh",
+			"GET " + ApiPaths.V1 + "/auth/email-availability",
+			"POST " + ApiPaths.V1 + "/auth/password-reset-requests",
+			"POST " + ApiPaths.V1 + "/auth/password-resets");
+
+	private final GatewayJwtVerifier verifier;
+	private final ObjectMapper objectMapper;
+	private final Clock clock;
+
+	public GatewayAuthenticationFilter(
+			GatewayJwtVerifier verifier, ObjectMapper objectMapper, Clock clock) {
+		this.verifier = Objects.requireNonNull(verifier, "verifier");
+		this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
+		this.clock = Objects.requireNonNull(clock, "clock");
+	}
+
+	/** {@code /actuator/**}, {@code /v3/api-docs}, Swagger UI 는 공개 API 가 아니다. */
+	@Override
+	protected boolean shouldNotFilter(HttpServletRequest request) {
+		return !request.getRequestURI().startsWith(API_PREFIX);
+	}
+
+	@Override
+	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+			FilterChain chain) throws ServletException, IOException {
+
+		if (isPublic(request)) {
+			chain.doFilter(request, response);
+			return;
+		}
+
+		try {
+			request.setAttribute(USER_ID_ATTRIBUTE, verifier.parseUserId(bearerToken(request)));
+		} catch (BusinessException e) {
+			// 필터는 @RestControllerAdvice 보다 바깥이라 여기서 직접 규약 §8.1 형식으로 쓴다.
+			writeError(request, response, e.errorCode());
+			return;
+		}
+
+		chain.doFilter(request, response);
+	}
+
+	private static boolean isPublic(HttpServletRequest request) {
+		return PUBLIC_ENDPOINTS.contains(
+				request.getMethod() + " " + request.getRequestURI());
+	}
+
+	/**
+	 * {@code Authorization: Bearer {token}} 에서 토큰만 꺼낸다.
+	 *
+	 * <p>스킴 이름은 대소문자를 구분하지 않는다 (RFC 7235 §2.1).
+	 * 헤더가 없거나 다른 스킴이면 <b>토큰이 틀린 것과 같게</b> 401 로 답한다 —
+	 * 구분해서 알려주면 인증 방식을 탐색하는 데 쓰인다.
+	 */
+	private static String bearerToken(HttpServletRequest request) {
+		String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+		if (header == null
+				|| !header.toLowerCase(Locale.ROOT).startsWith(BEARER_PREFIX)) {
+			throw new BusinessException(ErrorCode.UNAUTHORIZED);
+		}
+		return header.substring(BEARER_PREFIX.length()).trim();
+	}
+
+	private void writeError(HttpServletRequest request, HttpServletResponse response,
+			ErrorCode code) throws IOException {
+
+		Object requestId = request.getAttribute(RequestIdFilter.ATTRIBUTE);
+		ErrorResponse body = ErrorResponse.of(
+				code,
+				requestId == null ? "unknown" : requestId.toString(),
+				clock.instant());
+
+		response.setStatus(code.status().value());
+		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		objectMapper.writeValue(response.getOutputStream(), body);
+	}
+}

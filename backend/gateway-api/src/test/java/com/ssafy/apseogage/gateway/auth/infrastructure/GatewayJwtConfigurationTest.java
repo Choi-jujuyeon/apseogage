@@ -2,6 +2,8 @@ package com.ssafy.apseogage.gateway.auth.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import tools.jackson.databind.ObjectMapper;
+import com.ssafy.apseogage.gateway.auth.web.GatewayAuthenticationFilter;
 import com.ssafy.apseogage.gateway.common.config.ClockConfig;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -10,6 +12,7 @@ import java.util.Base64;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
 class GatewayJwtConfigurationTest {
 
@@ -29,6 +32,19 @@ class GatewayJwtConfigurationTest {
 				.hasSingleBean(GatewayJwtVerifier.class));
 	}
 
+	/**
+	 * 검증기만 등록되고 아무도 부르지 않으면 인증이 걸리지 않는다.
+	 * 필터 등록까지 같은 스위치 아래에 있어야 한다.
+	 */
+	@Test
+	void registersAuthenticationFilterWithVerifier() {
+		context(publicKey(keyPair)).run(context -> {
+			assertThat(context).hasNotFailed().hasSingleBean(FilterRegistrationBean.class);
+			assertThat(context.getBean(FilterRegistrationBean.class).getFilter())
+					.isInstanceOf(GatewayAuthenticationFilter.class);
+		});
+	}
+
 	@Test
 	void rejectsMissingPublicKey() {
 		context("").run(context -> assertThat(context.getStartupFailure())
@@ -43,18 +59,24 @@ class GatewayJwtConfigurationTest {
 
 	@Test
 	void canDisableJwtConfigurationForIsolatedTests() {
-		new ApplicationContextRunner()
-				.withUserConfiguration(ClockConfig.class, GatewayJwtConfiguration.class)
+		runner()
 				.withPropertyValues("apseogage.gateway.jwt.enabled=false")
 				.run(context -> assertThat(context)
 						.hasNotFailed()
-						.doesNotHaveBean(GatewayJwtVerifier.class));
+						.doesNotHaveBean(GatewayJwtVerifier.class)
+						.doesNotHaveBean(FilterRegistrationBean.class));
 	}
 
 	private static ApplicationContextRunner context(String publicKey) {
+		return runner()
+				.withPropertyValues("apseogage.gateway.jwt.public-key-base64=" + publicKey);
+	}
+
+	private static ApplicationContextRunner runner() {
 		return new ApplicationContextRunner()
 				.withUserConfiguration(ClockConfig.class, GatewayJwtConfiguration.class)
-				.withPropertyValues("apseogage.gateway.jwt.public-key-base64=" + publicKey);
+				// 필터가 401 본문을 규약 §8.1 형식으로 직렬화하는 데 쓴다.
+				.withBean(ObjectMapper.class, ObjectMapper::new);
 	}
 
 	private static String publicKey(KeyPair pair) {
