@@ -308,13 +308,23 @@ loan_account_external_loan_uq  UNIQUE (data_source_id, ...)  -- data_source_id �
 통과 정책을 다시 검토할 수 있다. **다만 마이그레이션이 필요하다** — BE-003 은 D-1 에서
 마이그레이션 0개로 정했으므로 그 결정도 함께 되돌려야 한다.
 
-### OI-033 · 사업장별 `userKey` 를 만들 수 없다 — Financial 이 `businessPublicId` 를 모른다
+### OI-033 · 사업장별 `userKey` 를 만들 수 없다 — **BE-004 착수 전 필수 해소**
 
 | | |
 | --- | --- |
-| 결정권자 | 김민서 · Gateway 담당 |
-| 기한 | **다중 사업장을 지원하기 전** |
-| 영향 | DS-06 · DS-02 의 REAL 경로 · OI-005 Q1(D)의 실행 |
+| 성격 | **차단 요인.** BE-003 은 막지 않지만 **BE-004 를 직접 막는다** |
+| 기한 | **BE-004 착수 전** |
+| 영향 | BE-004(DS-07·DS-08) · DS-06 · DS-02 의 REAL 경로 · OI-005 Q1(D)의 실행 |
+
+> [!CAUTION]
+> **BE-004 는 이것이 해소되기 전에 착수할 수 없다.**
+>
+> BE-003 은 `data_source` 행만 만들고 제공자 호출이 DS-06 하나뿐이어서 폴백으로 버틴다.
+> 그런데 BE-004 는 **1원 인증을 실제로 실행**한다 —
+> `startOwnershipVerification` · `confirmOwnershipVerification` 이 전부 `userKey` 로 나간다.
+> 사업장별로 갈리지 않으면 **두 번째 사업장의 소유 확인이 첫 번째 사업장 계정으로 나가고,
+> 그 결과 두 번째 사업장이 첫 번째의 계좌를 연결하게 된다.** 계좌 소유 확인의 의미가
+> 사라지는 것이므로 폴백으로 넘길 수 없다.
 
 OI-005 Q1 은 D(저장하지 않고 Redis 캐시 + 계정 API 재획득), OI-018 은
 `userId = {businessPublicId}@apseogage.local` 로 확정됐다. **그런데 그 주소를 Financial 이
@@ -332,14 +342,28 @@ OI-005 Q1 은 D(저장하지 않고 Redis 캐시 + 계정 API 재획득), OI-018
 > `businessId` 로 코드에서 막아도, 제공자 호출 자체가 남의 계정으로 나간다.
 > 그 전에 아래를 해결해야 한다.
 
-#### 필요한 것 세 가지
+#### 필요한 것 세 가지 — 누가 하는가
 
-1. `businessId`(숫자) → `businessPublicId` 매핑. 후보 — ① Gateway 가 헤더를 하나 더 넘긴다
-   ② Internal REST 로 Auth 에 묻는다 ③ Financial 이 사본을 갖는다
-2. `SsafyMemberClient` 를 빈으로 노출 (지금은 `AdapterSelectionConfig` 안에서만 만들어진다)
-3. Redis 캐시 `ssafy:userkey:{businessId}`
+| # | 필요한 것 | 담당 | 판단 근거 |
+| --- | --- | --- | --- |
+| 1 | `businessId`(숫자) → `businessPublicId` 매핑 | **김민서 담당 아님.** Gateway 담당(박재명) 또는 Auth 담당 | 아래 참조 |
+| 2 | `SsafyMemberClient` 를 빈으로 노출 | **김민서** (financial-service 안) | `AdapterSelectionConfig` 는 INF-001 산출물이고 financial 소유다 |
+| 3 | Redis 캐시 `ssafy:userkey:{businessId}` | **김민서** (financial-service 안) | `AdapterConfiguredCredentialResolver` 를 갈아 끼우는 일이다 |
 
-셋 다 `AdapterConfiguredCredentialResolver` 하나만 갈아 끼우면 되고 `FinancialAccountPort`
+**1번이 김민서 담당이 아닌 이유.** 세 후보 모두 financial 밖에서 결정·구현해야 한다.
+
+| 후보 | 누가 | 비고 |
+| --- | --- | --- |
+| ① Gateway 가 `X-Business-Public-Id` 헤더를 하나 더 넘긴다 | **Gateway 담당** | 공통규약 §13.2 의 헤더 목록을 고치는 일이다. **가장 싸다** — Gateway 는 이미 Ownership 판정에서 그 값을 들고 있다 |
+| ② Internal REST 로 Auth 에 묻는다 | **Auth 담당** + 김민서 | Auth 에 새 내부 계약(`AUTH-Ixx`)이 필요하다. 호출이 매번 늘어난다 |
+| ③ Financial 이 사본을 갖는다 | 김민서 | 이벤트로 동기화해야 하고 `core.business` 를 사실상 복제한다. **권하지 않는다** |
+
+권장은 **①**이다. 헤더 한 칸을 늘리는 것이 새 내부 계약이나 데이터 복제보다 싸고,
+Gateway 가 이미 그 값을 알고 있다. 다만 **공통규약 §13.2 를 고치는 결정이라 김민서가
+단독으로 정할 수 없다** — 리뷰어가 Gateway·Auth 담당자에게 넘겨야 한다.
+
+2·3번은 1번이 정해진 뒤 financial-service 안에서 끝난다.
+`AdapterConfiguredCredentialResolver` 하나만 갈아 끼우면 되고 `FinancialAccountPort`
 시그니처는 바뀌지 않는다 — 그것이 포트가 `ProviderCredential` 을 인자로 받는 이유다.
 
 ### OI-032 · `MANUAL` source_type 은 `ds.md` 의 `type` enum 에 없다
@@ -1208,7 +1232,7 @@ Toss Place 연동과 표준 파일 Import 를 같은 매장에 붙이면 **같�
 | 전 작업 공통 | **OI-022 (연동원 담당자 미지정 3건)** — 담당자가 없으면 OI-001·OI-002·OI-003 이 진행되지 않는다 |
 | BE-001 | 없음 |
 | BE-003 | ~~OI-005 · OI-018~~ **둘 다 해소됐다 (2026-09-10)** — OI-005 Q1 = D, OI-018 = 합성 주소 + 사업장 단위. 착수함 (`S15P21A308-233`). 남긴 것: **OI-025 (Gateway 프록시 없이는 외부 호출 불가)** · OI-026 · OI-027 · OI-028 · OI-029 · OI-030 · OI-031 · OI-032 · OI-033 · **OI-034 (Redis 장애 시 503 — 확정)** |
-| BE-004 | **OI-017 (1원 인증 시도 제한·만료 — 제공자가 막지 않으므로 우리가 구현한다)**, OI-021 (계좌 B 사용) · **OI-030 (`av_` 로 발급해야 한다 — 다른 값을 쓰면 배포된 DS-02·04 가 전부 400)**. ~~OI-005 · OI-018~~ 해소됨 |
+| BE-004 | **OI-033 (사업장별 userKey — 착수 전 필수 해소. 1원 인증이 전부 userKey 로 나가므로 폴백으로 넘길 수 없다. §1번은 Gateway·Auth 영역이라 리뷰어가 넘겨야 한다)** · **OI-017 (1원 인증 시도 제한·만료 — 제공자가 막지 않으므로 우리가 구현한다)** · **OI-030 (`av_` 로 발급해야 한다 — 다른 값을 쓰면 배포된 DS-02·04 가 전부 400)** · OI-021 (계좌 B 사용). ~~OI-005 · OI-018~~ 해소됨 |
 | DS-07 / DS-08 계약 | **OI-017** — 시도 제한·만료 파라미터가 API 계약에 드러나야 한다. 현재 `ds.md` 는 429 시도초과 / 410 만료 응답만 정의하고 **임계값·만료 시간을 어디에도 적지 않는다.** 값이 정해지면 계약 문서에 명시한다 |
 | BE-005 | 없음 — H1007 제약과 `source_fingerprint` 규칙이 확정됐다. 단 **OI-024 (불완전 슬라이스 저장 계약)** 를 구현하고, §3 의 `AccountTokens`·`MaskingRules` 소유권과 **OI-021 (멱등성 검증은 계좌 A 에서)** 를 지킨다. **OI-029 (`opened_at` 을 저장할지 — 저장하면 `NO_SOURCE_DATA` 를 낼 수 있다)** 도 여기서 판단한다 |
 | BE-006 | OI-014 (버리는 부채 필드) · **OI-005 Q2 (대출 OAuth 토큰을 어디 둘지 — 착수 전 결정. B 또는 C, 현재 기울기는 C)** |
