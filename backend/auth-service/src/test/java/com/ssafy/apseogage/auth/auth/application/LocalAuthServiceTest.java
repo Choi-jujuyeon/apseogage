@@ -62,7 +62,7 @@ class LocalAuthServiceTest {
 		JwtProvider jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		SessionService sessionService = new SessionService(
-				refreshTokenRepository, identityRepository, jwtProvider,
+				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
 				new SessionConfiguration.RefreshTokenTtl(RefreshToken.DEFAULT_TIME_TO_LIVE), clock);
 		service = new LocalAuthService(
 				userRepository, identityRepository, passwordEncoder, sessionService, clock);
@@ -107,7 +107,7 @@ class LocalAuthServiceTest {
 	@Test
 	@DisplayName("없는 이메일도 Hash 비교를 수행하고 INVALID_CREDENTIALS만 반환한다")
 	void hidesWhetherEmailExists() {
-		when(identityRepository.findByProviderAndProviderUserId(
+		when(identityRepository.findUserPublicIdByProviderAndProviderUserId(
 				AuthProvider.LOCAL, "missing@example.com")).thenReturn(Optional.empty());
 		when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
 
@@ -124,8 +124,7 @@ class LocalAuthServiceTest {
 		AppUser user = AppUser.register("owner@example.com", "김사장", NOW);
 		AuthIdentity identity = AuthIdentity.local(
 				user, "owner@example.com", "bcrypt-hash", NOW);
-		when(identityRepository.findByProviderAndProviderUserId(
-				AuthProvider.LOCAL, "owner@example.com")).thenReturn(Optional.of(identity));
+		givenLoginIdentity(user, identity);
 		when(passwordEncoder.matches(RAW_PASSWORD, "bcrypt-hash")).thenReturn(true);
 
 		AuthenticatedSession result = service.login(" Owner@Example.COM ", RAW_PASSWORD);
@@ -141,8 +140,7 @@ class LocalAuthServiceTest {
 		AppUser user = AppUser.register("owner@example.com", "김사장", NOW);
 		AuthIdentity identity = AuthIdentity.local(
 				user, "owner@example.com", "bcrypt-hash", NOW);
-		when(identityRepository.findByProviderAndProviderUserId(
-				AuthProvider.LOCAL, "owner@example.com")).thenReturn(Optional.of(identity));
+		givenLoginIdentity(user, identity);
 		when(passwordEncoder.matches("wrong-password", "bcrypt-hash")).thenReturn(false);
 
 		assertThatThrownBy(() -> service.login("owner@example.com", "wrong-password"))
@@ -194,5 +192,15 @@ class LocalAuthServiceTest {
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.VALIDATION_ERROR);
 		verify(userRepository, never()).save(any());
+	}
+
+	private void givenLoginIdentity(AppUser user, AuthIdentity identity) {
+		when(identityRepository.findUserPublicIdByProviderAndProviderUserId(
+				AuthProvider.LOCAL, "owner@example.com"))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
+		when(identityRepository.findByUserAndProvider(user, AuthProvider.LOCAL))
+				.thenReturn(Optional.of(identity));
 	}
 }

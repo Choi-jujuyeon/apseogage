@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
@@ -43,6 +44,8 @@ class SessionServiceTest {
 	@Mock
 	private RefreshTokenRepository refreshTokenRepository;
 	@Mock
+	private AppUserRepository userRepository;
+	@Mock
 	private AuthIdentityRepository identityRepository;
 
 	private SessionService service;
@@ -58,7 +61,7 @@ class SessionServiceTest {
 		jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		service = new SessionService(
-				refreshTokenRepository, identityRepository, jwtProvider,
+				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
 				new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
 	}
@@ -174,7 +177,8 @@ class SessionServiceTest {
 	@Test
 	@DisplayName("없는 Token은 REFRESH_TOKEN_INVALID로 거절한다")
 	void rejectsUnknownToken() {
-		when(refreshTokenRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
+				.thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.rotate("forged-token"))
 				.isInstanceOf(BusinessException.class)
@@ -197,7 +201,8 @@ class SessionServiceTest {
 	@Test
 	@DisplayName("모르는 Token으로 로그아웃해도 조용히 성공한다")
 	void closeIsIdempotentForUnknownToken() {
-		when(refreshTokenRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
+				.thenReturn(Optional.empty());
 
 		service.close("already-gone");
 
@@ -209,6 +214,8 @@ class SessionServiceTest {
 	void closeAllRevokesLiveSessions() {
 		RefreshToken first = RefreshToken.issue(user, "hash-1", NOW, TTL);
 		RefreshToken second = RefreshToken.issue(user, "hash-2", NOW, TTL);
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
 		when(refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user))
 				.thenReturn(List.of(first, second));
 
@@ -222,6 +229,10 @@ class SessionServiceTest {
 
 	private RefreshToken givenStoredToken(SecretToken secret, Instant issuedAt) {
 		RefreshToken stored = RefreshToken.issue(user, secret.hash(), issuedAt, TTL);
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
 		when(refreshTokenRepository.findByTokenHash(secret.hash())).thenReturn(Optional.of(stored));
 		return stored;
 	}

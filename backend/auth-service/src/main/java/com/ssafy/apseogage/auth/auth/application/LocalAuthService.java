@@ -89,10 +89,15 @@ public class LocalAuthService {
 	@Transactional
 	public AuthenticatedSession login(String email, String password) {
 		String normalizedEmail = EmailAddress.normalizeOrNull(email);
-		AuthIdentity identity = normalizedEmail == null
-				? null
-				: identityRepository.findByProviderAndProviderUserId(
-						AuthProvider.LOCAL, normalizedEmail).orElse(null);
+		String userPublicId = normalizedEmail == null ? null : identityRepository
+				.findUserPublicIdByProviderAndProviderUserId(AuthProvider.LOCAL, normalizedEmail)
+				.orElse(null);
+		AppUser user = userPublicId == null ? null : userRepository
+				.findByPublicIdForUpdate(userPublicId)
+				.orElse(null);
+		AuthIdentity identity = user == null ? null : identityRepository
+				.findByUserAndProvider(user, AuthProvider.LOCAL)
+				.orElse(null);
 
 		String hashToCheck = identity == null ? dummyPasswordHash : identity.passwordHash();
 		boolean passwordMatches = passwordEncoder.matches(password == null ? "" : password, hashToCheck);
@@ -101,7 +106,7 @@ public class LocalAuthService {
 		}
 
 		identity.recordLogin(clock.instant());
-		return authenticated(identity.user());
+		return authenticated(user);
 	}
 
 	private AuthenticatedSession authenticated(AppUser user) {

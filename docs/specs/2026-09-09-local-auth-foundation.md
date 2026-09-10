@@ -33,7 +33,9 @@ Jira: S15P21A308-331 (BE-002-1)
 - 없음
 
 요구사항과 차이:
-- AUTH-01~03·05·07·13·14가 모두 `REVIEW`이므로 이번 변경은 Public HTTP 계약을 구현하지 않는다.
+- 작업 시작 당시 AUTH-01~03·05·07·13·14는 `REVIEW`였다. 이후 담당자 합의로 `READY` 전환해
+  Auth Service의 `/internal/auth/**` Controller·DTO를 같은 브랜치에 구현했다. 공개
+  `/api/v1/auth/**` 라우팅과 응답 조립은 Gateway 작업에 남아 있다.
 - Refresh Token은 담당자 결정에 따라 `core.refresh_token` 테이블에 Hash로 저장하고 Redis는 보조로 둔다.
   ERD·Flyway V1에 저장 모델이 없어 Flyway V2로 추가했다.
 - AUTH-05 예시의 `rt_01JAV7K3M2Q8XZ`는 그대로 쓰지 않았다. ULID는 앞 10자가 생성 시각이라 비밀값에 맞지 않다.
@@ -49,7 +51,8 @@ Jira: S15P21A308-331 (BE-002-1)
   주석이 정해둔 값이며 임의로 만든 접두어가 아니다. 이 ID는 응답에 나가지 않는다.
 
 API 변경 여부:
-- 없음
+- AUTH-01·02·03·05·07·13·14를 `READY`로 전환했다.
+- Gateway → Auth의 `AUTH-I02`~`AUTH-I08` Internal REST 계약과 Controller·DTO를 추가했다.
 
 Event Contract 변경 여부:
 - 없음
@@ -74,7 +77,7 @@ Event Contract 변경 여부:
 
 - Gateway의 `/api/v1/**` Public Controller·Request·Response DTO
 - Redis Access Token·인가·멱등성 Cache
-- 비밀번호 재설정 메일 발송과 AUTH-13·14 HTTP 처리
+- 비밀번호 재설정 메일 발송
 - 비밀번호 재설정 성공 시의 Redis 세션·인가 Cache 제거 (AUTH-14 §5). Refresh Token 폐기는 구현했다
 - Rotation 재사용 탐지 시 해당 사용자 세션 전체 폐기 (보안 하드닝 BE-040)
 - AUTH-13의 이메일·IP 요청 제한 (`RATE_LIMITED`)
@@ -126,12 +129,19 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 재발급마다 Refresh Token도 새로 준다(Rotation). 14일 동안 같은 값을 계속 쓰면 한 번 새어나간 값이
 14일 내내 유효하다. `used_at`과 `revoked_at`을 나눈 이유는 정상 Rotation과 강제 폐기를 구분해야 하기 때문이다.
 
+로그인·재설정·Refresh Token 변경은 같은 사용자의 `app_user` 행을 `PESSIMISTIC_WRITE`로 먼저 잠근다.
+항상 존재하는 사용자 행을 공통 잠금점으로 삼아 최초 재설정 Token 발급, Token 일회 소비,
+비밀번호 변경과 세션 폐기를 사용자 단위로 직렬화한다. 이 경계 때문에 오래된 비밀번호 검증 결과가
+재설정 완료 뒤 세션을 만들거나 이전 Hash를 다시 저장할 수 없다.
+
 로그아웃은 모르는 Token이 와도 성공으로 둔다. 여러 번 눌려도 같은 결과여야 하고, "그런 세션 없음"을
 알려주면 남의 Token 값을 확인해 주는 셈이 된다.
 
 ## API 영향
 
-없다. 관련 Public API는 모두 `REVIEW`이며 이번 변경에서 Controller와 DTO를 추가하지 않는다.
+관련 Public API를 `READY`로 전환했고, Gateway가 호출할 `AUTH-I02`~`AUTH-I08` Controller와 DTO를
+추가했다. `/internal/auth/**`는 `X-Request-Id`와 `X-Internal-Caller: gateway`가 모두 있어야 하며,
+누락·공백·잘못된 호출자는 Controller 진입 전에 `401 UNAUTHORIZED`로 거절한다.
 
 ## DB 영향
 
@@ -179,17 +189,26 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 - 로그아웃한 Token으로는 재발급할 수 없고, 모르는 Token으로 로그아웃해도 조용히 성공한다.
 - 만료된 Refresh Token은 `REFRESH_TOKEN_EXPIRED`이고 만료 시각과 현재 시각이 같으면 만료다.
 - 비밀번호 재설정은 살아 있던 모든 세션을 끊는다.
+- 로그인과 비밀번호 재설정이 겹쳐도 새 비밀번호가 유지되고 이전 비밀번호 세션은 남지 않는다.
+- Refresh Token과 재설정 Token의 동시 소비는 한 요청만 성공한다.
+- 동시 재설정 발급 뒤에는 사용할 수 있는 Token이 하나만 남는다.
+- SUSPENDED·WITHDRAWN 사용자는 기존 Refresh Token으로 재발급할 수 없다.
+- Internal Auth 요청은 두 필수 헤더가 없으면 fail-closed로 거절한다.
 - 전체 Auth 테스트와 ArchitectureRulesTest를 JDK 21에서 실행한다.
 
 ## 검증 기록
 
-2026-09-09 `./gradlew :auth-service:test` (JDK 21, Temurin 21.0.12.1) **122개 전부 통과**다.
+2026-09-10 `./gradlew :auth-service:test --rerun-tasks` (JDK 21, Temurin 21.0.12.1)
+**134개 전부 통과**다. 기존 122개와 실제 PostgreSQL 동시성 회귀 7개, Internal 필수 헤더
+회귀 5개를 함께 실행했다.
 
 | 테스트 | 개수 |
 | --- | --- |
 | `CommonErrorContractTest` | 23 |
 | `PasswordResetServiceTest` | 14 |
-| `AuthInternalApiTest` | 14 |
+| `AuthInternalApiTest` | 16 |
+| `AuthConcurrencyRegressionTest` | 7 |
+| `AuthInternalHeaderIntegrationTest` | 3 |
 | `JwtProviderTest` | 13 |
 | `SessionServiceTest` | 12 |
 | `LocalAuthServiceTest` | 8 |

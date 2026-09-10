@@ -214,7 +214,7 @@ POST /api/v1/auth/signup
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
+| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
 | refreshToken | 리프레시 토큰 (14일) | String | O | `8xKq2mVn...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
@@ -227,7 +227,7 @@ POST /api/v1/auth/signup
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP",
   "tokenType": "Bearer",
   "expiresIn": 1800,
@@ -370,7 +370,7 @@ POST /api/v1/auth/login
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
+| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
 | refreshToken | 리프레시 토큰 (14일) | String | O | `8xKq2mVn...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
@@ -384,7 +384,7 @@ POST /api/v1/auth/login
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP",
   "tokenType": "Bearer",
   "expiresIn": 1800,
@@ -517,7 +517,7 @@ POST /api/v1/auth/social/login
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
+| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
 | refreshToken | 리프레시 토큰 (14일) | String | O | `8xKq2mVn...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 액세스 토큰 만료 초 | number | O | 1800 |
@@ -531,7 +531,7 @@ POST /api/v1/auth/social/login
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP",
   "tokenType": "Bearer",
   "expiresIn": 1800,
@@ -654,7 +654,7 @@ POST /api/v1/auth/token/refresh
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 새 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
+| accessToken | 새 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
 | refreshToken | 새 리프레시 토큰 (14일) | String | O | `Qn7vXaYuTiObP...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
@@ -665,7 +665,7 @@ POST /api/v1/auth/token/refresh
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "Qn7vXaYuTiObP3mVnR4tZ8xKq2cLdE6sHgJfKpBw1",
   "tokenType": "Bearer",
   "expiresIn": 1800,
@@ -1331,7 +1331,7 @@ POST /api/v1/auth/identities/link
 | linkedProvider | 이번에 연결된 제공자. `LOCAL` \| `TOSS` \| `KAKAO` | String(ENUM) | O | `KAKAO` |
 | identities | 연결 완료 후 전체 로그인 수단 | Array | O | `[{}]` |
 | businessId | 연결 후 접근 가능한 대표 사업장 | String | X | `biz_01JAV8` |
-| accessToken | 연결된 사용자 기준으로 재발급된 토큰 | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
+| accessToken | 연결된 사용자 기준으로 재발급된 토큰 | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
 | refreshToken | 재발급 리프레시 토큰 | String | O | `rt_01JT4M2` |
 | linkedAt | 연결 시각 | String | O | `2026-09-05T12:15:00+09:00` |
 
@@ -1344,7 +1344,7 @@ POST /api/v1/auth/identities/link
     { "provider": "KAKAO", "maskedIdentifier": "ka***@kakao", "linkedAt": "2026-09-05T12:15:00+09:00" }
   ],
   "businessId": "biz_01JAV8",
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "rt_01JT4M2",
   "linkedAt": "2026-09-05T12:15:00+09:00"
 }

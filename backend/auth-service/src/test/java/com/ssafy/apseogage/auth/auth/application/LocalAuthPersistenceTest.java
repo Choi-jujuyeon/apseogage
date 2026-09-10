@@ -31,13 +31,14 @@ class LocalAuthPersistenceTest {
 	@Test
 	void signupPersistsHashedPasswordAndLoginReturnsSamePublicUser() {
 		String rawPassword = "Example!2026";
+		long usersBefore = userRepository.count();
 
 		AuthenticatedSession signup = localAuthService.signup(
 				" Owner@Example.COM ", rawPassword, "김사장", true);
 
 		assertThat(signup.userId().value()).startsWith("usr_");
 		assertThat(signup.email()).isEqualTo("owner@example.com");
-		assertThat(userRepository.count()).isOne();
+		assertThat(userRepository.count()).isEqualTo(usersBefore + 1);
 
 		var identity = identityRepository.findByProviderAndProviderUserId(
 				AuthProvider.LOCAL, "owner@example.com").orElseThrow();

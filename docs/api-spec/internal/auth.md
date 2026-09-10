@@ -42,6 +42,8 @@ Gateway가 공개 `/api/v1/auth/**`를 받아 아래 경로로 넘긴다. 요청
 
 **`X-User-Id`·`X-Business-Id`·`X-Store-Id`를 받지 않는다.** 전부 사용자 문맥이 아직 없거나
 문맥 자체가 조회 대상인 호출이다 (§13.3). `X-Request-Id`·`X-Internal-Caller`는 필수다.
+이 계약의 소비자는 Gateway 하나이므로 `X-Internal-Caller` 값은 `gateway`여야 한다. 누락·공백·
+다른 호출자 값은 Controller에 진입시키지 않고 `401 UNAUTHORIZED`로 거절한다.
 
 `AUTH-I06` 로그아웃은 공개 계약이 `Authorization`을 요구하지만, 끊을 대상은 본문의
 `refreshToken`이 정한다. Refresh Token 자체가 그 세션의 자격증명이므로 사용자 헤더가 없어도

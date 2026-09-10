@@ -3,9 +3,12 @@ package com.ssafy.apseogage.auth.auth.infrastructure;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
+import com.ssafy.apseogage.auth.auth.domain.IdentityLinkStatus;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface AuthIdentityRepository extends JpaRepository<AuthIdentity, Long> {
 
@@ -13,6 +16,15 @@ public interface AuthIdentityRepository extends JpaRepository<AuthIdentity, Long
 
 	Optional<AuthIdentity> findByProviderAndProviderUserId(
 			AuthProvider provider, String providerUserId);
+
+	@Query("""
+			select u.publicId
+			from AuthIdentity i join i.user u
+			where i.provider = :provider and i.providerUserId = :providerUserId
+			""")
+	Optional<String> findUserPublicIdByProviderAndProviderUserId(
+			@Param("provider") AuthProvider provider,
+			@Param("providerUserId") String providerUserId);
 
 	/**
 	 * 사용자의 특정 Provider 로그인 수단을 찾는다.
@@ -22,5 +34,5 @@ public interface AuthIdentityRepository extends JpaRepository<AuthIdentity, Long
 	Optional<AuthIdentity> findByUserAndProvider(AppUser user, AuthProvider provider);
 
 	/** 연결된 로그인 수단 목록 (AUTH-03 응답의 linkedProviders). */
-	List<AuthIdentity> findByUser(AppUser user);
+	List<AuthIdentity> findByUserAndLinkStatus(AppUser user, IdentityLinkStatus linkStatus);
 }

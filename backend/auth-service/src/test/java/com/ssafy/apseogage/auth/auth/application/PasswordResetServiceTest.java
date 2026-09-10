@@ -14,6 +14,7 @@ import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.PasswordResetToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.PasswordResetTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
@@ -43,6 +44,8 @@ class PasswordResetServiceTest {
 	@Mock
 	private AuthIdentityRepository identityRepository;
 	@Mock
+	private AppUserRepository userRepository;
+	@Mock
 	private PasswordResetTokenRepository tokenRepository;
 	@Mock
 	private PasswordEncoder passwordEncoder;
@@ -57,6 +60,7 @@ class PasswordResetServiceTest {
 	void setUp() {
 		service = new PasswordResetService(
 				identityRepository,
+				userRepository,
 				tokenRepository,
 				passwordEncoder,
 				sessionService,
@@ -126,7 +130,8 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("없는 이메일은 Token을 만들지 않고 같은 빈 결과를 준다")
 	void hidesWhetherAccountExists() {
-		when(identityRepository.findByProviderAndProviderUserId(AuthProvider.LOCAL, "missing@example.com"))
+		when(identityRepository.findUserPublicIdByProviderAndProviderUserId(
+				AuthProvider.LOCAL, "missing@example.com"))
 				.thenReturn(Optional.empty());
 
 		Optional<PasswordResetIssued> issued = service.requestReset("missing@example.com");
@@ -242,7 +247,7 @@ class PasswordResetServiceTest {
 	@Test
 	@DisplayName("없는 Token은 만료와 같은 코드로 거절해 유효한 Token을 찾을 수 없게 한다")
 	void rejectsUnknownTokenAsExpired() {
-		when(tokenRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+		when(tokenRepository.findUserPublicIdByTokenHash(anyString())).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.confirmReset("forged-token", NEW_PASSWORD))
 				.isInstanceOf(BusinessException.class)
@@ -285,12 +290,20 @@ class PasswordResetServiceTest {
 	}
 
 	private void givenLocalIdentityExists() {
-		when(identityRepository.findByProviderAndProviderUserId(AuthProvider.LOCAL, EMAIL))
+		when(identityRepository.findUserPublicIdByProviderAndProviderUserId(
+				AuthProvider.LOCAL, EMAIL)).thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
+		when(identityRepository.findByUserAndProvider(user, AuthProvider.LOCAL))
 				.thenReturn(Optional.of(identity));
 	}
 
 	private PasswordResetToken givenStoredToken(SecretToken token, Instant issuedAt) {
 		PasswordResetToken stored = PasswordResetToken.issue(user, token.hash(), issuedAt);
+		when(tokenRepository.findUserPublicIdByTokenHash(token.hash()))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
 		when(tokenRepository.findByTokenHash(token.hash())).thenReturn(Optional.of(stored));
 		return stored;
 	}

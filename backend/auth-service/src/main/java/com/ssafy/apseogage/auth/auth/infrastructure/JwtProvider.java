@@ -27,8 +27,8 @@ import java.util.Objects;
  * Auth 만 Token 을 발급한다는 경계가 무너진다 (NFR-011, {@code CURRENT_STATE.md}).
  * 개인키는 이 서비스에만 있고 Gateway 는 공개키로 <b>검증만</b> 한다.
  *
- * <p>Refresh Token 은 여기서 다루지 않는다. 그쪽은 JWT 가 아니라 {@code rt_}+ULID 인
- * 불투명 토큰이고, 폐기할 수 있어야 하므로 저장소가 필요하다 (규약 §2).
+ * <p>Refresh Token 은 여기서 다루지 않는다. 그쪽은 JWT가 아니라 32-byte 난수로 만든
+ * 불투명 토큰이고, 폐기할 수 있어야 하므로 Hash를 저장소에 남긴다 (규약 §2).
  *
  * <p>시계를 주입받는 이유는 {@link com.ssafy.apseogage.auth.common.config.ClockConfig} 와 같다 —
  * 만료 검증을 테스트하려면 시간을 앞으로 돌릴 수 있어야 한다.

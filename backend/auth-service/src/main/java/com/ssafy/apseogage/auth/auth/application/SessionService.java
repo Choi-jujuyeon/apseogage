@@ -3,8 +3,11 @@ package com.ssafy.apseogage.auth.auth.application;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
+import com.ssafy.apseogage.auth.auth.domain.IdentityLinkStatus;
 import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.domain.UserStatus;
+import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
@@ -33,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SessionService {
 
 	private final RefreshTokenRepository refreshTokenRepository;
+	private final AppUserRepository userRepository;
 	private final AuthIdentityRepository identityRepository;
 	private final JwtProvider jwtProvider;
 	private final RefreshTokenTtl refreshTokenTtl;
@@ -40,11 +44,13 @@ public class SessionService {
 
 	public SessionService(
 			RefreshTokenRepository refreshTokenRepository,
+			AppUserRepository userRepository,
 			AuthIdentityRepository identityRepository,
 			JwtProvider jwtProvider,
 			RefreshTokenTtl refreshTokenTtl,
 			Clock clock) {
 		this.refreshTokenRepository = refreshTokenRepository;
+		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
 		this.jwtProvider = jwtProvider;
 		this.refreshTokenTtl = refreshTokenTtl;
@@ -54,6 +60,9 @@ public class SessionService {
 	/** 인증에 성공한 사용자의 새 세션을 연다 (AUTH-02·03·04). */
 	@Transactional
 	public AuthenticatedSession open(AppUser user) {
+		if (user.status() != UserStatus.ACTIVE) {
+			throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+		}
 		SecretToken secret = SecretToken.generate();
 		refreshTokenRepository.save(
 				RefreshToken.issue(
@@ -71,6 +80,9 @@ public class SessionService {
 	public AuthenticatedSession rotate(String rawRefreshToken) {
 		Instant now = clock.instant();
 		String requestedHash = SecretToken.hashOf(rawRefreshToken);
+		String userPublicId = refreshTokenRepository.findUserPublicIdByTokenHash(requestedHash)
+				.orElseThrow(() -> new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID));
+		AppUser user = lockUser(userPublicId);
 
 		RefreshToken token = refreshTokenRepository.findByTokenHash(requestedHash)
 				// UNIQUE(token_hash) 조회로 값은 확인됐지만 상수 시간으로 한 번 더 비교한다.
@@ -84,14 +96,17 @@ public class SessionService {
 		if (token.isExpired(now)) {
 			throw new BusinessException(ErrorCode.REFRESH_TOKEN_EXPIRED);
 		}
+		if (user.status() != UserStatus.ACTIVE) {
+			throw new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID);
+		}
 
 		token.markUsed(now);
 		refreshTokenRepository.save(token);
 
 		SecretToken next = SecretToken.generate();
 		refreshTokenRepository.save(RefreshToken.issue(
-				token.user(), next.hash(), now, refreshTokenTtl.value()));
-		return session(token.user(), next.raw());
+				user, next.hash(), now, refreshTokenTtl.value()));
+		return session(user, next.raw());
 	}
 
 	/**
@@ -102,7 +117,13 @@ public class SessionService {
 	 */
 	@Transactional
 	public void close(String rawRefreshToken) {
-		refreshTokenRepository.findByTokenHash(SecretToken.hashOf(rawRefreshToken))
+		String tokenHash = SecretToken.hashOf(rawRefreshToken);
+		var userPublicId = refreshTokenRepository.findUserPublicIdByTokenHash(tokenHash);
+		if (userPublicId.isEmpty()) {
+			return;
+		}
+		lockUser(userPublicId.orElseThrow());
+		refreshTokenRepository.findByTokenHash(tokenHash)
 				.ifPresent(token -> {
 					token.revoke(clock.instant());
 					refreshTokenRepository.save(token);
@@ -119,8 +140,9 @@ public class SessionService {
 	 */
 	@Transactional
 	public int closeAll(AppUser user) {
+		AppUser lockedUser = lockUser(user.publicId().value());
 		List<RefreshToken> live =
-				refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user);
+				refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(lockedUser);
 		Instant now = clock.instant();
 		live.forEach(token -> token.revoke(now));
 		refreshTokenRepository.saveAll(live);
@@ -129,10 +151,15 @@ public class SessionService {
 
 	/** 연결된 로그인 수단 (AUTH-03 응답의 linkedProviders). */
 	private List<AuthProvider> linkedProviders(AppUser user) {
-		return identityRepository.findByUser(user).stream()
+		return identityRepository.findByUserAndLinkStatus(user, IdentityLinkStatus.LINKED).stream()
 				.map(AuthIdentity::provider)
 				.distinct()
 				.toList();
+	}
+
+	private AppUser lockUser(String publicId) {
+		return userRepository.findByPublicIdForUpdate(publicId)
+				.orElseThrow(() -> new IllegalStateException("인증 사용자를 찾을 수 없습니다."));
 	}
 
 	private AuthenticatedSession session(AppUser user, String rawRefreshToken) {

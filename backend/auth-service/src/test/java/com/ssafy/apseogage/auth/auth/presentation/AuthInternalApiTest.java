@@ -24,6 +24,7 @@ import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import com.ssafy.apseogage.auth.common.error.GlobalExceptionHandler;
 import com.ssafy.apseogage.auth.common.web.RequestIdFilter;
+import com.ssafy.apseogage.auth.common.web.InternalRequestHeaderFilter;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -55,19 +56,51 @@ class AuthInternalApiTest {
 	private SessionService sessionService;
 	private PasswordResetService passwordResetService;
 	private MockMvc mvc;
+	private MockMvc headerlessMvc;
 
 	@BeforeEach
 	void setUp() {
 		localAuthService = mock(LocalAuthService.class);
 		sessionService = mock(SessionService.class);
 		passwordResetService = mock(PasswordResetService.class);
+		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		mvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
 						new PasswordResetController(passwordResetService))
-				.setControllerAdvice(new GlobalExceptionHandler(Clock.fixed(NOW, ZoneOffset.UTC)))
-				.addFilters(new RequestIdFilter())
+				.setControllerAdvice(new GlobalExceptionHandler(clock))
+				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
+				.defaultRequest(get("/")
+						.header(RequestIdFilter.HEADER, "auth-api-test")
+						.header(InternalRequestHeaderFilter.CALLER_HEADER, "gateway"))
 				.build();
+		headerlessMvc = MockMvcBuilders.standaloneSetup(
+						new LocalAuthController(localAuthService),
+						new SessionController(sessionService),
+						new PasswordResetController(passwordResetService))
+				.setControllerAdvice(new GlobalExceptionHandler(clock))
+				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
+				.build();
+	}
+
+	@Test
+	@DisplayName("Internal Auth는 X-Internal-Caller가 없으면 fail-closed로 거절한다")
+	void rejectsMissingInternalCaller() throws Exception {
+		headerlessMvc.perform(get("/internal/auth/email-availability")
+						.param("email", EMAIL)
+						.header(RequestIdFilter.HEADER, "missing-caller"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+	}
+
+	@Test
+	@DisplayName("Internal Auth는 호출자가 보낸 X-Request-Id가 없으면 fail-closed로 거절한다")
+	void rejectsMissingRequestId() throws Exception {
+		headerlessMvc.perform(get("/internal/auth/email-availability")
+						.param("email", EMAIL)
+						.header(InternalRequestHeaderFilter.CALLER_HEADER, "gateway"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 	}
 
 	// ────────────────────────────────────────────────────────────
