@@ -56,6 +56,9 @@ workflow:
 # ────────────────────────────────────────────────────────────
 .backend-changes: &backend-changes
   - "backend/**/*"
+  # 골든 픽스처는 Java Engine 과 대조된다. 픽스처만 바뀐 커밋이 GoldenBaselineTest 없이
+  # 지나가면 Engine 과의 어긋남을 아무도 못 잡는다 (NFR-002).
+  - "infra/seed/**/*"
   - "build.gradle"
   - "settings.gradle"
   - "gradle.properties"
@@ -78,6 +81,26 @@ workflow:
   - ".env.example"
   - "infra/**/*"
   - ".gitlab-ci.yml"
+
+# ────────────────────────────────────────────────────────────
+# Seed 픽스처 — 생성기와 커밋된 산출물이 같은가 (INF-003)
+#
+# backend job 은 "픽스처 <-> Java Engine" 을 본다. 이 job 은 "생성기 <-> 픽스처" 를 본다.
+# 둘은 서로를 대체하지 않는다 — 생성기를 고치고 재생성을 잊으면 여기서만 잡힌다.
+#
+# 표준 라이브러리만 쓰므로 slim 이미지로 충분하다.
+# ────────────────────────────────────────────────────────────
+seed-fixture:
+  stage: test
+  image: python:3.12-slim
+  interruptible: true
+  timeout: 5m
+  rules:
+    - changes:
+        - "infra/seed/**/*"
+        - ".gitlab-ci.yml"
+  script:
+    - python infra/seed/tools/generate_seed.py --verify
 
 # ────────────────────────────────────────────────────────────
 # Backend — 단위 + 통합 테스트
