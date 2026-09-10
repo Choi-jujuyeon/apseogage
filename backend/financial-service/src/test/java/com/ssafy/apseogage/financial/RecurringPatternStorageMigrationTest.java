@@ -258,46 +258,64 @@ class RecurringPatternStorageMigrationTest {
 	@DisplayName("후보별 결과는 성공·실패와 사유가 짝이다 — 한쪽만 있는 행을 막는다")
 	void bulkConfirmItemPairsSucceededWithReason() throws Exception {
 		flyway("latest").migrate();
-		update("INSERT INTO financial.recurring_bulk_confirm"
-				+ " (recurring_bulk_confirm_id, business_id, store_id, idempotency_key, request_hash, created_at)"
-				+ " VALUES (1, 77, 42, ?, 'h1', now())", "key-1");
+		seedBulkConfirm();
 		String item = "INSERT INTO financial.recurring_bulk_confirm_item"
-				+ " (recurring_bulk_confirm_id, recurring_pattern_id, succeeded, failure_reason) VALUES (1, ?, %s)";
+				+ " (recurring_bulk_confirm_id, candidate_public_id, succeeded, failure_reason) VALUES (1, ?, %s)";
 
-		update(String.format(item, "true, NULL"), 1L);
-		update(String.format(item, "false, '이미 처리된 후보입니다.'"), 2L);
+		update(String.format(item, "true, NULL"), "rp_ok");
+		update(String.format(item, "false, '이미 처리된 후보입니다.'"), "rp_failed");
 		// 성공인데 사유가 있다 / 실패인데 사유가 없다 — 둘 다 거절.
-		assertCheckViolation(String.format(item, "true, '사유'"), 2L);
-		assertCheckViolation(String.format(item, "false, NULL"), 1L);
+		assertCheckViolation(String.format(item, "true, '사유'"), "rp_x");
+		assertCheckViolation(String.format(item, "false, NULL"), "rp_y");
 	}
 
 	@Test
 	@DisplayName("같은 일괄 확정에 같은 후보가 두 번 들어가지 않는다")
 	void bulkConfirmItemIsUniquePerCandidate() throws Exception {
 		flyway("latest").migrate();
-		update("INSERT INTO financial.recurring_bulk_confirm"
-				+ " (recurring_bulk_confirm_id, business_id, store_id, idempotency_key, request_hash, created_at)"
-				+ " VALUES (1, 77, 42, ?, 'h1', now())", "key-1");
+		seedBulkConfirm();
 		String item = "INSERT INTO financial.recurring_bulk_confirm_item"
-				+ " (recurring_bulk_confirm_id, recurring_pattern_id, succeeded, failure_reason) VALUES (1, ?, true, NULL)";
+				+ " (recurring_bulk_confirm_id, candidate_public_id, succeeded, failure_reason) VALUES (1, ?, true, NULL)";
 
-		update(item, 1L);
-		assertThatThrownBy(() -> update(item, 1L)).isInstanceOfSatisfying(SQLException.class,
+		update(item, "rp_ok");
+		assertThatThrownBy(() -> update(item, "rp_ok")).isInstanceOfSatisfying(SQLException.class,
 				error -> assertThat(error.getSQLState()).isEqualTo("23505"));
 	}
 
 	@Test
-	@DisplayName("후보별 결과는 실제 후보만 가리킨다 — 없는 후보 ID 는 FK 가 막는다")
-	void bulkConfirmItemRequiresExistingCandidate() throws Exception {
+	@DisplayName("없는 후보도 실패로 남길 수 있다 — 그러지 못하면 재요청의 failedCount 가 달라진다")
+	void bulkConfirmItemRecordsUnknownCandidates() throws Exception {
 		flyway("latest").migrate();
+		seedBulkConfirm();
+
+		update("INSERT INTO financial.recurring_bulk_confirm_item"
+				+ " (recurring_bulk_confirm_id, candidate_public_id, succeeded, failure_reason)"
+				+ " VALUES (1, ?, false, '반복 거래 후보를 찾을 수 없습니다.')", "rp_존재하지않음");
+
+		assertThat(scalar("SELECT candidate_public_id || ':' || succeeded"
+				+ " FROM financial.recurring_bulk_confirm_item WHERE recurring_bulk_confirm_id=1"))
+				.isEqualTo("rp_존재하지않음:false");
+	}
+
+	@Test
+	@DisplayName("일괄 확정을 지우면 후보별 결과도 함께 지워진다")
+	void bulkConfirmItemsCascade() throws Exception {
+		flyway("latest").migrate();
+		seedBulkConfirm();
+		update("INSERT INTO financial.recurring_bulk_confirm_item"
+				+ " (recurring_bulk_confirm_id, candidate_public_id, succeeded, failure_reason)"
+				+ " VALUES (1, ?, true, NULL)", "rp_ok");
+
+		update("DELETE FROM financial.recurring_bulk_confirm WHERE recurring_bulk_confirm_id = ?", 1L);
+
+		assertThat(scalar("SELECT count(*) FROM financial.recurring_bulk_confirm_item")).isEqualTo("0");
+	}
+
+	/** 후보별 결과가 매달릴 일괄 확정 한 건. */
+	private void seedBulkConfirm() throws Exception {
 		update("INSERT INTO financial.recurring_bulk_confirm"
 				+ " (recurring_bulk_confirm_id, business_id, store_id, idempotency_key, request_hash, created_at)"
 				+ " VALUES (1, 77, 42, ?, 'h1', now())", "key-1");
-
-		assertThatThrownBy(() -> update("INSERT INTO financial.recurring_bulk_confirm_item"
-				+ " (recurring_bulk_confirm_id, recurring_pattern_id, succeeded, failure_reason) VALUES (1, ?, true, NULL)", 999L))
-				.isInstanceOfSatisfying(SQLException.class,
-						error -> assertThat(error.getSQLState()).as("23503 foreign_key_violation").isEqualTo("23503"));
 	}
 
 	@Test

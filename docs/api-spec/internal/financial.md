@@ -13,6 +13,7 @@
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
 | [`FIN-I04`](#fin-i04-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
 | [`FIN-I05`](#fin-i05-반복-후보-확인수정제외) | 반복 후보 확인·수정·제외 | Gateway (`REC-02`) | **구현됨** |
+| [`FIN-I06`](#fin-i06-반복-후보-일괄-확정) | 반복 후보 일괄 확정 | Gateway (`REC-03`) | **구현됨** |
 
 ---
 
@@ -478,3 +479,97 @@ Content-Type: application/json
 - [x] `frequency` 전달 → `400`
 - [x] 사업자 공용 후보를 매장 경로로 확정할 수 있다
 - [x] `EXCLUDED` 후보의 응답 `category` 가 추정값으로 채워진다
+
+---
+
+## [FIN-I06] 반복 후보 일괄 확정
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-237`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `REC-03` 을 여기로 라우팅한다 |
+| 타임아웃 | 호출자가 정한다 (§13.5). 후보 수에 비례하므로 10초를 권한다 |
+| 근거 | `REC-03`, `SCR-04`, `FR-NORM-006`, `BR-022` |
+
+### 1. Request
+
+```
+POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm
+Idempotency-Key: {UUID}
+Content-Type: application/json
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `Idempotency-Key` | O | 중복 실행 방지. 없으면 `400` |
+| `candidateIds` | O | 후보 공개 식별자 목록. 빈 배열은 `400` |
+| `status` | O | `CONFIRMED` 또는 `EXCLUDED` |
+
+> [!IMPORTANT]
+> **`MODIFIED` 는 일괄로 할 수 없다.** 후보마다 분류가 달라 한 요청으로 표현되지 않는다. 수정은 `FIN-I05` 로 하나씩 한다.
+>
+> 목록은 **중복을 없애고 정렬해서** 처리한다. 순서만 다른 요청은 같은 요청이고, 후보 잠금 순서가 고정돼 겹치는 두 배치가 서로를 기다리는 교착이 생기지 않는다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `REC-03`) | `POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm` |
+| Financial (내부, `FIN-I06`) | `POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm` |
+
+### 3. Response — 200 OK
+
+`REC-03` 의 응답 본문과 **같다** — `confirmedCount` · `failedCount` · `failures[]` · `twinRebuildRequired`.
+
+> [!IMPORTANT]
+> **부분 실패도 `200` 이다.** 후보 하나가 이미 처리됐다고 전체를 되돌리지 않는다. 실패는 예외가 아니라 `failures` 항목이고, 성공한 확정은 그대로 남는다.
+
+| 실패 사유 | 언제 |
+|---|---|
+| `이미 처리된 후보입니다.` | `DETECTED` 가 아닌 후보 |
+| `반복 거래 후보를 찾을 수 없습니다.` | 없는 후보, 다른 사업장·다른 매장의 후보 |
+
+`confirmedCount` 는 계약의 이름이며 `EXCLUDED` 일괄에도 같은 필드를 쓴다 — 뜻은 "성공 건수" 다.
+
+`twinRebuildRequired` 는 **항상 `true`** 다. 전부 실패한 경우에도 그렇다 — 그 후보들은 이미 확정돼 있고 그 확정이 아직 Twin 에 반영되지 않았을 수 있다. `false` 로 내리면 사용자가 재생성이 필요 없다고 읽는다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 빈 `candidateIds`, `Idempotency-Key` 누락, `CONFIRMED`·`EXCLUDED` 아닌 `status` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치 |
+| `409` | `IDEMPOTENCY_KEY_REUSED` | 같은 키에 **다른 내용** |
+
+**개별 후보의 404 는 없다.** 없는 후보는 `failures` 로 내려간다 — 하나 때문에 전체가 실패하면 일괄의 의미가 없다.
+
+### 5. 멱등성
+
+키는 `(business_id, store_id, idempotency_key)` 로 범위를 묶어 durable 하게 저장한다 (`BR-022`). Redis 에만 두면 소실 시 같은 일괄 확정이 두 번 적용된다.
+
+| 재요청 | 처리 |
+|---|---|
+| 같은 키 · 같은 내용 | **저장된 당시 결과**를 그대로 준다 |
+| 같은 키 · 다른 내용 | `409 IDEMPOTENCY_KEY_REUSED`. 저장된 결과를 주지 않는다 |
+| 다른 매장 · 같은 키 | 별개 요청이다. 남의 결과를 받지 않는다 |
+
+**현재 상태로 재판단하지 않는다.** 이 호출로 `CONFIRMED` 가 된 후보와 이미 `CONFIRMED` 라 실패한 후보가 지금은 둘 다 `CONFIRMED` 라 구분되지 않는다. 후보별 결과를 저장해 두고 거기서 조립한다.
+
+동시 요청에서 키 INSERT 에 진 쪽은 `UNIQUE` 위반을 받고 **새 트랜잭션에서 이긴 쪽의 결과를 읽어** 돌려준다. 여기서 `500` 을 내면 멱등성 키를 둔 이유가 없어진다.
+
+후보 상태 변경과 결과 저장은 **한 트랜잭션**이다. 갈리면 "확정은 됐는데 재요청이 실패로 답하는" 상태가 생긴다.
+
+### 6. 검증 항목
+
+- [x] 여러 후보가 한 번에 확정·제외된다
+- [x] 일부 실패해도 성공한 확정이 남는다 (`200` + `failures`)
+- [x] 같은 키 재요청이 **당시 결과**를 준다 — 재판단하면 `confirmedCount` 가 0 이 된다
+- [x] 후보 순서만 다른 재요청도 같은 요청이다
+- [x] 같은 키 · 다른 내용 → `409`, 아무것도 처리되지 않는다
+- [x] 다른 매장이 같은 키를 써도 남의 결과를 받지 않는다
+- [x] 없는 후보의 실패도 저장돼 재요청의 `failedCount` 가 흔들리지 않는다
+- [x] 빈 목록 · 키 누락 · `MODIFIED` → `400`
+- [x] 중복된 `candidateId` 는 한 번만 센다

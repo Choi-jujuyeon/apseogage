@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,6 +19,8 @@ import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.error.GlobalExceptionHandler;
 import com.ssafy.apseogage.financial.common.web.InternalContextResolver;
 import com.ssafy.apseogage.financial.common.web.RequestIdFilter;
+import com.ssafy.apseogage.financial.pattern.application.BulkConfirmResult;
+import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateBulkConfirm;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateDecision;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
@@ -57,11 +60,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * {@code FIN-I04} · {@code FIN-I05} — {@code REC-01} · {@code REC-02} 의 HTTP 경계.
+ * {@code FIN-I04} · {@code FIN-I05} · {@code FIN-I06} — {@code REC-01}~{@code REC-03} 의 HTTP 경계.
  *
  * <p><b>Docker 가 필요하지 않다.</b> 유스케이스를 mock 으로 두고 헤더·경로·상태 코드·응답 모양만
  * 본다. 정렬·필터·조립은 {@code RecurringCandidateQueryTest} 가, 전이·소유·잠금은
- * {@code RecurringCandidateDecisionTest} 가 실제 DB 로 덮는다.
+ * {@code RecurringCandidateDecisionTest} 가, 멱등성은 {@code RecurringCandidateBulkConfirmTest} 가
+ * 실제 DB 로 덮는다.
  *
  * <p>{@code standaloneSetup} 을 쓴다 — {@code FIN-I03} 의 {@code DiagnosticsSummaryControllerTest}
  * 와 같은 구조다.
@@ -75,6 +79,7 @@ class RecurringCandidateControllerTest {
 
 	private RecurringCandidateQuery query;
 	private RecurringCandidateDecision decision;
+	private RecurringCandidateBulkConfirm bulkConfirm;
 	private MockMvc mvc;
 
 	@AfterEach
@@ -87,9 +92,10 @@ class RecurringCandidateControllerTest {
 		MDC.remove(RequestIdFilter.MDC_KEY);
 		query = Mockito.mock(RecurringCandidateQuery.class);
 		decision = Mockito.mock(RecurringCandidateDecision.class);
+		bulkConfirm = Mockito.mock(RecurringCandidateBulkConfirm.class);
 		Clock clock = Clock.fixed(Instant.parse("2026-09-09T03:00:00Z"), ZoneId.of("Asia/Seoul"));
 		mvc = MockMvcBuilders
-				.standaloneSetup(new RecurringCandidateController(query, decision))
+				.standaloneSetup(new RecurringCandidateController(query, decision, bulkConfirm))
 				.setCustomArgumentResolvers(new InternalContextResolver())
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter())
@@ -336,6 +342,123 @@ class RecurringCandidateControllerTest {
 			mvc.perform(patch(PATH + "/{candidateId}", STORE_ID, "rp_01JD3")
 							.contentType(MediaType.APPLICATION_JSON).content(BODY_MODIFIED))
 					.andExpect(status().isUnauthorized());
+		}
+	}
+
+	@Nested
+	@DisplayName("REC-03 일괄 확정")
+	class BulkConfirm {
+
+		private static final String KEY = "4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f";
+		private static final String BODY = """
+				{"candidateIds":["rp_01JD1","rp_01JD2"],"status":"CONFIRMED"}
+				""";
+
+		private MockHttpServletRequestBuilder postOk(String body) {
+			return post(PATH + "/bulk-confirm", STORE_ID)
+					.header(InternalContextResolver.USER_ID, USER_ID)
+					.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
+					.header(InternalContextResolver.STORE_ID, STORE_ID)
+					.header(InternalContextResolver.CALLER, "gateway")
+					.header(RecurringCandidateController.IDEMPOTENCY_KEY, KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body);
+		}
+
+		@Test
+		@DisplayName("부분 실패도 200 이고 failures 로 온다")
+		void partialFailureIsOk() throws Exception {
+			when(bulkConfirm.apply(eq(BUSINESS_ID), eq(STORE_ID), eq(KEY),
+					eq(PatternStatus.CONFIRMED), eq(List.of("rp_01JD1", "rp_01JD2"))))
+					.thenReturn(new BulkConfirmResult(1, List.of(
+							new BulkConfirmResult.Failure("rp_01JD2", "이미 처리된 후보입니다."))));
+
+			mvc.perform(postOk(BODY))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.confirmedCount").value(1))
+					.andExpect(jsonPath("$.failedCount").value(1))
+					.andExpect(jsonPath("$.failures[0].candidateId").value("rp_01JD2"))
+					.andExpect(jsonPath("$.failures[0].reason").value("이미 처리된 후보입니다."))
+					.andExpect(jsonPath("$.twinRebuildRequired").value(true));
+		}
+
+		@Test
+		@DisplayName("전부 성공하면 failures 가 빈 배열이다")
+		void allSucceeded() throws Exception {
+			when(bulkConfirm.apply(anyLong(), anyLong(), any(), any(), any()))
+					.thenReturn(new BulkConfirmResult(2, List.of()));
+
+			mvc.perform(postOk(BODY))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.confirmedCount").value(2))
+					.andExpect(jsonPath("$.failedCount").value(0))
+					.andExpect(jsonPath("$.failures.length()").value(0));
+		}
+
+		@Test
+		@DisplayName("Idempotency-Key 헤더가 없으면 400 이다 — 500 으로 새지 않는다")
+		void missingIdempotencyKey() throws Exception {
+			// 헤더를 required=false 로 받고 유스케이스가 검증한다. Spring 의
+			// MissingRequestHeaderException 은 핸들러 매핑이 없어 500 이 된다.
+			when(bulkConfirm.apply(anyLong(), anyLong(), isNull(), any(), any()))
+					.thenThrow(new BusinessException(ErrorCode.VALIDATION_ERROR, "Idempotency-Key 가 필요합니다."));
+
+			mvc.perform(post(PATH + "/bulk-confirm", STORE_ID)
+							.header(InternalContextResolver.USER_ID, USER_ID)
+							.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
+							.header(InternalContextResolver.STORE_ID, STORE_ID)
+							.header(InternalContextResolver.CALLER, "gateway")
+							.contentType(MediaType.APPLICATION_JSON).content(BODY))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		}
+
+		@Test
+		@DisplayName("빈 candidateIds 는 400 이다")
+		void emptyCandidateIds() throws Exception {
+			when(bulkConfirm.apply(anyLong(), anyLong(), any(), any(), any()))
+					.thenThrow(new BusinessException(ErrorCode.VALIDATION_ERROR));
+
+			mvc.perform(postOk("{\"candidateIds\":[],\"status\":\"CONFIRMED\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		}
+
+		@Test
+		@DisplayName("MODIFIED 는 일괄로 보낼 수 없다 — 상태 파싱에서 걸린다")
+		void modifiedReachesUseCaseAndIsRejected() throws Exception {
+			when(bulkConfirm.apply(anyLong(), anyLong(), any(), eq(PatternStatus.MODIFIED), any()))
+					.thenThrow(new BusinessException(ErrorCode.VALIDATION_ERROR));
+
+			mvc.perform(postOk("{\"candidateIds\":[\"rp_01JD1\"],\"status\":\"MODIFIED\"}"))
+					.andExpect(status().isBadRequest());
+		}
+
+		@Test
+		@DisplayName("같은 키에 다른 내용이면 409 IDEMPOTENCY_KEY_REUSED 다")
+		void reusedKey() throws Exception {
+			when(bulkConfirm.apply(anyLong(), anyLong(), any(), any(), any()))
+					.thenThrow(new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+
+			mvc.perform(postOk(BODY))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+		}
+
+		@Test
+		@DisplayName("경로와 헤더의 매장이 다르면 404 다")
+		void storeMismatch() throws Exception {
+			mvc.perform(post(PATH + "/bulk-confirm", STORE_ID + 1)
+							.header(InternalContextResolver.USER_ID, USER_ID)
+							.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
+							.header(InternalContextResolver.STORE_ID, STORE_ID)
+							.header(InternalContextResolver.CALLER, "gateway")
+							.header(RecurringCandidateController.IDEMPOTENCY_KEY, KEY)
+							.contentType(MediaType.APPLICATION_JSON).content(BODY))
+					.andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+
+			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
 		}
 	}
 

@@ -5,6 +5,7 @@ import com.ssafy.apseogage.financial.common.api.PageResponse;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
+import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateBulkConfirm;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateDecision;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
@@ -14,14 +15,16 @@ import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 반복 후보 확인 API (`FIN-I04` · `FIN-I05` — 공개 계약 {@code REC-01} · {@code REC-02} 를
- * Gateway 가 여기로 라우팅한다).
+ * 반복 후보 확인 API (`FIN-I04` · `FIN-I05` · `FIN-I06` — 공개 계약 {@code REC-01} ·
+ * {@code REC-02} · {@code REC-03} 을 Gateway 가 여기로 라우팅한다).
  *
  * <p><b>{@code /internal} 아래에 두는 이유.</b> 도메인 서비스는 외부 진입점이 아니다. 공개
  * {@code /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates} 는 Gateway 가
@@ -39,14 +42,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(ApiPaths.INTERNAL + "/stores/{storeId}/recurring-candidates")
 public class RecurringCandidateController {
 
+	/** 중복 실행 방지 키 (규약 §9). {@code REC-03} 에서 필수다. */
+	public static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+
 	private final RecurringCandidateQuery query;
 	private final RecurringCandidateDecision decision;
+	private final RecurringCandidateBulkConfirm bulkConfirm;
 
 	public RecurringCandidateController(
-			RecurringCandidateQuery query, RecurringCandidateDecision decision) {
+			RecurringCandidateQuery query,
+			RecurringCandidateDecision decision,
+			RecurringCandidateBulkConfirm bulkConfirm) {
 
 		this.query = query;
 		this.decision = decision;
+		this.bulkConfirm = bulkConfirm;
 	}
 
 	/**
@@ -113,6 +123,41 @@ public class RecurringCandidateController {
 				context.businessId(), storeId, candidateId,
 				parseDecision(request.status()), parseCategory(request.category()),
 				request.amount(), request.label(), request.endsAt()));
+	}
+
+	/**
+	 * 후보 일괄 확정 ({@code REC-03}).
+	 *
+	 * <p><b>부분 실패도 {@code 200} 이다.</b> 실패는 {@code failures} 로 돌려주고 성공한
+	 * 확정은 그대로 남는다 — 하나가 이미 처리됐다고 전체를 되돌리지 않는다.
+	 *
+	 * <p>{@code Idempotency-Key} 는 <b>필수</b>다. 같은 키·같은 내용이면 저장된 당시
+	 * 결과를 준다 (BR-022).
+	 *
+	 * <p>{@code required = false} 로 받아 <b>유스케이스가 검증한다.</b> Spring 이 던지는
+	 * {@code MissingRequestHeaderException} 은 {@code GlobalExceptionHandler} 에 매핑이
+	 * 없어 {@code 500} 이 되고, 있다 해도 "빠졌다" 와 "빈 값이다" 가 서로 다른 경로로
+	 * 갈려 메시지가 둘이 된다. 한 곳에서 {@code 400} 을 만든다.
+	 *
+	 * @throws BusinessException {@code UNAUTHORIZED} — 필수 헤더 누락 (Resolver 판정).
+	 *                           {@code RESOURCE_NOT_FOUND} — 경로와 헤더의 매장 불일치.
+	 *                           {@code VALIDATION_ERROR} — 빈 목록, 허용되지 않은 상태.
+	 *                           {@code IDEMPOTENCY_KEY_REUSED} — 같은 키에 다른 내용
+	 */
+	@PostMapping("/bulk-confirm")
+	public RecurringCandidateBulkConfirmResponse bulkConfirm(
+			@PathVariable long storeId,
+			@RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+			@RequestBody RecurringCandidateBulkConfirmRequest request,
+			InternalContext context) {
+
+		if (!context.matchesStore(storeId)) {
+			throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+		}
+
+		return RecurringCandidateBulkConfirmResponse.from(bulkConfirm.apply(
+				context.businessId(), storeId, idempotencyKey,
+				parseDecision(request.status()), request.candidateIds()));
 	}
 
 	/**

@@ -74,6 +74,14 @@ public enum ErrorCode {
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
 	/**
+	 * 같은 {@code Idempotency-Key} 로 <b>다른 내용</b>이 왔다 (규약 §8.4).
+	 *
+	 * <p>저장된 결과를 주면 안 된다 — 그 키는 다른 요청의 것이다. 문구는
+	 * Simulation 의 같은 코드와 맞춘다. 공통 코드라 서비스마다 다르게 쓰지 않는다.
+	 */
+	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
+			"같은 요청 키로 다른 내용이 접수되었습니다. 새 요청으로 다시 시도해 주세요."),
+	/**
 	 * 반복 후보를 찾을 수 없다 (REC-02·REC-03).
 	 *
 	 * <p>매장 불일치의 {@code RESOURCE_NOT_FOUND} 와 나눈다 — 그쪽은 "이 경로로 볼 수 있는
