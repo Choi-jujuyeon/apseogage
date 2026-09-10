@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.llm.redaction import redact, redact_turns
+
 # ─────────────────────────────────────────────────────────────
 # 공통 — 모든 프롬프트가 지켜야 할 경계
 # ─────────────────────────────────────────────────────────────
@@ -98,8 +100,11 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
     lines.append(_PURPOSE_GUIDE.get(purpose, _PURPOSE_GUIDE["CHAT_ANSWER"]))
     lines.append("")
 
-    if payload.get("question"):
-        lines.append(f"사용자 질문: {payload['question']}")
+    # 자유 텍스트는 외부로 나가기 전에 지운다 (NFR-034·NFR-006·FR-AI-019).
+    # 타입에 계좌번호 필드가 없다는 사실이 사용자가 질문에 안 쓴다는 뜻은 아니다.
+    question = redact(payload.get("question"))
+    if question:
+        lines.append(f"사용자 질문: {question}")
         lines.append("")
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
@@ -212,16 +217,17 @@ def tool_plan_user_message(payload: dict[str, Any]) -> str:
     lines = [
         f"오늘: {payload.get('asOf', '')} (KST)",
         "",
-        f"사용자 질문: {payload.get('question', '')}",
+        f"사용자 질문: {redact(payload.get('question')) or ''}",
         "",
     ]
 
-    history = payload.get("history") or []
+    # 대화 맥락도 자유 텍스트다. 앞 턴에 계좌번호를 적었으면 그것도 나간다.
+    history = redact_turns(payload.get("history"))
     if history:
         lines.append("이전 대화 (참고용, 서버에 저장되지 않음):")
         for turn in history[-10:]:
             role = "사용자" if turn.get("role") == "USER" else "도우미"
-            lines.append(f"  {role}: {turn.get('content', '')}")
+            lines.append(f"  {role}: {turn.get('content') or ''}")
         lines.append("")
 
     lines.append("호출 가능한 조회:")
