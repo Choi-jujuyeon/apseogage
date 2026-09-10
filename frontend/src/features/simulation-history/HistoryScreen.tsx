@@ -4,6 +4,8 @@ import { monthAt } from '../dashboard/model'
 import { ResultReport } from '../result-comparison/ResultReport'
 import type { ComparisonLoader } from '../result-comparison/model'
 import { PlanDialog } from './PlanDialog'
+import { PlanManagement } from './PlanManagement'
+import { mergeManagementSnapshot, type ManagementConnection } from './management'
 import { SavedPlanReevaluation, type ReevaluationConnection } from './SavedPlanReevaluation'
 import { comparable, validateHistory } from './model'
 import type {
@@ -22,6 +24,7 @@ interface Props extends Scope {
   activate?: ActivatePlan
   onNew?: () => void
   reevaluation?: ReevaluationConnection
+  management?: ManagementConnection
 }
 const statusLabel = {
   ACTIVE: '목표 계획',
@@ -59,7 +62,12 @@ export function HistoryScreen(props: Props) {
     data?: HistorySnapshot
     error?: boolean
   }>()
-  const key = JSON.stringify([businessId, storeId])
+  const key = JSON.stringify([
+    businessId,
+    storeId,
+    props.management?.userId,
+    props.reevaluation?.userId,
+  ])
   useEffect(() => {
     const controller = new AbortController()
     Promise.resolve()
@@ -116,10 +124,14 @@ function HistoryContent({
   onNew,
   onReload,
   reevaluation,
+  management,
 }: Props & { initial: HistorySnapshot; onReload: () => void }) {
   const [data, setData] = useState(initial)
   const [selectedId, setSelectedId] = useState(
-    initial.plans.find((p) => p.status === 'ACTIVE')?.scenarioId,
+    (
+      initial.plans.find((p) => p.status === 'ACTIVE') ??
+      [...initial.plans].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0]
+    )?.scenarioId,
   )
   const [cardId, setCardId] = useState<string | null>(null)
   const [report, setReport] = useState<{ resultId: string; name: string; when: string } | null>(
@@ -249,8 +261,8 @@ function HistoryContent({
       </header>
       {data.isSample && (
         <p className="sh-sample" role="note">
-          <span className="sh-sample-label">샘플</span> 실제 저장한 계획이 아니며, 저장·목표 변경은
-          실행되지 않아요.
+          <span className="sh-sample-label">샘플</span> 실제 저장한 계획이 아니며, 저장·목표
+          변경·계획 관리는 실행되지 않아요.
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
@@ -272,6 +284,26 @@ function HistoryContent({
               <h2>{current.name}</h2>
             </div>
             <div className="sh-actions">
+              <PlanManagement
+                key={JSON.stringify([management?.userId, current.scenarioId])}
+                plan={current}
+                snapshot={data}
+                connection={management}
+                load={load}
+                onUpdated={(next, message) => {
+                  setData((previous) => mergeManagementSnapshot(previous, next))
+                  setSelectedId(
+                    (
+                      next.plans.find((p) => p.scenarioId === current.scenarioId) ??
+                      next.plans.find((p) => p.status === 'ACTIVE') ??
+                      [...next.plans].sort(
+                        (a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt),
+                      )[0]
+                    )?.scenarioId,
+                  )
+                  setNotice(message)
+                }}
+              />
               {current.status === 'ACTIVE' ? (
                 <span className="sh-applied">
                   <span aria-hidden="true">✓</span> 현재 적용 중
