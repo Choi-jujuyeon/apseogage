@@ -392,4 +392,78 @@ class ToolExecutorTest {
 			}
 		}
 	}
+
+	/**
+	 * {@code requestId} 가 Tool 실행 스레드까지 따라간다 ({@code S15P21A308-341}).
+	 *
+	 * <p>{@code FR-AI-015} 는 "단계별 상태·지연·오류를 <b>요청 ID로</b> 확인한다"고 하고
+	 * {@code NFR-024} 의 검증 방법은 "requestId로 로그 연결"이다. Tool 은 풀 스레드에서
+	 * 돌고 MDC 는 스레드 로컬이라, 옮기지 않으면 <b>정작 오래 걸린 그 단계의 로그에만</b>
+	 * requestId 가 없다.
+	 *
+	 * <p>{@code ToolExecutor.submit} 이 이미 옮기고 있었지만 검증이 없었다. 로그 패턴이
+	 * 없던 동안에는 어차피 아무 데도 안 찍혔으므로 지워져도 아무도 몰랐다
+	 * ({@code RequestIdLoggingTest} 참고).
+	 */
+	@Nested
+	@DisplayName("추적 (FR-AI-015 · NFR-024)")
+	class Traceability {
+
+		private static final String REQUEST_ID = "req-tool-exec-1";
+
+		@AfterEach
+		void clearMdc() {
+			org.slf4j.MDC.clear();
+		}
+
+		/** 실행 스레드에서 본 MDC 값을 기록하는 Tool. */
+		private record MdcProbe(ToolCode code, java.util.concurrent.atomic.AtomicReference<String> seen)
+				implements ReadOnlyTool {
+
+			@Override
+			public Map<String, Object> read(AiRequestContext context, Map<String, String> params) {
+				seen.set(org.slf4j.MDC.get(
+						com.ssafy.apseogage.simulation.common.web.RequestIdFilter.MDC_KEY));
+				return Map.of("value", 1L);
+			}
+		}
+
+		@Test
+		@DisplayName("Tool 실행 스레드가 호출자의 requestId 를 본다")
+		void requestIdCrossesTheThreadBoundary() {
+			var seen = new java.util.concurrent.atomic.AtomicReference<String>();
+			ToolExecutor executor = executor(new MdcProbe(ToolCode.SCENARIO_READ, seen));
+
+			org.slf4j.MDC.put(
+					com.ssafy.apseogage.simulation.common.web.RequestIdFilter.MDC_KEY, REQUEST_ID);
+			executor.execute(ToolGatewayFixtures.context(),
+					List.of(ToolCallRequest.of(ToolCode.SCENARIO_READ)));
+
+			assertThat(seen.get())
+					.as("여기가 끊기면 가장 느린 단계의 로그에만 requestId 가 없다")
+					.isEqualTo(REQUEST_ID);
+		}
+
+		@Test
+		@DisplayName("풀 스레드에 앞 요청의 requestId 가 남지 않는다")
+		void poolThreadDoesNotLeakPreviousRequestId() {
+			var seen = new java.util.concurrent.atomic.AtomicReference<String>();
+			// 스레드 1개짜리 풀 — 두 요청이 반드시 같은 스레드를 쓴다.
+			ToolExecutor executor = executor(
+					new ToolExecutionPolicy(1, 8, Duration.ofSeconds(2)),
+					new MdcProbe(ToolCode.SCENARIO_READ, seen));
+
+			org.slf4j.MDC.put(
+					com.ssafy.apseogage.simulation.common.web.RequestIdFilter.MDC_KEY, REQUEST_ID);
+			executor.execute(ToolGatewayFixtures.context(),
+					List.of(ToolCallRequest.of(ToolCode.SCENARIO_READ)));
+
+			// 필터를 타지 않은 다음 호출 — 앞 요청의 ID 를 물려받으면 로그가 남의 것이 된다.
+			org.slf4j.MDC.clear();
+			executor.execute(ToolGatewayFixtures.context(),
+					List.of(ToolCallRequest.of(ToolCode.SCENARIO_READ)));
+
+			assertThat(seen.get()).isNull();
+		}
+	}
 }
