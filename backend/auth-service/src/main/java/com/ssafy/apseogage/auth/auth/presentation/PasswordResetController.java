@@ -20,9 +20,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class PasswordResetController {
 
 	private final PasswordResetService passwordResetService;
+	private final PasswordResetResponseTiming responseTiming;
 
-	public PasswordResetController(PasswordResetService passwordResetService) {
+	public PasswordResetController(
+			PasswordResetService passwordResetService,
+			PasswordResetResponseTiming responseTiming) {
 		this.passwordResetService = passwordResetService;
+		this.responseTiming = responseTiming;
 	}
 
 	/**
@@ -40,12 +44,18 @@ public class PasswordResetController {
 	public PasswordResetAcceptedResponse requestReset(
 			@Valid @RequestBody AuthRequests.PasswordResetRequest request) {
 
-		Optional<PasswordResetIssued> issued = passwordResetService.requestReset(request.email());
-		// 결과를 응답에 반영하지 않는 것이 의도다. 분기하면 계정 존재 여부가 드러난다.
-		issued.ifPresent(ignored -> {
-			// 메일 발송 자리 (S15P21A308-416). 여기서 Token 원문을 로그로 남기지 않는다.
-		});
-		return PasswordResetAcceptedResponse.alwaysSame();
+		long startedAt = responseTiming.start();
+		try {
+			Optional<PasswordResetIssued> issued = passwordResetService.requestReset(request.email());
+			// 결과를 응답에 반영하지 않는 것이 의도다. 분기하면 계정 존재 여부가 드러난다.
+			issued.ifPresent(ignored -> {
+				// 메일 발송 자리 (S15P21A308-416). 여기서 Token 원문을 로그로 남기지 않는다.
+			});
+			return PasswordResetAcceptedResponse.alwaysSame();
+		} finally {
+			// 트랜잭션과 DB 잠금이 끝난 뒤 HTTP 경계에서만 기다린다.
+			responseTiming.pad(startedAt);
+		}
 	}
 
 	/** AUTH-14. 성공하면 본문 없이 204 다. */

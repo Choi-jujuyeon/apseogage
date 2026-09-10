@@ -5,14 +5,21 @@ import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.EmailAddress;
 import com.ssafy.apseogage.auth.auth.domain.PasswordPolicy;
+import com.ssafy.apseogage.auth.auth.domain.SignupIdempotency;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.SignupIdempotencyRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import com.ssafy.apseogage.auth.common.error.ErrorResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,6 +32,7 @@ public class LocalAuthService {
 	private final AuthIdentityRepository identityRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final SessionService sessionService;
+	private final SignupIdempotencyRepository signupIdempotencyRepository;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
@@ -33,11 +41,13 @@ public class LocalAuthService {
 			AuthIdentityRepository identityRepository,
 			PasswordEncoder passwordEncoder,
 			SessionService sessionService,
+			SignupIdempotencyRepository signupIdempotencyRepository,
 			Clock clock) {
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.sessionService = sessionService;
+		this.signupIdempotencyRepository = signupIdempotencyRepository;
 		this.clock = clock;
 		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
@@ -58,6 +68,43 @@ public class LocalAuthService {
 	}
 
 	@Transactional
+	public SignupResult signupIdempotent(
+			UUID idempotencyKey,
+			String email,
+			String password,
+			String nickname,
+			boolean termsAgreed) {
+		String normalizedEmail = EmailAddress.require(email);
+		PasswordPolicy.validate(password);
+		String normalizedNickname = requireNickname(nickname);
+		if (!termsAgreed) {
+			throw validation("termsAgreed", "이용약관에 동의해 주세요.");
+		}
+
+		String requestHash = signupRequestHash(normalizedEmail, normalizedNickname, termsAgreed);
+		signupIdempotencyRepository.lock(idempotencyKey);
+		var previous = signupIdempotencyRepository.findById(idempotencyKey);
+		if (previous.isPresent()) {
+			SignupIdempotency record = previous.get();
+			if (!record.hasRequestHash(requestHash)
+					|| !passwordEncoder.matches(password, record.passwordHash())) {
+				throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+			}
+			return new SignupResult(authenticated(record.user()), true);
+		}
+
+		AppUser user = registerNewUser(normalizedEmail, password, normalizedNickname);
+		signupIdempotencyRepository.save(
+				SignupIdempotency.record(
+						idempotencyKey,
+						requestHash,
+						passwordEncoder.encode(password),
+						user,
+						clock.instant()));
+		return new SignupResult(authenticated(user), false);
+	}
+
+	@Transactional
 	public AuthenticatedSession signup(
 			String email, String password, String nickname, boolean termsAgreed) {
 		String normalizedEmail = EmailAddress.require(email);
@@ -67,6 +114,10 @@ public class LocalAuthService {
 			throw validation("termsAgreed", "이용약관에 동의해 주세요.");
 		}
 
+		return authenticated(registerNewUser(normalizedEmail, password, normalizedNickname));
+	}
+
+	private AppUser registerNewUser(String normalizedEmail, String password, String normalizedNickname) {
 		if (identityRepository.existsByProviderAndProviderUserId(
 				AuthProvider.LOCAL, normalizedEmail)) {
 			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
@@ -83,7 +134,7 @@ public class LocalAuthService {
 			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
 		}
 
-		return authenticated(user);
+		return user;
 	}
 
 	@Transactional
@@ -128,5 +179,15 @@ public class LocalAuthService {
 		return new BusinessException(
 				ErrorCode.VALIDATION_ERROR,
 				List.of(ErrorResponse.FieldError.of(field, reason)));
+	}
+
+	private static String signupRequestHash(String email, String nickname, boolean termsAgreed) {
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			String canonical = email + "\n" + nickname + "\n" + termsAgreed;
+			return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+		} catch (NoSuchAlgorithmException impossible) {
+			throw new IllegalStateException("SHA-256 is not available", impossible);
+		}
 	}
 }

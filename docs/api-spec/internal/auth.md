@@ -31,7 +31,7 @@ Gateway가 공개 `/api/v1/auth/**`를 받아 아래 경로로 넘긴다. 요청
 | ID | Method | 경로 | 성공 |
 |---|---|---|---|
 | `AUTH-I02` | `GET` | `/internal/auth/email-availability?email=` | `200` |
-| `AUTH-I03` | `POST` | `/internal/auth/signup` | `201` |
+| `AUTH-I03` | `POST` | `/internal/auth/signup` | `201` · 동일 요청 재시도면 `200` |
 | `AUTH-I04` | `POST` | `/internal/auth/login` | `200` |
 | `AUTH-I05` | `POST` | `/internal/auth/token/refresh` | `200` |
 | `AUTH-I06` | `POST` | `/internal/auth/logout` | `204` |
@@ -45,6 +45,12 @@ Gateway가 공개 `/api/v1/auth/**`를 받아 아래 경로로 넘긴다. 요청
 이 계약의 소비자는 Gateway 하나이므로 `X-Internal-Caller` 값은 `gateway`여야 한다. 누락·공백·
 다른 호출자 값은 Controller에 진입시키지 않고 `401 UNAUTHORIZED`로 거절한다.
 
+`AUTH-I03`은 Gateway가 받은 UUID 형식의 `Idempotency-Key`를 그대로 전달해야 한다.
+Gateway는 헤더의 존재와 형식을 검사하고, Auth Service는 같은 키의 동시 요청을 DB에서
+직렬화해 실제 사용자 중복 생성을 막는다. 같은 키와 같은 본문을 다시 보내면 기존 사용자의
+새 Token 쌍을 `200`으로 반환하고, 같은 키에 다른 본문이면 `409 IDEMPOTENCY_KEY_REUSED`다.
+Token 원문은 멱등성 테이블에 저장하지 않는다.
+
 `AUTH-I06` 로그아웃은 공개 계약이 `Authorization`을 요구하지만, 끊을 대상은 본문의
 `refreshToken`이 정한다. Refresh Token 자체가 그 세션의 자격증명이므로 사용자 헤더가 없어도
 대상이 정해지고, Gateway는 Access Token 검증만 하고 넘긴다.
@@ -54,6 +60,9 @@ Gateway가 공개 `/api/v1/auth/**`를 받아 아래 경로로 넘긴다. 요청
 - **응답에 `user.businessId`와 `onboardingStep`이 없다.** 대표 사업장은 사업장 조회·선택
   (`S15P21A308-333`)이, 온보딩 단계는 Financial Service의 데이터 연결 상태를 봐야 하므로
   그 연동이 채운다. **Gateway가 이 두 필드를 채워 공개 응답을 완성해야 한다.**
+- `AUTH-I03`은 `Location`을 반환하지 않는다. 가입 직후 조회 가능한 공개 사용자 자원 URI가
+  확정되지 않았기 때문이다. 존재하지 않는 사업장 URI를 만들지 않으며, 사용자 조회 API가
+  확정되기 전에는 Gateway도 `Location`을 합성하지 않는다.
 - `AUTH-I07`은 계정이 있든 없든 **완전히 같은 202 본문**을 준다. `Location`도 주지 않는다.
   발급된 Token 원문은 응답에 넣지 않고, 메일 발송 연동(`S15P21A308-416`)이 들어오면 그쪽으로 넘긴다.
   **그때까지 사용자는 재설정 링크를 받지 못한다.**

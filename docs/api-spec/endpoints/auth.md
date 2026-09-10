@@ -207,8 +207,10 @@ POST /api/v1/auth/signup
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+> 가입 직후에는 사업장이 없고 공개 사용자 단건 조회 URI도 확정되지 않았으므로 `Location`을
+> 반환하지 않는다. 사용자 조회 자원 계약이 확정되면 해당 URI로 추가한다.
 
 #### Body
 
@@ -241,7 +243,10 @@ POST /api/v1/auth/signup
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
+동일 `Idempotency-Key`와 동일 본문으로 다시 요청하면 **새 사용자를 만들지 않고 기존 사용자에
+대한 새 Token 쌍을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
+Token 원문은 서버에 재생 가능한 형태로 저장하지 않는다. 같은 키에 다른 본문을 보내면
+`409 IDEMPOTENCY_KEY_REUSED`다.
 
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -303,7 +308,7 @@ POST /businesses
 - [ ]  회원가입 성공 → `201`
 - [ ]  이메일 형식 오류, 비밀번호 정책 위반 (`details`에 위반 규칙) → `400` `VALIDATION_ERROR`
 - [ ]  새 계정을 만들지 않고 기존 로그인 또는 본인인증 기반 계정 연결 안내 → `409` `EMAIL_ALREADY_EXISTS`
-- [ ]  `Location` 헤더가 있는가
+- [ ]  공개 사용자 조회 URI가 확정되기 전에는 `Location`을 반환하지 않는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가

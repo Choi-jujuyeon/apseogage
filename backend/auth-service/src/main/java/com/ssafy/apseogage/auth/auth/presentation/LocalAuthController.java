@@ -4,13 +4,16 @@ import com.ssafy.apseogage.auth.auth.application.LocalAuthService;
 import com.ssafy.apseogage.auth.common.api.ApiPaths;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import java.util.UUID;
 
 /**
  * 자체 계정 가입·로그인 (AUTH-01·02·03 을 Gateway 가 여기로 라우팅한다).
@@ -41,15 +44,19 @@ public class LocalAuthController {
 
 	/** AUTH-02. 이메일 로그인은 항상 신규이므로 {@code isNewUser} 는 true 다. */
 	@PostMapping("/signup")
-	@ResponseStatus(HttpStatus.CREATED)
-	public SessionResponse signup(@Valid @RequestBody AuthRequests.Signup request) {
-		return SessionResponse.of(
-				localAuthService.signup(
-						request.email(),
-						request.password(),
-						request.nickname(),
-						request.termsAgreed()),
-				true);
+	public ResponseEntity<SessionResponse> signup(
+			@RequestHeader("Idempotency-Key") UUID idempotencyKey,
+			@Valid @RequestBody AuthRequests.Signup request) {
+		var result = localAuthService.signupIdempotent(
+				idempotencyKey,
+				request.email(),
+				request.password(),
+				request.nickname(),
+				request.termsAgreed());
+		SessionResponse response = SessionResponse.of(result.session(), true);
+		return result.replayed()
+				? ResponseEntity.ok(response)
+				: ResponseEntity.status(HttpStatus.CREATED).body(response);
 	}
 
 	/** AUTH-03. 계약대로 {@code isNewUser} 는 항상 false 다. */

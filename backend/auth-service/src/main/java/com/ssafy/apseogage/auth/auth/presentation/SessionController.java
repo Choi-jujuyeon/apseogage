@@ -28,8 +28,8 @@ public class SessionController {
 
 	/** AUTH-05. Rotation 이므로 응답의 {@code refreshToken} 도 새 값이다. */
 	@PostMapping("/token/refresh")
-	public SessionResponse refresh(@Valid @RequestBody AuthRequests.RefreshTokenBody request) {
-		return SessionResponse.of(sessionService.rotate(request.refreshToken()), false);
+	public RefreshTokenResponse refresh(@Valid @RequestBody AuthRequests.RefreshTokenBody request) {
+		return RefreshTokenResponse.of(sessionService.rotate(request.refreshToken()));
 	}
 
 	/** AUTH-07. 모르는 Token 이어도 204 다 — 로그아웃은 멱등해야 한다. */

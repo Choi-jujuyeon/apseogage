@@ -17,6 +17,7 @@ import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
+import com.ssafy.apseogage.auth.auth.infrastructure.SignupIdempotencyRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.security.KeyPairGenerator;
@@ -49,6 +50,8 @@ class LocalAuthServiceTest {
 	private PasswordEncoder passwordEncoder;
 	@Mock
 	private RefreshTokenRepository refreshTokenRepository;
+	@Mock
+	private SignupIdempotencyRepository signupIdempotencyRepository;
 
 	private LocalAuthService service;
 
@@ -65,7 +68,8 @@ class LocalAuthServiceTest {
 				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
 				new SessionConfiguration.RefreshTokenTtl(RefreshToken.DEFAULT_TIME_TO_LIVE), clock);
 		service = new LocalAuthService(
-				userRepository, identityRepository, passwordEncoder, sessionService, clock);
+				userRepository, identityRepository, passwordEncoder, sessionService,
+				signupIdempotencyRepository, clock);
 	}
 
 	@Test

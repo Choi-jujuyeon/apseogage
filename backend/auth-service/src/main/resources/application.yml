@@ -87,6 +87,9 @@ management:
 # Spring Boot 가 기동 시 거부한다 (OriginTrackedYamlLoader 는 중복 키를 허용하지 않는다).
 apseogage:
   auth:
+    password-reset:
+      # 계정 존재 여부를 빠른 응답시간으로 추측하지 못하게 HTTP 응답 하한을 맞춘다.
+      minimum-response-time: ${PASSWORD_RESET_MINIMUM_RESPONSE_TIME:250ms}
     jwt:
       # 운영·로컬의 실제 키는 환경변수에서만 받는다. 저장소에는 키를 넣지 않는다.
       private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}

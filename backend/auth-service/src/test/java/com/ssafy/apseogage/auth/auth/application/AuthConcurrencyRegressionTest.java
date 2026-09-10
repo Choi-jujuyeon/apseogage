@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.ssafy.apseogage.auth.PostgresTestSupport;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
 import com.ssafy.apseogage.auth.auth.infrastructure.PasswordResetTokenRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.util.List;
@@ -42,7 +43,27 @@ class AuthConcurrencyRegressionTest {
 	@Autowired
 	private PasswordResetTokenRepository passwordResetTokenRepository;
 	@Autowired
+	private AppUserRepository appUserRepository;
+	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Test
+	@DisplayName("같은 Idempotency-Key의 동시 회원가입은 사용자 하나만 만든다")
+	void concurrentSignupWithSameKeyCreatesOneUser() throws Exception {
+		String email = uniqueEmail("signup-race");
+		UUID key = UUID.randomUUID();
+		long usersBefore = appUserRepository.count();
+
+		List<Outcome> outcomes = runTogether(
+				() -> localAuthService.signupIdempotent(key, email, OLD_PASSWORD, "김사장", true),
+				() -> localAuthService.signupIdempotent(key, email, OLD_PASSWORD, "김사장", true));
+
+		assertThat(outcomes).allMatch(Outcome::succeeded);
+		assertThat(appUserRepository.count()).isEqualTo(usersBefore + 1);
+		assertThat(outcomes.stream()
+				.map(outcome -> (SignupResult) outcome.value())
+				.filter(SignupResult::replayed)).hasSize(1);
+	}
 
 	@Test
 	@DisplayName("같은 Refresh Token의 동시 Rotation은 한 번만 성공한다")

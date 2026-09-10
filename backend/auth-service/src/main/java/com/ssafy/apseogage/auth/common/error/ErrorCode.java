@@ -49,6 +49,8 @@ public enum ErrorCode {
 			"소셜 로그인에 실패했습니다. 다시 시도해 주세요."),
 	EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT,
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
+	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
+			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"본인인증에 실패했습니다."),
 	/** CI 가 다르면 자동 병합하지 않는다 (BR-025, BR-026). */

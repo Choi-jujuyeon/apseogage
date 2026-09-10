@@ -1,11 +1,15 @@
 package com.ssafy.apseogage.auth.auth.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.auth.PostgresTestSupport;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.common.error.BusinessException;
+import com.ssafy.apseogage.auth.common.error.ErrorCode;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -50,5 +54,27 @@ class LocalAuthPersistenceTest {
 				"owner@example.com", rawPassword);
 		assertThat(login.userId()).isEqualTo(signup.userId());
 		assertThat(login.accessToken()).isNotBlank();
+	}
+
+	@Test
+	void signupIdempotencyReusesUserAndRejectsDifferentPayload() {
+		UUID key = UUID.randomUUID();
+		String email = "idempotent-" + key + "@example.com";
+		long usersBefore = userRepository.count();
+
+		SignupResult first = localAuthService.signupIdempotent(
+				key, email, "Example!2026", "김사장", true);
+		SignupResult replay = localAuthService.signupIdempotent(
+				key, email, "Example!2026", "김사장", true);
+
+		assertThat(first.replayed()).isFalse();
+		assertThat(replay.replayed()).isTrue();
+		assertThat(replay.session().userId()).isEqualTo(first.session().userId());
+		assertThat(userRepository.count()).isEqualTo(usersBefore + 1);
+		assertThatThrownBy(() -> localAuthService.signupIdempotent(
+				key, email, "Different!2026", "김사장", true))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
 	}
 }

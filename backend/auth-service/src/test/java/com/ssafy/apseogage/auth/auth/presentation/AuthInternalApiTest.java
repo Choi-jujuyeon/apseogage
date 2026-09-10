@@ -18,6 +18,7 @@ import com.ssafy.apseogage.auth.auth.application.LocalAuthService;
 import com.ssafy.apseogage.auth.auth.application.PasswordResetIssued;
 import com.ssafy.apseogage.auth.auth.application.PasswordResetService;
 import com.ssafy.apseogage.auth.auth.application.SessionService;
+import com.ssafy.apseogage.auth.auth.application.SignupResult;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.common.api.PublicId;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -51,6 +52,8 @@ class AuthInternalApiTest {
 	private static final String PASSWORD = "Example!2026";
 	private static final String ACCESS_TOKEN = "eyJhbGciOiJSUzI1NiJ9.header.signature";
 	private static final String REFRESH_TOKEN = "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP";
+	private static final java.util.UUID IDEMPOTENCY_KEY =
+			java.util.UUID.fromString("4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f");
 
 	private LocalAuthService localAuthService;
 	private SessionService sessionService;
@@ -64,10 +67,12 @@ class AuthInternalApiTest {
 		sessionService = mock(SessionService.class);
 		passwordResetService = mock(PasswordResetService.class);
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+		PasswordResetResponseTiming responseTiming =
+				new PasswordResetResponseTiming(Duration.ZERO);
 		mvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
-						new PasswordResetController(passwordResetService))
+						new PasswordResetController(passwordResetService, responseTiming))
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
 				.defaultRequest(get("/")
@@ -77,7 +82,7 @@ class AuthInternalApiTest {
 		headerlessMvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
-						new PasswordResetController(passwordResetService))
+						new PasswordResetController(passwordResetService, responseTiming))
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
 				.build();
@@ -137,10 +142,12 @@ class AuthInternalApiTest {
 	@Test
 	@DisplayName("회원가입은 201과 Token 한 쌍을 주고 isNewUser는 true다")
 	void signupReturnsCreated() throws Exception {
-		when(localAuthService.signup(eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean()))
-				.thenReturn(session());
+		when(localAuthService.signupIdempotent(
+				eq(IDEMPOTENCY_KEY), eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean()))
+				.thenReturn(new SignupResult(session(), false));
 
 		mvc.perform(post("/internal/auth/signup")
+						.header("Idempotency-Key", IDEMPOTENCY_KEY)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{"email":"owner@example.com","password":"Example!2026",
@@ -155,6 +162,44 @@ class AuthInternalApiTest {
 				.andExpect(jsonPath("$.user.email").value(EMAIL))
 				.andExpect(jsonPath("$.user.nickname").value("김사장"))
 				.andExpect(jsonPath("$.linkedProviders[0]").value("LOCAL"));
+	}
+
+	@Test
+	@DisplayName("회원가입은 UUID 형식의 Idempotency-Key가 필수다")
+	void signupRequiresIdempotencyKey() throws Exception {
+		String body = """
+				{"email":"owner@example.com","password":"Example!2026",
+				 "nickname":"김사장","termsAgreed":true}""";
+
+		mvc.perform(post("/internal/auth/signup")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+		mvc.perform(post("/internal/auth/signup")
+						.header("Idempotency-Key", "not-a-uuid")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+	}
+
+	@Test
+	@DisplayName("같은 회원가입 요청 재시도는 200이다")
+	void signupReplayReturnsOk() throws Exception {
+		when(localAuthService.signupIdempotent(
+				eq(IDEMPOTENCY_KEY), eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean()))
+				.thenReturn(new SignupResult(session(), true));
+
+		mvc.perform(post("/internal/auth/signup")
+						.header("Idempotency-Key", IDEMPOTENCY_KEY)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"email":"owner@example.com","password":"Example!2026",
+								 "nickname":"김사장","termsAgreed":true}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.user.userId").value("usr_01JAV7K3M2Q8XZWY2RTBCDEF"));
 	}
 
 	@Test
@@ -190,10 +235,12 @@ class AuthInternalApiTest {
 	@Test
 	@DisplayName("중복 이메일 가입은 409 EMAIL_ALREADY_EXISTS다")
 	void duplicateSignupIsConflict() throws Exception {
-		when(localAuthService.signup(anyString(), anyString(), anyString(), anyBoolean()))
+		when(localAuthService.signupIdempotent(
+				org.mockito.ArgumentMatchers.any(), anyString(), anyString(), anyString(), anyBoolean()))
 				.thenThrow(new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS));
 
 		mvc.perform(post("/internal/auth/signup")
+						.header("Idempotency-Key", IDEMPOTENCY_KEY)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{"email":"owner@example.com","password":"Example!2026",
@@ -215,7 +262,10 @@ class AuthInternalApiTest {
 						.content("{\"refreshToken\":\"" + REFRESH_TOKEN + "\"}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.refreshToken").value(REFRESH_TOKEN))
-				.andExpect(jsonPath("$.tokenType").value("Bearer"));
+				.andExpect(jsonPath("$.tokenType").value("Bearer"))
+				.andExpect(jsonPath("$.isNewUser").doesNotExist())
+				.andExpect(jsonPath("$.user").doesNotExist())
+				.andExpect(jsonPath("$.linkedProviders").doesNotExist());
 	}
 
 	@Test

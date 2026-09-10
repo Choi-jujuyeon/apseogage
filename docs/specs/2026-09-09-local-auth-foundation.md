@@ -66,6 +66,7 @@ Event Contract 변경 여부:
 
 - `app_user`, `auth_identity`, `password_reset_token` 기존 테이블에 대응하는 JPA Entity와 Repository
 - 이메일 정규화·중복 확인, 자체 회원가입, 자체 로그인 Application Service
+- 회원가입 `Idempotency-Key`를 PostgreSQL advisory lock으로 직렬화하고 요청 Hash와 사용자만 저장
 - 8~64자 및 영문·숫자·특수문자 중 2종 이상 비밀번호 정책
 - BCrypt 단방향 비밀번호 Hash
 - RS256 Access Token 발급·검증과 키 설정 검증
@@ -191,7 +192,9 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 - 비밀번호 재설정은 살아 있던 모든 세션을 끊는다.
 - 로그인과 비밀번호 재설정이 겹쳐도 새 비밀번호가 유지되고 이전 비밀번호 세션은 남지 않는다.
 - Refresh Token과 재설정 Token의 동시 소비는 한 요청만 성공한다.
+- 같은 회원가입 `Idempotency-Key`의 동시 요청은 사용자 한 명만 생성하고, 다른 본문 재사용은 거절한다.
 - 동시 재설정 발급 뒤에는 사용할 수 있는 Token이 하나만 남는다.
+- 비밀번호 재설정 요청은 계정 조회 트랜잭션이 끝난 뒤 HTTP 응답시간을 최소 250ms로 맞춘다.
 - SUSPENDED·WITHDRAWN 사용자는 기존 Refresh Token으로 재발급할 수 없다.
 - Internal Auth 요청은 두 필수 헤더가 없으면 fail-closed로 거절한다.
 - 전체 Auth 테스트와 ArchitectureRulesTest를 JDK 21에서 실행한다.
@@ -199,15 +202,15 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 ## 검증 기록
 
 2026-09-10 `./gradlew :auth-service:test --rerun-tasks` (JDK 21, Temurin 21.0.12.1)
-**134개 전부 통과**다. 기존 122개와 실제 PostgreSQL 동시성 회귀 7개, Internal 필수 헤더
-회귀 5개를 함께 실행했다.
+**139개 전부 통과**다. 실제 PostgreSQL 동시성 회귀 8개와 Internal HTTP 경계 회귀를
+함께 실행했다.
 
 | 테스트 | 개수 |
 | --- | --- |
 | `CommonErrorContractTest` | 23 |
 | `PasswordResetServiceTest` | 14 |
-| `AuthInternalApiTest` | 16 |
-| `AuthConcurrencyRegressionTest` | 7 |
+| `AuthInternalApiTest` | 18 |
+| `AuthConcurrencyRegressionTest` | 8 |
 | `AuthInternalHeaderIntegrationTest` | 3 |
 | `JwtProviderTest` | 13 |
 | `SessionServiceTest` | 12 |
@@ -221,11 +224,12 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 | `SessionConfigurationTest` | 3 |
 | `ArchitectureRulesTest` | 3 |
 | `PasswordResetPersistenceTest` | 2 |
-| `LocalAuthPersistenceTest` | 1 |
+| `LocalAuthPersistenceTest` | 2 |
+| `PasswordResetResponseTimingTest` | 1 |
 
-통합 테스트는 격리된 PostgreSQL 17.11 Testcontainer에서 실행했다. **Flyway V2 적용과
-`core.refresh_token` 매핑이 실제 DB에서 확인됐고**, `FlywayMigrationTest`의 테이블 수
-단정(11개)도 통과한다. 공용·개발·운영 DB에는 적용하지 않았다.
+통합 테스트는 격리된 PostgreSQL 17.11 Testcontainer에서 실행했다. **Flyway V2·V3 적용과
+`core.refresh_token`·`core.signup_idempotency` 매핑이 실제 DB에서 확인됐고**,
+`FlywayMigrationTest`의 테이블 수 단정(12개)도 통과한다. 공용·개발·운영 DB에는 적용하지 않았다.
 
 작업 중 한때 Docker Hub에서 `postgres:17.11` 이미지를 받지 못해 통합 테스트 17개가
 실행되지 않았다. 이미지 수급이 복구된 뒤 전체를 다시 실행해 위 결과를 얻었다.
