@@ -373,7 +373,7 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.FirstDashboard = function FirstDashboard({ onCreate, onDetail, tab: forced }) {
+  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced }) {
     const MONTHS = ['9월', '10월', '11월', '12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월'];
     const SALES = prototypeWindow.SALES_M;
     const maxS = Math.max(...SALES);
@@ -1088,10 +1088,6 @@ const LFASSET = A;
                   </span>
                 </span>
 
-                <span style={{ display: 'flex', gap: 8 }}>
-                  <Button size="sm" variant="secondary" onClick={onCreate}>계획에 반영</Button>
-                  <Button size="sm" variant="ghost">평소예요</Button>
-                </span>
               </div>
             );
           })}
@@ -1828,7 +1824,7 @@ const LFASSET = A;
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 34 }}>
 
         {/* 한 줄 결론 */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 64 }}>
+        <div className="prototype-dashboard-columns" style={{ display: 'flex', alignItems: 'flex-start', gap: 64 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <span style={{ width: 5, height: 5, borderRadius: 3, background: 'var(--brand)' }} />
@@ -1856,7 +1852,7 @@ const LFASSET = A;
 
           </span>
           {has ? (
-            <span style={{ flex: '0 0 auto', width: 336, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <span className="prototype-dashboard-schedule" style={{ flex: '0 0 auto', width: 336, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ width: 5, height: 5, borderRadius: 3, background: 'var(--brand)', flex: '0 0 auto' }} />
                 <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em', whiteSpace: 'nowrap' }}>맞춤 계획 일정</span>

@@ -10,7 +10,7 @@
 아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
 
 <details>
-<summary>관련 구현 업무 10건 보기</summary>
+<summary>관련 구현 업무 11건 보기</summary>
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
@@ -21,6 +21,7 @@
 | [BE-013](../요구사항%20정의서.md#work-be-013) | CashFlowEvent 정규화 파이프라인 구현 | 김민서 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
 | [BE-014](../요구사항%20정의서.md#work-be-014) | 원본 출처·신뢰도·정규화 감사 추적 구현 | 김민서 | High | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
 | [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | FR-NORM-012 |
+| [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-NORM-003 |
 | [FE-006](../요구사항%20정의서.md#work-fe-006) | 반복·일회성 자동 탐지 확인 화면 구현 | 박상은 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013 |
 | [QA-002](../요구사항%20정의서.md#work-qa-002) | Sprint 1 인증·복수 사업장/계좌·Import·분류 통합 검증 | 박재명 | High | FR-NORM-012 |
 | [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-NORM-013 |

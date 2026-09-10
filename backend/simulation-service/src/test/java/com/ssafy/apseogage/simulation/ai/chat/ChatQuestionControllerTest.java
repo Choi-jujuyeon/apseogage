@@ -1,9 +1,12 @@
 package com.ssafy.apseogage.simulation.ai.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,6 +23,7 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityStatus;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import com.ssafy.apseogage.simulation.common.error.GlobalExceptionHandler;
@@ -260,7 +264,9 @@ class ChatQuestionControllerTest {
 		@DisplayName("공개 ID 를 내부 PK 로 바꿔 넘긴다")
 		void resolvesPublicId() throws Exception {
 			when(scenarioResolver.resolve(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString()))
-					.thenReturn(Optional.of(new ChatScenarioResolver.Resolved(4242L, 5L)));
+					.thenReturn(Optional.of(new ChatScenarioResolver.Resolved(
+							4242L, "겨울 확장 계획", 5L, 900L,
+							java.time.OffsetDateTime.parse("2026-09-01T10:00:00+09:00"))));
 			when(service.answer(any(), any(), any())).thenReturn(verifiedAnswer());
 
 			mvc.perform(ask(body("\"scenarioId\":\"scn_01JAV8Q3M7XKPZ9WY2RTBCDEF\"")))
@@ -421,6 +427,82 @@ class ChatQuestionControllerTest {
 
 			mvc.perform(ask(body(null)).header("X-Request-Id", "req-ai11-1"))
 					.andExpect(jsonPath("$.requestId").value("req-ai11-1"));
+		}
+	}
+
+	/**
+	 * 오류 응답에 내부 구조가 실리지 않는다 ({@code S15P21A308-341}).
+	 *
+	 * <p>Spec {@code 2026-09-08-ai-tool-gateway} 설계 8·완료 조건:
+	 * "오류 응답과 로그에 내부 Tool 이름 · Safe Context 본문 · SQL · 예외 스택을 싣지
+	 * 않는다." {@code ToolCodeResolveTest} 는 <b>예외 메시지</b>까지만 본다 — 그 메시지가
+	 * {@code GlobalExceptionHandler} 를 지나 <b>응답 본문</b>이 될 때 무엇이 남는지는
+	 * 확인되지 않았다. 새는 지점은 거기다.
+	 *
+	 * <p>{@code capabilityCode} 와 내부 {@code ToolCode} 는 상수 이름이 일부 겹친다
+	 * (`STORE_FINANCIAL_READ`). 계약이 막는 것은 이름의 우연한 일치가 아니라
+	 * <b>내부 Tool 의 목록·개수·파라미터가 드러나는 것</b>이므로
+	 * (`docs/api-spec/endpoints/ai.md` §AI-14 2026-09-10 정정), 여기서는
+	 * 공개 코드에 없는 내부 이름과 목록 노출을 본다.
+	 */
+	@Nested
+	@DisplayName("오류 응답에 내부 구조를 싣지 않는다 (AI-10 · NFR-034)")
+	class NoInternalLeak {
+
+		/** 공개 {@code CapabilityCode} 에 대응이 없는, 순수 내부 Tool 이름. */
+		private static final String[] INTERNAL_ONLY_TOOLS = {
+				"SCENARIO_READ", "SIMULATION_RESULT_READ"};
+
+		@Test
+		@DisplayName("모르는 Tool 이름을 제안해도 목록을 알려주지 않는다")
+		void unknownToolNameDoesNotEnumerateRegistry() throws Exception {
+			// 실제 Allowlist 경계가 던지는 예외를 그대로 태운다.
+			when(service.answer(any(), any(), any()))
+					.thenAnswer(invocation -> ToolCode.resolve("TRANSFER_FUNDS"));
+
+			mvc.perform(ask(body(null)))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+					.andExpect(content().string(not(containsString("SCENARIO_READ"))))
+					.andExpect(content().string(not(containsString("SIMULATION_RESULT_READ"))))
+					.andExpect(content().string(not(containsString("STORE_FINANCIAL_READ"))))
+					.andExpect(content().string(not(containsString("COMMERCIAL_AREA_READ"))))
+					// 개수를 알려주는 것도 "무엇을 노려야 하는가"의 단서다.
+					.andExpect(content().string(not(containsString("TRANSFER_FUNDS"))));
+		}
+
+		@Test
+		@DisplayName("예상하지 못한 예외의 메시지·스택·SQL 이 본문에 없다")
+		void unexpectedFailureRevealsNothing() throws Exception {
+			// Tool 실행이 DB 에서 터졌을 때 실제로 섞이는 것들.
+			when(service.answer(any(), any(), any())).thenThrow(new IllegalStateException(
+					"SCENARIO_READ 실패: select * from simulation.scenario_version where id=?"));
+
+			mvc.perform(ask(body(null)))
+					.andExpect(status().isInternalServerError())
+					.andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+					// requestId 로 서버 로그에서 찾게 한다 — 본문으로 내보내지 않는다.
+					.andExpect(jsonPath("$.requestId").isNotEmpty())
+					.andExpect(content().string(not(containsString("select"))))
+					.andExpect(content().string(not(containsString("simulation.scenario_version"))))
+					.andExpect(content().string(not(containsString("IllegalStateException"))));
+
+			for (String tool : INTERNAL_ONLY_TOOLS) {
+				mvc.perform(ask(body(null)))
+						.andExpect(content().string(not(containsString(tool))));
+			}
+		}
+
+		@Test
+		@DisplayName("파라미터 이름도 드러내지 않는다")
+		void doesNotRevealToolParameters() throws Exception {
+			when(service.answer(any(), any(), any()))
+					.thenThrow(new BusinessException(ErrorCode.AI_CAPABILITY_UNAVAILABLE));
+
+			// 내부 Tool 이 어떤 파라미터를 받는지는 프롬프트 인젝션의 표적이 된다.
+			mvc.perform(ask(body(null)))
+					.andExpect(content().string(not(containsString("metric"))))
+					.andExpect(content().string(not(containsString("availableTools"))));
 		}
 	}
 }

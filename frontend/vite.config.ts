@@ -27,5 +27,13 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/app/test-setup.ts'],
     css: false,
+    // CI 는 공유 러너에서 4 threads 로 26개 파일을 동시에 돌린다. 같은 파일이
+    // 로컬에서 1.6초인데 CI 에서 11초가 걸리고, 기본값 5000ms 에 걸려 통과하는
+    // 테스트가 실패했다 — 실제로 5021ms 에서 끊긴 적이 있다 (S15P21A308-419).
+    //
+    // 타임아웃은 상한이지 대기 시간이 아니다. 올려도 통과 경로는 느려지지 않는다.
+    // 15초는 여전히 유한하므로 진짜 무한 대기는 그대로 잡힌다.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
 })

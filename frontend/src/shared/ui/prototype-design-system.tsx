@@ -730,10 +730,10 @@ NS.Tabs=Tabs;
 
 function Topbar({ logo, tagline, mascot, bubble, kpis, center, art, utility, style }) {
   return (
-    <header style={{ display: 'flex', flexDirection: 'column', background: 'var(--white)', ...style }}>
+    <header className="prototype-topbar" style={{ display: 'flex', flexDirection: 'column', background: 'var(--white)', ...style }}>
       {/* 윗층 — 계정·가게 (없으면 자리도 없앰) */}
       {utility ? (
-        <div style={{
+        <div className="prototype-account-row" style={{
           display: 'flex', alignItems: 'center', gap: 18, height: 58, padding: '18px 48px 0',
           boxSizing: 'border-box'
         }}>
@@ -742,7 +742,7 @@ function Topbar({ logo, tagline, mascot, bubble, kpis, center, art, utility, sty
         </div>
       ) : null}
       {/* 아랫층 — 로고·메뉴 */}
-      <div style={{
+      <div className="prototype-nav-row" style={{
         display: 'flex', alignItems: 'center', gap: 40,
         height: utility ? 72 : 84, padding: utility ? '0 48px' : '14px 48px 0',
         boxSizing: 'border-box', borderBottom: '1px solid var(--line)'
@@ -750,11 +750,11 @@ function Topbar({ logo, tagline, mascot, bubble, kpis, center, art, utility, sty
         {logo}
         {tagline}
         {/* 위층 계정 영역이 같은 줄에 있다고 보고 양쪽 간격을 같게 맞춥니다 */}
-        <span style={{ flex: 1, minWidth: 0 }} />
+        <span className="prototype-nav-spacer" style={{ flex: 1, minWidth: 0 }} />
         <span style={{ flex: '0 0 auto', minWidth: 0 }}>{center}</span>
-        <span style={{ flex: 1, minWidth: 0 }} />
+        <span className="prototype-nav-spacer" style={{ flex: 1, minWidth: 0 }} />
         {utility ? (
-          <span aria-hidden="true" style={{ flex: '0 0 auto', visibility: 'hidden', pointerEvents: 'none' }}>{utility}</span>
+          <span className="prototype-nav-balance" aria-hidden="true" style={{ flex: '0 0 auto', visibility: 'hidden', pointerEvents: 'none' }}>{utility}</span>
         ) : null}
         {art}
       </div>

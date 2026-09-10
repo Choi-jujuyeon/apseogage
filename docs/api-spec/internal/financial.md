@@ -11,7 +11,7 @@
 | [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | **구현됨** |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
-| [`FIN-I04`](#fin-i04-twin-기준-버전-조회) | Twin 기준 버전 조회 (번호·시각만) | Simulation (`AI-14`) | `REVIEW` |
+| [`FIN-I04`](#fin-i04-twin-기준-버전-조회) | Twin 기준 버전 조회 (번호·시각만) | Simulation (`AI-14`) | **구현됨** |
 
 ---
 
@@ -23,7 +23,7 @@
 | 제공 | Financial Service |
 | 소비 | Simulation Service — Simulation/Optimization Job 시작 시 1회 |
 | 타임아웃 | 3초 (호출자가 정한다) |
-| 근거 | `CLAUDE.md §6`, `BR-020`, `TWIN-03` |
+| 근거 | `CLAUDE.md §6`, `BR-001`~`BR-003`, `BR-020`, `FR-TWIN-008`, `TWIN-03` |
 
 **`1 SimulationRun = 1 Financial Twin Snapshot`.** 한 Run에서 후보마다 다시 가져오지 않는다 (CLAUDE.md §6). Job이 시작할 때 한 번 받아 고정한다 — 계산 중 Twin이 바뀌어도 그 Run의 기준은 변하지 않는다 (`BR-020`).
 
@@ -35,10 +35,10 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 
 | 항목 | 내용 |
 |---|---|
-| `businessId` | 사업장 ID |
+| `businessId` | 외부 계약의 사업장 공개 ID(String) |
 | `twinVersion` | **버전 번호** (`version_no`). 내부 PK가 아니다 — 아래 참조 |
 
-`latest`를 값으로 허용한다. 최신 확정 버전을 뜻한다.
+Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 허용하지 않는다. 실행 시점에 최신 버전을 다시 해석하면 접수 Snapshot과 다른 Twin으로 계산될 수 있기 때문이다.
 
 헤더: `X-User-Id`·`X-Business-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
 
@@ -55,45 +55,72 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 |---|---|---|
 | twinVersionId | Financial 내부 PK. **Simulation이 그대로 저장한다** | number |
 | versionNo | 버전 번호. **계약의 `twinVersion`이 이 값이다** | number |
-| businessId / storeId | 범위 | number |
-| asOf | 데이터 기준 시각 | datetime |
+| businessId / storeId | 범위의 공개 ID. 내부 PK를 노출하지 않는다 | string |
+| asOf | 시작 잔액에 반영된 마지막 데이터 기준 시각. 첫 일별 버킷은 이 시각 이후 흐름부터 합산한다 | datetime |
 | sourceSyncedAt | 원자료 마지막 동기화 시각 | datetime |
 | confidenceLevel | Twin 신뢰 수준 | enum |
 | dataCoverageDays | 데이터 보유 일수 | number |
 | currentCashBalance | 기준 시점 현금 잔액 (원 단위 정수) | number |
+| limitations | 부족 항목·근사 가정·검증 한계. 없으면 빈 배열 | array&lt;string&gt; |
 | recurringFlows | 반복 현금흐름 (`CONFIRMED`·`MODIFIED`만) | array&lt;object&gt; |
+| recurringFlows[].flowId | Twin 버전 안에서 안정적인 흐름 ID | string |
 | recurringFlows[].direction | `IN` / `OUT` | enum |
 | recurringFlows[].category | 분류 | string |
 | recurringFlows[].amount | 금액 (원 단위 정수) | number |
 | recurringFlows[].dayOfMonth | 발생일 | number |
+| recurringFlows[].effectiveFrom / effectiveTo | 반복 규칙 효력 구간. `effectiveTo`는 없을 수 있다 | date / date|null |
+| recurringFlows[].invalidDayPolicy | 29~31일이 없는 달의 처리. MVP는 `LAST_CALENDAR_DAY` | enum |
 | expectedFlows | 확정 예정 흐름 (`EXPECTED`) | array&lt;object&gt; |
+| expectedFlows[].flowId | Twin 버전 안에서 안정적인 흐름 ID | string |
+| expectedFlows[].direction | `IN` / `OUT` | enum |
+| expectedFlows[].category | 분류 | string |
+| expectedFlows[].amount | 금액 (원 단위 정수) | number |
+| expectedFlows[].expectedAt | 예정 발생 시각 | datetime |
+| expectedFlows[].sourceType | 계산 가능한 비식별 출처 유형 | enum |
+| expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상. 실제 입금과 대사된 건은 `MATCHED` | enum |
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
 | unmatchedSettlementCount | 미대사 정산 수 | number |
+
+**월별 축 입력 (BE-022 소비자 요구 · 담당자 확인 대상)**
+
+아래 3개는 기준월 포함 12개월 월별 시뮬레이션(FR-TWIN-007, BR-008)을 계산하려면 필요한데 현재 응답에 없다. 필드 형태와 소유 범위는 Financial 담당자 확인 후 확정한다 — 특히 월별 전망 숫자를 Financial이 만들어 넘기는지는 [`OQ-031`](../../open-questions.md) 미결이다. 확정 전에는 Simulation이 이 값을 임의로 추정하지 않는다.
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| monthToDate | 기준월 시작 잔액과 `asOf` 이전의 당월 실제 유입·유출 누적. 기준월 칸을 중복 없이 결합하는 근거 | object |
+| monthToDate.monthStartBalance / actualCashIn / actualCashOut | 원 단위 정수 | number |
+| monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; |
+| debtSchedule | 부채별 월 상환 스케줄(원금·이자 분리). FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; |
 
 ```json
 {
   "twinVersionId": 4417,
   "versionNo": 18,
-  "businessId": 1024,
-  "storeId": 2048,
+  "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
   "asOf": "2026-09-01T09:00:00+09:00",
   "sourceSyncedAt": "2026-09-01T08:55:00+09:00",
   "confidenceLevel": "HIGH",
   "dataCoverageDays": 45,
+  "limitations": [],
   "currentCashBalance": 8700000,
   "recurringFlows": [
-    { "direction": "OUT", "category": "RENT", "amount": 2200000, "dayOfMonth": 25 },
-    { "direction": "OUT", "category": "LABOR_COST", "amount": 5400000, "dayOfMonth": 10 }
+    { "flowId": "flow_rent", "direction": "OUT", "category": "RENT", "amount": 2200000, "dayOfMonth": 25, "effectiveFrom": "2026-01-01", "effectiveTo": null, "invalidDayPolicy": "LAST_CALENDAR_DAY" },
+    { "flowId": "flow_labor", "direction": "OUT", "category": "LABOR_COST", "amount": 5400000, "dayOfMonth": 10, "effectiveFrom": "2026-01-01", "effectiveTo": null, "invalidDayPolicy": "LAST_CALENDAR_DAY" }
   ],
   "expectedFlows": [
-    { "direction": "IN", "category": "SETTLEMENT", "amount": 3120000, "expectedAt": "2026-09-03T09:00:00+09:00" }
+    { "flowId": "flow_settlement_20260903", "direction": "IN", "category": "SETTLEMENT", "amount": 3120000, "expectedAt": "2026-09-03T09:00:00+09:00", "sourceType": "CARD_SETTLEMENT", "reconciliationStatus": "UNMATCHED" }
   ],
   "unclassifiedTransactionCount": 3,
   "unmatchedSettlementCount": 0
 }
 ```
 
-**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-006`, `FR-AI-019`). Simulation은 계산에 필요한 집계만 받는다.
+**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-006`, `FR-AI-019`). Simulation은 계산에 필요한 비식별 흐름만 받는다. Financial은 실제 입금과 대사된 예정 정산을 `MATCHED`로 내려야 하고 Simulation은 이를 현금 유입으로 다시 합산하지 않는다. 동일 Twin 버전 안의 `flowId`는 중복될 수 없다.
+
+일별 축과 월별 축은 이 **한 번의 Snapshot**을 함께 쓴다. 두 축을 각각 계산하며 월별 축을 `baseDate + 29일` 뒤에 이어 붙이지 않는다 (BR-008).
+
+Simulation은 접수 Snapshot의 `baseDate`를 계산 기준일로 사용하고 `asOf`에서 날짜를 새로 파생하지 않는다. `asOf` 이후부터 `baseDate + 29일` 종료까지의 흐름만 첫 30일 원장에 반영한다. `asOf`가 `baseDate` 이후이거나 필수 흐름 기준이 누락되어 중복 없는 계산이 불가능하면 빈 값이나 0원으로 보정하지 않고 `409 TWIN_NOT_READY`로 처리한다.
 
 ### 3. 오류
 
@@ -106,11 +133,14 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 ### 4. 검증 항목
 
 - [ ] `twinVersionId`와 `versionNo`가 **둘 다** 반환된다
-- [ ] `latest`로 요청하면 최신 확정 버전이 온다
+- [ ] 숫자 `twinVersion`으로 정확한 확정 버전을 조회하며 `latest`를 허용하지 않는다
 - [ ] `X-Business-Id`와 경로의 `businessId`가 다르면 `404`다 (`403`이 아니다)
 - [ ] 필수 헤더가 없으면 `401`이다
 - [ ] 응답에 계좌번호·거래 상대방 실명이 없다
 - [ ] 금액이 원 단위 정수고 시각에 `+09:00` offset이 있다
+- [ ] 공개 `businessId`·`storeId`, 안정적인 `flowId`, 반복 규칙 효력 구간과 예정 흐름 대사 상태가 반환된다
+- [ ] 대사된 `EXPECTED`와 실제 `OBSERVED`가 중복 계산되지 않고 `asOf` 이전 흐름이 시작 잔액에 재반영되지 않는다
+- [ ] 신뢰 수준과 구조화된 `limitations`가 함께 반환된다
 - [ ] 확정 Twin이 없으면 `409`다 (빈 Snapshot을 만들지 않는다)
 
 ---
@@ -328,11 +358,11 @@ Tool 을 호출하기 전에 `version_no` 를 한 번 읽어 고정하므로, �
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | `REVIEW` — 제공자 확인 대기 (김민서) |
+| 상태 | **구현됨** (`S15P21A308-391`) · 계약 `READY` 승인은 제공자 확인 대기 (김민서) |
 | 제공 | Financial Service |
 | 소비 | Simulation Service — `AI-14` 질의 가능 범위 조회 |
 | 타임아웃 | 3초 (`FIN-I02` 와 동일) |
-| 근거 | `AI-14`, `FR-AI-014`, [`OQ-021`](../../open-questions.md), `OQ-014` |
+| 근거 | `AI-14`, `FR-AI-014`, [`OQ-026`](../../open-questions.md), `OQ-014` |
 
 **`AI-14` 의 전제 조건이다.** Simulation 은 `financial` 스키마를 읽을 수 없으므로(CLAUDE.md §6) 최신 확정 Twin 의 버전 번호를 스스로 알 수 없다. `AI-11` 이 `expectedBasis.twinVersion` 을 필수로 받고(`OQ-020`) 그 값의 출처가 `AI-14` 인 이상, 이 계약 없이는 챗봇 진입 경로가 성립하지 않는다.
 
@@ -417,14 +447,16 @@ GET /internal/stores/{storeId}/twin-basis?versionId={twinVersionId}
 
 ### 5. 검증 항목
 
-- [ ] 필수 헤더가 없으면 `401` 이다 (fail-closed)
-- [ ] 경로와 `X-Store-Id` 가 다르면 `404` 다 (`403` 아님)
-- [ ] 확정 Twin 이 없으면 `409` 다
-- [ ] `versionId` 를 주지 않으면 `requested` 가 `null` 이다
-- [ ] 타 매장의 `versionId` 는 `404` 다
-- [ ] `versionId` 가 `0`·음수·비숫자면 `400` 이다
-- [ ] 응답에 금액 필드가 하나도 없다
-- [ ] 응답에 내부 PK(`twin_version_id`·`financial_twin_id`)가 없다
-- [ ] 시각에 `+09:00` offset 이 있다
-- [ ] `FIN-I03` 과 같은 `version_no` 를 가리킨다
-- [ ] `springdoc` 이 이 경로를 공개 명세에 담지 않는다
+- [x] 필수 헤더가 없으면 `401` 이다 (fail-closed)
+- [x] 경로와 `X-Store-Id` 가 다르면 `404` 다 (`403` 아님)
+- [x] 확정 Twin 이 없으면 `409` 다
+- [x] `versionId` 를 주지 않으면 `requested` 가 `null` 이다
+- [x] 타 매장의 `versionId` 는 `404` 다
+- [x] `versionId` 가 `0`·음수·비숫자면 `400` 이다
+- [x] 응답에 금액 필드가 하나도 없다
+- [x] 응답에 내부 PK(`twin_version_id`·`financial_twin_id`)가 없다
+- [x] 시각에 `+09:00` offset 이 있다
+- [x] `FIN-I03`(`TwinVersionResolver`) 과 같은 `version_no` 를 가리킨다
+- [x] 프론트 타입을 생성하는 `gateway-api` 공개 명세에 이 경로가 없다
+
+> 앞서 쓴 계약들의 "`springdoc` 이 이 경로를 공개 명세에 담지 않는다" 는 문구는 오해를 불렀다. **Financial 의 `springdoc` 은 `/internal/**` 을 의도적으로 담는다** (`application.yml` 의 `paths-to-match` — 이 서비스가 가진 API 가 그것뿐이다). 담지 않는 것은 프론트 타입이 생성되는 `gateway-api` 의 명세다 — 그쪽은 `/api/**` 만 담는다.

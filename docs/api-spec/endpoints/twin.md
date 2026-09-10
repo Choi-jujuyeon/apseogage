@@ -713,10 +713,12 @@ PUT /stores/{storeId}/twins/current/assumptions
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-TWIN-005 ~ 008, BR-008, FR-TWIN-006, FR-TWIN-007 |
+| 요구사항 | FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-012, FR-TWIN-014 · FR-SIM-003 ~ 010, FR-SIM-018 · FR-RES-017 ~ 019 · BR-005 ~ 008, BR-027, BR-028, BR-030 |
 | 관련 이벤트 | 없음 |
 
 새 계획 카드를 적용하지 않고 현재 운영·확정 일정·승인 가정을 유지하는 기본 예상을 반환한다. 월별 결과는 기준월 포함 12개월이며 30일 일별 진단은 겹치는 별도 조회 구간이다. 모든 시나리오는 같은 기준 시점·초기 잔액·Twin 버전의 기본 예상과 비교한다. 월별 화면은 include=monthly로 조회할 수 있고 30일 차트 표시를 강제하지 않는다.
+
+`monthly`의 12칸은 `baseMonth`부터의 **캘린더 월**이며 일별 30일 뒤에 이어 붙이지 않는다. `baseMonth`는 `baseDate`가 속한 연월이고 `baseDate=2026-09-05`이면 `2026-09~2027-08`이다. 기준월 칸은 `currentMonthBasis.actualThrough` 이전의 당월 실제 누적과 그 이후 잔여 예상의 합이며 같은 흐름을 두 번 세지 않는다. 각 칸의 `endingBalance`는 다음 칸의 시작 잔액이 되고, 반복 흐름은 `dayOfMonth`·`invalidDayPolicy`·효력 구간으로 12개월에 전개한다. `dailyRisk`와 `monthlyRisk`는 해상도가 다른 별도 지표이므로 합치거나 서로 덮어쓰지 않는다.
 
 ---
 
@@ -766,16 +768,26 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
 | baselineId | 기준 미래 ID | String | O | `bsl_01JF9` |
 | twinVersion | 기준 Twin 버전 | number | O | 18 |
 | baseDate | 계산 기준일 | String | O | `2026-09-05` |
+| baseMonth | 12개월 월별 결과의 첫 달. `baseDate`가 속한 연월 | String | O | `2026-09` |
 | engineVersion | 계산 엔진 버전 | String | O | `sim-1.2.0` |
-| minimumReserveAmount | 최소 유지 잔액(원) | number | O | 3000000 |
-| summary.firstCashGapAt | 잔액 0원 미만 최초일 | String | X | `null` |
-| summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2026-09-24` |
-| summary.minimumBalance | 최저 예상 잔액(원) | number | O | 2410000 |
-| summary.minimumBalanceAt | 최저 잔액 발생일 | String | O | `2026-09-25` |
-| summary.maximumShortfall | 최대 부족액(원). 최저 잔액이 음수면 절댓값, 아니면 0 | number | O | 0 |
-| summary.safetyMargin | 안전마진 = 최저 예상 잔액 - 최소 유지 잔액 | number | O | -590000 |
-| summary.recoveryAt | 회복 시점 | String | X | `2026-09-29` |
-| summary.endingBalance | 기간 말 예상 잔액(원) | number | O | 8120000 |
+| minimumReserveAmount | 계산 접수 시 서버가 확인해 고정한 최소 유지 잔액(원) | number | O | 3000000 |
+| summary.endingBalance | 12개월 기간 말 예상 잔액(원) | number | O | 8120000 |
+| dailyRisk | 30일 일별 위험 지표. SIM-03의 기본 예상 결과와 같은 구조 | Object | O | `{}` |
+| dailyRisk.riskBasis | `from=baseDate`, `to=baseDate+29일`, `resolution=DAILY`, `limitations` | Object | O | `{}` |
+| dailyRisk.firstCashGapAt / firstReserveBreachAt | 일별 Cash Gap·최소 유지 잔액 위반 최초일. 미발생 시 null | String / String | X | `null / 2026-09-24` |
+| dailyRisk.minimumBalance / minimumBalanceAt | 30일 최저 종료 잔액과 가장 이른 발생일 | number / String | O | `2410000 / 2026-09-25` |
+| dailyRisk.maximumShortfall | `max(0, -minimumBalance)` | number | O | 0 |
+| dailyRisk.minimumReserveMargin | `minimumBalance - minimumReserveAmount` | number | O | -590000 |
+| dailyRisk.cashGapRecoveryAt / reserveRecoveryAt | 0원 이상·최소 유지 잔액 이상 회복일. 미발생·미회복 시 각각 null | String / String | X | `null / 2026-09-29` |
+| monthlyRisk | 12개월 월말 위험·월별 보유 목표 지표. 일별 위험과 합치지 않음 | Object | O | `{}` |
+| monthlyRisk.riskBasis | `from=baseMonth`, 12개월 `to`, `resolution=MONTHLY`, `limitations` | Object | O | `{}` |
+| monthlyRisk.minimumMonthEndBalance / minimumMonthEndBalanceMonth | 최저 월말 잔액과 월 | number / String | O | `4200000 / 2027-01` |
+| monthlyRisk.firstCashGapMonth / firstReserveBreachMonth | 월말 잔액이 0원 미만·`minimumReserveAmount` 미만인 가장 이른 월. 미발생 시 null | String / String | X | `null / 2027-01` |
+| monthlyRisk.reserveBreachMonthCount | 최소 유지 잔액 미만 월 수 | number | O | 1 |
+| monthlyRisk.maximumMonthEndShortfall | `max(0, -minimumMonthEndBalance)` | number | O | 0 |
+| monthlyRisk.minimumGoalMargin | `min(월말 잔액 - 해당 월 목표)`. **기본 예상은 OperatingPolicy가 없어 월별 목표가 없으므로 null이다.** 0원으로 채우지 않는다 | number\|null | X | `null` |
+| monthlyRisk.cashGapRecoveryMonth / reserveRecoveryMonth | 0원 이상·최소 유지 잔액 이상 회복 월. 미발생·미회복 시 각각 null | String / String | X | `null / 2027-02` |
+| currentMonthBasis | 기준월 칸의 실제 누적과 잔여 예상 분리. month, monthStartBalance, actualThrough, actualCashIn/Out, expectedCashIn/Out | Object | O | 아래 예시 |
 | daily | 기준일부터 30일 일별 진단. include에 daily가 있을 때 반환 | Array | 조건부 | `[{}]` |
 | daily[].date | 날짜 | String | O | `2026-09-05` |
 | daily[].startingBalance | 시작 잔액(원) | number | O | 10430000 |
@@ -792,7 +804,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
 | monthly[].cashIn | 정산 일정 반영 현금 유입(원) | number | O | 21500000 |
 | monthly[].cashOut | 지급 일정 반영 현금 유출(원) | number | O | 19800000 |
 | monthly[].netCashFlow | cashIn-cashOut. revenue-cost로 대체하지 않음 | number | O | 1700000 |
-| monthly[].endingBalance | 월말 잔액(원) | number | O | 9820000 |
+| monthly[].endingBalance | 월말 잔액(원). 다음 칸의 시작 잔액과 같다 | number | O | 9820000 |
+| monthly[].confidence | 해당 월의 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW`. 자료가 부족한 월을 확정값으로 표시하지 않는다 | String(ENUM) | O | `MEDIUM` |
 | monthly[].assumptions | 적용 가정 | Array | O | `["매출 추세 FLAT"]` |
 | notice | 예상과 관측값·계산 한계 안내 | String | O | `기준월 포함 12개월의 가정 기반 시뮬레이션입니다.` |
 
@@ -801,17 +814,43 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
   "baselineId": "bsl_01JF9",
   "twinVersion": 18,
   "baseDate": "2026-09-05",
+  "baseMonth": "2026-09",
   "engineVersion": "sim-1.2.0",
   "minimumReserveAmount": 3000000,
   "summary": {
+    "endingBalance": 8120000
+  },
+  "dailyRisk": {
+    "riskBasis": { "from": "2026-09-05", "to": "2026-10-04", "resolution": "DAILY", "limitations": [] },
     "firstCashGapAt": null,
     "firstReserveBreachAt": "2026-09-24",
     "minimumBalance": 2410000,
     "minimumBalanceAt": "2026-09-25",
     "maximumShortfall": 0,
-    "safetyMargin": -590000,
-    "recoveryAt": "2026-09-29",
-    "endingBalance": 8120000
+    "minimumReserveMargin": -590000,
+    "cashGapRecoveryAt": null,
+    "reserveRecoveryAt": "2026-09-29"
+  },
+  "monthlyRisk": {
+    "riskBasis": { "from": "2026-09", "to": "2027-08", "resolution": "MONTHLY", "limitations": ["월말 자료만으로 월중 위험을 판정하지 않습니다."] },
+    "minimumMonthEndBalance": 4200000,
+    "minimumMonthEndBalanceMonth": "2027-01",
+    "firstCashGapMonth": null,
+    "firstReserveBreachMonth": "2027-01",
+    "reserveBreachMonthCount": 1,
+    "maximumMonthEndShortfall": 0,
+    "minimumGoalMargin": null,
+    "cashGapRecoveryMonth": null,
+    "reserveRecoveryMonth": "2027-02"
+  },
+  "currentMonthBasis": {
+    "month": "2026-09",
+    "monthStartBalance": 8120000,
+    "actualThrough": "2026-09-04T23:59:59+09:00",
+    "actualCashIn": 2600000,
+    "actualCashOut": 1900000,
+    "expectedCashIn": 18900000,
+    "expectedCashOut": 17900000
   },
   "daily": [
     {
@@ -861,12 +900,14 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/baseline
 }
 ```
 
-> `firstCashGapAt`은 null인데 `firstReserveBreachAt`만 있는 경우가 자주 발생합니다. 잔액이 양수인데 "부족"으로 표시하면 안 됩니다.
+> `dailyRisk.firstCashGapAt`은 null인데 `dailyRisk.firstReserveBreachAt`만 있는 경우가 자주 발생합니다. 잔액이 양수인데 "Cash Gap"으로 표시하면 안 됩니다.
 >
 
-예시는 일별/월별/비용 분모 배열의 첫 항목만 발췌했다. 여기서는 cost 전체가 확인된 반복 운영비여서 비용 분모와 같지만, 실제로는 포함/제외 구성 항목을 합산한다. baselineOperatingExpenseMonthly.amount를 은행 출금 합계나 카드 적용 후 비용으로 대체하지 않는다. 실제 monthly는 2026-09~2027-08의 12개이며 summary는 전체 평가 범위 값이다. 예시의 revenue와 cashIn, cost와 cashOut이 같은 것은 같은 기간 발생·정산을 가정했기 때문이며 일반 등식이 아니다. 기준월 실제 누적은 월초 잔액에, 잔여 예상은 기준 시점 잔액에 연결하여 이중 합산하지 않는다.
+예시는 일별/월별/비용 분모 배열의 첫 항목만 발췌했다. 여기서는 cost 전체가 확인된 반복 운영비여서 비용 분모와 같지만, 실제로는 포함/제외 구성 항목을 합산한다. baselineOperatingExpenseMonthly.amount를 은행 출금 합계나 카드 적용 후 비용으로 대체하지 않는다. 실제 daily는 `baseDate`부터 30개, monthly는 2026-09~2027-08의 12개다. `dailyRisk`와 `monthlyRisk`는 서로 다른 평가 범위이며 일별 `minimumReserveMargin`을 월별 목표 `minimumGoalMargin`으로 표시하지 않는다. 예시의 revenue와 cashIn, cost와 cashOut이 같은 것은 같은 기간 발생·정산을 가정했기 때문이며 일반 등식이 아니다. 기준월 실제 누적은 월초 잔액에, 잔여 예상은 기준 시점 잔액에 연결하여 이중 합산하지 않는다.
 
-위험 지표의 해상도·평가 구간, 판정 불가와 미발생의 구분은 [보완 계약](../financial-calculation.md#5-위험-지표의-해상도)의 READY 전 합의 사항이다. 월말 값으로 월중 최저 잔액이나 정확한 부족일을 만들어내지 않는다.
+`baseDate`와 `baseMonth`는 계산에 실제 사용한 기준값이다. 조회 시각이나 서버 현재 시각으로 바꾸지 않는다. Seed·MOCK에서도 호출자가 선택하지 않은 기준월 정책을 이 API가 새로 정하지 않으며, 생성된 Baseline Snapshot의 기준값을 그대로 반환한다.
+
+위험 지표의 해상도·평가 구간, 판정 불가와 미발생은 [보완 계약](../financial-calculation.md#5-위험-지표의-해상도)을 따른다. 원장이 없는 해상도는 `limitations`와 가용 상태로 표시하고 월말 값으로 월중 최저 잔액이나 정확한 부족일을 만들어내지 않는다.
 
 ---
 
@@ -913,6 +954,7 @@ GET /stores/{storeId}/baseline
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
 | 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
 | Cash Gap(잔액 < 0)과 Reserve Breach(최소 유지 잔액 미만)를 분리해 내린다 | [API 공통 규약](../common.md#11-구현-시-반드시-지킬-것) |
+| 30일 `minimumReserveMargin`과 월별 목표 `minimumGoalMargin`을 `safetyMargin` 하나로 합치지 않는다 | FR-SIM-009, BR-007~008 |
 | 데이터 3개월 미만이면 확정 표현을 쓰지 않고 신뢰 수준을 함께 내린다 | FR-TWIN-008 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
@@ -927,6 +969,12 @@ GET /stores/{storeId}/baseline
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 - [ ]  금액이 Integer인가, 시각에 offset이 있는가
+- [ ]  `daily`의 각 행이 `startingBalance + cashIn - cashOut = endingBalance`를 만족하고 다음 행의 시작 잔액으로 이어지는가
+- [ ]  `monthly`가 `baseMonth`부터 연속된 12개이며, 기준월 실제 누적과 잔여 예상을 중복 합산하지 않는가
+- [ ]  같은 `twinVersion`·`baseDate`·`engineVersion`의 반복 조회 결과와 SIM-02 `baselineMonthly`가 원 단위까지 일치하는가
+- [ ]  `dailyRisk`가 `baseDate`부터 30개 일별 행으로 독립 검증되고 SIM-03 기본 예상의 같은 기준과 원 단위까지 일치하는가
+- [ ]  Cash Gap·Reserve Breach·최저 잔액·두 회복 시점이 원래 계산 해상도를 유지하고 월말 값으로 덮어쓰이지 않는가
+- [ ]  일별 `minimumReserveMargin`과 월별 `minimumGoalMargin`이 이름·평가 범위·계산식으로 분리되는가
 
 ---
 

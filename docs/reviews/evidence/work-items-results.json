@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-09-07T04:40:58.245Z",
+  "generatedAt": "2026-09-10T05:44:15.110Z",
   "scope": "Static v1.5 task counts, references, dependency graph, summaries, and ownership. Semantic completeness and runtime behavior are not tested.",
   "workItems": {
     "count": 100,
     "storyPoints": 277,
-    "dependencyEdges": 222,
+    "dependencyEdges": 228,
     "duplicateIds": [],
     "unknownPrerequisites": [],
     "cycles": [],
@@ -29,28 +29,24 @@
     },
     "byOwner": {
       "박재명": {
-        "count": 19,
-        "storyPoints": 51
+        "count": 20,
+        "storyPoints": 54
       },
       "최주연": {
         "count": 11,
         "storyPoints": 30
       },
       "최태선": {
-        "count": 26,
-        "storyPoints": 75
+        "count": 29,
+        "storyPoints": 84
       },
       "김민서": {
         "count": 22,
         "storyPoints": 59
       },
       "박상은": {
-        "count": 9,
-        "storyPoints": 25
-      },
-      "FE 담당자": {
-        "count": 5,
-        "storyPoints": 15
+        "count": 10,
+        "storyPoints": 28
       },
       "고대영": {
         "count": 8,
@@ -80,13 +76,7 @@
       }
     },
     "summaryMismatches": [],
-    "unassignedFrontend": [
-      "FE-009",
-      "FE-013",
-      "FE-014",
-      "FE-015",
-      "FE-020"
-    ],
+    "unassignedFrontend": [],
     "assignmentCount": 100,
     "duplicateAssignments": [],
     "missingAssignments": [],
@@ -94,16 +84,16 @@
     "ownerMismatches": []
   },
   "requirements": {
-    "sourceCount": 291,
-    "referencedUniqueCount": 291,
+    "sourceCount": 292,
+    "referencedUniqueCount": 292,
     "duplicateSourceIds": [],
     "missingFromTasks": [],
     "unknownReferences": []
   },
   "apis": {
-    "registeredCount": 121,
+    "registeredCount": 124,
     "activeCount": 110,
-    "deprecatedCount": 11,
+    "deprecatedCount": 14,
     "assignmentCount": 110,
     "duplicateEndpointIds": [],
     "duplicateAssignments": [],
@@ -115,7 +105,7 @@
     {
       "id": "QA-001",
       "title": "v1.5 실행 월·결과 리포트·히스토리·재평가 정책 확정",
-      "line": 989,
+      "line": 1006,
       "owner": "박재명",
       "sprint": "Sprint 1",
       "part": "QA",
@@ -156,7 +146,7 @@
     {
       "id": "QA-002",
       "title": "Sprint 1 인증·복수 사업장/계좌·Import·분류 통합 검증",
-      "line": 1018,
+      "line": 1035,
       "owner": "박재명",
       "sprint": "Sprint 1",
       "part": "QA",
@@ -179,7 +169,7 @@
     {
       "id": "QA-010",
       "title": "v1.5 요구사항·API·ERD 계약 정합성 검토",
-      "line": 1047,
+      "line": 1064,
       "owner": "박재명",
       "sprint": "Sprint 1",
       "part": "QA",
@@ -202,7 +192,7 @@
     {
       "id": "QA-011",
       "title": "3종 인증·CI 계정 연결·Token 보안 통합 검증",
-      "line": 1076,
+      "line": 1093,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "QA",
@@ -288,8 +278,8 @@
     {
       "id": "INF-002",
       "title": "개발·시연 환경, DB·파일 저장소·시크릿 구성",
-      "line": 1107,
-      "owner": "박재명",
+      "line": 1124,
+      "owner": "최태선",
       "sprint": "Sprint 1",
       "part": "INFRA",
       "storyPoints": 3,
@@ -308,8 +298,8 @@
     },
     {
       "id": "INF-003",
-      "title": "12개월 골든·Seed 데이터셋과 9→3 백테스트 구성",
-      "line": 1136,
+      "title": "12개월 비식별 Seed·골든 정답 Fixture 구성",
+      "line": 1153,
       "owner": "최태선",
       "sprint": "Sprint 1",
       "part": "INFRA",
@@ -323,17 +313,17 @@
         "FR-BT-001",
         "FR-BT-002",
         "FR-BT-003",
-        "FR-BT-004",
-        "FR-BT-005",
-        "FR-BT-006",
-        "FR-BT-007",
-        "FR-BT-008"
+        "NFR-001",
+        "NFR-002",
+        "NFR-004",
+        "NFR-006",
+        "BR-030"
       ]
     },
     {
       "id": "INF-008",
       "title": "Public API Server/Gateway·Private 서비스 경계 구성",
-      "line": 1165,
+      "line": 1183,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "INFRA",
@@ -380,7 +370,7 @@
     {
       "id": "INF-001",
       "title": "외부 금융·POS·정산 연동 범위 및 접근성 검증",
-      "line": 1194,
+      "line": 1212,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "INFRA",
@@ -413,7 +403,7 @@
     {
       "id": "INF-010",
       "title": "Redis 인증·Token·멱등성·알림 Cache 구성",
-      "line": 1223,
+      "line": 1241,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "INFRA",
@@ -471,7 +461,7 @@
     {
       "id": "BE-001",
       "title": "Backend 공통 구조·도메인 모델·API 오류 규격 구성",
-      "line": 1254,
+      "line": 1272,
       "owner": "박재명",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -496,7 +486,7 @@
     {
       "id": "BE-002",
       "title": "3종 인증·비밀번호 재설정·복수 사업장 API 구현",
-      "line": 1283,
+      "line": 1301,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -524,7 +514,7 @@
     {
       "id": "BE-003",
       "title": "데이터 소스 등록·연결 요약·상태·재시도 API 구현",
-      "line": 1312,
+      "line": 1330,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -559,8 +549,8 @@
     },
     {
       "id": "BE-004",
-      "title": "사업용 계좌 1원 인증·복수 계좌·12개월 목표 Initial Sync 구현",
-      "line": 1341,
+      "title": "사업용 계좌 1원 인증·복수 계좌·최대 36개월 Initial Sync 구현",
+      "line": 1359,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -597,7 +587,7 @@
     {
       "id": "BE-005",
       "title": "계좌 거래 증분 동기화·중복 방지 구현",
-      "line": 1370,
+      "line": 1388,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -629,7 +619,7 @@
     {
       "id": "BE-007",
       "title": "Toss POS 서비스 코드·사업장 확인·표준 Import 구현",
-      "line": 1399,
+      "line": 1417,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -663,7 +653,7 @@
     {
       "id": "BE-012",
       "title": "반복·일회성 확인·분류 규칙·미분류 보존 API 구현",
-      "line": 1428,
+      "line": 1446,
       "owner": "박상은",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -694,7 +684,7 @@
     {
       "id": "BE-006",
       "title": "부채 계정·대출 잔액·상환 정보 분리 구현",
-      "line": 1457,
+      "line": 1475,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -730,7 +720,7 @@
     {
       "id": "BE-008",
       "title": "카드 정산 예정내역 Import 구현",
-      "line": 1486,
+      "line": 1504,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -762,7 +752,7 @@
     {
       "id": "BE-009",
       "title": "배달 정산내역 Import 구현",
-      "line": 1515,
+      "line": 1533,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -794,7 +784,7 @@
     {
       "id": "BE-010",
       "title": "Import 사전 검증·부분 오류·중복 처리 구현",
-      "line": 1544,
+      "line": 1562,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -827,7 +817,7 @@
     {
       "id": "BE-011",
       "title": "예정 수입·지출 등록과 분석 제외 API 구현",
-      "line": 1573,
+      "line": 1591,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -859,7 +849,7 @@
     {
       "id": "BE-046",
       "title": "PortOne CI 본인인증·AuthIdentity 계정 연결 API 구현",
-      "line": 1602,
+      "line": 1620,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "BE",
@@ -944,7 +934,7 @@
     {
       "id": "AI-001",
       "title": "반복 거래·고정비·일회성 지출 후보 탐지 구현",
-      "line": 1633,
+      "line": 1651,
       "owner": "박상은",
       "sprint": "Sprint 1",
       "part": "AI",
@@ -974,7 +964,7 @@
     {
       "id": "FE-001",
       "title": "3종 로그인·회원가입·비밀번호 재설정·사업장 온보딩 구현",
-      "line": 1664,
+      "line": 1682,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1001,7 +991,7 @@
     {
       "id": "FE-003",
       "title": "POS·계좌 단계형 연결 안내·데이터 연결 센터 구현",
-      "line": 1693,
+      "line": 1717,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1042,7 +1032,7 @@
     {
       "id": "FE-006",
       "title": "반복·일회성 자동 탐지 확인 화면 구현",
-      "line": 1722,
+      "line": 1752,
       "owner": "박상은",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1070,7 +1060,7 @@
     {
       "id": "FE-002",
       "title": "반응형 앱 셸·사업장 선택·맥락형 이동 구조 구현",
-      "line": 1751,
+      "line": 1787,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1087,7 +1077,7 @@
     {
       "id": "FE-004",
       "title": "카드·배달 파일 업로드와 오류 결과 화면 구현",
-      "line": 1780,
+      "line": 1822,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1121,7 +1111,7 @@
     {
       "id": "FE-005",
       "title": "예정 현금흐름·제외 거래 관리 화면 구현",
-      "line": 1809,
+      "line": 1857,
       "owner": "김민서",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1153,7 +1143,7 @@
     {
       "id": "FE-023",
       "title": "PortOne 본인인증·로그인 수단 연결 관리 UX 구현",
-      "line": 1838,
+      "line": 1892,
       "owner": "최주연",
       "sprint": "Sprint 1",
       "part": "FE",
@@ -1178,8 +1168,8 @@
     },
     {
       "id": "QA-003",
-      "title": "Simulation 골든 데이터·KPI·화면 일관성 검증",
-      "line": 1871,
+      "title": "Simulation 골든 회귀·KPI·결과 계약 일관성 검증",
+      "line": 1931,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "QA",
@@ -1191,28 +1181,61 @@
         "INF-003"
       ],
       "requirementIds": [
-        "FR-TWIN-013",
+        "FR-TWIN-005",
+        "FR-TWIN-006",
+        "FR-TWIN-007",
+        "FR-TWIN-008",
+        "FR-TWIN-012",
         "FR-TWIN-014",
+        "FR-TWIN-018",
         "FR-TWIN-019",
+        "FR-TWIN-020",
         "FR-SCN-028",
+        "FR-SIM-001",
+        "FR-SIM-002",
+        "FR-SIM-003",
+        "FR-SIM-004",
+        "FR-SIM-005",
+        "FR-SIM-006",
+        "FR-SIM-007",
+        "FR-SIM-008",
+        "FR-SIM-009",
+        "FR-SIM-010",
+        "FR-SIM-011",
+        "FR-SIM-012",
+        "FR-SIM-014",
+        "FR-SIM-015",
+        "FR-SIM-016",
+        "FR-SIM-017",
+        "FR-SIM-018",
         "FR-SIM-019",
         "FR-SIM-020",
-        "FR-SIM-022",
-        "FR-SIM-023",
+        "FR-RES-017",
         "FR-RES-018",
         "FR-RES-019",
         "FR-BT-001",
         "FR-BT-002",
         "FR-BT-003",
-        "FR-BT-004",
-        "FR-BT-005",
-        "FR-BT-006",
-        "FR-BT-007",
-        "FR-BT-008",
+        "NFR-001",
+        "NFR-002",
+        "NFR-004",
+        "NFR-026",
+        "NFR-035",
+        "BR-001",
+        "BR-002",
+        "BR-003",
+        "BR-005",
+        "BR-006",
+        "BR-007",
+        "BR-008",
+        "BR-013",
+        "BR-016",
         "BR-027",
         "BR-028",
         "BR-030",
+        "BR-031",
         "BR-032",
+        "BR-034",
         "BR-036",
         "BR-037",
         "BR-039",
@@ -1222,33 +1245,40 @@
     },
     {
       "id": "QA-009",
-      "title": "9개월 입력·3개월 검증 백테스트·오차 지표 구현",
-      "line": 1900,
+      "title": "9→3 백테스트 실행 및 예측 오차 지표 검증",
+      "line": 1976,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "QA",
       "storyPoints": 3,
       "prerequisites": [
         "BE-020",
-        "INF-003"
+        "INF-003",
+        "QA-003"
       ],
       "requirementIds": [
-        "FR-DATA-022",
-        "FR-BT-001",
-        "FR-BT-002",
-        "FR-BT-003",
         "FR-BT-004",
         "FR-BT-005",
         "FR-BT-006",
         "FR-BT-007",
         "FR-BT-008",
+        "FR-JOB-003",
+        "FR-JOB-004",
+        "FR-JOB-006",
+        "FR-JOB-007",
+        "NFR-001",
+        "NFR-004",
+        "NFR-020",
+        "NFR-021",
+        "BR-020",
+        "BR-023",
         "BR-030"
       ]
     },
     {
       "id": "INF-004",
       "title": "장기 Simulation·Optimization·재평가 비동기 Job 구성",
-      "line": 1931,
+      "line": 2009,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "INFRA",
@@ -1256,7 +1286,9 @@
       "prerequisites": [
         "BE-021",
         "BE-022",
-        "BE-023"
+        "BE-023",
+        "INF-009",
+        "BE-042"
       ],
       "requirementIds": [
         "FR-JOB-001",
@@ -1272,7 +1304,7 @@
     {
       "id": "INF-009",
       "title": "Kafka Producer·Consumer·비동기 실행 구조 구성",
-      "line": 1960,
+      "line": 2038,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "INFRA",
@@ -1327,7 +1359,7 @@
     {
       "id": "BE-013",
       "title": "CashFlowEvent 정규화 파이프라인 구현",
-      "line": 1991,
+      "line": 2069,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1356,7 +1388,7 @@
     {
       "id": "BE-015",
       "title": "POS 매출·정산 예정·실제 입금 분리 규칙 구현",
-      "line": 2020,
+      "line": 2098,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1378,7 +1410,7 @@
     {
       "id": "BE-018",
       "title": "Financial Twin 현금·부채·구성요소 조회 구현",
-      "line": 2049,
+      "line": 2127,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1415,7 +1447,7 @@
     {
       "id": "BE-020",
       "title": "기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현",
-      "line": 2078,
+      "line": 2156,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1450,52 +1482,40 @@
     {
       "id": "BE-022",
       "title": "기준월 포함 향후 12개월 월 단위 시뮬레이션 구현",
-      "line": 2107,
+      "line": 2185,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
       "storyPoints": 3,
       "prerequisites": [
+        "INF-003",
         "BE-019",
-        "BE-020"
+        "BE-020",
+        "BE-021"
       ],
       "requirementIds": [
-        "FR-TWIN-001",
         "FR-TWIN-002",
-        "FR-TWIN-003",
-        "FR-TWIN-004",
         "FR-TWIN-005",
-        "FR-TWIN-006",
         "FR-TWIN-007",
         "FR-TWIN-008",
-        "FR-TWIN-009",
-        "FR-TWIN-010",
-        "FR-TWIN-011",
         "FR-TWIN-012",
-        "FR-TWIN-013",
         "FR-SIM-001",
         "FR-SIM-002",
         "FR-SIM-003",
-        "FR-SIM-004",
-        "FR-SIM-005",
-        "FR-SIM-006",
-        "FR-SIM-007",
-        "FR-SIM-008",
         "FR-SIM-009",
-        "FR-SIM-010",
-        "FR-SIM-011",
-        "FR-SIM-012",
-        "FR-SIM-014",
         "FR-SIM-015",
-        "FR-SIM-016",
-        "FR-SIM-017",
-        "FR-SIM-018"
+        "FR-SIM-018",
+        "NFR-001",
+        "NFR-002",
+        "NFR-004",
+        "BR-007",
+        "BR-008"
       ]
     },
     {
       "id": "BE-023",
       "title": "SimulationRun·Result 버전·화면 일관성 구현",
-      "line": 2136,
+      "line": 2219,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1532,8 +1552,8 @@
     },
     {
       "id": "BE-024",
-      "title": "진단·Dashboard·ReservePolicy 핵심 지표 계산 구현",
-      "line": 2165,
+      "title": "진단·Dashboard·운영 목표 핵심 지표 계산 구현",
+      "line": 2248,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1581,7 +1601,7 @@
     {
       "id": "BE-025",
       "title": "기본 예상·계획 1개 비교와 원인 기여도 계산 구현",
-      "line": 2194,
+      "line": 2277,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1618,7 +1638,7 @@
     {
       "id": "BE-027",
       "title": "Simulation 입력 무결성·AI 숫자 차단 구현",
-      "line": 2223,
+      "line": 2306,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1675,7 +1695,7 @@
     {
       "id": "BE-014",
       "title": "원본 출처·신뢰도·정규화 감사 추적 구현",
-      "line": 2252,
+      "line": 2335,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1700,7 +1720,7 @@
     {
       "id": "BE-016",
       "title": "정산 예정·계좌 입금 자동 매칭 구현",
-      "line": 2281,
+      "line": 2364,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1722,7 +1742,7 @@
     {
       "id": "BE-019",
       "title": "Financial Twin 버전·기준 시점·Snapshot 관리 구현",
-      "line": 2310,
+      "line": 2393,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1748,28 +1768,20 @@
     {
       "id": "BE-021",
       "title": "30일 일 단위 현금흐름 계산 엔진 구현",
-      "line": 2339,
+      "line": 2422,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
       "storyPoints": 3,
       "prerequisites": [
+        "INF-003",
         "BE-019",
         "BE-020"
       ],
       "requirementIds": [
-        "FR-TWIN-001",
-        "FR-TWIN-002",
-        "FR-TWIN-003",
-        "FR-TWIN-004",
-        "FR-TWIN-005",
+        "FR-NORM-003",
         "FR-TWIN-006",
-        "FR-TWIN-007",
         "FR-TWIN-008",
-        "FR-TWIN-009",
-        "FR-TWIN-010",
-        "FR-TWIN-011",
-        "FR-TWIN-012",
         "FR-TWIN-020",
         "FR-SIM-001",
         "FR-SIM-002",
@@ -1779,21 +1791,25 @@
         "FR-SIM-006",
         "FR-SIM-007",
         "FR-SIM-008",
-        "FR-SIM-009",
         "FR-SIM-010",
-        "FR-SIM-011",
-        "FR-SIM-012",
-        "FR-SIM-014",
-        "FR-SIM-015",
-        "FR-SIM-016",
-        "FR-SIM-017",
-        "FR-SIM-018"
+        "FR-RES-014",
+        "NFR-001",
+        "NFR-002",
+        "NFR-004",
+        "NFR-025",
+        "NFR-026",
+        "BR-001",
+        "BR-002",
+        "BR-003",
+        "BR-005",
+        "BR-006",
+        "BR-008"
       ]
     },
     {
       "id": "BE-042",
       "title": "공통 비동기 Job 상태·재시도·멱등성 API 구현",
-      "line": 2368,
+      "line": 2458,
       "owner": "최태선",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1841,7 +1857,7 @@
     {
       "id": "BE-017",
       "title": "정산 차이·시차 조회 및 수동 대사 보정 API 구현",
-      "line": 2397,
+      "line": 2490,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "BE",
@@ -1863,7 +1879,7 @@
     {
       "id": "FE-008",
       "title": "한 화면 대시보드·실제 12개월·적용 결과 전망 구현",
-      "line": 2428,
+      "line": 2521,
       "owner": "박재명",
       "sprint": "Sprint 2",
       "part": "FE",
@@ -1914,8 +1930,8 @@
     {
       "id": "FE-009",
       "title": "전년도 실제·계획·기본 예상 결과 비교 화면 구현",
-      "line": 2457,
-      "owner": "FE 담당자",
+      "line": 2556,
+      "owner": "박재명",
       "sprint": "Sprint 2",
       "part": "FE",
       "storyPoints": 3,
@@ -1954,8 +1970,8 @@
     {
       "id": "FE-020",
       "title": "Initial Sync·Simulation·SAVED 재평가 Job 상태 UI 구현",
-      "line": 2486,
-      "owner": "FE 담당자",
+      "line": 2591,
+      "owner": "박재명",
       "sprint": "Sprint 2",
       "part": "FE",
       "storyPoints": 3,
@@ -1983,7 +1999,7 @@
     {
       "id": "FE-007",
       "title": "매출·정산·입금 대사 현황 화면 구현",
-      "line": 2515,
+      "line": 2634,
       "owner": "김민서",
       "sprint": "Sprint 2",
       "part": "FE",
@@ -2005,7 +2021,7 @@
     {
       "id": "QA-004",
       "title": "Sprint 3 비연속 실행 월·계획 결과·저장 통합 검증",
-      "line": 2548,
+      "line": 2673,
       "owner": "박상은",
       "sprint": "Sprint 3",
       "part": "QA",
@@ -2061,7 +2077,7 @@
     {
       "id": "BE-028",
       "title": "DecisionCard·CardEffect 복수 효과 Schema 구현",
-      "line": 2579,
+      "line": 2713,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2090,7 +2106,7 @@
     {
       "id": "BE-029",
       "title": "직접 카드 CRUD·잠금·활성 상태 구현",
-      "line": 2608,
+      "line": 2751,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2118,8 +2134,8 @@
     },
     {
       "id": "BE-030",
-      "title": "카드 프리셋·효과 상세·직접·범위 입력 구현",
-      "line": 2637,
+      "title": "카드 프리셋·효과 상세·직접 입력 구현",
+      "line": 2789,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2151,7 +2167,7 @@
     {
       "id": "BE-031",
       "title": "직접 카드 복수 효과·필수값 검증 API 구현",
-      "line": 2666,
+      "line": 2827,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2191,8 +2207,8 @@
     },
     {
       "id": "BE-032",
-      "title": "비연속 실행 월·자동 배치 허용 월·ReservePolicy 구현",
-      "line": 2695,
+      "title": "비연속 실행 월·자동 배치 허용 월·OperatingPolicy 구현",
+      "line": 2865,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2231,7 +2247,7 @@
     {
       "id": "BE-033",
       "title": "허용 실행 월 기반 자동 배치·Simulation 후보 평가 구현",
-      "line": 2724,
+      "line": 2903,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2262,7 +2278,7 @@
     {
       "id": "BE-034",
       "title": "Hard Constraint·실행 월·금융/사업 제약 Validator 구현",
-      "line": 2753,
+      "line": 2937,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2320,7 +2336,7 @@
     {
       "id": "BE-035",
       "title": "Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현",
-      "line": 2782,
+      "line": 2966,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2349,7 +2365,7 @@
     {
       "id": "BE-037",
       "title": "AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현",
-      "line": 2811,
+      "line": 3000,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2386,8 +2402,8 @@
     {
       "id": "BE-038",
       "title": "저장 시나리오 CRUD·버전 Snapshot 구현",
-      "line": 2840,
-      "owner": "박재명",
+      "line": 3029,
+      "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
       "storyPoints": 3,
@@ -2415,8 +2431,8 @@
     {
       "id": "BE-043",
       "title": "시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현",
-      "line": 2869,
-      "owner": "박재명",
+      "line": 3058,
+      "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
       "storyPoints": 3,
@@ -2457,7 +2473,7 @@
     {
       "id": "BE-044",
       "title": "Preview·최종 리포트·히스토리 평가 버전 분리 구현",
-      "line": 2898,
+      "line": 3087,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2520,7 +2536,7 @@
     {
       "id": "BE-039",
       "title": "SAVED 히스토리 요청형 최신 재평가·변화 비교 구현",
-      "line": 2927,
+      "line": 3120,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2556,7 +2572,7 @@
     {
       "id": "BE-041",
       "title": "ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현",
-      "line": 2956,
+      "line": 3149,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2614,7 +2630,7 @@
     {
       "id": "BE-045",
       "title": "알림 읽음·중복 억제·기본 임계값 API 구현",
-      "line": 2985,
+      "line": 3178,
       "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2641,7 +2657,7 @@
     {
       "id": "BE-036",
       "title": "제한 재탐색·무해결 상태·확장형 검색 모듈 구현",
-      "line": 3014,
+      "line": 3207,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "BE",
@@ -2670,7 +2686,7 @@
     {
       "id": "AI-002",
       "title": "직접 입력 카드 복수 효과 종합 영향 요약 구현",
-      "line": 3045,
+      "line": 3238,
       "owner": "박상은",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2713,7 +2729,7 @@
     {
       "id": "AI-003",
       "title": "Engine 추천 실행 월·제약 미충족 사유 설명 구현",
-      "line": 3074,
+      "line": 3272,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2751,7 +2767,7 @@
     {
       "id": "AI-004",
       "title": "Tool 결과 전용 금융 설명·가정·기준 시점 표시 구현",
-      "line": 3103,
+      "line": 3301,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2776,7 +2792,7 @@
     {
       "id": "AI-006",
       "title": "AI 요약·설명 장애 Fallback·금융 안전정책 구현",
-      "line": 3132,
+      "line": 3330,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2804,7 +2820,7 @@
     {
       "id": "AI-005",
       "title": "기본 예상·사용자 계획 Trade-off 설명 구현",
-      "line": 3161,
+      "line": 3359,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2832,7 +2848,7 @@
     {
       "id": "AI-008",
       "title": "AI 카드 영향 요약·결과 설명 Orchestration PoC",
-      "line": 3190,
+      "line": 3388,
       "owner": "최태선",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2859,7 +2875,7 @@
     {
       "id": "AI-009",
       "title": "AI 요약·결과 설명 응답 숫자 검증·Fallback 구현",
-      "line": 3219,
+      "line": 3417,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2882,13 +2898,14 @@
         "FR-AI-013",
         "FR-AI-014",
         "FR-AI-015",
+        "FR-AI-022",
         "BR-035"
       ]
     },
     {
       "id": "AI-010",
       "title": "내 가게·계획·외부 상권 근거 기반 AI 질의응답 구현",
-      "line": 3248,
+      "line": 3449,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "AI",
@@ -2913,7 +2930,7 @@
     {
       "id": "FE-010",
       "title": "직접 카드·복수 효과·잠금·타임라인 계획 편집기 구현",
-      "line": 3279,
+      "line": 3480,
       "owner": "박상은",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -2944,7 +2961,7 @@
     {
       "id": "FE-011",
       "title": "직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현",
-      "line": 3308,
+      "line": 3524,
       "owner": "박상은",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -2984,7 +3001,7 @@
     {
       "id": "FE-012",
       "title": "간결한 카드 라이브러리·설정 모달·사용자 정의 카드 UI 구현",
-      "line": 3337,
+      "line": 3568,
       "owner": "박상은",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3017,8 +3034,8 @@
     {
       "id": "FE-014",
       "title": "판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현",
-      "line": 3366,
-      "owner": "FE 담당자",
+      "line": 3612,
+      "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "FE",
       "storyPoints": 3,
@@ -3064,8 +3081,8 @@
     {
       "id": "FE-015",
       "title": "시뮬레이션 히스토리·저장/최신 결과 비교 화면 구현",
-      "line": 3395,
-      "owner": "FE 담당자",
+      "line": 3647,
+      "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "FE",
       "storyPoints": 3,
@@ -3102,7 +3119,7 @@
     {
       "id": "FE-021",
       "title": "계획 초안 1개·임시 저장·활성 선택 UX 구현",
-      "line": 3424,
+      "line": 3682,
       "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3145,8 +3162,8 @@
     {
       "id": "FE-013",
       "title": "카드 실행 월·운영 유형 선택·5단계 진행 화면 구현",
-      "line": 3453,
-      "owner": "FE 담당자",
+      "line": 3721,
+      "owner": "박상은",
       "sprint": "Sprint 3",
       "part": "FE",
       "storyPoints": 3,
@@ -3184,7 +3201,7 @@
     {
       "id": "FE-016",
       "title": "저장된 미래 목록·복제·편집·삭제 화면 구현",
-      "line": 3482,
+      "line": 3765,
       "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3212,7 +3229,7 @@
     {
       "id": "FE-019",
       "title": "이상 변화 근거·정상 처리·계획 반영·재평가 진입 구현",
-      "line": 3511,
+      "line": 3800,
       "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3240,7 +3257,7 @@
     {
       "id": "FE-022",
       "title": "마이페이지 복수 사업장·데이터 소스·알림 동의 관리 구현",
-      "line": 3540,
+      "line": 3835,
       "owner": "최주연",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3264,7 +3281,7 @@
     {
       "id": "FE-024",
       "title": "AI에게 물어보기·출처·근거·한계 화면 구현",
-      "line": 3569,
+      "line": 3870,
       "owner": "고대영",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3281,13 +3298,6 @@
         "FR-AI-019",
         "FR-AI-020",
         "FR-AI-021",
-        "FR-JOB-001",
-        "FR-JOB-002",
-        "FR-JOB-003",
-        "FR-JOB-004",
-        "FR-JOB-005",
-        "FR-JOB-006",
-        "FR-JOB-007",
         "NFR-034",
         "BR-044",
         "BR-045"
@@ -3296,7 +3306,7 @@
     {
       "id": "FE-017",
       "title": "저장 시나리오 최신 Twin 재평가·변화 화면 구현",
-      "line": 3598,
+      "line": 3905,
       "owner": "박재명",
       "sprint": "Sprint 3",
       "part": "FE",
@@ -3324,7 +3334,7 @@
     {
       "id": "QA-005",
       "title": "v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증",
-      "line": 3631,
+      "line": 3944,
       "owner": "박재명",
       "sprint": "Sprint 4",
       "part": "QA",
@@ -3391,7 +3401,7 @@
     {
       "id": "QA-006",
       "title": "권한·민감정보·외부 장애·성능 통합 검증",
-      "line": 3660,
+      "line": 3973,
       "owner": "최주연",
       "sprint": "Sprint 4",
       "part": "QA",
@@ -3442,7 +3452,7 @@
     {
       "id": "QA-007",
       "title": "AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가",
-      "line": 3689,
+      "line": 4002,
       "owner": "고대영",
       "sprint": "Sprint 4",
       "part": "QA",
@@ -3463,13 +3473,6 @@
         "FR-AI-019",
         "FR-AI-020",
         "FR-AI-021",
-        "FR-JOB-001",
-        "FR-JOB-002",
-        "FR-JOB-003",
-        "FR-JOB-004",
-        "FR-JOB-005",
-        "FR-JOB-006",
-        "FR-JOB-007",
         "NFR-034",
         "BR-001",
         "BR-002",
@@ -3506,7 +3509,7 @@
     {
       "id": "QA-008",
       "title": "12개월 Seed 시연·운영 체크리스트·대체 경로 확정",
-      "line": 3718,
+      "line": 4031,
       "owner": "박재명",
       "sprint": "Sprint 4",
       "part": "QA",
@@ -3534,7 +3537,7 @@
     {
       "id": "INF-006",
       "title": "외부 실패 격리·재시도·관측성·복구 운영 구성",
-      "line": 3749,
+      "line": 4062,
       "owner": "박재명",
       "sprint": "Sprint 4",
       "part": "INFRA",
@@ -3582,7 +3585,7 @@
     {
       "id": "INF-007",
       "title": "모듈 경계·배포·백업·운영 문서 최종화",
-      "line": 3778,
+      "line": 4091,
       "owner": "박재명",
       "sprint": "Sprint 4",
       "part": "INFRA",
@@ -3629,7 +3632,7 @@
     {
       "id": "INF-005",
       "title": "조회·Simulation·Import 성능·부하 검증",
-      "line": 3807,
+      "line": 4120,
       "owner": "박재명",
       "sprint": "Sprint 4",
       "part": "INFRA",
@@ -3676,7 +3679,7 @@
     {
       "id": "BE-040",
       "title": "복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝",
-      "line": 3838,
+      "line": 4151,
       "owner": "최주연",
       "sprint": "Sprint 4",
       "part": "BE",
@@ -3739,7 +3742,7 @@
     {
       "id": "AI-007",
       "title": "AI 거래 분류 신뢰도·근거 제시 Medium 구현",
-      "line": 3869,
+      "line": 4182,
       "owner": "박상은",
       "sprint": "Sprint 4",
       "part": "AI",
@@ -3756,7 +3759,7 @@
     {
       "id": "FE-018",
       "title": "반응형·접근성·맥락형 이동·로딩/빈/오류 UX 마감",
-      "line": 3900,
+      "line": 4213,
       "owner": "박재명",
       "sprint": "Sprint 4",
       "part": "FE",

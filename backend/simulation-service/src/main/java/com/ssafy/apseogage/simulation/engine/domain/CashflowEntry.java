@@ -12,14 +12,34 @@ import java.util.Objects;
  *
  * @param date 발생일
  * @param amount 유입은 양수, 유출은 음수
- * @param origin 이 흐름이 어디서 왔는지 (FR-SIM-012 기여도 계산의 근거)
+ * @param origin 이 흐름이 어디서 왔는지 (FR-SIM-012 기여도 계산의 근거). SIM-03 {@code status}와 대응한다
+ * @param eventId Twin 버전과 Result 안에서 안정적인 비식별 이벤트 ID (SIM-03 {@code days[].events[].eventId}).
+ *     기존 두 축 결합 경로({@link SimulationEngine#run})는 이 값을 쓰지 않아 {@code null}일 수 있다
+ * @param sourceType 비식별 출처 유형 (SIM-03 {@code days[].events[].sourceType}). 없으면 {@code null}
+ * @param label 화면 표기 명칭. 계좌번호·거래 상대방 실명을 담지 않는다 (NFR-006). 없으면 {@code null}
  */
-public record CashflowEntry(LocalDate date, Money amount, Origin origin) {
+public record CashflowEntry(
+		LocalDate date, Money amount, Origin origin, String eventId, String sourceType, String label) {
 
 	public CashflowEntry {
 		Objects.requireNonNull(date, "date");
 		Objects.requireNonNull(amount, "amount");
 		Objects.requireNonNull(origin, "origin");
+	}
+
+	/** 30일 원장 판정에 쓰지 않는 기존 호출부(월/일 결합 경로)를 위한 축약 생성자. */
+	public CashflowEntry(LocalDate date, Money amount, Origin origin) {
+		this(date, amount, origin, null, null, null);
+	}
+
+	/** 유입·유출 방향. 금액 부호에서 파생한다 (SIM-03 {@code days[].events[].direction}). */
+	public Direction direction() {
+		return amount.isNegative() ? Direction.OUT : Direction.IN;
+	}
+
+	public enum Direction {
+		IN,
+		OUT
 	}
 
 	/**

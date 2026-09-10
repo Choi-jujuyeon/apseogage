@@ -35,8 +35,6 @@ const prototypeRoutes = [
   'sim-empty',
   'saved',
   'aichat',
-  'ai',
-  'ask',
   'dash-plan',
   'mypage',
 ] as const
@@ -52,6 +50,24 @@ afterEach(() => {
 })
 
 describe('PrototypeV7App', () => {
+  it.each(['ai', 'ask'])('예전 자연어 #%s 주소는 기존 카드 선택 흐름으로 복구한다', async (route) => {
+    window.location.hash = route
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(screen.getByRole('button', { name: /카드 고르러 가기/ }))
+    expect(window.location.hash).toBe('#sim-pick')
+    expect(screen.getByRole('button', { name: /2장으로 시작/ })).toBeInTheDocument()
+
+    act(() => {
+      window.location.hash = route
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(window.location.hash).toBe('#sim-intro')
+    expect(screen.getByRole('button', { name: /카드 고르러 가기/ })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('데이터 분석은 연결 전 가짜 진행이나 자동 완료를 표시하지 않는다', async () => {
     vi.useFakeTimers()
     window.location.hash = 'sync'

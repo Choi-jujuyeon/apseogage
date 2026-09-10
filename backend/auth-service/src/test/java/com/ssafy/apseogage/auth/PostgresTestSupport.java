@@ -1,5 +1,9 @@
 package com.ssafy.apseogage.auth;
 
+import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
+import java.security.KeyPairGenerator;
+import java.time.Clock;
+import java.time.Duration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -20,6 +24,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresTestSupport {
+
+	@Bean
+	JwtProvider testJwtProvider(Clock clock) throws Exception {
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(2048);
+		var keyPair = generator.generateKeyPair();
+		return new JwtProvider(
+				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
+	}
 
 	@Bean
 	@ServiceConnection

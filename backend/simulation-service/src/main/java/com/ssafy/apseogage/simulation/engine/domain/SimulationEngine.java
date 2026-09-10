@@ -170,4 +170,118 @@ public final class SimulationEngine {
 		}
 		return new ReserveBreach(points.get(first).date(), minimumReserve, recoveredOn);
 	}
+
+	/**
+	 * 30일 일별 원장 계산 (BE-021, Spec 2026-09-10-daily-cashflow-engine).
+	 *
+	 * <p>기존 {@link #run}(월/일 결합 경로)과는 별도 진입점이다. 지표를 {@code run()}에서 뽑으면
+	 * 월별 구간 값이 섞인다 — Spec §핵심설계 참조. 두 경로는 결합하지 않는다(BE-023이 나중에 정리한다).
+	 *
+	 * <p>{@code balanceAsOf} 이전 흐름은 이미 {@code openingBalance}에 반영됐다고 보고 버리지만,
+	 * {@code balanceAsOf}와 {@code baseDate} 사이(둘 다 포함하지 않는 구간 제외, 즉
+	 * {@code balanceAsOf <= date < baseDate})에 있는 흐름은 <b>첫 칸(baseDate)에 접는다</b> —
+	 * 버리면 첫 칸 시작 잔액이 실제와 어긋난다.
+	 *
+	 * @throws IllegalArgumentException 금액 overflow (FR-NORM-003) — 호출자가 {@code INVALID_JOB_INPUT}
+	 *     으로 바꾼다. 원인({@code ArithmeticException})은 {@link Throwable#getCause()}로 확인한다
+	 */
+	public DailyLedger runDaily(DailyLedgerInput input) {
+		Objects.requireNonNull(input, "input");
+
+		List<CashflowEntry> all = new ArrayList<>(input.entries());
+		all.sort(DailyLedger.EVENT_ORDER);
+
+		PlanningPeriod period = new PlanningPeriod(input.baseDate(), PlanningPeriod.DEFAULT_DAILY_DAYS, 0);
+		List<PlanningPeriod.Bucket> buckets = period.buckets();
+
+		List<DailyLedger.Day> days = new ArrayList<>(buckets.size());
+		Money balance = input.openingBalance();
+		int cursor = 0;
+
+		try {
+			for (int b = 0; b < buckets.size(); b++) {
+				PlanningPeriod.Bucket bucket = buckets.get(b);
+				Money opening = balance;
+				Money inflow = Money.ZERO;
+				Money outflow = Money.ZERO;
+				List<CashflowEntry> dayEvents = new ArrayList<>();
+
+				// balanceAsOf 이전 항목은 이미 openingBalance 에 반영된 것으로 보고 건너뛴다.
+				while (cursor < all.size() && all.get(cursor).date().isBefore(input.balanceAsOf())) {
+					cursor++;
+				}
+				// balanceAsOf ~ baseDate 사이(첫 칸 이전 구간)의 흐름은 첫 칸에 접는다.
+				boolean isFirstBucket = (b == 0);
+				while (cursor < all.size()
+						&& (bucket.contains(all.get(cursor).date())
+								|| (isFirstBucket && all.get(cursor).date().isBefore(bucket.start())))) {
+					CashflowEntry entry = all.get(cursor);
+					Money amount = entry.amount();
+					if (amount.isNegative()) {
+						outflow = outflow.plus(amount.abs());
+					} else {
+						inflow = inflow.plus(amount);
+					}
+					dayEvents.add(entry);
+					cursor++;
+				}
+
+				balance = opening.plus(inflow).minus(outflow);
+				days.add(new DailyLedger.Day(
+						bucket.start(), opening, inflow, outflow, balance, input.confidenceLevel(), dayEvents));
+			}
+		} catch (ArithmeticException overflow) {
+			// Money.plus/minus 는 Math.addExact/subtractExact 로 overflow 시 ArithmeticException 을
+			// 던진다. 이건 시스템 오류가 아니라 입력값이 비정상적으로 크다는 뜻이라 입력 오류로 분류한다
+			// (FR-NORM-003, Spec §예외 상황).
+			throw new IllegalArgumentException("금액 계산이 overflow 됐다: " + overflow.getMessage(), overflow);
+		}
+
+		DailyRisk risk = computeDailyRisk(days, input.minimumReserve());
+		return new DailyLedger(input.storeId(), input.twinVersion(), input.baseDate(), days, risk);
+	}
+
+	private DailyRisk computeDailyRisk(List<DailyLedger.Day> days, Money minimumReserve) {
+		int lowestIndex = 0;
+		for (int i = 1; i < days.size(); i++) {
+			if (days.get(i).endingBalance().isLessThan(days.get(lowestIndex).endingBalance())) {
+				lowestIndex = i;
+			}
+		}
+		Money minimumBalance = days.get(lowestIndex).endingBalance();
+		LocalDate minimumBalanceAt = days.get(lowestIndex).date();
+		Money maximumShortfall = minimumBalance.isNegative() ? minimumBalance.abs() : Money.ZERO;
+		Money minimumReserveMargin = minimumBalance.minus(minimumReserve);
+
+		LocalDate firstCashGapAt = null;
+		LocalDate cashGapRecoveryAt = null;
+		LocalDate firstReserveBreachAt = null;
+		LocalDate reserveRecoveryAt = null;
+
+		for (int i = 0; i < days.size(); i++) {
+			DailyLedger.Day day = days.get(i);
+			if (firstCashGapAt == null && day.isCashGap()) {
+				firstCashGapAt = day.date();
+			} else if (firstCashGapAt != null && cashGapRecoveryAt == null && !day.isCashGap()) {
+				cashGapRecoveryAt = day.date();
+			}
+			if (firstReserveBreachAt == null && day.isReserveBreach(minimumReserve)) {
+				firstReserveBreachAt = day.date();
+			} else if (firstReserveBreachAt != null && reserveRecoveryAt == null
+					&& !day.isReserveBreach(minimumReserve)) {
+				reserveRecoveryAt = day.date();
+			}
+		}
+
+		return new DailyRisk(
+				minimumReserve,
+				firstCashGapAt,
+				firstReserveBreachAt,
+				minimumBalance,
+				minimumBalanceAt,
+				maximumShortfall,
+				minimumReserveMargin,
+				cashGapRecoveryAt,
+				reserveRecoveryAt);
+	}
 }

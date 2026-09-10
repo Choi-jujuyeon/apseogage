@@ -55,7 +55,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (10개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (12개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -66,7 +66,7 @@ class FlywayMigrationTest {
 			rs.next();
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(10);
+					.isEqualTo(12);
 		}
 	}
 
@@ -74,7 +74,9 @@ class FlywayMigrationTest {
 	@DisplayName("핵심 테이블이 존재한다")
 	void keyTablesExist() throws Exception {
 		try (Connection c = dataSource.getConnection()) {
-			for (String t : new String[] {"store", "auth_identity", "business", "app_user"}) {
+			for (String t : new String[] {
+					"store", "auth_identity", "business", "app_user",
+					"password_reset_token", "refresh_token", "signup_idempotency"}) {
 				try (PreparedStatement ps = c.prepareStatement(
 						"SELECT 1 FROM information_schema.tables"
 								+ " WHERE table_schema = ? AND table_name = ?")) {

@@ -1,0 +1,243 @@
+/* S15P21A308-358 / FE-018-1: preserve desktop geometry; reflow the core flow. */
+.prototype-responsive .prototype-shell {
+  min-width: 0 !important;
+}
+.prototype-responsive .prototype-main {
+  min-width: 0;
+}
+.prototype-responsive[data-view='sim-empty'] .prototype-main > div > span {
+  max-width: 100%;
+}
+.prototype-responsive :is(button, a, input, select, summary, [tabindex]):focus-visible,
+.prototype-dialog-overlay :is(button, a, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ink-900) !important;
+  outline-offset: 3px;
+}
+.prototype-dialog-overlay {
+  box-sizing: border-box;
+}
+.prototype-dialog-content {
+  max-width: 100%;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+}
+.prototype-dialog-content > * {
+  max-width: 100%;
+  max-height: none !important;
+}
+.preview-balance-table {
+  font: 12px/1.6 var(--font-ui);
+  color: var(--text-body);
+}
+.preview-balance-table summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.preview-balance-table > div {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+.preview-balance-table table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--white);
+}
+.preview-balance-table caption {
+  text-align: left;
+  padding-bottom: 8px;
+}
+.preview-balance-table :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.preview-balance-table :is(th, td):first-child {
+  text-align: left;
+}
+.placement-columns > * {
+  min-width: 0;
+}
+.preview-balance-scroll {
+  overflow-x: auto;
+}
+.preview-balance-plot {
+  padding-top: 1px;
+}
+
+@media (max-width: 1100px) {
+  .prototype-responsive .prototype-dashboard-columns {
+    flex-direction: column;
+    gap: 32px !important;
+  }
+  .prototype-responsive .prototype-dashboard-columns > span {
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+  .prototype-responsive .prototype-nav-balance,
+  .prototype-responsive .prototype-nav-spacer {
+    display: none !important;
+  }
+  .prototype-responsive .prototype-nav-row {
+    justify-content: space-between;
+  }
+  .prototype-responsive .simulation-heading {
+    flex-wrap: wrap;
+    align-items: flex-start !important;
+  }
+  .prototype-responsive .simulation-heading > span:first-child {
+    flex-basis: 100% !important;
+  }
+  .prototype-responsive .simulation-card-detail {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 24px !important;
+  }
+  .prototype-responsive .simulation-period-row {
+    flex-wrap: wrap;
+  }
+  .prototype-responsive .simulation-period-row > span:first-child {
+    flex-basis: 100% !important;
+  }
+  .prototype-responsive .simulation-period-header {
+    display: none !important;
+  }
+  .prototype-responsive .simulation-period-list {
+    max-height: none !important;
+  }
+}
+@media (max-width: 800px) {
+  .preview-balance-plot {
+    min-width: 640px;
+  }
+  .prototype-responsive :is(.prototype-account-row, .prototype-nav-row) {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+  .prototype-responsive .prototype-nav-row {
+    height: auto !important;
+    min-height: 84px;
+    padding-top: 16px !important;
+    padding-bottom: 16px !important;
+    flex-wrap: wrap;
+    gap: 20px !important;
+  }
+  .prototype-responsive .prototype-primary-nav {
+    flex-wrap: wrap;
+    gap: 16px !important;
+  }
+  .prototype-responsive .prototype-primary-nav button {
+    font-size: 13px !important;
+  }
+  .prototype-responsive .prototype-subnav {
+    padding: 22px 20px 0 !important;
+    gap: 18px !important;
+    flex-wrap: wrap;
+  }
+  .prototype-responsive .prototype-subnav button {
+    font-size: 13px !important;
+  }
+  .prototype-responsive .prototype-main {
+    padding: 24px 20px 0 !important;
+  }
+  .prototype-responsive .simulation-steps {
+    flex-wrap: wrap;
+    row-gap: 12px !important;
+  }
+  .prototype-responsive .simulation-steps > span {
+    flex-shrink: 0;
+  }
+  .prototype-responsive .simulation-steps > span:empty {
+    width: 12px !important;
+  }
+  .prototype-responsive
+    :is(.placement-columns, .simulation-type-columns, .simulation-pick-columns) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .prototype-responsive .placement-columns > :first-child {
+    position: static !important;
+  }
+  .prototype-responsive .simulation-pick-columns > :first-child {
+    flex-direction: row !important;
+    flex-wrap: wrap;
+  }
+  .prototype-responsive :is(.simulation-intro-copy, .simulation-intro-actions) {
+    max-width: 100%;
+  }
+  .prototype-responsive[data-view='sim-intro'] main svg {
+    max-width: 100%;
+    height: auto !important;
+  }
+  .prototype-dialog-content > :not(.prototype-sr-only) {
+    padding: 20px !important;
+  }
+}
+@media (max-width: 560px) {
+  .preview-balance-heading {
+    flex-wrap: wrap;
+    row-gap: 6px !important;
+  }
+  .preview-balance-heading > span:first-child {
+    flex-basis: 100%;
+  }
+  .preview-balance-heading > span:nth-child(2) {
+    min-width: 120px;
+  }
+  .ripple-sides {
+    flex-direction: column !important;
+  }
+  .ripple-heading {
+    flex-wrap: wrap;
+  }
+  .ripple-heading > span:first-child {
+    flex-basis: 100% !important;
+  }
+  .ripple-actions {
+    flex-wrap: wrap;
+  }
+  .ripple-actions > button:last-child {
+    flex-basis: 100% !important;
+  }
+  .prototype-responsive .simulation-heading > span:last-child {
+    flex-wrap: wrap;
+    gap: 8px !important;
+  }
+  .prototype-responsive .simulation-heading button {
+    max-width: 100%;
+    box-sizing: border-box !important;
+  }
+  .prototype-responsive .simulation-period-row > span {
+    width: auto !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .prototype-responsive .simulation-period-row > span:nth-child(3) {
+    width: 100% !important;
+  }
+  .prototype-responsive .simulation-period-row > span:nth-child(3) button {
+    min-height: 32px;
+  }
+  .prototype-responsive .simulation-type-card {
+    padding: 20px 16px !important;
+  }
+  .prototype-responsive .simulation-type-card > button {
+    flex-wrap: wrap;
+  }
+  .prototype-responsive .simulation-type-card > span > span:has(> button) {
+    flex-wrap: wrap;
+  }
+  .prototype-responsive .simulation-card-detail {
+    padding: 20px 16px !important;
+  }
+  .prototype-responsive .prototype-dashboard-columns > span > span:has(> button) {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prototype-responsive *,
+  .prototype-dialog-overlay * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

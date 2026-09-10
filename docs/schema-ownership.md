@@ -6,7 +6,7 @@
 
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
-| core | **Auth Service** | 10 |
+| core | **Auth Service** | 12 |
 | financial | Financial Service | 28 |
 | simulation | **Simulation Service** | 21 |
 | notification | Notification Service | 5 |
@@ -45,6 +45,8 @@
 | `core.app_user` | 7 |
 | `core.outbox_event` | 13 |
 | `core.processed_event` | 7 |
+| `core.refresh_token` | 8 |
+| `core.signup_idempotency` | 5 |
 
 ## financial
 
