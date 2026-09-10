@@ -244,21 +244,6 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
   export function PrototypeV7App() {
-    /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
-    const [scale, setScale] = React.useState(1);
-    React.useEffect(() => {
-      const fit = () => {
-        const w = document.documentElement.clientWidth;
-        const sc = w >= 1280 ? 1 : Math.max(0.5, w / 1280);
-        setScale(sc);
-        /* zoom 좌표계에서도 창 전체 높이를 쓰도록 보정 */
-        document.documentElement.style.setProperty('--app-h', Math.round(document.documentElement.clientHeight / sc) + 'px');
-      };
-      fit();
-      prototypeWindow.addEventListener('resize', fit);
-      return () => prototypeWindow.removeEventListener('resize', fit);
-    }, []);
-
     /* 주소창 #해시로 화면을 기억해요 */
     const KEYS = SCREENS.map(([k]) => k);
     const fromHash = () => {
@@ -266,6 +251,23 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
       return KEYS.includes(h) ? h : 'intro';
     };
     const [view, setView] = React.useState(fromHash);
+    const responsive = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
+    const [scale, setScale] = React.useState(1);
+    React.useEffect(() => {
+      const fit = () => {
+        const w = document.documentElement.clientWidth;
+        const sc = responsive || w >= 1280 ? 1 : Math.max(0.5, w / 1280);
+        setScale(sc);
+        /* zoom 좌표계에서도 창 전체 높이를 쓰도록 보정 */
+        document.documentElement.style.setProperty('--app-h', Math.round(document.documentElement.clientHeight / sc) + 'px');
+      };
+      fit();
+      prototypeWindow.addEventListener('resize', fit);
+      return () => prototypeWindow.removeEventListener('resize', fit);
+    }, [responsive]);
+
+
 
     React.useEffect(() => {
       const onHash = () => setView(fromHash());
@@ -281,8 +283,8 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     };
 
     return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg-app)', display: 'flex', flexDirection: 'column' }}>
-        {/* 화면 — 좁은 창에서는 함께 줄어듭니다 */}
+      <div className={responsive ? 'prototype-responsive' : undefined} data-view={view} style={{ minHeight: '100vh', background: 'var(--bg-app)', display: 'flex', flexDirection: 'column' }}>
+        {/* 핵심 시뮬레이션 화면은 축소 없이 재배열합니다. */}
         <div style={{
           flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
           zoom: scale

@@ -402,7 +402,7 @@ function HistoryContent({
           </h2>
           <span className="sh-list-order">최근 저장순</span>
         </header>
-        <div className="sh-table-scroll">
+        <div className="sh-table-scroll" role="region" aria-label="저장 계획 목록 스크롤" tabIndex={0}>
           <div className="sh-list-head">
             <span>계획 · 무엇을 하는 계획인지</span>
             <span>계획 기간 · 카드</span>

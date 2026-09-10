@@ -1828,7 +1828,7 @@ const LFASSET = A;
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 34 }}>
 
         {/* 한 줄 결론 */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 64 }}>
+        <div className="prototype-dashboard-columns" style={{ display: 'flex', alignItems: 'flex-start', gap: 64 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <span style={{ width: 5, height: 5, borderRadius: 3, background: 'var(--brand)' }} />
@@ -1856,7 +1856,7 @@ const LFASSET = A;
 
           </span>
           {has ? (
-            <span style={{ flex: '0 0 auto', width: 336, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <span className="prototype-dashboard-schedule" style={{ flex: '0 0 auto', width: 336, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ width: 5, height: 5, borderRadius: 3, background: 'var(--brand)', flex: '0 0 auto' }} />
                 <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em', whiteSpace: 'nowrap' }}>맞춤 계획 일정</span>
