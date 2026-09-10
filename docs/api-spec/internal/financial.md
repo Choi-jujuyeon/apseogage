@@ -23,7 +23,7 @@
 | 제공 | Financial Service |
 | 소비 | Simulation Service — Simulation/Optimization Job 시작 시 1회 |
 | 타임아웃 | 3초 (호출자가 정한다) |
-| 근거 | `CLAUDE.md §6`, `BR-020`, `TWIN-03` |
+| 근거 | `CLAUDE.md §6`, `BR-001`~`BR-003`, `BR-020`, `FR-TWIN-008`, `TWIN-03` |
 
 **`1 SimulationRun = 1 Financial Twin Snapshot`.** 한 Run에서 후보마다 다시 가져오지 않는다 (CLAUDE.md §6). Job이 시작할 때 한 번 받아 고정한다 — 계산 중 Twin이 바뀌어도 그 Run의 기준은 변하지 않는다 (`BR-020`).
 
@@ -35,10 +35,10 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 
 | 항목 | 내용 |
 |---|---|
-| `businessId` | 사업장 ID |
+| `businessId` | 외부 계약의 사업장 공개 ID(String) |
 | `twinVersion` | **버전 번호** (`version_no`). 내부 PK가 아니다 — 아래 참조 |
 
-`latest`를 값으로 허용한다. 최신 확정 버전을 뜻한다.
+Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 허용하지 않는다. 실행 시점에 최신 버전을 다시 해석하면 접수 Snapshot과 다른 Twin으로 계산될 수 있기 때문이다.
 
 헤더: `X-User-Id`·`X-Business-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
 
@@ -55,18 +55,29 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 |---|---|---|
 | twinVersionId | Financial 내부 PK. **Simulation이 그대로 저장한다** | number |
 | versionNo | 버전 번호. **계약의 `twinVersion`이 이 값이다** | number |
-| businessId / storeId | 범위 | number |
-| asOf | 데이터 기준 시각 | datetime |
+| businessId / storeId | 범위의 공개 ID. 내부 PK를 노출하지 않는다 | string |
+| asOf | 시작 잔액에 반영된 마지막 데이터 기준 시각. 첫 일별 버킷은 이 시각 이후 흐름부터 합산한다 | datetime |
 | sourceSyncedAt | 원자료 마지막 동기화 시각 | datetime |
 | confidenceLevel | Twin 신뢰 수준 | enum |
 | dataCoverageDays | 데이터 보유 일수 | number |
 | currentCashBalance | 기준 시점 현금 잔액 (원 단위 정수) | number |
+| limitations | 부족 항목·근사 가정·검증 한계. 없으면 빈 배열 | array&lt;string&gt; |
 | recurringFlows | 반복 현금흐름 (`CONFIRMED`·`MODIFIED`만) | array&lt;object&gt; |
+| recurringFlows[].flowId | Twin 버전 안에서 안정적인 흐름 ID | string |
 | recurringFlows[].direction | `IN` / `OUT` | enum |
 | recurringFlows[].category | 분류 | string |
 | recurringFlows[].amount | 금액 (원 단위 정수) | number |
 | recurringFlows[].dayOfMonth | 발생일 | number |
+| recurringFlows[].effectiveFrom / effectiveTo | 반복 규칙 효력 구간. `effectiveTo`는 없을 수 있다 | date / date|null |
+| recurringFlows[].invalidDayPolicy | 29~31일이 없는 달의 처리. MVP는 `LAST_CALENDAR_DAY` | enum |
 | expectedFlows | 확정 예정 흐름 (`EXPECTED`) | array&lt;object&gt; |
+| expectedFlows[].flowId | Twin 버전 안에서 안정적인 흐름 ID | string |
+| expectedFlows[].direction | `IN` / `OUT` | enum |
+| expectedFlows[].category | 분류 | string |
+| expectedFlows[].amount | 금액 (원 단위 정수) | number |
+| expectedFlows[].expectedAt | 예정 발생 시각 | datetime |
+| expectedFlows[].sourceType | 계산 가능한 비식별 출처 유형 | enum |
+| expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상. 실제 입금과 대사된 건은 `MATCHED` | enum |
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
 | unmatchedSettlementCount | 미대사 정산 수 | number |
 
@@ -74,26 +85,29 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 {
   "twinVersionId": 4417,
   "versionNo": 18,
-  "businessId": 1024,
-  "storeId": 2048,
+  "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",
+  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
   "asOf": "2026-09-01T09:00:00+09:00",
   "sourceSyncedAt": "2026-09-01T08:55:00+09:00",
   "confidenceLevel": "HIGH",
   "dataCoverageDays": 45,
+  "limitations": [],
   "currentCashBalance": 8700000,
   "recurringFlows": [
-    { "direction": "OUT", "category": "RENT", "amount": 2200000, "dayOfMonth": 25 },
-    { "direction": "OUT", "category": "LABOR_COST", "amount": 5400000, "dayOfMonth": 10 }
+    { "flowId": "flow_rent", "direction": "OUT", "category": "RENT", "amount": 2200000, "dayOfMonth": 25, "effectiveFrom": "2026-01-01", "effectiveTo": null, "invalidDayPolicy": "LAST_CALENDAR_DAY" },
+    { "flowId": "flow_labor", "direction": "OUT", "category": "LABOR_COST", "amount": 5400000, "dayOfMonth": 10, "effectiveFrom": "2026-01-01", "effectiveTo": null, "invalidDayPolicy": "LAST_CALENDAR_DAY" }
   ],
   "expectedFlows": [
-    { "direction": "IN", "category": "SETTLEMENT", "amount": 3120000, "expectedAt": "2026-09-03T09:00:00+09:00" }
+    { "flowId": "flow_settlement_20260903", "direction": "IN", "category": "SETTLEMENT", "amount": 3120000, "expectedAt": "2026-09-03T09:00:00+09:00", "sourceType": "CARD_SETTLEMENT", "reconciliationStatus": "UNMATCHED" }
   ],
   "unclassifiedTransactionCount": 3,
   "unmatchedSettlementCount": 0
 }
 ```
 
-**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-006`, `FR-AI-019`). Simulation은 계산에 필요한 집계만 받는다.
+**원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-006`, `FR-AI-019`). Simulation은 계산에 필요한 비식별 흐름만 받는다. Financial은 실제 입금과 대사된 예정 정산을 `MATCHED`로 내려야 하고 Simulation은 이를 현금 유입으로 다시 합산하지 않는다. 동일 Twin 버전 안의 `flowId`는 중복될 수 없다.
+
+Simulation은 접수 Snapshot의 `baseDate`를 계산 기준일로 사용하고 `asOf`에서 날짜를 새로 파생하지 않는다. `asOf` 이후부터 `baseDate + 29일` 종료까지의 흐름만 첫 30일 원장에 반영한다. `asOf`가 `baseDate` 이후이거나 필수 흐름 기준이 누락되어 중복 없는 계산이 불가능하면 빈 값이나 0원으로 보정하지 않고 `409 TWIN_NOT_READY`로 처리한다.
 
 ### 3. 오류
 
@@ -106,11 +120,14 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 ### 4. 검증 항목
 
 - [ ] `twinVersionId`와 `versionNo`가 **둘 다** 반환된다
-- [ ] `latest`로 요청하면 최신 확정 버전이 온다
+- [ ] 숫자 `twinVersion`으로 정확한 확정 버전을 조회하며 `latest`를 허용하지 않는다
 - [ ] `X-Business-Id`와 경로의 `businessId`가 다르면 `404`다 (`403`이 아니다)
 - [ ] 필수 헤더가 없으면 `401`이다
 - [ ] 응답에 계좌번호·거래 상대방 실명이 없다
 - [ ] 금액이 원 단위 정수고 시각에 `+09:00` offset이 있다
+- [ ] 공개 `businessId`·`storeId`, 안정적인 `flowId`, 반복 규칙 효력 구간과 예정 흐름 대사 상태가 반환된다
+- [ ] 대사된 `EXPECTED`와 실제 `OBSERVED`가 중복 계산되지 않고 `asOf` 이전 흐름이 시작 잔액에 재반영되지 않는다
+- [ ] 신뢰 수준과 구조화된 `limitations`가 함께 반환된다
 - [ ] 확정 Twin이 없으면 `409`다 (빈 Snapshot을 만들지 않는다)
 
 ---
