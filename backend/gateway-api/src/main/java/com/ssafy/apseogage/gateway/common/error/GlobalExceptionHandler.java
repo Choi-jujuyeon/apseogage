@@ -118,6 +118,7 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(MissingRequestHeaderException.class)
 	public ResponseEntity<ErrorResponse> handleMissingHeader(
 			MissingRequestHeaderException e, HttpServletRequest request) {
+
 		return badRequest(List.of(
 				ErrorResponse.FieldError.of(e.getHeaderName(), "필수값 누락")), request);
 	}
