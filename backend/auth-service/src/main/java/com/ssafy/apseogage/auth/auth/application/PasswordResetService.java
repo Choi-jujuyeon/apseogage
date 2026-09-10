@@ -105,7 +105,6 @@ public class PasswordResetService {
 	 */
 	@Transactional
 	public PublicId confirmReset(String rawToken, String newPassword) {
-		Instant now = clock.instant();
 		String requestedHash = SecretToken.hashOf(rawToken);
 		String userPublicId = tokenRepository.findUserPublicIdByTokenHash(requestedHash)
 				.orElseThrow(() -> new BusinessException(ErrorCode.RESET_TOKEN_EXPIRED));
@@ -117,6 +116,8 @@ public class PasswordResetService {
 				// 상수 시간으로 한 번 더 비교한다 (AUTH-14 §5).
 				.filter(found -> SecretToken.matches(found.tokenHash(), requestedHash))
 				.orElseThrow(() -> new BusinessException(ErrorCode.RESET_TOKEN_EXPIRED));
+		// 사용자 잠금을 기다리는 동안 만료될 수 있으므로 잠금·재조회 뒤 시각을 읽는다.
+		Instant now = clock.instant();
 
 		if (token.isConsumed()) {
 			throw new BusinessException(ErrorCode.RESET_TOKEN_ALREADY_USED);

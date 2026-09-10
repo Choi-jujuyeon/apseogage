@@ -175,6 +175,32 @@ class SessionServiceTest {
 	}
 
 	@Test
+	@DisplayName("사용자 잠금을 기다리는 동안 만료된 Refresh Token은 거절한다")
+	void refreshExpiringWhileWaitingForUserLockMustBeRejected() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = RefreshToken.issue(user, secret.hash(), NOW, TTL);
+		Instant expiresAt = stored.expiresAt();
+		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
+		SessionService lockAwareService = new SessionService(
+				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
+				new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenAnswer(ignored -> {
+					mutableClock.set(expiresAt);
+					return Optional.of(user);
+				});
+		when(refreshTokenRepository.findByTokenHash(secret.hash())).thenReturn(Optional.of(stored));
+
+		assertThatThrownBy(() -> lockAwareService.rotate(secret.raw()))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_EXPIRED);
+		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
 	@DisplayName("없는 Token은 REFRESH_TOKEN_INVALID로 거절한다")
 	void rejectsUnknownToken() {
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))

@@ -298,6 +298,32 @@ class PasswordResetServiceTest {
 				.thenReturn(Optional.of(identity));
 	}
 
+	@Test
+	@DisplayName("사용자 잠금을 기다리는 동안 만료된 재설정 Token은 거절한다")
+	void resetExpiringWhileWaitingForUserLockMustBeRejected() {
+		SecretToken secret = SecretToken.generate();
+		PasswordResetToken stored = PasswordResetToken.issue(user, secret.hash(), NOW);
+		Instant expiresAt = stored.expiresAt();
+		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
+		PasswordResetService lockAwareService = new PasswordResetService(
+				identityRepository, userRepository, tokenRepository, passwordEncoder,
+				sessionService, mutableClock);
+		when(tokenRepository.findUserPublicIdByTokenHash(secret.hash()))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenAnswer(ignored -> {
+					mutableClock.set(expiresAt);
+					return Optional.of(user);
+				});
+		when(tokenRepository.findByTokenHash(secret.hash())).thenReturn(Optional.of(stored));
+
+		assertThatThrownBy(() -> lockAwareService.confirmReset(secret.raw(), NEW_PASSWORD))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.RESET_TOKEN_EXPIRED);
+		verify(passwordEncoder, never()).encode(anyString());
+	}
+
 	private PasswordResetToken givenStoredToken(SecretToken token, Instant issuedAt) {
 		PasswordResetToken stored = PasswordResetToken.issue(user, token.hash(), issuedAt);
 		when(tokenRepository.findUserPublicIdByTokenHash(token.hash()))

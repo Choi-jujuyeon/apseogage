@@ -21,7 +21,7 @@ public class InternalRequestHeaderFilter extends OncePerRequestFilter {
 
 	public static final String CALLER_HEADER = "X-Internal-Caller";
 	private static final String GATEWAY = "gateway";
-	private static final String INTERNAL_AUTH_PREFIX = "/internal/auth";
+	private static final String INTERNAL_PREFIX = "/internal";
 
 	private final Clock clock;
 
@@ -32,7 +32,9 @@ public class InternalRequestHeaderFilter extends OncePerRequestFilter {
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		String path = request.getRequestURI();
-		return !(path.equals(INTERNAL_AUTH_PREFIX) || path.startsWith(INTERNAL_AUTH_PREFIX + "/"));
+		// Spring MVC가 matrix parameter나 인코딩을 해석해 Controller에 연결하더라도
+		// 원본 문자열 차이로 보호가 빠지지 않도록 Auth 일부가 아닌 /internal 전체를 잠근다.
+		return !path.startsWith(INTERNAL_PREFIX);
 	}
 
 	@Override

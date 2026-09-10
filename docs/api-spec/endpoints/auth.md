@@ -248,6 +248,10 @@ POST /api/v1/auth/signup
 Token 원문은 서버에 재생 가능한 형태로 저장하지 않는다. 같은 키에 다른 본문을 보내면
 `409 IDEMPOTENCY_KEY_REUSED`다.
 
+재시도 시에도 사용자 행을 잠그고 현재 LOCAL 로그인 수단과 비밀번호를 다시 확인한다.
+가입 이후 비밀번호가 변경되었거나 로그인 수단이 해제·비활성화됐다면 과거 가입 요청으로
+새 Token을 발급하지 않고 `409 IDEMPOTENCY_KEY_REUSED`로 거절한다.
+
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
 ---

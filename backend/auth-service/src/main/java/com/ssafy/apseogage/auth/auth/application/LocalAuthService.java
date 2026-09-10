@@ -90,7 +90,19 @@ public class LocalAuthService {
 					|| !passwordEncoder.matches(password, record.passwordHash())) {
 				throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
 			}
-			return new SignupResult(authenticated(record.user()), true);
+
+			// 가입 당시 Hash는 "같은 요청 본문인가"만 판정한다. 현재 로그인 자격증명으로
+			// 다시 확인하지 않고 세션을 열면 비밀번호 변경 전 요청이 영구 로그인 수단이 된다.
+			AppUser user = userRepository.findByPublicIdForUpdate(record.user().publicId().value())
+					.orElseThrow(() -> new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+			AuthIdentity currentIdentity = identityRepository
+					.findByUserAndProvider(user, AuthProvider.LOCAL)
+					.filter(AuthIdentity::isUsableLocalIdentity)
+					.orElseThrow(() -> new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+			if (!passwordEncoder.matches(password, currentIdentity.passwordHash())) {
+				throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+			}
+			return new SignupResult(authenticated(user), true);
 		}
 
 		AppUser user = registerNewUser(normalizedEmail, password, normalizedNickname);

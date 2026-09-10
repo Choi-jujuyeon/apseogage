@@ -78,7 +78,6 @@ public class SessionService {
 	 */
 	@Transactional
 	public AuthenticatedSession rotate(String rawRefreshToken) {
-		Instant now = clock.instant();
 		String requestedHash = SecretToken.hashOf(rawRefreshToken);
 		String userPublicId = refreshTokenRepository.findUserPublicIdByTokenHash(requestedHash)
 				.orElseThrow(() -> new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID));
@@ -88,6 +87,8 @@ public class SessionService {
 				// UNIQUE(token_hash) 조회로 값은 확인됐지만 상수 시간으로 한 번 더 비교한다.
 				.filter(found -> SecretToken.matches(found.tokenHash(), requestedHash))
 				.orElseThrow(() -> new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID));
+		// 사용자 잠금을 기다리는 동안 만료될 수 있으므로 잠금·재조회 뒤 시각을 읽는다.
+		Instant now = clock.instant();
 
 		// 소비·폐기 검사를 만료보다 먼저 한다. 이미 끊어낸 세션이라면 만료 여부는 의미가 없다.
 		if (token.isConsumed()) {

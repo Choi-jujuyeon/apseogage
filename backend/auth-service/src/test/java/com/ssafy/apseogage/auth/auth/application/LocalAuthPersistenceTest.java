@@ -7,6 +7,7 @@ import com.ssafy.apseogage.auth.PostgresTestSupport;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.util.UUID;
@@ -31,6 +32,12 @@ class LocalAuthPersistenceTest {
 
 	@Autowired
 	private AuthIdentityRepository identityRepository;
+
+	@Autowired
+	private PasswordResetService passwordResetService;
+
+	@Autowired
+	private RefreshTokenRepository refreshTokenRepository;
 
 	@Test
 	void signupPersistsHashedPasswordAndLoginReturnsSamePublicUser() {
@@ -76,5 +83,29 @@ class LocalAuthPersistenceTest {
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+	}
+
+	@Test
+	void originalSignupPayloadMustNotIssueSessionAfterPasswordReset() {
+		UUID key = UUID.randomUUID();
+		String email = "reset-idempotency-" + key + "@example.com";
+		String oldPassword = "Example!2026";
+		SignupResult signup = localAuthService.signupIdempotent(
+				key, email, oldPassword, "김사장", true);
+		PasswordResetIssued reset = passwordResetService.requestReset(email).orElseThrow();
+		passwordResetService.confirmReset(reset.rawToken(), "Renewed!2026");
+
+		assertThatThrownBy(() -> localAuthService.signupIdempotent(
+				key, email, oldPassword, "김사장", true))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+		assertThat(refreshTokenRepository
+				.findByUserAndUsedAtIsNullAndRevokedAtIsNull(
+						signupIdempotentUser(signup))).isEmpty();
+	}
+
+	private com.ssafy.apseogage.auth.auth.domain.AppUser signupIdempotentUser(SignupResult signup) {
+		return userRepository.findByPublicIdForUpdate(signup.session().userId().value()).orElseThrow();
 	}
 }
