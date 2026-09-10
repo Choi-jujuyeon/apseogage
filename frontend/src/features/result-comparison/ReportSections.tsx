@@ -269,10 +269,12 @@ export function ReportActions({
   data,
   onEdit,
   onRetryAnalysis,
+  onSave,
 }: {
   data: ComparisonSnapshot
   onEdit?: () => void
   onRetryAnalysis?: () => void
+  onSave?: () => void
 }) {
   return (
     <footer className="rc-report-footer">
@@ -283,7 +285,7 @@ export function ReportActions({
           {data.report?.policyLabel ?? '운영 유형 확인 중'}
         </p>
         <p id="report-action-note">
-          현재는 계획을 저장할 수 없어요.{' '}
+          {onSave ? '저장 창에서 계획 이름과 저장 가능 여부를 확인해요. ' : '현재는 계획을 저장할 수 없어요. '}
           {data.isSample && '현재 화면은 샘플 결과이며 실제 저장되지 않아요.'}
         </p>
         <AnalysisEvidence data={data} onRetryAnalysis={onRetryAnalysis} />
@@ -293,7 +295,8 @@ export function ReportActions({
         <button
           className="rc-action rc-primary"
           type="button"
-          disabled
+          disabled={!onSave}
+          onClick={onSave}
           aria-describedby="report-action-note"
         >
           이 계획을 목표로 저장 &nbsp; ›
