@@ -10,6 +10,7 @@ import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinanci
 import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockPosAdapter;
 import com.ssafy.apseogage.financial.integration.infrastructure.mock.MockSettlementImportAdapter;
 import com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedDatasets;
+import com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader;
 import com.ssafy.apseogage.financial.integration.infrastructure.settlementfile.SettlementFileAdapter;
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.InstitutionTransactionUniqueNoGenerator;
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyFinanceClient;
@@ -18,6 +19,9 @@ import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyHeade
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyMemberClient;
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyUserKeyProvider;
 import com.ssafy.apseogage.financial.integration.infrastructure.tossplace.TossPlacePosAdapter;
+import java.nio.file.Path;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -39,12 +43,28 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class AdapterSelectionConfig {
 
+	private static final Logger LOG = LoggerFactory.getLogger(AdapterSelectionConfig.class);
+
 	// ────────────────────────────────────────────────────────────
 	// 공통
 
+	/**
+	 * 버전 고정 Seed 픽스처를 기동 시 한 번 읽고 해시를 검증한다 (FR-DATA-022).
+	 *
+	 * <p>기본은 빌드가 {@code infra/seed/} 를 복사해 둔 classpath 다.
+	 * {@code SEED_DIRECTORY} 로 버전 디렉터리를 지정하면 그쪽을 읽되 검증은 똑같이 적용된다.
+	 */
 	@Bean
-	SeedDatasets seedDatasets(Clock clock) {
-		return new SeedDatasets(clock);
+	SeedDatasets seedDatasets(IntegrationProperties properties) {
+		String directory = properties.seedDirectory();
+		SeedDatasets datasets = directory.isBlank()
+				? SeedDatasets.fromClasspath()
+				: SeedDatasets.fromDirectory(Path.of(directory), SeedFixtureLoader.DEFAULT_SEED_VERSION);
+		// 어떤 데이터로 떠 있는지 로그로 남긴다. 시연 데이터를 실데이터로 오인하는 것을 막는
+		// 마지막 방어선이다 (FR-DATA-021).
+		LOG.warn("시연용 Seed 픽스처를 적재했다 — seedVersion={}, source={}",
+				datasets.seedVersion(), directory.isBlank() ? "classpath" : directory);
+		return datasets;
 	}
 
 	// ────────────────────────────────────────────────────────────

@@ -117,6 +117,10 @@ apseogage:
     # real 금융 Adapter 에서만 필요하다. mock 은 없어도 뜬다.
     account-token-secret: ${ACCOUNT_TOKEN_SECRET:}
 
+    # 12개월 Seed 픽스처 위치 (INF-003). 비워 두면 빌드가 복사한 classpath 를 읽는다.
+    # 어느 쪽이든 manifest.json 의 SHA-256 검증을 통과해야 적재된다.
+    seed-directory: ${SEED_DIRECTORY:}
+
     financial:
       adapter: ${ADAPTER_FINANCIAL:mock}
       ssafy:

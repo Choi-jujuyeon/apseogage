@@ -2447,9 +2447,9 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 | basis | Twin·Scenario 버전, 기준 시각, 최신 대비 오래됨 여부 | object |
 | basis.twinVersion / scenarioVersion | 확정 기준 버전 | number |
 | basis.asOf | 데이터 기준 시각 | datetime |
-| basis.stale | 최신 Twin 보다 오래됐는지 | boolean |
+| basis.stale | 이 기준이 최신 Twin 보다 오래됐는지. **아래 정의 참조** | boolean |
 | capabilities | 화면이 노출할 수 있는 질의 기능과 현재 가용 상태 | array&lt;object&gt; |
-| capabilities[].code | 공개 기능 코드. 내부 Tool 이름을 노출하지 않음 | string |
+| capabilities[].code | **공개** 기능 코드. 내부 Tool 목록·개수·파라미터를 드러내지 않음 | string |
 | capabilities[].sourceType | `STORE` / `PLAN` / `EXTERNAL` | enum |
 | capabilities[].status | `AVAILABLE` / `DEGRADED` / `UNAVAILABLE` / `DISABLED_BY_USER` | enum |
 | capabilities[].reasonCode | 비가용 이유. 가용하면 null | string |
@@ -2457,7 +2457,42 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 | suggestedQuestions | `AVAILABLE`인 기능만으로 만든 추천 질문 | array&lt;string&gt; |
 | externalSourcesAvailable | 외부 상권 자료를 요청에서 허용할 수 있는 상태인지 | boolean |
 
-`capabilities[].reasonCode`는 `EXTERNAL_SOURCE_CONSENT_REQUIRED`, `CAPABILITY_NOT_INTEGRATED`, `NO_DATA_AVAILABLE`, `DATA_SOURCE_DISCONNECTED`, `DATA_STALE`, `EXTERNAL_PROVIDER_UNAVAILABLE` 중 하나를 사용한다.
+#### `basis.stale`의 정의 ([`OQ-021`](../../open-questions.md))
+
+`AI-14`는 **항상 최신 확정 Twin을 기준으로 고정**한다. 그래서 "최신 Twin보다 오래됐는지"를 글자 그대로 읽으면 이 값은 언제나 `false`이고, 아래 §4의 프런트 처리는 도달할 수 없는 분기가 된다.
+
+의미가 성립하는 유일한 읽기는 **기준 전체(Twin + Scenario)가 최신 Twin보다 오래됐는가**다.
+
+```
+stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버전 < 최신 Twin 버전)
+```
+
+- `scenarioId`를 주지 않으면 기준이 곧 최신이므로 항상 `false`다.
+- 계획이 참조하는 Twin을 확인할 수 없으면(삭제 등) `false`다 — **모르는 것을 "오래됐다"로 기울이지 않는다.** 그러면 사용자가 멀쩡한 계획을 다시 계산한다.
+
+`stale=true`는 "이 계획의 숫자가 오래된 자료로 계산됐다"는 뜻이며, 화면은 `RES-04` 재평가로 유도한다.
+
+#### `capabilities[].reasonCode` 매핑
+
+값은 `EXTERNAL_SOURCE_CONSENT_REQUIRED`, `CAPABILITY_NOT_INTEGRATED`, `NO_DATA_AVAILABLE`, `DATA_SOURCE_DISCONNECTED`, `DATA_STALE`, `EXTERNAL_PROVIDER_UNAVAILABLE` 여섯 개뿐이다. **늘리지 않는다** — 프런트가 모르는 코드를 받으면 안내 문구를 분기할 수 없다.
+
+| 기능 | 조건 | status | reasonCode |
+| --- | --- | --- | --- |
+| `STORE_FINANCIAL_READ` | Financial 연동됨 | `AVAILABLE` | `null` |
+| `STORE_FINANCIAL_READ` | Financial 미연동 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
+| `PLAN_RESULT_READ` | `scenarioId` 지정 + 계획 존재 | `AVAILABLE` | `null` |
+| `PLAN_RESULT_READ` | `scenarioId` 미지정 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
+| `COMMERCIAL_AREA_READ` | Adapter 없음 (**현재 상태**) | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
+| `COMMERCIAL_AREA_READ` | Adapter 있음 | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
+
+> [!NOTE]
+> `scenarioId` 미지정에 `NO_DATA_AVAILABLE`을 쓰는 것은 정확한 대응이 아니다. 여섯 값 중 "조회할 대상을 지정하지 않았다"에 해당하는 것이 없다. **가장 가까운 값을 쓰고 이 한계를 여기 적는다** (`OQ-021`).
+>
+> `DEGRADED`·`DISABLED_BY_USER`·`DATA_SOURCE_DISCONNECTED`·`DATA_STALE`·`EXTERNAL_PROVIDER_UNAVAILABLE`은 현재 어떤 경로에서도 산출되지 않는다. 외부 상권 Adapter(`INF-001`)가 붙을 때 이 표를 다시 본다.
+
+`capabilities[].asOf`: `STORE`는 기준 Twin의 `as_of_at`, `PLAN`은 기준 계획 버전의 생성 시각, `EXTERNAL`은 `null`(제공 기관이 정하므로 조회 전에는 알 수 없다, `BR-045`).
+
+`externalSourcesAvailable`은 **"지금 쓰고 있는가"가 아니라 "허용할 수 있는가"**다. 동의가 없어서 비가용인 것은 화면에서 토글을 켜면 해결되므로 `true`이고, 연동 자체가 없으면 `false`다.
 
 외부 자료는 대화 단위 동의가 아니라 **요청 단위**이므로, 여기서는 `externalSourcesAvailable`로 "허용할 수 있는지"만 알려준다. 실제 허용은 `AI-11`의 `allowExternalSources`로 전달한다.
 
@@ -2510,6 +2545,11 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·계획이 없거나 접근할 수 없음 |
 | 409 | TWIN_NOT_READY | 확정 Twin이 없어 기준 시점을 고정할 수 없음 |
+| 503 | AI_UNAVAILABLE | 기준 버전을 조회할 수 없음 (`FIN-I04` 미연동·타임아웃·5xx) |
+
+> `403`을 쓰지 않는다. 다른 사업장의 `scenarioId`나 매장 불일치도 `404`다 — "그 자원은 있는데 권한이 없다"를 알려주면 존재 여부가 새어 나간다 ([공통규약 §7](../common.md)).
+
+> **`409`를 빈 `200`으로 바꾸지 않는다.** 화면이 빈 `basis`를 받으면 그것을 `AI-11`의 `expectedBasis`로 넘기게 되고, 근거 없는 버전으로 답변이 만들어진다.
 
 ### 4. 프런트 처리
 
@@ -2523,18 +2563,27 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 ### 5. 백엔드·데이터 구현 메모
 
 - **레코드를 만들지 않는다.** 조회 전용이며 반복 호출해도 서버 상태가 변하지 않는다.
-- capability 상태는 Tool Registry 등록 여부와 데이터 소스 연결 상태로 계산한다. 내부 Tool 이름은 응답하지 않는다.
-- `suggestedQuestions`는 `AVAILABLE`인 기능만으로 구성한다. 비가용 기능을 유도하는 질문을 만들지 않는다.
+- capability 상태는 Tool Registry 등록 여부와 데이터 소스 연결 상태로 계산한다. 내부 Tool 목록·파라미터는 응답하지 않는다.
+- `suggestedQuestions`는 `AVAILABLE`인 기능만으로 구성한다. 비가용 기능을 유도하는 질문을 만들지 않는다. **LLM을 부르지 않는다** — 진입 화면이 문장 생성을 기다릴 이유가 없고, AI Service 장애가 진입을 막지 않는다.
 - 기준 버전은 조회 시점의 확정 Twin·계획 버전이다. `AI-11`이 `expectedBasis`로 다시 확인한다.
+- **기준 Twin 버전은 [`FIN-I04`](../internal/financial.md#fin-i04-twin-기준-버전-조회)에서 받는다.** Simulation은 `financial` 스키마를 읽을 수 없어 최신 버전을 스스로 알 수 없다 (`OQ-021`). 계획의 `base_twin_version_id`(내부 PK)를 함께 넘겨 버전 번호로 변환받고, 그 값으로 `stale`을 판정한다 (`OQ-014`).
+- **`FIN-I04` 실패에 부분 성공이 없다.** `AI-11`은 조회 하나가 실패해도 나머지로 답하지만, 여기서 기준을 만들지 못하면 화면이 질문을 보낼 수 없다.
+
+담당 서비스 내부 경로: `Simulation` → `GET /internal/stores/{storeId}/ai/context`. **Gateway 라우팅은 아직 없다** — `FIN-I03`·`AI-11`과 같은 상태다.
 
 ### 6. 검증 항목
 
-- [ ]  반복 조회해도 서버에 레코드가 생기지 않는다.
-- [ ]  `retention`이 항상 `SESSION_ONLY`이고 `retentionNotice`가 비어 있지 않다.
-- [ ]  비가용 기능이 `suggestedQuestions`에 노출되지 않는다.
-- [ ]  응답에 내부 Tool 이름이 없다.
-- [ ]  다른 사업장·매장의 `scenarioId`는 `404`로 처리한다.
-- [ ]  확정 Twin이 없으면 `409 TWIN_NOT_READY`다.
+- [x]  반복 조회해도 서버에 레코드가 생기지 않는다.
+- [x]  `retention`이 항상 `SESSION_ONLY`이고 `retentionNotice`가 비어 있지 않다.
+- [x]  비가용 기능이 `suggestedQuestions`에 노출되지 않는다.
+- [x]  응답에 내부 Tool 목록·파라미터·내부 PK가 없다.
+- [x]  다른 사업장·매장의 `scenarioId`는 `404`로 처리한다.
+- [x]  확정 Twin이 없으면 `409 TWIN_NOT_READY`다.
+- [x]  필수 문맥 헤더가 없으면 `401`이다 (fail-closed).
+- [x]  경로와 `X-Store-Id`가 다르면 `404`다 (`403` 아님).
+- [x]  `stale`이 계획 미지정·최신·낡음 세 경우에 각각 맞다.
+- [x]  Financial 미연동·장애면 `503`이고, 빈 `basis`로 `200`을 주지 않는다.
+- [x]  시각에 `+09:00` offset이 있다.
 
 ---
 

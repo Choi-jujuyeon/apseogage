@@ -20,3 +20,20 @@ dependencies {
 	runtimeOnly 'org.postgresql:postgresql'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 }
+
+// ── 12개월 Seed 픽스처 (INF-003) ─────────────────────────
+//
+// 정본은 `infra/seed/{version}/` 하나뿐이다. 저장소에 사본을 커밋하지 않고
+// 빌드가 classpath 의 `seed/` 로 복사한다. 두 벌을 커밋하면 한쪽만 고쳐진다.
+//
+// 복사본도 manifest.json 의 SHA-256 검증을 그대로 통과해야 한다 —
+// 검증은 SeedFixtureLoader 가 읽는 시점에 한다.
+//
+// 생성기(tools/)는 빌드 산출물이 아니므로 제외한다.
+tasks.named('processTestResources') {
+	from(rootProject.file('infra/seed')) {
+		into 'seed'
+		exclude 'tools/**'
+		exclude 'hand-check/**'
+	}
+}
