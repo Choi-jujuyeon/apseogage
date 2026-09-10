@@ -70,7 +70,7 @@ public class AiServiceAnswerNarrator implements AnswerNarrator {
 					.retrieve()
 					.body(Response.class);
 		} catch (RuntimeException e) {
-			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-032).
+			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-034).
 			throw new NarrationException(
 					"문장 생성 호출 실패: " + e.getClass().getSimpleName(), e);
 		}

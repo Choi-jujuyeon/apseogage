@@ -93,6 +93,19 @@ apseogage:
   # compose private-network 안에서는 항상 이 주소가 유효하므로 기본값을 채워 둔다.
   financial:
     base-url: ${FINANCIAL_INTERNAL_BASE_URL:http://financial-service:8081}
+  # AI Service 의 주소. AI-11 챗봇의 두 단계가 이 값을 쓴다.
+  #   AI-I01 Tool 계획 — AiServiceAnswerPlanner
+  #   AI-I02 문장 생성 — AiServiceAnswerNarrator
+  #
+  # 값이 비면 두 빈이 만들어지지 않고 챗봇은 UNAVAILABLE + 조회한 수치로 답한다
+  # (OQ-016). 판정은 @ConditionalOnExpression 이 값의 공백 여부로 한다 —
+  # @ConditionalOnProperty 는 빈 문자열을 "설정됨" 으로 본다.
+  #
+  # financial 과 달리 기본 주소를 채우지 않는다. AI Service 가 뜨지 않은 환경에서
+  # 주소만 있으면 매 질문이 8s + 20s 타임아웃을 기다린 뒤에야 UNAVAILABLE 이 된다.
+  # 미설정을 곧 미연동으로 떨어뜨리는 편이 빠르고 정확하다.
+  ai:
+    base-url: ${AI_INTERNAL_BASE_URL:}
 
 server:
   port: ${SIMULATION_PORT:8082}

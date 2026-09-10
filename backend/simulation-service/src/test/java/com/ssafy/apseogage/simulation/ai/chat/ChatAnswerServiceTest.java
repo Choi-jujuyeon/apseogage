@@ -382,7 +382,7 @@ class ChatAnswerServiceTest {
 	}
 
 	@Nested
-	@DisplayName("일부 근거만 있어도 답한다 (FR-AI-020)")
+	@DisplayName("일부 근거만 있어도 답한다 (FR-AI-017, FR-AI-018)")
 	class PartialEvidence {
 
 		@Test
