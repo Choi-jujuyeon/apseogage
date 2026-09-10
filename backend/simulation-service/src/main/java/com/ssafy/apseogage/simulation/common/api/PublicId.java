@@ -28,7 +28,7 @@ import java.util.Objects;
  */
 public record PublicId(String value) {
 
-	/** 접두어 최대 5 + '_' + ULID 26. DDL 의 VARCHAR(40) 과 맞춘다. */
+	/** 접두어와 ULID 26자를 포함한 길이. DDL 의 VARCHAR(40) 과 맞춘다. */
 	public static final int MAX_LENGTH = 40;
 
 	private static final int ULID_LENGTH = 26;
@@ -111,6 +111,8 @@ public record PublicId(String value) {
 		SCENARIO("scn_"),
 		/** 의사결정·충격 카드 — simulation.scenario_card */
 		CARD("card_"),
+		/** 카드 효과 — 같은 논리 효과는 버전별 행에서 ID를 유지한다. */
+		CARD_EFFECT("effect_"),
 		/** 시뮬레이션 결과 — simulation.simulation_result. PREVIEW(prv_)도 같은 테이블이다 */
 		RESULT("res_"),
 		/** 실행 — simulation.simulation_run. 기준 미래도 여기 들어간다 */

@@ -574,7 +574,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 | 요구사항 | FR-SCN-009 |
 | 관련 이벤트 | 없음 |
 
-카드를 삭제합니다. 계산에서 일시 제외만 원하면 CARD-03의 `active: false`를 사용합니다.
+카드를 삭제합니다. 계산에서 일시 제외만 원하면 CARD-03의 `status: INACTIVE`를 사용합니다.
 
 ---
 
