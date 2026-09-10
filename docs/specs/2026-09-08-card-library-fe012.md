@@ -131,6 +131,7 @@ interface CardDraft {
 - 지금 동작 중 **유지할 것**: 선택 토글과 금액 편집 분리, Enter 확정, Escape 복원, 취소 직후 blur 재저장 방지, 오류 문구를 입력 옆에 표시.
 - 지금 동작 중 **고칠 것**: 만원 숫자 저장 → 정수 원, 이름 키 → `presetId`, 빈 값과 `0` 구분, 음수 저장 → 절댓값 + 방향.
 - 늦은 응답 폐기와 `STALE`·`계산 중` 표시는 새로 넣는다. 규칙은 §핵심 설계 2.
+- **④ 구현 (2026-09-10)** — `features/card-library/`. `amountEdit.ts` 가 확정·취소·검증의 순수 상태 기계다: `beginAmountEdit`(현재 값을 만원으로, 없으면 빈 칸) → `changeAmountText` → `commitAmountEdit` 이 `SAVED`(정수 원) / `CLEARED`(빈 값 → `null`) / `REJECTED`(오류와 함께 열림) / `IGNORED`(취소·확정 직후 blur) 를 돌려준다. `classification.ts` 가 사용자 정의 카드 분류 상태 기계다: `requestId` 로 늦은 응답을 버리고, 제목이 바뀌면 `STALE`, AI 가 `null` 이면 `UNAVAILABLE` + 로컬 규칙(`SimPick` 의 `GUESS` 를 옮김 — 예시 금액은 가져오지 않음). `api.ts` 는 CARD-10 어댑터 자리(`classification` 제안 기준, 미승인)이며 `unavailableClassifier` 로 AI 없이도 흐름이 돈다. 화면 연결은 ⑤ 다.
 
 **⑤ `SimPick` 연결**
 
