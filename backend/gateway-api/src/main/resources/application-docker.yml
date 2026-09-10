@@ -18,6 +18,8 @@ spring:
 # 배포 판정용 하위 서비스 Health URL (체크리스트 §7).
 # ai-service 만 FastAPI 라 경로가 /health 다. 나머지는 Actuator.
 apseogage:
+  auth:
+    base-url: http://auth-service:8084
   # Simulation Job 내부 접수 (OQ-012). compose private-network 안에서만 닿는다.
   simulation:
     base-url: http://simulation-service:8082

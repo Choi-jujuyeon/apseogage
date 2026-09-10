@@ -7,6 +7,8 @@ logging:
     com.github.dockerjava: WARN
 
 apseogage:
+  auth:
+    base-url: http://localhost:0
   gateway:
     jwt:
       # 공통 Context 테스트는 실제 RSA 키가 필요하지 않다. JWT 설정 테스트가 별도로 검증한다.

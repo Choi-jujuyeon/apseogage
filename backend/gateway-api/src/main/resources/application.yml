@@ -36,6 +36,8 @@ management:
       show-details: when-authorized
 
 apseogage:
+  auth:
+    base-url: ${AUTH_INTERNAL_BASE_URL}
   gateway:
     jwt:
       # Auth 개인키는 Gateway에 주입하지 않는다. 공개키로 검증만 한다.
