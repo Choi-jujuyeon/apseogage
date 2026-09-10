@@ -1,0 +1,47 @@
+.draft-name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: 600 14px/1.5 var(--font-ui);
+}
+.draft-name input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font: 400 15px/1.5 var(--font-ui);
+}
+.draft-note {
+  color: var(--text-muted);
+  font: 400 13px/1.7 var(--font-ui);
+}
+.draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.draft-actions button {
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--text-title);
+  font: 600 13px/1.5 var(--font-ui);
+  cursor: pointer;
+}
+.draft-actions button:last-child {
+  background: var(--ink-900);
+  color: var(--white);
+}
+.draft-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.draft-actions button:focus-visible,
+.draft-name input:focus-visible {
+  outline: 2px solid var(--ink-900);
+  outline-offset: 3px;
+}

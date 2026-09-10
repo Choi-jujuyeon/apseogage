@@ -117,6 +117,8 @@ CARD-06 후보 응답은 `source={scenarioVersion,twinVersion,engineVersion,poli
 
 ## 7. 최종 오프라인 UI 추가 계약
 
+> 2026-09-10 S15P21A308-305 / FE-021(FR-SCN-015·016, FR-RES-007·008·010): 단일 초안의 입력 격리·단계 왕복, 로컬 배치 메모와 이름/새 초안 확인 및 전체 상세 검증 경계를 구현했다. 이는 FE 내부 상태이며 새 HTTP DTO·임시 저장 API를 정의하지 않는다. 시작 시 확인한 Develop `a779891`에 공개 Gateway SCN/CARD/RES Controller가 없어 실제 앱은 명시적 예시 세션·비활성 서버 임시 저장을 유지한다. 실제 상세/카드 편집기 매핑, 인증 맥락과 공개 API가 준비돼야 SCN-03 재접속 복원과 영속 저장을 연결한다. REVIEW 상태는 유지하며 [305 Spec](../specs/2026-09-10-draft-workspace-fe021.md)에 연결/검증 경계를 기록한다.
+
 2026-09-08 [최종 프로토타입 반영 기준](../PROTOTYPE_FINAL_ALIGNMENT.md)을 적용한다. `policyVersion=V6_20260908`과 기존 API ID는 유지하며 오프라인 파일명 변경만으로 새 계산 버전을 만들지 않는다.
 
 - 인라인 금액 편집은 CARD-02/03의 DIRECT 효과 value를 사용한다. UI의 만원은 정확히 정수 원으로 환산하고 방향은 별도 필드로 보낸다. `1.5만원=15000원`, 빈 값은 null/미완성이지 0이 아니다. 잘못된 문자열에서 숫자만 추출해 금액을 바꾸지 않는다.
