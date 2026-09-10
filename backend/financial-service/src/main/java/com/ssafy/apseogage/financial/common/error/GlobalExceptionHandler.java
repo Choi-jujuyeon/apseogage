@@ -11,6 +11,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -114,6 +115,14 @@ public class GlobalExceptionHandler {
 
 		return badRequest(List.of(
 				ErrorResponse.FieldError.of(e.getParameterName(), "필수값 누락")), request);
+	}
+
+	@ExceptionHandler(MissingRequestHeaderException.class)
+	public ResponseEntity<ErrorResponse> handleMissingHeader(
+			MissingRequestHeaderException e, HttpServletRequest request) {
+
+		return badRequest(List.of(
+				ErrorResponse.FieldError.of(e.getHeaderName(), "필수값 누락")), request);
 	}
 
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
