@@ -17,6 +17,37 @@ const renderPage = (load: ComparisonLoader = ready) =>
   )
 
 describe('FE-009 결과 비교 화면', () => {
+  it('선택 월은 만원 요약만 먼저 보여주고 입출금 상세를 열고 닫는다', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const detail = await screen.findByRole('region', { name: '선택 월 비교' })
+    expect(within(detail).getByRole('heading', { name: '2026년 11월' })).toHaveTextContent('11월')
+    expect(within(detail).getByText('150만원')).toBeInTheDocument()
+    expect(within(detail).getByText('-320만원')).toBeInTheDocument()
+    expect(within(detail).getByText('180만원')).toBeInTheDocument()
+    expect(within(detail).getByText('-500만원')).toBeInTheDocument()
+    const toggle = within(detail).getByRole('button', { name: '이달 입출금 자세히 보기' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(detail).queryByText('이달 들어올 돈')).not.toBeInTheDocument()
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(detail).getByText('19,800,000원')).toBeInTheDocument()
+    expect(within(detail).getByText('23,000,000원')).toBeInTheDocument()
+    expect(within(detail).getByText('14,100,000원')).toBeInTheDocument()
+    await user.click(toggle)
+    expect(within(detail).queryByText('이달 들어올 돈')).not.toBeInTheDocument()
+  })
+
+  it('만원 요약에서도 원 단위 끝자리와 차액의 양수 부호를 보존한다', async () => {
+    const data = structuredClone(demoComparison)
+    data.plan.monthly[2]!.netCashFlow = 123_456
+    data.monthlyDeltas[2]!.netCashFlow = 12_345
+    renderPage(async () => data)
+    const detail = await screen.findByRole('region', { name: '선택 월 비교' })
+    expect(within(detail).getByText('12.3456만원')).toBeInTheDocument()
+    expect(within(detail).getByText('+1.2345만원')).toBeInTheDocument()
+  })
+
   it('숫자 표에서 카드가 있는 행을 누르면 그래프와 상세가 같은 월로 바뀐다', async () => {
     const user = userEvent.setup()
     const data = structuredClone(demoComparison)
@@ -61,8 +92,8 @@ describe('FE-009 결과 비교 화면', () => {
     delete data.report
     renderPage(async () => data)
     await screen.findByRole('heading', { name: '어느 카드 때문에 이렇게 됐나' })
-    expect(screen.getByText(/카드별 기여도는 아직 제공되지 않았어요/)).toBeInTheDocument()
-    expect(screen.getByText(/운영 유형 평가를 아직 받지 못했어요/)).toBeInTheDocument()
+    expect(screen.getByText(/카드별로 얼마나 달라지는지 아직 확인할 수 없어요/)).toBeInTheDocument()
+    expect(screen.getByText(/고른 운영 유형에 맞는지 아직 확인할 수 없어요/)).toBeInTheDocument()
     expect(screen.getByText('일정 정보가 아직 제공되지 않았어요.')).toBeInTheDocument()
     expect(screen.queryByText('계산 범위에서 자금 부족 없음')).not.toBeInTheDocument()
   })
@@ -90,8 +121,8 @@ describe('FE-009 결과 비교 화면', () => {
     data.plan.summary.minimumBalanceAt = '2026-11'
     renderPage(async () => data)
     await screen.findByRole('heading', { name: '작년과 겹쳐 보기' })
-    await user.click(screen.getByText('위험 지표와 데이터 기준'))
-    expect(screen.getByText('2026-11 · 월말 계산')).toBeInTheDocument()
+    await user.click(screen.getByText('돈이 부족해지는 시점과 상세 금액 보기'))
+    expect(screen.getByText('2026-11 · 이달 말의 예상 잔액')).toBeInTheDocument()
     expect(
       screen.getByText(/월말 자료 기준이므로 월중 자금 부족 여부는 별도 확인/),
     ).toBeInTheDocument()
@@ -112,7 +143,7 @@ describe('FE-009 결과 비교 화면', () => {
     const graph = await screen.findByRole('img', { name: /월별 순현금흐름/ })
     expect(graph.innerHTML).not.toMatch(/NaN|Infinity/)
     expect(
-      within(screen.getByRole('region', { name: '선택 월 비교' })).getAllByText('0원'),
+      within(screen.getByRole('region', { name: '선택 월 비교' })).getAllByText('0만원'),
     ).toHaveLength(3)
   })
 
@@ -139,7 +170,7 @@ describe('FE-009 결과 비교 화면', () => {
     await screen.findByRole('heading', { name: '작년과 겹쳐 보기' })
     expect(screen.getByText('2025.09–2026.08 · 실제 기록')).toBeInTheDocument()
     expect(screen.getByText('2026.09–2027.08 · 예측')).toBeInTheDocument()
-    const checkbox = screen.getByRole('checkbox', { name: '기본 예상도 보기' })
+    const checkbox = screen.getByRole('checkbox', { name: '계획을 안 할 때도 보기' })
     expect(checkbox).not.toBeChecked()
     await user.click(checkbox)
     expect(checkbox).toBeChecked()
@@ -161,16 +192,17 @@ describe('FE-009 결과 비교 화면', () => {
     await screen.findByRole('heading', { name: '작년과 겹쳐 보기' })
     await user.click(screen.getByRole('button', { name: /^2026년 11월 상세 보기/ }))
     const detail = screen.getByRole('region', { name: '선택 월 비교' })
-    expect(within(detail).getByText('-3,200,000원')).toBeInTheDocument()
+    expect(within(detail).getByText('-320만원')).toBeInTheDocument()
+    await user.click(within(detail).getByRole('button', { name: '이달 입출금 자세히 보기' }))
     expect(within(detail).getByText('19,800,000원')).toBeInTheDocument()
     expect(within(detail).getByText('23,000,000원')).toBeInTheDocument()
-    expect(within(detail).getByText('-5,000,000원')).toBeInTheDocument()
+    expect(within(detail).getByText('-500만원')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '달마다 숫자로 보기' }))
     const table = screen.getByRole('table', { name: '월별 순현금흐름 비교 · 단위 원' })
     expect(within(table).getAllByRole('row')).toHaveLength(13)
     await user.click(within(table).getByRole('button', { name: '2027년 2월 선택' }))
     expect(within(detail).getByRole('heading', { name: '2027년 2월' })).toBeInTheDocument()
-    expect(within(detail).getByText('0원')).toBeInTheDocument()
+    expect(within(detail).getByText('0만원')).toBeInTheDocument()
   })
   it('누락 실적은 자료 없음, 실제 0은 0원으로 남기며 그래프 선을 끊는다', async () => {
     const user = userEvent.setup()
@@ -189,7 +221,7 @@ describe('FE-009 결과 비교 화면', () => {
     expect(actualPath?.getAttribute('d')?.match(/M/g)).toHaveLength(2)
     await user.click(screen.getByRole('button', { name: /^2026년 11월 상세 보기/ }))
     expect(
-      within(screen.getByRole('region', { name: '선택 월 비교' })).getByText('0원'),
+      within(screen.getByRole('region', { name: '선택 월 비교' })).getByText('0만원'),
     ).toBeInTheDocument()
   })
   it('로딩/빈 결과를 0원 수치나 임의 데이터로 채우지 않는다', async () => {
@@ -252,10 +284,10 @@ describe('FE-009 결과 비교 화면', () => {
     const user = userEvent.setup()
     renderPage()
     await screen.findByRole('heading', { name: '작년과 겹쳐 보기' })
-    await user.click(screen.getByText('위험 지표와 데이터 기준'))
+    await user.click(screen.getByText('돈이 부족해지는 시점과 상세 금액 보기'))
     const region = screen.getByRole('region', { name: '위험 지표' })
     expect(within(region).getByText('4,200,000원')).toBeInTheDocument()
-    expect(within(region).getByText('2026-11-25 · 일별 계산')).toBeInTheDocument()
+    expect(within(region).getByText('2026-11-25 · 이날의 예상 잔액')).toBeInTheDocument()
     expect(
       screen.getByText(/순현금흐름이 음수인 달과 잔액이 부족한 날은 다릅니다/),
     ).toBeInTheDocument()

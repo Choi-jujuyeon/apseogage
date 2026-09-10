@@ -867,11 +867,10 @@ CREATE TABLE simulation.simulation_job (
   valid_candidate_count INT NOT NULL,
   infeasible_reason JSONB NULL,
   store_id BIGINT NOT NULL,
-  public_id VARCHAR(40) NULL,
-  public_job_id UUID NOT NULL,
-  twin_version_id BIGINT NULL,
+  public_id VARCHAR(40) NOT NULL,
+  twin_version_id BIGINT NOT NULL,
   engine_version VARCHAR(50) NULL,
-  operation_scope VARCHAR(100) NOT NULL DEFAULT 'UNSPECIFIED',
+  operation_scope VARCHAR(30) NOT NULL,
   request_hash VARCHAR(64) NULL,
   CONSTRAINT simulation_job_pk PRIMARY KEY (simulation_job_id)
 );
@@ -1272,7 +1271,6 @@ ALTER TABLE financial.import_file ADD CONSTRAINT import_file_public_id_uq UNIQUE
 ALTER TABLE simulation.scenario_evaluation ADD CONSTRAINT scenario_evaluation_public_id_uq UNIQUE (public_id);
 ALTER TABLE simulation.backtest_run ADD CONSTRAINT backtest_run_public_id_uq UNIQUE (public_id);
 ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_public_id_uq UNIQUE (public_id);
-ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_public_job_id_uq UNIQUE (public_job_id);
 ALTER TABLE financial.settlement_expectation ADD CONSTRAINT settlement_expectation_public_id_uq UNIQUE (public_id);
 ALTER TABLE core.business ADD CONSTRAINT business_public_id_uq UNIQUE (public_id);
 ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_public_id_uq UNIQUE (public_id);
@@ -1314,7 +1312,7 @@ ALTER TABLE notification.alert ADD CONSTRAINT alert_dedup_uq UNIQUE (business_id
 ALTER TABLE notification.notification_preference ADD CONSTRAINT notification_preference_user_uq UNIQUE (user_id);
 ALTER TABLE financial.annual_financial_input ADD CONSTRAINT annual_financial_input_year_uq UNIQUE NULLS NOT DISTINCT (business_id, store_id, fiscal_year);
 CREATE UNIQUE INDEX simulation_job_intake_uq ON simulation.simulation_job (business_id, operation_scope, idempotency_key) WHERE idempotency_key IS NOT NULL;
-ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_request_hash_ck CHECK (request_hash IS NULL OR idempotency_key IS NOT NULL);
+ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_request_hash_ck CHECK (idempotency_key IS NULL OR request_hash IS NOT NULL);
 ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_progress_ck CHECK (progress_percent BETWEEN 0 AND 100);
 ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_retry_ck CHECK (retry_count >= 0 AND max_retries >= 0);
 ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_status_ck CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED'));
@@ -1986,10 +1984,9 @@ COMMENT ON COLUMN simulation.simulation_job.evaluated_candidate_count IS 'FR-OPT
 COMMENT ON COLUMN simulation.simulation_job.valid_candidate_count IS 'FR-OPT-005 제약 통과 후보 수';
 COMMENT ON COLUMN simulation.simulation_job.infeasible_reason IS 'FR-OPT-010 충돌 조건과 최소 완화 조건. 프로토타입 후보 카드 불가 표시 근거';
 COMMENT ON COLUMN simulation.simulation_job.store_id IS '논리 FK -> core.STORE. SIMULATION_RUN 은 이 Job 을 경유해 매장이 결정된다';
-COMMENT ON COLUMN simulation.simulation_job.public_id IS 'Public API의 불투명 jobId. **전환 기간 동안 NULL 을 허용한다** — SimulationJob 엔티티가 아직 public_job_id(UUID)를 쓰기 때문이다. 이 테이블만 예외이고 다른 테이블의 public_id 는 NOT NULL 이다. 전환이 끝나면 backfill 후 NOT NULL 로 올린다 — OQ-017 참조.';
-COMMENT ON COLUMN simulation.simulation_job.public_job_id IS 'Edge 가 발급하는 UUID jobId (FR-JOB-003). 202 Accepted 시점에 레코드가 아직 없어 Edge 가 채번한다. public_id 로의 전환이 목표이나 현재 SimulationJob 엔티티가 이 컬럼을 쓴다 — OQ-017 참조. 두 컬럼을 함께 두는 것은 전환 기간의 잠정 상태다.';
-COMMENT ON COLUMN simulation.simulation_job.operation_scope IS '서버가 정규화한 operation + 대상 자원 범위. Client 임의 범위를 신뢰하지 않는다. **DEFAULT UNSPECIFIED 는 전환 기간의 잠정값이다** — SimulationJob 엔티티가 아직 이 컬럼을 쓰지 않는다. 그동안 simulation_job_intake_uq 의 멱등 판정은 (business_id, idempotency_key) 로 동작한다. 접수 경로가 job_type 별 정규화 범위를 넣게 되면 DEFAULT 를 떼고 각 operation 을 구분한다 — OQ-017 참조.';
-COMMENT ON COLUMN simulation.simulation_job.request_hash IS '정규화한 요청 SHA-256. 같은 범위/키의 다른 요청은 409. **전환 기간 동안 접수 경로가 이 값을 채우지 않는다.** 그래서 제약을 뒤집어 걸었다 — request_hash IS NULL OR idempotency_key IS NOT NULL (해시는 키가 있을 때만 의미가 있다). 원래 의도는 idempotency_key IS NULL OR request_hash IS NOT NULL 이다. 상수 DEFAULT 로 원래 제약을 통과시키지 않은 이유: 보호가 0인데 보호가 있는 것처럼 보이면 더 위험하다. 접수 경로가 해시를 넣으면 원래 방향으로 되살린다 — OQ-017 참조.';
+COMMENT ON COLUMN simulation.simulation_job.public_id IS 'Public API의 불투명 jobId. job_{ULID} (api-spec/common.md §5). Simulation 이 접수 commit 시점에 발급한다 (OQ-012). 2026-09-09 OQ-017 RESOLVED — 기존 public_job_id(UUID)를 제거하고 이 컬럼으로 통일했다.';
+COMMENT ON COLUMN simulation.simulation_job.operation_scope IS 'SIMULATION / OPTIMIZATION / REEVALUATION — 서버가 jobType 에서 결정한다. Client 임의 범위를 신뢰하지 않는다. 멱등 키의 일부다 (FR-JOB-006, simulation_job_intake_uq). 2026-09-09 OQ-017 RESOLVED — DEFAULT UNSPECIFIED 를 제거했다.';
+COMMENT ON COLUMN simulation.simulation_job.request_hash IS '정규화한 요청 본문의 SHA-256 (hex). 같은 범위/키의 다른 본문은 409 IDEMPOTENCY_KEY_REUSED (FR-JOB-006). 2026-09-09 OQ-017 RESOLVED — 접수 경로가 값을 채우게 되어 제약을 원래 방향(idempotency_key IS NULL OR request_hash IS NOT NULL)으로 되살렸다.';
 COMMENT ON TABLE financial.settlement_expectation IS 'REVIEW; 소유 서비스 스키마: financial';
 COMMENT ON COLUMN financial.settlement_expectation.business_id IS '논리 FK -> core.BUSINESS';
 COMMENT ON COLUMN financial.settlement_expectation.payment_channel IS 'CARD / DELIVERY / EASY_PAY';

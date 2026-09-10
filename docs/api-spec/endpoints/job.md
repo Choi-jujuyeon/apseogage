@@ -19,13 +19,13 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 담당 서비스 | Edge API |
-| 소유 스키마 | `financial` · `simulation` (조회) |
+| 담당 서비스 | Gateway API |
+| 소유 스키마 | `financial` · `simulation` (Gateway가 소유 서비스 조회를 중계; 별도 AI 대화 Job 저장소 없음) |
 | 요구사항 | FR-JOB-002, FR-JOB-003, FR-JOB-004, FR-JOB-006, FR-JOB-007 |
 | 관련 이벤트 | 없음 |
 | 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
 
-AI_CFO는 Scenario 서비스가 소유하고 성공 시 resultRef={type:AI_CFO,id:agentRunId}로 AI-09를 조회한다. JOB-02의 type 필터도 AI_CFO를 허용한다.
+AI_CFO는 Simulation 서비스가 소유하고 성공 시 resultRef={type:AI_CFO,id:agentRunId}로 AI-09를 조회한다. JOB-02의 type 필터도 AI_CFO를 허용한다. 동기·무저장 챗봇 AI-11과는 별개다.
 
 모든 비동기 작업(동기화 · Import · Twin 생성 · Simulation · 탐색 · 재평가 · 백테스트)이 이 엔드포인트를 공유합니다. 새로고침 후에도 같은 `jobId`로 진행 상황이 복원됩니다.
 
@@ -69,10 +69,12 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
 | requestId | 요청 추적 ID | String | O | `9f1c3a5e-2b41-...` |
 | type | 작업 유형. `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` | String(ENUM) | O | `OPTIMIZATION` |
 | status | Job 상태. `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` | String(ENUM) | O | `SUCCEEDED` |
-| progress | 진행률. 0~100 | number | O | 100 |
-| phase | 현재 단계. 공통 완료 `COMPLETED` | String(ENUM) | O | `COMPLETED` |
-| processedCount | 처리 건수. 건수 개념이 없는 유형은 null | number | X | 100 |
-| totalCount | 전체 건수. 추정 불가 시 null | number | X | 100 |
+| progress | 진행률. 0~100. **같은 단위의 `totalCount`를 알 때만 채우고 모르면 null** (OQ-013) | number | X | 100 |
+| phase | 현재 단계. 공통 완료 `COMPLETED`; Simulation 서비스 장기 Job(`SIMULATION`·`OPTIMIZATION`·`REEVALUATION`·`BACKTEST`)은 `PREPARING` \| `CALCULATING` \| `SAVING`을 사용하고 `QUEUED`에서는 null | String(ENUM) | X | `COMPLETED` |
+| unit | 처리 단위. Simulation·재평가·Backtest `PERIOD`, Optimization `CANDIDATE`, 저장 `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `CANDIDATE` |
+| processedCount | 현재 단계의 실제 처리 건수. 건수 개념이 없으면 null | number | X | 100 |
+| totalCount | 현재 단계의 전체 건수. 추정 불가 시 null. **추정값을 만들지 않는다** | number | X | 100 |
+| updatedAt | 진행 정보 갱신 시각. 최대 1초 또는 설정한 처리 묶음마다 갱신 | String | X | `2026-09-09T12:00:00+09:00` |
 | retryable | 재시도 가능 여부 | boolean | O | false |
 | error | 실패 원인. 정상이면 null | Object | X | `null` |
 | error.code | 오류 코드 | String | O | `FILE_ROW_PARSE_ERROR` |
@@ -93,9 +95,11 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
   "type": "SIMULATION",
   "status": "RUNNING",
   "progress": 45,
-  "phase": "SIMULATING",
-  "processedCount": 450,
-  "totalCount": 1000,
+  "phase": "CALCULATING",
+  "unit": "PERIOD",
+  "processedCount": 18,
+  "totalCount": 40,
+  "updatedAt": "2026-09-05T11:45:03+09:00",
   "retryable": true,
   "error": null,
   "resultRef": null,
@@ -202,7 +206,7 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 
 | 안 | 내용 | 영향 |
 | --- | --- | --- |
-| **A** | `jobId` 접두어 또는 등록된 owner로 분기. Edge API가 소유 서비스의 Adapter를 조회해 공통 형태로 변환 | Edge에 매핑 로직. 응답 스키마는 하나로 유지 |
+| **A** | `jobId` 접두어 또는 등록된 owner로 분기. Gateway API가 소유 서비스의 Adapter를 조회해 공통 형태로 변환 | Gateway에 매핑 로직. 응답 스키마는 하나로 유지 |
 | B | Job 테이블 통합 | 마이그레이션 큼. 서비스 간 스키마 소유 원칙 위반 |
 | C | `/sync-jobs/{id}`, `/simulation-jobs/{id}`로 분리 | 클라이언트 폴링 코드가 도메인별로 나뉨 |
 
@@ -210,7 +214,9 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 
 **2. 유형별 상세 필드**
 
-응답의 `processedCount`·`totalCount`는 SYNC 계열에서만 값이 있고, 탐색 계열은 `generatedCandidateCount` 등을 쓴다.
+응답의 `processedCount`·`totalCount`는 현재 처리 단계와 단위를 기준으로 매핑한다. Simulation 계열은 [상세 계약](../simulation-job-contract.md)의 PERIOD/CANDIDATE/RESULT 규칙을 따른다. SYNC의 단계 목록·부분 실패 전달 필드는 관련 담당자가 별도로 합의해야 하며, 저장소 컬럼이나 프로토타입 수치를 공통 진행률로 그대로 복사하지 않는다.
+
+2026-09-09 FE-020은 [내부 표시 모델/주입 adapter](../../specs/2026-09-09-job-status-fe020.md)까지만 구현한다. 이 모델의 scope·steps·count·result는 wire DTO가 아니며 새로운 응답 필드로 확정한 것이 아니다. JOB-01~03의 REVIEW 상태와 실제 HTTP 연동 경계는 유지한다.
 
 ---
 
@@ -229,8 +235,8 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 
 | 항목 | 내용 |
 | --- | --- |
-| 담당 서비스 | Edge API |
-| 소유 스키마 | `financial` · `simulation` (조회) |
+| 담당 서비스 | Gateway API |
+| 소유 스키마 | `financial` · `simulation` (소유 서비스 조회 중계; AI-11 제외) |
 | 요구사항 | FR-JOB-004, E2E-09 |
 | 관련 이벤트 | 없음 |
 
@@ -284,10 +290,11 @@ GET /api/v1/businesses/{businessId}/jobs
 | content[].jobId | Job ID | String | O | `job_01JM1` |
 | content[].type | 작업 유형. JobType | String(ENUM) | O | `SIMULATION` |
 | content[].status | Job 상태. `QUEUED` \| `RUNNING` | String(ENUM) | O | `RUNNING` |
-| content[].progress | 진행률 (0~100) | number | O | 45 |
-| content[].phase | 현재 단계 | String | O | `SIMULATING` |
-| content[].processedCount | 처리 건수 | number | X | 450 |
-| content[].totalCount | 전체 건수. 추정 불가 시 null | number | X | 1000 |
+| content[].progress | 진행률 (0~100). 같은 단위의 `totalCount`를 알 때만 채우고 모르면 null (OQ-013) | number | X | 45 |
+| content[].phase | 현재 단계. Simulation·Optimization·재평가·Backtest는 `PREPARING` \| `CALCULATING` \| `SAVING`, `QUEUED`에서는 null | String | X | `CALCULATING` |
+| content[].unit | 처리 단위. `PERIOD` \| `CANDIDATE` \| `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `PERIOD` |
+| content[].processedCount | 현재 단계의 처리 건수 | number | X | 18 |
+| content[].totalCount | 현재 단계의 전체 건수. 추정 불가 시 null | number | X | 40 |
 | content[].startedAt | 시작 시각 | String | X | `2026-09-05T11:45:00+09:00` |
 | page | 페이지 정보 | Object | O | `{}` |
 
@@ -360,8 +367,8 @@ GET /jobs
 
 | 항목 | 내용 |
 | --- | --- |
-| 담당 서비스 | Edge API |
-| 소유 스키마 | `financial` · `simulation` (조회) |
+| 담당 서비스 | Gateway API |
+| 소유 스키마 | `financial` · `simulation` (소유 서비스 조회 중계; AI-11 제외) |
 | 요구사항 | FR-JOB-005, NFR-003, NFR-016 |
 | 관련 이벤트 | 없음 |
 
@@ -504,12 +511,14 @@ GET .../jobs/{jobId}
 
 | 항목 | 내용 |
 | --- | --- |
-| 담당 서비스 | Edge API |
+| 담당 서비스 | Gateway API |
 | 소유 스키마 | `financial` · `simulation` (조회) |
 | 요구사항 | FR-JOB-008 (Stretch) |
 | 관련 이벤트 | 없음 |
 
 오래 걸리는 탐색 Job을 취소합니다. 취소된 Job의 결과는 최종 저장 결과로 사용하지 않습니다.
+
+Simulation 계열은 QUEUED의 즉시 취소만 아래 200 예시를 사용한다. RUNNING은 202와 `jobId, status=RUNNING, cancelRequestedAt`을 반환하고, JOB-01로 CANCELLED 확정을 확인한다. 취소 대기 재요청은 202, 이미 CANCELLED는 200이다. 취소 요청과 결과 저장의 DB 확정 순서로 승자를 결정한다.
 
 ---
 
@@ -565,7 +574,8 @@ POST /api/v1/businesses/{businessId}/jobs/{jobId}/cancel
 
 | status | response content |
 | --- | --- |
-| 200 | 취소 성공 |
+| 200 | 취소 완료 |
+| 202 | Simulation RUNNING 취소 요청 접수; 실제 중단 전 |
 | 404 | `JOB_NOT_FOUND` |
 | 409 | `JOB_ALREADY_FINISHED` |
 
@@ -590,7 +600,8 @@ POST /api/v1/businesses/{businessId}/jobs/{jobId}/cancel
 
 ```
 POST /jobs/{jobId}/cancel
-→ 200
+→ QUEUED: 200 CANCELLED
+→ RUNNING: 202 → JOB-01 조회 → CANCELLED
 ```
 
 ---
@@ -608,8 +619,13 @@ POST /jobs/{jobId}/cancel
 
 ### 6. 검증 항목
 
-- [ ]  취소 성공 → `200`
+- [ ]  대기 Job 취소 완료 → `200`
+- [ ]  실행 중 취소 → `202`, 중단 확인 뒤 CANCELLED
+- [ ]  취소/완료 경합 및 반복 취소 응답 검증
 - [ ]  작업을 찾을 수 없습니다. → `404` `JOB_NOT_FOUND`
 - [ ]  이미 완료된 작업입니다. → `409` `JOB_ALREADY_FINISHED`
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+# Simulation 계열 JOB 계약 보완
+
+JOB-01 진행 정보, JOB-03 사용자 재시도, JOB-04 취소는 [2026-09-09 승인 계약](../simulation-job-contract.md)을 따른다. `BACKTEST`는 `CALCULATING`에서 `unit=PERIOD`, `processedCount=0~3`, `totalCount=3`을 사용한다. 아래 공통 예시는 그 밖의 Job 종류에 자동 확대 적용하지 않는다.

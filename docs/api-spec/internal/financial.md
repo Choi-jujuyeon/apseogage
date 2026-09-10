@@ -9,7 +9,7 @@
 | ID | 용도 | 소비자 | 상태 |
 |---|---|---|---|
 | [`FIN-I01`](#fin-i01-확정-twin-snapshot-조회) | 확정 Twin Snapshot | Simulation (Job 시작 시) | `REVIEW` |
-| [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | `REVIEW` |
+| [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | **구현됨** |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
 
 ---
@@ -118,7 +118,7 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | `REVIEW` |
+| 상태 | **구현됨** |
 | 제공 | Financial Service |
 | 소비 | Simulation Service — `AI-11` 챗봇의 `STORE_FINANCIAL_READ` Tool |
 | 타임아웃 | 3초 |
@@ -156,7 +156,7 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 | monthly | 월별 집계 | array&lt;object&gt; |
 | monthly[].month | `YYYY-MM` | string |
 | monthly[].cashIn / cashOut / netCashFlow | 확정 실적 (`OBSERVED`만) | number |
-| monthly[].sales / materialCost / laborCost / rent | 주요 항목 | number |
+| monthly[].sales / materialCost / laborCost / rent | 주요 항목. 산출 기준은 아래 표 | number |
 | monthly[].materialCostRatio | 재료비 비중. 매출 0이면 `null` | number |
 | currentCashBalance | 현재 현금 잔액 | number |
 | coverage.unclassifiedTransactionCount | 미분류 거래 수 | number |
@@ -183,6 +183,18 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
   "coverage": { "unclassifiedTransactionCount": 3, "unmatchedSettlementCount": 0 }
 }
 ```
+
+**주요 항목의 산출 기준.** `category`와 `event_type`은 서로 다른 축이다 — 섞어 쓰면 항상 0인 필드가 생긴다.
+
+| 응답 필드 | 원천 | 비고 |
+|---|---|---|
+| `sales` | `category = 'SALES'` | |
+| `materialCost` | `category = 'MATERIAL_COST'` | |
+| `laborCost` | `category = 'PAYROLL'` | 분류 체계에 `LABOR_COST`는 없다 |
+| `rent` | `event_type = 'RENT'` | 분류 체계에 `RENT`는 없다. **`FIXED_OPEX`의 부분집합이다** |
+
+> [!WARNING]
+> `rent`는 `fixedOpex`에 이미 포함된 금액이므로 **주요 항목을 더해서 총비용을 만들면 임대료가 두 번 세어진다.** 소비자는 합계가 필요하면 `cashOut`을 쓴다. 확정 수치를 그대로만 인용하는 규칙(`FR-AI-010`)이 이 오류를 막는다.
 
 **`OBSERVED`만 집계한다.** 예정·계획을 섞으면 사용자가 실적으로 읽는다 (`FR-NORM-002`). 계좌 간 이동(`INTERNAL_TRANSFER`)은 매출도 비용도 아니므로 제외한다 (기획서 §21).
 
@@ -217,6 +229,8 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 - [ ] `OBSERVED`만 집계된다 (예정·계획이 섞이지 않는다)
 - [ ] `INTERNAL_TRANSFER`가 매출·비용에서 제외된다
 - [ ] 월 경계가 KST다 (1일 00:00 KST 거래가 그 달에 든다)
+- [ ] `laborCost`가 `PAYROLL` 분류에서 나온다 (`LABOR_COST`는 존재하지 않는 값이다)
+- [ ] `rent`가 `event_type = 'RENT'`에서 나온다
 - [ ] 매출 0인 달의 `materialCostRatio`가 `null`이다
 - [ ] `coverage`가 0이어도 반환된다
 - [ ] 응답·로그에 계좌번호와 거래 상대방 실명이 없다

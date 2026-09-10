@@ -460,7 +460,7 @@ GET  .../simulation-results/{id}  → 200 결과
 
 ### 영속 접수와 상태 조회
 
-202 전에 소유 서비스가 Job과 Outbox를 원자적으로 저장합니다. 아직 실행되지 않은 접수 Job은 권한을 확인한 뒤 QUEUED로 반환합니다. 접수 기록이 없는 임의 ID나 타 사업장 ID는 404입니다. [Event Contract 5절](../event-contract.md#5-simulation-job-접수-경로-review-수정-계약)을 따르며 기존 Redis 선점 구현은 수정 대상입니다.
+202 전에 소유 서비스가 Job과 Outbox를 원자적으로 저장합니다. 아직 실행되지 않은 접수 Job은 권한을 확인한 뒤 QUEUED로 반환합니다. 접수 기록이 없는 임의 ID나 타 사업장 ID는 404입니다. [Event Contract 5절](../event-contract.md#5-simulation-job-접수-경로-확정-계약)을 따르며 기존 Redis 선점 구현은 수정 대상입니다.
 
 ```
 GET /jobs/{jobId}  →  200 { status: "QUEUED" }

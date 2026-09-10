@@ -112,7 +112,7 @@ public record PublicId(String value) {
 
 		/** 데이터 소스 — financial.data_source */
 		DATA_SOURCE("ds_"),
-		/** 동기화 Job — financial.sync_job */
+		/** 비동기 Job — financial.sync_job · simulation.simulation_job (api-spec/common.md §5) */
 		JOB("job_"),
 		/** 현금흐름 이벤트 — financial.cash_flow_event */
 		CASH_FLOW_EVENT("cfe_"),

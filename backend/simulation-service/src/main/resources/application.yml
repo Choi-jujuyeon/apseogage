@@ -72,6 +72,28 @@ spring:
         jdbc:
           time_zone: Asia/Seoul
 
+apseogage:
+  # Worker 실행 (Spec 2026-09-09-inf-004, 계약 §INF-004 Lease·Timeout·취소).
+  # 승인된 초기값이다. 성능 측정 후 환경변수로 조정한다 — 코드 상수로 박지 않는다.
+  job:
+    heartbeat-interval: ${JOB_HEARTBEAT_INTERVAL:10s}
+    lease-duration: ${JOB_LEASE_DURATION:30s}
+    max-attempts: ${JOB_MAX_ATTEMPTS:3}
+    simulation-timeout: ${JOB_SIMULATION_TIMEOUT:60s}
+    optimization-timeout: ${JOB_OPTIMIZATION_TIMEOUT:30s}
+    worker-threads: ${JOB_WORKER_THREADS:4}
+    # pool: 전용 스레드 풀 (기본) / direct: 호출 스레드에서 즉시 (테스트)
+    executor: pool
+  # Financial 의 주소. 두 계약이 같은 값을 쓴다 (.env.example 참조).
+  #   FIN-I01 Twin Snapshot   — RestTwinSnapshotClient (Worker)
+  #   FIN-I02 챗봇 금융 조회  — StoreFinancialReadTool
+  #
+  # 값이 비면 StoreFinancialReadTool 빈이 만들어지지 않고 게이트가
+  # CAPABILITY_NOT_INTEGRATED 로 안내한다 (@ConditionalOnExpression).
+  # compose private-network 안에서는 항상 이 주소가 유효하므로 기본값을 채워 둔다.
+  financial:
+    base-url: ${FINANCIAL_INTERNAL_BASE_URL:http://financial-service:8081}
+
 server:
   port: ${SIMULATION_PORT:8082}
   servlet:
@@ -80,8 +102,14 @@ server:
 management:
   endpoints:
     web:
+      # metrics 를 함께 연다 — Worker 큐·복구 지표를 읽을 곳이 여기뿐이다 (계약 §INF-004 관측성).
+      # 등록만 하고 노출하지 않으면 아무도 못 본다.
+      #
+      # env / heapdump / beans 와 다르다: 이쪽은 시크릿·힙 내용을 담지만
+      # metrics 는 카운터·게이지 숫자이고, 식별자를 label 로 쓰지 않아 사업장 정보도 새지 않는다.
+      # 외부 노출은 Nginx 가 /actuator/ 를 deny all 로 막는다 (infra/nginx/nginx.conf).
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       show-details: when-authorized

@@ -52,6 +52,21 @@ afterEach(() => {
 })
 
 describe('PrototypeV7App', () => {
+  it('데이터 분석은 연결 전 가짜 진행이나 자동 완료를 표시하지 않는다', async () => {
+    vi.useFakeTimers()
+    window.location.hash = 'sync'
+    render(<PrototypeV7App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12000)
+    })
+    expect(
+      screen.getByRole('heading', { name: '가게 정보를 연결하면 분석을 시작해요' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.queryByText(/초 남음|곧 이동합니다/)).not.toBeInTheDocument()
+    expect(window.location.hash).toBe('#sync')
+  })
+
   it('원본과 같은 React 18.3.1 런타임을 사용한다', () => {
     expect(React.version).toBe('18.3.1')
   })
@@ -102,7 +117,7 @@ describe('PrototypeV7App', () => {
     ])
   })
 
-  it('카드 선택부터 배치 확정과 결과 화면까지 이어진다', async () => {
+  it('카드 선택부터 배치 확정 후 명시적인 결과 예시 보기까지 이어진다', async () => {
     window.location.hash = 'sim-pick'
     const user = userEvent.setup()
     render(<PrototypeV7App />)
@@ -120,6 +135,9 @@ describe('PrototypeV7App', () => {
     expect(screen.getByText('이 배치로 결과를 볼까요?')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /이 배치로 확정/ }))
+    expect(screen.getByText('아직 실제 계산에 연결되지 않았어요.')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#sim-place')
+    await user.click(screen.getByRole('button', { name: '결과 예시 보기' }))
     expect(screen.getByText('시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요')).toBeInTheDocument()
   })
 
@@ -148,13 +166,18 @@ describe('PrototypeV7App', () => {
     const table = screen.getByRole('region', { name: '월별 숫자 표 스크롤' })
     expect(table).toHaveTextContent('월별 순현금흐름 비교 · 단위 원')
     expect(table).toHaveTextContent('현재 계획')
-    expect(table).toHaveTextContent('기본 예상')
+    expect(table).toHaveTextContent('계획을 안 할 때')
     expect(table).toHaveTextContent('계획으로 달라지는 돈')
     expect(table).toHaveTextContent('작년 같은 달')
     expect(screen.getByRole('button', { name: '표 접기' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /이 계획을 목표로 저장/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /이 계획을 목표로 저장/ })).toBeEnabled()
     expect(screen.getByText(/방금 편집한 배치의 계산 결과가 아닙니다/)).toBeInTheDocument()
-    expect(screen.getByText('원인 분석 연동 전')).toBeInTheDocument()
+    expect(screen.getByText('11월 25일에는 420만원까지 내려가요')).toBeInTheDocument()
+    expect(screen.getByText('직원 채용을 12월로 옮기면')).toBeInTheDocument()
+    expect(
+      screen.getByText(/화면 확인용 예시이며, 실제로 계산한 결과가 아니에요/),
+    ).toBeInTheDocument()
+    expect(screen.getByText('계산에 사용한 자료와 조건 보기')).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: /배치 다시 하기/ })[0]!)
     expect(screen.getByText('카드를 옮기며 1년을 맞춰보세요')).toBeInTheDocument()
   })

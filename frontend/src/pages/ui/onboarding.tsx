@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { SyncStatus } from '@/features/job-status'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -446,11 +447,8 @@ const LFASSET = A;
     );
   };
 
-  /* SCR-02 가게 연결 — 싸피 금융망 API 흐름에 맞춘 순차 플로우
-     POS  : 서비스 코드 → 매장 확인
-     계좌 : MEMBER_01/02 사용자 인증키 → DEMAND_DEPOSIT_04 계좌 목록 조회 (목록이 곧 본인 계좌라 1원 인증은 두지 않음)
-     카드 : CREDIT_CARD_07 내 카드 목록 조회 → CREDIT_CARD_12 청구서 조회 */
-  const FIN_USER = { email: 'sajang@apseogage.kr', name: 'sajang', inst: '00100', key: 'a7f3-…-9c21' };
+  /* SCR-02 연결 시연. 실제 설치·계좌 소유 확인·보유 카드 계약은
+     docs/api-spec/connection-flow-review.md를 따른다. 목록이나 키만으로 소유를 인정하지 않는다. */
 
   /* DEMAND_DEPOSIT_04 응답 형태 — 은행명 · 계좌번호 · 상품구분코드(1 수시입출금 / 2 정기예금 / 3 정기적금 / 4 대출) · 계좌잔액 · 최종거래일 */
   const FIN_ACCOUNTS = [
@@ -469,10 +467,10 @@ const LFASSET = A;
 
   const CONNECT_STEPS = [
     {
-      key: 'code', group: 'POS', q: '토스 POS에 이 코드를 입력해주세요',
-      help: '앞서가게의 서비스 코드예요. 매장의 토스 POS에서 설정 → 기타설정 → 서비스 연동 → [서비스 코드로 연결]을 누르고 이 코드를 넣으면 연결이 끝나요.',
+      key: 'code', group: 'POS', q: '토스 POS 연결 방법을 확인해 보세요',
+      help: '실제 연결에서는 앞서가게가 안내한 서비스 코드를 매장 POS의 설정 → 기타설정 → 서비스 연동 → [서비스 코드로 연결]에 입력해요. 아래 코드는 화면을 살펴보기 위한 예시예요.',
       codeBox: true,
-      cta: '코드 넣었어요 · 다음', done: 'POS 연결 완료'
+      cta: '입력 방법 확인 · 다음', done: 'POS 연결 방법 확인'
     },
     {
       key: 'verify', group: 'POS', q: '연결된 매장을 확인해주세요',
@@ -486,30 +484,27 @@ const LFASSET = A;
       cta: '이 매장으로 시작하기', done: prototypeWindow.SHOP.name
     },
     {
-      key: 'finlink', group: '계좌', q: '금융망에 사장님 계정을 연결할게요',
+      key: 'finlink', group: '계좌', q: '가게에서 쓰는 계좌와 카드를 골라볼까요?',
       finUser: true,
-      help: '가입할 때 쓴 이메일로 인증키를 한 번 발급받으면, 계좌와 카드를 이 키로 불러옵니다.',
-      api: 'MEMBER_01 계정 생성 · MEMBER_02 계정 조회',
-      cta: '인증키 발급받기', done: '금융망 계정 연결'
+      help: '잔액과 거래 내역으로 가게의 돈 흐름을 정리해요. 연결할 때는 금융기관이 요구하는 본인 확인을 거칩니다.',
+      cta: '계좌 선택 미리보기', done: '조회 안내 확인'
     },
     {
       key: 'acctpick', group: '계좌', q: '불러온 계좌 중에서 골라주세요',
       acctPick: true,
       help: '가게 돈이 오가는 계좌만 켜두세요. 대출 계좌를 켜면 상환도 계산에 넣어드려요.',
-      api: 'DEMAND_DEPOSIT_04 계좌 목록 조회 · DEMAND_DEPOSIT_07 계좌 잔액 조회 · DEMAND_DEPOSIT_12 계좌 거래내역 조회',
-      cta: '이 계좌들로 연결하기', done: '계좌 연결 완료'
+      cta: '이 계좌들 선택하기', done: '계좌 선택'
     },
     {
-      key: 'cardpick', group: '카드', q: '카드도 같은 인증키로 불러왔어요',
+      key: 'cardpick', group: '카드', q: '가게에서 쓰는 카드도 골라주세요',
       cardPick: true,
-      help: '가게에서 쓰는 카드만 켜두세요. 켜둔 카드의 결제 내역과 청구서를 자동으로 받아옵니다.',
-      api: 'CREDIT_CARD_07 내 카드 목록 조회 · CREDIT_CARD_10 카드 결제 내역 조회 · CREDIT_CARD_12 청구서 조회',
-      cta: '이 카드들로 연결하기', done: '카드 연결 완료'
+      help: '카드 지출을 함께 살펴보기 위한 선택이에요. 아래 목록은 예시이며, 실제 조회 가능한 내역은 연결 후 안내합니다.',
+      cta: '이 카드들 선택하기', done: '카드 선택'
     },
     {
       key: 'delivery', group: '배달', q: '배달 정산 파일을 올려주세요',
       upload: true,
-      help: '배달앱 정산은 불러올 수 없어서 파일로 받아요. 사장님 페이지에서 내려받은 정산 내역을 올리면 입금 일정으로 바꿔드려요.',
+      help: '배달앱에서 내려받은 정산 내역을 선택해 보세요. 실제 연결에서는 지원하는 양식인지 확인한 뒤 반영합니다.',
       cta: '이 파일로 시작하기', done: '배달 정산 연결'
     }
   ];
@@ -521,18 +516,19 @@ const LFASSET = A;
     input: '서비스 코드 입력 화면 캡처'
   };
 
-  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold }) {
+  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft }) {
     const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
     const cur = CONNECT_STEPS[step];
     const [fetching, setFetching] = React.useState(false);
     const [drop, setDrop] = React.useState(false);
-    const [reading, setReading] = React.useState(false);
-    const [files, setFiles] = React.useState([]);
+    const reading = false;
+    const [files, setFiles] = React.useState(draft?.files || []);
+    const [copyNotice, setCopyNotice] = React.useState('');
     const fileRef = React.useRef(null);
-    const [accts, setAccts] = React.useState(FIN_ACCOUNTS);
-    const [cards, setCards] = React.useState(FIN_CARDS);
+    const [accts, setAccts] = React.useState(draft?.accts || FIN_ACCOUNTS);
+    const [cards, setCards] = React.useState(draft?.cards || FIN_CARDS);
     const toggleAcct = k => setAccts(v => v.map((a, i2) => (i2 === k ? Object.assign({}, a, { on: !a.on }) : a)));
     const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : c)));
     const APP_OF = n => (/배민|배달의민족|baemin/i.test(n) ? '배달의민족'
@@ -541,17 +537,7 @@ const LFASSET = A;
     const takeFiles = list => {
       const arr = Array.from(list || []).slice(0, 3);
       if (!arr.length) return;
-      setReading(true);
-      setTimeout(() => {
-        setFiles(v => v.concat(arr.map((f, i3) => ({
-          name: f.name,
-          app: APP_OF(f.name),
-          period: '2026.03 ~ 2026.08',
-          rows: 48 + i3 * 6,
-          sum: (3180000 + i3 * 420000).toLocaleString('ko-KR')
-        }))));
-        setReading(false);
-      }, 1000);
+      setFiles(v => v.concat(arr.map(f => ({ name: f.name, app: APP_OF(f.name) }))));
     };
     const picked = accts.filter(a => a.on);
     const lead = picked[0] || accts[0];
@@ -570,8 +556,16 @@ const LFASSET = A;
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => setStep(step + 1);
 
-    /* 개발자센터에서 발급된 앱 고유 서비스 코드 (모든 매장 공통) */
+    /* 시연용 예시. 실제 앱의 서비스 코드나 연결 확인 결과가 아니다. */
     const code = 'ASG-4821-K9';
+    const copyCode = async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        setCopyNotice('예시 코드를 복사했어요.');
+      } catch {
+        setCopyNotice('복사하지 못했어요. 코드를 직접 선택해 복사해 주세요.');
+      }
+    };
 
     /* 조회 중 — 응답을 기다리는 동안의 자리 */
     const skeleton = (label, n) => (
@@ -635,7 +629,8 @@ const LFASSET = A;
               {[['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]].map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
-                const state = step >= to ? 'done' : step >= from ? 'active' : 'todo';
+                const skipped = g === '배달' && step >= to && !files.length;
+                const state = skipped ? 'todo' : step >= to ? 'done' : step >= from ? 'active' : 'todo';
                 return (
                   <div key={g} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 9 }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -647,13 +642,13 @@ const LFASSET = A;
                         color: state === 'todo' ? 'var(--text-muted)' : 'var(--white)',
                         font: 'var(--fw-bold) 11px/1 var(--font-num)',
                         transition: 'background .24s, color .24s'
-                      }}>{state === 'done' ? '✓' : gi + 1}</span>
+                      }}>{skipped ? '−' : state === 'done' ? '✓' : gi + 1}</span>
                       <span style={{
                         flex: 1, minWidth: 0, font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)',
                         color: state === 'todo' ? 'var(--text-muted)' : 'var(--text-title)'
                       }}>{name}</span>
                       <span style={{ font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-num)', color: 'var(--text-muted)' }}>
-                        {Math.min(filled, total)}/{total}
+                        {skipped ? '건너뜀' : `${Math.min(filled, total)}/${total}`}
                       </span>
                     </span>
                     <span style={{ display: 'flex', gap: 3 }}>
@@ -678,6 +673,7 @@ const LFASSET = A;
           overflowY: 'auto'
         }}>
         <div style={{ position: 'relative', width: 560, flex: '0 0 auto', margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>시연 화면 · 실제 연결이나 업로드는 진행하지 않아요.</p>
         {hold ? (
           <span style={{
             position: 'absolute', inset: -20, zIndex: 30,
@@ -726,13 +722,15 @@ const LFASSET = A;
                       <span style={{ font: 'var(--fw-regular) 12px/1 var(--font-ui)', color: 'var(--text-muted)', letterSpacing: '.08em' }}>서비스 코드</span>
                       <span style={{ font: '700 26px/1.2 var(--font-num)', color: 'var(--brand)', letterSpacing: '.06em', fontVariantNumeric: 'tabular-nums' }}>{code}</span>
                     </span>
-                    <Button variant="secondary" size="sm">복사</Button>
+                    <Button variant="secondary" size="sm" onClick={copyCode}>코드 복사</Button>
                   </div>
+                  <span style={{ font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>예시 코드예요. 실제 POS에 입력하지 마세요.</span>
+                  {copyNotice ? <span role="status">{copyNotice}</span> : null}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
                     {[
                       ['설정 → 기타설정 → 서비스 연동', 'menu'],
                       ['[서비스 코드로 연결] 누르기', 'connect'],
-                      ['위 코드 넣으면 연결 완료', 'input']
+                      ['실제 코드 입력 후 매장 확인', 'input']
                     ].map(([t, kind], k) => (
                       <div key={t} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         <div style={{
@@ -787,13 +785,13 @@ const LFASSET = A;
                     display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px',
                     border: '1.5px solid var(--ink-900)'
                   }}>
-                    {[['사용자 ID', FIN_USER.email], ['이름', FIN_USER.name], ['기관코드', FIN_USER.inst], ['사용자 인증키', FIN_USER.key]].map(([k, v], i3) => (
+                    {[['가져오는 정보', '선택한 계좌의 잔액·입출금 내역'], ['조회 기간', '자료가 있으면 최대 3년까지'], ['이용 범위', '조회 전용 · 송금·출금 권한 없음']].map(([k, v]) => (
                       <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                         <span style={{ width: 96, flex: '0 0 auto', font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
                         <span style={{
                           flex: 1, minWidth: 0, font: 'var(--fw-bold) 14px/1.5 var(--font-num)',
-                          color: i3 === 3 ? 'var(--text-muted)' : 'var(--text-title)', wordBreak: 'break-all'
-                        }}>{i3 === 3 && step === 2 ? '발급 대기' : v}</span>
+                          color: 'var(--text-title)', wordBreak: 'keep-all'
+                        }}>{v}</span>
                       </span>
                     ))}
                   </div>
@@ -897,13 +895,9 @@ const LFASSET = A;
                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                             }}>{f.name}</span>
                             <span style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>
-                              {f.period} · 정산 {f.rows}건
+                              파일 선택만 완료 · 업로드·검증 전
                             </span>
                           </span>
-                          <span style={{
-                            font: 'var(--fw-bold) 14px/1 var(--font-num)', color: 'var(--money-in)',
-                            whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'
-                          }}>+{f.sum}원</span>
                           <button type="button" onClick={() => setFiles(v => v.filter((_, i3) => i3 !== k))} style={{
                             all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) 11px/1 var(--font-ui)',
                             color: 'var(--text-muted)', textDecoration: 'underline'
@@ -991,7 +985,7 @@ const LFASSET = A;
                     color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     font: 'var(--fw-bold) 9px/1 var(--font-ui)'
                   }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => st.done).join(' · ')}
+                  {CONNECT_STEPS.slice(0, step).map(st => st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
                 </span>
               ) : null}
               {step > 0 ? (
@@ -1004,9 +998,9 @@ const LFASSET = A;
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20, animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결이 모두 끝났어요</span>
+                <span style={{ font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
                 <span style={{ font: 'var(--fw-regular) 15px/1.75 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  이제 최근 6개월 거래를 읽어 반복되는 현금 흐름을 찾습니다. 30초 정도 걸려요.
+                  실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.
                 </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1015,20 +1009,20 @@ const LFASSET = A;
                   ['계좌 ' + picked.length + '개', lead.bank + ' ' + lead.no + ' 외 ' + Math.max(0, picked.length - 1) + '개', '잔액 · 거래내역'],
                   pickedCards.length
                     ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''), '결제 내역 · 주차별 청구서']
-                    : ['카드 연결 안 함', '나중에 추가', '설정 → 연결 관리에서 켤 수 있어요'],
+                    : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
                   files.length
                     ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '), '정산 입금 일정']
-                    : ['배달 정산 없음', '나중에 추가', '설정에서 파일을 올릴 수 있어요']
-                ].map(([t, v, note]) => (
+                    : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
+                ].map(([t, v, note, included = true]) => (
                   <div key={t} style={{
                     display: 'flex', alignItems: 'center', gap: 12, padding: '15px 17px',
                     border: '1px solid var(--line)', borderRadius: 'var(--radius-md)'
                   }}>
                     <span style={{
-                      width: 18, height: 18, flex: '0 0 auto', borderRadius: 9, background: 'var(--decision-dot)',
+                      width: 18, height: 18, flex: '0 0 auto', borderRadius: 9, background: included ? 'var(--decision-dot)' : 'var(--text-muted)',
                       color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                       font: 'var(--fw-bold) 10px/1 var(--font-ui)'
-                    }}>✓</span>
+                    }}>{included ? '✓' : '−'}</span>
                     <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                       <span style={{ font: 'var(--fw-bold) 14px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>{t}</span>
                       <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span>
@@ -1037,7 +1031,8 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <Button variant="primary" size="lg" full trailing="›" onClick={onNext}>거래 확인 시작하기</Button>
+              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>분석 화면 미리보기</Button>
+              <Button variant="secondary" full onClick={() => setStep(0)}>연결 대상 수정</Button>
             </div>
           )}
 
@@ -1047,125 +1042,10 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.SyncScreen = function SyncScreen({ onDone, autoAdvance = true }) {
-    const d = prototypeWindow.LF_DATA;
-    const STEPS = d.syncSteps;
-    /* 단계별 총량 — 진행 숫자가 실제 작업량처럼 올라갑니다 */
-    const TOTAL = [3182, 1284, 968, 412, 1284, 5];
-    const [t, setT] = React.useState(0.6);
-    React.useEffect(() => {
-      const id = setInterval(() => setT(v => Math.min(STEPS.length, +(v + 0.112).toFixed(3))), 90);
-      return () => clearInterval(id);
-    }, []);
-    React.useEffect(() => {
-      if (!autoAdvance || t < STEPS.length || !onDone) return;
-      const id = setTimeout(onDone, 600);
-      return () => clearTimeout(id);
-    }, [t >= STEPS.length, autoAdvance]);
-    const finished = t >= STEPS.length;
-    const cur = finished ? STEPS.length : Math.min(STEPS.length - 1, Math.floor(t));
-    const frac = t - Math.floor(t);
-    const pct = Math.round((t / STEPS.length) * 100);
-    const left = Math.max(1, Math.round((STEPS.length - t) * 6));
-
+  prototypeWindow.SyncScreen = function SyncScreen(props) {
     return (
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
-        <div style={{ width: 560, display: 'flex', flexDirection: 'column', gap: 30 }}>
-
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-            <h1 style={{ margin: 0, font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
-              가게 정보를 불러오고 있어요!
-            </h1>
-            <p style={{ margin: 0, font: '400 15px/1.75 var(--font-ui)', color: 'var(--text-muted)', textAlign: 'center' }}>
-              최근 1년간의 거래정보를 읽어 반복되는 현금 흐름을 찾고 있어요.
-            </p>
-          </div>
-
-          {/* 전체 진행 */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <span style={{ flex: 1, font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-body)' }}>
-                {finished ? '분석 완료' : (cur + 1) + '단계 / ' + STEPS.length + '단계'}
-              </span>
-              <span style={{ font: 'var(--fw-bold) 13px/1 var(--font-num)', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                {finished ? '100% · 곧 이동합니다' : pct + '% · 약 ' + left + '초 남음'}
-              </span>
-            </span>
-            <span style={{ position: 'relative', display: 'block', height: 3, background: 'var(--line)', overflow: 'hidden' }}>
-              <span style={{
-                position: 'absolute', inset: 0, width: pct + '%', background: 'var(--ink-900)',
-                transition: 'width .5s cubic-bezier(.4,0,.2,1)'
-              }} />
-            </span>
-          </div>
-
-          {/* 단계 목록 */}
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {STEPS.map((st, k) => {
-              const done = k < cur, active = k === cur;
-              const count = done ? TOTAL[k] : active ? Math.max(1, Math.round(TOTAL[k] * frac)) : 0;
-              return (
-                <div key={st.title} style={{
-                  display: 'flex', gap: 13, padding: '13px 0',
-                  borderTop: k ? '1px solid var(--line-soft)' : 'none',
-                  opacity: done ? 0.55 : 1,
-                  transition: 'opacity .5s'
-                }}>
-                  <span style={{ width: 22, flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 1 }}>
-                    {done ? (
-                      <span style={{
-                        width: 20, height: 20, borderRadius: 10, background: 'var(--decision-dot)', color: 'var(--white)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', font: 'var(--fw-bold) 11px/1 var(--font-ui)'
-                      }}>✓</span>
-                    ) : active ? (
-                      <span style={{
-                        width: 20, height: 20, borderRadius: 10, boxSizing: 'border-box',
-                        border: '2px solid var(--line)', borderTopColor: 'var(--ink-900)',
-                        animation: 'lfSpin .8s linear infinite'
-                      }} />
-                    ) : (
-                      <span style={{
-                        width: 20, height: 20, borderRadius: 10, boxSizing: 'border-box',
-                        border: '1px solid var(--line)'
-                      }} />
-                    )}
-                  </span>
-
-                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                      <span style={{
-                        flex: 1, font: 'var(--fw-bold) 15px/1.4 var(--font-ui)',
-                        color: active || done ? 'var(--text-title)' : 'var(--text-muted)'
-                      }}>{st.title}</span>
-                      {done || active ? (
-                        <span style={{
-                          font: 'var(--fw-bold) 13px/1.4 var(--font-num)', color: 'var(--text-body)',
-                          fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'
-                        }}>{count.toLocaleString()}{st.unit === '패턴' ? '건' : '건'}</span>
-                      ) : null}
-                    </span>
-                    <span style={{
-                      font: 'var(--fw-regular) 13px/1.6 var(--font-ui)',
-                      color: 'var(--text-muted)'
-                    }}>{st.caption}</span>
-                    {active ? (
-                      <span style={{ position: 'relative', display: 'block', height: 2, marginTop: 3, background: 'var(--line-soft)', overflow: 'hidden' }}>
-                        <span style={{
-                          position: 'absolute', top: 0, left: 0, height: '100%', width: '40%',
-                          background: 'var(--ink-900)', animation: 'lfBar 1.1s ease-in-out infinite'
-                        }} />
-                      </span>
-                    ) : null}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)', textAlign: 'center' }}>
-            거래 원본은 앞서가게 안에만 보관하고, AI에게는 계좌번호 없이 요약만 전달해요.
-          </span>
-        </div>
+        <SyncStatus {...props} />
       </prototypeWindow.Page>
     );
   };
@@ -1311,8 +1191,8 @@ const LFASSET = A;
       const max = Math.max(...d.txnCategories.map(x => x.pct));
       return (
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 30 }}>
-          <Head title="가게 정보 불러오기 완료"
-            sub="1년치 거래 4,466건을 읽고 반복되는 흐름 801건을 찾았어요. 먼저 돈이 어떻게 흐르는지 보여드릴게요."
+          <Head title="가게 분석 결과 예시"
+            sub="시연 데이터로 만든 최근 1년 요약이에요. 방금 선택한 계좌·카드·파일을 실제로 분석한 결과는 아니에요."
 />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 0, borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>

@@ -6,13 +6,16 @@ import java.time.Clock;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -29,6 +32,9 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	/** 재시도 안내 초. 예산을 다 쓴 상황이므로 짧게 안내한다. */
+	private static final int RETRY_AFTER_SECONDS = 5;
 
 	private final Clock clock;
 
@@ -56,7 +62,25 @@ public class GlobalExceptionHandler {
 			log.debug("업무 예외 code={} requestId={} message={}",
 					code, body.requestId(), e.getMessage());
 		}
-		return ResponseEntity.status(code.status()).body(body);
+		return withRetryAfter(ResponseEntity.status(code.status()), code).body(body);
+	}
+
+	/**
+	 * {@code 429}·{@code 503} 에 {@code Retry-After} 를 붙인다.
+	 *
+	 * <p>계약이 두 상태에 이 헤더를 요구한다 (AI-11 §4, 공통규약 §8.4). 헤더가 없으면
+	 * 클라이언트가 즉시 재시도해 제한을 더 악화시킨다.
+	 *
+	 * <p>상태 코드만 보고 판단한다 — 어떤 ErrorCode 가 늘어나도 규칙이 자동으로 적용된다.
+	 */
+	private static ResponseEntity.BodyBuilder withRetryAfter(
+			ResponseEntity.BodyBuilder builder, ErrorCode code) {
+
+		int status = code.status().value();
+		if (status == 429 || status == 503) {
+			builder.header("Retry-After", String.valueOf(RETRY_AFTER_SECONDS));
+		}
+		return builder;
 	}
 
 	// ─────────────────────────────────────────────────────────
@@ -85,6 +109,29 @@ public class GlobalExceptionHandler {
 
 		return badRequest(List.of(
 				ErrorResponse.FieldError.of("body", "요청 본문 형식이 올바르지 않습니다.")), request);
+	}
+
+	/**
+	 * 메서드 파라미터 제약 위반.
+	 *
+	 * <p>{@code @Valid @RequestBody} 하나만 있으면 {@link MethodArgumentNotValidException} 이지만,
+	 * 같은 메서드에 헤더·쿼리 제약({@code @NotBlank @RequestHeader} 등)이 함께 있으면 Spring 이
+	 * <b>메서드 검증으로 전환</b>해 이 예외를 던진다. 잡지 않으면 마지막 방어선으로 떨어져
+	 * 입력 오류가 {@code 500} 이 된다 — 클라이언트는 자기 요청이 잘못됐다는 것을 알 수 없다.
+	 */
+	@ExceptionHandler(HandlerMethodValidationException.class)
+	public ResponseEntity<ErrorResponse> handleMethodValidation(
+			HandlerMethodValidationException e, HttpServletRequest request) {
+
+		List<ErrorResponse.FieldError> details = e.getParameterValidationResults().stream()
+				.flatMap(result -> result.getResolvableErrors().stream()
+						.map(error -> ErrorResponse.FieldError.of(
+								fieldNameOf(result, error),
+								error.getDefaultMessage())))
+				.toList();
+
+		log.debug("파라미터 검증 실패 requestId={} count={}", requestId(request), details.size());
+		return badRequest(details, request);
 	}
 
 	@ExceptionHandler(MissingServletRequestParameterException.class)
@@ -153,6 +200,22 @@ public class GlobalExceptionHandler {
 	}
 
 	// ─────────────────────────────────────────────────────────
+
+	/**
+	 * 어느 값이 틀렸는지 이름을 찾는다.
+	 *
+	 * <p>본문 필드는 {@code FieldError} 가 필드명을 알고 있고,
+	 * 헤더·쿼리 파라미터는 {@code MethodParameter} 의 이름이 그 역할을 한다.
+	 */
+	private static String fieldNameOf(ParameterValidationResult result,
+			MessageSourceResolvable error) {
+
+		if (error instanceof org.springframework.validation.FieldError fieldError) {
+			return fieldError.getField();
+		}
+		String name = result.getMethodParameter().getParameterName();
+		return name == null ? "request" : name;
+	}
 
 	private ResponseEntity<ErrorResponse> badRequest(
 			List<ErrorResponse.FieldError> details, HttpServletRequest request) {

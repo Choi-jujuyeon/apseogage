@@ -56,6 +56,8 @@ AUTH-02    BIZ-01        STORE-01         계좌: DS-07→DS-08→DS-02 / POS: P
 
 ### URL 규칙
 
+> POS 순서는 설치·사업장 소유 매칭을 보완할 REVIEW 초안이다. 공식 코드 방향과 차단 조건은 [연결 흐름 검토](connection-flow-review.md)를 따른다. 계좌 소유 확인은 그대로 유지한다. Initial Sync는 최대 36개월 수집이며 화면의 12개월 표시와 다르다.
+
 | 대상 | 경로 |
 | --- | --- |
 | 사업장 단위 | `/businesses/{businessId}/...` |
@@ -422,11 +424,14 @@ GET  .../simulation-results/{id}  → 200 결과
 
 | 규칙 | 내용 |
 | --- | --- |
+| 접수 성공 경계 | Simulation 서비스의 장기 Job(`SIMULATION`·`OPTIMIZATION`·`REEVALUATION`·`BACKTEST`)은 영속 Job·요청 해시·Outbox를 같은 DB 트랜잭션으로 commit한 뒤에만 Gateway가 최초 `202`를 반환. DB commit 미확인 시 성공 응답·`jobId` 반환 금지 |
 | 중복 요청 | 사업장·연산 범위·Idempotency-Key가 같으면 요청 해시를 검사해 기존 Job을 200으로 반환. 다른 본문은 409 IDEMPOTENCY_KEY_REUSED |
+| 키가 다른 중복 요청 | Simulation 서비스 장기 Job은 키가 달라도 `(businessId, operationScope, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 그 키를 기존 canonical Job에 매핑해 200 `reused=true`로 반환. 최종 상태 이후의 새 키는 새 실행 (FR-JOB-006) |
 | 새로고침 복원 | `GET .../jobs?status=QUEUED,RUNNING`으로 진행 중 Job 복원 |
 | 실행 중 데이터 변경 | 시작 시점 버전으로 완료하고 `staleTwin: true`로 재실행 안내 |
 | 실패 재시도 | `retryable: true`인 Job만 `/retry` 호출 가능. 중복 거래를 만들지 않음 |
-| Job 레코드 생성 전 조회 | 권한이 확인된 영속 접수 기록이 있을 때만 QUEUED를 반환한다. 임의/타 사업장 ID는 404 (FR-JOB-004, NFR-007) |
+| Job 조회 | 권한이 확인된 영속 접수 기록이 있을 때만 QUEUED를 반환한다. 접수 성공 전에는 공개 `jobId`가 없으며 임의/타 사업장 ID는 404 (FR-JOB-004, NFR-007) |
+| Kafka 발행 장애 | DB commit 후 Outbox가 남아 있으면 접수 Job은 유지하고 발행을 재시도. Gateway가 Kafka 발행 성공을 기다리거나 직접 발행하지 않음 |
 
 > 편집기 미리보기(CARD-06·08)와 저장 전 영향 요약(CARD-09)은 동기 처리합니다. 계산 미리보기는 `resultKind: "PREVIEW"`이며 저장·비교·알림 판정에는 쓰지 않습니다. CARD-09의 AI 설명은 확정 계산 결과가 아닙니다.
 >
@@ -443,6 +448,7 @@ GET  .../simulation-results/{id}  → 200 결과
 | 데이터 소스 상태 | `CONNECTING` \| `CONNECTED` \| `PARTIAL` \| `FAILED` \| `DISCONNECTED` |
 | Job 상태 | `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
 | Job 유형 | `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` |
+| Simulation 서비스 Operation Scope | `SIMULATION` \| `OPTIMIZATION` \| `REEVALUATION` \| `BACKTEST` |
 | Job 결과 유형 | `SIMULATION_RESULT` \| `OPTIMIZATION` \| `IMPORT` \| `TWIN` \| `LIMIT_ANALYSIS` \| `BACKTEST` \| `AI_CFO` |
 | AI 근거 유형 | `STORE` \| `PLAN` \| `EXTERNAL` |
 | AI Capability 상태 | `AVAILABLE` \| `DEGRADED` \| `UNAVAILABLE` \| `DISABLED_BY_USER` |
@@ -619,3 +625,8 @@ AI_INTERNAL_BASE_URL=http://ai-service:8000
 
 **남기지 않는 것**: 계좌번호·CI·Token 원문, AI 프롬프트와 응답 본문, Safe Context의 금액 상세.
 **남기는 것**: `requestId`, 호출자, 대상 경로, 상태 코드, 소요 시간.
+---
+
+## 14. Simulation Job 상세 계약
+
+2026-09-09 승인한 내부 접수·503·진행률·재시도·취소 계약은 [Simulation Job 상세 계약](simulation-job-contract.md)을 따른다. Simulation·Optimization·재평가·Backtest의 해당 항목은 이 계약으로 구체화한다.

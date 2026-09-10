@@ -1431,7 +1431,7 @@ Live와 Replay를 분리해야 운영 Consumer의 Offset을 되돌리지 않고 
 
 ## 3-4-1. Simulation Job 접수 경로
 
-2026-09-07 REVIEW 수정 기준이다. [Event Contract 5절](event-contract.md#5-simulation-job-접수-경로-review-수정-계약)과 API 담당자 합의 후 Backend에 적용한다. 현재 코드의 Redis 선점 후 즉시 202 경로는 아래 영속 접수 계약을 아직 충족하지 않는다.
+2026-09-07 REVIEW 수정 기준이다. [Event Contract 5절](event-contract.md#5-simulation-job-접수-경로-확정-계약)과 API 담당자 합의 후 Backend에 적용한다. 현재 코드의 Redis 선점 후 즉시 202 경로는 아래 영속 접수 계약을 아직 충족하지 않는다.
 
 ~~~text
 Client → Edge    : POST /simulations + Idempotency-Key
