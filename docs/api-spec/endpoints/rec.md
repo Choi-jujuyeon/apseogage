@@ -93,6 +93,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | candidateId | 후보 ID | String | O | `rp_01JD1` |
 | status | 후보 상태. `DETECTED` \| `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `DETECTED` |
 | suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
+| confirmedCategory | 사용자 확정 분류. `REC-02`에서 설정. 없으면 `null`. `suggestedCategory`는 탐지값 그대로 남는다 | String(ENUM) | X | `LEASE` |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
 | categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
 | categoryReason | 분류 근거. Rule·AI 모두 채운다 | String | △ (`USER_INPUT`이 아니면 O) | `상대방 6인에게 매월 25일 정액 이체` |
@@ -101,9 +102,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열 | Array | O | `["RENT","UTILITY"]` |
 | frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
 | frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
-| averageAmount | 평균 금액(원) | number | O | 2500000 |
+| averageAmount | 평균 금액(원). 탐지값이며 사용자 수정으로 바뀌지 않는다 | number | O | 2500000 |
+| confirmedAmount | 사용자 확정 금액(원). `REC-02`에서 설정. 없으면 `null` | number | X | 743200 |
 | amountVariance | 금액 편차(원). 표본표준편차다 | number | X | 0 |
 | counterparty | 거래 상대방 | String | X | `김○○` |
+| label | 사용자 지정 명칭. `REC-02`에서 설정 | String | X | `커피머신 리스료` |
 | occurrenceCount | 반복 발생 횟수 | number | O | 12 |
 | payeeCount | 급여성 반복 수취인 수 (직원 수 아님) | number | X | 6 |
 | detectionConfidence | 반복성 탐지 신뢰도. 분류 신뢰도(`categoryConfidence`)와 구분한다 | number | O | 0.94 |
@@ -255,6 +258,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | 후보는 **거래처·주기당 하나**다. 한 거래처에 성격이 다른 반복이 함께 있으면 `averageAmount`가 두 흐름의 혼합이 된다 — 매주 10만원 13건과 매월 100만원 3건이면 268,750원이다. `amountVariance / averageAmount`가 **50% 이상**이면 그 평균을 확정값으로 제시하지 않고 `needsReview: true` · `reviewReason: MIXED_AMOUNTS`로 내린다 | FR-NORM-013, BR-013 |
 | `MIXED_AMOUNTS`는 **판별식이 아니라 휴리스틱**이다. *"금액 변동이 커 확인이 필요하다"*는 뜻이며 **서로 다른 거래가 섞였다고 단정하지 않는다.** 오탐(단일 공과금의 큰 변동)과 미탐(금액이 비슷한 두 흐름)이 둘 다 있다. 화면도 단정하지 않는다 | FR-NORM-013 |
 | `alternativeCategories`는 **엔진이 함께 걸었던 후보**다. 교정 UI 의 선택 목록이 아니다 — 화면은 `RecurringCategory` 전체(`OTHER` 포함)를 제시하고, 이 배열은 *"엔진도 이것들을 의심했다"* 는 힌트로만 쓴다 | FR-NORM-009, FR-NORM-011 |
+| **수정 → 재조회가 이어진다.** `REC-02`로 바꾼 값은 `confirmedCategory`·`confirmedAmount`·`label`로 돌려주고, `suggestedCategory`·`averageAmount`는 탐지값을 유지한다 — 되돌리기의 원본이다. 저장만 하고 재조회에서 예전 값을 보여주면 사용자에게는 수정이 안 된 것처럼 보인다 | FR-NORM-008, FR-NORM-010 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -279,6 +283,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  미반영 후보의 `reflectedTwinVersionNo` 가 `null` 인가
 - [ ]  `suggestedCategory` 에 `CARD_SETTLEMENT`·`DELIVERY_SETTLEMENT` 가 없는가
 - [ ]  유입 거래(`direction = IN`)가 반복적이어도 후보로 만들어지지 않는가
+- [ ]  `REC-02`로 `MODIFIED`한 후보를 다시 조회하면 `confirmedCategory`·`confirmedAmount`·`label`이 보이고 `suggestedCategory`·`averageAmount`는 그대로인가
 
 ---
 

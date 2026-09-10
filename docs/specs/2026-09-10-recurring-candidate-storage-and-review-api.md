@@ -1,0 +1,477 @@
+# 반복 후보 저장과 확인 API
+
+작성일: 2026-09-10
+
+- Jira: [S15P21A308-237](https://ssafy.atlassian.net/browse/S15P21A308-237) (`BE-012`) · Sprint 3
+- 근거 Requirement: FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-011, FR-NORM-013 / BR-004, BR-013, BR-022, BR-043
+- 관련 API: [REC-01](../api-spec/endpoints/rec.md) · [REC-02](../api-spec/endpoints/rec.md) · [REC-03](../api-spec/endpoints/rec.md)
+- 관련 Event: 없음
+- 이전 Spec: [2026-09-09-recurring-detection-and-classification.md](2026-09-09-recurring-detection-and-classification.md) (머지·동결)
+- 요구사항과 차이: 없음
+- API 변경 여부: **있음.** 공개 계약 `REC-01` 응답에 `confirmedCategory` · `confirmedAmount` · `label` 3필드를 더한다(필수 X). Gateway↔Financial 내부 계약 3건을 [`internal/financial.md`](../api-spec/internal/financial.md) 에 새로 등록한다. §API 영향
+- Event Contract 변경 여부: 없음
+
+## 목표
+
+이전 Spec 이 만든 **탐지·분류 산출물을 저장하고**, 사용자가 `REC-01~03` 으로 **확인·수정·제외**할 수 있게 한다.
+
+이전 Spec 은 `AI-001`(탐지·분류)과 `BE-012`(확인 API)를 한 문서로 다뤘고 `AI-001` 만 구현한 채 머지됐다. 그 Spec 은 동결됐으므로([SDD 가이드](../SDD%20가이드.md) §11) 남은 `BE-012` 를 이 Spec 이 이어받는다.
+
+## 구현 범위
+
+**① 저장 계층** — 완료. §구현 검증 기록
+
+- `V2` 마이그레이션 (분류 컬럼 10개)
+- `RecurringPatternEntity` · `RecurringPatternEventEntity` 와 Repository
+- `CandidateReview` — 1 층 금액 사실과 2 층 분류 사유를 합쳐 단일 `reviewReason` 산출
+
+**② `V3` 마이그레이션** — 계약이 요구하는데 저장할 곳이 없는 6개 컬럼과 멱등성 저장소 2개. §DB 영향
+
+  판단이 필요했던 세 항목은 2026-09-10 리뷰로 확정했다. §결정 기록
+
+**②-1 `REC-01` 응답 계약 보완** — `REC-02` 로 고친 값이 재조회에 보이도록 `confirmedCategory` · `confirmedAmount` · `label` 을 더한다. §API 영향
+
+**②-2 다음 발생일 계산 공유** — `RecurringDetector` 의 `nextExpectedOn` 을 순수 타입으로 추출해 탐지 시점과 조회 시점이 **같은 함수**를 쓴다. 규칙은 바꾸지 않는다. §DB 영향
+
+**③ `REC-01` 후보 목록 조회**
+
+- 상태 필터 · 페이지네이션
+- **전체 정렬 후 페이지 분할** 5단계 (`FR-NORM-013`)
+- `classificationSource` 를 저장값에서 파생 (`FR-NORM-008`, `BR-004`)
+
+**④ `REC-02` 단건 확인·수정·제외** (`FR-NORM-006`)
+
+- 추정값을 덮지 않고 확정값을 따로 쓴다
+- 이미 처리한 후보 재요청은 `409`
+
+**⑤ `REC-03` 일괄 확정** (`FR-NORM-006`)
+
+- `Idempotency-Key` durable 저장 (`BR-022`)
+- 부분 실패를 `failures` 로 반환
+
+## 제외 범위
+
+- **`TX-02`·`TX-03`·`TX-04`** — 거래 분류 변경·규칙 목록·되돌리기(`FR-NORM-010`). 같은 `BE-012` 티켓이지만 별도 브랜치로 뗀다. `classification_rule` 은 현재 컬럼으로 충분하다는 것이 이전 Spec §DB 영향에서 확인됐다
+- **반복비 / 일회성 구분** — `BR-029`·`FR-NORM-012`. `TWIN-01` 기준선과 맞물리므로 함께 정해야 한다
+- **주기 보정 저장** — `REC-02` 의 `frequency` 는 선택 입력이고 응답에 없다. 받아서 버리지 않도록 **이번에는 받지 않는다.** §예외 상황
+- **AI 카테고리 추정** — `AI-007` (`classificationSource = AI_INTERPRETED`)
+- **화면** — `FE-006`
+- **Twin 생성·재생성** — `TWIN-01`. 이 Spec 은 `twinRebuildRequired` 상태 표시까지만 만든다
+- Jira 상태 변경 · 푸시 · MR 생성
+
+## 핵심 설계
+
+### 1. 저장 계층은 `pattern/infrastructure` 에 둔다
+
+저장소의 다른 `@Entity` 6개는 모두 `{기능}/domain/` 에 있다. 그 클래스들은 **그 자체가 도메인 모델**이기 때문이다 — `SimulationRun` 말고 실행을 표현하는 다른 타입이 없다.
+
+여기는 다르다. 반복 후보의 도메인 모델은 이미 있다 — `DetectedCandidate`(1 층) · `CategoryJudgement`(2 층) · `CandidateReview`(합성). 전부 `record` 이고 순수하다. Entity 는 그 모델을 **행 모양으로 옮긴 두 번째 표현**이지 세 번째 도메인 모델이 아니다.
+
+기술적으로도 `domain/` 에 둘 수 없다. `record` 는 `@Entity` 가 될 수 없고, `pattern.domain` 은 결정론을 위해 프레임워크를 들이지 않는 계층이다. Simulation 이 같은 판단을 규칙으로 적어 두었다 — *"@Entity 를 붙이는 순간 도메인 모델이 테이블 구조에 묶인다"*. 그쪽은 순수 계층(`engine.domain`)과 저장 계층(`run.domain`)이 **기능으로** 갈리지만, 여기서는 `pattern/README.md` 가 두 테이블을 이 기능 소유로 못박았으므로 기능을 쪼개지 않고 레이어로 나눈다.
+
+같은 규칙을 ArchUnit 이 강제한다 — `pattern.domain` 은 시계도 JPA 도 읽지 않는다.
+
+### 2. `reviewReason` 은 하나만 저장하고 우선순위를 고정한다
+
+컬럼은 하나인데 사유는 동시에 해당한다 — 미분류인데 금액도 섞인 후보, 급여 후보인데 신뢰도도 낮은 경우가 흔하다. 순위는 **사용자가 답할 수 있는 질문이 구체적인 순서**다.
+
+| 순위 | 사유 | 사용자가 받는 질문 |
+| --- | --- | --- |
+| 1 | `PAYEE_COUNT_UNCERTAIN` | "직원이 6명 맞나요" — 바로 답한다 |
+| 2 | `MIXED_AMOUNTS` | "금액이 섞인 것 같습니다" — 근거 거래를 보면 확인된다 |
+| 3 | `UNCLASSIFIED` | "분류를 못 했습니다" — 선택지를 줘야 답한다 |
+| 4 | `LOW_CONFIDENCE` | "신뢰도가 낮습니다" — 할 일이 가장 모호하다 |
+
+순위를 `ReviewReason` 선언 순서에 기대지 않고 따로 적는다. enum 에 값을 더하거나 순서를 바꾸면 우선순위가 조용히 달라진다. 테스트가 **두 집합이 같은지** 검사해 새 값을 순위표에 넣는 것을 잊지 못하게 한다.
+
+이전 Spec 3 차 리뷰가 *"`amountsLookMixed()` 를 최종 `needsReview` 로 합성하라"* 고 이 단계로 넘긴 항목이 여기서 닫힌다. 1 층이 발견한 금액 사실이 화면까지 도달한다.
+
+### 3. `REC-01` 정렬은 DB 가 한다 — 필터 → 정렬 → 페이지
+
+계약이 정한 5단계를 **애플리케이션에서 하면 안 된다.** 페이지를 먼저 자르고 그 안에서 정렬하면 확인해야 할 후보가 뒤 페이지에 남아 `FR-NORM-013` 의 *"우선 노출"* 이 지켜지지 않는다.
+
+```sql
+ORDER BY p.needs_review DESC,
+         (COALESCE(p.suggested_category, 'UNCLASSIFIED') = 'UNCLASSIFIED') DESC,
+         p.category_confidence ASC NULLS FIRST,
+         p.confidence         DESC NULLS LAST,
+         p.public_id          ASC
+```
+
+- `COALESCE` 를 쓰는 이유는 `V1` 시절 행의 `suggested_category` 가 `NULL` 이기 때문이다. `NULL = 'UNCLASSIFIED'` 는 `NULL` 이라 정렬 위치가 암묵적으로 정해진다. `V2` backfill 이 그 행을 `needs_review = true` · `review_reason = 'UNCLASSIFIED'` 로 만들었으므로 **미분류로 취급하는 것이 일관**되고, 그것을 식에 드러낸다
+- `confidence DESC NULLS LAST` — PostgreSQL 의 `DESC` 기본값은 `NULLS FIRST` 다. 그대로 두면 탐지 신뢰도가 없는 행이 맨 위로 온다
+- 5 번은 결정론이다. 앞 네 기준이 같은 후보들의 순서가 흔들리면 페이지 경계의 후보가 어느 페이지에도 안 나오거나 두 번 나온다. 계약이 `candidateId` 를 지정했으므로 내부 PK 가 아니라 `public_id` 로 정렬한다
+
+인덱스는 `(business_id, store_id, pattern_status)` 필터용만 둔다. 정렬식에 표현식이 섞여 있어 전체를 덮는 인덱스를 만들 수 없고, 사업장당 후보가 수십 건 규모라 정렬 비용이 문제되지 않는다. 규모가 달라지면 그때 다시 본다.
+
+### 4. 추정값과 확정값을 같은 컬럼에 쓰지 않는다
+
+`V2` 가 `category` 를 `suggested_category` / `confirmed_category` 로 나눈 원칙을 금액에도 그대로 적용한다.
+
+```text
+confirmed_category IS NOT NULL  ->  classificationSource = USER_INPUT
+그 외                            ->  category_source
+```
+
+`confirmed_amount` 도 같다. `average_amount` 를 덮으면 *"탐지는 74만원이라 했는데 사용자가 74만 3200원으로 고쳤다"* 는 이력이 사라지고 `FR-NORM-010` 되돌리기의 원본이 없어진다.
+
+`REC-02` 응답의 `amount` 는 `COALESCE(confirmed_amount, average_amount)` 다. 파생은 Entity 의 `effectiveCategory()` · `effectiveSource()` 와 같은 자리에 둔다.
+
+**저장만 하고 끝나지 않는다 — 수정 → 재조회 → Twin 까지 같은 값을 봐야 한다.** `REC-01` 은 `confirmedCategory` · `confirmedAmount` · `label` 을 그대로 내리고 `suggestedCategory` · `averageAmount` 는 탐지값을 유지한다(되돌리기 원본). `TWIN-01` 이 `recurring_pattern` 을 읽어 `financial_twin_pattern` 을 만들 때도 **확정값 우선**이어야 한다 — 그러지 않으면 화면은 74만 3200원인데 Twin 은 74만원으로 계산한다. `TWIN-01` 은 이 Spec 범위가 아니므로 담당에게 의존성으로 전달한다 (`twin.md` 316행의 `label` · `category` · `amount` 가 그 자리다).
+
+### 5. `REC-02` 상태 전이
+
+```text
+DETECTED ──> CONFIRMED   제시된 내용 그대로
+         ──> MODIFIED    분류·금액·명칭 중 하나 이상을 고쳐서
+         ──> EXCLUDED    반복이 아니라고 판단
+
+CONFIRMED / MODIFIED / EXCLUDED ──> 409 CANDIDATE_ALREADY_PROCESSED
+```
+
+`DETECTED` 가 아닌 후보에 다시 `PATCH` 하면 `409` 다. 재확정을 허용하면 "사용자가 이미 답한 질문"과 "아직 답하지 않은 질문"의 구분이 사라지고, `TWIN-01` 의 `UNCONFIRMED_CANDIDATES_EXIST` 판정 근거가 흔들린다.
+
+**과거 거래는 지우지 않는다.** `EXCLUDED` 는 반복 기준선에서 빼는 표시이지 삭제가 아니다 (`BR-029`).
+
+### 6. `REC-03` 멱등성 — 키와 후보별 결과를 같은 트랜잭션에 저장한다
+
+**키를 durable 하게 저장한다.** Redis 에만 두면 소실 시 같은 일괄 확정이 두 번 적용된다 (`BR-022`). 키는 `(business_id, store_id, idempotency_key)` 로 범위를 묶고 요청 본문 해시를 함께 둔다.
+
+**결과는 후보별 행으로 남긴다 (ⓒ, 2026-09-10 확정).** 세 안을 비교한 근거는 아래에 남긴다. 판단 기준은 *"첫 요청의 결과를 현재 DB 상태에서 항상 같게 재구성할 수 있는가"* 였다.
+
+| 안 | 저장 | 재요청 응답 |
+| --- | --- | --- |
+| ⓐ 키만 | `idempotency_key` · `request_hash` | 현재 상태에서 재구성 |
+| ⓑ 응답 본문 | ⓐ + `response_body JSONB` | 저장된 본문 그대로 |
+| ⓒ 후보별 결과 | ⓐ + `bulk_confirm_item(후보, 성공·실패, 사유)` | 행에서 조립 |
+
+**ⓐ 는 재구성이 깨진다.** 확인한 반례:
+
+```text
+후보 A  DETECTED  → 이 호출로 CONFIRMED   (성공)
+후보 B  이미 CONFIRMED → 실패 처리          (실패)
+
+지금 둘 다 pattern_status = CONFIRMED 다. 성공과 실패를 구분할 수 없다.
+```
+
+`updated_at` 비교로 우회해도 그 뒤 `REC-02` 가 한 번 오면 어긋난다. Simulation 의 `job_idempotency_key` 가 ⓐ 로 충분했던 것은 되살릴 자원(Job 행)이 있었기 때문이고, `REC-03` 은 즉시 처리라 가리킬 자원이 없다.
+
+**ⓒ 를 고른 이유.** 재구성 문제가 없으면서 응답을 통째로 박제하지 않는다. 표현이 바뀌어도 저장된 사실은 그대로이고, *"이 일괄 확정에서 어느 후보가 왜 실패했는가"* 를 조회할 수 있어 감사에도 쓰인다. ⓑ 는 응답 형식을 바꾸면 옛 요청이 옛 형식을 반환한다.
+
+**트랜잭션 경계.** 후보의 `pattern_status` 변경과 `recurring_bulk_confirm` · `_item` 저장을 **한 트랜잭션**에서 한다. 둘이 갈리면 "확정은 됐는데 재요청이 실패로 답하는" 상태가 생긴다.
+
+**재요청 처리.** 같은 키 · 같은 해시 → 저장된 `_item` 행으로 응답을 조립해 **당시 결과**를 돌려준다. 현재 `pattern_status` 로 다시 판단하지 않는다. 같은 키 · 다른 해시 → `409 IDEMPOTENCY_KEY_REUSED` (`common.md` §8.4 기존 코드). 저장된 결과를 주지 않는다.
+
+### 7. 경로는 `/internal` 이고 범위는 헤더가 정본이다
+
+`rec.md` 의 공개 경로는 **Gateway 가 받는 경로**다. Financial 은 그 아래에 있다.
+
+```text
+공개  GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
+        ↓ Gateway 가 인증·Ownership 판정
+내부  GET /internal/stores/{storeId}/recurring-candidates   + InternalContext 헤더
+```
+
+`businessId` 를 경로에 두지 않는다 — **범위는 헤더가 정본**이다 (`OQ-013`). 경로에 두면 출처가 둘이 되고, 어긋날 때 무엇을 믿을지가 또 하나의 규약이 된다. `DiagnosticsSummaryController` 가 이미 이 형태다.
+
+`storeId` 는 경로에 있으므로 `InternalContext.matchesStore()` 로 헤더와 대조하고, 다르면 `403` 이 아니라 **`404`** 다. 존재 여부를 알려주지 않는다.
+
+## API 영향
+
+### 공개 계약 — `REC-01` 응답 3필드 추가
+
+`REC-02` 는 `category` · `amount` · `label` 을 받는데 **`REC-01` 에는 그 값을 돌려주는 필드가 없었다.** `suggestedCategory` 는 *"시스템 추정 분류"* 이고 `averageAmount` 는 탐지 평균이다. 저장만 하고 재조회에서 예전 값을 보여주면 사용자에게는 수정이 안 된 것처럼 보인다 — 2026-09-10 리뷰 지적.
+
+| 추가 필드 | 타입 | 필수 | 무엇 |
+| --- | --- | --- | --- |
+| `confirmedCategory` | `String(ENUM)` | X | 사용자 확정 분류. 없으면 `null` |
+| `confirmedAmount` | `number` | X | 사용자 확정 금액(원). 없으면 `null` |
+| `label` | `String` | X | 사용자 지정 명칭 |
+
+`suggestedCategory` · `averageAmount` 의 의미는 바꾸지 않는다 — 탐지값 그대로 남아 되돌리기 원본이 된다 (`FR-NORM-010`). `classificationSource = USER_INPUT` 이 확정 여부를 알린다 (`FR-NORM-008`). 셋 다 필수 X 라 기존 소비자를 깨지 않는다.
+
+`rec.md` 는 이 Spec 과 같은 변경에서 고쳤다. `REC-02` · `REC-03` 은 변경 없음.
+
+### 내부 계약 — 3건 추가
+
+`docs/api-spec/internal/financial.md` 는 Gateway·Simulation 이 Financial 을 호출하는 계약의 정본이다. 현재 `FIN-I01`~`FIN-I03` 이 등록돼 있고 `REC` 의 내부 경로는 없다. Gateway 가 라우팅할 대상이므로 **등록하지 않으면 계약이 없는 엔드포인트**가 된다.
+
+| 신규 ID | 공개 계약 | 내부 경로 |
+| --- | --- | --- |
+| `FIN-I04` | `REC-01` | `GET /internal/stores/{storeId}/recurring-candidates` |
+| `FIN-I05` | `REC-02` | `PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}` |
+| `FIN-I06` | `REC-03` | `POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm` |
+
+`FIN-I03` 의 형식을 그대로 따른다 — 항목표 · Request · **공개 계약과의 대응** 표 · Response · 오류 · 검증 항목. ID 번호는 문서 소유자와 겹치지 않게 확인한 뒤 확정한다.
+
+이 문서의 제공자 표기는 Financial Service 이고 `REC` 는 이 작업 범위이므로 추가 자체는 소유 범위 안이지만, **문서 머리말의 담당 표기가 다른 사람**이라 등록 시점에 알린다.
+
+### ErrorCode 2개 추가
+
+계약이 요구하는데 없다.
+
+| 코드 | HTTP | 계약 |
+| --- | --- | --- |
+| `CANDIDATE_NOT_FOUND` | 404 | `REC-02` |
+| `CANDIDATE_ALREADY_PROCESSED` | 409 | `REC-02` |
+
+계약의 `BUSINESS_NOT_FOUND`(`REC-01` 404)는 Financial 에 만들지 않는다. 사업장 판정은 Gateway 가 하고 Financial 에는 이미 판정된 `InternalContext` 만 도착한다. 헤더가 없으면 `401`, 매장이 어긋나면 `RESOURCE_NOT_FOUND` 다 — 기존 `InternalContextResolver` 규약 그대로다.
+
+## DB 영향
+
+**`V3` 마이그레이션이 필요하다. 컬럼 안은 아래이고 스키마 소유 담당 회신 후 작성한다** — `V2` 와 같은 절차다.
+
+### 왜 또 필요한가
+
+`V2` 의 컬럼 안(2026-09-09 확정)은 **분류 관련 필드만** 대조했다. `REC-01` 응답 전체와 `REC-02` 요청 본문을 다시 대조하니 저장할 곳이 없는 필드가 남아 있다. 확정본의 누락이므로 보완이 필요하다.
+
+| 계약 필드 | 계약 위치 | 현재 |
+| --- | --- | --- |
+| `amountVariance` | `REC-01` 응답 | 컬럼 없음 |
+| `expectedNextAt` | `REC-01` 응답 | 파생 입력 없음 |
+| `payeeCount` · `note` | `REC-01` 응답 | 컬럼 없음 |
+| `alternativeCategories` | `REC-01` 응답 (필수) | 컬럼 없음 |
+| `label` | `REC-02` 요청·응답 | 컬럼 없음 |
+| `amount` 보정 | `REC-02` 요청 | 컬럼 없음 |
+| `Idempotency-Key` | `REC-03` 헤더 (필수) | 저장소 없음 |
+
+`label` 과 `amount` 보정이 가장 급하다. **없으면 사용자 수정이 `200` 을 받고 사라진다.**
+
+**`V3` 는 계약이 막는 것이 아니라 우리가 고른 완성도다.** 위 7개 중 `amountVariance` · `expectedNextAt` · `payeeCount` 는 계약상 **필수 X** 이고 `alternativeCategories` 는 필수지만 빈 배열이 허용된다. 즉 optional 필드를 `null` 로, `alternativeCategories` 를 `[]` 로 내리면 **`V3` 없이도 계약을 충족하는 응답을 만들 수 있다.**
+
+그렇게 하지 않는 이유는 `BE-012` 의 범위를 **탐지 결과와 사용자 수정값을 충분히 보존하는 방향**으로 잡았기 때문이다. `label` 과 `confirmed_amount` 는 그 방향에서 선택이 아니지만, 나머지는 선택이다. `V3` 합의가 길어지면 **범위를 줄여 먼저 내보내는 선택지가 남아 있다** — 그 판단은 팀이 한다.
+
+### `financial.recurring_pattern` 추가 컬럼 6개
+
+| 컬럼 | 타입 | NULL | 무엇 |
+| --- | --- | --- | --- |
+| `amount_variance` | `BIGINT` | O | 금액의 표본표준편차. `MIXED_AMOUNTS` 판정의 근거 숫자 |
+| `last_occurred_on` | `DATE` | O | 마지막 관찰일. `WEEKLY` 의 `expectedNextAt` 계산 시작점 |
+| `payee_count` | `INT` | O | 급여성 반복 수취인 수 (`FR-NORM-007`). **직원 수가 아니다** |
+| `alternative_categories` | `VARCHAR(50)[]` | O | 규칙이 걸렸으나 채택하지 않은 분류. §결정 기록 1 |
+| `label` | `VARCHAR(100)` | O | 사용자 지정 명칭 |
+| `confirmed_amount` | `BIGINT` | O | 사용자 확정 금액. `average_amount` 를 덮지 않는다 |
+
+CHECK 3개
+
+```sql
+amount_variance  IS NULL OR amount_variance  >= 0
+payee_count      IS NULL OR payee_count      >= 2   -- PayeeCluster.MINIMUM_PAYEES
+confirmed_amount IS NULL OR confirmed_amount >= 0
+```
+
+**`payee_count` 의 `NULL` 은 "급여가 없다" 가 아니다.** *"여러 수취인 묶음으로 산출되지 않았다"* 다. 수취인이 한 명인 가게의 급여는 `PAYROLL` 로 분류될 수 있지만 `payee_count` 는 `NULL` 이다 — `PayeeCluster.MINIMUM_PAYEES = 2` 라 묶음이 아니기 때문이다. 화면은 `NULL` 을 "수취인 수를 제시하지 않음" 으로만 읽는다. SQL `CHECK` 는 `NULL` 을 통과하므로 *"값이 있으면 2 이상"* 이 그대로 표현된다.
+
+**`median_gap_days` 는 넣지 않는다.** 처음 안에는 있었으나 `expectedNextAt` 규칙을 머지된 코드로 통일하면서 소비자가 없어졌다 — `WEEKLY` 는 7일 고정이다. 아래 §`expectedNextAt`.
+
+**왜 전부 `NULL` 허용인가.** 탐지가 만드는 새 행은 앞 3개를 항상 채우므로 `NOT NULL` 로 두고 싶지만, `V1` 시절 행에는 채울 근거가 없다. `last_occurred_on` 은 근거 거래의 `MAX(occurred_at)` 로 backfill 할 수 있으나 **근거 거래가 0건인 행**이 실제로 있다(`V2` 테스트 픽스처 2번). 없는 날짜를 지어내지 않는다 (`BR-013`). Entity 가 새 행에서 채우는 것을 테스트가 잠근다.
+
+`amount_variance` · `last_occurred_on` 은 이미 `DetectedCandidate` 가 계산해 놓고 **버리고 있는 값**이다. 새 계산이 아니다.
+
+**`first_occurred_on` 은 넣지 않는다.** `REC-01` 응답 필드에 관찰 시작일에 대응하는 것이 없고, `FR-TWIN-008` 의 "3개월" 은 매장 전체 수집 기간으로 확정했다 (§결정 기록 3). `PayeeClusterer` 가 쓰지만 탐지 시점 메모리에서만 쓴다 (`CLAUDE.md` §8).
+
+### `expectedNextAt` — 저장하지 않고, 탐지와 같은 규칙으로 조회 시 계산한다
+
+저장하면 재탐지 전까지 과거 날짜가 그대로 남는다. 조회 시 기준일로부터 계산한다.
+
+**규칙은 머지된 `RecurringDetector.nextExpectedOn` 그대로다.** 처음 안은 `WEEKLY` 를 중앙값 간격으로, `BUSINESS_DAY` 를 `null` 로 하자는 것이었는데 **두 가지 이유로 철회했다.** 첫째, 그 규칙은 `AI-001` 리뷰 3회를 거쳐 머지된 코드·테스트와 충돌한다 — 같은 후보의 다음 발생일이 탐지 시점과 조회 시점에 달라진다. 둘째, `BUSINESS_DAY` 를 `null` 로 내리면 그 날짜를 쓰는 쪽(Twin 투영)이 **해당 지출을 계산에서 누락**할 수 있다. 날짜를 모른다고 지출이 없어지는 것이 아니다.
+
+| 주기 | 규칙 | 코드 |
+| --- | --- | --- |
+| `MONTHLY` | 기준일 이후 처음 오는 `expected_day`. 그 달에 없는 날짜(31일 → 2월)면 말일 | `nextMonthlyOn` |
+| `WEEKLY` | `last_occurred_on + 7 × k`, 기준일을 넘는 가장 작은 `k ≥ 1` | `nextByStep(…, 7)` |
+| `BUSINESS_DAY` | 기준일 다음 평일. **주말만 건너뛴다** — 공휴일·휴업일은 모른다는 사실을 값의 의미로 남긴다 | `nextBusinessDay` |
+
+**추가 규칙 두 개** — 조회 시점에만 생기는 조건이다.
+
+- `ends_at` 이 있고 계산된 날짜가 그 뒤면 **`null`**. 종료된 반복의 다음 발생일을 만들지 않는다
+- `WEEKLY` 인데 `last_occurred_on` 이 `NULL`(`V1` 시절 행)이면 **`null`**. 시작점이 없다. `MONTHLY` · `BUSINESS_DAY` 는 `last_occurred_on` 없이 계산된다
+
+**같은 함수를 쓴다.** `RecurringDetector` 의 세 private 메서드를 `pattern.domain` 의 순수 타입(예: `NextOccurrence`)으로 추출하고, 탐지(`DetectedCandidate.nextExpectedOn`)와 조회(`REC-01` 응답)가 둘 다 그것을 호출한다. **규칙은 바꾸지 않으므로 `RecurringDetectorTest` 의 기존 단언은 그대로 통과해야 한다.** 그것이 추출이 순수 리팩터링이라는 증거다.
+
+기준일은 `Clock` 빈에서 받는다. **도메인이 아니라 application 계층에서 읽는다** (`FR-NORM-004`). 같은 기준일이면 탐지 시점 값과 조회 시점 값이 같다 — 테스트가 그것을 잠근다.
+
+### `note` 도 파생한다
+
+`REC-01` 의 `note`(사용자 확인 요청 문구)는 `payee_count` 와 `review_reason` 이 있으면 만들 수 있다. 문구를 저장하면 표현을 고칠 때 기존 행이 옛 문구를 유지한다.
+
+### `reflectedTwinVersionNo` 도 파생한다
+
+`financial_twin_pattern.source_recurring_pattern_id` → `financial_twin_version.version_no` 조인이다. 컬럼을 더하지 않는다.
+
+### 멱등성 저장소
+
+공통 부분은 확정이다. Redis 에 두지 않는다 — `BR-022` 는 Redis 소실이 영속 업무 데이터 소실로 이어지면 안 된다고 정하고, 키가 사라지면 같은 일괄 확정이 두 번 적용된다.
+
+```sql
+CREATE TABLE financial.recurring_bulk_confirm (
+  recurring_bulk_confirm_id BIGINT       GENERATED BY DEFAULT AS IDENTITY,
+  business_id               BIGINT       NOT NULL,
+  store_id                  BIGINT       NOT NULL,
+  idempotency_key           VARCHAR(255) NOT NULL,
+  request_hash              VARCHAR(64)  NOT NULL,
+  created_at                TIMESTAMPTZ  NOT NULL,
+  CONSTRAINT recurring_bulk_confirm_pk PRIMARY KEY (recurring_bulk_confirm_id),
+  CONSTRAINT recurring_bulk_confirm_uq UNIQUE (business_id, store_id, idempotency_key)
+);
+```
+
+**결과는 후보별 행으로 남긴다** (ⓒ — §핵심 설계 6 · §결정 기록 2). 후보 상태 변경과 같은 트랜잭션에서 쓴다.
+
+```sql
+CREATE TABLE financial.recurring_bulk_confirm_item (
+  recurring_bulk_confirm_item_id BIGINT      GENERATED BY DEFAULT AS IDENTITY,
+  recurring_bulk_confirm_id      BIGINT      NOT NULL,
+  recurring_pattern_id           BIGINT      NOT NULL,
+  succeeded                      BOOLEAN     NOT NULL,
+  failure_reason                 VARCHAR(200) NULL,
+  CONSTRAINT recurring_bulk_confirm_item_pk PRIMARY KEY (recurring_bulk_confirm_item_id),
+  CONSTRAINT recurring_bulk_confirm_item_uq
+    UNIQUE (recurring_bulk_confirm_id, recurring_pattern_id),
+  CONSTRAINT recurring_bulk_confirm_item_pair_ck
+    CHECK (succeeded = (failure_reason IS NULL))
+);
+```
+
+`succeeded` 와 `failure_reason` 의 짝 규칙은 `needs_review` / `review_reason` 과 같은 이유다 — 한쪽만 있는 행을 DB 가 막는다.
+
+### 손대지 않는 것
+
+- `financial.classification_rule` — `TX-02~04` 는 제외 범위이고 현재 컬럼으로 충분하다는 것이 이전 Spec 에서 확인됐다
+- `financial.recurring_pattern_event` — 변경 없음
+- **`docs/ERD.sql` 과 요구사항 9장 621행** — `financial` 스키마·요구사항 정본 소유 범위다. `V2` 의 10개 컬럼도 아직 반영되지 않았고 `V3` 의 7개가 더해진다. **반영 주체를 정해야 한다**
+
+## 결정 기록
+
+2026-09-10 리뷰로 확정했다. 근거를 남겨 나중에 "왜 이렇게 했나" 를 이 문서에서 답할 수 있게 한다.
+
+### 1. `alternative_categories` — `VARCHAR(50)[]`
+
+계약 예시가 `["RENT","UTILITY"]` 이고 `CategoryJudgement.alternatives` 가 `List<RecurringCategory>` 라 저장할 것이 enum 이름뿐이다. `FE-006`(확인 화면) 은 점수를 표시하지 않는다 — 화면 담당이 이 Spec 담당과 같아 여기서 정한다.
+
+`{category, confidence}` 까지 저장할 요구가 생기면 그때 `JSONB` 로 바꾼다. `JSONB` 선례(`classification_evidence` · `event_metadata`)는 구조가 가변이라 그런 것이고 여기는 아니다. 배열 매핑 방식은 구현 시점에 확인한다.
+
+### 2. `REC-03` 결과 저장 — ⓒ 후보별 결과 행
+
+§핵심 설계 6. ⓐ(키만)는 현재 상태에서 성공·실패를 복원할 수 없다는 반례가 있고, ⓑ(응답 박제)는 응답 형식 변경에 취약하다. 후보 상태 변경과 결과 저장은 같은 트랜잭션, 재요청은 저장된 결과로 답한다.
+
+### 3. `FR-TWIN-008` 의 "데이터 3개월" — 매장 전체 수집 기간
+
+`REC-01` 구현 규칙의 *"데이터 3개월 미만이면 확정 표현을 쓰지 않는다"* 는 **해당 매장의 전체 수집 기간** 기준이다. `financial_twin_version.data_coverage_days` 가 그 값이므로 컬럼을 더하지 않는다. `first_occurred_on` 은 이 해석에서 필요 없다.
+
+**전체 데이터가 충분해도 관측 횟수가 적은 개별 후보는 별도로 불확실하다.** 그것은 이미 `detectionConfidence` 가 표현한다 — `RecurringDetector.confidence(consistency, occurrences)` 가 발생 횟수를 입력으로 받아 3회 관측과 8회 관측을 다른 값으로 낸다. 화면은 `detectionConfidence` 로 개별 후보의 불확실성을, `data_coverage_days` 로 전체 기간의 불확실성을 각각 보인다. 새 필드는 없다.
+
+`FR-TWIN-008` 의 소유 담당(`BE-018/019/020`)에게 이 해석을 알린다.
+
+### 4. 변경 묶음 원칙
+
+- **적용된 `V1` · `V2` 는 수정하지 않는다.** 정정은 `V3` 부터 쌓는다 (Flyway checksum)
+- **`V3` · `docs/ERD.sql` · `rec.md` · 요구사항 9장 621행은 같은 변경에서 맞춘다.** 이번 누락은 `REC-02` 의 수정 기능이 계약에 먼저 들어가고 저장 구조가 따라가지 못한 것이다 — 한 곳만 고치면 같은 일이 반복된다. ERD · 요구사항 9장은 소유 범위가 달라 반영 주체를 정한 뒤 함께 낸다
+
+## Event 영향
+
+**없음.**
+
+후보 확정은 Twin 을 낡게 만들지만 이 Spec 은 이벤트를 발행하지 않는다. `FINANCIAL_TWIN_UPDATED` 는 **Twin 이 실제로 갱신됐을 때** Financial 이 발행하는 것이고, 후보 확정은 Twin 갱신이 아니라 그 입력의 변경이다. `TWIN-01` 이 재생성할 때 발행한다.
+
+계약도 같은 전제다 — `twinRebuildRequired` 는 *"현재 Twin 이 낡았다는 상태 표시이지 즉시 재생성 지시가 아니다"* 라고 못박고, `REC-02`·`REC-03` 의 관련 이벤트는 `없음` 이다.
+
+## 예외 상황
+
+| 상황 | 처리 | 근거 |
+| --- | --- | --- |
+| `MODIFIED` 인데 `category` 누락 | `400 VALIDATION_ERROR` | `REC-02` 계약 |
+| `EXCLUDED` 인데 `category` 누락 | **허용한다.** 응답의 `category` 는 `COALESCE(confirmed_category, suggested_category)` 로 채운다 | 아래 |
+| 이미 처리한 후보에 다시 `PATCH` | `409 CANDIDATE_ALREADY_PROCESSED` | `REC-02` 계약 |
+| `candidateIds` 빈 배열 | `400 VALIDATION_ERROR` | `REC-03` 계약 |
+| 같은 `Idempotency-Key` 재요청 | 저장된 응답을 그대로 반환 | `BR-022` |
+| 같은 키에 다른 본문 | `409`. 저장된 응답을 주지 않는다 | §핵심 설계 6 |
+| 일부 후보만 실패 | `200` + `failures`. 전체를 롤백하지 않는다 | `REC-03` 계약 |
+| 경로 `storeId` ≠ 헤더 `storeId` | `404` (`403` 아님) | 공통규약 §7 |
+| `category_reason` 500자 초과 | 앱에서 자르고 `…` 를 붙인다 | `V2` 컬럼 주석 · 구현 완료 |
+| `BUSINESS_DAY` 후보의 `expectedNextAt` | 기준일 다음 평일. 주말만 건너뛰고 공휴일은 모른다 — 머지된 규칙 그대로 | §DB 영향 |
+| `ends_at` 이 지난 후보의 `expectedNextAt` | `null`. 종료된 반복의 다음 날짜를 만들지 않는다 | `BR-013` |
+| `V1` 시절 `WEEKLY` 행(`last_occurred_on` `NULL`)의 `expectedNextAt` | `null`. 시작점이 없다. `MONTHLY` · `BUSINESS_DAY` 는 계산된다 | `BR-013` |
+| `payee_count` 가 `NULL` 인 `PAYROLL` 후보 | 정상. "묶음으로 산출되지 않음" 이며 급여가 없다는 뜻이 아니다 | §DB 영향 |
+| `REC-02` 의 `frequency` 보정 | **이번에 받지 않는다.** 저장할 곳이 없어 조용히 버려진다 | 아래 |
+
+**`EXCLUDED` 의 `category`.** 계약은 `REC-02` 응답의 `category` 를 필수(O)로 두는데, 제외한 후보에 사용자가 분류를 고를 이유가 없다. 요청에서는 선택으로 받고 응답에서는 추정값으로 채운다 — *"임대료로 추정했지만 사용자가 제외했다"* 가 남는다. 계약 문구를 바꾸지 않고 해석으로 처리하며, 팀이 다르게 읽으면 그때 계약을 고친다.
+
+**`frequency` 보정.** 계약상 선택 입력이고 응답에도 없다. 저장 컬럼을 만들지 않기로 했으므로 **요청에 오면 무시하지 않고 명시적으로 거절**한다 — 받아놓고 버리면 사용자는 반영된 줄 안다. 필요해지면 `confirmed_frequency` · `confirmed_expected_day` 를 더한다.
+
+## 테스트 기준
+
+### 정상 흐름
+
+- `REC-01` — 후보 목록과 근거 거래가 계약 필드대로 내려온다
+- `REC-01` — `needsReview: true` 후보가 **첫 페이지**에 온다 (전체 정렬 후 분할)
+- `REC-01` — 같은 요청 두 번이 같은 순서를 낸다 (`public_id` 동점 처리)
+- `REC-01` — `status` 필터가 동작한다
+- `REC-02` — `CONFIRMED` / `MODIFIED` / `EXCLUDED` 각각 상태가 바뀐다
+- `REC-02` — `MODIFIED` 가 `confirmed_category` · `confirmed_amount` · `label` 을 쓰고 **추정값을 남긴다**
+- `REC-02` — 확정 후 `classificationSource` 가 `USER_INPUT` 으로 파생된다
+- `REC-03` — 여러 후보가 한 번에 확정된다
+
+### 실패 흐름
+
+- `REC-02` — `MODIFIED` 인데 `category` 없음 → `400`
+- `REC-02` — 없는 `candidateId` → `404 CANDIDATE_NOT_FOUND`
+- `REC-02` — 이미 처리한 후보 → `409 CANDIDATE_ALREADY_PROCESSED`
+- `REC-03` — 빈 `candidateIds` → `400`
+- `REC-03` — 일부 실패 시 `200` 이면서 `failures` 에 사유가 있다
+- 전 API — 경로와 헤더의 `storeId` 불일치 → `404`
+- 전 API — `InternalContext` 헤더 누락 → `401`
+
+### Edge Case
+
+- 정렬 — `category_confidence` 가 `NULL` 인 후보가 가장 앞
+- 정렬 — `confidence` 가 `NULL` 인 후보가 뒤 (`NULLS LAST`)
+- 정렬 — `suggested_category` 가 `NULL` 인 `V1` 시절 행이 미분류로 취급된다
+- `expectedNextAt` — `MONTHLY` 는 기준일 이후 첫 `expected_day`
+- `expectedNextAt` — `MONTHLY` 31일 패턴이 2월이면 28일, 윤년이면 29일
+- `expectedNextAt` — `MONTHLY` 12월 기준일이면 다음 해 1월로 넘어간다 (기존 테스트 유지)
+- `expectedNextAt` — `WEEKLY` 는 `last_occurred_on + 7k`. 기준일이 6주 뒤여도 한 번에 넘는다
+- `expectedNextAt` — `BUSINESS_DAY` 금요일 기준일 → 다음 월요일
+- `expectedNextAt` — `ends_at` 이 지났으면 `null`
+- `expectedNextAt` — `V1` 행(`last_occurred_on` `NULL`): `WEEKLY` 는 `null`, `MONTHLY` 는 계산됨
+- `expectedNextAt` — 기준일이 아무리 지나도 과거 날짜를 내지 않는다
+- `expectedNextAt` — **탐지 시점 `DetectedCandidate.nextExpectedOn` 과 조회 시점 계산이 같은 기준일에서 일치한다** (같은 함수의 증거)
+- `expectedNextAt` — 같은 기준일이면 몇 번 호출해도 같다 (`Clock` 주입, `FR-NORM-004`)
+- `RecurringDetectorTest` 의 기존 `nextExpectedOn` 단언 3건이 추출 후에도 그대로 통과한다
+- 멱등성 — 같은 키 재요청이 **당시 결과**를 준다 (`confirmedCount` 가 0 으로 바뀌지 않는다). 그 사이 `REC-02` 가 상태를 바꿨어도 같다
+- 멱등성 — 같은 키·다른 본문 → `409 IDEMPOTENCY_KEY_REUSED`
+- 멱등성 — 후보 상태 변경과 `_item` 저장이 한 트랜잭션이다. `_item` 저장이 실패하면 상태 변경도 롤백된다
+- 재조회 — `REC-02` `MODIFIED` 뒤 `REC-01` 에 `confirmedCategory` · `confirmedAmount` · `label` 이 보이고 `suggestedCategory` · `averageAmount` 는 탐지값 그대로다
+- `payee_count` — 2 미만이면 CHECK 가 거절한다
+- `V3` 재실행 안전성 · `V1`·`V2` checksum 불변
+
+### 실행 명령
+
+```bash
+./gradlew :financial-service:test --tests '*RecurringPattern*' --tests '*Rec0*'
+./gradlew test --continue
+```
+
+## 구현 검증 기록
+
+### 1. `V2` 마이그레이션 (2026-09-10, 커밋 `999d5c7`)
+
+분류 컬럼 10개 · CHECK 5개 · `COMMENT` 9개. `RecurringPatternStorageMigrationTest` 27건이 빈 DB 생성 · `V1`→`V2` 승급 · `V1` checksum 불변 · 재실행 안전성 · 행별 backfill 비대칭 · CHECK 위반(`23514`) · 501자 `category_reason`(`22001`)을 확인한다.
+
+### 2. 저장 계층 (2026-09-10)
+
+`CandidateReview` · `PatternStatus` · `RecurringPatternEntity` · `RecurringPatternEventEntity` · Repository 2개.
+
+- `CandidateReviewTest` 16건 — 우선순위표가 `ReviewReason` 전체를 덮는지, 사유가 겹칠 때 하나만 나오는지, 인자 순서에 결과가 달라지지 않는지
+- `RecurringPatternStorageTest` 14건 — `ddl-auto: validate` 통과, 전 컬럼 왕복, `store_id` `NULL` 과 특정 매장이 다른 키인지, 500자 절단, 근거 거래 짝
+- `ArchitectureRulesTest` — `pattern.domain` 에 JPA 금지 규칙 추가
+
+전체 회귀 824건 통과 (실패 0 · 오류 0 · 건너뜀 0).
+
+### 3. 이전 Spec 에서 이관된 항목
+
+| 이관 항목 | 결과 |
+| --- | --- |
+| `amountsLookMixed()` 를 최종 `needsReview` 로 합성 | 완료 — `CandidateReview.of()` |
+| 단일 `reviewReason` 선택 규칙 정의 | 완료 — §핵심 설계 2 |
+| 사용자 확정 해제 · 재동기화 정책 | `REC-02` 구현에서 정한다 |
