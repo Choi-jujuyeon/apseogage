@@ -14,17 +14,19 @@ const ids = new Set(CARD_PRESETS.map((p) => p.presetId))
 const all = { category: null, industry: null } as const
 const INDUSTRIES = ['CAFE', 'RESTAURANT', 'BAKERY', 'BAR', 'OTHER'] as const
 
-describe('CARD_PRESETS — 프로토타입 26장 + 카페·요식업 24장', () => {
-  it('공통 26장은 프로토타입 분포(5·5·5·4·3·4)를 유지하고, 업종 카드는 카테고리당 4장이다', () => {
+describe('CARD_PRESETS — 프로토타입 26장 + 카페·요식업 20장', () => {
+  it('공통 26장은 프로토타입 분포(5·5·5·4·3·4)를 유지하고, 업종 카드는 외부 변화를 뺀 카테고리당 4장이다', () => {
     const common = CARD_PRESETS.filter((p) => p.industries === 'ALL')
     expect(common).toHaveLength(26)
     expect(CARD_CATEGORIES.map((c) => common.filter((p) => p.category === c.code).length)).toEqual([
       5, 5, 5, 4, 3, 4,
     ])
     const scoped = CARD_PRESETS.filter((p) => p.industries !== 'ALL')
-    expect(scoped).toHaveLength(24)
+    expect(scoped).toHaveLength(20)
     for (const c of CARD_CATEGORIES) {
-      expect(scoped.filter((p) => p.category === c.code)).toHaveLength(4)
+      expect(scoped.filter((p) => p.category === c.code)).toHaveLength(
+        c.code === 'EXTERNAL' ? 0 : 4,
+      )
     }
   })
 

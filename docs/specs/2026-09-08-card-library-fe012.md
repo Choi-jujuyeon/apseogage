@@ -73,7 +73,7 @@ Sprint 3(2026-09-08~15) 의 `FE-012` 를 진행한다. **2026-09-09 에 전제�
 | --- | --- | --- |
 | 일회성 카드는 기간 단계에서 달 대신 **일시불/할부** 를 고른다 | [효과 공통 계약](../api-spec/card-effect.md) `effectType` `ONE_TIME_*` · `paymentTerms{mode, installmentMonths, upfrontRate}`. 분할은 일회 금액 유출만 | `directInputSchema.effectType` 이 분기 축. `allowsInstallment()` 는 `ONE_TIME_EXPENSE`+`KRW` 만 true. **개월 수만 받고 `upfrontRate=0` 고정.** 실행 월은 `SimPlace` 배치가 정하므로 `SimWhen` 은 달을 묻지 않는다. `SimWhen` 분기 자체는 `FE-013`(306) 범위 |
 | 사용자 정의 카드는 **LLM 이 카테고리·일회/반복을 판단하고 나비효과를 만든다** | [CARD-10](../api-spec/endpoints/card.md) 이 `customTitle` 로 정성 제안을 돌려준다. 숫자는 만들지 않는다 (FR-SCN-014). 늦은 응답 폐기를 §4 가 요구 | 카테고리·일회/반복 판단은 어느 계약에도 없어 **`CARD-10` 응답에 `classification{suggestedCategory, suggestedEffectType}` 를 비구속 제안으로 추가** 한다(미승인). 실패 시 지금의 `GUESS` 규칙으로 초안 + 직접 선택 (FR-AI-013). 상태 기계 `IDLE → CLASSIFYING → SUGGESTED \| UNAVAILABLE`, 입력 변경 시 `STALE`. "자연어 카드 생성 구현 안 함"(정의서 §909) 과의 경계: LLM 은 분류·제안만, 값은 사용자 |
-| 더미 카드를 늘리되 **카페·요식업 한정** | `CARD-01` 에 업종 파라미터 없음. 업종 Enum 은 [biz.md](../api-spec/endpoints/biz.md) `CAFE\|RESTAURANT\|BAKERY\|BAR\|OTHER` | 프리셋에 `industries` 를 두고 매장 업종으로 거른다. 없거나 `OTHER` 면 공통 26장만 (FR-SCN-025). `CARD-01` 에 `industry` 쿼리 제안(미승인). 카테고리당 4장, 24장 초안을 작성해 검토받는다. 새 카드는 손으로 쓴 `RIPPLE` 이 필요 없다 — `CARD-10` 이 `presetId` 로도 제안한다 |
+| 더미 카드를 늘리되 **카페·요식업 한정** | `CARD-01` 에 업종 파라미터 없음. 업종 Enum 은 [biz.md](../api-spec/endpoints/biz.md) `CAFE\|RESTAURANT\|BAKERY\|BAR\|OTHER` | 프리셋에 `industries` 를 두고 매장 업종으로 거른다. 없거나 `OTHER` 면 공통 26장만 (FR-SCN-025). `CARD-01` 에 `industry` 쿼리 제안(미승인). 외부 변화를 뺀 5개 카테고리에 4장씩, 20장 초안을 작성해 검토받는다. **외부 충격·가정 카드는 새로 만들지 않는다**(2026-09-10 결정) — 외부 변화는 프로토타입 공통 4장만 둔다. 새 카드는 손으로 쓴 `RIPPLE` 이 필요 없다 — `CARD-10` 이 `presetId` 로도 제안한다 |
 
 **어휘를 계약 것으로 바꿨다.** ① 의 첫 구현이 쓰던 `MONTHLY / ONE_TIME / TIMES_PER_YEAR / AS_NEEDED` 는 계약에 없는 말이었다. `effectType`(`ONE_TIME_EXPENSE`·`RECURRING_EXPENSE`·`ONE_TIME_INCOME`·…) + `recurrence` + `valueUnit`(`KRW`·`DAY`) 으로 같은 것을 표현한다. `TIMES_PER_YEAR`(돌발 지출)·`AS_NEEDED`(외주 활용)는 계약상 **`ONE_TIME_EXPENSE` + 비연속 시작 월 여러 개** 이고 `SimWhen` 이 이미 `starts[]` 로 지원한다. `정산 지연` 은 금액이 아니라 일수(`valueUnit: DAY`)다. 카테고리 코드도 `CARD-01` Query 의 `STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL` 을 쓴다 — 어제 "Enum 대응 미확정" 이라 적었으나 Query 에 문서화돼 있었다.
 
@@ -104,7 +104,7 @@ interface CardDraft {
 
 **① 카드 프리셋 데이터 (`entities`)**
 
-- 프로토타입 `PICK_CATS` 6분류 26장을 `CARD-01` 응답 형태의 데이터로 정의한다. **여기에 카페·요식업 24장(카테고리당 4장) 초안을 더한다.**
+- 프로토타입 `PICK_CATS` 6분류 26장을 `CARD-01` 응답 형태의 데이터로 정의한다. **여기에 카페·요식업 20장(외부 변화를 뺀 카테고리당 4장) 초안을 더한다.**
 - `presetId` · `title` · `icon` · `category` · `kind` · `industries` · `directInputSchema{effectType, valueUnit, …}` · `effectSchemas[]` · `scheduleSchema` · `relatedPresetIds` · `conflictPresetIds`. 어휘는 계약 것이다 (§2026-09-10 설계 개정 ②).
 - `rules.ts` 에 계약 해석 순수 함수를 둔다 — `isOneTime` · `allowsInstallment` · `installmentTerms` · `unitLabelOf`. `SimWhen`(`FE-013`) 이 같은 함수로 분기한다.
 - `CARD-01` 검증 항목대로 **모든 프리셋에 `directInputSchema`·`scheduleSchema` 와 1개 이상의 `effectSchema`** 를 둔다.

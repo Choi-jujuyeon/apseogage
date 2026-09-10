@@ -1,5 +1,5 @@
 /**
- * 카드 프리셋 데이터 — 프로토타입 26장 + 카페·요식업 24장(2026-09-10 초안).
+ * 카드 프리셋 데이터 — 프로토타입 26장 + 카페·요식업 20장(2026-09-10 초안).
  *
  * 프로토타입 26장의 원본은 frontend/src/pages/ui/simulation.tsx 의 `PICK_CATS` 와 `RIPPLE` 이다.
  * 제목·아이콘·효과 문구는 원본 그대로다. 금액은 부호를 떼어 정수 원 절댓값으로 두고 방향은
@@ -8,7 +8,8 @@
  * `ONE_TIME_*` 로 두었다. 같은 폴더의 v7 호환 목 `prototype-data.ts` 의 `LF_DATA.cardLibrary`
  * (이전 세대 16장)도 `월` 접두어 없는 금액을 일시금으로 쓴다. 어긋난 카드에는 `contractNote` 를 남겼다.
  *
- * 카페·요식업 24장은 검토용 초안이다. 절감은 `RECURRING_INCOME` 으로 둔다 — 숫자는 양수,
+ * 카페·요식업 20장은 검토용 초안이다. 외부 충격·가정 카드는 두지 않는다 (2026-09-10 결정 —
+ * 외부 변화는 프로토타입 공통 4장만). 절감은 `RECURRING_INCOME` 으로 둔다 — 숫자는 양수,
  * 방향은 `effectType` 이 정한다는 계약 규칙과 같다.
  */
 import type {
@@ -417,7 +418,7 @@ const PROTOTYPE: readonly CardPreset[] = [
 
 const FOOD: readonly Industry[] = ['CAFE', 'RESTAURANT', 'BAKERY', 'BAR']
 
-/** 카페·요식업 초안 24장 (카테고리당 4장). 검토 후 조정한다. */
+/** 카페·요식업 초안 20장 (외부 변화를 뺀 5개 카테고리에 4장씩). 검토 후 조정한다. */
 const CAFE_FOOD: readonly CardPreset[] = [
   /* ── 인력 ─────────────────────────────────────────────── */
   preset({
@@ -646,51 +647,6 @@ const CAFE_FOOD: readonly CardPreset[] = [
     effect: '폐기 -25%',
     industries: ['BAKERY', 'CAFE'],
     related: ['improve-inventory'],
-  }),
-
-  /* ── 외부 변화 ─────────────────────────────────────────── */
-  preset({
-    id: 'minimum-wage-rise',
-    title: '최저임금 인상',
-    icon: 'bolt',
-    category: 'EXTERNAL',
-    effectType: 'RECURRING_EXPENSE',
-    example: 350_000,
-    effect: '통제 불가',
-    industries: FOOD,
-  }),
-  preset({
-    id: 'delivery-fee-rise',
-    title: '배달 수수료 인상',
-    icon: 'bolt',
-    category: 'EXTERNAL',
-    effectType: 'RECURRING_EXPENSE',
-    example: 200_000,
-    effect: '통제 불가',
-    industries: ['RESTAURANT', 'CAFE'],
-    related: ['join-delivery-app'],
-  }),
-  preset({
-    id: 'new-competitor',
-    title: '인근 경쟁 매장 개업',
-    icon: 'bolt',
-    category: 'EXTERNAL',
-    effectType: 'RECURRING_EXPENSE',
-    example: 900_000,
-    effect: '매출 -8% 예상',
-    industries: FOOD,
-    related: ['run-ads', 'membership-coupon'],
-  }),
-  preset({
-    id: 'equipment-breakdown',
-    title: '장비 고장',
-    icon: 'bolt',
-    category: 'EXTERNAL',
-    effectType: 'ONE_TIME_EXPENSE',
-    example: 1_500_000,
-    effect: '수리 · 영업 중단',
-    industries: FOOD,
-    related: ['maintenance', 'rent-equipment'],
   }),
 ]
 
