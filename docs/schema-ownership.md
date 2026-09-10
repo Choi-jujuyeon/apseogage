@@ -28,6 +28,9 @@
 > - 2026-09-09 S15P21A308-413에서 4개 서비스 V1을 ERD 기준으로 재생성했다.
 >   Auth V1에는 위 표의 10개 테이블이 모두 포함된다. 이는 Git Migration 파일 기준이며 공용/운영 DB 적용 여부는 별도 확인한다.
 > - S15P21A308-224의 Simulation V2는 컬럼 3개·제약·주석만 추가한다. 테이블 수와 스키마 소유자는 바뀌지 않는다. [저장 매핑](api-spec/prototype-v6.md#8-물리-저장-매핑--2026-09-09-합의)을 따른다.
+> - 2026-09-10 S15P21A308-276 / BE-028의 V7 리뷰안은 `scenario_card_effect`에 메타데이터 컬럼 9개를 추가하고
+>   시작 offset을 nullable·기본값 없음으로 보완한다. 기존 행 backfill·새 테이블·스키마 소유권 변경은 없다.
+>   [276 Spec](specs/2026-09-10-card-effect-storage-be028.md)에 따른 로컬 구현 상태이며 공유 DB 적용은 미확인이다.
 
 서비스는 자신의 스키마만 조회·변경한다. 같은 스키마의 FK만 선언하고 다른 서비스 ID는 논리 참조로 유지한다. 다른 서비스의 사용자·사업장·Twin 값은 권한 확인한 Internal REST/Event/Snapshot으로 검증한다. 생성 DDL의 BIGINT identity는 내부 PK이며 Public API는 public_id를 노출한다. 기존 UUID 기반 Job ID 이전은 운영 Migration 설계에서 검토한다.
 
@@ -87,7 +90,7 @@
 | --- | --- |
 | `simulation.ai_cfo_run` | 17 |
 | `simulation.simulation_suggestion` | 16 |
-| `simulation.scenario_card_effect` | 22 |
+| `simulation.scenario_card_effect` | 31 |
 | `simulation.optimization_candidate` | 14 |
 | `simulation.optimization_run` | 14 |
 | `simulation.search_policy` | 13 |
