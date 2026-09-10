@@ -1,0 +1,416 @@
+"""`AI-I01`~`AI-I03` 계약 검증.
+
+**실제 LLM 을 부르지 않는다.** `StructuredLlm` 을 의존성 오버라이드로 바꿔
+성공·장애·제한·스키마 오류·빈 응답을 주입한다 — 실제 호출보다 재현성 있고
+크레딧을 쓰지 않는다.
+
+GMS 실제 호출은 별도로 수동 확인한다 (Spec 참고).
+"""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.routes import llm
+from app.config import Settings
+from app.llm.client import (
+    LlmRateLimited,
+    LlmSchemaError,
+    LlmUnavailable,
+    StructuredLlm,
+)
+from app.main import app
+
+client = TestClient(app)
+
+
+class FakeLlm:
+    """정해진 결과나 예외를 돌려준다."""
+
+    def __init__(self, result=None, error: Exception | None = None):
+        self._result = result
+        self._error = error
+        self.last_user: str | None = None
+        self.last_system: str | None = None
+
+    async def complete(self, *, system, user, schema_name, schema):
+        self.last_system = system
+        self.last_user = user
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+def use(fake: FakeLlm):
+    app.dependency_overrides[llm] = lambda: fake
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def _clear_overrides():
+    yield
+    app.dependency_overrides.clear()
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I02 문장 생성
+# ─────────────────────────────────────────────────────────────
+
+NARRATIVE_REQUEST = {
+    "purpose": "DIAGNOSTICS_SUMMARY",
+    "metrics": [
+        {
+            "code": "NET_CASH_FLOW",
+            "label": "순현금흐름",
+            "value": 1240000,
+            "unit": "KRW",
+            "period": {"from": "2026-08-01", "to": "2026-08-31"},
+        },
+        {
+            "code": "MATERIAL_COST_RATIO",
+            "label": "재료비 비중",
+            "value": 25.5,
+            "unit": "PERCENT",
+        },
+    ],
+    "coverage": {"unclassifiedTransactionCount": 3, "unmatchedSettlementCount": 0},
+}
+
+NARRATIVE_OK = {
+    "headline": "8월은 순현금흐름이 1,240,000원 늘었습니다.",
+    "body": ["재료비 비중은 25.5%입니다."],
+    "limitations": ["미분류 거래 3건은 반영되지 않았습니다."],
+    "followUpQuestions": [],
+}
+
+
+class TestNarratives:
+    def test_returns_sentences(self):
+        use(FakeLlm(NARRATIVE_OK))
+        res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert res.status_code == 200
+        body = res.json()
+        assert "1,240,000원" in body["headline"]
+        assert body["limitations"]
+
+    def test_prompt_lists_metrics_verbatim(self):
+        """프롬프트에 문장에 쓸 표기를 그대로 넣는다.
+
+        JSON 을 그대로 던지면 모델이 값을 재구성하다 자릿수를 틀리고,
+        그러면 소비자의 교차검증에서 버려진다.
+        """
+        fake = use(FakeLlm(NARRATIVE_OK))
+        client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert "1,240,000원" in fake.last_user
+        assert "25.5%" in fake.last_user
+        # 다루지 못한 범위를 반드시 알려준다.
+        assert "미분류 거래 3건" in fake.last_user
+
+    def test_prompt_forbids_rounding(self):
+        """어림 금지 지시가 들어간다 — 오탐의 주된 원인이다."""
+        fake = use(FakeLlm(NARRATIVE_OK))
+        client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert "반올림" in fake.last_system
+        assert "예측" in fake.last_system
+
+    def test_metrics_required(self):
+        """인용할 수치가 없으면 만들 문장이 없다."""
+        use(FakeLlm(NARRATIVE_OK))
+        res = client.post(
+            "/internal/ai/narratives",
+            json={"purpose": "CHAT_ANSWER", "metrics": []},
+        )
+        assert res.status_code == 422
+
+    def test_rejects_unknown_field(self):
+        """규약 밖의 값을 조용히 무시하지 않는다 — 원문 거래 유입을 막는다."""
+        use(FakeLlm(NARRATIVE_OK))
+        payload = dict(NARRATIVE_REQUEST, rawTransactions=[{"account": "110-123"}])
+        res = client.post("/internal/ai/narratives", json=payload)
+        assert res.status_code == 422
+
+    @pytest.mark.parametrize(
+        "error,status,code",
+        [
+            (LlmUnavailable("x"), 503, "AI_UNAVAILABLE"),
+            (LlmRateLimited("x"), 429, "AI_RATE_LIMITED"),
+            (LlmSchemaError("x"), 422, "AI_SCHEMA_ERROR"),
+        ],
+    )
+    def test_failure_mapping(self, error, status, code):
+        use(FakeLlm(error=error))
+        res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert res.status_code == status
+        assert res.json()["code"] == code
+
+    def test_blank_sentences_are_not_200(self):
+        """스키마는 지켰지만 내용이 없는 경우.
+
+        통과시키면 빈 요약이 정상으로 나간다.
+        """
+        use(FakeLlm({"headline": "  ", "body": ["", " "], "limitations": [],
+                     "followUpQuestions": []}))
+        res = client.post("/internal/ai/narratives", json=NARRATIVE_REQUEST)
+
+        assert res.status_code == 503
+        assert res.json()["code"] == "AI_UNAVAILABLE"
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I01 Tool 선택 제안
+# ─────────────────────────────────────────────────────────────
+
+TOOL_PLAN_REQUEST = {
+    "question": "8월 재료비가 왜 올랐어?",
+    # 모델은 오늘이 언제인지 모른다. 이 값이 없으면 학습 시점의 연도를 찍는다.
+    "asOf": "2026-09-09",
+    "availableTools": [
+        {
+            "code": "STORE_FINANCIAL_READ",
+            "description": "내 가게 금융 실적 조회",
+            "parameters": [
+                {"name": "from", "type": "date", "required": True},
+                {"name": "to", "type": "date", "required": True},
+            ],
+        }
+    ],
+}
+
+
+class TestToolPlans:
+    def test_returns_suggestions(self):
+        use(FakeLlm({
+            "toolCalls": [{
+                "code": "STORE_FINANCIAL_READ",
+                "parameters": [{"name": "from", "value": "2026-08-01"}],
+                "reason": "8월 재료비 확인",
+            }],
+            "answerableWithoutTools": False,
+            "outOfScope": False,
+        }))
+        res = client.post("/internal/ai/tool-plans", json=TOOL_PLAN_REQUEST)
+
+        assert res.status_code == 200
+        assert res.json()["toolCalls"][0]["code"] == "STORE_FINANCIAL_READ"
+
+    def test_caps_suggestions_at_three(self):
+        """상한을 서버가 강제한다. 프롬프트로만 두면 모델이 넘긴다."""
+        many = [
+            {"code": f"T{i}", "parameters": [], "reason": ""} for i in range(7)
+        ]
+        use(FakeLlm({"toolCalls": many, "answerableWithoutTools": False,
+                     "outOfScope": False}))
+        res = client.post("/internal/ai/tool-plans", json=TOOL_PLAN_REQUEST)
+
+        assert len(res.json()["toolCalls"]) == 3
+
+    def test_prompt_forbids_scope_parameters(self):
+        """범위를 파라미터로 고르지 못하게 지시한다 (FR-AI-016 · NFR-007)."""
+        fake = use(FakeLlm({"toolCalls": [], "answerableWithoutTools": True,
+                            "outOfScope": False}))
+        client.post("/internal/ai/tool-plans", json=TOOL_PLAN_REQUEST)
+
+        assert "businessId" in fake.last_system
+        assert "실행하지 않습니다" in fake.last_system
+
+    def test_available_tools_required(self):
+        """Allowlist 는 요청마다 소비자가 넣는다. AI 가 Tool 목록을 갖지 않는다."""
+        use(FakeLlm({"toolCalls": [], "answerableWithoutTools": True,
+                     "outOfScope": False}))
+        res = client.post(
+            "/internal/ai/tool-plans",
+            json={"question": "안녕", "asOf": "2026-09-09", "availableTools": []},
+        )
+        assert res.status_code == 422
+
+    def test_as_of_reaches_the_prompt(self):
+        """기준일이 프롬프트에 실제로 들어가는지.
+
+        **이 검사는 실제로 발생한 결함을 막는다.** 기준일을 주지 않았을 때 모델이
+        2026년 질문에 `2023-07-01 ~ 2023-09-30` 을 제안했다. 조회는 성공하고 데이터만
+        비어서, 답할 수 있는 질문에 "데이터가 없다" 고 답하게 된다 — 교차검증으로는
+        잡히지 않는 종류의 오류다.
+        """
+        fake = use(FakeLlm({"toolCalls": [], "answerableWithoutTools": True,
+                            "outOfScope": False}))
+        client.post("/internal/ai/tool-plans", json=TOOL_PLAN_REQUEST)
+
+        assert "2026-09-09" in fake.last_user
+        # 연도를 추측하지 말라는 지시도 함께 있어야 한다.
+        assert "추측" in fake.last_system
+
+    def test_as_of_required(self):
+        """기준일이 없으면 거절한다. 기본값을 서버가 만들지 않는다 —
+        소비자의 시간대와 서버의 시간대가 다르면 하루가 어긋난다."""
+        use(FakeLlm({"toolCalls": [], "answerableWithoutTools": True,
+                     "outOfScope": False}))
+        body = {k: v for k, v in TOOL_PLAN_REQUEST.items() if k != "asOf"}
+        res = client.post("/internal/ai/tool-plans", json=body)
+
+        assert res.status_code == 422
+
+    def test_history_capped_at_ten(self):
+        """대화는 화면 세션 동안만 유지되고 서버에 저장되지 않는다 (FR-AI-021)."""
+        use(FakeLlm({"toolCalls": [], "answerableWithoutTools": True,
+                     "outOfScope": False}))
+        history = [{"role": "USER", "content": f"q{i}"} for i in range(11)]
+        res = client.post(
+            "/internal/ai/tool-plans",
+            json=dict(TOOL_PLAN_REQUEST, history=history),
+        )
+        assert res.status_code == 422
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I03 구조화 변환
+# ─────────────────────────────────────────────────────────────
+
+
+class TestStructures:
+    def test_returns_structure(self):
+        use(FakeLlm({
+            "structured": [{"name": "hiringMonth", "value": "2026-10"}],
+            "exhausted": False,
+            "confidence": 0.8,
+        }))
+        res = client.post("/internal/ai/structures", json={
+            "target": "NEXT_MOVE",
+            "bounds": [{"name": "maxCandidates", "value": "100"}],
+        })
+
+        assert res.status_code == 200
+        assert res.json()["structured"][0]["name"] == "hiringMonth"
+
+    def test_bounds_required(self):
+        """허용 범위는 Backend 가 정한다 (제1원칙 · NFR-013)."""
+        use(FakeLlm({"structured": [], "exhausted": True, "confidence": 0.0}))
+        res = client.post("/internal/ai/structures", json={
+            "target": "NEXT_MOVE", "bounds": [],
+        })
+        assert res.status_code == 422
+
+    def test_prompt_says_server_owns_the_loop(self):
+        fake = use(FakeLlm({"structured": [], "exhausted": True, "confidence": 0.0}))
+        client.post("/internal/ai/structures", json={
+            "target": "NEXT_MOVE",
+            "bounds": [{"name": "maxCandidates", "value": "100"}],
+        })
+        assert "루프를 끝내는 것은 서버" in fake.last_system
+
+
+# ─────────────────────────────────────────────────────────────
+# GMS 클라이언트 — 실제 HTTP 규약
+# ─────────────────────────────────────────────────────────────
+
+
+class TestGmsClient:
+    """`httpx.MockTransport` 로 GMS 호출의 요청·응답 처리를 검증한다."""
+
+    @staticmethod
+    def _config(**over) -> Settings:
+        base = {"api_key": "test-key", "model": "gpt-4o-mini",
+                "base_url": "https://gms.ssafy.io/gmsapi/api.openai.com/v1"}
+        base.update(over)
+        return Settings(**base)
+
+    def _call(self, handler, config: Settings | None = None):
+        transport = httpx.MockTransport(handler)
+        cfg = config or self._config()
+        http = httpx.AsyncClient(transport=transport, timeout=cfg.timeout_seconds)
+        return StructuredLlm(cfg, http)
+
+    @pytest.mark.asyncio
+    async def test_sends_expected_request(self):
+        seen = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen["url"] = str(request.url)
+            seen["auth"] = request.headers.get("Authorization")
+            seen["body"] = json.loads(request.content)
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": json.dumps({"ok": True})}}]
+            })
+
+        result = await self._call(handler).complete(
+            system="s", user="u", schema_name="n", schema={"type": "object"}
+        )
+
+        assert result == {"ok": True}
+        assert seen["url"].endswith("/chat/completions")
+        assert seen["auth"] == "Bearer test-key"
+        assert seen["body"]["model"] == "gpt-4o-mini"
+        # 구조화 출력을 강제한다 — 자유 텍스트를 파싱하지 않는다.
+        assert seen["body"]["response_format"]["type"] == "json_schema"
+        assert seen["body"]["response_format"]["json_schema"]["strict"] is True
+        # GMS 예시가 쓰는 developer 롤.
+        assert seen["body"]["messages"][0]["role"] == "developer"
+
+    @pytest.mark.asyncio
+    async def test_no_key_is_unavailable(self):
+        """키가 없으면 가짜 문장을 만들지 않는다."""
+        with pytest.raises(LlmUnavailable):
+            await self._call(
+                lambda r: httpx.Response(200), self._config(api_key="")
+            ).complete(system="s", user="u", schema_name="n", schema={})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status,expected", [
+        (429, LlmRateLimited),
+        (500, LlmUnavailable),
+        (503, LlmUnavailable),
+        (400, LlmSchemaError),
+    ])
+    async def test_status_mapping(self, status, expected):
+        with pytest.raises(expected):
+            await self._call(
+                lambda r: httpx.Response(status, json={})
+            ).complete(system="s", user="u", schema_name="n", schema={})
+
+    @pytest.mark.asyncio
+    async def test_timeout_is_unavailable(self):
+        def handler(request):
+            raise httpx.ReadTimeout("timeout", request=request)
+
+        with pytest.raises(LlmUnavailable):
+            await self._call(handler).complete(
+                system="s", user="u", schema_name="n", schema={}
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("content", [None, "", "   ", "not json", "[1,2]"])
+    async def test_bad_content_is_schema_error(self, content):
+        """빈 응답·비 JSON·배열을 통과시키지 않는다."""
+        with pytest.raises(LlmSchemaError):
+            await self._call(
+                lambda r: httpx.Response(200, json={
+                    "choices": [{"message": {"content": content}}]
+                })
+            ).complete(system="s", user="u", schema_name="n", schema={})
+
+    @pytest.mark.asyncio
+    async def test_missing_choices_is_schema_error(self):
+        with pytest.raises(LlmSchemaError):
+            await self._call(
+                lambda r: httpx.Response(200, json={"error": "nope"})
+            ).complete(system="s", user="u", schema_name="n", schema={})
+
+    @pytest.mark.asyncio
+    async def test_error_messages_do_not_leak_prompt(self):
+        """예외 메시지에 프롬프트·응답 본문을 담지 않는다 (NFR-032)."""
+        secret = "계좌번호 110-1234-5678"
+        try:
+            await self._call(
+                lambda r: httpx.Response(400, text=secret)
+            ).complete(system=secret, user=secret, schema_name="n", schema={})
+        except LlmSchemaError as exc:
+            assert secret not in str(exc)
+        else:
+            pytest.fail("예외가 발생해야 한다")

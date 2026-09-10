@@ -32,4 +32,9 @@ apseogage:
     optimization-timeout: 5s
   financial:
     # 테스트는 TwinSnapshotPort 스텁을 쓴다. 실제로 붙는 주소가 아니다.
+    #
+    # 값이 비어 있지 않으므로 StoreFinancialReadTool 빈도 등록된다 (FIN-I02).
+    # .invalid TLD 는 절대 해석되지 않아 실제 호출은 즉시 실패한다 — 통합 테스트가
+    # 그 Tool 을 실행하면 FAILED 결과가 된다. 그 Tool 의 동작은
+    # StoreFinancialReadToolTest 가 내장 HttpServer 로 덮는다.
     base-url: http://financial-stub.invalid

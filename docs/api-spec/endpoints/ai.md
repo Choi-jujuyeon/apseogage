@@ -1804,6 +1804,9 @@ GET .../simulation-results/{simulationResultId}
 
 `POST /api/v1/businesses/{businessId}/stores/{storeId}/ai/questions`
 
+> [!NOTE]
+> **내부 경로는 `POST /internal/stores/{storeId}/ai/questions`다.** 위 공개 경로는 Gateway 몫이고 그 라우팅 계층은 아직 없다. `businessId`를 내부 경로에 두지 않는다 — 범위는 헤더(`X-Business-Id`)가 정본이다 (`OQ-013`). 구현: `simulation-service`의 `ChatQuestionController`.
+
 #### Header
 
 | Header | 설명 | 타입 | 필수 |
@@ -1820,7 +1823,9 @@ GET .../simulation-results/{simulationResultId}
 | content | 사용자 질문. 최대 1,000자 | string | O |
 | scenarioId | 질문의 기준으로 삼을 저장 계획. 없으면 계획 근거 없이 답한다 | string | X |
 | allowExternalSources | 이 질문에 외부 상권 자료 사용을 허용하는지. 기본값 `false` | boolean | X |
-| expectedBasis | 사용자가 보고 있는 Twin·Scenario 버전 | object | X |
+| expectedBasis | 사용자가 보고 있는 Twin·Scenario 버전 | object | **O** |
+| expectedBasis.twinVersion | 화면이 근거로 삼은 Twin 버전 번호. `AI-14`의 `basis`에서 온다 | number | O |
+| expectedBasis.scenarioVersion | 계획 버전. `scenarioId`가 없으면 생략한다 | number | X |
 | history | 이전 대화 맥락. 최근 **10턴**·총 **4,000자** 이내로 클라이언트가 보낸다 | array&lt;object&gt; | X |
 | history[].role | `USER` 또는 `ASSISTANT` | enum | O |
 | history[].content | 해당 턴의 텍스트 | string | O |
@@ -1840,7 +1845,18 @@ GET .../simulation-results/{simulationResultId}
 
 `allowExternalSources`는 **요청 단위**다. 대화 상태가 없으므로 대화 생성 시 고정하는 방식을 쓰지 않는다. 화면은 외부 자료 사용 여부를 질문마다 유지하거나 매번 물어볼 수 있고, 어느 쪽이든 서버는 이 요청의 값만 본다.
 
-`history`가 상한을 넘으면 서버가 **오래된 턴부터 잘라내고** 요청을 거절하지 않는다. 맥락은 보조 정보이므로 잘려도 답변이 성립한다.
+`history`가 상한을 넘으면 서버가 **오래된 턴부터 잘라내고** 요청을 거절하지 않는다. 맥락은 보조 정보이므로 잘려도 답변이 성립한다. 모르는 `role`도 그 턴만 버린다.
+
+**`history`는 Tool 선택(`AI-I01`)에만 전달된다.** 문장 생성(`AI-I02`)에는 넘기지 않는다 — 이전 턴의 숫자가 재인용되면 그 숫자는 이번 요청의 `metrics`에 없어서 답변 전체가 폐기된다. 맥락은 "무엇을 조회할지"를 정하는 데만 필요하다.
+
+> [!IMPORTANT]
+> **`expectedBasis.twinVersion`은 필수다** (2026-09-09 결정, `OQ-020` `RESOLVED`). 없으면 `400`이다.
+>
+> **왜 선택이 아닌가.** Simulation은 `financial` 스키마를 읽을 수 없고(CLAUDE.md §6) `FIN-I01`이 미구현이라, **최신 Twin 버전을 스스로 확인할 방법이 없다.** 서버가 고정할 수 없는 값을 선택 필드로 두면 "안 주면 무엇을 기준으로 답하는가"에 답이 없다.
+>
+> **어디서 얻는가.** `AI-14`(질의 가능 범위)가 돌려준 `basis`를 그대로 넘긴다 — `AI-14` §5가 이미 그렇게 쓰도록 정의한다. 화면은 질문 전에 `AI-14`를 한 번 부른다.
+>
+> **틀린 값을 보내면.** 조회 후 `FIN-I02`가 보고한 버전이 이 값과 다르면 `409 VERSION_CONFLICT`다 — 사용자 화면이 오래된 것이므로 새로고침을 유도한다. 임의의 버전을 보내도 남의 데이터를 볼 수는 없다: 범위는 헤더가 정하고 버전은 조회 후 대조된다.
 
 ### 2. Response — 200 OK
 
@@ -1956,7 +1972,7 @@ GET .../simulation-results/{simulationResultId}
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
-| 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반 |
+| 400 | VALIDATION_ERROR | 형식·필수값·허용 범위 위반. **`expectedBasis.twinVersion` 누락 포함** |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | expectedBasis가 서버가 확인한 기준 버전과 다름 |

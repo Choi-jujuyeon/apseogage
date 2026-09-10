@@ -106,14 +106,35 @@ public enum ErrorCode {
 			"AI 기능을 일시적으로 사용할 수 없습니다. 직접 입력은 가능합니다."),
 
 	/**
-	 * AI 질의응답 사용량 제한 (규약 §8.4).
+	 * AI 사용량 제한 (규약 §8.4).
 	 *
 	 * <p>공통 {@code RATE_LIMITED} 와 나눠 쓴다. 클라이언트는 이 둘을 다르게 다룬다 —
-	 * 공통 제한은 전체 요청을 늦추지만, AI 제한은 AI 화면만 막고 나머지 조회는 계속된다
+	 * 공통 제한은 전체 요청을 늦추지만, AI 제한은 AI 영역만 막고 수치·차트 조회는 계속된다
 	 * (FR-AI-013). 한 코드로 합치면 화면이 구분할 수 없다.
+	 *
+	 * <p>이 코드를 복제한 다른 서비스와 값이 일치해야 한다 — 어긋나면 프런트가 서비스에
+	 * 따라 다르게 동작한다.
 	 */
 	AI_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS,
-			"AI 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
+			"AI 요청이 많습니다. 잠시 후 다시 시도해 주세요."),
+
+	/**
+	 * 서비스 범위를 벗어난 질문 (AI-11 §4).
+	 *
+	 * <p>상태 변경·금융 실행 요청이 여기 해당한다. <b>거절을 오류로 알리는 것이 맞다</b> —
+	 * "송금해 줘"에 답변 문장을 만들어 주면 사용자가 실행됐다고 오해한다.
+	 */
+	QUESTION_OUT_OF_SCOPE(HttpStatus.UNPROCESSABLE_ENTITY,
+			"이 질문은 답변할 수 있는 범위를 벗어납니다."),
+
+	/**
+	 * 질문에 필요한 근거가 <b>전부</b> 없다 (AI-11 §4, FR-AI-020).
+	 *
+	 * <p>하나라도 쓸 수 있으면 이 코드를 쓰지 않는다 — {@code 200} 으로 답하고 나머지를
+	 * {@code warnings} 에 남긴다. 근거가 하나도 없을 때만 오류다.
+	 */
+	AI_CAPABILITY_UNAVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY,
+			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요.");
 
 	private final HttpStatus status;
 	private final String message;

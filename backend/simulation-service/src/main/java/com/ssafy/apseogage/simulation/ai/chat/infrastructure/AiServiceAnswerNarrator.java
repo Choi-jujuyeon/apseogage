@@ -1,0 +1,139 @@
+package com.ssafy.apseogage.simulation.ai.chat.infrastructure;
+
+import com.ssafy.apseogage.simulation.ai.chat.application.AnswerNarrator;
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
+import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
+import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.simulation.common.web.RequestIdFilter;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+/**
+ * AI Service 의 {@code AI-I02}(문장 생성)를 챗봇 용도로 부른다.
+ *
+ * <p>{@code purpose} 가 {@code CHAT_ANSWER} 이고 {@code question} 을 함께 보낸다 —
+ * 진단 요약({@code DIAGNOSTICS_SUMMARY})과 달리 답할 대상이 질문이다.
+ *
+ * <h2>보내지 않는 것</h2>
+ *
+ * <ul>
+ *   <li><b>맥락({@code history})</b> — 이전 턴의 숫자가 재인용되면 그 숫자는 이번
+ *       {@code metrics} 에 없어서 답변 전체가 폐기된다 (Spec 설계 8)
+ *   <li><b>원문 거래·계좌번호</b> — {@link ChatSafeContext} 에 담을 자리가 없다
+ *       ({@code NFR-034}, {@code FR-AI-019})
+ * </ul>
+ */
+@Component
+@ConditionalOnExpression("!'${apseogage.ai.base-url:}'.isBlank()")
+public class AiServiceAnswerNarrator implements AnswerNarrator {
+
+	private static final Logger log = LoggerFactory.getLogger(AiServiceAnswerNarrator.class);
+
+	/** {@code AI-11} 40초 예산 안의 LLM 단계 상한 (API 공통규약 §13.5). */
+	private static final Duration TIMEOUT = Duration.ofSeconds(20);
+
+	private static final String PURPOSE = "CHAT_ANSWER";
+
+	private final RestClient restClient;
+	private final String baseUrl;
+
+	public AiServiceAnswerNarrator(@Value("${apseogage.ai.base-url}") String baseUrl) {
+		this.baseUrl = baseUrl;
+
+		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofSeconds(2));
+		factory.setReadTimeout(TIMEOUT);
+		this.restClient = RestClient.builder().requestFactory(factory).build();
+	}
+
+	@Override
+	public GeneratedSummary narrate(ChatSafeContext context) {
+		Response body;
+		try {
+			body = restClient.post()
+					.uri(baseUrl + "/internal/ai/narratives")
+					.contentType(MediaType.APPLICATION_JSON)
+					.header(RequestIdFilter.HEADER, currentRequestId())
+					.header("X-Internal-Caller", "simulation")
+					.body(request(context))
+					.retrieve()
+					.body(Response.class);
+		} catch (RuntimeException e) {
+			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-032).
+			throw new NarrationException(
+					"문장 생성 호출 실패: " + e.getClass().getSimpleName(), e);
+		}
+
+		if (body == null) {
+			throw new NarrationException("문장 생성 응답이 비어 있다");
+		}
+
+		log.debug("답변 문장 수신. body={} followUps={} retry={}",
+				body.body() == null ? 0 : body.body().size(),
+				body.followUpQuestions() == null ? 0 : body.followUpQuestions().size(),
+				context.isRetry());
+
+		return new GeneratedSummary(
+				body.headline(), body.body(), body.limitations(), body.followUpQuestions());
+	}
+
+	/**
+	 * {@code AI-I02} 요청 본문.
+	 *
+	 * <p>재생성이면 질문에 <b>어긋난 지표 코드</b>를 덧붙인다. 값은 넣지 않는다 —
+	 * 값을 주면 모델이 그것을 문장에 박아 통과시키므로 검증이 무의미해진다 (Spec 설계 6).
+	 */
+	private static Map<String, Object> request(ChatSafeContext context) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("purpose", PURPOSE);
+		body.put("question", question(context));
+		body.put("metrics", context.metrics().stream()
+				.map(AiServiceAnswerNarrator::metric)
+				.toList());
+		body.put("sources", context.sources());
+		return body;
+	}
+
+	private static String question(ChatSafeContext context) {
+		if (!context.isRetry()) {
+			return context.question();
+		}
+		return context.question()
+				+ "\n\n[다시 작성] 앞선 답변에서 다음 지표의 값이 확정 수치와 달랐다: "
+				+ String.join(", ", context.mismatched())
+				+ ". 확정 수치의 값을 그대로 옮겨 적어라.";
+	}
+
+	private static Map<String, Object> metric(SummaryMetric m) {
+		return Map.of(
+				"code", m.code(),
+				"label", m.label(),
+				"value", m.value(),
+				"unit", m.unit().name(),
+				"period", Map.of("from", m.from().toString(), "to", m.to().toString()));
+	}
+
+	private static String currentRequestId() {
+		String id = MDC.get(RequestIdFilter.MDC_KEY);
+		return id == null ? "" : id;
+	}
+
+	/** {@code AI-I02} 응답. */
+	private record Response(
+			String headline,
+			List<String> body,
+			List<String> limitations,
+			List<String> followUpQuestions) {
+	}
+}

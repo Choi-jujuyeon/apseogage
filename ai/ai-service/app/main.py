@@ -9,6 +9,7 @@
 
 from fastapi import FastAPI
 
+from app.api.routes import router as internal_router
 from app.health import router as health_router
 
 app = FastAPI(
@@ -19,3 +20,4 @@ app = FastAPI(
 )
 
 app.include_router(health_router)
+app.include_router(internal_router)
