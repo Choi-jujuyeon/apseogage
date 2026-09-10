@@ -2,6 +2,7 @@ package com.ssafy.apseogage.auth.auth.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.ssafy.apseogage.auth.PostgresTestSupport;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
@@ -15,6 +16,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,6 +48,8 @@ class AuthConcurrencyRegressionTest {
 	private AppUserRepository appUserRepository;
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+	@Autowired
+	private DataSource dataSource;
 
 	@Test
 	@DisplayName("같은 Idempotency-Key의 동시 회원가입은 사용자 하나만 만든다")
@@ -63,6 +67,44 @@ class AuthConcurrencyRegressionTest {
 		assertThat(outcomes.stream()
 				.map(outcome -> (SignupResult) outcome.value())
 				.filter(SignupResult::replayed)).hasSize(1);
+	}
+
+	@ParameterizedTest(name = "가입 재시도가 잠금을 기다리는 동안 계정 상태가 {0}(으)로 바뀌면 세션을 발급하지 않는다")
+	@ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
+	void signupReplayReloadsUserStatusAfterWaitingForLock(String status) throws Exception {
+		String email = uniqueEmail("signup-status-race");
+		UUID key = UUID.randomUUID();
+		SignupResult created = localAuthService.signupIdempotent(
+				key, email, OLD_PASSWORD, "김사장", true);
+
+		try (var blocker = dataSource.getConnection()) {
+			blocker.setAutoCommit(false);
+			try (var update = blocker.prepareStatement(
+					"update core.app_user set status = ? where public_id = ?")) {
+				update.setString(1, status);
+				update.setString(2, created.session().userId().value());
+				assertThat(update.executeUpdate()).isEqualTo(1);
+			}
+
+			try (var executor = Executors.newSingleThreadExecutor()) {
+				var replay = executor.submit(() -> capture(() -> localAuthService.signupIdempotent(
+						key, email, OLD_PASSWORD, "김사장", true)));
+				try {
+					await().atMost(10, TimeUnit.SECONDS)
+							.until(this::hasAuthRequestWaitingForDatabaseLock);
+				} finally {
+					// 대기 중인 서비스 트랜잭션이 잠금을 얻고 반드시 변경된 상태를 다시 읽게 한다.
+					blocker.commit();
+				}
+
+				Outcome outcome = replay.get(10, TimeUnit.SECONDS);
+				assertThat(outcome.succeeded()).isFalse();
+				assertThat(outcome.error())
+						.isInstanceOf(BusinessException.class)
+						.extracting(error -> ((BusinessException) error).errorCode())
+						.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+			}
+		}
 	}
 
 	@Test
@@ -204,6 +246,28 @@ class AuthConcurrencyRegressionTest {
 		} catch (Throwable error) {
 			return new Outcome(null, error);
 		}
+	}
+
+	private static Outcome capture(Callable<?> action) {
+		try {
+			return new Outcome(action.call(), null);
+		} catch (Throwable error) {
+			return new Outcome(null, error);
+		}
+	}
+
+	private boolean hasAuthRequestWaitingForDatabaseLock() {
+		Boolean waiting = jdbcTemplate.queryForObject("""
+				select exists (
+					select 1
+					from pg_stat_activity
+					where datname = current_database()
+					  and wait_event_type = 'Lock'
+					  and query ilike '%app_user%'
+					  and query not ilike '%pg_stat_activity%'
+				)
+				""", Boolean.class);
+		return Boolean.TRUE.equals(waiting);
 	}
 
 	private static void assertOneSuccessAndOneError(

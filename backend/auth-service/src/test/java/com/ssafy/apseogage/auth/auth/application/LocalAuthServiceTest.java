@@ -20,6 +20,7 @@ import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
 import com.ssafy.apseogage.auth.auth.infrastructure.SignupIdempotencyRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
+import jakarta.persistence.EntityManager;
 import java.security.KeyPairGenerator;
 import java.time.Clock;
 import java.time.Duration;
@@ -52,6 +53,8 @@ class LocalAuthServiceTest {
 	private RefreshTokenRepository refreshTokenRepository;
 	@Mock
 	private SignupIdempotencyRepository signupIdempotencyRepository;
+	@Mock
+	private EntityManager entityManager;
 
 	private LocalAuthService service;
 
@@ -69,7 +72,7 @@ class LocalAuthServiceTest {
 				new SessionConfiguration.RefreshTokenTtl(RefreshToken.DEFAULT_TIME_TO_LIVE), clock);
 		service = new LocalAuthService(
 				userRepository, identityRepository, passwordEncoder, sessionService,
-				signupIdempotencyRepository, clock);
+				signupIdempotencyRepository, entityManager, clock);
 	}
 
 	@Test

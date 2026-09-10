@@ -68,7 +68,9 @@ class AuthInternalHeaderIntegrationTest {
 		java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
 		for (String path : new String[] {
 				"/internal/auth;/email-availability?email=header-test@example.com",
-				"/internal/auth/email-availability;ignored?email=header-test@example.com"}) {
+				"/internal/auth/email-availability;ignored?email=header-test@example.com",
+				"/%69nternal/auth/email-availability?email=header-test@example.com",
+				"/int%65rnal/auth/email-availability?email=header-test@example.com"}) {
 			var request = java.net.http.HttpRequest.newBuilder(
 						java.net.URI.create("http://localhost:" + port + path)).GET().build();
 			var response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());

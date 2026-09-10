@@ -12,6 +12,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.UrlPathHelper;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Auth Internal REST의 필수 호출 헤더를 fail-closed로 검사한다 (공통규약 §13). */
@@ -31,9 +32,10 @@ public class InternalRequestHeaderFilter extends OncePerRequestFilter {
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
-		String path = request.getRequestURI();
-		// Spring MVC가 matrix parameter나 인코딩을 해석해 Controller에 연결하더라도
-		// 원본 문자열 차이로 보호가 빠지지 않도록 Auth 일부가 아닌 /internal 전체를 잠근다.
+		// getRequestURI()는 %69 같은 원본 인코딩을 보존하지만 Spring MVC는 이를 디코딩한 뒤
+		// Controller에 라우팅한다. MVC와 같은 디코딩·context-path 제거를 적용한 경로로
+		// /%69nternal, /int%65rnal 같은 표현도 반드시 내부 요청으로 판정한다.
+		String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
 		return !path.startsWith(INTERNAL_PREFIX);
 	}
 

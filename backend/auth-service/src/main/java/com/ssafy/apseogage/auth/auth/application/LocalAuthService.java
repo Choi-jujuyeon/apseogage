@@ -12,6 +12,7 @@ import com.ssafy.apseogage.auth.auth.infrastructure.SignupIdempotencyRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import com.ssafy.apseogage.auth.common.error.ErrorResponse;
+import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -33,6 +34,7 @@ public class LocalAuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final SessionService sessionService;
 	private final SignupIdempotencyRepository signupIdempotencyRepository;
+	private final EntityManager entityManager;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
@@ -42,12 +44,14 @@ public class LocalAuthService {
 			PasswordEncoder passwordEncoder,
 			SessionService sessionService,
 			SignupIdempotencyRepository signupIdempotencyRepository,
+			EntityManager entityManager,
 			Clock clock) {
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.sessionService = sessionService;
 		this.signupIdempotencyRepository = signupIdempotencyRepository;
+		this.entityManager = entityManager;
 		this.clock = clock;
 		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
@@ -95,6 +99,9 @@ public class LocalAuthService {
 			// 다시 확인하지 않고 세션을 열면 비밀번호 변경 전 요청이 영구 로그인 수단이 된다.
 			AppUser user = userRepository.findByPublicIdForUpdate(record.user().publicId().value())
 					.orElseThrow(() -> new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+			// record.user()를 읽을 때 1차 캐시에 들어온 ACTIVE 상태는 행 잠금을 기다리는 동안
+			// SUSPENDED/WITHDRAWN으로 바뀔 수 있다. 잠금을 얻은 뒤 DB 값으로 강제 갱신한다.
+			entityManager.refresh(user);
 			AuthIdentity currentIdentity = identityRepository
 					.findByUserAndProvider(user, AuthProvider.LOCAL)
 					.filter(AuthIdentity::isUsableLocalIdentity)

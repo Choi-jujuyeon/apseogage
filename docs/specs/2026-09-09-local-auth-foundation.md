@@ -199,12 +199,16 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 - 비밀번호 재설정 요청은 계정 조회 트랜잭션이 끝난 뒤 HTTP 응답시간을 최소 250ms로 맞춘다.
 - SUSPENDED·WITHDRAWN 사용자는 기존 Refresh Token으로 재발급할 수 없다.
 - Internal Auth 요청은 두 필수 헤더가 없으면 fail-closed로 거절한다.
+- 가입 재시도가 사용자 행 잠금을 기다린 경우 잠금 획득 후 계정 상태를 DB에서 다시 읽으며,
+  그 사이 SUSPENDED·WITHDRAWN으로 변경됐다면 세션을 발급하지 않는다.
+- Internal 경로는 MVC와 동일하게 디코딩해 판정하므로 `/%69nternal`·`/int%65rnal` 표현도
+  필수 내부 헤더 없이 호출할 수 없다.
 - 전체 Auth 테스트와 ArchitectureRulesTest를 JDK 21에서 실행한다.
 
 ## 검증 기록
 
-2026-09-10 `./gradlew :auth-service:test --rerun-tasks` (JDK 21, Temurin 21.0.12.1)
-**143개 전부 통과**다. 실제 PostgreSQL 동시성 회귀 8개와 Internal HTTP 경계 회귀를
+2026-09-10 `./gradlew :auth-service:check --rerun-tasks` (JDK 21, Temurin 21.0.12.1)
+**145개 전부 통과**다. 실제 PostgreSQL 동시성 회귀 10개와 Internal HTTP 경계 회귀를
 함께 실행했다.
 
 | 테스트 | 개수 |
@@ -212,7 +216,7 @@ Access Token은 서명만으로 검증되므로 서버가 발급 목록을 갖�
 | `CommonErrorContractTest` | 23 |
 | `PasswordResetServiceTest` | 15 |
 | `AuthInternalApiTest` | 18 |
-| `AuthConcurrencyRegressionTest` | 8 |
+| `AuthConcurrencyRegressionTest` | 10 |
 | `AuthInternalHeaderIntegrationTest` | 4 |
 | `JwtProviderTest` | 13 |
 | `SessionServiceTest` | 13 |
