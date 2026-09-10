@@ -2,6 +2,7 @@ import { HistoryScreen } from './HistoryScreen'
 import { demoHistory, loadSampleHistory, loadSampleHistoryResult } from './sample'
 
 export { HistoryScreen } from './HistoryScreen'
+export type { ReevaluationConnection, SavedReevaluationBinding } from './SavedPlanReevaluation'
 export { SavePlanDialog } from './SavePlanDialog'
 export type { HistoryLoader, HistorySnapshot, SavePlan, SaveTarget, ActivatePlan } from './model'
 
