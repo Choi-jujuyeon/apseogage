@@ -1,0 +1,265 @@
+package com.ssafy.apseogage.auth.auth.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ssafy.apseogage.auth.auth.domain.AppUser;
+import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
+import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
+import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
+import com.ssafy.apseogage.auth.common.error.BusinessException;
+import com.ssafy.apseogage.auth.common.error.ErrorCode;
+import java.security.KeyPairGenerator;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+/** FR-AUTH-003 · AUTH-03 · AUTH-05 · AUTH-07 의 세션 수명 규칙. */
+@ExtendWith(MockitoExtension.class)
+class SessionServiceTest {
+
+	private static final Instant NOW = Instant.parse("2026-09-09T06:00:00Z");
+	/** 운영 기본값과 같다 (JWT_REFRESH_TTL_SECONDS=1209600). */
+	private static final Duration TTL = RefreshToken.DEFAULT_TIME_TO_LIVE;
+
+	@Mock
+	private RefreshTokenRepository refreshTokenRepository;
+	@Mock
+	private AppUserRepository userRepository;
+	@Mock
+	private AuthIdentityRepository identityRepository;
+
+	private SessionService service;
+	private JwtProvider jwtProvider;
+	private AppUser user;
+
+	@BeforeEach
+	void setUp() throws Exception {
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(2048);
+		var keyPair = generator.generateKeyPair();
+		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+		jwtProvider = new JwtProvider(
+				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
+		service = new SessionService(
+				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
+				new SessionConfiguration.RefreshTokenTtl(TTL), clock);
+		user = AppUser.register("owner@example.com", "김사장", NOW);
+	}
+
+	@Test
+	@DisplayName("세션을 열면 Refresh Token 원문은 저장하지 않고 Hash만 남긴다")
+	void openStoresOnlyHash() {
+		AuthenticatedSession session = service.open(user);
+
+		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+		verify(refreshTokenRepository).save(captor.capture());
+		RefreshToken saved = captor.getValue();
+
+		assertThat(saved.tokenHash())
+				.isEqualTo(SecretToken.hashOf(session.refreshToken()))
+				.isNotEqualTo(session.refreshToken())
+				.doesNotContain(session.refreshToken());
+		assertThat(saved.publicId().value()).startsWith("rt_");
+		assertThat(session.accessToken()).isNotBlank();
+		assertThat(jwtProvider.parseUserId(session.accessToken())).isEqualTo(user.publicId());
+	}
+
+	@Test
+	@DisplayName("Refresh Token은 14일에 만료되고 Access Token은 30분이다")
+	void tokenLifetimesFollowContract() {
+		AuthenticatedSession session = service.open(user);
+
+		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+		verify(refreshTokenRepository).save(captor.capture());
+
+		assertThat(captor.getValue().expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(14)));
+		assertThat(session.expiresInSeconds()).isEqualTo(1800);
+	}
+
+	@Test
+	@DisplayName("세션을 열 때마다 다른 Refresh Token이 나온다")
+	void everySessionGetsItsOwnToken() {
+		String first = service.open(user).refreshToken();
+		String second = service.open(user).refreshToken();
+
+		assertThat(first).isNotEqualTo(second);
+	}
+
+	@Test
+	@DisplayName("재발급은 이전 Token을 소비하고 새 Token을 내준다 (Rotation)")
+	void rotateConsumesOldAndIssuesNew() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+
+		AuthenticatedSession rotated = service.rotate(secret.raw());
+
+		assertThat(stored.usedAt()).isEqualTo(NOW);
+		assertThat(rotated.refreshToken()).isNotEqualTo(secret.raw());
+		assertThat(rotated.accessToken()).isNotBlank();
+
+		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+		verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+		assertThat(captor.getAllValues().get(1).tokenHash())
+				.isEqualTo(SecretToken.hashOf(rotated.refreshToken()));
+	}
+
+	@Test
+	@DisplayName("이미 재발급에 쓴 Token은 REFRESH_TOKEN_INVALID로 거절한다")
+	void rejectsAlreadyRotatedToken() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		stored.markUsed(NOW);
+
+		assertThatThrownBy(() -> service.rotate(secret.raw()))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
+		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("로그아웃으로 폐기된 Token은 REFRESH_TOKEN_INVALID로 거절한다")
+	void rejectsRevokedToken() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		stored.revoke(NOW);
+
+		assertThatThrownBy(() -> service.rotate(secret.raw()))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
+	}
+
+	@Test
+	@DisplayName("만료된 Token은 REFRESH_TOKEN_EXPIRED로 거절한다")
+	void rejectsExpiredToken() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW.minus(Duration.ofDays(15)));
+
+		assertThatThrownBy(() -> service.rotate(secret.raw()))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_EXPIRED);
+	}
+
+	@Test
+	@DisplayName("만료 시각과 현재 시각이 같으면 만료로 처리한다")
+	void treatsExactExpiryInstantAsExpired() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW.minus(TTL));
+
+		assertThatThrownBy(() -> service.rotate(secret.raw()))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_EXPIRED);
+	}
+
+	@Test
+	@DisplayName("사용자 잠금을 기다리는 동안 만료된 Refresh Token은 거절한다")
+	void refreshExpiringWhileWaitingForUserLockMustBeRejected() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = RefreshToken.issue(user, secret.hash(), NOW, TTL);
+		Instant expiresAt = stored.expiresAt();
+		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
+		SessionService lockAwareService = new SessionService(
+				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
+				new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenAnswer(ignored -> {
+					mutableClock.set(expiresAt);
+					return Optional.of(user);
+				});
+		when(refreshTokenRepository.findByTokenHash(secret.hash())).thenReturn(Optional.of(stored));
+
+		assertThatThrownBy(() -> lockAwareService.rotate(secret.raw()))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_EXPIRED);
+		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("없는 Token은 REFRESH_TOKEN_INVALID로 거절한다")
+	void rejectsUnknownToken() {
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
+				.thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.rotate("forged-token"))
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
+	}
+
+	@Test
+	@DisplayName("로그아웃은 그 세션만 폐기한다")
+	void closeRevokesOnlyThatSession() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+
+		service.close(secret.raw());
+
+		assertThat(stored.revokedAt()).isEqualTo(NOW);
+		verify(refreshTokenRepository).save(stored);
+	}
+
+	@Test
+	@DisplayName("모르는 Token으로 로그아웃해도 조용히 성공한다")
+	void closeIsIdempotentForUnknownToken() {
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
+				.thenReturn(Optional.empty());
+
+		service.close("already-gone");
+
+		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("전체 폐기는 살아 있는 세션만 끊고 그 수를 돌려준다")
+	void closeAllRevokesLiveSessions() {
+		RefreshToken first = RefreshToken.issue(user, "hash-1", NOW, TTL);
+		RefreshToken second = RefreshToken.issue(user, "hash-2", NOW, TTL);
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
+		when(refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user))
+				.thenReturn(List.of(first, second));
+
+		int closed = service.closeAll(user);
+
+		assertThat(closed).isEqualTo(2);
+		assertThat(first.revokedAt()).isEqualTo(NOW);
+		assertThat(second.revokedAt()).isEqualTo(NOW);
+		verify(refreshTokenRepository).saveAll(List.of(first, second));
+	}
+
+	private RefreshToken givenStoredToken(SecretToken secret, Instant issuedAt) {
+		RefreshToken stored = RefreshToken.issue(user, secret.hash(), issuedAt, TTL);
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
+				.thenReturn(Optional.of(user.publicId().value()));
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
+		when(refreshTokenRepository.findByTokenHash(secret.hash())).thenReturn(Optional.of(stored));
+		return stored;
+	}
+}

@@ -6,24 +6,43 @@
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `AUTH-01` | 이메일 중복 확인 | `GET` | `/auth/email-availability` | `REVIEW` | 최주연 |
-| `AUTH-02` | 이메일 회원가입 | `POST` | `/auth/signup` | `REVIEW` | 최주연 |
-| `AUTH-03` | 이메일 로그인 | `POST` | `/auth/login` | `REVIEW` | 최주연 |
+| `AUTH-01` | 이메일 중복 확인 | `GET` | `/auth/email-availability` | `READY` | 최주연 |
+| `AUTH-02` | 이메일 회원가입 | `POST` | `/auth/signup` | `READY` | 최주연 |
+| `AUTH-03` | 이메일 로그인 | `POST` | `/auth/login` | `READY` | 최주연 |
 | `AUTH-04` | 소셜 로그인 | `POST` | `/auth/social/login` | `REVIEW` | 최주연 |
-| `AUTH-05` | 토큰 재발급 | `POST` | `/auth/token/refresh` | `REVIEW` | 최주연 |
+| `AUTH-05` | 토큰 재발급 | `POST` | `/auth/token/refresh` | `READY` | 최주연 |
 | `AUTH-06` | 내 정보 조회 | `GET` | `/users/me` | `REVIEW` | 최주연 |
-| `AUTH-07` | 로그아웃 | `POST` | `/auth/logout` | `REVIEW` | 최주연 |
+| `AUTH-07` | 로그아웃 | `POST` | `/auth/logout` | `READY` | 최주연 |
 | `AUTH-08` | 본인인증 시작 | `POST` | `/auth/identity-verifications` | `REVIEW` | 최주연 |
 | `AUTH-09` | 본인인증 결과 검증 | `POST` | `/auth/identity-verifications/{identityVerificationId}/verify` | `REVIEW` | 최주연 |
 | `AUTH-10` | 계정 연결 | `POST` | `/auth/identities/link` | `REVIEW` | 최주연 |
 | `AUTH-11` | 연결된 로그인 수단 조회 | `GET` | `/auth/identities` | `REVIEW` | 최주연 |
 | `AUTH-12` | 로그인 수단 해제 | `DELETE` | `/auth/identities/{authIdentityId}` | `REVIEW` | 최주연 |
-| `AUTH-13` | 비밀번호 재설정 메일 요청 | `POST` | `/auth/password-reset-requests` | `REVIEW` | 최주연 |
-| `AUTH-14` | 비밀번호 재설정 확정 | `POST` | `/auth/password-resets` | `REVIEW` | 최주연 |
+| `AUTH-13` | 비밀번호 재설정 메일 요청 | `POST` | `/auth/password-reset-requests` | `READY` | 최주연 |
+| `AUTH-14` | 비밀번호 재설정 확정 | `POST` | `/auth/password-resets` | `READY` | 최주연 |
+
+> **2026-09-09 — AUTH-01·02·03·05·07·13·14를 `READY`로 전환했다.** 자체 계정 인증
+> ([S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)) 구현 기준으로 담당자가 확정한 것이며,
+> 근거와 구현 범위는 [Spec](../../specs/2026-09-09-local-auth-foundation.md)에 있다. 전환하면서 고친 것:
+>
+> - `refreshToken` 예시를 `rt_{ULID}` 모양에서 불투명 문자열로 바꿨다. ULID는 앞 10자가 생성 시각이라
+>   일부를 추측할 수 있어 비밀값에 쓰지 않는다. `rt_` 접두어는 `core.refresh_token.public_id`에만 쓴다.
+>   **클라이언트는 이 값의 형식에 의존하지 말고 받은 그대로 보관·재전송한다.**
+>   Token 형식은 발급 구현이 정하는 값이라 아직 `REVIEW`인 `AUTH-04`의 예시도 같이 맞췄다.
+> - `AUTH-14`의 `PASSWORD_POLICY_VIOLATION`을 `VALIDATION_ERROR`로 바꿨다. 같은 비밀번호 정책을
+>   `AUTH-02`가 이미 `VALIDATION_ERROR`로 적고 있어 코드 하나를 두 의미로 쓰지 않기 위해서다.
+> - `RESET_TOKEN_EXPIRED`·`RESET_TOKEN_ALREADY_USED`·`REFRESH_TOKEN_EXPIRED`·`REFRESH_TOKEN_INVALID`를
+>   [공통 규약 §8.3](../common.md) 표에 추가했다.
+>
+> `AUTH-04`(소셜)·`AUTH-06`(내 정보)·`AUTH-08`~`12`(본인인증·계정 연결)는 각각
+> `S15P21A308-332`·`243`·`333` 담당 범위이므로 `REVIEW`를 유지한다.
+>
+> `AUTH-03`·`05` 응답의 `onboardingStep`은 Financial Service의 데이터 연결 상태까지 봐야 확정되므로,
+> 계약은 `READY`지만 서버가 `CONFIRM_PATTERN`·`DONE`을 아직 판정하지 못한다.
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-01] 이메일 중복 확인
 
@@ -131,7 +150,7 @@ GET /auth/email-availability
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-02] 이메일 회원가입
 
@@ -188,15 +207,17 @@ POST /api/v1/auth/signup
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+> 가입 직후에는 사업장이 없고 공개 사용자 단건 조회 URI도 확정되지 않았으므로 `Location`을
+> 반환하지 않는다. 사용자 조회 자원 계약이 확정되면 해당 URI로 추가한다.
 
 #### Body
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
-| refreshToken | 리프레시 토큰 (14일) | String | O | `rt_01JAV7K3M2Q8XZ` |
+| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
+| refreshToken | 리프레시 토큰 (14일) | String | O | `8xKq2mVn...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
 | user.userId | 내부 사용자 ID | String | O | `usr_01JAV7` |
@@ -208,8 +229,8 @@ POST /api/v1/auth/signup
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-  "refreshToken": "rt_01JAV7K3M2Q8XZ",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
+  "refreshToken": "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP",
   "tokenType": "Bearer",
   "expiresIn": 1800,
   "user": { "userId": "usr_01JAV7", "email": "owner@example.com", "nickname": "김사장", "businessId": null },
@@ -222,7 +243,14 @@ POST /api/v1/auth/signup
 
 ### 3. Response — 200 OK (중복 요청)
 
-동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
+동일 `Idempotency-Key`와 동일 본문으로 다시 요청하면 **새 사용자를 만들지 않고 기존 사용자에
+대한 새 Token 쌍을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
+Token 원문은 서버에 재생 가능한 형태로 저장하지 않는다. 같은 키에 다른 본문을 보내면
+`409 IDEMPOTENCY_KEY_REUSED`다.
+
+재시도 시에도 사용자 행을 잠그고 현재 LOCAL 로그인 수단과 비밀번호를 다시 확인한다.
+가입 이후 비밀번호가 변경되었거나 로그인 수단이 해제·비활성화됐다면 과거 가입 요청으로
+새 Token을 발급하지 않고 `409 IDEMPOTENCY_KEY_REUSED`로 거절한다.
 
 Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
 
@@ -284,14 +312,14 @@ POST /businesses
 - [ ]  회원가입 성공 → `201`
 - [ ]  이메일 형식 오류, 비밀번호 정책 위반 (`details`에 위반 규칙) → `400` `VALIDATION_ERROR`
 - [ ]  새 계정을 만들지 않고 기존 로그인 또는 본인인증 기반 계정 연결 안내 → `409` `EMAIL_ALREADY_EXISTS`
-- [ ]  `Location` 헤더가 있는가
+- [ ]  공개 사용자 조회 URI가 확정되기 전에는 `Location`을 반환하지 않는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-03] 이메일 로그인
 
@@ -351,8 +379,8 @@ POST /api/v1/auth/login
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
-| refreshToken | 리프레시 토큰 (14일) | String | O | `rt_01JAV7K3M2Q8XZ` |
+| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
+| refreshToken | 리프레시 토큰 (14일) | String | O | `8xKq2mVn...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
 | isNewUser | 신규 생성 여부. 이메일 로그인은 항상 false | boolean | O | false |
@@ -365,8 +393,8 @@ POST /api/v1/auth/login
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-  "refreshToken": "rt_01JAV7K3M2Q8XZ",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
+  "refreshToken": "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP",
   "tokenType": "Bearer",
   "expiresIn": 1800,
   "user": { "userId": "usr_01JAV7", "email": "owner@example.com", "nickname": "김사장", "businessId": "biz_01JAV8" },
@@ -498,8 +526,8 @@ POST /api/v1/auth/social/login
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
-| refreshToken | 리프레시 토큰 (14일) | String | O | `rt_01JAV7K3M2Q8XZ` |
+| accessToken | 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
+| refreshToken | 리프레시 토큰 (14일) | String | O | `8xKq2mVn...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 액세스 토큰 만료 초 | number | O | 1800 |
 | isNewUser | 이번 요청으로 새로 생성된 사용자인지 | boolean | O | true |
@@ -512,8 +540,8 @@ POST /api/v1/auth/social/login
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-  "refreshToken": "rt_01JAV7K3M2Q8XZ",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
+  "refreshToken": "8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP",
   "tokenType": "Bearer",
   "expiresIn": 1800,
   "isNewUser": true,
@@ -587,7 +615,7 @@ GET /users/me
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-05] 토큰 재발급
 
@@ -619,7 +647,7 @@ POST /api/v1/auth/token/refresh
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| refreshToken | 리프레시 토큰 | String | O | `rt_01JAV7K3M2Q8XZ` |
+| refreshToken | 리프레시 토큰 | String | O | `8xKq2mVn...` |
 
 ---
 
@@ -635,8 +663,8 @@ POST /api/v1/auth/token/refresh
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| accessToken | 새 액세스 토큰 (30분) | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
-| refreshToken | 새 리프레시 토큰 (14일) | String | O | `rt_01JAV7NEW` |
+| accessToken | 새 액세스 토큰 (30분) | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
+| refreshToken | 새 리프레시 토큰 (14일) | String | O | `Qn7vXaYuTiObP...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
 | user.userId | 내부 사용자 ID | String | O | `usr_01JAV7` |
@@ -646,8 +674,8 @@ POST /api/v1/auth/token/refresh
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-  "refreshToken": "rt_01JAV7NEW",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
+  "refreshToken": "Qn7vXaYuTiObP3mVnR4tZ8xKq2cLdE6sHgJfKpBw1",
   "tokenType": "Bearer",
   "expiresIn": 1800,
   "user": { "userId": "usr_01JAV7", "nickname": "김사장", "businessId": "biz_01JAV8" },
@@ -860,7 +888,7 @@ GET /users/me
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-07] 로그아웃
 
@@ -893,7 +921,7 @@ POST /api/v1/auth/logout
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| refreshToken | 폐기할 리프레시 토큰. 이 세션의 Refresh Token을 즉시 무효화 | String | O | `rt_01JAV7K3M2Q8XZ` |
+| refreshToken | 폐기할 리프레시 토큰. 이 세션의 Refresh Token을 즉시 무효화 | String | O | `8xKq2mVn...` |
 
 ---
 
@@ -1312,7 +1340,7 @@ POST /api/v1/auth/identities/link
 | linkedProvider | 이번에 연결된 제공자. `LOCAL` \| `TOSS` \| `KAKAO` | String(ENUM) | O | `KAKAO` |
 | identities | 연결 완료 후 전체 로그인 수단 | Array | O | `[{}]` |
 | businessId | 연결 후 접근 가능한 대표 사업장 | String | X | `biz_01JAV8` |
-| accessToken | 연결된 사용자 기준으로 재발급된 토큰 | String | O | `eyJhbGciOiJIUzI1NiJ9...` |
+| accessToken | 연결된 사용자 기준으로 재발급된 토큰 | String | O | `eyJhbGciOiJSUzI1NiJ9...` |
 | refreshToken | 재발급 리프레시 토큰 | String | O | `rt_01JT4M2` |
 | linkedAt | 연결 시각 | String | O | `2026-09-05T12:15:00+09:00` |
 
@@ -1325,7 +1353,7 @@ POST /api/v1/auth/identities/link
     { "provider": "KAKAO", "maskedIdentifier": "ka***@kakao", "linkedAt": "2026-09-05T12:15:00+09:00" }
   ],
   "businessId": "biz_01JAV8",
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "rt_01JT4M2",
   "linkedAt": "2026-09-05T12:15:00+09:00"
 }
@@ -1676,7 +1704,7 @@ DELETE /auth/identities/{authIdentityId}
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | `REVIEW` |
+| 상태 | `READY` |
 | 담당자 | 최주연 |
 | 담당 서비스 | Auth/Identity |
 | 요구사항 | FR-AUTH-012 · NFR-007, NFR-009 |
@@ -1746,7 +1774,7 @@ LOCAL 계정 사용자가 비밀번호 재설정 링크를 요청한다. 계정 
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | `REVIEW` |
+| 상태 | `READY` |
 | 담당자 | 최주연 |
 | 담당 서비스 | Auth/Identity |
 | 요구사항 | FR-AUTH-012 · NFR-007, NFR-009 |
@@ -1786,7 +1814,7 @@ LOCAL 계정 사용자가 비밀번호 재설정 링크를 요청한다. 계정 
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
-| 400 | PASSWORD_POLICY_VIOLATION | 비밀번호 정책 불충족 |
+| 400 | VALIDATION_ERROR | 비밀번호 정책 불충족 (`details`에 위반 규칙) |
 | 410 | RESET_TOKEN_EXPIRED | Token 만료 |
 | 409 | RESET_TOKEN_ALREADY_USED | Token 재사용 |
 

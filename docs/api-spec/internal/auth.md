@@ -4,15 +4,76 @@
 >
 > 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.
 
-> [!WARNING]
-> **이 파일은 골격이다.** 소비자(Gateway)가 무엇을 필요로 하는지만 적혀 있다.
-> 실제 계약은 `core` 스키마 소유자인 **최주연**이 채운다.
->
-> 아래 요구는 CLAUDE.md·`NFR`에서 읽어낸 것이고, 필드·경로·형태는 정해지지 않았다.
+| ID | 용도 | 공개 계약 | 소비자 | 상태 |
+|---|---|---|---|---|
+| `AUTH-I01` | 권한 캐시 miss 채우기 | — | Gateway | **미작성** |
+| `AUTH-I02` | 이메일 중복 확인 | `AUTH-01` | Gateway | `READY` |
+| `AUTH-I03` | 이메일 회원가입 | `AUTH-02` | Gateway | `READY` |
+| `AUTH-I04` | 이메일 로그인 | `AUTH-03` | Gateway | `READY` |
+| `AUTH-I05` | 토큰 재발급 | `AUTH-05` | Gateway | `READY` |
+| `AUTH-I06` | 로그아웃 | `AUTH-07` | Gateway | `READY` |
+| `AUTH-I07` | 재설정 메일 요청 | `AUTH-13` | Gateway | `READY` |
+| `AUTH-I08` | 재설정 확정 | `AUTH-14` | Gateway | `READY` |
 
-| ID | 용도 | 소비자 | 상태 |
+> `AUTH-I01`은 아직 골격이다. 소비자(Gateway)가 무엇을 필요로 하는지만 적혀 있고 필드·경로가 정해지지 않았다.
+> `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서 구현했다.
+
+---
+
+## [AUTH-I02] ~ [AUTH-I08] 자체 계정 인증
+
+> 상태: `READY` · 구현: [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331) ·
+> Spec: [자체 계정 인증 기반](../../specs/2026-09-09-local-auth-foundation.md)
+
+Gateway가 공개 `/api/v1/auth/**`를 받아 아래 경로로 넘긴다. 요청·응답 본문은
+[공개 계약](../endpoints/auth.md)의 `AUTH-01`·`02`·`03`·`05`·`07`·`13`·`14`와 같다.
+
+| ID | Method | 경로 | 성공 |
 |---|---|---|---|
-| `AUTH-I01` | 권한 캐시 miss 채우기 | Gateway | **미작성** |
+| `AUTH-I02` | `GET` | `/internal/auth/email-availability?email=` | `200` |
+| `AUTH-I03` | `POST` | `/internal/auth/signup` | `201` · 동일 요청 재시도면 `200` |
+| `AUTH-I04` | `POST` | `/internal/auth/login` | `200` |
+| `AUTH-I05` | `POST` | `/internal/auth/token/refresh` | `200` |
+| `AUTH-I06` | `POST` | `/internal/auth/logout` | `204` |
+| `AUTH-I07` | `POST` | `/internal/auth/password-reset-requests` | `202` |
+| `AUTH-I08` | `POST` | `/internal/auth/password-resets` | `204` |
+
+### 문맥 헤더
+
+**`X-User-Id`·`X-Business-Id`·`X-Store-Id`를 받지 않는다.** 전부 사용자 문맥이 아직 없거나
+문맥 자체가 조회 대상인 호출이다 (§13.3). `X-Request-Id`·`X-Internal-Caller`는 필수다.
+이 계약의 소비자는 Gateway 하나이므로 `X-Internal-Caller` 값은 `gateway`여야 한다. 누락·공백·
+다른 호출자 값은 Controller에 진입시키지 않고 `401 UNAUTHORIZED`로 거절한다.
+
+`AUTH-I03`은 Gateway가 받은 UUID 형식의 `Idempotency-Key`를 그대로 전달해야 한다.
+Gateway는 헤더의 존재와 형식을 검사하고, Auth Service는 같은 키의 동시 요청을 DB에서
+직렬화해 실제 사용자 중복 생성을 막는다. 같은 키와 같은 본문을 다시 보내면 기존 사용자의
+새 Token 쌍을 `200`으로 반환하고, 같은 키에 다른 본문이면 `409 IDEMPOTENCY_KEY_REUSED`다.
+Token 원문은 멱등성 테이블에 저장하지 않는다.
+재시도에서도 현재 LOCAL 자격증명을 사용자 잠금 안에서 다시 검증한다. 가입 후 비밀번호가
+변경됐거나 로그인 수단이 더 이상 유효하지 않으면 과거 가입 본문으로 새 세션을 발급하지 않고
+`409 IDEMPOTENCY_KEY_REUSED`로 거절한다.
+
+`AUTH-I06` 로그아웃은 공개 계약이 `Authorization`을 요구하지만, 끊을 대상은 본문의
+`refreshToken`이 정한다. Refresh Token 자체가 그 세션의 자격증명이므로 사용자 헤더가 없어도
+대상이 정해지고, Gateway는 Access Token 검증만 하고 넘긴다.
+
+### 공개 계약과 다른 점
+
+- **응답에 `user.businessId`와 `onboardingStep`이 없다.** 대표 사업장은 사업장 조회·선택
+  (`S15P21A308-333`)이, 온보딩 단계는 Financial Service의 데이터 연결 상태를 봐야 하므로
+  그 연동이 채운다. **Gateway가 이 두 필드를 채워 공개 응답을 완성해야 한다.**
+- `AUTH-I03`은 `Location`을 반환하지 않는다. 가입 직후 조회 가능한 공개 사용자 자원 URI가
+  확정되지 않았기 때문이다. 존재하지 않는 사업장 URI를 만들지 않으며, 사용자 조회 API가
+  확정되기 전에는 Gateway도 `Location`을 합성하지 않는다.
+- `AUTH-I07`은 계정이 있든 없든 **완전히 같은 202 본문**을 준다. `Location`도 주지 않는다.
+  발급된 Token 원문은 응답에 넣지 않고, 메일 발송 연동(`S15P21A308-416`)이 들어오면 그쪽으로 넘긴다.
+  **그때까지 사용자는 재설정 링크를 받지 못한다.**
+- 요청 제한(`RATE_LIMITED`)은 Redis가 필요해 `S15P21A308-230` 이후다.
+
+### 오류
+
+공개 API와 같은 형식·같은 `ErrorCode`를 쓴다 (§13.4). Gateway는 그대로 전달한다.
 
 ---
 
