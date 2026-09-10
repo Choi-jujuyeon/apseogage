@@ -2457,7 +2457,7 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 | suggestedQuestions | `AVAILABLE`인 기능만으로 만든 추천 질문 | array&lt;string&gt; |
 | externalSourcesAvailable | 외부 상권 자료를 요청에서 허용할 수 있는 상태인지 | boolean |
 
-#### `basis.stale`의 정의 ([`OQ-021`](../../open-questions.md))
+#### `basis.stale`의 정의 ([`OQ-026`](../../open-questions.md))
 
 `AI-14`는 **항상 최신 확정 Twin을 기준으로 고정**한다. 그래서 "최신 Twin보다 오래됐는지"를 글자 그대로 읽으면 이 값은 언제나 `false`이고, 아래 §4의 프런트 처리는 도달할 수 없는 분기가 된다.
 
@@ -2486,7 +2486,7 @@ stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버�
 | `COMMERCIAL_AREA_READ` | Adapter 있음 | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
 
 > [!NOTE]
-> `scenarioId` 미지정에 `NO_DATA_AVAILABLE`을 쓰는 것은 정확한 대응이 아니다. 여섯 값 중 "조회할 대상을 지정하지 않았다"에 해당하는 것이 없다. **가장 가까운 값을 쓰고 이 한계를 여기 적는다** (`OQ-021`).
+> `scenarioId` 미지정에 `NO_DATA_AVAILABLE`을 쓰는 것은 정확한 대응이 아니다. 여섯 값 중 "조회할 대상을 지정하지 않았다"에 해당하는 것이 없다. **가장 가까운 값을 쓰고 이 한계를 여기 적는다** (`OQ-026`).
 >
 > `DEGRADED`·`DISABLED_BY_USER`·`DATA_SOURCE_DISCONNECTED`·`DATA_STALE`·`EXTERNAL_PROVIDER_UNAVAILABLE`은 현재 어떤 경로에서도 산출되지 않는다. 외부 상권 Adapter(`INF-001`)가 붙을 때 이 표를 다시 본다.
 
@@ -2566,7 +2566,7 @@ stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버�
 - capability 상태는 Tool Registry 등록 여부와 데이터 소스 연결 상태로 계산한다. 내부 Tool 목록·파라미터는 응답하지 않는다.
 - `suggestedQuestions`는 `AVAILABLE`인 기능만으로 구성한다. 비가용 기능을 유도하는 질문을 만들지 않는다. **LLM을 부르지 않는다** — 진입 화면이 문장 생성을 기다릴 이유가 없고, AI Service 장애가 진입을 막지 않는다.
 - 기준 버전은 조회 시점의 확정 Twin·계획 버전이다. `AI-11`이 `expectedBasis`로 다시 확인한다.
-- **기준 Twin 버전은 [`FIN-I04`](../internal/financial.md#fin-i04-twin-기준-버전-조회)에서 받는다.** Simulation은 `financial` 스키마를 읽을 수 없어 최신 버전을 스스로 알 수 없다 (`OQ-021`). 계획의 `base_twin_version_id`(내부 PK)를 함께 넘겨 버전 번호로 변환받고, 그 값으로 `stale`을 판정한다 (`OQ-014`).
+- **기준 Twin 버전은 [`FIN-I04`](../internal/financial.md#fin-i04-twin-기준-버전-조회)에서 받는다.** Simulation은 `financial` 스키마를 읽을 수 없어 최신 버전을 스스로 알 수 없다 (`OQ-026`). 계획의 `base_twin_version_id`(내부 PK)를 함께 넘겨 버전 번호로 변환받고, 그 값으로 `stale`을 판정한다 (`OQ-014`).
 - **`FIN-I04` 실패에 부분 성공이 없다.** `AI-11`은 조회 하나가 실패해도 나머지로 답하지만, 여기서 기준을 만들지 못하면 화면이 질문을 보낼 수 없다.
 
 담당 서비스 내부 경로: `Simulation` → `GET /internal/stores/{storeId}/ai/context`. **Gateway 라우팅은 아직 없다** — `FIN-I03`·`AI-11`과 같은 상태다.

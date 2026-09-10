@@ -36,7 +36,7 @@ public record QueryContextResponse(
 
 	/**
 	 * @param stale 이 기준이 최신 Twin 보다 오래됐는가. 계획을 지정하지 않았으면 항상
-	 *              {@code false} 다 — 기준이 곧 최신이다 ({@code OQ-021})
+	 *              {@code false} 다 — 기준이 곧 최신이다 ({@code OQ-026})
 	 */
 	public record Basis(
 			long twinVersion,

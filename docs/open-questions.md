@@ -3,7 +3,9 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-10 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-10 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설)
+>
+> **OQ-026~030 은 원래 021~025 였다.** 227(Seed/Backtest)이 같은 번호를 쓰고 있어 2026-09-10 에 재번호했다. 그쪽 참조가 생성기(`infra/seed/tools/generate_seed.py`)와 데이터 파일(`scenario-inputs.json` 의 `openQuestion`)에 박혀 있어, 옮기면 seed 재생성이 필요하다. 내 참조는 전부 평문이라 **비켜 준 쪽이 내 쪽**이다.
 
 ## 이 문서를 읽는 방법
 
@@ -581,7 +583,7 @@ docs/api-spec/endpoints/sim.md · docs/api-spec/simulation-job-contract.md
 남은 개선 여지는 `409` 왕복뿐이다. 조회 전에 버전을 대조하려면 "최신 버전만 돌려주는" 계약이 따로 필요한데, 지금 그것을 만들 이유가 없다 — 어긋난 요청은 드물고(화면이 방금 `AI-14` 를 불렀다) 잘못된 답을 내지도 않는다.
 
 > [!WARNING]
-> **위 마지막 문단의 전제가 틀렸다** (2026-09-10 확인). `AI-14` 도 Simulation Service 소관이라 최신 Twin 버전을 스스로 알 수 없다. "최신 버전만 돌려주는 계약"은 선택적 최적화가 아니라 `AI-14` 의 **전제 조건**이며, `FIN-I04` 로 신설했다 — [`OQ-021`](#oq-021--ai-14-도-최신-twin-버전을-알-수-없다-oq-020-의-전제-오류).
+> **위 마지막 문단의 전제가 틀렸다** (2026-09-10 확인). `AI-14` 도 Simulation Service 소관이라 최신 Twin 버전을 스스로 알 수 없다. "최신 버전만 돌려주는 계약"은 선택적 최적화가 아니라 `AI-14` 의 **전제 조건**이며, `FIN-I04` 로 신설했다 — [`OQ-026`](#oq-026--ai-14-도-최신-twin-버전을-알-수-없다-oq-020-의-전제-오류).
 >
 > `expectedBasis.twinVersion` 을 필수로 한 결정(C)과 조회 후 `409 VERSION_CONFLICT` 로 대조하는 설계는 **그대로 유효하다.** 바뀐 것은 "그 값을 `AI-14` 가 어떻게 얻는가"뿐이다.
 
@@ -590,7 +592,7 @@ docs/api-spec/endpoints/sim.md · docs/api-spec/simulation-job-contract.md
 
 ---
 
-## OQ-021 — `AI-14` 도 최신 Twin 버전을 알 수 없다 (`OQ-020` 의 전제 오류)
+## OQ-026 — `AI-14` 도 최신 Twin 버전을 알 수 없다 (`OQ-020` 의 전제 오류)
 
 **상태**: `RESOLVED` (2026-09-10, 고대영 — `AI-14` 계약 담당)
 
@@ -652,7 +654,7 @@ stale = (scenarioId 를 지정했고) && (그 계획의 base twin version < 최�
 
 ---
 
-## OQ-022 — `AI-11` 이 `409 TWIN_NOT_READY` 를 반환할 수 없다 (계약 둘이 정면 충돌)
+## OQ-027 — `AI-11` 이 `409 TWIN_NOT_READY` 를 반환할 수 없다 (계약 둘이 정면 충돌)
 
 **상태**: `OPEN` — **김민서**(`FIN-I02` 제공자) · **고대영**(`AI-11` 계약) 공동 결정 필요
 
@@ -688,7 +690,7 @@ stale = (scenarioId 를 지정했고) && (그 계획의 base twin version < 최�
 
 ---
 
-## OQ-023 — `AI-11` 응답이 계약 필드 여러 개를 담지 않는다
+## OQ-028 — `AI-11` 응답이 계약 필드 여러 개를 담지 않는다
 
 **상태**: `OPEN` — **박재명**(FE 소비자) · **고대영**(계약) 확인 필요
 
@@ -720,7 +722,7 @@ stale = (scenarioId 를 지정했고) && (그 계획의 base twin version < 최�
 
 ---
 
-## OQ-024 — `FIN-I02` 의 `cashIn` 이 POS 매출을 현금 유입으로 셀 수 있다 (`BR-001`)
+## OQ-029 — `FIN-I02` 의 `cashIn` 이 POS 매출을 현금 유입으로 셀 수 있다 (`BR-001`)
 
 **상태**: `OPEN` — **김민서**(`financial` 스키마·데이터 규칙 소유) 결정 필요
 
@@ -764,7 +766,7 @@ COMMENT ON COLUMN financial.cash_flow_event.affects_cash_balance IS
 
 ---
 
-## OQ-025 — `warnings` 가 실제로는 절대 채워지지 않는다 (`FR-AI-017` 미충족)
+## OQ-030 — `warnings` 가 실제로는 절대 채워지지 않는다 (`FR-AI-017` 미충족)
 
 **상태**: `OPEN` — **고대영** (설계 판단. 다음 작업 범위 결정용)
 
@@ -792,15 +794,6 @@ COMMENT ON COLUMN financial.cash_flow_event.affects_cash_balance IS
 `AI-14` 작업(`S15P21A308-391`)이 어차피 `CapabilityResolver` 에 `reasonCode` 산출을 추가한다. 그 결과를 챗봇 경로에서도 쓰면 A 는 작은 변경이다. B 는 "쓸 수 없는 줄 알면서 실행을 시도한다"는 낭비를 되살린다.
 
 **`AI-14` 구현 후에 착수한다** — 같은 재료를 두 번 만들지 않기 위해서다.
-
----
-
-## 갱신 규칙
-
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **026**)
-- 결정이 나오면 `RESOLVED`로 바꾸고 **결정 내용 · 근거 · 반영 위치 · 날짜**를 적는다
-- `PROVISIONAL`을 확정으로 인용하지 않는다. 구현 근거로 쓰려면 먼저 담당자 확인을 받는다
-- 상위 문서(요구사항·API 명세·Event Contract)를 고쳤으면 **반영 위치**에 그 경로를 적는다
 
 ---
 
@@ -905,3 +898,20 @@ Migration 을 추가하고 Job Worker 를 고치면 최소 변경 원칙(CLAUDE.
 
 **2026-09-10 사용자 확인**: `sim.md` 를 포함한 Simulation 영역이 모두 같은 담당(최태선)이며
 BE-023 에서 위 2단계를 함께 반영하기로 했다.
+
+---
+
+## 갱신 규칙
+
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **031**)
+- **번호를 붙이기 전에 미병합 브랜치까지 확인한다.** `origin/Develop` 만 보면 다른 사람의
+  작업 브랜치에 있는 번호가 보이지 않아 2026-09-10 에 실제로 겹쳤다:
+  ```bash
+  git fetch origin --prune
+  for b in $(git branch -r | grep -v HEAD); do
+    git show "$b:docs/open-questions.md" 2>/dev/null | grep '^## OQ-'
+  done | sort -u
+  ```
+- 결정이 나오면 `RESOLVED`로 바꾸고 **결정 내용 · 근거 · 반영 위치 · 날짜**를 적는다
+- `PROVISIONAL`을 확정으로 인용하지 않는다. 구현 근거로 쓰려면 먼저 담당자 확인을 받는다
+- 상위 문서(요구사항·API 명세·Event Contract)를 고쳤으면 **반영 위치**에 그 경로를 적는다

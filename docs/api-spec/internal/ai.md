@@ -117,8 +117,8 @@ POST /internal/ai/tool-plans
 
 | HTTP | code | 조건 |
 |---|---|---|
-| `400` | `VALIDATION_ERROR` | 필수 필드 누락 |
-| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 |
+| `400` | `VALIDATION_ERROR` | 요청 형식 오류 (필수 필드 누락·모르는 필드·타입 불일치·비 JSON) |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 · 모델 응답이 계약과 다른 모양 |
 | `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
 | `503` | `AI_UNAVAILABLE` | LLM 장애 |
 
@@ -199,8 +199,8 @@ AI Service가 알아야 할 것은 아니지만, **왜 위 규칙이 강제인�
 
 | HTTP | code | 조건 |
 |---|---|---|
-| `400` | `VALIDATION_ERROR` | `metrics` 누락 |
-| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 |
+| `400` | `VALIDATION_ERROR` | 요청 형식 오류 (`metrics` 누락 포함) |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 · 모델 응답이 계약과 다른 모양 |
 | `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
 | `503` | `AI_UNAVAILABLE` | LLM 장애·타임아웃 |
 
@@ -258,6 +258,38 @@ POST /internal/ai/structures
 ### 3. 오류
 
 `AI-I01`과 같다.
+
+---
+
+## 공통 — 오류 봉투와 경계 (`S15P21A308-341`)
+
+세 엔드포인트가 같은 규칙을 쓴다.
+
+### 응답 형태
+
+```json
+{ "code": "VALIDATION_ERROR", "message": "요청 형식이 올바르지 않습니다." }
+```
+
+**`code`와 `message`만 담는다.** `detail` 배열·`input`·`loc`·예외 문자열을 넣지 않는다.
+
+> [!IMPORTANT]
+> **거절하는 것만으로 부족하다.** FastAPI 기본 검증 핸들러는 거절하면서 **입력값을 응답에 되비친다** — `{"type":"extra_forbidden","loc":["body","rawAccount"],"input":"<원문 그대로>"}`. 모르는 필드에 계좌번호가 실려 오면 그 값이 오류 본문으로 돌아와 호출자의 로그에 남는다 (`NFR-034`·`NFR-006`·`FR-AI-019`).
+>
+> 그래서 기본 핸들러를 쓰지 않고 `app/main.py`에서 갈아끼운다. 어느 필드가 틀렸는지는 **로그에만, 값은 빼고** 남긴다.
+
+### 입력 오류와 출력 오류를 나눈다
+
+| 무엇이 잘못됐나 | HTTP | code |
+|---|---|---|
+| 요청 형식 — 필수 필드 누락·모르는 필드·타입 불일치·비 JSON | `400` | `VALIDATION_ERROR` |
+| **모델 출력** — 계약과 다른 모양·타입, 응답 모델 검증 실패 | `422` | `AI_SCHEMA_ERROR` |
+| 제공자 사용량 제한 | `429` | `AI_RATE_LIMITED` |
+| 제공자 장애·타임아웃·키 미설정 | `503` | `AI_UNAVAILABLE` |
+
+**둘을 같은 코드로 두지 않는 이유**: 소비자가 "내가 잘못 보냈다"와 "모델이 이상하게 답했다"를 구분해야 한다. 전자는 재시도해도 소용없고, 후자는 재생성 대상이다. 이전에는 모델이 `{"headline": []}`처럼 잘못된 타입을 주면 **미처리 `500`**이 나갔고, 소비자가 그것을 제공자 장애로 읽어 `AI_UNAVAILABLE` 경로를 탔다.
+
+**모든 예외를 잡는 핸들러는 만들지 않는다.** 그러면 진짜 버그가 `422`로 위장돼 조용히 넘어간다. Pydantic 검증 오류만 잡는다.
 
 ---
 

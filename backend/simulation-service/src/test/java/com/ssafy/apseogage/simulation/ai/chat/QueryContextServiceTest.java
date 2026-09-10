@@ -33,7 +33,7 @@ import org.mockito.Mockito;
  * <p>확인할 것은 세 가지다.
  *
  * <ol>
- *   <li><b>{@code stale} 판정</b> — {@code OQ-021} 이 정한 뜻대로 동작하는가
+ *   <li><b>{@code stale} 판정</b> — {@code OQ-026} 이 정한 뜻대로 동작하는가
  *   <li><b>기능 × 사유 매핑</b> — 화면이 안내 문구를 분기할 수 있는가 ({@code FR-AI-017})
  *   <li><b>실패를 감추지 않는가</b> — 빈 기준으로 {@code 200} 을 주지 않는가
  * </ol>
@@ -104,7 +104,7 @@ class QueryContextServiceTest {
 	// ────────────────────────────────────────────────────────────
 
 	@Nested
-	@DisplayName("stale 판정 (OQ-021)")
+	@DisplayName("stale 판정 (OQ-026)")
 	class Stale {
 
 		@Test
@@ -210,7 +210,7 @@ class QueryContextServiceTest {
 		}
 
 		@Test
-		@DisplayName("계획 미지정 → PLAN 이 NO_DATA_AVAILABLE (계약 6개 값의 한계, OQ-021)")
+		@DisplayName("계획 미지정 → PLAN 이 NO_DATA_AVAILABLE (계약 6개 값의 한계, OQ-026)")
 		void planWithoutScenario() {
 			QueryContext context = service(
 					registryWith(ToolCode.STORE_FINANCIAL_READ),

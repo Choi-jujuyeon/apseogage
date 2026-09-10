@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 읽을 수 없으므로(CLAUDE.md §6) 최신 확정 Twin 의 버전 번호를 스스로 알 수 없다.
  * {@code AI-11} 이 {@code expectedBasis.twinVersion} 을 필수로 받고({@code OQ-020})
  * 그 값의 출처가 {@code AI-14} 인 이상, 이 계약 없이는 챗봇 진입 경로가 성립하지 않는다
- * ({@code OQ-021}).
+ * ({@code OQ-026}).
  *
  * <p>{@code FIN-I02}·{@code FIN-I03} 이 세운 {@code /internal} 패턴을 그대로 따른다 —
  * 범위는 헤더가 정본이고({@code OQ-013}) 경로의 {@code storeId} 는 자원 식별자
