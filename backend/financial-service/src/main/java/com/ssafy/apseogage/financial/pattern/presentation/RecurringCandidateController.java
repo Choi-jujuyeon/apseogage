@@ -5,18 +5,23 @@ import com.ssafy.apseogage.financial.common.api.PageResponse;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
+import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateDecision;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
 import com.ssafy.apseogage.financial.pattern.domain.PatternStatus;
+import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 반복 후보 확인 API (`FIN-I04` — 공개 계약 {@code REC-01} 을 Gateway 가 여기로 라우팅한다).
+ * 반복 후보 확인 API (`FIN-I04` · `FIN-I05` — 공개 계약 {@code REC-01} · {@code REC-02} 를
+ * Gateway 가 여기로 라우팅한다).
  *
  * <p><b>{@code /internal} 아래에 두는 이유.</b> 도메인 서비스는 외부 진입점이 아니다. 공개
  * {@code /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates} 는 Gateway 가
@@ -35,9 +40,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecurringCandidateController {
 
 	private final RecurringCandidateQuery query;
+	private final RecurringCandidateDecision decision;
 
-	public RecurringCandidateController(RecurringCandidateQuery query) {
+	public RecurringCandidateController(
+			RecurringCandidateQuery query, RecurringCandidateDecision decision) {
+
 		this.query = query;
+		this.decision = decision;
 	}
 
 	/**
@@ -68,6 +77,65 @@ public class RecurringCandidateController {
 		return PageResponse.of(
 				found.getContent().stream().map(RecurringCandidateResponse::from).toList(),
 				found.getNumber(), found.getSize(), found.getTotalElements());
+	}
+
+	/**
+	 * 후보 확인·수정·제외 ({@code REC-02}).
+	 *
+	 * <p>{@code PATCH} 다 — 보내지 않은 필드는 바뀌지 않는다. 확정값은 추정값을 덮지 않고
+	 * {@code confirmed_*} 에 따로 쓰인다 (FR-NORM-010).
+	 *
+	 * @throws BusinessException {@code UNAUTHORIZED} — 필수 헤더 누락 (Resolver 판정).
+	 *                           {@code RESOURCE_NOT_FOUND} — 경로와 헤더의 매장 불일치.
+	 *                           {@code CANDIDATE_NOT_FOUND} — 후보가 없거나 다른 사업장 것.
+	 *                           {@code CANDIDATE_ALREADY_PROCESSED} — 이미 처리한 후보.
+	 *                           {@code VALIDATION_ERROR} — 모르는 상태값, {@code MODIFIED}
+	 *                           인데 분류 누락, 주기 보정 시도
+	 */
+	@PatchMapping("/{candidateId}")
+	public RecurringCandidateDecisionResponse decide(
+			@PathVariable long storeId,
+			@PathVariable String candidateId,
+			@RequestBody RecurringCandidateDecisionRequest request,
+			InternalContext context) {
+
+		if (!context.matchesStore(storeId)) {
+			throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+		}
+		if (request.frequency() != null) {
+			// 받아놓고 버리면 사용자는 반영된 줄 안다. 저장할 곳이 생기면 그때 받는다
+			// (Spec 제외 범위 · §예외 상황).
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+					"주기 수정은 아직 지원하지 않습니다.");
+		}
+
+		return RecurringCandidateDecisionResponse.from(decision.apply(
+				context.businessId(), storeId, candidateId,
+				parseDecision(request.status()), parseCategory(request.category()),
+				request.amount(), request.label(), request.endsAt()));
+	}
+
+	/**
+	 * 처리 결과 파싱. {@code DETECTED} 는 사용자가 고를 수 있는 값이 아니다 — 탐지가
+	 * 만드는 상태이고, 계약의 {@code status} 도 셋만 허용한다.
+	 */
+	private static PatternStatus parseDecision(String status) {
+		PatternStatus parsed = parseStatus(status);
+		if (parsed == null || parsed == PatternStatus.DETECTED) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "처리 결과를 확인해 주세요.");
+		}
+		return parsed;
+	}
+
+	private static RecurringCategory parseCategory(String category) {
+		if (category == null || category.isBlank()) {
+			return null;
+		}
+		try {
+			return RecurringCategory.valueOf(category.trim());
+		} catch (IllegalArgumentException e) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "분류 값을 확인해 주세요.");
+		}
 	}
 
 	/**

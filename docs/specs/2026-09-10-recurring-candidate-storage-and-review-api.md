@@ -33,16 +33,16 @@
 
 **②-2 다음 발생일 계산 공유** — `RecurringDetector` 의 `nextExpectedOn` 을 순수 타입으로 추출해 탐지 시점과 조회 시점이 **같은 함수**를 쓴다. 규칙은 바꾸지 않는다. §DB 영향
 
-**③ `REC-01` 후보 목록 조회**
+**③ `REC-01` 후보 목록 조회** — 완료. §구현 검증 기록 6
 
 - 상태 필터 · 페이지네이션
 - **전체 정렬 후 페이지 분할** 5단계 (`FR-NORM-013`)
 - `classificationSource` 를 저장값에서 파생 (`FR-NORM-008`, `BR-004`)
 
-**④ `REC-02` 단건 확인·수정·제외** (`FR-NORM-006`)
+**④ `REC-02` 단건 확인·수정·제외** (`FR-NORM-006`) — 완료. §구현 검증 기록 7
 
 - 추정값을 덮지 않고 확정값을 따로 쓴다
-- 이미 처리한 후보 재요청은 `409`
+- 이미 처리한 후보 재요청은 `409`. 동시 요청은 행 잠금으로 막는다
 
 **⑤ `REC-03` 일괄 확정** (`FR-NORM-006`)
 
@@ -388,6 +388,16 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - `size` — 규약이 "최대 100" 이라고만 정했다. 1~100 으로 잘라낸다. `page` 가 음수인 것은 잘라낼 방법이 없으므로 `400`
 - `suggested_category` `NULL`(`V1` 시절 행)은 응답에서 `UNCLASSIFIED` 다 — 계약이 필수 필드로 두고, 정렬 규칙의 `COALESCE` 와 같은 해석이다
 
+### 8. `REC-02` — `twinRebuildRequired` 는 항상 `true`, `404` 는 두 코드
+
+**`twinRebuildRequired`.** `REC-02` 가 성공했다는 것은 사용자가 후보를 확정·수정·제외했다는 뜻이고, 그것은 Twin 이 쓰는 <b>입력이 바뀌었다</b>는 뜻이다. Twin 이 아직 없어도 사용자가 할 일은 같다 — `TWIN-01` 은 "생성·재생성" 이다. Twin 존재 여부를 조회해 `false` 를 내려도 화면의 다음 행동이 달라지지 않으므로 **조회하지 않는다.** 더 세밀한 신호가 필요해지면 낡음 판정의 주인인 `TWIN-01` 이 정한다.
+
+**`404` 두 코드.** `common.md` §13.4 는 내부 호출의 404 를 `RESOURCE_NOT_FOUND` 로 정하고 `REC-02` 계약은 `CANDIDATE_NOT_FOUND` 를 요구한다. 조건이 다르므로 충돌이 아니다 — 경로/헤더 매장 불일치는 전자(`FIN-I03` 선례), 후보가 없거나 남의 것이면 후자다. 둘 다 `404` 라 자원 존재 여부는 새지 않는다.
+
+**동시 요청.** 행 잠금으로 막는다. `@Version` 컬럼을 더하지 않아 스키마가 그대로이고, 진 쪽이 기다렸다가 갱신된 상태를 보고 정상적으로 `409` 를 만든다. 후보 확정은 초당 수천 건이 오는 경로가 아니라 대기 비용이 문제되지 않는다.
+
+**사업자 공용 후보의 확정.** `store_id IS NULL` 후보는 그 사업장의 어느 매장 경로로도 확정할 수 있다. §결정 기록 5 가 목록에 포함하기로 했으므로 확정도 되어야 한다 — 아니면 화면에 보이는데 누를 수 없다.
+
 ## Event 영향
 
 **없음.**
@@ -524,3 +534,13 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - `internal/financial.md` 에 `FIN-I04` 등록
 
 전체 회귀 **891건 통과** (실패 0 · 오류 0 · 건너뜀 0).
+
+### 7. `REC-02` 확인·수정·제외 (2026-09-10)
+
+`RecurringCandidateDecision`(application) · `RecurringCandidateDecisionRequest`·`Response` · `RecurringCandidateController.decide` · `RecurringPatternEntity.applyDecision`·`isProcessed` · `RecurringPatternRepository.findByPublicIdForUpdate`(`PESSIMISTIC_WRITE`) · `ErrorCode` +2(`CANDIDATE_NOT_FOUND` · `CANDIDATE_ALREADY_PROCESSED`).
+
+- `RecurringCandidateDecisionTest` **17건** (Testcontainers) — 세 전이, 추정값 보존, `PATCH` 의미론(보내지 않은 필드 불변), 재처리 `409`(세 상태 모두), 없는 후보·타 사업장·타 매장 `404`(남의 행 불변), `MODIFIED` 분류 누락 `400`(롤백), `DETECTED` 거절, 음수 금액 거절, 사업자 공용 후보 확정, 응답 폴백·확정값 우선
+- `RecurringCandidateControllerTest` +9 — 수정 결과 계약 필드, `endsAt` 전달, `frequency` `400`, 모르는 enum `400`, `DETECTED` `400`, `409`, `CANDIDATE_NOT_FOUND`, 매장 불일치 `RESOURCE_NOT_FOUND`, 헤더 누락 `401`
+- `internal/financial.md` 에 `FIN-I05` 등록
+
+전체 회귀 **917건 통과** (실패 0 · 오류 0 · 건너뜀 0).

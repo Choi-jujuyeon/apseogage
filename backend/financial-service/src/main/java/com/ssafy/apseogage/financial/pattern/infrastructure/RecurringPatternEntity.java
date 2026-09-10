@@ -277,6 +277,68 @@ public class RecurringPatternEntity {
 	}
 
 	/**
+	 * 사용자의 확인·수정·제외를 적용한다 ({@code REC-02}, FR-NORM-006).
+	 *
+	 * <h2>추정값을 덮지 않는다</h2>
+	 * 확정 분류·금액은 {@code confirmed_*} 에 따로 쓴다. {@code suggested_category} ·
+	 * {@code average_amount} 는 탐지값 그대로 남아 되돌리기의 원본이 된다 (FR-NORM-010).
+	 *
+	 * <h2>{@code null} 은 "변경 없음" 이다</h2>
+	 * {@code PATCH} 이므로 보내지 않은 필드는 건드리지 않는다. 계약에서 {@code category} 만
+	 * {@code MODIFIED} 일 때 필수이고 나머지는 선택이다.
+	 *
+	 * <p>상태 검사는 호출자가 먼저 한다 — 여기서 던지면 어느 오류 코드로 내릴지를 이
+	 * 계층이 알아야 한다. {@link #isProcessed()} 를 보고 {@code 409} 를 만드는 것은
+	 * application 의 몫이다. 그래도 마지막 방어로 한 번 더 막는다.
+	 *
+	 * @param decision {@link PatternStatus#CONFIRMED} · {@link PatternStatus#MODIFIED} ·
+	 *                 {@link PatternStatus#EXCLUDED} 중 하나
+	 * @param category 확정 분류. {@code MODIFIED} 면 필수
+	 * @param amount   확정 금액(원). 음수는 받지 않는다 — DB CHECK 와 같은 규칙이다
+	 * @param label    사용자 지정 명칭
+	 * @param endsAt   반복 종료 예정일
+	 * @param now      갱신 시각. 도메인이 시계를 읽지 않으므로 밖에서 받는다
+	 */
+	public void applyDecision(PatternStatus decision, RecurringCategory category,
+			Long amount, String label, LocalDate endsAt, Instant now) {
+
+		Objects.requireNonNull(decision, "decision");
+		Objects.requireNonNull(now, "now");
+		if (decision == PatternStatus.DETECTED) {
+			throw new IllegalArgumentException("DETECTED 는 탐지가 만드는 값이지 사용자의 결정이 아니다");
+		}
+		if (isProcessed()) {
+			throw new IllegalStateException("이미 처리한 후보다: " + publicId + " / " + patternStatus);
+		}
+		if (decision == PatternStatus.MODIFIED && category == null) {
+			throw new IllegalArgumentException("MODIFIED 는 확정 분류가 있어야 한다");
+		}
+		if (amount != null && amount < 0) {
+			throw new IllegalArgumentException("금액은 원 단위 0 이상이다: " + amount);
+		}
+
+		this.patternStatus = decision;
+		if (category != null) {
+			this.confirmedCategory = category;
+		}
+		if (amount != null) {
+			this.confirmedAmount = amount;
+		}
+		if (label != null) {
+			this.label = label;
+		}
+		if (endsAt != null) {
+			this.endsAt = endsAt;
+		}
+		this.updatedAt = now;
+	}
+
+	/** 사용자가 이미 답한 후보인가. {@code DETECTED} 만 아직 답하지 않은 상태다. */
+	public boolean isProcessed() {
+		return patternStatus != PatternStatus.DETECTED;
+	}
+
+	/**
 	 * 분류 근거를 컬럼 길이에 맞춘다.
 	 *
 	 * <p>PostgreSQL 은 {@code VARCHAR} 초과를 잘라주지 않고 {@code 22001} 로 거절한다.

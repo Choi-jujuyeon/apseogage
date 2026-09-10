@@ -73,6 +73,18 @@ public enum ErrorCode {
 			"이미 계산이 진행 중입니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
+	/**
+	 * 반복 후보를 찾을 수 없다 (REC-02·REC-03).
+	 *
+	 * <p>매장 불일치의 {@code RESOURCE_NOT_FOUND} 와 나눈다 — 그쪽은 "이 경로로 볼 수 있는
+	 * 매장이 아니다" 이고 이쪽은 "그 후보가 없다" 다. 둘 다 {@code 404} 라 존재 여부는
+	 * 새지 않는다.
+	 */
+	CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"반복 거래 후보를 찾을 수 없습니다."),
+	/** 이미 확인·수정·제외한 후보를 다시 처리하려 했다 (REC-02, FR-NORM-006). */
+	CANDIDATE_ALREADY_PROCESSED(HttpStatus.CONFLICT,
+			"이미 처리한 후보입니다."),
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,
 			"필수값이 입력되지 않은 카드가 있어 실행할 수 없습니다."),
 	CARD_LOCKED(HttpStatus.UNPROCESSABLE_ENTITY,

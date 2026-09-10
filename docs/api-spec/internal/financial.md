@@ -12,6 +12,7 @@
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | `REVIEW` |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
 | [`FIN-I04`](#fin-i04-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
+| [`FIN-I05`](#fin-i05-반복-후보-확인수정제외) | 반복 후보 확인·수정·제외 | Gateway (`REC-02`) | **구현됨** |
 
 ---
 
@@ -388,3 +389,92 @@ GET /internal/stores/{storeId}/recurring-candidates?status={PatternStatus}&page=
 - [x] `PAYROLL` 후보의 `counterparty` 가 가려진다
 - [x] 필수 헤더 누락 `401` · 매장 불일치 `404` · 모르는 `status` `400` (`RecurringCandidateControllerTest`)
 - [x] `sort` 쿼리가 무시된다
+
+---
+
+## [FIN-I05] 반복 후보 확인·수정·제외
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-237`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `REC-02` 를 여기로 라우팅한다 |
+| 타임아웃 | 호출자가 정한다 (§13.5). 단건 갱신이라 3초 안에 답한다 |
+| 근거 | `REC-02`, `FR-NORM-006`, `FR-NORM-008`, `FR-NORM-010`, `BR-004`, `BR-029` |
+
+### 1. Request
+
+```
+PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}
+Content-Type: application/json
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `candidateId` | O | 후보 공개 식별자 (`rp_...`) |
+| `status` | O | `CONFIRMED` · `MODIFIED` · `EXCLUDED` |
+| `category` | △ | `RecurringCategory`. **`MODIFIED` 면 필수** |
+| `amount` | | 확정 금액. 원 단위 정수, 0 이상 |
+| `endsAt` | | 반복 종료 예정일 |
+| `label` | | 사용자 지정 명칭 |
+| `frequency` | | **받지 않는다.** 값이 오면 `400` — 아래 |
+
+> [!IMPORTANT]
+> **`PATCH` 의미론이다.** 보내지 않은 필드는 바뀌지 않는다.
+>
+> **`frequency` 보정은 이번 범위가 아니다.** 저장할 컬럼이 없어 받아두면 조용히 버려지고 사용자는 반영된 줄 안다. 무시하지 않고 `400` 으로 거절한다. 필요해지면 `confirmed_frequency`·`confirmed_expected_day` 를 더한다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `REC-02`) | `PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}` |
+| Financial (내부, `FIN-I05`) | `PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}` |
+
+### 3. Response — 200 OK
+
+`REC-02` 의 응답 본문과 **같다** — `candidateId` · `status` · `category` · `amount` · `label` · `twinRebuildRequired`.
+
+| 필드 | 어떻게 만드는가 |
+|---|---|
+| `category` | `COALESCE(confirmed_category, suggested_category)`. 제외한 후보도 *"임대료로 추정했다"* 를 남긴다 |
+| `amount` | `COALESCE(confirmed_amount, average_amount)` |
+| `twinRebuildRequired` | **항상 `true`.** `REC-02` 성공은 Twin 의 입력이 바뀌었다는 뜻이다. Twin 이 없어도 사용자가 할 일은 같다 — `TWIN-01` 은 "생성·재생성" 이다 |
+
+**추정값을 덮지 않는다.** `suggested_category`·`average_amount` 는 탐지값 그대로 남아 되돌리기의 원본이 된다 (`FR-NORM-010`). 확정 여부는 `confirmed_*` 가 말하고 `REC-01` 의 `classificationSource` 가 `USER_INPUT` 으로 파생된다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 모르는 `status`·`category`, `MODIFIED` 인데 `category` 누락, 음수 `amount`, `frequency` 전달, `status`=`DETECTED` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치 |
+| `404` | `CANDIDATE_NOT_FOUND` | 후보가 없거나 다른 사업장의 것 |
+| `409` | `CANDIDATE_ALREADY_PROCESSED` | `DETECTED` 가 아닌 후보 |
+
+> [!NOTE]
+> **404 가 두 코드로 갈린다.** §13.4 는 내부 호출의 404 를 `RESOURCE_NOT_FOUND` 로 정하고 `REC-02` 계약은 `CANDIDATE_NOT_FOUND` 를 요구한다. 조건이 다르므로 둘 다 쓴다 — 전자는 *"이 경로로 볼 수 있는 매장이 아니다"*, 후자는 *"그 후보가 없다"* 다. 둘 다 `404` 라 자원 존재 여부는 새지 않는다.
+
+### 5. 동시 요청
+
+확정 버튼을 두 번 누르면 두 요청이 같은 행을 읽는다. 잠금이 없으면 둘 다 `DETECTED` 를 보고 `200` 이 두 번 나가 `409` 가 의미를 잃는다.
+
+**행 잠금(`SELECT … FOR UPDATE`)으로 막는다.** `@Version` 컬럼을 더하지 않아 스키마가 그대로이고, 진 쪽은 예외를 받는 대신 기다렸다가 갱신된 상태를 보고 정상적으로 `409` 를 만든다.
+
+### 6. 사업자 공용 후보
+
+`store_id` 가 `NULL` 인 후보(사업자 공용 고정비)는 **그 사업장의 어느 매장 경로로도 확정할 수 있다.** `FIN-I04` 가 목록에 포함하므로, 화면에 보이는데 누를 수 없는 상태를 만들지 않는다. 확정해도 매장에 매이지 않는다.
+
+### 7. 검증 항목
+
+- [x] `CONFIRMED`·`MODIFIED`·`EXCLUDED` 세 전이가 저장된다
+- [x] 확정값이 추정값을 덮지 않는다 (`suggested_category`·`average_amount` 유지)
+- [x] 보내지 않은 필드는 바뀌지 않는다
+- [x] 이미 처리한 후보 → `409` (세 상태 모두에서)
+- [x] 없는 후보·다른 사업장·다른 매장 → `404 CANDIDATE_NOT_FOUND`, 남의 행은 바뀌지 않는다
+- [x] `MODIFIED` 인데 `category` 누락 → `400`, 아무것도 바뀌지 않는다
+- [x] `frequency` 전달 → `400`
+- [x] 사업자 공용 후보를 매장 경로로 확정할 수 있다
+- [x] `EXCLUDED` 후보의 응답 `category` 가 추정값으로 채워진다

@@ -2,10 +2,12 @@ package com.ssafy.apseogage.financial.pattern.infrastructure;
 
 import com.ssafy.apseogage.financial.pattern.domain.Direction;
 import com.ssafy.apseogage.financial.pattern.domain.Frequency;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,6 +20,21 @@ public interface RecurringPatternRepository extends JpaRepository<RecurringPatte
 	 * 노출하지 않는다 (API 공통규약 §5).
 	 */
 	Optional<RecurringPatternEntity> findByPublicId(String publicId);
+
+	/**
+	 * 쓰기 전에 잠그고 찾는다 ({@code REC-02} · {@code REC-03}).
+	 *
+	 * <p><b>왜 잠그는가.</b> 확정 버튼을 두 번 누르면 두 요청이 같은 행을 읽고 둘 다
+	 * {@code DETECTED} 를 본다. 그러면 상태 검사를 둘 다 통과해 {@code 200} 이 두 번
+	 * 나가고 {@code 409 CANDIDATE_ALREADY_PROCESSED} 가 의미를 잃는다.
+	 *
+	 * <p>{@code @Version} 컬럼을 더하지 않고 행 잠금으로 푼다 — 스키마를 바꾸지 않고,
+	 * 진 쪽이 예외를 받는 대신 <b>기다렸다가 갱신된 상태를 보고</b> 정상적으로 {@code 409}
+	 * 를 만든다. 후보 확정은 초당 수천 건이 오는 경로가 아니라 대기 비용이 문제되지 않는다.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT p FROM RecurringPatternEntity p WHERE p.publicId = :publicId")
+	Optional<RecurringPatternEntity> findByPublicIdForUpdate(@Param("publicId") String publicId);
 
 	/**
 	 * 동일성 키로 찾는다 — 재동기화가 같은 후보를 다시 만들지 않게 한다.

@@ -9,12 +9,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ssafy.apseogage.financial.common.error.BusinessException;
+import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.error.GlobalExceptionHandler;
 import com.ssafy.apseogage.financial.common.web.InternalContextResolver;
 import com.ssafy.apseogage.financial.common.web.RequestIdFilter;
+import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateDecision;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
 import com.ssafy.apseogage.financial.pattern.domain.CandidateKey;
@@ -31,6 +35,7 @@ import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEntity;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEvidenceReader.EvidenceRow;
 import com.ssafy.apseogage.financial.pattern.presentation.RecurringCandidateController;
+import org.springframework.http.MediaType;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -52,10 +57,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * {@code FIN-I04} — {@code REC-01} 의 HTTP 경계.
+ * {@code FIN-I04} · {@code FIN-I05} — {@code REC-01} · {@code REC-02} 의 HTTP 경계.
  *
  * <p><b>Docker 가 필요하지 않다.</b> 유스케이스를 mock 으로 두고 헤더·경로·상태 코드·응답 모양만
- * 본다. 정렬·필터·조립은 {@code RecurringCandidateQueryTest} 가 실제 DB 로 덮는다.
+ * 본다. 정렬·필터·조립은 {@code RecurringCandidateQueryTest} 가, 전이·소유·잠금은
+ * {@code RecurringCandidateDecisionTest} 가 실제 DB 로 덮는다.
  *
  * <p>{@code standaloneSetup} 을 쓴다 — {@code FIN-I03} 의 {@code DiagnosticsSummaryControllerTest}
  * 와 같은 구조다.
@@ -68,6 +74,7 @@ class RecurringCandidateControllerTest {
 	private static final String PATH = "/internal/stores/{storeId}/recurring-candidates";
 
 	private RecurringCandidateQuery query;
+	private RecurringCandidateDecision decision;
 	private MockMvc mvc;
 
 	@AfterEach
@@ -79,9 +86,10 @@ class RecurringCandidateControllerTest {
 	void setUp() {
 		MDC.remove(RequestIdFilter.MDC_KEY);
 		query = Mockito.mock(RecurringCandidateQuery.class);
+		decision = Mockito.mock(RecurringCandidateDecision.class);
 		Clock clock = Clock.fixed(Instant.parse("2026-09-09T03:00:00Z"), ZoneId.of("Asia/Seoul"));
 		mvc = MockMvcBuilders
-				.standaloneSetup(new RecurringCandidateController(query))
+				.standaloneSetup(new RecurringCandidateController(query, decision))
 				.setCustomArgumentResolvers(new InternalContextResolver())
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter())
@@ -112,7 +120,7 @@ class RecurringCandidateControllerTest {
 			mvc.perform(ok())
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.content.length()").value(1))
-					.andExpect(jsonPath("$.content[0].candidateId").value("rp_01J0000000000000000000RENT"))
+					.andExpect(jsonPath("$.content[0].candidateId").value("rp_01JD3"))
 					.andExpect(jsonPath("$.content[0].status").value("DETECTED"))
 					.andExpect(jsonPath("$.content[0].suggestedCategory").value("RENT"))
 					.andExpect(jsonPath("$.content[0].classificationSource").value("MERCHANT_RULE"))
@@ -203,7 +211,143 @@ class RecurringCandidateControllerTest {
 		}
 	}
 
+	@Nested
+	@DisplayName("REC-02 확인·수정·제외")
+	class Decide {
+
+		private static final String BODY_MODIFIED = """
+				{"status":"MODIFIED","category":"LEASE","amount":743200,"label":"커피머신 리스료"}
+				""";
+
+		private MockHttpServletRequestBuilder patchOk(String body) {
+			return patch(PATH + "/{candidateId}", STORE_ID, "rp_01JD3")
+					.header(InternalContextResolver.USER_ID, USER_ID)
+					.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
+					.header(InternalContextResolver.STORE_ID, STORE_ID)
+					.header(InternalContextResolver.CALLER, "gateway")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body);
+		}
+
+		@Test
+		@DisplayName("수정 결과가 계약 필드로 온다")
+		void modifies() throws Exception {
+			when(decision.apply(eq(BUSINESS_ID), eq(STORE_ID), eq("rp_01JD3"),
+					eq(PatternStatus.MODIFIED), eq(RecurringCategory.LEASE),
+					eq(743_200L), eq("커피머신 리스료"), isNull()))
+					.thenReturn(modified());
+
+			mvc.perform(patchOk(BODY_MODIFIED))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.candidateId").value("rp_01JD3"))
+					.andExpect(jsonPath("$.status").value("MODIFIED"))
+					.andExpect(jsonPath("$.category").value("LEASE"))
+					.andExpect(jsonPath("$.amount").value(743200))
+					.andExpect(jsonPath("$.label").value("커피머신 리스료"))
+					.andExpect(jsonPath("$.twinRebuildRequired").value(true));
+		}
+
+		@Test
+		@DisplayName("endsAt 은 날짜로 전달된다")
+		void passesEndsAt() throws Exception {
+			when(decision.apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any()))
+					.thenReturn(modified());
+
+			mvc.perform(patchOk("{\"status\":\"CONFIRMED\",\"endsAt\":\"2027-06-30\"}"))
+					.andExpect(status().isOk());
+
+			verify(decision).apply(BUSINESS_ID, STORE_ID, "rp_01JD3",
+					PatternStatus.CONFIRMED, null, null, null, LocalDate.of(2027, 6, 30));
+		}
+
+		@Test
+		@DisplayName("주기 보정은 400 이다 — 받아놓고 버리지 않는다")
+		void rejectsFrequencyCorrection() throws Exception {
+			mvc.perform(patchOk("{\"status\":\"MODIFIED\",\"category\":\"LEASE\",\"frequency\":{\"type\":\"WEEKLY\"}}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("모르는 status·category 는 400 이다")
+		void rejectsUnknownEnums() throws Exception {
+			mvc.perform(patchOk("{\"status\":\"REJECTED\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+			mvc.perform(patchOk("{\"status\":\"MODIFIED\",\"category\":\"MAGIC\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("DETECTED 로 되돌리는 요청은 400 이다")
+		void rejectsDetected() throws Exception {
+			mvc.perform(patchOk("{\"status\":\"DETECTED\"}"))
+					.andExpect(status().isBadRequest());
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("이미 처리한 후보는 409 CANDIDATE_ALREADY_PROCESSED 다")
+		void alreadyProcessed() throws Exception {
+			when(decision.apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any()))
+					.thenThrow(new BusinessException(ErrorCode.CANDIDATE_ALREADY_PROCESSED));
+
+			mvc.perform(patchOk(BODY_MODIFIED))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("CANDIDATE_ALREADY_PROCESSED"));
+		}
+
+		@Test
+		@DisplayName("없는 후보는 404 CANDIDATE_NOT_FOUND 다")
+		void notFound() throws Exception {
+			when(decision.apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any()))
+					.thenThrow(new BusinessException(ErrorCode.CANDIDATE_NOT_FOUND));
+
+			mvc.perform(patchOk(BODY_MODIFIED))
+					.andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.code").value("CANDIDATE_NOT_FOUND"));
+		}
+
+		@Test
+		@DisplayName("경로와 헤더의 매장이 다르면 404 다 — 후보를 찾기도 전에 막는다")
+		void storeMismatch() throws Exception {
+			mvc.perform(patch(PATH + "/{candidateId}", STORE_ID + 1, "rp_01JD3")
+							.header(InternalContextResolver.USER_ID, USER_ID)
+							.header(InternalContextResolver.BUSINESS_ID, BUSINESS_ID)
+							.header(InternalContextResolver.STORE_ID, STORE_ID)
+							.header(InternalContextResolver.CALLER, "gateway")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(BODY_MODIFIED))
+					.andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("필수 헤더가 없으면 401 이다")
+		void missingHeaders() throws Exception {
+			mvc.perform(patch(PATH + "/{candidateId}", STORE_ID, "rp_01JD3")
+							.contentType(MediaType.APPLICATION_JSON).content(BODY_MODIFIED))
+					.andExpect(status().isUnauthorized());
+		}
+	}
+
 	// ────────────────────────────────────────────────────────────
+
+	/** {@code MODIFIED} 로 확정된 행. */
+	private static RecurringPatternEntity modified() {
+		RecurringPatternEntity entity = rentView().pattern();
+		entity.applyDecision(PatternStatus.MODIFIED, RecurringCategory.LEASE,
+				743_200L, "커피머신 리스료", null, Instant.parse("2026-09-09T03:00:00Z"));
+		return entity;
+	}
 
 	private static RecurringCandidateView rentView() {
 		DetectedCandidate candidate = new DetectedCandidate(
@@ -216,7 +360,7 @@ class RecurringCandidateControllerTest {
 				RecurringCategory.RENT, ClassificationSource.MERCHANT_RULE, 9_400,
 				"상대방명이 임대료 규칙과 일치한다", false, null, List.of(), null);
 		RecurringPatternEntity entity = RecurringPatternEntity.detected(
-				"rp_01J0000000000000000000RENT", candidate, judgement,
+				"rp_01JD3", candidate, judgement,
 				CandidateReview.of(candidate, judgement), null, Instant.parse("2026-09-09T00:00:00Z"));
 
 		EvidenceRow evidence = new EvidenceRow(
