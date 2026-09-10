@@ -333,7 +333,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 | amount | 금액 보정(원) | number | X | 743200 |
 | frequency | 주기 보정 | Object | X | `{}` |
 | endsAt | 반복 종료 예정일 | String | X | `2027-06-30` |
-| label | 사용자 지정 명칭 | String | X | `커피머신 리스료` |
+| label | 사용자 지정 명칭. **최대 100자** | String | X | `커피머신 리스료` |
 
 ```json
 {
@@ -436,6 +436,7 @@ POST /stores/{storeId}/twins
 - [ ]  인데 category 누락 → `400` `VALIDATION_ERROR`
 - [ ]  반복 거래 후보를 찾을 수 없습니다. → `404` `CANDIDATE_NOT_FOUND`
 - [ ]  이미 처리한 후보입니다. → `409` `CANDIDATE_ALREADY_PROCESSED`
+- [ ]  `label` 101자 → `400` (100자는 통과, `500` 아님)
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
@@ -484,8 +485,12 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| candidateIds | 대상 후보 ID 목록 | Array | O | `["rp_01JD1","rp_01JD2"]` |
+| candidateIds | 대상 후보 ID 목록. **최대 100건.** 중복은 서버가 제거한다 | Array | O | `["rp_01JD1","rp_01JD2"]` |
 | status | 일괄 적용할 상태. `CONFIRMED` \| `EXCLUDED` | String(ENUM) | O | `CONFIRMED` |
+
+> **중복 ID를 보내면 한 번만 처리합니다.** 따라서 `confirmedCount + failedCount`가 요청한 개수보다 적을 수 있습니다. 같은 후보를 두 번 세면 사용자가 없는 후보를 확정한 것처럼 보이기 때문입니다.
+>
+> **최대 100건**입니다. `REC-01`이 페이지를 100으로 자르므로 화면이 한 번에 보여주는 것도 100개이고, 상한이 없으면 한 트랜잭션이 행 잠금을 그만큼 쥡니다.
 
 ```json
 {
@@ -531,7 +536,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-
 | status | response content |
 | --- | --- |
 | 200 | 일괄 처리 완료 (부분 실패는 `failures`로 반환) |
-| 400 | `VALIDATION_ERROR` · `candidateIds` 빈 배열 |
+| 400 | `VALIDATION_ERROR` · `candidateIds` 빈 배열·100건 초과·형식 오류(`rp_` + 영숫자, 40자 이내), `Idempotency-Key` 누락·255자 초과 |
 
 ---
 
@@ -577,6 +582,8 @@ POST /stores/{storeId}/twins
 
 - [ ]  일괄 처리 완료 (부분 실패는 `failures`로 반환) → `200`
 - [ ]  `candidateIds` 빈 배열 → `400` `VALIDATION_ERROR`
+- [ ]  `candidateIds` 101건 → `400` (100건은 통과)
+- [ ]  `candidateId`가 40자 초과·개행 포함 → `400` (`500` 아님)
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가

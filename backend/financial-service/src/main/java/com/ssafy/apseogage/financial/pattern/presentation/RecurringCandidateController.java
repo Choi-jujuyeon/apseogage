@@ -11,6 +11,7 @@ import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
 import com.ssafy.apseogage.financial.pattern.domain.PatternStatus;
 import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -106,7 +107,7 @@ public class RecurringCandidateController {
 	public RecurringCandidateDecisionResponse decide(
 			@PathVariable long storeId,
 			@PathVariable String candidateId,
-			@RequestBody RecurringCandidateDecisionRequest request,
+			@Valid @RequestBody RecurringCandidateDecisionRequest request,
 			InternalContext context) {
 
 		if (!context.matchesStore(storeId)) {
@@ -148,7 +149,7 @@ public class RecurringCandidateController {
 	public RecurringCandidateBulkConfirmResponse bulkConfirm(
 			@PathVariable long storeId,
 			@RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
-			@RequestBody RecurringCandidateBulkConfirmRequest request,
+			@Valid @RequestBody RecurringCandidateBulkConfirmRequest request,
 			InternalContext context) {
 
 		if (!context.matchesStore(storeId)) {

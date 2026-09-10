@@ -287,6 +287,27 @@ class RecurringCandidateBulkConfirmTest {
 		}
 
 		@Test
+		@DisplayName("Idempotency-Key 가 255 자를 넘으면 400 이다 — 컬럼이 VARCHAR(255) 다")
+		void keyTooLong() {
+			assertThatThrownBy(() -> bulkConfirm.apply(
+					BUSINESS_ID, STORE_ID, "k".repeat(256), PatternStatus.CONFIRMED, List.of("rp_A")))
+					.isInstanceOfSatisfying(BusinessException.class,
+							e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+			assertThat(confirms.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("정확히 255 자는 통과한다 — 경계를 막지 않는다")
+		void keyAtLimitPasses() {
+			save("rp_A", STORE_ID);
+
+			BulkConfirmResult result = bulkConfirm.apply(
+					BUSINESS_ID, STORE_ID, "k".repeat(255), PatternStatus.CONFIRMED, List.of("rp_A"));
+
+			assertThat(result.confirmedCount()).isEqualTo(1);
+		}
+
+		@Test
 		@DisplayName("Idempotency-Key 가 없으면 400 이다 — 중복 실행을 막을 수 없다")
 		void missingKey() {
 			assertThatThrownBy(() -> bulkConfirm.apply(

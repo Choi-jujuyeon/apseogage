@@ -105,15 +105,15 @@ public class BulkConfirmExecutor {
 	 * <p>예외로 던지면 성공한 확정까지 롤백된다. 계약은 부분 실패를 {@code 200} +
 	 * {@code failures} 로 돌려주라고 정했다.
 	 *
-	 * <p>소유 판정은 {@code REC-02} 와 같다 — 사업장이 같고, 매장이 같거나 사업자
-	 * 공용({@code null})이면 된다.
+	 * <p>소유 판정은 {@code REC-02} 와 같다 — 사업장은 쿼리가 거르고(남의 행을 잠그지
+	 * 않는다), 매장은 같거나 사업자 공용({@code null})이면 된다.
 	 */
 	private RecurringBulkConfirmItemEntity processOne(
 			long bulkConfirmId, long businessId, long storeId,
 			String candidateId, PatternStatus decision, Instant now) {
 
-		Optional<RecurringPatternEntity> found = patterns.findByPublicIdForUpdate(candidateId)
-				.filter(row -> owns(row, businessId, storeId));
+		Optional<RecurringPatternEntity> found = patterns.findByPublicIdForUpdate(candidateId, businessId)
+				.filter(row -> visibleFromStore(row, storeId));
 		if (found.isEmpty()) {
 			return RecurringBulkConfirmItemEntity.failed(bulkConfirmId, candidateId, REASON_NOT_FOUND);
 		}
@@ -139,10 +139,7 @@ public class BulkConfirmExecutor {
 						accepted.getRecurringBulkConfirmId()));
 	}
 
-	private static boolean owns(RecurringPatternEntity pattern, long businessId, long storeId) {
-		if (pattern.getBusinessId() != businessId) {
-			return false;
-		}
+	private static boolean visibleFromStore(RecurringPatternEntity pattern, long storeId) {
 		return pattern.getStoreId() == null || pattern.getStoreId() == storeId;
 	}
 }

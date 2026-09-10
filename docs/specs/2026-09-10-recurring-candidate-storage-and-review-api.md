@@ -421,6 +421,36 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 > **공통 핸들러의 빈틈.** `MissingRequestHeaderException` 이 매핑되지 않아 `500` 이 나가는 것은 이 엔드포인트만의 문제가 아니다. 현재 다른 곳은 `@RequestHeader` 필수 인자를 쓰지 않아 드러나지 않을 뿐이다. `BE-001` 소유 파일이라 여기서 고치지 않고 공유한다.
 
+### 11. 사용자 입력 길이를 요청 경계에서 막는다 (2026-09-10 리뷰)
+
+`label`(100) · `candidateIds[]`(40) · `Idempotency-Key`(255) 세 입력에 **검증이 없었다.** 컬럼을 넘으면 PostgreSQL 이 `22001` 로 거절하고, 그것이 `DataIntegrityViolationException` 이 되는데 `GlobalExceptionHandler` 에 매핑이 없어 `@ExceptionHandler(Exception.class)` 로 떨어져 **`500`** 이 나간다.
+
+**`RecurringPatternEntity.fitReason` 이 이 실패 모드를 이미 알고 있었다** — *"PostgreSQL 은 초과를 잘라주지 않고 22001 을 낸다"* 고 적고 잘라 넣는다. 그런데 그 처리가 **시스템 생성값(`category_reason`)에만** 있고, 훨씬 길어질 수 있는 사용자 입력에는 없었다.
+
+**`REC-03` 은 원인까지 가렸다.** 오버플로 → `DataIntegrityViolationException` → `apply()` 의 `catch` 가 멱등성 키 경합으로 오인 → `replay()` 가 롤백된 트랜잭션의 접수 행을 못 찾아 빈 값 → `orElseThrow` 로 원본 예외 재던짐. 진짜 원인이 멱등성 처리 뒤에 묻힌 채 `500` 이 된다.
+
+**요청 DTO 에 제약을 걸고 컨트롤러에 `@Valid` 를 붙였다.** 셋 다 `400` 으로 정리된다.
+
+| 입력 | 제약 |
+| --- | --- |
+| `label` | `@Size(max = 100)` |
+| `candidateIds[]` | `@Size(max = 100)` 목록 · 원소 `@NotBlank @Size(max = 40) @Pattern("rp_[0-9A-Za-z]+")` |
+| `Idempotency-Key` | 헤더라 DTO 가 없다. 유스케이스가 255 자를 검사 |
+
+`@Pattern` 은 길이만이 아니라 **개행도 막는다.** `hashOf` 가 줄바꿈으로 목록을 잇는데 그 주석이 *"공개 식별자에 줄바꿈은 들어갈 수 없다"* 고 **가정만** 하고 강제하지 않았다 — 개행이 들어오면 서로 다른 요청이 같은 해시를 가질 수 있다.
+
+**`candidateIds` 100건 상한**은 `REC-01` 과의 비대칭을 맞춘 것이다. 그쪽은 페이지를 100 으로 자르는데 `REC-03` 은 상한이 없어, 한 트랜잭션이 행 잠금을 무제한으로 쥘 수 있었다.
+
+경합 오인 경로에는 **`log.warn` 을 남겼다.** 길이는 이제 앞에서 막지만, 막지 못한 다른 무결성 위반이 오면 멱등성 처리 뒤에 묻히지 않고 드러난다.
+
+> `standaloneSetup` 은 Validator 를 자동으로 붙이지 않는다. 테스트에 `LocalValidatorFactoryBean` 을 넣지 않으면 **검증 테스트가 조용히 통과한다.**
+
+### 12. 잠금 범위를 사업장까지 좁힌다 (2026-09-10 리뷰)
+
+`findByPublicIdForUpdate(publicId)` 로 먼저 잠그고 그다음 소유를 확인했다. `publicId` 만 알면 **남의 사업장 행에 `PESSIMISTIC_WRITE` 를 걸 수 있다.** 데이터가 새지는 않고(`404`) Gateway 뒤의 내부 API 라 심각도는 낮지만, 잠금 경합 벡터다.
+
+`businessId` 를 쿼리 조건에 넣어 **애초에 잠기지 않게** 했다. 매장은 `NULL`(사업자 공용)일 수 있어 호출자가 판단한다 — §결정 기록 5 와 짝이다.
+
 ## Event 영향
 
 **없음.**
@@ -579,3 +609,15 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - `internal/financial.md` 에 `FIN-I07` 등록
 
 전체 회귀 **940건 통과** (실패 0 · 오류 0 · 건너뜀 0).
+
+### 9. 리뷰 반영 — 입력 검증과 잠금 범위 (2026-09-10)
+
+외부 리뷰 3건을 반영했다. §결정 기록 11·12 에 근거가 있다.
+
+- 요청 DTO 에 `@Size` · `@NotBlank` · `@Pattern`, 컨트롤러에 `@Valid`. `Idempotency-Key` 는 유스케이스가 검사
+- `findByPublicIdForUpdate` 에 `businessId` 조건 추가 — 남의 행을 잠그지 않는다
+- `rec.md` 에 100건 상한 · 중복 제거 · 길이 제약을 명시
+- 테스트 +26 — `label` 101자 `400`(100자 통과) · `candidateId` 40자 초과 · 개행 · 빈 문자열 · 101건(100건 통과) · 키 256자(255자 통과). 경계 케이스를 양쪽으로 잡았다
+- `standaloneSetup` 에 `LocalValidatorFactoryBean` 을 붙였다 — 없으면 검증 테스트가 조용히 통과한다
+
+최신 Develop 머지 후 전체 회귀 **1439건 통과** (실패 0 · 오류 0 · 건너뜀 0).

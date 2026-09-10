@@ -71,8 +71,9 @@ public class RecurringCandidateDecision {
 		}
 
 		// 잠그고 읽는다. 더블클릭이면 진 쪽이 기다렸다가 갱신된 상태를 보고 409 를 만든다.
-		RecurringPatternEntity pattern = patterns.findByPublicIdForUpdate(candidateId)
-				.filter(row -> owns(row, businessId, storeId))
+		// 사업장은 쿼리가 거른다 — 남의 행을 잠그지 않는다.
+		RecurringPatternEntity pattern = patterns.findByPublicIdForUpdate(candidateId, businessId)
+				.filter(row -> visibleFromStore(row, storeId))
 				.orElseThrow(() -> new BusinessException(ErrorCode.CANDIDATE_NOT_FOUND));
 
 		if (pattern.isProcessed()) {
@@ -84,16 +85,13 @@ public class RecurringCandidateDecision {
 	}
 
 	/**
-	 * 이 경로로 이 후보를 다룰 수 있는가.
+	 * 이 매장 경로에서 보이는 후보인가.
 	 *
-	 * <p>사업장이 다르면 남의 자원이다. 매장은 <b>같거나 사업자 공용({@code null})</b> 이면
+	 * <p>사업장은 쿼리가 이미 걸렀다. 매장은 <b>같거나 사업자 공용({@code null})</b> 이면
 	 * 된다 — {@code REC-01} 이 공용 후보를 매장 목록에 포함하므로, 화면에 보이는 후보를
 	 * 누를 수 없는 상태를 만들지 않는다.
 	 */
-	private static boolean owns(RecurringPatternEntity pattern, long businessId, long storeId) {
-		if (pattern.getBusinessId() != businessId) {
-			return false;
-		}
+	private static boolean visibleFromStore(RecurringPatternEntity pattern, long storeId) {
 		return pattern.getStoreId() == null || pattern.getStoreId() == storeId;
 	}
 }

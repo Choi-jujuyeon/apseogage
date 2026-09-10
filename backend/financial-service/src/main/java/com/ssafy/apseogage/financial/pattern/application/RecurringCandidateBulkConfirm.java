@@ -8,6 +8,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -30,9 +32,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class RecurringCandidateBulkConfirm {
 
+	/** {@code recurring_bulk_confirm.idempotency_key} 컬럼 길이 (`V3`). */
+	static final int KEY_MAX_LENGTH = 255;
+
 	/** 계약이 허용하는 일괄 상태. {@code MODIFIED} 는 후보마다 분류가 달라 일괄로 할 수 없다. */
 	private static final List<PatternStatus> ALLOWED = List.of(
 			PatternStatus.CONFIRMED, PatternStatus.EXCLUDED);
+
+	private static final Logger log = LoggerFactory.getLogger(RecurringCandidateBulkConfirm.class);
 
 	private final BulkConfirmExecutor executor;
 
@@ -61,6 +68,10 @@ public class RecurringCandidateBulkConfirm {
 		if (idempotencyKey == null || idempotencyKey.isBlank()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Idempotency-Key 가 필요합니다.");
 		}
+		if (idempotencyKey.trim().length() > KEY_MAX_LENGTH) {
+			// 컬럼이 VARCHAR(255) 다. 넘으면 PostgreSQL 이 22001 로 거절하고 500 이 나간다.
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Idempotency-Key 가 너무 깁니다.");
+		}
 
 		// 중복을 없애고 정렬한다. 해시가 순서에 흔들리지 않고, 후보 잠금 순서가 고정돼
 		// 겹치는 두 배치가 서로를 기다리는 교착이 생기지 않는다.
@@ -78,10 +89,19 @@ public class RecurringCandidateBulkConfirm {
 		try {
 			return executor.execute(businessId, storeId, idempotencyKey.trim(), hash, decision, ordered);
 		} catch (DataIntegrityViolationException e) {
-			// 같은 키의 동시 요청에서 졌다. 이긴 쪽이 이미 처리했으므로 그 결과를 준다 —
+			// 같은 키의 동시 요청에서 졌다면 이긴 쪽이 이미 처리했으므로 그 결과를 준다 —
 			// 여기서 500 을 내면 멱등성 키를 둔 이유가 없어진다.
+			//
+			// 다만 이 예외가 경합에서만 오는 것은 아니다. 컬럼 길이 초과(22001)도 여기로
+			// 오고, 그때는 replay 가 빈 값을 돌려줘 원본 예외가 다시 던져진다. 그 경로에서
+			// 진짜 원인이 멱등성 처리 뒤에 가려지므로 로그를 남긴다. 길이는 요청 검증이
+			// 먼저 막지만(@Valid), 막지 못한 다른 무결성 위반이 있으면 여기서 드러난다.
 			return executor.replay(businessId, storeId, idempotencyKey.trim(), hash)
-					.orElseThrow(() -> e);
+					.orElseThrow(() -> {
+						log.warn("일괄 확정 무결성 위반 — 멱등성 경합이 아니다. businessId={} storeId={} 후보={}건",
+								businessId, storeId, ordered.size(), e);
+						return e;
+					});
 		}
 	}
 

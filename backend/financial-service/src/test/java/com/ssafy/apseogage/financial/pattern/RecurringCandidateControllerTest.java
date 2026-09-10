@@ -58,6 +58,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 /**
  * {@code FIN-I05} · {@code FIN-I06} · {@code FIN-I07} — {@code REC-01}~{@code REC-03} 의 HTTP 경계.
@@ -96,6 +97,9 @@ class RecurringCandidateControllerTest {
 		Clock clock = Clock.fixed(Instant.parse("2026-09-09T03:00:00Z"), ZoneId.of("Asia/Seoul"));
 		mvc = MockMvcBuilders
 				.standaloneSetup(new RecurringCandidateController(query, decision, bulkConfirm))
+				// standaloneSetup 은 Validator 를 자동으로 붙이지 않는다. @Valid 가 실제로
+				// 도는지 보려면 직접 넣어야 한다 — 안 넣으면 검증 테스트가 조용히 통과한다.
+				.setValidator(new LocalValidatorFactoryBean())
 				.setCustomArgumentResolvers(new InternalContextResolver())
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter())
@@ -343,6 +347,30 @@ class RecurringCandidateControllerTest {
 							.contentType(MediaType.APPLICATION_JSON).content(BODY_MODIFIED))
 					.andExpect(status().isUnauthorized());
 		}
+
+		@Test
+		@DisplayName("label 이 100 자를 넘으면 400 이다 — 500 으로 새지 않는다")
+		void labelTooLong() throws Exception {
+			// 컬럼이 VARCHAR(100) 이라 넘으면 PostgreSQL 이 22001 로 거절하고,
+			// DataIntegrityViolationException 이 핸들러 매핑 없이 500 이 된다.
+			String tooLong = "가".repeat(101);
+
+			mvc.perform(patchOk("{\"status\":\"CONFIRMED\",\"label\":\"" + tooLong + "\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("label 이 정확히 100 자면 통과한다 — 경계를 막지 않는다")
+		void labelAtLimitPasses() throws Exception {
+			when(decision.apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any()))
+					.thenReturn(modified());
+
+			mvc.perform(patchOk("{\"status\":\"CONFIRMED\",\"label\":\"" + "가".repeat(100) + "\"}"))
+					.andExpect(status().isOk());
+		}
 	}
 
 	@Nested
@@ -459,6 +487,68 @@ class RecurringCandidateControllerTest {
 					.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
 
 			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("candidateId 가 40 자를 넘으면 400 이다 — 500 으로 새지 않는다")
+		void candidateIdTooLong() throws Exception {
+			// candidate_public_id 는 VARCHAR(40). 넘으면 22001 →
+			// DataIntegrityViolationException → REC-03 이 멱등성 경합으로 오인해
+			// replay 로 들어가고, 진짜 원인이 그 뒤에 가려진 채 500 이 나간다.
+			String tooLong = "rp_" + "A".repeat(38);
+
+			mvc.perform(postOk("{\"candidateIds\":[\"" + tooLong + "\"],\"status\":\"CONFIRMED\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("candidateId 에 개행이 들어가면 400 이다 — hashOf 의 구분자 전제를 지킨다")
+		void candidateIdWithNewlineIsRejected() throws Exception {
+			mvc.perform(postOk("{\"candidateIds\":[\"rp_A\\nrp_B\"],\"status\":\"CONFIRMED\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("빈 문자열 candidateId 는 400 이다")
+		void blankCandidateIdIsRejected() throws Exception {
+			mvc.perform(postOk("{\"candidateIds\":[\"\"],\"status\":\"CONFIRMED\"}"))
+					.andExpect(status().isBadRequest());
+
+			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("후보가 100 건을 넘으면 400 이다 — 한 트랜잭션의 행 잠금을 제한한다")
+		void tooManyCandidates() throws Exception {
+			String ids = java.util.stream.IntStream.rangeClosed(1, 101)
+					.mapToObj(i -> "\"rp_" + i + "\"")
+					.collect(java.util.stream.Collectors.joining(","));
+
+			mvc.perform(postOk("{\"candidateIds\":[" + ids + "],\"status\":\"CONFIRMED\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(bulkConfirm, never()).apply(anyLong(), anyLong(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("정확히 100 건은 통과한다 — 경계를 막지 않는다")
+		void hundredCandidatesPass() throws Exception {
+			when(bulkConfirm.apply(anyLong(), anyLong(), any(), any(), any()))
+					.thenReturn(new BulkConfirmResult(100, List.of()));
+			String ids = java.util.stream.IntStream.rangeClosed(1, 100)
+					.mapToObj(i -> "\"rp_" + i + "\"")
+					.collect(java.util.stream.Collectors.joining(","));
+
+			mvc.perform(postOk("{\"candidateIds\":[" + ids + "],\"status\":\"CONFIRMED\"}"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.confirmedCount").value(100));
 		}
 	}
 

@@ -31,10 +31,17 @@ public interface RecurringPatternRepository extends JpaRepository<RecurringPatte
 	 * <p>{@code @Version} 컬럼을 더하지 않고 행 잠금으로 푼다 — 스키마를 바꾸지 않고,
 	 * 진 쪽이 예외를 받는 대신 <b>기다렸다가 갱신된 상태를 보고</b> 정상적으로 {@code 409}
 	 * 를 만든다. 후보 확정은 초당 수천 건이 오는 경로가 아니라 대기 비용이 문제되지 않는다.
+	 *
+	 * <p><b>{@code businessId} 를 쿼리 조건에 둔다.</b> 읽은 뒤에 소유를 확인하면
+	 * {@code publicId} 만 아는 사람이 남의 사업장 행에 쓰기 잠금을 걸 수 있다 — 데이터가
+	 * 새지는 않지만(어차피 {@code 404}) 잠금 경합을 만들 수 있다. 조건을 쿼리에 넣으면
+	 * 애초에 잠기지 않는다. 매장은 {@code NULL}(사업자 공용)일 수 있어 호출자가 판단한다.
 	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	@Query("SELECT p FROM RecurringPatternEntity p WHERE p.publicId = :publicId")
-	Optional<RecurringPatternEntity> findByPublicIdForUpdate(@Param("publicId") String publicId);
+	@Query("SELECT p FROM RecurringPatternEntity p"
+			+ " WHERE p.publicId = :publicId AND p.businessId = :businessId")
+	Optional<RecurringPatternEntity> findByPublicIdForUpdate(
+			@Param("publicId") String publicId, @Param("businessId") long businessId);
 
 	/**
 	 * 동일성 키로 찾는다 — 재동기화가 같은 후보를 다시 만들지 않게 한다.
