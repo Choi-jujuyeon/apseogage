@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 반복 후보 확인 API (`FIN-I04` · `FIN-I05` · `FIN-I06` — 공개 계약 {@code REC-01} ·
+ * 반복 후보 확인 API (`FIN-I05` · `FIN-I06` · `FIN-I07` — 공개 계약 {@code REC-01} ·
  * {@code REC-02} · {@code REC-03} 을 Gateway 가 여기로 라우팅한다).
  *
  * <p><b>{@code /internal} 아래에 두는 이유.</b> 도메인 서비스는 외부 진입점이 아니다. 공개

@@ -60,7 +60,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * {@code FIN-I04} · {@code FIN-I05} · {@code FIN-I06} — {@code REC-01}~{@code REC-03} 의 HTTP 경계.
+ * {@code FIN-I05} · {@code FIN-I06} · {@code FIN-I07} — {@code REC-01}~{@code REC-03} 의 HTTP 경계.
  *
  * <p><b>Docker 가 필요하지 않다.</b> 유스케이스를 mock 으로 두고 헤더·경로·상태 코드·응답 모양만
  * 본다. 정렬·필터·조립은 {@code RecurringCandidateQueryTest} 가, 전이·소유·잠금은

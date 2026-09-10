@@ -76,7 +76,7 @@ GET /api/v1/businesses/{businessId}/data-sources
 | currentBalance | 현재 잔액(원). 계좌만 | number | X | 10430000 |
 | collectedFrom | 확보 데이터 시작일 | String | X | `2025-09-01` |
 | collectedTo | 확보 데이터 종료일 | String | X | `2026-09-04` |
-| collectionGaps | 12개월 목표 중 확보하지 못한 기간. 임의 데이터로 채우지 않음 | Array<Object> | O | `[]` |
+| collectionGaps | 최대 36개월 수집 범위 중 확보하지 못한 기간. 임의 데이터로 채우지 않음 | Array<Object> | O | `[]` |
 | collectionGaps[].from | 부족 기간 시작일 | String | O | `2025-09-01` |
 | collectionGaps[].to | 부족 기간 종료일 | String | O | `2025-10-31` |
 | collectionGaps[].reason | 부족 사유. `PROVIDER_LIMIT` \| `CONNECTION_FAILED` \| `NO_SOURCE_DATA` | String(ENUM) | O | `PROVIDER_LIMIT` |
@@ -89,7 +89,9 @@ GET /api/v1/businesses/{businessId}/data-sources
 | analysisReadiness.ready | 기준 미래 생성 가능 여부 | boolean | O | true |
 | analysisReadiness.missing | 누락 데이터 안내 | Array | O | `["배달 정산 자료"]` |
 | analysisReadiness.confidenceLevel | 분석 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `MEDIUM` |
-| analysisReadiness.reason | 신뢰 수준 근거 | String | O | `계좌 거래는 12개월 확보했지만 배달 정산 자료가 없습니다.` |
+| analysisReadiness.reason | 신뢰 수준 근거 | String | O | `계좌 거래는 약 1년을 확보했고 그 이전 자료는 제공되지 않습니다. 배달 정산 자료도 없습니다.` |
+
+아래 예시는 수집 기준일 2026-09-05, 하한 2023-09-05인 최대 36개월 요청의 부분 확보 결과다. `collectionGaps`는 실제로 확인한 제공 제한·실패 구간이며 정상 무거래 날짜를 누락으로 판정하지 않는다. POS 설치·소유 매칭과 보유 카드 계약 차단은 [연결 기준](../connection-flow-review.md)을 따른다.
 
 ```json
 {
@@ -104,7 +106,9 @@ GET /api/v1/businesses/{businessId}/data-sources
       "currentBalance": 10430000,
       "collectedFrom": "2025-09-01",
       "collectedTo": "2026-09-04",
-      "collectionGaps": [],
+      "collectionGaps": [
+        { "from": "2023-09-05", "to": "2025-08-31", "reason": "PROVIDER_LIMIT" }
+      ],
       "transactionCount": 1842,
       "lastSucceededAt": "2026-09-05T09:00:00+09:00",
       "error": null
@@ -116,6 +120,7 @@ GET /api/v1/businesses/{businessId}/data-sources
       "adapterMode": "REAL",
       "displayName": "Toss Place",
       "collectionGaps": [
+        { "from": "2023-09-05", "to": "2025-08-31", "reason": "PROVIDER_LIMIT" },
         { "from": "2025-09-01", "to": "2026-09-04", "reason": "CONNECTION_FAILED" }
       ],
       "transactionCount": 12043,
@@ -131,7 +136,7 @@ GET /api/v1/businesses/{businessId}/data-sources
     "ready": true,
     "missing": ["배달 정산 자료"],
     "confidenceLevel": "MEDIUM",
-    "reason": "계좌 거래는 12개월 확보했지만 배달 정산 자료가 없습니다."
+    "reason": "계좌 거래는 약 1년을 확보했고 그 이전 자료는 제공되지 않습니다. 배달 정산 자료도 없습니다."
   }
 }
 ```

@@ -32,9 +32,12 @@ x-jvm-env: &jvm-env
 # 그 컨테이너들은 외부 금융 API 를 부르지 않는다.
 x-financial-integration-env: &financial-integration-env
   # Adapter 전환. 기본은 mock 이다. 설정을 빠뜨렸을 때 외부를 실제로 호출하지 않는다.
-  ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:-mock}
-  ADAPTER_POS: ${ADAPTER_POS:-mock}
-  ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:-mock}
+  # 운영에서는 값을 반드시 명시한다. 빠뜨렸을 때 조용히 시연 데이터로 뜨는 것을 막는다
+  # (FR-DATA-021 — MOCK 은 REAL 이력과 섞이지 않아야 하고, 그 선택은 명시적이어야 한다).
+  # 시연 배포라면 .env 에 mock 이라고 '적어서' 의도를 남긴다.
+  ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:?ADAPTER_FINANCIAL 을 mock 또는 real 로 명시해야 합니다}
+  ADAPTER_POS: ${ADAPTER_POS:?ADAPTER_POS 를 mock 또는 real 로 명시해야 합니다}
+  ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:?ADAPTER_SETTLEMENT 를 mock 또는 real 로 명시해야 합니다}
 
   # SSAFY 금융망 API. ADAPTER_FINANCIAL=real 일 때만 실제로 쓰인다.
   # 값이 비어 있는데 real 이면 기동에 실패한다 — 조용히 mock 으로 떨어지지 않는다.
@@ -190,6 +193,8 @@ services:
       SPRING_PROFILES_ACTIVE: docker,prod,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 주지 않으면 진단 요약이 UNAVAILABLE + 수치로 동작한다 (OQ-016).
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -242,6 +247,13 @@ services:
       SPRING_PROFILES_ACTIVE: docker,prod,worker,api
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
+      # 챗봇의 금융 질문이 FIN-I02 로 간다.
+      # 주지 않으면 그 Tool 만 CAPABILITY_NOT_INTEGRATED 로 남는다.
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
+      # AI-11 챗봇의 AI-I01 Tool 계획 · AI-I02 문장 생성이 이 주소로 간다.
+      # 주지 않으면 두 빈이 없어 모든 질문이 UNAVAILABLE 로 답한다.
+      # Server B(worker 전용)는 챗봇을 서빙하지 않으므로 필요 없다.
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
     depends_on:
       postgres: {condition: service_healthy}
       # Simulation 은 단기 Job 상태를 Redis 에 둔다 (redis-cache SKILL 허용 용도 "공통").
@@ -327,6 +339,14 @@ services:
     image: ${REGISTRY}/ai-service:${IMAGE_TAG}
     environment:
       TZ: Asia/Seoul
+      # 운영은 키를 필수로 건다. 비어 있으면 AI 기능 전체가 503 이 되는데,
+      # 그 상태로 배포되면 사용자가 "AI 를 쓸 수 없습니다"만 보게 된다.
+      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2048}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-20}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s

@@ -17,6 +17,7 @@ export function ComparisonContent({
   analysisRefreshState,
   onEdit,
   hideTopEdit,
+  onSave,
 }: {
   data: ComparisonSnapshot
   embedded?: boolean
@@ -24,6 +25,7 @@ export function ComparisonContent({
   analysisRefreshState?: 'loading' | 'error'
   onEdit?: () => void
   hideTopEdit?: boolean
+  onSave?: () => void
 }) {
   const months = comparisonMonths(data)
   const [selectedMonth, setSelectedMonth] = useState(data.plan.summary.minimumBalanceAt.slice(0, 7))
@@ -194,7 +196,7 @@ export function ComparisonContent({
         onRetryAnalysis={onRetryAnalysis}
         analysisRefreshState={analysisRefreshState}
       />
-      <ReportActions data={data} onEdit={onEdit} onRetryAnalysis={onRetryAnalysis} />
+      <ReportActions data={data} onEdit={onEdit} onRetryAnalysis={onRetryAnalysis} onSave={onSave} />
       <details className="rc-basis">
         <summary>돈이 부족해지는 시점과 상세 금액 보기</summary>
         <section aria-label="위험 지표" className="rc-risk-grid">

@@ -1,0 +1,330 @@
+package com.ssafy.apseogage.simulation.ai.chat.application;
+
+import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource;
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
+import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
+import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
+import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
+import com.ssafy.apseogage.simulation.ai.toolgateway.application.ToolExecutor;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
+import com.ssafy.apseogage.simulation.common.error.BusinessException;
+import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * {@code AI-11} 오케스트레이션.
+ *
+ * <pre>
+ * 질문 ─→ [AI-I01 Tool 계획] ─→ [Tool Gateway 실행] ─→ [수치 조립]
+ *                                                       │
+ *                                         ┌─────────────┘
+ *                                         ↓
+ *                             [AI-I02 문장 생성] ─→ [교차검증] ─→ VERIFIED
+ *                                         ↑                │
+ *                                         └── 재생성 1회 ───┘ (불일치)
+ * </pre>
+ *
+ * <p><b>루프는 이 클래스가 소유한다</b> ({@code OQ-015}). AI Service 는 무상태
+ * 조언자다 — 교차검증 결과를 볼 수 없고 Tool 실행 권한도 없다. 루프를 그쪽에 두면
+ * LLM 이 자기 답을 자기가 통과시킨다.
+ *
+ * <p><b>AI 장애는 오류가 아니다.</b> 예산 안에서 감지한 LLM 실패는 {@code 200} +
+ * {@code UNAVAILABLE} + 조회한 수치다 ({@code OQ-016}, {@code FR-AI-013}).
+ * {@code 503} 은 응답 예산 자체를 넘겼을 때만이다.
+ */
+@Service
+public class ChatAnswerService {
+
+	private static final Logger log = LoggerFactory.getLogger(ChatAnswerService.class);
+
+	/** 계약이 정한 제안 상한. AI 가 더 많이 제안하면 자른다. */
+	private static final int MAX_TOOL_CALLS = 3;
+
+	/** 문장 생성을 한 번 시도할 최소 여유. 이보다 적으면 시작하지 않는다. */
+	private static final Duration MIN_NARRATION = Duration.ofSeconds(5);
+
+	/** 조회를 한 번 시도할 최소 여유. */
+	private static final Duration MIN_TOOLS = Duration.ofSeconds(1);
+
+	private final AnswerPlanner planner;
+	private final AnswerNarrator narrator;
+	private final ToolExecutor toolExecutor;
+	private final ChatMetricAssembler assembler;
+	private final SummaryVerifier verifier;
+
+	public ChatAnswerService(
+			Optional<AnswerPlanner> planner,
+			Optional<AnswerNarrator> narrator,
+			ToolExecutor toolExecutor,
+			ChatMetricAssembler assembler,
+			SummaryVerifier verifier) {
+
+		// Optional 로 받는다. AI Service 주소가 없으면 빈이 없고, 그때도 이 서비스는
+		// 기동해야 한다 — 조회는 되므로 UNAVAILABLE + 수치로 답할 수 있다.
+		this.planner = planner.orElse(null);
+		this.narrator = narrator.orElse(null);
+		this.toolExecutor = toolExecutor;
+		this.assembler = assembler;
+		this.verifier = verifier;
+	}
+
+	/**
+	 * 질문에 답한다.
+	 *
+	 * @param context  범위·기준 버전·기능 가용성이 고정된 요청 문맥
+	 * @param question 사용자 질문
+	 * @param budget   응답 예산
+	 * @throws BusinessException {@code QUESTION_OUT_OF_SCOPE} · {@code AI_CAPABILITY_UNAVAILABLE}
+	 *                           · {@code AI_UNAVAILABLE}(예산 초과)
+	 */
+	public ChatAnswer answer(
+			AiRequestContext context, ChatQuestion question, ResponseBudget budget) {
+
+		// 쓸 수 있는 근거가 하나도 없으면 조회할 것이 없다. 422 다 (FR-AI-016, FR-AI-018).
+		if (!CapabilityResolver.anyAvailable(context.capabilities())) {
+			throw new BusinessException(ErrorCode.AI_CAPABILITY_UNAVAILABLE);
+		}
+
+		// 1. Tool 계획. 실패하면 무엇을 조회할지 모르므로 수치도 없다 (Spec E7).
+		AnswerPlanner.Plan plan;
+		try {
+			plan = planTools(context, question, budget);
+		} catch (AnswerPlanner.PlanningException e) {
+			log.info("Tool 계획 실패. 수치 없이 UNAVAILABLE 로 답한다. cause={}",
+					e.getClass().getSimpleName());
+			return ChatAnswer.unavailable(List.of(), List.of(), context.basis(), List.of());
+		}
+
+		if (plan.outOfScope()) {
+			throw new BusinessException(ErrorCode.QUESTION_OUT_OF_SCOPE);
+		}
+
+		// 2. Tool 실행. 검증 실패(파라미터·기준 버전)는 여기서 예외로 올라간다.
+		List<ToolResult> results = execute(context, plan, budget);
+
+		// 2-1. 화면이 보고 있는 버전이 실제 최신과 같은지 확인한다.
+		confirmBasis(context, results);
+
+		// 3. 수치 조립. 여기부터 AI 가 인용할 수 있는 값이 고정된다 (Spec 설계 4).
+		ChatMetricAssembler.Assembled assembled = assembler.assemble(results);
+		List<ToolResult.Warning> warnings = warnings(results);
+
+		if (budget.exhausted()) {
+			throw budgetExceeded();
+		}
+
+		// 조회 결과가 하나도 없으면 인용할 수치가 없다. 문장을 만들면 근거 없는 문장이 된다.
+		if (assembled.isEmpty()) {
+			return ChatAnswer.unavailable(
+					List.of(), assembled.sources(), context.basis(), warnings);
+		}
+
+		// 4~5. 문장 생성 + 교차검증 + 재생성 1회.
+		return narrate(question, assembled, warnings, context, budget);
+	}
+
+	/**
+	 * 고정한 기준 버전이 실제 데이터의 버전과 같은지 확인한다.
+	 *
+	 * <p><b>조회 후에 확인하는 이유.</b> {@code FIN-I02} 는 버전을 파라미터로 받지 않고
+	 * 최신 확정 Twin 을 스스로 고른 뒤 그 버전 번호를 응답에 담는다. 그래서 조회 전에는
+	 * 최신 버전을 알 수 없다 — 이 서비스는 {@code financial} 스키마를 읽을 수 없다
+	 * (CLAUDE.md §6, {@code OQ-020}).
+	 *
+	 * <p>다르면 <b>사용자 화면이 오래된 것이다.</b> 답변만 최신으로 만들면 화면의 숫자와
+	 * 답변의 숫자가 달라지고, 사용자는 어느 쪽을 믿어야 할지 모른다 ({@code FR-AI-014}).
+	 * 새로고침을 유도하는 편이 낫다.
+	 */
+	private static void confirmBasis(AiRequestContext context, List<ToolResult> results) {
+		for (ToolResult result : results) {
+			if (result.toolCode() != ToolCode.STORE_FINANCIAL_READ || !result.usable()) {
+				continue;
+			}
+			Object actual = result.payload().get("twinVersion");
+			if (actual instanceof Number version
+					&& version.longValue() != context.basis().twinVersion()) {
+				throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+			}
+		}
+	}
+
+	/** {@code AI-I01} 로 Tool 을 제안받고 서버 규칙으로 다듬는다. */
+	private AnswerPlanner.Plan planTools(
+			AiRequestContext context, ChatQuestion question, ResponseBudget budget) {
+
+		if (planner == null) {
+			throw new AnswerPlanner.PlanningException("AI Service 가 연동되지 않았다");
+		}
+		if (!budget.canStart(ResponseBudget.PLANNING)) {
+			throw budgetExceeded();
+		}
+
+		// 쓸 수 있는 기능의 Tool 만 보여 준다. 비가용 Tool 을 목록에 넣으면 AI 가 그것을
+		// 제안하고, 게이트가 막아 조회가 한 번 낭비된다.
+		List<ToolCode> available = availableTools(context);
+		AnswerPlanner.Plan plan = planner.plan(question, available);
+
+		List<ToolCallRequest> calls = plan.toolCalls().stream()
+				// 목록에 없는 Tool 은 버린다. AI 가 제안했다는 사실이 권한이 되지 않는다.
+				.filter(call -> available.contains(call.toolCode()))
+				.limit(MAX_TOOL_CALLS)
+				.toList();
+
+		return new AnswerPlanner.Plan(calls, plan.answerableWithoutTools(), plan.outOfScope());
+	}
+
+	/** 이 요청에서 실제로 부를 수 있는 Tool. */
+	private static List<ToolCode> availableTools(AiRequestContext context) {
+		List<ToolCode> out = new ArrayList<>();
+		for (ToolCode code : ToolCode.values()) {
+			if (context.capabilities().get(code.capability())
+					== com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityStatus.AVAILABLE) {
+				out.add(code);
+			}
+		}
+		return List.copyOf(out);
+	}
+
+	/**
+	 * Tool 을 실행한다.
+	 *
+	 * <p>남은 시간이 없으면 조회하지 않고 빈 결과를 돌려준다 — 시작해 놓고 중간에
+	 * 끊으면 이미 소모한 시간을 되돌릴 수 없다 (Spec 설계 5).
+	 */
+	private List<ToolResult> execute(
+			AiRequestContext context, AnswerPlanner.Plan plan, ResponseBudget budget) {
+
+		if (plan.toolCalls().isEmpty() || !budget.canStart(MIN_TOOLS)) {
+			return List.of();
+		}
+		return toolExecutor.execute(context, plan.toolCalls());
+	}
+
+	/**
+	 * 문장을 만들고 검증한다. 어긋나면 <b>한 번</b> 더 시도한다.
+	 *
+	 * <p>재생성 요청에는 어긋난 <b>지표 코드만</b> 실어 보낸다. 값을 보내면 모델이 그
+	 * 값을 문장에 그대로 박아 통과시키므로, 검증이 "AI 가 맞는지"가 아니라 "AI 가 지시를
+	 * 따랐는지"를 보는 것이 된다 (Spec 설계 6).
+	 */
+	private ChatAnswer narrate(
+			ChatQuestion question,
+			ChatMetricAssembler.Assembled assembled,
+			List<ToolResult.Warning> warnings,
+			AiRequestContext context,
+			ResponseBudget budget) {
+
+		if (narrator == null) {
+			return ChatAnswer.unavailable(
+					assembled.metrics(), assembled.sources(), context.basis(), warnings);
+		}
+
+		ChatSafeContext safe = ChatSafeContext.of(
+				question.content(), assembled.metrics(), sourceTypes(assembled.sources()));
+
+		VerificationResult lastVerification = null;
+
+		for (int attempt = 1; attempt <= 2; attempt++) {
+			if (!budget.canStart(MIN_NARRATION)) {
+				// 재생성할 시간이 없다. 첫 시도가 있었다면 그 판정을 쓴다 (Spec E11).
+				break;
+			}
+
+			GeneratedSummary draft;
+			try {
+				draft = narrator.narrate(safe);
+			} catch (AnswerNarrator.NarrationException e) {
+				log.info("문장 생성 실패. UNAVAILABLE 로 답한다. attempt={} cause={}",
+						attempt, e.getClass().getSimpleName());
+				return ChatAnswer.unavailable(
+						assembled.metrics(), assembled.sources(), context.basis(), warnings);
+			}
+
+			if (draft == null || draft.isBlank()) {
+				// 빈 문장을 통과시키면 빈 답변이 VERIFIED 로 나간다.
+				log.info("문장이 비어 있다. UNAVAILABLE 로 답한다. attempt={}", attempt);
+				return ChatAnswer.unavailable(
+						assembled.metrics(), assembled.sources(), context.basis(), warnings);
+			}
+
+			VerificationResult verification =
+					verifier.verify(draft, assembled.metrics(), assembled.timepoints());
+			lastVerification = verification;
+
+			if (verification.passed()) {
+				return ChatAnswer.verified(
+						answerText(draft), assembled.metrics(), assembled.sources(),
+						context.basis(), warnings, draft.limitations(), draft.followUpQueries());
+			}
+
+			// 값은 로그에 남기지 않는다. 코드와 개수만 남긴다 (NFR-034).
+			log.info("교차검증 불일치. attempt={} checked={} mismatch={} codes={}",
+					attempt, verification.checkedFigures(), verification.mismatchCount(),
+					verification.mismatchedCodes());
+
+			safe = safe.retryWith(verification.mismatchedCodes());
+		}
+
+		if (lastVerification == null) {
+			// 한 번도 시도하지 못했다 — 예산이 없었다.
+			return ChatAnswer.unavailable(
+					assembled.metrics(), assembled.sources(), context.basis(), warnings);
+		}
+
+		return ChatAnswer.discarded(
+				assembled.metrics(), assembled.sources(), context.basis(), warnings);
+	}
+
+	/** 문장을 한 덩어리로 합친다. 계약의 {@code answer} 는 문자열 하나다. */
+	private static String answerText(GeneratedSummary draft) {
+		List<String> parts = new ArrayList<>();
+		if (draft.headline() != null && !draft.headline().isBlank()) {
+			parts.add(draft.headline().trim());
+		}
+		draft.body().stream()
+				.filter(s -> s != null && !s.isBlank())
+				.map(String::trim)
+				.forEach(parts::add);
+		return String.join(" ", parts);
+	}
+
+	/** 근거 종류. 중복을 없애고 순서를 유지한다. */
+	private static List<String> sourceTypes(List<AnswerSource> sources) {
+		Set<String> types = new LinkedHashSet<>();
+		for (AnswerSource source : sources) {
+			types.add(source.type().name());
+		}
+		return List.copyOf(types);
+	}
+
+	/** 사용자에게 보일 경고만 모은다. */
+	private static List<ToolResult.Warning> warnings(List<ToolResult> results) {
+		return results.stream()
+				.map(ToolResult::warning)
+				.filter(java.util.Objects::nonNull)
+				.toList();
+	}
+
+	/**
+	 * 응답 예산 초과.
+	 *
+	 * <p><b>부분 결과를 억지로 만들지 않는다</b> (계약 §3). 여기까지 왔다면 Nginx 60초
+	 * 벽이 가까우므로, 사용자가 {@code 504} 대신 재시도 안내를 받는 것이 낫다.
+	 */
+	private static BusinessException budgetExceeded() {
+		return new BusinessException(ErrorCode.AI_UNAVAILABLE);
+	}
+}

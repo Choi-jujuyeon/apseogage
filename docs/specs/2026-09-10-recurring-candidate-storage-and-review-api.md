@@ -198,11 +198,13 @@ CONFIRMED / MODIFIED / EXCLUDED ──> 409 CANDIDATE_ALREADY_PROCESSED
 
 | 신규 ID | 공개 계약 | 내부 경로 |
 | --- | --- | --- |
-| `FIN-I04` | `REC-01` | `GET /internal/stores/{storeId}/recurring-candidates` |
-| `FIN-I05` | `REC-02` | `PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}` |
-| `FIN-I06` | `REC-03` | `POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm` |
+| `FIN-I05` | `REC-01` | `GET /internal/stores/{storeId}/recurring-candidates` |
+| `FIN-I06` | `REC-02` | `PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}` |
+| `FIN-I07` | `REC-03` | `POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm` |
 
-`FIN-I03` 의 형식을 그대로 따른다 — 항목표 · Request · **공개 계약과의 대응** 표 · Response · 오류 · 검증 항목. `FIN-I04` 는 2026-09-10 등록했다(번호 미사용 확인). `FIN-I05` · `FIN-I06` 은 각 구현과 함께 등록한다.
+`FIN-I03` 의 형식을 그대로 따른다 — 항목표 · Request · **공개 계약과의 대응** 표 · Response · 오류 · 검증 항목. 셋 다 2026-09-10 등록했다.
+
+> **번호를 한 칸씩 밀었다.** 처음에 `FIN-I04~I06` 으로 잡았는데 Develop 머지에서 `FIN-I04` 가 이미 `AI-14`(Twin 기준 버전 조회, `S15P21A308-391`)에 쓰이고 있었다. 번호가 비었는지 확인할 때 **내 브랜치만 보고 `origin/Develop` 을 보지 않은 것**이 원인이다. 공용 ID 는 원격 기준으로 확인한다.
 
 이 문서의 제공자 표기는 Financial Service 이고 `REC` 는 이 작업 범위이므로 추가 자체는 소유 범위 안이지만, **문서 머리말의 담당 표기가 다른 사람**이라 등록 시점에 알린다.
 
@@ -221,7 +223,7 @@ CONFIRMED / MODIFIED / EXCLUDED ──> 409 CANDIDATE_ALREADY_PROCESSED
 
 **`V3` 마이그레이션 — 작성 완료 (2026-09-10, `V3__recurring_pattern_review_storage.sql`).**
 
-처음에는 *"스키마 소유 담당 회신 후 작성"* 으로 적었는데 틀린 절차였다. `financial` 스키마의 소유는 **Financial Service** 이고(`schema-ownership.md`), `recurring_pattern` · `recurring_pattern_event` 는 이 기능이 담당하며(`pattern/README.md`), `BE-012` 구현과 `REC` 계약 책임이 같은 사람이다. 승인받을 대상이 없다. `V2` 때의 회신은 컬럼을 *처음 설계할 때* 판단 3건을 물은 것이었고 그것을 절차로 일반화한 것이 오판이었다. 타 담당에게는 **공유**한다 — `TWIN-01` 의 확정값 우선 읽기 의존성, `FR-TWIN-008` 해석, `FIN-I04~I06` 등록 예정. 결정을 기다리지 않는다.
+처음에는 *"스키마 소유 담당 회신 후 작성"* 으로 적었는데 틀린 절차였다. `financial` 스키마의 소유는 **Financial Service** 이고(`schema-ownership.md`), `recurring_pattern` · `recurring_pattern_event` 는 이 기능이 담당하며(`pattern/README.md`), `BE-012` 구현과 `REC` 계약 책임이 같은 사람이다. 승인받을 대상이 없다. `V2` 때의 회신은 컬럼을 *처음 설계할 때* 판단 3건을 물은 것이었고 그것을 절차로 일반화한 것이 오판이었다. 타 담당에게는 **공유**한다 — `TWIN-01` 의 확정값 우선 읽기 의존성, `FR-TWIN-008` 해석, `FIN-I05~I07` 등록. 결정을 기다리지 않는다.
 
 ### 왜 또 필요한가
 
@@ -552,7 +554,7 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - `RecurringCandidateQueryTest` **14건** (Testcontainers, 시계 고정) — 5단계 정렬 순서, **전체 정렬 후 페이지 분할**, 결정론, `V1` 행 `UNCLASSIFIED`, 상태 필터, 사업자 공용 포함 · 타 매장 · 타 사업장 제외, 음수 페이지 `400`, `size` 절단, 근거 거래 최신순 · `+09:00`, Twin 버전 조인(최신), 기준일 계산, 종료된 반복 비움, 급여 마스킹 · `note`, 확정값이 추정값과 나란히
 - `RecurringCandidateControllerTest` **6건** (standalone MockMvc) — 응답 모양 · 파라미터 전달 · `sort` 무시 · 매장 불일치 `404` · 헤더 누락 `401` · 모르는 `status` `400`
 - `MaskingRulesTest` +5 — `김○○` · 한 글자 `○` · 원문 미노출 · trim · `null`
-- `internal/financial.md` 에 `FIN-I04` 등록
+- `internal/financial.md` 에 `FIN-I05` 등록 (머지 시 번호 조정)
 
 전체 회귀 **891건 통과** (실패 0 · 오류 0 · 건너뜀 0).
 
@@ -562,7 +564,7 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 - `RecurringCandidateDecisionTest` **17건** (Testcontainers) — 세 전이, 추정값 보존, `PATCH` 의미론(보내지 않은 필드 불변), 재처리 `409`(세 상태 모두), 없는 후보·타 사업장·타 매장 `404`(남의 행 불변), `MODIFIED` 분류 누락 `400`(롤백), `DETECTED` 거절, 음수 금액 거절, 사업자 공용 후보 확정, 응답 폴백·확정값 우선
 - `RecurringCandidateControllerTest` +9 — 수정 결과 계약 필드, `endsAt` 전달, `frequency` `400`, 모르는 enum `400`, `DETECTED` `400`, `409`, `CANDIDATE_NOT_FOUND`, 매장 불일치 `RESOURCE_NOT_FOUND`, 헤더 누락 `401`
-- `internal/financial.md` 에 `FIN-I05` 등록
+- `internal/financial.md` 에 `FIN-I06` 등록
 
 전체 회귀 **917건 통과** (실패 0 · 오류 0 · 건너뜀 0).
 
@@ -574,6 +576,6 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 - `RecurringCandidateBulkConfirmTest` **16건** (Testcontainers) — 일괄 확정·제외, 부분 실패에도 성공분 커밋, 타 사업장·타 매장 실패·불변, 사업자 공용 포함, 중복 제거, **재요청이 당시 결과**(재판단하면 0 이 되는 것을 단언), 순서 무관, 다른 내용 `409`+미처리, 상태만 달라도 `409`, 매장별 키 분리, **없는 후보 실패의 재요청 보존**, 빈 목록·`MODIFIED`·키 누락 `400`
 - `RecurringCandidateControllerTest` +7 — 부분 실패 `200`, 전부 성공, 키 누락 `400`, 빈 목록, `MODIFIED`, `409`, 매장 불일치
-- `internal/financial.md` 에 `FIN-I06` 등록
+- `internal/financial.md` 에 `FIN-I07` 등록
 
 전체 회귀 **940건 통과** (실패 0 · 오류 0 · 건너뜀 0).

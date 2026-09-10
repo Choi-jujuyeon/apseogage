@@ -235,10 +235,14 @@ services:
       # (Spec 2026-09-07-auth-service-split, NFR-011).
       # JWT 는 **공개키만** 받는다 — 개인키는 auth-service 에만 있다.
       #
-      # 로컬에서는 필수로 걸지 않는다. 로그인·토큰 검증은 Phase 4 이고 아직 이 값을
-      # 읽는 코드가 없다. `:?` 로 필수화하면 compose 가 파일 전체를 보간하면서
-      # 인프라만 띄우는 `up -d` 와 `down`·`ps` 까지 전부 막힌다.
-      # 운영(docker-compose.prod.yml)은 `:?` 로 필수다 — 그때는 실제 키가 있어야 한다.
+      # compose 에서 `:?` 로 필수화하지 않는다. 그러면 compose 가 파일 전체를
+      # 보간하면서 인프라만 띄우는 `up -d` 와 `down`·`ps` 까지 전부 막힌다.
+      # 운영(docker-compose.prod.yml)은 `:?` 로 필수다.
+      #
+      # **다만 값이 비어 있으면 auth-service 가 기동을 거부한다** (S15P21A308-331 이후).
+      # auth 가 unhealthy 면 `depends_on` 때문에 이 서비스도 함께 뜨지 않는다.
+      # `scripts/dev.sh`·`dev.ps1` 이 .env 에 키가 없을 때 로컬 전용 키페어를 만들어 넣는다.
+      # compose 를 직접 쓸 때는 .env 에 키를 채워야 한다 (명령은 .env.example 의 '인증' 항목).
       JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:-}
       AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
@@ -274,7 +278,11 @@ services:
       <<: *jvm-env
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       # 개인키는 여기에만 있다. gateway 는 공개키만 받는다.
-      # 로컬에서는 필수로 걸지 않는다 — 이유는 gateway-api 의 JWT_PUBLIC_KEY_BASE64 주석 참조.
+      #
+      # compose 에서 `:?` 로 필수화하지 않는 이유는 gateway-api 의 JWT_PUBLIC_KEY_BASE64
+      # 주석 참조. **값이 비어 있으면 이 서비스는 기동을 거부한다** — JwtConfiguration 이
+      # 키 누락·형식 오류·키 쌍 불일치를 기동 시 막는다 (잘못된 키로 뜨면 토큰이 전부
+      # 거부되는데 그건 원인을 찾기 더 어렵다). 키는 scripts/dev.sh·dev.ps1 이 만들어 준다.
       JWT_PRIVATE_KEY_BASE64: ${JWT_PRIVATE_KEY_BASE64:-}
       JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:-}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
@@ -305,6 +313,8 @@ services:
       <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      # 비어 있으면 AI 문장 생성을 부르지 않고 UNAVAILABLE 을 반환한다.
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
     ports:
       - "${FINANCIAL_PORT:-8081}:8081"
     depends_on:
@@ -366,8 +376,14 @@ services:
       # api 를 마지막에 둔다 — 프로파일 순서상 나중이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,worker,api
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
-      # FIN-I01 Twin Snapshot (Worker 실행, Spec inf-004). private-network 안의 서비스명이다.
+      # 같은 주소를 두 계약이 쓴다. private-network 안의 서비스명이다.
+      #   FIN-I01 Twin Snapshot   (Worker 실행, Spec inf-004)
+      #   FIN-I02 챗봇 금융 조회  (없으면 그 Tool 만 미연동으로 남는다)
       FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
+      # AI-11 챗봇의 AI-I01 Tool 계획 · AI-I02 문장 생성이 이 주소로 간다.
+      # 주지 않으면 두 빈이 없어 모든 질문이 UNAVAILABLE 로 답한다.
+      # api 프로파일을 가진 Server A 만 필요하다 — B 는 worker 전용이다.
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
     ports:
       - "${SIMULATION_PORT:-8082}:8082"
     depends_on:
@@ -457,6 +473,14 @@ services:
     container_name: apseogage-ai
     environment:
       TZ: Asia/Seoul
+      # 키가 비어 있으면 실제 호출을 하지 않고 503 AI_UNAVAILABLE 을 돌려준다.
+      # 가짜 문장을 만들어 돌려주지 않는다 — 사용자가 실제 분석으로 읽는다.
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2048}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-20}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
     ports:
       - "${AI_PORT:-8000}:8000"
     healthcheck:

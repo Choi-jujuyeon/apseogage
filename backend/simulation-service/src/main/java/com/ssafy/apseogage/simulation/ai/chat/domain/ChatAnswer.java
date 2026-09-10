@@ -1,0 +1,88 @@
+package com.ssafy.apseogage.simulation.ai.chat.domain;
+
+import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 챗봇 답변 하나 ({@code AI-11} 응답).
+ *
+ * <p><b>{@code metrics}·{@code sources}·{@code basis} 는 어떤 상태에서도 채워진다.</b>
+ * 수치·출처 이동은 AI 장애와 무관하게 동작해야 한다 ({@code FR-AI-013}).
+ * {@code answer} 만 {@link AnswerStatus#VERIFIED} 일 때 채워진다.
+ *
+ * @param status            판정
+ * @param answer            답변 본문. 폐기·미제공이면 {@code null}
+ * @param metrics           답변이 인용한 확정 수치
+ * @param sources           근거 출처
+ * @param basis             사용한 기준 버전
+ * @param warnings          비치명 경고. 일부 근거를 못 쓴 이유
+ * @param limitations       해석 한계
+ * @param followUpQuestions 후속 질문
+ * @param notice            폐기·미제공 안내. 정상이면 {@code null}
+ */
+public record ChatAnswer(
+		AnswerStatus status,
+		String answer,
+		List<SummaryMetric> metrics,
+		List<AnswerSource> sources,
+		ToolBasis basis,
+		List<ToolResult.Warning> warnings,
+		List<String> limitations,
+		List<String> followUpQuestions,
+		String notice) {
+
+	public ChatAnswer {
+		Objects.requireNonNull(status, "status");
+		metrics = List.copyOf(Objects.requireNonNullElse(metrics, List.of()));
+		sources = List.copyOf(Objects.requireNonNullElse(sources, List.of()));
+		warnings = List.copyOf(Objects.requireNonNullElse(warnings, List.of()));
+		limitations = List.copyOf(Objects.requireNonNullElse(limitations, List.of()));
+		followUpQuestions = List.copyOf(Objects.requireNonNullElse(followUpQuestions, List.of()));
+	}
+
+	/** 검증을 통과한 답변. */
+	public static ChatAnswer verified(
+			String answer,
+			List<SummaryMetric> metrics,
+			List<AnswerSource> sources,
+			ToolBasis basis,
+			List<ToolResult.Warning> warnings,
+			List<String> limitations,
+			List<String> followUpQuestions) {
+
+		return new ChatAnswer(AnswerStatus.VERIFIED, answer, metrics, sources, basis,
+				warnings, limitations, followUpQuestions, null);
+	}
+
+	/**
+	 * 문장을 폐기했다. 수치는 남긴다.
+	 *
+	 * <p>{@code limitations}·{@code followUpQuestions} 를 넘기지 않는다 — 폐기된 문장과
+	 * 같은 생성물이므로 같은 근거로 신뢰할 수 없다.
+	 */
+	public static ChatAnswer discarded(
+			List<SummaryMetric> metrics,
+			List<AnswerSource> sources,
+			ToolBasis basis,
+			List<ToolResult.Warning> warnings) {
+
+		return new ChatAnswer(AnswerStatus.DISCARDED, null, metrics, sources, basis,
+				warnings, List.of(), List.of(),
+				"답변이 계산 결과와 일치하지 않아 표시하지 않습니다. 결과 화면에서 값을 확인해 주세요.");
+	}
+
+	/** 문장을 만들지 못했다. 수치는 남긴다. */
+	public static ChatAnswer unavailable(
+			List<SummaryMetric> metrics,
+			List<AnswerSource> sources,
+			ToolBasis basis,
+			List<ToolResult.Warning> warnings) {
+
+		return new ChatAnswer(AnswerStatus.UNAVAILABLE, null, metrics, sources, basis,
+				warnings, List.of(), List.of(),
+				"지금은 답변을 만들 수 없습니다. 조회된 수치는 그대로 확인할 수 있습니다.");
+	}
+}

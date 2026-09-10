@@ -19,12 +19,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "apseogage.integration")
 public record IntegrationProperties(
 		String accountTokenSecret,
+		String seedDirectory,
 		Financial financial,
 		Pos pos,
 		Settlement settlement) {
 
 	public IntegrationProperties {
 		accountTokenSecret = accountTokenSecret == null ? "" : accountTokenSecret;
+		// 비어 있으면 빌드가 복사해 둔 classpath 픽스처를 읽는다 (SeedFixtureLoader).
+		seedDirectory = seedDirectory == null ? "" : seedDirectory;
 		financial = financial == null ? Financial.defaults() : financial;
 		pos = pos == null ? Pos.defaults() : pos;
 		settlement = settlement == null ? Settlement.defaults() : settlement;

@@ -15,7 +15,7 @@
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
 | [INF-003](../요구사항%20정의서.md#work-inf-003) | 12개월 비식별 Seed·골든 정답 Fixture 구성 | 최태선 | Highest | FR-BT-001, FR-BT-002, FR-BT-003 |
-| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-BT-001, FR-BT-002, FR-BT-003 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 회귀·KPI·결과 계약 일관성 검증 | 최태선 | High | FR-BT-001, FR-BT-002, FR-BT-003 |
 | [QA-008](../요구사항%20정의서.md#work-qa-008) | 12개월 Seed 시연·운영 체크리스트·대체 경로 확정 | 박재명 | High | FR-BT-001, FR-BT-002, FR-BT-003, FR-BT-004, FR-BT-005, FR-BT-006, FR-BT-007, FR-BT-008 |
 | [QA-009](../요구사항%20정의서.md#work-qa-009) | 9→3 백테스트 실행 및 예측 오차 지표 검증 | 최태선 | High | FR-BT-004, FR-BT-005, FR-BT-006, FR-BT-007, FR-BT-008 |
 

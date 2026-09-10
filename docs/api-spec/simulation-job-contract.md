@@ -17,12 +17,14 @@
 | Body | jobType | SIMULATION, OPTIMIZATION, REEVALUATION, BACKTEST |
 | Body | scenarioVersion | SIMULATION·OPTIMIZATION·REEVALUATION의 고정 버전. BACKTEST에서는 없음 |
 | Body | twinVersion | 기준 Twin 버전. 필수. 실행 중 Twin이 갱신돼도 이 버전으로 완료한다 (BR-020, FR-JOB-007) |
-| Body | input | 작업 종류별 계산 입력. BACKTEST는 `datasetType`, 조건부 `seedVersion`, `evaluationBaseMonth`를 포함하고 BT-01을 따른다. 임의 필드를 허용하지 않음 |
+| Body | input | 작업 종류별 계산 입력. Simulation·Optimization·재평가는 고정 `baseDate`·`baseMonth`와 Gateway가 Auth/Core의 서버 소유 설정에서 확인한 `minimumReserveAmount`를 포함한다. BACKTEST는 `datasetType`, 조건부 `seedVersion`, `evaluationBaseMonth`를 포함하고 BT-01을 따른다. 임의 필드를 허용하지 않음 |
 | Response | jobId, type, status, scenarioVersion, twinVersion, acceptedAt, reused | 최초 202/reused=false, 재사용 200/reused=true. `scenarioVersion`은 해당 작업에만 포함하며 Gateway는 외부 API 응답 Body를 구성한다 |
 
 `scenarioVersion`·`twinVersion`은 Gateway가 만들어낼 수 없다 — 시나리오는 `simulation`, Twin은 `financial` 소유다.
 SIM-01은 두 값을, BT-01은 `twinVersion`을 요청 Body로 받고 Gateway는 검증 후 그대로 중계한다.
 서버가 "최신 확정"을 해석하지 않는다: 접수 경로에 Financial 조회를 넣으면 접수 가용성이 Financial에 묶인다.
+
+`minimumReserveAmount`는 `core`의 사업장 설정이 원본이다. 외부 Client가 값을 지정하거나 Gateway가 캐시 miss를 0원으로 보정하지 않는다. Gateway는 Ownership 확인과 함께 Auth의 승인된 내부 계약으로 유효 값을 조회해 중계하고, Simulation은 접수 시 그 값을 불변 `input` Snapshot과 requestHash에 포함한다. 조회 실패·누락은 fail-closed이며 접수 성공이나 `jobId`를 반환하지 않는다. 구체적인 Auth 경로와 DTO는 `AUTH-I01` 소유자 검토 후 확정한다.
 
 `scenario_version_id` FK 해석(공개 시나리오 ID + 버전 번호 → 내부 PK)은 Scenario 도메인 구현 시 연결한다.
 그 전까지 접수는 공개 식별자와 버전 번호를 그대로 보존하며, 존재하지 않는 시나리오 검증은 Scenario 도메인이 담당한다.
@@ -90,7 +92,7 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 ### 입력 Snapshot
 
-접수 시 공통으로 businessId, storeId, twinVersion, jobType, simulationEngineVersion, forecastRuleVersion, inputSchemaVersion과 requestHash를 불변 Snapshot으로 저장한다. Simulation·Optimization·재평가는 scenarioId, scenarioVersion, baseDate/baseMonth, 카드·실행 월·직접 입력 금액·효과 가정, Hard Constraint, SearchPolicy, 운영 목표·월별 보유 목표를 추가 저장한다. Backtest는 datasetType, seedVersion, evaluationBaseMonth, 고정 trainMonths=9/testMonths=3, Feature·모델·Benchmark·가정 버전을 추가 저장한다. Worker는 `GET /internal/twins/{businessId}/versions/{twinVersion}`로 정확한 Twin을 한 번 읽으며 다른 스키마를 직접 조회하지 않는다. 복구·사용자 재시도도 같은 Snapshot을 사용한다.
+접수 시 공통으로 businessId, storeId, twinVersion, jobType, simulationEngineVersion, forecastRuleVersion, inputSchemaVersion과 requestHash를 불변 Snapshot으로 저장한다. Simulation·Optimization·재평가는 scenarioId, scenarioVersion, baseDate/baseMonth, 서버 확인 `minimumReserveAmount`, 카드·실행 월·직접 입력 금액·효과 가정, Hard Constraint, SearchPolicy, 운영 목표·월별 보유 목표를 추가 저장한다. Backtest는 datasetType, seedVersion, evaluationBaseMonth, 고정 trainMonths=9/testMonths=3, Feature·모델·Benchmark·가정 버전을 추가 저장한다. Worker는 `GET /internal/twins/{businessId}/versions/{twinVersion}`로 정확한 Twin을 한 번 읽으며 다른 스키마를 직접 조회하지 않는다. 복구·사용자 재시도도 같은 Snapshot을 사용하고, `minimumReserveAmount` 누락을 0원으로 보정하지 않는다.
 
 ### Lease·Timeout·취소
 
@@ -121,7 +123,7 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 ## 적용 범위와 업무 연결
 
-Sync·Import·AI Answer도 접수 성공 전에 복원 가능한 Job을 저장한다는 원칙을 공유한다.
+Sync·Import도 접수 성공 전에 복원 가능한 Job을 저장한다는 원칙을 공유한다. AI-11 챗봇은 동기·무저장이므로 Job·폴링·복원 대상에서 제외한다 (FR-JOB-001·003·004).
 이번 상세 계약과 구현 대상은 Simulation 계열이며 다른 서비스의 접수·저장·실행 계약은 담당자와 별도로 정의한다.
 문서 업무 ID INF-009(S15P21A308-255)는 Kafka/Outbox/Consumer 수신, BE-042(S15P21A308-269)는 접수/조회/멱등성/재시도/취소, INF-004(S15P21A308-254)는 Simulation·Optimization·재평가 Worker 실행, QA-009(S15P21A308-253)는 BACKTEST 접수 입력·실행·진행·결과에 연결한다.
 

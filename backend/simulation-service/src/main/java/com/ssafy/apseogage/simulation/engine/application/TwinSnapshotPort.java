@@ -15,7 +15,14 @@ import java.time.LocalDate;
 public interface TwinSnapshotPort {
 
 	/**
-	 * 고정된 버전의 Snapshot 을 받는다. 서버가 "최신" 을 해석하지 않는다 (BR-020).
+	 * 고정된 버전의 Snapshot 을 받는다.
+	 *
+	 * <p><b>이 포트는 "최신" 을 요청하지 않는다.</b> Job 은 접수 시점에 고정한 버전으로
+	 * 끝까지 계산한다 (BR-020 — "장기 Job 은 시작 시점 Twin 버전으로 완료한다").
+	 *
+	 * <p>계약 자체는 {@code latest} 를 허용한다 (FIN-I01 §1). 그것을 쓰지 않는 것은
+	 * 이 경로의 선택이지 계약의 제약이 아니다 — 이전 주석이 BR-020 을 "서버가 최신을
+	 * 해석하지 않는다" 로 읽었으나, BR-020 은 그런 말을 하지 않는다.
 	 *
 	 * @param twinVersion 접수 시 고정한 버전 번호 (Financial 의 {@code version_no})
 	 * @throws TwinUnavailableException Financial 연결 불가·타임아웃·5xx — 재시도 가능

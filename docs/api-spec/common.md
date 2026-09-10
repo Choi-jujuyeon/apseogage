@@ -56,6 +56,8 @@ AUTH-02    BIZ-01        STORE-01         계좌: DS-07→DS-08→DS-02 / POS: P
 
 ### URL 규칙
 
+> POS 순서는 설치·사업장 소유 매칭을 보완할 REVIEW 초안이다. 공식 코드 방향과 차단 조건은 [연결 흐름 검토](connection-flow-review.md)를 따른다. 계좌 소유 확인은 그대로 유지한다. Initial Sync는 최대 36개월 수집이며 화면의 12개월 표시와 다르다.
+
 | 대상 | 경로 |
 | --- | --- |
 | 사업장 단위 | `/businesses/{businessId}/...` |
@@ -354,6 +356,10 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 409 | `LAST_IDENTITY_NOT_REMOVABLE` | 마지막 로그인 수단은 해제 불가 |
 | 401 | `REAUTH_REQUIRED` | 민감 변경 전 재인증 필요 |
 | 401 | `EXTERNAL_TOKEN_EXPIRED` | 외부 API Access Token 만료·폐기. Cache 삭제 후 재인가 필요 |
+| 401 | `REFRESH_TOKEN_EXPIRED` | Refresh Token 만료(14일). 재로그인 필요 (`AUTH-05`) |
+| 401 | `REFRESH_TOKEN_INVALID` | 위조·폐기된 Refresh Token. 이미 재발급에 쓴 Token 재사용도 포함 (`AUTH-05`) |
+| 410 | `RESET_TOKEN_EXPIRED` | 비밀번호 재설정 Token 만료(30분). **존재하지 않는 Token도 같은 코드로 답해** 유효한 Token을 찾을 수 없게 한다 (`AUTH-14`) |
+| 409 | `RESET_TOKEN_ALREADY_USED` | 이미 사용했거나 재발급으로 폐기된 재설정 Token (`AUTH-14`) |
 
 ### 8.4 주요 업무 에러 코드
 

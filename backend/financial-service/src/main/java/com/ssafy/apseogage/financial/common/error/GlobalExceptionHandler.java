@@ -30,6 +30,9 @@ public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+	/** 재시도 안내 초. 예산을 다 쓴 상황이므로 짧게 안내한다. */
+	private static final int RETRY_AFTER_SECONDS = 5;
+
 	private final Clock clock;
 
 	public GlobalExceptionHandler(Clock clock) {
@@ -56,7 +59,25 @@ public class GlobalExceptionHandler {
 			log.debug("업무 예외 code={} requestId={} message={}",
 					code, body.requestId(), e.getMessage());
 		}
-		return ResponseEntity.status(code.status()).body(body);
+		return withRetryAfter(ResponseEntity.status(code.status()), code).body(body);
+	}
+
+	/**
+	 * {@code 429}·{@code 503} 에 {@code Retry-After} 를 붙인다.
+	 *
+	 * <p>계약이 두 상태에 이 헤더를 요구한다 (AI-11 §4, 공통규약 §8.4). 헤더가 없으면
+	 * 클라이언트가 즉시 재시도해 제한을 더 악화시킨다.
+	 *
+	 * <p>상태 코드만 보고 판단한다 — 어떤 ErrorCode 가 늘어나도 규칙이 자동으로 적용된다.
+	 */
+	private static ResponseEntity.BodyBuilder withRetryAfter(
+			ResponseEntity.BodyBuilder builder, ErrorCode code) {
+
+		int status = code.status().value();
+		if (status == 429 || status == 503) {
+			builder.header("Retry-After", String.valueOf(RETRY_AFTER_SECONDS));
+		}
+		return builder;
 	}
 
 	// ─────────────────────────────────────────────────────────

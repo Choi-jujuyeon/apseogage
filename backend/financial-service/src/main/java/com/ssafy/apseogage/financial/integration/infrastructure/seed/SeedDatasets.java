@@ -1,36 +1,50 @@
 package com.ssafy.apseogage.financial.integration.infrastructure.seed;
 
-import java.time.Clock;
-import java.time.LocalDate;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * {@link SeedDataset} 캐시.
+ * 픽스처를 한 번 읽어 두고 사업장별 조회 뷰를 만들어 준다.
  *
- * <p>생성이 싸지 않고(12개월 x 4결제수단 = 1,400여 행) 같은 사업장·같은 기준월이면 결과가
- * 같으므로 한 번만 만든다. 캐시가 없으면 "두 번 호출해도 같은 결과" 를 매번 재생성으로
- * 확인하게 되는데, 그 자체가 결정성의 좋은 검증이라 캐시 키에 기준월을 포함해 둔다.
+ * <p>파일 읽기와 해시 검증은 <b>기동 시 한 번</b>이다. 조회할 때마다 다시 읽으면
+ * 검증 비용이 매 호출에 붙고, 파일이 도중에 바뀌면 같은 요청이 다른 답을 낸다.
  *
- * <p>기준월은 <b>지난달 말일</b>이다. 이번 달을 포함하지 않는 이유는 진행 중인 달이
- * 부분 데이터라 월 단위 비교(백테스트)를 왜곡하기 때문이다.
+ * <p>예전 구현은 여기서 {@code Clock} 을 받아 "지난달 말일" 을 기준월로 잡았다.
+ * 그래서 날짜가 바뀌면 12개월 창이 밀리고 골든 정답이 성립하지 않았다.
+ * 지금은 기간이 {@code manifest.json} 에 고정돼 있어 시계가 필요 없다 (NFR-001).
  */
 public class SeedDatasets {
 
-	private final Clock clock;
-	private final Map<String, SeedDataset> cache = new ConcurrentHashMap<>();
+	private final SeedFixture fixture;
+	private final Map<Long, SeedDataset> bound = new ConcurrentHashMap<>();
 
-	public SeedDatasets(Clock clock) {
-		this.clock = clock;
+	public SeedDatasets(SeedFixture fixture) {
+		this.fixture = fixture;
+	}
+
+	/** 기본 경로 — 빌드가 {@code infra/seed/} 를 복사해 둔 classpath. */
+	public static SeedDatasets fromClasspath() {
+		return new SeedDatasets(SeedFixtureLoader.fromClasspath());
+	}
+
+	/** 운영·시연 환경에서 픽스처 위치를 밖으로 뺄 때 쓴다. 해시 검증은 똑같이 적용된다. */
+	public static SeedDatasets fromDirectory(Path directory, String seedVersion) {
+		return new SeedDatasets(SeedFixtureLoader.fromDirectory(directory, seedVersion));
 	}
 
 	public SeedDataset forBusiness(Long businessId) {
-		LocalDate anchor = anchorMonthEnd();
-		return cache.computeIfAbsent(businessId + "@" + anchor, key -> SeedDataset.of(businessId, anchor));
+		if (businessId == null) {
+			throw new IllegalArgumentException("businessId 는 필수다 — Seed 는 사업장에 묶여서만 조회된다");
+		}
+		return bound.computeIfAbsent(businessId, id -> new SeedDataset(fixture, id));
 	}
 
-	private LocalDate anchorMonthEnd() {
-		LocalDate today = LocalDate.now(clock);
-		return today.withDayOfMonth(1).minusDays(1);
+	public String seedVersion() {
+		return fixture.seedVersion();
+	}
+
+	public SeedFixture fixture() {
+		return fixture;
 	}
 }

@@ -52,7 +52,8 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 	@Override
 	public List<NormalizedAccount> fetchAccounts(Long businessId, ProviderCredential credential) {
 		requireBusinessId(businessId);
-		return List.of(datasets.forBusiness(businessId).account());
+		// 현금성 계좌 2개를 모두 준다 (FR-BT-001). 첫 번째가 주거래 계좌다.
+		return datasets.forBusiness(businessId).accounts();
 	}
 
 	@Override
@@ -62,7 +63,9 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 		Objects.requireNonNull(account, "account");
 
 		SeedDataset seed = datasets.forBusiness(businessId);
-		List<NormalizedTransaction> transactions = seed.transactions(from, to);
+		// 계좌를 지정해 받는다. 계좌가 2개인데 전부 돌려주면 잔액 검증이 어긋난다.
+		List<NormalizedTransaction> transactions =
+				seed.transactions(account.externalAccountId(), from, to);
 
 		if (transactions.isEmpty()) {
 			return TransactionSlice.complete(transactions, CollectionWindow.empty(from, to));
@@ -77,7 +80,7 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 	@Override
 	public List<NormalizedLoanAccount> fetchLoanAccounts(Long businessId, ProviderCredential credential) {
 		requireBusinessId(businessId);
-		return List.of(datasets.forBusiness(businessId).loanAccount());
+		return datasets.forBusiness(businessId).loanAccounts();
 	}
 
 	@Override

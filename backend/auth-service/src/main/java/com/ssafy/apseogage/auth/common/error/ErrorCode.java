@@ -49,6 +49,8 @@ public enum ErrorCode {
 			"소셜 로그인에 실패했습니다. 다시 시도해 주세요."),
 	EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT,
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
+	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
+			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"본인인증에 실패했습니다."),
 	/** CI 가 다르면 자동 병합하지 않는다 (BR-025, BR-026). */
@@ -60,6 +62,35 @@ public enum ErrorCode {
 			"보안을 위해 다시 인증해 주세요."),
 	EXTERNAL_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,
 			"연결이 만료되었습니다. 다시 연결해 주세요."),
+
+	/**
+	 * 비밀번호 재설정 Token 이 만료됐다 (FR-AUTH-012 의 30분).
+	 *
+	 * <p><b>없는 Token 도 이 코드로 답한다.</b> "만료됨"과 "그런 Token 은 없음"을 구분하면
+	 * 유효한 Token 을 찾는 수단이 된다 — 로그인 실패를 {@link #INVALID_CREDENTIALS} 하나로
+	 * 합친 것과 같은 이유다.
+	 */
+	RESET_TOKEN_EXPIRED(HttpStatus.GONE,
+			"재설정 링크가 만료되었습니다. 다시 요청해 주세요."),
+	/** 이미 사용했거나 재발급으로 폐기된 Token 이다. 일회용 보장(FR-AUTH-012). */
+	RESET_TOKEN_ALREADY_USED(HttpStatus.CONFLICT,
+			"이미 사용한 재설정 링크입니다. 다시 요청해 주세요."),
+
+	/** Refresh Token 이 14일을 넘겼다 (AUTH-05). 재로그인이 필요하다. */
+	REFRESH_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,
+			"로그인이 만료되었습니다. 다시 로그인해 주세요."),
+	/**
+	 * 위조·폐기된 Refresh Token 이다 (AUTH-05).
+	 *
+	 * <p>이미 Rotation 으로 소비된 Token 이 다시 오는 경우도 여기다.
+	 *
+	 * <p><b>그때 그 사용자의 다른 세션을 끊지는 않는다 (미구현).</b> 소비된 Token 의 재제시는
+	 * 탈취 신호일 수 있으므로 세션 전체를 끊는 편이 안전하지만, 같은 트랜잭션에서 폐기하고
+	 * 예외를 던지면 폐기 기록이 함께 롤백되어 별도 트랜잭션 경계가 필요하다.
+	 * 보안 하드닝(BE-040)에서 다룬다. 지금은 그 요청만 거절한다.
+	 */
+	REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED,
+			"로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
 
 	// ─────────────────────────────────────────────────────────
 	// 업무 (규약 §8.4)

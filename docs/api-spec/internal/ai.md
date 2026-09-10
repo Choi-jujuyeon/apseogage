@@ -66,11 +66,15 @@ POST /internal/ai/tool-plans
 | 필드 | 필수 | 설명 |
 |---|---|---|
 | question | O | 사용자 질문 원문 |
+| asOf | O | 요청 기준일 (`YYYY-MM-DD`, KST). **상대 기간을 이 날짜로 환산한다** |
 | history | | 화면 세션의 이전 대화. 최대 10턴·4,000자. **서버에 저장하지 않는다** (`FR-AI-021`) |
 | availableTools | O | 호출 가능한 Tool 목록. Backend가 정한 Allowlist다 |
 | availableTools[].code | O | Tool 코드 |
 | availableTools[].parameters | O | 이름·타입·필수 여부 |
 | availableTools[].description | O | 무엇을 조회하는지 |
+
+> [!IMPORTANT]
+> **`asOf`가 없으면 모델이 연도를 찍는다.** LLM 은 오늘이 언제인지 모르므로 "지난 3개월"을 학습 시점 기준으로 환산한다 — 실제로 2026년 질문에 `2023-07-01 ~ 2023-09-30`을 제안했다. 그러면 조회는 성공하고 데이터만 비어, **답할 수 있는 질문에 "데이터가 없다"고 답한다.** 검증으로는 잡히지 않는 종류의 오류다.
 
 > [!IMPORTANT]
 > **`availableTools`는 요청마다 Backend가 넣는다.** AI Service가 Tool 목록을 갖지 않는다 — 갖고 있으면 Allowlist가 두 곳에 생기고 어긋난다. Allowlist 정본은 Backend의 `ToolCode` enum이다.
@@ -81,7 +85,7 @@ POST /internal/ai/tool-plans
 |---|---|
 | toolCalls | 제안. 최대 3개 |
 | toolCalls[].code | Tool 코드 |
-| toolCalls[].parameters | 파라미터 (문자열 map) |
+| toolCalls[].parameters | 파라미터. **`[{name, value}]` 배열이다** (아래 참조) |
 | toolCalls[].reason | 왜 필요한지 (감사 로그용) |
 | answerableWithoutTools | Tool 없이 답할 수 있는지 |
 | outOfScope | 서비스 범위를 벗어난 질문인지 |
@@ -91,7 +95,10 @@ POST /internal/ai/tool-plans
   "toolCalls": [
     {
       "code": "STORE_FINANCIAL_READ",
-      "parameters": { "from": "2026-06-01", "to": "2026-08-31" },
+      "parameters": [
+        { "name": "from", "value": "2026-06-01" },
+        { "name": "to", "value": "2026-08-31" }
+      ],
       "reason": "최근 3개월 재료비 추이 비교"
     }
   ],
@@ -100,6 +107,9 @@ POST /internal/ai/tool-plans
 }
 ```
 
+> [!NOTE]
+> **`parameters`가 객체가 아니라 배열인 이유.** 구조화 출력의 `strict` 모드는 자유 형태 객체를 표현할 수 없다 — 모든 객체에 `additionalProperties: false`와 명시된 `properties`가 강제된다. 키를 미리 알 수 없는 map 은 스키마로 쓸 수 없으므로 이름·값 배열로 받는다. 소비자가 `Map`으로 되돌린다.
+
 > [!WARNING]
 > **이 응답은 제안일 뿐이다.** Backend의 Tool Gateway가 Registry → OwnershipGuard → Validator → BasisGuard → CapabilityGate를 거쳐 검증·거절한다. AI가 없는 Tool 이름이나 범위 파라미터(`businessId`·`storeId`·`userId`·`scenarioId`·`twinVersion`·`scenarioVersion`)를 넣으면 **버려진다** — 오류로 만들지 않는다.
 
@@ -107,8 +117,8 @@ POST /internal/ai/tool-plans
 
 | HTTP | code | 조건 |
 |---|---|---|
-| `400` | `VALIDATION_ERROR` | 필수 필드 누락 |
-| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 |
+| `400` | `VALIDATION_ERROR` | 요청 형식 오류 (필수 필드 누락·모르는 필드·타입 불일치·비 JSON) |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 · 모델 응답이 계약과 다른 모양 |
 | `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
 | `503` | `AI_UNAVAILABLE` | LLM 장애 |
 
@@ -174,7 +184,8 @@ POST /internal/ai/narratives
 | **`metrics`에 없는 숫자를 만들지 않는다** | 소비자가 문장의 모든 숫자를 `metrics`와 대조한다. 하나라도 없으면 **요약 전체가 버려진다** |
 | **예측값을 만들지 않는다** | 향후 전망은 `TWIN-05`·`SIM-*` 영역이다 (`FR-AI-010`) |
 | **숫자가 최소 하나는 들어가야 한다** | 근거 수치가 없는 문장은 소비자가 폐기한다 |
-| **프롬프트와 응답 본문을 로그에 남기지 않는다** | `NFR-032` |
+| **`followUpQuestions`에는 숫자를 넣지 않는다** | 이 값은 교차검증 대상이 아니다 — 진단 요약은 표시하지 않으므로 검증에 넣으면 오탐이 된다. 그래서 소비자는 **숫자가 든 후속 질문을 버린다** |
+| **프롬프트와 응답 본문을 로그에 남기지 않는다** | `NFR-034` |
 
 ### 4. 소비자의 교차검증 (참고)
 
@@ -188,8 +199,8 @@ AI Service가 알아야 할 것은 아니지만, **왜 위 규칙이 강제인�
 
 | HTTP | code | 조건 |
 |---|---|---|
-| `400` | `VALIDATION_ERROR` | `metrics` 누락 |
-| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 |
+| `400` | `VALIDATION_ERROR` | 요청 형식 오류 (`metrics` 누락 포함) |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 실패 · 모델 응답이 계약과 다른 모양 |
 | `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
 | `503` | `AI_UNAVAILABLE` | LLM 장애·타임아웃 |
 
@@ -247,6 +258,38 @@ POST /internal/ai/structures
 ### 3. 오류
 
 `AI-I01`과 같다.
+
+---
+
+## 공통 — 오류 봉투와 경계 (`S15P21A308-341`)
+
+세 엔드포인트가 같은 규칙을 쓴다.
+
+### 응답 형태
+
+```json
+{ "code": "VALIDATION_ERROR", "message": "요청 형식이 올바르지 않습니다." }
+```
+
+**`code`와 `message`만 담는다.** `detail` 배열·`input`·`loc`·예외 문자열을 넣지 않는다.
+
+> [!IMPORTANT]
+> **거절하는 것만으로 부족하다.** FastAPI 기본 검증 핸들러는 거절하면서 **입력값을 응답에 되비친다** — `{"type":"extra_forbidden","loc":["body","rawAccount"],"input":"<원문 그대로>"}`. 모르는 필드에 계좌번호가 실려 오면 그 값이 오류 본문으로 돌아와 호출자의 로그에 남는다 (`NFR-034`·`NFR-006`·`FR-AI-019`).
+>
+> 그래서 기본 핸들러를 쓰지 않고 `app/main.py`에서 갈아끼운다. 어느 필드가 틀렸는지는 **로그에만, 값은 빼고** 남긴다.
+
+### 입력 오류와 출력 오류를 나눈다
+
+| 무엇이 잘못됐나 | HTTP | code |
+|---|---|---|
+| 요청 형식 — 필수 필드 누락·모르는 필드·타입 불일치·비 JSON | `400` | `VALIDATION_ERROR` |
+| **모델 출력** — 계약과 다른 모양·타입, 응답 모델 검증 실패 | `422` | `AI_SCHEMA_ERROR` |
+| 제공자 사용량 제한 | `429` | `AI_RATE_LIMITED` |
+| 제공자 장애·타임아웃·키 미설정 | `503` | `AI_UNAVAILABLE` |
+
+**둘을 같은 코드로 두지 않는 이유**: 소비자가 "내가 잘못 보냈다"와 "모델이 이상하게 답했다"를 구분해야 한다. 전자는 재시도해도 소용없고, 후자는 재생성 대상이다. 이전에는 모델이 `{"headline": []}`처럼 잘못된 타입을 주면 **미처리 `500`**이 나갔고, 소비자가 그것을 제공자 장애로 읽어 `AI_UNAVAILABLE` 경로를 탔다.
+
+**모든 예외를 잡는 핸들러는 만들지 않는다.** 그러면 진짜 버그가 `422`로 위장돼 조용히 넘어간다. Pydantic 검증 오류만 잡는다.
 
 ---
 

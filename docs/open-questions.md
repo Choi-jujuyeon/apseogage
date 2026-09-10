@@ -3,7 +3,11 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-09 (OQ-017 RESOLVED · OQ-019 신설)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-10 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설)
+>
+> **OQ-026~030 은 원래 021~025 였다.** 227(Seed/Backtest)이 같은 번호를 쓰고 있어 2026-09-10 에 재번호했다. 그쪽 참조가 생성기(`infra/seed/tools/generate_seed.py`)와 데이터 파일(`scenario-inputs.json` 의 `openQuestion`)에 박혀 있어, 옮기면 seed 재생성이 필요하다. 내 참조는 전부 평문이라 **비켜 준 쪽이 내 쪽**이다.
+>
+> **OQ-031 은 처음엔 이 문서를 안 보고 026 으로 썼다가 재번호했다.** BE-021(268) 작업 중 이 문서의 다른 브랜치 참조를 확인하지 않고 "다음 번호"만 세어 026 을 붙였는데, 그 번호는 이미 위 재번호로 AI 계열(`AI-14`)이 쓰고 있었다. 아래 "갱신 규칙"의 교차 브랜치 확인 절차를 따르지 않은 대가라 여기 남긴다.
 
 ## 이 문서를 읽는 방법
 
@@ -531,9 +535,417 @@ docs/api-spec/endpoints/sim.md · docs/api-spec/simulation-job-contract.md
 
 ---
 
+## OQ-020 — Simulation 이 최신 Twin 버전을 스스로 확인할 수 없다
+
+**상태**: `RESOLVED` (2026-09-09, 고대영 — `AI-11` 계약 담당)
+
+### 문제
+
+`AI-11`(챗봇)은 요청마다 기준 Twin 버전을 고정해야 한다 (`FR-AI-014`). 그런데 **Simulation 은 그 값을 알 방법이 없다.**
+
+| 경로 | 상태 |
+|---|---|
+| `financial` 스키마 직접 조회 | **금지** (CLAUDE.md §6) |
+| `FIN-I01` Twin Snapshot | 계약상 `latest` 를 허용하지만(§1) **Twin Snapshot 전체**(반복 흐름·예정 흐름·잔액)를 돌려준다. 그리고 **제공자가 없다** — `financial/twin` 이 빈 패키지다 |
+| `simulation.scenario_version.base_twin_version_id` | 내부 PK만 있고 **버전 번호가 없다** (`OQ-014` 와 같은 문제) |
+| `FIN-I02` 응답의 `basis.versionNo` | 있지만 **조회를 해봐야 안다** — 조회 전에 고정할 수 없다 |
+
+### 조치
+
+1. **요청이 기준 버전을 주도록 했다.** `AI-11` 계약은 `expectedBasis`를 선택으로 두지만, 이 구현은 `expectedBasis.twinVersion`이 없으면 `400`이다. `AI-14`(질의 가능 범위)가 돌려준 `basis`를 그대로 넘기면 된다 — 계약이 그렇게 쓰도록 정의한다 (`AI-14` §5).
+
+2. **조회 후에 확인한다.** `FIN-I02`가 돌려준 `basis.versionNo`가 고정한 값과 다르면 `409 VERSION_CONFLICT`다. 사용자 화면이 오래된 것이므로 새로고침을 유도한다.
+
+이 조합이 **틀린 답을 만들지는 않는다.** 화면과 답변의 버전이 어긋나는 경우를 잡아내기 때문이다. 다만 두 가지가 남는다.
+
+- 클라이언트가 버전을 주지 않으면 질문 자체가 안 된다 (계약상 선택 필드인데 필수가 됐다)
+- 확인이 조회 뒤에 오므로, 어긋난 요청도 조회 비용을 한 번 쓴다
+
+### 검토한 선택지
+
+| 안 | 내용 | 판단 |
+|---|---|---|
+| A | `FIN-I01` 로 최신 버전을 묻는다 | **지금은 쓸 수 없다.** 계약은 `latest` 를 허용하지만(§1) **제공자가 없고**(`financial/twin` 이 빈 패키지, `TWIN-01~06` 김민서), 돌려주는 것이 Twin Snapshot 전체라 진입 화면이 쓰기에 무겁다 |
+| B | `scenario_version.base_twin_version_no` Migration | **부분해.** 계획을 지정하지 않은 질문은 여전히 해결되지 않는다 |
+| C | 요청이 기준 버전을 준다 — 계약에서 `expectedBasis`를 **필수**로 확정 | **채택** |
+
+### 결정 — C. `expectedBasis.twinVersion` 을 필수로 한다
+
+**서버가 고정할 수 없는 값을 선택 필드로 두면 "안 주면 무엇을 기준으로 답하는가"에 답이 없다.** 지금 구현이 이미 필수로 동작하므로, 계약을 그에 맞춰 코드–문서 불일치를 없앤다.
+
+값의 출처는 이미 정해져 있다 — `AI-14`(질의 가능 범위)의 `basis`를 그대로 넘긴다. `AI-14` §5가 그렇게 쓰도록 정의한다.
+
+**임의의 버전을 보내도 안전하다.** 범위는 헤더가 정하고(`OQ-013`), 조회 후 `FIN-I02`가 보고한 버전과 대조해 다르면 `409 VERSION_CONFLICT`다. 남의 데이터를 볼 수단이 되지 않는다.
+
+**`FIN-I01` 이 구현돼도 이 결정은 바뀌지 않는다.** 그 계약이 돌려주는 것은 계산 입력용 Twin Snapshot 전체이고, 챗봇 요청마다 그것을 받을 이유가 없다. **최신 버전을 아는 주체는 화면이고, 그 값은 `AI-14` 가 준다.**
+
+> [!NOTE]
+> 2026-09-10 정정 — 이 항목의 초안은 `BR-020` 을 "서버가 최신을 해석하지 않는다"로 읽었다. **`BR-020` 은 그런 말을 하지 않는다** (원문: "장기 Job 은 시작 시점 Twin 버전으로 완료한다"). `FIN-I01` 은 계약상 `latest` 를 허용한다 (`api-spec/internal/financial.md` §1). 같은 오독이 `TwinSnapshotPort` javadoc 에도 있었고 함께 고쳤다. 결정 C 자체는 유효하다 — 근거만 사실로 바꿨다.
+
+남은 개선 여지는 `409` 왕복뿐이다. 조회 전에 버전을 대조하려면 "최신 버전만 돌려주는" 계약이 따로 필요한데, 지금 그것을 만들 이유가 없다 — 어긋난 요청은 드물고(화면이 방금 `AI-14` 를 불렀다) 잘못된 답을 내지도 않는다.
+
+> [!WARNING]
+> **위 마지막 문단의 전제가 틀렸다** (2026-09-10 확인). `AI-14` 도 Simulation Service 소관이라 최신 Twin 버전을 스스로 알 수 없다. "최신 버전만 돌려주는 계약"은 선택적 최적화가 아니라 `AI-14` 의 **전제 조건**이며, `FIN-I04` 로 신설했다 — [`OQ-026`](#oq-026--ai-14-도-최신-twin-버전을-알-수-없다-oq-020-의-전제-오류).
+>
+> `expectedBasis.twinVersion` 을 필수로 한 결정(C)과 조회 후 `409 VERSION_CONFLICT` 로 대조하는 설계는 **그대로 유효하다.** 바뀐 것은 "그 값을 `AI-14` 가 어떻게 얻는가"뿐이다.
+
+**반영 위치**: `docs/api-spec/endpoints/ai.md`(`AI-11` §1 요청 표 + 오류 표) · `docs/specs/2026-09-09-chatbot-answer-orchestration.md`(설계 9) · `backend/simulation-service/.../ai/chat/presentation/ChatQuestionRequest.java`
+
+
+---
+
+## OQ-026 — `AI-14` 도 최신 Twin 버전을 알 수 없다 (`OQ-020` 의 전제 오류)
+
+**상태**: `RESOLVED` (2026-09-10, 고대영 — `AI-14` 계약 담당)
+
+### 문제
+
+`OQ-020` 은 `AI-11` 의 `expectedBasis.twinVersion` 을 필수로 확정하면서 그 값의 출처를 `AI-14`(질의 가능 범위 조회)로 지정했다. 그리고 이렇게 끝냈다.
+
+> 조회 전에 버전을 대조하려면 "최신 버전만 돌려주는" 계약이 따로 필요한데, 지금 그것을 만들 이유가 없다
+
+**이 문장은 `AI-14` 가 최신 버전을 이미 안다고 전제했다. 그 전제가 틀렸다.**
+
+`AI-14` 도 Simulation Service 소관이고(`docs/api-spec/endpoints/ai.md` — "담당 서비스: Simulation Service"), Simulation 은 `financial` 스키마를 읽을 수 없다 (CLAUDE.md §6). `OQ-020` 이 검토한 경로가 그대로 다시 막힌다.
+
+| 경로 | 상태 |
+|---|---|
+| `financial` 스키마 직접 조회 | **금지** (CLAUDE.md §6) |
+| `FIN-I01` Twin Snapshot | 계약상 `latest` 를 허용한다(§1). 다만 **제공자가 없고**, 돌려주는 것이 반복 흐름·예정 흐름·잔액까지 담은 **계산 입력 전체**라 진입 화면용이 아니다 |
+| `FIN-I02` 챗봇용 Safe Context | 버전을 돌려주지만 **월별 집계를 함께 계산한다.** 버전 하나 때문에 부르기엔 무겁고, `from`·`to` 를 억지로 지어내야 한다 |
+| `FIN-I03` 진단 요약 | 25초 예산의 AI 호출까지 포함한다. 논외 |
+
+두 번째 문제도 있다. `AI-14` 의 `basis.stale` 판정에는 **계획이 딛고 선 Twin 의 버전 번호**가 필요한데, `simulation.scenario_version.base_twin_version_id` 는 내부 PK 만 들고 있다 (`OQ-014` 와 같은 뿌리).
+
+### 검토한 선택지
+
+| 안 | 내용 | 판단 |
+|---|---|---|
+| A | `FIN-I02` 를 1개월 구간으로 불러 `basis` 만 꺼내 쓴다 | **채택하지 않음.** 쓰지도 않을 월별 집계를 매번 계산시킨다. 그리고 `from`·`to` 에 의미 없는 값을 넣어야 하는데, 그 값이 로그·감사에 남으면 "왜 이 기간을 조회했는가"가 설명되지 않는다 |
+| B | `AI-14` 를 Financial Service 로 옮긴다 | **채택하지 않음.** `capabilities`·`suggestedQuestions`·계획 권한 판정은 전부 `simulation` 스키마와 Tool Registry 에 있다. 옮기면 Financial 이 시나리오를 알아야 한다 |
+| C | `scenario_version` 에 `base_twin_version_no` 컬럼 추가 (Migration) | **부분해.** 계획을 지정하지 않은 경우의 최신 버전 문제는 그대로 남는다. `OQ-020` 의 B안과 같은 한계 |
+| D | **경량 내부 계약 `FIN-I04` 신설** — 최신 확정 Twin 의 `version_no`·`as_of_at`, 그리고 지정한 `twin_version_id` 의 번호를 돌려준다 | **채택** |
+
+### 결정 — D. `FIN-I04` 를 만든다
+
+`OQ-020` 이 "만들 이유가 없다"고 판단한 것은 **`409` 왕복을 줄이는 최적화**로서였다. 그 판단은 그 맥락에서 옳았다. 하지만 지금 필요한 것은 최적화가 아니라 **`AI-14` 의 전제 조건**이다 — 이 계약이 없으면 챗봇 진입 자체가 불가능하다.
+
+`FIN-I04` 는 **버전 번호와 시각만** 돌려준다. 금액을 하나도 담지 않아 `FIN-I01`(계산 입력)·`FIN-I02`(설명 근거)와 책임이 겹치지 않는다.
+
+`versionId` 선택 파라미터로 PK → 번호 변환을 함께 제공해 `OQ-014` 의 잔여물을 해소한다. **`stale` 판정 자체는 Financial 이 하지 않는다** — Financial 은 시나리오를 모른다. 두 숫자를 주고 비교는 Simulation 이 한다.
+
+### 함께 결정 — `basis.stale` 의 뜻
+
+계약의 정의는 "최신 Twin 보다 오래됐는지"다. 그런데 `AI-14` 는 **항상 최신을 고정**하므로 글자 그대로 읽으면 이 필드는 언제나 `false` 이고, 계약 §4 의 프런트 처리("`stale=true` 이면 오래된 기준임을 표시하고 최신 기준으로 다시 조회")는 **도달할 수 없는 분기**가 된다.
+
+의미가 성립하는 유일한 읽기는 `basis` 전체(Twin + Scenario)를 대상으로 보는 것이다.
+
+```
+stale = (scenarioId 를 지정했고) && (그 계획의 base twin version < 최신 twin version)
+```
+
+계획을 지정하지 않으면 `basis` 는 최신 Twin 그 자체이므로 `false` 다. 이 판정은 실제로 쓸모가 있다 — "이 계획의 숫자는 오래된 자료로 계산됐다"를 알리고 `RES-04` 재평가로 유도한다.
+
+### 남는 한계 — `reasonCode` 에 맞는 값이 없다
+
+`scenarioId` 를 지정하지 않아 `PLAN_RESULT_READ` 를 쓸 수 없을 때, 계약이 못박은 6개 값 중 "조회할 대상을 지정하지 않았다"에 해당하는 것이 없다. 가장 가까운 `NO_DATA_AVAILABLE` 을 쓴다.
+
+**값을 늘리지 않는다.** 프런트가 모르는 코드를 받으면 안내 문구를 분기할 수 없다. 외부 상권 Adapter(`INF-001`)가 붙을 때 이 목록을 다시 본다.
+
+**반영 위치**: `docs/api-spec/internal/financial.md`(`FIN-I04` 신설) · `docs/api-spec/internal/README.md`(목록) · `docs/api-spec/endpoints/ai.md`(`AI-14` §2 `stale`·`reasonCode` 매핑·오류표) · `docs/specs/2026-09-10-ai-query-context.md` · `OQ-020`(전제 정정 링크)
+
+---
+
+## OQ-027 — `AI-11` 이 `409 TWIN_NOT_READY` 를 반환할 수 없다 (계약 둘이 정면 충돌)
+
+**상태**: `OPEN` — **김민서**(`FIN-I02` 제공자) · **고대영**(`AI-11` 계약) 공동 결정 필요
+
+### 문제
+
+같은 상황에 대해 두 계약이 반대를 규정한다.
+
+| 문서 | 규정 |
+|---|---|
+| `api-spec/endpoints/ai.md` (`AI-11` 오류표) | `409 TWIN_NOT_READY` — "확정 Twin 이 없어 질의 근거를 고정할 수 없음" |
+| Spec `2026-09-09-chatbot-answer-orchestration.md` E14 | "확정 Twin 없음 → `409 TWIN_NOT_READY`" |
+| `api-spec/internal/financial.md` (`FIN-I02` §4) | **"`409`·타임아웃은 오류로 전달하지 않는다."** `409 TWIN_NOT_READY` → `UNAVAILABLE` + `NO_DATA_AVAILABLE` |
+
+구현은 `FIN-I02` §4 를 따른다 — `StoreFinancialReadTool` 이 `409` 를 "데이터 없음"으로 삼키고 빈 payload 를 돌려준다. 따라서 **`AI-11` 은 `TWIN_NOT_READY` 를 절대 반환하지 않는다.** Spec E14 는 구현되지 않았고 그것을 검증하는 테스트도 없다.
+
+### 왜 그냥 두면 안 되는가
+
+`AI-15`(진단 요약)는 같은 상황에 `409` 를 쓴다. 그런데 같은 문서 `ai.md` 가 **"두 API 가 다르게 동작하면 프런트가 분기를 두 벌 만들어야 한다"** 는 원칙을 선언해 놓았다. 지금 그 원칙이 깨진 상태다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| A | `AI-11` 오류표에서 `409` 행을 삭제하고 Spec E14 를 정정 | 문서 3곳. **코드 변경 없음.** 다만 `AI-15` 와 동작이 갈라진 채 남는다 |
+| B | `FIN-I02` §4 를 고쳐 `409` 를 그대로 올리고 `AI-11` 도 `409` 를 낸다 | `FIN-I02` 계약 + `StoreFinancialReadTool` + 테스트. `AI-15` 와 일치한다. 대신 **다른 근거로 답할 수 있는 질문도 실패**한다 |
+| C | Twin 부재를 `AI-14` 에서 미리 잡는다 — 진입 시 `409`, 질문 시에는 `200` | `AI-14`(`FIN-I04`)가 이미 `409 TWIN_NOT_READY` 를 낸다. 화면이 챗봇에 들어오지도 못하므로 `AI-11` 의 `409` 는 실제로 도달 불가능한 경로가 된다 |
+
+### 추천 — C 를 사실로 인정하고 A 로 문서를 맞춘다
+
+`AI-14` 가 진입 시 `409` 를 내므로 사용자는 Twin 이 없는 상태로 질문 화면에 도달하지 않는다. `AI-11` 의 `409` 는 이미 죽은 분기다. B 는 "재료비는 못 보지만 계획 위험은 답할 수 있는" 질문까지 실패시켜 `FR-AI-017`·`FR-AI-018` 과 어긋난다.
+
+**결정 전에는 구현을 바꾸지 않는다.** 현재 동작(`FIN-I02` §4 준수)을 유지한다.
+
+---
+
+## OQ-028 — `AI-11` 응답이 계약 필드 여러 개를 담지 않는다
+
+**상태**: `OPEN` — **박재명**(FE 소비자) · **고대영**(계약) 확인 필요
+
+### 문제
+
+`ai.md` `AI-11` §2 응답 표와 `ChatAnswerResponse` 구현이 어긋난다.
+
+| 계약 필드 | 구현 | 비고 |
+|---|---|---|
+| `basis.asOf` · `basis.stale` | **없음** | `ai.md` 프런트 처리(§5)가 명시적으로 요구한다 |
+| `warnings[].message` | **없음** | 코드만 나가고 문구가 없다 |
+| `sources[].provider` · `dataset` · `region` · `period` · `updatedAt` · `retrievedAt` · `freshness` | **없음** | 외부 상권 자료용. `BR-045` 가 "제공 기관·지역·기간·갱신 시점을 표시" 를 요구한다 |
+| `sources[].navigation` | **의도적으로 삭제** | 코드 주석에만 근거가 있고 Spec 에는 없다 |
+
+`navigation` 삭제 근거는 타당하다 — "화면 경로는 프런트 라우팅이고, 서버가 문자열로 만들면 라우팅을 바꿀 때마다 배포가 묶인다". 그러나 `ai.md` §6 백엔드 메모는 반대로 **"Backend 가 생성한 허용된 내부 경로 또는 외부 제공기관 URL만 반환하며 LLM 이 임의 URL 을 만들지 못하게 한다"** 고 못박았다. **둘 중 하나를 고쳐야 한다.**
+
+### 선택지
+
+| 안 | 내용 |
+|---|---|
+| A | 계약을 구현에 맞춘다 — `navigation`·외부 자료 필드를 `AI-11` §2 에서 삭제하고, 외부 Adapter(`INF-001`)가 붙을 때 다시 넣는다. `basis.asOf`·`stale` 과 `warnings[].message` 는 **지금 채운다** (값의 출처가 이미 있다) |
+| B | 계약을 전부 구현한다 |
+
+### 추천 — A
+
+`sources[].navigation` 을 서버가 만들면 프런트 라우팅 변경이 백엔드 배포에 묶인다. 외부 자료 필드는 **채울 데이터 자체가 없다**(`COMMERCIAL_AREA_READ` 미연동) — 지금 넣으면 전부 `null` 인 필드가 계약에 남는다. 반대로 `basis.asOf`·`stale` 은 `FIN-I02` 응답에 이미 있고 `AI-14`(`FIN-I04`)가 같은 값을 만들므로 채우는 편이 낫다.
+
+**FE 소비자 확인이 필요한 이유**: `navigation` 이 없으면 프런트가 `resourceType` + `referenceId` 로 경로를 만들어야 한다. 그 조합이 화면에서 실제로 충분한지는 소비자가 판단한다.
+
+---
+
+## OQ-029 — `FIN-I02` 의 `cashIn` 이 POS 매출을 현금 유입으로 셀 수 있다 (`BR-001`)
+
+**상태**: `OPEN` — **김민서**(`financial` 스키마·데이터 규칙 소유) 결정 필요
+
+### 문제
+
+`BR-001` — "POS 매출은 매출 발생 정보이며 실제 계좌 현금 유입으로 간주하지 않는다."
+`BR-003` — "실제 입금이 확인되면 계좌 거래가 현금 잔액 계산의 기준이다."
+
+스키마도 같은 말을 한다.
+
+```
+V1__init_financial.sql:1265
+COMMENT ON COLUMN financial.cash_flow_event.affects_cash_balance IS
+  'BR-001 POS 매출은 매출 발생 정보이며 계좌 현금 유입이 아니다. BR-003 실제 입금이 잔액 기준'
+```
+
+그런데 `FinancialContextReader` 의 집계 SQL 은 `affects_cash_balance = TRUE` 인 행만 읽고, 그 안에서 `direction = 'IN'` 이면 `event_type` 과 무관하게 전부 `cashIn` 에 더한다. 두 가지 중 하나가 된다.
+
+- `POS_SALE` 이 `affects_cash_balance = TRUE` 면 → **`cashIn` 이 매출과 정산 입금을 이중으로 센다** (`BR-001` 위반)
+- `POS_SALE` 이 `affects_cash_balance = FALSE` 면 → SQL 조건에 걸려 **`sales` 가 항상 0** 이 된다
+
+`sales`(손익 축)와 `cashIn`(현금 축)이 같은 필터를 공유하는 것이 원인이다.
+
+### 테스트가 잘못된 쪽을 정답으로 고정했다
+
+`FinancialContextReaderTest` 의 `salesAndMaterialCost` 가 `POS_SALE` + `direction=IN` + `affects_cash_balance=TRUE` 행을 넣고 `cashIn == sales == 32,400,000` 을 단언한다. **`BR-001` 을 지키는 데이터로는 이 테스트가 통과하지 않는다.**
+
+### 선택지
+
+| 안 | 내용 |
+|---|---|
+| A | 손익 축(`sales`·`materialCost`·`laborCost`·`rent`)과 현금 축(`cashIn`·`cashOut`·`netCashFlow`)의 필터를 분리한다. 현금 축만 `affects_cash_balance = TRUE` 를 건다 |
+| B | Twin 생성 시 `POS_SALE` 에 `affects_cash_balance = FALSE` 를 넣도록 정하고, 그 전제 위에서 A 를 적용한다 |
+| C | 현재 동작을 정본으로 인정하고 `BR-001` 을 개정한다 |
+
+### 추천 — B (A 포함)
+
+`affects_cash_balance` 컬럼이 존재하는 이유가 `BR-001` 이고 주석이 그렇게 적혀 있다. 다만 **Twin 을 만드는 코드가 아직 없어**(`financial/twin` 이 빈 패키지, `TWIN-01~06`) 실제로 어떤 값이 들어갈지 정해지지 않았다. 그 값을 정하는 것이 김민서의 결정이고, `FIN-I02` 의 집계는 그 결정을 따라야 한다.
+
+**지금 고치지 않는 이유**: 어느 쪽으로 고쳐도 Twin 생성 규칙과 어긋나면 다시 고쳐야 한다. 골든 픽스처가 잘못된 전제를 굳히고 있다는 사실만 먼저 기록한다.
+
+---
+
+## OQ-030 — `warnings` 가 실제로는 절대 채워지지 않는다 (`FR-AI-017` 미충족)
+
+**상태**: `OPEN` — **고대영** (설계 판단. 다음 작업 범위 결정용)
+
+### 문제
+
+`ChatAnswerService.availableTools()` 는 `AVAILABLE` 인 Tool 만 계획 대상으로 넘기고, `planTools()` 가 그 목록에 없는 제안을 버린다. 그래서 **비가용 기능은 `ToolExecutor` 에 도달하지 못하고**, `CapabilityGate.blockReason()` 이 호출되지 않으며, `warnings` 는 항상 빈 배열이다.
+
+따라오는 결과:
+
+- `FR-AI-017` 인수 조건 "**연동 불가 시 이용 불가를 명확히 안내한다**" 미충족 — 사용자는 외부 상권 자료가 왜 안 쓰였는지 알 수 없다
+- Spec 설계 7 의 "동의 없음이 미연동보다 먼저 판정된다" 는 **도달 불가능한 코드**다
+- `CapabilityResolver` 는 `CapabilityStatus` 만 만들고 `CapabilityReason` 을 만들지 않아 사유를 담을 수단 자체가 없다
+
+`ChatAnswerServiceTest` 의 "일부 근거만 있어도 답한다" 는 `ToolExecutor` 를 통째로 스텁하고 `unavailable` 결과를 직접 주입해 통과한다 — **실배선에 존재하지 않는 동작을 증명하고 있다.**
+
+### 선택지
+
+| 안 | 내용 |
+|---|---|
+| A | `CapabilityResolver` 가 `reasonCode` 를 함께 산출하고, `ChatAnswerService` 가 비가용 기능을 **경고로 직접 만든다** (게이트를 거치지 않는다) |
+| B | 비가용 Tool 도 계획에 넣어 게이트까지 보내고 거기서 경고를 받는다 |
+
+### 추천 — A
+
+`AI-14` 작업(`S15P21A308-391`)이 어차피 `CapabilityResolver` 에 `reasonCode` 산출을 추가한다. 그 결과를 챗봇 경로에서도 쓰면 A 는 작은 변경이다. B 는 "쓸 수 없는 줄 알면서 실행을 시도한다"는 낭비를 되살린다.
+
+**`AI-14` 구현 후에 착수한다** — 같은 재료를 두 번 만들지 않기 위해서다.
+
+---
+
+## OQ-021 — 고정 Seed 기준월(`2026-09`)과 실행 시점 `asOf`가 어긋난다
+
+**상태**: `OPEN` — 최태선(INF-003 Seed) · 김민서(BE-020 기본 예상 / BE-024 Dashboard 기준월) 결정 필요
+
+**관련 요구사항**: FR-DATA-022(고정된 12개월 기간·불변 버전), FR-TWIN-012 / BR-030(기본 예상), FR-BT-004(평가 기준 월 명시), NFR-001(동일 입력 동일 결과)
+
+### 어떻게 드러났나
+
+2026-09-10 INF-003 Spec(`docs/specs/2026-09-09-golden-seed-fixture.md`) 기획 검토 중.
+
+- Seed 1.0.0은 `2025-09-01~2026-08-31` 고정, Simulation 기준월 `2026-09` 고정이다 (FR-DATA-022가 "고정된 12개월 기간"을 요구).
+- Twin 생성·Dashboard·기본 예상은 `forecastBasis.asOf / baseMonth`를 쓰며(`docs/api-spec/financial-calculation.md`), 현재 구현·명세는 실행 시점을 기준으로 한다.
+- 기존 `SeedDataset`은 기준월을 "생성 시점의 지난달 말일"로 잡아 이 문제를 회피했지만, 날짜가 이동하면 골든 정답이 성립하지 않는다.
+
+시연이 2026-10 이후면 MOCK 사업장은 마지막 실제 데이터(2026-08)와 오늘 사이에 공백 월이 생긴다. Dashboard "실제 12개월"에 빈 달이 보이고 기본 예상 입력 기간도 밀린다.
+
+### 선택지와 영향
+
+1. **MOCK DataSource는 `asOf`를 Seed manifest의 기준월로 고정한다.** Twin·Dashboard·기본 예상이 DataSource의 `adapterMode=MOCK`이면 실행 시점 대신 `seedVersion`의 기준월을 쓴다. 골든 정답이 날짜와 무관하게 유효하다. BE-020/BE-024·TWIN 계약에 "기준 시각 출처" 필드 또는 규칙이 추가된다. 화면에 "시연 데이터 기준월 2026-09" 표기가 필요하다.
+2. **Seed 날짜를 적재 시점에 상대 이동한다.** 화면은 자연스럽지만 FR-DATA-022의 "고정 기간"과 골든 정답(원 단위 일치)이 깨진다. 영업일·공휴일·정산 지연 같은 달력 의존 사례가 이동하면 값이 달라진다. 비추천.
+3. **시연 시점에 맞춘 새 Seed 버전(예: 1.1.0, 기간 `2025-11~2026-10`)을 추가로 만든다.** Fixture 규칙은 지키지만 골든 정답을 두 벌 유지해야 하고, 시연 날짜가 바뀌면 또 만든다.
+
+**추천**: 1번. Seed의 존재 이유가 "같은 Engine 버전에서 같은 시연 결과 재현"(기획서 §대체 경로)이므로 데이터가 아니라 기준 시각을 고정하는 쪽이 맞다.
+
+**결정 전 구현 방침**: INF-003은 Fixture 날짜를 고정한 채 만든다. 기준 시각을 어디서 읽을지는 결정 후 BE-020/BE-024 쪽 Spec으로 붙인다.
+
+**반영해야 할 곳(결정 시)**: `docs/api-spec/financial-calculation.md` §forecastBasis, `docs/api-spec/endpoints/twin.md`, `docs/requirements/FR-TWIN.md` 영향 확인, `docs/specs/2026-09-09-golden-seed-fixture.md` §기준월과 실행 시점.
+
+---
+
+## OQ-022 — 프로덕션이 30일 축 뒤에 12개월을 붙여 13개월을 만든다
+
+**상태**: `RESOLVED` (2026-09-10) — **BE-023 에서 함께 고친다.** 결정 사항이 아니라 구현 부채다.
+
+**관련 요구사항**: FR-SIM-003, FR-TWIN-007 (둘 다 Highest), `docs/FINANCIAL_SIMULATION_POLICY.md` §36·§259
+
+### 어떻게 드러났나
+
+2026-09-10 INF-003 골든 Fixture 리뷰 중. 골든이 Engine 을 그대로 복제해 만들어졌던 탓에
+**요구사항 위반을 정답으로 굳히고 있었다.**
+
+`PlanningPeriod.buckets()` 는 커서 하나로 일단위와 월단위를 이어 만든다. 일단위 30칸이
+9월을 다 쓰고 커서를 10월로 옮겨 두기 때문에 월단위가 10월부터 시작한다.
+
+```java
+// SimulationJobWorker.java:273 — 두 축을 한 번에 부른다
+PlanningPeriod period = new PlanningPeriod(fetched.baseDate(),
+        PlanningPeriod.DEFAULT_DAILY_DAYS, input.horizonMonths());
+```
+
+기준일 2026-09-01 이면 월단위 축이 **2026-10~2027-09** 가 된다. 기준월(2026-09)이 월별 결과에
+없고, 일단위 30일과 합쳐 사실상 13개월이다.
+
+### 왜 결정 사항이 아닌가
+
+요구사항과 API 계약이 **이미 두 축 분리를 정해 뒀다.** 고를 것이 없다.
+
+| 정본 | 문구 |
+|---|---|
+| `FR-TWIN-007` 인수조건 | "2026-09 기준이면 **2026-09~2027-08 의 12칸**이다. 30일 뒤에 12개월을 붙이지 않고…" |
+| `FR-SIM-003` 인수조건 | "12개월 축에 30일을 추가하지 않고…" |
+| `FINANCIAL_SIMULATION_POLICY.md` §259 | "월별 2026-09~2027-08, **13개월 생성 금지**" |
+| `api-spec/endpoints/sim.md` (Develop) | "이 상세는 기준월 포함 12개월 시뮬레이션과 **기간이 겹치며 앞에 붙는 추가 30일이 아니다**" |
+
+두 축은 **겹치는 것이 정상**이다. 같은 9월을 "다음 30일 상세" 로도 보고 "12개월 중 첫 달" 로도 본다.
+코드가 하나의 연속 타임라인으로 취급한 것이 오류다.
+
+### 어디를 고치나 (BE-023)
+
+**Engine 은 고치지 않는다.** `new PlanningPeriod(baseDate, 0, 12)` 가 이미 `2026-09~2027-08` 을
+정확히 만든다. 잘못된 것은 두 축을 한 번에 부르는 호출부다.
+
+1. `SimulationJobWorker` — 한 번 호출을 두 번으로 나눈다.
+
+   ```java
+   SimulationOutcome daily   = engine.run(snapshot, new PlanningPeriod(baseDate, 30, 0), List.of());
+   SimulationOutcome monthly = engine.run(snapshot, new PlanningPeriod(baseDate, 0, input.horizonMonths()), List.of());
+   ```
+
+   진행 표시용 구간 수는 30+12=42 로 지금과 같다.
+
+2. `SimulationResult` — 판정 컬럼이 한 벌뿐인데 계약(`SIM-02` 의 `dailyRisk`·`monthlyRisk`)은
+   두 벌을 요구한다. `granularity` 컬럼을 추가해 Run 당 DAILY/MONTHLY 2행으로 두는 것을 권한다
+   (새 Migration 1개). 조회 시 재계산하는 방식은 `simulation_result` 의 "Engine 값을 그대로 옮긴다"
+   원칙과 NFR-001 재현성을 깨므로 쓰지 않는다.
+
+   `api-spec/financial-calculation.md` 가 `minimumReserveMargin` 을 **30일 일별** 최저 잔액 기준으로
+   못박고 "월말 값을 일별 위험으로 덮어쓰지 않는다" 고 하므로 두 벌을 따로 보관하는 것이 계약에 맞다.
+
+### INF-003 에서 고치지 않은 이유
+
+`SimulationResult` 저장 구조와 `SIM-02` 응답은 BE-023·BE-024 소유다. Fixture 업무인 INF-003 에서
+Migration 을 추가하고 Job Worker 를 고치면 최소 변경 원칙(CLAUDE.md §8)을 어긴다.
+
+대신 골든이 요구사항 축으로 서 있다. `GoldenBaselineTest` 가 "월단위 축은 기준월 포함 12칸,
+2027-08-31 에 끝난다" 를 테스트로 고정했으므로 BE-023 이 따라오면 그대로 맞고,
+그 전까지는 **차이 자체가 이 부채의 증거**로 남는다. 손검산 근거는
+`infra/seed/hand-check/1.0.0.md` §4 에 있다.
+
+**2026-09-10 사용자 확인**: `sim.md` 를 포함한 Simulation 영역이 모두 같은 담당(최태선)이며
+BE-023 에서 위 2단계를 함께 반영하기로 했다.
+
+---
+
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **020**)
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **032**)
+- **번호를 붙이기 전에 미병합 브랜치까지 확인한다.** `origin/Develop` 만 보면 다른 사람의
+  작업 브랜치에 있는 번호가 보이지 않아 2026-09-10 에 실제로 겹쳤다:
+  ```bash
+  git fetch origin --prune
+  for b in $(git branch -r | grep -v HEAD); do
+    git show "$b:docs/open-questions.md" 2>/dev/null | grep '^## OQ-'
+  done | sort -u
+  ```
 - 결정이 나오면 `RESOLVED`로 바꾸고 **결정 내용 · 근거 · 반영 위치 · 날짜**를 적는다
 - `PROVISIONAL`을 확정으로 인용하지 않는다. 구현 근거로 쓰려면 먼저 담당자 확인을 받는다
 - 상위 문서(요구사항·API 명세·Event Contract)를 고쳤으면 **반영 위치**에 그 경로를 적는다
+
+---
+
+## OQ-031 — 12개월 월별 전망 숫자를 Financial 이 만드는가 Simulation 이 만드는가
+
+**상태**: `OPEN` — 김민서(BE-020 기본 예상 / TWIN-05) · 최태선(BE-022 월별 시뮬레이션) 결정 필요
+
+**관련 요구사항**: FR-TWIN-007(기준월 포함 12칸), FR-TWIN-012 / BR-030(기본 예상 전망·계절성), FR-SIM-003(두 축 분리), BR-008, CLAUDE.md §5·§6
+
+### 어떻게 드러났나
+
+2026-09-10 BE-022 범위 정리 중. 월별 축의 **입력이 어디서 오는지**가 계약에 없다.
+
+- `TWIN-05`(담당 서비스 **Financial**)가 `monthly[]` 의 `revenue`·`cost`·`cashIn`·`cashOut`·`endingBalance` 를 반환한다. FR-TWIN-012 의 계절성·추세 전망은 BE-020(Financial) 업무다.
+- `SIM-02`(담당 **Simulation**)는 같은 축의 `scenarioMonthly`·`baselineMonthly` 를 반환한다.
+- 그런데 `FIN-I01`(Simulation 이 받는 유일한 입력)은 `asOf` 이후 ~ `baseDate + 29일` 로 **일별 축 전용**이다. 반복·예정 흐름만 있고 월별 매출·비용 전망, 기준월 실제 누적, 부채 상환 스케줄이 없다.
+
+즉 Simulation 은 지금 계약으로는 12개월을 계산할 입력이 없고, Financial 은 이미 같은 숫자를 만든다.
+
+### 선택지와 영향
+
+1. **Financial 이 월별 baseline 전망을 Snapshot 으로 넘긴다.** `FIN-I01` 에 `monthlyBaseline[]`·`monthToDate`·`debtSchedule` 을 추가한다. FR-TWIN-012 가 BE-020 업무이고 `TWIN-05` 소유가 Financial 인 현 계약과 일치한다. Simulation 은 카드 효과·잔액 연쇄·위험 판정만 한다. `FIN-I01` 계약 변경과 Financial 합의가 필요하다.
+2. **Simulation 이 가정에서 직접 12개월을 전개한다.** `FIN-I01` 변경이 작지만 `TWIN-05` 와 `SIM-02` 가 같은 월을 **각자 계산**하게 되어 두 화면의 같은 달 값이 어긋날 수 있다. NFR-002(동일 결과 일관성)와 충돌한다.
+3. **전망 산출을 공유 모듈로 두고 양쪽이 호출한다.** 값 일치는 보장되지만 계산 책임이 두 서비스에 걸쳐 CLAUDE.md §5 의 경계를 흐린다.
+
+**추천**: 1번. 전망 숫자는 매출·원가 자료를 소유한 Financial 이 만들고, Simulation 은 그 Snapshot 위에서 카드 효과와 위험만 판정한다. `1 SimulationRun = 1 Twin Snapshot`(CLAUDE.md §6) 원칙과도 맞는다.
+
+**결정 전 구현 방침**: BE-022 는 월별 전망 입력을 **필수 입력으로 요구**만 하고 출처를 정하지 않는다. 값이 없으면 0원이나 추정으로 채우지 않고 거부한다. `docs/api-spec/internal/financial.md` 의 월별 축 입력 3개는 `REVIEW` 소비자 요구로만 기재했다.
+
+**반영해야 할 곳(결정 시)**: `docs/api-spec/internal/financial.md` §FIN-I01, `docs/api-spec/endpoints/twin.md` §TWIN-05, `docs/api-spec/endpoints/sim.md` §SIM-02, `docs/요구사항 정의서.md#work-be-022`, BE-022 Spec.
+
+**번호 부여 근거**: 처음엔 이 문서의 다른 브랜치 참조를 확인하지 않고 `OQ-026`을 썼다가, `origin/Develop`이 이미 그 번호를 AI 계열(`AI-14`)에 쓰고 있어 `OQ-031`로 재번호했다 — "갱신 규칙"이 요구하는 교차 브랜치 확인을 건너뛴 결과다.

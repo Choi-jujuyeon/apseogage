@@ -60,6 +60,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
 		}
 	}
 
+	static boolean isValid(String raw) {
+		return sanitize(raw) != null;
+	}
+
 	private static String sanitize(String raw) {
 		if (raw == null || raw.isBlank() || raw.length() > MAX_LENGTH) {
 			return null;

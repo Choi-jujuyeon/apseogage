@@ -1,5 +1,7 @@
 # FR-DATA — 데이터 연결·수집
 
+> 2026-09-09 연결 보완: 과거 최대 3년(36개월) 수집, 실제 제공 범위·누락 표시, POS 코드 방향 교정, 보유 카드 계약 차단 및 연결 시연/오류 복구는 [연결 기준](../api-spec/connection-flow-review.md)을 함께 적용한다. 12개월 화면·전망·Seed와 구분하며 HTTP REVIEW는 유지한다.
+
 > ID 접두사: `FR-DATA` · 요구사항 수: 25 · 기준 버전: v1.5
 
 이 문서는 데이터 연결·수집 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
@@ -15,7 +17,7 @@
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
 | [BE-003](../요구사항%20정의서.md#work-be-003) | 데이터 소스 등록·연결 요약·상태·재시도 API 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023, FR-DATA-024, FR-DATA-025 |
-| [BE-004](../요구사항%20정의서.md#work-be-004) | 사업용 계좌 1원 인증·복수 계좌·12개월 목표 Initial Sync 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-019, FR-DATA-024 |
+| [BE-004](../요구사항%20정의서.md#work-be-004) | 사업용 계좌 1원 인증·복수 계좌·최대 36개월 Initial Sync 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-019, FR-DATA-024 |
 | [BE-005](../요구사항%20정의서.md#work-be-005) | 계좌 거래 증분 동기화·중복 방지 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
 | [BE-006](../요구사항%20정의서.md#work-be-006) | 부채 계정·대출 잔액·상환 정보 분리 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-020 |
 | [BE-007](../요구사항%20정의서.md#work-be-007) | Toss POS 서비스 코드·사업장 확인·표준 Import 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023 |
@@ -43,7 +45,7 @@
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
 | FR-DATA-001 | 사용자는 선택 사업장에 하나 이상의 사업용 계좌를 연결 또는 선택할 수 있어야 한다. | 계좌별 은행명, 마스킹 계좌번호, 현재 잔액, 마지막 성공 시각을 표시한다. | Highest |
-| FR-DATA-002 | 최초 연결 시 현재 잔액과 가능한 범위의 최근 거래를 수집하되 12개월을 목표 범위로 해야 한다. | 제공자가 지원하는 실제 수집 기간·거래 건수·부족 기간과 분석 신뢰 수준을 표시한다. | Highest |
+| FR-DATA-002 | 최초 연결 시 현재 잔액과 가능한 범위의 최근 거래를 수집하되 수집 기준일 이전 최대 36개월 중 제공되는 범위를 수집해야 한다. | 제공자가 지원하는 실제 수집 기간·거래 건수·부족 기간과 분석 신뢰 수준을 표시한다. | Highest |
 | FR-DATA-003 | 시스템은 마지막 성공 지점 이후의 신규 거래만 증분 수집해야 한다. | 같은 외부 거래가 재수집되어도 중복 저장되지 않는다. | Highest |
 | FR-DATA-004 | 대출 정보 제공 시 잔액·원리금·상환일을 수집해야 한다. | 미지원 시 반복 출금 후보와 사용자 확인으로 대체한다. | Highest |
 | FR-DATA-005 | 사용자는 POS를 연결하거나 표준 POS 파일을 업로드할 수 있어야 한다. | 실제 연동이 불가해도 표준 파일로 전체 흐름을 수행할 수 있다. | Highest |
@@ -64,6 +66,6 @@
 | FR-DATA-020 | 대출·마이너스통장 등 부채 계정은 현금성 계좌와 별도로 수집·표시해야 한다. | 가용 현금과 부채 잔액을 상계한 하나의 숫자로 표시하지 않는다. | Highest |
 | FR-DATA-021 | 실제 금융·POS 과거 데이터 연동이 불가능한 시연 환경에는 실제 Adapter와 동일한 내부 계약의 비식별 합성 Seed를 `adapterMode=MOCK`으로 제공해야 한다. | MOCK 응답에서 `seedVersion`을 식별할 수 있고 REAL 이력과 섞이지 않으며, Seed로 연결 이후 Dashboard·카드·Simulation·비교·알림 흐름을 재현할 수 있다. | Highest |
 | FR-DATA-022 | Seed는 고정된 12개월 기간의 POS 매출·취소·환불, 정산 예정·실입금, 복수 현금성 계좌 입출금, 부채 상환, 반복비·일회성·예정 지출과 계절성을 포함하고 불변 버전으로 관리해야 한다. | 같은 `seedVersion`을 반복 적재해도 원본 건수·합계가 증가하지 않고, Manifest의 기간·시간대·Schema 버전·파일 해시와 결정론적 원본 ID를 확인할 수 있다. | Highest |
-| FR-DATA-023 | Toss POS 연결은 서비스 코드 발급·복사·입력 안내와 연결된 사업장 정보 확인 절차를 제공해야 한다. | 사업장명·사업자번호 마스킹값·대표자·연락처·주소·영업시간 중 제공 가능한 항목을 사용자가 확인한 뒤 연결을 확정한다. | Highest |
+| FR-DATA-023 | Toss POS 연결은 앞서가게가 안내하는 앱 서비스 코드를 POS 단말에 입력하는 안내와 연결 후보 사업장 확인 절차를 제공해야 한다. | 사업장명·사업자번호 마스킹값·대표자·연락처·주소·영업시간 중 제공 가능한 항목을 확인한다. 서버의 설치·사업장 소유 검증과 사용자 확정 전에는 DataSource를 만들지 않는다. 앱 공통 코드만으로 소유를 인정하지 않는다. | Highest |
 | FR-DATA-024 | 사업용 계좌 연결은 계좌번호 입력 후 1원 인증 등 제공자가 지원하는 소유 확인 절차를 거쳐야 한다. | 인증 성공 전 계좌를 활성화하지 않으며, 서비스가 조회만 수행하고 송금 권한을 갖지 않는다는 점을 표시한다. | Highest |
-| FR-DATA-025 | 데이터 연결 완료 화면은 연결된 POS·마스킹 계좌·수집 예정 범위와 다음 Initial Sync 단계를 요약해야 한다. | 사용자가 연결 대상을 확인하고 수정하거나 동기화를 시작할 수 있다. | Highest |
+| FR-DATA-025 | 데이터 연결 완료 화면은 연결된 POS·마스킹 계좌·수집 예정 범위와 다음 Initial Sync 단계를 요약해야 한다. | 사용자가 연결 대상을 확인·수정할 수 있고, 선택 항목의 건너뜀과 연결 성공을 구별한다. 실제 연결 완료 후에만 동기화를 접수하며 시연에서는 실제 연결·업로드·분석 미실행을 명시한다. | Highest |

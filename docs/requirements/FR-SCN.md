@@ -33,7 +33,7 @@
 | [FE-013](../요구사항%20정의서.md#work-fe-013) | 카드 실행 월·운영 유형 선택·5단계 진행 화면 구현 | 박상은 | High | FR-SCN-005, FR-SCN-008, FR-SCN-018, FR-SCN-019, FR-SCN-023, FR-SCN-026, FR-SCN-027, FR-SCN-030 |
 | [FE-018](../요구사항%20정의서.md#work-fe-018) | 반응형·접근성·맥락형 이동·로딩/빈/오류 UX 마감 | 박재명 | High | FR-SCN-025 |
 | [FE-021](../요구사항%20정의서.md#work-fe-021) | 계획 초안 1개·임시 저장·활성 선택 UX 구현 | 박재명 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
-| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 데이터·KPI·화면 일관성 검증 | 최태선 | High | FR-SCN-028 |
+| [QA-003](../요구사항%20정의서.md#work-qa-003) | Simulation 골든 회귀·KPI·결과 계약 일관성 검증 | 최태선 | High | FR-SCN-028 |
 | [QA-004](../요구사항%20정의서.md#work-qa-004) | Sprint 3 비연속 실행 월·계획 결과·저장 통합 검증 | 박상은 | High | FR-SCN-020 |
 | [QA-005](../요구사항%20정의서.md#work-qa-005) | v1.3 핵심 E2E·5단계 사용성·브라우저 호환 검증 | 박재명 | High | FR-SCN-026, FR-SCN-030 |
 | [QA-007](../요구사항%20정의서.md#work-qa-007) | AI 카드 요약·결과 설명·근거 기반 질의응답 안전 평가 | 고대영 | High | FR-SCN-022 |
