@@ -79,7 +79,7 @@ public class AiServiceSummaryGenerator implements SummaryGenerator {
 					.retrieve()
 					.body(Response.class);
 		} catch (RuntimeException e) {
-			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-032).
+			// 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다 (NFR-034).
 			// 4xx·5xx·타임아웃을 구분하지 않는다: 호출자에게는 전부 "못 만들었다"다.
 			throw new SummaryGenerationException(
 					"AI Service 호출 실패: " + e.getClass().getSimpleName(), e);

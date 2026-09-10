@@ -205,7 +205,7 @@ class AiServiceSummaryGeneratorTest {
 		}
 
 		@Test
-		@DisplayName("예외 메시지에 응답 본문을 담지 않는다 (NFR-032)")
+		@DisplayName("예외 메시지에 응답 본문을 담지 않는다 (NFR-034)")
 		void doesNotLeakResponseBody() {
 			String secret = "계좌번호 110-1234-5678";
 			AiServiceSummaryGenerator generator = respondWith(500,

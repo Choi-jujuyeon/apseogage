@@ -87,7 +87,7 @@ public class StoreFinancialReadTool implements ReadOnlyTool {
 
 		// 기간이 뒤집혔거나 너무 길면 조회하지 않는다. 오류로 올리지 않는 이유는,
 		// 모델이 기간을 잘못 고른 것이 사용자 질문의 실패는 아니기 때문이다 —
-		// 이 Tool 만 UNAVAILABLE 이 되고 나머지 답변은 계속 만든다 (FR-AI-020).
+		// 이 Tool 만 UNAVAILABLE 이 되고 나머지 답변은 계속 만든다 (FR-AI-017, FR-AI-018).
 		if (from == null || to == null || from.isAfter(to) || months(from, to) > MAX_MONTHS) {
 			log.debug("금융 조회 기간이 유효하지 않다. 조회를 건너뛴다");
 			return Map.of();

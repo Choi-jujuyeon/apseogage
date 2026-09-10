@@ -160,6 +160,39 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+.sh-history .sh-manage-trigger {
+  order: 1;
+  padding: 8px 10px;
+  min-width: 38px;
+  min-height: 38px;
+  font-size: 18px;
+}
+.sh-management-options {
+  display: grid;
+  gap: 8px;
+}
+.sh-management-options .sh-btn {
+  justify-content: space-between;
+}
+.sh-management-back {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--ink-500, #7a756e);
+  font: inherit;
+  font-size: 12px;
+  padding: 0 0 6px;
+  cursor: pointer;
+}
+.sh-btn.sh-danger {
+  color: var(--money-out, #ba3228);
+}
+.sh-dialog:has(.sh-management-options) {
+  width: min(420px, calc(100vw - 24px));
+}
+.sh-dialog-actions {
+  flex-wrap: wrap;
+}
 .sh-applied {
   display: inline-flex;
   align-items: center;

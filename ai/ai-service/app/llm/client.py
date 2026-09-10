@@ -22,7 +22,7 @@ from app.config import Settings
 class LlmError(RuntimeError):
     """LLM 호출 실패.
 
-    메시지에 프롬프트나 응답 본문을 담지 않는다 (`AI-15` 명세 §6, `NFR-032`).
+    메시지에 프롬프트나 응답 본문을 담지 않는다 (`AI-15` 명세 §6, `NFR-034`).
     """
 
 

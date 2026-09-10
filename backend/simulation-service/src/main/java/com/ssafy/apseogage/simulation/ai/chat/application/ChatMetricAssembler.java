@@ -74,9 +74,13 @@ public class ChatMetricAssembler {
 			} else if (result.toolCode() == ToolCode.SCENARIO_READ) {
 				// 계획 자체에는 인용할 숫자가 없다. 출처로만 남긴다 —
 				// 답변이 "겨울 확장 계획 기준" 이라고 말할 수 있게 한다.
-				sources.add(AnswerSource.plan(sourceId,
-						text(result.payload().get("scenarioName")),
-						text(result.payload().get("scenarioPublicId")),
+				//
+				// 키 이름은 ScenarioReadTool 이 담는 것과 같아야 한다 ("name"·"scenarioId").
+				// 한동안 "scenarioName"·"scenarioPublicId" 로 읽어 둘 다 조용히 null 이었고,
+				// 라벨이 기본값으로, referenceId 가 null 로 나가 "원본 보기" 가 죽어 있었다.
+				sources.add(AnswerSource.scenario(sourceId,
+						text(result.payload().get("name")),
+						text(result.payload().get("scenarioId")),
 						result.basis().scenarioVersion()));
 			} else {
 				// COMMERCIAL_AREA_READ 는 Adapter 가 없다. 붙으면 여기에 매핑을 추가한다.
