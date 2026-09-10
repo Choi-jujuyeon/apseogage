@@ -26,10 +26,14 @@ Jira: S15P21A308-228 (INF-008)
 
 요구사항과 차이:
 - 고정 아키텍처 그림에는 Gateway가 JWT·권한 판정을 Auth에 위임한다고 적혀 있으나 `CURRENT_STATE.md`와 NFR-011의 구체화는 Gateway가 RS256 공개키로 서비스 Token을 로컬 검증하도록 정한다. 이번 작업은 후자를 따른다.
-- Public API가 모두 `REVIEW`이고 Gateway에 도메인 Controller가 없으므로 HTTP 인증 필터의 경로 allowlist는 이번 변경에서 확정하지 않는다.
+- 인증이 필요 없는 `AUTH-02` 회원가입부터 Public Controller를 연결한다. 로그인 이후 경로의
+  JWT 필터 allowlist는 나머지 Auth 라우팅을 추가할 때 함께 확정한다.
 
 API 변경 여부:
-- 없음
+- `POST /api/v1/auth/signup`을 Auth의 `POST /internal/auth/signup`으로 전달한다.
+- Gateway는 UUID `Idempotency-Key`를 검증하고, `X-Request-Id`와
+  `X-Internal-Caller: gateway`를 내부 호출에 추가한다.
+- Auth가 반환한 최초 `201`, 동일 요청 재시도 `200`, 계약 오류 상태와 본문을 보존한다.
 
 Event Contract 변경 여부:
 - 없음
