@@ -40,6 +40,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 변환에 Auth 조회가 필요하고, 지금 라우팅된 경로(회원가입)는 공개 경로라 문맥이 없다.
  * 검증 결과는 {@link #USER_ID_ATTRIBUTE} 로 남겨두고, 첫 인증 필요 라우트를 붙일 때
  * 그 매핑과 함께 헤더 전달을 넣는다.
+ *
+ * <p><b>CORS 를 설정하게 되면 preflight 를 여기서 먼저 빼야 한다.</b> 브라우저의
+ * {@code OPTIONS} preflight 에는 {@code Authorization} 이 실리지 않으므로 지금 규칙으로는
+ * 401 이 되고, 그러면 본 요청이 아예 나가지 않는다. 지금은 문제가 아니다 — 운영은 Nginx 가,
+ * 로컬은 Vite dev server 가 프론트와 {@code /api} 를 같은 오리진에서 서빙해서 preflight 자체가
+ * 없고 이 서비스에 CORS 설정도 없다. 오리진이 갈리는 순간 {@code CorsUtils.isPreFlightRequest}
+ * 를 {@link #shouldNotFilter} 에 넣는다.
  */
 public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 
