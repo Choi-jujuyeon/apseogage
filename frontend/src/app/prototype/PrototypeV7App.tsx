@@ -40,8 +40,6 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     ['sim-empty', '결과 분석 · 아직 없음'],
     ['saved', '시뮬레이션 히스토리'],
     ['aichat', 'AI에게 물어보기'],
-    ['ai', 'AI 입력'],
-    ['ask', 'AI 되묻기'],
     ['dash-plan', '시뮬레이션 대시보드 · 계획 있음'],
     ['mypage', '마이페이지']
   ];
@@ -77,12 +75,12 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     const NAV_OF = {
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
       'month-detail': 'diagnose', anomaly: 'diagnose',
-      'sim-intro': 'sim', 'sim-pick': 'sim', 'sim-when': 'sim', 'sim-type': 'sim', 'sim-place': 'sim', 'sim-result': 'sim', ai: 'sim', ask: 'sim',
+      'sim-intro': 'sim', 'sim-pick': 'sim', 'sim-when': 'sim', 'sim-type': 'sim', 'sim-place': 'sim', 'sim-result': 'sim',
       saved: 'sim', 'dash-plan': 'sim', 'sim-empty': 'sim', aichat: 'ai'
     };
     const SIM_SUB = {
       'dash-plan': 'run', 'sim-intro': 'run', 'sim-pick': 'run', 'sim-when': 'run', 'sim-type': 'run', 'sim-place': 'run', 'sim-result': 'result',
-      ai: 'run', ask: 'run', saved: 'saved', 'sim-empty': 'result'
+      saved: 'saved', 'sim-empty': 'result'
     };
     const ran = !!(picked && picked.length && spans);
     const resumeView = placement ? 'sim-place' : plans ? 'sim-type' : picked?.length ? 'sim-when' : 'sim-pick';
@@ -128,15 +126,15 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
         render: () => <prototypeWindow.MonthDetail onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
-        render: () => <prototypeWindow.FirstDashboard onCreate={() => setView('ai')} onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard onDetail={() => setView('month-detail')} />
       },
       'first-flow': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard tab="돈 흐름" onCreate={() => setView('ai')} onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard tab="돈 흐름" onDetail={() => setView('month-detail')} />
       },
       'first-anomaly': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard tab="평소와 다른 점" onCreate={() => setView('ai')} onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard tab="평소와 다른 점" onDetail={() => setView('month-detail')} />
       },
       'dash-plan': {
         render: () => <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
@@ -208,14 +206,6 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
           </div>
         )
       },
-      ai: {
-        bubble: <>말로만 알려주세요.<br />제가 카드로 정리할게요!</>,
-        render: () => <prototypeWindow.AiCompose onNext={() => setView('ask')} />
-      },
-      ask: {
-        bubble: <>딱 하나만 더<br />여쭤볼게요!</>,
-        render: () => <prototypeWindow.AiCompose onNext={() => setView('sim-pick')} />
-      },
       saved: {
         render: () => <PrototypeHistory onNew={requestNew} />
       },
@@ -226,11 +216,6 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     if (BARE[view]) {
       return (<>
         <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{BARE[view].render()}</prototypeWindow.Shell>
-        {view === 'ask' ? (
-          <DS.Modal width={720} title="딱 하나만 더 여쭤볼게요" onClose={() => setView('sim-pick')}>
-            <prototypeWindow.AiAsk onAnswer={() => setView('sim-pick')} onBack={() => setView('ai')} />
-          </DS.Modal>
-        ) : null}
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}
@@ -239,7 +224,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     }
 
     /* 목록에 없는 주소로 들어오면 첫 대시보드로 */
-    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard onCreate={() => setView('sim-intro')} onDetail={() => setView('month-detail')} /></prototypeWindow.Shell>;
+    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard onDetail={() => setView('month-detail')} /></prototypeWindow.Shell>;
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
@@ -248,6 +233,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     const KEYS = SCREENS.map(([k]) => k);
     const fromHash = () => {
       const h = (prototypeWindow.location.hash || '').replace('#', '');
+      if (h === 'ai' || h === 'ask') return 'sim-intro';
       return KEYS.includes(h) ? h : 'intro';
     };
     const [view, setView] = React.useState(fromHash);
@@ -270,7 +256,14 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
 
 
     React.useEffect(() => {
-      const onHash = () => setView(fromHash());
+      const onHash = () => {
+        const next = fromHash();
+        if (prototypeWindow.location.hash === '#ai' || prototypeWindow.location.hash === '#ask') {
+          prototypeWindow.history.replaceState(null, '', '#sim-intro');
+        }
+        setView(next);
+      };
+      onHash();
       prototypeWindow.addEventListener('hashchange', onHash);
       return () => prototypeWindow.removeEventListener('hashchange', onHash);
     }, []);

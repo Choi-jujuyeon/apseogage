@@ -373,7 +373,7 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.FirstDashboard = function FirstDashboard({ onCreate, onDetail, tab: forced }) {
+  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced }) {
     const MONTHS = ['9월', '10월', '11월', '12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월'];
     const SALES = prototypeWindow.SALES_M;
     const maxS = Math.max(...SALES);
@@ -1088,10 +1088,6 @@ const LFASSET = A;
                   </span>
                 </span>
 
-                <span style={{ display: 'flex', gap: 8 }}>
-                  <Button size="sm" variant="secondary" onClick={onCreate}>계획에 반영</Button>
-                  <Button size="sm" variant="ghost">평소예요</Button>
-                </span>
               </div>
             );
           })}
