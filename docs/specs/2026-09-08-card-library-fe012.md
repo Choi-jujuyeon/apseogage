@@ -100,6 +100,8 @@ interface CardDraft {
 
 `PreviewDraftInput.picked`/`amounts`(이름→만원)는 `SimWhen`·`SimPlace`·결과 화면이 읽고 있다. **`cards` 를 옆에 추가하고 기존 필드는 어댑터로 파생**시킨 뒤 화면별로 옮긴다. 한 번에 바꾸면 세 화면이 깨진다.
 
+**③ 구현 (2026-09-10)** — `features/scenario-draft/cardDraft.ts`. `PreviewDraftInput` 에 `cards` 를 더하고 `usePreviewDraft.update()` 가 `reconcileCards()` 로 두 형태를 맞춘다. 레거시 패치(`picked`/`amounts`/`pickState`/`plans`/`autos`)는 레거시 값을 그대로 두고 `cards` 만 파생하므로 **화면이 보는 값은 바뀌지 않는다.** `cards` 패치는 레거시를 파생한다 — 아직 아무도 쓰지 않는다. 사용자 정의 카드는 `custom:<title>` 로 식별하고 `classification: 'IDLE'` 에서 시작한다. 일수 카드(정산 지연)는 `amountWon` 을 담지 않는다. 비용 절감 카드를 `cards` → 레거시로 되돌리면 부호가 `+` 가 된다 — 프로토타입 `-20` 표기가 아니라 나비효과 방향이며, ⑤ 에서 화면이 옮겨질 때 드러난다.
+
 ## 구현 범위
 
 **① 카드 프리셋 데이터 (`entities`)**
