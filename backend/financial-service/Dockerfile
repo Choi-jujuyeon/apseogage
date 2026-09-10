@@ -6,6 +6,9 @@ WORKDIR /workspace
 # Wrapper 와 빌드 스크립트를 먼저 복사해 의존성 레이어를 캐시한다
 COPY gradlew gradlew.bat settings.gradle build.gradle gradle.properties ./
 COPY gradle gradle
+# 12개월 Seed 픽스처 (INF-003). 이게 없으면 processResources 가 조용히 건너뛰어
+# jar 는 성공하지만 기동 때 "classpath 에 Seed 파일이 없다" 로 죽는다.
+COPY infra/seed infra/seed
 COPY backend backend
 RUN chmod +x gradlew && ./gradlew :financial-service:bootJar --no-daemon
 

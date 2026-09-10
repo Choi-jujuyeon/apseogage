@@ -62,7 +62,7 @@ class FinancialAccountPortContractTest {
 
 	@BeforeEach
 	void setUp() {
-		SeedDatasets datasets = new SeedDatasets(CLOCK);
+		SeedDatasets datasets = SeedDatasets.fromClasspath();
 		seed = datasets.forBusiness(BUSINESS_ID);
 		mock = new MockFinancialAccountAdapter(datasets);
 

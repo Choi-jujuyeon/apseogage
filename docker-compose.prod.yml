@@ -32,9 +32,12 @@ x-jvm-env: &jvm-env
 # 그 컨테이너들은 외부 금융 API 를 부르지 않는다.
 x-financial-integration-env: &financial-integration-env
   # Adapter 전환. 기본은 mock 이다. 설정을 빠뜨렸을 때 외부를 실제로 호출하지 않는다.
-  ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:-mock}
-  ADAPTER_POS: ${ADAPTER_POS:-mock}
-  ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:-mock}
+  # 운영에서는 값을 반드시 명시한다. 빠뜨렸을 때 조용히 시연 데이터로 뜨는 것을 막는다
+  # (FR-DATA-021 — MOCK 은 REAL 이력과 섞이지 않아야 하고, 그 선택은 명시적이어야 한다).
+  # 시연 배포라면 .env 에 mock 이라고 '적어서' 의도를 남긴다.
+  ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:?ADAPTER_FINANCIAL 을 mock 또는 real 로 명시해야 합니다}
+  ADAPTER_POS: ${ADAPTER_POS:?ADAPTER_POS 를 mock 또는 real 로 명시해야 합니다}
+  ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:?ADAPTER_SETTLEMENT 를 mock 또는 real 로 명시해야 합니다}
 
   # SSAFY 금융망 API. ADAPTER_FINANCIAL=real 일 때만 실제로 쓰인다.
   # 값이 비어 있는데 real 이면 기동에 실패한다 — 조용히 mock 으로 떨어지지 않는다.
