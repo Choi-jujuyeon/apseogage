@@ -25,7 +25,7 @@
 - `RecurringPatternEntity` · `RecurringPatternEventEntity` 와 Repository
 - `CandidateReview` — 1 층 금액 사실과 2 층 분류 사유를 합쳐 단일 `reviewReason` 산출
 
-**② `V3` 마이그레이션** — 계약이 요구하는데 저장할 곳이 없는 6개 컬럼과 멱등성 저장소 2개. §DB 영향
+**② `V3` 마이그레이션** — 완료. 계약이 요구하는데 저장할 곳이 없던 6개 컬럼과 멱등성 저장소 2개. §DB 영향 · §구현 검증 기록 3
 
   판단이 필요했던 세 항목은 2026-09-10 리뷰로 확정했다. §결정 기록
 
@@ -219,7 +219,9 @@ CONFIRMED / MODIFIED / EXCLUDED ──> 409 CANDIDATE_ALREADY_PROCESSED
 
 ## DB 영향
 
-**`V3` 마이그레이션이 필요하다. 컬럼 안은 아래이고 스키마 소유 담당 회신 후 작성한다** — `V2` 와 같은 절차다.
+**`V3` 마이그레이션 — 작성 완료 (2026-09-10, `V3__recurring_pattern_review_storage.sql`).**
+
+처음에는 *"스키마 소유 담당 회신 후 작성"* 으로 적었는데 틀린 절차였다. `financial` 스키마의 소유는 **Financial Service** 이고(`schema-ownership.md`), `recurring_pattern` · `recurring_pattern_event` 는 이 기능이 담당하며(`pattern/README.md`), `BE-012` 구현과 `REC` 계약 책임이 같은 사람이다. 승인받을 대상이 없다. `V2` 때의 회신은 컬럼을 *처음 설계할 때* 판단 3건을 물은 것이었고 그것을 절차로 일반화한 것이 오판이었다. 타 담당에게는 **공유**한다 — `TWIN-01` 의 확정값 우선 읽기 의존성, `FR-TWIN-008` 해석, `FIN-I04~I06` 등록 예정. 결정을 기다리지 않는다.
 
 ### 왜 또 필요한가
 
@@ -468,7 +470,19 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 전체 회귀 824건 통과 (실패 0 · 오류 0 · 건너뜀 0).
 
-### 3. 이전 Spec 에서 이관된 항목
+### 3. `V3` 마이그레이션과 Entity 매핑 (2026-09-10)
+
+`V3__recurring_pattern_review_storage.sql` — 컬럼 6개 · CHECK 3개 · 인덱스 2개 · 테이블 2개 · `COMMENT` 9개. `last_occurred_on` 은 `V2` 의 `occurrence_count` 와 같은 방식으로 근거 거래에서 backfill 하고 근거 0건 행은 `NULL` 로 둔다. `amount_variance` 는 SQL 로 재계산하지 않는다 — 도메인 산식(`SampleStatistics`)과 어긋날 수 있다.
+
+`RecurringPatternEntity` 에 6개 필드를 매핑했다. `alternative_categories` 는 `String[]` + `@JdbcTypeCode(ARRAY)` 로 두고 enum 변환은 접근자가 한다 — `ddl-auto: validate` 가 `varchar(50)[]` 과 이 매핑을 통과시킨 것을 `RecurringPatternStorageTest` 기동으로 확인했다. 팩토리는 `payeeCount` 를 별도 인자로 받는다 — 묶기는 후보 여러 개를 보는 산출물이라 `DetectedCandidate` 안에 없다.
+
+- `RecurringPatternStorageMigrationTest` 27 → **40건** — `V1`·`V2` checksum 불변, backfill 비대칭, 배열 컬럼, CHECK 3개(음수·`payee_count` 0/1), `payee_count NULL` 정상, 필터 인덱스, `recurring_bulk_confirm` 매장별 UNIQUE, `_item` 짝 CHECK · UNIQUE · FK
+- `RecurringPatternStorageTest` 14 → **17건** — 6컬럼 왕복, 대안 배열 순서 유지, `payee_count` 저장, 수취인 1명 거부
+- `FlywayMigrationTest` 의 테이블 수 가드 28 → 30 — 이 테스트의 목적이 *의도하지 않은* 스키마 변화를 잡는 것이고 `V3` 는 의도한 변화다
+
+전체 회귀 **840건 통과** (실패 0 · 오류 0 · 건너뜀 0). 저장 계층 커밋 시점 824건에서 16건이 늘었다.
+
+### 4. 이전 Spec 에서 이관된 항목
 
 | 이관 항목 | 결과 |
 | --- | --- |

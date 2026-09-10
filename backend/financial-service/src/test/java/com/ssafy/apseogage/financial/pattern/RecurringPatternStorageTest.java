@@ -89,7 +89,7 @@ class RecurringPatternStorageTest {
 
 			String publicId = PublicId.generate(PublicId.Prefix.RECURRING_PATTERN).value();
 			patterns.saveAndFlush(
-					RecurringPatternEntity.detected(publicId, candidate, judgement, review, NOW));
+					RecurringPatternEntity.detected(publicId, candidate, judgement, review, null, NOW));
 
 			RecurringPatternEntity found = patterns.findByPublicId(publicId).orElseThrow();
 
@@ -102,9 +102,14 @@ class RecurringPatternStorageTest {
 			assertThat(found.getMerchantNameNormalized()).isEqualTo("가나부동산");
 
 			assertThat(found.getAverageAmount()).isEqualTo(2_500_000L);
+			assertThat(found.getAmountVariance()).isEqualTo(30_000L);
 			assertThat(found.getExpectedDay()).isEqualTo(5);
 			assertThat(found.getOccurrenceCount()).isEqualTo(3);
+			assertThat(found.getLastOccurredOn()).isEqualTo(LocalDate.of(2026, 8, 5));
 			assertThat(found.getConfidence()).isEqualByComparingTo(new BigDecimal("0.9200"));
+			assertThat(found.getPayeeCount())
+					.as("급여 묶음이 아니면 NULL 이다 — 급여가 없다는 뜻이 아니다")
+					.isNull();
 
 			assertThat(found.getPatternStatus())
 					.as("자동 탐지 결과를 사용자 확인 없이 CONFIRMED 로 올리지 않는다")
@@ -116,11 +121,20 @@ class RecurringPatternStorageTest {
 					.isEqualByComparingTo(new BigDecimal("0.9400"));
 			assertThat(found.getCategoryReason()).isEqualTo("상대방명이 임대료 규칙과 일치한다");
 
+			assertThat(found.alternativeCategories())
+					.as("규칙이 하나만 걸렸으면 대안이 없다 — 계약은 빈 배열을 요구한다")
+					.isEmpty();
+
 			assertThat(found.isNeedsReview()).isFalse();
 			assertThat(found.getReviewReason()).isNull();
 			assertThat(found.getEndsAt())
 					.as("탐지는 종료일을 만들지 않는다 (BR-013)")
 					.isNull();
+			assertThat(found.getLabel()).as("사용자 수정값은 탐지가 만들지 않는다").isNull();
+			assertThat(found.getConfirmedAmount()).isNull();
+			assertThat(found.effectiveAmount())
+					.as("확정 전에는 탐지 평균이 그대로 보인다")
+					.isEqualTo(2_500_000L);
 			assertThat(found.getCreatedAt()).isEqualTo(NOW);
 			assertThat(found.getUpdatedAt()).isEqualTo(NOW);
 		}
@@ -158,6 +172,49 @@ class RecurringPatternStorageTest {
 			RecurringPatternEntity found = patterns.findByPublicId(publicId).orElseThrow();
 			assertThat(found.isNeedsReview()).isTrue();
 			assertThat(found.getReviewReason()).isEqualTo(ReviewReason.MIXED_AMOUNTS);
+		}
+
+		@Test
+		@DisplayName("대안 분류가 배열 컬럼에 순서 그대로 남는다")
+		void alternativeCategoriesRoundTrip() {
+			CategoryJudgement judgement = new CategoryJudgement(
+					RecurringCategory.LEASE, ClassificationSource.MERCHANT_RULE, 7_200,
+					"리스 규칙이 우세하나 임대료·공과금 규칙도 걸렸다", true, ReviewReason.LOW_CONFIDENCE,
+					List.of(RecurringCategory.RENT, RecurringCategory.UTILITY), null);
+
+			String publicId = save(candidate(743_200L, 1_000L), judgement);
+
+			assertThat(patterns.findByPublicId(publicId).orElseThrow().alternativeCategories())
+					.containsExactly(RecurringCategory.RENT, RecurringCategory.UTILITY);
+		}
+
+		@Test
+		@DisplayName("급여 묶음의 수취인 수가 각 행에 남는다 (FR-NORM-007)")
+		void payeeCountIsStoredOnClusterMembers() {
+			CategoryJudgement payroll = new CategoryJudgement(
+					RecurringCategory.PAYROLL, ClassificationSource.MERCHANT_RULE, 9_000,
+					"같은 날 6 명에게 정액 이체", true, ReviewReason.PAYEE_COUNT_UNCERTAIN,
+					List.of(), "급여성 반복 수취인 6명으로 추정됩니다.");
+			DetectedCandidate member = candidate(2_000_000L, 1_000L);
+
+			RecurringPatternEntity entity = RecurringPatternEntity.detected(
+					PublicId.generate(PublicId.Prefix.RECURRING_PATTERN).value(),
+					member, payroll, CandidateReview.of(member, payroll), 6, NOW);
+			patterns.saveAndFlush(entity);
+
+			assertThat(patterns.findByPublicId(entity.getPublicId()).orElseThrow().getPayeeCount())
+					.isEqualTo(6);
+		}
+
+		@Test
+		@DisplayName("수취인 수 1 은 묶음이 아니다 — DB CHECK 와 같은 규칙으로 거부한다")
+		void rejectsSinglePayeeCount() {
+			DetectedCandidate member = candidate(2_000_000L, 1_000L);
+			CategoryJudgement judgement = rentJudgement();
+
+			assertThatThrownBy(() -> RecurringPatternEntity.detected(
+					"rp_x", member, judgement, CandidateReview.of(member, judgement), 1, NOW))
+					.isInstanceOf(IllegalArgumentException.class);
 		}
 
 		@Test
@@ -365,7 +422,7 @@ class RecurringPatternStorageTest {
 
 		return RecurringPatternEntity.detected(
 				PublicId.generate(PublicId.Prefix.RECURRING_PATTERN).value(),
-				candidate, judgement, CandidateReview.of(candidate, judgement), NOW);
+				candidate, judgement, CandidateReview.of(candidate, judgement), null, NOW);
 	}
 
 	private static MerchantGroup group(Long storeId) {

@@ -20,7 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * V1 → V2 업그레이드와 분류 저장 계약 (S15P21A308-237, BE-012).
+ * V1 → V2 → V3 업그레이드와 검토·확정 저장 계약 (S15P21A308-237, BE-012).
  *
  * <p>HTTP·엔진 구현 테스트가 아니다. <b>마이그레이션이 실제로 도는지</b>와 저장한 값이
  * 그대로 조회되는지만 본다. 이 검증을 할 수 없다는 이유로 AI-001 MR 에서 마이그레이션을
@@ -55,7 +55,9 @@ class RecurringPatternStorageMigrationTest {
 		String checksum = scalar(
 				"SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+		assertThat(flyway("latest").migrate().migrationsExecuted)
+				.as("V2, V3")
+				.isEqualTo(2);
 
 		// category 를 suggested_category 로 옮겼을 뿐 값은 그대로다.
 		assertThat(scalar("SELECT suggested_category FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
@@ -84,11 +86,11 @@ class RecurringPatternStorageMigrationTest {
 			statement.execute("CREATE SCHEMA financial");
 		}
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(2);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(3);
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.as("V2 는 컬럼만 더한다. 테이블 수는 그대로다")
-				.isEqualTo("28");
+				.as("V2 는 컬럼만, V3 는 멱등성 테이블 2개를 더한다 (28 + 2)")
+				.isEqualTo("30");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
 				.as("다른 서비스 스키마를 건드리지 않는다 (CLAUDE.md 6)")
@@ -137,8 +139,165 @@ class RecurringPatternStorageMigrationTest {
 		assertThat(scalar("SELECT count(*) FROM information_schema.columns"
 				+ " WHERE table_schema='financial' AND table_name='recurring_pattern'"
 				+ " AND column_name IN ('confirmed_category','category_confidence','category_reason',"
-				+ "'review_reason','ends_at') AND column_default IS NOT NULL"))
+				+ "'review_reason','ends_at',"
+				+ "'amount_variance','last_occurred_on','payee_count','alternative_categories',"
+				+ "'label','confirmed_amount') AND column_default IS NOT NULL"))
 				.isEqualTo("0");
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// V3 — 검토·확정 저장 보완
+
+	@Test
+	@DisplayName("V3 도 V1·V2 checksum 을 건드리지 않는다")
+	void v3LeavesEarlierChecksumsAlone() throws Exception {
+		flyway("2").migrate();
+		String v1 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
+		String v2 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'");
+
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+
+		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'")).isEqualTo(v1);
+		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'")).isEqualTo(v2);
+		assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
+	}
+
+	@Test
+	@DisplayName("last_occurred_on backfill 은 근거 거래가 있는 행만 채운다 — 없는 날짜를 지어내지 않는다 (BR-013)")
+	void lastOccurredOnBackfillFollowsEvidence() throws Exception {
+		flyway("latest").migrate();
+
+		assertThat(scalar("SELECT last_occurred_on IS NOT NULL FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
+				.as("근거 거래 2 건의 최대 발생일")
+				.isEqualTo("t");
+		assertThat(scalar("SELECT last_occurred_on FROM financial.recurring_pattern WHERE recurring_pattern_id=2"))
+				.as("근거 거래가 없다")
+				.isNull();
+		assertThat(scalar("SELECT count(*) FROM financial.recurring_pattern WHERE amount_variance IS NOT NULL"))
+				.as("표본표준편차는 SQL 로 재계산하지 않는다 — 도메인 산식과 어긋날 수 있다")
+				.isEqualTo("0");
+	}
+
+	@Test
+	@DisplayName("대안 분류는 문자열 배열로 순서 그대로 저장된다")
+	void alternativeCategoriesIsAnArray() throws Exception {
+		flyway("latest").migrate();
+		update("UPDATE financial.recurring_pattern SET alternative_categories=?::varchar[] WHERE recurring_pattern_id=1",
+				"{RENT,UTILITY}");
+
+		assertThat(scalar("SELECT array_to_string(alternative_categories, '|') FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
+				.isEqualTo("RENT|UTILITY");
+		assertThat(scalar("SELECT data_type FROM information_schema.columns"
+				+ " WHERE table_schema='financial' AND table_name='recurring_pattern' AND column_name='alternative_categories'"))
+				.isEqualTo("ARRAY");
+	}
+
+	@Test
+	@DisplayName("사용자 확정 금액은 탐지 평균을 덮지 않는다 (FR-NORM-010)")
+	void confirmedAmountPreservesDetectedAverage() throws Exception {
+		flyway("latest").migrate();
+		update("UPDATE financial.recurring_pattern SET confirmed_amount=?, label='커피머신 리스료' WHERE recurring_pattern_id=1", 743_200L);
+
+		assertThat(scalar("SELECT average_amount || '→' || confirmed_amount || ' (' || label || ')'"
+				+ " FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
+				.isEqualTo("2500000→743200 (커피머신 리스료)");
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {-1L})
+	@DisplayName("amount_variance 와 confirmed_amount 는 음수를 받지 않는다")
+	void rejectsNegativeAmounts(long value) {
+		flyway("latest").migrate();
+		assertCheckViolation("UPDATE financial.recurring_pattern SET amount_variance=? WHERE recurring_pattern_id=1", value);
+		assertCheckViolation("UPDATE financial.recurring_pattern SET confirmed_amount=? WHERE recurring_pattern_id=1", value);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {0, 1})
+	@DisplayName("payee_count 는 묶음일 때만 있고 묶음은 2 명 이상이다 (PayeeCluster.MINIMUM_PAYEES)")
+	void rejectsPayeeCountBelowTwo(int count) {
+		flyway("latest").migrate();
+		assertCheckViolation("UPDATE financial.recurring_pattern SET payee_count=? WHERE recurring_pattern_id=1", count);
+	}
+
+	@Test
+	@DisplayName("payee_count NULL 은 정상이다 — 묶음으로 산출되지 않았다는 뜻이며 급여 없음이 아니다")
+	void nullPayeeCountIsNormal() throws Exception {
+		flyway("latest").migrate();
+		update("UPDATE financial.recurring_pattern SET suggested_category='PAYROLL', payee_count=? WHERE recurring_pattern_id=1", null);
+
+		assertThat(scalar("SELECT suggested_category || ':' || coalesce(payee_count::text, 'null')"
+				+ " FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
+				.isEqualTo("PAYROLL:null");
+	}
+
+	@Test
+	@DisplayName("REC-01 필터 인덱스가 있다")
+	void listFilterIndexExists() throws Exception {
+		flyway("latest").migrate();
+
+		assertThat(scalar("SELECT indexdef FROM pg_indexes"
+				+ " WHERE schemaname='financial' AND indexname='ix_recurring_pattern_store_status'"))
+				.contains("(business_id, store_id, pattern_status)");
+	}
+
+	@Test
+	@DisplayName("같은 매장에서 같은 Idempotency-Key 는 하나다 — 다른 매장은 같은 키를 쓸 수 있다")
+	void bulkConfirmKeyIsUniquePerStore() throws Exception {
+		flyway("latest").migrate();
+		String insert = "INSERT INTO financial.recurring_bulk_confirm"
+				+ " (business_id, store_id, idempotency_key, request_hash, created_at) VALUES (77, ?, 'key-1', 'h1', now())";
+
+		update(insert, 42L);
+		update(insert, 43L);
+		assertThatThrownBy(() -> update(insert, 42L)).isInstanceOfSatisfying(SQLException.class,
+				error -> assertThat(error.getSQLState()).as("23505 unique_violation").isEqualTo("23505"));
+	}
+
+	@Test
+	@DisplayName("후보별 결과는 성공·실패와 사유가 짝이다 — 한쪽만 있는 행을 막는다")
+	void bulkConfirmItemPairsSucceededWithReason() throws Exception {
+		flyway("latest").migrate();
+		update("INSERT INTO financial.recurring_bulk_confirm"
+				+ " (recurring_bulk_confirm_id, business_id, store_id, idempotency_key, request_hash, created_at)"
+				+ " VALUES (1, 77, 42, ?, 'h1', now())", "key-1");
+		String item = "INSERT INTO financial.recurring_bulk_confirm_item"
+				+ " (recurring_bulk_confirm_id, recurring_pattern_id, succeeded, failure_reason) VALUES (1, ?, %s)";
+
+		update(String.format(item, "true, NULL"), 1L);
+		update(String.format(item, "false, '이미 처리된 후보입니다.'"), 2L);
+		// 성공인데 사유가 있다 / 실패인데 사유가 없다 — 둘 다 거절.
+		assertCheckViolation(String.format(item, "true, '사유'"), 2L);
+		assertCheckViolation(String.format(item, "false, NULL"), 1L);
+	}
+
+	@Test
+	@DisplayName("같은 일괄 확정에 같은 후보가 두 번 들어가지 않는다")
+	void bulkConfirmItemIsUniquePerCandidate() throws Exception {
+		flyway("latest").migrate();
+		update("INSERT INTO financial.recurring_bulk_confirm"
+				+ " (recurring_bulk_confirm_id, business_id, store_id, idempotency_key, request_hash, created_at)"
+				+ " VALUES (1, 77, 42, ?, 'h1', now())", "key-1");
+		String item = "INSERT INTO financial.recurring_bulk_confirm_item"
+				+ " (recurring_bulk_confirm_id, recurring_pattern_id, succeeded, failure_reason) VALUES (1, ?, true, NULL)";
+
+		update(item, 1L);
+		assertThatThrownBy(() -> update(item, 1L)).isInstanceOfSatisfying(SQLException.class,
+				error -> assertThat(error.getSQLState()).isEqualTo("23505"));
+	}
+
+	@Test
+	@DisplayName("후보별 결과는 실제 후보만 가리킨다 — 없는 후보 ID 는 FK 가 막는다")
+	void bulkConfirmItemRequiresExistingCandidate() throws Exception {
+		flyway("latest").migrate();
+		update("INSERT INTO financial.recurring_bulk_confirm"
+				+ " (recurring_bulk_confirm_id, business_id, store_id, idempotency_key, request_hash, created_at)"
+				+ " VALUES (1, 77, 42, ?, 'h1', now())", "key-1");
+
+		assertThatThrownBy(() -> update("INSERT INTO financial.recurring_bulk_confirm_item"
+				+ " (recurring_bulk_confirm_id, recurring_pattern_id, succeeded, failure_reason) VALUES (1, ?, true, NULL)", 999L))
+				.isInstanceOfSatisfying(SQLException.class,
+						error -> assertThat(error.getSQLState()).as("23503 foreign_key_violation").isEqualTo("23503"));
 	}
 
 	@Test

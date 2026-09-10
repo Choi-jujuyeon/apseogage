@@ -21,7 +21,11 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * {@code financial.recurring_pattern} 한 행 (BE-012).
@@ -102,12 +106,33 @@ public class RecurringPatternEntity {
 	@Column(name = "average_amount", nullable = false)
 	private long averageAmount;
 
+	/** 금액의 표본표준편차. {@code MIXED_AMOUNTS} 판정의 근거 숫자. {@code V1} 시절 행은 {@code null} */
+	@Column(name = "amount_variance")
+	private Long amountVariance;
+
+	/** 사용자 확정 금액 (FR-NORM-008). {@code REC-02} 가 채운다. {@code averageAmount} 를 덮지 않는다 */
+	@Column(name = "confirmed_amount")
+	private Long confirmedAmount;
+
 	/** {@code MONTHLY} 가 아니면 {@code null} 이다. */
 	@Column(name = "expected_day")
 	private Integer expectedDay;
 
 	@Column(name = "occurrence_count", nullable = false)
 	private int occurrenceCount;
+
+	/** 탐지 시점 마지막 관찰일. {@code WEEKLY} 다음 발생일 계산의 시작점. {@code V1} 시절 행은 {@code null} */
+	@Column(name = "last_occurred_on")
+	private LocalDate lastOccurredOn;
+
+	/**
+	 * 급여성 반복 수취인 수 (FR-NORM-007). <b>직원 수가 아니다.</b>
+	 *
+	 * <p>{@code null} 은 "여러 수취인 묶음으로 산출되지 않았다" 다. 급여가 없다는 뜻이
+	 * 아니다 — 수취인이 한 명인 가게의 급여도 {@code PAYROLL} 이지만 이 값은 {@code null} 이다.
+	 */
+	@Column(name = "payee_count")
+	private Integer payeeCount;
 
 	/** 반복성 탐지 신뢰도. 분류 신뢰도와 다른 값이다 (BR-043). */
 	@Column(name = "confidence", precision = 5, scale = 4)
@@ -143,6 +168,21 @@ public class RecurringPatternEntity {
 	@Column(name = "category_reason", length = REASON_MAX_LENGTH)
 	private String categoryReason;
 
+	/**
+	 * 규칙이 걸렸으나 채택하지 않은 분류 (FR-NORM-009, FR-NORM-011).
+	 *
+	 * <p>{@code VARCHAR(50)[]} 다. enum 이름만 저장하므로 배열이고, 변환은 {@link #alternativeCategories()}
+	 * 가 한다 — enum 배열을 Hibernate 에 직접 맡기지 않는 이유는 그 매핑을 이 프로젝트에서
+	 * 검증한 적이 없기 때문이다. 문자열 배열은 {@code ddl-auto: validate} 가 잠근다.
+	 */
+	@JdbcTypeCode(SqlTypes.ARRAY)
+	@Column(name = "alternative_categories")
+	private String[] alternativeCategories;
+
+	/** 사용자 지정 명칭. {@code REC-02} 가 채운다. */
+	@Column(name = "label", length = 100)
+	private String label;
+
 	@Column(name = "needs_review", nullable = false)
 	private boolean needsReview;
 
@@ -173,17 +213,24 @@ public class RecurringPatternEntity {
 	 * @param publicId  발급된 {@code rp_} 식별자
 	 * @param candidate 1 층 산출물
 	 * @param judgement 2 층 산출물. {@link ClassificationSource#USER_INPUT} 은 받지 않는다
-	 * @param review    {@link CandidateReview#of} 가 만든 확인 상태
-	 * @param now       생성 시각. 도메인이 시계를 읽지 않으므로 밖에서 받는다
+	 * @param review     {@link CandidateReview#of} 가 만든 확인 상태
+	 * @param payeeCount 급여성 묶음의 수취인 수. 묶음이 아니면 {@code null}.
+	 *                   묶기({@code PayeeClusterer})는 후보 여러 개를 보는 3 번째 산출물이라
+	 *                   {@code candidate} 안에 없고 따로 받는다
+	 * @param now        생성 시각. 도메인이 시계를 읽지 않으므로 밖에서 받는다
 	 */
 	public static RecurringPatternEntity detected(String publicId, DetectedCandidate candidate,
-			CategoryJudgement judgement, CandidateReview review, Instant now) {
+			CategoryJudgement judgement, CandidateReview review, Integer payeeCount, Instant now) {
 
 		Objects.requireNonNull(publicId, "publicId");
 		Objects.requireNonNull(candidate, "candidate");
 		Objects.requireNonNull(judgement, "judgement");
 		Objects.requireNonNull(review, "review");
 		Objects.requireNonNull(now, "now");
+		if (payeeCount != null && payeeCount < 2) {
+			// DB CHECK 와 같은 규칙이다. 여기서 막으면 어느 후보가 문제인지 바로 안다.
+			throw new IllegalArgumentException("수취인 수는 묶음일 때만 있고 묶음은 2 명 이상이다: " + payeeCount);
+		}
 
 		// category_source 는 "추정을 누가 했는가" 이고 사용자 확정은 confirmed_category 로
 		// 표현한다 (V2 컬럼 주석). USER_INPUT 을 넣으면 DB CHECK 가 거절하는데, 그때는
@@ -205,15 +252,21 @@ public class RecurringPatternEntity {
 		entity.merchantNameNormalized = key.group().merchantNameNormalized();
 
 		entity.averageAmount = candidate.averageAmount();
+		entity.amountVariance = candidate.amountVariance();
 		entity.expectedDay = candidate.periodicity().expectedDayOfMonth();
 		entity.occurrenceCount = candidate.occurrenceCount();
+		entity.lastOccurredOn = candidate.lastOccurredOn();
 		entity.confidence = candidate.detectionConfidence();
+		entity.payeeCount = payeeCount;
 
 		entity.patternStatus = PatternStatus.DETECTED;
 		entity.suggestedCategory = judgement.category();
 		entity.categorySource = judgement.source();
 		entity.categoryConfidence = judgement.confidence();
 		entity.categoryReason = fitReason(judgement.reason());
+		entity.alternativeCategories = judgement.alternatives().stream()
+				.map(Enum::name)
+				.toArray(String[]::new);
 
 		entity.needsReview = review.needsReview();
 		entity.reviewReason = review.reason();
@@ -274,6 +327,34 @@ public class RecurringPatternEntity {
 
 	public long getAverageAmount() {
 		return averageAmount;
+	}
+
+	public Long getAmountVariance() {
+		return amountVariance;
+	}
+
+	public Long getConfirmedAmount() {
+		return confirmedAmount;
+	}
+
+	public LocalDate getLastOccurredOn() {
+		return lastOccurredOn;
+	}
+
+	public Integer getPayeeCount() {
+		return payeeCount;
+	}
+
+	public String getLabel() {
+		return label;
+	}
+
+	/** 저장된 이름 배열을 enum 목록으로. 저장이 {@code null} 이면 빈 목록 — 계약이 빈 배열을 요구한다. */
+	public List<RecurringCategory> alternativeCategories() {
+		if (alternativeCategories == null) {
+			return List.of();
+		}
+		return Arrays.stream(alternativeCategories).map(RecurringCategory::valueOf).toList();
 	}
 
 	public Integer getExpectedDay() {
@@ -346,5 +427,10 @@ public class RecurringPatternEntity {
 	/** 화면에 보여줄 분류. 사용자 확정이 추정을 이긴다 (BR-004). */
 	public RecurringCategory effectiveCategory() {
 		return confirmedCategory != null ? confirmedCategory : suggestedCategory;
+	}
+
+	/** {@code REC-02} 응답의 {@code amount}. 사용자 확정이 탐지 평균을 이긴다 (BR-004). */
+	public long effectiveAmount() {
+		return confirmedAmount != null ? confirmedAmount : averageAmount;
 	}
 }
