@@ -255,7 +255,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | verdict | 안전·주의·위험 판정과 근거 | object |
 | summary | 연간/월평균 순현금흐름·음수 월 수·기간 말 잔액 등 12개월 요약. 일별·월별 위험은 아래 전용 객체 사용 | object |
 | dailyRisk | SIM-03과 동일한 30일 일별 위험 지표와 `riskBasis` | object |
-| monthlyRisk | 기준월 포함 12개월의 월말 위험·월별 목표 지표와 `riskBasis` | object |
+| monthlyRisk | 기준월 포함 12개월의 월말 위험·월별 목표 지표와 `riskBasis`. 최초 위반 월과 월별 최대 부족액을 포함하고 `minimumGoalMargin`은 월별 목표가 없으면 null | object |
+| currentMonthBasis | 기준월 칸의 실제 누적과 잔여 예상 분리. `monthly` 첫 칸이 이 둘의 합임을 확인하는 근거 | object |
 | historicalActualMonthly | 기준월의 전년도 같은 월부터 12개월 실제값. 배열에는 실제 관측이 없는 월도 null/품질 표시로 유지 | array |
 | scenarioMonthly | 향후 12개월 계획 결과 | array |
 | baselineMonthly | 동일 축 기본 예상 | array |
@@ -303,10 +304,21 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
     "minimumMonthEndBalance": 4200000,
     "minimumMonthEndBalanceMonth": "2027-01",
     "firstCashGapMonth": null,
+    "firstReserveBreachMonth": "2027-01",
     "reserveBreachMonthCount": 1,
+    "maximumMonthEndShortfall": 0,
     "minimumGoalMargin": -1800000,
     "cashGapRecoveryMonth": null,
     "reserveRecoveryMonth": "2027-02"
+  },
+  "currentMonthBasis": {
+    "month": "2026-09",
+    "monthStartBalance": 5600000,
+    "actualThrough": "2026-09-04T23:59:59+09:00",
+    "actualCashIn": 2600000,
+    "actualCashOut": 1900000,
+    "expectedCashIn": 20400000,
+    "expectedCashOut": 18600000
   },
   "historicalActualMonthly": [
     {
@@ -406,6 +418,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 ```
 
 일반 월별 배열은 첫 월, goalEvaluation.monthly는 첫 월과 목표 미달 월을 발췌한 예시다. 두 배열의 같은 월 endingBalance는 동일하다. 실제 historicalActualMonthly·scenarioMonthly·baselineMonthly는 같은 월 위치 12개를 반환한다. baseMonth=2026-09이면 전망은 2026-09~2027-08, 전년도 실제는 2025-09~2026-08이다. `annualNetCashFlow`는 scenarioMonthly 12개월 순현금흐름 합계, `averageMonthlyNetCashFlow`는 그 합계를 12로 나눈 뒤 원 단위 `HALF_UP`, `negativeNetCashFlowMonthCount`는 월 순현금흐름이 0원 미만인 월 수다. `dailyRisk`는 SIM-03과 같은 30일 일별 원장 결과이고 `monthlyRisk`는 월말 배열 평가다. `minimumReserveMargin`과 월별 목표 `minimumGoalMargin`을 합치거나 월말 값을 일별 위험으로 덮어쓰지 않는다.
+
+월별 12칸은 캘린더 월이며 **30일 일별 축 뒤에 이어 붙이지 않는다.** 두 축은 같은 입력 Snapshot과 같은 `engineVersion`에서 각각 계산한다. `currentMonthBasis`는 기준월 칸이 `actualThrough` 이전 실제 누적과 그 이후 잔여 예상의 합임을 보여주며 `monthly` 첫 칸의 `cashIn`은 `actualCashIn + expectedCashIn`, `cashOut`은 `actualCashOut + expectedCashOut`과 같아야 한다. 같은 흐름을 실제와 예상에 두 번 넣지 않는다. `firstReserveBreachMonth`는 월말 잔액이 `minimumReserveAmount` 미만인 가장 이른 월, `maximumMonthEndShortfall`은 `max(0, -minimumMonthEndBalance)`다. 월별 목표가 없는 기본 예상에서는 `minimumGoalMargin`이 `null`이며 이때 0원으로 채우지 않는다.
 
 ### 3. 오류 계약
 

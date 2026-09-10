@@ -128,7 +128,10 @@ TWIN-05 및 SIM-02의 기본/계획 월별 결과는 다음 의미를 공유한�
 기존 `summary.minimumBalance`·`firstCashGapAt` 등은 평가 범위·해상도 없이는 의미가 모호하다. 일별 위험과 월별 위험을 아래처럼 분리하고 기존 필드를 월말 값으로 조용히 바꾸지 않는다.
 
 - `dailyRisk`: `riskBasis {from,to,resolution:"DAILY",limitations}`, `minimumReserveAmount`, `firstCashGapAt`, `firstReserveBreachAt`, `minimumBalance`, `minimumBalanceAt`, `maximumShortfall`, `minimumReserveMargin`, `cashGapRecoveryAt`, `reserveRecoveryAt`.
-- `monthlyRisk`: `riskBasis {from,to,resolution:"MONTHLY",limitations}`, `minimumMonthEndBalance`, `minimumMonthEndBalanceMonth`, `firstCashGapMonth`, `reserveBreachMonthCount`, `minimumGoalMargin`, `cashGapRecoveryMonth`, `reserveRecoveryMonth`.
+- `monthlyRisk`: `riskBasis {from,to,resolution:"MONTHLY",limitations}`, `minimumMonthEndBalance`, `minimumMonthEndBalanceMonth`, `firstCashGapMonth`, `firstReserveBreachMonth`, `reserveBreachMonthCount`, `maximumMonthEndShortfall`, `minimumGoalMargin`, `cashGapRecoveryMonth`, `reserveRecoveryMonth`.
+- `monthlyRisk`의 12칸은 `baseMonth`부터의 캘린더 월이며 일별 30일 뒤에 이어 붙이지 않는다. 두 축은 같은 입력 Snapshot·같은 `engineVersion`에서 각각 계산한다. `firstReserveBreachMonth`는 월말 잔액이 `minimumReserveAmount` 미만인 가장 이른 월, `maximumMonthEndShortfall`은 `max(0, -minimumMonthEndBalance)`다.
+- `currentMonthBasis {month, monthStartBalance, actualThrough, actualCashIn, actualCashOut, expectedCashIn, expectedCashOut}`로 기준월 칸의 실제 누적과 잔여 예상을 분리한다. 월별 배열 첫 칸의 `cashIn`·`cashOut`은 각각 실제와 예상의 합이어야 하고 같은 흐름을 두 번 세지 않는다.
+- `minimumGoalMargin`은 월별 보유 목표가 있을 때만 계산한다. OperatingPolicy가 없는 기본 예상에서는 `null`이며 목표를 0원으로 가정하지 않는다.
 - `dailyRisk`는 `baseDate`부터 `baseDate + 29일`까지 정확히 30개 캘린더 날짜의 일별 원장으로 계산한다. 일 종료 잔액이 0원 미만일 때만 Cash Gap이고 `minimumReserveAmount` 미만일 때 Reserve Breach다. 기준과 같은 값은 위반이 아니다.
 - `minimumReserveMargin`은 30일 일별 최저 잔액과 최소 유지 잔액의 차이다. `minimumGoalMargin`은 월별 보유 목표 대비 `min(월말 잔액 - 해당 월 목표)`다. API에서 둘을 `safetyMargin` 하나로 합치지 않는다.
 - 일자형 필드의 `null`은 해당 `riskBasis` 범위 안에서 미발생 또는 미회복을 뜻한다. 원장이 없어 판정할 수 없으면 `limitations`와 별도 가용 상태로 표현하고 미발생으로 가장하지 않는다.

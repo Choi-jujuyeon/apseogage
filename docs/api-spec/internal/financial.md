@@ -81,6 +81,17 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
 | unmatchedSettlementCount | 미대사 정산 수 | number |
 
+**월별 축 입력 (BE-022 소비자 요구 · 담당자 확인 대상)**
+
+아래 3개는 기준월 포함 12개월 월별 시뮬레이션(FR-TWIN-007, BR-008)을 계산하려면 필요한데 현재 응답에 없다. 필드 형태와 소유 범위는 Financial 담당자 확인 후 확정한다 — 특히 월별 전망 숫자를 Financial이 만들어 넘기는지는 [`OQ-031`](../../open-questions.md) 미결이다. 확정 전에는 Simulation이 이 값을 임의로 추정하지 않는다.
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| monthToDate | 기준월 시작 잔액과 `asOf` 이전의 당월 실제 유입·유출 누적. 기준월 칸을 중복 없이 결합하는 근거 | object |
+| monthToDate.monthStartBalance / actualCashIn / actualCashOut | 원 단위 정수 | number |
+| monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; |
+| debtSchedule | 부채별 월 상환 스케줄(원금·이자 분리). FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; |
+
 ```json
 {
   "twinVersionId": 4417,
@@ -106,6 +117,8 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 ```
 
 **원문 거래를 담지 않는다.** 계좌번호·거래 상대방 실명·카드번호를 넣지 않는다 (`NFR-006`, `FR-AI-019`). Simulation은 계산에 필요한 비식별 흐름만 받는다. Financial은 실제 입금과 대사된 예정 정산을 `MATCHED`로 내려야 하고 Simulation은 이를 현금 유입으로 다시 합산하지 않는다. 동일 Twin 버전 안의 `flowId`는 중복될 수 없다.
+
+일별 축과 월별 축은 이 **한 번의 Snapshot**을 함께 쓴다. 두 축을 각각 계산하며 월별 축을 `baseDate + 29일` 뒤에 이어 붙이지 않는다 (BR-008).
 
 Simulation은 접수 Snapshot의 `baseDate`를 계산 기준일로 사용하고 `asOf`에서 날짜를 새로 파생하지 않는다. `asOf` 이후부터 `baseDate + 29일` 종료까지의 흐름만 첫 30일 원장에 반영한다. `asOf`가 `baseDate` 이후이거나 필수 흐름 기준이 누락되어 중복 없는 계산이 불가능하면 빈 값이나 0원으로 보정하지 않고 `409 TWIN_NOT_READY`로 처리한다.
 
