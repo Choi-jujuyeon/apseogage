@@ -60,7 +60,7 @@ class SsafyJsonBehaviourTest {
 	void setUp() {
 		stub = SsafyStubServer.start();
 		IntegrationProperties.Ssafy config = new IntegrationProperties.Ssafy(
-				stub.baseUrl(), "test-api-key", "test-user-key", "test@example.com",
+				stub.baseUrl(), "test-api-key", "test-user-key", "test@example.com", "앞서가게",
 				"00100", "001", Duration.ofSeconds(2), Duration.ofSeconds(5));
 		SsafyHeaderFactory headerFactory = new SsafyHeaderFactory(config,
 				new InstitutionTransactionUniqueNoGenerator(CLOCK), CLOCK, config::userKey);

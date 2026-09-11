@@ -55,6 +55,32 @@ class FlywayMigrationTest {
 	}
 
 	@Test
+	@DisplayName("V4 가 적용되고 소유 확인 상한 집계 인덱스가 만들어졌다 (BE-004 · OI-017)")
+	void v4CreatesTheQuotaIndex() throws Exception {
+		try (Connection c = dataSource.getConnection()) {
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT success FROM " + SCHEMA + "." + HISTORY + " WHERE version = '4'");
+					ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).as("V4 가 적용되지 않았다").isTrue();
+				assertThat(rs.getBoolean("success")).as("V4 가 실패로 기록됐다").isTrue();
+			}
+
+			// 인덱스가 없으면 DS-07·DS-08 의 매 요청이 account_verification 전체를 훑는다.
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?")) {
+				ps.setString(1, SCHEMA);
+				ps.setString(2, "account_verification_quota_idx");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).as("account_verification_quota_idx 가 없다").isTrue();
+					// 컬럼 순서가 계약이다 — requested_at 이 앞에 오면 등치 조건(business_id)이
+					// 인덱스 탐색에 쓰이지 못한다.
+					assertThat(rs.getString("indexdef")).contains("(business_id, requested_at)");
+				}
+			}
+		}
+	}
+
+	@Test
 	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (30개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();

@@ -141,6 +141,8 @@ class SsafyFinancePoCTest {
 				env.get("SSAFY_FINANCE_API_KEY"),
 				env.getOrDefault("SSAFY_FINANCE_USER_KEY", ""),
 				env.getOrDefault("SSAFY_FINANCE_USER_ID", ""),
+				// 1원 인증 표시명. PoC 는 계좌 B 에만 쓴다 (§2.9.1, 20자 이하).
+				env.getOrDefault("SSAFY_FINANCE_AUTH_TEXT", AUTH_TEXT),
 				env.getOrDefault("SSAFY_FINANCE_INSTITUTION_CODE", "00100"),
 				env.getOrDefault("SSAFY_FINANCE_FINTECH_APP_NO", "001"),
 				Duration.ofSeconds(Long.parseLong(env.getOrDefault("SSAFY_FINANCE_CONNECT_TIMEOUT_SECONDS", "5"))),
