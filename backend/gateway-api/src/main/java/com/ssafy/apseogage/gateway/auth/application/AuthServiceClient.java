@@ -27,6 +27,18 @@ public interface AuthServiceClient {
 	 */
 	UserPermissions permissions(String userPublicId, String requestId);
 
+	/**
+	 * AUTH-08 본인인증 시작.
+	 *
+	 * <p>로그인 후 경로라 {@code X-User-Id} 를 함께 보낸다 (공통규약 §13.2).
+	 */
+	AuthResponse startIdentityVerification(
+			long userId, UUID idempotencyKey, String requestId, String body);
+
+	/** AUTH-09 본인인증 결과 검증. 본문이 없다 — 식별자는 경로에 있다. */
+	AuthResponse verifyIdentityVerification(
+			long userId, String requestId, String identityVerificationId);
+
 	/** BIZ-01 사업장 생성. */
 	AuthResponse createBusiness(
 			long userId, UUID idempotencyKey, String requestId, String body);

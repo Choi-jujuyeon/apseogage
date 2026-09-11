@@ -1,13 +1,10 @@
 package com.ssafy.apseogage.gateway.business.presentation;
 
 import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
-import com.ssafy.apseogage.gateway.auth.application.PermissionLookup;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
-import com.ssafy.apseogage.gateway.auth.web.GatewayAuthenticationFilter;
+import com.ssafy.apseogage.gateway.auth.web.GatewayUserContext;
 import com.ssafy.apseogage.gateway.common.api.ApiPaths;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
-import com.ssafy.apseogage.gateway.common.error.ErrorCode;
-import com.ssafy.apseogage.gateway.common.web.RequestIdFilter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
@@ -43,12 +40,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class BusinessGatewayController {
 
 	private final AuthServiceClient authServiceClient;
-	private final PermissionLookup permissionLookup;
+	private final GatewayUserContext userContext;
 
 	public BusinessGatewayController(
-			AuthServiceClient authServiceClient, PermissionLookup permissionLookup) {
+			AuthServiceClient authServiceClient, GatewayUserContext userContext) {
 		this.authServiceClient = authServiceClient;
-		this.permissionLookup = permissionLookup;
+		this.userContext = userContext;
 	}
 
 	/** BIZ-01. 아직 사업장이 없을 수 있으므로 Ownership 판정 대상이 아니다. */
@@ -90,46 +87,24 @@ public class BusinessGatewayController {
 	/**
 	 * 그 사업장에 접근할 수 있는지 판정하고 내부 사용자 ID 를 돌려준다.
 	 *
-	 * <p>권한을 확인하지 못하면 {@link PermissionLookup} 이 fail-closed 로 막는다.
+	 * <p>사업장 Ownership 은 이 경로에만 필요하므로 {@link GatewayUserContext} 가 아니라
+	 * 여기 남는다. 사용자 판정 자체는 모든 인증 경로가 똑같이 하므로 그쪽이 갖는다.
 	 */
 	private long ownedUserId(HttpServletRequest request, String businessId) {
-		UserPermissions permissions = permissions(request);
+		UserPermissions permissions = userContext.permissions(request);
 		if (permissions.access(businessId).isEmpty()) {
 			// 없는 사업장과 남의 사업장을 구분하지 않는다.
 			throw BusinessException.notFound();
 		}
-		return requireInternalUserId(permissions);
+		return GatewayUserContext.requireInternalUserId(permissions);
 	}
 
-	/** 사업장을 지목하지 않는 경로용. 사용자만 확인한다. */
 	private long internalUserId(HttpServletRequest request) {
-		return requireInternalUserId(permissions(request));
-	}
-
-	private UserPermissions permissions(HttpServletRequest request) {
-		Object userId = request.getAttribute(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE);
-		if (userId == null) {
-			// 인증 필터를 지났다면 반드시 있다. 없으면 배선이 깨진 것이므로 통과시키지 않는다.
-			throw new BusinessException(ErrorCode.UNAUTHORIZED);
-		}
-		return permissionLookup.of(userId.toString(), requestId(request));
-	}
-
-	/**
-	 * Auth 가 모르는 사용자면 숫자 ID 가 없다.
-	 *
-	 * <p>JWT 서명은 유효한데 사용자가 사라진 경우다 (탈퇴 후 Token 이 아직 살아 있음).
-	 * {@code X-User-Id} 없이 내려보내면 Auth 가 400 을 주므로 여기서 401 로 끊는다.
-	 */
-	private static long requireInternalUserId(UserPermissions permissions) {
-		if (permissions.internalUserId() == null) {
-			throw new BusinessException(ErrorCode.UNAUTHORIZED);
-		}
-		return permissions.internalUserId();
+		return userContext.internalUserId(request);
 	}
 
 	private static String requestId(HttpServletRequest request) {
-		return (String) request.getAttribute(RequestIdFilter.ATTRIBUTE);
+		return GatewayUserContext.requestId(request);
 	}
 
 	/** Auth 의 상태·Content-Type·본문·{@code ETag} 를 그대로 보존한다. */
