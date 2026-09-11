@@ -20,7 +20,7 @@ public class JdbcScenarioVersionRepository {
         record Pointer(long scenarioId, Long versionId, String status) {}
         var pointer = jdbc.query("""
                 SELECT s.scenario_id,s.status,s.current_version_id FROM simulation.scenario s
-                WHERE s.business_id=:business AND s.store_id=:store AND s.public_id=:scenario
+                WHERE s.business_id=:business AND s.store_id=:store AND s.public_id=:scenario AND s.deleted_at IS NULL
                 """ + (lock ? " FOR UPDATE OF s" : ""),
                 Map.of("business",business,"store",store,"scenario",scenario),
                 (rs,row)->new Pointer(rs.getLong("scenario_id"),rs.getObject("current_version_id",Long.class),rs.getString("status")))
@@ -37,7 +37,7 @@ public class JdbcScenarioVersionRepository {
         return jdbc.query("""
                 SELECT s.scenario_id,s.status,v.scenario_version_id,v.version_no
                 FROM simulation.scenario s JOIN simulation.scenario_version v ON v.scenario_id=s.scenario_id
-                WHERE s.business_id=:business AND s.store_id=:store AND s.public_id=:scenario AND v.version_no=:version
+                WHERE s.business_id=:business AND s.store_id=:store AND s.public_id=:scenario AND v.version_no=:version AND s.deleted_at IS NULL
                 """,Map.of("business",business,"store",store,"scenario",scenario,"version",versionNo),
                 (rs,row)->new Version(rs.getLong("scenario_id"),rs.getLong("scenario_version_id"),
                     rs.getLong("version_no"),rs.getString("status")))
@@ -48,13 +48,31 @@ public class JdbcScenarioVersionRepository {
         Long id = jdbc.queryForObject("""
                 INSERT INTO simulation.scenario_version
                 (scenario_id,base_twin_version_id,version_no,operation_mode,wizard_step,created_at,created_by_user_id,
-                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy)
+                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy,snapshot_name,horizon_months)
                 SELECT scenario_id,base_twin_version_id,version_no+1,operation_mode,wizard_step,:now,:user,
-                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy
+                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy,
+                 (SELECT name FROM simulation.scenario WHERE scenario_id=simulation.scenario_version.scenario_id),horizon_months
                 FROM simulation.scenario_version WHERE scenario_version_id=:old
                 RETURNING scenario_version_id
                 """,params,Long.class);
-        params.addValue("next",id);
+        copyPolicies(previous.versionId(),id);
+        return new Version(previous.scenarioId(),id,Math.addExact(previous.versionNo(),1),previous.status());
+    }
+    public Version copyTo(Version previous, long scenarioId, String name, long userId, OffsetDateTime now) {
+        Long id = jdbc.queryForObject("""
+                INSERT INTO simulation.scenario_version
+                (scenario_id,base_twin_version_id,version_no,operation_mode,wizard_step,created_at,created_by_user_id,
+                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy,snapshot_name,horizon_months)
+                SELECT :scenario,base_twin_version_id,1,operation_mode,wizard_step,:now,:user,
+                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy,:name,horizon_months
+                FROM simulation.scenario_version WHERE scenario_version_id=:old
+                RETURNING scenario_version_id
+                """,new MapSqlParameterSource("old",previous.versionId()).addValue("scenario",scenarioId).addValue("name",name)
+                    .addValue("user",userId).addValue("now",now),Long.class);
+        copyPolicies(previous.versionId(),id);
+        return new Version(scenarioId,id,1,"DRAFT");
+    }
+    private void copyPolicies(long old, long next) {
         jdbc.update("""
                 INSERT INTO simulation.search_policy
                 (scenario_version_id,fixed_conditions,searchable_variables,preferences,excluded_options,financial_constraints,
@@ -62,8 +80,7 @@ public class JdbcScenarioVersionRepository {
                 SELECT :next,fixed_conditions,searchable_variables,preferences,excluded_options,financial_constraints,
                  max_candidates,max_retries,created_at,reserve_policy_type,reserve_floor,reserve_basis
                 FROM simulation.search_policy WHERE scenario_version_id=:old
-                """,params);
-        return new Version(previous.scenarioId(),id,Math.addExact(previous.versionNo(),1),previous.status());
+                """,Map.of("old",old,"next",next));
     }
     public void advance(Version previous, Version next, OffsetDateTime now) {
         int updated = jdbc.update("""

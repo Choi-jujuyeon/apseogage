@@ -40,6 +40,11 @@ S15P21A308-277 / BE-029의 V10과 내부 카드 저장은 같은 `simulation` �
 버전 복사 시 카드·효과·월별 메타데이터·운영 정책·검색 제약을 함께 보존한다.
 [277 Spec](specs/2026-09-10-card-crud-be029.md)의 내부 CRUD이며 공유 DB 적용·공개 API 연동 완료는 아니다.
 
+S15P21A308-285 / BE-038의 V11은 `simulation.scenario.deleted_at`과
+`scenario_version.snapshot_name/horizon_months`를 추가한다. 기존 버전의 알 수 없는 이름·기간은
+NULL로 보존하고 삭제는 과거 결과 참조를 제거하지 않는다. 새 테이블·서비스 소유권 변경은 없다.
+[285 Spec](specs/2026-09-11-scenario-storage-be038.md)의 내부 저장 구현이며 공개 HTTP/공유 DB 적용과 구분한다.
+
 ## core
 
 | 테이블 | 컬럼 수 |
@@ -100,8 +105,8 @@ S15P21A308-277 / BE-029의 V10과 내부 카드 저장은 같은 `simulation` �
 | `simulation.optimization_candidate` | 14 |
 | `simulation.optimization_run` | 14 |
 | `simulation.search_policy` | 13 |
-| `simulation.scenario_version` | 14 |
-| `simulation.scenario` | 13 |
+| `simulation.scenario_version` | 16 |
+| `simulation.scenario` | 14 |
 | `simulation.simulation_run` | 22 |
 | `simulation.scenario_card_execution_month` | 9 |
 | `simulation.scenario_card_allowed_month` | 4 |

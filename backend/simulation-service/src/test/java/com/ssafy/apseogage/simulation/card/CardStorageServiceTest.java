@@ -281,11 +281,13 @@ class CardStorageServiceTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.search_policy",Long.class)).isEqualTo(1);
     }
     @Test void copiesVersionPolicyAndSearchConstraintsWithoutChangingOriginal() {
-        String original = jdbc.queryForObject("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id'])::text FROM simulation.scenario_version v",String.class);
+        String original = jdbc.queryForObject("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id','snapshot_name'])::text FROM simulation.scenario_version v",String.class);
         String policy = jdbc.queryForObject("SELECT (to_jsonb(p)-ARRAY['search_policy_id','scenario_version_id'])::text FROM simulation.search_policy p",String.class);
         service.add(SCOPE,"scn_test",1,input());
-        assertThat(jdbc.queryForList("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id'])::text FROM simulation.scenario_version v",String.class))
+        assertThat(jdbc.queryForList("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id','snapshot_name'])::text FROM simulation.scenario_version v",String.class))
                 .containsExactly(original,original);
+        assertThat(jdbc.queryForList("SELECT snapshot_name FROM simulation.scenario_version ORDER BY version_no",String.class))
+                .containsExactly(null,"Draft");
         assertThat(jdbc.queryForList("SELECT (to_jsonb(p)-ARRAY['search_policy_id','scenario_version_id'])::text FROM simulation.search_policy p",String.class))
                 .containsExactly(policy,policy);
     }
