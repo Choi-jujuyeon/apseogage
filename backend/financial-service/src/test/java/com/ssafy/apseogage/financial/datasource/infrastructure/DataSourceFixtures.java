@@ -156,6 +156,69 @@ final class DataSourceFixtures {
 				ts(now), ts(expiresAt), ts(now), ts(now), ts(now));
 	}
 
+	/**
+	 * {@code PENDING} 소유 확인 행 — DS-08 이 다루는 상태.
+	 *
+	 * <p>DS-07 발급 경로가 이번에 생겼지만 여기서는 여전히 SQL 로 넣는다. 저장소 계층
+	 * 테스트가 확인하려는 것은 <b>조건부 UPDATE 의 경계</b>이고, 그 앞단 서비스를 끌어오면
+	 * 무엇이 실패했는지가 흐려진다.
+	 *
+	 * @param providerReference {@code null} 이면 "제공자 호출 전 또는 도중에 끊긴" 행이다
+	 */
+	long insertPendingVerification(long businessId, long userId, String publicId, String provider,
+			String identityHash, Instant requestedAt, Instant expiresAt,
+			int attemptCount, int maxAttempts, String providerReference) {
+
+		return jdbc.queryForObject("""
+				INSERT INTO financial.account_verification (
+				    business_id, public_id, requested_by_user_id, verification_status,
+				    verification_method, provider, adapter_mode, account_number_masked,
+				    account_identity_hash, provider_reference, attempt_count, max_attempts,
+				    requested_at, expires_at, created_at, updated_at)
+				VALUES (?, ?, ?, 'PENDING', 'ONE_WON', ?, 'REAL', '110-***-****89',
+				        ?, ?, ?, ?, ?, ?, ?, ?)
+				RETURNING account_verification_id
+				""", Long.class, businessId, publicId, userId, provider, identityHash,
+				providerReference, attemptCount, maxAttempts,
+				ts(requestedAt), ts(expiresAt), ts(requestedAt), ts(requestedAt));
+	}
+
+	/** 사업장 집계용 — 상태·시도 횟수를 자유롭게 넣는다. */
+	void insertVerificationForQuota(long businessId, long userId, String status,
+			Instant requestedAt, int attemptCount) {
+
+		jdbc.update("""
+				INSERT INTO financial.account_verification (
+				    business_id, public_id, requested_by_user_id, verification_status,
+				    verification_method, provider, adapter_mode, account_number_masked,
+				    account_identity_hash, attempt_count, max_attempts,
+				    requested_at, expires_at, created_at, updated_at)
+				VALUES (?, ?, ?, ?, 'ONE_WON', 'SSAFY_FINANCE', 'REAL', '110-***-****89',
+				        ?, ?, 5, ?, ?, ?, ?)
+				""", businessId, uniquePublicId("av_"), userId, status,
+				"hash-" + SEQUENCE.get(), attemptCount,
+				ts(requestedAt), ts(requestedAt.plusSeconds(600)), ts(requestedAt), ts(requestedAt));
+	}
+
+	String statusOf(String publicId) {
+		return jdbc.queryForObject(
+				"SELECT verification_status FROM financial.account_verification WHERE public_id = ?",
+				String.class, publicId);
+	}
+
+	int attemptCountOf(String publicId) {
+		return jdbc.queryForObject(
+				"SELECT attempt_count FROM financial.account_verification WHERE public_id = ?",
+				Integer.class, publicId);
+	}
+
+	Instant expiresAtOf(String publicId) {
+		OffsetDateTime expiresAt = jdbc.queryForObject(
+				"SELECT expires_at FROM financial.account_verification WHERE public_id = ?",
+				OffsetDateTime.class, publicId);
+		return expiresAt == null ? null : expiresAt.toInstant();
+	}
+
 	void insertExternalCredential(long businessId, long dataSourceId, String status) {
 		Instant now = Instant.parse("2026-09-01T00:00:00Z");
 		jdbc.update("""

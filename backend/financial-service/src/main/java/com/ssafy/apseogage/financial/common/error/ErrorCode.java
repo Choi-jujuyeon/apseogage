@@ -202,6 +202,77 @@ public enum ErrorCode {
 	BANK_ACCOUNT_NOT_VERIFIED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"계좌 소유 확인을 먼저 완료해 주세요."),
 
+	// ─────────────────────────────────────────────────────────
+	// 계좌 소유 확인 발급 (ds.md DS-07·DS-08)
+	//
+	// BE-003 이 "발급 경로를 만들 때 그쪽에서 추가한다" 고 남겨 둔 두 개다.
+	// 상태코드는 BANK_ACCOUNT_NOT_VERIFIED(422) 와 겹치지만 code 가 다르다 —
+	// 클라이언트는 message 가 아니라 code 로 분기하므로(이 enum 의 첫 번째 규칙)
+	// 겹치는 상태코드를 이유로 재사용하지 않는다.
+	// ─────────────────────────────────────────────────────────
+
+	/**
+	 * 인증값 불일치 (DS-08).
+	 *
+	 * <p>{@link #BANK_ACCOUNT_NOT_VERIFIED} 와 <b>다른 뜻이다.</b> 그쪽은 "아직 확인을
+	 * 안 했다"(DS-02·04 가 낸다)이고 이것은 "확인 중인데 값이 틀렸다"(DS-08 이 낸다)다.
+	 * 화면이 전자에는 확인 화면으로 보내고 후자에는 남은 횟수와 재입력을 안내한다.
+	 *
+	 * <p>기대 인증값은 어디에도 싣지 않는다. 남은 횟수만 알려준다 (ds.md DS-08 §3).
+	 */
+	BANK_ACCOUNT_VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"인증번호가 일치하지 않습니다. 다시 확인해 주세요."),
+
+	/**
+	 * 허용 시도 횟수 초과 (DS-08, OI-017).
+	 *
+	 * <p>공통 {@link #RATE_LIMITED} 와 나눠 쓴다. 공통 제한은 "잠시 후 다시" 지만
+	 * 이것은 <b>다시 눌러도 같은 답</b>이고 새 소유 확인을 시작해야 풀린다.
+	 * 한 코드로 합치면 화면이 "재시도" 와 "재발급" 을 구분할 수 없다.
+	 *
+	 * <p>제공자가 막아 주지 않는다 — 틀린 코드 6회 연속이 전부 통과했다
+	 * ({@code samples/ssafy-poc-findings.md} §4). 이 코드는 우리가 만든 방어의 출구다.
+	 */
+	BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS,
+			"인증 시도 횟수를 초과했습니다. 계좌 확인을 다시 시작해 주세요."),
+
+	/**
+	 * 같은 계좌의 소유 확인이 이미 진행 중 (DS-07).
+	 *
+	 * <p><b>{@link #IDEMPOTENCY_KEY_REUSED} 를 재사용하지 않는다.</b> 그 코드의 뜻은
+	 * "같은 요청 키로 <i>다른 내용</i>을 보냈다" 인데 여기는 "<i>다른 키</i>로 같은 계좌를
+	 * 동시에 요청했다" 라 원인이 반대다. 클라이언트는 {@code code} 로 분기하므로 한 코드에
+	 * 두 원인을 담으면 안내 문구를 만들 수 없다 — BE-003 이 {@link #EXTERNAL_AUTH_FAILED} 를
+	 * {@link #EXTERNAL_TOKEN_EXPIRED} 로 대체하지 않은 것과 같은 이유다.
+	 *
+	 * <p>이 코드가 필요한 이유는 {@code openAccountAuth} 가 <b>실제 1원 입금을 만들고
+	 * 되돌릴 수단이 없기 때문</b>이다. 동시 요청 2건을 통과시키면 사용자 계좌에 1원이
+	 * 2건 남고 코드도 2개가 되어, 어느 것을 넣어야 하는지 알 수 없게 된다.
+	 *
+	 * <p>재시도는 즉시 가능하다 — 앞선 요청이 끝나면 같은 계좌의 유효한 {@code PENDING}
+	 * 요청을 {@code 200} 으로 복원받는다.
+	 */
+	BANK_ACCOUNT_VERIFICATION_IN_PROGRESS(HttpStatus.CONFLICT,
+			"같은 계좌의 인증이 진행 중입니다. 잠시 후 다시 확인해 주세요."),
+
+	/**
+	 * 검증이 가리키는 계좌가 제공자 목록에서 사라졌다 (DS-08).
+	 *
+	 * <p><b>{@link #RESOURCE_NOT_FOUND} 를 재사용하지 않는다.</b> {@code ds.md} DS-08 에서
+	 * 그 코드는 "확인 ID가 없거나 타 사업장 요청" 이라는 <b>다른 뜻</b>으로 이미 쓰인다.
+	 * 여기는 확인 ID 가 멀쩡히 있고 계좌 쪽이 없어진 경우다.
+	 *
+	 * <p>둘을 합치면 사용자가 할 행동을 고를 수 없다 — 전자는 "잘못된 링크" 이고
+	 * 후자는 "계좌를 해지했거나 제공자 계정에서 뺐다" 이므로 처음부터 다시 해야 한다.
+	 * 제공자 장애({@link #EXTERNAL_PROVIDER_UNAVAILABLE}, 502)와도 구분된다 —
+	 * 그쪽은 기다리면 되고 이쪽은 기다려도 소용없다.
+	 *
+	 * <p>이 상태는 {@code account_verification} 에 계좌번호 원문을 저장하지 않기 때문에
+	 * 생긴다 — DS-08 이 제공자 목록을 다시 읽어 계좌를 찾는다 (OI-037).
+	 */
+	BANK_ACCOUNT_NO_LONGER_AVAILABLE(HttpStatus.NOT_FOUND,
+			"연결하려던 계좌를 더 이상 찾을 수 없습니다. 계좌 확인을 다시 시작해 주세요."),
+
 	/**
 	 * 외부 제공자 인증 실패·인가 코드 만료 (DS-02·04).
 	 *

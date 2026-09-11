@@ -71,7 +71,7 @@ class FinancialAccountPortContractTest {
 		stub.respond("/edu/demandDeposit/inquireTransactionHistoryList", transactionHistoryJson());
 
 		IntegrationProperties.Ssafy config = new IntegrationProperties.Ssafy(
-				stub.baseUrl(), "test-api-key", "test-user-key", "test@example.com",
+				stub.baseUrl(), "test-api-key", "test-user-key", "test@example.com", "앞서가게",
 				"00100", "001", Duration.ofSeconds(2), Duration.ofSeconds(5));
 		// 계약 테스트는 계정 API 를 타지 않는다 — 설정에 userKey 가 있는 경로다.
 		SsafyHeaderFactory headerFactory = new SsafyHeaderFactory(config,

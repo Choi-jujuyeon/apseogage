@@ -80,6 +80,9 @@ public record IntegrationProperties(
 	 *                업무 API 는 {@code /edu/**}, 일괄 API 는 {@code /bulk/**} 라 접두사가 공통이 아니다
 	 * @param apiKey 앱 관리자 발급. 앱 전체가 공유한다
 	 * @param userKey PoC 사용자 1명분. 다중 사용자 단계에서는 credential_ref 로 옮긴다 (OI-005)
+	 * @param authText 1원 입금 거래내역에 찍히는 기업명. 20자 이하 (§2.9.1).
+	 *                 <b>운영 중에 바꾸지 않는다</b> — 진행 중이던 PENDING 검증이 전부
+	 *                 검증 불가가 된다. 근거는 {@code OwnershipAuthText}
 	 * @param institutionCode 명세가 {@code 00100} 으로 고정 (§2.3.1)
 	 * @param fintechAppNo 명세가 {@code 001} 로 고정 (§2.3.1)
 	 */
@@ -88,6 +91,7 @@ public record IntegrationProperties(
 			String apiKey,
 			String userKey,
 			String userId,
+			String authText,
 			String institutionCode,
 			String fintechAppNo,
 			Duration connectTimeout,
@@ -98,6 +102,9 @@ public record IntegrationProperties(
 			apiKey = apiKey == null ? "" : apiKey;
 			userKey = userKey == null ? "" : userKey;
 			userId = userId == null ? "" : userId;
+			// 비밀이 아니라 표시명이다. 비어 있어도 기동을 막지 않고 기본값을 준다 —
+			// mock 시연 환경까지 .env 를 채우게 만들 이유가 없다.
+			authText = authText == null || authText.isBlank() ? "앞서가게" : authText;
 			institutionCode = institutionCode == null ? "00100" : institutionCode;
 			fintechAppNo = fintechAppNo == null ? "001" : fintechAppNo;
 			connectTimeout = connectTimeout == null ? Duration.ofSeconds(5) : connectTimeout;
@@ -106,7 +113,7 @@ public record IntegrationProperties(
 		}
 
 		static Ssafy defaults() {
-			return new Ssafy(null, null, null, null, null, null, null, null);
+			return new Ssafy(null, null, null, null, null, null, null, null, null);
 		}
 	}
 
