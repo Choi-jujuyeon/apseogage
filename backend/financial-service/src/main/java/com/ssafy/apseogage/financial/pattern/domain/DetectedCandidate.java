@@ -130,6 +130,16 @@ public record DetectedCandidate(
 	 * <p>평균이 0 이면 0 이다. 금액 0 원 거래만 모인 반복은 편차도 0 이다.
 	 */
 	public int amountVariationBasisPoints() {
+		return amountVariationBasisPoints(amountVariance, averageAmount);
+	}
+
+	/**
+	 * 저장된 값으로 같은 판정을 한다.
+	 *
+	 * <p>저장 계층도 이 판정이 필요하다 — 사용자가 분류를 고친 뒤 어떤 검토 사유가
+	 * 남는지 다시 계산할 때다. 산식을 두 벌 두면 한쪽만 고쳐진다.
+	 */
+	public static int amountVariationBasisPoints(long amountVariance, long averageAmount) {
 		if (averageAmount == 0L) {
 			return 0;
 		}
@@ -139,6 +149,12 @@ public record DetectedCandidate(
 		return ratio.min(BigInteger.valueOf(10_000L)).intValueExact();
 	}
 
+	/** @see #amountsLookMixed() */
+	public static boolean amountsLookMixed(long amountVariance, long averageAmount) {
+		return amountVariationBasisPoints(amountVariance, averageAmount)
+				>= MIXED_AMOUNT_THRESHOLD_BASIS_POINTS;
+	}
+
 	/**
 	 * 금액이 한 가지를 설명하지 못하는가 (FR-NORM-013).
 	 *
@@ -146,7 +162,7 @@ public record DetectedCandidate(
 	 * `REC-01` 은 {@code needsReview} 와 {@code reviewReason = MIXED_AMOUNTS} 로 내린다.
 	 */
 	public boolean amountsLookMixed() {
-		return amountVariationBasisPoints() >= MIXED_AMOUNT_THRESHOLD_BASIS_POINTS;
+		return amountsLookMixed(amountVariance, averageAmount);
 	}
 
 	@Override

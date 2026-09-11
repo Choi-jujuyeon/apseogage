@@ -1,6 +1,5 @@
 package com.ssafy.apseogage.financial.pattern.domain;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -143,7 +142,7 @@ public final class RecurringDetector {
 				ordered.size(),
 				first,
 				last,
-				nextExpectedOn(found, last, baseDate),
+				NextOccurrence.after(found.frequency(), found.expectedDayOfMonth(), last, baseDate),
 				confidence(found.consistencyBasisPoints(), ordered.size()),
 				evidence));
 	}
@@ -169,58 +168,5 @@ public final class RecurringDetector {
 		int weighted = (CONSISTENCY_WEIGHT * consistencyBasisPoints + COUNT_WEIGHT * countFactor)
 				/ (CONSISTENCY_WEIGHT + COUNT_WEIGHT);
 		return Math.clamp(weighted, 0, Periodicity.FULL_SCALE);
-	}
-
-	/**
-	 * 기준일 <b>다음</b> 예상 발생일.
-	 *
-	 * <p>기준일 당일은 세지 않는다. 오늘 이미 나갔는지는 거래 데이터가 답할 문제이고,
-	 * 이 값은 "앞으로 언제 나갈 것인가"를 말한다.
-	 */
-	private static LocalDate nextExpectedOn(Periodicity periodicity, LocalDate last, LocalDate baseDate) {
-		return switch (periodicity.frequency()) {
-			case MONTHLY -> nextMonthlyOn(periodicity.expectedDayOfMonth(), baseDate);
-			case WEEKLY -> nextByStep(last, baseDate, 7);
-			case BUSINESS_DAY -> nextBusinessDay(baseDate);
-		};
-	}
-
-	/**
-	 * 다음 달력상 해당 일자.
-	 *
-	 * <p>31 일이 예상 일자인데 그 달이 30 일까지면 말일로 당긴다. 임대료가 31 일
-	 * 계약이면 2 월에는 28 일이나 29 일에 나가는데, 그것을 "다음 달 31 일"로 표시하면
-	 * 존재하지 않는 날짜가 된다.
-	 */
-	private static LocalDate nextMonthlyOn(int expectedDayOfMonth, LocalDate baseDate) {
-		LocalDate candidate = atDayOfMonth(baseDate, expectedDayOfMonth);
-		return candidate.isAfter(baseDate) ? candidate : atDayOfMonth(baseDate.plusMonths(1), expectedDayOfMonth);
-	}
-
-	private static LocalDate atDayOfMonth(LocalDate month, int dayOfMonth) {
-		return month.withDayOfMonth(Math.min(dayOfMonth, month.lengthOfMonth()));
-	}
-
-	/** 마지막 발생일에서 일정 간격으로 더해 기준일을 넘는 첫 날짜. */
-	private static LocalDate nextByStep(LocalDate last, LocalDate baseDate, int stepDays) {
-		LocalDate next = last;
-		while (!next.isAfter(baseDate)) {
-			next = next.plusDays(stepDays);
-		}
-		return next;
-	}
-
-	/**
-	 * 기준일 다음 평일.
-	 *
-	 * <p>공휴일은 모른다. 휴업일 정보가 있어야 하고 그것은 이 작업 범위가 아니다.
-	 * 주말만 건너뛴다는 사실을 값의 의미로 남긴다.
-	 */
-	private static LocalDate nextBusinessDay(LocalDate baseDate) {
-		LocalDate next = baseDate.plusDays(1);
-		while (next.getDayOfWeek() == DayOfWeek.SATURDAY || next.getDayOfWeek() == DayOfWeek.SUNDAY) {
-			next = next.plusDays(1);
-		}
-		return next;
 	}
 }
