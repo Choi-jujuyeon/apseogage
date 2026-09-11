@@ -1278,7 +1278,8 @@ ALTER TABLE financial.pos_link_session ADD CONSTRAINT pos_link_session_public_id
 ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_public_id_uq UNIQUE (public_id);
 ALTER TABLE simulation.ai_cfo_run ADD CONSTRAINT ai_cfo_run_public_id_uq UNIQUE (public_id);
 ALTER TABLE simulation.simulation_suggestion ADD CONSTRAINT simulation_suggestion_public_id_uq UNIQUE (public_id);
-ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_public_id_uq UNIQUE (public_id);
+-- BE-029: 같은 논리 효과 ID를 버전별 카드 Snapshot에 보존한다.
+ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_card_public_id_uq UNIQUE (scenario_card_id, public_id);
 ALTER TABLE simulation.optimization_candidate ADD CONSTRAINT optimization_candidate_public_id_uq UNIQUE (public_id);
 ALTER TABLE financial.store_profile ADD CONSTRAINT store_profile_public_id_uq UNIQUE (public_id);
 ALTER TABLE core.user_identity ADD CONSTRAINT user_identity_public_id_uq UNIQUE (public_id);
@@ -1297,7 +1298,8 @@ ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_public
 ALTER TABLE financial.cash_flow_event ADD CONSTRAINT cash_flow_event_public_id_uq UNIQUE (public_id);
 ALTER TABLE core.auth_identity ADD CONSTRAINT auth_identity_public_id_uq UNIQUE (public_id);
 ALTER TABLE core.app_user ADD CONSTRAINT app_user_public_id_uq UNIQUE (public_id);
-ALTER TABLE simulation.scenario_card ADD CONSTRAINT scenario_card_public_id_uq UNIQUE (public_id);
+-- BE-029: 같은 논리 카드 ID를 여러 버전에 보존하며 버전 안에서는 중복을 금지한다.
+ALTER TABLE simulation.scenario_card ADD CONSTRAINT scenario_card_version_public_id_uq UNIQUE (scenario_version_id, public_id);
 CREATE UNIQUE INDEX business_one_primary_uq ON core.business (owner_user_id) WHERE is_primary;
 CREATE UNIQUE INDEX store_one_primary_uq ON core.store (business_id) WHERE is_primary;
 ALTER TABLE core.business_member ADD CONSTRAINT business_member_membership_uq UNIQUE (business_id, user_id);
