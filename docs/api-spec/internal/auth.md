@@ -14,9 +14,45 @@
 | `AUTH-I06` | 로그아웃 | `AUTH-07` | Gateway | `READY` |
 | `AUTH-I07` | 재설정 메일 요청 | `AUTH-13` | Gateway | `READY` |
 | `AUTH-I08` | 재설정 확정 | `AUTH-14` | Gateway | `READY` |
+| `AUTH-I09` | 소셜 로그인 | `AUTH-04` | Gateway | `READY` |
 
 > `AUTH-I01`은 아직 골격이다. 소비자(Gateway)가 무엇을 필요로 하는지만 적혀 있고 필드·경로가 정해지지 않았다.
-> `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서 구현했다.
+> `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서,
+> `AUTH-I09`는 [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)에서 구현했다.
+
+---
+
+## [AUTH-I09] 소셜 로그인
+
+> 상태: `READY` · 구현: [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332) ·
+> Spec: [소셜 로그인](../../specs/2026-09-11-social-login-auth04.md)
+
+| ID | Method | 경로 | 성공 |
+|---|---|---|---|
+| `AUTH-I09` | `POST` | `/internal/auth/social/login` | `200` (최초 로그인도 `200`) |
+
+요청·응답 본문은 [공개 계약](../endpoints/auth.md)의 `AUTH-04`와 같고, 아래만 다르다.
+
+- **문맥 헤더를 받지 않는다.** 로그인 전이라 사용자 문맥이 없다 (§13.3).
+  `X-Request-Id`·`X-Internal-Caller: gateway`는 `AUTH-I02`~`I08`과 같이 필수다.
+- **`Idempotency-Key`를 받지 않는다.** 계약에 없고, 같은 요청을 다시 보내도 같은
+  `(provider, providerUserId)`가 같은 사용자로 수렴한다.
+- 응답에 `user.businessId`·`onboardingStep`이 없다. `AUTH-I03`·`I04`와 같은 이유다.
+- Auth가 제공자를 **서버에서** 호출해 계정을 확인한다. Client가 준 인가 코드만 믿고
+  세션을 열지 않는다.
+
+### 오류
+
+| status | code | 상황 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 미지원 `provider`(`LOCAL` 포함), `authorizationCode`·`redirectUri` 누락 |
+| `401` | `SOCIAL_AUTH_FAILED` | 제공자가 인가 코드를 거절(4xx) |
+| `502` | `SOCIAL_PROVIDER_UNAVAILABLE` | 제공자 장애·타임아웃, 또는 그 제공자가 아직 미연동 |
+
+`502`는 **그 제공자의 Client ID/Secret이 비어 있을 때도** 난다. 한쪽만 발급받은 상태에서
+서비스가 아예 뜨지 못하면 안 되므로 기동을 막지 않고 요청 시점에 거절한다.
+
+어느 오류든 **사용자·`AuthIdentity`를 만들지 않는다.**
 
 ---
 
