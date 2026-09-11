@@ -25,7 +25,7 @@ public interface AuthServiceClient {
 	 * @throws com.ssafy.apseogage.gateway.common.error.BusinessException
 	 *     확인할 수 없으면 {@code SERVICE_UNAVAILABLE} — 통과시키지 않는다 (fail-closed)
 	 */
-	UserPermissions permissions(String userPublicId);
+	UserPermissions permissions(String userPublicId, String requestId);
 
 	/** BIZ-01 사업장 생성. */
 	AuthResponse createBusiness(
@@ -44,13 +44,24 @@ public interface AuthServiceClient {
 	/**
 	 * @param etag Auth 가 준 {@code ETag}. 없으면 {@code null}. BIZ-02·03 이 쓴다 —
 	 *     클라이언트가 그 값을 {@code If-Match} 로 되돌려 보낸다
+	 * @param location Auth 가 준 {@code Location}. 없으면 {@code null}. BIZ-01 이 쓴다.
+	 *     <b>Gateway 가 합성하지 않는다</b> — 자원 URI 를 아는 쪽은 Auth 다
 	 */
 	record AuthResponse(
-			HttpStatusCode status, MediaType contentType, String body, String etag) {
+			HttpStatusCode status,
+			MediaType contentType,
+			String body,
+			String etag,
+			String location) {
 
 		public static AuthResponse of(
 				HttpStatusCode status, MediaType contentType, String body) {
-			return new AuthResponse(status, contentType, body, null);
+			return new AuthResponse(status, contentType, body, null, null);
+		}
+
+		public static AuthResponse of(
+				HttpStatusCode status, MediaType contentType, String body, String etag) {
+			return new AuthResponse(status, contentType, body, etag, null);
 		}
 	}
 }

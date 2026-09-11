@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +44,8 @@ public class BusinessController {
 	/** 공통 페이지 기본값 (BIZ-04). */
 	private static final int DEFAULT_PAGE_SIZE = 20;
 	private static final int MAX_PAGE_SIZE = 100;
+	/** {@code Location} 이 가리키는 공개 경로. 내부 경로를 노출하지 않는다. */
+	private static final String PUBLIC_PATH = "/api/v1/businesses";
 
 	private final BusinessService businessService;
 
@@ -66,6 +69,10 @@ public class BusinessController {
 		return ResponseEntity
 				.status(creation.created() ? HttpStatus.CREATED : HttpStatus.OK)
 				.eTag(etag(creation.business()))
+				// 계약(BIZ-01 §2)이 요구하는 공개 자원 URI 다. 조회 경로는 BIZ-02 로
+				// 이미 확정돼 있으므로 회원가입(AUTH-I03)과 달리 만들 수 있다.
+				// Gateway 는 이 값을 그대로 보존한다 — 합성하지 않는다.
+				.header(HttpHeaders.LOCATION, PUBLIC_PATH + "/" + creation.business().businessId())
 				.body(BusinessResponse.of(creation.business()));
 	}
 
@@ -82,8 +89,11 @@ public class BusinessController {
 							page < 0 ? "page" : "size",
 							"page 는 0 이상, size 는 1~" + MAX_PAGE_SIZE + " 입니다.")));
 		}
+		// ORDER BY 가 없으면 PostgreSQL 이 행 순서를 보장하지 않아 페이지 경계에서
+		// 중복·누락이 난다. 유일 컬럼을 정렬 키로 둬 결정적으로 만든다.
 		Page<BusinessSummaryResponse> result =
-				businessService.list(userId, PageRequest.of(page, size))
+				businessService.list(
+						userId, PageRequest.of(page, size, Sort.by("businessMemberId")))
 						.map(BusinessSummaryResponse::of);
 		return PageResponse.of(
 				result.getContent(), page, size, result.getTotalElements());
@@ -102,7 +112,7 @@ public class BusinessController {
 
 	/** BIZ-03. {@code If-Match} 불일치는 {@code 409 VERSION_CONFLICT} 다. */
 	@PatchMapping("/{businessId}")
-	public ResponseEntity<BusinessResponse> update(
+	public ResponseEntity<BusinessUpdateResponse> update(
 			@RequestHeader("X-User-Id") long userId,
 			@RequestHeader(HttpHeaders.IF_MATCH) String ifMatch,
 			@PathVariable String businessId,
@@ -116,7 +126,7 @@ public class BusinessController {
 				request.minimumReserveAmount());
 		return ResponseEntity.ok()
 				.eTag(etag(view))
-				.body(BusinessResponse.of(view));
+				.body(BusinessUpdateResponse.of(view));
 	}
 
 	/** {@code ETag} 는 따옴표로 감싼 값이다 (RFC 9110). {@code eTag()} 가 그대로 쓴다. */

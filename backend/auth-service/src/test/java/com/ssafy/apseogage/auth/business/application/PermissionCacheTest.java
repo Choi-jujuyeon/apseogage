@@ -8,9 +8,17 @@ import com.ssafy.apseogage.auth.auth.application.AuthenticatedSession;
 import com.ssafy.apseogage.auth.auth.application.LocalAuthService;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.business.domain.MemberRole;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +38,10 @@ import org.springframework.test.context.ActiveProfiles;
 class PermissionCacheTest {
 
 	private static final String KEY_PREFIX = "edge:perm:";
+	/** Gateway 의 PermissionCacheContractTest 와 같은 파일이다. */
+	private static final Path CONTRACT = Path.of(
+			"..", "..", "docs", "api-spec", "internal", "fixtures",
+			"auth-i01-permission-cache.json");
 
 	@Autowired
 	private PermissionService permissionService;
@@ -93,6 +105,34 @@ class PermissionCacheTest {
 
 		// 지워져 있어야 새 사업장이 TTL 을 기다리지 않고 보인다.
 		assertThat(redis.opsForValue().get(KEY_PREFIX + userPublicId)).isNull();
+	}
+
+	@Test
+	@DisplayName("Auth 가 쓴 값이 공유 계약 파일과 같은 모양이다")
+	void writtenValueMatchesTheSharedContract() throws Exception {
+		String userPublicId = newUser();
+		long userId = internalId(userPublicId);
+		businessService.create(userId, UUID.randomUUID(), "로컬카페", "CAFE", 3_000_000L, null);
+
+		permissionService.permissionsOf(userPublicId);
+
+		// Gateway 가 읽는 계약 파일과 **키 집합이 같아야 한다.**
+		// 한쪽이 필드를 바꾸면 여기와 PermissionCacheContractTest 가 함께 실패한다.
+		JsonNode written = JsonMapper.builder().build()
+				.readTree(redis.opsForValue().get(KEY_PREFIX + userPublicId));
+		JsonNode contract = JsonMapper.builder().build()
+				.readTree(Files.readString(CONTRACT, StandardCharsets.UTF_8));
+
+		assertThat(fieldNames(written)).isEqualTo(fieldNames(contract));
+		assertThat(fieldNames(written.get("businesses").get(0)))
+				.isEqualTo(fieldNames(contract.get("businesses").get(0)));
+	}
+
+	private static List<String> fieldNames(JsonNode node) {
+		List<String> names = new ArrayList<>();
+		node.propertyNames().forEach(names::add);
+		Collections.sort(names);
+		return names;
 	}
 
 	@Test

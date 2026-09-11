@@ -195,3 +195,64 @@ V3)과 같은 이유로 같은 방식을 쓴다.
 - Gateway 가 타 사업장을 `404` 로 막고 **Auth 를 부르지 않는다**
 - `ETag` 가 Gateway 를 지나도 보존된다
 - Auth·Gateway `ArchitectureRulesTest` 와 두 모듈 전체 테스트가 통과한다
+
+## 리뷰 반영 (2026-09-11)
+
+머지 전 검토에서 나온 것들이다. 코드와 이 Spec 양쪽에 반영했다.
+
+### 이미 머지된 Spec 의 결정을 놓친 것
+
+[2026-09-07-auth-service-split.md](2026-09-07-auth-service-split.md) §권한 캐시가 변수
+이름(`OWNERSHIP_CACHE_TTL_SECONDS`)·키 형식·무효화 시점을 **이미 확정했고**, compose 가
+그 변수를 auth-service·gateway-api 양쪽에 전달까지 하고 있었다. 그것을 확인하지 않고
+`PERMISSION_CACHE_TTL_SECONDS` 를 새로 만들어, 운영자가 문서대로 바꾼 값이 아무 일도
+하지 않는 상태였다. **기존 이름으로 되돌렸다.**
+
+키 형식은 다르게 간다. 이전 Spec 은 `authz:{userId}:{businessId}`(사업장 단건)이고
+이번 구현은 `edge:perm:{userId}`(사용자 전체)다 — 근거는 위 §핵심 설계의 "응답 형태"
+항목이다. **이전 결정을 이 Spec 이 supersede 한다**는 것을 여기 명시한다.
+
+### 계약을 충족하지 않은 채 READY 로 올린 것
+
+| 항목 | 문제 | 조치 |
+|---|---|---|
+| `BIZ-01` `Location` | 계약이 헤더·검증항목으로 요구하는데 어느 계층도 만들지 않았다 | Auth 가 공개 URI 를 만들고 Gateway 가 보존한다. 합성하지 않는다 |
+| `BIZ-03` 응답 | `BusinessResponse` 를 재사용해 `appliedFrom`·`updatedAt` 이 빠지고 계약에 없는 `createdAt`·`twinVersion` 이 나갔다 | `BusinessUpdateResponse` 를 따로 뒀다 |
+| `BIZ-02`·`03` 404 | 계약은 `BUSINESS_NOT_FOUND`, 구현은 `RESOURCE_NOT_FOUND` | 공통규약 §8.2 의 표준 코드를 쓰므로 **계약 문서를 정정했다** |
+
+### 정정한 동작
+
+- **같은 키 동시 요청이 409 였다.** 멱등성 조회가 사용자 행 잠금 **밖**에 있어, 진 쪽은
+  "없음"을 본 뒤 사업장을 또 만들고 PK 충돌로 `IDEMPOTENCY_KEY_REUSED` 를 받았다.
+  본문이 같은데 "다른 본문 재사용" 코드를 주는 것이라 계약 위반이다. 조회를 잠금 안으로
+  옮겨 순차 재요청과 같은 `200` 을 준다.
+- **멱등성 키가 사용자 스코프가 아니었다.** 키는 클라이언트가 정하는 값이라, 남의 키와
+  겹치고 본문 해시까지 맞으면 그 사람의 사업장이 반환된다. PK 를
+  `(user_id, idempotency_key)` 로 바꿨다.
+- **`BIZ-03` 이 캐시를 지우지 않았다.** 바꾸는 `name`·`minimumReserveAmount` 가 캐시된
+  `BusinessAccess` 에 들어 있다. 후자는 Simulation 접수가 쓰는 금액 판정값이라
+  최대 TTL 동안 틀린 값이 남는다.
+- **Gateway 의 권한 조회에 `X-Request-Id` 가 없었다.** Auth 의
+  `InternalRequestHeaderFilter` 가 그것을 필수로 요구해 401 → fail-closed →
+  **`BIZ-01`~`04` 전부가 모든 배포에서 503** 이고 캐시는 영원히 비어 있었다.
+  테스트 3개가 각각 이 구간을 비켜가 잡히지 않았다.
+- **`BIZ-04` 에 `ORDER BY` 가 없었다.** PostgreSQL 은 정렬 없는 쿼리의 행 순서를
+  보장하지 않아 페이지 경계에서 중복·누락이 난다. `businessMemberId` 를 정렬 키로 뒀다.
+- **`list()` 가 N+1 이었다.** 행마다 대표 매장을 조회해 `size=100` 이면 100 쿼리다.
+  `PermissionService.accessesOf` 와 같은 방식으로 한 번에 읽는다.
+- **부분 인덱스를 뺐다.** `(user_id, business_id) WHERE status='ACTIVE'` 는 PG 17 실측에서
+  generic plan 으로 넘어가면 쓰이지 않는다 — `status` 가 파라미터 바인딩이라 플래너가
+  술어를 증명하지 못한다. `UNIQUE(business_id, user_id)` 때문에 사용자당 행 수도 수십 개라
+  `fk_lookup_31` 로 충분하다. 쓰이지 않는 인덱스는 쓰기 비용만 남긴다.
+- **`spring.data.redis.timeout` 을 1초로 뒀다.** Lettuce 기본값이 60초라, 권한 조회가
+  읽기 트랜잭션 안에서 그만큼 기다리면 DB 커넥션 8개가 함께 묶인다.
+
+### 후속 티켓으로 넘긴 것
+
+- 내부 신뢰 경계가 `X-Internal-Caller: gateway` 고정 문자열 하나다. mTLS 또는 서비스별
+  내부 토큰은 아키텍처 결정 사안이라 `open-questions.md` 대상이다.
+- Redis 가 서비스 7개 공유 비밀번호 하나로 뜬다. `edge:perm:*` 에 대한 ACL 분리가 필요하다.
+- Flyway `lock_timeout` 미설정. 이 V4 는 실측 7ms 라 지금 문제가 아니지만 앞으로의
+  모든 DDL 에 공통으로 걸리는 보험이다.
+- `PermissionService.permissionsOf` 가 읽기 트랜잭션 안에서 Redis 에 쓴다. 타임아웃 1초로
+  노출 창을 좁혔으나 근본적으로는 트랜잭션 밖으로 빼야 한다.

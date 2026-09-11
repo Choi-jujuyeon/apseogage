@@ -179,6 +179,11 @@ public class Business {
 		return createdAt;
 	}
 
+	/** BIZ-03 응답의 {@code updatedAt}. */
+	public Instant updatedAt() {
+		return updatedAt;
+	}
+
 	public long version() {
 		return version;
 	}

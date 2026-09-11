@@ -61,11 +61,14 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	}
 
 	@Override
-	public UserPermissions permissions(String userPublicId) {
+	public UserPermissions permissions(String userPublicId, String requestId) {
 		try {
 			UserPermissions permissions = permissionClient.get()
 					.uri("/internal/auth/users/{userId}/permissions", userPublicId)
 					.accept(MediaType.APPLICATION_JSON)
+					// X-Request-Id 도 필수다. 빠지면 Auth 의 InternalRequestHeaderFilter 가
+					// 401 을 주고, 그것이 fail-closed 를 타 사업장 요청 전부가 503 이 된다.
+					.header("X-Request-Id", requestId)
 					.header("X-Internal-Caller", INTERNAL_CALLER)
 					.retrieve()
 					.body(UserPermissions.class);
@@ -148,7 +151,8 @@ public class RestAuthServiceClient implements AuthServiceClient {
 							? MediaType.APPLICATION_JSON
 							: response.getHeaders().getContentType(),
 					new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8),
-					response.getHeaders().getETag()));
+					response.getHeaders().getETag(),
+					response.getHeaders().getFirst(HttpHeaders.LOCATION)));
 		} catch (RestClientException e) {
 			log.warn("Auth {} 호출 실패 requestId={}", what, requestId, e);
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);

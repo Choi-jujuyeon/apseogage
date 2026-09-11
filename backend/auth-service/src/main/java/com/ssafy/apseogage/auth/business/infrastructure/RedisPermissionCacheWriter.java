@@ -44,7 +44,7 @@ public class RedisPermissionCacheWriter implements PermissionCacheWriter {
 		this.objectMapper = JsonMapper.builder().build();
 		if (ttl == null || ttl.isZero() || ttl.isNegative()) {
 			// TTL 없는 키를 만들지 않는다. 설정이 비면 기동에서 막는다.
-			throw new IllegalStateException("PERMISSION_CACHE_TTL_SECONDS must be positive");
+			throw new IllegalStateException("OWNERSHIP_CACHE_TTL_SECONDS must be positive");
 		}
 		this.ttl = ttl;
 	}

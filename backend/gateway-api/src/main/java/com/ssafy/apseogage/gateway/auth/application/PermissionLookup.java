@@ -12,8 +12,11 @@ package com.ssafy.apseogage.gateway.auth.application;
 public interface PermissionLookup {
 
 	/**
+	 * @param requestId 호출 체인 전체에서 같은 값을 쓴다. Auth 의 내부 헤더 검증이
+	 *     {@code X-Request-Id} 를 <b>필수</b>로 요구하므로 빠지면 401 이고,
+	 *     그것이 fail-closed 를 타 모든 사업장 요청이 503 이 된다 (공통규약 §13.2)
 	 * @throws com.ssafy.apseogage.gateway.common.error.BusinessException
 	 *     권한을 확인할 수 없으면 {@code SERVICE_UNAVAILABLE} (fail-closed)
 	 */
-	UserPermissions of(String userPublicId);
+	UserPermissions of(String userPublicId, String requestId);
 }

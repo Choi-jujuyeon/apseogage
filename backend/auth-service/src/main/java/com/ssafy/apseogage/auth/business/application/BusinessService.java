@@ -7,6 +7,7 @@ import com.ssafy.apseogage.auth.business.domain.BusinessIdempotency;
 import com.ssafy.apseogage.auth.business.domain.BusinessMember;
 import com.ssafy.apseogage.auth.business.domain.Industry;
 import com.ssafy.apseogage.auth.business.domain.MemberStatus;
+import com.ssafy.apseogage.auth.business.domain.Store;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessIdempotencyRepository;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessMemberRepository;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessRepository;
@@ -21,12 +22,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -91,7 +93,17 @@ public class BusinessService {
 		long reserve = requireReserve(minimumReserveAmount);
 		String requestHash = requestHash(normalizedName, parsedIndustry, reserve, openedOn);
 
-		var replayed = idempotencyRepository.findByIdempotencyKey(idempotencyKey);
+		// 사용자 행을 먼저 잠근다. 이유가 둘이다.
+		//
+		// 1. 같은 사용자의 최초 사업장 생성 두 건을 직렬화한다. 잠그지 않으면 둘 다
+		//    "대표 없음"을 보고 business_one_primary_uq 에 함께 걸린다.
+		// 2. **멱등성 조회를 잠금 안에서 한다.** 잠금 전에 조회하면, 진 쪽은 이미
+		//    "없음"을 본 뒤라 사업장을 또 만들고 PK 충돌로 409 가 난다 — 본문이 같은데
+		//    "다른 본문 재사용" 코드를 주는 셈이라 계약 위반이다 (common.md §8.4).
+		AppUser user = userRepository.findByIdForUpdate(userId)
+				.orElseThrow(BusinessException::notFound);
+
+		var replayed = idempotencyRepository.findByUserAndIdempotencyKey(user, idempotencyKey);
 		if (replayed.isPresent()) {
 			BusinessIdempotency record = replayed.orElseThrow();
 			if (!record.hasRequestHash(requestHash)) {
@@ -100,22 +112,13 @@ public class BusinessService {
 			return new BusinessCreation(view(record.business()), false);
 		}
 
-		// 사용자 행을 잠가 같은 사용자의 최초 사업장 생성 두 건을 직렬화한다.
-		// 잠그지 않으면 둘 다 "대표 없음"을 보고 business_one_primary_uq 에 함께 걸린다.
-		AppUser user = userRepository.findByIdForUpdate(userId)
-				.orElseThrow(BusinessException::notFound);
 		boolean primary = !businessRepository.existsByOwnerAndPrimaryIsTrue(user);
 
 		Business business = businessRepository.save(Business.open(
 				user, normalizedName, parsedIndustry, reserve, openedOn, primary, clock.instant()));
 		memberRepository.save(BusinessMember.owner(business, user, clock.instant()));
-		try {
-			idempotencyRepository.saveAndFlush(BusinessIdempotency.record(
-					idempotencyKey, requestHash, business, clock.instant()));
-		} catch (DataIntegrityViolationException race) {
-			// 같은 키의 동시 요청이 먼저 커밋됐다. 사업장을 둘 만들지 않는다.
-			throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
-		}
+		idempotencyRepository.saveAndFlush(BusinessIdempotency.record(
+				user, idempotencyKey, requestHash, business, clock.instant()));
 		evictAfterCommit(user.publicId().value());
 		return new BusinessCreation(view(business), true);
 	}
@@ -139,7 +142,7 @@ public class BusinessService {
 	/** BIZ-02 사업장 조회. */
 	@Transactional(readOnly = true)
 	public BusinessView read(long userId, String businessPublicId) {
-		return view(accessibleBusiness(userId, businessPublicId));
+		return view(accessibleMembership(userId, businessPublicId).business());
 	}
 
 	/**
@@ -158,7 +161,9 @@ public class BusinessService {
 		if (name == null && industry == null && minimumReserveAmount == null) {
 			throw validation("body", "변경할 항목을 하나 이상 보내 주세요.");
 		}
-		Business business = accessibleBusiness(userId, businessPublicId);
+		BusinessMember membership = accessibleMembership(userId, businessPublicId);
+		Business business = membership.business();
+		AppUser user = membership.user();
 		if (business.version() != expectedVersion) {
 			// JPA @Version 이 flush 때 잡아주지만, 그때는 이미 다른 쓰기가 섞인다.
 			// 계약이 If-Match 를 요구하므로 진입 시점에 본다.
@@ -177,6 +182,10 @@ public class BusinessService {
 		} catch (ObjectOptimisticLockingFailureException concurrent) {
 			throw new BusinessException(ErrorCode.VERSION_CONFLICT);
 		}
+		// name 과 minimumReserveAmount 는 캐시된 BusinessAccess 에 들어 있다.
+		// 지우지 않으면 TTL 동안 옛 금액이 남고, 그 값은 Simulation 접수가 쓰는
+		// 서버 소유 판정값이다 (FR-AUTH-006).
+		evictAfterCommit(user.publicId().value());
 		return view(business);
 	}
 
@@ -190,29 +199,46 @@ public class BusinessService {
 	public Page<BusinessSummary> list(long userId, Pageable pageable) {
 		AppUser user = userRepository.findById(userId)
 				.orElseThrow(BusinessException::notFound);
-		return memberRepository.findByUserAndStatus(user, MemberStatus.ACTIVE, pageable)
-				.map(membership -> {
-					Business business = membership.business();
-					String primaryStoreId = storeRepository
-							.findByBusinessAndPrimaryIsTrue(business)
-							.map(store -> store.publicId().value())
-							.orElse(null);
-					return new BusinessSummary(
-							business.publicId().value(),
-							business.name(),
-							membership.role(),
-							primaryStoreId);
-				});
+		Page<BusinessMember> memberships =
+				memberRepository.findByUserAndStatus(user, MemberStatus.ACTIVE, pageable);
+
+		// 사업장마다 매장을 따로 조회하면 페이지 크기만큼 쿼리가 난다 (N+1).
+		// 계약상 size 가 최대 100 이라 최악 100 쿼리다. 한 번에 읽는다 —
+		// PermissionService.accessesOf 가 쓰는 것과 같은 방식이다.
+		Map<String, String> primaryStoreIds = primaryStoreIdsOf(
+				memberships.getContent().stream().map(BusinessMember::business).toList());
+
+		return memberships.map(membership -> {
+			Business business = membership.business();
+			return new BusinessSummary(
+					business.publicId().value(),
+					business.name(),
+					membership.role(),
+					primaryStoreIds.get(business.publicId().value()));
+		});
+	}
+
+	/** 사업장 공개 ID → 대표 매장 공개 ID. 매장이 없는 사업장은 키가 없다. */
+	private Map<String, String> primaryStoreIdsOf(List<Business> businesses) {
+		if (businesses.isEmpty()) {
+			return Map.of();
+		}
+		Map<String, String> primaryStoreIds = new LinkedHashMap<>();
+		for (Store store : storeRepository.findByBusinessIn(businesses)) {
+			if (store.isPrimary()) {
+				primaryStoreIds.put(store.business().publicId().value(), store.publicId().value());
+			}
+		}
+		return primaryStoreIds;
 	}
 
 	/** 접근할 수 없으면 {@code 404} 다. "없음"과 "남의 것"을 구분하지 않는다. */
-	private Business accessibleBusiness(long userId, String businessPublicId) {
+	private BusinessMember accessibleMembership(long userId, String businessPublicId) {
 		AppUser user = userRepository.findById(userId)
 				.orElseThrow(BusinessException::notFound);
 		return memberRepository
 				.findByUserAndBusinessPublicIdAndStatus(
 						user, businessPublicId, MemberStatus.ACTIVE)
-				.map(BusinessMember::business)
 				.orElseThrow(BusinessException::notFound);
 	}
 
@@ -227,6 +253,7 @@ public class BusinessService {
 				// 계약이 null 을 허용하므로 그 연동이 들어올 때까지 비워 둔다.
 				null,
 				business.createdAt(),
+				business.updatedAt(),
 				business.version());
 	}
 

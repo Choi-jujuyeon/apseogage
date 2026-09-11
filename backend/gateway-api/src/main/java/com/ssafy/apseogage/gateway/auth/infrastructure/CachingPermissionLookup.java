@@ -43,13 +43,13 @@ public class CachingPermissionLookup implements PermissionLookup {
 	}
 
 	@Override
-	public UserPermissions of(String userPublicId) {
+	public UserPermissions of(String userPublicId, String requestId) {
 		UserPermissions cached = fromCache(userPublicId);
 		if (cached != null) {
 			return cached;
 		}
 		try {
-			return authServiceClient.permissions(userPublicId);
+			return authServiceClient.permissions(userPublicId, requestId);
 		} catch (BusinessException e) {
 			throw e;
 		} catch (RuntimeException e) {

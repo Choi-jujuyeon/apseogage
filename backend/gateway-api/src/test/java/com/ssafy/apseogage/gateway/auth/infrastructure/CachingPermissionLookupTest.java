@@ -30,6 +30,7 @@ class CachingPermissionLookupTest {
 
 	private static final String USER_ID = "usr_01JAV7K3M2Q8XZPWY4RTBCDEFG";
 	private static final String KEY = "edge:perm:" + USER_ID;
+	private static final String REQUEST_ID = "request-123";
 	private static final String CACHED = """
 			{"userId":"%s","internalUserId":42,"businesses":[
 			 {"businessId":"biz_01","name":"로컬카페","role":"OWNER",
@@ -56,20 +57,20 @@ class CachingPermissionLookupTest {
 	void cacheHitSkipsAuth() {
 		when(values.get(KEY)).thenReturn(CACHED);
 
-		UserPermissions permissions = lookup.of(USER_ID);
+		UserPermissions permissions = lookup.of(USER_ID, REQUEST_ID);
 
 		assertThat(permissions.internalUserId()).isEqualTo(42L);
 		assertThat(permissions.access("biz_01")).isPresent();
-		verify(authServiceClient, never()).permissions(any());
+		verify(authServiceClient, never()).permissions(any(), any());
 	}
 
 	@Test
 	@DisplayName("캐시가 없으면 Auth 로 채운다 — Gateway 는 쓰지 않는다")
 	void cacheMissAsksAuthAndNeverWritesBack() {
 		when(values.get(KEY)).thenReturn(null);
-		when(authServiceClient.permissions(USER_ID)).thenReturn(permissions());
+		when(authServiceClient.permissions(USER_ID, REQUEST_ID)).thenReturn(permissions());
 
-		assertThat(lookup.of(USER_ID).internalUserId()).isEqualTo(42L);
+		assertThat(lookup.of(USER_ID, REQUEST_ID).internalUserId()).isEqualTo(42L);
 
 		// Auth 가 유일한 writer 다 (NFR-011). Gateway 가 채우면 writer 가 둘이 된다.
 		verify(values, never()).set(any(), any());
@@ -80,18 +81,18 @@ class CachingPermissionLookupTest {
 	@DisplayName("Redis 가 죽어도 Auth 로 답한다 — 느려질 뿐이다")
 	void redisOutageFallsBackToAuth() {
 		when(values.get(KEY)).thenThrow(new RedisConnectionFailureException("down"));
-		when(authServiceClient.permissions(USER_ID)).thenReturn(permissions());
+		when(authServiceClient.permissions(USER_ID, REQUEST_ID)).thenReturn(permissions());
 
-		assertThat(lookup.of(USER_ID).internalUserId()).isEqualTo(42L);
+		assertThat(lookup.of(USER_ID, REQUEST_ID).internalUserId()).isEqualTo(42L);
 	}
 
 	@Test
 	@DisplayName("읽을 수 없는 캐시 값은 miss 로 다룬다")
 	void unreadableCacheIsTreatedAsMiss() {
 		when(values.get(KEY)).thenReturn("not json");
-		when(authServiceClient.permissions(USER_ID)).thenReturn(permissions());
+		when(authServiceClient.permissions(USER_ID, REQUEST_ID)).thenReturn(permissions());
 
-		assertThat(lookup.of(USER_ID).internalUserId()).isEqualTo(42L);
+		assertThat(lookup.of(USER_ID, REQUEST_ID).internalUserId()).isEqualTo(42L);
 	}
 
 	/** 여기서 "일단 통과"시키면 남의 사업장 데이터가 나간다. */
@@ -99,10 +100,10 @@ class CachingPermissionLookupTest {
 	@DisplayName("Redis 와 Auth 가 모두 실패하면 fail-closed 다")
 	void bothDownFailsClosed() {
 		when(values.get(KEY)).thenThrow(new RedisConnectionFailureException("down"));
-		when(authServiceClient.permissions(USER_ID))
+		when(authServiceClient.permissions(USER_ID, REQUEST_ID))
 				.thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
 
-		assertThatThrownBy(() -> lookup.of(USER_ID))
+		assertThatThrownBy(() -> lookup.of(USER_ID, REQUEST_ID))
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.SERVICE_UNAVAILABLE);
@@ -112,10 +113,10 @@ class CachingPermissionLookupTest {
 	@DisplayName("Auth 가 예상 못 한 예외를 던져도 통과시키지 않는다")
 	void unexpectedAuthFailureAlsoFailsClosed() {
 		when(values.get(KEY)).thenReturn(null);
-		when(authServiceClient.permissions(USER_ID))
+		when(authServiceClient.permissions(USER_ID, REQUEST_ID))
 				.thenThrow(new IllegalStateException("boom"));
 
-		assertThatThrownBy(() -> lookup.of(USER_ID))
+		assertThatThrownBy(() -> lookup.of(USER_ID, REQUEST_ID))
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.SERVICE_UNAVAILABLE);

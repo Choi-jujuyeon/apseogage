@@ -69,9 +69,9 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("접근할 수 있는 사업장은 내부 숫자 ID 로 전달된다")
 	void forwardsInternalUserIdForOwnedBusiness() throws Exception {
-		when(permissionLookup.of(USER_ID)).thenReturn(permissions());
+		when(permissionLookup.of(eq(USER_ID), any())).thenReturn(permissions());
 		when(client.readBusiness(eq(INTERNAL_USER_ID), any(), eq(MINE))).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.OK, MediaType.APPLICATION_JSON,
+				AuthServiceClient.AuthResponse.of(HttpStatus.OK, MediaType.APPLICATION_JSON,
 						"{\"businessId\":\"" + MINE + "\"}", "\"7\""));
 
 		mvc.perform(get("/api/v1/businesses/" + MINE))
@@ -85,7 +85,7 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("타 사업장은 403 이 아니라 404 이고 Auth 를 부르지 않는다")
 	void othersBusinessIsNotFoundAndNeverReachesAuth() throws Exception {
-		when(permissionLookup.of(USER_ID)).thenReturn(permissions());
+		when(permissionLookup.of(eq(USER_ID), any())).thenReturn(permissions());
 
 		mvc.perform(get("/api/v1/businesses/" + OTHERS))
 				.andExpect(status().isNotFound())
@@ -97,7 +97,7 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("권한을 확인하지 못하면 통과시키지 않는다")
 	void failsClosedWhenPermissionsCannotBeResolved() throws Exception {
-		when(permissionLookup.of(USER_ID))
+		when(permissionLookup.of(eq(USER_ID), any()))
 				.thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
 
 		mvc.perform(get("/api/v1/businesses/" + MINE))
@@ -110,7 +110,7 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("사업장 생성은 사업장이 없어도 통과한다")
 	void createWorksWithNoBusinessesYet() throws Exception {
-		when(permissionLookup.of(USER_ID))
+		when(permissionLookup.of(eq(USER_ID), any()))
 				.thenReturn(new UserPermissions(USER_ID, INTERNAL_USER_ID, List.of()));
 		when(client.createBusiness(eq(INTERNAL_USER_ID), eq(KEY), any(), any())).thenReturn(
 				AuthServiceClient.AuthResponse.of(
@@ -126,7 +126,7 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("목록은 쿼리를 그대로 넘긴다")
 	void listForwardsQueryString() throws Exception {
-		when(permissionLookup.of(USER_ID)).thenReturn(permissions());
+		when(permissionLookup.of(eq(USER_ID), any())).thenReturn(permissions());
 		when(client.listBusinesses(eq(INTERNAL_USER_ID), any(), eq("page=1&size=5")))
 				.thenReturn(AuthServiceClient.AuthResponse.of(
 						HttpStatus.OK, MediaType.APPLICATION_JSON, "{\"content\":[]}"));
@@ -138,9 +138,9 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("수정은 If-Match 를 그대로 넘긴다")
 	void updateForwardsIfMatch() throws Exception {
-		when(permissionLookup.of(USER_ID)).thenReturn(permissions());
+		when(permissionLookup.of(eq(USER_ID), any())).thenReturn(permissions());
 		when(client.updateBusiness(eq(INTERNAL_USER_ID), any(), eq(MINE), eq("\"7\""), any()))
-				.thenReturn(new AuthServiceClient.AuthResponse(
+				.thenReturn(AuthServiceClient.AuthResponse.of(
 						HttpStatus.OK, MediaType.APPLICATION_JSON, "{}", "\"8\""));
 
 		mvc.perform(patch("/api/v1/businesses/" + MINE)
@@ -155,7 +155,7 @@ class BusinessGatewayControllerTest {
 	@Test
 	@DisplayName("Auth 가 모르는 사용자면 401 이다")
 	void unknownUserIsUnauthorized() throws Exception {
-		when(permissionLookup.of(USER_ID))
+		when(permissionLookup.of(eq(USER_ID), any()))
 				.thenReturn(new UserPermissions(USER_ID, null, List.of()));
 
 		mvc.perform(get("/api/v1/businesses"))

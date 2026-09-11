@@ -112,7 +112,7 @@ public class BusinessGatewayController {
 			// 인증 필터를 지났다면 반드시 있다. 없으면 배선이 깨진 것이므로 통과시키지 않는다.
 			throw new BusinessException(ErrorCode.UNAUTHORIZED);
 		}
-		return permissionLookup.of(userId.toString());
+		return permissionLookup.of(userId.toString(), requestId(request));
 	}
 
 	/**
@@ -138,6 +138,9 @@ public class BusinessGatewayController {
 				.contentType(response.contentType());
 		if (response.etag() != null) {
 			builder = builder.eTag(response.etag());
+		}
+		if (response.location() != null) {
+			builder = builder.header(HttpHeaders.LOCATION, response.location());
 		}
 		return builder.body(response.body());
 	}

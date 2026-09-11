@@ -23,5 +23,6 @@ public record BusinessView(
 		LocalDate openedOn,
 		Integer twinVersion,
 		Instant createdAt,
+		Instant updatedAt,
 		long version) {
 }

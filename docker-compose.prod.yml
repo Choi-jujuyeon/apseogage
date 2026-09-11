@@ -167,6 +167,17 @@ services:
       JWT_PRIVATE_KEY_BASE64: ${JWT_PRIVATE_KEY_BASE64:?JWT_PRIVATE_KEY_BASE64 가 필요합니다 (RS256 개인키)}
       JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:?JWT_PUBLIC_KEY_BASE64 가 필요합니다}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
+      # 소셜 로그인 자격증명 (AUTH-04). 비어 있으면 그 제공자만 502 다 — 기동은 막지 않는다.
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      TOSS_CLIENT_ID: ${TOSS_CLIENT_ID:-}
+      TOSS_CLIENT_SECRET: ${TOSS_CLIENT_SECRET:-}
+      # 토스는 엔드포인트·응답 필드 경로까지 받아야 한다 (규격 미확인).
+      TOSS_TOKEN_URI: ${TOSS_TOKEN_URI:-}
+      TOSS_USER_INFO_URI: ${TOSS_USER_INFO_URI:-}
+      TOSS_USER_ID_PATH: ${TOSS_USER_ID_PATH:-}
+      TOSS_EMAIL_PATH: ${TOSS_EMAIL_PATH:-}
+      TOSS_NICKNAME_PATH: ${TOSS_NICKNAME_PATH:-}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
