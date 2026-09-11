@@ -1,0 +1,234 @@
+# PortOne 본인인증 시작·서버 검증 (AUTH-08 · AUTH-09)
+
+작성일: 2026-09-11
+
+Jira: S15P21A308-427 (BE-046-1)
+
+근거 Requirement:
+- FR-AUTH-007
+- FR-AUTH-009
+- FR-AUTH-010
+- NFR-032
+- BR-024
+- BR-025
+- BR-026
+
+관련 API:
+- `AUTH-08` 본인인증 시작 — `POST /api/v1/auth/identity-verifications`
+- `AUTH-09` 본인인증 결과 검증 — `POST /api/v1/auth/identity-verifications/{id}/verify`
+- `AUTH-I10` 본인인증 시작 (신규 Internal) — `POST /internal/auth/identity-verifications`
+- `AUTH-I11` 본인인증 결과 검증 (신규 Internal) — `POST /internal/auth/identity-verifications/{id}/verify`
+
+관련 Event:
+- 없음
+
+이전 Spec:
+- [2026-09-11-social-login-auth04.md](2026-09-11-social-login-auth04.md)
+- [2026-09-11-business-authz-and-permission-cache.md](2026-09-11-business-authz-and-permission-cache.md)
+- [2026-09-09-gateway-jwt-boundary.md](2026-09-09-gateway-jwt-boundary.md)
+
+선행 의존성:
+- `S15P21A308-333`이 만든 `PermissionLookup`·`X-User-Id` 전달 경로가 필요하다.
+  AUTH-08·09는 **인증이 필요한** 첫 `/auth/**` 경로라 Gateway가 JWT `sub`(`usr_`)를
+  내부 숫자 ID로 바꿔 넘겨야 한다.
+- BE-046의 나머지(AUTH-10~12 계정 연결·조회·해제)는 `S15P21A308-428`이다.
+  **MR 순서는 427 → 428이다.**
+
+요구사항과 차이:
+- `endpoints/auth.md`의 AUTH-08 §2 `Location` 예시가 `/api/v1/businesses/biz_...`로
+  적혀 있다. **사업장 URI라 이 자원과 무관하다** — 다른 엔드포인트에서 복사된 오기다.
+  본인인증 자원에는 조회(GET) 계약이 없으므로 `Location`은 이어지는 검증 경로
+  `/api/v1/auth/identity-verifications/{id}/verify`를 가리킨다. 계약 문서를 함께 고친다.
+- PortOne 공개 문서는 조회 응답 `status` 중 `VERIFIED`만 명시한다. 나머지 값을
+  추측해 나열하지 않고 **`VERIFIED`가 아니면 전부 실패**로 닫는다 (§핵심 설계).
+
+API 변경 여부:
+- `AUTH-08`·`AUTH-09`를 `REVIEW` → `READY`로 올린다.
+- Internal `AUTH-I10`·`AUTH-I11`을 추가한다. `AUTH-I01`과 같이 **`X-User-Id`를
+  필수로 받는다** — 로그인 후 호출이라 사용자 문맥이 있다 (공통규약 §13.2).
+
+Event Contract 변경 여부:
+- 없음
+
+## 목표
+
+서로 다른 로그인 수단을 연결하기 **직전 단계**까지를 만든다. PortOne V2 본인인증을
+시작하고(AUTH-08), 서버가 PortOne에 직접 조회해 `VERIFIED`와 CI를 확인한다(AUTH-09).
+Client가 보내온 결과는 신뢰하지 않는다 (FR-AUTH-007).
+
+CI가 같은 기존 계정이 있으면 **연결 후보를 알려주기만** 한다. 실제 연결은 사용자의
+명시적 동의를 받는 AUTH-10에서 일어난다 (BR-025).
+
+## 구현 범위
+
+- `POST /internal/auth/identity-verifications` — 인증 식별자 발급, SDK 호출 정보 반환
+- `POST /internal/auth/identity-verifications/{id}/verify` — PortOne 서버 조회·CI 확인
+- CI 보호 비교값(`ProtectedCi`) 생성과 `core.user_identity` 저장
+- CI가 같은 **다른** 사용자 탐색과 마스킹 요약(`linkCandidate`) 구성
+- PortOne REST Client와 설정(`storeId`·`channelKey`·API Secret·CI pepper)
+- 진행 중 인증의 Redis 저장과 `Idempotency-Key` 처리
+- 신규 오류 코드 3개와 Gateway 라우팅 2개
+- 단위·계약·영속성 테스트
+
+## 제외 범위
+
+- **계정 연결 수행** (`AUTH-10`), 로그인 수단 조회·해제 (`AUTH-11`·`12`) — `S15P21A308-428`.
+- `VERIFICATION_EXPIRED`(422) 오류 코드 — AUTH-10 계약에만 있다. 428에서 추가한다.
+- `AUTH-06` 내 정보 조회의 `identityVerified` 필드 노출 — 그 엔드포인트 자체가 아직 없다.
+- 연결·해제 감사 이력(`core.audit_log`) — 428에서 기록할 사건이 생긴다.
+- 실제 PortOne 상점 발급과 연동 시연. **설정 키만 정의하고 값은 넣지 않는다** (CLAUDE.md §9).
+- 본인인증 UX (`FE-023` · `S15P21A308-251`).
+
+## 핵심 설계
+
+### 진행 중인 인증은 Redis, 확인된 CI는 DB
+
+`core.user_identity`(V1)가 이 자원의 컬럼을 이미 갖고 있다 — `identity_hash`,
+`verification_status`, `identity_verification_id`, `expires_at`, `verified_at`.
+그런데 **`identity_hash`가 `NOT NULL`이다.** AUTH-08 시점에는 사용자가 아직 인증을
+시작하지도 않아 CI가 없다. 빈 문자열로 채우면 `identity_hash`로 계정을 찾는 질의가
+"CI 없는 행들"을 서로 같은 사람으로 묶는다 — 이 기능이 막아야 할 바로 그 사고다.
+
+그래서 두 단계를 저장소로 나눈다.
+
+| 단계 | 저장소 | 키 / 행 | 수명 |
+| --- | --- | --- | --- |
+| 발급(`READY`) | Redis | `auth:iv:{identityVerificationId}` | 10분 TTL |
+| 멱등성 | Redis | `auth:iv:idem:{userId}:{key}` → `iv_...` | 10분 TTL |
+| 확인된 CI(`VERIFIED`) | PostgreSQL | `core.user_identity` 1행 | 영구 |
+
+이 분리는 편의가 아니라 **수명이 실제로 다르기 때문**이다. 발급 기록은 10분 뒤 의미가
+없고(계약이 정한 만료), 확인된 CI는 다음 사람이 연결을 시도할 때 비교 대상이 되어야
+하므로 영구다. 중간에 이탈한 인증이 DB에 쓰레기 행으로 남지도 않는다.
+Migration을 추가하지 않는다.
+
+Redis 장애는 **fail-closed**다. 발급 기록을 못 남기면 검증할 수 없으므로 `503`으로
+끊는다. 권한 캐시(`RedisPermissionCacheWriter`)가 Redis 장애를 무시하고 넘어가는 것과
+반대인데, 저쪽은 캐시라 DB에 정답이 있고 여기는 **Redis가 유일한 기록**이기 때문이다.
+
+### CI는 HMAC으로 보호한 비교값만 저장한다
+
+`ProtectedCi.of(ci, pepper)` = `HMAC-SHA256(ci, pepper)`의 hex 64자.
+
+평문 SHA-256이 아닌 이유는 **다른 곳에서 유출된 같은 CI의 해시와 대조되는 것**을 막기
+위해서다. CI는 사람마다 고유하고 평생 바뀌지 않아 서비스 간 결합 키가 된다. pepper가
+서버에만 있으면 이 DB의 값은 이 서비스 밖에서 아무 의미가 없다.
+
+BCrypt가 아니라 HMAC인 이유는 `SecretToken`과 같다 — **결정적이어야 조회에 쓸 수 있다.**
+CI 비교는 "같은 사람인가"를 찾는 질의이지 비밀번호 검증이 아니다.
+
+pepper는 `PORTONE_CI_PEPPER` 환경변수로만 들어온다. 비어 있으면 기동은 막지 않고
+**호출 시점에 `502`**다 — 소셜 제공자 미설정과 같은 판단이다 (한쪽 연동이 안 끝났다고
+서비스 전체가 못 뜨면 안 된다).
+
+CI 원문은 `PortOneClient`가 돌려주는 값에서 `ProtectedCi`로 바뀐 뒤 **어디에도 남지
+않는다.** 로그·응답·예외 메시지 어디에도 CI와 보호값 모두 넣지 않는다 (NFR-032).
+
+### `identityVerificationId`는 우리가 만든다
+
+PortOne V2는 가맹점이 생성한 식별자를 SDK 호출에 그대로 쓴다 (PortOne 개발자 문서
+"본인인증 V2"). PortOne이 발급해주는 값이 아니므로 AUTH-08은 PortOne을 호출하지 않는다 —
+`storeId`·`channelKey`를 설정에서 읽어 돌려주고 우리 쪽 기록만 남긴다.
+
+식별자는 `PublicId.Prefix.IDENTITY_VERIFICATION`(`iv_`)을 쓴다. 이미 정의돼 있다.
+
+AUTH-08이 PortOne을 부르지 않으므로 계약의 `502 PORTONE_UNAVAILABLE`은 **설정이 없는
+경우**(`storeId`·`channelKey`·API Secret 미설정)에 난다. 계약 문구 "계약·채널 접근 불가"와
+같은 뜻이다.
+
+### `VERIFIED`가 아니면 전부 실패로 닫는다
+
+PortOne 조회 응답의 `status`를 우리 계약의 세 값으로 좁힌다.
+
+| PortOne | 우리 응답 | 근거 |
+| --- | --- | --- |
+| `VERIFIED` | `200` + `status: VERIFIED` | 인증 완료 |
+| `READY` | `409 VERIFICATION_NOT_COMPLETED` | 사용자가 아직 안 마쳤다. 다시 시도할 수 있다 |
+| 그 외 전부 | `422 VERIFICATION_FAILED` | 실패·취소·만료. 연결하지 않고 기존 로그인 유지 |
+| 호출 자체 실패 | `502 PORTONE_UNAVAILABLE` | 사용자가 할 수 있는 게 없다 |
+
+문서가 명시하지 않은 상태값을 추측해 나열하지 않는다. **모르는 값은 성공이 아니다** —
+allowlist로 닫으면 PortOne이 상태를 추가해도 계정이 잘못 연결되지 않는다.
+
+`VERIFIED`인데 `verifiedCustomer.ci`가 없으면 그것도 `422`다. CI 없이는 이 절차의
+목적을 달성할 수 없고, 빈 CI를 저장하면 서로 다른 사람이 같은 값으로 묶인다.
+
+### 남의 인증 식별자는 `404`다
+
+Redis 기록의 `userId`가 호출자와 다르면 `403`이 아니라 `404 VERIFICATION_NOT_FOUND`다.
+`403`은 그 식별자가 존재한다는 것을 알려준다 (공통규약 §2). 만료·오타·타인 소유를
+하나로 합친다.
+
+### `linkCandidate`는 알려주기만 한다
+
+`identity_hash`가 같고 `user_id`가 **다른** 사용자를 찾는다. 있으면 `linkable: true`와
+함께 공개 ID·마스킹 이메일·그 계정의 로그인 수단 목록을 준다.
+
+CI 원문·해시는 물론이고 **이메일 원문도 주지 않는다.** 마스킹은 앞 3자만 남긴다
+(`own***@example.com`). 없으면 `linkable: false`에 `200`이다 — 후보가 없는 것은 오류가
+아니라 "이 CI로는 처음 온 사람"이라는 정상 결과다.
+
+이 응답을 받고도 **아무것도 연결되지 않는다.** 연결은 사용자가 동의를 담아 AUTH-10을
+부를 때만 일어난다 (BR-025). `linkExpiresAt`(10분)은 그 동의의 유효 시간이다.
+
+### Gateway 사용자 판정을 한 곳으로 모은다
+
+AUTH-08·09는 사업장을 지목하지 않는 **인증 필요** 경로다. `BusinessGatewayController`의
+`internalUserId(request)`가 하는 일과 정확히 같다 — JWT가 남긴 `usr_`로 권한을 조회해
+내부 숫자 ID를 얻고, 없으면 `401`.
+
+같은 판정을 두 벌로 두지 않는다. 한쪽만 `internalUserId()`의 `null` 검사를 빠뜨리면
+`X-User-Id` 없이 Auth로 내려가 엉뚱한 `400`이 난다. `GatewayUserContext` 컴포넌트로
+빼고 두 Controller가 함께 쓴다. 사업장 Ownership 판정(`ownedUserId`)은 사업장 경로에만
+필요하므로 `BusinessGatewayController`에 남긴다.
+
+## 데이터
+
+기존 테이블만 쓴다. **Migration 없음.**
+
+`core.user_identity` — 확인된 CI 1행 (검증 성공 시 사용자당 1행)
+
+| 컬럼 | 값 |
+| --- | --- |
+| `identity_type` | `CI` |
+| `identity_hash` | `ProtectedCi` (HMAC-SHA256 hex 64자) |
+| `verification_provider` | `PORTONE` |
+| `verification_status` | `VERIFIED` |
+| `identity_verification_id` | 그 검증을 통과시킨 `iv_...` |
+| `verified_at` | PortOne이 준 인증 완료 시각 |
+| `verification_request_id` | 검증 요청의 `requestId` (NFR-024 추적) |
+| `expires_at` | `null` — 확인된 CI는 만료되지 않는다 |
+
+같은 사용자가 다시 인증하면 **새 행을 만들지 않고 기존 행을 갱신**한다.
+`(user_id, identity_type)`에 UNIQUE 제약이 없어 동시 호출이 겹치면 행이 2개가 될 수
+있다. 조회는 `user_id`로 묶어 중복을 흡수하므로 판정은 틀리지 않는다. 제약 추가는
+Migration이 필요해 이 범위에서 하지 않는다 — 428이 `auth_identity`를 건드릴 때 함께 본다.
+
+## 오류 코드
+
+신규 3개를 `ErrorCode`에 추가한다.
+
+| 코드 | 상태 | 의미 |
+| --- | --- | --- |
+| `VERIFICATION_NOT_FOUND` | 404 | 없거나·만료됐거나·남의 것 |
+| `VERIFICATION_NOT_COMPLETED` | 409 | 사용자가 아직 인증을 마치지 않았다 |
+| `PORTONE_UNAVAILABLE` | 502 | PortOne 장애·타임아웃·미설정 |
+
+기존 `VERIFICATION_FAILED`(422)·`CI_MISMATCH`(409)는 그대로 쓴다.
+
+## 테스트
+
+| 테스트 | 확인하는 것 |
+| --- | --- |
+| `ProtectedCiTest` | 같은 CI·pepper → 같은 값 / pepper가 다르면 다른 값 / `toString`에 값이 없다 |
+| `IdentityVerificationServiceTest` | PortOne 상태 4분기, CI 없는 `VERIFIED`는 422, 남의 식별자는 404, 후보 없음은 `linkable: false` + 200 |
+| `IdentityVerificationPersistenceTest` | (Testcontainers) CI 행 저장, 재검증이 행을 늘리지 않음, 다른 사용자의 같은 CI가 후보로 잡힘 |
+| `RestPortOneClientTest` | 4xx·5xx·타임아웃 → `PORTONE_UNAVAILABLE`, 미설정 → `PORTONE_UNAVAILABLE` |
+| `IdentityVerificationContractTest` | 응답 JSON에 `ci`·`identityHash`·내부 PK가 없다, `Location` 헤더가 있다, 같은 `Idempotency-Key`는 자원을 늘리지 않는다 |
+| 기존 `ArchitectureRulesTest`·`FlywayMigrationTest` | 회귀 |
+
+## 미결
+
+- PortOne 상점·채널 실제 발급 값. 설정 키만 만들고 `.env.example`은 빈칸이다.
+- `AUTH-06`의 `identityVerified` 필드. 그 엔드포인트가 생길 때 `core.user_identity`의
+  `VERIFIED` 행 존재 여부로 채운다.

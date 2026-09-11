@@ -63,6 +63,28 @@ public enum ErrorCode {
 			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"본인인증에 실패했습니다."),
+	/**
+	 * 그 본인인증을 찾을 수 없다 (AUTH-09 §3).
+	 *
+	 * <p><b>남의 식별자도 이 코드다.</b> 소유자가 다를 때 {@code 403} 을 주면 그 식별자가
+	 * 존재한다는 것을 알려준다 — 없음·만료·타인 소유를 하나로 합친다 (공통규약 §2).
+	 */
+	VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"본인인증 정보를 찾을 수 없습니다. 처음부터 다시 시도해 주세요."),
+	/** 사용자가 인증 창을 아직 마치지 않았다 (AUTH-09 §3). 다시 물어보면 된다. */
+	VERIFICATION_NOT_COMPLETED(HttpStatus.CONFLICT,
+			"본인인증이 아직 완료되지 않았습니다."),
+	/**
+	 * PortOne 장애·타임아웃·미설정이다 (AUTH-08 §3 · AUTH-09 §3).
+	 *
+	 * <p>{@link #VERIFICATION_FAILED} 와 나누는 이유는 {@link #SOCIAL_AUTH_FAILED} 와
+	 * {@link #SOCIAL_PROVIDER_UNAVAILABLE} 을 나눈 것과 같다 — 인증 실패는 사용자가 다시
+	 * 시도하면 풀리지만 장애는 할 수 있는 일이 없다.
+	 *
+	 * <p>어느 쪽이든 <b>계정을 연결하지 않고 기존 로그인 상태를 유지한다</b> (FR-AUTH-010).
+	 */
+	PORTONE_UNAVAILABLE(HttpStatus.BAD_GATEWAY,
+			"본인인증 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 	/** CI 가 다르면 자동 병합하지 않는다 (BR-025, BR-026). */
 	CI_MISMATCH(HttpStatus.CONFLICT,
 			"본인인증 정보가 기존 계정과 다릅니다. 별도의 계정입니다."),

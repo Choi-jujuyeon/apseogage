@@ -34,6 +34,28 @@ public final class EmailAddress {
 				? normalized : null;
 	}
 
+	/**
+	 * 화면에 보여줄 마스킹 이메일 (AUTH-09 의 {@code linkCandidate.maskedEmail}).
+	 *
+	 * <p>앞 3자만 남긴다: {@code owner@example.com} → {@code own***@example.com}.
+	 * 사용자가 "내 계정이 맞는지" 알아볼 만큼만 주고 남의 이메일을 수집하는 데는 쓸 수 없게 한다.
+	 *
+	 * <p>로컬부가 3자보다 짧으면 있는 만큼만 남긴다 — 그 경우 마스킹이 약해지지만
+	 * 원문을 통째로 내보내지는 않는다.
+	 */
+	public static String mask(String email) {
+		if (email == null || email.isBlank()) {
+			return null;
+		}
+		int at = email.indexOf('@');
+		if (at <= 0) {
+			// 이메일 모양이 아니다. 알아볼 수 있는 조각을 만들 수 없으니 전부 가린다.
+			return "***";
+		}
+		String local = email.substring(0, at);
+		return local.substring(0, Math.min(3, local.length())) + "***" + email.substring(at);
+	}
+
 	/** 정규화한 값을 주고, 형식이 틀리면 거부한다. 입력 원문은 오류 상세에 넣지 않는다. */
 	public static String require(String email) {
 		String normalized = normalizeOrNull(email);
