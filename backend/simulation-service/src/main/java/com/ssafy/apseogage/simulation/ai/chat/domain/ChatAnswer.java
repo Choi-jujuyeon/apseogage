@@ -74,6 +74,25 @@ public record ChatAnswer(
 				"답변이 계산 결과와 일치하지 않아 표시하지 않습니다. 결과 화면에서 값을 확인해 주세요.");
 	}
 
+	/**
+	 * 금융 안전정책에 걸려 문장을 폐기했다 (FR-AI-009, FR-AI-011, FR-AI-012).
+	 *
+	 * <p>{@link #discarded} 와 <b>상태는 같고 안내만 다르다.</b> 화면이 하는 일이
+	 * 같으므로 새 상태값을 만들지 않는다 ({@code OQ-016} 가 두 API 의 상태값을 일부러
+	 * 통일한 것과 같은 이유). 다만 문구까지 같으면 사용자가 "계산이 틀렸나" 로
+	 * 오해한다 — 수치는 정상이다.
+	 */
+	public static ChatAnswer discardedBySafety(
+			List<SummaryMetric> metrics,
+			List<AnswerSource> sources,
+			ToolBasis basis,
+			List<ToolResult.Warning> warnings) {
+
+		return new ChatAnswer(AnswerStatus.DISCARDED, null, metrics, sources, basis,
+				warnings, List.of(), List.of(),
+				"답변이 안내 기준에 맞지 않아 표시하지 않습니다. 조회된 수치는 그대로 확인할 수 있습니다.");
+	}
+
 	/** 문장을 만들지 못했다. 수치는 남긴다. */
 	public static ChatAnswer unavailable(
 			List<SummaryMetric> metrics,

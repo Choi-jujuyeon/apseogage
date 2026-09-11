@@ -99,6 +99,30 @@ public enum ErrorCode {
 	/** PREVIEW 결과는 저장·비교·알림 판정에 쓸 수 없다 (BR-016). */
 	PREVIEW_RESULT_NOT_SAVABLE(HttpStatus.UNPROCESSABLE_ENTITY,
 			"미리보기 결과는 저장할 수 없습니다."),
+
+	/**
+	 * 설명할 계산 결과가 없다 ({@code AI-06}).
+	 *
+	 * <p>공통 {@code RESOURCE_NOT_FOUND} 와 나눠 쓴다 — 계약이 이 코드를 명시하고,
+	 * 화면은 "결과가 지워졌다"와 "주소가 틀렸다"를 다르게 안내한다.
+	 *
+	 * <p><b>남의 사업장 결과도 이 코드다.</b> {@code 403} 은 "있지만 권한이 없다"를
+	 * 알려주므로 그 자체가 정보다 (공통규약 §2).
+	 */
+	RESULT_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"계산 결과를 찾을 수 없습니다."),
+
+	/**
+	 * 미리보기 결과는 설명 대상이 아니다 ({@code AI-06}).
+	 *
+	 * <p>Preview 는 저장 전 임시 계산이라 기준 버전이 고정돼 있지 않다. 설명의 근거로
+	 * 삼으면 사용자가 본 화면과 다른 값을 설명하게 된다.
+	 *
+	 * <p>{@link #PREVIEW_RESULT_NOT_SAVABLE}(422)과 다르다. 저장이 아니라 설명 요청이고,
+	 * 계약이 정한 상태도 {@code 409} 다.
+	 */
+	EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW(HttpStatus.CONFLICT,
+			"미리보기 결과는 설명을 제공하지 않습니다. 결과를 저장한 뒤 다시 시도해 주세요."),
 	AI_SCHEMA_ERROR(HttpStatus.BAD_GATEWAY,
 			"자동 정리에 실패했습니다. 직접 입력해 주세요."),
 	/** AI 가 죽어도 직접 카드 편집 경로는 유지된다. */

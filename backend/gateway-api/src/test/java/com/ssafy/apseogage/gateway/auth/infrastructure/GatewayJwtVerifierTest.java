@@ -1,0 +1,144 @@
+package com.ssafy.apseogage.gateway.auth.infrastructure;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ssafy.apseogage.gateway.common.api.PublicId;
+import com.ssafy.apseogage.gateway.common.error.BusinessException;
+import com.ssafy.apseogage.gateway.common.error.ErrorCode;
+import io.jsonwebtoken.Jwts;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Date;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class GatewayJwtVerifierTest {
+
+	private static final Instant ISSUED_AT = Instant.parse("2026-09-09T06:00:00Z");
+	private static final Duration TTL = Duration.ofMinutes(30);
+
+	private static KeyPair keyPair;
+	private static PublicId userId;
+
+	@BeforeAll
+	static void setUpKeys() throws Exception {
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(2048);
+		keyPair = generator.generateKeyPair();
+		userId = PublicId.generate(PublicId.Prefix.USER);
+	}
+
+	@Test
+	void verifiesAuthIssuedRs256Token() {
+		String token = tokenAt(ISSUED_AT, TTL, userId.value());
+
+		assertThat(verifierAt(ISSUED_AT).parseUserId(token)).isEqualTo(userId);
+	}
+
+	@Test
+	void rejectsTokenAtExactExpiration() {
+		String token = tokenAt(ISSUED_AT, TTL, userId.value());
+
+		assertError(
+				() -> verifierAt(ISSUED_AT.plus(TTL)).parseUserId(token),
+				ErrorCode.ACCESS_TOKEN_EXPIRED);
+	}
+
+	@Test
+	void rejectsForeignSignature() throws Exception {
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(2048);
+		KeyPair foreign = generator.generateKeyPair();
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT))
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.signWith(foreign.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsDifferentAlgorithm() {
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT))
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS512)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsMissingIssuedAt() {
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsMissingExpiration() {
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsMissingSubject() {
+		String token = Jwts.builder()
+				.issuedAt(Date.from(ISSUED_AT))
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsMalformedToken() {
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId("not-a-jwt"), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	void rejectsInternalNumericUserId() {
+		String token = tokenAt(ISSUED_AT, TTL, "42");
+
+		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
+	}
+
+	private static GatewayJwtVerifier verifierAt(Instant now) {
+		return new GatewayJwtVerifier(
+				keyPair.getPublic(), Clock.fixed(now, ZoneOffset.UTC));
+	}
+
+	private static String tokenAt(Instant issuedAt, Duration ttl, String subject) {
+		return Jwts.builder()
+				.subject(subject)
+				.issuedAt(Date.from(issuedAt))
+				.expiration(Date.from(issuedAt.plus(ttl)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+	}
+
+	private static void assertError(Runnable action, ErrorCode expected) {
+		assertThatThrownBy(action::run)
+				.isInstanceOf(BusinessException.class)
+				.extracting(error -> ((BusinessException) error).errorCode())
+				.isEqualTo(expected);
+	}
+}

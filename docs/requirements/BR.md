@@ -26,8 +26,8 @@
 | [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | BR-027, BR-029, BR-030, BR-037, BR-038 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | BR-001, BR-002, BR-003, BR-005, BR-006, BR-008 |
 | [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | BR-007, BR-008 |
-| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | BR-028, BR-032, BR-037 |
-| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | BR-028, BR-032, BR-036, BR-039, BR-040, BR-046 |
+| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | BR-028, BR-037 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | BR-007, BR-008, BR-028, BR-032, BR-036, BR-039, BR-040, BR-046 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | BR-028, BR-037 |
 | [BE-027](../요구사항%20정의서.md#work-be-027) | Simulation 입력 무결성·AI 숫자 차단 구현 | 최태선 | Highest | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026 |
 | [BE-028](../요구사항%20정의서.md#work-be-028) | DecisionCard·CardEffect 복수 효과 Schema 구현 | 최태선 | Highest | BR-034 |

@@ -10,7 +10,7 @@
 아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
 
 <details>
-<summary>관련 구현 업무 27건 보기</summary>
+<summary>관련 구현 업무 31건 보기</summary>
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
@@ -20,6 +20,10 @@
 | [BE-040](../요구사항%20정의서.md#work-be-040) | 복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝 | 최주연 | Highest | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | NFR-001, NFR-002, NFR-004, NFR-025, NFR-026 |
 | [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | NFR-001, NFR-002, NFR-004 |
+| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | NFR-001, NFR-002 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | NFR-001, NFR-002, NFR-035 |
+| [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | NFR-001, NFR-002, NFR-004, NFR-035 |
+| [BE-027](../요구사항%20정의서.md#work-be-027) | Simulation 입력 무결성·AI 숫자 차단 구현 | 최태선 | Highest | NFR-001, NFR-004, NFR-006, NFR-034 |
 | [BE-046](../요구사항%20정의서.md#work-be-046) | PortOne CI 본인인증·AuthIdentity 계정 연결 API 구현 | 최주연 | High | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015, NFR-016, NFR-017, NFR-018, NFR-019, NFR-020, NFR-021, NFR-022, NFR-023, NFR-024, NFR-025, NFR-026, NFR-027, NFR-028, NFR-029, NFR-030, NFR-031, NFR-032 |
 | [FE-002](../요구사항%20정의서.md#work-fe-002) | 반응형 앱 셸·사업장 선택·맥락형 이동 구조 구현 | 최주연 | High | NFR-033 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | NFR-035 |

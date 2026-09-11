@@ -12,7 +12,7 @@
 2. AI는 정성적인 효과 후보·입력 설명을 보조한다. 수치·기간을 임의 확정하지 않고 금액 계산은 Simulation Engine이 수행한다.
 3. 회차 길이는 `scenario_card.run_duration_months`, 효과 기준 시점은 `scenario_card_effect.period_anchor`에 저장한다. NULL을 1개월/기본 anchor로 추정하지 않는다.
 4. 확정 저장 매핑과 구형 데이터 재확인은 `docs/api-spec/prototype-v6.md` §8을 따른다. V2는 DB 구조 보완이며 카드 CRUD 구현 자체가 아니다.
-5. 편집은 새 버전에 값을 복사하며 논리 카드·효과 ID는 유지한다. V8의 UNIQUE는 버전/부모 카드 범위다. 카드 삭제·비활성화로 과거 Snapshot 행을 삭제하지 않는다(FR-RES-010·BR-034).
+5. 편집은 새 버전에 값을 복사하며 논리 카드·효과 ID는 유지한다. V10의 UNIQUE는 버전/부모 카드 범위다. 카드 삭제·비활성화로 과거 Snapshot 행을 삭제하지 않는다(FR-RES-010·BR-034).
 6. 저장 값과 HTTP DTO는 구분한다. 내부 DRAFT CRUD를 공개 계약·권한·멱등성 완료로 간주하지 않는다. 기간·단위·분모를 추론하지 않고 미완성 값은 INCOMPLETE로 보존한다.
 
 ## 담당 테이블

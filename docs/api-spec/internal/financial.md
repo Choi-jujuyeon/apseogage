@@ -12,6 +12,9 @@
 | [`FIN-I02`](#fin-i02-챗봇용-금융-safe-context) | 챗봇용 금융 Safe Context | Simulation (`AI-11`) | **구현됨** |
 | [`FIN-I03`](#fin-i03-내-가게-진단-요약) | 내 가게 진단 요약 | Gateway (`AI-15`) | **구현됨** |
 | [`FIN-I04`](#fin-i04-twin-기준-버전-조회) | Twin 기준 버전 조회 (번호·시각만) | Simulation (`AI-14`) | **구현됨** |
+| [`FIN-I05`](#fin-i05-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
+| [`FIN-I06`](#fin-i06-반복-후보-확인수정제외) | 반복 후보 확인·수정·제외 | Gateway (`REC-02`) | **구현됨** |
+| [`FIN-I07`](#fin-i07-반복-후보-일괄-확정) | 반복 후보 일괄 확정 | Gateway (`REC-03`) | **구현됨** |
 
 ---
 
@@ -460,3 +463,266 @@ GET /internal/stores/{storeId}/twin-basis?versionId={twinVersionId}
 - [x] 프론트 타입을 생성하는 `gateway-api` 공개 명세에 이 경로가 없다
 
 > 앞서 쓴 계약들의 "`springdoc` 이 이 경로를 공개 명세에 담지 않는다" 는 문구는 오해를 불렀다. **Financial 의 `springdoc` 은 `/internal/**` 을 의도적으로 담는다** (`application.yml` 의 `paths-to-match` — 이 서비스가 가진 API 가 그것뿐이다). 담지 않는 것은 프론트 타입이 생성되는 `gateway-api` 의 명세다 — 그쪽은 `/api/**` 만 담는다.
+
+---
+
+## [FIN-I05] 반복 후보 목록
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-237`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `REC-01` 을 여기로 라우팅한다 |
+| 타임아웃 | 호출자가 정한다 (§13.5). 목록 조회라 3초 안에 답한다 |
+| 근거 | `REC-01`, `FR-NORM-005`, `FR-NORM-007`, `FR-NORM-008`, `FR-NORM-009`, `FR-NORM-011`, `FR-NORM-013` |
+
+`FIN-I03` 이 세운 구조를 그대로 따른다 — `InternalContext` 헤더가 범위의 정본이고, 경로의 `storeId` 는 자원 식별자다. Spec: `docs/specs/2026-09-10-recurring-candidate-storage-and-review-api.md` §핵심 설계 3·7.
+
+### 1. Request
+
+```
+GET /internal/stores/{storeId}/recurring-candidates?status={PatternStatus}&page={n}&size={n}
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `status` | | `DETECTED` · `CONFIRMED` · `MODIFIED` · `EXCLUDED`. 없으면 전체 |
+| `page` | | 0부터. 기본 0 |
+| `size` | | 기본 20, **1~100 으로 잘라낸다** (규약 §4 "최대 100") |
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
+
+> [!IMPORTANT]
+> **`sort` 를 받지 않는다.** `REC-01` 은 *"정렬 기준은 클라이언트가 지정하지 않는다 — 서버가 고정 순서로 내린다"* (`FR-NORM-013`). 보내도 무시된다. 규약 §4 의 `sort` 는 "리소스별" 이고 이 리소스는 고정이다.
+>
+> **`store_id IS NULL` 후보를 포함한다.** 사업자 공용 고정비는 매장에 매이지 않는데, 매장 목록에서 빼면 어느 화면에서도 보이지 않아 확정할 수 없다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `REC-01`) | `GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates` |
+| Financial (내부, `FIN-I05`) | `GET /internal/stores/{storeId}/recurring-candidates` |
+
+**Gateway 라우팅은 아직 없다** (`FIN-I03` 과 같은 상태). 일반 라우팅 계층이 만들어지면 연결된다.
+
+### 3. Response — 200 OK
+
+`REC-01` 의 응답 본문과 **같다.** Gateway 는 변환하지 않고 그대로 전달한다. `content[]` 의 필드는 [`rec.md`](../endpoints/rec.md) §2 가 정본이다.
+
+내부에서 파생하는 값 — 저장하지 않고 조회 시 만든다:
+
+| 필드 | 어디서 |
+|---|---|
+| `classificationSource` | `confirmed_category` 가 있으면 `USER_INPUT`, 아니면 `category_source` |
+| `suggestedCategory` | `V1` 시절 행의 `NULL` 은 `UNCLASSIFIED` 로 내린다 (`FR-NORM-009`) |
+| `expectedNextAt` | 기준일(서버 시계, KST)로 계산. `ends_at` 이 지났거나 시작점이 없으면 없음 |
+| `reflectedTwinVersionNo` | `financial_twin_pattern` ⋈ `financial_twin_version` 의 최대 `version_no`. 미반영이면 없음 |
+| `note` | `payee_count` 가 있으면 `"급여성 반복 수취인 N명으로 추정됩니다."` |
+| `counterparty` | **`PAYROLL` 이면 `김○○` 로 가린다** — 수취인은 사람이다 (CLAUDE.md §9). 나머지 분류의 상대방은 사업체라 그대로 |
+
+정렬은 DB 가 한다 — 필터 → 5단계 `ORDER BY` → 페이지. 페이지 안에서만 정렬하면 확인할 후보가 뒤 페이지에 남는다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 모르는 `status` 값, 음수 `page` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치, 또는 `X-Store-Id` 없음 |
+
+`REC-01` 의 `404 BUSINESS_NOT_FOUND` 는 여기 없다 — 사업장 판정은 Gateway 가 하고 Financial 에는 판정된 문맥만 도착한다.
+
+### 5. 검증 항목
+
+- [x] `needsReview: true` 후보가 첫 페이지에 온다 — 전체 정렬 후 페이지 분할 (`RecurringCandidateQueryTest`)
+- [x] 같은 요청을 두 번 보내면 순서가 같다 (`candidateId` 동점 처리)
+- [x] `store_id IS NULL` 후보가 포함되고 다른 매장·사업장은 보이지 않는다
+- [x] 근거 거래가 최근 것부터, 시각은 `+09:00`
+- [x] `PAYROLL` 후보의 `counterparty` 가 가려진다
+- [x] 필수 헤더 누락 `401` · 매장 불일치 `404` · 모르는 `status` `400` (`RecurringCandidateControllerTest`)
+- [x] `sort` 쿼리가 무시된다
+
+---
+
+## [FIN-I06] 반복 후보 확인·수정·제외
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-237`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `REC-02` 를 여기로 라우팅한다 |
+| 타임아웃 | 호출자가 정한다 (§13.5). 단건 갱신이라 3초 안에 답한다 |
+| 근거 | `REC-02`, `FR-NORM-006`, `FR-NORM-008`, `FR-NORM-010`, `BR-004`, `BR-029` |
+
+### 1. Request
+
+```
+PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}
+Content-Type: application/json
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `candidateId` | O | 후보 공개 식별자 (`rp_...`) |
+| `status` | O | `CONFIRMED` · `MODIFIED` · `EXCLUDED` |
+| `category` | △ | `RecurringCategory`. **`MODIFIED` 면 필수** |
+| `amount` | | 확정 금액. 원 단위 정수, 0 이상 |
+| `endsAt` | | 반복 종료 예정일 |
+| `label` | | 사용자 지정 명칭 |
+| `frequency` | | **받지 않는다.** 값이 오면 `400` — 아래 |
+
+> [!IMPORTANT]
+> **`PATCH` 의미론이다.** 보내지 않은 필드는 바뀌지 않는다.
+>
+> **`frequency` 보정은 이번 범위가 아니다.** 저장할 컬럼이 없어 받아두면 조용히 버려지고 사용자는 반영된 줄 안다. 무시하지 않고 `400` 으로 거절한다. 필요해지면 `confirmed_frequency`·`confirmed_expected_day` 를 더한다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `REC-02`) | `PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}` |
+| Financial (내부, `FIN-I06`) | `PATCH /internal/stores/{storeId}/recurring-candidates/{candidateId}` |
+
+### 3. Response — 200 OK
+
+`REC-02` 의 응답 본문과 **같다** — `candidateId` · `status` · `category` · `amount` · `label` · `twinRebuildRequired`.
+
+| 필드 | 어떻게 만드는가 |
+|---|---|
+| `category` | `COALESCE(confirmed_category, suggested_category)`. 제외한 후보도 *"임대료로 추정했다"* 를 남긴다 |
+| `amount` | `COALESCE(confirmed_amount, average_amount)` |
+| `twinRebuildRequired` | **항상 `true`.** `REC-02` 성공은 Twin 의 입력이 바뀌었다는 뜻이다. Twin 이 없어도 사용자가 할 일은 같다 — `TWIN-01` 은 "생성·재생성" 이다 |
+
+**추정값을 덮지 않는다.** `suggested_category`·`average_amount` 는 탐지값 그대로 남아 되돌리기의 원본이 된다 (`FR-NORM-010`). 확정 여부는 `confirmed_*` 가 말하고 `REC-01` 의 `classificationSource` 가 `USER_INPUT` 으로 파생된다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 모르는 `status`·`category`, `MODIFIED` 인데 `category` 누락, 음수 `amount`, `frequency` 전달, `status`=`DETECTED` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치 |
+| `404` | `CANDIDATE_NOT_FOUND` | 후보가 없거나 다른 사업장의 것 |
+| `409` | `CANDIDATE_ALREADY_PROCESSED` | `DETECTED` 가 아닌 후보 |
+
+> [!NOTE]
+> **404 가 두 코드로 갈린다.** §13.4 는 내부 호출의 404 를 `RESOURCE_NOT_FOUND` 로 정하고 `REC-02` 계약은 `CANDIDATE_NOT_FOUND` 를 요구한다. 조건이 다르므로 둘 다 쓴다 — 전자는 *"이 경로로 볼 수 있는 매장이 아니다"*, 후자는 *"그 후보가 없다"* 다. 둘 다 `404` 라 자원 존재 여부는 새지 않는다.
+
+### 5. 동시 요청
+
+확정 버튼을 두 번 누르면 두 요청이 같은 행을 읽는다. 잠금이 없으면 둘 다 `DETECTED` 를 보고 `200` 이 두 번 나가 `409` 가 의미를 잃는다.
+
+**행 잠금(`SELECT … FOR UPDATE`)으로 막는다.** `@Version` 컬럼을 더하지 않아 스키마가 그대로이고, 진 쪽은 예외를 받는 대신 기다렸다가 갱신된 상태를 보고 정상적으로 `409` 를 만든다.
+
+### 6. 사업자 공용 후보
+
+`store_id` 가 `NULL` 인 후보(사업자 공용 고정비)는 **그 사업장의 어느 매장 경로로도 확정할 수 있다.** `FIN-I05` 가 목록에 포함하므로, 화면에 보이는데 누를 수 없는 상태를 만들지 않는다. 확정해도 매장에 매이지 않는다.
+
+### 7. 검증 항목
+
+- [x] `CONFIRMED`·`MODIFIED`·`EXCLUDED` 세 전이가 저장된다
+- [x] 확정값이 추정값을 덮지 않는다 (`suggested_category`·`average_amount` 유지)
+- [x] 보내지 않은 필드는 바뀌지 않는다
+- [x] 이미 처리한 후보 → `409` (세 상태 모두에서)
+- [x] 없는 후보·다른 사업장·다른 매장 → `404 CANDIDATE_NOT_FOUND`, 남의 행은 바뀌지 않는다
+- [x] `MODIFIED` 인데 `category` 누락 → `400`, 아무것도 바뀌지 않는다
+- [x] `frequency` 전달 → `400`
+- [x] 사업자 공용 후보를 매장 경로로 확정할 수 있다
+- [x] `EXCLUDED` 후보의 응답 `category` 가 추정값으로 채워진다
+
+---
+
+## [FIN-I07] 반복 후보 일괄 확정
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | **구현됨** (`S15P21A308-237`) |
+| 제공 | Financial Service |
+| 소비 | Gateway — 공개 계약 `REC-03` 을 여기로 라우팅한다 |
+| 타임아웃 | 호출자가 정한다 (§13.5). 후보 수에 비례하므로 10초를 권한다 |
+| 근거 | `REC-03`, `SCR-04`, `FR-NORM-006`, `BR-022` |
+
+### 1. Request
+
+```
+POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm
+Idempotency-Key: {UUID}
+Content-Type: application/json
+```
+
+| 항목 | 필수 | 내용 |
+|---|---|---|
+| `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
+| `Idempotency-Key` | O | 중복 실행 방지. 없으면 `400` |
+| `candidateIds` | O | 후보 공개 식별자 목록. 빈 배열은 `400` |
+| `status` | O | `CONFIRMED` 또는 `EXCLUDED` |
+
+> [!IMPORTANT]
+> **`MODIFIED` 는 일괄로 할 수 없다.** 후보마다 분류가 달라 한 요청으로 표현되지 않는다. 수정은 `FIN-I06` 로 하나씩 한다.
+>
+> 목록은 **중복을 없애고 정렬해서** 처리한다. 순서만 다른 요청은 같은 요청이고, 후보 잠금 순서가 고정돼 겹치는 두 배치가 서로를 기다리는 교착이 생기지 않는다.
+
+### 2. 공개 계약과의 대응
+
+| 계층 | 경로 |
+|---|---|
+| Gateway (공개, `REC-03`) | `POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm` |
+| Financial (내부, `FIN-I07`) | `POST /internal/stores/{storeId}/recurring-candidates/bulk-confirm` |
+
+### 3. Response — 200 OK
+
+`REC-03` 의 응답 본문과 **같다** — `confirmedCount` · `failedCount` · `failures[]` · `twinRebuildRequired`.
+
+> [!IMPORTANT]
+> **부분 실패도 `200` 이다.** 후보 하나가 이미 처리됐다고 전체를 되돌리지 않는다. 실패는 예외가 아니라 `failures` 항목이고, 성공한 확정은 그대로 남는다.
+
+| 실패 사유 | 언제 |
+|---|---|
+| `이미 처리된 후보입니다.` | `DETECTED` 가 아닌 후보 |
+| `반복 거래 후보를 찾을 수 없습니다.` | 없는 후보, 다른 사업장·다른 매장의 후보 |
+
+`confirmedCount` 는 계약의 이름이며 `EXCLUDED` 일괄에도 같은 필드를 쓴다 — 뜻은 "성공 건수" 다.
+
+`twinRebuildRequired` 는 **항상 `true`** 다. 전부 실패한 경우에도 그렇다 — 그 후보들은 이미 확정돼 있고 그 확정이 아직 Twin 에 반영되지 않았을 수 있다. `false` 로 내리면 사용자가 재생성이 필요 없다고 읽는다.
+
+### 4. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 빈 `candidateIds`, `Idempotency-Key` 누락, `CONFIRMED`·`EXCLUDED` 아닌 `status` |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락·형식 오류. **fail-closed** |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 `X-Store-Id` 불일치 |
+| `409` | `IDEMPOTENCY_KEY_REUSED` | 같은 키에 **다른 내용** |
+
+**개별 후보의 404 는 없다.** 없는 후보는 `failures` 로 내려간다 — 하나 때문에 전체가 실패하면 일괄의 의미가 없다.
+
+### 5. 멱등성
+
+키는 `(business_id, store_id, idempotency_key)` 로 범위를 묶어 durable 하게 저장한다 (`BR-022`). Redis 에만 두면 소실 시 같은 일괄 확정이 두 번 적용된다.
+
+| 재요청 | 처리 |
+|---|---|
+| 같은 키 · 같은 내용 | **저장된 당시 결과**를 그대로 준다 |
+| 같은 키 · 다른 내용 | `409 IDEMPOTENCY_KEY_REUSED`. 저장된 결과를 주지 않는다 |
+| 다른 매장 · 같은 키 | 별개 요청이다. 남의 결과를 받지 않는다 |
+
+**현재 상태로 재판단하지 않는다.** 이 호출로 `CONFIRMED` 가 된 후보와 이미 `CONFIRMED` 라 실패한 후보가 지금은 둘 다 `CONFIRMED` 라 구분되지 않는다. 후보별 결과를 저장해 두고 거기서 조립한다.
+
+동시 요청에서 키 INSERT 에 진 쪽은 `UNIQUE` 위반을 받고 **새 트랜잭션에서 이긴 쪽의 결과를 읽어** 돌려준다. 여기서 `500` 을 내면 멱등성 키를 둔 이유가 없어진다.
+
+후보 상태 변경과 결과 저장은 **한 트랜잭션**이다. 갈리면 "확정은 됐는데 재요청이 실패로 답하는" 상태가 생긴다.
+
+### 6. 검증 항목
+
+- [x] 여러 후보가 한 번에 확정·제외된다
+- [x] 일부 실패해도 성공한 확정이 남는다 (`200` + `failures`)
+- [x] 같은 키 재요청이 **당시 결과**를 준다 — 재판단하면 `confirmedCount` 가 0 이 된다
+- [x] 후보 순서만 다른 재요청도 같은 요청이다
+- [x] 같은 키 · 다른 내용 → `409`, 아무것도 처리되지 않는다
+- [x] 다른 매장이 같은 키를 써도 남의 결과를 받지 않는다
+- [x] 없는 후보의 실패도 저장돼 재요청의 `failedCount` 가 흔들리지 않는다
+- [x] 빈 목록 · 키 누락 · `MODIFIED` → `400`
+- [x] 중복된 `candidateId` 는 한 번만 센다

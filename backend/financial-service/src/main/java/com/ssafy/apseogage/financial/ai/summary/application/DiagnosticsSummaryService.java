@@ -43,6 +43,15 @@ public class DiagnosticsSummaryService {
 	private static final String DISCARDED_NOTICE =
 			"요약이 계산 결과와 일치하지 않아 표시하지 않습니다. 아래 수치를 확인해 주세요.";
 
+	/**
+	 * 안전정책 폐기 안내.
+	 *
+	 * <p>숫자 불일치와 <b>다른 문구를 쓴다.</b> 같은 문구를 쓰면 사용자가 "계산이
+	 * 틀렸나" 로 오해한다 — 수치는 정상이고 문장만 기준에 맞지 않은 경우다.
+	 */
+	private static final String SAFETY_DISCARDED_NOTICE =
+			"요약이 안내 기준에 맞지 않아 표시하지 않습니다. 아래 수치를 확인해 주세요.";
+
 	/** 미제공 안내. AI 장애임을 알리되 수치는 볼 수 있음을 밝힌다. */
 	private static final String UNAVAILABLE_NOTICE =
 			"요약을 지금 만들 수 없습니다. 아래 수치는 정상입니다.";
@@ -62,11 +71,15 @@ public class DiagnosticsSummaryService {
 
 	private final SummaryVerifier verifier;
 
+	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
+	private final SafetyPolicyGuard safetyGuard;
+
 	public DiagnosticsSummaryService(
 			List<ReadOnlyTool> tools,
 			MetricAssembler assembler,
 			Optional<SummaryGenerator> generator,
-			SummaryVerifier verifier) {
+			SummaryVerifier verifier,
+			SafetyPolicyGuard safetyGuard) {
 
 		this.twinReadTool = tools.stream()
 				.filter(t -> t.code() == ToolCode.TWIN_SUMMARY_READ)
@@ -76,6 +89,7 @@ public class DiagnosticsSummaryService {
 		this.assembler = assembler;
 		this.generator = generator.orElse(null);
 		this.verifier = verifier;
+		this.safetyGuard = safetyGuard;
 
 		if (this.generator == null) {
 			log.info("SummaryGenerator 구현체가 없다. 진단 요약은 UNAVAILABLE 로 응답하고 "
@@ -151,6 +165,22 @@ public class DiagnosticsSummaryService {
 					// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
 					List.of(),
 					DISCARDED_NOTICE, verification);
+		}
+
+		// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+		//    재생성하지 않는다 — 같은 성향이 재현될 가능성이 높고, 재시도 정책 재설계는
+		//    S15P21A308-298 범위다.
+		SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
+
+		if (!safety.passed()) {
+			// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+			log.warn("요약 안전정책 위반. 폐기한다. reasons={}", safety.reasons());
+			return new DiagnosticsSummary(
+					month, SummaryStatus.DISCARDED,
+					null, null,
+					metrics, basis, coverage,
+					List.of(),
+					SAFETY_DISCARDED_NOTICE, verification);
 		}
 
 		log.debug("요약 교차검증 통과. checked={} twinVersion={}",

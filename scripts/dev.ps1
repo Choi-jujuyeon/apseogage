@@ -64,7 +64,11 @@ $Apps = @(
     @{ Name = 'gateway-api';          Kind = 'gradle'; Port = 8080; PortVar = 'EDGE_PORT';        Health = '/actuator/health' }
     @{ Name = 'auth-service';         Kind = 'gradle'; Port = 8084; PortVar = 'AUTH_PORT';        Health = '/actuator/health' }
     @{ Name = 'financial-service';    Kind = 'gradle'; Port = 8081; PortVar = 'FINANCIAL_PORT';    Health = '/actuator/health' }
-    @{ Name = 'simulation-service';     Kind = 'gradle'; Port = 8082; PortVar = 'SIMULATION_PORT';     Health = '/actuator/health' }
+    # simulation-service 는 로컬에서도 Server A(worker+api) 로 띄운다.
+    # InternalSimulationJobController 는 @Profile("api") 라 'local' 만으로는 등록되지 않는다
+    # (NFR-009 — Server B 가 Gateway 를 우회하는 두 번째 진입점이 되지 않게 하는 방어선).
+    # docker-compose.local.yml 의 simulation-a 와 같은 조합(worker,api)을 맞춘다.
+    @{ Name = 'simulation-service';     Kind = 'gradle'; Port = 8082; PortVar = 'SIMULATION_PORT';     Health = '/actuator/health'; Profiles = 'local,worker,api' }
     @{ Name = 'notification-service'; Kind = 'gradle'; Port = 8083; PortVar = 'NOTIFICATION_PORT'; Health = '/actuator/health' }
     @{ Name = 'ai';                   Kind = 'ai';     Port = 8000; PortVar = 'AI_PORT';           Health = '/health' }
     @{ Name = 'web';                  Kind = 'web';    Port = 5173; PortVar = $null;               Health = '/' }
@@ -332,10 +336,19 @@ function Start-App {
         }
     }
 
-    $proc = Start-Process -FilePath $file -ArgumentList $argList -WorkingDirectory $work `
-                          -RedirectStandardOutput $out -RedirectStandardError $err `
-                          -RedirectStandardInput $NullInput `
-                          -WindowStyle Hidden -PassThru
+    # 일부 앱(simulation-service)은 공통 'local' 과 다른 프로파일 조합이 필요하다.
+    # Start-Process 는 호출 시점의 $env 를 스냅샷으로 물려받으므로, 이 호출 동안만
+    # 바꿨다가 되돌리면 다른 앱에는 영향이 없다.
+    $prevProfiles = $env:SPRING_PROFILES_ACTIVE
+    if ($App.Profiles) { $env:SPRING_PROFILES_ACTIVE = $App.Profiles }
+    try {
+        $proc = Start-Process -FilePath $file -ArgumentList $argList -WorkingDirectory $work `
+                              -RedirectStandardOutput $out -RedirectStandardError $err `
+                              -RedirectStandardInput $NullInput `
+                              -WindowStyle Hidden -PassThru
+    } finally {
+        $env:SPRING_PROFILES_ACTIVE = $prevProfiles
+    }
 
     "$name`t$($proc.Id)" | Add-Content -Path $PidFile -Encoding UTF8
     Write-Info "$name 시작 (PID $($proc.Id)) -> logs\$name.log"

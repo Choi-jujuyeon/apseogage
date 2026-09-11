@@ -163,6 +163,43 @@ POST /internal/ai/narratives
 | body | 문단 배열 |
 | limitations | 해석 한계 문구 |
 | followUpQuestions | 이어 물을 만한 질문 (챗봇) |
+| sections | **이름 붙은 문단.** `purpose=RESULT_EXPLANATION` 에서만 온다 (아래) |
+
+> [!NOTE]
+> **`purpose` 에 따라 구조화 출력 스키마가 다르다** (2026-09-10, `S15P21A308-294`).
+>
+> | purpose | 요구하는 필드 |
+> |---|---|
+> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` | `headline` · `body` · `limitations` · `followUpQuestions` |
+> | `RESULT_EXPLANATION` | **`sections`** · `limitations` |
+>
+> `RESULT_EXPLANATION` 의 `sections` 키는 `when` · `howMuch` · `whatIf` 다 —
+> 공개 계약 `AI-06` 이 이 세 문장을 **각각 다른 자리**에 넣기 때문이다.
+>
+> **`body[]` 로 순서를 맞추지 않는 이유.** `body[0]`=when, `body[1]`=howMuch 로 정하면
+> 모델이 문단을 두 개만 주거나 순서를 바꿨을 때 **엉뚱한 자리에 들어가는데도 교차검증은
+> 통과한다** — 숫자는 맞기 때문이다. "언제"에 금액 설명이 들어가도 아무도 잡지 못한다.
+> 조용히 틀리는 종류라 이름을 붙였다.
+>
+> 두 스키마를 하나로 합치지 않은 이유: 모든 purpose 에 `sections` 를 요구하면 쓰지도
+> 않는 문단을 모델이 매번 만들고, 그 문장까지 교차검증 대상이 되어 폐기 확률만 오른다.
+>
+> `sections` 의 세 문장도 **전부 교차검증 대상**이다. 하나라도 어긋나면 셋 다 버린다 —
+> 한 결과에 대한 하나의 설명이므로 폐기 단위도 전체다.
+
+```json
+{
+  "sections": {
+    "when": "2026년 11월 14일에 잔액이 처음으로 마이너스가 됩니다.",
+    "howMuch": "최대 부족액은 1,240,000원입니다.",
+    "whatIf": ""
+  },
+  "limitations": []
+}
+```
+
+`whatIf` 를 빈 문자열로 두는 것은 정상이다. 개선안은 **다시 계산해야 알 수 있는 값**이라
+Engine 근거가 없으면 만들 수 없다 (아래 §3 "예측값을 만들지 않는다").
 
 ```json
 {

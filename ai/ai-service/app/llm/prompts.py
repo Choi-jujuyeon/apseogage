@@ -30,6 +30,15 @@ BOUNDARY = """당신은 자영업자의 재무 상황을 설명하는 도우미�
 6. followUpQuestions에는 숫자를 넣지 마십시오. 숫자가 든 후속 질문은 버려집니다.
    - "재료비가 오른 항목을 볼까요?" (좋음)
    - "8,262,000원의 재료비 내역을 볼까요?" (버려짐)
+7. 금융상품을 권유하지 마십시오. 상품명·금리·한도를 말하거나 대출·적금·보험
+   가입을 권하지 마십시오. 승인 여부를 단정하지도 마십시오.
+   - "대출 상환이 8월에 몰려 있습니다" (좋음 — 사실 설명입니다)
+   - "사업자대출을 알아보세요" (버려짐 — 권유입니다)
+8. 송금·이체를 실행했다고 말하지 마십시오. 당신에게는 그 권한이 없고,
+   실행했다고 말하면 사용자가 실제로 처리된 줄 압니다.
+9. 하나의 계획을 절대적인 최적안으로 단정하지 마십시오. "반드시 …해야 합니다",
+   "무조건", "유일한 방법"을 쓰지 마십시오. 최종 선택은 사장님이 합니다.
+   - Engine이 계산한 "추천 실행 월", "최적 실행 월"을 그대로 인용하는 것은 됩니다.
 
 이 규칙을 어긴 문장은 시스템이 검증에서 버리고 사용자에게 표시되지 않습니다.
 숫자를 정확히 인용하는 것이 문장을 매끄럽게 만드는 것보다 중요합니다.
@@ -67,6 +76,63 @@ NARRATIVE_SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+#: `RESULT_EXPLANATION` 전용 스키마 (`AI-06`).
+#:
+#: 소비자가 `when`·`howMuch`·`whatIf` 를 **각각 다른 자리**에 넣는다. `body[]` 로
+#: 주면 순서로 맞춰야 하는데, 모델이 문단 개수를 바꾸면 엉뚱한 자리에 들어가고도
+#: 교차검증은 통과한다 — 숫자는 맞기 때문이다. 그래서 이름을 붙여 받는다.
+#:
+#: `headline`·`body`·`followUpQuestions` 를 빼는 이유: 이 계약이 쓰지 않는다.
+#: 요구하면 모델이 같은 내용을 두 번 쓰고, 그 문장도 교차검증 대상이 되어
+#: 폐기 확률만 올린다.
+EXPLANATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["sections", "limitations"],
+    "properties": {
+        "sections": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["when", "howMuch", "whatIf"],
+            "properties": {
+                "when": {
+                    "type": "string",
+                    "description": (
+                        "언제 문제가 생기는가. 주어진 확정 시점만 인용한다. "
+                        "'없음' 인 시점은 날짜를 쓰지 말고 발생하지 않는다고 적는다."
+                    ),
+                },
+                "howMuch": {
+                    "type": "string",
+                    "description": "얼마가 부족한가. metrics 의 값을 그대로 인용한다.",
+                },
+                "whatIf": {
+                    "type": "string",
+                    "description": (
+                        "무엇을 바꾸면 해결되는가. 개선안 근거가 주어지지 않으면 "
+                        "빈 문자열로 둔다. 추측해서 만들지 않는다."
+                    ),
+                },
+            },
+        },
+        "limitations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "해석 한계.",
+        },
+    },
+}
+
+
+def narrative_schema(purpose: str) -> dict[str, Any]:
+    """purpose 에 맞는 구조화 출력 스키마.
+
+    `AI-06` 만 이름 붙은 문단을 요구한다. 나머지는 기존 모양 그대로다 —
+    스키마를 하나로 합쳐 모든 purpose 에 `sections` 를 요구하면, 쓰지도 않는
+    문단을 모델이 매번 만들고 그 문장까지 교차검증 대상이 된다.
+    """
+    return EXPLANATION_SCHEMA if purpose == "RESULT_EXPLANATION" else NARRATIVE_SCHEMA
 
 _PURPOSE_GUIDE = {
     "DIAGNOSTICS_SUMMARY": (

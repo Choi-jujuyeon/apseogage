@@ -73,6 +73,18 @@ public enum ErrorCode {
 			"이미 계산이 진행 중입니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
+	/**
+	 * 반복 후보를 찾을 수 없다 (REC-02·REC-03).
+	 *
+	 * <p>매장 불일치의 {@code RESOURCE_NOT_FOUND} 와 나눈다 — 그쪽은 "이 경로로 볼 수 있는
+	 * 매장이 아니다" 이고 이쪽은 "그 후보가 없다" 다. 둘 다 {@code 404} 라 존재 여부는
+	 * 새지 않는다.
+	 */
+	CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"반복 거래 후보를 찾을 수 없습니다."),
+	/** 이미 확인·수정·제외한 후보를 다시 처리하려 했다 (REC-02, FR-NORM-006). */
+	CANDIDATE_ALREADY_PROCESSED(HttpStatus.CONFLICT,
+			"이미 처리한 후보입니다."),
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,
 			"필수값이 입력되지 않은 카드가 있어 실행할 수 없습니다."),
 	CARD_LOCKED(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -119,7 +131,93 @@ public enum ErrorCode {
 	 * {@code warnings} 에 남긴다. 근거가 하나도 없을 때만 오류다.
 	 */
 	AI_CAPABILITY_UNAVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY,
-			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요.");
+			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요."),
+
+	// ─────────────────────────────────────────────────────────
+	// 데이터 소스 연결 (ds.md DS-01~06 · 규약 §8.4)
+	//
+	// BE-003 이 추가했다. DS-07·08(계좌 소유 확인 발급)은 BE-004 범위라
+	// BANK_ACCOUNT_VERIFICATION_FAILED · _ATTEMPTS_EXCEEDED 는 여기 없다 —
+	// 발급 경로를 만들 때 그쪽에서 추가한다.
+	//
+	// BUSINESS_NOT_FOUND 도 없다. Financial 은 core.business 를 읽지 않으므로
+	// (ArchUnit noCrossServiceDependency · CLAUDE.md §6) "사업장이 없다"를 판정할
+	// 수단이 없다. Gateway 가 Ownership 을 판정해 X-Business-Id 를 넘기는 시점에
+	// 이미 존재가 확인된 것이고, 소스 0건은 정상 신규 사업장이므로 200 빈 배열이다.
+	// ─────────────────────────────────────────────────────────
+
+	/**
+	 * 데이터 소스 없음 (DS-03·04·05).
+	 *
+	 * <p>공통 {@link #RESOURCE_NOT_FOUND} 와 나눠 쓴다 — 화면이 "목록 새로고침"과
+	 * "연결 화면으로 이동"을 구분해야 한다.
+	 *
+	 * <p><b>타 사업장 자원도 이 코드다</b> (규약 §2). 403 을 주면 그 자원이 존재한다는
+	 * 사실이 새어 나간다. DS-04 에서는 소유 확인 ID 가 타 사업장·타 사용자 것일 때도
+	 * 같은 코드로 답한다.
+	 */
+	DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"데이터 소스를 찾을 수 없습니다."),
+
+	/** 동일 유형·계좌가 이미 연결됨 (DS-02). {@code DISCONNECTED} 소스도 여기 걸리고 재연결(DS-04)로 안내한다. */
+	DATA_SOURCE_ALREADY_CONNECTED(HttpStatus.CONFLICT,
+			"이미 연결된 데이터 소스입니다."),
+
+	/**
+	 * 재연결할 수 없는 상태·대상 (DS-04, 규약 §8.4).
+	 *
+	 * <p>{@code FAILED}·{@code DISCONNECTED} 가 아니거나, 새 자격 증명이 기존 소스와
+	 * 다른 유형·adapterMode·provider·외부 자원을 가리킬 때다. 어느 쪽이든
+	 * <b>기존 상태를 바꾸지 않는다.</b>
+	 */
+	DATA_SOURCE_NOT_RECONNECTABLE(HttpStatus.CONFLICT,
+			"지금은 재연결할 수 없는 소스입니다."),
+
+	/** POS 는 DS-04 로 재연결하지 않는다 (규약 §8.5). POS-05 에 {@code reconnectDataSourceId} 를 보내는 흐름으로 안내한다. */
+	POS_RECONNECT_REQUIRES_CONFIRMATION(HttpStatus.CONFLICT,
+			"POS는 새 연결 확인에서 사업장 정보를 다시 확인해야 합니다."),
+
+	/**
+	 * 이미 연결에 사용한 계좌 소유 확인 ID (DS-02·04, 규약 §8.4).
+	 *
+	 * <p>판정 근거는 {@code account_verification.used_at} 이다. 소비는 DataSource
+	 * 생성·갱신과 같은 트랜잭션에서 일어나고, DDL 의
+	 * {@code account_verification_consumption_ck} 가 그것을 강제한다.
+	 */
+	BANK_ACCOUNT_VERIFICATION_ALREADY_USED(HttpStatus.CONFLICT,
+			"이미 연결에 사용한 계좌 확인입니다."),
+
+	/**
+	 * 같은 Idempotency-Key 를 다른 요청 내용에 재사용 (DS-02·04, REC-03, 규약 §8.4).
+	 * 같은 내용이면 오류가 아니라 기존 자원을 200 으로 돌려준다.
+	 */
+	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
+			"같은 요청 키로 다른 내용을 보냈습니다."),
+
+	/** 계좌 소유 확인 만료 (DS-02·04, 규약 §8.4). {@code 404} 가 아니라 {@code 410} 인 이유는 "있었지만 지났다"를 화면이 다르게 안내해야 하기 때문이다. */
+	BANK_ACCOUNT_VERIFICATION_EXPIRED(HttpStatus.GONE,
+			"계좌 확인 시간이 만료되었습니다. 다시 확인해 주세요."),
+
+	/** 소유 확인을 마치지 않고 연결·재연결 시도 (DS-02·04, 규약 §8.4). DataSource 를 만들지 않는다. */
+	BANK_ACCOUNT_NOT_VERIFIED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"계좌 소유 확인을 먼저 완료해 주세요."),
+
+	/**
+	 * 외부 제공자 인증 실패·인가 코드 만료 (DS-02·04).
+	 *
+	 * <p>{@link #EXTERNAL_TOKEN_EXPIRED} 를 재사용하지 않는다 — 코드는 한 번 쓰면
+	 * 다른 의미로 쓰지 않는다는 이 enum 의 규칙이고, {@code ds.md} 가 별도 코드로 정의한다.
+	 */
+	EXTERNAL_AUTH_FAILED(HttpStatus.UNAUTHORIZED,
+			"연동 인증이 만료되었습니다. 다시 연결해 주세요."),
+
+	/**
+	 * 외부 금융·POS 제공자 일시 장애 (DS-02·04·06, 규약 §8.4).
+	 *
+	 * <p>기존 데이터를 지우지 않는다. 화면은 Mock·표준 파일 경로를 대체 수단으로 안내한다.
+	 */
+	EXTERNAL_PROVIDER_UNAVAILABLE(HttpStatus.BAD_GATEWAY,
+			"연동 기관에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
 	private final HttpStatus status;
 	private final String message;

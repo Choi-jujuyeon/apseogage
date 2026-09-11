@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { createScenarioDraftStore } from './scenarioDraftStore'
+import { reconcileCards, type CardDraft, type LegacyCardFields } from './cardDraft'
 import type { Layout } from './layoutHistory'
 import type { PreviewPlacement } from './previewPlacement'
 
 /** Offline prototype input. Never a persisted scenario or a SIM/RES request. */
-export interface PreviewDraftInput {
-  picked: string[] | null
-  amounts: Record<string, number>
-  pickState: { mine: unknown[][]; chainEdit: Record<string, unknown> }
+export interface PreviewDraftInput extends LegacyCardFields {
+  /**
+   * presetId · 정수 원 · 결제 조건 기준의 카드 초안 (FE-012). 이름·만원 필드와 `reconcileCards` 로
+   * 항상 맞춰진다. 화면은 아직 이름·만원 필드를 쓰고, ⑤ 에서 화면별로 옮긴다.
+   */
+  cards: Record<string, CardDraft>
   spans: Layout['span'] | null
-  plans: Record<string, { starts: number[]; len: number }> | null
-  autos: Record<string, boolean> | null
   simType: string
   keepPct: number
   placement: (PreviewPlacement & { basis: string }) | null
@@ -20,6 +21,7 @@ export const createPreviewInput = (amounts: Record<string, number>): PreviewDraf
   picked: null,
   amounts: structuredClone(amounts),
   pickState: { mine: [], chainEdit: {} },
+  cards: {},
   spans: null,
   plans: null,
   autos: null,
@@ -38,7 +40,7 @@ export function usePreviewDraft(amounts: Record<string, number>) {
   const draft = useStore(store, (state) => state.draft)
   const update = useCallback(
     (patch: Partial<PreviewDraftInput>) => {
-      store.getState().edit({ ...store.getState().draft.input, ...patch })
+      store.getState().edit(reconcileCards(store.getState().draft.input, patch))
     },
     [store],
   )

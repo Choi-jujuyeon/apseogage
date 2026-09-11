@@ -699,9 +699,9 @@ GET /stores/{storeId}/scenarios/{scenarioId}/versions
 
 | 항목 | 내용 |
 | --- | --- |
-| 담당 서비스 | Scenario |
+| 담당 서비스 | Simulation — Scenario는 내부 도메인 |
 | 소유 스키마 | `simulation` |
-| 요구사항 | FR-RES-002 ~ 004, FR-TWIN-011, FR-RES-003, FR-RES-004 |
+| 요구사항 | FR-RES-002, FR-RES-003, FR-RES-004, FR-RES-017 · FR-TWIN-011, FR-TWIN-014 · FR-SIM-007, FR-SIM-009, FR-SIM-010, FR-SIM-011 · NFR-035 · BR-007, BR-008, BR-028 |
 | 관련 이벤트 | 없음 |
 
 기준 미래와 최대 3개 시나리오를 동일 기간 축에서 비교합니다. 조건 · 최저 잔액 · Cash Gap · 안전마진 · 비용 · 지연을 함께 반환합니다.
@@ -763,10 +763,15 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
 | columns[].operatingPolicy | v6 OperatingPolicy Snapshot, BASELINE은 null | object/null | O | 공통 계약 참조 |
 | columns[].goalEvaluation | 해당 resultId의 목표 평가, BASELINE은 null | object/null | O | SIM-02와 동일 |
 | columns[].conditions | 적용 조건 목록 | Array | O | `["직원 1명 채용(10월, 잠금)"]` |
-| columns[].metrics.firstCashGapAt | Cash Gap 최초일 | String | X | `2027-02-25` |
-| columns[].metrics.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2027-01-18` |
-| columns[].metrics.minimumBalance | 최저 잔액(원) | number | O | -840000 |
-| columns[].metrics.safetyMargin | 안전마진(원) | number | O | -3840000 |
+| columns[].metrics.riskResolution | 이 열 지표의 계산 해상도. `DAILY` \| `MONTHLY`. 요청 `granularity`와 같다 | String(ENUM) | O | `MONTHLY` |
+| columns[].metrics.firstCashGapAt | Cash Gap 최초일. **`DAILY`일 때만** | String | X | `null` |
+| columns[].metrics.firstReserveBreachAt | 최소 유지 잔액 미달 최초일. **`DAILY`일 때만** | String | X | `null` |
+| columns[].metrics.minimumBalance / minimumBalanceAt | 30일 일별 최저 잔액과 발생일. **`DAILY`일 때만** | number / String | X | `null` |
+| columns[].metrics.minimumReserveMargin | `minimumBalance - minimumReserveAmount`. **`DAILY`일 때만**. 월별 목표 마진과 다름 | number | X | `null` |
+| columns[].metrics.firstCashGapMonth | 월말 잔액이 0원 미만인 최초 월. **`MONTHLY`일 때만** | String | X | `2027-02` |
+| columns[].metrics.firstReserveBreachMonth | 월말 잔액이 `minimumReserveAmount` 미만인 최초 월. **`MONTHLY`일 때만** | String | X | `2027-01` |
+| columns[].metrics.minimumMonthEndBalance / minimumMonthEndBalanceMonth | 최저 월말 잔액과 그 월. **`MONTHLY`일 때만** | number / String | X | `-840000 / 2027-02` |
+| columns[].metrics.minimumGoalMargin | `min(월말 잔액 - 해당 월 목표)`. 월별 목표가 없으면 null. **`MONTHLY`일 때만** | number\|null | X | `-3840000` |
 | columns[].metrics.totalCost | 총 비용(원) | number | O | 18400000 |
 | columns[].metrics.scheduleDelayDays | 일정 지연(일) | number | O | 30 |
 | columns[].metrics.endingBalance | 기말 잔액(원) | number | O | 4120000 |
@@ -785,10 +790,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
       "label": "기준 미래",
       "conditions": [],
       "metrics": {
-        "firstCashGapAt": null,
-        "firstReserveBreachAt": "2026-09-24",
-        "minimumBalance": 2410000,
-        "safetyMargin": -590000,
+        "riskResolution": "MONTHLY",
+        "firstCashGapMonth": null,
+        "firstReserveBreachMonth": "2026-09",
+        "minimumMonthEndBalance": 2410000,
+        "minimumMonthEndBalanceMonth": "2026-09",
+        "minimumGoalMargin": null,
         "totalCost": 0,
         "scheduleDelayDays": 0,
         "endingBalance": 8120000
@@ -802,10 +809,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
       "resultKind": "FINAL",
       "conditions": ["직원 1명 채용(10월, 잠금)", "커피머신 구매(12월, 6개월 분할)"],
       "metrics": {
-        "firstCashGapAt": "2027-02-25",
-        "firstReserveBreachAt": "2027-01-18",
-        "minimumBalance": -840000,
-        "safetyMargin": -3840000,
+        "riskResolution": "MONTHLY",
+        "firstCashGapMonth": "2027-02",
+        "firstReserveBreachMonth": "2027-01",
+        "minimumMonthEndBalance": -840000,
+        "minimumMonthEndBalanceMonth": "2027-02",
+        "minimumGoalMargin": -3840000,
         "totalCost": 18400000,
         "scheduleDelayDays": 30,
         "endingBalance": 4120000
@@ -816,6 +825,25 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/compare
   "dataOrigin": { "actualUntil": "2026-09-04", "expectedUntil": "2026-10-04", "assumptionFrom": "2026-10-05" }
 }
 ```
+
+#### 위험 지표 해상도 정렬 — REVIEW, 2026-09-11
+
+`metrics`가 `granularity`와 무관하게 일자형 필드 하나로 되어 있었다. `granularity=MONTHLY` 요청에
+`firstCashGapAt: "2027-02-25"` 같은 **일자**를 담으면 월말 배열 평가값을 월중 발생일처럼 보이게 해
+`BR-008`·`FR-SIM-007`의 해상도 분리가 무너진다. [계산 API 보완안 §5](../financial-calculation.md#5-위험-지표의-해상도)의
+`dailyRisk`·`monthlyRisk` 이름을 그대로 쓰도록 정렬했다. 같은 결함이 `DASH-01`에도 있었다 —
+[OQ-035](../../open-questions.md) 참조.
+
+| 이전 이름 | 현재 이름 | 정정 사유 |
+| --- | --- | --- |
+| `safetyMargin` | `DAILY`는 `minimumReserveMargin`, `MONTHLY`는 `minimumGoalMargin` | §5가 "API에서 둘을 `safetyMargin` 하나로 합치지 않는다"고 금지했다. 이전 예시값 `-590000`은 SIM-02 `dailyRisk.minimumReserveMargin`과 같은 **일별** 마진이었다 |
+| `firstCashGapAt` / `firstReserveBreachAt` | `MONTHLY`에서는 `firstCashGapMonth` / `firstReserveBreachMonth` | 월별 축 값에 일자 이름을 붙이면 월중 판정이 있는 것처럼 읽힌다 |
+| `minimumBalance` | `MONTHLY`에서는 `minimumMonthEndBalance` (+ `minimumMonthEndBalanceMonth`) | SIM-02 `monthlyRisk`와 같은 이름. 일별 최저(월중)와 다른 값이다 |
+| — | `riskResolution` 신설 | 응답만 보고 이 열이 어떤 해상도인지 확인할 수 있어야 한다 |
+
+`granularity=DAILY`면 일별 이름 5개를, `MONTHLY`면 월별 이름 5개를 담는다. **둘을 동시에 담지 않고
+빈 쪽을 `0`이나 월말일로 채우지 않는다.** `minimumGoalMargin`은 월별 보유 목표가 없는 `BASELINE`에서
+`null`이며 `0`으로 채우지 않는다 (BR-007).
 
 ---
 
@@ -876,3 +904,8 @@ GET /stores/{storeId}/scenarios/compare
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+- [ ]  `metrics.riskResolution`이 요청 `granularity`와 같고 해당 해상도의 필드만 담긴다
+- [ ]  `MONTHLY` 응답에 일자형 위험 필드가 없고, `DAILY` 응답에 월형 위험 필드가 없다
+- [ ]  `minimumReserveMargin`과 `minimumGoalMargin`을 `safetyMargin` 하나로 합치지 않는다
+- [ ]  `BASELINE` 열의 `operatingPolicy`·`goalEvaluation`·`minimumGoalMargin`이 `null`이고 `0`이 아니다
+- [ ]  모든 열이 같은 `twinVersion`·같은 기간 축이며 다른 저장 버전의 결과를 섞지 않는다

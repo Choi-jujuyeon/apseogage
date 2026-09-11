@@ -7,6 +7,12 @@ logging:
     com.github.dockerjava: WARN
 
 apseogage:
+  auth:
+    base-url: http://localhost:0
+  gateway:
+    jwt:
+      # 공통 Context 테스트는 실제 RSA 키가 필요하지 않다. JWT 설정 테스트가 별도로 검증한다.
+      enabled: false
   # 테스트에는 simulation-service 가 없다. 빈 생성에만 필요한 값이고,
   # 접수 테스트는 stub client 를 @Primary 로 꽂아 실제 호출이 일어나지 않는다.
   simulation:

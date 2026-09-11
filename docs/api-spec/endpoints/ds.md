@@ -240,8 +240,8 @@ POST /api/v1/businesses/{businessId}/data-sources
 | --- | --- | --- | --- | --- |
 | type | 소스 유형. `BANK_ACCOUNT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
-| provider | 제공자. `SSAFY_FINANCE` \| `MOCK_BANK` | String | O | `SSAFY_FINANCE` |
-| ownershipVerificationId | `DS-08`에서 `VERIFIED`가 되었고 아직 만료·사용되지 않은 계좌 소유 확인 ID | String | △ (`BANK_ACCOUNT`일 때 O) | `bav_01JT9K3M2Q8X` |
+| provider | 제공자. `SSAFY_FINANCE` \| `MOCK` | String | O | `SSAFY_FINANCE` |
+| ownershipVerificationId | `DS-08`에서 `VERIFIED`가 되었고 아직 만료·사용되지 않은 계좌 소유 확인 ID | String | △ (`BANK_ACCOUNT`일 때 O) | `av_01JT9K3M2Q8X` |
 | authorizationCode | 대출 제공자 인가 코드. **비밀번호·API Key 원문 전달 금지** | String | △ (`LOAN`·`REAL`일 때 O) | `AC_9f2a...` |
 
 > **POS 연결은 이 API로 우회하지 않는다.** `POS-05`에서 서비스 코드를 확인하고 `POS-06`으로 사업장 Snapshot을 보여준 뒤, 사용자가 `POS-08`로 확정해야 POS DataSource를 만든다.
@@ -255,7 +255,7 @@ POST /api/v1/businesses/{businessId}/data-sources
   "type": "BANK_ACCOUNT",
   "adapterMode": "REAL",
   "provider": "SSAFY_FINANCE",
-  "ownershipVerificationId": "bav_01JT9K3M2Q8X"
+  "ownershipVerificationId": "av_01JT9K3M2Q8X"
 }
 ```
 
@@ -558,13 +558,13 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| ownershipVerificationId | `DS-08`에서 `VERIFIED`되었고 아직 만료·사용되지 않았으며 기존 소스와 같은 사용자·사업장·provider·계좌 fingerprint를 가진 소유 확인 ID | String | △ (계좌 재연결 시 O) | `bav_01JT9K3M2Q8X` |
+| ownershipVerificationId | `DS-08`에서 `VERIFIED`되었고 아직 만료·사용되지 않았으며 기존 소스와 같은 사용자·사업장·provider·계좌 fingerprint를 가진 소유 확인 ID | String | △ (계좌 재연결 시 O) | `av_01JT9K3M2Q8X` |
 | authorizationCode | 교환 결과가 기존 소스와 같은 provider·외부 대출 식별자를 가리키는 새 인가 코드 | String | △ (대출·`REAL`일 때 O) | `AC_1a2b3c` |
 | adapterMode | 기존 연동 방식 확인용. 생략하면 기존 값을 사용하며 다른 값으로 전환하려면 연결 해제 후 새 DataSource를 만든다 | String(ENUM) | X | `REAL` |
 
 ```json
 {
-	"ownershipVerificationId": "bav_01JT9K3M2Q8X",
+	"ownershipVerificationId": "av_01JT9K3M2Q8X",
 	"adapterMode": "REAL"
 }
 ```
@@ -855,7 +855,7 @@ GET /api/v1/businesses/{businessId}/bank-accounts
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| provider | 조회할 제공자. `SSAFY_FINANCE` \| `MOCK_BANK` | String | O | `SSAFY_FINANCE` |
+| provider | 조회할 제공자. `SSAFY_FINANCE` \| `MOCK` | String | O | `SSAFY_FINANCE` |
 
 ---
 
@@ -980,7 +980,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications
 | Path | `businessId` | 권한을 확인할 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
 | Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
 | Header | `Idempotency-Key` | 중복 인증 요청 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
-| Body | `provider` | `SSAFY_FINANCE` \| `MOCK_BANK` | String(ENUM) | O | `SSAFY_FINANCE` |
+| Body | `provider` | `SSAFY_FINANCE` \| `MOCK` | String(ENUM) | O | `SSAFY_FINANCE` |
 | Body | `accountId` | `DS-06`에서 선택한 외부 계좌 식별자 | String | △ (목록에서 선택한 경우 O) | `acc_882` |
 | Body | `bankCode` | 직접 입력 계좌의 금융기관 코드 | String | △ (`accountId`가 없을 때 O) | `088` |
 | Body | `accountNumber` | 직접 입력 계좌번호 원문 | String | △ (`accountId`가 없을 때 O) | `110123456789` |
@@ -1001,7 +1001,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | 생성된 소유 확인 리소스의 canonical URI | `/api/v1/businesses/biz_01JAV8.../bank-account-verifications/bav_01JT9...` |
+| `Location` | 생성된 소유 확인 리소스의 canonical URI | `/api/v1/businesses/biz_01JAV8.../bank-account-verifications/av_01JT9...` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
 MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이언트는 Body의 `verificationId`를 보관하고 `Location`에 `/verify`를 붙인 `DS-08`로 인증값을 제출한다. 같은 사용자·사업장·provider·계좌에 만료되지 않은 `PENDING` 요청이 있으면 새 1원 인증을 만들지 않고 기존 리소스와 `Location`을 `200`으로 반환하므로 새로고침 후에도 같은 입력으로 절차를 복원할 수 있다. 타 사용자 요청의 존재는 반환하지 않는다.
@@ -1010,7 +1010,7 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| `verificationId` | 계좌 소유 확인 ID | String | O | `bav_01JT9K3M2Q8X` |
+| `verificationId` | 계좌 소유 확인 ID | String | O | `av_01JT9K3M2Q8X` |
 | `status` | 항상 `PENDING` | String(ENUM) | O | `PENDING` |
 | `verificationMethod` | `ONE_WON` \| `PROVIDER_AUTH` | String(ENUM) | O | `ONE_WON` |
 | `bankName` | 금융기관 표시명 | String | O | `신한은행` |
@@ -1022,7 +1022,7 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
 
 ```json
 {
-  "verificationId": "bav_01JT9K3M2Q8X",
+  "verificationId": "av_01JT9K3M2Q8X",
   "status": "PENDING",
   "verificationMethod": "ONE_WON",
   "bankName": "신한은행",
@@ -1079,7 +1079,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 | 구분 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- | --- |
 | Path | `businessId` | 권한을 확인할 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
-| Path | `verificationId` | DS-07에서 발급한 확인 ID | String | O | `bav_01JT9K3M2Q8X` |
+| Path | `verificationId` | DS-07에서 발급한 확인 ID | String | O | `av_01JT9K3M2Q8X` |
 | Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
 | Body | `verificationCode` | 제공자가 요구한 인증값 | String | O | `308` |
 
@@ -1093,7 +1093,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| `verificationId` | 계좌 소유 확인 ID | String | O | `bav_01JT9K3M2Q8X` |
+| `verificationId` | 계좌 소유 확인 ID | String | O | `av_01JT9K3M2Q8X` |
 | `status` | 성공 시 `VERIFIED` | String(ENUM) | O | `VERIFIED` |
 | `bankName` | 금융기관 표시명 | String | O | `신한은행` |
 | `accountNumberMasked` | 마스킹 계좌번호 | String | O | `110-***-****89` |
@@ -1102,7 +1102,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 
 ```json
 {
-  "verificationId": "bav_01JT9K3M2Q8X",
+  "verificationId": "av_01JT9K3M2Q8X",
   "status": "VERIFIED",
   "bankName": "신한은행",
   "accountNumberMasked": "110-***-****89",

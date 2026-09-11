@@ -1,0 +1,78 @@
+package com.ssafy.apseogage.simulation.ai.explanation.application;
+
+import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
+import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+/**
+ * 결과 행을 <b>인용 가능한 확정 수치·시점</b>으로 바꾼다.
+ *
+ * <p>이 목록이 두 곳에 쓰인다.
+ *
+ * <ol>
+ *   <li>LLM 에게 보내는 Safe Context — "이 숫자만 써라"
+ *   <li>돌아온 문장의 교차검증 — "이 숫자가 아니면 버린다"
+ * </ol>
+ *
+ * <p><b>같은 목록이어야 한다.</b> 둘을 따로 만들면 LLM 에게 준 값과 대조하는 값이
+ * 달라져, 모델이 지시대로 썼는데도 폐기되는 오탐이 생긴다.
+ *
+ * <p><b>기간을 결과의 기준월로 통일한다.</b> 시뮬레이션 결과의 금액은 특정 달의 값이
+ * 아니라 계획 전체 기간의 집계다. 지표마다 다른 기간을 붙이면 검증에는 영향이 없지만
+ * 화면이 "8월 최대 부족액" 처럼 잘못 읽는다.
+ */
+@Component
+public class ExplanationFacts {
+
+	/**
+	 * 금액 지표.
+	 *
+	 * <p><b>0원도 넣는다.</b> 부족액이 0 인 것은 "부족이 없다"는 뜻이고 모델이 인용해야
+	 * 할 값이다. 빼버리면 모델이 "부족액은 0원입니다" 라고 쓸 때 근거가 없어 폐기된다.
+	 */
+	public List<SummaryMetric> metrics(ResultFacts facts) {
+		LocalDate from = facts.baseMonth();
+		LocalDate to = facts.baseMonth();
+
+		List<SummaryMetric> out = new ArrayList<>(4);
+		out.add(SummaryMetric.money("MINIMUM_BALANCE", "최저 잔액",
+				facts.minimumBalance(), from, to));
+		out.add(SummaryMetric.money("MAXIMUM_SHORTFALL", "최대 부족액",
+				facts.maximumShortfall(), from, to));
+		out.add(SummaryMetric.money("SAFETY_MARGIN", "안전마진",
+				facts.safetyMargin(), from, to));
+		out.add(SummaryMetric.money("ENDING_BALANCE", "기말 잔액",
+				facts.endingBalance(), from, to));
+
+		// 원인 금액도 인용 대상이다. 여기 없으면 모델이 원인을 말할 때마다 폐기된다.
+		facts.causes().forEach(cause -> out.add(SummaryMetric.money(
+				"CAUSE_IMPACT_" + out.size(), cause.label(),
+				cause.impactAmount(), from, to)));
+
+		return List.copyOf(out);
+	}
+
+	/**
+	 * 시점.
+	 *
+	 * <p><b>{@code null} 인 시점도 목록에 넣는다.</b> {@link SummaryTimepoint} 의
+	 * {@code date} 가 {@code null} 이면 "그런 시점이 없다"는 뜻이고, 검증기는 그것을
+	 * 근거로 "모델이 없는 날짜를 지어냈다"를 판정한다. 목록에서 빼면 그 판정을 못 한다.
+	 */
+	public List<SummaryTimepoint> timepoints(ResultFacts facts) {
+		return List.of(
+				new SummaryTimepoint("FIRST_CASH_GAP_AT", "자금 부족 시작", facts.firstCashGapAt()),
+				new SummaryTimepoint("CASH_GAP_RECOVERY_AT", "자금 부족 회복",
+						facts.cashGapRecoveryAt()),
+				new SummaryTimepoint("FIRST_RESERVE_BREACH_AT", "예비비 소진",
+						facts.firstReserveBreachAt()),
+				new SummaryTimepoint("RESERVE_RECOVERY_AT", "예비비 회복",
+						facts.reserveRecoveryAt()),
+				new SummaryTimepoint("MINIMUM_BALANCE_AT", "최저 잔액 시점",
+						facts.minimumBalanceAt()));
+	}
+}

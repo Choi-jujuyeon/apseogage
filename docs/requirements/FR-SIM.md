@@ -18,8 +18,8 @@
 | [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-SIM-020 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-010 |
 | [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-009, FR-SIM-015, FR-SIM-018 |
-| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-019, FR-SIM-020 |
-| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-020, FR-SIM-021 |
+| [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-009, FR-SIM-015, FR-SIM-018, FR-SIM-019 |
+| [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018, FR-SIM-020, FR-SIM-021 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
 | [BE-027](../요구사항%20정의서.md#work-be-027) | Simulation 입력 무결성·AI 숫자 차단 구현 | 최태선 | Highest | FR-SIM-001, FR-SIM-002, FR-SIM-003, FR-SIM-004, FR-SIM-005, FR-SIM-006, FR-SIM-007, FR-SIM-008, FR-SIM-009, FR-SIM-010, FR-SIM-011, FR-SIM-012, FR-SIM-014, FR-SIM-015, FR-SIM-016, FR-SIM-017, FR-SIM-018 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-SIM-023 |
@@ -56,7 +56,7 @@
 | FR-SIM-016 | 편집기 미리보기와 최종 결과를 구분해야 한다. | 미리보기에는 `PREVIEW`를 표시하고 저장·비교 기준은 성공한 Engine 결과만 사용한다. | Highest |
 | FR-SIM-017 | 미리보기 계산도 결정론적 규칙을 사용해야 한다. | 같은 입력의 미리보기 결과가 반복 실행에서 변하지 않는다. | Highest |
 | FR-SIM-018 | Result는 데이터 기준 시점·기간·품질·가정·Twin·Scenario·예측 모델·엔진 버전을 포함해야 한다. | 기본 예상과 계획의 동일 기준 및 비용 연동 근거를 추적하고 같은 Snapshot으로 결과를 재현한다. | Highest |
-| FR-SIM-019 | 편집기 입력·최종 결과·Dashboard 반영값은 같은 ScenarioVersion과 SimulationResult를 참조해야 한다. | 입력 변경 후 재실행하면 모든 결과 화면이 같은 버전으로 갱신되고 고정 예시값이 남지 않는다. | Highest |
+| FR-SIM-019 | 편집기 입력·최종 결과·Dashboard 반영값은 같은 ScenarioVersion과 SimulationResult를 참조해야 한다. | 하나의 `resultId`가 일별·월별 두 해상도를 함께 노출하고 조회 시점에 다시 계산하지 않고 저장된 Engine 값을 반환한다. 입력 변경 후 재실행하면 모든 결과 화면이 같은 버전으로 갱신되고 고정 예시값이 남지 않는다. | Highest |
 | FR-SIM-020 | 대출 효과를 적용하면 현금 유입과 부채 증가 및 이후 상환 유출을 함께 계산해야 한다. | 대출 실행 직후 현금만 증가하거나 부채가 누락되는 결과가 생성되지 않는다. | Highest |
 | FR-SIM-021 | 편집기 상단은 12개월 예상 월말 잔액 막대·월별 보유 목표선과 최저 잔액·목표 미달·잠금 정보를 PREVIEW로 표시해야 한다. | endingBalance를 순현금흐름으로 표기하지 않는다. 목표 미달과 현금 음수를 분리하며 입력 변경·계산 중·실패·STALE 상태를 표시한다. 최소/최대 월 표시는 같은 배열 기준이고 월중 안전을 보장하지 않는다. | Highest |
 | FR-SIM-022 | 최종 결과는 원본 SimReport의 판정·잔액 세 장면·유형 적합도·12개월 비교·원인/개선안·카드별 영향·근거·저장 구획을 유지해야 한다. 비교는 동일한 12개월 축의 전년도 실제·현재 계획이며 기본 예상은 선택 표시한다. | 월별 유입·유출·순현금흐름·종료 잔액과 원인·적합성·기여도는 동일 Result 기준이다. FE-009/014/015 분담으로 구획을 삭제하지 않는다. 미제공 근거와 미연동 액션은 원래 위치에 상태/사유를 표시하고 잔액·순현금흐름을 혼용하지 않는다. | Highest |
