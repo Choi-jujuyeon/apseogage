@@ -33,6 +33,28 @@
 마지막 방어선은 키 이름이 아니라 값이다 — `SsafyFinancePoCTest` 8번이 저장된 파일
 전체를 훑어 실제 `apiKey`·`userKey`·계좌번호·`userId` 문자열이 남아 있지 않은지 확인한다.
 
+## probe 계정 (OI-018 검증)
+
+**2026-09-10, BE-003 착수 전 `userId` 형식 검증으로 계정 1건을 만들었다. 되돌릴 수 없다.**
+
+| | |
+| --- | --- |
+| `userId` | `biz-biz_01JAV8Q3M7XKPZ9WY2RTBCDEFG@apseogage.local` |
+| 만든 이유 | OI-018 — 합성 이메일(실제 수신 불가 도메인)을 금융망이 받아 주는지 확인 |
+| 만든 방법 | `ssafyPoc` 태스크가 **아니다.** `SsafyMemberClient` 와 같은 엔드포인트로 `POST /member/search` → `POST /member` 두 번만 직접 호출했다 |
+| 함께 만든 것 | **없다.** 상품·계좌·거래는 만들지 않았다 |
+
+**운영 데이터와 충돌하지 않는다.** 로컬파트가 실제 `businessPublicId` 가 아니라
+`common.md`·`ds.md` 의 **문서 예시 ULID**(`biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` + 1자)에서 왔다.
+실제 사업장이 이 ULID 를 발급받을 확률은 ULID 난수부 충돌 확률과 같다.
+
+또한 이 probe 는 접두사가 `biz-biz_` 인 **구 형식**이다. OI-018 이 최종 채택한 형식은
+`biz-` 를 뺀 `{businessPublicId}@apseogage.local` 이므로, 운영이 만들 주소와 형태부터 다르다.
+
+이 계정으로 확인된 것과 `E4002`·`E4003` 실측(OI-006 해소)은
+[`../open-issues.md`](../open-issues.md) 의 OI-018 · OI-006 에 있다.
+`apiKey`·`userKey` 원문은 어디에도 남기지 않았다.
+
 ## 숫자를 읽기 전에
 
 **계좌 A 의 첫 거래 `191618`("PoC probe string")은 테스트가 만든 것이 아니다.**

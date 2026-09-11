@@ -92,14 +92,14 @@ async def narratives(
         system=prompts.BOUNDARY,
         user=prompts.narrative_user_message(payload),
         name="narrative",
-        schema=prompts.NARRATIVE_SCHEMA,
+        schema=prompts.narrative_schema(request.purpose),
     )
     if error is not None:
         return error
 
     result = schemas.NarrativeResponse(**data)
 
-    if not result.headline.strip() and not any(b.strip() for b in result.body):
+    if result.is_blank():
         # 스키마는 지켰지만 내용이 없다. 안전 필터가 비우는 경우가 있다.
         log.warning("LLM 이 빈 문장을 돌려줬다. purpose=%s", request.purpose)
         return _error(

@@ -419,6 +419,8 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 일반 월별 배열은 첫 월, goalEvaluation.monthly는 첫 월과 목표 미달 월을 발췌한 예시다. 두 배열의 같은 월 endingBalance는 동일하다. 실제 historicalActualMonthly·scenarioMonthly·baselineMonthly는 같은 월 위치 12개를 반환한다. baseMonth=2026-09이면 전망은 2026-09~2027-08, 전년도 실제는 2025-09~2026-08이다. `annualNetCashFlow`는 scenarioMonthly 12개월 순현금흐름 합계, `averageMonthlyNetCashFlow`는 그 합계를 12로 나눈 뒤 원 단위 `HALF_UP`, `negativeNetCashFlowMonthCount`는 월 순현금흐름이 0원 미만인 월 수다. `dailyRisk`는 SIM-03과 같은 30일 일별 원장 결과이고 `monthlyRisk`는 월말 배열 평가다. `minimumReserveMargin`과 월별 목표 `minimumGoalMargin`을 합치거나 월말 값을 일별 위험으로 덮어쓰지 않는다.
 
+하나의 `resultId`가 `dailyRisk`와 `monthlyRisk` 두 해상도를 함께 담는다. 두 해상도를 별도 `resultId`로 나누지 않으며, 응답은 **저장된 Engine 값을 그대로 반환하고 조회 시점에 다시 계산하지 않는다.** 재실행은 새 `resultId`를 만들고 과거 결과를 소급 수정하지 않는다. SIM-03·DASH-01은 같은 `resultId`의 같은 저장값을 본다.
+
 월별 12칸은 캘린더 월이며 **30일 일별 축 뒤에 이어 붙이지 않는다.** 두 축은 같은 입력 Snapshot과 같은 `engineVersion`에서 각각 계산한다. `currentMonthBasis`는 기준월 칸이 `actualThrough` 이전 실제 누적과 그 이후 잔여 예상의 합임을 보여주며 `monthly` 첫 칸의 `cashIn`은 `actualCashIn + expectedCashIn`, `cashOut`은 `actualCashOut + expectedCashOut`과 같아야 한다. 같은 흐름을 실제와 예상에 두 번 넣지 않는다. `firstReserveBreachMonth`는 월말 잔액이 `minimumReserveAmount` 미만인 가장 이른 월, `maximumMonthEndShortfall`은 `max(0, -minimumMonthEndBalance)`다. 월별 목표가 없는 기본 예상에서는 `minimumGoalMargin`이 `null`이며 이때 0원으로 채우지 않는다.
 
 ### 3. 오류 계약
