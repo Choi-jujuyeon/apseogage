@@ -4,6 +4,32 @@
  */
 
 export interface paths {
+    "/api/v1/auth/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이메일 회원가입 (AUTH-02)
+         * @description 서비스 자체 이메일·비밀번호로 가입한다. 인증이 필요 없다.
+         *
+         *     Gateway 는 `Idempotency-Key` 가 UUID 인지만 확인하고 본문은 그대로 Auth 로 넘긴다.
+         *     내부 호출에 `X-Request-Id` 와 `X-Internal-Caller: gateway` 를 붙인다 (공통규약 §13.2).
+         *
+         *     같은 `Idempotency-Key` 로 다시 요청하면 새 계정을 만들지 않고 `200` 으로 기존 세션을
+         *     돌려준다. 최초 성공은 `201` 이다.
+         */
+        post: operations["signup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -31,7 +57,100 @@ export interface paths {
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: never;
+    schemas: {
+        /** @description 이메일 회원가입 요청 (AUTH-02) */
+        SignupRequest: {
+            /**
+             * Format: email
+             * @description 로그인 이메일. RFC 5322 형식
+             * @example owner@example.com
+             */
+            email: string;
+            /**
+             * @description 비밀번호. 8~64자, 영문·숫자·특수문자 중 2종 이상
+             * @example Example!2026
+             */
+            password: string;
+            /**
+             * @description 표시명 (1~20자)
+             * @example 김사장
+             */
+            nickname: string;
+            /**
+             * @description 이용약관 동의. true여야 한다
+             * @example true
+             */
+            termsAgreed: boolean;
+        };
+        /** @description 회원가입·중복 요청 재시도 공통 응답 (AUTH-02) */
+        SignupResponse: {
+            /**
+             * @description 액세스 토큰 (30분)
+             * @example eyJhbGciOiJSUzI1NiJ9...
+             */
+            accessToken: string;
+            /**
+             * @description 리프레시 토큰 (14일). 형식에 의존하지 않는 불투명 값
+             * @example 8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP
+             */
+            refreshToken: string;
+            /**
+             * @description 토큰 타입. 항상 Bearer
+             * @example Bearer
+             * @enum {string}
+             */
+            tokenType: "Bearer";
+            /**
+             * Format: int64
+             * @description 액세스 토큰 만료까지 남은 초
+             * @example 1800
+             */
+            expiresIn: number;
+            /**
+             * @description 이번 요청으로 새로 만들어진 계정인지. 회원가입은 항상 true
+             * @example true
+             */
+            isNewUser: boolean;
+            /** @description 가입한 사용자 */
+            user: components["schemas"]["SignupResponseUser"];
+            /** @description 연결된 로그인 수단 */
+            linkedProviders: ("LOCAL" | "TOSS" | "KAKAO")[];
+        };
+        /** @description 가입한 사용자 */
+        SignupResponseUser: {
+            /**
+             * @description 사용자 공개 ID. 내부 PK 를 노출하지 않는다 (공통규약 §5)
+             * @example usr_01JAV7K3M2Q8XZPWY4RTBCDEFG
+             */
+            userId: string;
+            /**
+             * Format: email
+             * @description 가입 이메일
+             * @example owner@example.com
+             */
+            email: string;
+            /**
+             * @description 표시명
+             * @example 김사장
+             */
+            nickname: string;
+        };
+        ErrorResponse: {
+            /** Format: date-time */
+            timestamp: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            message: string;
+            details: components["schemas"]["FieldError"][];
+            requestId: string;
+        };
+        FieldError: {
+            field: string;
+            reason: string;
+            value?: unknown;
+        };
+    };
     responses: never;
     parameters: never;
     requestBodies: never;
@@ -40,6 +159,72 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    signup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 중복 실행 방지 키 (UUID)
+                 * @example 4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f
+                 */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupRequest"];
+            };
+        };
+        responses: {
+            /** @description 같은 Idempotency-Key 재요청. 새 계정을 만들지 않고 기존 세션을 반환한다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupResponse"];
+                };
+            };
+            /** @description 회원가입 성공 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — Idempotency-Key 누락·형식 오류, 이메일 형식 오류, 비밀번호 정책 위반 (details 에 위반 규칙) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description EMAIL_ALREADY_EXISTS — 기존 로그인·계정 연결 안내, IDEMPOTENCY_KEY_REUSED — 같은 키로 다른 본문을 보냈거나 이전 가입 상태가 변경됨 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;

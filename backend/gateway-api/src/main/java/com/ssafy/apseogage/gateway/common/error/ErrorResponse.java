@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.gateway.common.error;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
 
@@ -17,11 +18,17 @@ import java.util.List;
  * @param requestId 로그 추적 ID. 문의가 들어오면 이 값으로 찾는다
  */
 public record ErrorResponse(
+		@Schema(requiredMode = Schema.RequiredMode.REQUIRED)
 		Instant timestamp,
+		@Schema(requiredMode = Schema.RequiredMode.REQUIRED)
 		int status,
+		@Schema(requiredMode = Schema.RequiredMode.REQUIRED)
 		String code,
+		@Schema(requiredMode = Schema.RequiredMode.REQUIRED)
 		String message,
+		@Schema(requiredMode = Schema.RequiredMode.REQUIRED)
 		List<FieldError> details,
+		@Schema(requiredMode = Schema.RequiredMode.REQUIRED)
 		String requestId) {
 
 	/**
@@ -29,7 +36,10 @@ public record ErrorResponse(
 	 *
 	 * @param value 사용자가 보낸 값. <b>비밀번호·토큰 필드에는 채우지 않는다</b>
 	 */
-	public record FieldError(String field, String reason, Object value) {
+	public record FieldError(
+			@Schema(requiredMode = Schema.RequiredMode.REQUIRED) String field,
+			@Schema(requiredMode = Schema.RequiredMode.REQUIRED) String reason,
+			Object value) {
 
 		public static FieldError of(String field, String reason) {
 			return new FieldError(field, reason, null);
