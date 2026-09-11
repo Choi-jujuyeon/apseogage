@@ -25,17 +25,46 @@ import java.util.Objects;
  * @param metrics     인용 가능한 확정 금액. <b>이 밖의 숫자를 쓰면 폐기된다</b>
  * @param timepoints  인용 가능한 확정 시점. 비어 있으면 문장에 날짜가 있으면 안 된다
  * @param causes      원인 기여도. 비어 있으면 모델에게 원인을 말하지 말라고 지시한다
+ * @param mismatched  재생성 요청일 때 앞선 시도에서 어긋난 지표 코드. <b>값은 담지 않는다</b>
  */
 public record ExplanationSafeContext(
 		String riskVerdict,
 		List<SummaryMetric> metrics,
 		List<SummaryTimepoint> timepoints,
-		List<CauseContribution> causes) {
+		List<CauseContribution> causes,
+		List<String> mismatched) {
 
 	public ExplanationSafeContext {
 		Objects.requireNonNull(riskVerdict, "riskVerdict");
 		metrics = List.copyOf(Objects.requireNonNull(metrics, "metrics"));
 		timepoints = List.copyOf(Objects.requireNonNull(timepoints, "timepoints"));
 		causes = List.copyOf(Objects.requireNonNullElse(causes, List.of()));
+		mismatched = List.copyOf(Objects.requireNonNullElse(mismatched, List.of()));
+	}
+
+	/** 첫 시도. */
+	public ExplanationSafeContext(
+			String riskVerdict,
+			List<SummaryMetric> metrics,
+			List<SummaryTimepoint> timepoints,
+			List<CauseContribution> causes) {
+
+		this(riskVerdict, metrics, timepoints, causes, List.of());
+	}
+
+	/**
+	 * 재생성 시도.
+	 *
+	 * <p>어긋난 <b>지표 코드만</b> 알려 준다. 값을 보내면 모델이 그 값을 문장에 그대로
+	 * 박아 통과시키므로, 검증이 "AI 가 맞는지"가 아니라 "AI 가 지시를 따랐는지"를 보는
+	 * 것이 된다. 챗봇의 {@code ChatSafeContext.retryWith} 와 같은 규칙이다.
+	 */
+	public ExplanationSafeContext retryWith(List<String> mismatchedCodes) {
+		return new ExplanationSafeContext(
+				riskVerdict, metrics, timepoints, causes, mismatchedCodes);
+	}
+
+	public boolean isRetry() {
+		return !mismatched.isEmpty();
 	}
 }

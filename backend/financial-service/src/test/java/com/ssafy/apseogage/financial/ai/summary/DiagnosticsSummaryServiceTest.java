@@ -181,6 +181,109 @@ class DiagnosticsSummaryServiceTest {
 		}
 	}
 
+	/**
+	 * 지정한 순서대로 요약을 내놓고 호출 횟수·입력을 기록하는 Generator.
+	 *
+	 * <p>목록보다 많이 불리면 마지막 것을 계속 낸다 — "3차가 없다"를 호출 횟수로 검증한다.
+	 */
+	private static final class ScriptedGenerator
+			implements Function<SafeContext, GeneratedSummary> {
+
+		private final List<GeneratedSummary> scripted;
+		private final List<SafeContext> received = new java.util.ArrayList<>();
+
+		private ScriptedGenerator(GeneratedSummary... scripted) {
+			this.scripted = List.of(scripted);
+		}
+
+		@Override
+		public GeneratedSummary apply(SafeContext context) {
+			received.add(context);
+			return scripted.get(Math.min(received.size() - 1, scripted.size() - 1));
+		}
+
+		int calls() {
+			return received.size();
+		}
+
+		SafeContext lastContext() {
+			return received.get(received.size() - 1);
+		}
+	}
+
+	@Nested
+	@DisplayName("재생성 (S15P21A308-298)")
+	class Regeneration {
+
+		@Test
+		@DisplayName("1차가 통과하면 생성기를 한 번만 부른다 — 정상 응답에 추가 비용이 없다")
+		void noRetryWhenFirstPasses() {
+			ScriptedGenerator generator = new ScriptedGenerator(new GeneratedSummary(
+					"8월은 순현금흐름이 1,240,000원 늘었습니다.", List.of(), List.of()));
+
+			DiagnosticsSummary result = service(payload(), generator).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(generator.calls()).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("1차 불일치 → 재생성이 맞으면 VERIFIED 다")
+		void retrySucceeds() {
+			ScriptedGenerator generator = new ScriptedGenerator(
+					new GeneratedSummary("순현금흐름이 9,999,999원 늘었습니다.", List.of(), List.of()),
+					new GeneratedSummary("순현금흐름이 1,240,000원 늘었습니다.", List.of(), List.of()));
+
+			DiagnosticsSummary result = service(payload(), generator).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(generator.calls()).isEqualTo(2);
+		}
+
+		@Test
+		@DisplayName("재생성도 어긋나면 폐기하고 3차는 없다")
+		void retryExhausted() {
+			ScriptedGenerator generator = new ScriptedGenerator(new GeneratedSummary(
+					"순현금흐름이 9,999,999원 늘었습니다.", List.of(), List.of()));
+
+			DiagnosticsSummary result = service(payload(), generator).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(generator.calls()).as("최대 2회다").isEqualTo(2);
+			// 수치는 남는다 (FR-AI-013).
+			assertThat(result.metrics()).isNotEmpty();
+		}
+
+		@Test
+		@DisplayName("재생성 요청에 어긋난 지표 코드만 실리고 값은 실리지 않는다")
+		void retryCarriesCodesNotValues() {
+			ScriptedGenerator generator = new ScriptedGenerator(new GeneratedSummary(
+					"순현금흐름이 9,999,999원 늘었습니다.", List.of(), List.of()));
+
+			service(payload(), generator).summarize(CONTEXT, MONTH);
+
+			SafeContext retry = generator.lastContext();
+			assertThat(retry.isRetry()).isTrue();
+			assertThat(retry.mismatched()).isNotEmpty();
+			assertThat(retry.mismatched()).allSatisfy(code ->
+					assertThat(code).doesNotContain("9,999,999").doesNotContain("9999999"));
+		}
+
+		@Test
+		@DisplayName("안전정책 위반은 재생성하지 않는다 — 같은 성향이 재현된다")
+		void safetyViolationIsNotRetried() {
+			ScriptedGenerator generator = new ScriptedGenerator(new GeneratedSummary(
+					"8월은 순현금흐름이 1,240,000원 늘었습니다.",
+					List.of("사업자대출을 알아보세요."), List.of()));
+
+			DiagnosticsSummary result = service(payload(), generator).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(generator.calls()).as("재생성하지 않는다").isEqualTo(1);
+			assertThat(result.notice()).contains("안내 기준");
+		}
+	}
+
 	@Nested
 	@DisplayName("폐기 흐름 — AI 가 틀린 숫자를 말했다")
 	class Discarded {
@@ -385,10 +488,15 @@ class DiagnosticsSummaryServiceTest {
 			assertThat(ctx.confidenceLevel()).isEqualTo("HIGH");
 
 			// 원문 거래·계좌번호를 담을 필드 자체가 없다. 타입이 경계를 강제한다.
+			// mismatched 는 재생성용 **지표 코드**만 담는다 — 값도 원문도 담지 않는다.
 			assertThat(SafeContext.class.getRecordComponents())
 					.extracting(java.lang.reflect.RecordComponent::getName)
 					.containsExactlyInAnyOrder("month", "metrics", "unclassifiedCount",
-							"unmatchedCount", "dataCoverageDays", "confidenceLevel");
+							"unmatchedCount", "dataCoverageDays", "confidenceLevel",
+							"mismatched");
+
+			// 첫 시도에는 비어 있다.
+			assertThat(ctx.isRetry()).isFalse();
 		}
 
 		@Test
