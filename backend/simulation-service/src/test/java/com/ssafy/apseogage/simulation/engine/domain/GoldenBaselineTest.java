@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -352,6 +353,104 @@ class GoldenBaselineTest {
 	}
 
 	// ────────────────────────────────────────────────────────────
+	// runMonthly 골든 대조 (BE-022, Spec 2026-09-10-monthly-projection-engine §테스트 기준)
+
+	@Test
+	@DisplayName("runMonthly 12칸 전체가 골든 정답과 원 단위로 같다 (Baseline)")
+	void runMonthlyMatchesGoldenBaselineRowByRow() {
+		MonthlyProjection projection = runMonthly(List.of());
+		JsonNode expectedMonths = baseline.path("monthly").path("timeline");
+
+		assertThat(projection.months()).hasSize(expectedMonths.size());
+		for (int i = 0; i < expectedMonths.size(); i++) {
+			MonthlyProjection.Month actual = projection.months().get(i);
+			JsonNode want = expectedMonths.get(i);
+			String at = "runMonthly baseline " + want.path("date").asText();
+
+			assertThat(actual.month()).as("%s 월", at)
+					.isEqualTo(YearMonth.from(LocalDate.parse(want.path("date").asText())));
+			assertThat(actual.startingBalance().won()).as("%s 시작 잔액", at)
+					.isEqualTo(want.path("openingBalance").asLong());
+			assertThat(actual.cashIn().won()).as("%s 유입", at).isEqualTo(want.path("inflow").asLong());
+			assertThat(actual.cashOut().won()).as("%s 유출", at).isEqualTo(want.path("outflow").asLong());
+			assertThat(actual.endingBalance().won()).as("%s 월말 잔액", at)
+					.isEqualTo(want.path("closingBalance").asLong());
+		}
+
+		// 리뷰 M-10 — 손검산 앵커 (hand-check.md §5): runMonthly 경로는 monthStartBalance +
+		// actualCashIn/Out 으로 첫 칸을 만들어 run()+PlanningPeriod 경로(anchorFirstMonthlyBucket)
+		// 와 계산 경로가 다르다 — 그 테스트로 대체되지 않는다. 리터럴로 직접 고정한다.
+		assertThat(projection.months().get(0).endingBalance().won()).isEqualTo(22_003_600L);
+
+		// 리뷰 M-2 — 골든 앵커 (hand-check.md §5): 2026-11 순현금흐름 = 18,193,300 - 36,831,400.
+		// Spec 「골든 대조」가 명시한 리터럴이며 위 루프는 netCashFlow 를 검사하지 않는다
+		// (골든 JSON 에 그 필드가 없어 루프로는 잡히지 않는다).
+		assertThat(projection.months().get(2).netCashFlow().won()).isEqualTo(-18_638_100L);
+
+		// 리뷰 H-1 — engineVersion 이 결과에 실린다 (FR-SIM-015).
+		assertThat(projection.engineVersion()).isEqualTo(SimulationEngine.ENGINE_VERSION);
+
+		// 손검산 앵커 (hand-check.md §5, §6) — 계약 규칙(< minimumReserve, 음수 포함)으로
+		// reserveBreachMonthCount 를 리터럴로 고정한다. golden 의 reserveBreach 필드(음수 제외)와는
+		// 다른 값이다 — GoldenBaselineTest 클래스 상단 "월단위 축" 설명과 별개로, 이 프로젝트가
+		// 개정한 BR-006(RunDailyTest/DailyLedger.Day 와 동일 규칙)을 월별 축에도 그대로 적용한다.
+		MonthlyRisk risk = projection.risk();
+		assertThat(risk.minimumMonthEndBalance().won()).isEqualTo(-2_117_500L);
+		assertThat(risk.minimumMonthEndBalanceMonth()).isEqualTo(YearMonth.of(2027, 3));
+		assertThat(risk.maximumMonthEndShortfall().won()).isEqualTo(2_117_500L);
+		assertThat(risk.firstCashGapMonth()).isEqualTo(YearMonth.of(2027, 2));
+		assertThat(risk.cashGapRecoveryMonth()).isEqualTo(YearMonth.of(2027, 6));
+		assertThat(risk.firstReserveBreachMonth()).isEqualTo(YearMonth.of(2026, 11));
+		assertThat(risk.reserveRecoveryMonth()).isEqualTo(YearMonth.of(2027, 7));
+		assertThat(risk.reserveBreachMonthCount())
+				.as("개정 BR-006 — 음수 달도 위반에 포함한다 (Fixture 의 reserveBreach 필드는 음수를 제외해 4개월)")
+				.isEqualTo(8);
+		assertThat(risk.minimumGoalMargin())
+				.as("골든에 OperatingPolicy 가 없다 — 0원이 아니라 null")
+				.isNull();
+
+		// 리뷰 H-2 — riskBasis 가 계약 필드(from·to·resolution·limitations)를 담는다 (BR-008).
+		MonthlyRiskBasis riskBasis = risk.riskBasis();
+		assertThat(riskBasis.from()).isEqualTo(YearMonth.of(2026, 9));
+		assertThat(riskBasis.to()).isEqualTo(YearMonth.of(2027, 8));
+		assertThat(riskBasis.resolution()).isEqualTo("MONTHLY");
+		assertThat(riskBasis.limitations()).contains("월말 자료만으로 월중 위험을 판정하지 않습니다.");
+	}
+
+	@Test
+	@DisplayName("runMonthly 도 같은 입력을 두 번 계산하면 완전히 같다 (NFR-001)")
+	void runMonthlyRepeatedRunsAreIdentical() {
+		assertThat(runMonthly(List.of())).isEqualTo(runMonthly(List.of()));
+	}
+
+	@Test
+	@DisplayName("두 축은 같은 입력을 겹쳐서 각자 계산하고 서로 이어 붙지 않는다 (BR-008)")
+	void dailyAndMonthlyAxesOverlapWithoutChaining() {
+		DailyLedger daily = runDaily(List.of());
+		MonthlyProjection monthly = runMonthly(List.of());
+
+		// 월별 마지막 칸의 말일은 baseMonth+11 말일이다 — baseDate+29일+12개월(사실상 13개월)이 아니다.
+		// 리뷰 M-1: 13개월 결합이었다면 월별 마지막 칸 말일이 daily 마지막 날(baseDate+29일)로부터
+		// 정확히 12개월 뒤(2027-09-29)였을 것이다. 실제 마지막 칸 말일(2027-08-31)과 다르다는 것을
+		// 직접 비교해 "말일이 baseDate+29일+12개월이 아니다"를 검증한다 — 항상 참인 비교가 아니다.
+		LocalDate lastDailyDate = daily.days().get(29).date();
+		LocalDate wouldBeLastMonthlyEndIfChained = lastDailyDate.plusMonths(12);
+		LocalDate actualLastMonthlyEnd = monthly.months().get(11).month().atEndOfMonth();
+		assertThat(actualLastMonthlyEnd).isEqualTo(LocalDate.of(2027, 8, 31));
+		assertThat(actualLastMonthlyEnd).isNotEqualTo(wouldBeLastMonthlyEndIfChained);
+
+		// 일별 30칸(2026-09-01~09-30)은 모두 월별 기준월 칸(2026-09) 하나에 겹쳐 들어간다.
+		assertThat(daily.days()).allSatisfy(day ->
+				assertThat(YearMonth.from(day.date())).isEqualTo(monthly.months().get(0).month()));
+
+		// 겹치는 것이 정상이다 — 월별 기준월 칸의 유입이 일별 30칸 유입 합과 같다(같은 30일이
+		// 정확히 기준월 전체이기 때문. 기준일이 월초인 이 골든 Fixture 에서만 성립하는 항등식).
+		Money dailySumInflow = daily.days().stream().map(DailyLedger.Day::cashIn)
+				.reduce(Money.ZERO, Money::plus);
+		assertThat(monthly.months().get(0).cashIn()).isEqualTo(dailySumInflow);
+	}
+
+	// ────────────────────────────────────────────────────────────
 
 	private PlanningPeriod dailyAxis() {
 		return new PlanningPeriod(baseDate(), PlanningPeriod.DEFAULT_DAILY_DAYS, 0);
@@ -396,6 +495,39 @@ class GoldenBaselineTest {
 				entries);
 
 		return engine.runDaily(input);
+	}
+
+	/**
+	 * 골든 Fixture 로 {@link SimulationEngine#runMonthly} 를 돌린다.
+	 *
+	 * <p>{@code asOfDate}(2026-08-31)가 기준월(2026-09) 이전이라 당월 실제 누적은 0 이고
+	 * {@code monthStartBalance = openingBalance}다 — hand-check.md §3·§5 가 이 값(18,007,900원)을
+	 * 그대로 월단위 첫 구간 시작 잔액으로 쓰는 이유다. {@code coverageThrough} 는 골든이
+	 * {@code baseMonth+11} 까지 이미 채워져 있으므로 그 값을 그대로 쓴다 — 프로덕션의
+	 * OQ-031 미결 거부는 {@code RestTwinSnapshotClientMonthlyNormalizationTest} 가 별도로 검증한다.
+	 */
+	private MonthlyProjection runMonthly(List<CashflowEntry> scenarioEntries) {
+		List<CashflowEntry> entries = new ArrayList<>(entriesOf(twin.path("entries")));
+		entries.addAll(scenarioEntries);
+
+		YearMonth baseMonth = YearMonth.from(baseDate());
+		MonthlyProjectionInput input = new MonthlyProjectionInput(
+				twin.path("storeId").asLong(),
+				twin.path("twinVersion").asLong(),
+				baseDate(),
+				LocalDate.parse(twin.path("asOfDate").asText()),
+				Money.of(twin.path("openingBalance").asLong()),
+				Money.of(twin.path("openingBalance").asLong()),
+				Money.ZERO,
+				Money.ZERO,
+				Money.of(twin.path("minimumReserve").asLong()),
+				null,
+				baseMonth.plusMonths(11).atEndOfMonth(),
+				"HIGH",
+				List.of(),
+				entries);
+
+		return engine.runMonthly(input);
 	}
 
 	private static void assertDailyRiskMatches(

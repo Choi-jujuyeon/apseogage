@@ -3,7 +3,7 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-10 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설 · OQ-032 신설)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-11 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설 · OQ-032 신설 · OQ-033 신설 후 BE-023 으로 RESOLVED · OQ-034 신설)
 >
 > **OQ-026~030 은 원래 021~025 였다.** 227(Seed/Backtest)이 같은 번호를 쓰고 있어 2026-09-10 에 재번호했다. 그쪽 참조가 생성기(`infra/seed/tools/generate_seed.py`)와 데이터 파일(`scenario-inputs.json` 의 `openQuestion`)에 박혀 있어, 옮기면 seed 재생성이 필요하다. 내 참조는 전부 평문이라 **비켜 준 쪽이 내 쪽**이다.
 >
@@ -901,11 +901,94 @@ Migration 을 추가하고 Job Worker 를 고치면 최소 변경 원칙(CLAUDE.
 **2026-09-10 사용자 확인**: `sim.md` 를 포함한 Simulation 영역이 모두 같은 담당(최태선)이며
 BE-023 에서 위 2단계를 함께 반영하기로 했다.
 
+**2026-09-10 추가 제약 (BE-023 범위 정리 중 확인)**: 위 2단계의 "Run 당 DAILY/MONTHLY 2행"
+권고는 **`resultId` 계약과 충돌한다.** `simulation.simulation_result.public_id` 가 API 의
+`resultId`(`res_ULID`)이고, `SIM-02` 는 **하나의 `resultId` 응답에 `dailyRisk` 와 `monthlyRisk`
+를 함께** 담는다. `SIM-03` 도 `/simulation-results/{resultId}/daily` 로 같은 id 를 쓴다.
+2행으로 나누면 `resultId` 가 둘이 되어 두 계약이 깨진다.
+
+따라서 저장 형태는 **① 한 행에 일별·월별 지표를 서로 다른 컬럼으로 두기** 또는
+**② 2행 + 대표 행 하나만 `public_id` 보유** 중에서 BE-023 Spec 이 고른다. 이 OQ 의 결정
+(축 분리·조회 시 재계산 금지)은 그대로 유지되며 바뀌는 것은 물리 저장 형태뿐이다.
+
+함께 확인된 것: `simulation_result.safety_margin` 의 COMMENT 가
+`BR-007 최저 예상 잔액 - 최소 유지 잔액 (FR-SIM-009)` 인데, 확정 계약에서 **BR-007 은 월별
+목표 마진(`minimumGoalMargin`)** 이고 `최저 잔액 - 최소 유지 잔액` 은 **일별
+`minimumReserveMargin`** 이다. 한 컬럼이 서로 다른 두 지표를 가리키므로 BE-023 에서
+컬럼과 주석을 함께 분리한다.
+
+---
+
+## OQ-034 — `recurringFlows`에 시각이 없어 `asOf` 당일 발생분의 반영 여부를 가릴 수 없다
+
+**상태**: `OPEN` — 최태선(BE-022) 결정, Financial(FIN-I01 소유) 확인 필요
+
+**관련 요구사항**: FR-TWIN-007("잔액 기준 **시각** 이전의 당월 실제 누적과 그 이후 잔여 예상을
+중복 없이 결합"), `docs/api-spec/endpoints/twin.md`·`sim.md`("같은 흐름을 두 번 세지 않는다"),
+BR-002, BR-003, NFR-001
+
+### 어떻게 드러났나
+
+2026-09-10~11 BE-022 REVIEW 2·3차. 기준월 칸은 `monthToDate`(= `[기준월 1일, asOf]`의 실제
+누적)와 `entries`(= `asOf` 이후 잔여 예상)를 합쳐 만든다. 그 경계가 `asOf`인데, 초기 구현은
+어댑터가 `asOf`와 `expectedAt`을 `.toLocalDate()`로 잘라 **시각을 버리고** 있었다. 그래서
+당일 흐름이 실제 누적에 이미 잡혔는지 가릴 수 없었고, 세 번에 걸쳐 방향만 바뀌었다 —
+당일 포함(이중 계산) → 당일 전체 제외(누락).
+
+3차 검토에서 전제 자체가 틀렸음이 확인됐다: `docs/api-spec/internal/financial.md` §2는
+`asOf`와 `expectedFlows[].expectedAt`을 **datetime**으로 정의하고 "첫 버킷은 **이 시각 이후**
+흐름부터 합산한다"고 못박는다. 응답 예시의 `asOf`도 `09:00`·`10:00` 같은 **일 중간** 값이라
+"하루의 끝"으로 볼 수도 없다. 즉 경계 정보는 계약에 **이미 있었고 구현이 버린 것**이었다.
+
+**해결된 부분**: 어댑터(`RestTwinSnapshotClient.monthlyEntries`)가 instant끼리 비교하도록
+고쳤다. `expectedFlows`는 `expectedAt <= asOf`면 버리고 그 이후면 남긴다 — 같은 날이어도
+원 단위로 정확하다(중복도 누락도 없다). 엔진은 시각을 갖고 있지 않으므로 판정을 하지 않고
+`date < balanceAsOf`만 방어적 하한으로 둔다.
+
+**남은 것 — 이 OQ의 실제 범위**: `recurringFlows`는 `dayOfMonth`만 주고 **시각이 없다.**
+발생일이 `asOf` 당일이면 이미 실제 누적에 잡혔는지 가릴 방법이 계약에 없다. 현재 구현은
+`monthToDate`가 `[기준월 1일, asOf]`를 담당한다는 계약에 맞춰 **그 날 발생분을 버린다.**
+그 결과 그날 늦게 잡힌 반복비를 놓칠 수 있다.
+
+**주의 — 어느 쪽도 "안전한 방향"이 아니다.** 버려지는 것이 유입이면 잔액을 과소평가하지만,
+**유출이면 과대평가**해 Cash Gap·최소 유지 잔액 위반을 늦게 잡거나 놓친다. 반대로 포함시키면
+그 반대로 틀린다. 어느 쪽으로 틀릴지는 그날의 순부호에 달렸으므로 한쪽을 "보수적"이라고
+정당화할 수 없다.
+
+### 선택지와 영향
+
+1. **현행 유지 — `recurringFlows`의 `asOf` 당일 발생분을 버린다.** 추가 작업 없음.
+   `monthToDate` 계약과 일관되지만, 그날 늦게 잡힌 반복비를 놓친다(부호에 따라 양방향 오차).
+2. **FIN-I01 `recurringFlows`에 시각 또는 "이미 반영됨" 플래그를 추가한다.** 근본 해결이다.
+   Financial 소유 계약 개정이 필요하고 `FIN-I01`·`TWIN-05`·`SIM-02` 검증 항목이 함께 바뀐다.
+3. **`monthToDate`에 "반복비 포함 여부"를 명시하도록 계약을 좁힌다.** 시각을 추가하지 않고도
+   경계를 확정할 수 있다. 2번보다 변경 폭이 작지만 여전히 Financial 합의가 필요하다.
+
+**추천**: 3번. 시각 필드를 새로 만들지 않고도 "그 날 반복비를 `monthToDate`가 셌는가"만
+계약에 적으면 모호성이 사라진다. 결정 전까지는 1번(현행)을 유지하되, 이 한계를 결과
+`limitations`에 남길지도 함께 정한다.
+
+**일별 축(BE-021)에 대하여**: `runDaily`는 `actualCashIn` 같은 별도 누적 필드 없이
+`openingBalance` 하나로 시작하지만, 그 값 역시 `asOf` 시점 잔액이므로 당일 흐름을 첫 칸에
+접으면 같은 종류의 겹침이 생길 수 있다. 3차 검토가 이 점을 지적했다 — 일별 축에도 같은
+경계 규칙을 적용할지는 이 OQ의 결정과 함께 판단한다(BE-021 Spec도 미Merge다).
+
+**번호 부여 근거**: 처음엔 `OQ-032` 로 신설했다(당시 `origin/Develop` 의 다음 번호가 032였고
+교차 브랜치 확인도 했다). 그런데 그 사이 `AI-06`(`S15P21A308-294`) 브랜치가 **먼저 머지**되며
+032 를 가져가, 병합 시점에 `OQ-034` 로 재번호했다 — 이미 머지된 쪽이 우선이다. OQ-033 은
+같은 작업 트리의 BE-023 건이 쓰고 있어 건너뛰었다. "갱신 규칙" 의 교차 브랜치 확인을 해도
+**확인 시점 이후 머지되는 브랜치**는 잡히지 않는다는 사례로 남긴다.
+
+**반영해야 할 곳(결정 시)**: `docs/api-spec/internal/financial.md` §FIN-I01,
+`docs/specs/2026-09-10-monthly-projection-engine.md` §핵심 설계 5·§8,
+`docs/specs/2026-09-10-daily-cashflow-engine.md`(일별 축에도 적용 시),
+`RestTwinSnapshotClient.monthlyEntries`.
+
 ---
 
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **033**)
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **035**)
 - **번호를 붙이기 전에 미병합 브랜치까지 확인한다.** `origin/Develop` 만 보면 다른 사람의
   작업 브랜치에 있는 번호가 보이지 않아 2026-09-10 에 실제로 겹쳤다:
   ```bash
@@ -991,3 +1074,70 @@ BE-023 에서 위 2단계를 함께 반영하기로 했다.
 **반영해야 할 곳(결정 시)**: `docs/api-spec/endpoints/ai.md` §AI-06(필수 여부·`503` 행), `docs/요구사항 정의서.md#work-be-025`, `docs/specs/2026-09-10-simulation-result-explanation.md`, 그리고 `whatIf` 생산자를 정할 업무 이슈.
 
 **번호 부여 근거**: `origin/Develop` 의 `docs/open-questions.md` 를 확인해 다음 번호가 032 임을 보고 붙였다 (갱신 규칙의 교차 브랜치 확인).
+
+---
+
+## OQ-033 — `BR-006` 위반 판정이 엔진 안에서 두 갈래로 갈려 있다 (계산 규칙 vs 표시 규칙)
+
+**상태**: `RESOLVED` (2026-09-11) — **BE-023 에서 함께 고친다.** 결정 사항이 아니라 구현 부채다.
+
+**관련 요구사항**: BR-006, FR-SIM-006 (Highest), FR-RES-014 (Highest), FR-SIM-010, NFR-002
+
+### 어떻게 드러났나
+
+2026-09-11 QA-003 Phase A 리뷰 중. 같은 `simulation-service` 안에서 같은 개념(BR-006)을
+서로 다른 술어로 판정하는 구현이 **둘** 있다.
+
+```java
+// CashflowTimeline.Point:73 — engine.run() 경로. 프로덕션 Worker 가 쓰고 DB 에 저장하는 값
+return !closingBalance.isNegative() && closingBalance.isLessThan(minimumReserve);  // 음수 제외
+
+// DailyLedger.Day:69 · MonthlyProjection.Month:90 — runDaily·runMonthly (BE-021·022 신규 API)
+return endingBalance.isLessThan(minimumReserve);                                   // 음수 포함
+```
+
+`SimulationJobWorker:281` 이 `engine.run()` 을 호출하고 그 결과가 `SimulationResult.from()` 으로
+저장되므로, **현재 DB 에 들어가는 `first_reserve_breach_at` 은 실제 최초 위반보다 늦을 수 있다.**
+골든 Fixture 로 계산하면 CASE-09 월별 축에서 실제 최초 위반은 `2026-11` 인데 배타 규칙은
+`2027-02`(Cash Gap 시작월)로 잡는다 — 3개월 지연이다.
+
+### 왜 결정 사항이 아닌가
+
+요구사항 둘이 충돌하는 것처럼 보이지만 **고도가 다르다.** 읽어 보면 갈라지지 않는다.
+
+| 정본 | 문구 | 무엇을 규정하나 |
+|---|---|---|
+| `BR-006` | "예상 종료 잔액이 고정된 `minimumReserveAmount` 미만인 상태이며 Cash Gap 과 별도다" | 상태 정의 — 하한 조건 없음 |
+| `FR-SIM-006` | "`minimumReserveAmount` 미만인 가장 이른 날을 반환한다 … **양수 잔액 위반을 Cash Gap 으로 표시하지** 않는다" | **계산**. 마지막 절은 라벨링 금지이지 음수를 위반에서 빼라는 말이 아니다 |
+| `FR-RES-014` | "**결과 화면의 '부족' 용어**는 … 0원 미만일 때만 Cash Gap 이고, 0원 이상이지만 미만이면 위반으로 표시한다" | **화면 표시 범주**. 여기서만 배타다 |
+
+즉 **계산은 음수 포함(BR-006·FR-SIM-006), 표시 범주만 배타(FR-RES-014)** 가 정본의 일관된 독해다.
+`CashflowTimeline.Point:73` 은 표시 규칙을 계산 계층에 내려 쓴 것이고, 그 Javadoc 이 근거로
+`FR-RES-014` 를 인용하는 것이 바로 그 고도 오류의 흔적이다. 고를 것이 없다.
+
+### 같은 오독이 번진 곳
+
+1. `infra/seed/hand-check/1.0.0.md:121` — "위반의 정의가 `0원 이상`이기 때문이다". `BR-006` 문언에
+   없는 하한을 정의로 서술한다. **동결 문서라 이 작업에서 고치지 않는다** — INF-003 으로 넘긴다.
+2. `GoldenBaselineTest:195` — DisplayName 이 배타 규칙을 **`FR-SIM-006` 근거로** 초록 고정한다.
+   근거 오귀속이다. `engine.run()` 경로를 검증하므로 지금은 통과하지만, 그 경로가 정리되면 함께 정리한다.
+3. 골든 `scenario-results.json` 의 `reserveBreach` 필드도 같은 배타 규칙으로 생성돼 있어,
+   Cash Gap 이 있는 케이스에서는 개정 규칙의 정답과 다르다. QA-003 이 이 필드를 직접 대조하지 않고
+   독립 재계산값으로 교차검증하는 이유다 (`GoldenScenarioRegressionTest`).
+
+### 어디를 고치나 (BE-023)
+
+**신규 API 는 고치지 않는다.** `DailyLedger`·`MonthlyProjection` 이 이미 정본대로다.
+잘못된 것은 `engine.run()` 경로이며, BE-023 이 Worker 를 `runDaily`·`runMonthly` 로 옮기면서
+함께 정리한다 (`docs/specs/2026-09-10-simulation-result-persistence.md` §구현 범위 1).
+
+1. `SimulationJobWorker` 가 두 축을 각각 호출하도록 바뀌면 `CashflowTimeline.Point.isReserveBreach`
+   는 저장 경로에서 빠진다. 남겨 둘 경우 이름을 표시 범주임이 드러나게 바꾸고(예: `isReserveBreachOnly`)
+   Javadoc 의 `FR-RES-014` 인용을 "표시 범주" 로 한정한다.
+2. 표시 배타 규칙이 필요한 곳은 화면 계층이다. 계산 결과(포함)에서 화면이 분기한다 — FR-RES-014 는
+   그 분기를 요구하는 것이지 계산을 바꾸라는 것이 아니다.
+3. `GoldenBaselineTest:195` 와 `hand-check.md:121` 의 근거 오귀속을 정정 대상으로 인계한다.
+
+**QA-003 범위에서는 고치지 않았다.** 테스트는 이미 정본대로(포함) 단언하며, 이 OQ 는 그 판단의
+근거와 남은 정리 대상을 기록한 것이다.
+

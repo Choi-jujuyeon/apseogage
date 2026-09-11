@@ -265,6 +265,170 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 				entries);
 	}
 
+	/**
+	 * FIN-I01 응답을 {@link com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput}으로
+	 * 정규화한다 (BE-022, Spec 2026-09-10-monthly-projection-engine §8).
+	 *
+	 * <p>{@link #toDailyLedgerInput}과 <b>다른 규칙</b>을 쓴다:
+	 * <ul>
+	 *   <li>{@code recurringFlows}는 {@code baseMonth+11} 말일까지 펼친다 — 일별 축의
+	 *       {@code baseDate + 29일} 상한과 별개의 값이다. 반복비는 규칙 기반이라 기계적으로
+	 *       12개월 펼칠 수 있다
+	 *   <li>{@code monthToDate}가 응답에 없으면 0원으로 채우지 않고 거부한다 (OQ-031)
+	 *   <li>{@code coverageThrough}는 <b>정직하게</b> {@code baseDate + 29일}로 선언한다.
+	 *       FIN-I01이 아직 12개월 전망({@code monthlyBaseline})을 주지 않아, recurringFlows를
+	 *       기계적으로 12개월 펼쳐도 실제로 "완전하다"고 보장되는 범위는 확정 예정 흐름
+	 *       (expectedFlows)이 미치는 근거뿐이고 그건 일별 축과 같은 한계다. 이 값을
+	 *       {@code baseMonth+11} 말일로 낙관적으로 적어
+	 *       {@link com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput}의
+	 *       {@code coverageThrough} 검사를 통과시키지 않는다 — 그 결과 프로덕션 경로는
+	 *       현재 이 검사에서 거부되고, 그 거부 자체가 OQ-031이 미결이라는 사실의 증거로 남는다
+	 *   <li>{@code monthlyGoals}는 {@code null}이다 — 월별 보유 목표 산정은 BE-024 소유다
+	 * </ul>
+	 *
+	 * @param minimumReserve 접수 시 고정한 최소 유지 잔액. 출처는 OQ 미결정 — 호출자가 넘긴다
+	 * @param baseDate 계산 기준일. 출처는 OQ 미결정 — 호출자가 넘긴다
+	 * @throws IllegalArgumentException 응답이 계약을 어기거나(형식 오류), 12개월 전망 입력이
+	 *     없어 {@code coverageThrough} 검사에 걸림(OQ-031) — 둘 다 재시도해도 같은 결과다
+	 */
+	public static com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput toMonthlyProjectionInput(
+			Map<String, Object> body, long storeId, long twinVersion, Money minimumReserve, LocalDate baseDate) {
+		try {
+			return toMonthlyProjectionInputOrThrow(body, storeId, twinVersion, minimumReserve, baseDate);
+		} catch (TwinUnavailableException | java.time.format.DateTimeParseException | ClassCastException malformed) {
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+		}
+	}
+
+	private static com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput
+			toMonthlyProjectionInputOrThrow(
+			Map<String, Object> body, long storeId, long twinVersion, Money minimumReserve, LocalDate baseDate) {
+
+		LocalDate balanceAsOf = OffsetDateTime.parse(str(body, "asOf")).atZoneSameInstant(KST).toLocalDate();
+		String confidenceLevel = (String) body.get("confidenceLevel");
+		if (!"HIGH".equals(confidenceLevel) && !"MEDIUM".equals(confidenceLevel) && !"LOW".equals(confidenceLevel)) {
+			throw new IllegalArgumentException("FIN-I01 confidenceLevel 이 없거나 알 수 없다: " + confidenceLevel);
+		}
+		@SuppressWarnings("unchecked")
+		List<String> limitations = (List<String>) body.get("limitations");
+		if (limitations == null) {
+			throw new IllegalArgumentException("FIN-I01 응답에 limitations 가 없다");
+		}
+		Money openingBalance = Money.of(lng(body.get("currentCashBalance")));
+
+		Object monthToDateRaw = body.get("monthToDate");
+		if (!(monthToDateRaw instanceof Map)) {
+			// OQ-031 미결 — Financial 이 아직 이 필드를 주지 않는다. 0원으로 채우지 않고 거부한다.
+			throw new IllegalArgumentException("FIN-I01 응답에 monthToDate 가 없다 (OQ-031 미결)");
+		}
+		@SuppressWarnings("unchecked")
+		Map<String, Object> monthToDate = (Map<String, Object>) monthToDateRaw;
+		Money monthStartBalance = Money.of(lng(monthToDate.get("monthStartBalance")));
+		Money actualCashIn = Money.of(lng(monthToDate.get("actualCashIn")));
+		Money actualCashOut = Money.of(lng(monthToDate.get("actualCashOut")));
+
+		List<CashflowEntry> entries = monthlyEntries(body, baseDate);
+
+		// FIN-I01 이 아직 monthlyBaseline 을 주지 않는다 — recurringFlows 는 기계적으로 12개월
+		// 펼치지만, 실제 "완전하다"고 보장되는 범위는 확정 예정 흐름(expectedFlows)과 같은
+		// 일별 축 한계(baseDate + 29일)뿐이다. 낙관적으로 12개월을 선언하지 않는다 (OQ-031).
+		LocalDate coverageThrough = baseDate.plusDays(29);
+
+		return new com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput(
+				storeId, twinVersion, baseDate, balanceAsOf, openingBalance,
+				monthStartBalance, actualCashIn, actualCashOut,
+				minimumReserve, null, coverageThrough, confidenceLevel, limitations, entries);
+	}
+
+	/**
+	 * {@code recurringFlows}·{@code expectedFlows}를 {@code baseMonth+11} 말일까지 펼친다.
+	 *
+	 * <p>{@link #toMonthlyProjectionInputOrThrow}에서 분리한 이유는 테스트다 — 바깥 메서드는
+	 * {@code coverageThrough} 검사(OQ-031)가 현재 FIN-I01 계약에서 항상 실패하므로, 이 전개
+	 * 규칙만 따로 검증할 방법이 필요하다. package-private 이라 같은 패키지의 정규화 테스트가
+	 * 직접 부른다.
+	 *
+	 * <p><b>하한은 {@code baseDate}가 아니라 기준월 1일이다 (리뷰 M-1).</b> 월별 첫 칸은
+	 * {@code runMonthly}에서 기준월 1일부터 시작하는데, {@code baseDate}가 월중이면
+	 * {@code [기준월 1일, baseDate)} 구간의 반복비가 하한을 {@code baseDate}로 잡을 경우
+	 * 빠질 수 있다. 다만 그 구간 중 {@code asOf} 이전은 계약상 {@code monthToDate}가 이미
+	 * 담당하므로(FIN-I01 §2), 실제로 이 하한이 새로 살려내는 것은 {@code (asOf, baseDate)}
+	 * 구간뿐이다. 일별 축({@link #toDailyLedgerInput})은 하한이 정확히 {@code baseDate}인
+	 * 것이 맞다 — 그쪽은 첫 칸이 {@code baseDate} 자체이기 때문이다.
+	 *
+	 * <p><b>{@code asOf} 경계는 여기서 시각으로 판정한다 (OQ-034, 리뷰 HIGH-1).</b> FIN-I01의
+	 * {@code asOf}와 {@code expectedFlows[].expectedAt}은 계약상 <b>datetime</b>이고, 계약이
+	 * "첫 버킷은 <b>이 시각 이후</b> 흐름부터 합산한다"고 못박는다(§2). 실제 응답 예시의
+	 * {@code asOf}도 {@code 09:00}·{@code 10:00} 같은 <b>일 중간</b> 값이라 "하루의 끝"으로
+	 * 볼 수 없다. 그래서 이 메서드가 <b>instant 끼리 비교</b>해 경계를 가른다:
+	 * <ul>
+	 *   <li>{@code expectedFlows} — {@code expectedAt <= asOf}면 버린다. 같은 날이어도
+	 *       {@code asOf} 이후면 남긴다. 원 단위로 정확하다(중복도 누락도 없다)
+	 *   <li>{@code recurringFlows} — {@code dayOfMonth}만 있고 <b>시각이 없다.</b> 발생일이
+	 *       {@code asOf} 당일이면 이미 반영됐는지 가릴 방법이 계약에 없어 <b>버린다</b> —
+	 *       {@code monthToDate}가 {@code [기준월 1일, asOf]}를 담당한다는 계약(§2)에 맞춘
+	 *       선택이며, 그 결과 그 날 늦게 잡힌 반복비를 놓칠 수 있다. 이 잔여 모호성이
+	 *       OQ-034의 남은 범위다
+	 * </ul>
+	 * 엔진({@code runMonthly})은 이 판정을 다시 하지 않는다 — 시각을 갖고 있지 않기 때문이다.
+	 */
+	static List<CashflowEntry> monthlyEntries(Map<String, Object> body, LocalDate baseDate) {
+		OffsetDateTime asOf = OffsetDateTime.parse(str(body, "asOf"));
+		LocalDate asOfDate = asOf.atZoneSameInstant(KST).toLocalDate();
+		LocalDate lowerBound = YearMonth.from(baseDate).atDay(1);
+		LocalDate horizonEnd = YearMonth.from(baseDate).plusMonths(11).atEndOfMonth();
+		List<CashflowEntry> entries = new ArrayList<>();
+
+		for (Map<String, Object> flow : list(body.get("recurringFlows"))) {
+			String policy = (String) flow.get("invalidDayPolicy");
+			if (!"LAST_CALENDAR_DAY".equals(policy)) {
+				throw new IllegalArgumentException("지원하지 않는 invalidDayPolicy: " + policy);
+			}
+			Object effectiveFromRaw = flow.get("effectiveFrom");
+			if (effectiveFromRaw == null) {
+				throw new IllegalArgumentException("recurringFlow 에 effectiveFrom 이 없다: " + flow.get("flowId"));
+			}
+			LocalDate effectiveFrom = LocalDate.parse((String) effectiveFromRaw);
+			Object effectiveToRaw = flow.get("effectiveTo");
+			LocalDate effectiveTo = effectiveToRaw == null ? null : LocalDate.parse((String) effectiveToRaw);
+
+			Money amount = signed(flow);
+			int dayOfMonth = (int) lng(flow.get("dayOfMonth"));
+			String flowId = (String) flow.get("flowId");
+			YearMonth ym = YearMonth.from(lowerBound.isAfter(effectiveFrom) ? lowerBound : effectiveFrom);
+			while (!ym.atDay(1).isAfter(horizonEnd)) {
+				LocalDate date = ym.atDay(Math.min(dayOfMonth, ym.lengthOfMonth()));
+				boolean inHorizon = !date.isBefore(lowerBound) && !date.isAfter(horizonEnd);
+				boolean inEffect = !date.isBefore(effectiveFrom) && (effectiveTo == null || !date.isAfter(effectiveTo));
+				// 시각이 없는 반복비는 asOf 당일까지 monthToDate 가 담당한 것으로 본다 (OQ-034).
+				boolean afterAsOf = date.isAfter(asOfDate);
+				if (inHorizon && inEffect && afterAsOf) {
+					entries.add(new CashflowEntry(date, amount, CashflowEntry.Origin.PLANNED,
+							flowId == null ? null : flowId + ":" + date, (String) flow.get("category"), null));
+				}
+				ym = ym.plusMonths(1);
+			}
+		}
+		for (Map<String, Object> flow : list(body.get("expectedFlows"))) {
+			if ("MATCHED".equals(flow.get("reconciliationStatus"))) {
+				// 실제 입금과 이미 대사됐다 — 계좌 거래로 잔액에 이미 반영돼 있다 (BR-002, BR-003).
+				continue;
+			}
+			OffsetDateTime expectedAt = OffsetDateTime.parse(str(flow, "expectedAt"));
+			// 시각끼리 비교한다 — 같은 날이어도 asOf 이후면 아직 실제 누적에 없다 (FIN-I01 §2).
+			if (!expectedAt.isAfter(asOf)) {
+				continue;
+			}
+			LocalDate date = expectedAt.atZoneSameInstant(KST).toLocalDate();
+			if (date.isAfter(horizonEnd)) {
+				continue;
+			}
+			entries.add(new CashflowEntry(date, signed(flow), CashflowEntry.Origin.EXPECTED,
+					(String) flow.get("flowId"), (String) flow.get("sourceType"), null));
+		}
+		return entries;
+	}
+
 	/** {@code direction} 이 OUT 이면 음수다 — Engine 은 부호로 유입·유출을 가른다. */
 	private static Money signed(Map<String, Object> flow) {
 		long amount = lng(flow.get("amount"));
