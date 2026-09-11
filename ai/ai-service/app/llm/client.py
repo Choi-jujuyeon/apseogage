@@ -118,7 +118,10 @@ class StructuredLlm:
             # 응답 본문을 메시지에 담지 않는다 — 프롬프트가 되돌아올 수 있다.
             raise LlmSchemaError(f"LLM 요청이 거절됐다 status={response.status_code}")
 
-        return response.json()
+        try:
+            return response.json()
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise LlmSchemaError("LLM 제공자 응답이 JSON 이 아니다") from exc
 
     @staticmethod
     def _parse(data: dict[str, Any]) -> dict[str, Any]:
@@ -128,7 +131,7 @@ class StructuredLlm:
         except (KeyError, IndexError, TypeError) as exc:
             raise LlmSchemaError("LLM 응답 구조가 예상과 다르다") from exc
 
-        if content is None or not str(content).strip():
+        if not isinstance(content, str) or not content.strip():
             # 안전 필터가 응답을 비우는 경우가 있다. 빈 값을 통과시키면
             # 빈 요약이 정상으로 나간다.
             raise LlmSchemaError("LLM 응답이 비어 있다")

@@ -36,10 +36,13 @@ class FakeLlm:
         self._error = error
         self.last_user: str | None = None
         self.last_system: str | None = None
+        self.last_schema: dict | None = None
 
     async def complete(self, *, system, user, schema_name, schema):
         self.last_system = system
         self.last_user = user
+        # purpose 마다 다른 스키마를 보내는지 확인하기 위해 남긴다 (AI-06).
+        self.last_schema = schema
         if self._error is not None:
             raise self._error
         return self._result
@@ -403,7 +406,7 @@ class TestGmsClient:
             )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("content", [None, "", "   ", "not json", "[1,2]"])
+    @pytest.mark.parametrize("content", [None, "", "   ", "not json", "[1,2]", 123, [], {}])
     async def test_bad_content_is_schema_error(self, content):
         """빈 응답·비 JSON·배열을 통과시키지 않는다."""
         with pytest.raises(LlmSchemaError):
@@ -411,6 +414,14 @@ class TestGmsClient:
                 lambda r: httpx.Response(200, json={
                     "choices": [{"message": {"content": content}}]
                 })
+            ).complete(system="s", user="u", schema_name="n", schema={})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("body", [b"not-json", b"\xff"])
+    async def test_invalid_provider_json_is_schema_error(self, body):
+        with pytest.raises(LlmSchemaError):
+            await self._call(
+                lambda r: httpx.Response(200, content=body)
             ).complete(system="s", user="u", schema_name="n", schema={})
 
     @pytest.mark.asyncio
@@ -547,3 +558,88 @@ class TestErrorBoundary:
     def test_health_is_not_affected(self):
         """오류 핸들러가 health 를 건드리지 않는다."""
         assert client.get("/health").status_code == 200
+
+
+class TestResultExplanationSections:
+    """`AI-06` 이 요구하는 **이름 붙은 문단** (`S15P21A308-294`).
+
+    소비자가 `when`·`howMuch`·`whatIf` 를 각각 다른 자리에 넣는다. `body[]` 로
+    순서를 맞추면 모델이 문단 개수를 바꿨을 때 엉뚱한 자리에 들어가는데도
+    교차검증은 통과한다 — 숫자는 맞기 때문이다.
+    """
+
+    REQUEST = {**NARRATIVE_REQUEST, "purpose": "RESULT_EXPLANATION"}
+
+    SECTIONS = {
+        "sections": {
+            "when": "2026년 11월 14일에 잔액이 처음으로 0원 아래로 내려갑니다.",
+            "howMuch": "최대 부족액은 1,240,000원입니다.",
+            "whatIf": "",
+        },
+        "limitations": [],
+    }
+
+    def test_uses_the_explanation_schema(self):
+        """purpose 에 따라 다른 스키마를 보낸다."""
+        fake = use(FakeLlm(self.SECTIONS))
+        client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert "sections" in fake.last_schema["properties"]
+        assert fake.last_schema["required"] == ["sections", "limitations"]
+        # 이 계약이 쓰지 않는 것을 요구하면 모델이 같은 내용을 두 번 쓴다.
+        assert "headline" not in fake.last_schema["properties"]
+        assert "followUpQuestions" not in fake.last_schema["properties"]
+
+    def test_other_purposes_keep_the_original_schema(self):
+        """진단 요약·챗봇은 그대로다 — 회귀를 막는다."""
+        for purpose in ("DIAGNOSTICS_SUMMARY", "CHAT_ANSWER", "ANOMALY_EXPLANATION"):
+            fake = use(FakeLlm({"headline": "ok", "body": ["x"],
+                                "limitations": [], "followUpQuestions": []}))
+            client.post("/internal/ai/narratives",
+                        json={**NARRATIVE_REQUEST, "purpose": purpose})
+
+            assert "sections" not in fake.last_schema["properties"], purpose
+            assert "headline" in fake.last_schema["properties"], purpose
+
+    def test_sections_reach_the_consumer(self):
+        """`headline` 없이 `sections` 만 와도 통과하고 그대로 전달된다."""
+        use(FakeLlm(self.SECTIONS))
+        res = client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert res.status_code == 200
+        body = res.json()
+        assert body["sections"]["when"].startswith("2026년 11월 14일")
+        assert body["sections"]["howMuch"] == "최대 부족액은 1,240,000원입니다."
+        # 근거가 없으면 비워 둔다. 추측해서 만들지 않는다 (OQ-032).
+        assert body["sections"]["whatIf"] == ""
+
+    def test_empty_sections_are_not_a_success(self):
+        """세 문단이 전부 비면 `503` 이다 — 빈 설명을 정상으로 내보내지 않는다."""
+        use(FakeLlm({"sections": {"when": "", "howMuch": "", "whatIf": ""},
+                     "limitations": []}))
+        res = client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert res.status_code == 503
+        assert res.json()["code"] == "AI_UNAVAILABLE"
+
+    def test_missing_both_headline_and_sections_is_422(self):
+        """키가 통째로 빠진 응답은 여전히 거절된다.
+
+        `headline` 에 기본값을 주면서 이 방어가 사라질 뻔했다 — `{"body": ["x"]}`
+        가 조용히 `200` 이 됐다. 기본값은 `sections` 만 요구하는 스키마를 위한
+        것이지 키를 빼도 된다는 뜻이 아니다.
+        """
+        use(FakeLlm({"body": ["숫자 없는 문장"], "limitations": []}))
+        res = client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert res.status_code == 422
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    def test_prompt_carries_no_raw_values(self):
+        """프롬프트에 확정 시점·수치 말고 원문이 실리지 않는다."""
+        fake = use(FakeLlm(self.SECTIONS))
+        client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        # 요청 타입에 계좌·거래 원문을 담을 자리가 없다. 프롬프트에도 없어야 한다.
+        assert "accountNumber" not in fake.last_user
+        assert "순현금흐름" in fake.last_user

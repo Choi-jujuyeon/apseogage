@@ -51,7 +51,16 @@ class ReadToolIntegrationTest {
 	private static final long SCENARIO_ID = 500L;
 	private static final long SCENARIO_VERSION_ID = 600L;
 	private static final long VERSION_NO = 5L;
-	private static final long TWIN_VERSION_ID = 14L;
+	/** {@code simulation_run.twin_version_id} 에 들어가는 Financial 내부 PK. */
+	private static final long TWIN_VERSION_ID = 1400L;
+
+	/**
+	 * {@code simulation_job.twin_version_id} 에 들어가는 <b>공개 버전 번호</b>.
+	 *
+	 * <p>PK 와 <b>다른 값</b>이어야 한다. 예전 fixture 는 둘 다 14 로 두어
+	 * 혼동을 숨기고 있었다 ({@code S15P21A308-421}).
+	 */
+	private static final long TWIN_VERSION_NO = 14L;
 	private static final long OTHER_TWIN_VERSION_ID = 15L;
 
 	private static final OffsetDateTime NOW =
@@ -108,7 +117,7 @@ class ReadToolIntegrationTest {
 	}
 
 	private AiRequestContext context() {
-		return context(BUSINESS_ID, STORE_ID, TWIN_VERSION_ID);
+		return context(BUSINESS_ID, STORE_ID, TWIN_VERSION_NO);
 	}
 
 	private AiRequestContext context(long businessId, long storeId, long twinVersion) {
@@ -153,7 +162,7 @@ class ReadToolIntegrationTest {
 		@DisplayName("다른 사업장 컨텍스트로는 읽히지 않는다 (FR-AI-016 · NFR-007)")
 		void isolatedByBusiness() {
 			assertThat(scenarioReadTool.read(
-					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_ID), Map.of()))
+					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_NO), Map.of()))
 					.isEmpty();
 		}
 
@@ -161,7 +170,7 @@ class ReadToolIntegrationTest {
 		@DisplayName("다른 매장 컨텍스트로는 읽히지 않는다")
 		void isolatedByStore() {
 			assertThat(scenarioReadTool.read(
-					context(BUSINESS_ID, OTHER_STORE_ID, TWIN_VERSION_ID), Map.of()))
+					context(BUSINESS_ID, OTHER_STORE_ID, TWIN_VERSION_NO), Map.of()))
 					.isEmpty();
 		}
 
@@ -179,7 +188,7 @@ class ReadToolIntegrationTest {
 		@DisplayName("계획을 고정하지 않은 대화는 빈 결과다 — 오류가 아니다")
 		void emptyWhenNoScenarioPinned() {
 			AiRequestContext noPlan = new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID,
-					null, ToolBasis.ofTwin(TWIN_VERSION_ID), false,
+					null, ToolBasis.ofTwin(TWIN_VERSION_NO), false,
 					ToolGatewayFixtures.allAvailable());
 
 			assertThat(scenarioReadTool.read(noPlan, Map.of())).isEmpty();
@@ -202,7 +211,7 @@ class ReadToolIntegrationTest {
 					.containsEntry("maximumShortfall", 0L)
 					.containsEntry("safetyMargin", 870_000L)
 					.containsEntry("engineVersion", "sim-1.2.0")
-					.containsEntry("twinVersion", TWIN_VERSION_ID);
+					.containsEntry("twinVersion", TWIN_VERSION_NO);
 
 			@SuppressWarnings("unchecked")
 			List<Map<String, Object>> timeline =
@@ -278,7 +287,7 @@ class ReadToolIntegrationTest {
 		@DisplayName("다른 사업장 컨텍스트로는 읽히지 않는다")
 		void isolatedByBusiness() {
 			assertThat(resultReadTool.read(
-					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_ID), Map.of()))
+					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_NO), Map.of()))
 					.isEmpty();
 		}
 	}
@@ -335,7 +344,7 @@ class ReadToolIntegrationTest {
 		@DisplayName("조회 결과가 없으면 NO_DATA_AVAILABLE 경고가 붙는다")
 		void reportsNoDataWhenIsolated() {
 			List<ToolResult> results = toolExecutor.execute(
-					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_ID),
+					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_NO),
 					List.of(ToolCallRequest.of(ToolCode.SCENARIO_READ)));
 
 			assertThat(results).singleElement().satisfies(r -> {
@@ -405,7 +414,9 @@ class ReadToolIntegrationTest {
 				// 접수 시 고정하는 실행 기준 — V3 이후 NOT NULL 이다 (BR-020)
 				.param("scenarioPublicId", "scn_test-1")
 				.param("versionNo", VERSION_NO)
-				.param("twinVersionId", TWIN_VERSION_ID)
+				// Job 은 **공개 번호**를 담는다. Run 의 내부 PK 와 다른 값이어야
+				// 둘을 혼동하는 결함이 다시 숨지 않는다 (S15P21A308-421).
+				.param("twinVersionId", TWIN_VERSION_NO)
 				.update();
 	}
 
@@ -472,7 +483,7 @@ class ReadToolIntegrationTest {
 				  (simulation_timeline_id, simulation_run_id, granularity,
 				   period_start, period_end, opening_balance, cash_in, cash_out,
 				   closing_balance, created_at, net_cash_flow, data_type)
-				VALUES (:id, :runId, 'MONTH', :start, :end, :opening, :cashIn, :cashOut,
+				VALUES (:id, :runId, 'MONTHLY', :start, :end, :opening, :cashIn, :cashOut,
 				        :closing, :now, :netCashFlow, 'SCENARIO')
 				""")
 				.param("id", timelineId)
