@@ -346,6 +346,9 @@ parity:
   timeout: 5m
   rules:
     - changes: *backend-changes
+    # 검사 도구만 바뀌어도 복제 정합 검사를 실행한다.
+    - changes:
+        - "docs/reviews/tools/validate-ai-contract-parity.cjs"
   # backend 잡의 산출물이 필요 없다 — 소스만 비교한다. 병렬로 돈다.
   needs: []
   script:

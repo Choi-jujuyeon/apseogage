@@ -206,8 +206,18 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 | `rule_` | 분류 규칙 | `stl_` / `rcn_` | 정산 건 / 대사 |
 | `conv_` / `msg_` | AI 대화 / 메시지 | `sug_` | Engine 기반 개선 제안 |
 | `preset_` | 카드 프리셋 | `acc_` | 외부 계좌(연결 전) |
-| `av_` | 계좌 소유 확인 |  |  |
-| `txn_` | 외부 원본 거래 식별자 | `rt_` | 리프레시 토큰 |
+| `av_` | 계좌 소유 확인 | `effect_` | 카드 효과 (`effectId`) |
+| `txn_` | 외부 원본 거래 식별자 | `rt_` | 리프레시 토큰 저장 행 |
+| `prt_` | 비밀번호 재설정 토큰 저장 행 |  |  |
+
+`rt_`·`prt_`는 Auth 저장 행을 지목하는 식별자이며 클라이언트에 보내는 비밀 토큰 원문이 아니다.
+`effect_`는 저장 카드 효과의 기존 식별자를 유지한다. 같은 논리 효과의 버전 복사에서 ID를
+유지하는 범위는 CARD 계약과 저장 제약을 따른다.
+
+구현된 `PublicId.Prefix` 레지스트리는 Auth·Financial·Gateway·Notification·Simulation에
+동일하게 보관하며, 변경 시 다섯 복제본을 함께 갱신한다. `validate-ai-contract-parity.cjs`가
+패키지를 정규화해 일치를 검사한다(S15P21A308-423 / NFR-026). 이 규약 표의 미구현 리소스를
+이번 동기화만으로 구현 완료로 간주하지 않는다.
 
 ---
 

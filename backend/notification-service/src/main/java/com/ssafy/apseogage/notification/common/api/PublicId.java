@@ -28,7 +28,7 @@ import java.util.Objects;
  */
 public record PublicId(String value) {
 
-	/** 접두어 최대 5 + '_' + ULID 26. DDL 의 VARCHAR(40) 과 맞춘다. */
+	/** 접두어와 ULID 26자를 포함한 길이. DDL 의 VARCHAR(40) 과 맞춘다. */
 	public static final int MAX_LENGTH = 40;
 
 	private static final int ULID_LENGTH = 26;
@@ -85,6 +85,23 @@ public record PublicId(String value) {
 		USER("usr_"),
 		/** 로그인 수단 — core.auth_identity */
 		AUTH_IDENTITY("aid_"),
+		/**
+		 * 비밀번호 재설정 Token — core.password_reset_token.
+		 *
+		 * <p>API 공통규약 §5와 ERD 의 {@code public_id} 주석이 {@code prt_ULID} 로 정해둔 값이다.
+		 * 임의로 만든 접두어가 아니다.
+		 *
+		 * <p>이 ID 는 응답에 나가지 않는다 — AUTH-13 은 접수 여부만, AUTH-14 는 Token 원문만 다룬다.
+		 * {@code NOT NULL} 컬럼을 채우고 로그에서 행을 지목하기 위해서만 쓴다.
+		 */
+		PASSWORD_RESET_TOKEN("prt_"),
+		/**
+		 * Refresh Token 행 — core.refresh_token.
+		 *
+		 * <p>행을 지목하는 ID 다. <b>클라이언트에 보내는 Token 원문이 아니다</b> —
+		 * 원문은 ULID 가 아닌 난수다 (Auth 의 {@code SecretToken} 참고).
+		 */
+		REFRESH_TOKEN("rt_"),
 		/** 본인인증 — core.user_identity */
 		IDENTITY_VERIFICATION("iv_"),
 		/** 사업장 — core.business */
@@ -94,6 +111,18 @@ public record PublicId(String value) {
 
 		/** 데이터 소스 — financial.data_source */
 		DATA_SOURCE("ds_"),
+		/**
+		 * 계좌 소유 확인 — financial.account_verification.
+		 *
+		 * <p>{@code ds.md} 예시는 한때 {@code bav_} 였으나 <b>DDL 주석({@code av_ULID})을
+		 * 따른다</b> — DB 계약이 정본이다 (OI-004 를 처리한 방식과 같다). 명세 쪽 예시는
+		 * 이 커밋에서 함께 고쳤다.
+		 *
+		 * <p>발급은 {@code DS-07}·{@code DS-08}(BE-004)이 하고, BE-003 은
+		 * {@code DS-02}·{@code DS-04} 에서 <b>파싱만</b> 한다. 그래서 접두어를 지금 고정한다 —
+		 * 발급 쪽이 나중에 다른 값을 쓰면 이미 배포된 파싱이 전부 400 을 낸다.
+		 */
+		ACCOUNT_VERIFICATION("av_"),
 		/** 비동기 Job — financial.sync_job · simulation.simulation_job (api-spec/common.md §5) */
 		JOB("job_"),
 		/** 현금흐름 이벤트 — financial.cash_flow_event */
@@ -111,6 +140,8 @@ public record PublicId(String value) {
 		SCENARIO("scn_"),
 		/** 의사결정·충격 카드 — simulation.scenario_card */
 		CARD("card_"),
+		/** 카드 효과 — 같은 논리 효과는 버전별 행에서 ID를 유지한다. */
+		CARD_EFFECT("effect_"),
 		/** 시뮬레이션 결과 — simulation.simulation_result. PREVIEW(prv_)도 같은 테이블이다 */
 		RESULT("res_"),
 		/** 실행 — simulation.simulation_run. 기준 미래도 여기 들어간다 */
