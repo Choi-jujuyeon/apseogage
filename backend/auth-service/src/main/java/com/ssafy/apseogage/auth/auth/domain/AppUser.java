@@ -84,6 +84,17 @@ public class AppUser {
 		return PublicId.parse(PublicId.Prefix.USER, publicId);
 	}
 
+	/**
+	 * 내부 PK.
+	 *
+	 * <p><b>공개 응답에 넣지 않는다</b> (공통규약 §5). 쓰는 곳은 내부 헤더
+	 * {@code X-User-Id} 하나다 (§13.2) — 그 계약이 숫자 ID 를 요구하고, Gateway 는
+	 * DB 가 없어 공개 ID 를 숫자로 바꿀 수 없다.
+	 */
+	public Long internalId() {
+		return userId;
+	}
+
 	public String email() {
 		return email;
 	}

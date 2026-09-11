@@ -16,6 +16,52 @@ public interface AuthServiceClient {
 	 */
 	AuthResponse socialLogin(String requestId, String body);
 
-	record AuthResponse(HttpStatusCode status, MediaType contentType, String body) {
+	/**
+	 * AUTH-I01 권한 조회.
+	 *
+	 * <p><b>타임아웃 1초.</b> 모든 요청 경로에 있으므로 여기서 늦어지면 전체가 늦어진다
+	 * (공통규약 §13.5).
+	 *
+	 * @throws com.ssafy.apseogage.gateway.common.error.BusinessException
+	 *     확인할 수 없으면 {@code SERVICE_UNAVAILABLE} — 통과시키지 않는다 (fail-closed)
+	 */
+	UserPermissions permissions(String userPublicId, String requestId);
+
+	/** BIZ-01 사업장 생성. */
+	AuthResponse createBusiness(
+			long userId, UUID idempotencyKey, String requestId, String body);
+
+	/** BIZ-04 내 사업장 목록. */
+	AuthResponse listBusinesses(long userId, String requestId, String query);
+
+	/** BIZ-02 사업장 조회. */
+	AuthResponse readBusiness(long userId, String requestId, String businessId);
+
+	/** BIZ-03 사업장 정보 수정. */
+	AuthResponse updateBusiness(
+			long userId, String requestId, String businessId, String ifMatch, String body);
+
+	/**
+	 * @param etag Auth 가 준 {@code ETag}. 없으면 {@code null}. BIZ-02·03 이 쓴다 —
+	 *     클라이언트가 그 값을 {@code If-Match} 로 되돌려 보낸다
+	 * @param location Auth 가 준 {@code Location}. 없으면 {@code null}. BIZ-01 이 쓴다.
+	 *     <b>Gateway 가 합성하지 않는다</b> — 자원 URI 를 아는 쪽은 Auth 다
+	 */
+	record AuthResponse(
+			HttpStatusCode status,
+			MediaType contentType,
+			String body,
+			String etag,
+			String location) {
+
+		public static AuthResponse of(
+				HttpStatusCode status, MediaType contentType, String body) {
+			return new AuthResponse(status, contentType, body, null, null);
+		}
+
+		public static AuthResponse of(
+				HttpStatusCode status, MediaType contentType, String body, String etag) {
+			return new AuthResponse(status, contentType, body, etag, null);
+		}
 	}
 }

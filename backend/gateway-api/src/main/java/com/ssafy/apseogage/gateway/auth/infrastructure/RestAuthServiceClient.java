@@ -1,14 +1,18 @@
 package com.ssafy.apseogage.gateway.auth.infrastructure;
 
 import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
+import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -20,55 +24,135 @@ public class RestAuthServiceClient implements AuthServiceClient {
 
 	private static final Logger log = LoggerFactory.getLogger(RestAuthServiceClient.class);
 	private static final Duration TIMEOUT = Duration.ofSeconds(5);
+	/**
+	 * 권한 조회는 더 짧다 (공통규약 §13.5).
+	 *
+	 * <p>모든 요청 경로에 있으므로 여기서 5초를 기다리면 그 사이 Gateway 스레드가 묶인다.
+	 * 1초 안에 못 받으면 fail-closed 로 끝내는 편이 낫다.
+	 */
+	private static final Duration PERMISSION_TIMEOUT = Duration.ofSeconds(1);
 	private static final String INTERNAL_CALLER = "gateway";
 
 	private final RestClient restClient;
+	private final RestClient permissionClient;
 
 	public RestAuthServiceClient(@Value("${apseogage.auth.base-url}") String authBaseUrl) {
+		this.restClient = client(authBaseUrl, TIMEOUT);
+		this.permissionClient = client(authBaseUrl, PERMISSION_TIMEOUT);
+	}
+
+	private static RestClient client(String baseUrl, Duration timeout) {
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-		factory.setConnectTimeout(TIMEOUT);
-		factory.setReadTimeout(TIMEOUT);
-		this.restClient = RestClient.builder()
-				.baseUrl(authBaseUrl)
-				.requestFactory(factory)
-				.build();
+		factory.setConnectTimeout(timeout);
+		factory.setReadTimeout(timeout);
+		return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
 	}
 
 	@Override
 	public AuthResponse signup(UUID idempotencyKey, String requestId, String body) {
-		return forward("/internal/auth/signup", idempotencyKey, requestId, body, "회원가입");
+		return forward(HttpMethod.POST, "/internal/auth/signup", requestId, body, "회원가입",
+				headers -> headers.set("Idempotency-Key", idempotencyKey.toString()));
 	}
 
 	@Override
 	public AuthResponse socialLogin(String requestId, String body) {
-		return forward("/internal/auth/social/login", null, requestId, body, "소셜 로그인");
+		return forward(HttpMethod.POST, "/internal/auth/social/login", requestId, body,
+				"소셜 로그인", headers -> { });
+	}
+
+	@Override
+	public UserPermissions permissions(String userPublicId, String requestId) {
+		try {
+			UserPermissions permissions = permissionClient.get()
+					.uri("/internal/auth/users/{userId}/permissions", userPublicId)
+					.accept(MediaType.APPLICATION_JSON)
+					// X-Request-Id 도 필수다. 빠지면 Auth 의 InternalRequestHeaderFilter 가
+					// 401 을 주고, 그것이 fail-closed 를 타 사업장 요청 전부가 503 이 된다.
+					.header("X-Request-Id", requestId)
+					.header("X-Internal-Caller", INTERNAL_CALLER)
+					.retrieve()
+					.body(UserPermissions.class);
+			if (permissions == null) {
+				throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+			}
+			return permissions;
+		} catch (RestClientException e) {
+			// 확인하지 못한 권한으로 요청을 통과시키지 않는다 (fail-closed).
+			log.warn("Auth 권한 조회 실패 userId={}", userPublicId, e);
+			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+		}
+	}
+
+	@Override
+	public AuthResponse createBusiness(
+			long userId, UUID idempotencyKey, String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/businesses", requestId, body, "사업장 생성",
+				headers -> {
+					headers.set("X-User-Id", Long.toString(userId));
+					headers.set("Idempotency-Key", idempotencyKey.toString());
+				});
+	}
+
+	@Override
+	public AuthResponse listBusinesses(long userId, String requestId, String query) {
+		String uri = query == null || query.isBlank()
+				? "/internal/businesses"
+				: "/internal/businesses?" + query;
+		return forward(HttpMethod.GET, uri, requestId, null, "사업장 목록",
+				headers -> headers.set("X-User-Id", Long.toString(userId)));
+	}
+
+	@Override
+	public AuthResponse readBusiness(long userId, String requestId, String businessId) {
+		return forward(HttpMethod.GET, "/internal/businesses/" + businessId, requestId, null,
+				"사업장 조회", headers -> headers.set("X-User-Id", Long.toString(userId)));
+	}
+
+	@Override
+	public AuthResponse updateBusiness(
+			long userId, String requestId, String businessId, String ifMatch, String body) {
+		return forward(HttpMethod.PATCH, "/internal/businesses/" + businessId, requestId, body,
+				"사업장 수정", headers -> {
+					headers.set("X-User-Id", Long.toString(userId));
+					headers.set(HttpHeaders.IF_MATCH, ifMatch);
+				});
 	}
 
 	/**
-	 * 본문을 그대로 Auth 로 넘기고 상태·Content-Type·본문을 보존한다.
+	 * 본문을 그대로 Auth 로 넘기고 상태·Content-Type·본문·{@code ETag} 를 보존한다.
 	 *
-	 * @param idempotencyKey 없는 계약이면 {@code null}
-	 * @param what 로그에 쓸 호출 이름. 실패 로그에 본문을 남기지 않으므로 이것으로 구분한다
+	 * <p>Gateway 는 본문을 역직렬화하지 않는다. 같은 검증 규칙을 한 번 더 들고 있으면
+	 * 두 곳이 어긋날 때 오류 상세가 계약과 달라진다.
+	 *
+	 * @param what 실패 로그에 쓸 호출 이름. 본문은 남기지 않으므로 이것으로 구분한다
 	 */
 	private AuthResponse forward(
-			String uri, UUID idempotencyKey, String requestId, String body, String what) {
+			HttpMethod method,
+			String uri,
+			String requestId,
+			String body,
+			String what,
+			Consumer<HttpHeaders> extraHeaders) {
 		try {
-			var spec = restClient.post()
+			var spec = restClient.method(method)
 					.uri(uri)
-					.contentType(MediaType.APPLICATION_JSON)
 					.accept(MediaType.APPLICATION_JSON)
-					.header("X-Request-Id", requestId)
-					.header("X-Internal-Caller", INTERNAL_CALLER);
-			if (idempotencyKey != null) {
-				spec = spec.header("Idempotency-Key", idempotencyKey.toString());
-			}
-			return spec.body(body)
-					.exchange((request, response) -> new AuthResponse(
-							response.getStatusCode(),
-							response.getHeaders().getContentType() == null
-									? MediaType.APPLICATION_JSON
-									: response.getHeaders().getContentType(),
-							new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+					.headers(headers -> {
+						headers.set("X-Request-Id", requestId);
+						headers.set("X-Internal-Caller", INTERNAL_CALLER);
+						extraHeaders.accept(headers);
+					});
+			var ready = body == null
+					? spec
+					: spec.contentType(MediaType.APPLICATION_JSON).body(body);
+			return ready.exchange((request, response) -> new AuthResponse(
+					response.getStatusCode(),
+					response.getHeaders().getContentType() == null
+							? MediaType.APPLICATION_JSON
+							: response.getHeaders().getContentType(),
+					new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8),
+					response.getHeaders().getETag(),
+					response.getHeaders().getFirst(HttpHeaders.LOCATION)));
 		} catch (RestClientException e) {
 			log.warn("Auth {} 호출 실패 requestId={}", what, requestId, e);
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);

@@ -47,7 +47,7 @@ class SocialLoginGatewayTest {
 	@Test
 	void forwardsBodyUnchangedAndPreservesAuthResponse() throws Exception {
 		when(client.socialLogin("request-123", BODY)).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.OK, MediaType.APPLICATION_JSON,
+				AuthServiceClient.AuthResponse.of(HttpStatus.OK, MediaType.APPLICATION_JSON,
 						"{\"accessToken\":\"token\",\"isNewUser\":true}"));
 
 		mvc.perform(post(PATH)
@@ -63,7 +63,7 @@ class SocialLoginGatewayTest {
 	@Test
 	void marksTokenResponseAsNotCacheable() throws Exception {
 		when(client.socialLogin(any(), any())).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.OK, MediaType.APPLICATION_JSON,
+				AuthServiceClient.AuthResponse.of(HttpStatus.OK, MediaType.APPLICATION_JSON,
 						"{\"accessToken\":\"token\"}"));
 
 		mvc.perform(post(PATH)
@@ -77,7 +77,7 @@ class SocialLoginGatewayTest {
 	@Test
 	void preservesProviderFailureStatusFromAuth() throws Exception {
 		when(client.socialLogin(any(), any())).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.BAD_GATEWAY,
+				AuthServiceClient.AuthResponse.of(HttpStatus.BAD_GATEWAY,
 						MediaType.APPLICATION_JSON,
 						"{\"code\":\"SOCIAL_PROVIDER_UNAVAILABLE\"}"));
 
@@ -107,7 +107,7 @@ class SocialLoginGatewayTest {
 	@Test
 	void doesNotRequireIdempotencyKey() throws Exception {
 		when(client.socialLogin(any(), any())).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.OK, MediaType.APPLICATION_JSON,
+				AuthServiceClient.AuthResponse.of(HttpStatus.OK, MediaType.APPLICATION_JSON,
 						"{\"accessToken\":\"token\"}"));
 
 		mvc.perform(post(PATH)

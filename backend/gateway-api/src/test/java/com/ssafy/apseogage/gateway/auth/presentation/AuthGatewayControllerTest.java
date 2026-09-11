@@ -48,7 +48,7 @@ class AuthGatewayControllerTest {
 	@Test
 	void validatesAndForwardsIdempotencyAndRequestHeaders() throws Exception {
 		when(client.signup(KEY, "request-123", BODY)).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.CREATED, MediaType.APPLICATION_JSON,
+				AuthServiceClient.AuthResponse.of(HttpStatus.CREATED, MediaType.APPLICATION_JSON,
 						"{\"accessToken\":\"token\"}"));
 
 		mvc.perform(post("/api/v1/auth/signup")
@@ -68,7 +68,7 @@ class AuthGatewayControllerTest {
 	@Test
 	void preservesReplayStatusFromAuth() throws Exception {
 		when(client.signup(any(), any(), any())).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.OK, MediaType.APPLICATION_JSON, "{}"));
+				AuthServiceClient.AuthResponse.of(HttpStatus.OK, MediaType.APPLICATION_JSON, "{}"));
 
 		mvc.perform(post("/api/v1/auth/signup")
 						.header("Idempotency-Key", KEY)
@@ -82,7 +82,7 @@ class AuthGatewayControllerTest {
 	@Test
 	void preservesAuthContractErrorStatusAndBody() throws Exception {
 		when(client.signup(any(), any(), any())).thenReturn(
-				new AuthServiceClient.AuthResponse(HttpStatus.CONFLICT, MediaType.APPLICATION_JSON,
+				AuthServiceClient.AuthResponse.of(HttpStatus.CONFLICT, MediaType.APPLICATION_JSON,
 						"{\"code\":\"IDEMPOTENCY_KEY_REUSED\",\"details\":[]}"));
 
 		mvc.perform(post("/api/v1/auth/signup")
