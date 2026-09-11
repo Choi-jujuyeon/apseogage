@@ -13,8 +13,8 @@
 | `AUTH-05` | 토큰 재발급 | `POST` | `/auth/token/refresh` | `READY` | 최주연 |
 | `AUTH-06` | 내 정보 조회 | `GET` | `/users/me` | `REVIEW` | 최주연 |
 | `AUTH-07` | 로그아웃 | `POST` | `/auth/logout` | `READY` | 최주연 |
-| `AUTH-08` | 본인인증 시작 | `POST` | `/auth/identity-verifications` | `REVIEW` | 최주연 |
-| `AUTH-09` | 본인인증 결과 검증 | `POST` | `/auth/identity-verifications/{identityVerificationId}/verify` | `REVIEW` | 최주연 |
+| `AUTH-08` | 본인인증 시작 | `POST` | `/auth/identity-verifications` | `READY` | 최주연 |
+| `AUTH-09` | 본인인증 결과 검증 | `POST` | `/auth/identity-verifications/{identityVerificationId}/verify` | `READY` | 최주연 |
 | `AUTH-10` | 계정 연결 | `POST` | `/auth/identities/link` | `REVIEW` | 최주연 |
 | `AUTH-11` | 연결된 로그인 수단 조회 | `GET` | `/auth/identities` | `REVIEW` | 최주연 |
 | `AUTH-12` | 로그인 수단 해제 | `DELETE` | `/auth/identities/{authIdentityId}` | `REVIEW` | 최주연 |
@@ -1060,14 +1060,19 @@ POST /api/v1/auth/identity-verifications
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `Location` | 이어지는 검증 경로 | `/api/v1/auth/identity-verifications/iv_01JT3K9.../verify` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+> `Location`이 조회 URL이 아니라 검증 경로다. 본인인증 자원에는 조회(GET) 계약이 없다.
+> 이전 예시(`/api/v1/businesses/...`)는 다른 엔드포인트에서 복사된 오기였다
+> ([S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427)에서 정정).
+>
 
 #### Body
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| identityVerificationId | PortOne 본인인증 식별자 | String | O | `iv_01JT3K9` |
+| identityVerificationId | PortOne 본인인증 식별자. **서버가 생성**해 SDK 호출에 넘긴다 | String | O | `iv_01JT3K9` |
 | storeId | PortOne 상점 ID | String | O | `store-4a2b...` |
 | channelKey | 본인인증 채널 키 | String | O | `channel-key-9f1c...` |
 | status | 본인인증 상태. `READY` | String(ENUM) | O | `READY` |
@@ -1149,7 +1154,7 @@ POST /auth/identity-verifications
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
 ---
-
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) · Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
 > 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-09] 본인인증 결과 검증
@@ -1286,7 +1291,7 @@ POST /auth/identity-verifications/{identityVerificationId}/verify
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
 ---
-
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) · Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
 > 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-10] 계정 연결

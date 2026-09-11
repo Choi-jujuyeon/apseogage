@@ -161,8 +161,8 @@ Redis 기록의 `userId`가 호출자와 다르면 `403`이 아니라 `404 VERIF
 
 ### `linkCandidate`는 알려주기만 한다
 
-`identity_hash`가 같고 `user_id`가 **다른** 사용자를 찾는다. 있으면 `linkable: true`와
-함께 공개 ID·마스킹 이메일·그 계정의 로그인 수단 목록을 준다.
+`identity_hash`로 찾은 행의 주인이 **내가 아니면** 그 사람이 후보다 (§데이터).
+`linkable: true`와 함께 공개 ID·마스킹 이메일·그 계정의 로그인 수단 목록을 준다.
 
 CI 원문·해시는 물론이고 **이메일 원문도 주지 않는다.** 마스킹은 앞 3자만 남긴다
 (`own***@example.com`). 없으면 `linkable: false`에 `200`이다 — 후보가 없는 것은 오류가
@@ -186,7 +186,24 @@ AUTH-08·09는 사업장을 지목하지 않는 **인증 필요** 경로다. `Bu
 
 기존 테이블만 쓴다. **Migration 없음.**
 
-`core.user_identity` — 확인된 CI 1행 (검증 성공 시 사용자당 1행)
+### CI 한 개는 사람 한 명이고 행도 하나다
+
+V1 DDL에 `UNIQUE (identity_type, identity_hash)`가 걸려 있고, 컬럼 주석이 그것을
+**"계정 통합 키"**라고 못박는다 (요구사항 v1.5 §7.1). 사용자당 1행이 아니라 **CI당 1행**이다.
+
+그래서 검증은 세 갈래다.
+
+| 조회 결과 | 하는 일 | 후보 |
+| --- | --- | --- |
+| 그 CI의 행이 없다 | 이 사용자의 행을 만든다 | 없음 (이 CI로는 처음) |
+| 이미 이 사용자의 행이다 | 인증 기록만 갱신한다 | 없음 (자기 자신은 후보가 아니다) |
+| 다른 사용자의 행이다 | **아무것도 쓰지 않는다** | 그 계정 |
+
+세 번째에서 쓰지 않는 것이 핵심이다. 후보를 알려주면서 행까지 만들면 같은 CI가 두
+사람에게 붙고, 그것이 곧 **동의 없는 계정 병합**이다 (BR-025). 애초에 UNIQUE 제약이
+막기도 한다 — DB가 이 규칙의 최종 방어선이다.
+
+### `core.user_identity` 한 행의 내용
 
 | 컬럼 | 값 |
 | --- | --- |
@@ -200,9 +217,11 @@ AUTH-08·09는 사업장을 지목하지 않는 **인증 필요** 경로다. `Bu
 | `expires_at` | `null` — 확인된 CI는 만료되지 않는다 |
 
 같은 사용자가 다시 인증하면 **새 행을 만들지 않고 기존 행을 갱신**한다.
-`(user_id, identity_type)`에 UNIQUE 제약이 없어 동시 호출이 겹치면 행이 2개가 될 수
-있다. 조회는 `user_id`로 묶어 중복을 흡수하므로 판정은 틀리지 않는다. 제약 추가는
-Migration이 필요해 이 범위에서 하지 않는다 — 428이 `auth_identity`를 건드릴 때 함께 본다.
+
+같은 CI로 두 사용자가 **동시에** 검증하면 한쪽이 UNIQUE 위반으로 실패한다. 실패하는
+쪽은 아무것도 쓰지 못하고 `500`을 받아 다시 시도하면 되고, 그때는 상대가 이미 주인이라
+정상적으로 후보를 받는다. **잘못 병합되는 경우는 없다** — 제약이 그것을 막는 것이
+목적이다. 이 경합을 `409`로 바꾸는 것은 실익이 없어 하지 않는다.
 
 ## 오류 코드
 
@@ -222,10 +241,12 @@ Migration이 필요해 이 범위에서 하지 않는다 — 428이 `auth_identi
 | --- | --- |
 | `ProtectedCiTest` | 같은 CI·pepper → 같은 값 / pepper가 다르면 다른 값 / `toString`에 값이 없다 |
 | `IdentityVerificationServiceTest` | PortOne 상태 4분기, CI 없는 `VERIFIED`는 422, 남의 식별자는 404, 후보 없음은 `linkable: false` + 200 |
-| `IdentityVerificationPersistenceTest` | (Testcontainers) CI 행 저장, 재검증이 행을 늘리지 않음, 다른 사용자의 같은 CI가 후보로 잡힘 |
-| `RestPortOneClientTest` | 4xx·5xx·타임아웃 → `PORTONE_UNAVAILABLE`, 미설정 → `PORTONE_UNAVAILABLE` |
-| `IdentityVerificationContractTest` | 응답 JSON에 `ci`·`identityHash`·내부 PK가 없다, `Location` 헤더가 있다, 같은 `Idempotency-Key`는 자원을 늘리지 않는다 |
+| `IdentityVerificationPersistenceTest` | (Testcontainers PostgreSQL·Redis) CI 행 저장, 재검증이 행을 늘리지 않음, 다른 사용자의 같은 CI가 후보로 잡히되 **그 사용자의 행은 생기지 않음**, 멱등성 키가 사용자별로 스코프됨 |
+| `RestPortOneClientTest` | 4xx·5xx·타임아웃·미설정 → `PORTONE_UNAVAILABLE`, `VERIFIED`·`READY` 외 상태는 전부 실패, 응답 본문이 오류로 새지 않음 |
+| `IdentityVerificationApiTest` | 응답 JSON에 `ci`·`identityHash`·내부 PK가 없다, `Location`이 공개 경로다, 재요청은 `200`, 내부 헤더 fail-closed |
 | 기존 `ArchitectureRulesTest`·`FlywayMigrationTest` | 회귀 |
+
+실행 결과: auth-service 288개 · gateway-api 전체 통과 (2026-09-11).
 
 ## 미결
 

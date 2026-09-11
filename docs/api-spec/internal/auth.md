@@ -15,6 +15,8 @@
 | `AUTH-I07` | 재설정 메일 요청 | `AUTH-13` | Gateway | `READY` |
 | `AUTH-I08` | 재설정 확정 | `AUTH-14` | Gateway | `READY` |
 | `AUTH-I09` | 소셜 로그인 | `AUTH-04` | Gateway | `READY` |
+| `AUTH-I10` | 본인인증 시작 | `AUTH-08` | Gateway | `READY` |
+| `AUTH-I11` | 본인인증 결과 검증 | `AUTH-09` | Gateway | `READY` |
 | `BIZ-I01` | 사업장 생성 | `BIZ-01` | Gateway | `READY` |
 | `BIZ-I02` | 사업장 조회 | `BIZ-02` | Gateway | `READY` |
 | `BIZ-I03` | 사업장 정보 수정 | `BIZ-03` | Gateway | `READY` |
@@ -22,7 +24,58 @@
 
 > `AUTH-I01`은 [S15P21A308-333](https://ssafy.atlassian.net/browse/S15P21A308-333)에서 확정했다.
 > `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서,
-> `AUTH-I09`는 [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)에서 구현했다.
+> `AUTH-I09`는 [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)에서,
+> `AUTH-I10`·`AUTH-I11`은 [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427)에서 구현했다.
+
+---
+
+## [AUTH-I10] · [AUTH-I11] 본인인증
+
+> 상태: `READY` · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) ·
+> Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
+
+| ID | Method | 경로 | 성공 |
+|---|---|---|---|
+| `AUTH-I10` | `POST` | `/internal/auth/identity-verifications` | `201` · 같은 키 재요청이면 `200` |
+| `AUTH-I11` | `POST` | `/internal/auth/identity-verifications/{id}/verify` | `200` |
+
+요청·응답 본문은 [공개 계약](../endpoints/auth.md)의 `AUTH-08`·`AUTH-09`와 같고, 아래만 다르다.
+
+- **`X-User-Id`(내부 숫자 ID)를 필수로 받는다** (§13.2). `AUTH-I02`~`I09`와 다른 점이다 —
+  로그인 <b>후</b> 호출이라 사용자 문맥이 있다. PortOne은 로그인 제공자가 아니라 이미
+  로그인한 사용자가 다른 수단을 연결할 때 쓰는 본인 확인 수단이다 (BR-024).
+  Gateway가 사업장 Ownership은 판정하지 않는다 — 본인인증은 계정 단위다.
+- `AUTH-I10`은 Gateway가 받은 UUID 형식의 `Idempotency-Key`를 그대로 전달해야 한다.
+  같은 사용자의 같은 키는 새 자원을 만들지 않는다. **키는 사용자별로 스코프된다** —
+  전역이면 남이 고른 UUID와 겹쳤을 때 그 사람의 인증 식별자를 돌려받는다.
+- `AUTH-I11`은 **본문이 없다.** 식별자는 경로에 있다.
+- `AUTH-I10`의 `Location`은 이어지는 검증 경로
+  `/api/v1/auth/identity-verifications/{id}/verify`다. Gateway는 보존만 하고 합성하지 않는다.
+  공개 계약 `AUTH-08` §2의 `Location` 예시(`/api/v1/businesses/...`)는 다른 엔드포인트에서
+  복사된 오기다 — 본인인증 자원에는 조회(GET) 계약이 없다.
+- `identityVerificationId`는 **Auth가 만든다.** PortOne V2는 가맹점이 생성한 식별자를
+  SDK 호출에 쓴다. 그래서 `AUTH-I10`은 PortOne을 호출하지 않는다.
+- **CI는 어떤 응답에도 없다** (NFR-032). 원문도 보호된 비교값도 나가지 않고,
+  연결 가능 여부(`linkable`)와 마스킹 요약(`linkCandidate`)만 준다.
+- `AUTH-I11`은 **계정을 연결하지 않는다.** 후보를 알려줄 뿐이고, 연결은 사용자 동의를
+  받는 `AUTH-10`이 한다 (BR-025 · `S15P21A308-428`).
+
+### 오류
+
+| ID | status | code | 상황 |
+|---|---|---|---|
+| `AUTH-I10` | `400` | `VALIDATION_ERROR` | 미지원 `purpose`, `Idempotency-Key` 누락·형식 오류 |
+| `AUTH-I10` | `502` | `PORTONE_UNAVAILABLE` | 상점·채널 미설정 (계약·채널 접근 불가) |
+| `AUTH-I11` | `404` | `VERIFICATION_NOT_FOUND` | 없거나·만료됐거나·**남의** 식별자 |
+| `AUTH-I11` | `409` | `VERIFICATION_NOT_COMPLETED` | 사용자가 아직 인증을 마치지 않음 |
+| `AUTH-I11` | `422` | `VERIFICATION_FAILED` | 실패·취소·만료, `VERIFIED`인데 CI 없음 |
+| `AUTH-I11` | `502` | `PORTONE_UNAVAILABLE` | PortOne 장애·타임아웃·미설정, CI 보호 키 미설정 |
+| 둘 다 | `503` | `SERVICE_UNAVAILABLE` | 발급 기록을 저장·조회하지 못함 (Redis 장애) |
+
+소유자가 다른 식별자를 `403`이 아니라 `404`로 주는 것은 의도다. `403`은 그 식별자가
+존재한다는 것을 알려준다 (§2).
+
+어느 오류든 **계정을 연결하지 않고 기존 로그인 상태를 유지한다** (FR-AUTH-010).
 
 ---
 
