@@ -137,6 +137,25 @@ class RecurringPatternStorageMigrationTest {
 		assertThat(scalar("SELECT pattern_status || ':' || suggested_category || ':' || needs_review"
 				+ " FROM financial.recurring_pattern WHERE recurring_pattern_id=4"))
 				.isEqualTo("CONFIRMED:UTILITY:false");
+
+		assertThat(scalar("SELECT confirmed_category FROM financial.recurring_pattern"
+				+ " WHERE recurring_pattern_id=4"))
+				.as("V1 은 컬럼이 하나였다 — 확정 행의 그 값이 사용자가 확정한 값이다 (FR-NORM-008)")
+				.isEqualTo("UTILITY");
+		assertThat(scalar("SELECT category_source FROM financial.recurring_pattern"
+				+ " WHERE recurring_pattern_id=4"))
+				.as("추정을 누가 했는지는 그대로 남는다")
+				.isEqualTo("MERCHANT_RULE");
+	}
+
+	@Test
+	@DisplayName("확정되지 않은 행에는 확정값을 만들어 넣지 않는다")
+	void detectedRowsGetNoConfirmedCategory() throws Exception {
+		flyway("latest").migrate();
+
+		assertThat(scalar("SELECT count(*) FROM financial.recurring_pattern"
+				+ " WHERE pattern_status = 'DETECTED' AND confirmed_category IS NOT NULL"))
+				.isEqualTo("0");
 	}
 
 	@Test

@@ -10,12 +10,15 @@ import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
 import com.ssafy.apseogage.financial.pattern.domain.CandidateKey;
 import com.ssafy.apseogage.financial.pattern.domain.CandidateReview;
+import com.ssafy.apseogage.financial.pattern.domain.CategoryClassifier;
 import com.ssafy.apseogage.financial.pattern.domain.CategoryJudgement;
 import com.ssafy.apseogage.financial.pattern.domain.ClassificationSource;
 import com.ssafy.apseogage.financial.pattern.domain.DetectedCandidate;
 import com.ssafy.apseogage.financial.pattern.domain.Direction;
 import com.ssafy.apseogage.financial.pattern.domain.Frequency;
 import com.ssafy.apseogage.financial.pattern.domain.MerchantGroup;
+import com.ssafy.apseogage.financial.pattern.domain.MerchantRule;
+import com.ssafy.apseogage.financial.pattern.domain.MerchantRuleSet;
 import com.ssafy.apseogage.financial.pattern.domain.PatternStatus;
 import com.ssafy.apseogage.financial.pattern.domain.Periodicity;
 import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
@@ -36,6 +39,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -281,20 +286,42 @@ class RecurringCandidateQueryTest {
 		}
 
 		@Test
-		@DisplayName("급여 후보는 분류 근거에서도 이름이 새지 않는다 (NFR-006)")
-		void payrollReasonDoesNotLeakTheName() {
-			// 사용자 급여 규칙의 낱말은 사람 이름일 가능성이 높다. 상대방을 가려도
-			// 같은 응답의 categoryReason 으로 원문이 나가면 마스킹이 무의미하다.
-			savePayrollWithReason("rp_PAY", "김철수", "사용자 규칙 '김철수' 일치");
+		@DisplayName("급여 후보는 상대방을 가린다 (NFR-006)")
+		void payrollCounterpartyIsMasked() {
+			savePayrollClassifiedBy("rp_PAY", "김철수");
+
+			assertThat(response("rp_PAY").counterparty()).isEqualTo("김○○");
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {"김철수", "'김철수", "$abc", "김'", "가", "김철"})
+		@DisplayName("규칙 낱말이 무엇이든 급여 근거로 새지 않는다 — 따옴표·$ 경계 포함")
+		void payrollReasonNeverLeaksTheKeyword(String keyword) {
+			// 실제 CategoryClassifier 가 만든 근거를 저장해 응답까지 돌린다.
+			// 낱말에 따옴표가 있으면 근거가 "사용자 규칙 ''김철수' 일치" 가 되어
+			// 따옴표 파싱은 앞의 빈 쌍만 잡았고, $ 로 시작하면 치환이 예외를 냈다.
+			savePayrollClassifiedBy("rp_PAY", keyword);
 
 			RecurringCandidateResponse pay = response("rp_PAY");
 
-			assertThat(pay.counterparty()).isEqualTo("김○○");
+			assertThat(pay.suggestedCategory()).as("이 픽스처가 실제로 급여로 분류돼야 한다")
+					.isEqualTo(RecurringCategory.PAYROLL);
 			assertThat(pay.categoryReason())
-					.as("따옴표 안을 가린다 — 규칙 낱말이 이름의 일부일 수도 있다")
-					.isEqualTo("사용자 규칙 '김○○' 일치")
-					.doesNotContain("철")
-					.doesNotContain("수");
+					.as("표시 문자열을 파싱해 가리지 않고 통째로 갈아치운다")
+					.doesNotContain(keyword)
+					.isEqualTo("급여성 반복 규칙과 일치합니다.");
+		}
+
+		@Test
+		@DisplayName("$ 로 시작하는 낱말이 목록 전체를 죽이지 않는다")
+		void dollarKeywordDoesNotBreakTheWholePage() {
+			savePayrollClassifiedBy("rp_PAY", "$abc");
+			save("rp_RENT", STORE_ID, "가나부동산", rent(), 9_200);
+
+			// 예외가 나면 이 호출 자체가 터진다 — 후보 하나가 페이지를 못 죽인다.
+			assertThat(query.list(BUSINESS_ID, STORE_ID, null, 0, 20).getContent())
+					.hasSize(2)
+					.allSatisfy(v -> assertThat(RecurringCandidateResponse.from(v)).isNotNull());
 		}
 
 		@Test
@@ -392,12 +419,17 @@ class RecurringCandidateQueryTest {
 				List.of(RecurringCategory.UTILITY), null);
 	}
 
-	/** 사용자 급여 규칙이 사람 이름으로 걸린 후보. */
-	private void savePayrollWithReason(String publicId, String payee, String reason) {
-		DetectedCandidate candidate = candidate(BUSINESS_ID, STORE_ID, payee, 9_000);
-		CategoryJudgement payroll = new CategoryJudgement(
-				RecurringCategory.PAYROLL, ClassificationSource.MERCHANT_RULE, 10_000,
-				reason, false, null, List.of(), null);
+	/**
+	 * 사용자 급여 규칙이 {@code keyword} 로 걸린 후보.
+	 *
+	 * <p>근거 문장을 손으로 쓰지 않고 <b>실제 {@link CategoryClassifier} 를 돌린다</b> —
+	 * 손으로 쓰면 분류기가 실제로 만드는 모양(따옴표 중첩 등)을 놓친다.
+	 */
+	private void savePayrollClassifiedBy(String publicId, String keyword) {
+		DetectedCandidate candidate = candidate(BUSINESS_ID, STORE_ID, keyword, 9_000);
+		MerchantRuleSet rules = MerchantRuleSet.withUserRules(List.of(
+				MerchantRule.user(RecurringCategory.PAYROLL, keyword, MerchantRule.Target.MERCHANT)));
+		CategoryJudgement payroll = CategoryClassifier.classify(keyword, List.of(), rules);
 		patterns.saveAndFlush(RecurringPatternEntity.detected(
 				publicId, candidate, payroll, CandidateReview.of(candidate, payroll), null, NOW));
 	}

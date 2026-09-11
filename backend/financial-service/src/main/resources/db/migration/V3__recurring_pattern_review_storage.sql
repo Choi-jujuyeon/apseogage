@@ -75,6 +75,42 @@ SET last_occurred_on = (
 WHERE p.last_occurred_on IS NULL;
 
 
+-- ⑤-1 V2 backfill 의 빈틈 교정
+--
+-- V2 는 미분류를 suggested_category IS NULL 로만 봤다. V1 의 category 는
+-- VARCHAR(50) NULL 이라 문자열 'UNCLASSIFIED' 도 들어갈 수 있었고, 그런 행은
+-- needs_review = false 로 남아 확인 목록에서 빠진다 (FR-NORM-009, FR-NORM-013).
+--
+-- V2 를 고치지 않고 여기서 바로잡는다. V2 는 적용된 파일이므로 내용을 바꾸면
+-- checksum 이 달라져 그 DB 가 기동을 거부한다.
+--
+-- 짝 규칙(needs_review = (review_reason IS NOT NULL))을 지키려면 둘을 함께 쓴다.
+UPDATE financial.recurring_pattern
+SET needs_review = true,
+    review_reason = 'UNCLASSIFIED'
+WHERE suggested_category = 'UNCLASSIFIED'
+  AND needs_review = false
+  AND review_reason IS NULL;
+
+
+-- ⑤-2 V1 시절 확정 행을 사용자 확정으로 이관
+--
+-- V1 은 분류 컬럼이 category 하나였다. pattern_status 가 CONFIRMED / MODIFIED 인
+-- 행의 그 값은 사용자가 확인하거나 고친 값이다 — 추정이 아니다.
+--
+-- 옮기지 않으면 confirmed_category 가 비어 응답의 classificationSource 가
+-- MERCHANT_RULE 로 내려가고, 재동기화가 suggested_category 를 갱신할 때 그 결정이
+-- 조용히 덮인다 (FR-NORM-008, BR-004).
+--
+-- category 가 비어 있던 행은 옮기지 않는다. 사용자가 무엇을 확정했는지 알 수 없고,
+-- 없는 값을 지어내지 않는다 (BR-013).
+UPDATE financial.recurring_pattern
+SET confirmed_category = suggested_category
+WHERE pattern_status IN ('CONFIRMED', 'MODIFIED')
+  AND confirmed_category IS NULL
+  AND suggested_category IS NOT NULL;
+
+
 -- ⑥ 값 범위를 DB 가 지킨다
 --
 -- payee_count >= 2 는 PayeeCluster.MINIMUM_PAYEES 와 같다. 값이 있으면 묶음이고

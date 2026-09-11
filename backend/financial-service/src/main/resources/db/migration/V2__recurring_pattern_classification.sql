@@ -70,17 +70,10 @@ ALTER TABLE financial.recurring_pattern
 -- needs_review 를 일괄 false 로 채우지 않는다. 그러면 미분류 행까지 확정된
 -- 것처럼 되어 FR-NORM-009·FR-NORM-013 이 확인 대상으로 남기라고 요구한 행이
 -- 확인 목록에서 빠진다.
---
--- 미분류는 두 모양으로 있을 수 있다. V1 의 category 는 VARCHAR(50) NULL 이라
--- NULL 도 문자열 'UNCLASSIFIED' 도 들어갈 수 있었다. NULL 만 보면 문자열로 적힌
--- 미분류 행이 needs_review = false 가 되어 확인 목록에서 빠진다.
 UPDATE financial.recurring_pattern
 SET category_source = 'MERCHANT_RULE',
-    needs_review = (suggested_category IS NULL OR suggested_category = 'UNCLASSIFIED'),
-    review_reason = CASE
-      WHEN suggested_category IS NULL OR suggested_category = 'UNCLASSIFIED'
-      THEN 'UNCLASSIFIED'
-    END,
+    needs_review = (suggested_category IS NULL),
+    review_reason = CASE WHEN suggested_category IS NULL THEN 'UNCLASSIFIED' END,
     occurrence_count = (
       SELECT count(*)
       FROM financial.recurring_pattern_event e
