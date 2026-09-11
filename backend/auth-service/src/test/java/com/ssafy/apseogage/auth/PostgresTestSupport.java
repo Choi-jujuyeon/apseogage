@@ -16,9 +16,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
  * {@code @SpringBootTest} 에 실제 DataSource 가 필요하다.
  * H2 로 대체하지 않는다 — PostgreSQL 과 동작이 달라 검증이 무의미해진다.
  *
- * <p>Redis 컨테이너는 두지 않는다. 권한 캐시(reader 는 gateway, writer 는 Auth)는
- * 아직 코드가 없어 쓰지 않는 컨테이너를 띄우면 테스트만 느려진다.
- * 캐시 구현 Spec 에서 필요해지는 시점에 추가한다.
+ * <p>Redis 컨테이너는 여기 없다. 권한 캐시(AUTH-I01)를 실제로 보는 테스트만
+ * {@link RedisTestSupport} 를 함께 가져간다 — 쓰지 않는 컨테이너를 모든 통합 테스트가
+ * 띄우면 그만큼 느려진다.
  *
  * <p>운영과 같은 이미지·인코딩·타임존을 쓴다.
  */
