@@ -13,6 +13,7 @@ public enum JobFailure {
 
 	// ── retryable — 일시 장애. 같은 입력으로 다시 돌리면 성공할 수 있다 ──
 	TWIN_SERVICE_UNAVAILABLE(true, "데이터 조회가 일시적으로 지연되고 있습니다. 잠시 후 다시 시도해 주세요."),
+	SCENARIO_POLICY_UNAVAILABLE(true, "운영 정책 조회가 일시적으로 지연되고 있습니다. 잠시 후 다시 시도해 주세요."),
 	WORKER_INTERRUPTED(true, "계산이 중단되었습니다. 다시 시도해 주세요."),
 	JOB_EXECUTION_TIMEOUT(true, "계산 시간이 초과되었습니다. 다시 시도해 주세요."),
 	RESULT_SAVE_FAILED(true, "결과 저장에 실패했습니다. 다시 시도해 주세요."),

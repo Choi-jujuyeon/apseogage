@@ -427,6 +427,44 @@ class PresetInputValidatorTest {
 		assertThat(definition.rateBasis()).isEqualTo(CardPreset.RateBasis.BASELINE_REVENUE);
 	}
 
+	@Test
+	void customButterflyCanBeToggledWithoutLosingItsInputOrBecomingRequired() {
+		PresetInput direct = completeInteger(service.select("hire-staff").input("direct"), 100L);
+		PresetInput butterfly = completeRate(input("optional", CardPreset.EffectMeaning.REVENUE_RATE_CHANGE,
+				CardPreset.Direction.INCREASE, CardPreset.RateBasis.BASELINE_REVENUE), "0.10");
+		PresetSelection selected = service.custom("사용자 카드", List.of(direct, butterfly));
+		assertThat(validator.validate(selected).resolved()).isTrue();
+
+		PresetSelection disabled = selected.withInput(butterfly.withEnabled(false));
+		assertThat(validator.validate(disabled).invalidFields()).doesNotContain("inputs.optional.enabled");
+		assertThat(validator.validate(disabled).resolved()).isTrue();
+		assertThat(disabled.input("optional").rateValue()).isEqualByComparingTo("0.10");
+		assertThat(disabled.input("optional").period()).isEqualTo(new PresetInput.Period(0, 1));
+		assertThat(disabled.input("optional").confirmed()).isTrue();
+		assertThat(validator.validate(disabled.withInput(disabled.input("optional").withEnabled(true))).resolved())
+				.isTrue();
+
+		PresetSelection initiallyDisabled = service.custom("사용자 카드", List.of(direct, butterfly.withEnabled(false)));
+		assertThat(validator.validate(initiallyDisabled)).isEqualTo(validator.validate(disabled));
+	}
+
+	@Test
+	void customWithoutEffectsRemainsAnIncompleteDraft() {
+		PresetSelection empty = service.custom("빈 사용자 카드", List.of());
+		var result = validator.validate(empty);
+		assertThat(result.resolved()).isFalse();
+		assertThat(result.missingFields()).contains("inputs");
+		assertThat(empty.inputs()).isEmpty();
+	}
+
+	@Test
+	void customDirectInputCannotStartDisabledToBypassItsRequiredValue() {
+		PresetInput direct = service.select("hire-staff").input("direct").withEnabled(false);
+		var result = validator.validate(service.custom("직접 입력 누락", List.of(direct)));
+		assertThat(result.resolved()).isFalse();
+		assertThat(result.invalidFields()).contains("inputs.direct.enabled");
+	}
+
 	private PresetSelection completeInteger(PresetSelection selection, long value) {
 		return selection.withInput(completeInteger(selection.input("direct"), value));
 	}

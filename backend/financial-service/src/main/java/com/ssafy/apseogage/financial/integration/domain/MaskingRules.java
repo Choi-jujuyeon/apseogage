@@ -63,4 +63,26 @@ public final class MaskingRules {
 		}
 		return digits.substring(0, 3) + "-****-" + digits.substring(digits.length() - 4);
 	}
+
+	/**
+	 * 사람 이름 {@code 김철수} → {@code 김○○}. 첫 글자만 남기고 나머지는 글자 수만큼 {@code ○} 다.
+	 *
+	 * <p>다른 규칙은 {@code *} 를 쓰는데 이름만 {@code ○} 인 이유는 화면 관례다 — 한국어 UI 는
+	 * 이름을 {@code ○} 로 가리고, {@code REC-01} 계약의 예시도 {@code 김○○} 다.
+	 *
+	 * <p>어디에 쓰는가: 급여성 반복 후보의 상대방({@code FR-NORM-007} 의 수취인)은 사람이다.
+	 * 임대료·공과금 같은 나머지 분류의 상대방은 정의상 사업체라 가리지 않는다.
+	 *
+	 * <p>한 글자 이름은 {@code ○} 하나다 — 첫 글자를 남기면 원문이 그대로 드러난다.
+	 */
+	public static String personName(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		String name = raw.trim();
+		if (name.length() == 1) {
+			return "○";
+		}
+		return name.charAt(0) + "○".repeat(name.length() - 1);
+	}
 }

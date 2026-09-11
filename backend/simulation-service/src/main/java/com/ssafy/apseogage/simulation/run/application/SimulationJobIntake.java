@@ -228,7 +228,7 @@ public class SimulationJobIntake {
 		}
 		return new IntakeResult(existing.getPublicId(), existing.getJobType(),
 				existing.getStatus(), existing.getScenarioVersionNo(),
-				existing.getTwinVersionId(), existing.getRequestedAt(), true);
+				existing.getTwinVersionNo(), existing.getRequestedAt(), true);
 	}
 
 	/**

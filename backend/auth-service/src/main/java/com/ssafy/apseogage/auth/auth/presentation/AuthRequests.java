@@ -28,6 +28,24 @@ public final class AuthRequests {
 	public record Login(String email, String password) {
 	}
 
+	/**
+	 * AUTH-04 소셜 로그인.
+	 *
+	 * <p>{@code provider} 를 {@code String} 으로 받는다. Enum 으로 받으면 미지원 값이
+	 * 역직렬화 단계에서 걸려 어느 필드가 틀렸는지 계약대로 알려주지 못한다.
+	 * {@code LOCAL} 거절도 같은 자리에서 해야 한다.
+	 *
+	 * <p>{@code deviceId} 는 계약에 있으나 아직 쓰지 않는다. 기기별 세션 구분은 Refresh
+	 * Token 에 기기를 기록해야 하는데 그 컬럼이 없다 — 보안 하드닝(BE-040) 범위다.
+	 * 계약에 있는 필드를 지우면 클라이언트가 보낸 값이 400 이 되므로 받아만 둔다.
+	 */
+	public record SocialLogin(
+			String provider,
+			String authorizationCode,
+			String redirectUri,
+			String deviceId) {
+	}
+
 	/** AUTH-05 토큰 재발급 · AUTH-07 로그아웃. */
 	public record RefreshTokenBody(@NotBlank String refreshToken) {
 	}

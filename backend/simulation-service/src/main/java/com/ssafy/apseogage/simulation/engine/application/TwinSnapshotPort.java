@@ -1,7 +1,8 @@
 package com.ssafy.apseogage.simulation.engine.application;
 
-import com.ssafy.apseogage.simulation.engine.domain.TwinSnapshot;
-import java.time.LocalDate;
+import com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput;
+import com.ssafy.apseogage.simulation.engine.domain.Money;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 
 /**
  * Financial Twin Snapshot 을 받아오는 경계 (FIN-I01, CLAUDE.md §6).
@@ -11,34 +12,41 @@ import java.time.LocalDate;
  *
  * <p>Port 로 나눈 이유는 테스트다. Financial 이 아직 FIN-I01 을 구현하지 않았고,
  * 구현돼도 Worker 테스트가 다른 서비스 기동에 묶이면 안 된다.
+ *
+ * <p><b>이 포트는 "최신" 을 요청하지 않는다.</b> Job 은 접수 시점에 고정한 {@code twinVersion} 으로
+ * 끝까지 계산한다 (BR-020 — "장기 Job 은 시작 시점 Twin 버전으로 완료한다"). 계약 자체는
+ * {@code latest} 를 허용하지만(FIN-I01 §1) 그것을 쓰지 않는 것은 이 경로의 선택이지 계약의
+ * 제약이 아니다.
  */
 public interface TwinSnapshotPort {
 
 	/**
-	 * 고정된 버전의 Snapshot 을 받는다.
+	 * 30일 일별·기준월 포함 12개월 월별 두 축의 입력을 <b>한 번의 조회</b>로 만든다
+	 * (BE-023, Spec 2026-09-10-simulation-result-persistence §구현범위 1).
 	 *
-	 * <p><b>이 포트는 "최신" 을 요청하지 않는다.</b> Job 은 접수 시점에 고정한 버전으로
-	 * 끝까지 계산한다 (BR-020 — "장기 Job 은 시작 시점 Twin 버전으로 완료한다").
+	 * <p>{@code runDaily}·{@code runMonthly}(BE-021·BE-022) 두 진입점은 서로 다른 입력 타입
+	 * ({@link DailyLedgerInput}·{@link MonthlyProjectionInput})을 받는데, 그 둘을 각각 만들려고
+	 * Twin 을 두 번 조회하면 그 사이 Twin 이 갱신됐을 때 두 축이 서로 다른 Snapshot 을 보게 된다.
+	 * 이 메서드는 FIN-I01 응답 하나를 양쪽 입력으로 정규화해 <b>1 SimulationRun = 1 Twin Snapshot</b>
+	 * (CLAUDE.md §6) 을 지킨다.
 	 *
-	 * <p>계약 자체는 {@code latest} 를 허용한다 (FIN-I01 §1). 그것을 쓰지 않는 것은
-	 * 이 경로의 선택이지 계약의 제약이 아니다 — 이전 주석이 BR-020 을 "서버가 최신을
-	 * 해석하지 않는다" 로 읽었으나, BR-020 은 그런 말을 하지 않는다.
+	 * <p>{@code monthlyGoals}는 여기서 받지 않는다 — 월별 목표 산정은 BE-024(OperatingPolicy)
+	 * 소유다. BE-023 은 목표가 없는 것으로 두고 {@code minimumGoalMargin}을 {@code null}로 남긴다
+	 * (BR-007).
 	 *
-	 * @param twinVersion 접수 시 고정한 버전 번호 (Financial 의 {@code version_no})
+	 * @param minimumReserve 접수 시 고정한 최소 유지 잔액. Twin Snapshot 에는 없어 호출자가 넘긴다 (BR-006)
 	 * @throws TwinUnavailableException Financial 연결 불가·타임아웃·5xx — 재시도 가능
 	 * @throws TwinNotFoundException 그 버전이 없다 — 재시도해도 같다
+	 * @throws IllegalArgumentException FIN-I01 응답이 계약과 다르거나, 12개월 월별 전망 입력이
+	 *     불완전하다(OQ-031). 재시도해도 같은 결과라 {@code INVALID_JOB_INPUT}으로 옮긴다
 	 */
-	Fetched fetch(long businessId, long storeId, long twinVersion, String requestId);
+	ProjectionInputs fetchProjectionInputs(
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId);
 
 	/**
-	 * Snapshot 과 함께 기준일을 돌려준다.
-	 *
-	 * <p>기준일은 Twin 의 {@code asOf} 다. 시계를 읽지 않으므로 같은 twinVersion 이면 언제 돌려도
-	 * 같은 기준일이고, 그래서 같은 결과다 (NFR-001).
-	 *
-	 * @param twinVersionId Financial 내부 PK. {@code simulation_run.twin_version_id} 에 값 복사한다 (OQ-014)
+	 * @param twinVersionId Financial 내부 PK (OQ-014)
 	 */
-	record Fetched(TwinSnapshot snapshot, long twinVersionId, LocalDate baseDate) {
+	record ProjectionInputs(DailyLedgerInput daily, MonthlyProjectionInput monthly, long twinVersionId) {
 	}
 
 	class TwinUnavailableException extends RuntimeException {

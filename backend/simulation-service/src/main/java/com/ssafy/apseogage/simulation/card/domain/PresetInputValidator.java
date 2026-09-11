@@ -41,6 +41,9 @@ public final class PresetInputValidator {
 		}
 
 		Map<String, CardPreset.InputDefinition> definitions = definitions(validationPreset);
+		if (definitions.isEmpty()) {
+			missing.add("inputs");
+		}
 		Map<String, PresetInput> inputs = new LinkedHashMap<>();
 		for (PresetInput input : selection.inputs()) {
 			if (inputs.putIfAbsent(input.inputId(), input) != null) {

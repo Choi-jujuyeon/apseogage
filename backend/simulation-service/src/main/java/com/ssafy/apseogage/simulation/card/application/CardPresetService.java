@@ -68,6 +68,7 @@ public final class CardPresetService {
 	private static CardPreset.InputDefinition definitionFrom(PresetInput input) {
 		return new CardPreset.InputDefinition(
 				input.inputId(), input.role(), input.effectMeaning(), input.unit(), input.amountMeaning(),
-				input.direction(), input.rateBasis(), input.enabled(), PresetInputMappingPolicy.supports(input));
+				input.direction(), input.rateBasis(), input.role() == CardPreset.EffectRole.DIRECT,
+				PresetInputMappingPolicy.supports(input));
 	}
 }

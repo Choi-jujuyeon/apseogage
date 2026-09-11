@@ -119,6 +119,46 @@ apseogage:
     session:
       # Refresh Token 수명. 키 설정과 달리 통합 테스트에서도 필요하므로 jwt 아래에 두지 않는다.
       refresh-ttl: ${JWT_REFRESH_TTL_SECONDS:1209600}s
+    permission-cache:
+      # Gateway 권한 캐시 TTL (AUTH-I01 · S15P21A308-230).
+      #
+      # 변수 이름은 이미 머지된 Spec 2026-09-07-auth-service-split 이 정한 것이다.
+      # compose 가 auth-service·gateway-api 양쪽에 이미 전달하고 있다 — 새 이름을
+      # 만들면 운영자가 바꾼 값이 아무 일도 하지 않는다.
+      #
+      # 짧게 잡는다. 무효화는 Auth 가 권한을 바꾼 직후 직접 지우는 것이 먼저이고,
+      # TTL 은 그 삭제가 실패했을 때 잘못된 권한이 남는 시간의 상한이다.
+      ttl: ${OWNERSHIP_CACHE_TTL_SECONDS:300}s
+
+  # 소셜 로그인 제공자 (AUTH-04 · S15P21A308-332).
+  #
+  # 제공자마다 클래스를 두지 않고 설정으로 나눈다. 토스·카카오는 같은 OAuth2
+  # authorization code 교환이고 다른 것은 엔드포인트와 응답 필드 이름뿐이다.
+  #
+  # client-id 가 비면 그 제공자로 로그인할 때만 502 다. 기동은 막지 않는다 —
+  # 한쪽만 발급받은 상태에서 서비스가 아예 못 뜨면 안 된다.
+  social:
+    providers:
+      KAKAO:
+        # 카카오 공개 문서 기준값이다. 연동하기 전에 현행 문서와 대조한다.
+        token-uri: ${KAKAO_TOKEN_URI:https://kauth.kakao.com/oauth/token}
+        user-info-uri: ${KAKAO_USER_INFO_URI:https://kapi.kakao.com/v2/user/me}
+        # 응답에서 값을 찾을 경로. 중첩은 `/` 로 쓴다.
+        user-id-path: ${KAKAO_USER_ID_PATH:id}
+        email-path: ${KAKAO_EMAIL_PATH:kakao_account/email}
+        nickname-path: ${KAKAO_NICKNAME_PATH:properties/nickname}
+        client-id: ${KAKAO_CLIENT_ID:}
+        client-secret: ${KAKAO_CLIENT_SECRET:}
+      TOSS:
+        # 토스 규격을 아직 확인하지 못했다. 확인하지 못한 URL 을 기본값으로 박으면
+        # 그 값이 사실인 것처럼 남는다 — 값을 아는 사람이 .env 로 채운다.
+        token-uri: ${TOSS_TOKEN_URI:}
+        user-info-uri: ${TOSS_USER_INFO_URI:}
+        user-id-path: ${TOSS_USER_ID_PATH:}
+        email-path: ${TOSS_EMAIL_PATH:}
+        nickname-path: ${TOSS_NICKNAME_PATH:}
+        client-id: ${TOSS_CLIENT_ID:}
+        client-secret: ${TOSS_CLIENT_SECRET:}
 
 # API 문서 — 기본은 켜두고 운영 프로파일에서 끈다
 springdoc:

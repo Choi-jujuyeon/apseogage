@@ -29,7 +29,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 	 *
 	 * <ul>
 	 *   <li>{@code business_id} · {@code store_id} — 사업장 격리 (FR-AI-016, NFR-007)
-	 *   <li>{@code version_no} · {@code twin_version_id} — 요청에 고정한 기준 버전.
+	 *   <li>{@code version_no} · {@code twin_version_no} — 요청에 고정한 기준 버전.
 	 *       최신 결과를 조용히 섞지 않는다 (FR-AI-014, AI 경계 가이드 §3.3)
 	 *   <li>{@code result_type IN ('FINAL','REEVALUATED')} — PREVIEW 는 저장·비교·알림
 	 *       판정에 쓰지 않는다 (BR-016). AI-06 도 Preview 를 설명 대상에서 제외한다
@@ -50,7 +50,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			       r.reserve_recovery_at     AS reserve_recovery_at,
 			       r.source_synced_at        AS source_synced_at,
 			       run.engine_version        AS engine_version,
-			       run.twin_version_id       AS twin_version_id,
+			       j.twin_version_no         AS twin_version_no,
 			       run.simulation_run_id     AS simulation_run_id
 			  FROM simulation.scenario s
 			  JOIN simulation.scenario_version sv
@@ -59,11 +59,13 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			    ON run.scenario_version_id = sv.scenario_version_id
 			  JOIN simulation.simulation_result r
 			    ON r.simulation_run_id = run.simulation_run_id
+			  JOIN simulation.simulation_job j
+			    ON j.simulation_job_id = run.simulation_job_id
 			 WHERE s.scenario_id       = :scenarioId
 			   AND s.business_id       = :businessId
 			   AND s.store_id          = :storeId
 			   AND sv.version_no       = :scenarioVersion
-			   AND run.twin_version_id = :twinVersion
+			   AND j.twin_version_no   = :twinVersion
 			   AND run.status          = 'SUCCEEDED'
 			   AND run.result_type     IN ('FINAL', 'REEVALUATED')
 			   AND run.is_representative = TRUE
@@ -71,7 +73,14 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			 LIMIT 1
 			""";
 
-	/** 월 단위만 읽는다. 일 단위(30일 진단)는 이 질의 범위가 아니다 (FR-SIM-003). */
+	/**
+	 * 월 단위만 읽는다. 일 단위(30일 진단)는 이 질의 범위가 아니다 (FR-SIM-003).
+	 *
+	 * <p>{@code data_type = 'SCENARIO'} — 계획 대비 비교(BASELINE/SCENARIO 병기, S15P21A308-260)
+	 * 도입 이후 같은 Run 에 두 계열이 함께 저장된다. dailyRisk 등 다른 AI 컨텍스트가
+	 * 계획 결과 하나만 노출하는 것과 같은 이유로, AI 도 계획(SCENARIO) 축만 본다.
+	 * 필터가 없으면 같은 달이 두 번 섞여 나가고 동률 정렬 순서가 DB 임의가 된다.
+	 */
 	private static final String TIMELINE_SQL = """
 			SELECT t.period_start     AS period_start,
 			       t.period_end       AS period_end,
@@ -80,7 +89,8 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			       t.closing_balance  AS closing_balance
 			  FROM simulation.simulation_timeline t
 			 WHERE t.simulation_run_id = :runId
-			   AND t.granularity       = 'MONTH'
+			   AND t.granularity       = 'MONTHLY'
+			   AND t.data_type         = 'SCENARIO'
 			 ORDER BY t.period_start
 			""";
 
@@ -121,7 +131,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 						offsetDateTime(rs, "reserve_recovery_at"),
 						offsetDateTime(rs, "source_synced_at"),
 						rs.getString("engine_version"),
-						rs.getLong("twin_version_id")))
+						rs.getLong("twin_version_no")))
 				.optional();
 
 		if (found.isEmpty()) {
@@ -145,7 +155,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 		payload.put("sourceSyncedAt", row.sourceSyncedAt());
 		payload.put("engineVersion", row.engineVersion());
 		// 호출자가 기준 버전을 다시 확인할 수 있게 돌려준다 (FR-AI-014).
-		payload.put("twinVersion", row.twinVersionId());
+		payload.put("twinVersion", context.basis().twinVersion());
 		payload.put("monthlyTimeline", timeline(row.simulationRunId()));
 		return payload;
 	}
@@ -188,6 +198,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			OffsetDateTime reserveRecoveryAt,
 			OffsetDateTime sourceSyncedAt,
 			String engineVersion,
-			long twinVersionId) {
+			/** 공개 버전 번호. {@code simulation_run} 의 내부 PK 가 아니다 (S15P21A308-421). */
+			long twinVersionNo) {
 	}
 }

@@ -3,27 +3,41 @@ package com.ssafy.apseogage.simulation.run.application;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.web.RequestIdFilter;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
-import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.Fetched;
+import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.ProjectionInputs;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.TwinNotFoundException;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.TwinUnavailableException;
-import com.ssafy.apseogage.simulation.engine.domain.PlanningPeriod;
+import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
+import com.ssafy.apseogage.simulation.engine.domain.CauseAttribution;
+import com.ssafy.apseogage.simulation.engine.domain.ComparisonDelta;
+import com.ssafy.apseogage.simulation.engine.domain.DailyLedger;
+import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
+import com.ssafy.apseogage.simulation.engine.domain.Money;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyGoals;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjection;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
+import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
-import com.ssafy.apseogage.simulation.engine.domain.SimulationOutcome;
-import com.ssafy.apseogage.simulation.engine.domain.TwinSnapshot;
+import com.ssafy.apseogage.simulation.engine.domain.TwelveMonthSummary;
 import com.ssafy.apseogage.simulation.run.domain.JobFailure;
 import com.ssafy.apseogage.simulation.run.domain.JobStage;
 import com.ssafy.apseogage.simulation.run.domain.ProgressUnit;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.domain.SimulationResult;
 import com.ssafy.apseogage.simulation.run.domain.SimulationRun;
+import com.ssafy.apseogage.simulation.run.domain.SimulationTimeline;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationRunRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationTimelineBatchWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,6 +56,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
@@ -72,10 +87,12 @@ import tools.jackson.databind.ObjectMapper;
 public class SimulationJobWorker {
 
 	private static final Logger log = LoggerFactory.getLogger(SimulationJobWorker.class);
+	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
 	private final SimulationJobRepository jobs;
 	private final SimulationRunRepository runs;
 	private final SimulationResultRepository results;
+	private final SimulationTimelineBatchWriter timelines;
 	private final TwinSnapshotPort twins;
 	private final SimulationEngine engine = new SimulationEngine();
 	private final TransactionTemplate tx;
@@ -86,20 +103,29 @@ public class SimulationJobWorker {
 	private final ScheduledExecutorService heartbeats;
 	private final MeterRegistry meters;
 	private final String workerId;
+	private final JdbcTemplate jdbc;
+	private final int causeAttributionMaxCards;
 
 	private final AtomicInteger running = new AtomicInteger();
 
 	public SimulationJobWorker(SimulationJobRepository jobs, SimulationRunRepository runs,
-			SimulationResultRepository results, TwinSnapshotPort twins, TransactionTemplate tx,
+			SimulationResultRepository results, SimulationTimelineBatchWriter timelines,
+			TwinSnapshotPort twins, TransactionTemplate tx,
 			ObjectMapper objectMapper, Clock clock, JobWorkerProperties props,
 			@Qualifier(JobWorkerConfig.EXECUTOR) Executor pool,
 			@Qualifier(JobWorkerConfig.HEARTBEAT) ScheduledExecutorService heartbeats,
 			MeterRegistry meters,
 			@Value("${apseogage.job.worker-id:${spring.application.name:simulation}-${random.uuid}}")
-			String workerId) {
+			String workerId,
+			JdbcTemplate jdbc,
+			// BE-025, Spec 2026-09-11-baseline-plan-comparison §예외상황 5 — leave-one-out 은
+			// 카드 N 장에 N+2 회 엔진을 돈다. 카드 전개(BE-028~033)가 아직 없어 지금은 도달하지
+			// 않지만 계약은 만들어 둔다.
+			@Value("${apseogage.simulation.cause-attribution.max-cards:50}") int causeAttributionMaxCards) {
 		this.jobs = jobs;
 		this.runs = runs;
 		this.results = results;
+		this.timelines = timelines;
 		this.twins = twins;
 		this.tx = tx;
 		this.objectMapper = objectMapper;
@@ -109,6 +135,8 @@ public class SimulationJobWorker {
 		this.heartbeats = heartbeats;
 		this.meters = meters;
 		this.workerId = workerId;
+		this.jdbc = jdbc;
+		this.causeAttributionMaxCards = causeAttributionMaxCards;
 		meters.gauge("simulation_jobs_running", running);
 	}
 
@@ -206,7 +234,7 @@ public class SimulationJobWorker {
 		String outcome = "FAILED";
 		try {
 			log.info("실행 시작 jobType={} scenarioVersion={} twinVersion={}",
-					job.getJobType(), job.getScenarioVersionNo(), job.getTwinVersionId());
+					job.getJobType(), job.getScenarioVersionNo(), job.getTwinVersionNo());
 
 			outcome = run(ctx, startedAt);
 		} catch (Interrupted i) {
@@ -255,36 +283,144 @@ public class SimulationJobWorker {
 			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
 		}
 
-		Fetched fetched;
+		// 한 번의 조회로 두 축 입력을 함께 만든다 — 1 SimulationRun = 1 Twin Snapshot (CLAUDE.md §6).
+		// 월별 입력이 부족하면(OQ-031 미결) 여기서 IllegalArgumentException 이 난다 — 일별만 저장하지
+		// 않는다 (Spec §예외상황 "Engine 이 두 축 중 하나만 반환하면 Job 을 FAILED 로 끝낸다").
+		ProjectionInputs projections;
 		try {
-			fetched = twins.fetch(job.getBusinessId(), job.getStoreId(), job.getTwinVersionId(),
-					requestIdFromMdc());
+			projections = twins.fetchProjectionInputs(job.getBusinessId(), job.getStoreId(),
+					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc());
 		} catch (TwinNotFoundException e) {
 			throw new Failure(JobFailure.SNAPSHOT_NOT_FOUND, e);
 		} catch (TwinUnavailableException e) {
 			throw new Failure(JobFailure.TWIN_SERVICE_UNAVAILABLE, e);
+		} catch (IllegalArgumentException e) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
 		}
 		checkpoint(ctx);
 
-		// 최소 유지 잔액은 Snapshot 에 없다 — 접수 입력에서 받은 값으로 덧씌운다 (BR-006).
-		TwinSnapshot base = fetched.snapshot();
-		TwinSnapshot snapshot = new TwinSnapshot(base.storeId(), base.twinVersion(),
-				base.openingBalance(), input.minimumReserve(), base.entries());
-		PlanningPeriod period = new PlanningPeriod(fetched.baseDate(),
-				PlanningPeriod.DEFAULT_DAILY_DAYS, input.horizonMonths());
-		int totalPeriods = period.buckets().size();
-
 		// ── CALCULATING ───────────────────────────────────────
-		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 0, totalPeriods);
+		// Worker 가 두 축을 나눠 부른다 (BE-023, OQ-033) — 30일 일별과 기준월 포함 12개월 월별은
+		// 같은 Snapshot 으로 각자 계산하며 30일 뒤에 12개월을 잇지 않는다 (BR-008, OQ-022).
+		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 0, 42);
 		checkpoint(ctx);
-		// 카드가 만든 SCENARIO 흐름은 Scenario 도메인이 붙을 때 입력에서 온다. 지금은 Twin 만으로 기준 미래를 계산한다.
-		SimulationOutcome outcome = engine.run(snapshot, period, List.of());
-		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, totalPeriods, totalPeriods);
+		DailyLedger daily;
+		MonthlyProjection baselineMonthly;
+		MonthlyProjection monthly; // SCENARIO(계획) — 기존 컬럼·저장의 정본 그대로 유지한다
+		MonthlyProjectionInput planInput;
+		TwelveMonthSummary summary;
+		OperatingPolicy operatingPolicy;
+		MonthlyGoals monthlyGoals;
+		try {
+			// BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 1 — 30일 일별 축은 계획
+			// (SCENARIO) 하나만 계산한다. SIM-03·dailyRisk 는 계획 결과 하나만 노출한다.
+			daily = engine.runDaily(projections.daily());
+
+			// BE-024 §구현범위 5 — 저장된 정책(있으면)으로 목표 12칸을 만들어 runMonthly 에 주입한다.
+			// 정책이 없으면(BASELINE) 목표도 없다 — Twin 정규화가 이미 monthlyGoals=null 로 넘긴 그대로 쓴다.
+			operatingPolicy = resolveOperatingPolicy(job.getScenarioVersionId());
+			MonthlyProjectionInput monthlyInput = projections.monthly();
+			if (operatingPolicy != null) {
+				// baselineRevenue 는 FIN-I01 이 아직 주지 않는다 (OQ-031) — 조달을 시도하지 않고 null 로 둔다.
+				// MonthlyGoals.of 가 이 경우를 NOT_EVALUABLE 로 이어지게 처리한다 (KEEP_RESERVE) 이거나
+				// storeReserveWish 만으로 목표를 만든다 (MAX_REVENUE).
+				List<Money> baselineRevenue = null;
+				Money storeReserveWish = monthlyInput.minimumReserve();
+				monthlyGoals = MonthlyGoals.of(operatingPolicy, baselineRevenue, storeReserveWish);
+				if (monthlyGoals != null) {
+					monthlyInput = monthlyInput.withMonthlyGoals(monthlyGoals.targetBalance());
+				}
+			} else {
+				monthlyGoals = null;
+			}
+
+			// BE-025 §구현범위 1 — 같은 TwinSnapshot·같은 engineVersion 으로 월별 축을 두 계열로
+			// 계산한다. 카드 전개(BE-028~033)가 아직 없어 scenarioEntries 는 항상 빈 리스트다
+			// (§예외상황 7) — 비어 있으면 엔진을 두 번 돌리지 않고 같은 결과를 두 계열로 쓴다(§예외상황 1).
+			// TODO(BE-028+): 카드 전개가 붙으면 이 자리에서 Scenario 도메인이 만든 카드별
+			// CashflowEntry 를 채운다 — 아래 if 의 else 분기와 withScenarioEntries() 가 그 seam 이다.
+			// 지금은 항상 비어 있어 else 분기가 도달하지 않는다(구조는 유지, 정리하지 않는다).
+			List<CashflowEntry> scenarioEntries = List.of();
+			baselineMonthly = engine.runMonthly(monthlyInput);
+			if (scenarioEntries.isEmpty()) {
+				planInput = monthlyInput;
+				monthly = baselineMonthly;
+			} else {
+				planInput = withScenarioEntries(monthlyInput, scenarioEntries);
+				monthly = engine.runMonthly(planInput);
+			}
+			summary = TwelveMonthSummary.of(monthly);
+		} catch (DataAccessException e) {
+			// resolveOperatingPolicy 의 DB 조회가 일시적으로 끊긴 경우다 — 사업 결과가 아니라
+			// 장애이므로 재시도 가능으로 분류한다. IllegalArgumentException(입력 문제) 보다 먼저 잡는다.
+			throw new Failure(JobFailure.SCENARIO_POLICY_UNAVAILABLE, e);
+		} catch (IllegalArgumentException e) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
+		}
+		GoalEvaluation goalEvaluation;
+		try {
+			goalEvaluation = GoalEvaluation.evaluate(operatingPolicy, monthlyGoals, monthly, monthly.risk());
+		} catch (IllegalArgumentException invariantViolation) {
+			// minimumGoalMargin 인용값이 monthly[] 재계산과 다르다 — 입력 오류가 아니라 계산 불일치다
+			// (Spec §예외상황 3). 재시도로 낫지 않는다.
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, invariantViolation);
+		}
+		if (daily.days().size() != 30 || monthly.months().size() != 12) {
+			// 저장 전 검증 — 부분 저장으로 넘기지 않는다 (Spec §예외상황).
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED,
+					new IllegalStateException("일별 30행·월별 12행이 아니다: daily="
+							+ daily.days().size() + " monthly=" + monthly.months().size()));
+		}
+		var currentMonthBasis = monthly.currentMonthBasis();
+		long firstMonthActualPlusExpected =
+				currentMonthBasis.actualCashIn().won() + currentMonthBasis.expectedCashIn().won();
+		if (firstMonthActualPlusExpected != monthly.months().get(0).cashIn().won()) {
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, new IllegalStateException(
+					"currentMonthBasis 의 합이 월별 첫 칸 cashIn 과 다르다"));
+		}
+
+		// BE-025 §핵심설계 2·3 — 기본 예상 대비 비교와 카드별 원인 기여도. 순수 계산이라
+		// 트랜잭션 밖에서 돈다(§트랜잭션 경계).
+		ComparisonDelta comparisonDelta;
+		CauseAttribution causeAttribution;
+		try {
+			comparisonDelta = ComparisonDelta.of(baselineMonthly, monthly);
+			// 카드 전개(BE-028~033)가 아직 없어 카드별 시나리오 흐름 묶음도 항상 빈 리스트다
+			// (§예외상황 7) — causeContributions 는 빈 배열로 저장된다(§예외상황 1).
+			List<CauseAttribution.CardGroup> cardGroups = List.of();
+			causeAttribution = CauseAttribution.compute(
+					engine, planInput, baselineMonthly, comparisonDelta, cardGroups, causeAttributionMaxCards);
+		} catch (IllegalStateException calculationDefect) {
+			// 있을 수 없는 상태(§예외상황 3) — 입력 오류가 아니라 계산 경로 결함이다.
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, calculationDefect);
+		} catch (IllegalArgumentException overflow) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, overflow);
+		}
+
+		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 42, 42);
 		checkpoint(ctx);
 
 		// ── SAVING ────────────────────────────────────────────
 		progress(ctx, JobStage.SAVING, ProgressUnit.RESULT, 0, 1);
 		Instant completedAt = clock.instant();
+		String inputSnapshotJson = buildInputSnapshot(job, input, projections, daily, monthly, operatingPolicy);
+		String currentMonthBasisJson = buildCurrentMonthBasisJson(currentMonthBasis);
+		// BASELINE(정책 없음)이면 null — 빈 객체를 저장하지 않는다 (Spec §예외상황 16).
+		String profileEvaluationJson = goalEvaluation == null ? null : buildGoalEvaluationJson(goalEvaluation);
+		// simulation_result.assumption_snapshot 이 정본이다 (V2 마이그레이션 COMMENT, BE-024 리뷰 M-1) —
+		// 계산 당시 operatingPolicy 를 그대로 복사해 goalEvaluation 과 같은 트랜잭션으로 저장한다.
+		String assumptionSnapshotJson = buildAssumptionSnapshotJson(operatingPolicy);
+		// baselineRevenue 가 항상 null 이라(OQ-031 미결) BR-046 의 비율 항 자체가 계산되지 않는다 —
+		// 그래서 저장되는 effectiveReserveAmount 는 항상 사업장 설정값(minimumReserve)이다.
+		// baselineRevenue 조달 경로(OQ-031)가 생기면 실제 비교 로직으로 교체해야 한다.
+		String reserveSource = "BUSINESS_SETTING";
+		// BE-025 §구현범위 3·4·6 — cause_contributions 는 AI-06 ResultExplanationReader 가 읽는
+		// 4키(cardId·label·impactAmount·share)와 정확히 같은 이름으로 직렬화한다.
+		String causeContributionsJson = buildCauseContributionsJson(objectMapper, causeAttribution);
+		// 카드 전개가 없어(§예외상황 1) 지금은 항상 0이다. V1 COMMENT 가 정한 네 항목이다.
+		String comparisonMetricsJson = buildComparisonMetricsJson();
+		String comparisonSummaryJson = buildComparisonSummaryJson(comparisonDelta, causeAttribution);
+
 		Boolean saved;
 		try {
 			saved = tx.execute(s -> {
@@ -293,13 +429,25 @@ public class SimulationJobWorker {
 				// 없는 접두어를 지어내지 않는다 (PublicId.Prefix javadoc).
 				SimulationRun run = runs.save(SimulationRun.completed(
 						PublicId.generate(PublicId.Prefix.BASELINE).value(),
-						job.getSimulationJobId(), fetched.twinVersionId(), job.getJobType(),
-						outcome.engineVersion(), job.getInput() == null ? "{}" : job.getInput(),
+						job.getSimulationJobId(), projections.twinVersionId(), job.getJobType(),
+						monthly.engineVersion(), inputSnapshotJson,
 						startedAt, completedAt));
 				results.save(SimulationResult.from(
 						PublicId.generate(PublicId.Prefix.RESULT).value(),
-						run.getSimulationRunId(), outcome, input.minimumReserve(),
-						fetched.baseDate(), completedAt));
+						run.getSimulationRunId(), daily, monthly, summary,
+						currentMonthBasisJson, profileEvaluationJson, assumptionSnapshotJson,
+						reserveSource, causeContributionsJson, comparisonMetricsJson, comparisonSummaryJson,
+						completedAt));
+				// Timeline 54행(DAILY 30(SCENARIO) + MONTHLY 12(SCENARIO) + MONTHLY 12(BASELINE))은
+				// JDBC batch insert 한 번으로 넣는다 (Spec §트랜잭션경계). IDENTITY 컬럼이라 이렇게
+				// 하지 않으면 Hibernate 가 배치를 못 묶는다.
+				List<SimulationTimeline> rowsForRun = buildTimelineRows(
+						run.getSimulationRunId(), daily, baselineMonthly, monthly, completedAt);
+				int inserted = timelines.insertAll(rowsForRun);
+				if (inserted != 54) {
+					// 30+12+12 가 아니면 롤백한다 — 부분 저장을 남기지 않는다.
+					throw new IllegalStateException("simulation_timeline 삽입 행 수가 54 가 아니다: " + inserted);
+				}
 				// 저장 완료 → RESULT 1/1 (계약 §JOB-01). 성공 전이와 같은 트랜잭션이라 "1/1 인데 RUNNING" 이 보이지 않는다.
 				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
 						JobStage.SAVING.name(), ProgressUnit.RESULT.name(), 1, 1, completedAt);
@@ -313,12 +461,236 @@ public class SimulationJobWorker {
 			});
 		} catch (DataAccessException e) {
 			throw new Failure(JobFailure.RESULT_SAVE_FAILED, e);
+		} catch (IllegalStateException e) {
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, e);
 		}
 		if (!Boolean.TRUE.equals(saved)) {
 			settleCancelIfRequested(ctx);
 			throw new Interrupted("CANCELLED", "취소 또는 lease 상실이 결과보다 먼저 확정됐다");
 		}
 		return "SUCCEEDED";
+	}
+
+	/**
+	 * 재현 근거 (NFR-004, Spec §구현범위 7). {@code baseDate}·{@code baseMonth}·
+	 * {@code minimumReserveAmount}·{@code twinVersionId}·{@code versionNo}·{@code scenarioVersion}·
+	 * {@code engineVersion}을 굳힌다. "가정 버전"은 현재 Twin 계약에 별도 필드가 없어 넣지 않는다 —
+	 * 없는 값을 지어내지 않는다(FR-TWIN-008).
+	 *
+	 * <p>여기 담긴 {@code operatingPolicy}는 재현 참고용이다. 정본은
+	 * {@code simulation_result.assumption_snapshot}({@link #buildAssumptionSnapshotJson})이다
+	 * (V2 마이그레이션 COMMENT, BE-024 리뷰 M-1).
+	 */
+	private String buildInputSnapshot(SimulationJob job, SimulationInput input,
+			ProjectionInputs projections, DailyLedger daily, MonthlyProjection monthly,
+			OperatingPolicy operatingPolicy) {
+		Map<String, Object> snapshot = new LinkedHashMap<>();
+		snapshot.put("baseDate", daily.baseDate().toString());
+		snapshot.put("baseMonth", monthly.baseMonth().toString());
+		snapshot.put("minimumReserveAmount", input.minimumReserve().won());
+		snapshot.put("twinVersionId", projections.twinVersionId());
+		snapshot.put("versionNo", job.getTwinVersionNo());
+		snapshot.put("scenarioVersion", job.getScenarioVersionNo());
+		snapshot.put("engineVersion", monthly.engineVersion());
+		snapshot.put("horizonMonths", input.horizonMonths());
+		// BASELINE(정책 없음)이면 null 을 그대로 둔다 — V2 마이그레이션 COMMENT 가 요구하는
+		// assumption_snapshot.operatingPolicy 복사본 (goalEvaluation 과 같은 트랜잭션).
+		snapshot.put("operatingPolicy", operatingPolicy);
+		return objectMapper.writeValueAsString(snapshot);
+	}
+
+	/**
+	 * {@code simulation_result.assumption_snapshot} 정본 — 계산 당시 {@code operatingPolicy} 를
+	 * 그대로 복사한다 (V2 마이그레이션 COMMENT, BE-024 리뷰 M-1). BASELINE(정책 없음)이면 전체를
+	 * {@code null} 로 저장한다 — 빈 객체를 저장하지 않는다 ({@code profile_evaluation} 과 같은 패턴).
+	 */
+	private String buildAssumptionSnapshotJson(OperatingPolicy operatingPolicy) {
+		if (operatingPolicy == null) {
+			return null;
+		}
+		Map<String, Object> snapshot = new LinkedHashMap<>();
+		snapshot.put("operatingPolicy", operatingPolicy);
+		return objectMapper.writeValueAsString(snapshot);
+	}
+
+	/** {@code currentMonthBasis} 7키를 그대로 직렬화한다 (§핵심설계 6) — 금액은 원 단위 정수로. */
+	private String buildCurrentMonthBasisJson(
+			com.ssafy.apseogage.simulation.engine.domain.CurrentMonthBasis basis) {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("month", basis.month().toString());
+		json.put("monthStartBalance", basis.monthStartBalance().won());
+		json.put("actualThrough", basis.actualThrough().toString());
+		json.put("actualCashIn", basis.actualCashIn().won());
+		json.put("actualCashOut", basis.actualCashOut().won());
+		json.put("expectedCashIn", basis.expectedCashIn().won());
+		json.put("expectedCashOut", basis.expectedCashOut().won());
+		return objectMapper.writeValueAsString(json);
+	}
+
+	/**
+	 * {@code simulation.scenario_version.operating_policy} 를 읽는다 (BE-024 §구현범위 5).
+	 *
+	 * <p>{@code scenarioVersionId} 는 Scenario 도메인이 FK 를 해석해 채우기 전까지 항상 {@code null}
+	 * 이다({@link SimulationJob} javadoc, Spec 제외 범위) — 그 동안은 이 메서드도 항상 {@code null}을
+	 * 돌려주고, 결과는 BASELINE(정책 없음)으로 처리된다.
+	 *
+	 * @throws IllegalArgumentException JSON 이 {@link OperatingPolicy} 계약과 다르다 —
+	 *     호출자가 {@code INVALID_JOB_INPUT}으로 옮긴다
+	 */
+	private OperatingPolicy resolveOperatingPolicy(Long scenarioVersionId) {
+		if (scenarioVersionId == null) {
+			return null;
+		}
+		String json = jdbc.queryForObject(
+				"SELECT operating_policy::text FROM simulation.scenario_version WHERE scenario_version_id = ?",
+				String.class, scenarioVersionId);
+		if (json == null) {
+			return null;
+		}
+		try {
+			return objectMapper.readValue(json, OperatingPolicy.class);
+		} catch (RuntimeException malformed) {
+			throw new IllegalArgumentException(
+					"scenario_version.operating_policy 를 읽을 수 없다: " + malformed.getMessage(), malformed);
+		}
+	}
+
+	/** {@code goalEvaluation} 객체를 그대로 JSON 으로 만든다 (prototype-v6.md §3, §8). */
+	private String buildGoalEvaluationJson(GoalEvaluation ge) {
+		Map<String, Object> json = new LinkedHashMap<>();
+		List<Map<String, Object>> monthly = new ArrayList<>(ge.monthly().size());
+		for (GoalEvaluation.MonthlyGoal row : ge.monthly()) {
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("month", row.month().toString());
+			m.put("baselineRevenue", row.baselineRevenue() == null ? null : row.baselineRevenue().won());
+			m.put("storeReserveWish", row.storeReserveWish().won());
+			m.put("targetBalance", row.targetBalance().won());
+			m.put("endingBalance", row.endingBalance().won());
+			m.put("shortfall", row.shortfall().won());
+			monthly.add(m);
+		}
+		json.put("monthly", monthly);
+		json.put("shortfallMonthCount", ge.shortfallMonthCount());
+		json.put("totalShortfall", ge.totalShortfall().won());
+		json.put("minimumGoalMargin", ge.minimumGoalMargin() == null ? null : ge.minimumGoalMargin().won());
+		json.put("totalRevenue", ge.totalRevenue());
+		json.put("totalOperatingResult", ge.totalOperatingResult());
+		json.put("hardConstraintsSatisfied", ge.hardConstraintsSatisfied());
+		json.put("status", ge.status().name());
+		json.put("riskResolution", ge.riskResolution());
+		json.put("limitations", ge.limitations());
+		return objectMapper.writeValueAsString(json);
+	}
+
+	/**
+	 * DAILY 30행(SCENARIO) + MONTHLY 12행(SCENARIO) + MONTHLY 12행(BASELINE) = 54행
+	 * (BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 5). 일별 축은 계획(SCENARIO)
+	 * 하나만 저장한다 — {@code SIM-03}·{@code dailyRisk}가 계획 결과 하나만 노출하기 때문이다.
+	 */
+	private List<SimulationTimeline> buildTimelineRows(long simulationRunId, DailyLedger daily,
+			MonthlyProjection baselineMonthly, MonthlyProjection monthly, Instant now) {
+		List<SimulationTimeline> rows = new ArrayList<>(54);
+		for (DailyLedger.Day day : daily.days()) {
+			Instant start = day.date().atStartOfDay(KST).toInstant();
+			Instant end = day.date().plusDays(1).atStartOfDay(KST).toInstant();
+			long netCashFlow = day.cashIn().won() - day.cashOut().won();
+			rows.add(new SimulationTimeline(simulationRunId, "DAILY", start, end, null,
+					day.startingBalance().won(), day.cashIn().won(), day.cashOut().won(),
+					day.endingBalance().won(), netCashFlow, "SCENARIO", now));
+		}
+		appendMonthlyRows(rows, simulationRunId, monthly, "SCENARIO", now);
+		appendMonthlyRows(rows, simulationRunId, baselineMonthly, "BASELINE", now);
+		return rows;
+	}
+
+	private void appendMonthlyRows(List<SimulationTimeline> rows, long simulationRunId,
+			MonthlyProjection projection, String dataType, Instant now) {
+		List<MonthlyProjection.Month> months = projection.months();
+		for (int i = 0; i < months.size(); i++) {
+			MonthlyProjection.Month month = months.get(i);
+			LocalDate monthStart = month.month().atDay(1);
+			Instant start = monthStart.atStartOfDay(KST).toInstant();
+			Instant end = month.month().plusMonths(1).atDay(1).atStartOfDay(KST).toInstant();
+			rows.add(new SimulationTimeline(simulationRunId, "MONTHLY", start, end, i,
+					month.startingBalance().won(), month.cashIn().won(), month.cashOut().won(),
+					month.endingBalance().won(), month.netCashFlow().won(), dataType, now));
+		}
+	}
+
+	/** 카드 전개(BE-028~033)가 아직 없어 twin 흐름만 쓴다 — 이 경로는 지금 호출되지 않는다(§예외상황 7). */
+	private static MonthlyProjectionInput withScenarioEntries(
+			MonthlyProjectionInput base, List<CashflowEntry> scenarioEntries) {
+		List<CashflowEntry> merged = new ArrayList<>(base.entries());
+		merged.addAll(scenarioEntries);
+		return new MonthlyProjectionInput(base.storeId(), base.twinVersion(), base.baseDate(), base.balanceAsOf(),
+				base.openingBalance(), base.monthStartBalance(), base.actualCashIn(), base.actualCashOut(),
+				base.minimumReserve(), base.monthlyGoals(), base.coverageThrough(), base.confidenceLevel(),
+				base.limitations(), merged);
+	}
+
+	/**
+	 * {@code cause_contributions} — {@code AI-06} {@code ResultExplanationReader}가 읽는 4키
+	 * (cardId·label·impactAmount·share)와 정확히 같은 이름으로 직렬화한다. 카드가 없거나
+	 * ({@code cards}가 비었거나) 상한을 넘었으면({@code limitExceeded}) 빈 배열이다(§예외상황 1·5).
+	 *
+	 * <p>패키지 전용 static 이다 — {@code SimulationJobWorker} 인스턴스 없이도 테스트가 이 메서드를
+	 * 직접 불러 실제 직렬화 결과로 왕복 검증할 수 있다(REVIEW HIGH-2a, 2026-09-11 재검토). 인스턴스
+	 * 상태를 쓰지 않으므로 정적으로 바꿔도 동작은 그대로다.
+	 */
+	static String buildCauseContributionsJson(ObjectMapper objectMapper, CauseAttribution causeAttribution) {
+		List<Map<String, Object>> items = new ArrayList<>(causeAttribution.cards().size());
+		for (CauseAttribution.CardAttribution card : causeAttribution.cards()) {
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("cardId", card.cardPublicId());
+			item.put("label", card.label());
+			item.put("impactAmount", card.impactAmount().won());
+			item.put("share", card.share());
+			items.add(item);
+		}
+		return objectMapper.writeValueAsString(items);
+	}
+
+	/**
+	 * {@code comparison_metrics} — V1 마이그레이션 COMMENT("추가 금융비용 / 신규 부채 / 일정 지연 /
+	 * 계획 변경량")와 SIM-02 응답 계약(sim.md)의 네 키. 카드 전개(BE-028~033)가 없어 지금은 항상
+	 * 0이다(§예외상황 1) — 계산할 근거가 없는데 값을 지어내지 않는다.
+	 */
+	private String buildComparisonMetricsJson() {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("additionalFinanceCost", 0L);
+		json.put("newDebt", 0L);
+		json.put("scheduleDelayDays", 0);
+		json.put("changedCardCount", 0);
+		return objectMapper.writeValueAsString(json);
+	}
+
+	/**
+	 * {@code comparison_summary} — 저장 당시 기본 예상과의 차이 요약 (FR-RES-002, FR-RES-017,
+	 * V1 마이그레이션 COMMENT). {@link ComparisonDelta}를 그대로 옮긴다 — 여기서 다시 계산하지 않는다.
+	 */
+	private String buildComparisonSummaryJson(ComparisonDelta delta, CauseAttribution causeAttribution) {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("baseMonth", delta.baseMonth().toString());
+		json.put("twinVersion", delta.twinVersion());
+		json.put("engineVersion", delta.engineVersion());
+		json.put("annualNetCashFlowDelta", delta.annualNetCashFlowDelta().won());
+		List<Map<String, Object>> months = new ArrayList<>(delta.months().size());
+		for (ComparisonDelta.MonthDelta month : delta.months()) {
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("month", month.month().toString());
+			m.put("cashIn", month.cashIn().won());
+			m.put("cashOut", month.cashOut().won());
+			m.put("netCashFlow", month.netCashFlow().won());
+			m.put("endingBalance", month.endingBalance().won());
+			months.add(m);
+		}
+		json.put("months", months);
+		// 카드 수 상한 초과(§예외상황 5) — 부분 목록 대신 사유를 남긴다. 지금은 카드 전개가 없어
+		// 도달하지 않는다.
+		json.put("limitations", causeAttribution.limitExceeded()
+				? List.of("카드 수가 상한을 넘어 원인 기여도를 계산하지 않았습니다.")
+				: List.of());
+		return objectMapper.writeValueAsString(json);
 	}
 
 	// ─────────────────────────────────────────────────────────

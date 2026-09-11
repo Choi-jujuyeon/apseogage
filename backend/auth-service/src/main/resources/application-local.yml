@@ -13,5 +13,8 @@ spring:
 
   data:
     redis:
+      # Lettuce 기본 command timeout 은 60초다. 권한 캐시는 모든 요청 경로에 있어
+      # 그만큼 기다리면 DB 커넥션까지 함께 묶인다 (redis-cache §5).
+      timeout: 1s
       host: localhost
       port: ${REDIS_PORT:6379}

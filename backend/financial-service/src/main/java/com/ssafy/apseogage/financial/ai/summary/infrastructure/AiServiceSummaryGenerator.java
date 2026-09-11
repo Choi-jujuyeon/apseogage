@@ -50,26 +50,40 @@ public class AiServiceSummaryGenerator implements SummaryGenerator {
 	/** {@code AI-15} 응답 예산 25초 안의 LLM 단계 상한 (API 공통규약 §13.5). */
 	private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
+	/**
+	 * 재생성 읽기 상한.
+	 *
+	 * <p>계약 예산이 25초다 (`AI-15` §3). 1차와 같은 20초를 두 번 쓰면 그 안에 들어갈 수
+	 * 없다. 재생성은 이미 만든 문장의 숫자를 고치는 일이라 짧아도 된다.
+	 */
+	private static final Duration RETRY_TIMEOUT = Duration.ofSeconds(8);
+
 	private static final String PURPOSE = "DIAGNOSTICS_SUMMARY";
 
 	private final RestClient restClient;
+	private final RestClient retryClient;
 	private final String baseUrl;
 
 	public AiServiceSummaryGenerator(@Value("${apseogage.ai.base-url}") String baseUrl) {
 		this.baseUrl = baseUrl;
+		this.restClient = client(TIMEOUT);
+		this.retryClient = client(RETRY_TIMEOUT);
+	}
 
+	private static RestClient client(Duration readTimeout) {
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		// 연결은 짧게. 컨테이너가 없으면 20초를 기다릴 이유가 없다.
 		factory.setConnectTimeout(Duration.ofSeconds(2));
-		factory.setReadTimeout(TIMEOUT);
-		this.restClient = RestClient.builder().requestFactory(factory).build();
+		factory.setReadTimeout(readTimeout);
+		return RestClient.builder().requestFactory(factory).build();
 	}
 
 	@Override
 	public GeneratedSummary generate(SafeContext context) {
 		Response body;
 		try {
-			body = restClient.post()
+			// 재생성은 짧은 상한을 쓴다 — 계약 예산 25초 안에 1차와 함께 들어가야 한다.
+			body = (context.isRetry() ? retryClient : restClient).post()
 					.uri(baseUrl + "/internal/ai/narratives")
 					.contentType(MediaType.APPLICATION_JSON)
 					// 호출 체인 전체에서 같은 requestId 를 쓴다 (API 공통규약 §13.8).
@@ -103,13 +117,23 @@ public class AiServiceSummaryGenerator implements SummaryGenerator {
 	 * 담을 필드가 없으므로 여기서도 보낼 수 없다 (NFR-034, FR-AI-019).
 	 */
 	private static Map<String, Object> request(SafeContext context) {
-		return Map.of(
-				"purpose", PURPOSE,
-				"metrics", context.metrics().stream().map(AiServiceSummaryGenerator::metric).toList(),
-				"coverage", Map.of(
-						"unclassifiedTransactionCount", context.unclassifiedCount(),
-						"unmatchedSettlementCount", context.unmatchedCount()),
-				"sources", List.of("STORE"));
+		Map<String, Object> body = new java.util.LinkedHashMap<>();
+		body.put("purpose", PURPOSE);
+		body.put("metrics",
+				context.metrics().stream().map(AiServiceSummaryGenerator::metric).toList());
+		body.put("coverage", Map.of(
+				"unclassifiedTransactionCount", context.unclassifiedCount(),
+				"unmatchedSettlementCount", context.unmatchedCount()));
+		body.put("sources", List.of("STORE"));
+
+		if (context.isRetry()) {
+			// 어긋난 지표의 **코드만** 싣는다. 값을 보내면 모델이 그대로 박아 넣어
+			// 검증이 "맞는지"가 아니라 "지시를 따랐는지"를 보는 것이 된다.
+			body.put("question", "앞선 요약에서 다음 지표의 값이 확정 수치와 달랐다: "
+					+ String.join(", ", context.mismatched())
+					+ ". 확정 수치의 값을 그대로 옮겨 적어라.");
+		}
+		return body;
 	}
 
 	private static Map<String, Object> metric(SummaryMetric m) {

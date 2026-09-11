@@ -25,6 +25,34 @@
 우선순위 순. **OI-002·OI-003 이 최우선**이다 — 샘플이 없으면 Mapping Profile 을 만들 수
 없고, 그러면 BE-008·BE-009 가 착수 자체를 못 한다.
 
+### OI-025 · DS-01~06 은 Gateway 프록시가 없으면 외부에서 호출할 수 없다 (**별도 티켓 필요**)
+
+| | |
+| --- | --- |
+| 결정권자 | Gateway 담당 (박재명 — 공통 Backend 기준) |
+| 기한 | DS-01~06 을 프런트가 실제로 호출하기 전 |
+| 영향 | FE-003 (데이터 연결 화면) · BE-003 완료 판정 |
+
+**BE-003(S15P21A308-233)이 만든 것은 `financial-service` 의 `/internal` 컨트롤러까지다.**
+`gateway-api` 는 이 티켓에서 건드리지 않았다 — 다른 담당 영역이고 2 SP 를 넘긴다.
+
+공통규약 §13.1 이 "Nginx 는 `/api/v1` 만 Gateway 로 보낸다 · 내부 서비스는 공개 포트를 갖지
+않는다" 를 강제하므로, **지금 상태로는 `ds.md` 가 정의한 공개 경로가 어디에도 존재하지 않는다.**
+
+```
+필요한 것: /api/v1/businesses/{businessId}/data-sources        → /internal/data-sources
+           /api/v1/businesses/{businessId}/data-sources/{id}   → /internal/data-sources/{id}
+           /api/v1/businesses/{businessId}/bank-accounts       → /internal/bank-accounts
+           (Gateway 가 Ownership 판정 후 X-User-Id·X-Business-Id·X-Request-Id·
+            X-Internal-Caller 를 붙인다 — §13.2)
+```
+
+함께 넘어가는 것 하나: **`BUSINESS_NOT_FOUND`(404)는 Gateway 가 낸다.** Financial 은
+`core.business` 를 읽지 않으므로(ArchUnit `noCrossServiceDependency` · CLAUDE.md §6)
+"사업장이 없다" 를 판정할 수단이 없다. 그래서 `financial` 의 `ErrorCode` 에는 이 코드가
+**없고**, DS-01 은 소스 0건이면 `200` 빈 배열을 낸다 (0건과 사업장 없음을 구분할 수 없고,
+0건을 404 로 만들면 정상 신규 사업장이 깨진다).
+
 ### OI-002 · 카드 정산 예정내역 엑셀 실제 샘플 (최우선)
 
 | | |
@@ -102,6 +130,313 @@
 
 ## 2. 미결정 (Non-blocking, 그러나 착수 전에 정해야 함)
 
+### OI-026 · DS-01 `analysisReadiness` 의 임계값이 계약에 없다 (BE-003 이 정하고 씀)
+
+| | |
+| --- | --- |
+| 결정권자 | API 계약 리뷰어 · 기획 |
+| 기한 | 화면이 이 값을 근거로 문구를 바꾸기 전 |
+| 현재 처리 | **BE-003 이 아래 규칙으로 구현했다.** 계약이 다르게 정해지면 그 규칙만 갈아 끼운다 |
+
+`ds.md` DS-01 은 `analysisReadiness.{ready, missing, confidenceLevel, reason}` 을 **필수(O)**
+로 요구하면서 **예시만 주고 임계값을 어디에도 적지 않는다.** 저장할 컬럼도 없다 —
+`financial_twin_version.confidence_level`·`data_coverage_days` 가 유사하지만 Twin 은 BE-013
+범위이고 **연결 직후에는 존재하지 않는다.** 그래서 조회 시점에 계산한다.
+
+| 값 | BE-003 이 쓴 규칙 | 근거 |
+| --- | --- | --- |
+| `confidenceLevel` | 수집 개월 ≥ 12 → `HIGH` · 3~11 → `MEDIUM` · < 3 → `LOW` | FR-TWIN-008 "3개월 미만 자료에서 확정 표현 금지" 와 경계를 맞췄다 |
+| `ready` | 계좌 소스가 1개 이상 `CONNECTED` 또는 `PARTIAL` | 계좌 없이는 현금 잔액 기준선이 없다 |
+| `missing` | 연결되지 않은 소스 유형의 화면 라벨 | |
+
+**12/3 경계는 우리가 고른 값이지 계약이 준 값이 아니다.** 기획이 다른 경계를 원하면
+`AnalysisReadiness` 한 곳만 고치면 된다.
+
+### OI-027 · DS-05 데이터 보존 기간이 정해지지 않았다 (기획 결정 대기)
+
+| | |
+| --- | --- |
+| 결정권자 | **기획** |
+| 기한 | 해제 화면 문구를 확정하기 전 |
+| 현재 처리 | **기간을 말하지 않는다** — 문구에서 숫자를 뺐다 |
+
+`ds.md` DS-05 의 `dataRetention.policy` 예시가 "수집된 거래는 90일간 보존됩니다" 인데
+**NFR-031 에 그 수치의 근거가 없다.** BE-003 은 90일을 쓰지 않았다 — 근거 없는 기간을
+사용자에게 약속하면 나중에 그 약속을 지키거나 번복해야 한다.
+
+현재 응답 문구는 기간 없이 "신규 수집만 중단되며 보존 정책은 별도 안내" 수준이다.
+**기간이 확정되면 `ds.md` 예시와 응답 문구를 함께 고친다.**
+
+### OI-028 · DS-05 는 `keepData=false` 를 무시한다 (MVP 이후 결정 필요)
+
+| | |
+| --- | --- |
+| 결정권자 | 기획 · 김민서 |
+| 기한 | MVP 이후 |
+| 현재 처리 | **파라미터를 받되 물리 삭제하지 않고, 실제 보존 건수를 그대로 반환한다** |
+
+`ds.md` DS-05 는 `keepData` (기본 `true`) 를 정의하지만, MVP 는 수집 거래를 물리 삭제하지
+않는다. 그러면 `keepData=false` 요청에 `keptTransactions: 0` 을 돌려주는 것이 **거짓**이 된다.
+
+두 선택지 중 **후자**를 골랐다.
+
+1. `keepData=false` 를 `400` 으로 거부한다 — 계약에 있는 파라미터를 거부하게 되어 계약 파괴
+2. **파라미터를 무시하고 실제 보존 건수를 반환한다** — 응답은 정직하지만 **요청한 대로
+   동작하지 않는다**
+
+즉 **지금 이 API 는 사용자가 요청한 것과 다르게 동작한다.** 그 사실을 여기 남긴다.
+결정할 것: MVP 이후 물리 삭제를 구현할 것인가, 아니면 `keepData` 를 계약에서 뺄 것인가.
+
+### OI-029 · `collectionGaps` 의 `NO_SOURCE_DATA` 는 BE-005 범위다 (BE-003 이 내지 않는다)
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 |
+| 기한 | BE-005 (수집) 착수 시 |
+| 영향 | DS-01·DS-03 응답의 `collectionGaps[].reason` 완전성 |
+
+`ds.md` 는 `PROVIDER_LIMIT / CONNECTION_FAILED / NO_SOURCE_DATA` 세 사유를 정의하는데,
+**`NO_SOURCE_DATA`(계좌 개설 전 구간)를 판정할 근거가 DB 에 없다.** `financial_account` 에
+`opened_at` 컬럼이 없고, `NormalizedAccount.openedAt` 은 Adapter 가 주지만 저장할 자리가 없다.
+
+BE-003 은 **마이그레이션을 만들지 않기로 했으므로** 두 사유만 낸다.
+
+| 사유 | BE-003 이 유도하는 방법 |
+| --- | --- |
+| `PROVIDER_LIMIT` | `[36개월 하한, collection_start_at)` 구간 |
+| `CONNECTION_FAILED` | 실패한 `sync_job` 의 `range_start_at ~ range_end_at` |
+| `NO_SOURCE_DATA` | **내지 않는다** — 없는 근거로 사유를 붙이지 않는다 |
+
+BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션과 함께 이 사유를 추가한다.
+
+### OI-030 · 계좌 소유 확인 공개 식별자 접두사는 `av_` 다 (BE-004 가 이 값으로 발급한다)
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 — **확정 (2026-09-10)** |
+| 영향 | **BE-004 (DS-07·DS-08 발급 경로)** |
+
+`ds.md` 예시는 `bav_`, DDL 주석(`account_verification.public_id`)은 `av_ULID` 로 서로 달랐다.
+**DDL 을 따른다** — DB 계약이 정본이라는 팀 규칙(OI-004 를 처리한 방식)과 같게 간다.
+
+- `PublicId.Prefix.ACCOUNT_VERIFICATION("av_")` 를 BE-003 이 추가했다
+- `ds.md` 의 `bav_` 예시 10곳을 `av_` 로 고쳤다 (DS-07·DS-08 절 포함 — 같은 식별자를 두 이름으로
+  두면 문서가 자기모순이 된다)
+
+> [!WARNING]
+> **BE-004 는 반드시 `av_` 로 발급해야 한다.** BE-003 의 DS-02·DS-04 가 이 접두사로
+> `PublicId.parse` 를 하므로, 발급 쪽이 다른 값을 쓰면 **이미 배포된 연결 API 가 전부
+> `400` 을 낸다.** 형식이 틀린 값은 404 가 아니라 400 이다.
+
+#### 문서 정리 상태
+
+| 문서 | 상태 | 비고 |
+| --- | --- | --- |
+| `ds.md` | ✅ `av_` (10곳) | DS-07·08 예시 포함 |
+| `common.md` §5 접두어 표 | ✅ `av_` (1줄) | API 명세는 김민서 담당이라 이 브랜치에서 함께 고쳤다 |
+| `PublicId.Prefix` | ✅ `ACCOUNT_VERIFICATION("av_")` | |
+| **`docs/environment/API-공통규약.md`** | ❌ **`bav_` 로 남아 있다** | 아래 |
+
+**`API-공통규약.md` 의 접두어 표는 의도적으로 건드리지 않았다.** 그 문서가 스스로 이
+접두사들을 "계약 검토 중" 으로 표시해 별도 승인 절차를 전제하고 있고, 같은 표에 `pls_`·
+`conv_` 등 아직 확정되지 않은 접두사가 함께 있어 **`bav_` 하나만 고치면 표의 일관성이
+오히려 깨진다.**
+
+| | |
+| --- | --- |
+| 남은 일 | `API-공통규약.md` 접두어 표를 소유자 승인 후 일괄 정리 (`av_` 반영 + 나머지 접두사 `READY` 판정) |
+| 담당자 | **미지정** |
+
+담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
+
+### OI-035 · 필수 헤더 누락 공통 처리 — **해소됨 (2026-09-11)**
+
+`MissingRequestHeaderException` 공통 핸들러 부재는 Develop `1b4e733` 에서 해소됐다.
+BE-003 의 우회 코드는 제거함.
+
+> BE-003 은 `Idempotency-Key` 를 `required = false` 로 받고 직접 검사해 `400` 을 냈다 —
+> 당시 `GlobalExceptionHandler` 에 그 핸들러가 없어 `required = true` 면 `500` 이 됐기
+> 때문이다. `1b4e733` 이 5개 서비스에 핸들러를 넣고 `common.md` §7·§8 에 정책을 명문화해
+> 우회가 불필요해졌다. `required = true` 로 되돌리고 검사 메서드를 지웠다.
+>
+> **엔드포인트 테스트는 남겼다.** 공통 핸들러가 그 예외를 다룬다는 것과 우리 엔드포인트에서
+> 실제로 그 결과가 나온다는 것은 다른 문제다 — 누가 헤더를 선택 값으로 바꾸면 공통 핸들러는
+> 그대로여도 계약이 깨진다.
+
+### OI-034 · Redis 장애 시 DS-02·DS-04 는 `503` 이다 — **확정 (2026-09-10)**
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 — **확정** |
+| 상태 | **확정.** 재검토는 아래 조건이 갖춰질 때만 |
+
+Redis 를 쓸 수 없으면 DS-02·DS-04 를 **`503 SERVICE_UNAVAILABLE` 로 거부**한다.
+통과시키지 않는다.
+
+#### 영향 범위
+
+| 대상 | Redis 장애 시 |
+| --- | --- |
+| DS-02 연결 · DS-04 재연결 | **`503`** (`Retry-After` 는 `GlobalExceptionHandler` 가 붙인다) |
+| DS-01 · DS-03 · DS-05 · DS-06 | **영향 없음** — Redis 를 쓰지 않는다 |
+| 기존 기능 (Twin · AI · 거래) | **영향 없음** |
+
+즉 "Redis 가 죽으면 앱이 멈춘다" 가 아니라 **"새 소스를 연결할 수 없다"** 다.
+기존 사용자는 영향이 없고 온보딩만 막힌다.
+
+#### 통과 정책을 택할 수 없었던 이유
+
+계좌 경로는 {@code account_verification.used_at} 의 조건부 소비가 중복 생성을 구조적으로
+막는다. 그런데 **`DS-02` + `LOAN` 에는 그 방어가 없다.**
+
+```
+data_source_public_id_uq       UNIQUE (public_id)            -- 매번 새 ULID라 방어 안 됨
+data_source_pos_identity_uq    ... WHERE source_type = 'POS' -- POS 전용
+loan_account_external_loan_uq  UNIQUE (data_source_id, ...)  -- data_source_id 가 다르면 통과
+```
+
+대출은 소유 확인을 요구하지 않아 소비할 검증행도 없다. 멱등성이 사라지면 **대출 소스가
+중복 생성되고 부채 합계가 조용히 2배**가 된다 (FR-DATA-020 · BR-031 이 별도 보관하라는
+그 숫자다). `adapterMode=MOCK` 이어도 `data_source` 행은 생기므로 같다.
+
+조용히 틀린 금액보다 정직한 실패가 낫다 — `application.yml` 이 `ddl-auto: validate` 를
+고른 것과 같은 판단이다.
+
+경로별 분기(계좌는 통과, 대출은 거부)도 검토했으나 배제했다. 같은 장애가 요청마다 다르게
+동작하는 것을 화면과 운영자에게 설명하는 비용이, 얻는 것("장애 중에도 계좌 연결은 된다")
+보다 크다.
+
+#### 함께 고정한 것
+
+- **기동 시점에 Redis 를 확인하지 않는다.** `RedisOptionalBootTest` 가 컨테이너 없이 기동을
+  검증한다 — 확인하면 프런트 작업만 하려는 팀원도 Redis 를 띄워야 앱이 뜬다
+- Redis 장애를 `IdempotencyGuard` 밖으로 흘리지 않는다. 정책이 두 곳에 있으면 언젠가 달라진다
+- 새 `ErrorCode` 를 만들지 않았다. 공통 §8.2 의 `SERVICE_UNAVAILABLE` 을 쓴다
+- `IdempotencyGuardRedisFailureTest` 가 **닿을 수 없는 포트를 주입해 실제 장애를 재현**한다.
+  mock 으로 확인하지 않는다 — 실제로 Spring 이 어떤 예외를 어느 계층으로 던지는지가
+  곧 `500` 과 `503` 의 차이다
+
+#### 재검토 조건
+
+`data_source` 에 `idempotency_key` + 유니크 인덱스를 넣으면 대출 경로에도 DB 방어가 생겨
+통과 정책을 다시 검토할 수 있다. **다만 마이그레이션이 필요하다** — BE-003 은 D-1 에서
+마이그레이션 0개로 정했으므로 그 결정도 함께 되돌려야 한다.
+
+### OI-033 · 사업장별 `userKey` 를 만들 수 없다 — **BE-004 착수 전 필수 해소**
+
+| | |
+| --- | --- |
+| 성격 | **차단 요인.** BE-003 은 막지 않지만 **BE-004 를 직접 막는다** |
+| 기한 | **BE-004 착수 전** |
+| 영향 | BE-004(DS-07·DS-08) · DS-06 · DS-02 의 REAL 경로 · OI-005 Q1(D)의 실행 |
+
+> [!CAUTION]
+> **BE-004 는 이것이 해소되기 전에 착수할 수 없다.**
+>
+> BE-003 은 `data_source` 행만 만들고 제공자 호출이 DS-06 하나뿐이어서 폴백으로 버틴다.
+> 그런데 BE-004 는 **1원 인증을 실제로 실행**한다 —
+> `startOwnershipVerification` · `confirmOwnershipVerification` 이 전부 `userKey` 로 나간다.
+> 사업장별로 갈리지 않으면 **두 번째 사업장의 소유 확인이 첫 번째 사업장 계정으로 나가고,
+> 그 결과 두 번째 사업장이 첫 번째의 계좌를 연결하게 된다.** 계좌 소유 확인의 의미가
+> 사라지는 것이므로 폴백으로 넘길 수 없다.
+
+OI-005 Q1 은 D(저장하지 않고 Redis 캐시 + 계정 API 재획득), OI-018 은
+`userId = {businessPublicId}@apseogage.local` 로 확정됐다. **그런데 그 주소를 Financial 이
+만들 수 없다.** Gateway 가 `X-Business-Id` 로 넘기는 것은 **내부 숫자 ID** 이고,
+`core.business` 는 Auth 소유라 우리가 읽지 않는다 (CLAUDE.md §6).
+
+#### 현재 상태
+
+`AdapterConfiguredCredentialResolver` 가 `ProviderCredential.none()` 을 돌려준다.
+빈 값이면 `SsafyHeaderFactory` 가 설정된 `SsafyUserKeyProvider` 로 폴백하므로 **동작은
+지금까지와 정확히 같다** — 사용자 1명 전제(OI-005 안 A)다.
+
+> [!WARNING]
+> **다중 사업장이 되는 순간 두 번째 사업장이 첫 번째의 계좌를 본다.** 데이터 격리를
+> `businessId` 로 코드에서 막아도, 제공자 호출 자체가 남의 계정으로 나간다.
+> 그 전에 아래를 해결해야 한다.
+
+#### 필요한 것 세 가지 — 누가 하는가
+
+| # | 필요한 것 | 담당 | 판단 근거 |
+| --- | --- | --- | --- |
+| 1 | `businessId`(숫자) → `businessPublicId` 매핑 | **김민서 담당 아님.** Gateway 담당(박재명) 또는 Auth 담당 | 아래 참조 |
+| 2 | `SsafyMemberClient` 를 빈으로 노출 | **김민서** (financial-service 안) | `AdapterSelectionConfig` 는 INF-001 산출물이고 financial 소유다 |
+| 3 | Redis 캐시 `ssafy:userkey:{businessId}` | **김민서** (financial-service 안) | `AdapterConfiguredCredentialResolver` 를 갈아 끼우는 일이다 |
+
+**1번이 김민서 담당이 아닌 이유.** 세 후보 모두 financial 밖에서 결정·구현해야 한다.
+
+| 후보 | 누가 | 비고 |
+| --- | --- | --- |
+| ① Gateway 가 `X-Business-Public-Id` 헤더를 하나 더 넘긴다 | **Gateway 담당** | 공통규약 §13.2 의 헤더 목록을 고치는 일이다. **가장 싸다** — Gateway 는 이미 Ownership 판정에서 그 값을 들고 있다 |
+| ② Internal REST 로 Auth 에 묻는다 | **Auth 담당** + 김민서 | Auth 에 새 내부 계약(`AUTH-Ixx`)이 필요하다. 호출이 매번 늘어난다 |
+| ③ Financial 이 사본을 갖는다 | 김민서 | 이벤트로 동기화해야 하고 `core.business` 를 사실상 복제한다. **권하지 않는다** |
+
+권장은 **①**이다. 헤더 한 칸을 늘리는 것이 새 내부 계약이나 데이터 복제보다 싸고,
+Gateway 가 이미 그 값을 알고 있다. 다만 **공통규약 §13.2 를 고치는 결정이라 김민서가
+단독으로 정할 수 없다** — 리뷰어가 Gateway·Auth 담당자에게 넘겨야 한다.
+
+2·3번은 1번이 정해진 뒤 financial-service 안에서 끝난다.
+`AdapterConfiguredCredentialResolver` 하나만 갈아 끼우면 되고 `FinancialAccountPort`
+시그니처는 바뀌지 않는다 — 그것이 포트가 `ProviderCredential` 을 인자로 받는 이유다.
+
+### OI-032 · `MANUAL` source_type 은 `ds.md` 의 `type` enum 에 없다
+
+| | |
+| --- | --- |
+| 결정권자 | **API 계약 리뷰어** |
+| 기한 | `MANUAL` 을 실제로 쓰기로 할 때 |
+| 현재 처리 | **목록 제외 + `analysisReadiness.missing` 노출** (2026-09-10 결정) |
+
+DDL 주석은 `data_source.source_type` 에 `BANK_ACCOUNT / POS / CARD_SETTLEMENT /
+DELIVERY_SETTLEMENT / LOAN / **MANUAL**` 여섯 값을 허용하는데 `ds.md` DS-01 의 `type` enum
+에는 앞의 다섯 개뿐이다. 즉 **`MANUAL` 행을 만들면 DS-01 이 그 `type` 을 표현할 수 없다.**
+현재 `MANUAL` 을 만드는 코드 경로는 없다.
+
+#### 처리 방식
+
+| 상황 | 동작 |
+| --- | --- |
+| DS-01 목록 | 계약이 표현할 수 없는 `source_type` 행은 **제외**한다 |
+| DS-03 상세 | **404** |
+| DS-01 `analysisReadiness.missing` | **"표시할 수 없는 소스 N건" 항목을 넣는다** |
+
+**세 번째 줄이 이 항목의 핵심이다.** 제외만 하고 WARN 로그만 남기면 — 로그는 아무도 보지
+않는다. `MANUAL` 행이 실제로 생기는 날 **사용자는 소스가 사라진 것을 보고 우리는 원인을
+모른다.** 그래서 사용자 눈에 보이는 자리에 사실을 남긴다.
+
+계약에 **새 필드를 만들지 않았다.** `missing` 은 이미 "누락 데이터 안내" 용 배열이고
+`ds.md` 가 필수(O)로 정의한다. 새 필드를 더하면 프런트 계약이 바뀐다.
+
+`SourceKind.fromStorage` 가 `Optional` 을 돌려주는 것이 이 처리의 토대다 —
+`@Enumerated` 로 매핑했다면 계약 밖 값 하나가 **DS-01 전체를 500 으로** 만들었을 것이다.
+
+#### 결정할 것
+
+`MANUAL` 을 실제로 쓸 것인가. 쓴다면 `ds.md` 의 `type` enum 을 확장해야 하고, 그때 이
+제외 처리를 걷어낸다. 쓰지 않는다면 DDL 주석에서 `MANUAL` 을 빼는 편이 정직하다.
+
+### OI-031 · DS-01 은 제공자를 호출하지 않는다 (부분 실패 계약을 구조로 보장하는 근거)
+
+| | |
+| --- | --- |
+| 성격 | **설계 불변조건.** 결정 대기가 아니라 깨뜨리지 말아야 할 것 |
+| 근거 | FR-DATA-014 · NFR-015 · `ds.md` DS-01 "일부 소스가 실패해도 200" |
+
+BE-003 의 완료 기준에 "일부 계좌 연결 실패가 전체 사업장 조회 실패로 이어지지 않는다" 가 있다.
+그것을 **코드 규율이 아니라 구조로** 보장했다.
+
+- **DS-01 응답 전부가 DB 에서 나온다** — `data_source` · `financial_account` · `sync_job` ·
+  `source_record`. 실패는 `last_error_code` · `last_error_message` 에 **이미 저장된 값**이다
+- 따라서 **호출할 외부가 없고**, 소스 하나가 죽어서 전체가 `500` 이 될 경로 자체가 존재하지 않는다
+- DS-01~06 중 외부를 실제로 부르는 것은 **DS-06(`fetchAccounts`) 하나뿐**이고, 거기만 `502` 를 낸다
+
+> [!CAUTION]
+> **DS-01 에 실시간 제공자 조회를 추가하지 마라.** "잔액을 최신으로 보여주자" 는 이유로 목록
+> 조회에 `fetchAccounts` 나 `fetchTransactions` 를 넣는 순간, 소스 하나의 타임아웃이 사업장
+> 전체 조회를 무너뜨린다 — 이 티켓이 막으려던 바로 그 실패다. 최신값이 필요하면
+> `SYNC-01` 로 수집하고 DB 를 갱신한다.
+
 ### OI-004 · 표준 POS 파일 유형 이름 불일치
 
 | | |
@@ -118,13 +453,31 @@
 
 프론트가 아직 이 값을 쓰지 않는다면 1번이 낫다. 확인 필요.
 
-### OI-005 · `userKey` 를 어디에 둘 것인가 (결정 필요)
+### OI-005 · `userKey` 를 어디에 둘 것인가 — **Q1 결정됨 (2026-09-10) · Q2 는 BE-006 으로 분리**
 
 | | |
 | --- | --- |
 | 결정권자 | 김민서 |
-| 기한 | BE-003 (데이터 소스 등록 API) 착수 전 |
-| 영향 | BE-003, BE-004, BE-005 · `data_source.credential_ref` 사용 방식 · 마이그레이션 필요 여부 |
+| 기한 | ~~BE-003 착수 전~~ → Q1 완료. **Q2 는 BE-006 착수 전** |
+| 영향 | BE-003, BE-004, BE-005, BE-006 · `data_source.credential_ref` 사용 방식 · 마이그레이션 필요 여부 |
+
+> [!IMPORTANT]
+> **2026-09-10 — 이 항목은 질문 하나가 아니라 둘이었다.**
+>
+> 새 V1 의 `financial.external_credential` 을 반영해 다시 보니, 이 테이블은 `credential_ref`
+> 주석이 "참조 키만 보관한다" 로 못박은 **참조 + 수명주기 이력** 테이블이고 값 저장소가 아니다.
+> 그런데 `credential_type` 이 `OAUTH_REFRESH_TOKEN / API_KEY / CONNECTION_INFO` 를 구분하고
+> `status·revoked_at` 을 갖는다 — **DS-05 의 `credentialRevoked` 응답은 이 테이블 없이 진실을
+> 말할 수 없다.** 그리고 DS-02 의 `LOAN + authorizationCode` 교환 결과는 **파생 불가능한 진짜
+> 토큰**이다. 따라서 질문이 갈라진다.
+>
+> | | 질문 | 대상 | 상태 |
+> | --- | --- | --- | --- |
+> | **Q1** | SSAFY `userKey` 를 어디 두나 | 계좌 경로 (DS-02·04·06) | **D 로 확정 (2026-09-10)** |
+> | **Q2** | 대출 OAuth 토큰을 어디 두나 | 대출 경로 (DS-02·04·05) | **미결정 — BE-006 착수 전** |
+>
+> **D 안은 Q2 의 답이 될 수 없다.** `userKey` 는 파생 가능하지만 인가 코드 교환 결과는 아니다.
+> 아래 선택지 분석은 Q1·Q2 양쪽에 그대로 유효하다.
 
 #### 확정된 사실 (여기서 출발한다)
 
@@ -192,15 +545,40 @@
   - SSAFY 계정 API 가 죽으면 캐시 만료 후 수집이 멈춘다 (B·C 는 저장된 키로 버틴다)
 - 비용: 낮
 
-#### 권장과 그 이유
+#### 결정 (2026-09-10)
 
-**D** 를 권장한다. 근거는 "`userKey` 가 파생 가능한 값" 이라는 위 사실 1이다.
+**Q1(계좌 `userKey`) = D 로 확정한다.** 근거는 "`userKey` 가 파생 가능한 값" 이라는 위 사실 1이다.
 B·C 는 둘 다 *보관* 문제를 푸는 설계인데, 보관할 필요가 없는 값에 보관 설계를 붙이면
 키 회전·정합성·유출 대응이라는 문제를 스스로 만들어 들이는 셈이 된다.
 D 의 최대 단점(계정 API 의존)은 **어차피 존재한다** — B·C 로 가도 최초 획득은 계정 API 를
 타야 한다.
 
-단, **D 를 고르면 OI-018 을 함께 정해야 한다.** 그것이 안 정해지면 D 는 실행할 수 없다.
+D 의 전제였던 "재획득이 멱등하다" 는 **2026-09-10 실호출로 확인했다** (OI-018 참조) —
+같은 `userId` 로 `/member/search` 를 두 번 부르면 같은 `userKey` 가 온다.
+
+D 가 요구하던 OI-018(무엇을 `userId` 로 쓸 것인가)도 같은 날 확정됐다. **D 는 실행 가능하다.**
+
+- 캐시 키: `ssafy:userkey:{businessId}` (NFR-019 의 "외부 API Access Token" 허용 용도)
+- `data_source.credential_ref`: 계좌 경로는 값을 넣지 않는다 — 참조할 저장소가 없다
+- `external_credential` 행: 계좌 경로는 만들지 않는다 — `issued_at·expires_at·revoked_at` 에
+  채울 값이 없다. 억지로 만들면 빈 수명주기 이력만 쌓인다
+- **마이그레이션 없음**
+
+#### Q2 — 대출 OAuth 토큰 (BE-006 착수 전 결정)
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 |
+| 기한 | **BE-006 착수 전** (선행 BE-004) |
+| 후보 | **B**(외부 시크릿 저장소) 또는 **C**(`external_credential` 암호문 컬럼 추가) |
+
+이번 스프린트에 `LOAN` + `adapterMode=REAL` 실연동이 없어 BE-003 에서는 결정하지 않는다.
+BE-003 은 대출 소스를 **읽고·해제할** 수는 있지만 REAL 자격 증명을 만들지 않는다.
+
+현재 기울기는 **C** 다 — B 는 로컬 개발용 저장소 대체물(LocalStack 또는 파일 구현)이 필요해
+INF-002 일정과 엮이는데, C 는 `external_credential` 에 암호문 컬럼 1~2개를 더하는
+마이그레이션 하나로 끝나고 로컬·운영이 같은 방식이 된다. NFR-008 은 "암호화 저장" 을
+명시적으로 허용한다. **다만 C 를 고르는 순간 마이그레이션이 생긴다** — BE-006 이 그것을 진다.
 
 #### 무엇이 바뀌고 무엇이 안 바뀌는가
 
@@ -209,13 +587,51 @@ D 의 최대 단점(계정 API 의존)은 **어차피 존재한다** — B·C �
 - **바뀐다**: `SsafyUserKeyProvider` 하나. 지금은 "설정값 또는 계정 API" 이고,
   선택에 따라 "저장소 조회" 또는 "Redis 캐시 + 계정 API" 가 된다
 
-### OI-018 · SSAFY 금융망 `userId` 를 무엇으로 할 것인가 (결정 필요)
+### OI-018 · SSAFY 금융망 `userId` 를 무엇으로 할 것인가 — **결정됨 (2026-09-10)**
 
 | | |
 | --- | --- |
 | 결정권자 | 김민서 |
-| 기한 | OI-005 와 함께 (BE-003 착수 전) |
+| 기한 | ~~OI-005 와 함께 (BE-003 착수 전)~~ → 완료 |
 | 선행 관계 | OI-005 의 선택지 D 를 고르면 **필수**. B·C 를 골라도 최초 계정 생성에 필요하다 |
+
+> [!IMPORTANT]
+> **결정: 합성 주소 + 사업장 단위.**
+>
+> ```
+> userId = {businessPublicId}@apseogage.local
+> 예:      biz_01JAV8Q3M7XKPZ9WY2RTBCDEF@apseogage.local
+> ```
+>
+> 캐시 키는 `ssafy:userkey:{businessId}`, `external_credential.user_id` 는 `NULL` 이다.
+>
+> **`biz-` 를 덧붙이지 않는다.** `businessPublicId` 가 이미 `biz_` 접두사를 갖고 있어 중복이고,
+> 접두사 없이 두면 SSAFY 가 응답에 내려 주는 `userName` 이 우리 `public_id` 와 **글자 그대로
+> 같아져** 장애 조사 때 대조가 된다 (제공자가 `@` 앞을 그대로 `userName` 으로 쓴다 — 아래 실측).
+
+#### 실측 근거 (2026-09-10)
+
+`ssafyPoc` 태스크는 돌리지 않았다 — 그것은 계정 외에 상품·계좌·입출금·1원 인증까지 만든다.
+`SsafyMemberClient` 와 **같은 엔드포인트·같은 페이로드**로 계정 API 두 개만 직접 호출했다.
+
+| 호출 | 결과 | 확인된 것 |
+| --- | --- | --- |
+| `POST /member/search` (생성 전) | `400` · `E4003` "존재하지 않는 ID입니다." | **주소 형식이 거부되지 않는다.** 형식 오류였다면 다른 코드가 났어야 한다 |
+| `POST /member` | **`201`** · `userKey` 발급 | **`.local` 도메인·하이픈·언더스코어 로컬파트 모두 통과.** 실제 수신 가능성을 요구하지 않는다 |
+| `POST /member/search` × 2 | 두 번 모두 **동일한** 36자 `userKey` | **재획득이 멱등하다** — OI-005 D 안의 전제 |
+| `POST /member` 재호출 | `E4002` "이미 존재하는 ID입니다." | 중복 생성 경로 정상 |
+
+응답의 `userName` 이 요청 `userId` 의 로컬파트를 그대로 받는다는 것도 여기서 확인했다.
+그래서 위 결정에서 `biz-` 접두사를 뺐다.
+
+`apiKey`·`userKey` 원문은 어떤 출력·문서·로그에도 남기지 않았다 (NFR-008).
+
+#### 남은 흔적
+
+probe 계정 **1건**이 SSAFY 앱에 영구히 남았다. 상세는
+[`samples/README.md`](samples/README.md#probe-계정-oi-018-검증) 에 있다.
+
+#### 선택지 (기록 — 위 결정의 근거)
 
 **제약 (§2.2.2 원문 근거)** — 금융망에 등록된 계정 이메일은 **금융망 전체에서 유일**하다.
 다른 교육생 앱이 이미 등록한 이메일로는 계정을 만들 수 없고(`E4002`), 우리 `apiKey` 로
@@ -234,10 +650,16 @@ D 의 최대 단점(계정 API 의존)은 **어차피 존재한다** — B·C �
 3. **사업장 단위 1계정** vs **사용자 단위 1계정** — 우리 도메인의 격리 단위는
    `businessId` 다. 계좌는 사업장에 붙으므로 사업장 단위가 자연스러워 보인다
 
-권장: **2번 + 사업장 단위**. 근거는 선점 충돌 회피와 `businessId` 격리 일치다.
-다만 합성 주소로 만든 계정이 SSAFY 운영 정책상 문제가 없는지는 확인이 필요하다 (미확인).
+채택: **2번 + 사업장 단위** (접두사 `biz-` 는 뺀 형태). 근거는 선점 충돌 회피와
+`businessId` 격리 일치다. ~~합성 주소가 SSAFY 운영 정책상 문제가 없는지는 확인이 필요하다~~
+→ **2026-09-10 실호출로 확인했다** (위 §실측 근거).
 
-### OI-006 · 명세 내부 불일치 (길이 · 에러코드)
+사업장 단위를 고른 추가 근거 하나 — 새 V1 의 `external_credential` 이
+`business_id BIGINT NOT NULL` · `user_id BIGINT NULL` 구조다. **DDL 자체가 "사업장 필수 +
+사용자 선택" 을 택하고 있다.** 사용자 단위였다면 DS-06 이 "사업장의 연결 가능 계좌" 를
+돌려준다는 계약과 어긋나 **호출한 사용자에 따라 계좌 목록이 달라졌을 것**이다.
+
+### OI-006 · 명세 내부 불일치 (길이 · 에러코드) — **해소됨 (2026-09-10)**
 
 **길이** — `apiKey`·`userKey` 길이가 §2.2 (10 / 60) 와 §2.3.1 (40 / 40) 에서 다르다.
 실제 값은 apiKey 32자 hex, userKey UUID 36자로 보인다.
@@ -250,6 +672,23 @@ D 의 최대 단점(계정 API 의존)은 **어차피 존재한다** — B·C �
 현재 구현은 표를 따랐고 `SsafyUserKeyBootstrapTest` 가 양쪽 분기를 고정한다.
 
 - 결정할 것: 없음 (표를 따르기로 확정). 실호출에서 표와 다르게 오면 그때 문서에 기록한다
+
+> [!NOTE]
+> **2026-09-10 실호출로 확인했다. 표가 맞고 설명문이 오타였다.**
+>
+> | 호출 | 응답 |
+> | --- | --- |
+> | 없는 `userId` 로 `POST /member/search` | `E4003` "존재하지 않는 ID입니다." |
+> | 이미 있는 `userId` 로 `POST /member` | `E4002` "이미 존재하는 ID입니다." |
+>
+> 즉 `E4003` = 존재하지 않음, `E4002` = 이미 존재. **현재
+> `IntegrationErrorType.MEMBER_NOT_FOUND` / `MEMBER_ALREADY_EXISTS` 분기와
+> `SsafyMemberClient.issueOrFetchUserKey` 의 순서는 손댈 것이 없다.**
+> `SsafyUserKeyBootstrapTest` 가 고정한 진리표도 그대로 유효하다.
+>
+> `userKey` 길이는 실측 **36자**로 UUID 추정이 맞았다. 길이 검증은 여전히 넣지 않는다.
+>
+> 검증 경로는 OI-018 §실측 근거와 같은 호출이다.
 
 ### OI-007 · 컨테이너 시계 동기화 전제
 
@@ -806,11 +1245,11 @@ Toss Place 연동과 표준 파일 Import 를 같은 매장에 붙이면 **같�
 | QA-001 | 없음 — capability-matrix 의 `CONFIRMED`/`ASSUMED`/`UNKNOWN` 구분을 그대로 검증 항목으로 쓴다 |
 | 전 작업 공통 | **OI-022 (연동원 담당자 미지정 3건)** — 담당자가 없으면 OI-001·OI-002·OI-003 이 진행되지 않는다 |
 | BE-001 | 없음 |
-| BE-003 | **OI-005 (userKey 를 어디에 둘지) · OI-018 (userId 를 무엇으로 할지)** |
-| BE-004 | **OI-017 (1원 인증 시도 제한·만료 — 제공자가 막지 않으므로 우리가 구현한다)**, OI-005 · OI-018, OI-021 (계좌 B 사용) |
+| BE-003 | ~~OI-005 · OI-018~~ **둘 다 해소됐다 (2026-09-10)** — OI-005 Q1 = D, OI-018 = 합성 주소 + 사업장 단위. 착수함 (`S15P21A308-233`). 남긴 것: **OI-025 (Gateway 프록시 없이는 외부 호출 불가)** · OI-026 · OI-027 · OI-028 · OI-029 · OI-030 · OI-031 · OI-032 · OI-033 · **OI-034 (Redis 장애 시 503 — 확정)** |
+| BE-004 | **OI-033 (사업장별 userKey — 착수 전 필수 해소. 1원 인증이 전부 userKey 로 나가므로 폴백으로 넘길 수 없다. §1번은 Gateway·Auth 영역이라 리뷰어가 넘겨야 한다)** · **OI-017 (1원 인증 시도 제한·만료 — 제공자가 막지 않으므로 우리가 구현한다)** · **OI-030 (`av_` 로 발급해야 한다 — 다른 값을 쓰면 배포된 DS-02·04 가 전부 400)** · OI-021 (계좌 B 사용). ~~OI-005 · OI-018~~ 해소됨 |
 | DS-07 / DS-08 계약 | **OI-017** — 시도 제한·만료 파라미터가 API 계약에 드러나야 한다. 현재 `ds.md` 는 429 시도초과 / 410 만료 응답만 정의하고 **임계값·만료 시간을 어디에도 적지 않는다.** 값이 정해지면 계약 문서에 명시한다 |
-| BE-005 | 없음 — H1007 제약과 `source_fingerprint` 규칙이 확정됐다. 단 **OI-024 (불완전 슬라이스 저장 계약)** 를 구현하고, §3 의 `AccountTokens`·`MaskingRules` 소유권과 **OI-021 (멱등성 검증은 계좌 A 에서)** 를 지킨다 |
-| BE-006 | OI-014 (버리는 부채 필드) |
+| BE-005 | 없음 — H1007 제약과 `source_fingerprint` 규칙이 확정됐다. 단 **OI-024 (불완전 슬라이스 저장 계약)** 를 구현하고, §3 의 `AccountTokens`·`MaskingRules` 소유권과 **OI-021 (멱등성 검증은 계좌 A 에서)** 를 지킨다. **OI-029 (`opened_at` 을 저장할지 — 저장하면 `NO_SOURCE_DATA` 를 낼 수 있다)** 도 여기서 판단한다 |
+| BE-006 | OI-014 (버리는 부채 필드) · **OI-005 Q2 (대출 OAuth 토큰을 어디 둘지 — 착수 전 결정. B 또는 C, 현재 기울기는 C)** |
 | BE-007 | OI-001 (real 경로만. 표준 파일 경로는 열려 있다) · **§3 `StandardPosFileParser` 선행 구현 재검토** |
 | BE-008 / BE-009 | **OI-002 / OI-003 (최우선)**, OI-016 · **§3 `SettlementFileAdapter`·`SettlementColumnProfile` 선행 구현 재검토** |
 | BE-010 | OI-004, OI-012 · §3 `StandardPosFileParser` 검증 규칙 재검토 |

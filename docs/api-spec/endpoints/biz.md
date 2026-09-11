@@ -6,10 +6,10 @@
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `BIZ-01` | 사업장 생성 | `POST` | `/businesses` | `REVIEW` | 최주연 |
-| `BIZ-02` | 사업장 조회 | `GET` | `/businesses/{businessId}` | `REVIEW` | 최주연 |
-| `BIZ-03` | 사업장 정보 수정 | `PATCH` | `/businesses/{businessId}` | `REVIEW` | 최주연 |
-| `BIZ-04` | 내 사업장 목록 조회 | `GET` | `/businesses` | `REVIEW` | 최주연 |
+| `BIZ-01` | 사업장 생성 | `POST` | `/businesses` | `READY` | 최주연 |
+| `BIZ-02` | 사업장 조회 | `GET` | `/businesses/{businessId}` | `READY` | 최주연 |
+| `BIZ-03` | 사업장 정보 수정 | `PATCH` | `/businesses/{businessId}` | `READY` | 최주연 |
+| `BIZ-04` | 내 사업장 목록 조회 | `GET` | `/businesses` | `READY` | 최주연 |
 
 ## 상세 명세
 
@@ -243,7 +243,7 @@ GET /api/v1/businesses/{businessId}
 | status | response content |
 | --- | --- |
 | 200 | 조회 성공 |
-| 404 | `BUSINESS_NOT_FOUND` · 없거나 타 사업장 (존재 노출 방지) |
+| 404 | `RESOURCE_NOT_FOUND` · 없거나 타 사업장 (존재 노출 방지) |
 
 ---
 
@@ -253,7 +253,7 @@ GET /api/v1/businesses/{businessId}
 {
   "timestamp": "2026-09-05T10:23:11+09:00",
   "status": 404,
-  "code": "BUSINESS_NOT_FOUND",
+  "code": "RESOURCE_NOT_FOUND",
   "message": "사업장을 찾을 수 없습니다.",
   "details": [],
   "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
@@ -286,7 +286,7 @@ GET
 ### 6. 검증 항목
 
 - [ ]  조회 성공 → `200`
-- [ ]  없거나 타 사업장 (존재 노출 방지) → `404` `BUSINESS_NOT_FOUND`
+- [ ]  없거나 타 사업장 (존재 노출 방지) → `404` `RESOURCE_NOT_FOUND`
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 - [ ]  금액이 Integer인가, 시각에 offset이 있는가
@@ -381,7 +381,7 @@ PATCH /api/v1/businesses/{businessId}
 | --- | --- |
 | 200 | 수정 성공 |
 | 400 | `VALIDATION_ERROR` · 금액이 0 미만, 또는 변경 필드를 하나도 보내지 않음 |
-| 404 | `BUSINESS_NOT_FOUND` |
+| 404 | `RESOURCE_NOT_FOUND` |
 | 409 | `VERSION_CONFLICT` · `If-Match` 불일치 |
 
 ---
@@ -427,7 +427,7 @@ PATCH
 
 - [ ]  수정 성공 → `200`
 - [ ]  금액이 0 미만, 또는 변경 필드를 하나도 보내지 않음 → `400` `VALIDATION_ERROR`
-- [ ]  사업장을 찾을 수 없습니다. → `404` `BUSINESS_NOT_FOUND`
+- [ ]  사업장을 찾을 수 없습니다. → `404` `RESOURCE_NOT_FOUND`
 - [ ]  `If-Match` 불일치 → `409` `VERSION_CONFLICT`
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
@@ -452,7 +452,12 @@ PATCH
 ### 2. Response — 200 OK
 
 ```json
-{"content":[{"businessId":"biz_01","name":"로컬카페","role":"OWNER","primaryStoreId":"str_01"}],"page":0,"size":20,"totalElements":1,"totalPages":1}
+{
+  "content": [
+    {"businessId": "biz_01", "name": "로컬카페", "role": "OWNER", "primaryStoreId": "str_01"}
+  ],
+  "page": {"number": 0, "size": 20, "totalElements": 1, "totalPages": 1, "hasNext": false}
+}
 ```
 
 | 필드 | 타입 | 설명 |
@@ -460,7 +465,13 @@ PATCH
 | content[].businessId / name | string | 접근 가능한 사업장 공개 ID·명칭 |
 | content[].role | string | 인증 사용자의 현재 멤버십 역할 |
 | content[].primaryStoreId | string 또는 null | 대표 매장. 미등록이면 null |
-| page / size / totalElements / totalPages | integer | 공통 페이지 메타데이터 |
+| page | object | 공통 페이지 메타데이터 ([공통 규약 §4](../common.md)) |
+
+> **2026-09-11 — 페이지 형식을 공통 규약 §4로 정정했다.** 이전 예시는 `page`·`size`·
+> `totalElements`·`totalPages`를 최상위에 평평하게 두었는데, 규약 §4는 `page` 객체로
+> 감싸고 `hasNext`를 포함한다. 이 문서 머리말이 "공통 규칙은 공통 규약을 따른다"고 적고
+> 있고 Gateway의 `PageResponse`가 이미 §4로 구현돼 있어 규약 쪽으로 맞췄다.
+> 근거는 [Spec](../../specs/2026-09-11-business-authz-and-permission-cache.md).
 
 ### 3. 오류 계약
 
