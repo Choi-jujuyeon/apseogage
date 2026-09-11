@@ -244,6 +244,13 @@ class DataSourceControllerTest {
 	}
 
 	@Test
+	/**
+	 * 헤더 누락 처리는 {@code GlobalExceptionHandler} 에 위임했지만 <b>테스트는 남긴다.</b>
+	 *
+	 * <p>공통 핸들러가 그 예외를 다룬다는 것과, <b>우리 엔드포인트에서 실제로 그 결과가
+	 * 나온다</b>는 것은 다른 문제다. 누가 헤더를 선택 값으로 바꾸거나 다른 이름으로
+	 * 고치면 공통 핸들러는 그대로여도 이 계약이 깨진다.
+	 */
 	@DisplayName("DS-02 — Idempotency-Key 가 없으면 400 이다 (500 이 아니다)")
 	void missingIdempotencyKeyIsBadRequest() throws Exception {
 		mockMvc.perform(post(ApiPaths.INTERNAL + "/data-sources")
@@ -252,6 +259,24 @@ class DataSourceControllerTest {
 						.content("""
 								{"type":"BANK_ACCOUNT","adapterMode":"REAL","provider":"SSAFY_FINANCE"}
 								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+				.andExpect(jsonPath("$.details[0].field").value("Idempotency-Key"))
+				// 헤더 값이나 예외 원문을 노출하지 않는다 (공통규약 §8).
+				.andExpect(jsonPath("$.details[0].value").doesNotExist());
+	}
+
+	@Test
+	@DisplayName("DS-04 — Idempotency-Key 가 없으면 400 이다. DS-02 와 같은 계약이다")
+	void missingIdempotencyKeyOnReconnectIsBadRequest() throws Exception {
+		fixtures.dataSource(BUSINESS, "ds_01JAV8Q3M7XKPZ9WY2RTBCDEFG", "BANK_ACCOUNT", "FAILED",
+				"SSAFY_FINANCE");
+
+		mockMvc.perform(post(ApiPaths.INTERNAL
+						+ "/data-sources/ds_01JAV8Q3M7XKPZ9WY2RTBCDEFG/reconnect")
+						.headers(internalHeaders())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{}"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
 				.andExpect(jsonPath("$.details[0].field").value("Idempotency-Key"));

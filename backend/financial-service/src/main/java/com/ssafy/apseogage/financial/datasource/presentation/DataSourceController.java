@@ -59,11 +59,9 @@ public class DataSourceController {
 	/**
 	 * DS-02·DS-04 가 요구하는 멱등 키 헤더.
 	 *
-	 * <p>{@code required = false} 로 받고 직접 검사한다. {@code required = true} 로 두면
-	 * Spring 이 {@code MissingRequestHeaderException} 을 던지는데
-	 * {@code GlobalExceptionHandler}(BE-001)에 그 핸들러가 없어 <b>{@code 500}</b> 이 된다.
-	 * 공통 핸들러를 고치는 것은 이 티켓 범위가 아니라, 여기서 {@code 400} 으로 바꾼다.
-	 * (공통 핸들러의 빈틈은 MR 리뷰 요청 사항에 적었다.)
+	 * <p>누락 검사를 여기서 하지 않는다. {@code GlobalExceptionHandler} 가
+	 * {@code MissingRequestHeaderException} 을 {@code 400 VALIDATION_ERROR} 로 바꾸고
+	 * {@code details[0].field} 에 헤더 이름을 넣는다 (공통규약 §7·§8).
 	 */
 	private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
@@ -119,10 +117,9 @@ public class DataSourceController {
 	 */
 	@PostMapping("/data-sources")
 	public ResponseEntity<ConnectResponse> connect(InternalContext context,
-			@RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+			@RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
 			@Valid @RequestBody ConnectRequest request) {
 
-		requireIdempotencyKey(idempotencyKey);
 		rejectFileAdapter(request.adapterMode());
 
 		DataSourceConnectService.ConnectResult result =
@@ -154,10 +151,9 @@ public class DataSourceController {
 	@PostMapping("/data-sources/{dataSourceId}/reconnect")
 	public ReconnectResponse reconnect(InternalContext context,
 			@PathVariable String dataSourceId,
-			@RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+			@RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
 			@RequestBody(required = false) ReconnectRequest request) {
 
-		requireIdempotencyKey(idempotencyKey);
 		ReconnectRequest body = request == null
 				? new ReconnectRequest(null, null, null)
 				: request;
@@ -220,13 +216,6 @@ public class DataSourceController {
 	}
 
 	// ── 공통 ────────────────────────────────────────────────────
-
-	private static void requireIdempotencyKey(String idempotencyKey) {
-		if (idempotencyKey == null || idempotencyKey.isBlank()) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					List.of(ErrorResponse.FieldError.of(IDEMPOTENCY_KEY, "필수값 누락")));
-		}
-	}
 
 	/**
 	 * {@code FILE} 은 DS-02·DS-04 가 받지 않는다.
