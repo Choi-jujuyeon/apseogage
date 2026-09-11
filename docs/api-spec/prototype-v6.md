@@ -147,3 +147,21 @@ S15P21A308-224의 저장 매핑은 사용자 전달 담당자 동의로 확정�
 - 카드의 직접 금액·분모 등 나머지 효과 속성을 이번 세 컬럼으로 대체하지 않는다. 저장 API 구현은 [효과 계약](card-effect.md) 전체에 대한 어댑터/검증이 필요하다.
 
 구현·검증 범위: [V2 Spec](../specs/2026-09-09-simulation-storage-mapping.md).
+
+## 9. 카드 효과 메타데이터 저장 보완 — 2026-09-10 리뷰안
+
+S15P21A308-276 / BE-028(FR-SCN-020·BR-034)의 V7 로컬 구현은 효과별 역할·켜짐·증감·분모·범위·
+원인·원가 연동을 nullable 컬럼으로 보존한다. 위 §8의 이미 합의된 V2와 달리 이번 추가 매핑은
+DB 코드 리뷰 대상이며, CARD/SCN HTTP 계약의 REVIEW 상태를 변경하지 않는다.
+
+- `effectRole → effect_role`, `enabled → enabled`, `direction → value_direction`,
+  `valueOperation → value_operation`, `rateBasis → rate_basis`.
+- `scope.type → scope_type`, `scope.referenceKey → scope_reference_key`,
+  `changeCause → change_cause`, `costLink → cost_link`.
+- 기존 `direction(IN/OUT)`은 그대로 보존한다. `value_direction(INCREASE/DECREASE)`과 서로 추론하지 않는다.
+- 새 메타데이터는 기본값/backfill이 없다. 과거 NULL은 구형/미확정으로 구분해 재확인하고 실행 입력으로 자동 변환하지 않는다.
+- `start_offset_month`는 nullable·기본값 없음으로 보완한다. 명시적 0과 미입력을 구분하고 기존 값은 바꾸지 않는다.
+- 금액/비율·단위·출처·확정·기간은 기존 컬럼을 재사용한다. 나머지 물리 enum 변환과 실행 가능 조합은 277/279의 adapter·서비스 검증 대상이다.
+
+이번 결과는 PostgreSQL 저장 구조 검증이며 카드 CRUD·버전 Snapshot 서비스·실제 Gateway 연결 완료가 아니다.
+근거와 인계 범위: [276 Spec](../specs/2026-09-10-card-effect-storage-be028.md).
