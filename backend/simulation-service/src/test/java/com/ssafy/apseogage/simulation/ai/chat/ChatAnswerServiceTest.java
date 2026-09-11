@@ -493,6 +493,37 @@ class ChatAnswerServiceTest {
 	@DisplayName("응답 예산 (계약 §3)")
 	class Budget {
 
+		@Test
+		void doesNotRetryWithoutFullHttpBudget() {
+			AtomicLong now = new AtomicLong();
+			java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+			AnswerNarrator narrator = safe -> {
+				calls.incrementAndGet();
+				now.set(java.time.Duration.ofSeconds(18).toNanos());
+				return new GeneratedSummary("매출은 999,999,999원입니다.", List.of(), List.of());
+			};
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start(now::get));
+			assertThat(answer.status()).isEqualTo(AnswerStatus.DISCARDED);
+			assertThat(calls.get()).isEqualTo(1);
+		}
+
+		@Test
+		void rejectsNarrationReturnedAfterDeadline() {
+			AtomicLong now = new AtomicLong();
+			AnswerNarrator narrator = safe -> {
+				now.set(java.time.Duration.ofSeconds(41).toNanos());
+				return new GeneratedSummary("8월 매출은 32,400,000원입니다.", List.of(), List.of());
+			};
+			assertThatThrownBy(() -> service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start(now::get)))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.AI_UNAVAILABLE);
+		}
+
 		/** 호출될 때마다 지정한 만큼 시간이 흐르는 시계. */
 		private static java.util.function.LongSupplier advancing(long stepNanos) {
 			AtomicLong now = new AtomicLong(0L);
