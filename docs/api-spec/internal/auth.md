@@ -6,7 +6,7 @@
 
 | ID | 용도 | 공개 계약 | 소비자 | 상태 |
 |---|---|---|---|---|
-| `AUTH-I01` | 권한 캐시 miss 채우기 | — | Gateway | **미작성** |
+| `AUTH-I01` | 권한 조회 (캐시 miss 채우기) | — | Gateway | `READY` |
 | `AUTH-I02` | 이메일 중복 확인 | `AUTH-01` | Gateway | `READY` |
 | `AUTH-I03` | 이메일 회원가입 | `AUTH-02` | Gateway | `READY` |
 | `AUTH-I04` | 이메일 로그인 | `AUTH-03` | Gateway | `READY` |
@@ -15,8 +15,12 @@
 | `AUTH-I07` | 재설정 메일 요청 | `AUTH-13` | Gateway | `READY` |
 | `AUTH-I08` | 재설정 확정 | `AUTH-14` | Gateway | `READY` |
 | `AUTH-I09` | 소셜 로그인 | `AUTH-04` | Gateway | `READY` |
+| `BIZ-I01` | 사업장 생성 | `BIZ-01` | Gateway | `READY` |
+| `BIZ-I02` | 사업장 조회 | `BIZ-02` | Gateway | `READY` |
+| `BIZ-I03` | 사업장 정보 수정 | `BIZ-03` | Gateway | `READY` |
+| `BIZ-I04` | 내 사업장 목록 | `BIZ-04` | Gateway | `READY` |
 
-> `AUTH-I01`은 아직 골격이다. 소비자(Gateway)가 무엇을 필요로 하는지만 적혀 있고 필드·경로가 정해지지 않았다.
+> `AUTH-I01`은 [S15P21A308-333](https://ssafy.atlassian.net/browse/S15P21A308-333)에서 확정했다.
 > `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서,
 > `AUTH-I09`는 [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)에서 구현했다.
 
@@ -113,38 +117,113 @@ Token 원문은 멱등성 테이블에 저장하지 않는다.
 
 ---
 
-## [AUTH-I01] 권한 조회 (미작성)
+## [AUTH-I01] 권한 조회
 
-### 소비자가 필요로 하는 것
+> 상태: `READY` · 구현: [S15P21A308-333](https://ssafy.atlassian.net/browse/S15P21A308-333) ·
+> Spec: [사업장 인가와 권한 캐시](../../specs/2026-09-11-business-authz-and-permission-cache.md)
 
-Gateway가 Ownership을 판정할 때 **Redis 권한 캐시가 miss면 Auth에 묻는다.**
+Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호출**이며,
+캐시를 채우는 것도 Auth다 — Gateway는 read-only다 (`NFR-011`).
 
+| ID | Method | 경로 | 성공 |
+|---|---|---|---|
+| `AUTH-I01` | `GET` | `/internal/auth/users/{userId}/permissions` | `200` |
+
+`{userId}`는 JWT `sub`가 준 `usr_` 공개 ID다. **문맥 헤더를 받지 않는다** —
+사용자 문맥 자체가 조회 대상이다 (§13.3). `X-Internal-Caller: gateway`는 필수다.
+
+### 응답
+
+```json
+{
+  "userId": "usr_01JAV7K3M2Q8XZPWY4RTBCDEFG",
+  "internalUserId": 42,
+  "businesses": [
+    {
+      "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",
+      "name": "로컬카페 역삼점",
+      "role": "OWNER",
+      "primaryStoreId": null,
+      "storeIds": [],
+      "minimumReserveAmount": 3000000
+    }
+  ]
+}
 ```
-CLAUDE.md §5   Gateway 의 Ownership 판정: JWT claim + Redis 권한 캐시(read-only),
-               miss 시 Auth Internal REST
-CLAUDE.md §5   캐시 miss 를 DB 로 fallback 하지 않는다
-CLAUDE.md §5   Redis·Auth 동시 장애 시 fail-closed(5xx)
-```
 
-| 항목 | 소비자 요구 |
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `userId` | string | 요청한 `usr_` 공개 ID |
+| `internalUserId` | number 또는 null | Gateway가 `X-User-Id`에 쓸 **내부 숫자 ID** (§13.2). 모르는 사용자면 `null` |
+| `businesses[].businessId` / `name` | string | 접근 가능한 사업장 |
+| `businesses[].role` | string | `OWNER` / `MANAGER` / `MEMBER` |
+| `businesses[].primaryStoreId` | string 또는 null | 대표 매장. 미등록이면 `null` |
+| `businesses[].storeIds` | string[] | 그 사업장의 매장 목록 |
+| `businesses[].minimumReserveAmount` | number | **서버가 가진** 최소 유지 희망 잔액 (원 단위 정수) |
+
+**모르는 사용자도 빈 `businesses`로 `200`이다.** `404`로 답하면 존재하는 사용자 ID를
+찾는 수단이 된다. Gateway는 어느 쪽이든 통과시키지 않는다.
+
+### 확정한 결정
+
+골격 단계에서 열려 있던 네 가지다. 근거는 [Spec](../../specs/2026-09-11-business-authz-and-permission-cache.md) §핵심 설계에 있다.
+
+| 항목 | 확정 |
 |---|---|
-| 입력 | `userId` (JWT `sub`에서 나온 값) |
-| 출력 | 그 사용자가 접근할 수 있는 `businessId` 목록과 각 사업장의 `storeId` 목록, 역할. Simulation 접수 소비자는 선택 사업장의 서버 소유 `minimumReserveAmount`도 필요하며 구체 응답 위치는 Auth 소유자 검토로 확정 |
-| 타임아웃 | **1초.** 모든 요청 경로에 있으므로 여기서 늦어지면 전체가 늦어진다 (§13.5) |
-| 실패 시 | Gateway는 **fail-closed.** `5xx`를 반환하고 요청을 통과시키지 않는다 |
-| 캐시 | Auth가 **권한 캐시의 유일한 writer**다 (`NFR-011`). Gateway는 read-only |
+| 응답 형태 | **사용자 전체 권한을 한 번에.** 단건이 아니다 — 용도가 캐시 채우기다 |
+| TTL·무효화 | **TTL 5분**(`PERMISSION_CACHE_TTL_SECONDS`) **+ Auth가 권한 변경 커밋 직후 직접 삭제.** Auth는 Kafka Producer를 가질 수 없으므로(CLAUDE.md §5) 유일 writer가 직접 지우는 것이 유일한 즉시 무효화 수단이다 |
+| `X-User-Id` | **받지 않는다.** `userId`를 경로에 담는다 |
+| `minimumReserveAmount` | **이 응답에 포함한다.** 사업장당 정수 하나이고 Gateway가 이미 그 사업장 권한을 확인하는 지점이라 왕복이 늘지 않는다 |
 
-### 결정해야 할 것
+### Redis 캐시 계약
 
-1. **응답 형태** — 사용자의 전체 권한을 한 번에 주는가, 특정 `businessId` 하나만 확인하는가
-   - 전체: 캐시 채우기에 적합. 사업장이 많으면 응답이 커진다
-   - 단건: 응답이 작다. 여러 사업장을 순회하면 호출이 늘어난다
-2. **캐시 TTL과 무효화** — 권한이 바뀌었을 때 Gateway의 캐시를 어떻게 지우는가 (Kafka 이벤트? TTL만?)
-3. **`X-User-Id` 헤더 없이 부르는 경로인지** — 이 호출은 사용자 문맥 자체가 조회 대상이다 (§13.3)
-4. **Simulation 접수 설정 전달 방식** — `AUTH-I01` 단건 권한 응답에 `minimumReserveAmount`를 포함할지 별도 Auth 내부 조회로 분리할지. 어느 방식이든 Gateway가 확인한 값을 Simulation 접수 Snapshot에 고정하고 외부 Client 값이나 0원 기본값은 사용하지 않는다.
+Auth가 쓰고 Gateway가 읽는다. **이 키와 JSON 모양이 두 서비스의 계약이다** —
+바꾸려면 양쪽을 같이 바꾼다.
 
-### 골격만 남긴 이유
+| 항목 | 값 |
+|---|---|
+| 키 | `edge:perm:{usr_공개ID}` |
+| 값 | 위 응답 JSON 그대로 |
+| TTL | `PERMISSION_CACHE_TTL_SECONDS` (기본 300초) |
+| writer | **Auth만** (`NFR-011`) |
+| reader | Gateway (read-only) |
 
-`core` 스키마는 Auth가 소유하고 권한 모델은 최주연 영역이다. 제가 형태를 정하면 실제 스키마와 어긋날 가능성이 높고, 그 어긋남이 인증 경로에 생기면 **fail-closed로 전체가 막힌다.**
+키에도 값에도 개인정보를 넣지 않는다. `usr_ULID`는 공개 ID다.
 
-**Gateway의 Ownership 실배선이 이 계약을 기다린다.**
+### 실패 경로
+
+| 상황 | Gateway 동작 |
+|---|---|
+| 캐시 hit | Auth를 부르지 않는다 |
+| 캐시 miss | 이 호출. **타임아웃 1초** (§13.5) |
+| Redis 장애 | miss와 같게 다룬다 — 느려질 뿐 Auth가 답한다 |
+| 캐시 값이 깨짐 | miss로 다룬다 |
+| Redis·Auth 동시 장애 | **fail-closed.** `503`이고 요청을 통과시키지 않는다 |
+
+**어느 경우에도 DB로 fallback하지 않는다.** Gateway는 DB 커넥션을 갖지 않는다 (CLAUDE.md §5).
+
+---
+
+## [BIZ-I01] ~ [BIZ-I04] 사업장
+
+> 상태: `READY` · 구현: [S15P21A308-333](https://ssafy.atlassian.net/browse/S15P21A308-333)
+
+Gateway가 공개 `/api/v1/businesses/**`를 받아 아래로 넘긴다. 본문은
+[공개 계약](../endpoints/biz.md)의 `BIZ-01`~`04`와 같다.
+
+| ID | Method | 경로 | 성공 |
+|---|---|---|---|
+| `BIZ-I01` | `POST` | `/internal/businesses` | `201` · 동일 키 재요청이면 `200` |
+| `BIZ-I02` | `GET` | `/internal/businesses/{businessId}` | `200` |
+| `BIZ-I03` | `PATCH` | `/internal/businesses/{businessId}` | `200` |
+| `BIZ-I04` | `GET` | `/internal/businesses` | `200` |
+
+`AUTH-I02`~`I09`와 달리 **`X-User-Id`(내부 숫자 ID)를 필수로 받는다** (§13.2).
+Gateway가 판정해 넘긴 값이다.
+
+`X-Business-Id`는 받지 않는다. 대상 사업장은 경로에 있고, **Auth는 그 사업장에 대한
+접근 권한을 스스로 다시 확인한다** — 판정이 두 겹이라 Gateway 쪽이 틀려도 남의 사업장이
+나가지 않는다. 접근할 수 없으면 `403`이 아니라 `404`다 (§2).
+
+`BIZ-I02`·`I03`은 `ETag`를 준다. Gateway가 그대로 보존해야 클라이언트가 `If-Match`에
+쓸 값을 얻는다.
