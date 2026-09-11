@@ -73,10 +73,51 @@ const manWonToWon = (manWon: unknown): number | null =>
     ? Math.round(Math.abs(manWon) * WON_PER_MAN)
     : null
 
-const customCategory = (mine: unknown[][], title: string): CardCategoryCode | null => {
-  const row = mine.find((r) => r[0] === title)
+/**
+ * 사용자 정의 카드 한 줄. `SimPick` 이 만드는 튜플이며 칸 뜻은
+ * `[이름, 금액표시, 효과문구, 아이콘, 분류라벨, presetId, 분류출처, effectType, 분류상태]` 다.
+ * 뒤 두 칸은 나중에 붙었다 — 그 전에 저장된 초안에는 없으므로 아래 읽기가 전부 가드를 둔다.
+ */
+const customRow = (mine: unknown[][], title: string): unknown[] | undefined =>
+  mine.find((r) => r[0] === title)
+
+const customCategory = (row: unknown[] | undefined): CardCategoryCode | null => {
   const label = row?.[4]
   return typeof label === 'string' ? (categoryByLabel.get(label) ?? null) : null
+}
+
+const EFFECT_TYPES: readonly EffectType[] = [
+  'ONE_TIME_EXPENSE',
+  'RECURRING_EXPENSE',
+  'ONE_TIME_INCOME',
+  'RECURRING_INCOME',
+  'REVENUE_RATE_CHANGE',
+  'EXPENSE_RATE_CHANGE',
+  'SETTLEMENT_DELAY',
+]
+
+const CLASSIFICATION_STATES: readonly ClassificationState[] = [
+  'IDLE',
+  'CLASSIFYING',
+  'SUGGESTED',
+  'UNAVAILABLE',
+  'STALE',
+]
+
+/**
+ * 화면이 제시한 효과 유형을 그대로 쓴다. 없으면 반복 비용으로 본다 —
+ * 분류를 받기 전이거나 옛 초안이며, 없는 값을 지어내지 않는다 (BR-013).
+ */
+const customEffectType = (row: unknown[] | undefined): EffectType => {
+  const value = row?.[7]
+  return EFFECT_TYPES.includes(value as EffectType) ? (value as EffectType) : 'RECURRING_EXPENSE'
+}
+
+const customClassification = (row: unknown[] | undefined): ClassificationState => {
+  const value = row?.[8]
+  return CLASSIFICATION_STATES.includes(value as ClassificationState)
+    ? (value as ClassificationState)
+    : 'IDLE'
 }
 
 export const customCardId = (title: string): string => `custom:${title}`
@@ -104,15 +145,16 @@ export function cardsFromLegacy(legacy: LegacyCardFields): Record<string, CardDr
       }
     } else {
       const cardId = customCardId(name)
+      const row = customRow(legacy.pickState.mine, name)
       cards[cardId] = {
         cardId,
         source: {
           kind: 'CUSTOM',
           title: name,
-          category: customCategory(legacy.pickState.mine, name),
-          classification: 'IDLE',
+          category: customCategory(row),
+          classification: customClassification(row),
         },
-        effectType: 'RECURRING_EXPENSE',
+        effectType: customEffectType(row),
         ...base,
         paymentTerms: null,
       }

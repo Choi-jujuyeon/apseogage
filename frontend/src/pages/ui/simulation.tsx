@@ -5,6 +5,7 @@ import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDial
 import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
+import { customCardId } from '@/features/scenario-draft/cardDraft'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
 import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
@@ -400,6 +401,13 @@ const LFASSET = A;
     const meta = Object.fromEntries([...PICK_CATS, MINE_CAT].flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3], preset: it[5] ? findCardPreset(it[5]) : null }])));
     /* 화면 계약·Jira 구현 범위의 "전체/6개 카테고리" — 전체 탭은 모든 프리셋을 한 목록으로 */
     const ALL_CATS = [['전체', 'chart', PICK_CATS.flatMap(c => c[2])], ...PICK_CATS, MINE_CAT];
+    /* 검색 원본은 프리셋과 사용자 정의 카드에서 한 번만 만든다.
+       전체 탭은 같은 프리셋을 한 벌 더 들고 있는 표시용 묶음이라, ALL_CATS 를 훑으면
+       모든 카드가 두 번 걸린다 (아래 cardKeyOf 와 한 쌍이다). */
+    const SEARCH_ITEMS = [...PICK_CATS, MINE_CAT].flatMap(([, , its]) => its);
+    /* 렌더링 키는 카드 식별자다. 이름을 키로 쓰면 같은 이름이 두 번 들어올 때 React 가
+       행을 정리하지 못해, 검색어를 좁힌 뒤에도 이전 행이 남는다. */
+    const cardKeyOf = it => it[5] || customCardId(it[0]);
     const toggle = n => setSel(v => (v.includes(n) ? v.filter(x => x !== n) : v.length >= MAX ? v : [...v, n]));
     /* 금액이 필요한 카드에 값이 없으면 다음 단계로 가지 않는다 — 가정값으로 대체하지 않는다 (FR-SCN-004) */
     const needsAmount = n => {
@@ -411,7 +419,7 @@ const LFASSET = A;
 
     const searching = q.trim().length > 0;
     const items = searching
-      ? ALL_CATS.flatMap(([, , its]) => its).filter(it => it[0].includes(q))
+      ? SEARCH_ITEMS.filter(it => it[0].includes(q))
       : (ALL_CATS.find(c => c[0] === cat) || ALL_CATS[0])[2];
     /* 사용자 정의 카드 — 분류(카테고리·일회/반복)는 CARD-10 제안 또는 로컬 규칙, 값은 사용자 입력.
        늦은 응답은 requestId 로 버린다 (CARD-10 §4). 예시 금액을 채우지 않는다. */
@@ -433,7 +441,10 @@ const LFASSET = A;
           const sug = next.suggestion || {};
           const label = (CARD_CATEGORIES.find(c => c.code === sug.category) || {}).label || '직접 입력';
           const unit = sug.effectType && sug.effectType.startsWith('ONE_TIME') ? '한 번' : '매월';
-          setMine(v => [...v, [n, unit + ' —', '효과 확인 중', 'pencil', label, null, next.source]]);
+          /* 7·8 번 칸은 초안 어댑터가 읽는다. effectType 을 단위 문자열로만 쓰고 버리면
+             화면은 "한 번" 이라 해놓고 초안은 반복 비용이 된다 (FR-AI-013). */
+          setMine(v => [...v, [n, unit + ' —', '효과 확인 중', 'pencil', label, null, next.source,
+            sug.effectType || null, next.status]]);
           setSel(v => (v.includes(n) ? v : [...v, n]));
           setMaking(null);
         }, () => setMaking(null));
@@ -603,7 +614,7 @@ const LFASSET = A;
                 const isFocus = focus === name;
                 const full = !on && sel.length >= MAX;
                 return (
-                  <React.Fragment key={name}>
+                  <React.Fragment key={cardKeyOf(it)}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 10, padding: '13px 4px',
                     borderTop: '1px solid ' + (k > 1 ? 'var(--line-soft)' : 'var(--line)'),
@@ -680,7 +691,13 @@ const LFASSET = A;
                               fontVariantNumeric: 'tabular-nums',
                               font: 'var(--fw-bold) 15px/1 var(--font-num)',
                               color: money == null ? 'var(--ink-300)' : money < 0 ? 'var(--brand-deep)' : 'var(--money-in)'
-                            }}>{money == null ? '—' : (money > 0 ? '+' : '') + money.toLocaleString() + '만원'}</span>
+                            }}>{money == null
+                              ? '—'
+                              /* 입력은 만원 소수 넷째 자리까지 받는다 (parseManWonInput).
+                                 toLocaleString() 기본 자릿수로 찍으면 1 원이 -0만원이 되어
+                                 저장한 값과 화면이 어긋난다. 부호는 따로 붙인다 (FR-NORM-003). */
+                              : (money > 0 ? '+' : money < 0 ? '-' : '')
+                                + formatManWon(Math.round(Math.abs(money) * WON_PER_MAN))}</span>
                             <span style={{ display: 'inline-flex', alignSelf: 'center', color: 'var(--ink-300)' }}>{prototypeWindow.lineIcon('pencil', 12)}</span>
                           </button>
                         );
