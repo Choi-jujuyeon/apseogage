@@ -37,7 +37,9 @@ v6의 직접 금액·나비효과 분모·기간·두 운영 유형은 [효과 �
 
 `GET /api/v1/card-presets`
 
-Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page`, `size`.
+Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `industry`(선택. `CAFE|RESTAURANT|BAKERY|BAR|OTHER`, biz.md 와 같은 Enum), `page`, `size`.
+
+`industry` 를 주면 공통 프리셋과 그 업종 프리셋을 함께 돌려주고, 생략하거나 `OTHER` 이면 공통 프리셋만 돌려준다 (FR-SCN-025 — 업종 정보가 없어도 공통 흐름은 동작). **2026-09-10 FE-012 제안, 미승인.**
 
 요청 본문 없음.
 
@@ -55,6 +57,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `page
 | content[].scheduleSchema | 지원 실행 방식·월 범위 | object |
 | content[].relatedPresetIds | 함께 쓰기 좋은 카드 | array<string> |
 | content[].conflictPresetIds | 충돌 가능 카드 | array<string> |
+| content[].industries | 이 프리셋을 보여줄 업종. `ALL` 은 공통. **2026-09-10 제안, 미승인** | array<string> 또는 `"ALL"` |
 | page | 페이지 정보 | object |
 
 ```json
@@ -1467,6 +1470,7 @@ Content-Type: application/json. X-Request-Id는 공통 규약을 따른다. 저�
 | suggestions[].effectType/direction/rateBasis | enum | 선택 시 입력할 효과 종류·방향·분모 후보 |
 | suggestions[].sourceRefs | array | type/referenceId/label/asOf, 외부 자료는 provider/region/period/url 포함 |
 | suggestions[].limitations | array<string> | 가설·데이터 부재·정량 추정 불가 등 |
+| classification | object 또는 null | **2026-09-10 제안, 미승인.** `customTitle` 요청에만 채운다. `suggestedCategory`(STAFF/FACILITY/MARKETING/FINANCE/OPERATION/EXTERNAL), `suggestedEffectType`(ONE_TIME_EXPENSE/RECURRING_EXPENSE/ONE_TIME_INCOME 등), `limitations`. 비구속 제안이며 사용자가 카드 목록에서 확정한다. AI 실패 시 null |
 | limitations | array<string> | 전체 추천 한계 |
 
 ```json
@@ -1503,6 +1507,7 @@ Content-Type: application/json. X-Request-Id는 공통 규약을 따른다. 저�
 ### 4. 구현·장애·보안
 
 - 금액·비율·기간·발생 확률을 응답 필드로 생성하지 않는다. 추천 클릭만으로 confirmedByUser=true를 만들지 않는다.
+- `classification` 은 사용자 정의 카드의 카테고리와 일회/반복 여부를 **제안**할 뿐이다. 클라이언트는 이를 초안으로 보여주고 사용자가 바꿀 수 있게 하며, `UNAVAILABLE`/null 이면 로컬 규칙으로 초안을 만들고 직접 선택하게 한다 (FR-AI-013). 자연어 카드 생성이 아니다 — 카드 효과 값은 여전히 사용자 입력이다.
 - 선택하면 클라이언트가 빈 값의 효과 폼을 열고 사용자가 비율·기간·분모를 확인해 CARD-02/03으로 저장한다. 추천 response는 저장 가능한 영속 카드를 만들지 않는다.
 - 비공개 계좌번호·인증정보는 전달하지 않는다. Tool에서 사업장/매장 권한을 다시 확인한다.
 - AI 타임아웃/정합성 검증 실패는 status=UNAVAILABLE, suggestions=[]와 한계로 반환한다. 직접 입력 흐름은 유지한다.
