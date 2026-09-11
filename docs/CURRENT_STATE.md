@@ -1,5 +1,29 @@
 # 현재 개발 기준
 
+## 2026-09-11 · S15P21A308-423 / NFR-026 PublicId Pipeline 실패 수정
+
+사용자가 병합 Pipeline 진단 후 수정을 요청했다. 최신 fetch한 Develop `9406e6e`에서
+승인된 기존 worktree에 `fix/infra-public-id-registry-parity-S15P21A308-423`을 만들었다.
+277 / BE-029의 `effect_`가 Simulation에만 있어 277·279·285의 원격 parity Job이 실패했으며,
+278 Pipeline은 취소였다. 기존 285 브랜치와 원래 폴더의 418 변경·ai.zip은 보존한다.
+
+다섯 서비스 PublicId의 기존 접두어 22개를 동일하게 맞췄다. `effect_`·`av_`뿐 아니라 Auth의
+`prt_`·`rt_`도 보존하고, 생성/파싱·기존 ID·DB 길이·서비스 경계는 유지한다. PublicId에 한해
+parity 검사를 Auth·Gateway·Notification까지 확장했으며 검사 스크립트 변경만으로도 CI가
+해당 검사를 실행한다. API 공통규약 §5의 접두어와 토큰 저장 행 ID 설명을 보완했다.
+
+이번 직접 실행은 **Backend 386 suites·2,327개 테스트(실패/오류/생략 0), 3분 31초**다
+(20:30 KST). parity 46건 일치, 외부 복사본의 변조/누락 등 14가지 검증, API 타입 재생성 일치,
+CI YAML·설정 변경 범위와 `git diff --check`도 확인했다.
+[수정·검증 기록](reviews/PUBLIC_ID_PARITY_FIX_2026-09-11.md)을 따른다.
+UI·새 HTTP API·고정 아키텍처·DB/Event·과거 Spec은 변경하지 않았다. 커밋·푸시·MR·원격
+Pipeline 재실행·Jira 상태/담당자 변경은 구현 검증 시점에 수행하지 않았다.
+
+후속으로 사용자가 이번 423 변경의 커밋·푸시를 승인했다. 발행 전 fetch한 Develop은
+여전히 `9406e6e`이며 테스트한 다섯 PublicId·검사 스크립트가 검증 당시 복사본과 동일하다.
+parity와 diff 검사를 다시 확인하고 이번 파일만 발행한다. 실제 커밋·원격 SHA는 Git 이력을
+따르며 MR 생성·병합과 원격 Pipeline 복구 완료는 이번 발행 범위에 포함하지 않는다.
+
 > 2026-09-11 · S15P21A308-285 / BE-038 MR 충돌 해소: 최초 푸시 `937449c` 이후 Develop에
 > 277·278·279와 AI 후속 수정이 병합돼 기준이 `9bab663`으로 바뀌었다. 충돌은 이 문서의
 > 상단 기록 한 곳이며 285·279·278 기록을 모두 보존한다. 사용자가 285로의 로컬 병합과

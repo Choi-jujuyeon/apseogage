@@ -14,7 +14,8 @@
  *   - ai/toolgateway : 양쪽 파일 목록이 같아야 한다 (mirror)
  *   - ai/summary     : 한쪽에만 있는 파일이 정상이다 (intersect). financial 은 진단
  *                      요약 화면·조회까지 갖고 simulation 은 챗봇용 검증 기계만 갖는다.
- *   - common         : 적어 둔 파일만 비교한다 (only). error/·config/ 는 서비스별로
+ *   - common         : 적어 둔 파일만 비교한다 (only). PublicId 는 Auth·Gateway·Notification 도
+ *                      비교해 다섯 서비스의 레지스트리를 지킨다. error/·config/ 는 서비스별로
  *                      갈라져 있고 그건 정상이다 — 그룹 주석 참조.
  *
  * Gradle 모듈이 분리돼 있어 테스트 코드에서는 이 비교를 할 수 없다 — 그래서 스크립트다.
@@ -135,9 +136,9 @@ function listJava(dir) {
 }
 
 /** package 만 상대 서비스 것으로 바꿔서 비교한다. 줄바꿈 차이는 무시한다. */
-function normalize(source) {
+function normalize(source, sourcePackage = LEFT_PKG) {
   return source
-    .split(LEFT_PKG).join(RIGHT_PKG)
+    .split(sourcePackage).join(RIGHT_PKG)
     .replace(/\r\n/g, '\n')
     .replace(/\s+$/, '');
 }
@@ -238,6 +239,35 @@ for (const group of GROUPS) {
   }
 }
 
+// PublicId 는 다섯 서비스의 공통 레지스트리다. AI 전용 코드의 비교 범위는 넓히지 않는다.
+// Simulation ↔ Financial 은 위 common 그룹이 검사하고, 나머지 세 복제본을 추가로 검사한다.
+const publicIdPath = path.join(LEFT_BASE, 'common/api/PublicId.java');
+if (fs.existsSync(publicIdPath)) {
+  const reference = normalize(fs.readFileSync(publicIdPath, 'utf8'));
+  for (const [service, packageName] of [
+    ['auth-service', 'auth'],
+    ['gateway-api', 'gateway'],
+    ['notification-service', 'notification'],
+  ]) {
+    const file = path.join(ROOT, 'backend', service,
+      'src/main/java/com/ssafy/apseogage', packageName, 'common/api/PublicId.java');
+    if (!fs.existsSync(file)) {
+      problems.push(`common/api/PublicId.java — ${service} 에 없다 (다섯 서비스 필수 복제본)`);
+      continue;
+    }
+    compared += 1;
+    const replica = normalize(fs.readFileSync(file, 'utf8'), `com.ssafy.apseogage.${packageName}`);
+    if (reference !== replica) {
+      const expected = reference.split('\n');
+      const actual = replica.split('\n');
+      const at = expected.findIndex((line, i) => line !== actual[i]);
+      problems.push(`common/api/PublicId.java — ${service} 내용이 다르다 (${at + 1}번째 줄)\n`
+        + `      ${LEFT_SERVICE}: ${JSON.stringify((expected[at] || '(줄 없음)').trim())}\n`
+        + `      ${service}: ${JSON.stringify((actual[at] || '(줄 없음)').trim())}`);
+    }
+  }
+}
+
 if (problems.length > 0) {
   console.error(`FAIL  복제가 어긋났다 (${problems.length}건)`);
   console.error('');
@@ -250,5 +280,6 @@ if (problems.length > 0) {
 
 console.log(`PASS  기계 파일 ${compared}개가 일치한다 (package 선언만 다르다).`);
 console.log(`      검사 그룹: ${GROUPS.map((g) => g.name).join(', ')}`);
+console.log('      PublicId: Simulation·Financial·Auth·Gateway·Notification 5개 서비스');
 console.log(`      서비스별로 다른 것이 정상인 파일 ${divergentByDesign.length}개:`);
 for (const f of divergentByDesign) console.log(`        ${f}`);
