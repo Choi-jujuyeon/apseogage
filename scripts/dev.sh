@@ -28,13 +28,18 @@ PID_FILE="$LOG_DIR/dev-pids.txt"
 
 INFRA_CONTAINERS=(apseogage-postgres apseogage-redis apseogage-kafka apseogage-minio)
 
-# name|kind|기본포트|포트 환경변수|헬스 경로
+# name|kind|기본포트|포트 환경변수|헬스 경로|프로파일(선택, 기본 SPRING_PROFILES_ACTIVE 를 덮어씀)
 # 기본 포트는 docker-compose.local.yml · application-*.yml 과 같다.
+#
+# simulation-service 는 로컬에서도 Server A(worker+api) 로 띄운다.
+# InternalSimulationJobController 는 @Profile("api") 라 'local' 만으로는 등록되지 않는다
+# (NFR-009 — Server B 가 Gateway 를 우회하는 두 번째 진입점이 되지 않게 하는 방어선).
+# docker-compose.local.yml 의 simulation-a 와 같은 조합(worker,api)을 맞춘다.
 APPS=(
 	"gateway-api|gradle|8080|EDGE_PORT|/actuator/health"
 	"auth-service|gradle|8084|AUTH_PORT|/actuator/health"
 	"financial-service|gradle|8081|FINANCIAL_PORT|/actuator/health"
-	"simulation-service|gradle|8082|SIMULATION_PORT|/actuator/health"
+	"simulation-service|gradle|8082|SIMULATION_PORT|/actuator/health|local,worker,api"
 	"notification-service|gradle|8083|NOTIFICATION_PORT|/actuator/health"
 	"ai|ai|8000|AI_PORT|/health"
 	"web|web|5173||/"
@@ -272,15 +277,19 @@ is_our_process() {
 # </dev/null 로 끊는다 — nohup 의 stdin 처리는 구현 재량이라 명시해야 한다.
 start_app() {
 	local entry="$1"
-	local name kind port
+	local name kind port profiles
 	name="$(app_field "$entry" 1)"
 	kind="$(app_field "$entry" 2)"
 	port="$(app_port "$entry")"
+	profiles="$(app_field "$entry" 6)"
 
 	case "$kind" in
 		gradle)
 			(
 				cd "$ROOT"
+				# profiles 가 지정된 앱만 이 서브셸 안에서 SPRING_PROFILES_ACTIVE 를 덮어쓴다.
+				# 서브셸이라 부모 셸(다른 앱)의 값에는 영향이 없다.
+				[ -n "$profiles" ] && export SPRING_PROFILES_ACTIVE="$profiles"
 				nohup ./gradlew --console=plain ":${name}:bootRun" \
 					</dev/null >"$LOG_DIR/$name.log" 2>"$LOG_DIR/$name.err.log" &
 				printf '%s\t%s\n' "$name" "$!" >>"$PID_FILE"

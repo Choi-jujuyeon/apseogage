@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.engine.domain;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -283,5 +284,176 @@ public final class SimulationEngine {
 				minimumReserveMargin,
 				cashGapRecoveryAt,
 				reserveRecoveryAt);
+	}
+
+	/**
+	 * 기준월 포함 12개월 월별 원장 계산 (BE-022, Spec 2026-09-10-monthly-projection-engine).
+	 *
+	 * <p>{@link #runDaily}와 같은 자리의 별도 진입점이다. {@link #run}(월/일 결합 경로)은
+	 * 30일 뒤에 12개월을 이어 붙여 13개월을 만드는 부채(OQ-022)가 있어 재사용하지 않는다.
+	 * {@link PlanningPeriod}도 쓰지 않는다 — 그 월단위 구간은 {@code baseDate} 기점 롤링
+	 * 1개월이라 {@code baseDate}가 월중이면 캘린더 월이 되지 않는다(Spec §핵심 설계 1).
+	 *
+	 * <p>기준월 칸은 {@code monthStartBalance + actualCashIn - actualCashOut = openingBalance}
+	 * 항등식(입력 생성자가 이미 검증했다)을 전제로, 그 실제 누적에 {@code balanceAsOf} 이후
+	 * 기준월 안에 들어오는 잔여 예상 흐름을 더해 완성한다. 다음 달부터는 전달 월말 잔액이
+	 * 시작 잔액이다 (FR-TWIN-007).
+	 *
+	 * <p><b>{@code balanceAsOf} 경계는 여기서 정밀하게 가르지 않는다 (OQ-034, 리뷰 HIGH-1).</b>
+	 * 이 메서드는 {@code date().isBefore(balanceAsOf)} 인 항목만 건너뛴다 — <b>방어적 하한</b>이지
+	 * 계약 판정이 아니다. FIN-I01의 {@code asOf}·{@code expectedAt}은 계약상 <b>시각</b>이고
+	 * 실제 응답도 일 중간 값({@code 09:00} 등)이라, "{@code asOf} 당일 흐름이 이미 실제 누적에
+	 * 반영됐는가"는 <b>시각으로만</b> 가릴 수 있다. {@link CashflowEntry#date()}는 날짜뿐이므로
+	 * 엔진에는 그 정보가 없다 — 그래서 그 판정은 두 시각을 모두 쥔 정규화 어댑터
+	 * ({@code RestTwinSnapshotClient#monthlyEntries})가 맡고, 엔진에 도착한 {@code entries}는
+	 * 이미 "{@code asOf} 이후 흐름"만 남은 것으로 본다.
+	 *
+	 * <p>엔진이 날짜 단위로 당일까지 잘라내면 어댑터가 정확히 살려 둔 <b>당일 {@code asOf}
+	 * 이후</b> 흐름까지 함께 버려 누락이 된다. 그 누락은 안전한 방향도 아니다 — 버려지는 것이
+	 * 유입이면 잔액을 과소평가하지만 <b>유출이면 과대평가</b>해 Cash Gap·최소 유지 잔액 위반을
+	 * 늦게 잡거나 놓친다. 어느 쪽으로 틀릴지는 그날의 순부호에 달렸다.
+	 *
+	 * @throws IllegalArgumentException 금액 overflow (FR-NORM-003) — 호출자가
+	 *     {@code INVALID_JOB_INPUT}으로 바꾼다. 원인({@code ArithmeticException})은
+	 *     {@link Throwable#getCause()}로 확인한다
+	 */
+	public MonthlyProjection runMonthly(MonthlyProjectionInput input) {
+		Objects.requireNonNull(input, "input");
+
+		List<CashflowEntry> all = new ArrayList<>(input.entries());
+		all.sort(DailyLedger.EVENT_ORDER);
+
+		YearMonth baseMonth = input.baseMonth();
+		List<MonthlyProjection.Month> months = new ArrayList<>(12);
+		Money balance = input.monthStartBalance();
+		int cursor = 0;
+		Money currentMonthExpectedCashIn = Money.ZERO;
+		Money currentMonthExpectedCashOut = Money.ZERO;
+
+		try {
+			for (int m = 0; m < 12; m++) {
+				YearMonth ym = baseMonth.plusMonths(m);
+				LocalDate start = ym.atDay(1);
+				LocalDate end = ym.atEndOfMonth();
+				boolean isFirstMonth = (m == 0);
+				Money opening = balance;
+				Money inflow = Money.ZERO;
+				Money outflow = Money.ZERO;
+
+				// balanceAsOf 이전 항목은 이미 monthStartBalance/actualCashIn/Out 에 반영된 것으로
+				// 보고 건너뛴다. 당일 경계는 시각이 있어야 가릴 수 있어 어댑터가 이미 처리했다
+				// (OQ-034, javadoc 참조) — 여기서는 방어적 하한으로만 둔다.
+				while (cursor < all.size() && all.get(cursor).date().isBefore(input.balanceAsOf())) {
+					cursor++;
+				}
+				// balanceAsOf ~ 기준월 1일 사이(첫 칸 이전 구간)의 흐름은 첫 칸에 접는다.
+				while (cursor < all.size()) {
+					LocalDate date = all.get(cursor).date();
+					boolean inMonth = !date.isBefore(start) && !date.isAfter(end);
+					boolean foldIntoFirst = isFirstMonth && date.isBefore(start);
+					if (!inMonth && !foldIntoFirst) {
+						break;
+					}
+					Money amount = all.get(cursor).amount();
+					if (amount.isNegative()) {
+						outflow = outflow.plus(amount.abs());
+					} else {
+						inflow = inflow.plus(amount);
+					}
+					cursor++;
+				}
+
+				if (isFirstMonth) {
+					// entries 로만 채워진 잔여 예상 — currentMonthBasis 의 expectedCashIn/Out 근거.
+					currentMonthExpectedCashIn = inflow;
+					currentMonthExpectedCashOut = outflow;
+					inflow = input.actualCashIn().plus(inflow);
+					outflow = input.actualCashOut().plus(outflow);
+				}
+
+				balance = opening.plus(inflow).minus(outflow);
+				months.add(new MonthlyProjection.Month(
+						ym, opening, inflow, outflow, balance, input.confidenceLevel()));
+			}
+		} catch (ArithmeticException overflow) {
+			throw new IllegalArgumentException("금액 계산이 overflow 됐다: " + overflow.getMessage(), overflow);
+		}
+
+		// MonthlyProjection.limitations 는 FIN-I01 데이터 출처 한계(dataBasis 몫) + 월중 위험
+		// 판정 한계를 모두 담는다. riskBasis.limitations 는 그와 다르다 — SIM-02·TWIN-05 계약상
+		// dataBasis 는 데이터 출처 한계만, riskBasis 는 그 해상도 고유의 평가 한계만 갖는다
+		// (리뷰 M-4). 같은 리스트를 두 곳에 그대로 싣지 않는다.
+		List<String> limitations = new ArrayList<>(input.limitations());
+		String resolutionLimitation = "월말 자료만으로 월중 위험을 판정하지 않습니다.";
+		limitations.add(resolutionLimitation);
+
+		MonthlyRiskBasis riskBasis = new MonthlyRiskBasis(
+				baseMonth, baseMonth.plusMonths(11), "MONTHLY", List.of(resolutionLimitation));
+		MonthlyRisk risk = computeMonthlyRisk(months, input.minimumReserve(), input.monthlyGoals(), riskBasis);
+		CurrentMonthBasis basis = new CurrentMonthBasis(baseMonth, input.monthStartBalance(),
+				input.balanceAsOf(), input.actualCashIn(), input.actualCashOut(),
+				currentMonthExpectedCashIn, currentMonthExpectedCashOut);
+
+		return new MonthlyProjection(
+				ENGINE_VERSION, input.storeId(), input.twinVersion(), baseMonth, months, risk, basis, limitations);
+	}
+
+	private MonthlyRisk computeMonthlyRisk(List<MonthlyProjection.Month> months, Money minimumReserve,
+			List<Money> monthlyGoals, MonthlyRiskBasis riskBasis) {
+		int lowestIndex = 0;
+		for (int i = 1; i < months.size(); i++) {
+			if (months.get(i).endingBalance().isLessThan(months.get(lowestIndex).endingBalance())) {
+				lowestIndex = i;
+			}
+		}
+		Money minimumMonthEndBalance = months.get(lowestIndex).endingBalance();
+		YearMonth minimumMonthEndBalanceMonth = months.get(lowestIndex).month();
+		Money maximumMonthEndShortfall =
+				minimumMonthEndBalance.isNegative() ? minimumMonthEndBalance.abs() : Money.ZERO;
+
+		YearMonth firstCashGapMonth = null;
+		YearMonth cashGapRecoveryMonth = null;
+		YearMonth firstReserveBreachMonth = null;
+		YearMonth reserveRecoveryMonth = null;
+		int reserveBreachMonthCount = 0;
+
+		for (MonthlyProjection.Month month : months) {
+			boolean isBreach = month.isReserveBreach(minimumReserve);
+			if (isBreach) {
+				reserveBreachMonthCount++;
+			}
+			if (firstCashGapMonth == null && month.isCashGap()) {
+				firstCashGapMonth = month.month();
+			} else if (firstCashGapMonth != null && cashGapRecoveryMonth == null && !month.isCashGap()) {
+				cashGapRecoveryMonth = month.month();
+			}
+			if (firstReserveBreachMonth == null && isBreach) {
+				firstReserveBreachMonth = month.month();
+			} else if (firstReserveBreachMonth != null && reserveRecoveryMonth == null && !isBreach) {
+				reserveRecoveryMonth = month.month();
+			}
+		}
+
+		Money minimumGoalMargin = null;
+		if (monthlyGoals != null) {
+			for (int i = 0; i < months.size(); i++) {
+				Money margin = months.get(i).endingBalance().minus(monthlyGoals.get(i));
+				if (minimumGoalMargin == null || margin.isLessThan(minimumGoalMargin)) {
+					minimumGoalMargin = margin;
+				}
+			}
+		}
+
+		return new MonthlyRisk(
+				minimumMonthEndBalance,
+				minimumMonthEndBalanceMonth,
+				firstCashGapMonth,
+				firstReserveBreachMonth,
+				reserveBreachMonthCount,
+				maximumMonthEndShortfall,
+				minimumGoalMargin,
+				cashGapRecoveryMonth,
+				reserveRecoveryMonth,
+				riskBasis);
 	}
 }
