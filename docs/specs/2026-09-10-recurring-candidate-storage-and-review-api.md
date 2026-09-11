@@ -528,6 +528,20 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 > 2차 반영의 승급 테스트가 `CONFIRMED:UTILITY:false` 만 봐서 이 문제를 통과시켰다. `confirmed_category` 와 `category_source` 까지 검사하도록 넓혔고, `DETECTED` 행에는 확정값이 생기지 않는 것도 확인한다.
 
+### 19. 미분류 교정은 처리 상태를 봐야 한다 (2026-09-11 리뷰 4차)
+
+§결정 기록 17 이 넣은 `V3` 의 문자열 미분류 교정은 **`pattern_status` 를 보지 않았다.** 그래서 사용자가 이미 `EXCLUDED` 한 후보까지 `needs_review = true` 로 되살아난다. `REC-01` 이 그 후보를 확인 목록 맨 위에 올리고, 사용자가 다시 누르면 `409` 로 막힌다 — 화면에서 치울 방법이 없다.
+
+계약은 반대다. *"`EXCLUDED` 는 모두 사라진다"* (`rec.md` §5, `FR-NORM-013`). 신규 제외 요청은 §결정 기록 16 의 `recomputeReview()` 가 그렇게 하는데 **승급 경로만 어긋나 있었다.**
+
+**교정할 곳이 한 군데가 아니다.** `V2` 의 원래 backfill(`needs_review = (suggested_category IS NULL)`) 도 상태를 보지 않아, **분류가 `NULL` 인 제외 행**도 같은 상태다. `V2` 는 적용됐다고 보고 손대지 않는다 (§결정 기록 17).
+
+그래서 교정 `UPDATE` 에 상태 조건을 다는 대신 **제외 행의 검토 상태를 한 번에 정리하는 문장을 뒤에 둔다.** 두 경로가 함께 덮이고, 앞선 `UPDATE` 의 순서에 기대지 않는다.
+
+`CONFIRMED` · `MODIFIED` 는 건드리지 않는다. 분류가 없는 확정 행에 `UNCLASSIFIED` 가 남는 것은 `recomputeReview()` 와 같은 판단이다 — 확정했어도 분류는 여전히 없다.
+
+> 픽스처에 제외 행 둘(문자열 미분류 · `NULL` 분류)을 더했다. 교정을 끄면 **둘 다** `EXCLUDED:true:UNCLASSIFIED` 로 깨지는 것을 확인했다 — 한쪽만 두면 `V2` 경로를 놓친다.
+
 ## Event 영향
 
 **없음.**
@@ -723,3 +737,15 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - 테스트 +22 — 낱말 6종(`김철수` · `'김철수` · `$abc` · `김'` · `가` · `김철`)을 **실제 분류기로** 돌려 응답까지 확인, `$` 후보가 섞인 목록이 만들어지는지, 승급 후 확정값·출처, `DETECTED` 행에 확정값이 없는지
 
 전체 회귀 **1491건 통과** (실패 0 · 오류 0 · 건너뜀 0).
+
+### 12. 4차 리뷰 반영 — 승급이 제외를 되살렸다 (2026-09-11)
+
+외부 리뷰 1건(MEDIUM). 재현했다. §결정 기록 19.
+
+3차에서 넣은 문자열 미분류 교정이 `pattern_status` 를 보지 않아, 이미 `EXCLUDED` 인 후보가 확인 목록으로 돌아왔다. `V3` 에 제외 행의 검토 상태를 정리하는 문장을 더해 `V2` 가 만든 `NULL` 분류 제외 행까지 함께 덮는다.
+
+- 픽스처 +2 (`rp_legacy_excluded_text` · `rp_legacy_excluded_null`)
+- 테스트 +3 — 제외 행 둘이 승급 뒤 `EXCLUDED:false:-` 인지, 제외 행에 확정 분류가 생기지 않는지
+- 교정을 끄면 두 행 모두 `EXCLUDED:true:UNCLASSIFIED` 로 깨지는 것을 확인했다 — 실패할 수 있는 테스트다
+
+전체 회귀 **1899건 통과** (실패 0 · 오류 0 · 건너뜀 0) — auth 148 · financial 956 · gateway 87 · notification 42 · simulation 666. 3차(1491건)보다 크게 는 것은 그 사이 `Develop` 을 병합해 다른 작업의 테스트가 함께 도는 탓이다.

@@ -1,9 +1,13 @@
 -- V1 에서 이미 존재하던 반복 패턴. 신규 V2 컬럼은 의도적으로 쓰지 않는다.
 --
--- 두 행을 둔 이유는 backfill 이 행마다 달라야 하기 때문이다.
+-- 행을 여럿 둔 이유는 backfill 이 행마다 달라야 하기 때문이다.
 --   1 번 — category 가 있다 → 분류된 행. needs_review 는 false 여야 한다
 --   2 번 — category 가 NULL → 미분류 행. needs_review 는 true 여야 한다
--- 일괄 false 로 채우면 2 번이 확인 목록에서 빠진다 (FR-NORM-009, FR-NORM-013).
+--   3 번 — category 가 문자열 'UNCLASSIFIED' → 2 번과 같게 다뤄야 한다
+--   4 번 — 사용자가 확정한 행 → 되돌리지 않고 확정값을 이관한다
+--   5·6 번 — 사용자가 제외한 행 → 분류가 무엇이든 확인 목록에 돌아오지 않는다
+-- 일괄 false 로 채우면 2 번이 확인 목록에서 빠지고, 상태를 보지 않고 true 로
+-- 채우면 5·6 번이 되살아난다 (FR-NORM-009, FR-NORM-013).
 
 INSERT INTO financial.cash_flow_event
   (cash_flow_event_id, business_id, event_type, direction, amount, flow_status,
@@ -31,7 +35,14 @@ VALUES
    now(), now(), 42, 'rp_legacy_unclassified_text'),
   -- 사용자가 이미 확인한 행. 승급이 그 결정을 확인 대상으로 되돌리면 안 된다.
   (4, 77, 'UTILITY', 'OUT', 'MONTHLY', 1, 120000, 15, '가나전력', 'CONFIRMED', 0.8800,
-   now(), now(), 42, 'rp_legacy_confirmed');
+   now(), now(), 42, 'rp_legacy_confirmed'),
+  -- 사용자가 이미 제외한 행 둘. 승급이 이것을 다시 확인 대상으로 되살리면 안 된다.
+  -- 미분류가 문자열인 경우와 NULL 인 경우를 모두 둔다 — 전자는 V3 의 교정이,
+  -- 후자는 V2 의 backfill 이 needs_review 를 켜는 경로다.
+  (5, 77, 'UNCLASSIFIED', 'OUT', 'MONTHLY', 1, 70000, 8, '제외문자열', 'EXCLUDED', 0.6500,
+   now(), now(), 42, 'rp_legacy_excluded_text'),
+  (6, 77, NULL, 'OUT', 'MONTHLY', 1, 60000, 9, '제외널', 'EXCLUDED', 0.6200,
+   now(), now(), 42, 'rp_legacy_excluded_null');
 
 -- 1 번에만 근거 거래 2 건을 잇는다. occurrence_count backfill 이 상수가 아니라
 -- 실제 COUNT(*) 여야 한다는 것을 이 비대칭이 검사한다.

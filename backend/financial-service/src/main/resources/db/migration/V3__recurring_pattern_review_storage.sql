@@ -93,6 +93,29 @@ WHERE suggested_category = 'UNCLASSIFIED'
   AND review_reason IS NULL;
 
 
+-- ⑤-1-1 제외한 후보에는 검토 사유를 남기지 않는다
+--
+-- 위 ⑤-1 도, V2 의 원래 backfill(needs_review = suggested_category IS NULL)도
+-- pattern_status 를 보지 않는다. 그래서 사용자가 이미 EXCLUDED 한 후보가
+-- needs_review = true 로 되살아난다.
+--
+-- 계약은 반대다 — "EXCLUDED 는 검토 사유가 모두 사라진다" (rec.md §5, FR-NORM-013).
+-- 신규 제외 요청은 RecurringPatternEntity.recomputeReview() 가 그렇게 하는데
+-- 승급 경로만 어긋나 있었다. 되살아나면 REC-01 이 그 후보를 확인 목록 맨 위에
+-- 올리고, 사용자가 다시 누르면 CANDIDATE_ALREADY_PROCESSED 로 막힌다.
+--
+-- ⑤-1 에 상태 조건을 다는 대신 여기서 한 번에 정리한다. V2 가 만든 NULL 분류
+-- 제외 행까지 함께 덮이고, 앞선 UPDATE 의 순서에 기대지 않는다.
+--
+-- CONFIRMED / MODIFIED 는 건드리지 않는다. 분류가 없는 확정 행에 UNCLASSIFIED 가
+-- 남는 것은 recomputeReview() 와 같은 판단이다 — 확정했어도 분류는 여전히 없다.
+UPDATE financial.recurring_pattern
+SET needs_review = false,
+    review_reason = NULL
+WHERE pattern_status = 'EXCLUDED'
+  AND needs_review = true;
+
+
 -- ⑤-2 V1 시절 확정 행을 사용자 확정으로 이관
 --
 -- V1 은 분류 컬럼이 category 하나였다. pattern_status 가 CONFIRMED / MODIFIED 인

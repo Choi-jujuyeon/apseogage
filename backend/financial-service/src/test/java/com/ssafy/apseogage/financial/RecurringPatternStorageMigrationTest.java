@@ -115,7 +115,7 @@ class RecurringPatternStorageMigrationTest {
 
 		// 미분류여도 출처는 MERCHANT_RULE 이다 — Rule 이 "일치 항목 없음" 을 판정했다.
 		assertThat(scalar("SELECT count(*) FROM financial.recurring_pattern WHERE category_source='MERCHANT_RULE'"))
-				.isEqualTo("4");
+				.isEqualTo("6");
 	}
 
 	@Test
@@ -146,6 +146,30 @@ class RecurringPatternStorageMigrationTest {
 				+ " WHERE recurring_pattern_id=4"))
 				.as("추정을 누가 했는지는 그대로 남는다")
 				.isEqualTo("MERCHANT_RULE");
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {5L, 6L})
+	@DisplayName("이미 제외한 후보를 다시 확인 대상으로 되살리지 않는다 (FR-NORM-013)")
+	void excludedLegacyRowKeepsNoReviewReason(long id) throws Exception {
+		flyway("latest").migrate();
+
+		// 5 번은 문자열 미분류(V3 교정이 켜는 경로), 6 번은 NULL 분류(V2 backfill 이 켜는 경로).
+		// 되살아나면 REC-01 이 확인 목록 맨 위에 올리고 재처리는 409 로 막힌다.
+		assertThat(scalar("SELECT pattern_status || ':' || needs_review"
+				+ " || ':' || coalesce(review_reason, '-')"
+				+ " FROM financial.recurring_pattern WHERE recurring_pattern_id=" + id))
+				.isEqualTo("EXCLUDED:false:-");
+	}
+
+	@Test
+	@DisplayName("제외 행에는 확정 분류를 만들어 넣지 않는다 — 제외는 분류 결정이 아니다")
+	void excludedRowsGetNoConfirmedCategory() throws Exception {
+		flyway("latest").migrate();
+
+		assertThat(scalar("SELECT count(*) FROM financial.recurring_pattern"
+				+ " WHERE pattern_status = 'EXCLUDED' AND confirmed_category IS NOT NULL"))
+				.isEqualTo("0");
 	}
 
 	@Test

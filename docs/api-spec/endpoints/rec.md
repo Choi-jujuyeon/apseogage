@@ -259,7 +259,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `MIXED_AMOUNTS`는 **판별식이 아니라 휴리스틱**이다. *"금액 변동이 커 확인이 필요하다"*는 뜻이며 **서로 다른 거래가 섞였다고 단정하지 않는다.** 오탐(단일 공과금의 큰 변동)과 미탐(금액이 비슷한 두 흐름)이 둘 다 있다. 화면도 단정하지 않는다 | FR-NORM-013 |
 | `alternativeCategories`는 **엔진이 함께 걸었던 후보**다. 교정 UI 의 선택 목록이 아니다 — 화면은 `RecurringCategory` 전체(`OTHER` 포함)를 제시하고, 이 배열은 *"엔진도 이것들을 의심했다"* 는 힌트로만 쓴다 | FR-NORM-009, FR-NORM-011 |
 | **수정 → 재조회가 이어진다.** `REC-02`로 바꾼 값은 `confirmedCategory`·`confirmedAmount`·`label`로 돌려주고, `suggestedCategory`·`averageAmount`는 탐지값을 유지한다 — 되돌리기의 원본이다. 저장만 하고 재조회에서 예전 값을 보여주면 사용자에게는 수정이 안 된 것처럼 보인다 | FR-NORM-008, FR-NORM-010 |
-| **사용자가 결정하면 해소된 검토 사유를 지운다.** 분류를 정했으면 `UNCLASSIFIED`·`LOW_CONFIDENCE`는 사라지고, `MIXED_AMOUNTS`·`PAYEE_COUNT_UNCERTAIN`은 **남는다** — 분류와 다른 질문이다. `EXCLUDED`는 모두 사라진다. 남겨 두면 이미 답한 후보가 확인 목록 맨 위로 다시 올라오고 재처리는 `409`로 막힌다 | FR-NORM-013 |
+| **사용자가 결정하면 해소된 검토 사유를 지운다.** 분류를 정했으면 `UNCLASSIFIED`·`LOW_CONFIDENCE`는 사라지고, `MIXED_AMOUNTS`·`PAYEE_COUNT_UNCERTAIN`은 **남는다** — 분류와 다른 질문이다. `EXCLUDED`는 모두 사라진다. 남겨 두면 이미 답한 후보가 확인 목록 맨 위로 다시 올라오고 재처리는 `409`로 막힌다. **구 데이터 승급도 같은 규칙을 따른다** — 상태를 보지 않고 미분류 행에 검토 사유를 채우면 이미 제외한 후보가 그렇게 되살아난다 | FR-NORM-013 |
 | **`PAYROLL` 후보의 `categoryReason`은 저장된 문장을 쓰지 않고 고정 문구로 바꾼다.** 규칙 낱말이 사람 이름일 수 있어, 상대방만 가리면 이 필드로 원문이 나간다. 문장을 파싱해 일부만 가리면 낱말에 따옴표나 `$`가 있을 때 새거나 터진다 — 통째로 갈아치운다. 어떤 규칙이 걸렸는지는 `TX-03` 규칙 목록에서 본다 | NFR-006, CLAUDE.md §9 |
 | **구 데이터(`V2` 이전 행)는 `categoryConfidence`·`categoryReason`이 없다.** 근거를 지어내지 않는다 — 두 필드를 생략해 내린다. 재분석 정책은 별도 작업이다 | BR-013 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
@@ -279,6 +279,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  `needsReview: true`면 `reviewReason`이 있고, `false`면 없는가
 - [ ]  분류를 확정한 후보의 `alternativeCategories`가 빈 배열로 오는가 (화면 선택지가 아니다)
 - [ ]  분류를 정한 뒤 `needsReview`가 `false`가 되는가 (금액 혼합·수취인 수는 남는가)
+- [ ]  이미 제외한 후보가 구 데이터 승급 뒤에도 확인 목록에 없는가 (분류가 `NULL`이든 문자열 `UNCLASSIFIED`이든)
 - [ ]  `PAYROLL` 후보의 `categoryReason`에 규칙 낱말이 없는가 (따옴표·`$`가 든 낱말 포함)
 - [ ]  `$`로 시작하는 낱말의 후보가 섞여도 목록 응답이 만들어지는가
 - [ ]  `needsReview: true` 후보가 첫 페이지에 오는가 — **전체 정렬 후 페이지 분할**인가
