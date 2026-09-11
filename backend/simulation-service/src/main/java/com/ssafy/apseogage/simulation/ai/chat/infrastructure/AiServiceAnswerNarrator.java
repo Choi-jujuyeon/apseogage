@@ -43,25 +43,40 @@ public class AiServiceAnswerNarrator implements AnswerNarrator {
 	/** {@code AI-11} 40초 예산 안의 LLM 단계 상한 (API 공통규약 §13.5). */
 	private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
+	/**
+	 * 재생성 읽기 상한.
+	 *
+	 * <p>계약은 "답변 생성(LLM 2차, <b>자기검증 재생성 포함</b>) 25초"다 (`AI-11` §3).
+	 * 1차와 같은 20초를 두 번 쓰면 그 안에 들어갈 수 없다. 재생성은 이미 만든 문장의
+	 * 숫자를 고치는 일이라 1차보다 짧아도 된다.
+	 */
+	private static final Duration RETRY_TIMEOUT = Duration.ofSeconds(10);
+
 	private static final String PURPOSE = "CHAT_ANSWER";
 
 	private final RestClient restClient;
+	private final RestClient retryClient;
 	private final String baseUrl;
 
 	public AiServiceAnswerNarrator(@Value("${apseogage.ai.base-url}") String baseUrl) {
 		this.baseUrl = baseUrl;
+		this.restClient = client(TIMEOUT);
+		this.retryClient = client(RETRY_TIMEOUT);
+	}
 
+	private static RestClient client(Duration readTimeout) {
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		factory.setConnectTimeout(Duration.ofSeconds(2));
-		factory.setReadTimeout(TIMEOUT);
-		this.restClient = RestClient.builder().requestFactory(factory).build();
+		factory.setReadTimeout(readTimeout);
+		return RestClient.builder().requestFactory(factory).build();
 	}
 
 	@Override
 	public GeneratedSummary narrate(ChatSafeContext context) {
 		Response body;
 		try {
-			body = restClient.post()
+			// 재생성은 짧은 상한을 쓴다 — 계약의 생성 단계 25초 안에 1차와 함께 들어가야 한다.
+			body = (context.isRetry() ? retryClient : restClient).post()
 					.uri(baseUrl + "/internal/ai/narratives")
 					.contentType(MediaType.APPLICATION_JSON)
 					.header(RequestIdFilter.HEADER, currentRequestId())

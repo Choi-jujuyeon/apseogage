@@ -3,6 +3,7 @@ package com.ssafy.apseogage.simulation.ai.explanation.application;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ExplanationSafeContext;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
+import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
@@ -37,9 +38,27 @@ public class ResultExplanationService {
 
 	private static final Logger log = LoggerFactory.getLogger(ResultExplanationService.class);
 
+	/**
+	 * 최대 생성 시도 횟수. 1차 + 재생성 1회다.
+	 *
+	 * <p>챗봇({@code ChatAnswerService})과 진단 요약({@code DiagnosticsSummaryService})도
+	 * 같은 값을 쓴다 — 같은 검증기로 판정하면서 폐기 후 행동만 다르면 안 된다.
+	 * 무제한 재시도는 하지 않는다 ({@code AI-009} 완료 기준).
+	 */
+	private static final int MAX_ATTEMPTS = 2;
+
 	/** 폐기 안내. 사용자에게 그대로 노출한다. */
 	private static final String DISCARDED_NOTICE =
 			"AI 설명이 계산 결과와 일치하지 않아 표시하지 않습니다. 아래 계산값을 확인해 주세요.";
+
+	/**
+	 * 안전정책 폐기 안내.
+	 *
+	 * <p>숫자 불일치와 <b>다른 문구를 쓴다.</b> 같은 문구를 쓰면 사용자가 "계산이
+	 * 틀렸나" 로 오해한다 — 계산값은 정상이고 문장만 기준에 맞지 않은 경우다.
+	 */
+	private static final String SAFETY_DISCARDED_NOTICE =
+			"AI 설명이 안내 기준에 맞지 않아 표시하지 않습니다. 아래 계산값을 확인해 주세요.";
 
 	/** 미제공 안내. AI 장애임을 알리되 수치는 볼 수 있음을 밝힌다. */
 	private static final String UNAVAILABLE_NOTICE =
@@ -58,6 +77,9 @@ public class ResultExplanationService {
 	private final ExplanationFacts assembler;
 	private final SummaryVerifier verifier;
 
+	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
+	private final SafetyPolicyGuard safetyGuard;
+
 	/**
 	 * AI Service 연동 지점. <b>미연동이면 비어 있다.</b>
 	 *
@@ -70,11 +92,13 @@ public class ResultExplanationService {
 			ResultFactsPort facts,
 			ExplanationFacts assembler,
 			SummaryVerifier verifier,
+			SafetyPolicyGuard safetyGuard,
 			Optional<ExplanationNarrator> narrator) {
 
 		this.facts = facts;
 		this.assembler = assembler;
 		this.verifier = verifier;
+		this.safetyGuard = safetyGuard;
 		this.narrator = narrator.orElse(null);
 
 		if (this.narrator == null) {
@@ -114,52 +138,83 @@ public class ResultExplanationService {
 		ExplanationSafeContext safe = new ExplanationSafeContext(
 				found.riskVerdict(), metrics, timepoints, found.causes());
 
-		// 3. 생성. 실패해도 계산값은 이미 손에 있으므로 화면을 막지 않는다 (FR-AI-013).
-		GeneratedExplanation draft;
-		try {
-			draft = narrator.narrate(safe);
-		} catch (RuntimeException e) {
-			// 구현체가 무엇을 던지든 AI 장애가 화면을 막아서는 안 된다.
-			// 프롬프트·응답 본문은 로그에 남기지 않는다 (NFR-034). 예외 종류만 남긴다.
-			log.warn("결과 설명 생성 실패. 계산값만 반환한다. result={} cause={}",
-					found.resultPublicId(), e.getClass().getSimpleName());
-			return unavailable(found);
-		}
+		VerificationResult lastVerification = null;
 
-		if (draft == null || draft.isBlank()) {
-			log.warn("결과 설명이 비어 있다. 계산값만 반환한다. result={}", found.resultPublicId());
-			return unavailable(found);
-		}
+		// 3. 생성 → 대조. 불일치면 어긋난 코드를 실어 한 번 더 만든다 (Spec 설계 1).
+		//    통과하면 그 자리에서 반환하므로 정상 응답에는 추가 비용이 없다.
+		for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+			GeneratedExplanation draft;
+			try {
+				draft = narrator.narrate(safe);
+			} catch (RuntimeException e) {
+				// 구현체가 무엇을 던지든 AI 장애가 화면을 막아서는 안 된다.
+				// 프롬프트·응답 본문은 로그에 남기지 않는다 (NFR-034). 예외 종류만 남긴다.
+				log.warn("결과 설명 생성 실패. 계산값만 반환한다. result={} attempt={} cause={}",
+						found.resultPublicId(), attempt, e.getClass().getSimpleName());
+				return unavailable(found);
+			}
 
-		// 4~5. 추출·대조. 전부 아니면 전무다 (FR-AI-010).
-		VerificationResult verification =
-				verifier.verify(draft.toVerifiable(), metrics, timepoints);
+			if (draft == null || draft.isBlank()) {
+				log.warn("결과 설명이 비어 있다. 계산값만 반환한다. result={} attempt={}",
+						found.resultPublicId(), attempt);
+				return unavailable(found);
+			}
 
-		if (!verification.passed()) {
-			// 어긋난 값은 남기지 않는다. 지표 코드만 남긴다.
-			log.warn("결과 설명 교차검증 실패. 폐기한다. result={} checked={} mismatch={} codes={}",
-					found.resultPublicId(), verification.checkedFigures(),
-					verification.mismatchCount(), verification.mismatchedCodes());
+			// 4~5. 추출·대조. 전부 아니면 전무다 (FR-AI-010).
+			VerificationResult verification =
+					verifier.verify(draft.toVerifiable(), metrics, timepoints);
+			lastVerification = verification;
+
+			if (!verification.passed()) {
+				// 어긋난 값은 남기지 않는다. 지표 코드만 남긴다.
+				log.warn("결과 설명 교차검증 불일치. result={} attempt={} checked={} mismatch={} codes={}",
+						found.resultPublicId(), attempt, verification.checkedFigures(),
+						verification.mismatchCount(), verification.mismatchedCodes());
+
+				safe = safe.retryWith(verification.mismatchedCodes());
+				continue;
+			}
+
+			// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+			//    안전 위반은 재생성하지 않는다 — 같은 성향이 재현된다 (295 Spec 설계 2).
+			SafetyPolicyGuard.Verdict safety =
+					safetyGuard.inspect(draft.toVerifiable().allSentences());
+
+			if (!safety.passed()) {
+				// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+				log.warn("결과 설명 안전정책 위반. 폐기한다. result={} reasons={}",
+						found.resultPublicId(), safety.reasons());
+
+				return new ResultExplanation(
+						found.resultPublicId(), SummaryStatus.DISCARDED,
+						null, null, null,
+						found.causes(), found.basis(),
+						List.of(),
+						SAFETY_DISCARDED_NOTICE, verification);
+			}
+
+			log.debug("결과 설명 교차검증 통과. result={} attempt={} checked={} twinVersion={}",
+					found.resultPublicId(), attempt, verification.checkedFigures(),
+					found.basis().twinVersion());
 
 			return new ResultExplanation(
-					found.resultPublicId(), SummaryStatus.DISCARDED,
-					null, null, null,
+					found.resultPublicId(), SummaryStatus.VERIFIED,
+					draft.when(), draft.howMuch(), draft.whatIf(),
 					found.causes(), found.basis(),
-					// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
-					List.of(),
-					DISCARDED_NOTICE, verification);
+					draft.limitations(),
+					noticeFor(found, null), verification);
 		}
 
-		log.debug("결과 설명 교차검증 통과. result={} checked={} twinVersion={}",
-				found.resultPublicId(), verification.checkedFigures(),
-				found.basis().twinVersion());
+		// 두 번 다 어긋났다. 문장을 버리고 계산값만 남긴다 (FR-AI-010).
+		log.warn("결과 설명 재생성 후에도 불일치. 폐기한다. result={}", found.resultPublicId());
 
 		return new ResultExplanation(
-				found.resultPublicId(), SummaryStatus.VERIFIED,
-				draft.when(), draft.howMuch(), draft.whatIf(),
+				found.resultPublicId(), SummaryStatus.DISCARDED,
+				null, null, null,
 				found.causes(), found.basis(),
-				draft.limitations(),
-				noticeFor(found, null), verification);
+				// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
+				List.of(),
+				DISCARDED_NOTICE, lastVerification);
 	}
 
 	/** AI 를 쓸 수 없었다. 계산값은 그대로 반환한다 (FR-AI-013). */

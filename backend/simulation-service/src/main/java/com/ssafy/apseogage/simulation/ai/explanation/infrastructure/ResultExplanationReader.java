@@ -68,7 +68,7 @@ public class ResultExplanationReader implements ResultFactsPort {
 			       r.assumption_snapshot     AS assumption_snapshot,
 			       run.result_type           AS result_type,
 			       run.engine_version        AS engine_version,
-			       j.twin_version_id         AS twin_version_no,
+			       j.twin_version_no         AS twin_version_no,
 			       sv.version_no             AS scenario_version_no
 			  FROM simulation.simulation_result r
 			  JOIN simulation.simulation_run run

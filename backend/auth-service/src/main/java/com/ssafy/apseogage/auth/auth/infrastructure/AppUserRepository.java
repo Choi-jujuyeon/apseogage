@@ -19,4 +19,22 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select u from AppUser u where u.publicId = :publicId")
 	Optional<AppUser> findByPublicIdForUpdate(@Param("publicId") String publicId);
+
+	/**
+	 * 잠그지 않고 읽는다 — 사업장·권한 조회처럼 사용자를 바꾸지 않는 경로용이다.
+	 *
+	 * <p>권한 조회(AUTH-I01)는 모든 요청 경로에 있으므로 여기서 행을 잠그면
+	 * 그 사용자의 인증 변경과 서로 기다리게 된다.
+	 */
+	Optional<AppUser> findByPublicId(String publicId);
+
+	/**
+	 * {@link #findByPublicIdForUpdate} 와 같은 잠금이되 내부 PK 로 찾는다.
+	 *
+	 * <p>사업장 생성(BIZ-01)은 Gateway 가 판정해 넘긴 {@code X-User-Id}(숫자, §13.2)로
+	 * 들어오므로 공개 ID 로 한 번 더 조회할 이유가 없다.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select u from AppUser u where u.userId = :userId")
+	Optional<AppUser> findByIdForUpdate(@Param("userId") long userId);
 }

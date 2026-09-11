@@ -9,7 +9,7 @@
 | `AUTH-01` | 이메일 중복 확인 | `GET` | `/auth/email-availability` | `READY` | 최주연 |
 | `AUTH-02` | 이메일 회원가입 | `POST` | `/auth/signup` | `READY` | 최주연 |
 | `AUTH-03` | 이메일 로그인 | `POST` | `/auth/login` | `READY` | 최주연 |
-| `AUTH-04` | 소셜 로그인 | `POST` | `/auth/social/login` | `REVIEW` | 최주연 |
+| `AUTH-04` | 소셜 로그인 | `POST` | `/auth/social/login` | `READY` | 최주연 |
 | `AUTH-05` | 토큰 재발급 | `POST` | `/auth/token/refresh` | `READY` | 최주연 |
 | `AUTH-06` | 내 정보 조회 | `GET` | `/users/me` | `REVIEW` | 최주연 |
 | `AUTH-07` | 로그아웃 | `POST` | `/auth/logout` | `READY` | 최주연 |
@@ -34,8 +34,21 @@
 > - `RESET_TOKEN_EXPIRED`·`RESET_TOKEN_ALREADY_USED`·`REFRESH_TOKEN_EXPIRED`·`REFRESH_TOKEN_INVALID`를
 >   [공통 규약 §8.3](../common.md) 표에 추가했다.
 >
-> `AUTH-04`(소셜)·`AUTH-06`(내 정보)·`AUTH-08`~`12`(본인인증·계정 연결)는 각각
-> `S15P21A308-332`·`243`·`333` 담당 범위이므로 `REVIEW`를 유지한다.
+> `AUTH-06`(내 정보)·`AUTH-08`~`12`(본인인증·계정 연결)는 각각
+> `S15P21A308-333`·`243` 담당 범위이므로 `REVIEW`를 유지한다.
+>
+> **2026-09-11 — `AUTH-04`를 `READY`로 전환했다.** 소셜 로그인
+> ([S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)) 구현 기준이며
+> 근거는 [Spec](../../specs/2026-09-11-social-login-auth04.md)에 있다. 전환하면서 정한 것:
+>
+> - `502 SOCIAL_PROVIDER_UNAVAILABLE`을 [공통 규약 §8.3](../common.md) 표에 추가했다.
+>   이 문서에만 있고 공통 표에 없어 클라이언트가 분기 목록을 만들 수 없었다.
+> - `user.businessId`·`onboardingStep`은 `AUTH-02`·`03`과 같은 이유로 Auth가 채우지 않는다.
+>   대표 사업장은 `S15P21A308-333`이, 온보딩 단계는 Financial 연동이 채운다.
+> - `deviceId`는 받지만 보관하지 않는다. 기기별 세션 구분은 `core.refresh_token`에
+>   기기 컬럼이 필요해 보안 하드닝(`BE-040`) 범위다.
+> - **이메일이 같아도 병합하지 않는다**(BR-025·026)를 구현이 강제한다 —
+>   같은 이메일의 `core.app_user` 행이 둘 생길 수 있고 의도한 것이다.
 >
 > `AUTH-03`·`05` 응답의 `onboardingStep`은 Financial Service의 데이터 연결 상태까지 봐야 확정되므로,
 > 계약은 `READY`지만 서버가 `CONFIRM_PATTERN`·`DONE`을 아직 판정하지 못한다.

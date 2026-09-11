@@ -428,12 +428,34 @@ SimulationOutcome run(TwinSnapshot snapshot, PlanningPeriod period,
 | `engine.domain` 이 `jakarta.persistence` 를 의존하면 실패 | Scenario |
 | `engine.domain` 이 `*Repository` 를 의존하면 실패 | Scenario |
 | `engine.domain` 이 인자 없는 `now()` 를 호출하면 실패 | Scenario |
-| `engine.domain` 이 `Double`·`Float`·`BigDecimal` 을 쓰면 실패 | Scenario |
+| `engine.domain` 이 `Double`·`Float` 를 쓰면 실패 (예외 없음) | Scenario |
+| `engine.domain` 이 `BigDecimal` 을 쓰면 실패 (비율 전용 값 객체만 예외) | Scenario |
+| AI Tool 조회 경로가 `SimulationEngine` 을 부르면 실패 | Scenario |
 | 서비스 최상위에 `domain`·`application` 패키지가 있으면 실패 | 4개 서비스 |
 | 다른 서비스 패키지를 import 하면 실패 | 4개 서비스 |
 
 규칙을 바꿔야 하면 그 파일을 고치는 것이 정상 경로다. 다만 **왜** 바꾸는지 커밋 메시지에 남긴다 —
 규칙을 지우는 것은 설계 결정이지 정리 작업이 아니다.
+
+#### 규칙은 여기서 멈춘다 — 새로 추가하지 않는다 (2026-09-11 팀 결정)
+
+**위 표가 마지막이다. ArchUnit 규칙을 새로 추가하지 않는다.**
+
+ArchUnit 으로 계속 막을 가치가 있는 것은 **`다른 서비스 패키지를 import 하면 실패`** 하나다.
+서비스를 나눈 이유가 배포와 스키마 분리인데 컴파일 의존성이 생기면 그 경계가 다시 붙고,
+남의 서비스 DB 에 코드로 붙는 길이 열린다. 데이터가 필요하면 Internal REST · Kafka Event ·
+Snapshot Contract 를 쓴다 (CLAUDE.md §6).
+
+- **이미 있는 규칙은 그대로 둔다.** 이 결정은 앞으로 추가할 규칙에 대한 것이지 기존 규칙을
+  걷어내라는 뜻이 아니다
+- 순수성 · 패키지 구조 · 타입 사용처럼 "지키면 좋은 것" 을 새 ArchUnit 규칙으로 굳히지 않는다
+- 굳히고 싶은 규칙이 생기면 Spec 과 코드 리뷰에서 다룬다
+
+**이유.** 정당한 구현을 규칙이 막으면 예외를 뚫게 되고, 예외가 늘면 규칙 자체가 무력해진다.
+BE-024 에서 `BR-046` 의 비율 계산에 `BigDecimal` 이 필요해 `engine.domain` 실수 타입 금지 규칙에
+클래스 단위 예외를 뚫었는데, 그 바람에 정작 위험한 `Double`·`Float` 금지까지 같은 클래스에서
+함께 열렸다 (`docs/specs/2026-09-11-dashboard-goal-metrics.md` 리뷰). 규칙이 하나뿐이면
+뚫을 예외도 없다.
 
 > ArchUnit 주의: `that()` 에 걸리는 클래스가 0개면 기본적으로 **실패**한다.
 > "그런 패키지가 아예 없어야 한다" 류 금지 규칙에는 `.allowEmptyShould(true)` 가 필요하다.

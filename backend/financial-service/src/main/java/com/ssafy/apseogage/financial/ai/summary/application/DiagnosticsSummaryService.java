@@ -10,6 +10,7 @@ import com.ssafy.apseogage.financial.ai.toolgateway.domain.ReadOnlyTool;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.List;
@@ -39,9 +40,33 @@ public class DiagnosticsSummaryService {
 
 	private static final Logger log = LoggerFactory.getLogger(DiagnosticsSummaryService.class);
 
+	/**
+	 * 최대 생성 시도 횟수. 1차 + 재생성 1회다.
+	 *
+	 * <p>챗봇({@code ChatAnswerService})·결과 설명({@code ResultExplanationService})도 같은
+	 * 값을 쓴다 — 같은 검증기로 판정하면서 폐기 후 행동만 다르면 안 된다.
+	 * 무제한 재시도는 하지 않는다 ({@code AI-009} 완료 기준).
+	 */
+	private static final int MAX_ATTEMPTS = 2;
+
+	/** 계약 응답 예산 (`AI-15` §3). 재생성은 이 안에서만 한다. */
+	private static final Duration BUDGET = Duration.ofSeconds(25);
+
+	/** 재생성 최악 소요. 연결 2 + 읽기 8({@code AiServiceSummaryGenerator}) + 검증 2. */
+	private static final Duration RETRY_COST = Duration.ofSeconds(12);
+
 	/** 폐기 안내. 사용자에게 그대로 노출한다. */
 	private static final String DISCARDED_NOTICE =
 			"요약이 계산 결과와 일치하지 않아 표시하지 않습니다. 아래 수치를 확인해 주세요.";
+
+	/**
+	 * 안전정책 폐기 안내.
+	 *
+	 * <p>숫자 불일치와 <b>다른 문구를 쓴다.</b> 같은 문구를 쓰면 사용자가 "계산이
+	 * 틀렸나" 로 오해한다 — 수치는 정상이고 문장만 기준에 맞지 않은 경우다.
+	 */
+	private static final String SAFETY_DISCARDED_NOTICE =
+			"요약이 안내 기준에 맞지 않아 표시하지 않습니다. 아래 수치를 확인해 주세요.";
 
 	/** 미제공 안내. AI 장애임을 알리되 수치는 볼 수 있음을 밝힌다. */
 	private static final String UNAVAILABLE_NOTICE =
@@ -62,11 +87,15 @@ public class DiagnosticsSummaryService {
 
 	private final SummaryVerifier verifier;
 
+	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
+	private final SafetyPolicyGuard safetyGuard;
+
 	public DiagnosticsSummaryService(
 			List<ReadOnlyTool> tools,
 			MetricAssembler assembler,
 			Optional<SummaryGenerator> generator,
-			SummaryVerifier verifier) {
+			SummaryVerifier verifier,
+			SafetyPolicyGuard safetyGuard) {
 
 		this.twinReadTool = tools.stream()
 				.filter(t -> t.code() == ToolCode.TWIN_SUMMARY_READ)
@@ -76,6 +105,7 @@ public class DiagnosticsSummaryService {
 		this.assembler = assembler;
 		this.generator = generator.orElse(null);
 		this.verifier = verifier;
+		this.safetyGuard = safetyGuard;
 
 		if (this.generator == null) {
 			log.info("SummaryGenerator 구현체가 없다. 진단 요약은 UNAVAILABLE 로 응답하고 "
@@ -92,6 +122,10 @@ public class DiagnosticsSummaryService {
 	 *                           {@code VALIDATION_ERROR} — 미래 월 ({@code TwinReadTool} 이 판정)
 	 */
 	public DiagnosticsSummary summarize(AiRequestContext context, YearMonth month) {
+		// 계약 예산은 벽시계가 아니라 단조 시계로 센다 — NTP 보정으로 뒤로 가면
+		// 남은 시간이 늘어나 예산이 무의미해진다.
+		long startedAt = System.nanoTime();
+
 		// 1. 조회. Tool 이 돌려주는 값이 이 요약의 금융 정본이다.
 		Map<String, Object> payload = twinReadTool.read(context, Map.of("month", month.toString()));
 
@@ -117,51 +151,103 @@ public class DiagnosticsSummaryService {
 			return unavailable(month, metrics, basis, coverage);
 		}
 
-		// 3. 생성. 실패해도 수치는 이미 손에 있으므로 화면을 막지 않는다 (FR-AI-013).
-		GeneratedSummary draft;
-		try {
-			draft = generator.generate(safe);
-		} catch (RuntimeException e) {
-			// SummaryGenerationException 뿐 아니라 어떤 런타임 예외도 여기서 막는다.
-			// 구현체가 무엇을 던지든 AI 장애가 화면을 막아서는 안 된다 (FR-AI-013).
-			// 프롬프트·응답 본문을 로그에 남기지 않는다 (명세 §6). 예외 종류만 남긴다.
-			log.warn("요약 생성 실패. 수치만 반환한다. cause={}", e.getClass().getSimpleName());
-			return unavailable(month, metrics, basis, coverage);
-		}
+		VerificationResult lastVerification = null;
 
-		if (draft == null || draft.isBlank()) {
-			// 예외 없이 빈 응답이 오는 경우가 있다 — 안전 필터나 빈 구조화 출력이다.
-			// 통과시키면 빈 요약이 VERIFIED 로 나간다.
-			log.warn("요약 생성 결과가 비어 있다. 수치만 반환한다.");
-			return unavailable(month, metrics, basis, coverage);
-		}
+		// 3. 생성 → 대조. 불일치면 어긋난 코드를 실어 한 번 더 만든다 (Spec 설계 1).
+		//    통과하면 그 자리에서 반환하므로 정상 응답에는 추가 비용이 없다.
+		for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+			GeneratedSummary draft;
+			try {
+				draft = generator.generate(safe);
+			} catch (RuntimeException e) {
+				// SummaryGenerationException 뿐 아니라 어떤 런타임 예외도 여기서 막는다.
+				// 구현체가 무엇을 던지든 AI 장애가 화면을 막아서는 안 된다 (FR-AI-013).
+				// 프롬프트·응답 본문을 로그에 남기지 않는다 (명세 §6). 예외 종류만 남긴다.
+				log.warn("요약 생성 실패. 수치만 반환한다. attempt={} cause={}",
+						attempt, e.getClass().getSimpleName());
+				return unavailable(month, metrics, basis, coverage);
+			}
 
-		// 4~5. 추출·대조. 전부 아니면 전무다 (FR-AI-010).
-		VerificationResult verification = verifier.verify(draft, metrics);
+			if (draft == null || draft.isBlank()) {
+				// 예외 없이 빈 응답이 오는 경우가 있다 — 안전 필터나 빈 구조화 출력이다.
+				// 통과시키면 빈 요약이 VERIFIED 로 나간다.
+				log.warn("요약 생성 결과가 비어 있다. 수치만 반환한다. attempt={}", attempt);
+				return unavailable(month, metrics, basis, coverage);
+			}
 
-		if (!verification.passed()) {
-			// 어긋난 값은 남기지 않는다. 지표 코드만 남긴다 (Spec 설계 7).
-			log.warn("요약 교차검증 실패. 폐기한다. checked={} mismatch={} codes={}",
-					verification.checkedFigures(), verification.mismatchCount(),
-					verification.mismatchedCodes());
+			// 4~5. 추출·대조. 전부 아니면 전무다 (FR-AI-010).
+			VerificationResult verification = verifier.verify(draft, metrics);
+			lastVerification = verification;
+
+			if (!verification.passed()) {
+				// 어긋난 값은 남기지 않는다. 지표 코드만 남긴다 (Spec 설계 7).
+				log.warn("요약 교차검증 불일치. attempt={} checked={} mismatch={} codes={}",
+						attempt, verification.checkedFigures(), verification.mismatchCount(),
+						verification.mismatchedCodes());
+
+				if (attempt < MAX_ATTEMPTS && !canRetryWithin(startedAt)) {
+					// 계약 예산 25초를 넘기면서까지 재생성하지 않는다 (`AI-15` §3).
+					// 수치는 이미 손에 있으므로 폐기하고 수치만 보여주는 편이 낫다.
+					log.info("예산이 부족해 요약을 재생성하지 않는다. elapsedMs={}",
+							elapsedMillis(startedAt));
+					break;
+				}
+
+				safe = safe.retryWith(verification.mismatchedCodes());
+				continue;
+			}
+
+			// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+			//    안전 위반은 재생성하지 않는다 — 같은 성향이 재현된다 (295 Spec 설계 2).
+			SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
+
+			if (!safety.passed()) {
+				// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+				log.warn("요약 안전정책 위반. 폐기한다. reasons={}", safety.reasons());
+				return new DiagnosticsSummary(
+						month, SummaryStatus.DISCARDED,
+						null, null,
+						metrics, basis, coverage,
+						List.of(),
+						SAFETY_DISCARDED_NOTICE, verification);
+			}
+
+			log.debug("요약 교차검증 통과. attempt={} checked={} twinVersion={}",
+					attempt, verification.checkedFigures(), basis.twinVersion());
+
 			return new DiagnosticsSummary(
-					month, SummaryStatus.DISCARDED,
-					null, null,
+					month, SummaryStatus.VERIFIED,
+					draft.headline(), draft.body(),
 					metrics, basis, coverage,
-					// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
-					List.of(),
-					DISCARDED_NOTICE, verification);
+					draft.limitations(),
+					null, verification);
 		}
 
-		log.debug("요약 교차검증 통과. checked={} twinVersion={}",
-				verification.checkedFigures(), basis.twinVersion());
+		// 재생성까지 했는데도 어긋났거나 예산이 없었다. 수치만 남긴다 (FR-AI-010).
+		log.warn("요약을 폐기한다. elapsedMs={}", elapsedMillis(startedAt));
 
 		return new DiagnosticsSummary(
-				month, SummaryStatus.VERIFIED,
-				draft.headline(), draft.body(),
+				month, SummaryStatus.DISCARDED,
+				null, null,
 				metrics, basis, coverage,
-				draft.limitations(),
-				null, verification);
+				// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
+				List.of(),
+				DISCARDED_NOTICE, lastVerification);
+	}
+
+	/**
+	 * 재생성이 계약 예산 안에 들어가는지.
+	 *
+	 * <p>{@code AI-15} §3 의 응답 예산은 25초다. 지금까지 쓴 시간에 재생성 최악치를
+	 * 더해도 그 안이어야 시작한다 — 시작해 놓고 중간에 끊으면 소모한 시간을 되돌릴 수 없다.
+	 */
+	private static boolean canRetryWithin(long startedAt) {
+		Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+		return elapsed.plus(RETRY_COST).compareTo(BUDGET) <= 0;
+	}
+
+	private static long elapsedMillis(long startedAt) {
+		return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
 	}
 
 	/** AI 를 쓸 수 없었다. 수치는 그대로 반환한다 (Spec 설계 6). */

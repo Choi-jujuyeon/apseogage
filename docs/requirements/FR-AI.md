@@ -10,7 +10,7 @@
 아래 업무를 선택하면 통합 요구사항 정의서의 상세 동작·예외·완료 기준으로 이동한다.
 
 <details>
-<summary>관련 구현 업무 18건 보기</summary>
+<summary>관련 구현 업무 19건 보기</summary>
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
@@ -22,6 +22,7 @@
 | [AI-008](../요구사항%20정의서.md#work-ai-008) | AI 카드 영향 요약·결과 설명 Orchestration PoC | 최태선 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [AI-009](../요구사항%20정의서.md#work-ai-009) | AI 요약·결과 설명 응답 숫자 검증·Fallback 구현 | 고대영 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [AI-010](../요구사항%20정의서.md#work-ai-010) | 내 가게·계획·외부 상권 근거 기반 AI 질의응답 구현 | 고대영 | High | FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
+| [BE-027](../요구사항%20정의서.md#work-be-027) | Simulation 입력 무결성·AI 숫자 차단 구현 | 최태선 | Highest | FR-AI-010 |
 | [BE-031](../요구사항%20정의서.md#work-be-031) | 직접 카드 복수 효과·필수값 검증 API 구현 | 최태선 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-AI-007 |
 | [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-AI-007 |

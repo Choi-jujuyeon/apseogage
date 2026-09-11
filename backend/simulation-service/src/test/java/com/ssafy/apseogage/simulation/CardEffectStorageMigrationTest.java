@@ -47,6 +47,7 @@ class CardEffectStorageMigrationTest {
 	void upgradesWithoutRewritingAnyLegacyEffectOrOldMigration() throws Exception {
 		String before = scalar("SELECT to_jsonb(e)::text FROM simulation.scenario_card_effect e WHERE card_effect_id=1");
 		String checksums = oldChecksums();
+		// This regression isolates V7 metadata; later migrations are covered by the full upgrade tests.
 		assertThat(flyway("7").migrate().migrationsExecuted).isEqualTo(1);
 		assertThat(scalar("SELECT (to_jsonb(e) - " + METADATA
 				+ ")::text FROM simulation.scenario_card_effect e WHERE card_effect_id=1")).isEqualTo(before);

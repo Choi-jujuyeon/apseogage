@@ -15,6 +15,7 @@ import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
 import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryGenerationException;
+import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryStatus;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
@@ -87,7 +88,8 @@ class ResultExplanationServiceTest {
 						: Optional.empty();
 
 		return new ResultExplanationService(
-				port, assembler, verifier, Optional.ofNullable(narrator));
+				port, assembler, verifier, new SafetyPolicyGuard(),
+				Optional.ofNullable(narrator));
 	}
 
 	private ResultExplanation explain(ExplanationNarrator narrator) {
@@ -159,6 +161,117 @@ class ResultExplanationServiceTest {
 
 	// ────────────────────────────────────────────────────────────
 
+	/**
+	 * 지정한 순서대로 설명을 내놓고 호출 횟수·입력을 기록하는 Narrator.
+	 *
+	 * <p>목록보다 많이 불리면 마지막 것을 계속 낸다 — "3차가 없다"를 호출 횟수로 검증한다.
+	 */
+	private static final class ScriptedNarrator implements ExplanationNarrator {
+
+		private final List<GeneratedExplanation> scripted;
+		private final List<ExplanationSafeContext> received = new java.util.ArrayList<>();
+
+		private ScriptedNarrator(GeneratedExplanation... scripted) {
+			this.scripted = List.of(scripted);
+		}
+
+		@Override
+		public GeneratedExplanation narrate(ExplanationSafeContext safe) {
+			received.add(safe);
+			return scripted.get(Math.min(received.size() - 1, scripted.size() - 1));
+		}
+
+		int calls() {
+			return received.size();
+		}
+
+		ExplanationSafeContext lastContext() {
+			return received.get(received.size() - 1);
+		}
+	}
+
+	@Nested
+	@DisplayName("재생성 (S15P21A308-298)")
+	class Regeneration {
+
+		@Test
+		@DisplayName("1차가 통과하면 생성기를 한 번만 부른다 — 정상 응답에 추가 비용이 없다")
+		void noRetryWhenFirstPasses() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 1,240,000원입니다.",
+					null, List.of()));
+
+			ResultExplanation out = explain(narrator);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(narrator.calls()).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("1차 불일치 → 재생성이 맞으면 VERIFIED 다")
+		void retrySucceeds() {
+			ScriptedNarrator narrator = new ScriptedNarrator(
+					new GeneratedExplanation(
+							"2026-11-14 에 부족해집니다.",
+							"최대 부족액은 9,999,999원입니다.", null, List.of()),
+					new GeneratedExplanation(
+							"2026-11-14 에 부족해집니다.",
+							"최대 부족액은 1,240,000원입니다.", null, List.of()));
+
+			ResultExplanation out = explain(narrator);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(narrator.calls()).isEqualTo(2);
+		}
+
+		@Test
+		@DisplayName("재생성도 어긋나면 폐기하고 3차는 없다")
+		void retryExhausted() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 9,999,999원입니다.", null, List.of()));
+
+			ResultExplanation out = explain(narrator);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(narrator.calls()).as("최대 2회다").isEqualTo(2);
+			// 계산값은 남는다 (FR-AI-013).
+			assertThat(out.basis()).isNotNull();
+		}
+
+		@Test
+		@DisplayName("재생성 요청에 어긋난 지표 코드만 실리고 값은 실리지 않는다")
+		void retryCarriesCodesNotValues() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 9,999,999원입니다.", null, List.of()));
+
+			explain(narrator);
+
+			ExplanationSafeContext retry = narrator.lastContext();
+			assertThat(retry.isRetry()).isTrue();
+			assertThat(retry.mismatched()).isNotEmpty();
+			assertThat(retry.mismatched()).allSatisfy(code ->
+					assertThat(code).doesNotContain("9,999,999").doesNotContain("9999999"));
+		}
+
+		@Test
+		@DisplayName("안전정책 위반은 재생성하지 않는다 — 같은 성향이 재현된다")
+		void safetyViolationIsNotRetried() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 1,240,000원입니다. 사업자대출을 받으시면 해결됩니다.",
+					null, List.of()));
+
+			ResultExplanation out = explain(narrator);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(narrator.calls()).as("재생성하지 않는다").isEqualTo(1);
+			assertThat(out.notice()).contains("안내 기준");
+		}
+	}
+
 	@Nested
 	@DisplayName("폐기 (FR-AI-010)")
 	class Discarded {
@@ -191,6 +304,35 @@ class ResultExplanationServiceTest {
 			// 한 결과에 대한 하나의 설명이므로 폐기 단위도 전체다.
 			assertThat(out.when()).as("맞는 문장도 함께 버려야 한다").isNull();
 			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("숫자가 맞아도 금융상품을 권유하면 폐기한다 (FR-AI-011)")
+		void safetyDiscarded() {
+			ResultExplanation out = explain(safe -> new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					// 금액은 확정값이다. 교차검증만으로는 통과한다.
+					"최대 부족액은 1,240,000원입니다. 사업자대출을 받으시면 해결됩니다.",
+					null, List.of()));
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(out.howMuch()).isNull();
+			// 숫자는 맞았다. 폐기 사유가 교차검증이 아니라는 증거다.
+			assertThat(out.verification().mismatchCount()).isZero();
+			assertThat(out.notice()).contains("안내 기준");
+			// 계산값은 그대로 남는다 (FR-AI-013).
+			assertThat(out.basis()).isNotNull();
+		}
+
+		@Test
+		@DisplayName("Engine 추천 실행 월 설명은 막지 않는다 (오탐 방지)")
+		void engineRecommendationSurvives() {
+			ResultExplanation out = explain(safe -> new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 1,240,000원입니다.",
+					"추천 실행 월은 2026-11-14 입니다.", List.of()));
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
 		}
 
 		@Test

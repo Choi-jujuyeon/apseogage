@@ -23,7 +23,7 @@
 | 상태 | `REVIEW` |
 | 담당자 | 박재명 팀장 |
 | 담당 서비스 | Financial / Simulation — Scenario는 Simulation 내부 도메인 |
-| 요구사항 | FR-TWIN-007, FR-TWIN-010, FR-TWIN-011, FR-TWIN-013, FR-TWIN-014, FR-TWIN-016, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020, FR-TWIN-022 · FR-RES-009, FR-RES-019 · NFR-035 · BR-028, BR-036, BR-037 |
+| 요구사항 | FR-TWIN-007, FR-TWIN-010, FR-TWIN-011, FR-TWIN-013, FR-TWIN-014, FR-TWIN-016, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020, FR-TWIN-022 · FR-SCN-027, FR-SCN-028 · FR-RES-009, FR-RES-018, FR-RES-019 · FR-SIM-010 · NFR-035 · BR-007, BR-008, BR-028, BR-036, BR-037, BR-039, BR-040, BR-046 |
 | 인증 | Bearer Access Token |
 
 한 화면에서 현재 실제 현금 상태, 직전 12개월 실적, ACTIVE 계획 또는 기본 예상의 향후 12개월 결과와 확인할 변화를 조회한다.
@@ -51,7 +51,7 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 | appliedResult | ACTIVE_PLAN 또는 BASELINE과 결과 ID·Twin·Scenario·Engine 버전 | object |
 | historicalMonthly | 직전 12개월 실제 유입·유출·순현금흐름 | array |
 | forecastMonthly | 적용 결과의 향후 12개월 월별 값 | array |
-| forecastSummary | 향후 3개월/연간/월평균 순현금·음수 월 수·최저 순현금 월·최저 잔액과 원래 해상도의 시점·종료 잔액·Cash Gap·최소 유지 잔액 위반·한계 | object |
+| forecastSummary | 향후 3개월/연간/월평균 순현금·음수 월 수·최저 순현금 월과, SIM-02 `monthlyRisk`에서 그대로 읽는 월말 위험 지표(최저 월말 잔액과 월·Cash Gap·최소 유지 잔액 위반·목표 마진·회복 월)·종료 잔액·해상도·한계 | object |
 | upcomingCashflows | 향후 30일 예정 유입·유출 | array |
 | planSchedule | 현재 적용 결과의 12개월 카드/효과 일정. 아래 상세 정의 참고. BASELINE은 빈 배열, 조회 불가는 null | array/null |
 | changes | 미확인 중요 변화 | array |
@@ -106,16 +106,17 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
     "averageMonthlyNetCashFlow": 2083333,
     "negativeNetCashFlowMonthCount": 2,
     "lowestNetCashFlowMonth": "2026-11",
-    "minimumBalance": 4200000,
-    "minimumBalanceAt": "2027-01",
+    "minimumMonthEndBalance": 4200000,
+    "minimumMonthEndBalanceMonth": "2027-01",
     "riskResolution": "MONTHLY",
     "endingBalance": 7600000,
-    "firstCashGapAt": null,
-    "firstReserveBreachAt": "2027-01",
+    "firstCashGapMonth": null,
+    "firstReserveBreachMonth": "2027-01",
     "reserveBreachMonthCount": 1,
-    "maximumShortfall": 0,
-    "safetyMargin": -1800000,
-    "recoveryAt": "2027-02",
+    "maximumMonthEndShortfall": 0,
+    "minimumGoalMargin": -1800000,
+    "cashGapRecoveryMonth": null,
+    "reserveRecoveryMonth": "2027-02",
     "limitations": [
       "2026-10 이후는 월말 해상도입니다."
     ]
@@ -181,6 +182,21 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 
 배열 예시는 SIM-02의 동일 res_01에서 일부 월만 발췌했다. 실제 forecastMonthly/goalEvaluation.monthly는 12개월이며 같은 월의 잔액이 일치해야 한다. `nextThreeMonthsNetCashFlow`는 `baseMonth` 다음 달부터 3개월의 `forecastMonthly[].netCashFlow` 합계다. `annualNetCashFlow`·`averageMonthlyNetCashFlow`·`negativeNetCashFlowMonthCount`의 정의와 반올림 규칙은 SIM-02와 같다. `lowestNetCashFlowMonth`는 12개월 중 순현금흐름이 가장 작은 월이며 최저 잔액 발생 시점과 같은 개념이 아니다. 위험 시점은 `riskResolution`이 나타내는 원래 계산 해상도를 유지하고 판정 한계는 `limitations`에서 숨기지 않는다.
 
+#### forecastSummary 위험 지표 필드명 정렬 — REVIEW, 2026-09-11
+
+`forecastSummary`의 위험 지표는 **SIM-02 `monthlyRisk`의 같은 저장값**이다. 두 문서가 같은 값을 다른 이름으로 정의하고 있어 SIM-02와 엔진 구현(`MonthlyRisk`)의 이름으로 통일한다. DASH-01 소유자 확인 전이므로 상태는 `REVIEW`이며, 이전 이름을 쓰던 소비자는 아래 표로 옮긴다 ([OQ-035](../../open-questions.md)).
+
+| 이전 이름 | 현재 이름 | 정정 사유 |
+| --- | --- | --- |
+| `minimumBalance` | `minimumMonthEndBalance` | 월말 배열 평가값이다. 일별 축의 `dailyRisk.minimumBalance`(월중 최저)와 이름이 겹쳐 FR-TWIN-014·FR-SIM-007의 해상도 구분이 무너졌다 |
+| `minimumBalanceAt` | `minimumMonthEndBalanceMonth` | 값이 `YYYY-MM`인데 이름이 일자를 암시했다 |
+| `firstCashGapAt` / `firstReserveBreachAt` | `firstCashGapMonth` / `firstReserveBreachMonth` | 같은 이유. 월 단위 값이다 |
+| `maximumShortfall` | `maximumMonthEndShortfall` | `max(0, -minimumMonthEndBalance)`. 일별 `dailyRisk.maximumShortfall`과 다른 값이다 |
+| `safetyMargin` | `minimumGoalMargin` | BR-007의 `min(월말 잔액 - 해당 월 목표)`다. 목표가 없으면 `null`이며 0원으로 채우지 않는다 |
+| `recoveryAt` | `cashGapRecoveryMonth` / `reserveRecoveryMonth` | FR-SIM-010이 두 회복 시점을 **각각** 계산하도록 요구한다. 하나의 필드로 합치면 어느 쪽 회복인지 구분할 수 없다 |
+
+`dailyRisk`의 30일 지표는 이 객체에 담지 않는다. 30일 축이 필요하면 같은 `resultId`의 SIM-03을 읽는다.
+
 ### 2-1. 맞춤 계획 일정 — 최종 프로토타입 정합화, REVIEW
 
 `planSchedule`은 신규 저장 엔티티가 아니라 Simulation이 소유하는 적용 계획·카드/효과·결과를 읽어 만든 조회 모델이다. 이 문서 보완은 서버 구현이나 소비자 승인 완료를 뜻하지 않는다. 기존 `upcomingCashflows`는 Financial의 향후 30일 예정 거래이며 이 필드를 대체하지 않는다.
@@ -222,6 +238,7 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 - KPI와 forecastMonthly는 동일 resultId·baseMonth에서 생성한다.
 - current의 실제 확정값과 forecastMonthly의 전망값을 섞지 않는다. `availableCash`는 `cashBalance - remainingFixedCosts - taxReserve`이며 부채를 차감하거나 상계하지 않는다.
 - 직전 12개월 실제와 향후 12개월 예측을 연속된 하나의 시계열로 위장하지 않는다.
+- `forecastSummary`·`operatingPolicy`·`goalEvaluation`은 조회 시점에 다시 계산하지 않고 같은 `resultId`에 저장된 Engine 값을 그대로 반환한다. 계산 소유는 BE-024이며 저장·조회 일관성은 BE-023이다.
 
 ### 6. 검증 항목
 
@@ -233,3 +250,6 @@ Query: `baseMonth=YYYY-MM`, `historyMonths=12`, `forecastMonths=12`.
 - [ ] 현재 잔액·가용 현금·이번 달 실제 순현금·전망 순현금·월중 최저·최저 월말잔액을 서로 다른 개념으로 유지한다.
 - [ ] 계획 일정의 결과 ID·월말 잔액이 현재 적용 Result/forecastMonthly와 일치한다.
 - [ ] 일정 없음·조회 전 상태에서 임의 일정/금액을 채우지 않는다.
+- [ ] `forecastSummary`의 월말 위험 지표가 SIM-02 `monthlyRisk`의 같은 이름 필드와 원 단위까지 일치한다.
+- [ ] `minimumGoalMargin`이 목표 없는 기본 예상에서 `null`이고 0원으로 채워지지 않는다.
+- [ ] `cashGapRecoveryMonth`와 `reserveRecoveryMonth`가 분리되어 제공된다.

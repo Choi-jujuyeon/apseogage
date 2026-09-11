@@ -89,18 +89,61 @@ class ArchitectureRulesTest {
 		rule.check(classes);
 	}
 
+	/**
+	 * BR-046 비율(reserveRatio) 계산에 {@code BigDecimal}이 필요한 값 객체 (BE-024,
+	 * Spec 2026-09-11-dashboard-goal-metrics §핵심 설계 6). 금액 자체는 이 타입들도 전부
+	 * {@link com.ssafy.apseogage.simulation.engine.domain.Money}만 쓴다 — {@code BigDecimal}은
+	 * 비율(reserveRatio)이거나 비율 곱을 원 단위로 떨어뜨리는 중간 계산에만 쓰인다.
+	 *
+	 * <p><b>이 예외는 {@code BigDecimal} 규칙에만 적용한다.</b> {@code Double}·{@code Float} 금지는
+	 * 예외 없이 전체 {@code engine.domain}에 그대로 적용한다 — 두 규칙을 하나로 묶으면 예외가 늘 때마다
+	 * 부동소수점 금지까지 함께 풀린다(REVIEW MEDIUM-4, 2026-09-11 재검토,
+	 * `docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md` "규칙은 여기서 멈춘다").
+	 */
+	private static final java.util.Set<String> BIG_DECIMAL_RATIO_TYPES =
+			java.util.Set.of("OperatingPolicy", "TwelveMonthSummary", "MonthlyGoals",
+					// BE-025, Spec 2026-09-11-baseline-plan-comparison §핵심 설계 3 — share(0.0~1.0)는
+					// 원 단위 금액이 아니라 비율 자체다. CauseContribution(AI-06)과 저장 계약이 이미
+					// BigDecimal share 를 쓰고 있어 같은 타입으로 맞춘다.
+					"CauseAttribution", "CardAttribution");
+
 	@Test
-	@DisplayName("engine.domain 은 금액에 실수 타입을 쓰지 않는다 (FR-NORM-003)")
-	void engineDomainUsesNoFloatingPoint() {
+	@DisplayName("engine.domain 은 금액에 부동소수점(Double/Float)을 쓰지 않는다 (FR-NORM-003) — 예외 없음")
+	void engineDomainUsesNoFloatingPointTypes() {
 		ArchRule rule = noClasses()
 				.that().resideInAPackage(ROOT + ".engine.domain..")
-				.should().dependOnClassesThat()
-				.haveFullyQualifiedName("java.lang.Double")
+				.should().dependOnClassesThat().haveFullyQualifiedName("java.lang.Double")
 				.orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Float")
-				.orShould().dependOnClassesThat().haveFullyQualifiedName("java.math.BigDecimal")
 				.because("""
-						모든 금액은 원 단위 정수다. 실수를 쓰면 반올림으로 원 단위 오차가 나고 \
-						'반복 실행 결과가 원 단위까지 같다'(FR-SIM-002)를 만족할 수 없다.""");
+						모든 금액은 원 단위 정수다. Double/Float 는 반올림 오차를 만들고 \
+						'반복 실행 결과가 원 단위까지 같다'(FR-SIM-002)를 만족할 수 없다. \
+						BigDecimal 과 달리 이 규칙에는 예외를 두지 않는다 — 비율 계산도 \
+						BigDecimal 로 충분하다.""");
+
+		rule.check(classes);
+	}
+
+	@Test
+	@DisplayName("engine.domain 은 금액에 BigDecimal 을 쓰지 않는다 (FR-NORM-003) — 비율 전용 값 객체만 예외")
+	void engineDomainUsesNoBigDecimalForAmounts() {
+		ArchRule rule = noClasses()
+				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.and(new DescribedPredicate<JavaClass>(
+						"BR-046 비율 계산에 BigDecimal 이 필요한 값 객체가 아님") {
+					@Override
+					public boolean test(JavaClass javaClass) {
+						return !BIG_DECIMAL_RATIO_TYPES.contains(javaClass.getSimpleName());
+					}
+				})
+				.should().dependOnClassesThat().haveFullyQualifiedName("java.math.BigDecimal")
+				.because("""
+						모든 금액은 원 단위 정수다. BigDecimal 을 금액에 쓰면 '반복 실행 결과가 \
+						원 단위까지 같다'(FR-SIM-002)를 만족할 수 없다. \
+						OperatingPolicy.reserveRatio·TwelveMonthSummary/MonthlyGoals 의 비율 곱 계산과 \
+						CauseAttribution/CardAttribution 의 share(0.0~1.0)는 \
+						BR-046·FR-SIM-012 이 요구하는 비율(원 단위가 아닌 소수) 자체라 예외로 둔다 \
+						(BE-024, Spec 2026-09-11-dashboard-goal-metrics §핵심 설계 6; \
+						BE-025, Spec 2026-09-11-baseline-plan-comparison §핵심 설계 3).""");
 
 		rule.check(classes);
 	}

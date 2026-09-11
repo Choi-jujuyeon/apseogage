@@ -52,25 +52,39 @@ public class AiServiceExplanationNarrator implements ExplanationNarrator {
 	/** 동기 조회다. 챗봇(20초)보다 짧게 잡는다 — 결과 화면은 이미 떠 있다. */
 	private static final Duration TIMEOUT = Duration.ofSeconds(15);
 
+	/**
+	 * 재생성 읽기 상한.
+	 *
+	 * <p>재생성은 이미 만든 문장의 숫자를 고치는 일이라 1차보다 짧아도 된다. 같은 15초를
+	 * 두 번 쓰면 최악 34초가 되어 결과 화면이 지나치게 오래 멈춘다.
+	 */
+	private static final Duration RETRY_TIMEOUT = Duration.ofSeconds(8);
+
 	private static final String PURPOSE = "RESULT_EXPLANATION";
 
 	private final RestClient restClient;
+	private final RestClient retryClient;
 	private final String baseUrl;
 
 	public AiServiceExplanationNarrator(@Value("${apseogage.ai.base-url}") String baseUrl) {
 		this.baseUrl = baseUrl;
+		this.restClient = client(TIMEOUT);
+		this.retryClient = client(RETRY_TIMEOUT);
+	}
 
+	private static RestClient client(Duration readTimeout) {
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		factory.setConnectTimeout(Duration.ofSeconds(2));
-		factory.setReadTimeout(TIMEOUT);
-		this.restClient = RestClient.builder().requestFactory(factory).build();
+		factory.setReadTimeout(readTimeout);
+		return RestClient.builder().requestFactory(factory).build();
 	}
 
 	@Override
 	public GeneratedExplanation narrate(ExplanationSafeContext safe) {
 		Response body;
 		try {
-			body = restClient.post()
+			// 재생성은 짧은 상한을 쓴다 — 결과 화면이 두 배로 멈추지 않게 한다.
+			body = (safe.isRetry() ? retryClient : restClient).post()
 					.uri(baseUrl + "/internal/ai/narratives")
 					.contentType(MediaType.APPLICATION_JSON)
 					.header(RequestIdFilter.HEADER, currentRequestId())
@@ -161,6 +175,14 @@ public class AiServiceExplanationNarrator implements ExplanationNarrator {
 				- 확정 수치·시점에 없는 숫자와 날짜를 만들지 마라. 하나라도 있으면 전부 폐기된다.
 				- 앞으로의 전망을 예측하지 마라.
 				""");
+
+		if (safe.isRetry()) {
+			// 어긋난 지표의 **코드만** 싣는다. 값을 보내면 모델이 그대로 박아 넣어
+			// 검증이 "맞는지"가 아니라 "지시를 따랐는지"를 보는 것이 된다.
+			sb.append("\n[다시 작성] 앞선 설명에서 다음 지표의 값이 확정 수치와 달랐다: ")
+					.append(String.join(", ", safe.mismatched()))
+					.append(". 확정 수치의 값을 그대로 옮겨 적어라.\n");
+		}
 
 		return sb.toString();
 	}

@@ -1,5 +1,8 @@
 # S15P21A308-277 / BE-029 내부 카드 저장 실행 계획
 
+> 2026-09-11: 이 문서의 V8은 최초 구현 당시 번호다. 현재 카드 ID Migration은 V10이며,
+> [충돌 해소 기록](2026-09-11-card-crud-merge-conflict-be029.md)에서 V9→V10 검증을 추가로 기록한다.
+
 > 실행: subagent-driven-development의 독립 Migration 작업과 루트의 저장 서비스 작업을 통합한다.
 
 **목표:** 공개 API 계약과 분리된 내부 카드 CRUD가 버전별 값을 보존하도록 구현한다.

@@ -27,7 +27,7 @@ class CardIdentityMigrationTest {
 			.withInitScript("db/init-test-schema.sql");
 
 	@BeforeEach
-	void seedExistingV7() throws Exception {
+	void seedExistingV9() throws Exception {
 		// This class exclusively owns this disposable Testcontainer.
 		execute("DROP SCHEMA simulation CASCADE");
 		execute("CREATE SCHEMA simulation");
@@ -35,7 +35,8 @@ class CardIdentityMigrationTest {
 		try (var connection = connection()) {
 			ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/v1-storage-mapping-fixture.sql"));
 		}
-		flyway("7").migrate();
+		// Apply the already merged result columns and Job rename before measuring the card-only change.
+		flyway("9").migrate();
 		execute("UPDATE simulation.scenario SET current_version_id=1 WHERE scenario_id=1");
 		execute("""
 				UPDATE simulation.scenario_card_effect SET effect_role='DIRECT',enabled=false,
@@ -56,12 +57,12 @@ class CardIdentityMigrationTest {
 	}
 
 	@Test
-	void upgradesWithoutChangingV7RowsChecksumsOrPrimaryAndForeignKeys() throws Exception {
+	void upgradesWithoutChangingV9RowsChecksumsOrPrimaryAndForeignKeys() throws Exception {
 		Map<String, String> before = existingRows();
 		String checksums = oldChecksums();
 		String keys = primaryAndForeignKeys();
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+		assertThat(flyway("10").migrate().migrationsExecuted).isEqualTo(1);
 
 		assertThat(existingRows()).isEqualTo(before);
 		assertThat(oldChecksums()).isEqualTo(checksums);
@@ -162,7 +163,7 @@ class CardIdentityMigrationTest {
 	}
 
 	private String oldChecksums() throws SQLException {
-		return scalar("SELECT string_agg(version || ':' || checksum, ',' ORDER BY installed_rank) FROM simulation.flyway_schema_history_simulation WHERE version::int<=7");
+		return scalar("SELECT string_agg(version || ':' || checksum, ',' ORDER BY installed_rank) FROM simulation.flyway_schema_history_simulation WHERE version::int<=9");
 	}
 
 	private String primaryAndForeignKeys() throws SQLException {

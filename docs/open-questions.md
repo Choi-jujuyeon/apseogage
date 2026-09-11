@@ -3,7 +3,7 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-11 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설 · OQ-032 신설 · OQ-033 신설 후 BE-023 으로 RESOLVED · OQ-034 신설)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-11 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설 · OQ-032 신설 · OQ-033 신설 후 BE-023 으로 RESOLVED · OQ-034 신설 · OQ-035 신설 · OQ-036 신설 · OQ-037 신설 · OQ-038 신설 · OQ-039 신설 · OQ-040 신설)
 >
 > **OQ-026~030 은 원래 021~025 였다.** 227(Seed/Backtest)이 같은 번호를 쓰고 있어 2026-09-10 에 재번호했다. 그쪽 참조가 생성기(`infra/seed/tools/generate_seed.py`)와 데이터 파일(`scenario-inputs.json` 의 `openQuestion`)에 박혀 있어, 옮기면 seed 재생성이 필요하다. 내 참조는 전부 평문이라 **비켜 준 쪽이 내 쪽**이다.
 >
@@ -988,7 +988,7 @@ BR-002, BR-003, NFR-001
 
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **035**)
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **041**)
 - **번호를 붙이기 전에 미병합 브랜치까지 확인한다.** `origin/Develop` 만 보면 다른 사람의
   작업 브랜치에 있는 번호가 보이지 않아 2026-09-10 에 실제로 겹쳤다:
   ```bash
@@ -1141,3 +1141,247 @@ return endingBalance.isLessThan(minimumReserve);                                
 **QA-003 범위에서는 고치지 않았다.** 테스트는 이미 정본대로(포함) 단언하며, 이 OQ 는 그 판단의
 근거와 남은 정리 대상을 기록한 것이다.
 
+---
+
+## OQ-035 — `DASH-01 forecastSummary` 와 `SIM-02 monthlyRisk` 가 같은 값을 다른 이름으로 정의한다
+
+**상태**: `OPEN` — 박재명(DASH-01 소유) 확인 필요 · 제기: 2026-09-11 (BE-024 문서 감사)
+
+**관련 Requirement**: `FR-TWIN-014`(같은 기준월·Result 사용) · `FR-SIM-007`(최저 잔액과 해상도) ·
+`FR-SIM-010`(두 회복 시점 **각각** 계산) · `BR-007`(월별 목표 안전마진) · `BR-008`(두 해상도 분리) · `NFR-035`(용어 일관성)
+
+**관련 문서**: `docs/api-spec/endpoints/dash.md` §2 · `docs/api-spec/endpoints/sim.md` [SIM-02] ·
+`backend/simulation-service/.../engine/domain/MonthlyRisk.java`
+
+### 문제
+
+`DASH-01` 은 `forecastSummary` 가 `SIM-02` 의 같은 저장값이라고 못박으면서도(§6 검증 항목)
+필드 이름을 다르게 정의하고 있었다.
+
+| DASH-01 (이전) | SIM-02 `monthlyRisk` = 코드 `MonthlyRisk` |
+|---|---|
+| `minimumBalance` / `minimumBalanceAt` | `minimumMonthEndBalance` / `minimumMonthEndBalanceMonth` |
+| `firstCashGapAt` / `firstReserveBreachAt` | `firstCashGapMonth` / `firstReserveBreachMonth` |
+| `maximumShortfall` | `maximumMonthEndShortfall` |
+| `safetyMargin` | `minimumGoalMargin` |
+| `recoveryAt` (1개) | `cashGapRecoveryMonth` / `reserveRecoveryMonth` (2개) |
+
+세 가지가 걸린다.
+
+1. `minimumBalance`·`firstCashGapAt`·`maximumShortfall` 은 **일별 축(`dailyRisk`)에 같은 이름이 이미 있다.**
+   월말 배열 평가값을 그 이름으로 부르면 `BR-008` 의 해상도 분리가 이름 층위에서 무너진다.
+2. `recoveryAt` 하나로는 Cash Gap 회복과 최소 유지 잔액 회복을 구분할 수 없다 — `FR-SIM-010` 이
+   둘을 **각각** 계산하도록 요구한다.
+3. `safetyMargin` 은 `BR-007` 의 `min(월말 잔액 - 해당 월 목표)` 인데, 이름만 보면 최소 유지 잔액
+   마진(`dailyRisk.minimumReserveMargin`)으로 읽힌다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| 1 | `DASH-01` 이름을 `SIM-02`·코드에 맞춘다 | DASH-01 소비자 수정. 현재 DASH-01 은 `REVIEW` 이고 **서버 구현·FE 연동이 없어** 실제 파급은 문서뿐 |
+| 2 | `SIM-02`·`MonthlyRisk` 를 `DASH-01` 이름으로 바꾼다 | 구현된 코드(`MonthlyRisk`)·BE-022 Spec·골든 테스트를 바꿔야 하고 일별 축과 이름이 충돌한다 |
+| 3 | 두 이름을 모두 유지하고 매핑만 문서화 | 같은 값이 두 이름으로 계속 돌아다닌다. `NFR-035` 취지에 반한다 |
+
+### 잠정 조치 (2026-09-11)
+
+**1안으로 `dash.md` 를 정정하고 매핑 표를 같은 문서에 남겼다.** DASH-01 상태는 `REVIEW` 를 유지한다.
+소유자가 2안·3안을 택하면 되돌린다. 코드는 건드리지 않았다.
+
+**추천**: 1안. 이름 충돌이 실제 값 오독으로 이어지는 쪽이고, 바꾸는 비용이 가장 낮은 시점이다.
+
+---
+
+## OQ-036 — 엔진이 매출·비용을 만들지 않아 공헌이익 비교와 `MAX_REVENUE` 평가를 할 수 없다
+
+**상태**: `OPEN` — Financial(김민서) · 팀 결정 필요 · 제기: 2026-09-11 (BE-024·BE-025 문서 감사)
+
+**관련 Requirement**: `FR-SIM-011`(매출·변동비·공헌이익·운영비 차이) · `FR-SCN-027`·`BR-040`
+(MAX_REVENUE는 12개월 계획 매출 합계로 평가) · `BR-046`(목표선 분모 = 기본 예상 해당 월 매출) ·
+`BR-001`(POS 매출은 현금 유입이 아니다)
+
+**관련 문서**: `docs/api-spec/financial-calculation.md` §4 · `docs/api-spec/endpoints/sim.md` [SIM-02] ·
+`docs/api-spec/internal/financial.md` [FIN-I01] · `backend/simulation-service/.../engine/domain/MonthlyProjection.java`
+
+**관련 OQ**: `OQ-031`(월별 전망 숫자의 생산자). 이 항목은 그 결정의 **하위 항목**이며 따로 결정할 수 없다.
+
+### 문제
+
+엔진의 월별 결과(`MonthlyProjection.Month`)는 `startingBalance`·`cashIn`·`cashOut`·`endingBalance`뿐이다.
+**`revenue`·`operatingExpense`가 없다.** 그런데 계약 세 곳이 그 값을 요구한다.
+
+| 요구 위치 | 필요한 값 | 없으면 |
+|---|---|---|
+| `SIM-02` `scenarioMonthly[]`·`baselineMonthly[]` | `revenue`, `operatingExpense` | 필수 필드를 채울 수 없다 |
+| `financial-calculation.md` §4 `profitabilityMonthly[]`·`effectImpacts[]` | `revenue`, `variableCost`, `contributionMargin`, `operatingExpense`, `operatingResult` | **BE-025의 공헌이익 비교(FR-SIM-011)가 불가능** |
+| `prototype-v6.md` §3 `goalEvaluation` | `monthly[].baselineRevenue`, `totalRevenue`, `totalOperatingResult` | **BE-024의 `KEEP_RESERVE` 목표선과 `MAX_REVENUE` 평가가 불가능** |
+
+`MAX_REVENUE`는 특히 심각하다 — 평가 기준 **자체**가 "12개월 계획 매출 합계"인데 그 값을 만들 수 없어
+운영 유형 두 개 중 하나가 통째로 성립하지 않는다.
+
+`cashIn`으로 대체할 수 없다. `BR-001`이 POS 매출과 현금 유입을 구분하고, `sim.md` §4가
+"`revenue`/`operatingExpense`를 현금 유입/유출로 대신 쓰지 않음"을 명시했다. 정산 주기 때문에
+같은 달의 매출과 입금이 애초에 다른 값이다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| 1 | **Financial이 `FIN-I01.monthlyBaseline[]`에 `revenue`·`variableCost`·`operatingExpense`를 함께 내려준다** | `OQ-031`과 한 번에 결정된다. Financial이 이미 매출 원본(POS·정산)을 갖고 있어 출처가 자연스럽다. Financial 담당자 확인 필요 |
+| 2 | Simulation이 `CashflowEntry.category`로 매출을 역산한다 | `BR-001` 위반 위험. 정산 지연 때문에 발생 매출과 시점이 어긋나 `contributionMargin`이 틀린다 |
+| 3 | 손익 축을 MVP에서 빼고 현금 축만 남긴다 | `FR-SIM-011`·`FR-SCN-027`을 충족하지 못한다. 요구사항 약화이므로 팀 결정이 필요하다 |
+
+### 결정 전 구현 방침
+
+BE-022의 `coverageThrough`와 같다 — **필수 입력으로 요구하고 없으면 0원·추정으로 채우지 않는다.**
+
+- `goalEvaluation.totalRevenue`·`totalOperatingResult`는 `null`로 둔다.
+- `KEEP_RESERVE`에서 `baselineRevenue`가 없으면 `monthlyGoals=null` → `minimumGoalMargin=null`,
+  `goalEvaluation.status=NOT_EVALUABLE` + `limitations`에 사유. **0원으로 채우지 않는다** (`BR-007`).
+- `MAX_REVENUE`의 목표선은 `max(storeReserveWish, 0) = storeReserveWish`로 만들 수 있다.
+  막히는 것은 **순위 평가** 쪽이지 목표선 쪽이 아니다.
+- BE-025의 공헌이익 비교(`profitabilityMonthly`·`effectImpacts`)는 착수하지 않고 현금 축 비교
+  (`netCashFlow` 차이·`causeContributions`)만 만든다.
+
+**추천**: 1안. `OQ-031`을 결정할 때 같은 자리에서 필드까지 확정한다 — 두 번 물을 일이 아니다.
+
+---
+
+## OQ-037 — BE-023 이후 SIMULATION Job이 실제 FIN-I01 응답으로는 항상 실패한다
+
+**상태**: `OPEN` — 최태선(BE-022/BE-023) · Financial 담당자(FIN-I01, OQ-031) 결정 필요
+
+**관련 요구사항**: `OQ-031`(선행), FR-SIM-003, BR-020, CLAUDE.md §10
+
+### 어떻게 드러났나
+
+2026-09-11 BE-023 REVIEW MODE(architecture-reviewer)에서 지적. `RestTwinSnapshotClient.toMonthlyProjectionInputOrThrow`는 `coverageThrough`를 `baseDate + 29일`로 **정직하게** 선언하는데(OQ-031 미결 — FIN-I01이 아직 `monthlyBaseline`을 안 준다), `MonthlyProjectionInput`은 `coverageThrough`가 `baseMonth+11` 말일에 못 미치면 거부한다. 그 결과 `toMonthlyProjectionInput`은 **현재 FIN-I01 계약 응답으로는 항상 `IllegalArgumentException`을 던진다** — 이 사실 자체는 `RestTwinSnapshotClientMonthlyNormalizationTest`에 이미 테스트로 고정돼 있었다(BE-022 때부터).
+
+BE-023 이전에는 `SimulationJobWorker`가 이 메서드를 부르지 않았다(구 경로는 `fetch()`+`engine.run()`이었다 — OQ-022로 폐기됨). BE-023이 Worker를 `fetchProjectionInputs()`(내부에서 `toMonthlyProjectionInput`을 호출)로 옮기면서, **이 거부가 처음으로 프로덕션 Job 실행 경로에 연결됐다.** 그 결과 실제 Financial 서버를 붙이면 `SIMULATION` 타입 Job이 전부 `INVALID_JOB_INPUT`(재시도 불가)으로 FAILED 한다. Worker·저장 계층(Timeline/Result 컬럼)은 Stub로만 검증됐고, 이 경로로는 검증할 수 없다.
+
+### 선택지와 영향
+
+1. **`OQ-031`이 해결(Financial이 `monthlyBaseline` 등 12개월 입력을 FIN-I01에 추가)될 때까지 BE-023을 Develop에 머지하지 않는다.** 가장 안전하지만 BE-023의 저장 계층 자체는 완성돼 있어 머지를 늦추는 비용이 있다.
+2. **머지하되, 이 거부를 `INVALID_JOB_INPUT`과 구분되는 실패 코드(예: `TWIN_PROJECTION_INCOMPLETE`, `retryable=false`)로 분리한다.** 운영이 "사용자 입력이 잘못됨"과 "Financial 계약이 아직 미완성"을 구분할 수 있다. `JobFailure` enum에 값 추가는 API로 노출되는 값 집합을 넓히므로 `docs/api-spec/endpoints/sim.md` §실패와 결과에 반영이 필요하다(BE-023 Spec의 "API 응답 필드 추가·변경 금지" 제외범위와 충돌 여부를 팀이 판단해야 한다).
+3. **머지하고 현재 메시지(`OQ-031` 문구 포함)로 둔다.** 코드 변경은 없지만 운영 로그에서 원인 구분이 `INVALID_JOB_INPUT` 뒤 원인 메시지 문자열 검색에 의존한다.
+
+**추천**: 없음 — Financial 쪽 일정(OQ-031 해결 시점)을 모르고 결정하면 안 되는 사안이라 팀 판단이 필요하다. 다만 2번을 택하더라도 OQ-031 자체는 별도로 해결돼야 근본 문제(Job이 실제로 성공)가 풀린다.
+
+**결정 전 구현 방침**: 코드는 현재 상태(정직한 `coverageThrough` 선언, `INVALID_JOB_INPUT`으로 거부)를 유지한다 — 값을 추정해 통과시키지 않는다(FR-TWIN-008 정신과 동일).
+
+**반영해야 할 곳(결정 시)**: `docs/specs/2026-09-10-simulation-result-persistence.md`(머지 조건), `docs/specs/2026-09-10-monthly-projection-engine.md`(OQ-031 해결 반영), 2번 선택 시 `run/domain/JobFailure.java`·`docs/api-spec/endpoints/sim.md` §실패와 결과.
+
+---
+
+## OQ-038 — SIM-01 `horizonMonths`(1~12)가 BE-023 이후 조용히 무시된다
+
+**상태**: `OPEN` — 최태선(BE-023/시뮬레이션 API) 결정 필요
+
+**관련 요구사항**: FR-SIM-003(월별 축은 기준월 포함 **12개월** 고정), `docs/api-spec/endpoints/sim.md` §SIM-01(`horizonMonths` 1~12, 기본 12)
+
+### 어떻게 드러났나
+
+2026-09-11 BE-023 REVIEW MODE(requirement-reviewer)에서 지적. BE-023 이전 `SimulationJobWorker`는 `PlanningPeriod(baseDate, 30, input.horizonMonths())`로 `horizonMonths`를 실제 계산 구간에 반영했다(구 결합 축 `engine.run()` 경로). BE-023이 Worker를 `runDaily`/`runMonthly` 분리 호출로 옮기면서, 월별 축은 FR-SIM-003이 못박은 대로 **항상 정확히 12개월**(`MonthlyProjectionInput`이 `baseMonth+11` 말일을 요구)만 계산한다. `input.horizonMonths()`는 이제 `simulation_run.input_snapshot`에 **기록만 되고 계산에 쓰이지 않는다** — `SimulationInput.parse`는 여전히 1~12 범위를 검증하고, SIM-01 계약도 `horizonMonths`를 그대로 허용한다.
+
+즉 `horizonMonths=6`을 보내도 12개월치가 계산·저장되고, 재현 메타데이터(`input_snapshot.horizonMonths`)에는 6이 남는다 — 저장된 값이 실제로 쓰인 계산 범위를 더 이상 설명하지 못한다(FR-SIM-001 "Engine 입력을 실행 기록에 Snapshot으로 저장"의 취지와 어긋난다).
+
+### 선택지와 영향
+
+1. **SIM-01 계약에서 `horizonMonths`를 월별 축과 무관한 필드로 재정의한다** — 예: 일별 축(30일 고정)에도 월별 축(12개월 고정)에도 쓰이지 않는, 향후 가변 축 도입 전까지의 vestigial 필드로 문서화하고 `docs/api-spec/endpoints/sim.md`에 그 사실을 명시한다. 코드 변경 없음. 계약 문서만 갱신한다.
+2. **`horizonMonths != 12`를 접수 시점에 거부한다.** SIM-01 필드의 "1~12 허용"을 사실상 "12만 허용"으로 좁히는 계약 변경이라 BE-023 Spec의 "API 응답 필드 추가·변경 금지" 제외범위를 넘어선다 — 별도 Spec·승인이 필요하다.
+3. **월별 축이 `horizonMonths`만큼 가변 개월을 계산하도록 Engine을 바꾼다.** FR-SIM-003("기준월 포함 12개월")을 요구사항 자체에서 다시 여는 것이라 가장 크다. BE-022 소유 범위다.
+
+**추천**: 1번을 최소 조치로 우선 반영하고(문서만 갱신, 코드 변경 없음), 가변 월별 축 필요 여부는 별도로 논의한다.
+
+**결정 전 구현 방침**: 코드는 바꾸지 않는다 — 월별 축은 FR-SIM-003대로 항상 12개월을 계산하고, `input_snapshot.horizonMonths`는 "접수된 요청값"으로만 읽는다(계산에 쓰인 값이라고 문서 어디에도 주장하지 않는다).
+
+**반영해야 할 곳(결정 시)**: `docs/api-spec/endpoints/sim.md` §SIM-01, `docs/specs/2026-09-10-simulation-result-persistence.md` §구현범위 7.
+
+---
+
+## OQ-039 — `simulation_run.scenario_version_id`가 저장 경로에서 항상 NULL이라 AI 조회 JOIN이 매칭되지 않는다
+
+**상태**: `OPEN` — 최태선(BE-023/시뮬레이션 결과 저장) · AI 조회 경로 담당자 결정 필요
+
+**관련 요구사항**: FR-AI-005, FR-AI-016, FR-SIM-019, CLAUDE.md §10
+
+### 어떻게 드러났나
+
+2026-09-11 BE-023 REVIEW MODE(architecture-reviewer)에서 지적. `simulation_run.scenario_version_id`는 `V1__init_simulation.sql`에서 `BIGINT NULL`로 정의돼 있는데, `SimulationRun` 엔티티(`run/domain/SimulationRun.java`)에는 이 필드에 대한 매핑 자체가 없다 — `SimulationJobWorker`가 저장하는 모든 Run은 이 컬럼이 `NULL`이다.
+
+`SimulationResultReadTool.RESULT_SQL`은 `JOIN simulation.scenario_version sv ON run.scenario_version_id = sv.scenario_version_id`를 쓰는데 이건 INNER JOIN이라, `run.scenario_version_id`가 항상 NULL이면 **한 행도 매칭되지 않는다.** `ResultExplanationReader`의 유사 질의도 같은 문제를 가질 가능성이 있다(미확인 — 확인 필요).
+
+**별도로 존재하던 `twin_version_id`의 PK/버전번호 혼용 문제와 `granularity='MONTH'` 오타는 이 발견과 무관하게 이미 브랜치 `S15P21A308-421`(커밋 `67e4566`, "완료된 AI 경로 결함 5건")이 고쳐 Develop에 머지돼 있다.** 그 수정은 `simulation_job`으로 JOIN해 공개 버전 번호를 읽는 방식으로 twin 버전 문제를 해결했지만 `scenario_version_id` 문제는 건드리지 않았다 — Develop 최신 상태에서도 이 OQ의 문제는 그대로 남아 있다(직접 확인: `git show origin/Develop:.../SimulationRun.java`에 매핑 없음).
+
+### 선택지와 영향
+
+1. **`SimulationRun`에 `scenarioVersionId` 필드를 추가하고 Worker가 저장 시점에 채운다.** 값의 출처는 `SimulationJob.scenarioVersionNo`(또는 그에 대응하는 PK)다 — 정확한 대응 관계는 `simulation_job`·`scenario_version` 스키마를 다시 확인해야 한다(공개 번호 vs PK 혼용이 여기서도 반복될 위험이 있다 — S15P21A308-421의 교훈을 그대로 적용해야 한다). Migration 필요 없음(컬럼은 이미 있다), 엔티티·Worker 저장 코드만 수정.
+2. **조회 SQL의 JOIN 조건을 다른 경로로 바꾼다** — 예: `simulation_job`을 거쳐 `scenario_version_id`를 얻는다(1번의 twin_version_id 수정과 같은 패턴). 스키마 변경이 없다는 장점이 있지만, 왜 `simulation_run` 자체가 이 값을 저장하지 못하는지 근본 원인은 남는다.
+
+**추천**: 없음 — 두 선택지 모두 AI 조회 경로(`SimulationResultReadTool`)와 `SimulationRun` 저장 경로(BE-023 소유) 양쪽에 걸쳐 있어 담당자 간 조율이 필요하다. 1번이 데이터 모델을 정직하게 만든다는 점에서 선호되지만, `S15P21A308-421`이 이미 2번 패턴(다른 테이블로 JOIN)을 twin_version 문제에 적용했으므로 일관성 관점에서 2번도 고려 대상이다.
+
+**결정 전 구현 방침**: 코드를 바꾸지 않는다. AI 조회 경로가 저장된 SIMULATION 결과를 못 찾는 상태가 계속되지만, 값을 추정해 임시로 채우지 않는다.
+
+**반영해야 할 곳(결정 시)**: `backend/simulation-service/src/main/java/com/ssafy/apseogage/simulation/run/domain/SimulationRun.java`, `run/application/SimulationJobWorker.java`(저장 시점), `ai/toolgateway/infrastructure/SimulationResultReadTool.java`(1번 선택 시 조건 불변, 2번 선택 시 JOIN 변경), `ai/explanation/infrastructure/ResultExplanationReader.java`(같은 패턴 여부 확인).
+
+---
+
+## OQ-040 — `minimumReserve`에 승인된 출처가 없어 프로덕션에서 항상 0원이다 (`BR-006` 무력화)
+
+**상태**: `OPEN` — Auth(`core.store` 소유) · Gateway · Simulation 합의 필요 · 제기: 2026-09-11 (BE-027 문서 감사)
+
+**관련 Requirement**: `FR-SIM-006`(최소 유지 잔액 위반 최초 시점) · `FR-SIM-007` · `BR-006`(위반은
+`minimumReserveAmount` 미만) · `BR-007`(월별 보유 목표) · `BR-046`(목표 = `max(희망 잔액, 매출×비율)`) ·
+`FR-TWIN-020`(30일 최소 유지 잔액 선과 최초 위반일)
+
+**관련 문서**: `backend/simulation-service/.../run/application/SimulationInput.java` ·
+`docs/api-spec/endpoints/sim.md` [SIM-01] · `docs/api-spec/internal/financial.md` [FIN-I01] ·
+`docs/api-spec/endpoints/store.md` · `docs/schema-ownership.md`
+
+### 문제
+
+`SimulationInput.parse`가 접수 Snapshot의 `input.minimumReserve`를 읽고 **없으면 0원**으로 채운다.
+javadoc도 그렇게 적어 뒀다 — *"SIM-01·FIN-I01 어디에도 없어 `input.minimumReserve`로 받고, 없으면
+0원이다 — Scenario/Store 설정 도메인이 붙기 전까지의 **잠정 경로**"*.
+
+그런데 **SIM-01 Body에 그 필드가 없고 FIN-I01 응답에도 없다.** 클라이언트가 보낼 자리가 계약에
+없으므로 프로덕션 경로에서 이 값은 **항상 0원**이다. 결과는 조용하다.
+
+| 지표 | `minimumReserve = 0` 일 때 |
+|---|---|
+| `firstReserveBreachAt` / `firstReserveBreachMonth` | **언제나 `null`** — 위반이 영원히 발생하지 않는다 |
+| `reserveBreachMonthCount` | **언제나 0** |
+| `minimumReserveMargin` | 최저 잔액과 **같은 값**이 되어 별도 지표의 의미를 잃는다 |
+| `reserveRecoveryAt` / `reserveRecoveryMonth` | 언제나 `null` |
+| BE-024의 월별 목표 (`BR-046`) | `max(0, revenue×ratio)` 가 되어 희망 잔액 항이 사라진다 |
+
+**틀린 값이 아니라 "안전하다"는 답을 낸다.** 화면은 최소 유지 잔액 선이 0원인 상태로 "위반 없음"을
+보여주고, 사용자는 그것을 판정으로 받아들인다. `BR-006`·`FR-SIM-006`이 실질적으로 무력화된다.
+
+이 항목이 BE-027(`입력 무결성`)에 걸리는 이유: 승인된 출처가 없는 값을 **기본값으로 조용히 채우는
+것**이 바로 그 업무가 막아야 할 패턴이다.
+
+### 경계 제약
+
+승인된 출처는 `core.store.minimumReserveAmount`다 (`store.md` — 담당 서비스 **Auth / Identity**,
+소유 스키마 `core`). **Simulation도 Financial도 `core`를 읽을 수 없다** (CLAUDE.md §6,
+`infra/postgres/init/03-roles.sh`의 DB 계정 4개). 그래서 "그냥 조회하면 된다"가 성립하지 않는다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| 1 | **SIM-01 Body에 `minimumReserve`를 필수 필드로 추가**하고 클라이언트가 보낸다 | 계약 변경 1곳으로 끝난다. 다만 값이 **클라이언트발**이라 변조 가능하고, 화면이 최신 Store 설정을 안 갖고 있으면 낡은 값으로 실행된다 |
+| 2 | **Gateway가 접수 중계 시 Auth Internal REST로 조회해 붙인다** | Gateway는 이미 Ownership 판정에 Auth Internal REST를 쓴다. 값 전달은 금융 계산이 아니므로 §5 경계를 넘지 않는다. 접수 가용성이 Auth 장애에 묶인다 |
+| 3 | **Simulation이 접수 시 Auth Internal REST를 1회 호출해 Snapshot에 굳힌다** | 서비스 경계상 허용(Internal REST). 접수 트랜잭션 밖 외부 호출이 하나 늘어 `SIM-01`의 `twinVersion` 필수 승격 때 피하려던 것과 같은 문제가 생긴다 |
+| 4 | 현행 유지 (0원) | `BR-006`·`FR-SIM-006`·`FR-TWIN-020`을 충족하지 못한 채 시연한다. **위험 지표가 항상 안전하다고 답한다** |
+
+### 결정 전 구현 방침
+
+`SimulationInput`의 현재 동작(없으면 0원)을 임의로 바꾸지 않는다. 대신 **0원이 "설정하지 않음"인지
+"정말 0원"인지 구분되지 않는다는 사실**을 결과 `limitations`에 남기는 것을 BE-027 범위로 본다.
+값을 추정해 채우지 않는다.
+
+**추천**: **2안.** `twinVersion`·`scenarioVersion`을 클라이언트 필수로 올린 2026-09-09 결정과 달리,
+`minimumReserve`는 **사용자가 화면에서 고른 값이 아니라 매장 설정값**이라 클라이언트가 정본을 쥘
+이유가 없다. Gateway는 이미 같은 요청에서 Auth를 부르므로 호출이 늘지 않는다.
