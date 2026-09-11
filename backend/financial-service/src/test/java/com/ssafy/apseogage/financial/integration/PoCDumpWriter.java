@@ -44,6 +44,24 @@ final class PoCDumpWriter {
 			"apiKey", "userKey", "apikey", "userkey", "token", "accessToken", "refreshToken", "ci",
 			"userName", "userId", "email");
 
+	/**
+	 * 적요 — <b>끝의 숫자만</b> 가린다.
+	 *
+	 * <p>1원 인증 코드가 여기 들어온다. 제공자는 입금자명을 {@code "{표시명} {4자리}"} 로
+	 * 적는다 (§2.9.1). <b>만료 전이면 실제로 쓸 수 있는 값</b>이라 커밋되는 파일에 남기면 안 된다.
+	 *
+	 * <p>적요 전체를 가리지 않는 이유는 나머지가 증거이기 때문이다 — "PoC B입금 3" 같은
+	 * 값이 거래 식별과 정규화 검증에 쓰인다. 코드 자리만 가리면 둘 다 지킨다.
+	 *
+	 * <p>지금까지 새지 않은 것은 운이다. 기존 덤프가 계좌 A 것이고 1원 인증은 계좌 B 에서만
+	 * 했다. <b>계좌 B 거래내역을 덤프하는 순간 샜다.</b>
+	 */
+	private static final Set<String> TRAILING_DIGIT_MASKED = Set.of("transactionSummary");
+
+	/** 적요 끝의 3~6자리 숫자. 인증코드는 4자리지만 제공자가 바꿀 수 있어 여유를 둔다. */
+	private static final java.util.regex.Pattern TRAILING_CODE =
+			java.util.regex.Pattern.compile("(\\s)\\d{3,6}$");
+
 	/** 뒤 4자리를 남긴다. 사용자가 어느 계좌인지 구분해야 한다 (FR-DATA-001). */
 	private static final Set<String> ACCOUNT_NUMBER_KEYS = Set.of(
 			"accountNo", "transactionAccountNo", "withdrawalAccountNo", "loanAccountNo",
@@ -100,6 +118,9 @@ final class PoCDumpWriter {
 					else if (ACCOUNT_NUMBER_KEYS.contains(field) && !value.asText().isBlank()) {
 						object.put(field, MaskingRules.accountNumber(value.asText()));
 					}
+					else if (TRAILING_DIGIT_MASKED.contains(field)) {
+						object.put(field, maskTrailingCode(value.asText()));
+					}
 				}
 				else {
 					mask(value);
@@ -110,6 +131,18 @@ final class PoCDumpWriter {
 			array.forEach(this::mask);
 		}
 		return node;
+	}
+
+	/**
+	 * 적요 끝의 숫자를 {@code ****} 로 바꾼다. 숫자로 끝나지 않으면 그대로 둔다.
+	 *
+	 * <p>앞부분(표시명·거래 설명)은 살린다 — 가리면 "무엇을 받았는가" 의 증거가 사라진다.
+	 */
+	static String maskTrailingCode(String summary) {
+		if (summary == null || summary.isBlank()) {
+			return summary;
+		}
+		return TRAILING_CODE.matcher(summary).replaceFirst("$1****");
 	}
 
 	/**
