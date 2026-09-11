@@ -36,6 +36,9 @@ public final class AccountTokens {
 	}
 
 	/**
+	 * <p>이 값을 입력으로 {@link AccountIdentity} 가 소유 확인 fingerprint 를 만든다.
+	 * 그쪽이 키를 따로 갖지 않아도 되는 이유가 <b>여기서 이미 키가 들어갔기 때문</b>이다.
+	 *
 	 * @param provider 제공자마다 네임스페이스를 나눈다. 같은 번호가 다른 은행에 있을 수 있다
 	 * @param accountNumber 원문. 이 메서드 밖으로 나가지 않는다
 	 */
