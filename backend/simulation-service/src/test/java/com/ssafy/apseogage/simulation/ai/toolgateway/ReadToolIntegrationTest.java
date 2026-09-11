@@ -290,6 +290,28 @@ class ReadToolIntegrationTest {
 					context(OTHER_BUSINESS_ID, STORE_ID, TWIN_VERSION_NO), Map.of()))
 					.isEmpty();
 		}
+
+		@Test
+		@DisplayName("같은 Run 에 BASELINE 계열이 섞여 있어도 SCENARIO(계획) 12행만 읽는다 "
+				+ "(REVIEW HIGH-1, BE-025 — FR-TWIN-013, NFR-001)")
+		void excludesBaselineSeriesFromSameRun() {
+			// 이미 세팅된 SCENARIO 두 행(월 1·2)과 같은 달에 BASELINE 행을 추가한다.
+			// data_type 필터가 없으면 이 값이 monthlyTimeline 에 섞여 나가고, 같은
+			// period_start 라 정렬 순서도 DB 임의가 된다.
+			insertTimeline(1_100L, 800L, 1, 999_999L, "BASELINE");
+			insertTimeline(1_101L, 800L, 2, 999_998L, "BASELINE");
+
+			Map<String, Object> payload = resultReadTool.read(context(), Map.of());
+
+			@SuppressWarnings("unchecked")
+			List<Map<String, Object>> timeline =
+					(List<Map<String, Object>>) payload.get("monthlyTimeline");
+
+			assertThat(timeline).as("BASELINE 행이 섞여 24행이 되면 안 된다").hasSize(2);
+			assertThat(timeline).extracting(m -> m.get("closingBalance"))
+					.as("BASELINE 값(999_999/999_998)이 아니라 SCENARIO 값만 나온다")
+					.containsExactly(1_420_000L, 2_100_000L);
+		}
 	}
 
 	@Nested
@@ -478,13 +500,23 @@ class ReadToolIntegrationTest {
 	}
 
 	private void insertTimeline(long timelineId, long runId, int monthOffset, long closingBalance) {
+		insertTimeline(timelineId, runId, monthOffset, closingBalance, "SCENARIO");
+	}
+
+	/**
+	 * {@code dataType} 을 지정할 수 있는 형태 — BASELINE/SCENARIO 두 계열이 같은 Run 에
+	 * 섞여 있을 때({@code REVIEW HIGH-1}, BE-025) {@code TIMELINE_SQL} 이 계열을 가리는지
+	 * 확인하는 회귀 테스트가 쓴다.
+	 */
+	private void insertTimeline(long timelineId, long runId, int monthOffset, long closingBalance,
+			String dataType) {
 		jdbc.sql("""
 				INSERT INTO simulation.simulation_timeline
 				  (simulation_timeline_id, simulation_run_id, granularity,
 				   period_start, period_end, opening_balance, cash_in, cash_out,
 				   closing_balance, created_at, net_cash_flow, data_type)
 				VALUES (:id, :runId, 'MONTHLY', :start, :end, :opening, :cashIn, :cashOut,
-				        :closing, :now, :netCashFlow, 'SCENARIO')
+				        :closing, :now, :netCashFlow, :dataType)
 				""")
 				.param("id", timelineId)
 				.param("runId", runId)
@@ -502,6 +534,7 @@ class ReadToolIntegrationTest {
 				.param("netCashFlow", 5_000_000L - 4_500_000L)
 				.param("closing", closingBalance)
 				.param("now", NOW)
+				.param("dataType", dataType)
 				.update();
 	}
 }

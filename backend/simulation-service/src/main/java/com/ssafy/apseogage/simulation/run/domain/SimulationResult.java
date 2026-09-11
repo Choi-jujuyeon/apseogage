@@ -164,6 +164,27 @@ public class SimulationResult {
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
 
+	// ── 기본 예상·계획 비교와 원인 기여도 (BE-025, Spec 2026-09-11-baseline-plan-comparison) ──
+
+	/**
+	 * {@code [{cardId, label, impactAmount, share}]}. {@code AI-06} {@code ResultExplanationReader}가
+	 * 읽는 4키와 정확히 같은 이름이다 — 다른 이름으로 저장하면 이미 배포된 설명이 금액을 0으로 읽는다.
+	 * 카드가 없거나 상한을 넘었으면 빈 배열이다(§예외상황 1·5).
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "cause_contributions")
+	private String causeContributions;
+
+	/** 추가 금융비용·신규 부채·일정 지연·계획 변경량 (V1 마이그레이션 COMMENT). 카드 전개 전엔 네 값 다 0이다. */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "comparison_metrics")
+	private String comparisonMetrics;
+
+	/** 저장 당시 기본 예상과의 차이 요약 (FR-RES-002, FR-RES-017). */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "comparison_summary")
+	private String comparisonSummary;
+
 	protected SimulationResult() {
 		// JPA
 	}
@@ -181,11 +202,16 @@ public class SimulationResult {
 	 * @param assumptionSnapshotJson 계산 당시 {@code operatingPolicy} 를 담은 JSON. BASELINE(정책 없음)이면
 	 *     {@code null} (V2 마이그레이션 COMMENT, BE-024 리뷰 M-1)
 	 * @param reserveSource 유효 최소 유지 잔액의 출처 (Spec §구현범위 7)
+	 * @param causeContributionsJson {@code [{cardId,label,impactAmount,share}]} 직렬화. 카드가 없으면
+	 *     빈 배열(BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 3·6)
+	 * @param comparisonMetricsJson 추가 금융비용·신규 부채·일정 지연·계획 변경량 직렬화(§구현범위 4)
+	 * @param comparisonSummaryJson 기본 예상과의 차이 요약 직렬화(§구현범위 6)
 	 */
 	public static SimulationResult from(String publicId, long simulationRunId,
 			DailyLedger daily, MonthlyProjection monthly, TwelveMonthSummary summary,
 			String currentMonthBasisJson, String profileEvaluationJson, String assumptionSnapshotJson,
-			String reserveSource, Instant now) {
+			String reserveSource, String causeContributionsJson, String comparisonMetricsJson,
+			String comparisonSummaryJson, Instant now) {
 
 		SimulationResult r = new SimulationResult();
 		r.publicId = publicId;
@@ -229,6 +255,9 @@ public class SimulationResult {
 		r.profileEvaluation = profileEvaluationJson;
 		r.assumptionSnapshot = assumptionSnapshotJson;
 		r.reserveSource = reserveSource;
+		r.causeContributions = causeContributionsJson;
+		r.comparisonMetrics = comparisonMetricsJson;
+		r.comparisonSummary = comparisonSummaryJson;
 
 		r.createdAt = now;
 		return r;
@@ -352,5 +381,17 @@ public class SimulationResult {
 
 	public String getReserveSource() {
 		return reserveSource;
+	}
+
+	public String getCauseContributions() {
+		return causeContributions;
+	}
+
+	public String getComparisonMetrics() {
+		return comparisonMetrics;
+	}
+
+	public String getComparisonSummary() {
+		return comparisonSummary;
 	}
 }

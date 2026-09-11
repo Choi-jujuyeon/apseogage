@@ -351,6 +351,10 @@ class SimulationJobWorkerTest {
 			assertThat(rb.getMaximumMonthEndShortfall()).isEqualTo(ra.getMaximumMonthEndShortfall());
 			assertThat(rb.getFirstCashGapMonth()).isEqualTo(ra.getFirstCashGapMonth());
 			assertThat(rb.getCurrentMonthBasis()).isEqualTo(ra.getCurrentMonthBasis());
+			// BE-025 — 기본 예상 대비 비교와 원인 기여도도 같은 입력이면 원 단위까지 같아야 한다.
+			assertThat(rb.getCauseContributions()).isEqualTo(ra.getCauseContributions());
+			assertThat(rb.getComparisonMetrics()).isEqualTo(ra.getComparisonMetrics());
+			assertThat(rb.getComparisonSummary()).isEqualTo(ra.getComparisonSummary());
 			assertThat(rb.getPublicId()).as("재실행은 이전 Result 를 수정하지 않고 새 resultId 를 만든다")
 					.isNotEqualTo(ra.getPublicId());
 
@@ -603,13 +607,14 @@ class SimulationJobWorkerTest {
 	 * 대한 직접 검증이 없었다).
 	 */
 	@Nested
-	@DisplayName("영속 저장 — Timeline 42행과 재현 메타데이터 (BE-023)")
+	@DisplayName("영속 저장 — Timeline 54행과 재현 메타데이터 (BE-023, BE-025)")
 	class Persistence {
 
 		private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
 		@Test
-		@DisplayName("DAILY 30행 + MONTHLY 12행이 저장되고 경계가 정확하다 — 13개월이 되지 않는다")
+		@DisplayName("DAILY 30행(SCENARIO) + MONTHLY 12행(SCENARIO) + MONTHLY 12행(BASELINE) = 54행이고 "
+				+ "경계가 정확하다 — 13개월이 되지 않는다 (BE-025)")
 		void savesFullTimelineWithExactBoundaries() {
 			String jobId = accepted("w-tl1");
 			worker.dispatch(jobId);
@@ -617,10 +622,17 @@ class SimulationJobWorkerTest {
 			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
 					.getSimulationRunId();
 			List<SimulationTimeline> daily = timelines.findByRunAndGranularity(runId, "DAILY");
-			List<SimulationTimeline> monthly = timelines.findByRunAndGranularity(runId, "MONTHLY");
+			List<SimulationTimeline> allMonthly = timelines.findByRunAndGranularity(runId, "MONTHLY");
 
 			assertThat(daily).hasSize(30);
-			assertThat(monthly).hasSize(12);
+			assertThat(allMonthly).hasSize(24);
+
+			List<SimulationTimeline> scenarioMonthly = allMonthly.stream()
+					.filter(row -> "SCENARIO".equals(row.getDataType())).toList();
+			List<SimulationTimeline> baselineMonthly = allMonthly.stream()
+					.filter(row -> "BASELINE".equals(row.getDataType())).toList();
+			assertThat(scenarioMonthly).hasSize(12);
+			assertThat(baselineMonthly).hasSize(12);
 
 			LocalDate baseDate = StubTwinSnapshotPort.BASE_DATE;
 			assertThat(daily.get(0).getPeriodStart())
@@ -631,24 +643,52 @@ class SimulationJobWorkerTest {
 					.isEqualTo(baseDate.plusDays(29).atStartOfDay(KST).toInstant());
 
 			YearMonth baseMonth = YearMonth.from(baseDate);
-			assertThat(monthly.get(0).getPeriodStart())
-					.as("MONTHLY 첫 행은 기준월 1일이다")
-					.isEqualTo(baseMonth.atDay(1).atStartOfDay(KST).toInstant());
-			assertThat(monthly.get(11).getPeriodStart())
-					.as("MONTHLY 12번째 행은 기준월 + 11개월이다")
-					.isEqualTo(baseMonth.plusMonths(11).atDay(1).atStartOfDay(KST).toInstant());
-			assertThat(monthly.get(11).getPeriodEnd())
-					.as("13개월째로 넘어가지 않는다 (OQ-022, BR-008)")
-					.isEqualTo(baseMonth.plusMonths(12).atDay(1).atStartOfDay(KST).toInstant());
+			for (List<SimulationTimeline> monthly : List.of(scenarioMonthly, baselineMonthly)) {
+				assertThat(monthly.get(0).getPeriodStart())
+						.as("MONTHLY 첫 행은 기준월 1일이다")
+						.isEqualTo(baseMonth.atDay(1).atStartOfDay(KST).toInstant());
+				assertThat(monthly.get(11).getPeriodStart())
+						.as("MONTHLY 12번째 행은 기준월 + 11개월이다")
+						.isEqualTo(baseMonth.plusMonths(11).atDay(1).atStartOfDay(KST).toInstant());
+				assertThat(monthly.get(11).getPeriodEnd())
+						.as("13개월째로 넘어가지 않는다 (OQ-022, BR-008)")
+						.isEqualTo(baseMonth.plusMonths(12).atDay(1).atStartOfDay(KST).toInstant());
+				for (int i = 0; i < monthly.size(); i++) {
+					assertThat(monthly.get(i).getAxisMonthOffset()).isEqualTo(i);
+				}
+			}
 
 			daily.forEach(row -> {
-				assertThat(row.getDataType()).isEqualTo("BASELINE");
+				assertThat(row.getDataType())
+						.as("일별 축은 계획(SCENARIO) 하나만 저장한다 — SIM-03·dailyRisk 는 계획 결과 하나만 노출한다")
+						.isEqualTo("SCENARIO");
 				assertThat(row.getAxisMonthOffset()).as("DAILY 행은 축 위치 개념이 없다").isNull();
 			});
-			for (int i = 0; i < monthly.size(); i++) {
-				assertThat(monthly.get(i).getDataType()).isEqualTo("BASELINE");
-				assertThat(monthly.get(i).getAxisMonthOffset()).isEqualTo(i);
+		}
+
+		@Test
+		@DisplayName("카드가 없으면(BE-028~033 미착수) BASELINE·SCENARIO 월별 값이 원 단위로 같다 (BE-025 §예외상황 1)")
+		void baselineAndScenarioMonthlyMatchWithoutCards() {
+			String jobId = accepted("w-tl6");
+			worker.dispatch(jobId);
+
+			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
+					.getSimulationRunId();
+			List<SimulationTimeline> allMonthly = timelines.findByRunAndGranularity(runId, "MONTHLY");
+			List<SimulationTimeline> scenarioMonthly = allMonthly.stream()
+					.filter(row -> "SCENARIO".equals(row.getDataType())).toList();
+			List<SimulationTimeline> baselineMonthly = allMonthly.stream()
+					.filter(row -> "BASELINE".equals(row.getDataType())).toList();
+
+			for (int i = 0; i < 12; i++) {
+				assertThat(scenarioMonthly.get(i).getClosingBalance())
+						.isEqualTo(baselineMonthly.get(i).getClosingBalance());
+				assertThat(scenarioMonthly.get(i).getNetCashFlow())
+						.isEqualTo(baselineMonthly.get(i).getNetCashFlow());
 			}
+
+			SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+			assertThat(result.getCauseContributions()).isEqualTo("[]");
 		}
 
 		@Test

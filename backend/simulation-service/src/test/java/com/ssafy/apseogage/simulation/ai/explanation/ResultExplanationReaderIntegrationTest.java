@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ssafy.apseogage.simulation.PostgresTestSupport;
 import com.ssafy.apseogage.simulation.ai.explanation.application.ResultFactsPort;
+import com.ssafy.apseogage.simulation.ai.explanation.domain.CauseContribution;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -149,6 +151,35 @@ class ResultExplanationReaderIntegrationTest {
 			assertThat(facts.basis().assumptions()).isEmpty();
 			assertThat(facts.causesUnavailable()).isTrue();
 		}
+
+		@Test
+		@DisplayName("BE-025 — cause_contributions 문서화된 4키(cardId·label·impactAmount·share)를 "
+				+ "정확히 그 이름으로 읽는다 (Spec §테스트 기준 9)")
+		void readsDocumentedCauseContributionsShape() {
+			// 이 테스트는 <b>고정된 JSON 형태를 Reader 가 정확히 읽는지</b>만 확인한다 —
+			// SimulationJobWorker#buildCauseContributionsJson 의 실제 직렬화 결과를 거치는
+			// 진짜 왕복(키 이름이 바뀌면 실패하는 테스트)은
+			// {@code SimulationJobWorkerCauseContributionsRoundTripTest} 가 한다
+			// (REVIEW HIGH-2a, 2026-09-11 재검토 — 이 테스트는 손으로 쓴 JSON 을 쓰므로
+			// Worker 쪽 키 변경을 잡지 못한다는 지적을 받았다).
+			insertJob(702L, TWIN_VERSION_NO);
+			insertRun(802L, 702L, TWIN_VERSION_ID, "FINAL");
+			String resultId = "res_01JAV8Q3M7XKPZ9WY2RTBCDEFJ";
+			String causeContributionsJson = """
+					[{"cardId":"card_01","label":"광고","impactAmount":-700000,"share":0.4100}]
+					""";
+			insertResultWithCauses(902L, 802L, resultId, causeContributionsJson);
+
+			ResultFacts facts = reader.find(BUSINESS_ID, STORE_ID, resultId).orElseThrow();
+
+			assertThat(facts.causesUnavailable()).isFalse();
+			assertThat(facts.causes()).hasSize(1);
+			CauseContribution cause = facts.causes().get(0);
+			assertThat(cause.cardPublicId()).isEqualTo("card_01");
+			assertThat(cause.label()).isEqualTo("광고");
+			assertThat(cause.impactAmount()).isEqualTo(-700_000L);
+			assertThat(cause.share()).isEqualByComparingTo(new BigDecimal("0.41"));
+		}
 	}
 
 	@Nested
@@ -287,6 +318,34 @@ class ResultExplanationReaderIntegrationTest {
 				.param("baseMonth", NOW.atZoneSameInstant(ZoneId.of("Asia/Seoul"))
 						.toLocalDate().withDayOfMonth(1))
 						.param("effectiveReserve", effectiveReserve)
+				.update();
+	}
+
+	/** {@link #insertResult}와 같지만 {@code cause_contributions} 를 함께 저장한다 (BE-025). */
+	private void insertResultWithCauses(long resultId, long runId, String publicId, String causeContributionsJson) {
+		long minimumBalance = -1_240_000L;
+		long maximumShortfall = Math.max(0L, -minimumBalance);
+		long effectiveReserve = 500_000L;
+		long safetyMargin = minimumBalance - effectiveReserve;
+
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_result
+				  (simulation_result_id, simulation_run_id, minimum_balance, maximum_shortfall,
+				   safety_margin, ending_balance, created_at, risk_verdict, public_id,
+				   base_month, effective_reserve_amount, source_synced_at, cause_contributions)
+				VALUES (:id, :runId, :minimumBalance, :maximumShortfall,
+				        :safetyMargin, 2100000, :now, 'AT_RISK', :publicId,
+				        :baseMonth, :effectiveReserve, :now, CAST(:causes AS JSONB))
+				""")
+				.param("id", resultId).param("runId", runId)
+				.param("minimumBalance", minimumBalance)
+				.param("maximumShortfall", maximumShortfall)
+				.param("safetyMargin", safetyMargin)
+				.param("now", NOW).param("publicId", publicId)
+				.param("baseMonth", NOW.atZoneSameInstant(ZoneId.of("Asia/Seoul"))
+						.toLocalDate().withDayOfMonth(1))
+						.param("effectiveReserve", effectiveReserve)
+						.param("causes", causeContributionsJson)
 				.update();
 	}
 }

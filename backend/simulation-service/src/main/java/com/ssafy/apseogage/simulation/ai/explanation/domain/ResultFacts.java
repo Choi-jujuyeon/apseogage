@@ -32,7 +32,8 @@ import java.util.Objects;
  * @param reserveRecoveryAt    예비비가 회복되는 날
  * @param baseMonth            계산 기준월
  * @param basis                버전·기준 시각·가정
- * @param causes               원인 기여도. <b>생산자 부재로 지금은 항상 빈 목록</b> ({@code OQ-032})
+ * @param causes               원인 기여도 ({@code SimulationJobWorker}·BE-025 가 생산한다).
+ *     카드 전개(BE-028~033)가 아직 없어 <b>지금은 항상 빈 목록</b> ({@code OQ-032})
  */
 public record ResultFacts(
 		String resultPublicId,
@@ -62,7 +63,7 @@ public record ResultFacts(
 		return firstCashGapAt == null;
 	}
 
-	/** 원인 기여도를 아직 제공할 수 없는 상태인가 ({@code BE-025} 미착수). */
+	/** 원인 기여도를 아직 제공할 수 없는 상태인가 (카드가 없거나 {@code cause_contributions}가 비어 있음). */
 	public boolean causesUnavailable() {
 		return causes.isEmpty();
 	}

@@ -73,7 +73,14 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			 LIMIT 1
 			""";
 
-	/** 월 단위만 읽는다. 일 단위(30일 진단)는 이 질의 범위가 아니다 (FR-SIM-003). */
+	/**
+	 * 월 단위만 읽는다. 일 단위(30일 진단)는 이 질의 범위가 아니다 (FR-SIM-003).
+	 *
+	 * <p>{@code data_type = 'SCENARIO'} — 계획 대비 비교(BASELINE/SCENARIO 병기, S15P21A308-260)
+	 * 도입 이후 같은 Run 에 두 계열이 함께 저장된다. dailyRisk 등 다른 AI 컨텍스트가
+	 * 계획 결과 하나만 노출하는 것과 같은 이유로, AI 도 계획(SCENARIO) 축만 본다.
+	 * 필터가 없으면 같은 달이 두 번 섞여 나가고 동률 정렬 순서가 DB 임의가 된다.
+	 */
 	private static final String TIMELINE_SQL = """
 			SELECT t.period_start     AS period_start,
 			       t.period_end       AS period_end,
@@ -83,6 +90,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			  FROM simulation.simulation_timeline t
 			 WHERE t.simulation_run_id = :runId
 			   AND t.granularity       = 'MONTHLY'
+			   AND t.data_type         = 'SCENARIO'
 			 ORDER BY t.period_start
 			""";
 

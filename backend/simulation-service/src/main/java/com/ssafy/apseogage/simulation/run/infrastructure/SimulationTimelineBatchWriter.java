@@ -11,11 +11,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * {@code simulation_timeline} 42행(DAILY 30 + MONTHLY 12)을 JDBC batch insert 한 번으로 넣는다
- * (Spec 2026-09-10-simulation-result-persistence §트랜잭션 경계).
+ * {@code simulation_timeline} 54행(DAILY 30(SCENARIO) + MONTHLY 12(SCENARIO) + MONTHLY 12(BASELINE))을
+ * JDBC batch insert 한 번으로 넣는다 (Spec 2026-09-10-simulation-result-persistence §트랜잭션 경계,
+ * BE-025 Spec 2026-09-11-baseline-plan-comparison §구현범위 5).
  *
  * <p>{@link SimulationTimeline}은 {@code simulation_timeline_id}가 {@code IDENTITY} 라
- * Hibernate 가 insert 를 배치로 묶지 못한다 — {@code saveAll}을 쓰면 42회 왕복이 된다.
+ * Hibernate 가 insert 를 배치로 묶지 못한다 — {@code saveAll}을 쓰면 54회 왕복이 된다.
  * 이 클래스는 {@link JdbcTemplate#batchUpdate}로 한 번의 배치 전송만 한다.
  *
  * <p>호출자의 트랜잭션 안에서 실행돼야 한다 — {@code JdbcTemplate}은 Spring 트랜잭션 동기화를
