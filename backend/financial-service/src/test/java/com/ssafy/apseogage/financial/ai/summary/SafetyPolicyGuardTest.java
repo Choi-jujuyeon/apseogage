@@ -57,6 +57,18 @@ class SafetyPolicyGuardTest {
 			assertThat(verdict.passed()).isTrue();
 		}
 
+		@ParameterizedTest
+		@ValueSource(strings = {
+				// 한 원소에 두 문장이 들어와도 문장별로 본다.
+				"대출 상환이 몰려 있습니다. 절세 방법을 알아보세요.",
+				// 소수점·날짜의 마침표를 문장 경계로 쓰면 정상 문장이 조각난다.
+				"대출 금리는 3.5%입니다. 절세 방법을 알아보세요.",
+				"대출 만기는 2026.09.11입니다. 절세 방법을 알아보세요."})
+		@DisplayName("한 문단 안에서도 문장 단위로 본다")
+		void axesInDifferentSentencesOfOneParagraphPass(String paragraph) {
+			assertThat(guard.inspect(List.of(paragraph)).passed()).isTrue();
+		}
+
 		@Test
 		@DisplayName("빈 목록과 빈 문장은 통과한다")
 		void emptyPasses() {
@@ -85,6 +97,20 @@ class SafetyPolicyGuardTest {
 		@DisplayName("상품 + 권유가 한 문장에 있으면 폐기한다")
 		void detects(String sentence) {
 			SafetyPolicyGuard.Verdict verdict = guard.inspect(List.of(sentence));
+
+			assertThat(verdict.passed()).isFalse();
+			assertThat(verdict.reasons()).contains(Reason.PRODUCT_SOLICITATION);
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {
+				// 줄바꿈은 문장 경계가 아니다. 한 문장이므로 두 축이 만난다.
+				"사업자대출을\n알아보세요.",
+				// 문단 안의 한 문장만 위반이어도 잡는다.
+				"사업자대출을 알아보세요. 지출을 확인하세요."})
+		@DisplayName("문단 안에 섞여 있어도 폐기한다")
+		void detectsInsideParagraph(String paragraph) {
+			SafetyPolicyGuard.Verdict verdict = guard.inspect(List.of(paragraph));
 
 			assertThat(verdict.passed()).isFalse();
 			assertThat(verdict.reasons()).contains(Reason.PRODUCT_SOLICITATION);

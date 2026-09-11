@@ -101,3 +101,23 @@ ERD·schema ownership·scenario README·SCN 구현 상태·CURRENT_STATE를 맞�
 - 공개 SCN/Gateway·FE 연결 및 실제 HTTP 검증은 미완료다. Draft MR 제목·본문을 준비하며
   실제 커밋·원격 SHA는 Git 이력과 저장소 밖 MR 인계 파일에 남긴다.
   MR 생성·병합, Jira 수동 상태 변경, 공유 DB 적용은 승인 범위에 포함하지 않는다.
+
+## 2026-09-11 MR 충돌 해소
+
+최초 푸시 `937449c` 이후 Develop이 `cbc7fb1`에서 `9bab663`으로 갱신됐다.
+277·278·279와 AI 후속 수정이 병합됐으며 `git merge-tree`에서 충돌은
+`docs/CURRENT_STATE.md` 상단 한 곳으로 재현됐다. 285·279·278 기록을 모두 보존한
+해결본을 준비했으며 DB Migration·고정 아키텍처에 추가 변경은 없다.
+
+- 실제 브랜치를 변경하기 전 별도 병합 후보 복사본에서 Java 21과 기존 UTF-8 compilation
+  init script로 `:simulation-service:test :simulation-service:bootJar --rerun-tasks --continue
+  --console=plain`을 직접 실행했다. **18:11 KST, 170 suites·907개 테스트,
+  실패/오류/생략 0, BUILD SUCCESSFUL(2분 12초)**다. 기존 JVM/사용 중단 API 경고는 남는다.
+- 사용자가 최신 Develop을 285에 로컬 병합하고 후속 커밋·푸시하는 것을 승인했다.
+  승인 후 fetch에서도 source `937449c`와 Develop `9bab663`은 같았다. 실제 병합 결과와
+  검증 후보의 Git blob을 비교해 코드·테스트·설정이 동일하며 문서 해결본도 같음을 확인했다.
+  이후 변경은 이 검증 이력과 CURRENT_STATE 기록뿐이다. 승인 후 전체 테스트를 중복 실행하지 않았다.
+- 최신 Develop의 자동 병합 변경은 그대로 재사용한다. 이번 해결로 공개 API·프론트 기능,
+  Financial/Python 통합 검증, 공유 DB 적용을 완료한 것으로 처리하지 않는다.
+  원격 MR 생성·병합이나 Jira 수동 상태 변경은 하지 않는다. 최종 커밋·원격 SHA는
+  Git 이력과 저장소 밖 MR 인계 파일을 따른다.

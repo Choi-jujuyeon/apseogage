@@ -139,6 +139,20 @@ class AiServiceSummaryGeneratorTest {
 		}
 
 		@Test
+		@DisplayName("코드 없는 재생성도 수정 지시를 보낸다 — 내부 flag 는 싣지 않는다")
+		void retryWithoutCodesSendsInstruction() {
+			AiServiceSummaryGenerator generator = respondWith(200,
+					"{\"headline\":\"x\",\"body\":[],\"limitations\":[],\"followUpQuestions\":[]}");
+
+			generator.generate(context().retryWith(List.of()));
+
+			String sent = lastBody.get();
+			assertThat(sent).contains("확정 수치의 값을 그대로 옮겨 적어라");
+			// retry 는 호출 상태이지 LLM 입력이 아니다. 본문 키는 계약이 정한 것뿐이다.
+			assertThat(sent).doesNotContain("retry");
+		}
+
+		@Test
 		@DisplayName("호출자 이름을 헤더에 붙인다 (규약 §13.2)")
 		void sendsCallerHeader() throws IOException {
 			AtomicReference<String> caller = new AtomicReference<>();

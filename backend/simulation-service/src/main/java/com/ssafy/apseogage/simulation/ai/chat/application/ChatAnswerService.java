@@ -294,22 +294,23 @@ public class ChatAnswerService {
 					verifier.verify(draft, assembled.metrics(), assembled.timepoints());
 			lastVerification = verification;
 
+			// 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+			// 숫자 불일치 여부와 무관하게 안전 위반은 즉시 폐기한다.
+			SafetyPolicyGuard.Verdict safety =
+					safetyGuard.inspect(draft.allSentences());
+
+			if (!safety.passed()) {
+				// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+				// 숫자 불일치도 함께 남긴다 — 폐기로 끝나므로 여기가 마지막 기록이다.
+				log.warn("답변 안전정책 위반. 폐기한다. attempt={} reasons={} mismatch={} codes={}",
+						attempt, safety.reasons(), verification.mismatchCount(),
+						verification.mismatchedCodes());
+				return ChatAnswer.discardedBySafety(
+						assembled.metrics(), assembled.sources(),
+						context.basis(), warnings);
+			}
+
 			if (verification.passed()) {
-				// 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
-				// 재생성하지 않는다 — 같은 성향이 재현될 가능성이 높고, 재시도 정책
-				// 재설계는 S15P21A308-298 범위다.
-				SafetyPolicyGuard.Verdict safety =
-						safetyGuard.inspect(draft.allSentences());
-
-				if (!safety.passed()) {
-					// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
-					log.warn("답변 안전정책 위반. 폐기한다. attempt={} reasons={}",
-							attempt, safety.reasons());
-					return ChatAnswer.discardedBySafety(
-							assembled.metrics(), assembled.sources(),
-							context.basis(), warnings);
-				}
-
 				// 후속 질문은 allSentences() 에 없지만 화면에는 표시된다.
 				// 위반한 질문만 빼고 답변은 살린다 (Spec 설계 4).
 				return ChatAnswer.verified(
