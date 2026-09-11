@@ -359,7 +359,8 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | status | code | 상황 |
 | --- | --- | --- |
 | 401 | `INVALID_CREDENTIALS` | 이메일 로그인 실패. 이메일·비밀번호 중 무엇이 틀렸는지 구분하지 않음 |
-| 401 | `SOCIAL_AUTH_FAILED` | 소셜 인가 코드 만료·위조 |
+| 401 | `SOCIAL_AUTH_FAILED` | 소셜 인가 코드 만료·위조. 사용자가 다시 시도하면 풀린다 (`AUTH-04`) |
+| 502 | `SOCIAL_PROVIDER_UNAVAILABLE` | 소셜 제공자 장애·타임아웃·미연동. **내부 세션을 임의 생성하지 않고** 다른 로그인 방식 또는 재시도 안내 (`AUTH-04`) |
 | 409 | `EMAIL_ALREADY_EXISTS` | 이미 가입된 이메일. 새 계정을 만들지 않고 기존 로그인 또는 계정 연결 안내 |
 | 422 | `VERIFICATION_FAILED` | 본인인증 실패·취소·만료. 계정을 연결하지 않고 기존 로그인 상태 유지 |
 | 409 | `CI_MISMATCH` | CI 불일치. 자동 병합하지 않고 별도 계정임을 안내 |

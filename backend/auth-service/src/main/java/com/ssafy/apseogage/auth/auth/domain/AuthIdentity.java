@@ -89,6 +89,40 @@ public class AuthIdentity {
 		return identity;
 	}
 
+	/**
+	 * 소셜 제공자 로그인 수단 (AUTH-04 · FR-AUTH-008).
+	 *
+	 * <p>{@code providerUserId} 는 제공자가 준 계정 식별자다. 이메일이 아니다 —
+	 * 제공자 쪽 이메일은 바뀔 수 있지만 계정 식별자는 바뀌지 않는다.
+	 * 비밀번호를 갖지 않으므로 {@code passwordHash} 는 {@code null} 이다.
+	 *
+	 * <p>{@link IdentityLinkedBy#SIGNUP} 이다 — 이 수단으로 사용자가 처음 만들어졌다는
+	 * 뜻이며, 기존 계정에 나중에 붙이는 경우(AUTH-10)와 구분된다.
+	 */
+	public static AuthIdentity social(
+			AppUser user, AuthProvider provider, String providerUserId, Instant now) {
+		Objects.requireNonNull(user, "user");
+		Objects.requireNonNull(provider, "provider");
+		Objects.requireNonNull(providerUserId, "providerUserId");
+		Objects.requireNonNull(now, "now");
+		if (provider == AuthProvider.LOCAL) {
+			throw new IllegalArgumentException("LOCAL 은 소셜 로그인 수단이 아니다.");
+		}
+
+		AuthIdentity identity = new AuthIdentity();
+		identity.user = user;
+		identity.provider = provider;
+		identity.providerUserId = providerUserId;
+		identity.linkStatus = IdentityLinkStatus.LINKED;
+		identity.linkedAt = now;
+		identity.createdAt = now;
+		identity.updatedAt = now;
+		identity.lastLoginAt = now;
+		identity.publicId = PublicId.generate(PublicId.Prefix.AUTH_IDENTITY).value();
+		identity.linkedBy = IdentityLinkedBy.SIGNUP;
+		return identity;
+	}
+
 	public void recordLogin(Instant now) {
 		lastLoginAt = Objects.requireNonNull(now, "now");
 		updatedAt = now;

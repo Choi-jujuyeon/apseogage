@@ -88,7 +88,55 @@ public class AuthGatewayController {
 			@RequestBody String body,
 			HttpServletRequest request) {
 		String requestId = (String) request.getAttribute(RequestIdFilter.ATTRIBUTE);
-		var response = authServiceClient.signup(idempotencyKey, requestId, body);
+		return preserve(authServiceClient.signup(idempotencyKey, requestId, body));
+	}
+
+	@Operation(summary = "소셜 로그인 (AUTH-04)", description = """
+			토스·카카오 인가 코드로 서비스 토큰을 발급한다. 인증이 필요 없다.
+
+			처음 로그인하는 제공자 계정이면 새 사용자를 만들고 `isNewUser` 가 `true` 다.
+			이미 연결된 수단이면 같은 `user.userId` 를 돌려준다 (FR-AUTH-008).
+
+			**이메일이 같아도 기존 계정에 자동 병합하지 않는다.** 합치려면 본인인증·CI 확인을
+			거친다 (AUTH-08 ~ AUTH-10).""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "토큰 발급 성공",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = SocialLoginResponse.class))),
+			@ApiResponse(responseCode = "400",
+					description = "VALIDATION_ERROR — 미지원 provider, 필수값 누락",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "401",
+					description = "SOCIAL_AUTH_FAILED — 인가 코드 만료·위조",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "502",
+					description = "SOCIAL_PROVIDER_UNAVAILABLE — 제공자 장애. "
+							+ "내부 세션을 만들지 않는다. 다른 로그인 방식 또는 재시도 안내",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503",
+					description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@PostMapping(value = "/social/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> socialLogin(
+			@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = SocialLoginRequest.class)))
+			@RequestBody String body,
+			HttpServletRequest request) {
+		String requestId = (String) request.getAttribute(RequestIdFilter.ATTRIBUTE);
+		return preserve(authServiceClient.socialLogin(requestId, body));
+	}
+
+	/**
+	 * Auth 의 상태·Content-Type·본문을 그대로 보존한다.
+	 *
+	 * <p>Token 이 든 응답이라 브라우저·중간 캐시에 남지 않게 막는다 (공통규약 §2).
+	 */
+	private static ResponseEntity<String> preserve(AuthServiceClient.AuthResponse response) {
 		return ResponseEntity.status(response.status())
 				.contentType(response.contentType())
 				.cacheControl(CacheControl.noStore())

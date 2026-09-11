@@ -4,6 +4,32 @@
  */
 
 export interface paths {
+    "/api/v1/auth/social/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 소셜 로그인 (AUTH-04)
+         * @description 토스·카카오 인가 코드로 서비스 토큰을 발급한다. 인증이 필요 없다.
+         *
+         *     처음 로그인하는 제공자 계정이면 새 사용자를 만들고 `isNewUser` 가 `true` 다.
+         *     이미 연결된 수단이면 같은 `user.userId` 를 돌려준다 (FR-AUTH-008).
+         *
+         *     **이메일이 같아도 기존 계정에 자동 병합하지 않는다.** 합치려면 본인인증·CI 확인을
+         *     거친다 (AUTH-08 ~ AUTH-10).
+         */
+        post: operations["socialLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/signup": {
         parameters: {
             query?: never;
@@ -58,6 +84,98 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description 토스·카카오 로그인 요청 (AUTH-04) */
+        SocialLoginRequest: {
+            /**
+             * @description 소셜 제공자
+             * @example KAKAO
+             * @enum {string}
+             */
+            provider: "TOSS" | "KAKAO";
+            /**
+             * @description 제공자 인가 코드
+             * @example AC_7c9d2f1a8b
+             */
+            authorizationCode: string;
+            /**
+             * @description 인가 코드를 받은 리다이렉트 URI. 제공자에 등록된 값과 같아야 한다
+             * @example https://app.example.com/oauth/callback
+             */
+            redirectUri: string;
+            /**
+             * @description 세션 구분용 기기 ID. 지금은 보관하지 않는다 (BE-040 범위)
+             * @example web-chrome-01
+             */
+            deviceId?: string;
+        };
+        /** @description 토스·카카오 로그인 응답 (AUTH-04) */
+        SocialLoginResponse: {
+            /**
+             * @description 액세스 토큰 (30분)
+             * @example eyJhbGciOiJSUzI1NiJ9...
+             */
+            accessToken: string;
+            /**
+             * @description 리프레시 토큰 (14일). 형식에 의존하지 않는 불투명 값
+             * @example 8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP
+             */
+            refreshToken: string;
+            /**
+             * @description 토큰 타입. 항상 Bearer
+             * @example Bearer
+             * @enum {string}
+             */
+            tokenType: "Bearer";
+            /**
+             * Format: int64
+             * @description 액세스 토큰 만료까지 남은 초
+             * @example 1800
+             */
+            expiresIn: number;
+            /**
+             * @description 이번 요청으로 사용자가 새로 만들어졌는지. true 면 온보딩으로 보낸다
+             * @example true
+             */
+            isNewUser: boolean;
+            /** @description 로그인한 사용자 */
+            user: components["schemas"]["SocialLoginResponseUser"];
+            /** @description 연결된 로그인 수단 */
+            linkedProviders: ("LOCAL" | "TOSS" | "KAKAO")[];
+        };
+        /** @description 로그인한 사용자 */
+        SocialLoginResponseUser: {
+            /**
+             * @description 사용자 공개 ID. 어떤 수단으로 로그인해도 같다 (FR-AUTH-008)
+             * @example usr_01JAV7K3M2Q8XZPWY4RTBCDEFG
+             */
+            userId: string;
+            /**
+             * Format: email
+             * @description 대표 이메일. 제공자가 주지 않으면 null
+             * @example owner@example.com
+             */
+            email?: string | null;
+            /**
+             * @description 표시명. 제공자가 주지 않으면 기본값이 들어간다
+             * @example 김사장
+             */
+            nickname: string;
+        };
+        ErrorResponse: {
+            /** Format: date-time */
+            timestamp: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            message: string;
+            details: components["schemas"]["FieldError"][];
+            requestId: string;
+        };
+        FieldError: {
+            field: string;
+            reason: string;
+            value?: unknown;
+        };
         /** @description 이메일 회원가입 요청 (AUTH-02) */
         SignupRequest: {
             /**
@@ -135,21 +253,6 @@ export interface components {
              */
             nickname: string;
         };
-        ErrorResponse: {
-            /** Format: date-time */
-            timestamp: string;
-            /** Format: int32 */
-            status: number;
-            code: string;
-            message: string;
-            details: components["schemas"]["FieldError"][];
-            requestId: string;
-        };
-        FieldError: {
-            field: string;
-            reason: string;
-            value?: unknown;
-        };
     };
     responses: never;
     parameters: never;
@@ -159,6 +262,66 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    socialLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SocialLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description 토큰 발급 성공 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SocialLoginResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — 미지원 provider, 필수값 누락 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SOCIAL_AUTH_FAILED — 인가 코드 만료·위조 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SOCIAL_PROVIDER_UNAVAILABLE — 제공자 장애. 내부 세션을 만들지 않는다. 다른 로그인 방식 또는 재시도 안내 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     signup: {
         parameters: {
             query?: never;
