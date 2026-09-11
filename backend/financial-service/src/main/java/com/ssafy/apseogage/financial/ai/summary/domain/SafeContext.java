@@ -20,6 +20,7 @@ import java.util.Objects;
  * @param unmatchedCount    미대사 정산 수
  * @param dataCoverageDays  데이터가 있는 일수. null 이면 알 수 없음
  * @param confidenceLevel   Twin 신뢰 수준
+ * @param mismatched        재생성 요청일 때 앞선 시도에서 어긋난 지표 코드. <b>값은 담지 않는다</b>
  */
 public record SafeContext(
 		YearMonth month,
@@ -27,10 +28,41 @@ public record SafeContext(
 		int unclassifiedCount,
 		int unmatchedCount,
 		Integer dataCoverageDays,
-		String confidenceLevel) {
+		String confidenceLevel,
+		List<String> mismatched) {
 
 	public SafeContext {
 		Objects.requireNonNull(month, "month");
 		metrics = List.copyOf(Objects.requireNonNull(metrics, "metrics"));
+		mismatched = List.copyOf(Objects.requireNonNullElse(mismatched, List.of()));
+	}
+
+	/** 첫 시도. */
+	public SafeContext(
+			YearMonth month,
+			List<SummaryMetric> metrics,
+			int unclassifiedCount,
+			int unmatchedCount,
+			Integer dataCoverageDays,
+			String confidenceLevel) {
+
+		this(month, metrics, unclassifiedCount, unmatchedCount,
+				dataCoverageDays, confidenceLevel, List.of());
+	}
+
+	/**
+	 * 재생성 시도.
+	 *
+	 * <p>어긋난 <b>지표 코드만</b> 알려 준다. 값을 보내면 모델이 그 값을 문장에 그대로
+	 * 박아 통과시키므로, 검증이 "AI 가 맞는지"가 아니라 "AI 가 지시를 따랐는지"를 보는
+	 * 것이 된다. 챗봇·결과 설명과 같은 규칙이다.
+	 */
+	public SafeContext retryWith(List<String> mismatchedCodes) {
+		return new SafeContext(month, metrics, unclassifiedCount, unmatchedCount,
+				dataCoverageDays, confidenceLevel, mismatchedCodes);
+	}
+
+	public boolean isRetry() {
+		return !mismatched.isEmpty();
 	}
 }

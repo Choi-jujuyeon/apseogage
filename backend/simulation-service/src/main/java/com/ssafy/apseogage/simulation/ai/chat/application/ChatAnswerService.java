@@ -54,9 +54,24 @@ public class ChatAnswerService {
 	/** 계약이 정한 제안 상한. AI 가 더 많이 제안하면 자른다. */
 	private static final int MAX_TOOL_CALLS = 3;
 
-	/** 문장 생성을 한 번 시도할 최소 여유. 이보다 적으면 시작하지 않는다. */
-	// AiServiceAnswerNarrator: 연결 2초 + 읽기 20초, 검증 여유 2초.
-	private static final Duration MIN_NARRATION = Duration.ofSeconds(24);
+	/**
+	 * 1차 문장 생성 최소 여유. 연결 2 + 읽기 20 + 검증 2 = 24초.
+	 *
+	 * <p>이보다 적으면 시작하지 않는다 — 시작해 놓고 중간에 끊으면 소모한 시간을
+	 * 되돌릴 수 없다.
+	 */
+	private static final Duration MIN_FIRST_NARRATION = Duration.ofSeconds(24);
+
+	/**
+	 * 재생성 최소 여유. 연결 2 + 읽기 10 + 검증 2 = 14초.
+	 *
+	 * <p><b>1차와 같은 값을 쓰면 재생성이 영원히 시작되지 않는다.</b> 24초를 두 번
+	 * 요구하면 48초가 필요한데 전체 예산은 40초다. 계약은 "생성(재생성 포함) 25초"이므로
+	 * 재생성은 1차보다 짧은 상한을 갖는 것이 맞다 (`AI-11` §3, `AiServiceAnswerNarrator`).
+	 *
+	 * <p>게이트가 <b>남은 예산</b>을 보므로 전체 40초를 넘지 않는다.
+	 */
+	private static final Duration MIN_RETRY_NARRATION = Duration.ofSeconds(14);
 
 	/** 조회를 한 번 시도할 최소 여유. */
 	private static final Duration MIN_TOOLS = Duration.ofSeconds(1);
@@ -245,7 +260,9 @@ public class ChatAnswerService {
 		VerificationResult lastVerification = null;
 
 		for (int attempt = 1; attempt <= 2; attempt++) {
-			if (!budget.canStart(MIN_NARRATION)) {
+			// 시도마다 필요한 여유가 다르다. 재생성은 짧은 상한을 쓰므로 적게 요구한다.
+			Duration minimum = attempt == 1 ? MIN_FIRST_NARRATION : MIN_RETRY_NARRATION;
+			if (!budget.canStart(minimum)) {
 				// 재생성할 시간이 없다. 첫 시도가 있었다면 그 판정을 쓴다 (Spec E11).
 				break;
 			}

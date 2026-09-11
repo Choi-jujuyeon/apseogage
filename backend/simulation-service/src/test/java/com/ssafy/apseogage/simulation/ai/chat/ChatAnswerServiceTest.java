@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 
 /**
@@ -493,6 +495,73 @@ class ChatAnswerServiceTest {
 	}
 
 	@Nested
+	@DisplayName("재생성 예산 (S15P21A308-298)")
+	class RetryBudget {
+
+		/** 호출될 때마다 시계를 정해진 만큼 밀어 LLM 지연을 흉내내는 Narrator. */
+		private final class DelayingNarrator implements AnswerNarrator {
+
+			private final AtomicLong nanos;
+			private final long delayNanos;
+			private final List<GeneratedSummary> scripted;
+			private int calls;
+
+			private DelayingNarrator(AtomicLong nanos, long delaySeconds,
+					GeneratedSummary... scripted) {
+				this.nanos = nanos;
+				this.delayNanos = delaySeconds * 1_000_000_000L;
+				this.scripted = List.of(scripted);
+			}
+
+			@Override
+			public GeneratedSummary narrate(ChatSafeContext context) {
+				nanos.addAndGet(delayNanos);
+				return scripted.get(Math.min(calls++, scripted.size() - 1));
+			}
+
+			int calls() {
+				return calls;
+			}
+		}
+
+		private ChatAnswer answerWithClock(AtomicLong nanos, DelayingNarrator narrator) {
+			return service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start(nanos::get));
+		}
+
+		@Test
+		@DisplayName("1차가 18초 걸려도 재생성이 시작된다 — 남은 22초는 짧은 상한에 충분하다")
+		void retryStartsAfterSlowFirstAttempt() {
+			AtomicLong nanos = new AtomicLong();
+			DelayingNarrator narrator = new DelayingNarrator(nanos, 18,
+					new GeneratedSummary("순현금흐름은 9,999,999원입니다.", List.of(), List.of()),
+					new GeneratedSummary("8월 순현금흐름은 1,240,000원입니다.", List.of(), List.of()));
+
+			ChatAnswer answer = answerWithClock(nanos, narrator);
+
+			// 예전에는 매 시도마다 24초를 요구해 여기서 재생성이 시작되지 않았다.
+			assertThat(narrator.calls()).as("재생성이 시작돼야 한다").isEqualTo(2);
+			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
+		}
+
+		@Test
+		@DisplayName("1차가 30초를 먹으면 재생성하지 않고 폐기한다 — 남은 10초로는 못 한다")
+		void retrySkippedWhenBudgetGone() {
+			AtomicLong nanos = new AtomicLong();
+			DelayingNarrator narrator = new DelayingNarrator(nanos, 30,
+					new GeneratedSummary("순현금흐름은 9,999,999원입니다.", List.of(), List.of()));
+
+			ChatAnswer answer = answerWithClock(nanos, narrator);
+
+			assertThat(narrator.calls()).as("재생성하지 않는다").isEqualTo(1);
+			assertThat(answer.status()).isEqualTo(AnswerStatus.DISCARDED);
+			// 수치는 남는다 (FR-AI-013).
+			assertThat(answer.metrics()).isNotEmpty();
+		}
+	}
+
+	@Nested
 	@DisplayName("기준 버전 확인 (FR-AI-014)")
 	class Basis {
 
@@ -531,20 +600,39 @@ class ChatAnswerServiceTest {
 	@DisplayName("응답 예산 (계약 §3)")
 	class Budget {
 
-		@Test
-		void doesNotRetryWithoutFullHttpBudget() {
+		/**
+		 * 재생성 게이트의 경계 (`S15P21A308-298`).
+		 *
+		 * <p>이 테스트는 전에 "1차가 18초 걸리면 재생성하지 않는다"를 고정했다. 그것은
+		 * 매 시도마다 24초를 요구한 결과였고, 계약이 "생성(재생성 포함) 25초"라고
+		 * 정한 것과 어긋났다 — 24초를 두 번 요구하면 48초가 필요해 재생성이 사실상
+		 * 도달 불가능했다.
+		 *
+		 * <p>이제 재생성은 <b>짧은 상한(연결 2 + 읽기 10 + 검증 2 = 14초)</b> 기준으로
+		 * 판정한다. 보호하던 성질("예산이 없으면 시작하지 않는다")은 경계에서 더
+		 * 날카롭게 확인한다.
+		 */
+		@ParameterizedTest(name = "{0}초 경과 → 시도 {1}회")
+		@CsvSource({"26, 2", "27, 1"})
+		@DisplayName("재생성은 남은 예산이 14초 이상일 때만 시작한다")
+		void retryGateFollowsRetryTimeout(long elapsedSeconds, int expectedCalls) {
 			AtomicLong now = new AtomicLong();
-			java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+			java.util.concurrent.atomic.AtomicInteger calls =
+					new java.util.concurrent.atomic.AtomicInteger();
 			AnswerNarrator narrator = safe -> {
 				calls.incrementAndGet();
-				now.set(java.time.Duration.ofSeconds(18).toNanos());
+				now.set(java.time.Duration.ofSeconds(elapsedSeconds).toNanos());
 				return new GeneratedSummary("매출은 999,999,999원입니다.", List.of(), List.of());
 			};
+
 			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
 					executorReturning(List.of(storeResult())))
 					.answer(context(), question(), ResponseBudget.start(now::get));
+
+			assertThat(calls.get()).isEqualTo(expectedCalls);
+			// 어느 쪽이든 폐기이고 수치는 남는다 (FR-AI-013).
 			assertThat(answer.status()).isEqualTo(AnswerStatus.DISCARDED);
-			assertThat(calls.get()).isEqualTo(1);
+			assertThat(answer.metrics()).isNotEmpty();
 		}
 
 		@Test
