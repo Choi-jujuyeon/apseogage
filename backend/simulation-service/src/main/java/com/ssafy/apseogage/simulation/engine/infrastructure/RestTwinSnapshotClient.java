@@ -4,7 +4,6 @@ import com.ssafy.apseogage.simulation.common.web.RequestIdFilter;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
-import com.ssafy.apseogage.simulation.engine.domain.TwinSnapshot;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -29,13 +28,12 @@ import org.springframework.web.client.RestClientException;
  * <p>compose private-network 안의 호출이다 (규약 §13.2). 사용자 문맥은 헤더로 넘긴다 —
  * 도메인 서비스는 필수 헤더가 없으면 401 로 거절한다 (fail-closed, OQ-013).
  *
- * <p>응답을 Engine 입력({@link TwinSnapshot})으로 옮긴다. FIN-I01 은 원문 거래를 담지 않고
- * 집계만 주므로 (NFR-032) 여기서 <b>반복 흐름을 기간 안의 날짜로 펼친다</b>:
- * <ul>
- *   <li>{@code recurringFlows[].dayOfMonth} → 기준일부터 horizon 끝까지 매월 그 날. 월말을 넘으면 말일 ({@code PLANNED})
- *   <li>{@code expectedFlows[].expectedAt} → 그 날 한 번 ({@code EXPECTED})
- *   <li>{@code currentCashBalance} → 시작 잔액
- * </ul>
+ * <p>{@link #fetchProjectionInputs}가 응답 하나를 <b>일별 30일·월별 기준월 포함 12개월</b> 두 축의
+ * Engine 입력({@link com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput}·
+ * {@link com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput})으로 정규화한다
+ * (BE-023, 1 SimulationRun = 1 Twin Snapshot). FIN-I01 은 원문 거래를 담지 않고 집계만 주므로
+ * (NFR-032) 여기서 <b>반복 흐름을 기간 안의 날짜로 펼친다</b> — 두 축의 상한·규칙이 다르다.
+ * 자세한 규칙은 {@link #toDailyLedgerInput}·{@link #toMonthlyProjectionInput} 참조.
  *
  * <p>Money 는 원 단위 정수다. 응답에 소수가 오면 계약 위반이라 그대로 실패시킨다.
  */
@@ -62,7 +60,40 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	}
 
 	@Override
-	public Fetched fetch(long businessId, long storeId, long twinVersion, String requestId) {
+	public ProjectionInputs fetchProjectionInputs(
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId) {
+		Map<String, Object> body = fetchBody(businessId, storeId, twinVersion, requestId);
+
+		long twinVersionId;
+		long versionNo;
+		try {
+			twinVersionId = lng(body.get("twinVersionId"));
+			versionNo = lng(body.get("versionNo"));
+		} catch (TwinUnavailableException malformed) {
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+		}
+		if (versionNo != twinVersion) {
+			// 요청한 버전과 다른 것이 오면 그 결과는 이 Job 의 결과가 아니다.
+			throw new TwinUnavailableException(
+					"요청한 twinVersion=" + twinVersion + " 인데 versionNo=" + versionNo + " 가 왔다", null);
+		}
+		LocalDate baseDate;
+		try {
+			baseDate = OffsetDateTime.parse(str(body, "asOf")).atZoneSameInstant(KST).toLocalDate();
+		} catch (TwinUnavailableException | java.time.format.DateTimeParseException malformed) {
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+		}
+
+		com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput daily =
+				toDailyLedgerInput(body, storeId, twinVersion, minimumReserve, baseDate);
+		com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput monthly =
+				toMonthlyProjectionInput(body, storeId, twinVersion, minimumReserve, baseDate);
+
+		return new ProjectionInputs(daily, monthly, twinVersionId);
+	}
+
+	/** 두 조회 메서드가 공유하는 HTTP GET — 같은 오류 분류(BR-020, fail-closed)를 그대로 쓴다. */
+	private Map<String, Object> fetchBody(long businessId, long storeId, long twinVersion, String requestId) {
 		Map<String, Object> body;
 		try {
 			body = restClient.get()
@@ -90,56 +121,14 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		if (body == null) {
 			throw new TwinUnavailableException("Twin 응답이 비어 있다", null);
 		}
-		return toFetched(body, storeId, twinVersion);
-	}
-
-	/** 기준일부터 {@code horizonMonths} 를 넉넉히 덮도록 13개월치를 펼친다 — Engine 이 기간 밖은 버린다. */
-	private static Fetched toFetched(Map<String, Object> body, long storeId, long twinVersion) {
-		LocalDate baseDate = OffsetDateTime.parse(str(body, "asOf")).atZoneSameInstant(KST).toLocalDate();
-		long twinVersionId = lng(body.get("twinVersionId"));
-		long versionNo = lng(body.get("versionNo"));
-		if (versionNo != twinVersion) {
-			// 요청한 버전과 다른 것이 오면 그 결과는 이 Job 의 결과가 아니다.
-			throw new TwinUnavailableException(
-					"요청한 twinVersion=" + twinVersion + " 인데 versionNo=" + versionNo + " 가 왔다", null);
-		}
-
-		List<CashflowEntry> entries = new ArrayList<>();
-		LocalDate horizonEnd = baseDate.plusMonths(13);
-
-		for (Map<String, Object> flow : list(body.get("recurringFlows"))) {
-			Money amount = signed(flow);
-			int dayOfMonth = (int) lng(flow.get("dayOfMonth"));
-			YearMonth ym = YearMonth.from(baseDate);
-			while (!ym.atDay(1).isAfter(horizonEnd)) {
-				LocalDate date = ym.atDay(Math.min(dayOfMonth, ym.lengthOfMonth()));
-				if (!date.isBefore(baseDate)) {
-					entries.add(new CashflowEntry(date, amount, CashflowEntry.Origin.PLANNED));
-				}
-				ym = ym.plusMonths(1);
-			}
-		}
-		for (Map<String, Object> flow : list(body.get("expectedFlows"))) {
-			LocalDate date = OffsetDateTime.parse(str(flow, "expectedAt"))
-					.atZoneSameInstant(KST).toLocalDate();
-			entries.add(new CashflowEntry(date, signed(flow), CashflowEntry.Origin.EXPECTED));
-		}
-
-		TwinSnapshot snapshot = new TwinSnapshot(
-				storeId,
-				twinVersion,
-				Money.of(lng(body.get("currentCashBalance"))),
-				// 최소 유지 잔액은 Snapshot 에 없다. Worker 가 입력에서 받아 덧씌운다.
-				Money.ZERO,
-				entries);
-		return new Fetched(snapshot, twinVersionId, baseDate);
+		return body;
 	}
 
 	/**
 	 * FIN-I01 응답을 {@link com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput}으로 정규화한다
 	 * (BE-021, Spec 2026-09-10-daily-cashflow-engine §6).
 	 *
-	 * <p>기존 {@link #toFetched}(두 축 결합 경로, {@code run()})와 <b>다른 규칙</b>을 쓴다:
+	 * <p>{@link #toMonthlyProjectionInput}(월별 축)과 <b>다른 규칙</b>을 쓴다:
 	 * <ul>
 	 *   <li>{@code reconciliationStatus == MATCHED} 인 정산은 <b>버린다</b> — 실제 입금과 이미
 	 *       대사돼 계좌 거래로 잔액에 반영돼 있다. 다시 더하면 이중 계산이다 (BR-002, BR-003)
@@ -172,7 +161,7 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		try {
 			return toDailyLedgerInputOrThrow(body, storeId, twinVersion, minimumReserve, baseDate);
 		} catch (TwinUnavailableException | java.time.format.DateTimeParseException | ClassCastException malformed) {
-			// str()/lng() 는 원래 toFetched() 의 "네트워크·타임아웃은 재시도 가능" 문맥에서
+			// str()/lng() 는 "네트워크·타임아웃은 재시도 가능" 문맥(fetchBody)에서도 재사용되므로
 			// TwinUnavailableException 을 던진다. DateTimeParseException(날짜 형식 오류)·
 			// ClassCastException(타입이 다른 필드, 예: limitations 가 문자열)도 같은 성격이다.
 			// 이 메서드는 이미 응답 본문을 받은 뒤라 재시도로 나아지지 않는다 — 필드가 없거나
@@ -455,6 +444,9 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		if (v instanceof Number n && n.doubleValue() == Math.rint(n.doubleValue())) {
 			return n.longValue();
 		}
-		throw new TwinUnavailableException("FIN-I01 금액·ID 는 정수여야 한다: " + v, null);
+		// 값(v) 자체는 금액·ID 원문일 수 있어 예외 메시지·로그에 옮기지 않는다 (NFR-008, NFR-032).
+		// 타입만 남긴다 — 재현·디버깅에는 "정수가 아니다"라는 사실과 실제 타입이면 충분하다.
+		throw new TwinUnavailableException(
+				"FIN-I01 금액·ID 는 정수여야 한다: type=" + (v == null ? "null" : v.getClass().getSimpleName()), null);
 	}
 }

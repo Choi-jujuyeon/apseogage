@@ -133,4 +133,16 @@ public record MonthlyProjectionInput(
 	public YearMonth baseMonth() {
 		return YearMonth.from(baseDate);
 	}
+
+	/**
+	 * {@code monthlyGoals}만 바꾼 새 입력을 만든다 (BE-024, Spec 2026-09-11-dashboard-goal-metrics
+	 * §구현범위 5). Twin 정규화({@code RestTwinSnapshotClient})는 목표를 모르므로 {@code null}로
+	 * 만들고, Worker가 {@link MonthlyGoals}를 계산한 뒤 이 메서드로 주입한다. canonical 생성자를
+	 * 다시 타므로 12칸 검증이 재적용된다.
+	 */
+	public MonthlyProjectionInput withMonthlyGoals(List<Money> monthlyGoals) {
+		return new MonthlyProjectionInput(storeId, twinVersion, baseDate, balanceAsOf, openingBalance,
+				monthStartBalance, actualCashIn, actualCashOut, minimumReserve, monthlyGoals,
+				coverageThrough, confidenceLevel, limitations, entries);
+	}
 }

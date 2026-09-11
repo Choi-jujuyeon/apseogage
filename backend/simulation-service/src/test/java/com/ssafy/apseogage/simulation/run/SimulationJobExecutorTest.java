@@ -17,6 +17,7 @@ import com.ssafy.apseogage.simulation.run.infrastructure.ProcessedEventRepositor
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationRunRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationTimelineRepository;
 import com.ssafy.apseogage.simulation.run.support.StubTwinSnapshotPort;
 import java.time.Instant;
 import java.util.Map;
@@ -68,6 +69,9 @@ class SimulationJobExecutorTest {
 	@Autowired
 	private SimulationResultRepository results;
 
+	@Autowired
+	private SimulationTimelineRepository timelines;
+
 	@BeforeEach
 	void reset() {
 		// 실행이 붙은 뒤로 Job 은 Run·Result 를 남긴다. FK 순서대로 지운다.
@@ -79,6 +83,7 @@ class SimulationJobExecutorTest {
 	/** 다른 테스트 클래스의 {@code jobs.deleteAll()} 이 FK 에 걸리지 않게 여기서 만든 행은 여기서 치운다. */
 	@AfterEach
 	void cleanRunsAndResults() {
+		timelines.deleteAll();
 		results.deleteAll();
 		runs.deleteAll();
 	}

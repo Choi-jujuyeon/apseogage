@@ -85,7 +85,7 @@ public class SimulationJobQuery {
 				job.getJobType(),
 				job.getStatus(),
 				job.getScenarioVersionNo(),
-				job.getTwinVersionId(),
+				job.getTwinVersionNo(),
 				progress,
 				error,
 				null,

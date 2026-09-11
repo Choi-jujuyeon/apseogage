@@ -87,6 +87,22 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/sim
 > 두 값은 접수 요청 해시에 포함되어 같은 키·다른 버전을 `409 IDEMPOTENCY_KEY_REUSED`로 가른다.
 > 영향: `FE-020`(Job 상태 UI)·프론트 SIM-01 호출부는 두 필드를 항상 실어야 한다.
 
+> **2026-09-11 확인 — `minimumReserve`를 보낼 자리가 없다 (`OQ-040` `OPEN`).**
+> Worker(`SimulationInput.parse`)는 접수 Snapshot의 `input.minimumReserve`를 읽고 **없으면 0원**으로
+> 채우는데, 이 Body에도 `FIN-I01` 응답에도 그 필드가 없다. 그래서 프로덕션 경로에서 이 값은 항상
+> 0원이고, **최소 유지 잔액 위반(`BR-006`)이 절대 발생하지 않는다** — `dailyRisk.firstReserveBreachAt`·
+> `monthlyRisk.firstReserveBreachMonth`가 언제나 `null`이 되고 `minimumReserveMargin`이 최저 잔액과
+> 같아진다. 승인된 출처는 `core.store.minimumReserveAmount`(STORE)인데 `core`는 Auth 소유라
+> Simulation이 직접 읽을 수 없다. **이 각주는 필드를 추가한 것이 아니다** — 어느 경로로 값을
+> 전달할지는 `docs/open-questions.md` `OQ-040`의 결정 사항이며, 결정 전까지 이 응답의 위험 지표를
+> "위반 없음"으로 해석하지 않는다.
+
+> **2026-09-11 확인 — `horizonMonths`는 월별 축 계산에 더 이상 반영되지 않는다 (`OQ-038` `OPEN`).**
+> BE-023이 Worker를 `runDaily`/`runMonthly` 분리 호출로 옮기면서, 월별 축은 FR-SIM-003이 정한 대로
+> 항상 기준월 포함 12개월 고정이다. 접수된 `horizonMonths` 값은 재현 메타데이터(`input_snapshot`)에
+> 그대로 기록되지만 계산에 쓰인 값이라고 주장하지 않는다. 이 필드의 계약 자체를 재정의할지는
+> `docs/open-questions.md` `OQ-038`의 결정 사항이다 — 이 각주는 그 결정을 대신하지 않는다.
+
 ---
 
 ### 2. Response — 202 Accepted
@@ -253,7 +269,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | resultId/runType | 결과 ID와 FINAL/REEVALUATED | string/enum |
 | basis | 기준일·기준월·Twin·Scenario·Engine 버전 | object |
 | verdict | 안전·주의·위험 판정과 근거 | object |
-| summary | 연간/월평균 순현금흐름·음수 월 수·기간 말 잔액 등 12개월 요약. 일별·월별 위험은 아래 전용 객체 사용 | object |
+| summary | 연간/월평균 순현금흐름·음수 월 수·기간 말 잔액 등 12개월 요약. **위험 지표(최저 잔액·시점·Cash Gap·최소 유지 잔액 위반·목표 마진)는 담지 않는다** — 해상도별로 `dailyRisk`·`monthlyRisk`를 쓴다 | object |
 | dailyRisk | SIM-03과 동일한 30일 일별 위험 지표와 `riskBasis` | object |
 | monthlyRisk | 기준월 포함 12개월의 월말 위험·월별 목표 지표와 `riskBasis`. 최초 위반 월과 월별 최대 부족액을 포함하고 `minimumGoalMargin`은 월별 목표가 없으면 null | object |
 | currentMonthBasis | 기준월 칸의 실제 누적과 잔여 예상 분리. `monthly` 첫 칸이 이 둘의 합임을 확인하는 근거 | object |
@@ -261,8 +277,9 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | scenarioMonthly | 향후 12개월 계획 결과 | array |
 | baselineMonthly | 동일 축 기본 예상 | array |
 | operatingPolicy | v6 OperatingPolicy Snapshot, 기본 예상은 null | object/null |
-| goalEvaluation | v6 GoalEvaluation의 월별 목표·미달·성과·해상도 | object |
-| causeContributions | 카드·요인별 영향 | array |
+| goalEvaluation | v6 GoalEvaluation의 월별 목표·미달·성과·해상도. 운영 유형이 없는 `BASELINE`은 null이며 0으로 채우지 않는다 | object/null |
+| comparisonMetrics | 기본 예상 대비 추가 금융비용·신규 부채·일정 지연·계획 변경량. 기본 예상은 null | object/null |
+| causeContributions | 카드·요인별 영향. 항목은 `cardId`(가정 원인이면 null)·`label`·`impactAmount`(원, 음수는 현금 감소)·`share`(0.0~1.0). `AI-06`의 `why[]`와 **같은 4개 키**이며 같은 저장값이다 | array |
 | improvementSuggestions | Engine 재실행 기반 개선안 | array |
 | dataBasis | 출처·수집 기간·신뢰 수준·한계 | object |
 
@@ -350,12 +367,15 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
       "operatingExpense": 17000000
     }
   ],
+  "comparisonMetrics": {
+    "additionalFinanceCost": 420000,
+    "newDebt": 12000000,
+    "scheduleDelayDays": 30,
+    "changedCardCount": 2
+  },
   "causeContributions": [
-    {
-      "cardId": "card_01",
-      "label": "광고",
-      "amount": -700000
-    }
+    { "cardId": "card_01", "label": "광고", "impactAmount": -700000, "share": 0.41 },
+    { "cardId": null, "label": "겨울 매출 감소 가정", "impactAmount": -450000, "share": 0.26 }
   ],
   "improvementSuggestions": [
     {
@@ -421,6 +441,12 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 하나의 `resultId`가 `dailyRisk`와 `monthlyRisk` 두 해상도를 함께 담는다. 두 해상도를 별도 `resultId`로 나누지 않으며, 응답은 **저장된 Engine 값을 그대로 반환하고 조회 시점에 다시 계산하지 않는다.** 재실행은 새 `resultId`를 만들고 과거 결과를 소급 수정하지 않는다. SIM-03·DASH-01은 같은 `resultId`의 같은 저장값을 본다.
 
+`engineVersion`의 `1.3.0`은 **예시값이며 계약값이 아니다.** 실제 값은 결과를 만든 엔진 상수(`SimulationEngine.ENGINE_VERSION`)이고 계산 규칙이 바뀔 때만 올라간다. 소비자는 이 값을 비교·재현 키로만 쓰고 특정 버전을 가정하지 않는다.
+
+`causeContributions[]`는 **Engine 계산값**이며 `AI-06`의 `why[]`와 같은 저장값(`simulation_result.cause_contributions`)이다. 두 계약의 키 이름이 다르면 한쪽이 값을 못 읽으므로 `cardId`·`label`·`impactAmount`·`share` 네 이름을 고정한다. `share`는 상호작용을 여러 카드에 중복 귀속하지 않아 **합계가 `1.0`이 아닐 수 있다**(FR-SIM-012). `cardId`가 `null`인 항목은 결함이 아니라 카드가 아닌 가정에서 온 원인이라는 뜻이다. 기여도가 아직 계산되지 않았으면 **빈 배열**이며, 빈 배열을 "원인 없음"으로 표시하지 않는다.
+
+DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`에서 파생한다. 위험 지표는 `monthlyRisk`와 **같은 필드명**을 쓰고, `nextThreeMonthsNetCashFlow`는 `scenarioMonthly`의 기준월 **다음 달부터 3개월** `netCashFlow` 합계다(BR-036). SIM-02는 그 파생값을 별도 필드로 중복해 싣지 않는다.
+
 월별 12칸은 캘린더 월이며 **30일 일별 축 뒤에 이어 붙이지 않는다.** 두 축은 같은 입력 Snapshot과 같은 `engineVersion`에서 각각 계산한다. `currentMonthBasis`는 기준월 칸이 `actualThrough` 이전 실제 누적과 그 이후 잔여 예상의 합임을 보여주며 `monthly` 첫 칸의 `cashIn`은 `actualCashIn + expectedCashIn`, `cashOut`은 `actualCashOut + expectedCashOut`과 같아야 한다. 같은 흐름을 실제와 예상에 두 번 넣지 않는다. `firstReserveBreachMonth`는 월말 잔액이 `minimumReserveAmount` 미만인 가장 이른 월, `maximumMonthEndShortfall`은 `max(0, -minimumMonthEndBalance)`다. 월별 목표가 없는 기본 예상에서는 `minimumGoalMargin`이 `null`이며 이때 0원으로 채우지 않는다.
 
 ### 3. 오류 계약
@@ -472,7 +498,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | 기본 예상의 같은 요약 지표 | 계획과 같은 기준에서 비교 가능한 누적/평균 지표. 구체적 summary 포장 구조는 서버 담당자와 REVIEW |
 | 월별·연간 `plan - baseline` 순현금흐름 차이 | `comparisonMetrics` 등 승인된 응답 위치로 엔진 계산값 제공. 전년도 실적 차이를 카드의 인과 효과로 오인하지 않음. 브라우저에서 재계산하지 않음 |
 | 월별 현금 `cashIn`, `cashOut`, `netCashFlow`, `endingBalance` | 이번 계획의 상세·그래프·표가 동일 scenarioMonthly에서 나옴. baselineMonthly 유입/유출은 비교 상세 확장 시 같은 정의로 제공하며 `revenue`/`operatingExpense`를 현금 유입/유출로 대신 쓰지 않음 |
-| `summary.minimumBalanceAt`, `summary.firstCashGapAt`, `goalEvaluation.riskResolution` | 월중 위험은 원래 일별 시점 보존. 월별 응답은 월 기준으로 표시하며 월중 안전을 단정하지 않음. 기존 minimumBalanceMonth는 월 요약용이지 일별 시점의 대체 필드가 아님 |
+| `dailyRisk.minimumBalanceAt`, `dailyRisk.firstCashGapAt`, `monthlyRisk.minimumMonthEndBalanceMonth`, `goalEvaluation.riskResolution` | 월중 위험은 원래 일별 시점 보존. 월별 응답은 월 기준으로 표시하며 월중 안전을 단정하지 않음. `monthlyRisk`의 월 필드는 월 요약용이지 일별 시점의 대체 필드가 아님. **이 값들은 `summary`가 아니라 해상도별 위험 객체에 있다** |
 | `historicalActualMonthly[].netCashFlow` | 정확히 1년 전 동일 월과 대응. 미관측 월도 12칸 유지하고 null/자료 품질 표시. 0원 실적과 미관측은 다름 |
 | `dataBasis`의 계산/데이터 기준 시각 | 조회 시각을 계산 기준 시각으로 가장하지 않음. 시각·기간은 표시하고 결과/Scenario/Twin/Engine 식별자·버전은 내부 검증용으로만 유지 |
 
@@ -491,6 +517,12 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 - [ ] `basis`의 baseMonth·Twin·Scenario·Engine 버전과 `resultId`가 SIM-03·DASH-01의 동일 결과 계약과 일치한다.
 - [ ] scenarioMonthly·baselineMonthly가 같은 기준월부터 12개이고 각 행의 `cashIn - cashOut = netCashFlow` 및 전월 잔액 연결을 만족한다.
 - [ ] 연간 누적·월평균·음수 월 수, 일별 Cash Gap·Reserve Breach·`minimumReserveMargin`, 월별 `minimumGoalMargin`을 각 원래 해상도로 독립 재계산했을 때 원 단위까지 일치한다.
+- [ ] `dailyRisk.riskBasis`·`monthlyRisk.riskBasis`가 모두 존재하고 `resolution`이 각각 `DAILY`·`MONTHLY`다.
+- [ ] `goalEvaluation`·`operatingPolicy`가 `BASELINE`에서 `null`이고 `minimumGoalMargin`도 `null`이다.
+- [ ] DASH-01 `forecastSummary`의 위험 지표 필드명·값이 이 응답의 `monthlyRisk`와 같다.
+- [ ] `causeContributions[]`의 키가 `AI-06` `why[]`와 같고 같은 `resultId`에서 같은 값이 나온다.
+- [ ] `share` 합계가 `1.0`이 아니어도 응답이 유효하며 `cardId=null` 항목이 거부되지 않는다.
+- [ ] `scenarioMonthly` - `baselineMonthly`의 월별 `netCashFlow` 차이를 독립 재계산하면 원 단위까지 일치한다.
 
 
 ---

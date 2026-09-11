@@ -41,9 +41,11 @@ Jira: S15P21A308-261 (Sprint 2)
 
 요구사항과 차이:
 - `OQ-022` `RESOLVED` — 축 결합(13개월) 결함과 두 벌 저장 결정은 확정됐다. 다만 그 2단계 권고("Run당 DAILY/MONTHLY 2행")는 `resultId` 계약과 맞지 않아 **물리 저장 형태 선택을 이 Spec에 위임**한다는 제약이 같은 OQ에 기록돼 있다. 이 Spec이 형태를 고른다.
-- `OQ-031` `OPEN` — 12개월 월별 전망 숫자를 Financial이 만드는지 Simulation이 만드는지 미결이다. BE-023은 **계산된 값을 저장**하는 범위이므로 결정에 관계없이 성립한다. 입력 출처가 바뀌면 저장 컬럼이 아니라 BE-022 쪽 입력 계약이 바뀐다.
+- `OQ-031` `OPEN` — 12개월 월별 전망 숫자를 Financial이 만드는지 Simulation이 만드는지 미결이다. **저장 계층 설계(컬럼·트랜잭션·Timeline 구조)는 이 결정에 관계없이 성립한다** — 입력 출처가 바뀌면 저장 컬럼이 아니라 BE-022 쪽 입력 계약이 바뀐다. 다만 **실제 SIMULATION Job의 End-to-End 성공은 이 결정에 관계있다** — 현재 FIN-I01 계약으로는 `coverageThrough`(월별 축, `baseDate+29일`)가 요구 조건(`baseMonth+11` 말일)에 못 미쳐 Worker가 매번 `INVALID_JOB_INPUT`으로 실패한다(`OQ-037`). 이 Spec은 그 실패 상태에서도 저장 계층 자체는 완결됨을 주장하는 것이고, 실제 Job 성공은 별도로 보장하지 않는다.
 - `OQ-021` `OPEN` — 고정 Seed 기준월과 실행 시점 `asOf`의 불일치. 골든 Fixture가 `unmetRequirements`로 FR-BT-002(기준월 중복) 미충족을 선언하고 있어, 기준월 실제 누적이 0인 Fixture로는 이 경로를 검증할 수 없다. 테스트 기준에서 제외 사유로 명시한다.
 - `OQ-033` `RESOLVED` — BR-006 위반 판정이 `CashflowTimeline`(배타, 표시 규칙)과 `DailyLedger`·`MonthlyProjection`(포함, 계산 규칙)으로 갈려 있고, **현재 저장 경로가 배타 쪽이라 `first_reserve_breach_at`이 실제보다 늦게 잡힌다**(골든 CASE-09 월별 축에서 3개월 지연). Worker를 두 축 분리 호출로 옮기는 이 Spec의 §구현 범위 1이 이 부채를 함께 해소한다. `CashflowTimeline.Point.isReserveBreach`를 남긴다면 표시 범주임이 드러나게 이름과 Javadoc 근거(FR-RES-014)를 한정하고, `GoldenBaselineTest:195`·`hand-check.md:121`의 근거 오귀속 정정을 인계 대상에 포함한다.
+- `OQ-037` `OPEN` (구현 후 신설) — §구현 범위 1을 실제 Worker에 연결한 결과, 현재 FIN-I01 응답으로는 `OQ-031` 미결로 인해 SIMULATION Job이 항상 `INVALID_JOB_INPUT`으로 실패한다. 저장 계층(이 Spec)은 완결되나 실제 Job 성공은 `OQ-031` 해결 전까지 불가하다. 머지 조건은 팀 결정 사항으로 남긴다.
+- `OQ-038` `OPEN` (구현 후 신설) — SIM-01 `horizonMonths`(1~12)가 이 Spec의 축 분리 이후 월별 축 계산에 더 이상 반영되지 않는다(월별 축은 FR-SIM-003대로 항상 12개월 고정). 값은 접수 요청 그대로 `input_snapshot`에 기록되지만 계산에 쓰인 값이라고 주장하지 않는다.
 
 API 변경 여부:
 - 없음 — SIM-02·SIM-03·DASH-01의 응답 필드는 2026-09-10 확정분을 그대로 쓴다. 이 작업은 그 계약을 **만족시키는 저장 계층**을 만든다. `docs/api-spec/endpoints/sim.md`의 "저장된 Engine 값을 그대로 반환하고 조회 시점에 다시 계산하지 않는다" 문구가 이 Spec의 상위 계약이다.
@@ -58,6 +60,16 @@ Event Contract 변경 여부:
 한 `SimulationRun`의 일별·월별 두 해상도 결과와 재현 메타데이터를 `simulation` 스키마에 영속 저장하고,
 SIM-02·SIM-03·DASH-01이 **같은 `resultId`에서 재계산 없이** 같은 값을 반환하게 만든다.
 
+**이 목표의 검증은 `TwinSnapshotPort` Stub 기준이다.** 실제 FIN-I01 경로에서는 `OQ-037`(월별 축
+입력 미완결로 Job이 항상 실패)이 남아 있어, SIM-02·SIM-03·DASH-01이 실제로 값을 반환하는 것까지는
+이 Spec 완료가 보장하지 않는다.
+
+이 Spec이 만들지 않은 기존 결함도 하나 더 있다 — `OQ-039`(`simulation_run.scenario_version_id`가
+Worker 저장 경로에서 항상 `NULL`이라 조회 SQL의 `JOIN`이 매칭되지 않는다). Twin 버전 PK/번호 혼용과
+`granularity='MONTH'` 오타는 별도 브랜치(`S15P21A308-421`)가 이미 고쳐 Develop에 머지했다 — 이
+Spec 브랜치가 다음 Develop 병합 때 그 수정을 받아야 하며, 그때 이 Spec이 수정한 `SimulationResultReadTool`
+쪽과 충돌이 예상된다.
+
 현재는 세 가지가 막혀 있다.
 
 1. `SimulationJobWorker`가 두 축을 한 번에 계산해 **13개월**을 만든다 (`OQ-022`).
@@ -66,7 +78,7 @@ SIM-02·SIM-03·DASH-01이 **같은 `resultId`에서 재계산 없이** 같은 �
 
 ## 구현 범위
 
-1. **Worker의 축 분리** — `SimulationJobWorker`가 Engine을 두 번 호출한다. 일별은 `PlanningPeriod(baseDate, 30, 0)`, 월별은 `PlanningPeriod(baseDate, 0, horizonMonths)`. 두 호출은 같은 `TwinSnapshot`과 같은 `engineVersion`을 쓴다.
+1. **Worker의 축 분리** — `SimulationJobWorker`가 Engine을 두 번 호출한다. 일별은 `runDaily(DailyLedgerInput)`(BE-021, 30일), 월별은 `runMonthly(MonthlyProjectionInput)`(BE-022, 기준월 포함 12개월)이다. **`PlanningPeriod`·`engine.run()`(두 축 결합 경로)은 쓰지 않는다** — 그 경로는 30일 뒤에 12개월을 이어 붙여 13개월을 만드는 부채가 있다(OQ-022, BR-008). 두 호출은 `TwinSnapshotPort.fetchProjectionInputs()` 한 번으로 얻은 같은 Twin Snapshot과 같은 `engineVersion`을 쓴다 (원안은 `PlanningPeriod` 두 번 호출이었으나, 그 경로의 13개월 결합 부채(`OQ-022`)를 피하기 위해 이 방식으로 정정됐다 — `OQ-033`은 별개로, 이 정정이 그 위반 판정 지연 부채도 함께 해소한다는 점만 §요구사항과 차이에서 언급한다).
 2. **`simulation_result`에 월별 지표 컬럼 추가** — 일별 지표와 서로 다른 컬럼으로 둔다.
 3. **`simulation_timeline` 쓰기 구현** — Entity·Repository를 만들고 DAILY 30행 + MONTHLY 12행을 저장한다.
 4. **`granularity` 값 확정과 정정** — `DAILY` / `MONTHLY`로 고정하고 `CHECK` 제약을 추가한다. `SimulationResultReadTool`의 `'MONTH'` 리터럴을 `'MONTHLY'`로 고친다.
@@ -141,13 +153,13 @@ Worker가 이미 저장 성공 여부를 `saved` 플래그로 판정하므로, T
 `safety_margin`은 `NOT NULL`이고 현재 **일별** 마진 값이 들어간다. COMMENT만 BR-007(월별 목표)을
 가리켜 잘못돼 있다.
 
-- V7에서 `minimum_reserve_margin BIGINT NULL`을 추가하고 기존 행을 `safety_margin`에서 백필한다.
+- V8에서 `minimum_reserve_margin BIGINT NULL`을 추가하고 기존 행을 `safety_margin`에서 백필한다.
 - 전환 기간에는 두 컬럼에 같은 값을 쓴다. `minimum_reserve_margin = safety_margin` 불변식을 테스트로 고정한다.
 - `safety_margin`의 COMMENT를 "DEPRECATED — 일별 `minimumReserveMargin`. 신규 코드는 `minimum_reserve_margin`을 쓴다"로 정정한다.
 - DROP은 이 Spec 범위 밖이다. 읽는 코드가 없어진 것을 확인한 뒤 후속 Spec에서 제거한다.
 
-**롤백**: V7은 컬럼 추가·백필·COMMENT·CHECK만 하므로 되돌릴 때 데이터 손실이 없다. 실패하면 새
-Migration으로 정정하고 V7 파일은 수정하지 않는다.
+**롤백**: V8은 컬럼 추가·백필·COMMENT·CHECK만 하므로 되돌릴 때 데이터 손실이 없다. 실패하면 새
+Migration으로 정정하고 V8 파일은 수정하지 않는다.
 
 ### 6. `current_month_basis`는 JSONB로 둔다
 
@@ -186,8 +198,11 @@ Migration으로 정정하고 V7 파일은 수정하지 않는다.
 
 ## DB 영향
 
-새 Migration **`V7__simulation_result_two_resolution.sql`** 하나. `simulation` 스키마만 건드린다.
-V1~V6은 수정하지 않는다.
+새 Migration **`simulation_result_two_resolution.sql`** 하나. `simulation` 스키마만 건드린다.
+작성 시점에는 `V8`(V7은 `S15P21A308-276`, BE-028이 이미 Develop에 머지해 선점했다)이지만,
+**절대 번호는 이 Spec이 보증하지 않는다** — 머지 시점에 다른 동시 작업이 더 앞선 번호를 선점했으면
+그 다음 번호로 재번호한다(실제로 이 작업 도중에도 `V9`가 동시 세션에서 선점됐다). 기존 Migration
+전체는 수정하지 않는다.
 
 **`simulation.simulation_result` 컬럼 추가 (전부 NULL 허용)**
 
@@ -206,6 +221,11 @@ V1~V6은 수정하지 않는다.
 
 기존 `reserve_breach_month_count`(월별)는 그대로 쓴다. 새 컬럼을 `NOT NULL`로 만들지 않는다 —
 기존 행을 안전하게 보존하고 (skill §3) BASELINE·목표 부재를 `NULL`로 표현해야 하기 때문이다.
+
+**`simulation.simulation_result` 제약 추가 (컬럼 추가를 넘어서는 결정, 리뷰 반영)**
+
+- `simulation_result_reserve_margin_ck` — `minimum_reserve_margin IS NULL OR minimum_reserve_margin = safety_margin`. §5의 전환 기간 불변식을 테스트뿐 아니라 DB 에도 고정한다. **`safety_margin`을 DROP하는 후속 Spec은 이 CHECK를 먼저 DROP해야 한다** — 그 사실을 그 Migration에 남긴다.
+- `simulation_result_month_end_shortfall_ck` — `(minimum_month_end_balance IS NULL AND maximum_month_end_shortfall IS NULL) OR (minimum_month_end_balance IS NOT NULL AND maximum_month_end_shortfall = GREATEST(0::bigint, -minimum_month_end_balance))`. `GREATEST(0, NULL)`이 Postgres에서 0을 돌려주는 허점을 막기 위해 두 컬럼의 NULL 여부를 함께 묶는다.
 
 **`simulation.simulation_timeline` 제약 추가**
 
@@ -265,9 +285,10 @@ V1~V6은 수정하지 않는다.
 
 **Migration**
 
-- 신규 DB 전체 Migration(V1~V7)과 V6→V7 업그레이드가 모두 성공한다
-- V7 재실행이 안전하다
-- V1~V6 checksum이 바뀌지 않는다
+- 신규 DB 전체 Migration(이 Migration까지 전부)과, 이 Migration 직전 상태에서 이 Migration으로의
+  업그레이드가 모두 성공한다
+- 이 Migration 재실행이 안전하다
+- 이 Migration 이전 파일들의 checksum이 바뀌지 않는다
 - 기존 `simulation_result` 행이 보존되고 `minimum_reserve_margin`이 `safety_margin` 값으로 백필된다
 - 다른 스키마(`core`·`financial`·`notification`)에 변화가 없다
 
@@ -295,3 +316,7 @@ node docs/reviews/tools/validate-work-items.cjs
 **완료 판정**: 위 테스트가 전부 통과하고, 같은 `resultId`로 SIM-02·SIM-03·DASH-01을 호출했을 때
 `baseMonth`·Twin·Scenario·Engine 버전과 두 해상도 지표가 저장값과 원 단위까지 일치할 때 완료다.
 "테스트를 안 돌렸지만 아마 된다"는 완료로 인정하지 않는다.
+
+**이 판정은 `TwinSnapshotPort` Stub 으로 실행한 테스트 기준이다.** 실제 FIN-I01 연동 경로에서
+SIM-02·SIM-03·DASH-01 이 값을 반환하는 것은 `OQ-037`·`OQ-039` 해결 전까지 별도로 보장하지 않는다
+(§목표 참조).

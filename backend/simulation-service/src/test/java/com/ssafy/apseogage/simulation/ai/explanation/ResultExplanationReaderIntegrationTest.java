@@ -225,7 +225,7 @@ class ResultExplanationReaderIntegrationTest {
 				   requested_at, created_at, updated_at,
 				   generated_candidate_count, evaluated_candidate_count, valid_candidate_count,
 				   public_id, operation_scope,
-				   scenario_public_id, scenario_version_no, twin_version_id)
+				   scenario_public_id, scenario_version_no, twin_version_no)
 				VALUES (:id, :businessId, :storeId, :versionId,
 				        'SIMULATION', 'USER_REQUESTED', 'SUCCEEDED', 100, 0, 3,
 				        :now, :now, :now, 1, 1, 1, :publicId, 'SIMULATION',

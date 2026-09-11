@@ -47,7 +47,8 @@ class CardEffectStorageMigrationTest {
 	void upgradesWithoutRewritingAnyLegacyEffectOrOldMigration() throws Exception {
 		String before = scalar("SELECT to_jsonb(e)::text FROM simulation.scenario_card_effect e WHERE card_effect_id=1");
 		String checksums = oldChecksums();
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+		// V7(BE-028 card effect 컬럼) + V8(BE-023 두 해상도 결과 저장) + V9(twin_version_no rename) 세 건이 함께 올라간다.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(3);
 		assertThat(scalar("SELECT (to_jsonb(e) - " + METADATA
 				+ ")::text FROM simulation.scenario_card_effect e WHERE card_effect_id=1")).isEqualTo(before);
 		assertThat(oldChecksums()).isEqualTo(checksums);

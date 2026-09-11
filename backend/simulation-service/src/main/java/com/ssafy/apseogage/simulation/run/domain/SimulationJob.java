@@ -124,14 +124,18 @@ public class SimulationJob {
 	private String input;
 
 	/**
-	 * BR-020 — <b>접수 시점에</b> 고정하는 Twin 버전. 실행 중 Twin 이 갱신돼도 이 버전으로 완료한다.
+	 * BR-020 — <b>접수 시점에</b> 고정하는 Twin 버전 번호(FIN-I01 {@code twinVersion}).
+	 * 실행 중 Twin 이 갱신돼도 이 버전으로 완료한다.
+	 *
+	 * <p><b>Financial 내부 PK 가 아니다.</b> {@link SimulationRun#getTwinVersionId()} 는 PK 값 복사이고
+	 * 이 필드는 번호다 — 같은 이름을 쓰면 둘을 혼동하게 돼 {@code twin_version_no} 로 구분한다.
 	 *
 	 * <p>서버가 "최신 확정" 을 해석하지 않는다 — 접수 경로에 Financial 조회를 넣으면
 	 * 접수 가용성이 Financial 장애에 묶인다. SIM-01 에서 필수로 받는다 (2026-09-09 결정).
 	 * 재시도는 원본 값을 복사한다.
 	 */
-	@Column(name = "twin_version_id", nullable = false)
-	private long twinVersionId;
+	@Column(name = "twin_version_no", nullable = false)
+	private long twinVersionNo;
 
 	/**
 	 * 이 Job 을 실행한 엔진 버전 (FR-SIM-015). 접수 시점에 고정한다.
@@ -215,7 +219,7 @@ public class SimulationJob {
 	 * commit 전에는 밖으로 나갈 ID 가 없다.
 	 */
 	public static SimulationJob queued(String publicId, long businessId, long storeId,
-			String scenarioPublicId, long scenarioVersionNo, long twinVersionId,
+			String scenarioPublicId, long scenarioVersionNo, long twinVersionNo,
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, Instant requestedAt, Instant now) {
 
@@ -225,7 +229,7 @@ public class SimulationJob {
 		job.storeId = storeId;
 		job.scenarioPublicId = scenarioPublicId;
 		job.scenarioVersionNo = scenarioVersionNo;
-		job.twinVersionId = twinVersionId;
+		job.twinVersionNo = twinVersionNo;
 		job.engineVersion = engineVersion;
 		// scenarioVersionId(FK) 는 Scenario 도메인이 붙을 때 해석해 채운다 (Spec 제외 범위).
 		job.idempotencyKey = idempotencyKey;
@@ -256,7 +260,7 @@ public class SimulationJob {
 			String idempotencyKey, String requestHash, Instant requestedAt, Instant now) {
 
 		SimulationJob job = queued(publicId, original.businessId, original.storeId,
-				original.scenarioPublicId, original.scenarioVersionNo, original.twinVersionId,
+				original.scenarioPublicId, original.scenarioVersionNo, original.twinVersionNo,
 				original.engineVersion, idempotencyKey, original.operationScope,
 				requestHash, original.jobType, original.input, requestedAt, now);
 		job.scenarioVersionId = original.scenarioVersionId;
@@ -312,8 +316,8 @@ public class SimulationJob {
 		return input;
 	}
 
-	public long getTwinVersionId() {
-		return twinVersionId;
+	public long getTwinVersionNo() {
+		return twinVersionNo;
 	}
 
 	public String getScenarioPublicId() {
