@@ -44,6 +44,27 @@ public class AppUser {
 		// JPA
 	}
 
+	/**
+	 * 소셜 로그인으로 처음 들어온 사용자 (AUTH-04).
+	 *
+	 * <p>{@link #register} 와 달리 이메일이 없어도 된다. 제공자가 이메일 제공 동의를
+	 * 받지 않았을 수 있고 계약도 {@code user.email} 에 {@code null} 을 허용한다.
+	 * 자체 가입은 이메일 자체가 로그인 수단이라 계속 필수다.
+	 */
+	public static AppUser registerSocial(String email, String displayName, Instant now) {
+		Objects.requireNonNull(displayName, "displayName");
+		Objects.requireNonNull(now, "now");
+
+		AppUser user = new AppUser();
+		user.status = UserStatus.ACTIVE;
+		user.createdAt = now;
+		user.updatedAt = now;
+		user.displayName = displayName;
+		user.email = email;
+		user.publicId = PublicId.generate(PublicId.Prefix.USER).value();
+		return user;
+	}
+
 	public static AppUser register(String email, String displayName, Instant now) {
 		Objects.requireNonNull(email, "email");
 		Objects.requireNonNull(displayName, "displayName");

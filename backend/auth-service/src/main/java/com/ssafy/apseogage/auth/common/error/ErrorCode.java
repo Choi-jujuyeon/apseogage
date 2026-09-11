@@ -47,6 +47,16 @@ public enum ErrorCode {
 			"이메일 또는 비밀번호가 올바르지 않습니다."),
 	SOCIAL_AUTH_FAILED(HttpStatus.UNAUTHORIZED,
 			"소셜 로그인에 실패했습니다. 다시 시도해 주세요."),
+	/**
+	 * 제공자 장애·타임아웃·미연동이다 (AUTH-04 §3).
+	 *
+	 * <p>{@link #SOCIAL_AUTH_FAILED} 와 나누는 이유는 사용자가 할 수 있는 일이 다르기
+	 * 때문이다. 거절은 다시 시도하면 풀리지만 장애는 다른 로그인 수단을 안내해야 한다.
+	 *
+	 * <p>어느 쪽이든 <b>내부 세션을 임의로 만들지 않는다.</b>
+	 */
+	SOCIAL_PROVIDER_UNAVAILABLE(HttpStatus.BAD_GATEWAY,
+			"소셜 로그인 서비스에 연결할 수 없습니다. 다른 방법으로 로그인하거나 잠시 후 다시 시도해 주세요."),
 	EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT,
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
