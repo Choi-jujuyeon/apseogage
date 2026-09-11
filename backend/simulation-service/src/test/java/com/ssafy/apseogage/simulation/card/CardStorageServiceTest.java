@@ -2,6 +2,7 @@ package com.ssafy.apseogage.simulation.card;
 
 import static org.assertj.core.api.Assertions.*;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService;
+import com.ssafy.apseogage.simulation.card.application.CardValidationService;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope;
 import com.ssafy.apseogage.simulation.card.domain.*;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
@@ -45,6 +46,7 @@ class CardStorageServiceTest {
         @Bean CardStorageService service(JdbcCardSnapshotRepository cards, JdbcScenarioVersionRepository versions) {
             return new CardStorageService(cards, versions, Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
         }
+        @Bean CardValidationService validation(CardStorageService service) { return new CardValidationService(service); }
     }
     @BeforeAll static void open() {
         Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -104,6 +106,59 @@ class CardStorageServiceTest {
     static <T> CardPatch.Change<T> change(T value) { return CardPatch.Change.of(value); }
     void fails(ErrorCode code, org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
         assertThatThrownBy(action).isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.errorCode()).isEqualTo(code));
+    }
+
+    @Test void preflightReadsPersistedIncompleteInputWithoutCreatingAVersion() {
+        var saved = service.add(SCOPE, "scn_test", 1, input().toBuilder().runDurationMonths(null).build());
+        String id = saved.cards().getFirst().cardId();
+        var validation = context.getBean(CardValidationService.class);
+        var result = validation.checkCurrentInputs(SCOPE, "scn_test", 2, YearMonth.of(2026, 9),
+                Map.of(id, CardExecutionValidator.InputOrigin.CURRENT));
+        assertThat(result.scenarioVersion()).isEqualTo(2);
+        assertThat(result.baseMonth()).isEqualTo(YearMonth.of(2026, 9));
+        CardExecutionValidatorTest.has(result.cardIssues().get(id), "INCOMPLETE_CARD_EXISTS", "runDurationMonths");
+        assertThat(service.read(SCOPE, "scn_test")).isEqualTo(saved);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_version", Long.class)).isEqualTo(2);
+    }
+
+    @Test void preflightRejectsStaleVersionAndHidesOtherBusinessAndStore() {
+        service.add(SCOPE, "scn_test", 1, input());
+        var validation = context.getBean(CardValidationService.class);
+        var base = YearMonth.of(2026, 9);
+        var origin = Map.<String, CardExecutionValidator.InputOrigin>of();
+        fails(ErrorCode.VERSION_CONFLICT, () -> validation.checkCurrentInputs(SCOPE, "scn_test", 1, base, origin));
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> validation.checkCurrentInputs(new Scope(7, 88, 42), "scn_test", 2, base, origin));
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> validation.checkCurrentInputs(new Scope(7, 77, 43), "scn_test", 2, base, origin));
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> validation.checkCurrentInputs(SCOPE, "scn_missing", 2, base, origin));
+    }
+
+    @Test void preflightUsesCallerFixedMonthAndPreservesReadyStorageStatusOnPeriodError() {
+        var saved = service.add(SCOPE, "scn_test", 1, input());
+        String id = saved.cards().getFirst().cardId();
+        var validation = context.getBean(CardValidationService.class);
+        assertThat(validation.checkCurrentInputs(SCOPE, "scn_test", 2, YearMonth.of(2026, 9),
+                Map.of(id, CardExecutionValidator.InputOrigin.CURRENT)).cardIssues().get(id)).isEmpty();
+        var expired = validation.checkCurrentInputs(SCOPE, "scn_test", 2, YearMonth.of(2027, 1),
+                Map.of(id, CardExecutionValidator.InputOrigin.CURRENT));
+        CardExecutionValidatorTest.has(expired.cardIssues().get(id), "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
+        assertThat(service.read(SCOPE, "scn_test")).isEqualTo(saved);
+        assertThat(saved.cards().getFirst().status()).isEqualTo("READY");
+    }
+
+    @Test void preflightClassifiesMixedLegacyAndCurrentCardsSeparatelyWithoutDefaults() {
+        var old = service.add(SCOPE, "scn_test", 1, input().toBuilder().runDurationMonths(null).build());
+        String legacyId = old.cards().getFirst().cardId();
+        var mixed = service.add(SCOPE, "scn_test", 2, input().toBuilder().runDurationMonths(null).build());
+        String newId = mixed.cards().stream().map(CardSnapshot::cardId).filter(id -> !id.equals(legacyId)).findFirst().orElseThrow();
+        var validation = context.getBean(CardValidationService.class);
+        var result = validation.checkCurrentInputs(SCOPE, "scn_test", 3, YearMonth.of(2026, 9),
+                Map.of(legacyId, CardExecutionValidator.InputOrigin.LEGACY, newId, CardExecutionValidator.InputOrigin.CURRENT));
+        CardExecutionValidatorTest.has(result.cardIssues().get(legacyId), "LEGACY_CARD_RECONFIRMATION_REQUIRED", "runDurationMonths");
+        CardExecutionValidatorTest.has(result.cardIssues().get(newId), "INCOMPLETE_CARD_EXISTS", "runDurationMonths");
+        assertThat(result.cardIssues().get(newId)).noneMatch(issue -> issue.code() == ErrorCode.LEGACY_CARD_RECONFIRMATION_REQUIRED);
+        assertThatThrownBy(() -> validation.checkCurrentInputs(SCOPE, "scn_test", 3, YearMonth.of(2026, 9),
+                Map.of(legacyId, CardExecutionValidator.InputOrigin.LEGACY))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.read(SCOPE, "scn_test")).isEqualTo(mixed);
     }
     @Test void addsAndReadsBothIndependentEffectsWithServerIds() {
         var saved = service.add(SCOPE,"scn_test",1,input());

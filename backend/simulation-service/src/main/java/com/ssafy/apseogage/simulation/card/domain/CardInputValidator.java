@@ -9,15 +9,8 @@ import java.util.*;
 public final class CardInputValidator {
     private CardInputValidator() {}
     public static CardSnapshot prepare(CardSnapshot card) {
-        required(card.title(),100); required(card.kind(),20); required(card.actionType(),50);
-        required(card.source(),30); required(card.creationMethod(),20); required(card.scheduleMode(),20);
-        if (card.effects().isEmpty()) invalid();
+        validateValues(card);
         if (card.runDurationMonths()!=null && (card.runDurationMonths()<1 || card.runDurationMonths()>12)) invalid();
-        var ids = new HashSet<String>();
-        for (var effect : card.effects()) {
-            if (effect.effectId()!=null && !ids.add(effect.effectId())) invalid();
-            validateEffect(effect);
-        }
         var months = new HashSet<YearMonth>();
         for (var month : card.executionMonths()) {
             if (month.month()==null || !months.add(month.month())) invalid();
@@ -32,6 +25,17 @@ public final class CardInputValidator {
         if (card.allowedMonthStart()!=null && card.allowedMonthEnd()!=null
                 && card.allowedMonthStart().isAfter(card.allowedMonthEnd())) invalid();
         return card.toBuilder().status(!card.enabled()?"INACTIVE":missingFields(card).isEmpty()?"READY":"INCOMPLETE").build();
+    }
+    /** Shared stored-value checks; execution scheduling has its own error classification. */
+    static void validateValues(CardSnapshot card) {
+        required(card.title(),100); required(card.kind(),20); required(card.actionType(),50);
+        required(card.source(),30); required(card.creationMethod(),20); required(card.scheduleMode(),20);
+        if (card.effects().isEmpty()) invalid();
+        var ids = new HashSet<String>();
+        for (var effect : card.effects()) {
+            if (effect.effectId()!=null && !ids.add(effect.effectId())) invalid();
+            validateEffect(effect);
+        }
     }
     private static void validateEffect(CardEffectSnapshot e) {
         required(e.name(),100); required(e.direction(),10); required(e.effectType(),50);
@@ -110,7 +114,7 @@ public final class CardInputValidator {
             if (!e.userConfirmed()) missing.add(p+"confirmedByUser");
             try { if (!CardPaymentTerms.complete(e)) missing.add(p+"paymentTerms"); }
             catch (BusinessException ex) { missing.add(p+"paymentTerms"); }
-            if (!Set.of("ONE_TIME","RECURRING","SALES_RATE","COST_RATE").contains(e.effectType())) missing.add(p+"effectTypeReview");
+            if (e.effectType()==null || !Set.of("ONE_TIME","RECURRING","SALES_RATE","COST_RATE").contains(e.effectType())) missing.add(p+"effectTypeReview");
             if ("RANGE".equals(e.inputMode())) missing.add(p+"rangeReview");
             else if ("AMOUNT".equals(e.unit())) { if (e.amount()==null) missing.add(p+"value"); }
             else if ("RATE".equals(e.unit())) {
