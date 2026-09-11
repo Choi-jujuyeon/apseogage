@@ -1015,7 +1015,7 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
 | `verificationMethod` | `ONE_WON` \| `PROVIDER_AUTH` | String(ENUM) | O | `ONE_WON` |
 | `bankName` | 금융기관 표시명 | String | O | `신한은행` |
 | `accountNumberMasked` | 마스킹 계좌번호 | String | O | `110-***-****89` |
-| `challengeHint` | 사용자가 다음에 할 일. 인증값 자체는 포함하지 않음 | String | O | `입금자명에 표시된 인증 코드 3자리를 입력해 주세요.` |
+| `challengeHint` | 사용자가 다음에 할 일. 인증값 자체는 포함하지 않음 | String | O | `거래내역에서 '앞서가게' 이름으로 입금된 1원을 찾아, 이름 뒤에 적힌 숫자 4자리를 입력해 주세요.` |
 | `attemptsRemaining` | 남은 검증 횟수 | number | O | 5 |
 | `expiresAt` | 검증 만료 시각 | String | O | `2026-09-07T16:20:00+09:00` |
 | `createdAt` | 시작 시각 | String | O | `2026-09-07T16:10:00+09:00` |
@@ -1027,7 +1027,7 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
   "verificationMethod": "ONE_WON",
   "bankName": "신한은행",
   "accountNumberMasked": "110-***-****89",
-  "challengeHint": "입금자명에 표시된 인증 코드 3자리를 입력해 주세요.",
+  "challengeHint": "거래내역에서 '앞서가게' 이름으로 입금된 1원을 찾아, 이름 뒤에 적힌 숫자 4자리를 입력해 주세요.",
   "attemptsRemaining": 5,
   "expiresAt": "2026-09-07T16:20:00+09:00",
   "createdAt": "2026-09-07T16:10:00+09:00"
@@ -1036,6 +1036,8 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
 
 동일 멱등 요청 또는 같은 범위의 유효한 `PENDING` 요청은 새 확인 요청을 만들지 않고 기존 결과를 `200`으로 반환한다.
 
+`challengeHint`의 자릿수는 제공자가 정한다. `SSAFY_FINANCE`는 **4자리**이며 거래내역에 `"{표시명} {코드}"` 형식으로 기록된다 ([capability-matrix §2.9.1](../../integration/capability-matrix.md), 2026-09-09 실호출로 확인). 이전 예시의 "3자리"는 오기였다 — 3자리로 안내하면 사용자가 4자리 중 3자리만 입력해 틀리고, 그 오입력이 시도 횟수를 소모한다. 표시명(1원 입금자명)을 문구에 포함한다. 별도 응답 필드가 없어 문구에 넣지 않으면 사용자가 거래내역에서 어느 입금인지 찾지 못한다.
+
 ### 3. Status·검증 기준
 
 | status | 상황 | code |
@@ -1043,6 +1045,7 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
 | `201` | 소유 확인 시작 | — |
 | `200` | 동일 멱등 요청 또는 같은 사용자·사업장·provider·계좌의 유효한 `PENDING` 요청 반환 | — |
 | `400` | 계좌 선택·계좌번호·은행 코드 형식 오류 또는 두 입력 방식 동시 사용 | `VALIDATION_ERROR` |
+| `409` | 같은 계좌의 소유 확인이 이미 진행 중 (다른 멱등 키의 동시 요청) | `BANK_ACCOUNT_VERIFICATION_IN_PROGRESS` |
 | `429` | 시작 요청 횟수 제한 | `RATE_LIMITED` |
 | `502` | 외부 금융 제공자 장애 | `EXTERNAL_PROVIDER_UNAVAILABLE` |
 
@@ -1051,6 +1054,7 @@ MVP에는 소유 확인 리소스의 별도 `GET`을 두지 않는다. 클라이
 - [ ] `DS-06`에서 받은 `accountId`가 현재 사용자·사업장·provider에 속하는지 확인한다.
 - [ ] `accountId` 방식과 직접 입력 방식을 동시에 사용하면 `400`을 반환한다.
 - [ ] 같은 멱등 요청과 동시 요청은 하나의 1원 인증만 실행하고 모든 성공 요청에 같은 `verificationId`를 반환한다.
+- [ ] **서로 다른 멱등 키**로 같은 계좌를 동시에 시작하면 하나만 실행하고 나머지는 `409` `BANK_ACCOUNT_VERIFICATION_IN_PROGRESS`를 받는다. `openAccountAuth`는 실제 1원 입금을 만들고 되돌릴 수단이 없다.
 - [ ] 같은 범위의 유효한 `PENDING` 요청을 다시 시작하면 `200`으로 복원한다.
 - [ ] 타 사용자가 같은 계좌번호를 입력해도 기존 검증·연결 여부를 노출하지 않는다.
 - [ ] `MOCK` Adapter는 실제 계좌로 오인할 수 없게 표시한다.
@@ -1113,12 +1117,27 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 
 이미 성공한 동일 검증의 재요청은 같은 결과를 반환하고 시도 횟수를 차감하지 않는다.
 
+#### 재조회도 제공자 목록을 읽는다 (구현 제약)
+
+서버는 **계좌번호 원문을 저장하지 않는다**(NFR-006). 그래서 검증값을 제출할 때도, 이미 성공한 검증을 재조회할 때도 제공자 계좌 목록을 다시 읽어 대상 계좌와 `bankName`을 찾는다. 목록 조회는 읽기 전용이라 1원 입금이 다시 발생하지는 않는다.
+
+따라서 **검증에 성공한 뒤에도 재조회가 실패할 수 있다.** 세 경우를 서로 다른 `code`로 구분하므로 클라이언트가 안내를 나눠야 한다.
+
+| 상황 | status · code | 사용자에게 안내할 것 |
+| --- | --- | --- |
+| 제공자 일시 장애 | `502` `EXTERNAL_PROVIDER_UNAVAILABLE` | 잠시 후 다시 시도 |
+| 계좌가 해지됐거나 제공자 계정에서 빠짐 | `404` `BANK_ACCOUNT_NO_LONGER_AVAILABLE` | 계좌 확인을 처음부터 다시 (기다려도 해결되지 않음) |
+| 확인 ID 자체가 없음·타 사업장 | `404` `RESOURCE_NOT_FOUND` | 잘못된 접근. 연결 화면으로 이동 |
+
+배경과 대안 검토는 [open-issues OI-038](../../integration/open-issues.md)에 있다.
+
 ### 3. Status·검증 기준
 
 | status | 상황 | code |
 | --- | --- | --- |
 | `200` | 검증 성공 또는 이미 성공한 검증 재조회 | — |
 | `404` | 확인 ID가 없거나 타 사업장 요청 | `RESOURCE_NOT_FOUND` |
+| `404` | 확인이 가리키는 계좌가 제공자 목록에서 사라짐 (해지·계정 제외) | `BANK_ACCOUNT_NO_LONGER_AVAILABLE` |
 | `410` | 확인 또는 연결 사용 기한 만료 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` |
 | `422` | 인증값 불일치 | `BANK_ACCOUNT_VERIFICATION_FAILED` |
 | `429` | 허용 시도 횟수 초과 | `BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED` |
