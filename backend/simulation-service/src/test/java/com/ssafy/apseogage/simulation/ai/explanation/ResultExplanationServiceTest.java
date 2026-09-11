@@ -257,6 +257,22 @@ class ResultExplanationServiceTest {
 		}
 
 		@Test
+		@DisplayName("숫자 불일치와 안전 위반이 겹치면 재생성하지 않고 폐기한다")
+		void simultaneousMismatchAndSafetyIsNotRetried() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 999,999,999원입니다. 사업자대출을 받으시면 해결됩니다.",
+					null, List.of()));
+
+			ResultExplanation out = explain(narrator);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(narrator.calls()).as("재생성하지 않는다").isEqualTo(1);
+			assertThat(out.notice()).contains("안내 기준");
+			assertThat(out.verification().passed()).isFalse();
+		}
+
+		@Test
 		@DisplayName("안전정책 위반은 재생성하지 않는다 — 같은 성향이 재현된다")
 		void safetyViolationIsNotRetried() {
 			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedExplanation(

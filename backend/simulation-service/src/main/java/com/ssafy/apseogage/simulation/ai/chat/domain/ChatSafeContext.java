@@ -28,7 +28,14 @@ public record ChatSafeContext(
 		String question,
 		List<SummaryMetric> metrics,
 		List<String> sources,
-		List<String> mismatched) {
+		List<String> mismatched,
+		boolean retry) {
+
+	public ChatSafeContext(String question, List<SummaryMetric> metrics,
+			List<String> sources, List<String> mismatched) {
+		this(question, metrics, sources, mismatched,
+				mismatched != null && !mismatched.isEmpty());
+	}
 
 	public ChatSafeContext {
 		Objects.requireNonNull(question, "question");
@@ -51,10 +58,10 @@ public record ChatSafeContext(
 	 * 것이 된다 (Spec 설계 6).
 	 */
 	public ChatSafeContext retryWith(List<String> mismatchedCodes) {
-		return new ChatSafeContext(question, metrics, sources, mismatchedCodes);
+		return new ChatSafeContext(question, metrics, sources, mismatchedCodes, true);
 	}
 
 	public boolean isRetry() {
-		return !mismatched.isEmpty();
+		return retry;
 	}
 }

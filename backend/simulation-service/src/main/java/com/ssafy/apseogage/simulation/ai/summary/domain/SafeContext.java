@@ -29,7 +29,16 @@ public record SafeContext(
 		int unmatchedCount,
 		Integer dataCoverageDays,
 		String confidenceLevel,
-		List<String> mismatched) {
+		List<String> mismatched,
+		boolean retry) {
+
+	/** 기존 호출 호환. 코드 없는 재생성은 retryWith로 명시한다. */
+	public SafeContext(YearMonth month, List<SummaryMetric> metrics,
+			int unclassifiedCount, int unmatchedCount, Integer dataCoverageDays,
+			String confidenceLevel, List<String> mismatched) {
+		this(month, metrics, unclassifiedCount, unmatchedCount, dataCoverageDays,
+				confidenceLevel, mismatched, mismatched != null && !mismatched.isEmpty());
+	}
 
 	public SafeContext {
 		Objects.requireNonNull(month, "month");
@@ -59,10 +68,10 @@ public record SafeContext(
 	 */
 	public SafeContext retryWith(List<String> mismatchedCodes) {
 		return new SafeContext(month, metrics, unclassifiedCount, unmatchedCount,
-				dataCoverageDays, confidenceLevel, mismatchedCodes);
+				dataCoverageDays, confidenceLevel, mismatchedCodes, true);
 	}
 
 	public boolean isRetry() {
-		return !mismatched.isEmpty();
+		return retry;
 	}
 }
