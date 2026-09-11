@@ -13,6 +13,7 @@ import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
 import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
+import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.simulation.ai.toolgateway.application.ToolExecutor;
@@ -149,7 +150,8 @@ class ChatAnswerServiceTest {
 				Optional.ofNullable(narrator),
 				executor,
 				new ChatMetricAssembler(),
-				new SummaryVerifier(new FigureExtractor()));
+				new SummaryVerifier(new FigureExtractor()),
+				new SafetyPolicyGuard());
 	}
 
 	private static ToolExecutor executorReturning(List<ToolResult> results) {
@@ -177,6 +179,42 @@ class ChatAnswerServiceTest {
 			assertThat(answer.metrics()).isNotEmpty();
 			assertThat(answer.notice()).isNull();
 			assertThat(narrator.calls()).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("숫자가 맞아도 금융상품을 권유하면 폐기한다 (FR-AI-011)")
+		void safetyDiscarded() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(
+					"8월 순현금흐름은 1,240,000원입니다.",
+					List.of("사업자대출을 알아보세요."), List.of()));
+
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start());
+
+			assertThat(answer.status()).isEqualTo(AnswerStatus.DISCARDED);
+			assertThat(answer.answer()).isNull();
+			// 수치는 남는다 (FR-AI-013).
+			assertThat(answer.metrics()).isNotEmpty();
+			assertThat(answer.notice()).contains("안내 기준");
+			// 재생성하지 않는다 — 같은 성향이 재현된다.
+			assertThat(narrator.calls()).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("위반한 후속 질문만 빼고 답변은 살린다")
+		void onlyViolatingFollowUpDropped() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(
+					"8월 순현금흐름은 1,240,000원입니다.", List.of(), List.of(),
+					List.of("재료비 항목을 볼까요?", "대출을 알아볼까요?")));
+
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start());
+
+			// 후속 질문은 답변의 논리에 참여하지 않는다. 전부 버리지 않는다.
+			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
+			assertThat(answer.followUpQuestions()).containsExactly("재료비 항목을 볼까요?");
 		}
 
 		@Test

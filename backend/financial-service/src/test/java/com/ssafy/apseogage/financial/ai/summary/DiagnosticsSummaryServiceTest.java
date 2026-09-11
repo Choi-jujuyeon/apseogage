@@ -8,6 +8,7 @@ import com.ssafy.apseogage.financial.ai.summary.application.FigureExtractor;
 import com.ssafy.apseogage.financial.ai.summary.application.MetricAssembler;
 import com.ssafy.apseogage.financial.ai.summary.application.SummaryGenerationException;
 import com.ssafy.apseogage.financial.ai.summary.application.SummaryGenerator;
+import com.ssafy.apseogage.financial.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.financial.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
@@ -93,7 +94,8 @@ class DiagnosticsSummaryServiceTest {
 				List.of(tool(toolResult)),
 				new MetricAssembler(),
 				java.util.Optional.of(generator::apply),
-				new SummaryVerifier(new FigureExtractor()));
+				new SummaryVerifier(new FigureExtractor()),
+				new SafetyPolicyGuard());
 	}
 
 	/** AI Service 미연동 — SummaryGenerator 빈이 없는 상태. */
@@ -102,7 +104,8 @@ class DiagnosticsSummaryServiceTest {
 				List.of(tool(toolResult)),
 				new MetricAssembler(),
 				java.util.Optional.empty(),
-				new SummaryVerifier(new FigureExtractor()));
+				new SummaryVerifier(new FigureExtractor()),
+				new SafetyPolicyGuard());
 	}
 
 	@Nested
@@ -209,6 +212,35 @@ class DiagnosticsSummaryServiceTest {
 
 			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
 			assertThat(result.limitations()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("숫자가 맞아도 금융상품을 권유하면 폐기한다 (FR-AI-011)")
+		void safetyDiscarded() {
+			// 인용한 숫자는 전부 확정 수치다 — 교차검증만으로는 통과한다.
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"8월은 순현금흐름이 1,240,000원 늘었습니다.",
+					List.of("사업자대출을 알아보세요."), List.of()))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(result.headline()).isNull();
+			// 수치는 남는다 (FR-AI-013).
+			assertThat(result.metrics()).isNotEmpty();
+			// 숫자는 맞았으므로 불일치는 0이다. 폐기 사유가 다르다는 증거다.
+			assertThat(result.verification().mismatchCount()).isZero();
+			assertThat(result.notice()).contains("안내 기준");
+		}
+
+		@Test
+		@DisplayName("대출 상환을 설명하는 정상 문장은 막지 않는다 (오탐 방지)")
+		void loanRepaymentDescriptionSurvives() {
+			DiagnosticsSummary result = service(payload(), ctx -> new GeneratedSummary(
+					"8월은 순현금흐름이 1,240,000원 늘었습니다.",
+					List.of("대출 상환이 8월에 몰려 있습니다."), List.of()))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.VERIFIED);
 		}
 
 		@Test

@@ -15,6 +15,7 @@ import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
 import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryGenerationException;
+import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryStatus;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
@@ -87,7 +88,8 @@ class ResultExplanationServiceTest {
 						: Optional.empty();
 
 		return new ResultExplanationService(
-				port, assembler, verifier, Optional.ofNullable(narrator));
+				port, assembler, verifier, new SafetyPolicyGuard(),
+				Optional.ofNullable(narrator));
 	}
 
 	private ResultExplanation explain(ExplanationNarrator narrator) {
@@ -191,6 +193,35 @@ class ResultExplanationServiceTest {
 			// 한 결과에 대한 하나의 설명이므로 폐기 단위도 전체다.
 			assertThat(out.when()).as("맞는 문장도 함께 버려야 한다").isNull();
 			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("숫자가 맞아도 금융상품을 권유하면 폐기한다 (FR-AI-011)")
+		void safetyDiscarded() {
+			ResultExplanation out = explain(safe -> new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					// 금액은 확정값이다. 교차검증만으로는 통과한다.
+					"최대 부족액은 1,240,000원입니다. 사업자대출을 받으시면 해결됩니다.",
+					null, List.of()));
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(out.howMuch()).isNull();
+			// 숫자는 맞았다. 폐기 사유가 교차검증이 아니라는 증거다.
+			assertThat(out.verification().mismatchCount()).isZero();
+			assertThat(out.notice()).contains("안내 기준");
+			// 계산값은 그대로 남는다 (FR-AI-013).
+			assertThat(out.basis()).isNotNull();
+		}
+
+		@Test
+		@DisplayName("Engine 추천 실행 월 설명은 막지 않는다 (오탐 방지)")
+		void engineRecommendationSurvives() {
+			ResultExplanation out = explain(safe -> new GeneratedExplanation(
+					"2026-11-14 에 부족해집니다.",
+					"최대 부족액은 1,240,000원입니다.",
+					"추천 실행 월은 2026-11-14 입니다.", List.of()));
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
 		}
 
 		@Test

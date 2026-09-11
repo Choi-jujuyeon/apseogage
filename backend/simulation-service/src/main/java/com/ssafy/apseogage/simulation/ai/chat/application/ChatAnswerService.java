@@ -4,6 +4,7 @@ import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
+import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
@@ -66,12 +67,16 @@ public class ChatAnswerService {
 	private final ChatMetricAssembler assembler;
 	private final SummaryVerifier verifier;
 
+	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
+	private final SafetyPolicyGuard safetyGuard;
+
 	public ChatAnswerService(
 			Optional<AnswerPlanner> planner,
 			Optional<AnswerNarrator> narrator,
 			ToolExecutor toolExecutor,
 			ChatMetricAssembler assembler,
-			SummaryVerifier verifier) {
+			SummaryVerifier verifier,
+			SafetyPolicyGuard safetyGuard) {
 
 		// Optional 로 받는다. AI Service 주소가 없으면 빈이 없고, 그때도 이 서비스는
 		// 기동해야 한다 — 조회는 되므로 UNAVAILABLE + 수치로 답할 수 있다.
@@ -80,6 +85,7 @@ public class ChatAnswerService {
 		this.toolExecutor = toolExecutor;
 		this.assembler = assembler;
 		this.verifier = verifier;
+		this.safetyGuard = safetyGuard;
 	}
 
 	/**
@@ -272,9 +278,27 @@ public class ChatAnswerService {
 			lastVerification = verification;
 
 			if (verification.passed()) {
+				// 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+				// 재생성하지 않는다 — 같은 성향이 재현될 가능성이 높고, 재시도 정책
+				// 재설계는 S15P21A308-298 범위다.
+				SafetyPolicyGuard.Verdict safety =
+						safetyGuard.inspect(draft.allSentences());
+
+				if (!safety.passed()) {
+					// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+					log.warn("답변 안전정책 위반. 폐기한다. attempt={} reasons={}",
+							attempt, safety.reasons());
+					return ChatAnswer.discardedBySafety(
+							assembled.metrics(), assembled.sources(),
+							context.basis(), warnings);
+				}
+
+				// 후속 질문은 allSentences() 에 없지만 화면에는 표시된다.
+				// 위반한 질문만 빼고 답변은 살린다 (Spec 설계 4).
 				return ChatAnswer.verified(
 						answerText(draft), assembled.metrics(), assembled.sources(),
-						context.basis(), warnings, draft.limitations(), draft.followUpQueries());
+						context.basis(), warnings, draft.limitations(),
+						safetyGuard.filterFollowUps(draft.followUpQueries()));
 			}
 
 			// 값은 로그에 남기지 않는다. 코드와 개수만 남긴다 (NFR-034).
