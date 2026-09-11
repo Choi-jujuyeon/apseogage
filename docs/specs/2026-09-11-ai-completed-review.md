@@ -67,9 +67,20 @@ JOIN simulation.simulation_job j
 
 JOIN 은 셋 다 없고 마이그레이션도 필요 없다.
 
-`simulation_job.twin_version_id` 는 DB 상 `NULL` 허용이다(엔티티는 `nullable=false`,
-`SIM-01` 이 2026-09-09 부터 필수). `NULL` 이면 JOIN 조건이 거짓이 되어 결과 없음 →
-`NO_DATA_AVAILABLE` 로 떨어진다. 조용히 틀린 값을 주는 것보다 안전한 방향이다.
+`simulation_run.simulation_job_id` 에는 FK(`simulation_run_simulation_job_id_fk`)가
+걸려 있고 `NOT NULL` 이므로 **Job 이 없는 Run 은 존재할 수 없다.** JOIN 이 행을 잃지
+않는다.
+
+`simulation_job.twin_version_id` 도 `V4` 에서 `NOT NULL` 로 올라갔다. 그때 기존
+`NULL` 행은 `0` 으로 채웠다.
+
+```sql
+UPDATE simulation.simulation_job SET twin_version_id = 0 WHERE twin_version_id IS NULL;
+ALTER TABLE simulation.simulation_job ALTER COLUMN twin_version_id SET NOT NULL;
+```
+
+그 `0` 은 실제 Twin 버전과 매칭되지 않으므로 레거시 행은 조회에서 빠진다 →
+`NO_DATA_AVAILABLE`. 조용히 틀린 값을 주는 것보다 안전한 방향이다.
 
 트랜잭션·동시성·멱등성·Retry 변경 없음.
 
@@ -85,8 +96,9 @@ Tool payload 의 `twinVersion` 에 내부 PK 가 나가던 것을 공개 번호�
 없음.
 
 ## 예외 상황
-`simulation_job` 이 없거나 `twin_version_id` 가 `NULL` 이면 조회 결과가 없다 —
-`NO_DATA_AVAILABLE` 로 떨어지며 다른 Twin 으로 대체하지 않는다.
+`V4` 이전에 만들어져 `twin_version_id` 가 `0` 으로 채워진 Job 의 Run 은 조회에서
+빠진다 — `NO_DATA_AVAILABLE` 로 떨어지며 다른 Twin 으로 대체하지 않는다.
+(`simulation_job` 자체가 없는 경우는 FK 가 막는다.)
 잘못된 제공자 본문은 원문을 오류 메시지에 포함하지 않는다.
 
 ## 테스트 기준
@@ -109,6 +121,29 @@ Tool payload 의 `twinVersion` 에 내부 PK 가 나가던 것을 공개 번호�
 |---|---|
 | 조회를 `run.twin_version_id` 로 | `ReadToolIntegrationTest` **3건 실패** |
 | 응답을 `run.twin_version_id` 로 | `ResultExplanationReaderIntegrationTest` **2건 실패** |
+
+## 파생 효과 — 죽어 있던 경로가 살아난다
+
+**챗봇의 계획 답변이 처음으로 동작하게 된다.**
+
+`SimulationResultReadTool` 이 PK/번호 불일치로 한 번도 행을 반환한 적이 없었다.
+그러면 `ChatMetricAssembler.planMetrics()` 가 timeline 이 비어 `return List.of()` —
+**계획 관련 확정 수치가 0개**였다. 수치가 없으니 계획 문장은 전부 폐기됐다.
+
+고친 뒤에는 수치가 생기고 AI 가 계획을 설명하기 시작한다. 의도한 결과지만 그 경로가
+실데이터로 돈 적이 없다. 확인한 것:
+
+- `ChatMetricAssembler.date()` 가 `OffsetDateTime` 을 명시적으로 처리한다 — 타입 안전
+- `ChatMetricAssemblerTest` 가 timeline 있을 때·없을 때를 모두 덮는다
+- `confirmBasis` 가드는 `STORE_FINANCIAL_READ` 만 보므로 간섭하지 않는다
+
+**재생성(retry)이 사실상 닫힌다.** `MIN_NARRATION` 이 24초라 계획(8) + 조회(5) +
+첫 생성이 16초를 넘으면 재시도가 시작되지 않는다. 40초 계약을 지키려면 맞는
+방향이지만 기능 하나가 거의 도달 불가능해진다 — `doesNotRetryWithoutFullHttpBudget`
+가 이것을 고정한다.
+
+**`NarrationException` + 예산 소진이 `200 UNAVAILABLE` 대신 `503` 이 된다.**
+챗봇 화면이 아직 없어 당장 영향은 없으나 `FE-024` 가 알아야 한다.
 
 ### `AI-06` 에 통합 테스트가 없었다
 
