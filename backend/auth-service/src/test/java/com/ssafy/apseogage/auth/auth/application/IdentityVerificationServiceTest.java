@@ -1,0 +1,299 @@
+package com.ssafy.apseogage.auth.auth.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.ssafy.apseogage.auth.auth.domain.ProtectedCi;
+import com.ssafy.apseogage.auth.common.error.BusinessException;
+import com.ssafy.apseogage.auth.common.error.ErrorCode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+/**
+ * 본인인증 시작·검증의 분기 (AUTH-08 · AUTH-09).
+ *
+ * <p>PortOne HTTP 와 DB 는 각각 다른 테스트가 본다. 여기서 보는 것은 <b>어떤 조건에서
+ * 계정 연결로 넘어가는가</b>다 — 그 판정이 틀리면 남의 계정이 연결된다.
+ */
+@ExtendWith(MockitoExtension.class)
+class IdentityVerificationServiceTest {
+
+	private static final long USER_ID = 42L;
+	private static final long OTHER_USER_ID = 77L;
+	private static final String IDEMPOTENCY_KEY = "4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f";
+	private static final String REQUEST_ID = "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11";
+	private static final String CI = "kE7pQ2mXvR4tYuIoPaSdFgHjKlZxCvBnM1234567890=";
+	private static final String PEPPER = "test-pepper-9f1c3a5e";
+	private static final Instant NOW = Instant.parse("2026-09-11T03:00:00Z");
+	private static final PortOneClient.StoreChannel STORE_CHANNEL =
+			new PortOneClient.StoreChannel("store-4a2b1c8d", "channel-key-9f1c3a5e");
+
+	@Mock
+	private PortOneClient portOneClient;
+	@Mock
+	private PendingVerificationStore pendingStore;
+	@Mock
+	private UserIdentityService userIdentityService;
+
+	private IdentityVerificationService service;
+
+	@BeforeEach
+	void setUp() {
+		service = new IdentityVerificationService(
+				portOneClient, pendingStore, userIdentityService,
+				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER);
+	}
+
+	// ── AUTH-08 발급 ────────────────────────────────────────────
+
+	@Test
+	@DisplayName("발급하면 iv_ 식별자와 상점 정보를 주고 10분 뒤 만료다")
+	void issuesIdentifierWithStoreChannel() {
+		when(portOneClient.storeChannel()).thenReturn(STORE_CHANNEL);
+		when(pendingStore.findByIdempotencyKey(USER_ID, IDEMPOTENCY_KEY))
+				.thenReturn(Optional.empty());
+
+		VerificationStart start = service.start(USER_ID, IDEMPOTENCY_KEY, "ACCOUNT_LINK");
+
+		assertThat(start.created()).isTrue();
+		assertThat(start.identityVerificationId()).startsWith("iv_");
+		assertThat(start.storeId()).isEqualTo("store-4a2b1c8d");
+		assertThat(start.channelKey()).isEqualTo("channel-key-9f1c3a5e");
+		assertThat(start.expiresAt()).isEqualTo(NOW.plusSeconds(600));
+	}
+
+	@Test
+	@DisplayName("같은 Idempotency-Key 재요청은 새 자원을 만들지 않는다")
+	void reusesIdentifierForSameIdempotencyKey() {
+		String existingId = "iv_01JT3K9M7XKPZ9WY2RTBCDEF";
+		when(portOneClient.storeChannel()).thenReturn(STORE_CHANNEL);
+		when(pendingStore.findByIdempotencyKey(USER_ID, IDEMPOTENCY_KEY))
+				.thenReturn(Optional.of(existingId));
+		when(pendingStore.find(existingId)).thenReturn(Optional.of(new PendingVerificationStore
+				.Pending(existingId, USER_ID, "ACCOUNT_LINK", NOW.plusSeconds(300))));
+
+		VerificationStart start = service.start(USER_ID, IDEMPOTENCY_KEY, "ACCOUNT_LINK");
+
+		assertThat(start.created()).isFalse();
+		assertThat(start.identityVerificationId()).isEqualTo(existingId);
+		verify(pendingStore, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("기록이 이미 만료됐으면 그 키로도 새로 발급한다")
+	void issuesAgainWhenRememberedRecordExpired() {
+		when(portOneClient.storeChannel()).thenReturn(STORE_CHANNEL);
+		when(pendingStore.findByIdempotencyKey(USER_ID, IDEMPOTENCY_KEY))
+				.thenReturn(Optional.of("iv_01JT3K9M7XKPZ9WY2RTBCDEF"));
+		when(pendingStore.find(anyString())).thenReturn(Optional.empty());
+
+		VerificationStart start = service.start(USER_ID, IDEMPOTENCY_KEY, "ACCOUNT_LINK");
+
+		assertThat(start.created()).isTrue();
+		verify(pendingStore).save(any());
+	}
+
+	@Test
+	@DisplayName("발급 기록에 요청자를 남긴다 — 검증 때 남의 식별자를 걸러내는 근거다")
+	void recordsRequesterOnPending() {
+		when(portOneClient.storeChannel()).thenReturn(STORE_CHANNEL);
+		when(pendingStore.findByIdempotencyKey(USER_ID, IDEMPOTENCY_KEY))
+				.thenReturn(Optional.empty());
+
+		service.start(USER_ID, IDEMPOTENCY_KEY, "IDENTITY_CONFIRM");
+
+		ArgumentCaptor<PendingVerificationStore.Pending> saved =
+				ArgumentCaptor.forClass(PendingVerificationStore.Pending.class);
+		verify(pendingStore).save(saved.capture());
+		assertThat(saved.getValue().userId()).isEqualTo(USER_ID);
+		assertThat(saved.getValue().purpose()).isEqualTo("IDENTITY_CONFIRM");
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = {"", "LOGIN", "account_link"})
+	@DisplayName("지원하지 않는 purpose 는 400 이고 아무것도 발급하지 않는다")
+	void rejectsUnsupportedPurpose(String purpose) {
+		assertThatThrownBy(() -> service.start(USER_ID, IDEMPOTENCY_KEY, purpose))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		verifyNoInteractions(pendingStore);
+	}
+
+	// ── AUTH-09 검증 ────────────────────────────────────────────
+
+	@Test
+	@DisplayName("VERIFIED 면 CI 를 보호값으로 저장하고 후보를 알려준다")
+	void verifiesAndReportsCandidate() {
+		Instant verifiedAt = NOW.minusSeconds(30);
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(CI, verifiedAt));
+		when(userIdentityService.recordAndFindCandidate(
+				eq(USER_ID), any(), eq("iv_x"), eq(verifiedAt), eq(REQUEST_ID)))
+				.thenReturn(new VerificationOutcome.LinkCandidate(
+						"usr_01JAV0", "own***@example.com", List.of("LOCAL")));
+
+		VerificationOutcome outcome = service.verify(USER_ID, "iv_x", REQUEST_ID);
+
+		assertThat(outcome.status()).isEqualTo("VERIFIED");
+		assertThat(outcome.linkable()).isTrue();
+		assertThat(outcome.linkCandidate().userId()).isEqualTo("usr_01JAV0");
+		assertThat(outcome.linkExpiresAt()).isEqualTo(NOW.plusSeconds(600));
+	}
+
+	@Test
+	@DisplayName("저장하는 값은 CI 원문이 아니라 보호값이다")
+	void storesProtectedCiNotRaw() {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(CI, NOW));
+
+		service.verify(USER_ID, "iv_x", REQUEST_ID);
+
+		ArgumentCaptor<ProtectedCi> stored = ArgumentCaptor.forClass(ProtectedCi.class);
+		verify(userIdentityService).recordAndFindCandidate(
+				anyLong(), stored.capture(), anyString(), any(), anyString());
+		assertThat(stored.getValue().value())
+				.isEqualTo(ProtectedCi.of(CI, PEPPER).value())
+				.doesNotContain(CI);
+	}
+
+	@Test
+	@DisplayName("후보가 없어도 오류가 아니다 — linkable false 로 성공이다")
+	void noCandidateIsStillSuccess() {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(CI, NOW));
+		when(userIdentityService.recordAndFindCandidate(
+				anyLong(), any(), anyString(), any(), anyString())).thenReturn(null);
+
+		VerificationOutcome outcome = service.verify(USER_ID, "iv_x", REQUEST_ID);
+
+		assertThat(outcome.linkable()).isFalse();
+		assertThat(outcome.linkCandidate()).isNull();
+	}
+
+	@Test
+	@DisplayName("아직 인증을 마치지 않았으면 409 이고 CI 를 저장하지 않는다")
+	void rejectsIncompleteVerification() {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(PortOneClient.Verification.pending());
+
+		assertThatThrownBy(() -> service.verify(USER_ID, "iv_x", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_NOT_COMPLETED);
+		verifyNoInteractions(userIdentityService);
+	}
+
+	@Test
+	@DisplayName("실패·취소·만료는 422 이고 계정을 연결하지 않는다 (FR-AUTH-010)")
+	void rejectsFailedVerification() {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(PortOneClient.Verification.failed());
+
+		assertThatThrownBy(() -> service.verify(USER_ID, "iv_x", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_FAILED);
+		verifyNoInteractions(userIdentityService);
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = {"", "   "})
+	@DisplayName("VERIFIED 인데 CI 가 없으면 422 다 — 빈 CI 를 저장하면 서로 다른 사람이 묶인다")
+	void rejectsVerifiedWithoutCi(String missingCi) {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(missingCi, NOW));
+
+		assertThatThrownBy(() -> service.verify(USER_ID, "iv_x", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_FAILED);
+		verifyNoInteractions(userIdentityService);
+	}
+
+	@Test
+	@DisplayName("남의 식별자는 403 이 아니라 404 다 — 403 은 존재를 알려준다")
+	void hidesOtherUsersVerificationAsNotFound() {
+		givenPendingOf(OTHER_USER_ID);
+
+		assertThatThrownBy(() -> service.verify(USER_ID, "iv_x", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_NOT_FOUND);
+		verifyNoInteractions(portOneClient, userIdentityService);
+	}
+
+	@Test
+	@DisplayName("없거나 만료된 식별자도 404 다")
+	void rejectsUnknownVerification() {
+		when(pendingStore.find("iv_x")).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.verify(USER_ID, "iv_x", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_NOT_FOUND);
+		verifyNoInteractions(portOneClient, userIdentityService);
+	}
+
+	@Test
+	@DisplayName("CI 보호 키가 없으면 502 다 — 보호 없이 저장하지 않는다")
+	void failsWhenCiPepperMissing() {
+		IdentityVerificationService withoutPepper = new IdentityVerificationService(
+				portOneClient, pendingStore, userIdentityService,
+				Clock.fixed(NOW, ZoneOffset.UTC), "");
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(CI, NOW));
+
+		assertThatThrownBy(() -> withoutPepper.verify(USER_ID, "iv_x", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.PORTONE_UNAVAILABLE);
+		verifyNoInteractions(userIdentityService);
+	}
+
+	@Test
+	@DisplayName("PortOne 이 시각을 주지 않아도 인증은 성립한다")
+	void fallsBackToNowWhenVerifiedAtMissing() {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(CI, null));
+
+		VerificationOutcome outcome = service.verify(USER_ID, "iv_x", REQUEST_ID);
+
+		assertThat(outcome.verifiedAt()).isEqualTo(NOW);
+	}
+
+	private void givenPendingOf(long ownerUserId) {
+		when(pendingStore.find("iv_x")).thenReturn(Optional.of(
+				new PendingVerificationStore.Pending(
+						"iv_x", ownerUserId, "ACCOUNT_LINK", NOW.plusSeconds(300))));
+	}
+}
