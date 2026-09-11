@@ -363,6 +363,49 @@ class RecurringCandidateControllerTest {
 		}
 
 		@Test
+		@DisplayName("소수 금액은 400 이다 — 조용히 잘라서 확정하지 않는다 (FR-NORM-003)")
+		void fractionalAmountIsRejected() throws Exception {
+			// Jackson 기본값은 100.9 를 100 으로 자른다. 그러면 뒤의 음수 검사도
+			// DB 의 BIGINT 도 원래 입력을 볼 수 없고, 사용자는 100 원으로 확정된 것을 모른다.
+			mvc.perform(patchOk("{\"status\":\"MODIFIED\",\"category\":\"RENT\",\"amount\":100.9}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("음수 소수도 400 이다 — 절삭 후 음수 검사에 걸리는 것이 아니라 파싱에서 막힌다")
+		void negativeFractionalAmountIsRejected() throws Exception {
+			mvc.perform(patchOk("{\"status\":\"MODIFIED\",\"category\":\"RENT\",\"amount\":-0.5}"))
+					.andExpect(status().isBadRequest());
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("long 범위를 넘는 금액은 400 이다")
+		void amountBeyondLongRangeIsRejected() throws Exception {
+			mvc.perform(patchOk("{\"status\":\"MODIFIED\",\"category\":\"RENT\",\"amount\":99999999999999999999}"))
+					.andExpect(status().isBadRequest());
+
+			verify(decision, never()).apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any());
+		}
+
+		@Test
+		@DisplayName("정수 금액은 그대로 전달된다")
+		void integerAmountPasses() throws Exception {
+			when(decision.apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any()))
+					.thenReturn(modified());
+
+			mvc.perform(patchOk("{\"status\":\"MODIFIED\",\"category\":\"RENT\",\"amount\":743200}"))
+					.andExpect(status().isOk());
+
+			verify(decision).apply(BUSINESS_ID, STORE_ID, "rp_01JD3",
+					PatternStatus.MODIFIED, RecurringCategory.RENT, 743_200L, null, null);
+		}
+
+		@Test
 		@DisplayName("label 이 정확히 100 자면 통과한다 — 경계를 막지 않는다")
 		void labelAtLimitPasses() throws Exception {
 			when(decision.apply(anyLong(), anyLong(), any(), any(), any(), any(), any(), any()))

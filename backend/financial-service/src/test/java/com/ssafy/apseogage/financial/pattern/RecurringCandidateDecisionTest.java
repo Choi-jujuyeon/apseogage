@@ -18,6 +18,7 @@ import com.ssafy.apseogage.financial.pattern.domain.MerchantGroup;
 import com.ssafy.apseogage.financial.pattern.domain.PatternStatus;
 import com.ssafy.apseogage.financial.pattern.domain.Periodicity;
 import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
+import com.ssafy.apseogage.financial.pattern.domain.ReviewReason;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEntity;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternRepository;
 import com.ssafy.apseogage.financial.pattern.presentation.RecurringCandidateDecisionResponse;
@@ -34,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -66,6 +68,9 @@ class RecurringCandidateDecisionTest {
 	@Autowired
 	private TransactionTemplate tx;
 
+	@Autowired
+	private JdbcTemplate jdbc;
+
 	@BeforeEach
 	void reset() {
 		patterns.deleteAll();
@@ -83,9 +88,35 @@ class RecurringCandidateDecisionTest {
 			RecurringPatternEntity after = apply("rp_A", PatternStatus.CONFIRMED, null, null, null, null);
 
 			assertThat(after.getPatternStatus()).isEqualTo(PatternStatus.CONFIRMED);
-			assertThat(after.getConfirmedCategory()).as("고친 것이 없으면 확정 분류도 없다").isNull();
-			assertThat(after.getConfirmedAmount()).isNull();
+			assertThat(after.getConfirmedCategory())
+					.as("\"제시된 내용 그대로\" 도 사용자의 결정이다 — 추정값을 확정값으로 옮겨 적는다")
+					.isEqualTo(RecurringCategory.RENT);
+			assertThat(after.effectiveSource())
+					.as("REC-01 의 classificationSource 가 USER_INPUT 으로 내려간다")
+					.isEqualTo(ClassificationSource.USER_INPUT);
+			assertThat(after.getCategorySource())
+					.as("추정을 누가 했는지는 그대로 남는다")
+					.isEqualTo(ClassificationSource.MERCHANT_RULE);
+			assertThat(after.getConfirmedAmount()).as("금액은 고치지 않았다").isNull();
 			assertThat(after.getUpdatedAt()).isAfter(DETECTED_AT);
+		}
+
+		@Test
+		@DisplayName("재동기화가 추정 분류를 갱신해도 사용자가 확정한 분류는 남는다 (BR-004)")
+		void resyncDoesNotOverwriteUserDecision() {
+			save("rp_A", STORE_ID);
+			apply("rp_A", PatternStatus.CONFIRMED, null, null, null, null);
+
+			// 재탐지가 같은 후보를 다시 분류했다고 가정한다 — 추정 컬럼만 갱신된다.
+			jdbc.update("UPDATE financial.recurring_pattern SET suggested_category='LEASE'"
+					+ " WHERE public_id='rp_A'");
+
+			RecurringPatternEntity after = patterns.findByPublicId("rp_A").orElseThrow();
+			assertThat(after.getConfirmedCategory()).isEqualTo(RecurringCategory.RENT);
+			assertThat(after.effectiveCategory())
+					.as("화면에 보이는 것은 사용자가 확정한 분류다")
+					.isEqualTo(RecurringCategory.RENT);
+			assertThat(after.effectiveSource()).isEqualTo(ClassificationSource.USER_INPUT);
 		}
 
 		@Test
@@ -124,6 +155,53 @@ class RecurringCandidateDecisionTest {
 			assertThat(after.getSuggestedCategory()).isEqualTo(RecurringCategory.RENT);
 			assertThat(after.getOccurrenceCount()).as("근거 수도 남는다").isEqualTo(3);
 			assertThat(patterns.findByPublicId("rp_A")).as("행을 삭제하지 않는다").isPresent();
+		}
+
+		@Test
+		@DisplayName("분류를 정하면 미분류 검토가 해소된다 — 같은 질문을 다시 하지 않는다")
+		void classifyingResolvesUnclassifiedReview() {
+			saveUnclassified("rp_U");
+
+			RecurringPatternEntity after = apply("rp_U", PatternStatus.MODIFIED,
+					RecurringCategory.RENT, null, null, null);
+
+			assertThat(after.isNeedsReview())
+					.as("해소하지 않으면 REC-01 이 다시 확인 목록 맨 위에 올리고 사용자는 다시 누를 수 없다 (409)")
+					.isFalse();
+			assertThat(after.getReviewReason()).isNull();
+		}
+
+		@Test
+		@DisplayName("금액 혼합은 분류를 고쳐도 남는다 — 다른 질문이다")
+		void mixedAmountsSurvivesClassification() {
+			saveMixed("rp_M");
+
+			RecurringPatternEntity after = apply("rp_M", PatternStatus.MODIFIED,
+					RecurringCategory.RENT, null, null, null);
+
+			assertThat(after.isNeedsReview()).isTrue();
+			assertThat(after.getReviewReason()).isEqualTo(ReviewReason.MIXED_AMOUNTS);
+		}
+
+		@Test
+		@DisplayName("수취인 수 확인도 분류와 별개로 남는다")
+		void payeeCountSurvivesClassification() {
+			savePayroll("rp_P", 6);
+
+			RecurringPatternEntity after = apply("rp_P", PatternStatus.CONFIRMED, null, null, null, null);
+
+			assertThat(after.getReviewReason()).isEqualTo(ReviewReason.PAYEE_COUNT_UNCERTAIN);
+		}
+
+		@Test
+		@DisplayName("제외하면 더 물을 것이 없다 — 검토 사유가 모두 사라진다")
+		void excludingClearsEveryReviewReason() {
+			saveMixed("rp_M");
+
+			RecurringPatternEntity after = apply("rp_M", PatternStatus.EXCLUDED, null, null, null, null);
+
+			assertThat(after.isNeedsReview()).isFalse();
+			assertThat(after.getReviewReason()).isNull();
 		}
 
 		@Test
@@ -298,6 +376,53 @@ class RecurringCandidateDecisionTest {
 
 	private void save(String publicId, Long storeId) {
 		saveForBusiness(BUSINESS_ID, publicId, storeId);
+	}
+
+	/** 미분류 후보. 다른 검토 사유는 없다. */
+	private void saveUnclassified(String publicId) {
+		DetectedCandidate candidate = variance(1_000L);
+		CategoryJudgement judgement = new CategoryJudgement(
+				RecurringCategory.UNCLASSIFIED, ClassificationSource.MERCHANT_RULE, 0,
+				"일치하는 규칙이 없다", true, ReviewReason.UNCLASSIFIED,
+				List.of(RecurringCategory.RENT, RecurringCategory.UTILITY), null);
+		patterns.saveAndFlush(RecurringPatternEntity.detected(
+				publicId, candidate, judgement, CandidateReview.of(candidate, judgement), null, DETECTED_AT));
+	}
+
+	/** 금액이 흩어진 후보. 분류를 고쳐도 이 사실은 남는다. */
+	private void saveMixed(String publicId) {
+		DetectedCandidate candidate = variance(2_000_000L);
+		assertThat(candidate.amountsLookMixed())
+				.as("이 픽스처가 실제로 혼합 판정을 받아야 단언이 의미를 갖는다")
+				.isTrue();
+		CategoryJudgement judgement = new CategoryJudgement(
+				RecurringCategory.UNCLASSIFIED, ClassificationSource.MERCHANT_RULE, 0,
+				"일치하는 규칙이 없다", true, ReviewReason.UNCLASSIFIED, List.of(), null);
+		patterns.saveAndFlush(RecurringPatternEntity.detected(
+				publicId, candidate, judgement, CandidateReview.of(candidate, judgement), null, DETECTED_AT));
+	}
+
+	/** 급여 묶음 후보. */
+	private void savePayroll(String publicId, int payeeCount) {
+		DetectedCandidate candidate = variance(1_000L);
+		CategoryJudgement judgement = new CategoryJudgement(
+				RecurringCategory.PAYROLL, ClassificationSource.MERCHANT_RULE, 9_000,
+				"같은 날 여러 수취인에게 정액 이체", true, ReviewReason.PAYEE_COUNT_UNCERTAIN,
+				List.of(), null);
+		patterns.saveAndFlush(RecurringPatternEntity.detected(
+				publicId, candidate, judgement, CandidateReview.of(candidate, judgement),
+				payeeCount, DETECTED_AT));
+	}
+
+	/** 평균 250 만원에 편차만 바꾼 후보. */
+	private static DetectedCandidate variance(long amountVariance) {
+		return new DetectedCandidate(
+				new CandidateKey(new MerchantGroup(BUSINESS_ID, STORE_ID, Direction.OUT, "가나부동산"),
+						Frequency.MONTHLY),
+				new Periodicity(Frequency.MONTHLY, 30, 5, 9_500),
+				2_500_000L, amountVariance, 3,
+				LocalDate.of(2026, 6, 5), LocalDate.of(2026, 8, 5), LocalDate.of(2026, 9, 5), 9_200,
+				List.of(901L, 902L, 903L));
 	}
 
 	private void saveForBusiness(long businessId, String publicId, Long storeId) {

@@ -24,7 +24,14 @@ VALUES
   (1, 77, 'RENT', 'OUT', 'MONTHLY', 1, 2500000, 5, '가나부동산', 'DETECTED', 0.9400,
    now(), now(), 42, 'rp_legacy_classified'),
   (2, 77, NULL, 'OUT', 'MONTHLY', 1, 310000, 12, '알수없음', 'DETECTED', 0.8100,
-   now(), now(), 42, 'rp_legacy_unclassified');
+   now(), now(), 42, 'rp_legacy_unclassified'),
+  -- V1 의 category 는 VARCHAR 라 미분류가 문자열로 적혀 있을 수도 있다.
+  -- NULL 만 미분류로 보면 이 행이 확인 목록에서 빠진다.
+  (3, 77, 'UNCLASSIFIED', 'OUT', 'MONTHLY', 1, 90000, 20, '문자열미분류', 'DETECTED', 0.7000,
+   now(), now(), 42, 'rp_legacy_unclassified_text'),
+  -- 사용자가 이미 확인한 행. 승급이 그 결정을 확인 대상으로 되돌리면 안 된다.
+  (4, 77, 'UTILITY', 'OUT', 'MONTHLY', 1, 120000, 15, '가나전력', 'CONFIRMED', 0.8800,
+   now(), now(), 42, 'rp_legacy_confirmed');
 
 -- 1 번에만 근거 거래 2 건을 잇는다. occurrence_count backfill 이 상수가 아니라
 -- 실제 COUNT(*) 여야 한다는 것을 이 비대칭이 검사한다.

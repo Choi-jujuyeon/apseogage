@@ -281,6 +281,48 @@ class RecurringCandidateQueryTest {
 		}
 
 		@Test
+		@DisplayName("급여 후보는 분류 근거에서도 이름이 새지 않는다 (NFR-006)")
+		void payrollReasonDoesNotLeakTheName() {
+			// 사용자 급여 규칙의 낱말은 사람 이름일 가능성이 높다. 상대방을 가려도
+			// 같은 응답의 categoryReason 으로 원문이 나가면 마스킹이 무의미하다.
+			savePayrollWithReason("rp_PAY", "김철수", "사용자 규칙 '김철수' 일치");
+
+			RecurringCandidateResponse pay = response("rp_PAY");
+
+			assertThat(pay.counterparty()).isEqualTo("김○○");
+			assertThat(pay.categoryReason())
+					.as("따옴표 안을 가린다 — 규칙 낱말이 이름의 일부일 수도 있다")
+					.isEqualTo("사용자 규칙 '김○○' 일치")
+					.doesNotContain("철")
+					.doesNotContain("수");
+		}
+
+		@Test
+		@DisplayName("급여가 아닌 후보의 근거는 그대로 둔다 — 사업체 상호를 가리면 알 수 없다")
+		void nonPayrollReasonIsUntouched() {
+			save("rp_RENT", STORE_ID, "가나부동산", rent(), 9_200);
+
+			assertThat(response("rp_RENT").categoryReason()).isEqualTo("상대방명이 임대료 규칙과 일치한다");
+		}
+
+		@Test
+		@DisplayName("사용자가 결정한 뒤에는 대안 분류를 내리지 않는다 (rec.md §6)")
+		void processedCandidateHasNoAlternatives() {
+			save("rp_A", STORE_ID, "가나부동산", ambiguous(), 9_200);
+			assertThat(response("rp_A").alternativeCategories())
+					.as("결정 전에는 엔진이 의심한 분류를 힌트로 준다")
+					.containsExactly(RecurringCategory.UTILITY);
+
+			jdbc.update("UPDATE financial.recurring_pattern"
+					+ " SET pattern_status='MODIFIED', confirmed_category='RENT',"
+					+ "     needs_review=false, review_reason=NULL WHERE public_id='rp_A'");
+
+			assertThat(response("rp_A").alternativeCategories())
+					.as("확정한 뒤에도 옛 후보를 내리면 아직 고를 것이 남은 것처럼 보인다")
+					.isEmpty();
+		}
+
+		@Test
 		@DisplayName("사용자 확정값은 추정값과 나란히 내려간다 — 수정 → 재조회 (FR-NORM-008, FR-NORM-010)")
 		void confirmedValuesTravelBesideEstimates() {
 			save("rp_A", STORE_ID, "가나부동산", rent(), 9_200);
@@ -341,6 +383,23 @@ class RecurringCandidateQueryTest {
 				2_500_000L, 1_000L, 3,
 				LocalDate.of(2026, 6, 5), LocalDate.of(2026, 8, 5), LocalDate.of(2026, 9, 5),
 				detectionConfidenceBp, List.of(901L, 902L, 903L));
+	}
+
+	/** 규칙 둘이 걸려 대안이 남는 판정. */
+	private static CategoryJudgement ambiguous() {
+		return new CategoryJudgement(RecurringCategory.RENT, ClassificationSource.MERCHANT_RULE,
+				7_200, "규칙 2개가 걸렸다", true, ReviewReason.LOW_CONFIDENCE,
+				List.of(RecurringCategory.UTILITY), null);
+	}
+
+	/** 사용자 급여 규칙이 사람 이름으로 걸린 후보. */
+	private void savePayrollWithReason(String publicId, String payee, String reason) {
+		DetectedCandidate candidate = candidate(BUSINESS_ID, STORE_ID, payee, 9_000);
+		CategoryJudgement payroll = new CategoryJudgement(
+				RecurringCategory.PAYROLL, ClassificationSource.MERCHANT_RULE, 10_000,
+				reason, false, null, List.of(), null);
+		patterns.saveAndFlush(RecurringPatternEntity.detected(
+				publicId, candidate, payroll, CandidateReview.of(candidate, payroll), null, NOW));
 	}
 
 	private static CategoryJudgement rent() {

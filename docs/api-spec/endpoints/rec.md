@@ -96,10 +96,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | confirmedCategory | 사용자 확정 분류. `REC-02`에서 설정. 없으면 `null`. `suggestedCategory`는 탐지값 그대로 남는다 | String(ENUM) | X | `LEASE` |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
 | categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
-| categoryReason | 분류 근거. Rule·AI 모두 채운다 | String | △ (`USER_INPUT`이 아니면 O) | `상대방 6인에게 매월 25일 정액 이체` |
+| categoryReason | 분류 근거. Rule·AI 모두 채운다. **`PAYROLL`이면 근거 안의 규칙 낱말도 마스킹한다** — 상대방만 가리면 이 필드로 이름이 샌다 | String | △ (`USER_INPUT`이 아니면 O) | `사용자 규칙 '김○○' 일치` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
 | reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` \| `MIXED_AMOUNTS` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
-| alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열 | Array | O | `["RENT","UTILITY"]` |
+| alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열. **사용자가 확인·수정·제외한 뒤에는 빈 배열** | Array | O | `["RENT","UTILITY"]` |
 | frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
 | frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
 | averageAmount | 평균 금액(원). 탐지값이며 사용자 수정으로 바뀌지 않는다 | number | O | 2500000 |
@@ -259,6 +259,9 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `MIXED_AMOUNTS`는 **판별식이 아니라 휴리스틱**이다. *"금액 변동이 커 확인이 필요하다"*는 뜻이며 **서로 다른 거래가 섞였다고 단정하지 않는다.** 오탐(단일 공과금의 큰 변동)과 미탐(금액이 비슷한 두 흐름)이 둘 다 있다. 화면도 단정하지 않는다 | FR-NORM-013 |
 | `alternativeCategories`는 **엔진이 함께 걸었던 후보**다. 교정 UI 의 선택 목록이 아니다 — 화면은 `RecurringCategory` 전체(`OTHER` 포함)를 제시하고, 이 배열은 *"엔진도 이것들을 의심했다"* 는 힌트로만 쓴다 | FR-NORM-009, FR-NORM-011 |
 | **수정 → 재조회가 이어진다.** `REC-02`로 바꾼 값은 `confirmedCategory`·`confirmedAmount`·`label`로 돌려주고, `suggestedCategory`·`averageAmount`는 탐지값을 유지한다 — 되돌리기의 원본이다. 저장만 하고 재조회에서 예전 값을 보여주면 사용자에게는 수정이 안 된 것처럼 보인다 | FR-NORM-008, FR-NORM-010 |
+| **사용자가 결정하면 해소된 검토 사유를 지운다.** 분류를 정했으면 `UNCLASSIFIED`·`LOW_CONFIDENCE`는 사라지고, `MIXED_AMOUNTS`·`PAYEE_COUNT_UNCERTAIN`은 **남는다** — 분류와 다른 질문이다. `EXCLUDED`는 모두 사라진다. 남겨 두면 이미 답한 후보가 확인 목록 맨 위로 다시 올라오고 재처리는 `409`로 막힌다 | FR-NORM-013 |
+| **`PAYROLL` 후보는 `counterparty`뿐 아니라 `categoryReason`도 가린다.** 사용자 급여 규칙의 낱말은 사람 이름일 수 있어, 한쪽만 가리면 같은 응답의 다른 필드로 원문이 나간다 | NFR-006, CLAUDE.md §9 |
+| **구 데이터(`V2` 이전 행)는 `categoryConfidence`·`categoryReason`이 없다.** 근거를 지어내지 않는다 — 두 필드를 생략해 내린다. 재분석 정책은 별도 작업이다 | BR-013 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -275,6 +278,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 - [ ]  `categoryConfidence` 0.60~0.85 구간에서 `needsReview: true`인가
 - [ ]  `needsReview: true`면 `reviewReason`이 있고, `false`면 없는가
 - [ ]  분류를 확정한 후보의 `alternativeCategories`가 빈 배열로 오는가 (화면 선택지가 아니다)
+- [ ]  분류를 정한 뒤 `needsReview`가 `false`가 되는가 (금액 혼합·수취인 수는 남는가)
+- [ ]  `PAYROLL` 후보의 `categoryReason`에 상대방 원문이 없는가
 - [ ]  `needsReview: true` 후보가 첫 페이지에 오는가 — **전체 정렬 후 페이지 분할**인가
 - [ ]  같은 요청을 두 번 보내면 순서가 같은가 (`candidateId` 동점 처리)
 - [ ]  `classificationSource`가 `USER_INPUT`이면 `categoryConfidence`·`categoryReason`이 없어도 되는가
@@ -330,7 +335,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 | --- | --- | --- | --- | --- |
 | status | 처리 결과. `CONFIRMED` \| `MODIFIED` \| `EXCLUDED` | String(ENUM) | O | `MODIFIED` |
 | category | 수정할 분류. RecurringCategory | String(ENUM) | △ (`MODIFIED`일 때 O) | `LEASE` |
-| amount | 금액 보정(원) | number | X | 743200 |
+| amount | 금액 보정. **원 단위 정수만.** 소수는 자르지 않고 `400` | number | X | 743200 |
 | frequency | 주기 보정 | Object | X | `{}` |
 | endsAt | 반복 종료 예정일 | String | X | `2027-06-30` |
 | label | 사용자 지정 명칭. **최대 100자** | String | X | `커피머신 리스료` |
@@ -437,6 +442,8 @@ POST /stores/{storeId}/twins
 - [ ]  반복 거래 후보를 찾을 수 없습니다. → `404` `CANDIDATE_NOT_FOUND`
 - [ ]  이미 처리한 후보입니다. → `409` `CANDIDATE_ALREADY_PROCESSED`
 - [ ]  `label` 101자 → `400` (100자는 통과, `500` 아님)
+- [ ]  `amount` 소수(`100.9`) → `400` (잘라서 확정하지 않는가)
+- [ ]  `CONFIRMED`(수정 없음) 후 `REC-01`의 `classificationSource`가 `USER_INPUT`인가
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가

@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * {@code REC-01} 응답의 후보 한 건 ({@code rec.md} §2).
@@ -55,6 +56,9 @@ public record RecurringCandidateResponse(
 	/** 전 구간 KST 다 (컬럼 TIMESTAMPTZ · PostgreSQL · JVM · 컨테이너가 일치). */
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
+	/** 근거 문장이 규칙 낱말을 감싸는 방식. {@code 사용자 규칙 '김철수' 일치} */
+	private static final Pattern QUOTED = Pattern.compile("'([^']*)'");
+
 	public record FrequencyInfo(Frequency type, Integer dayOfMonth) {
 	}
 
@@ -71,10 +75,10 @@ public record RecurringCandidateResponse(
 				p.getConfirmedCategory(),
 				p.effectiveSource(),
 				p.getCategoryConfidence(),
-				p.getCategoryReason(),
+				categoryReasonOf(p),
 				p.isNeedsReview(),
 				p.getReviewReason(),
-				p.alternativeCategories(),
+				alternativeCategoriesOf(p),
 				new FrequencyInfo(p.getFrequency(), p.getExpectedDay()),
 				p.getAverageAmount(),
 				p.getConfirmedAmount(),
@@ -112,6 +116,43 @@ public record RecurringCandidateResponse(
 	private static String counterpartyOf(RecurringPatternEntity p) {
 		String name = p.getMerchantNameNormalized();
 		return p.effectiveCategory() == RecurringCategory.PAYROLL ? MaskingRules.personName(name) : name;
+	}
+
+	/**
+	 * 분류 근거. <b>급여 후보는 따옴표 안을 가린다.</b>
+	 *
+	 * <p>{@code CategoryClassifier} 는 사용자 규칙이 걸리면 근거를 <i>"사용자 규칙
+	 * '김철수' 일치"</i> 로 만든다. 급여 규칙의 낱말은 사람 이름일 가능성이 높고,
+	 * 그러면 {@link #counterpartyOf} 가 상대방을 가려도 <b>같은 응답의 다른 필드로
+	 * 원문이 새어 나간다</b> (NFR-006). 2026-09-11 리뷰 지적이다.
+	 *
+	 * <p>이름을 치환하지 않고 <b>따옴표 안</b>을 가리는 이유는, 규칙 낱말이 상대방명의
+	 * 일부일 수 있기 때문이다 — {@code 김철} 규칙이 {@code 김철수} 에 걸리면 이름
+	 * 치환으로는 잡히지 않는다.
+	 *
+	 * <p><b>저장된 근거는 그대로 둔다.</b> 왜 그렇게 판정했는지는 감사에 필요하다 —
+	 * 가리는 것은 화면으로 나가는 값이다.
+	 */
+	private static String categoryReasonOf(RecurringPatternEntity p) {
+		String reason = p.getCategoryReason();
+		if (reason == null || p.effectiveCategory() != RecurringCategory.PAYROLL) {
+			return reason;
+		}
+		return QUOTED.matcher(reason)
+				.replaceAll(match -> "'" + MaskingRules.personName(match.group(1)) + "'");
+	}
+
+	/**
+	 * 엔진이 함께 걸었던 분류. <b>사용자가 결정한 뒤에는 내리지 않는다.</b>
+	 *
+	 * <p>계약이 <i>"분류를 확정한 후보의 alternativeCategories 는 빈 배열"</i> 을
+	 * 요구한다 ({@code rec.md} §6). 확정한 뒤에도 옛 후보를 내리면 화면이 아직 고를
+	 * 것이 남은 것처럼 보인다.
+	 *
+	 * <p>저장은 지우지 않는다 — 엔진이 무엇을 의심했는지는 남겨 둔다.
+	 */
+	private static List<RecurringCategory> alternativeCategoriesOf(RecurringPatternEntity p) {
+		return p.isProcessed() ? List.of() : p.alternativeCategories();
 	}
 
 	/**

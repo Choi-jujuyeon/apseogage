@@ -115,7 +115,28 @@ class RecurringPatternStorageMigrationTest {
 
 		// 미분류여도 출처는 MERCHANT_RULE 이다 — Rule 이 "일치 항목 없음" 을 판정했다.
 		assertThat(scalar("SELECT count(*) FROM financial.recurring_pattern WHERE category_source='MERCHANT_RULE'"))
-				.isEqualTo("2");
+				.isEqualTo("4");
+	}
+
+	@Test
+	@DisplayName("문자열 'UNCLASSIFIED' 도 미분류로 본다 — NULL 만 보면 확인 목록에서 빠진다")
+	void textualUnclassifiedIsAlsoUnclassified() throws Exception {
+		flyway("latest").migrate();
+
+		assertThat(scalar("SELECT needs_review || ':' || review_reason"
+				+ " FROM financial.recurring_pattern WHERE recurring_pattern_id=3"))
+				.as("V1 의 category 는 VARCHAR 라 미분류가 문자열로 적혀 있을 수 있다")
+				.isEqualTo("true:UNCLASSIFIED");
+	}
+
+	@Test
+	@DisplayName("사용자가 이미 확인한 행을 다시 확인 대상으로 되돌리지 않는다")
+	void alreadyProcessedLegacyRowStaysProcessed() throws Exception {
+		flyway("latest").migrate();
+
+		assertThat(scalar("SELECT pattern_status || ':' || suggested_category || ':' || needs_review"
+				+ " FROM financial.recurring_pattern WHERE recurring_pattern_id=4"))
+				.isEqualTo("CONFIRMED:UTILITY:false");
 	}
 
 	@Test

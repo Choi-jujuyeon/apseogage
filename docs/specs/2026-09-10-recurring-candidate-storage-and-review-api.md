@@ -411,7 +411,9 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 
 실패 사유 중 하나가 *"그 후보가 없다"* 다. 존재하지 않는 `candidateId` 는 가리킬 내부 PK 가 없어 FK 를 걸 수 없고, **그 행을 남기지 못하면 재요청의 `failedCount` 가 첫 응답과 달라진다** — 멱등성이 지켜지지 않는다. 응답의 `failures[].candidateId` 도 공개 식별자라 조립에 조인이 필요했다.
 
-**`V4` 로 덧대지 않고 `V3` 를 고쳤다.** `V3` 는 아직 Develop 에 없고(확인함) 참조처가 이 저장소의 마이그레이션 테스트뿐이라, 미머지 마이그레이션의 오류를 정정 마이그레이션으로 쌓는 것보다 원본을 고치는 편이 낫다. **로컬에서 `V3` 를 적용해 본 DB 가 있으면 `financial` 스키마를 지우고 다시 받아야 한다** — 팀에 알릴 항목이다. `V1` · `V2` 는 적용됐으므로 그대로 둔다.
+**`V4` 로 덧대지 않고 `V3` 를 고쳤다.** `V3` 는 아직 Develop 에 없고(확인함) 참조처가 이 저장소의 마이그레이션 테스트뿐이라, 미머지 마이그레이션의 오류를 정정 마이그레이션으로 쌓는 것보다 원본을 고치는 편이 낫다. `V1` · `V2` 는 적용됐으므로 그대로 둔다.
+
+> **적용 절차.** 개인 로컬 DB 에 `V3` 를 적용해 봤다면 `financial` 스키마를 지우고 다시 받으면 된다 — 로컬은 언제든 버릴 수 있다. **공유 환경에 이미 `V3` 가 적용돼 있다면 스키마를 지우지 않는다.** 그때는 기존 데이터와 Flyway 이력에 맞춰 정정 마이그레이션이나 `repair` 중 무엇을 쓸지 팀이 정한다 (2026-09-11 리뷰 지적). 현재 공유 환경 적용 여부는 운영 이력으로 확인해야 한다.
 
 ### 10. `REC-03` — 트랜잭션 경계를 두 빈으로 나눈다
 
@@ -450,6 +452,58 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 `findByPublicIdForUpdate(publicId)` 로 먼저 잠그고 그다음 소유를 확인했다. `publicId` 만 알면 **남의 사업장 행에 `PESSIMISTIC_WRITE` 를 걸 수 있다.** 데이터가 새지는 않고(`404`) Gateway 뒤의 내부 API 라 심각도는 낮지만, 잠금 경합 벡터다.
 
 `businessId` 를 쿼리 조건에 넣어 **애초에 잠기지 않게** 했다. 매장은 `NULL`(사업자 공용)일 수 있어 호출자가 판단한다 — §결정 기록 5 와 짝이다.
+
+### 13. 금액은 자르지 않고 거절한다 (2026-09-11 리뷰)
+
+`amount` 를 `Long` 으로 선언하면 Jackson 이 `100.9` 를 **조용히 100 으로 자른다.** 그 뒤의 음수 검사도 `BIGINT` 컬럼도 원래 입력을 볼 수 없고, 사용자는 100 원으로 확정된 것을 모른다. `FR-NORM-003` 과 어긋난다.
+
+**두 겹으로 막는다.**
+
+1. `spring.jackson.deserialization.accept-float-as-int: false` — 이 서비스의 모든 엔드포인트에 적용된다
+2. DTO 를 `BigDecimal` + `@Digits(integer = 18, fraction = 0)` 로 — **원래 숫자를 보존한 상태로** 정수 여부를 본다
+
+1 만으로 부족한 것을 테스트가 알려줬다. `standaloneSetup` 은 Boot 이 만든 `ObjectMapper` 를 쓰지 않아 전역 설정이 적용되지 않았고, 소수 테스트가 `500`(mock 이 `null` 을 반환해 NPE)으로 떨어졌다. **다른 경로로 만들어진 매퍼는 여전히 자른다**는 뜻이라 DTO 에서도 막는다.
+
+18 자리로 제한하는 이유는 그 범위가 언제나 `long` 안에 들어가 `longValueExact()` 가 넘칠 수 없기 때문이다.
+
+### 14. 마스킹은 상대방만으로 부족하다 (2026-09-11 리뷰)
+
+`CategoryClassifier` 는 사용자 규칙이 걸리면 근거를 <i>"사용자 규칙 '김철수' 일치"</i> 로 만든다. 급여 규칙의 낱말은 사람 이름일 가능성이 높아, **`counterparty` 를 가려도 같은 응답의 `categoryReason` 으로 원문이 나간다** (`NFR-006`). §결정 기록 6 이 다룬 "어느 분류를 가리는가" 와는 다른 문제다 — 정상적으로 `PAYROLL` 로 판정된 경우에도 샌다.
+
+**저장은 원문 그대로, 응답만 가린다.** 왜 그렇게 판정했는지는 감사에 필요하다.
+
+이름을 치환하지 않고 **따옴표 안**을 가리는 이유는 규칙 낱말이 상대방명의 일부일 수 있어서다 — `김철` 규칙이 `김철수` 에 걸리면 이름 치환으로는 잡히지 않는다.
+
+### 15. "그대로 확정" 도 사용자 결정으로 남긴다 (2026-09-11 리뷰)
+
+`CONFIRMED` 에 `category` 를 보내지 않으면 `confirmed_category` 가 비어 `effectiveSource()` 가 `MERCHANT_RULE` 을 돌려줬다. `REC-01` 의 *"사용자 확정이 Rule·AI 보다 우선"* 과 어긋나고, **정상적인 확정 경로 전체**가 그랬다 — 단건은 `category` 가 `MODIFIED` 일 때만 필수이고 일괄은 아예 받지 않는다.
+
+`CONFIRMED` 면 `suggested_category` 를 `confirmed_category` 로 옮겨 적는다. 파생만 고치지 않은 이유는 **재동기화** 다 — 상태만 `CONFIRMED` 로 두면 재탐지가 `suggested_category` 를 갱신할 때 사용자가 받아들인 분류가 조용히 바뀐다 (`BR-004`). 확정과 수정의 구분은 `pattern_status` 가 계속 한다.
+
+### 16. 사용자 결정 뒤 검토 사유를 다시 계산한다 (2026-09-11 리뷰)
+
+미분류 후보를 `MODIFIED + category` 로 해결해도 `needs_review = true` · `review_reason = UNCLASSIFIED` 가 남았다. `REC-01` 이 그 후보를 다시 확인 목록 맨 위에 올리고, 사용자가 다시 누르면 `409` 로 막힌다.
+
+**해소되는 것과 남는 것을 나눈다.**
+
+| 사유 | 분류를 정하면 |
+| --- | --- |
+| `UNCLASSIFIED` | 해소 |
+| `LOW_CONFIDENCE` | 해소 — 사용자가 판단했으므로 엔진 신뢰도를 더 물을 이유가 없다 |
+| `MIXED_AMOUNTS` | **남는다.** 금액이 흩어진 사실은 분류와 무관하다 |
+| `PAYEE_COUNT_UNCERTAIN` | **남는다.** 수취인 수는 다른 질문이다 |
+
+`EXCLUDED` 는 전부 해소한다 — 반복이 아니라고 했으니 더 물을 것이 없다.
+
+저장된 사유가 하나뿐이라 "원래 무엇이 걸렸는지" 를 되살릴 수 없지만, **`V3` 가 `amount_variance` 와 `payee_count` 를 저장하므로 사실에서 다시 판정**할 수 있다. 변동계수 산식은 `DetectedCandidate` 에서 static 으로 꺼내 공유한다 — 두 벌 두면 한쪽만 고쳐진다.
+
+`alternativeCategories` 는 사용자가 결정한 뒤 **응답에서** 비운다 (`rec.md` §6). 저장은 지우지 않는다 — 엔진이 무엇을 의심했는지는 남긴다.
+
+### 17. `V2` backfill 이 문자열 미분류를 놓쳤다 (2026-09-11 리뷰)
+
+`suggested_category IS NULL` 만 미분류로 봤다. `V1` 의 `category` 는 `VARCHAR(50) NULL` 이라 문자열 `'UNCLASSIFIED'` 도 들어갈 수 있었고, 그런 행은 `needs_review = false` 가 되어 확인 목록에서 빠진다. 조건에 문자열을 더했다.
+
+승급 픽스처에 **문자열 미분류 행**과 **이미 `CONFIRMED` 인 행**을 넣었다 — 승급이 사용자의 기존 결정을 확인 대상으로 되돌리지 않는지 본다.
 
 ## Event 영향
 
@@ -621,3 +675,17 @@ CREATE TABLE financial.recurring_bulk_confirm_item (
 - `standaloneSetup` 에 `LocalValidatorFactoryBean` 을 붙였다 — 없으면 검증 테스트가 조용히 통과한다
 
 최신 Develop 머지 후 전체 회귀 **1439건 통과** (실패 0 · 오류 0 · 건너뜀 0).
+
+### 10. 2차 리뷰 반영 — 금액·마스킹·확정 출처·검토 사유 (2026-09-11)
+
+외부 리뷰 4건(P1 2 · P2 2)과 마이그레이션 확인 사항 1건. §결정 기록 13~17 에 근거가 있다.
+
+- `amount` 를 `BigDecimal` + `@Digits` 로 받고 전역 Jackson 도 `accept-float-as-int: false`
+- `PAYROLL` 근거 문장의 따옴표 안을 마스킹
+- `CONFIRMED` 가 `suggested_category` 를 `confirmed_category` 로 옮겨 적는다
+- 사용자 결정 뒤 검토 사유 재계산, 확정 후 `alternativeCategories` 응답에서 비움
+- `V2` backfill 에 문자열 `'UNCLASSIFIED'` 추가, 승급 픽스처에 문자열 미분류·기존 `CONFIRMED` 행
+- 테스트 +30 — 소수·음수 소수·범위 초과 금액, 근거 마스킹(급여/비급여), 확정 후 대안 비움,
+  재동기화가 확정을 덮지 않음, 사유별 해소·잔존 4건, 승급 2건
+
+전체 회귀 **1469건 통과** (실패 0 · 오류 0 · 건너뜀 0).

@@ -320,6 +320,18 @@ public class RecurringPatternEntity {
 		this.patternStatus = decision;
 		if (category != null) {
 			this.confirmedCategory = category;
+		} else if (decision == PatternStatus.CONFIRMED) {
+			// "제시된 내용 그대로 확정" 도 사용자의 결정이다. 추정값을 확정값으로 옮겨
+			// 적어야 그 결정이 데이터에 남는다 (FR-NORM-008, BR-004).
+			//
+			// 상태만 CONFIRMED 로 두면 재동기화가 suggested_category 를 갱신할 때
+			// 사용자가 받아들인 분류가 조용히 바뀐다. classificationSource 도
+			// USER_INPUT 이 아니라 MERCHANT_RULE 로 내려가 계약과 어긋난다.
+			//
+			// 확정과 수정의 구분은 pattern_status 가 계속 한다.
+			this.confirmedCategory = suggestedCategory != null
+					? suggestedCategory
+					: RecurringCategory.UNCLASSIFIED;
 		}
 		if (amount != null) {
 			this.confirmedAmount = amount;
@@ -331,6 +343,50 @@ public class RecurringPatternEntity {
 			this.endsAt = endsAt;
 		}
 		this.updatedAt = now;
+		recomputeReview();
+	}
+
+	/**
+	 * 사용자 결정 뒤에 <b>남아 있는</b> 검토 사유를 다시 정한다 (FR-NORM-013).
+	 *
+	 * <p>사용자가 분류를 정했는데도 <i>"미분류라 확인이 필요하다"</i> 가 남으면,
+	 * {@code REC-01} 이 그 후보를 다시 확인 목록 맨 위에 올리고 사용자는 다시 누를 수
+	 * 없다({@code 409}). 그래서 결정 뒤에 사유를 재계산한다.
+	 *
+	 * <h2>무엇이 해소되고 무엇이 남는가</h2>
+	 * <table>
+	 *   <tr><td>{@code UNCLASSIFIED}</td><td>분류를 정했으면 해소</td></tr>
+	 *   <tr><td>{@code LOW_CONFIDENCE}</td><td>사용자가 판단했으므로 해소 — 엔진 신뢰도를 더 물을 이유가 없다</td></tr>
+	 *   <tr><td>{@code MIXED_AMOUNTS}</td><td><b>남는다.</b> 분류를 고쳐도 금액이 흩어진 사실은 그대로다</td></tr>
+	 *   <tr><td>{@code PAYEE_COUNT_UNCERTAIN}</td><td><b>남는다.</b> 수취인 수는 분류와 다른 질문이다</td></tr>
+	 * </table>
+	 *
+	 * <p>{@code EXCLUDED} 는 전부 해소한다 — 반복이 아니라고 했으니 더 물을 것이 없다.
+	 *
+	 * <p>저장된 사유가 하나뿐이라 "원래 무엇이 걸렸는지" 를 되살릴 수 없지만, {@code V3}
+	 * 가 {@code amount_variance} 와 {@code payee_count} 를 저장하므로 <b>사실에서 다시
+	 * 판정</b>할 수 있다. 우선순위는 {@link CandidateReview} 의 것을 그대로 쓴다.
+	 */
+	private void recomputeReview() {
+		if (patternStatus == PatternStatus.EXCLUDED) {
+			needsReview = false;
+			reviewReason = null;
+			return;
+		}
+
+		ReviewReason unclassified = effectiveCategory() == RecurringCategory.UNCLASSIFIED
+				? ReviewReason.UNCLASSIFIED
+				: null;
+		// V1 시절 행은 amount_variance 가 없다. 모르는 것을 섞였다고 하지 않는다 (BR-013).
+		ReviewReason mixed = amountVariance != null
+				&& DetectedCandidate.amountsLookMixed(amountVariance, averageAmount)
+				? ReviewReason.MIXED_AMOUNTS
+				: null;
+		ReviewReason payee = payeeCount != null ? ReviewReason.PAYEE_COUNT_UNCERTAIN : null;
+
+		CandidateReview review = CandidateReview.strongest(payee, mixed, unclassified);
+		needsReview = review.needsReview();
+		reviewReason = review.reason();
 	}
 
 	/** 사용자가 이미 답한 후보인가. {@code DETECTED} 만 아직 답하지 않은 상태다. */

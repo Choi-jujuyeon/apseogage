@@ -123,7 +123,7 @@ public class RecurringCandidateController {
 		return RecurringCandidateDecisionResponse.from(decision.apply(
 				context.businessId(), storeId, candidateId,
 				parseDecision(request.status()), parseCategory(request.category()),
-				request.amount(), request.label(), request.endsAt()));
+				request.amountInWon(), request.label(), request.endsAt()));
 	}
 
 	/**
