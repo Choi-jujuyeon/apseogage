@@ -34,6 +34,11 @@
 
 서비스는 자신의 스키마만 조회·변경한다. 같은 스키마의 FK만 선언하고 다른 서비스 ID는 논리 참조로 유지한다. 다른 서비스의 사용자·사업장·Twin 값은 권한 확인한 Internal REST/Event/Snapshot으로 검증한다. 생성 DDL의 BIGINT identity는 내부 PK이며 Public API는 public_id를 노출한다. 기존 UUID 기반 Job ID 이전은 운영 Migration 설계에서 검토한다.
 
+2026-09-10 S15P21A308-277 / BE-029의 V8과 내부 카드 저장은 같은 `simulation` 소유권을 유지한다.
+카드/효과 공개 ID의 UNIQUE 범위만 버전/부모 카드로 바꾸고 기존 행·내부 PK/FK·테이블 수를 보존한다.
+버전 복사 시 카드·효과·월별 메타데이터·운영 정책·검색 제약을 함께 보존한다.
+[277 Spec](specs/2026-09-10-card-crud-be029.md)의 내부 CRUD이며 공유 DB 적용·공개 API 연동 완료는 아니다.
+
 ## core
 
 | 테이블 | 컬럼 수 |

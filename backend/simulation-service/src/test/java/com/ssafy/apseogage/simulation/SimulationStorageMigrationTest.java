@@ -49,8 +49,8 @@ class SimulationStorageMigrationTest {
 	@Test
 	void upgradesWithoutRewritingLegacyDataOrV1Checksum() throws Exception {
 		String checksum = scalar("SELECT checksum FROM simulation.flyway_schema_history_simulation WHERE version='1'");
-		// V2 저장 매핑 · V3~V6 Job 기반 · V7 카드 효과 메타데이터. V1 자체는 재작성하지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(6);
+		// V2 저장 매핑 · V3~V6 Job 기반 · V7 효과 메타데이터 · V8 버전별 ID. V1은 재작성하지 않는다.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(7);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();

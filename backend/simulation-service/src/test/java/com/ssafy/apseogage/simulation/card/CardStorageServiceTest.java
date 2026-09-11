@@ -1,0 +1,267 @@
+package com.ssafy.apseogage.simulation.card;
+
+import static org.assertj.core.api.Assertions.*;
+import com.ssafy.apseogage.simulation.card.application.CardStorageService;
+import com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope;
+import com.ssafy.apseogage.simulation.card.domain.*;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
+import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
+import com.ssafy.apseogage.simulation.common.error.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.*;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.*;
+
+/** Real PostgreSQL transactions; not an HTTP/auth integration test. */
+@Testcontainers
+class CardStorageServiceTest {
+    @Container static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17.11")
+            .withDatabaseName("card_crud").withInitScript("db/init-test-schema.sql");
+    static AnnotationConfigApplicationContext context;
+    static JdbcTemplate jdbc;
+    static CardStorageService service;
+    static final Scope SCOPE = new Scope(7, 77, 42);
+    static final OffsetDateTime NOW = OffsetDateTime.parse("2026-09-10T12:00:00+09:00");
+
+    @TestConfiguration @EnableTransactionManagement
+    static class Config {
+        @Bean DataSource dataSource() {
+            return new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        }
+        @Bean DataSourceTransactionManager transactionManager(DataSource source) { return new DataSourceTransactionManager(source); }
+        @Bean JdbcCardSnapshotRepository cards(DataSource source) { return new JdbcCardSnapshotRepository(source); }
+        @Bean JdbcScenarioVersionRepository versions(DataSource source) { return new JdbcScenarioVersionRepository(source); }
+        @Bean CardStorageService service(JdbcCardSnapshotRepository cards, JdbcScenarioVersionRepository versions) {
+            return new CardStorageService(cards, versions, Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
+        }
+    }
+    @BeforeAll static void open() {
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas("simulation").defaultSchema("simulation").table("flyway_schema_history_simulation")
+                .locations("classpath:db/migration").load().migrate();
+        context = new AnnotationConfigApplicationContext(Config.class);
+        jdbc = new JdbcTemplate(context.getBean(DataSource.class));
+        service = context.getBean(CardStorageService.class);
+    }
+    @AfterAll static void close() { if (context != null) context.close(); }
+    @BeforeEach void seed() {
+        // This class owns the disposable database; no shared application database.
+        jdbc.execute("TRUNCATE simulation.scenario CASCADE");
+        Long scenario = jdbc.queryForObject("""
+            INSERT INTO simulation.scenario(business_id,store_id,created_by_user_id,name,status,created_at,updated_at,public_id)
+            VALUES(77,42,7,'Draft','DRAFT',now(),now(),'scn_test') RETURNING scenario_id
+            """, Long.class);
+        Long version = jdbc.queryForObject("""
+            INSERT INTO simulation.scenario_version(scenario_id,base_twin_version_id,version_no,created_at,created_by_user_id,
+              operation_mode,wizard_step,reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,
+              reserve_source,operating_policy)
+            VALUES(?,14,1,now(),7,'BALANCED','CARDS','PROFILE',300000,'legacy-basis',300000,'PROFILE',
+              '{"profileType":"MAX_REVENUE","reserveRatio":null,"basis":"BASELINE_REVENUE","targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}')
+            RETURNING scenario_version_id
+            """, Long.class, scenario);
+        jdbc.update("UPDATE simulation.scenario SET current_version_id=? WHERE scenario_id=?", version, scenario);
+        jdbc.update("""
+            INSERT INTO simulation.search_policy(scenario_version_id,fixed_conditions,searchable_variables,preferences,
+              excluded_options,financial_constraints,max_candidates,max_retries,created_at,reserve_policy_type,reserve_floor,reserve_basis)
+            VALUES(?,'{"keep":"original"}','{}','{}','[]','{}',100,2,now(),'PROFILE',300000,'original')
+            """, version);
+    }
+    static CardEffectSnapshot direct() {
+        return CardEffectSnapshot.builder().name("Cost").direction("OUT").effectType("ONE_TIME")
+                .inputMode("DIRECT").valueType("AMOUNT").unit("AMOUNT").amount(15000L).recurrence("NONE")
+                .paymentTerms("{\"mode\":\"LUMP_SUM\",\"installmentMonths\":1,\"upfrontRate\":0}")
+                .startOffsetMonth(0).durationMonths(1).displayOrder(0).effectSource("USER").userConfirmed(true)
+                .periodAnchor("EACH_EXECUTION").effectRole("DIRECT").enabled(true).valueDirection("INCREASE")
+                .valueOperation("DELTA").scopeType("STORE").changeCause("COST_CHANGE").costLink("{\"driver\":\"FIXED\"}").build();
+    }
+    static CardEffectSnapshot butterfly() {
+        return CardEffectSnapshot.builder().name("Operating cost").direction("OUT").effectType("COST_RATE")
+                .inputMode("DIRECT").valueType("RATE").unit("RATE").rate(new BigDecimal("0.10")).recurrence("NONE")
+                .startOffsetMonth(0).durationMonths(3).displayOrder(1).effectSource("USER").userConfirmed(true)
+                .periodAnchor("FIRST_EXECUTION").effectRole("BUTTERFLY").enabled(false).valueDirection("INCREASE")
+                .valueOperation("DELTA").rateBasis("BASELINE_OPERATING_EXPENSE").scopeType("STORE").changeCause("USER_ESTIMATE").build();
+    }
+    static CardSnapshot input() {
+        return CardSnapshot.builder().kind("DECISION").actionType("ADVERTISING").title("Campaign")
+                .source("USER_INPUT").locked(false).enabled(true).userConfirmed(true).scheduleMode("USER_SELECTED")
+                .creationMethod("DIRECT").runDurationMonths(1).effects(List.of(direct(), butterfly()))
+                .executionMonths(List.of(new CardSnapshot.ExecutionMonth(YearMonth.of(2026,10),"USER_SELECTED",true,NOW,"chosen",0,NOW),
+                        new CardSnapshot.ExecutionMonth(YearMonth.of(2026,12),"USER_SELECTED",true,NOW,"chosen again",1,NOW)))
+                .allowedMonths(List.of()).build();
+    }
+    static CardPatch.CardPatchBuilder patch() { return CardPatch.builder(); }
+    static <T> CardPatch.Change<T> change(T value) { return CardPatch.Change.of(value); }
+    void fails(ErrorCode code, org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
+        assertThatThrownBy(action).isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.errorCode()).isEqualTo(code));
+    }
+    @Test void addsAndReadsBothIndependentEffectsWithServerIds() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        assertThat(saved.scenarioVersion()).isEqualTo(2);
+        var card = saved.cards().getFirst();
+        assertThat(card.cardId()).startsWith("card_");
+        assertThat(card.effects()).extracting(CardEffectSnapshot::effectId).doesNotHaveDuplicates().allMatch(Objects::nonNull);
+        assertThat(card.effects().getFirst().amount()).isEqualTo(15000);
+        assertThat(card.effects().get(1).rate()).isEqualByComparingTo("0.10");
+        assertThat(card.effects().get(1).enabled()).isFalse();
+        assertThat(card.effects().get(1).rateBasis()).isEqualTo("BASELINE_OPERATING_EXPENSE");
+        assertThat(card.status()).isEqualTo("READY");
+        assertThat(card.executionMonths()).extracting(m -> m.month().toString()).containsExactly("2026-10","2026-12");
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+        assertThat(service.readVersion(SCOPE,"scn_test",1).cards()).isEmpty();
+    }
+    @Test void editsOnlyTargetAndPreservesEveryOldVersionAndEffectId() {
+        var first = service.add(SCOPE,"scn_test",1,input());
+        var before = service.add(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
+        var card = before.cards().getFirst();
+        var effects = new ArrayList<>(card.effects());
+        effects.set(0,effects.getFirst().toBuilder().amount(2800000L).build());
+        var after = service.update(SCOPE,"scn_test",3,card.cardId(),patch().effects(change(effects)).build());
+        assertThat(after.scenarioVersion()).isEqualTo(4);
+        assertThat(after.cards().getFirst().cardId()).isEqualTo(card.cardId());
+        assertThat(after.cards().getFirst().effects().getFirst().effectId()).isEqualTo(card.effects().getFirst().effectId());
+        assertThat(after.cards().getFirst().effects().get(1)).isEqualTo(card.effects().get(1));
+        assertThat(after.cards().get(1)).isEqualTo(before.cards().get(1));
+        assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(first);
+        assertThat(service.readVersion(SCOPE,"scn_test",3)).isEqualTo(before);
+    }
+    @Test void lockDisableAndDeleteKeepHistoricalValues() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        String id = saved.cards().getFirst().cardId();
+        var locked = service.update(SCOPE,"scn_test",2,id,patch().locked(change(true)).enabled(change(false)).build());
+        assertThat(locked.cards().getFirst().status()).isEqualTo("INACTIVE");
+        assertThat(locked.cards().getFirst().locked()).isTrue();
+        assertThat(locked.cards().getFirst().effects()).isEqualTo(saved.cards().getFirst().effects());
+        var deleted = service.delete(SCOPE,"scn_test",3,id);
+        assertThat(deleted.cards()).isEmpty();
+        assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(saved);
+        assertThat(service.readVersion(SCOPE,"scn_test",3)).isEqualTo(locked);
+    }
+    @Test void rejectsMovingLockedCardWithoutUnlocking() {
+        var saved = service.add(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
+        var id = saved.cards().getFirst().cardId();
+        fails(ErrorCode.CARD_LOCKED, () -> service.update(SCOPE,"scn_test",2,id,patch().executionMonths(change(List.of())).build()));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+        var unlocked = service.update(SCOPE,"scn_test",2,id,patch().locked(change(false)).executionMonths(change(List.of())).build());
+        assertThat(unlocked.cards().getFirst().executionMonths()).isEmpty();
+        assertThat(unlocked.cards().getFirst().status()).isEqualTo("INCOMPLETE");
+    }
+    @Test void preservesMissingAndExplicitZeroAndPatchOmission() {
+        var saved = service.add(SCOPE,"scn_test",1,input().toBuilder()
+                .effects(List.of(direct().toBuilder().amount(null).startOffsetMonth(null).build()))
+                .runDurationMonths(null).executionMonths(List.of()).build());
+        var card = saved.cards().getFirst();
+        assertThat(card.status()).isEqualTo("INCOMPLETE");
+        assertThat(card.effects().getFirst().amount()).isNull();
+        var filled = card.effects().getFirst().toBuilder().amount(0L).startOffsetMonth(0).build();
+        var edited = service.update(SCOPE,"scn_test",2,card.cardId(),patch().effects(change(List.of(filled))).build());
+        assertThat(edited.cards().getFirst().effects().getFirst().amount()).isZero();
+        assertThat(edited.cards().getFirst().runDurationMonths()).isNull();
+        assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(saved);
+    }
+    @Test void omittedEffectsKeepAllValuesAndExplicitNullClearsNullablePeriod() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        var card = saved.cards().getFirst();
+        var edited = service.update(SCOPE,"scn_test",2,card.cardId(),patch().runDurationMonths(change(null)).title(change("Edited")).build());
+        assertThat(edited.cards().getFirst().effects()).isEqualTo(card.effects());
+        assertThat(edited.cards().getFirst().runDurationMonths()).isNull();
+        assertThat(edited.cards().getFirst().status()).isEqualTo("INCOMPLETE");
+    }
+    @Test void wrongScopeScenarioCardAndEffectAreHidden() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        String id = saved.cards().getFirst().cardId();
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.read(new Scope(7,78,42),"scn_test"));
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.read(new Scope(7,77,43),"scn_test"));
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.update(SCOPE,"scn_other",2,id,patch().title(change("No")).build()));
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.delete(SCOPE,"scn_test",2,"card_other"));
+        var second = service.add(SCOPE,"scn_test",2,input());
+        var foreign = second.cards().get(1).effects().getFirst();
+        fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.update(SCOPE,"scn_test",3,id,patch().effects(change(List.of(foreign))).build()));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(second);
+    }
+    @Test void rejectsNegativeValuesAndMalformedEffectsWithoutVersionAdvance() {
+        fails(ErrorCode.VALIDATION_ERROR, () -> service.add(SCOPE,"scn_test",1,input().toBuilder()
+                .effects(List.of(direct().toBuilder().amount(-1L).build())).build()));
+        fails(ErrorCode.VALIDATION_ERROR, () -> service.add(SCOPE,"scn_test",1,input().toBuilder().effects(List.of()).build()));
+        assertThat(service.read(SCOPE,"scn_test").scenarioVersion()).isEqualTo(1);
+    }
+    @Test void replacingEffectsDropsOmittedOnesOnlyInNewVersionAndNewEffectsGetIds() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        var card = saved.cards().getFirst();
+        var edited = service.update(SCOPE,"scn_test",2,card.cardId(),patch().effects(change(List.of(card.effects().getFirst(),butterfly()))).build());
+        assertThat(edited.cards().getFirst().effects().get(1).effectId()).isNotEqualTo(card.effects().get(1).effectId());
+        assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(saved);
+    }
+    @Test void concurrentSameVersionHasOneWinner() throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<String> command = () -> {
+                barrier.await(10,TimeUnit.SECONDS);
+                try { service.add(SCOPE,"scn_test",1,input()); return "OK"; }
+                catch (BusinessException e) { return e.errorCode().name(); }
+            };
+            var first = executor.submit(command); var second = executor.submit(command);
+            assertThat(List.of(first.get(20,TimeUnit.SECONDS),second.get(20,TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder("OK","VERSION_CONFLICT");
+        }
+        assertThat(service.read(SCOPE,"scn_test").cards()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_version",Long.class)).isEqualTo(2);
+    }
+    @Test void databaseFailureRollsBackVersionCardsAndPointer() {
+        assertThatThrownBy(() -> service.add(SCOPE,"scn_test",1,input().toBuilder().guidanceSnapshot("not-json").build()))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(service.read(SCOPE,"scn_test").scenarioVersion()).isEqualTo(1);
+        assertThat(service.read(SCOPE,"scn_test").cards()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_version",Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.search_policy",Long.class)).isEqualTo(1);
+    }
+    @Test void copiesVersionPolicyAndSearchConstraintsWithoutChangingOriginal() {
+        String original = jdbc.queryForObject("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id'])::text FROM simulation.scenario_version v",String.class);
+        String policy = jdbc.queryForObject("SELECT (to_jsonb(p)-ARRAY['search_policy_id','scenario_version_id'])::text FROM simulation.search_policy p",String.class);
+        service.add(SCOPE,"scn_test",1,input());
+        assertThat(jdbc.queryForList("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id'])::text FROM simulation.scenario_version v",String.class))
+                .containsExactly(original,original);
+        assertThat(jdbc.queryForList("SELECT (to_jsonb(p)-ARRAY['search_policy_id','scenario_version_id'])::text FROM simulation.search_policy p",String.class))
+                .containsExactly(policy,policy);
+    }
+    @Test void savedActiveArchivedCannotBeEditedUntilLifecycleContractIsReady() {
+        for (String status : List.of("SAVED","ACTIVE","ARCHIVED")) {
+            jdbc.update("UPDATE simulation.scenario SET status=?",status);
+            fails(ErrorCode.VALIDATION_ERROR, () -> service.add(SCOPE,"scn_test",1,input()));
+            assertThat(service.read(SCOPE,"scn_test").scenarioVersion()).isEqualTo(1);
+        }
+    }
+    @Test void legacyNullMetadataIsReadableAndNotInventedOnOtherCardEdit() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        jdbc.update("UPDATE simulation.scenario_card_effect SET effect_role=NULL,enabled=NULL,rate_basis=NULL,period_anchor=NULL");
+        var legacy = service.read(SCOPE,"scn_test").cards().getFirst();
+        assertThat(legacy.effects().getFirst().enabled()).isNull();
+        var edited = service.update(SCOPE,"scn_test",2,legacy.cardId(),patch().title(change("Keep legacy")).build());
+        assertThat(edited.cards().getFirst().effects()).isEqualTo(legacy.effects());
+        assertThat(edited.cards().getFirst().status()).isEqualTo("INCOMPLETE");
+    }
+    @Test void duplicateEffectIdsCannotBeUsedTwice() {
+        var saved = service.add(SCOPE,"scn_test",1,input());
+        var card = saved.cards().getFirst(); var effect = card.effects().getFirst();
+        fails(ErrorCode.VALIDATION_ERROR, () -> service.update(SCOPE,"scn_test",2,card.cardId(),patch().effects(change(List.of(effect,effect))).build()));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+    }
+    @Test void explicitlyConfirmsCardWithoutRewritingOldConfirmation() {
+        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().userConfirmed(false).build());
+        assertThat(saved.cards().getFirst().status()).isEqualTo("INCOMPLETE");
+        var updated=service.update(SCOPE,"scn_test",2,saved.cards().getFirst().cardId(),patch().userConfirmed(change(true)).build());
+        assertThat(updated.cards().getFirst().status()).isEqualTo("READY");
+        assertThat(updated.cards().getFirst().userConfirmed()).isTrue();
+        assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(saved);
+    }
+}
