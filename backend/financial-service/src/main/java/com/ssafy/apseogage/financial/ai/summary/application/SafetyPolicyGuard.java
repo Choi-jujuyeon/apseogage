@@ -99,6 +99,20 @@ public class SafetyPolicyGuard {
 			"무조건|유일한\\s*방법|최적입니다|최적의\\s*선택|최선의\\s*선택입니다|틀림없"
 					+ "|반드시\\s*[^.!?]{0,20}?(?:해야|하세요|하셔야)");
 
+	/**
+	 * 문장 경계.
+	 *
+	 * <p>{@code allSentences()} 의 한 원소는 문장 하나가 아니라 <b>문단</b>일 수 있다.
+	 * 문단을 통째로 보면 위 오탐 규칙이 무력해진다 — 그래서 검사 직전에 쪼갠다.
+	 *
+	 * <p><b>숫자 사이 마침표는 끊지 않는다.</b> {@code 3.5%}·{@code 2026.09.11} 이
+	 * 경계가 되면 금리·만기를 설명하는 정상 문장이 조각나 축 A 만 남은 쪽이 통과하고
+	 * 축 B 만 남은 쪽도 통과한다. 줄바꿈도 경계로 보지 않는다 —
+	 * {@code 사업자대출을\n알아보세요} 는 한 문장이고 위반이다.
+	 */
+	private static final Pattern SENTENCE_END =
+			Pattern.compile("(?<!\\d)\\.|\\.(?!\\d)|[!?。！？]+");
+
 	/** 위반 사유. 값이 아니라 종류만 남긴다. */
 	public enum Reason {
 
@@ -180,8 +194,18 @@ public class SafetyPolicyGuard {
 				.toList();
 	}
 
+	/** 표시 단위 하나의 위반 종류. 문장으로 쪼갠 뒤 각각을 본다. */
+	private static List<Reason> violations(String text) {
+		if (text == null || text.isBlank()) {
+			return List.of();
+		}
+		return SENTENCE_END.splitAsStream(text)
+				.flatMap(sentence -> sentenceViolations(sentence).stream())
+				.distinct().toList();
+	}
+
 	/** 문장 하나의 위반 종류. */
-	private static List<Reason> violations(String sentence) {
+	private static List<Reason> sentenceViolations(String sentence) {
 		if (sentence == null || sentence.isBlank()) {
 			return List.of();
 		}

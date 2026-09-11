@@ -55,11 +55,10 @@ async def on_request_invalid(request: Request, exc: RequestValidationError) -> J
        코드면 소비자가 "내가 잘못 보냈다"와 "모델이 이상하게 답했다"를
        구분하지 못한다 — 전자는 재시도해도 소용없고 후자는 재생성 대상이다.
 
-    <b>어디가 틀렸는지는 로그에만, 값은 빼고 남긴다.</b> 필드 경로가 없으면
-    개발 중에 원인을 찾을 수 없고, 값까지 남기면 이 핸들러를 만든 이유가 사라진다.
+    필드 경로에도 사용자 입력이 들어갈 수 있으므로 오류 개수만 기록한다.
     """
-    fields = sorted({".".join(str(p) for p in e.get("loc", ())) for e in exc.errors()})
-    log.warning("요청 형식 오류. path=%s fields=%s", request.url.path, fields)
+    # loc에도 사용자가 지정한 필드명이 포함된다. 값뿐 아니라 경로도 기록하지 않는다.
+    log.warning("요청 형식 오류. errors=%d", len(exc.errors()))
 
     return _error(400, "VALIDATION_ERROR", "요청 형식이 올바르지 않습니다.")
 

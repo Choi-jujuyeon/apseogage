@@ -32,7 +32,15 @@ public record ExplanationSafeContext(
 		List<SummaryMetric> metrics,
 		List<SummaryTimepoint> timepoints,
 		List<CauseContribution> causes,
-		List<String> mismatched) {
+		List<String> mismatched,
+		boolean retry) {
+
+	public ExplanationSafeContext(String riskVerdict, List<SummaryMetric> metrics,
+			List<SummaryTimepoint> timepoints, List<CauseContribution> causes,
+			List<String> mismatched) {
+		this(riskVerdict, metrics, timepoints, causes, mismatched,
+				mismatched != null && !mismatched.isEmpty());
+	}
 
 	public ExplanationSafeContext {
 		Objects.requireNonNull(riskVerdict, "riskVerdict");
@@ -61,10 +69,10 @@ public record ExplanationSafeContext(
 	 */
 	public ExplanationSafeContext retryWith(List<String> mismatchedCodes) {
 		return new ExplanationSafeContext(
-				riskVerdict, metrics, timepoints, causes, mismatchedCodes);
+				riskVerdict, metrics, timepoints, causes, mismatchedCodes, true);
 	}
 
 	public boolean isRetry() {
-		return !mismatched.isEmpty();
+		return retry;
 	}
 }
