@@ -24,6 +24,10 @@ import java.util.Objects;
  * CI 가 아직 없기 때문이다 (Spec 2026-09-11-portone-identity-verification §핵심 설계).
  * 그래서 {@code identity_hash} 는 항상 채워져 있다.
  *
+ * <p><b>CI 한 개당 행 하나다.</b> DDL 의 {@code UNIQUE (identity_type, identity_hash)} 가
+ * 그 규칙이고 그것이 곧 계정 통합 키다 — 같은 CI 로 두 번째 사용자가 들어오면 행이
+ * 생기지 않고 기존 행의 주인이 연결 후보가 된다.
+ *
  * <p>CI 원문은 이 Entity 에 들어오지 않는다. {@link ProtectedCi} 로 바뀐 값만 받는다.
  */
 @Entity
@@ -114,6 +118,11 @@ public class UserIdentity {
 		this.verificationRequestId = requestId;
 		this.verificationProvider = PROVIDER_PORTONE;
 		this.verificationStatus = STATUS_VERIFIED;
+	}
+
+	/** 이 CI 가 그 사용자의 것인가. 아니면 그 사람은 연결 후보이지 소유자가 아니다. */
+	public boolean isOwnedBy(long userId) {
+		return user.internalId() != null && user.internalId() == userId;
 	}
 
 	public AppUser user() {
