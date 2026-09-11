@@ -3,6 +3,7 @@ package com.ssafy.apseogage.simulation.ai.explanation.application;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ExplanationSafeContext;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
+import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
@@ -41,6 +42,15 @@ public class ResultExplanationService {
 	private static final String DISCARDED_NOTICE =
 			"AI 설명이 계산 결과와 일치하지 않아 표시하지 않습니다. 아래 계산값을 확인해 주세요.";
 
+	/**
+	 * 안전정책 폐기 안내.
+	 *
+	 * <p>숫자 불일치와 <b>다른 문구를 쓴다.</b> 같은 문구를 쓰면 사용자가 "계산이
+	 * 틀렸나" 로 오해한다 — 계산값은 정상이고 문장만 기준에 맞지 않은 경우다.
+	 */
+	private static final String SAFETY_DISCARDED_NOTICE =
+			"AI 설명이 안내 기준에 맞지 않아 표시하지 않습니다. 아래 계산값을 확인해 주세요.";
+
 	/** 미제공 안내. AI 장애임을 알리되 수치는 볼 수 있음을 밝힌다. */
 	private static final String UNAVAILABLE_NOTICE =
 			"설명을 지금 만들 수 없습니다. 아래 계산값은 정상입니다.";
@@ -58,6 +68,9 @@ public class ResultExplanationService {
 	private final ExplanationFacts assembler;
 	private final SummaryVerifier verifier;
 
+	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
+	private final SafetyPolicyGuard safetyGuard;
+
 	/**
 	 * AI Service 연동 지점. <b>미연동이면 비어 있다.</b>
 	 *
@@ -70,11 +83,13 @@ public class ResultExplanationService {
 			ResultFactsPort facts,
 			ExplanationFacts assembler,
 			SummaryVerifier verifier,
+			SafetyPolicyGuard safetyGuard,
 			Optional<ExplanationNarrator> narrator) {
 
 		this.facts = facts;
 		this.assembler = assembler;
 		this.verifier = verifier;
+		this.safetyGuard = safetyGuard;
 		this.narrator = narrator.orElse(null);
 
 		if (this.narrator == null) {
@@ -148,6 +163,23 @@ public class ResultExplanationService {
 					// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
 					List.of(),
 					DISCARDED_NOTICE, verification);
+		}
+
+		// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+		SafetyPolicyGuard.Verdict safety =
+				safetyGuard.inspect(draft.toVerifiable().allSentences());
+
+		if (!safety.passed()) {
+			// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+			log.warn("결과 설명 안전정책 위반. 폐기한다. result={} reasons={}",
+					found.resultPublicId(), safety.reasons());
+
+			return new ResultExplanation(
+					found.resultPublicId(), SummaryStatus.DISCARDED,
+					null, null, null,
+					found.causes(), found.basis(),
+					List.of(),
+					SAFETY_DISCARDED_NOTICE, verification);
 		}
 
 		log.debug("결과 설명 교차검증 통과. result={} checked={} twinVersion={}",
