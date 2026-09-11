@@ -10,6 +10,13 @@
 
 ## 필드
 
+> 2026-09-10 S15P21A308-277 / BE-029(FR-SCN-020·FR-RES-010·BR-034): 승인된 내부 저장
+> 구현은 기존 논리 cardId/effectId를 유지하고 버전별 새 행을 생성한다. V10의 유일성 범위는
+> 카드 `(scenario_version_id, public_id)`, 효과 `(scenario_card_id, public_id)`다.
+> 조회·수정은 부모/버전 범위를 함께 사용하며 과거 행을 덮어쓰지 않는다.
+> [277 Spec](../specs/2026-09-10-card-crud-be029.md). 이는 공개 HTTP 계약의 READY 승인이 아니다.
+> 2026-09-11 Develop의 결과 저장 V8·V9와 번호가 겹쳐 카드 ID Migration만 V10으로 이동했다.
+
 | 필드 | 형식 | 검증·의미 |
 | --- | --- | --- |
 | effectId | string | 저장된 효과 수정/조회에 필수. 신규 요청은 생략 |

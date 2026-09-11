@@ -47,8 +47,8 @@ class CardEffectStorageMigrationTest {
 	void upgradesWithoutRewritingAnyLegacyEffectOrOldMigration() throws Exception {
 		String before = scalar("SELECT to_jsonb(e)::text FROM simulation.scenario_card_effect e WHERE card_effect_id=1");
 		String checksums = oldChecksums();
-		// V7(BE-028 card effect 컬럼) + V8(BE-023 두 해상도 결과 저장) + V9(twin_version_no rename) 세 건이 함께 올라간다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(3);
+		// This regression isolates V7 metadata; later migrations are covered by the full upgrade tests.
+		assertThat(flyway("7").migrate().migrationsExecuted).isEqualTo(1);
 		assertThat(scalar("SELECT (to_jsonb(e) - " + METADATA
 				+ ")::text FROM simulation.scenario_card_effect e WHERE card_effect_id=1")).isEqualTo(before);
 		assertThat(oldChecksums()).isEqualTo(checksums);
@@ -58,8 +58,8 @@ class CardEffectStorageMigrationTest {
 				AND value_operation IS NULL AND rate_basis IS NULL AND scope_type IS NULL
 				AND scope_reference_key IS NULL AND change_cause IS NULL AND cost_link IS NULL
 				""")).isEqualTo("1");
-		assertThat(flyway("latest").migrate().migrationsExecuted).isZero();
-		assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
+		assertThat(flyway("7").migrate().migrationsExecuted).isZero();
+		assertThat(flyway("7").validateWithResult().validationSuccessful).isTrue();
 		assertThat(scalar("""
 				SELECT count(*) FROM information_schema.tables
 				WHERE table_schema='simulation' AND table_name NOT LIKE 'flyway_schema_history%'
