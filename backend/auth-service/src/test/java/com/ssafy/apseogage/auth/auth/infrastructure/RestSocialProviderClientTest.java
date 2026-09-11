@@ -3,7 +3,6 @@ package com.ssafy.apseogage.auth.auth.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.auth.auth.application.SocialProfile;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -150,7 +149,7 @@ class RestSocialProviderClientTest {
 	@Test
 	void reportsUnconfiguredProviderAsUnavailable() {
 		RestSocialProviderClient client = new RestSocialProviderClient(
-				new SocialProviderProperties(Map.of()), new ObjectMapper());
+				new SocialProviderProperties(Map.of()));
 
 		assertThatThrownBy(() -> client.fetchProfile(AuthProvider.TOSS, CODE, REDIRECT_URI))
 				.isInstanceOf(BusinessException.class)
@@ -199,8 +198,7 @@ class RestSocialProviderClientTest {
 
 	private static RestSocialProviderClient client(SocialProviderProperties.Provider config) {
 		return new RestSocialProviderClient(
-				new SocialProviderProperties(Map.of(AuthProvider.KAKAO, config)),
-				new ObjectMapper());
+				new SocialProviderProperties(Map.of(AuthProvider.KAKAO, config)));
 	}
 
 	private void respond(String path, int status, String body) {

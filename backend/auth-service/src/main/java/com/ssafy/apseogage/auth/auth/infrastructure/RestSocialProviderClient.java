@@ -1,13 +1,11 @@
 package com.ssafy.apseogage.auth.auth.infrastructure;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
 import com.ssafy.apseogage.auth.auth.application.SocialProfile;
 import com.ssafy.apseogage.auth.auth.application.SocialProviderClient;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,13 +41,10 @@ public class RestSocialProviderClient implements SocialProviderClient {
 	private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
 	private final SocialProviderProperties properties;
-	private final ObjectMapper objectMapper;
 	private final RestClient restClient;
 
-	public RestSocialProviderClient(
-			SocialProviderProperties properties, ObjectMapper objectMapper) {
+	public RestSocialProviderClient(SocialProviderProperties properties) {
 		this.properties = properties;
-		this.objectMapper = objectMapper;
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		factory.setConnectTimeout(TIMEOUT);
 		factory.setReadTimeout(TIMEOUT);
@@ -101,8 +96,7 @@ public class RestSocialProviderClient implements SocialProviderClient {
 				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
 				.accept(MediaType.APPLICATION_JSON)
 				.body(form)
-				.exchange((request, response) -> read(provider, response.getStatusCode(),
-						response.getBody().readAllBytes())));
+				.exchange((request, response) -> read(provider, response)));
 
 		String accessToken = text(body, "access_token");
 		if (accessToken == null) {
@@ -120,8 +114,7 @@ public class RestSocialProviderClient implements SocialProviderClient {
 				.uri(config.userInfoUri())
 				.header("Authorization", "Bearer " + accessToken)
 				.accept(MediaType.APPLICATION_JSON)
-				.exchange((request, response) -> read(provider, response.getStatusCode(),
-						response.getBody().readAllBytes())));
+				.exchange((request, response) -> read(provider, response)));
 	}
 
 	/** 연결 실패·타임아웃은 제공자 장애와 같다. 응답을 못 받은 것이지 거절당한 게 아니다. */
@@ -134,7 +127,14 @@ public class RestSocialProviderClient implements SocialProviderClient {
 		}
 	}
 
-	private JsonNode read(AuthProvider provider, HttpStatusCode status, byte[] body) {
+	/**
+	 * 본문 변환은 {@link RestClient} 의 메시지 컨버터가 한다. {@code ObjectMapper} 를
+	 * 주입받지 않는다 — 이 Bean 은 Jackson autoconfiguration 이 없는 컨텍스트에서도 떠야 한다.
+	 */
+	private JsonNode read(
+			AuthProvider provider, RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response)
+			throws java.io.IOException {
+		HttpStatusCode status = response.getStatusCode();
 		if (status.is4xxClientError()) {
 			// 인가 코드 만료·위조·redirectUri 불일치. 본문은 남기지 않는다.
 			log.info("소셜 제공자가 요청을 거절했다 provider={} status={}", provider, status.value());
@@ -144,12 +144,18 @@ public class RestSocialProviderClient implements SocialProviderClient {
 			log.warn("소셜 제공자 오류 provider={} status={}", provider, status.value());
 			throw new BusinessException(ErrorCode.SOCIAL_PROVIDER_UNAVAILABLE);
 		}
+		JsonNode body;
 		try {
-			return objectMapper.readTree(new String(body, StandardCharsets.UTF_8));
-		} catch (Exception e) {
-			log.warn("소셜 제공자 응답을 읽을 수 없다 provider={}", provider, e);
+			body = response.bodyTo(JsonNode.class);
+		} catch (RestClientException malformed) {
+			log.warn("소셜 제공자 응답을 읽을 수 없다 provider={}", provider, malformed);
 			throw new BusinessException(ErrorCode.SOCIAL_PROVIDER_UNAVAILABLE);
 		}
+		if (body == null) {
+			log.warn("소셜 제공자 응답이 비어 있다 provider={}", provider);
+			throw new BusinessException(ErrorCode.SOCIAL_PROVIDER_UNAVAILABLE);
+		}
+		return body;
 	}
 
 	/**
