@@ -74,6 +74,30 @@ class ArchitectureRulesTest {
 	}
 
 	// ────────────────────────────────────────────────────────────
+	// 자격증명 경로 — 사업장별 userKey 교체 지점을 하나로 묶는다 (OI-033)
+
+	@Test
+	@DisplayName("데이터 소스 계층은 제공자 Adapter 구현을 직접 참조하지 않는다")
+	void dataSourceLayerGoesThroughTheCredentialResolver() {
+		ArchRule rule = noClasses()
+				.that().resideInAnyPackage(
+						ROOT + ".datasource.application..",
+						ROOT + ".datasource.domain..",
+						ROOT + ".datasource.presentation..")
+				.should().dependOnClassesThat().resideInAnyPackage(
+						ROOT + ".integration.infrastructure..")
+				.because("""
+						OI-033 이 해소되면 사업장별 userKey 를 ProviderCredentialResolver 구현 하나만 \
+						갈아끼워 넣는다는 것이 이 설계의 전제다. 그런데 호출부가 SsafyUserKeyProvider 나 \
+						Adapter 구현을 직접 잡으면 그 지점은 교체로 고쳐지지 않고, 다중 사업장이 켜지는 \
+						순간 두 번째 사업장의 소유 확인이 첫 번째 사업장 계정으로 나간다. \
+						제공자 접근은 integration.domain 의 포트와 ProviderCredentialResolver 를 통해서만 한다.""")
+				.allowEmptyShould(true);
+
+		rule.check(classes);
+	}
+
+	// ────────────────────────────────────────────────────────────
 	// 결정론 — 탐지 도메인은 시계를 읽지 않는다 (FR-NORM-004, NFR-001)
 
 	@Test
