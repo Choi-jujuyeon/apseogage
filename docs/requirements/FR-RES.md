@@ -20,7 +20,7 @@
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-RES-002, FR-RES-017, FR-RES-018 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-RES-003 |
 | [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-RES-003 |
-| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 최태선 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
+| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 박재명 | Highest | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016 |
 | [BE-039](../요구사항%20정의서.md#work-be-039) | SAVED 히스토리 요청형 최신 재평가·변화 비교 구현 | 최태선 | High | FR-RES-001, FR-RES-002, FR-RES-004, FR-RES-005, FR-RES-006, FR-RES-007, FR-RES-008, FR-RES-009, FR-RES-010, FR-RES-011, FR-RES-012, FR-RES-013, FR-RES-014, FR-RES-015, FR-RES-016, FR-RES-019, FR-RES-020, FR-RES-021 |
 | [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-RES-021 |
 | [BE-042](../요구사항%20정의서.md#work-be-042) | 공통 비동기 Job 상태·재시도·멱등성 API 구현 | 최태선 | High | FR-RES-012, FR-RES-021 |

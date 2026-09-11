@@ -69,6 +69,10 @@ public enum ErrorCode {
 			"데이터 준비가 끝나지 않았습니다. 잠시 후 다시 시도해 주세요."),
 	SCENARIO_DRAFT_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
+	ACTIVE_SCENARIO_NOT_DELETABLE(HttpStatus.CONFLICT,
+			"목표로 적용한 계획은 삭제할 수 없습니다."),
+	ARCHIVED_COPY_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"보관된 계획은 복제할 수 없습니다."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
 	/** 같은 Idempotency-Key 로 다른 요청 본문이 왔다 (FR-JOB-006). 키를 새로 만들어야 한다. */

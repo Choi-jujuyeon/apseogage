@@ -38,7 +38,7 @@
 | [BE-033](../요구사항%20정의서.md#work-be-033) | 허용 실행 월 기반 자동 배치·Simulation 후보 평가 구현 | 최태선 | Highest | BR-041, BR-047 |
 | [BE-034](../요구사항%20정의서.md#work-be-034) | Hard Constraint·실행 월·금융/사업 제약 Validator 구현 | 최태선 | Highest | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026, BR-032, BR-047 |
 | [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | BR-035, BR-044, BR-045 |
-| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 최태선 | Highest | BR-034 |
+| [BE-038](../요구사항%20정의서.md#work-be-038) | 저장 시나리오 CRUD·버전 Snapshot 구현 | 박재명 | Highest | BR-034 |
 | [BE-039](../요구사항%20정의서.md#work-be-039) | SAVED 히스토리 요청형 최신 재평가·변화 비교 구현 | 최태선 | High | BR-037, BR-048 |
 | [BE-040](../요구사항%20정의서.md#work-be-040) | 복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝 | 최주연 | Highest | BR-033 |
 | [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026, BR-043, BR-048 |

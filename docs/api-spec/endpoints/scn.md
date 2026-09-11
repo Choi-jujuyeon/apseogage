@@ -1,5 +1,13 @@
 # 시나리오 API
 
+> 2026-09-11 · S15P21A308-285 / BE-038: Simulation 내부 저장 계층에 빈 DRAFT 생성,
+> scope별 조회/페이지, DRAFT 이름 변경, SAVED/ACTIVE 복제와 삭제 표시를 구현했다.
+> 버전·카드·효과·정책·제약·과거 결과 참조를 보존한다. [285 Spec](../../specs/2026-09-11-scenario-storage-be038.md)을 따른다.
+> **공개 계약은 REVIEW 유지**다. AUTH-I01은 Develop에 READY 구현이 있지만 공개 SCN Gateway 경로는 없다.
+> SCN-02 생성 멱등성/초안 제한/검증된 Twin 선택, SCN-03 전체 입력 복원·ETag,
+> SCN-06 응답 불명 복구의 합의와 공개 adapter가 남아 있다. 내부 저장 타입은 HTTP DTO가 아니며
+> 저장·활성 상태 전환(286 / BE-043), 실제 프론트 연결·공유 DB 적용 완료를 뜻하지 않는다.
+
 > 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
 
 2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.

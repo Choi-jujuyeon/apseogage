@@ -67,8 +67,8 @@ class CardIdentityMigrationTest {
 		assertThat(existingRows()).isEqualTo(before);
 		assertThat(oldChecksums()).isEqualTo(checksums);
 		assertThat(primaryAndForeignKeys()).isEqualTo(keys);
-		assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
-		assertThat(flyway("latest").migrate().migrationsExecuted).isZero();
+		assertThat(flyway("10").validateWithResult().validationSuccessful).isTrue();
+		assertThat(flyway("10").migrate().migrationsExecuted).isZero();
 		assertThat(existingRows()).isEqualTo(before);
 		assertThat(oldChecksums()).isEqualTo(checksums);
 	}
