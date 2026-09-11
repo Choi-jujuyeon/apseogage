@@ -428,7 +428,9 @@ SimulationOutcome run(TwinSnapshot snapshot, PlanningPeriod period,
 | `engine.domain` 이 `jakarta.persistence` 를 의존하면 실패 | Scenario |
 | `engine.domain` 이 `*Repository` 를 의존하면 실패 | Scenario |
 | `engine.domain` 이 인자 없는 `now()` 를 호출하면 실패 | Scenario |
-| `engine.domain` 이 `Double`·`Float`·`BigDecimal` 을 쓰면 실패 | Scenario |
+| `engine.domain` 이 `Double`·`Float` 를 쓰면 실패 (예외 없음) | Scenario |
+| `engine.domain` 이 `BigDecimal` 을 쓰면 실패 (비율 전용 값 객체만 예외) | Scenario |
+| AI Tool 조회 경로가 `SimulationEngine` 을 부르면 실패 | Scenario |
 | 서비스 최상위에 `domain`·`application` 패키지가 있으면 실패 | 4개 서비스 |
 | 다른 서비스 패키지를 import 하면 실패 | 4개 서비스 |
 

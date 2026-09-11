@@ -6,6 +6,9 @@ import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.ProjectionInputs;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.TwinNotFoundException;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort.TwinUnavailableException;
+import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
+import com.ssafy.apseogage.simulation.engine.domain.CauseAttribution;
+import com.ssafy.apseogage.simulation.engine.domain.ComparisonDelta;
 import com.ssafy.apseogage.simulation.engine.domain.DailyLedger;
 import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
@@ -101,6 +104,7 @@ public class SimulationJobWorker {
 	private final MeterRegistry meters;
 	private final String workerId;
 	private final JdbcTemplate jdbc;
+	private final int causeAttributionMaxCards;
 
 	private final AtomicInteger running = new AtomicInteger();
 
@@ -113,7 +117,11 @@ public class SimulationJobWorker {
 			MeterRegistry meters,
 			@Value("${apseogage.job.worker-id:${spring.application.name:simulation}-${random.uuid}}")
 			String workerId,
-			JdbcTemplate jdbc) {
+			JdbcTemplate jdbc,
+			// BE-025, Spec 2026-09-11-baseline-plan-comparison §예외상황 5 — leave-one-out 은
+			// 카드 N 장에 N+2 회 엔진을 돈다. 카드 전개(BE-028~033)가 아직 없어 지금은 도달하지
+			// 않지만 계약은 만들어 둔다.
+			@Value("${apseogage.simulation.cause-attribution.max-cards:50}") int causeAttributionMaxCards) {
 		this.jobs = jobs;
 		this.runs = runs;
 		this.results = results;
@@ -128,6 +136,7 @@ public class SimulationJobWorker {
 		this.meters = meters;
 		this.workerId = workerId;
 		this.jdbc = jdbc;
+		this.causeAttributionMaxCards = causeAttributionMaxCards;
 		meters.gauge("simulation_jobs_running", running);
 	}
 
@@ -296,11 +305,15 @@ public class SimulationJobWorker {
 		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 0, 42);
 		checkpoint(ctx);
 		DailyLedger daily;
-		MonthlyProjection monthly;
+		MonthlyProjection baselineMonthly;
+		MonthlyProjection monthly; // SCENARIO(계획) — 기존 컬럼·저장의 정본 그대로 유지한다
+		MonthlyProjectionInput planInput;
 		TwelveMonthSummary summary;
 		OperatingPolicy operatingPolicy;
 		MonthlyGoals monthlyGoals;
 		try {
+			// BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 1 — 30일 일별 축은 계획
+			// (SCENARIO) 하나만 계산한다. SIM-03·dailyRisk 는 계획 결과 하나만 노출한다.
 			daily = engine.runDaily(projections.daily());
 
 			// BE-024 §구현범위 5 — 저장된 정책(있으면)으로 목표 12칸을 만들어 runMonthly 에 주입한다.
@@ -321,7 +334,21 @@ public class SimulationJobWorker {
 				monthlyGoals = null;
 			}
 
-			monthly = engine.runMonthly(monthlyInput);
+			// BE-025 §구현범위 1 — 같은 TwinSnapshot·같은 engineVersion 으로 월별 축을 두 계열로
+			// 계산한다. 카드 전개(BE-028~033)가 아직 없어 scenarioEntries 는 항상 빈 리스트다
+			// (§예외상황 7) — 비어 있으면 엔진을 두 번 돌리지 않고 같은 결과를 두 계열로 쓴다(§예외상황 1).
+			// TODO(BE-028+): 카드 전개가 붙으면 이 자리에서 Scenario 도메인이 만든 카드별
+			// CashflowEntry 를 채운다 — 아래 if 의 else 분기와 withScenarioEntries() 가 그 seam 이다.
+			// 지금은 항상 비어 있어 else 분기가 도달하지 않는다(구조는 유지, 정리하지 않는다).
+			List<CashflowEntry> scenarioEntries = List.of();
+			baselineMonthly = engine.runMonthly(monthlyInput);
+			if (scenarioEntries.isEmpty()) {
+				planInput = monthlyInput;
+				monthly = baselineMonthly;
+			} else {
+				planInput = withScenarioEntries(monthlyInput, scenarioEntries);
+				monthly = engine.runMonthly(planInput);
+			}
 			summary = TwelveMonthSummary.of(monthly);
 		} catch (DataAccessException e) {
 			// resolveOperatingPolicy 의 DB 조회가 일시적으로 끊긴 경우다 — 사업 결과가 아니라
@@ -351,6 +378,25 @@ public class SimulationJobWorker {
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, new IllegalStateException(
 					"currentMonthBasis 의 합이 월별 첫 칸 cashIn 과 다르다"));
 		}
+
+		// BE-025 §핵심설계 2·3 — 기본 예상 대비 비교와 카드별 원인 기여도. 순수 계산이라
+		// 트랜잭션 밖에서 돈다(§트랜잭션 경계).
+		ComparisonDelta comparisonDelta;
+		CauseAttribution causeAttribution;
+		try {
+			comparisonDelta = ComparisonDelta.of(baselineMonthly, monthly);
+			// 카드 전개(BE-028~033)가 아직 없어 카드별 시나리오 흐름 묶음도 항상 빈 리스트다
+			// (§예외상황 7) — causeContributions 는 빈 배열로 저장된다(§예외상황 1).
+			List<CauseAttribution.CardGroup> cardGroups = List.of();
+			causeAttribution = CauseAttribution.compute(
+					engine, planInput, baselineMonthly, comparisonDelta, cardGroups, causeAttributionMaxCards);
+		} catch (IllegalStateException calculationDefect) {
+			// 있을 수 없는 상태(§예외상황 3) — 입력 오류가 아니라 계산 경로 결함이다.
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, calculationDefect);
+		} catch (IllegalArgumentException overflow) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, overflow);
+		}
+
 		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 42, 42);
 		checkpoint(ctx);
 
@@ -368,6 +414,12 @@ public class SimulationJobWorker {
 		// 그래서 저장되는 effectiveReserveAmount 는 항상 사업장 설정값(minimumReserve)이다.
 		// baselineRevenue 조달 경로(OQ-031)가 생기면 실제 비교 로직으로 교체해야 한다.
 		String reserveSource = "BUSINESS_SETTING";
+		// BE-025 §구현범위 3·4·6 — cause_contributions 는 AI-06 ResultExplanationReader 가 읽는
+		// 4키(cardId·label·impactAmount·share)와 정확히 같은 이름으로 직렬화한다.
+		String causeContributionsJson = buildCauseContributionsJson(objectMapper, causeAttribution);
+		// 카드 전개가 없어(§예외상황 1) 지금은 항상 0이다. V1 COMMENT 가 정한 네 항목이다.
+		String comparisonMetricsJson = buildComparisonMetricsJson();
+		String comparisonSummaryJson = buildComparisonSummaryJson(comparisonDelta, causeAttribution);
 
 		Boolean saved;
 		try {
@@ -384,15 +436,17 @@ public class SimulationJobWorker {
 						PublicId.generate(PublicId.Prefix.RESULT).value(),
 						run.getSimulationRunId(), daily, monthly, summary,
 						currentMonthBasisJson, profileEvaluationJson, assumptionSnapshotJson,
-						reserveSource, completedAt));
-				// Timeline 42행은 JDBC batch insert 한 번으로 넣는다 — 42회 개별 save 를 쓰지 않는다
-				// (Spec §트랜잭션경계). IDENTITY 컬럼이라 이렇게 하지 않으면 Hibernate 가 배치를 못 묶는다.
-				List<SimulationTimeline> rowsForRun =
-						buildTimelineRows(run.getSimulationRunId(), daily, monthly, completedAt);
+						reserveSource, causeContributionsJson, comparisonMetricsJson, comparisonSummaryJson,
+						completedAt));
+				// Timeline 54행(DAILY 30(SCENARIO) + MONTHLY 12(SCENARIO) + MONTHLY 12(BASELINE))은
+				// JDBC batch insert 한 번으로 넣는다 (Spec §트랜잭션경계). IDENTITY 컬럼이라 이렇게
+				// 하지 않으면 Hibernate 가 배치를 못 묶는다.
+				List<SimulationTimeline> rowsForRun = buildTimelineRows(
+						run.getSimulationRunId(), daily, baselineMonthly, monthly, completedAt);
 				int inserted = timelines.insertAll(rowsForRun);
-				if (inserted != 42) {
-					// 30+12 가 아니면 롤백한다 — 부분 저장을 남기지 않는다.
-					throw new IllegalStateException("simulation_timeline 삽입 행 수가 42 가 아니다: " + inserted);
+				if (inserted != 54) {
+					// 30+12+12 가 아니면 롤백한다 — 부분 저장을 남기지 않는다.
+					throw new IllegalStateException("simulation_timeline 삽입 행 수가 54 가 아니다: " + inserted);
 				}
 				// 저장 완료 → RESULT 1/1 (계약 §JOB-01). 성공 전이와 같은 트랜잭션이라 "1/1 인데 RUNNING" 이 보이지 않는다.
 				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
@@ -528,19 +582,30 @@ public class SimulationJobWorker {
 		return objectMapper.writeValueAsString(json);
 	}
 
-	/** DAILY 30행 + MONTHLY 12행. */
-	private List<SimulationTimeline> buildTimelineRows(
-			long simulationRunId, DailyLedger daily, MonthlyProjection monthly, Instant now) {
-		List<SimulationTimeline> rows = new ArrayList<>(42);
+	/**
+	 * DAILY 30행(SCENARIO) + MONTHLY 12행(SCENARIO) + MONTHLY 12행(BASELINE) = 54행
+	 * (BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 5). 일별 축은 계획(SCENARIO)
+	 * 하나만 저장한다 — {@code SIM-03}·{@code dailyRisk}가 계획 결과 하나만 노출하기 때문이다.
+	 */
+	private List<SimulationTimeline> buildTimelineRows(long simulationRunId, DailyLedger daily,
+			MonthlyProjection baselineMonthly, MonthlyProjection monthly, Instant now) {
+		List<SimulationTimeline> rows = new ArrayList<>(54);
 		for (DailyLedger.Day day : daily.days()) {
 			Instant start = day.date().atStartOfDay(KST).toInstant();
 			Instant end = day.date().plusDays(1).atStartOfDay(KST).toInstant();
 			long netCashFlow = day.cashIn().won() - day.cashOut().won();
 			rows.add(new SimulationTimeline(simulationRunId, "DAILY", start, end, null,
 					day.startingBalance().won(), day.cashIn().won(), day.cashOut().won(),
-					day.endingBalance().won(), netCashFlow, "BASELINE", now));
+					day.endingBalance().won(), netCashFlow, "SCENARIO", now));
 		}
-		List<MonthlyProjection.Month> months = monthly.months();
+		appendMonthlyRows(rows, simulationRunId, monthly, "SCENARIO", now);
+		appendMonthlyRows(rows, simulationRunId, baselineMonthly, "BASELINE", now);
+		return rows;
+	}
+
+	private void appendMonthlyRows(List<SimulationTimeline> rows, long simulationRunId,
+			MonthlyProjection projection, String dataType, Instant now) {
+		List<MonthlyProjection.Month> months = projection.months();
 		for (int i = 0; i < months.size(); i++) {
 			MonthlyProjection.Month month = months.get(i);
 			LocalDate monthStart = month.month().atDay(1);
@@ -548,9 +613,84 @@ public class SimulationJobWorker {
 			Instant end = month.month().plusMonths(1).atDay(1).atStartOfDay(KST).toInstant();
 			rows.add(new SimulationTimeline(simulationRunId, "MONTHLY", start, end, i,
 					month.startingBalance().won(), month.cashIn().won(), month.cashOut().won(),
-					month.endingBalance().won(), month.netCashFlow().won(), "BASELINE", now));
+					month.endingBalance().won(), month.netCashFlow().won(), dataType, now));
 		}
-		return rows;
+	}
+
+	/** 카드 전개(BE-028~033)가 아직 없어 twin 흐름만 쓴다 — 이 경로는 지금 호출되지 않는다(§예외상황 7). */
+	private static MonthlyProjectionInput withScenarioEntries(
+			MonthlyProjectionInput base, List<CashflowEntry> scenarioEntries) {
+		List<CashflowEntry> merged = new ArrayList<>(base.entries());
+		merged.addAll(scenarioEntries);
+		return new MonthlyProjectionInput(base.storeId(), base.twinVersion(), base.baseDate(), base.balanceAsOf(),
+				base.openingBalance(), base.monthStartBalance(), base.actualCashIn(), base.actualCashOut(),
+				base.minimumReserve(), base.monthlyGoals(), base.coverageThrough(), base.confidenceLevel(),
+				base.limitations(), merged);
+	}
+
+	/**
+	 * {@code cause_contributions} — {@code AI-06} {@code ResultExplanationReader}가 읽는 4키
+	 * (cardId·label·impactAmount·share)와 정확히 같은 이름으로 직렬화한다. 카드가 없거나
+	 * ({@code cards}가 비었거나) 상한을 넘었으면({@code limitExceeded}) 빈 배열이다(§예외상황 1·5).
+	 *
+	 * <p>패키지 전용 static 이다 — {@code SimulationJobWorker} 인스턴스 없이도 테스트가 이 메서드를
+	 * 직접 불러 실제 직렬화 결과로 왕복 검증할 수 있다(REVIEW HIGH-2a, 2026-09-11 재검토). 인스턴스
+	 * 상태를 쓰지 않으므로 정적으로 바꿔도 동작은 그대로다.
+	 */
+	static String buildCauseContributionsJson(ObjectMapper objectMapper, CauseAttribution causeAttribution) {
+		List<Map<String, Object>> items = new ArrayList<>(causeAttribution.cards().size());
+		for (CauseAttribution.CardAttribution card : causeAttribution.cards()) {
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("cardId", card.cardPublicId());
+			item.put("label", card.label());
+			item.put("impactAmount", card.impactAmount().won());
+			item.put("share", card.share());
+			items.add(item);
+		}
+		return objectMapper.writeValueAsString(items);
+	}
+
+	/**
+	 * {@code comparison_metrics} — V1 마이그레이션 COMMENT("추가 금융비용 / 신규 부채 / 일정 지연 /
+	 * 계획 변경량")와 SIM-02 응답 계약(sim.md)의 네 키. 카드 전개(BE-028~033)가 없어 지금은 항상
+	 * 0이다(§예외상황 1) — 계산할 근거가 없는데 값을 지어내지 않는다.
+	 */
+	private String buildComparisonMetricsJson() {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("additionalFinanceCost", 0L);
+		json.put("newDebt", 0L);
+		json.put("scheduleDelayDays", 0);
+		json.put("changedCardCount", 0);
+		return objectMapper.writeValueAsString(json);
+	}
+
+	/**
+	 * {@code comparison_summary} — 저장 당시 기본 예상과의 차이 요약 (FR-RES-002, FR-RES-017,
+	 * V1 마이그레이션 COMMENT). {@link ComparisonDelta}를 그대로 옮긴다 — 여기서 다시 계산하지 않는다.
+	 */
+	private String buildComparisonSummaryJson(ComparisonDelta delta, CauseAttribution causeAttribution) {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("baseMonth", delta.baseMonth().toString());
+		json.put("twinVersion", delta.twinVersion());
+		json.put("engineVersion", delta.engineVersion());
+		json.put("annualNetCashFlowDelta", delta.annualNetCashFlowDelta().won());
+		List<Map<String, Object>> months = new ArrayList<>(delta.months().size());
+		for (ComparisonDelta.MonthDelta month : delta.months()) {
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("month", month.month().toString());
+			m.put("cashIn", month.cashIn().won());
+			m.put("cashOut", month.cashOut().won());
+			m.put("netCashFlow", month.netCashFlow().won());
+			m.put("endingBalance", month.endingBalance().won());
+			months.add(m);
+		}
+		json.put("months", months);
+		// 카드 수 상한 초과(§예외상황 5) — 부분 목록 대신 사유를 남긴다. 지금은 카드 전개가 없어
+		// 도달하지 않는다.
+		json.put("limitations", causeAttribution.limitExceeded()
+				? List.of("카드 수가 상한을 넘어 원인 기여도를 계산하지 않았습니다.")
+				: List.of());
+		return objectMapper.writeValueAsString(json);
 	}
 
 	// ─────────────────────────────────────────────────────────

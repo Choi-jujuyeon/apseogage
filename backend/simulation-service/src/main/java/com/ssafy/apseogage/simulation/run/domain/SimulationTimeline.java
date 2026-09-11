@@ -61,7 +61,11 @@ public class SimulationTimeline {
 	@Column(name = "net_cash_flow", nullable = false)
 	private long netCashFlow;
 
-	/** {@code ACTUAL} / {@code BASELINE} / {@code SCENARIO} — 이 Run 은 카드 없는 기준 미래라 항상 {@code BASELINE}. */
+	/**
+	 * {@code ACTUAL} / {@code BASELINE} / {@code SCENARIO}. DAILY 행은 계획(SCENARIO) 하나만
+	 * 저장하고, MONTHLY 행은 SCENARIO 12행 + BASELINE 12행을 함께 저장한다 (BE-025,
+	 * Spec 2026-09-11-baseline-plan-comparison §구현범위 5).
+	 */
 	@Column(name = "data_type", nullable = false, length = 20)
 	private String dataType;
 
