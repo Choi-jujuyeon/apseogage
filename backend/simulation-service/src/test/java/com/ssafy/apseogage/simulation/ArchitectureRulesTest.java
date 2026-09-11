@@ -89,18 +89,37 @@ class ArchitectureRulesTest {
 		rule.check(classes);
 	}
 
+	/**
+	 * BR-046 비율(reserveRatio) 계산에 {@code BigDecimal}이 필요한 값 객체 (BE-024,
+	 * Spec 2026-09-11-dashboard-goal-metrics §핵심 설계 6). 금액 자체는 이 타입들도 전부
+	 * {@link com.ssafy.apseogage.simulation.engine.domain.Money}만 쓴다 — {@code BigDecimal}은
+	 * 비율(reserveRatio)이거나 비율 곱을 원 단위로 떨어뜨리는 중간 계산에만 쓰인다.
+	 */
+	private static final java.util.Set<String> RATIO_CALCULATION_TYPES =
+			java.util.Set.of("OperatingPolicy", "TwelveMonthSummary", "MonthlyGoals");
+
 	@Test
 	@DisplayName("engine.domain 은 금액에 실수 타입을 쓰지 않는다 (FR-NORM-003)")
 	void engineDomainUsesNoFloatingPoint() {
 		ArchRule rule = noClasses()
 				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.and(new DescribedPredicate<JavaClass>(
+						"BR-046 비율 계산에 BigDecimal 이 필요한 값 객체가 아님") {
+					@Override
+					public boolean test(JavaClass javaClass) {
+						return !RATIO_CALCULATION_TYPES.contains(javaClass.getSimpleName());
+					}
+				})
 				.should().dependOnClassesThat()
 				.haveFullyQualifiedName("java.lang.Double")
 				.orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Float")
 				.orShould().dependOnClassesThat().haveFullyQualifiedName("java.math.BigDecimal")
 				.because("""
 						모든 금액은 원 단위 정수다. 실수를 쓰면 반올림으로 원 단위 오차가 나고 \
-						'반복 실행 결과가 원 단위까지 같다'(FR-SIM-002)를 만족할 수 없다.""");
+						'반복 실행 결과가 원 단위까지 같다'(FR-SIM-002)를 만족할 수 없다. \
+						OperatingPolicy.reserveRatio·TwelveMonthSummary/MonthlyGoals 의 비율 곱 계산은 \
+						BR-046 이 요구하는 비율(원 단위가 아닌 소수) 자체라 예외로 둔다 \
+						(BE-024, Spec 2026-09-11-dashboard-goal-metrics §핵심 설계 6).""");
 
 		rule.check(classes);
 	}

@@ -2,9 +2,11 @@ package com.ssafy.apseogage.simulation.run.support;
 
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
+import com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
-import com.ssafy.apseogage.simulation.engine.domain.TwinSnapshot;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -50,7 +52,8 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 	}
 
 	@Override
-	public Fetched fetch(long businessId, long storeId, long twinVersion, String requestId) {
+	public ProjectionInputs fetchProjectionInputs(
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId) {
 		fetchCount.incrementAndGet();
 		onFetch.accept(twinVersion);
 		switch (mode) {
@@ -58,8 +61,6 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 			case NOT_FOUND -> throw new TwinNotFoundException("stub: no such version");
 			default -> { }
 		}
-		// 월 25일 임대료 30만원 유출 × 13개월, 3/10 정산 20만원 유입. 잔액 100만원에서 시작.
-		// → 4월 25일 이후 어느 시점에 0원 미만이 되는 Cash Gap 이 있다.
 		List<CashflowEntry> entries = new java.util.ArrayList<>();
 		for (int m = 0; m < 13; m++) {
 			entries.add(new CashflowEntry(BASE_DATE.plusMonths(m).withDayOfMonth(25),
@@ -67,9 +68,23 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 		}
 		entries.add(new CashflowEntry(LocalDate.of(2026, 3, 10), Money.of(200_000L),
 				CashflowEntry.Origin.EXPECTED));
-		TwinSnapshot snapshot = new TwinSnapshot(storeId, twinVersion,
-				Money.of(OPENING_BALANCE), Money.ZERO, entries);
-		return new Fetched(snapshot, TWIN_VERSION_ID, BASE_DATE);
+		// runDaily 는 baseDate 로부터 30일만 본다 — 4월 이후의 임대료 반복은 그 창에 들어오지 않는다.
+		// 30일 축 자체에서도 Cash Gap 이 나오도록 그 창 안에 별도의 1회성 지출을 둔다.
+		entries.add(new CashflowEntry(LocalDate.of(2026, 3, 20), Money.of(-1_000_000L),
+				CashflowEntry.Origin.PLANNED));
+
+		// balanceAsOf(=BASE_DATE)가 기준월 안이라 당월 실제 누적 0 · monthStartBalance = openingBalance
+		// 로 결합 항등식을 만족한다 — 실제 FIN-I01 정규화 대신 도메인 타입을 직접 구성한 결정론 고정값이다.
+		DailyLedgerInput daily = new DailyLedgerInput(storeId, twinVersion, BASE_DATE, BASE_DATE,
+				Money.of(OPENING_BALANCE), minimumReserve, "HIGH", List.of(), entries);
+
+		YearMonth baseMonth = YearMonth.from(BASE_DATE);
+		LocalDate coverageThrough = baseMonth.plusMonths(11).atEndOfMonth();
+		MonthlyProjectionInput monthly = new MonthlyProjectionInput(storeId, twinVersion, BASE_DATE, BASE_DATE,
+				Money.of(OPENING_BALANCE), Money.of(OPENING_BALANCE), Money.ZERO, Money.ZERO,
+				minimumReserve, null, coverageThrough, "HIGH", List.of(), entries);
+
+		return new ProjectionInputs(daily, monthly, TWIN_VERSION_ID);
 	}
 
 	@TestConfiguration

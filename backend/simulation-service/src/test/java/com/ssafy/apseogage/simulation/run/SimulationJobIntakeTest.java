@@ -109,7 +109,7 @@ class SimulationJobIntakeTest {
 			assertThat(job.getScenarioVersionId())
 					.as("FK 해석은 Scenario 도메인 구현 시 연결한다 (Spec 제외 범위)")
 					.isNull();
-			assertThat(job.getTwinVersionId())
+			assertThat(job.getTwinVersionNo())
 					.as("BR-020 — 접수 시 고정한다")
 					.isEqualTo(TWIN_VERSION);
 

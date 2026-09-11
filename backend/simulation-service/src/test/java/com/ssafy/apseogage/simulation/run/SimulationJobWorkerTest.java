@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.simulation.PostgresTestSupport;
 import com.ssafy.apseogage.simulation.outbox.infrastructure.OutboxEventRepository;
@@ -15,13 +16,19 @@ import com.ssafy.apseogage.simulation.run.domain.JobFailure;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.domain.SimulationResult;
+import com.ssafy.apseogage.simulation.run.domain.SimulationTimeline;
 import com.ssafy.apseogage.simulation.run.infrastructure.JobQueueMetrics;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationRunRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationTimelineRepository;
 import com.ssafy.apseogage.simulation.run.support.StubTwinSnapshotPort;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,10 +37,13 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * INF-004 — Worker 실행 (Spec 2026-09-09-inf-004-simulation-job-worker-execution).
@@ -68,11 +78,14 @@ class SimulationJobWorkerTest {
 	@Autowired SimulationJobRepository jobs;
 	@Autowired SimulationRunRepository runs;
 	@Autowired SimulationResultRepository results;
+	@Autowired SimulationTimelineRepository timelines;
 	@Autowired OutboxEventRepository outbox;
 	@Autowired StubTwinSnapshotPort twins;
 	@Autowired TransactionTemplate tx;
 	@Autowired JobQueueMetrics metrics;
 	@Autowired MeterRegistry meters;
+	@Autowired JdbcTemplate jdbc;
+	@Autowired ObjectMapper objectMapper;
 
 	@BeforeEach
 	void reset() {
@@ -83,11 +96,13 @@ class SimulationJobWorkerTest {
 	}
 
 	/**
-	 * Run·Result 는 Job 을 FK 로 참조한다. 여기서 만든 행을 남겨두면 다른 테스트 클래스의
+	 * Run·Result·Timeline 은 Job 을 FK 로 참조한다. 여기서 만든 행을 남겨두면 다른 테스트 클래스의
 	 * {@code jobs.deleteAll()} 이 FK 위반으로 깨진다 — 실행을 일으키는 테스트가 스스로 치운다.
+	 * Timeline 이 Run 을 FK 로 참조하므로 Run 보다 먼저 지운다 (BE-023).
 	 */
 	@AfterEach
 	void cleanRunsAndResults() {
+		timelines.deleteAll();
 		results.deleteAll();
 		runs.deleteAll();
 	}
@@ -126,11 +141,164 @@ class SimulationJobWorkerTest {
 
 			assertThat(runs.findBySimulationJobId(done.getSimulationJobId())).isPresent();
 			SimulationResult result = results.findByJobId(done.getSimulationJobId()).orElseThrow();
-			assertThat(result.getRiskVerdict()).as("30만원×12 유출이 100만원을 넘으므로 Cash Gap 이 있다")
+			assertThat(result.getRiskVerdict()).as("30일 축 안의 1회성 지출이 잔액을 넘으므로 Cash Gap 이 있다")
 					.isEqualTo("CASH_GAP");
 			assertThat(result.getMaximumShortfall()).isEqualTo(-result.getMinimumBalance());
 			assertThat(result.getSafetyMargin()).isEqualTo(result.getMinimumBalance() - 500_000L);
 			assertThat(twins.fetchCount()).as("1 Run = 1 Twin Snapshot (CLAUDE.md §6)").isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("BE-024 — scenario_version_id 가 없으면(BASELINE) 12개월 요약만 채우고 profile_evaluation 은 SQL NULL 이다")
+		void twelveMonthSummaryFilledWithoutOperatingPolicy() {
+			String jobId = accepted("w-goal-baseline");
+
+			worker.dispatch(jobId);
+
+			SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+			assertThat(result.getAnnualNetCashFlow()).isNotNull();
+			assertThat(result.getAverageMonthlyNetCashFlow()).isNotNull();
+			assertThat(result.getThreeMonthNetCashFlow()).isNotNull();
+			assertThat(result.getNegativeNetCashFlowMonthCount()).isNotNull();
+			assertThat(result.getProfileEvaluation())
+					.as("정책이 없으면 goalEvaluation 자체가 없다 — 빈 객체를 저장하지 않는다")
+					.isNull();
+			assertThat(result.getAssumptionSnapshot())
+					.as("BE-024 리뷰 M-1 — BASELINE(정책 없음)은 assumption_snapshot 도 SQL NULL 이다")
+					.isNull();
+			assertThat(result.getReserveSource())
+					.as("baselineRevenue 가 항상 null 이라(OQ-031 미결) 비율 항이 계산되지 않으므로 "
+							+ "유효 기준은 항상 사업장 설정값이다")
+					.isEqualTo("BUSINESS_SETTING");
+		}
+
+		@Test
+		@DisplayName("BE-024 — scenario_version.operating_policy 가 있으면 목표를 읽어 평가한다 (baselineRevenue 없어 NOT_EVALUABLE)")
+		void goalEvaluationReadsStoredOperatingPolicy() throws Exception {
+			String jobId = accepted("w-goal-policy");
+			long scenarioVersionId = insertScenarioVersionWithOperatingPolicy();
+			jdbc.update("UPDATE simulation.simulation_job SET scenario_version_id = ? WHERE public_id = ?",
+					scenarioVersionId, jobId);
+
+			worker.dispatch(jobId);
+
+			SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+			assertThat(result.getProfileEvaluation()).as("정책이 있으면 빈 값이 아니다").isNotNull();
+			var evaluation = objectMapper.readTree(result.getProfileEvaluation());
+			assertThat(evaluation.get("status").asText())
+					.as("baselineRevenue 를 FIN-I01 이 아직 주지 않아(OQ-031) 평가할 수 없다")
+					.isEqualTo("NOT_EVALUABLE");
+			var margin = evaluation.path("minimumGoalMargin");
+			assertThat(margin.isNull() || margin.isMissingNode())
+					.as("목표 평가 불가면 마진도 null 이다").isTrue();
+		}
+
+		@Test
+		@DisplayName("BE-024 리뷰 M-1 — 정책이 있으면 simulation_result.assumption_snapshot 에 계산 당시 "
+				+ "operatingPolicy 가 그대로 저장된다")
+		void assumptionSnapshotStoresOperatingPolicyAtCalculationTime() throws Exception {
+			String jobId = accepted("w-goal-snapshot");
+			long scenarioVersionId = insertScenarioVersionWithOperatingPolicy();
+			jdbc.update("UPDATE simulation.simulation_job SET scenario_version_id = ? WHERE public_id = ?",
+					scenarioVersionId, jobId);
+
+			worker.dispatch(jobId);
+
+			SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+			assertThat(result.getAssumptionSnapshot()).as("정책이 있으면 빈 값이 아니다").isNotNull();
+			var snapshot = objectMapper.readTree(result.getAssumptionSnapshot());
+			var policy = snapshot.get("operatingPolicy");
+			assertThat(policy.get("profileType").asText()).isEqualTo("KEEP_RESERVE");
+			assertThat(policy.get("reserveRatio").asDouble()).isEqualTo(0.20);
+			assertThat(policy.get("basis").asText()).isEqualTo("BASELINE_REVENUE");
+			assertThat(policy.get("targetMetric").asText()).isEqualTo("MONTH_END_CASH_BALANCE");
+			assertThat(policy.get("policyVersion").asText()).isEqualTo("V6_20260908");
+		}
+
+		private long insertScenarioVersionWithOperatingPolicy() {
+			return insertScenarioVersionWithOperatingPolicy("""
+					{"profileType":"KEEP_RESERVE","reserveRatio":0.20,"basis":"BASELINE_REVENUE",
+					 "targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}
+					""");
+		}
+
+		private long insertScenarioVersionWithOperatingPolicy(String operatingPolicyJson) {
+			long scenarioId = jdbc.queryForObject("""
+					INSERT INTO simulation.scenario
+					  (business_id, created_by_user_id, name, status, created_at, updated_at, store_id, public_id)
+					VALUES (?, 7, 'w-goal-policy', 'DRAFT', now(), now(), ?, ?)
+					RETURNING scenario_id
+					""", Long.class, BUSINESS_ID, STORE_ID, "scn_" + java.util.UUID.randomUUID());
+			return jdbc.queryForObject("""
+					INSERT INTO simulation.scenario_version
+					  (scenario_id, base_twin_version_id, version_no, created_at, created_by_user_id, operating_policy)
+					VALUES (?, 1, 1, now(), 7, ?::jsonb)
+					RETURNING scenario_version_id
+					""", Long.class, scenarioId, operatingPolicyJson);
+		}
+
+		@Test
+		@DisplayName("BE-024 — 같은 Twin Snapshot에서 KEEP_RESERVE·MAX_REVENUE 는 daily/monthly 결과가 "
+				+ "원 단위로 같고 goalEvaluation 만 다르다 (Spec §테스트 기준 9, QA-003 Phase C #15)")
+		void operatingPolicyDoesNotChangeProjectionResults() {
+			String keepReserveJob = accepted("w-goal-keep");
+			long keepReserveScenarioVersionId = insertScenarioVersionWithOperatingPolicy("""
+					{"profileType":"KEEP_RESERVE","reserveRatio":0.20,"basis":"BASELINE_REVENUE",
+					 "targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}
+					""");
+			jdbc.update("UPDATE simulation.simulation_job SET scenario_version_id = ? WHERE public_id = ?",
+					keepReserveScenarioVersionId, keepReserveJob);
+			worker.dispatch(keepReserveJob);
+
+			String maxRevenueJob = accepted("w-goal-max");
+			long maxRevenueScenarioVersionId = insertScenarioVersionWithOperatingPolicy("""
+					{"profileType":"MAX_REVENUE","reserveRatio":null,"basis":"BASELINE_REVENUE",
+					 "targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}
+					""");
+			jdbc.update("UPDATE simulation.simulation_job SET scenario_version_id = ? WHERE public_id = ?",
+					maxRevenueScenarioVersionId, maxRevenueJob);
+			worker.dispatch(maxRevenueJob);
+
+			SimulationResult keepReserveResult =
+					results.findByJobId(job(keepReserveJob).getSimulationJobId()).orElseThrow();
+			SimulationResult maxRevenueResult =
+					results.findByJobId(job(maxRevenueJob).getSimulationJobId()).orElseThrow();
+
+			// daily 축 — 운영 유형과 무관하게 같다.
+			assertThat(maxRevenueResult.getMinimumBalance()).isEqualTo(keepReserveResult.getMinimumBalance());
+			assertThat(maxRevenueResult.getMaximumShortfall()).isEqualTo(keepReserveResult.getMaximumShortfall());
+			assertThat(maxRevenueResult.getFirstCashGapAt()).isEqualTo(keepReserveResult.getFirstCashGapAt());
+			assertThat(maxRevenueResult.getEndingBalance()).isEqualTo(keepReserveResult.getEndingBalance());
+			assertThat(maxRevenueResult.getSafetyMargin()).isEqualTo(keepReserveResult.getSafetyMargin());
+			// monthly 축 — minimumGoalMargin 은 goalEvaluation 파생값이라 제외한다.
+			assertThat(maxRevenueResult.getAnnualNetCashFlow()).isEqualTo(keepReserveResult.getAnnualNetCashFlow());
+			assertThat(maxRevenueResult.getAverageMonthlyNetCashFlow())
+					.isEqualTo(keepReserveResult.getAverageMonthlyNetCashFlow());
+			assertThat(maxRevenueResult.getThreeMonthNetCashFlow())
+					.isEqualTo(keepReserveResult.getThreeMonthNetCashFlow());
+			assertThat(maxRevenueResult.getNegativeNetCashFlowMonthCount())
+					.isEqualTo(keepReserveResult.getNegativeNetCashFlowMonthCount());
+			assertThat(maxRevenueResult.getCurrentMonthBasis()).isEqualTo(keepReserveResult.getCurrentMonthBasis());
+			// goalEvaluation 만 다르다 — KEEP_RESERVE 는 baselineRevenue 가 없어 NOT_EVALUABLE.
+			assertThat(maxRevenueResult.getProfileEvaluation())
+					.isNotEqualTo(keepReserveResult.getProfileEvaluation());
+
+			long keepRunId = runs.findBySimulationJobId(job(keepReserveJob).getSimulationJobId())
+					.orElseThrow().getSimulationRunId();
+			long maxRunId = runs.findBySimulationJobId(job(maxRevenueJob).getSimulationJobId())
+					.orElseThrow().getSimulationRunId();
+			List<SimulationTimeline> keepDaily = timelines.findByRunAndGranularity(keepRunId, "DAILY");
+			List<SimulationTimeline> maxDaily = timelines.findByRunAndGranularity(maxRunId, "DAILY");
+			assertThat(maxDaily).hasSameSizeAs(keepDaily);
+			for (int i = 0; i < keepDaily.size(); i++) {
+				assertThat(maxDaily.get(i).getClosingBalance()).isEqualTo(keepDaily.get(i).getClosingBalance());
+			}
+			List<SimulationTimeline> keepMonthly = timelines.findByRunAndGranularity(keepRunId, "MONTHLY");
+			List<SimulationTimeline> maxMonthly = timelines.findByRunAndGranularity(maxRunId, "MONTHLY");
+			assertThat(maxMonthly).hasSameSizeAs(keepMonthly);
+			for (int i = 0; i < keepMonthly.size(); i++) {
+				assertThat(maxMonthly.get(i).getClosingBalance()).isEqualTo(keepMonthly.get(i).getClosingBalance());
+			}
 		}
 
 		@Test
@@ -177,6 +345,23 @@ class SimulationJobWorkerTest {
 			assertThat(rb.getSafetyMargin()).isEqualTo(ra.getSafetyMargin());
 			assertThat(rb.getEndingBalance()).isEqualTo(ra.getEndingBalance());
 			assertThat(rb.getFirstCashGapAt()).isEqualTo(ra.getFirstCashGapAt());
+			// BE-023 — 월별 축 컬럼과 Timeline 도 원 단위까지 결정론이어야 한다 (NFR-001).
+			assertThat(rb.getMinimumReserveMargin()).isEqualTo(ra.getMinimumReserveMargin());
+			assertThat(rb.getMinimumMonthEndBalance()).isEqualTo(ra.getMinimumMonthEndBalance());
+			assertThat(rb.getMaximumMonthEndShortfall()).isEqualTo(ra.getMaximumMonthEndShortfall());
+			assertThat(rb.getFirstCashGapMonth()).isEqualTo(ra.getFirstCashGapMonth());
+			assertThat(rb.getCurrentMonthBasis()).isEqualTo(ra.getCurrentMonthBasis());
+			assertThat(rb.getPublicId()).as("재실행은 이전 Result 를 수정하지 않고 새 resultId 를 만든다")
+					.isNotEqualTo(ra.getPublicId());
+
+			long runIdA = runs.findBySimulationJobId(job(a).getSimulationJobId()).orElseThrow().getSimulationRunId();
+			long runIdB = runs.findBySimulationJobId(job(b).getSimulationJobId()).orElseThrow().getSimulationRunId();
+			var dailyA = timelines.findByRunAndGranularity(runIdA, "DAILY");
+			var dailyB = timelines.findByRunAndGranularity(runIdB, "DAILY");
+			assertThat(dailyB).hasSameSizeAs(dailyA);
+			for (int i = 0; i < dailyA.size(); i++) {
+				assertThat(dailyB.get(i).getClosingBalance()).isEqualTo(dailyA.get(i).getClosingBalance());
+			}
 		}
 
 		@Test
@@ -409,6 +594,135 @@ class SimulationJobWorkerTest {
 			assertThat(done.getAttemptNo()).isEqualTo(3);
 			assertThat(done.getErrorCode()).isEqualTo(JobFailure.WORKER_INTERRUPTED.name());
 			assertThat(done.isRetryable()).as("원인을 고친 뒤 사용자가 새 Job 으로 다시 시도할 수 있다").isTrue();
+		}
+	}
+
+	/**
+	 * BE-023 — Spec 2026-09-10-simulation-result-persistence §테스트 기준의 "정상 흐름"·
+	 * "실패 흐름" 항목을 저장 계층까지 읽어 확인한다 (REVIEW HIGH-2 — 이전에는 저장 계층에
+	 * 대한 직접 검증이 없었다).
+	 */
+	@Nested
+	@DisplayName("영속 저장 — Timeline 42행과 재현 메타데이터 (BE-023)")
+	class Persistence {
+
+		private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+		@Test
+		@DisplayName("DAILY 30행 + MONTHLY 12행이 저장되고 경계가 정확하다 — 13개월이 되지 않는다")
+		void savesFullTimelineWithExactBoundaries() {
+			String jobId = accepted("w-tl1");
+			worker.dispatch(jobId);
+
+			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
+					.getSimulationRunId();
+			List<SimulationTimeline> daily = timelines.findByRunAndGranularity(runId, "DAILY");
+			List<SimulationTimeline> monthly = timelines.findByRunAndGranularity(runId, "MONTHLY");
+
+			assertThat(daily).hasSize(30);
+			assertThat(monthly).hasSize(12);
+
+			LocalDate baseDate = StubTwinSnapshotPort.BASE_DATE;
+			assertThat(daily.get(0).getPeriodStart())
+					.as("DAILY 첫 행은 baseDate 다")
+					.isEqualTo(baseDate.atStartOfDay(KST).toInstant());
+			assertThat(daily.get(29).getPeriodStart())
+					.as("DAILY 30번째 행은 baseDate + 29일이다")
+					.isEqualTo(baseDate.plusDays(29).atStartOfDay(KST).toInstant());
+
+			YearMonth baseMonth = YearMonth.from(baseDate);
+			assertThat(monthly.get(0).getPeriodStart())
+					.as("MONTHLY 첫 행은 기준월 1일이다")
+					.isEqualTo(baseMonth.atDay(1).atStartOfDay(KST).toInstant());
+			assertThat(monthly.get(11).getPeriodStart())
+					.as("MONTHLY 12번째 행은 기준월 + 11개월이다")
+					.isEqualTo(baseMonth.plusMonths(11).atDay(1).atStartOfDay(KST).toInstant());
+			assertThat(monthly.get(11).getPeriodEnd())
+					.as("13개월째로 넘어가지 않는다 (OQ-022, BR-008)")
+					.isEqualTo(baseMonth.plusMonths(12).atDay(1).atStartOfDay(KST).toInstant());
+
+			daily.forEach(row -> {
+				assertThat(row.getDataType()).isEqualTo("BASELINE");
+				assertThat(row.getAxisMonthOffset()).as("DAILY 행은 축 위치 개념이 없다").isNull();
+			});
+			for (int i = 0; i < monthly.size(); i++) {
+				assertThat(monthly.get(i).getDataType()).isEqualTo("BASELINE");
+				assertThat(monthly.get(i).getAxisMonthOffset()).isEqualTo(i);
+			}
+		}
+
+		@Test
+		@DisplayName("minimum_reserve_margin = safety_margin 불변식 (V8 전환 기간)")
+		void reserveMarginMatchesLegacySafetyMarginColumn() {
+			String jobId = accepted("w-tl2");
+			worker.dispatch(jobId);
+
+			SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+			assertThat(result.getMinimumReserveMargin()).isEqualTo(result.getSafetyMargin());
+		}
+
+		@Test
+		@DisplayName("currentMonthBasis 의 실제+잔여 예상 합이 MONTHLY 첫 행 cash_in 과 같다")
+		void currentMonthBasisSumMatchesFirstMonthlyRow() throws Exception {
+			String jobId = accepted("w-tl3");
+			worker.dispatch(jobId);
+
+			SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+			var basis = objectMapper.readTree(result.getCurrentMonthBasis());
+			// StubTwinSnapshotPort 는 balanceAsOf=BASE_DATE 가 기준월 안이라 actualCashIn=0 으로
+			// 고정돼 있다 — 합만 비교하면 두 키가 뒤바뀌어 직렬화돼도 통과한다. 개별 값도 함께
+			// 고정해 그 구멍을 막는다 (리뷰 MEDIUM-2, 2026-09-11 재검토).
+			assertThat(basis.get("actualCashIn").asLong()).as("balanceAsOf 가 기준월 안이라 당월 실제 누적은 0이다").isZero();
+			assertThat(basis.get("expectedCashIn").asLong()).as("3/10 정산 20만원 유입").isEqualTo(200_000L);
+			long actualPlusExpected = basis.get("actualCashIn").asLong() + basis.get("expectedCashIn").asLong();
+
+			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
+					.getSimulationRunId();
+			SimulationTimeline firstMonth = timelines.findByRunAndGranularity(runId, "MONTHLY").get(0);
+			assertThat(actualPlusExpected).isEqualTo(firstMonth.getCashIn());
+		}
+
+		@Test
+		@DisplayName("input_snapshot 에서 baseDate·baseMonth·twinVersionId·versionNo·engineVersion 을 다시 읽는다")
+		void inputSnapshotIsReadableAfterSave() throws Exception {
+			String jobId = accepted("w-tl4");
+			worker.dispatch(jobId);
+
+			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
+					.getSimulationRunId();
+			String json = jdbc.queryForObject(
+					"SELECT input_snapshot FROM simulation.simulation_run WHERE simulation_run_id = ?",
+					String.class, runId);
+			var snapshot = objectMapper.readTree(json);
+
+			assertThat(snapshot.get("baseDate").asText()).isEqualTo(StubTwinSnapshotPort.BASE_DATE.toString());
+			assertThat(snapshot.get("baseMonth").asText())
+					.isEqualTo(YearMonth.from(StubTwinSnapshotPort.BASE_DATE).toString());
+			assertThat(snapshot.get("twinVersionId").asLong()).isEqualTo(StubTwinSnapshotPort.TWIN_VERSION_ID);
+			// 존재만 확인하면 null·빈 문자열도 통과한다 — accepted() 가 고정한 실제 값과 비교한다
+			// (리뷰 MEDIUM-3, 2026-09-11 재검토). accepted() 는 twinVersion=18L, minimumReserve=500_000 로 접수한다.
+			assertThat(snapshot.get("versionNo").asLong()).isEqualTo(18L);
+			assertThat(snapshot.get("minimumReserveAmount").asLong()).isEqualTo(500_000L);
+			assertThat(snapshot.get("engineVersion").asText())
+					.isEqualTo(com.ssafy.apseogage.simulation.engine.domain.SimulationEngine.ENGINE_VERSION);
+		}
+
+		@Test
+		@DisplayName("granularity 에 'MONTH' 를 넣으면 CHECK 로 거부된다 — V8 이전엔 이 오타가 통과됐었다")
+		void granularityCheckRejectsLegacyTypo() {
+			String jobId = accepted("w-tl5");
+			worker.dispatch(jobId);
+			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
+					.getSimulationRunId();
+
+			assertThatThrownBy(() -> jdbc.update("""
+					INSERT INTO simulation.simulation_timeline
+					  (simulation_run_id, granularity, period_start, period_end, opening_balance,
+					   cash_in, cash_out, closing_balance, net_cash_flow, data_type, created_at)
+					VALUES (?, 'MONTH', now(), now(), 0, 0, 0, 0, 0, 'BASELINE', now())
+					""", runId))
+					.isInstanceOf(DataIntegrityViolationException.class)
+					.hasMessageContaining("simulation_timeline_granularity_ck");
 		}
 	}
 }

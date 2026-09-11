@@ -124,9 +124,9 @@ class SimulationJobLifecycleTest {
 			assertThat(retryJob.getInput())
 					.as("원본 실행 입력을 유지한다 — 최신 데이터 계산은 새 실행 요청이다")
 					.isEqualTo(originalJob.getInput());
-			assertThat(retryJob.getTwinVersionId())
+			assertThat(retryJob.getTwinVersionNo())
 					.as("BR-020 — 원본의 고정 Twin 버전을 유지한다. 최신 데이터 계산은 새 실행 요청이다")
-					.isEqualTo(originalJob.getTwinVersionId())
+					.isEqualTo(originalJob.getTwinVersionNo())
 					.isEqualTo(TWIN_VERSION);
 			assertThat(retryJob.getScenarioVersionNo()).isEqualTo(SCENARIO_VERSION);
 			assertThat(retryJob.getScenarioPublicId()).isEqualTo(SCENARIO_ID);
