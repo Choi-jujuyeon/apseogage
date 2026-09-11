@@ -406,7 +406,7 @@ class TestGmsClient:
             )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("content", [None, "", "   ", "not json", "[1,2]"])
+    @pytest.mark.parametrize("content", [None, "", "   ", "not json", "[1,2]", 123, [], {}])
     async def test_bad_content_is_schema_error(self, content):
         """빈 응답·비 JSON·배열을 통과시키지 않는다."""
         with pytest.raises(LlmSchemaError):
@@ -414,6 +414,14 @@ class TestGmsClient:
                 lambda r: httpx.Response(200, json={
                     "choices": [{"message": {"content": content}}]
                 })
+            ).complete(system="s", user="u", schema_name="n", schema={})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("body", [b"not-json", b"\xff"])
+    async def test_invalid_provider_json_is_schema_error(self, body):
+        with pytest.raises(LlmSchemaError):
+            await self._call(
+                lambda r: httpx.Response(200, content=body)
             ).complete(system="s", user="u", schema_name="n", schema={})
 
     @pytest.mark.asyncio

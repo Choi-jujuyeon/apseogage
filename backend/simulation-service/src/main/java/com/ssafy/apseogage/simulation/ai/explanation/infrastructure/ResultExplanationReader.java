@@ -68,11 +68,13 @@ public class ResultExplanationReader implements ResultFactsPort {
 			       r.assumption_snapshot     AS assumption_snapshot,
 			       run.result_type           AS result_type,
 			       run.engine_version        AS engine_version,
-			       run.twin_version_id       AS twin_version_id,
+			       j.twin_version_id         AS twin_version_no,
 			       sv.version_no             AS scenario_version_no
 			  FROM simulation.simulation_result r
 			  JOIN simulation.simulation_run run
 			    ON run.simulation_run_id = r.simulation_run_id
+			  JOIN simulation.simulation_job j
+			    ON j.simulation_job_id = run.simulation_job_id
 			  LEFT JOIN simulation.scenario_version sv
 			    ON sv.scenario_version_id = run.scenario_version_id
 			  LEFT JOIN simulation.scenario s
@@ -102,7 +104,7 @@ public class ResultExplanationReader implements ResultFactsPort {
 
 	private ResultFacts map(ResultSet rs, int rowNum) throws SQLException {
 		ExplanationBasis basis = new ExplanationBasis(
-				rs.getLong("twin_version_id"),
+				rs.getLong("twin_version_no"),
 				(Long) rs.getObject("scenario_version_no"),
 				rs.getString("engine_version"),
 				offsetDateTime(rs.getTimestamp("source_synced_at")),

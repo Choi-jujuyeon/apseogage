@@ -54,7 +54,8 @@ public class ChatAnswerService {
 	private static final int MAX_TOOL_CALLS = 3;
 
 	/** 문장 생성을 한 번 시도할 최소 여유. 이보다 적으면 시작하지 않는다. */
-	private static final Duration MIN_NARRATION = Duration.ofSeconds(5);
+	// AiServiceAnswerNarrator: 연결 2초 + 읽기 20초, 검증 여유 2초.
+	private static final Duration MIN_NARRATION = Duration.ofSeconds(24);
 
 	/** 조회를 한 번 시도할 최소 여유. */
 	private static final Duration MIN_TOOLS = Duration.ofSeconds(1);
@@ -247,12 +248,18 @@ public class ChatAnswerService {
 			try {
 				draft = narrator.narrate(safe);
 			} catch (AnswerNarrator.NarrationException e) {
+				if (budget.exhausted()) {
+					throw budgetExceeded();
+				}
 				log.info("문장 생성 실패. UNAVAILABLE 로 답한다. attempt={} cause={}",
 						attempt, e.getClass().getSimpleName());
 				return ChatAnswer.unavailable(
 						assembled.metrics(), assembled.sources(), context.basis(), warnings);
 			}
 
+			if (budget.exhausted()) {
+				throw budgetExceeded();
+			}
 			if (draft == null || draft.isBlank()) {
 				// 빈 문장을 통과시키면 빈 답변이 VERIFIED 로 나간다.
 				log.info("문장이 비어 있다. UNAVAILABLE 로 답한다. attempt={}", attempt);
