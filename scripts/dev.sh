@@ -110,6 +110,7 @@ load_dotenv() {
 	fi
 
 	ensure_jwt_keys
+	ensure_ci_hash_secret
 }
 
 # .env 의 KEY= 줄을 값으로 바꾼다. 그 줄이 없으면 끝에 붙인다.
@@ -160,6 +161,26 @@ ensure_jwt_keys() {
 	export JWT_PRIVATE_KEY_BASE64="$priv" JWT_PUBLIC_KEY_BASE64="$pub"
 
 	ok "RS256 키페어를 .env 에 넣었습니다 — 이 키는 로컬 전용이며 운영 키가 아닙니다"
+}
+
+# CI 보호 키 (AUTH-09 · NFR-032). 비어 있으면 본인인증 검증이 502 라 로컬에서 그 경로를
+# 아예 밟을 수 없다. JWT 키와 같은 이유로 여기서 만들어 .env 에만 남긴다.
+#
+# 운영에서는 절대 자동 생성하지 않는다 — 이 값을 바꾸면 저장된 CI 비교값이 전부
+# 무효가 되어 기존 계정이 연결 후보로 잡히지 않는다. 로컬은 DB 볼륨을 함께 날리므로 무관하다.
+ensure_ci_hash_secret() {
+	if [ -n "${CI_HASH_SECRET:-}" ]; then
+		return
+	fi
+	command -v openssl >/dev/null 2>&1 || die "CI_HASH_SECRET 이 .env 에 없고 openssl 도 찾을 수 없습니다.
+   32바이트 이상 난수를 만들어 .env 의 CI_HASH_SECRET 에 넣으세요."
+
+	step "CI 보호 키 생성 (로컬 전용, .env 에만 저장)"
+	local secret
+	secret="$(openssl rand -base64 48)"
+	set_dotenv CI_HASH_SECRET "$secret"
+	export CI_HASH_SECRET="$secret"
+	ok "CI_HASH_SECRET 을 .env 에 넣었습니다 — 로컬 전용이며 운영 값이 아닙니다"
 }
 
 # down / status 는 .env 가 깨져 있어도 동작해야 한다.
