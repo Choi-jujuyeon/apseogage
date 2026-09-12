@@ -287,20 +287,53 @@ V1 DDL에 `UNIQUE (identity_type, identity_hash)`가 걸려 있고, 컬럼 주�
 | `verifiedCustomer.ci` | **선택(optional)** | 없으면 `422 VERIFICATION_FAILED` | O (아래 참조) |
 | 오류 400/401/403/404 | `{type: ...}` (`UnauthorizedError` 등) — 실제 호출로 `{"type":"UNAUTHORIZED"}` 확인 | 전부 `502 PORTONE_UNAVAILABLE` | O |
 
-**`ci`가 선택인 이유가 중요하다.** 스키마 설명: "다날: 항상 제공합니다. KG이니시스: 카카오를
-제외한 인증사에서 제공합니다." 즉 **KG이니시스 채널에서 카카오로 인증하면 `VERIFIED`인데
-CI가 없다.** 이 조합은 우리 목적(CI로 같은 사람 판정)에 쓸 수 없고, 현재 구현은 이를
-`422`로 닫는다 — 안전하지만 사용자는 "인증에 실패했다"는 안내를 받는다. **채널은 CI를
-제공하는 것으로 발급해야 한다** (다날 권장). 아래 미결에 올린다.
+**`ci`가 선택인 이유가 중요하다.** 가이드 원문(`extra/identity-verification/readme-v2`)의
+PG별 제공 조건은 다음과 같다. OpenAPI 필드 주석보다 이쪽이 구체적이다.
 
-실제 PortOne 호출은 상점 시크릿이 없어 하지 못했다. 위 대조는 스키마 수준이며, 발급 후
-첫 연동 시 `RestPortOneClientTest`의 응답 픽스처를 실제 응답으로 한 번 교체해 확인한다.
+| PG | `ci` | `di` | 비고 |
+| --- | --- | --- | --- |
+| 다날 휴대폰 | **계약 시 신청해야 제공** | 항상 제공 | 채널 등록에 **계약 후 다날이 준 CPID**가 필요. 공용 테스트 채널 언급 없음 |
+| KCP 휴대폰 | 가맹점 설정에 따라 제공 | 항상 제공 | KCP 관리자에서 V2 연동방식 설정 필요 |
+| KG이니시스 통합인증 | 카카오 제외 항상 제공. 카카오는 별도 서류 | **미제공** | PASS·토스·네이버·금융인증서 등 민간 인증서 |
+
+즉 **어느 PG를 고르든 CI는 "기본으로 나오는 값"이 아니다.** 다날은 계약서에 CI 항목을
+넣어야 하고, 이니시스는 카카오를 빼야 한다. 현재 구현은 CI가 없으면 `422`로 닫는다 —
+안전하지만 사용자는 "인증에 실패했다"는 안내를 받는다.
+
+`di`는 다르다. "해당 서비스 안에서만 사람마다 고유"하고 다날·KCP가 **계약 없이 항상**
+준다. 우리 목적("이 서비스 안에서 같은 사람인가")에는 DI로도 충분하다 — CI가 필요한 건
+**서비스 간** 연계일 때다. 다만 BR-024/025·FR-AUTH-007/009가 CI를 명시하므로 DI로 바꾸는
+것은 요구사항 변경이고 팀 결정이다. 코드는 `PortOneClient.Verification.ci` 한 곳만
+바꾸면 되도록 되어 있다.
+
+**SDK 쪽에서 확인한 것** (`schema/browser-sdk.yml`):
+- 같은 `identityVerificationId`로 여러 번 시도할 수 있고 **성공은 한 번만** 된다. 이미
+  성공한 ID로 다시 열면 SDK가 `IdentityVerificationAlreadyVerified`를 준다 — 우리가 AUTH-09
+  재조회 시 PortOne을 다시 묻지 않고 저장값을 돌려주는 것과 맞물린다.
+- 모바일은 대부분 **redirect 방식**이다. 인증 후 `redirectUrl?identityVerificationId=…`로
+  돌아오고 함수 반환값은 못 쓴다. 그래서 AUTH-08 계약의 `redirectUrl`은 서버가 보관만 하고
+  FE가 SDK에 넘겨야 하며, FE는 그 쿼리에서 ID를 꺼내 AUTH-09를 불러야 한다 (FE-023 인계).
+- `customer.phoneNumber`·`fullName`을 넘기면 다날 인증창에서 값이 고정된다. 우리는 넘기지
+  않는다 — 서버가 아는 정보가 없고, 인증창에 미리 채워줄 이유도 없다.
+- **웹훅은 본인인증을 지원하지 않는다.** V2 웹훅 타입은 `Transaction.*`·`BillingKey.*`뿐이다.
+  결과는 반드시 클라이언트가 AUTH-09를 불러 서버가 조회하는 방식(현재 구현)이어야 한다.
+- API 방식(`POST /identity-verifications/{id}/send` → `/confirm`)도 있다. SDK 없이 서버가
+  SMS를 보내고 OTP를 확인하는 흐름인데 **주민번호 앞 7자리**를 받아야 해서 쓰지 않는다.
+
+실제 PortOne 호출은 상점 시크릿이 없어 하지 못했다. 시크릿 없는 호출로
+`401 {"type":"UNAUTHORIZED"}`가 오는 것까지만 확인했다. 발급 후 첫 연동 시
+`RestPortOneClientTest`의 응답 픽스처를 실제 응답으로 한 번 교체해 확인한다.
 
 ## 미결
 
-- **PortOne 채널 선택.** CI를 항상 제공하는 인증사·PG 조합으로 발급해야 한다 (다날 권장,
-  KG이니시스+카카오 불가). 잘못 고르면 `VERIFIED`여도 전부 `422`다.
+- **PortOne 채널·계약.** 다날 본인인증은 문서상 "계약 완료 후 다날로부터 전달받은 CPID"를
+  채널에 입력한다 — 공용 테스트 채널 언급이 없다. 즉 **사업자 계약 없이는 테스트 모드도
+  열 수 없을 가능성이 높다.** 콘솔에서 다날 본인인증 테스트 채널 추가를 시도해 CPID 없이
+  되는지 먼저 확인한다. 안 되면 (a) CI→DI 전환(요구사항 변경, 팀 결정) 또는
+  (b) `PortOneClient` mock 구현으로 시연하고 실계약은 후속으로 뺀다.
+- 계약이 된다면 **CI 제공을 계약 항목에 넣어야 한다** (다날). 빠지면 `VERIFIED`여도 전부 `422`다.
 - PortOne 상점·채널 실제 발급 값. 설정 키만 만들고 `.env.example`은 빈칸이다.
   로컬은 `scripts/dev.sh`·`dev.ps1`이 `CI_HASH_SECRET`만 자동 생성한다 — 상점 값은 못 만든다.
+- FE-023 인계: 모바일 redirect 복귀 시 쿼리의 `identityVerificationId`로 AUTH-09 호출.
 - `AUTH-06`의 `identityVerified` 필드. 그 엔드포인트가 생길 때 `core.user_identity`의
   `VERIFIED` 행 존재 여부로 채운다.
