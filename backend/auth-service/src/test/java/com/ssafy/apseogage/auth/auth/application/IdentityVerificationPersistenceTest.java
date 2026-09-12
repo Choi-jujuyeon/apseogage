@@ -11,7 +11,14 @@ import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +28,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -32,7 +40,7 @@ import org.springframework.test.context.ActiveProfiles;
  * <p>Redis 를 실제로 띄운다. 발급 기록은 TTL 로 만료되므로 인메모리 대체품으로는
  * "만료되면 404" 를 검증할 수 없다.
  */
-@SpringBootTest(properties = "apseogage.portone.ci-pepper=test-pepper-9f1c3a5e")
+@SpringBootTest(properties = "apseogage.auth.identity.ci-pepper=test-pepper-9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11")
 @ActiveProfiles("test")
 @Import({PostgresTestSupport.class, RedisTestSupport.class,
 		IdentityVerificationPersistenceTest.StubPortOne.class})
@@ -50,6 +58,8 @@ class IdentityVerificationPersistenceTest {
 	private UserIdentityRepository userIdentityRepository;
 	@Autowired
 	private StubPortOneClient portOne;
+	@Autowired
+	private StringRedisTemplate redis;
 
 	@BeforeEach
 	void resetPortOne() {
@@ -228,6 +238,137 @@ class IdentityVerificationPersistenceTest {
 		assertThat(theirs.created()).isTrue();
 		assertThat(theirs.identityVerificationId())
 				.isNotEqualTo(mine.identityVerificationId());
+	}
+
+	@Test
+	@DisplayName("같은 Idempotency-Key 에 다른 purpose 는 409 다 (공통규약 §9)")
+	void sameKeyWithDifferentPurposeIsRejected() {
+		long userId = signup();
+		String key = UUID.randomUUID().toString();
+		identityVerificationService.start(userId, key, "ACCOUNT_LINK");
+
+		assertThatThrownBy(() -> identityVerificationService.start(userId, key, "IDENTITY_CONFIRM"))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+	}
+
+	// ── Redis TTL ───────────────────────────────────────────────
+
+	/** redis-cache §2 — 모든 키에 TTL. 인메모리 대체품으로는 이걸 볼 수 없어 실제 Redis 다. */
+	@Test
+	@DisplayName("발급 기록과 멱등성 키 모두 10분 TTL 이 걸린다")
+	void everyKeyHasTenMinuteTtl() {
+		long userId = signup();
+		String key = UUID.randomUUID().toString();
+
+		String id = identityVerificationService.start(userId, key, "ACCOUNT_LINK")
+				.identityVerificationId();
+
+		assertThat(redis.getExpire("auth:iv:" + id, TimeUnit.SECONDS)).isBetween(590L, 600L);
+		assertThat(redis.getExpire("auth:iv:idem:" + userId + ":" + key, TimeUnit.SECONDS))
+				.isBetween(590L, 600L);
+	}
+
+	@Test
+	@DisplayName("검증에 성공하면 기록이 VERIFIED 로 바뀌고 TTL 이 새로 걸린다")
+	void verifiedRecordGetsFreshTtl() throws InterruptedException {
+		long userId = signup();
+		portOne.willVerify(unique("ci"));
+		String id = issue(userId);
+		// 발급 TTL 이 조금 줄어든 뒤 검증해야 "새로 걸렸다"가 보인다.
+		Thread.sleep(1_500);
+
+		identityVerificationService.verify(userId, id, REQUEST_ID);
+
+		assertThat(redis.getExpire("auth:iv:" + id, TimeUnit.SECONDS)).isBetween(599L, 600L);
+		assertThat(redis.opsForValue().get("auth:iv:" + id)).contains("\"status\":\"VERIFIED\"");
+	}
+
+	@Test
+	@DisplayName("이미 VERIFIED 인 식별자를 다시 검증하면 PortOne 을 부르지 않는다")
+	void replayDoesNotCallPortOne() {
+		long userId = signup();
+		portOne.willVerify(unique("ci"));
+		String id = issue(userId);
+		VerificationOutcome first = identityVerificationService.verify(userId, id, REQUEST_ID);
+		portOne.reset();   // 이제 PortOne 을 부르면 failed() → 422 가 난다
+
+		VerificationOutcome second = identityVerificationService.verify(userId, id, REQUEST_ID);
+
+		assertThat(second.status()).isEqualTo("VERIFIED");
+		assertThat(second.verifiedAt()).isEqualTo(first.verifiedAt());
+		assertThat(second.linkExpiresAt()).isEqualTo(first.linkExpiresAt());
+	}
+
+	// ── 같은 사용자, 다른 CI ────────────────────────────────────
+
+	/** 옛 값을 남겨두면 그 값으로 엉뚱한 사람과 묶인다. */
+	@Test
+	@DisplayName("같은 사용자가 다른 CI 로 인증하면 행을 늘리지 않고 갱신한다")
+	void reverificationWithDifferentCiUpdatesInPlace() {
+		long userId = signup();
+		portOne.willVerify(unique("ci"));
+		identityVerificationService.verify(userId, issue(userId), REQUEST_ID);
+		long rowsAfterFirst = userIdentityRepository.count();
+
+		String secondCi = unique("ci");
+		portOne.willVerify(secondCi);
+		identityVerificationService.verify(userId, issue(userId), REQUEST_ID);
+
+		assertThat(userIdentityRepository.count()).isEqualTo(rowsAfterFirst);
+		// 두 번째 CI 로 새로 들어온 다른 사용자는 이 사용자를 후보로 본다 → 갱신됐다는 증거.
+		long newcomer = signup();
+		VerificationOutcome outcome =
+				identityVerificationService.verify(newcomer, issue(newcomer), REQUEST_ID);
+		assertThat(outcome.linkCandidate().userId())
+				.isEqualTo(userRepository.findById(userId).orElseThrow().publicId().value());
+	}
+
+	// ── 동시성 ───────────────────────────────────────────────────
+
+	/**
+	 * 같은 CI 로 두 사용자가 동시에 검증한다. UNIQUE 가 한쪽을 거절하고, 거절된 쪽은
+	 * 500 이 아니라 다시 읽어 상대를 후보로 받는다. 행은 하나만 생긴다.
+	 */
+	@Test
+	@DisplayName("같은 CI 동시 검증 — 행은 하나, 한쪽은 상대를 후보로 받는다")
+	void concurrentSameCiNeverCreatesTwoRowsAndNeverFails() throws Exception {
+		String ci = unique("ci");
+		portOne.willVerify(ci);
+		long a = signup();
+		long b = signup();
+		String ivA = issue(a);
+		String ivB = issue(b);
+		long rowsBefore = userIdentityRepository.count();
+
+		CountDownLatch ready = new CountDownLatch(2);
+		CountDownLatch go = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try {
+			Callable<VerificationOutcome> taskA = () -> raceVerify(ready, go, a, ivA);
+			Callable<VerificationOutcome> taskB = () -> raceVerify(ready, go, b, ivB);
+			Future<VerificationOutcome> fa = pool.submit(taskA);
+			Future<VerificationOutcome> fb = pool.submit(taskB);
+			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+			go.countDown();
+
+			VerificationOutcome ra = fa.get(30, TimeUnit.SECONDS);
+			VerificationOutcome rb = fb.get(30, TimeUnit.SECONDS);
+
+			assertThat(userIdentityRepository.count()).isEqualTo(rowsBefore + 1);
+			// 정확히 한쪽만 후보를 받는다 — 먼저 쓴 쪽은 처음 보는 CI, 늦은 쪽은 상대가 주인.
+			assertThat(List.of(ra.linkable(), rb.linkable())).containsExactlyInAnyOrder(true, false);
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	private VerificationOutcome raceVerify(
+			CountDownLatch ready, CountDownLatch go, long userId, String id) throws Exception {
+		ready.countDown();
+		assertThat(go.await(10, TimeUnit.SECONDS)).isTrue();
+		return identityVerificationService.verify(userId, id, REQUEST_ID);
 	}
 
 	private long signup() {

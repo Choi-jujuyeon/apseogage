@@ -1,9 +1,12 @@
 package com.ssafy.apseogage.auth.auth.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -40,7 +43,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class IdentityVerificationApiTest {
 
 	private static final Instant NOW = Instant.parse("2026-09-11T03:00:00Z");
-	private static final String IV_ID = "iv_01JT3K9M7XKPZ9WY2RTBCDEF";
+	private static final String IV_ID = "iv_01JT3K9M7XKPZ9WY2RTBCDEFGH";
 	private static final String PATH = "/internal/auth/identity-verifications";
 	private static final String CI = "kE7pQ2mXvR4tYuIoPaSdFgHjKlZxCvBnM1234567890=";
 	private static final UUID IDEMPOTENCY_KEY =
@@ -104,6 +107,10 @@ class IdentityVerificationApiTest {
 				.andExpect(jsonPath("$.identityVerificationId").value(IV_ID));
 	}
 
+	/**
+	 * Gateway 가 항상 붙이므로 사용자가 보는 계약은 아니다 — 배선이 깨졌을 때 Auth 가
+	 * 조용히 통과시키지 않는다는 방어다. 사용자가 보는 401 은 Gateway 테스트가 본다.
+	 */
 	@Test
 	@DisplayName("X-User-Id 가 없으면 발급하지 않는다 — 사용자 문맥이 있는 경로다")
 	void startRequiresUserContext() throws Exception {
@@ -111,7 +118,8 @@ class IdentityVerificationApiTest {
 						.header("Idempotency-Key", IDEMPOTENCY_KEY.toString())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"purpose\":\"ACCOUNT_LINK\"}"))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 	}
 
 	@Test
@@ -121,7 +129,31 @@ class IdentityVerificationApiTest {
 						.header("X-User-Id", "42")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"purpose\":\"ACCOUNT_LINK\"}"))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+	}
+
+	@Test
+	@DisplayName("같은 키에 다른 내용은 409 IDEMPOTENCY_KEY_REUSED 다")
+	void startRejectsReusedKeyWithDifferentBody() throws Exception {
+		when(service.start(anyLong(), anyString(), anyString()))
+				.thenThrow(new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+
+		mvc.perform(startRequest())
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+	}
+
+	@Test
+	@DisplayName("X-Request-Id 가 응답 헤더에 있다 (계약 §7)")
+	void echoesRequestIdOnResponses() throws Exception {
+		when(service.start(anyLong(), anyString(), anyString())).thenReturn(start(true));
+		when(service.verify(anyLong(), anyString(), anyString())).thenReturn(outcome(null));
+
+		mvc.perform(startRequest())
+				.andExpect(header().string(RequestIdFilter.HEADER, "identity-api-test"));
+		mvc.perform(verifyRequest())
+				.andExpect(header().string(RequestIdFilter.HEADER, "identity-api-test"));
 	}
 
 	@Test
@@ -195,15 +227,42 @@ class IdentityVerificationApiTest {
 	}
 
 	@Test
-	@DisplayName("응답에 내부 PK 가 없다 — 공개 ID 만 나간다")
+	@DisplayName("응답에 내부 PK 가 없다 — 사용자는 usr_ 공개 ID, 숫자 ID 는 어디에도 없다")
 	void neverExposesInternalPk() throws Exception {
+		when(service.start(anyLong(), anyString(), anyString())).thenReturn(start(true));
 		when(service.verify(anyLong(), anyString(), anyString())).thenReturn(outcome(
 				new VerificationOutcome.LinkCandidate("usr_01JAV0", null, List.of("LOCAL"))));
 
-		String body = mvc.perform(verifyRequest())
+		String verifyBody = mvc.perform(verifyRequest())
+				.andExpect(jsonPath("$.linkCandidate.userId").value(startsWith("usr_")))
+				.andReturn().getResponse().getContentAsString();
+		String startBody = mvc.perform(startRequest())
 				.andReturn().getResponse().getContentAsString();
 
-		assertThat(body).doesNotContain("userIdInternal").doesNotContain("\"identityId\"");
+		// 어떤 "…Id" 필드도 숫자값을 갖지 않는다.
+		assertThat(verifyBody).doesNotContainPattern("\"\\w*[iI]d\"\\s*:\\s*\\d");
+		assertThat(startBody).doesNotContainPattern("\"\\w*[iI]d\"\\s*:\\s*\\d");
+	}
+
+	@Test
+	@DisplayName("iv_ 형식이 아닌 식별자는 Redis 를 찾기 전에 400 이다")
+	void verifyRejectsMalformedIdentifier() throws Exception {
+		mvc.perform(post(PATH + "/idem:42:some-key/verify").header("X-User-Id", "42"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+		verify(service, never()).verify(anyLong(), anyString(), anyString());
+	}
+
+	@Test
+	@DisplayName("PortOne 장애면 502 PORTONE_UNAVAILABLE 이다")
+	void verifyReportsPortOneUnavailable() throws Exception {
+		when(service.verify(anyLong(), anyString(), anyString()))
+				.thenThrow(new BusinessException(ErrorCode.PORTONE_UNAVAILABLE));
+
+		mvc.perform(verifyRequest())
+				.andExpect(status().isBadGateway())
+				.andExpect(jsonPath("$.code").value("PORTONE_UNAVAILABLE"));
 	}
 
 	@Test

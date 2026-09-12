@@ -14,7 +14,7 @@ class ProtectedCiTest {
 
 	/** 실제 CI 는 88자 base64 다. 값 자체는 중요하지 않고 길이·형식만 닮게 둔다. */
 	private static final String CI = "kE7pQ2mXvR4tYuIoPaSdFgHjKlZxCvBnM1234567890AbCdEfGhIjKlMnOpQrStUvWxYz+/AbCdEfGhIjKlMn=";
-	private static final String PEPPER = "test-pepper-9f1c3a5e";
+	private static final String PEPPER = "test-pepper-9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11";
 
 	@Test
 	@DisplayName("같은 CI 와 같은 pepper 는 항상 같은 값이다 — 그래야 조회로 계정을 찾을 수 있다")
@@ -32,7 +32,7 @@ class ProtectedCiTest {
 	@Test
 	@DisplayName("pepper 가 다르면 값이 다르다 — 다른 곳의 해시와 대조되지 않는 이유다")
 	void differsByPepper() {
-		assertThat(ProtectedCi.of(CI, PEPPER)).isNotEqualTo(ProtectedCi.of(CI, "other-pepper"));
+		assertThat(ProtectedCi.of(CI, PEPPER)).isNotEqualTo(ProtectedCi.of(CI, "other-pepper-that-is-also-long-enough-2026"));
 	}
 
 	@Test
@@ -68,19 +68,19 @@ class ProtectedCiTest {
 
 	@ParameterizedTest
 	@NullAndEmptySource
-	@DisplayName("pepper 가 없으면 보호 없이 저장하지 않고 멈춘다")
-	void rejectsMissingPepper(String missing) {
-		assertThatThrownBy(() -> ProtectedCi.of(CI, missing))
+	@ValueSource(strings = {"short", "exactly-thirty-one-bytes-long!!"})
+	@DisplayName("pepper 가 없거나 32바이트보다 짧으면 보호 없이 저장하지 않고 멈춘다")
+	void rejectsMissingOrShortPepper(String weak) {
+		assertThatThrownBy(() -> ProtectedCi.of(CI, weak))
 				.isInstanceOf(IllegalStateException.class);
 	}
 
 	@Test
-	@DisplayName("matches 는 같은 값에만 참이다")
-	void matchesOnlyEqualValue() {
-		ProtectedCi protectedCi = ProtectedCi.of(CI, PEPPER);
+	@DisplayName("정확히 32바이트인 pepper 는 받는다")
+	void acceptsMinimumLengthPepper() {
+		String exactly32 = "exactly-thirty-two-bytes-long!!!";
 
-		assertThat(protectedCi.matches(protectedCi.value())).isTrue();
-		assertThat(protectedCi.matches(ProtectedCi.of(CI, "other").value())).isFalse();
-		assertThat(protectedCi.matches(null)).isFalse();
+		assertThat(exactly32.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSize(32);
+		assertThat(ProtectedCi.of(CI, exactly32).value()).matches("[0-9a-f]{64}");
 	}
 }
