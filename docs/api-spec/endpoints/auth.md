@@ -1104,6 +1104,7 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- |
 | 201 | 발급 성공 |
 | 400 | `VALIDATION_ERROR` · 지원하지 않는 purpose |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 `Idempotency-Key`를 다른 `purpose`에 재사용 ([공통 규약](../common.md#9-비동기-처리-202--job-폴링)) |
 | 502 | `PORTONE_UNAVAILABLE` · 계약·채널 접근 불가. 계정 자동 연결을 중단하고 기존 로그인 유지 |
 
 ---
@@ -1237,6 +1238,7 @@ POST /api/v1/auth/identity-verifications/{identityVerificationId}/verify
 | status | response content |
 | --- | --- |
 | 200 | 검증 완료 (`linkable: false`도 200) |
+| 400 | `VALIDATION_ERROR` · `identityVerificationId`가 `iv_` 형식이 아님 |
 | 404 | `VERIFICATION_NOT_FOUND` |
 | 409 | `VERIFICATION_NOT_COMPLETED` · 사용자가 아직 인증을 마치지 않음 |
 | 422 | `VERIFICATION_FAILED` · 실패·취소·만료. 계정을 연결하지 않고 기존 로그인 상태 유지 |

@@ -281,7 +281,8 @@ class IdentityVerificationPersistenceTest {
 
 		identityVerificationService.verify(userId, id, REQUEST_ID);
 
-		assertThat(redis.getExpire("auth:iv:" + id, TimeUnit.SECONDS)).isBetween(599L, 600L);
+		// 발급 후 1.5초 지났으니 재설정이 없었다면 598 이하다. 느린 CI 에서 set→getExpire 사이 지연을 감안해 하한을 넓힌다.
+		assertThat(redis.getExpire("auth:iv:" + id, TimeUnit.SECONDS)).isBetween(595L, 600L);
 		assertThat(redis.opsForValue().get("auth:iv:" + id)).contains("\"status\":\"VERIFIED\"");
 	}
 

@@ -273,8 +273,34 @@ V1 DDL에 `UNIQUE (identity_type, identity_hash)`가 걸려 있고, 컬럼 주�
 
 실행 결과: auth-service 324개 · gateway-api 169개 전부 통과 (2026-09-12).
 
+## PortOne 공식 스키마 대조 (2026-09-12)
+
+`portone-io/developers.portone.io` 저장소의 `src/schema/v2.openapi.json`(공식 OpenAPI)과
+구현을 대조했다. 가이드 페이지 요약이 아니라 원본이다.
+
+| 항목 | 공식 스키마 | 구현 | 일치 |
+| --- | --- | --- | --- |
+| `GET /identity-verifications/{id}` 200 본문 | `IdentityVerification` 최상위 (래퍼 없음) | `/status`·`/verifiedCustomer/ci`·`/verifiedAt` 최상위 경로 | O |
+| `status` | `READY \| VERIFIED \| FAILED` — 정확히 셋 | `VERIFIED`만 성공, `READY`만 미완료, 나머지 실패 | O |
+| 인증 | `Authorization: PortOne {API 시크릿}` (`portOne` 스킴) | 동일 | O |
+| `verifiedAt` | `string (date-time)` RFC 3339, `VERIFIED`에서 필수 | `OffsetDateTime.parse` | O |
+| `verifiedCustomer.ci` | **선택(optional)** | 없으면 `422 VERIFICATION_FAILED` | O (아래 참조) |
+| 오류 400/401/403/404 | `{type: ...}` (`UnauthorizedError` 등) — 실제 호출로 `{"type":"UNAUTHORIZED"}` 확인 | 전부 `502 PORTONE_UNAVAILABLE` | O |
+
+**`ci`가 선택인 이유가 중요하다.** 스키마 설명: "다날: 항상 제공합니다. KG이니시스: 카카오를
+제외한 인증사에서 제공합니다." 즉 **KG이니시스 채널에서 카카오로 인증하면 `VERIFIED`인데
+CI가 없다.** 이 조합은 우리 목적(CI로 같은 사람 판정)에 쓸 수 없고, 현재 구현은 이를
+`422`로 닫는다 — 안전하지만 사용자는 "인증에 실패했다"는 안내를 받는다. **채널은 CI를
+제공하는 것으로 발급해야 한다** (다날 권장). 아래 미결에 올린다.
+
+실제 PortOne 호출은 상점 시크릿이 없어 하지 못했다. 위 대조는 스키마 수준이며, 발급 후
+첫 연동 시 `RestPortOneClientTest`의 응답 픽스처를 실제 응답으로 한 번 교체해 확인한다.
+
 ## 미결
 
+- **PortOne 채널 선택.** CI를 항상 제공하는 인증사·PG 조합으로 발급해야 한다 (다날 권장,
+  KG이니시스+카카오 불가). 잘못 고르면 `VERIFIED`여도 전부 `422`다.
 - PortOne 상점·채널 실제 발급 값. 설정 키만 만들고 `.env.example`은 빈칸이다.
+  로컬은 `scripts/dev.sh`·`dev.ps1`이 `CI_HASH_SECRET`만 자동 생성한다 — 상점 값은 못 만든다.
 - `AUTH-06`의 `identityVerified` 필드. 그 엔드포인트가 생길 때 `core.user_identity`의
   `VERIFIED` 행 존재 여부로 채운다.
