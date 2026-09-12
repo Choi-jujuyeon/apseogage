@@ -102,6 +102,17 @@ CI가 같은 기존 계정이 있으면 **연결 후보를 알려주기만** 한
 하므로 영구다. 중간에 이탈한 인증이 DB에 쓰레기 행으로 남지도 않는다.
 Migration을 추가하지 않는다.
 
+**검증 결과도 같은 Redis 기록에 남긴다.** AUTH-09가 성공하면 `auth:iv:{id}`를
+`{status: VERIFIED, verifiedAt, candidateUserId}`로 덮고 TTL을 **검증 시점 + 10분**으로
+다시 건다 — 응답의 `linkExpiresAt`과 실제 만료가 같아진다. 이 기록이 **AUTH-10(428)이
+믿을 서버 측 근거**다. 없으면 계정 연결은 PortOne을 다시 묻거나 클라이언트를 믿어야 하고,
+후자는 FR-AUTH-007이 금지한다. 이미 `VERIFIED`인 식별자를 다시 검증하면 PortOne을 부르지
+않고 저장된 결과를 준다.
+
+**같은 `Idempotency-Key`에 다른 `purpose`가 오면 `409 IDEMPOTENCY_KEY_REUSED`**다
+(공통규약 §9). 기존 자원을 돌려주면 클라이언트는 자기가 보낸 purpose로 발급됐다고 믿는다.
+`BusinessService`·`LocalAuthService`와 같은 규칙이다.
+
 Redis 장애는 **fail-closed**다. 발급 기록을 못 남기면 검증할 수 없으므로 `503`으로
 끊는다. 권한 캐시(`RedisPermissionCacheWriter`)가 Redis 장애를 무시하고 넘어가는 것과
 반대인데, 저쪽은 캐시라 DB에 정답이 있고 여기는 **Redis가 유일한 기록**이기 때문이다.
@@ -117,9 +128,15 @@ Redis 장애는 **fail-closed**다. 발급 기록을 못 남기면 검증할 수
 BCrypt가 아니라 HMAC인 이유는 `SecretToken`과 같다 — **결정적이어야 조회에 쓸 수 있다.**
 CI 비교는 "같은 사람인가"를 찾는 질의이지 비밀번호 검증이 아니다.
 
-pepper는 `PORTONE_CI_PEPPER` 환경변수로만 들어온다. 비어 있으면 기동은 막지 않고
-**호출 시점에 `502`**다 — 소셜 제공자 미설정과 같은 판단이다 (한쪽 연동이 안 끝났다고
-서비스 전체가 못 뜨면 안 된다).
+pepper는 `CI_HASH_SECRET` 환경변수로만 들어온다 — `.env.example`에 이미 있던 이름이다.
+새 이름을 만들면 운영자가 채워둔 값이 아무 일도 하지 않는다. yml 키는 PortOne 설정이
+아니라 `apseogage.auth.identity.ci-pepper`다: 본인인증 제공자를 바꿔도 저장된 비교값은
+이 키가 지켜야 하므로 수명이 다르다.
+
+비어 있거나 **32바이트보다 짧으면** 기동은 막지 않고 **호출 시점에 `502`**다 — 소셜
+제공자 미설정과 같은 판단이다 (한쪽 연동이 안 끝났다고 서비스 전체가 못 뜨면 안 된다).
+32바이트는 HMAC-SHA256 출력 길이다. 그보다 짧은 키는 "다른 곳의 해시와 대조되지
+않는다"는 목적을 지키지 못한다.
 
 CI 원문은 `PortOneClient`가 돌려주는 값에서 `ProtectedCi`로 바뀐 뒤 **어디에도 남지
 않는다.** 로그·응답·예외 메시지 어디에도 CI와 보호값 모두 넣지 않는다 (NFR-032).
@@ -164,8 +181,9 @@ Redis 기록의 `userId`가 호출자와 다르면 `403`이 아니라 `404 VERIF
 `identity_hash`로 찾은 행의 주인이 **내가 아니면** 그 사람이 후보다 (§데이터).
 `linkable: true`와 함께 공개 ID·마스킹 이메일·그 계정의 로그인 수단 목록을 준다.
 
-CI 원문·해시는 물론이고 **이메일 원문도 주지 않는다.** 마스킹은 앞 3자만 남긴다
-(`own***@example.com`). 없으면 `linkable: false`에 `200`이다 — 후보가 없는 것은 오류가
+CI 원문·해시는 물론이고 **이메일 원문도 주지 않는다.** 마스킹은 앞 3자만 남기되
+**최소 1자는 반드시 가린다** (`own***@example.com`, `k***@naver.com`). 로컬부가 3자
+이하일 때 있는 만큼 다 보여주면 마스킹이 아니라 원문이다 — 타인의 이메일이다. 없으면 `linkable: false`에 `200`이다 — 후보가 없는 것은 오류가
 아니라 "이 CI로는 처음 온 사람"이라는 정상 결과다.
 
 이 응답을 받고도 **아무것도 연결되지 않는다.** 연결은 사용자가 동의를 담아 AUTH-10을
@@ -218,10 +236,12 @@ V1 DDL에 `UNIQUE (identity_type, identity_hash)`가 걸려 있고, 컬럼 주�
 
 같은 사용자가 다시 인증하면 **새 행을 만들지 않고 기존 행을 갱신**한다.
 
-같은 CI로 두 사용자가 **동시에** 검증하면 한쪽이 UNIQUE 위반으로 실패한다. 실패하는
-쪽은 아무것도 쓰지 못하고 `500`을 받아 다시 시도하면 되고, 그때는 상대가 이미 주인이라
-정상적으로 후보를 받는다. **잘못 병합되는 경우는 없다** — 제약이 그것을 막는 것이
-목적이다. 이 경합을 `409`로 바꾸는 것은 실익이 없어 하지 않는다.
+같은 CI로 **동시에** 두 검증이 들어오면 — 더블클릭한 같은 사용자든, 같은 사람의 두
+계정이든 — 둘 다 "행 없음"을 보고 만들려 하고 UNIQUE가 하나를 거절한다. 거절된 쪽은
+**오류가 아니라 한 번 다시 읽는다.** 두 번째 시도는 결정적으로 "내 것"(갱신) 또는 "남의
+것"(후보) 분기에 떨어진다. `SocialAuthService.createOrJoinRace`와 같은 판단이며, catch는
+트랜잭션 **밖**(`IdentityVerificationService`)에 둔다 — 안에서 잡으면 rollback-only라
+재조회가 안 된다. **잘못 병합되는 경우는 없다** — 제약이 그것을 막는 것이 목적이다.
 
 ## 오류 코드
 
@@ -241,12 +261,17 @@ V1 DDL에 `UNIQUE (identity_type, identity_hash)`가 걸려 있고, 컬럼 주�
 | --- | --- |
 | `ProtectedCiTest` | 같은 CI·pepper → 같은 값 / pepper가 다르면 다른 값 / `toString`에 값이 없다 |
 | `IdentityVerificationServiceTest` | PortOne 상태 4분기, CI 없는 `VERIFIED`는 422, 남의 식별자는 404, 후보 없음은 `linkable: false` + 200 |
-| `IdentityVerificationPersistenceTest` | (Testcontainers PostgreSQL·Redis) CI 행 저장, 재검증이 행을 늘리지 않음, 다른 사용자의 같은 CI가 후보로 잡히되 **그 사용자의 행은 생기지 않음**, 멱등성 키가 사용자별로 스코프됨 |
+| `IdentityVerificationPersistenceTest` | (Testcontainers PostgreSQL·Redis) CI 행 저장, 재검증이 행을 늘리지 않음, 다른 사용자의 같은 CI가 후보로 잡히되 **그 사용자의 행은 생기지 않음**, 같은 사용자의 **다른 CI**는 갱신, 멱등성 키가 사용자별로 스코프됨, 같은 키·다른 purpose → 409, **모든 키에 10분 TTL**(`getExpire`), 검증 성공 시 `VERIFIED`로 덮고 TTL 재설정, 재조회 시 PortOne 미호출, **같은 CI 동시 검증** — 행 1개·한쪽만 후보·500 없음 |
+| `RedisPendingVerificationStoreTest` | Redis 장애 시 `save`·`find`·`findByIdempotencyKey` → 503, `rememberIdempotencyKey`는 삼킴 |
+| `EmailAddressTest` | 앞 3자 마스킹, 로컬부 ≤3자면 1자, 1자면 전부, 이메일 모양 아니면 `***` |
 | `RestPortOneClientTest` | 4xx·5xx·타임아웃·미설정 → `PORTONE_UNAVAILABLE`, `VERIFIED`·`READY` 외 상태는 전부 실패, 응답 본문이 오류로 새지 않음 |
-| `IdentityVerificationApiTest` | 응답 JSON에 `ci`·`identityHash`·내부 PK가 없다, `Location`이 공개 경로다, 재요청은 `200`, 내부 헤더 fail-closed |
+| `IdentityVerificationApiTest` | 응답 JSON에 `ci`·`identityHash`·숫자 ID가 없다, `linkCandidate.userId`는 `usr_`, `Location`이 공개 경로다, `X-Request-Id` 응답 헤더, 재요청은 `200`, `iv_` 형식 아니면 400, 409/502 매핑, 내부 헤더 fail-closed |
+| `IdentityVerificationGatewayControllerTest` (gateway) | 내부 숫자 ID·`Idempotency-Key` 전달, `Location`·`Cache-Control: no-store` 보존, 모르는 사용자 401·Auth 미호출, 권한 조회 실패 503 |
+| `GatewayAuthenticationFilterTest` (gateway) | 새 경로 2개가 Public 목록에 없어 JWT 없이 401 |
+| `RestAuthServiceClientTest` (gateway) | 실제 전선에서 `X-User-Id`·`X-Internal-Caller`가 실리고 검증 요청에 본문이 없음 |
 | 기존 `ArchitectureRulesTest`·`FlywayMigrationTest` | 회귀 |
 
-실행 결과: auth-service 288개 · gateway-api 전체 통과 (2026-09-11).
+실행 결과: auth-service 324개 · gateway-api 169개 전부 통과 (2026-09-12).
 
 ## 미결
 

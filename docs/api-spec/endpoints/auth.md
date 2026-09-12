@@ -1155,7 +1155,6 @@ POST /auth/identity-verifications
 
 ---
 > 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) · Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-09] 본인인증 결과 검증
 
@@ -1292,7 +1291,6 @@ POST /auth/identity-verifications/{identityVerificationId}/verify
 
 ---
 > 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) · Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [AUTH-10] 계정 연결
 

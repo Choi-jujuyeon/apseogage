@@ -59,13 +59,18 @@
   연결 가능 여부(`linkable`)와 마스킹 요약(`linkCandidate`)만 준다.
 - `AUTH-I11`은 **계정을 연결하지 않는다.** 후보를 알려줄 뿐이고, 연결은 사용자 동의를
   받는 `AUTH-10`이 한다 (BR-025 · `S15P21A308-428`).
+- `AUTH-I11` 성공은 Redis 기록을 `VERIFIED`로 덮고 TTL을 검증 시점 +10분으로 다시 건다.
+  **이 기록이 `AUTH-10`의 근거다.** 이미 `VERIFIED`인 식별자를 다시 검증하면 PortOne을
+  부르지 않고 저장된 결과를 돌려준다.
 
 ### 오류
 
 | ID | status | code | 상황 |
 |---|---|---|---|
 | `AUTH-I10` | `400` | `VALIDATION_ERROR` | 미지원 `purpose`, `Idempotency-Key` 누락·형식 오류 |
+| `AUTH-I10` | `409` | `IDEMPOTENCY_KEY_REUSED` | 같은 키에 다른 `purpose` (§9) |
 | `AUTH-I10` | `502` | `PORTONE_UNAVAILABLE` | 상점·채널 미설정 (계약·채널 접근 불가) |
+| `AUTH-I11` | `400` | `VALIDATION_ERROR` | 식별자가 `iv_` 형식이 아님 |
 | `AUTH-I11` | `404` | `VERIFICATION_NOT_FOUND` | 없거나·만료됐거나·**남의** 식별자 |
 | `AUTH-I11` | `409` | `VERIFICATION_NOT_COMPLETED` | 사용자가 아직 인증을 마치지 않음 |
 | `AUTH-I11` | `422` | `VERIFICATION_FAILED` | 실패·취소·만료, `VERIFIED`인데 CI 없음 |
