@@ -61,8 +61,9 @@ public enum ErrorCode {
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
 			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
+	/** 실패·취소·만료 (FR-AUTH-010). 계정을 연결하지 않고 재시도 경로를 안내한다. */
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
-			"본인인증에 실패했습니다."),
+			"본인인증에 실패했습니다. 기존 로그인은 유지되며, 본인인증부터 다시 시도해 주세요."),
 	/**
 	 * 그 본인인증을 찾을 수 없다 (AUTH-09 §3).
 	 *

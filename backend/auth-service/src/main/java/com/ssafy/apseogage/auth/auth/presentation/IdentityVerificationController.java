@@ -4,6 +4,7 @@ import com.ssafy.apseogage.auth.auth.application.IdentityVerificationService;
 import com.ssafy.apseogage.auth.auth.application.VerificationOutcome;
 import com.ssafy.apseogage.auth.auth.application.VerificationStart;
 import com.ssafy.apseogage.auth.common.api.ApiPaths;
+import com.ssafy.apseogage.auth.common.api.PublicId;
 import com.ssafy.apseogage.auth.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
@@ -63,7 +64,13 @@ public class IdentityVerificationController {
 				.body(IdentityVerificationResponse.of(start));
 	}
 
-	/** AUTH-09. 연결 가능한 계정이 없어도 {@code 200} 이다 — 오류가 아니다. */
+	/**
+	 * AUTH-09. 연결 가능한 계정이 없어도 {@code 200} 이다 — 오류가 아니다.
+	 *
+	 * <p>식별자 형식을 먼저 검증한다. {@code iv_} 가 아닌 값이 Redis 키 뒤에 붙으면
+	 * 다른 네임스페이스({@code auth:iv:idem:…})를 읽게 된다. 형식이 틀리면 {@code 400} 이다 —
+	 * {@link PublicId#parse} 의 예외를 기존 핸들러가 그렇게 바꾼다.
+	 */
 	@PostMapping("/{identityVerificationId}/verify")
 	public VerificationResultResponse verify(
 			@RequestHeader("X-User-Id") long userId,
@@ -72,7 +79,7 @@ public class IdentityVerificationController {
 
 		VerificationOutcome outcome = identityVerificationService.verify(
 				userId,
-				identityVerificationId,
+				PublicId.parse(PublicId.Prefix.IDENTITY_VERIFICATION, identityVerificationId).value(),
 				(String) request.getAttribute(RequestIdFilter.ATTRIBUTE));
 
 		return VerificationResultResponse.of(outcome);

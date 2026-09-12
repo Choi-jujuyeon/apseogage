@@ -101,6 +101,22 @@ public class UserIdentityService {
 		return null;
 	}
 
+	/**
+	 * 저장된 후보 공개 ID 로 요약을 다시 만든다 — 이미 {@code VERIFIED} 인 검증을 재조회할 때.
+	 *
+	 * <p>{@code null} 이면 후보가 없었던 것이다. 그 사이 사용자가 사라졌으면 후보도 없다 —
+	 * 없는 계정에 연결하라고 안내할 수는 없다.
+	 */
+	@Transactional(readOnly = true)
+	public VerificationOutcome.LinkCandidate candidateOf(String candidateUserPublicId) {
+		if (candidateUserPublicId == null) {
+			return null;
+		}
+		return appUserRepository.findByPublicId(candidateUserPublicId)
+				.map(this::candidateOf)
+				.orElse(null);
+	}
+
 	private VerificationOutcome.LinkCandidate candidateOf(AppUser candidate) {
 		List<String> providers = authIdentityRepository
 				.findByUserAndLinkStatus(candidate, IdentityLinkStatus.LINKED)

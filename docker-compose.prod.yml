@@ -74,6 +74,7 @@ networks:
     #   financial-service → SSAFY 금융 API · Toss POS · S3
     #   ai-service        → 외부 LLM
     #   notification      → FCM (Stretch)
+    #   auth-service      → 소셜 OAuth 토큰 교환 · PortOne 본인인증 조회
     #
     # NFR-009 / NFR-010 이 요구하는 것은 "인터넷에서 들어올 수 없을 것"이지
     # "인터넷으로 나갈 수 없을 것"이 아니다.

@@ -4,6 +4,7 @@ import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -96,8 +97,11 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	@Override
 	public AuthResponse verifyIdentityVerification(
 			long userId, String requestId, String identityVerificationId) {
+		// 경로 변수를 문자열로 이어붙이면 `{` 가 URI 템플릿으로 해석된다. 인코딩된 형태로 넘긴다.
 		return forward(HttpMethod.POST,
-				"/internal/auth/identity-verifications/" + identityVerificationId + "/verify",
+				"/internal/auth/identity-verifications/"
+						+ URLEncoder.encode(identityVerificationId, StandardCharsets.UTF_8)
+						+ "/verify",
 				requestId, null, "본인인증 검증",
 				headers -> headers.set("X-User-Id", Long.toString(userId)));
 	}

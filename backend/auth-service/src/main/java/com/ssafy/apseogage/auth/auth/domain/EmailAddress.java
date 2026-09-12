@@ -40,8 +40,9 @@ public final class EmailAddress {
 	 * <p>앞 3자만 남긴다: {@code owner@example.com} → {@code own***@example.com}.
 	 * 사용자가 "내 계정이 맞는지" 알아볼 만큼만 주고 남의 이메일을 수집하는 데는 쓸 수 없게 한다.
 	 *
-	 * <p>로컬부가 3자보다 짧으면 있는 만큼만 남긴다 — 그 경우 마스킹이 약해지지만
-	 * 원문을 통째로 내보내지는 않는다.
+	 * <p><b>로컬부가 짧아도 최소 1자는 반드시 가린다.</b> {@code kim@x.com} 을
+	 * {@code kim***@x.com} 으로 주면 마스킹이 아니라 원문이다 — 이 값은 <b>타인</b>의
+	 * 이메일이다 (NFR-008). {@code k***@x.com} 이 된다. 1자짜리는 전부 가린다.
 	 */
 	public static String mask(String email) {
 		if (email == null || email.isBlank()) {
@@ -53,7 +54,8 @@ public final class EmailAddress {
 			return "***";
 		}
 		String local = email.substring(0, at);
-		return local.substring(0, Math.min(3, local.length())) + "***" + email.substring(at);
+		int visible = local.length() <= 1 ? 0 : local.length() <= 3 ? 1 : 3;
+		return local.substring(0, visible) + "***" + email.substring(at);
 	}
 
 	/** 정규화한 값을 주고, 형식이 틀리면 거부한다. 입력 원문은 오류 상세에 넣지 않는다. */

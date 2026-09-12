@@ -5,6 +5,7 @@ import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p><b>Redis 장애를 무시하지 않는다.</b> {@link RedisPermissionCacheWriter} 는 캐시라
  * 실패해도 DB 에 정답이 있지만, 여기는 <b>유일한 기록</b>이다. 쓰지 못한 채 식별자를
  * 돌려주면 사용자가 인증을 마친 뒤 검증 단계에서 "없는 인증"이 된다. fail-closed 로 끊는다.
+ * 예외는 멱등성 키 하나다 — {@link PendingVerificationStore} 클래스 주석 참조.
  *
  * <p>키에 개인정보를 넣지 않는다. {@code iv_ULID} 와 내부 숫자 ID 뿐이다 (redis-cache §4).
  */
@@ -50,7 +52,7 @@ public class RedisPendingVerificationStore implements PendingVerificationStore {
 
 	@Override
 	public void save(Pending pending) {
-		Duration ttl = remaining(pending);
+		Duration ttl = remaining(pending.expiresAt());
 		try {
 			redis.opsForValue().set(
 					KEY_PREFIX + pending.identityVerificationId(),
@@ -91,23 +93,28 @@ public class RedisPendingVerificationStore implements PendingVerificationStore {
 
 	@Override
 	public void rememberIdempotencyKey(
-			long userId, String idempotencyKey, String identityVerificationId) {
+			long userId, String idempotencyKey, String identityVerificationId, Instant expiresAt) {
 		try {
 			redis.opsForValue().set(
 					idempotencyKey(userId, idempotencyKey),
 					identityVerificationId,
-					// 가리키는 발급 기록보다 오래 살 이유가 없다.
-					Duration.ofMinutes(10));
+					// 가리키는 발급 기록과 같은 수명이다. 더 오래 살 이유가 없다.
+					remaining(expiresAt));
 		} catch (RuntimeException e) {
 			// 발급 자체는 끝났다. 여기서 실패하면 재요청이 자원을 하나 더 만들 뿐이라
-			// 요청을 깨뜨리지 않는다 — 본인인증은 금융 기록이 아니다.
+			// 요청을 깨뜨리지 않는다 — 본인인증은 금융 기록이 아니다 (인터페이스 주석 참조).
 			log.warn("본인인증 멱등성 키를 저장하지 못했다 userId={}", userId, e);
 		}
 	}
 
-	/** 만료 시각까지를 TTL 로 쓴다. 이미 지났으면 최소값으로 둔다 — 곧 사라질 키다. */
-	private Duration remaining(Pending pending) {
-		Duration ttl = Duration.between(clock.instant(), pending.expiresAt());
+	/**
+	 * 만료 시각까지를 TTL 로 쓴다.
+	 *
+	 * <p>이미 지났으면 1초다 — 곧 사라질 키다. 호출자가 {@code now + 10분} 으로 계산해
+	 * 넘기므로 시계가 뒤로 가지 않는 한 오지 않는 분기다.
+	 */
+	private Duration remaining(Instant expiresAt) {
+		Duration ttl = Duration.between(clock.instant(), expiresAt);
 		return ttl.isPositive() ? ttl : Duration.ofSeconds(1);
 	}
 

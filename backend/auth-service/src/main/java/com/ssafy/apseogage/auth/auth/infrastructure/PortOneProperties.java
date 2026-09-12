@@ -10,8 +10,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 상점 발급이 끝나지 않았다고 서비스 전체가 못 뜨면 안 된다
  * ({@link SocialProviderProperties} 와 같은 판단).
  *
- * <p>{@code ci-pepper} 는 여기에 없다. CI 보호는 상점 연동과 수명이 다른 값이고
- * {@code IdentityVerificationService} 가 직접 읽는다.
+ * <p>CI 보호 키는 여기에 없다. 상점 연동과 수명이 다른 값이라
+ * {@code apseogage.auth.identity.ci-pepper} 로 따로 두고 {@code IdentityVerificationService}
+ * 가 직접 읽는다.
  *
  * @param apiBaseUrl PortOne REST API 주소
  * @param apiSecret {@code Authorization: PortOne {secret}} 에 쓰는 값

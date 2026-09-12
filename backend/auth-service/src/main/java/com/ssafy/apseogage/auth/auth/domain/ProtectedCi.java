@@ -2,7 +2,6 @@ package com.ssafy.apseogage.auth.auth.domain;
 
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import javax.crypto.Mac;
@@ -22,35 +21,35 @@ import javax.crypto.spec.SecretKeySpec;
  * {@code WHERE identity_hash = ?} 로 찾을 수 있다. BCrypt 는 Salt 때문에 같은 CI 가
  * 매번 다른 값이 되어 조회에 쓸 수 없다. 사전 공격 대상도 아니다 — 원문이 사용자가 고른
  * 문자열이 아니라 기관이 발급한 고정 길이 값이다.
+ *
+ * <p>비교는 DB 의 UNIQUE 조회가 한다. 여기서 값을 비교하는 메서드를 두지 않는다.
  */
 public record ProtectedCi(String value) {
 
 	private static final String ALGORITHM = "HmacSHA256";
 
 	/**
+	 * pepper 최소 길이 (바이트). HMAC-SHA256 의 출력 길이와 같다 — 그보다 짧은 키는
+	 * "다른 곳의 해시와 대조되지 않는다"는 목적을 지키지 못한다.
+	 */
+	static final int MIN_PEPPER_BYTES = 32;
+
+	/**
 	 * @param ci PortOne 이 준 CI 원문. <b>이 메서드 밖으로 나가지 않게 한다</b>
 	 * @param pepper 서버만 아는 키. 환경변수로만 들어온다 (CLAUDE.md §9)
+	 * @throws IllegalStateException pepper 가 없거나 짧다. 호출자가 {@code 502} 로 바꾼다 —
+	 *     보호 없이 저장하느니 기능을 멈춘다
 	 */
 	public static ProtectedCi of(String ci, String pepper) {
 		if (ci == null || ci.isBlank()) {
 			// 빈 CI 를 저장하면 서로 다른 사람이 같은 값으로 묶인다.
 			throw new IllegalArgumentException("ci 가 비어 있다");
 		}
-		if (pepper == null || pepper.isBlank()) {
-			// 호출자가 502 로 바꾼다. 보호 없이 저장하느니 기능을 멈춘다.
-			throw new IllegalStateException("CI_HASH_SECRET 이 설정되지 않았다");
+		if (pepper == null || pepper.getBytes(StandardCharsets.UTF_8).length < MIN_PEPPER_BYTES) {
+			throw new IllegalStateException(
+					"CI_HASH_SECRET 이 없거나 " + MIN_PEPPER_BYTES + "바이트보다 짧다");
 		}
 		return new ProtectedCi(HexFormat.of().formatHex(hmac(ci, pepper)));
-	}
-
-	/** 두 보호값을 상수 시간으로 비교한다. {@code equals} 는 앞에서 다른 바이트를 만나면 끝난다. */
-	public boolean matches(String otherHash) {
-		if (otherHash == null) {
-			return false;
-		}
-		return MessageDigest.isEqual(
-				value.getBytes(StandardCharsets.UTF_8),
-				otherHash.getBytes(StandardCharsets.UTF_8));
 	}
 
 	private static byte[] hmac(String ci, String pepper) {
