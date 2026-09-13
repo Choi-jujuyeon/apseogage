@@ -2,11 +2,36 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import {
+  authFailure, passwordRules, resetTokenFromLocation,
+  useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
+} from '@/features/auth'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
   const { Panel, Button, Badge, TipBox, ProgressSteps, StatCard, GameCard, LineChart, InsightItem, Input } = prototypeWindow.DS;
   const A = n => LFASSET(n);
+
+  /* FE-001-1 — 입력 아래 오류 한 줄. 원본 hint 와 같은 크기, 색만 danger */
+  const FieldError = ({ text }) => text ? (
+    <span role="alert" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--danger-text)' }}>{text}</span>
+  ) : null;
+
+  /* FE-001-1 — 비밀번호 규칙 체크 표시. 원본 ResetPassword 'new' 단계의 마크업을 그대로 쓴다 */
+  const RuleList = ({ rules }) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {rules.map(([t, ok]) => (
+        <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          <span style={{
+            width: 14, height: 14, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: ok ? 'var(--ink-900)' : 'var(--white)', border: '1px solid ' + (ok ? 'var(--ink-900)' : 'var(--line-strong)'),
+            color: 'var(--white)', font: 'var(--fw-bold) 8px/1 var(--font-ui)'
+          }}>{ok ? '✓' : ''}</span>
+          <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: ok ? 'var(--text-body)' : 'var(--text-muted)' }}>{t}</span>
+        </span>
+      ))}
+    </div>
+  );
 
   prototypeWindow.OnboardSteps = function OnboardSteps({ step = 0 }) {
     const items = ['가게 연결', '거래 확인', '완료'];
@@ -51,10 +76,31 @@ const LFASSET = A;
 
   /* 비밀번호 찾기 — 모달 안에도, 페이지로도 쓰는 본문 */
   prototypeWindow.ResetPassword = function ResetPassword({ stage = 'ask', onStage, onClose }) {
-    const [email, setEmail] = React.useState('chulsoo.kim@example.com');
+    /* FE-001-1 — 단계마다 다시 마운트되므로 요청한 이메일은 feature 스토어에 남긴다 */
+    const requestedEmail = useResetRequest(s => s.email);
+    const [email, setEmail] = React.useState(requestedEmail);
     const [pw, setPw] = React.useState('');
     const [pw2, setPw2] = React.useState('');
+    const [mismatch, setMismatch] = React.useState('');
+    const request = useRequestPasswordReset();
+    const confirm = useConfirmPasswordReset();
+    const requestFailure = request.error ? authFailure(request.error) : null;
+    const confirmFailure = confirm.error ? authFailure(confirm.error) : null;
+    const token = resetTokenFromLocation();
     const go = k => (onStage ? onStage(k) : null);
+    const submitRequest = e => {
+      e && e.preventDefault();
+      if (request.isPending) return;
+      request.mutate(email, { onSuccess: () => go('sent') });
+    };
+    const resend = e => { e.preventDefault(); if (!request.isPending) request.mutate(requestedEmail || email); };
+    const submitNew = e => {
+      e && e.preventDefault();
+      if (confirm.isPending || !token) return;
+      if (pw !== pw2) { setMismatch('두 번 입력한 비밀번호가 달라요.'); return; }
+      setMismatch('');
+      confirm.mutate({ token, newPassword: pw }, { onSuccess: () => onClose && onClose() });
+    };
 
     const H = ({ title, body }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -72,7 +118,7 @@ const LFASSET = A;
     if (stage === 'sent') {
       return (
         <div style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <H title="메일을 보냈어요" body={'재설정 링크를 ' + email + ' 로 보냈어요. 링크는 30분 동안 쓸 수 있어요.'} />
+          <H title="메일을 보냈어요" body={'계정이 있으면 재설정 링크를 ' + (requestedEmail || email) + ' 로 보냈어요. 링크는 30분 동안 쓸 수 있어요.'} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 18px', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)' }}>
             {['메일함에서 앞서가게 메일을 열어주세요', '[비밀번호 새로 만들기] 버튼을 누르면 이 창으로 돌아와요'].map((t, k) => (
               <span key={t} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
@@ -88,8 +134,9 @@ const LFASSET = A;
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Button variant="primary" size="lg" full trailing="›" onClick={() => go('new')}>메일 확인했어요</Button>
             <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-              메일이 안 보이면 스팸함을 확인해주세요. <a href="#resend">다시 보내기</a>
+              메일이 안 보이면 스팸함을 확인해주세요. <a href="#resend" onClick={resend}>{request.isPending ? '보내는 중…' : '다시 보내기'}</a>
             </span>
+            <FieldError text={requestFailure?.message} />
             <Back />
           </div>
         </div>
@@ -97,43 +144,45 @@ const LFASSET = A;
     }
 
     if (stage === 'new') {
-      const rules = [['8자 이상', pw.length >= 8], ['영문과 숫자를 함께', /[a-zA-Z]/.test(pw) && /[0-9]/.test(pw)], ['두 번 입력한 값이 같음', !!pw && pw === pw2]];
       return (
-        <div style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <form onSubmit={submitNew} style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
           <H title="새 비밀번호를 정해주세요" body="앞으로 이 비밀번호로 로그인해요." />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <Input label="새 비밀번호" type="password" placeholder="8자 이상, 영문·숫자 포함" value={pw} onChange={e => setPw(e.target.value)} />
-            <Input label="새 비밀번호 확인" type="password" placeholder="한 번 더 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {rules.map(([t, ok]) => (
-                <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <span style={{
-                    width: 14, height: 14, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: ok ? 'var(--ink-900)' : 'var(--white)', border: '1px solid ' + (ok ? 'var(--ink-900)' : 'var(--line-strong)'),
-                    color: 'var(--white)', font: 'var(--fw-bold) 8px/1 var(--font-ui)'
-                  }}>{ok ? '✓' : ''}</span>
-                  <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: ok ? 'var(--text-body)' : 'var(--text-muted)' }}>{t}</span>
-                </span>
-              ))}
-            </div>
+            <Input label="새 비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
+            <FieldError text={confirmFailure?.fields.newPassword} />
+            <Input label="새 비밀번호 확인" type="password" autoComplete="new-password" placeholder="한 번 더 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
+            <FieldError text={mismatch} />
+            <RuleList rules={passwordRules(pw, pw2)} />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Button variant="primary" size="lg" full trailing="›" onClick={onClose}>비밀번호 바꾸고 로그인</Button>
+            <Button type="submit" variant="primary" size="lg" full trailing="›" disabled={confirm.isPending || !token} onClick={submitNew}>
+              {confirm.isPending ? '바꾸는 중…' : '비밀번호 바꾸고 로그인'}
+            </Button>
+            {!token ? (
+              <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+                메일의 [비밀번호 새로 만들기] 링크로 들어오면 바꿀 수 있어요.
+              </span>
+            ) : null}
+            <FieldError text={confirmFailure?.message || confirmFailure?.fields.token} />
+            {confirmFailure ? <a href="#reset" onClick={e => { e.preventDefault(); go('ask'); }} style={{ alignSelf: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)' }}>재설정 링크 다시 받기</a> : null}
             <Back />
           </div>
-        </div>
+        </form>
       );
     }
 
     return (
-      <div style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <form onSubmit={submitRequest} style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
         <H title="비밀번호를 잊으셨나요?" body="가입할 때 쓴 이메일을 알려주시면 재설정 링크를 보내드려요." />
-        <Input label="이메일" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
+        <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
+        <FieldError text={requestFailure?.fields.email || requestFailure?.message} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Button variant="primary" size="lg" full trailing="›" onClick={() => go('sent')}>재설정 링크 받기</Button>
+          <Button type="submit" variant="primary" size="lg" full trailing="›" disabled={request.isPending} onClick={submitRequest}>
+            {request.isPending ? '보내는 중…' : '재설정 링크 받기'}
+          </Button>
           <Back />
         </div>
-      </div>
+      </form>
     );
   };
 
@@ -252,15 +301,25 @@ const LFASSET = A;
 
   /* SCR-01 로그인 — 처음 들어왔을 때 */
   prototypeWindow.LoginScreen = function LoginScreen({ onNext, onSignup, onReset, hideLogo }) {
-    const [email, setEmail] = React.useState('chulsoo.kim@example.com');
+    const [email, setEmail] = React.useState('');
     const [pw, setPw] = React.useState('');
     const [keep, setKeep] = React.useState(true);
+    /* FE-001-1 — AUTH-03. 판정은 서버, 화면은 결과만 보여준다 */
+    const login = useLogin();
+    const failure = login.error ? authFailure(login.error) : null;
+    const submit = e => {
+      e && e.preventDefault();
+      if (login.isPending) return;
+      login.mutate({ email, password: pw, keep }, { onSuccess: () => onNext && onNext() });
+    };
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader hideLogo={hideLogo} />}>
         <p style={{ margin: 0, font: 'var(--fw-bold) var(--fs-h2)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>로그인</p>
-        <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <Input label="이메일" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
-          <Input label="비밀번호" type="password" placeholder="비밀번호를 입력해주세요" value={pw} onChange={e => setPw(e.target.value)} />
+        <form onSubmit={submit} style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
+          <FieldError text={failure?.fields.email} />
+          <Input label="비밀번호" type="password" autoComplete="current-password" placeholder="비밀번호를 입력해주세요" value={pw} onChange={e => setPw(e.target.value)} />
+          <FieldError text={failure?.fields.password} />
           <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button type="button" onClick={() => setKeep(v => !v)} style={{
               all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, flex: 1
@@ -274,12 +333,15 @@ const LFASSET = A;
             </button>
             <a href="#reset" onClick={e => { e.preventDefault(); onReset && onReset(); }} style={{ font: 'var(--fw-regular) var(--fs-sm)/1.5 var(--font-ui)' }}>비밀번호 찾기</a>
           </span>
-          <Button variant="primary" size="lg" trailing="›" full onClick={onNext}>로그인</Button>
+          <FieldError text={failure?.message} />
+          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={login.isPending} onClick={submit}>
+            {login.isPending ? '로그인 중…' : '로그인'}
+          </Button>
           <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth onPick={onNext} /></span>
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             계정이 없으신가요? <a href="#signup" onClick={e => { e.preventDefault(); onSignup && onSignup(); }}>회원가입</a>
           </span>
-        </div>
+        </form>
       </prototypeWindow.Page>
     );
   };
@@ -287,16 +349,42 @@ const LFASSET = A;
   /* SCR-01b 회원가입 */
   prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin }) {
     const [email, setEmail] = React.useState('');
+    const [nickname, setNickname] = React.useState('');
     const [pw, setPw] = React.useState('');
     const [pw2, setPw2] = React.useState('');
-    const [agree, setAgree] = React.useState(true);
+    /* 동의는 사용자가 눌러야 한다 — 프로토타입의 기본 켜짐은 데모 값이다 */
+    const [agree, setAgree] = React.useState(false);
+    const [mismatch, setMismatch] = React.useState('');
+    /* FE-001-1 — AUTH-01 중복 확인은 blur 시 힌트, AUTH-02 가입은 서버 판정 */
+    const availability = useEmailAvailability();
+    const signup = useSignup();
+    const failure = signup.error ? authFailure(signup.error) : null;
+    const availabilityHint = availability.data && availability.variables === email
+      ? (availability.data.available ? '사용할 수 있는 이메일이에요.'
+        : availability.data.reason === 'INVALID_FORMAT' ? '이메일 형식을 확인해 주세요.' : '이미 가입된 이메일이에요. 로그인해 주세요.')
+      : undefined;
+    const checkEmail = () => { if (email && !availability.isPending) availability.mutate(email); };
+    const submit = e => {
+      e && e.preventDefault();
+      if (signup.isPending || !agree) return;
+      if (pw !== pw2) { setMismatch('두 번 입력한 비밀번호가 달라요.'); return; }
+      setMismatch('');
+      signup.mutate({ email, password: pw, nickname, termsAgreed: agree }, { onSuccess: () => onNext && onNext() });
+    };
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
         <p style={{ margin: 0, font: 'var(--fw-bold) var(--fs-h2)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>회원가입</p>
-        <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <Input label="이메일" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
-          <Input label="비밀번호" type="password" placeholder="8자 이상, 영문·숫자 포함" value={pw} onChange={e => setPw(e.target.value)} />
-          <Input label="비밀번호 확인" type="password" placeholder="비밀번호를 다시 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
+        <form onSubmit={submit} style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} onBlur={checkEmail} hint={availabilityHint} />
+          <FieldError text={failure?.fields.email} />
+          {/* 계약(AUTH-02)이 요구하는 표시 이름. 원본 화면에 없어 같은 Input 으로 추가했다 */}
+          <Input label="표시 이름" autoComplete="nickname" placeholder="가게에서 불리는 이름 (1~20자)" value={nickname} onChange={e => setNickname(e.target.value)} />
+          <FieldError text={failure?.fields.nickname} />
+          <Input label="비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
+          <FieldError text={failure?.fields.password} />
+          <Input label="비밀번호 확인" type="password" autoComplete="new-password" placeholder="비밀번호를 다시 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
+          <FieldError text={mismatch} />
+          <RuleList rules={passwordRules(pw, pw2)} />
           <button type="button" onClick={() => setAgree(v => !v)} style={{
             all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
           }}>
@@ -309,12 +397,15 @@ const LFASSET = A;
               서비스 이용약관과 개인정보 처리방침에 동의해요. <span style={{ color: 'var(--text-muted)' }}>(필수)</span>
             </span>
           </button>
-          <Button variant="primary" size="lg" trailing="›" full disabled={!agree} onClick={onNext}>가입하고 시작하기</Button>
+          <FieldError text={failure?.message || failure?.fields.termsAgreed} />
+          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={!agree || signup.isPending} onClick={submit}>
+            {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}
+          </Button>
           <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth onPick={onNext} /></span>
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             이미 계정이 있으신가요? <a href="#login" onClick={e => { e.preventDefault(); onLogin && onLogin(); }}>로그인</a>
           </span>
-        </div>
+        </form>
       </prototypeWindow.Page>
     );
   };
