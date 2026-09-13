@@ -41,6 +41,14 @@ public interface PendingVerificationStore {
 	 */
 	Optional<String> findByIdempotencyKey(long userId, String idempotencyKey);
 
+	/**
+	 * 사용한 기록을 지운다 (AUTH-10 연결 · AUTH-12 재인증). 한 번의 본인인증은 한 번만 쓴다.
+	 *
+	 * <p>실패해도 던지지 않는다. 연결은 이미 끝났고, 남은 기록으로 다시 연결하려 해도
+	 * 호출자에게 옮길 수단이 없어 실패한다.
+	 */
+	void delete(String identityVerificationId);
+
 	/** 실패해도 던지지 않는다 — 클래스 주석 참조. TTL 은 가리키는 기록과 같다. */
 	void rememberIdempotencyKey(
 			long userId, String idempotencyKey, String identityVerificationId, Instant expiresAt);

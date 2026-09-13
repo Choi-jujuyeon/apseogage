@@ -92,6 +92,15 @@ public class RedisPendingVerificationStore implements PendingVerificationStore {
 	}
 
 	@Override
+	public void delete(String identityVerificationId) {
+		try {
+			redis.delete(KEY_PREFIX + identityVerificationId);
+		} catch (RuntimeException e) {
+			log.warn("본인인증 기록을 지우지 못했다 identityVerificationId={}", identityVerificationId, e);
+		}
+	}
+
+	@Override
 	public void rememberIdempotencyKey(
 			long userId, String idempotencyKey, String identityVerificationId, Instant expiresAt) {
 		try {

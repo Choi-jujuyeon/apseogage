@@ -91,6 +91,21 @@ public enum ErrorCode {
 			"본인인증 정보가 기존 계정과 다릅니다. 별도의 계정입니다."),
 	LAST_IDENTITY_NOT_REMOVABLE(HttpStatus.CONFLICT,
 			"마지막 로그인 수단은 해제할 수 없습니다."),
+	/** 연결 대상 계정이 없거나 ACTIVE 가 아니다 (AUTH-10 §3). 정지·탈퇴 계정에 수단을 붙이지 않는다. */
+	USER_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"연결할 계정을 찾을 수 없습니다."),
+	/** 호출자의 로그인 수단이 아니다 (AUTH-12 §3). 남의 것도 404 다 — 존재를 알려주지 않는다 (공통규약 §2). */
+	IDENTITY_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"로그인 수단을 찾을 수 없습니다."),
+	/** 대상 계정에 같은 제공자의 수단이 이미 있다 (AUTH-10 §3). 사용자당 제공자별 1개다. */
+	ALREADY_LINKED(HttpStatus.CONFLICT,
+			"이미 연결된 로그인 수단입니다."),
+	/** 동의 없이는 연결하지 않는다 (BR-025 · AUTH-10 §3). */
+	CONSENT_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"계정 연결에 동의해야 진행할 수 있습니다."),
+	/** 연결 유효 시간(검증 후 10분)이 지났다 (AUTH-10 §3). 본인인증부터 다시 한다. */
+	VERIFICATION_EXPIRED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"본인인증 유효 시간이 지났습니다. 본인인증부터 다시 시도해 주세요."),
 	REAUTH_REQUIRED(HttpStatus.UNAUTHORIZED,
 			"보안을 위해 다시 인증해 주세요."),
 	EXTERNAL_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,

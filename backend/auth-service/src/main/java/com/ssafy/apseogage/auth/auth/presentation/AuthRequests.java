@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.auth.auth.presentation;
 
+import com.ssafy.apseogage.auth.auth.application.Reauth;
 import jakarta.validation.constraints.NotBlank;
 
 /**
@@ -61,6 +62,22 @@ public final class AuthRequests {
 	 * 지우면 클라이언트가 보낸 값이 400 이 된다.
 	 */
 	public record StartIdentityVerification(String purpose, String redirectUrl) {
+	}
+
+	/**
+	 * AUTH-10 계정 연결.
+	 *
+	 * <p>{@code consent} 를 {@code Boolean} 으로 받는다. 빠지면 {@code null} 이고 그것은
+	 * 동의가 아니다 — {@code boolean} 이면 누락이 {@code false} 로 조용히 바뀐다.
+	 */
+	public record LinkIdentity(
+			String identityVerificationId,
+			String targetUserId,
+			Boolean consent) {
+	}
+
+	/** AUTH-12 로그인 수단 해제. 재인증 없이는 진행하지 않는다 (FR-AUTH-011). */
+	public record UnlinkIdentity(Reauth reauth) {
 	}
 
 	/** AUTH-13 재설정 메일 요청. */
