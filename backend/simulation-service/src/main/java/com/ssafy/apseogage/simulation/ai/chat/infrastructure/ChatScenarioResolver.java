@@ -43,6 +43,7 @@ public class ChatScenarioResolver {
 			 WHERE s.public_id   = :publicId
 			   AND s.business_id = :businessId
 			   AND s.store_id    = :storeId
+			   AND s.deleted_at IS NULL
 			 ORDER BY sv.version_no DESC
 			 LIMIT 1
 			""";

@@ -346,6 +346,23 @@ class ChatAnswerServiceTest {
 		}
 
 		@Test
+		@DisplayName("숫자 불일치와 안전 위반이 겹치면 재생성하지 않고 폐기한다")
+		void simultaneousMismatchAndSafetyIsNotRetried() {
+			// 숫자 불일치는 재생성 대상이고 안전 위반은 폐기 대상이다. 순서를 숫자 먼저로
+			// 두면 안전 위반 문장을 한 번 더 만들게 된다 — 폐기가 우선이다.
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(
+					"매출은 999,999,999원입니다. 사업자대출을 알아보세요.", List.of(), List.of()));
+
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start());
+
+			assertThat(answer.status()).isEqualTo(AnswerStatus.DISCARDED);
+			assertThat(narrator.calls()).as("재생성하지 않는다").isEqualTo(1);
+			assertThat(answer.notice()).contains("안내 기준");
+		}
+
+		@Test
 		@DisplayName("재생성 요청에 값이 아니라 지표 코드만 실린다")
 		void retryCarriesCodesNotValues() {
 			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(

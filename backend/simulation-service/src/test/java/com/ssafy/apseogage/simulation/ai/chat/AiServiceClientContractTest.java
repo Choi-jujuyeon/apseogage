@@ -17,9 +17,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -179,6 +182,52 @@ class AiServiceClientContractTest {
 			assertThat(question).contains("SALES_2026_08");
 			// 값을 주면 모델이 그 값을 문장에 박아 통과시킨다 — 검증이 무의미해진다.
 			assertThat(question).doesNotContain("32400000").doesNotContain("32,400,000");
+		}
+
+		@Test
+		@DisplayName("코드를 특정하지 못한 재생성도 수정 지시를 싣는다")
+		void emptyCodesStillSendRetryInstruction() throws IOException {
+			respond("/internal/ai/narratives", 200, OK);
+
+			new AiServiceAnswerNarrator(baseUrl).narrate(ChatSafeContext
+					.of("질문", List.of(metric()), List.of("STORE")).retryWith(List.of()));
+
+			assertThat(sentBody().get("question").asText()).contains("다시 작성");
+			// retry 는 호출 상태다. 수신 측 스키마는 extra="forbid" 이므로 실으면 422 다.
+			assertThat(sentBody().has("retry")).isFalse();
+		}
+
+		@Test
+		@DisplayName("코드를 특정하지 못한 재생성도 짧은 읽기 상한을 쓴다 (AI-11 §3)")
+		void emptyCodesUseShortRetryHttpTimeout() {
+			// 재생성 상한(10초)이 실제로 걸리는지는 시간을 흘려보내야만 드러난다.
+			// 이 테스트 하나가 10초를 쓴다 — 그 값이 계약 예산의 근거이므로 감수한다.
+			CountDownLatch release = new CountDownLatch(1);
+			server.createContext("/internal/ai/narratives", exchange -> {
+				try {
+					// 1차의 20초라면 응답을 받고, 재생성의 10초라면 끊긴다.
+					release.await(18, TimeUnit.SECONDS);
+					byte[] body = OK.getBytes(StandardCharsets.UTF_8);
+					exchange.getResponseHeaders().add("Content-Type", "application/json");
+					exchange.sendResponseHeaders(200, body.length);
+					exchange.getResponseBody().write(body);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				} finally {
+					exchange.close();
+				}
+			});
+			server.start();
+
+			try {
+				assertThatThrownBy(() -> new AiServiceAnswerNarrator(baseUrl).narrate(
+						ChatSafeContext.of("질문", List.of(metric()), List.of("STORE"))
+								.retryWith(List.of())))
+						.isInstanceOf(AnswerNarrator.NarrationException.class)
+						.hasRootCauseInstanceOf(SocketTimeoutException.class);
+			} finally {
+				release.countDown();
+			}
 		}
 
 		@Test

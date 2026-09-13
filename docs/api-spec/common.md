@@ -206,8 +206,18 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 | `rule_` | 분류 규칙 | `stl_` / `rcn_` | 정산 건 / 대사 |
 | `conv_` / `msg_` | AI 대화 / 메시지 | `sug_` | Engine 기반 개선 제안 |
 | `preset_` | 카드 프리셋 | `acc_` | 외부 계좌(연결 전) |
-| `av_` | 계좌 소유 확인 |  |  |
-| `txn_` | 외부 원본 거래 식별자 | `rt_` | 리프레시 토큰 |
+| `av_` | 계좌 소유 확인 | `effect_` | 카드 효과 (`effectId`) |
+| `txn_` | 외부 원본 거래 식별자 | `rt_` | 리프레시 토큰 저장 행 |
+| `prt_` | 비밀번호 재설정 토큰 저장 행 |  |  |
+
+`rt_`·`prt_`는 Auth 저장 행을 지목하는 식별자이며 클라이언트에 보내는 비밀 토큰 원문이 아니다.
+`effect_`는 저장 카드 효과의 기존 식별자를 유지한다. 같은 논리 효과의 버전 복사에서 ID를
+유지하는 범위는 CARD 계약과 저장 제약을 따른다.
+
+구현된 `PublicId.Prefix` 레지스트리는 Auth·Financial·Gateway·Notification·Simulation에
+동일하게 보관하며, 변경 시 다섯 복제본을 함께 갱신한다. `validate-ai-contract-parity.cjs`가
+패키지를 정규화해 일치를 검사한다(S15P21A308-423 / NFR-026). 이 규약 표의 미구현 리소스를
+이번 동기화만으로 구현 완료로 간주하지 않는다.
 
 ---
 
@@ -389,7 +399,8 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |
-| 422 | `INVALID_EXECUTION_MONTHS` | 실행 월 누락·중복·허용 월 위반 |
+| 422 | `INVALID_EXECUTION_MONTHS` | 확정 실행 월 중복·회차 겹침·허용 월/기간 위반. 일정 미정 초안은 INCOMPLETE로 보존하고 실행 시 `INCOMPLETE_CARD_EXISTS`로 안내 |
+| 422 | `LEGACY_CARD_RECONFIRMATION_REQUIRED` | 구형 카드의 유형·분모·기간을 현재 정책으로 복원할 수 없음. [v6 §5](prototype-v6.md#5-오류동시성이행)에 따라 사용자 재확인 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` | 연결에 사용한 계좌 소유 확인 ID를 다시 사용 |
 | 409 | `DATA_SOURCE_NOT_RECONNECTABLE` | 같은 사업장·매장 범위의 재연결 대상이 실패·연결 해제 상태가 아니거나 기존 소스의 유형·adapterMode·provider·외부 자원과 새 자격 증명이 일치하지 않음 |
 | 410 | `BANK_ACCOUNT_VERIFICATION_EXPIRED` | 계좌 소유 확인 또는 연결 사용 기한 만료 |

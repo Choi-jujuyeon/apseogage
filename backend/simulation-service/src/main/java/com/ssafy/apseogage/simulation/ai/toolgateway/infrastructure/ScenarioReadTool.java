@@ -43,6 +43,7 @@ public class ScenarioReadTool implements ReadOnlyTool {
 			 WHERE s.scenario_id  = :scenarioId
 			   AND s.business_id  = :businessId
 			   AND s.store_id     = :storeId
+			   AND s.deleted_at IS NULL
 			   AND sv.version_no  = :scenarioVersion
 			""";
 

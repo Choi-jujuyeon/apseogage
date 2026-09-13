@@ -111,7 +111,7 @@ class SsafyUserKeyBootstrapTest {
 	@DisplayName("userId 도 없으면 무엇이 비었는지 말하며 실패한다")
 	void failsWithoutUserId() {
 		IntegrationProperties.Ssafy config = new IntegrationProperties.Ssafy(
-				stub.baseUrl(), "test-api-key", "", "", "00100", "001",
+				stub.baseUrl(), "test-api-key", "", "", "앞서가게", "00100", "001",
 				Duration.ofSeconds(2), Duration.ofSeconds(5));
 		SsafyUserKeyProvider provider = new SsafyUserKeyProvider(config,
 				new SsafyMemberClient(config, new ObjectMapper()));
@@ -151,7 +151,7 @@ class SsafyUserKeyBootstrapTest {
 
 	private SsafyUserKeyProvider provider(String configuredUserKey) {
 		IntegrationProperties.Ssafy config = new IntegrationProperties.Ssafy(
-				stub.baseUrl(), "test-api-key", configuredUserKey, USER_ID, "00100", "001",
+				stub.baseUrl(), "test-api-key", configuredUserKey, USER_ID, "앞서가게", "00100", "001",
 				Duration.ofSeconds(2), Duration.ofSeconds(5));
 		return new SsafyUserKeyProvider(config, new SsafyMemberClient(config, new ObjectMapper()));
 	}

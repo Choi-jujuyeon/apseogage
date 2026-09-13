@@ -162,6 +162,12 @@ apseogage:
         api-key: ${SSAFY_FINANCE_API_KEY:}
         user-key: ${SSAFY_FINANCE_USER_KEY:}
         user-id: ${SSAFY_FINANCE_USER_ID:}
+        # 1원 입금 거래내역에 찍히는 기업명 (DS-07, §2.9.1). 20자 이하.
+        # 비밀이 아니라 사용자에게 보이는 표시명이라 기본값을 둔다.
+        #
+        # 운영 중에 바꾸지 않는다 — 제공자가 옛 값으로 기록한 거래를 새 값으로
+        # 조회하게 되어 진행 중이던 PENDING 검증이 전부 검증 불가가 된다.
+        auth-text: ${SSAFY_FINANCE_AUTH_TEXT:앞서가게}
         # 명세(§2.3.1)가 상수로 못박은 값이다.
         institution-code: ${SSAFY_FINANCE_INSTITUTION_CODE:00100}
         fintech-app-no: ${SSAFY_FINANCE_FINTECH_APP_NO:001}
@@ -182,3 +188,37 @@ apseogage:
       # 열 이름을 추측해 넣으면 헤더가 우연히 맞는 순간 잘못된 열을 금액으로 읽는다
       # (open-issues OI-002, OI-003).
       profiles: []
+
+
+  # ── 계좌 소유 확인 정책 (BE-004 · OI-017) ──────────
+  #
+  # 제공자가 1원 인증 시도를 막아 주지 않는다 — 틀린 코드 6회 연속이 전부 통과했다
+  # (samples/ssafy-poc-findings.md 4번). 아래 값이 유일한 방어선이다.
+  #
+  # 값은 2026-09-11 승인값이며 보안 관점 최종 확인은 MR 리뷰에서 받는다.
+  # 비워 두면 그 승인값으로 채워진다 — 설정을 빠뜨렸을 때 제한이 풀리는 쪽으로
+  # 떨어지면 안 되기 때문이다.
+  verification:
+    # expires_at 한 칸이 두 시한을 겸한다 (consumption_ck 가 used_at < expires_at 을 요구).
+    #   PENDING  = requested_at + code-entry-window   -> DS-07 expiresAt
+    #   VERIFIED = verified_at  + connection-window   -> DS-08 usableUntil
+    code-entry-window: ${VERIFICATION_CODE_ENTRY_WINDOW:10m}
+    connection-window: ${VERIFICATION_CONNECTION_WINDOW:10m}
+
+    # 계좌당 상한. 인증코드는 4자리 = 경우의 수 10,000개다.
+    max-attempts-per-verification: ${VERIFICATION_MAX_ATTEMPTS:5}
+
+    # 사업장 상한. attempt_count 는 행 단위라 계좌를 바꿔가며 시도하는 경로를
+    # 못 센다. 그 경로를 막는 것은 이 두 값뿐이다.
+    max-failed-attempts-per-business: ${VERIFICATION_MAX_BUSINESS_ATTEMPTS:20}
+    max-starts-per-business: ${VERIFICATION_MAX_BUSINESS_STARTS:10}
+    business-window: ${VERIFICATION_BUSINESS_WINDOW:1h}
+
+    # 같은 계좌 동시 시작 차단 락의 TTL. 정책이 아니라 사고 정리 장치다 —
+    # openAccountAuth 호출이 겹치는 틈만 덮으면 되고, 길게 잡으면 제공자 오류로
+    # 실패한 사용자가 그동안 재시도하지 못한다.
+    start-lock-ttl: ${VERIFICATION_START_LOCK_TTL:30s}
+
+    # 사업장 카운터 캐시 수명. 판정 근거는 DB 이고 이것은 빠른 거절용이다 (OI-017 A+C).
+    # 쓰기마다 무효화하므로 실제로는 동시 요청 버스트만 흡수한다. 0 이면 캐시를 끈다.
+    quota-cache-ttl: ${VERIFICATION_QUOTA_CACHE_TTL:10s}

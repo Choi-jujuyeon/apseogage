@@ -3,23 +3,19 @@ package com.ssafy.apseogage.financial.datasource.application;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.datasource.domain.AnalysisReadiness;
+import com.ssafy.apseogage.financial.datasource.infrastructure.AccountVerificationRepository;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceListLoader;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceRepository;
-import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountRepository;
 import com.ssafy.apseogage.financial.datasource.infrastructure.LoanAccountRepository;
 import com.ssafy.apseogage.financial.datasource.infrastructure.SyncJobRepository;
-import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
-import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
-import com.ssafy.apseogage.financial.integration.domain.NormalizedAccount;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,14 +50,14 @@ public class DataSourceQueryService {
 	private final FinancialAccountRepository accounts;
 	private final LoanAccountRepository loans;
 	private final SyncJobRepository syncJobs;
-	private final List<FinancialAccountPort> financialPorts;
-	private final ProviderCredentialResolver credentials;
+	private final AccountVerificationRepository verifications;
+	private final ProviderAccountLocator locator;
 	private final Clock clock;
 
 	public DataSourceQueryService(DataSourceListLoader loader, DataSourceAssembler assembler,
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
 			LoanAccountRepository loans, SyncJobRepository syncJobs,
-			List<FinancialAccountPort> financialPorts, ProviderCredentialResolver credentials,
+			AccountVerificationRepository verifications, ProviderAccountLocator locator,
 			Clock clock) {
 
 		this.loader = loader;
@@ -70,8 +66,8 @@ public class DataSourceQueryService {
 		this.accounts = accounts;
 		this.loans = loans;
 		this.syncJobs = syncJobs;
-		this.financialPorts = financialPorts;
-		this.credentials = credentials;
+		this.verifications = verifications;
+		this.locator = locator;
 		this.clock = clock;
 	}
 
@@ -132,21 +128,18 @@ public class DataSourceQueryService {
 	 */
 	@Transactional(readOnly = true)
 	public List<ConnectableAccountView> connectableAccounts(long businessId, ProviderCode provider) {
-		FinancialAccountPort port = portFor(provider);
+		List<ResolvedProviderAccount> fetched = locator.listAll(businessId, provider);
 
-		List<NormalizedAccount> fetched;
-		try {
-			fetched = port.fetchAccounts(businessId, credentials.resolve(businessId, provider));
-		}
-		catch (IntegrationException e) {
-			throw IntegrationExceptionTranslator.translate(e);
-		}
-
-		// 이미 연결된 계좌를 표시한다. 사용자가 같은 계좌를 또 고르면 DS-02 가 409 를 낸다.
-		Set<String> connected = accounts.findAllByBusinessId(businessId).stream()
-				.map(FinancialAccountEntity::externalAccountId)
-				.filter(java.util.Objects::nonNull)
-				.collect(Collectors.toSet());
+		// 이미 연결된 계좌인가 — 판정 근거를 DS-02 와 <b>같은 것</b>으로 맞춘다 (BE-004 Q2).
+		//
+		// 예전에는 financial_account.external_account_id 를 봤는데, 그 행은 DS-02 가 아니라
+		// 수집(SYNC-01)이 만든다. 그래서 연결을 막 끝낸 계좌가 수집 전까지 connected=false
+		// 로 보였고, 사용자가 그것을 다시 고르면 DS-02 가 409 를 냈다 — 목록이 "고를 수 있다"
+		// 고 말해 놓고 거절하는 셈이다.
+		//
+		// account_verification.account_identity_hash + data_source_id IS NOT NULL 은
+		// DS-02 의 중복 판정과 정확히 같은 근거라 두 API 가 같은 답을 한다.
+		Set<String> connected = Set.copyOf(verifications.findConnectedAccountIdentityHashes(businessId));
 
 		return fetched.stream()
 				.map(account -> new ConnectableAccountView(
@@ -156,23 +149,8 @@ public class DataSourceQueryService {
 						account.account().accountNumberMasked(),
 						account.accountType(),
 						account.currentBalance(),
-						connected.contains(account.account().externalAccountId())))
+						connected.contains(account.accountIdentityHash())))
 				.toList();
-	}
-
-	/**
-	 * provider 에 맞는 Adapter 를 고른다.
-	 *
-	 * <p>{@code ADAPTER_FINANCIAL} 배선으로 real 또는 mock 빈 <b>하나만</b> 올라온다
-	 * (INF-001). 새 스위치를 만들지 않고 그 빈이 대표하는 provider 와 요청을 대조한다.
-	 * 어긋나면 {@code 400} 이다 — 지금 이 환경이 붙을 수 없는 provider 를 요청한 것이다.
-	 */
-	private FinancialAccountPort portFor(ProviderCode provider) {
-		return financialPorts.stream()
-				.filter(port -> port.provider() == provider)
-				.findFirst()
-				.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR,
-						"지원하지 않는 제공자입니다."));
 	}
 
 	private LocalDate today() {

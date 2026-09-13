@@ -209,7 +209,7 @@ BE-003 은 **마이그레이션을 만들지 않기로 했으므로** 두 사유
 
 BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션과 함께 이 사유를 추가한다.
 
-### OI-030 · 계좌 소유 확인 공개 식별자 접두사는 `av_` 다 (BE-004 가 이 값으로 발급한다)
+### OI-030 · 계좌 소유 확인 공개 식별자 접두사는 `av_` 다 — **발급 구현됨 (2026-09-11, BE-004)**
 
 | | |
 | --- | --- |
@@ -248,6 +248,173 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 | 담당자 | **미지정** |
 
 담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
+
+### OI-040 · `financial_twin.store_id` 가 NOT NULL 인데 계좌는 매장이 없을 수 있다 — **BE-013 을 막는다**
+
+| | |
+| --- | --- |
+| 성격 | **차단 요인.** BE-004 는 막지 않지만 Twin 버전 생성을 막는다 |
+| 막히는 작업 | **BE-013 이후** (Financial Twin 생성·버전 관리) |
+| 결정권자 | DDL 소유자 + Twin 담당 |
+| 발견 | BE-004 완료 기준을 확인하다가 (2026-09-11) |
+
+BE-004 의 완료 기준은 "현재 현금 합계가 계좌별 잔액 합계와 원 단위까지 일치" 다.
+그 합계가 사는 자리는 `financial_twin_version.current_cash_balance` 이고, 그 행은
+`financial_twin` 에 매달린다. 그런데
+
+```
+financial_twin.store_id   BIGINT NOT NULL     -- 매장이 반드시 있다
+financial_account.store_id BIGINT NULL        -- "사업자 공용 계좌면 NULL" (컬럼 주석)
+account_verification.store_id BIGINT NULL     -- 같은 주석
+```
+
+**사업자 공용 계좌만 연결한 사업장은 Twin 을 만들 수 없다.** `store_id` 에 넣을 값이 없다.
+
+#### BE-004 에서는 어떻게 했나
+
+Twin 버전 생성을 **범위 밖으로** 두고, 완료 기준은 `financial_account.current_balance` 합계로
+검증한다 (2026-09-11 결정). BE-004 는 이 충돌에 닿지 않는다.
+
+#### 정해야 하는 것
+
+| 안 | 내용 |
+| --- | --- |
+| A | `financial_twin.store_id` 를 NULL 허용으로 (마이그레이션) |
+| B | 사업장에 "기본 매장" 을 강제하고 공용 계좌를 거기 매단다 (Auth·Store 쪽 결정) |
+| C | 공용 계좌만 있는 사업장은 Twin 을 만들지 않는다 (기능 제약을 받아들인다) |
+
+어느 쪽이든 financial 밖 결정이 섞인다. **BE-013 착수 전에 정해야 한다.**
+
+### OI-039 · DS-07 동시 시작은 계좌 단위 Redis 락으로 막는다 (**결정 2026-09-11, BE-004**)
+
+| | |
+| --- | --- |
+| 성격 | 구현 결정 |
+| 결정권자 | 김민서 — **확정** |
+| 근거 | `datasource/application/VerificationStartLock.java`, `VerificationStartLockTest` |
+
+`Idempotency-Key` 로는 막히지 않는다. 사용자가 새로고침하고 다시 누르면 키가 새로 만들어지고,
+키가 다르면 `IdempotencyGuard` 는 서로 다른 요청으로 본다. **순차면 "유효한 PENDING 복원"
+경로가 잡지만 동시면 둘 다 통과해 `openAccountAuth` 를 두 번 부른다.**
+
+결과는 되돌릴 수 없다 — 사용자 계좌에 1원이 2건 남고 코드도 2개가 되어 어느 것을 넣어야
+하는지 알 수 없게 된다. 취소 API 가 없다 (§2.9).
+
+| 항목 | 값 | 근거 |
+| --- | --- | --- |
+| 키 | `av:start:{businessId}:{accountIdentityHash}` | 계좌 단위. 사업장을 넣어야 서로 다른 사업장이 같은 계좌를 확인할 때 서로 막지 않는다 |
+| TTL | **30초** | `openAccountAuth` 호출이 겹치는 틈만 덮으면 된다. 10분으로 잡으면 제공자 오류로 실패한 사용자가 그동안 재시도하지 못한다 |
+| 해제 | 성공·실패 무관 `finally`, Lua 조건부 삭제 | read timeout 60초가 TTL 30초를 넘길 수 있어, 단순 `DEL` 이면 남의 락을 지운다 |
+| 충돌 응답 | **`409 BANK_ACCOUNT_VERIFICATION_IN_PROGRESS`** | `IDEMPOTENCY_KEY_REUSED` 재사용 안 함 — 그쪽은 "같은 키로 다른 내용", 여기는 "다른 키로 같은 계좌" 라 원인이 반대다 |
+| Redis 장애 | **`503`** | DS-07 은 `Idempotency-Key` 필수라 이미 `IdempotencyGuard` 를 거친다. 새 SPOF 가 아니다 |
+
+**락 획득 후 커밋 전 중단**은 순서를 뒤집어 없앴다 — `PENDING` 행을 **커밋한 뒤** 제공자를
+부른다. 반대로 하면 1원이 나간 뒤 죽었을 때 그 사실을 아는 행이 없다.
+남는 모호함(`provider_reference IS NULL`)은 복원 대상으로 삼는다 — 10분 대기가 1원 중복보다
+싸기 때문이다 (`AccountVerificationAttemptTest$Restorable`).
+
+### OI-038 · DS-08 재조회도 제공자 목록을 읽는다 — `bank_name` 컬럼을 두지 않기로 했다 (**결정 2026-09-11, BE-004**)
+
+| | |
+| --- | --- |
+| 성격 | 구현 제약. 마이그레이션을 내지 않기로 한 판단 |
+| 결정권자 | 김민서 — **확정** |
+| 재검토 조건 | 아래 |
+
+DS-08 응답의 `bankName` 이 계약상 필수인데 `account_verification` 에 은행 표시명 컬럼이 없다.
+그래서 **이미 성공한 검증을 재조회할 때도** 제공자 목록을 읽는다. 계좌가 해지됐거나 제공자가
+장애면 재조회가 실패한다.
+
+#### 왜 컬럼을 추가하지 않았나
+
+| 안 | 판단 |
+| --- | --- |
+| **현재** | 재조회 시 목록을 읽는다. 계좌가 사라졌으면 DS-02 도 어차피 실패하므로, 재조회만 성공시켜 봐야 다음 단계에서 막힌다 |
+| `bank_name` 컬럼 추가(V3) | **Replay 경로만 이득이다.** 검증을 실제로 수행하는 경로는 `checkAuthCode` 에 계좌번호 원문이 필요해 어차피 목록을 읽어야 한다 (OI-037). 마이그레이션 값어치가 낮다 |
+
+#### 대신 실패를 구분한다
+
+원인마다 사용자가 할 행동이 다르다. 하나로 뭉치면 "인증은 됐는데 왜 안 되지" 만 보인다.
+
+| 상황 | 응답 | 사용자 행동 |
+| --- | --- | --- |
+| 제공자 장애 | `502 EXTERNAL_PROVIDER_UNAVAILABLE` | 기다렸다 다시 |
+| 계좌 소실 | `404 BANK_ACCOUNT_NO_LONGER_AVAILABLE` | 처음부터 다시 |
+| 확인 ID 없음 | `404 RESOURCE_NOT_FOUND` | 잘못된 접근 |
+
+`BANK_ACCOUNT_NO_LONGER_AVAILABLE` 은 이 결정 때문에 새로 만든 코드다.
+`RESOURCE_NOT_FOUND` 를 재사용하지 않았다 — `ds.md` DS-08 에서 그 코드는 이미
+"확인 ID가 없거나 타 사업장" 이라는 다른 뜻으로 쓰인다.
+
+> [!NOTE]
+> **재검토 조건** — Replay(이미 성공한 검증 재조회) 호출이 잦아지면 다시 본다.
+> 화면이 새로고침마다 DS-08 을 부르는 구조가 되면 제공자 호출이 그만큼 늘고,
+> 그때는 `bank_name` 컬럼 한 칸이 외부 호출을 없애는 값어치를 갖는다.
+> 현재 설계에서 Replay 는 예외 경로(뒤로 가기·중복 제출)라 빈도가 낮다고 보았다.
+
+### OI-037 · DS-07 은 직접 입력 계좌를 받지 않는다 — **결정 (2026-09-11, BE-004)**
+
+| | |
+| --- | --- |
+| 성격 | 구현 결정. 계약 위반 아님 |
+| 결정권자 | 김민서 — **확정** |
+| 영향 | DS-07 요청 본문의 `bankCode` + `accountNumber` 경로 |
+
+`checkAuthCode`(DS-08)가 **계좌번호 원문을 다시 요구한다.** `account_verification` 에는
+원문 컬럼이 없고(NFR-006) `external_account_id` 는 HMAC 이라 되돌릴 수 없다.
+원문을 Redis 나 DB 에 보관하면 새는 경로가 하나 늘어난다.
+
+그래서 **저장하지 않고 DS-08 시점에 제공자 계좌 목록을 다시 읽어** 같은 규칙으로
+`account_identity_hash` 를 재계산해 그 계좌를 찾는다 (`ProviderAccountLocator`).
+목록 조회는 읽기 전용이라 1원 입금 같은 부작용이 없다.
+
+**부작용** — 제공자가 목록에 주지 않는 계좌는 소유 확인을 끝낼 수 없다. 따라서 DS-07 의
+직접 입력 경로를 받지 않는다. `ds.md` DS-07 이 "**계좌 목록을 제공하지 않는 Adapter만**
+`bankCode + accountNumber` 직접 입력을 허용한다" 고 적었고 SSAFY·MOCK 둘 다 목록을 주므로
+계약 위반이 아니다.
+
+> [!IMPORTANT]
+> **목록을 주지 않는 Adapter 가 생기면 이 판단을 다시 봐야 한다.** 그때는 원문 보관 방식
+> (암호화 컬럼 또는 TTL 캐시)을 승인받아야 하고, 그것이 곧 NFR-006 의 예외를 만드는 일이다.
+
+### OI-036 · `account_identity_hash` 는 SHA-256 이다 — DDL 주석과 글자가 다르다 (**알고 둔 간격**, 2026-09-11)
+
+| | |
+| --- | --- |
+| 성격 | 구현과 DDL 주석의 표현 차이. 성질은 유지된다 |
+| 결정권자 | 김민서 — **확정**. DDL 소유자 확인 필요 없음(컬럼·제약 변경 없음) |
+| 근거 | `integration/domain/AccountIdentity.java`, `AccountIdentityHashTest` |
+
+DDL 주석은 "정규화한 provider/은행/계좌 식별값의 **서버 HMAC**" 이라고 적는다.
+구현은 바깥 한 겹이 SHA-256 이다.
+
+```
+real: externalAccountId = HMAC_k(provider | 계좌번호)      ← AccountTokens
+      identityHash      = SHA-256(provider | 은행 | 위 값)
+mock: externalAccountId = Seed 픽스처 토큰                  ← 보호할 실계좌가 없다
+```
+
+**성질은 그대로다** — HMAC 을 SHA-256 이 감싸는 형태라 real 에서 계좌번호를 되찾으려면
+여전히 키가 필요하다. 계좌번호가 16자리 숫자라 전수 탐색이 가능하다는 것이 `AccountTokens`
+가 단순 해시를 쓰지 않은 이유인데, 여기 입력은 이미 Base64URL 32자 토큰이라 그 문제가 없다.
+
+#### 왜 원문을 입력으로 쓰지 않았나
+
+원문을 쓰려면 `AccountTokens` 빈이 필요하고, 그 객체는 `ACCOUNT_TOKEN_SECRET` 없이는
+만들어지지 않는다. 그 비밀은 **real 금융 Adapter 에서만** 요구되고 mock 환경·테스트는
+비워 두고 뜬다(`AdapterSelectionConfig`). 그런데 DS-07 은 mock 에서도 이 해시가 필요하다.
+
+| 안 | 왜 안 골랐나 |
+| --- | --- |
+| `ACCOUNT_TOKEN_SECRET` 을 항상 필수로 | `application.yml` 에 기본값을 주면 real 경로의 `requireFilled` 가드("키 없으면 기동 실패", BE-003)가 무력해진다. 기본값이 채워진 것을 설정된 것으로 읽는다 |
+| mock 전용 고정 키 폴백 | 설정 누락이 조용히 통과한다 |
+
+**선택한 안**은 입력을 `externalAccountId` 로 바꾸는 것이다. 설정·기동이 바뀌지 않고
+mock·real 규칙이 한 벌이 된다.
+
+> [!NOTE]
+> DDL 주석을 고치지 않는다. 적용된 V1 은 수정하지 않는 것이 이 저장소의 규칙이고,
+> 주석 한 줄을 위해 마이그레이션을 내는 것은 비용이 크다. **이 문서가 그 간격의 기록이다.**
 
 ### OI-035 · 필수 헤더 누락 공통 처리 — **해소됨 (2026-09-11)**
 
@@ -345,9 +512,30 @@ OI-005 Q1 은 D(저장하지 않고 Redis 캐시 + 계정 API 재획득), OI-018
 만들 수 없다.** Gateway 가 `X-Business-Id` 로 넘기는 것은 **내부 숫자 ID** 이고,
 `core.business` 는 Auth 소유라 우리가 읽지 않는다 (CLAUDE.md §6).
 
+#### BE-004 진행 결정 (2026-09-11) — **차단 해제가 아니다**
+
+> [!CAUTION]
+> **이 항목은 해소되지 않았다.** BE-004 를 **사업장 1개 전제**로 진행하기로 결정했을 뿐이다.
+> 위 `CAUTION` 의 근거는 그대로 유효하다 — 사업장이 2개가 되는 순간 두 번째 사업장이
+> 첫 번째의 계좌를 본다.
+
+결정한 것과 그에 따라 코드에 남긴 것:
+
+| 남긴 것 | 무엇을 막는가 |
+| --- | --- |
+| `SingleTenantCredentialResolver` (구 `AdapterConfiguredCredentialResolver`) | 이름이 제약을 말한다. `singleTenant()` 로 사실을 값으로 노출하고 기동 시 `WARN` 을 남긴다 |
+| `SingleTenantConstraintTest` | 지금 꽂힌 구현이 사업장을 구분하지 못함을 단언한다. 구현이 바뀌면 **컴파일 단계**에서 깨진다 |
+| `MultiBusinessIsolationTest` | **현재 결함**을 단언한다 — 서로 다른 사업장이 같은 자격증명을 받는다. 해소되면 단언을 뒤집는다 |
+| `ArchitectureRulesTest.dataSourceLayerGoesThroughTheCredentialResolver` | 호출부가 Adapter 구현을 직접 잡지 못하게 막는다. "resolver 하나만 갈아끼우면 된다" 는 전제를 지킨다 |
+| `ProviderAccountLocator.credentialFor` | 자격증명 경유 지점을 하나로 모은다 |
+
+해소 절차는 위 세 가지(① Gateway 헤더 ② `SsafyMemberClient` 빈 ③ Redis 캐시) 그대로이고,
+해소한 사람은 `SingleTenantConstraintTest` 를 **삭제**하고 `MultiBusinessIsolationTest` 의
+단언을 **뒤집으면** 된다. 두 파일 주석에 그 절차를 적어 두었다.
+
 #### 현재 상태
 
-`AdapterConfiguredCredentialResolver` 가 `ProviderCredential.none()` 을 돌려준다.
+`SingleTenantCredentialResolver` 가 `ProviderCredential.none()` 을 돌려준다.
 빈 값이면 `SsafyHeaderFactory` 가 설정된 `SsafyUserKeyProvider` 로 폴백하므로 **동작은
 지금까지와 정확히 같다** — 사용자 1명 전제(OI-005 안 A)다.
 
@@ -837,6 +1025,59 @@ FR-DATA-019(복수 계좌 합산) 에서 **같은 돈이 두 번 계상**된다.
 
 **이 표의 값은 제안이고 확정이 아니다.** 기획·보안 리뷰어가 정하기 전에 코드에 박지 않는다.
 
+#### 확정값 (2026-09-11, BE-004) — **보안 최종 확인은 MR 리뷰에서 받는다**
+
+| 값 | 확정 | 설정 키 |
+| --- | --- | --- |
+| 코드 입력 시한 | **10분** | `apseogage.verification.code-entry-window` |
+| 연결 완료 시한 | **10분** (검증 성공 시점부터) | `apseogage.verification.connection-window` |
+| 계좌당 시도 | **5회** | `...max-attempts-per-verification` |
+| 사업장당 실패 시도 | **20회 / 1시간** | `...max-failed-attempts-per-business`, `...business-window` |
+| 사업장당 시작 요청 | **10회 / 1시간** → `429 RATE_LIMITED` | `...max-starts-per-business` |
+| 잠금 해제 | **창 경과** | — |
+
+**"잠금 해제는 재발급으로만" 을 바꿨다.** 사업장 단위에서는 성립하지 않는다 — 재발급도 같은
+사업장 카운터를 쓰기 때문이다. 대신 창을 1시간으로 길게 잡아 느린 탐색의 이득을 없앴다.
+
+**값을 코드에 박지 않았다.** 전부 설정값이고 비어 있으면 위 승인값으로 채운다 — 설정을
+빠뜨렸을 때 제한이 *풀리는* 쪽으로 떨어지면 안 되기 때문이다.
+
+#### `expires_at` 두 국면 — 마이그레이션 없이 해결했다
+
+`used_at < expires_at` 제약 때문에 이 컬럼이 "연결 완료까지의 시한" 이라는 지적(아래)이
+맞았다. 그런데 `ds.md` 자신이 DS-07 `expiresAt`(16:20)과 DS-08 `usableUntil`(16:23)을 다르게
+적는다. 그래서 **같은 컬럼을 두 국면에서 다시 쓴다.**
+
+```
+DS-07 (PENDING)   expires_at = requested_at + 10분   → expiresAt
+DS-08 (VERIFIED)  expires_at = verified_at  + 10분   → usableUntil
+```
+
+`expiry_ck`·`consumption_ck` 둘 다 계속 만족하며, 탐색 가능한 창은 앞의 10분뿐이다
+(뒤 창에서는 인증이 이미 끝나 시도할 대상이 없다). `VerificationPolicyTest` 가 두 제약을
+고정한다.
+
+#### 저장 위치 — **A + C 채택**
+
+판정은 DB 집계(`countStartsSince`·`sumAttemptsSince`), Redis 는 빠른 거절 캐시.
+**Redis 가 죽으면 DB 로 폴백한다** — `IdempotencyGuard`·`VerificationStartLock` 이 같은 장애에
+`503` 을 내는 것과 정책이 다르고, 그것이 의도다. 그쪽은 Redis 말고 근거가 없지만 여기는
+DB 라는 더 강한 근거가 남는다. `VerificationQuotaRedisFailureTest` 가 세 정책을 한 컨텍스트에서
+확인한다.
+
+집계용 인덱스는 **V2** 로 냈다 (`account_verification_quota_idx (business_id, requested_at)`).
+`VerificationQuotaQueryTest` 가 `EXPLAIN` 으로 두 컬럼이 모두 `Index Cond` 에 들어가는지 본다.
+
+#### 구현 — 다섯 항목 전부
+
+| 요구 | 어디에 |
+| --- | --- |
+| 요청 전 상한 검사 | `AccountVerificationStartService.requireStartAllowed` (제공자 호출 **앞**), `VerificationDecision.evaluateVerify` 6·7단계 |
+| 원자적 증가 | `AccountVerificationRepository.recordAttempt` — `attempt_count < max_attempts` 를 WHERE 에 두어 `attempts_ck` 를 넘지 않는다 |
+| 동시 요청 차단 | 같은 UPDATE 의 행 잠금 + `VerificationStartLock`(계좌 단위 Redis 락, OI-039) |
+| **실패 시 롤백으로 카운터가 사라지지 않게** | `VerificationAttemptRecorder` — `REQUIRES_NEW` 별도 빈. `VerificationAttemptRollbackTest` 가 비교군과 함께 고정한다 |
+| 재인증 우회 방지 | 사업장 단위 카운터가 이것을 막는다. 재발급은 새 행이라 계좌 단위 카운터로는 못 막는다 |
+
 #### 여전히 UNKNOWN 인 것 (하나뿐)
 
 제공자 쪽 `A1087` 만료 시간 값. 다만 **우리 만료가 더 짧으면 제공자 만료는 관측되지
@@ -1156,15 +1397,43 @@ gateway·auth·simulation·notification 컨테이너에는 Credential 을 주지
 
 ### DB Schema 변경
 
-**없다.** 기존 `V1__init_financial.sql` 의 컬럼에 매핑했다. 새 마이그레이션을 만들지 않았다.
+> [!IMPORTANT]
+> **BE-004 (`S15P21A308-234`) 에서 V2 가 추가됐다** — 아래 INF-001 기준 설명과 다르다.
+>
+> ```sql
+> -- V2__account_verification_quota_index.sql
+> CREATE INDEX account_verification_quota_idx
+>     ON financial.account_verification (business_id, requested_at);
+> ```
+>
+> **왜 필요한가** — OI-017 의 사업장 단위 시도 상한은 여러 행을 가로질러 세야 하고,
+> 그 집계가 DS-07·DS-08 의 **매 요청**마다 돈다. 인덱스가 없으면
+> `account_verification` 이 쌓일수록 모든 소유 확인 요청이 함께 느려진다.
+> Redis 캐시가 앞에 있지만 판정 근거는 DB 라 "캐시가 있으니 느려도 된다" 가 성립하지 않는다.
+>
+> **팀원 로컬 영향** — 인덱스 하나만 추가하는 마이그레이션이라 **V1 을 고치지 않았다.**
+> checksum 충돌이 없고 볼륨을 지울 필요도 없다. 기동하면 Flyway 가 V2 를 자동 적용한다.
+> `FlywayMigrationTest.v2CreatesTheQuotaIndex` 가 적용과 컬럼 순서를 확인한다.
+>
+> 컬럼·제약 변경은 없다. 계좌 소유 확인에 필요한 저장 자리는 V1 에 이미 다 있었다.
 
-우리가 만든 스키마 변경은 없다. 다만 이 브랜치는 Develop 의 `dd40fa8`
+INF-001 기준으로는 스키마 변경이 없었다. 그 브랜치는 Develop 의 `dd40fa8`
 (`refactor!: Flyway 를 ERD 기준 서비스별 V1 하나로 재생성`) 위에 rebase 됐고,
 `534a13a` 에서 INF-001 문서 4개를 새 V1 기준으로 정정했다.
 
 ### API 계약 변경
 
-**없다.** `docs/api-spec` 의 요청·응답은 손대지 않았다.
+INF-001 기준으로는 없었다. **BE-004 에서 `ds.md` DS-07·DS-08 을 고쳤다.**
+
+| 위치 | 변경 | 이유 |
+| --- | --- | --- |
+| DS-07 `challengeHint` | 예시를 "3자리" → **"4자리"** + 표시명 포함 | 실호출 확인 결과 SSAFY 는 4자리다 (capability-matrix §2.9.1). 3자리로 안내하면 사용자가 틀리고 그 오입력이 시도를 소모한다 |
+| DS-07 Status | `409 BANK_ACCOUNT_VERIFICATION_IN_PROGRESS` 추가 | 다른 멱등 키의 동시 요청. 없으면 1원이 두 번 나간다 (OI-039) |
+| DS-08 Status | `404 BANK_ACCOUNT_NO_LONGER_AVAILABLE` 추가 | 계좌 소실과 제공자 장애를 구분한다 (OI-038) |
+| DS-08 §2 | "재조회도 제공자 목록을 읽는다" 절 추가 | 구현 제약을 계약에 드러낸다 |
+
+**기존 필드의 뜻을 바꾼 것은 없다.** 추가와 예시 정정뿐이라 프런트가 이미 구현한 분기가
+깨지지 않는다 — 다만 3자리 입력 필드를 만들었다면 4자리로 고쳐야 한다.
 
 ### 범위 밖 선행 구현 (리뷰 시 확인)
 

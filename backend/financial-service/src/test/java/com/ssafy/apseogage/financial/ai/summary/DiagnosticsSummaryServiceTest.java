@@ -270,6 +270,24 @@ class DiagnosticsSummaryServiceTest {
 		}
 
 		@Test
+		@DisplayName("숫자 불일치와 안전 위반이 겹치면 재생성하지 않고 폐기한다")
+		void simultaneousMismatchAndSafetyIsNotRetried() {
+			// 숫자 불일치는 재생성 대상이고 안전 위반은 폐기 대상이다. 순서를 숫자 먼저로
+			// 두면 안전 위반 문장을 한 번 더 만들게 된다 — 폐기가 우선이다.
+			ScriptedGenerator generator = new ScriptedGenerator(new GeneratedSummary(
+					"8월은 순현금흐름이 999,999,999원 늘었습니다.",
+					List.of("사업자대출을 알아보세요."), List.of()));
+
+			DiagnosticsSummary result = service(payload(), generator).summarize(CONTEXT, MONTH);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(generator.calls()).as("재생성하지 않는다").isEqualTo(1);
+			assertThat(result.notice()).contains("안내 기준");
+			// 폐기해도 숫자 불일치 사실은 결과에 남는다 — 운영이 원인을 가릴 수 있어야 한다.
+			assertThat(result.verification().passed()).isFalse();
+		}
+
+		@Test
 		@DisplayName("안전정책 위반은 재생성하지 않는다 — 같은 성향이 재현된다")
 		void safetyViolationIsNotRetried() {
 			ScriptedGenerator generator = new ScriptedGenerator(new GeneratedSummary(
@@ -493,10 +511,31 @@ class DiagnosticsSummaryServiceTest {
 					.extracting(java.lang.reflect.RecordComponent::getName)
 					.containsExactlyInAnyOrder("month", "metrics", "unclassifiedCount",
 							"unmatchedCount", "dataCoverageDays", "confidenceLevel",
-							"mismatched");
+							"mismatched", "retry");
+			// retry는 값이나 원문을 담지 않는 내부 호출 상태이며 HTTP 본문에는 싣지 않는다.
+			assertThat(SafeContext.class.getRecordComponents())
+					.filteredOn(c -> c.getName().equals("retry"))
+					.extracting(java.lang.reflect.RecordComponent::getType)
+					.containsExactly(boolean.class);
 
 			// 첫 시도에는 비어 있다.
 			assertThat(ctx.isRetry()).isFalse();
+		}
+
+		@Test
+		@DisplayName("어긋난 코드를 특정하지 못한 재생성도 재생성이다")
+		void retryWithoutCodesIsStillRetry() {
+			SafeContext first = new SafeContext(MONTH, List.of(), 0, 0, null, "HIGH");
+			assertThat(first.isRetry()).isFalse();
+
+			// 검증이 불일치를 잡았어도 지표 코드를 못 고르는 경우가 있다. 그때도 2차
+			// 시도이므로 어댑터는 짧은 상한과 수정 지시를 써야 한다 — 그 근거가
+			// mismatched 목록의 크기가 아니라 이 flag 다.
+			SafeContext retry = first.retryWith(List.of());
+			assertThat(retry.isRetry()).isTrue();
+			assertThat(retry.mismatched()).isEmpty();
+
+			assertThat(first.retryWith(List.of("NET_CASHFLOW")).isRetry()).isTrue();
 		}
 
 		@Test

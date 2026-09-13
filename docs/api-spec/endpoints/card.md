@@ -400,7 +400,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 ### 6. 검증 항목
 
 - [ ] 10월·12월·2월 선택 시 11월·1월이 생성되지 않는다.
-- [ ] AUTO_PLACED인데 allowedMonths가 없으면 400이다.
+- [ ] AUTO_PLACED의 allowedMonths가 미정이면 INCOMPLETE 초안으로 보존하고 실행 전 필수값 점검에서 안내한다. 숫자·형식 오류와 구분한다(v6 §4).
 - [ ] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다.
 
 
@@ -577,7 +577,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 요구사항 | FR-SCN-009 |
 | 관련 이벤트 | 없음 |
 
-카드를 삭제합니다. 계산에서 일시 제외만 원하면 CARD-03의 `active: false`를 사용합니다.
+카드를 삭제합니다. 계산에서 일시 제외만 원하면 CARD-03의 `status: INACTIVE`를 사용합니다.
 
 ---
 

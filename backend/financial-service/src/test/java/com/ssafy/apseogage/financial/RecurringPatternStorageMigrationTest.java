@@ -56,8 +56,8 @@ class RecurringPatternStorageMigrationTest {
 				"SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 
 		assertThat(flyway("latest").migrate().migrationsExecuted)
-				.as("V2, V3")
-				.isEqualTo(2);
+				.as("V2, V3, V4 — V4 는 BE-004 가 더한 소유 확인 상한 집계 인덱스다")
+				.isEqualTo(3);
 
 		// category 를 suggested_category 로 옮겼을 뿐 값은 그대로다.
 		assertThat(scalar("SELECT suggested_category FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
@@ -86,10 +86,10 @@ class RecurringPatternStorageMigrationTest {
 			statement.execute("CREATE SCHEMA financial");
 		}
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(3);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(4);
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.as("V2 는 컬럼만, V3 는 멱등성 테이블 2개를 더한다 (28 + 2)")
+				.as("V2 는 컬럼만, V3 는 멱등성 테이블 2개를 더한다 (28 + 2). V4 는 인덱스뿐이라 늘지 않는다")
 				.isEqualTo("30");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
@@ -219,7 +219,8 @@ class RecurringPatternStorageMigrationTest {
 		String v1 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 		String v2 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'");
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(1);
+		// V3 와 V4 두 개가 적용된다. V4 는 BE-004 가 더한 인덱스이며 앞선 checksum 을 건드리지 않는다.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(2);
 
 		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'")).isEqualTo(v1);
 		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'")).isEqualTo(v2);

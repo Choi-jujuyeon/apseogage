@@ -481,6 +481,25 @@ class TestErrorBoundary:
         # 필드 이름도 알려주지 않는다 — 스키마 구조를 추측하는 단서가 된다.
         assert "rawAccount" not in res.text
 
+    def test_input_error_does_not_log_field_name(self, caplog):
+        """응답에서 뺀 것을 로그에 남기지 않는다 (NFR-034·FR-AI-019).
+
+        `RequestValidationError.errors()` 의 `loc` 은 **호출자가 보낸 필드명**이다.
+        값만 빼고 경로를 남기면 모르는 필드에 실려 온 개인정보가 그대로 로그에 남아
+        이 핸들러를 만든 이유가 사라진다.
+        """
+        use(FakeLlm(NARRATIVE_OK))
+        with caplog.at_level("WARNING", logger="app.main"):
+            res = client.post(
+                "/internal/ai/narratives",
+                json=dict(NARRATIVE_REQUEST, **{self.SENTINEL: self.SENTINEL}),
+            )
+
+        assert res.status_code == 400
+        assert self.SENTINEL not in caplog.text
+        # 개수는 남긴다 — 입력을 담지 않으면서 "잘못 보냈다"를 추적할 수 있다.
+        assert "errors=1" in caplog.text
+
     def test_input_error_body_has_no_detail_array(self):
         """오류 봉투는 `{code, message}` 뿐이다. `detail` 배열을 노출하지 않는다."""
         use(FakeLlm(NARRATIVE_OK))

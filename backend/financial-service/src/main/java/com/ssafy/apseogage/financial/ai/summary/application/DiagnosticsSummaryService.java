@@ -179,6 +179,24 @@ public class DiagnosticsSummaryService {
 			VerificationResult verification = verifier.verify(draft, metrics);
 			lastVerification = verification;
 
+			// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
+			//    안전 위반은 재생성하지 않는다 — 같은 성향이 재현된다 (295 Spec 설계 2).
+			SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
+
+			if (!safety.passed()) {
+				// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
+				// 숫자 불일치도 함께 남긴다 — 폐기로 끝나므로 여기가 마지막 기록이다.
+				log.warn("요약 안전정책 위반. 폐기한다. reasons={} mismatch={} codes={}",
+						safety.reasons(), verification.mismatchCount(),
+						verification.mismatchedCodes());
+				return new DiagnosticsSummary(
+						month, SummaryStatus.DISCARDED,
+						null, null,
+						metrics, basis, coverage,
+						List.of(),
+						SAFETY_DISCARDED_NOTICE, verification);
+			}
+
 			if (!verification.passed()) {
 				// 어긋난 값은 남기지 않는다. 지표 코드만 남긴다 (Spec 설계 7).
 				log.warn("요약 교차검증 불일치. attempt={} checked={} mismatch={} codes={}",
@@ -195,21 +213,6 @@ public class DiagnosticsSummaryService {
 
 				safe = safe.retryWith(verification.mismatchedCodes());
 				continue;
-			}
-
-			// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
-			//    안전 위반은 재생성하지 않는다 — 같은 성향이 재현된다 (295 Spec 설계 2).
-			SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
-
-			if (!safety.passed()) {
-				// 위반 문장 원문은 남기지 않는다. 사유 종류만 남긴다 (NFR-034).
-				log.warn("요약 안전정책 위반. 폐기한다. reasons={}", safety.reasons());
-				return new DiagnosticsSummary(
-						month, SummaryStatus.DISCARDED,
-						null, null,
-						metrics, basis, coverage,
-						List.of(),
-						SAFETY_DISCARDED_NOTICE, verification);
 			}
 
 			log.debug("요약 교차검증 통과. attempt={} checked={} twinVersion={}",
