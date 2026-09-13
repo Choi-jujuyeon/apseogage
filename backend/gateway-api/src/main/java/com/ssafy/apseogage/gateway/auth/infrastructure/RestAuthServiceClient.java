@@ -4,6 +4,7 @@ import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -14,7 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -41,9 +42,19 @@ public class RestAuthServiceClient implements AuthServiceClient {
 		this.permissionClient = client(authBaseUrl, PERMISSION_TIMEOUT);
 	}
 
+	/**
+	 * <b>{@code SimpleClientHttpRequestFactory} 를 쓰지 않는다.</b> 그것은
+	 * {@code HttpURLConnection} 기반인데, 그 클래스는 <b>401·407 에만</b> 내장 인증 처리가
+	 * 끼어들어 <b>에러 본문을 버린다.</b> 그러면 Gateway 가 상태 코드만 있는 빈 401 을 내고,
+	 * 화면은 본문이 없어 사유를 {@code UNKNOWN} 으로 읽어 "잠시 후 다시 시도해 주세요" 를
+	 * 띄운다 — 비밀번호가 틀렸다는 말을 못 한다. 400·409·410 은 멀쩡해서 눈에 잘 띄지 않는다.
+	 *
+	 * <p>{@code JdkClientHttpRequestFactory} 는 {@code java.net.http.HttpClient} 기반이라
+	 * 그 처리가 없다. 연결 타임아웃은 {@code HttpClient} 가, 읽기 타임아웃은 팩토리가 갖는다.
+	 */
 	private static RestClient client(String baseUrl, Duration timeout) {
-		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-		factory.setConnectTimeout(timeout);
+		JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+				HttpClient.newBuilder().connectTimeout(timeout).build());
 		factory.setReadTimeout(timeout);
 		return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
 	}
