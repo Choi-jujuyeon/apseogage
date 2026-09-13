@@ -320,20 +320,41 @@ PG별 제공 조건은 다음과 같다. OpenAPI 필드 주석보다 이쪽이 �
 - API 방식(`POST /identity-verifications/{id}/send` → `/confirm`)도 있다. SDK 없이 서버가
   SMS를 보내고 OTP를 확인하는 흐름인데 **주민번호 앞 7자리**를 받아야 해서 쓰지 않는다.
 
-실제 PortOne 호출은 상점 시크릿이 없어 하지 못했다. 시크릿 없는 호출로
-`401 {"type":"UNAUTHORIZED"}`가 오는 것까지만 확인했다. 발급 후 첫 연동 시
-`RestPortOneClientTest`의 응답 픽스처를 실제 응답으로 한 번 교체해 확인한다.
+### 실 연동 확인 (2026-09-13)
+
+콘솔에서 확인한 사실: **다날 본인인증은 테스트 모드에 모듈이 없다** (결제 모듈 목록에
+휴대폰결제·일반결제만). **KG이니시스 통합인증 V2는 테스트 모드에 있고, 공용 테스트
+상점(MID `MIiasTest`)이 자동으로 채워진다.** 계약 없이 갈 수 있는 길은 이니시스뿐이다.
+
+이니시스 통합인증 테스트 채널 + 실제 휴대폰(PASS)으로 Gateway → Auth → PortOne 전 구간을
+돌렸다.
+
+| 단계 | 결과 |
+| --- | --- |
+| AUTH-08 (Gateway 경유) | `201`, `Location`·`Cache-Control: no-store`, `.env`의 storeId·channelKey 그대로 |
+| SDK `requestIdentityVerification` (`bypass.inicisUnified.flgFixedUser: "N"`) | `code` 없이 반환 — 인증 성공 |
+| AUTH-09 | `200 VERIFIED`, `verifiedAt`은 PortOne 값(우리 호출보다 이른 시각), `linkable: false` |
+| `core.user_identity` | `CI · PORTONE · VERIFIED`, `identity_hash` hex 64자, `expires_at` null |
+| Redis `auth:iv:{id}` | `status: VERIFIED`, TTL 582초 (검증 시점 +10분으로 재설정됨) |
+| 재조회 | 같은 `verifiedAt`·`linkExpiresAt`, PortOne 재호출 없음 |
+| 응답 누출 | `ci`·`hash` 키 0건 |
+
+**테스트 모드에서도 CI가 실값으로 온다** — 없었으면 `422`였다. `linkable: true` 경로(같은
+사람의 두 번째 계정)는 같은 휴대폰으로 다른 계정에서 한 번 더 인증해 확인하면 된다.
+아직 안 했다.
 
 ## 미결
 
-- **PortOne 채널·계약.** 다날 본인인증은 문서상 "계약 완료 후 다날로부터 전달받은 CPID"를
-  채널에 입력한다 — 공용 테스트 채널 언급이 없다. 즉 **사업자 계약 없이는 테스트 모드도
-  열 수 없을 가능성이 높다.** 콘솔에서 다날 본인인증 테스트 채널 추가를 시도해 CPID 없이
-  되는지 먼저 확인한다. 안 되면 (a) CI→DI 전환(요구사항 변경, 팀 결정) 또는
-  (b) `PortOneClient` mock 구현으로 시연하고 실계약은 후속으로 뺀다.
-- 계약이 된다면 **CI 제공을 계약 항목에 넣어야 한다** (다날). 빠지면 `VERIFIED`여도 전부 `422`다.
-- PortOne 상점·채널 실제 발급 값. 설정 키만 만들고 `.env.example`은 빈칸이다.
-  로컬은 `scripts/dev.sh`·`dev.ps1`이 `CI_HASH_SECRET`만 자동 생성한다 — 상점 값은 못 만든다.
-- FE-023 인계: 모바일 redirect 복귀 시 쿼리의 `identityVerificationId`로 AUTH-09 호출.
+- **운영 전환 시 PG 결정.** 테스트는 이니시스 공용 상점으로 됐지만 실연동은 이니시스 계약이
+  필요하다. 다날은 계약 + CI 항목 신청이 별도다. 어느 쪽이든 사업자 계약이라 팀·컨설턴트
+  결정 사항이며, 코드는 PG를 구분하지 않으므로 채널 값만 바뀐다.
+- **카카오 인증 차단.** 이니시스에서 카카오는 CI를 주지 않는다. FE-023이 `directAgency`로
+  PASS 고정하거나 "카카오로는 계정 연결이 안 됩니다"를 안내해야 한다.
+- FE-023 인계 2건: (1) `bypass.inicisUnified.flgFixedUser`는 필수 — 미리 채우지 않으면
+  `"N"`. (2) 모바일 redirect 복귀 시 쿼리의 `identityVerificationId`로 AUTH-09 호출.
+- PortOne 상점·채널·API Secret은 각자 `.env`에 둔다. `.env.example`은 빈칸이고,
+  로컬은 `scripts/dev.sh`·`dev.ps1`이 `CI_HASH_SECRET`만 자동 생성한다.
+- `PendingVerificationStore.Pending`의 `isVerified()`가 Redis JSON에 `"verified":true`로
+  같이 직렬화된다. 읽기엔 문제없으나 노이즈다 — 428에서 `@JsonIgnore` 한 줄.
 - `AUTH-06`의 `identityVerified` 필드. 그 엔드포인트가 생길 때 `core.user_identity`의
   `VERIFIED` 행 존재 여부로 채운다.
