@@ -18,3 +18,11 @@ spring:
       timeout: 1s
       host: localhost
       port: ${REDIS_PORT:6379}
+
+apseogage:
+  auth:
+    identity:
+      # 로컬은 PortOne 테스트 채널뿐이라 CI 가 누구든 같은 값으로 온다. 켜두지 않으면
+      # 두 번째 가입이 다른 이메일이어도 CI_ALREADY_REGISTERED 로 막힌다.
+      # 운영(prod)은 이 파일을 읽지 않는다 — 거기 기본값은 false 다.
+      shared-ci-test-mode: ${PORTONE_SHARED_CI_TEST_MODE:true}
