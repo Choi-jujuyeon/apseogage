@@ -248,12 +248,15 @@ NS.OptionCard=OptionCard;
 })();
 (function(){
 
-function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, ...rest }) {
+function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id: givenId, onFocus, onBlur, ...rest }) {
   const [focus, setFocus] = React.useState(false);
+  // 라벨과 입력을 연결한다 — 스크린리더·라벨 클릭·테스트 조회가 모두 이것에 의존한다 (FE-018).
+  const generatedId = React.useId();
+  const id = givenId || generatedId;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', ...wrapStyle }}>
       {label ? (
-        <label style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>{label}</label>
+        <label htmlFor={id} style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>{label}</label>
       ) : null}
       <div style={{
         display: 'flex', alignItems: 'center', gap: '7px',
@@ -264,7 +267,9 @@ function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, ...
       }}>
         {icon ? <span style={{ display: 'flex', color: 'var(--ink-300)' }}>{icon}</span> : null}
         <input
-          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+          id={id}
+          onFocus={e => { setFocus(true); onFocus && onFocus(e); }}
+          onBlur={e => { setFocus(false); onBlur && onBlur(e); }}
           style={{
             all: 'unset', flex: 1, minWidth: 0,
             font: `var(--fw-regular) ${size === 'sm' ? 'var(--fs-sm)' : 'var(--fs-body)'}/1.4 var(--font-ui)`,
