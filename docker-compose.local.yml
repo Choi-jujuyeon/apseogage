@@ -305,6 +305,8 @@ services:
       CI_HASH_SECRET: ${CI_HASH_SECRET:-}
       # PortOne 테스트 채널이 모두에게 같은 CI 를 주는 동안만 true (가입 차단 해제).
       PORTONE_SHARED_CI_TEST_MODE: ${PORTONE_SHARED_CI_TEST_MODE:-false}
+      # 메일 발송(S15P21A308-416) 전까지만 true. 켜면 계정 열거 방지가 무력화된다.
+      PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE: ${PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE:-false}
     ports:
       # 로컬에서 IDE·psql 로 붙기 위해서만 연다. 운영(prod)에서는 열지 않는다.
       - "${AUTH_PORT:-8084}:8084"

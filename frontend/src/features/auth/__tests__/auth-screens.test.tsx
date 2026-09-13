@@ -278,6 +278,30 @@ describe('비밀번호 재설정', () => {
     expect(sentBody(fetchMock, 1)).toMatchObject({ url: '/api/v1/auth/password-reset-requests', body: { email: 'owner@example.com' } })
   })
 
+  /* 메일 발송(S15P21A308-416) 전까지의 임시 경로 — 서버 테스트 모드가 Token 을 실어 준다 */
+  it('응답에 resetToken 이 오면 메일 단계를 건너뛰고 그 토큰으로 재설정한다', async () => {
+    const fetchMock = stubFetch(Response.json(
+      { accepted: true, message: '계정이 존재하면 재설정 안내를 발송했습니다.', resetToken: 'prt_issued' },
+      { status: 202 }))
+    const user = userEvent.setup()
+    at('/#reset')
+
+    await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
+    await user.click(screen.getByRole('button', { name: /재설정 링크 받기/ }))
+
+    await waitFor(() => expect(window.location.hash).toBe('#reset-new'))
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await user.type(screen.getByLabelText('새 비밀번호'), 'NewExample!2026')
+    await user.type(screen.getByLabelText('새 비밀번호 확인'), 'NewExample!2026')
+    await user.click(screen.getByRole('button', { name: /비밀번호 바꾸고 로그인/ }))
+
+    await waitFor(() => expect(window.location.hash).toBe('#login'))
+    expect(sentBody(fetchMock, 1)).toMatchObject({
+      url: '/api/v1/auth/password-resets',
+      body: { token: 'prt_issued', newPassword: 'NewExample!2026' },
+    })
+  })
+
   it('토큰이 URL 에 있으면 읽은 뒤 주소창에서 지우고, 204 뒤 로그인으로 간다', async () => {
     const fetchMock = stubFetch(new Response(null, { status: 204 }))
     const user = userEvent.setup()

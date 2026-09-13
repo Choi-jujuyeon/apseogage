@@ -72,7 +72,7 @@ class AuthInternalApiTest {
 		mvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
-						new PasswordResetController(passwordResetService, responseTiming))
+						new PasswordResetController(passwordResetService, responseTiming, false))
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
 				.defaultRequest(get("/")
@@ -82,7 +82,7 @@ class AuthInternalApiTest {
 		headerlessMvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
-						new PasswordResetController(passwordResetService, responseTiming))
+						new PasswordResetController(passwordResetService, responseTiming, false))
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
 				.build();
@@ -321,6 +321,37 @@ class AuthInternalApiTest {
 		org.assertj.core.api.Assertions.assertThat(known)
 				.isEqualTo(missing)
 				.doesNotContain("raw-token");
+	}
+
+	/**
+	 * 메일 발송(S15P21A308-416)이 붙기 전까지의 임시 경로다. 켜면 §2 계정 열거 방지가
+	 * 성립하지 않는다 — 그 대가를 치르고 재설정을 확인할 수 있게 하는 것이 목적이다.
+	 */
+	@Test
+	@DisplayName("테스트 모드면 재설정 Token 이 응답에 담긴다 — 계정이 없으면 담기지 않는다")
+	void resetRequestExposesTokenInTestMode() throws Exception {
+		when(passwordResetService.requestReset("known@example.com")).thenReturn(Optional.of(
+				new PasswordResetIssued(userId(), "known@example.com", "raw-token", NOW)));
+		when(passwordResetService.requestReset("missing@example.com")).thenReturn(Optional.empty());
+		MockMvc testMode = MockMvcBuilders.standaloneSetup(
+						new PasswordResetController(
+								passwordResetService,
+								new PasswordResetResponseTiming(Duration.ZERO),
+								true))
+				.addFilters(new RequestIdFilter())
+				.build();
+
+		testMode.perform(post("/internal/auth/password-reset-requests")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"known@example.com\"}"))
+				.andExpect(status().isAccepted())
+				.andExpect(jsonPath("$.resetToken").value("raw-token"));
+		// 없는 계정에는 담을 Token 이 없다 — 필드가 아예 빠진다.
+		testMode.perform(post("/internal/auth/password-reset-requests")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"missing@example.com\"}"))
+				.andExpect(status().isAccepted())
+				.andExpect(jsonPath("$.resetToken").doesNotExist());
 	}
 
 	@Test

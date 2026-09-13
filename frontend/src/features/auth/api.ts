@@ -30,7 +30,12 @@ export const authApi = {
   login: (body: LoginRequest) => apiFetch<LoginResponse>('/auth/login', json(body)),
 
   /** 계정이 있든 없든 202 다. 응답 본문으로 가입 여부를 알 수 없고, 알려고 하지도 않는다. */
-  requestPasswordReset: (email: string) => apiFetch<unknown>('/auth/password-reset-requests', json({ email })),
+  /**
+   * 202. `resetToken` 은 서버가 테스트 모드일 때만 온다 — 메일 발송(S15P21A308-416)이
+   * 붙으면 사라진다. 운영 응답에는 없는 필드라 optional 이다.
+   */
+  requestPasswordReset: (email: string) =>
+    apiFetch<{ resetToken?: string | null }>('/auth/password-reset-requests', json({ email })),
 
   /** 204. 성공하면 그 계정의 기존 세션이 모두 끊긴다. */
   confirmPasswordReset: (body: PasswordResetConfirmRequest) =>

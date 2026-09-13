@@ -111,6 +111,14 @@ apseogage:
     password-reset:
       # 계정 존재 여부를 빠른 응답시간으로 추측하지 못하게 HTTP 응답 하한을 맞춘다.
       minimum-response-time: ${PASSWORD_RESET_MINIMUM_RESPONSE_TIME:250ms}
+
+      # 메일 발송(S15P21A308-416)이 아직 없어 재설정 링크를 받을 길이 없다.
+      # 켜면 재설정 Token 을 202 응답에 담아 화면이 곧바로 새 비밀번호 단계로 갈 수 있다.
+      #
+      # **켜진 동안 AUTH-13 §2(계정 열거 방지)는 성립하지 않는다.** 아무 이메일이나 넣어
+      # 그 계정의 Token 을 받아 비밀번호를 바꿀 수 있다. 메일 발송이 붙으면 플래그와
+      # 분기를 함께 지운다.
+      expose-token-test-mode: ${PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE:false}
     jwt:
       # 운영·로컬의 실제 키는 환경변수에서만 받는다. 저장소에는 키를 넣지 않는다.
       private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}

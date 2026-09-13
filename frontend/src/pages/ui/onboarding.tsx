@@ -87,6 +87,8 @@ const LFASSET = A;
   prototypeWindow.ResetPassword = function ResetPassword({ stage = 'ask', onStage, onClose }) {
     /* FE-001-1 — 단계마다 다시 마운트되므로 요청한 이메일은 feature 스토어에 남긴다 */
     const requestedEmail = useResetRequest(s => s.email);
+    /* 메일 발송 전까지의 임시 경로 — 서버가 테스트 모드면 요청 응답에 Token 이 실려 온다 */
+    const issuedToken = useResetRequest(s => s.token);
     const [email, setEmail] = React.useState(requestedEmail);
     const [pw, setPw] = React.useState('');
     const [pw2, setPw2] = React.useState('');
@@ -96,12 +98,15 @@ const LFASSET = A;
     const requestFailure = request.error ? authFailure(request.error) : null;
     const confirmFailure = confirm.error ? authFailure(confirm.error) : null;
     /* 토큰은 마운트 때 한 번 읽고 주소창에서 지운다 — state 에만 남는다 */
-    const [token] = React.useState(() => stage === 'new' ? takeResetTokenFromLocation() : null);
+    const [linkToken] = React.useState(() => stage === 'new' ? takeResetTokenFromLocation() : null);
+    /* 메일 링크가 먼저다. 발송이 붙으면 issuedToken 은 항상 null 이라 이 줄만 남는다 */
+    const token = linkToken || issuedToken;
     const go = k => (onStage ? onStage(k) : null);
     const submitRequest = e => {
       e.preventDefault();
       if (request.isPending) return;
-      request.mutate(email, { onSuccess: () => go('sent') });
+      /* Token 을 받았으면 메일을 기다릴 이유가 없다 — 곧바로 새 비밀번호 단계다 */
+      request.mutate(email, { onSuccess: issued => go(issued ? 'new' : 'sent') });
     };
     const resend = e => { e.preventDefault(); if (!request.isPending) request.mutate(requestedEmail || email); };
     const submitNew = e => {

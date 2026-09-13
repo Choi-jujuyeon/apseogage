@@ -26,3 +26,7 @@ apseogage:
       # 두 번째 가입이 다른 이메일이어도 CI_ALREADY_REGISTERED 로 막힌다.
       # 운영(prod)은 이 파일을 읽지 않는다 — 거기 기본값은 false 다.
       shared-ci-test-mode: ${PORTONE_SHARED_CI_TEST_MODE:true}
+    password-reset:
+      # 메일 발송(S15P21A308-416)이 없어 링크를 받을 수 없다. 로컬에서만 Token 을
+      # 응답으로 받아 재설정을 확인한다. 운영(prod)은 이 파일을 읽지 않는다.
+      expose-token-test-mode: ${PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE:true}
