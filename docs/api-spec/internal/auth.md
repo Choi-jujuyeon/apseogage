@@ -17,6 +17,8 @@
 | `AUTH-I09` | 소셜 로그인 | `AUTH-04` | Gateway | `READY` |
 | `AUTH-I10` | 본인인증 시작 | `AUTH-08` | Gateway | `READY` |
 | `AUTH-I11` | 본인인증 결과 검증 | `AUTH-09` | Gateway | `READY` |
+| `AUTH-I15` | 가입 전 본인인증 시작 | `AUTH-15` | Gateway | `READY` |
+| `AUTH-I16` | 가입 전 본인인증 검증 | `AUTH-16` | Gateway | `READY` |
 | `BIZ-I01` | 사업장 생성 | `BIZ-01` | Gateway | `READY` |
 | `BIZ-I02` | 사업장 조회 | `BIZ-02` | Gateway | `READY` |
 | `BIZ-I03` | 사업장 정보 수정 | `BIZ-03` | Gateway | `READY` |
@@ -26,7 +28,30 @@
 > `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서,
 > `AUTH-I09`는 [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)에서,
 > `AUTH-I10`·`AUTH-I11`은 [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427)에서,
-> `AUTH-I12`~`I14`는 [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428)에서 구현했다.
+> `AUTH-I12`~`I14`는 [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428)에서,
+> `AUTH-I15`·`AUTH-I16`은 [S15P21A308-251](https://ssafy.atlassian.net/browse/S15P21A308-251)에서 구현했다.
+
+---
+
+## [AUTH-I15] · [AUTH-I16] 가입 전 본인인증
+
+| ID | Method | 경로 | 성공 |
+|---|---|---|---|
+| `AUTH-I15` | `POST` | `/internal/auth/signup-verifications` | `201` · 같은 키 재요청이면 `200` |
+| `AUTH-I16` | `POST` | `/internal/auth/signup-verifications/{id}/verify` | `200` |
+
+요청·응답 본문은 [공개 계약](../endpoints/auth.md)의 `AUTH-15`·`AUTH-16`과 같고, 아래만 다르다.
+
+- **`X-User-Id` 를 받지 않는다.** 로그인 전에 부르는 경로라 사용자가 없다. 그래서
+  `AUTH-I10`·`I11` 과 경로를 나눴다 — 한 경로를 공개로 바꾸면 로그인 상태의 계정 연결까지
+  인증이 풀린다.
+- 기록은 `purpose=SIGNUP` · 사용자 없음(`0`)으로 저장되며, `AUTH-I11`·`I12`·`I14`(재인증)는
+  이 기록을 소비할 수 없다. 반대로 `AUTH-I16` 은 `SIGNUP` 이 아닌 기록을 거절한다.
+- `AUTH-I15` 의 `Idempotency-Key` 는 사용자가 없어 **전역으로 스코프된다.** 다른 사람이 같은
+  UUID 를 고르면 그 식별자를 돌려받는다 — 클라이언트가 만든 v4 UUID 라는 전제다.
+- `AUTH-I15` 의 `Location` 은 공개 경로 `/api/v1/auth/signup-verifications/{id}/verify` 다.
+- `AUTH-I16` 이 `linkCandidate` 를 주면 그 CI 의 주인이 이미 있다는 뜻이고, 이어지는
+  `AUTH-I03` 은 `409 CI_ALREADY_REGISTERED` 로 새 계정을 만들지 않는다.
 
 ---
 
@@ -220,9 +245,14 @@ Token 원문은 멱등성 테이블에 저장하지 않는다.
 - `AUTH-I03`은 `Location`을 반환하지 않는다. 가입 직후 조회 가능한 공개 사용자 자원 URI가
   확정되지 않았기 때문이다. 존재하지 않는 사업장 URI를 만들지 않으며, 사용자 조회 API가
   확정되기 전에는 Gateway도 `Location`을 합성하지 않는다.
+- `AUTH-I03`은 공개 `AUTH-02`와 같이 선택 필드 `identityVerificationId`를 받는다.
+  `AUTH-I16`으로 `VERIFIED`된 `SIGNUP` 기록이어야 하며, 그 CI의 주인이 이미 있으면
+  `409 CI_ALREADY_REGISTERED`다.
 - `AUTH-I07`은 계정이 있든 없든 **완전히 같은 202 본문**을 준다. `Location`도 주지 않는다.
   발급된 Token 원문은 응답에 넣지 않고, 메일 발송 연동(`S15P21A308-416`)이 들어오면 그쪽으로 넘긴다.
-  **그때까지 사용자는 재설정 링크를 받지 못한다.**
+  **그때까지 사용자는 재설정 링크를 받지 못한다.** 예외는 테스트 전용
+  `expose-token-test-mode`(공개 계약 `AUTH-13` §2 각주) — 켜면 `resetToken`이 본문에 실린다.
+  prod profile은 `false`로 고정한다.
 - 요청 제한(`RATE_LIMITED`)은 Redis가 필요해 `S15P21A308-230` 이후다.
 
 ### 오류
