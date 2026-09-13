@@ -86,6 +86,25 @@ export function useSignup() {
   })
 }
 
+/**
+ * 로그아웃 (AUTH-07). 서버에 Refresh Token 폐기를 요청하고, **응답과 무관하게** 메모리 세션을 지운다 —
+ * 서버가 죽어 있어도 이 브라우저에서는 로그아웃돼야 한다. 폐기가 실패하면 그 토큰은 만료(14일)까지
+ * 살아 있으므로 오류를 삼키지 않고 호출자에게 알린다.
+ */
+export function useLogout() {
+  const clear = useSession((s) => s.clear)
+  return useMutation({
+    mutationFn: async () => {
+      const refreshToken = useSession.getState().refreshToken
+      try {
+        if (refreshToken) await authApi.logout(refreshToken)
+      } finally {
+        clear()
+      }
+    },
+  })
+}
+
 /** 회원가입 이메일 blur 시 중복 확인 (AUTH-01). 조회일 뿐 가입을 막지 않는다 — 판정은 가입 요청이 한다. */
 export function useEmailAvailability() {
   return useMutation({ mutationFn: (email: string) => authApi.emailAvailability(email) })

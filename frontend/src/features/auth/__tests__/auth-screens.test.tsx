@@ -57,7 +57,7 @@ describe('/#login', () => {
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.click(screen.getByRole('button', { name: /로그인 ›/ }))
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#verify-login'))
     const { url, body } = sentBody(fetchMock)
     expect(url).toBe('/api/v1/auth/login')
     expect(body).toEqual({ email: 'owner@example.com', password: 'Example!2026' })
@@ -81,7 +81,7 @@ describe('/#login', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     resolveLogin(Response.json(session))
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#verify-login'))
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toContain('refresh-opaque')
     expect(localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })

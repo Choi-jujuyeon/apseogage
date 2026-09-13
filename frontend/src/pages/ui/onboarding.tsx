@@ -11,7 +11,7 @@ import {
   useBusinesses, useCreateBusiness, useSelectedBusiness
 } from '@/features/business'
 import {
-  PROVIDER_LABELS, useIdentityVerification, useLinkIdentity, verificationFailureMessage
+  PROVIDER_LABELS, useIdentities, useIdentityVerification, useLinkIdentity, verificationFailureMessage
 } from '@/features/identity'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
@@ -560,7 +560,13 @@ const LFASSET = A;
    * AUTH-08 이 Bearer 를 요구하므로 세션이 열린 뒤에만 부를 수 있다 — 그래서 가입 *전*이 아니라
    * 가입 *직후* 다. 마크업은 SignupScreen(폼 420 · Button lg full · 동의 체크)을 그대로 쓴다.
    */
-  prototypeWindow.VerifyScreen = function VerifyScreen({ onNext }) {
+  /*
+   * @param returning 로그인으로 들어온 기존 계정이다. 이미 인증했으면 묻지 않고 통과시키고,
+   *   아니면 "최초 1회" 안내를 띄운다. 가입 직후(false)는 항상 인증한다.
+   */
+  prototypeWindow.VerifyScreen = function VerifyScreen({ onNext, onLogin, returning = false }) {
+    /* AUTH-11 — 이 계정의 인증 여부와 로그인 수단. 이미 인증한 계정은 통과, 수단은 충돌 판정에 쓴다 */
+    const identities = useIdentities();
     const verify = useIdentityVerification();
     const link = useLinkIdentity();
     const [verified, setVerified] = React.useState(null);
@@ -570,6 +576,20 @@ const LFASSET = A;
     const linkFailure = link.error ? authFailure(link.error).message : null;
     const skip = () => onNext && onNext();
     const c = verified && verified.linkable ? verified.linkCandidate : null;
+
+    const alreadyVerified = !!identities.data?.identityVerified;
+    React.useEffect(() => {
+      if (alreadyVerified) skip(); // 최초 1회만 묻는다
+    }, [alreadyVerified]);
+
+    /*
+     * 후보 계정에 내 로그인 방식이 이미 있으면 합칠 수 없다 — 한 사람에게 같은 방식이 둘 붙지 못한다.
+     * 서버도 409 ALREADY_LINKED 로 거절한다. 그때는 합치기 버튼 대신 "그 계정으로 로그인"을 안내한다.
+     */
+    const mine = (identities.data?.identities || []).map(i => i.provider);
+    const clash = c ? (c.providers || []).find(p => mine.includes(p)) : null;
+    const serverClash = link.error && link.error.body && link.error.body.code === 'ALREADY_LINKED';
+    const clashProvider = clash || (serverClash ? mine[0] : null);
 
     const H = ({ title, body }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center', width: 480 }}>
@@ -650,15 +670,17 @@ const LFASSET = A;
 
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-        <H title="본인인증을 해주세요" body="다른 방법으로 만든 계정이 있는지 확인해요. 같은 분이면 하나로 합쳐 드려요." />
+        <H title={returning ? '본인인증이 필요해요' : '본인인증을 해주세요'}
+          body={returning
+            ? '이 계정은 아직 본인인증을 하지 않았어요. 최초 1회만 하면 돼요 — 다른 방법으로 만든 계정이 있으면 하나로 합쳐 드려요.'
+            : '다른 방법으로 만든 계정이 있는지 확인해요. 같은 분이면 하나로 합쳐 드려요.'} />
         <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <FieldError text={verifyFailure} />
-          <Button variant="primary" size="lg" trailing="›" full disabled={verify.isPending}
+          {/* 건너뛰기가 없다 — 본인인증은 최초 1회 필수다. 이미 한 계정은 위 effect 가 바로 통과시킨다 */}
+          <Button variant="primary" size="lg" trailing="›" full disabled={verify.isPending || identities.isPending}
             onClick={() => { verify.reset(); verify.mutate(undefined, { onSuccess: setVerified }); }}>
             {verify.isPending ? '인증하는 중…' : '휴대폰 본인인증하기'}
           </Button>
-          {/* 건너뛰면 중복 계정이 남을 수 있다 — 사용자의 선택이고, 마이페이지에서 다시 할 수 있다 */}
-          <Later label="나중에 할게요" />
         </div>
 
         {/* 인증 창이 열려 있는 동안. 닫을 수 없다 — PortOne 창을 끝내거나 취소해야 돌아온다 */}
@@ -685,8 +707,30 @@ const LFASSET = A;
           </PrototypeDialog>
         ) : null}
 
+        {/*
+          같은 분의 계정이지만 내 로그인 방식이 그쪽에 이미 있다 — 합칠 수 없다.
+          죽은 버튼을 두지 않고 "그 계정으로 로그인"을 안내한다. 지금 계정은 그대로 남는다.
+        */}
+        {c && clashProvider ? (
+          <PrototypeDialog label="이미 같은 방식으로 만든 계정이 있어요" onClose={skip} style={OVERLAY}>
+            <span style={CARD}>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Title>이미 같은 방식으로 만든 계정이 있어요</Title>
+                <Body>
+                  <b style={{ color: 'var(--text-title)', fontWeight: 'var(--fw-bold)' }}>{c.maskedEmail || '이메일 미등록'}</b>
+                  {' 계정에 ' + (PROVIDER_LABELS[clashProvider] || clashProvider) + ' 로그인이 이미 연결돼 있어요. 한 계정에 같은 방식은 하나만 둘 수 있어서 지금 계정과 합칠 수 없어요. 그 계정으로 로그인해 주세요.'}
+                </Body>
+              </span>
+              <span style={{ display: 'flex', gap: 8 }}>
+                <Button variant="secondary" size="lg" full onClick={skip}>이 계정을 따로 쓸게요</Button>
+                <Button variant="primary" size="lg" full onClick={() => onLogin && onLogin()}>기존 계정으로 로그인하기</Button>
+              </span>
+            </span>
+          </PrototypeDialog>
+        ) : null}
+
         {/* CI 가 같은 계정을 찾았다 — 동의를 받은 뒤에만 합친다 (FR-AUTH-009) */}
-        {c ? (
+        {c && !clashProvider ? (
           <PrototypeDialog label="같은 분이 만든 계정을 찾았어요" onClose={skip} style={OVERLAY}>
             <span style={CARD}>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

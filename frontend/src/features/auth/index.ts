@@ -10,6 +10,7 @@ export {
   useConfirmPasswordReset,
   useEmailAvailability,
   useLogin,
+  useLogout,
   useRequestPasswordReset,
   useResetRequest,
   useSignup,

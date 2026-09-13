@@ -35,4 +35,10 @@ export const authApi = {
   /** 204. 성공하면 그 계정의 기존 세션이 모두 끊긴다. */
   confirmPasswordReset: (body: PasswordResetConfirmRequest) =>
     apiFetch<void>('/auth/password-resets', json(body)),
+
+  /**
+   * AUTH-07. 204. 본문의 refreshToken 이 폐기 대상이다 — Access Token 은 무상태 JWT 라 만료까지 유효하다
+   * (`endpoints/auth.md` 2026-09-13 주석). 그래서 화면은 성공·실패와 무관하게 메모리 세션을 지운다.
+   */
+  logout: (refreshToken: string) => apiFetch<void>('/auth/logout', json({ refreshToken })),
 }

@@ -2,7 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
-import { authFailure } from '@/features/auth'
+import { authFailure, useLogout } from '@/features/auth'
 import {
   PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
   useLinkIdentity, useUnlinkIdentity, verificationFailureMessage, verificationLabel
@@ -1543,8 +1543,11 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.MyPage = function MyPage({ onBack, onAlerts }) {
+  prototypeWindow.MyPage = function MyPage({ onBack, onAlerts, onLogout }) {
     const [tab, setTab] = React.useState('연결');
+    /* AUTH-07 — 서버 응답과 무관하게 메모리 세션을 지우고 로그인 화면으로 보낸다 */
+    const logout = useLogout();
+    const doLogout = () => { if (!logout.isPending) logout.mutate(undefined, { onSettled: () => onLogout && onLogout() }); };
     const [shop, setShop] = React.useState(0);
     /* FE-023 — 로그인 수단은 AUTH-11 이 준다. 재인증 값은 이 화면 state 에만 두고 어디에도 남기지 않는다 */
     const identities = useIdentities();
@@ -1638,6 +1641,10 @@ const LFASSET = A;
         <button type="button" onClick={onBack} style={{
           all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
         }}>대시보드로</button>
+        <button type="button" onClick={doLogout} disabled={logout.isPending} style={{
+          all: 'unset', cursor: 'pointer', marginLeft: 18, padding: '6px 11px', border: '1px solid var(--line-strong)',
+          font: 'var(--fw-bold) 11px/1.4 var(--font-ui)', color: 'var(--text-body)', opacity: logout.isPending ? .6 : 1
+        }}>{logout.isPending ? '나가는 중…' : '로그아웃'}</button>
       </>}>
 
         {/* 사장님 · 가게 고르기 */}
