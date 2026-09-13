@@ -339,9 +339,20 @@ PG별 제공 조건은 다음과 같다. OpenAPI 필드 주석보다 이쪽이 �
 | 재조회 | 같은 `verifiedAt`·`linkExpiresAt`, PortOne 재호출 없음 |
 | 응답 누출 | `ci`·`hash` 키 0건 |
 
-**테스트 모드에서도 CI가 실값으로 온다** — 없었으면 `422`였다. `linkable: true` 경로(같은
-사람의 두 번째 계정)는 같은 휴대폰으로 다른 계정에서 한 번 더 인증해 확인하면 된다.
-아직 안 했다.
+**테스트 모드에서도 CI가 실값으로 온다** — 없었으면 `422`였다.
+
+`linkable: true` 경로도 같은 날 실물로 확인했다. **같은 휴대폰·같은 PASS로 두 번째 계정을
+인증**한 결과:
+
+| 확인 | 결과 |
+| --- | --- |
+| AUTH-09 응답 | `linkable: true`, `linkCandidate.userId` = 첫 계정의 `usr_`, `maskedEmail` = `por***@example.com`, `providers` = `["LOCAL"]` |
+| `core.user_identity` | **행 1개 그대로** — 두 번째 계정의 CI 행은 생기지 않았다 (BR-025) |
+| Redis 기록 | `status: VERIFIED`, `candidateUserId` = 첫 계정 — 428이 읽을 값 |
+
+즉 "다른 계정으로 로그인했는데 같은 사람"을 실제 PortOne으로 잡아내고, **동의 전에는
+아무것도 합치지 않는다**는 것까지 실물에서 성립한다. 428은 이 Redis 기록의
+`candidateUserId`와 요청의 `targetUserId`가 같은지만 보면 된다.
 
 ## 미결
 
