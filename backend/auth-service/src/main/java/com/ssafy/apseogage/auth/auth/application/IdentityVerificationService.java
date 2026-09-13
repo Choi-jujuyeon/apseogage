@@ -51,6 +51,7 @@ public class IdentityVerificationService {
 	private final UserIdentityService userIdentityService;
 	private final Clock clock;
 	private final String ciPepper;
+	private final boolean sharedCiTestMode;
 
 	public IdentityVerificationService(
 			PortOneClient portOneClient,
@@ -58,12 +59,19 @@ public class IdentityVerificationService {
 			UserIdentityService userIdentityService,
 			Clock clock,
 			// .env.example 이 이미 정한 CI_HASH_SECRET 을 읽는다 (application.yml 참조).
-			@Value("${apseogage.auth.identity.ci-pepper:}") String ciPepper) {
+			@Value("${apseogage.auth.identity.ci-pepper:}") String ciPepper,
+			@Value("${apseogage.auth.identity.shared-ci-test-mode:false}")
+			boolean sharedCiTestMode) {
 		this.portOneClient = portOneClient;
 		this.pendingStore = pendingStore;
 		this.userIdentityService = userIdentityService;
 		this.clock = clock;
 		this.ciPepper = ciPepper;
+		this.sharedCiTestMode = sharedCiTestMode;
+		if (sharedCiTestMode) {
+			log.warn("shared-ci-test-mode 가 켜져 있다 — CI 유일성(FR-AUTH-009)을 강제하지 않는다. "
+					+ "운영 채널로 전환할 때 반드시 끈다");
+		}
 	}
 
 	/**
@@ -164,7 +172,7 @@ public class IdentityVerificationService {
 			throw new BusinessException(ErrorCode.VERIFICATION_FAILED);
 		}
 
-		ProtectedCi ci = protect(verification.ci());
+		ProtectedCi ci = protect(verification.ci(), identityVerificationId);
 		Instant verifiedAt = verification.verifiedAt() == null
 				? clock.instant() : verification.verifiedAt();
 		VerificationOutcome.LinkCandidate candidate = userIdentityService.ownerOfCi(ci);
@@ -239,7 +247,7 @@ public class IdentityVerificationService {
 			throw new BusinessException(ErrorCode.VERIFICATION_FAILED);
 		}
 
-		ProtectedCi ci = protect(verification.ci());
+		ProtectedCi ci = protect(verification.ci(), String.valueOf(userId));
 		Instant verifiedAt = verification.verifiedAt() == null
 				? clock.instant() : verification.verifiedAt();
 
@@ -297,9 +305,27 @@ public class IdentityVerificationService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.VERIFICATION_NOT_FOUND));
 	}
 
-	private ProtectedCi protect(String rawCi) {
+	/**
+	 * CI 보호값을 만든다.
+	 *
+	 * <p>{@code scope} 는 <b>테스트 모드에서만</b> 쓰인다. PortOne 테스트 채널은 누가
+	 * 인증하든 같은 CI 를 주기 때문에, 그대로 두면 두 번째 가입이 다른 이메일이어도
+	 * {@code CI_ALREADY_REGISTERED} 에 걸린다. 테스트 모드에서는 원문에 scope 를 섞어
+	 * "매 가입이 서로 다른 사람"이 되게 한다.
+	 *
+	 * <p>scope 는 경로마다 다르다 — 로그인 상태의 검증(AUTH-09·12)은 {@code userId} 라
+	 * 같은 사용자의 재인증이 계속 같은 값이 되고, 가입 전 검증(AUTH-16)은
+	 * {@code identityVerificationId} 라 가입할 때마다 새 값이 된다.
+	 *
+	 * @param scope 테스트 모드에서 CI 를 갈라낼 값. 운영 모드에서는 쓰이지 않는다
+	 */
+	// ponytail: 테스트 모드에서 CI 는 계정 통합 키로 동작하지 않는다 — AUTH-10 연결 후보가
+	// 잡히지 않고, 플래그를 끄면 그때 만든 계정의 CI 는 재인증에 쓸 수 없다. 실채널 전환 시
+	// 플래그를 끄고 테스트 계정을 버리는 것이 전제다.
+	private ProtectedCi protect(String rawCi, String scope) {
 		try {
-			return ProtectedCi.of(rawCi, ciPepper);
+			return ProtectedCi.of(
+					sharedCiTestMode ? rawCi + ' ' + scope : rawCi, ciPepper);
 		} catch (IllegalStateException notConfigured) {
 			// pepper 가 없거나 짧다. 보호 없이 CI 를 저장하느니 기능을 멈춘다 (NFR-032).
 			// 사용자가 할 수 있는 일이 없으므로 소셜 제공자 미설정과 같이 502 다.

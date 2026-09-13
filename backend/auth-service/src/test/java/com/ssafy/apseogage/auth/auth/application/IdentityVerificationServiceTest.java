@@ -65,7 +65,7 @@ class IdentityVerificationServiceTest {
 	void setUp() {
 		service = new IdentityVerificationService(
 				portOneClient, pendingStore, userIdentityService,
-				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER);
+				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER, false);
 	}
 
 	// ── AUTH-08 발급 ────────────────────────────────────────────
@@ -293,7 +293,7 @@ class IdentityVerificationServiceTest {
 	void failsWhenCiPepperMissing() {
 		IdentityVerificationService withoutPepper = new IdentityVerificationService(
 				portOneClient, pendingStore, userIdentityService,
-				Clock.fixed(NOW, ZoneOffset.UTC), "");
+				Clock.fixed(NOW, ZoneOffset.UTC), "", false);
 		givenPendingOf(USER_ID);
 		when(portOneClient.fetch("iv_x")).thenReturn(
 				PortOneClient.Verification.verified(CI, NOW));
@@ -537,6 +537,37 @@ class IdentityVerificationServiceTest {
 		verify(pendingStore).save(saved.capture());
 		assertThat(saved.getValue().isVerified()).isTrue();
 		assertThat(saved.getValue().ciHash()).isEqualTo(ProtectedCi.of(CI, PEPPER).value());
+	}
+
+	/**
+	 * PortOne 테스트 채널은 누가 인증하든 같은 CI 를 준다. 완화가 없으면 두 번째 가입이
+	 * 다른 이메일이어도 CI_ALREADY_REGISTERED 로 막힌다.
+	 */
+	@Test
+	@DisplayName("테스트 모드면 같은 CI 라도 가입마다 다른 보호값이 된다")
+	void sharedCiTestModeSeparatesSignupsOfSameCi() {
+		IdentityVerificationService testMode = new IdentityVerificationService(
+				portOneClient, pendingStore, userIdentityService,
+				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER, true);
+		long noUser = PendingVerificationStore.Pending.NO_USER;
+		when(pendingStore.find(anyString())).thenAnswer(call ->
+				Optional.of(PendingVerificationStore.Pending.ready(
+						call.getArgument(0), noUser, "SIGNUP", NOW.plusSeconds(300))));
+		when(portOneClient.fetch(anyString()))
+				.thenReturn(new PortOneClient.Verification(true, true, CI, NOW));
+		when(userIdentityService.ownerOfCi(any())).thenReturn(null);
+
+		testMode.verifyForSignup("iv_first", REQUEST_ID);
+		testMode.verifyForSignup("iv_second", REQUEST_ID);
+
+		ArgumentCaptor<PendingVerificationStore.Pending> saved =
+				ArgumentCaptor.forClass(PendingVerificationStore.Pending.class);
+		verify(pendingStore, times(2)).save(saved.capture());
+		String first = saved.getAllValues().get(0).ciHash();
+		String second = saved.getAllValues().get(1).ciHash();
+		assertThat(first).isNotEqualTo(second);
+		// 원문 그대로도 아니다 — 보호는 그대로 걸려 있다.
+		assertThat(first).isNotEqualTo(ProtectedCi.of(CI, PEPPER).value());
 	}
 
 	@Test
