@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -184,6 +185,28 @@ class IdentityVerificationServiceTest {
 				.doesNotContain(CI);
 	}
 
+	/** AUTH-12 재인증의 근거다. 기록(덮어쓰기) 전에 판정해 저장해야 한다. */
+	@Test
+	@DisplayName("검증 전부터 내 CI 였는지를 기록에 남긴다 — 처음 인증이면 false")
+	void storesWhetherCiWasAlreadyOwn() {
+		givenPendingOf(USER_ID);
+		when(portOneClient.fetch("iv_x")).thenReturn(
+				PortOneClient.Verification.verified(CI, NOW));
+		when(userIdentityService.isOwnCi(eq(USER_ID), any())).thenReturn(true);
+		ArgumentCaptor<PendingVerificationStore.Pending> saved =
+				ArgumentCaptor.forClass(PendingVerificationStore.Pending.class);
+
+		service.verify(USER_ID, "iv_x", REQUEST_ID);
+
+		verify(pendingStore).save(saved.capture());
+		assertThat(saved.getValue().ownCiConfirmed()).isTrue();
+		// isOwnCi 가 record 보다 먼저 불려야 한다 — 그 뒤에는 항상 내 것이 된다.
+		var order = inOrder(userIdentityService);
+		order.verify(userIdentityService).isOwnCi(eq(USER_ID), any());
+		order.verify(userIdentityService).recordAndFindCandidate(
+				anyLong(), any(), anyString(), any(), anyString());
+	}
+
 	@Test
 	@DisplayName("후보가 없어도 오류가 아니다 — linkable false 로 성공이다")
 	void noCandidateIsStillSuccess() {
@@ -347,7 +370,7 @@ class IdentityVerificationServiceTest {
 		Instant linkExpiresAt = NOW.plusSeconds(480);
 		when(pendingStore.find("iv_x")).thenReturn(Optional.of(
 				PendingVerificationStore.Pending.ready("iv_x", USER_ID, "ACCOUNT_LINK", NOW)
-						.verified(verifiedAt, "usr_01JAV0", linkExpiresAt)));
+						.verified(verifiedAt, "usr_01JAV0", linkExpiresAt, false)));
 		when(userIdentityService.candidateOf("usr_01JAV0")).thenReturn(
 				new VerificationOutcome.LinkCandidate(
 						"usr_01JAV0", "own***@example.com", List.of("LOCAL")));
@@ -370,7 +393,7 @@ class IdentityVerificationServiceTest {
 	void neverReplaysOtherUsersVerifiedRecord() {
 		when(pendingStore.find("iv_x")).thenReturn(Optional.of(
 				PendingVerificationStore.Pending.ready("iv_x", OTHER_USER_ID, "ACCOUNT_LINK", NOW)
-						.verified(NOW, "usr_01JAV0", NOW.plusSeconds(600))));
+						.verified(NOW, "usr_01JAV0", NOW.plusSeconds(600), false)));
 
 		assertThatThrownBy(() -> service.verify(USER_ID, "iv_x", REQUEST_ID))
 				.isInstanceOf(BusinessException.class)

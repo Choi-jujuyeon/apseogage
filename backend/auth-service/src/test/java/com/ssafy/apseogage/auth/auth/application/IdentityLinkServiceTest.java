@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,10 +16,13 @@ import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.IdentityLinkStatus;
+import com.ssafy.apseogage.auth.auth.domain.IdentityLinkedBy;
+import com.ssafy.apseogage.auth.auth.domain.UserIdentity;
 import com.ssafy.apseogage.auth.auth.domain.UserStatus;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
+import com.ssafy.apseogage.auth.business.domain.Business;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessRepository;
 import com.ssafy.apseogage.auth.common.api.PublicId;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
@@ -37,6 +41,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
@@ -109,17 +114,122 @@ class IdentityLinkServiceTest {
 		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(target))
 				.thenReturn(List.of(AuthIdentity.local(target, "own@example.com", PASSWORD_HASH, NOW), kakao));
 
+		Business primary = mock(Business.class);
+		when(primary.publicId()).thenReturn(
+				PublicId.parse(PublicId.Prefix.BUSINESS, "biz_01JAV8K3M2Q8XZPWY4RTBCDEFG"));
+		when(businessRepository.findByOwnerAndPrimaryIsTrue(target)).thenReturn(Optional.of(primary));
+
 		IdentityLinkResult result = service.link(CALLER_ID, IV_ID, TARGET_PUBLIC_ID, true, REQUEST_ID);
 
 		assertThat(kakao.user()).isSameAs(target);
+		assertThat(kakao.linkedAt()).isEqualTo(NOW);
+		// Spec §옮긴 뒤 — CI_MERGE 와 검증 시각이 "언제 어떤 근거로 붙였는가"의 기록이다.
+		assertThat(kakao).extracting("linkedBy").isEqualTo(IdentityLinkedBy.CI_MERGE);
+		assertThat(kakao).extracting("verifiedAt").isEqualTo(NOW.minusSeconds(60));
 		assertThat(result.userId()).isEqualTo(TARGET_PUBLIC_ID);
 		assertThat(result.linkedProvider()).isEqualTo("KAKAO");
+		assertThat(result.businessId()).isEqualTo("biz_01JAV8K3M2Q8XZPWY4RTBCDEFG");
 		assertThat(result.accessToken()).isEqualTo("access");
+		assertThat(result.linkedAt()).isEqualTo(NOW);
 		assertThat(result.identities()).extracting(LinkedIdentities.Item::provider)
 				.containsExactly("LOCAL", "KAKAO");
 		assertThat(result.identities()).allMatch(LinkedIdentities.Item::removable);
 		verify(sessionService).closeAll(caller);
 		verify(pendingStore).delete(IV_ID);
+	}
+
+	@Test
+	@DisplayName("호출자 PK 가 대상보다 작아도 호출자·대상이 뒤바뀌지 않고, 대표 사업장이 없으면 businessId 는 null 이다")
+	void lockOrderDoesNotSwapCallerAndTarget() {
+		long smallCaller = 3L;
+		AppUser lowCaller = user(smallCaller, "usr_01JAV1K3M2Q8XZPWY4RTBCDEFG");
+		when(appUserRepository.findByIdForUpdate(smallCaller)).thenReturn(Optional.of(lowCaller));
+		AuthIdentity kakao = AuthIdentity.social(lowCaller, AuthProvider.KAKAO, "kakao-123", NOW);
+		when(pendingStore.find(IV_ID)).thenReturn(Optional.of(
+				PendingVerificationStore.Pending.ready(IV_ID, smallCaller, "ACCOUNT_LINK", NOW.plusSeconds(600))
+						.verified(NOW.minusSeconds(60), TARGET_PUBLIC_ID, NOW.plusSeconds(600), false)));
+		when(authIdentityRepository.findByUserAndLinkStatus(lowCaller, IdentityLinkStatus.LINKED))
+				.thenReturn(List.of(kakao));
+		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(target)).thenReturn(List.of(kakao));
+
+		IdentityLinkResult result = service.link(smallCaller, IV_ID, TARGET_PUBLIC_ID, true, REQUEST_ID);
+
+		assertThat(kakao.user()).isSameAs(target);
+		assertThat(result.businessId()).isNull();
+		verify(sessionService).closeAll(lowCaller);
+		verify(sessionService).open(target);
+	}
+
+	@Test
+	@DisplayName("사전 검사와 커밋 사이에 같은 provider 가 생기면 UNIQUE 위반을 ALREADY_LINKED 로 바꾸고 세션을 건드리지 않는다")
+	void uniqueRaceBecomesAlreadyLinked() {
+		AuthIdentity kakao = AuthIdentity.social(caller, AuthProvider.KAKAO, "kakao-123", NOW);
+		verified(TARGET_PUBLIC_ID);
+		when(authIdentityRepository.findByUserAndLinkStatus(caller, IdentityLinkStatus.LINKED))
+				.thenReturn(List.of(kakao));
+		when(authIdentityRepository.existsByUserAndProvider(target, AuthProvider.KAKAO)).thenReturn(false);
+		doThrow(new DataIntegrityViolationException("auth_identity_user_provider_uq"))
+				.when(authIdentityRepository).flush();
+
+		assertError(() -> service.link(CALLER_ID, IV_ID, TARGET_PUBLIC_ID, true, REQUEST_ID),
+				ErrorCode.ALREADY_LINKED);
+
+		verify(sessionService, never()).closeAll(any());
+		verify(sessionService, never()).open(any());
+		verify(pendingStore, never()).delete(anyString());
+	}
+
+	@Test
+	@DisplayName("잠근 뒤 대상이 ACTIVE 가 아니면 USER_NOT_FOUND 다 — 정지 계정에 수단을 붙이지 않는다")
+	void targetSuspendedAfterLockIsRejected() {
+		verified(TARGET_PUBLIC_ID);
+		AppUser suspendedLocked = user(TARGET_ID, TARGET_PUBLIC_ID);
+		when(suspendedLocked.status()).thenReturn(UserStatus.SUSPENDED);
+		when(appUserRepository.findByIdForUpdate(TARGET_ID)).thenReturn(Optional.of(suspendedLocked));
+
+		assertError(() -> service.link(CALLER_ID, IV_ID, TARGET_PUBLIC_ID, true, REQUEST_ID),
+				ErrorCode.USER_NOT_FOUND);
+
+		verify(authIdentityRepository, never()).saveAll(any());
+	}
+
+	// ── AUTH-11 ────────────────────────────────────────────────
+
+	@Test
+	@DisplayName("조회는 마스킹 식별자와 CI 확인 여부를 주고, 수단이 하나면 removable 이 false 다")
+	void listMasksIdentifiersAndMarksLastIdentity() {
+		AuthIdentity local = AuthIdentity.local(caller, "owner@example.com", PASSWORD_HASH, NOW);
+		when(appUserRepository.findById(CALLER_ID)).thenReturn(Optional.of(caller));
+		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(caller)).thenReturn(List.of(local));
+		when(userIdentityRepository.findFirstByUserUserIdAndIdentityTypeOrderByIdentityIdAsc(
+				CALLER_ID, UserIdentity.TYPE_CI)).thenReturn(Optional.of(mock(UserIdentity.class)));
+
+		LinkedIdentities list = service.list(CALLER_ID);
+
+		assertThat(list.identityVerified()).isTrue();
+		assertThat(list.identities()).singleElement().satisfies(item -> {
+			assertThat(item.maskedIdentifier()).isEqualTo("own***@example.com");
+			assertThat(item.status()).isEqualTo("ACTIVE");
+			assertThat(item.removable()).isFalse();
+			assertThat(item.authIdentityId()).startsWith("aid_");
+		});
+	}
+
+	@Test
+	@DisplayName("사라진 사용자의 조회는 401 이다")
+	void listForUnknownUserIsUnauthorized() {
+		when(appUserRepository.findById(CALLER_ID)).thenReturn(Optional.empty());
+
+		assertError(() -> service.list(CALLER_ID), ErrorCode.UNAUTHORIZED);
+	}
+
+	@Test
+	@DisplayName("소셜 식별자는 앞 2자만 남기고 제공자명을 붙인다 — 1자짜리도 원문이 드러나지 않는다")
+	void socialIdentifierIsMasked() {
+		assertThat(AuthIdentity.social(caller, AuthProvider.KAKAO, "3412345678", NOW).maskedIdentifier())
+				.isEqualTo("34***@kakao");
+		assertThat(AuthIdentity.social(caller, AuthProvider.TOSS, "7", NOW).maskedIdentifier())
+				.isEqualTo("7***@toss");
 	}
 
 	@Test
@@ -143,7 +253,7 @@ class IdentityLinkServiceTest {
 
 		when(pendingStore.find(IV_ID)).thenReturn(Optional.of(
 				PendingVerificationStore.Pending.ready(IV_ID, 99L, "ACCOUNT_LINK", NOW.plusSeconds(600))
-						.verified(NOW, TARGET_PUBLIC_ID, NOW.plusSeconds(600))));
+						.verified(NOW, TARGET_PUBLIC_ID, NOW.plusSeconds(600), false)));
 		assertError(() -> service.link(CALLER_ID, IV_ID, TARGET_PUBLIC_ID, true, REQUEST_ID),
 				ErrorCode.VERIFICATION_NOT_FOUND);
 	}
@@ -163,7 +273,7 @@ class IdentityLinkServiceTest {
 	void expiredRecordIsRejected() {
 		when(pendingStore.find(IV_ID)).thenReturn(Optional.of(
 				PendingVerificationStore.Pending.ready(IV_ID, CALLER_ID, "ACCOUNT_LINK", NOW)
-						.verified(NOW.minusSeconds(700), TARGET_PUBLIC_ID, NOW)));
+						.verified(NOW.minusSeconds(700), TARGET_PUBLIC_ID, NOW, false)));
 
 		assertError(() -> service.link(CALLER_ID, IV_ID, TARGET_PUBLIC_ID, true, REQUEST_ID),
 				ErrorCode.VERIFICATION_EXPIRED);
@@ -270,28 +380,102 @@ class IdentityLinkServiceTest {
 	}
 
 	@Test
-	@DisplayName("본인인증 재인증은 후보가 없는(내 CI 인) 기록만 인정한다")
+	@DisplayName("본인인증 재인증은 검증 전부터 내 것이던 CI · IDENTITY_CONFIRM 목적 · 후보 없음일 때만 인정한다")
 	void identityVerificationReauthMustBeOwnCi() {
 		AuthIdentity local = AuthIdentity.local(caller, "own@example.com", PASSWORD_HASH, NOW);
 		AuthIdentity kakao = AuthIdentity.social(caller, AuthProvider.KAKAO, "kakao-123", NOW);
 		String kakaoId = kakao.publicId().value();
+		Reauth byVerification = new Reauth("IDENTITY_VERIFICATION", null, IV_ID);
 		when(authIdentityRepository.findByPublicIdAndUser(kakaoId, caller)).thenReturn(Optional.of(kakao));
 		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(caller)).thenReturn(List.of(local, kakao));
 
 		// 후보가 있다 = 남의 CI 다.
-		verified(TARGET_PUBLIC_ID);
-		assertError(() -> service.unlink(CALLER_ID, kakaoId,
-						new Reauth("IDENTITY_VERIFICATION", null, IV_ID), REQUEST_ID),
+		verified(TARGET_PUBLIC_ID, "IDENTITY_CONFIRM", false);
+		assertError(() -> service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+		// 후보는 없지만 이 계정에 처음 등록된(또는 덮어쓴) CI 다 — 탈취 세션으로 자기 휴대폰을
+		// 인증한 경우가 여기다. "본인 확인"이 아니라 "CI 등록"이므로 재인증이 아니다.
+		verified(null, "IDENTITY_CONFIRM", false);
+		assertError(() -> service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+		// 계정 연결 목적으로 발급한 인증은 재인증에 쓸 수 없다.
+		verified(null, "ACCOUNT_LINK", true);
+		assertError(() -> service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID),
 				ErrorCode.REAUTH_REQUIRED);
 		verify(authIdentityRepository, never()).delete(any());
+		verify(pendingStore, never()).delete(anyString());
 
-		verified(null);
-		IdentityUnlinkResult result = service.unlink(CALLER_ID, kakaoId,
-				new Reauth("IDENTITY_VERIFICATION", null, IV_ID), REQUEST_ID);
+		verified(null, "IDENTITY_CONFIRM", true);
+		IdentityUnlinkResult result = service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID);
 
 		assertThat(result.remainingIdentities()).isEqualTo(1);
 		verify(authIdentityRepository).delete(kakao);
 		verify(pendingStore).delete(IV_ID);
+	}
+
+	@Test
+	@DisplayName("만료·READY·없는 본인인증으로는 재인증할 수 없고 이유를 구분해 주지 않는다")
+	void unusableVerificationIsJustReauthRequired() {
+		AuthIdentity local = AuthIdentity.local(caller, "own@example.com", PASSWORD_HASH, NOW);
+		AuthIdentity kakao = AuthIdentity.social(caller, AuthProvider.KAKAO, "kakao-123", NOW);
+		String kakaoId = kakao.publicId().value();
+		Reauth byVerification = new Reauth("IDENTITY_VERIFICATION", null, IV_ID);
+		when(authIdentityRepository.findByPublicIdAndUser(kakaoId, caller)).thenReturn(Optional.of(kakao));
+		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(caller)).thenReturn(List.of(local, kakao));
+
+		when(pendingStore.find(IV_ID)).thenReturn(Optional.empty());
+		assertError(() -> service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+		when(pendingStore.find(IV_ID)).thenReturn(Optional.of(
+				PendingVerificationStore.Pending.ready(IV_ID, CALLER_ID, "IDENTITY_CONFIRM", NOW.plusSeconds(600))));
+		assertError(() -> service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+		when(pendingStore.find(IV_ID)).thenReturn(Optional.of(
+				PendingVerificationStore.Pending.ready(IV_ID, CALLER_ID, "IDENTITY_CONFIRM", NOW)
+						.verified(NOW.minusSeconds(700), null, NOW, true)));
+		assertError(() -> service.unlink(CALLER_ID, kakaoId, byVerification, REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+		assertError(() -> service.unlink(CALLER_ID, kakaoId,
+						new Reauth("IDENTITY_VERIFICATION", null, null), REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+
+		verify(authIdentityRepository, never()).delete(any());
+		verify(pendingStore, never()).delete(anyString());
+	}
+
+	@Test
+	@DisplayName("LOCAL 수단이 없는 계정은 비밀번호로 재인증할 수 없다")
+	void passwordReauthNeedsLocalIdentity() {
+		AuthIdentity kakao = AuthIdentity.social(caller, AuthProvider.KAKAO, "kakao-123", NOW);
+		AuthIdentity toss = AuthIdentity.social(caller, AuthProvider.TOSS, "toss-456", NOW);
+		String kakaoId = kakao.publicId().value();
+		when(authIdentityRepository.findByPublicIdAndUser(kakaoId, caller)).thenReturn(Optional.of(kakao));
+		when(authIdentityRepository.findByUserAndProvider(caller, AuthProvider.LOCAL))
+				.thenReturn(Optional.empty());
+		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(caller)).thenReturn(List.of(kakao, toss));
+
+		assertError(() -> service.unlink(CALLER_ID, kakaoId,
+						new Reauth("PASSWORD", "Example!2026", null), REQUEST_ID),
+				ErrorCode.REAUTH_REQUIRED);
+
+		verify(passwordEncoder, never()).matches(any(), any());
+		verify(authIdentityRepository, never()).delete(any());
+	}
+
+	@Test
+	@DisplayName("재인증 기록은 마지막-수단 검사를 통과한 뒤에만 소비한다")
+	void verificationIsNotConsumedWhenLastIdentityBlocks() {
+		AuthIdentity kakao = AuthIdentity.social(caller, AuthProvider.KAKAO, "kakao-123", NOW);
+		String kakaoId = kakao.publicId().value();
+		when(authIdentityRepository.findByPublicIdAndUser(kakaoId, caller)).thenReturn(Optional.of(kakao));
+		when(authIdentityRepository.findByUserOrderByLinkedAtAsc(caller)).thenReturn(List.of(kakao));
+		verified(null, "IDENTITY_CONFIRM", true);
+
+		assertError(() -> service.unlink(CALLER_ID, kakaoId,
+						new Reauth("IDENTITY_VERIFICATION", null, IV_ID), REQUEST_ID),
+				ErrorCode.LAST_IDENTITY_NOT_REMOVABLE);
+
+		verify(pendingStore, never()).delete(anyString());
 	}
 
 	@Test
@@ -326,9 +510,14 @@ class IdentityLinkServiceTest {
 	// ── helpers ────────────────────────────────────────────────
 
 	private void verified(String candidateUserId) {
+		verified(candidateUserId, "ACCOUNT_LINK", false);
+	}
+
+	private void verified(String candidateUserId, String purpose, boolean ownCiConfirmed) {
 		when(pendingStore.find(IV_ID)).thenReturn(Optional.of(
-				PendingVerificationStore.Pending.ready(IV_ID, CALLER_ID, "ACCOUNT_LINK", NOW.plusSeconds(600))
-						.verified(NOW.minusSeconds(60), candidateUserId, NOW.plusSeconds(600))));
+				PendingVerificationStore.Pending.ready(IV_ID, CALLER_ID, purpose, NOW.plusSeconds(600))
+						.verified(NOW.minusSeconds(60), candidateUserId, NOW.plusSeconds(600),
+								ownCiConfirmed)));
 	}
 
 	/** Entity 의 내부 PK 는 DB 가 준다. 단위 테스트에서는 흉내 낸다. */

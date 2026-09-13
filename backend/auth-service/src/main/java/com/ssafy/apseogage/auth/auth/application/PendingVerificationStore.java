@@ -60,6 +60,9 @@ public interface PendingVerificationStore {
 	 * @param expiresAt 이 기록의 만료. 발급 후 10분, 검증 성공 시 검증 후 10분으로 갱신
 	 * @param verifiedAt 인증 완료 시각. {@code READY} 면 {@code null}
 	 * @param candidateUserId CI 가 같은 다른 계정의 {@code usr_} 공개 ID. 없으면 {@code null}
+	 * @param ownCiConfirmed 검증된 CI 가 <b>검증 전부터</b> 이 사용자의 CI 행이었는가.
+	 *     AUTH-12 재인증은 이것이 {@code true} 일 때만 인정한다 — 처음 인증하거나 다른 CI 로
+	 *     인증한 경우는 "본인 확인"이 아니라 "CI 등록"이다
 	 */
 	record Pending(
 			String identityVerificationId,
@@ -68,21 +71,25 @@ public interface PendingVerificationStore {
 			String status,
 			Instant expiresAt,
 			Instant verifiedAt,
-			String candidateUserId) {
+			String candidateUserId,
+			boolean ownCiConfirmed) {
 
 		public static final String READY = "READY";
 		public static final String VERIFIED = "VERIFIED";
 
 		public static Pending ready(
 				String identityVerificationId, long userId, String purpose, Instant expiresAt) {
-			return new Pending(identityVerificationId, userId, purpose, READY, expiresAt, null, null);
+			return new Pending(
+					identityVerificationId, userId, purpose, READY, expiresAt, null, null, false);
 		}
 
 		/** 검증에 성공했다. 연결 절차의 유효 시간이 새로 시작된다. */
-		public Pending verified(Instant verifiedAt, String candidateUserId, Instant linkExpiresAt) {
+		public Pending verified(
+				Instant verifiedAt, String candidateUserId, Instant linkExpiresAt,
+				boolean ownCiConfirmed) {
 			return new Pending(
 					identityVerificationId, userId, purpose, VERIFIED,
-					linkExpiresAt, verifiedAt, candidateUserId);
+					linkExpiresAt, verifiedAt, candidateUserId, ownCiConfirmed);
 		}
 
 		/** 파생값이다. Redis JSON 에 {@code "verified":true} 로 함께 나가지 않게 막는다. */

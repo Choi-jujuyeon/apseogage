@@ -1493,13 +1493,13 @@ GET /api/v1/auth/identities
 | identities[].authIdentityId | 로그인 수단 ID | String | O | `aid_01JT5A` |
 | identities[].provider | 제공자. `LOCAL` \| `TOSS` \| `KAKAO` | String(ENUM) | O | `KAKAO` |
 | identities[].maskedIdentifier | 마스킹 로그인 식별자 | String | O | `ka***@kakao` |
-| identities[].status | 연결 상태. `ACTIVE` \
-> 해제는 행 삭제라 해제된 수단은 목록에서 사라진다. 그래서 `status`는 항상 `ACTIVE`다 (Spec §요구사항과 차이).
-| `UNLINKED` | String(ENUM) | O | `ACTIVE` |
+| identities[].status | 연결 상태. `ACTIVE` \| `UNLINKED` | String(ENUM) | O | `ACTIVE` |
 | identities[].linkedAt | 연결 시각 | String | O | `2026-09-05T12:15:00+09:00` |
 | identities[].lastUsedAt | 마지막 로그인 시각 | String | X | `2026-09-05T12:15:00+09:00` |
 | identities[].removable | 해제 가능 여부. 마지막 1개는 false | boolean | O | true |
 | identityVerified | 본인인증 완료 여부 | boolean | O | true |
+
+> 해제는 행 삭제라 해제된 수단은 목록에서 사라진다. 그래서 `status`는 항상 `ACTIVE`다 (Spec §요구사항과 차이).
 
 ```json
 {
@@ -1652,6 +1652,8 @@ DELETE /api/v1/auth/identities/{authIdentityId}
 | unlinkedAt | 해제 시각 | String | O | `2026-09-05T12:30:00+09:00` |
 
 > 해제 시 해당 제공자의 외부 Access Token Cache를 삭제하고 저장된 연결정보를 폐기합니다. (NFR-031)
+> **현재 미구현** — 외부 Token Cache 가 아직 없다. 캐시가 생길 때 함께 구현한다 (Spec §미결).
+> 재인증 `IDENTITY_VERIFICATION` 은 `purpose = IDENTITY_CONFIRM` 으로 발급되고 **검증 전부터 이 계정의 CI 였던** 본인인증만 인정한다. 처음 등록하는 CI 는 본인 확인이 아니다.
 >
 
 ```json

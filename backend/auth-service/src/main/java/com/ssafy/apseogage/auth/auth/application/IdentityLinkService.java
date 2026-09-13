@@ -44,6 +44,8 @@ public class IdentityLinkService {
 
 	static final String REAUTH_PASSWORD = "PASSWORD";
 	static final String REAUTH_IDENTITY_VERIFICATION = "IDENTITY_VERIFICATION";
+	/** AUTH-08 의 {@code purpose}. 재인증에는 이 목적으로 발급된 본인인증만 쓴다. */
+	static final String PURPOSE_IDENTITY_CONFIRM = "IDENTITY_CONFIRM";
 
 	private final AppUserRepository appUserRepository;
 	private final AuthIdentityRepository authIdentityRepository;
@@ -110,6 +112,10 @@ public class IdentityLinkService {
 		AppUser second = lock(Math.max(userId, targetId));
 		AppUser caller = callerFirst ? first : second;
 		AppUser target = callerFirst ? second : first;
+		if (target.status() != UserStatus.ACTIVE) {
+			// 잠금 전 조회와 잠금 사이에 정지됐을 수 있다. 잠근 값으로 다시 본다.
+			throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+		}
 
 		List<AuthIdentity> moving =
 				authIdentityRepository.findByUserAndLinkStatus(caller, IdentityLinkStatus.LINKED);
@@ -178,7 +184,7 @@ public class IdentityLinkService {
 		AuthIdentity identity = authIdentityRepository.findByPublicIdAndUser(authIdentityId, user)
 				.orElseThrow(() -> new BusinessException(ErrorCode.IDENTITY_NOT_FOUND));
 
-		requireReauth(user, reauth);
+		String consumedVerification = requireReauth(user, reauth);
 
 		List<AuthIdentity> all = authIdentityRepository.findByUserOrderByLinkedAtAsc(user);
 		int remaining = all.size() - 1;
@@ -187,6 +193,11 @@ public class IdentityLinkService {
 		}
 
 		authIdentityRepository.delete(identity);
+		if (consumedVerification != null) {
+			// 마지막-수단 검사를 통과한 뒤에 지운다. 먼저 지우면 409 를 받은 사용자가 본인인증을
+			// 다시 해야 한다 — Redis 는 롤백되지 않는다.
+			pendingStore.delete(consumedVerification);
+		}
 		Instant now = clock.instant();
 		log.info("로그인 수단 해제 requestId={} user={} provider={}",
 				requestId, user.publicId(), identity.provider());
@@ -198,8 +209,10 @@ public class IdentityLinkService {
 	/**
 	 * 재인증 실패는 이유를 가리지 않고 {@code REAUTH_REQUIRED} 다. 비밀번호가 틀렸는지,
 	 * LOCAL 수단이 없는지, 본인인증이 남의 CI 인지를 나누면 그만큼 알려주는 셈이다.
+	 *
+	 * @return 소비해야 할 본인인증 식별자. 비밀번호 재인증이면 {@code null}
 	 */
-	private void requireReauth(AppUser user, Reauth reauth) {
+	private String requireReauth(AppUser user, Reauth reauth) {
 		if (reauth == null || reauth.type() == null) {
 			throw new BusinessException(ErrorCode.REAUTH_REQUIRED);
 		}
@@ -213,6 +226,7 @@ public class IdentityLinkService {
 						reauth.password() == null ? "" : reauth.password(), local.passwordHash())) {
 					throw new BusinessException(ErrorCode.REAUTH_REQUIRED);
 				}
+				return null;
 			}
 			case REAUTH_IDENTITY_VERIFICATION -> {
 				PendingVerificationStore.Pending pending;
@@ -221,11 +235,15 @@ public class IdentityLinkService {
 				} catch (BusinessException notUsable) {
 					throw new BusinessException(ErrorCode.REAUTH_REQUIRED);
 				}
-				if (pending.candidateUserId() != null) {
-					// 후보가 있다 = 그 CI 는 다른 사람 것이다. 남의 본인인증으로 내 수단을 지울 수 없다.
+				// 본인 확인은 "검증 전부터 내 것이던 CI" 로만 한다. 탈취한 세션으로 자기 휴대폰을
+				// 인증하면 AUTH-09 가 계정의 CI 를 그 값으로 덮어쓰고 후보도 없다 — candidateUserId
+				// 만 보면 그 인증이 통과한다. 목적도 IDENTITY_CONFIRM 이어야 한다 (FR-AUTH-007).
+				if (!pending.ownCiConfirmed()
+						|| pending.candidateUserId() != null
+						|| !PURPOSE_IDENTITY_CONFIRM.equals(pending.purpose())) {
 					throw new BusinessException(ErrorCode.REAUTH_REQUIRED);
 				}
-				pendingStore.delete(reauth.identityVerificationId());
+				return reauth.identityVerificationId();
 			}
 			default -> throw new BusinessException(ErrorCode.REAUTH_REQUIRED);
 		}

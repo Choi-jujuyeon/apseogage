@@ -102,6 +102,20 @@ public class UserIdentityService {
 	}
 
 	/**
+	 * 이 CI 가 <b>이미</b> 그 사용자의 것인가 (AUTH-12 재인증의 근거).
+	 *
+	 * <p>{@link #recordAndFindCandidate} <b>전에</b> 불러야 한다. 저쪽은 사용자의 다른 CI 를
+	 * 새 값으로 덮어쓰므로 그 뒤에는 항상 {@code true} 가 된다.
+	 */
+	@Transactional(readOnly = true)
+	public boolean isOwnCi(long userId, ProtectedCi ci) {
+		return userIdentityRepository
+				.findByIdentityTypeAndIdentityHash(UserIdentity.TYPE_CI, ci.value())
+				.filter(existing -> existing.isOwnedBy(userId))
+				.isPresent();
+	}
+
+	/**
 	 * 저장된 후보 공개 ID 로 요약을 다시 만든다 — 이미 {@code VERIFIED} 인 검증을 재조회할 때.
 	 *
 	 * <p>{@code null} 이면 후보가 없었던 것이다. 그 사이 사용자가 사라졌으면 후보도 없다 —

@@ -197,10 +197,6 @@ public class AuthIdentity {
 		return PublicId.parse(PublicId.Prefix.AUTH_IDENTITY, publicId);
 	}
 
-	public IdentityLinkStatus linkStatus() {
-		return linkStatus;
-	}
-
 	public Instant linkedAt() {
 		return linkedAt;
 	}

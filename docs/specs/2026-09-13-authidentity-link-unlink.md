@@ -47,8 +47,9 @@ Jira: S15P21A308-428 (BE-046-2)
   지우므로 재요청은 `404 VERIFICATION_NOT_FOUND`다. "새 자원을 만들지 않는다"는 지켜진다 —
   로그인 수단은 한 번만 옮겨진다. 토큰 응답을 재전송하려면 Redis에 토큰을 남겨야 하고
   NFR-008이 그것을 금지한다. 재시도한 클라이언트는 연결된 수단으로 로그인하면 된다.
-- `AUTH-10` §3에 없는 `409 VERIFICATION_NOT_COMPLETED`(기록이 `READY`인 채 연결 요청)를
-  AUTH-09와 같은 코드로 준다. 새 코드를 만들 이유가 없다.
+- `AUTH-10` §3에 없는 두 코드를 준다. `409 VERIFICATION_NOT_COMPLETED`(기록이 `READY`인 채
+  연결 요청)는 AUTH-09와 같은 코드고, `404 IDENTITY_NOT_FOUND`는 호출자에게 옮길 수단이 없을 때
+  (이미 옮긴 뒤의 재요청)다. 계약 문서에 함께 추가했다.
 
 API 변경 여부:
 - `AUTH-10`·`AUTH-11`·`AUTH-12`를 `REVIEW` → `READY`.
@@ -110,10 +111,11 @@ AUTH-09가 "이 사람은 저 계정의 주인과 같다"고 판정한 뒤, **�
 
 ### 옮긴 뒤
 
-- `AuthIdentity.moveTo(target, now)`: `user`, `linkedAt = now`, `verifiedAt = now`,
+- `AuthIdentity.moveTo(target, verifiedAt, now)`: `user`, `linkedAt = now`, `verifiedAt = AUTH-09 인증 시각`,
   `linkedBy = CI_MERGE`. 이것이 "CI 확인을 거쳐 붙인 수단"이라는 기록이다.
-- 호출자 세션 전부 종료 (`SessionService.closeAll`). 호출자 계정은 로그인 수단이 없으니
-  그 세션이 살아 있을 이유가 없다.
+- 호출자 Refresh 세션 전부 종료 (`SessionService.closeAll`). 호출자 계정은 로그인 수단이 없으니
+  그 세션이 살아 있을 이유가 없다. **Access Token 은 무상태 JWT 라 만료(최대 30분)까지 유효하다** —
+  비밀번호 재설정과 같은 알려진 한계다 (S15P21A308-230 이후 하드닝).
 - 대상 사용자 기준 새 세션 (`SessionService.open`). 응답의 `accessToken`·`refreshToken`이다.
 - Redis `VERIFIED` 기록 삭제. 한 번의 본인인증으로 한 번만 연결한다.
 - `businessId`: 대상의 대표 사업장(`is_primary`) 공개 ID. 없으면 `null` — 계약이 선택이다.
@@ -139,9 +141,15 @@ AUTH-09가 "이 사람은 저 계정의 주인과 같다"고 판정한 뒤, **�
 재인증 두 가지:
 - `PASSWORD`: 호출자의 LOCAL 수단이 있고 `passwordEncoder.matches`. LOCAL이 없으면 실패 —
   비밀번호가 없는 계정은 이 방식을 쓸 수 없다.
-- `IDENTITY_VERIFICATION`: Redis 기록이 호출자의 것·`VERIFIED`·만료 전·**`candidateUserId == null`**.
+- `IDENTITY_VERIFICATION`: Redis 기록이 호출자의 것·`VERIFIED`·만료 전·`purpose = IDENTITY_CONFIRM`·
+  **`candidateUserId == null`**·**`ownCiConfirmed == true`**.
   후보가 있다는 것은 CI가 다른 사람 것이라는 뜻이다 — 남의 본인인증으로 내 수단을 지울 수 없다.
-  성공하면 기록을 지운다.
+  `ownCiConfirmed`는 AUTH-09가 **CI를 기록하기 전에** "이미 이 사용자의 CI 행과 같은가"를 판정해
+  Redis에 남긴 값이다. 없으면 이런 우회가 열린다: 세션을 탈취한 공격자가 **자기 휴대폰**으로
+  인증하면 AUTH-09는 계정의 CI를 공격자 값으로 덮어쓰고 후보도 없다 — 그 인증이 재인증으로
+  통과해 피해자의 수단을 지울 수 있다. "처음 등록하는 CI"는 본인 확인이 아니다.
+  성공하면 기록을 지운다 — 마지막-수단 검사를 통과한 뒤에. 먼저 지우면 409를 받은 사용자가
+  본인인증을 다시 해야 한다 (Redis는 롤백되지 않는다).
 
 재인증을 마지막-수단 검사보다 먼저 한다. "재인증 후에만 연결 상태를 변경한다"(FR-AUTH-011)의
 순서 그대로다.
