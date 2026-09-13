@@ -20,6 +20,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/token/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 토큰 재발급 (AUTH-05)
+         * @description Refresh Token 으로 Access Token 을 다시 받는다. Rotation 이라 응답의 `refreshToken` 도 새 값이고
+         *     이전 값은 즉시 폐기된다. 인증이 필요 없다 — Refresh Token 자체가 자격증명이다.
+         */
+        post: operations["refreshToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/social/login": {
         parameters: {
             query?: never;
@@ -72,6 +93,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 비밀번호 재설정 확정 (AUTH-14)
+         * @description 메일 링크의 Token 으로 새 비밀번호를 설정한다. 인증이 필요 없다.
+         *     성공하면 그 계정의 기존 세션이 모두 끊긴다. 없는 Token 도 `410` 이다 — 유효한 Token 을 찾는 수단이 되지 않게.
+         */
+        post: operations["confirmPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 비밀번호 재설정 메일 요청 (AUTH-13)
+         * @description LOCAL 계정 이메일로 재설정 링크를 요청한다. 인증이 필요 없다.
+         *     **계정이 있어도 없어도 같은 `202` 와 같은 본문**이다 — 응답으로 가입 여부를 알 수 없다.
+         *     Token 은 30분 유효·일회용이며 재요청 시 이전 Token 은 폐기된다.
+         */
+        post: operations["requestPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 로그아웃 (AUTH-07)
+         * @description 이 세션의 Refresh Token 을 즉시 폐기한다. 로그인한 사용자만 호출한다 (Bearer 필요).
+         *     Access Token 은 무상태라 만료(30분)까지 유효하다. 모르는 토큰이어도 `204` 다 — 로그아웃은 멱등하다.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이메일 로그인 (AUTH-03)
+         * @description 이메일·비밀번호로 서비스 토큰을 발급한다. 인증이 필요 없다.
+         *     이메일과 비밀번호 중 무엇이 틀렸는지 구분하지 않는다 — 구분하면 가입된 이메일을 찾는 수단이 된다.
+         */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}": {
         parameters: {
             query?: never;
@@ -112,10 +218,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/email-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 이메일 중복 확인 (AUTH-01)
+         * @description 가입 전에 이메일이 쓸 수 있는지 확인한다. 인증이 필요 없다.
+         *     사용 불가여도 `200` 이고 `available`·`reason` 으로 구분한다.
+         */
+        get: operations["emailAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description 토큰 재발급·로그아웃 요청 (AUTH-05 · AUTH-07) */
+        RefreshTokenRequest: {
+            /**
+             * @description 리프레시 토큰
+             * @example 8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP
+             */
+            refreshToken: string;
+        };
+        /** @description 토큰 재발급 응답 (AUTH-05) */
+        RefreshTokenResponse: {
+            /**
+             * @description 새 액세스 토큰 (30분)
+             * @example eyJhbGciOiJSUzI1NiJ9...
+             */
+            accessToken: string;
+            /**
+             * @description 새 리프레시 토큰 (14일). 이전 값은 폐기됐다
+             * @example Qn7vXaYuTiObP4tZ7yBw1cLdE6sHgJfKpQnM3vXa
+             */
+            refreshToken: string;
+            /**
+             * @description 토큰 타입. 항상 Bearer
+             * @example Bearer
+             * @enum {string}
+             */
+            tokenType: "Bearer";
+            /**
+             * Format: int64
+             * @description 액세스 토큰 만료까지 남은 초
+             * @example 1800
+             */
+            expiresIn: number;
+        };
+        ErrorResponse: {
+            /** Format: date-time */
+            timestamp: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            message: string;
+            details: components["schemas"]["FieldError"][];
+            requestId: string;
+        };
+        FieldError: {
+            field: string;
+            reason: string;
+            value?: unknown;
+        };
         /** @description 토스·카카오 로그인 요청 (AUTH-04) */
         SocialLoginRequest: {
             /**
@@ -192,21 +367,6 @@ export interface components {
              * @example 김사장
              */
             nickname: string;
-        };
-        ErrorResponse: {
-            /** Format: date-time */
-            timestamp: string;
-            /** Format: int32 */
-            status: number;
-            code: string;
-            message: string;
-            details: components["schemas"]["FieldError"][];
-            requestId: string;
-        };
-        FieldError: {
-            field: string;
-            reason: string;
-            value?: unknown;
         };
         /** @description 이메일 회원가입 요청 (AUTH-02) */
         SignupRequest: {
@@ -285,6 +445,128 @@ export interface components {
              */
             nickname: string;
         };
+        /** @description 비밀번호 재설정 확정 (AUTH-14) */
+        PasswordResetConfirmRequest: {
+            /**
+             * @description 메일 링크의 일회용 Token
+             * @example prt_01JT3K9M7XKPZ9WY2RTBCDEFGH.Qn7vXaYu...
+             */
+            token: string;
+            /**
+             * @description 새 비밀번호. 8~64자, 영문·숫자·특수문자 중 2종 이상
+             * @example NewExample!2026
+             */
+            newPassword: string;
+        };
+        /** @description 비밀번호 재설정 메일 요청 (AUTH-13) */
+        PasswordResetRequest: {
+            /**
+             * Format: email
+             * @description LOCAL 계정 이메일
+             * @example owner@example.com
+             */
+            email: string;
+        };
+        /** @description 재설정 메일 요청 접수 (AUTH-13). 계정 존재 여부와 무관하게 같다 */
+        PasswordResetAcceptedResponse: {
+            /**
+             * @description 항상 true
+             * @example true
+             */
+            accepted: boolean;
+            /**
+             * @description 항상 같은 안내 문구
+             * @example 계정이 존재하면 재설정 안내를 발송했습니다.
+             */
+            message: string;
+        };
+        /** @description 이메일 로그인 요청 (AUTH-03) */
+        LoginRequest: {
+            /**
+             * Format: email
+             * @description 로그인 이메일
+             * @example owner@example.com
+             */
+            email: string;
+            /**
+             * @description 비밀번호
+             * @example Example!2026
+             */
+            password: string;
+        };
+        /** @description 이메일 로그인 응답 (AUTH-03) */
+        LoginResponse: {
+            /**
+             * @description 액세스 토큰 (30분)
+             * @example eyJhbGciOiJSUzI1NiJ9...
+             */
+            accessToken: string;
+            /**
+             * @description 리프레시 토큰 (14일). 형식에 의존하지 않는 불투명 값
+             * @example 8xKq2mVnR4tZ7yBw1cLdE6sHgJfKpQnM3vXaYuTiObP
+             */
+            refreshToken: string;
+            /**
+             * @description 토큰 타입. 항상 Bearer
+             * @example Bearer
+             * @enum {string}
+             */
+            tokenType: "Bearer";
+            /**
+             * Format: int64
+             * @description 액세스 토큰 만료까지 남은 초
+             * @example 1800
+             */
+            expiresIn: number;
+            /**
+             * @description 로그인은 항상 false
+             * @example false
+             */
+            isNewUser: boolean;
+            /** @description 로그인한 사용자 */
+            user: components["schemas"]["LoginResponseUser"];
+            /** @description 연결된 로그인 수단 */
+            linkedProviders: ("LOCAL" | "TOSS" | "KAKAO")[];
+        };
+        /** @description 로그인한 사용자 */
+        LoginResponseUser: {
+            /**
+             * @description 사용자 공개 ID. 내부 PK 를 노출하지 않는다 (공통규약 §5)
+             * @example usr_01JAV7K3M2Q8XZPWY4RTBCDEFG
+             */
+            userId: string;
+            /**
+             * Format: email
+             * @description 가입 이메일
+             * @example owner@example.com
+             */
+            email: string;
+            /**
+             * @description 표시명
+             * @example 김사장
+             */
+            nickname: string;
+        };
+        /** @description 이메일 중복 확인 응답 (AUTH-01) */
+        EmailAvailabilityResponse: {
+            /**
+             * Format: email
+             * @description 확인한 이메일 (정규화된 값)
+             * @example owner@example.com
+             */
+            email: string;
+            /**
+             * @description 가입에 쓸 수 있는가
+             * @example true
+             */
+            available: boolean;
+            /**
+             * @description 사용 불가 사유. available 이 true 면 null
+             * @example ALREADY_REGISTERED
+             * @enum {string}
+             */
+            reason?: "ALREADY_REGISTERED" | "INVALID_FORMAT";
+        };
     };
     responses: never;
     parameters: never;
@@ -336,6 +618,57 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    refreshToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description 재발급 성공 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshTokenResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — refreshToken 누락 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description REFRESH_TOKEN_EXPIRED — 만료, 재로그인 필요 / REFRESH_TOKEN_INVALID — 위조·폐기된 토큰 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -466,6 +799,228 @@ export interface operations {
             };
         };
     };
+    confirmPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description 재설정 완료 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description VALIDATION_ERROR — 비밀번호 정책 불충족 (details 에 위반 규칙), token 누락 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESET_TOKEN_ALREADY_USED — 이미 사용했거나 재발급으로 폐기됨 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESET_TOKEN_EXPIRED — 만료됐거나 없는 Token */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    requestPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description 요청 접수 (계정 존재 여부와 무관) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordResetAcceptedResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — 이메일 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED — 이메일·IP 요청 제한 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description 로그아웃 성공 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description VALIDATION_ERROR — refreshToken 누락 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED — 토큰 없음·만료 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description 로그인 성공 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description INVALID_CREDENTIALS — 이메일·비밀번호 불일치 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED — 연속 실패 제한 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     read: {
         parameters: {
             query?: never;
@@ -534,6 +1089,59 @@ export interface operations {
                     "*/*": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    emailAvailability: {
+        parameters: {
+            query: {
+                /**
+                 * @description 확인할 이메일
+                 * @example owner@example.com
+                 */
+                email: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 확인 완료 (사용 불가도 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailAvailabilityResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — email 파라미터 누락 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED — 계정 열거 방지 제한 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
