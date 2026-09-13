@@ -2,7 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
-import { authFailure, useLogout } from '@/features/auth'
+import { authFailure, useLogout, useSession } from '@/features/auth'
 import {
   PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
   useLinkIdentity, useUnlinkIdentity, verificationFailureMessage, verificationLabel
@@ -1548,6 +1548,10 @@ const LFASSET = A;
     /* AUTH-07 — 서버 응답과 무관하게 메모리 세션을 지우고 로그인 화면으로 보낸다 */
     const logout = useLogout();
     const doLogout = () => { if (!logout.isPending) logout.mutate(undefined, { onSettled: () => onLogout && onLogout() }); };
+    /* 프로필은 로그인 응답의 user 다 (AUTH-02·03). 전화번호는 어느 계약도 주지 않으므로 표시하지 않는다 */
+    const me = useSession(s => s.user);
+    const ownerName = me?.nickname || '사장님';
+    const ownerEmail = me?.email || '이메일 미등록';
     const [shop, setShop] = React.useState(0);
     /* FE-023 — 로그인 수단은 AUTH-11 이 준다. 재인증 값은 이 화면 state 에만 두고 어디에도 남기지 않는다 */
     const identities = useIdentities();
@@ -1654,11 +1658,11 @@ const LFASSET = A;
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             background: 'var(--ink-900)', color: 'var(--white)',
             font: "400 22px/1 'Song Myung', var(--font-serif)"
-          }}>김</span>
+          }}>{ownerName.slice(0, 1)}</span>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <span style={{ font: '700 24px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{prototypeWindow.SHOP.owner} 사장님</span>
+            <span style={{ font: '700 24px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{ownerName} 사장님</span>
             <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-              chulsoo.kim@example.com · 010-1234-5678
+              {ownerEmail}
             </span>
           </span>
 

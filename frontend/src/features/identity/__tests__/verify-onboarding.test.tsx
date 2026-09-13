@@ -188,6 +188,19 @@ describe('/#verify 같은 방식 충돌', () => {
     expect(urls).not.toContain('/api/v1/auth/identities/link')
   })
 
+  it('충돌 안내에서 비밀번호 재설정으로 바로 갈 수 있다', async () => {
+    stubFetch(me(), started(), verifiedClash())
+    verifierReturning({ done: true })
+    const user = userEvent.setup()
+    at('/#verify')
+
+    await clickVerify(user)
+    await screen.findByRole('dialog', { name: '이미 같은 방식으로 만든 계정이 있어요' })
+    await user.click(screen.getByRole('button', { name: /비밀번호를 잊으셨나요\? 재설정하기/ }))
+
+    await waitFor(() => expect(window.location.hash).toBe('#reset'))
+  })
+
   it('서버가 409 ALREADY_LINKED 로 거절해도 같은 안내로 바꾼다', async () => {
     stubFetch(me(), started(), verifiedLinkable(), Response.json(
       { code: 'ALREADY_LINKED', message: '이미 연결된 로그인 수단입니다.', requestId: 'r' }, { status: 409 }))

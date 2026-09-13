@@ -564,7 +564,7 @@ const LFASSET = A;
    * @param returning 로그인으로 들어온 기존 계정이다. 이미 인증했으면 묻지 않고 통과시키고,
    *   아니면 "최초 1회" 안내를 띄운다. 가입 직후(false)는 항상 인증한다.
    */
-  prototypeWindow.VerifyScreen = function VerifyScreen({ onNext, onLogin, returning = false }) {
+  prototypeWindow.VerifyScreen = function VerifyScreen({ onNext, onLogin, onReset, returning = false }) {
     /* AUTH-11 — 이 계정의 인증 여부와 로그인 수단. 이미 인증한 계정은 통과, 수단은 충돌 판정에 쓴다 */
     const identities = useIdentities();
     const verify = useIdentityVerification();
@@ -725,6 +725,8 @@ const LFASSET = A;
                 <Button variant="secondary" size="lg" full onClick={skip}>이 계정을 따로 쓸게요</Button>
                 <Button variant="primary" size="lg" full onClick={() => onLogin && onLogin()}>기존 계정으로 로그인하기</Button>
               </span>
+              {/* 이메일 계정이 있는데 여기 왔다면 대개 비밀번호를 잊은 경우다 — 재설정(AUTH-13) 으로 바로 보낸다 */}
+              <Later label="그 계정의 비밀번호를 잊으셨나요? 재설정하기" onClick={() => onReset && onReset()} />
             </span>
           </PrototypeDialog>
         ) : null}
