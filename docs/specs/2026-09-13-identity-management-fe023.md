@@ -382,6 +382,9 @@ cd frontend && npm run test -- --run             # 45 files · 502 tests, 실패
 
 `apseogage.auth.identity.shared-ci-test-mode` (env `PORTONE_SHARED_CI_TEST_MODE`)
 
+> 외부 조건이라 연동 미결 목록에도 남겼다 — `docs/integration/open-issues.md` **OI-041**.
+> 실채널 발급 시 그 항목을 닫으면서 플래그를 지운다.
+
 PortOne **테스트 채널은 누가 인증하든 같은 CI 를 준다.** 그래서 팀원이 다른 이메일로
 가입해도 `registerNewUser` 의 `ownerOfCi` 검사에 걸려 `CI_ALREADY_REGISTERED` 가 났고,
 화면은 계약대로 "이미 가입된 계정" 을 띄우며 제출을 막았다 (화면 동작은 정상이다).
