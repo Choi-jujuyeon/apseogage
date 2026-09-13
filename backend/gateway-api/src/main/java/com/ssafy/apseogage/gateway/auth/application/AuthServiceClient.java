@@ -48,6 +48,27 @@ public interface AuthServiceClient {
 	 */
 	UserPermissions permissions(String userPublicId, String requestId);
 
+	/**
+	 * AUTH-08 본인인증 시작.
+	 *
+	 * <p>로그인 후 경로라 {@code X-User-Id} 를 함께 보낸다 (공통규약 §13.2).
+	 */
+	AuthResponse startIdentityVerification(
+			long userId, UUID idempotencyKey, String requestId, String body);
+
+	/** AUTH-09 본인인증 결과 검증. 본문이 없다 — 식별자는 경로에 있다. */
+	AuthResponse verifyIdentityVerification(
+			long userId, String requestId, String identityVerificationId);
+
+	/** AUTH-10 계정 연결. 응답에 토큰이 든다 — 호출자는 {@code no-store} 로 내보낸다. */
+	AuthResponse linkIdentity(long userId, UUID idempotencyKey, String requestId, String body);
+
+	/** AUTH-11 연결된 로그인 수단 조회. */
+	AuthResponse listIdentities(long userId, String requestId);
+
+	/** AUTH-12 로그인 수단 해제. DELETE 지만 재인증 본문이 있다. */
+	AuthResponse unlinkIdentity(long userId, String requestId, String authIdentityId, String body);
+
 	/** BIZ-01 사업장 생성. */
 	AuthResponse createBusiness(
 			long userId, UUID idempotencyKey, String requestId, String body);
