@@ -6,10 +6,14 @@ import {
   authFailure, passwordRules, takeResetTokenFromLocation,
   useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
 } from '@/features/auth'
+import {
+  INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel,
+  useBusinesses, useCreateBusiness, useSelectedBusiness
+} from '@/features/business'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
-  const { Panel, Button, Badge, TipBox, ProgressSteps, StatCard, GameCard, LineChart, InsightItem, Input } = prototypeWindow.DS;
+  const { Panel, Button, Badge, TipBox, ProgressSteps, StatCard, GameCard, LineChart, InsightItem, Input, Select } = prototypeWindow.DS;
   const A = n => LFASSET(n);
 
   /* FE-001-1 — 입력 아래 오류 한 줄. 원본 hint 와 같은 크기, 색만 danger */
@@ -406,6 +410,121 @@ const LFASSET = A;
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             이미 계정이 있으신가요? <a href="#login" onClick={e => { e.preventDefault(); onLogin && onLogin(); }}>로그인</a>
           </span>
+        </form>
+      </prototypeWindow.Page>
+    );
+  };
+
+  /*
+   * FE-001-3 — 사업장 등록·선택 (BIZ-01·04).
+   *
+   * 원본 v7 에는 없던 화면이다. 로그인 뒤 곧바로 '연결 안내'로 갔는데, 연결할 가게가 없으면
+   * 그 뒤가 성립하지 않는다. 새 마크업을 만들지 않고 SignupScreen 의 폼(너비 420 · Input ·
+   * FieldError · Button lg full)과 ResetPassword 의 stage 구조를 그대로 가져다 쓴다.
+   */
+  prototypeWindow.BusinessOnboard = function BusinessOnboard({ onNext }) {
+    const list = useBusinesses();
+    const createBusiness = useCreateBusiness();
+    const selectBusiness = useSelectedBusiness(s => s.select);
+    const items = list.data?.content ?? [];
+    /* 목록이 비면 등록부터다. 사용자가 '새 가게 등록'을 누르면 그때부터는 선택을 강요하지 않는다 */
+    const [forceNew, setForceNew] = React.useState(false);
+    const stage = forceNew || (!list.isPending && items.length === 0) ? 'new' : 'pick';
+
+    const [name, setName] = React.useState('');
+    const [industry, setIndustry] = React.useState('CAFE');
+    const [reserve, setReserve] = React.useState('');
+    const [opened, setOpened] = React.useState('');
+    const [reserveError, setReserveError] = React.useState('');
+    const failure = createBusiness.error ? authFailure(createBusiness.error) : null;
+
+    const H = ({ title, body }) => (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center' }}>
+        <span style={{ font: '700 24px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{title}</span>
+        <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span>
+      </span>
+    );
+
+    if (stage === 'pick') {
+      /* 목록을 기다리는 동안 등록 폼을 먼저 그렸다가 바꾸면 화면이 튄다 — 자리만 잡아 둔다 */
+      return (
+        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+          <H title="어느 가게부터 보실까요?" body={list.isPending ? '가게 목록을 불러오는 중이에요.' : '고른 가게를 기준으로 매출과 잔액을 계산해요. 나중에 바꿀 수 있어요.'} />
+          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {items.map(b => (
+              <button type="button" key={b.businessId}
+                onClick={() => { selectBusiness(b.businessId); onNext && onNext(); }}
+                style={{
+                  all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%',
+                  display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px',
+                  background: 'var(--white)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)',
+                  transition: 'border-color var(--dur) var(--ease)'
+                }}>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+                  <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{b.name}</span>
+                  <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{roleLabel(b.role)}</span>
+                </span>
+                <span style={{ font: 'var(--fw-bold) var(--fs-body)/1 var(--font-ui)', color: 'var(--text-muted)' }}>›</span>
+              </button>
+            ))}
+            {list.isError ? (
+              <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
+            ) : null}
+            <button type="button" onClick={() => setForceNew(true)} style={{
+              all: 'unset', cursor: 'pointer', alignSelf: 'center', paddingTop: 6,
+              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
+            }}>새 가게를 등록할게요</button>
+          </div>
+        </prototypeWindow.Page>
+      );
+    }
+
+    const submit = e => {
+      e.preventDefault();
+      if (createBusiness.isPending) return;
+      const minimumReserveAmount = parseReserveAmount(reserve);
+      if (minimumReserveAmount === null) {
+        setReserveError('숫자로 적어주세요. 예: 3,000,000');
+        return;
+      }
+      setReserveError('');
+      const body = { name, industry, minimumReserveAmount };
+      if (opened) body.openedOn = opened;
+      createBusiness.mutate(body, { onSuccess: () => onNext && onNext() });
+    };
+
+    return (
+      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+        <H title="가게를 등록해 주세요" body="이 정보로 잔액이 언제 얼마나 비는지 계산해요." />
+        <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} onChange={e => setName(e.target.value)} />
+          <FieldError text={failure?.fields.name} />
+          {/* 업종은 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다 */}
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label htmlFor="biz-industry" style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>업종</label>
+            <Select id="biz-industry" value={industry} onChange={e => setIndustry(e.target.value)}
+              options={INDUSTRY_LABELS.map(o => ({ value: o.value, label: o.label }))} style={{ width: '100%' }} />
+          </span>
+          <FieldError text={failure?.fields.industry} />
+          <Input label="최소 유지 희망 잔액" inputMode="numeric" placeholder="3,000,000"
+            trailing={<span style={{ font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)' }}>원</span>}
+            hint="통장에 최소한 남아 있었으면 하는 금액이에요."
+            value={reserve}
+            onChange={e => setReserve(e.target.value)}
+            onBlur={e => setReserve(formatReserveAmount(e.target.value))} />
+          <FieldError text={reserveError || failure?.fields.minimumReserveAmount} />
+          <Input label="개업일 (선택)" type="date" value={opened} onChange={e => setOpened(e.target.value)} />
+          <FieldError text={failure?.fields.openedOn} />
+          <FieldError text={failure?.message} />
+          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={createBusiness.isPending}>
+            {createBusiness.isPending ? '등록하는 중…' : '등록하고 계속하기'}
+          </Button>
+          {items.length ? (
+            <button type="button" onClick={() => setForceNew(false)} style={{
+              all: 'unset', cursor: 'pointer', alignSelf: 'center',
+              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
+            }}>이미 등록한 가게 고르기</button>
+          ) : null}
         </form>
       </prototypeWindow.Page>
     );
