@@ -65,7 +65,7 @@ public class RestAuthServiceClient implements AuthServiceClient {
 		// 값을 템플릿 변수로 넘긴다. 미리 인코딩해 문자열에 이어붙이면 RestClient 가 템플릿을
 		// 다시 인코딩해 `%2B` 가 `%252B` 로 깨진다. 변수는 한 번만 엄격히 인코딩된다 (`+` → `%2B`).
 		return forward(HttpMethod.GET, "/internal/auth/email-availability?email={email}",
-				new Object[] {email == null ? "" : email},
+				new Object[] {email},
 				requestId, null, "이메일 중복 확인", headers -> { });
 	}
 

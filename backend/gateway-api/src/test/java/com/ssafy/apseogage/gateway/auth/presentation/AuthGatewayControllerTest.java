@@ -259,6 +259,61 @@ class AuthGatewayControllerTest {
 				.andExpect(jsonPath("$.code").value("RESET_TOKEN_EXPIRED"));
 	}
 
+	/** 계약 §6 "X-Request-Id 가 응답 헤더에 있는가" · 공통규약 §2 no-store/Pragma — 6경로 전부. */
+	@Test
+	void newRoutesEchoRequestIdAndForbidCaching() throws Exception {
+		when(client.emailAvailability(any(), any())).thenReturn(ok());
+		when(client.login(any(), any())).thenReturn(ok());
+		when(client.refreshToken(any(), any())).thenReturn(ok());
+		when(client.logout(any(), any())).thenReturn(ok());
+		when(client.requestPasswordReset(any(), any())).thenReturn(ok());
+		when(client.confirmPasswordReset(any(), any())).thenReturn(ok());
+
+		mvc.perform(get("/api/v1/auth/email-availability").param("email", "a@b.c")
+						.header("X-Request-Id", "request-123"))
+				.andExpect(header().string("X-Request-Id", "request-123"))
+				.andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(header().string("Pragma", "no-cache"));
+		for (String path : new String[] {"/login", "/token/refresh", "/logout",
+				"/password-reset-requests", "/password-resets"}) {
+			mvc.perform(post("/api/v1/auth" + path)
+							.header("X-Request-Id", "request-123")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{}"))
+					.andExpect(header().string("X-Request-Id", "request-123"))
+					.andExpect(header().string("Cache-Control", "no-store"))
+					.andExpect(header().string("Pragma", "no-cache"));
+		}
+	}
+
+	/** Spec §예외 상황 — Auth 호출 실패는 6경로 모두 503 이다. */
+	@Test
+	void newRoutesMapAuthTransportFailureToServiceUnavailable() throws Exception {
+		BusinessException down = new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+		when(client.emailAvailability(any(), any())).thenThrow(down);
+		when(client.login(any(), any())).thenThrow(down);
+		when(client.refreshToken(any(), any())).thenThrow(down);
+		when(client.logout(any(), any())).thenThrow(down);
+		when(client.requestPasswordReset(any(), any())).thenThrow(down);
+		when(client.confirmPasswordReset(any(), any())).thenThrow(down);
+
+		mvc.perform(get("/api/v1/auth/email-availability").param("email", "a@b.c"))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+		for (String path : new String[] {"/login", "/token/refresh", "/logout",
+				"/password-reset-requests", "/password-resets"}) {
+			mvc.perform(post("/api/v1/auth" + path)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{}"))
+					.andExpect(status().isServiceUnavailable())
+					.andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+		}
+	}
+
+	private static AuthServiceClient.AuthResponse ok() {
+		return AuthServiceClient.AuthResponse.of(HttpStatus.OK, MediaType.APPLICATION_JSON, "{}");
+	}
+
 	@Test
 	void newRoutesRejectNonJsonContentTypeBeforeCallingAuth() throws Exception {
 		for (String path : new String[] {"/login", "/token/refresh", "/logout",

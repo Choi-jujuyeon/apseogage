@@ -60,6 +60,12 @@ FE-001-1(S15P21A308-334)의 선행 작업이다.
 
 - 인증 필요 경로의 `X-User-Id` 전달 — 로그아웃은 인증 필요 경로지만 Auth가 본문의
   `refreshToken`으로 대상을 정하므로 헤더가 필요 없다 (`SessionController` 주석).
+  **알려진 한계**: Gateway가 검증한 JWT 주체를 Auth에 넘기지 않으므로, 남의 Refresh Token을
+  가진 사용자가 그 세션을 끊을 수 있다. 권한 상승은 아니다 — 남의 Refresh Token을 가졌다면 공개
+  `token/refresh`로 세션 탈취가 이미 가능하다. 소유자 검사는 Auth `SessionService.close`에
+  `X-User-Id` 비교를 넣어야 하므로 BE-040 보안 하드닝 범위다.
+- 계약 AUTH-07의 "Access Token(Redis Cache) 무효화". Access Token은 무상태 JWT라 만료(30분)까지
+  유효하다 — 비밀번호 재설정과 같은 기존 한계(S15P21A308-230 이후). 명세 설명에 그대로 적었다.
 - 요청 제한(429), 메일 발송(S15P21A308-416), AUTH-06 내 정보 조회.
 
 ## 핵심 설계
@@ -74,8 +80,10 @@ FE-001-1(S15P21A308-334)의 선행 작업이다.
 | 응답은 상태·Content-Type·본문 보존 + `no-store` | 토큰이 든 응답을 캐시에 남기지 않는다 (공통규약 §2) |
 | 명세는 손으로 붙인다 | `String → String` 시그니처를 springdoc이 그대로 적으면 프론트 타입이 "문자열"이 된다 |
 
-`AUTH-01`의 `email`은 쿼리스트링이다. URI 템플릿 변수로 넘기지 않고 URL 인코딩해 이어붙인다 —
-`{`가 템플릿으로 해석되는 것을 피하는 기존 방식(`verifyIdentityVerification`)과 같다.
+`AUTH-01`의 `email`은 쿼리스트링이다. **URI 템플릿 변수**(`?email={email}`)로 넘긴다. 미리 URL
+인코딩해 문자열에 이어붙이면 `RestClient`가 템플릿을 다시 인코딩해 `%2B`가 `%252B`로 깨진다 —
+테스트(`emailAvailabilityEncodesQueryAndSendsNoBody`)로 잡아 고쳤다. 변수는 한 번만 엄격히
+인코딩되므로 `+`·`&`·`#`·`{`가 든 값도 쿼리를 깨지 못한다.
 
 `AUTH-13`은 계정 존재 여부를 숨기기 위해 항상 같은 `202`다. Gateway는 `Location`을 합성하지
 않고 Auth 응답을 그대로 내보낸다 — 응답 시간 패딩도 Auth가 한다.
