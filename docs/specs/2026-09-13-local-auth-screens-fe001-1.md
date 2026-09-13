@@ -176,3 +176,20 @@ Rotation(사용된 토큰 즉시 폐기), 비밀번호 재설정 시 전체 세�
   구획·폭(420/400)·간격·폰트는 원본 그대로다. MR 전에 `/#login`·`/#signup`·`/#reset`·`/?token=x#reset-new`를
   원본과 같은 viewport로 대조하고 결과를 여기 추가한다.
 - 실제 Gateway→Auth 왕복은 미수행. fetch 스텁으로 계약 응답(200/201/202/204/401/409/410)만 확인했다.
+
+## 독립 리뷰 반영 (2026-09-13)
+
+요구사항·보안·테스트 3개 관점을 따로 돌렸다. CRITICAL·HIGH 없음. 고친 것:
+
+| 지적 | 조치 |
+| --- | --- |
+| 재설정 토큰이 성공 후에도 주소창·히스토리에 남는다 (NFR-008) | `takeResetTokenFromLocation()` — 마운트 때 한 번 읽고 `history.replaceState`로 쿼리 제거 |
+| `EMAIL_ALREADY_EXISTS`가 Spec은 "이메일 아래", 코드는 폼 아래 | `authFailure`가 그 코드를 `fields.email`로 매핑. 위치를 테스트로 고정 |
+| 회원가입 규칙 체크리스트는 원본에 없던 구획 (프로토타입 계약 §공통 1) | 제거. 정책 안내는 placeholder에 남는다 |
+| 버튼 `onClick`+`form onSubmit` 이중 배선 — Enter만 네이티브 검증이 끼어든다 | `onClick` 제거, 세 폼에 `noValidate`. 제출 경로는 `onSubmit` 하나 |
+| refreshToken 저장의 잔여 위험이 Spec에 없다 | §세션 저장에 3줄 추가 (유출 영향·서버 완화 의존·HttpOnly 쿠키를 택하지 않은 이유) |
+| 더블클릭·"다시 보내기"·필드 오류 위치·`keep=false` 미검증 | 화면 테스트 4개 추가 (총 445 통과) |
+| `PrototypeV7App.test.tsx`의 `unstubAllGlobals`가 본문 끝에 있어 누출 가능 | `afterEach`로 이동 |
+
+남은 권고(이 브랜치 밖): AUTH-01 요청 제한은 서버 미구현(S15P21A308-230). Refresh Token 저장 위치(FE 저장소 vs
+HttpOnly 쿠키)는 Gateway가 쿠키를 발급하지 않는 현 구조와 묶인 결정이라 BE-040에서 다룬다.
