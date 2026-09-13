@@ -63,7 +63,7 @@ Event Contract 변경 여부:
   - `session.ts` — zustand 스토어. `{ accessToken, refreshToken, user }`. **refreshToken만** 저장소에 남긴다:
     "로그인 상태 유지" 켬 → `localStorage`, 끔 → `sessionStorage`. accessToken은 메모리.
   - `useLocalAuth.ts` — TanStack `useMutation` 5개 + `ApiError` → 사용자 문구·필드 오류 매핑.
-  - `authErrorMessage(error)` — 코드별 문구. 서버 `message`가 있으면 그것을 우선 쓴다(사용자 노출용으로 작성됨, `ErrorCode` 주석).
+  - `authFailure(error)` — `{ message, fields }`. 서버 `message`는 사용자 노출용으로 작성돼 있어(`ErrorCode` 주석) 그대로 쓴다.
 - `pages/ui/onboarding.tsx`의 `LoginScreen`·`SignupScreen`·`ResetPassword`에 훅 연결. 구획·순서·폭(420/400)·
   폰트·간격은 그대로. 추가되는 것은 (a) 표시 이름 입력, (b) 입력 아래 오류 한 줄(`--fs-xs`, 붉은색), (c) 제출 중
   버튼 비활성 + 문구("로그인 중…"), (d) 회원가입 이메일 blur 시 중복 확인 힌트.
@@ -118,7 +118,7 @@ Event Contract 변경 여부:
 
 ### 재설정 흐름
 
-`ask`(이메일 입력) → `AUTH-13` 202 → `sent`(원본 안내) → 메일 링크 `/#reset-new?token=…` → `new` → `AUTH-14` 204 →
+`ask`(이메일 입력) → `AUTH-13` 202 → `sent`(원본 안내) → 메일 링크 `/?token=…#reset-new`(해시에 쿼리를 붙이면 프로토타입 화면 판정이 깨진다) → `new` → `AUTH-14` 204 →
 `login`으로. `sent`의 "다시 보내기"는 같은 이메일로 `AUTH-13` 재호출. `new`에 `token`이 없으면 제출 비활성 + 안내.
 
 ## API 영향
