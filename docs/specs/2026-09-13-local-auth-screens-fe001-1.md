@@ -148,3 +148,18 @@ Event Contract 변경 여부:
 | `useLocalAuth.test.tsx` | 코드→문구·필드 매핑, 회원가입 재시도 시 같은 Idempotency-Key, 성공 뒤 새 키 |
 | `auth-screens.test.tsx` | `/#login` 성공 → `#guide` 이동·세션 저장 / 401 문구 / `/#signup` 닉네임 포함 전송·동의 없이 비활성·409 표시 / `/#reset` 202 → sent / `#reset-new?token=` 204 → login / token 없음 비활성 |
 | 시각 | 원본과 같은 420px 폼·간격. 추가 입력 1개와 오류 줄 외 구획 변화 없음 (구현 후 브라우저 확인 기록) |
+
+## 검증 기록
+
+- `vitest run`: 37 파일 / **443 테스트 통과** (신규 18: 세션 저장 3 · 훅·헬퍼 7 · 화면 흐름 8). `tsc -b`·`oxlint`·`vite build` 통과.
+- 기존 `PrototypeV7App.test.tsx`의 두 기대를 바꿨다 — "회원가입 버튼이 처음부터 활성"(약관 자동 동의)과
+  "로그인 버튼만 누르면 연결 안내로 이동"(서버 없는 가짜 성공). 둘 다 §요구사항과 차이에서 제거한 데모 동작이다.
+  렌더 헬퍼에 `QueryClientProvider`를 감쌌다 — 앱과 같은 Provider 구성이다.
+- 디자인 시스템 `Input`에 `useId`로 라벨-입력 연결(`htmlFor`/`id`)을 추가했다. 스크린리더·라벨 클릭·테스트 조회가
+  이것에 의존한다 (FE-018 접근성 범위이지만 이 화면을 테스트하려면 필요했다). `onFocus`/`onBlur`를 consumer 것과
+  함께 호출하도록 고쳤다 — 이전에는 consumer의 `onBlur`가 내부 포커스 상태 갱신을 덮어썼다.
+- **브라우저 시각 대조 미수행.** 이 세션에는 브라우저가 없다. 마크업 변화는 (a) 회원가입에 "표시 이름" `Input` 1개,
+  (b) 입력 아래 오류 한 줄(`--fs-xs`, `--danger-text`), (c) `div`→`form`(같은 style), (d) 버튼 문구의 진행 중 표시다.
+  구획·폭(420/400)·간격·폰트는 원본 그대로다. MR 전에 `/#login`·`/#signup`·`/#reset`·`/?token=x#reset-new`를
+  원본과 같은 viewport로 대조하고 결과를 여기 추가한다.
+- 실제 Gateway→Auth 왕복은 미수행. fetch 스텁으로 계약 응답(200/201/202/204/401/409/410)만 확인했다.
