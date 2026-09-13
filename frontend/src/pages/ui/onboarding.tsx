@@ -10,6 +10,9 @@ import {
   INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel,
   useBusinesses, useCreateBusiness, useSelectedBusiness
 } from '@/features/business'
+import {
+  PROVIDER_LABELS, useIdentityVerification, useLinkIdentity, verificationFailureMessage
+} from '@/features/identity'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -541,6 +544,101 @@ const LFASSET = A;
             }}>이미 등록한 가게 고르기</button>
           ) : null}
         </form>
+      </prototypeWindow.Page>
+    );
+  };
+
+  /*
+   * FE-023 — 가입·첫 로그인 직후 본인인증 (AUTH-08·09·10).
+   *
+   * 자리가 여기인 이유: 같은 사람이 이메일과 카카오로 각각 들어오면 계정이 둘 생기고, 서버는
+   * 이메일이 같아도 합치지 않는다 (BR-025·026). 합치는 유일한 통로가 CI 확인이라, 계정이
+   * 만들어진 **직후** — 사업장을 만들기 전 — 에 물어야 중복 계정 위에 데이터가 쌓이지 않는다.
+   * 마이페이지의 같은 기능은 여기서 건너뛴 사람을 위한 fallback 이다.
+   *
+   * AUTH-08 이 Bearer 를 요구하므로 세션이 열린 뒤에만 부를 수 있다 — 그래서 가입 *전*이 아니라
+   * 가입 *직후* 다. 마크업은 SignupScreen(폼 420 · Button lg full · 동의 체크)을 그대로 쓴다.
+   */
+  prototypeWindow.VerifyScreen = function VerifyScreen({ onNext }) {
+    const verify = useIdentityVerification();
+    const link = useLinkIdentity();
+    const [verified, setVerified] = React.useState(null);
+    /* 동의는 사용자가 눌러야 한다 — 병합은 되돌릴 수 없다 (FR-AUTH-009) */
+    const [consent, setConsent] = React.useState(false);
+    const verifyFailure = verificationFailureMessage(verify.error);
+    const linkFailure = link.error ? authFailure(link.error).message : null;
+    const skip = () => onNext && onNext();
+
+    const H = ({ title, body }) => (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center', width: 480 }}>
+        <span style={{ font: '700 24px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{title}</span>
+        <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span>
+      </span>
+    );
+    const Later = ({ label }) => (
+      <button type="button" onClick={skip} style={{
+        all: 'unset', cursor: 'pointer', alignSelf: 'center',
+        font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
+      }}>{label}</button>
+    );
+
+    /* 인증은 됐고 합칠 계정이 없다 — 실패가 아니다 */
+    if (verified && !verified.linkable) {
+      return (
+        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+          <H title="본인인증을 마쳤어요" body="합칠 다른 계정은 없었어요. 이제 가게를 등록해 볼까요?" />
+          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <Button variant="primary" size="lg" trailing="›" full onClick={skip}>계속하기</Button>
+          </div>
+        </prototypeWindow.Page>
+      );
+    }
+
+    /* CI 가 같은 계정을 찾았다 — 동의를 받은 뒤에만 합친다 */
+    if (verified && verified.linkable && verified.linkCandidate) {
+      const c = verified.linkCandidate;
+      return (
+        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+          <H title="같은 분이 만든 계정을 찾았어요"
+            body={(c.maskedEmail || '이메일 미등록') + ' · ' + (c.providers || []).map(p => PROVIDER_LABELS[p] || p).join('·') + ' 로 만든 계정이에요. 합치면 어느 방법으로 들어와도 같은 가게가 보여요. 되돌릴 수 없어요.'} />
+          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <button type="button" onClick={() => setConsent(v => !v)} style={{
+              all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
+            }}>
+              <span style={{
+                width: 16, height: 16, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: consent ? 'var(--ink-900)' : 'var(--white)', border: '1px solid ' + (consent ? 'var(--ink-900)' : 'var(--line-strong)'),
+                color: 'var(--white)', font: 'var(--fw-bold) 9px/1 var(--font-ui)'
+              }}>{consent ? '✓' : ''}</span>
+              <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.5 var(--font-ui)', color: 'var(--text-body)' }}>
+                두 계정을 하나로 합치는 데 동의해요. <span style={{ color: 'var(--text-muted)' }}>(필수)</span>
+              </span>
+            </button>
+            <FieldError text={linkFailure} />
+            <Button variant="primary" size="lg" trailing="›" full disabled={!consent || link.isPending}
+              onClick={() => link.mutate(
+                { identityVerificationId: verified.identityVerificationId, targetUserId: c.userId },
+                { onSuccess: skip })}>
+              {link.isPending ? '합치는 중…' : '계정 합치고 계속하기'}
+            </Button>
+            <Later label="합치지 않고 따로 쓸게요" />
+          </div>
+        </prototypeWindow.Page>
+      );
+    }
+
+    return (
+      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+        <H title="본인인증을 해주세요" body="다른 방법으로 만든 계정이 있는지 확인해요. 같은 분이면 하나로 합쳐 드려요." />
+        <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <FieldError text={verifyFailure} />
+          <Button variant="primary" size="lg" trailing="›" full disabled={verify.isPending}
+            onClick={() => { verify.reset(); verify.mutate(undefined, { onSuccess: setVerified }); }}>
+            {verify.isPending ? '인증하는 중…' : '휴대폰 본인인증하기'}
+          </Button>
+          {/* 건너뛰면 중복 계정이 남을 수 있다 — 사용자의 선택이고, 마이페이지에서 다시 할 수 있다 */}
+          <Later label="나중에 할게요" />
+        </div>
       </prototypeWindow.Page>
     );
   };

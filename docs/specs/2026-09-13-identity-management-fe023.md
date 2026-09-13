@@ -153,3 +153,46 @@ cd frontend && npm run test -- --run     # 40 files · 467 tests, 실패 0
 
 `src/features/identity` 만: **22개 통과**. 브라우저(headless Chrome)로 마이페이지에
 '본인인증' 버튼과 제공자 안내가 뜨는 것을 확인했다.
+
+---
+
+## 2026-09-13 (3) — 본인인증의 자리를 가입 직후로 옮김
+
+2차에서 본인인증 시작점을 **마이페이지에만** 두었다. 잘못된 자리였다. 같은 사람이 이메일로 가입한 뒤
+카카오로 처음 들어오면 그 순간 계정이 둘이 되는데, 마이페이지는 그 사람이 나중에 찾아가야 하는 곳이다.
+그 사이 두 번째 계정 위에 사업장·데이터가 쌓인다. **합칠 기회는 계정이 만들어진 직후, 사업장을 만들기
+전에** 주어야 한다.
+
+`AUTH-08` 이 `Authorization: Bearer` 를 요구하므로 세션이 열린 *뒤*에만 부를 수 있다 — 그래서
+가입 *전*이 아니라 가입 *직후* 다.
+
+### 흐름
+
+```
+signup ──→ verify ──→ business ──→ guide
+login  ──────────────→ business          (기존 사용자, 이미 인증했거나 건너뛴 사람)
+social first login (isNewUser) ──→ verify   ← FE-001-2(335) 가 버튼을 붙일 때 이 자리로 보낸다
+```
+
+- `#verify` — `prototypeWindow.VerifyScreen`. SignupScreen 과 같은 마크업(폼 420 · Button lg full · 동의 체크).
+- 세 단계: 시작(본인인증하기 / 나중에 할게요) → 합칠 계정 없음(계속하기) / 있음(동의 → 계정 합치고 계속하기 / 합치지 않고 따로 쓸게요).
+- 마이페이지의 본인인증은 **건너뛴 사람의 fallback** 으로 남긴다. 두 자리가 같은 훅(`useIdentityVerification`·`useLinkIdentity`)을 쓴다.
+
+### 브랜치
+
+251 을 336 위로 리베이스했다. `verify` 가 `business` 앞에 와야 하는데 `business` 는 336 에만 있었다.
+251 의 기존 커밋은 `PrototypeV7App`·`onboarding.tsx` 를 건드리지 않아 충돌 없이 올라갔다.
+**MR 은 336 병합 뒤에 낸다.**
+
+### 검증 (3차)
+
+```
+cd frontend && npx tsc --noEmit && npm run lint   # 통과
+cd frontend && npm run test -- --run             # 43 files · 490 tests, 실패 0
+```
+
+`#verify` 테스트 7건: 초기 상태에서 서버 호출 없음 · 건너뛰기 → `#business` · 합칠 계정 없음 → 계속하기 ·
+동의 전 합치기 비활성 · 동의 후 AUTH-10 → 새 토큰 → `#business` · 따로 쓰기 → 연결 미호출 · 취소 → AUTH-09 미호출.
+334 의 가입 흐름 단언을 `#business` → `#verify` 로 갱신했다(로그인은 그대로 `#business`).
+
+**여전히 실물 휴대폰 인증은 수행하지 않았다.** 소셜 첫 로그인 → `#verify` 연결은 335 가 버튼을 만들 때 붙인다.

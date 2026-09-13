@@ -123,7 +123,7 @@ describe('/#signup', () => {
     expect(submit).toBeEnabled()
     await user.click(submit)
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#verify'))
     const { url, init, body } = sentBody(fetchMock, 1)
     expect(url).toBe('/api/v1/auth/signup')
     expect(new Headers(init.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
