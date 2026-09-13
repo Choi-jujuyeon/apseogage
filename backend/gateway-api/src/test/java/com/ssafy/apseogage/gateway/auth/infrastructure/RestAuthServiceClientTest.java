@@ -162,4 +162,42 @@ class RestAuthServiceClientTest {
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.SERVICE_UNAVAILABLE);
 	}
+
+	/**
+	 * 경로에 들어가는 식별자는 <b>한 번만</b> 인코딩된다.
+	 *
+	 * <p>미리 {@code URLEncoder} 로 인코딩해 문자열에 이어붙이면 RestClient 가 그 결과를 다시
+	 * 인코딩해 {@code %2F} 가 {@code %252F} 로 나간다. 이메일 쿼리(AUTH-01)에서 이미 겪은 일이라
+	 * 경로 변수도 같은 규칙 — 템플릿 변수 — 으로 맞췄다. 값을 그대로 넘겨도 경로 구분자가
+	 * 살아나지 않는지 여기서 고정한다.
+	 */
+	@Test
+	void encodesPathIdentifiersExactlyOnce() throws Exception {
+		AtomicReference<String> rawPath = new AtomicReference<>();
+		AtomicReference<String> decodedPath = new AtomicReference<>();
+		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+		server.createContext("/internal/auth/identity-verifications", exchange -> {
+			rawPath.set(exchange.getRequestURI().getRawPath());
+			decodedPath.set(exchange.getRequestURI().getPath());
+			byte[] response = "{}".getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, response.length);
+			exchange.getResponseBody().write(response);
+			exchange.close();
+		});
+		server.start();
+		try {
+			RestAuthServiceClient client = new RestAuthServiceClient(
+					"http://localhost:" + server.getAddress().getPort());
+
+			client.verifyIdentityVerification(42L, "request-123", "iv_a/b");
+
+			// 한 번 인코딩됐다 — `%2F` 이지 `%252F` 가 아니다.
+			assertThat(rawPath.get()).isEqualTo("/internal/auth/identity-verifications/iv_a%2Fb/verify");
+			// 디코딩하면 원래 값이다. 경로가 한 칸 더 갈라지지 않는다.
+			assertThat(decodedPath.get()).isEqualTo("/internal/auth/identity-verifications/iv_a/b/verify");
+		} finally {
+			server.stop(0);
+		}
+	}
 }
