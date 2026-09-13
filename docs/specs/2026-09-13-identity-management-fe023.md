@@ -196,3 +196,54 @@ cd frontend && npm run test -- --run             # 43 files · 490 tests, 실패
 334 의 가입 흐름 단언을 `#business` → `#verify` 로 갱신했다(로그인은 그대로 `#business`).
 
 **여전히 실물 휴대폰 인증은 수행하지 않았다.** 소셜 첫 로그인 → `#verify` 연결은 335 가 버튼을 만들 때 붙인다.
+
+---
+
+## 2026-09-13 (4) — 모달·로딩 장면 · "합치기 404"의 진짜 원인
+
+### 화면
+
+`#verify` 를 **한 화면 + 모달 세 개**로 바꿨다. 1번 화면(본인인증을 해주세요)은 항상 깔려 있고,
+그 위에 상태별 모달이 뜬다. 모달은 simulation 의 확인 다이얼로그(`PrototypeDialog` · scrim · 460 ·
+radius 20 · `lfRise`)와 같은 오버레이·카드를 그대로 쓴다.
+
+| 상태 | 모달 | 닫기 |
+|---|---|---|
+| 인증 창 열림 (`verify.isPending`) | 3D 장면 + "본인인증을 진행하고 있어요" | **불가** — PortOne 창을 끝내거나 취소해야 돌아온다 |
+| 인증 완료 · 합칠 계정 없음 | "본인인증을 마쳤어요" → 계속하기 | 닫으면 계속하기와 같다 |
+| 인증 완료 · 합칠 계정 있음 | 후보(마스킹 이메일·제공자) + 동의 + 합치기 / 따로 쓰기 | 닫으면 따로 쓰기와 같다 |
+
+3D 장면은 simulation 의 기존 문법(`perspective` · `lfDisc` · `lfOrbit` · `lfFloatCard`)만 쓴다 —
+새 키프레임·라이브러리 없음. 장식이라 `aria-hidden` 이고 상태는 `role="status"` 문장이 전한다.
+`prefers-reduced-motion` 은 기존 `.prototype-dialog-overlay *` 규칙이 이미 끈다.
+
+### "합치기를 누르면 요청하신 정보를 찾을 수 없습니다"의 원인
+
+**코드 버그가 아니었다.** 로컬에 서버가 두 세트 떠 있었고 브라우저(5173 → 8080 → 8084)가
+**428 이전 Auth 빌드**를 봤다. 그 빌드에는 `AUTH-08·09`(427)는 있고 `AUTH-10 /internal/auth/identities/link`(428)가
+없어, Spring `NoResourceFound` → `RESOURCE_NOT_FOUND` "요청하신 정보를 찾을 수 없습니다." 가 그대로
+Gateway 를 지나 화면에 왔다. 화면의 `por***@example.com` 은 더미가 아니라 이니시스 **테스트 채널이 모든
+사용자에게 같은 테스트 CI** 를 돌려줘 user 1(427 실연동 계정)과 일치한 실제 결과다.
+
+조치: 8080·8084 를 현재 트리로 재시작하고 별도로 띄웠던 8090·8094·5199 를 내려 스택을 하나로 만들었다.
+
+### 남긴 관찰 (LOW, 428 몫)
+
+Auth 버전이 다른 두 프로세스가 Redis 를 공유하면, 옛 빌드가 쓴 `auth:iv:*` 기록(`verified:true`, `ownCiConfirmed` 없음)을
+새 빌드가 `boolean ownCiConfirmed` 로 읽지 못해 `503 SERVICE_UNAVAILABLE` 이 난다. 운영은 단일 버전이라
+발생하지 않지만, 롤링 배포 중에는 같은 상황이 된다. `ownCiConfirmed` 를 `Boolean`(기본 false) 로 받거나
+`FAIL_ON_NULL_FOR_PRIMITIVES` 를 끄는 것이 맞다 — 428 MR 코멘트로 넘긴다.
+
+### 검증 (4차)
+
+```
+cd frontend && npx tsc --noEmit && npm run lint   # 통과
+cd frontend && npm run test -- --run             # 아래 실행 기록
+```
+
+모달·로딩 테스트 2건 추가: 인증 중 닫을 수 없는 모달 + `role=status` + 뒤 화면 유지 · 후보 발견 시 모달.
+**모달 상태는 headless 로 클릭할 수 없어 스크린샷을 찍지 못했다.** 오버레이·카드 스타일은 승인된 다이얼로그에서 그대로 복제했다.
+
+실행 기록 (4차): `tsc`·`oxlint` 통과 · **44 files · 496 tests, 실패 0** (`#verify` 9건 포함).
+로딩 모달의 `label` 은 제목과 같게 둔다 — Radix `Dialog.Title` 이 있으면 접근성 이름은 제목 텍스트가 되어
+`aria-label` 이 밀린다. 둘이 다르면 스크린리더가 듣는 이름과 코드가 적은 이름이 갈린다.

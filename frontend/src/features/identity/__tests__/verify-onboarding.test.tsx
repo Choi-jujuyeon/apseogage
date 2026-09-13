@@ -157,3 +157,37 @@ describe('/#verify 가입 직후 본인인증', () => {
     expect(window.location.hash).toBe('#verify')
   })
 })
+
+describe('/#verify 모달·로딩', () => {
+  it('인증 중에는 3D 장면이 있는 닫을 수 없는 모달이 뜨고, 뒤 화면은 남아 있다', async () => {
+    let release!: (o: VerificationOutcome) => void
+    stubFetch(started(), verifiedAlone())
+    setIdentityVerifier(() => new Promise<VerificationOutcome>((r) => { release = r }))
+    const user = userEvent.setup()
+    at('/#verify')
+
+    await user.click(await screen.findByRole('button', { name: /휴대폰 본인인증하기/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: '본인인증을 진행하고 있어요' })
+    expect(dialog).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('열린 인증 창에서')
+    // 뒤 화면(1번)은 그대로다 — 모달이 그 위에 떠 있다.
+    expect(screen.getByText('본인인증을 해주세요')).toBeInTheDocument()
+
+    release({ done: true })
+    await screen.findByRole('dialog', { name: '본인인증을 마쳤어요' })
+  })
+
+  it('합칠 계정을 찾으면 1번 화면 위에 모달로 뜬다', async () => {
+    stubFetch(started(), verifiedLinkable())
+    verifierReturning({ done: true })
+    const user = userEvent.setup()
+    at('/#verify')
+
+    await user.click(await screen.findByRole('button', { name: /휴대폰 본인인증하기/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: '같은 분이 만든 계정을 찾았어요' })
+    expect(dialog).toBeInTheDocument()
+    expect(screen.getByText('본인인증을 해주세요')).toBeInTheDocument()
+  })
+})

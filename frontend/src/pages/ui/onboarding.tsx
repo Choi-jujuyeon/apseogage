@@ -14,6 +14,7 @@ import {
   PROVIDER_LABELS, useIdentityVerification, useLinkIdentity, verificationFailureMessage
 } from '@/features/identity'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
+import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 const LFASSET = A;
 (function () {
   const { Panel, Button, Badge, TipBox, ProgressSteps, StatCard, GameCard, LineChart, InsightItem, Input } = prototypeWindow.DS;
@@ -568,6 +569,7 @@ const LFASSET = A;
     const verifyFailure = verificationFailureMessage(verify.error);
     const linkFailure = link.error ? authFailure(link.error).message : null;
     const skip = () => onNext && onNext();
+    const c = verified && verified.linkable ? verified.linkCandidate : null;
 
     const H = ({ title, body }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center', width: 480 }}>
@@ -575,57 +577,76 @@ const LFASSET = A;
         <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span>
       </span>
     );
-    const Later = ({ label }) => (
-      <button type="button" onClick={skip} style={{
+    const Later = ({ label, onClick = skip }) => (
+      <button type="button" onClick={onClick} style={{
         all: 'unset', cursor: 'pointer', alignSelf: 'center',
         font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
       }}>{label}</button>
     );
 
-    /* 인증은 됐고 합칠 계정이 없다 — 실패가 아니다 */
-    if (verified && !verified.linkable) {
-      return (
-        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-          <H title="본인인증을 마쳤어요" body="합칠 다른 계정은 없었어요. 이제 가게를 등록해 볼까요?" />
-          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <Button variant="primary" size="lg" trailing="›" full onClick={skip}>계속하기</Button>
-          </div>
-        </prototypeWindow.Page>
-      );
-    }
+    /* 모달 공통 — simulation 의 확인 다이얼로그와 같은 오버레이·카드 (scrim · 460 · radius 20 · lfRise) */
+    const OVERLAY = {
+      position: 'fixed', inset: 0, zIndex: 200, background: 'var(--scrim)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
+    };
+    const CARD = {
+      width: 460, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 20,
+      padding: '28px 28px 24px', background: 'var(--white)', borderRadius: 20,
+      boxShadow: '0 24px 60px rgba(23,21,20,.22)',
+      animation: 'lfRise .24s cubic-bezier(.22,.8,.2,1) both', textAlign: 'left'
+    };
+    const Title = ({ children }) => (
+      <PrototypeDialogTitle style={{ margin: 0, font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>{children}</PrototypeDialogTitle>
+    );
+    const Body = ({ children }) => (
+      <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.65 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{children}</span>
+    );
 
-    /* CI 가 같은 계정을 찾았다 — 동의를 받은 뒤에만 합친다 */
-    if (verified && verified.linkable && verified.linkCandidate) {
-      const c = verified.linkCandidate;
+    /*
+     * 인증 중 장면 — simulation 의 3D 장면 문법(perspective · lfDisc · lfOrbit · lfFloatCard)을 그대로 쓴다.
+     * 접힌 원판 위에서 고리가 돌고, 신분증·휴대폰·체크 세 장이 떠 있다. 장식이라 aria-hidden 이고,
+     * 상태는 role="status" 문장이 전한다.
+     */
+    const VerifyingScene = () => {
+      const TILES = [
+        { dx: -46, dy: -8, delay: 0, bg: 'var(--ink-900)', fg: 'var(--white)', label: 'ID' },
+        { dx: 34, dy: -26, delay: .45, bg: '#FAE100', fg: 'var(--ink-900)', label: '📱' },
+        { dx: 8, dy: 22, delay: .9, bg: 'var(--white)', fg: 'var(--money-in)', label: '✓' }
+      ];
       return (
-        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-          <H title="같은 분이 만든 계정을 찾았어요"
-            body={(c.maskedEmail || '이메일 미등록') + ' · ' + (c.providers || []).map(p => PROVIDER_LABELS[p] || p).join('·') + ' 로 만든 계정이에요. 합치면 어느 방법으로 들어와도 같은 가게가 보여요. 되돌릴 수 없어요.'} />
-          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <button type="button" onClick={() => setConsent(v => !v)} style={{
-              all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
+        <span aria-hidden="true" style={{ position: 'relative', width: 240, height: 170, alignSelf: 'center', perspective: '620px', display: 'block' }}>
+          <span style={{
+            position: 'absolute', left: '50%', top: '58%', width: 200, height: 200, marginLeft: -100, marginTop: -100,
+            borderRadius: 999, border: '2px dashed rgba(23,21,20,.16)', transformStyle: 'preserve-3d',
+            animation: 'lfDisc 2.6s linear infinite'
+          }} />
+          <span style={{
+            position: 'absolute', left: '50%', top: '58%', width: 140, height: 140, marginLeft: -70, marginTop: -70,
+            borderRadius: 999, border: '2px solid rgba(23,21,20,.1)', borderTopColor: '#FAE100', borderRightColor: '#FAE100',
+            transformStyle: 'preserve-3d', animation: 'lfOrbit 1.5s linear infinite'
+          }} />
+          <span style={{
+            position: 'absolute', left: '50%', top: '58%', width: 84, height: 84, marginLeft: -42, marginTop: -42,
+            borderRadius: 999, border: '2px solid rgba(23,21,20,.08)', borderBottomColor: 'var(--ink-900)',
+            transformStyle: 'preserve-3d', animation: 'lfOrbit 2.2s linear infinite reverse'
+          }} />
+          {TILES.map(t => (
+            <span key={t.label} style={{
+              position: 'absolute', left: '50%', top: '40%', width: 84, height: 54, marginLeft: -42, marginTop: -27,
+              transform: 'translate(' + t.dx + 'px,' + t.dy + 'px)', transformStyle: 'preserve-3d'
             }}>
               <span style={{
-                width: 16, height: 16, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: consent ? 'var(--ink-900)' : 'var(--white)', border: '1px solid ' + (consent ? 'var(--ink-900)' : 'var(--line-strong)'),
-                color: 'var(--white)', font: 'var(--fw-bold) 9px/1 var(--font-ui)'
-              }}>{consent ? '✓' : ''}</span>
-              <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.5 var(--font-ui)', color: 'var(--text-body)' }}>
-                두 계정을 하나로 합치는 데 동의해요. <span style={{ color: 'var(--text-muted)' }}>(필수)</span>
-              </span>
-            </button>
-            <FieldError text={linkFailure} />
-            <Button variant="primary" size="lg" trailing="›" full disabled={!consent || link.isPending}
-              onClick={() => link.mutate(
-                { identityVerificationId: verified.identityVerificationId, targetUserId: c.userId },
-                { onSuccess: skip })}>
-              {link.isPending ? '합치는 중…' : '계정 합치고 계속하기'}
-            </Button>
-            <Later label="합치지 않고 따로 쓸게요" />
-          </div>
-        </prototypeWindow.Page>
+                position: 'absolute', inset: 0, borderRadius: 10, background: t.bg, color: t.fg,
+                border: '1px solid rgba(23,21,20,.12)', boxShadow: '0 14px 28px rgba(23,21,20,.18)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                font: 'var(--fw-bold) 18px/1 var(--font-ui)',
+                animation: 'lfFloatCard 2.8s ease-in-out ' + t.delay + 's infinite'
+              }}>{t.label}</span>
+            </span>
+          ))}
+        </span>
       );
-    }
+    };
 
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
@@ -639,6 +660,67 @@ const LFASSET = A;
           {/* 건너뛰면 중복 계정이 남을 수 있다 — 사용자의 선택이고, 마이페이지에서 다시 할 수 있다 */}
           <Later label="나중에 할게요" />
         </div>
+
+        {/* 인증 창이 열려 있는 동안. 닫을 수 없다 — PortOne 창을 끝내거나 취소해야 돌아온다 */}
+        {verify.isPending ? (
+          <PrototypeDialog label="본인인증을 진행하고 있어요" onClose={() => {}} style={OVERLAY}>
+            <span style={{ ...CARD, alignItems: 'center', textAlign: 'center', gap: 16 }}>
+              <VerifyingScene />
+              <Title>본인인증을 진행하고 있어요</Title>
+              <Body><span role="status">열린 인증 창에서 휴대폰 인증을 마쳐 주세요. 끝나면 이 화면이 바로 이어져요.</span></Body>
+            </span>
+          </PrototypeDialog>
+        ) : null}
+
+        {/* 인증은 됐고 합칠 계정이 없다 — 실패가 아니다 */}
+        {verified && !verified.linkable ? (
+          <PrototypeDialog label="본인인증을 마쳤어요" onClose={skip} style={OVERLAY}>
+            <span style={CARD}>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Title>본인인증을 마쳤어요</Title>
+                <Body>합칠 다른 계정은 없었어요. 이제 가게를 등록해 볼까요?</Body>
+              </span>
+              <Button variant="primary" size="lg" trailing="›" full onClick={skip}>계속하기</Button>
+            </span>
+          </PrototypeDialog>
+        ) : null}
+
+        {/* CI 가 같은 계정을 찾았다 — 동의를 받은 뒤에만 합친다 (FR-AUTH-009) */}
+        {c ? (
+          <PrototypeDialog label="같은 분이 만든 계정을 찾았어요" onClose={skip} style={OVERLAY}>
+            <span style={CARD}>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Title>같은 분이 만든 계정을 찾았어요</Title>
+                <Body>
+                  <b style={{ color: 'var(--text-title)', fontWeight: 'var(--fw-bold)' }}>{c.maskedEmail || '이메일 미등록'}</b>
+                  {' · ' + (c.providers || []).map(p => PROVIDER_LABELS[p] || p).join('·') + ' 로 만든 계정이에요. 합치면 어느 방법으로 들어와도 같은 가게가 보여요. 되돌릴 수 없어요.'}
+                </Body>
+              </span>
+              <button type="button" onClick={() => setConsent(v => !v)} style={{
+                all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
+              }}>
+                <span style={{
+                  width: 16, height: 16, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: consent ? 'var(--ink-900)' : 'var(--white)', border: '1px solid ' + (consent ? 'var(--ink-900)' : 'var(--line-strong)'),
+                  color: 'var(--white)', font: 'var(--fw-bold) 9px/1 var(--font-ui)'
+                }}>{consent ? '✓' : ''}</span>
+                <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.5 var(--font-ui)', color: 'var(--text-body)' }}>
+                  두 계정을 하나로 합치는 데 동의해요. <span style={{ color: 'var(--text-muted)' }}>(필수)</span>
+                </span>
+              </button>
+              <FieldError text={linkFailure} />
+              <span style={{ display: 'flex', gap: 8 }}>
+                <Button variant="secondary" size="lg" full onClick={skip}>합치지 않고 따로 쓸게요</Button>
+                <Button variant="primary" size="lg" full disabled={!consent || link.isPending}
+                  onClick={() => link.mutate(
+                    { identityVerificationId: verified.identityVerificationId, targetUserId: c.userId },
+                    { onSuccess: skip })}>
+                  {link.isPending ? '합치는 중…' : '계정 합치고 계속하기'}
+                </Button>
+              </span>
+            </span>
+          </PrototypeDialog>
+        ) : null}
       </prototypeWindow.Page>
     );
   };
