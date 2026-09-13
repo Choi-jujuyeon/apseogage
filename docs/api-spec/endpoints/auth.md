@@ -15,9 +15,9 @@
 | `AUTH-07` | 로그아웃 | `POST` | `/auth/logout` | `READY` | 최주연 |
 | `AUTH-08` | 본인인증 시작 | `POST` | `/auth/identity-verifications` | `READY` | 최주연 |
 | `AUTH-09` | 본인인증 결과 검증 | `POST` | `/auth/identity-verifications/{identityVerificationId}/verify` | `READY` | 최주연 |
-| `AUTH-10` | 계정 연결 | `POST` | `/auth/identities/link` | `REVIEW` | 최주연 |
-| `AUTH-11` | 연결된 로그인 수단 조회 | `GET` | `/auth/identities` | `REVIEW` | 최주연 |
-| `AUTH-12` | 로그인 수단 해제 | `DELETE` | `/auth/identities/{authIdentityId}` | `REVIEW` | 최주연 |
+| `AUTH-10` | 계정 연결 | `POST` | `/auth/identities/link` | `READY` | 최주연 |
+| `AUTH-11` | 연결된 로그인 수단 조회 | `GET` | `/auth/identities` | `READY` | 최주연 |
+| `AUTH-12` | 로그인 수단 해제 | `DELETE` | `/auth/identities/{authIdentityId}` | `READY` | 최주연 |
 | `AUTH-13` | 비밀번호 재설정 메일 요청 | `POST` | `/auth/password-reset-requests` | `READY` | 최주연 |
 | `AUTH-14` | 비밀번호 재설정 확정 | `POST` | `/auth/password-resets` | `READY` | 최주연 |
 
@@ -1389,6 +1389,10 @@ POST /api/v1/auth/identities/link
 | 409 | `ALREADY_LINKED` · 이미 연결된 수단 |
 | 422 | `CONSENT_REQUIRED` · `consent`가 false |
 | 422 | `VERIFICATION_EXPIRED` · 연결 유효 시간 초과. 본인인증부터 재시도 |
+| 409 | `VERIFICATION_NOT_COMPLETED` · 아직 AUTH-09 검증을 마치지 않은 식별자 |
+| 404 | `IDENTITY_NOT_FOUND` · 옮길 로그인 수단이 없음 (이미 연결된 뒤의 재요청) |
+
+> 성공한 연결은 본인인증 기록을 소비한다. 같은 `Idempotency-Key` 재요청은 수단을 두 번 옮기지 않으며 `404 VERIFICATION_NOT_FOUND`다 — 토큰이 든 응답은 재전송하지 않는다 (NFR-008). 호출자 계정의 사업장·데이터는 옮기지 않는다.
 
 ---
 
@@ -1443,7 +1447,7 @@ POST /auth/identities/link
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) · Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
 
 ## [AUTH-11] 연결된 로그인 수단 조회
 
@@ -1489,7 +1493,9 @@ GET /api/v1/auth/identities
 | identities[].authIdentityId | 로그인 수단 ID | String | O | `aid_01JT5A` |
 | identities[].provider | 제공자. `LOCAL` \| `TOSS` \| `KAKAO` | String(ENUM) | O | `KAKAO` |
 | identities[].maskedIdentifier | 마스킹 로그인 식별자 | String | O | `ka***@kakao` |
-| identities[].status | 연결 상태. `ACTIVE` \| `UNLINKED` | String(ENUM) | O | `ACTIVE` |
+| identities[].status | 연결 상태. `ACTIVE` \
+> 해제는 행 삭제라 해제된 수단은 목록에서 사라진다. 그래서 `status`는 항상 `ACTIVE`다 (Spec §요구사항과 차이).
+| `UNLINKED` | String(ENUM) | O | `ACTIVE` |
 | identities[].linkedAt | 연결 시각 | String | O | `2026-09-05T12:15:00+09:00` |
 | identities[].lastUsedAt | 마지막 로그인 시각 | String | X | `2026-09-05T12:15:00+09:00` |
 | identities[].removable | 해제 가능 여부. 마지막 1개는 false | boolean | O | true |
@@ -1575,7 +1581,7 @@ GET /auth/identities
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) · Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
 
 ## [AUTH-12] 로그인 수단 해제
 
@@ -1717,6 +1723,10 @@ DELETE /auth/identities/{authIdentityId}
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
 ---
+
+
+
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) · Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
 
 ## [AUTH-13] 비밀번호 재설정 메일 요청
 
