@@ -133,6 +133,22 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	}
 
 	@Override
+	public AuthResponse startSignupVerification(UUID idempotencyKey, String requestId) {
+		return forward(HttpMethod.POST, "/internal/auth/signup-verifications", requestId, null,
+				"가입 전 본인인증 시작",
+				headers -> headers.set("Idempotency-Key", idempotencyKey.toString()));
+	}
+
+	@Override
+	public AuthResponse verifySignupVerification(
+			String requestId, String identityVerificationId) {
+		return forward(HttpMethod.POST,
+				"/internal/auth/signup-verifications/{id}/verify",
+				new Object[] {identityVerificationId},
+				requestId, null, "가입 전 본인인증 검증", headers -> { });
+	}
+
+	@Override
 	public AuthResponse verifyIdentityVerification(
 			long userId, String requestId, String identityVerificationId) {
 		// 값을 템플릿 변수로 넘긴다. 미리 인코딩해 이어붙이면 RestClient 가 한 번 더 인코딩한다

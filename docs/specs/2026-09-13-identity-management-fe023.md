@@ -291,3 +291,59 @@ user 1 과 "같은 사람"으로 잡히고, 둘 다 이메일 방식이라 합�
 
 `tsc`·`oxlint` 통과 · **45 files · 501 tests, 실패 0**. 추가: 충돌 → 재설정 이동 1건, 마이페이지 프로필 2건
 (로그인 사용자 표시·데모 값 부재 / 이메일 없음 → 미등록).
+
+---
+
+## 2026-09-14 — 본인인증을 회원가입 폼 안으로 (AUTH-15·16 신설)
+
+가입이 **끝난 뒤** 별도 화면에서 인증하던 것을, 회원가입 폼 **안에서** 마치고 인증해야
+[가입하고 시작하기]가 열리게 바꿨다. 흔한 가입 폼의 "이메일 인증" 자리와 같은 구조다.
+
+막고 있던 것: `AUTH-08` 이 `Authorization` 필수라 가입 전에 부를 수 없었다. **서버를 고쳐 열었다.**
+`AUTH-02`·`AUTH-08` 모두 최주연 담당(BE-002·BE-046)이라 계약 변경 권한이 있다.
+
+### 계약 변경
+
+- **신설 `AUTH-15`** `POST /auth/signup-verifications` (공개) — 본문 없음. purpose 는 경로가 `SIGNUP` 으로 고정
+- **신설 `AUTH-16`** `POST /auth/signup-verifications/{id}/verify` (공개)
+- **`AUTH-02`** 본문에 선택 필드 `identityVerificationId`, 새 오류 `409 CI_ALREADY_REGISTERED`
+
+### 설계 결정
+
+- **경로를 나눴다.** `AUTH-08·09` 를 공개로 바꾸면 로그인 상태의 `ACCOUNT_LINK` 까지 인증이 풀린다.
+  `SIGNUP` purpose 는 `PURPOSES` 집합에 넣지 않아 `AUTH-08` 로는 만들 수 없고, 기록은 사용자 없음이라
+  `AUTH-10`·`12` 가 쓸 수 없다.
+- **CI 보호값을 10분 기록에 담는다** (`Pending.ciHash`). 가입 전에는 붙일 사용자가 없어 CI 행을 만들 수 없고,
+  가입 트랜잭션 안에서 PortOne 을 다시 부르면 네트워크가 멈추는 동안 행 잠금을 쥔다. 원문이 아니라
+  DB `identity_hash` 와 같은 HMAC 이다.
+- **CI 주인이 이미 있으면 계정을 만들지 않는다** (`409`). 만든 뒤 합치는 것보다 안전하다 (FR-AUTH-009).
+  화면은 로그인·비밀번호 재설정으로 보낸다.
+- **`identityVerificationId` 는 선택 필드다.** 필수로 만들면 소셜 가입·기존 클라이언트가 한꺼번에 깨진다.
+  강제는 화면이 한다.
+- 한 번의 인증은 한 번만 쓴다 — 가입 성공 시 기록을 지운다.
+
+### 흐름
+
+```
+signup(폼 안에서 본인인증) ──→ business ──→ guide
+login ──→ verify-login(미인증이면 최초 1회) ──→ business
+social first login ──→ verify (기존 화면 유지 — 소셜은 첫 로그인에 이미 세션이 생긴다)
+```
+
+### 처리율 제한 — 넣지 않았다 (의도)
+
+`AUTH-15` 는 토큰 없이 부를 수 있고 PortOne 본인인증은 건당 과금이다. **지금은 이니시스 테스트
+모드라 호출이 무료**여서 넣지 않기로 했다(사용자 결정). `IdentityVerificationService.startForSignup`
+에 `ponytail:` 주석으로, API 문서에 경고로 남겼다. **실 채널 전환 전 IP 당 제한이 반드시 필요하다.**
+
+### 검증
+
+```
+./gradlew :auth-service:test :gateway-api:test   # auth 363 · gateway 190, 실패 0
+cd frontend && npx tsc --noEmit && npm run lint  # 통과
+cd frontend && npm run test -- --run             # 45 files · 502 tests, 실패 0
+```
+
+기존 테스트 갱신: 가입 흐름 3건이 인증 단계를 거치도록, Auth 단위·통합 테스트의 `signupIdempotent`
+호출부가 새 파라미터를 받도록. **실물 휴대폰 인증은 여전히 수행하지 않았다** — SDK 경계는 스텁이고
+서버 판정은 실제 코드로 검증했다.

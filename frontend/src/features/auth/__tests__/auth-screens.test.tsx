@@ -6,6 +6,7 @@ import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/app/providers/query-client'
 import { SESSION_STORAGE_KEY, useSession } from '../session'
 import { useResetRequest } from '../useLocalAuth'
+import { browserIdentityVerifier, setIdentityVerifier } from '@/features/identity'
 
 /**
  * 프로토타입 화면(LoginScreen·SignupScreen·ResetPassword)이 실제 API 를 부르고 결과대로 움직이는가.
@@ -33,6 +34,20 @@ function stubFetch(...responses: Array<Response | Error>) {
   return fetchMock
 }
 
+/** AUTH-15 시작 → AUTH-16 검증(합칠 계정 없음). 가입 폼이 인증을 마치는 데 필요한 두 응답이다. */
+function signupVerified() {
+  return [
+    Response.json({
+      identityVerificationId: 'iv_01', storeId: 'store-x', channelKey: 'channel-key-x',
+      status: 'READY', expiresAt: '2026-09-13T23:00:00+09:00',
+    }, { status: 201 }),
+    Response.json({
+      identityVerificationId: 'iv_01', status: 'VERIFIED', linkable: false, linkCandidate: null,
+      linkExpiresAt: '2026-09-13T23:10:00+09:00',
+    }),
+  ]
+}
+
 function sentBody(fetchMock: ReturnType<typeof vi.fn>, call = 0) {
   const [url, init] = fetchMock.mock.calls[call]!
   return { url: url as string, init: init as RequestInit, body: JSON.parse((init as RequestInit).body as string) }
@@ -40,6 +55,7 @@ function sentBody(fetchMock: ReturnType<typeof vi.fn>, call = 0) {
 
 afterEach(() => {
   cleanup()
+  setIdentityVerifier(browserIdentityVerifier)
   vi.unstubAllGlobals()
   queryClient.clear()
   useSession.getState().clear()
@@ -102,11 +118,21 @@ describe('/#login', () => {
 })
 
 describe('/#signup', () => {
-  it('동의 전에는 비활성이고, 동의 후 표시 이름을 포함해 Idempotency-Key 와 함께 보낸다', async () => {
+  it('동의·본인인증을 마쳐야 제출되고, 인증 식별자를 함께 보낸다', async () => {
     const fetchMock = stubFetch(
       Response.json({ email: 'new@example.com', available: true, reason: null }),
+      // AUTH-15 시작 → AUTH-16 검증 (합칠 계정 없음)
+      Response.json({
+        identityVerificationId: 'iv_01', storeId: 'store-x', channelKey: 'channel-key-x',
+        status: 'READY', expiresAt: '2026-09-13T23:00:00+09:00',
+      }, { status: 201 }),
+      Response.json({
+        identityVerificationId: 'iv_01', status: 'VERIFIED', linkable: false, linkCandidate: null,
+        linkExpiresAt: '2026-09-13T23:10:00+09:00',
+      }),
       Response.json({ ...session, isNewUser: true }, { status: 201 }),
     )
+    setIdentityVerifier(async () => ({ done: true }))
     const user = userEvent.setup()
     at('/#signup')
 
@@ -120,26 +146,63 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.type(screen.getByLabelText('비밀번호 확인'), 'Example!2026')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
-    expect(submit).toBeEnabled()
+    // 동의만으로는 아직 열리지 않는다 — 본인인증이 가입의 선행 조건이다.
+    expect(submit).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
+    expect(await screen.findByText('본인인증을 마쳤어요')).toBeInTheDocument()
+    await waitFor(() => expect(submit).toBeEnabled())
     await user.click(submit)
 
-    await waitFor(() => expect(window.location.hash).toBe('#verify'))
-    const { url, init, body } = sentBody(fetchMock, 1)
+    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    const { url, init, body } = sentBody(fetchMock, 3)
     expect(url).toBe('/api/v1/auth/signup')
     expect(new Headers(init.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
-    expect(body).toEqual({ email: 'new@example.com', password: 'Example!2026', nickname: '김사장', termsAgreed: true })
+    expect(body).toEqual({
+      email: 'new@example.com', password: 'Example!2026', nickname: '김사장', termsAgreed: true,
+      identityVerificationId: 'iv_01',
+    })
     // 가입 직후는 항상 "유지" 다 — 온보딩이 이어진다.
     expect(localStorage.getItem(SESSION_STORAGE_KEY)).toContain('refresh-opaque')
+  })
+
+  it('그 CI 로 이미 가입한 계정이 있으면 가입을 막고 로그인·재설정으로 보낸다', async () => {
+    const fetchMock = stubFetch(
+      Response.json({
+        identityVerificationId: 'iv_01', storeId: 'store-x', channelKey: 'channel-key-x',
+        status: 'READY', expiresAt: '2026-09-13T23:00:00+09:00',
+      }, { status: 201 }),
+      Response.json({
+        identityVerificationId: 'iv_01', status: 'VERIFIED', linkable: true,
+        linkCandidate: { userId: 'usr_other', maskedEmail: 'own***@example.com', providers: ['LOCAL'] },
+        linkExpiresAt: '2026-09-13T23:10:00+09:00',
+      }),
+    )
+    setIdentityVerifier(async () => ({ done: true }))
+    const user = userEvent.setup()
+    at('/#signup')
+
+    await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
+
+    expect(await screen.findByText(/own\*\*\*@example\.com/)).toBeInTheDocument()
+    // 인증은 됐지만 가입 버튼은 열리지 않는다 — 새 계정을 만들지 않는다.
+    expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeDisabled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    await user.click(screen.getByRole('button', { name: '비밀번호 재설정' }))
+    await waitFor(() => expect(window.location.hash).toBe('#reset'))
   })
 
   it('400 의 details 는 해당 입력 바로 아래에 놓이고 폼 아래 문구는 비어 있다', async () => {
     stubFetch(
       Response.json({ email: 'new@example.com', available: true, reason: null }),
+      ...signupVerified(),
       Response.json({
         code: 'VALIDATION_ERROR', message: '입력값을 확인해 주세요.', requestId: 'r',
         details: [{ field: 'nickname', reason: '표시 이름은 1~20자여야 합니다.' }, { field: 'password', reason: '영문·숫자·특수문자 중 2종 이상' }],
       }, { status: 400 }),
     )
+    setIdentityVerifier(async () => ({ done: true }))
     const user = userEvent.setup()
     at('/#signup')
 
@@ -148,6 +211,8 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('비밀번호'), 'aaaaaaaa')
     await user.type(screen.getByLabelText('비밀번호 확인'), 'aaaaaaaa')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
+    await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
+    await screen.findByText('본인인증을 마쳤어요')
     await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
 
     const nicknameError = await screen.findByText('표시 이름은 1~20자여야 합니다.')
@@ -162,8 +227,10 @@ describe('/#signup', () => {
     const fetchMock = stubFetch(
       // 이메일 blur 의 중복 확인(AUTH-01)은 정상 호출이다. 가입(AUTH-02)만 막혀야 한다.
       Response.json({ email: 'dup@example.com', available: false, reason: 'ALREADY_REGISTERED' }),
+      ...signupVerified(),
       Response.json({ code: 'EMAIL_ALREADY_EXISTS', message: '이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요.', requestId: 'r' }, { status: 409 }),
     )
+    setIdentityVerifier(async () => ({ done: true }))
     const user = userEvent.setup()
     at('/#signup')
 
@@ -172,10 +239,13 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.type(screen.getByLabelText('비밀번호 확인'), 'Different!2026')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
+    await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
+    await screen.findByText('본인인증을 마쳤어요')
     await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
 
     expect(await screen.findByText('두 번 입력한 비밀번호가 달라요.')).toBeInTheDocument()
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/email-availability?email=dup%40example.com'])
+    // 가입(AUTH-02)은 나가지 않았다 — 앞의 셋은 중복 확인·인증 시작·인증 검증이다.
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/v1/auth/signup')
 
     await user.clear(screen.getByLabelText('비밀번호 확인'))
     await user.type(screen.getByLabelText('비밀번호 확인'), 'Example!2026')

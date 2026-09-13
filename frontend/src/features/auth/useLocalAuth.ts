@@ -60,6 +60,11 @@ export interface SignupInput {
   password: string
   nickname: string
   termsAgreed: boolean
+  /**
+   * 가입 전 본인인증(AUTH-15·16)에서 `VERIFIED` 된 식별자. 계약상 **선택**이라 없어도 가입은
+   * 되지만, 화면은 인증을 마쳐야 제출을 허용한다 — 서버는 이 값이 있을 때만 CI 행을 만든다.
+   */
+  identityVerificationId?: string
 }
 
 /**

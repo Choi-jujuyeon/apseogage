@@ -70,16 +70,16 @@ class LocalAuthPersistenceTest {
 		long usersBefore = userRepository.count();
 
 		SignupResult first = localAuthService.signupIdempotent(
-				key, email, "Example!2026", "김사장", true);
+				key, email, "Example!2026", "김사장", true, null);
 		SignupResult replay = localAuthService.signupIdempotent(
-				key, email, "Example!2026", "김사장", true);
+				key, email, "Example!2026", "김사장", true, null);
 
 		assertThat(first.replayed()).isFalse();
 		assertThat(replay.replayed()).isTrue();
 		assertThat(replay.session().userId()).isEqualTo(first.session().userId());
 		assertThat(userRepository.count()).isEqualTo(usersBefore + 1);
 		assertThatThrownBy(() -> localAuthService.signupIdempotent(
-				key, email, "Different!2026", "김사장", true))
+				key, email, "Different!2026", "김사장", true, null))
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
@@ -91,12 +91,12 @@ class LocalAuthPersistenceTest {
 		String email = "reset-idempotency-" + key + "@example.com";
 		String oldPassword = "Example!2026";
 		SignupResult signup = localAuthService.signupIdempotent(
-				key, email, oldPassword, "김사장", true);
+				key, email, oldPassword, "김사장", true, null);
 		PasswordResetIssued reset = passwordResetService.requestReset(email).orElseThrow();
 		passwordResetService.confirmReset(reset.rawToken(), "Renewed!2026");
 
 		assertThatThrownBy(() -> localAuthService.signupIdempotent(
-				key, email, oldPassword, "김사장", true))
+				key, email, oldPassword, "김사장", true, null))
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);

@@ -143,7 +143,7 @@ class AuthInternalApiTest {
 	@DisplayName("회원가입은 201과 Token 한 쌍을 주고 isNewUser는 true다")
 	void signupReturnsCreated() throws Exception {
 		when(localAuthService.signupIdempotent(
-				eq(IDEMPOTENCY_KEY), eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean()))
+				eq(IDEMPOTENCY_KEY), eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean(), org.mockito.ArgumentMatchers.any()))
 				.thenReturn(new SignupResult(session(), false));
 
 		mvc.perform(post("/internal/auth/signup")
@@ -189,7 +189,7 @@ class AuthInternalApiTest {
 	@DisplayName("같은 회원가입 요청 재시도는 200이다")
 	void signupReplayReturnsOk() throws Exception {
 		when(localAuthService.signupIdempotent(
-				eq(IDEMPOTENCY_KEY), eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean()))
+				eq(IDEMPOTENCY_KEY), eq(EMAIL), eq(PASSWORD), eq("김사장"), anyBoolean(), org.mockito.ArgumentMatchers.any()))
 				.thenReturn(new SignupResult(session(), true));
 
 		mvc.perform(post("/internal/auth/signup")
@@ -236,7 +236,7 @@ class AuthInternalApiTest {
 	@DisplayName("중복 이메일 가입은 409 EMAIL_ALREADY_EXISTS다")
 	void duplicateSignupIsConflict() throws Exception {
 		when(localAuthService.signupIdempotent(
-				org.mockito.ArgumentMatchers.any(), anyString(), anyString(), anyString(), anyBoolean()))
+				org.mockito.ArgumentMatchers.any(), anyString(), anyString(), anyString(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
 				.thenThrow(new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS));
 
 		mvc.perform(post("/internal/auth/signup")

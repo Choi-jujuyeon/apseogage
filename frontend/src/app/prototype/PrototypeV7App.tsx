@@ -107,9 +107,9 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     if (view === 'reset') return <prototypeWindow.ResetScreen stage="ask" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-sent') return <prototypeWindow.ResetScreen stage="sent" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
-    /* FE-023 — 계정이 만들어진 직후 본인인증. 가게를 만들기 전에 중복 계정을 합칠 기회를 준다.
-       소셜 첫 로그인(isNewUser)도 같은 화면으로 와야 한다 — 그 버튼 연결은 FE-001-2 다 */
-    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('verify')} onLogin={() => setView('login')} />;
+    /* FE-023 — 이메일 가입은 폼 안에서 본인인증을 마친다 (AUTH-15·16). 소셜 첫 로그인은 #verify 다 —
+       그 버튼 연결은 FE-001-2 다 */
+    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
     if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
     /* FE-001-3 — 연결할 가게를 먼저 정한다. 가게가 없으면 그 뒤 '연결 안내'가 성립하지 않는다 */
     if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;

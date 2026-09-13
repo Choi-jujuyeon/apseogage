@@ -11,7 +11,8 @@ import {
   useBusinesses, useCreateBusiness, useSelectedBusiness
 } from '@/features/business'
 import {
-  PROVIDER_LABELS, useIdentities, useIdentityVerification, useLinkIdentity, verificationFailureMessage
+  PROVIDER_LABELS, useIdentities, useIdentityVerification, useLinkIdentity,
+  useSignupVerification, verificationFailureMessage
 } from '@/features/identity'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
@@ -357,7 +358,7 @@ const LFASSET = A;
   };
 
   /* SCR-01b 회원가입 */
-  prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin }) {
+  prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin, onReset }) {
     const [email, setEmail] = React.useState('');
     const [nickname, setNickname] = React.useState('');
     const [pw, setPw] = React.useState('');
@@ -368,7 +369,14 @@ const LFASSET = A;
     /* FE-001-1 — AUTH-01 중복 확인은 blur 시 힌트, AUTH-02 가입은 서버 판정 */
     const availability = useEmailAvailability();
     const signup = useSignup();
+    /* FE-023 — 가입 전 본인인증 (AUTH-15·16). 인증을 마쳐야 제출이 열린다 */
+    const verify = useSignupVerification();
+    const [verified, setVerified] = React.useState(null);
+    const verifyFailure = verificationFailureMessage(verify.error);
+    /* 이 CI 로 이미 가입한 계정이 있다 — 새로 만들지 않고 로그인·재설정으로 보낸다 */
+    const existing = verified && verified.linkable ? verified.linkCandidate : null;
     const failure = signup.error ? authFailure(signup.error) : null;
+    const alreadyRegistered = signup.error?.body?.code === 'CI_ALREADY_REGISTERED';
     const availabilityHint = availability.data && availability.variables === email
       ? (availability.data.available ? '사용할 수 있는 이메일이에요.'
         : availability.data.reason === 'INVALID_FORMAT' ? '이메일 형식을 확인해 주세요.' : '이미 가입된 이메일이에요. 로그인해 주세요.')
@@ -376,10 +384,14 @@ const LFASSET = A;
     const checkEmail = () => { if (email && !availability.isPending) availability.mutate(email); };
     const submit = e => {
       e.preventDefault();
-      if (signup.isPending || !agree) return;
+      /* 인증을 마치지 않았거나 이미 가입된 사람이면 보내지 않는다 */
+      if (signup.isPending || !agree || !verified || existing) return;
       if (pw !== pw2) { setMismatch('두 번 입력한 비밀번호가 달라요.'); return; }
       setMismatch('');
-      signup.mutate({ email, password: pw, nickname, termsAgreed: agree }, { onSuccess: () => onNext && onNext() });
+      signup.mutate({
+        email, password: pw, nickname, termsAgreed: agree,
+        identityVerificationId: verified.identityVerificationId,
+      }, { onSuccess: () => onNext && onNext() });
     };
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
@@ -406,8 +418,53 @@ const LFASSET = A;
               서비스 이용약관과 개인정보 처리방침에 동의해요. <span style={{ color: 'var(--text-muted)' }}>(필수)</span>
             </span>
           </button>
-          <FieldError text={failure?.message || failure?.fields.termsAgreed} />
-          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={!agree || signup.isPending}>
+          {/*
+            본인 인증 — 가입의 선행 조건이다 (FR-AUTH-007). 계정이 만들어지기 *전*에 확인해야
+            같은 사람이 방법을 바꿔 들어올 때 계정이 둘로 갈라지지 않는다.
+            서버도 이 값이 있을 때만 CI 행을 만든다.
+          */}
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+            <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>본인 인증</span>
+            {verified && !existing ? (
+              <span style={{
+                display: 'flex', alignItems: 'center', gap: 7, padding: '11px 2px',
+                borderBottom: '1px solid var(--line-strong)'
+              }}>
+                <span aria-hidden="true" style={{
+                  width: 16, height: 16, flex: '0 0 auto', borderRadius: 8, background: 'var(--money-in)',
+                  color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  font: 'var(--fw-bold) 9px/1 var(--font-ui)'
+                }}>✓</span>
+                <span role="status" style={{ font: 'var(--fw-regular) var(--fs-sm)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
+                  본인인증을 마쳤어요
+                </span>
+              </span>
+            ) : (
+              <Button type="button" variant="secondary" size="lg" full disabled={verify.isPending}
+                onClick={() => { verify.reset(); setVerified(null); verify.mutate(undefined, { onSuccess: setVerified }); }}>
+                {verify.isPending ? '인증하는 중…' : '휴대폰 본인인증'}
+              </Button>
+            )}
+          </span>
+          <FieldError text={verifyFailure} />
+
+          {/* 이미 그 사람 계정이 있다 — 새로 만들지 않고 로그인·재설정으로 보낸다 (FR-AUTH-009) */}
+          {existing ? (
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0 2px' }}>
+              <span role="alert" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-body)' }}>
+                이미 <b style={{ color: 'var(--text-title)' }}>{existing.maskedEmail || '이메일 미등록'}</b> 계정으로 가입하셨어요.
+                {' '}새로 만들지 않고 그 계정으로 들어가시면 돼요.
+              </span>
+              <span style={{ display: 'flex', gap: 8 }}>
+                <Button type="button" variant="secondary" size="md" full onClick={() => onLogin && onLogin()}>로그인하기</Button>
+                <Button type="button" variant="primary" size="md" full onClick={() => onReset && onReset()}>비밀번호 재설정</Button>
+              </span>
+            </span>
+          ) : null}
+
+          <FieldError text={alreadyRegistered ? null : (failure?.message || failure?.fields.termsAgreed)} />
+          <Button type="submit" variant="primary" size="lg" trailing="›" full
+            disabled={!agree || !verified || !!existing || signup.isPending}>
             {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}
           </Button>
           <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth onPick={onNext} /></span>

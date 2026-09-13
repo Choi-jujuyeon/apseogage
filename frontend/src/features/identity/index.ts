@@ -20,6 +20,7 @@ export {
   unlinkBlockedReason,
   useIdentities,
   useIdentityVerification,
+  useSignupVerification,
   useLinkIdentity,
   useUnlinkIdentity,
   VerificationCancelled,

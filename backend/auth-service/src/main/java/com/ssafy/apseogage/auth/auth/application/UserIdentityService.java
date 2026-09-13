@@ -102,6 +102,36 @@ public class UserIdentityService {
 	}
 
 	/**
+	 * 이 CI 의 주인 (AUTH-16 가입 전 검증). 없으면 {@code null} — "이 CI 로는 처음"이다.
+	 *
+	 * <p>{@link #recordAndFindCandidate} 와 달리 <b>행을 만들지 않는다.</b> 가입 전에는 붙일
+	 * 사용자가 없다.
+	 */
+	@Transactional(readOnly = true)
+	public VerificationOutcome.LinkCandidate ownerOfCi(ProtectedCi ci) {
+		return userIdentityRepository
+				.findByIdentityTypeAndIdentityHash(UserIdentity.TYPE_CI, ci.value())
+				.map(existing -> candidateOf(existing.user()))
+				.orElse(null);
+	}
+
+	/**
+	 * 가입으로 막 만들어진 사용자에게 CI 행을 붙인다 (AUTH-02 + 가입 전 본인인증).
+	 *
+	 * <p>호출자가 이미 주인 없음을 확인하고 같은 트랜잭션 안에서 부른다. 그래도 동시에 같은
+	 * CI 로 두 가입이 들어오면 {@code UNIQUE (identity_type, identity_hash)} 가 하나를 막는다.
+	 */
+	public void attachCi(
+			AppUser user,
+			ProtectedCi ci,
+			String identityVerificationId,
+			Instant verifiedAt,
+			String requestId) {
+		userIdentityRepository.save(UserIdentity.verifiedCi(
+				user, ci, identityVerificationId, verifiedAt, requestId, clock.instant()));
+	}
+
+	/**
 	 * 이 CI 가 <b>이미</b> 그 사용자의 것인가 (AUTH-12 재인증의 근거).
 	 *
 	 * <p>{@link #recordAndFindCandidate} <b>전에</b> 불러야 한다. 저쪽은 사용자의 다른 CI 를

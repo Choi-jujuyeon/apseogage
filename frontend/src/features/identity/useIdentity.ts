@@ -153,6 +153,40 @@ export function useLinkIdentity() {
   })
 }
 
+/**
+ * 가입 전 본인인증 (AUTH-15 → SDK → AUTH-16).
+ *
+ * {@link useIdentityVerification} 과 흐름은 같고 **토큰이 없다.** 결과는 가입 폼이 들고 있다가
+ * `AUTH-02` 본문의 `identityVerificationId` 로 보낸다 — 인증과 가입이 한 화면에서 이어진다.
+ */
+export function useSignupVerification() {
+  const key = useRef<string | null>(null)
+  return useMutation({
+    mutationFn: async (): Promise<VerificationResultResponse> => {
+      key.current ??= crypto.randomUUID()
+      let started
+      try {
+        started = await identityApi.startSignupVerification(key.current)
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) key.current = null
+        throw error
+      }
+      key.current = null
+
+      const outcome = await requestIdentityVerification({
+        identityVerificationId: started.identityVerificationId,
+        storeId: started.storeId,
+        channelKey: started.channelKey,
+      })
+      if (!outcome.done) {
+        if (outcome.reason === 'CANCELLED') throw new VerificationCancelled()
+        throw new Error(outcome.message || '본인인증을 마치지 못했어요.')
+      }
+      return identityApi.verifySignup(started.identityVerificationId)
+    },
+  })
+}
+
 /** 연결 절차 유효 시각(10분)이 지났는가. 지나면 본인인증부터 다시 해야 한다. */
 export function linkExpired(result: VerificationResultResponse, now = new Date()): boolean {
   if (!result.linkExpiresAt) return false

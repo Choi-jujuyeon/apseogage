@@ -116,7 +116,9 @@ describe('PrototypeV7App', () => {
     // 약관 동의는 사용자가 눌러야 한다 (FE-001-1). 프로토타입의 기본 켜짐은 데모 값이었다.
     expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeDisabled()
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
-    expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeEnabled()
+    // 동의만으로는 열리지 않는다 — 본인인증이 가입의 선행 조건이다 (FE-023 · FR-AUTH-007).
+    expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '휴대폰 본인인증' })).toBeInTheDocument()
   })
 
   /** FE-001-1 — 로그인은 서버 판정을 거친다. 실패하면 연결 안내로 넘어가지 않는다 (가짜 성공 제거). */

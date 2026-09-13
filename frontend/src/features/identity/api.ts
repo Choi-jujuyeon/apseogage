@@ -42,6 +42,26 @@ export const identityApi = {
     }),
 
   /**
+   * AUTH-15 가입 전 본인인증 시작. **토큰이 필요 없다** — 아직 계정이 없다.
+   * 본문도 없다: 목적은 경로가 `SIGNUP` 으로 고정한다.
+   */
+  startSignupVerification: (idempotencyKey: string) =>
+    apiFetch<VerificationStartResponse>('/auth/signup-verifications', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+
+  /**
+   * AUTH-16 가입 전 검증. 이 CI 로 이미 가입한 계정이 있으면 `linkCandidate` 에 담겨 온다 —
+   * 오류가 아니다. 화면이 "이미 가입된 계정" 으로 안내한다.
+   */
+  verifySignup: (identityVerificationId: string) =>
+    apiFetch<VerificationResultResponse>(
+      `/auth/signup-verifications/${encodeURIComponent(identityVerificationId)}/verify`,
+      { method: 'POST' },
+    ),
+
+  /**
    * AUTH-08 본인인증 시작. 서버가 `identityVerificationId` 를 만들고 SDK 에 넘길
    * `storeId`·`channelKey` 를 함께 준다. 같은 키로 다시 부르면 기존 건을 돌려준다.
    */

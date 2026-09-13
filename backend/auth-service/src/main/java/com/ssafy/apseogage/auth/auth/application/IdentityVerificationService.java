@@ -38,6 +38,14 @@ public class IdentityVerificationService {
 
 	private static final Set<String> PURPOSES = Set.of("ACCOUNT_LINK", "IDENTITY_CONFIRM");
 
+	/**
+	 * 가입 전 본인인증 (AUTH-15·16). 로그인 전에 부르므로 사용자가 없다.
+	 *
+	 * <p>위 {@link #PURPOSES} 에 넣지 않는다 — 로그인 상태의 AUTH-08 이 이 purpose 를
+	 * 받으면 사용자 없는 기록을 만들고, 그것으로 AUTH-10·12 가 통과할 길이 생긴다.
+	 */
+	static final String PURPOSE_SIGNUP = "SIGNUP";
+
 	private final PortOneClient portOneClient;
 	private final PendingVerificationStore pendingStore;
 	private final UserIdentityService userIdentityService;
@@ -100,6 +108,94 @@ public class IdentityVerificationService {
 				storeChannel.channelKey(),
 				expiresAt,
 				true);
+	}
+
+	/**
+	 * AUTH-15 가입 전 본인인증 시작. 로그인 전이라 사용자가 없다 ({@code NO_USER} 버킷).
+	 *
+	 * <p><b>토큰 없이 부를 수 있는 경로다.</b> 처리율 제한을 두지 않았다 — 지금은 PortOne
+	 * 테스트 모드라 호출이 무료이기 때문이다. <b>운영 전환 전에 반드시 넣어야 한다.</b>
+	 */
+	// ponytail: 익명 공개 경로에 처리율 제한 없음. 운영(실 채널) 전환 시 IP 당 제한 필수 —
+	// PortOne 본인인증은 건당 과금이라 방치하면 비용이 그대로 나간다.
+	public VerificationStart startForSignup(String idempotencyKey) {
+		return start(PendingVerificationStore.Pending.NO_USER, idempotencyKey, PURPOSE_SIGNUP);
+	}
+
+	/**
+	 * AUTH-16 가입 전 본인인증 검증.
+	 *
+	 * <p>{@link #verify} 와 다른 점은 <b>CI 행을 만들지 않는다</b>는 것이다. 붙일 사용자가
+	 * 아직 없다. 대신 이 CI 의 주인이 이미 있는지만 보고, 보호값을 기록에 담아 둔다 —
+	 * 가입이 성공하는 순간 {@code LocalAuthService} 가 그 값으로 행을 만든다.
+	 *
+	 * @return 주인이 이미 있으면 그 계정 요약이 후보로 담긴다. 화면은 "이미 가입된 계정"으로 안내한다
+	 */
+	public VerificationOutcome verifyForSignup(String identityVerificationId, String requestId) {
+		PendingVerificationStore.Pending pending =
+				requirePendingOf(PendingVerificationStore.Pending.NO_USER, identityVerificationId);
+		if (!PURPOSE_SIGNUP.equals(pending.purpose())) {
+			// 로그인 상태에서 받은 인증 건을 가입에 쓰려는 시도다.
+			throw new BusinessException(ErrorCode.VERIFICATION_NOT_FOUND);
+		}
+		if (pending.isVerified()) {
+			return VerificationOutcome.verified(
+					identityVerificationId,
+					pending.verifiedAt(),
+					userIdentityService.candidateOf(pending.candidateUserId()),
+					pending.expiresAt());
+		}
+
+		PortOneClient.Verification verification = portOneClient.fetch(identityVerificationId);
+		if (!verification.completed()) {
+			throw new BusinessException(ErrorCode.VERIFICATION_NOT_COMPLETED);
+		}
+		if (!verification.verified() || verification.ci() == null || verification.ci().isBlank()) {
+			log.info("가입 전 본인인증이 성립하지 않았다 identityVerificationId={} verified={}",
+					identityVerificationId, verification.verified());
+			throw new BusinessException(ErrorCode.VERIFICATION_FAILED);
+		}
+
+		ProtectedCi ci = protect(verification.ci());
+		Instant verifiedAt = verification.verifiedAt() == null
+				? clock.instant() : verification.verifiedAt();
+		VerificationOutcome.LinkCandidate candidate = userIdentityService.ownerOfCi(ci);
+
+		Instant linkExpiresAt = clock.instant().plus(VALIDITY);
+		pendingStore.save(pending.verifiedForSignup(
+				verifiedAt, candidate == null ? null : candidate.userId(), linkExpiresAt, ci.value()));
+
+		return VerificationOutcome.verified(
+				identityVerificationId, verifiedAt, candidate, linkExpiresAt);
+	}
+
+	/**
+	 * 가입이 쓸 수 있는 검증인지 확인하고 CI 보호값을 돌려준다 (AUTH-02).
+	 *
+	 * <p>{@code VERIFIED} 이고 purpose 가 {@code SIGNUP} 이어야 한다 — 로그인 상태에서 받은
+	 * 인증 건이나 아직 마치지 않은 건으로 계정을 만들 수 없다.
+	 */
+	public SignupVerification signupVerification(String identityVerificationId) {
+		PendingVerificationStore.Pending pending =
+				requirePendingOf(PendingVerificationStore.Pending.NO_USER, identityVerificationId);
+		if (!PURPOSE_SIGNUP.equals(pending.purpose())
+				|| !pending.isVerified()
+				|| pending.ciHash() == null) {
+			throw new BusinessException(ErrorCode.VERIFICATION_NOT_COMPLETED);
+		}
+		return new SignupVerification(new ProtectedCi(pending.ciHash()), pending.verifiedAt());
+	}
+
+	/**
+	 * 가입이 쓸 CI. {@code ci} 는 이미 보호된 값이라 pepper 로 다시 만들지 않는다 —
+	 * DB {@code identity_hash} 와 같은 값이다.
+	 */
+	public record SignupVerification(ProtectedCi ci, Instant verifiedAt) {
+	}
+
+	/** 한 번의 가입 전 본인인증은 한 번만 쓴다 (AUTH-10·12 와 같은 규칙). */
+	public void consumeSignupVerification(String identityVerificationId) {
+		pendingStore.delete(identityVerificationId);
 	}
 
 	/**
