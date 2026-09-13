@@ -2,6 +2,10 @@
 /* eslint-disable */
 import React from 'react'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
+import { authFailure } from '@/features/auth'
+import {
+  PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useUnlinkIdentity, verificationLabel
+} from '@/features/identity'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -1541,6 +1545,20 @@ const LFASSET = A;
   prototypeWindow.MyPage = function MyPage({ onBack, onAlerts }) {
     const [tab, setTab] = React.useState('연결');
     const [shop, setShop] = React.useState(0);
+    /* FE-023 — 로그인 수단은 AUTH-11 이 준다. 재인증 값은 이 화면 state 에만 두고 어디에도 남기지 않는다 */
+    const identities = useIdentities();
+    const unlink = useUnlinkIdentity();
+    const [unlinking, setUnlinking] = React.useState(null);
+    const [password, setPassword] = React.useState('');
+    const identityList = identities.data?.identities ?? [];
+    const blocked = unlinkBlockedReason(identityList);
+    const verification = verificationLabel(identities.data);
+    const unlinkFailure = unlink.error ? authFailure(unlink.error) : null;
+    const closeUnlink = () => { setUnlinking(null); setPassword(''); unlink.reset(); };
+    const submitUnlink = authIdentityId => {
+      if (unlink.isPending || !password) return;
+      unlink.mutate({ authIdentityId, password }, { onSuccess: closeUnlink });
+    };
     const SHOPS = [prototypeWindow.SHOP.name, prototypeWindow.SHOP.branch];
     const TABS = ['연결', '알림', '계정'];
 
@@ -1690,10 +1708,64 @@ const LFASSET = A;
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="로그인 수단" note="한 계정에 여러 방법으로 들어올 수 있어요." />
-              <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="money" label="이메일" note="chulsoo.kim@example.com" value="사용 중" tone="ok" action="비밀번호 바꾸기" />
-                <Line icon="people" label="카카오" note="kakao_8842****" value="연결됨" tone="ok" action="해제" />
-                <Line icon="people" label="토스" note="연결하면 토스로도 로그인할 수 있어요" action="연결" />
+              {/* 같은 화면의 계좌·카드 구획에도 '해제'가 있다 — 스크린리더가 어느 목록인지 알 수 있게 이름을 준다 */}
+              <span role="group" aria-label="로그인 수단" style={{ display: 'flex', flexDirection: 'column' }}>
+                {identities.isPending ? (
+                  <Line icon="people" label="불러오는 중이에요" />
+                ) : identities.isError ? (
+                  <Line icon="people" label="로그인 수단을 불러오지 못했어요" note="잠시 후 다시 시도해 주세요." />
+                ) : null}
+
+                {identityList.map(item => (
+                  <React.Fragment key={item.authIdentityId}>
+                    <Line
+                      icon={item.provider === 'LOCAL' ? 'money' : 'people'}
+                      label={PROVIDER_LABELS[item.provider] || item.provider}
+                      /* 마스킹된 값을 그대로 쓴다 — 원문을 화면에서 복원하지 않는다 (NFR-008) */
+                      note={item.maskedIdentifier}
+                      value="연결됨" tone="ok"
+                      action={unlinking === item.authIdentityId ? '취소' : '해제'}
+                      onAction={() => unlinking === item.authIdentityId ? closeUnlink() : (closeUnlink(), setUnlinking(item.authIdentityId))} />
+                    {unlinking === item.authIdentityId ? (
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 2px 14px' }}>
+                        <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                          {blocked || '본인 확인을 위해 현재 비밀번호를 입력해 주세요.'}
+                        </span>
+                        {blocked ? null : (
+                          <span style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+                            <Input label="현재 비밀번호" type="password" autoComplete="current-password" size="sm"
+                              wrapStyle={{ flex: 1, minWidth: 0 }}
+                              value={password} onChange={e => setPassword(e.target.value)}
+                              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submitUnlink(item.authIdentityId); } }} />
+                            {/* 같은 목록에 다른 줄의 '해제'가 있다 — 보이는 글자는 그대로 두고 이름만 구분한다 */}
+                            <Button variant="primary" size="sm" disabled={unlink.isPending || !password}
+                              aria-label={(PROVIDER_LABELS[item.provider] || item.provider) + ' 해제 확인'}
+                              onClick={() => submitUnlink(item.authIdentityId)}>
+                              {unlink.isPending ? '해제하는 중…' : '해제'}
+                            </Button>
+                          </span>
+                        )}
+                        {unlinkFailure && (unlinkFailure.message || unlinkFailure.fields.password) ? (
+                          <span role="alert" style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--danger-text)' }}>
+                            {unlinkFailure.fields.password || unlinkFailure.message}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </React.Fragment>
+                ))}
+
+                {/*
+                  아직 연결하지 않은 제공자. 연결(AUTH-10)은 AUTH-09 에서 VERIFIED 된 본인인증
+                  식별자를 요구하고, 그것을 받으려면 PortOne SDK 키가 있어야 한다. 버튼을 지우지
+                  않고 사유와 함께 비활성한다 — 누르면 되는 것처럼 보이게 두지 않는다.
+                */}
+                {identities.isSuccess ? ['KAKAO', 'TOSS'].filter(p => !identityList.some(i => i.provider === p)).map(p => (
+                  <span key={p} style={{ opacity: 0.55 }}>
+                    <Line icon="people" label={PROVIDER_LABELS[p]}
+                      note="연결은 본인인증을 거쳐요. 준비 중이에요." />
+                  </span>
+                )) : null}
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1702,7 +1774,8 @@ const LFASSET = A;
               <Head title="지키고 싶은 잔액" note="이 금액보다 내려가면 알려드려요." />
               <span style={{ display: 'flex', flexDirection: 'column' }}>
                 <Line icon="money" label="최소 유지 잔액" note="시뮬레이션 기준선으로도 쓰여요" value="3,000,000원" action="바꾸기" />
-                <Line icon="lock" label="본인인증" note={'휴대폰 인증 · 2026.08.24'} value="확인됨" tone="ok" />
+                {/* AUTH-11 은 인증 여부만 준다 — 인증 일시는 계약에 없으므로 날짜를 지어내지 않는다 */}
+                <Line icon="lock" label="본인인증" note={verification.note} value={verification.value} tone={verification.tone} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
