@@ -366,3 +366,104 @@ cd frontend && npm run test -- --run             # 45 files · 502 tests, 실패
 | `AUTH-08` 토큰 없이 | **401** — 기존 경로는 그대로 보호된다 |
 | `AUTH-16` (SDK 인증 전) | `502 PORTONE_UNAVAILABLE` — PortOne 이 모르는 식별자라 정상이다.
   427 이 정한 대로 PortOne 의 400·401·403·404 는 모두 502 로 닫는다. curl 만으로는 여기까지다 |
+
+---
+
+## 2026-09-14 (2) — 테스트 채널·메일 부재를 우회하는 임시 플래그 2개
+
+실서버로 가입을 처음부터 끝까지 밟아 보니 **두 군데서 길이 끊겼다.** 둘 다 코드 결함이
+아니라 외부 조건이다 — PortOne 이 테스트 채널이고, 메일 발송이 아직 없다.
+
+여기서 추가한 것은 **요구사항을 만족시키는 구현이 아니라 그것을 일시적으로 비활성화하는
+플래그**다. 둘 다 기본값이 꺼짐이고 `application-local.yml` 에서만 켠다. 운영으로
+나가면 안 되는 부채이므로 아래에 지울 조건을 함께 적는다.
+
+### (1) 공용 CI — 두 번째 가입이 막힌다
+
+`apseogage.auth.identity.shared-ci-test-mode` (env `PORTONE_SHARED_CI_TEST_MODE`)
+
+PortOne **테스트 채널은 누가 인증하든 같은 CI 를 준다.** 그래서 팀원이 다른 이메일로
+가입해도 `registerNewUser` 의 `ownerOfCi` 검사에 걸려 `CI_ALREADY_REGISTERED` 가 났고,
+화면은 계약대로 "이미 가입된 계정" 을 띄우며 제출을 막았다 (화면 동작은 정상이다).
+
+켜면 `IdentityVerificationService.protect(rawCi, scope)` 가 원문에 scope 를 섞는다.
+scope 는 경로마다 다르다 — 로그인 상태의 검증(AUTH-09·12)은 `userId` 라 같은 사용자의
+재인증이 계속 같은 값이 되고, 가입 전 검증(AUTH-16)은 `identityVerificationId` 라
+가입마다 새 값이 된다. **본인인증 자체(PortOne 서버 조회 · `VERIFIED` 확인)는 그대로
+강제한다.** 완화 대상은 CI 의 유일성뿐이다.
+
+**켜진 동안 성립하지 않는 것**
+- `FR-AUTH-009` 1 CI = 1 사람. 같은 사람이 계정을 여러 개 만들 수 있다
+- `AUTH-10` 계정 연결 후보가 **절대 잡히지 않는다** — 남의 CI 가 존재할 수 없다.
+  연결 기능을 확인하려면 잠깐 꺼야 한다
+- 플래그를 끄면 이때 만든 계정의 CI 는 옛 scope 라 `AUTH-12` 재인증에 쓸 수 없다
+
+**지울 조건** — 실채널 전환. 플래그·`scope` 파라미터를 함께 지우고 테스트 계정을 버린다.
+
+### (2) 메일 미발송 — 재설정 링크를 받을 수 없다
+
+`apseogage.auth.password-reset.expose-token-test-mode`
+(env `PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE`)
+
+`PasswordResetController` 의 메일 발송 자리는 `S15P21A308-416` 몫이라 비어 있다. Token 은
+정상 발급돼 Hash 로 저장되지만 원문은 응답에도 로그에도 남기지 않고 버린다. 그래서
+"메일을 보냈어요" 다음이 없고, [비밀번호 바꾸고 로그인]은 토큰이 없어 눌리지 않았다.
+
+켜면 202 응답에 `resetToken` 을 담는다. 화면은 그것을 받으면 **메일 단계를 건너뛰고**
+곧바로 새 비밀번호 단계로 간다 (`go(issued ? 'new' : 'sent')`). 메일 링크 토큰이 항상
+우선이라 발송이 붙으면 이 경로는 저절로 죽는다.
+
+**켜진 동안 성립하지 않는 것**
+- `AUTH-13 §2` 계정 열거 방지. `resetToken` 의 유무가 계정 존재를 드러낸다
+- **아무 이메일이나 넣어 그 계정의 비밀번호를 바꿀 수 있다.** 운영에서 켜지면 전 계정 탈취다
+
+**지울 조건** — `S15P21A308-416` 메일 발송. 플래그·컨트롤러 분기·응답 필드·프론트
+`useResetRequest.token` 을 함께 지운다.
+
+### 계약 이탈
+
+`docs/api-spec/endpoints/auth.md` AUTH-13 응답에 `resetToken` 은 없다. 운영 기본값에서는
+`null` 이라 직렬화에서 빠지므로 계약과 같은 본문이고, 켰을 때만 필드가 는다.
+명세에는 "테스트 모드 전용" 각주로만 적고 정식 필드로 올리지 않는다 — 지울 것이기 때문이다.
+
+### 화면 문구
+
+첫 화면이 "재설정 링크를 보내드려요" · [재설정 링크 받기] 였는데, 링크를 보내지 않는
+경로에서는 거짓말이다. **모드에 따라 문구가 갈리지 않도록** 둘 다 맞는 말로 바꿨다 —
+본문 "가입할 때 쓴 이메일을 알려주세요." · 버튼 [비밀번호 재설정하기]. "메일을 보냈어요"
+단계의 문구는 그대로다. 그 화면은 실제로 메일을 보낸 경로에서만 보인다.
+
+### 변경 파일
+
+| 파일 | 변경 |
+| --- | --- |
+| `auth/application/IdentityVerificationService.java` | `protect(rawCi, scope)` · 기동 WARN |
+| `auth/presentation/PasswordResetController.java` | 플래그 분기 · 기동 WARN |
+| `auth/presentation/PasswordResetAcceptedResponse.java` | `resetToken` (NON_NULL) · `withToken` |
+| `auth/resources/application{,-local}.yml` | 플래그 2개 — 기본 꺼짐 · local 만 켜짐 |
+| `.env.example` · `docker-compose.{local,prod}.yml` | 두 env 전달 (기본 `false`) |
+| `frontend/features/auth/{api,useLocalAuth}.ts` | `resetToken` 수신 · 스토어 보관 |
+| `frontend/pages/ui/onboarding.tsx` | 메일 단계 건너뛰기 · 토큰 우선순위 · 문구 |
+
+### 검증
+
+```
+./gradlew :auth-service:test :gateway-api:test   # 실패 0
+cd frontend && npx tsc --noEmit                  # 통과
+cd frontend && npx vitest run                    # 45 files · 503 tests, 실패 0
+```
+
+추가한 테스트 3건 — 같은 CI 라도 가입마다 다른 보호값(단위) · 테스트 모드면 `resetToken`
+이 담기고 계정이 없으면 안 담김(API 경계) · 응답에 `resetToken` 이 오면 메일 단계를
+건너뛰고 그 토큰으로 재설정(화면). **끈 상태의 기존 단언은 그대로 둔다** — 계정이 있든
+없든 응답이 같다는 `resetRequestLooksIdenticalEitherWay` 가 곧 "꺼짐" 테스트다.
+
+실서버 확인 (8080 → 8084, 로컬 profile):
+
+| 요청 | 결과 |
+| --- | --- |
+| 기동 로그 | WARN 2건 — `shared-ci-test-mode` · `expose-token-test-mode` |
+| `AUTH-13` 가입된 이메일 | **202** · `resetToken` 포함 |
+
+**실물 휴대폰 인증으로 두 번째 가입을 끝까지 밟는 것은 수행하지 않았다** — 서버 판정은
+실제 코드로 확인했고 SDK 경계는 스텁이다.
