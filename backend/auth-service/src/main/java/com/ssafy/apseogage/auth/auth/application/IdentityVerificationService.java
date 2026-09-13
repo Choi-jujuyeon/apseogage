@@ -72,6 +72,14 @@ public class IdentityVerificationService {
 	 */
 	public VerificationStart start(long userId, String idempotencyKey, String purpose) {
 		requireSupported(purpose);
+		return issue(userId, idempotencyKey, purpose);
+	}
+
+	/**
+	 * 발급 본체. {@link #requireSupported} 를 거치지 않는다 — {@code SIGNUP} 은 공개 경로만
+	 * 쓸 수 있는 목적이라 {@link #PURPOSES} 에 없기 때문이다.
+	 */
+	private VerificationStart issue(long userId, String idempotencyKey, String purpose) {
 		PortOneClient.StoreChannel storeChannel = portOneClient.storeChannel();
 
 		Optional<PendingVerificationStore.Pending> reused =
@@ -119,7 +127,7 @@ public class IdentityVerificationService {
 	// ponytail: 익명 공개 경로에 처리율 제한 없음. 운영(실 채널) 전환 시 IP 당 제한 필수 —
 	// PortOne 본인인증은 건당 과금이라 방치하면 비용이 그대로 나간다.
 	public VerificationStart startForSignup(String idempotencyKey) {
-		return start(PendingVerificationStore.Pending.NO_USER, idempotencyKey, PURPOSE_SIGNUP);
+		return issue(PendingVerificationStore.Pending.NO_USER, idempotencyKey, PURPOSE_SIGNUP);
 	}
 
 	/**
