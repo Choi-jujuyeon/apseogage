@@ -265,7 +265,7 @@ describe('비밀번호 재설정', () => {
     at('/#reset')
 
     await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
-    await user.click(screen.getByRole('button', { name: /재설정 링크 받기/ }))
+    await user.click(screen.getByRole('button', { name: /비밀번호 재설정하기/ }))
 
     await waitFor(() => expect(window.location.hash).toBe('#reset-sent'))
     expect(await screen.findByText(/owner@example.com/)).toBeInTheDocument()
@@ -287,7 +287,7 @@ describe('비밀번호 재설정', () => {
     at('/#reset')
 
     await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
-    await user.click(screen.getByRole('button', { name: /재설정 링크 받기/ }))
+    await user.click(screen.getByRole('button', { name: /비밀번호 재설정하기/ }))
 
     await waitFor(() => expect(window.location.hash).toBe('#reset-new'))
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))

@@ -188,12 +188,13 @@ const LFASSET = A;
 
     return (
       <form onSubmit={submitRequest} noValidate style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <H title="비밀번호를 잊으셨나요?" body="가입할 때 쓴 이메일을 알려주시면 재설정 링크를 보내드려요." />
+        {/* 메일 발송 여부로 문구가 갈리지 않게 쓴다 — 링크를 보낼 때도, 바로 넘어갈 때도 맞는 말이다 */}
+        <H title="비밀번호를 잊으셨나요?" body="가입할 때 쓴 이메일을 알려주세요." />
         <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
         <FieldError text={requestFailure?.fields.email || requestFailure?.message} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Button type="submit" variant="primary" size="lg" full trailing="›" disabled={request.isPending}>
-            {request.isPending ? '보내는 중…' : '재설정 링크 받기'}
+            {request.isPending ? '확인 중…' : '비밀번호 재설정하기'}
           </Button>
           <Back />
         </div>
