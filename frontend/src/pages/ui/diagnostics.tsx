@@ -4,7 +4,8 @@ import React from 'react'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
 import { authFailure } from '@/features/auth'
 import {
-  PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useUnlinkIdentity, verificationLabel
+  PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
+  useLinkIdentity, useUnlinkIdentity, verificationFailureMessage, verificationLabel
 } from '@/features/identity'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
@@ -1554,6 +1555,20 @@ const LFASSET = A;
     const blocked = unlinkBlockedReason(identityList);
     const verification = verificationLabel(identities.data);
     const unlinkFailure = unlink.error ? authFailure(unlink.error) : null;
+    /* FE-023 — 본인인증(AUTH-08·09)과 계정 연결(AUTH-10). 연결은 동의를 누른 뒤에만 부른다 */
+    const verify = useIdentityVerification();
+    const link = useLinkIdentity();
+    const [verified, setVerified] = React.useState(null);
+    const [consent, setConsent] = React.useState(false);
+    /* SDK 실패 사유와 취소를 "잠시 후 다시"로 뭉개지 않는다 */
+    const verifyFailure = verificationFailureMessage(verify.error);
+    const linkFailure = link.error ? authFailure(link.error) : null;
+    const closeVerify = () => { setVerified(null); setConsent(false); verify.reset(); link.reset(); };
+    const startVerify = () => {
+      if (verify.isPending) return;
+      closeVerify();
+      verify.mutate(undefined, { onSuccess: setVerified });
+    };
     const closeUnlink = () => { setUnlinking(null); setPassword(''); unlink.reset(); };
     const submitUnlink = authIdentityId => {
       if (unlink.isPending || !password) return;
@@ -1756,16 +1771,78 @@ const LFASSET = A;
                 ))}
 
                 {/*
-                  아직 연결하지 않은 제공자. 연결(AUTH-10)은 AUTH-09 에서 VERIFIED 된 본인인증
-                  식별자를 요구하고, 그것을 받으려면 PortOne SDK 키가 있어야 한다. 버튼을 지우지
-                  않고 사유와 함께 비활성한다 — 누르면 되는 것처럼 보이게 두지 않는다.
+                  아직 연결하지 않은 제공자. 여기에 '연결' 버튼을 두지 않는다 — AUTH-10 은
+                  제공자를 골라 붙이는 게 아니라 CI 가 같은 계정을 합치는 것이다. 시작점은
+                  아래 '본인인증' 하나이고, 합칠 대상은 서버가 CI 로 찾는다 (FR-AUTH-009).
                 */}
                 {identities.isSuccess ? ['KAKAO', 'TOSS'].filter(p => !identityList.some(i => i.provider === p)).map(p => (
                   <span key={p} style={{ opacity: 0.55 }}>
                     <Line icon="people" label={PROVIDER_LABELS[p]}
-                      note="연결은 본인인증을 거쳐요. 준비 중이에요." />
+                      note="이 방법으로 만든 계정이 따로 있다면, 본인인증으로 합칠 수 있어요." />
                   </span>
                 )) : null}
+
+                {identities.isSuccess ? (
+                  <Line icon="lock" label="본인인증으로 계정 합치기"
+                    note="휴대폰 본인인증을 하면 같은 사람이 만든 다른 계정을 찾아드려요."
+                    action={verify.isPending ? '인증하는 중…' : '본인인증'}
+                    onAction={startVerify} />
+                ) : null}
+
+                {verifyFailure ? (
+                  <span role="alert" style={{ padding: '4px 2px 12px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--danger-text)' }}>
+                    {verifyFailure}
+                  </span>
+                ) : null}
+
+                {/* 인증을 마쳤지만 합칠 계정이 없는 경우. 실패가 아니다 */}
+                {verified && !verified.linkable ? (
+                  <span style={{ padding: '4px 2px 12px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                    본인인증을 마쳤어요. 합칠 다른 계정은 없었어요.
+                  </span>
+                ) : null}
+
+                {/*
+                  CI 가 같은 계정을 찾았다. **동의를 미리 켜두지 않는다** — 계정 병합은
+                  되돌리기 어렵고, 계약도 consent 없이는 422 로 거절한다 (FR-AUTH-009).
+                */}
+                {verified && verified.linkable && verified.linkCandidate ? (
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 2px 14px' }}>
+                    <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)', color: 'var(--text-title)' }}>
+                      같은 분이 만든 계정을 찾았어요
+                    </span>
+                    <span style={{ font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+                      {verified.linkCandidate.maskedEmail || '이메일 미등록'} · {(verified.linkCandidate.providers || []).map(p => PROVIDER_LABELS[p] || p).join('·')}
+                      <br />합치면 두 계정의 로그인 수단을 모두 쓸 수 있어요. 되돌릴 수 없어요.
+                    </span>
+                    <button type="button" onClick={() => setConsent(v => !v)} style={{
+                      all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0'
+                    }}>
+                      <span style={{
+                        width: 16, height: 16, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        background: consent ? 'var(--ink-900)' : 'var(--white)', border: '1px solid ' + (consent ? 'var(--ink-900)' : 'var(--line-strong)'),
+                        color: 'var(--white)', font: 'var(--fw-bold) 9px/1 var(--font-ui)'
+                      }}>{consent ? '✓' : ''}</span>
+                      <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-body)' }}>
+                        두 계정을 하나로 합치는 데 동의해요. <span style={{ color: 'var(--text-muted)' }}>(필수)</span>
+                      </span>
+                    </button>
+                    <span style={{ display: 'flex', gap: 8 }}>
+                      <Button variant="primary" size="sm" disabled={!consent || link.isPending}
+                        onClick={() => link.mutate(
+                          { identityVerificationId: verified.identityVerificationId, targetUserId: verified.linkCandidate.userId },
+                          { onSuccess: closeVerify })}>
+                        {link.isPending ? '합치는 중…' : '계정 합치기'}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={closeVerify}>나중에 할게요</Button>
+                    </span>
+                    {linkFailure && linkFailure.message ? (
+                      <span role="alert" style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--danger-text)' }}>
+                        {linkFailure.message}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>

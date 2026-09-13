@@ -66,14 +66,14 @@ describe('/#mypage 로그인 수단', () => {
     expect(screen.queryByText(/2026\.08\.24/)).not.toBeInTheDocument()
   })
 
-  it('연결 안 된 제공자는 사유와 함께 비활성이다 — 누르면 되는 것처럼 두지 않는다', async () => {
+  it('연결 안 된 제공자에 가짜 연결 버튼을 두지 않는다 — 합치기는 본인인증이 시작점이다', async () => {
     stubFetch(linked())
     at('/#mypage')
 
     await waitFor(() => expect(section().getByText('토스')).toBeInTheDocument())
-    expect(section().getByText('연결은 본인인증을 거쳐요. 준비 중이에요.')).toBeInTheDocument()
-    // 가짜 '연결' 버튼을 만들지 않는다.
+    // AUTH-10 은 제공자를 골라 붙이는 게 아니라 CI 가 같은 계정을 합치는 것이다.
     expect(section().queryByRole('button', { name: '연결' })).not.toBeInTheDocument()
+    expect(section().getByRole('button', { name: '본인인증' })).toBeInTheDocument()
   })
 
   it('해제는 비밀번호 재인증을 거쳐 AUTH-12 로 나가고 목록을 다시 읽는다', async () => {

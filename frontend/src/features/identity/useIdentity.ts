@@ -1,5 +1,15 @@
+import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { identityApi, type IdentitiesResponse, type IdentityItem } from './api'
+import { ApiError } from '@/shared/api'
+import { authFailure, useSession } from '@/features/auth'
+import {
+  identityApi,
+  type IdentitiesResponse,
+  type IdentityItem,
+  type IdentityLinkResponse,
+  type VerificationResultResponse,
+} from './api'
+import { requestIdentityVerification } from './portone'
 
 const KEY = ['auth', 'identities']
 
@@ -56,4 +66,108 @@ export function verificationLabel(data: IdentitiesResponse | undefined): {
   return data.identityVerified
     ? { value: '확인됨', tone: 'ok', note: '휴대폰 본인인증을 마쳤어요.' }
     : { value: '미완료', tone: undefined, note: '아직 본인인증을 하지 않았어요.' }
+}
+
+/** 사용자가 인증 창을 닫았다. 오류가 아니라 "안 하기로 했다"이므로 화면이 구분해 다룬다. */
+export class VerificationCancelled extends Error {
+  constructor() {
+    super('본인인증을 취소했어요.')
+    this.name = 'VerificationCancelled'
+  }
+}
+
+/**
+ * 본인인증 (AUTH-08 → SDK → AUTH-09).
+ *
+ * 세 단계를 한 mutation 으로 묶는다. 사용자에게는 "본인인증 한 번"이고, 중간에서 멈추면
+ * 다시 처음부터가 맞다 — 서버가 만든 `identityVerificationId` 는 10분 뒤 만료된다.
+ *
+ * **판정은 AUTH-09 가 한다.** SDK 가 성공을 돌려줘도 그것만으로 인증된 것으로 보지 않는다.
+ * 취소는 서버를 부르지 않고 끝낸다.
+ */
+export function useIdentityVerification() {
+  const key = useRef<string | null>(null)
+  return useMutation({
+    mutationFn: async (): Promise<VerificationResultResponse> => {
+      key.current ??= crypto.randomUUID()
+      let started
+      try {
+        started = await identityApi.startVerification(key.current)
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) key.current = null
+        throw error
+      }
+      // 발급이 끝났으면 이 시도는 소비됐다. 다음 시도는 새 인증 건이다.
+      key.current = null
+
+      const outcome = await requestIdentityVerification({
+        identityVerificationId: started.identityVerificationId,
+        storeId: started.storeId,
+        channelKey: started.channelKey,
+      })
+      if (!outcome.done) {
+        if (outcome.reason === 'CANCELLED') throw new VerificationCancelled()
+        throw new Error(outcome.message || '본인인증을 마치지 못했어요.')
+      }
+      return identityApi.verify(started.identityVerificationId)
+    },
+  })
+}
+
+export interface LinkInput {
+  identityVerificationId: string
+  targetUserId: string
+}
+
+/**
+ * 계정 연결 (AUTH-10). **동의는 사용자가 누른 뒤에만 부른다** — 화면이 `consent: true` 를
+ * 대신 만들지 않는다 (FR-AUTH-009). 서버도 `422 CONSENT_REQUIRED` 로 한 번 더 막는다.
+ *
+ * 성공하면 대상 계정 기준으로 토큰이 재발급되고 기존 세션은 끊긴다. 계약이 그렇게 정해
+ * 두었으므로(해제와 다르다) 새 토큰으로 세션을 교체한다.
+ */
+export function useLinkIdentity() {
+  const queryClient = useQueryClient()
+  const signIn = useSession((s) => s.signIn)
+  const key = useRef<string | null>(null)
+  return useMutation({
+    mutationFn: async (input: LinkInput): Promise<IdentityLinkResponse> => {
+      key.current ??= crypto.randomUUID()
+      try {
+        const linked = await identityApi.link({ ...input, consent: true }, key.current)
+        key.current = null
+        return linked
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) key.current = null
+        throw error
+      }
+    },
+    onSuccess: (linked) => {
+      // AUTH-10 응답에는 user 객체가 없다. 기존 세션 사용자 정보를 그대로 두고 토큰만 바꾼다.
+      const current = useSession.getState().user
+      if (current) {
+        signIn({ accessToken: linked.accessToken, refreshToken: linked.refreshToken, user: current }, true)
+      }
+      queryClient.invalidateQueries({ queryKey: KEY })
+    },
+  })
+}
+
+/** 연결 절차 유효 시각(10분)이 지났는가. 지나면 본인인증부터 다시 해야 한다. */
+export function linkExpired(result: VerificationResultResponse, now = new Date()): boolean {
+  if (!result.linkExpiresAt) return false
+  return new Date(result.linkExpiresAt).getTime() <= now.getTime()
+}
+
+/**
+ * 본인인증 실패를 화면 문구로 바꾼다.
+ *
+ * `authFailure` 만 쓰면 안 된다 — 그것은 `ApiError` 가 아닌 것을 전부 "잠시 후 다시"로
+ * 뭉갠다. SDK 가 준 실패 사유와 사용자의 취소는 서버 오류와 다른 정보라 살려서 보여준다.
+ */
+export function verificationFailureMessage(error: unknown): string | null {
+  if (!error) return null
+  if (error instanceof ApiError) return authFailure(error).message || '본인인증을 마치지 못했어요.'
+  if (error instanceof Error && error.message) return error.message
+  return '본인인증을 마치지 못했어요.'
 }
