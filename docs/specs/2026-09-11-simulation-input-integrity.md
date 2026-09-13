@@ -161,10 +161,20 @@ v1.5에서 자연어 카드 생성을 범위 밖으로 뒀고, AI 패키지의 �
 이 방향이면 나중에 누군가 "AI가 만든 추정 매출을 입력에 넣자"고 코드를 쓰는 순간 빌드가 깨진다.
 값이 아니라 **경로**를 막으므로 대상이 없어도 유효하다.
 
-**기존 규칙과 다른 방향임을 분명히 한다.** `ArchitectureRulesTest`에는 이미
-`aiQueryPathsDoNotRecomputeViaEngineDomain`(QA-003 Phase B)이 있으나 그것은
-`ai..`·`*.presentation..`이 **engine.domain을 부르지 않는다**는 규칙이다. 조회 경로의 재계산을
-막을 뿐, **입력 경로가 AI를 부르는 것**은 잡지 못한다. 두 규칙은 서로를 대체하지 않는다.
+**기존 규칙과 다른 방향임을 분명히 한다.** (**정정, REVIEW HIGH/M-5** — 초안은 이 규칙이
+"이미 있다"고 적었으나 사실이 아니었다. `aiQueryPathsDoNotRecomputeViaEngineDomain`(QA-003 Phase B)은
+별도 브랜치(`docs/qa-003-golden-regression-phase-b-S15P21A308-252`)에만 있고 이 Spec이 기준으로
+삼는 `origin/Develop`에는 없다. 있든 없든 방향이 다르다는 논지는 유효하다 — 그 규칙은
+`ai..`·`*.presentation..`이 **engine.domain을 부르지 않는다**는 조회 경로 재계산 금지이고, 이
+Spec이 만드는 규칙은 **입력 경로가 AI를 부르는 것**을 잡는 반대 방향이다. 두 규칙은 서로를
+대체하지 않으며, 어느 한쪽이 없어도 다른 쪽은 독립적으로 유효하다.)
+
+**규칙의 범위는 입력을 만드는 경로 전체를 덮어야 한다.** (**정정, REVIEW MEDIUM M-1** — 초안은
+`run.application`·`engine.domain` 두 패키지만 언급했다. 그러나 `CashflowEntry`를 실제로 만드는
+프로덕션 코드는 `engine.infrastructure`(`RestTwinSnapshotClient`)에 있고 그 포트 인터페이스는
+`engine.application`에 있다. 이 둘이 규칙 범위에서 빠지면 "입력을 만드는 어댑터가 AI 추정치를
+섞는" 가장 자연스러운 경로가 무보호로 남는다. 규칙은 `run..`·`engine..`(하위 패키지 전부)을
+덮어야 §핵심 설계 1의 목적을 실제로 달성한다.)
 
 > 2026-09-11에 "ArchUnit 규칙을 새로 추가하지 않는다"는 결정이 있었으나 같은 날 **취소**됐다
 > (`docs/APSEOGAGE_PROJECT_SETUP_GUIDE.md`에서 해당 절 삭제). 새 규칙 추가에 제약이 없다.
@@ -191,8 +201,20 @@ minimumReserve == 0  →  limitations 에 "최소 유지 잔액이 설정되지 
 3. Worker에서 붙이면 `MonthlyProjectionInput`을 다시 만들어야 하는데, 현재 wither는
    `withMonthlyGoals` 하나뿐이라 `withLimitations`를 새로 만들게 된다 — 한 줄을 위해 타입을 넓힌다.
 
-`limitations`는 `MonthlyProjection.limitations`를 거쳐 SIM-02 `dataBasis.limitations`로 나간다
-(BE-022 §4). 이미 있는 통로를 쓴다 — **새 필드도 새 컬럼도 만들지 않는다.**
+**정정 (REVIEW HIGH-1, 2026-09-11 재검토)** — 초안은 "`limitations`가 `MonthlyProjection.limitations`를
+거쳐 SIM-02 `dataBasis.limitations`로 나간다"고 적었으나, 코드 대조 결과 **그 통로는 존재하지
+않는다.** `MonthlyProjection.limitations()`를 읽는 프로덕션 코드가 0건이고, SIM-02 응답에
+`dataBasis`를 직렬화하는 코드도 없다(Controller 자체가 아직 없다 — BE-023·024 §제외 범위).
+`GoalEvaluation.limitations`(Worker가 실제로 저장하는 `profile_evaluation.limitations`)는 **별개
+필드**이고 목표 평가 자체의 한계만 담아 `NOT_EVALUABLE`일 때만 채워진다 — 여기에 이 문구를 억지로
+끼워 넣으면 목표 평가와 무관한 정보가 섞인다(BE-024 §핵심 설계 1이 막은 바로 그 혼입).
+
+**그래서 이 Spec은 범위를 좁힌다.** `RestTwinSnapshotClient`가 두 축 입력의 `limitations`에 문구를
+넣는 것까지는 그대로 하되(어댑터가 아는 유일한 지점이라는 근거는 유효하다), **그 값을 SIM-02
+응답까지 전달하는 것은 이 Spec의 범위가 아니다** — SIM-02 Controller와 `dataBasis` 조립 자체가
+아직 없는 다른 업무 소유다. 이 Spec은 "0원이 설정하지 않음일 수 있다"는 사실을 **엔진 입력
+객체 수준에서 기록해 다음 소비자(SIM-02 Controller 구현자)가 가져다 쓸 수 있게 하는 것**까지만
+한다. 실제로 화면에 나가는지는 §테스트 기준에서 "검증 불가"로 옮긴다.
 
 **0원이 정말 0원인 경우와 구분되지 않는 것은 그대로 둔다.** 구분하려면 `minimumReserve`를
 `Optional`이나 nullable로 바꿔야 하고, 그것은 OQ-040이 결정할 계약 변경이다. 이 Spec은 "구분할 수
@@ -230,15 +252,64 @@ BE-044)가 생긴 뒤에 검증 대상이 된다 — §제외 범위.
 BE-023이 여는 트랜잭션도 건드리지 않는다. `engine/domain`의 순수성(NFR-001)도 그대로다 —
 `limitations`는 이미 입력 필드다.
 
+### 6. 어댑터의 예외 메시지가 FIN-I01 응답 원문을 실어 나른다 (신설, REVIEW HIGH-3)
+
+이 Spec이 고치는 `RestTwinSnapshotClient`에 이번 작업과 무관한 기존 결함이 있었다.
+FIN-I01 응답이 계약과 다르면(Jackson 파싱 실패·`ClassCastException`) 아래 형태로 던진다.
+
+```java
+throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+```
+
+`malformed.getMessage()`는 **문제가 된 값을 그대로** 담을 수 있다. 이 예외는
+`SimulationJobWorker.fail()`이 `log.warn(..., cause)`로 **스택트레이스와 함께** 찍는다. FIN-I01
+응답에 거래 상대방 명칭이 섞여 있으면 로그에 남는다 — NFR-006·NFR-032 위반이고, 요구사항
+정의서 `#work-be-027`의 완료 기준("오류 응답·로그에 입력값 원문·계좌번호·개인정보가 남지 않음")이
+정확히 겨냥하는 결함이다.
+
+**이 Spec의 범위로 포함한다** — 다른 업무 소유로 미루지 않는다. 이유는 완료 기준이 이 업무
+자신의 것이기 때문이다.
+
+수정: 파싱 실패 시 원인 예외의 `getMessage()`를 그대로 옮기지 않고, **필드 이름만** 담은 고정
+문구로 감싼다(예: `"FIN-I01 응답이 계약과 다르다 (필드: limitations)"`).
+
+**정정 (REVIEW HIGH·M-1·M-2, 2026-09-11 재검토)** — 초안은 여기서 더 나아가 "`log.warn`이
+원인의 `getClass().getSimpleName()`만 찍도록 바꾼다"를 대안으로 제시했고, 구현이 그 대안을
+`SimulationJobWorker.fail()`(모든 Job 실패 경로의 공통 로깅)에 적용했다. **그 대안을 철회한다.**
+
+- **범위가 틀렸다.** PII 위험은 **어댑터가 만드는 메시지**에만 있었다. `fail()`은 `ENGINE_EXECUTION_FAILED`·
+  `RESULT_SAVE_FAILED` 등 **PII와 무관한 계산 불변식 예외까지 전부** 거친다 — 그 값들(예:
+  `GoalEvaluation` 불변식 위반의 인용값/재계산값, `ComparisonDelta`의 twinVersion 불일치 값,
+  Timeline 행 수 불일치)은 원문에 계좌번호가 없다. 그런데도 원인 클래스명 하나로 뭉개져
+  NFR-024(추적 가능성)·`.claude/skills/observability/SKILL.md`("스택 트레이스는 로그에만 남긴다")를
+  후퇴시켰다.
+- **이 코드베이스의 예외 로깅 관례와도 어긋난다.** 같은 파일의 다른 두 지점(`:213`·`:746`)과
+  4개 서비스의 `GlobalExceptionHandler`가 전부 `log.warn(..., e)`로 cause를 그대로 넘긴다.
+  `fail()` 하나만 다르게 만들 이유가 없다.
+- **되돌려도 아무 테스트가 깨지지 않는다** — 이 변경을 보호하는 테스트가 없다는 뜻이고, 그 자체가
+  이 변경이 검증되지 않았다는 증거다.
+
+**정본 방침**: `SimulationJobWorker.fail()`의 로깅은 **원래대로 `cause`를 그대로 넘긴다.** PII
+차단은 **원인을 만드는 지점(어댑터)의 메시지 내용만으로** 충분하다 — 메시지에 값 원문이 없으면
+그 예외를 몇 번을 감싸 로깅해도 값은 나오지 않는다. "로그에 원인을 안 찍는다"가 아니라 "원인이
+애초에 값을 안 담는다"가 맞는 방어선이다.
+
+**남은 유출 지점도 이 Spec에서 함께 막는다 (REVIEW M-2)** —
+`RestTwinSnapshotClient.java`의 Twin 조회 실패 로깅(`log.warn("Twin 조회 실패 ... ", ..., e)`,
+`RestClientException`/`RestClientResponseException` catch)이 여전히 원인 예외를 그대로 넘긴다.
+`RestClientResponseException`은 **HTTP 응답 본문을 메시지에 담을 수 있다** — FIN-I01이 오류
+응답에 PII를 포함해 반환하면 그대로 로그에 남는다. 이 지점도 원인 클래스 이름과 HTTP 상태
+코드만 남기고 예외 객체 자체는 로깅하지 않는다.
+
 ## API 영향
 
-계약 변경 없음. `SIM-02` `dataBasis.limitations`에 문자열이 하나 더 실릴 수 있으나, 그 필드는
-`array<string>`이고 "일별 자료가 없는 구간, 가정 한계 등"을 담는 자리로 이미 정의돼 있다.
+계약 변경 없음. `RestTwinSnapshotClient`의 `limitations`는 이번 Spec 범위에서 **SIM-02 응답까지
+전달되지 않는다**(§핵심 설계 2 정정) — 엔진 입력 객체 수준에서만 기록된다.
 
 | API | 영향 |
 |---|---|
 | SIM-01 | 없음 — `minimumReserve` 필드 추가는 OQ-040 결정 사항이라 이 Spec이 하지 않는다 |
-| SIM-02 | `dataBasis.limitations`에 최소 유지 잔액 미설정 문구가 추가될 수 있다. 명세 변경 아님 |
+| SIM-02 | 없음 — 엔진 입력 객체까지만 기록한다. Controller·`dataBasis` 조립은 이 Spec 범위 밖(§핵심 설계 2 정정) |
 | CARD-08 | 없음 — BE-044 |
 | AI-06 / AI-11 | 없음 — 저장값을 읽는 소비자다 |
 
@@ -274,19 +345,32 @@ SIM-02 응답 조립 시점에 나간다.
 
 ### 정상 흐름
 
-1. **AI 경로 부재 (ArchUnit)** — `run.application`·`engine.domain`이 `ai..`에 의존하지 않는다.
+1. **AI 경로 부재 (ArchUnit)** — `run..`·`engine..`(하위 패키지 전부 — `run.application`뿐 아니라
+   `run.infrastructure`, `engine.domain`뿐 아니라 `engine.infrastructure`·`engine.application`을
+   포함한다. **정정, REVIEW M-1** — 초안은 두 패키지만 언급해 입력을 실제로 만드는
+   `engine.infrastructure`가 무보호였다)이 `ai..`에 의존하지 않는다.
    규칙을 지우거나 의존을 실제로 추가하면 **실패해야 한다** — 규칙 추가 후 임시로 import를 넣어
-   RED를 한 번 확인하고 되돌린다.
-2. **기존 AI 규칙과 공존** — `aiQueryPathsDoNotRecomputeViaEngineDomain`(조회 방향)과 새 규칙(입력
-   방향)이 **둘 다** 통과한다. 한쪽이 다른 쪽을 대체하지 않음을 이름과 `because`로 구분한다.
+   RED를 한 번 확인하고 되돌린다. **그 RED 확인 결과(로그 또는 스크린샷)를 커밋 메시지나 PR에
+   남긴다** (REVIEW 지적 — "확인했다"는 보고만으로는 증거가 안 된다).
+2. **기존 AI 규칙과 공존(있다면)** — `aiQueryPathsDoNotRecomputeViaEngineDomain`(조회 방향, 다른
+   브랜치 소유일 수 있다 — §핵심 설계 1 정정 참고)과 새 규칙(입력 방향)이 **둘 다** 통과한다.
+   그 규칙이 이 브랜치에 아직 없으면 이 항목은 검증 불가이며 그 사실만 남긴다.
 3. **`minimumReserve = 0` → `limitations`에 사유** — 두 축 입력(`DailyLedgerInput`·
-   `MonthlyProjectionInput`) **모두**에 문구가 들어간다. 한 축만 확인하지 않는다.
+   `MonthlyProjectionInput`) **모두**에 문구가 들어간다. 한 축만 확인하지 않는다. **일별·월별
+   모두 `RestTwinSnapshotClient`의 실제 진입 메서드(`toDailyLedgerInputOrThrow`·
+   `toMonthlyProjectionInputOrThrow`)를 통해서 검증한다** — `withReserveAmbiguity`를 직접 호출하는
+   테스트만으로는 삽입 지점이 실제로 연결됐는지 보장하지 못한다(REVIEW HIGH-2, 초안 시점의 월별
+   테스트가 정확히 이 실수를 했다). 삽입 줄을 지우면 두 테스트 모두 실패해야 한다.
 4. **`minimumReserve > 0` → 문구 없음** — FIN-I01이 준 `limitations`가 그대로 유지되고 항목이
    늘지 않는다.
-5. **문구가 SIM-02까지 도달** — `MonthlyProjection.limitations`에 실려 나온다 (BE-022의
-   월중 위험 한계 문구와 **함께** 들어간다 — 덮어쓰지 않는다).
-6. **`minimumReserve` 값 자체는 바뀌지 않는다** — `limitations`를 추가해도 `effectiveReserveAmount`·
-   `minimumReserveMargin` 계산 결과가 원 단위로 동일하다. 기록이 계산을 바꾸지 않음을 고정한다.
+5. **(삭제, REVIEW HIGH-1)** — 초안의 "문구가 SIM-02까지 도달한다"는 §핵심 설계 2 정정에서 밝힌
+   대로 이 Spec의 범위가 아니다. §검증 불가로 이동했다.
+6. **`minimumReserve` 값 자체는 바뀌지 않는다** — `limitations`를 추가해도 `DailyRisk`의
+   `minimumReserveAmount`·`minimumReserveMargin` 계산 결과가 원 단위로 동일하다(**정정** —
+   초안이 `effectiveReserveAmount`라는 존재하지 않는 필드명을 썼다. `DailyRisk`의 실제 필드는
+   `minimumReserveAmount`다). 기록이 계산을 바꾸지 않음을 고정한다. 단, 두 경우(문구 있음/없음)의
+   기대값이 우연히 같은 기본값으로 겹치지 않도록 **리터럴 기대값**을 단언한다 — 계산값끼리만
+   비교하면 둘 다 0이어도 통과해 버린다.
 
 ### 실패 흐름
 
@@ -315,7 +399,24 @@ SIM-02 응답 조립 시점에 나간다.
 16. **PII를 실제로 담은 입력으로 유출 부재를 증명한다** — 계좌번호·거래 상대방 실명을
     `label`·`sourceType`에 담은 `CashflowEntry`로 Job을 실패시키고, 사용자 응답·로그 어디에도 그
     값이 나타나지 않음을 확인한다. **입력에 PII가 애초에 없어 통과하는 자기충족 테스트를 만들지
-    않는다** (BE-022 리뷰 M-6).
+    않는다** (BE-022 리뷰 M-6). 로그 검증은 **실제로 로그가 기록됐음을 먼저 확인한 뒤** 그 안에
+    PII가 없음을 확인한다 — 캡처가 조용히 비어 있는데 "포함하지 않는다"만 통과하는 단언을 만들지
+    않는다(REVIEW M-2).
+
+    **정정 (REVIEW HIGH, 2026-09-11 재검토)** — 이 항목은 **두 경로를 각각 별도로** 검증해야
+    한다. 초안 시점의 테스트는 `StubTwinSnapshotPort`만 써서 `RestTwinSnapshotClient`가 실행조차
+    되지 않았다 — §핵심 설계 6이 고치는 지점을 하나도 지나가지 않는 테스트였다.
+
+    - **경로 A (Worker의 일반 거부 로깅)**: `StubTwinSnapshotPort`로 중복 `eventId` 등 일반
+      거부를 유발해 `SimulationJobWorker.fail()`의 로깅에 PII가 없음을 확인한다 (기존 방침대로
+      `cause`를 그대로 로깅하되, 애초에 그 예외 메시지에 PII가 없는 경우다 — §핵심 설계 6 정정
+      참고, "원인을 안 찍는다"가 아니라 "원인이 값을 안 담는다"가 방어선이다).
+    - **경로 B (`RestTwinSnapshotClient`의 파싱 실패 로깅)**: `RestTwinSnapshotClient`를 **실제로
+      실행시켜야 한다** — Spring `MockRestServiceServer`(또는 이 저장소의 동등 기법)로 FIN-I01
+      응답에 PII를 담되 계약과 다른 타입(예: `asOf`에 숫자 대신 PII 문자열)을 반환해 파싱을
+      실패시키고, 그 결과 예외의 메시지와 `SimulationJobWorker.fail()`이 남기는 로그 양쪽에
+      PII가 없음을 확인한다. Twin 조회 자체가 실패하는 경로(HTTP 5xx에 PII가 담긴 응답 본문)도
+      같은 방식으로 하나 추가한다(§핵심 설계 6의 "Twin 조회 실패 로깅" 수정 대상).
 
 ### 검증 불가 — 이유를 남긴다
 
@@ -325,6 +426,9 @@ SIM-02 응답 조립 시점에 나간다.
   대상이 없다.
 - **`minimumReserve`의 승인 출처 정합성** — `OQ-040` 미결. "0원이 설정하지 않음인지"를 구분하는
   테스트는 계약이 정해진 뒤에야 쓸 수 있다.
+- **`limitations` 문구가 SIM-02 응답까지 도달하는지** — §핵심 설계 2 정정. SIM-02 Controller와
+  `dataBasis` 조립 자체가 아직 없다(BE-023·024 §제외 범위). 그 계층이 생긴 뒤 별도 Spec에서
+  검증한다.
 - **`FR-AI-010` 불일치 시 폐기** — AI-06·AI-009가 이미 `SummaryVerifier`·`FigureExtractor`로
   검증한다. 이 Spec에서 중복 검증하지 않는다.
 

@@ -1,18 +1,22 @@
 package com.ssafy.apseogage.simulation.engine.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
+import org.mockito.Mockito;
 
 /**
  * {@link RestTwinSnapshotClient#toMonthlyProjectionInput}·{@link RestTwinSnapshotClient#monthlyEntries}
@@ -368,6 +372,127 @@ class RestTwinSnapshotClientMonthlyNormalizationTest {
 					expectedFlow("flow_settlement_1", "IN", 100_000L, "2026-09-05T09:00:00+09:00", "UNMATCHED")));
 
 			assertThat(entries(body).get(0).eventId()).isEqualTo("flow_settlement_1");
+		}
+	}
+
+	@Nested
+	@DisplayName("minimumReserve 0원 모호성 (OQ-040 결정 전 방침, Spec 2026-09-11-simulation-input-integrity §핵심 설계 2)")
+	class ReserveAmbiguity {
+
+		// 월별 축은 현재 FIN-I01 계약에서 coverageThrough 검사(OQ-031)에 항상 걸려
+		// toMonthlyProjectionInput() 전체 파이프라인으로는 완성된 결과 객체를 얻을 수 없다(별도
+		// 미결정 사항, 이 Spec 범위 밖). 그렇다고 withReserveAmbiguity() 를 직접 호출하는 테스트만
+		// 두면 실제 삽입 지점(toMonthlyProjectionInputOrThrow 안의 호출)이 지워져도 통과한다
+		// (REVIEW HIGH-2) — 삽입 줄을 지우고 실제로 확인했다: 이 테스트만 남기면 초록, 새 테스트는
+		// 빨강이었다.
+		//
+		// 그래서 실제 진입 메서드(공개 정적 toMonthlyProjectionInput)를 그대로 태우되,
+		// MonthlyProjectionInput 생성자만 Mockito 로 모킹해 OQ-031 coverageThrough 거부(그 자체는
+		// 별개 미결정 사항이라 여기서 검증하지 않는다)를 우회한다. mockConstruction 은 실제 "new"
+		// 호출을 가로채 생성자에 어떤 인자가 넘어갔는지 그대로 보여준다 — toMonthlyProjectionInput
+		// 이 직접 부르지 않고 withReserveAmbiguity() 하나만 단위 테스트하면 증명하지 못하는,
+		// "삽입 지점이 실제로 연결됐는지"를 이 방식으로 증명한다.
+		private static List<Object> constructedArgumentsOf(Map<String, Object> body, Money minimumReserve) {
+			List<List<Object>> captured = new ArrayList<>();
+			try (MockedConstruction<MonthlyProjectionInput> mocked = Mockito.mockConstruction(
+					MonthlyProjectionInput.class,
+					(mock, context) -> captured.add(new ArrayList<>(context.arguments())))) {
+				assertThatCode(() -> RestTwinSnapshotClient.toMonthlyProjectionInput(
+						body, STORE_ID, TWIN_VERSION, minimumReserve, BASE))
+						.as("생성자를 모킹했으므로 OQ-031 coverageThrough 거부에 걸리지 않는다")
+						.doesNotThrowAnyException();
+			}
+			assertThat(captured).as("MonthlyProjectionInput 생성자가 정확히 한 번 불렸다").hasSize(1);
+			return captured.get(0);
+		}
+
+		/**
+		 * {@link MonthlyProjectionInput} 레코드 컴포넌트에서 {@code limitations} 의 위치를 이름으로
+		 * 찾는다 — 컴포넌트 순서가 바뀌어도 컴파일로 보호되지 않는 인덱스 하드코딩을 피한다.
+		 */
+		private static int limitationsParamIndex() {
+			var components = MonthlyProjectionInput.class.getRecordComponents();
+			for (int i = 0; i < components.length; i++) {
+				if ("limitations".equals(components[i].getName())) {
+					return i;
+				}
+			}
+			throw new IllegalStateException("MonthlyProjectionInput 에 limitations 컴포넌트가 없다");
+		}
+
+		@Test
+		@DisplayName("minimumReserve 가 0원이면 실제 진입 메서드(toMonthlyProjectionInput)가 만드는 "
+				+ "limitations 에 사유가 추가된다 — withReserveAmbiguity 를 직접 부르지 않는다 (REVIEW HIGH-2)")
+		void zeroReserveAddsNoticeThroughRealEntryMethod() {
+			Map<String, Object> body = baseBody();
+			body.put("limitations", List.of("월중 위험 판정 한계가 있습니다"));
+
+			@SuppressWarnings("unchecked")
+			List<String> limitations =
+					(List<String>) constructedArgumentsOf(body, Money.ZERO).get(limitationsParamIndex());
+
+			assertThat(limitations).containsExactly(
+					"월중 위험 판정 한계가 있습니다",
+					"최소 유지 잔액이 설정되지 않아 위반 판정을 하지 못했습니다");
+		}
+
+		@Test
+		@DisplayName("minimumReserve 가 0원이고 limitations 가 빈 배열이면 실제 진입 메서드를 통해서도 "
+				+ "문구 하나만 든 리스트가 된다")
+		void zeroReserveWithEmptyLimitationsYieldsSingleItemListThroughRealEntryMethod() {
+			Map<String, Object> body = baseBody(); // limitations = List.of()
+
+			@SuppressWarnings("unchecked")
+			List<String> limitations =
+					(List<String>) constructedArgumentsOf(body, Money.ZERO).get(limitationsParamIndex());
+
+			assertThat(limitations).containsExactly("최소 유지 잔액이 설정되지 않아 위반 판정을 하지 못했습니다");
+		}
+
+		@Test
+		@DisplayName("minimumReserve 가 0원보다 크면 실제 진입 메서드를 통해서도 limitations 에 "
+				+ "아무것도 추가하지 않는다")
+		void positiveReserveAddsNothingThroughRealEntryMethod() {
+			Map<String, Object> body = baseBody();
+			body.put("limitations", List.of("월중 위험 판정 한계가 있습니다"));
+
+			@SuppressWarnings("unchecked")
+			List<String> limitations = (List<String>) constructedArgumentsOf(body, Money.of(500_000L))
+					.get(limitationsParamIndex());
+
+			assertThat(limitations).containsExactly("월중 위험 판정 한계가 있습니다");
+		}
+
+		@Test
+		@DisplayName("결정론 (NFR-001) — 같은 입력을 두 번 정규화해도 limitations 순서가 같다")
+		void deterministicLimitationsOrder() {
+			List<String> first = RestTwinSnapshotClient.withReserveAmbiguity(
+					List.of("월중 위험 판정 한계가 있습니다"), Money.ZERO);
+			List<String> second = RestTwinSnapshotClient.withReserveAmbiguity(
+					List.of("월중 위험 판정 한계가 있습니다"), Money.ZERO);
+
+			assertThat(first).isEqualTo(second);
+		}
+
+		@Test
+		@DisplayName("문구가 MonthlyProjection.limitations 까지 도달한다 — 엔진이 붙이는 문구와 함께 남는다, 덮어쓰지 않는다")
+		void noticeSurvivesIntoMonthlyProjectionAlongsideEngineNotice() {
+			// 어댑터가 만든 MonthlyProjectionInput.limitations 을 흉내낸다 — 실제 어댑터
+			// 파이프라인은 OQ-031 로 완주하지 못하므로, 엔진 입력을 직접 구성해 "입력 limitations
+			// 가 엔진 출력까지 손실 없이 전달된다"는 성질만 검증한다.
+			List<String> adapterLimitations = RestTwinSnapshotClient.withReserveAmbiguity(List.of(), Money.ZERO);
+			com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput input =
+					new com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput(
+							STORE_ID, TWIN_VERSION, BASE, BASE, Money.of(1_000_000L), Money.of(1_000_000L),
+							Money.ZERO, Money.ZERO, Money.ZERO, null,
+							java.time.YearMonth.from(BASE).plusMonths(11).atEndOfMonth(), "HIGH",
+							adapterLimitations, List.of());
+
+			com.ssafy.apseogage.simulation.engine.domain.MonthlyProjection projection =
+					new com.ssafy.apseogage.simulation.engine.domain.SimulationEngine().runMonthly(input);
+
+			assertThat(projection.limitations())
+					.contains("최소 유지 잔액이 설정되지 않아 위반 판정을 하지 못했습니다");
 		}
 	}
 

@@ -760,6 +760,10 @@ public class SimulationJobWorker {
 		// 그 스레드에는 MDC 가 없어 MDC 에만 기대면 그 로그만 추적 불가가 된다 (NFR-024).
 		String jobId = ctx.job.getPublicId();
 		if (cause != null) {
+			// PII 차단은 원인을 만드는 지점(RestTwinSnapshotClient 등 어댑터)의 메시지 내용 자체를
+			// 안전하게 만드는 방식으로 한다 — 여기서 cause 를 지우면 PII 와 무관한 계산 불변식
+			// 예외(GoalEvaluation·ComparisonDelta·Timeline 등)의 진단 정보까지 사라진다
+			// (Spec 2026-09-11-simulation-input-integrity §핵심 설계 6 정정, REVIEW HIGH·M-1·M-2).
 			log.warn("실행 실패 jobId={} code={} retryable={}",
 					jobId, failure.name(), failure.retryable(), cause);
 		} else {
