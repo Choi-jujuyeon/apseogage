@@ -13,7 +13,7 @@ import {
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
-  const { Panel, Button, Badge, TipBox, ProgressSteps, StatCard, GameCard, LineChart, InsightItem, Input, Select } = prototypeWindow.DS;
+  const { Panel, Button, Badge, TipBox, ProgressSteps, StatCard, GameCard, LineChart, InsightItem, Input } = prototypeWindow.DS;
   const A = n => LFASSET(n);
 
   /* FE-001-1 — 입력 아래 오류 한 줄. 원본 hint 와 같은 크기, 색만 danger */
@@ -499,11 +499,26 @@ const LFASSET = A;
         <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} onChange={e => setName(e.target.value)} />
           <FieldError text={failure?.fields.name} />
-          {/* 업종은 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다 */}
+          {/*
+            업종은 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다.
+            DS.Select 는 테두리 박스라 이 폼의 밑줄 입력들과 어긋난다. 공용 컴포넌트를 바꾸면
+            그것을 쓰는 다른 화면이 같이 변하므로, 여기서만 Input 과 같은 모양으로 그린다.
+          */}
           <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label htmlFor="biz-industry" style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>업종</label>
-            <Select id="biz-industry" value={industry} onChange={e => setIndustry(e.target.value)}
-              options={INDUSTRY_LABELS.map(o => ({ value: o.value, label: o.label }))} style={{ width: '100%' }} />
+            <span style={{
+              display: 'flex', alignItems: 'center', gap: 7,
+              borderBottom: '1px solid var(--line-strong)', padding: '9px 2px'
+            }}>
+              <select id="biz-industry" value={industry} onChange={e => setIndustry(e.target.value)}
+                style={{
+                  all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer',
+                  font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)'
+                }}>
+                {INDUSTRY_LABELS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <span aria-hidden="true" style={{ font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: 'var(--ink-300)' }}>▾</span>
+            </span>
           </span>
           <FieldError text={failure?.fields.industry} />
           <Input label="최소 유지 희망 잔액" inputMode="numeric" placeholder="3,000,000"
