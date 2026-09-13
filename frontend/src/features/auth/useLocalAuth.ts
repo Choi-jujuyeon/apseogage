@@ -30,6 +30,10 @@ export function authFailure(error: unknown): AuthFailure {
   if (error.status >= 500 || error.body.code === 'UNKNOWN') {
     return { message: RETRY_LATER, fields }
   }
+  // 이미 가입된 이메일은 이메일 입력 아래에 보인다 — 어느 값이 문제인지 자리가 말해 준다.
+  if (error.body.code === 'EMAIL_ALREADY_EXISTS' && !fields.email) {
+    return { message: '', fields: { ...fields, email: error.body.message } }
+  }
   // 필드 오류가 있으면 폼 아래 문구는 중복이라 생략한다.
   return { message: Object.keys(fields).length ? '' : error.body.message, fields }
 }
@@ -119,6 +123,22 @@ export function useConfirmPasswordReset() {
 export function resetTokenFromLocation(search = window.location.search): string | null {
   const token = new URLSearchParams(search).get('token')
   return token && token.trim() ? token.trim() : null
+}
+
+/**
+ * 토큰을 읽은 뒤 주소창에서 지운다. 일회용 토큰이 히스토리·공유 PC·Referer 에 남을 이유가 없다 (NFR-008).
+ * 값은 호출한 컴포넌트의 state 에만 있다.
+ */
+export function takeResetTokenFromLocation(): string | null {
+  const token = resetTokenFromLocation()
+  if (token) {
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+    } catch {
+      /* 히스토리 API 차단 — 읽은 값은 그대로 쓴다 */
+    }
+  }
+  return token
 }
 
 /** 서버 비밀번호 정책(8~64자 · 영문·숫자·특수문자 중 2종 이상)의 화면 안내. 판정은 서버가 한다. */

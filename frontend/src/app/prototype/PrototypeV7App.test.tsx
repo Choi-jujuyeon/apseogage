@@ -54,6 +54,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   window.location.hash = ''
 })
 
@@ -132,7 +133,6 @@ describe('PrototypeV7App', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('올바르지 않습니다')
     expect(screen.queryByRole('button', { name: /연결 시작하기/ })).not.toBeInTheDocument()
-    vi.unstubAllGlobals()
   })
 
   it('POS 연결 안내의 원본 이미지 슬롯 3개를 구현체와 함께 표시한다', () => {

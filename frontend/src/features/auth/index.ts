@@ -6,6 +6,7 @@ export {
   authFailure,
   passwordRules,
   resetTokenFromLocation,
+  takeResetTokenFromLocation,
   useConfirmPasswordReset,
   useEmailAvailability,
   useLogin,

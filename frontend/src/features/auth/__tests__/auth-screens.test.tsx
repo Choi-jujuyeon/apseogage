@@ -65,6 +65,27 @@ describe('/#login', () => {
     expect(localStorage.getItem(SESSION_STORAGE_KEY)).toContain('refresh-opaque')
   })
 
+  it('"로그인 상태 유지"를 끄면 sessionStorage 에만 남고, 더블클릭해도 요청은 한 번이다', async () => {
+    let resolveLogin!: (r: Response) => void
+    const fetchMock = vi.fn().mockReturnValueOnce(new Promise<Response>((resolve) => { resolveLogin = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    at('/#login')
+
+    await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
+    await user.click(screen.getByText('로그인 상태 유지'))
+    await user.dblClick(screen.getByRole('button', { name: /로그인 ›/ }))
+
+    expect(screen.getByRole('button', { name: /로그인 중/ })).toBeDisabled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    resolveLogin(Response.json(session))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toContain('refresh-opaque')
+    expect(localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
+  })
+
   it('401 은 서버 문구를 폼 아래에 그대로 보이고 화면을 떠나지 않는다', async () => {
     stubFetch(Response.json({ code: 'INVALID_CREDENTIALS', message: '이메일 또는 비밀번호가 올바르지 않습니다.', requestId: 'r' }, { status: 401 }))
     const user = userEvent.setup()
@@ -107,6 +128,34 @@ describe('/#signup', () => {
     expect(url).toBe('/api/v1/auth/signup')
     expect(new Headers(init.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
     expect(body).toEqual({ email: 'new@example.com', password: 'Example!2026', nickname: '김사장', termsAgreed: true })
+    // 가입 직후는 항상 "유지" 다 — 온보딩이 이어진다.
+    expect(localStorage.getItem(SESSION_STORAGE_KEY)).toContain('refresh-opaque')
+  })
+
+  it('400 의 details 는 해당 입력 바로 아래에 놓이고 폼 아래 문구는 비어 있다', async () => {
+    stubFetch(
+      Response.json({ email: 'new@example.com', available: true, reason: null }),
+      Response.json({
+        code: 'VALIDATION_ERROR', message: '입력값을 확인해 주세요.', requestId: 'r',
+        details: [{ field: 'nickname', reason: '표시 이름은 1~20자여야 합니다.' }, { field: 'password', reason: '영문·숫자·특수문자 중 2종 이상' }],
+      }, { status: 400 }),
+    )
+    const user = userEvent.setup()
+    at('/#signup')
+
+    await user.type(screen.getByLabelText('이메일'), 'new@example.com')
+    await user.type(screen.getByLabelText('표시 이름'), '스물한글자가넘는아주아주긴표시이름입니다요')
+    await user.type(screen.getByLabelText('비밀번호'), 'aaaaaaaa')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'aaaaaaaa')
+    await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
+    await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
+
+    const nicknameError = await screen.findByText('표시 이름은 1~20자여야 합니다.')
+    // 표시 이름 입력(래퍼 div)의 바로 다음 형제가 그 오류다.
+    expect(screen.getByLabelText('표시 이름').closest('div')!.parentElement!.nextElementSibling).toBe(nicknameError)
+    expect(screen.getByLabelText('비밀번호').closest('div')!.parentElement!.nextElementSibling)
+      .toHaveTextContent('영문·숫자·특수문자 중 2종 이상')
+    expect(screen.queryByText('입력값을 확인해 주세요.')).not.toBeInTheDocument()
   })
 
   it('비밀번호 확인이 다르면 가입 요청을 보내지 않고, 409 는 이메일 아래에 표시한다', async () => {
@@ -132,7 +181,9 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('비밀번호 확인'), 'Example!2026')
     await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
 
-    expect(await screen.findByText(/이미 가입된 이메일입니다/)).toBeInTheDocument()
+    const duplicate = await screen.findByText(/이미 가입된 이메일입니다/)
+    // 이메일 입력 바로 아래다 (Spec §오류 문구).
+    expect(screen.getByLabelText('이메일').closest('div')!.parentElement!.nextElementSibling).toBe(duplicate)
     expect(window.location.hash).toBe('#signup')
   })
 })
@@ -149,13 +200,22 @@ describe('비밀번호 재설정', () => {
     await waitFor(() => expect(window.location.hash).toBe('#reset-sent'))
     expect(await screen.findByText(/owner@example.com/)).toBeInTheDocument()
     expect(sentBody(fetchMock).url).toBe('/api/v1/auth/password-reset-requests')
+
+    // "다시 보내기" 는 같은 이메일로 AUTH-13 을 다시 부른다 — 단계가 바뀌며 다시 마운트돼도.
+    fetchMock.mockResolvedValueOnce(Response.json({ accepted: true, message: '계정이 존재하면 재설정 안내를 발송했습니다.' }, { status: 202 }))
+    await user.click(screen.getByText('다시 보내기'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(sentBody(fetchMock, 1)).toMatchObject({ url: '/api/v1/auth/password-reset-requests', body: { email: 'owner@example.com' } })
   })
 
-  it('토큰이 URL 에 있으면 새 비밀번호를 보내고 204 뒤 로그인으로 간다', async () => {
+  it('토큰이 URL 에 있으면 읽은 뒤 주소창에서 지우고, 204 뒤 로그인으로 간다', async () => {
     const fetchMock = stubFetch(new Response(null, { status: 204 }))
     const user = userEvent.setup()
     at('/?token=prt_abc#reset-new')
 
+    // 일회용 토큰은 히스토리에 남지 않는다 (NFR-008).
+    expect(window.location.search).toBe('')
+    expect(window.location.hash).toBe('#reset-new')
     await user.type(screen.getByLabelText('새 비밀번호'), 'NewExample!2026')
     await user.type(screen.getByLabelText('새 비밀번호 확인'), 'NewExample!2026')
     await user.click(screen.getByRole('button', { name: /비밀번호 바꾸고 로그인/ }))
