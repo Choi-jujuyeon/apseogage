@@ -62,6 +62,45 @@ class RestAuthServiceClientTest {
 		}
 	}
 
+	/** 이메일에 `+`·유니코드가 있어도 쿼리가 깨지지 않고 Auth 에 그대로 닿는다 (AUTH-01). */
+	@Test
+	void emailAvailabilityEncodesQueryAndSendsNoBody() throws Exception {
+		AtomicReference<String> method = new AtomicReference<>();
+		AtomicReference<String> rawQuery = new AtomicReference<>();
+		AtomicReference<String> decodedQuery = new AtomicReference<>();
+		AtomicReference<String> caller = new AtomicReference<>();
+		AtomicReference<Integer> bodyLength = new AtomicReference<>();
+		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+		server.createContext("/internal/auth/email-availability", exchange -> {
+			method.set(exchange.getRequestMethod());
+			rawQuery.set(exchange.getRequestURI().getRawQuery());
+			decodedQuery.set(exchange.getRequestURI().getQuery());
+			caller.set(exchange.getRequestHeaders().getFirst("X-Internal-Caller"));
+			bodyLength.set(exchange.getRequestBody().readAllBytes().length);
+			byte[] response = "{\"available\":true}".getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, response.length);
+			exchange.getResponseBody().write(response);
+			exchange.close();
+		});
+		server.start();
+		try {
+			RestAuthServiceClient client = new RestAuthServiceClient(
+					"http://localhost:" + server.getAddress().getPort());
+
+			var response = client.emailAvailability("request-123", "owner+x@예시.com");
+
+			assertThat(response.status()).isEqualTo(HttpStatus.OK);
+			assertThat(method.get()).isEqualTo("GET");
+			assertThat(rawQuery.get()).doesNotContain("+").doesNotContain("예시");
+			assertThat(decodedQuery.get()).isEqualTo("email=owner+x@예시.com");
+			assertThat(caller.get()).isEqualTo("gateway");
+			assertThat(bodyLength.get()).isZero();
+		} finally {
+			server.stop(0);
+		}
+	}
+
 	@Test
 	void mapsTransportFailureToServiceUnavailable() throws Exception {
 		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
