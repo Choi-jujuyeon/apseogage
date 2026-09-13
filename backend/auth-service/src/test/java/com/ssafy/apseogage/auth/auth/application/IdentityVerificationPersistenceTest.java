@@ -283,7 +283,10 @@ class IdentityVerificationPersistenceTest {
 
 		// 발급 후 1.5초 지났으니 재설정이 없었다면 598 이하다. 느린 CI 에서 set→getExpire 사이 지연을 감안해 하한을 넓힌다.
 		assertThat(redis.getExpire("auth:iv:" + id, TimeUnit.SECONDS)).isBetween(595L, 600L);
-		assertThat(redis.opsForValue().get("auth:iv:" + id)).contains("\"status\":\"VERIFIED\"");
+		assertThat(redis.opsForValue().get("auth:iv:" + id))
+				.contains("\"status\":\"VERIFIED\"")
+				// 파생값은 JSON 에 나가지 않는다 (@JsonIgnore).
+				.doesNotContain("\"verified\"");
 	}
 
 	@Test

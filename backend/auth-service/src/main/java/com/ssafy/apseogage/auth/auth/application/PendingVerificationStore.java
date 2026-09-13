@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.auth.auth.application;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -76,6 +77,8 @@ public interface PendingVerificationStore {
 					linkExpiresAt, verifiedAt, candidateUserId);
 		}
 
+		/** 파생값이다. Redis JSON 에 {@code "verified":true} 로 함께 나가지 않게 막는다. */
+		@JsonIgnore
 		public boolean isVerified() {
 			return VERIFIED.equals(status);
 		}
