@@ -17,10 +17,12 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -129,6 +131,169 @@ public class AuthGatewayController {
 			HttpServletRequest request) {
 		String requestId = (String) request.getAttribute(RequestIdFilter.ATTRIBUTE);
 		return preserve(authServiceClient.socialLogin(requestId, body));
+	}
+
+	@Operation(summary = "이메일 중복 확인 (AUTH-01)", description = """
+			가입 전에 이메일이 쓸 수 있는지 확인한다. 인증이 필요 없다.
+			사용 불가여도 `200` 이고 `available`·`reason` 으로 구분한다.""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "확인 완료 (사용 불가도 200)",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = EmailAvailabilityResponse.class))),
+			@ApiResponse(responseCode = "400", description = "VALIDATION_ERROR — email 파라미터 누락",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "429", description = "RATE_LIMITED — 계정 열거 방지 제한",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@GetMapping("/email-availability")
+	public ResponseEntity<String> emailAvailability(
+			@Parameter(description = "확인할 이메일", required = true, example = "owner@example.com")
+			@RequestParam String email,
+			HttpServletRequest request) {
+		return preserve(authServiceClient.emailAvailability(requestId(request), email));
+	}
+
+	@Operation(summary = "이메일 로그인 (AUTH-03)", description = """
+			이메일·비밀번호로 서비스 토큰을 발급한다. 인증이 필요 없다.
+			이메일과 비밀번호 중 무엇이 틀렸는지 구분하지 않는다 — 구분하면 가입된 이메일을 찾는 수단이 된다.""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "로그인 성공",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = LoginResponse.class))),
+			@ApiResponse(responseCode = "400", description = "VALIDATION_ERROR",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "401", description = "INVALID_CREDENTIALS — 이메일·비밀번호 불일치",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "429", description = "RATE_LIMITED — 연속 실패 제한",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> login(
+			@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = LoginRequest.class)))
+			@RequestBody String body,
+			HttpServletRequest request) {
+		return preserve(authServiceClient.login(requestId(request), body));
+	}
+
+	@Operation(summary = "토큰 재발급 (AUTH-05)", description = """
+			Refresh Token 으로 Access Token 을 다시 받는다. Rotation 이라 응답의 `refreshToken` 도 새 값이고
+			이전 값은 즉시 폐기된다. 인증이 필요 없다 — Refresh Token 자체가 자격증명이다.""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "재발급 성공",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = RefreshTokenResponse.class))),
+			@ApiResponse(responseCode = "400", description = "VALIDATION_ERROR — refreshToken 누락",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "401",
+					description = "REFRESH_TOKEN_EXPIRED — 만료, 재로그인 필요 / REFRESH_TOKEN_INVALID — 위조·폐기된 토큰",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@PostMapping(value = "/token/refresh", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> refreshToken(
+			@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = RefreshTokenRequest.class)))
+			@RequestBody String body,
+			HttpServletRequest request) {
+		return preserve(authServiceClient.refreshToken(requestId(request), body));
+	}
+
+	@Operation(summary = "로그아웃 (AUTH-07)", description = """
+			이 세션의 Refresh Token 을 즉시 폐기한다. 로그인한 사용자만 호출한다 (Bearer 필요).
+			Access Token 은 무상태라 만료(30분)까지 유효하다. 모르는 토큰이어도 `204` 다 — 로그아웃은 멱등하다.""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "204", description = "로그아웃 성공"),
+			@ApiResponse(responseCode = "400", description = "VALIDATION_ERROR — refreshToken 누락",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "401", description = "UNAUTHORIZED — 토큰 없음·만료",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@PostMapping(value = "/logout", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> logout(
+			@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = RefreshTokenRequest.class)))
+			@RequestBody String body,
+			HttpServletRequest request) {
+		return preserve(authServiceClient.logout(requestId(request), body));
+	}
+
+	@Operation(summary = "비밀번호 재설정 메일 요청 (AUTH-13)", description = """
+			LOCAL 계정 이메일로 재설정 링크를 요청한다. 인증이 필요 없다.
+			**계정이 있어도 없어도 같은 `202` 와 같은 본문**이다 — 응답으로 가입 여부를 알 수 없다.
+			Token 은 30분 유효·일회용이며 재요청 시 이전 Token 은 폐기된다.""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "202", description = "요청 접수 (계정 존재 여부와 무관)",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = PasswordResetAcceptedResponse.class))),
+			@ApiResponse(responseCode = "400", description = "VALIDATION_ERROR — 이메일 형식 오류",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "429", description = "RATE_LIMITED — 이메일·IP 요청 제한",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@PostMapping(value = "/password-reset-requests", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> requestPasswordReset(
+			@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = PasswordResetRequest.class)))
+			@RequestBody String body,
+			HttpServletRequest request) {
+		return preserve(authServiceClient.requestPasswordReset(requestId(request), body));
+	}
+
+	@Operation(summary = "비밀번호 재설정 확정 (AUTH-14)", description = """
+			메일 링크의 Token 으로 새 비밀번호를 설정한다. 인증이 필요 없다.
+			성공하면 그 계정의 기존 세션이 모두 끊긴다. 없는 Token 도 `410` 이다 — 유효한 Token 을 찾는 수단이 되지 않게.""")
+	@ApiResponses({
+			@ApiResponse(responseCode = "204", description = "재설정 완료"),
+			@ApiResponse(responseCode = "400",
+					description = "VALIDATION_ERROR — 비밀번호 정책 불충족 (details 에 위반 규칙), token 누락",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "409", description = "RESET_TOKEN_ALREADY_USED — 이미 사용했거나 재발급으로 폐기됨",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "410", description = "RESET_TOKEN_EXPIRED — 만료됐거나 없는 Token",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class))),
+			@ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE — Auth Service 호출 실패",
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = ErrorResponse.class)))})
+	@PostMapping(value = "/password-resets", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<String> confirmPasswordReset(
+			@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+					content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+							schema = @Schema(implementation = PasswordResetConfirmRequest.class)))
+			@RequestBody String body,
+			HttpServletRequest request) {
+		return preserve(authServiceClient.confirmPasswordReset(requestId(request), body));
+	}
+
+	private static String requestId(HttpServletRequest request) {
+		return (String) request.getAttribute(RequestIdFilter.ATTRIBUTE);
 	}
 
 	/**

@@ -4,6 +4,7 @@ import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -58,6 +59,45 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	public AuthResponse socialLogin(String requestId, String body) {
 		return forward(HttpMethod.POST, "/internal/auth/social/login", requestId, body,
 				"소셜 로그인", headers -> { });
+	}
+
+	@Override
+	public AuthResponse emailAvailability(String requestId, String email) {
+		// 쿼리 값을 템플릿 변수로 넘기지 않는다 — `{` 가 URI 템플릿으로 해석된다.
+		return forward(HttpMethod.GET,
+				"/internal/auth/email-availability?email="
+						+ URLEncoder.encode(email == null ? "" : email, StandardCharsets.UTF_8),
+				requestId, null, "이메일 중복 확인", headers -> { });
+	}
+
+	@Override
+	public AuthResponse login(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/login", requestId, body,
+				"로그인", headers -> { });
+	}
+
+	@Override
+	public AuthResponse refreshToken(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/token/refresh", requestId, body,
+				"토큰 재발급", headers -> { });
+	}
+
+	@Override
+	public AuthResponse logout(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/logout", requestId, body,
+				"로그아웃", headers -> { });
+	}
+
+	@Override
+	public AuthResponse requestPasswordReset(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/password-reset-requests", requestId, body,
+				"재설정 메일 요청", headers -> { });
+	}
+
+	@Override
+	public AuthResponse confirmPasswordReset(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/password-resets", requestId, body,
+				"재설정 확정", headers -> { });
 	}
 
 	@Override
