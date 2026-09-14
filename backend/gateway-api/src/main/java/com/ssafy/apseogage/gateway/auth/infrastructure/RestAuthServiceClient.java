@@ -62,6 +62,45 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	}
 
 	@Override
+	public AuthResponse emailAvailability(String requestId, String email) {
+		// 값을 템플릿 변수로 넘긴다. 미리 인코딩해 문자열에 이어붙이면 RestClient 가 템플릿을
+		// 다시 인코딩해 `%2B` 가 `%252B` 로 깨진다. 변수는 한 번만 엄격히 인코딩된다 (`+` → `%2B`).
+		return forward(HttpMethod.GET, "/internal/auth/email-availability?email={email}",
+				new Object[] {email},
+				requestId, null, "이메일 중복 확인", headers -> { });
+	}
+
+	@Override
+	public AuthResponse login(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/login", requestId, body,
+				"로그인", headers -> { });
+	}
+
+	@Override
+	public AuthResponse refreshToken(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/token/refresh", requestId, body,
+				"토큰 재발급", headers -> { });
+	}
+
+	@Override
+	public AuthResponse logout(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/logout", requestId, body,
+				"로그아웃", headers -> { });
+	}
+
+	@Override
+	public AuthResponse requestPasswordReset(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/password-reset-requests", requestId, body,
+				"재설정 메일 요청", headers -> { });
+	}
+
+	@Override
+	public AuthResponse confirmPasswordReset(String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/password-resets", requestId, body,
+				"재설정 확정", headers -> { });
+	}
+
+	@Override
 	public UserPermissions permissions(String userPublicId, String requestId) {
 		try {
 			UserPermissions permissions = permissionClient.get()
@@ -182,9 +221,21 @@ public class RestAuthServiceClient implements AuthServiceClient {
 			String body,
 			String what,
 			Consumer<HttpHeaders> extraHeaders) {
+		return forward(method, uri, new Object[0], requestId, body, what, extraHeaders);
+	}
+
+	/** @param uriVariables {@code uri} 의 {@code {name}} 자리에 들어갈 값. 쿼리 값처럼 인코딩이 필요한 것은 여기로 */
+	private AuthResponse forward(
+			HttpMethod method,
+			String uri,
+			Object[] uriVariables,
+			String requestId,
+			String body,
+			String what,
+			Consumer<HttpHeaders> extraHeaders) {
 		try {
 			var spec = restClient.method(method)
-					.uri(uri)
+					.uri(uri, uriVariables)
 					.accept(MediaType.APPLICATION_JSON)
 					.headers(headers -> {
 						headers.set("X-Request-Id", requestId);

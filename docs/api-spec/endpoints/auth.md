@@ -52,6 +52,18 @@
 >
 > `AUTH-03`·`05` 응답의 `onboardingStep`은 Financial Service의 데이터 연결 상태까지 봐야 확정되므로,
 > 계약은 `READY`지만 서버가 `CONFIRM_PATTERN`·`DONE`을 아직 판정하지 못한다.
+>
+> **2026-09-13 — Gateway가 `AUTH-01`·`03`·`05`·`07`·`13`·`14`를 공개 노출했다**
+> ([S15P21A308-431](https://ssafy.atlassian.net/browse/S15P21A308-431) ·
+> [Spec](../../specs/2026-09-13-gateway-local-auth-routing.md)). 프론트 타입(`schema.d.ts`)이 이때
+> 확정됐으므로, 서버가 아직 주지 않는 것을 적어 둔다:
+>
+> - `AUTH-03` 요청의 `deviceId`는 Auth가 받지 않는다(보내면 무시). `AUTH-04`와 같이 기기별 세션은 `BE-040`.
+> - `AUTH-05` 응답에 `user.*`가 없다. 재발급은 토큰 4필드(`accessToken`·`refreshToken`·`tokenType`·`expiresIn`)만 준다.
+>   사용자 정보는 `AUTH-06`으로 조회한다.
+> - `AUTH-05`는 `refreshToken` 누락 시 `400 VALIDATION_ERROR`다 (표에 없던 것을 추가).
+> - `AUTH-07`의 "Access Token(Redis Cache) 무효화"는 아직 없다. Access Token은 무상태 JWT라 만료(30분)까지
+>   유효하고 Refresh Token만 폐기된다 (`S15P21A308-230` 이후 하드닝).
 
 ## 상세 명세
 

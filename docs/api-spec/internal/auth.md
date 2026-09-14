@@ -176,6 +176,12 @@
 Gateway가 공개 `/api/v1/auth/**`를 받아 아래 경로로 넘긴다. 요청·응답 본문은
 [공개 계약](../endpoints/auth.md)의 `AUTH-01`·`02`·`03`·`05`·`07`·`13`·`14`와 같다.
 
+> Gateway 라우팅: `AUTH-I03`(회원가입)은 [S15P21A308-228](https://ssafy.atlassian.net/browse/S15P21A308-228),
+> 나머지 `AUTH-I02`·`I04`~`I08`은 [S15P21A308-431](https://ssafy.atlassian.net/browse/S15P21A308-431)
+> ([Spec](../../specs/2026-09-13-gateway-local-auth-routing.md))에서 연결했다. 본문은 파싱하지 않고
+> 전달하며 헤더는 `X-Request-Id`·`X-Internal-Caller`만 조립한다. `AUTH-I06` 로그아웃은 공개 경로가
+> JWT 필요지만 대상이 본문의 `refreshToken`이라 `X-User-Id`를 넘기지 않는다.
+
 | ID | Method | 경로 | 성공 |
 |---|---|---|---|
 | `AUTH-I02` | `GET` | `/internal/auth/email-availability?email=` | `200` |
