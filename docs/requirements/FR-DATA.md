@@ -22,7 +22,7 @@
 | [BE-006](../요구사항%20정의서.md#work-be-006) | 부채 계정·대출 잔액·상환 정보 분리 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-020 |
 | [BE-007](../요구사항%20정의서.md#work-be-007) | Toss POS 서비스 코드·사업장 확인·표준 Import 구현 | 김민서 | Highest | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018, FR-DATA-023 |
 | [BE-008](../요구사항%20정의서.md#work-be-008) | 카드 입금 가정 추정·사용자 확인 구현 | 박재명 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
-| [BE-009](../요구사항%20정의서.md#work-be-009) | 배달 정산내역 Import 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
+| [BE-009](../요구사항%20정의서.md#work-be-009) | 배달 정산내역 Import 구현 | 박재명 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
 | [BE-010](../요구사항%20정의서.md#work-be-010) | Import 사전 검증·부분 오류·중복 처리 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
 | [BE-011](../요구사항%20정의서.md#work-be-011) | 예정 수입·지출 등록과 분석 제외 API 구현 | 김민서 | High | FR-DATA-001, FR-DATA-002, FR-DATA-003, FR-DATA-004, FR-DATA-005, FR-DATA-006, FR-DATA-007, FR-DATA-008, FR-DATA-009, FR-DATA-010, FR-DATA-011, FR-DATA-012, FR-DATA-013, FR-DATA-014, FR-DATA-015, FR-DATA-016, FR-DATA-017, FR-DATA-018 |
 | [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-DATA-019, FR-DATA-020 |
@@ -52,7 +52,7 @@
 | FR-DATA-006 | POS에서 일시·결제금액·결제수단·취소·환불·주문 수를 수집해야 한다. | 원본에 없는 값은 ‘미제공’으로 보존한다. | Highest |
 | FR-DATA-007 | POS가 제공하면 상품명·수량·상품별 매출을 수집해야 한다. | 제공 여부를 연결 화면에 표시한다. | Medium |
 | FR-DATA-008 | 사용자는 POS 카드 매출과 확인된 실제 정산 입금을 근거로 제안된 공제율·입금 지연 가정을 확인·수정하거나 보류할 수 있어야 한다. | 추정 원본·근거와 사용자 승인값을 구분한다. 기존 AI Service는 계산된 추정의 설명·확인 질문만 생성하며 수치·날짜·정책 검증 실패 또는 AI 장애에도 직접 확인·수정·보류할 수 있다. 근거 부족·모호함은 숫자를 꾸며내지 않는다. 승인된 가정만 EXPECTED 계산에 사용하고 실제 OBSERVED와 중복 반영하지 않는다. 기존 정산 파일 어댑터는 유지하되 파일 확보를 필수로 요구하지 않는다. [S15P21A308-239 / BE-008 Spec](../specs/2026-09-14-settlement-assumption-be008.md) | Highest |
-| FR-DATA-009 | 사용자는 배달 정산 엑셀 1종을 업로드할 수 있어야 한다. | 총매출·공제액·실정산액·정산일이 변환된다. | Highest |
+| FR-DATA-009 | 사용자는 배달 정산 엑셀 1종을 업로드할 수 있어야 한다. | 쿠팡이츠 이미지 기준 금액·공제 구성·산정 전후 정산·환급과 원본 행이 보존된다. 입금일은 금액 Import의 필수값이 아니며 날짜 없는 자료를 현금흐름으로 자동 반영하지 않는다. | Highest |
 | FR-DATA-010 | 업로드 전 파일 유형·필수 열·행 값을 검증해야 한다. | 오류 행과 오류 이유, 정상 행 수를 반환한다. | Highest |
 | FR-DATA-011 | 동일 파일·동일 원본 거래의 중복 반영을 방지해야 한다. | 동일 데이터를 두 번 처리해도 건수와 합계가 증가하지 않는다. | Highest |
 | FR-DATA-012 | 사용자는 예정 수입·지출을 직접 등록할 수 있어야 한다. | 금액·예정일·반복 여부·분류·설명을 저장한다. | Highest |
