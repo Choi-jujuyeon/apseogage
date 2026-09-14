@@ -1,0 +1,248 @@
+package com.ssafy.apseogage.financial.transaction.infrastructure;
+
+import com.ssafy.apseogage.financial.transaction.domain.RuleStatus;
+import com.ssafy.apseogage.financial.transaction.domain.RuleType;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/**
+ * 분류 규칙 저장 ({@code TX-02} 의 규칙 생성·갱신, {@code TX-03}, {@code TX-04}).
+ *
+ * <p><b>거래처 단위 직렬화의 지점이다.</b> {@code SAME_MERCHANT} 적용과 되돌리기가 모두 이
+ * 행을 잠그므로, 같은 거래처에 대한 요청이 줄을 선다. 기준 거래를 잠그는 것으로는 부족하다 —
+ * 같은 거래처의 서로 다른 기준 거래에서 오면 다른 행을 잡아 동시에 진행된다
+ * (Spec §핵심 설계 8).
+ */
+@Component
+public class ClassificationRuleStore {
+
+	public record Rule(
+			long id,
+			String publicId,
+			String counterparty,
+			String direction,
+			String category,
+			RuleType type,
+			RuleStatus status,
+			boolean excluded,
+			String excludeReason,
+			Long storeId,
+			OffsetDateTime createdAt) {
+
+		/** V1 시절 규칙 — 매장이 없어 <b>사업장 전체</b>에 걸린다. */
+		public boolean businessWide() {
+			return storeId == null;
+		}
+
+		/**
+		 * 되돌릴 수 있는가.
+		 *
+		 * <p>저장하지 않고 파생한다. 저장하면 {@code rule_status} 와 어긋날 수 있다.
+		 *
+		 * <p>셋을 모두 만족해야 한다.
+		 * <ul>
+		 *   <li>{@code ACTIVE} — 이미 되돌린 것을 두 번 되돌리면 스냅샷이 두 번 덮인다
+		 *   <li>{@code USER_INPUT} — 내장 사전 규칙에는 되돌릴 사용자 결정이 없다
+		 *   <li><b>매장 범위</b> — 사업장 공통 규칙(V1 시절, {@code store_id IS NULL})을
+		 *       매장 경로에서 되돌리면 <b>다른 매장까지 영향을 준다.</b> 그 매장 사용자는
+		 *       예고 없이 규칙을 잃는다. 목록에는 보이되 여기서는 되돌리지 않는다
+		 * </ul>
+		 */
+		public boolean revertible() {
+			return status == RuleStatus.ACTIVE && type == RuleType.USER_INPUT && !businessWide();
+		}
+	}
+
+	private final JdbcClient jdbc;
+
+	public ClassificationRuleStore(JdbcClient jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	/**
+	 * 규칙을 확보하고 잠근다.
+	 *
+	 * <p><b>먼저 만들고 잠근다.</b> 부분 유니크 인덱스만으로는 동시 요청 중 하나가 제약 위반으로
+	 * 실패할 뿐 흐름이 정의되지 않는다. {@code ON CONFLICT DO NOTHING} 으로 이긴 쪽의 행을
+	 * 만들고, <b>진 쪽은 실패하지 않고 그 행을 잠근 뒤 갱신으로 이어간다</b>
+	 * (Spec §핵심 설계 8 가).
+	 */
+	public Rule acquire(long businessId, long storeId, long actorUserId,
+			String counterparty, String direction,
+			String category, boolean excluded, String excludeReason, OffsetDateTime now) {
+
+		// 분류와 제외는 다른 축이다. 분류 없이 제외만 하는 규칙도 정상이며,
+		// 그때 category 에 임의의 값을 채우지 않는다 (BR-013).
+		jdbc.sql("""
+						INSERT INTO financial.classification_rule
+						  (business_id, created_by_user_id, rule_type, merchant_name_normalized,
+						   direction, category, is_excluded, exclude_reason,
+						   apply_scope, rule_status, public_id, store_id,
+						   created_at, updated_at)
+						VALUES
+						  (:businessId, :actor, 'USER_INPUT', :counterparty,
+						   :direction, :category, :excluded, :excludeReason,
+						   'SAME_MERCHANT', 'ACTIVE',
+						   'rule_' || replace(gen_random_uuid()::text, '-', ''), :storeId,
+						   :now, :now)
+						ON CONFLICT (store_id, merchant_name_normalized, direction)
+						  WHERE rule_status = 'ACTIVE'
+						DO NOTHING
+						""")
+				.param("businessId", businessId)
+				.param("storeId", storeId)
+				.param("actor", actorUserId)
+				.param("counterparty", counterparty)
+				.param("direction", direction)
+				.param("category", category)
+				.param("excluded", excluded)
+				.param("excludeReason", excludeReason)
+				.param("now", now)
+				.update();
+
+		return lockActive(storeId, counterparty, direction)
+				.orElseThrow(() -> new IllegalStateException(
+						"규칙을 확보하지 못했습니다 — INSERT 직후 ACTIVE 행이 없습니다"));
+	}
+
+	/** 거래처의 {@code ACTIVE} 규칙을 잠근다. */
+	public Optional<Rule> lockActive(long storeId, String counterparty, String direction) {
+		return jdbc.sql(baseSelect() + """
+						 WHERE store_id = :storeId
+						   AND merchant_name_normalized = :counterparty
+						   AND direction = :direction
+						   AND rule_status = 'ACTIVE'
+						 FOR UPDATE
+						""")
+				.param("storeId", storeId)
+				.param("counterparty", counterparty)
+				.param("direction", direction)
+				.query(this::map)
+				.optional();
+	}
+
+	/**
+	 * 공개 식별자로 잠근다. 되돌리기가 쓴다.
+	 *
+	 * <p><b>{@code store_id IS NULL} 도 받는다.</b> V1 시절 규칙에는 매장이 없고 승급이 그것을
+	 * 지어내지 않았다 (BR-013). 매장으로만 거르면 그 규칙은 되돌릴 수도 없이 조용히 사라진다.
+	 */
+	public Optional<Rule> lockByPublicId(long businessId, long storeId, String publicId) {
+		return jdbc.sql(baseSelect() + """
+						 WHERE public_id = :publicId
+						   AND business_id = :businessId
+						   AND (store_id = :storeId OR store_id IS NULL)
+						 FOR UPDATE
+						""")
+				.param("publicId", publicId)
+				.param("businessId", businessId)
+				.param("storeId", storeId)
+				.query(this::map)
+				.optional();
+	}
+
+	/**
+	 * 규칙이 담은 결정을 갱신한다. 같은 값이면 건드리지 않는다.
+	 *
+	 * <p>{@code null} 인 항목은 "이번 요청이 정하지 않았다" 는 뜻이라 기존 값을 유지한다 —
+	 * 분류만 바꾸는 요청이 제외 결정을 지우지 않는다.
+	 */
+	public void updateDecision(long ruleId, String category, Boolean excluded, String excludeReason,
+			OffsetDateTime now) {
+
+		jdbc.sql("""
+						UPDATE financial.classification_rule
+						   SET category = coalesce(cast(:category AS varchar), category),
+						       is_excluded = coalesce(cast(:excluded AS boolean), is_excluded),
+						       exclude_reason = CASE
+						           WHEN coalesce(cast(:excluded AS boolean), is_excluded)
+						           THEN coalesce(cast(:excludeReason AS varchar), exclude_reason)
+						           ELSE NULL END,
+						       updated_at = :now
+						 WHERE classification_rule_id = :id
+						""")
+				.param("id", ruleId).param("category", category)
+				.param("excluded", excluded).param("excludeReason", excludeReason)
+				.param("now", now)
+				.update();
+	}
+
+	/** 되돌린다. 행을 지우지 않는다 — 감사 이력이 남아야 한다 ({@code FR-DATA-013}). */
+	public void markReverted(long ruleId, OffsetDateTime now) {
+		jdbc.sql("""
+						UPDATE financial.classification_rule
+						   SET rule_status = 'REVERTED', updated_at = :now
+						 WHERE classification_rule_id = :id
+						""")
+				.param("id", ruleId).param("now", now)
+				.update();
+	}
+
+	/**
+	 * {@code TX-03} 목록. 적용 건수는 이력에서 파생한다 — 저장하면 어긋난다.
+	 *
+	 * <p><b>매장이 없는 V1 시절 규칙도 함께 내린다.</b> 감추면 사용자는 자기가 만든 규칙이
+	 * 사라진 줄 알고, 되돌릴 방법도 없어진다. 새 규칙은 항상 매장을 갖는다({@link #acquire}).
+	 */
+	public List<Rule> list(long businessId, long storeId, int page, int size) {
+		return jdbc.sql(baseSelect() + """
+						 WHERE business_id = :businessId
+						   AND (store_id = :storeId OR store_id IS NULL)
+						 ORDER BY created_at DESC, classification_rule_id DESC
+						 LIMIT :size OFFSET :offset
+						""")
+				.param("businessId", businessId).param("storeId", storeId)
+				.param("size", size).param("offset", (long) page * size)
+				.query(this::map)
+				.list();
+	}
+
+	public long count(long businessId, long storeId) {
+		return jdbc.sql("""
+						SELECT count(*) FROM financial.classification_rule
+						 WHERE business_id = :businessId
+						   AND (store_id = :storeId OR store_id IS NULL)
+						""")
+				.param("businessId", businessId).param("storeId", storeId)
+				.query(Long.class).single();
+	}
+
+	/** 이 규칙이 지금 소유한 거래 수. {@code appliedCount} 다. */
+	public long appliedCount(long ruleId) {
+		return jdbc.sql("""
+						SELECT count(*) FROM financial.cash_flow_event e
+						 JOIN financial.transaction_classification_change c
+						   ON c.transaction_classification_change_id = e.owning_change_id
+						 WHERE c.classification_rule_id = :ruleId
+						""")
+				.param("ruleId", ruleId)
+				.query(Long.class).single();
+	}
+
+	private String baseSelect() {
+		return """
+				SELECT classification_rule_id, public_id, merchant_name_normalized, direction,
+				       category, rule_type, rule_status, is_excluded, exclude_reason,
+				       store_id, created_at
+				  FROM financial.classification_rule
+				""";
+	}
+
+	private Rule map(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+		return new Rule(
+				rs.getLong("classification_rule_id"),
+				rs.getString("public_id"),
+				rs.getString("merchant_name_normalized"),
+				rs.getString("direction"),
+				rs.getString("category"),
+				RuleType.valueOf(rs.getString("rule_type")),
+				RuleStatus.valueOf(rs.getString("rule_status")),
+				rs.getBoolean("is_excluded"),
+				rs.getString("exclude_reason"),
+				(Long) rs.getObject("store_id"),
+				rs.getObject("created_at", OffsetDateTime.class));
+	}
+}

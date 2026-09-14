@@ -15,6 +15,10 @@
 | [`FIN-I05`](#fin-i05-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
 | [`FIN-I06`](#fin-i06-반복-후보-확인수정제외) | 반복 후보 확인·수정·제외 | Gateway (`REC-02`) | **구현됨** |
 | [`FIN-I07`](#fin-i07-반복-후보-일괄-확정) | 반복 후보 일괄 확정 | Gateway (`REC-03`) | **구현됨** |
+| [`FIN-I08`](#fin-i08-거래-분류-변경분석-제외) | 거래 분류 변경·분석 제외 | Gateway (`TX-02`) | `REVIEW` |
+| [`FIN-I09`](#fin-i09-분류-규칙-목록) | 분류 규칙 목록 | Gateway (`TX-03`) | `REVIEW` |
+| [`FIN-I10`](#fin-i10-분류-규칙-되돌리기) | 분류 규칙 되돌리기 | Gateway (`TX-04`) | `REVIEW` |
+| [`FIN-I11`](#fin-i11-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
 
 ---
 
@@ -726,3 +730,118 @@ Content-Type: application/json
 - [x] 없는 후보의 실패도 저장돼 재요청의 `failedCount` 가 흔들리지 않는다
 - [x] 빈 목록 · 키 누락 · `MODIFIED` → `400`
 - [x] 중복된 `candidateId` 는 한 번만 센다
+
+---
+
+## [FIN-I08] 거래 분류 변경·분석 제외
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-02`](../endpoints/tx.md) |
+| Spec | `docs/specs/2026-09-11-transaction-classification-and-rules.md` |
+
+```
+PATCH /internal/stores/{storeId}/transactions/{transactionId}
+```
+
+`businessId` 는 경로가 아니라 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2).
+
+요청·응답 본문은 `TX-02` 와 같다. `applyScope = SAME_MERCHANT` 이면 `scopeToken` 이 필수이고, 확인 시점과 대상이 달라졌으면 **아무것도 바꾸지 않고** `409 CLASSIFICATION_SCOPE_CHANGED` 를 낸다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `400` | `VALIDATION_ERROR` |
+| `401` | 필수 문맥 헤더 없음 (fail-closed) |
+| `404` | `TRANSACTION_NOT_FOUND` |
+| `409` | `CLASSIFICATION_SCOPE_CHANGED` |
+
+---
+
+## [FIN-I09] 분류 규칙 목록
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-03`](../endpoints/tx.md) |
+
+```
+GET /internal/stores/{storeId}/classification-rules
+```
+
+`revertible` 은 저장값이 아니라 `rule_status = ACTIVE` · `rule_type = USER_INPUT` · **매장 범위**일 때 참으로 파생한다. `appliedCount` 도 변경 이력에서 파생한다.
+
+### 규칙이 담는 결정 — 정규화(`BE-013`)가 재적용할 내용
+
+`financial.classification_rule` 한 행이 거래처 하나에 대한 결정이다. **분류와 제외는 다른 축**이라 둘 다 담는다.
+
+| 컬럼 | 뜻 |
+|---|---|
+| `merchant_name_normalized` · `direction` · `store_id` | 적용 대상 조건 |
+| `category` | 확정 분류. **제외만 하는 규칙은 `NULL`** 이다 |
+| `is_excluded` · `exclude_reason` | 분석 제외 결정 |
+| `rule_status` | `ACTIVE` 만 적용한다. `REVERTED` 는 이력으로 남은 것이다 |
+
+`category IS NOT NULL OR is_excluded` CHECK 가 **빈 결정의 규칙**을 막는다. 따라서 `ACTIVE` 규칙은 항상 적용할 내용을 갖는다.
+
+> **`OQ-018` ③** — 재동기화가 새로 넣은 거래에도 이 규칙이 적용돼야 한다. `FR-NORM-008` 의 *"사용자 규칙이 유지된다"* 는 확정된 행을 지키는 것만이 아니다. 적용 주체는 거래를 넣는 `BE-013` 이며 계약은 아직 확정 전이다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `401` | 필수 문맥 헤더 없음 |
+
+---
+
+## [FIN-I10] 분류 규칙 되돌리기
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-04`](../endpoints/tx.md) |
+
+```
+DELETE /internal/stores/{storeId}/classification-rules/{ruleId}
+```
+
+**`204` 가 아니라 `200` + 본문**이다. 규칙 적용 이후 개별 수정된 거래는 되돌리지 않으므로(`BR-004`) 몇 건이 건너뛰어졌는지 알려야 한다.
+
+```json
+{ "ruleId": "rule_01JC7", "revertedCount": 9, "skippedCount": 3, "twinRebuildRequired": true }
+```
+
+건수는 **거래 단위**다. 같은 규칙이 한 거래의 소유를 여러 번 가져갔어도 하나로 센다.
+
+| status | code |
+|---|---|
+| `200` | 성공 (`revertedCount: 0` 이어도 성공이다) |
+| `401` | 필수 문맥 헤더 없음 |
+| `404` | `RULE_NOT_FOUND` |
+| `409` | `RULE_NOT_REVERTIBLE` — 이미 되돌림 · 내장 사전 규칙 · 매장 없는 사업장 공통 규칙 |
+
+---
+
+## [FIN-I11] 분류 적용 대상 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-05`](../endpoints/tx.md) |
+
+```
+GET /internal/stores/{storeId}/transactions/{transactionId}/classification-scope?applyScope=
+```
+
+대상 **조건 · 건수 · 표본 · `scopeToken`** 을 내린다. `TX-02` 가 그 토큰으로 대상이 그대로인지 확인한다.
+
+`scopeToken` 은 대상 ID 집합과 각 대상의 상태를 담은 **다이제스트**다. 서명이 아니며 **만료를 검증하지 않는다** — 상태가 같으면 오래된 토큰도 유효하고, 달라졌으면 `FIN-I08` 이 `409` 를 낸다. 자세한 근거는 Spec §핵심 설계 3.
+
+급여성 거래처의 `counterparty` 는 마스킹한다 (`NFR-006`).
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `400` | `VALIDATION_ERROR` — `applyScope` 누락·미정의 |
+| `401` | 필수 문맥 헤더 없음 |
+| `404` | `TRANSACTION_NOT_FOUND` |
