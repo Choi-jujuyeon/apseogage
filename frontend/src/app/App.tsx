@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom'
 import { DashboardPreview } from '@/features/dashboard/DashboardPreview'
+import { useSessionRestore } from '@/features/auth'
 import { PrototypeV7App } from './prototype'
 
 const prototypeViewsByPath = {
@@ -14,6 +15,11 @@ const prototypeViewsByPath = {
 } as const
 
 export function App() {
+  // 저장된 세션을 되살리는 동안은 아무 화면도 그리지 않는다. 먼저 그리면 보호 API 가 401 을
+  // 맞고 로그인 화면으로 튀었다가 복원 완료 후 되돌아온다. 저장분이 없으면 즉시 끝난다.
+  const { restoring } = useSessionRestore()
+  if (restoring) return null
+
   return (
     <Routes>
       <Route path="/dashboard" element={<DashboardPreview />} />
