@@ -14,16 +14,27 @@
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
-| [AI-003](../요구사항%20정의서.md#work-ai-003) | Engine 추천 실행 월·제약 미충족 사유 설명 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
+| [AI-003](../요구사항%20정의서.md#work-ai-003) | CARD-06 Track B 탐색공간 축소 구현 | 최태선 | Highest | FR-OPT-002, FR-OPT-003, FR-OPT-004 |
 | [BE-032](../요구사항%20정의서.md#work-be-032) | 비연속 실행 월·자동 배치 허용 월·OperatingPolicy 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
 | [BE-033](../요구사항%20정의서.md#work-be-033) | 허용 실행 월 기반 자동 배치·Simulation 후보 평가 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
 | [BE-034](../요구사항%20정의서.md#work-be-034) | Hard Constraint·실행 월·금융/사업 제약 Validator 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
-| [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
 | [FE-013](../요구사항%20정의서.md#work-fe-013) | 카드 실행 월·운영 유형 선택·5단계 진행 화면 구현 | 박상은 | High | FR-OPT-001, FR-OPT-002, FR-OPT-003, FR-OPT-004, FR-OPT-005, FR-OPT-006, FR-OPT-007, FR-OPT-008, FR-OPT-009, FR-OPT-010, FR-OPT-011, FR-OPT-012 |
 
 </details>
 <!-- GENERATED_RELATED_WORK_ITEMS_END -->
+
+> **2026-09-14 BE-033 범위 주석 (팀 확인 대기).** 위 표는 FR-OPT-001~012를 7개 업무에 동일하게 매핑하고 있으나 실제 담당은 갈린다.
+> `BE-033`은 **후보 생성·전수 탐색·순위 선정**(FR-OPT-001·002·003·004·007·008)을 맡는다.
+> `FR-OPT-005`·`006`(Hard Constraint 판정)은 `BE-034`, `FR-OPT-010`(불가능 상태 반환)은 `BE-033`이 상태를 만들고 `BE-034`가 충돌 조건을 채운다.
+> **`FR-OPT-009`(제한 재탐색)·`FR-OPT-012`(확장형 검색 모듈)는 MVP 범위 밖이다 (2026-09-14 확정, OQ-044 `RESOLVED`)** — 담당 업무였던 `BE-036`이 폐기됐다. `FR-OPT-009`는 입력 경로(`CARD-05`)가 미구현이고 정본 `card.md:984`가 사용자 트리거 재탐색을 금지한다. `FR-OPT-012`는 교체할 두 번째 Solver가 없어 인터페이스 추출이 speculative abstraction(CLAUDE.md §8)에 해당한다. **`FR-OPT-010`의 "최소 완화 조건"(`minimumRelaxations`)도 MVP 제외**이며 항상 빈 배열이다 — `conflicts`(무엇이 걸렸는지)만 `BE-034`가 채운다.
+> `FR-OPT-011`(신규 대출 허용)은 **MVP 범위 밖이다 (2026-09-14 결정).** 어느 API에도 입력 경로가 없고 신설하지 않는다 — `CARD-06` 요청에 해당 필드가 없고 `search_policy.financial_constraints`는 BE-032 범위 밖이다. **신규 대출은 시뮬레이션 후보로 만들지 않는다.**
+> 후보 탐색의 접수 API는 `OPT-01`이 아니라 [CARD-06](../api-spec/endpoints/card.md)이다(OPT-01·OPT-03은 `DEPRECATED`, `OPT-02`는 결과 조회로 유지).
+> **2026-09-14 담당 이관 · 루프 소유권 확정 (OQ-045 `RESOLVED`)**: `N` 초과 시 탐색공간을 줄이는 구현은 `BE-033`이 아니라 **`AI-003`**(`S15P21A308-293`, 같은 담당자 최태선)이 맡는다. AI-003은 **`AI-I04`**(`POST /internal/ai/search-reductions`) 신설을 소유하며, **LangGraph 라운드 루프는 그 단일 호출 안에서 AI가 직접 돈다**(최대 3회 / 12초). `BE-033`은 목표 `N`과 (카드 × 월) 정규화 점수를 넘기고 돌아온 축소안을 **재검증(부분집합·잠금·`N` 일치)한 뒤 실제 계산·순위를 결정론적으로 수행**하며, 검증 실패·장애·타임아웃이면 **fail-closed로 Track A 전수 탐색으로 강등**한다(FR-OPT-004, FR-AI-010, FR-AI-013).
+> **`AI-003`의 원래 범위였던 "추천 실행 월·제약 미충족 사유 문장 설명"은 MVP 제외다** — 해당 문자열은 Engine이 이미 생산하며(`OPT-02 plans[].selectionReason`=BE-035, `CARD-06 placements[].reason`=BE-033), 결과 설명은 `AI-06`(고대영, 구현 완료)이 담당한다. 이에 따라 엔드포인트 `AI-08`·`AI-09`도 폐기한다.
+> `FR-OPT-006`의 **"명시적 최소 현금 Hard Constraint"는 MVP 범위 밖이다 (2026-09-14 결정, OQ-042 `RESOLVED`).** OPT-01 폐기로 승격 입력 경로가 사라졌고 대체 입력을 만들지 않는다. **Hard Constraint는 Cash Gap(월말 잔액 < 0원) 하나로 고정**하며, 희망 보유 목표 미달은 Soft Target으로 남아 후보를 제거하지 않는다(`BR-046`). 같은 조 나머지(부채·날짜·현금 부족 검사와 희망 보유 목표 구분)는 BE-034 범위 안이다.
+>
+> **2026-09-14 BE-035 범위 주석 (OQ-043 `RESOLVED`).** `BE-035`는 `FR-OPT-008`(운영 유형별 추천 배치 비교·동일 배치 중복 안내)과 `FR-OPT-007`의 **선정·영속화 단계**를 맡는다 — 유사 후보 표시(`is_duplicate`)·추천안 선정(`selected`)·선정 근거(`selection_reason`)·순위 기록(`rank_no`)이다. **순위 계산 자체는 BE-033이 이미 구현을 끝냈다**(`LexicographicRanking` — 사전식이며 가중합이 아니다). 추천안은 **정확히 2개**(`KEEP_RESERVE` 1등 + `MAX_REVENUE` 1등)이며 두 유형이 같은 배치를 가리키면 하나로 합쳐 안내한다. `FR-OPT-005`·`006`은 BE-034, `FR-OPT-009`·`012`는 BE-036 소유라 BE-035 관련 요구사항에서 제외했다.
 
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |

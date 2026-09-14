@@ -12,9 +12,12 @@
 | 최주연 | 23 | AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTH-07, AUTH-08, AUTH-09, AUTH-10, AUTH-11, AUTH-12, AUTH-13, AUTH-14, BIZ-01, BIZ-02, BIZ-03, BIZ-04, STORE-01, STORE-02, STORE-03, STORE-04, STORE-05 | 없음 |
 | 박상은 | 17 | CARD-01, CARD-02, CARD-03, CARD-04, CARD-05, CARD-06, CARD-07, CARD-08, CARD-09, CARD-10, REC-01, REC-02, REC-03, TX-01, TX-02, TX-03, TX-04 | AI-01~05 |
 | 김민서 | 30 | DS-01, DS-02, DS-03, DS-04, DS-05, DS-06, DS-07, DS-08, IMP-01, IMP-02, IMP-03, POS-05, POS-06, POS-07, POS-08, SCH-01, SCH-02, SCH-03, SCH-04, SET-01, SET-02, SET-03, SET-04, SYNC-01, TWIN-01, TWIN-02, TWIN-03, TWIN-04, TWIN-05, TWIN-06 | POS-01~04 |
-| 최태선 | 16 | AI-08, AI-09, BT-01, BT-02, JOB-01, JOB-02, JOB-03, JOB-04, OPT-01, OPT-02, OPT-03, RES-05, RES-06, SIM-01, SIM-02, SIM-03 | SIM-04~05 |
+| 최태선 | 14 | AI-08, AI-09, BT-01, BT-02, JOB-01, JOB-02, JOB-03, JOB-04, OPT-02, RES-05, RES-06, SIM-01, SIM-02, SIM-03 | SIM-04~05, OPT-01, OPT-03 |
 | 고대영 | 5 | AI-06, AI-07, AI-11, AI-14, AI-15 | AI-10, AI-12, AI-13 |
-| **합계** | **110** | **각 활성 API를 정확히 한 번 배정** | **14건** |
+| **합계** | **108** | **각 활성 API를 정확히 한 번 배정** | **16건** |
+
+> **2026-09-14 (BE-033, 팀 확인 대기)** — `OPT-01`(접수)·`OPT-03`(선택 Plan 반영)을 `DEPRECATED`로 전환하고 후보 탐색 접수를 `CARD-06`으로 일원화했다. `OPT-02`는 `CARD-06`의 `202` 경로 결과 조회처로 유지한다.
+> **명세 책임과 구현 담당이 갈리는 지점**: `CARD-06`·`CARD-07`의 명세 책임자는 박상은이고 그 계약을 구현하는 업무(`BE-033`)는 최태선이다. 계약 변경은 박상은과 합의한다.
 
 ### 분배 원칙
 
