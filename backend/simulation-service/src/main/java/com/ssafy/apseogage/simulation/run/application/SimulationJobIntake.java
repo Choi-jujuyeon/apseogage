@@ -11,6 +11,7 @@ import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.infrastructure.JobIdempotencyKeyRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
+import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -65,16 +66,18 @@ public class SimulationJobIntake {
 	private final TransactionTemplate transaction;
 	private final ObjectMapper objectMapper;
 	private final Clock clock;
+	private final JdbcScenarioVersionRepository scenarioVersions;
 
 	public SimulationJobIntake(SimulationJobRepository repository, JobIdempotencyKeyRepository keys,
 			OutboxAppender outbox, TransactionTemplate transaction, ObjectMapper objectMapper,
-			Clock clock) {
+			Clock clock, JdbcScenarioVersionRepository scenarioVersions) {
 		this.repository = repository;
 		this.keys = keys;
 		this.outbox = outbox;
 		this.transaction = transaction;
 		this.objectMapper = objectMapper;
 		this.clock = clock;
+		this.scenarioVersions = scenarioVersions;
 	}
 
 	/**
@@ -132,6 +135,13 @@ public class SimulationJobIntake {
 			return asExisting(canonical, requestHash);
 		}
 
+		// BR-020 — 접수 시점에 (businessId, storeId, scenarioPublicId, scenarioVersionNo) 를
+		// scenario_version 내부 PK 로 고정한다. 존재하지 않으면 BusinessException.notFound() 가
+		// 그대로 전파돼 접수를 거부한다 (규약 §2 — 타 사업장도 같은 404).
+		long scenarioVersionId = scenarioVersions.historical(
+				command.businessId(), command.storeId(), command.scenarioId(), command.scenarioVersion())
+				.versionId();
+
 		String publicId = PublicId.generate(PublicId.Prefix.JOB).value();
 		Instant now = clock.instant();
 		SimulationJob job = SimulationJob.queued(
@@ -140,6 +150,7 @@ public class SimulationJobIntake {
 				command.storeId(),
 				command.scenarioId(),
 				command.scenarioVersion(),
+				scenarioVersionId,
 				command.twinVersion(),
 				SimulationEngine.ENGINE_VERSION,
 				command.idempotencyKey(),

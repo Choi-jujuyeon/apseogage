@@ -126,6 +126,21 @@ public class SimulationResult {
 	@Column(name = "current_month_basis")
 	private String currentMonthBasis;
 
+	/** {@code dailyRisk.riskBasis} 그대로 저장 (SIM-02·SIM-03, V13 마이그레이션 COMMENT). Engine 값을 다시 계산하지 않는다. */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "daily_risk_basis")
+	private String dailyRiskBasis;
+
+	/** {@code monthlyRisk.riskBasis} 그대로 저장 (SIM-02, V13 마이그레이션 COMMENT). Engine 값을 다시 계산하지 않는다. */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "monthly_risk_basis")
+	private String monthlyRiskBasis;
+
+	/** {@code dataBasis.limitations} 그대로 저장 (SIM-02, V14 마이그레이션 COMMENT). {@code MonthlyProjection.limitations}를 다시 계산하지 않는다. */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "data_basis_limitations")
+	private String dataBasisLimitations;
+
 	@Column(name = "base_month", nullable = false)
 	private LocalDate baseMonth;
 
@@ -197,6 +212,8 @@ public class SimulationResult {
 	 * @param summary {@code TwelveMonthSummary.of(monthly)} 결과 (BE-024)
 	 * @param currentMonthBasisJson {@code monthly.currentMonthBasis()}를 7키 그대로 직렬화한 JSON.
 	 *     엔티티는 ObjectMapper 를 몰라도 되게 호출자(Worker)가 만들어 넘긴다
+	 * @param dailyRiskBasisJson {@code daily.risk().riskBasis()}를 그대로 직렬화한 JSON (SIM-02·SIM-03)
+	 * @param monthlyRiskBasisJson {@code monthly.risk().riskBasis()}를 그대로 직렬화한 JSON (SIM-02)
 	 * @param profileEvaluationJson {@code goalEvaluation} 객체를 직렬화한 JSON. BASELINE(정책 없음)이면
 	 *     {@code null} — 빈 객체를 저장하지 않는다 (Spec §핵심설계 3, 예외상황 16)
 	 * @param assumptionSnapshotJson 계산 당시 {@code operatingPolicy} 를 담은 JSON. BASELINE(정책 없음)이면
@@ -206,12 +223,14 @@ public class SimulationResult {
 	 *     빈 배열(BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 3·6)
 	 * @param comparisonMetricsJson 추가 금융비용·신규 부채·일정 지연·계획 변경량 직렬화(§구현범위 4)
 	 * @param comparisonSummaryJson 기본 예상과의 차이 요약 직렬화(§구현범위 6)
+	 * @param dataBasisLimitationsJson {@code monthly.limitations()}를 그대로 직렬화한 JSON 배열 (SIM-02 dataBasis.limitations)
 	 */
 	public static SimulationResult from(String publicId, long simulationRunId,
 			DailyLedger daily, MonthlyProjection monthly, TwelveMonthSummary summary,
 			String currentMonthBasisJson, String profileEvaluationJson, String assumptionSnapshotJson,
 			String reserveSource, String causeContributionsJson, String comparisonMetricsJson,
-			String comparisonSummaryJson, Instant now) {
+			String comparisonSummaryJson, String dailyRiskBasisJson, String monthlyRiskBasisJson,
+			String dataBasisLimitationsJson, Instant now) {
 
 		SimulationResult r = new SimulationResult();
 		r.publicId = publicId;
@@ -258,6 +277,9 @@ public class SimulationResult {
 		r.causeContributions = causeContributionsJson;
 		r.comparisonMetrics = comparisonMetricsJson;
 		r.comparisonSummary = comparisonSummaryJson;
+		r.dailyRiskBasis = dailyRiskBasisJson;
+		r.monthlyRiskBasis = monthlyRiskBasisJson;
+		r.dataBasisLimitations = dataBasisLimitationsJson;
 
 		r.createdAt = now;
 		return r;
@@ -393,5 +415,17 @@ public class SimulationResult {
 
 	public String getComparisonSummary() {
 		return comparisonSummary;
+	}
+
+	public String getDailyRiskBasis() {
+		return dailyRiskBasis;
+	}
+
+	public String getMonthlyRiskBasis() {
+		return monthlyRiskBasis;
+	}
+
+	public String getDataBasisLimitations() {
+		return dataBasisLimitations;
 	}
 }

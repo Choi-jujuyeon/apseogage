@@ -37,6 +37,15 @@ public class SimulationRun {
 	@Column(name = "twin_version_id", nullable = false)
 	private long twinVersionId;
 
+	/**
+	 * {@code simulation.scenario_version} 내부 PK (nullable). 접수 시 해석되지 않았으면(과거 행) {@code null}이다.
+	 *
+	 * <p>결과 조회의 사업장 격리가 {@code scenario(business_id, store_id) → scenario_version →
+	 * simulation_run → simulation_result} JOIN 체인으로 성립한다 — 이 값이 없으면 그 체인이 끊긴다.
+	 */
+	@Column(name = "scenario_version_id")
+	private Long scenarioVersionId;
+
 	/** SIMULATION / OPTIMIZATION / REEVALUATION — Job 의 jobType 그대로. */
 	@Column(name = "run_type", nullable = false, length = 30)
 	private String runType;
@@ -74,13 +83,14 @@ public class SimulationRun {
 
 	/** 성공한 실행. 결과와 같은 트랜잭션에서 저장된다. */
 	public static SimulationRun completed(String publicId, long simulationJobId, long twinVersionId,
-			String runType, String engineVersion, String inputSnapshot,
+			Long scenarioVersionId, String runType, String engineVersion, String inputSnapshot,
 			Instant startedAt, Instant completedAt) {
 
 		SimulationRun run = new SimulationRun();
 		run.publicId = publicId;
 		run.simulationJobId = simulationJobId;
 		run.twinVersionId = twinVersionId;
+		run.scenarioVersionId = scenarioVersionId;
 		run.runType = runType;
 		run.resultType = "FINAL";
 		run.engineVersion = engineVersion;
@@ -107,6 +117,10 @@ public class SimulationRun {
 
 	public long getTwinVersionId() {
 		return twinVersionId;
+	}
+
+	public Long getScenarioVersionId() {
+		return scenarioVersionId;
 	}
 
 	public String getEngineVersion() {
