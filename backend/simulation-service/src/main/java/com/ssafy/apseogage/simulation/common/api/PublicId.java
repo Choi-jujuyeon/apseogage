@@ -138,6 +138,8 @@ public record PublicId(String value) {
 
 		/** 시나리오 — simulation.scenario */
 		SCENARIO("scn_"),
+		/** 저장 당시 평가와 재평가 — simulation.scenario_evaluation (ERD eval_ULID). */
+		SCENARIO_EVALUATION("eval_"),
 		/** 의사결정·충격 카드 — simulation.scenario_card */
 		CARD("card_"),
 		/** 카드 효과 — 같은 논리 효과는 버전별 행에서 ID를 유지한다. */
