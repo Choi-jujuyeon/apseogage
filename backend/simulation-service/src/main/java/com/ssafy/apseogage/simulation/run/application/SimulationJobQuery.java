@@ -1,9 +1,11 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
+import javax.sql.DataSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
@@ -36,10 +38,13 @@ public class SimulationJobQuery {
 
 	private final SimulationJobRepository repository;
 	private final SimulationResultRepository results;
+	private final JdbcOptimizationRunRepository optimizationRuns;
 
-	public SimulationJobQuery(SimulationJobRepository repository, SimulationResultRepository results) {
+	public SimulationJobQuery(SimulationJobRepository repository, SimulationResultRepository results,
+			DataSource dataSource) {
 		this.repository = repository;
 		this.results = results;
+		this.optimizationRuns = new JdbcOptimizationRunRepository(dataSource);
 	}
 
 	/** JOB-01. empty 는 미등록이거나 타 사업장이며 호출자가 404 로 바꾼다. */
@@ -49,11 +54,22 @@ public class SimulationJobQuery {
 				.map(this::toDetailWithResult);
 	}
 
-	/** SUCCEEDED 면 결과 위치를 붙인다. 성공이 아닌데 결과가 있을 수는 없다 — 같은 트랜잭션으로 확정된다. */
+	/**
+	 * SUCCEEDED 면 결과 위치를 붙인다. 성공이 아닌데 결과가 있을 수는 없다 — 같은 트랜잭션으로 확정된다.
+	 *
+	 * <p>{@code jobType=OPTIMIZATION}은 {@code SIMULATION_RESULT}가 아니라 {@code optimization_run}을
+	 * 가리킨다 — CARD-06의 202 경로가 완료되면 클라이언트가 여기서 {@code optimizationId}를 얻어
+	 * OPT-02를 부른다(BE-033, card.md CARD-06 §2).
+	 */
 	private JobDetail toDetailWithResult(SimulationJob job) {
 		JobDetail detail = toDetail(job);
 		if (job.getStatus() != JobStatus.SUCCEEDED) {
 			return detail;
+		}
+		if ("OPTIMIZATION".equals(job.getJobType())) {
+			return optimizationRuns.findPublicIdBySimulationJobId(job.getSimulationJobId())
+					.map(id -> detail.withResultRef(new ResultRef("OPTIMIZATION_RUN", id)))
+					.orElse(detail);
 		}
 		return results.findByJobId(job.getSimulationJobId())
 				.map(r -> detail.withResultRef(new ResultRef("SIMULATION_RESULT", r.getPublicId())))

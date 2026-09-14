@@ -78,6 +78,15 @@ public enum ErrorCode {
 	/** 같은 Idempotency-Key 로 다른 요청 본문이 왔다 (FR-JOB-006). 키를 새로 만들어야 한다. */
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
 			"같은 요청 키로 다른 내용이 접수되었습니다. 새 요청으로 다시 시도해 주세요."),
+	/** 요청 해시가 다른 탐색이 이미 QUEUED·RUNNING 이다 (CARD-06, Spec §동시성). */
+	OPTIMIZATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
+			"이미 다른 조건의 탐색이 진행 중입니다."),
+	/** 탐색 결과를 찾을 수 없다 (OPT-02). 미등록·타 사업장 모두 이 코드다. */
+	OPTIMIZATION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"탐색 결과를 찾을 수 없습니다."),
+	/** 202 로 접수한 탐색 Job 이 아직 진행 중이다 (OPT-02). Retry-After 와 함께 반환한다. */
+	OPTIMIZATION_NOT_FINISHED(HttpStatus.CONFLICT,
+			"탐색이 아직 끝나지 않았습니다. 잠시 후 다시 시도해 주세요."),
 	/**
 	 * 미등록·타 사업장 Job (FR-JOB-004, job.md).
 	 * 타 사업장도 403 이 아니라 404 다 — 403 은 "그 Job 은 존재한다" 를 알려준다.
@@ -102,6 +111,12 @@ public enum ErrorCode {
 			"잠긴 카드는 변경할 수 없습니다."),
 	SEARCH_SPACE_TOO_LARGE(HttpStatus.UNPROCESSABLE_ENTITY,
 			"조건이 너무 많아 계산할 수 없습니다. 조건을 줄여 주세요."),
+	/** 모든 카드가 잠겨 있거나 실행 월 정보가 없어 탐색 변수가 없다 (CARD-06, FR-OPT-001). */
+	NO_SEARCHABLE_VARIABLE(HttpStatus.UNPROCESSABLE_ENTITY,
+			"자동 배치할 수 있는 카드가 없습니다. 카드의 실행 월 위임 여부를 확인해 주세요."),
+	/** Track A(동기) 전용 — Cash Gap 없는 후보가 0건이다 (CARD-06, FR-OPT-010). Track B 는 대신 INFEASIBLE 로 성공 처리한다. */
+	NO_VALID_PLACEMENT(HttpStatus.UNPROCESSABLE_ENTITY,
+			"현금 부족 없이 만족하는 배치를 찾지 못했습니다."),
 	FILE_COLUMN_MISSING(HttpStatus.UNPROCESSABLE_ENTITY,
 			"파일에 필요한 항목이 없습니다."),
 	/** PREVIEW 결과는 저장·비교·알림 판정에 쓸 수 없다 (BR-016). */

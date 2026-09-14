@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.web.RequestIdFilter;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
@@ -18,6 +20,11 @@ import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
 import com.ssafy.apseogage.simulation.engine.domain.TwelveMonthSummary;
+import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutor;
+import com.ssafy.apseogage.simulation.optimization.application.SearchSpaceReducer;
+import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
+import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.run.domain.JobFailure;
 import com.ssafy.apseogage.simulation.run.domain.JobStage;
 import com.ssafy.apseogage.simulation.run.domain.ProgressUnit;
@@ -48,6 +55,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -88,6 +97,11 @@ public class SimulationJobWorker {
 
 	private static final Logger log = LoggerFactory.getLogger(SimulationJobWorker.class);
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+	// BE-033 Spec §메모리 — K=20 확정(2026-09-14, 사용자 결정). 추천안 2개(KEEP_RESERVE/MAX_REVENUE,
+	// OQ-043) + 개선안 10개를 뽑고도 유사 후보 제거(BE-035) 여유가 남는 값이다.
+	private static final int OPTIMIZATION_CANDIDATE_STORAGE_LIMIT = 20;
+	/** 탐색 중 취소 확인 주기 — 후보마다 DB를 보지 않기 위한 상한이다 ({@link #cancelSignal}). */
+	private static final long CANCEL_POLL_INTERVAL_MILLIS = 1_000L;
 
 	private final SimulationJobRepository jobs;
 	private final SimulationRunRepository runs;
@@ -105,6 +119,9 @@ public class SimulationJobWorker {
 	private final String workerId;
 	private final JdbcTemplate jdbc;
 	private final int causeAttributionMaxCards;
+	private final SearchSpaceReducer searchSpaceReducer;
+	private final long optimizationNTarget;
+	private final long optimizationNFloor;
 
 	private final AtomicInteger running = new AtomicInteger();
 
@@ -121,7 +138,13 @@ public class SimulationJobWorker {
 			// BE-025, Spec 2026-09-11-baseline-plan-comparison §예외상황 5 — leave-one-out 은
 			// 카드 N 장에 N+2 회 엔진을 돈다. 카드 전개(BE-028~033)가 아직 없어 지금은 도달하지
 			// 않지만 계약은 만들어 둔다.
-			@Value("${apseogage.simulation.cause-attribution.max-cards:50}") int causeAttributionMaxCards) {
+			@Value("${apseogage.simulation.cause-attribution.max-cards:50}") int causeAttributionMaxCards,
+			// AI-003, Spec 2026-09-14-ai003-track-b-search-reduction. 빈이 없으면(AI Service
+			// 미연동, apseogage.ai.base-url 미설정) Optional 이 비어 있고 Track A로만 동작한다
+			// (FR-AI-013) — ExplanationNarrator와 같은 패턴.
+			Optional<SearchSpaceReducer> searchSpaceReducer,
+			@Value("${apseogage.optimization.n-target:200}") long optimizationNTarget,
+			@Value("${apseogage.optimization.n-floor:20}") long optimizationNFloor) {
 		this.jobs = jobs;
 		this.runs = runs;
 		this.results = results;
@@ -137,6 +160,9 @@ public class SimulationJobWorker {
 		this.workerId = workerId;
 		this.jdbc = jdbc;
 		this.causeAttributionMaxCards = causeAttributionMaxCards;
+		this.searchSpaceReducer = searchSpaceReducer.orElse(null);
+		this.optimizationNTarget = optimizationNTarget;
+		this.optimizationNFloor = optimizationNFloor;
 		meters.gauge("simulation_jobs_running", running);
 	}
 
@@ -269,8 +295,12 @@ public class SimulationJobWorker {
 		SimulationJob job = ctx.job;
 
 		// ── PREPARING ─────────────────────────────────────────
+		if ("OPTIMIZATION".equals(job.getJobType())) {
+			// BE-033, Spec 2026-09-14-be033-auto-placement-candidate-search §구현범위 9.
+			return runOptimization(ctx, startedAt);
+		}
 		if (!"SIMULATION".equals(job.getJobType())) {
-			// OPTIMIZATION 은 후보 엔진(BE-033/035), REEVALUATION 은 Scenario 도메인(OQ-019)이 붙어야 돈다.
+			// REEVALUATION 은 Scenario 도메인(OQ-019)이 붙어야 돈다.
 			// 재시도해도 결과가 같으므로 retryable=false — 프론트가 의미 없는 재시도 버튼을 띄우지 않는다.
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED,
 					new UnsupportedOperationException("아직 실행 경로가 없는 jobType: " + job.getJobType()));
@@ -471,6 +501,120 @@ public class SimulationJobWorker {
 			throw new Failure(JobFailure.RESULT_SAVE_FAILED, e);
 		} catch (IllegalStateException e) {
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, e);
+		}
+		if (!Boolean.TRUE.equals(saved)) {
+			settleCancelIfRequested(ctx);
+			throw new Interrupted("CANCELLED", "취소 또는 lease 상실이 결과보다 먼저 확정됐다");
+		}
+		return "SUCCEEDED";
+	}
+
+	/**
+	 * OPTIMIZATION jobType 실행(BE-033, Spec 2026-09-14-be033-auto-placement-candidate-search
+	 * §구현범위 9). SIMULATION 경로와 같은 PREPARING→CALCULATING→SAVING 골격을 따르되, 카드 전개·
+	 * 완전 탐색·순위 매기기는 {@link com.ssafy.apseogage.simulation.optimization.application
+	 * .OptimizationJobExecutor}에 위임한다 — 이 메서드는 그 결과를 조립·저장하는 접착층이다.
+	 *
+	 * <p>Twin·카드·정책 조회는 SIMULATION 경로가 이미 쓰는 {@link #twins}·{@link #jdbc}·
+	 * {@link #resolveOperatingPolicy}를 그대로 재사용한다 — 새 DataSource·Bean을 만들지 않는다.
+	 *
+	 * <p>Track A(동기 200, CARD-06)와 Track B(이 메서드, {@code 202} 접수 후)는 "무엇을 준비하느냐"가
+	 * 같다 — {@code OptimizationJobExecutor}가 그 공통 부분이다. 이 메서드는 Track B 전용(Job 경유)
+	 * 진입점이다.
+	 *
+	 * <p><b>AI-003 축소 연동</b>(Spec 2026-09-14-ai003-track-b-search-reduction)은 {@link
+	 * #searchSpaceReducer}가 있고 {@code N > }{@link #optimizationNTarget}일 때만 시도한다.
+	 * 미연동·장애·재검증 실패는 전부 {@code reduced=false} 원본 탐색공간 전수 탐색으로
+	 * 흡수한다(FR-AI-013) — Job이 멈추지 않는다.
+	 */
+	private String runOptimization(Execution ctx, Instant startedAt) {
+		SimulationJob job = ctx.job;
+
+		OptimizationInput input;
+		try {
+			input = OptimizationInput.parse(readInput(job.getInput()));
+		} catch (IllegalArgumentException e) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
+		}
+
+		TwinSnapshotPort.ProjectionInputs projections;
+		try {
+			projections = twins.fetchProjectionInputs(job.getBusinessId(), job.getStoreId(),
+					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc());
+		} catch (TwinNotFoundException e) {
+			throw new Failure(JobFailure.SNAPSHOT_NOT_FOUND, e);
+		} catch (TwinUnavailableException e) {
+			throw new Failure(JobFailure.TWIN_SERVICE_UNAVAILABLE, e);
+		} catch (IllegalArgumentException e) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
+		}
+		checkpoint(ctx);
+
+		progress(ctx, JobStage.CALCULATING, ProgressUnit.CANDIDATE, 0, null);
+		checkpoint(ctx);
+
+		OperatingPolicy policy;
+		List<CardSnapshot> cards;
+		try {
+			policy = resolveOperatingPolicy(job.getScenarioVersionId());
+			if (policy == null) {
+				throw new IllegalArgumentException(
+						"운영 유형 정책이 설정되지 않았다 — CARD-06/07 승인이 먼저 필요하다");
+			}
+			cards = new JdbcCardSnapshotRepository(jdbc.getDataSource()).findAll(job.getScenarioVersionId());
+		} catch (DataAccessException e) {
+			throw new Failure(JobFailure.SCENARIO_POLICY_UNAVAILABLE, e);
+		} catch (IllegalArgumentException e) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
+		}
+
+		OptimizationJobExecutor.ExecutionResult executed;
+		try {
+			// baselineRevenue·baselineOperatingExpense 는 항상 null 이다 — FIN-I01 이 아직 월별 매출
+			// 전망을 안 준다(OQ-031). KEEP_RESERVE 는 NOT_EVALUABLE 로 이어지고(BR-007), 매출
+			// 나비효과가 있는 카드는 그 효과만 unresolved 로 빠진다(0원 대체 금지).
+			executed = OptimizationJobExecutor.runWithReduction(
+					cards, projections.monthly(), policy, null, null,
+					input.tolerance(), ctx.deadline, clock,
+					searchSpaceReducer, optimizationNTarget, optimizationNFloor,
+					cancelSignal(ctx));
+		} catch (OptimizationJobExecutor.NoSearchableVariableException e) {
+			// CARD-06 접수 시점에 먼저 걸러졌어야 하는 조건이다. 재시도해도 같은 결과다.
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, e);
+		} catch (UnsupportedOperationException e) {
+			// MAX_REVENUE(OQ-036 미해결). 마찬가지로 재시도해도 같은 결과다.
+			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, e);
+		}
+		AutoPlacementSearch.Result result = executed.result();
+		checkpoint(ctx);
+
+		// ── SAVING ────────────────────────────────────────────
+		progress(ctx, JobStage.SAVING, ProgressUnit.RESULT, 0, 1);
+		Instant completedAt = clock.instant();
+		// 1등 후보의 월별 목표 평가(12칸)를 여기서 만들어 함께 저장한다(V17, 2026-09-14 결정 ⓐ).
+		// 저장하지 않으면 OPT-02 조회 시점에 이 표를 만들 재료가 없어 동기(200) 응답과 필드가
+		// 어긋난다. baselineRevenue 는 항상 null 이다(OQ-031) — 그 경우 NOT_EVALUABLE 로 저장된다.
+		GoalEvaluation topCandidateGoal = OptimizationJobExecutor.evaluateWinner(
+				cards, topAssignments(result, policy), projections.monthly(), policy, null, null);
+		Boolean saved;
+		try {
+			saved = tx.execute(s -> {
+				new JdbcOptimizationRunRepository(jdbc.getDataSource()).save(
+						job.getSimulationJobId(), job.getScenarioVersionId(), projections.twinVersionId(),
+						SimulationEngine.ENGINE_VERSION, result, startedAt, completedAt,
+						OPTIMIZATION_CANDIDATE_STORAGE_LIMIT, executed.reductionRounds(), topCandidateGoal);
+				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
+						JobStage.SAVING.name(), ProgressUnit.RESULT.name(), 1, 1, completedAt);
+				int confirmed = jobs.completeSuccess(job.getPublicId(), workerId, ctx.attempt, completedAt);
+				if (confirmed == 0) {
+					// 취소가 먼저 확정됐거나 lease 를 잃었다. 결과를 공개하지 않는다 — 전부 되돌린다.
+					s.setRollbackOnly();
+					return false;
+				}
+				return true;
+			});
+		} catch (DataAccessException e) {
+			throw new Failure(JobFailure.RESULT_SAVE_FAILED, e);
 		}
 		if (!Boolean.TRUE.equals(saved)) {
 			settleCancelIfRequested(ctx);
@@ -759,6 +903,53 @@ public class SimulationJobWorker {
 	 * 안전한 계산 경계에서 취소·Timeout·lease 를 확인한다 (계약 §Lease·Timeout·취소).
 	 * Thread 강제 종료를 쓰지 않는다 — 협력적으로 멈춘다.
 	 */
+	/**
+	 * 탐색 루프가 후보마다 물어보는 취소 신호 (2026-09-14 사용자 결정 — "취소 버튼을 누르면
+	 * 바로 멈춘다").
+	 *
+	 * <p><b>1초에 한 번만 DB를 본다.</b> {@link #checkpoint}와 같은 조회지만 그쪽은 단계 사이에서
+	 * 몇 번 부르는 반면 이 신호는 후보마다 불린다 — 후보 1,000개면 조회도 1,000번이다. 주기를
+	 * 제한해 60초 탐색에 최대 60회로 묶는다. 취소 반응이 최대 1초 늦어지는 대신, 취소를
+	 * 안 눌렀을 때의 비용이 사실상 없다.
+	 *
+	 * <p>여기서는 예외를 던지지 않는다 — 탐색을 중간에 끊고 나면 {@code runOptimization}이
+	 * 저장 직전 {@link #checkpoint}에서 취소를 다시 확인해 결과를 공개하지 않고 끝낸다
+	 * (FR-JOB-008 "취소된 Job의 부분 결과를 공개하지 않는다").
+	 */
+	/** 1등 후보의 배정. 운영 유형에 따라 담기는 목록이 다르다. 유효 후보가 없으면 {@code null}. */
+	private static List<PlacementAssignment> topAssignments(
+			AutoPlacementSearch.Result result, OperatingPolicy policy) {
+		if (policy.profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE) {
+			return result.rankedCandidates().isEmpty()
+					? null : result.rankedCandidates().get(0).assignments();
+		}
+		return result.rankedMaxRevenueCandidates().isEmpty()
+				? null : result.rankedMaxRevenueCandidates().get(0).assignments();
+	}
+
+	private BooleanSupplier cancelSignal(Execution ctx) {
+		AtomicLong lastCheckedAtMillis = new AtomicLong(0);
+		AtomicBoolean cancelled = new AtomicBoolean();
+		return () -> {
+			if (cancelled.get()) {
+				return true;
+			}
+			long now = clock.millis();
+			if (now - lastCheckedAtMillis.get() < CANCEL_POLL_INTERVAL_MILLIS) {
+				return false;
+			}
+			lastCheckedAtMillis.set(now);
+			boolean requested = jobs.findByPublicId(ctx.job.getPublicId())
+					.map(fresh -> fresh.getCancelRequestedAt() != null)
+					.orElse(false);
+			if (requested) {
+				cancelled.set(true);
+				log.info("탐색 중 취소를 확인했다 — 후보 열거를 멈춘다 jobId={}", ctx.job.getPublicId());
+			}
+			return requested;
+		};
+	}
+
 	private void checkpoint(Execution ctx) {
 		if (ctx.lostLease.get()) {
 			throw new Interrupted("LEASE_LOST", "heartbeat 가 거부됐다 — 다른 워커가 잡았다");
