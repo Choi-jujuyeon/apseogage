@@ -32,6 +32,12 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 	private volatile Mode mode = Mode.OK;
 	private volatile Consumer<Long> onFetch = jobTwinVersion -> { };
 	private final AtomicInteger fetchCount = new AtomicInteger();
+	/**
+	 * 정상 fixed entries 대신 쓸 목록 (BE-027, Spec 2026-09-11-simulation-input-integrity §테스트
+	 * 기준 16). {@code null}이면 기존 fixed 목록을 그대로 쓴다. PII·중복 eventId 같은 거부 경로
+	 * 시나리오를 테스트가 직접 구성하기 위한 훅이다 — 도메인 계약을 바꾸지 않는다.
+	 */
+	private volatile List<CashflowEntry> customEntries;
 
 	public void mode(Mode mode) {
 		this.mode = mode;
@@ -39,6 +45,11 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 
 	public void onFetch(Consumer<Long> hook) {
 		this.onFetch = hook;
+	}
+
+	/** 두 축 모두에 같은 목록을 쓴다 — Worker 는 어차피 한 Twin Snapshot 에서 두 축을 함께 받는다. */
+	public void entries(List<CashflowEntry> entries) {
+		this.customEntries = entries;
 	}
 
 	public int fetchCount() {
@@ -49,6 +60,7 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 		mode = Mode.OK;
 		onFetch = v -> { };
 		fetchCount.set(0);
+		customEntries = null;
 	}
 
 	@Override
@@ -61,17 +73,22 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 			case NOT_FOUND -> throw new TwinNotFoundException("stub: no such version");
 			default -> { }
 		}
-		List<CashflowEntry> entries = new java.util.ArrayList<>();
-		for (int m = 0; m < 13; m++) {
-			entries.add(new CashflowEntry(BASE_DATE.plusMonths(m).withDayOfMonth(25),
-					Money.of(-300_000L), CashflowEntry.Origin.PLANNED));
+		List<CashflowEntry> entries;
+		if (customEntries != null) {
+			entries = customEntries;
+		} else {
+			entries = new java.util.ArrayList<>();
+			for (int m = 0; m < 13; m++) {
+				entries.add(new CashflowEntry(BASE_DATE.plusMonths(m).withDayOfMonth(25),
+						Money.of(-300_000L), CashflowEntry.Origin.PLANNED));
+			}
+			entries.add(new CashflowEntry(LocalDate.of(2026, 3, 10), Money.of(200_000L),
+					CashflowEntry.Origin.EXPECTED));
+			// runDaily 는 baseDate 로부터 30일만 본다 — 4월 이후의 임대료 반복은 그 창에 들어오지 않는다.
+			// 30일 축 자체에서도 Cash Gap 이 나오도록 그 창 안에 별도의 1회성 지출을 둔다.
+			entries.add(new CashflowEntry(LocalDate.of(2026, 3, 20), Money.of(-1_000_000L),
+					CashflowEntry.Origin.PLANNED));
 		}
-		entries.add(new CashflowEntry(LocalDate.of(2026, 3, 10), Money.of(200_000L),
-				CashflowEntry.Origin.EXPECTED));
-		// runDaily 는 baseDate 로부터 30일만 본다 — 4월 이후의 임대료 반복은 그 창에 들어오지 않는다.
-		// 30일 축 자체에서도 Cash Gap 이 나오도록 그 창 안에 별도의 1회성 지출을 둔다.
-		entries.add(new CashflowEntry(LocalDate.of(2026, 3, 20), Money.of(-1_000_000L),
-				CashflowEntry.Origin.PLANNED));
 
 		// balanceAsOf(=BASE_DATE)가 기준월 안이라 당월 실제 누적 0 · monthStartBalance = openingBalance
 		// 로 결합 항등식을 만족한다 — 실제 FIN-I01 정규화 대신 도메인 타입을 직접 구성한 결정론 고정값이다.

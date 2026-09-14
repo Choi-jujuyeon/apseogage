@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
 import com.ssafy.apseogage.gateway.auth.application.PermissionLookup;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
+import com.ssafy.apseogage.gateway.auth.web.GatewayUserContext;
 import com.ssafy.apseogage.gateway.auth.web.GatewayAuthenticationFilter;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
@@ -59,7 +60,7 @@ class BusinessGatewayControllerTest {
 		client = mock(AuthServiceClient.class);
 		permissionLookup = mock(PermissionLookup.class);
 		mvc = MockMvcBuilders
-				.standaloneSetup(new BusinessGatewayController(client, permissionLookup))
+				.standaloneSetup(new BusinessGatewayController(client, new GatewayUserContext(permissionLookup)))
 				.setControllerAdvice(new GlobalExceptionHandler(Clock.fixed(
 						Instant.parse("2026-09-11T00:00:00Z"), ZoneOffset.UTC)))
 				.addFilters(new RequestIdFilter(), new AuthenticatedUserFilter())

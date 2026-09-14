@@ -61,13 +61,51 @@ public enum ErrorCode {
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
 			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
+	/** 실패·취소·만료 (FR-AUTH-010). 계정을 연결하지 않고 재시도 경로를 안내한다. */
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
-			"본인인증에 실패했습니다."),
+			"본인인증에 실패했습니다. 기존 로그인은 유지되며, 본인인증부터 다시 시도해 주세요."),
+	/**
+	 * 그 본인인증을 찾을 수 없다 (AUTH-09 §3).
+	 *
+	 * <p><b>남의 식별자도 이 코드다.</b> 소유자가 다를 때 {@code 403} 을 주면 그 식별자가
+	 * 존재한다는 것을 알려준다 — 없음·만료·타인 소유를 하나로 합친다 (공통규약 §2).
+	 */
+	VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"본인인증 정보를 찾을 수 없습니다. 처음부터 다시 시도해 주세요."),
+	/** 사용자가 인증 창을 아직 마치지 않았다 (AUTH-09 §3). 다시 물어보면 된다. */
+	VERIFICATION_NOT_COMPLETED(HttpStatus.CONFLICT,
+			"본인인증이 아직 완료되지 않았습니다."),
+	/**
+	 * PortOne 장애·타임아웃·미설정이다 (AUTH-08 §3 · AUTH-09 §3).
+	 *
+	 * <p>{@link #VERIFICATION_FAILED} 와 나누는 이유는 {@link #SOCIAL_AUTH_FAILED} 와
+	 * {@link #SOCIAL_PROVIDER_UNAVAILABLE} 을 나눈 것과 같다 — 인증 실패는 사용자가 다시
+	 * 시도하면 풀리지만 장애는 할 수 있는 일이 없다.
+	 *
+	 * <p>어느 쪽이든 <b>계정을 연결하지 않고 기존 로그인 상태를 유지한다</b> (FR-AUTH-010).
+	 */
+	PORTONE_UNAVAILABLE(HttpStatus.BAD_GATEWAY,
+			"본인인증 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 	/** CI 가 다르면 자동 병합하지 않는다 (BR-025, BR-026). */
 	CI_MISMATCH(HttpStatus.CONFLICT,
 			"본인인증 정보가 기존 계정과 다릅니다. 별도의 계정입니다."),
 	LAST_IDENTITY_NOT_REMOVABLE(HttpStatus.CONFLICT,
 			"마지막 로그인 수단은 해제할 수 없습니다."),
+	/** 연결 대상 계정이 없거나 ACTIVE 가 아니다 (AUTH-10 §3). 정지·탈퇴 계정에 수단을 붙이지 않는다. */
+	USER_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"연결할 계정을 찾을 수 없습니다."),
+	/** 호출자의 로그인 수단이 아니다 (AUTH-12 §3). 남의 것도 404 다 — 존재를 알려주지 않는다 (공통규약 §2). */
+	IDENTITY_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"로그인 수단을 찾을 수 없습니다."),
+	/** 대상 계정에 같은 제공자의 수단이 이미 있다 (AUTH-10 §3). 사용자당 제공자별 1개다. */
+	ALREADY_LINKED(HttpStatus.CONFLICT,
+			"이미 연결된 로그인 수단입니다."),
+	/** 동의 없이는 연결하지 않는다 (BR-025 · AUTH-10 §3). */
+	CONSENT_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"계정 연결에 동의해야 진행할 수 있습니다."),
+	/** 연결 유효 시간(검증 후 10분)이 지났다 (AUTH-10 §3). 본인인증부터 다시 한다. */
+	VERIFICATION_EXPIRED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"본인인증 유효 시간이 지났습니다. 본인인증부터 다시 시도해 주세요."),
 	REAUTH_REQUIRED(HttpStatus.UNAUTHORIZED,
 			"보안을 위해 다시 인증해 주세요."),
 	EXTERNAL_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,

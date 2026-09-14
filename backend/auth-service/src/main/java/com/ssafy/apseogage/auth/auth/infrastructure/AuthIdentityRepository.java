@@ -35,4 +35,13 @@ public interface AuthIdentityRepository extends JpaRepository<AuthIdentity, Long
 
 	/** 연결된 로그인 수단 목록 (AUTH-03 응답의 linkedProviders). */
 	List<AuthIdentity> findByUserAndLinkStatus(AppUser user, IdentityLinkStatus linkStatus);
+
+	/** 사용자의 로그인 수단 전부, 연결 순서대로 (AUTH-11). */
+	List<AuthIdentity> findByUserOrderByLinkedAtAsc(AppUser user);
+
+	/** 호출자의 수단만 찾는다 (AUTH-12). 남의 공개 ID 는 비어 있다 — 존재를 알려주지 않는다. */
+	Optional<AuthIdentity> findByPublicIdAndUser(String publicId, AppUser user);
+
+	/** 대상에 같은 제공자가 있으면 옮길 수 없다 (AUTH-10 · UNIQUE(app_user_id, provider)). */
+	boolean existsByUserAndProvider(AppUser user, AuthProvider provider);
 }
