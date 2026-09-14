@@ -130,6 +130,41 @@
 
 ## 2. 미결정 (Non-blocking, 그러나 착수 전에 정해야 함)
 
+### OI-042 · 토스 로그인 OAuth 규격 미확보 — 토스 버튼은 FE·BE 양쪽에서 비활성이다 (2026-09-14)
+
+| | |
+| --- | --- |
+| 상태 | **미확보.** 누가 알아볼지 정해지지 않았다 |
+| 막히는 작업 | 토스 로그인(AUTH-04 `provider=TOSS`)만. 카카오·자체 로그인은 열려 있다 |
+| 결정권자 | 팀 — 토스 개발자센터 가입·앱 등록·규격 확인을 누가 할지 |
+| 기한 | 없음. 정하지 않으면 토스 로그인은 켜지지 않는다 |
+| 영향 | FR-AUTH-001("토스 로그인, 카카오 로그인, 자체 로그인") 중 토스 항목 |
+
+**현상.** 토스 OAuth 의 authorize·token·user-info 엔드포인트와 응답 필드 경로를 아무도
+확인하지 못했다. `application.yml` 의 `apseogage.social.providers.TOSS` 가 전부 빈 값이고
+주석이 이유를 적어 두었다 — *"확인하지 못한 URL 을 기본값으로 박으면 그 값이 사실인 것처럼
+남는다."* 카카오는 공개 문서 기준값이 있어 `client-id` 만 발급받으면 된다.
+
+**현재 처리.** 값이 비면 그 제공자를 끄는 규칙을 FE·BE 양쪽에 뒀다.
+
+- BE — `client-id` 가 비면 그 제공자로 로그인할 때만 `502 SOCIAL_PROVIDER_UNAVAILABLE`.
+  기동은 막지 않는다 (S15P21A308-332)
+- FE — 필수 설정이 비면 버튼이 **"준비 중" 사유와 함께 비활성**이다. 원본 디자인의 버튼
+  자리는 남는다. 클릭해도 아무 요청이 나가지 않는다 (S15P21A308-335)
+
+**토스를 코드로 특별 취급하지 않는다.** 양쪽 다 "설정이 비면 끈다"는 규칙 하나뿐이라,
+규격이 확보되면 `.env` 를 채우는 것만으로 켜진다 — 코드 변경이 필요 없다.
+
+**필요한 것**: `TOSS_TOKEN_URI` · `TOSS_USER_INFO_URI` · `TOSS_USER_ID_PATH` ·
+`TOSS_EMAIL_PATH` · `TOSS_NICKNAME_PATH` · `TOSS_CLIENT_ID` / `_SECRET` (auth-service),
+`VITE_TOSS_AUTHORIZE_URI` · `VITE_TOSS_CLIENT_ID` · `VITE_TOSS_REDIRECT_URI` (frontend).
+
+> auth-service 의 `TOSS_CLIENT_*` 는 **OI-001 의 Toss Place POS 자격증명과 다른 것**이다.
+> 이쪽은 로그인 OAuth, 저쪽은 POS 매출 조회다 (`.env.example` 주석과 같은 구분).
+
+**반영 위치**: `docs/specs/2026-09-14-social-login-screens-fe001-2.md` §제외 범위 ·
+`backend/auth-service/src/main/resources/application.yml` · `.env.example` · `frontend/.env.example`
+
 ### OI-041 · PortOne 테스트 채널은 **모든 사람에게 같은 CI 를 준다** — 가입이 한 계정에 계속 묶인다 (**우회 적용됨**, 2026-09-14)
 
 | | |
