@@ -171,6 +171,40 @@ class RestAuthServiceClientTest {
 	 * 경로 변수도 같은 규칙 — 템플릿 변수 — 으로 맞췄다. 값을 그대로 넘겨도 경로 구분자가
 	 * 살아나지 않는지 여기서 고정한다.
 	 */
+	/**
+	 * 오류 본문을 버리면 화면이 사유를 잃는다. 프런트는 본문을 못 읽으면 {@code UNKNOWN} 으로
+	 * 만들고 "잠시 후 다시 시도해 주세요" 를 띄운다 — 비밀번호가 틀렸다는 말을 못 한다.
+	 *
+	 * <p><b>401 을 쓰는 이유가 핵심이다.</b> {@code HttpURLConnection} 은 401·407 에만 내장
+	 * 인증 처리가 끼어들어 에러 본문을 버린다. 다른 4xx 로는 이 회귀가 잡히지 않는다.
+	 */
+	@Test
+	void keepsErrorBodyOn401() throws Exception {
+		String errorBody = "{\"code\":\"INVALID_CREDENTIALS\","
+				+ "\"message\":\"이메일 또는 비밀번호가 올바르지 않습니다.\",\"details\":[]}";
+		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+		server.createContext("/internal/auth/login", exchange -> {
+			exchange.getRequestBody().readAllBytes();
+			byte[] response = errorBody.getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(401, response.length);
+			exchange.getResponseBody().write(response);
+			exchange.close();
+		});
+		server.start();
+		try {
+			RestAuthServiceClient client = new RestAuthServiceClient(
+					"http://localhost:" + server.getAddress().getPort());
+
+			var response = client.login("request-401", "{\"email\":\"owner@example.com\"}");
+
+			assertThat(response.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+			assertThat(response.body()).isEqualTo(errorBody);
+		} finally {
+			server.stop(0);
+		}
+	}
+
 	@Test
 	void encodesPathIdentifiersExactlyOnce() throws Exception {
 		AtomicReference<String> rawPath = new AtomicReference<>();

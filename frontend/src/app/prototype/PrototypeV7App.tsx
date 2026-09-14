@@ -16,6 +16,8 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     ['reset', '비밀번호 찾기'],
     ['reset-sent', '재설정 메일 발송'],
     ['reset-new', '새 비밀번호 설정'],
+    ['verify', '본인인증 · 계정 합치기'],
+    ['verify-login', '본인인증 · 로그인 후 확인'],
     ['business', '가게 등록 · 선택'],
     ['guide', '연결 안내'],
     ['connect', '가게 연결 · 시작'],
@@ -100,11 +102,15 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     /* full-bleed screens without the app chrome */
     /* 연결 이력이 없는 계정이면 연결 안내로, 있으면 대시보드로 */
     if (view === 'intro') return <prototypeWindow.IntroScreen onNext={() => setView('login')} />;
-    if (view === 'login') return <prototypeWindow.LoginScreen onNext={() => setView('business')} onSignup={() => setView('signup')} onReset={() => setView('reset')} />;
+    /* 로그인한 계정이 본인인증을 안 했으면 최초 1회 하게 한다. 이미 했으면 VerifyScreen 이 바로 통과시킨다 */
+    if (view === 'login') return <prototypeWindow.LoginScreen onNext={() => setView('verify-login')} onSignup={() => setView('signup')} onReset={() => setView('reset')} />;
     if (view === 'reset') return <prototypeWindow.ResetScreen stage="ask" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-sent') return <prototypeWindow.ResetScreen stage="sent" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
-    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('business')} onLogin={() => setView('login')} />;
+    /* FE-023 — 이메일 가입은 폼 안에서 본인인증을 마친다 (AUTH-15·16). 소셜 첫 로그인은 #verify 다 —
+       그 버튼 연결은 FE-001-2 다 */
+    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
     /* FE-001-3 — 연결할 가게를 먼저 정한다. 가게가 없으면 그 뒤 '연결 안내'가 성립하지 않는다 */
     if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
@@ -113,7 +119,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen previewConfirmed={!!connectionDraft}
       onPreview={() => setView('twin')} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
-    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} />;
+    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} />;
 
     const BARE = {
       twin: {

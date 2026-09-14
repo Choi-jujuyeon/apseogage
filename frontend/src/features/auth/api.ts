@@ -30,9 +30,20 @@ export const authApi = {
   login: (body: LoginRequest) => apiFetch<LoginResponse>('/auth/login', json(body)),
 
   /** 계정이 있든 없든 202 다. 응답 본문으로 가입 여부를 알 수 없고, 알려고 하지도 않는다. */
-  requestPasswordReset: (email: string) => apiFetch<unknown>('/auth/password-reset-requests', json({ email })),
+  /**
+   * 202. `resetToken` 은 서버가 테스트 모드일 때만 온다 — 메일 발송(S15P21A308-416)이
+   * 붙으면 사라진다. 운영 응답에는 없는 필드라 optional 이다.
+   */
+  requestPasswordReset: (email: string) =>
+    apiFetch<{ resetToken?: string | null }>('/auth/password-reset-requests', json({ email })),
 
   /** 204. 성공하면 그 계정의 기존 세션이 모두 끊긴다. */
   confirmPasswordReset: (body: PasswordResetConfirmRequest) =>
     apiFetch<void>('/auth/password-resets', json(body)),
+
+  /**
+   * AUTH-07. 204. 본문의 refreshToken 이 폐기 대상이다 — Access Token 은 무상태 JWT 라 만료까지 유효하다
+   * (`endpoints/auth.md` 2026-09-13 주석). 그래서 화면은 성공·실패와 무관하게 메모리 세션을 지운다.
+   */
+  logout: (refreshToken: string) => apiFetch<void>('/auth/logout', json({ refreshToken })),
 }

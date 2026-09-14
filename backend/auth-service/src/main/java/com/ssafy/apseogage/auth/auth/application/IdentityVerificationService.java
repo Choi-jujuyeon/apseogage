@@ -38,11 +38,20 @@ public class IdentityVerificationService {
 
 	private static final Set<String> PURPOSES = Set.of("ACCOUNT_LINK", "IDENTITY_CONFIRM");
 
+	/**
+	 * 가입 전 본인인증 (AUTH-15·16). 로그인 전에 부르므로 사용자가 없다.
+	 *
+	 * <p>위 {@link #PURPOSES} 에 넣지 않는다 — 로그인 상태의 AUTH-08 이 이 purpose 를
+	 * 받으면 사용자 없는 기록을 만들고, 그것으로 AUTH-10·12 가 통과할 길이 생긴다.
+	 */
+	static final String PURPOSE_SIGNUP = "SIGNUP";
+
 	private final PortOneClient portOneClient;
 	private final PendingVerificationStore pendingStore;
 	private final UserIdentityService userIdentityService;
 	private final Clock clock;
 	private final String ciPepper;
+	private final boolean sharedCiTestMode;
 
 	public IdentityVerificationService(
 			PortOneClient portOneClient,
@@ -50,12 +59,19 @@ public class IdentityVerificationService {
 			UserIdentityService userIdentityService,
 			Clock clock,
 			// .env.example 이 이미 정한 CI_HASH_SECRET 을 읽는다 (application.yml 참조).
-			@Value("${apseogage.auth.identity.ci-pepper:}") String ciPepper) {
+			@Value("${apseogage.auth.identity.ci-pepper:}") String ciPepper,
+			@Value("${apseogage.auth.identity.shared-ci-test-mode:false}")
+			boolean sharedCiTestMode) {
 		this.portOneClient = portOneClient;
 		this.pendingStore = pendingStore;
 		this.userIdentityService = userIdentityService;
 		this.clock = clock;
 		this.ciPepper = ciPepper;
+		this.sharedCiTestMode = sharedCiTestMode;
+		if (sharedCiTestMode) {
+			log.warn("shared-ci-test-mode 가 켜져 있다 — CI 유일성(FR-AUTH-009)을 강제하지 않는다. "
+					+ "운영 채널로 전환할 때 반드시 끈다");
+		}
 	}
 
 	/**
@@ -64,6 +80,14 @@ public class IdentityVerificationService {
 	 */
 	public VerificationStart start(long userId, String idempotencyKey, String purpose) {
 		requireSupported(purpose);
+		return issue(userId, idempotencyKey, purpose);
+	}
+
+	/**
+	 * 발급 본체. {@link #requireSupported} 를 거치지 않는다 — {@code SIGNUP} 은 공개 경로만
+	 * 쓸 수 있는 목적이라 {@link #PURPOSES} 에 없기 때문이다.
+	 */
+	private VerificationStart issue(long userId, String idempotencyKey, String purpose) {
 		PortOneClient.StoreChannel storeChannel = portOneClient.storeChannel();
 
 		Optional<PendingVerificationStore.Pending> reused =
@@ -103,6 +127,94 @@ public class IdentityVerificationService {
 	}
 
 	/**
+	 * AUTH-15 가입 전 본인인증 시작. 로그인 전이라 사용자가 없다 ({@code NO_USER} 버킷).
+	 *
+	 * <p><b>토큰 없이 부를 수 있는 경로다.</b> 처리율 제한을 두지 않았다 — 지금은 PortOne
+	 * 테스트 모드라 호출이 무료이기 때문이다. <b>운영 전환 전에 반드시 넣어야 한다.</b>
+	 */
+	// ponytail: 익명 공개 경로에 처리율 제한 없음. 운영(실 채널) 전환 시 IP 당 제한 필수 —
+	// PortOne 본인인증은 건당 과금이라 방치하면 비용이 그대로 나간다.
+	public VerificationStart startForSignup(String idempotencyKey) {
+		return issue(PendingVerificationStore.Pending.NO_USER, idempotencyKey, PURPOSE_SIGNUP);
+	}
+
+	/**
+	 * AUTH-16 가입 전 본인인증 검증.
+	 *
+	 * <p>{@link #verify} 와 다른 점은 <b>CI 행을 만들지 않는다</b>는 것이다. 붙일 사용자가
+	 * 아직 없다. 대신 이 CI 의 주인이 이미 있는지만 보고, 보호값을 기록에 담아 둔다 —
+	 * 가입이 성공하는 순간 {@code LocalAuthService} 가 그 값으로 행을 만든다.
+	 *
+	 * @return 주인이 이미 있으면 그 계정 요약이 후보로 담긴다. 화면은 "이미 가입된 계정"으로 안내한다
+	 */
+	public VerificationOutcome verifyForSignup(String identityVerificationId, String requestId) {
+		PendingVerificationStore.Pending pending =
+				requirePendingOf(PendingVerificationStore.Pending.NO_USER, identityVerificationId);
+		if (!PURPOSE_SIGNUP.equals(pending.purpose())) {
+			// 로그인 상태에서 받은 인증 건을 가입에 쓰려는 시도다.
+			throw new BusinessException(ErrorCode.VERIFICATION_NOT_FOUND);
+		}
+		if (pending.isVerified()) {
+			return VerificationOutcome.verified(
+					identityVerificationId,
+					pending.verifiedAt(),
+					userIdentityService.candidateOf(pending.candidateUserId()),
+					pending.expiresAt());
+		}
+
+		PortOneClient.Verification verification = portOneClient.fetch(identityVerificationId);
+		if (!verification.completed()) {
+			throw new BusinessException(ErrorCode.VERIFICATION_NOT_COMPLETED);
+		}
+		if (!verification.verified() || verification.ci() == null || verification.ci().isBlank()) {
+			log.info("가입 전 본인인증이 성립하지 않았다 identityVerificationId={} verified={}",
+					identityVerificationId, verification.verified());
+			throw new BusinessException(ErrorCode.VERIFICATION_FAILED);
+		}
+
+		ProtectedCi ci = protect(verification.ci(), identityVerificationId);
+		Instant verifiedAt = verification.verifiedAt() == null
+				? clock.instant() : verification.verifiedAt();
+		VerificationOutcome.LinkCandidate candidate = userIdentityService.ownerOfCi(ci);
+
+		Instant linkExpiresAt = clock.instant().plus(VALIDITY);
+		pendingStore.save(pending.verifiedForSignup(
+				verifiedAt, candidate == null ? null : candidate.userId(), linkExpiresAt, ci.value()));
+
+		return VerificationOutcome.verified(
+				identityVerificationId, verifiedAt, candidate, linkExpiresAt);
+	}
+
+	/**
+	 * 가입이 쓸 수 있는 검증인지 확인하고 CI 보호값을 돌려준다 (AUTH-02).
+	 *
+	 * <p>{@code VERIFIED} 이고 purpose 가 {@code SIGNUP} 이어야 한다 — 로그인 상태에서 받은
+	 * 인증 건이나 아직 마치지 않은 건으로 계정을 만들 수 없다.
+	 */
+	public SignupVerification signupVerification(String identityVerificationId) {
+		PendingVerificationStore.Pending pending =
+				requirePendingOf(PendingVerificationStore.Pending.NO_USER, identityVerificationId);
+		if (!PURPOSE_SIGNUP.equals(pending.purpose())
+				|| !pending.isVerified()
+				|| pending.ciHash() == null) {
+			throw new BusinessException(ErrorCode.VERIFICATION_NOT_COMPLETED);
+		}
+		return new SignupVerification(new ProtectedCi(pending.ciHash()), pending.verifiedAt());
+	}
+
+	/**
+	 * 가입이 쓸 CI. {@code ci} 는 이미 보호된 값이라 pepper 로 다시 만들지 않는다 —
+	 * DB {@code identity_hash} 와 같은 값이다.
+	 */
+	public record SignupVerification(ProtectedCi ci, Instant verifiedAt) {
+	}
+
+	/** 한 번의 가입 전 본인인증은 한 번만 쓴다 (AUTH-10·12 와 같은 규칙). */
+	public void consumeSignupVerification(String identityVerificationId) {
+		pendingStore.delete(identityVerificationId);
+	}
+
+	/**
 	 * AUTH-09. PortOne 에 직접 조회해 {@code VERIFIED} 와 CI 를 확인한다.
 	 *
 	 * <p>이미 {@code VERIFIED} 인 기록이면 PortOne 을 다시 묻지 않고 저장된 결과를 준다 —
@@ -135,7 +247,7 @@ public class IdentityVerificationService {
 			throw new BusinessException(ErrorCode.VERIFICATION_FAILED);
 		}
 
-		ProtectedCi ci = protect(verification.ci());
+		ProtectedCi ci = protect(verification.ci(), String.valueOf(userId));
 		Instant verifiedAt = verification.verifiedAt() == null
 				? clock.instant() : verification.verifiedAt();
 
@@ -193,9 +305,27 @@ public class IdentityVerificationService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.VERIFICATION_NOT_FOUND));
 	}
 
-	private ProtectedCi protect(String rawCi) {
+	/**
+	 * CI 보호값을 만든다.
+	 *
+	 * <p>{@code scope} 는 <b>테스트 모드에서만</b> 쓰인다. PortOne 테스트 채널은 누가
+	 * 인증하든 같은 CI 를 주기 때문에, 그대로 두면 두 번째 가입이 다른 이메일이어도
+	 * {@code CI_ALREADY_REGISTERED} 에 걸린다. 테스트 모드에서는 원문에 scope 를 섞어
+	 * "매 가입이 서로 다른 사람"이 되게 한다.
+	 *
+	 * <p>scope 는 경로마다 다르다 — 로그인 상태의 검증(AUTH-09·12)은 {@code userId} 라
+	 * 같은 사용자의 재인증이 계속 같은 값이 되고, 가입 전 검증(AUTH-16)은
+	 * {@code identityVerificationId} 라 가입할 때마다 새 값이 된다.
+	 *
+	 * @param scope 테스트 모드에서 CI 를 갈라낼 값. 운영 모드에서는 쓰이지 않는다
+	 */
+	// ponytail: 테스트 모드에서 CI 는 계정 통합 키로 동작하지 않는다 — AUTH-10 연결 후보가
+	// 잡히지 않고, 플래그를 끄면 그때 만든 계정의 CI 는 재인증에 쓸 수 없다. 실채널 전환 시
+	// 플래그를 끄고 테스트 계정을 버리는 것이 전제다.
+	private ProtectedCi protect(String rawCi, String scope) {
 		try {
-			return ProtectedCi.of(rawCi, ciPepper);
+			return ProtectedCi.of(
+					sharedCiTestMode ? rawCi + ' ' + scope : rawCi, ciPepper);
 		} catch (IllegalStateException notConfigured) {
 			// pepper 가 없거나 짧다. 보호 없이 CI 를 저장하느니 기능을 멈춘다 (NFR-032).
 			// 사용자가 할 수 있는 일이 없으므로 소셜 제공자 미설정과 같이 502 다.

@@ -65,7 +65,7 @@ class IdentityVerificationServiceTest {
 	void setUp() {
 		service = new IdentityVerificationService(
 				portOneClient, pendingStore, userIdentityService,
-				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER);
+				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER, false);
 	}
 
 	// ── AUTH-08 발급 ────────────────────────────────────────────
@@ -293,7 +293,7 @@ class IdentityVerificationServiceTest {
 	void failsWhenCiPepperMissing() {
 		IdentityVerificationService withoutPepper = new IdentityVerificationService(
 				portOneClient, pendingStore, userIdentityService,
-				Clock.fixed(NOW, ZoneOffset.UTC), "");
+				Clock.fixed(NOW, ZoneOffset.UTC), "", false);
 		givenPendingOf(USER_ID);
 		when(portOneClient.fetch("iv_x")).thenReturn(
 				PortOneClient.Verification.verified(CI, NOW));
@@ -478,5 +478,123 @@ class IdentityVerificationServiceTest {
 		when(pendingStore.find("iv_x")).thenReturn(Optional.of(
 				PendingVerificationStore.Pending.ready(
 						"iv_x", ownerUserId, "ACCOUNT_LINK", NOW.plusSeconds(300))));
+	}
+
+	// ── AUTH-15·16 가입 전 본인인증 ──────────────────────────────
+
+	@Test
+	@DisplayName("가입 전 발급은 사용자 없이 되고 purpose 는 SIGNUP 이다")
+	void issuesSignupVerificationWithoutUser() {
+		when(portOneClient.storeChannel()).thenReturn(STORE_CHANNEL);
+		when(pendingStore.findByIdempotencyKey(
+				PendingVerificationStore.Pending.NO_USER, IDEMPOTENCY_KEY))
+				.thenReturn(Optional.empty());
+
+		VerificationStart start = service.startForSignup(IDEMPOTENCY_KEY);
+
+		assertThat(start.created()).isTrue();
+		assertThat(start.identityVerificationId()).startsWith("iv_");
+		ArgumentCaptor<PendingVerificationStore.Pending> saved =
+				ArgumentCaptor.forClass(PendingVerificationStore.Pending.class);
+		verify(pendingStore).save(saved.capture());
+		assertThat(saved.getValue().purpose()).isEqualTo("SIGNUP");
+		assertThat(saved.getValue().userId())
+				.isEqualTo(PendingVerificationStore.Pending.NO_USER);
+	}
+
+	/**
+	 * SIGNUP 은 공개 경로 전용이다. 로그인 상태의 AUTH-08 로 만들 수 있으면 사용자 없는
+	 * 기록이 생기고, 그것으로 AUTH-10·12 가 통과할 길이 열린다.
+	 */
+	@Test
+	@DisplayName("로그인 경로(AUTH-08)로는 SIGNUP 목적을 만들 수 없다")
+	void rejectsSignupPurposeOnAuthenticatedStart() {
+		assertThatThrownBy(() -> service.start(USER_ID, IDEMPOTENCY_KEY, "SIGNUP"))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		verifyNoInteractions(pendingStore);
+	}
+
+	@Test
+	@DisplayName("가입 전 검증은 CI 행을 만들지 않고 주인만 확인해 보호값을 남긴다")
+	void verifyForSignupRecordsHashWithoutCreatingRow() {
+		long noUser = PendingVerificationStore.Pending.NO_USER;
+		when(pendingStore.find("iv_s")).thenReturn(Optional.of(
+				PendingVerificationStore.Pending.ready("iv_s", noUser, "SIGNUP", NOW.plusSeconds(300))));
+		when(portOneClient.fetch("iv_s"))
+				.thenReturn(new PortOneClient.Verification(true, true, CI, NOW));
+		when(userIdentityService.ownerOfCi(any())).thenReturn(null);
+
+		VerificationOutcome outcome = service.verifyForSignup("iv_s", REQUEST_ID);
+
+		assertThat(outcome.linkCandidate()).isNull();
+		// 붙일 사용자가 없다 — 행을 만들면 안 된다.
+		verify(userIdentityService, never()).recordAndFindCandidate(
+				anyLong(), any(), anyString(), any(), anyString());
+		ArgumentCaptor<PendingVerificationStore.Pending> saved =
+				ArgumentCaptor.forClass(PendingVerificationStore.Pending.class);
+		verify(pendingStore).save(saved.capture());
+		assertThat(saved.getValue().isVerified()).isTrue();
+		assertThat(saved.getValue().ciHash()).isEqualTo(ProtectedCi.of(CI, PEPPER).value());
+	}
+
+	/**
+	 * PortOne 테스트 채널은 누가 인증하든 같은 CI 를 준다. 완화가 없으면 두 번째 가입이
+	 * 다른 이메일이어도 CI_ALREADY_REGISTERED 로 막힌다.
+	 */
+	@Test
+	@DisplayName("테스트 모드면 같은 CI 라도 가입마다 다른 보호값이 된다")
+	void sharedCiTestModeSeparatesSignupsOfSameCi() {
+		IdentityVerificationService testMode = new IdentityVerificationService(
+				portOneClient, pendingStore, userIdentityService,
+				Clock.fixed(NOW, ZoneOffset.UTC), PEPPER, true);
+		long noUser = PendingVerificationStore.Pending.NO_USER;
+		when(pendingStore.find(anyString())).thenAnswer(call ->
+				Optional.of(PendingVerificationStore.Pending.ready(
+						call.getArgument(0), noUser, "SIGNUP", NOW.plusSeconds(300))));
+		when(portOneClient.fetch(anyString()))
+				.thenReturn(new PortOneClient.Verification(true, true, CI, NOW));
+		when(userIdentityService.ownerOfCi(any())).thenReturn(null);
+
+		testMode.verifyForSignup("iv_first", REQUEST_ID);
+		testMode.verifyForSignup("iv_second", REQUEST_ID);
+
+		ArgumentCaptor<PendingVerificationStore.Pending> saved =
+				ArgumentCaptor.forClass(PendingVerificationStore.Pending.class);
+		verify(pendingStore, times(2)).save(saved.capture());
+		String first = saved.getAllValues().get(0).ciHash();
+		String second = saved.getAllValues().get(1).ciHash();
+		assertThat(first).isNotEqualTo(second);
+		// 원문 그대로도 아니다 — 보호는 그대로 걸려 있다.
+		assertThat(first).isNotEqualTo(ProtectedCi.of(CI, PEPPER).value());
+	}
+
+	@Test
+	@DisplayName("로그인 상태에서 받은 인증 건은 가입에 쓸 수 없다")
+	void rejectsNonSignupPendingOnSignupVerify() {
+		long noUser = PendingVerificationStore.Pending.NO_USER;
+		when(pendingStore.find("iv_a")).thenReturn(Optional.of(
+				PendingVerificationStore.Pending.ready("iv_a", noUser, "ACCOUNT_LINK", NOW.plusSeconds(300))));
+
+		assertThatThrownBy(() -> service.verifyForSignup("iv_a", REQUEST_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_NOT_FOUND);
+		verifyNoInteractions(portOneClient);
+	}
+
+	@Test
+	@DisplayName("가입이 쓸 CI 는 VERIFIED 인 SIGNUP 기록에서만 나온다")
+	void signupCiOnlyFromVerifiedSignupPending() {
+		long noUser = PendingVerificationStore.Pending.NO_USER;
+		when(pendingStore.find("iv_r")).thenReturn(Optional.of(
+				PendingVerificationStore.Pending.ready("iv_r", noUser, "SIGNUP", NOW.plusSeconds(300))));
+
+		// 아직 인증을 마치지 않은 건으로 계정을 만들 수 없다.
+		assertThatThrownBy(() -> service.signupVerification("iv_r"))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VERIFICATION_NOT_COMPLETED);
 	}
 }

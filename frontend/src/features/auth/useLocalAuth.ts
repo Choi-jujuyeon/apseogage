@@ -60,6 +60,11 @@ export interface SignupInput {
   password: string
   nickname: string
   termsAgreed: boolean
+  /**
+   * 가입 전 본인인증(AUTH-15·16)에서 `VERIFIED` 된 식별자. 계약상 **선택**이라 없어도 가입은
+   * 되지만, 화면은 인증을 마쳐야 제출을 허용한다 — 서버는 이 값이 있을 때만 CI 행을 만든다.
+   */
+  identityVerificationId?: string
 }
 
 /**
@@ -86,6 +91,25 @@ export function useSignup() {
   })
 }
 
+/**
+ * 로그아웃 (AUTH-07). 서버에 Refresh Token 폐기를 요청하고, **응답과 무관하게** 메모리 세션을 지운다 —
+ * 서버가 죽어 있어도 이 브라우저에서는 로그아웃돼야 한다. 폐기가 실패하면 그 토큰은 만료(14일)까지
+ * 살아 있으므로 오류를 삼키지 않고 호출자에게 알린다.
+ */
+export function useLogout() {
+  const clear = useSession((s) => s.clear)
+  return useMutation({
+    mutationFn: async () => {
+      const refreshToken = useSession.getState().refreshToken
+      try {
+        if (refreshToken) await authApi.logout(refreshToken)
+      } finally {
+        clear()
+      }
+    },
+  })
+}
+
 /** 회원가입 이메일 blur 시 중복 확인 (AUTH-01). 조회일 뿐 가입을 막지 않는다 — 판정은 가입 요청이 한다. */
 export function useEmailAvailability() {
   return useMutation({ mutationFn: (email: string) => authApi.emailAvailability(email) })
@@ -95,17 +119,28 @@ export function useEmailAvailability() {
  * 재설정 흐름은 프로토타입이 단계마다 컴포넌트를 다시 마운트하므로 입력한 이메일이 사라진다.
  * "메일을 보냈어요 … {email}" 안내와 "다시 보내기"를 위해 마지막 요청 이메일만 여기 둔다.
  */
-export const useResetRequest = create<{ email: string; remember: (email: string) => void }>((set) => ({
+export const useResetRequest = create<{
+  email: string
+  /**
+   * 메일 발송(S15P21A308-416) 전까지만 채워진다. 서버가 테스트 모드일 때 202 응답에
+   * Token 을 담아주고, 화면은 그것으로 메일 단계를 건너뛴다. 메모리에만 있다.
+   */
+  token: string | null
+  remember: (email: string, token?: string | null) => void
+}>((set) => ({
   email: '',
-  remember: (email) => set({ email }),
+  token: null,
+  remember: (email, token = null) => set({ email, token }),
 }))
 
 export function useRequestPasswordReset() {
   const remember = useResetRequest((s) => s.remember)
   return useMutation({
     mutationFn: async (email: string) => {
-      await authApi.requestPasswordReset(email)
-      remember(email)
+      const accepted = await authApi.requestPasswordReset(email)
+      const token = typeof accepted?.resetToken === 'string' ? accepted.resetToken : null
+      remember(email, token)
+      return token
     },
   })
 }

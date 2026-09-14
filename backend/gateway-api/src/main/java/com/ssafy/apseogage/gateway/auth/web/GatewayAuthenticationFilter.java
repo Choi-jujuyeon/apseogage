@@ -64,7 +64,13 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	private static final String BEARER_PREFIX = "bearer ";
 
 	/**
-	 * 인증 없이 지나가는 경로 (공통규약 §2 의 Public 엔드포인트 8개).
+	 * 가입 전 본인인증 경로. <b>{@code /auth/identity-verifications}(AUTH-08·09)와 다른
+	 * 경로인 것이 의도다</b> — 그쪽을 공개로 바꾸면 로그인 상태의 계정 연결까지 인증이 풀린다.
+	 */
+	static final String SIGNUP_VERIFICATIONS = "/auth/signup-verifications";
+
+	/**
+	 * 인증 없이 지나가는 경로 (공통규약 §2 의 Public 엔드포인트 8개 + 가입 전 본인인증).
 	 *
 	 * <p>{@code /auth/**} 로 뭉뚱그리지 않는다. 같은 접두어 아래에 로그아웃·계정 연결처럼
 	 * <b>인증이 필요한</b> 경로가 있다 (AUTH-07·10·11·12).
@@ -77,7 +83,10 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 			"POST " + ApiPaths.V1 + "/auth/token/refresh",
 			"GET " + ApiPaths.V1 + "/auth/email-availability",
 			"POST " + ApiPaths.V1 + "/auth/password-reset-requests",
-			"POST " + ApiPaths.V1 + "/auth/password-resets");
+			"POST " + ApiPaths.V1 + "/auth/password-resets",
+			// 가입 전 본인인증 (AUTH-15·16). 로그인 전에 부르므로 토큰이 없다.
+			// 검증 경로는 경로 변수가 있어 아래 isPublic 이 접두어로 따로 판정한다.
+			"POST " + ApiPaths.V1 + SIGNUP_VERIFICATIONS);
 
 	private final GatewayJwtVerifier verifier;
 	private final ObjectMapper objectMapper;
@@ -117,8 +126,14 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	}
 
 	private static boolean isPublic(HttpServletRequest request) {
-		return PUBLIC_ENDPOINTS.contains(
-				request.getMethod() + " " + requestPath(request));
+		String path = requestPath(request);
+		if (PUBLIC_ENDPOINTS.contains(request.getMethod() + " " + path)) {
+			return true;
+		}
+		// 가입 전 본인인증의 검증 경로는 `.../{id}/verify` 라 정확 일치로 담을 수 없다.
+		// 접두어로 열되 POST 로 한정한다 — 이 아래에 다른 자원을 만들지 않는다.
+		return "POST".equals(request.getMethod())
+				&& path.startsWith(ApiPaths.V1 + SIGNUP_VERIFICATIONS + "/");
 	}
 
 	/** DispatcherServlet 과 같은 기준으로 context-path 제거·URL 디코딩한 경로를 쓴다. */

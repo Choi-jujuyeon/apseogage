@@ -113,6 +113,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/signup-verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 가입 전 본인인증 시작 (AUTH-15)
+         * @description 회원가입 폼에서 휴대폰 본인인증을 시작한다. **인증이 필요 없다** — 아직 계정이 없다.
+         *
+         *     본문이 없다. 목적은 경로가 `SIGNUP` 으로 고정한다 — 클라이언트가 고르게 두면 이
+         *     공개 경로로 계정 연결용 기록을 만들 수 있다.
+         *
+         *     응답의 `storeId`·`channelKey` 를 PortOne 브라우저 SDK 에 그대로 넘긴다. 키를 프론트
+         *     번들에 박지 않기 위해 서버가 내려준다.
+         *
+         *     같은 `Idempotency-Key` 로 다시 요청하면 새 건을 만들지 않고 `200` 으로 기존 것을 준다.
+         */
+        post: operations["start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/signup-verifications/{identityVerificationId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 가입 전 본인인증 검증 (AUTH-16)
+         * @description PortOne 서버에 조회해 인증 결과와 CI 를 확인한다. **판정은 여기서 난다** —
+         *     SDK 반환값을 믿지 않는다 (FR-AUTH-007).
+         *
+         *     이 CI 로 이미 가입한 계정이 있으면 `linkCandidate` 에 담아 `200` 으로 준다.
+         *     오류가 아니다 — 화면은 "이미 가입된 계정" 으로 안내하고 로그인·비밀번호 재설정으로 보낸다.
+         *
+         *     성공한 건은 회원가입(AUTH-02)의 `identityVerificationId` 로 한 번만 쓸 수 있다.
+         */
+        post: operations["verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/password-resets": {
         parameters: {
             query?: never;
@@ -218,7 +272,7 @@ export interface paths {
          *     같은 `Idempotency-Key` 로 다시 요청하면 새 자원을 만들지 않고 `200` 으로 기존 것을
          *     돌려준다. 최초 발급은 `201` 이다. 같은 키에 다른 `purpose` 는 `409` 다.
          */
-        post: operations["start"];
+        post: operations["start_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -246,7 +300,7 @@ export interface paths {
          *     연결 가능한 계정이 없어도 `200` 이다. 이미 검증된 식별자를 다시 부르면 PortOne 을 다시
          *     묻지 않고 저장된 결과를 준다.
          */
-        post: operations["verify"];
+        post: operations["verify_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -622,6 +676,11 @@ export interface components {
              * @example true
              */
             termsAgreed: boolean;
+            /**
+             * @description 가입 전 본인인증(AUTH-15·16)에서 VERIFIED 된 식별자. 보내면 그 CI 로 본인인증 정보를 함께 저장한다. 이미 그 CI 로 가입한 계정이 있으면 409 CI_ALREADY_REGISTERED 다
+             * @example iv_01JT3K9M7XKPZ9WY2RTBCDEFGH
+             */
+            identityVerificationId?: string;
         };
         /** @description 회원가입·중복 요청 재시도 공통 응답 (AUTH-02) */
         SignupResponse: {
@@ -675,6 +734,90 @@ export interface components {
              * @example 김사장
              */
             nickname: string;
+        };
+        /** @description 본인인증 시작 응답 (AUTH-08) */
+        IdentityVerificationStartResponse: {
+            /**
+             * @description PortOne 본인인증 식별자. 서버가 생성해 SDK 호출에 그대로 넘긴다
+             * @example iv_01JT3K9M7XKPZ9WY2RTBCDEFGH
+             */
+            identityVerificationId: string;
+            /**
+             * @description PortOne 상점 ID
+             * @example store-4a2b1c8d
+             */
+            storeId: string;
+            /**
+             * @description 본인인증 채널 키
+             * @example channel-key-9f1c3a5e
+             */
+            channelKey: string;
+            /**
+             * @description 본인인증 상태. 발급 직후는 항상 READY
+             * @example READY
+             * @enum {string}
+             */
+            status: "READY";
+            /**
+             * Format: date-time
+             * @description 인증 요청 만료 시각 (발급 후 10분)
+             * @example 2026-09-05T12:20:00+09:00
+             */
+            expiresAt: string;
+        };
+        /** @description CI 가 같은 기존 계정. 마스킹 정보만 준다 */
+        IdentityVerificationLinkCandidate: {
+            /**
+             * @description 연결 대상 사용자 공개 ID
+             * @example usr_01JAV0K3M2Q8XZPWY4RTBCDEFG
+             */
+            userId: string;
+            /**
+             * @description 마스킹 이메일. 앞 3자만 남기고 최소 1자는 가린다
+             * @example own***@example.com
+             */
+            maskedEmail?: string;
+            /**
+             * @description 그 계정의 로그인 수단
+             * @example [
+             *       "LOCAL"
+             *     ]
+             * @enum {array}
+             */
+            providers: "LOCAL" | "TOSS" | "KAKAO";
+        };
+        /** @description 본인인증 검증 응답 (AUTH-09) */
+        IdentityVerificationResultResponse: {
+            /**
+             * @description 본인인증 식별자
+             * @example iv_01JT3K9M7XKPZ9WY2RTBCDEFGH
+             */
+            identityVerificationId: string;
+            /**
+             * @description 서버 검증 결과. 200 이면 항상 VERIFIED — 실패·미완료는 오류 응답이다
+             * @example VERIFIED
+             * @enum {string}
+             */
+            status: "VERIFIED";
+            /**
+             * Format: date-time
+             * @description 인증 완료 시각
+             * @example 2026-09-05T12:14:00+09:00
+             */
+            verifiedAt?: string;
+            /**
+             * @description CI 가 같은 기존 계정이 있는가. 있어도 아직 연결되지 않았다 (AUTH-10 에서 동의 후 연결)
+             * @example true
+             */
+            linkable: boolean;
+            /** @description 연결 후보 요약. linkable 이 false 면 없다 */
+            linkCandidate?: components["schemas"]["IdentityVerificationLinkCandidate"];
+            /**
+             * Format: date-time
+             * @description 연결 절차 유효 시각 (검증 후 10분). 지나면 본인인증부터 다시 시작
+             * @example 2026-09-05T12:24:00+09:00
+             */
+            linkExpiresAt: string;
         };
         /** @description 비밀번호 재설정 확정 (AUTH-14) */
         PasswordResetConfirmRequest: {
@@ -791,90 +934,6 @@ export interface components {
              * @example https://app.example.com/mypage/link
              */
             redirectUrl?: string;
-        };
-        /** @description 본인인증 시작 응답 (AUTH-08) */
-        IdentityVerificationStartResponse: {
-            /**
-             * @description PortOne 본인인증 식별자. 서버가 생성해 SDK 호출에 그대로 넘긴다
-             * @example iv_01JT3K9M7XKPZ9WY2RTBCDEFGH
-             */
-            identityVerificationId: string;
-            /**
-             * @description PortOne 상점 ID
-             * @example store-4a2b1c8d
-             */
-            storeId: string;
-            /**
-             * @description 본인인증 채널 키
-             * @example channel-key-9f1c3a5e
-             */
-            channelKey: string;
-            /**
-             * @description 본인인증 상태. 발급 직후는 항상 READY
-             * @example READY
-             * @enum {string}
-             */
-            status: "READY";
-            /**
-             * Format: date-time
-             * @description 인증 요청 만료 시각 (발급 후 10분)
-             * @example 2026-09-05T12:20:00+09:00
-             */
-            expiresAt: string;
-        };
-        /** @description CI 가 같은 기존 계정. 마스킹 정보만 준다 */
-        IdentityVerificationLinkCandidate: {
-            /**
-             * @description 연결 대상 사용자 공개 ID
-             * @example usr_01JAV0K3M2Q8XZPWY4RTBCDEFG
-             */
-            userId: string;
-            /**
-             * @description 마스킹 이메일. 앞 3자만 남기고 최소 1자는 가린다
-             * @example own***@example.com
-             */
-            maskedEmail?: string;
-            /**
-             * @description 그 계정의 로그인 수단
-             * @example [
-             *       "LOCAL"
-             *     ]
-             * @enum {array}
-             */
-            providers: "LOCAL" | "TOSS" | "KAKAO";
-        };
-        /** @description 본인인증 검증 응답 (AUTH-09) */
-        IdentityVerificationResultResponse: {
-            /**
-             * @description 본인인증 식별자
-             * @example iv_01JT3K9M7XKPZ9WY2RTBCDEFGH
-             */
-            identityVerificationId: string;
-            /**
-             * @description 서버 검증 결과. 200 이면 항상 VERIFIED — 실패·미완료는 오류 응답이다
-             * @example VERIFIED
-             * @enum {string}
-             */
-            status: "VERIFIED";
-            /**
-             * Format: date-time
-             * @description 인증 완료 시각
-             * @example 2026-09-05T12:14:00+09:00
-             */
-            verifiedAt?: string;
-            /**
-             * @description CI 가 같은 기존 계정이 있는가. 있어도 아직 연결되지 않았다 (AUTH-10 에서 동의 후 연결)
-             * @example true
-             */
-            linkable: boolean;
-            /** @description 연결 후보 요약. linkable 이 false 면 없다 */
-            linkCandidate?: components["schemas"]["IdentityVerificationLinkCandidate"];
-            /**
-             * Format: date-time
-             * @description 연결 절차 유효 시각 (검증 후 10분). 지나면 본인인증부터 다시 시작
-             * @example 2026-09-05T12:24:00+09:00
-             */
-            linkExpiresAt: string;
         };
         /** @description 계정 연결 요청 (AUTH-10) */
         IdentityLinkRequest: {
@@ -1422,6 +1481,157 @@ export interface operations {
             };
         };
     };
+    start: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 중복 실행 방지 키 (UUID)
+                 * @example 4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f
+                 */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 같은 Idempotency-Key 재요청. 기존 건을 반환한다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityVerificationStartResponse"];
+                };
+            };
+            /** @description 발급 성공. Location 에 검증 경로 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityVerificationStartResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — Idempotency-Key 누락·형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REUSED — 같은 키를 다른 목적에 재사용 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PORTONE_UNAVAILABLE — 상점·채널 설정 없음 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description AUTH-15 가 준 본인인증 식별자
+                 * @example iv_01JT3K9M7XKPZ9WY2RTBCDEFGH
+                 */
+                identityVerificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 검증 완료 (후보 없음도 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityVerificationResultResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — identityVerificationId 가 iv_ 형식이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERIFICATION_NOT_FOUND — 없거나 만료(10분)된 건, 또는 가입용이 아닌 건 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERIFICATION_NOT_COMPLETED — 사용자가 아직 인증을 마치지 않음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERIFICATION_FAILED — 실패·취소·만료, 또는 CI 미제공 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PORTONE_UNAVAILABLE — PortOne 조회 실패 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     confirmPasswordReset: {
         parameters: {
             query?: never;
@@ -1644,7 +1854,7 @@ export interface operations {
             };
         };
     };
-    start: {
+    start_1: {
         parameters: {
             query?: never;
             header: {
@@ -1728,7 +1938,7 @@ export interface operations {
             };
         };
     };
-    verify: {
+    verify_1: {
         parameters: {
             query?: never;
             header?: never;
