@@ -14,6 +14,7 @@ export type SignupRequest = Schemas['SignupRequest']
 export type SignupResponse = Schemas['SignupResponse']
 export type EmailAvailabilityResponse = Schemas['EmailAvailabilityResponse']
 export type PasswordResetConfirmRequest = Schemas['PasswordResetConfirmRequest']
+export type RefreshTokenResponse = Schemas['RefreshTokenResponse']
 
 function json(body: unknown, headers?: Record<string, string>): RequestInit {
   return { method: 'POST', body: JSON.stringify(body), headers }
@@ -28,6 +29,21 @@ export const authApi = {
     apiFetch<SignupResponse>('/auth/signup', json(body, { 'Idempotency-Key': idempotencyKey })),
 
   login: (body: LoginRequest) => apiFetch<LoginResponse>('/auth/login', json(body)),
+
+  /**
+   * AUTH-05 토큰 재발급. **응답에 `user` 가 없다** — 토큰 4필드뿐이라 사용자 정보는 호출자가
+   * 들고 있어야 한다 (AUTH-06 `/users/me` 는 Gateway 에 아직 없다).
+   *
+   * Rotation 이라 응답의 `refreshToken` 도 새 값이고 **이전 값은 즉시 폐기된다.** 받은 값을
+   * 저장하지 않으면 다음 재발급이 실패한다.
+   *
+   * `skipAuthRetry` — 이 요청이 401 이어도 다시 재발급을 시도하지 않는다. 무한 루프가 된다.
+   */
+  refresh: (refreshToken: string) =>
+    apiFetch<RefreshTokenResponse>('/auth/token/refresh', {
+      ...json({ refreshToken }),
+      skipAuthRetry: true,
+    }),
 
   /** 계정이 있든 없든 202 다. 응답 본문으로 가입 여부를 알 수 없고, 알려고 하지도 않는다. */
   /**
