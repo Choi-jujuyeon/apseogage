@@ -4,7 +4,6 @@ import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -136,11 +135,11 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	@Override
 	public AuthResponse verifyIdentityVerification(
 			long userId, String requestId, String identityVerificationId) {
-		// 경로 변수를 문자열로 이어붙이면 `{` 가 URI 템플릿으로 해석된다. 인코딩된 형태로 넘긴다.
+		// 값을 템플릿 변수로 넘긴다. 미리 인코딩해 이어붙이면 RestClient 가 한 번 더 인코딩한다
+		// (이메일 쿼리에서 겪은 `%2B` → `%252B`). 인코딩 주체는 한 곳이어야 한다.
 		return forward(HttpMethod.POST,
-				"/internal/auth/identity-verifications/"
-						+ URLEncoder.encode(identityVerificationId, StandardCharsets.UTF_8)
-						+ "/verify",
+				"/internal/auth/identity-verifications/{id}/verify",
+				new Object[] {identityVerificationId},
 				requestId, null, "본인인증 검증",
 				headers -> headers.set("X-User-Id", Long.toString(userId)));
 	}
@@ -164,9 +163,10 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	@Override
 	public AuthResponse unlinkIdentity(
 			long userId, String requestId, String authIdentityId, String body) {
+		// 위 검증 경로와 같은 이유로 템플릿 변수를 쓴다.
 		return forward(HttpMethod.DELETE,
-				"/internal/auth/identities/"
-						+ URLEncoder.encode(authIdentityId, StandardCharsets.UTF_8),
+				"/internal/auth/identities/{id}",
+				new Object[] {authIdentityId},
 				requestId, body, "로그인 수단 해제",
 				headers -> headers.set("X-User-Id", Long.toString(userId)));
 	}
@@ -192,15 +192,17 @@ public class RestAuthServiceClient implements AuthServiceClient {
 
 	@Override
 	public AuthResponse readBusiness(long userId, String requestId, String businessId) {
-		return forward(HttpMethod.GET, "/internal/businesses/" + businessId, requestId, null,
-				"사업장 조회", headers -> headers.set("X-User-Id", Long.toString(userId)));
+		// 위 경로들과 같은 이유로 템플릿 변수를 쓴다 — 인코딩 주체는 RestClient 한 곳이다.
+		return forward(HttpMethod.GET, "/internal/businesses/{id}", new Object[] {businessId},
+				requestId, null, "사업장 조회",
+				headers -> headers.set("X-User-Id", Long.toString(userId)));
 	}
 
 	@Override
 	public AuthResponse updateBusiness(
 			long userId, String requestId, String businessId, String ifMatch, String body) {
-		return forward(HttpMethod.PATCH, "/internal/businesses/" + businessId, requestId, body,
-				"사업장 수정", headers -> {
+		return forward(HttpMethod.PATCH, "/internal/businesses/{id}", new Object[] {businessId},
+				requestId, body, "사업장 수정", headers -> {
 					headers.set("X-User-Id", Long.toString(userId));
 					headers.set(HttpHeaders.IF_MATCH, ifMatch);
 				});

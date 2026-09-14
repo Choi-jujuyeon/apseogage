@@ -11,8 +11,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * 내 사업장 목록 조회 (BIZ-04)
+         * @description 인증 사용자가 접근할 수 있는 사업장을 준다. `userId` 를 요청받지 않는다 —
+         *     서버가 토큰의 사용자로 소유·활성 멤버십을 조회한다.
+         *
+         *     탈퇴·권한 해제된 사업장과 남의 사업장은 포함되지 않는다. 사업장이 없으면
+         *     빈 `content` 와 0건 메타데이터다 — 그 상태가 온보딩의 시작점이다.
+         *
+         *     Query 는 공통 `page`·`size` 를 그대로 전달한다 (공통규약 §4).
+         */
         get: operations["list"];
         put?: never;
+        /**
+         * 사업장 생성 (BIZ-01)
+         * @description 사업장명·업종·최소 유지 희망 잔액으로 사업장을 만든다.
+         *
+         *     아직 사업장이 없을 수 있으므로 **Ownership 판정 대상이 아니다** — 로그인 사용자
+         *     판정만 한다. 최초 생성은 대표 사업장이 되고, 이후 생성은 대표를 덮어쓰지 않는다.
+         *
+         *     Gateway 는 `Idempotency-Key` 가 UUID 인지만 확인하고 본문은 그대로 Auth 로 넘긴다.
+         *     같은 키로 다시 요청하면 새 사업장을 만들지 않고 `200` 으로 기존 것을 돌려준다.
+         */
         post: operations["create"];
         delete?: never;
         options?: never;
@@ -267,12 +287,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * 사업장 조회 (BIZ-02)
+         * @description 사업장 상세를 준다. 접근 권한이 없거나 없는 사업장이면 **404** 다 —
+         *     403 은 그 사업장이 존재한다는 사실을 알려준다 (공통규약 §2).
+         *
+         *     응답의 `ETag` 를 BIZ-03 의 `If-Match` 로 되돌려 보낸다.
+         */
         get: operations["read"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * 사업장 정보 수정 (BIZ-03)
+         * @description BIZ-02 가 준 `ETag` 를 `If-Match` 로 실어야 한다. 그 사이 누가 먼저 고쳤으면
+         *     `409 VERSION_CONFLICT` 다 — 마지막 저장이 이기지 않는다.
+         *
+         *     본문은 그대로 Auth 로 넘긴다. 검증 규칙은 Auth 가 소유한다.
+         */
         patch: operations["update"];
         trace?: never;
     };
@@ -371,6 +405,90 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description 사업장 생성 요청 (BIZ-01) */
+        BusinessCreateRequest: {
+            /**
+             * @description 사업장명 (1~50자)
+             * @example 로컬카페 역삼점
+             */
+            name: string;
+            /**
+             * @description 업종
+             * @example CAFE
+             * @enum {string}
+             */
+            industry: "CAFE" | "RESTAURANT" | "BAKERY" | "BAR" | "OTHER";
+            /**
+             * Format: int64
+             * @description 최소 유지 희망 잔액. 원 단위 정수, 0 이상
+             * @example 3000000
+             */
+            minimumReserveAmount: number;
+            /**
+             * Format: date
+             * @description 개업일 (ISO-8601 날짜). 없으면 생략한다
+             * @example 2024-03-02
+             */
+            openedOn?: string;
+        };
+        /** @description 사업장 상세 (BIZ-01·02·03) */
+        BusinessResponse: {
+            /**
+             * @description 사업장 공개 ID
+             * @example biz_01JAV8K3M2Q8XZPWY4RTBCDEFG
+             */
+            businessId: string;
+            /**
+             * @description 사업장명
+             * @example 로컬카페 역삼점
+             */
+            name: string;
+            /**
+             * @description 업종
+             * @example CAFE
+             * @enum {string}
+             */
+            industry: "CAFE" | "RESTAURANT" | "BAKERY" | "BAR" | "OTHER";
+            /**
+             * Format: int64
+             * @description 최소 유지 희망 잔액. 원 단위 정수
+             * @example 3000000
+             */
+            minimumReserveAmount: number;
+            /**
+             * Format: date
+             * @description 개업일. 미등록이면 null
+             * @example 2024-03-02
+             */
+            openedOn?: string;
+            /**
+             * Format: int64
+             * @description 최신 Financial Twin 버전. 미생성이면 null
+             * @example 3
+             */
+            twinVersion?: number;
+            /**
+             * Format: date-time
+             * @description 생성 시각 (offset 포함)
+             * @example 2026-09-05T10:23:11+09:00
+             */
+            createdAt: string;
+        };
+        ErrorResponse: {
+            /** Format: date-time */
+            timestamp: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            message: string;
+            details: components["schemas"]["FieldError"][];
+            requestId: string;
+        };
+        FieldError: {
+            field: string;
+            reason: string;
+            value?: unknown;
+        };
         /** @description 토큰 재발급·로그아웃 요청 (AUTH-05 · AUTH-07) */
         RefreshTokenRequest: {
             /**
@@ -403,21 +521,6 @@ export interface components {
              * @example 1800
              */
             expiresIn: number;
-        };
-        ErrorResponse: {
-            /** Format: date-time */
-            timestamp: string;
-            /** Format: int32 */
-            status: number;
-            code: string;
-            message: string;
-            details: components["schemas"]["FieldError"][];
-            requestId: string;
-        };
-        FieldError: {
-            field: string;
-            reason: string;
-            value?: unknown;
         };
         /** @description 토스·카카오 로그인 요청 (AUTH-04) */
         SocialLoginRequest: {
@@ -864,6 +967,67 @@ export interface components {
              */
             linkedAt: string;
         };
+        /** @description 접근 가능한 사업장 목록 (BIZ-04) */
+        BusinessPageResponse: {
+            /** @description 사업장 목록. 없으면 빈 배열 */
+            content: components["schemas"]["BusinessSummary"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description 접근 가능한 사업장 한 건 (BIZ-04) */
+        BusinessSummary: {
+            /**
+             * @description 사업장 공개 ID
+             * @example biz_01JAV8K3M2Q8XZPWY4RTBCDEFG
+             */
+            businessId: string;
+            /**
+             * @description 사업장명
+             * @example 로컬카페 역삼점
+             */
+            name: string;
+            /**
+             * @description 인증 사용자의 현재 멤버십 역할
+             * @example OWNER
+             */
+            role: string;
+            /**
+             * @description 대표 매장. 미등록이면 null
+             * @example str_01JAV8K3M2Q8XZPWY4RTBCDEFG
+             */
+            primaryStoreId?: string;
+        };
+        /** @description 페이지 메타데이터 (공통규약 §4) */
+        PageInfo: {
+            /**
+             * Format: int32
+             * @description 페이지 번호 (0부터)
+             * @example 0
+             */
+            number: number;
+            /**
+             * Format: int32
+             * @description 페이지 크기
+             * @example 20
+             */
+            size: number;
+            /**
+             * Format: int64
+             * @description 전체 건수
+             * @example 1
+             */
+            totalElements: number;
+            /**
+             * Format: int32
+             * @description 전체 페이지 수
+             * @example 1
+             */
+            totalPages: number;
+            /**
+             * @description 다음 페이지 존재 여부
+             * @example false
+             */
+            hasNext: boolean;
+        };
         /** @description 연결된 로그인 수단 목록 (AUTH-11) */
         IdentitiesResponse: {
             /** @description 로그인 수단 목록. 연결 순서 */
@@ -968,13 +1132,40 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 조회 성공 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "application/json": components["schemas"]["BusinessPageResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — page/size 범위 위반 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED — Access Token 없음·만료·위조 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -983,6 +1174,10 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /**
+                 * @description 중복 실행 방지 키 (UUID)
+                 * @example 4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f
+                 */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -990,17 +1185,62 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": string;
+                "application/json": components["schemas"]["BusinessCreateRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description 같은 Idempotency-Key 재요청. 새 사업장을 만들지 않고 기존 것을 반환한다 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "application/json": components["schemas"]["BusinessResponse"];
+                };
+            };
+            /** @description 생성 성공. Location 에 조회 URL */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — Idempotency-Key 누락·형식 오류, 필수값 누락 (details 에 누락 항목). 저장하지 않는다 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED — Access Token 없음·만료·위조 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REUSED — 같은 키로 다른 본문을 보냈다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1666,19 +1906,50 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /**
+                 * @description 사업장 공개 ID
+                 * @example biz_01JAV8K3M2Q8XZPWY4RTBCDEFG
+                 */
                 businessId: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 조회 성공. ETag 포함 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "application/json": components["schemas"]["BusinessResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED — Access Token 없음·만료·위조 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND — 없는 사업장과 남의 사업장을 구분하지 않는다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1687,26 +1958,76 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description BIZ-02 가 준 ETag */
                 "If-Match": string;
             };
             path: {
+                /**
+                 * @description 사업장 공개 ID
+                 * @example biz_01JAV8K3M2Q8XZPWY4RTBCDEFG
+                 */
                 businessId: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": string;
+                "application/json": components["schemas"]["BusinessCreateRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description 수정 성공. 새 ETag 포함 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "application/json": components["schemas"]["BusinessResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR — If-Match 누락, 값 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED — Access Token 없음·만료·위조 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND — 없는 사업장과 남의 사업장을 구분하지 않는다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT — If-Match 가 현재 버전과 다르다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE — Auth Service 호출 실패. 재시도할 수 있다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

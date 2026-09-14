@@ -48,7 +48,7 @@ afterEach(() => {
 })
 
 describe('/#login', () => {
-  it('로그인 성공 → 세션 저장(유지 켬) → 연결 안내로 이동', async () => {
+  it('로그인 성공 → 세션 저장(유지 켬) → 가게 등록·선택으로 이동', async () => {
     const fetchMock = stubFetch(Response.json(session))
     const user = userEvent.setup()
     at('/#login')
@@ -57,7 +57,7 @@ describe('/#login', () => {
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.click(screen.getByRole('button', { name: /로그인 ›/ }))
 
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await waitFor(() => expect(window.location.hash).toBe('#business'))
     const { url, body } = sentBody(fetchMock)
     expect(url).toBe('/api/v1/auth/login')
     expect(body).toEqual({ email: 'owner@example.com', password: 'Example!2026' })
@@ -81,7 +81,7 @@ describe('/#login', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     resolveLogin(Response.json(session))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await waitFor(() => expect(window.location.hash).toBe('#business'))
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toContain('refresh-opaque')
     expect(localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
@@ -123,7 +123,7 @@ describe('/#signup', () => {
     expect(submit).toBeEnabled()
     await user.click(submit)
 
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await waitFor(() => expect(window.location.hash).toBe('#business'))
     const { url, init, body } = sentBody(fetchMock, 1)
     expect(url).toBe('/api/v1/auth/signup')
     expect(new Headers(init.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)

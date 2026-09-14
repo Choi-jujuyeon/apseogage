@@ -16,6 +16,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     ['reset', '비밀번호 찾기'],
     ['reset-sent', '재설정 메일 발송'],
     ['reset-new', '새 비밀번호 설정'],
+    ['business', '가게 등록 · 선택'],
     ['guide', '연결 안내'],
     ['connect', '가게 연결 · 시작'],
     ['connect-toss', '가게 연결 · 설치 확인'],
@@ -99,11 +100,13 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     /* full-bleed screens without the app chrome */
     /* 연결 이력이 없는 계정이면 연결 안내로, 있으면 대시보드로 */
     if (view === 'intro') return <prototypeWindow.IntroScreen onNext={() => setView('login')} />;
-    if (view === 'login') return <prototypeWindow.LoginScreen onNext={() => setView('guide')} onSignup={() => setView('signup')} onReset={() => setView('reset')} />;
+    if (view === 'login') return <prototypeWindow.LoginScreen onNext={() => setView('business')} onSignup={() => setView('signup')} onReset={() => setView('reset')} />;
     if (view === 'reset') return <prototypeWindow.ResetScreen stage="ask" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-sent') return <prototypeWindow.ResetScreen stage="sent" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
-    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('guide')} onLogin={() => setView('login')} />;
+    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('business')} onLogin={() => setView('login')} />;
+    /* FE-001-3 — 연결할 가게를 먼저 정한다. 가게가 없으면 그 뒤 '연결 안내'가 성립하지 않는다 */
+    if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
       stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
