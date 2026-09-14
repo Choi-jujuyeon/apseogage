@@ -59,4 +59,60 @@ class OperatingPolicyTest {
 				new BigDecimal("0.30"), "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908"))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
+
+	// --- REVIEW HIGH-1 — basis/targetMetric/policyVersion 는 고정 리터럴만 허용한다.
+	// toJson() 이 이 값들을 이스케이프 없이 문자열 연결하므로, 임의 값을 record 생성 시점에
+	// 막아야 저장 단계에서 따옴표·중복 키를 심는 JSON 인젝션이 원천 불가능해진다. ---
+
+	@Test
+	@DisplayName("basis 가 BASELINE_REVENUE 가 아니면 거부한다")
+	void wrongBasisRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				null, "OTHER_BASIS", "MONTH_END_CASH_BALANCE", "V6_20260908"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("basis 에 따옴표·중복 키를 심어도 거부한다 (JSON 인젝션 시도)")
+	void basisWithInjectedJsonRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				null, "BASELINE_REVENUE\",\"profileType\":\"KEEP_RESERVE", "MONTH_END_CASH_BALANCE", "V6_20260908"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("targetMetric 이 MONTH_END_CASH_BALANCE 가 아니면 거부한다")
+	void wrongTargetMetricRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				null, "BASELINE_REVENUE", "OTHER_METRIC", "V6_20260908"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("policyVersion 이 V6_20260908 이 아니면 거부한다")
+	void wrongPolicyVersionRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				null, "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V5_OLD"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	// --- toJson() 왕복 확인 ---
+
+	@Test
+	@DisplayName("toJson() 은 KEEP_RESERVE 의 5개 키를 정확히 담는다")
+	void toJsonContainsAllFiveKeysForKeepReserve() {
+		OperatingPolicy policy = new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
+		assertThat(policy.toJson()).isEqualTo(
+				"{\"profileType\":\"KEEP_RESERVE\",\"reserveRatio\":0.30,\"basis\":\"BASELINE_REVENUE\","
+						+ "\"targetMetric\":\"MONTH_END_CASH_BALANCE\",\"policyVersion\":\"V6_20260908\"}");
+	}
+
+	@Test
+	@DisplayName("toJson() 은 MAX_REVENUE 의 reserveRatio 를 null 로 명시한다")
+	void toJsonKeepsExplicitNullReserveRatioForMaxRevenue() {
+		OperatingPolicy policy = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				null, "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
+		assertThat(policy.toJson()).contains("\"reserveRatio\":null");
+	}
 }

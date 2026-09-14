@@ -44,13 +44,25 @@ public class JdbcScenarioVersionRepository {
                 .stream().findFirst().orElseThrow(BusinessException::notFound);
     }
     public Version copy(Version previous, long userId, OffsetDateTime now) {
-        var params = new MapSqlParameterSource("old",previous.versionId()).addValue("user",userId).addValue("now",now);
+        return copy(previous, userId, now, null);
+    }
+
+    /**
+     * {@code operatingPolicyJson}이 있으면 그 값으로 새 버전의 {@code operating_policy}를 덮어쓰고,
+     * 없으면(널) 이전 버전 값을 그대로 이월한다 — BE-032, CARD-07이 정책을 함께 승인할 때만 override한다.
+     * override 문자열은 {@link com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy#toJson()}이
+     * 만들며, {@code scenario_version_operating_policy_ck}가 형식을 최종 방어한다.
+     */
+    public Version copy(Version previous, long userId, OffsetDateTime now, String operatingPolicyJson) {
+        var params = new MapSqlParameterSource("old",previous.versionId()).addValue("user",userId).addValue("now",now)
+                .addValue("policy",operatingPolicyJson);
         Long id = jdbc.queryForObject("""
                 INSERT INTO simulation.scenario_version
                 (scenario_id,base_twin_version_id,version_no,operation_mode,wizard_step,created_at,created_by_user_id,
                  reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy,snapshot_name,horizon_months)
                 SELECT scenario_id,base_twin_version_id,version_no+1,operation_mode,wizard_step,:now,:user,
-                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,operating_policy,
+                 reserve_policy_type,reserve_floor_amount,reserve_basis,effective_reserve_amount,reserve_source,
+                 COALESCE(CAST(:policy AS jsonb),operating_policy),
                  (SELECT name FROM simulation.scenario WHERE scenario_id=simulation.scenario_version.scenario_id),horizon_months
                 FROM simulation.scenario_version WHERE scenario_version_id=:old
                 RETURNING scenario_version_id
