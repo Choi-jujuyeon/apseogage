@@ -354,6 +354,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 401 | `UNAUTHORIZED` | 토큰 없음 | 로그인 화면 |
 | 401 | `ACCESS_TOKEN_EXPIRED` | 토큰 만료 | 재발급 후 1회 재시도 |
 | 403 | `FORBIDDEN_BUSINESS` | 권한 없음 | 홈으로 이동 |
+| 403 | `IDENTITY_VERIFICATION_REQUIRED` | 로그인은 했으나 본인인증(CI) 전. `/auth/**` 밖 사업 데이터 API 에만 난다 | 재발급 후 1회 재시도 (방금 인증한 토큰·배포 전 토큰이 풀린다). 여전히 403 이면 본인인증 화면 |
 | 404 | `RESOURCE_NOT_FOUND` | 자원 없음 | 목록 새로고침 |
 | 409 | `VERSION_CONFLICT` | `If-Match` 불일치 | 최신 조회 후 재시도 |
 | 429 | `RATE_LIMITED` | 요청 과다 | `Retry-After` 후 재시도 |
