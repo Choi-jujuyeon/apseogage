@@ -1,5 +1,43 @@
 # 현재 개발 기준
 
+## 2026-09-14 · S15P21A308-286 / BE-043 시나리오 생명주기
+
+> 후속 커밋·푸시 승인: 실제 연동 선행을 최신 `origin/Develop e744f8e`에서 재확인했다.
+> RES REVIEW·공개 Gateway 경로·Worker의 ScenarioVersion 연결은 여전히 미완료다.
+> 새 Develop 28개 커밋과 이번 변경 경로는 겹치지 않는다. 출발점 `b85f807`의 286 변경만
+> 발행하며 merge/rebase·MR 생성/병합은 하지 않는다. 아래 미발행 표기는 구현 당시 기록이다.
+> **09:54 KST 발행 전 직접 재검증: 전체 409 suites·2,494개, 실패/오류/생략 0,
+> Simulation 빌드 성공(3분 8초), 공통 parity 통과.** 최신 Develop을 합친 검증과 구분한다.
+
+사용자 요청으로 최신 Develop `b85f807`에서 승인된 기존 worktree에
+`feature/be-scenario-lifecycle-S15P21A308-286`을 만들었다. 실제 Jira 담당은 박재명이며
+Sprint 4다. 기존 277 / BE-029, 285 / BE-038을 재사용한다.
+
+- DRAFT의 현재 입력 버전/Twin과 일치하는 성공한 FINAL 결과만 SAVED_SNAPSHOT으로 저장한다.
+  계산 당시 입력·카드·가정·Run·Result를 보존하고 표시명과 저장 시각을 기록한다.
+- SAVED 활성화는 사업장 단위 DB 잠금과 기존 ACTIVE 부분 UNIQUE를 사용한다.
+  매장이 달라도 ACTIVE는 하나이며 이전 ACTIVE 해제와 새 활성화가 함께 커밋/롤백된다.
+  SAVED 보관, 미허용 전환 차단, 삭제/scope/버전 충돌 검증을 포함한다.
+- 기존 eval_ 정의를 다섯 서비스 PublicId에 동일하게 추가했다. 새 DDL·Event·고정 아키텍처·UI
+  변경은 없다. 기존 저장 조회는 Job을 만들지 않으며 활성화도 자동 동의나 재평가 접수가 아니다.
+- RES-01~03의 REVIEW·공개 Snapshot/버전/동의 계약과 Gateway adapter가 남아 있다.
+  현재 Worker의 Run에는 ScenarioVersion FK가 없어 실제 결과가 저장 검증에서 거절된다.
+  Job/Run → 계산한 입력 버전의 연결도 통합 선행이다. 검증을 약화해 우회하지 않는다.
+  내부 저장을 공개 API·프론트 연동 완료 또는 Jira Done으로 보고하지 않는다.
+
+**09:44 KST 직접 실행: 전체 백엔드 409 suites·2,493개, 실패/오류/생략 0,
+Simulation JAR 빌드 성공(3분 42초).** 생명주기 PostgreSQL 23개를 포함하며
+공통 복제 parity 검사도 통과했다. 독립 코드 리뷰에서 내부 구현의 수정 필요 결함은 없었다.
+전체 실행 후 제품 코드 변경 없이 NULL 입력 버전 결과 거절 사례를 추가했다.
+**09:47 KST 생명주기 24개 추가 실행도 실패/오류/생략 0으로 통과했다(21초).**
+구현·검증 상세는 [286 Spec](specs/2026-09-14-scenario-lifecycle-be043.md)을 따른다.
+
+사전 검증 때 Docker Engine 시작이 기존 dockerInference 임시 소켓 접근 오류로 실패했다.
+종료된 Docker의 확인된 두 소켓 폴더를 `.stale.be286-20260914`로 보존하고 재생성한 뒤
+Engine 29.6.2에서 테스트를 실행했다. 이미지·볼륨·설정 초기화나 제품 오류 영구 수정을 뜻하지 않는다.
+원래 418 폴더의 HEAD·상태 20개·파일 해시와 ai.zip은 기존 보존 기록과 같다.
+이번 작업의 커밋·푸시·MR·Jira 상태 변경·공유 DB 적용은 하지 않았다.
+
 ## 2026-09-11 · S15P21A308-423 / NFR-026 PublicId Pipeline 실패 수정
 
 사용자가 병합 Pipeline 진단 후 수정을 요청했다. 최신 fetch한 Develop `9406e6e`에서
