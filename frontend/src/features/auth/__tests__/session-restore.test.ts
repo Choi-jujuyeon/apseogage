@@ -177,3 +177,48 @@ describe('보호 API 401 복구', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('본인인증 claim 이 낡은 토큰 (403 IDENTITY_VERIFICATION_REQUIRED)', () => {
+  function verificationRequired() {
+    return Response.json(
+      { code: 'IDENTITY_VERIFICATION_REQUIRED', message: '본인인증을 먼저 완료해 주세요.', requestId: 'req-1' },
+      { status: 403 },
+    )
+  }
+
+  it('재발급 뒤 원 요청을 한 번 재시도한다 — 방금 인증을 마친 토큰·배포 전 토큰이 이것으로 풀린다', async () => {
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-old'))
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(verificationRequired())
+      .mockResolvedValueOnce(issued('verified'))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/businesses')).resolves.toEqual({ ok: true })
+
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/v1/auth/token/refresh')
+    expect(new Headers(fetchMock.mock.calls[2]![1].headers).get('Authorization')).toBe('Bearer access-verified')
+  })
+
+  it('재발급 후에도 403 이면 진짜 미인증이다 — 더 시도하지 않고 그대로 던진다', async () => {
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-old'))
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(url.endsWith('/auth/token/refresh') ? issued('new') : verificationRequired()))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/businesses')).rejects.toMatchObject({
+      status: 403, body: { code: 'IDENTITY_VERIFICATION_REQUIRED' },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('다른 403 (FORBIDDEN_BUSINESS) 은 재발급하지 않는다', async () => {
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-old'))
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(
+      { code: 'FORBIDDEN_BUSINESS', message: '권한 없음', requestId: 'r' }, { status: 403 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/businesses')).rejects.toMatchObject({ status: 403 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
