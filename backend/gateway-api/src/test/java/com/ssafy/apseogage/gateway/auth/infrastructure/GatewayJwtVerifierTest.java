@@ -121,6 +121,46 @@ class GatewayJwtVerifierTest {
 		assertError(() -> verifierAt(ISSUED_AT).parseUserId(token), ErrorCode.UNAUTHORIZED);
 	}
 
+	// ─────────────────────────────────────────────────────────
+	// 본인인증 claim (iv)
+
+	@Test
+	void readsIdentityVerifiedClaim() {
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT))
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.claim("iv", true)
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		GatewayJwtVerifier.VerifiedToken verified = verifierAt(ISSUED_AT).verify(token);
+
+		assertThat(verified.userId()).isEqualTo(userId);
+		assertThat(verified.identityVerified()).isTrue();
+	}
+
+	@Test
+	void treatsMissingIdentityVerifiedClaimAsFalse() {
+		String token = tokenAt(ISSUED_AT, TTL, userId.value());
+
+		assertThat(verifierAt(ISSUED_AT).verify(token).identityVerified()).isFalse();
+	}
+
+	@Test
+	void treatsNonBooleanIdentityVerifiedClaimAsFalse() {
+		String token = Jwts.builder()
+				.subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT))
+				.expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.claim("iv", "true")
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
+				.compact();
+
+		// 문자열 "true" 는 우리가 발급한 모양이 아니다. 예외 없이 false 여야 500 으로 새지 않는다.
+		assertThat(verifierAt(ISSUED_AT).verify(token).identityVerified()).isFalse();
+	}
+
 	private static GatewayJwtVerifier verifierAt(Instant now) {
 		return new GatewayJwtVerifier(
 				keyPair.getPublic(), Clock.fixed(now, ZoneOffset.UTC));

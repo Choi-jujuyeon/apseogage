@@ -27,6 +27,14 @@ public enum ErrorCode {
 			"로그인이 만료되었습니다. 다시 시도해 주세요."),
 	FORBIDDEN_BUSINESS(HttpStatus.FORBIDDEN,
 			"이 기능을 사용할 권한이 없습니다."),
+	/**
+	 * 로그인은 했지만 본인인증(PortOne CI)을 아직 마치지 않았다 (FR-AUTH-001 인수조건).
+	 *
+	 * <p>{@code /auth/**} 밖의 사업 데이터 API 에만 난다. 클라이언트는 재발급 후 1회 재시도한다 —
+	 * 방금 인증을 마친 토큰과 배포 전 발급된 토큰은 그것으로 풀린다. 여전히 403 이면 본인인증 화면이다.
+	 */
+	IDENTITY_VERIFICATION_REQUIRED(HttpStatus.FORBIDDEN,
+			"본인인증을 먼저 완료해 주세요."),
 	RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"요청하신 정보를 찾을 수 없습니다."),
 	VERSION_CONFLICT(HttpStatus.CONFLICT,
