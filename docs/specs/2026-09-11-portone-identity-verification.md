@@ -365,7 +365,8 @@ PG별 제공 조건은 다음과 같다. OpenAPI 필드 주석보다 이쪽이 �
   `"N"`. (2) 모바일 redirect 복귀 시 쿼리의 `identityVerificationId`로 AUTH-09 호출.
 - PortOne 상점·채널·API Secret은 각자 `.env`에 둔다. `.env.example`은 빈칸이고,
   로컬은 `scripts/dev.sh`·`dev.ps1`이 `CI_HASH_SECRET`만 자동 생성한다.
-- `PendingVerificationStore.Pending`의 `isVerified()`가 Redis JSON에 `"verified":true`로
-  같이 직렬화된다. 읽기엔 문제없으나 노이즈다 — 428에서 `@JsonIgnore` 한 줄.
+- ~~`isVerified()`가 Redis JSON에 함께 직렬화되는 노이즈~~ — `@JsonIgnore`로 해결됨 (678db16).
+  428은 이 기록에 `ownCiConfirmed`를 추가했다 — 재인증 우회 차단 근거
+  (Spec [2026-09-13-authidentity-link-unlink.md](2026-09-13-authidentity-link-unlink.md) §해제).
 - `AUTH-06`의 `identityVerified` 필드. 그 엔드포인트가 생길 때 `core.user_identity`의
   `VERIFIED` 행 존재 여부로 채운다.

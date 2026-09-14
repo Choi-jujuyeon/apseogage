@@ -107,6 +107,32 @@ public class RestAuthServiceClient implements AuthServiceClient {
 	}
 
 	@Override
+	public AuthResponse linkIdentity(
+			long userId, UUID idempotencyKey, String requestId, String body) {
+		return forward(HttpMethod.POST, "/internal/auth/identities/link", requestId, body,
+				"계정 연결", headers -> {
+					headers.set("X-User-Id", Long.toString(userId));
+					headers.set("Idempotency-Key", idempotencyKey.toString());
+				});
+	}
+
+	@Override
+	public AuthResponse listIdentities(long userId, String requestId) {
+		return forward(HttpMethod.GET, "/internal/auth/identities", requestId, null,
+				"로그인 수단 조회", headers -> headers.set("X-User-Id", Long.toString(userId)));
+	}
+
+	@Override
+	public AuthResponse unlinkIdentity(
+			long userId, String requestId, String authIdentityId, String body) {
+		return forward(HttpMethod.DELETE,
+				"/internal/auth/identities/"
+						+ URLEncoder.encode(authIdentityId, StandardCharsets.UTF_8),
+				requestId, body, "로그인 수단 해제",
+				headers -> headers.set("X-User-Id", Long.toString(userId)));
+	}
+
+	@Override
 	public AuthResponse createBusiness(
 			long userId, UUID idempotencyKey, String requestId, String body) {
 		return forward(HttpMethod.POST, "/internal/businesses", requestId, body, "사업장 생성",

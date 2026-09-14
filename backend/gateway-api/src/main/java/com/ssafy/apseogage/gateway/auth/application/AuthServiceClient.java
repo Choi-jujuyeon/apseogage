@@ -39,6 +39,15 @@ public interface AuthServiceClient {
 	AuthResponse verifyIdentityVerification(
 			long userId, String requestId, String identityVerificationId);
 
+	/** AUTH-10 계정 연결. 응답에 토큰이 든다 — 호출자는 {@code no-store} 로 내보낸다. */
+	AuthResponse linkIdentity(long userId, UUID idempotencyKey, String requestId, String body);
+
+	/** AUTH-11 연결된 로그인 수단 조회. */
+	AuthResponse listIdentities(long userId, String requestId);
+
+	/** AUTH-12 로그인 수단 해제. DELETE 지만 재인증 본문이 있다. */
+	AuthResponse unlinkIdentity(long userId, String requestId, String authIdentityId, String body);
+
 	/** BIZ-01 사업장 생성. */
 	AuthResponse createBusiness(
 			long userId, UUID idempotencyKey, String requestId, String body);

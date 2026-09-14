@@ -139,12 +139,17 @@ public class IdentityVerificationService {
 		Instant verifiedAt = verification.verifiedAt() == null
 				? clock.instant() : verification.verifiedAt();
 
+		// 기록하기 전에 본다. 기록은 "이 사용자의 다른 CI" 를 새 값으로 덮어쓰므로, 그 뒤에는
+		// "원래 내 CI 였는가" 를 알 수 없다. 이 값이 AUTH-12 재인증의 근거다 — 탈취한
+		// 세션으로 남의 계정에 자기 CI 를 인증해 넣고 재인증을 통과하는 길을 막는다.
+		boolean ownCiConfirmed = userIdentityService.isOwnCi(userId, ci);
 		VerificationOutcome.LinkCandidate candidate =
 				recordOrJoinRace(userId, ci, identityVerificationId, verifiedAt, requestId);
 
 		Instant linkExpiresAt = clock.instant().plus(VALIDITY);
 		pendingStore.save(pending.verified(
-				verifiedAt, candidate == null ? null : candidate.userId(), linkExpiresAt));
+				verifiedAt, candidate == null ? null : candidate.userId(), linkExpiresAt,
+				ownCiConfirmed));
 
 		return VerificationOutcome.verified(
 				identityVerificationId, verifiedAt, candidate, linkExpiresAt);

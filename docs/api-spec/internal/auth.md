@@ -25,7 +25,8 @@
 > `AUTH-I01`은 [S15P21A308-333](https://ssafy.atlassian.net/browse/S15P21A308-333)에서 확정했다.
 > `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서,
 > `AUTH-I09`는 [S15P21A308-332](https://ssafy.atlassian.net/browse/S15P21A308-332)에서,
-> `AUTH-I10`·`AUTH-I11`은 [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427)에서 구현했다.
+> `AUTH-I10`·`AUTH-I11`은 [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427)에서,
+> `AUTH-I12`~`I14`는 [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428)에서 구현했다.
 
 ---
 
@@ -81,6 +82,55 @@
 존재한다는 것을 알려준다 (§2).
 
 어느 오류든 **계정을 연결하지 않고 기존 로그인 상태를 유지한다** (FR-AUTH-010).
+
+---
+
+## [AUTH-I12] ~ [AUTH-I14] 로그인 수단 연결·조회·해제
+
+> 상태: `READY` · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) ·
+> Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
+
+| ID | Method | 경로 | 성공 |
+|---|---|---|---|
+| `AUTH-I12` | `POST` | `/internal/auth/identities/link` | `200` · 대상 사용자 기준 토큰 |
+| `AUTH-I13` | `GET` | `/internal/auth/identities` | `200` |
+| `AUTH-I14` | `DELETE` | `/internal/auth/identities/{authIdentityId}` | `200` |
+
+요청·응답 본문은 [공개 계약](../endpoints/auth.md)의 `AUTH-10`~`12`와 같고, 아래만 다르다.
+
+- **`X-User-Id`(내부 숫자 ID)를 필수로 받는다** (§13.2). `AUTH-I10`·`I11`과 같다.
+  사업장 Ownership은 판정하지 않는다 — 계정 단위다.
+- `AUTH-I12`는 `Idempotency-Key`(UUID)를 필수로 받되 **결과를 저장하지 않는다.** 토큰이 든
+  응답을 Redis에 남길 수 없다 (NFR-008). 성공은 `VERIFIED` 기록을 지우므로 재요청은 수단을
+  두 번 옮기지 않고 `404 VERIFICATION_NOT_FOUND`다.
+- `AUTH-I12`의 판정 근거는 클라이언트의 `targetUserId`가 아니라 **`AUTH-I11`이 Redis에 남긴
+  `candidateUserId`**다. 다르면 `409 CI_MISMATCH` — 이메일·이름이 같아도 (BR-026).
+- 연결은 호출자의 LINKED 수단을 대상 사용자로 **옮기는** 것이다. 호출자의 사업장·데이터는
+  옮기지 않고, 호출자 세션은 모두 끊고 대상 기준 세션을 새로 연다.
+- `AUTH-I14`는 DELETE지만 재인증 본문을 받는다. 본문이 없으면 `401 REAUTH_REQUIRED`.
+  해제는 **행 삭제**다 — 해제한 수단으로는 로그인이 안 되고, 다시 오면 새 계정이다.
+- `AUTH-I13`의 `status`는 항상 `ACTIVE`다 (해제된 행이 남지 않는다).
+
+### 오류
+
+| ID | status | code | 상황 |
+|---|---|---|---|
+| `AUTH-I12` | `400` | `VALIDATION_ERROR` | `iv_`·`usr_` 형식 오류, `Idempotency-Key` 누락 |
+| `AUTH-I12` | `404` | `VERIFICATION_NOT_FOUND` | 없거나·만료됐거나·남의 본인인증, 이미 소비된 기록 |
+| `AUTH-I12` | `404` | `USER_NOT_FOUND` | 대상 계정이 없거나 `ACTIVE`가 아님 |
+| `AUTH-I12` | `404` | `IDENTITY_NOT_FOUND` | 옮길 수단이 없음 (이미 옮긴 뒤 재요청) |
+| `AUTH-I12` | `409` | `VERIFICATION_NOT_COMPLETED` | 기록이 아직 `READY` |
+| `AUTH-I12` | `409` | `CI_MISMATCH` | `targetUserId`가 저장된 후보와 다름 |
+| `AUTH-I12` | `409` | `ALREADY_LINKED` | 대상에 같은 provider가 이미 있음 (`UNIQUE(app_user_id, provider)`) |
+| `AUTH-I12` | `422` | `CONSENT_REQUIRED` | `consent`가 `true`가 아님 |
+| `AUTH-I12` | `422` | `VERIFICATION_EXPIRED` | 검증 후 10분 경과 |
+| `AUTH-I14` | `400` | `VALIDATION_ERROR` | `aid_` 형식 오류 |
+| `AUTH-I14` | `401` | `REAUTH_REQUIRED` | 재인증 없음·비밀번호 불일치·LOCAL 수단 없음·본인인증이 남의 CI |
+| `AUTH-I14` | `404` | `IDENTITY_NOT_FOUND` | 없거나 **남의** 수단 |
+| `AUTH-I14` | `409` | `LAST_IDENTITY_NOT_REMOVABLE` | 남는 수단이 0개 |
+| 전부 | `503` | `SERVICE_UNAVAILABLE` | 본인인증 기록을 조회하지 못함 (Redis 장애) |
+
+어느 오류든 **아무것도 옮기거나 지우지 않고 호출자 로그인 상태를 유지한다** (FR-AUTH-010).
 
 ---
 
