@@ -1,13 +1,15 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
-[검토용 ERD](ERD.sql)는 58개 논리 모델이다. OUTBOX_EVENT·PROCESSED_EVENT를 네 소유 서비스에 각각 배치하므로 물리 테이블은 64개다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 68개다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+
+> 2026-09-14 S15P21A308-239 / BE-008: Financial V5에 사용자 입금 가정과 결정 이력 2개를 추가했다. 기존 ERD의 66개에 2개를 더한 수로 상단의 오래된 64개 집계도 정정했다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 32개이고 이 ERD의 30개와 구분한다. 고정 아키텍처/소유 서비스 변경은 없다. 공유 DB 적용은 확인하지 않았다.
 
 > **2026-09-08 — AI 대화 테이블 4개를 제거했다.** 챗봇 대화 내역을 서버에 저장하지 않기로 결정했다 (FR-AI-021, BR-044). `ai_conversation` · `ai_message` · `ai_answer_job` · `ai_answer_source` 를 ERD 에서 삭제했고 Flyway 에는 애초에 적용되지 않았다. 근거 Spec: [`specs/2026-09-08-ai-tool-gateway.md`](specs/2026-09-08-ai-tool-gateway.md). 이 문서는 현재 ERD 파일의 배분을 설명하며 운영 DB 반영을 뜻하지 않는다.
 
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 12 |
-| financial | Financial Service | 28 |
+| financial | Financial Service | 30 |
 | simulation | **Simulation Service** | 21 |
 | notification | Notification Service | 5 |
 
@@ -92,6 +94,8 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 | `financial.import_file` | 20 |
 | `financial.external_credential` | 15 |
 | `financial.settlement_expectation` | 17 |
+| `financial.settlement_assumption` | 12 |
+| `financial.settlement_assumption_revision` | 13 |
 | `financial.pos_daily_sales` | 17 |
 | `financial.cash_flow_event` | 28 |
 | `financial.anomaly_detection_policy` | 16 |

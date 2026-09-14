@@ -368,6 +368,15 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | SSAFY | 마이너스통장 `creditLimit`/`availableAmount`/`accruedInterest`/`overdueDays` | 대응 컬럼 없음 → OI-014 |
 | Toss Place | `taxAmount`/`supplyAmount`/`taxExemptAmount`/`tipAmount` | `pos_daily_sales` 에 세부 컬럼 없음. 필요해지면 `event_metadata` |
 
+## 9.1 BE-008 카드 입금 가정 — 2026-09-14 승인 변경
+
+S15P21A308-239 / FR-DATA-008은 필수 카드 정산 파일 확보 대신 POS 카드 매출과 확인된 은행 정산 입금의 패턴을 계산하고 사용자에게 확인한다. 위 파일 매핑은 실제 파일 필드 변환 규칙으로 유지한다. 누락된 원본 필드를 추정값으로 채우지 않는다.
+
+- 입력: `pos_daily_sales.net_sales_amount`(취소·환불 제외), `cash_flow_event`의 사용자 확인된 `SETTLEMENT / BANK / OBSERVED / IN`와 그 `source_record`.
+- 출력: 실효 공제율·달력일 지연·표본별 근거. 실제와 Mock/seed 버전을 분리하고 원본 은행 거래의 중복 파생 이벤트는 근거에서 배제한다.
+- 저장: `settlement_assumption_revision.estimate_snapshot`에 결정 당시 원본 추정, `approved_rate/approved_lag_days`에 사용자 입력/승인값. 승인 전과 DEFERRED는 계산에 미사용.
+- 미래 EXPECTED 계산만 제공한다. 실제 원장·대사 링크·Twin 버전은 이 변경에서 생성하지 않는다. [계약과 통합 의존성](../api-spec/internal/settlement-assumptions.md).
+
 ## 10. 다음 단계
 
 - [ ] PoC 2번 결과로 1.1 표의 `external_record_id` 구성을 확정한다
