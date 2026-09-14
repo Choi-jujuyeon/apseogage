@@ -46,6 +46,12 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
+	/**
+	 * OQ-040 결정 전 방침 — {@code minimumReserve} 가 0원이면 결과가 "설정하지 않음"과 "정말 0원"을
+	 * 구분하지 못한다는 사실을 알린다 (Spec 2026-09-11-simulation-input-integrity §핵심 설계 2).
+	 */
+	private static final String RESERVE_NOT_SET_NOTICE = "최소 유지 잔액이 설정되지 않아 위반 판정을 하지 못했습니다";
+
 	private final RestClient restClient;
 
 	public RestTwinSnapshotClient(
@@ -70,7 +76,9 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			twinVersionId = lng(body.get("twinVersionId"));
 			versionNo = lng(body.get("versionNo"));
 		} catch (TwinUnavailableException malformed) {
-			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+			// malformed.getMessage() 를 그대로 옮기지 않는다 — FIN-I01 응답 원문(값)을 담을 수 있다
+			// (NFR-006, NFR-032, Spec §핵심 설계 6). 필드 이름만 고정 문구로 남긴다.
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다 (필드: twinVersionId/versionNo)", malformed);
 		}
 		if (versionNo != twinVersion) {
 			// 요청한 버전과 다른 것이 오면 그 결과는 이 Job 의 결과가 아니다.
@@ -81,7 +89,8 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		try {
 			baseDate = OffsetDateTime.parse(str(body, "asOf")).atZoneSameInstant(KST).toLocalDate();
 		} catch (TwinUnavailableException | java.time.format.DateTimeParseException malformed) {
-			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+			// malformed.getMessage() 를 그대로 옮기지 않는다 (NFR-006, NFR-032, Spec §핵심 설계 6).
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다 (필드: asOf)", malformed);
 		}
 
 		com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput daily =
@@ -114,8 +123,11 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			throw new TwinUnavailableException("Twin 조회 거절 status=" + e.getStatusCode(), e);
 		} catch (RestClientException e) {
 			// 연결 불가·타임아웃·5xx. 재시도 대상이다.
-			log.warn("Twin 조회 실패 businessId={} twinVersion={} requestId={}",
-					businessId, twinVersion, requestId, e);
+			// e 자체를 로깅하지 않는다 — RestClientResponseException 은 HTTP 응답 본문을 메시지에
+			// 담을 수 있고, FIN-I01 오류 응답에 PII 가 실려 오면 그대로 로그에 남는다
+			// (NFR-006, NFR-032, Spec 2026-09-11-simulation-input-integrity §핵심 설계 6).
+			log.warn("Twin 조회 실패 businessId={} twinVersion={} requestId={} causeType={}",
+					businessId, twinVersion, requestId, e.getClass().getSimpleName());
 			throw new TwinUnavailableException("Twin 조회 실패", e);
 		}
 		if (body == null) {
@@ -166,7 +178,10 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			// ClassCastException(타입이 다른 필드, 예: limitations 가 문자열)도 같은 성격이다.
 			// 이 메서드는 이미 응답 본문을 받은 뒤라 재시도로 나아지지 않는다 — 필드가 없거나
 			// 형식이 틀리면 그건 계약 위반이지 일시 장애가 아니다.
-			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+			// malformed.getMessage() 를 그대로 옮기지 않는다 (NFR-006, NFR-032, Spec §핵심 설계 6) —
+			// DateTimeParseException 은 파싱에 실패한 원문을, ClassCastException 은 실제 필드값을
+			// 메시지에 담을 수 있다. 어느 축인지만 고정 문구로 남긴다.
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다 (일별 축 정규화)", malformed);
 		}
 	}
 
@@ -191,6 +206,7 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		if (limitations == null) {
 			throw new IllegalArgumentException("FIN-I01 응답에 limitations 가 없다");
 		}
+		limitations = withReserveAmbiguity(limitations, minimumReserve);
 		// currentCashBalance 는 필수다 — lng() 가 없으면 TwinUnavailableException 을 던지고
 		// 바깥 toDailyLedgerInput() 이 IllegalArgumentException 으로 다시 던진다.
 		Money openingBalance = Money.of(lng(body.get("currentCashBalance")));
@@ -285,7 +301,8 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		try {
 			return toMonthlyProjectionInputOrThrow(body, storeId, twinVersion, minimumReserve, baseDate);
 		} catch (TwinUnavailableException | java.time.format.DateTimeParseException | ClassCastException malformed) {
-			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다: " + malformed.getMessage(), malformed);
+			// malformed.getMessage() 를 그대로 옮기지 않는다 (NFR-006, NFR-032, Spec §핵심 설계 6).
+			throw new IllegalArgumentException("FIN-I01 응답이 계약과 다르다 (월별 축 정규화)", malformed);
 		}
 	}
 
@@ -303,6 +320,7 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 		if (limitations == null) {
 			throw new IllegalArgumentException("FIN-I01 응답에 limitations 가 없다");
 		}
+		limitations = withReserveAmbiguity(limitations, minimumReserve);
 		Money openingBalance = Money.of(lng(body.get("currentCashBalance")));
 
 		Object monthToDateRaw = body.get("monthToDate");
@@ -416,6 +434,27 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 					(String) flow.get("flowId"), (String) flow.get("sourceType"), null));
 		}
 		return entries;
+	}
+
+	/**
+	 * OQ-040 결정 전 방침 (Spec 2026-09-11-simulation-input-integrity §핵심 설계 2) —
+	 * {@code minimumReserve} 가 0원이면 "설정하지 않음"인지 "정말 0원"인지 결과가 구분하지 못한다는
+	 * 사실을 {@code limitations} 에 남긴다. FIN-I01 이 준 항목은 지우지 않고 뒤에 덧붙인다.
+	 * {@code minimumReserve} 값 자체는 바꾸지 않는다. 0원보다 크면 아무것도 더하지 않는다 — 문구를
+	 * 항상 싣지 않는다(§예외상황 2, 소음 방지).
+	 *
+	 * <p>package-private static 이다 — 두 축({@link #toDailyLedgerInputOrThrow}·
+	 * {@link #toMonthlyProjectionInputOrThrow})이 같은 규칙을 쓰고, 월별 축은 현재 FIN-I01
+	 * 계약에서 {@code coverageThrough} 검사(OQ-031)에 항상 걸려 전체 파이프라인으로는 결과 객체를
+	 * 얻을 수 없어 테스트가 이 메서드를 직접 불러 검증한다.
+	 */
+	static List<String> withReserveAmbiguity(List<String> limitations, Money minimumReserve) {
+		if (!Money.ZERO.equals(minimumReserve)) {
+			return limitations;
+		}
+		List<String> withNotice = new ArrayList<>(limitations);
+		withNotice.add(RESERVE_NOT_SET_NOTICE);
+		return withNotice;
 	}
 
 	/** {@code direction} 이 OUT 이면 음수다 — Engine 은 부호로 유입·유출을 가른다. */
