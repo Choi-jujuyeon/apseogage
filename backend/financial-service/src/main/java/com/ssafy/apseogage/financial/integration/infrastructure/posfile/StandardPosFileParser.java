@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -67,6 +68,7 @@ public class StandardPosFileParser {
 		}
 
 		List<NormalizedPosDailySales> valid = new ArrayList<>();
+		List<ParsedRow> sourceRows = new ArrayList<>();
 		List<InvalidRow> invalid = new ArrayList<>();
 		int total = 0;
 		// DB 의 유일 키는 pos_daily_sales_daily_uq
@@ -82,7 +84,16 @@ public class StandardPosFileParser {
 			if (headerLine == null) {
 				return new Result(valid, List.of(new InvalidRow(0, null, "빈 파일이다")), 0);
 			}
-			Map<String, Integer> index = headerIndex(stripBom(headerLine));
+			Map<String, Integer> index;
+			int columnCount;
+			try {
+				String[] header = strictCsv(stripBom(headerLine));
+				columnCount = header.length;
+				index = headerIndex(header);
+			}
+			catch (RowException e) {
+				return new Result(List.of(), List.of(new InvalidRow(0, e.column, e.getMessage())), 0);
+			}
 
 			List<String> missing = REQUIRED.stream().filter(c -> !index.containsKey(c)).toList();
 			if (!missing.isEmpty()) {
@@ -92,14 +103,20 @@ public class StandardPosFileParser {
 
 			String line;
 			int rowNumber = 0;
+			int sourceLineNumber = 1;
 			while ((line = reader.readLine()) != null) {
+				sourceLineNumber++;
 				if (line.isBlank()) {
 					continue;
 				}
 				rowNumber++;
 				total++;
 				try {
-					NormalizedPosDailySales row = toRow(businessId, defaultStoreCode, index, splitCsv(line));
+					String[] cells = strictCsv(line);
+					if (cells.length != columnCount) {
+						throw new RowException(null, "헤더와 데이터의 열 수가 다르다");
+					}
+					NormalizedPosDailySales row = toRow(businessId, defaultStoreCode, index, cells);
 					String key = row.storeCode() + "|" + row.salesDate() + "|" + row.paymentMethod();
 					if (!seen.add(key)) {
 						invalid.add(new InvalidRow(rowNumber, "매장코드, 영업일자, 결제수단",
@@ -107,6 +124,7 @@ public class StandardPosFileParser {
 						continue;
 					}
 					valid.add(row);
+					sourceRows.add(new ParsedRow(rowNumber, sourceLineNumber, line, row));
 				}
 				catch (RowException e) {
 					invalid.add(new InvalidRow(rowNumber, e.column, e.getMessage()));
@@ -117,7 +135,7 @@ public class StandardPosFileParser {
 			throw new UncheckedIOException(e);
 		}
 
-		return new Result(valid, invalid, total);
+		return new Result(valid, invalid, total, sourceRows);
 	}
 
 	private NormalizedPosDailySales toRow(Long businessId, String defaultStoreCode, Map<String, Integer> index,
@@ -139,7 +157,13 @@ public class StandardPosFileParser {
 			throw new RowException("매장코드", "매장을 정할 수 없다 — 파일에 매장코드 열이 없고 연결에 매장이 여럿이다");
 		}
 
-		long computedNet = gross - cancel - refund;
+		long computedNet;
+		try {
+			computedNet = Math.subtractExact(Math.subtractExact(gross, cancel), refund);
+		}
+		catch (ArithmeticException e) {
+			throw new RowException("금액", "차감 금액이 원 단위 정수 범위를 벗어난다");
+		}
 		String netCell = cell(index, cells, "순매출금액");
 		long net = computedNet;
 		if (netCell != null && !netCell.isBlank()) {
@@ -159,7 +183,7 @@ public class StandardPosFileParser {
 
 	// ────────────────────────────────────────────────────────────
 
-	private Map<String, Integer> headerIndex(String headerLine) {
+	private Map<String, Integer> headerIndex(String[] cells) {
 		Map<String, String> aliasToCanonical = new HashMap<>();
 		COLUMNS.forEach((canonical, aliases) -> {
 			aliasToCanonical.put(normalize(canonical), canonical);
@@ -167,22 +191,45 @@ public class StandardPosFileParser {
 		});
 
 		Map<String, Integer> index = new HashMap<>();
-		String[] cells = splitCsv(headerLine);
 		for (int i = 0; i < cells.length; i++) {
 			String canonical = aliasToCanonical.get(normalize(cells[i]));
 			if (canonical != null) {
-				index.putIfAbsent(canonical, i);
+				if (index.putIfAbsent(canonical, i) != null) {
+					throw new RowException(canonical, "같은 항목의 헤더가 두 번 있다");
+				}
 			}
 		}
 		return index;
 	}
 
 	private static String normalize(String raw) {
-		return raw == null ? "" : raw.trim().toLowerCase().replaceAll("[\\s_-]", "");
+		return raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT).replaceAll("[\\s_-]", "");
 	}
 
 	private static String stripBom(String line) {
 		return line.startsWith("﻿") ? line.substring(1) : line;
+	}
+
+	/** POS 집계의 한 행은 한 물리 줄이다. 깨진 인용부를 제거해 다른 값으로 읽지 않는다. */
+	private static String[] strictCsv(String line) {
+		boolean quoted = false;
+		boolean closed = false;
+		boolean start = true;
+		for (int i = 0; i < line.length(); i++) {
+			char c = line.charAt(i);
+			if (quoted) {
+				if (c == '"') {
+					if (i + 1 < line.length() && line.charAt(i + 1) == '"') i++;
+					else { quoted = false; closed = true; }
+				}
+			}
+			else if (c == ',') { start = true; closed = false; }
+			else if (c == '"' && start) { quoted = true; start = false; }
+			else if (c == '"' || closed) { throw new RowException(null, "CSV 따옴표 형식이 올바르지 않다"); }
+			else { start = false; }
+		}
+		if (quoted) throw new RowException(null, "CSV 따옴표가 닫히지 않았다");
+		return splitCsv(line);
 	}
 
 	/** 따옴표 안의 쉼표를 지킨다. 엑셀이 내보낸 CSV 를 그대로 받기 위해서다. */
@@ -241,7 +288,7 @@ public class StandardPosFileParser {
 		if (raw == null || raw.isBlank()) {
 			throw new RowException("결제수단", "결제수단이 비어 있다");
 		}
-		return switch (raw.trim().toUpperCase()) {
+		return switch (raw.trim().toUpperCase(Locale.ROOT)) {
 			case "CARD", "카드" -> PosPaymentMethod.CARD;
 			case "CASH", "현금" -> PosPaymentMethod.CASH;
 			case "EASY_PAY", "EASYPAY", "간편결제" -> PosPaymentMethod.EASY_PAY;
@@ -267,10 +314,12 @@ public class StandardPosFileParser {
 
 	private static int count(String raw) {
 		try {
-			return Integer.parseInt(raw.trim());
+			int count = Integer.parseInt(raw.trim());
+			if (count < 0) throw new NumberFormatException();
+			return count;
 		}
 		catch (RuntimeException e) {
-			throw new RowException("주문건수", "주문건수가 정수가 아니다");
+			throw new RowException("주문건수", "주문건수가 0 이상의 정수가 아니다");
 		}
 	}
 
@@ -278,9 +327,10 @@ public class StandardPosFileParser {
 		if (raw == null || raw.isBlank()) {
 			return true;
 		}
-		return switch (raw.trim().toUpperCase()) {
+		return switch (raw.trim().toUpperCase(Locale.ROOT)) {
 			case "N", "NO", "FALSE", "휴무" -> false;
-			default -> true;
+			case "Y", "YES", "TRUE" -> true;
+			default -> throw new RowException("영업여부", "영업 여부가 Y/N 형식이 아니다");
 		};
 	}
 
@@ -295,6 +345,19 @@ public class StandardPosFileParser {
 	}
 
 	/** @param totalRowCount 헤더를 뺀 데이터 행 수 */
-	public record Result(List<NormalizedPosDailySales> validRows, List<InvalidRow> invalidRows, int totalRowCount) {
+	public record Result(List<NormalizedPosDailySales> validRows, List<InvalidRow> invalidRows, int totalRowCount,
+			List<ParsedRow> sourceRows) {
+		public Result {
+			validRows = List.copyOf(validRows);
+			invalidRows = List.copyOf(invalidRows);
+			sourceRows = List.copyOf(sourceRows);
+		}
+
+		public Result(List<NormalizedPosDailySales> validRows, List<InvalidRow> invalidRows, int totalRowCount) {
+			this(validRows, invalidRows, totalRowCount, List.of());
+		}
 	}
+
+	/** 원본 행 문자열에는 줄바꿈이 포함되지 않는다. 행 번호는 헤더/빈 줄을 포함한 파일 위치다. */
+	public record ParsedRow(int rowNumber, int sourceLineNumber, String rawLine, NormalizedPosDailySales value) { }
 }

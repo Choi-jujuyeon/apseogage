@@ -60,10 +60,15 @@ class InternalSimulationJobControllerTest {
 	@Autowired
 	private TransactionTemplate tx;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
 	@BeforeEach
 	void reset() {
 		jobs.deleteAll();
 		outbox.deleteAll();
+		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, 42L, "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF", 7L);
 	}
 
 	private static String body(long storeId, long scenarioVersion, long twinVersion) {
@@ -226,7 +231,10 @@ class InternalSimulationJobControllerTest {
 		@DisplayName("JOB-02 는 진행 중 Job 만, 자기 사업장 것만 돌려준다")
 		void activeJobsAreScopedToBusiness() throws Exception {
 			String mine = jobIdOf(accept("key-8", defaultBody()));
-			String cancelled = jobIdOf(accept("key-9", body(43L, 7L, 18L)));
+			// twinVersion 을 다르게 줘 요청 해시를 갈라 놓는다 — 같은 해시면 "키가 다른 같은 계산"
+			// 병합 규칙에 걸려 새 Job 이 아니라 mine 으로 수렴해버린다. storeId 는 42 로 유지한다 —
+			// scenario fixture 가 store 42 에만 있다.
+			String cancelled = jobIdOf(accept("key-9", body(42L, 7L, 19L)));
 
 			// 하나를 종료시켜 목록에서 빠지는지 본다.
 			tx.execute(s -> jobs.cancelQueued(cancelled, BUSINESS_ID, Instant.now()));

@@ -8,15 +8,19 @@ import java.util.Objects;
 /**
  * 30일 일별 원장 계산 결과 (SIM-03).
  *
+ * @param engineVersion 이 결과를 만든 엔진 버전. 재현에 필요하다 (FR-SIM-015). {@link MonthlyProjection}과
+ *     같은 상수({@link SimulationEngine#ENGINE_VERSION})를 쓴다
  * @param storeId 어느 매장 기준 결과인지
  * @param twinVersion 입력으로 쓴 Twin 버전
  * @param baseDate 계산 기준일
  * @param days 30개 일별 행. {@code baseDate} ~ {@code baseDate + 29일}
  * @param risk 30일 위험 지표
  */
-public record DailyLedger(long storeId, long twinVersion, LocalDate baseDate, List<Day> days, DailyRisk risk) {
+public record DailyLedger(
+		String engineVersion, long storeId, long twinVersion, LocalDate baseDate, List<Day> days, DailyRisk risk) {
 
 	public DailyLedger {
+		Objects.requireNonNull(engineVersion, "engineVersion");
 		Objects.requireNonNull(baseDate, "baseDate");
 		Objects.requireNonNull(days, "days");
 		Objects.requireNonNull(risk, "risk");

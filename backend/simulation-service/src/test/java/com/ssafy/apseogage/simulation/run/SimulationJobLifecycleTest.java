@@ -77,10 +77,15 @@ class SimulationJobLifecycleTest {
 	@Autowired
 	private TransactionTemplate tx;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
 	@BeforeEach
 	void reset() {
 		jobs.deleteAll();
 		outbox.deleteAll();
+		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
 	}
 
 	private String accepted(String key) {

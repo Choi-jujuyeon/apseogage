@@ -1,5 +1,9 @@
 # 외부 연동 Capability Matrix
 
+> **2026-09-14 · S15P21A308-239 / BE-008 · FR-DATA-008 재확인:** 사용자 제공 `SSAFY_교육용_금융망_API_Inferface_예제.xlsx`의 CREDIT_CARD_10/12는 카드 이용자 결제·청구 데이터다. 가맹점 공제액/정산 예정일 제공 근거로 사용할 수 없다. [Toss Place Payment 공식 문서](https://docs.tossplace.com/reference/open-api/payment.html)는 결제/취소금액·시각, cardDetails(매입사 포함), settlementType/settlementSubject를 제공하지만 공제액·순입금액·입금예정일은 해당 객체에 없다. 문서 확인이며 실제 계정 API 수집 완료를 뜻하지 않는다.
+>
+> 사용자 승인 변경으로 BE-008은 필수 파일 Import 대신 POS 매출·확인된 은행 정산 입금에서 계산한 가정을 사용자에게 확인한다. 추정은 원본 필드가 아니며 실효 공제율/달력일 지연으로 별도 보관한다. 기존 파일 변환 규칙은 유지한다. [계약·제약](../api-spec/internal/settlement-assumptions.md).
+
 > INF-001 · 외부 금융·POS·정산 연동 범위 및 접근성 검증
 > 브랜치 `chore/infra-integration-poc-S15P21A308-229` · 기준일 2026-09-08
 > 관련 요구사항 FR-DATA-001~018, FR-DATA-023, FR-DATA-024, BR-045

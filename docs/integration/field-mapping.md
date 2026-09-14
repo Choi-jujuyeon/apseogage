@@ -267,6 +267,28 @@ long toWon(double v) {
 
 ## 7. POS → `pos_daily_sales`
 
+### 2026-09-14 · BE-007 표준 파일 저장 구현
+
+S15P21A308-236의 [Spec](../specs/2026-09-14-pos-standard-import-be007.md)은 등록된
+`POS_SALES` 파일에 대한 내부 저장 단계다. 호출자는 실제 원본을 Object Storage에 보존하고
+같은 사업장·단일 매장의 import_file을 `IMPORTING`으로 준비한다. 이 단계는 업로드 API나
+Toss 연결 확인을 대신하지 않으며 source/Import/Sync 상태와 Twin을 갱신하지 않는다.
+
+- 원본 bytes의 SHA-256은 `import_file.file_hash`와 같아야 한다.
+- `source_record.import_file_id`와 `payload_location`은 최초 반영 파일과 그 Object Storage 키다.
+  `payload_hash`는 원본 데이터 행 문자열(줄바꿈 제외 UTF-8)의 SHA-256이며 파일에서 해당 행을
+  찾아 검증할 수 있다. 임의 줄 번호를 Object Storage 키에 붙이지 않는다.
+- 집계 행은 발생 시각을 제공하지 않으므로 `occurred_at=NULL`, 상품 내역은 `item_sales=NULL`이다.
+- POS 집계의 `source_fingerprint`는 `POS_SALE|dataSourceId|storeId|salesDate|paymentMethod|gross|cancel|refund|net|orderCount|businessDay`
+  문자열의 SHA-256이다. 일반 거래의 금액/상대방 지문과 달리 집계의 업무 키·값을 모두 포함하고,
+  파일 ID·파일명·행 순서·수집 시각은 포함하지 않는다.
+- 같은 일별 키/값은 최초 원본 참조를 유지한다. 값이 다르면 파일 전체 반영을 롤백하고 재확인을
+  요구한다. 여러 DataSource 사이의 대사와 정정 반영 정책은 BE-010/정규화 범위로 유지한다.
+- 선택 열의 기본값과 순매출 계산은 확정된 표준 파일 §3.2만 따른다. 외부 POS 원본의 미제공을
+  0이나 영업일로 보정하는 규칙이 아니다. parser의 legacy provider=MOCK도 소스 판정에 쓰지 않는다.
+
+### 제공자 연결 매핑
+
 표준 파일 스키마와 열 매핑은 [capability-matrix.md §3.2](./capability-matrix.md) 에 있다.
 Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로 확인하기 전까지
 구현하지 않는다 (OI-001).
@@ -345,6 +367,15 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | SSAFY | 대출 `status`(개설/상환중/연체) | 대응 컬럼 없음 → OI-014 |
 | SSAFY | 마이너스통장 `creditLimit`/`availableAmount`/`accruedInterest`/`overdueDays` | 대응 컬럼 없음 → OI-014 |
 | Toss Place | `taxAmount`/`supplyAmount`/`taxExemptAmount`/`tipAmount` | `pos_daily_sales` 에 세부 컬럼 없음. 필요해지면 `event_metadata` |
+
+## 9.1 BE-008 카드 입금 가정 — 2026-09-14 승인 변경
+
+S15P21A308-239 / FR-DATA-008은 필수 카드 정산 파일 확보 대신 POS 카드 매출과 확인된 은행 정산 입금의 패턴을 계산하고 사용자에게 확인한다. 위 파일 매핑은 실제 파일 필드 변환 규칙으로 유지한다. 누락된 원본 필드를 추정값으로 채우지 않는다.
+
+- 입력: `pos_daily_sales.net_sales_amount`(취소·환불 제외), `cash_flow_event`의 사용자 확인된 `SETTLEMENT / BANK / OBSERVED / IN`와 그 `source_record`.
+- 출력: 실효 공제율·달력일 지연·표본별 근거. 실제와 Mock/seed 버전을 분리하고 원본 은행 거래의 중복 파생 이벤트는 근거에서 배제한다.
+- 저장: `settlement_assumption_revision.estimate_snapshot`에 결정 당시 원본 추정, `approved_rate/approved_lag_days`에 사용자 입력/승인값. 승인 전과 DEFERRED는 계산에 미사용.
+- 미래 EXPECTED 계산만 제공한다. 실제 원장·대사 링크·Twin 버전은 이 변경에서 생성하지 않는다. [계약과 통합 의존성](../api-spec/internal/settlement-assumptions.md).
 
 ## 10. 다음 단계
 

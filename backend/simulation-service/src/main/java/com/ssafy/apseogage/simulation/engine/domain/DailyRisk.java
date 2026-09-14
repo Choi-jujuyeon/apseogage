@@ -23,6 +23,7 @@ import java.util.Objects;
  * @param minimumReserveMargin {@code minimumBalance - minimumReserve}. 음수 가능 (FR-SIM-006, FR-TWIN-020)
  * @param cashGapRecoveryAt Cash Gap 발생 후 0원 이상 최초 회복일. 없으면 {@code null} (FR-SIM-010)
  * @param reserveRecoveryAt Reserve Breach 발생 후 기준 이상 최초 회복일. 없으면 {@code null} (FR-SIM-010)
+ * @param riskBasis 평가 구간·해상도 (BR-008, SIM-02·SIM-03·TWIN-05 계약 필수 필드)
  */
 public record DailyRisk(
 		Money minimumReserveAmount,
@@ -33,7 +34,8 @@ public record DailyRisk(
 		Money maximumShortfall,
 		Money minimumReserveMargin,
 		LocalDate cashGapRecoveryAt,
-		LocalDate reserveRecoveryAt) {
+		LocalDate reserveRecoveryAt,
+		DailyRiskBasis riskBasis) {
 
 	public DailyRisk {
 		Objects.requireNonNull(minimumReserveAmount, "minimumReserveAmount");
@@ -41,5 +43,6 @@ public record DailyRisk(
 		Objects.requireNonNull(minimumBalanceAt, "minimumBalanceAt");
 		Objects.requireNonNull(maximumShortfall, "maximumShortfall");
 		Objects.requireNonNull(minimumReserveMargin, "minimumReserveMargin");
+		Objects.requireNonNull(riskBasis, "riskBasis");
 	}
 }

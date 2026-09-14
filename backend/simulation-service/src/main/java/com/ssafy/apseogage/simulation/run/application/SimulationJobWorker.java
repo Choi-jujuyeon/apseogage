@@ -420,6 +420,13 @@ public class SimulationJobWorker {
 		// 카드 전개가 없어(§예외상황 1) 지금은 항상 0이다. V1 COMMENT 가 정한 네 항목이다.
 		String comparisonMetricsJson = buildComparisonMetricsJson();
 		String comparisonSummaryJson = buildComparisonSummaryJson(comparisonDelta, causeAttribution);
+		// BE-021~027 보완 — dailyRisk.riskBasis·monthlyRisk.riskBasis (SIM-02·SIM-03). Engine 값을
+		// 그대로 옮긴다(V13 마이그레이션 COMMENT).
+		String dailyRiskBasisJson = buildRiskBasisJson(daily.risk().riskBasis());
+		String monthlyRiskBasisJson = buildRiskBasisJson(monthly.risk().riskBasis());
+		// BE-021~027 보완 — dataBasis.limitations (SIM-02). MonthlyProjection.limitations 를
+		// 그대로 옮긴다(V14 마이그레이션 COMMENT) — 다시 계산하지 않는다.
+		String dataBasisLimitationsJson = objectMapper.writeValueAsString(monthly.limitations());
 
 		Boolean saved;
 		try {
@@ -429,14 +436,15 @@ public class SimulationJobWorker {
 				// 없는 접두어를 지어내지 않는다 (PublicId.Prefix javadoc).
 				SimulationRun run = runs.save(SimulationRun.completed(
 						PublicId.generate(PublicId.Prefix.BASELINE).value(),
-						job.getSimulationJobId(), projections.twinVersionId(), job.getJobType(),
-						monthly.engineVersion(), inputSnapshotJson,
+						job.getSimulationJobId(), projections.twinVersionId(), job.getScenarioVersionId(),
+						job.getJobType(), monthly.engineVersion(), inputSnapshotJson,
 						startedAt, completedAt));
 				results.save(SimulationResult.from(
 						PublicId.generate(PublicId.Prefix.RESULT).value(),
 						run.getSimulationRunId(), daily, monthly, summary,
 						currentMonthBasisJson, profileEvaluationJson, assumptionSnapshotJson,
 						reserveSource, causeContributionsJson, comparisonMetricsJson, comparisonSummaryJson,
+						dailyRiskBasisJson, monthlyRiskBasisJson, dataBasisLimitationsJson,
 						completedAt));
 				// Timeline 54행(DAILY 30(SCENARIO) + MONTHLY 12(SCENARIO) + MONTHLY 12(BASELINE))은
 				// JDBC batch insert 한 번으로 넣는다 (Spec §트랜잭션경계). IDENTITY 컬럼이라 이렇게
@@ -528,11 +536,35 @@ public class SimulationJobWorker {
 	}
 
 	/**
+	 * {@code dailyRisk.riskBasis} — {@code from}·{@code to} 를 다른 메서드들과 같은 방식으로
+	 * 문자열로 직접 변환한다({@code buildCurrentMonthBasisJson} 과 같은 패턴). {@code LocalDate}
+	 * 자동 직렬화에 기대지 않는다.
+	 */
+	private String buildRiskBasisJson(com.ssafy.apseogage.simulation.engine.domain.DailyRiskBasis riskBasis) {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("from", riskBasis.from().toString());
+		json.put("to", riskBasis.to().toString());
+		json.put("resolution", riskBasis.resolution());
+		json.put("limitations", riskBasis.limitations());
+		return objectMapper.writeValueAsString(json);
+	}
+
+	/** {@code monthlyRisk.riskBasis} — {@link #buildRiskBasisJson(DailyRiskBasis)} 와 같은 이유로 직접 변환한다. */
+	private String buildRiskBasisJson(com.ssafy.apseogage.simulation.engine.domain.MonthlyRiskBasis riskBasis) {
+		Map<String, Object> json = new LinkedHashMap<>();
+		json.put("from", riskBasis.from().toString());
+		json.put("to", riskBasis.to().toString());
+		json.put("resolution", riskBasis.resolution());
+		json.put("limitations", riskBasis.limitations());
+		return objectMapper.writeValueAsString(json);
+	}
+
+	/**
 	 * {@code simulation.scenario_version.operating_policy} 를 읽는다 (BE-024 §구현범위 5).
 	 *
-	 * <p>{@code scenarioVersionId} 는 Scenario 도메인이 FK 를 해석해 채우기 전까지 항상 {@code null}
-	 * 이다({@link SimulationJob} javadoc, Spec 제외 범위) — 그 동안은 이 메서드도 항상 {@code null}을
-	 * 돌려주고, 결과는 BASELINE(정책 없음)으로 처리된다.
+	 * <p>{@code scenarioVersionId} 는 접수 시점에 {@code JdbcScenarioVersionRepository.historical(...)}
+	 * 로 해석해 채운다(BR-020). Scenario 에 정책이 없으면 이 메서드는 {@code null}을 돌려주고,
+	 * 결과는 BASELINE(정책 없음)으로 처리된다.
 	 *
 	 * @throws IllegalArgumentException JSON 이 {@link OperatingPolicy} 계약과 다르다 —
 	 *     호출자가 {@code INVALID_JOB_INPUT}으로 옮긴다
@@ -596,7 +628,8 @@ public class SimulationJobWorker {
 			long netCashFlow = day.cashIn().won() - day.cashOut().won();
 			rows.add(new SimulationTimeline(simulationRunId, "DAILY", start, end, null,
 					day.startingBalance().won(), day.cashIn().won(), day.cashOut().won(),
-					day.endingBalance().won(), netCashFlow, "SCENARIO", now));
+					day.endingBalance().won(), netCashFlow, "SCENARIO", now,
+					day.confidence(), buildDailyEventsJson(day.events())));
 		}
 		appendMonthlyRows(rows, simulationRunId, monthly, "SCENARIO", now);
 		appendMonthlyRows(rows, simulationRunId, baselineMonthly, "BASELINE", now);
@@ -613,8 +646,33 @@ public class SimulationJobWorker {
 			Instant end = month.month().plusMonths(1).atDay(1).atStartOfDay(KST).toInstant();
 			rows.add(new SimulationTimeline(simulationRunId, "MONTHLY", start, end, i,
 					month.startingBalance().won(), month.cashIn().won(), month.cashOut().won(),
-					month.endingBalance().won(), month.netCashFlow().won(), dataType, now));
+					month.endingBalance().won(), month.netCashFlow().won(), dataType, now,
+					null, null));
 		}
+	}
+
+	/**
+	 * {@code days[].events[]} — SIM-03 계약 6키(eventId·label·direction·amount·status·sourceType)로
+	 * 직렬화한다. {@code date}는 담지 않는다 — 이미 그 {@code Day}의 날짜와 같다. {@code status}는
+	 * {@link CashflowEntry.Origin}, {@code amount}는 방향과 분리한 절대값이다(계약 예시 참고).
+	 *
+	 * <p>⚠️ {@code label}은 지금 항상 {@code null}이다({@code RestTwinSnapshotClient}가 채우지 않는다).
+	 * 카드 전개로 이 값을 채우는 코드를 추가할 때, 계좌번호·거래 상대방 실명을 담지 않는지(NFR-006)
+	 * 반드시 다시 확인할 것.
+	 */
+	private String buildDailyEventsJson(List<CashflowEntry> events) {
+		List<Map<String, Object>> items = new ArrayList<>(events.size());
+		for (CashflowEntry entry : events) {
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("eventId", entry.eventId());
+			item.put("label", entry.label());
+			item.put("direction", entry.direction().name());
+			item.put("amount", entry.amount().abs().won());
+			item.put("status", entry.origin().name());
+			item.put("sourceType", entry.sourceType());
+			items.add(item);
+		}
+		return objectMapper.writeValueAsString(items);
 	}
 
 	/** 카드 전개(BE-028~033)가 아직 없어 twin 흐름만 쓴다 — 이 경로는 지금 호출되지 않는다(§예외상황 7). */

@@ -7,7 +7,7 @@
 | ID | 용도 | 소비자 | 상태 |
 |---|---|---|---|
 | [`AI-I01`](#ai-i01-tool-선택-제안) | Tool 선택 제안 | Simulation (`AI-11`) | `REVIEW` |
-| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`) | `REVIEW` |
+| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`·`FIN-I10`) | `REVIEW` |
 | [`AI-I03`](#ai-i03-구조화-변환) | 자연어 → 구조화 | Simulation (`AI-08` 탐색 전략) | `REVIEW` |
 
 ---
@@ -129,7 +129,7 @@ POST /internal/ai/tool-plans
 | 항목 | 내용 |
 |---|---|
 | 상태 | `REVIEW` |
-| 소비 | Simulation (`AI-11`·`AI-06`·`AI-07`) · Financial (`AI-15`) |
+| 소비 | Simulation (`AI-11`·`AI-06`·`AI-07`) · Financial (`AI-15`·`FIN-I10`) |
 | 타임아웃 | 20초 |
 | 근거 | `FR-AI-010`, `FR-AI-022`, `NFR-034` |
 
@@ -143,7 +143,7 @@ POST /internal/ai/narratives
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` |
+| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` / `SETTLEMENT_ASSUMPTION_REVIEW` |
 | question | | 챗봇일 때 사용자 질문 |
 | metrics | O | **인용 가능한 확정 수치.** 이 밖의 숫자를 쓰면 폐기된다 |
 | metrics[].code / label | O | 지표 코드와 표시 이름 |
@@ -151,6 +151,23 @@ POST /internal/ai/narratives
 | metrics[].period | | 기준 기간 |
 | coverage | | 다루지 못한 범위 (미분류·미대사 건수) |
 | sources | | 근거 출처 (`PLAN` / `STORE` / `EXTERNAL`) |
+| settlementReview | 정산 설명에서만 필수 | `estimateStatus=ESTIMATED`, `decisionStatus=NONE/CONFIRMED/MODIFIED/DEFERRED`, `dayBasis=CALENDAR_DAYS`, `isMock` |
+
+> **2026-09-14 S15P21A308-239 / BE-008 후속 승인:** `SETTLEMENT_ASSUMPTION_REVIEW`는 Financial이 계산한 현재의 **미확정 추정값**을 설명한다. 다른 purpose의 확정 수치/Twin 규칙은 유지한다. 새 purpose와 settlementReview는 반드시 함께 오며 다른 용도의 문맥 혼입은 400이다. 숫자는 새로 만들지 않고 계약 수수료·확정 입금일·승인 완료로 단정하지 않는다. 기존 사용자 결정은 현재 추정과 별개다. 표본 수, 추정 공제율·범위, 달력일 지연만 집계로 전달하며 원본 거래/거래 ID/소스 ID는 보내지 않는다. 이 용도에서 PERCENT는 소수 첫째 자리로 반올림하지 않고 전달된 정밀도를 유지한다.
+>
+> 응답은 기존 headline/body/limitations/followUpQuestions 형태다. Financial은 질문까지 수치·날짜·안전 정책을 검증하고 숫자가 없는 확인 질문 하나를 사용한다. 실패한 AI 설명은 표시하지 않고 추정 조회·직접 수정·승인은 유지한다. 신규 모델 또는 쓰기 Tool을 추가하지 않는다. 코드 구현은 기존 REVIEW 계약의 팀 승인을 뜻하지 않는다.
+
+정산 purpose의 숫자 인용은 지표별 문장 전체를 그대로 사용한다. headline은 첫 문장과 일치해야 하고 다른 숫자 문장은 body에 한 문장씩 둔다. `v`는 해당 지표의 정확한 십진 값이며 불필요한 후행 0을 제거한다. 모델은 숫자 없는 해석 한계와 확인 질문을 덧붙인다.
+
+| 지표 | 인용 문장 |
+| --- | --- |
+| EFFECTIVE_DEDUCTION_RATE | `추정 실효 공제율은 v%입니다.` |
+| MIN_DEDUCTION_RATE | `관측 실효 공제율 최솟값은 v%입니다.` |
+| MAX_DEDUCTION_RATE | `관측 실효 공제율 최댓값은 v%입니다.` |
+| SETTLEMENT_LAG | `추정 입금 지연은 달력일 기준 v일입니다.` |
+| SAMPLE_COUNT | `일대일 대응 표본 수는 v건입니다.` |
+
+Financial은 숫자·한글 수치·날짜가 포함된 비일치 문장을 폐기한다. 따라서 최솟값을 대표 공제율로 바꿔 쓰거나 본문에 다른 날짜를 추가할 수 없다. 승인·확정·완료·반영·적용·보장 관련 안내는 고정 서버 notice가 담당하며 AI 문장에서는 부정문도 해당 어휘를 사용하지 않는다. 이는 정산 purpose에만 적용하며 기존 진단/챗봇/결과 설명 형식은 유지한다.
 
 > [!IMPORTANT]
 > **Safe Context만 보낸다** (`NFR-034`, `FR-AI-019`). 원문 거래·계좌번호·거래 상대방 실명·CI·Token을 넣지 않는다. 소비자 쪽은 담을 필드가 없는 타입(`SafeContext` record)으로 이 경계를 강제한다.
@@ -162,7 +179,7 @@ POST /internal/ai/narratives
 | headline | 한 줄 요약 |
 | body | 문단 배열 |
 | limitations | 해석 한계 문구 |
-| followUpQuestions | 이어 물을 만한 질문 (챗봇) |
+| followUpQuestions | 이어 물을 만한 질문 (챗봇) 또는 정산 추정 조건 확인 질문 (`FIN-I10`) |
 | sections | **이름 붙은 문단.** `purpose=RESULT_EXPLANATION` 에서만 온다 (아래) |
 
 > [!NOTE]
@@ -170,7 +187,7 @@ POST /internal/ai/narratives
 >
 > | purpose | 요구하는 필드 |
 > |---|---|
-> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` | `headline` · `body` · `limitations` · `followUpQuestions` |
+> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` · `SETTLEMENT_ASSUMPTION_REVIEW` | `headline` · `body` · `limitations` · `followUpQuestions` |
 > | `RESULT_EXPLANATION` | **`sections`** · `limitations` |
 >
 > `RESULT_EXPLANATION` 의 `sections` 키는 `when` · `howMuch` · `whatIf` 다 —

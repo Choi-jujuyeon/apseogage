@@ -109,6 +109,20 @@ public enum ErrorCode {
 			"미리보기 결과는 저장할 수 없습니다."),
 
 	/**
+	 * 결과는 존재하지만 계산이 아직 끝나지 않았다 (SIM-02·SIM-03).
+	 *
+	 * <p>현재 구현에서 {@code resultId} 는 Job 이 SUCCEEDED 로 끝난 뒤에만 발급되므로
+	 * ({@code SimulationJobWorker} SAVING 단계) 이 코드가 실제로 발생하는 경로는 아직 없다 —
+	 * 계약이 정의한 상태를 미리 등록해 둔다.
+	 */
+	RESULT_NOT_READY(HttpStatus.CONFLICT,
+			"계산이 아직 끝나지 않았습니다. 잠시 후 다시 시도해 주세요."),
+
+	/** SIM-03 {@code from > to} 또는 저장 결과의 30일 범위를 벗어난 요청 (FR-SIM-003). */
+	INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST,
+			"조회 기간을 확인해 주세요."),
+
+	/**
 	 * 설명할 계산 결과가 없다 ({@code AI-06}).
 	 *
 	 * <p>공통 {@code RESOURCE_NOT_FOUND} 와 나눠 쓴다 — 계약이 이 코드를 명시하고,

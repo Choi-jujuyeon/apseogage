@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * 시계열 한 행 — 일별 30행 또는 월별 12행 중 하나 (FR-SIM-003, BR-008, Spec
@@ -72,13 +74,25 @@ public class SimulationTimeline {
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
 
+	/** {@code HIGH}/{@code MEDIUM}/{@code LOW}. DAILY 행에만 채운다 — MONTHLY 행은 {@code null}이다(SIM-03). */
+	@Column(name = "confidence", length = 10)
+	private String confidence;
+
+	/**
+	 * {@code [{eventId,label,direction,amount,status,sourceType}]}. DAILY 행에만 채운다 — MONTHLY 행은
+	 * {@code null}이다(SIM-03 {@code days[].events[]} 계약).
+	 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "events")
+	private String events;
+
 	protected SimulationTimeline() {
 		// JPA
 	}
 
 	public SimulationTimeline(long simulationRunId, String granularity, Instant periodStart, Instant periodEnd,
 			Integer axisMonthOffset, long openingBalance, long cashIn, long cashOut, long closingBalance,
-			long netCashFlow, String dataType, Instant createdAt) {
+			long netCashFlow, String dataType, Instant createdAt, String confidence, String events) {
 		this.simulationRunId = simulationRunId;
 		this.granularity = granularity;
 		this.periodStart = periodStart;
@@ -91,6 +105,8 @@ public class SimulationTimeline {
 		this.netCashFlow = netCashFlow;
 		this.dataType = dataType;
 		this.createdAt = createdAt;
+		this.confidence = confidence;
+		this.events = events;
 	}
 
 	public Long getSimulationTimelineId() {
@@ -143,5 +159,13 @@ public class SimulationTimeline {
 
 	public Instant getCreatedAt() {
 		return createdAt;
+	}
+
+	public String getConfidence() {
+		return confidence;
+	}
+
+	public String getEvents() {
+		return events;
 	}
 }
