@@ -15,6 +15,8 @@ export type SignupResponse = Schemas['SignupResponse']
 export type EmailAvailabilityResponse = Schemas['EmailAvailabilityResponse']
 export type PasswordResetConfirmRequest = Schemas['PasswordResetConfirmRequest']
 export type RefreshTokenResponse = Schemas['RefreshTokenResponse']
+export type SocialLoginRequest = Schemas['SocialLoginRequest']
+export type SocialLoginResponse = Schemas['SocialLoginResponse']
 
 function json(body: unknown, headers?: Record<string, string>): RequestInit {
   return { method: 'POST', body: JSON.stringify(body), headers }
@@ -29,6 +31,15 @@ export const authApi = {
     apiFetch<SignupResponse>('/auth/signup', json(body, { 'Idempotency-Key': idempotencyKey })),
 
   login: (body: LoginRequest) => apiFetch<LoginResponse>('/auth/login', json(body)),
+
+  /**
+   * AUTH-04 소셜 로그인. 제공자 인가 코드를 넘기면 자체 로그인과 **같은 형식의** 토큰이 온다
+   * (FR-AUTH-001). `client_secret` 을 쓰는 토큰 교환은 Auth 서비스가 하고 화면은 코드만 넘긴다.
+   *
+   * `redirectUri` 는 인가 코드를 받은 바로 그 주소여야 한다 — 제공자가 대조한다.
+   */
+  socialLogin: (body: SocialLoginRequest) =>
+    apiFetch<SocialLoginResponse>('/auth/social/login', json(body)),
 
   /**
    * AUTH-05 토큰 재발급. **응답에 `user` 가 없다** — 토큰 4필드뿐이라 사용자 정보는 호출자가

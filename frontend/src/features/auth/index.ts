@@ -3,6 +3,22 @@ export type { LoginResponse, SignupResponse, EmailAvailabilityResponse } from '.
 export { useSession, SESSION_STORAGE_KEY, readPersisted, refreshSession, restoreSession } from './session'
 export type { SessionUser, SessionTokens } from './session'
 export { useSessionRestore } from './useSessionRestore'
+export { SocialCallbackScreen } from './SocialCallbackScreen'
+export {
+  isSocialCallbackPath,
+  socialEnabled,
+  SOCIAL_PROVIDERS,
+  PROVIDER_LABELS as SOCIAL_PROVIDER_LABELS,
+} from './socialProviders'
+export type { SocialProvider, SocialProviderConfig } from './socialProviders'
+export {
+  readSocialCallback,
+  socialBlockedReason,
+  socialFailure,
+  startSocialLogin,
+  useSocialLogin,
+} from './useSocialLogin'
+export type { SocialCallback, SocialFailure } from './useSocialLogin'
 export {
   authFailure,
   passwordRules,

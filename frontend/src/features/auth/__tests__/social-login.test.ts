@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  readSocialCallback,
+  socialBlockedReason,
+  socialFailure,
+  startSocialLogin,
+} from '../useSocialLogin'
+import { SOCIAL_PROVIDERS, isSocialCallbackPath, socialEnabled } from '../socialProviders'
+import { ApiError } from '@/shared/api'
+
+/**
+ * 소셜 로그인 (S15P21A308-335 · FR-AUTH-001 · FR-AUTH-010).
+ *
+ * Spec: docs/specs/2026-09-14-social-login-screens-fe001-2.md
+ *
+ * 설정은 빌드 환경변수라 테스트에서 값을 직접 채운다. 실제 `.env` 에 의존하면
+ * 개발자 머신마다 결과가 갈린다.
+ */
+
+const KAKAO = SOCIAL_PROVIDERS.KAKAO
+const TOSS = SOCIAL_PROVIDERS.TOSS
+const original = { kakao: { ...KAKAO }, toss: { ...TOSS } }
+
+function configureKakao() {
+  KAKAO.authorizeUri = 'https://kauth.kakao.com/oauth/authorize'
+  KAKAO.clientId = 'kakao-client-id'
+  KAKAO.redirectUri = 'http://localhost:5173/oauth/callback'
+}
+
+/** 토스는 규격 미확보 상태를 그대로 재현한다 */
+function clearToss() {
+  TOSS.authorizeUri = ''
+  TOSS.clientId = ''
+  TOSS.redirectUri = ''
+}
+
+beforeEach(() => {
+  sessionStorage.clear()
+  configureKakao()
+  clearToss()
+})
+
+afterEach(() => {
+  Object.assign(KAKAO, original.kakao)
+  Object.assign(TOSS, original.toss)
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('제공자 활성 판정', () => {
+  it('설정이 갖춰진 제공자만 시작할 수 있다', () => {
+    expect(socialEnabled('KAKAO')).toBe(true)
+    expect(socialEnabled('TOSS')).toBe(false)
+  })
+
+  it('설정이 빈 제공자는 사유와 함께 막힌다 — 토스를 코드로 특별 취급하지 않는다', () => {
+    expect(socialBlockedReason('KAKAO')).toBeNull()
+    expect(socialBlockedReason('TOSS')).toBe('토스 로그인은 준비 중이에요.')
+  })
+
+  it('설정을 채우면 같은 코드가 그 제공자를 켠다', () => {
+    TOSS.authorizeUri = 'https://example.test/authorize'
+    TOSS.clientId = 'toss-client-id'
+    TOSS.redirectUri = 'http://localhost:5173/oauth/callback'
+    expect(socialBlockedReason('TOSS')).toBeNull()
+  })
+
+  it('콜백 경로는 설정된 redirectUri 에서 알아낸다', () => {
+    expect(isSocialCallbackPath('/oauth/callback')).toBe(true)
+    expect(isSocialCallbackPath('/')).toBe(false)
+  })
+})
+
+describe('로그인 시작', () => {
+  it('제공자 인증 페이지로 보내고 state 를 남긴다', () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign, pathname: '/', search: '' })
+
+    expect(startSocialLogin('KAKAO')).toBeNull()
+
+    const url = new URL(assign.mock.calls[0]![0] as string)
+    expect(url.origin + url.pathname).toBe('https://kauth.kakao.com/oauth/authorize')
+    expect(url.searchParams.get('response_type')).toBe('code')
+    expect(url.searchParams.get('client_id')).toBe('kakao-client-id')
+    expect(url.searchParams.get('redirect_uri')).toBe('http://localhost:5173/oauth/callback')
+
+    const saved = JSON.parse(sessionStorage.getItem('apseogage.social.pending')!)
+    expect(saved.provider).toBe('KAKAO')
+    expect(saved.state).toBe(url.searchParams.get('state'))
+  })
+
+  it('설정이 없는 제공자는 시작하지 않는다', () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+
+    expect(startSocialLogin('TOSS')).toBe('토스 로그인은 준비 중이에요.')
+
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('저장소가 막혀 있으면 시작하지 않는다 — state 를 대조할 수 없으면 CSRF 방어가 없다', () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+
+    expect(startSocialLogin('KAKAO')).toContain('저장소가 막혀')
+    expect(assign).not.toHaveBeenCalled()
+  })
+})
+
+describe('콜백 해석', () => {
+  function pend(state: string) {
+    sessionStorage.setItem('apseogage.social.pending', JSON.stringify({
+      provider: 'KAKAO', state, redirectUri: 'http://localhost:5173/oauth/callback',
+    }))
+  }
+
+  it('state 가 맞으면 인가 코드를 넘겨준다', () => {
+    pend('st-1')
+    expect(readSocialCallback('?code=AC_1&state=st-1')).toEqual({
+      kind: 'code', provider: 'KAKAO', code: 'AC_1', redirectUri: 'http://localhost:5173/oauth/callback',
+    })
+  })
+
+  it('한 번 쓴 state 는 지워진다 — 같은 콜백을 두 번 처리하지 않는다', () => {
+    pend('st-1')
+    expect(readSocialCallback('?code=AC_1&state=st-1').kind).toBe('code')
+    expect(sessionStorage.getItem('apseogage.social.pending')).toBeNull()
+    expect(readSocialCallback('?code=AC_1&state=st-1').kind).toBe('rejected')
+  })
+
+  it('state 가 다르면 거절한다 (CSRF)', () => {
+    pend('st-1')
+    expect(readSocialCallback('?code=AC_1&state=공격자')).toEqual({
+      kind: 'rejected', message: '로그인을 처음부터 다시 해주세요.',
+    })
+  })
+
+  it('나간 적이 없는데 코드가 오면 거절한다', () => {
+    expect(readSocialCallback('?code=AC_1&state=st-1').kind).toBe('rejected')
+  })
+
+  it('사용자 취소는 오류가 아니다', () => {
+    pend('st-1')
+    expect(readSocialCallback('?error=access_denied&state=st-1')).toEqual({ kind: 'cancelled' })
+  })
+
+  it('error 와 code 가 함께 오면 error 를 우선한다 — 실패를 성공으로 보지 않는다', () => {
+    pend('st-1')
+    expect(readSocialCallback('?error=server_error&code=AC_1&state=st-1').kind).toBe('rejected')
+  })
+
+  it('코드도 오류도 없으면 처리할 것이 없다', () => {
+    expect(readSocialCallback('')).toEqual({ kind: 'none' })
+  })
+})
+
+describe('실패 안내', () => {
+  function apiError(status: number, code: string, message = '서버 문구') {
+    return new ApiError(status, { code, message, requestId: 'req-1' })
+  }
+
+  it('제공자 장애는 재시도를 권하지 않고 다른 로그인 방식을 안내한다', () => {
+    const failure = socialFailure(apiError(502, 'SOCIAL_PROVIDER_UNAVAILABLE'), 'KAKAO')
+    expect(failure.retryable).toBe(false)
+    expect(failure.message).toContain('이메일로 로그인')
+  })
+
+  it('인가 코드 실패는 다시 시도할 수 있다', () => {
+    const failure = socialFailure(apiError(401, 'SOCIAL_AUTH_FAILED'), 'KAKAO')
+    expect(failure.retryable).toBe(true)
+    expect(failure.message).toContain('카카오')
+  })
+
+  it('알 수 없는 오류는 잠시 후 다시 시도로 뭉갠다', () => {
+    expect(socialFailure(new Error('network'), 'KAKAO'))
+      .toEqual({ message: '잠시 후 다시 시도해 주세요.', retryable: true })
+  })
+})
