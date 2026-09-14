@@ -44,7 +44,7 @@ import java.time.Instant;
  * 여기서 가공하면 그 인코딩이 깨지고 같은 Seed 를 다시 적재할 때 건수가 늘어난다
  * (FR-DATA-011, NFR-003).
  *
- * <h2>{@code payload_location} 과 {@code payload_hash} 를 채우지 않는다</h2>
+ * <h2>{@code payload_location} 과 {@code payload_hash}</h2>
  * 두 컬럼은 <b>감사·추적용이지 중복 판정에 쓰이지 않는다.</b> 근거는 셋이다 —
  * DDL 에서 어떤 제약·인덱스에도 등장하지 않고, {@code source_record_dedup_identity_ck} 가
  * 요구하는 것은 {@code external_record_id} 또는 {@code source_fingerprint} 이며,
@@ -53,18 +53,29 @@ import java.time.Instant;
  *
  * <p><b>언제 채워지고 언제 null 인가.</b>
  * <ul>
- *   <li>{@code payload_location} — 원본 응답 전문을 둘 Object Storage 키다 (field-mapping G5).
- *       <b>그 저장소가 아직 없어 언제나 null 이다.</b> 있지도 않은 곳을 가리키는 키를 넣으면
- *       나중에 그 값을 믿고 원본을 찾으려는 코드가 생긴다</li>
- *   <li>{@code payload_hash} — 제공자 포트 경로({@code SYNC-01})에서는 <b>언제나 null 이다.</b>
+ *   <li><b>제공자 포트 경로({@code SYNC-01})는 둘 다 null 이다.</b>
  *       {@code FinancialAccountPort} 가 정규화된 {@code NormalizedTransaction} 만 내보내고
- *       원본 payload 는 어댑터 밖으로 나오지 않는다(의도된 설계) — 해시할 대상이 없다.
- *       정규화 결과를 해시해 넣으면 "원본 payload 의 SHA-256" 이라는 컬럼 의미가 거짓이 된다.
- *       <b>파일 Import 경로(BE-010)는 원본 행을 손에 들고 있으므로 그쪽에서 채운다</b></li>
+ *       원본 payload 는 어댑터 밖으로 나오지 않는다(의도된 설계) — 해시할 대상도, 저장할
+ *       전문도 없다. 정규화 결과를 해시해 넣으면 "원본 payload 의 SHA-256" 이라는 컬럼
+ *       의미가 거짓이 된다</li>
+ *   <li><b>파일 Import 경로는 둘 다 채운다.</b> 업로드한 파일 자체가 원본이라 저장 위치와
+ *       해시가 실재한다 — BE-007 의 {@code JdbcPosImportRepository} 가
+ *       {@code payload_location} 에 파일 저장 위치를, {@code payload_hash} 에 해시를 넣는다
+ *       ({@code record_type = 'POS_SALE'})</li>
  * </ul>
  *
- * <p>원문 payload 를 저장하지 않는 편이 계좌번호·Token 원문 금지와도 맞는다 —
- * 저장하지 않은 것은 샐 수 없다.
+ * <p>즉 두 컬럼이 비어 있다는 것은 <b>"원본 전문이 우리 손에 없었다"</b> 는 뜻이고,
+ * 그 자체가 감사 정보다. 없는 곳을 가리키는 키를 지어 넣지 않는다.
+ *
+ * <p>제공자 응답 전문을 저장하지 않는 편이 계좌번호·Token 원문 금지와도 맞는다 —
+ * 저장하지 않은 것은 샐 수 없다. 파일 Import 는 사용자가 올린 파일이라 사정이 다르다.
+ *
+ * <h2>POS·정산 원본도 이 테이블에 들어온다</h2>
+ * BE-007·008·009 가 {@code record_type = 'POS_SALE'} 등으로 같은 테이블을 쓴다.
+ * 중복 방어선은 소스 타입과 무관하게 성립한다 — 파일 유래 행은
+ * {@code external_record_id} 가 null 이라 {@code source_record_fingerprint_uq} 에,
+ * 제공자 거래는 {@code source_record_external_record_uq} 에 각각 걸린다.
+ * 두 유니크가 모두 {@code data_source_id} 로 시작하므로 소스끼리 서로를 막지도 않는다.
  */
 @Entity
 @Table(name = "source_record")
@@ -108,7 +119,7 @@ public class SourceRecordEntity {
 	@Column(name = "received_at", nullable = false)
 	private Instant receivedAt;
 
-	/** 저장소가 없어 채우지 않는다. 클래스 javadoc 참고. */
+	/** 제공자 포트 경로에서는 채우지 않는다 — 저장할 원본 전문이 없다. 클래스 javadoc 참고. */
 	@Column(name = "payload_location", length = 500)
 	private String payloadLocation;
 
@@ -158,7 +169,8 @@ public class SourceRecordEntity {
 	 *     가공하면 Seed 재적재 멱등이 깨진다
 	 * @param sourceFingerprint {@code externalRecordId} 가 없을 때만. 둘 다 null 이면
 	 *     {@code source_record_dedup_identity_ck} 가 INSERT 를 거부한다
-	 * @param payloadHash 원본 payload 의 SHA-256. 원문은 저장하지 않는다
+	 * @param payloadHash 원본 payload 의 SHA-256. 제공자 포트 경로에서는 해시할 전문이 없어
+	 *     언제나 {@code null} 이다 (클래스 javadoc)
 	 * @param receivedAt 수집 시각. 시계는 application 이 읽어 넘긴다
 	 */
 	public static SourceRecordEntity bankTransaction(long businessId, long dataSourceId,

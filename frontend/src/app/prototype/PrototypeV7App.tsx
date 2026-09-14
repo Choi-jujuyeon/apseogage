@@ -6,16 +6,21 @@ import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { SimulationExecution } from '@/features/job-status'
 import { PrototypeHistory } from '@/features/simulation-history'
+import { isSocialCallbackPath, SocialCallbackScreen } from '@/features/auth'
 import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/usePreviewDraft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 
   const SCREENS = [
     ['intro', '인트로'],
     ['login', '로그인'],
+    ['oauth', '소셜 로그인 · 돌아오는 중'],
     ['signup', '회원가입'],
     ['reset', '비밀번호 찾기'],
     ['reset-sent', '재설정 메일 발송'],
     ['reset-new', '새 비밀번호 설정'],
+    ['verify', '본인인증 · 계정 합치기'],
+    ['verify-login', '본인인증 · 로그인 후 확인'],
+    ['business', '가게 등록 · 선택'],
     ['guide', '연결 안내'],
     ['connect', '가게 연결 · 시작'],
     ['connect-toss', '가게 연결 · 설치 확인'],
@@ -60,6 +65,8 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
       onGo('sim-pick');
     };
     const requestNew = () => draft.revision ? setDraftDialog('new') : startNew();
+    /* FE-001-2 — 소셜 로그인이 실패해 되돌아온 사유. 로그인·회원가입 화면이 그대로 보여준다 */
+    const [socialNotice, setSocialNotice] = React.useState(null);
     const [connectionDraft, setConnectionDraft] = React.useState(null);
     const [classify, setClassify] = React.useState(null);
     const [applied, setApplied] = React.useState(null);
@@ -99,18 +106,32 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     /* full-bleed screens without the app chrome */
     /* 연결 이력이 없는 계정이면 연결 안내로, 있으면 대시보드로 */
     if (view === 'intro') return <prototypeWindow.IntroScreen onNext={() => setView('login')} />;
-    if (view === 'login') return <prototypeWindow.LoginScreen onNext={() => setView('guide')} onSignup={() => setView('signup')} onReset={() => setView('reset')} />;
+    /* 로그인한 계정이 본인인증을 안 했으면 최초 1회 하게 한다. 이미 했으면 VerifyScreen 이 바로 통과시킨다 */
+    if (view === 'login') return <prototypeWindow.LoginScreen socialNotice={socialNotice} onNext={() => setView('verify-login')} onSignup={() => setView('signup')} onReset={() => setView('reset')} />;
+    /*
+     * FE-001-2 — 제공자가 인가 코드를 달고 돌려보내는 자리 (AUTH-04).
+     * 첫 로그인이면 계정 합치기까지 안내하는 `#verify`, 다시 온 계정이면 `#verify-login` 이다.
+     * 카카오는 CI 를 주지 않으므로 본인인증은 그 화면이 이어받는다 (BR-024).
+     */
+    if (view === 'oauth') return <SocialCallbackScreen
+      onAuthenticated={isNewUser => { setSocialNotice(null); setView(isNewUser ? 'verify' : 'verify-login'); }}
+      onFailed={message => { setSocialNotice(message); setView('login'); }} />;
     if (view === 'reset') return <prototypeWindow.ResetScreen stage="ask" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-sent') return <prototypeWindow.ResetScreen stage="sent" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
-    if (view === 'signup') return <prototypeWindow.SignupScreen onNext={() => setView('guide')} onLogin={() => setView('login')} />;
+    /* FE-023 — 이메일 가입은 폼 안에서 본인인증을 마친다 (AUTH-15·16). 소셜 첫 로그인은 #verify 다 —
+       그 버튼 연결은 FE-001-2 다 */
+    if (view === 'signup') return <prototypeWindow.SignupScreen socialNotice={socialNotice} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    /* FE-001-3 — 연결할 가게를 먼저 정한다. 가게가 없으면 그 뒤 '연결 안내'가 성립하지 않는다 */
+    if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
       stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen previewConfirmed={!!connectionDraft}
       onPreview={() => setView('twin')} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
-    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} />;
+    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} />;
 
     const BARE = {
       twin: {
@@ -232,6 +253,8 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     /* 주소창 #해시로 화면을 기억해요 */
     const KEYS = SCREENS.map(([k]) => k);
     const fromHash = () => {
+      /* FE-001-2 — 소셜 콜백은 경로로 온다. OAuth 리다이렉트 주소에는 #fragment 를 쓸 수 없다 */
+      if (isSocialCallbackPath(prototypeWindow.location.pathname)) return 'oauth';
       const h = (prototypeWindow.location.hash || '').replace('#', '');
       if (h === 'ai' || h === 'ask') return 'sim-intro';
       return KEYS.includes(h) ? h : 'intro';

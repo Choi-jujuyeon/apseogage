@@ -238,11 +238,15 @@ public final class SimulationEngine {
 			throw new IllegalArgumentException("금액 계산이 overflow 됐다: " + overflow.getMessage(), overflow);
 		}
 
-		DailyRisk risk = computeDailyRisk(days, input.minimumReserve());
-		return new DailyLedger(input.storeId(), input.twinVersion(), input.baseDate(), days, risk);
+		// riskBasis.limitations 는 이 축의 유일한 한계 노출 지점이다 — DailyLedger 에는
+		// MonthlyProjection.limitations 같은 별도 최상위 필드가 없다.
+		DailyRiskBasis riskBasis = new DailyRiskBasis(
+				input.baseDate(), input.baseDate().plusDays(29), "DAILY", input.limitations());
+		DailyRisk risk = computeDailyRisk(days, input.minimumReserve(), riskBasis);
+		return new DailyLedger(ENGINE_VERSION, input.storeId(), input.twinVersion(), input.baseDate(), days, risk);
 	}
 
-	private DailyRisk computeDailyRisk(List<DailyLedger.Day> days, Money minimumReserve) {
+	private DailyRisk computeDailyRisk(List<DailyLedger.Day> days, Money minimumReserve, DailyRiskBasis riskBasis) {
 		int lowestIndex = 0;
 		for (int i = 1; i < days.size(); i++) {
 			if (days.get(i).endingBalance().isLessThan(days.get(lowestIndex).endingBalance())) {
@@ -283,7 +287,8 @@ public final class SimulationEngine {
 				maximumShortfall,
 				minimumReserveMargin,
 				cashGapRecoveryAt,
-				reserveRecoveryAt);
+				reserveRecoveryAt,
+				riskBasis);
 	}
 
 	/**

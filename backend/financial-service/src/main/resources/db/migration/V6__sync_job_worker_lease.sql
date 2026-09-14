@@ -12,7 +12,11 @@
 -- 취소(cancel_requested_at·cancelled_at)는 넣지 않는다 — JOB-04 는 이번 범위가 아니고,
 -- 쓰지 않을 컬럼을 미리 만들면 그게 계약인 줄 알고 참조하는 코드가 생긴다.
 --
--- V1 은 적용된 파일이라 고치지 않는다. 정정은 여기부터 쌓는다.
+-- V1 은 적용된 파일이라 고치지 않는다.
+--
+-- 처음에 V5 로 만들었다가 V6 으로 밀었다 — Develop 에 V5__settlement_assumptions.sql(BE-008)이
+-- 먼저 들어왔다. 같은 번호에 다른 파일이면 이미 적용한 DB 가 checksum 불일치로 기동을 거부한다.
+-- 두 파일은 건드리는 테이블이 겹치지 않아(settlement_assumption* vs sync_job) 순서는 무관하다.
 --
 -- ── 인덱스 이름 규칙: {table}_{purpose}_{kind} 접미 ───────────
 --

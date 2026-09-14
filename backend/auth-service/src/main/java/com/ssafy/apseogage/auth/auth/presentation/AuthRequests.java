@@ -18,11 +18,17 @@ public final class AuthRequests {
 	}
 
 	/** AUTH-02 회원가입. */
+	/**
+	 * @param identityVerificationId 가입 전 본인인증(AUTH-15·16)에서 {@code VERIFIED} 된 식별자.
+	 *     <b>선택</b>이다 — 필수로 만들면 소셜 가입·기존 클라이언트가 한꺼번에 깨진다.
+	 *     화면이 필수로 강제하고, 값이 오면 서버가 CI 행을 만든다
+	 */
 	public record Signup(
 			String email,
 			String password,
 			String nickname,
-			boolean termsAgreed) {
+			boolean termsAgreed,
+			String identityVerificationId) {
 	}
 
 	/** AUTH-03 로그인. */

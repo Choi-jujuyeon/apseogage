@@ -18,3 +18,19 @@ spring:
       timeout: 1s
       host: localhost
       port: ${REDIS_PORT:6379}
+
+apseogage:
+  auth:
+    identity:
+      # 한 사람이 테스트 계정을 여러 개 만들어야 할 때만 켠다.
+      #
+      # PortOne 테스트 채널도 CI 를 실값으로 준다 (Spec 2026-09-11-portone §실연동).
+      # 즉 사람이 다르면 CI 도 다르고, 팀원은 각자 폰으로 그냥 가입된다. 막히는 것은
+      # **같은 사람이 두 번째 계정을 만들 때**뿐이고, 그것이 FR-AUTH-009 가 의도한 동작이다.
+      #
+      # 그래서 기본은 꺼둔다 — 실채널과 같게 동작하는 쪽이 기본이어야 한다.
+      shared-ci-test-mode: ${PORTONE_SHARED_CI_TEST_MODE:false}
+    password-reset:
+      # 메일 발송(S15P21A308-416)이 없어 링크를 받을 수 없다. 로컬에서만 Token 을
+      # 응답으로 받아 재설정을 확인한다. 운영(prod)은 이 파일을 읽지 않는다.
+      expose-token-test-mode: ${PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE:true}

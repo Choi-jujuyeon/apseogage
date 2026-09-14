@@ -81,8 +81,8 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("V5 가 적용되고 sync_job 워커 lease 가 준비됐다 (SYNC-01 · BE-004-2)")
-	void v5PreparesTheSyncJobWorkerLease() throws Exception {
+	@DisplayName("V6 이 적용되고 sync_job 워커 lease 가 준비됐다 (SYNC-01 · BE-004-2)")
+	void v6PreparesTheSyncJobWorkerLease() throws Exception {
 		try (Connection c = dataSource.getConnection()) {
 			try (PreparedStatement ps = c.prepareStatement(
 					"SELECT success FROM " + SCHEMA + "." + HISTORY + " WHERE version = '5'");
@@ -130,11 +130,11 @@ class FlywayMigrationTest {
 								+ " WHERE table_schema = '" + SCHEMA + "'"
 								+ " AND table_name <> '" + HISTORY + "'")) {
 			rs.next();
-			// V1 28개 + V3 2개(recurring_bulk_confirm, recurring_bulk_confirm_item — S15P21A308-237).
+			// V1 28개 + V3 2개(반복 확인) + V5 2개(입금 가정·이력 — S15P21A308-239 / BE-008).
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(30);
+					.isEqualTo(32);
 		}
 	}
 

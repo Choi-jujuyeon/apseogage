@@ -30,11 +30,31 @@ public record OperatingPolicy(
 	public static final BigDecimal MIN_RESERVE_RATIO = new BigDecimal("0.10");
 	public static final BigDecimal MAX_RESERVE_RATIO = new BigDecimal("0.70");
 
+	/** V2 {@code scenario_version_operating_policy_ck}가 요구하는 고정 리터럴 (BE-032 REVIEW HIGH-1). */
+	public static final String BASIS_BASELINE_REVENUE = "BASELINE_REVENUE";
+	public static final String TARGET_METRIC_MONTH_END_CASH_BALANCE = "MONTH_END_CASH_BALANCE";
+	public static final String POLICY_VERSION_V6_20260908 = "V6_20260908";
+
 	public OperatingPolicy {
 		Objects.requireNonNull(profileType, "profileType");
 		Objects.requireNonNull(basis, "basis");
 		Objects.requireNonNull(targetMetric, "targetMetric");
 		Objects.requireNonNull(policyVersion, "policyVersion");
+
+		// BE-032 REVIEW HIGH-1 — basis/targetMetric/policyVersion 는 계약상 상수다. requireNonNull 만으로는
+		// 임의 문자열이 통과해 toJson() 의 손조립 JSON에 그대로 이스케이프 없이 들어간다. 값 자체를 고정
+		// 리터럴로 강제하면 따옴표·중복 키를 심을 자유도가 애초에 없어진다 — DB CHECK 이전에 여기서 막는다.
+		if (!BASIS_BASELINE_REVENUE.equals(basis)) {
+			throw new IllegalArgumentException("basis 는 " + BASIS_BASELINE_REVENUE + " 여야 한다: " + basis);
+		}
+		if (!TARGET_METRIC_MONTH_END_CASH_BALANCE.equals(targetMetric)) {
+			throw new IllegalArgumentException(
+					"targetMetric 은 " + TARGET_METRIC_MONTH_END_CASH_BALANCE + " 여야 한다: " + targetMetric);
+		}
+		if (!POLICY_VERSION_V6_20260908.equals(policyVersion)) {
+			throw new IllegalArgumentException(
+					"policyVersion 은 " + POLICY_VERSION_V6_20260908 + " 여야 한다: " + policyVersion);
+		}
 
 		if (profileType == ProfileType.KEEP_RESERVE) {
 			if (reserveRatio == null) {
@@ -53,5 +73,26 @@ public record OperatingPolicy(
 	public enum ProfileType {
 		KEEP_RESERVE,
 		MAX_REVENUE
+	}
+
+	/**
+	 * {@code scenario_version.operating_policy} 저장용 JSON (BE-032,
+	 * Spec 2026-09-14-be032-operating-policy-and-card-schedule-storage).
+	 *
+	 * <p>V2 {@code scenario_version_operating_policy_ck}가 요구하는 5개 키
+	 * ({@code profileType}·{@code reserveRatio}·{@code basis}·{@code targetMetric}·
+	 * {@code policyVersion})만 채운다. {@code basis}·{@code targetMetric}·{@code policyVersion}은
+	 * canonical 생성자가 고정 리터럴로만 강제하므로(REVIEW HIGH-1) 이 문자열 연결에 따옴표·중복 키가
+	 * 섞일 수 없다 — 객체가 존재한다는 사실 자체가 이미 안전한 값임을 보장한다. {@code toJson()}이
+	 * Jackson 대신 손으로 조립하는 이유는 {@code application.yml}의
+	 * {@code spring.jackson.default-property-inclusion: non_null} 때문이다 — ObjectMapper로 바꾸면
+	 * {@code MAX_REVENUE}의 {@code reserveRatio":null} 키 자체가 생략되어 V2 CHECK의
+	 * {@code ?& ARRAY[...'reserveRatio'...]} 조건에 걸려 저장이 항상 실패한다.
+	 */
+	public String toJson() {
+		String ratio = reserveRatio == null ? "null" : reserveRatio.toPlainString();
+		return "{\"profileType\":\"" + profileType + "\",\"reserveRatio\":" + ratio
+				+ ",\"basis\":\"" + basis + "\",\"targetMetric\":\"" + targetMetric
+				+ "\",\"policyVersion\":\"" + policyVersion + "\"}";
 	}
 }

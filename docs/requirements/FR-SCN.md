@@ -25,7 +25,7 @@
 | [BE-033](../요구사항%20정의서.md#work-be-033) | 허용 실행 월 기반 자동 배치·Simulation 후보 평가 구현 | 최태선 | Highest | FR-SCN-018, FR-SCN-030 |
 | [BE-034](../요구사항%20정의서.md#work-be-034) | Hard Constraint·실행 월·금융/사업 제약 Validator 구현 | 최태선 | Highest | FR-SCN-023, FR-SCN-027, FR-SCN-030 |
 | [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-SCN-022 |
-| [BE-043](../요구사항%20정의서.md#work-be-043) | 시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
+| [BE-043](../요구사항%20정의서.md#work-be-043) | 시나리오 DRAFT·SAVED·ACTIVE·ARCHIVED 생명주기 구현 | 박재명 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
 | [BE-044](../요구사항%20정의서.md#work-be-044) | Preview·최종 리포트·히스토리 평가 버전 분리 구현 | 최태선 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017 |
 | [FE-010](../요구사항%20정의서.md#work-fe-010) | 직접 카드·복수 효과·잠금·타임라인 계획 편집기 구현 | 박상은 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020, FR-SCN-026 |
 | [FE-011](../요구사항%20정의서.md#work-fe-011) | 직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현 | 박상은 | Highest | FR-SCN-003, FR-SCN-004, FR-SCN-006, FR-SCN-007, FR-SCN-009, FR-SCN-010, FR-SCN-011, FR-SCN-012, FR-SCN-013, FR-SCN-014, FR-SCN-015, FR-SCN-016, FR-SCN-017, FR-SCN-020, FR-SCN-022 |

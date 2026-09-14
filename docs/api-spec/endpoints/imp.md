@@ -1,8 +1,22 @@
 # Import API
 
+> 2026-09-14 S15P21A308-240 / BE-009: 대표 배달사로 쿠팡이츠를 지정했고
+> [이미지 기준 XLSX 파서](../../specs/2026-09-14-coupang-settlement-import-be009.md)를 구현했다.
+> 입금일 없이 금액을 읽는 내부 결과이며 DB/현금흐름 반영 성공은 아니다. 아래 공개 HTTP 계약은 계속 REVIEW다.
+> 현재 파일명만 보관하는 프론트 화면과 연결할 Controller/Gateway 경로는 구현되지 않았다.
+
+> 2026-09-14 S15P21A308-239 / BE-008: FR-DATA-008은 POS·확인된 계좌 정산 입금에서 가정을 추정하고 사용자에게 확인하는 흐름으로 변경 승인됐다. 이 페이지의 파일 검증/Import 계약과 기존 어댑터는 유지한다. 가정 조회·결정은 [FIN-I08/09](../internal/settlement-assumptions.md)로 분리하며 IMP 요청에 추정값을 원본처럼 넣지 않는다. 공개 가정 확인 경로는 아직 REVIEW/미연결이다.
+
 > ID 접두사: `IMP` · 등록 3건 · 기준 버전: v1.5
 
 CSV·정산 파일 검증과 반영 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
+
+> 2026-09-14 · S15P21A308-236 / BE-007: 표준 POS CSV의 내부 정규화·저장 단계를
+> [236 Spec](../../specs/2026-09-14-pos-standard-import-be007.md)에 구현했다.
+> 이는 아래 IMP 엔드포인트 구현/승인이 아니다. 업로드 원본 저장·import_file 등록·상태 전이와
+> 정상 행 선택 처리는 BE-010 호출자 범위다. `Content-Type: application/json`과 Binary
+> Request Part의 전송 방식 충돌을 해소하고 Gateway 공개 경로를 연결해야 프론트에서 사용할 수 있다.
+> 아래 HTTP 계약은 REVIEW를 유지한다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |

@@ -59,8 +59,8 @@ class AuthConcurrencyRegressionTest {
 		long usersBefore = appUserRepository.count();
 
 		List<Outcome> outcomes = runTogether(
-				() -> localAuthService.signupIdempotent(key, email, OLD_PASSWORD, "김사장", true),
-				() -> localAuthService.signupIdempotent(key, email, OLD_PASSWORD, "김사장", true));
+				() -> localAuthService.signupIdempotent(key, email, OLD_PASSWORD, "김사장", true, null),
+				() -> localAuthService.signupIdempotent(key, email, OLD_PASSWORD, "김사장", true, null));
 
 		assertThat(outcomes).allMatch(Outcome::succeeded);
 		assertThat(appUserRepository.count()).isEqualTo(usersBefore + 1);
@@ -75,7 +75,7 @@ class AuthConcurrencyRegressionTest {
 		String email = uniqueEmail("signup-status-race");
 		UUID key = UUID.randomUUID();
 		SignupResult created = localAuthService.signupIdempotent(
-				key, email, OLD_PASSWORD, "김사장", true);
+				key, email, OLD_PASSWORD, "김사장", true, null);
 
 		try (var blocker = dataSource.getConnection()) {
 			blocker.setAutoCommit(false);
@@ -88,7 +88,7 @@ class AuthConcurrencyRegressionTest {
 
 			try (var executor = Executors.newSingleThreadExecutor()) {
 				var replay = executor.submit(() -> capture(() -> localAuthService.signupIdempotent(
-						key, email, OLD_PASSWORD, "김사장", true)));
+						key, email, OLD_PASSWORD, "김사장", true, null)));
 				try {
 					await().atMost(10, TimeUnit.SECONDS)
 							.until(this::hasAuthRequestWaitingForDatabaseLock);

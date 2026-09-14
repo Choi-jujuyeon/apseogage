@@ -192,7 +192,7 @@ public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, L
 	 * 진행 정보 갱신 (FR-JOB-009).
 	 *
 	 * <p>{@code progressPercent} 는 <b>모르면 null 을 넘긴다.</b> 전체 건수를 알 때만 채운다 —
-	 * 추정 백분율을 만들지 않는다 (JOB-01). V5 가 이 컬럼을 NULL 허용으로 바꾼 이유다.
+	 * 추정 백분율을 만들지 않는다 (JOB-01). V6 이 이 컬럼을 NULL 허용으로 바꾼 이유다.
 	 *
 	 * @param stageProgress {@code StageProgress} 를 직렬화한 JSON. 슬라이스별 완전/불완전이 여기 남는다
 	 */

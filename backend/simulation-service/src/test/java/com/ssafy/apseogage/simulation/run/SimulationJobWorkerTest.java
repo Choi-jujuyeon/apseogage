@@ -71,6 +71,9 @@ class SimulationJobWorkerTest {
 	private static final long BUSINESS_ID = 77L;
 	private static final long STORE_ID = 42L;
 	private static final String SCENARIO_ID = "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF";
+	private static final long OTHER_BUSINESS_ID = 88L;
+	// scenario.public_id 는 전역 UNIQUE 다 — 다른 사업자 fixture 는 별도 public_id 가 필요하다.
+	private static final String SCENARIO_ID_OTHER_BUSINESS = "scn_other_business_fixture_0002";
 
 	@Autowired SimulationJobIntake intake;
 	@Autowired SimulationJobWorker worker;
@@ -95,6 +98,9 @@ class SimulationJobWorkerTest {
 		jobs.deleteAll();
 		outbox.deleteAll();
 		twins.reset();
+		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, 7L);
+		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, 7L);
 	}
 
 	/**
@@ -604,25 +610,25 @@ class SimulationJobWorkerTest {
 		void sweepFindsBusinessesWithQueued() {
 			// 스케줄러는 테스트에서 꺼져 있어 이 쿼리(DISTINCT + Limit)가 실행된 적이 없다.
 			String mine = accepted("w-c7");
-			intake.accept(new IntakeCommand(88L, STORE_ID, SCENARIO_ID, JobType.SIMULATION,
-					7L, 18L, Map.of(), "w-c8", "req-w-c8"));
+			intake.accept(new IntakeCommand(OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS,
+					JobType.SIMULATION, 7L, 18L, Map.of(), "w-c8", "req-w-c8"));
 
 			assertThat(jobs.findBusinessIdsWithQueued(Limit.of(50)))
-					.containsExactlyInAnyOrder(BUSINESS_ID, 88L);
+					.containsExactlyInAnyOrder(BUSINESS_ID, OTHER_BUSINESS_ID);
 
 			worker.dispatch(mine);
 
 			assertThat(jobs.findBusinessIdsWithQueued(Limit.of(50)))
 					.as("끝난 Job 의 사업장은 더 이상 대상이 아니다")
-					.containsExactly(88L);
+					.containsExactly(OTHER_BUSINESS_ID);
 		}
 
 		@Test
 		@DisplayName("사업장이 다르면 서로 막지 않는다")
 		void differentBusinessesRunIndependently() {
 			String mine = accepted("w-c5");
-			String other = intake.accept(new IntakeCommand(88L, STORE_ID, SCENARIO_ID, JobType.SIMULATION,
-					7L, 18L, Map.of(), "w-c6", "req-w-c6")).jobId();
+			String other = intake.accept(new IntakeCommand(OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS,
+					JobType.SIMULATION, 7L, 18L, Map.of(), "w-c6", "req-w-c6")).jobId();
 			tx.executeWithoutResult(s -> jobs.claimForRun(mine, "other-worker",
 					Instant.now().plusSeconds(60), Instant.now()));
 
@@ -869,6 +875,48 @@ class SimulationJobWorkerTest {
 			assertThat(snapshot.get("minimumReserveAmount").asLong()).isEqualTo(500_000L);
 			assertThat(snapshot.get("engineVersion").asText())
 					.isEqualTo(com.ssafy.apseogage.simulation.engine.domain.SimulationEngine.ENGINE_VERSION);
+		}
+
+		@Test
+		@DisplayName("DAILY 행에는 confidence·events 가 저장되고 MONTHLY 행은 null이다 (BE-021~027 §1-3)")
+		void dailyRowsPersistConfidenceAndEvents() throws Exception {
+			String jobId = accepted("w-tl7");
+			worker.dispatch(jobId);
+
+			long runId = runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()
+					.getSimulationRunId();
+			List<SimulationTimeline> daily = timelines.findByRunAndGranularity(runId, "DAILY");
+			List<SimulationTimeline> monthly = timelines.findByRunAndGranularity(runId, "MONTHLY");
+
+			daily.forEach(row -> assertThat(row.getConfidence())
+					.as("StubTwinSnapshotPort 는 confidenceLevel=HIGH 고정이다")
+					.isEqualTo("HIGH"));
+			monthly.forEach(row -> {
+				assertThat(row.getConfidence()).as("MONTHLY 행은 신뢰 수준 개념이 없다").isNull();
+				assertThat(row.getEvents()).as("MONTHLY 행은 이벤트 개념이 없다").isNull();
+			});
+
+			// StubTwinSnapshotPort 의 2026-03-10 EXPECTED +200,000(IN) 이 daily[8] 에 접힌다.
+			SimulationTimeline expectedDay = daily.get(8);
+			var events = objectMapper.readTree(expectedDay.getEvents());
+			assertThat(events).hasSize(1);
+			var event = events.get(0);
+			assertThat(event.get("direction").asText()).isEqualTo("IN");
+			assertThat(event.get("amount").asLong()).isEqualTo(200_000L);
+			assertThat(event.get("status").asText()).isEqualTo("EXPECTED");
+			// spring.jackson.default-property-inclusion=non_null 이라 null 값 키는 아예 빠진다.
+			assertThat(event.has("eventId")).as("StubTwinSnapshotPort 는 eventId 를 채우지 않는다").isFalse();
+			assertThat(event.has("sourceType")).isFalse();
+			assertThat(event.has("label")).as("label 은 항상 null — NFR-006 확인").isFalse();
+
+			// 2026-03-20 PLANNED -1,000,000(OUT) 이 daily[18] 에 접힌다.
+			SimulationTimeline plannedDay = daily.get(18);
+			var plannedEvents = objectMapper.readTree(plannedDay.getEvents());
+			assertThat(plannedEvents).hasSize(1);
+			assertThat(plannedEvents.get(0).get("direction").asText()).isEqualTo("OUT");
+			assertThat(plannedEvents.get(0).get("amount").asLong())
+					.as("amount 는 방향과 분리한 절대값이다").isEqualTo(1_000_000L);
+			assertThat(plannedEvents.get(0).get("status").asText()).isEqualTo("PLANNED");
 		}
 
 		@Test

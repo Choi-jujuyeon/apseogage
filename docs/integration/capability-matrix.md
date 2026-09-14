@@ -1,5 +1,9 @@
 # 외부 연동 Capability Matrix
 
+> **2026-09-14 · S15P21A308-239 / BE-008 · FR-DATA-008 재확인:** 사용자 제공 `SSAFY_교육용_금융망_API_Inferface_예제.xlsx`의 CREDIT_CARD_10/12는 카드 이용자 결제·청구 데이터다. 가맹점 공제액/정산 예정일 제공 근거로 사용할 수 없다. [Toss Place Payment 공식 문서](https://docs.tossplace.com/reference/open-api/payment.html)는 결제/취소금액·시각, cardDetails(매입사 포함), settlementType/settlementSubject를 제공하지만 공제액·순입금액·입금예정일은 해당 객체에 없다. 문서 확인이며 실제 계정 API 수집 완료를 뜻하지 않는다.
+>
+> 사용자 승인 변경으로 BE-008은 필수 파일 Import 대신 POS 매출·확인된 은행 정산 입금에서 계산한 가정을 사용자에게 확인한다. 추정은 원본 필드가 아니며 실효 공제율/달력일 지연으로 별도 보관한다. 기존 파일 변환 규칙은 유지한다. [계약·제약](../api-spec/internal/settlement-assumptions.md).
+
 > INF-001 · 외부 금융·POS·정산 연동 범위 및 접근성 검증
 > 브랜치 `chore/infra-integration-poc-S15P21A308-229` · 기준일 2026-09-08
 > 관련 요구사항 FR-DATA-001~018, FR-DATA-023, FR-DATA-024, BR-045
@@ -41,10 +45,10 @@
 | 1 | SSAFY 교육용 금융망 API | 계좌·거래·대출·마이너스통장 | **확보** (apiKey + userKey) | `CONFIRMED` (문서 + 호출, 2026-09-09) | Mock Adapter + 12개월 Seed | **김민서** |
 | 2 | Toss Place Open API | POS 주문·결제 | 미확보 (개발자센터 가입·앱 등록 필요) | `ASSUMED` (문서만) | 표준 POS 파일 Import (`POS_SALES`) | **미지정** — 개발자센터 가입·앱 등록 담당자 필요 |
 | 3 | 카드 정산 예정내역 엑셀 | 정산 파일 | 미확보 (실제 샘플 없음) | `UNKNOWN` (열 이름) / `ASSUMED` (개념 항목) | Mock Adapter + Seed. 실제 파싱은 샘플 확보 후 | **미지정** — 실제 파일 확보 담당자 필요 |
-| 4 | 배달 정산내역 엑셀 | 정산 파일 | 미확보 (실제 샘플 없음) | `UNKNOWN` (열 이름) / `ASSUMED` (개념 항목) | Mock Adapter + Seed. 실제 파싱은 샘플 확보 후 | **미지정** — 실제 파일 확보 담당자 필요 |
+| 4 | 쿠팡이츠 매출·정산 파일 (BE-009) | 정산 파일 | 이미지 구조의 XLSX 가정 승인, 실제 파일 미확보 | 사용자 승인 가정 양식 / 실제 파일 호환 미검증 | Financial 금액 파서 구현. 공개 업로드·반영 미연결 | 박재명 — S15P21A308-240 |
 | 5 | 외부 상권 데이터 (FR-AI-017) | 상권·업종 통계 | **미조사** | **미조사 / INF-001 범위 판단 필요** (OI-019) | 미정 | **미지정** — INF-001 범위 판단 후 지정 |
 
-**담당자 5칸 중 4칸이 `미지정` 이다.** INF-001 완료 기준이 "연동별 사용 가능 필드·제약·
+**담당자 5칸 중 3칸이 `미지정` 이다.** INF-001 완료 기준이 "연동별 사용 가능 필드·제약·
 **담당자**·대체 입력 경로가 문서화되고" 를 요구하므로 이 칸이 비어 있는 동안은 완료 기준
 미달이다. 추측으로 사람 이름을 넣지 않는다 — 정해지면 채운다 (OI-022).
 
@@ -380,27 +384,21 @@ DB 를 거치지 않았으므로 **FR-DATA-011 의 저장 멱등성("동일 파�
 `data_source.provider = DELIVERY_SETTLEMENT_FILE` · `import_file.file_type = DELIVERY_SETTLEMENT`
 · `settlement_expectation.payment_channel = DELIVERY`
 
-**실제 샘플 없음.** 개념 항목만 `ASSUMED` (OI-003).
+2026-09-14 S15P21A308-240 / BE-009: 사용자가 **쿠팡이츠**를 대표 배달사로 지정했다.
+공식 안내 및 헤더 이미지에서 확인한 내용은 [구현 Spec](../specs/2026-09-14-coupang-settlement-import-be009.md)에 출처와 함께 기록했다.
+사용자가 이미지와 같은 XLSX 구조를 가정해 구현하도록 승인했다. `COUPANG_EATS_IMAGE_V1`
+파서는 입금일 없이 금액을 읽고 원본 행을 추적한다. 실제 쿠팡 파일 검증 완료와 구분한다(OI-003·016).
 
-| 개념 항목 | 상태 | 확인 방법 | → `settlement_expectation` |
-| --- | --- | --- | --- |
-| 주문금액 (고객 결제액) | `ASSUMED` | 문서 | `gross_amount` |
-| 중개이용료 (+VAT) | `ASSUMED` | 문서 | `deduction_amount` 합산 성분 |
-| 결제정산이용료 / PG수수료 (+VAT) | `ASSUMED` | 문서 | `deduction_amount` 합산 성분 |
-| 배달비 (+VAT) | `ASSUMED` | 문서 | `deduction_amount` 합산 성분 |
-| 최종지급액 | `ASSUMED` | 문서 | `expected_net_amount` |
-| 정산일 / 지급일 | `ASSUMED` | 문서 | `expected_settlement_at` |
-| 정산 기간 (주 단위 등) | `UNKNOWN` | — | `sales_period_start` / `sales_period_end` |
+| 개념 항목 | 현재 근거 | 목적지 적용 조건 |
+| --- | --- | --- |
+| 판매자 매출 / 고객 결제액 | 이미지 기준 별도 금액으로 파싱 | 실제 현금 유입으로 변환하지 않음 |
+| 비용 합계 / 구성 성분 / 세금 | 상위 경로별 금액과 합계 관계 검사 | 합계와 성분을 중복 합산하지 않음 |
+| 초기 / 최종 정산과 환급 | 각각 원본 값 유지 | 반영할 기준을 자동 선택하거나 환급을 재합산하지 않음 |
+| 정산·출금·입금 시점 | 입금일은 금액 Import 필수값 아님 | 날짜 없는 사실은 `expected_settlement_at` 미매핑 |
+| 주문/기간 단위·식별자 | 파일 해시·시트·실제 행·셀을 보존 | 원본 위치를 거래 중복 키로 대신 사용하지 않음 |
 
-근거: [배민외식업광장 부가세 신고 FAQ](https://ceo.baemin.com/guide/6249) 및 공개 수수료 구조
-설명 — 정산금 = 주문금액 − 중개이용료 − 결제정산이용료 − 배달비 (각 항목 부가세 10% 별도).
-
-- **공제 성분이 여러 열로 쪼개져 온다.** `settlement_expectation.deduction_amount` 는
-  BIGINT 단일 컬럼이므로 **합계만** 저장하고, 성분 내역은 `cash_flow_event.event_metadata`
-  (JSONB) 에 원본 열 이름 그대로 보존한다. 합계로 뭉개면 FR-DATA-009 의 "공제액" 은
-  만족하지만 사용자가 근거를 볼 수 없다.
-- 건별 파일이면 `sales_date`, 기간 집계 파일이면 `sales_period_start`/`end` 를 쓴다.
-  둘 중 어느 형태인지는 샘플을 봐야 안다 (OI-003).
+과거 배민 자료를 근거로 적은 단순 공제 공식과 고객 결제액=주문 매출 가정은
+쿠팡이츠 구현 기준으로 사용하지 않는다. 문서로 확인한 용어와 실제 파싱 성공을 구분한다.
 
 ## 6. 스키마 이름 불일치 (구현 전 정리 필요)
 

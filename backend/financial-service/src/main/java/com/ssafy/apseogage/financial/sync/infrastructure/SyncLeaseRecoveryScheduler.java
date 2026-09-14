@@ -83,7 +83,7 @@ public class SyncLeaseRecoveryScheduler {
 			if (requeued > 0) {
 				// ─ 진단 ─ attempt_no 소모 원인을 구분해 남긴다. 이 로그가 없으면
 				// "lease 가 짧아서 산 워커가 회수된 것" 과 "제공자가 계속 실패한 것" 을
-				// 나중에 구분할 수 없고, TTL 과소를 진단할 방법이 사라진다 (OI-042).
+				// 나중에 구분할 수 없고, TTL 과소를 진단할 방법이 사라진다 (OI-047).
 				log.warn("lease 회수 — attempt 소모 원인=LEASE_EXPIRED jobId={} attempt={}/{} "
 								+ "lease={} 만료후={}초 worker={}",
 						job.publicId(), job.attemptNo(), job.maxRetries(), properties.leaseDuration(),

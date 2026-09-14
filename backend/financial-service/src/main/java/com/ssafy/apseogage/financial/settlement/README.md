@@ -4,12 +4,12 @@
 |---|---|
 | 서비스 | `financial-service` |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-006, FR-REC-003, FR-REC-005, BR-001, BR-002 |
+| 요구사항 | FR-DATA-006·008, FR-REC-003·005·006, BR-001~004·013·043 |
 
 ## 이 폴더가 책임지는 것
 
 1. **POS 매출은 현금 유입이 아니다** (BR-001). 정산 입금이 들어와야 현금이다.
-2. 정산 예정은 `EXPECTED` 다 (BR-002). 실제 입금과 매칭되면 `OBSERVED` 로 바뀐다.
+2. 정산 예정은 `EXPECTED` 다 (BR-002). 대사하면 기존 은행 `OBSERVED`와 연결하고 예상과 실제를 중복 합산하지 않는다. 별도 실제 입금을 복제하지 않는다.
 3. 매칭 실패분을 조용히 버리지 않는다 — 미대사로 남긴다.
 
 ## 담당 테이블
@@ -17,8 +17,13 @@
 - `POS_DAILY_SALES`
 - `SETTLEMENT_EXPECTATION`
 - `SETTLEMENT_MATCH`
+- `SETTLEMENT_ASSUMPTION` / `SETTLEMENT_ASSUMPTION_REVISION` — BE-008 사용자 승인 가정 및 추정 원본 이력. 실제 입금·Twin 반영을 의미하지 않는다.
+
+BE-008은 확인된 정산 입금과 POS 자료를 읽어 유일한 안정적 패턴을 제안한다. 표본이 부족하면 직접 입력/보류하고, 숫자는 승인된 가정만 미래 EXPECTED 계산에 사용한다. 일수는 달력일이며 공휴일을 추측하지 않는다. 대사 및 Twin 생성은 각 소유 기능에서 연결한다. [S15P21A308-239 Spec](../../../../../../../../../../docs/specs/2026-09-14-settlement-assumption-be008.md).
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
+
+정산 가정 설명은 기존 AI-I02를 사용한다(FR-AI-010·013·019·020). Financial이 수치와 미확정 상태를 제공하고 설명·확인 질문을 검증한다. AI는 승인·원장 쓰기를 하지 않는다. DB 조회가 끝난 뒤 별도 설명 요청에서만 AI를 호출하며, AI 장애가 원래 추정 조회·결정 저장을 막지 않는다.
 
 ## 레이어
 

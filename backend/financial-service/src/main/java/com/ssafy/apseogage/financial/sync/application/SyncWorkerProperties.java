@@ -44,7 +44,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     건별 커밋이면 700건에 700 커밋이 되고, 청크만 쓰면 충돌 1건이 성공분까지 롤백시킨다
  * @param leaseDuration 실행 lease 길이. <b>임의 기본값 5분.</b> 계좌 하나 처리를 60초로
  *     <b>추정</b>하고 안전계수 5 를 곱한 값이다 — 실측이 아니다. real 어댑터가 붙은 뒤
- *     36개월 단일 호출 소요를 재서 다시 정한다 (OI-042)
+ *     36개월 단일 호출 소요를 재서 다시 정한다 (OI-047)
  * @param heartbeatInterval 참고값. 실제 heartbeat 는 슬라이스 사이에서만 치므로 주기가 아니라
  *     계좌 처리 시간에 좌우된다. 현재 코드는 이 값을 읽지 않는다
  */

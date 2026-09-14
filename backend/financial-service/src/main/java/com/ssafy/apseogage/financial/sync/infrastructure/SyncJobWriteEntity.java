@@ -96,7 +96,7 @@ public class SyncJobWriteEntity {
 	private SyncJobStatus status;
 
 	/**
-	 * V5 에서 NULL 허용으로 바뀌었다. 같은 단위의 전체 수를 알 때만 채운다.
+	 * V6 에서 NULL 허용으로 바뀌었다. 같은 단위의 전체 수를 알 때만 채운다.
 	 *
 	 * <p>{@code int} 가 아니라 {@link Integer} 인 것이 핵심이다 — 모른다(null)와
 	 * 아무것도 못 했다(0)는 다르고, 원시 타입이면 그 구분이 사라진다.
@@ -185,7 +185,7 @@ public class SyncJobWriteEntity {
 	@Column(name = "request_hash", length = 64)
 	private String requestHash;
 
-	// ── V5 워커 lease ────────────────────────────────────────────
+	// ── V6 워커 lease ────────────────────────────────────────────
 
 	@Column(name = "worker_id", length = 100)
 	private String workerId;
@@ -239,7 +239,7 @@ public class SyncJobWriteEntity {
 		job.retryCount = 0;
 		job.maxRetries = MAX_RECOVERY_ATTEMPTS;
 		job.attemptNo = 0;
-		// progressPercent 는 null 로 둔다 — 전체 건수를 모르는 시점이다 (V5 · JOB-01).
+		// progressPercent 는 null 로 둔다 — 전체 건수를 모르는 시점이다 (V6 · JOB-01).
 		job.requestedAt = now;
 		job.createdAt = now;
 		job.updatedAt = now;

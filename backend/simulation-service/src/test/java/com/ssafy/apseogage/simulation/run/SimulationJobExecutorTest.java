@@ -72,12 +72,17 @@ class SimulationJobExecutorTest {
 	@Autowired
 	private SimulationTimelineRepository timelines;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
 	@BeforeEach
 	void reset() {
 		// 실행이 붙은 뒤로 Job 은 Run·Result 를 남긴다. FK 순서대로 지운다.
 		cleanRunsAndResults();
 		jobs.deleteAll();
 		processed.deleteAll();
+		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF", 7L);
 	}
 
 	/** 다른 테스트 클래스의 {@code jobs.deleteAll()} 이 FK 에 걸리지 않게 여기서 만든 행은 여기서 치운다. */
