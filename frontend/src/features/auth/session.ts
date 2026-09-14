@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { setAccessTokenProvider } from '@/shared/api'
 
 export interface SessionUser {
   userId: string
@@ -77,3 +78,9 @@ export const useSession = create<SessionState>((set) => ({
     set({ accessToken: null, refreshToken: null, user: null })
   },
 }))
+
+/**
+ * 보호 API 호출에 Bearer 를 싣는다. 여기가 유일한 등록 지점이다 — 화면마다 헤더를 만들면
+ * 한 곳만 빠져도 "로그인이 필요합니다"(401)가 난다. 토큰은 메모리의 현재 값을 요청 순간에 읽는다.
+ */
+setAccessTokenProvider(() => useSession.getState().accessToken)
