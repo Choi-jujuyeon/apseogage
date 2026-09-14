@@ -173,6 +173,52 @@ class ArchitectureRulesTest {
 		rule.check(classes);
 	}
 
+	// ────────────────────────────────────────────────────────────
+	// AI → Engine 입력 경로 부재 고정 (FR-SIM-014, BR-013, BR-044,
+	// Spec 2026-09-11-simulation-input-integrity §핵심 설계 1)
+	// ────────────────────────────────────────────────────────────
+
+	/**
+	 * {@code run..}·{@code engine..}(입력을 만드는 쪽, 하위 패키지 전부)이 {@code ai..}를 부르지
+	 * 않는다.
+	 *
+	 * <p><b>방향에 주의한다.</b> Spec 2026-09-11-simulation-input-integrity §핵심 설계 1이 언급하는
+	 * {@code aiQueryPathsDoNotRecomputeViaEngineDomain}(QA-003 Phase B, 조회 경로 {@code ai..}·
+	 * {@code *.presentation..}이 {@code engine.domain}을 다시 부르지 않는다는 반대 방향 규칙)은
+	 * 이 브랜치 시점에 아직 병합되지 않았다({@code docs/qa-003-golden-regression-phase-b-*} 브랜치
+	 * 소유, `git log --all` 확인). 이 규칙은 그것과 <b>독립적으로</b> 성립한다 — <i>입력을 만드는
+	 * 경로(run..·engine..)가 ai..를 부르지 않는다</i>는 이 규칙만으로도 완결된다.
+	 * 그 규칙이 나중에 합류해도 이 규칙을 대체하지 않는다 — 방향이 반대라 둘 다 필요하다.
+	 *
+	 * <p><b>범위(정정, REVIEW MEDIUM M-1).</b> 초안은 {@code run.application}·{@code engine.domain}
+	 * 두 패키지만 언급했다. 그러나 {@code CashflowEntry}를 실제로 만드는 프로덕션 코드는
+	 * {@code engine.infrastructure}({@code RestTwinSnapshotClient})에 있고 그 포트 인터페이스는
+	 * {@code engine.application}({@code TwinSnapshotPort})에 있다. 이 둘이 빠지면 "입력을 만드는
+	 * 어댑터가 AI 추정치를 섞는" 가장 자연스러운 경로가 무보호로 남는다 — 그래서 {@code run..}·
+	 * {@code engine..}(하위 패키지 전부)으로 넓힌다.
+	 *
+	 * <p>지금은 이 방향을 어기는 프로덕션 코드가 0건이다(BR-044, 자연어 카드 생성 범위 밖). 없는
+	 * 경로를 검증하는 대신 <b>없는 채로 있음</b>을 빌드가 지키게 한다.
+	 */
+	@Test
+	@DisplayName("(입력 방향) run..·engine.. 은 ai.. 를 부르지 않는다 — AI 발 숫자가 Engine 입력이 되는 경로를 만들지 않는다")
+	void engineInputPathsDoNotDependOnAi() {
+		ArchRule rule = noClasses()
+				.that().resideInAnyPackage(ROOT + ".run..", ROOT + ".engine..")
+				.should().dependOnClassesThat().resideInAPackage(ROOT + ".ai..")
+				.because("""
+						FR-SIM-014 — AI가 생성한 숫자를 금융 입력으로 쓰지 않는다. 지금은 이 경로가 \
+						0건이라(BR-044) 걸러낼 값이 없다 — 그래서 값이 아니라 의존 방향을 막는다. \
+						run..·engine..(하위 패키지 전부, engine.infrastructure·engine.application \
+						포함)이 ai.. 를 부르는 순간 '누군가 AI 추정치를 Engine 입력에 넣었다'는 뜻이고 \
+						빌드가 그 즉시 깨져야 한다. \
+						이 방향은 QA-003 Phase B의 조회 경로 규칙(ai..·presentation..이 engine.domain을 \
+						다시 부르지 않는다)과 반대 방향이라 서로를 대체하지 않는다 — 그 규칙이 아직 이 \
+						브랜치에 없어도(별도 브랜치 소유) 이 규칙은 독립적으로 유효하다.""");
+
+		rule.check(classes);
+	}
+
 	@Test
 	@DisplayName("Scenario 는 다른 서비스 패키지를 import 하지 않는다")
 	void noCrossServiceDependency() {

@@ -144,6 +144,33 @@ public class AuthIdentity {
 		updatedAt = now;
 	}
 
+	/**
+	 * CI 확인과 사용자 동의를 거쳐 다른 사용자에게 붙인다 (AUTH-10 · FR-AUTH-009).
+	 *
+	 * <p>{@code provider}·{@code providerUserId} 는 그대로다 — 옮기는 것은 소유자다.
+	 * {@link IdentityLinkedBy#CI_MERGE} 와 {@code linkedAt}·{@code verifiedAt} 이
+	 * "언제 어떤 근거로 붙였는가"의 기록이다.
+	 */
+	public void moveTo(AppUser target, Instant verifiedAt, Instant now) {
+		Objects.requireNonNull(target, "target");
+		Objects.requireNonNull(now, "now");
+		this.user = target;
+		this.linkStatus = IdentityLinkStatus.LINKED;
+		this.linkedBy = IdentityLinkedBy.CI_MERGE;
+		this.verifiedAt = verifiedAt;
+		this.linkedAt = now;
+		this.updatedAt = now;
+	}
+
+	/** 로그인 식별자를 가린 값 (AUTH-11). LOCAL 은 이메일 마스킹, 소셜은 제공자 ID 앞 2자 + 제공자명. */
+	public String maskedIdentifier() {
+		if (provider == AuthProvider.LOCAL) {
+			return EmailAddress.mask(providerUserId);
+		}
+		int visible = Math.min(2, providerUserId.length());
+		return providerUserId.substring(0, visible) + "***@" + provider.name().toLowerCase();
+	}
+
 	public boolean isUsableLocalIdentity() {
 		return provider == AuthProvider.LOCAL
 				&& linkStatus == IdentityLinkStatus.LINKED
@@ -164,5 +191,17 @@ public class AuthIdentity {
 
 	public String providerUserId() {
 		return providerUserId;
+	}
+
+	public PublicId publicId() {
+		return PublicId.parse(PublicId.Prefix.AUTH_IDENTITY, publicId);
+	}
+
+	public Instant linkedAt() {
+		return linkedAt;
+	}
+
+	public Instant lastLoginAt() {
+		return lastLoginAt;
 	}
 }

@@ -13,13 +13,15 @@
 | `AUTH-05` | 토큰 재발급 | `POST` | `/auth/token/refresh` | `READY` | 최주연 |
 | `AUTH-06` | 내 정보 조회 | `GET` | `/users/me` | `REVIEW` | 최주연 |
 | `AUTH-07` | 로그아웃 | `POST` | `/auth/logout` | `READY` | 최주연 |
-| `AUTH-08` | 본인인증 시작 | `POST` | `/auth/identity-verifications` | `REVIEW` | 최주연 |
-| `AUTH-09` | 본인인증 결과 검증 | `POST` | `/auth/identity-verifications/{identityVerificationId}/verify` | `REVIEW` | 최주연 |
-| `AUTH-10` | 계정 연결 | `POST` | `/auth/identities/link` | `REVIEW` | 최주연 |
-| `AUTH-11` | 연결된 로그인 수단 조회 | `GET` | `/auth/identities` | `REVIEW` | 최주연 |
-| `AUTH-12` | 로그인 수단 해제 | `DELETE` | `/auth/identities/{authIdentityId}` | `REVIEW` | 최주연 |
+| `AUTH-08` | 본인인증 시작 | `POST` | `/auth/identity-verifications` | `READY` | 최주연 |
+| `AUTH-09` | 본인인증 결과 검증 | `POST` | `/auth/identity-verifications/{identityVerificationId}/verify` | `READY` | 최주연 |
+| `AUTH-10` | 계정 연결 | `POST` | `/auth/identities/link` | `READY` | 최주연 |
+| `AUTH-11` | 연결된 로그인 수단 조회 | `GET` | `/auth/identities` | `READY` | 최주연 |
+| `AUTH-12` | 로그인 수단 해제 | `DELETE` | `/auth/identities/{authIdentityId}` | `READY` | 최주연 |
 | `AUTH-13` | 비밀번호 재설정 메일 요청 | `POST` | `/auth/password-reset-requests` | `READY` | 최주연 |
 | `AUTH-14` | 비밀번호 재설정 확정 | `POST` | `/auth/password-resets` | `READY` | 최주연 |
+| `AUTH-15` | 가입 전 본인인증 시작 | `POST` | `/auth/signup-verifications` | `READY` | 최주연 |
+| `AUTH-16` | 가입 전 본인인증 검증 | `POST` | `/auth/signup-verifications/{identityVerificationId}/verify` | `READY` | 최주연 |
 
 > **2026-09-09 — AUTH-01·02·03·05·07·13·14를 `READY`로 전환했다.** 자체 계정 인증
 > ([S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)) 구현 기준으로 담당자가 확정한 것이며,
@@ -52,6 +54,32 @@
 >
 > `AUTH-03`·`05` 응답의 `onboardingStep`은 Financial Service의 데이터 연결 상태까지 봐야 확정되므로,
 > 계약은 `READY`지만 서버가 `CONFIRM_PATTERN`·`DONE`을 아직 판정하지 못한다.
+>
+> **2026-09-13 — Gateway가 `AUTH-01`·`03`·`05`·`07`·`13`·`14`를 공개 노출했다**
+> ([S15P21A308-431](https://ssafy.atlassian.net/browse/S15P21A308-431) ·
+> [Spec](../../specs/2026-09-13-gateway-local-auth-routing.md)). 프론트 타입(`schema.d.ts`)이 이때
+> 확정됐으므로, 서버가 아직 주지 않는 것을 적어 둔다:
+>
+> - `AUTH-03` 요청의 `deviceId`는 Auth가 받지 않는다(보내면 무시). `AUTH-04`와 같이 기기별 세션은 `BE-040`.
+> - `AUTH-05` 응답에 `user.*`가 없다. 재발급은 토큰 4필드(`accessToken`·`refreshToken`·`tokenType`·`expiresIn`)만 준다.
+>   사용자 정보는 `AUTH-06`으로 조회한다.
+> - `AUTH-05`는 `refreshToken` 누락 시 `400 VALIDATION_ERROR`다 (표에 없던 것을 추가).
+> - `AUTH-07`의 "Access Token(Redis Cache) 무효화"는 아직 없다. Access Token은 무상태 JWT라 만료(30분)까지
+>   유효하고 Refresh Token만 폐기된다 (`S15P21A308-230` 이후 하드닝).
+>
+> **2026-09-13 — 프론트가 `AUTH-11`·`12`를 마이페이지에서 소비한다**
+> ([S15P21A308-251](https://ssafy.atlassian.net/browse/S15P21A308-251) ·
+> [Spec](../../specs/2026-09-13-identity-management-fe023.md)). 화면을 붙이며 드러난 것:
+>
+> - **`AUTH-12` 응답에 새 토큰이 없다** (`AUTH-10`은 준다). 지금 로그인에 쓴 수단을 해제했을 때 세션이
+>   어떻게 되는지 계약이 정하지 않는다. 프론트는 **세션을 임의로 끊지 않고 목록만 다시 읽는다.**
+>   계약이 정해지면 그때 맞춘다.
+> - `AUTH-11`은 본인인증 **여부**(`identityVerified`)만 준다. 인증 *일시*가 없어 마이페이지에서
+>   날짜 표시를 지웠다 — 없는 값을 화면이 만들지 않는다.
+> - 로그인 상태에서의 **비밀번호 변경** 계약이 없다. `AUTH-13`·`14`는 메일 링크를 쓰는 *재설정*이다.
+>   마이페이지의 '비밀번호 바꾸기' 액션을 뺐다.
+> - `AUTH-10` 연결은 PortOne SDK의 `storeId`·`channelKey`가 있어야 시작할 수 있어, 마이페이지의
+>   '연결' 버튼은 사유와 함께 비활성이다.
 
 ## 상세 명세
 
@@ -680,19 +708,19 @@ POST /api/v1/auth/token/refresh
 | refreshToken | 새 리프레시 토큰 (14일) | String | O | `Qn7vXaYuTiObP...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
-| user.userId | 내부 사용자 ID | String | O | `usr_01JAV7` |
-| user.nickname | 표시명 | String | O | `김사장` |
-| user.businessId | 대표 사업장 | String | X | `biz_01JAV8` |
-| onboardingStep | 온보딩 단계. `CREATE_BUSINESS` \| `CONNECT_DATA` \| `CONFIRM_PATTERN` \| `DONE` | String(ENUM) | O | `DONE` |
+
+> **응답은 이 4필드뿐이다. `user`·`onboardingStep`이 없다** — 위 2026-09-11 주석이 지적한 것을
+> 2026-09-14에 표에 반영했다 ([S15P21A308-434](https://ssafy.atlassian.net/browse/S15P21A308-434) ·
+> [Spec](../../specs/2026-09-14-session-restore-token-refresh.md)). 근거는 Gateway가 노출하는
+> `RefreshTokenResponse`다. 사용자 정보가 필요한 클라이언트는 **로그인 때 받은 값을 들고 있어야 한다** —
+> `AUTH-06`(`/users/me`)은 아직 Gateway에 라우팅이 없다.
 
 ```json
 {
   "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "Qn7vXaYuTiObP3mVnR4tZ8xKq2cLdE6sHgJfKpBw1",
   "tokenType": "Bearer",
-  "expiresIn": 1800,
-  "user": { "userId": "usr_01JAV7", "nickname": "김사장", "businessId": "biz_01JAV8" },
-  "onboardingStep": "DONE"
+  "expiresIn": 1800
 }
 ```
 
@@ -1060,14 +1088,19 @@ POST /api/v1/auth/identity-verifications
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `Location` | 이어지는 검증 경로 | `/api/v1/auth/identity-verifications/iv_01JT3K9.../verify` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+> `Location`이 조회 URL이 아니라 검증 경로다. 본인인증 자원에는 조회(GET) 계약이 없다.
+> 이전 예시(`/api/v1/businesses/...`)는 다른 엔드포인트에서 복사된 오기였다
+> ([S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427)에서 정정).
+>
 
 #### Body
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| identityVerificationId | PortOne 본인인증 식별자 | String | O | `iv_01JT3K9` |
+| identityVerificationId | PortOne 본인인증 식별자. **서버가 생성**해 SDK 호출에 넘긴다 | String | O | `iv_01JT3K9` |
 | storeId | PortOne 상점 ID | String | O | `store-4a2b...` |
 | channelKey | 본인인증 채널 키 | String | O | `channel-key-9f1c...` |
 | status | 본인인증 상태. `READY` | String(ENUM) | O | `READY` |
@@ -1099,6 +1132,7 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- |
 | 201 | 발급 성공 |
 | 400 | `VALIDATION_ERROR` · 지원하지 않는 purpose |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 `Idempotency-Key`를 다른 `purpose`에 재사용 ([공통 규약](../common.md#9-비동기-처리-202--job-폴링)) |
 | 502 | `PORTONE_UNAVAILABLE` · 계약·채널 접근 불가. 계정 자동 연결을 중단하고 기존 로그인 유지 |
 
 ---
@@ -1149,8 +1183,7 @@ POST /auth/identity-verifications
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
 ---
-
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) · Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
 
 ## [AUTH-09] 본인인증 결과 검증
 
@@ -1233,6 +1266,7 @@ POST /api/v1/auth/identity-verifications/{identityVerificationId}/verify
 | status | response content |
 | --- | --- |
 | 200 | 검증 완료 (`linkable: false`도 200) |
+| 400 | `VALIDATION_ERROR` · `identityVerificationId`가 `iv_` 형식이 아님 |
 | 404 | `VERIFICATION_NOT_FOUND` |
 | 409 | `VERIFICATION_NOT_COMPLETED` · 사용자가 아직 인증을 마치지 않음 |
 | 422 | `VERIFICATION_FAILED` · 실패·취소·만료. 계정을 연결하지 않고 기존 로그인 상태 유지 |
@@ -1286,8 +1320,7 @@ POST /auth/identity-verifications/{identityVerificationId}/verify
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
 ---
-
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-427](https://ssafy.atlassian.net/browse/S15P21A308-427) · Spec: [PortOne 본인인증](../../specs/2026-09-11-portone-identity-verification.md)
 
 ## [AUTH-10] 계정 연결
 
@@ -1384,6 +1417,10 @@ POST /api/v1/auth/identities/link
 | 409 | `ALREADY_LINKED` · 이미 연결된 수단 |
 | 422 | `CONSENT_REQUIRED` · `consent`가 false |
 | 422 | `VERIFICATION_EXPIRED` · 연결 유효 시간 초과. 본인인증부터 재시도 |
+| 409 | `VERIFICATION_NOT_COMPLETED` · 아직 AUTH-09 검증을 마치지 않은 식별자 |
+| 404 | `IDENTITY_NOT_FOUND` · 옮길 로그인 수단이 없음 (이미 연결된 뒤의 재요청) |
+
+> 성공한 연결은 본인인증 기록을 소비한다. 같은 `Idempotency-Key` 재요청은 수단을 두 번 옮기지 않으며 `404 VERIFICATION_NOT_FOUND`다 — 토큰이 든 응답은 재전송하지 않는다 (NFR-008). 호출자 계정의 사업장·데이터는 옮기지 않는다.
 
 ---
 
@@ -1438,7 +1475,7 @@ POST /auth/identities/link
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) · Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
 
 ## [AUTH-11] 연결된 로그인 수단 조회
 
@@ -1489,6 +1526,8 @@ GET /api/v1/auth/identities
 | identities[].lastUsedAt | 마지막 로그인 시각 | String | X | `2026-09-05T12:15:00+09:00` |
 | identities[].removable | 해제 가능 여부. 마지막 1개는 false | boolean | O | true |
 | identityVerified | 본인인증 완료 여부 | boolean | O | true |
+
+> 해제는 행 삭제라 해제된 수단은 목록에서 사라진다. 그래서 `status`는 항상 `ACTIVE`다 (Spec §요구사항과 차이).
 
 ```json
 {
@@ -1570,7 +1609,7 @@ GET /auth/identities
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) · Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
 
 ## [AUTH-12] 로그인 수단 해제
 
@@ -1641,6 +1680,8 @@ DELETE /api/v1/auth/identities/{authIdentityId}
 | unlinkedAt | 해제 시각 | String | O | `2026-09-05T12:30:00+09:00` |
 
 > 해제 시 해당 제공자의 외부 Access Token Cache를 삭제하고 저장된 연결정보를 폐기합니다. (NFR-031)
+> **현재 미구현** — 외부 Token Cache 가 아직 없다. 캐시가 생길 때 함께 구현한다 (Spec §미결).
+> 재인증 `IDENTITY_VERIFICATION` 은 `purpose = IDENTITY_CONFIRM` 으로 발급되고 **검증 전부터 이 계정의 CI 였던** 본인인증만 인정한다. 처음 등록하는 CI 는 본인 확인이 아니다.
 >
 
 ```json
@@ -1713,6 +1754,10 @@ DELETE /auth/identities/{authIdentityId}
 
 ---
 
+
+
+> 상태: `READY` · 담당자: 최주연 · 구현: [S15P21A308-428](https://ssafy.atlassian.net/browse/S15P21A308-428) · Spec: [AuthIdentity 계정 연결·해제](../../specs/2026-09-13-authidentity-link-unlink.md)
+
 ## [AUTH-13] 비밀번호 재설정 메일 요청
 
 | 항목 | 내용 |
@@ -1756,6 +1801,14 @@ LOCAL 계정 사용자가 비밀번호 재설정 링크를 요청한다. 계정 
   "message": "계정이 존재하면 재설정 안내를 발송했습니다."
 }
 ```
+
+> **테스트 모드 전용 — 계약 필드가 아니다.** 메일 발송(`S15P21A308-416`)이 붙기 전까지
+> `apseogage.auth.password-reset.expose-token-test-mode` 를 켜면 응답에 `resetToken`(string)이
+> 는다. **켜진 동안 위 §2 계정 열거 방지는 성립하지 않는다** — 토큰의 유무가 계정 존재를
+> 드러내고, 아무 이메일로나 남의 비밀번호를 바꿀 수 있다. 기본값은 꺼짐이고 `local`
+> profile 에서만 켠다. 꺼진 상태에서는 필드가 직렬화에서 빠져 본문이 위와 완전히 같다.
+> 발송이 붙으면 플래그·분기·필드를 함께 지운다
+> (`docs/specs/2026-09-13-identity-management-fe023.md` 2026-09-14 (2)).
 
 ### 3. 오류 계약
 
@@ -1845,3 +1898,76 @@ LOCAL 계정 사용자가 비밀번호 재설정 링크를 요청한다. 계정 
 
 - [ ] 사용·만료 Token을 거부한다.
 - [ ] 성공 후 기존 Refresh Token으로 재발급할 수 없다.
+
+---
+
+## [AUTH-15] · [AUTH-16] 가입 전 본인인증
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Auth / Identity |
+| 소유 스키마 | `core` |
+| 요구사항 | FR-AUTH-001, FR-AUTH-007, FR-AUTH-009 |
+| 인증 | **없음 (공개 엔드포인트)** |
+| 구현 | [S15P21A308-251](https://ssafy.atlassian.net/browse/S15P21A308-251) · [Spec](../../specs/2026-09-13-identity-management-fe023.md) |
+
+회원가입 폼 **안에서** 휴대폰 본인인증을 마치게 한다. 계정이 만들어지기 *전*에 확인해야 같은
+사람이 방법을 바꿔 들어올 때 계정이 둘로 갈라지지 않는다 (BR-025·026).
+
+### 왜 AUTH-08·09 와 경로를 나눴나
+
+`AUTH-08` 은 `Authorization` 이 필수다. 가입 전에는 토큰이 없다. 그렇다고 **같은 경로를 공개로
+바꾸면 로그인 상태의 계정 연결(`ACCOUNT_LINK`)까지 인증이 풀린다.** 그래서 경로를 나누고,
+여기서 만든 기록은 `purpose=SIGNUP` · 사용자 없음으로 저장한다 — `AUTH-10`·`AUTH-12` 는
+`X-User-Id` 로 주인을 확인하므로 이 기록을 쓸 수 없다.
+
+### AUTH-15 시작
+
+```
+POST /api/v1/auth/signup-verifications
+```
+
+| key | 위치 | 설명 | 필수 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | Header | 중복 실행 방지 (UUID) | O |
+
+**본문이 없다.** 목적은 경로가 `SIGNUP` 으로 고정한다 — 클라이언트가 고르게 두면 이 공개
+경로로 계정 연결용 기록을 만들 수 있다.
+
+응답은 `AUTH-08` 과 같다 (`identityVerificationId`·`storeId`·`channelKey`·`status`·`expiresAt`).
+`201`, 같은 키 재요청은 `200`.
+
+### AUTH-16 검증
+
+```
+POST /api/v1/auth/signup-verifications/{identityVerificationId}/verify
+```
+
+본문이 없다. 응답은 `AUTH-09` 와 같다. **이 CI 로 이미 가입한 계정이 있으면 `linkCandidate` 에
+담아 `200`** 으로 준다 — 오류가 아니다. 화면은 그때 "이미 가입된 계정"으로 안내하고 로그인·비밀번호
+재설정으로 보낸다.
+
+| status | code |
+| --- | --- |
+| 200 | 검증 완료 (후보 없음도 200) |
+| 400 | `VALIDATION_ERROR` · `iv_` 형식이 아님 |
+| 404 | `VERIFICATION_NOT_FOUND` · 없거나 만료(10분), 또는 가입용이 아닌 건 |
+| 409 | `VERIFICATION_NOT_COMPLETED` · 아직 인증을 마치지 않음 |
+| 422 | `VERIFICATION_FAILED` · 실패·취소·만료, CI 미제공 |
+| 502 | `PORTONE_UNAVAILABLE` |
+
+### AUTH-02 변경 — `identityVerificationId`
+
+가입 본문에 **선택** 필드가 늘었다. 필수로 만들면 소셜 가입·기존 클라이언트가 한꺼번에 깨진다 —
+화면이 필수로 강제하고, 값이 오면 서버가 CI 행을 만든다.
+
+| status | code | 조건 |
+| --- | --- | --- |
+| 409 | `CI_ALREADY_REGISTERED` | 그 CI 로 가입한 계정이 이미 있다. **새 계정을 만들지 않는다** |
+
+한 번의 가입 전 본인인증은 **한 번만** 쓴다 (가입 성공 시 기록을 지운다).
+
+> **⚠ 운영 전환 전 필수 — 처리율 제한.** `AUTH-15` 는 토큰 없이 부를 수 있고 PortOne 본인인증은
+> **건당 과금**이다. 지금은 이니시스 **테스트 모드**라 호출이 무료여서 제한을 두지 않았다
+> (`IdentityVerificationService.startForSignup` 의 `ponytail:` 주석). 실 채널로 바꾸기 전에
+> IP 당 제한을 반드시 넣는다.

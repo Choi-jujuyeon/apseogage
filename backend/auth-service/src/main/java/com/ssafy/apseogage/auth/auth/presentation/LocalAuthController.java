@@ -52,7 +52,8 @@ public class LocalAuthController {
 				request.email(),
 				request.password(),
 				request.nickname(),
-				request.termsAgreed());
+				request.termsAgreed(),
+				request.identityVerificationId());
 		SessionResponse response = SessionResponse.of(result.session(), true);
 		return result.replayed()
 				? ResponseEntity.ok(response)

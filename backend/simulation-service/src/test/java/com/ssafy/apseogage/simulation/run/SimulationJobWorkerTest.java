@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.simulation.PostgresTestSupport;
+import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
+import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.outbox.infrastructure.OutboxEventRepository;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobCancel;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
@@ -152,6 +154,15 @@ class SimulationJobWorkerTest {
 			assertThat(result.getMaximumShortfall()).isEqualTo(-result.getMinimumBalance());
 			assertThat(result.getSafetyMargin()).isEqualTo(result.getMinimumBalance() - 500_000L);
 			assertThat(twins.fetchCount()).as("1 Run = 1 Twin Snapshot (CLAUDE.md §6)").isEqualTo(1);
+
+			// Spec 2026-09-11-simulation-input-integrity §핵심 설계 4·테스트 기준 11 (BR-016) — 이미
+			// 동작하는 규칙(SimulationRun.completed 가 항상 FINAL)을 회귀로 고정한다. PREVIEW 는
+			// 이 경로(Worker)를 타지 않는다.
+			String resultType = jdbc.queryForObject(
+					"SELECT result_type FROM simulation.simulation_run WHERE simulation_job_id = ?",
+					String.class, done.getSimulationJobId());
+			assertThat(resultType).as("Worker 가 만든 Run 은 항상 FINAL 이다 — PREVIEW 는 여기서 나오지 않는다")
+					.isEqualTo("FINAL");
 		}
 
 		@Test
@@ -441,6 +452,119 @@ class SimulationJobWorkerTest {
 			var error = query.findFor(BUSINESS_ID, jobId).orElseThrow().error();
 			assertThat(error.code()).isEqualTo(JobFailure.ENGINE_EXECUTION_FAILED.name());
 			assertThat(error.retryable()).isFalse();
+		}
+	}
+
+	/**
+	 * PII·로그 (NFR-006, NFR-024, NFR-032, Spec 2026-09-11-simulation-input-integrity §핵심 설계 5,
+	 * §테스트 기준 15·16).
+	 *
+	 * <p>BE-022 리뷰 M-6 이 지적한 자기충족 테스트를 반복하지 않는다 — 입력에 PII 가 애초에 없어
+	 * 통과하는 테스트가 아니라, 계좌번호·거래 상대방 실명을 실제로 담은 {@link CashflowEntry}로
+	 * Job 을 실패시키고 그 값이 응답·로그 어디에도 없음을 증명한다.
+	 */
+	@Nested
+	@DisplayName("PII·로그 — 거부 경로가 입력 원문을 노출하지 않는다")
+	class PiiAndLogging {
+
+		private static final String ACCOUNT_NUMBER = "110-234-567890";
+		private static final String COUNTERPARTY_NAME = "김민서";
+
+		private ch.qos.logback.classic.Logger workerLogger;
+		private ch.qos.logback.classic.Logger restClientLogger;
+		private ch.qos.logback.classic.Level originalWorkerLevel;
+		private ch.qos.logback.classic.Level originalRestClientLevel;
+		private ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender;
+
+		@BeforeEach
+		void attachAppender() {
+			workerLogger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+					com.ssafy.apseogage.simulation.run.application.SimulationJobWorker.class);
+			// RestTwinSnapshotClient 도 캡처 대상에 넣는다 — FIN-I01 응답 파싱 실패 시 그 클래스가
+			// 예외 메시지에 응답 본문 일부를 실어 로깅할 수 있다(REVIEW HIGH-3, Spec
+			// 2026-09-11-simulation-input-integrity §핵심 설계 6, §테스트 기준 16).
+			restClientLogger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+					com.ssafy.apseogage.simulation.engine.infrastructure.RestTwinSnapshotClient.class);
+			originalWorkerLevel = workerLogger.getLevel();
+			originalRestClientLevel = restClientLogger.getLevel();
+			workerLogger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+			restClientLogger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+			appender = new ch.qos.logback.core.read.ListAppender<>();
+			appender.start();
+			workerLogger.addAppender(appender);
+			restClientLogger.addAppender(appender);
+		}
+
+		@AfterEach
+		void detachAppender() {
+			workerLogger.detachAppender(appender);
+			restClientLogger.detachAppender(appender);
+			workerLogger.setLevel(originalWorkerLevel);
+			restClientLogger.setLevel(originalRestClientLevel);
+		}
+
+		private String renderedLog() {
+			StringBuilder sb = new StringBuilder();
+			for (ch.qos.logback.classic.spi.ILoggingEvent event : appender.list) {
+				sb.append(event.getFormattedMessage());
+				if (event.getThrowableProxy() != null) {
+					sb.append(' ').append(event.getThrowableProxy().getMessage());
+				}
+				sb.append('\n');
+			}
+			return sb.toString();
+		}
+
+		@Test
+		@DisplayName("INVALID_JOB_INPUT 사용자 메시지는 고정 문구다 — 예외 원문이 섞이지 않는다")
+		void invalidJobInputMessageIsFixedPhrase() {
+			String jobId = accepted("w-pii-1", JobType.SIMULATION, Map.of("horizonMonths", 24));
+
+			worker.dispatch(jobId);
+
+			var error = query.findFor(BUSINESS_ID, jobId).orElseThrow().error();
+			assertThat(error.code()).isEqualTo(JobFailure.INVALID_JOB_INPUT.name());
+			assertThat(error.message()).isEqualTo(JobFailure.INVALID_JOB_INPUT.message());
+			assertThat(error.message()).doesNotContain("horizonMonths", "IllegalArgumentException");
+		}
+
+		@Test
+		@DisplayName("[경로 A] Worker 의 일반 거부(중복 eventId) — 계좌번호·거래 상대방 실명을 실제로 담은 "
+				+ "입력으로 Job 을 실패시켜도 사용자 응답·로그 어디에도 그 값이 나타나지 않는다 "
+				+ "(BE-022 리뷰 M-6 반복하지 않는다). RestTwinSnapshotClient 는 이 테스트에서 실행되지 "
+				+ "않는다 — 그 경로(경로 B)는 RestTwinSnapshotClientNormalizationTest 가 검증한다 "
+				+ "(Spec 2026-09-11-simulation-input-integrity §테스트 기준 16 정정)")
+		void piiNeverLeaksIntoUserResponseOrLogsOnGeneralRejection() {
+			// 같은 eventId 두 건으로 duplicate 거부(BR-019)를 일으키되, PII 는 label·sourceType 에
+			// 실제로 담는다 — "애초에 없어서 안 보이는" 자기충족 테스트가 아니다.
+			// 이 테스트는 StubTwinSnapshotPort 를 쓰므로 RestTwinSnapshotClient(§핵심 설계 6이 고치는
+			// 지점)를 지나가지 않는다 — Worker.fail() 의 일반 거부 로깅(cause 를 그대로 넘기되 그
+			// 예외 메시지 자체에 PII 가 없는 경우)만 검증한다.
+			List<CashflowEntry> tainted = List.of(
+					new CashflowEntry(StubTwinSnapshotPort.BASE_DATE, Money.of(1_000L),
+							CashflowEntry.Origin.EXPECTED, "dup", ACCOUNT_NUMBER, COUNTERPARTY_NAME),
+					new CashflowEntry(StubTwinSnapshotPort.BASE_DATE.plusDays(1), Money.of(2_000L),
+							CashflowEntry.Origin.EXPECTED, "dup", ACCOUNT_NUMBER, COUNTERPARTY_NAME));
+			twins.entries(tainted);
+			String jobId = accepted("w-pii-2");
+
+			worker.dispatch(jobId);
+
+			var error = query.findFor(BUSINESS_ID, jobId).orElseThrow().error();
+			assertThat(error.code()).isEqualTo(JobFailure.INVALID_JOB_INPUT.name());
+			assertThat(error.message())
+					.as("사용자 응답은 고정 문구다")
+					.isEqualTo(JobFailure.INVALID_JOB_INPUT.message())
+					.doesNotContain(ACCOUNT_NUMBER, COUNTERPARTY_NAME);
+
+			// 캡처가 조용히 비어 있는데 "포함하지 않는다"만 통과하는 단언을 만들지 않는다
+			// (REVIEW M-2, Spec §테스트 기준 16) — 로그가 실제로 남았는지 먼저 확인한다.
+			assertThat(appender.list).as("실패 로그가 실제로 기록됐다").isNotEmpty();
+
+			String logged = renderedLog();
+			assertThat(logged)
+					.as("Worker 로그에도 계좌번호·거래 상대방 실명이 실리지 않는다 (NFR-006, NFR-032)")
+					.doesNotContain(ACCOUNT_NUMBER, COUNTERPARTY_NAME);
 		}
 	}
 

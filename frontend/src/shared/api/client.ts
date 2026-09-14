@@ -5,10 +5,46 @@
  * 절대 URL 을 쓰지 않는다. Base URL 을 번들에 박으면 환경별 이미지가 갈라진다.
  *
  * 보호 API의 Bearer 헤더는 인증 세션에서 전달한다. Cookie 전송만으로 인증됐다고 보지 않는다.
- * 토큰을 이 클라이언트에서 저장하거나 임의로 재발급하지 않는다.
+ * 토큰을 이 클라이언트에서 저장하거나 스스로 재발급하지 않는다 — 401 을 만났을 때
+ * **다시 시도해도 되는지만** 인증 세션에 물어본다 (`setUnauthorizedRetry`).
  */
 
 export const API_BASE = '/api/v1'
+
+/**
+ * 보호 API 에 실을 Access Token 을 내주는 자리. 인증 세션(`features/auth`)이 기동 시 등록한다.
+ *
+ * `shared` 가 `features` 를 import 하지 않도록 값이 아니라 **함수**를 받는다. 토큰을 여기서
+ * 저장하거나 재발급하지 않는다 — 요청 순간에 읽어서 붙이기만 한다. 등록 전(공개 화면)에는
+ * 헤더가 없고, 호출자가 직접 `Authorization` 을 넘겼으면 그것을 존중한다.
+ */
+let accessTokenProvider: () => string | null = () => null
+
+export function setAccessTokenProvider(provider: () => string | null) {
+  accessTokenProvider = provider
+}
+
+/**
+ * 401 을 만났을 때 부를 복구 시도. 인증 세션(`features/auth`)이 기동 시 등록한다.
+ *
+ * `true` 를 돌려주면 **딱 한 번** 같은 요청을 다시 보낸다 — 그때는 갱신된 토큰이 붙는다.
+ * 재발급을 어떻게 할지, 토큰을 어디 둘지는 여기서 모른다. `setAccessTokenProvider` 와
+ * 같은 이유로 값이 아니라 **함수**를 받는다 (`shared` 는 `features` 를 import 하지 않는다).
+ */
+let unauthorizedRetry: (() => Promise<boolean>) | null = null
+
+export function setUnauthorizedRetry(handler: (() => Promise<boolean>) | null) {
+  unauthorizedRetry = handler
+}
+
+/**
+ * 이 요청은 401 이어도 복구를 시도하지 않는다.
+ *
+ * 재발급 요청 자신에게 쓴다. 재발급이 401 인데 그것을 다시 재발급으로 잡으면 무한 루프다.
+ */
+export interface AuthRetryInit extends RequestInit {
+  skipAuthRetry?: boolean
+}
 
 export interface ApiErrorBody {
   code: string
@@ -38,16 +74,27 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetchResponse<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
+function send(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers)
   if (init?.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    credentials: 'include',
-    headers,
-  })
+  const token = accessTokenProvider()
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  return fetch(`${API_BASE}${path}`, { ...init, credentials: 'include', headers })
+}
+
+export async function apiFetchResponse<T>(path: string, init?: AuthRetryInit): Promise<ApiResponse<T>> {
+  let res = await send(path, init)
+
+  // 세션이 만료됐을 뿐일 수 있다. 복구되면 **한 번만** 다시 보낸다.
+  // 호출자가 직접 Authorization 을 넘긴 요청은 그 토큰을 쓰겠다는 뜻이라 건드리지 않는다.
+  if (res.status === 401 && unauthorizedRetry && !init?.skipAuthRetry
+    && !new Headers(init?.headers).has('Authorization')) {
+    if (await unauthorizedRetry()) res = await send(path, init)
+  }
 
   if (!res.ok) {
     const raw: unknown = await res.json().catch(() => null)
@@ -73,6 +120,6 @@ export async function apiFetchResponse<T>(path: string, init?: RequestInit): Pro
   return { data: data as T, status: res.status, headers: res.headers }
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(path: string, init?: AuthRetryInit): Promise<T> {
   return (await apiFetchResponse<T>(path, init)).data
 }

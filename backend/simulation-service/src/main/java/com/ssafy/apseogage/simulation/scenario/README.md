@@ -21,8 +21,22 @@
 
 ## 담당 테이블
 
+S15P21A308-286 / BE-043은 DRAFT의 성공한 현재 FINAL 결과를 SAVED_SNAPSHOT으로 고정하고,
+SAVED → ACTIVE 및 SAVED → ARCHIVED를 처리한다 (FR-RES-005·006·008·010·016, BR-016·017).
+저장 표시명은 바꿀 수 있지만 계산 당시 버전 이름·카드·제약·Run·Result를 덮어쓰지 않는다.
+계산 완료 시각과 저장 시각은 구분한다. SAVED 상태만 있고 원래 FINAL 평가가 없는 행은
+대표 계획으로 선택할 수 없다. 저장 후 편집은 기존의 독립 DRAFT 복제 흐름을 사용한다.
+
+상태 전환은 사업장 advisory transaction lock → 시나리오 행 잠금 순서다. 이전 ACTIVE를
+같은 트랜잭션에서 SAVED로 해제하며 사업장별 부분 UNIQUE를 유지한다. 매장이 달라도
+ACTIVE는 사업장당 하나다. 실패하면 이전 상태·평가 변경을 모두 롤백한다.
+활성화 자체는 재평가 동의나 Job 접수가 아니다. 다른 스키마와 공개 HTTP 계약은 변경하지 않는다.
+[286 Spec](../../../../../../../../../../docs/specs/2026-09-14-scenario-lifecycle-be043.md)의
+공개 snapshotId·버전·동의·Gateway 계약이 준비돼야 기존 프론트에 연결할 수 있다.
+
 - `SCENARIO`
 - `SCENARIO_VERSION`
+- `SCENARIO_EVALUATION`
 
 > 다른 스키마의 테이블을 직접 조회하지 않는다. 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md §6).
 

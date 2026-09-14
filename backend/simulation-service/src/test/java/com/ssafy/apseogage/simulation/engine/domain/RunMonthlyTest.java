@@ -623,5 +623,19 @@ class RunMonthlyTest {
 					.isInstanceOf(IllegalArgumentException.class)
 					.hasCauseInstanceOf(ArithmeticException.class);
 		}
+
+		@Test
+		@DisplayName("eventId 가 null 인 흐름이 여러 건이어도 거부되지 않는다 — 의도된 동작이다, "
+				+ "버그로 보고 \"고치지\" 않는다 (§핵심 설계 3, §예외상황 5)")
+		void nullEventIdEntriesAreIntentionallyExemptFromDuplicateCheck() {
+			MonthlyProjectionInput in = input(Money.of(0L), Money.of(0L), List.of(
+					entry(BASE, 1_000L, null), entry(BASE.plusMonths(1), 2_000L, null),
+					entry(BASE.plusMonths(2), 3_000L, null)));
+
+			// eventId 가 null 이면 중복 검사에서 제외된다(CashflowEntry.java javadoc) — 기존 두 축
+			// 결합 경로(SimulationEngine#run)를 위한 의도된 여유다. 생성자가 거부하지 않아야 한다.
+			MonthlyProjection projection = engine.runMonthly(in);
+			assertThat(projection.months()).hasSize(12);
+		}
 	}
 }

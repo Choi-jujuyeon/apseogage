@@ -41,5 +41,12 @@ public record SignupRequest(
 		@Schema(description = "이용약관 동의. true여야 한다",
 				example = "true",
 				requiredMode = Schema.RequiredMode.REQUIRED)
-		boolean termsAgreed) {
+		boolean termsAgreed,
+
+		@Schema(description = "가입 전 본인인증(AUTH-15·16)에서 VERIFIED 된 식별자. "
+						+ "보내면 그 CI 로 본인인증 정보를 함께 저장한다. "
+						+ "이미 그 CI 로 가입한 계정이 있으면 409 CI_ALREADY_REGISTERED 다",
+				example = "iv_01JT3K9M7XKPZ9WY2RTBCDEFGH",
+				requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+		String identityVerificationId) {
 }

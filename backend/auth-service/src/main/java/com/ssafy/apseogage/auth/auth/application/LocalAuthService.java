@@ -35,6 +35,8 @@ public class LocalAuthService {
 	private final SessionService sessionService;
 	private final SignupIdempotencyRepository signupIdempotencyRepository;
 	private final EntityManager entityManager;
+	private final IdentityVerificationService identityVerificationService;
+	private final UserIdentityService userIdentityService;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
@@ -45,6 +47,8 @@ public class LocalAuthService {
 			SessionService sessionService,
 			SignupIdempotencyRepository signupIdempotencyRepository,
 			EntityManager entityManager,
+			IdentityVerificationService identityVerificationService,
+			UserIdentityService userIdentityService,
 			Clock clock) {
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
@@ -52,6 +56,8 @@ public class LocalAuthService {
 		this.sessionService = sessionService;
 		this.signupIdempotencyRepository = signupIdempotencyRepository;
 		this.entityManager = entityManager;
+		this.identityVerificationService = identityVerificationService;
+		this.userIdentityService = userIdentityService;
 		this.clock = clock;
 		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
@@ -77,7 +83,8 @@ public class LocalAuthService {
 			String email,
 			String password,
 			String nickname,
-			boolean termsAgreed) {
+			boolean termsAgreed,
+			String identityVerificationId) {
 		String normalizedEmail = EmailAddress.require(email);
 		PasswordPolicy.validate(password);
 		String normalizedNickname = requireNickname(nickname);
@@ -112,7 +119,8 @@ public class LocalAuthService {
 			return new SignupResult(authenticated(user), true);
 		}
 
-		AppUser user = registerNewUser(normalizedEmail, password, normalizedNickname);
+		AppUser user = registerNewUser(
+				normalizedEmail, password, normalizedNickname, identityVerificationId);
 		signupIdempotencyRepository.save(
 				SignupIdempotency.record(
 						idempotencyKey,
@@ -133,13 +141,31 @@ public class LocalAuthService {
 			throw validation("termsAgreed", "이용약관에 동의해 주세요.");
 		}
 
-		return authenticated(registerNewUser(normalizedEmail, password, normalizedNickname));
+		return authenticated(
+				registerNewUser(normalizedEmail, password, normalizedNickname, null));
 	}
 
-	private AppUser registerNewUser(String normalizedEmail, String password, String normalizedNickname) {
+	/**
+	 * @param identityVerificationId 가입 전 본인인증 식별자. {@code null} 이면 CI 없이 만든다 —
+	 *     계약상 선택 필드다 ({@code AuthRequests.Signup})
+	 */
+	private AppUser registerNewUser(
+			String normalizedEmail,
+			String password,
+			String normalizedNickname,
+			String identityVerificationId) {
 		if (identityRepository.existsByProviderAndProviderUserId(
 				AuthProvider.LOCAL, normalizedEmail)) {
 			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+		}
+
+		// 계정을 만들기 전에 본다. 만든 뒤에 막으면 CI 없는 계정이 남는다.
+		IdentityVerificationService.SignupVerification verified = identityVerificationId == null
+				? null
+				: identityVerificationService.signupVerification(identityVerificationId);
+		if (verified != null && userIdentityService.ownerOfCi(verified.ci()) != null) {
+			// 같은 사람이 이미 가입했다. 새 계정을 만들고 나중에 합치지 않는다 (FR-AUTH-009).
+			throw new BusinessException(ErrorCode.CI_ALREADY_REGISTERED);
 		}
 
 		Instant now = clock.instant();
@@ -151,6 +177,18 @@ public class LocalAuthService {
 		} catch (DataIntegrityViolationException e) {
 			// 사전 조회 이후 동시에 같은 이메일로 가입한 요청은 DB UNIQUE가 최종 차단한다.
 			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+		}
+
+		if (verified != null) {
+			try {
+				userIdentityService.attachCi(
+						user, verified.ci(), identityVerificationId, verified.verifiedAt(), null);
+			} catch (DataIntegrityViolationException e) {
+				// 같은 CI 로 동시에 두 가입이 들어왔다. UNIQUE 가 하나를 막는다.
+				throw new BusinessException(ErrorCode.CI_ALREADY_REGISTERED);
+			}
+			// 한 번의 본인인증은 한 번만 쓴다. 실패해도 가입은 이미 끝났고 기록은 10분 뒤 사라진다.
+			identityVerificationService.consumeSignupVerification(identityVerificationId);
 		}
 
 		return user;

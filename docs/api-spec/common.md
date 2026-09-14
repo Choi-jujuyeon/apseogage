@@ -372,7 +372,10 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 401 | `SOCIAL_AUTH_FAILED` | 소셜 인가 코드 만료·위조. 사용자가 다시 시도하면 풀린다 (`AUTH-04`) |
 | 502 | `SOCIAL_PROVIDER_UNAVAILABLE` | 소셜 제공자 장애·타임아웃·미연동. **내부 세션을 임의 생성하지 않고** 다른 로그인 방식 또는 재시도 안내 (`AUTH-04`) |
 | 409 | `EMAIL_ALREADY_EXISTS` | 이미 가입된 이메일. 새 계정을 만들지 않고 기존 로그인 또는 계정 연결 안내 |
-| 422 | `VERIFICATION_FAILED` | 본인인증 실패·취소·만료. 계정을 연결하지 않고 기존 로그인 상태 유지 |
+| 422 | `VERIFICATION_FAILED` | 본인인증 실패·취소·만료, 또는 인증사가 CI 를 주지 않음. 계정을 연결하지 않고 기존 로그인 상태 유지 |
+| 404 | `VERIFICATION_NOT_FOUND` | 본인인증 식별자가 없거나·만료됐거나·**남의 것**. 셋을 구분하지 않는다 — 구분하면 식별자 존재를 알려준다 (`AUTH-09`) |
+| 409 | `VERIFICATION_NOT_COMPLETED` | 사용자가 아직 인증 창을 마치지 않음. 다시 시도 (`AUTH-09`) |
+| 502 | `PORTONE_UNAVAILABLE` | PortOne 장애·타임아웃·미설정. **계정을 연결하지 않고** 기존 로그인 유지 (`AUTH-08`·`09`) |
 | 409 | `CI_MISMATCH` | CI 불일치. 자동 병합하지 않고 별도 계정임을 안내 |
 | 409 | `LAST_IDENTITY_NOT_REMOVABLE` | 마지막 로그인 수단은 해제 불가 |
 | 401 | `REAUTH_REQUIRED` | 민감 변경 전 재인증 필요 |

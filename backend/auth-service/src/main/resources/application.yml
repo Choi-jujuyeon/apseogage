@@ -111,6 +111,14 @@ apseogage:
     password-reset:
       # 계정 존재 여부를 빠른 응답시간으로 추측하지 못하게 HTTP 응답 하한을 맞춘다.
       minimum-response-time: ${PASSWORD_RESET_MINIMUM_RESPONSE_TIME:250ms}
+
+      # 메일 발송(S15P21A308-416)이 아직 없어 재설정 링크를 받을 길이 없다.
+      # 켜면 재설정 Token 을 202 응답에 담아 화면이 곧바로 새 비밀번호 단계로 갈 수 있다.
+      #
+      # **켜진 동안 AUTH-13 §2(계정 열거 방지)는 성립하지 않는다.** 아무 이메일이나 넣어
+      # 그 계정의 Token 을 받아 비밀번호를 바꿀 수 있다. 메일 발송이 붙으면 플래그와
+      # 분기를 함께 지운다.
+      expose-token-test-mode: ${PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE:false}
     jwt:
       # 운영·로컬의 실제 키는 환경변수에서만 받는다. 저장소에는 키를 넣지 않는다.
       private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}
@@ -129,6 +137,29 @@ apseogage:
       # 짧게 잡는다. 무효화는 Auth 가 권한을 바꾼 직후 직접 지우는 것이 먼저이고,
       # TTL 은 그 삭제가 실패했을 때 잘못된 권한이 남는 시간의 상한이다.
       ttl: ${OWNERSHIP_CACHE_TTL_SECONDS:300}s
+    identity:
+      # CI 보호값의 HMAC 키 (AUTH-09 · NFR-032). 평문 해시를 쓰면 다른 곳에서 유출된
+      # 같은 CI 의 해시와 대조된다 — CI 는 평생 바뀌지 않는 값이라 서비스 간 결합 키가 된다.
+      #
+      # portone 아래가 아닌 이유: 상점 연동과 수명이 다르다. PortOne 을 다른 본인인증
+      # 제공자로 바꿔도 이 키는 그대로 저장된 비교값을 지켜야 한다.
+      #
+      # 변수 이름은 .env.example 에 이미 있던 CI_HASH_SECRET 이다. 새 이름을 만들면
+      # 운영자가 채워둔 값이 아무 일도 하지 않는다. 32바이트 미만이면 호출 시 502 다.
+      #
+      # 이 값을 바꾸면 저장된 모든 비교값이 무효가 되어 기존 계정이 후보로 잡히지 않는다.
+      # 한 번 정하면 바꾸지 않는다.
+      ci-pepper: ${CI_HASH_SECRET:}
+
+      # PortOne 테스트 채널은 누가 인증하든 같은 CI 를 준다. 그래서 두 번째 가입이
+      # 다른 이메일이어도 CI_ALREADY_REGISTERED 로 막힌다 — 팀이 가입 자체를 못 한다.
+      #
+      # 켜면 CI 보호값에 경로별 scope 를 섞어 "매 가입이 서로 다른 사람"이 되게 한다.
+      # 본인인증 자체(PortOne 서버 검증·VERIFIED 확인)는 그대로 강제한다.
+      #
+      # **실채널로 전환하면 끈다.** 켜진 동안 FR-AUTH-009(1 CI = 1 사람)와 AUTH-10
+      # 계정 연결 후보는 성립하지 않는다.
+      shared-ci-test-mode: ${PORTONE_SHARED_CI_TEST_MODE:false}
 
   # 소셜 로그인 제공자 (AUTH-04 · S15P21A308-332).
   #
@@ -159,6 +190,19 @@ apseogage:
         nickname-path: ${TOSS_NICKNAME_PATH:}
         client-id: ${TOSS_CLIENT_ID:}
         client-secret: ${TOSS_CLIENT_SECRET:}
+
+  # PortOne V2 본인인증 (AUTH-08·09 · S15P21A308-427).
+  #
+  # PortOne 은 로그인 제공자가 아니다 (BR-024). 이미 로그인한 사용자가 다른 로그인
+  # 수단을 연결할 때 "같은 사람인가"를 확인하는 수단이다.
+  #
+  # 값이 비면 본인인증 경로만 502 다. 기동은 막지 않는다 — 소셜 제공자와 같은 판단이다.
+  portone:
+    # PortOne 공개 문서의 V2 REST API 주소다. 연동 전에 현행 문서와 대조한다.
+    api-base-url: ${PORTONE_API_BASE_URL:https://api.portone.io}
+    api-secret: ${PORTONE_API_SECRET:}
+    store-id: ${PORTONE_STORE_ID:}
+    channel-key: ${PORTONE_CHANNEL_KEY:}
 
 # API 문서 — 기본은 켜두고 운영 프로파일에서 끈다
 springdoc:

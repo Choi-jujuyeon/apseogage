@@ -187,7 +187,9 @@ class GatewayAuthenticationFilterTest {
 			"POST,/api/v1/auth/logout",
 			"POST,/api/v1/auth/identities/link",
 			"GET,/api/v1/auth/identities",
-			"DELETE,/api/v1/auth/identities/aid_01JAV7K3M2Q8XZPWY4RTBCDEFG"})
+			"DELETE,/api/v1/auth/identities/aid_01JAV7K3M2Q8XZPWY4RTBCDEFG",
+			"POST,/api/v1/auth/identity-verifications",
+			"POST,/api/v1/auth/identity-verifications/iv_01JT3K9M7XKPZ9WY2RTBCDEF/verify"})
 	void guardsAuthPathsThatAreNotPublic(String method, String path) throws Exception {
 		MockHttpServletResponse response = new MockHttpServletResponse();
 
