@@ -312,9 +312,15 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 
 ## 8. 정산 파일 → `settlement_expectation`
 
+> 2026-09-14 S15P21A308-240 / BE-009: 대표 배달사는 쿠팡이츠다. 아래는 기존 목적지
+> 구조다. 사용자가 승인한 이미지 기준 XLSX 파서는 날짜 없는 금액 사실을 별도로 반환하며
+> 아래 정산 예정/현금흐름으로 자동 변환하지 않는다. 입금일 없이도 파일을 읽는다. 비용 합계와 구성 성분,
+> 산정 전후 금액·환급을 중복 합산하지 않으며 플랫폼의 출금 가능 시각을 은행 입금
+> 시각으로 간주하지 않는다. [이미지 기준 매핑과 원본 추적](../specs/2026-09-14-coupang-settlement-import-be009.md).
+
 `import_file.file_type = CARD_SETTLEMENT` / `DELIVERY_SETTLEMENT`
 
-실제 엑셀 헤더는 미확인이므로 (OI-002, OI-003) 여기서 확정하는 것은 **목적지 컬럼과
+실제 다운로드 파일의 전체 헤더는 미검증이므로 (OI-002, OI-003) 아래에서 정하는 것은 **목적지 컬럼과
 계산 규칙**이다. 헤더 문자열 → 아래 개념 항목의 대응만 Mapping Profile 로 나중에 채운다.
 
 | 개념 항목 | → 컬럼 | 규칙 |
@@ -322,7 +328,7 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | 총매출 / 주문금액 / 매출금액 | `gross_amount` | 양수 BIGINT |
 | 수수료 · 공제액 (여러 열이면 **합계**) | `deduction_amount` | 양수 BIGINT. 성분 내역은 `cash_flow_event.event_metadata` 에 원본 열 이름 그대로 보존 |
 | 실정산액 / 입금액 / 최종지급액 | `expected_net_amount` | 양수 BIGINT |
-| 정산 예정일 / 입금일 | `expected_settlement_at` | `NOT NULL`. 파일에 없으면 **추정하지 않고 Import 실패** (BR-045) |
+| 정산 예정일 / 입금일 | `expected_settlement_at` | `NOT NULL`. 기존 CSV 정산 예정 어댑터는 누락 시 변환 실패. BE-009의 금액 읽기에는 요구하지 않으며 정산 예정으로 옮기기 전에 별도 확인 |
 | 매출일 | `sales_date` | 건별 파일일 때 |
 | 정산 기간 | `sales_period_start` / `sales_period_end` | 기간 집계 파일일 때 |
 | — | `payment_channel` | 카드 → `CARD`, 배달 → `DELIVERY` (DDL 주석 허용값) |
