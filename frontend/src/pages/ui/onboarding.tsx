@@ -3,7 +3,7 @@
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
 import {
-  authFailure, passwordRules, takeResetTokenFromLocation,
+  authFailure, passwordRules, socialBlockedReason, startSocialLogin, takeResetTokenFromLocation,
   useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
 } from '@/features/auth'
 import {
@@ -63,22 +63,59 @@ const LFASSET = A;
     );
   };
 
-  /* 소셜 로그인 버튼 (로그인·회원가입 공용) */
-  prototypeWindow.SocialAuth = function SocialAuth({ onPick }) {
+  /*
+   * 소셜 로그인 버튼 (로그인·회원가입 공용 · FE-001-2 · AUTH-04).
+   *
+   * 누르면 제공자 인증 페이지로 나간다. 인가 코드를 달고 돌아오는 것은 콜백 화면이 받는다.
+   * **버튼만 눌러서 다음 화면으로 가지 않는다** — 그러면 로그인하지 않은 사람이 앱에
+   * 들어온다 (FR-AUTH-001 인수조건).
+   *
+   * 설정이 없는 제공자는 자리를 남긴 채 비활성이다. 토스를 코드로 특별 취급하지 않는다 —
+   * 규격이 확보돼 `.env` 가 채워지면 이 컴포넌트는 그대로 두고 켜진다.
+   */
+  prototypeWindow.SocialAuth = function SocialAuth({ notice }) {
+    const [failure, setFailure] = React.useState(notice || null);
+    const [leaving, setLeaving] = React.useState(null);
     const tile = {
       all: 'unset', cursor: 'pointer', width: 56, height: 56, flex: '0 0 auto',
       borderRadius: 16, overflow: 'hidden', boxSizing: 'border-box',
       display: 'flex', alignItems: 'center', justifyContent: 'center'
     };
+    const MARK = {
+      TOSS: { src: 'mark-toss.png', size: 34, label: '토스 인증서로 계속하기', title: '토스 인증서',
+        style: { background: 'var(--white)', border: '1px solid var(--line)' } },
+      KAKAO: { src: 'mark-kakao.png', size: 56, label: '카카오톡 인증으로 계속하기', title: '카카오톡 인증', style: {} }
+    };
+    const go = provider => {
+      setFailure(null);
+      setLeaving(provider);
+      /* 시작하지 못하면 사유가 돌아온다. 성공이면 이 페이지는 곧 사라진다 */
+      const blocked = startSocialLogin(provider);
+      if (blocked) { setLeaving(null); setFailure(blocked); }
+    };
     return (
-      <span style={{ display: 'flex', gap: 14, justifyContent: 'center' }}>
-        <button type="button" onClick={onPick} aria-label="토스 인증서로 계속하기" title="토스 인증서"
-          style={{ ...tile, background: 'var(--white)', border: '1px solid var(--line)' }}>
-          <img src={A('mark-toss.png')} width="34" height="34" alt="" />
-        </button>
-        <button type="button" onClick={onPick} aria-label="카카오톡 인증으로 계속하기" title="카카오톡 인증" style={tile}>
-          <img src={A('mark-kakao.png')} width="56" height="56" alt="" />
-        </button>
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span style={{ display: 'flex', gap: 14, justifyContent: 'center' }}>
+          {['TOSS', 'KAKAO'].map(provider => {
+            const mark = MARK[provider];
+            const blocked = socialBlockedReason(provider);
+            const busy = leaving === provider;
+            return (
+              <button key={provider} type="button" onClick={() => go(provider)}
+                disabled={!!blocked || !!leaving} title={blocked || mark.title}
+                aria-label={blocked ? `${mark.title} — ${blocked}` : mark.label}
+                style={{ ...tile, ...mark.style, cursor: blocked ? 'not-allowed' : 'pointer', opacity: blocked ? .4 : busy ? .6 : 1 }}>
+                <img src={A(mark.src)} width={mark.size} height={mark.size} alt="" />
+              </button>
+            );
+          })}
+        </span>
+        {['TOSS', 'KAKAO'].some(p => socialBlockedReason(p)) ? (
+          <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+            {['TOSS', 'KAKAO'].map(p => socialBlockedReason(p)).filter(Boolean).join(' ')}
+          </span>
+        ) : null}
+        <FieldError text={failure} />
       </span>
     );
   };
@@ -316,7 +353,7 @@ const LFASSET = A;
   };
 
   /* SCR-01 로그인 — 처음 들어왔을 때 */
-  prototypeWindow.LoginScreen = function LoginScreen({ onNext, onSignup, onReset, hideLogo }) {
+  prototypeWindow.LoginScreen = function LoginScreen({ onNext, onSignup, onReset, hideLogo, socialNotice }) {
     const [email, setEmail] = React.useState('');
     const [pw, setPw] = React.useState('');
     const [keep, setKeep] = React.useState(true);
@@ -354,7 +391,7 @@ const LFASSET = A;
           <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={login.isPending}>
             {login.isPending ? '로그인 중…' : '로그인'}
           </Button>
-          <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth onPick={onNext} /></span>
+          <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth notice={socialNotice} /></span>
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             계정이 없으신가요? <a href="#signup" onClick={e => { e.preventDefault(); onSignup && onSignup(); }}>회원가입</a>
           </span>
@@ -364,7 +401,7 @@ const LFASSET = A;
   };
 
   /* SCR-01b 회원가입 */
-  prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin, onReset }) {
+  prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin, onReset, socialNotice }) {
     const [email, setEmail] = React.useState('');
     const [nickname, setNickname] = React.useState('');
     const [pw, setPw] = React.useState('');
@@ -473,7 +510,7 @@ const LFASSET = A;
             disabled={!agree || !verified || !!existing || signup.isPending}>
             {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}
           </Button>
-          <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth onPick={onNext} /></span>
+          <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth notice={socialNotice} /></span>
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             이미 계정이 있으신가요? <a href="#login" onClick={e => { e.preventDefault(); onLogin && onLogin(); }}>로그인</a>
           </span>
