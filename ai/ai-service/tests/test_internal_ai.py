@@ -38,11 +38,12 @@ class FakeLlm:
         self.last_system: str | None = None
         self.last_schema: dict | None = None
 
-    async def complete(self, *, system, user, schema_name, schema):
+    async def complete(self, *, system, user, schema_name, schema, temperature=None, timeout=None):
         self.last_system = system
         self.last_user = user
         # purpose 마다 다른 스키마를 보내는지 확인하기 위해 남긴다 (AI-06).
         self.last_schema = schema
+        self.last_temperature = temperature
         if self._error is not None:
             raise self._error
         return self._result

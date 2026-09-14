@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 from typing import Any
-from decimal import Decimal
 
 from app.llm.redaction import redact, redact_turns
 
@@ -73,7 +72,7 @@ NARRATIVE_SCHEMA: dict[str, Any] = {
         "followUpQuestions": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "이어 물을 만한 질문 또는 정산 추정 조건 확인 질문. 숫자를 넣지 않는다.",
+            "description": "이어 물을 만한 질문. 챗봇에서만 쓴다. 숫자를 넣지 않는다.",
         },
     },
 }
@@ -136,19 +135,6 @@ def narrative_schema(purpose: str) -> dict[str, Any]:
     return EXPLANATION_SCHEMA if purpose == "RESULT_EXPLANATION" else NARRATIVE_SCHEMA
 
 _PURPOSE_GUIDE = {
-    "SETTLEMENT_ASSUMPTION_REVIEW": (
-        "POS 매출과 확인된 정산 입금에서 계산한 미확정 가정을 설명합니다. "
-        "실효 공제율은 계약 수수료율과 다릅니다. 표본 수와 공제율 범위를 근거로 "
-        "해석 한계를 설명하고, 이 조건을 사용할지 묻는 확인 질문을 하나 만드십시오. "
-        "승인하거나 입금이 완료됐다고 말하지 마십시오. 일수는 달력일입니다. "
-        "질문에는 숫자 없이 '이 추정 조건'을 사용하십시오. "
-        "숫자를 쓸 때는 아래 '지표별 인용 문장'을 한 문단에 하나씩 그대로 복사합니다. "
-        "headline은 EFFECTIVE_DEDUCTION_RATE 인용 문장 그대로입니다. "
-        "숫자를 한글로 풀어 쓰거나, 새 숫자·날짜·서수·금액을 덧붙이지 마십시오. "
-        "나머지 본문·해석 한계에는 숫자 없이 표본과 추정의 한계를 설명합니다. "
-        "본문은 1~5개, 질문은 하나입니다. 승인·확정·완료·반영·적용·보장이라는 단어는 "
-        "부정문에서도 사용하지 마십시오. 이 안내는 서버가 별도로 표시합니다. '추정 가정'으로 표현하십시오."
-    ),
     "DIAGNOSTICS_SUMMARY": (
         "이번 달 현금흐름 상황을 요약합니다. "
         "순현금흐름과 그것을 만든 주요 항목(매출·재료비 등)을 짚어 주십시오."
@@ -180,19 +166,6 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
     lines.append(_PURPOSE_GUIDE.get(purpose, _PURPOSE_GUIDE["CHAT_ANSWER"]))
     lines.append("")
 
-    review = payload.get("settlementReview")
-    if purpose == "SETTLEMENT_ASSUMPTION_REVIEW" and review:
-        lines.append("현재 설명 대상: 미확정 추정. 저장된 사용자 결정과 별개이며 이를 자동 교체하지 않습니다.")
-        lines.append(f"기존 사용자 결정: {review['decisionStatus']}")
-        lines.append(f"일수 기준: {review['dayBasis']}. 영업일 또는 확정 입금일로 해석하지 마십시오.")
-        lines.append("샘플 자료입니다." if review["isMock"] else "연결된 자료의 집계입니다.")
-        lines.append("지표별 인용 문장 (값·의미·문장부호를 바꾸거나 합치지 마십시오):")
-        for metric in payload.get("metrics") or []:
-            fact = _settlement_fact(metric)
-            if fact:
-                lines.append(f"  {metric['code']}: {fact}")
-        lines.append("")
-
     # 자유 텍스트는 외부로 나가기 전에 지운다 (NFR-034·NFR-006·FR-AI-019).
     # 타입에 계좌번호 필드가 없다는 사실이 사용자가 질문에 안 쓴다는 뜻은 아니다.
     question = redact(payload.get("question"))
@@ -202,7 +175,7 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
     for metric in payload.get("metrics") or []:
-        lines.append(f"  - {metric['label']}: {_format_metric(metric, exact=purpose == 'SETTLEMENT_ASSUMPTION_REVIEW')} [{metric['code']}]")
+        lines.append(f"  - {metric['label']}: {_format_metric(metric)} [{metric['code']}]")
     lines.append("")
 
     coverage = payload.get("coverage") or {}
@@ -223,7 +196,7 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
+def _format_metric(metric: dict[str, Any]) -> str:
     """단위별 표기.
 
     **문장에 쓰일 표기를 그대로 보여준다.** 모델이 형식을 고민하지 않게 하면
@@ -236,9 +209,6 @@ def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
         # 원 단위 정수. 천 단위 콤마는 문장에서 자연스러운 표기다.
         return f"{int(value):,}원"
     if unit == "PERCENT":
-        if exact:
-            # 정산율의 작은 차이를 기존 진단용 소수 첫째 자리로 잘라내지 않는다.
-            return f"{format(Decimal(str(value)).normalize(), 'f')}%"
         # 소수점 첫째 자리까지. 소비자도 같은 자리로 비교한다.
         return f"{float(value):.1f}%"
     if unit == "COUNT":
@@ -246,31 +216,6 @@ def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
     if unit == "DAYS":
         return f"{int(value):,}일"
     return str(value)
-
-
-def _settlement_fact(metric: dict[str, Any]) -> str | None:
-    value = format(Decimal(str(metric["value"])).normalize(), "f")
-    templates = {
-        "EFFECTIVE_DEDUCTION_RATE": "추정 실효 공제율은 {value}%입니다.",
-        "MIN_DEDUCTION_RATE": "관측 실효 공제율 최솟값은 {value}%입니다.",
-        "MAX_DEDUCTION_RATE": "관측 실효 공제율 최댓값은 {value}%입니다.",
-        "SETTLEMENT_LAG": "추정 입금 지연은 달력일 기준 {value}일입니다.",
-        "SAMPLE_COUNT": "일대일 대응 표본 수는 {value}건입니다.",
-    }
-    template = templates.get(metric["code"])
-    return template.format(value=value) if template else None
-
-
-def narrative_boundary(purpose: str) -> str:
-    if purpose != "SETTLEMENT_ASSUMPTION_REVIEW":
-        return BOUNDARY
-    return BOUNDARY + (
-        "\n정산 설명 문맥: 제공된 수치는 Financial이 계산한 미확정 추정 가정입니다. "
-        "미래 예측 금지는 새 숫자를 직접 만드는 것을 뜻합니다. 제공된 가정의 설명과 "
-        "예상 입금 계산에 사용할지 묻는 것은 허용합니다. "
-        "계약 수수료·확정 입금일·승인 완료·실제 입금 사실로 바꾸어 말하지 마십시오. "
-        "현재 가정의 상태는 응답 문장으로 변경되지 않습니다."
-    )
 
 
 # ─────────────────────────────────────────────────────────────
@@ -418,5 +363,72 @@ def structure_user_message(payload: dict[str, Any]) -> str:
     lines.append("허용 범위 (이 밖으로 나가지 마십시오):")
     for item in bounds:
         lines.append(f"  - {item.get('name')}: {item.get('value')}")
+
+    return "\n".join(lines)
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I04 탐색공간 축소 (Spec 2026-09-14-ai003-track-b-search-reduction)
+# ─────────────────────────────────────────────────────────────
+
+SEARCH_REDUCTION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["reducedCards"],
+    "properties": {
+        "reducedCards": {
+            "type": "array",
+            "description": "카드마다 남길 허용월. 모든 카드를 포함해야 한다.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["cardId", "months"],
+                "properties": {
+                    "cardId": {"type": "string"},
+                    "months": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "이 카드의 원본 허용월 중 남길 월. 부분집합이어야 한다.",
+                    },
+                },
+            },
+        },
+    },
+}
+
+SEARCH_REDUCTION_SYSTEM = """당신은 자동 배치 탐색공간을 줄이는 역할입니다.
+어느 카드의 어느 실행 월을 남길지 고릅니다. 실제 계산은 하지 않습니다.
+
+절대 규칙:
+1. 각 카드가 원래 가진 허용월 목록 밖의 월을 제안하지 마십시오. 부분집합만 남기십시오.
+2. locked=true인 카드는 절대 건드리지 마십시오 — 원래 허용월을 그대로 돌려주십시오.
+3. 응답에 모든 카드를 포함하십시오. 카드를 통째로 빼거나 months를 0개로 만들지
+   마십시오 — 빠진 카드는 전체 제안이 버려집니다.
+4. score가 낮은 월부터 먼저 제거하십시오. score는 0~100으로 정규화된 값이며
+   원 단위 금액이 아닙니다 — 금액을 계산하거나 추정하지 마십시오.
+5. 몇 개가 남았는지 세거나 곱셈을 하지 마십시오. 실제 개수는 서버가 셉니다.
+   당신은 어느 월을 남길지만 고르면 됩니다.
+6. floorN 밑으로는 줄이지 마십시오 — 다양성을 위해 최소한 이 개수는 남아야 합니다."""
+
+
+def search_reduction_user_message(payload: dict[str, Any]) -> str:
+    """라운드마다 다시 불린다. `currentN`은 **서버가 곱셈으로 구한 값**이다 —
+
+    직전 라운드에 모델이 몇 개를 남겼다고 말했든, 서버가 실제로 센 값을 그대로 보여준다.
+    """
+    lines = [
+        f"운영 유형: {payload.get('operatingPolicy', '')}",
+        f"현재 조합 수(N): {payload.get('currentN', 0)}",
+        f"목표 조합 수: {payload.get('targetN', 0)}",
+        f"다양성 하한: {payload.get('floorN', 0)}",
+        "",
+        "카드별 허용월과 점수 (score가 낮을수록 먼저 제거할 후보):",
+    ]
+
+    for card in payload.get("cards") or []:
+        locked = " (locked — 건드리지 마십시오)" if card.get("locked") else ""
+        lines.append(f"  - {card['cardId']}{locked}")
+        for m in card.get("months") or []:
+            lines.append(f"      {m['month']}: score={m['score']}")
 
     return "\n".join(lines)

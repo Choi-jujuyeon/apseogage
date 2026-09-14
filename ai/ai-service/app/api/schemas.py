@@ -17,7 +17,6 @@ Purpose = Literal[
     "CHAT_ANSWER",
     "RESULT_EXPLANATION",
     "ANOMALY_EXPLANATION",
-    "SETTLEMENT_ASSUMPTION_REVIEW",
 ]
 
 
@@ -58,28 +57,12 @@ class Coverage(Strict):
 # ─────────────────────────────────────────────────────────────
 
 
-class SettlementReview(Strict):
-    """BE-008: 계산된 추정과 사용자 승인 상태는 서로 다르다. 원본 거래는 받지 않는다."""
-
-    estimateStatus: Literal["ESTIMATED"]
-    decisionStatus: Literal["NONE", "CONFIRMED", "MODIFIED", "DEFERRED"]
-    dayBasis: Literal["CALENDAR_DAYS"]
-    isMock: bool
-
-
 class NarrativeRequest(Strict):
     purpose: Purpose
     question: str | None = None
     metrics: list[Metric] = Field(min_length=1)
     coverage: Coverage | None = None
     sources: list[Literal["PLAN", "STORE", "EXTERNAL"]] = Field(default_factory=list)
-    settlementReview: SettlementReview | None = None
-
-    @model_validator(mode="after")
-    def _settlement_context_matches_purpose(self) -> "NarrativeRequest":
-        if (self.purpose == "SETTLEMENT_ASSUMPTION_REVIEW") != (self.settlementReview is not None):
-            raise ValueError("정산 설명 용도와 정산 상태 문맥은 함께 지정해야 한다")
-        return self
 
 
 class NarrativeResponse(Strict):
@@ -210,3 +193,72 @@ class ErrorResponse(Strict):
 
     code: str
     message: str
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I04 탐색공간 축소 (Spec 2026-09-14-ai003-track-b-search-reduction)
+# ─────────────────────────────────────────────────────────────
+
+
+class SearchReductionMonth(Strict):
+    """(카드, 허용월) 하나. `score`는 소비자가 계산한 0~100 정규화 값이다 —
+
+    원 단위 금액이 아니다 (`NFR-034`).
+    """
+
+    month: str
+    score: int = Field(ge=0, le=100)
+
+
+class SearchReductionCard(Strict):
+    cardId: str
+    locked: bool = False
+    months: list[SearchReductionMonth] = Field(min_length=1)
+
+
+class SearchReductionRequest(Strict):
+    # **참고값이다.** 서버는 이 값을 쓰지 않고 `cards`로 직접 곱셈해 다시 센다
+    # (`app.reduction.combination_count`) — 라운드마다 어차피 다시 세야 하고,
+    # 받은 숫자와 실제 데이터가 어긋나면 실제 데이터가 정본이기 때문이다 (`FR-AI-010`).
+    currentN: int = Field(gt=0)
+
+    # 목표 크기. **소비자가 정한다** — AI가 정하지 않는다 (제1원칙, NFR-013).
+    targetN: int = Field(gt=0)
+
+    # 다양성 하한. 이 밑으로는 줄이지 않는다.
+    floorN: int = Field(gt=0)
+
+    operatingPolicy: Literal["KEEP_RESERVE", "MAX_REVENUE"]
+    cards: list[SearchReductionCard] = Field(min_length=1)
+
+    # 축소 라운드 상한. 계약 기본값은 3. 하드 상한도 3이다 — 이 값이 더 커도 서버가 자른다.
+    maxRounds: int = Field(default=3, ge=1, le=3)
+
+
+class ReducedCard(Strict):
+    """축소 후 남은 카드별 허용월. `months`는 원본의 부분집합이어야 한다."""
+
+    cardId: str
+    months: list[str] = Field(min_length=1)
+
+
+#: `PROVIDER_ERROR`는 제공자 장애(429·503·스키마 오류)로 루프가 끊겼고 **그때까지 줄인
+#: 결과는 유효할 때** 쓴다. `BUDGET_EXHAUSTED`(20초 예산 소진)와 나누는 이유는 원인이
+#: 다르기 때문이다 — 전자는 AI 제공자, 후자는 예산 설정이다.
+StopReason = Literal[
+    "TARGET_REACHED", "FLOOR_REACHED", "LOW_YIELD", "MAX_ROUNDS",
+    "BUDGET_EXHAUSTED", "PROVIDER_ERROR",
+]
+
+
+class SearchReductionResponse(Strict):
+    """`resultN`·`rounds`·`stopReason`·`targetReached`는 전부 `app.reduction`의
+
+    결정론적 함수가 채운다 — LLM이 이 값들을 직접 채우지 않는다 (`FR-AI-010`).
+    """
+
+    reducedCards: list[ReducedCard] = Field(default_factory=list)
+    resultN: int
+    rounds: int
+    stopReason: StopReason
+    targetReached: bool
