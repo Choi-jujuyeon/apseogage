@@ -222,3 +222,20 @@ describe('본인인증 claim 이 낡은 토큰 (403 IDENTITY_VERIFICATION_REQUIR
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('멀티탭 — 다른 탭이 먼저 rotation 한 뒤', () => {
+  it('메모리의 옛 refreshToken 이 아니라 저장분(최신)으로 재발급한다 — 재사용 감지로 전 세션이 끊기지 않게', async () => {
+    // 이 탭: refresh-A 로 로그인 상태 유지 (localStorage 공유)
+    useSession.getState().signIn(
+      { accessToken: 'access-A', refreshToken: 'refresh-A', user: USER }, true)
+    // 다른 탭이 rotation 해 저장분만 refresh-B 로 바뀌었다. 이 탭의 메모리는 여전히 refresh-A.
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-B'))
+    const fetchMock = vi.fn().mockResolvedValue(issued('C'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(refreshSession()).resolves.toBe(true)
+
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ refreshToken: 'refresh-B' })
+    expect(useSession.getState().refreshToken).toBe('refresh-C')
+  })
+})

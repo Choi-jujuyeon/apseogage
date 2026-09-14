@@ -55,14 +55,19 @@ public class LoginAttemptLimiter {
 		}
 	}
 
-	/** 실패를 하나 더한다. 첫 실패가 창을 연다. */
+	/**
+	 * 실패를 하나 더한다. 실패마다 TTL 을 다시 건다.
+	 *
+	 * <p>첫 실패에만 걸면 INCR 과 EXPIRE 사이에서 Redis 가 끊길 때 TTL 없는 키가 남고,
+	 * 이후 count 가 1 로 돌아오지 않아 그 계정은 <b>영구 잠금</b>이 된다 — 성공 로그인도 429 에
+	 * 막혀 지울 수 없다. 잠긴 뒤의 시도는 {@link #isBlocked} 에서 거절돼 여기 오지 않으므로
+	 * 잠금 시간이 늘어나지는 않는다.
+	 */
 	public void recordFailure(String normalizedEmail) {
 		try {
 			String key = key(normalizedEmail);
-			Long count = redis.opsForValue().increment(key);
-			if (count != null && count == 1L) {
-				redis.expire(key, WINDOW);
-			}
+			redis.opsForValue().increment(key);
+			redis.expire(key, WINDOW);
 		} catch (DataAccessException e) {
 			log.warn("login attempt limiter unavailable — failure not recorded: {}", e.toString());
 		}

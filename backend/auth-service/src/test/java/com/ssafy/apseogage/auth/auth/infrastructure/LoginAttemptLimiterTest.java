@@ -3,6 +3,7 @@ package com.ssafy.apseogage.auth.auth.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -64,15 +65,15 @@ class LoginAttemptLimiterTest {
 	}
 
 	@Test
-	@DisplayName("첫 실패가 15분 창을 연다 — 이후 실패는 TTL 을 늘리지 않는다")
-	void firstFailureOpensWindow() {
+	@DisplayName("실패마다 15분 TTL 을 다시 건다 — EXPIRE 가 빠진 키가 영구 잠금이 되지 않게")
+	void everyFailureSetsWindow() {
 		String key = LoginAttemptLimiter.key("owner@example.com");
 		when(values.increment(key)).thenReturn(1L, 2L);
 
 		limiter.recordFailure("owner@example.com");
 		limiter.recordFailure("owner@example.com");
 
-		verify(redis).expire(key, Duration.ofMinutes(15));
+		verify(redis, times(2)).expire(key, Duration.ofMinutes(15));
 	}
 
 	@Test
