@@ -2,7 +2,15 @@ import React from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PrototypeV7App } from './PrototypeV7App'
+
+// 로그인·회원가입 화면(FE-001-1)이 TanStack 뮤테이션을 쓰므로 앱과 같은 Provider 안에서 렌더한다.
+const mount = () => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+    <PrototypeV7App />
+  </QueryClientProvider>,
+)
 
 const prototypeRoutes = [
   'intro',
@@ -46,6 +54,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   window.location.hash = ''
 })
 
@@ -53,7 +62,7 @@ describe('PrototypeV7App', () => {
   it.each(['ai', 'ask'])('예전 자연어 #%s 주소는 기존 카드 선택 흐름으로 복구한다', async (route) => {
     window.location.hash = route
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    mount()
 
     await user.click(screen.getByRole('button', { name: /카드 고르러 가기/ }))
     expect(window.location.hash).toBe('#sim-pick')
@@ -71,7 +80,7 @@ describe('PrototypeV7App', () => {
   it('데이터 분석은 연결 전 가짜 진행이나 자동 완료를 표시하지 않는다', async () => {
     vi.useFakeTimers()
     window.location.hash = 'sync'
-    render(<PrototypeV7App />)
+    mount()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(12000)
     })
@@ -91,7 +100,7 @@ describe('PrototypeV7App', () => {
     vi.useFakeTimers()
     window.location.hash = route
 
-    const result = render(<PrototypeV7App />)
+    const result = mount()
 
     expect(result.container.firstElementChild).toBeInTheDocument()
   })
@@ -99,28 +108,36 @@ describe('PrototypeV7App', () => {
   it('로그인에서 회원가입 화면으로 이동한다', async () => {
     window.location.hash = 'login'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    mount()
 
     await user.click(screen.getByRole('link', { name: '회원가입' }))
 
     expect(screen.getByText('회원가입', { selector: 'p' })).toBeInTheDocument()
+    // 약관 동의는 사용자가 눌러야 한다 (FE-001-1). 프로토타입의 기본 켜짐은 데모 값이었다.
+    expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeDisabled()
+    await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeEnabled()
   })
 
-  it('로그인 버튼으로 연결 안내 화면에 진입한다', async () => {
+  /** FE-001-1 — 로그인은 서버 판정을 거친다. 실패하면 연결 안내로 넘어가지 않는다 (가짜 성공 제거). */
+  it('로그인이 거절되면 연결 안내 화면으로 넘어가지 않는다', async () => {
     window.location.hash = 'login'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+      { code: 'INVALID_CREDENTIALS', message: '이메일 또는 비밀번호가 올바르지 않습니다.', requestId: 'r' }, { status: 401 })))
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    mount()
 
+    await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'wrong')
     await user.click(screen.getByRole('button', { name: /^로그인/ }))
 
-    expect(screen.getByRole('button', { name: /연결 시작하기/ })).toBeInTheDocument()
-    expect(screen.getByText('매장 POS에 코드 한 번')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('올바르지 않습니다')
+    expect(screen.queryByRole('button', { name: /연결 시작하기/ })).not.toBeInTheDocument()
   })
 
   it('POS 연결 안내의 원본 이미지 슬롯 3개를 구현체와 함께 표시한다', () => {
     window.location.hash = 'connect'
-    render(<PrototypeV7App />)
+    mount()
 
     const slots = [...document.querySelectorAll('image-slot')]
 
@@ -136,7 +153,7 @@ describe('PrototypeV7App', () => {
   it('카드 선택부터 배치 확정 후 명시적인 결과 예시 보기까지 이어진다', async () => {
     window.location.hash = 'sim-pick'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    mount()
 
     await user.click(screen.getByRole('button', { name: /2장으로 시작/ }))
     expect(screen.getByText('언제부터 몇 달 하실 건지 정해주세요')).toBeInTheDocument()
@@ -159,7 +176,7 @@ describe('PrototypeV7App', () => {
 
   it('해시 변경 시 해당 프로토타입 화면으로 이동한다', () => {
     window.location.hash = 'login'
-    render(<PrototypeV7App />)
+    mount()
 
     act(() => {
       window.location.hash = 'sim-empty'
@@ -172,7 +189,7 @@ describe('PrototypeV7App', () => {
   it('결과 화면은 원본 구성을 유지하고 FE-009 그래프·표와 342 리포트를 함께 표시한다', async () => {
     window.location.hash = 'sim-result'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    mount()
 
     expect(screen.getByText('시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요')).toBeInTheDocument()
     expect(screen.getByText('왜 이렇게 됐고, 어떻게 개선하면 좋을까?')).toBeInTheDocument()
