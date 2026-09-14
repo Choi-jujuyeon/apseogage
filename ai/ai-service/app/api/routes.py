@@ -89,7 +89,7 @@ async def narratives(
     payload = request.model_dump(by_alias=True)
     data, error = await _call(
         client,
-        system=prompts.BOUNDARY,
+        system=prompts.narrative_boundary(request.purpose),
         user=prompts.narrative_user_message(payload),
         name="narrative",
         schema=prompts.narrative_schema(request.purpose),

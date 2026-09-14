@@ -15,6 +15,7 @@
 | [`FIN-I05`](#fin-i05-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
 | [`FIN-I06`](#fin-i06-반복-후보-확인수정제외) | 반복 후보 확인·수정·제외 | Gateway (`REC-02`) | **구현됨** |
 | [`FIN-I07`](#fin-i07-반복-후보-일괄-확정) | 반복 후보 일괄 확정 | Gateway (`REC-03`) | **구현됨** |
+| [FIN-I08~10](settlement-assumptions.md) | 카드 입금 가정 추정·사용자 결정·AI 설명 (S15P21A308-239 / BE-008) | Gateway / Financial Twin | 내부 구현·AI-I02 연결 · 계약 REVIEW / 공개·Twin 연결 미완료 |
 
 ---
 
