@@ -62,6 +62,53 @@ class RestAuthServiceClientTest {
 		}
 	}
 
+	/**
+	 * 인증 필요 경로는 {@code X-User-Id} 가 실려야 한다 (공통규약 §13.2).
+	 *
+	 * <p>Auth 쪽 테스트는 이 헤더를 직접 넣으므로, 여기서 이름을 틀리면 저쪽 테스트가
+	 * 전부 통과한 채로 운영에서 400 이 난다. 실제 전선에서 한 번은 확인한다.
+	 */
+	@Test
+	void sendsInternalUserIdOnAuthenticatedRoutes() throws Exception {
+		AtomicReference<String> method = new AtomicReference<>();
+		AtomicReference<String> path = new AtomicReference<>();
+		AtomicReference<String> userId = new AtomicReference<>();
+		AtomicReference<String> caller = new AtomicReference<>();
+		AtomicReference<Integer> bodyLength = new AtomicReference<>();
+		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+		server.createContext("/internal/auth/identity-verifications", exchange -> {
+			method.set(exchange.getRequestMethod());
+			path.set(exchange.getRequestURI().getPath());
+			userId.set(exchange.getRequestHeaders().getFirst("X-User-Id"));
+			caller.set(exchange.getRequestHeaders().getFirst("X-Internal-Caller"));
+			bodyLength.set(exchange.getRequestBody().readAllBytes().length);
+			byte[] response = "{\"linkable\":false}".getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, response.length);
+			exchange.getResponseBody().write(response);
+			exchange.close();
+		});
+		server.start();
+		try {
+			RestAuthServiceClient client = new RestAuthServiceClient(
+					"http://localhost:" + server.getAddress().getPort());
+
+			var response = client.verifyIdentityVerification(
+					42L, "request-123", "iv_01JT3K9M7XKPZ9WY2RTBCDEF");
+
+			assertThat(response.status()).isEqualTo(HttpStatus.OK);
+			assertThat(method.get()).isEqualTo("POST");
+			assertThat(path.get()).isEqualTo(
+					"/internal/auth/identity-verifications/iv_01JT3K9M7XKPZ9WY2RTBCDEF/verify");
+			assertThat(userId.get()).isEqualTo("42");
+			assertThat(caller.get()).isEqualTo("gateway");
+			// 검증은 본문이 없다 — 식별자는 경로에 있다.
+			assertThat(bodyLength.get()).isZero();
+		} finally {
+			server.stop(0);
+		}
+	}
+
 	@Test
 	void mapsTransportFailureToServiceUnavailable() throws Exception {
 		HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);

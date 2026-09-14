@@ -50,6 +50,19 @@ public final class AuthRequests {
 	public record RefreshTokenBody(@NotBlank String refreshToken) {
 	}
 
+	/**
+	 * AUTH-08 본인인증 시작.
+	 *
+	 * <p>{@code purpose} 를 Enum 으로 받지 않는 이유는 {@code SocialLogin.provider} 와 같다 —
+	 * 미지원 값이 역직렬화에서 걸리면 계약이 정한 {@code VALIDATION_ERROR} 상세를 줄 수 없다.
+	 *
+	 * <p>{@code redirectUrl} 은 계약의 선택 필드다. 인증 완료 후 돌아올 곳은 SDK 를 띄운
+	 * 클라이언트가 정하고 서버는 관여하지 않으므로 받아만 둔다 — 계약에 있는 필드를
+	 * 지우면 클라이언트가 보낸 값이 400 이 된다.
+	 */
+	public record StartIdentityVerification(String purpose, String redirectUrl) {
+	}
+
 	/** AUTH-13 재설정 메일 요청. */
 	public record PasswordResetRequest(String email) {
 	}
