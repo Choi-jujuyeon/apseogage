@@ -20,6 +20,7 @@
 | `FIN-I` | Financial | [financial.md](financial.md) |
 | `NOTI-I` | Notification | [notification.md](notification.md) |
 | `AI-I` | AI Service | [ai.md](ai.md) |
+| `SIM-I` | Simulation | [simulation.md](simulation.md) |
 
 ## 네 개 경계
 
@@ -29,6 +30,7 @@
 | Gateway → Notification | Alert 목록·읽음·Preference | **골격만.** Notification 담당 |
 | Simulation → Financial | Twin Snapshot·매출·정산 Safe Context | 초안 있음 |
 | 소유 서비스 → AI Service | LLM 호출 (문장 생성·구조화) | 초안 있음 |
+| Gateway → Simulation | 결과 리포트·일별 상세 조회 (SIM-02·SIM-03 프록시) | Simulation 내부 Controller 구현됨, Gateway 프록시는 **골격만**(미구현) |
 
 **골격만**인 두 파일은 소비자 쪽 요구만 적혀 있다. 제공 서비스 담당자가 실제 계약을 채운다.
 

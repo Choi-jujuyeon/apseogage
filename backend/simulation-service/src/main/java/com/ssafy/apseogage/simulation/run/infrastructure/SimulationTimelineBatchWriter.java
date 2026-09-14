@@ -28,8 +28,9 @@ public class SimulationTimelineBatchWriter {
 	private static final String INSERT_SQL = """
 			INSERT INTO simulation.simulation_timeline
 			  (simulation_run_id, granularity, period_start, period_end, axis_month_offset,
-			   opening_balance, cash_in, cash_out, closing_balance, net_cash_flow, data_type, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			   opening_balance, cash_in, cash_out, closing_balance, net_cash_flow, data_type, created_at,
+			   confidence, events)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
 			""";
 
 	private final JdbcTemplate jdbcTemplate;
@@ -68,6 +69,16 @@ public class SimulationTimelineBatchWriter {
 				ps.setLong(10, row.getNetCashFlow());
 				ps.setString(11, row.getDataType());
 				ps.setTimestamp(12, Timestamp.from(row.getCreatedAt()));
+				if (row.getConfidence() == null) {
+					ps.setNull(13, Types.VARCHAR);
+				} else {
+					ps.setString(13, row.getConfidence());
+				}
+				if (row.getEvents() == null) {
+					ps.setNull(14, Types.VARCHAR);
+				} else {
+					ps.setString(14, row.getEvents());
+				}
 			}
 
 			@Override

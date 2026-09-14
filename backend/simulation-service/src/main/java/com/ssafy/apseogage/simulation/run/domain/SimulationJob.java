@@ -51,7 +51,8 @@ public class SimulationJob {
 	 *
 	 * <p><b>API 계약의 {@code scenarioVersion}(버전 번호)과 다른 값이다.</b>
 	 * 버전 번호를 여기 넣으면 존재하지 않는 행을 가리키거나 FK 위반이 된다.
-	 * 공개 ID + 버전 번호 → 내부 PK 해석은 Scenario 도메인 구현 시 연결한다 (Spec 제외 범위).
+	 * 공개 ID + 버전 번호 → 내부 PK 해석은 접수 시점에 {@code JdbcScenarioVersionRepository.historical(...)}
+	 * 로 한다 (BR-020 — 접수 시 고정한 버전으로 완료한다). 해당 Scenario/Version 이 없으면 접수를 거부한다.
 	 */
 	@Column(name = "scenario_version_id")
 	private Long scenarioVersionId;
@@ -219,7 +220,7 @@ public class SimulationJob {
 	 * commit 전에는 밖으로 나갈 ID 가 없다.
 	 */
 	public static SimulationJob queued(String publicId, long businessId, long storeId,
-			String scenarioPublicId, long scenarioVersionNo, long twinVersionNo,
+			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, Instant requestedAt, Instant now) {
 
@@ -229,9 +230,9 @@ public class SimulationJob {
 		job.storeId = storeId;
 		job.scenarioPublicId = scenarioPublicId;
 		job.scenarioVersionNo = scenarioVersionNo;
+		job.scenarioVersionId = scenarioVersionId;
 		job.twinVersionNo = twinVersionNo;
 		job.engineVersion = engineVersion;
-		// scenarioVersionId(FK) 는 Scenario 도메인이 붙을 때 해석해 채운다 (Spec 제외 범위).
 		job.idempotencyKey = idempotencyKey;
 		job.operationScope = operationScope;
 		job.requestHash = requestHash;
@@ -260,10 +261,9 @@ public class SimulationJob {
 			String idempotencyKey, String requestHash, Instant requestedAt, Instant now) {
 
 		SimulationJob job = queued(publicId, original.businessId, original.storeId,
-				original.scenarioPublicId, original.scenarioVersionNo, original.twinVersionNo,
-				original.engineVersion, idempotencyKey, original.operationScope,
+				original.scenarioPublicId, original.scenarioVersionNo, original.scenarioVersionId,
+				original.twinVersionNo, original.engineVersion, idempotencyKey, original.operationScope,
 				requestHash, original.jobType, original.input, requestedAt, now);
-		job.scenarioVersionId = original.scenarioVersionId;
 		job.retryOfJobId = original.publicId;
 		return job;
 	}
