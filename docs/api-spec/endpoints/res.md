@@ -1,5 +1,14 @@
 # 결과·생명주기 API
 
+> 2026-09-14 · S15P21A308-286 / BE-043: 기존 Scenario 저장을 확장한 내부 생명주기 구현을
+> 추가했다. 성공한 현재 버전의 FINAL 저장, 사업장 단위 ACTIVE 교체, SAVED 보관을 다룬다.
+> [286 Spec](../../specs/2026-09-14-scenario-lifecycle-be043.md)을 따른다. 아래 공개 HTTP 계약은
+> 계속 REVIEW이며 이 구현을 READY 또는 Gateway·프론트 연동 완료로 계산하지 않는다.
+> RES-01의 공개 snapshotId와 저장 버전 증가 규칙, RES-02의 자동 재평가 동의 조회 및
+> RES별 오류 매핑을 확정한 뒤 공개 adapter가 필요하다. 내부 eval_는 snp_의 대체물이 아니다.
+> 현재 Worker의 Run에는 ScenarioVersion FK가 연결되지 않아 실제 결과 저장도 거절된다.
+> 계산한 입력 버전의 Job/Run 연결을 마쳐야 하며, 요청받은 현재 버전으로 추정 연결하지 않는다.
+
 > 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
 
 2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.

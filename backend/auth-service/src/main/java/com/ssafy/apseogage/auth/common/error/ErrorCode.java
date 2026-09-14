@@ -59,6 +59,14 @@ public enum ErrorCode {
 			"소셜 로그인 서비스에 연결할 수 없습니다. 다른 방법으로 로그인하거나 잠시 후 다시 시도해 주세요."),
 	EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT,
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
+	/**
+	 * 가입 전 본인인증의 CI 가 이미 다른 계정의 것이다 (FR-AUTH-009).
+	 *
+	 * <p>새 계정을 만들고 나중에 합치는 대신 여기서 막는다 — 중복 계정을 만들지 않는 것이
+	 * 만든 뒤 합치는 것보다 안전하다. 화면은 기존 계정 로그인·비밀번호 재설정으로 보낸다.
+	 */
+	CI_ALREADY_REGISTERED(HttpStatus.CONFLICT,
+			"이미 본인인증으로 가입한 계정이 있습니다. 그 계정으로 로그인해 주세요."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
 			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
 	/** 실패·취소·만료 (FR-AUTH-010). 계정을 연결하지 않고 재시도 경로를 안내한다. */

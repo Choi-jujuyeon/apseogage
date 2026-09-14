@@ -10,6 +10,19 @@
 
 export const API_BASE = '/api/v1'
 
+/**
+ * 보호 API 에 실을 Access Token 을 내주는 자리. 인증 세션(`features/auth`)이 기동 시 등록한다.
+ *
+ * `shared` 가 `features` 를 import 하지 않도록 값이 아니라 **함수**를 받는다. 토큰을 여기서
+ * 저장하거나 재발급하지 않는다 — 요청 순간에 읽어서 붙이기만 한다. 등록 전(공개 화면)에는
+ * 헤더가 없고, 호출자가 직접 `Authorization` 을 넘겼으면 그것을 존중한다.
+ */
+let accessTokenProvider: () => string | null = () => null
+
+export function setAccessTokenProvider(provider: () => string | null) {
+  accessTokenProvider = provider
+}
+
 export interface ApiErrorBody {
   code: string
   message: string
@@ -42,6 +55,10 @@ export async function apiFetchResponse<T>(path: string, init?: RequestInit): Pro
   const headers = new Headers(init?.headers)
   if (init?.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
+  }
+  const token = accessTokenProvider()
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
   }
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,

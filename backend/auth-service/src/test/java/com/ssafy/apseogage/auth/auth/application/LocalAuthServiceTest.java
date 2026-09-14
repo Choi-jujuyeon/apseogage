@@ -55,6 +55,10 @@ class LocalAuthServiceTest {
 	private SignupIdempotencyRepository signupIdempotencyRepository;
 	@Mock
 	private EntityManager entityManager;
+	@Mock
+	private IdentityVerificationService identityVerificationService;
+	@Mock
+	private UserIdentityService userIdentityService;
 
 	private LocalAuthService service;
 
@@ -72,7 +76,8 @@ class LocalAuthServiceTest {
 				new SessionConfiguration.RefreshTokenTtl(RefreshToken.DEFAULT_TIME_TO_LIVE), clock);
 		service = new LocalAuthService(
 				userRepository, identityRepository, passwordEncoder, sessionService,
-				signupIdempotencyRepository, entityManager, clock);
+				signupIdempotencyRepository, entityManager,
+				identityVerificationService, userIdentityService, clock);
 	}
 
 	@Test

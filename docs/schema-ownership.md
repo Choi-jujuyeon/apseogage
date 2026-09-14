@@ -45,6 +45,11 @@ S15P21A308-285 / BE-038의 V11은 `simulation.scenario.deleted_at`과
 NULL로 보존하고 삭제는 과거 결과 참조를 제거하지 않는다. 새 테이블·서비스 소유권 변경은 없다.
 [285 Spec](specs/2026-09-11-scenario-storage-be038.md)의 내부 저장 구현이며 공개 HTTP/공유 DB 적용과 구분한다.
 
+S15P21A308-286 / BE-043의 생명주기는 기존 simulation.scenario·scenario_evaluation과
+사업장별 ACTIVE 부분 UNIQUE를 재사용한다. 새 DDL·테이블·소유권 변경은 없다.
+Simulation의 사업장 잠금으로 여러 매장의 활성 전환을 직렬화하며 core.store를 직접 쓰지 않는다.
+ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId 레지스트리에 동일하게 추가한다.
+
 ## core
 
 | 테이블 | 컬럼 수 |

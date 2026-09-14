@@ -54,8 +54,9 @@ public interface PendingVerificationStore {
 			long userId, String idempotencyKey, String identityVerificationId, Instant expiresAt);
 
 	/**
-	 * @param userId 발급을 요청한 내부 사용자 ID. 검증 때 호출자와 같은지 확인한다
-	 * @param purpose {@code ACCOUNT_LINK} 또는 {@code IDENTITY_CONFIRM}
+	 * @param userId 발급을 요청한 내부 사용자 ID. 검증 때 호출자와 같은지 확인한다.
+	 *     {@code SIGNUP} 은 아직 사용자가 없으므로 {@link #NO_USER} 다
+	 * @param purpose {@code ACCOUNT_LINK} · {@code IDENTITY_CONFIRM} · {@code SIGNUP}
 	 * @param status {@code READY} → 검증 성공 시 {@code VERIFIED}
 	 * @param expiresAt 이 기록의 만료. 발급 후 10분, 검증 성공 시 검증 후 10분으로 갱신
 	 * @param verifiedAt 인증 완료 시각. {@code READY} 면 {@code null}
@@ -63,6 +64,12 @@ public interface PendingVerificationStore {
 	 * @param ownCiConfirmed 검증된 CI 가 <b>검증 전부터</b> 이 사용자의 CI 행이었는가.
 	 *     AUTH-12 재인증은 이것이 {@code true} 일 때만 인정한다 — 처음 인증하거나 다른 CI 로
 	 *     인증한 경우는 "본인 확인"이 아니라 "CI 등록"이다
+	 * @param ciHash {@code SIGNUP} 검증이 확인한 CI 의 <b>보호값</b>(HMAC). 다른 purpose 는
+	 *     {@code null} 이다 — 그쪽은 검증 시점에 사용자가 있어 CI 행을 바로 만든다.
+	 *     가입은 계정이 생기는 순간에야 행을 만들 수 있어 그때까지 여기 들고 있는다.
+	 *     원문 CI 가 아니라 DB {@code identity_hash} 와 같은 값이고 수명은 10분이다.
+	 *     가입 트랜잭션 안에서 PortOne 을 다시 부르지 않기 위한 선택이다 — 외부 호출을
+	 *     트랜잭션에 넣으면 네트워크가 멈추는 동안 행 잠금을 쥐고 있게 된다
 	 */
 	record Pending(
 			String identityVerificationId,
@@ -72,15 +79,20 @@ public interface PendingVerificationStore {
 			Instant expiresAt,
 			Instant verifiedAt,
 			String candidateUserId,
-			boolean ownCiConfirmed) {
+			boolean ownCiConfirmed,
+			String ciHash) {
 
 		public static final String READY = "READY";
 		public static final String VERIFIED = "VERIFIED";
 
+		/** 가입 전 본인인증에는 사용자가 없다. */
+		public static final long NO_USER = 0L;
+
 		public static Pending ready(
 				String identityVerificationId, long userId, String purpose, Instant expiresAt) {
 			return new Pending(
-					identityVerificationId, userId, purpose, READY, expiresAt, null, null, false);
+					identityVerificationId, userId, purpose, READY, expiresAt,
+					null, null, false, null);
 		}
 
 		/** 검증에 성공했다. 연결 절차의 유효 시간이 새로 시작된다. */
@@ -89,7 +101,18 @@ public interface PendingVerificationStore {
 				boolean ownCiConfirmed) {
 			return new Pending(
 					identityVerificationId, userId, purpose, VERIFIED,
-					linkExpiresAt, verifiedAt, candidateUserId, ownCiConfirmed);
+					linkExpiresAt, verifiedAt, candidateUserId, ownCiConfirmed, ciHash);
+		}
+
+		/**
+		 * 가입 전 검증에 성공했다. CI 행은 아직 만들지 않고 보호값만 들고 있는다
+		 * ({@code ciHash} 참조).
+		 */
+		public Pending verifiedForSignup(
+				Instant verifiedAt, String candidateUserId, Instant linkExpiresAt, String ciHash) {
+			return new Pending(
+					identityVerificationId, userId, purpose, VERIFIED,
+					linkExpiresAt, verifiedAt, candidateUserId, false, ciHash);
 		}
 
 		/** 파생값이다. Redis JSON 에 {@code "verified":true} 로 함께 나가지 않게 막는다. */

@@ -16,6 +16,27 @@ public interface AuthServiceClient {
 	 */
 	AuthResponse socialLogin(String requestId, String body);
 
+	/** AUTH-01 이메일 중복 확인. {@code email} 은 쿼리스트링으로 전달한다. */
+	AuthResponse emailAvailability(String requestId, String email);
+
+	/** AUTH-03 이메일 로그인. */
+	AuthResponse login(String requestId, String body);
+
+	/** AUTH-05 토큰 재발급. 본문의 refreshToken 이 자격증명이다. */
+	AuthResponse refreshToken(String requestId, String body);
+
+	/**
+	 * AUTH-07 로그아웃. 인증 필요 경로지만 Auth 는 본문의 refreshToken 으로 대상을 정하므로
+	 * {@code X-User-Id} 를 넘기지 않는다.
+	 */
+	AuthResponse logout(String requestId, String body);
+
+	/** AUTH-13 재설정 메일 요청. 계정 존재 여부와 무관하게 항상 같은 202 다. */
+	AuthResponse requestPasswordReset(String requestId, String body);
+
+	/** AUTH-14 재설정 확정. */
+	AuthResponse confirmPasswordReset(String requestId, String body);
+
 	/**
 	 * AUTH-I01 권한 조회.
 	 *
@@ -34,6 +55,17 @@ public interface AuthServiceClient {
 	 */
 	AuthResponse startIdentityVerification(
 			long userId, UUID idempotencyKey, String requestId, String body);
+
+	/**
+	 * AUTH-15 가입 전 본인인증 시작. 로그인 전이라 {@code X-User-Id} 가 없다.
+	 *
+	 * <p>본문도 없다 — purpose 는 경로가 정한다({@code SIGNUP}). 클라이언트가 purpose 를
+	 * 고르게 두면 이 공개 경로로 {@code ACCOUNT_LINK} 기록을 만들 수 있다.
+	 */
+	AuthResponse startSignupVerification(UUID idempotencyKey, String requestId);
+
+	/** AUTH-16 가입 전 본인인증 검증. 본문이 없고 인증도 필요 없다. */
+	AuthResponse verifySignupVerification(String requestId, String identityVerificationId);
 
 	/** AUTH-09 본인인증 결과 검증. 본문이 없다 — 식별자는 경로에 있다. */
 	AuthResponse verifyIdentityVerification(
