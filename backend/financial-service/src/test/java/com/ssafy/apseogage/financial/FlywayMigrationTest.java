@@ -121,6 +121,34 @@ class FlywayMigrationTest {
 	}
 
 	@Test
+	@DisplayName("V9 가 적용되고 원본 1건 = 이벤트 1건이 강제된다 (BE-013 · FR-NORM-001)")
+	void v9EnforcesOneEventPerSourceRecord() throws Exception {
+		try (Connection c = dataSource.getConnection()) {
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT success FROM " + SCHEMA + "." + HISTORY + " WHERE version = '9'");
+					ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).as("V9 가 적용되지 않았다").isTrue();
+				assertThat(rs.getBoolean("success")).as("V9 가 실패로 기록됐다").isTrue();
+			}
+
+			// 이게 없으면 재처리 멱등이 코드 규율에 달린다 — 잘못 부르는 순간 이벤트가 두 배가 된다.
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?")) {
+				ps.setString(1, SCHEMA);
+				ps.setString(2, "cash_flow_event_source_record_uq");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).as("cash_flow_event_source_record_uq 가 없다").isTrue();
+					String def = rs.getString("indexdef");
+					assertThat(def).as("UNIQUE 가 아니면 막지 못한다").contains("CREATE UNIQUE INDEX");
+					// 부분 인덱스여야 한다. 의도는 "원본이 있는 이벤트만 1:1" 이다 —
+					// 사용자 등록 예정 항목과 시나리오 이벤트는 원본 없이 만들어진다.
+					assertThat(def).contains("WHERE (source_record_id IS NOT NULL)");
+				}
+			}
+		}
+	}
+
+	@Test
 	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (34개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();

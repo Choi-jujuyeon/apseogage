@@ -1,0 +1,189 @@
+package com.ssafy.apseogage.financial.transaction.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ssafy.apseogage.financial.PostgresTestSupport;
+import com.ssafy.apseogage.financial.RedisTestSupport;
+import com.ssafy.apseogage.financial.common.api.PublicId;
+import com.ssafy.apseogage.financial.integration.domain.Direction;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.transaction.domain.BankTransactionNormalizer;
+import com.ssafy.apseogage.financial.transaction.domain.SourceRecordRef;
+import com.ssafy.apseogage.financial.transaction.domain.SourceRecordType;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+
+/**
+ * 적재와 상태 전이가 <b>DB 에서</b> 무엇을 보장하는가.
+ *
+ * <p>워커를 통한 왕복은 {@code SyncJobWorkerTest} 가 본다. 여기서는 그 경로로는 만들기
+ * 어려운 상태 — 타 사업장 원본, 변환 실패, 이벤트만 있고 원본은 {@code RECEIVED} 인 중간
+ * 상태 — 를 직접 만들어 확인한다.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import({PostgresTestSupport.class, RedisTestSupport.class})
+class CashFlowEventWriterTest {
+
+	private static final long BUSINESS = 9600L;
+	private static final long OTHER_BUSINESS = 9601L;
+
+	@Autowired
+	private CashFlowEventWriter writer;
+
+	@Autowired
+	private BankTransactionNormalizer normalizer;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	private long dataSourceId;
+
+	@BeforeEach
+	void setUp() {
+		for (long business : new long[] {BUSINESS, OTHER_BUSINESS}) {
+			jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", business);
+			jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", business);
+			jdbc.update("DELETE FROM financial.data_source WHERE business_id = ?", business);
+		}
+		dataSourceId = insertDataSource(BUSINESS);
+	}
+
+	@Test
+	@DisplayName("이벤트를 만들고 원본을 NORMALIZED 로 올린다")
+	void createsEventAndMovesStatus() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), transaction()))
+				.isEqualTo(CashFlowWriteResult.CREATED);
+
+		assertThat(events(BUSINESS)).isEqualTo(1);
+		assertThat(statusOf(recordId)).isEqualTo("NORMALIZED");
+	}
+
+	@Test
+	@DisplayName("같은 원본을 두 번 넣어도 이벤트가 늘지 않는다 (FR-NORM-001)")
+	void secondCallIsAlreadyPresent() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		writer.write(normalizer, ref(BUSINESS, recordId), transaction());
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), transaction()))
+				.as("예외가 아니라 판정 결과다").isEqualTo(CashFlowWriteResult.ALREADY_PRESENT);
+		assertThat(events(BUSINESS)).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("이벤트만 있고 원본이 RECEIVED 인 중간 상태를 다음 호출이 정리한다")
+	void repairsHalfDoneTransition() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		writer.write(normalizer, ref(BUSINESS, recordId), transaction());
+		// 이전 실행이 전이 직전에 죽은 상태를 만든다.
+		jdbc.update("UPDATE financial.source_record SET record_status = 'RECEIVED'"
+				+ " WHERE source_record_id = ?", recordId);
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), transaction()))
+				.isEqualTo(CashFlowWriteResult.ALREADY_PRESENT);
+
+		assertThat(statusOf(recordId)).as("이벤트가 있으면 원본도 따라가야 한다").isEqualTo("NORMALIZED");
+		assertThat(events(BUSINESS)).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("변환하지 못한 원본은 RECEIVED 로 남고 이벤트가 생기지 않는다")
+	void failedNormalizationLeavesTheRecordAlone() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		// 발생 시각 없는 OBSERVED 는 완료 기준을 어긴다 (FR-NORM-001).
+		NormalizedTransaction undated = new NormalizedTransaction(BUSINESS,
+				ProviderCode.SSAFY_FINANCE, "acct-token", "rec-1", null, Direction.OUT, 100L,
+				null, "이체", null, Map.of());
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), undated))
+				.isEqualTo(CashFlowWriteResult.FAILED);
+
+		assertThat(events(BUSINESS)).isZero();
+		// FAILED 로 찍으면 고친 뒤 다시 시도할 대상을 찾을 수 없다.
+		assertThat(statusOf(recordId)).isEqualTo("RECEIVED");
+	}
+
+	@Test
+	@DisplayName("타 사업장 원본은 전이시키지 못한다 (NFR-007)")
+	void otherBusinessRecordIsUntouched() {
+		long theirDataSource = insertDataSource(OTHER_BUSINESS);
+		long theirRecord = insertRecord(OTHER_BUSINESS, theirDataSource);
+
+		// 우리 사업장 번호로 남의 원본을 전이시키려 한다.
+		writer.write(normalizer, ref(BUSINESS, theirRecord), transaction());
+
+		assertThat(statusOf(theirRecord)).as("WHERE 의 business_id 가 막는다").isEqualTo("RECEIVED");
+	}
+
+	@Test
+	@DisplayName("부가 정보가 없으면 컬럼을 NULL 로 둔다 — 빈 객체를 넣지 않는다")
+	void emptyMetadataStaysNull() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		writer.write(normalizer, ref(BUSINESS, recordId), transaction());
+
+		// {} 를 넣으면 "부가 정보가 있는데 비어 있다" 로 읽힌다.
+		assertThat(jdbc.queryForObject("SELECT event_metadata IS NULL FROM financial.cash_flow_event"
+				+ " WHERE source_record_id = ?", Boolean.class, recordId)).isTrue();
+	}
+
+	// ── 보조 ────────────────────────────────────────────────────
+
+	private SourceRecordRef ref(long businessId, long recordId) {
+		return new SourceRecordRef(businessId, null, recordId, SourceRecordType.BANK_TRANSACTION);
+	}
+
+	private NormalizedTransaction transaction() {
+		return new NormalizedTransaction(BUSINESS, ProviderCode.SSAFY_FINANCE, "acct-token",
+				"rec-1", OffsetDateTime.now(ZoneOffset.UTC), Direction.OUT, 2_500_000L, null,
+				"이체", null, Map.of());
+	}
+
+	private long insertDataSource(long businessId) {
+		String publicId = PublicId.generate(PublicId.Prefix.DATA_SOURCE).value();
+		jdbc.update("""
+				INSERT INTO financial.data_source
+				  (business_id, source_type, connection_status, is_mock, public_id,
+				   provides_item_level_sales, provider, created_at, updated_at)
+				VALUES (?, 'BANK_ACCOUNT', 'CONNECTED', true, ?, false, 'MOCK', now(), now())
+				""", businessId, publicId);
+		return jdbc.queryForObject(
+				"SELECT data_source_id FROM financial.data_source WHERE public_id = ?",
+				Long.class, publicId);
+	}
+
+	private long insertRecord(long businessId, long sourceId) {
+		String external = "ext-" + UUID.randomUUID();
+		jdbc.update("""
+				INSERT INTO financial.source_record
+				  (data_source_id, business_id, external_record_id, record_type, occurred_at,
+				   received_at, record_status, created_at, updated_at)
+				VALUES (?, ?, ?, 'BANK_TRANSACTION', now(), now(), 'RECEIVED', now(), now())
+				""", sourceId, businessId, external);
+		return jdbc.queryForObject(
+				"SELECT source_record_id FROM financial.source_record WHERE external_record_id = ?",
+				Long.class, external);
+	}
+
+	private int events(long businessId) {
+		return jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event"
+				+ " WHERE business_id = ?", Integer.class, businessId);
+	}
+
+	private String statusOf(long recordId) {
+		return jdbc.queryForObject("SELECT record_status FROM financial.source_record"
+				+ " WHERE source_record_id = ?", String.class, recordId);
+	}
+}
