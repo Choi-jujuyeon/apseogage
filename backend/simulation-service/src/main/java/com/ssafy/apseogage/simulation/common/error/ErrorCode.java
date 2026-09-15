@@ -99,6 +99,11 @@ public enum ErrorCode {
 	/** 성공·실패가 먼저 확정된 Job 은 취소할 수 없다 (FR-JOB-008). */
 	JOB_ALREADY_FINISHED(HttpStatus.CONFLICT,
 			"이미 완료된 작업은 취소할 수 없습니다."),
+	UNSUPPORTED_FILE_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),
+	FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일 크기 제한을 초과했습니다."),
+	VALIDATION_NOT_FOUND(HttpStatus.NOT_FOUND, "검증 결과가 없거나 만료되었습니다."),
+	IMPORT_HAS_ERROR_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "파일에 오류 행이 있습니다."),
+	IMPORT_NO_VALID_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 정상 행이 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,

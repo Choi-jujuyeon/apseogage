@@ -71,6 +71,13 @@ public enum ErrorCode {
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
+	UNSUPPORTED_FILE_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),
+	FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일 크기 제한을 초과했습니다."),
+	VALIDATION_NOT_FOUND(HttpStatus.NOT_FOUND, "검증 결과가 없거나 만료되었습니다."),
+	IMPORT_HAS_ERROR_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "파일에 오류 행이 있습니다."),
+	JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "작업을 찾을 수 없습니다."),
+	JOB_NOT_RETRYABLE(HttpStatus.CONFLICT, "다시 실행할 수 없는 작업입니다."),
+	IMPORT_NO_VALID_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 정상 행이 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
 	/**
@@ -315,16 +322,11 @@ public enum ErrorCode {
 	 * <p>{@code DISCONNECTED} 소스만 있는 경우도 여기다. 해제된 소스를 수집이 되살리지 않는다.
 	 */
 	NO_CONNECTED_DATA_SOURCE(HttpStatus.UNPROCESSABLE_ENTITY,
-			"연결된 데이터 소스가 없습니다. 먼저 계좌나 POS 를 연결해 주세요."),
+			"연결된 데이터 소스가 없습니다. 먼저 계좌나 POS 를 연결해 주세요.");
 
-	/**
-	 * 없는 Job 이거나 접근할 수 없는 Job (FR-JOB-004).
-	 *
-	 * <p><b>타 사업장 Job 도 여기로 온다.</b> {@code 403} 을 내면 그 ID 가 존재한다는 것을
-	 * 알려주는 셈이라, 존재 여부 자체를 숨긴다 (NFR-007).
-	 */
-	JOB_NOT_FOUND(HttpStatus.NOT_FOUND,
-			"작업을 찾을 수 없습니다.");
+	// JOB_NOT_FOUND 는 여기 없다 — BE-009 가 §업무 에 먼저 추가했고 값도 같아서 그쪽을 쓴다.
+	// 없는 Job 과 타 사업장 Job 을 같은 코드로 답하는 이유는 NFR-007 이다 —
+	// 403 을 내면 그 ID 가 존재한다는 사실이 새어 나간다.
 
 	private final HttpStatus status;
 	private final String message;

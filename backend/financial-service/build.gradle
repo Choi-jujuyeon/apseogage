@@ -1,6 +1,8 @@
 // 공통 설정은 루트 build.gradle 의 subprojects 블록에 있다.
 // 이 파일에는 이 모듈만의 의존성을 둔다.
 dependencies {
+	implementation 'software.amazon.awssdk:s3:2.54.7'
+	implementation 'software.amazon.awssdk:url-connection-client:2.54.7'
 	// BE-009: 사용자 승인된 쿠팡이츠 이미지 기준 XLSX 입력. Financial만 사용한다.
 	implementation 'org.apache.poi:poi-ooxml:5.5.1'
 

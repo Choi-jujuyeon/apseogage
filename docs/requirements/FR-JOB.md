@@ -1,5 +1,11 @@
 # FR-JOB — 비동기 작업
 
+2026-09-14 S15P21A308-240 / BE-009 사용자 승인 보완: IMPORT는 Financial의 영속 `sync_job`과
+Outbox를 같은 트랜잭션으로 접수한다. 처리 단위는 ROW, 단계는 PREPARING/SAVING/COMPLETED이며
+원본·명세·결과·Job 완료와 processed_event 저장 이후에만 성공으로 표시한다. 저장 완료는 현금흐름
+반영과 구분한다. 실패 재시도는 같은 파일·해석·오류 행 정책으로 새 Job을 만들고 원본 Job을 보존한다
+(FR-JOB-003~006). [Import 저장·완료 계약](../specs/2026-09-14-delivery-statement-storage-contract-be009.md).
+
 2026-09-09 확정 보완: 모든 장기 Job은 접수 성공 전에 복원 가능한 영속 기록을 확보한다. Sync·Import의 서비스별 상세 전환은 별도 계약으로 진행한다. AI-11 챗봇은 동기·무저장이므로 Job·폴링·복원 대상이 아니다.
 FR-JOB-004의 Simulation 진행 정보는 PREPARING / CALCULATING / SAVING, unit, processedCount, nullable totalCount, updatedAt이다. QUEUED의 stage는 null이며 실제 totalCount가 있을 때만 백분율을 계산한다. 실패는 code·사용자용 message·retryable로 표현한다.
 FR-JOB-003·006의 내부 접수·scope·503 및 FR-JOB-005·008의 상세 응답은 [Simulation Job 계약](../api-spec/simulation-job-contract.md)을 따른다.

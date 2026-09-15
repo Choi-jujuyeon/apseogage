@@ -31,6 +31,11 @@ x-jvm-env: &jvm-env
 # Credential 을 gateway·auth·simulation 컨테이너에 주지 않는다 —
 # 그 컨테이너들은 외부 금융 API 를 부르지 않는다.
 x-financial-integration-env: &financial-integration-env
+  # BE-009 Private Import Bucket. 운영 자격증명은 IAM Role을 사용한다.
+  AWS_REGION: ${AWS_REGION:-ap-northeast-2}
+  S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+  S3_PATH_STYLE_ACCESS: "false"
+
   # Adapter 전환. 기본은 mock 이다. 설정을 빠뜨렸을 때 외부를 실제로 호출하지 않는다.
   # 운영에서는 값을 반드시 명시한다. 빠뜨렸을 때 조용히 시연 데이터로 뜨는 것을 막는다
   # (FR-DATA-021 — MOCK 은 REAL 이력과 섞이지 않아야 하고, 그 선택은 명시적이어야 한다).
@@ -138,6 +143,7 @@ services:
       # JWT 는 **공개키만** 받는다 — 개인키는 auth-service 에만 있다.
       JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:?JWT_PUBLIC_KEY_BASE64 가 필요합니다 (RS256 공개키. 개인키는 주지 않는다)}
       AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
     depends_on:

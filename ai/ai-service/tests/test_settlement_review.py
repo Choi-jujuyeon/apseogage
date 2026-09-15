@@ -12,7 +12,7 @@ from app.llm.client import StructuredLlm
 
 
 class RecordingLlm:
-    async def complete(self, *, system, user, schema_name, schema):
+    async def complete(self, *, system, user, schema_name, schema, temperature=None, timeout=None):
         self.system, self.user = system, user
         return {
             "headline": "추정 실효 공제율은 2.0123%입니다.",

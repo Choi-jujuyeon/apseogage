@@ -14,9 +14,12 @@
 --
 -- V1 은 적용된 파일이라 고치지 않는다.
 --
--- 처음에 V5 로 만들었다가 V6 으로 밀었다 — Develop 에 V5__settlement_assumptions.sql(BE-008)이
--- 먼저 들어왔다. 같은 번호에 다른 파일이면 이미 적용한 DB 가 checksum 불일치로 기동을 거부한다.
--- 두 파일은 건드리는 테이블이 겹치지 않아(settlement_assumption* vs sync_job) 순서는 무관하다.
+-- 번호를 두 번 밀었다. V5 는 BE-008(settlement_assumptions), V6 은 BE-009(delivery_statement_import)가
+-- 먼저 Develop 에 들어왔다. 같은 번호에 다른 파일이면 이미 적용한 DB 가 checksum 불일치로 기동을 거부한다.
+--
+-- 순서 의존은 없다. BE-008 은 새 테이블만 만들고, BE-009 는 같은 sync_job 을 건드리지만
+-- 더하는 컬럼이 다르다 (import_file_id·import_event_id·retried_from_job_id vs
+-- worker_id·attempt_no·lease_expires_at). 서로 겹치지 않는 ADD COLUMN 은 순서와 무관하다.
 --
 -- ── 인덱스 이름 규칙: {table}_{purpose}_{kind} 접미 ───────────
 --

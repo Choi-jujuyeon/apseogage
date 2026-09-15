@@ -76,7 +76,7 @@ export class ApiError extends Error {
 
 function send(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers)
-  if (init?.body != null && !headers.has('Content-Type')) {
+  if (init?.body != null && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   const token = accessTokenProvider()

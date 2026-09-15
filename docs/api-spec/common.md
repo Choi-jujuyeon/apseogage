@@ -391,6 +391,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | --- | --- | --- |
 | 409 | `TWIN_NOT_READY` | Twin 생성 전에 계산 요청 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 Idempotency-Key를 다른 요청 내용에 재사용 |
+| 422 | `IMPORT_NO_VALID_ROWS` | IMP-02 실행할 정상 행이 없음. BE-009 사용자 승인 저장·완료 계약에 따라 구현. Job/Outbox를 생성하지 않음 |
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
 | 409 | `DUPLICATE_IMPORT` | 동일 파일 재업로드 |

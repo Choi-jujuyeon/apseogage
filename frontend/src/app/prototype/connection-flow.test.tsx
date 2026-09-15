@@ -17,7 +17,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-fin'
     render(<PrototypeV7App />)
     expect(
-      screen.getByText(/시연 화면 · 실제 연결이나 업로드는 진행하지 않아요/),
+      screen.getByText(/POS·계좌·카드는 시연 화면이에요/),
     ).toBeInTheDocument()
     expect(screen.getByText('가게에서 쓰는 계좌와 카드를 골라볼까요?')).toBeInTheDocument()
     expect(screen.getByText(/최대 3년/)).toBeInTheDocument()
@@ -56,7 +56,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const input = container.querySelector<HTMLInputElement>('input[type=file]')!
     await user.upload(input, new File(['date,amount'], '정산.csv', { type: 'text/csv' }))
     expect(await screen.findByText('정산.csv')).toBeInTheDocument()
-    expect(screen.getByText('파일 선택만 완료 · 업로드·검증 전')).toBeInTheDocument()
+    expect(screen.getByText('현재 쿠팡이츠 XLSX 양식만 저장할 수 있어요. 이 파일은 지원하지 않아요.')).toBeInTheDocument()
     expect(screen.queryByText(/정산 48건|3,180,000/)).not.toBeInTheDocument()
   })
 
