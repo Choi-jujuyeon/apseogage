@@ -177,3 +177,65 @@ describe('보호 API 401 복구', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('본인인증 claim 이 낡은 토큰 (403 IDENTITY_VERIFICATION_REQUIRED)', () => {
+  function verificationRequired() {
+    return Response.json(
+      { code: 'IDENTITY_VERIFICATION_REQUIRED', message: '본인인증을 먼저 완료해 주세요.', requestId: 'req-1' },
+      { status: 403 },
+    )
+  }
+
+  it('재발급 뒤 원 요청을 한 번 재시도한다 — 방금 인증을 마친 토큰·배포 전 토큰이 이것으로 풀린다', async () => {
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-old'))
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(verificationRequired())
+      .mockResolvedValueOnce(issued('verified'))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/businesses')).resolves.toEqual({ ok: true })
+
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/v1/auth/token/refresh')
+    expect(new Headers(fetchMock.mock.calls[2]![1].headers).get('Authorization')).toBe('Bearer access-verified')
+  })
+
+  it('재발급 후에도 403 이면 진짜 미인증이다 — 더 시도하지 않고 그대로 던진다', async () => {
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-old'))
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(url.endsWith('/auth/token/refresh') ? issued('new') : verificationRequired()))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/businesses')).rejects.toMatchObject({
+      status: 403, body: { code: 'IDENTITY_VERIFICATION_REQUIRED' },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('다른 403 (FORBIDDEN_BUSINESS) 은 재발급하지 않는다', async () => {
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-old'))
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(
+      { code: 'FORBIDDEN_BUSINESS', message: '권한 없음', requestId: 'r' }, { status: 403 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/businesses')).rejects.toMatchObject({ status: 403 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('멀티탭 — 다른 탭이 먼저 rotation 한 뒤', () => {
+  it('메모리의 옛 refreshToken 이 아니라 저장분(최신)으로 재발급한다 — 재사용 감지로 전 세션이 끊기지 않게', async () => {
+    // 이 탭: refresh-A 로 로그인 상태 유지 (localStorage 공유)
+    useSession.getState().signIn(
+      { accessToken: 'access-A', refreshToken: 'refresh-A', user: USER }, true)
+    // 다른 탭이 rotation 해 저장분만 refresh-B 로 바뀌었다. 이 탭의 메모리는 여전히 refresh-A.
+    localStorage.setItem(SESSION_STORAGE_KEY, persisted('refresh-B'))
+    const fetchMock = vi.fn().mockResolvedValue(issued('C'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(refreshSession()).resolves.toBe(true)
+
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ refreshToken: 'refresh-B' })
+    expect(useSession.getState().refreshToken).toBe('refresh-C')
+  })
+})

@@ -6,12 +6,14 @@ import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.auth.domain.IdentityLinkStatus;
 import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.domain.UserIdentity;
 import com.ssafy.apseogage.auth.auth.domain.UserStatus;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration.RefreshTokenTtl;
+import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.time.Clock;
@@ -38,6 +40,7 @@ public class SessionService {
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final AppUserRepository userRepository;
 	private final AuthIdentityRepository identityRepository;
+	private final UserIdentityRepository userIdentityRepository;
 	private final JwtProvider jwtProvider;
 	private final RefreshTokenTtl refreshTokenTtl;
 	private final Clock clock;
@@ -46,12 +49,14 @@ public class SessionService {
 			RefreshTokenRepository refreshTokenRepository,
 			AppUserRepository userRepository,
 			AuthIdentityRepository identityRepository,
+			UserIdentityRepository userIdentityRepository,
 			JwtProvider jwtProvider,
 			RefreshTokenTtl refreshTokenTtl,
 			Clock clock) {
 		this.refreshTokenRepository = refreshTokenRepository;
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
+		this.userIdentityRepository = userIdentityRepository;
 		this.jwtProvider = jwtProvider;
 		this.refreshTokenTtl = refreshTokenTtl;
 		this.clock = clock;
@@ -76,7 +81,7 @@ public class SessionService {
 	 * <p>재발급마다 Refresh Token 도 새로 준다(Rotation). 14일 동안 같은 값을 계속 쓰면
 	 * 한 번 새어나간 값이 14일 내내 유효하다.
 	 */
-	@Transactional
+	@Transactional(noRollbackFor = RefreshTokenReusedException.class)
 	public AuthenticatedSession rotate(String rawRefreshToken) {
 		String requestedHash = SecretToken.hashOf(rawRefreshToken);
 		String userPublicId = refreshTokenRepository.findUserPublicIdByTokenHash(requestedHash)
@@ -91,7 +96,15 @@ public class SessionService {
 		Instant now = clock.instant();
 
 		// 소비·폐기 검사를 만료보다 먼저 한다. 이미 끊어낸 세션이라면 만료 여부는 의미가 없다.
+		if (token.usedAt() != null) {
+			// rotation 으로 이미 교체된 토큰이 **다시** 왔다. 같은 토큰을 두 클라이언트가 들고 있었다는
+			// 뜻이고 그중 하나는 탈취자다. 누가 먼저 썼는지 모르므로 이 사용자의 세션을 전부 끊는다.
+			// 예외는 noRollbackFor 라 끊은 것이 커밋된다. 사용자 잠금은 이미 위에서 잡았다.
+			revokeAllLive(user, now);
+			throw new RefreshTokenReusedException();
+		}
 		if (token.isConsumed()) {
+			// 로그아웃(revokedAt)만 된 토큰을 늦게 보낸 클라이언트다. 탈취 신호가 아니라 거절만 한다.
 			throw new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID);
 		}
 		if (token.isExpired(now)) {
@@ -142,12 +155,34 @@ public class SessionService {
 	@Transactional
 	public int closeAll(AppUser user) {
 		AppUser lockedUser = lockUser(user.publicId().value());
+		return revokeAllLive(lockedUser, clock.instant());
+	}
+
+	/** 잠금을 이미 잡은 사용자의 살아 있는 세션을 전부 끊는다. {@link #closeAll} 과 재사용 감지가 함께 쓴다. */
+	private int revokeAllLive(AppUser lockedUser, Instant now) {
 		List<RefreshToken> live =
 				refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(lockedUser);
-		Instant now = clock.instant();
 		live.forEach(token -> token.revoke(now));
 		refreshTokenRepository.saveAll(live);
 		return live.size();
+	}
+
+	/**
+	 * 본인인증(PortOne CI)을 마쳤는가. Access Token 의 {@code iv} claim 이 된다.
+	 *
+	 * <p>AUTH-11 응답의 {@code identityVerified} 와 <b>같은 조회</b>다 — 판정 기준이 두 개가 되면
+	 * 화면과 Gateway 가 다른 답을 낸다. 재발급(AUTH-05)마다 다시 읽으므로 인증 직후 재발급하면
+	 * 새 토큰은 {@code true} 다.
+	 */
+	private boolean identityVerified(AppUser user) {
+		Long userId = user.internalId();
+		// 아직 저장되지 않은 사용자는 CI 행을 가질 수 없다. 리포지토리 파라미터가 원시형이라 여기서 거른다.
+		if (userId == null) {
+			return false;
+		}
+		return userIdentityRepository
+				.findFirstByUserUserIdAndIdentityTypeOrderByIdentityIdAsc(userId, UserIdentity.TYPE_CI)
+				.isPresent();
 	}
 
 	/** 연결된 로그인 수단 (AUTH-03 응답의 linkedProviders). */
@@ -165,7 +200,7 @@ public class SessionService {
 
 	private AuthenticatedSession session(AppUser user, String rawRefreshToken) {
 		return new AuthenticatedSession(
-				jwtProvider.createAccessToken(user.publicId()),
+				jwtProvider.createAccessToken(user.publicId(), identityVerified(user)),
 				rawRefreshToken,
 				jwtProvider.accessTtl(),
 				user.publicId(),

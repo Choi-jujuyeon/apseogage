@@ -506,7 +506,10 @@ const LFASSET = A;
             </span>
           ) : null}
 
-          <FieldError text={alreadyRegistered ? null : (failure?.message || failure?.fields.termsAgreed)} />
+          {/* AUTH-16 이 후보를 못 잡았는데 AUTH-02 가 409 CI_ALREADY_REGISTERED 면(사이에 가입됨) 안내를 숨기지 않는다 */}
+          <FieldError text={alreadyRegistered
+            ? (existing ? null : '이 휴대폰으로 이미 가입된 계정이 있어요. 로그인하거나 비밀번호를 재설정해 주세요.')
+            : (failure?.message || failure?.fields.termsAgreed)} />
           <Button type="submit" variant="primary" size="lg" trailing="›" full
             disabled={!agree || !verified || !!existing || signup.isPending}>
             {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}

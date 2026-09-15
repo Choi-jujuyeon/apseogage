@@ -149,11 +149,14 @@ export function refreshSession(): Promise<boolean> {
 
 async function runRefresh(): Promise<boolean> {
   const state = useSession.getState()
-  // 메모리에 없으면 저장분을 본다 — 새로고침 직후의 복원이 이 경로로 들어온다.
-  const stored = state.refreshToken == null ? readPersisted() : null
-  const refreshToken = state.refreshToken ?? stored?.session.refreshToken
-  const user = state.user ?? stored?.session.user
-  const keep = state.refreshToken != null ? state.keep : stored?.keep ?? false
+  // 저장분을 **먼저** 본다. "로그인 상태 유지"는 localStorage 라 탭끼리 공유되는데, 다른 탭이
+  // 먼저 rotation 하면 이 탭의 메모리 값은 이미 소비된 토큰이다. 그걸로 재발급하면 서버가
+  // 탈취(재사용)로 보고 이 사용자의 세션을 전부 끊는다 (Spec 2026-09-14 §3-A). 저장분은
+  // 매 signIn 마다 갱신되므로 항상 가장 최신 값이다. 저장분이 없을 때만 메모리로 간다.
+  const stored = readPersisted()
+  const refreshToken = stored?.session.refreshToken ?? state.refreshToken
+  const user = stored?.session.user ?? state.user
+  const keep = stored != null ? stored.keep : state.keep
   if (refreshToken == null || user == null) return false
 
   try {

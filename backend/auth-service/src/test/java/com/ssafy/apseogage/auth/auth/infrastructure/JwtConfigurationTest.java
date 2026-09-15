@@ -35,7 +35,7 @@ class JwtConfigurationTest {
 					assertThat(context).hasNotFailed().hasSingleBean(JwtProvider.class);
 					JwtProvider provider = context.getBean(JwtProvider.class);
 					PublicId userId = PublicId.generate(PublicId.Prefix.USER);
-					assertThat(provider.parseUserId(provider.createAccessToken(userId))).isEqualTo(userId);
+					assertThat(provider.parseUserId(provider.createAccessToken(userId, true))).isEqualTo(userId);
 				});
 	}
 
