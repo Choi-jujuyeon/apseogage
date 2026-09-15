@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
-import { PrototypeV7App } from './PrototypeV7App'
+import { renderPrototype } from './renderPrototype'
 
 beforeAll(() => {
   window.scrollTo = vi.fn()
@@ -30,7 +30,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('키보드로 카드를 고정하고 해제하며 나비효과 창을 열지 않는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     const lock = screen.getAllByTitle('이 카드 고정')[0]!
     lock.focus()
     await user.keyboard('{Enter}')
@@ -43,7 +43,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('나비효과 모달은 포커스를 가두고 Escape 후 열었던 버튼으로 돌려준다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     const opener = screen.getAllByTitle('눌러서 나비효과 고치기')[0]!
     opener.focus()
     await user.keyboard('{Enter}')
@@ -59,7 +59,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('유형 비율을 키보드로 바꾸고 한계값에서 감소를 막는다', async () => {
     window.location.hash = 'sim-type'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     const decrease = screen.getByRole('button', { name: '남겨둘 비율 줄이기' })
     decrease.focus()
     await user.keyboard('{Enter}{Enter}{Enter}{Enter}')
@@ -75,7 +75,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('나비효과 비율을 연속 입력해도 같은 버튼에 포커스를 유지한다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getAllByTitle('눌러서 나비효과 고치기')[0]!)
     const more = screen.getByRole('button', { name: '매출 효과 비율 늘리기' })
     more.focus()
@@ -87,7 +87,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('배치를 방향키로 옮기고 되돌리며 잠긴 카드는 이동하지 않는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     const card = screen.getByRole('button', { name: /직원 채용.*배치.*11월/ })
     card.focus()
     await user.keyboard('{ArrowRight}')
@@ -103,7 +103,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('줄이 달라지는 배치를 방향키로 연속 이동해도 해당 카드에 포커스가 남는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     screen.getByRole('button', { name: /직원 채용.*배치.*11월/ }).focus()
     await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
     expect(screen.getByRole('button', { name: /직원 채용.*배치.*2월/ })).toHaveFocus()
@@ -112,7 +112,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('배치 차트의 모든 월 금액과 목표 미달 여부를 표로 읽는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getByText('월별 금액 표 보기'))
     const table = screen.getByRole('table', { name: '예시 월별 예상 월말 잔액 · 단위 만원' })
     expect(within(table).getAllByRole('row')).toHaveLength(13)
@@ -123,7 +123,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   it('이동 한계에 도달한 뒤 다른 조작을 해도 포커스를 빼앗지 않는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     screen.getByRole('button', { name: /직원 채용.*배치.*11월/ }).focus()
     await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}')
     const lock = screen.getAllByTitle('이 카드 고정')[0]!
