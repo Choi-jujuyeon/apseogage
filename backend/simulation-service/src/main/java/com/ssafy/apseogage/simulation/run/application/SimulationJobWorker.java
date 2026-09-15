@@ -26,6 +26,8 @@ import com.ssafy.apseogage.simulation.optimization.application.SearchSpaceReduce
 import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
+import com.ssafy.apseogage.simulation.reevaluation.application.ScenarioRiskChangePublisher;
+import com.ssafy.apseogage.simulation.reevaluation.domain.ScenarioRiskChange;
 import com.ssafy.apseogage.simulation.run.domain.JobFailure;
 import com.ssafy.apseogage.simulation.run.domain.JobStage;
 import com.ssafy.apseogage.simulation.run.domain.ProgressUnit;
@@ -125,6 +127,8 @@ public class SimulationJobWorker {
 	private final SearchSpaceReducer searchSpaceReducer;
 	private final long optimizationNTarget;
 	private final long optimizationNFloor;
+	/** BE-041 — ACTIVE 자동 재평가의 위험도 변화 발행. 결과 저장과 같은 트랜잭션에서 부른다. */
+	private final ScenarioRiskChangePublisher riskChangePublisher;
 
 	private final AtomicInteger running = new AtomicInteger();
 
@@ -147,7 +151,9 @@ public class SimulationJobWorker {
 			// (FR-AI-013) — ExplanationNarrator와 같은 패턴.
 			Optional<SearchSpaceReducer> searchSpaceReducer,
 			@Value("${apseogage.optimization.n-target:200}") long optimizationNTarget,
-			@Value("${apseogage.optimization.n-floor:20}") long optimizationNFloor) {
+			@Value("${apseogage.optimization.n-floor:20}") long optimizationNFloor,
+			// BE-041, Spec 2026-09-14-be041-active-auto-reevaluation §구현범위 8~9.
+			ScenarioRiskChangePublisher riskChangePublisher) {
 		this.jobs = jobs;
 		this.runs = runs;
 		this.results = results;
@@ -166,6 +172,7 @@ public class SimulationJobWorker {
 		this.searchSpaceReducer = searchSpaceReducer.orElse(null);
 		this.optimizationNTarget = optimizationNTarget;
 		this.optimizationNFloor = optimizationNFloor;
+		this.riskChangePublisher = riskChangePublisher;
 		meters.gauge("simulation_jobs_running", running);
 	}
 
@@ -785,6 +792,13 @@ public class SimulationJobWorker {
 	 */
 	private void saveReevaluationEvaluation(SavedBaseline baseline, SimulationJob job, SimulationRun run,
 			SimulationResult savedResult, long usedTwinVersionId, MonthlyProjection monthly, Instant completedAt) {
+		// BE-041 §구현범위 9 — 위험도 변화의 "이전" 은 지금 is_current 인 평가 행이다.
+		// **아래 is_current=false UPDATE 보다 먼저** 읽어야 한다 — 뒤로 가면 비교 대상이 사라진다.
+		// 저장 당시(SAVED_SNAPSHOT) 대비로 잡지 않는 이유: Twin 이 갱신될 때마다 같은 변화가
+		// 계속 "새 변화" 로 잡혀 같은 알림이 반복된다.
+		ScenarioRiskChange.Metrics previousRisk = isTwinUpdated(job)
+				? currentEvaluationRisk(baseline.scenarioId()) : null;
+
 		// 저장 당시보다 더 최신(또는 다른) Twin 으로 돌았으면 저장 당시 행을 stale 로 표시한다
 		// (§핵심설계 4, 테스트 기준 19).
 		boolean staleBaseline = baseline.twinVersionId() != usedTwinVersionId;
@@ -807,9 +821,10 @@ public class SimulationJobWorker {
 		delta.put("cashGapChange", cashGapChange);
 		String deltaSummaryJson = objectMapper.writeValueAsString(delta);
 
-		// trigger_type 은 'USER' — SAVED_SNAPSHOT INSERT(JdbcScenarioLifecycleRepository.save())와
-		// 같은 값이다. USER_OPENED·USER_REQUESTED(simulation_job.trigger_type) 는 모두 사용자
-		// 행동이라는 점에서 이 컬럼의 범주(USER/DATA_SYNC/SCHEDULE/EVENT)로는 하나다.
+		// BE-041 §구현범위 9 — trigger_type 은 자동(TWIN_UPDATED, 이 컬럼 범주로는 DATA_SYNC)과
+		// 사용자(USER_OPENED/USER_REQUESTED, 범주 USER)를 나눈다. 리뷰 M-1 — 자동/사용자 구분
+		// 없이 항상 'USER' 였다. 평가 행만 보고는 이 재평가가 시스템이 한 것인지 알 수 없었다.
+		String evaluationTriggerType = isTwinUpdated(job) ? "DATA_SYNC" : "USER";
 
 		// 리뷰 C-1(BE-039) — completedAt 은 java.time.Instant 다. PostgreSQL JDBC 드라이버는
 		// Instant 의 SQL 타입을 추론하지 못해 이 INSERT 가 항상 BadSqlGrammarException 으로
@@ -822,13 +837,74 @@ public class SimulationJobWorker {
 				  (scenario_id, scenario_version_id, simulation_run_id, simulation_result_id, twin_version_id,
 				   evaluation_type, trigger_type, is_current, evaluated_at, created_at, public_id, is_stale,
 				   latest_twin_version_id, previous_evaluation_id, delta_summary)
-				VALUES (?, ?, ?, ?, ?, 'LATEST_REEVALUATION', 'USER', true, ?, ?, ?, false, ?, ?, ?::jsonb)
+				VALUES (?, ?, ?, ?, ?, 'LATEST_REEVALUATION', ?, true, ?, ?, ?, false, ?, ?, ?::jsonb)
 				""",
 				baseline.scenarioId(), job.getScenarioVersionId(), run.getSimulationRunId(),
-				savedResult.getSimulationResultId(), usedTwinVersionId,
+				savedResult.getSimulationResultId(), usedTwinVersionId, evaluationTriggerType,
 				evaluatedAt, evaluatedAt,
 				PublicId.generate(PublicId.Prefix.SCENARIO_EVALUATION).value(),
 				usedTwinVersionId, baseline.evaluationId(), deltaSummaryJson);
+
+		// BE-041 §구현범위 8~9 — 같은 트랜잭션에서 Outbox 에 적재한다. 저장은 됐는데 이벤트가
+		// 없는 창을 만들지 않는다. 세 지표가 전부 같으면 Publisher 가 발행하지 않는다.
+		// previousRisk 가 null 인 경우: (1) 사용자 요청 재평가(BE-039) — 이 이벤트의 대상이 아니다,
+		// (2) is_current 평가 행이 없다 — 비교 기준이 없으므로 "변화" 가 성립하지 않는다.
+		if (previousRisk != null) {
+			riskChangePublisher.publishIfChanged(
+					job.getBusinessId(), job.getStoreId(), job.getScenarioPublicId(),
+					job.getScenarioVersionNo(), job.getTwinVersionNo(),
+					changeReasonOf(job),
+					new ScenarioRiskChange(previousRisk, riskOf(savedResult)),
+					completedAt);
+		}
+	}
+
+	/** ACTIVE 자동 재평가인가 (BE-041). 사용자 요청 재평가(BE-039)는 이 이벤트를 만들지 않는다. */
+	private static boolean isTwinUpdated(SimulationJob job) {
+		return SimulationJobIntake.TWIN_UPDATED_TRIGGER.equals(job.getTriggerType());
+	}
+
+	/**
+	 * 지금 {@code is_current} 인 평가 행의 위험 지표 (BE-041). 없으면 {@code null} — 비교 기준이
+	 * 없다는 뜻이고, 그때는 발행하지 않는다.
+	 *
+	 * <p>{@code scenario_id} 기준이다. 시나리오 버전이 바뀌어도 "직전에 사용자가 보던 결과" 를
+	 * 따라가야 변화 알림이 사람의 체감과 맞는다.
+	 */
+	private ScenarioRiskChange.Metrics currentEvaluationRisk(long scenarioId) {
+		List<ScenarioRiskChange.Metrics> found = jdbc.query("""
+				SELECT r.public_id, r.risk_verdict, r.minimum_month_end_balance, r.first_cash_gap_month
+				FROM simulation.scenario_evaluation e
+				JOIN simulation.simulation_result r ON r.simulation_result_id = e.simulation_result_id
+				WHERE e.scenario_id = ? AND e.is_current
+				ORDER BY e.evaluated_at DESC, e.scenario_evaluation_id DESC LIMIT 1
+				""",
+				(rs, i) -> ScenarioRiskChange.Metrics.of(
+						rs.getString("public_id"),
+						rs.getString("risk_verdict"),
+						(Long) rs.getObject("minimum_month_end_balance"),
+						rs.getObject("first_cash_gap_month", LocalDate.class)),
+				scenarioId);
+		return found.isEmpty() ? null : found.get(0);
+	}
+
+	/** 방금 저장한 결과의 위험 지표 (BE-041). 계약의 세 지표를 그대로 뽑는다. */
+	private static ScenarioRiskChange.Metrics riskOf(SimulationResult result) {
+		return ScenarioRiskChange.Metrics.of(
+				result.getPublicId(), result.getRiskVerdict(),
+				result.getMinimumMonthEndBalance(), result.getFirstCashGapMonth());
+	}
+
+	/**
+	 * {@code FINANCIAL_TWIN_UPDATED} 가 실어 보낸 {@code changeReason} (BE-041).
+	 *
+	 * <p>Simulation 이 만들지 않고 <b>그대로 전달</b>한다 — 왜 Twin 이 바뀌었는지는 Financial 이
+	 * 안다 (OQ-048). Consumer 가 Job 의 {@code input} 에 실어 둔 것을 여기서 꺼낸다.
+	 * 선택 필드라 없으면 {@code null} 이다.
+	 */
+	private String changeReasonOf(SimulationJob job) {
+		Object reason = readInput(job.getInput()).get("changeReason");
+		return reason == null ? null : String.valueOf(reason);
 	}
 
 	/** 변화량 ② (OQ-047 ①). {@code null} == 없음. */
