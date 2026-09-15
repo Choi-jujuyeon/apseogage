@@ -23,13 +23,28 @@ function section() {
   return within(screen.getByRole('group', { name: '로그인 수단' }))
 }
 
+/**
+ * 순서대로 답하는 fetch 스텁.
+ *
+ * FE-002·FE-022 이후 앱 셸과 마이페이지가 사업장 목록(BIZ-04)도 읽는다. 그 호출은 이
+ * 테스트의 관심사가 아니므로 **큐 밖에서** 빈 목록으로 답한다 — 큐에 섞이면 로그인 수단
+ * 응답을 사업장 호출이 먼저 가져가고, 호출 순서·횟수 단언도 어긋난다.
+ */
+const EMPTY_BUSINESSES = () => Response.json({
+  content: [], page: { number: 0, size: 20, totalElements: 0, totalPages: 0, hasNext: false },
+})
+
 function stubFetch(...responses: Array<Response | Error>) {
   const fetchMock = vi.fn()
   for (const r of responses) {
     if (r instanceof Error) fetchMock.mockRejectedValueOnce(r)
     else fetchMock.mockResolvedValueOnce(r)
   }
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url)
+    if (url.includes('/businesses')) return Promise.resolve(EMPTY_BUSINESSES())
+    return fetchMock(input, init)
+  }))
   return fetchMock
 }
 
