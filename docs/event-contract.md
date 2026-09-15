@@ -82,7 +82,7 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 >
 > ```json
 > {
->   "eventId": "01JAV8Q3M7XKPZ9WY2RTBCDEF",
+>   "eventId": "d1c81bb7-2eb6-4f02-bf6f-904313ab7d7f",
 >   "eventType": "SCENARIO_RISK_CHANGED",
 >   "schemaVersion": 1,
 >   "occurredAt": "2026-09-14T04:12:00+09:00",
@@ -94,7 +94,7 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 >     "twinVersion": 19,
 >     "previousResultId": "res_old",
 >     "currentResultId": "res_new",
->     "verdict":                 { "before": "SAFE",    "after": "RISK" },
+>     "verdict":                 { "before": "SAFE",    "after": "CASH_GAP" },
 >     "minimumMonthEndBalance":  { "before": 3200000,   "after": 900000, "delta": -2300000 },
 >     "cashGap":                 { "before": null,      "after": "2027-01", "change": "APPEARED" },
 >     "changeReason": "SETTLEMENT_MATCHED",
@@ -110,12 +110,14 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 > | `twinVersion` | 재평가 기준 Twin 버전 | O |
 > | `previousResultId` | 직전 결과 ID | O |
 > | `currentResultId` | 재평가 결과 ID. Notification이 `relatedRef{type:"SIMULATION_RESULT", id}`로 쓴다 | O |
-> | `verdict.before`·`.after` | 판정. `SAFE` \| `WARNING` \| `RISK` (`simulation_result.risk_verdict`). **ERD 주석이 "판정 변화가 알림 트리거"라고 명시했다** | O |
+> | `verdict.before`·`.after` | 판정. `SAFE` \| `RESERVE_BREACH` \| `CASH_GAP` (`simulation_result.risk_verdict`). OQ-050 (가), 2026-09-15 사용자 승인. 잔액 목표 위반과 Cash Gap을 구분한다 | O |
 > | `minimumMonthEndBalance.before`·`.after`·`.delta` | 12개월 중 가장 적은 월말 잔액(원)과 차이. **`SIM-02 monthlyRisk.minimumMonthEndBalance`와 같은 값·같은 해상도**이며 `SCN-01 latestReevaluation`(OQ-047)과 같은 어휘다 | O |
 > | `cashGap.before`·`.after` | 돈이 처음 마르는 달(`YYYY-MM`). 없으면 `null` | O |
 > | `cashGap.change` | `NONE` \| `APPEARED` \| `RESOLVED` \| `MOVED`. OQ-047이 정의한 값 그대로 | O |
 > | `changeReason` | **`FINANCIAL_TWIN_UPDATED`에서 받은 값을 그대로 전달한다.** Simulation이 만들지 않는다 — 왜 Twin이 바뀌었는지는 Financial이 안다. 값 목록은 아직 미정(예시 `SETTLEMENT_MATCHED` 하나뿐) | X |
 > | `dedupKey` | 중복 알림 억제 키. 형식 `SCENARIO_RISK:{scenarioId}:twin{twinVersion}`. **"같은 계획 + 같은 Twin 버전이면 같은 알림"이라는 판단은 생산자가 가장 잘 안다** | O |
+>
+> 2026-09-15 S15P21A308-290 / BE-045: 기존 생산자의 NON_NULL 직렬화는 nullable 잔액·Cash Gap의 before/after 항목을 생략할 수 있다. Notification은 이 두 지표의 생략을 null로 해석하고 0·가짜 날짜로 채우지 않는다. 판정 enum과 원천 식별자 등 필수 항목의 검증은 유지한다.
 >
 > **`severity`를 싣지 않는다.** 심각도(`INFO`/`WARNING`/`CRITICAL`) 판정에 쓰는 임계값은 `FR-ALERT-010`으로 **Notification 소유**이고 사용자가 바꿀 수도 있다(`FR-ALERT-008`). Simulation이 미리 박아 보내면 임계값 변경이 반영되지 않는다. **원본 전후 값만 보내고 심각도는 소비자가 판정한다.**
 >
