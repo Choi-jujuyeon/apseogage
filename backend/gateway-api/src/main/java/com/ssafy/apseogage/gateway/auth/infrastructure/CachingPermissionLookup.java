@@ -45,7 +45,8 @@ public class CachingPermissionLookup implements PermissionLookup {
 	@Override
 	public UserPermissions of(String userPublicId, String requestId) {
 		UserPermissions cached = fromCache(userPublicId);
-		if (cached != null) {
+		if (cached != null && cached.userId().equals(userPublicId)
+				&& cached.businesses().stream().allMatch(UserPermissions.BusinessAccess::hasInternalMapping)) {
 			return cached;
 		}
 		try {

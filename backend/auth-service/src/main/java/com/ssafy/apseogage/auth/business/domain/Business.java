@@ -147,6 +147,8 @@ public class Business {
 		return PublicId.parse(PublicId.Prefix.BUSINESS, publicId);
 	}
 
+	public Long internalId() { return businessId; }
+
 	public AppUser owner() {
 		return owner;
 	}

@@ -133,6 +133,7 @@ public record PublicId(String value) {
 		SCHEDULE("sch_"),
 		/** Import 파일 — financial.import_file */
 		IMPORT("imp_"),
+		IMPORT_VALIDATION("val_"),
 		/** Twin Snapshot — financial.financial_twin_version */
 		SNAPSHOT("snp_"),
 

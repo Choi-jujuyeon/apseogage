@@ -2,6 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import { useDeliveryImport } from '@/features/importfile/useDeliveryImport'
 import {
   authFailure, passwordRules, socialBlockedReason, startSocialLogin, takeResetTokenFromLocation,
   useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
@@ -1056,7 +1057,7 @@ const LFASSET = A;
     {
       key: 'delivery', group: '배달', q: '배달 정산 파일을 올려주세요',
       upload: true,
-      help: '배달앱에서 내려받은 정산 내역을 선택해 보세요. 실제 연결에서는 지원하는 양식인지 확인한 뒤 반영합니다.',
+      help: '쿠팡이츠에서 내려받은 XLSX 정산 명세를 확인한 뒤 저장해요. 날짜 입력 없이 저장할 수 있고, 현금흐름에는 아직 반영하지 않아요.',
       cta: '이 파일로 시작하기', done: '배달 정산 연결'
     }
   ];
@@ -1075,21 +1076,19 @@ const LFASSET = A;
     const cur = CONNECT_STEPS[step];
     const [fetching, setFetching] = React.useState(false);
     const [drop, setDrop] = React.useState(false);
-    const reading = false;
-    const [files, setFiles] = React.useState(draft?.files || []);
+    const delivery = useDeliveryImport();
+    const files = delivery.files;
+    const reading = files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
     const [copyNotice, setCopyNotice] = React.useState('');
     const fileRef = React.useRef(null);
     const [accts, setAccts] = React.useState(draft?.accts || FIN_ACCOUNTS);
     const [cards, setCards] = React.useState(draft?.cards || FIN_CARDS);
     const toggleAcct = k => setAccts(v => v.map((a, i2) => (i2 === k ? Object.assign({}, a, { on: !a.on }) : a)));
     const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : c)));
-    const APP_OF = n => (/배민|배달의민족|baemin/i.test(n) ? '배달의민족'
-      : /쿠팡|coupang/i.test(n) ? '쿠팡이츠'
-      : /요기요|yogiyo/i.test(n) ? '요기요' : '배달앱');
     const takeFiles = list => {
       const arr = Array.from(list || []).slice(0, 3);
       if (!arr.length) return;
-      setFiles(v => v.concat(arr.map(f => ({ name: f.name, app: APP_OF(f.name) }))));
+      delivery.add(arr);
     };
     const picked = accts.filter(a => a.on);
     const lead = picked[0] || accts[0];
@@ -1225,7 +1224,7 @@ const LFASSET = A;
           overflowY: 'auto'
         }}>
         <div style={{ position: 'relative', width: 560, flex: '0 0 auto', margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>시연 화면 · 실제 연결이나 업로드는 진행하지 않아요.</p>
+        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>POS·계좌·카드는 시연 화면이에요. 배달 정산 파일은 로그인한 매장에 실제 저장해요.</p>
         {hold ? (
           <span style={{
             position: 'absolute', inset: -20, zIndex: 30,
@@ -1396,7 +1395,7 @@ const LFASSET = A;
               {/* 배달앱 정산 — 파일 업로드 */}
               {cur.upload ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <input ref={fileRef} type="file" multiple accept=".xlsx,.xls,.csv"
+                  <input ref={fileRef} type="file" multiple accept=".xlsx,.xls,.csv" aria-label="배달 정산 파일 선택"
                     onChange={e => { takeFiles(e.target.files); e.target.value = ''; }}
                     style={{ display: 'none' }} />
                   <button type="button"
@@ -1426,9 +1425,14 @@ const LFASSET = A;
                       </span>
                     )}
                     <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                      배달의민족 · 쿠팡이츠 · 요기요 정산 내역 (xlsx · csv)
+                      쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요
                     </span>
                   </button>
+                  <span role="status" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+                    {delivery.notice}
+                    {!delivery.ready ? <button type="button" onClick={delivery.recheck} style={{ marginLeft: 8 }}>매장 다시 확인</button> : null}
+                    {files.some(f => f.jobId || f.key) ? <span style={{ display: 'block' }}>목록에서 해제해도 이미 접수된 저장은 취소되지 않아요.</span> : null}
+                  </span>
 
                   {files.length ? (
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1447,10 +1451,21 @@ const LFASSET = A;
                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                             }}>{f.name}</span>
                             <span style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>
-                              파일 선택만 완료 · 업로드·검증 전
+                              {f.message}
                             </span>
+                            {f.validation ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                              정상 {f.validation.validRows}행 · 오류 {f.validation.errorRows}행
+                              {f.validation.errors.slice(0, 3).map((error, i) => <span key={i} style={{ display: 'block' }}>{error.rowNumber}행 · {error.column}: {error.reason}</span>)}
+                            </span> : null}
+                            {f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>저장 {f.result.appliedRows}행 · 제외 {f.result.skippedRows}행 · 중복 {f.result.duplicatedRows}행</span> : null}
+                            {f.status === 'polling' && typeof f.progress === 'number' ? <progress aria-label="파일 저장 진행" value={f.progress} max={100} /> : null}
+                            {f.status === 'choice' ? <span style={{ display: 'flex', gap: 8 }}>
+                              <button type="button" disabled={!delivery.ready} onClick={() => delivery.start(f.id, 'SKIP_ERROR_ROWS')}>오류 행 제외하고 저장</button>
+                              <button type="button" onClick={() => delivery.start(f.id, 'ABORT_ALL')}>전체 저장 중단</button>
+                            </span> : null}
+                            {f.status === 'error' ? <button type="button" disabled={!delivery.ready} onClick={() => delivery.start(f.id)}>{f.retryKey ? '재접수 결과 확인' : f.retryable ? '같은 파일 저장 재시도' : '다시 확인'}</button> : null}
                           </span>
-                          <button type="button" onClick={() => setFiles(v => v.filter((_, i3) => i3 !== k))} style={{
+                          <button type="button" aria-label={f.name + ' 해제'} onClick={() => delivery.remove(f.id)} style={{
                             all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) 11px/1 var(--font-ui)',
                             color: 'var(--text-muted)', textDecoration: 'underline'
                           }}>해제</button>
@@ -1517,15 +1532,21 @@ const LFASSET = A;
               ) : null}
 
               <Button variant="primary" size="lg" full trailing="›"
-                disabled={fetching || reading || (cur.acctPick && !picked.length)}
+                disabled={fetching || reading || (cur.acctPick && !picked.length) || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
                   if (fetching) return;
                   if (cur.acctPick && !picked.length) return;
+                  if (cur.upload && files.some(f => f.status !== 'saved')) {
+                    files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => delivery.start(f.id));
+                    return;
+                  }
                   go();
                 }}>{fetching ? '불러오는 중…'
-                  : reading ? '파일을 읽는 중…'
+                  : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? '카드 없이 넘어가기'
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
+                  : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
+                  : cur.upload ? '파일 확인하고 저장하기'
                   : cur.cta}</Button>
               {step > 0 ? (
                 <span style={{
@@ -1563,7 +1584,7 @@ const LFASSET = A;
                     ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''), '결제 내역 · 주차별 청구서']
                     : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
                   files.length
-                    ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '), '정산 입금 일정']
+                    ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '), files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요']
                     : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
                 ].map(([t, v, note, included = true]) => (
                   <div key={t} style={{

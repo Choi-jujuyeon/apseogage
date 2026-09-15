@@ -34,7 +34,7 @@ class CachingPermissionLookupTest {
 	private static final String CACHED = """
 			{"userId":"%s","internalUserId":42,"businesses":[
 			 {"businessId":"biz_01","name":"로컬카페","role":"OWNER",
-			  "primaryStoreId":null,"storeIds":[],"minimumReserveAmount":3000000}]}"""
+			  "primaryStoreId":null,"storeIds":[],"minimumReserveAmount":3000000,"internalBusinessId":31,"internalStoreIds":{}}]}"""
 			.formatted(USER_ID);
 
 	private StringRedisTemplate redis;
@@ -50,6 +50,17 @@ class CachingPermissionLookupTest {
 		when(redis.opsForValue()).thenReturn(values);
 		authServiceClient = mock(AuthServiceClient.class);
 		lookup = new CachingPermissionLookup(redis, authServiceClient);
+	}
+
+	@Test
+	void olderCacheWithoutNumericMappingRefreshesFromAuthWithoutWriting() {
+		when(values.get(KEY)).thenReturn(CACHED.replace(",\"internalBusinessId\":31,\"internalStoreIds\":{}", ""));
+		UserPermissions fresh = permissions();
+		when(authServiceClient.permissions(USER_ID, REQUEST_ID)).thenReturn(fresh);
+		assertThat(lookup.of(USER_ID, REQUEST_ID)).isSameAs(fresh);
+		verify(authServiceClient).permissions(USER_ID, REQUEST_ID);
+		verify(values, never()).set(any(), any());
+		verify(values, never()).set(any(), any(), any());
 	}
 
 	@Test

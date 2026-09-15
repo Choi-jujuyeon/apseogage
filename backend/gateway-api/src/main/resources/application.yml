@@ -20,6 +20,10 @@ logging:
     correlation: "[${spring.application.name:-},%X{requestId:--}] "
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
   application:
     name: gateway-api
   jackson:
@@ -57,6 +61,8 @@ management:
       show-details: when-authorized
 
 apseogage:
+  financial:
+    base-url: ${FINANCIAL_INTERNAL_BASE_URL:http://financial-service:8081}
   auth:
     base-url: ${AUTH_INTERNAL_BASE_URL}
   gateway:
