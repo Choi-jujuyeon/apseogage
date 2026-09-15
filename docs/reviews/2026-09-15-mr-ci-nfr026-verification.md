@@ -93,3 +93,49 @@ MR 생성/병합·프로젝트 설정 변경·배포·Jira 상태 직접 변경�
 수정: CI 가이드, CURRENT_STATE, 이 검증 기록.
 유지: NFR/통합 요구사항(요구 자체 변경 없음), 고정 아키텍처(수정 금지), API/ERD/Event/정책/Excel(계약·데이터 변경 없음),
 과거 병합된 Specs/검증 이력. CI 가이드의 요구사항 인용만 실제 NFR-026 원문에 맞췄다.
+
+## 2026-09-15 16:46 KST · GitLab 서버 검증 후속 기록
+
+사용자가 추가 도메인 읽기 접근을 허용하고 브라우저에서 직접 로그인했다.
+`project.ssafy.com`이 GitLab의 실제 SSAFY 통합 로그인 경로임을 확인했으며 앞선 조회 차단은 해소됐다.
+검증 대상 424 원격/로컬 HEAD는 `301b49f15d9d8a730b7182b7303fb62c9aa8c342`, Develop은 `453428b`로 동일했다.
+
+| 직접 확인한 항목 | 결과 |
+|---|---|
+| 424 브랜치 Pipeline editor 문법 검사 | `Pipeline syntax is correct` |
+| 동일 YAML, Develop 선택 후 Validate pipeline | `Simulation completed successfully`, seed-fixture/backend/frontend/ai/compose/contract/parity 7개 job과 rules/needs 평가 성공 |
+| 동일 YAML, 424 작업 브랜치 선택 후 Validate pipeline | push 시뮬레이션이 workflow에서 제외됨. 일반 작업 브랜치 push 미실행 정책과 일치하며 MR 이벤트 검증은 아님 |
+| Runner #2046 `apseogage-ec2` | UI상 Online/Idle, 버전 19.3.1. Run untagged jobs 켜짐, Protected/Paused 꺼짐, 태그 없음 |
+| Runner 접속 시각/자원 | 마지막 표시 contact 16:00:28 KST. 실제 새 job 처리·호스트 concurrent/메모리·GitLab 서버 버전은 미확인 |
+| Auto-cancel redundant pipelines | 켜짐 |
+| Pipelines must succeed | 꺼짐 |
+| Skipped pipelines are considered successful | 꺼짐 |
+| 424 MR | 전체 상태 검색 결과 0개, 브랜치의 Create merge request 안내 표시 |
+
+실제 MR을 생성하거나 pipeline/job을 실행·재시도하지 않았다. 서버 시뮬레이션 성공을 실제 Runner 테스트 성공으로 합산하지 않는다.
+설정 저장·Runner 권한 변경·MR 생성/병합·배포도 하지 않았다.
+
+### 기존 Develop 실패 확인
+
+424 구현 전의 [Pipeline #196111](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/pipelines/196111),
+Develop `453428b`, 15:48:54~16:00:28 KST, 총 11분 33초/queue 1초에서 다음 실패를 직접 읽었다.
+
+- [backend #540873](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/jobs/540873):
+  Financial `PosFileImportTransactionTest.simultaneousFilesReconcileNewlySavedIdenticalRows()`가 line 133에서
+  `ExecutionException → BusinessException: 서비스가 일시적으로 중단되었습니다.`로 실패했다.
+  Financial 로그는 1442 tests/1 failed, GitLab backend 전체 JUnit 요약은 3349 tests/1 failure였다.
+  Docker 컨테이너 정리 404 메시지도 있으나 테스트의 근본 원인으로 단정하지 않는다.
+- [frontend #540874](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/jobs/540874):
+  `social-callback-flow.test.tsx:86`에서 첫 로그인 후 AUTH-04와 AUTH-11 호출을 기대했으나 AUTH-04만 관찰했다.
+  결과는 637 tests 중 1 failed/636 passed였다. 앞선 발행 전 로컬 통과와 이번에 조회한 서버 실패를 구분하며 비동기 완료 시점 차이를 추가 조사해야 한다.
+
+두 실패는 424 CI 설정이 들어가기 전 실행이며 해당 테스트/제품 코드를 이번에 수정하지 않았다.
+이 결과로 424 또는 Develop CI 전체 성공을 보고하지 않는다.
+
+근거 화면: [424 Pipeline editor](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/ci/editor?branch_name=fix%2Finfra-mr-ci-gates-S15P21A308-424),
+[CI 설정](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/settings/ci_cd),
+[Runner 설정](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/runners/2046/edit),
+[병합 검사 설정](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/settings/merge_requests).
+
+다음 검증에는 Draft MR 생성 후 실제 MR pipeline이 필요하다. 기존 테스트 실패 재현/수정과 병합 성공 필수 설정은 별도로 처리해야 한다.
+사용자의 검증 문서 상시 발행 동의에 따라 이 후속 기록과 current-state/CI 가이드 변경을 같은 424 브랜치에 커밋·푸시한다.

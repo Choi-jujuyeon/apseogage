@@ -1,5 +1,18 @@
 # 현재 개발 기준
 
+## 2026-09-15 16:46 KST · S15P21A308-424 / NFR-026 GitLab 서버 검증
+
+추가 접근 허용과 사용자 SSO 로그인으로 GitLab 조회 차단을 해소했다. 검증 대상 424는 `301b49f`, Develop은 `453428b`다.
+424 YAML의 서버 문법 검사와 Develop 조건 시뮬레이션(7개 job/rules/needs)은 통과했다. 작업 브랜치 push 조건은 workflow에서 제외됐다.
+Runner #2046은 UI상 Online/Idle, untagged 허용·Protected/Paused 해제다. 자동 취소는 켜짐, Pipelines must succeed는 꺼짐으로 확인했다.
+실제 새 job 실행·호스트 concurrent/메모리는 미확인이고 설정은 변경하지 않았다.
+
+424 MR은 아직 없다. 실제 MR 이벤트 실행 성공을 주장하지 않는다.
+기존 Develop Pipeline #196111에서 POS 동시 업로드 backend 테스트와 소셜 로그인 frontend 테스트 각 1개 실패를 확인했다.
+둘은 424 변경 전 실행이며 근거와 남은 검증은 [424 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)의 최신 후속 기록을 따른다.
+이번에는 서버 조회·시뮬레이션을 했으며 제품 코드 수정, 실제 CI 실행·MR 생성/병합·설정 변경·배포는 하지 않았다.
+이미 발행된 작업의 후속 검증 문서는 사용자 상시 동의에 따라 424에 함께 발행한다.
+
 ## 2026-09-15 16:30 KST · S15P21A308-424 / NFR-026 커밋·푸시 전 검증
 
 사용자가 이번 424 구현과 검증 문서의 커밋·푸시를 승인했다. 새로 fetch한 원격 Develop은 `453428b`로 작업 기준과 같고 추가 병합은 없다.

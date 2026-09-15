@@ -243,7 +243,10 @@ Seed/Engine 골든 검증과 OpenAPI 계약 드리프트 검사는 이미 등록
    Runner 대기/실행 시간을 측정해 기존 자원 한도 내 운영 가능 여부를 확인합니다.
 
 위 원격 발행·프로젝트 설정 변경은 각각 승인이 필요한 단계입니다. 이 문서 갱신만으로 적용되지는 않습니다.
-GitLab 서버 버전과 현재 Runner/설정값은 이번 로컬 검사에서 확인하지 못했습니다.
+2026-09-15 후속 조회에서 Runner #2046은 UI상 Online/Idle, untagged 허용·Protected/Paused 해제,
+Auto-cancel 켜짐·Pipelines must succeed 꺼짐을 확인했습니다. Runner 버전은 19.3.1이며 GitLab 서버 버전과
+호스트 동시 실행/메모리는 미확인입니다. 424 YAML의 서버 문법·Develop 조건 시뮬레이션은 통과했지만 실제 MR 실행은 남아 있습니다.
+현재 관찰과 기존 Develop 테스트 실패는 [424 검증 기록](../reviews/2026-09-15-mr-ci-nfr026-verification.md)의 후속 기록을 따릅니다.
 CI Lint 의 기본 시뮬레이션은 기본 브랜치 push 를 가정하므로 실제 MR 이벤트 검증도 필요합니다
 ([공식 CI Lint 설명](https://docs.gitlab.com/ci/yaml/lint/)).
 
