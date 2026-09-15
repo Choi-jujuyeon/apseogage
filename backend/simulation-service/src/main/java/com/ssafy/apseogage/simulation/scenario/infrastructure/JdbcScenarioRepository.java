@@ -127,4 +127,34 @@ public class JdbcScenarioRepository {
             (rs,row)->new Summary(rs.getString("public_id"),rs.getString("name"),rs.getString("status"),
                 rs.getLong("version_no"),rs.getObject("updated_at",OffsetDateTime.class)));
     }
+
+    /**
+     * ACTIVE 자동 재평가 대상 (BE-041 §구현범위 2-3, FR-RES-021 · BR-048).
+     *
+     * <p><b>사업장당 최대 1건이다.</b> 애플리케이션이 "여러 개면 어떻게 하나" 를 고민하지 않는다 —
+     * {@code scenario_one_active_uq}(V1:475) 가 DB 에서 강제한다. 그래서 {@code Optional} 이다.
+     *
+     * <p>{@code storeId} 를 조건이 아니라 <b>결과</b>로 돌려준다. {@code FINANCIAL_TWIN_UPDATED} 는
+     * 사업장 단위 이벤트라 Consumer 가 어느 매장인지 미리 알 수 없다 — payload 의 {@code storeId} 는
+     * Twin 이 갱신된 매장이고, 재평가 대상은 그 사업장의 ACTIVE 계획이다.
+     *
+     * <p>{@code effectiveReserveAmount} 는 계약 §입력 Snapshot 의 "서버 확인 minimumReserveAmount" 다.
+     * 자동 경로에는 값을 넘겨줄 요청자가 없어 저장된 값을 그대로 쓴다. 누락을 0 원으로 보정하지
+     * 않는다 — {@code null} 을 그대로 올려 호출자가 판단한다.
+     */
+    public Optional<ActivePlan> findActive(long business) {
+        return jdbc.query("""
+            SELECT s.public_id,s.store_id,v.version_no,v.effective_reserve_amount
+            FROM simulation.scenario s JOIN simulation.scenario_version v
+              ON v.scenario_version_id=s.current_version_id AND v.scenario_id=s.scenario_id
+            WHERE s.business_id=:business AND s.status='ACTIVE' AND s.deleted_at IS NULL
+            """,
+            new MapSqlParameterSource("business",business),
+            (rs,row)->new ActivePlan(rs.getString("public_id"),rs.getLong("store_id"),
+                rs.getLong("version_no"),rs.getObject("effective_reserve_amount",Long.class)))
+            .stream().findFirst();
+    }
+
+    /** 자동 재평가 접수에 필요한 최소 정보만 뽑았다 (BE-041). */
+    public record ActivePlan(String scenarioId, long storeId, long versionNo, Long effectiveReserveAmount) {}
 }

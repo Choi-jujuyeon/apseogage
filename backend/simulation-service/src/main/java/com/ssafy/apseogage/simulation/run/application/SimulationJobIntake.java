@@ -69,6 +69,14 @@ public class SimulationJobIntake {
 
 	private static final Logger log = LoggerFactory.getLogger(SimulationJobIntake.class);
 
+	/**
+	 * ACTIVE 자동 재평가의 {@code trigger} (BE-041, FR-RES-021 · BR-048).
+	 *
+	 * <p>{@code FINANCIAL_TWIN_UPDATED} Consumer 만 쓴다. HTTP 경로는 이 값을 거부한다 —
+	 * {@link #requireReevaluationTrigger(String)} 주석 참조.
+	 */
+	public static final String TWIN_UPDATED_TRIGGER = "TWIN_UPDATED";
+
 	private final SimulationJobRepository repository;
 	private final JobIdempotencyKeyRepository keys;
 	private final OutboxAppender outbox;
@@ -390,13 +398,24 @@ public class SimulationJobIntake {
 	}
 
 	/**
-	 * 재평가 {@code trigger} 허용값 (계약 §INF-004, BE-039 §구현범위 8).
+	 * 재평가 {@code trigger} 허용값 (계약 §INF-004 "REEVALUATION triggerType 은 TWIN_UPDATED,
+	 * USER_OPENED, USER_REQUESTED 다").
 	 *
-	 * <p>{@code USER_OPENED}(히스토리에서 열람) · {@code USER_REQUESTED}(재계산 요청) — RES-04
-	 * HTTP 경로다. 자동 재평가({@code TWIN_UPDATED})는 그 경로가 붙을 때 함께 넣는다.
+	 * <ul>
+	 *   <li>{@code USER_OPENED}·{@code USER_REQUESTED} — RES-04 HTTP 경로 (BE-039 §구현범위 8)
+	 *   <li>{@code TWIN_UPDATED} — {@code FINANCIAL_TWIN_UPDATED} Consumer 경로
+	 *       (BE-041 §구현범위 3, FR-RES-021 · BR-048)
+	 * </ul>
+	 *
+	 * <p><b>{@code TWIN_UPDATED} 는 내부 Consumer 전용이다.</b> 여기(내부 접수 계층)는 두 호출자를
+	 * 모두 받으므로 셋 다 허용하고, <b>HTTP 표면에서 거부</b>한다 —
+	 * {@code InternalSimulationJobController} 가 막는다. 사용자가 보낸 요청이 자동 재평가로
+	 * 위장하면 워커 우선순위(최하)와 취소 규칙이 어긋나고, 무엇이 자동이고 무엇이 사용자 행동인지
+	 * 구분할 수 없게 된다.
 	 */
 	private static String requireReevaluationTrigger(String trigger) {
-		if (!"USER_OPENED".equals(trigger) && !"USER_REQUESTED".equals(trigger)) {
+		if (!"USER_OPENED".equals(trigger) && !"USER_REQUESTED".equals(trigger)
+				&& !TWIN_UPDATED_TRIGGER.equals(trigger)) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		}
 		return trigger;

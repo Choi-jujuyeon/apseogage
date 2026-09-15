@@ -1942,3 +1942,39 @@ BE-039 감사에서 넷이 드러났다.
 
 **반영 완료**: `docs/event-contract.md`(payload 신설)
 **반영 예정**: `docs/요구사항 정의서.md#work-be-041`, `docs/requirements/{FR-ALERT,FR-TWIN,BR}.md`, `docs/CURRENT_STATE.md`, Jira `S15P21A308-289`
+
+---
+
+## OQ-050 — `risk_verdict` 값 집합이 계약 문서와 구현이 다르다
+
+**상태**: `OPEN` · 제기: 2026-09-15 (BE-041 리뷰 v1.0 L-2, v3.0에서 OQ 등록 지시)
+
+**관련 요구사항**: `FR-ALERT-002`(변화 알림) · `BR-005`(Cash Gap 정의) · `BR-006`(최소 유지 잔액 위반은 Cash Gap과 별개 상태)
+
+**관련 문서**: `docs/event-contract.md` `SCENARIO_RISK_CHANGED` payload 표(`verdict.before`/`.after`) · `docs/ERD.sql:2087` `simulation.simulation_result.risk_verdict` COMMENT · `backend/simulation-service/.../run/domain/SimulationResult.java:253-254`(`SimulationResult.from`) · `backend/simulation-service/.../reevaluation/domain/ScenarioRiskChange.java`(`Metrics.verdict` Javadoc)
+
+**관련 OQ**: `OQ-048`(`SCENARIO_RISK_CHANGED` payload 신설, 이 필드의 출처를 정한 결정)
+
+### 문제
+
+계약 문서 두 곳이 같은 값 집합을 말하는데, 구현은 다른 값 집합을 쓴다.
+
+| 출처 | 값 |
+|---|---|
+| `docs/event-contract.md` `SCENARIO_RISK_CHANGED` payload 표 | `SAFE` / `WARNING` / `RISK` |
+| `docs/ERD.sql:2087` COMMENT | `SAFE / WARNING / RISK - 기획서 §74 판정 변화가 알림 트리거. FR-RES-013` |
+| 구현(`SimulationResult.from`, V1 스키마 실제 저장값) | `SAFE` / `RESERVE_BREACH` / `CASH_GAP` |
+
+BE-041의 `ScenarioRiskChange`는 `risk_verdict` 컬럼의 **저장된 값을 그대로** payload에 싣기로 결정했다(임의 매핑을 만들지 않는다 — `CASH_GAP`↔`RESERVE_BREACH`를 하나로 합치면 BR-005·BR-006이 구분하는 두 상태를 다시 섞게 된다). 그래서 지금 `SCENARIO_RISK_CHANGED.verdict`에 실제로 실리는 값은 계약 문서가 약속한 것과 다르다.
+
+**영향**: `BE-045`(Notification, 박재명)가 이 필드로 알림 문구·심각도를 판정할 때 계약 문서만 보고 `WARNING`을 매핑하려 하면 그 값이 절대 오지 않는다.
+
+### 선택지
+
+- **(가) 계약 문서(`event-contract.md`·`ERD.sql` COMMENT)를 구현값(`SAFE`/`RESERVE_BREACH`/`CASH_GAP`)에 맞춘다.** ERD 파일 자체는 적용된 Migration이라 COMMENT를 코드로 바꾸지 않지만(체크섬), `docs/ERD.sql`은 문서 사본이라 갱신 가능하다.
+- **(나) 구현을 계약값(`SAFE`/`WARNING`/`RISK`)에 맞춘다.** `RESERVE_BREACH`·`CASH_GAP`을 한 값(`RISK` 등)으로 합치면 BR-005·BR-006이 구분하는 두 상태가 payload에서 다시 안 보이게 된다 — Notification이 "무엇이 위험한지"를 알림 문구에 못 쓴다.
+- **(다) 계약에 세 번째 축을 추가한다** — `WARNING`을 별도 의미(예: 최소 유지 잔액 위반)로 살리고 `RISK`를 Cash Gap 전용으로 재정의. Migration은 불필요(값 목록 변경일 뿐 컬럼은 그대로)하지만 기존 데이터의 의미 해석이 바뀐다.
+
+**추천**: (가). `RESERVE_BREACH`/`CASH_GAP` 구분이 BR-005·BR-006의 핵심이라 값을 합치면 요구사항이 약화된다(CLAUDE.md §10). 계약 문서 쪽이 나중에 쓰인 데다 실제 저장 로직(`SimulationResult.from`, V1 스키마)을 옮기는 것보다 문서를 실측값에 맞추는 쪽이 변경 범위가 작다.
+
+**결정 전 임시 조치**: 이 OQ가 해소되기 전까지 `ScenarioRiskChange.Metrics.verdict`는 **저장값을 그대로** 싣는다(현재 구현 유지). BE-045 착수 전 확정 필요 — Notification이 `verdict` 값으로 분기하는 코드를 쓰기 전에 결정돼야 한다.

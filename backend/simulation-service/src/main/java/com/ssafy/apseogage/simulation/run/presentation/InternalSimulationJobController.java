@@ -2,6 +2,7 @@ package com.ssafy.apseogage.simulation.run.presentation;
 
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
+import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobCancel;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobCancel.CancelResult;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
@@ -98,6 +99,14 @@ public class InternalSimulationJobController {
 			@RequestHeader("Idempotency-Key") @NotBlank String idempotencyKey,
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody IntakeRequest request) {
+
+		// BE-041 — TWIN_UPDATED 는 FINANCIAL_TWIN_UPDATED Consumer 전용 trigger 다.
+		// 내부 접수 계층({@code SimulationJobIntake})은 Consumer 와 이 Controller 를 모두 받으므로
+		// 셋 다 허용한다. HTTP 로 들어온 요청이 자동 재평가로 위장하면 워커 우선순위(최하)와
+		// 이전 Twin 취소 규칙이 어긋나고, 무엇이 자동이고 무엇이 사용자 행동인지 구분할 수 없게 된다.
+		if (SimulationJobIntake.TWIN_UPDATED_TRIGGER.equals(request.trigger())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
 
 		IntakeResult result = intake.accept(new IntakeCommand(
 				request.businessId(),
