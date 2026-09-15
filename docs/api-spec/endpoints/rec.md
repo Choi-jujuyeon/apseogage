@@ -6,13 +6,13 @@
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `REC-01` | 반복 거래 후보 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates` | `REVIEW` | 박상은 |
-| `REC-02` | 반복 후보 확인·수정·제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}` | `REVIEW` | 박상은 |
-| `REC-03` | 반복 후보 일괄 확정 | `POST` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm` | `REVIEW` | 박상은 |
+| `REC-01` | 반복 거래 후보 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates` | `구현됨` | 박상은 |
+| `REC-02` | 반복 후보 확인·수정·제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}` | `구현됨` | 박상은 |
+| `REC-03` | 반복 후보 일괄 확정 | `POST` | `/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm` | `구현됨` | 박상은 |
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태: `구현됨` · 담당자: 박상은 · Notion 상세 계약 이관본
 
 ## [REC-01] 반복 거래 후보 조회
 
@@ -203,7 +203,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | status | response content |
 | --- | --- |
 | 200 | 조회 성공 |
-| 404 | `BUSINESS_NOT_FOUND` |
+| 404 | `RESOURCE_NOT_FOUND` |
 
 ---
 
@@ -213,8 +213,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 {
   "timestamp": "2026-09-05T10:23:11+09:00",
   "status": 404,
-  "code": "BUSINESS_NOT_FOUND",
-  "message": "사업장을 찾을 수 없습니다.",
+  "code": "RESOURCE_NOT_FOUND",
+  "message": "요청하신 정보를 찾을 수 없습니다.",
   "details": [],
   "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
 }
@@ -269,7 +269,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 ### 6. 검증 항목
 
 - [ ]  조회 성공 → `200`
-- [ ]  사업장을 찾을 수 없습니다. → `404` `BUSINESS_NOT_FOUND`
+- [ ]  사업장 또는 매장에 접근할 수 없습니다. → `404` `RESOURCE_NOT_FOUND`
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
@@ -294,7 +294,7 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태: `구현됨` · 담당자: 박상은 · Notion 상세 계약 이관본
 
 ## [REC-02] 반복 후보 확인·수정·제외
 
@@ -453,7 +453,7 @@ POST /stores/{storeId}/twins
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태: `구현됨` · 담당자: 박상은 · Notion 상세 계약 이관본
 
 ## [REC-03] 반복 후보 일괄 확정
 
@@ -545,7 +545,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-
 | status | response content |
 | --- | --- |
 | 200 | 일괄 처리 완료 (부분 실패는 `failures`로 반환) |
-| 400 | `VALIDATION_ERROR` · `candidateIds` 빈 배열·100건 초과·형식 오류(`rp_` + 영숫자, 40자 이내), `Idempotency-Key` 누락·255자 초과 |
+| 400 | `VALIDATION_ERROR` · `candidateIds` 빈 배열·100건 초과·형식 오류(`rp_` + 영숫자, 40자 이내), `Idempotency-Key` 누락·UUID 형식 오류 |
 
 ---
 
