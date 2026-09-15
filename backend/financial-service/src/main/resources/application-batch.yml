@@ -49,3 +49,15 @@ apseogage:
       # 제공자 응답이 어댑터 밖으로 나오지 않아 그 자리에서만 변환할 수 있기 때문이다.
       # 여기가 맡는 것은 입력이 DB 에 영속된 파일 경로다.
       enabled: true
+
+  settlement:
+    expectation-scheduler:
+      # **정산 예정 적재도 batch 만 한다** (BE-015).
+      #
+      # 위 둘과 같은 규칙이다. matchIfMissing 이 없어 기본 꺼짐이고 켜는 곳은 여기 하나다.
+      # 이 스윕이 만드는 이벤트는 affects_cash_balance = true 라 잔액에 곧바로 든다 —
+      # 프로파일 없이 뜨는 컨텍스트가 남의 잔액에 예정 입금을 더하기 시작하면 안 된다.
+      #
+      # 정규화 스윕보다 뒤에 있다. 대상이 "POS_SALE 이벤트는 있고 SETTLEMENT 는 없는 원본"
+      # 이라 BE-013 이 먼저 변환한 뒤에야 걸린다. 순서를 맞출 필요는 없다.
+      enabled: true
