@@ -7,8 +7,25 @@ import {
   PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
   useLinkIdentity, useUnlinkIdentity, verificationFailureMessage, verificationLabel
 } from '@/features/identity'
+import {
+  INDUSTRY_LABELS, roleLabel, useBusinessDetail, useBusinesses,
+  useRestoreSelectedBusiness, useSelectedBusiness,
+} from '@/features/business'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
+
+/*
+ * FE-022 — 아직 계약이 없어 연결하지 못한 구획의 사유.
+ * `docs/FRONTEND_PROTOTYPE_CONTRACT.md` §10 — 구획은 원래 위치에 남기고, 미연동 버튼은
+ * 비활성 사유를 표시하며 저장 성공을 가장하지 않는다.
+ */
+const NOT_WIRED = {
+  dataSource: '데이터 소스 연결 기능을 준비하고 있어요. 준비되면 여기서 바로 관리할 수 있어요.',
+  alert: '알림 설정 저장 기능을 준비하고 있어요. 지금은 모두 기본값으로 동작해요.',
+  reserve: '최소 유지 잔액 변경 기능을 준비하고 있어요.',
+  archive: '자료 내려받기와 기록 보기를 준비하고 있어요.',
+  member: '함께 쓰는 사람 관리를 준비하고 있어요.',
+};
 (function () {
   const { Panel, Button, Badge, StatCard, LineChart, InsightItem, TipBox, Input, IconButton, Tabs } = prototypeWindow.DS;
   const A = n => LFASSET(n);
@@ -1552,7 +1569,21 @@ const LFASSET = A;
     const me = useSession(s => s.user);
     const ownerName = me?.nickname || '사장님';
     const ownerEmail = me?.email || '이메일 미등록';
-    const [shop, setShop] = React.useState(0);
+    /*
+     * FE-022 — 가게는 **앱 셸과 같은 store** 에서 온다. 여기서 자체 인덱스를 들면 셸에서
+     * A 를 고르고 마이페이지에선 B 가 보인다 (BR-033). 선택 기준도 인덱스가 아니라
+     * businessId 다 — 가게가 추가·삭제되면 인덱스는 다른 가게를 가리킨다.
+     */
+    const businesses = useBusinesses();
+    const shops = businesses.data?.content;
+    useRestoreSelectedBusiness(shops);
+    const selectedId = useSelectedBusiness(s => s.businessId);
+    const selectShop = useSelectedBusiness(s => s.select);
+    const current = (shops || []).find(b => b.businessId === selectedId) || null;
+    /* 업종·최소 유지 잔액은 목록에 없다 — 선택한 사업장만 BIZ-02 로 읽는다 */
+    const detail = useBusinessDetail(current ? selectedId : null);
+    const industry = (INDUSTRY_LABELS.find(i => i.value === detail.data?.industry) || {}).label || null;
+    const reserve = detail.data?.minimumReserveAmount;
     /* FE-023 — 로그인 수단은 AUTH-11 이 준다. 재인증 값은 이 화면 state 에만 두고 어디에도 남기지 않는다 */
     const identities = useIdentities();
     const unlink = useUnlinkIdentity();
@@ -1581,7 +1612,6 @@ const LFASSET = A;
       if (unlink.isPending || !password) return;
       unlink.mutate({ authIdentityId, password }, { onSuccess: closeUnlink });
     };
-    const SHOPS = [prototypeWindow.SHOP.name, prototypeWindow.SHOP.branch];
     const TABS = ['연결', '알림', '계정'];
 
     const Head = ({ title, note, right }) => (
@@ -1594,49 +1624,77 @@ const LFASSET = A;
       </span>
     );
 
-    const Line = ({ icon, label, note, value, tone, action, onAction }) => (
-      <span style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
-        {icon ? <span style={{ display: 'inline-flex', flex: '0 0 auto', color: 'var(--text-muted)' }}>{prototypeWindow.lineIcon(icon, 17)}</span> : null}
-        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)', color: 'var(--text-title)' }}>{label}</span>
-          {note ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
-        </span>
-        {value ? (
-          <span style={{
-            font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', whiteSpace: 'nowrap',
-            color: tone === 'ok' ? 'var(--money-in)' : tone === 'warn' ? 'var(--brand)' : 'var(--text-muted)'
-          }}>{value}</span>
-        ) : null}
-        {action ? (
-          <button type="button" onClick={onAction} style={{
-            all: 'unset', cursor: 'pointer', flex: '0 0 auto', padding: '6px 11px',
-            border: '1px solid var(--line-strong)',
-            font: 'var(--fw-bold) 11px/1.4 var(--font-ui)', color: 'var(--text-body)'
-          }}>{action}</button>
-        ) : null}
-      </span>
+    /** MVP 우선순위가 Medium 인 줄에 붙인다 (FR-ALERT-008·009) */
+    const MediumBadge = () => (
+      <span style={{
+        flex: '0 0 auto', padding: '2px 6px', border: '1px solid var(--line-strong)',
+        font: 'var(--fw-bold) 10px/1.4 var(--font-ui)', color: 'var(--text-muted)'
+      }}>Medium</span>
     );
 
-    const Toggle = ({ label, note, on }) => {
-      const [v, setV] = React.useState(on);
-      return (
-        <span style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
+    /**
+     * `disabled` 면 버튼을 누를 수 없고 `reason` 을 함께 보여준다.
+     * 사유 없이 비활성만 하면 "왜 안 되는지"를 화면에서 알 수 없다 (프로토타입 계약 §10).
+     */
+    const Line = ({ icon, label, note, value, tone, action, onAction, disabled, reason, badge }) => (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {icon ? <span style={{ display: 'inline-flex', flex: '0 0 auto', color: 'var(--text-muted)' }}>{prototypeWindow.lineIcon(icon, 17)}</span> : null}
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
             <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)', color: 'var(--text-title)' }}>{label}</span>
             {note ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
           </span>
-          <button type="button" onClick={() => setV(!v)} aria-label={label} style={{
-            all: 'unset', cursor: 'pointer', flex: '0 0 auto',
+          {badge ? <MediumBadge /> : null}
+          {value ? (
+            <span style={{
+              font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', whiteSpace: 'nowrap',
+              color: tone === 'ok' ? 'var(--money-in)' : tone === 'warn' ? 'var(--brand)' : 'var(--text-muted)'
+            }}>{value}</span>
+          ) : null}
+          {action ? (
+            <button type="button" onClick={onAction} disabled={!!disabled} style={{
+              all: 'unset', cursor: disabled ? 'not-allowed' : 'pointer', flex: '0 0 auto', padding: '6px 11px',
+              border: '1px solid var(--line-strong)', opacity: disabled ? 0.45 : 1,
+              font: 'var(--fw-bold) 11px/1.4 var(--font-ui)', color: 'var(--text-body)'
+            }}>{action}</button>
+          ) : null}
+        </span>
+        {reason ? (
+          <span style={{ paddingLeft: icon ? 29 : 0, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+            {reason}
+          </span>
+        ) : null}
+      </span>
+    );
+
+    /**
+     * FE-022 — **저장 API(ALT-05·06)가 없으므로 토글은 움직이지 않는다.**
+     * 로컬 state 로 움직이게 두면 저장된 것처럼 보이는데 새로고침 한 번에 사라진다.
+     * 인수 기준이 금지한 "가짜 저장 성공"이다.
+     */
+    const Toggle = ({ label, note, reason, badge }) => (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)', color: 'var(--text-title)' }}>{label}</span>
+            {note ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
+          </span>
+          {badge ? <MediumBadge /> : null}
+          {/* 상태를 단정하지 않는다 — 비활성 토글이 "꺼짐"으로 읽히면 알림이 꺼진 줄 안다 */}
+          <button type="button" role="switch" aria-checked="false" aria-label={label} disabled style={{
+            all: 'unset', cursor: 'not-allowed', flex: '0 0 auto', opacity: 0.45,
             width: 42, height: 24, borderRadius: 12, boxSizing: 'border-box', padding: 3,
-            background: v ? 'var(--ink-900)' : 'var(--line-strong)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: v ? 'flex-end' : 'flex-start',
-            transition: 'background .18s'
+            background: 'var(--line-strong)',
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-start'
           }}>
             <span style={{ width: 18, height: 18, borderRadius: 9, background: 'var(--white)' }} />
           </button>
         </span>
-      );
-    };
+        {reason ? (
+          <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{reason}</span>
+        ) : null}
+      </span>
+    );
 
     return (
       <prototypeWindow.Page gap={26} bodyStyle={{ paddingTop: 26 }} header={<>
@@ -1668,20 +1726,34 @@ const LFASSET = A;
 
           <span style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 7, alignItems: 'flex-end' }}>
             <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>지금 보고 있는 가게</span>
-            <span style={{ display: 'flex', background: 'var(--ivory-100)', padding: 3 }}>
-              {SHOPS.map((n, k) => {
-                const on = shop === k;
-                return (
-                  <button type="button" key={n} onClick={() => setShop(k)} style={{
-                    all: 'unset', cursor: 'pointer', padding: '9px 18px',
-                    background: on ? 'var(--ink-900)' : 'transparent',
-                    color: on ? 'var(--white)' : 'var(--text-muted)',
-                    font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)',
-                    transition: 'background .16s, color .16s'
-                  }}>{n}</button>
-                );
-              })}
-            </span>
+            {businesses.isError ? (
+              <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                가게 정보를 불러오지 못했어요
+              </span>
+            ) : (shops || []).length === 0 ? (
+              <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                {businesses.isPending ? '불러오는 중이에요' : '등록한 가게가 아직 없어요'}
+              </span>
+            ) : (
+              <span role="group" aria-label="지금 보고 있는 가게" style={{ display: 'flex', background: 'var(--ivory-100)', padding: 3 }}>
+                {(shops || []).map(b => {
+                  const on = b.businessId === selectedId;
+                  return (
+                    <button type="button" key={b.businessId} aria-pressed={on}
+                      onClick={() => selectShop(b.businessId)} style={{
+                        all: 'unset', cursor: 'pointer', padding: '9px 18px',
+                        background: on ? 'var(--ink-900)' : 'transparent',
+                        color: on ? 'var(--white)' : 'var(--text-muted)',
+                        font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)',
+                        transition: 'background .16s, color .16s'
+                      }}>{b.name}</button>
+                  );
+                })}
+              </span>
+            )}
+            {industry ? (
+              <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>{industry}</span>
+            ) : null}
           </span>
         </div>
 
@@ -1712,22 +1784,27 @@ const LFASSET = A;
             animation: 'lfRise .28s cubic-bezier(.22,.8,.2,1) both'
           }}>
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {/*
+                FE-022 — DS-01~08 은 financial-service 의 /internal 에만 있고 Gateway 공개
+                경로가 없다. 구획은 원래 위치에 남기되 **서버가 준 적 없는 값은 지운다** —
+                매장 ID·사업자등록번호·"오늘 14:03" 은 어디서도 받지 않은 숫자다.
+              */}
               <Head title="카드 단말기"
-                right={<span style={{ font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--money-in)' }}>연결됨</span>} />
+                right={<span style={{ font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>미연동</span>} />
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="store" label={'토스 POS · ' + SHOPS[shop]} note={'매장 ID ' + prototypeWindow.SHOP.id + ' · 사업자등록번호 ' + prototypeWindow.SHOP.biz} action="연결 끊기" />
-                <Line icon="chart" label="마지막으로 받아온 시각" note="주문 · 결제수단 · 취소 · 영업시간" value="오늘 14:03" action="지금 받기" />
+                <Line icon="store" label="POS" note="주문 · 결제수단 · 취소 · 영업시간을 읽어요"
+                  action="연결 끊기" disabled reason={NOT_WIRED.dataSource} />
+                <Line icon="chart" label="마지막으로 받아온 시각" note="아직 받아온 기록이 없어요"
+                  action="지금 받기" disabled />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="계좌" note="잔액과 입출금 내역만 읽어요. 돈을 옮기는 권한은 없어요."
-                right={<Button variant="secondary" size="sm">계좌 추가</Button>} />
-              <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="money" label="신한은행 110-***-****21" note="입출금 · 주 계좌" value="연결됨" tone="ok" action="해제" />
-                <Line icon="money" label="국민은행 817-**-****-903" note="입출금 · 보조 계좌" value="연결됨" tone="ok" action="해제" />
-                <Line icon="money" label="카카오뱅크 3333-**-*****71" note="전에 연결했던 계좌예요" value="재동의 필요" tone="warn" action="다시 연결" />
+                right={<Button variant="secondary" size="sm" disabled>계좌 추가</Button>} />
+              <span role="group" aria-label="계좌" style={{ display: 'flex', flexDirection: 'column' }}>
+                <Line icon="money" label="연결한 계좌가 없어요" reason={NOT_WIRED.dataSource} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1861,7 +1938,11 @@ const LFASSET = A;
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="지키고 싶은 잔액" note="이 금액보다 내려가면 알려드려요." />
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="money" label="최소 유지 잔액" note="시뮬레이션 기준선으로도 쓰여요" value="3,000,000원" action="바꾸기" />
+                {/* BIZ-02 가 준 값이다. 못 읽었으면 비워 둔다 — 0 이나 기본값으로 대체하지 않는다.
+                    변경(BIZ-03 PATCH)은 Gateway 에 노출되지 않아 버튼이 비활성이다 */}
+                <Line icon="money" label="최소 유지 잔액" note="시뮬레이션 기준선으로도 쓰여요"
+                  value={typeof reserve === 'number' ? reserve.toLocaleString('ko-KR') + '원' : null}
+                  action="바꾸기" disabled reason={NOT_WIRED.reserve} />
                 {/* AUTH-11 은 인증 여부만 준다 — 인증 일시는 계약에 없으므로 날짜를 지어내지 않는다 */}
                 <Line icon="lock" label="본인인증" note={verification.note} value={verification.value} tone={verification.tone} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
@@ -1878,24 +1959,38 @@ const LFASSET = A;
                 right={<button type="button" onClick={onAlerts} style={{
                   all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--brand)'
                 }}>지금 알림 보기 ›</button>} />
+              {/*
+                FE-022 — ALT-05·06(알림 설정 조회·변경)이 아직 없다. 토글을 움직이게 두면
+                저장된 것처럼 보이는데 새로고침 한 번에 사라진다 (FR-ALERT-007).
+              */}
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Toggle label="현금이 부족해질 것 같을 때" note="지키고 싶은 잔액보다 내려갈 때" on />
-                <Toggle label="매출이 평소와 크게 다를 때" note="4주 평균에서 15% 이상 벌어질 때" on />
-                <Toggle label="정산금이 늦게 들어올 때" note="예정일보다 2일 넘게 지날 때" on />
-                <Toggle label="큰 지출이 갑자기 생길 때" note="평소 지출의 3배가 넘을 때" />
-                <Toggle label="저장한 계획이 위험해질 때" note="새 거래를 넣고 다시 계산했을 때" on />
+                <span style={{ padding: '0 2px 4px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                  {NOT_WIRED.alert}
+                </span>
+                <Toggle label="현금이 부족해질 것 같을 때" note="지키고 싶은 잔액보다 내려갈 때" />
+                <Toggle label="매출이 평소와 크게 다를 때" note="4주 평균에서 크게 벌어질 때" />
+                <Toggle label="정산금이 늦게 들어올 때" note="예정일보다 지날 때" />
+                <Toggle label="큰 지출이 갑자기 생길 때" note="평소 지출보다 훨씬 클 때" />
+                <Toggle label="저장한 계획이 위험해질 때" note="새 거래를 넣고 다시 계산했을 때" />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="어떻게 받을까요" />
+              {/*
+                앱 알림만 Highest 다 (FR-ALERT-002~007). 모바일 Push 는 Medium(FR-ALERT-009),
+                임계값·쿨다운 편집도 Medium(FR-ALERT-008) 이다.
+                카카오 알림톡·이메일은 **대응하는 Requirement 가 없다** — OQ-013. 구획은
+                남기되 채널 값(전화번호·메일 주소)은 출처가 없으므로 표시하지 않는다.
+              */}
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Toggle label="앱 알림" note="앞서가게 화면 위쪽 알림" on />
-                <Toggle label="카카오 알림톡" note="010-1234-5678" on />
-                <Toggle label="이메일" note="chulsoo.kim@example.com" />
-                <Line label="같은 알림 다시 안 보내기" note="같은 종류는 정해둔 시간만큼 쉬어요" value="24시간" action="바꾸기" />
-                <Line label="주간 요약 보내기" note="매주 월요일 아침 9시" value="켜짐" tone="ok" action="시간 바꾸기" />
+                <Toggle label="앱 알림" note="앞서가게 화면 위쪽 알림" />
+                <Toggle label="모바일 Push" note="휴대폰 알림으로 받기" badge />
+                <Toggle label="카카오 알림톡" note="받을 번호는 아직 등록하지 않았어요" badge />
+                <Toggle label="이메일" note="받을 주소는 아직 등록하지 않았어요" badge />
+                <Line label="같은 알림 다시 안 보내기" note="같은 종류는 정해둔 시간만큼 쉬어요"
+                  action="바꾸기" disabled badge reason={NOT_WIRED.alert} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1908,10 +2003,12 @@ const LFASSET = A;
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="내 자료" note="앞서가게에 모인 거래 기록이에요." />
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="chart" label="쌓인 거래" note="2025.09.01 – 2026.08.31" value="3,182건" />
-                <Line icon="box" label="자료 내려받기" note="엑셀 파일로 받을 수 있어요" action="내려받기" />
-                <Line icon="lock" label="AI에게 보내는 자료" note="계좌번호 없이 요약만 보내요" value="요약만" tone="ok" action="자세히" />
-                <Line icon="lock" label="들어온 기록" note="마지막 로그인 오늘 09:12 · 서울" action="보기" />
+                {/* 거래 건수·기간·마지막 로그인은 어느 계약도 주지 않는다 — 숫자를 지어내지 않는다 */}
+                <Line icon="chart" label="쌓인 거래" note="아직 받아온 거래가 없어요" />
+                <Line icon="box" label="자료 내려받기" note="엑셀 파일로 받을 수 있어요"
+                  action="내려받기" disabled reason={NOT_WIRED.archive} />
+                <Line icon="lock" label="AI에게 보내는 자료" note="계좌번호 없이 요약만 보내요" value="요약만" tone="ok" />
+                <Line icon="lock" label="들어온 기록" action="보기" disabled />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
               <span style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
@@ -1925,23 +2022,33 @@ const LFASSET = A;
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="내 가게" note="가게마다 따로 분석해드려요."
-                right={<Button variant="secondary" size="sm">가게 추가</Button>} />
-              <span style={{ display: 'flex', flexDirection: 'column' }}>
-                {SHOPS.map((n, k) => (
-                  <Line key={n} icon="store" label={n}
-                    note={k === 0 ? prototypeWindow.SHOP.addr : prototypeWindow.SHOP.branchAddr}
-                    value={shop === k ? '보는 중' : null} tone={shop === k ? 'ok' : null}
-                    action={shop === k ? null : '이 가게 보기'} onAction={() => setShop(k)} />
-                ))}
+                right={<Button variant="secondary" size="sm" disabled>가게 추가</Button>} />
+              {/* 주소는 BusinessSummary 에 없다 — 이름과 역할만 보여준다 (BIZ-04) */}
+              <span role="group" aria-label="내 가게" style={{ display: 'flex', flexDirection: 'column' }}>
+                {businesses.isError ? (
+                  <Line icon="store" label="가게 정보를 불러오지 못했어요" note="잠시 후 다시 시도해 주세요." />
+                ) : businesses.isPending ? (
+                  <Line icon="store" label="불러오는 중이에요" />
+                ) : (shops || []).length === 0 ? (
+                  <Line icon="store" label="등록한 가게가 아직 없어요" note="가게를 등록하면 여기에 보여요." />
+                ) : (shops || []).map(b => {
+                  const on = b.businessId === selectedId;
+                  return (
+                    <Line key={b.businessId} icon="store" label={b.name} note={roleLabel(b.role)}
+                      value={on ? '보는 중' : null} tone={on ? 'ok' : null}
+                      action={on ? null : '이 가게 보기'} onAction={() => selectShop(b.businessId)} />
+                  );
+                })}
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
 
               <span style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 14 }}>
                 <Head title="함께 쓰는 사람" note="가게 자료를 함께 볼 사람을 초대할 수 있어요."
-                  right={<Button variant="secondary" size="sm">사람 초대</Button>} />
+                  right={<Button variant="secondary" size="sm" disabled>사람 초대</Button>} />
+                {/* 멤버 목록 계약이 없다 — 로그인한 본인만 자기 역할로 보여준다 */}
                 <span style={{ display: 'flex', flexDirection: 'column' }}>
-                  <Line icon="people" label={prototypeWindow.SHOP.owner} note="대표 · 모두 볼 수 있어요" value="나" />
-                  <Line icon="people" label="박OO" note="직원 · 매출만 볼 수 있어요" action="권한 바꾸기" />
+                  <Line icon="people" label={ownerName} note={current ? roleLabel(current.role) : null} value="나" />
+                  <Line icon="people" label="함께 쓰는 사람 초대" reason={NOT_WIRED.member} />
                   <span style={{ borderTop: '1px solid var(--line)' }} />
                 </span>
               </span>
