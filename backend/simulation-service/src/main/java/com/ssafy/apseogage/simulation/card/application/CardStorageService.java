@@ -1,10 +1,12 @@
 package com.ssafy.apseogage.simulation.card.application;
 
 import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.UnaryOperator;
 import com.ssafy.apseogage.simulation.card.domain.*;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
+import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.*;
@@ -21,6 +23,29 @@ public class CardStorageService {
     }
     public record Snapshot(long scenarioVersion, List<CardSnapshot> cards, Map<String,List<String>> missingFields) {
         public Snapshot { cards=List.copyOf(cards); missingFields=Map.copyOf(missingFields); }
+    }
+    private static final Set<String> SCHEDULE_MODES = Set.of("USER_SELECTED", "AUTO_PLACED");
+
+    /**
+     * CARD-07 승인 요청의 카드 1개분 (BE-032). {@code executionMonths}/{@code allowedMonths}는
+     * 요청 그대로의 시작 월 raw 목록이다 — 저장 시 정렬하고(중복·회차 겹침은 거부, REVIEW HIGH-2·3)
+     * {@code selectionSource}(이 move의 {@code scheduleMode})·{@code confirmed=true}·
+     * {@code displayOrder}를 이 서비스가 채운다 (Spec §구현 범위 1-1).
+     * {@code placementReason}은 CARD-06 연동 전까지 항상 {@code null}이다.
+     *
+     * <p>{@code scheduleMode}는 {@code card.md} CARD-07 계약의 두 값만 허용하고(REVIEW MEDIUM-2),
+     * {@code runDurationMonths}는 계약상 필수(O)라 {@code null}이면 거부한다(REVIEW HIGH-5) —
+     * 생략을 "기존 값 유지"로 해석하지 않는다. 값을 지우고 싶다면 CARD-03({@link #update})의
+     * {@code CardPatch.Change.of(null)}을 쓴다.
+     */
+    public record TimelineMove(String cardId, String scheduleMode, List<YearMonth> executionMonths,
+            List<YearMonth> allowedMonths, Integer runDurationMonths) {
+        public TimelineMove {
+            executionMonths = executionMonths == null ? List.of() : List.copyOf(executionMonths);
+            allowedMonths = allowedMonths == null ? List.of() : List.copyOf(allowedMonths);
+            if (!SCHEDULE_MODES.contains(scheduleMode)) invalid();
+            if (runDurationMonths == null) invalid();
+        }
     }
     private final JdbcCardSnapshotRepository cards;
     private final JdbcScenarioVersionRepository versions;
@@ -44,7 +69,8 @@ public class CardStorageService {
             if (input.cardId()!=null || input.effects().stream().anyMatch(e->e.effectId()!=null)) invalid();
             var now=OffsetDateTime.now(clock);
             var card=input.toBuilder().cardId(PublicId.generate(PublicId.Prefix.CARD).value())
-                    .createdAt(now).updatedAt(now).effects(identifyEffects(input.effects(),List.of(),now)).build();
+                    .createdAt(now).updatedAt(now).effects(identifyEffects(input.effects(),List.of(),now))
+                    .aiImpactSummary(null).aiSummaryStatus("NONE").build();
             list.add(CardInputValidator.prepare(card));
             return list;
         });
@@ -56,7 +82,9 @@ public class CardStorageService {
             CardSnapshot previous=list.get(index);
             CardSnapshot changed=merge(previous,patch);
             var now=OffsetDateTime.now(clock);
-            changed=changed.toBuilder().effects(identifyEffects(changed.effects(),previous.effects(),now)).updatedAt(now).build();
+            // Summaries from an older scenario version cannot describe the new input — only this card's.
+            changed=changed.toBuilder().effects(identifyEffects(changed.effects(),previous.effects(),now))
+                    .aiImpactSummary(null).aiSummaryStatus("NONE").updatedAt(now).build();
             list.set(index,CardInputValidator.prepare(changed));
             return list;
         });
@@ -65,16 +93,89 @@ public class CardStorageService {
     public Snapshot delete(Scope scope, String scenarioId, long expectedVersion, String cardId) {
         return mutate(scope,scenarioId,expectedVersion,list -> { list.remove(indexOf(list,cardId)); return list; });
     }
+    /**
+     * CARD-07 타임라인 승인 (BE-032, FR-SCN-017·019·030, BR-047).
+     * 여러 카드의 실행 일정을 {@code moves}로 한 번에 바꾸고, {@code operatingPolicy}가 있으면
+     * 같은 트랜잭션에서 함께 저장한다 — 새 저장 경로가 아니라 기존 Copy-on-Write {@code mutate}를
+     * 재사용한다(Spec §핵심 설계). 잠긴 카드의 일정을 바꾸려 하면 {@link #merge}가 이미
+     * {@code CARD_LOCKED}를 던진다(BR-041).
+     *
+     * <p>{@code moves}가 비어 있고 {@code operatingPolicy}만 있으면 정책만 갱신한다(카드 재삽입은
+     * 그대로 일어나되 내용은 바뀌지 않는다 — 기존 {@code mutate} 동작과 동일).
+     */
+    @Transactional
+    public Snapshot applyTimeline(Scope scope, String scenarioId, long expectedVersion,
+            List<TimelineMove> moves, OperatingPolicy operatingPolicy) {
+        var seenCardIds = new HashSet<String>();
+        for (var move : moves) if (!seenCardIds.add(move.cardId())) invalid(); // one move per card, no duplicates
+        String policyJson = operatingPolicy == null ? null : operatingPolicy.toJson();
+        return mutate(scope,scenarioId,expectedVersion,policyJson,list -> {
+            var now=OffsetDateTime.now(clock);
+            for (var move : moves) {
+                int index=indexOf(list,move.cardId());
+                CardSnapshot previous=list.get(index);
+                CardSnapshot changed=merge(previous,toPatch(move,now));
+                // Summaries from an older scenario version cannot describe the new input — only this card's.
+                changed=changed.toBuilder().effects(identifyEffects(changed.effects(),previous.effects(),now))
+                        .aiImpactSummary(null).aiSummaryStatus("NONE").updatedAt(now).build();
+                list.set(index,CardInputValidator.prepare(changed));
+            }
+            return list;
+        });
+    }
+    /**
+     * Raw 시작 월을 정렬하고 selectionSource=이 move의 scheduleMode, confirmed=true로 채운다.
+     * 중복 시작 월과 회차(runDurationMonths) 겹침은 확인 없이 병합하지 않고 거부한다(BR-047,
+     * card.md CARD-07 §3 {@code 422 INVALID_EXECUTION_MONTHS}, REVIEW HIGH-2·3). 겹침 판정은
+     * 두 월의 상대 간격({@link ChronoUnit#MONTHS})만 보므로 Twin 기준월이 필요 없다 — 12개월
+     * 유효 기간 검사는 기준월이 있어야 해 execution-time({@link CardExecutionValidator})에 남긴다.
+     */
+    private static CardPatch toPatch(TimelineMove move, OffsetDateTime now) {
+        var execMonths = move.executionMonths().stream().sorted().toList();
+        rejectDuplicates(execMonths);
+        rejectOverlap(execMonths, move.runDurationMonths());
+        var execs = new ArrayList<CardSnapshot.ExecutionMonth>();
+        for (int i=0;i<execMonths.size();i++) {
+            execs.add(new CardSnapshot.ExecutionMonth(execMonths.get(i),move.scheduleMode(),true,now,null,i,now));
+        }
+        var allowed = move.allowedMonths().stream().sorted()
+                .map(m -> new CardSnapshot.AllowedMonth(m,now)).toList();
+        return CardPatch.builder()
+                .scheduleMode(CardPatch.Change.of(move.scheduleMode()))
+                .executionMonths(CardPatch.Change.of(List.copyOf(execs)))
+                .allowedMonths(CardPatch.Change.of(allowed))
+                .runDurationMonths(CardPatch.Change.of(move.runDurationMonths()))
+                .build();
+    }
+    private static void rejectDuplicates(List<YearMonth> sortedMonths) {
+        for (int i=1;i<sortedMonths.size();i++) {
+            if (sortedMonths.get(i).equals(sortedMonths.get(i-1))) {
+                throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
+            }
+        }
+    }
+    private static void rejectOverlap(List<YearMonth> sortedMonths, int runDurationMonths) {
+        for (int i=1;i<sortedMonths.size();i++) {
+            if (ChronoUnit.MONTHS.between(sortedMonths.get(i-1),sortedMonths.get(i)) < runDurationMonths) {
+                throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
+            }
+        }
+    }
     private Snapshot mutate(Scope scope,String scenarioId,long expectedVersion,UnaryOperator<List<CardSnapshot>> edit) {
+        return mutate(scope,scenarioId,expectedVersion,null,edit);
+    }
+    private Snapshot mutate(Scope scope,String scenarioId,long expectedVersion,String operatingPolicyJson,
+            UnaryOperator<List<CardSnapshot>> edit) {
         var old=versions.current(scope.businessId(),scope.storeId(),scenarioId,true);
         if (old.versionNo()!=expectedVersion) throw new BusinessException(ErrorCode.VERSION_CONFLICT);
         if (!"DRAFT".equals(old.status())) invalid(); // Other lifecycle edits await BE-038/043 contract.
         var updated=edit.apply(new ArrayList<>(cards.findAll(old.versionId())));
         var now=OffsetDateTime.now(clock);
-        var next=versions.copy(old,scope.userId(),now);
+        var next=versions.copy(old,scope.userId(),now,operatingPolicyJson);
+        // AI 요약 폐기는 각 edit 콜백이 실제로 건드린 카드에서만 한다(REVIEW MEDIUM-1) — 여기서
+        // 일괄 초기화하면 이 호출과 무관한 카드의 요약까지 매번 사라진다.
         for (var card : updated) {
-            // Summaries from an older scenario version cannot describe the new input.
-            cards.insert(next.versionId(),card.toBuilder().aiImpactSummary(null).aiSummaryStatus("NONE").build(),now);
+            cards.insert(next.versionId(),card,now);
         }
         versions.advance(old,next,now);
         return snapshot(next.versionNo(),cards.findAll(next.versionId()));

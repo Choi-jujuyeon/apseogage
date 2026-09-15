@@ -15,10 +15,11 @@
 | [`FIN-I05`](#fin-i05-반복-후보-목록) | 반복 후보 목록 | Gateway (`REC-01`) | **구현됨** |
 | [`FIN-I06`](#fin-i06-반복-후보-확인수정제외) | 반복 후보 확인·수정·제외 | Gateway (`REC-02`) | **구현됨** |
 | [`FIN-I07`](#fin-i07-반복-후보-일괄-확정) | 반복 후보 일괄 확정 | Gateway (`REC-03`) | **구현됨** |
-| [`FIN-I08`](#fin-i08-거래-분류-변경분석-제외) | 거래 분류 변경·분석 제외 | Gateway (`TX-02`) | `REVIEW` |
-| [`FIN-I09`](#fin-i09-분류-규칙-목록) | 분류 규칙 목록 | Gateway (`TX-03`) | `REVIEW` |
-| [`FIN-I10`](#fin-i10-분류-규칙-되돌리기) | 분류 규칙 되돌리기 | Gateway (`TX-04`) | `REVIEW` |
-| [`FIN-I11`](#fin-i11-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
+| [FIN-I08~10](settlement-assumptions.md) | 카드 입금 가정 추정·사용자 결정·AI 설명 (S15P21A308-239 / BE-008) | Gateway / Financial Twin | 내부 구현·AI-I02 연결 · 계약 REVIEW / 공개·Twin 연결 미완료 |
+| [`FIN-I11`](#fin-i11-거래-분류-변경분석-제외) | 거래 분류 변경·분석 제외 | Gateway (`TX-02`) | `REVIEW` |
+| [`FIN-I12`](#fin-i12-분류-규칙-목록) | 분류 규칙 목록 | Gateway (`TX-03`) | `REVIEW` |
+| [`FIN-I13`](#fin-i13-분류-규칙-되돌리기) | 분류 규칙 되돌리기 | Gateway (`TX-04`) | `REVIEW` |
+| [`FIN-I14`](#fin-i14-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
 
 ---
 
@@ -733,7 +734,7 @@ Content-Type: application/json
 
 ---
 
-## [FIN-I08] 거래 분류 변경·분석 제외
+## [FIN-I11] 거래 분류 변경·분석 제외
 
 | 항목 | 내용 |
 |---|---|
@@ -759,7 +760,7 @@ PATCH /internal/stores/{storeId}/transactions/{transactionId}
 
 ---
 
-## [FIN-I09] 분류 규칙 목록
+## [FIN-I12] 분류 규칙 목록
 
 | 항목 | 내용 |
 |---|---|
@@ -794,7 +795,7 @@ GET /internal/stores/{storeId}/classification-rules
 
 ---
 
-## [FIN-I10] 분류 규칙 되돌리기
+## [FIN-I13] 분류 규칙 되돌리기
 
 | 항목 | 내용 |
 |---|---|
@@ -822,7 +823,7 @@ DELETE /internal/stores/{storeId}/classification-rules/{ruleId}
 
 ---
 
-## [FIN-I11] 분류 적용 대상 조회
+## [FIN-I14] 분류 적용 대상 조회
 
 | 항목 | 내용 |
 |---|---|
@@ -835,7 +836,7 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/classification-scope
 
 대상 **조건 · 건수 · 표본 · `scopeToken`** 을 내린다. `TX-02` 가 그 토큰으로 대상이 그대로인지 확인한다.
 
-`scopeToken` 은 대상 ID 집합과 각 대상의 상태를 담은 **다이제스트**다. 서명이 아니며 **만료를 검증하지 않는다** — 상태가 같으면 오래된 토큰도 유효하고, 달라졌으면 `FIN-I08` 이 `409` 를 낸다. 자세한 근거는 Spec §핵심 설계 3.
+`scopeToken` 은 대상 ID 집합과 각 대상의 상태를 담은 **다이제스트**다. 서명이 아니며 **만료를 검증하지 않는다** — 상태가 같으면 오래된 토큰도 유효하고, 달라졌으면 `FIN-I11` 이 `409` 를 낸다. 자세한 근거는 Spec §핵심 설계 3.
 
 급여성 거래처의 `counterparty` 는 마스킹한다 (`NFR-006`).
 

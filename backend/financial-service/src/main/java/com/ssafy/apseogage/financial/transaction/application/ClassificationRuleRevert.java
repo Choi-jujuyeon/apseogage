@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 분류 규칙 되돌리기 ({@code TX-04} / {@code FIN-I10}).
+ * 분류 규칙 되돌리기 ({@code TX-04} / {@code FIN-I13}).
  *
  * <p><b>규칙 적용 이후 사용자가 개별로 고친 거래는 되돌리지 않는다.</b> 더 최신 사용자
  * 결정이기 때문이다 ({@code BR-004}). 판별은 소유 포인터가 한다 — 개별 수정이 포인터를

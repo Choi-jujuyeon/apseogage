@@ -70,15 +70,24 @@ class SimulationJobIntakeTest {
 	@Autowired
 	private TransactionTemplate transaction;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
 	@BeforeEach
 	void reset() {
 		jobs.deleteAll();
 		outbox.deleteAll();
+		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
+		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
 	}
 
 	private static final String SCENARIO_ID = "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF";
 	private static final long SCENARIO_VERSION = 7L;
 	private static final long TWIN_VERSION = 18L;
+	private static final long OTHER_BUSINESS_ID = 88L;
+	// scenario.public_id 는 사업장 무관 전역 UNIQUE 다 — 다른 사업자 시나리오는 별도 public_id 가 필요하다.
+	private static final String SCENARIO_ID_OTHER_BUSINESS = "scn_other_business_fixture_0001";
 
 	private static IntakeCommand command(String key) {
 		return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
@@ -107,8 +116,8 @@ class SimulationJobIntakeTest {
 					.as("버전 번호는 scenario_version_id(FK) 가 아니라 전용 컬럼에 저장된다")
 					.isEqualTo(SCENARIO_VERSION);
 			assertThat(job.getScenarioVersionId())
-					.as("FK 해석은 Scenario 도메인 구현 시 연결한다 (Spec 제외 범위)")
-					.isNull();
+					.as("BR-020 — 접수 시점에 (business, store, scenarioPublicId, versionNo) 를 FK 로 고정한다")
+					.isNotNull();
 			assertThat(job.getTwinVersionNo())
 					.as("BR-020 — 접수 시 고정한다")
 					.isEqualTo(TWIN_VERSION);
@@ -186,8 +195,10 @@ class SimulationJobIntakeTest {
 		@DisplayName("사업자가 다르면 같은 키여도 별개다 (NFR-007)")
 		void keyIsScopedByBusiness() {
 			IntakeResult mine = intake.accept(command("same-key"));
+			// scenario.public_id 는 전역 UNIQUE 다 — 다른 사업자는 같은 public_id 를 가질 수 없으므로
+			// 이 테스트 전용 fixture(OTHER_BUSINESS_ID)를 쓴다. 검증 대상(멱등 키의 사업장 분리)은 그대로다.
 			IntakeResult other = intake.accept(new IntakeCommand(
-					88L, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
+					OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SimulationJobIntake.JobType.SIMULATION,
 					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "same-key", "req-other"));
 
 			assertThat(other.jobId()).isNotEqualTo(mine.jobId());
@@ -331,6 +342,69 @@ class SimulationJobIntakeTest {
 			} finally {
 				pool.shutdownNow();
 			}
+		}
+	}
+
+	@Nested
+	@DisplayName("BR-020 — scenario_version_id 해석 실패는 접수를 거부한다 (NFR-007)")
+	class ScenarioVersionResolution {
+
+		@Test
+		@DisplayName("존재하지 않는 scenarioId 로 접수하면 404 RESOURCE_NOT_FOUND — Job·Outbox 를 만들지 않는다")
+		void unknownScenarioIsRejected() {
+			IntakeCommand unknownScenario = new IntakeCommand(BUSINESS_ID, STORE_ID,
+					"scn_does_not_exist_00000000000", SimulationJobIntake.JobType.SIMULATION,
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-unknown-scenario", "req-unknown-scenario");
+
+			assertThatThrownBy(() -> intake.accept(unknownScenario))
+					.isInstanceOfSatisfying(BusinessException.class, e ->
+							assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+			assertThat(jobs.count()).as("거부된 요청은 Job 을 만들지 않는다").isZero();
+			assertThat(outbox.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("타 사업장 소유의 scenarioId 로 접수하면 404 — 존재를 알려주지 않는다 (NFR-007)")
+		void otherBusinessScenarioIsRejected() {
+			// SCENARIO_ID_OTHER_BUSINESS 는 OTHER_BUSINESS_ID 소유다. 내 businessId 로 그 scenario 를 부른다.
+			IntakeCommand crossBusiness = new IntakeCommand(BUSINESS_ID, STORE_ID,
+					SCENARIO_ID_OTHER_BUSINESS, SimulationJobIntake.JobType.SIMULATION,
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-cross-business", "req-cross-business");
+
+			assertThatThrownBy(() -> intake.accept(crossBusiness))
+					.isInstanceOfSatisfying(BusinessException.class, e ->
+							assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+			assertThat(jobs.count()).isZero();
+			assertThat(outbox.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("존재하지 않는 versionNo 로 접수하면 404 — Job·Outbox 를 만들지 않는다")
+		void unknownVersionNoIsRejected() {
+			IntakeCommand unknownVersion = new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+					SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION + 999, TWIN_VERSION,
+					Map.of(), "key-unknown-version", "req-unknown-version");
+
+			assertThatThrownBy(() -> intake.accept(unknownVersion))
+					.isInstanceOfSatisfying(BusinessException.class, e ->
+							assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+			assertThat(jobs.count()).isZero();
+			assertThat(outbox.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("다른 매장(storeId)으로 접수하면 404 — 같은 사업장이어도 매장이 다르면 격리된다")
+		void otherStoreIsRejected() {
+			long otherStoreId = STORE_ID + 1;
+			IntakeCommand otherStore = new IntakeCommand(BUSINESS_ID, otherStoreId, SCENARIO_ID,
+					SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION,
+					Map.of(), "key-other-store", "req-other-store");
+
+			assertThatThrownBy(() -> intake.accept(otherStore))
+					.isInstanceOfSatisfying(BusinessException.class, e ->
+							assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+			assertThat(jobs.count()).isZero();
+			assertThat(outbox.count()).isZero();
 		}
 	}
 }

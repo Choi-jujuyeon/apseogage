@@ -90,12 +90,12 @@ class FlywayMigrationTest {
 								+ " WHERE table_schema = '" + SCHEMA + "'"
 								+ " AND table_name <> '" + HISTORY + "'")) {
 			rs.next();
-			// V1 28개 + V3 2개(recurring_bulk_confirm, recurring_bulk_confirm_item — S15P21A308-237)
-			// + V5 1개(transaction_classification_change — S15P21A308-426).
+			// V1 28개 + V3 2개(반복 확인 — S15P21A308-237) + V5 2개(입금 가정·이력 — S15P21A308-239)
+			// + V6 1개(transaction_classification_change — S15P21A308-426).
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(31);
+					.isEqualTo(33);
 		}
 	}
 

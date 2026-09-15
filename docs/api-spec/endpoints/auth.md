@@ -708,19 +708,19 @@ POST /api/v1/auth/token/refresh
 | refreshToken | 새 리프레시 토큰 (14일) | String | O | `Qn7vXaYuTiObP...` |
 | tokenType | 토큰 타입. `Bearer` | String | O | `Bearer` |
 | expiresIn | 만료 초 | number | O | 1800 |
-| user.userId | 내부 사용자 ID | String | O | `usr_01JAV7` |
-| user.nickname | 표시명 | String | O | `김사장` |
-| user.businessId | 대표 사업장 | String | X | `biz_01JAV8` |
-| onboardingStep | 온보딩 단계. `CREATE_BUSINESS` \| `CONNECT_DATA` \| `CONFIRM_PATTERN` \| `DONE` | String(ENUM) | O | `DONE` |
+
+> **응답은 이 4필드뿐이다. `user`·`onboardingStep`이 없다** — 위 2026-09-11 주석이 지적한 것을
+> 2026-09-14에 표에 반영했다 ([S15P21A308-434](https://ssafy.atlassian.net/browse/S15P21A308-434) ·
+> [Spec](../../specs/2026-09-14-session-restore-token-refresh.md)). 근거는 Gateway가 노출하는
+> `RefreshTokenResponse`다. 사용자 정보가 필요한 클라이언트는 **로그인 때 받은 값을 들고 있어야 한다** —
+> `AUTH-06`(`/users/me`)은 아직 Gateway에 라우팅이 없다.
 
 ```json
 {
   "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "refreshToken": "Qn7vXaYuTiObP3mVnR4tZ8xKq2cLdE6sHgJfKpBw1",
   "tokenType": "Bearer",
-  "expiresIn": 1800,
-  "user": { "userId": "usr_01JAV7", "nickname": "김사장", "businessId": "biz_01JAV8" },
-  "onboardingStep": "DONE"
+  "expiresIn": 1800
 }
 ```
 

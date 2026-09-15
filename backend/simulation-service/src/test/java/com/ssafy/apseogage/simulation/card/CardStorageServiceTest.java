@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.*;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService;
 import com.ssafy.apseogage.simulation.card.application.CardValidationService;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope;
+import com.ssafy.apseogage.simulation.card.application.CardStorageService.TimelineMove;
 import com.ssafy.apseogage.simulation.card.domain.*;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
+import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
+import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy.ProfileType;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import com.ssafy.apseogage.simulation.common.error.*;
 import java.math.BigDecimal;
@@ -320,5 +323,174 @@ class CardStorageServiceTest {
         assertThat(updated.cards().getFirst().status()).isEqualTo("READY");
         assertThat(updated.cards().getFirst().userConfirmed()).isTrue();
         assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(saved);
+    }
+
+    // --- CARD-07 applyTimeline (BE-032, Spec 2026-09-14-be032-operating-policy-and-card-schedule-storage) ---
+
+    static OperatingPolicy keepReserve(String ratio) {
+        return new OperatingPolicy(ProfileType.KEEP_RESERVE,new BigDecimal(ratio),
+                "BASELINE_REVENUE","MONTH_END_CASH_BALANCE","V6_20260908");
+    }
+    static OperatingPolicy maxRevenue() {
+        return new OperatingPolicy(ProfileType.MAX_REVENUE,null,
+                "BASELINE_REVENUE","MONTH_END_CASH_BALANCE","V6_20260908");
+    }
+    /** {@code scn_test} 시나리오의 특정 버전 행만 짚어서 읽는다(REVIEW MEDIUM-4 — 전역 LIMIT 1은 다른
+     * 시나리오·버전과 뒤섞일 수 있는 약한 단언이었다). */
+    String operatingPolicyJsonAt(long versionNo) {
+        return jdbc.queryForObject("""
+                SELECT v.operating_policy::text FROM simulation.scenario_version v
+                JOIN simulation.scenario s ON s.scenario_id=v.scenario_id
+                WHERE s.public_id='scn_test' AND v.version_no=?
+                """,String.class,versionNo);
+    }
+
+    @Test void applyTimelineStoresNonContiguousMonthsAsUserSelectedWithoutFillingGaps() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",
+                List.of(YearMonth.of(2027,3),YearMonth.of(2026,11),YearMonth.of(2027,1)),List.of(),2);
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
+        assertThat(after.scenarioVersion()).isEqualTo(3);
+        var months=after.cards().getFirst().executionMonths();
+        assertThat(months).extracting(m->m.month().toString()).containsExactly("2026-11","2027-01","2027-03");
+        assertThat(months).allMatch(m->"USER_SELECTED".equals(m.selectionSource()) && m.confirmed() && m.placementReason()==null);
+        assertThat(months).extracting(CardSnapshot.ExecutionMonth::displayOrder).containsExactly(0,1,2);
+        assertThat(after.cards().getFirst().runDurationMonths()).isEqualTo(2);
+        assertThat(after.cards().getFirst().allowedMonths()).isEmpty();
+    }
+
+    @Test void applyTimelineKeepsExecutionAndAllowedMonthsTogetherForAutoPlacedCards() {
+        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().scheduleMode("AUTO_PLACED")
+                .executionMonths(List.of()).allowedMonths(List.of()).build());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"AUTO_PLACED",
+                List.of(YearMonth.of(2026,11)),List.of(YearMonth.of(2026,11),YearMonth.of(2027,1)),1);
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
+        var card=after.cards().getFirst();
+        assertThat(card.executionMonths()).extracting(m->m.month().toString()).containsExactly("2026-11");
+        assertThat(card.executionMonths().getFirst().selectionSource()).isEqualTo("AUTO_PLACED");
+        assertThat(card.allowedMonths()).extracting(m->m.month().toString()).containsExactly("2026-11","2027-01");
+    }
+
+    @Test void applyTimelineStoresOperatingPolicyAndLeavesUntouchedCardsUnchanged() {
+        var first=service.add(SCOPE,"scn_test",1,input());
+        var withSecond=service.add(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
+        var target=withSecond.cards().getFirst();
+        var untouched=withSecond.cards().get(1);
+        var move=new TimelineMove(target.cardId(),"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
+        var after=service.applyTimeline(SCOPE,"scn_test",3,List.of(move),keepReserve("0.30"));
+        assertThat(after.scenarioVersion()).isEqualTo(4);
+        assertThat(after.cards().get(1)).isEqualTo(untouched);
+        assertThat(operatingPolicyJsonAt(after.scenarioVersion())).contains("\"profileType\": \"KEEP_RESERVE\"","\"reserveRatio\": 0.30");
+    }
+
+    @Test void applyTimelineWithoutPolicyKeepsPreviousOperatingPolicyUnchanged() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var before=operatingPolicyJsonAt(saved.scenarioVersion());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
+        assertThat(operatingPolicyJsonAt(after.scenarioVersion())).isEqualTo(before);
+    }
+
+    @Test void applyTimelineCanChangeOperatingPolicyAloneWithoutTouchingCardSchedule() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(),maxRevenue());
+        assertThat(after.scenarioVersion()).isEqualTo(3);
+        assertThat(after.cards().getFirst().executionMonths()).isEqualTo(saved.cards().getFirst().executionMonths());
+        assertThat(operatingPolicyJsonAt(after.scenarioVersion())).contains("\"profileType\": \"MAX_REVENUE\"","\"reserveRatio\": null");
+    }
+
+    @Test void applyTimelineRejectsVersionConflictWithoutCreatingNewVersion() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
+        fails(ErrorCode.VERSION_CONFLICT, () -> service.applyTimeline(SCOPE,"scn_test",1,List.of(move),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_version",Long.class)).isEqualTo(2);
+    }
+
+    @Test void applyTimelineRejectsMovingLockedCardWithoutUnlocking() {
+        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2027,6)),List.of(),1);
+        fails(ErrorCode.CARD_LOCKED, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+    }
+
+    @Test void applyTimelineRejectsDuplicateCardIdInMoves() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        var moveA=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
+        var moveB=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2027,1)),List.of(),1);
+        fails(ErrorCode.VALIDATION_ERROR, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(moveA,moveB),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_version",Long.class)).isEqualTo(2);
+    }
+
+    // --- REVIEW HIGH-2/3/5, MEDIUM-1/2 fixes ---
+
+    @Test void applyTimelineRejectsDuplicateExecutionMonthsInsteadOfSilentlyMerging() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",
+                List.of(YearMonth.of(2026,11),YearMonth.of(2026,11)),List.of(),1);
+        fails(ErrorCode.INVALID_EXECUTION_MONTHS, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+    }
+
+    @Test void applyTimelineRejectsOverlappingRuns() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        // runDurationMonths=2 인데 시작 월 간격이 1개월 — 첫 회차가 끝나기 전에 다음 회차가 시작한다.
+        var move=new TimelineMove(cardId,"USER_SELECTED",
+                List.of(YearMonth.of(2026,11),YearMonth.of(2026,12)),List.of(),2);
+        fails(ErrorCode.INVALID_EXECUTION_MONTHS, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+    }
+
+    @Test void applyTimelineAcceptsBackToBackRunsExactlyAtDurationBoundary() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        // 간격이 정확히 runDurationMonths 면 겹치지 않는다 — 경계값은 유효하다.
+        var move=new TimelineMove(cardId,"USER_SELECTED",
+                List.of(YearMonth.of(2026,11),YearMonth.of(2027,1)),List.of(),2);
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
+        assertThat(after.cards().getFirst().executionMonths()).hasSize(2);
+    }
+
+    @Test void timelineMoveRejectsInvalidScheduleMode() {
+        fails(ErrorCode.VALIDATION_ERROR, () ->
+                new TimelineMove("card_x","INVALID",List.of(YearMonth.of(2026,11)),List.of(),1));
+    }
+
+    @Test void timelineMoveRejectsNullRunDurationMonths() {
+        fails(ErrorCode.VALIDATION_ERROR, () ->
+                new TimelineMove("card_x","USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),null));
+    }
+
+    @Test void applyTimelinePreservesAiSummaryOfCardsNotInMoves() {
+        service.add(SCOPE,"scn_test",1,input());
+        var withThird=service.add(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
+        var untouchedId=withThird.cards().getFirst().cardId();
+        jdbc.update("UPDATE simulation.scenario_card SET ai_impact_summary='kept',ai_summary_status='READY' WHERE public_id=?",untouchedId);
+        var touchedId=withThird.cards().get(1).cardId();
+        var move=new TimelineMove(touchedId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
+        service.applyTimeline(SCOPE,"scn_test",3,List.of(move),null);
+        var kept=jdbc.queryForObject(
+                "SELECT ai_impact_summary FROM simulation.scenario_card WHERE public_id=? ORDER BY scenario_card_id DESC LIMIT 1",
+                String.class,untouchedId);
+        assertThat(kept).isEqualTo("kept");
+    }
+
+    @Test void applyTimelineClearsAiSummaryOnlyForCardsInMoves() {
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        jdbc.update("UPDATE simulation.scenario_card SET ai_impact_summary='stale',ai_summary_status='READY' WHERE public_id=?",cardId);
+        var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
+        assertThat(after.cards().getFirst().aiImpactSummary()).isNull();
+        assertThat(after.cards().getFirst().aiSummaryStatus()).isEqualTo("NONE");
     }
 }

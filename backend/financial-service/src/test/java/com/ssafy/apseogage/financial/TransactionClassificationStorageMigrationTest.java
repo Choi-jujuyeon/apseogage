@@ -17,12 +17,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * V1 → V5 승급과 거래 분류·규칙·이력 저장 계약 (S15P21A308-426, BE-012-1).
+ * V1 → V6 승급과 거래 분류·규칙·이력 저장 계약 (S15P21A308-426, BE-012-1).
  *
  * <p>HTTP 구현 테스트가 아니다. <b>마이그레이션이 실제로 도는지</b>와 제약이 의도대로
  * 막는지만 본다. 구조는 {@code RecurringPatternStorageMigrationTest}(S15P21A308-237) 를 따랐다.
  *
- * <p>V4 는 {@code account_verification_quota_index} 가 점유했으므로 이 작업은 V5 다.
+ * <p>V4 는 {@code account_verification_quota_index} 가, V5 는 {@code settlement_assumptions} (BE-008) 가
+ * 점유했으므로 이 작업은 V6 이다.
  */
 @Testcontainers
 class TransactionClassificationStorageMigrationTest {
@@ -51,7 +52,7 @@ class TransactionClassificationStorageMigrationTest {
 	// ─────────────────────────────────────────────────────────
 
 	@Test
-	@DisplayName("V1 DB 를 V5 로 올려도 확정 분류와 제외 상태가 그대로다 (FR-NORM-008, FR-DATA-013)")
+	@DisplayName("V1 DB 를 V6 으로 올려도 확정 분류와 제외 상태가 그대로다 (FR-NORM-008, FR-DATA-013)")
 	void upgradePreservesConfirmedAndExcluded() throws Exception {
 		flyway("latest").migrate();
 
@@ -103,7 +104,7 @@ class TransactionClassificationStorageMigrationTest {
 	}
 
 	@Test
-	@DisplayName("V5 도 앞선 checksum 을 건드리지 않는다")
+	@DisplayName("V6 도 앞선 checksum 을 건드리지 않는다")
 	void v5LeavesEarlierChecksumsAlone() throws Exception {
 		String before = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 

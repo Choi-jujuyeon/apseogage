@@ -2,10 +2,12 @@
 --
 -- Spec: docs/specs/2026-09-11-transaction-classification-and-rules.md
 -- 계약: docs/api-spec/endpoints/tx.md (TX-02·TX-03·TX-04·TX-05)
---       docs/api-spec/internal/financial.md (FIN-I08~I11)
+--       docs/api-spec/internal/financial.md (FIN-I11~I14)
 --
--- V4 는 account_verification_quota_index 가 점유했다. 전 원격 브랜치를 대조해
--- V5 를 잡았다 — 237 에서 FIN-I04 를 중복 부여한 실수를 되풀이하지 않는다.
+-- V4 는 account_verification_quota_index 가, V5 는 settlement_assumptions
+-- (S15P21A308-239 / BE-008) 가 점유했다. 착수 시점엔 V5 가 비어 있었고 239 가
+-- 뒤에 들어와 V6 으로 올렸다. 이 파일은 어느 영속 DB 에도 적용된 적이 없어
+-- 번호만 바꿨다 — 적용됐다면 새 마이그레이션으로 정정해야 한다.
 --
 -- 이 파일이 하는 일 넷.
 --   ① classification_rule 보강 — public_id · store_id · 동시 생성 차단
