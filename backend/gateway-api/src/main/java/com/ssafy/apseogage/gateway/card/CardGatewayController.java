@@ -63,7 +63,11 @@ public class CardGatewayController {
 	}
 
 	@PostMapping(value = SCENARIO + "/cards", consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Operation(summary = "CARD-02 카드 추가", description = "201 + Location + ETag. Idempotency-Key 와 If-Match 가 필수다. 키 재사용 저장은 후속 이슈(Spec 결정 ④).")
+	@Operation(summary = "CARD-02 카드 추가",
+			description = """
+					최초 201 + Location + ETag. 같은 Idempotency-Key 재요청은 200 + 기존 카드이고,
+					같은 키에 다른 본문이면 409 IDEMPOTENCY_KEY_REUSED 다 (Spec 결정 ⑧).
+					Idempotency-Key 와 If-Match 가 필수다.""")
 	public ResponseEntity<JsonNode> addCard(@PathVariable String businessId, @PathVariable String storeId,
 			@PathVariable String scenarioId,
 			@RequestHeader(value = "Idempotency-Key", required = false) String key,

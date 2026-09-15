@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.apseogage.simulation.card.application.CardStorageService;
+import com.ssafy.apseogage.simulation.card.application.CardStorageService.Creation;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.Snapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardPatch;
@@ -67,8 +68,8 @@ class InternalCardControllerTest {
 	@DisplayName("CARD-02: 공개 어휘가 저장 어휘로 바뀌어 저장 계층에 닿고, 201 + ETag(새 버전) + 새 카드만 돌려준다")
 	void addTranslatesVocabularyAndAnswersCreated() throws Exception {
 		when(cards.read(any(), eq("scn_1"))).thenReturn(snapshot(3, card("card_old", "READY", 1)));
-		when(cards.add(any(), eq("scn_1"), eq(3L), any()))
-				.thenReturn(snapshot(4, card("card_old", "READY", 1), card("card_new", "INCOMPLETE", null)));
+		when(cards.add(any(), eq("scn_1"), eq(3L), any(), any(), any())).thenReturn(new Creation(
+				snapshot(4, card("card_old", "READY", 1), card("card_new", "INCOMPLETE", null)), "card_new", false));
 
 		mvc.perform(scoped(post(CARDS)).header("If-Match", "\"3\"")
 						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
@@ -85,7 +86,7 @@ class InternalCardControllerTest {
 				.andExpect(jsonPath("$.effects[0].name").doesNotExist());
 
 		ArgumentCaptor<CardSnapshot> stored = ArgumentCaptor.forClass(CardSnapshot.class);
-		verify(cards).add(any(), eq("scn_1"), eq(3L), stored.capture());
+		verify(cards).add(any(), eq("scn_1"), eq(3L), stored.capture(), any(), any());
 		CardSnapshot input = stored.getValue();
 		assertThat(input.source()).isEqualTo("USER_INPUT");
 		assertThat(input.creationMethod()).isEqualTo("DIRECT");
@@ -105,13 +106,14 @@ class InternalCardControllerTest {
 	@DisplayName("약한 ETag(W/\"3\") 도 expectedVersion 3 으로 읽는다")
 	void weakIfMatchIsParsed() throws Exception {
 		when(cards.read(any(), eq("scn_1"))).thenReturn(snapshot(3));
-		when(cards.add(any(), eq("scn_1"), eq(3L), any())).thenReturn(snapshot(4, card("card_new", "READY", 1)));
+		when(cards.add(any(), eq("scn_1"), eq(3L), any(), any(), any()))
+				.thenReturn(new Creation(snapshot(4, card("card_new", "READY", 1)), "card_new", false));
 
 		mvc.perform(scoped(post(CARDS)).header("If-Match", "W/\"3\"")
 						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
 				.andExpect(status().isCreated());
 
-		verify(cards).add(any(), eq("scn_1"), eq(3L), any());
+		verify(cards).add(any(), eq("scn_1"), eq(3L), any(), any(), any());
 	}
 
 	@Test
@@ -121,7 +123,58 @@ class InternalCardControllerTest {
 						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-		verify(cards, never()).add(any(), any(), anyLong(), any());
+		verify(cards, never()).add(any(), any(), anyLong(), any(), any(), any());
+	}
+
+	@Test
+	@DisplayName("CARD-02: Idempotency-Key 가 없으면 400 이고 저장 계층을 부르지 않는다 (결정 ⑧)")
+	void missingIdempotencyKeyIsBadRequestBeforeStorage() throws Exception {
+		mvc.perform(post(CARDS)
+						.header(InternalContextResolver.USER_ID, "7")
+						.header(InternalContextResolver.BUSINESS_ID, "31")
+						.header(InternalContextResolver.STORE_ID, "41")
+						.header(InternalContextResolver.CALLER, "gateway-api")
+						.header("If-Match", "\"3\"")
+						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		verify(cards, never()).add(any(), any(), anyLong(), any(), any(), any());
+	}
+
+	@Test
+	@DisplayName("CARD-02: 재사용이면 201 이 아니라 200 이고, 기존 카드와 현재 ETag 를 돌려준다 (결정 ⑧)")
+	void replayAnswersOkWithExistingCard() throws Exception {
+		when(cards.add(any(), eq("scn_1"), eq(3L), any(), any(), any()))
+				.thenReturn(new Creation(snapshot(9, card("card_old", "READY", 1)), "card_old", true));
+
+		mvc.perform(scoped(post(CARDS)).header("If-Match", "\"3\"")
+						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
+				.andExpect(status().isOk())
+				.andExpect(header().string("ETag", "\"9\""))
+				.andExpect(jsonPath("$.cardId").value("card_old"))
+				.andExpect(jsonPath("$.scenarioVersion").value(9));
+	}
+
+	@Test
+	@DisplayName("CARD-02: 요청 해시는 본문에서만 나온다 — If-Match 가 달라도 같은 해시다 (결정 ⑧)")
+	void requestHashIgnoresIfMatch() throws Exception {
+		when(cards.add(any(), eq("scn_1"), eq(3L), any(), any(), any()))
+				.thenReturn(new Creation(snapshot(4, card("card_new", "READY", 1)), "card_new", false));
+		when(cards.add(any(), eq("scn_1"), eq(8L), any(), any(), any()))
+				.thenReturn(new Creation(snapshot(9, card("card_new", "READY", 1)), "card_new", true));
+		String body = createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW");
+
+		mvc.perform(scoped(post(CARDS)).header("If-Match", "\"3\"")
+				.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated());
+		mvc.perform(scoped(post(CARDS)).header("If-Match", "\"8\"")
+				.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+
+		ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+		verify(cards, org.mockito.Mockito.times(2))
+				.add(any(), eq("scn_1"), anyLong(), any(), any(), hash.capture());
+		assertThat(hash.getAllValues().get(0))
+				.as("If-Match 가 3 → 8 로 바뀌어도 본문이 같으면 해시가 같아야 한다")
+				.isEqualTo(hash.getAllValues().get(1));
 	}
 
 	@Test
@@ -135,7 +188,7 @@ class InternalCardControllerTest {
 						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-		verify(cards, never()).add(any(), any(), anyLong(), any());
+		verify(cards, never()).add(any(), any(), anyLong(), any(), any(), any());
 	}
 
 	@Test
@@ -148,7 +201,7 @@ class InternalCardControllerTest {
 						.header("If-Match", "\"3\"")
 						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
 				.andExpect(status().isNotFound());
-		verify(cards, never()).add(any(), any(), anyLong(), any());
+		verify(cards, never()).add(any(), any(), anyLong(), any(), any(), any());
 	}
 
 	@Test
@@ -161,7 +214,7 @@ class InternalCardControllerTest {
 						.content(createBody("\"2026-10\",\"2026-10\"", "ONE_TIME_EXPENSE", "KRW")))
 				.andExpect(status().isUnprocessableEntity())
 				.andExpect(jsonPath("$.code").value("INVALID_EXECUTION_MONTHS"));
-		verify(cards, never()).add(any(), any(), anyLong(), any());
+		verify(cards, never()).add(any(), any(), anyLong(), any(), any(), any());
 	}
 
 	@Test
@@ -173,7 +226,7 @@ class InternalCardControllerTest {
 						.contentType(MediaType.APPLICATION_JSON).content(createBody("\"2026-10\"", "SETTLEMENT_DELAY", "DAY")))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-		verify(cards, never()).add(any(), any(), anyLong(), any());
+		verify(cards, never()).add(any(), any(), anyLong(), any(), any(), any());
 	}
 
 	@Test
@@ -231,7 +284,9 @@ class InternalCardControllerTest {
 				.header(InternalContextResolver.USER_ID, "7")
 				.header(InternalContextResolver.BUSINESS_ID, "31")
 				.header(InternalContextResolver.STORE_ID, "41")
-				.header(InternalContextResolver.CALLER, "gateway-api");
+				.header(InternalContextResolver.CALLER, "gateway-api")
+				// CARD-02 만 요구하지만(결정 ⑧) 다른 메서드에서는 무시되므로 한 곳에 둔다.
+				.header("Idempotency-Key", "4e2b8c1a-0000-4000-8000-000000000001");
 	}
 
 	/** {@code card.md} CARD-02 §1 예시 모양 그대로의 요청 본문. */

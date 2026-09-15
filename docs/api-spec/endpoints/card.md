@@ -381,8 +381,16 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
-| 422 | CARD_LIMIT_EXCEEDED | 시나리오당 카드 제한 초과 |
+| 409 | IDEMPOTENCY_KEY_REUSED | 같은 Idempotency-Key로 다른 본문이 접수됨 ([공통 규약](../common.md) §8.2) |
 | 422 | INVALID_EXECUTION_MONTHS | 확정 일정의 중복·허용 범위 위반. 일정 미선택 초안은 INCOMPLETE로 저장 |
+
+> **2026-09-15 · `422 CARD_LIMIT_EXCEEDED` 를 이 표에서 제거했다** (S15P21A308-300 Spec 결정 ⑨).
+> 시나리오당 카드 **개수** 상한을 정한 요구사항이 `docs/requirements/**`·`요구사항 정의서.md`·`기획서.md`
+> 어디에도 없고, `FR-SCN-007`은 "여러 카드를 선택"이라고만 하며 상한을 두지 않는다. 저장 계층
+> (`CardStorageService.add`)도 개수를 세지 않는다. `FR-OPT-002`·`FR-OPT-003`·`NFR-013`이 정하는 상한은
+> **카드 개수가 아니라 탐색공간·후보 수**이고, 그쪽은 이미 `CARD-06`의 `422 SEARCH_SPACE_TOO_LARGE`가
+> 담당한다(`OperatingProfileService`가 실제로 던진다). 개수 상한이 필요해지면 요구사항을 먼저 정하고
+> 이 표에 다시 넣는다 — 계약이 구현을 앞서 만들지 않는다.
 
 ### 4. 프런트 처리
 
@@ -397,13 +405,18 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 - 같은 대상·기간의 효과는 확인 없이 합산·복리 적용하지 않는다. 반복 집행과 지속형 원가 변경을 구분하며 겹침 처리 규칙이 없는 활성 입력은 INCOMPLETE로 유지한다.
 - Idempotency-Key와 If-Match를 검증하고 카드·효과·실행 월을 한 트랜잭션으로 저장한다.
 - **카드 수준 확정 (2026-09-15, S15P21A308-300 Spec 결정 ⑦)**: 켠 효과가 전부 `confirmedByUser=true`면 카드도 확정이다. 하나라도 미확인이면 `missingFields`에 `confirmedByUser`가 남아 `INCOMPLETE`다. 카드 수준의 별도 필드는 두지 않는다.
-- **편차 (2026-09-15, 결정 ④)**: 현재 구현은 `Idempotency-Key`를 UUID 형식 검증 후 그대로 전달하지만 **재사용(같은 키 재시도 → 기존 카드·응답 반환)은 저장하지 않는다**. Simulation에 착지점이 없어 Migration이 필요한 후속 이슈 `[BE] CARD-02 Idempotency-Key 재사용 저장`이다. 그때까지 프런트는 POST를 자동 재시도하지 않는다.
+- **멱등성 (2026-09-15, S15P21A308-300 Spec 결정 ⑧)**: `Idempotency-Key`는 `(scenarioId, key)` 범위로 durable 저장된다(`simulation.scenario_card_idempotency`, V20).
+  - 최초 생성은 **`201 Created`**, 같은 키·같은 본문 재시도는 **`200 OK`** 이며 **기존 카드와 현재 `ETag`** 를 돌려준다. `Location`은 두 경우 모두 그 카드를 가리킨다.
+  - **멱등 판정이 `If-Match` 비교보다 앞선다.** 201 응답을 못 받아 화면을 새로 읽고(= 새 `scenarioVersion`으로) 재시도해도 `409`가 아니라 `200`이다 — 그 경로가 바로 중복 카드가 생기던 자리다.
+  - 같은 키에 **다른 본문**이면 `409 IDEMPOTENCY_KEY_REUSED`. 본문 해시는 요청 본문만으로 계산하며 **`If-Match`/`expectedVersion`은 재료에서 제외**한다(넣으면 위 재시도가 "다른 본문"이 된다).
+  - 그 카드가 `CARD-04`로 삭제된 뒤 같은 키가 오면 `404 RESOURCE_NOT_FOUND`다 — 지운 카드를 되살리지 않는다.
+  - 멱등 범위는 **시나리오**다. 다른 시나리오에 같은 키를 쓰면 별개 카드가 만들어진다.
 
 ### 6. 검증 항목
 
 - [ ] 10월·12월·2월 선택 시 11월·1월이 생성되지 않는다.
 - [ ] AUTO_PLACED의 allowedMonths가 미정이면 INCOMPLETE 초안으로 보존하고 실행 전 필수값 점검에서 안내한다. 숫자·형식 오류와 구분한다(v6 §4).
-- [ ] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다. — **후속 이슈** (2026-09-15 결정 ④, 위 편차 참조). 현재는 키 형식 검증·전달만 검증한다.
+- [x] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다. (2026-09-15 구현 — `CardIdempotencyTest` 8건이 같은 키·같은 본문 재시도, ETag 새로 읽은 재시도, 동시 4건, 다른 본문 409, 시나리오 범위, 삭제 후 404 를 검증한다)
 
 
 ---
@@ -544,7 +557,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
 | 422 | INVALID_EXECUTION_MONTHS | 회차 중복·기간 초과·실행 월 규칙 위반 |
-| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복 |
+| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | LEGACY_CARD_RECONFIRMATION_REQUIRED | 구형 분모/기간 재확인 필요 |
 | 422 | CARD_LOCKED | 잠긴 카드를 자동 이동하려 함 |
 
@@ -977,7 +990,7 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 | 422 | INCOMPLETE_CARD_EXISTS | 금액·기간·켠 효과의 기준값 미확정, 또는 **실행 월 미선택**. 저장은 허용하고 접수에서 거부해 Job을 만들지 않는다 (BE-034) |
 | 422 | INVALID_EXECUTION_MONTHS | 실행 월 중복·형식 오류·회차 겹침, `AUTO_PLACED` 카드의 허용 월 밖 배치 (BE-034) |
 | 422 | CARD_LOCKED | 잠긴 카드를 이동하려 함 |
-| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복 |
+| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | NO_VALID_PLACEMENT | Cash Gap(월말 잔액 < 0원)으로 유효 후보 없음. **희망 잔액 미달만으로는 반환하지 않는다** (FR-OPT-010) |
 | 422 | SEARCH_SPACE_TOO_LARGE | 축소 후에도 `N`이 상한을 넘어 탐색을 시작할 수 없음. `details`에 조합 수와 축소 권장 변수 (FR-OPT-003) |
 | 422 | NO_SEARCHABLE_VARIABLE | 모든 카드가 잠겨 탐색 변수 없음 |

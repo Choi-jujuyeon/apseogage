@@ -173,7 +173,7 @@ POST /internal/scenarios/{scenarioId}/cards
 |---|---|---|
 | `X-User-Id` · `X-Business-Id` · `X-Store-Id` · `X-Internal-Caller` | O | `InternalContext`. 매장 범위가 없으면 `404` |
 | `If-Match` | O | 현재 `scenarioVersion` (`"3"` 또는 `W/"3"`). 누락·형식 오류는 `400`, 불일치는 `409` |
-| `Idempotency-Key` | X | Gateway 가 검증해 전달한다. **이 라운드는 저장·재사용하지 않는다** (Spec 결정 ④ — 후속 이슈) |
+| `Idempotency-Key` | O | `(scenario_id, key)` 로 durable 저장된다(V20 `scenario_card_idempotency`). 누락은 `400` (Spec 결정 ⑧) |
 
 본문은 `endpoints/card.md` [CARD-02] §1 그대로다. 효과의 공개 어휘는 `card-effect.md` §저장 어휘 매핑에 따라
 저장 어휘로 바뀐다 — `SETTLEMENT_DELAY` 와 `valueUnit=DAY` 는 저장 어휘가 없어 `400` 이다.
@@ -181,13 +181,28 @@ POST /internal/scenarios/{scenarioId}/cards
 **카드 수준 확정**: 켠 효과가 전부 `confirmedByUser=true` 면 카드도 확정이다 (Spec 결정 ⑦). 하나라도 미확인이면
 `missingFields` 에 `confirmedByUser` 가 남아 `INCOMPLETE` 다.
 
-### 2. Response — 201 Created
+### 2. Response — 201 Created · 200 OK(재사용)
 
 | 헤더 | 내용 |
 |---|---|
-| `ETag` | 새 `scenarioVersion` (`"4"`). Gateway 가 그대로 내보낸다 |
+| `ETag` | 현재 `scenarioVersion` (`"4"`). Gateway 가 그대로 내보낸다 |
 
 본문은 `endpoints/card.md` [CARD-02] §2 와 같다 (`cardId` … `scenarioVersion`). `Location` 은 Gateway 가 공개 경로로 만든다.
+
+**멱등 판정 순서 (Spec 결정 ⑧).** 시나리오 행을 잠근 뒤 **멱등 조회를 가장 먼저** 한다 — `If-Match`
+비교보다도, `DRAFT` 상태 검사보다도 앞이다. 뒤에 두면 "201 을 못 받아 화면을 새로 읽고 재시도" 라는,
+멱등성이 실제로 필요한 경로가 그 전에 `409` 로 떨어진다.
+
+| 상황 | 응답 |
+|---|---|
+| 최초 | `201` + 새 카드 |
+| 같은 키 · 같은 본문 | `200` + **기존 카드와 현재 `ETag`** |
+| 같은 키 · 다른 본문 | `409 IDEMPOTENCY_KEY_REUSED` |
+| 같은 키 · 그 카드가 `CARD-04` 로 삭제됨 | `404 RESOURCE_NOT_FOUND` — 지운 카드를 되살리지 않는다 |
+| 다른 시나리오 · 같은 키 | 별개 카드 (`201`) |
+
+요청 해시는 요청 본문만으로 계산하고 **`expectedVersion`/`If-Match` 는 재료에서 뺀다** —
+넣으면 위 두 번째 행이 "다른 본문" 으로 판정된다.
 
 ### 3. 오류 계약
 
@@ -196,7 +211,8 @@ POST /internal/scenarios/{scenarioId}/cards
 | `400` | `VALIDATION_ERROR` | 형식·어휘·필수값 위반, `If-Match` 누락, 요청에 `effectId` 가 있음 |
 | `401` | `UNAUTHORIZED` | 내부 문맥 헤더 누락 |
 | `404` | `RESOURCE_NOT_FOUND` | 시나리오 없음·타 사업장·매장 범위 없음 |
-| `409` | `VERSION_CONFLICT` | `If-Match` ≠ 현재 버전. 아무것도 저장하지 않는다 |
+| `409` | `VERSION_CONFLICT` | `If-Match` ≠ 현재 버전. 아무것도 저장하지 않는다. **멱등 히트가 이보다 먼저 판정된다** |
+| `409` | `IDEMPOTENCY_KEY_REUSED` | 같은 키에 다른 본문 |
 | `422` | `INVALID_EXECUTION_MONTHS` | 실행 월 중복, `runDurationMonths` 기준 회차 겹침, `AUTO_PLACED` 의 실행 월이 허용 월 밖 |
 
 ---

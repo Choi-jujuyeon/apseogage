@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.card.presentation;
 
 import com.ssafy.apseogage.simulation.card.application.CardStorageService;
+import com.ssafy.apseogage.simulation.card.application.CardStorageService.Creation;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.Snapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
@@ -12,8 +13,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import java.time.OffsetDateTime;
-import java.util.HashSet;
-import java.util.Set;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -57,28 +56,29 @@ public class InternalCardController {
 	}
 
 	@PostMapping("/{scenarioId}/cards")
-	@Operation(summary = "CARD-02 카드 추가", description = "201 + ETag(새 scenarioVersion). 일정 미선택은 INCOMPLETE 로 저장된다.")
+	@Operation(summary = "CARD-02 카드 추가",
+			description = """
+					최초 201 + ETag(새 scenarioVersion). 같은 Idempotency-Key 재요청은 200 + 기존 카드다.
+					같은 키에 다른 본문이면 409 IDEMPOTENCY_KEY_REUSED. 일정 미선택은 INCOMPLETE 로 저장된다.""")
 	public ResponseEntity<CardResponse> add(
 			@PathVariable String scenarioId,
 			InternalContext context,
 			@RequestHeader(value = "If-Match", required = false) String ifMatch,
+			@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
 			@Valid @RequestBody CardCreateRequest request) {
 		Scope scope = scope(context);
 		long expected = expectedVersion(ifMatch);
+		if (idempotencyKey == null || idempotencyKey.isBlank()) invalid();
 		OffsetDateTime now = OffsetDateTime.now(clock);
 
-		// 새 카드는 add 이전에 없던 cardId 다. 저장 계층이 목록 전체를 돌려주므로 앞뒤를 대조한다 —
-		// "마지막 원소"에 기대면 조회 정렬이 바뀌는 날 조용히 다른 카드를 돌려준다.
-		Set<String> before = new HashSet<>();
-		for (CardSnapshot card : cards.read(scope, scenarioId).cards()) before.add(card.cardId());
-		Snapshot after = cards.add(scope, scenarioId, expected, request.toDomain(now));
-		String created = after.cards().stream().map(CardSnapshot::cardId)
-				.filter(id -> !before.contains(id)).findFirst()
-				.orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+		// 요청 해시에 expectedVersion 을 넣지 않는다 — 넣으면 ETag 를 다시 읽고 재시도한 요청,
+		// 즉 멱등성이 실제로 필요한 그 경로가 "다른 본문" 으로 판정돼 409 가 된다 (Spec 결정 ⑧).
+		Creation created = cards.add(scope, scenarioId, expected, request.toDomain(now),
+				idempotencyKey.trim(), CardRequestHash.of(request));
 
-		return ResponseEntity.status(HttpStatus.CREATED)
-				.eTag(etag(after))
-				.body(CardResponse.from(after, created));
+		return ResponseEntity.status(created.reused() ? HttpStatus.OK : HttpStatus.CREATED)
+				.eTag(etag(created.snapshot()))
+				.body(CardResponse.from(created.snapshot(), created.cardId()));
 	}
 
 	@PatchMapping("/{scenarioId}/cards/{cardId}")

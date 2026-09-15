@@ -120,8 +120,8 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 - **`common.md §13.2` 헤더 규약 전면 통일** — 결정 ②가 별도 이슈로 넘겼다 (§후속 작업)
 - **`RestDeliveryImportClient`(240)의 `InternalRestSupport` 이관** — 결정 ③ 조건 2. 담당자에게 공유만 한다
 - **`CARD-05` 탐색 정책 수정** — 결정 ⑤. 저장 유스케이스가 없고 `searchableSchedules` 의 저장 위치가 미정이라 자기 Spec 을 갖는다
-- **`CARD-02` `Idempotency-Key` 재사용 저장** — 결정 ④. Migration 이 필요해 후속 이슈다
-- **`OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION` · `CARD_LIMIT_EXCEEDED` 오류 코드** — `card.md` 에는 있지만 **어느 서비스도 던지지 않는다.** Gateway 화이트리스트에 넣지 않는다. 던지는 쪽이 생길 때 함께 추가한다
+- **`OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION` 판정** — `BR-042` 가 뒷받침하는 **미구현 요구사항**이다. `card.md` 계약에 남겨 두고 "판정 미구현 — 후속 이슈" 를 표기했다. Gateway 화이트리스트에는 넣지 않는다 — 던지는 쪽이 생길 때 함께 추가한다 (결정 ⑨)
+- **`CARD_LIMIT_EXCEEDED`** — 요구사항 근거가 없어 **계약에서 제거**했다 (결정 ⑨). 코드에는 원래 없었다
 - **`SETTLEMENT_DELAY` 효과** — 저장 어휘에 대응하는 `effectType` 이 없다(결정 ⑥ 표). `400 VALIDATION_ERROR` 로 거절하고 MVP 제외를 명시한다
 - **내부 `5xx` 코드의 통과** — `InternalRestSupport.mapped` 는 438 과 같이 **4xx 만** 공개 코드로 옮긴다. `CARD-06` 의 `503 SIMULATION_INTAKE_UNAVAILABLE`·`CARD-08` 의 `503 ENGINE_UNAVAILABLE` 은 Gateway 를 지나며 `503 SERVICE_UNAVAILABLE` 로 합쳐진다. 상태는 같고 코드만 잃는다 — FE 의 재시도 안내는 동작한다. 5xx 코드 통과가 필요해지면 헬퍼를 `HttpStatusCodeException` 으로 넓히는 별도 변경이다
 - **`CARD-06` 이 실제로 던지는 `NO_SEARCHABLE_VARIABLE`·`NO_VALID_PLACEMENT`** 는 위 "던지지 않는 코드" 규칙의 **반대** 경우라 Gateway `ErrorCode` 에 **추가**하고 화이트리스트에 넣는다 (`OperatingProfileService`·`OptimizationJobExecutor` 가 던진다)
@@ -239,17 +239,21 @@ FE 는 `409` 를 **에러 토스트로 끝내지 않는다.** 최신 스냅샷�
 | `422` | `OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION` | 같은 대상·기간 효과의 확인 없는 합산 (BR-042) |
 | `422` | `INVALID_EXECUTION_MONTHS` | 회차 중복·기간 초과·실행 월 규칙 위반 |
 | `422` | `LEGACY_CARD_RECONFIRMATION_REQUIRED` | 구형 분모·기간 재확인 필요 |
-| `422` | `CARD_LIMIT_EXCEEDED` | 시나리오당 카드 제한 초과 |
 
 **`400` 과 `422` 는 다르다.** 형식이 틀린 금액·분모는 `400` 이고, 일정 미선택 초안은 오류가 아니라
 `INCOMPLETE` 카드로 저장되며 `missingFields` 를 돌려준다(CARD-02 처리 규칙). FE 는 이 둘을 다르게
 보여 준다 — 미완성은 "아직 안 채웠다"이고 `400` 은 "잘못 채웠다"다.
 
-### 5. `Idempotency-Key` — 이번 MR 은 전달·검증까지 (결정 ④)
+### 5. `Idempotency-Key` — durable 저장한다 (결정 ⑧ — ④를 뒤집음)
 
-- `CARD-02`(카드 추가)에 **필수**다. Gateway 가 UUID 형식을 검증하고 누락·형식 오류는 `400 VALIDATION_ERROR` (`common.md §7·§8`). 헤더는 내부 호출에 그대로 실린다
-- **재사용(같은 키 재시도 → 기존 카드·응답 반환)은 이 MR 에 없다.** Simulation 에 착지점이 없다 — `CardStorageService.add` 에 키 인자가 없고 `card/`·`scenario/` 에 멱등 처리가 0건이다. 팀 선례(BR-022)는 "DB UNIQUE 로 판정, Redis 아님"이므로 구현하려면 `scenario_card` 에 키 컬럼 + UNIQUE 와 `add(key)` 변경, 즉 Migration 이 필요하다. **후속 이슈로 뺀다** (§후속 작업). `card.md` CARD-02 처리 규칙과의 편차로 기록한다
-- 같은 키 + 다른 본문 → `409 IDEMPOTENCY_KEY_REUSED` 도 같은 후속이다. 이번 MR 에서는 두 번째 요청이 그냥 두 번째 카드를 만든다 — **FE-010 은 POST 를 자동 재시도하지 않는다**
+- `CARD-02`(카드 추가)에 **필수**다. Gateway 가 UUID 형식을 검증하고, 누락·형식 오류는 `400 VALIDATION_ERROR` (`common.md §7·§8`). Simulation 내부 Controller 도 누락을 `400` 으로 스스로 거절한다
+- 기록은 **`simulation.scenario_card_idempotency`(V20)** 에 `UNIQUE(scenario_id, idempotency_key)` 로 둔다. 대상은 내부 PK 가 아니라 **`card_public_id`** 다 — 카드 행은 버전마다 재삽입되므로 PK 를 가리키면 "생성 당시 행" 에 고정된다
+- **판정 순서가 핵심이다.** 시나리오 행을 잠근 뒤 **멱등 조회를 가장 먼저** 한다 — `expectedVersion` 비교보다도, `DRAFT` 상태 검사보다도 앞이다. 뒤에 두면 "201 을 못 받아 화면을 새로 읽고 재시도" 라는 **중복이 실제로 생기던 경로**가 그 전에 `409 VERSION_CONFLICT` 로 떨어져 멱등성이 가장 필요한 곳에서 안 먹는다
+- **최초 `201`, 재사용 `200`** + 기존 카드와 **현재** `ETag`. 생성 당시 스냅샷을 주면 `scenarioVersion`·`ETag` 가 낡아 클라이언트가 그 값으로 다음 편집을 하면 즉시 409 다. 선례도 200 이다 — BIZ-01(`BusinessController`)·Job 접수(`simulation-job-contract.md`)
+- 같은 키 + 다른 본문 → `409 IDEMPOTENCY_KEY_REUSED`. **요청 해시 재료에서 `expectedVersion`/`If-Match` 를 뺀다** — 넣으면 ETag 를 다시 읽고 재시도한 요청이 "다른 본문" 으로 판정돼 위 경로가 도로 409 가 된다. `SimulationJobIntake` 도 같은 이유로 추적 ID·토큰을 뺐다
+- 그 카드가 `CARD-04` 로 지워진 뒤 같은 키가 오면 **`404`** 다. 새로 만들면 사용자가 의도적으로 지운 카드가 되살아난다
+- 경합은 `versions.current(...,true)` 의 `FOR UPDATE OF s` 가 이미 직렬화한다. 멱등 조회가 **그 잠금 안**에 있으므로 진 쪽도 같은 답을 본다. UNIQUE 제약은 최종 방어선으로만 남긴다(`IdempotencyGuard` javadoc 의 NFR-003 규범과 같다)
+- `CARD-03`·`CARD-04`·`CARD-05` 는 `If-Match` 로 충분하다 — 대상 자원이 이미 식별돼 있어 중복이 새 자원을 만들지 않는다. `CARD-08` Preview 는 쓰기가 없다
 - `CARD-03`·`CARD-04`·`CARD-05` 는 `If-Match` 로 충분하다. **멱등 키를 붙이지 않는다** — 대상 자원이 이미 식별돼 있어 중복이 새 자원을 만들지 않는다
 - `CARD-08` Preview 는 쓰기가 없다. 멱등 키도 `If-Match` 도 없다
 
@@ -287,16 +291,25 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 
 | 대상 | 변경 |
 |---|---|
-| `endpoints/card.md` CARD-01~08 | **외부 계약 변경 없음.** 상태는 `REVIEW` 그대로 둔다 — README §상태 값 상 `READY` 는 FE·BE·AI·DB 담당자 합의 뒤에 담당자가 바꾸는 값이라 이 MR 이 임의로 올리지 않는다. CARD-02 처리 규칙에 결정 ⑦(카드 확정 도출)과 결정 ④(키 재사용은 후속) 편차를 적었다 |
+| `endpoints/card.md` CARD-01~08 | 상태는 `REVIEW` 그대로 둔다 — README §상태 값 상 `READY` 는 FE·BE·AI·DB 담당자 합의 뒤에 담당자가 바꾸는 값이라 이 MR 이 임의로 올리지 않는다. **CARD-02 오류 표에서 `422 CARD_LIMIT_EXCEEDED` 를 제거하고 `409 IDEMPOTENCY_KEY_REUSED` 를 추가했다**(결정 ⑨·⑧). 처리 규칙에 결정 ⑦(카드 확정 도출)과 결정 ⑧(멱등성 — 201/200·판정 순서·삭제 시 404)을 적었다. `OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION` 은 남기고 "BR-042 근거 · 판정 미구현" 을 표기했다 |
 | `internal/simulation.md` | CARD-01~05 내부 계약 추가(헤더 방식). "Gateway 프록시는 아직 없다" 문단을 **실제 상태로 갱신**. **과도기 규칙 명시** — "CARD-01~05·07·08 은 헤더(`InternalContext`), CARD-06 은 본문 필드 유지, 전면 통일은 별도 이슈" |
 | Gateway | 공개 라우트 8개 신설 |
 | `frontend/src/shared/api/schema.d.ts` | 재생성 (레인 B 소유 — 레인 A 는 건드리지 않는다) |
 
 ## DB 영향
 
-**없음.** 카드 테이블·인덱스는 `V1__init_simulation.sql` · `V2__add_v6_storage_mapping.sql` ·
-`V7__card_effect_snapshot_metadata.sql` · `V10__version_scoped_card_identity.sql` 에 이미 있다.
-**새 Migration 을 만들지 않는다** — 만들면 지금 경합 중인 `V6` 번호 싸움에 하나를 더 얹게 된다.
+**`V20__card_idempotency.sql` 하나** (결정 ⑧). 카드 본체 테이블·인덱스는 `V1__init_simulation.sql` ·
+`V2__add_v6_storage_mapping.sql` · `V7__card_effect_snapshot_metadata.sql` ·
+`V10__version_scoped_card_identity.sql` 에 이미 있고 **건드리지 않는다.**
+
+새 테이블 `simulation.scenario_card_idempotency` — `UNIQUE(scenario_id, idempotency_key)` ·
+`request_hash` · `card_public_id` · `created_version_no` · `scenario` FK `ON DELETE CASCADE`.
+기존 행을 건드리지 않으므로 백필이 없고, 되돌리려면 `DROP TABLE` 하나면 된다.
+
+> **번호를 V20 으로 정한 경위.** 처음에 V19 로 잡았다가 검증에서 잡혔다 — `origin/Develop` 이
+> 2026-09-15 17:14 에 `V19__simulation_job_progress_unit_round.sql`(440) 을 이미 머지했는데
+> 이 브랜치가 그때 `453428b` 까지만 병합해 V19 가 비어 보였다. **머지 직전 `git fetch --prune` 후
+> 전 원격 브랜치의 최고 번호를 다시 대조한다** — 이 저장소에서 반복된 실패 모드다.
 
 ## Event 영향
 
@@ -311,7 +324,9 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 | Redis 권한 캐시 miss | Auth Internal REST 조회. **DB fallback 없음** |
 | Redis·Auth 동시 장애 | fail-closed `5xx`. 통과시키지 않는다 |
 | `Idempotency-Key` 누락 (CARD-02) | `400 VALIDATION_ERROR` |
-| 같은 키 재시도 | **이번 MR 은 재사용하지 않는다** (결정 ④, 후속). 키 형식 검증과 전달만 한다 |
+| 같은 키 · 같은 본문 재시도 | `200` + 기존 카드와 현재 `ETag`. 카드를 새로 만들지 않는다 (결정 ⑧) |
+| 같은 키 · 다른 본문 | `409 IDEMPOTENCY_KEY_REUSED`. 아무것도 저장하지 않는다 |
+| 같은 키 · 그 카드가 삭제됨 | `404 RESOURCE_NOT_FOUND`. 지운 카드를 되살리지 않는다 |
 | `If-Match` 불일치 | `409 VERSION_CONFLICT`. FE 는 최신 스냅샷을 다시 읽어 나란히 보여 준다 |
 | 잠긴 카드 자동 이동 | `422 CARD_LOCKED` |
 | 일정 미선택 | 오류가 아니다. `INCOMPLETE` 저장 + `missingFields` |
@@ -334,7 +349,13 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 - [ ] `If-Match` 를 낡은 버전으로 → `409 VERSION_CONFLICT`, 저장되지 않는다
 - [ ] `Idempotency-Key` 가 UUID 형식이 아니면 `400`, 내부 호출이 일어나지 않는다
 - [ ] 유효한 `Idempotency-Key` 가 내부 호출 헤더에 **그대로** 실린다
-- ~~같은 `Idempotency-Key` 2회 → 카드가 하나만~~ · ~~같은 키 + 다른 본문 → `409`~~ — **후속 이슈** (결정 ④). 이 MR 에서는 검증하지 않는다
+- [ ] 같은 키 · 같은 본문 2회 → 카드가 **하나만** 생기고 두 번째는 `200` + 같은 `cardId`
+- [ ] **201 을 못 받아 `ETag` 를 새로 읽고 재시도 → `409` 가 아니라 `200`** (결정 ⑧의 목표 시나리오)
+- [ ] 같은 키 + 다른 본문 → `409 IDEMPOTENCY_KEY_REUSED`, 아무것도 저장되지 않는다
+- [ ] 같은 키로 **동시 4건** → 카드 하나, 실패는 `VERSION_CONFLICT` 뿐(중복 생성도 500 도 아니다)
+- [ ] 다른 시나리오에 같은 키 → 별개 카드
+- [ ] 그 카드를 `CARD-04` 로 지운 뒤 같은 키 → `404`
+- [ ] 요청 해시가 `If-Match` 에 좌우되지 않는다 (같은 본문·다른 `If-Match` → 같은 해시)
 - [ ] 잠긴 카드 자동 이동 → `422 CARD_LOCKED`
 - [ ] `Idempotency-Key` 누락 → `400`
 - [ ] Redis·Auth 동시 장애 → `5xx`. **통과하지 않는다**
@@ -377,7 +398,8 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 
 ① **백엔드 배선과 FE 를 별도 이슈로 분리한다.**
 `[BE] CARD-01~08 공개 API 및 Gateway 라우팅 구현` 을 신설한다 — 범위는 CARD-01~05 내부 Controller
-신설, CARD-01~08 Gateway 공개 라우팅, Gateway Ownership 검증, 내부 호출 계약 테스트. **DB 변경 없음.**
+신설, CARD-01~08 Gateway 공개 라우팅, Gateway Ownership 검증, 내부 호출 계약 테스트.
+**DB 변경은 `V20__card_idempotency.sql` 하나다** (결정 ⑧ 으로 추가 — 최초 작성 시엔 "없음" 이었다).
 FE-010(300)은 이 이슈를 선행으로 두고 실제 API 연결만 한다.
 이유: FE-010 은 화면·상태·어댑터 소비자이고 Controller·라우팅은 백엔드 책임이다. 한 이슈로 합치면
 MR 범위와 테스트가 섞인다.
@@ -406,8 +428,9 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 헬퍼의 단위 테스트는 **새로 둔다** — REC 테스트에서 옮기지 않는다. REC 테스트는 경로 전체를
 지키는 역할이 따로 있다.
 
-④ **`CARD-02` `Idempotency-Key` 는 전달·검증까지 (2026-09-15).** 재사용 저장은 Simulation 에 착지점이
-없어 Migration 을 요구하므로 후속 이슈다. 상세는 §핵심 설계 5.
+④ ~~**`CARD-02` `Idempotency-Key` 는 전달·검증까지.** 재사용 저장은 후속 이슈다.~~
+**→ 결정 ⑧ 이 뒤집었다 (2026-09-15, 코드 리뷰 P1).** 공개 쓰기 엔드포인트를 여는 MR 에서
+사용자 데이터 중복을 후속으로 미루면 안 된다는 지적이 옳았다. 아래 ⑧.
 
 ⑤ **`CARD-05` 는 이 MR 에서 제외 (2026-09-15).** 정책 쓰기 유스케이스가 없고 `searchableSchedules[].allowedMonths`
 를 카드 행에 쓸지 `searchable_variables` jsonb 에 쓸지 미정이다. 자기 Spec 을 갖는다. FE-010 의 5단계 핵심
@@ -446,10 +469,40 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 `card.md` CARD-02 의 201 예시(두 효과 모두 확인 → `READY`)와 맞는 해석이며 새 공개 필드를 만들지 않는다.
 규칙은 `CardCreateRequest.confirmed()` 한 메서드에만 있고, `card.md` CARD-02 처리 규칙에 한 줄로 적는다.
 
+⑧ **`CARD-02` 멱등성을 이 MR 에서 durable 저장한다 (2026-09-15, ④를 뒤집음).**
+코드 리뷰 P1 이 "공개 CARD-02 를 여는 이 브랜치에서는 사용자 데이터 중복이 발생하므로 분리하면
+안 된다" 고 지적했고, 검증 결과 **중복 경로가 실재한다.** 다만 리뷰가 묘사한 "201 유실 후 재전송" 은
+`If-Match` 때문에 그대로는 `409` 다 — 실제 경로는 **201 을 못 받아 화면을 새로 읽고(새 `scenarioVersion`)
+저장을 다시 누르는 것**이고, 그때 `expectedVersion` 이 맞아 통과하며 새 `cardId` 가 생긴다.
+`If-Match` 는 사고를 좁혔을 뿐 멱등성을 대신하지 못한다.
+
+설계·판정 순서·응답 코드는 §핵심 설계 5, 스키마는 §DB 영향. 검토하고 **기각한** 대안:
+`scenario_card` 에 컬럼 추가는 Copy-on-Write 가 카드 행을 버전마다 재삽입해 걸 수 있는 제약이
+`UNIQUE(scenario_version_id, idempotency_key)` 뿐이고, 그것은 "v4 에서 만든 카드를 v5 에서 같은 키로
+또 만든다" 는 이 이슈의 실패 모드를 막지 못하며 `CARD-04` 삭제 시 기록 자체가 사라진다.
+Gateway+Redis 는 **BR-022 위반**(Redis 소실이 영속 업무 데이터 소실로 이어짐).
+기존 `job_idempotency_key` 일반화는 **CLAUDE.md §8 위반** — 두 도메인의 멱등 규칙이 실제로 다르다
+(Job 은 "같은 계산을 두 번 돌리지 않는다", 카드는 "같은 내용의 카드 두 장은 정상").
+
+⑨ **`CARD_LIMIT_EXCEEDED` 는 계약에서 제거, `OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION` 은 유지 (2026-09-15, 코드 리뷰 P2).**
+두 코드는 근거가 정반대다. 카드 **개수** 상한은 요구사항 3개 문서 어디에도 없고 `FR-SCN-007` 은 상한을
+두지 않으며 저장 계층도 세지 않는다 — `FR-OPT-002`·`FR-OPT-003`·`NFR-013` 이 정하는 상한은
+**탐색공간·후보 수**이고 그쪽은 이미 `SEARCH_SPACE_TOO_LARGE`(구현됨·화이트리스트 포함)가 담당한다.
+반면 `OVERLAPPING` 은 `BR-042` 가 뒷받침하고 `prototype-v6.md`·`financial-calculation.md` 가 참조하는
+**미구현 요구사항**이라 계약에 남기고 미구현을 표기한다. 지우면 상위 문서(BR)와 어긋난다.
+
+리뷰의 "Gateway 가 계약된 422 대신 503 을 반환한다" 는 **현재 도달 불가능**하다 — Simulation `ErrorCode`
+enum 에 `CARD_LIMIT_EXCEEDED` 상수 자체가 없어 던질 수가 없다. 런타임 결함이 아니라 문서-구현
+불일치였다. 참고로 화이트리스트에만 코드를 넣어도 안 고쳐진다 — `InternalRestSupport.mapped` 의
+`ErrorCode.valueOf` 가 먼저 터져 화이트리스트 검사에 닿지 못한다.
+
 ## 후속 작업
 
-- **`[BE] CARD-02 Idempotency-Key 재사용 저장`** (미생성) — `scenario_card` 에 키 컬럼 + UNIQUE, `CardStorageService.add(key)`, 같은 키·같은 해시면 기존 카드 반환, 다른 해시면 `409` (BR-022 방식)
+- ~~`[BE] CARD-02 Idempotency-Key 재사용 저장`~~ — **이 MR 에서 구현했다** (결정 ⑧)
+- **`[BE] OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION 판정 구현`** (미생성) — `BR-042`. 같은 대상·기간 효과의 확인 없는 합산·복리 적용을 거절한다. `CardStorageService.rejectOverlap` 은 이름만 비슷하고 실행 월 회차 겹침을 다루는 다른 규칙이다
 - **`[BE] CARD-05 탐색 정책 수정`** (미생성, 자기 Spec) — `ScenarioStorageService.replaceSearchPolicy` · 정책 쓰기 Repository · `searchableSchedules` 저장 위치 결정
+- **`[BE] 내부 호출 문맥 전달 방식 전면 통일`** (미생성) — `OptimizationResultController`·`InternalSimulationJobController` 계열의 쿼리 파라미터와 `CARD-06`(`OperatingProfileController`)의 본문 범위 필드를 `common.md §13.2` 헤더로 수렴시킨다. 이 Spec 은 과도기 규칙만 남긴다
+- FE-011(최종 확인 화면) · FE-013(실행 월·운영 유형 선택 화면) — 이 Spec 의 결과를 받아 시작한다
 
 ## 완료 검증 — 2026-09-15 백엔드 MR (`feature/be-card-public-api-S15P21A308-300`)
 
@@ -462,7 +515,7 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 | `./gradlew :simulation-service:test --tests '*InternalCardControllerTest' --tests '*InternalCardPresetControllerTest'` | **10 + 5 · 0 failures** |
 
 §테스트 기준 대조:
-- **백엔드 정상·실패 흐름** — 위 테스트가 덮는다. 결정 ④ 로 **후속**인 두 항목만 제외: "같은 키 2회 → 카드 하나만", "같은 키 + 다른 본문 → 409". 대신 "키 형식 검증 → 400, 내부 호출 없음"과 "유효한 키가 헤더에 그대로 실림"을 검증했다.
+- **백엔드 정상·실패 흐름** — 위 테스트가 덮는다. 멱등성 항목도 결정 ⑧ 으로 **전부 구현·검증**했다(`CardIdempotencyTest` 8건).
 - **내부 문맥 헤더 (결정 ②)** — `CardGatewayTest.timelineUsesVerifiedScopeAndIgnoresForgedInternalHeaders`(위조 999 → 나가는 헤더 7·31·41·gateway-api) · `operatingProfileInjectsVerifiedScopeAndDiscardsClientScope`(본문 범위 주입·폐기) · `InternalCardControllerTest.missingBusinessHeaderIsUnauthorized`(401) · `missingStoreScopeIsNotFound`(404). `ContextHeaderSpoofingTest` 의 기존 단언은 그대로고 낡은 주석만 현실에 맞췼다.
 - **`InternalRestSupport` 단위 (결정 ③)** — 7건 전부 통과. 438 12건 무수정 통과.
 - **어휘 어댑터 (결정 ⑥)** — `CardEffectPayloadTest` 13건이 표의 6행 양방향 + 단위 분기 + RANGE + JSON 통과 + `SETTLEMENT_DELAY`/`DAY` 400 + 구형 행 읽기를 고정한다.
@@ -472,8 +525,3 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 - **Gateway → 실제 Simulation 의 CARD 왕복** — 가짜 하류 서버로 경로·헤더·본문 조립만 검증했다. 두 서비스를 함께 띄우는 통합 테스트 체계가 저장소에 없다. Compose 기동 후 수동 확인은 FE-010 실연동 착수 시 함께 한다.
 - **내부 `5xx` 코드의 `SERVICE_UNAVAILABLE` 합침** — 설계대로다 (§제외 범위).
 - **리터럴 `..` 경로** — standalone MockMvc 에서 Spring MVC 가 컨트롤러 전에 **500** 을 낸다. Nginx 가 정규화하므로 운영 경로가 아니고 이 MR 범위도 아니지만, Gateway 공통 예외 처리에서 400 으로 닫을지는 별도 확인 대상으로 남긴다.
-
-- **`[BE] 내부 호출 문맥 전달 방식 전면 통일`** (미생성) — `OptimizationResultController`·
-  `InternalSimulationJobController` 계열의 쿼리 파라미터와 `CARD-06`(`OperatingProfileController`)의
-  본문 범위 필드를 `common.md §13.2` 헤더로 수렴시킨다. 이 Spec 은 과도기 규칙만 남긴다
-- FE-011(최종 확인 화면) · FE-013(실행 월·운영 유형 선택 화면) — 이 Spec 의 결과를 받아 시작한다
