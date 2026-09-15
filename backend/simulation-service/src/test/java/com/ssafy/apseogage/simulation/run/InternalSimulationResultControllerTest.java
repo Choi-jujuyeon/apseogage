@@ -101,7 +101,9 @@ class InternalSimulationResultControllerTest {
 						.param("storeId", String.valueOf(STORE_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.resultId").value(resultId))
-				.andExpect(jsonPath("$.runType").value("FINAL"))
+				// BE-044(OQ-046 ①) — 옛 이름 runType 은 DB run_type 과 혼동을 일으켜 폐기했다.
+				.andExpect(jsonPath("$.resultKind").value("FINAL"))
+				.andExpect(jsonPath("$.runType").doesNotExist())
 				.andExpect(jsonPath("$.basis.engineVersion").isNotEmpty())
 				.andExpect(jsonPath("$.basis.twinVersion").value(18))
 				.andExpect(jsonPath("$.basis.scenarioVersion").value(7))
