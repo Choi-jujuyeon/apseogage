@@ -172,7 +172,10 @@ public class SimulationJob {
 	@Column(name = "lease_expires_at")
 	private Instant leaseExpiresAt;
 
-	/** PREPARING / CALCULATING / SAVING. QUEUED 에서는 null (FR-JOB-004). */
+	/**
+	 * PREPARING / CALCULATING / SAVING. QUEUED 에서는 null (FR-JOB-004).
+	 * OPTIMIZATION 이 Track B(AI 축소)를 타면 CALCULATING 앞에 REDUCING 이 끼어든다 (AI-012).
+	 */
 	@Column(name = "current_stage", length = 50)
 	private String currentStage;
 
@@ -184,7 +187,11 @@ public class SimulationJob {
 	@Column(name = "total_count")
 	private Integer totalCount;
 
-	/** processedCount 의 단위. PERIOD / CANDIDATE / RESULT. 건수 개념이 없는 단계는 null (FR-JOB-004). */
+	/**
+	 * processedCount 의 단위. PERIOD / CANDIDATE / RESULT / ROUND(AI-012 축소 라운드).
+	 * 건수 개념이 없는 단계는 null (FR-JOB-004).
+	 * <b>DB 의 {@code simulation_job_unit_ck} 가 이 목록을 강제한다</b> — 값을 늘리려면 Migration 이 함께 필요하다.
+	 */
 	@Column(name = "unit", length = 20)
 	private String unit;
 
