@@ -58,6 +58,29 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 			@Param("operationScope") String operationScope,
 			@Param("requestHash") String requestHash);
 
+	/**
+	 * 완료 Job·결과 재사용 — 재평가 전용 (BE-039 §구현범위 6, OQ-047 ③).
+	 *
+	 * <p>{@code simulation_job_reevaluation_basis_uq} 부분 유니크 인덱스와 같은 키
+	 * {@code (business_id, scenario_version_id, twin_version_no, engine_version)} 로 <b>상태 무관</b>
+	 * 조회한다 — 그 인덱스가 {@code job_type='REEVALUATION'} 에 대해 상태와 무관하게 유일성을
+	 * 강제하므로 결과는 최대 1건이다. {@link #findActiveByRequestHash} 는 {@code QUEUED}·
+	 * {@code RUNNING} 만 보므로 완료(SUCCEEDED)된 재평가를 놓친다 — 이 조회가 그 갭을 메운다.
+	 */
+	@Query("""
+			SELECT j FROM SimulationJob j
+			WHERE j.businessId = :businessId
+			  AND j.jobType = 'REEVALUATION'
+			  AND j.scenarioVersionId = :scenarioVersionId
+			  AND j.twinVersionNo = :twinVersionNo
+			  AND j.engineVersion = :engineVersion
+			""")
+	Optional<SimulationJob> findReevaluationBasis(
+			@Param("businessId") long businessId,
+			@Param("scenarioVersionId") long scenarioVersionId,
+			@Param("twinVersionNo") long twinVersionNo,
+			@Param("engineVersion") String engineVersion);
+
 	// ─────────────────────────────────────────────────────────
 	// 실행 워커 (Consumer)
 	// ─────────────────────────────────────────────────────────

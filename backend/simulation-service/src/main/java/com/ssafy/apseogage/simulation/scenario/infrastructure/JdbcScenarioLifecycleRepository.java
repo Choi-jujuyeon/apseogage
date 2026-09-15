@@ -24,6 +24,12 @@ public class JdbcScenarioLifecycleRepository {
                 Map.of("business",businessId),(rs,row)->true);
     }
 
+    /**
+     * BE-039 §핵심설계 7 (OQ-047 ⑤) — Twin 동일성 검사는 {@code FINAL} 에만 건다.
+     * {@code REEVALUATED} 는 정의상 저장 당시보다 더 최신(다른) Twin 으로 돌기 때문에,
+     * 그 조건을 그대로 두면 재평가 결과는 영원히 여기 걸리지 않는다. {@code PREVIEW} 거부(BR-016)와
+     * 사업장·매장 소유 검증은 그대로 유지한다.
+     */
     public FinalResult finalResult(long business,long store,long version,String resultId) {
         record Candidate(FinalResult result,String type) {}
         var candidate=jdbc.query("""
@@ -34,15 +40,18 @@ public class JdbcScenarioLifecycleRepository {
                 JOIN simulation.scenario_version v ON v.scenario_version_id=u.scenario_version_id
                 WHERE r.public_id=:result AND u.scenario_version_id=:version
                   AND j.business_id=:business AND j.store_id=:store
-                  AND u.twin_version_id=v.base_twin_version_id
                   AND u.status='SUCCEEDED' AND j.status='SUCCEEDED' AND u.completed_at IS NOT NULL
+                  AND (u.result_type<>'FINAL' OR u.twin_version_id=v.base_twin_version_id)
                 """,new MapSqlParameterSource("result",resultId).addValue("version",version)
                     .addValue("business",business).addValue("store",store),
                 (rs,row)->new Candidate(new FinalResult(rs.getLong("simulation_result_id"),rs.getLong("simulation_run_id"),
                     rs.getLong("twin_version_id"),rs.getObject("completed_at",OffsetDateTime.class)),rs.getString("result_type")))
                 .stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.RESULT_NOT_FOUND));
         if("PREVIEW".equals(candidate.type())) throw new BusinessException(ErrorCode.PREVIEW_RESULT_NOT_SAVABLE);
-        if(!"FINAL".equals(candidate.type())) throw new BusinessException(ErrorCode.RESULT_NOT_FOUND);
+        // BE-039 §구현범위 9 (OQ-047 ⑤) — REEVALUATED 도 허용한다. 저장 경로가 FINAL 만 허용하면
+        // 재평가 결과를 시나리오에 붙일 수 없다.
+        if(!"FINAL".equals(candidate.type()) && !"REEVALUATED".equals(candidate.type()))
+            throw new BusinessException(ErrorCode.RESULT_NOT_FOUND);
         return candidate.result();
     }
 

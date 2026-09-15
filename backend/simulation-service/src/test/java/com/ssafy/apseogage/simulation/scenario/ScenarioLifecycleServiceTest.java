@@ -141,6 +141,28 @@ class ScenarioLifecycleServiceTest {
         assertThat(count("scenario_evaluation")).isZero();
     }
 
+    /**
+     * BE-039 §핵심설계 7 (OQ-047 ⑤, 리뷰 M-1) — finalResult() 완화 회귀. REEVALUATED 는 정의상
+     * 저장 당시보다 더 최신(다른) Twin 으로 돌기 때문에 Twin 동일성 검사를 받지 않아야 하고,
+     * PREVIEW 거부·Ownership 검증은 FINAL 과 똑같이 유지돼야 한다.
+     */
+    @Test void reevaluatedResultIsAcceptedWithDifferentTwinButPreviewAndOwnershipStillRejected() {
+        jdbc.update("UPDATE simulation.simulation_run SET result_type='REEVALUATED', twin_version_id=15");
+        var saved=lifecycle.save(SCOPE,"scn_storage",1,"Saved","res_storage");
+        assertThat(saved.scenario().status()).isEqualTo("SAVED");
+    }
+
+    @Test void reevaluatedResultStillRejectsPreviewAndOtherOwnership() {
+        jdbc.update("UPDATE simulation.simulation_run SET result_type='PREVIEW', twin_version_id=15");
+        fails("PREVIEW_RESULT_NOT_SAVABLE",()->lifecycle.save(SCOPE,"scn_storage",1,"Saved","res_storage"));
+
+        jdbc.update("UPDATE simulation.simulation_run SET result_type='REEVALUATED', twin_version_id=15");
+        jdbc.update("UPDATE simulation.simulation_job SET business_id=78");
+        fails("RESULT_NOT_FOUND",()->lifecycle.save(SCOPE,"scn_storage",1,"Saved","res_storage"));
+        assertThat(storage.read(SCOPE,"scn_storage").status()).isEqualTo("DRAFT");
+        assertThat(count("scenario_evaluation")).isZero();
+    }
+
     @Test void validatesScopeVersionAndNameBeforeAnyWrite() {
         fails("VERSION_CONFLICT",()->lifecycle.save(SCOPE,"scn_storage",2,"Saved","res_storage"));
         fails("VALIDATION_ERROR",()->lifecycle.save(SCOPE,"scn_storage",1,"😀".repeat(41),"res_storage"));

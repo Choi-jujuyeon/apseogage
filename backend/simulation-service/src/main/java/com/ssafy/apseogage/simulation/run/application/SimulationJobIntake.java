@@ -16,6 +16,7 @@ import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.infrastructure.JobIdempotencyKeyRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultRepository;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -76,10 +77,12 @@ public class SimulationJobIntake {
 	private final Clock clock;
 	private final JdbcScenarioVersionRepository scenarioVersions;
 	private final JdbcCardSnapshotRepository cards;
+	private final SimulationResultRepository results;
 
 	public SimulationJobIntake(SimulationJobRepository repository, JobIdempotencyKeyRepository keys,
 			OutboxAppender outbox, TransactionTemplate transaction, ObjectMapper objectMapper,
-			Clock clock, JdbcScenarioVersionRepository scenarioVersions, JdbcCardSnapshotRepository cards) {
+			Clock clock, JdbcScenarioVersionRepository scenarioVersions, JdbcCardSnapshotRepository cards,
+			SimulationResultRepository results) {
 		this.repository = repository;
 		this.keys = keys;
 		this.outbox = outbox;
@@ -88,6 +91,7 @@ public class SimulationJobIntake {
 		this.clock = clock;
 		this.scenarioVersions = scenarioVersions;
 		this.cards = cards;
+		this.results = results;
 	}
 
 	/**
@@ -119,8 +123,7 @@ public class SimulationJobIntake {
 			log.info("동시 접수 경합 — 기존 Job 으로 수렴한다 businessId={} key={}",
 					command.businessId(), command.idempotencyKey());
 			return transaction.execute(status ->
-					resolveExisting(command.businessId(), jobType.operationScope(),
-							command.idempotencyKey(), requestHash));
+					resolveExisting(command, jobType, requestHash));
 		}
 	}
 
@@ -152,6 +155,29 @@ public class SimulationJobIntake {
 				command.businessId(), command.storeId(), command.scenarioId(), command.scenarioVersion())
 				.versionId();
 
+		String triggerType = "USER_REQUESTED";
+		if (jobType == JobType.REEVALUATION) {
+			triggerType = requireReevaluationTrigger(command.trigger());
+
+			// BE-039 §구현범위 6, §핵심설계 5 (OQ-047 ③) — 완료 Job·결과 재사용을 접수 전에
+			// 조회한다. simulation_job_reevaluation_basis_uq 가 REEVALUATION 에 대해 상태와
+			// 무관하게 유일성을 강제하므로 이 조회 결과는 최대 1건이고, 있으면 그것이 canonical
+			// Job 이다 — findActiveByRequestHash(QUEUED·RUNNING 만 봄)가 놓치는 완료(SUCCEEDED)
+			// 재사용을 이 조회가 메운다. 요청 본문(input) 이 달라도 이 basis 로는 새 Job 을 만들
+			// 수 없다 — DB UNIQUE 가 이미 그렇게 강제한다. 그래서 asExisting()의 해시 대조 없이
+			// 바로 canonical Job 을 반환한다.
+			Optional<SimulationJob> basis = repository.findReevaluationBasis(
+					command.businessId(), scenarioVersionId, command.twinVersion(),
+					SimulationEngine.ENGINE_VERSION);
+			if (basis.isPresent()) {
+				SimulationJob canonical = basis.get();
+				mapKeyTo(command, jobType, requestHash, canonical);
+				log.info("같은 재평가 기준 — 완료·진행 Job 재사용 businessId={} jobId={}",
+						command.businessId(), canonical.getPublicId());
+				return toReusedResult(canonical);
+			}
+		}
+
 		// BE-034 §구현범위 1 — 실행 월 미선택 등 입력 형식 위반이 있으면 Job 을 만들지 않고
 		// 여기서 거부한다. 기준월은 "오늘"로 고정한다(사용자 결정, 2026-09-14) — Twin 조회 없이
 		// 판정 가능한 범위로 좁힌 것이다. 위에서 고정한 scenarioVersionId(=이 Job 이 실행할 바로
@@ -174,6 +200,7 @@ public class SimulationJobIntake {
 				requestHash,
 				jobType.name(),
 				canonicalInput,
+				triggerType,
 				now,
 				now);
 		repository.save(job);
@@ -182,7 +209,7 @@ public class SimulationJobIntake {
 		appendJobRequestedEvent(job, command.requestId());
 
 		return new IntakeResult(publicId, jobType.name(), JobStatus.QUEUED,
-				command.scenarioVersion(), command.twinVersion(), now, false);
+				command.scenarioVersion(), command.twinVersion(), now, false, null);
 	}
 
 	/** 키를 canonical Job 에 매핑한다. 최초 접수와 병합 모두 같은 경로다. */
@@ -266,10 +293,57 @@ public class SimulationJobIntake {
 	}
 
 	/**
-	 * 경합에서 진 쪽의 재해석. 두 UNIQUE 중 무엇에 걸렸는지 모르므로 둘 다 본다.
+	 * 경합에서 진 쪽의 재해석. 세 UNIQUE 중 무엇에 걸렸는지 모르므로 전부 본다 —
+	 * 키 → requestHash(QUEUED/RUNNING) → REEVALUATION basis 순서로, {@link #tryAccept}와 대칭이다.
 	 *
-	 * <p>키 매핑이 있으면 같은 키 경합이고, 없으면 키가 다른 같은 계산이 먼저 들어온 것이다.
-	 * 후자는 이 트랜잭션에서 자기 키를 이긴 Job 에 매핑한다.
+	 * <p><b>리뷰 H-1.</b> basis 조회가 없으면 같은 REEVALUATION basis가 동시에 접수될 때
+	 * {@code simulation_job_reevaluation_basis_uq} 위반으로 진 쪽이 여기 왔을 때
+	 * {@code findActiveByRequestHash}(QUEUED·RUNNING 만 봄)가 이미 완료된 이긴 쪽을 놓쳐
+	 * {@link IllegalStateException}으로 떨어진다(Spec 2026-09-14-be039-saved-reevaluation
+	 * §핵심설계 6, 테스트 기준 15).
+	 */
+	IntakeResult resolveExisting(IntakeCommand command, JobType jobType, String requestHash) {
+		long businessId = command.businessId();
+		String operationScope = jobType.operationScope();
+		String idempotencyKey = command.idempotencyKey();
+
+		Optional<SimulationJob> byKey = findByKey(businessId, operationScope, idempotencyKey);
+		if (byKey.isPresent()) {
+			return asExisting(byKey.get(), requestHash);
+		}
+
+		Optional<SimulationJob> active = repository.findActiveByRequestHash(businessId, operationScope, requestHash);
+		if (active.isPresent()) {
+			SimulationJob winner = active.get();
+			keys.save(JobIdempotencyKey.of(businessId, operationScope, idempotencyKey,
+					requestHash, winner.getSimulationJobId(), clock.instant()));
+			return asExisting(winner, requestHash);
+		}
+
+		if (jobType == JobType.REEVALUATION) {
+			long scenarioVersionId = scenarioVersions.historical(
+					businessId, command.storeId(), command.scenarioId(), command.scenarioVersion())
+					.versionId();
+			Optional<SimulationJob> basis = repository.findReevaluationBasis(
+					businessId, scenarioVersionId, command.twinVersion(), SimulationEngine.ENGINE_VERSION);
+			if (basis.isPresent()) {
+				SimulationJob winner = basis.get();
+				keys.save(JobIdempotencyKey.of(businessId, operationScope, idempotencyKey,
+						requestHash, winner.getSimulationJobId(), clock.instant()));
+				return toReusedResult(winner);
+			}
+		}
+
+		throw new IllegalStateException("UNIQUE 충돌이 났는데 기존 Job 이 없다 — 제약과 조회 범위가 어긋났다");
+	}
+
+	/**
+	 * 재시도(JOB-03) 경합 복구 전용. {@code SimulationJobRetry} 에는 {@link IntakeCommand} 가 없다 —
+	 * 원본 Job 에서 {@code businessId}·{@code operationScope}·{@code retryHash} 만 들고 온다.
+	 *
+	 * <p>여기서는 <b>REEVALUATION basis 조회를 하지 않는다.</b> 재시도의 {@code requestHash} 는
+	 * 원본 jobId 를 포함하므로(계약 §JOB-03) {@code simulation_job_reevaluation_basis_uq} 위반으로
+	 * 이 경로에 올 수 없고, basis 로 찾으면 재시도 Job 이 아니라 <b>원본 Job</b> 이 돌아온다.
 	 */
 	IntakeResult resolveExisting(long businessId, String operationScope,
 			String idempotencyKey, String requestHash) {
@@ -292,9 +366,40 @@ public class SimulationJobIntake {
 		if (existing.getRequestHash() != null && !existing.getRequestHash().equals(requestHash)) {
 			throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
 		}
+		return toReusedResult(existing);
+	}
+
+	/**
+	 * 재사용 결과 공통 조립. BE-039 §구현범위 7 — {@code REEVALUATION} 이고 {@code SUCCEEDED}
+	 * 면 {@code resultRef} 를 채운다. {@code SimulationJobQuery.toDetailWithResult} 가 이미 쓰는
+	 * {@code SimulationResultRepository.findByJobId} 조회를 그대로 재사용한다.
+	 *
+	 * <p>SIMULATION·OPTIMIZATION 의 재사용 응답은 이 필드가 없어도 지금까지 동작해 왔다 —
+	 * OPTIMIZATION 은 결과 위치가 다르다({@code OPTIMIZATION_RUN})는 이유로 범위를 넓히지 않는다.
+	 */
+	private IntakeResult toReusedResult(SimulationJob existing) {
+		ResultRef resultRef = "REEVALUATION".equals(existing.getJobType())
+				&& existing.getStatus() == JobStatus.SUCCEEDED
+				? results.findByJobId(existing.getSimulationJobId())
+						.map(r -> new ResultRef("SIMULATION_RESULT", r.getPublicId()))
+						.orElse(null)
+				: null;
 		return new IntakeResult(existing.getPublicId(), existing.getJobType(),
 				existing.getStatus(), existing.getScenarioVersionNo(),
-				existing.getTwinVersionNo(), existing.getRequestedAt(), true);
+				existing.getTwinVersionNo(), existing.getRequestedAt(), true, resultRef);
+	}
+
+	/**
+	 * 재평가 {@code trigger} 허용값 (계약 §INF-004, BE-039 §구현범위 8).
+	 *
+	 * <p>{@code USER_OPENED}(히스토리에서 열람) · {@code USER_REQUESTED}(재계산 요청) — RES-04
+	 * HTTP 경로다. 자동 재평가({@code TWIN_UPDATED})는 그 경로가 붙을 때 함께 넣는다.
+	 */
+	private static String requireReevaluationTrigger(String trigger) {
+		if (!"USER_OPENED".equals(trigger) && !"USER_REQUESTED".equals(trigger)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		return trigger;
 	}
 
 	/**
@@ -339,10 +444,13 @@ public class SimulationJobIntake {
 
 	/**
 	 * 접수 요청 (계약 §내부 접수 Body). {@code requestId} 는 Gateway 가 넘긴 추적 ID 다 (NFR-024).
+	 *
+	 * <p>{@code trigger} 는 BE-039 §구현범위 8 — RES-04 의 {@code USER_OPENED}/{@code USER_REQUESTED}.
+	 * {@code jobType=REEVALUATION} 일 때만 요구하며, 그 외 jobType 은 무시한다(항상 {@code USER_REQUESTED}).
 	 */
 	public record IntakeCommand(long businessId, long storeId, String scenarioId,
 			JobType jobType, long scenarioVersion, long twinVersion, Map<String, Object> input,
-			String idempotencyKey, String requestId) {
+			String idempotencyKey, String requestId, String trigger) {
 	}
 
 	/**
@@ -350,8 +458,14 @@ public class SimulationJobIntake {
 	 *
 	 * <p>Gateway 가 이 값으로 SIM-01 응답 Body 를 구성한다 — 그래서 {@code jobId}·{@code status}
 	 * 만으로는 부족하다. {@code reused=true} 면 같은 키의 기존 canonical Job 이다 (재사용 200).
+	 * {@code resultRef} 는 BE-039 §구현범위 7 — 재사용된 {@code REEVALUATION} Job 이
+	 * {@code SUCCEEDED} 일 때만 채워진다. 그 외에는 {@code null} 이다.
 	 */
 	public record IntakeResult(String jobId, String type, JobStatus status,
-			long scenarioVersion, long twinVersion, Instant acceptedAt, boolean reused) {
+			long scenarioVersion, long twinVersion, Instant acceptedAt, boolean reused, ResultRef resultRef) {
+	}
+
+	/** 성공 결과의 위치. {@code SimulationJobQuery.ResultRef} 와 같은 모양이다. */
+	public record ResultRef(String type, String id) {
 	}
 }

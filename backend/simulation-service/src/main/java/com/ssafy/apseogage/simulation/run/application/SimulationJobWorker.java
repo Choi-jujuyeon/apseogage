@@ -17,6 +17,7 @@ import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyGoals;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjection;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyRisk;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
 import com.ssafy.apseogage.simulation.engine.domain.TwelveMonthSummary;
@@ -42,7 +43,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -293,18 +296,23 @@ public class SimulationJobWorker {
 	/** @return 최종 outcome 라벨 */
 	private String run(Execution ctx, Instant startedAt) {
 		SimulationJob job = ctx.job;
+		boolean isReevaluation = "REEVALUATION".equals(job.getJobType());
 
 		// ── PREPARING ─────────────────────────────────────────
 		if ("OPTIMIZATION".equals(job.getJobType())) {
 			// BE-033, Spec 2026-09-14-be033-auto-placement-candidate-search §구현범위 9.
 			return runOptimization(ctx, startedAt);
 		}
-		if (!"SIMULATION".equals(job.getJobType())) {
-			// REEVALUATION 은 Scenario 도메인(OQ-019)이 붙어야 돈다.
+		if (!"SIMULATION".equals(job.getJobType()) && !isReevaluation) {
 			// 재시도해도 결과가 같으므로 retryable=false — 프론트가 의미 없는 재시도 버튼을 띄우지 않는다.
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED,
 					new UnsupportedOperationException("아직 실행 경로가 없는 jobType: " + job.getJobType()));
 		}
+
+		// BE-039, Spec 2026-09-14-be039-saved-reevaluation §구현범위 1 — REEVALUATION 은 SIMULATION
+		// 과 계산이 같다(같은 Engine, 저장 시점에서만 갈린다). 저장 당시 SAVED_SNAPSHOT 평가 행이
+		// 없으면 비교 기준이 없어 계산을 시작하기 전에 거부한다(§예외상황 1) — Engine 을 낭비하지 않는다.
+		SavedBaseline baseline = isReevaluation ? lookupSavedBaseline(job) : null;
 
 		SimulationInput input;
 		try {
@@ -469,7 +477,7 @@ public class SimulationJobWorker {
 						job.getSimulationJobId(), projections.twinVersionId(), job.getScenarioVersionId(),
 						job.getJobType(), monthly.engineVersion(), inputSnapshotJson,
 						startedAt, completedAt));
-				results.save(SimulationResult.from(
+				SimulationResult savedResult = results.save(SimulationResult.from(
 						PublicId.generate(PublicId.Prefix.RESULT).value(),
 						run.getSimulationRunId(), daily, monthly, summary,
 						currentMonthBasisJson, profileEvaluationJson, assumptionSnapshotJson,
@@ -485,6 +493,13 @@ public class SimulationJobWorker {
 				if (inserted != 54) {
 					// 30+12+12 가 아니면 롤백한다 — 부분 저장을 남기지 않는다.
 					throw new IllegalStateException("simulation_timeline 삽입 행 수가 54 가 아니다: " + inserted);
+				}
+				if (isReevaluation) {
+					// BE-039 §구현범위 2~5, §핵심설계 3·4 — 저장 당시 행은 절대 UPDATE 하지 않는다
+					// (BR-048). is_current·is_stale 두 플래그만 갱신하고 LATEST_REEVALUATION 행을
+					// 새로 INSERT 한다 — 같은 트랜잭션이라 결과 저장과 평가 행이 함께 commit·rollback 된다.
+					saveReevaluationEvaluation(baseline, job, run, savedResult,
+							projections.twinVersionId(), monthly, completedAt);
 				}
 				// 저장 완료 → RESULT 1/1 (계약 §JOB-01). 성공 전이와 같은 트랜잭션이라 "1/1 인데 RUNNING" 이 보이지 않는다.
 				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
@@ -729,6 +744,111 @@ public class SimulationJobWorker {
 			throw new IllegalArgumentException(
 					"scenario_version.operating_policy 를 읽을 수 없다: " + malformed.getMessage(), malformed);
 		}
+	}
+
+	/**
+	 * SAVED 저장 당시 평가 행 (BE-039 §구현범위 4·5, §핵심설계 4·7). 재평가 변화량의 비교 기준이다.
+	 *
+	 * <p>{@code scenario_version_id} 당 {@code SAVED_SNAPSHOT} 행은 정확히 하나다 — 버전은 저장 시
+	 * 한 번만 만들어지고 불변이다(BR-020과 같은 원칙). 없으면 이 재평가의 비교 기준이 없다는 뜻이라
+	 * 계산을 시작하기 전에 {@code INVALID_JOB_INPUT}으로 거부한다(재시도해도 같다).
+	 */
+	private SavedBaseline lookupSavedBaseline(SimulationJob job) {
+		List<SavedBaseline> found = jdbc.query("""
+				SELECT e.scenario_evaluation_id, e.scenario_id, e.twin_version_id AS saved_twin_version_id,
+				       r.minimum_month_end_balance, r.first_cash_gap_month
+				FROM simulation.scenario_evaluation e
+				JOIN simulation.simulation_result r ON r.simulation_result_id = e.simulation_result_id
+				WHERE e.scenario_version_id = ? AND e.evaluation_type = 'SAVED_SNAPSHOT'
+				ORDER BY e.created_at, e.scenario_evaluation_id LIMIT 1
+				""",
+				(rs, i) -> new SavedBaseline(
+						rs.getLong("scenario_evaluation_id"),
+						rs.getLong("scenario_id"),
+						rs.getLong("saved_twin_version_id"),
+						(Long) rs.getObject("minimum_month_end_balance"),
+						rs.getObject("first_cash_gap_month", LocalDate.class)),
+				job.getScenarioVersionId());
+		if (found.isEmpty()) {
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, new IllegalStateException(
+					"SAVED_SNAPSHOT 평가 행이 없다 — 재평가 비교 기준이 없다: scenarioVersionId=" + job.getScenarioVersionId()));
+		}
+		return found.get(0);
+	}
+
+	/**
+	 * 재평가 저장 (BE-039 §구현범위 2~5, §핵심설계 3·4). SAVING 트랜잭션 안에서 불린다.
+	 *
+	 * <p><b>저장 당시 행은 UPDATE 하지 않는다</b>(BR-048) — 유일한 쓰기는 {@code is_current}·
+	 * {@code is_stale} 두 플래그다. 결과 포인터({@code simulation_run_id}·{@code simulation_result_id}·
+	 * {@code twin_version_id})는 그대로 둔다.
+	 */
+	private void saveReevaluationEvaluation(SavedBaseline baseline, SimulationJob job, SimulationRun run,
+			SimulationResult savedResult, long usedTwinVersionId, MonthlyProjection monthly, Instant completedAt) {
+		// 저장 당시보다 더 최신(또는 다른) Twin 으로 돌았으면 저장 당시 행을 stale 로 표시한다
+		// (§핵심설계 4, 테스트 기준 19).
+		boolean staleBaseline = baseline.twinVersionId() != usedTwinVersionId;
+		jdbc.update("UPDATE simulation.scenario_evaluation SET is_stale = ? WHERE scenario_evaluation_id = ?",
+				staleBaseline, baseline.evaluationId());
+		// is_current 는 "지금 최신 평가가 어느 행인가" 를 가리키는 파생 플래그다 — 새 재평가 행이
+		// 그 자리를 넘겨받는다. 결과 포인터는 건드리지 않는다(JdbcScenarioLifecycleRepository.save()
+		// 와 같은 패턴).
+		jdbc.update("UPDATE simulation.scenario_evaluation SET is_current = false WHERE scenario_id = ? AND is_current",
+				baseline.scenarioId());
+
+		MonthlyRisk risk = monthly.risk();
+		Long minimumMonthEndBalanceDelta = baseline.minimumMonthEndBalance() == null
+				? null
+				: risk.minimumMonthEndBalance().won() - baseline.minimumMonthEndBalance();
+		String cashGapChange = cashGapChange(baseline.firstCashGapMonth(), risk.firstCashGapMonth());
+
+		Map<String, Object> delta = new LinkedHashMap<>();
+		delta.put("minimumMonthEndBalanceDelta", minimumMonthEndBalanceDelta);
+		delta.put("cashGapChange", cashGapChange);
+		String deltaSummaryJson = objectMapper.writeValueAsString(delta);
+
+		// trigger_type 은 'USER' — SAVED_SNAPSHOT INSERT(JdbcScenarioLifecycleRepository.save())와
+		// 같은 값이다. USER_OPENED·USER_REQUESTED(simulation_job.trigger_type) 는 모두 사용자
+		// 행동이라는 점에서 이 컬럼의 범주(USER/DATA_SYNC/SCHEDULE/EVENT)로는 하나다.
+
+		// 리뷰 C-1(BE-039) — completedAt 은 java.time.Instant 다. PostgreSQL JDBC 드라이버는
+		// Instant 의 SQL 타입을 추론하지 못해 이 INSERT 가 항상 BadSqlGrammarException 으로
+		// 죽었다(LocalDate/OffsetDateTime 은 지원). JdbcOptimizationRunRepository.offsetDateTime(...)
+		// 과 같은 변환을 쓴다. 같은 메서드의 두 UPDATE(플래그)는 Instant 를 넘기지 않아 안전했다 —
+		// 이 INSERT 한 곳만 문제였다.
+		OffsetDateTime evaluatedAt = completedAt.atOffset(ZoneOffset.UTC);
+		jdbc.update("""
+				INSERT INTO simulation.scenario_evaluation
+				  (scenario_id, scenario_version_id, simulation_run_id, simulation_result_id, twin_version_id,
+				   evaluation_type, trigger_type, is_current, evaluated_at, created_at, public_id, is_stale,
+				   latest_twin_version_id, previous_evaluation_id, delta_summary)
+				VALUES (?, ?, ?, ?, ?, 'LATEST_REEVALUATION', 'USER', true, ?, ?, ?, false, ?, ?, ?::jsonb)
+				""",
+				baseline.scenarioId(), job.getScenarioVersionId(), run.getSimulationRunId(),
+				savedResult.getSimulationResultId(), usedTwinVersionId,
+				evaluatedAt, evaluatedAt,
+				PublicId.generate(PublicId.Prefix.SCENARIO_EVALUATION).value(),
+				usedTwinVersionId, baseline.evaluationId(), deltaSummaryJson);
+	}
+
+	/** 변화량 ② (OQ-047 ①). {@code null} == 없음. */
+	private static String cashGapChange(LocalDate baselineDate, java.time.YearMonth latest) {
+		java.time.YearMonth baseline = baselineDate == null ? null : java.time.YearMonth.from(baselineDate);
+		if (baseline == null && latest == null) {
+			return "NONE";
+		}
+		if (baseline == null) {
+			return "APPEARED";
+		}
+		if (latest == null) {
+			return "RESOLVED";
+		}
+		return baseline.equals(latest) ? "NONE" : "MOVED";
+	}
+
+	/** SAVED 저장 당시 평가 행에서 재평가 변화량 계산에 필요한 값만 뽑았다. */
+	private record SavedBaseline(long evaluationId, long scenarioId, long twinVersionId,
+			Long minimumMonthEndBalance, LocalDate firstCashGapMonth) {
 	}
 
 	/** {@code goalEvaluation} 객체를 그대로 JSON 으로 만든다 (prototype-v6.md §3, §8). */
