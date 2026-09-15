@@ -14,6 +14,7 @@ export {
   SELECTED_BUSINESS_STORAGE_KEY,
   useBusinesses,
   useCreateBusiness,
+  useBusinessDetail,
   useRestoreSelectedBusiness,
   useSelectedBusiness,
 } from './useBusiness'

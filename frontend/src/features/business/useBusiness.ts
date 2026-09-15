@@ -119,6 +119,18 @@ export function useBusinesses() {
   })
 }
 
+/**
+ * BIZ-02 상세. 업종·최소 유지 잔액은 **목록에 없다** — `BusinessSummary` 는 businessId·name·
+ * role·primaryStoreId 뿐이다. 그 값을 보여줘야 하는 화면은 선택한 사업장 하나만 이걸로 읽는다.
+ */
+export function useBusinessDetail(businessId: string | null) {
+  return useQuery({
+    queryKey: ['business', businessId],
+    queryFn: () => businessApi.get(businessId as string),
+    enabled: businessId !== null,
+  })
+}
+
 export type BusinessCreateInput = BusinessCreateRequest
 
 /**

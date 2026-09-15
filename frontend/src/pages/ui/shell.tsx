@@ -2,7 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
-import { INDUSTRY_LABELS, useBusinesses, useRestoreSelectedBusiness, useSelectedBusiness } from '@/features/business'
+import { INDUSTRY_LABELS, useBusinessDetail, useBusinesses, useRestoreSelectedBusiness, useSelectedBusiness } from '@/features/business'
 const LFASSET = A;
 
 /* FE-002 — 업종 픽셀아트 에셋이 없다(public/assets/images 는 전부 카드용이다).
@@ -24,6 +24,9 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
   const selectedId = useSelectedBusiness(s => s.businessId);
   const select = useSelectedBusiness(s => s.select);
   const current = (shops || []).find(b => b.businessId === selectedId) || null;
+  /* 업종은 목록(BusinessSummary)에 없다 — 선택한 사업장만 BIZ-02 로 읽는다 */
+  const detail = useBusinessDetail(current ? selectedId : null);
+  const currentIndustry = industryLabel(detail.data?.industry);
   const [shopOpen, setShopOpen] = React.useState(false);
   const [alertOpen, setAlertOpen] = React.useState(false);
   const [read, setRead] = React.useState({});
@@ -72,9 +75,9 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
                   {prototypeWindow.lineIcon ? prototypeWindow.lineIcon('store', 14) : null}
                 </span>
                 <span>{current.name}</span>
-                {industryLabel(current.industry) ? (
+                {currentIndustry ? (
                   <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {industryLabel(current.industry)}
+                    {currentIndustry}
                   </span>
                 ) : null}
                 {(shops || []).length > 1 ? (
@@ -102,12 +105,8 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
                           color: on ? 'var(--text-title)' : 'var(--text-muted)'
                         }}>
                         <span aria-hidden="true" style={{ width: 10, font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: 'var(--brand)' }}>{on ? '✓' : ''}</span>
+                        {/* 목록에는 업종이 없다 — 이름만 보여준다 (BusinessSummary) */}
                         <span>{b.name}</span>
-                        {industryLabel(b.industry) ? (
-                          <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-                            {industryLabel(b.industry)}
-                          </span>
-                        ) : null}
                       </button>
                     );
                   })}

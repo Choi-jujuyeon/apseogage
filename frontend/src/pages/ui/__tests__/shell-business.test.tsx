@@ -30,10 +30,19 @@ function accountRow() {
   return within(row as HTMLElement)
 }
 
-/** BIZ-04 만 답하고 나머지 호출은 빈 객체로 흘린다 — 셸 밖 화면이 부르는 것까지 흉내내지 않는다. */
-function stubBusinesses(body: unknown, init?: ResponseInit) {
+/**
+ * BIZ-04 목록과 BIZ-02 상세를 답한다. 나머지 호출은 빈 객체로 흘린다 —
+ * 셸 밖 화면이 부르는 것까지 흉내내지 않는다.
+ *
+ * 둘을 가르는 이유: **업종은 목록에 없다.** `BusinessSummary` 는 businessId·name·role·
+ * primaryStoreId 뿐이라, 셸은 선택한 사업장만 BIZ-02 로 따로 읽는다.
+ */
+function stubBusinesses(body: unknown, init?: ResponseInit, detail?: unknown) {
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url)
+    if (/\/businesses\/[^/]+$/.test(url)) {
+      return Promise.resolve(Response.json(detail ?? {}, detail ? undefined : { status: 404 }))
+    }
     if (url.includes('/businesses')) {
       return Promise.resolve(
         body instanceof Error ? Promise.reject(body) : Response.json(body, init),
@@ -57,8 +66,8 @@ const page = (content: unknown[]) => ({
   page: { number: 0, size: 20, totalElements: content.length, totalPages: 1, hasNext: false },
 })
 
-const MANGWON = { businessId: 'biz_01', name: '망원점', industry: 'CAFE', role: 'OWNER', primaryStoreId: 'str_01' }
-const YEONNAM = { businessId: 'biz_02', name: '연남점', industry: 'BAKERY', role: 'OWNER', primaryStoreId: 'str_02' }
+const MANGWON = { businessId: 'biz_01', name: '망원점', role: 'OWNER', primaryStoreId: 'str_01' }
+const YEONNAM = { businessId: 'biz_02', name: '연남점', role: 'OWNER', primaryStoreId: 'str_02' }
 
 afterEach(() => {
   cleanup()
@@ -71,14 +80,37 @@ afterEach(() => {
 })
 
 describe('앱 셸의 사업장 표시 (FR-AUTH-005)', () => {
-  it('로그인한 계정의 가게 이름과 업종을 보여준다 — 프로토타입 데모 값은 없다', async () => {
+  it('로그인한 계정의 가게 이름을 보여준다 — 프로토타입 데모 값은 없다', async () => {
     stubBusinesses(page([MANGWON, YEONNAM]))
     signedIn()
     at('/#first')
 
     await waitFor(() => expect(accountRow().getByText('망원점')).toBeInTheDocument())
-    expect(accountRow().getByText('카페')).toBeInTheDocument()
     expect(screen.queryByText('망원동 커피클럽')).not.toBeInTheDocument()
+  })
+
+  it('업종은 목록이 아니라 BIZ-02 상세에서 읽어 보여준다', async () => {
+    const fetchMock = stubBusinesses(page([MANGWON]), undefined, {
+      businessId: 'biz_01', name: '망원점', industry: 'CAFE', minimumReserveAmount: 3000000,
+    })
+    signedIn()
+    at('/#first')
+
+    await waitFor(() => expect(accountRow().getByText('카페')).toBeInTheDocument())
+    const urls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(urls).toContain('/api/v1/businesses/biz_01')
+  })
+
+  it('상세를 아직 못 읽었으면 업종을 지어내지 않는다', async () => {
+    // 상세 응답 없음 — 목록에는 업종이 없으므로 라벨이 뜰 근거가 없다
+    stubBusinesses(page([MANGWON]))
+    signedIn()
+    at('/#first')
+
+    await waitFor(() => expect(accountRow().getByText('망원점')).toBeInTheDocument())
+    for (const label of ['카페', '음식점', '베이커리', '주점', '그 외']) {
+      expect(accountRow().queryByText(label)).not.toBeInTheDocument()
+    }
   })
 
   it('다른 가게를 고르면 선택이 바뀐다', async () => {
