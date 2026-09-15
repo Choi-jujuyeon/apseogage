@@ -71,6 +71,22 @@ public enum ErrorCode {
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
+	/** 거래를 못 찾거나 타 사업장 거래다. 403 을 쓰지 않는다 — 존재를 알려준다. */
+	TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"거래를 찾을 수 없습니다."),
+	RULE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"분류 규칙을 찾을 수 없습니다."),
+	/** 이미 되돌렸거나 사용자가 만든 규칙이 아니다 — 되돌릴 사용자 결정이 없다. */
+	RULE_NOT_REVERTIBLE(HttpStatus.CONFLICT,
+			"되돌릴 수 없는 규칙입니다."),
+	/**
+	 * 확인한 대상과 적용 시점 대상이 다르다 (TX-02).
+	 *
+	 * <p>건수가 같아도 대상이 교체됐거나 다른 사람이 고쳤으면 여기 걸린다. 아무것도 바꾸지
+	 * 않으므로 다시 확인한 뒤 시도하면 된다.
+	 */
+	CLASSIFICATION_SCOPE_CHANGED(HttpStatus.CONFLICT,
+			"확인하신 내용이 그 사이 바뀌었습니다. 다시 확인해 주세요."),
 	UNSUPPORTED_FILE_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),
 	FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일 크기 제한을 초과했습니다."),
 	VALIDATION_NOT_FOUND(HttpStatus.NOT_FOUND, "검증 결과가 없거나 만료되었습니다."),

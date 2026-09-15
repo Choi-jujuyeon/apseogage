@@ -56,8 +56,8 @@ class RecurringPatternStorageMigrationTest {
 				"SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 
 		assertThat(flyway("latest").migrate().migrationsExecuted)
-				.as("V2~V7 — V5 BE-008 입금 가정, V6 BE-009 배달 명세, V7 BE-004-2 sync_job 워커 lease")
-				.isEqualTo(6);
+				.as("V2~V8 — V4 BE-004 인덱스, V5 BE-008 입금 가정, V6 BE-009 배달 명세, V7 BE-004-2 sync_job 워커 lease, V8 BE-012-1 거래 분류·규칙")
+				.isEqualTo(7);
 
 		// category 를 suggested_category 로 옮겼을 뿐 값은 그대로다.
 		assertThat(scalar("SELECT suggested_category FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
@@ -86,11 +86,11 @@ class RecurringPatternStorageMigrationTest {
 			statement.execute("CREATE SCHEMA financial");
 		}
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(7);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(8);
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.as("V1 28개 + V3 2개 + V5 2개 + V6 배달 명세 1개. V2/V4/V7 은 테이블을 더하지 않는다")
-				.isEqualTo("33");
+				.as("V1 28개 + V3 반복 확인 2개 + V5 입금 가정·이력 2개 + V6 배달 명세 1개 + V8 변경 이력 1개. V2/V4/V7 은 테이블을 더하지 않는다")
+				.isEqualTo("34");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
 				.as("다른 서비스 스키마를 건드리지 않는다 (CLAUDE.md 6)")
@@ -219,8 +219,8 @@ class RecurringPatternStorageMigrationTest {
 		String v1 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 		String v2 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'");
 
-		// V3~V7을 적용해도 앞선 checksum을 건드리지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(5);
+		// V3~V8 이 적용된다. 여섯 다 앞선 checksum 을 건드리지 않는다.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(6);
 
 		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'")).isEqualTo(v1);
 		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'")).isEqualTo(v2);
