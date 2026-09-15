@@ -456,9 +456,9 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules
 | excluded | 이 규칙이 분석에서 제외하는가 | boolean | O | false |
 | excludeReason | 제외 사유. `excluded=true`일 때만 | String(ENUM) | X | `PERSONAL` |
 | appliedCount | 적용된 거래 수 | number | O | 14 |
-| createdBy | 생성 주체. `USER_INPUT` \| `MERCHANT_RULE`. DB `rule_type`이 `USER_INPUT`이 아니면(V1의 `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE` 포함) `MERCHANT_RULE` | String(ENUM) | O | `USER_INPUT` |
+| createdBy | 생성 주체. `USER_INPUT` \| `MERCHANT_RULE`. V1의 `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`는 사용자 규칙의 적용 대상이므로 `USER_INPUT`으로 반환한다. 생성 주체와 되돌리기 가능 여부는 별개다 | String(ENUM) | O | `USER_INPUT` |
 | createdAt | 생성 시각 | String | O | `2026-09-05T10:45:00+09:00` |
-| revertible | 되돌리기 가능 여부 | boolean | O | true |
+| revertible | 원래 DB `rule_type=USER_INPUT`인 TX-02 형식의 규칙이며 `ACTIVE`이고 매장 범위일 때만 true. V1 사용자 규칙은 복원 근거를 보장할 수 없어 false이며, 사업장 공통 규칙도 false | boolean | O | true |
 
 ```json
 {
@@ -517,7 +517,8 @@ GET /stores/{storeId}/classification-rules
 - [ ]  **제외만 하는 규칙의 `category`가 `null`로 내려오는가**
 - [ ]  `counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
 - [ ]  `size=200` → `content` 100건 · `page.size` 100 · `totalPages`가 그 크기로 계산되는가 (조회 **전에** 클램프)
-- [ ]  V1 시절 규칙(`rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE` · `rule_status` `ARCHIVED`)이 있어도 `200`이고 `createdBy: MERCHANT_RULE` · `revertible: false`인가
+- [ ]  V1 시절 규칙(`rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`)이 있어도 `200`이고 `createdBy: USER_INPUT` · `revertible: false`인가 (`ACTIVE`·`ARCHIVED` 포함)
+- [ ]  V1 사용자 규칙에 `store_id`가 있어도 출처만 사용자로 표시하고, TX-04는 `409 RULE_NOT_REVERTIBLE`로 거부하며 규칙·거래·이력을 변경하지 않는가
 - [ ]  매장이 없는 사업장 공통 규칙(V1 시절)이 목록에 보이고 `revertible: false`인가
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가

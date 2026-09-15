@@ -68,15 +68,15 @@ class TransactionClassificationReviewRound3Test {
 	class LegacyRuleValues {
 
 		@Test
-		@DisplayName("MERCHANT · ACTIVE · 매장 없음 → 목록에 나오고 createdBy=MERCHANT_RULE, 되돌릴 수 없다")
-		void legacyMerchantRuleIsListedAsSystemRule() {
+		@DisplayName("MERCHANT · ACTIVE · 매장 없음 → 사용자 규칙으로 표시하되 되돌릴 수 없다")
+		void legacyMerchantRuleKeepsUserOriginWithoutEnablingRevert() {
 			insertLegacyRule("rule_legacy_a", "MERCHANT", "ACTIVE", "레거시상점");
 
 			PageResponse<ClassificationRuleResponse> page = controller.rules(STORE_ID, 0, 20, context());
 
 			assertThat(page.content()).hasSize(1);
 			ClassificationRuleResponse rule = page.content().get(0);
-			assertThat(rule.createdBy()).as("계약 enum 은 두 값 — 사용자 결정이 아니면 시스템 규칙").isEqualTo("MERCHANT_RULE");
+			assertThat(rule.createdBy()).as("MERCHANT 는 기존 사용자 규칙의 적용 대상이다").isEqualTo("USER_INPUT");
 			assertThat(rule.revertible()).isFalse();
 			assertThat(jdbc.sql("SELECT rule_type FROM financial.classification_rule WHERE public_id='rule_legacy_a'")
 					.query(String.class).single()).as("값을 바꾸지 않는다").isEqualTo("MERCHANT");
@@ -92,7 +92,7 @@ class TransactionClassificationReviewRound3Test {
 
 			assertThat(page.content()).hasSize(2);
 			assertThat(page.content()).allSatisfy(r -> {
-				assertThat(r.createdBy()).isEqualTo("MERCHANT_RULE");
+				assertThat(r.createdBy()).isEqualTo("USER_INPUT");
 				assertThat(r.revertible()).isFalse();
 			});
 		}

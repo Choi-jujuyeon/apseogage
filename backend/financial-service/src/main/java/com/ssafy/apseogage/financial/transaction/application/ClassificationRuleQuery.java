@@ -46,8 +46,7 @@ public class ClassificationRuleQuery {
 						r.excluded(),
 						r.excludeReason(),
 						rules.appliedCount(r.id()),
-						// 계약의 createdBy 는 rule_type 이다. created_by_user_id 는 사람을 가리키는
-						// 별 컬럼이며 이 필드가 아니다.
+						// 생성 주체만 반환한다. V1의 적용 대상 저장값을 시스템 출처로 오해하지 않는다.
 						r.type().name(),
 						r.createdAt(),
 						r.revertible()))

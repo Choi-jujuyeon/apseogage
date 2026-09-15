@@ -25,12 +25,17 @@ public class ClassificationRuleStore {
 			String counterparty,
 			String direction,
 			String category,
-			RuleType type,
+			String storedType,
 			RuleStatus status,
 			boolean excluded,
 			String excludeReason,
 			Long storeId,
 			OffsetDateTime createdAt) {
+
+		/** 생성 주체. V1의 적용 대상과 TX-02 저장 형식을 원본 그대로 보존한 채 해석한다. */
+		public RuleType type() {
+			return RuleType.fromColumn(storedType);
+		}
 
 		/** V1 시절 규칙 — 매장이 없어 <b>사업장 전체</b>에 걸린다. */
 		public boolean businessWide() {
@@ -45,14 +50,15 @@ public class ClassificationRuleStore {
 		 * <p>셋을 모두 만족해야 한다.
 		 * <ul>
 		 *   <li>{@code ACTIVE} — 이미 되돌린 것을 두 번 되돌리면 스냅샷이 두 번 덮인다
-		 *   <li>{@code USER_INPUT} — 내장 사전 규칙에는 되돌릴 사용자 결정이 없다
+		 *   <li>원래 저장값이 {@code USER_INPUT} — TX-02의 복원 이력 형식을 지원하는 규칙이다.
+		 *       V1 사용자 규칙도 생성 주체는 같지만 기존 적용의 복원 근거를 보장할 수 없다
 		 *   <li><b>매장 범위</b> — 사업장 공통 규칙(V1 시절, {@code store_id IS NULL})을
 		 *       매장 경로에서 되돌리면 <b>다른 매장까지 영향을 준다.</b> 그 매장 사용자는
 		 *       예고 없이 규칙을 잃는다. 목록에는 보이되 여기서는 되돌리지 않는다
 		 * </ul>
 		 */
 		public boolean revertible() {
-			return status == RuleStatus.ACTIVE && type == RuleType.USER_INPUT && !businessWide();
+			return status == RuleStatus.ACTIVE && RuleType.USER_INPUT.name().equals(storedType) && !businessWide();
 		}
 	}
 
@@ -263,7 +269,8 @@ public class ClassificationRuleStore {
 				rs.getString("direction"),
 				rs.getString("category"),
 				// V1 행의 MERCHANT / DESCRIPTION / AMOUNT_RANGE · ARCHIVED 를 valueOf 로 읽으면 500 이다.
-				RuleType.fromColumn(rs.getString("rule_type")),
+				// 생성 주체로 접어 저장하면 V1 사용자 규칙의 되돌리기까지 잘못 허용하게 된다.
+				rs.getString("rule_type"),
 				RuleStatus.fromColumn(rs.getString("rule_status")),
 				rs.getBoolean("is_excluded"),
 				rs.getString("exclude_reason"),

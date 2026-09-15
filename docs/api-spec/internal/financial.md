@@ -774,6 +774,11 @@ GET /internal/stores/{storeId}/classification-rules
 
 `revertible` 은 저장값이 아니라 `rule_status = ACTIVE` · `rule_type = USER_INPUT` · **매장 범위**일 때 참으로 파생한다. `appliedCount` 도 변경 이력에서 파생한다.
 
+여기서 `rule_type`은 **원래 DB 저장값**이다. 응답 `createdBy`와 혼동하지 않는다. V1의
+`MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`는 사용자 규칙의 적용 대상이므로 생성 주체는
+`USER_INPUT`으로 반환하지만, TX-02 형식의 복원 근거를 보장할 수 없어 `revertible=false`다.
+사업장 공통 규칙(`store_id IS NULL`)도 매장 경로에서 되돌리지 않는다. 응답 필드·Enum은 유지한다.
+
 ### 규칙이 담는 결정 — 정규화(`BE-013`)가 재적용할 내용
 
 `financial.classification_rule` 한 행이 거래처 하나에 대한 결정이다. **분류와 제외는 다른 축**이라 둘 다 담는다.

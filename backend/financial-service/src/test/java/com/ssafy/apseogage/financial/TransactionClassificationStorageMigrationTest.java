@@ -120,10 +120,11 @@ class TransactionClassificationStorageMigrationTest {
 
 		assertThat(rules).hasSize(2);
 		ClassificationRuleStore.Rule merchant = rules.stream().filter(r -> r.id() == 501).findFirst().orElseThrow();
-		assertThat(merchant.type()).as("V1 의 MERCHANT 는 시스템 규칙이다").isEqualTo(RuleType.MERCHANT_RULE);
+		assertThat(merchant.type()).as("V1 의 MERCHANT 는 사용자 규칙의 적용 대상이다").isEqualTo(RuleType.USER_INPUT);
 		assertThat(merchant.status()).isEqualTo(RuleStatus.ACTIVE);
-		assertThat(merchant.revertible()).as("사용자 결정이 아니고 매장도 없다").isFalse();
+		assertThat(merchant.revertible()).as("사용자 출처여도 복원 형식과 매장 범위를 보장할 수 없다").isFalse();
 		ClassificationRuleStore.Rule archived = rules.stream().filter(r -> r.id() == 599).findFirst().orElseThrow();
+		assertThat(archived.type()).isEqualTo(RuleType.USER_INPUT);
 		assertThat(archived.status()).isEqualTo(RuleStatus.ARCHIVED);
 		assertThat(archived.revertible()).isFalse();
 		assertThat(scalar("SELECT rule_type FROM financial.classification_rule WHERE classification_rule_id=501"))

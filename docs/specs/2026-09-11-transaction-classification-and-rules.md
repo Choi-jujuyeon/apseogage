@@ -288,7 +288,7 @@ skippedCount = |T| - |R|
 | 이미 `REVERTED` | `409 RULE_NOT_REVERTIBLE` |
 | 내장 사전 규칙(`rule_type = MERCHANT_RULE`) | `409 RULE_NOT_REVERTIBLE` — 되돌릴 사용자 결정이 없다 |
 
-`revertible` 은 저장하지 않고 `rule_status = ACTIVE` 이고 `rule_type = USER_INPUT` 일 때 참으로 파생한다.
+`revertible` 은 저장하지 않고 `rule_status = ACTIVE` · **원래 저장값** `rule_type = USER_INPUT` · **매장 범위**일 때 참으로 파생한다. 생성 주체가 사용자라는 사실만으로는 충분하지 않다. V1 사용자 규칙은 복원 근거를 보장할 수 없고, 사업장 공통 규칙은 매장 경로의 권한 범위를 넘으므로 되돌리지 않는다.
 
 ### 7-1. 규칙은 분류만이 아니라 제외도 담는다
 
@@ -565,9 +565,11 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | `is_excluded` · `exclude_reason` | 규칙이 제외 결정을 담는다. 짝 CHECK 를 함께 둔다 |
 | `category IS NOT NULL OR is_excluded` CHECK | 빈 결정의 규칙을 막는다 |
 
-`rule_status` 는 이미 있다 — `ACTIVE` / `REVERTED`. 계약의 `createdBy`(`USER_INPUT` / `MERCHANT_RULE`)는 기존 `rule_type` 에 담는다. `created_by_user_id` 는 **사람**을 가리키는 별 컬럼이며 `createdBy` 가 아니다.
+`rule_status` 는 이미 있다 — `ACTIVE` / `REVERTED` / `ARCHIVED`. `rule_type`의 저장값과 계약의 `createdBy`(`USER_INPUT` / `MERCHANT_RULE`)는 같은 개념이 아니다. V1의 `MERCHANT` / `DESCRIPTION` / `AMOUNT_RANGE`는 **사용자 규칙의 적용 대상**이고 생성 주체는 `USER_INPUT`이다. TX-02가 저장하는 `USER_INPUT`도 같은 생성 주체로 반환한다. `created_by_user_id`는 사람을 가리키는 별 컬럼이며 응답에 노출하지 않는다.
 
-`revertible` · `appliedCount` 는 저장하지 않는다. 앞은 `rule_status` + `rule_type` 에서, 뒤는 이력에서 파생한다. 저장하면 두 값이 어긋난다.
+`revertible` · `appliedCount` 는 저장하지 않는다. 앞은 상태 + **원래 저장 형식** + 매장 범위에서, 뒤는 이력에서 파생한다. 저장소는 원래 `rule_type`을 보존한 채 생성 주체를 별도로 해석하므로, V1 규칙을 사용자 출처로 복원해도 되돌리기를 새로 허용하지 않는다.
+
+V1~V8 마이그레이션은 이미 적용한 개발 DB의 checksum을 보존하기 위해 이번 출처 보완에서 변경하지 않는다. V8의 컬럼 주석에 남은 "V1 시스템 규칙"은 당시의 잘못된 해석이며 현재 계약은 위 설명을 따른다. DB 행의 기존 적용 대상·상태·매장 범위도 바꾸지 않는다.
 
 ### `transaction_classification_change` — 신규 (append-only)
 
@@ -625,7 +627,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | 규칙 INSERT 와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋됨 | 최대 3회 재확보 후 계속. 그래도 못 잡으면 `409 CLASSIFICATION_SCOPE_CHANGED` (§핵심 설계 8) |
 | 요청은 `SAME_MERCHANT` 인데 확인 뒤 기준 거래의 거래처가 비어 `THIS_ONLY` 로 줄어듦 | `409 CLASSIFICATION_SCOPE_CHANGED` — 확인한 대상이 아니다. 처음부터 거래처가 없던 거래는 `TX-05` 의 `THIS_ONLY` 토큰으로 단건 적용 (§핵심 설계 8) |
 | `TX-03` `size > 100` | 100 으로 **조회 전에** 클램프. 조회와 페이지 정보가 같은 값 |
-| V1 시절 규칙 — `rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`, `rule_status` `ARCHIVED` | 목록에 나온다. `createdBy = MERCHANT_RULE` · `revertible = false`. 값을 바꾸지 않고 읽기만 호환한다 (`BR-013`) |
+| V1 시절 규칙 — `rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE` | 목록에 나온다. `createdBy = USER_INPUT` · `revertible = false`. `ACTIVE`·`ARCHIVED` 모두 출처를 보존하며 매장이 있어도 복원 근거 없이 되돌리지 않는다. 저장값은 바꾸지 않는다 (`BR-013`) |
 | 규칙 없음 · 타 사업장 규칙 | `404 RULE_NOT_FOUND` |
 | 내장 사전 규칙 · 이미 되돌린 규칙 | `409 RULE_NOT_REVERTIBLE` |
 | `X-Business-Id` 없음·형식 오류 | `401` — `InternalContextResolver` fail-closed |
@@ -713,7 +715,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 - 짝 CHECK — `is_excluded = false` 인데 `exclude_reason` 이 있으면 거부된다
 - 그 모순 입력은 **API 경계가 먼저 `400` 으로 거부한다** — DB CHECK 까지 가서 500 이 되지 않는다. `THIS_ONLY` · `SAME_MERCHANT` 같은 답
 - **확인 뒤 기준 거래의 거래처가 비어 범위가 줄어듦** → `409`, 아무것도 바뀌지 않는다. 처음부터 없던 거래는 `THIS_ONLY` 토큰으로 `200`
-- **V1 주석 값의 규칙**(`MERCHANT` ACTIVE · `AMOUNT_RANGE` ARCHIVED)이 승급 뒤 저장소로 읽히고 `createdBy = MERCHANT_RULE` · 되돌릴 수 없다. 값은 그대로다
+- **V1 주석 값의 규칙**(`MERCHANT`·`DESCRIPTION`·`AMOUNT_RANGE`)이 승급 뒤 저장소로 읽히고 `createdBy = USER_INPUT` · 되돌릴 수 없다. `store_id` 유무·`ACTIVE`/`ARCHIVED`와 별개로 사용자 출처를 보존하고 원래 저장값은 그대로다
 - `createdRule.counterpartyPattern` · `TX-03` `counterpartyPattern` 이 `박○○` 마스킹이고 DB 원문은 그대로다
 - `size=200` → `content` 100 · `page.size` 100 · `totalPages` 가 그 크기로 계산된다
 
@@ -777,5 +779,6 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | 코드 리뷰 1차 | 항상 `RULE_APPLY` · 같은 값 개별 확정이 소유를 풀지 않음 · 잠금 없는 `ownedStates` → 허위 `REVERT` · TX-02 입력 검증 누락 · `category NOT NULL` 이 제외 전용 일괄을 막음 · 폐기 규칙을 `revertible=true` 로 응답 | 소유 기준 kind 판정 · 값이 같아도 소유 이전 (§7) · 복원 전 잠금 + `RETURNING` (§7) · API 경계 검증 (§10) · `category` NULL 허용 · 제외 해제 시 폐기 · `createdRule=null` (§7-1) |
 | 코드 리뷰 2차 | `Develop` 과 마이그레이션·내부 계약 번호 충돌 · 규칙 확보와 잠금 사이 되돌리기 → 500 · 제외 아닌데 사유 → DB CHECK 500 · 감사 이력이 원본 `X-Request-Id` 사용 | `V6` · `FIN-I11~14` (DB 영향) · 재확보 ≤3회, 소진 시 `409` (§8) · 모순 입력 `400` (예외 상황) · `RequestIdFilter.ATTRIBUTE` (예외 상황) |
 | 코드 리뷰 3차 | 번호 재충돌(`240`) · V1 주석 값의 규칙을 `valueOf` 로 읽어 500 · 확인한 일괄 범위가 `THIS_ONLY` 로 줄어도 적용 · 응답 마스킹 누락 · `size` 클램프가 조회 뒤 | `V8`(`430` 의 `V7` 회피) · `FIN-I16~19` (DB 영향) · `fromColumn` 읽기 호환 (예외 상황) · 요청 범위 기준 토큰 검증 (§8) · TX-05 와 같은 마스킹 · 조회 전 클램프 (예외 상황) |
+| 출처 보완 (2026-09-15) | V1 사용자 규칙의 적용 대상을 시스템 생성 주체로 오해 | 원래 저장값을 보존하면서 사용자 출처로 변환. 되돌리기는 TX-02 저장 형식·ACTIVE·매장 범위로 별도 판정. API·테스트 동시 보완 |
 
 4 차에서 문서를 다시 썼다. 개정을 덧쓰다 보니 본문과 테스트가 서로 다른 동작을 요구하게 됐고, 구현자가 어느 쪽을 따를지 알 수 없는 상태였다. 지금 문서는 **하나의 정책**만 담는다.

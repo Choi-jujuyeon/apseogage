@@ -62,7 +62,8 @@ public class ClassificationRuleRevert {
 					"이 규칙은 사업장 전체에 적용된 규칙이라 매장에서 되돌릴 수 없습니다.");
 		}
 		if (!rule.revertible()) {
-			// 이미 되돌렸거나 내장 사전 규칙이다. 두 번 되돌리면 스냅샷이 두 번 덮인다.
+			// 비활성·시스템 규칙 또는 복원 근거가 보장되지 않는 V1 사용자 규칙이다.
+			// 사용자 출처로 표시된다는 이유만으로 기존 규칙의 되돌리기를 열지 않는다.
 			throw new BusinessException(ErrorCode.RULE_NOT_REVERTIBLE);
 		}
 
