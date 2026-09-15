@@ -92,6 +92,13 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 | `CARD-07` | `PATCH .../timeline` | 사업장 + 매장 |
 | `CARD-08` | `POST .../preview` | 사업장 + 매장 |
 
+### 2-1. `InternalRestSupport` 추출 (결정 ③)
+
+`gateway/common/web/InternalRestSupport` 에 `client(...)` · `mapped(...)` · `publicMessage(...)` ·
+`publicValidationDetails(...)` 를 옮기고, `RestRecurringCandidateClient`(438)와 신설 `RestCardClient`
+둘이 쓴다. `Scope` · 헤더 조립 · `PUBLIC_*_ERRORS` · 경로 검증은 각 클라이언트에 남는다.
+상세와 조건은 §결정 기록 ③.
+
 ### 3. FE-010 — 카드·복수 효과·잠금·타임라인 편집기
 
 - `scenario-editor.tsx`(현재 230줄)를 실제 API 어댑터 위로 올린다
@@ -109,7 +116,8 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 - **Preview 결과의 저장·TTL·`prv_` 접두사** — BE-044(OQ-046)가 저장하지 않기로 확정했다. **되돌리지 않는다**
 - **FE-011(최종 확인 화면)·FE-013(실행 월·운영 유형 선택 화면)** — 이 작업 결과를 받아 시작한다
 - **DB Schema 변경** — 카드 테이블은 `V1`·`V2`·`V7`·`V10` 에 이미 있다
-- **`common.md §13.2` 헤더 규약 통일** — 위 "요구사항과 차이" ②의 열린 결정이다
+- **`common.md §13.2` 헤더 규약 전면 통일** — 결정 ②가 별도 이슈로 넘겼다 (§후속 작업)
+- **`RestDeliveryImportClient`(240)의 `InternalRestSupport` 이관** — 결정 ③ 조건 2. 담당자에게 공유만 한다
 
 ## 핵심 설계
 
@@ -332,6 +340,16 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 - [ ] `RestCardClient` 가 보낸 `X-Business-Id` 가 **Gateway 판정값**이고 인바운드 헤더 값이 아님을 단언한다
 - [ ] CARD-07·08 은 기존 `InternalContext` 헤더 계약으로, CARD-06 은 기존 본문 계약으로 **그대로** 동작한다 (회귀)
 
+**`InternalRestSupport` 단위 (결정 ③) — 새로 둔다**
+- [ ] 화이트리스트 밖 코드 → `503 SERVICE_UNAVAILABLE`
+- [ ] 코드는 화이트리스트 안인데 HTTP 상태가 그 코드의 상태와 다르다 → `503`
+- [ ] `VALIDATION_ERROR` 만 메시지·`details` 를 싣고, 그 외 공개 코드는 표준 문구만
+- [ ] 메시지 240자 초과 → 표준 문구로 대체 · details 21건째부터 버림 · field 80자 / reason 240자 초과 항목 폐기
+- [ ] `details[].value` 는 어떤 경우에도 응답에 실리지 않는다
+- [ ] 빈 `field` 또는 빈 `reason` 항목은 폐기
+- [ ] 본문이 JSON 이 아니거나 `code` 가 없는 4xx → `503`. 원문을 되돌려 주지 않는다
+- [ ] `RecurringCandidateGatewayTest` 12건이 **수정 없이** 그대로 통과한다 (438 회귀 — 이관이 동작을 바꾸지 않았다는 증거)
+
 **정상 흐름 (FE-010)**
 - [ ] 5단계를 순서대로 진행하고 각 단계에서 이전 단계로 돌아가도 입력이 보존된다 (FR-SCN-026)
 - [ ] 한 카드 안에서 직접 효과와 나비효과가 구분돼 보이고, 각각의 분모·기간 기준·출처가 저장·복원된다 (FR-SCN-020)
@@ -362,20 +380,23 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 그대로 전달하지 않는다. `CARD-07`·`08` 은 이미 헤더 방식이라 그대로 부르고, `CARD-06` 의 본문 계약은
 이번 범위에서 바꾸지 않는다. 전면 통일은 별도 마이그레이션 이슈다. 상세와 위험은 §핵심 설계 2.
 
-## 확인이 필요한 결정
+③ **내부 REST 공통 지원을 뺀다 — `gateway/common/web/InternalRestSupport` (2026-09-15).**
+소비자가 REC(438) · CARD(이 작업) · CARD-09(레인 A)로 **셋**이 된다. "요청 없는 공통화"가 아니라
+세 번째 복제를 막는 일이고, 빼는 대상이 **순수 함수**라 동작 변경 위험이 없다. 범위는 좁게 잡는다.
 
-③ **내부 REST 공통 지원을 뺄 것인가.** `RestCardClient` 를 438 대로 복제하면 `mapped()` ·
-`publicValidationDetails()` · 타임아웃 팩토리(`client(baseUrl, connect, read)`)가
-`RestRecurringCandidateClient` 와 **두 번** 존재하게 된다. CLAUDE.md §8 은 요청 없는 공통화를
-금하지만, 소비자가 둘이 되는 시점이 바로 지금이다. 선택지:
-
-| | 영향 |
+| 뺀다 (`InternalRestSupport`) | 클라이언트마다 남긴다 |
 |---|---|
-| (a) 화이트리스트를 파라미터로 받는 `InternalRestSupport` 하나로 뺀다 | 순수 함수 셋 · 위험 낮음 · 뒤에 `RestDeliveryImportClient`(240)도 같은 것으로 옮길 수 있다 |
-| (b) 두 번째 복제를 감수한다 | 이 MR 은 더 작다 · 세 번째 소비자(레인 A 의 CARD-09 라우트)에서 같은 질문이 다시 나온다 |
+| `client(baseUrl, connectTimeout, readTimeout)` — `JdkClientHttpRequestFactory` 팩토리 | `Scope` 레코드와 **헤더 조립** — REC 는 `long storeId` 필수, 240 은 `Long storeId` nullable + `forStore()`. 모양이 달라 억지로 합치면 일반화가 앞선다 |
+| `mapped(HttpClientErrorException, ObjectMapper, Set<ErrorCode> publicCodes)` — 화이트리스트는 **파라미터**. 화이트리스트 밖 코드 · 상태 불일치 → `503`. `VALIDATION_ERROR` 만 메시지·정제 `details`, 그 외 공개 코드는 표준 문구 | 도메인별 `PUBLIC_*_ERRORS` 집합과 경로 검증(`segment` 정규식) |
+| `publicMessage(JsonNode)` · `publicValidationDetails(JsonNode)` — 메시지 240자 · details 20건 · field 80자 · reason 240자 상한. `value` 는 싣지 않는다 | |
 
-**B 착수 전에 정한다.** 이 Spec 은 결정을 내리지 않는다. 레인 A 의 Gateway 라우트가 세 번째
-소비자가 되므로, (a) 를 고르면 레인 A 는 그 위에 얹고 (b) 를 고르면 레인 A 도 복제한다.
+조건 셋:
+1. **같은 MR 에서 `RestRecurringCandidateClient`(438)도 이 헬퍼로 옮긴다.** 안 옮기면 복제가 그대로 남는다. 438 의 12건 테스트가 동작 보존을 지킨다
+2. **`RestDeliveryImportClient`(240)는 건드리지 않는다.** 그쪽 `mapped` 는 화이트리스트 없이 `ErrorCode.valueOf(name)` 에 상태 일치만 보므로, Financial 의 배선 오류 `401` 이 공개 `401` 로 그대로 나가 프런트가 로그아웃한다. 같은 헬퍼로 옮기면 닫히는 구멍이다 — 담당자에게 **공유**한다
+3. `gateway/common` 은 Gateway 공통 영역이라 **418 담당자에게 공유**한다. 추가만 하고 기존 것을 바꾸지 않으니 승인 대기가 아니다
+
+헬퍼의 단위 테스트는 **새로 둔다** — REC 테스트에서 옮기지 않는다. REC 테스트는 경로 전체를
+지키는 역할이 따로 있다.
 
 ## 후속 작업
 
