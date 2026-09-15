@@ -129,6 +129,15 @@ public enum ErrorCode {
 			"미리보기 결과는 저장할 수 없습니다."),
 
 	/**
+	 * 계산을 수행할 수 없다 — Twin 조회 실패·Engine 실행 실패 (CARD-08 §3, BE-044).
+	 *
+	 * <p>공통 {@code SERVICE_UNAVAILABLE} 과 나눠 쓴다: 계약이 이 코드를 명시하고,
+	 * 화면은 "잠시 후 다시" 안내에 <b>미리보기 그래프를 직전 값으로 유지</b>해야 하기 때문이다.
+	 */
+	ENGINE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+			"계산을 수행할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+
+	/**
 	 * 결과는 존재하지만 계산이 아직 끝나지 않았다 (SIM-02·SIM-03).
 	 *
 	 * <p>현재 구현에서 {@code resultId} 는 Job 이 SUCCEEDED 로 끝난 뒤에만 발급되므로

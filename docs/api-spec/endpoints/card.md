@@ -1209,11 +1209,15 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| twinVersion | 기준 Twin 버전. 미지정 시 최신 | number | X | 18 |
+| inputVersion | 편집 세션의 입력 버전. **서버는 해석하지 않고 응답에 그대로 돌려준다** — 프론트가 자기 최신 값과 다른 응답을 버려 늦게 도착한 과거 응답이 최신 그래프를 덮지 않게 한다 | integer | O | 7 |
+| scenarioVersion | 이 요청이 딛고 선 시나리오 버전. 실제 계산 버전과 다르면 `previewStatus=STALE` 이다. 없으면 대조하지 않는다 | number | X | 6 |
+| twinVersion | 기준 Twin 버전. 미지정 시 최신 확정 Twin | number | X | 18 |
 
 ```json
-{ "twinVersion": 18 }
+{ "inputVersion": 7, "scenarioVersion": 6, "twinVersion": 18 }
 ```
+
+> **2026-09-14 추가 (BE-044).** `inputVersion`·`scenarioVersion` 행이 없어 응답의 `inputVersion`·`previewStatus`가 돌려줄 값의 출처를 갖지 못했다 — 계약 자체의 모순이었다.
 
 ---
 
@@ -1241,11 +1245,11 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 | engineVersion | 엔진 버전 | String | O | `sim-1.2.0` |
 | operatingPolicy | 계산한 v6 운영 목표 Snapshot | object | O | 공통 계약 참조 |
 | goalEvaluation | 월별 목표·미달·성과·해상도 | object | O | 공통 계약 참조 |
-| summary.firstCashGapAt | 잔액 0원 미만 최초일 | String | X | `2027-02-25` |
-| summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2027-01-18` |
-| summary.minimumBalance | 최저 예상 잔액(원) | number | O | -840000 |
-| summary.safetyMargin | 안전마진(원) | number | O | -3840000 |
-| summary.recoveryAt | 회복 시점 | String | X | `2027-02-28` |
+| summary.firstCashGapAt | 잔액 0원 미만 최초일. **미리보기는 일별 축을 계산하지 않아 항상 없다** (아래 해상도 주석) | String | X | `2027-02-25` |
+| summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일. **미리보기에서는 항상 없다** | String | X | `2027-01-18` |
+| summary.minimumBalance | 최저 예상 잔액(원). **월말 기준**(`SIM-02` `monthlyRisk.minimumMonthEndBalance`와 같은 해상도) | number | O | -840000 |
+| summary.safetyMargin | 안전마진(원) = 최저 월말 잔액 − 최소 유지 잔액 | number | O | -3840000 |
+| summary.recoveryAt | 회복 시점. **미리보기에서는 항상 없다** | String | X | `2027-02-28` |
 | summary.endingBalance | 기간 말 예상 잔액(원) | number | O | 4120000 |
 | diffFromBaseline | 기준 미래 대비 차이 | Object | O | `{}` |
 | notice | 미리보기 안내 문구 | String | O | `미리보기 결과입니다.` |
@@ -1322,6 +1326,8 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 ---
 
 monthly는 첫 월과 현금 부족 월만 발췌했다. 실제는 12개월이고, 합계와 최솟값은 전체 기간 기준이다. 일자형 위험은 원장을 확보한 구간에서만 반환한다.
+
+> **해상도 (2026-09-14, BE-044).** 미리보기는 **월별 12개월 축 하나만 계산한다.** 카드 효과 전개가 월 단위 앵커라 일별 원장에 실을 수 없고, 그대로 일별 축을 돌리면 "카드를 반영하지 않은 날짜 지표"가 편집 화면에 섞인다. 그래서 날짜형 세 필드(`firstCashGapAt`·`firstReserveBreachAt`·`recoveryAt`)는 **응답에서 빠지고**(`null`), 사유를 `goalEvaluation.limitations`에 싣는다 — 월 해상도 값을 날짜로 바꿔 채우지 않는다(BR-001, FR-TWIN-008). 금액 지표는 전부 월말 기준이다.
 
 ### 3. Status
 

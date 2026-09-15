@@ -239,6 +239,22 @@ Preview를 저장하지 않기로 했으므로 아래 셋은 당분간 도달하
 
 ---
 
+## 프론트 영향 (이 업무에서 구현하지 않음)
+
+프론트 연동은 완료 조건이 아니다(§제외 범위). 다만 **`SIM-02`를 실제로 붙이는 순간 파싱이 깨지므로** FE 담당(박재명 · FE-014/FE-020)에게 어휘 변경을 인계한다.
+
+| 위치 | 현재 | 필요한 변경 |
+|---|---|---|
+| `frontend/src/features/result-comparison/analysis.ts:16` | `runType: z.enum(['FINAL','REEVALUATED'])` | 키를 `resultKind`로 |
+| `frontend/src/features/result-comparison/model.ts:33` | `runType: 'FINAL' \| 'REEVALUATED'` | 같음 |
+| `frontend/src/features/simulation-history/model.ts:108` | `runType: 'PREVIEW' \| 'FINAL' \| 'REEVALUATED'` | 같음 |
+
+zod `z.enum`이 필수 키라 서버가 `resultKind`만 내려주는 순간 **런타임 파싱 실패**가 된다. 서버는 옛 이름을 함께 내려주지 않는다 — 두 이름이 공존하면 같은 사고가 반복된다(OQ-046 ①).
+
+`CARD-08` 연동 시 함께 전달할 것: 날짜형 3필드는 응답에서 **빠진다**(`non_null` 직렬화), `previewStatus=STALE`도 `200`이며 결과는 최신 기준으로 계산된 값이다, `inputVersion`은 요청에 반드시 실어야 한다.
+
+---
+
 ## 예외 상황
 
 | 상황 | 처리 |
