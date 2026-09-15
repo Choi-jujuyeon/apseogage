@@ -229,7 +229,7 @@ class GoalEvaluationTest {
 	class Unproducible {
 
 		@Test
-		@DisplayName("totalRevenue·totalOperatingResult·hardConstraintsSatisfied 는 항상 null 이다 — 0/false 로 채우지 않는다")
+		@DisplayName("totalRevenue·totalOperatingResult 는 항상 null 이다 — 0 으로 채우지 않는다")
 		void unproducibleFieldsStayNull() {
 			Money wish = Money.of(1_000_000L);
 			MonthlyGoals goals = MonthlyGoals.of(MAX_REVENUE, null, wish);
@@ -239,6 +239,49 @@ class GoalEvaluationTest {
 
 			assertThat(evaluation.totalRevenue()).isNull();
 			assertThat(evaluation.totalOperatingResult()).isNull();
+		}
+	}
+
+	@Nested
+	@DisplayName("hardConstraintsSatisfied — BE-034, Cash Gap 하나만 Hard Constraint (OQ-042 2안)")
+	class HardConstraint {
+
+		@Test
+		@DisplayName("Cash Gap 이 없으면(월말 잔액 전부 0원 이상) hardConstraintsSatisfied=true 이다 — 목표 미달과 무관하다")
+		void trueWhenNoCashGapEvenIfTargetShortfall() {
+			// wish(2,000,000) > opening(1,000,000) 이라 매달 목표 미달이지만 잔액 자체는 양수다.
+			Money wish = Money.of(2_000_000L);
+			MonthlyGoals goals = MonthlyGoals.of(MAX_REVENUE, null, wish);
+			MonthlyProjection projection = engine.runMonthly(input(Money.of(1_000_000L), goals.targetBalance()));
+
+			GoalEvaluation evaluation = GoalEvaluation.evaluate(MAX_REVENUE, goals, projection, projection.risk());
+
+			assertThat(projection.risk().firstCashGapMonth()).isNull();
+			assertThat(evaluation.status()).isEqualTo(GoalEvaluation.Status.TARGET_SHORTFALL);
+			assertThat(evaluation.hardConstraintsSatisfied()).isTrue();
+		}
+
+		@Test
+		@DisplayName("Cash Gap 이 있으면(월말 잔액 < 0원) hardConstraintsSatisfied=false 이다")
+		void falseWhenCashGapPresent() {
+			Money wish = Money.of(1_000_000L);
+			MonthlyGoals goals = MonthlyGoals.of(MAX_REVENUE, null, wish);
+			MonthlyProjection projection = engine.runMonthly(input(Money.of(-500_000L), goals.targetBalance()));
+
+			GoalEvaluation evaluation = GoalEvaluation.evaluate(MAX_REVENUE, goals, projection, projection.risk());
+
+			assertThat(projection.risk().firstCashGapMonth()).isNotNull();
+			assertThat(evaluation.hardConstraintsSatisfied()).isFalse();
+		}
+
+		@Test
+		@DisplayName("goals=null(NOT_EVALUABLE)이면 hardConstraintsSatisfied 도 null 이다 — false 로 가장하지 않는다")
+		void nullWhenNotEvaluable() {
+			MonthlyProjection projection = engine.runMonthly(input(Money.of(1_000_000L), null));
+
+			GoalEvaluation evaluation = GoalEvaluation.evaluate(MAX_REVENUE, null, projection, projection.risk());
+
+			assertThat(evaluation.status()).isEqualTo(GoalEvaluation.Status.NOT_EVALUABLE);
 			assertThat(evaluation.hardConstraintsSatisfied()).isNull();
 		}
 	}

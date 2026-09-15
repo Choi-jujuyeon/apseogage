@@ -1,8 +1,13 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.card.domain.CardExecutionValidator;
+import com.ssafy.apseogage.simulation.card.domain.CardExecutionValidator.InputOrigin;
+import com.ssafy.apseogage.simulation.card.domain.CardExecutionValidator.Issue;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import com.ssafy.apseogage.simulation.common.error.ErrorResponse;
 import com.ssafy.apseogage.simulation.common.event.Topics;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
 import com.ssafy.apseogage.simulation.outbox.application.OutboxAppender;
@@ -17,7 +22,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.SortedMap;
@@ -67,10 +75,11 @@ public class SimulationJobIntake {
 	private final ObjectMapper objectMapper;
 	private final Clock clock;
 	private final JdbcScenarioVersionRepository scenarioVersions;
+	private final JdbcCardSnapshotRepository cards;
 
 	public SimulationJobIntake(SimulationJobRepository repository, JobIdempotencyKeyRepository keys,
 			OutboxAppender outbox, TransactionTemplate transaction, ObjectMapper objectMapper,
-			Clock clock, JdbcScenarioVersionRepository scenarioVersions) {
+			Clock clock, JdbcScenarioVersionRepository scenarioVersions, JdbcCardSnapshotRepository cards) {
 		this.repository = repository;
 		this.keys = keys;
 		this.outbox = outbox;
@@ -78,6 +87,7 @@ public class SimulationJobIntake {
 		this.objectMapper = objectMapper;
 		this.clock = clock;
 		this.scenarioVersions = scenarioVersions;
+		this.cards = cards;
 	}
 
 	/**
@@ -142,6 +152,12 @@ public class SimulationJobIntake {
 				command.businessId(), command.storeId(), command.scenarioId(), command.scenarioVersion())
 				.versionId();
 
+		// BE-034 §구현범위 1 — 실행 월 미선택 등 입력 형식 위반이 있으면 Job 을 만들지 않고
+		// 여기서 거부한다. 기준월은 "오늘"로 고정한다(사용자 결정, 2026-09-14) — Twin 조회 없이
+		// 판정 가능한 범위로 좁힌 것이다. 위에서 고정한 scenarioVersionId(=이 Job 이 실행할 바로
+		// 그 버전)로 카드를 읽는다 — "current" 포인터가 아니다.
+		rejectIfInvalidCardInputs(scenarioVersionId);
+
 		String publicId = PublicId.generate(PublicId.Prefix.JOB).value();
 		Instant now = clock.instant();
 		SimulationJob job = SimulationJob.queued(
@@ -189,6 +205,45 @@ public class SimulationJobIntake {
 		return keys.findByBusinessIdAndOperationScopeAndIdempotencyKey(
 						businessId, operationScope, key)
 				.flatMap(mapping -> repository.findById(mapping.getCanonicalJobId()));
+	}
+
+	/**
+	 * 카드 실행 조건을 검사하고, 위반이 있으면 Job 을 만들지 않고 거부한다(BE-034 §구현범위 1,
+	 * FR-SCN-023, 요구사항 정의서 #work-be-034). {@code baseMonth}는 이 접수 시각의 달로
+	 * 고정한다 — 별도 Twin 조회 없이 판정 가능한 범위로 좁힌 결정이다(사용자 결정, 2026-09-14).
+	 *
+	 * <p>{@code scenarioVersionId}는 위에서 이미 {@code scenarioVersions.historical(...)}로
+	 * 고정한, 이 Job 이 실제로 실행할 바로 그 버전이다 — {@code CardValidationService}(current
+	 * 포인터 기준)를 그대로 재사용하지 않는다. Job 은 "current" 가 아니라 <b>접수 시점에 고정한
+	 * 임의 시나리오 버전</b>으로 실행되므로(BR-020과 같은 원칙), current 만 검사하는 경로를
+	 * 쓰면 "current" 포인터가 아직 설정되지 않았거나 다른 버전을 가리키는 정상적인 접수까지
+	 * 잘못 거부하게 된다.
+	 *
+	 * <p>한 요청에 위반이 여러 건이면 카드 순서 → 카드 내부 검사 순서로 <b>첫 번째</b> 것을
+	 * 대표 {@code code}로 쓰고, 전체는 {@code details[]}에 담는다 — 같은 입력이면 항상 같은
+	 * 코드가 나와야 프론트 분기가 흔들리지 않는다(결정론).
+	 *
+	 * <p><b>접수 경로 밖에서도 부른다.</b> CARD-06의 동기(200) 경로는 Job 접수를 거치지 않고
+	 * 그 자리에서 계산하므로 이 메서드를 직접 부르지 않으면 같은 API가 조합 수에 따라 검증
+	 * 여부가 갈린다 — 불완전한 카드가 "현금 부족"으로 잘못 안내되는 원인이 된다(BE-033 검토).
+	 * 두 경로가 같은 판정을 쓰도록 공개한다.
+	 */
+	public void rejectIfInvalidCardInputs(long scenarioVersionId) {
+		YearMonth baseMonth = YearMonth.now(clock);
+		List<ErrorResponse.FieldError> details = new ArrayList<>();
+		ErrorCode leadCode = null;
+		for (var card : cards.findAll(scenarioVersionId)) {
+			for (Issue issue : CardExecutionValidator.validate(card, baseMonth, InputOrigin.CURRENT)) {
+				if (leadCode == null) {
+					leadCode = issue.code();
+				}
+				details.add(new ErrorResponse.FieldError(
+						"cards[" + card.cardId() + "]." + issue.field(), issue.code().name(), null));
+			}
+		}
+		if (leadCode != null) {
+			throw new BusinessException(leadCode, details);
+		}
 	}
 
 	/**

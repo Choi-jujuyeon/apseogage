@@ -35,6 +35,13 @@ scope는 SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST다. 영속 요청 �
 해시는 자원 ID·조건부 시나리오 버전·Twin 버전·작업 종류·계산 입력을 포함한 의미 있는 요청을 정규화하여 서버에서 계산한다. BACKTEST는 `datasetType`·`seedVersion`·`evaluationBaseMonth`·고정 9→3 계약도 포함한다. 추적 ID와 인증 토큰은 제외한다.
 Job과 요청 해시, Outbox는 한 트랜잭션으로 저장하고 commit 확인 뒤에만 성공을 반환한다.
 
+**카드 실행 조건 검증 (BE-034, 2026-09-14).** `scenarioId`가 있는 작업(SIMULATION·OPTIMIZATION·REEVALUATION)은
+멱등 판정 이후·Job 저장 이전에 해당 `scenarioVersion`의 카드를 검사한다. 실행 월 미선택은 `422 INCOMPLETE_CARD_EXISTS`,
+중복·형식 오류·허용 월 밖 배치는 `422 INVALID_EXECUTION_MONTHS`이며 Job·Outbox를 만들지 않는다. 기준월은 접수
+시각의 달(`YearMonth.now()`)로 고정한다 — Twin 조회 없이 판정 가능한 범위로 좁힌 결정이며, 실행 시점(Worker)의
+Twin `baseMonth`와 다를 수 있다. 실행 시점 재검증은 이 계약 범위가 아니다. jobType별 클라이언트 표기는
+`sim.md`(SIM-01)·`card.md`(CARD-06)를 따른다.
+
 ### 키가 다른 실행 중 중복 요청
 
 - 같은 키·같은 해시는 영속 요청 매핑의 canonical Job을 상태와 무관하게 반환한다.

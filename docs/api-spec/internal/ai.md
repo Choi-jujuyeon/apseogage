@@ -7,8 +7,9 @@
 | ID | 용도 | 소비자 | 상태 |
 |---|---|---|---|
 | [`AI-I01`](#ai-i01-tool-선택-제안) | Tool 선택 제안 | Simulation (`AI-11`) | `REVIEW` |
-| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`·`FIN-I10`) | `REVIEW` |
+| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`) | `REVIEW` |
 | [`AI-I03`](#ai-i03-구조화-변환) | 자연어 → 구조화 | Simulation (`AI-08` 탐색 전략) | `REVIEW` |
+| [`AI-I04`](#ai-i04-탐색공간-축소) | 탐색공간 축소 (Track B) | Simulation (`CARD-06` `202` 경로 / AI-003) | `REVIEW` |
 
 ---
 
@@ -129,7 +130,7 @@ POST /internal/ai/tool-plans
 | 항목 | 내용 |
 |---|---|
 | 상태 | `REVIEW` |
-| 소비 | Simulation (`AI-11`·`AI-06`·`AI-07`) · Financial (`AI-15`·`FIN-I10`) |
+| 소비 | Simulation (`AI-11`·`AI-06`·`AI-07`) · Financial (`AI-15`) |
 | 타임아웃 | 20초 |
 | 근거 | `FR-AI-010`, `FR-AI-022`, `NFR-034` |
 
@@ -143,7 +144,7 @@ POST /internal/ai/narratives
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` / `SETTLEMENT_ASSUMPTION_REVIEW` |
+| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` |
 | question | | 챗봇일 때 사용자 질문 |
 | metrics | O | **인용 가능한 확정 수치.** 이 밖의 숫자를 쓰면 폐기된다 |
 | metrics[].code / label | O | 지표 코드와 표시 이름 |
@@ -151,23 +152,6 @@ POST /internal/ai/narratives
 | metrics[].period | | 기준 기간 |
 | coverage | | 다루지 못한 범위 (미분류·미대사 건수) |
 | sources | | 근거 출처 (`PLAN` / `STORE` / `EXTERNAL`) |
-| settlementReview | 정산 설명에서만 필수 | `estimateStatus=ESTIMATED`, `decisionStatus=NONE/CONFIRMED/MODIFIED/DEFERRED`, `dayBasis=CALENDAR_DAYS`, `isMock` |
-
-> **2026-09-14 S15P21A308-239 / BE-008 후속 승인:** `SETTLEMENT_ASSUMPTION_REVIEW`는 Financial이 계산한 현재의 **미확정 추정값**을 설명한다. 다른 purpose의 확정 수치/Twin 규칙은 유지한다. 새 purpose와 settlementReview는 반드시 함께 오며 다른 용도의 문맥 혼입은 400이다. 숫자는 새로 만들지 않고 계약 수수료·확정 입금일·승인 완료로 단정하지 않는다. 기존 사용자 결정은 현재 추정과 별개다. 표본 수, 추정 공제율·범위, 달력일 지연만 집계로 전달하며 원본 거래/거래 ID/소스 ID는 보내지 않는다. 이 용도에서 PERCENT는 소수 첫째 자리로 반올림하지 않고 전달된 정밀도를 유지한다.
->
-> 응답은 기존 headline/body/limitations/followUpQuestions 형태다. Financial은 질문까지 수치·날짜·안전 정책을 검증하고 숫자가 없는 확인 질문 하나를 사용한다. 실패한 AI 설명은 표시하지 않고 추정 조회·직접 수정·승인은 유지한다. 신규 모델 또는 쓰기 Tool을 추가하지 않는다. 코드 구현은 기존 REVIEW 계약의 팀 승인을 뜻하지 않는다.
-
-정산 purpose의 숫자 인용은 지표별 문장 전체를 그대로 사용한다. headline은 첫 문장과 일치해야 하고 다른 숫자 문장은 body에 한 문장씩 둔다. `v`는 해당 지표의 정확한 십진 값이며 불필요한 후행 0을 제거한다. 모델은 숫자 없는 해석 한계와 확인 질문을 덧붙인다.
-
-| 지표 | 인용 문장 |
-| --- | --- |
-| EFFECTIVE_DEDUCTION_RATE | `추정 실효 공제율은 v%입니다.` |
-| MIN_DEDUCTION_RATE | `관측 실효 공제율 최솟값은 v%입니다.` |
-| MAX_DEDUCTION_RATE | `관측 실효 공제율 최댓값은 v%입니다.` |
-| SETTLEMENT_LAG | `추정 입금 지연은 달력일 기준 v일입니다.` |
-| SAMPLE_COUNT | `일대일 대응 표본 수는 v건입니다.` |
-
-Financial은 숫자·한글 수치·날짜가 포함된 비일치 문장을 폐기한다. 따라서 최솟값을 대표 공제율로 바꿔 쓰거나 본문에 다른 날짜를 추가할 수 없다. 승인·확정·완료·반영·적용·보장 관련 안내는 고정 서버 notice가 담당하며 AI 문장에서는 부정문도 해당 어휘를 사용하지 않는다. 이는 정산 purpose에만 적용하며 기존 진단/챗봇/결과 설명 형식은 유지한다.
 
 > [!IMPORTANT]
 > **Safe Context만 보낸다** (`NFR-034`, `FR-AI-019`). 원문 거래·계좌번호·거래 상대방 실명·CI·Token을 넣지 않는다. 소비자 쪽은 담을 필드가 없는 타입(`SafeContext` record)으로 이 경계를 강제한다.
@@ -179,7 +163,7 @@ Financial은 숫자·한글 수치·날짜가 포함된 비일치 문장을 폐�
 | headline | 한 줄 요약 |
 | body | 문단 배열 |
 | limitations | 해석 한계 문구 |
-| followUpQuestions | 이어 물을 만한 질문 (챗봇) 또는 정산 추정 조건 확인 질문 (`FIN-I10`) |
+| followUpQuestions | 이어 물을 만한 질문 (챗봇) |
 | sections | **이름 붙은 문단.** `purpose=RESULT_EXPLANATION` 에서만 온다 (아래) |
 
 > [!NOTE]
@@ -187,7 +171,7 @@ Financial은 숫자·한글 수치·날짜가 포함된 비일치 문장을 폐�
 >
 > | purpose | 요구하는 필드 |
 > |---|---|
-> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` · `SETTLEMENT_ASSUMPTION_REVIEW` | `headline` · `body` · `limitations` · `followUpQuestions` |
+> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` | `headline` · `body` · `limitations` · `followUpQuestions` |
 > | `RESULT_EXPLANATION` | **`sections`** · `limitations` |
 >
 > `RESULT_EXPLANATION` 의 `sections` 키는 `when` · `howMuch` · `whatIf` 다 —
@@ -312,6 +296,94 @@ POST /internal/ai/structures
 ### 3. 오류
 
 `AI-I01`과 같다.
+
+---
+
+## [AI-I04] 탐색공간 축소
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 소비 | Simulation (`CARD-06` `202` 경로 — Track B) |
+| 타임아웃 | **20초 (AI 예산)** — Job 전체 예산 60초를 AI 20초 + 전수 탐색 40초로 나눈 값이다 (2026-09-14 결정). 소비자 읽기 타임아웃은 25초 |
+| 근거 | `FR-OPT-002`·`FR-OPT-003`·`FR-OPT-004`, `FR-AI-009`·`FR-AI-010`·`FR-AI-013`, `NFR-002`·`NFR-013`·`NFR-034` |
+| 담당 업무 | **AI-003** (`docs/요구사항 정의서.md#work-ai-003`, `OQ-045`) |
+
+탐색공간 `N`(잠기지 않은 카드별 허용 시작 월 수의 곱)이 `N_TARGET`을 넘을 때, 어느 카드의 어느 월을 남길지 정해 **축소된 허용월 집합**을 돌려준다.
+
+> [!IMPORTANT]
+> **호출은 1회다. LangGraph 루프는 이 단일 호출 안에서 돈다.**
+> 위 §"LangGraph를 쓸 수 있는 범위"가 허용한 **"상한 있는 재생성 루프"**에 해당한다. 턴 간 상태를 보유하지 않고 Tool을 실행하지 않으므로 `OQ-015`("AI Service는 무상태 조언자")를 위반하지 않는다.
+
+### 1. Request
+
+```
+POST /internal/ai/search-reductions
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| currentN | integer | O | 현재 탐색공간 크기. Backend가 계산한 값. **참고값이며 AI Service는 이 값을 쓰지 않는다** — `cards`로 직접 곱해 다시 센다(라운드마다 어차피 다시 세야 하고, 받은 수와 실제 데이터가 어긋나면 실제가 정본이다, `FR-AI-010`) |
+| targetN | integer | O | **목표 크기. Backend가 정한다** — AI가 정하지 않는다 |
+| floorN | integer | O | 다양성 하한. 이 밑으로는 줄이지 않는다 |
+| operatingPolicy | String(ENUM) | O | `KEEP_RESERVE` \| `MAX_REVENUE` |
+| cards | Array | O | 카드별 허용월과 점수 |
+| cards[].cardId | String | O | 카드 식별자 |
+| cards[].locked | boolean | O | `true`면 이 카드의 월을 건드리지 않는다 |
+| cards[].months | Array | O | 허용 시작 월 목록 |
+| cards[].months[].month | String | O | `YYYY-MM` |
+| cards[].months[].score | integer | O | **0~100 정규화 점수.** Backend가 계산한다 (아래 §3) |
+| maxRounds | integer | O | 축소 라운드 상한. 기본 3 |
+
+> [!IMPORTANT]
+> **금액 원본·계좌·거래를 전달하지 않는다** (`NFR-034`, `FR-AI-019`). 점수는 0~100으로 정규화된 값이며 원 단위 금액이 아니다.
+> **`targetN`·`floorN`·`maxRounds`를 AI가 정하지 않는다.** 탐색 상한은 숫자 판정이다 (제1원칙, `NFR-013`).
+
+### 2. Response — 200 OK
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| reducedCards | Array | O | 축소 후 남은 카드별 허용월 |
+| reducedCards[].cardId | String | O | 카드 식별자 |
+| reducedCards[].months | Array&lt;String&gt; | O | 남긴 월 (`YYYY-MM`). **원본 `months`의 부분집합이어야 한다** |
+| resultN | integer | O | 축소 후 조합 수. **AI Service 내부의 결정론적 함수가 곱셈으로 계산한 값** |
+| rounds | integer | O | 실제로 돈 라운드 수 (0~`maxRounds`). `optimization_run.retry_no`·`reduction_rounds`에 기록된다 |
+| stopReason | String(ENUM) | O | `TARGET_REACHED` \| `FLOOR_REACHED` \| `LOW_YIELD` \| `MAX_ROUNDS` \| `BUDGET_EXHAUSTED` \| `PROVIDER_ERROR` |
+| targetReached | boolean | O | `resultN <= targetN` |
+
+**`N` 계산을 LLM이 하지 않는다.** 라운드마다 남은 조합 수는 **AI Service 내부의 결정론적 파이썬 함수**가 구해 모델에게 알려준다. LLM 산수 오류로 목표 미달을 "달성"으로 오판하면 소비자의 60초 예산이 터진다 (`FR-AI-010`).
+
+**루프 종료 조건 4가지** — ① `resultN <= targetN` ② `floorN` 도달 ③ 직전 라운드 대비 축소율이 하한 미만 ④ `maxRounds` 또는 20초 예산 소진. **예산이 소진되면 그때까지 줄인 결과를 `targetReached=false`로 반환한다** — 안 줄인 것보다 낫다.
+
+**`LOW_YIELD` 임계는 직전 라운드 대비 10% 미만 감소다.** 3라운드 상한에서 라운드당 10% 미만이면 최선의 경우에도 `N`이 30%가 채 못 줄어, 호출 비용과 지연을 더 쓸 값어치가 없다. 코드 상수이며 설정으로 빼지 않는다 — 같은 입력에 다른 결과가 나오면 `NFR-002`가 깨진다.
+
+**`PROVIDER_ERROR`는 제공자 장애(429·503·스키마 오류)로 루프가 끊겼지만 그때까지 줄인 결과가 유효할 때 쓴다.** `BUDGET_EXHAUSTED`와 나누는 이유는 원인이 다르기 때문이다 — 전자는 AI 제공자, 후자는 예산 설정이다. 한 코드로 묶으면 운영자가 원인을 잘못 읽는다.
+
+**라운드마다 남은 예산을 그 LLM 호출의 상한으로 넘긴다.** 제공자 호출 설정값(`LLM_TIMEOUT_SECONDS` 기본 20초)을 그대로 쓰면 라운드 하나가 20초 예산을 통째로 넘길 수 있고, 그때는 소비자(25초)가 먼저 끊어 **이미 줄여둔 결과까지 버려진다.** 남은 예산이 2초 미만이면 라운드를 시작하지 않는다 — 어차피 타임아웃인데 호출 비용만 나간다.
+
+### 3. 점수는 소비자가 계산한다
+
+`cards[].months[].score`는 Backend가 (카드 × 허용월) 단독 배치를 Simulation Engine으로 평가해 만든 값을 0~100으로 정규화한 것이다. **사전식이며 가중합이 아니다.**
+
+| 운영 유형 | 1순위 | 2순위 | 3순위 |
+|---|---|---|---|
+| `KEEP_RESERVE` | 월말 목표 미달 금액 | 미달난 달 수 | 최저 잔액 |
+| `MAX_REVENUE` | 12개월 계획 매출 합계 | 운영손익 | 최저 잔액 |
+
+`MAX_REVENUE`의 1·2순위는 `OQ-036`(엔진이 매출·운영손익을 만들지 않는다)으로 **현재 비어 있어 실질 기준이 최저 잔액 하나**다. 이때 소비자는 결과에 `goalEvaluation.status=NOT_EVALUABLE`과 `limitations`를 남긴다 (`BR-007`).
+
+### 4. 소비자가 지켜야 할 것
+
+- **최종 결과를 1회 재검증한다.** ① 남긴 월이 원본 허용월의 부분집합인가 ② 잠긴 카드를 건드리지 않았는가 ③ `resultN`이 실제와 맞는가. **실패하면 fail-closed** — 축소를 버리고 Track A 전수 탐색으로 강등한다.
+- **결과 상태는 `BEST_IN_REDUCED`다.** `OPTIMAL`이라 부르지 않는다 (`FR-AI-009`).
+- **장애·타임아웃·무응답이면 축소 없이 Track A로 간다.** 서비스가 멈추지 않는다 (`FR-AI-013`). 소비자 쪽 타임아웃은 AI 예산(**20초**)보다 길게 둔다 — 현재 구현은 25초다. 이 값을 AI 예산보다 짧게 잡으면 **정상 동작 중인 축소를 끊는다.**
+- **재현성**: `temperature=0`으로 호출하고, 산출된 축소 결과를 `optimization_run`에 저장해 같은 `(scenarioVersion, twinVersion, operatingPolicy)`면 재호출하지 않는다 (`NFR-002`).
+
+### 5. 오류
+
+`AI-I01`과 같다. 소비자는 모든 오류를 **축소 없이 Track A 전수 탐색**으로 흡수한다 (`OQ-016`).
+
+**한 라운드도 줄이지 못했으면 `422 AI_SCHEMA_ERROR`다.** 모델이 응답은 했지만 매 라운드 검증(부분집합·잠금·카드 집합)에 걸려 축소량이 0인 경우가 여기 해당한다. `200`에 `resultN == currentN`을 실어 보내면 소비자가 "줄였는데 그대로"와 "못 줄였다"를 구분할 수 없다 — 동작은 어차피 Track A 강등으로 같지만, **실패가 성공으로 위장되면 지표에서 원인이 사라진다.** 제공자 오류(429·503)가 원인이면 그 코드를 그대로 돌려준다 — `422`로 덮지 않는다.
 
 ---
 

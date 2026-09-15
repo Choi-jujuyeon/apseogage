@@ -529,14 +529,17 @@ Authorization과 Idempotency-Key는 필수다. 서버는 현재 사용자·사�
 ### 4. 프런트 처리
 
 - 신규 202 또는 재사용 200의 Location을 사용한다. QUEUED/RUNNING은 JOB-01을 조회하고 SUCCEEDED는 resultRef를 연다.
-- 완료 후 저장 당시 결과와 최신 결과를 함께 유지해 변화량을 표시한다.
+- 완료 후 저장 당시 결과와 최신 결과를 함께 유지해 변화량을 표시한다. **변화량 필드는 [SCN-01](scn.md)의 `latestReevaluation.minimumMonthEndBalanceDelta`(금액 차이)와 `cashGapChange`(돈 마르는 시점 변화) 둘이다** (2026-09-14 OQ-047).
 
 ### 5. 백엔드·데이터 구현 메모
 
 - SAVED 전체를 순회하는 Scheduler를 MVP에 만들지 않는다.
 - scenarioId+scenarioVersion+twinVersion+engineVersion을 멱등 키에 포함하고 기존 완료 결과가 있으면 재사용한다.
+- > **2026-09-14 확정 (OQ-047) — 완료 Job 재사용을 접수 전에 조회한다.** `V9`의 부분 유니크 인덱스 `simulation_job_reevaluation_basis_uq (business_id, scenario_version_id, twin_version_no, engine_version) WHERE job_type='REEVALUATION'`가 이미 있으나 **현재 접수 코드는 `QUEUED`·`RUNNING`만 보는 `findActiveByRequestHash`만 조회한다.** 그래서 완료된 재평가가 있는 상태에서 같은 조건으로 재요청하면 INSERT가 인덱스에 걸린 뒤 `resolveExisting(...)`이 requestHash·키 기준으로만 찾아 canonical Job을 놓칠 수 있다. **접수 전에 이 인덱스 키로 완료 Job까지 조회해 `200 reused=true` + `resultRef`로 반환한다.** 생산자는 BE-039.
 - 키가 달라도 `(businessId, operationScope=REEVALUATION, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 그 키를 기존 canonical Job에 매핑해 `200 reused=true`를 반환한다.
-- 저장 당시 결과는 수정하지 않는다. 재평가 결과는 새 Result로 저장하고 최신 재평가 포인터만 갱신해 여러 재평가 이력을 보존한다 (FR-RES-012, FR-RES-020).
+- 저장 당시 결과는 수정하지 않는다. 재평가 결과는 **`result_type='REEVALUATED'`인 새 Run/Result**로 저장하고 최신 재평가 포인터만 갱신해 여러 재평가 이력을 보존한다 (FR-RES-012, FR-RES-020). `BR-048`의 불변성은 **DB 트리거로 강제되지 않으므로**(`prototype-v6.md` §144) 이 저장 경로가 지켜야 한다.
+- `scenario_evaluation`에 `evaluation_type='LATEST_REEVALUATION'` 행을 추가하고 **`previous_evaluation_id`·`latest_twin_version_id`·`delta_summary`를 채운다** — 세 컬럼 모두 `V1`에 이미 있으나 현재 INSERT 컬럼 목록에 없어 항상 `NULL`이다. `is_stale`도 현재 리터럴 `false`이며 최신 Twin 비교로 판정해야 한다.
+- **저장 경로가 `FINAL`만 허용한다.** `JdbcScenarioLifecycleRepository.finalResult(...)`가 `result_type != 'FINAL'`이면 `RESULT_NOT_FOUND`를 던져 `REEVALUATED` 결과를 붙일 수 없다. `FINAL`·`REEVALUATED` 둘 다 허용하도록 완화한다 (`PREVIEW` 거부는 유지 — `BR-016`). 참고로 `SimulationResultReadTool`은 이미 `IN ('FINAL','REEVALUATED')`로 둘 다 읽는다.
 - 재평가 성공이 SAVED를 자동으로 ACTIVE로 바꾸지 않는다. 활성화는 사용자 명시 동작(RES-02)뿐이다.
 - 진행 정보는 `PREPARING → CALCULATING(unit=PERIOD) → SAVING(unit=RESULT)`이며 실행 제한은 기본 60초다.
 - 사용자 요청 재평가는 ACTIVE 자동 재평가보다 Worker 우선순위가 높다.

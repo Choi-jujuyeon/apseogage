@@ -443,9 +443,12 @@ class SimulationJobWorkerTest {
 		}
 
 		@Test
-		@DisplayName("아직 실행 경로가 없는 OPTIMIZATION 은 재시도 불가 실패다 — 재시도 버튼을 띄우지 않는다")
-		void optimizationNotYetSupported() {
-			String jobId = accepted("w-f4", JobType.OPTIMIZATION, Map.of());
+		@DisplayName("아직 실행 경로가 없는 REEVALUATION 은 재시도 불가 실패다 — 재시도 버튼을 띄우지 않는다")
+		void reevaluationNotYetSupported() {
+			// OPTIMIZATION 은 BE-033(Spec 2026-09-14-be033-auto-placement-candidate-search)으로
+			// 실행 경로가 생겼다 — 이 테스트가 검증하던 "미지원 jobType" 대상을 REEVALUATION(OQ-019
+			// 미해결)으로 옮긴다. 같은 방어 분기(§PREPARING)를 REEVALUATION 으로 여전히 검증한다.
+			String jobId = accepted("w-f4", JobType.REEVALUATION, Map.of());
 
 			worker.dispatch(jobId);
 

@@ -57,9 +57,18 @@ class StructuredLlm:
         user: str,
         schema_name: str,
         schema: dict[str, Any],
+        temperature: float | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
         """스키마에 맞는 JSON 을 돌려준다.
 
+        :param temperature: 이 호출만 설정값을 덮어쓴다. `None`이면 설정값(`0.2`)을
+            쓴다. `AI-I04`(탐색공간 축소)처럼 재현성이 필요한 호출은 `0.0`을 넘긴다
+            (`NFR-002`) — 전역 설정을 낮추면 다른 호출의 표현력이 줄어든다.
+        :param timeout: 이 호출만 기다릴 최대 초. `None`이면 설정값(`20초`)을 쓴다.
+            **루프 안에서 부르는 호출은 남은 예산을 넘겨야 한다** — 설정값이 총예산보다
+            크면 라운드 하나가 예산을 통째로 넘겨버리고, 그때는 소비자가 먼저 연결을
+            끊어 이미 줄여놓은 결과까지 버려진다 (`AI-I04` §4).
         :raises LlmUnavailable: 키 미설정 · 타임아웃 · 5xx · 네트워크 오류
         :raises LlmRateLimited: 429
         :raises LlmSchemaError: 응답이 JSON 이 아니거나 스키마를 벗어남
@@ -76,7 +85,7 @@ class StructuredLlm:
                 {"role": "user", "content": user},
             ],
             "max_tokens": self._config.max_tokens,
-            "temperature": self._config.temperature,
+            "temperature": temperature if temperature is not None else self._config.temperature,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
@@ -88,7 +97,7 @@ class StructuredLlm:
         }
 
         try:
-            data = await self._post(payload)
+            data = await self._post(payload, timeout)
         except httpx.TimeoutException as exc:
             raise LlmUnavailable("LLM 응답이 예산을 초과했다") from exc
         except httpx.HTTPError as exc:
@@ -96,17 +105,21 @@ class StructuredLlm:
 
         return self._parse(data)
 
-    async def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post(self, payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         url = f"{self._config.base_url.rstrip('/')}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self._config.api_key}",
             "Content-Type": "application/json",
         }
+        effective_timeout = timeout if timeout is not None else self._config.timeout_seconds
 
         if self._client is not None:
-            response = await self._client.post(url, headers=headers, json=payload)
+            # 주입된 클라이언트에도 호출별 상한을 건다 — 클라이언트 생성 시점의 값으로
+            # 고정하면 루프가 남은 예산을 제어할 수 없다.
+            response = await self._client.post(
+                url, headers=headers, json=payload, timeout=effective_timeout)
         else:
-            async with httpx.AsyncClient(timeout=self._config.timeout_seconds) as client:
+            async with httpx.AsyncClient(timeout=effective_timeout) as client:
                 response = await client.post(url, headers=headers, json=payload)
 
         if response.status_code == 429:

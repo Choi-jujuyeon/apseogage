@@ -3,7 +3,7 @@
 > 상위 문서끼리 충돌하거나 결정이 필요한 항목을 여기에 남긴다.
 > **임의로 해결하지 않는다.** 기록하고 담당자에게 결정을 요청한다.
 >
-> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-11 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설 · OQ-032 신설 · OQ-033 신설 후 BE-023 으로 RESOLVED · OQ-034 신설 · OQ-035 신설 · OQ-036 신설 · OQ-037 신설 · OQ-038 신설 · OQ-039 신설 · OQ-040 신설)
+> 최초 작성: 2026-09-08 · 최종 갱신: 2026-09-14 (OQ-020 RESOLVED · OQ-021 신설 · OQ-022 신설 후 BE-023 으로 RESOLVED · OQ-026~030 신설 · OQ-031 신설 · OQ-032 신설 · OQ-033 신설 후 BE-023 으로 RESOLVED · OQ-034 신설 · OQ-035 신설 · OQ-036 신설 · OQ-037 신설 · OQ-038 신설 · OQ-039 신설 · OQ-040 신설 · OQ-041 신설 후 BE-032 로 RESOLVED · **OQ-042 신설(2026-09-14, BE-033)** · OQ-031·OQ-036 에 BE-033 범위 축소 기록)
 >
 > **OQ-026~030 은 원래 021~025 였다.** 227(Seed/Backtest)이 같은 번호를 쓰고 있어 2026-09-10 에 재번호했다. 그쪽 참조가 생성기(`infra/seed/tools/generate_seed.py`)와 데이터 파일(`scenario-inputs.json` 의 `openQuestion`)에 박혀 있어, 옮기면 seed 재생성이 필요하다. 내 참조는 전부 평문이라 **비켜 준 쪽이 내 쪽**이다.
 >
@@ -486,7 +486,13 @@ Optimization은 후보를 생성하기 전에는 전체 후보 수를 모른다.
 > V3 는 이미 적용된 Migration 이라 주석을 고치면 checksum 이 바뀌어
 > `validate-on-migrate: true` 에 걸린다. **고치지 않는다** — 이 각주로 대신한다.
 
-**상태**: `OPEN` — 최태선(Job 접수) · Scenario 도메인 담당자 결정 필요
+**상태**: **`PARTIALLY RESOLVED`** — **접수 경로 채택으로 결정 1 해소 (2026-09-14 감사 확인)** · 워커 실행 경로만 남음 (BE-039)
+
+> **2026-09-14 갱신.** 아래 "지금 상태"는 더 이상 사실이 아니다.
+> **결정 1("접수 경로 vs 워커")은 `접수 경로`로 확정됐고 코드에 반영됐다** — `SimulationJobIntake.java:151`이 `scenarioVersions.historical(...).versionId()`로 `scenario_version_id`를 채우고, `V9__simulation_job_twin_version_no_rename.sql`이 `simulation_job_reevaluation_basis_ck`를 `twin_version_no` 기준으로 재생성했다. `SimulationJobWorkerTest.java:451`이 실제 intake를 통해 REEVALUATION Job을 접수해 dispatch까지 가는 것으로 CHECK 통과를 증명한다.
+> **결정 2("누가 트리거하는가")도 해소됐다** — `RES-04`가 `USER_OPENED`·`USER_REQUESTED`(BE-039), `FINANCIAL_TWIN_UPDATED` Consumer가 `TWIN_UPDATED`(BE-041)로 갈렸다(`BR-048`·`FR-RES-021`).
+> **남은 것은 워커 실행 경로 하나다** — `SimulationJobWorker.java:298`이 아직 `REEVALUATION`을 `ENGINE_EXECUTION_FAILED(retryable=false)`로 막는다. 이것이 **BE-039의 범위**이며 `OQ-047`로 이어진다.
+> `V4` 주석의 옛 서술은 checksum 때문에 고치지 않는다 — 이 각주로 대신한다.
 
 ### 어떻게 드러났나
 
@@ -1031,6 +1037,8 @@ BR-002, BR-003, NFR-001
 
 **반영해야 할 곳(결정 시)**: `docs/api-spec/internal/financial.md` §FIN-I01, `docs/api-spec/endpoints/twin.md` §TWIN-05, `docs/api-spec/endpoints/sim.md` §SIM-02, `docs/요구사항 정의서.md#work-be-022`, BE-022 Spec.
 
+**2026-09-14 추가 — BE-033이 필요로 하는 최소 범위**: BE-033(자동 배치 후보 탐색)은 이 항목 전체가 아니라 **`monthly[].revenue` 12칸 하나**만 있으면 된다. `cost`·`operatingExpense`·`operatingResult`는 BE-025(공헌이익 비교)가 필요한 것이지 BE-033 범위가 아니다. 그 12칸이 BE-033의 **세 곳을 동시에** 막고 있다 — ① 매출 나비효과(`REVENUE_RATE_CHANGE`의 `rateBasis=BASELINE_REVENUE`, `card-effect.md` §101) ② `KEEP_RESERVE` 목표선(`max(storeReserveWish, baselineRevenue × ratio)`, BR-046) ③ `MAX_REVENUE` 순위(12개월 계획 매출 합계, BR-040). 받는 자리는 이미 있다(`MonthlyGoals.baselineRevenue`, `SimulationJobWorker`의 `baselineRevenue = null` 하드코딩). **요청을 이 12칸으로 좁히면 Financial 합의가 빨라진다.**
+
 **번호 부여 근거**: 처음엔 이 문서의 다른 브랜치 참조를 확인하지 않고 `OQ-026`을 썼다가, `origin/Develop`이 이미 그 번호를 AI 계열(`AI-14`)에 쓰고 있어 `OQ-031`로 재번호했다 — "갱신 규칙"이 요구하는 교차 브랜치 확인을 건너뛴 결과다.
 
 ---
@@ -1245,6 +1253,8 @@ BE-022의 `coverageThrough`와 같다 — **필수 입력으로 요구하고 없
 
 **추천**: 1안. `OQ-031`을 결정할 때 같은 자리에서 필드까지 확정한다 — 두 번 물을 일이 아니다.
 
+**2026-09-14 추가 (BE-033)**: 위 표의 세 행 중 **BE-033을 막는 것은 세 번째 행(`goalEvaluation`)뿐이고, 그중에서도 `monthly[].baselineRevenue`만 있으면 된다.** 나비효과가 `REVENUE_RATE_CHANGE`(분모 = 기본 예상 매출)와 `EXPENSE_RATE_CHANGE`(분모 = 기준 비용) 둘뿐이라, **어느 카드가 매출을 늘렸는지 우리가 안다.** 따라서 `계획매출[m] = baselineRevenue[m] × (1 + Σ 적용 중인 REVENUE_RATE_CHANGE)`로 BR-040의 `MAX_REVENUE` 기준을 **`variableCost`·`contributionMargin` 없이** 만들 수 있다. `잔액`이나 `cashIn`으로 대체하는 안은 여전히 배제한다 — 대출 유입(`take-loan` 프리셋이 실재한다)과 비용 절감을 매출과 구분하지 못해 FR-OPT-007에 걸린다.
+
 ---
 
 ## OQ-037 — BE-023 이후 SIMULATION Job이 실제 FIN-I01 응답으로는 항상 실패한다
@@ -1330,6 +1340,8 @@ BE-023 이전에는 `SimulationJobWorker`가 이 메서드를 부르지 않았�
 
 **상태**: `OPEN` — Auth(`core.store` 소유) · Gateway · Simulation 합의 필요 · 제기: 2026-09-11 (BE-027 문서 감사)
 
+> **2026-09-14 범위 결정 (사용자)**: 입력 경로 신설은 **BE-034 범위 밖**이다. 같은 날 OQ-042를 2안으로 확정해 `minimumReserve`는 **Hard Constraint가 아니라 Soft Target 감점 입력**이 되었으므로, 값이 0원이어도 후보가 잘못 제거되지 않는다. BE-034는 0원 기준으로 구현하고 이 OQ는 `OPEN`으로 남긴다. 다만 `BR-006`·`FR-SIM-006`의 최소 유지 잔액 위반 판정은 **입력 경로가 생기기 전까지 실효가 없다.**
+
 **관련 Requirement**: `FR-SIM-006`(최소 유지 잔액 위반 최초 시점) · `FR-SIM-007` · `BR-006`(위반은
 `minimumReserveAmount` 미만) · `BR-007`(월별 보유 목표) · `BR-046`(목표 = `max(희망 잔액, 매출×비율)`) ·
 `FR-TWIN-020`(30일 최소 유지 잔액 선과 최초 위반일)
@@ -1385,3 +1397,548 @@ javadoc도 그렇게 적어 뒀다 — *"SIM-01·FIN-I01 어디에도 없어 `in
 **추천**: **2안.** `twinVersion`·`scenarioVersion`을 클라이언트 필수로 올린 2026-09-09 결정과 달리,
 `minimumReserve`는 **사용자가 화면에서 고른 값이 아니라 매장 설정값**이라 클라이언트가 정본을 쥘
 이유가 없다. Gateway는 이미 같은 요청에서 Auth를 부르므로 호출이 늘지 않는다.
+
+---
+
+## OQ-041 — FR-OPT-006/BR-046의 "명시적 최소 현금 Hard Constraint", BE-032/CARD-06 기본 흐름에는 별도 입력값을 두지 않는다
+
+**상태**: `RESOLVED` (2026-09-14, 2026-09-14 정정) — 결정: 최태선 (BE-032 담당) · 제기: BE-032 Spec 작성 중
+
+**관련 요구사항**: FR-OPT-006(Highest), FR-OPT-010(Highest), BR-046
+
+### 문제
+
+FR-OPT-006과 BR-046은 둘 다 "현금 부족(잔액 음수)"과 "명시적 최소 현금 Hard Constraint"를
+별개 항목으로 나열한다.
+
+> FR-OPT-006: "부채·날짜·현금 부족·**명시적 최소 현금** Hard Constraint를 검사하고 희망 보유
+> 목표와 구분해야 한다."
+> BR-046: "희망 목표는 Soft Target, **현금 부족 금지와 명시 Hard Constraint는 필수**이며 …"
+
+문언만 보면 사용자가 0원보다 높은 임의의 하한선을 시나리오마다 설정할 수 있다는 것처럼 읽을
+여지가 있었다. **CARD-05/06(BE-032 기본 흐름)** 어느 계약에도 그런 별도 금액 입력 필드는 없다
+— `search_policy.financial_constraints`를 포함해 입력받을 자리가 없다.
+
+### 정정 (2026-09-14) — 승격 메커니즘은 실제로 존재한다, 다만 BE-032 범위가 아니다
+
+최초 결정은 "승격 메커니즘 자체가 없다"고 판단했으나 틀렸다. `docs/api-spec/endpoints/opt.md`
+[OPT-01]("이 미래 살리기" 탐색, 최태선 담당, BE-033/034/035 계열)에 이미 `goal: NO_CASH_GAP |
+KEEP_MINIMUM_RESERVE` 필드가 있다. FR-OPT-006이 말하는 "명시적 최소 현금 Hard Constraint"는
+**바로 이 `goal=KEEP_MINIMUM_RESERVE` 선택**이다 — 별도 금액을 새로 입력받는 게 아니라, 같은
+`storeReserveWish` 값을 OPT-01 탐색 한정으로 Soft Target에서 Hard Constraint로 승격시키는
+모드 스위치다(`opt.md` "v6 두 목표와 개선안의 관계" 절 — *"KEEP_MINIMUM_RESERVE는 사용자가
+명시적으로 보유 목표를 Hard Constraint로 승격해 재탐색할 때만 사용한다"*).
+
+### 결정
+
+- **BE-032/CARD-06 기본 흐름**: `storeReserveWish`는 항상 Soft Target이다. 승격 선택지가 없고
+  미달해도 후보를 유지·점수만 낮춘다. 이 범위에서 하드 제약은 월말 잔액 < 0원(Cash Gap,
+  BR-005/FR-SIM-005, 이미 엔진에 구현됨) 하나뿐이다. 월 순현금흐름이 일시적으로 음수인 것만으로는
+  후보를 제외하지 않는다(FR-SCN-028·BR-046과 일치).
+- **OPT-01/BE-034 탐색 흐름**: `goal=KEEP_MINIMUM_RESERVE`를 고르면 같은 `storeReserveWish`가
+  그 탐색 한정으로 Hard Constraint가 된다. 이건 기존 계약(`opt.md`)에 이미 있으므로 이 OQ가 새로
+  만드는 게 아니라 재확인이다.
+- BE-032는 이 승격 여부를 저장하지 않는다 — `goal`은 OPT-01 요청 필드이지 ScenarioVersion/
+  OperatingPolicy에 영속되는 값이 아니다.
+
+| 흐름 | 판정 | 처리 |
+|---|---|---|
+| CARD-06 기본(BE-032) | 월말 잔액 < 0원 (Cash Gap) | 후보 제외 |
+| CARD-06 기본(BE-032) | 월말 잔액 < 희망 잔액(storeReserveWish) | 후보 유지, 점수 감점(Soft Target) |
+| CARD-06 기본(BE-032) | 월 순현금흐름 < 0원 (월말 잔액은 0 이상) | 후보 유지 |
+| OPT-01 `goal=KEEP_MINIMUM_RESERVE` | 월말 잔액 < 희망 잔액(storeReserveWish) | 후보 제외 (승격된 Hard Constraint) |
+
+### 영향
+
+- CARD-05(탐색 정책 수정)·CARD-06(운영 유형 적용)에 하드 제약 입력 필드를 추가하지 않는다.
+- `search_policy.financial_constraints`는 이번 범위(BE-032)에서 값을 채우지 않는다 —
+  신규 대출 허용 여부(FR-OPT-011) 등 다른 명시 제약은 이 결정과 별개로 판단한다.
+- BE-034(Hard Constraint Validator)는 흐름별로 다르게 판정한다 — CARD-06 기본 흐름에서 나온
+  결과는 Cash Gap만 제외 조건, OPT-01에서 `goal=KEEP_MINIMUM_RESERVE`로 들어온 탐색은
+  희망 잔액 미달도 제외 조건으로 삼는다. 이 분기는 `opt.md`에 이미 있던 계약이며 BE-034 구현 시
+  새로 만드는 게 아니라 그대로 따른다.
+
+**반영 위치**: `docs/specs/2026-09-14-be032-operating-policy-and-card-schedule-storage.md`,
+`docs/api-spec/endpoints/card.md` [CARD-06] §4, `docs/api-spec/endpoints/opt.md` [OPT-01]
+
+---
+
+## OQ-042 — OPT-01 폐기로 희망 잔액의 Hard Constraint 승격 경로가 비었다
+
+**상태**: `RESOLVED` — **2안 채택 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14
+
+**관련 요구사항**: `FR-OPT-006`(부채·날짜·현금 부족·명시적 최소 현금 Hard Constraint를 검사하고 희망 보유 목표와 구분) · `BR-046`(희망 목표는 Soft Target, 명시 Hard Constraint는 필수) · `FR-OPT-010`
+
+**관련 OQ**: `OQ-041`(이 항목의 전제). OQ-041의 결론이 OPT-01 폐기로 무효가 되어 생긴 후속이다.
+
+### 문제
+
+`OQ-041`은 2026-09-14에 이렇게 결론지었다.
+
+> CARD-06 기본 흐름에서 희망 잔액(`storeReserveWish`) 미달은 항상 Soft Target(`TARGET_SHORTFALL`)이다.
+> 희망 잔액을 **Hard Constraint로 승격**하는 탐색은 `OPT-01`의 `goal=KEEP_MINIMUM_RESERVE`다.
+
+같은 날 BE-033 설계 결정으로 **`OPT-01`이 `DEPRECATED`가 되었다.** 그 결과 승격 경로가 가리키던 곳이 사라졌고, `FR-OPT-006`이 요구하는 "명시적 최소 현금 Hard Constraint"를 사용자가 지정할 방법이 **현재 계약에 없다.**
+
+`CARD-06` 요청 필드는 `operatingPolicy` · `autoPlace` · `expectedScenarioVersion` · `expectedTwinVersion` 넷뿐이고 `goal`에 해당하는 입력이 없다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| 1 | **`CARD-06` 요청에 `goal`(`NO_CASH_GAP` \| `KEEP_MINIMUM_RESERVE`)을 추가**해 OPT-01의 승격 신호를 그대로 흡수한다 | 계약 변경 1필드. OQ-041의 "별도 금액 입력이 아니라 `goal` 선택 자체가 승격 신호"라는 성질이 보존된다. CARD-06 담당(박상은) 합의 필요 |
+| 2 | MVP에서 승격 기능을 **제외**하고 `FR-OPT-006`의 해당 절을 범위 밖으로 명시한다 | 요구사항 약화라 팀 결정이 필요하다(CLAUDE.md §10). Hard Constraint는 Cash Gap 하나로 고정된다 |
+| 3 | `OPT-01`을 폐기하지 않고 승격 전용 경로로 남긴다 | BE-033 결정을 되돌린다. 접수 경로가 둘로 갈려 멱등성·Job 범위가 이원화된다 |
+
+**추천이었던 것**: 1안.
+
+### 결정 (2026-09-14, 사용자)
+
+**2안 채택 — 승격 기능을 MVP에서 제외한다.**
+
+- **Hard Constraint는 Cash Gap(월말 잔액 < 0원) 하나로 고정한다.** 모든 흐름에서 동일하며 OQ-041이 설계했던 "흐름별 분기"는 분기 대상이 없어져 **단일 규칙으로 축소**된다.
+- 희망 잔액(`storeReserveWish`) 미달은 **언제나 Soft Target**이다 — 후보를 제거하지 않고 `goalEvaluation.status=TARGET_SHORTFALL`로 미달 월·금액을 표시해 감점만 한다.
+- `CARD-06`에 `goal` 필드를 **추가하지 않는다.** `opt.md`의 `goal` enum에 남은 `KEEP_MINIMUM_RESERVE`는 실제로 들어오지 않는 값이다.
+
+**채택 이유**: 1안으로 필드를 뚫어도 **값을 채워줄 입력 UI가 프론트에 없다**(2026-09-14 조사에서 `goal`·`storeReserveWish` 입력 0건). 죽은 필드를 계약에 추가하면서 타 담당자(박상은) 소유 문서 변경과 합의 대기를 감수할 실익이 없다. 3안은 같은 날 내린 BE-033의 접수 경로 일원화 결정을 되돌린다.
+
+**요구사항 축소 기록 (CLAUDE.md §10)**: `FR-OPT-006`의 "**명시적** 최소 현금 Hard Constraint" 절은 **MVP 범위 밖**이다. 같은 조의 나머지(현금 부족 검사, 희망 보유 목표와의 구분)는 BE-034가 충족한다. `BR-046`의 "명시 Hard Constraint는 필수"도 같은 범위에서 유예된다. 승격이 필요해지면 1안(`CARD-06`에 `goal` 추가)을 그대로 꺼내 쓸 수 있도록 **구조를 막지 않는다.**
+
+**반영 완료**: `docs/요구사항 정의서.md#work-be-034`, `docs/requirements/FR-OPT.md`(FR-OPT-006·011 주석), `docs/api-spec/endpoints/card.md`(CARD-06 §3·§4), `docs/api-spec/endpoints/opt.md`(§v6, OPT-02 `resultState`), `docs/specs/2026-09-14-be034-hard-constraint-validator.md`
+
+### 함께 확정된 사항 (2026-09-14, 사용자)
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| `minimumReserve` 입력 경로 (OQ-040) | **BE-034 범위 밖.** 값이 채워지기 전까지 목표 미달 감점은 0원 기준으로 동작한다. OQ-040은 `OPEN` 유지 | 입력 API 신설은 3 SP 심판 업무의 범위를 넘는다. 위 결정으로 이 값은 하드 제약이 아니므로 0원이어도 시스템이 깨지지 않는다 |
+| 실행 월 **미선택** | 오류가 아니라 미완성 초안. 저장은 허용하고 **Job 접수 시점에 `422 INCOMPLETE_CARD_EXISTS`로 거부**한다. 요구사항 정의서 BE-034 문구에서 "누락"을 제거 | `common.md`의 "일정 미정 초안은 보존" 정책·기존 `CardExecutionValidator` 구현과 일치. 저장 단계 거부는 5단계 편집기의 초안 작성을 불가능하게 하고, 실행 중 실패는 프론트의 "접수 불확실 → 재시도" 루프에 빠진다 |
+| 실행 월 **중복·형식·허용 월 밖** | `422 INVALID_EXECUTION_MONTHS` 유지. `CARD-06` §3 오류표에 누락돼 있던 행을 추가 | 기존 코드·계약과 일치 |
+| 잠금 이동 거부 코드 | **`CARD_LOCKED`로 통일.** `card.md` 2곳(CARD-03·CARD-07)의 `LOCKED_CARD_MOVE_NOT_ALLOWED`를 치환 | 후자는 `common.md` §8.4에도 `ErrorCode` enum에도 등재된 적이 없어 프론트가 분기할 수 없다. 두 경우의 사용자 메시지가 동일해 구분 실익이 없다 |
+| `FR-OPT-011`(신규 대출 허용) | **MVP 제외.** 신규 대출은 후보로 만들지 않는다. BE-034 관련 요구사항에서 삭제 | 입력 경로가 어느 API에도 없고 담당이 미확정이었다. FR-OPT-006과 같은 이유 |
+| 불가능 상태 필드 | **`resultState`로 통일.** `OPT-02` 응답에 `resultState`를 추가하고 `feasible`은 하위 호환 파생 필드로 강등 | `feasible`은 2값이라 `OPTIMAL`/`BEST_IN_REDUCED`/`BEST_SO_FAR`를 구분하지 못한다. `card.md`가 이미 `resultState`를 쓰고 있어 그쪽으로 맞추면 두 계약이 같은 필드를 공유한다 |
+| `CARD-06`/`CARD-07` `REVIEW` 상태 | **`READY` 전환을 기다리지 않고 현재 계약으로 착수한다.** BE-032 때와 동일 방침 | BE-032/033을 같은 방침으로 만들었다. BE-034만 대기하면 셋의 계약 기준이 어긋난다. **리스크**: 이후 박상은 협의로 `card.md`가 바뀌면 재조정 필요 |
+
+---
+
+## OQ-043 — 추천안 관점 3종이 구형 3유형의 잔재라 운영 유형 2종과 어긋난다
+
+**상태**: `RESOLVED` — **2관점 채택 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (BE-035 문서 감사)
+
+**관련 요구사항**: `FR-AI-007`(안정성·일정 유지·성장 유지 Rescue Plan 최대 3개) · `FR-RES-003`(최대 3개 동시 비교) · `FR-OPT-008`(두 운영 유형의 추천 배치 비교) · `BR-040`(운영 유형 2종)
+
+**관련 문서**: `docs/api-spec/endpoints/opt.md` [OPT-02] `plans[].perspective` · `docs/ERD.sql` `simulation.optimization_candidate.perspective` · `docs/api-spec/endpoints/ai.md` §Rescue Plan 관점 · 화면 `SCR-10`
+
+**관련 OQ**: 없음
+
+### 문제
+
+운영 유형은 구형 3종(`STABLE`/`BALANCED`/`GROWTH` — 안정형/균형형/성장형)에서 **2종(`KEEP_RESERVE`/`MAX_REVENUE`)으로 확정**됐다(`prototype-v6.md` §25, 요구사항 정의서 BE-032 완료 기준 "구형 3유형은 이력 조회 전용").
+
+그런데 추천안(Rescue Plan)의 `perspective`는 여전히 **3종(`STABILITY`/`SCHEDULE`/`GROWTH`)**이다. 문서는 "운영 유형과는 다른 축"이라고 방어한다(`ERD.sql` `optimization_candidate.perspective` 주석, `opt.md` §v6). 그러나 이름이 구형 3유형과 거의 겹치고(`GROWTH`가 양쪽에 있다), 유형을 2개로 줄인 단순화의 취지와 어긋난다.
+
+사용자 관점에서도 깨진다 — **"지키기형"을 고른 사용자에게 결과가 "일정 유지 우선안"을 내밀면 무슨 축인지 알 수 없다.**
+
+한편 `FR-OPT-008`은 애초에 이렇게 요구한다:
+> "동일 입력 기준으로 **지키기형·최고 매출형의 추천 배치를 비교**하고 사용자가 한 안을 선택할 수 있어야 한다. **동일 배치는 중복 안내한다.**"
+
+즉 요구사항 자체가 **2개를 나란히 놓고 비교하라**고 말하고 있었다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| 1 | 3관점 유지 (`STABILITY`/`SCHEDULE`/`GROWTH`) | 문서 주장대로 "다른 축"을 지킨다. 구형 잔재가 남고 사용자가 두 축을 혼동한다 |
+| 2 | **2관점으로 통일** (`KEEP_RESERVE`/`MAX_REVENUE`) | `FR-OPT-008`과 정확히 일치. 유사 후보 제거가 크게 단순해진다 — 서로 다른 기준의 1등이라 자연히 다르고, 같으면 "동일 배치"로 안내하면 된다 |
+| 3 | 관점 라벨 제거, 순위순 N개 | 사용자가 "왜 이 순서인지"를 알 수 없다 |
+
+### 결정 — 2안 채택
+
+- **추천안(`OPT-02 plans[]`)은 정확히 2개다** — `KEEP_RESERVE` 기준 1등, `MAX_REVENUE` 기준 1등.
+- 두 유형이 **같은 배치**를 가리키면 후보를 하나만 남기고 **"두 유형 추천이 같습니다"로 안내**한다(`FR-OPT-008`).
+- `perspective` enum을 `KEEP_RESERVE` \| `MAX_REVENUE`로 교체한다.
+
+**채택 이유**: `FR-OPT-008`이 원래 요구하던 형태이며 "동일 배치는 중복 안내한다"까지 그대로 들어맞는다. 별도의 유사도 임계값·다양성 계산을 설계할 필요가 없어져 BE-035의 범위가 줄어든다. 사용자에게도 "안전하게 가면 이것, 매출 노리면 이것"이 가장 이해하기 쉽다.
+
+**요구사항 축소 기록 (CLAUDE.md §10)**: `FR-AI-007`·`FR-RES-003`·화면 `SCR-10`의 **"최대 3개"를 "최대 2개"로 낮춘다.** `FR-AI-007`의 "안정성·일정 유지·성장 유지" 3관점 서술도 2관점으로 교체한다. 세 번째 Trade-off 축이 필요해지면 enum 확장으로 되돌릴 수 있도록 **구조를 막지 않는다.**
+
+### 함께 확정된 사항 (2026-09-14, 사용자)
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| `FR-SIM-023`(개선안 재계산) | **유지.** "다시 계산한 후보"는 조회 시점 재실행이 아니라 "AI가 지어낸 숫자가 아니라 Engine이 계산한 후보"라는 뜻이다 | 후보는 `optimization_candidate.simulation_result_id`로 이미 영속화된다. 인수 조건 "AI가 숫자를 임의 생성하지 않는다"가 근거. 조회는 저장된 후보를 꺼내는 것이라 비용이 낮다 |
+| `SIM-02 improvementSuggestions` 개수 | **상위 10개**를 순서대로 내려준다(`is_duplicate=false` 중 순위순) | 프론트가 "다음 안 보여주기"로 하나씩 순환 표시한다. 10개를 한 번에 내려주고 **서버는 순환 상태를 보유하지 않는다** — 세션 상태를 만들면 새로고침·기기 변경에서 깨진다 |
+| 개선안 화면 전환 | "목록 전체 펼침" → "하나씩 + 다음 보기"는 **FE-014(박재명) 범위** | 백엔드는 10개 제공까지. 타 담당자 소유 화면을 무단 변경하지 않는다 |
+| `optimization_candidate.score` | **`NULL`로 둔다.** 컬럼은 삭제하지 않고 ERD 주석만 교정 | 순위가 사전식이라 후보당 점수 스칼라가 존재하지 않는다(BE-033 `LexicographicRanking` — "가중합이 아니다"). 실제 점수는 (카드 × 허용월)당이며 열거 순서용이다. 컬럼 삭제는 마이그레이션을 유발한다 |
+| 허용오차 `e` | **기본값 5%.** 실측 후 조정 | BE-033 Spec이 값을 미정으로 남겼다(§5, §허용오차). 너무 작으면 밴딩이 무의미하고 너무 크면 1단계 기준이 사실상 무시된다 |
+| 후보 유지 개수 `K` | **20** | BE-033 Spec이 "대안 3개와 유사 후보 제거(BE-035) 여유를 고려해 정하되 이 Spec에서 확정하지 않는다"고 넘겼다. 추천안 2개 + 개선안 10개를 뽑고도 여유가 있다 |
+| BE-035 착수 시점 | **OQ-036(매출 축) 해소를 기다리지 않고 착수한다.** 순위 계산 자리를 비워둔 채 계약·유사 후보 표시·추천 선정 골격을 먼저 만든다 | 매출 숫자는 Financial 소유라 대기 시 스프린트를 통째로 잃는다. 도착 전까지 `NOT_EVALUABLE` 유지, 0원·추정 금지(BR-007) |
+| Rescue Plan 구성 소관 | **BE-035.** BE-036은 "유효 후보 0건일 때 재탐색"이 본업 | `FR-AI-007`·`FR-RES-003`이 두 업무에 동일 배정돼 있었다. BE-036의 선행이 BE-035다 |
+
+**반영 완료**: `docs/요구사항 정의서.md#work-be-035`
+**반영 예정**: `docs/requirements/{FR-OPT,FR-AI,FR-RES}.md`, `docs/api-spec/endpoints/{opt,sim}.md`, `docs/ERD.sql`(주석), Jira `S15P21A308-283`
+
+---
+
+## OQ-044 — BE-036의 실질 범위가 소진되어 업무가 비었다
+
+**상태**: `RESOLVED` — **BE-036 폐기 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (BE-036 문서 감사)
+
+**관련 요구사항**: `FR-OPT-009`(제한 재탐색, Highest) · `FR-OPT-012`(확장형 검색 모듈, Medium) · `FR-OPT-010`(불가능 상태)
+
+**관련 문서**: `docs/요구사항 정의서.md#work-be-036` · `docs/specs/2026-09-14-be034-hard-constraint-validator.md` §5 · `docs/api-spec/endpoints/{card,opt}.md`
+
+**관련 OQ**: `OQ-043`(BE-035 결정, 선행) · `OQ-036`(매출 축) · `OQ-040`(승인된 입력 출처 없는 값)
+
+### 문제
+
+BE-036 업무명은 "제한 재탐색·무해결 상태·확장형 검색 모듈"인데, 2026-09-14 감사 결과 **세 구성요소가 모두 소진됐다.**
+
+| 구성요소 | 상태 |
+|---|---|
+| **무해결 상태** (`FR-OPT-010`) | `FR-OPT.md:30`과 BE-034 Spec §5가 **BE-034 소유로 확정**. BE-036 완료 기준과 산출물이 겹쳐 두 업무가 서로 상대방 것이라고 가리키는 상태였다 |
+| **제한 재탐색** (`FR-OPT-009`) | 입력 경로가 없다 — `search_policy.max_retries`·`searchable_variables` 컬럼은 V1부터 있으나 유일한 입력 API인 `CARD-05`(박상은)가 미구현이고 프론트 호출 0건. 게다가 정본 `card.md:984`가 **"프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다"**고 명시해 사용자 트리거 재탐색을 금지한다 |
+| **확장형 검색 모듈** (`FR-OPT-012`) | 교체할 두 번째 Solver가 없다. 현재 `AutoPlacementSearch`·`RankSumEnumerator`·`CandidateEvaluator`·`LexicographicRanking`이 전부 `final class` + `static`이며, 인터페이스를 뽑는 것은 CLAUDE.md §8이 금지한 speculative abstraction이다. 살아있는 API 인용도 0건 — 유일한 인용처 `opt.md:33`이 `DEPRECATED`된 OPT-01의 요구사항 표다 |
+
+관련 요구사항이 문서상 15개였으나 실제로 BE-036에 남는 것은 `FR-OPT-009`·`FR-OPT-012` 2개뿐이었다.
+
+### 선택지
+
+| 안 | 내용 | 영향 |
+|---|---|---|
+| 1 | 원안 유지 | 아무도 만들지 않는 업무가 남는다. 매출 축(OQ-036)까지 막혀 있어 착수 자체가 불가 |
+| 2 | 범위 축소해 존치 (SP 3→1) | `FR-OPT-009` 하나만 남는데 그것도 계약이 금지한다 |
+| 3 | **폐기** | `FR-OPT-009`·`FR-OPT-012`를 MVP 제외로 확정. 무해결 상태는 BE-034가 마저 만든다 |
+
+### 결정 — 3안 채택 (폐기)
+
+- **BE-036을 폐기한다.** Jira `S15P21A308-291`은 본문에 폐기 사유를 남기고 상태 변경은 담당자가 직접 한다.
+- **`conflicts` 생성은 BE-034 소유로 확정한다.** BE-034 Spec §5의 생성 규칙(`{제약종류}({카드명} {실행월})`, 카드 오름차순 → 실행월 오름차순)을 그대로 구현한다.
+- **`minimumRelaxations`("뭘 풀면 가능해지는지")는 MVP 제외한다.** 항상 빈 배열이다.
+
+**채택 이유**: 세 구성요소가 각각 다른 이유로 소진됐고 남은 것이 없다. `conflicts`는 탐색 시작 시점에 이미 알고 있던 입력(잠긴 카드·허용월·고정 조건)을 나열하는 것이라 BE-034 범위 안에서 싸게 끝난다. 반면 `minimumRelaxations`는 "어느 제약을 얼마나 풀면 해가 생기는지"를 역산해야 해서 별도 탐색이 필요하다 — 사용자는 `conflicts` 목록만으로도 무엇을 풀어야 할지 판단할 수 있다.
+
+**요구사항 축소 기록 (CLAUDE.md §10)**:
+
+- **`FR-OPT-009`(제한 재탐색) — MVP 제외.** Highest이지만 입력 경로가 없고 정본 계약이 사용자 트리거를 금지한다. 사용자가 `conflicts` 안내를 보고 제약을 고쳐 CARD-06을 다시 호출하는 흐름으로 대체한다. 이는 새 `optimization_run`이므로 인수 조건의 "횟수와 변경 변수 기록"(`retry_no`·`retried_variables`)은 충족하지 않는다. **컬럼은 남겨두어 구조를 막지 않는다.**
+- **`FR-OPT-012`(확장형 검색 모듈) — MVP 제외.** 두 번째 Solver가 실제로 필요해질 때 인터페이스를 뽑는다.
+- **`FR-OPT-010`의 "최소 완화 조건" 절 — MVP 제외.** "충돌 조건 반환"은 BE-034가 충족한다. `E2E-05`의 인수 문장에서 최소 완화 조건 표시를 제외한다.
+
+### 함께 확인된 사항 (2026-09-14)
+
+| 항목 | 내용 |
+|---|---|
+| `INFEASIBLE` 판정이 `FR-OPT-010` 인수 조건을 어길 수 있다 | `AutoPlacementSearch.java:123-146` — 후보 목록이 비면 `INFEASIBLE`인데, 그 목록에서는 Cash Gap 위반뿐 아니라 `expansionResolved=false`·`goalEvaluable=false` 후보도 이미 빠져 있다. OQ-036으로 목표 평가가 전부 불가가 되면 **Cash Gap이 하나도 없어도 `INFEASIBLE`이 나온다.** 인수 조건 "희망 목표 미달만으로 `NO_VALID_PLACEMENT`를 반환하지 않는다"와 충돌한다 — **BE-034에서 두 원인을 분리해야 한다** |
+| `reduction_rounds` 컬럼 부재 | ~~`searchEvidence.reductionRounds`(`card.md:899`)를 영속할 컬럼이 DB에 없다(V1·V15 모두). AI-003(Track B 축소) 착수 시 마이그레이션이 필요하다~~ → **해소(2026-09-14)**: `V16__optimization_run_reduction_rounds.sql`이 `simulation.optimization_run.reduction_rounds INT NOT NULL DEFAULT 0`을 추가했고 `JdbcOptimizationRunRepository.save`가 `retry_no`와 함께 같은 값을 쓴다 (Spec `docs/specs/2026-09-14-ai003-track-b-search-reduction.md`) |
+| `retryCount` 설명 불일치 | `card.md:895`는 "AI 축소 재시도 횟수 (FR-OPT-009)", `opt.md:277`은 "재탐색 횟수"로 서로 다르다. `FR-OPT-003`(축소)과 `FR-OPT-009`(재탐색)는 정반대 방향인데 한 필드에 섞여 있다. `FR-OPT-009` MVP 제외에 따라 **`retryCount`는 AI 축소 카운터(AI-003 소유)로 일원화**한다 |
+| BE-033 잔여 | Worker의 `OPTIMIZATION` 차단(`SimulationJobWorker.java:272`)이 살아 있고 `optimization_run`·`optimization_candidate` 영속 코드가 0건이다. `optimization/{application,infrastructure,presentation}`이 빈 디렉터리다 |
+
+**반영 예정**: `docs/요구사항 정의서.md#work-be-036`·`#work-be-034`·`E2E-05`·오류처리 표, `docs/requirements/{FR-OPT,FR-AI,FR-RES,FR-SIM}.md`, `docs/api-spec/endpoints/opt.md`, `docs/specs/2026-09-10-simulation-golden-regression.md`, Jira `S15P21A308-291`
+
+---
+
+## OQ-045 — AI-003의 범위와 Track B 축소 루프의 소유권
+
+**상태**: `RESOLVED` — **축소 전용 재정의 + AI 루프 소유 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (AI-003 문서 감사)
+
+**관련 요구사항**: `FR-OPT-002`·`FR-OPT-003`(탐색공간 축소) · `FR-OPT-004`(모든 후보는 Engine으로 계산) · `FR-AI-009`(최적이라 강요 금지) · `FR-AI-010`(AI가 금융 숫자 만들지 않음) · `FR-AI-013`(AI 장애 시 서비스 유지) · `NFR-002`(결정론) · `NFR-013` · `NFR-034`
+
+**관련 문서**: `docs/요구사항 정의서.md#work-ai-003` · `docs/api-spec/internal/ai.md` §"AI Service의 위치"·§"LangGraph를 쓸 수 있는 범위" · `docs/specs/2026-09-14-be033-auto-placement-candidate-search.md` §6 · `docs/api-spec/endpoints/card.md` (CARD-06 `202` 경로)
+
+**관련 OQ**: `OQ-015`(AI Service 위치, 선행) · `OQ-016`(AI 장애 응답) · `OQ-036`(매출 축) · `OQ-043`·`OQ-044`
+
+### 문제
+
+AI-003("Engine 추천 실행 월·제약 미충족 사유 설명 구현")의 감사에서 세 가지가 드러났다.
+
+1. **원래 범위인 "설명"에 대응하는 API가 없다.** 실행 월 설명 문자열은 이미 Backend 소유 필드로 정의돼 있다 — `OPT-02 plans[].selectionReason`(BE-035), `CARD-06 placements[].reason`(BE-033). AI가 이 필드를 채우면 Engine 결과의 추적성이 깨진다(CLAUDE.md §7). 결과 설명은 별도로 `AI-06`(고대영)이 이미 구현을 끝냈다.
+2. **2026-09-14에 BE-033에서 이관된 Track B 축소의 내부 계약이 통째로 비어 있다.** `AI-I01`~`AI-I03` 어디에도 `N`·목표 `N`·(카드 × 월) 점수·우선순위 응답 스키마가 없고, `AI-I03`의 `target` enum에도 해당 값이 없다. 구현 0%.
+3. **루프 소유권이 문서마다 다르다.** BE-033 Spec §6은 "Spring이 루프를 돌고 AI는 우선순위만 준다"인데, 실무적으로는 AI가 라운드를 돌며 스스로 종료를 판정하는 편이 자연스럽다.
+
+### 결정
+
+**① AI-003을 Track B 탐색공간 축소 전용으로 재정의한다.** 업무명을 "CARD-06 Track B 탐색공간 축소 구현"으로 바꾼다. 관련 요구사항을 23개에서 9개로 교정했다.
+
+**② 루프는 AI가 소유한다.** Spring이 `AI-I04`를 **한 번** 호출하고, LangGraph가 그 단일 호출 안에서 최대 3라운드를 돌아 최종 축소안만 반환한다.
+
+이는 `OQ-015`를 뒤집지 않는다 — `internal/ai.md` §"LangGraph를 쓸 수 있는 범위"가 이미 **"단일 호출 안에서만 쓴다 — 프롬프트 체이닝, 구조화 출력 재시도, 조건부 분기, **상한 있는 재생성 루프**"**를 허용했고, 이 설계가 정확히 거기 해당한다. `OQ-015`의 5가지 근거를 모두 만족한다:
+
+| `OQ-015` 근거 | 이 설계에서 |
+|---|---|
+| AI가 루프를 소유하면 턴 간 상태를 들어야 한다 | 단일 호출 안이라 상태를 들지 않는다 |
+| 탐색 상한은 숫자 판정이다 | **`N_TARGET`은 Spring이 준다.** AI는 도달 여부만 판정 |
+| LLM은 Tool 실행 권한이 없다 | LangGraph 노드가 HTTP·DB를 부르지 않는다 |
+| 생성자와 검증자가 분리된다 | Spring이 최종 결과를 재검증한다(fail-closed) |
+| Job 워커가 루프의 자연스러운 주인 | Track A/B 분기와 전수 탐색 바깥 루프는 여전히 Spring |
+
+**다만 BE-033 Spec §6은 고쳐야 한다** — "몇 개를 남길지는 BE-033이 역산한다" · "매 라운드 BE-033이 검증한다" · "종료 판정은 BE-033이 수행한다" 세 문장이 뒤집혔다. 담당자가 BE-033 세션에 직접 수정을 지시했다.
+
+**③ `N` 계산은 LLM에게 맡기지 않는다.** 라운드마다 남은 조합 수는 AI Service 내부의 결정론적 파이썬 함수가 곱셈으로 구해 AI에게 알려준다. LLM 산수 오류로 목표 미달을 "달성"으로 오판하면 60초 예산이 터진다.
+
+**④ 검증은 두 겹이다.** LangGraph 내부에서 라운드마다 3항목 검증, Spring이 최종 1회 재검증(실패 시 축소를 버리고 Track A로 강등).
+
+**⑤ 예산 초과 시 부분 축소안을 반환한다.** 안 줄인 것보다 낫다. Spring 쪽 타임아웃 초과·AI 무응답이면 축소 없이 Track A.
+
+**⑥ 재현성**: 축소 호출은 `temperature=0`, 산출된 축소 결과를 `optimization_run`에 저장해 같은 `(scenarioVersion, twinVersion, operatingPolicy)`면 재호출하지 않는다.
+
+**⑦ (카드 × 허용월) 점수 기준을 확정한다.** Spring이 계산해 0~100으로 정규화한 뒤 넘긴다. 사전식이며 가중합이 아니다.
+
+| 운영 유형 | 1순위 | 2순위 | 3순위 |
+|---|---|---|---|
+| `KEEP_RESERVE` | 월말 목표 미달 **금액** | 미달난 **달 수** | **최저 잔액** |
+| `MAX_REVENUE` | 12개월 **계획 매출 합계** | 운영손익 | **최저 잔액** |
+
+`MAX_REVENUE`의 1·2순위는 `OQ-036`으로 비어 있어 **실질 기준이 최저 잔액 하나**다. 이는 `BR-040`이 금지한 "**잔액 합계**로 매출을 대신하기"가 아니다 — 합계가 아니라 최저값이며 `LexicographicRanking.rankMaxRevenue`가 이미 3순위로 쓰는 값이다.
+
+근거: `BR-046`이 "`MAX_REVENUE`의 비율 항은 0"이라 정했고 `OQ-040`으로 사업장 최소 유지 희망 잔액이 항상 0원이므로, `MAX_REVENUE`의 월말 목표선은 `max(0, 0) = 0`이다. **즉 목표 미달 금액·미달 달 수가 모든 후보에서 0이 되어 변별력이 없다** (Cash Gap 위반 후보는 이미 하드 제약으로 제거된 뒤다). 최저 잔액 말고는 줄 세울 값이 없다.
+
+**두 운영 유형 모두 Track B 축소를 사용한다.** 매출 자료가 없는 동안에는 결과에 `NOT_EVALUABLE` + `limitations`("매출 자료가 없어 매출 기준 평가를 건너뛰고 잔액 기준으로 후보를 줄였다")를 반드시 남긴다. 조용히 지키기형처럼 동작하지 않는다(`BR-007`). 매출이 도착하면 1순위가 그대로 살아나므로 순서를 바꿀 필요가 없다.
+
+**요구사항 축소 기록 (CLAUDE.md §10)**
+
+- **"추천 실행 월·제약 미충족 사유의 문장 설명" — MVP 제외.** 해당 문자열은 Engine이 이미 생산하며(`selectionReason`·`reason`), 결과 설명은 `AI-06`이 담당한다. AI가 Engine 결과 필드를 덮어쓰는 구조를 만들지 않는다.
+- **`AI-08`·`AI-09`(AI CFO Agent 실행·결과 조회) 폐기.** 설명 범위 제외로 소비처가 사라졌다. **업무 `AI-008`("AI 카드 영향 요약·결과 설명 Orchestration PoC")의 존폐는 별도 확인이 필요하다** — 엔드포인트 `AI-08`과 업무 `AI-008`은 다른 것이다.
+
+**반영 완료**: `docs/요구사항 정의서.md#work-ai-003`
+**반영 예정**: `docs/api-spec/internal/ai.md`(`AI-I04` 신설·소비자 표), `docs/api-spec/endpoints/card.md`(종료 조건 4가지·예산 12초), `docs/api-spec/endpoints/ai.md`(`AI-08`·`AI-09` `DEPRECATED`), `docs/requirements/{FR-AI,FR-OPT}.md`, Jira `S15P21A308-293`
+
+---
+
+## OQ-046 — BE-044의 범위와 Preview 결과의 저장·이름 정책
+
+**상태**: `RESOLVED` — **미리보기 배선 전용으로 재정의 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (BE-044 문서 감사)
+
+**관련 요구사항**: `FR-SIM-016`(편집기 미리보기와 최종 결과 구분) · `FR-SIM-017`(미리보기 결정론) · `FR-SIM-018`(Result 기준 시점·버전 포함) · `FR-SCN-016`(편집 세션 배치 메모와 영속 초안 구분) · `BR-016`(Preview를 저장·비교·알림 판정에 쓰지 않는다)
+
+**관련 문서**: `docs/요구사항 정의서.md#work-be-044` · `docs/api-spec/endpoints/card.md` [CARD-08] · `docs/api-spec/endpoints/sim.md` [SIM-02] · `docs/api-spec/internal/simulation.md` · `docs/specs/2026-09-11-simulation-input-integrity.md` · `docs/specs/2026-09-11-dashboard-goal-metrics.md`
+
+**관련 OQ**: `OQ-035`(DASH-01과 SIM-02의 이름 충돌, 선행) · `OQ-036`(매출 축) · `OQ-043`·`OQ-044`·`OQ-045`
+
+### 문제
+
+BE-044 감사에서 넷이 드러났다.
+
+**1. 소비 측 방어는 완성돼 있고 생산 측이 통째로 없다.** BE-021~027이 저장 거부(`422 PREVIEW_RESULT_NOT_SAVABLE`)·AI Tool 제외(`result_type IN ('FINAL','REEVALUATED')`)·AI 설명 거부(`409 EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW`) 3종을 이미 구현했다. 그런데 `SimulationRun.java`가 `resultType`을 항상 `"FINAL"`로 하드코딩해 **`PREVIEW` 행을 만드는 코드가 0건**이고, 미리보기 API인 `CARD-08`도 구현 0건이다. 모든 PREVIEW 테스트가 `UPDATE ... SET result_type='PREVIEW'`로 픽스처를 조작한다.
+
+**2. 결과 종류 필드가 두 이름이고, 그중 하나는 DB 컬럼과 정반대로 붙어 있다.**
+
+```
+DB  simulation_run.run_type    = BASELINE / SCENARIO / CANDIDATE / REEVALUATION / BACKTEST
+DB  simulation_run.result_type = PREVIEW / FINAL / REEVALUATED / BACKTEST
+
+API SIM-02  "runType"     ← 담는 값은 result_type 이다 (이름이 반대)
+API RES-06  "resultKind"  ← 같은 값, 다른 이름
+```
+
+**3. `410 RESULT_EXPIRED`를 던질 경로가 없다.** `SIM-02`(최종 결과 조회)에 선언돼 있는데 `CARD-08`은 Preview를 응답으로만 주고 재조회 엔드포인트가 없다. 만료 조건·TTL 수치도 명세 어디에도 없고, `internal/simulation.md`가 "만료되는 개념 자체가 아직 구현되지 않았다"고 명시했다.
+
+**4. 완료 기준을 담당자가 단독으로 못 채운다.** "`SIM-02`·`DASH-01`·`SCN-01`의 KPI와 월별 배열이 일치한다"인데 `DASH-01`·`SCN-01`이 **박재명 팀장 소유**이고 `DASH-01`은 구현 0건, `SCN-01`은 HTTP Controller와 히스토리 필드가 없다. 게다가 세 API가 같은 값을 다른 이름으로 부른다.
+
+### 결정
+
+**① 결과 종류 필드명을 `resultKind`로 통일한다.** `SIM-02`의 `runType`을 `resultKind`로 바꾼다.
+
+채택 이유: `common.md`의 enum 정본 이름이 "결과 종류"이고 DB `result_type`과 의미가 맞는다. `runType`은 `simulation_run.run_type`(값 도메인이 전혀 다르다)과 헷갈려 이미 필드명 오배치 사고를 냈다.
+
+**② `PREVIEW` 결과를 저장하지 않는다.** `CARD-08`은 계산해서 응답만 주고 끝이며 `resultId`를 발급하지 않는다(`prv_` 접두사를 쓰지 않는다). `CARD-06` `200` 경로와 동일한 방식이다.
+
+채택 이유: 편집 중 그래프는 화면이 들고 있고 카드를 또 옮기면 새로 계산해 덮어쓴다. **재조회할 이유가 없다.** 저장하면 TTL·정리 배치·만료 조회 오류가 줄줄이 따라오는데 얻는 게 없다.
+
+**③ `410 RESULT_EXPIRED`를 `sim.md`에서 삭제한다.** ②에 따라 만료 개념 자체가 필요 없다.
+
+**대신 `previewStatus`·`inputVersion`을 `CARD-08` 응답에 신설한다.** 진짜 위험은 만료가 아니라 **응답 순서 역전**이다 — 카드를 빠르게 여러 번 옮기면 늦게 도착한 과거 응답이 최신 그래프를 덮어쓴다. 요청의 `inputVersion`을 응답에 그대로 돌려주고, 프론트는 자기 최신 값과 다르면 버린다. 입력이 바뀐 기존 Preview는 `previewStatus=STALE`로 표시한다.
+
+**④ 범위를 `SIM-02`로 좁히고 필드 정렬 규약만 확정한다.** `SIM-02`를 12개월 배열·KPI의 정본으로 선언하고, 다른 API가 맞춰야 할 이름 대응표를 `sim.md` [SIM-02] 머리말에 둔다. `DASH-01`·`SCN-01`의 실제 필드 변경·구현은 소유자(박재명 팀장)가 한다.
+
+정렬 대상: `historicalActualMonthly`↔`historicalMonthly` · `scenarioMonthly`↔`forecastMonthly` · `dataBasis`↔`dataQuality` · `monthlyRisk.riskBasis.resolution`↔`forecastSummary.riskResolution`. `OQ-035`가 이미 "DASH-01 이름을 SIM-02에 맞춘다"로 방향을 냈다.
+
+**⑤ 관련 요구사항을 48개에서 5개로 교정한다.** 12개월 배열 계산·저장·조회, 일별/월별 지표 분리(V8), `basis` 버전 조회는 **BE-021~027이 이미 끝냈다.**
+
+### 함께 확정된 사항
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| 도달하지 않는 방어 코드 | Preview를 저장하지 않으므로 소비 측 방어 3종(`422`/`409`/Tool 제외)이 당분간 도달하지 않는다. **삭제하지 않고 "현재 도달하지 않는 방어"임을 주석에 명시**한다 | 나중에 저장 정책이 바뀔 때 방어가 없으면 사고가 난다. 테스트도 이미 다 있다 |
+| 평가 이력 목록 조회 API | **MVP 제외.** `SCN-01`·`SCN-03`의 최신 1건(`savedEvaluation`+`latestReevaluation`)으로 충분하다 | `res.md`가 "여러 재평가 이력을 보존한다"(`FR-RES-012`·`FR-RES-020`)고 규정했으나 나열 조회 계약이 없고 화면도 없다. `common.md`의 enum `SAVED_SNAPSHOT`\|`LATEST_REEVALUATION`도 어느 응답 필드에도 쓰이지 않는다 |
+| `BACKTEST` | enum에 유지. QA-009 범위 | 현재 어느 API 응답 필드에도 쓰이지 않고 `backtest` 패키지도 비어 있으나, 백테스트 업무가 살아 있다 |
+| `CARD-08` 응답에 12개월 배열 신설 | `monthly[].month`·`endingBalance`·`netCashFlow` 추가 | Jira `S15P21A308-287` 인수 기준이 요구하는데 명세 응답 표에 배열 자체가 없었다. `netCashFlow`를 잔액 대신 표시하지 않는다는 규칙도 함께 명시 |
+| `simulation_run.run_type` V1 COMMENT 오류 | 주석이 `BASELINE/SCENARIO/CANDIDATE/REEVALUATION/BACKTEST`인데 실제 저장값은 Job의 `SIMULATION/OPTIMIZATION/REEVALUATION`이다. 주석을 실제에 맞춘다 | 값 도메인 불일치 |
+| `result_type`·`run_type` DB CHECK 제약 | **추가하지 않는다** | `optimization_run.result_state`는 V15에서 CHECK를 걸었으나, 이쪽은 쓰기 경로가 `SimulationRun.completed()` 하나뿐이라 코드로 이미 고정된다. 마이그레이션 추가의 실익이 낮다 |
+| 알림 경로의 PREVIEW 배제 | **강제 추가하지 않는다** | Preview를 저장하지 않으므로 알림 판정에 Preview가 흘러들 경로 자체가 없다. `alt.md`에 `PREVIEW` 언급이 0건인 것이 문제가 되지 않는다 |
+| `engineVersion` 형식 | 형식 규약을 정하지 않고 **불투명 문자열로 동등 비교만** 한다 | 현재 `"1.3.0"`/`"sim-1.2.0"`/`"engine-v6-review"` 3종이 혼재하나, `sim.md`가 이미 "소비자는 비교·재현 키로만 쓰고 특정 버전을 가정하지 않는다"고 규정했다 |
+
+**요구사항 축소 기록 (CLAUDE.md §10)**
+
+- **`FR-RES-012`·`FR-RES-020`의 "여러 재평가 이력 보존" 중 조회 부분 — MVP 제외.** 보존은 유지하되 나열 조회 API를 만들지 않는다.
+- **BE-044 완료 기준의 "세 API 일치" — 규약 확정으로 대체.** `DASH-01`·`SCN-01`이 타 담당자 소유이고 구현 전이라 검증이 불가능하다.
+
+### 남은 협의 (박재명 팀장)
+
+| # | 내용 |
+|---|---|
+| 1 | `DASH-01`의 `historicalMonthly`·`forecastMonthly`·`dataQuality`·`riskResolution`을 `SIM-02` 이름으로 정렬 (`OQ-035` 1안) |
+| 2 | `dash.md` 검증 항목이 "`SIM-02` `monthlyRisk`의 **같은 이름** 필드와 일치"를 요구하는데 실제 두 필드는 이름이 다르다 — **명세 자기모순** |
+| 3 | `SCN-01` `savedEvaluation.minimumBalance` — `OQ-035`가 폐기한 이름이 여기만 남았고 일별/월말 어느 해상도인지 명세에 없다 |
+| 4 | `RES-06`에 `baseMonth`·`engineVersion`이 없어 `res.md`가 요구하는 "동일 기준 검증"이 응답만으로 불가능하다 |
+
+**반영 완료**: `docs/요구사항 정의서.md#work-be-044`, `docs/api-spec/endpoints/card.md`([CARD-08] 머리말·응답), `docs/api-spec/endpoints/sim.md`([SIM-02] 정본 절·`resultKind`·`410` 삭제)
+**반영 예정**: `docs/requirements/{FR-SIM,FR-SCN,FR-RES}.md`, Jira `S15P21A308-287`
+
+---
+
+## OQ-047 — BE-039의 변화량 계약 부재와 완료 Job 재사용 누락
+
+**상태**: `RESOLVED` — **변화량 2지표 확정 · 완료 Job 재사용 구현 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (BE-039 문서 감사)
+
+**관련 요구사항**: `FR-RES-012`(SAVED 요청형 재평가·변화량·별도 이력) · `FR-RES-019`(동일 기준월) · `FR-RES-020`(히스토리 요약·변화량·저장 시각) · `FR-RES-021`(ACTIVE 자동 / SAVED 요청형 분리) · `FR-SIM-019` · `BR-037` · `BR-048`(저장 당시 결과 보존)
+
+**관련 문서**: `docs/요구사항 정의서.md#work-be-039` · `docs/api-spec/endpoints/res.md` [RES-04] · `docs/api-spec/endpoints/scn.md` [SCN-01]·[SCN-03] · `docs/api-spec/simulation-job-contract.md` · `docs/API_WORK_ASSIGNMENT.md` §RES-04
+
+**관련 OQ**: `OQ-019`(워커 실행 경로, 선행) · `OQ-035`(`minimumBalance` 이름 폐기) · `OQ-046`(BE-044, `SIM-02` 정본 선언)
+
+### 문제
+
+BE-039 감사에서 넷이 드러났다.
+
+**1. 완료 기준의 핵심인 "변화량"에 계약이 사실상 없다.** 명세 전체에서 저장 당시 vs 최신 차이를 담는 필드는 `SCN-01`의 `latestReevaluation.minimumBalanceDelta` **하나**뿐이고, 그것도 필드 표가 아니라 JSON 예시에만 있다. `comparisonMetrics`(기본 예상 대비)·`improvementSuggestions[].minimumBalanceDelta`(개선 후보 대비)·`RES-06`(시나리오 간 비교)은 전부 다른 의미다.
+
+**2. 그 하나뿐인 필드가 폐기된 이름을 쓴다.** `savedEvaluation.minimumBalance`는 `OQ-035`가 폐기한 이름이며 일별(`dailyRisk.minimumBalance`, 월중 최저)인지 월말(`monthlyRisk.minimumMonthEndBalance`)인지 명세에 없다. `OQ-046`이 `sim.md`에 이미 경고를 남겼다.
+
+**3. 완료 Job 재사용이 구현돼 있지 않고, 그대로 두면 버그가 난다.** `V9`의 부분 유니크 인덱스 `simulation_job_reevaluation_basis_uq`는 있는데 **조회·활용하는 코드가 없다.** 접수 코드는 `QUEUED`/`RUNNING`만 보는 `findActiveByRequestHash`만 조회한다. 완료된 재평가가 있는 상태에서 같은 조건으로 재요청하면 INSERT가 인덱스에 걸린 뒤 `resolveExisting(...)`이 requestHash·키 기준으로만 찾아 **canonical Job을 놓칠 수 있다.**
+
+**4. 생산 측이 통째로 비어 있다.** 접수는 이미 동작하는데(`OQ-019` 참조) 워커가 막혀 있고, `result_type='REEVALUATED'`를 쓰는 코드 0건(`SimulationRun.java:95`가 항상 `"FINAL"`), `LATEST_REEVALUATION` 평가 행 INSERT 0건, `is_stale`은 리터럴 `false`, `delta_summary`·`previous_evaluation_id`·`latest_twin_version_id`는 INSERT 컬럼 목록에도 없어 항상 `NULL`이다. **반면 프론트 어댑터(`SavedPlanReevaluation`, FE-020)는 이미 `REEVALUATED`·`stale`·`latest`를 기대한다.**
+
+### 결정
+
+**① 변화량은 2지표로 낸다.**
+
+| 필드 | 뜻 |
+|---|---|
+| `minimumMonthEndBalanceDelta` | 12개월 중 가장 적은 월말 잔액의 차이(원). 최신 − 저장 당시. 음수면 줄었다 |
+| `cashGapChange` | 돈이 마르는 시점의 변화. `NONE` \| `APPEARED` \| `RESOLVED` \| `MOVED` |
+
+채택 이유: 사장님이 제일 먼저 보는 것이 "얼마나 남나"와 "언제 마르나"다. **`APPEARED`(없다가 생김)는 당장 조치가 필요하다는 가장 강한 신호**이고, 금액 차이가 그 심각도를 준다. `endingBalance`(1년 뒤)는 덜 급하고 `minimumGoalMargin`은 목표선이 아직 0원이라(`OQ-040`) 변별력이 없다. 나머지 지표는 상세를 열면 `SIM-02`로 볼 수 있다.
+
+**② `minimumBalance`를 `minimumMonthEndBalance`로 개명한다.** `SIM-02 monthlyRisk.minimumMonthEndBalance`와 같은 값·같은 해상도임을 명시한다. 폐기된 이름을 새 기능이 확산시키지 않는다. **`SCN-01`·`SCN-03`은 박재명 팀장 소유이므로 협의 항목이다.**
+
+**③ 완료 Job·결과 재사용을 구현한다.** 접수 전에 `simulation_job_reevaluation_basis_uq` 키로 **완료 Job까지** 조회해 `200 reused=true` + `resultRef`로 반환한다. 명세(`common.md:254`·`res.md:537`·`CURRENT_STATE.md:620`)가 이미 요구하고 있고, 구현하지 않으면 사용자가 같은 계획을 두 번 열 때 터진다.
+
+**④ `SCN-01`·`SCN-03` Controller는 BE-039 범위가 아니다.** 두 API의 공개 HTTP 계약은 **BE-038**(저장 시나리오 CRUD·버전 Snapshot)·**BE-043**(시나리오 생명주기) 소관이며 둘 다 박재명 담당이다. 코드에도 근거가 있다 — `ScenarioLifecycleService` 클래스 주석이 `/** BE-043 internal use cases; not a public HTTP contract. */`다. BE-039는 **값을 만들어 저장하는 데까지**이며, 응답 필드 요구는 명세에 박아 넘긴다.
+
+**⑤ `finalResult()`의 `FINAL` 전용 조건을 완화한다.** `JdbcScenarioLifecycleRepository.finalResult(...)`가 `result_type != 'FINAL'`이면 `RESULT_NOT_FOUND`를 던져 `REEVALUATED` 결과를 시나리오에 붙일 수 없다. `FINAL`·`REEVALUATED` 둘 다 허용하고 `PREVIEW` 거부는 유지한다(`BR-016`). `SimulationResultReadTool`은 이미 `IN ('FINAL','REEVALUATED')`로 둘 다 읽는다.
+
+### 함께 확정된 사항
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| `SCN-01` ↔ `SCN-03` 구조 불일치 | **`SCN-01` 이름으로 통일.** `SCN-03`의 `evaluation{savedResultId, latestResultId, stale}`을 `evaluation{saved, latest, stale, lastReevaluatedAt}`으로 바꾸고 하위 구조를 `SCN-01`과 같게 한다 | 같은 개념인데 구조가 완전히 달랐다. `SCN-01`이 더 풍부하고 프론트가 기대하는 모양이다 |
+| `FR-RES-020`의 "저장 시각" | `SCN-01`에 **`savedAt`** 신설 | 요구사항이 명시하는데 응답 표·예시 어디에도 없었다 |
+| `SAVED_SNAPSHOT` / `LATEST_REEVALUATION` enum | **응답에 노출하지 않는다.** DB `evaluation_type` 컬럼 전용으로 둔다 | `SCN-01`이 `savedEvaluation`·`latestReevaluation`으로 이미 두 슬롯을 구분해 노출하므로 enum을 따로 실을 필요가 없다. `OQ-046`도 "어느 응답에도 안 쓰인다"고 확인했다 |
+| 멱등성 키 표기 | 티켓의 3개(`scenarioId·twinVersion·engineVersion`)를 명세와 같은 **4개**(`scenarioId + scenarioVersion + twinVersion + engineVersion`)로 교정 | `common.md:254`·`res.md:537`·`V9` 인덱스가 모두 4개다. 티켓이 `scenarioVersion`을 빠뜨렸다 |
+| `RES-04` 응답 표 필수 열 | 추가한다. `202`에 없고 `200`에만 있는 `scenarioVersion`·`reused` 비대칭도 명시 | `common.md:259-267` 필수 표기 규약 위반이었다 |
+| `BR-048` 불변성 | **애플리케이션 레벨로 지킨다.** DB 트리거를 추가하지 않는다 | `prototype-v6.md:144`가 이미 "Migration은 UPDATE 방지 트리거를 추가하지 않으므로 불변성은 후속 저장 유스케이스에서 지켜야 한다"고 규정했다. BE-039가 그 유스케이스다 |
+| 기존 부정 테스트 | `SimulationJobWorkerTest.reevaluationNotYetSupported()`는 **의도된 tripwire**다. BE-039 구현 시 이 테스트를 실제 실행 검증으로 교체한다 | 테스트 주석이 "OPTIMIZATION 은 BE-033으로 실행 경로가 생겼다 — 대상을 REEVALUATION으로 옮긴다"라고 이미 밝혔다 |
+
+**요구사항 축소 기록 (CLAUDE.md §10)**
+
+- **`FR-RES-012`의 "별도 이력으로 비교" 중 이력 목록 조회 — MVP 제외 유지** (`OQ-046` 결정 계승). 최신 1건(`savedEvaluation` + `latestReevaluation`)으로 충분하다.
+
+### 남은 협의 (박재명 팀장 — BE-038 / BE-043)
+
+`SCN-01`·`SCN-03`이 아래 필드를 내려줘야 BE-039 산출물이 화면에 닿는다.
+
+| # | 내용 |
+|---|---|
+| 1 | `savedEvaluation`·`latestReevaluation`의 하위 필드를 **표로 승격** (현재 JSON 예시에만 있다) |
+| 2 | `minimumBalance` → **`minimumMonthEndBalance`** 개명 (`OQ-035` 폐기 이름 확산 방지) |
+| 3 | `latestReevaluation`에 **`minimumMonthEndBalanceDelta`·`cashGapChange`** 신설 |
+| 4 | `content[].savedAt` 신설 (`FR-RES-020`) |
+| 5 | `SCN-03`의 `evaluation` 구조를 `SCN-01`과 통일 |
+| 6 | `SCN-01`·`SCN-03` Controller 자체가 없다 — `scenario/presentation/`이 빈 디렉터리다 |
+
+**반영 완료**: `docs/api-spec/endpoints/scn.md`([SCN-01] 필드·예시, [SCN-03] `evaluation`), `docs/api-spec/endpoints/res.md`([RES-04] 재사용·영속·변화량), `docs/open-questions.md`(OQ-019 부분 해소 갱신)
+**반영 예정**: `docs/요구사항 정의서.md#work-be-039`, `docs/requirements/{FR-RES,FR-SIM,BR}.md`, Jira `S15P21A308-288`
+
+---
+
+## OQ-048 — BE-041의 알림 범위와 `SCENARIO_RISK_CHANGED` payload 부재
+
+**상태**: `RESOLVED` — **Consumer 전용 재정의 + payload 신설 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (BE-041 문서 감사)
+
+**관련 요구사항**: `FR-ALERT-001`(ACTIVE 자동 재평가) · `FR-ALERT-002`(변화 알림) · `FR-RES-021`(ACTIVE만 자동/SAVED 요청형) · `BR-019`(같은 데이터 버전 1회 계산) · `BR-037` · `BR-048`
+
+**관련 문서**: `docs/요구사항 정의서.md#work-be-041` · `docs/event-contract.md` · `docs/api-spec/simulation-job-contract.md` · `docs/api-spec/endpoints/{alt,dash}.md`
+
+**관련 OQ**: `OQ-019`(워커 REEVALUATION 분기, 선행) · `OQ-047`(BE-039 변화량 2지표) · `OQ-046`(DASH-01 소유)
+
+### 문제
+
+**1. 완료 기준과 관련 요구사항이 정면으로 모순이다.** 완료 기준은 "ACTIVE 1개만 자동 Job이 생성되고 SAVED는 명시적 `RES-04` 호출 전까지 저장 결과가 유지된다"로 **알림을 한 글자도 언급하지 않는다.** 그런데 관련 요구사항에는 `FR-ALERT-001`~`011` 11개가 전부 걸려 있고, **`BE-045`(박재명)에도 똑같은 11개가 걸려 있다.**
+
+**2. `SCENARIO_RISK_CHANGED`의 payload 필드가 어느 문서에도 없다.** 토픽 이름·Producer(Simulation A)·Consumer(Notification)만 정해져 있다. Notification이 `ALT-01`의 `previousValue`·`currentValue`·`dedupKey`·`relatedRef`를 채우려면 Simulation이 실어 보내야 하는데 계약이 없다.
+
+**3. 상류가 통째로 비어 있다.** BE-041은 `FINANCIAL_TWIN_UPDATED` Consumer가 본업인데, 발행해야 할 `financial/batch/`·`financial/twin/`·`financial/anomaly/` 패키지가 **전부 `.java` 0개**다. `financial_twin_version`에 **INSERT하는 코드가 없어** Twin 버전이 새로 생기는 일 자체가 없다. **Consumer만 만들면 영원히 아무것도 오지 않는다.**
+
+**4. 자동 경로의 `Idempotency-Key` 생성 규칙이 없다.** Job 접수는 이 헤더가 필수인데 그 계약은 "Gateway가 사용자 인증과 Ownership을 확인"하는 전제로 쓰였다. Kafka Consumer 경로엔 사용자도 Gateway도 없다.
+
+### 결정
+
+**① 발행측은 BE-041 범위 밖이다.** `FINANCIAL_TWIN_UPDATED` 발행은 **Financial(김민서, BE-020 계열)** 소유다. BE-041은 **Consumer만** 만든다.
+
+**검증은 테스트에서 이벤트를 직접 발행해 수행한다.** 실제 임시 트리거 API나 스케줄러를 만들지 않는다 — 나중에 지울 구조를 만드는 것이라 CLAUDE.md §8 위반이다. `financial/outbox/KafkaRoundTripTest`가 이미 Testcontainers로 실제 Kafka 왕복을 검증하는 선례다.
+
+**② `FR-ALERT` 매핑을 `001`·`002`로 줄인다.** 실제 소유를 따지면:
+
+| 요구사항 | BE-041 구현 가능? |
+|---|---|
+| `FR-ALERT-001` ACTIVE 자동 재평가 | **가능 — 본체** |
+| `FR-ALERT-002` 변화 알림 | **발행 절반만.** 알림 생성은 Notification |
+| `FR-ALERT-003` 이상 탐지 | 불가 — Financial Deterministic Anomaly |
+| `FR-ALERT-004`~`011` | 불가 — 전부 Notification(`BE-045`) |
+
+**③ `SCENARIO_RISK_CHANGED` payload를 생산자가 정의한다** (`event-contract.md`에 신설). 세부는 아래.
+
+**④ 자동 경로의 `Idempotency-Key`는 Kafka `eventId`를 그대로 쓴다.** 이미 유일하고, 같은 이벤트가 재전달돼도 같은 키가 나와 멱등성이 자연히 성립한다. 별도 규칙을 만들지 않는다.
+
+### payload 설계 결정
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| **지표 3종** | `verdict`(판정) · `minimumMonthEndBalance`(최저 월말 잔액) · `cashGap`(돈 마르는 시점) | ERD `simulation_result.risk_verdict` 주석이 **"판정 변화가 알림 트리거"**라고 명시했다. 뒤의 둘은 `OQ-047`(BE-039)이 정한 변화량 2지표와 **같은 어휘**를 써서 두 업무가 어긋나지 않게 한다 |
+| **`severity`를 싣지 않는다** | 원본 전후 값만 보내고 심각도는 **Notification이 판정** | 임계값이 `FR-ALERT-010`으로 Notification 소유이고 사용자가 바꿀 수 있다(`FR-ALERT-008`). Simulation이 미리 박으면 임계값 변경이 반영되지 않는다. 서비스 경계(CLAUDE.md §6)와도 맞는다 |
+| **`dedupKey`는 생산자가 만든다** | 형식 `SCENARIO_RISK:{scenarioId}:twin{twinVersion}` | "같은 계획 + 같은 Twin 버전이면 같은 알림"이라는 판단은 생산자가 가장 잘 안다. 소비자는 그 의미를 모른다 |
+| **`changeReason`은 받은 값을 그대로 전달** | Simulation이 만들지 않는다 | 왜 Twin이 바뀌었는지는 Financial이 안다. 전달만 하면 책임이 생기지 않고, 나중에 값 목록이 정해지면 자동으로 채워진다. 현재 값 목록은 미정(예시 `SETTLEMENT_MATCHED` 하나뿐) |
+| **변화 없으면 발행 안 함** | 세 지표 중 하나라도 바뀐 경우에만 | 같은 알림 반복 방지의 1차 방어 |
+
+### 함께 확정된 사항
+
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| Cooldown 기본값 | **24시간.** `alt.md`의 `cooldownMinutes: 180` 예시를 `1440`으로 고친다 | `FR-ALERT-005`와 `financial V1` COMMENT 둘 다 24시간이고 `alt.md` 예시만 3시간이었다. 2:1. **`alt.md`는 박재명 소유라 협의 항목** |
+| `FR-ALERT-007`(자동 재평가 동의) | **MVP에서 Simulation은 동의를 확인하지 않는다.** 알림 억제는 Notification이 자기 스키마에서 판정한다 | `autoReevaluationEnabled`는 Notification 스키마 소유라 Simulation이 직접 조회하면 CLAUDE.md §6 위반이다. `NOTI-I01`~`I03`이 전부 **미작성**이라 Internal REST도 없다. 재평가 자체는 돌되 알림만 막으면 사용자 의도는 충족된다 |
+| `dash.md`의 `changes` 배열 | **`DASH-01` 소유자(박재명)에게 넘긴다.** BE-041은 필드 요구만 남긴다 | `OQ-046`에서 `DASH-01`을 넘긴 것과 같은 처리다. 현재 `| changes | 미확인 중요 변화 | array |` 한 줄뿐이고 원소 스키마·생산자·요구사항 매핑이 전부 없다 |
+| `FR-TWIN-015`·`FR-TWIN-021` | **BE-041 범위 밖.** 이상 변화 탐지·근거·정상 처리는 **Financial Deterministic Anomaly**(CLAUDE.md §5)와 FE-019 소관 | ACTIVE 자동 재평가와 다른 축이다 |
+| `BR-001`~`BR-026` 일괄 매핑 | **교정.** `BR-019`(같은 데이터 버전 1회 계산)만 남긴다 | `BR-024`~`026`은 **Auth 소유**라 Simulation이 구현할 수 없다 — BE-027이 이미 "인증·계정 연결(BE-002 계열)"이라며 뺐고 BE-034도 `OQ-042`에서 뺐다. 나머지는 계산 규칙(BE-021~025)·AI 경계(BE-027) 소유다 |
+
+**요구사항 축소 기록 (CLAUDE.md §10)**
+
+- **`FR-ALERT-003`~`011` — BE-041 범위 밖.** 요구사항 자체를 낮추는 것이 아니라 **`BE-045`(박재명) 단독 소유로 정리**하는 것이다. 두 업무에 동일 매핑돼 경계가 없던 상태를 해소한다.
+- **`FR-ALERT-007`의 동의 확인 — Simulation 측 MVP 제외.** Notification이 알림 단계에서 억제한다.
+- **`FR-TWIN-015`·`FR-TWIN-021` — BE-041 범위 밖.** Financial·FE-019 소관.
+
+### 문서 오류 교정 (이번에 함께 반영)
+
+| 위치 | 내용 |
+|---|---|
+| `docs/CURRENT_STATE.md` Kafka 절 | "`FINANCIAL_SYNC_REQUESTED`·`AI_EXPLANATION_REQUESTED`는 토픽만 있고 Producer/Consumer가 없다"가 **부정확하다.** 실제로 **양끝이 연결된 토픽은 `SIMULATION_JOB_REQUESTED` 하나뿐**이다 — `FINANCIAL_TWIN_UPDATED`는 양쪽 다 없고, `ANOMALY_DETECTED`·`SCENARIO_RISK_CHANGED`는 Consumer만 있다 |
+| `backend/simulation-service/src/main/resources/application-worker.yml` 주석 | **"`SIMULATION_JOB_REQUESTED` · `FINANCIAL_TWIN_UPDATED` 를 소비한다"고 적혀 있으나 후자 리스너가 없다.** 설정 파일만 보면 완료로 오판한다. **코드 파일이라 이번 문서 반영에서는 고치지 않았다 — BE-041 구현 시 함께 교정한다** |
+| `V4__job_lifecycle_lease_retry_cancel.sql:26` 주석 | "REEVALUATION 접수는 아직 불가능하다"가 더 이상 사실이 아니다(`OQ-019` 갱신 참조). checksum 때문에 파일은 고치지 않는다 |
+
+### 남은 협의
+
+| 상대 | 내용 |
+|---|---|
+| **김민서** (Financial) | `FINANCIAL_TWIN_UPDATED` 발행측 일정. `financial/batch/`·`twin/`·`anomaly/`가 `.java` 0개이고 `financial_twin_version`에 INSERT하는 코드가 없다. **BE-041의 상류 전체다** |
+| **박재명** (BE-045 / DASH-01 / ALT) | ① `SCENARIO_RISK_CHANGED` payload로 `ALT-01`을 채울 수 있는지 확인 ② `alt.md`의 `cooldownMinutes` 180 → 1440 ③ `dash.md`의 `changes` 배열 스키마·생산자 ④ Alert 저장이 "Phase 5"로 유보돼 있어 알림이 실제로 뜨지 않는다 |
+
+**반영 완료**: `docs/event-contract.md`(payload 신설)
+**반영 예정**: `docs/요구사항 정의서.md#work-be-041`, `docs/requirements/{FR-ALERT,FR-TWIN,BR}.md`, `docs/CURRENT_STATE.md`, Jira `S15P21A308-289`
