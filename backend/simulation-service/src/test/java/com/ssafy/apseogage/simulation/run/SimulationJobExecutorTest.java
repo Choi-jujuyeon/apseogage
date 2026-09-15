@@ -96,7 +96,7 @@ class SimulationJobExecutorTest {
 	private String acceptedJobId(String key) {
 		return intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID,
 				"scn_01JAV8Q3M7XKPZ9WY2RTBCDEF", SimulationJobIntake.JobType.SIMULATION,
-				7L, 18L, Map.of(), key, "req-" + key)).jobId();
+				7L, 18L, Map.of(), key, "req-" + key, null)).jobId();
 	}
 
 	private static EventEnvelope envelope(UUID eventId, int schemaVersion) {

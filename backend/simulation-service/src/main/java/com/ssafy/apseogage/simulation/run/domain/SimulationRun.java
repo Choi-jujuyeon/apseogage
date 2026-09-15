@@ -50,7 +50,11 @@ public class SimulationRun {
 	@Column(name = "run_type", nullable = false, length = 30)
 	private String runType;
 
-	/** Worker 가 만든 결과는 항상 FINAL 이다. PREVIEW 는 이 경로를 타지 않는다 (BR-016). */
+	/**
+	 * Worker 가 만든 결과는 {@code FINAL} 또는 {@code REEVALUATED} 다. PREVIEW 는 이 경로를 타지
+	 * 않는다 (BR-016). {@code REEVALUATION} Job 의 결과만 {@code REEVALUATED} 다 — 저장 당시
+	 * 결과와 구분해 저장하기 위해서다 (BE-039, BR-048).
+	 */
 	@Column(name = "result_type", nullable = false, length = 30)
 	private String resultType;
 
@@ -92,7 +96,9 @@ public class SimulationRun {
 		run.twinVersionId = twinVersionId;
 		run.scenarioVersionId = scenarioVersionId;
 		run.runType = runType;
-		run.resultType = "FINAL";
+		// BE-039 §구현범위 2 — REEVALUATION Job 의 결과만 REEVALUATED 다. 저장 당시 결과(FINAL)를
+		// 덮어쓰지 않고 별도 result_type 으로 구분해 BR-048 불변성을 지킨다.
+		run.resultType = "REEVALUATION".equals(runType) ? "REEVALUATED" : "FINAL";
 		run.engineVersion = engineVersion;
 		run.status = JobStatus.SUCCEEDED.name();
 		run.inputSnapshot = inputSnapshot;

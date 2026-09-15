@@ -97,7 +97,7 @@ class SimulationJobIntakeTest {
 
 	private static IntakeCommand command(String key) {
 		return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
-				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key);
+				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key, null);
 	}
 
 	@Nested
@@ -187,7 +187,7 @@ class SimulationJobIntakeTest {
 
 			IntakeCommand differentBody = new IntakeCommand(
 					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-4", "req-key-4b");
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-4", "req-key-4b", null);
 
 			// 같은 키인데 twinVersion 이 다르다 — 다른 계산이다.
 			assertThatThrownBy(() -> intake.accept(differentBody))
@@ -205,7 +205,7 @@ class SimulationJobIntakeTest {
 			// 이 테스트 전용 fixture(OTHER_BUSINESS_ID)를 쓴다. 검증 대상(멱등 키의 사업장 분리)은 그대로다.
 			IntakeResult other = intake.accept(new IntakeCommand(
 					OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "same-key", "req-other"));
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "same-key", "req-other", null));
 
 			assertThat(other.jobId()).isNotEqualTo(mine.jobId());
 			assertThat(other.reused()).isFalse();
@@ -308,7 +308,7 @@ class SimulationJobIntakeTest {
 			IntakeResult first = intake.accept(command("key-g"));
 			IntakeResult other = intake.accept(new IntakeCommand(
 					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-h", "req-key-h"));
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-h", "req-key-h", null));
 
 			assertThat(other.jobId()).isNotEqualTo(first.jobId());
 			assertThat(other.reused()).isFalse();
@@ -351,6 +351,77 @@ class SimulationJobIntakeTest {
 		}
 	}
 
+	/**
+	 * BE-039 §핵심설계 5·6 (리뷰 H-1, M-2 기준 14·15·16) — REEVALUATION 은 basis
+	 * {@code (scenarioVersion, twinVersion, engineVersion)} 로 완료·진행 Job 을 재사용한다.
+	 * {@code tryAccept}·{@code resolveExisting} 두 경로 모두 이 basis 를 봐야 한다 — 하나만
+	 * 보면 동시 접수의 진 쪽이 {@link IllegalStateException}으로 떨어진다(리뷰 H-1).
+	 */
+	@Nested
+	@DisplayName("BE-039 §핵심설계 5·6 — REEVALUATION 완료 Job·결과 재사용")
+	class ReevaluationBasisReuse {
+
+		private IntakeCommand reevalCommand(String key, Map<String, Object> input) {
+			return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.REEVALUATION,
+					SCENARIO_VERSION, TWIN_VERSION, input, key, "req-" + key, "USER_REQUESTED");
+		}
+
+		@Test
+		@DisplayName("리뷰 H-1 — 같은 basis 로 서로 다른 요청 본문이 동시에 들어와도 Job 은 하나다")
+		void concurrentDifferentInputsSameBasisProduceOneReevaluationJob() throws Exception {
+			int threads = 8;
+			ExecutorService pool = Executors.newFixedThreadPool(threads);
+			try {
+				List<Callable<String>> tasks = new ArrayList<>();
+				for (int i = 0; i < threads; i++) {
+					int nonce = i;
+					// input 을 스레드마다 다르게 해 requestHash 를 모두 다르게 만든다 — basis 만
+					// 같다. requestHash 가 같으면 findActiveByRequestHash(기존 경로)만으로도
+					// 수렴해 H-1 결함을 가리지 못한다.
+					tasks.add(() -> intake.accept(
+							reevalCommand("basis-key-" + nonce, Map.of("nonce", nonce))).jobId());
+				}
+
+				List<String> ids = new ArrayList<>();
+				for (Future<String> f : pool.invokeAll(tasks)) {
+					ids.add(f.get());
+				}
+
+				assertThat(ids)
+						.as("진 쪽이 resolveExisting 에서 basis 로 이긴 쪽을 찾지 못하면 여기서 예외가 난다")
+						.containsOnly(ids.get(0));
+				assertThat(jobs.count()).isEqualTo(1);
+			} finally {
+				pool.shutdownNow();
+			}
+		}
+
+		@Test
+		@DisplayName("리뷰 M-2 기준 16 — 완료·진행 Job 재사용은 Outbox 를 추가로 만들지 않는다")
+		void reuseDoesNotAppendAdditionalOutboxEvent() {
+			IntakeResult first = intake.accept(reevalCommand("reuse-a", Map.of("nonce", 1)));
+			// 다른 키·다른 본문(=다른 requestHash)이지만 같은 basis 다.
+			IntakeResult second = intake.accept(reevalCommand("reuse-b", Map.of("nonce", 2)));
+
+			assertThat(second.jobId()).isEqualTo(first.jobId());
+			assertThat(second.reused()).isTrue();
+			assertThat(outbox.count()).as("basis 재사용은 Outbox 를 추가로 만들지 않는다").isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("리뷰 M-2 기준 14 — twinVersion 이 다르면 basis 가 달라 새 Job 을 만든다")
+		void differentTwinVersionIsNotReused() {
+			IntakeResult first = intake.accept(reevalCommand("twin-a", Map.of()));
+			IntakeResult other = intake.accept(new IntakeCommand(
+					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.REEVALUATION,
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "twin-b", "req-twin-b", "USER_REQUESTED"));
+
+			assertThat(other.jobId()).isNotEqualTo(first.jobId());
+			assertThat(other.reused()).isFalse();
+			assertThat(jobs.count()).isEqualTo(2);
+		}
+	}
+
 	@Nested
 	@DisplayName("BR-020 — scenario_version_id 해석 실패는 접수를 거부한다 (NFR-007)")
 	class ScenarioVersionResolution {
@@ -360,7 +431,7 @@ class SimulationJobIntakeTest {
 		void unknownScenarioIsRejected() {
 			IntakeCommand unknownScenario = new IntakeCommand(BUSINESS_ID, STORE_ID,
 					"scn_does_not_exist_00000000000", SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-unknown-scenario", "req-unknown-scenario");
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-unknown-scenario", "req-unknown-scenario", null);
 
 			assertThatThrownBy(() -> intake.accept(unknownScenario))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
@@ -375,7 +446,7 @@ class SimulationJobIntakeTest {
 			// SCENARIO_ID_OTHER_BUSINESS 는 OTHER_BUSINESS_ID 소유다. 내 businessId 로 그 scenario 를 부른다.
 			IntakeCommand crossBusiness = new IntakeCommand(BUSINESS_ID, STORE_ID,
 					SCENARIO_ID_OTHER_BUSINESS, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-cross-business", "req-cross-business");
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-cross-business", "req-cross-business", null);
 
 			assertThatThrownBy(() -> intake.accept(crossBusiness))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
@@ -389,7 +460,7 @@ class SimulationJobIntakeTest {
 		void unknownVersionNoIsRejected() {
 			IntakeCommand unknownVersion = new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
 					SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION + 999, TWIN_VERSION,
-					Map.of(), "key-unknown-version", "req-unknown-version");
+					Map.of(), "key-unknown-version", "req-unknown-version", null);
 
 			assertThatThrownBy(() -> intake.accept(unknownVersion))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
@@ -404,7 +475,7 @@ class SimulationJobIntakeTest {
 			long otherStoreId = STORE_ID + 1;
 			IntakeCommand otherStore = new IntakeCommand(BUSINESS_ID, otherStoreId, SCENARIO_ID,
 					SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION,
-					Map.of(), "key-other-store", "req-other-store");
+					Map.of(), "key-other-store", "req-other-store", null);
 
 			assertThatThrownBy(() -> intake.accept(otherStore))
 					.isInstanceOfSatisfying(BusinessException.class, e ->

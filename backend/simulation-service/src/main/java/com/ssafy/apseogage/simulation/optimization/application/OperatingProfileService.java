@@ -389,7 +389,9 @@ public class OperatingProfileService {
 		IntakeResult result = intake.accept(new IntakeCommand(
 				command.businessId(), command.storeId(), command.scenarioId(), JobType.OPTIMIZATION,
 				command.expectedScenarioVersion(), command.expectedTwinVersion(), input,
-				command.idempotencyKey(), command.requestId()));
+				command.idempotencyKey(), command.requestId(),
+				// trigger 는 REEVALUATION 전용 검증이라 OPTIMIZATION 은 null 이다 (BE-039 §구현범위 8).
+				null));
 		return new AcceptedJob(result.jobId(), result.type(),
 				result.status() == JobStatus.QUEUED ? "QUEUED" : result.status().name(), result.reused());
 	}

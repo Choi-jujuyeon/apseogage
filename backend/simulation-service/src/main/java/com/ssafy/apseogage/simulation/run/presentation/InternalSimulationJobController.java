@@ -108,7 +108,8 @@ public class InternalSimulationJobController {
 				request.twinVersion(),
 				request.input(),
 				idempotencyKey,
-				traceId(requestId)));
+				traceId(requestId),
+				request.trigger()));
 
 		return ResponseEntity
 				.status(result.reused() ? HttpStatus.OK : HttpStatus.ACCEPTED)
@@ -247,7 +248,12 @@ public class InternalSimulationJobController {
 			@Schema(description = "계산 입력. horizonMonths(1~12, 기본 12) · minimumReserve(최소 유지 잔액, 원 단위 정수) 등. "
 					+ "정규화해 요청 해시에 포함되므로 같은 키로 다른 입력을 보내면 409 다",
 					example = "{\"horizonMonths\": 12, \"minimumReserve\": 3000000}")
-			Map<String, Object> input) {
+			Map<String, Object> input,
+
+			@Schema(description = "RES-04 의 재평가 트리거. jobType=REEVALUATION 일 때만 필수다 — "
+					+ "USER_OPENED(히스토리에서 열람) 또는 USER_REQUESTED(재계산 요청). 그 외 jobType 은 무시된다 (BE-039)",
+					example = "USER_REQUESTED")
+			String trigger) {
 	}
 
 	/** 계약 §내부 접수 Response. Gateway 가 이 값으로 SIM-01 Body 를 구성한다. */
@@ -273,12 +279,28 @@ public class InternalSimulationJobController {
 
 			@Schema(description = "true 면 새로 만들지 않고 기존 Job 을 돌려준 것이다 — 같은 키 재요청이거나, "
 					+ "키는 다르지만 같은 계산이 이미 QUEUED·RUNNING 이어서 병합된 경우다 (FR-JOB-006)")
-			boolean reused) {
+			boolean reused,
+
+			@Schema(description = "성공 결과의 위치. 재사용된 REEVALUATION Job 이 SUCCEEDED 일 때만 채워진다. "
+					+ "그 외에는 null — 클라이언트는 JOB-01 폴링으로 확인한다 (BE-039)")
+			ResultRefView resultRef) {
 
 		static IntakeResponse of(IntakeResult r) {
+			ResultRefView ref = r.resultRef() == null
+					? null
+					: new ResultRefView(r.resultRef().type(), r.resultRef().id());
 			return new IntakeResponse(r.jobId(), r.type(), r.status().name(),
-					r.scenarioVersion(), r.twinVersion(), r.acceptedAt(), r.reused());
+					r.scenarioVersion(), r.twinVersion(), r.acceptedAt(), r.reused(), ref);
 		}
+	}
+
+	/** 성공 결과의 위치 (계약 §내부 접수 Response). */
+	public record ResultRefView(
+			@Schema(description = "결과 유형", example = "SIMULATION_RESULT")
+			String type,
+
+			@Schema(description = "결과 식별자", example = "res_01JP1M7XKPZ9WY2RTBCDEF")
+			String id) {
 	}
 
 	/**

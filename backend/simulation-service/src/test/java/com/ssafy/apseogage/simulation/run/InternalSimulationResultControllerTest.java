@@ -82,7 +82,8 @@ class InternalSimulationResultControllerTest {
 
 	private String completedResultId(String key) {
 		String jobId = intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID, JobType.SIMULATION,
-				7L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 500_000), key, "req-" + key)).jobId();
+				7L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 500_000), key, "req-" + key,
+				null)).jobId();
 		worker.dispatch(jobId);
 		SimulationJob job = jobs.findByPublicId(jobId).orElseThrow();
 		SimulationResult result = results.findByJobId(job.getSimulationJobId()).orElseThrow();
