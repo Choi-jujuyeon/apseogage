@@ -124,6 +124,35 @@ public interface DataSourceCollectionRepository extends Repository<DataSourceEnt
 			@Param("now") Instant now);
 
 	/**
+	 * 수집할 계좌가 없었다 — <b>수집 지점을 둘 다 건드리지 않는다.</b>
+	 *
+	 * <p>제공자에게 물었고 정상적으로 "계좌 없음" 을 받은 경우다. 연결은 멀쩡하므로
+	 * {@code CONNECTED} 로 두고 {@code lastSuccessAt} 을 갱신한다 — 전이표에서
+	 * "SYNC성공 → CONNECTED" 이고, 목록을 받아온 것 자체는 성공이다.
+	 *
+	 * <p><b>{@link #recordCompleteCollection} 을 쓰면 안 된다.</b> 그쪽은 36개월 구간을
+	 * 전진시키는데, 물어본 계좌가 없으면 확보한 구간도 없다. 없는 것을 확보로 바꾸면
+	 * DS-01 이 "36개월 전부 확보, 거래 0건" 으로 읽는다 (BR-045).
+	 *
+	 * <p>{@code lastSuccessAt} 을 갱신하는 이유는 {@link #recordPartialCollection} 과 같다 —
+	 * 이 값이 멈춰 있으면 화면이 "며칠째 수집이 안 된다" 로 읽는다. 수집은 실제로 돌았다.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query("""
+			UPDATE DataSourceEntity d
+			   SET d.lastSuccessAt = :now,
+			       d.connectionStatus = 'CONNECTED',
+			       d.lastErrorCode = null,
+			       d.lastErrorMessage = null,
+			       d.updatedAt = :now
+			 WHERE d.dataSourceId = :dataSourceId
+			   AND d.businessId = :businessId
+			   AND d.connectionStatus <> 'DISCONNECTED'
+			""")
+	int recordEmptyCollection(@Param("businessId") long businessId,
+			@Param("dataSourceId") long dataSourceId, @Param("now") Instant now);
+
+	/**
 	 * 수집 실패 — 상태와 오류만 남긴다. 수집 지점은 둘 다 그대로다.
 	 *
 	 * <p>{@code errorMessage} 에 제공자 응답 원문을 그대로 넣지 않는다. 계좌번호·Token 이

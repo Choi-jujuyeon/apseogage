@@ -35,5 +35,24 @@ public enum CollectionOutcome {
 	 * <p>{@code recordFailedCollection} + Job {@link SyncJobStatus#FAILED}.
 	 * 이때는 구간 전체가 gap 이 되는 것이 사실과 맞다.
 	 */
-	FAILED
+	FAILED,
+
+	/**
+	 * 수집할 계좌가 없었다. <b>물어본 구간이 하나도 없다.</b>
+	 *
+	 * <p>{@code recordEmptyCollection} — 연결 상태와 마지막 성공 시각만 남기고
+	 * <b>수집 지점을 전진시키지 않는다.</b> Job 자체는 {@link SyncJobStatus#SUCCEEDED} 다 —
+	 * 제공자에게 물었고 정상적으로 "없다" 는 답을 받았다.
+	 *
+	 * <h2>{@link #COMPLETE} 로 두면 안 되는 이유</h2>
+	 * 처음에는 "슬라이스가 없으면 완전" 으로 뒀는데, 그러면 {@code recordCompleteCollection}
+	 * 이 돌아 <b>36개월 구간이 통째로 전진한다.</b> 한 번도 물어본 적 없는 기간을 확보했다고
+	 * 기록하는 것이고, DS-01 이 "36개월 전부 확보, 거래 0건, 부족 기간 없음" 으로 읽는다.
+	 * 없는 것을 확보로 바꾸지 않는다 (BR-045).
+	 *
+	 * <h2>"못 받았다" 와 구분된다</h2>
+	 * 계좌 목록 조회가 실패하면 {@code IntegrationException} 이 나고 그건 {@link #FAILED} 다.
+	 * 이 값은 <b>목록을 정상으로 받았는데 비어 있던</b> 경우다.
+	 */
+	NOTHING_COLLECTED
 }

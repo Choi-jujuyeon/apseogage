@@ -27,6 +27,63 @@ public interface FinancialAccountCollectionRepository
 		extends Repository<FinancialAccountEntity, Long> {
 
 	/**
+	 * 제공자 목록에 있는데 우리에게 없는 계좌를 만든다.
+	 *
+	 * <h2>왜 수집이 계좌를 만드는가</h2>
+	 * DS-02 는 만들지 않는다 — {@code DataSourceController} javadoc 이 "이 시점에는
+	 * {@code financial_account} 행이 없다. 계좌 상세는 수집({@code SYNC-01})이 채운다" 로
+	 * 넘겼다. 그래서 이 메서드가 없으면 <b>수집이 영원히 0건이다</b> — 워커가 순회할 행이
+	 * 만들어지지 않는다.
+	 *
+	 * <h2>왜 native 인가</h2>
+	 * JPQL 에 INSERT 가 없고, {@code FinancialAccountEntity} 는 BE-003 소유라 거기에
+	 * 팩터리를 더하면 소유 경계를 넘는다. BE-007 의 {@code JdbcPosImportRepository} 가
+	 * {@code source_record} 에 같은 방식을 쓴다.
+	 *
+	 * <h2>{@code DO NOTHING} 이지 {@code DO UPDATE} 가 아니다</h2>
+	 * 이 메서드는 <b>행을 만들기만 한다.</b> 잔액 갱신은 {@link #recordBalance} 가 따로 하고,
+	 * 거기에 {@code last_synced_at} 단조 증가 조건이 있다. 여기서 같이 갱신하면 그 보호를
+	 * 두 곳에 두게 되고, 한쪽만 고쳤을 때 늦게 끝난 Job 이 옛 잔액으로 덮어쓴다.
+	 *
+	 * <p>{@code last_synced_at} 을 {@code NULL} 로 넣는 이유도 그것이다 — 곧이어 도는
+	 * {@code recordBalance} 의 단조 조건({@code IS NULL OR <})을 통과시켜 그쪽이 시각을 찍게 한다.
+	 *
+	 * <h2>건드리지 않는 것</h2>
+	 * <ul>
+	 *   <li><b>계좌번호 원문</b> — 애초에 파라미터로 받지 않는다. 식별은
+	 *       {@code external_account_id}(HMAC 토큰)로 하고 표시는 마스킹 값으로 한다 (NFR-006)</li>
+	 *   <li>{@code verification_status} — {@code UNVERIFIED} 로 만들고 <b>이후 건드리지 않는다.</b>
+	 *       소유 확인은 DS-07·DS-08 의 일이고, 제공자 목록에 있다는 것이 소유 확인은 아니다
+	 *       (FR-DATA-024 "소유 확인 전에는 계좌를 활성화하지 않는다")</li>
+	 *   <li>{@code is_primary} — 언제나 {@code false}. {@code financial_account_primary_uq} 가
+	 *       사업장당 하나만 허용하는데, 소스마다 "첫 계좌" 를 주거래로 찍으면 두 번째 소스에서
+	 *       제약 위반이 난다. 주거래 지정은 사용자·다른 경로의 일이다</li>
+	 *   <li>{@code account_alias} — 사용자가 붙이는 이름이다. 수집이 덮지 않는다</li>
+	 * </ul>
+	 *
+	 * @param externalAccountId {@code AccountTokens} 가 만든 결정적 토큰. 계좌번호가 아니다
+	 * @return 1 이면 새로 만들었고, <b>0 은 이미 있다는 뜻으로 정상이다</b>
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query(nativeQuery = true, value = """
+			INSERT INTO financial.financial_account
+			  (business_id, data_source_id, store_id, external_account_id, bank_code, bank_name,
+			   account_number_masked, account_type, current_balance, is_primary,
+			   verification_status, last_synced_at, created_at, updated_at)
+			VALUES (:businessId, :dataSourceId, :storeId, :externalAccountId, :bankCode, :bankName,
+			        :accountNumberMasked, :accountType, :currentBalance, false,
+			        'UNVERIFIED', NULL, :now, :now)
+			ON CONFLICT (data_source_id, external_account_id) DO NOTHING
+			""")
+	int insertMissing(@Param("businessId") long businessId,
+			@Param("dataSourceId") long dataSourceId, @Param("storeId") Long storeId,
+			@Param("externalAccountId") String externalAccountId,
+			@Param("bankCode") String bankCode, @Param("bankName") String bankName,
+			@Param("accountNumberMasked") String accountNumberMasked,
+			@Param("accountType") String accountType, @Param("currentBalance") long currentBalance,
+			@Param("now") Instant now);
+
+	/**
 	 * 현재 잔액과 수집 시각을 반영한다.
 	 *
 	 * <p>{@code current_balance} 는 원 단위 정수다 (금액 규약).

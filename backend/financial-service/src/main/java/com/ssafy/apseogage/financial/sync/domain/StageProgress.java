@@ -55,11 +55,15 @@ public record StageProgress(SyncStage stage, List<SliceOutcome> slices) {
 	 * 하나라도 받아왔으면 {@link CollectionOutcome#PARTIAL} 이고 그 데이터는 버리지 않는다
 	 * (FR-DATA-002 — 부족 기간을 표시하려면 부분이라도 있어야 한다).
 	 *
-	 * <p>슬라이스가 하나도 없으면 {@link CollectionOutcome#COMPLETE} 다. 수집할 계좌가
-	 * 없었다는 뜻이고 실패가 아니다.
+	 * <p><b>슬라이스가 하나도 없으면 {@link CollectionOutcome#NOTHING_COLLECTED} 다.</b>
+	 * 실패는 아니지만 완전도 아니다 — 물어본 구간이 없으므로 확보한 구간도 없다.
+	 * 여기서 {@code COMPLETE} 를 돌려주면 수집 지점이 36개월 통째로 전진해 버린다.
 	 */
 	public CollectionOutcome outcome() {
-		if (!slices.isEmpty() && slices.stream().noneMatch(SliceOutcome::succeeded)) {
+		if (slices.isEmpty()) {
+			return CollectionOutcome.NOTHING_COLLECTED;
+		}
+		if (slices.stream().noneMatch(SliceOutcome::succeeded)) {
 			return CollectionOutcome.FAILED;
 		}
 		return complete() ? CollectionOutcome.COMPLETE : CollectionOutcome.PARTIAL;

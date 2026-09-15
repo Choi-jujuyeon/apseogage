@@ -151,16 +151,23 @@ public class SyncJobWorker {
 		FinancialAccountPort port = locator.portFor(provider);
 		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
 
-		Map<String, NormalizedAccount> byToken;
+		List<NormalizedAccount> provided;
 		Instant fetchedAt;
 		try {
 			fetchedAt = clock.instant();
-			byToken = indexByToken(port.fetchAccounts(job.businessId(), credential));
+			provided = port.fetchAccounts(job.businessId(), credential);
 		} catch (IntegrationException e) {
 			// 계좌 목록을 못 받으면 거래 조회를 시작할 수조차 없다 — 원문이 거기서 나온다.
+			// 여기서 끝나는 것과 "목록은 받았는데 비어 있다" 는 다르다 (CollectionOutcome).
 			handleTotalFailure(job, workerId, SliceFailure.of(e.type()));
 			return;
 		}
+
+		// 제공자가 준 계좌 중 우리에게 없는 것을 만든다. 이게 없으면 아래 순회가 0회 돌고
+		// 수집이 영원히 0건이다 — DS-02 는 계좌 행을 만들지 않는다.
+		createMissingAccounts(job, source.get().storeId(), provided);
+
+		Map<String, NormalizedAccount> byToken = indexByToken(provided);
 
 		List<SliceOutcome> slices = new ArrayList<>();
 		Counts counts = new Counts();
@@ -296,13 +303,17 @@ public class SyncJobWorker {
 		Instant now = clock.instant();
 		Instant fromAt = collectedFrom.atStartOfDay(KST).toInstant();
 		transaction.executeWithoutResult(status -> {
-			if (outcome == CollectionOutcome.COMPLETE) {
-				dataSourceCollection.recordCompleteCollection(job.businessId(), job.dataSourceId(),
-						fromAt, job.rangeEndAt(), now);
-			} else {
+			switch (outcome) {
+				case COMPLETE -> dataSourceCollection.recordCompleteCollection(
+						job.businessId(), job.dataSourceId(), fromAt, job.rangeEndAt(), now);
 				// OI-024 — 이 경로는 collection_end_at 을 건드리지 않는다. SET 절에 없다.
-				dataSourceCollection.recordPartialCollection(job.businessId(), job.dataSourceId(),
-						fromAt, now);
+				case PARTIAL -> dataSourceCollection.recordPartialCollection(
+						job.businessId(), job.dataSourceId(), fromAt, now);
+				// 물어본 계좌가 없다 — 시작점도 끝점도 밀지 않는다. 확보한 구간이 없다.
+				case NOTHING_COLLECTED -> dataSourceCollection.recordEmptyCollection(
+						job.businessId(), job.dataSourceId(), now);
+				case FAILED -> throw new IllegalStateException(
+						"FAILED 는 위에서 처리했다 — 여기 오면 분기가 새는 것이다");
 			}
 		});
 
@@ -377,6 +388,40 @@ public class SyncJobWorker {
 		return dataSources.findAllByBusinessIdOrderByCreatedAtAsc(businessId).stream()
 				.filter(source -> source.dataSourceId() == dataSourceId)
 				.findFirst();
+	}
+
+	/**
+	 * 제공자 목록에 있는데 우리에게 없는 계좌를 만든다.
+	 *
+	 * <p><b>계좌번호 원문을 넘기지 않는다.</b> 식별은 {@code externalAccountId}(HMAC 토큰),
+	 * 표시는 마스킹 값이다 (NFR-006). {@code AccountRef.accountNumber} 는 제공자 호출을
+	 * 조립할 때만 쓰고 저장 경로에 들어가지 않는다.
+	 *
+	 * <p>이미 있는 계좌는 {@code DO NOTHING} 으로 건너뛴다 — 갱신은 잔액만이고
+	 * 그건 {@code recordBalance} 가 단조 증가 조건과 함께 한다.
+	 *
+	 * <p>제공자 목록에서 사라진 계좌를 <b>지우지 않는다.</b> 그 계좌는 아래 순회에서
+	 * {@code accountNoLongerAvailable} 로 실패하고, {@code last_synced_at} 이 멈춰 있는 것이
+	 * 판별 근거로 남는다.
+	 */
+	private void createMissingAccounts(SyncJobWriteEntity job, Long storeId,
+			List<NormalizedAccount> provided) {
+
+		Instant now = clock.instant();
+		for (NormalizedAccount account : provided) {
+			int created = transaction.execute(status -> accountCollection.insertMissing(
+					job.businessId(), job.dataSourceId(), storeId,
+					account.account().externalAccountId(),
+					account.bankCode(), account.bankName(),
+					account.account().accountNumberMasked(),
+					account.accountType() == null ? null : account.accountType().name(),
+					account.currentBalance(), now));
+			if (created > 0) {
+				// 계좌 식별자는 토큰이라 로그에 남아도 계좌번호가 새지 않는다.
+				log.info("계좌를 새로 등록했다 jobId={} dataSourceId={} account={}",
+						job.publicId(), job.dataSourceId(), account.account().externalAccountId());
+			}
+		}
 	}
 
 	private static Map<String, NormalizedAccount> indexByToken(List<NormalizedAccount> provided) {
