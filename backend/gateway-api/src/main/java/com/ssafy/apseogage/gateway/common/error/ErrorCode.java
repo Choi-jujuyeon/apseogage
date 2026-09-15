@@ -104,6 +104,12 @@ public enum ErrorCode {
 	IMPORT_NO_VALID_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 정상 행이 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
+	/** 반복 후보가 없거나 현재 매장 범위 밖이다 (REC-02·REC-03). */
+	CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"반복 거래 후보를 찾을 수 없습니다."),
+	/** 이미 확인·수정·제외한 반복 후보를 다시 처리하려 했다 (REC-02). */
+	CANDIDATE_ALREADY_PROCESSED(HttpStatus.CONFLICT,
+			"이미 처리한 후보입니다."),
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,
 			"필수값이 입력되지 않은 카드가 있어 실행할 수 없습니다."),
 	CARD_LOCKED(HttpStatus.UNPROCESSABLE_ENTITY,
