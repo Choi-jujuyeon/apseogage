@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/businesses/{businessId}/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read notification preferences (ALT-05) */
+        get: operations["preferences"];
+        /** Update notification preferences (ALT-06) */
+        put: operations["updatePreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses": {
         parameters: {
             query?: never;
@@ -34,6 +52,22 @@ export interface paths {
          *     같은 키로 다시 요청하면 새 사업장을 만들지 않고 `200` 으로 기존 것을 돌려준다.
          */
         post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["bulkConfirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -94,6 +128,23 @@ export interface paths {
          * @description 먼저 원본 Job 매장 권한을 확인한 뒤 같은 원본/정책으로 새 IMPORT Job을 접수한다. Financial IMPORT만 지원한다.
          */
         post: operations["retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/alerts/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark all alerts read (ALT-04) */
+        post: operations["readAll"];
         delete?: never;
         options?: never;
         head?: never;
@@ -424,6 +475,40 @@ export interface paths {
         patch: operations["update"];
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["decide"];
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/alerts/{alertId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alert detail (ALT-02) */
+        get: operations["detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark alert read (ALT-03) */
+        patch: operations["read_1"];
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -440,6 +525,22 @@ export interface paths {
          *     집계가 필요하면 내부 전용 /internal/health 를 쓴다.
          */
         get: operations["health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -488,6 +589,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List alerts (ALT-01) */
+        get: operations["list_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/identities": {
         parameters: {
             query?: never;
@@ -500,7 +618,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_1"];
+        get: operations["list_3"];
         put?: never;
         post?: never;
         delete?: never;
@@ -559,6 +677,37 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        NotificationPreferenceRequest: {
+            autoReevaluationEnabled: boolean;
+            inAppAlertEnabled: boolean;
+            /**
+             * @default false
+             * @enum {boolean}
+             */
+            pushEnabled: false;
+        };
+        NotificationPreferenceUpdate: {
+            autoReevaluationEnabled: boolean;
+            inAppAlertEnabled: boolean;
+            /** @enum {boolean} */
+            pushEnabled: false;
+            thresholds: components["schemas"]["NotificationThresholds"];
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @enum {string} */
+            appliedFrom: "NEXT_DETECTION";
+        };
+        NotificationThresholds: {
+            salesDropWarning: number;
+            salesDropCritical: number | null;
+            materialCostRatioRiseWarning: number;
+            /** Format: int32 */
+            settlementDelayDaysWarning: number;
+            recurringCostRiseWarning: number;
+            scenarioCashDropWarning: number;
+            /** Format: int32 */
+            cooldownMinutes: number;
+        };
         /** @description 사업장 생성 요청 (BIZ-01) */
         BusinessCreateRequest: {
             /**
@@ -643,6 +792,34 @@ export interface components {
             reason: string;
             value?: unknown;
         };
+        JsonNode: {
+            array?: boolean;
+            empty?: boolean;
+            null?: boolean;
+            float?: boolean;
+            container?: boolean;
+            missingNode?: boolean;
+            boolean?: boolean;
+            string?: boolean;
+            number?: boolean;
+            object?: boolean;
+            pojo?: boolean;
+            short?: boolean;
+            long?: boolean;
+            int?: boolean;
+            double?: boolean;
+            /** @enum {string} */
+            nodeType?: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
+            integralNumber?: boolean;
+            valueNode?: boolean;
+            /** @deprecated */
+            textual?: boolean;
+            binary?: boolean;
+            floatingPointNumber?: boolean;
+            bigDecimal?: boolean;
+            bigInteger?: boolean;
+            embeddedValue?: boolean;
+        };
         ImportIntakeRequest: {
             validationId: string;
             /** @enum {string} */
@@ -702,6 +879,16 @@ export interface components {
             type: "IMPORT";
             /** @enum {string} */
             status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+        };
+        NotificationReadAllRequest: {
+            /** Format: date-time */
+            before?: string;
+        };
+        NotificationReadAllResult: {
+            /** Format: int32 */
+            updatedCount: number;
+            /** Format: int64 */
+            unreadCount: number;
         };
         /** @description 토큰 재발급·로그아웃 요청 (AUTH-05 · AUTH-07) */
         RefreshTokenRequest: {
@@ -1186,6 +1373,17 @@ export interface components {
              */
             linkedAt: string;
         };
+        NotificationReadRequest: {
+            /** @enum {boolean} */
+            read: true;
+        };
+        NotificationReadResult: {
+            alertId: string;
+            /** @enum {boolean} */
+            read: true;
+            /** Format: int64 */
+            unreadCount: number;
+        };
         /** @description 접근 가능한 사업장 목록 (BIZ-04) */
         BusinessPageResponse: {
             /** @description 사업장 목록. 없으면 빈 배열 */
@@ -1276,6 +1474,15 @@ export interface components {
             code: string;
             message: string;
         };
+        NotificationPreferences: {
+            autoReevaluationEnabled: boolean;
+            inAppAlertEnabled: boolean;
+            /** @enum {boolean} */
+            pushEnabled: false;
+            thresholds: components["schemas"]["NotificationThresholds"];
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
         /** @description Financial IMPORT Job only. Other Job owners are not routed by this implementation. */
         ImportJobResponse: {
             jobId: string;
@@ -1312,6 +1519,109 @@ export interface components {
             /** @enum {string} */
             type: "IMPORT";
             id: string;
+        };
+        NotificationAlert: {
+            alertId: string;
+            /** @enum {string} */
+            type: "SALES_DROP" | "MATERIAL_COST_RATIO_SPIKE" | "SETTLEMENT_AMOUNT_MISMATCH" | "SETTLEMENT_DELAY" | "RECURRING_COST_CHANGED" | "SCENARIO_SAFETY_MARGIN_DROPPED" | "LARGE_EXPENSE" | "FORECAST_DEVIATION" | "SCENARIO_RISK_CHANGED";
+            /** @enum {string} */
+            severity: "INFO" | "WARNING" | "CRITICAL";
+            title: string;
+            body: string;
+            previousValue?: components["schemas"]["NotificationAmount"];
+            currentValue?: components["schemas"]["NotificationAmount"];
+            changeRate?: number;
+            causeEventIds: string[];
+            relatedRef: components["schemas"]["NotificationRelatedRef"] | components["schemas"]["NotificationNull"];
+            dedupKey: string;
+            read: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationAlertList: {
+            content: components["schemas"]["NotificationAlert"][];
+            page: components["schemas"]["NotificationPage"];
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        NotificationAmount: {
+            label: string;
+            /** Format: int64 */
+            amount: number;
+        };
+        NotificationNull: null;
+        NotificationPage: {
+            /** Format: int32 */
+            number: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int64 */
+            totalPages: number;
+        };
+        NotificationRelatedRef: {
+            /** @enum {string} */
+            type: "SCENARIO" | "SIMULATION_RESULT" | "TRANSACTION";
+            id: string;
+            available: boolean | null;
+        };
+        NotificationAlertDetail: {
+            alertId: string;
+            /** @enum {string} */
+            type: "SALES_DROP" | "MATERIAL_COST_RATIO_SPIKE" | "SETTLEMENT_AMOUNT_MISMATCH" | "SETTLEMENT_DELAY" | "RECURRING_COST_CHANGED" | "SCENARIO_SAFETY_MARGIN_DROPPED" | "LARGE_EXPENSE" | "FORECAST_DEVIATION" | "SCENARIO_RISK_CHANGED";
+            /** @enum {string} */
+            severity: "INFO" | "WARNING" | "CRITICAL";
+            title: string;
+            body: string;
+            previousValue?: components["schemas"]["NotificationAmount"];
+            currentValue?: components["schemas"]["NotificationAmount"];
+            changeRate?: number;
+            causeEventIds: string[];
+            relatedRef: components["schemas"]["NotificationRelatedRef"] | components["schemas"]["NotificationNull"];
+            dedupKey: string;
+            read: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            detector: components["schemas"]["NotificationDetector"] | components["schemas"]["NotificationNull"];
+            evidence: components["schemas"]["NotificationAmount"][];
+            /** Format: int64 */
+            twinVersion: number | null;
+            changes: components["schemas"]["NotificationChange"][];
+            appliedRule: components["schemas"]["NotificationAppliedRule"];
+        };
+        NotificationAppliedRule: {
+            version: string;
+            conditions: components["schemas"]["NotificationCondition"][];
+        };
+        NotificationChange: {
+            /** @enum {string} */
+            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP";
+            before: string | number | null;
+            after: string | number | null;
+            /** @enum {string} */
+            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO";
+        };
+        NotificationCondition: {
+            /** @enum {string} */
+            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP";
+            /** @enum {string} */
+            operator: "CHANGED_TO" | "APPEARED" | "MOVED_EARLIER" | "RELATIVE_DROP_AT_LEAST";
+            value: string | number;
+            /** @enum {string} */
+            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO";
+        };
+        NotificationDetector: {
+            name: string;
+            version: string;
+            baselineWindow?: string;
+            /** Format: int32 */
+            minimumSamples?: number;
+            threshold?: components["schemas"]["NotificationDetectorThreshold"];
+        };
+        NotificationDetectorThreshold: {
+            warning?: number;
+            critical?: number;
         };
         /** @description 연결된 로그인 수단 목록 (AUTH-11) */
         IdentitiesResponse: {
@@ -1408,6 +1718,54 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+        };
+    };
+    updatePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferenceUpdate"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -1530,6 +1888,35 @@ export interface operations {
             };
         };
     };
+    bulkConfirm: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
+                };
+            };
+        };
+    };
     accept: {
         parameters: {
             query?: never;
@@ -1625,6 +2012,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportRetryResponse"];
+                };
+            };
+        };
+    };
+    readAll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NotificationReadAllRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadAllResult"];
                 };
             };
         };
@@ -2567,6 +2980,84 @@ export interface operations {
             };
         };
     };
+    decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
+                };
+            };
+        };
+    };
+    detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                alertId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationAlertDetail"];
+                };
+            };
+        };
+    };
+    read_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                alertId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationReadRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadResult"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -2585,6 +3076,33 @@ export interface operations {
                     "*/*": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_1: {
+        parameters: {
+            query?: {
+                status?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
                 };
             };
         };
@@ -2636,7 +3154,38 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated INFO, WARNING, CRITICAL */
+                severity?: string;
+                /** @description Comma-separated AlertType values */
+                type?: string;
+                read?: boolean;
+                page?: number;
+                size?: number;
+                sort?: "createdAt,asc" | "createdAt,desc";
+            };
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationAlertList"];
+                };
+            };
+        };
+    };
+    list_3: {
         parameters: {
             query?: never;
             header?: never;

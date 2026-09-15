@@ -37,6 +37,8 @@ public enum ErrorCode {
 			"본인인증을 먼저 완료해 주세요."),
 	RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"요청하신 정보를 찾을 수 없습니다."),
+	ALERT_NOT_FOUND(HttpStatus.NOT_FOUND,
+            "알림을 찾을 수 없습니다."),
 	VERSION_CONFLICT(HttpStatus.CONFLICT,
 			"다른 곳에서 먼저 변경되었습니다. 새로고침 후 다시 시도해 주세요."),
 	RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS,

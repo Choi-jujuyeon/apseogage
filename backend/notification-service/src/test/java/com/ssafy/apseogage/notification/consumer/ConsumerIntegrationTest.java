@@ -69,10 +69,44 @@ class ConsumerIntegrationTest {
 	@Autowired
 	private KafkaContainer kafka;
 
+	@Autowired
+	private com.ssafy.apseogage.notification.alert.application.AlertOperations alerts;
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
+	@org.springframework.test.context.bean.override.mockito.MockitoBean
+	private org.springframework.data.redis.core.StringRedisTemplate redis;
+
 	@BeforeEach
 	void reset() {
 		repository.deleteAll();
+		jdbc.update("DELETE FROM notification.alert_source_event");
+		jdbc.update("DELETE FROM notification.alert_impact");
+		jdbc.update("DELETE FROM notification.alert");
+		jdbc.update("DELETE FROM notification.notification_preference");
 		processor.resetHandledCount();
+	}
+
+	@Test
+	void kafkaRiskEventPersistsRealRecipientAndDuplicateSourceDoesNotRepost() throws Exception {
+		alerts.updatePreferences(7,BUSINESS_ID,true,true);
+		Object payload=objectMapper.readValue("""
+			{"storeId":42,"scenarioId":"scn_01JAV8Q3M7XKPZ9WY2RTBCDEFG","scenarioVersion":1,"twinVersion":19,
+			 "previousResultId":"res_01JAV8Q3M7XKPZ9WY2RTBCDEFG","currentResultId":"res_01JAV8Q3M7XKPZ9WY2RTBCDEFH",
+			 "verdict":{"before":"SAFE","after":"CASH_GAP"},
+			 "minimumMonthEndBalance":{"before":10000,"after":-1000,"delta":-11000},
+			 "cashGap":{"after":"2027-01","change":"APPEARED"},
+			 "dedupKey":"SCENARIO_RISK:scn_01JAV8Q3M7XKPZ9WY2RTBCDEFG:twin19"}
+			 """,Object.class);
+		var event=new EventEnvelope(UUID.randomUUID(),Topics.SCENARIO_RISK_CHANGED,1,Instant.now(),BUSINESS_ID,payload);
+		publish(Topics.SCENARIO_RISK_CHANGED,event);
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(()->
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.alert_recipient",Long.class)).isEqualTo(1));
+		publish(Topics.SCENARIO_RISK_CHANGED,event);
+		publish(Topics.SCENARIO_RISK_CHANGED,new EventEnvelope(UUID.randomUUID(),Topics.SCENARIO_RISK_CHANGED,1,Instant.now(),BUSINESS_ID,payload));
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(()->assertThat(repository.count()).isEqualTo(2));
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.alert_recipient",Long.class)).isEqualTo(1);
+		String id=jdbc.queryForObject("SELECT public_id FROM notification.alert",String.class);
+		assertThat(alerts.detail(7,BUSINESS_ID,id).severity()).isEqualTo("CRITICAL");
 	}
 
 	private void publish(String topic, EventEnvelope envelope) throws Exception {

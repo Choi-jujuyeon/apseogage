@@ -30,6 +30,8 @@ CREATE TABLE notification.alert (
   store_id BIGINT NULL,
   public_id VARCHAR(40) NOT NULL,
   threshold_applied DECIMAL(10, 6) NULL,
+  detail_snapshot JSONB NULL,
+  scenario_public_id VARCHAR(40) NULL,
   CONSTRAINT alert_pk PRIMARY KEY (alert_id)
 );
 
@@ -376,6 +378,7 @@ CREATE TABLE notification.notification_preference (
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
   push_notification_enabled BOOLEAN NOT NULL,
+  business_id BIGINT NULL,
   CONSTRAINT notification_preference_pk PRIMARY KEY (notification_preference_id)
 );
 
@@ -1358,7 +1361,8 @@ ALTER TABLE financial.pos_daily_sales ADD CONSTRAINT pos_daily_sales_daily_uq UN
 ALTER TABLE simulation.optimization_candidate ADD CONSTRAINT optimization_candidate_candidate_uq UNIQUE (optimization_run_id, candidate_no);
 ALTER TABLE simulation.simulation_result ADD CONSTRAINT simulation_result_run_uq UNIQUE (simulation_run_id);
 ALTER TABLE notification.alert ADD CONSTRAINT alert_dedup_uq UNIQUE (business_id, dedup_key);
-ALTER TABLE notification.notification_preference ADD CONSTRAINT notification_preference_user_uq UNIQUE (user_id);
+ALTER TABLE notification.notification_preference ADD CONSTRAINT notification_preference_scope_uq UNIQUE (user_id,business_id);
+ALTER TABLE notification.notification_preference ADD CONSTRAINT notification_preference_business_positive CHECK (business_id IS NULL OR business_id > 0);
 ALTER TABLE financial.annual_financial_input ADD CONSTRAINT annual_financial_input_year_uq UNIQUE NULLS NOT DISTINCT (business_id, store_id, fiscal_year);
 CREATE UNIQUE INDEX simulation_job_intake_uq ON simulation.simulation_job (business_id, operation_scope, idempotency_key) WHERE idempotency_key IS NOT NULL;
 ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_request_hash_ck CHECK (idempotency_key IS NULL OR request_hash IS NOT NULL);
@@ -1599,10 +1603,10 @@ CREATE INDEX outbox_pending_idx ON notification.outbox_event (status, occurred_a
 COMMENT ON TABLE notification.alert IS 'REVIEW; 소유 서비스 스키마: notification';
 COMMENT ON COLUMN notification.alert.business_id IS '논리 FK -> core.BUSINESS';
 COMMENT ON COLUMN notification.alert.scenario_id IS '논리 FK -> simulation.SCENARIO';
-COMMENT ON COLUMN notification.alert.alert_type IS 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_NEW_CASH_GAP / UNKNOWN_TRANSACTION - FR-ALERT-003';
+COMMENT ON COLUMN notification.alert.alert_type IS 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_RISK_CHANGED / LARGE_EXPENSE / FORECAST_DEVIATION - ALT/FR-ALERT-003';
 COMMENT ON COLUMN notification.alert.severity IS 'INFO / WARNING / CRITICAL - FR-ALERT-004 / FR-ALERT-011 필터링 기준';
 COMMENT ON COLUMN notification.alert.source_event_id IS 'OUTBOX_EVENT.event_id 를 trace id 로만 사용. 물리 FK 없음';
-COMMENT ON COLUMN notification.alert.is_read IS 'FR-ALERT-004 읽음 상태';
+COMMENT ON COLUMN notification.alert.is_read IS 'Legacy 공용 읽음. 새 API는 alert_recipient의 사용자별 읽음을 사용';
 COMMENT ON COLUMN notification.alert.previous_value IS 'FR-ALERT-002 변화 전 값';
 COMMENT ON COLUMN notification.alert.current_value IS 'FR-ALERT-002 변화 후 값';
 COMMENT ON COLUMN notification.alert.dedup_key IS 'UNIQUE(business_id, dedup_key) - FR-ALERT-005 / BR-019 중복 알림 억제';
@@ -1612,7 +1616,7 @@ COMMENT ON COLUMN notification.alert.anomaly_detection_id IS '논리 FK -> finan
 COMMENT ON COLUMN notification.alert.ai_explanation IS '프로토타입 AI 도우미의 설명. 숫자 판정(ANOMALY_DETECTION)과 분리해 보관';
 COMMENT ON COLUMN notification.alert.store_id IS '논리 FK -> core.STORE';
 COMMENT ON COLUMN notification.alert.public_id IS 'API 공개 식별자 (alt_ULID). 내부 PK 는 노출하지 않는다';
-COMMENT ON COLUMN notification.alert.threshold_applied IS 'FR-ALERT-002 알림 생성에 적용한 임계값. FR-ALERT-010 운영 설정 기본값 또는 사용자 편집값';
+COMMENT ON COLUMN notification.alert.threshold_applied IS 'FR-ALERT-002 적용 감소율. 전체 실제 조건과 운영 버전은 detail_snapshot.appliedRule에 보존';
 COMMENT ON TABLE core.store IS 'REVIEW; 소유 서비스 스키마: core';
 COMMENT ON COLUMN core.store.name IS '기획서 §77 강남점 / 성수점 / 잠실점';
 COMMENT ON COLUMN core.store.address IS '프로토타입 서울특별시 강남구 테헤란로 123. BUSINESS 에서 이 컬럼으로 이동';
@@ -2321,3 +2325,84 @@ COMMENT ON COLUMN financial.import_file.validation_public_id IS 'val_ULID. 미�
 COMMENT ON COLUMN financial.import_file.result_summary IS '원자 저장 완료 결과 v1. 현금흐름 NOT_APPLIED와 명세 저장 SUCCEEDED 구분';
 COMMENT ON COLUMN financial.sync_job.import_event_id IS '접수 Outbox Event ID. 다른 Job이나 변경된 봉투로 실행하지 않음';
 COMMENT ON COLUMN financial.sync_job.retried_from_job_id IS '실패 Job 재시도의 원본. 원본 입력과 과거 Job 상태 보존';
+
+-- 2026-09-15 S15P21A308-290 / BE-045, approved 411 contract. Fresh DDL counterpart of Notification V2.
+BEGIN;
+CREATE TABLE notification.alert_recipient (
+  alert_id BIGINT NOT NULL REFERENCES notification.alert(alert_id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL CHECK (user_id > 0),
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at TIMESTAMPTZ,
+  posted_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (alert_id,user_id),
+  CONSTRAINT alert_recipient_read_ck CHECK (is_read = (read_at IS NOT NULL))
+);
+CREATE INDEX alert_recipient_user_idx ON notification.alert_recipient(user_id,alert_id);
+CREATE INDEX alert_scope_created_idx ON notification.alert(business_id,created_at,alert_id);
+CREATE INDEX alert_scenario_cooldown_idx ON notification.alert(business_id,alert_type,scenario_public_id);
+
+-- Claim source dedup even when no recipient consented, so re-consent never backfills it.
+CREATE TABLE notification.alert_source_event (
+  business_id BIGINT NOT NULL,
+  dedup_key VARCHAR(255) NOT NULL,
+  event_id UUID NOT NULL,
+  payload JSONB NOT NULL,
+  processed_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (business_id,dedup_key)
+);
+
+CREATE TABLE notification.notification_policy (
+  policy_id SMALLINT PRIMARY KEY CHECK (policy_id=1),
+  version VARCHAR(100) NOT NULL,
+  thresholds JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE notification.notification_policy_history (
+  policy_history_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  version VARCHAR(100) NOT NULL UNIQUE,
+  thresholds JSONB NOT NULL,
+  operator_id VARCHAR(100) NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE notification.notification_history (
+  history_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  action VARCHAR(40) NOT NULL,
+  business_id BIGINT NOT NULL,
+  user_id BIGINT,
+  alert_id BIGINT,
+  snapshot JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+);
+CREATE FUNCTION notification.audit_policy_change() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE actor TEXT := nullif(current_setting('notification.operator_id', true),'');
+DECLARE why TEXT := nullif(current_setting('notification.operator_reason', true),'');
+BEGIN
+  IF actor IS NULL OR why IS NULL THEN RAISE EXCEPTION 'Policy updates require operator audit context'; END IF;
+  INSERT INTO notification.notification_policy_history(version,thresholds,operator_id,reason,created_at)
+  VALUES(NEW.version,NEW.thresholds,actor,why,NEW.updated_at);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER notification_policy_audit AFTER INSERT OR UPDATE ON notification.notification_policy
+FOR EACH ROW EXECUTE FUNCTION notification.audit_policy_change();
+CREATE FUNCTION notification.reject_history_mutation() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'Notification history is append-only'; END $$;
+CREATE TRIGGER notification_policy_history_immutable BEFORE UPDATE OR DELETE ON notification.notification_policy_history
+FOR EACH ROW EXECUTE FUNCTION notification.reject_history_mutation();
+CREATE TRIGGER notification_history_immutable BEFORE UPDATE OR DELETE ON notification.notification_history
+FOR EACH ROW EXECUTE FUNCTION notification.reject_history_mutation();
+SELECT set_config('notification.operator_id','migration-v2',true);
+SELECT set_config('notification.operator_reason','Approved initial notification defaults',true);
+INSERT INTO notification.notification_policy(policy_id,version,thresholds,updated_at)
+VALUES(1,'notification-default-v1','{"salesDropWarning":-0.15,"salesDropCritical":null,"materialCostRatioRiseWarning":0.03,"settlementDelayDaysWarning":1,"recurringCostRiseWarning":0.05,"scenarioCashDropWarning":-0.30,"cooldownMinutes":1440}',CURRENT_TIMESTAMP);
+
+COMMENT ON TABLE notification.alert_recipient IS 'Per-user receipt and read state; business scope joins through alert';
+COMMENT ON TABLE notification.alert_source_event IS 'Notification source snapshots and durable suppression dedup; not a receipt';
+COMMENT ON TABLE notification.notification_policy IS 'Current DB-backed operating thresholds, trigger-enforced audit';
+COMMENT ON TABLE notification.notification_policy_history IS 'Immutable versioned operating policy history';
+COMMENT ON TABLE notification.notification_history IS 'Append-only preference, receipt creation and read audit';
+COMMENT ON COLUMN notification.notification_preference.business_id IS 'NULL marks legacy global preference, never business consent';
+
+COMMIT;
+COMMENT ON COLUMN notification.alert.detail_snapshot IS '생성 당시 evidence, changes, appliedRule, twinVersion 및 source 없는 명시적 null';
+COMMENT ON COLUMN notification.alert.scenario_public_id IS '재평가 원천의 공개 scn_ID. 사용자/사업장/유형/시나리오 쿨다운 키';

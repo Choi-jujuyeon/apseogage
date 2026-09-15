@@ -95,6 +95,48 @@ class OpenApiSpecTest {
 		assertThat(schemas.path("ImportValidationResponse").path("properties").path("importType").path("enum").toString())
 				.contains("DELIVERY_SETTLEMENT", "POS_STANDARD");
 
+        String notificationBase="/api/v1/businesses/{businessId}";
+        var paths=spec.path("paths");
+        for(String[] route:new String[][]{{"/alerts","get"},{"/alerts/{alertId}","get"},{"/alerts/{alertId}","patch"},
+            {"/alerts/read-all","post"},{"/notification-preferences","get"},{"/notification-preferences","put"}}) {
+            var operation=paths.path(notificationBase+route[0]).path(route[1]);
+            assertThat(operation.isMissingNode()).as("Notification route %s %s",route[1],route[0]).isFalse();
+            assertThat(operation.path("parameters").toString()).doesNotContain("X-User-Id","X-Business-Id","X-Store-Id","X-Internal-Caller");
+            assertThat(operation.path("responses").path("200").toString()).contains("Notification");
+        }
+        for(var parameter:paths.path(notificationBase+"/alerts").path("get").path("parameters")) {
+            String name=parameter.path("name").asText();
+            if(name.equals("page")||name.equals("size")) assertThat(parameter.path("schema").path("type").asText()).isEqualTo("integer");
+            if(name.equals("read")) assertThat(parameter.path("schema").path("type").asText()).isEqualTo("boolean");
+        }
+        assertThat(paths.path(notificationBase+"/alerts/{alertId}/read").isMissingNode()).isTrue();
+        for(String name:new String[]{"NotificationAlert","NotificationAlertDetail"}) {
+            var alertSchema=schemas.path(name);
+            assertThat(alertSchema.path("required").toString()).contains("alertId","causeEventIds","relatedRef","read","createdAt").doesNotContain("previousValue","currentValue","changeRate");
+            var ref=alertSchema.path("properties").path("relatedRef");
+            assertThat(ref.has("$ref")).isFalse();assertThat(ref.path("anyOf").toString()).contains("NotificationRelatedRef","NotificationNull");
+        }
+        assertThat(schemas.path("NotificationNull").path("type").asText()).isEqualTo("null");
+        var detailProperties=schemas.path("NotificationAlertDetail").path("properties");
+        assertThat(detailProperties.path("detector").has("$ref")).isFalse();
+        assertThat(detailProperties.path("detector").path("anyOf").toString()).contains("NotificationDetector","NotificationNull");
+        assertThat(detailProperties.path("twinVersion").path("type").toString()).contains("integer","null");
+        assertThat(schemas.path("NotificationRelatedRef").path("properties").path("available").path("type").toString()).contains("boolean","null");
+        assertThat(schemas.path("NotificationPreferences").path("properties").path("updatedAt").path("type").toString()).contains("string","null");
+        assertThat(schemas.path("NotificationThresholds").path("properties").path("salesDropCritical").path("type").toString()).contains("number","null");
+        assertThat(schemas.path("NotificationReadRequest").path("required").toString()).contains("read");
+        assertThat(schemas.path("NotificationPreferenceRequest").path("additionalProperties").asBoolean(true)).isFalse();
+        assertThat(schemas.path("NotificationPreferenceUpdate").path("required").toString()).contains("appliedFrom","updatedAt");
+        for(String name:new String[]{"NotificationPreferenceRequest","NotificationPreferences","NotificationPreferenceUpdate"}) {
+            var allowed=schemas.path(name).path("properties").path("pushEnabled").path("enum");
+            assertThat(allowed.get(0).isBoolean()).as("Boolean enums must never generate string literal types").isTrue();
+            assertThat(allowed.get(0).booleanValue()).isFalse();
+        }
+        for(String name:new String[]{"NotificationReadRequest","NotificationReadResult"}) {
+            var allowed=schemas.path(name).path("properties").path("read").path("enum");
+            assertThat(allowed.get(0).isBoolean()).isTrue();assertThat(allowed.get(0).booleanValue()).isTrue();
+        }
+        assertThat(paths.path(notificationBase+"/alerts/read-all").path("post").path("requestBody").path("required").asBoolean()).isFalse();
 		Files.createDirectories(OUTPUT.getParent());
 		Files.writeString(
 				OUTPUT,

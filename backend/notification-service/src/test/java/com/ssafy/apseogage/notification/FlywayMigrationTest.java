@@ -51,11 +51,14 @@ class FlywayMigrationTest {
 			assertThat(rs.getBoolean("success"))
 					.as("V1 이 실패로 기록됐다")
 					.isTrue();
+			assertThat(rs.next()).as("V2 receipt migration must run").isTrue();
+			assertThat(rs.getString("version")).isEqualTo("2");
+			assertThat(rs.getBoolean("success")).isTrue();
 		}
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (5개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (V1+V2 10개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -66,7 +69,7 @@ class FlywayMigrationTest {
 			rs.next();
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(5);
+					.isEqualTo(10);
 		}
 	}
 
