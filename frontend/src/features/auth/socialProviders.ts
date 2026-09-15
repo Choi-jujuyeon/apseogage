@@ -22,19 +22,34 @@ export interface SocialProviderConfig {
 
 const env = import.meta.env
 
+/**
+ * 콜백 주소 기본값 — 지금 열려 있는 오리진 그대로.
+ *
+ * 로컬(`http://localhost:5173`)과 배포(`https://j15a308.p.ssafy.io`)는 오리진만 다르고
+ * 경로는 같다. 오리진을 빌드 시점 환경변수로 박으면 번들이 환경마다 달라지고,
+ * `frontend/.env` 는 `.gitignore` 대상이라 배포 이미지에서는 이 값이 아예 비어
+ * 카카오 버튼이 조용히 비활성이 된다 (S15P21A308-436).
+ *
+ * 그래서 런타임에 알아낸다. 제공자 콘솔에는 로컬·배포 주소를 **둘 다** 등록한다 —
+ * 등록되지 않은 오리진은 제공자가 인가 단계에서 거부하므로 열린 리다이렉트가 되지 않는다.
+ *
+ * `VITE_*_REDIRECT_URI` 를 채우면 그 값이 이긴다 (별도 도메인·프리뷰 배포용).
+ */
+export const defaultRedirectUri = (globalThis.location?.origin ?? '') + '/oauth/callback'
+
 export const SOCIAL_PROVIDERS: Record<SocialProvider, SocialProviderConfig> = {
   KAKAO: {
     // 카카오 공개 문서 기준값. `application.yml` 이 token-uri 를 같은 방식으로 다룬다.
     authorizeUri: env.VITE_KAKAO_AUTHORIZE_URI || 'https://kauth.kakao.com/oauth/authorize',
     clientId: env.VITE_KAKAO_CLIENT_ID || '',
-    redirectUri: env.VITE_KAKAO_REDIRECT_URI || '',
+    redirectUri: env.VITE_KAKAO_REDIRECT_URI || defaultRedirectUri,
   },
   TOSS: {
     // 토스 규격을 아직 확인하지 못했다. 확인하지 못한 URL 을 기본값으로 박으면 그 값이
     // 사실인 것처럼 남는다 — 값을 아는 사람이 `.env` 로 채운다.
     authorizeUri: env.VITE_TOSS_AUTHORIZE_URI || '',
     clientId: env.VITE_TOSS_CLIENT_ID || '',
-    redirectUri: env.VITE_TOSS_REDIRECT_URI || '',
+    redirectUri: env.VITE_TOSS_REDIRECT_URI || defaultRedirectUri,
   },
 }
 
