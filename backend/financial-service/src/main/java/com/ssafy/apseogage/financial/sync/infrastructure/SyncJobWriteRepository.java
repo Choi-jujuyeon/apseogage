@@ -135,6 +135,8 @@ public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, L
 	 * {@code (worker_id, attempt_no)} 가 맞아야 통과한다 — lease 만료로 복구된 Job 에
 	 * 이전 워커가 늦게 쓰는 것을 거부하는 장치다.
 	 *
+	 * <p>IMPORT는 전용 Consumer가 소유하므로 이 워커가 선점하지 않는다.
+	 * V10은 파일이 있는 IMPORT를 파일별로 제한하며, 이 수집 경로의 소스 제한은 유지한다.
 	 * <p><b>소스당 RUNNING 하나.</b> {@code NOT EXISTS} 는 빠른 거절이고, 최종 심판은
 	 * {@code sync_job_one_running_per_source_uq} 부분 UNIQUE 다 — 두 워커가 같은 소스의
 	 * 다른 Job 을 동시에 잡으면 조회는 둘 다 통과하고 UNIQUE 가 한쪽을 막는다.
@@ -160,6 +162,7 @@ public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, L
 			       j.updatedAt = :now
 			 WHERE j.publicId = :publicId
 			   AND j.status = com.ssafy.apseogage.financial.sync.domain.SyncJobStatus.QUEUED
+			   AND j.jobType <> 'IMPORT'
 			   AND NOT EXISTS (
 			       SELECT 1 FROM SyncJobWriteEntity r
 			        WHERE r.dataSourceId = j.dataSourceId
@@ -290,7 +293,7 @@ public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, L
 	// ─────────────────────────────────────────────────────────
 
 	/**
-	 * QUEUED 가 있는 소스 목록. 스윕이 이 목록을 돌며 다음 Job 을 집는다.
+	 * 수집 QUEUED 가 있는 소스 목록. IMPORT는 전용 Consumer가 처리한다.
 	 *
 	 * <p>Kafka 를 쓰지 않으므로 <b>이 조회가 유일한 실행 신호다</b> (README 참고).
 	 * simulation 은 메시지를 놓쳤을 때의 보조 수단으로 스윕을 두지만 여기서는 본선이다.
@@ -312,13 +315,14 @@ public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, L
 	@Query("""
 			SELECT j.dataSourceId FROM SyncJobWriteEntity j
 			 WHERE j.status = com.ssafy.apseogage.financial.sync.domain.SyncJobStatus.QUEUED
+			   AND j.jobType <> 'IMPORT'
 			 GROUP BY j.dataSourceId
 			 ORDER BY MIN(j.requestedAt) ASC
 			""")
 	List<Long> findDataSourceIdsWithQueued(Limit limit);
 
 	/**
-	 * 소스의 다음 실행 대상. 접수 순이다.
+	 * 소스의 다음 수집 실행 대상. IMPORT를 제외하고 접수 순이다.
 	 *
 	 * <p>{@code INITIAL_SYNC} 를 {@code INCREMENTAL_SYNC} 보다 앞세우지 않는다 —
 	 * 한 소스에 둘이 동시에 쌓이는 경로가 없고(최초 수집 전에는 증분이 성립하지 않는다),
@@ -328,6 +332,7 @@ public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, L
 			SELECT j FROM SyncJobWriteEntity j
 			 WHERE j.dataSourceId = :dataSourceId
 			   AND j.status = com.ssafy.apseogage.financial.sync.domain.SyncJobStatus.QUEUED
+			   AND j.jobType <> 'IMPORT'
 			 ORDER BY j.requestedAt ASC
 			""")
 	List<SyncJobWriteEntity> findNextQueued(@Param("dataSourceId") long dataSourceId, Limit limit);
