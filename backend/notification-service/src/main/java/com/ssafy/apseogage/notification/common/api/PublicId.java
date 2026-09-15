@@ -145,7 +145,12 @@ public record PublicId(String value) {
 		CARD("card_"),
 		/** 카드 효과 — 같은 논리 효과는 버전별 행에서 ID를 유지한다. */
 		CARD_EFFECT("effect_"),
-		/** 시뮬레이션 결과 — simulation.simulation_result. PREVIEW(prv_)도 같은 테이블이다 */
+		/**
+		 * 시뮬레이션 결과 — simulation.simulation_result.
+		 *
+		 * <p><b>{@code prv_}(PREVIEW) 접두어는 발급하지 않는다</b> — CARD-08 미리보기는 계산해
+		 * 응답만 주고 저장하지 않기로 했다 (BE-044, OQ-046 ②). 저장 정책이 바뀌면 그때 추가한다.
+		 */
 		RESULT("res_"),
 		/** 실행 — simulation.simulation_run. 기준 미래도 여기 들어간다 */
 		BASELINE("bsl_"),
