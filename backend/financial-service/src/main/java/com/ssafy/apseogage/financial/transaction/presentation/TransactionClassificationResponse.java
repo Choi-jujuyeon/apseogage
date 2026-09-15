@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.presentation;
 
+import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.transaction.application.TransactionClassificationChange;
 
 /**
@@ -8,6 +9,9 @@ import com.ssafy.apseogage.financial.transaction.application.TransactionClassifi
  * @param affectedTransactionCount <b>이번 호출이 실제로 바꾼 수</b>다. 같은 요청이라도 달라질
  *                                 수 있고, 이미 그 값이면 {@code 0} 이다
  * @param twinRebuildRequired      재생성이 <b>필요하다는 신호</b>일 뿐 반영 완료가 아니다
+ *
+ * <p>{@code createdRule.counterpartyPattern} 은 {@code TX-05} 와 같은 마스킹({@code 박○○})이다.
+ * 저장·매칭 원문은 그대로다 — 응답만 가린다.
  */
 public record TransactionClassificationResponse(
 		String transactionId,
@@ -33,7 +37,7 @@ public record TransactionClassificationResponse(
 				r.affectedTransactionCount(),
 				r.createdRule() == null ? null : new CreatedRule(
 						r.createdRule().publicId(),
-						r.createdRule().counterparty(),
+						MaskingRules.personName(r.createdRule().counterparty()),
 						r.createdRule().revertible()),
 				r.memo(),
 				r.twinRebuildRequired());

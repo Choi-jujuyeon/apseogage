@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 거래 분류 변경 · 분석 제외 ({@code TX-02} / {@code FIN-I11}).
+ * 거래 분류 변경 · 분석 제외 ({@code TX-02} / {@code FIN-I16}).
  *
  * <h2>순서가 설계다 — 잠금 → 검증 → 변경</h2>
  *
@@ -91,7 +91,7 @@ public class TransactionClassificationChange {
 
 			// 규칙은 "앞으로 들어올 거래에 다시 적용할 내용" 이다. 분류도 제외도 담지 않은
 			// 요청 — 이를테면 제외 해제만 하는 요청 — 은 재적용할 내용이 없으므로 규칙을
-			// 만들지 않는다. 빈 결정을 저장하지 않는 것은 V6 의 decision CHECK 와 같은 판단이다.
+			// 만들지 않는다. 빈 결정을 저장하지 않는 것은 V8 의 decision CHECK 와 같은 판단이다.
 			//
 			// 이미 규칙이 있으면 그 규칙의 결정을 갱신한다 (아래 updateDecision).
 			boolean carriesDecision = decision.category() != null || excluding;
@@ -114,8 +114,11 @@ public class TransactionClassificationChange {
 		List<ClassificationScopeReader.Target> targets =
 				scope.findTargets(businessId, storeId, base, effective, true);
 
-		// ③ 잠근 뒤에 검증한다.
-		if (effective.isBulk()) {
+		// ③ 잠근 뒤에 검증한다. 기준은 effective 가 아니라 **요청** 범위다 — 확인한 일괄 대상이
+		//    기준 거래의 거래처 소실로 THIS_ONLY 로 줄어들었어도 사용자가 확인한 것은 일괄이었다.
+		//    처음부터 거래처가 없던 거래는 TX-05 가 THIS_ONLY 토큰을 내렸으므로 같은 토큰이
+		//    재계산돼 그대로 적용된다 (3차 코드 리뷰).
+		if (requested.isBulk()) {
 			String actual = scope.tokenOf(effective, storeId, base, targets);
 			if (!ScopeToken.matches(actual, scopeToken)) {
 				// 아무것도 바꾸지 않는다. 부분 적용하지 않는다.

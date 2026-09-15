@@ -262,8 +262,9 @@ public class ClassificationRuleStore {
 				rs.getString("merchant_name_normalized"),
 				rs.getString("direction"),
 				rs.getString("category"),
-				RuleType.valueOf(rs.getString("rule_type")),
-				RuleStatus.valueOf(rs.getString("rule_status")),
+				// V1 행의 MERCHANT / DESCRIPTION / AMOUNT_RANGE · ARCHIVED 를 valueOf 로 읽으면 500 이다.
+				RuleType.fromColumn(rs.getString("rule_type")),
+				RuleStatus.fromColumn(rs.getString("rule_status")),
 				rs.getBoolean("is_excluded"),
 				rs.getString("exclude_reason"),
 				(Long) rs.getObject("store_id"),

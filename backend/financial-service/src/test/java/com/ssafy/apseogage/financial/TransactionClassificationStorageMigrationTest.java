@@ -1,5 +1,10 @@
 package com.ssafy.apseogage.financial;
 
+import com.ssafy.apseogage.financial.transaction.domain.RuleStatus;
+import com.ssafy.apseogage.financial.transaction.domain.RuleType;
+import com.ssafy.apseogage.financial.transaction.infrastructure.ClassificationRuleStore;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -17,13 +22,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * V1 → V6 승급과 거래 분류·규칙·이력 저장 계약 (S15P21A308-426, BE-012-1).
+ * V1 → V8 승급과 거래 분류·규칙·이력 저장 계약 (S15P21A308-426, BE-012-1).
  *
  * <p>HTTP 구현 테스트가 아니다. <b>마이그레이션이 실제로 도는지</b>와 제약이 의도대로
  * 막는지만 본다. 구조는 {@code RecurringPatternStorageMigrationTest}(S15P21A308-237) 를 따랐다.
  *
- * <p>V4 는 {@code account_verification_quota_index} 가, V5 는 {@code settlement_assumptions} (BE-008) 가
- * 점유했으므로 이 작업은 V6 이다.
+ * <p>V4 는 {@code account_verification_quota_index}(BE-004), V5 는 {@code settlement_assumptions}(BE-008),
+ * V6 는 {@code delivery_statement_import}(BE-009) 가 점유했고 V7 은 진행 중인 430 이 들고 있어 이 작업은 V8 이다.
  */
 @Testcontainers
 class TransactionClassificationStorageMigrationTest {
@@ -52,7 +57,7 @@ class TransactionClassificationStorageMigrationTest {
 	// ─────────────────────────────────────────────────────────
 
 	@Test
-	@DisplayName("V1 DB 를 V6 으로 올려도 확정 분류와 제외 상태가 그대로다 (FR-NORM-008, FR-DATA-013)")
+	@DisplayName("V1 DB 를 V8 로 올려도 확정 분류와 제외 상태가 그대로다 (FR-NORM-008, FR-DATA-013)")
 	void upgradePreservesConfirmedAndExcluded() throws Exception {
 		flyway("latest").migrate();
 
@@ -104,7 +109,29 @@ class TransactionClassificationStorageMigrationTest {
 	}
 
 	@Test
-	@DisplayName("V6 도 앞선 checksum 을 건드리지 않는다")
+	@DisplayName("V1 주석 값의 규칙(MERCHANT · AMOUNT_RANGE/ARCHIVED)을 저장소가 500 없이 읽는다")
+	void legacyRuleValuesAreReadable() throws Exception {
+		flyway("latest").migrate();
+
+		// 승급된 실제 DB 를 제품 저장소로 읽는다. valueOf 였다면 여기서 IllegalArgumentException 이다.
+		var jdbc = JdbcClient.create(new DriverManagerDataSource(
+				POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+		java.util.List<ClassificationRuleStore.Rule> rules = new ClassificationRuleStore(jdbc).list(77, 42, 0, 20);
+
+		assertThat(rules).hasSize(2);
+		ClassificationRuleStore.Rule merchant = rules.stream().filter(r -> r.id() == 501).findFirst().orElseThrow();
+		assertThat(merchant.type()).as("V1 의 MERCHANT 는 시스템 규칙이다").isEqualTo(RuleType.MERCHANT_RULE);
+		assertThat(merchant.status()).isEqualTo(RuleStatus.ACTIVE);
+		assertThat(merchant.revertible()).as("사용자 결정이 아니고 매장도 없다").isFalse();
+		ClassificationRuleStore.Rule archived = rules.stream().filter(r -> r.id() == 599).findFirst().orElseThrow();
+		assertThat(archived.status()).isEqualTo(RuleStatus.ARCHIVED);
+		assertThat(archived.revertible()).isFalse();
+		assertThat(scalar("SELECT rule_type FROM financial.classification_rule WHERE classification_rule_id=501"))
+				.as("값을 바꾸지 않는다 — 읽기만 호환한다 (BR-013)").isEqualTo("MERCHANT");
+	}
+
+	@Test
+	@DisplayName("V8 도 앞선 checksum 을 건드리지 않는다")
 	void v5LeavesEarlierChecksumsAlone() throws Exception {
 		String before = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 

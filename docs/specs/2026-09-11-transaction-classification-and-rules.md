@@ -71,7 +71,7 @@ Event Contract 변경 여부:
 | `TX-02` | 분류 변경 · 분석 제외 · 적용 범위(`THIS_ONLY` / `SAME_MERCHANT`) · 메모 |
 | `TX-03` | 사용자 확정 분류 규칙 목록 조회 |
 | `TX-04` | 규칙 되돌리기 — 규칙 폐기 + 그 규칙이 소유한 거래 복원 |
-| `V6` | `classification_rule` 보강 · 변경 이력 테이블 · `cash_flow_event` 보강 |
+| `V8` | `classification_rule` 보강 · 변경 이력 테이블 · `cash_flow_event` 보강 · 컬럼 주석 |
 | `ErrorCode` | `TRANSACTION_NOT_FOUND` · `RULE_NOT_FOUND` · `RULE_NOT_REVERTIBLE` · `CLASSIFICATION_SCOPE_CHANGED` |
 | 계층 | `financial/transaction/{domain,application,infrastructure,presentation}` — 지금 빈 껍데기다 |
 
@@ -294,7 +294,7 @@ skippedCount = |T| - |R|
 
 계약이 *"분류과 제외는 다른 축"* 이라고 정했는데(§핵심 설계 5) `classification_rule.category` 가 `NOT NULL` 이었다. **분류 없이 일괄 제외하는 정상 요청이 제약 위반으로 떨어진다.**
 
-`V6` 에서 `category` 를 `NULL` 허용으로 내리고 `is_excluded` · `exclude_reason` 을 더했다. **임의의 분류를 채우지 않는다** — 사용자가 정하지 않은 분류가 저장되면 그것이 Twin 까지 간다 (`BR-013`).
+`V8` 에서 `category` 를 `NULL` 허용으로 내리고 `is_excluded` · `exclude_reason` 을 더했다. **임의의 분류를 채우지 않는다** — 사용자가 정하지 않은 분류가 저장되면 그것이 Twin 까지 간다 (`BR-013`).
 
 | 제약 | 뜻 |
 | --- | --- |
@@ -443,6 +443,12 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 
 판정은 인프라가 하지 않는다 — 저장소는 비어 있는 `Optional` 을 돌려주고, 애플리케이션이 업무 충돌로 바꾼다.
 
+#### 확인한 범위가 줄어들어도 검증한다
+
+토큰 검증의 기준은 실제 적용 범위(`effective`)가 아니라 **요청 범위**다. 사용자가 `SAME_MERCHANT` 로 2건을 확인한 뒤 기준 거래의 거래처가 비면 실제 범위는 `THIS_ONLY` 1건으로 줄어든다. `effective` 기준이면 여기서 검증을 건너뛰어 1건만 바꾸고 성공한다 — 확인한 대상과 다른 결과다 (3차 코드 리뷰). 요청이 일괄이면 항상 검증하고, 다이제스트에 범위 이름이 들어 있어 `409` 가 난다.
+
+처음부터 거래처가 없던 거래는 다르다 — `TX-05` 가 `THIS_ONLY` 로 내린 토큰을 `TX-02` 가 같은 조건으로 재계산하므로 일치하고 단건으로 적용된다. 응답 `appliedScope` 가 그 사실을 밝힌다.
+
 ### 9. 반복 요청
 
 `common.md` §3 이 `Idempotency-Key` 를 *"비동기 Job 접수(202)와 자원 생성 POST에 필수"* 로 한정하므로 이 API 의 필수 헤더가 아니다. `If-Match` 도 거래는 대상이 아니다. **그것이 중복 처리 설계가 필요 없다는 뜻은 아니다.**
@@ -472,7 +478,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 
 `tx.md` 에 있던 `LABOR_COST` · `FACILITY_EQUIPMENT` · `OWNER_CONTRIBUTION` 은 2026-09-11 에 `PAYROLL` · `FACILITY` · `OWNER_INJECTION` 으로 정정했다. 머지된 `FIN-I02` 집계가 스키마 쪽 이름을 쓰므로(`FinancialContextReader.java:187`) 옛 이름으로 저장하면 그 집계가 해당 행을 조용히 0 으로 센다.
 
-**`V6` 에 `category` CHECK 를 두지 않는다.** 이 값은 아직 착수되지 않은 `256` 도 쓴다. 적용된 마이그레이션은 고칠 수 없으므로 `256` 을 내 목록에 미리 묶지 않는다. 검증은 API 경계에서 한다.
+**`V8` 에 `category` CHECK 를 두지 않는다.** 이 값은 아직 착수되지 않은 `256` 도 쓴다. 적용된 마이그레이션은 고칠 수 없으므로 `256` 을 내 목록에 미리 묶지 않는다. 검증은 API 경계에서 한다.
 
 ---
 
@@ -484,7 +490,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | `TX-02` | 요청 Body 에 `scopeToken`(`SAME_MERCHANT` 필수). `409 CLASSIFICATION_SCOPE_CHANGED` 추가 |
 | `TX-03` | 계약대로 |
 | `TX-04` | 응답 `204 No Content` → **`200` + 본문**(`revertedCount` · `skippedCount`) |
-| `financial.md` | `FIN-I11`(`TX-02`) · `FIN-I12`(`TX-03`) · `FIN-I13`(`TX-04`) · `FIN-I14`(`TX-05`). `origin/Develop` 이 `I01~I10` 점유 — `I08~I10` 은 `BE-008` 이 뒤에 가져갔다 |
+| `financial.md` | `FIN-I16`(`TX-02`) · `FIN-I17`(`TX-03`) · `FIN-I18`(`TX-04`) · `FIN-I19`(`TX-05`). `origin/Develop` 이 `I01~I15` 점유 — `I08~I10` 은 `BE-008`, `I11~I15` 는 `BE-009` 가 뒤에 가져갔다 |
 
 경로는 `ApiPaths.INTERNAL`(`/internal`) + `/stores/{storeId}/...` 이고 `businessId` 는 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2 · `OQ-013` `RESOLVED`).
 
@@ -498,20 +504,22 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | 2 | `TX-02` 에 `scopeToken` · `409` | 확인한 상태에만 적용 (§핵심 설계 3) |
 | 3 | `TX-04` `204` → `200` + 본문 | 건너뛴 거래 통보 (§핵심 설계 7) |
 
-3 은 소비자 쪽도 바뀐다 — `tx.md` `TX-04` §2·§3·§6, `financial.md` `FIN-I13`, 프런트(`247` 후속), 테스트. **프런트에 `204` 를 기대하는 코드가 아직 없어 지금이 가장 싸다.**
+3 은 소비자 쪽도 바뀐다 — `tx.md` `TX-04` §2·§3·§6, `financial.md` `FIN-I18`, 프런트(`247` 후속), 테스트. **프런트에 `204` 를 기대하는 코드가 아직 없어 지금이 가장 싸다.**
 
 ---
 
 ## DB 영향
 
-`V6` 이 필요하다. `V1`~`V5` 는 `origin/Develop` 에 있어 고치지 않는다.
+`V8` 이 필요하다. `V1`~`V6` 는 `origin/Develop` 에 있어 고치지 않고, `V7` 은 진행 중인 `430` 이 들고 있어 비운다.
 
-#### 번호 이력 — 한 번 옮겼다
+#### 번호 이력 — 세 번 옮겼다
 
 | 시점 | 상황 |
 | --- | --- |
 | 착수 | `V4` 를 `account_verification_quota_index`(`BE-004`) 가 점유 → `V5` 를 잡았다 |
 | 그 뒤 | `settlement_assumptions`(`S15P21A308-239` / `BE-008`) 가 `Develop` 에 먼저 머지되며 `V5` 를 가져갔다 → `V6` 으로 올렸다 |
+| 다시 | `delivery_statement_import`(`S15P21A308-240` / `BE-009`) 가 `Develop` 에 먼저 머지되며 `V6` 을 가져갔다 → `V7` 로 올렸다 |
+| 또 | `430`(`sync_job_worker_lease`) 이 미머지 브랜치에서 `V7` 을 들고 있다 → 네 번째 충돌을 피해 `V8` 로 올렸다. Flyway 는 번호의 연속성을 요구하지 않는다 |
 
 **번호만 바꿨다. 새 마이그레이션으로 쪼개지 않았다.** 적용된 마이그레이션이라면 그럴 수 없지만 이 파일은 아직 어디에도 적용되지 않았다.
 
@@ -522,14 +530,15 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | 테스트 DB | Testcontainers `postgres:17.11` — 실행마다 만들고 버린다 | 폐기 가능 |
 | 팀원 로컬 DB | 이 커밋을 포함한 브랜치가 작업 브랜치뿐이고 MR 이 없다 | **직접 확인 불가** |
 
-마지막 줄은 닫지 못한다. 다른 사람의 PC 를 여기서 볼 수 없다. 혹시 이 브랜치를 로컬에서 띄운 사람이 있으면 `docker compose -f docker-compose.local.yml down -v` 가 필요하다 — 그 DB 는 `V5` 자리에 다른 파일의 checksum 을 기억하고 있다.
+마지막 줄은 닫지 못한다. 다른 사람의 PC 를 여기서 볼 수 없다. 혹시 이 브랜치를 로컬에서 띄운 사람이 있으면 `docker compose -f docker-compose.local.yml down -v` 가 필요하다 — 그 DB 는 `V5` 나 `V6` 자리에 다른 파일의 checksum 을 기억하고 있다.
 
 #### 겹치는 것은 번호뿐이다
 
 | | 건드리는 테이블 |
 | --- | --- |
 | `Develop` 의 `V5` | `settlement_assumption` · `settlement_assumption_revision` **신설** |
-| 이 작업의 `V6` | `classification_rule` · `transaction_classification_change` · `cash_flow_event` |
+| `Develop` 의 `V6` | `240` 배달 정산 명세 테이블 1개 **신설** |
+| 이 작업의 `V8` | `classification_rule` · `transaction_classification_change` · `cash_flow_event` |
 
 겹치는 테이블이 없어 실행 순서에 의존하지 않는다.
 
@@ -613,6 +622,9 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | `scopeToken` 형식 오류 | `400 VALIDATION_ERROR` |
 | 대상 집합·버전·조건 필드가 달라짐 | `409 CLASSIFICATION_SCOPE_CHANGED` — 아무것도 바꾸지 않는다 |
 | 규칙 INSERT 와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋됨 | 최대 3회 재확보 후 계속. 그래도 못 잡으면 `409 CLASSIFICATION_SCOPE_CHANGED` (§핵심 설계 8) |
+| 요청은 `SAME_MERCHANT` 인데 확인 뒤 기준 거래의 거래처가 비어 `THIS_ONLY` 로 줄어듦 | `409 CLASSIFICATION_SCOPE_CHANGED` — 확인한 대상이 아니다. 처음부터 거래처가 없던 거래는 `TX-05` 의 `THIS_ONLY` 토큰으로 단건 적용 (§핵심 설계 8) |
+| `TX-03` `size > 100` | 100 으로 **조회 전에** 클램프. 조회와 페이지 정보가 같은 값 |
+| V1 시절 규칙 — `rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`, `rule_status` `ARCHIVED` | 목록에 나온다. `createdBy = MERCHANT_RULE` · `revertible = false`. 값을 바꾸지 않고 읽기만 호환한다 (`BR-013`) |
 | 규칙 없음 · 타 사업장 규칙 | `404 RULE_NOT_FOUND` |
 | 내장 사전 규칙 · 이미 되돌린 규칙 | `409 RULE_NOT_REVERTIBLE` |
 | `X-Business-Id` 없음·형식 오류 | `401` — `InternalContextResolver` fail-closed |
@@ -696,9 +708,13 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 
 - 제외와 분류를 함께 보냄 — 두 축이 독립으로 저장된다
 - `SAME_MERCHANT` 인데 거래처명이 `NULL` — 대상을 넓히지 않고 `THIS_ONLY` 로 처리하며 응답에 실제 범위를 밝힌다
-- 마이그레이션 승급 — `V1`→`V6` 에서 기존 행의 확정값·제외 상태가 보존된다 (`237` 의 `RecurringPatternStorageMigrationTest` 방식)
+- 마이그레이션 승급 — `V1`→`V8` 에서 기존 행의 확정값·제외 상태가 보존된다 (`237` 의 `RecurringPatternStorageMigrationTest` 방식)
 - 짝 CHECK — `is_excluded = false` 인데 `exclude_reason` 이 있으면 거부된다
 - 그 모순 입력은 **API 경계가 먼저 `400` 으로 거부한다** — DB CHECK 까지 가서 500 이 되지 않는다. `THIS_ONLY` · `SAME_MERCHANT` 같은 답
+- **확인 뒤 기준 거래의 거래처가 비어 범위가 줄어듦** → `409`, 아무것도 바뀌지 않는다. 처음부터 없던 거래는 `THIS_ONLY` 토큰으로 `200`
+- **V1 주석 값의 규칙**(`MERCHANT` ACTIVE · `AMOUNT_RANGE` ARCHIVED)이 승급 뒤 저장소로 읽히고 `createdBy = MERCHANT_RULE` · 되돌릴 수 없다. 값은 그대로다
+- `createdRule.counterpartyPattern` · `TX-03` `counterpartyPattern` 이 `박○○` 마스킹이고 DB 원문은 그대로다
+- `size=200` → `content` 100 · `page.size` 100 · `totalPages` 가 그 크기로 계산된다
 
 ### 실행 명령
 
@@ -759,5 +775,6 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | 4 | 다이제스트로 확인 집합을 복원할 수 없다 · 감사 이력 누락 · `skippedCount` 계산 오류 · 조건 변경 누락 · 본문과 테스트 충돌 | **전체 집합 비교** (§3) · `transaction_classification_change` (§6) · 중복 제거 집합 기준 (§7) · 조건 필드를 다이제스트에 (§3) · 문서 재작성 |
 | 코드 리뷰 1차 | 항상 `RULE_APPLY` · 같은 값 개별 확정이 소유를 풀지 않음 · 잠금 없는 `ownedStates` → 허위 `REVERT` · TX-02 입력 검증 누락 · `category NOT NULL` 이 제외 전용 일괄을 막음 · 폐기 규칙을 `revertible=true` 로 응답 | 소유 기준 kind 판정 · 값이 같아도 소유 이전 (§7) · 복원 전 잠금 + `RETURNING` (§7) · API 경계 검증 (§10) · `category` NULL 허용 · 제외 해제 시 폐기 · `createdRule=null` (§7-1) |
 | 코드 리뷰 2차 | `Develop` 과 마이그레이션·내부 계약 번호 충돌 · 규칙 확보와 잠금 사이 되돌리기 → 500 · 제외 아닌데 사유 → DB CHECK 500 · 감사 이력이 원본 `X-Request-Id` 사용 | `V6` · `FIN-I11~14` (DB 영향) · 재확보 ≤3회, 소진 시 `409` (§8) · 모순 입력 `400` (예외 상황) · `RequestIdFilter.ATTRIBUTE` (예외 상황) |
+| 코드 리뷰 3차 | 번호 재충돌(`240`) · V1 주석 값의 규칙을 `valueOf` 로 읽어 500 · 확인한 일괄 범위가 `THIS_ONLY` 로 줄어도 적용 · 응답 마스킹 누락 · `size` 클램프가 조회 뒤 | `V8`(`430` 의 `V7` 회피) · `FIN-I16~19` (DB 영향) · `fromColumn` 읽기 호환 (예외 상황) · 요청 범위 기준 토큰 검증 (§8) · TX-05 와 같은 마스킹 · 조회 전 클램프 (예외 상황) |
 
 4 차에서 문서를 다시 썼다. 개정을 덧쓰다 보니 본문과 테스트가 서로 다른 동작을 요구하게 됐고, 구현자가 어느 쪽을 따를지 알 수 없는 상태였다. 지금 문서는 **하나의 정책**만 담는다.

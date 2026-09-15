@@ -1,4 +1,4 @@
--- V1 에서 이미 존재하던 거래와 분류 규칙. V6 승급이 이 값을 보존해야 한다.
+-- V1 에서 이미 존재하던 거래와 분류 규칙. V8 승급이 이 값을 보존해야 한다.
 --
 -- 거래 4건을 둔 이유는 승급 뒤 각각 다르게 다뤄져야 하기 때문이다.
 --   801 — 확정된 분류. user_confirmed = true → 재동기화가 덮으면 안 되는 행
@@ -6,7 +6,8 @@
 --   803 — 다른 거래처. 적용 범위가 넘어가면 안 된다
 --   804 — 이미 제외된 행. exclude_reason 이 없던 시절 데이터다
 --
--- 규칙 1건은 store_id 가 없던 V1 시절 행이다. 승급이 지어내지 않는 것을 검사한다.
+-- 규칙 2건은 store_id 가 없던 V1 시절 행이다. 승급이 지어내지 않는 것과, V1 주석의 값
+-- (rule_type MERCHANT / DESCRIPTION / AMOUNT_RANGE · rule_status ARCHIVED)을 저장소가 읽는 것을 검사한다.
 
 INSERT INTO financial.cash_flow_event
   (cash_flow_event_id, business_id, event_type, direction, amount, flow_status,
@@ -27,11 +28,15 @@ VALUES
    now(), now(), NULL, '개인지출', '개인지출',
    'MERCHANT_RULE', false, 'NONE', 42, 'cfe_already_excluded');
 
--- V1 시절 규칙 — public_id 도 store_id 도 없다.
+-- V1 시절 규칙 — public_id 도 store_id 도 없고, rule_type 은 V1 주석의 값이다 (USER_INPUT 은 TX-02 가 나중에 더한 값).
+--   501 — ACTIVE 시스템 규칙. 목록에 나오되 되돌릴 수 없어야 한다
+--   599 — ARCHIVED. 계약에 없는 상태값도 500 없이 읽혀야 한다
 INSERT INTO financial.classification_rule
   (classification_rule_id, business_id, created_by_user_id, rule_type,
    merchant_name_normalized, direction, category, apply_scope, rule_status,
    created_at, updated_at)
 VALUES
-  (501, 77, 9001, 'USER_INPUT', '가나부동산', 'OUT', 'FIXED_OPEX', 'SAME_MERCHANT', 'ACTIVE',
+  (501, 77, 9001, 'MERCHANT', '가나부동산', 'OUT', 'FIXED_OPEX', 'SAME_MERCHANT', 'ACTIVE',
+   now(), now()),
+  (599, 77, 9001, 'AMOUNT_RANGE', '개인지출', 'OUT', 'VARIABLE_OPEX', 'SAME_MERCHANT', 'ARCHIVED',
    now(), now());

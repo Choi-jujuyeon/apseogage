@@ -368,6 +368,8 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 | **분류 없이 제외만 하는 요청도 정상이다.** 규칙에 임의의 분류를 채우지 않는다 — 사용자가 정하지 않은 분류가 Twin까지 간다 | BR-013 |
 | **제외 해제만 하는 요청**은 거래에 적용하되 규칙을 만들지 않는다. 기존 규칙이 제외만 하던 것이면 그 규칙을 폐기한다 — 남겨 두면 앞으로 들어올 거래를 다시 제외한다 | FR-NORM-008 |
 | 값이 같아도 **결정 주체가 규칙에서 사용자로 바뀌면** 저장한다. 그러지 않으면 되돌리기가 사용자 확정을 지운다 | BR-004 |
+| **요청이 `SAME_MERCHANT`면 토큰을 검증한다** — 기준 거래의 거래처가 그 사이 비어 실제 범위가 `THIS_ONLY`로 줄었어도, 사용자가 확인한 것은 일괄이었다. `409`·무변경. 처음부터 거래처가 없던 거래는 `TX-05`가 `THIS_ONLY` 토큰을 내려 그대로 적용된다 | FR-NORM-010 |
+| `createdRule.counterpartyPattern`은 `TX-05`와 같은 마스킹(`박○○`)이다. 저장·매칭 원문은 그대로다 | 개인정보 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -384,6 +386,9 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 - [ ]  정의되지 않은 분류·제외 사유 → `400`
 - [ ]  `excluded=false`(또는 생략)인데 `excludeReason`이 있으면 → `400`, **500이 아닌가** (규칙 INSERT의 CHECK에 닿기 전에 API가 막는가)
 - [ ]  규칙 INSERT와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋돼도 → 500이 아니라 재확보 후 계속, 대상이 바뀌었으면 `409`
+- [ ]  확인 뒤 기준 거래의 거래처가 비어 범위가 `THIS_ONLY`로 줄면 → `409`, **아무 거래도 바뀌지 않는가**
+- [ ]  처음부터 거래처가 없는 거래를 `SAME_MERCHANT`로 요청하면 → `TX-05`의 `THIS_ONLY` 토큰으로 `200`, `appliedScope: THIS_ONLY`
+- [ ]  `createdRule.counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
 - [ ]  감사 이력의 `request_id`가 **응답 헤더의 `X-Request-Id`와 같은가** — 헤더가 없거나 64자를 넘어도 서버가 만든 값이 저장되는가
 - [ ]  분류 없이 제외만 하는 일괄 요청이 성공하고, 규칙의 분류가 비어 있는가
 - [ ]  제외 해제만 하는 요청에서 규칙이 만들어지지 않는가
@@ -451,7 +456,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules
 | excluded | 이 규칙이 분석에서 제외하는가 | boolean | O | false |
 | excludeReason | 제외 사유. `excluded=true`일 때만 | String(ENUM) | X | `PERSONAL` |
 | appliedCount | 적용된 거래 수 | number | O | 14 |
-| createdBy | 생성 주체. `USER_INPUT` \| `MERCHANT_RULE` | String(ENUM) | O | `USER_INPUT` |
+| createdBy | 생성 주체. `USER_INPUT` \| `MERCHANT_RULE`. DB `rule_type`이 `USER_INPUT`이 아니면(V1의 `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE` 포함) `MERCHANT_RULE` | String(ENUM) | O | `USER_INPUT` |
 | createdAt | 생성 시각 | String | O | `2026-09-05T10:45:00+09:00` |
 | revertible | 되돌리기 가능 여부 | boolean | O | true |
 
@@ -510,6 +515,9 @@ GET /stores/{storeId}/classification-rules
 
 - [ ]  조회 성공 → `200`
 - [ ]  **제외만 하는 규칙의 `category`가 `null`로 내려오는가**
+- [ ]  `counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
+- [ ]  `size=200` → `content` 100건 · `page.size` 100 · `totalPages`가 그 크기로 계산되는가 (조회 **전에** 클램프)
+- [ ]  V1 시절 규칙(`rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE` · `rule_status` `ARCHIVED`)이 있어도 `200`이고 `createdBy: MERCHANT_RULE` · `revertible: false`인가
 - [ ]  매장이 없는 사업장 공통 규칙(V1 시절)이 목록에 보이고 `revertible: false`인가
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가

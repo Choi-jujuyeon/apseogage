@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 거래 분류·규칙 API ({@code FIN-I11} ~ {@code FIN-I14} — 공개 계약 {@code TX-02} ·
+ * 거래 분류·규칙 API ({@code FIN-I16} ~ {@code FIN-I19} — 공개 계약 {@code TX-02} ·
  * {@code TX-03} · {@code TX-04} · {@code TX-05} 를 Gateway 가 여기로 라우팅한다).
  *
  * <p>{@code /internal} 아래에 두는 이유와 {@code businessId} 가 경로에 없는 이유는
@@ -119,10 +119,14 @@ public class TransactionClassificationController {
 		if (page < 0 || size <= 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "페이지 값을 확인해 주세요.");
 		}
-		Page<ClassificationRuleQuery.RuleView> found = ruleQuery.list(context.businessId(), storeId, page, size);
+		// 조회와 페이지 정보가 같은 크기를 써야 다음 페이지·전체 페이지 수가 맞는다. 클램프는 조회 전에
+		// — PageResponse.of 는 페이지 정보만 100 으로 자르므로 조회에 200 을 쓰면 content 200 / size 100 이 된다.
+		int effectiveSize = Math.min(size, PageResponse.MAX_SIZE);
+		Page<ClassificationRuleQuery.RuleView> found =
+				ruleQuery.list(context.businessId(), storeId, page, effectiveSize);
 		return PageResponse.of(
 				found.getContent().stream().map(ClassificationRuleResponse::from).toList(),
-				page, size, found.getTotalElements());
+				page, effectiveSize, found.getTotalElements());
 	}
 
 	/**
