@@ -32,15 +32,28 @@ TX-01~04 는 조회·수정 계약이다. 이 절은 **조회 대상이 어떻�
 
 `cash_flow_event` 는 각 소스의 적재 경로가 만든다. 별도의 정규화 배치는 없다.
 
-| 소스 | 만드는 곳 | 상태 |
-| --- | --- | --- |
-| 계좌 거래 | SYNC-01 수집 워커 | 구현됨 (BE-013) |
-| POS 일별 매출 | POS Import | 미구현 — `pos_daily_sales` 까지만 적재된다 |
-| 카드·배달 정산 | 정산 Import | 미구현 — `settlement_expectation` 까지만 적재된다 |
-| 사용자 예정 수입·지출 | BE-011 | 미구현. 원본 없이 이벤트만 만든다 |
+| 소스 | 만드는 곳 | 시점 | 상태 |
+| --- | --- | --- | --- |
+| 계좌 거래 | SYNC-01 수집 워커 | 적재와 같은 트랜잭션 | 구현됨 (BE-013) |
+| POS 일별 매출 | 정규화 스윕 | Import 이후, 별도 주기 | 구현됨 (BE-013) |
+| 배달 정산 | — | — | **만들지 않는다.** [BE-009 저장 계약](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md)이 금지한다 (OI-055) |
+| 카드 정산 | — | — | 원본을 만드는 코드가 없다 (OI-002) |
+| 대출 | — | — | BE-006 미착수 |
+| 사용자 예정 수입·지출 | BE-011 | — | 미구현. 원본 없이 이벤트만 만든다 |
 
-적재 시점에 만드는 이유는 변환에 필요한 금액·방향·적요가 제공자 응답에만 있고
-`source_record` 컬럼에는 없기 때문이다. `source_record` 는 식별자와 시각만 보관한다.
+**시점이 소스마다 다른 이유는 변환 입력이 어디 있느냐다.**
+
+계좌 거래는 금액·방향·적요가 제공자 응답에만 있고 `source_record` 컬럼에는 없다.
+포트가 정규화 값만 내보내므로 그 자리에서 변환하지 않으면 다시 만들 수 없다.
+
+POS 는 파싱 결과가 `pos_daily_sales` 에 영속돼 있어 언제든 다시 변환할 수 있다.
+Import 트랜잭션 밖에 두는 이유는 셋이다 — 이미 쌓인 원본은 파일을 다시 올려도 중복으로
+거부돼 변환될 기회가 없고, BE-010 의 Import 결과 계약(`createdEvents=0 / NOT_APPLIED`)이
+유지되며, 백필과 신규를 같은 코드가 처리한다.
+
+**변환 여부는 `record_status` 로 판별하지 않는다.** 파일 경로는 적재 시점에 이미
+`NORMALIZED` 이고 그 값은 "자기 소스 테이블로 파싱했다" 는 뜻이다 (OI-052).
+`cash_flow_event` 존재 여부가 정본이다.
 
 ### 2. 계좌 거래 → `cash_flow_event`
 
@@ -68,6 +81,25 @@ TX-01~04 는 조회·수정 계약이다. 이 절은 **조회 대상이 어떻�
 금액은 원 단위 정수 절댓값이고 부호는 `direction` 이 가진다 (FR-NORM-003).
 `flow_status` 가 `OBSERVED` 인데 발생 시각이 없는 원본은 변환하지 않는다 —
 완료 기준이 날짜 존재를 요구한다 (FR-NORM-001).
+
+### 2-1. POS 일별 매출 → `cash_flow_event`
+
+원본 필드 매핑은 [field-mapping §7.1](../../integration/field-mapping.md)이 정본이다.
+
+| 컬럼 | 값 | 근거 |
+| --- | --- | --- |
+| `event_type` | `POS_SALE` | DDL 주석 허용값 |
+| `source_type` | `POS` | DDL 주석 허용값 |
+| `direction` | `IN` | 매출 발생 |
+| `amount` | `net_sales_amount` | 총매출·취소·환불을 각각 이벤트로 만들지 않는다. 임의 기본값 |
+| `flow_status` | `OBSERVED` | 이미 일어난 사건이다 |
+| `affects_cash_balance` | **`false`** | BR-001 — 매출 발생 정보이며 계좌 현금 유입이 아니다 |
+| `occurred_at` | `sales_date` 의 KST 자정 | 집계 행은 발생 시각을 주지 않는다. 파생값이며 `event_metadata.derivedOccurredAt` 이 그 사실을 남긴다. 임의 기본값 |
+| `category` · `classification_source` · `review_status` | 계좌 경로와 같다 | 변환은 분류하지 않는다 |
+
+`OBSERVED` 와 `affects_cash_balance = false` 가 같이 붙는다. "일어났는가" 와 "현금인가" 는
+다른 축이고, 섞으면 POS 매출을 둘 데가 없어진다. 현금이 되는 것은 정산 입금이며
+그것은 계좌 거래로 따로 들어온다 (BE-015).
 
 ### 3. 저장 어휘와 응답 어휘
 

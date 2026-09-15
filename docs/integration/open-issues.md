@@ -350,6 +350,49 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 
 담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
 
+### OI-055 · 배달 정산 명세는 현금흐름으로 변환할 근거가 없다
+
+| | |
+| --- | --- |
+| 성격 | 계약이 금지. 근거 데이터 부재 |
+| 막히는 작업 | BE-013 완료 기준 — 배달 정산 소스 |
+| 결정권자 | 기획 + BE-009 담당 |
+| 발견 | BE-013 남은 소스 착수 조사 (2026-09-15) |
+
+배달 정산 원본(`source_record.record_type = 'DELIVERY_SETTLEMENT'`)은 쌓이지만
+`cash_flow_event` 를 만들지 않는다. **계약이 금지하고, 만들 근거도 없다.**
+
+근거 문서는
+[`docs/specs/2026-09-14-delivery-statement-storage-contract-be009.md`](../specs/2026-09-14-delivery-statement-storage-contract-be009.md)
+이며 세 곳에서 막는다.
+
+> (§2 저장 형태) 비용 성분을 `cash_flow_event.event_metadata`에 넣기 위해
+> **가짜 현금흐름 행을 만들지 않는다.**
+
+> (§3 Import 성공과 현금흐름 반영의 계약) `createdEvents`: 해당 Import 트랜잭션에서 실제
+> 생성한 CashFlowEvent 수. **명세 저장 경로는 0이다.**
+> `cashFlowStatus`: 명세 저장 경로는 **항상 `NOT_APPLIED`**.
+
+> (§5 후속 현금흐름) **예정 현금흐름은 정산금액 기준·예정일·중복 식별 근거가 확인되는
+> 별도 유스케이스에서 만든다.** 실제 은행 입금은 은행 거래의 OBSERVED 한 건을 사용하며
+> 명세 매칭이 새 입금 한 건을 더 만들지 않는다.
+
+없는 것이 셋이다.
+
+| 필요한 것 | 현재 |
+| --- | --- |
+| 예정일 (`expected_at`) | `delivery_statement_row.sales_period_start/end` 는 현재 이미지 파서에서 둘 다 NULL. `created_at` 은 계약이 "매출일·입금일로 사용하지 않음" 이라고 못박는다 |
+| 금액 하나 | `amounts` jsonb 는 산정 전/후 정산금액·서비스이용료·광고비·환급이 각각이다. 계약이 "전체를 더하거나 산정 전후 중 하나를 자동 선택하지 않는다" 고 적는다 |
+| 중복 식별 | `CROSS_FILE_IDENTITY_UNVERIFIED` — 다른 파일의 동일 금액 행을 합치지 않는다. 안정된 원본 거래 ID 가 없다 |
+
+`field-mapping §8.1` 이 정산 → `cash_flow_event` 매핑을 갖고 있지만 그것은
+`settlement_expectation`(`expected_net_amount`·`expected_settlement_at` 둘 다 NOT NULL)을
+전제한다. 그 테이블을 채우는 코드가 없고, 현재 명세로는 두 값을 만들 수 없다.
+
+- 결정할 것: 정산금액 기준(산정 전/후 중 무엇), 예정일 산출 규칙, 파일 간 중복 식별 방법
+- 기한: BE-015(POS 매출·정산 예정·실제 입금 분리) 착수 전
+- 그때까지 BE-013 완료 기준의 "각 소스" 중 배달 정산은 미충족으로 남는다
+
 ### OI-054 · 원본 1건이 이벤트 N 건이 되는 소스가 생기면 유니크를 다시 설계해야 한다
 
 | | |
@@ -436,14 +479,28 @@ boolean bulk = scope.isBulk() && base.counterparty() != null && !base.counterpar
 | --- | --- | --- |
 | 계좌 (BE-013 이후) | `RECEIVED` → 변환 후 `NORMALIZED` | 만든다 |
 | POS 파일 (BE-007) | 처음부터 `NORMALIZED` | 만들지 않는다 — `pos_daily_sales` 까지만 |
-| 배달 정산 (BE-009) | 처음부터 `NORMALIZED` | 만들지 않는다 — `settlement_expectation` 까지만 |
+| 배달 정산 (BE-009) | 처음부터 `NORMALIZED` | 만들지 않는다 — `delivery_statement_row` 까지만 |
 
 파일 경로의 `NORMALIZED` 는 "자기 소스 테이블로 파싱했다" 는 뜻이고, 계좌 경로의
 `NORMALIZED` 는 "공통 이벤트로 변환했다" 는 뜻이다. 같은 값이 두 가지를 가리킨다.
 
-지금은 `cash_flow_event` 를 만드는 경로가 계좌뿐이라 실해가 없다. POS·정산 변환을 넣는
-작업이 그 경로를 `RECEIVED` 로 시작하게 바꾸면서 함께 정리해야 한다. 그전까지는
-`record_status` 로 "변환됐는가" 를 판정하지 않는다 — `cash_flow_event` 존재 여부가 정본이다.
+**2026-09-15 정정 두 가지.**
+
+1. 앞서 배달 정산이 `settlement_expectation` 에 쓴다고 적었는데 틀렸다. 그 테이블에
+   INSERT 하는 코드는 서비스 전체에 없다. BE-009 가 쓰는 것은 `delivery_statement_row` 다.
+2. `settlement_expectation.cash_flow_event_id` 는 NOT NULL 이라 정산 예정 1건마다
+   `cash_flow_event` 를 먼저 만들어야 한다 (field-mapping §8.1). 즉 그 테이블은
+   현금흐름 없이는 채울 수 없고, 현재 배달 명세로는 그 현금흐름을 만들 근거가 없다 (OI-055).
+
+**판정 기준은 확정했다 (BE-013).** `record_status` 로 "변환됐는가" 를 판정하지 않는다.
+`cash_flow_event` 존재 여부가 정본이고, POS 정규화 스윕이 그 기준으로 대상을 찾는다
+(`PendingPosNormalizationReader`). BE-009 계약도 같은 말을 한다 —
+"`record_status=NORMALIZED` 는 명세 형태로 해석해 저장했다는 의미다. 이 상태만 보고
+현금흐름/Twin 입력으로 사용하면 안 된다."
+
+남은 것은 **값의 의미를 통일할지**다. 파일 경로가 `RECEIVED` 로 시작하도록 바꾸면 세 경로가
+같은 뜻을 쓰게 되지만, 이미 쌓인 행의 상태를 고쳐야 하고 BE-009 계약의 문장도 바뀐다.
+판정에 쓰지 않기로 한 이상 급하지 않다.
 
 ### OI-051 · `Direction` enum 이 세 곳에 흩어질 수 있다
 
