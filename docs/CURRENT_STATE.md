@@ -1,5 +1,14 @@
 # 현재 개발 기준
 
+## 2026-09-15 16:59 KST · S15P21A308-424 / NFR-026 실제 MR 파이프라인 생성 확인
+
+사용자 승인으로 Develop 대상 [Draft MR !130](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130)을 생성했다.
+검증 문서 커밋 `bef8243`을 원격과 대조했고, [Pipeline #196451](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/pipelines/196451)이
+실제 merge request 이벤트로 7개 job을 생성했다. Seed는 통과했으며 backend/frontend는 실행 중이었다.
+이 기록 발행으로 갱신되는 최신 pipeline의 최종 결과는 MR의 Pipelines 탭과 MR 본문 후속 결과를 확인한다.
+전체 검사 성공과 새 커밋 자동 취소는 아직 관찰 중이며, 병합 성공 필수 설정은 꺼진 상태를 유지한다.
+고정 아키텍처·제품 코드·배포는 변경하지 않았다. 상세 근거는 [424 검증 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)을 따른다.
+
 ## 2026-09-15 16:46 KST · S15P21A308-424 / NFR-026 GitLab 서버 검증
 
 추가 접근 허용과 사용자 SSO 로그인으로 GitLab 조회 차단을 해소했다. 검증 대상 424는 `301b49f`, Develop은 `453428b`다.

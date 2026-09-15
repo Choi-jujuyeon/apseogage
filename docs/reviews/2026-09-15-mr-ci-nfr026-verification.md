@@ -139,3 +139,29 @@ Develop `453428b`, 15:48:54~16:00:28 KST, 총 11분 33초/queue 1초에서 다�
 
 다음 검증에는 Draft MR 생성 후 실제 MR pipeline이 필요하다. 기존 테스트 실패 재현/수정과 병합 성공 필수 설정은 별도로 처리해야 한다.
 사용자의 검증 문서 상시 발행 동의에 따라 이 후속 기록과 current-state/CI 가이드 변경을 같은 424 브랜치에 커밋·푸시한다.
+
+## 2026-09-15 16:59 KST · 실제 Draft MR 생성 및 실행 확인
+
+사용자는 준비된 본문으로 Draft MR을 생성하고 CI를 검증하도록 추가 승인했다.
+검증 문서 커밋 `bef824362344a148c8e09675a7e8383324edc25c`의 푸시와 원격 SHA 일치를 확인한 뒤
+[MR !130](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130)을 생성했다.
+Source는 424 작업 브랜치, Target은 Develop이며 생성 시 커밋 2개·변경 파일 8개, Assignee 박재명·Reviewer 최태선을 확인했다.
+Draft 상태를 유지하며 source branch 자동 삭제는 선택하지 않았다. 병합·설정 변경은 하지 않았다.
+
+[Pipeline #196451](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/pipelines/196451)은 16:57:55 KST에 생성됐고
+`merge request` 배지, commit `bef82436`, queue 2초, 7개 job을 직접 확인했다.
+
+| Job | ID | 첫 실행 확인 상태 |
+|---|---|---|
+| seed-fixture | 542093 | Passed |
+| backend | 542094 | Running |
+| frontend | 542095 | Running |
+| ai | 542096 | Pending |
+| compose | 542097 | Pending |
+| contract | 542098 | Created |
+| parity | 542099 | Pending |
+
+이는 서버 시뮬레이션을 넘어 실제 MR 파이프라인 생성·Runner 수신이 확인된 결과다. 전체 테스트 통과나 artifact 전달 성공을 뜻하지 않는다.
+이 기록을 발행한 뒤 새 커밋에 대한 이전 pipeline 자동 취소와 최신 pipeline 최종 상태를 확인한다.
+최종 실행 결과는 [MR의 Pipelines 탭](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130/pipelines)과
+MR 본문 후속 결과를 기준으로 인계한다. 실행 결과 기록 자체로 또 파이프라인을 만드는 반복 발행은 하지 않는다.
