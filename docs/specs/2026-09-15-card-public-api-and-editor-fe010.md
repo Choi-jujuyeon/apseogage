@@ -116,7 +116,7 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 - **`CARD-06`·`CARD-07`·`CARD-08` 의 계산·저장 로직** — BE-032·BE-033·BE-044 가 이미 했다. **Gateway 경로만 얹는다**
 - **Preview 결과의 저장·TTL·`prv_` 접두사** — BE-044(OQ-046)가 저장하지 않기로 확정했다. **되돌리지 않는다**
 - **FE-011(최종 확인 화면)·FE-013(실행 월·운영 유형 선택 화면)** — 이 작업 결과를 받아 시작한다
-- **DB Schema 변경** — 카드 테이블은 `V1`·`V2`·`V7`·`V10` 에 이미 있다
+- **카드 본체 Schema 변경** — 카드 테이블은 `V1`·`V2`·`V7`·`V10` 에 이미 있고 건드리지 않는다. 결정 ⑧ 으로 **멱등 기록 테이블 하나(`V20`)만** 신설한다 (§DB 영향)
 - **`common.md §13.2` 헤더 규약 전면 통일** — 결정 ②가 별도 이슈로 넘겼다 (§후속 작업)
 - **`RestDeliveryImportClient`(240)의 `InternalRestSupport` 이관** — 결정 ③ 조건 2. 담당자에게 공유만 한다
 - **`CARD-05` 탐색 정책 수정** — 결정 ⑤. 저장 유스케이스가 없고 `searchableSchedules` 의 저장 위치가 미정이라 자기 Spec 을 갖는다
@@ -504,12 +504,36 @@ enum 에 `CARD_LIMIT_EXCEEDED` 상수 자체가 없어 던질 수가 없다. 런
 - **`[BE] 내부 호출 문맥 전달 방식 전면 통일`** (미생성) — `OptimizationResultController`·`InternalSimulationJobController` 계열의 쿼리 파라미터와 `CARD-06`(`OperatingProfileController`)의 본문 범위 필드를 `common.md §13.2` 헤더로 수렴시킨다. 이 Spec 은 과도기 규칙만 남긴다
 - FE-011(최종 확인 화면) · FE-013(실행 월·운영 유형 선택 화면) — 이 Spec 의 결과를 받아 시작한다
 
-## 완료 검증 — 2026-09-15 백엔드 MR (`feature/be-card-public-api-S15P21A308-300`)
-
 실행한 명령과 결과다. "안 돌렸지만 아마 된다"는 없다.
 
 | 명령 | 결과 |
 |---|---|
+## 완료 검증 (2차) — 2026-09-15 리뷰 P1·P2 반영 후
+
+리뷰 지적을 반영하고 **전체 회귀를 다시 돌렸다.** 1차에서 simulation 을 `card.*` 로만 돌린 것이
+리뷰 지적대로 부족했다 — 전체를 돌리자 V20 이 스키마 가드 3건을 깨뜨린 것이 드러났다.
+
+| 명령 | 결과 |
+|---|---|
+| `./gradlew :simulation-service:test` (전체) | **1,225 tests · 214 클래스 · 실패 1** |
+| `./gradlew :gateway-api:test` (전체) | **324 tests · 32 클래스 · 실패 0** |
+
+- 신규 `CardIdempotencyTest` **8/8** — 같은 키·같은 본문 → 200+같은 cardId · **ETag 새로 읽은 재시도 → 409 아닌 200**(결정 ⑧의 목표 시나리오) · 낡은 버전 재시도 → 200 · 다른 본문 → 409 · 시나리오 범위 격리 · **동시 4건 → 카드 1장** · 삭제 후 → 404 · 키 누락 → 400
+- `InternalCardControllerTest` **13/13** (신규 3건 포함 — 키 누락 400, 재사용 200, 해시가 `If-Match` 에 안 좌우됨)
+- V20 이 깨뜨린 스키마 가드 3건(`FlywayMigrationTest` 테이블 수, `SimulationStorageMigrationTest` 마이그레이션 수·테이블 수, `ScenarioStorageMigrationTest` checksum 제외 목록)은 **단언을 약화하지 않고** 새 테이블·버전을 등록해 복구했다. `keyTablesExist` 목록에 `scenario_card_idempotency` 를 추가했다
+- **깨끗한 `origin/Develop` 체크아웃에서 이 3건이 통과하는 것을 실측**해 "내 변경이 원인" 임을 확인한 뒤 고쳤다
+
+**남은 실패 1건은 이 브랜치와 무관하다** — `RequestIdLoggingTest.absentRequestIdIsExplicit`.
+`JAVA_HOME` 이 JDK17 이라 Gradle 이 테스트 워커에 `-Dfile.encoding=x-windows-949` 를 넘기고,
+Logback 이 MS949 로 쓴 로그를 테스트가 UTF-8 로 디코딩해 한글 마커가 깨진다. 이 브랜치가 건드린
+파일이 아니고(`origin/Develop..HEAD` diff 0바이트) 깨끗한 Develop 체크아웃에서도 같은 조건이면 깨진다.
+Linux CI 는 JDK21 런처라 `Charset.defaultCharset()=UTF-8` 이므로 재현되지 않을 것으로 본다(추측 — CI 로그 미확인).
+**별도 INFRA 수정 대상이다.**
+
+---
+
+## 완료 검증 (1차) — 2026-09-15 백엔드 MR (`feature/be-card-public-api-S15P21A308-300`)
+
 | `./gradlew :gateway-api:test` (전체) | **258 tests · 0 failures · 0 errors** (31 클래스). 포함: `CardGatewayTest` 9 · `InternalRestSupportTest` 7 · `RecurringCandidateGatewayTest` 12 (**무수정** — 결정 ③ 이관이 동작을 바꾸지 않았다는 증거) · `OpenApiSpecTest` 1 · `ContextHeaderSpoofingTest` 5 |
 | `./gradlew :simulation-service:test --tests 'com.ssafy.apseogage.simulation.card.*'` | **150 tests · 0 failures** (Testcontainers `postgres` 기동). 포함: `CardStorageServiceTest` 37 (`schedule` 추출 회귀) · `TimelineApprovalServiceTest` 6 · `InternalTimelineControllerTest` 8 · `InternalScenarioPreviewControllerTest` 7 · `CardEffectPayloadTest` 13 |
 | `./gradlew :simulation-service:test --tests '*InternalCardControllerTest' --tests '*InternalCardPresetControllerTest'` | **10 + 5 · 0 failures** |
