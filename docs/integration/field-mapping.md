@@ -145,18 +145,18 @@ source_fingerprint = SHA-256(
 | `transactionBalance` | `amount` | 절대값 정수. 부호는 `direction` 이 가진다 |
 | `transactionSummary` | `description` | 255자 절단 |
 | `transactionSummary` | `counterparty_name` | 상대방을 추출할 수 있을 때만. 못 하면 NULL (G1) |
-| — | `counterparty_name_normalized` | 정규화 규칙은 BE-013 범위. 이번에는 NULL |
+| — | `counterparty_name_normalized` | **규칙 미정이라 NULL 이다.** BE-013 범위로 적혀 있었으나 정규화 규칙 자체가 정의된 적이 없다. `classification_rule.merchant_name_normalized` 와 같은 문자열이 나와야 매칭되므로 사용자 규칙을 만드는 쪽(BE-012)이 정해야 한다. 값이 없는 동안 반복 탐지와 TX-02 일괄 적용이 이 거래들을 제외한다 (open-issues OI-053) |
 | `transactionAccountNo` | `event_metadata.counterpartyAccountMasked` | 원문 저장 금지 (G4). 빈 문자열이면 키를 넣지 않는다 |
 | `transactionAfterBalance` | `event_metadata.balanceAfter` | 잔액 정합성 대사용 (PoC 5번). 정규 컬럼이 없다 |
 | `transactionMemo` | `event_metadata.memo` | 비어 있으면 키 없음 |
-| — | `event_type = BANK_TRANSACTION` | DDL 주석 허용값 |
+| — | `event_type = BANK_TRANSACTION` | DDL 주석 허용값. TX-01 응답 어휘와 다르다 — 변환은 조회 API 가 한다 ([tx.md 저장 계약 §3](../api-spec/endpoints/tx.md)) |
 | — | `flow_status = OBSERVED` | 이미 발생한 거래다 |
 | — | `source_type = BANK` | DDL 주석 허용값 |
 | — | `occurred_at` | `source_record.occurred_at` 과 같은 값 |
 | — | `expected_at = NULL` | 예정이 아니다 |
 | — | `affects_cash_balance = true` | 계좌 실입출금이다 |
 | — | `is_excluded = false` | 사용자가 지정하기 전까지 |
-| — | `classification_source` | 이번 단계에서는 `RULE` 이 아니라 미분류 상태. 분류는 BE-013 |
+| — | `classification_source` | `UNCLASSIFIED`. 변환은 분류하지 않는다 — 분류는 `pattern/` 의 규칙과 BE-012 의 사용자 확정이 맡는다 |
 | — | `classification_confidence = NULL` | 분류하지 않았으므로 신뢰도도 없다 (G1) |
 | — | `user_confirmed = false`, `review_status` 기본값 | |
 

@@ -350,6 +350,197 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 
 담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
 
+### OI-054 · 원본 1건이 이벤트 N 건이 되는 소스가 생기면 유니크를 다시 설계해야 한다
+
+| | |
+| --- | --- |
+| 성격 | 설계 가정. 지금은 문제가 아니다 |
+| 막히는 작업 | 없음 |
+| 결정권자 | BE-015 (POS·정산 분리 규칙) 담당 |
+| 발견 | BE-013 `V9__cash_flow_event_normalization.sql` 설계 중 (2026-09-15) |
+
+재처리 멱등을 `cash_flow_event_source_record_uq UNIQUE (source_record_id)` 로 막았다.
+원본 1건이 이벤트 1건이라는 가정이 들어 있다.
+
+계좌 거래는 그 가정이 맞다 — 입금·출금이 `direction` 한 값으로 표현되므로 쪼갤 이유가 없다.
+BE-015 가 다루는 세 이벤트(POS 매출 · 정산 예정 · 실제 입금)도 서로 다른 원본에서 오므로
+지금은 걸리지 않는다.
+
+정산 원본 하나가 예정과 실제로 갈리는 설계가 나오면 이 유니크가 두 번째 INSERT 를 막는다.
+그때는 구분 컬럼(`event_type` 등)을 유니크에 더해야 한다. **막히고 나서 알기보다 먼저
+적어 둔다.**
+
+### OI-053 · `counterparty_name_normalized` 정규화 규칙이 없어 반복 탐지가 빈다
+
+| | |
+| --- | --- |
+| 성격 | 규칙 부재. **이미 구현된 기능이 동작하지 않는다** |
+| 막히는 작업 | 반복 후보 탐지 (FR-NORM-004~007) 의 실질 동작 |
+| 결정권자 | 박상은 (BE-012 분류 규칙) + 김민서 |
+| 발견 | BE-013 `BankTransactionNormalizer` 구현 중 (2026-09-15) |
+
+`field-mapping §3.2` 는 이 컬럼의 정규화 규칙을 BE-013 범위로 적고 있었는데,
+**규칙 자체가 어디에도 정의된 적이 없다.** 서비스 전체에 상대방명 정규화 함수가 없고,
+`MerchantRule.matchesMerchant` 는 정규화된 이름을 받아 `contains` 로 볼 뿐이다.
+
+임의 규칙을 지어 넣으면 `classification_rule.merchant_name_normalized` 와 매칭 기준이
+어긋난다. 같은 문자열이 양쪽에서 나와야 하므로 사용자 규칙을 만드는 쪽이 정해야 한다.
+그래서 이번 구현은 `null` 로 둔다.
+
+**대가가 있다.** `pattern/` 의 `CashFlowSample.eligibleForDetection()` 이 상대방명 없는 행을
+제외하므로, **계좌 거래만 있는 사업장은 반복 후보가 하나도 만들어지지 않는다.** 탐지 코드는
+이미 구현돼 있고 테스트도 통과하는데, 입력이 전부 걸러져 결과가 빈다. 값 부재로 기능이
+멈추는 것이라 "아직 안 만든 것" 과 구분해 적는다.
+
+FR-NORM-005(임대료·급여·구독 후보 제시)와 그 위의 Twin 반복 흐름이 같이 비게 된다.
+
+**소비자가 하나 더 있다 (2026-09-15 · BE-012 머지 후).**
+BE-012 의 `ClassificationScopeReader` 가 "같은 거래처 일괄 적용" 대상을 이 컬럼으로 찾는다.
+
+```sql
+WHERE business_id = :businessId AND store_id = :storeId
+  AND (:bulk = false AND cash_flow_event_id = :baseId
+       OR :bulk = true
+          AND counterparty_name_normalized = :counterparty
+          AND direction = :direction)
+```
+
+```java
+boolean bulk = scope.isBulk() && base.counterparty() != null && !base.counterparty().isBlank();
+```
+
+계좌 거래는 이 값이 `null` 이라 `bulk` 가 `false` 로 떨어지고 **단건만 바뀐다.**
+예외도 오류도 나지 않는다 — TX-02 의 일괄 적용(FR-NORM-010)이 계좌 거래에서 조용히
+동작하지 않을 뿐이다. BE-012 의 V8 이 만든
+`ix_cash_flow_event_store_merchant (store_id, counterparty_name_normalized, direction)` 도
+계좌 거래에 대해서는 비어 있는 축을 탄다.
+
+**규칙 결정을 서두르지 않는다.** BE-012 가 `classification_rule.merchant_name_normalized` 를
+어떻게 만드는지 보고 맞춰야 같은 문자열이 양쪽에서 나온다. 한쪽이 먼저 규칙을 정하면
+두 값이 영영 어긋난다.
+
+- 결정할 것: 정규화 규칙 (대소문자·공백·괄호·이체 접두 처리). 규칙이 정해지면 이미 쌓인
+  이벤트의 소급 적용 여부도 함께 정해야 한다
+- 기한: 반복 탐지를 화면에 붙이기 전
+
+### OI-052 · `record_status = NORMALIZED` 의 뜻이 소스마다 다르다
+
+| | |
+| --- | --- |
+| 성격 | 상태값 의미 불일치 |
+| 막히는 작업 | 없음 — 각 경로는 정상 동작한다 |
+| 결정권자 | 김민서 + POS·정산 Import 담당 |
+| 발견 | BE-013 착수 조사 (2026-09-15) |
+
+| 경로 | 삽입 시 `record_status` | `cash_flow_event` 생성 |
+| --- | --- | --- |
+| 계좌 (BE-013 이후) | `RECEIVED` → 변환 후 `NORMALIZED` | 만든다 |
+| POS 파일 (BE-007) | 처음부터 `NORMALIZED` | 만들지 않는다 — `pos_daily_sales` 까지만 |
+| 배달 정산 (BE-009) | 처음부터 `NORMALIZED` | 만들지 않는다 — `settlement_expectation` 까지만 |
+
+파일 경로의 `NORMALIZED` 는 "자기 소스 테이블로 파싱했다" 는 뜻이고, 계좌 경로의
+`NORMALIZED` 는 "공통 이벤트로 변환했다" 는 뜻이다. 같은 값이 두 가지를 가리킨다.
+
+지금은 `cash_flow_event` 를 만드는 경로가 계좌뿐이라 실해가 없다. POS·정산 변환을 넣는
+작업이 그 경로를 `RECEIVED` 로 시작하게 바꾸면서 함께 정리해야 한다. 그전까지는
+`record_status` 로 "변환됐는가" 를 판정하지 않는다 — `cash_flow_event` 존재 여부가 정본이다.
+
+### OI-051 · `Direction` enum 이 세 곳에 흩어질 수 있다
+
+| | |
+| --- | --- |
+| 성격 | 중복 정의 |
+| 막히는 작업 | 없음 |
+| 결정권자 | 김민서 |
+| 발견 | BE-013 착수 조사 (2026-09-15) |
+
+```
+integration/domain/Direction   IN, OUT   — "cash_flow_event.direction"
+pattern/domain/Direction       IN, OUT   — "financial.cash_flow_event.direction 과 같은 값"
+```
+
+둘 다 같은 컬럼을 가리키고 값이 같다. BE-013 은 세 번째를 만들지 않고
+`integration/domain/Direction` 을 쓴다 — 변환 입력인 `NormalizedTransaction` 이 이미 그것을
+들고 있어 변환이 없다.
+
+합치는 것은 미뤘다. `pattern/domain` 은 JPA·프레임워크 의존 금지가 ArchUnit 으로 강제돼
+있어(`ArchitectureRulesTest`), 옮길 때 그 규칙을 깨지 않는지 확인이 필요하다.
+
+### OI-050 · TX-01 의 `sourceId` 를 무엇으로 낼지 정해지지 않았다
+
+| | |
+| --- | --- |
+| 성격 | 계약 공백 |
+| 막히는 작업 | TX-01 구현 |
+| 결정권자 | 박상은 (TX-01) |
+| 발견 | BE-013 착수 조사 (2026-09-15) |
+
+TX-01 의 `sourceId` 는 필수 응답 필드이고 예시가 `txn_88213` 인데,
+`source_record` 에 `public_id` 컬럼이 없다.
+
+| 후보 | 문제 |
+| --- | --- |
+| `external_record_id` | 제공자 거래 ID 가 그대로 나간다. 계좌번호는 아니지만 제공자 내부 식별자다 |
+| `source_record_id` (내부 PK) | 공통 규약이 내부 PK 노출을 금지한다 |
+| `source_record.public_id` 신설 | 마이그레이션. 다른 기능의 원본 행에도 영향 |
+
+저장 쪽은 `cash_flow_event.source_record_id` FK 로 되짚어갈 수 있어 FR-NORM-001 완료 기준은
+충족한다. 표현층 값만 미정이다.
+
+### OI-049 · TX-01 응답 어휘와 `cash_flow_event` 저장 어휘가 다르다
+
+| | |
+| --- | --- |
+| 성격 | 계약 ↔ DDL 불일치 |
+| 막히는 작업 | TX-01 구현 (일부는 변환으로 해소 가능) |
+| 결정권자 | 박상은 (TX-01) + DDL 소유자 |
+| 발견 | BE-013 착수 조사 (2026-09-15) |
+
+| 필드 | TX-01 | V1 DDL 주석 |
+| --- | --- | --- |
+| `eventType` | `SALES` `SETTLEMENT` `EXPENSE` `TRANSFER` | `BANK_TRANSACTION` `POS_SALE` `SETTLEMENT` `PAYROLL` `RENT` `UTILITY` `MATERIAL` `LOAN_REPAYMENT` `TAX` `EQUIPMENT` `INTERNAL_TRANSFER` `OWNER_INJECTION` `OWNER_WITHDRAWAL` `USER_PLANNED` |
+| `sourceType` | `BANK_ACCOUNT` `POS` `CARD_SETTLEMENT` `DELIVERY_SETTLEMENT` `USER_INPUT` | `BANK` `POS` `SETTLEMENT_FILE` `LOAN` `USER` `SCENARIO` |
+| `classificationSource` | `USER_INPUT` `MERCHANT_RULE` `AI_INTERPRETED` `FINANCIAL_DATA` | `USER` `RULE` `AI` `UNCLASSIFIED` |
+
+앞의 둘은 다대일 변환으로 덮을 수 있다. BE-013 은 DDL 주석을 정본으로 저장하고
+대응표를 [`tx.md` 저장 계약 §3](../api-spec/endpoints/tx.md)에 적었다.
+
+**`classificationSource` 는 변환이 성립하지 않는다.** 저장의 `UNCLASSIFIED` 에 해당하는
+응답값이 없는데, 계좌 원본은 변환 직후 전부 미분류다 (FR-NORM-009). 임의로 다른 값에
+끼워 맞추지 않았다 — 분류하지 않은 것을 분류했다고 말하는 셈이 된다.
+
+- 결정할 것: TX-01 에 미분류 값을 더할지, DDL 주석을 계약 어휘로 맞출지
+- 기한: TX-01 착수 전
+
+**이미 코드에 들어와 있다 (2026-09-15 확인).**
+`SettlementAssumptionServiceTest` 의 픽스처가 `cash_flow_event` 에
+`classification_source = 'USER_INPUT'`, `review_status = 'CONFIRMED'` 를 넣는다.
+둘 다 DDL 주석의 허용값이 아니다 (`USER/RULE/AI/UNCLASSIFIED`,
+`NONE/NEEDS_REVIEW/REVIEWED`). 저장에 계약 어휘를 쓴 것이다.
+
+**아무도 막지 않는다.** 두 컬럼에는 CHECK 제약이 없다. `direction` 과 `amount` 에는 있지만
+(`cash_flow_event_direction_ck`, `cash_flow_event_amount_ck`) 이 둘은 컬럼 주석만 있다.
+그래서 어휘가 어긋난 값이 조용히 들어간다.
+
+**운영 코드에서 실제로 갈렸다 (2026-09-15 · BE-012 머지 후).**
+BE-012 의 `TransactionClassificationWriter` 가 분류 확정 시
+`classification_source = 'USER_INPUT'` 을 `cash_flow_event` 에 UPDATE 한다. 계약 어휘다.
+BE-013 의 변환은 같은 컬럼에 `UNCLASSIFIED` 를 쓴다. DDL 어휘다.
+한 컬럼에 두 어휘가 섞이고, CHECK 제약이 없어 DB 도 막지 않는다.
+
+**그래서 BE-013 의 엔티티 매핑을 임시로 바꿨다.**
+`CashFlowEventEntity` 는 `classification_source` 와 `review_status` 를 원래
+`@Enumerated(EnumType.STRING)` 으로 매핑했는데, 그러면 BE-012 가 분류한 행을 읽을 때
+Hibernate 가 enum 변환에서 던진다 — 한 건이 아니라 그 행을 포함하는 조회 전체가 실패한다.
+정상적으로 쓰인 행을 읽는 것이 터지는 것이라 두 컬럼만 `String` 으로 내렸다.
+필드 주석에 임시 조치라고 적어 뒀다. 쓰기 쪽 검증(`NormalizedCashFlow`)은 그대로다.
+
+- 함께 결정할 것 (셋을 같이 처리해야 한다)
+  1. 어휘를 하나로 정한다 — 저장을 DDL 주석에 맞출지, DDL 주석을 계약에 맞출지
+  2. 두 컬럼에 CHECK 제약을 더한다. 제약이 없으면 같은 일이 다음 기능에서 또 일어난다
+  3. **`CashFlowEventEntity` 의 `String` 매핑을 enum 으로 되돌린다.** 위 둘이 끝나야
+     안전하다. 되돌리지 않으면 임시 조치가 설계처럼 굳는다
+
 ### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**로컬 구동에서 재현됨**)
 
 | | |

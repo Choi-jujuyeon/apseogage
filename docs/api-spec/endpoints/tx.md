@@ -22,6 +22,96 @@
 | `TX-04` | 분류 규칙 되돌리기 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}` | `REVIEW` | 박상은 |
 | `TX-05` | 분류 적용 대상 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope` | `REVIEW` | 박상은 |
 
+## 저장 계약 — CashFlowEvent 생성 규칙
+
+> 상태: `REVIEW` · 담당: 김민서 (BE-013) · 요구사항: FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-009
+
+TX-01~04 는 조회·수정 계약이다. 이 절은 **조회 대상이 어떻게 만들어지는가**를 정한다.
+
+### 1. 누가 만드는가
+
+`cash_flow_event` 는 각 소스의 적재 경로가 만든다. 별도의 정규화 배치는 없다.
+
+| 소스 | 만드는 곳 | 상태 |
+| --- | --- | --- |
+| 계좌 거래 | SYNC-01 수집 워커 | 구현됨 (BE-013) |
+| POS 일별 매출 | POS Import | 미구현 — `pos_daily_sales` 까지만 적재된다 |
+| 카드·배달 정산 | 정산 Import | 미구현 — `settlement_expectation` 까지만 적재된다 |
+| 사용자 예정 수입·지출 | BE-011 | 미구현. 원본 없이 이벤트만 만든다 |
+
+적재 시점에 만드는 이유는 변환에 필요한 금액·방향·적요가 제공자 응답에만 있고
+`source_record` 컬럼에는 없기 때문이다. `source_record` 는 식별자와 시각만 보관한다.
+
+### 2. 계좌 거래 → `cash_flow_event`
+
+원본 필드 매핑은 [field-mapping §3.2](../../integration/field-mapping.md)가 정본이다.
+여기에는 그 표에 없는 값만 적는다.
+
+| 컬럼 | 값 | 근거 |
+| --- | --- | --- |
+| `event_type` | `BANK_TRANSACTION` | DDL 주석 허용값 |
+| `flow_status` | `OBSERVED` | 이미 발생한 거래다 |
+| `source_type` | `BANK` | DDL 주석 허용값 |
+| `affects_cash_balance` | `true` | 계좌 실입출금이다 (BR-001, BR-003) |
+| `classification_source` | `UNCLASSIFIED` | 이 단계는 분류하지 않는다 |
+| `classification_confidence` | `null` | 분류하지 않았으므로 신뢰도도 없다 |
+| `category` | `UNKNOWN` | 미분류 보존 (FR-NORM-009). 임의 기본값 |
+| `review_status` | `NEEDS_REVIEW` | 미분류를 우선 노출한다 (FR-NORM-013). 임의 기본값 |
+| `is_one_time` | `false` | 사용자가 확정하는 값이다 (FR-NORM-012). 임의 기본값 |
+| `is_excluded` | `false` | 사용자가 지정하기 전까지 (FR-DATA-013) |
+| `user_confirmed` | `false` | 사용자 확정 전 |
+| `counterparty_name_normalized` | `null` | 정규화 규칙 미정 — 아래 5절 |
+| `recurrence_rule` | `null` | 사용자 등록 예정 항목의 값이다 (FR-DATA-012) |
+| `expected_at` | `null` | 예정이 아니다 |
+
+`description` 과 `counterparty_name` 은 255자로 자른다.
+금액은 원 단위 정수 절댓값이고 부호는 `direction` 이 가진다 (FR-NORM-003).
+`flow_status` 가 `OBSERVED` 인데 발생 시각이 없는 원본은 변환하지 않는다 —
+완료 기준이 날짜 존재를 요구한다 (FR-NORM-001).
+
+### 3. 저장 어휘와 응답 어휘
+
+세 필드는 DB 저장값과 TX-01 응답값의 어휘가 다르다. **저장은 DDL 주석을 따르고**,
+응답 변환은 TX-01 이 한 곳에서 한다.
+
+| 필드 | 저장 (DDL 주석) | 응답 (TX-01) |
+| --- | --- | --- |
+| `event_type` / `eventType` | `BANK_TRANSACTION` `POS_SALE` `SETTLEMENT` `PAYROLL` `RENT` `UTILITY` `MATERIAL` `LOAN_REPAYMENT` `TAX` `EQUIPMENT` `INTERNAL_TRANSFER` `OWNER_INJECTION` `OWNER_WITHDRAWAL` `USER_PLANNED` | `SALES` `SETTLEMENT` `EXPENSE` `TRANSFER` |
+| `source_type` / `sourceType` | `BANK` `POS` `SETTLEMENT_FILE` `LOAN` `USER` `SCENARIO` | `BANK_ACCOUNT` `POS` `CARD_SETTLEMENT` `DELIVERY_SETTLEMENT` `USER_INPUT` |
+| `classification_source` / `classificationSource` | `USER` `RULE` `AI` `UNCLASSIFIED` | `USER_INPUT` `MERCHANT_RULE` `AI_INTERPRETED` `FINANCIAL_DATA` |
+
+`classification_source` 는 대응이 성립하지 않는다. **저장에 두 어휘가 섞여 있다** — TX-02 구현이 `USER_INPUT` 을 저장하고 변환은 `UNCLASSIFIED` 를 저장한다 (OI-049). 저장의 `UNCLASSIFIED` 에 해당하는
+응답값이 없는데, 계좌 원본은 변환 직후 전부 미분류다. 임의로 다른 값에 끼워 맞추지 않는다 —
+분류하지 않은 것을 분류했다고 말하는 셈이 된다. 결정 대기(OI).
+
+`flow_status` 와 `category` 는 어휘가 같아 변환이 없다.
+
+### 4. 재처리 멱등
+
+같은 원본을 두 번 변환해도 `cash_flow_event` 가 늘지 않는다. 코드 규율이 아니라
+DB 가 막는다.
+
+```sql
+CREATE UNIQUE INDEX cash_flow_event_source_record_uq
+  ON financial.cash_flow_event (source_record_id)
+  WHERE source_record_id IS NOT NULL;
+```
+
+원본 1건이 이벤트 1건이다. 원본 없는 이벤트(사용자 등록 예정 항목, 시나리오)는 제외된다.
+
+`source_record.record_status` 는 변환과 같은 트랜잭션에서 `RECEIVED → NORMALIZED` 로
+전이한다. 변환하지 못한 원본은 `RECEIVED` 로 남아 다음 시도의 대상이 된다.
+
+### 5. 미정
+
+| 항목 | 내용 |
+| --- | --- |
+| `sourceId` | TX-01 의 필수 응답 필드인데 `source_record` 에 `public_id` 컬럼이 없다. 제공자 거래 ID 를 그대로 낼지, 공개 식별자를 신설할지 미정 |
+| `classificationSource` | 미분류 상태를 담을 응답값이 없다 (3절) |
+| `counterparty_name_normalized` | 정규화 규칙이 정의돼 있지 않다. `classification_rule.merchant_name_normalized` 와 같은 문자열이 나와야 매칭되므로 사용자 규칙을 만드는 쪽이 정해야 한다. 값이 없는 동안 반복 탐지가 이 거래들을 제외하고, TX-02 의 같은 거래처 일괄 적용도 계좌 거래에서는 단건으로만 동작한다 (OI-053) |
+
+---
+
 ## 상세 명세
 
 > 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
