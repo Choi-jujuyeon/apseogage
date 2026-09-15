@@ -2,8 +2,8 @@
 
 작성일: 2026-09-14
 Jira: S15P21A308-247 (Sprint 3)
-상태: 사용자 승인 후 REC 기반 1차 구현 · 전체 FE-006 연동은 후속
-분기 기준: origin/Develop 77f1a78
+상태: REC-01~03 공개 Gateway 연동 완료 · TX 범위 변경·일회성 확정은 후속
+분기 기준: origin/Develop ed61a16 (S15P21A308-438 머지 포함)
 
 ## 근거 Requirement
 
@@ -70,7 +70,7 @@ API 미연결 상태를 실제 저장 성공으로 표시하지 않는다.
 
 | 항목 | 확인 결과와 처리 |
 | --- | --- |
-| 공개 라우팅 | 현재 gateway-api에 recurring-candidates 경로가 없다. 내부 API를 직접 호출하지 않는다. 공개 경로 연동 후 E2E 검증 필요. |
+| 공개 라우팅 | `S15P21A308-438`이 REC-01~03 Gateway 공개 경로를 구현·머지했다. 화면은 `/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates`만 호출하며 `/internal/**`를 직접 호출하지 않는다. 배포 환경 Gateway·Financial E2E는 별도 검증이 필요하다. |
 | 사업장/매장 문맥 | 실제 로그인 사용자와 useSelectedBusiness의 businessId를 사용하고 BIZ-04에서 해당 사업장의 primaryStoreId를 찾는다. 없으면 호출하지 않는다. 데모 ID는 사용하지 않는다. |
 | 일회성 확정 | REC-02에는 status/category/amount/frequency/endsAt/label만 있고 isOneTime이 없다. EXCLUDED를 일회성 확정이라고 표기하지 않는다. 명시 계약 및 기준선 반영 확인이 필요하다. |
 | 이번 거래만/모두 변경 | 거래 범위 변경은 426 TX 계약과 Gateway 연결이 필요하다. 후보 ID를 거래 ID처럼 사용하지 않는다. 미연동 CTA는 비활성 사유를 표시한다. |
@@ -86,7 +86,7 @@ REC 기반 후보 확인부터 구현하는 순서를 제안한다. 위 공백�
 
 ## API / DB / Event 영향
 
-- 공개 계약은 docs/api-spec/endpoints/rec.md를 사용한다. REVIEW 상태를 임의 변경하지 않는다.
+- 공개 계약은 docs/api-spec/endpoints/rec.md를 사용한다. REC-01~03은 `S15P21A308-438` 머지로 `구현됨` 상태이며, 이 작업은 해당 계약을 변경하지 않는다.
 - DB/Migration/Event 변경 없음. 426의 미커밋 계약을 Develop에 이미 있는 것으로 간주하지 않는다.
 
 ## 예외 상황 및 테스트 기준
@@ -123,4 +123,6 @@ REC 기반 후보 확인부터 구현하는 순서를 제안한다. 위 공백�
 - 실제 브라우저에서 미연결 화면과 테스트 전용 픽스처 목록·모달을 확인했다. 390×844에서 페이지 가로폭 390px, 모달 좌우 16px, 하단 버튼 잘림 없음. Esc 후 진입 버튼 포커스 복원을 확인했다.
 - 데스크톱 모달도 확인했지만 원본과 모든 상태의 픽셀 일치 검증은 완료하지 않았다.
 - 시각 검수용 HTML/fixture는 제거했다. 운영 fallback이나 시연 저장 코드는 포함하지 않는다.
-- 실제 Gateway/Financial을 통한 저장 E2E, 일회성 확정, TX 단건/거래처 범위 수정 및 되돌리기는 여전히 미완료다.
+- `S15P21A308-438` 머지 뒤 공개 Gateway 경로와의 어댑터 정합을 재확인했다. `VALIDATION_ERROR`는 Gateway가 안전하게 전달한 구체 메시지를 화면에 표시한다.
+- 438 병합 기준 재검증: recurring-review 대상 3파일 26건과 프런트 전체 55파일 620건이 통과했고, typecheck·lint도 통과했다. lint의 기존 `SocialCallbackScreen` hook dependency 경고 1건은 이 작업 범위 밖이다.
+- 배포 환경에서 실제 Gateway/Financial을 함께 호출하는 저장 E2E, 일회성 확정, TX 단건/거래처 범위 수정 및 되돌리기는 여전히 미완료다.

@@ -115,6 +115,24 @@ describe('반복 후보 확인', () => {
     expect(screen.getByLabelText('직접 입력 명칭')).toHaveValue('보존할 초안')
     expect(service.list).toHaveBeenCalledTimes(1)
   })
+  it('서버가 검증한 수정 오류는 일반 오류로 덮지 않고 표시한다', async () => {
+    const service = api()
+    vi.mocked(service.decide).mockRejectedValue(
+      new ApiError(400, {
+        code: 'VALIDATION_ERROR',
+        message: '수정 상태에는 분류가 필요합니다.',
+        requestId: 'req_1',
+      }),
+    )
+    render(<RecurringReview binding={{ scope, api: service }} />)
+    await userEvent.click(await screen.findByText('확인·수정'))
+    await userEvent.click(screen.getByText('수정 내용 저장'))
+    await waitFor(() =>
+      expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
+        '수정 상태에는 분류가 필요합니다.',
+      ),
+    )
+  })
   it('저장 성공 뒤 재조회 실패는 저장 실패와 구분한다', async () => {
     const service = api()
     vi.mocked(service.list).mockResolvedValueOnce(page()).mockRejectedValue(new Error('offline'))
