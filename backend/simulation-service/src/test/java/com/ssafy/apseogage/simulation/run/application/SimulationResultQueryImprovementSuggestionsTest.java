@@ -1,0 +1,150 @@
+package com.ssafy.apseogage.simulation.run.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.SuggestionCandidate;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultDetailRepository;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultDetailRepository.ResultRow;
+import com.ssafy.apseogage.simulation.run.infrastructure.SimulationTimelineRepository;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * {@link SimulationResultQuery#report} 의 {@code improvementSuggestions}(BE-035 §구현범위 7).
+ * 조회 시점에 Engine 을 다시 돌리지 않고 {@link JdbcOptimizationRunRepository}가 저장해 둔 후보를
+ * 그대로 옮기는지만 검증한다 — Repository 는 Mock 이고 Engine 계산은 이 테스트의 관심사가 아니다.
+ */
+class SimulationResultQueryImprovementSuggestionsTest {
+
+	private final SimulationResultDetailRepository results = mock(SimulationResultDetailRepository.class);
+	private final SimulationTimelineRepository timelines = mock(SimulationTimelineRepository.class);
+	private final JdbcOptimizationRunRepository optimizationRuns = mock(JdbcOptimizationRunRepository.class);
+	private final JdbcCardSnapshotRepository cardSnapshots = mock(JdbcCardSnapshotRepository.class);
+	private final ObjectMapper objectMapper = new ObjectMapper();
+
+	private final SimulationResultQuery query =
+			new SimulationResultQuery(results, timelines, optimizationRuns, cardSnapshots, objectMapper);
+
+	private static final long BUSINESS_ID = 77L;
+	private static final long STORE_ID = 42L;
+	private static final String RESULT_ID = "res_01";
+	private static final long SCENARIO_VERSION_ID = 10L;
+	private static final long TWIN_VERSION_ID = 20L;
+
+	/** 41개 필드 전부를 명시한다 — {@code null} 은 "생산자 없음"을 뜻하는 실제 값이다. */
+	private ResultRow baseRow(String assumptionSnapshotJson) {
+		return baseRow(assumptionSnapshotJson, 2_000_000L);
+	}
+
+	/**
+	 * @param minimumMonthEndBalance {@code null}이면 V8 이전 행(백필되지 않음)을 흉내낸다
+	 *     (리뷰 v2.0 M-1) — {@code minimumBalanceDelta} null 가드 테스트가 이 값을 쓴다.
+	 */
+	private ResultRow baseRow(String assumptionSnapshotJson, Long minimumMonthEndBalance) {
+		return new ResultRow(
+				1L, RESULT_ID, "FINAL", "1.0.0",
+				7L, 3L, TWIN_VERSION_ID, SCENARIO_VERSION_ID,
+				LocalDate.of(2026, 9, 1), "SAFE",
+				2_000_000L, null, 0L, null, 500_000L, 2_000_000L,
+				null, null, null, null,
+				"""
+				{"from":"2026-09-01","to":"2026-09-30"}""",
+				null, null,
+				minimumMonthEndBalance, LocalDate.of(2026, 9, 1), 0L, null,
+				null, null, null,
+				null, null,
+				null, null, null, null,
+				null, assumptionSnapshotJson, null, null, null);
+	}
+
+	@Test
+	@DisplayName("BASELINE(운영 정책 없음)이면 관점을 정의할 수 없어 빈 배열이다")
+	void emptyWhenNoOperatingPolicy() {
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID)).thenReturn(Optional.of(baseRow(null)));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		assertThat((List<?>) body.get("improvementSuggestions")).isEmpty();
+	}
+
+	@Test
+	@DisplayName("대응하는 탐색이 없으면 빈 배열이다 — 추정하지 않는다")
+	void emptyWhenNoMatchingOptimizationRun() {
+		String snapshot = """
+				{"operatingPolicy":{"profileType":"KEEP_RESERVE"}}""";
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID)).thenReturn(Optional.of(baseRow(snapshot)));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of());
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		assertThat((List<?>) body.get("improvementSuggestions")).isEmpty();
+	}
+
+	@Test
+	@DisplayName("저장된 후보를 순위순으로 옮기고 minimumBalanceDelta를 계산한다 — Engine을 다시 돌리지 않는다")
+	void mapsStoredCandidatesWithoutRecomputing() {
+		String snapshot = """
+				{"operatingPolicy":{"profileType":"KEEP_RESERVE"}}""";
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID)).thenReturn(Optional.of(baseRow(snapshot)));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of(
+						new SuggestionCandidate("cnd_1", 1, "현금 부족 없이 월말 목표 미달이 가장 작음",
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L)));
+		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
+				CardSnapshot.builder().cardId("card_a").title("광고").build()));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		@SuppressWarnings("unchecked")
+		List<Map<String, Object>> suggestions = (List<Map<String, Object>>) body.get("improvementSuggestions");
+		assertThat(suggestions).hasSize(1);
+		Map<String, Object> s = suggestions.get(0);
+		assertThat(s.get("suggestionId")).isEqualTo("cnd_1");
+		assertThat(s.get("change")).isEqualTo("광고 실행을 2026-12로 이동");
+		assertThat(s.get("candidateResultId")).isEqualTo("res_candidate");
+		assertThat(s.get("minimumBalance")).isEqualTo(2_900_000L);
+		assertThat(s.get("minimumBalanceDelta"))
+				.as("2_900_000 - 2_000_000(row.minimumMonthEndBalance)").isEqualTo(900_000L);
+		assertThat(s.get("rank")).isEqualTo(1);
+		assertThat(s.get("evidence")).isEqualTo(List.of("현금 부족 없이 월말 목표 미달이 가장 작음"));
+	}
+
+	@Test
+	@DisplayName("기준 결과의 minimum_month_end_balance가 NULL(V8 이전 행)이면 "
+			+ "minimumBalanceDelta도 null이다 — 0으로 위조하지 않는다 (리뷰 v2.0 M-1)")
+	void minimumBalanceDeltaIsNullWhenBaselineMonthEndBalanceIsMissing() {
+		String snapshot = """
+				{"operatingPolicy":{"profileType":"KEEP_RESERVE"}}""";
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID))
+				.thenReturn(Optional.of(baseRow(snapshot, null)));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of(
+						new SuggestionCandidate("cnd_1", 1, "reason",
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L)));
+		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
+				CardSnapshot.builder().cardId("card_a").title("광고").build()));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		@SuppressWarnings("unchecked")
+		List<Map<String, Object>> suggestions = (List<Map<String, Object>>) body.get("improvementSuggestions");
+		Map<String, Object> s = suggestions.get(0);
+		assertThat(s.get("minimumBalance")).as("후보 값은 그대로 싣는다").isEqualTo(2_900_000L);
+		assertThat(s.get("minimumBalanceDelta")).as("기준값이 없으면 delta 도 null — NPE 를 던지지 않는다").isNull();
+	}
+}

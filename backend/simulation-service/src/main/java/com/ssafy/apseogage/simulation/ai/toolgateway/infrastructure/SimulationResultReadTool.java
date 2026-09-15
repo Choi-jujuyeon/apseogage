@@ -35,6 +35,11 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 	 *       판정에 쓰지 않는다 (BR-016). AI-06 도 Preview 를 설명 대상에서 제외한다
 	 *   <li>{@code is_representative} — Optimization 후보가 여러 개면 대표 1개만 근거로 쓴다
 	 *       (FR-OPT-008)
+	 *   <li>{@code run_type <> 'CANDIDATE'} — BE-035 리뷰 H-2. {@code optimization_candidate}
+	 *       가 참조하는 후보 결과도 {@code run_type='CANDIDATE'}·{@code result_type='FINAL'}로
+	 *       저장된다({@code JdbcOptimizationRunRepository.saveCandidateSimulationResult}) —
+	 *       채택되지 않은 가정 배치의 숫자를 "현재 결과"로 설명하지 않도록 명시적으로 제외한다
+	 *       (CLAUDE.md §7, BR-013)
 	 * </ul>
 	 */
 	private static final String RESULT_SQL = """
@@ -70,6 +75,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			   AND run.status          = 'SUCCEEDED'
 			   AND run.result_type     IN ('FINAL', 'REEVALUATED')
 			   AND run.is_representative = TRUE
+			   AND run.run_type        <> 'CANDIDATE'
 			 ORDER BY r.created_at DESC
 			 LIMIT 1
 			""";

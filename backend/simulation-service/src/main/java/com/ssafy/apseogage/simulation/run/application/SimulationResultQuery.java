@@ -1,7 +1,11 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.SuggestionCandidate;
 import com.ssafy.apseogage.simulation.run.domain.SimulationTimeline;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultDetailRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultDetailRepository.ResultRow;
@@ -23,23 +27,31 @@ import tools.jackson.databind.ObjectMapper;
  * 여기서 다시 계산하지 않는다 (계약 §5, sim.md).
  *
  * <p>사업장 격리는 {@link SimulationResultDetailRepository} 의 JOIN 체인이 맡는다 (NFR-007).
- * 생산자가 없는 필드({@code historicalActualMonthly}·{@code improvementSuggestions}·
+ * 생산자가 없는 필드({@code historicalActualMonthly}·
  * {@code scenarioMonthly/baselineMonthly}의 {@code revenue}·{@code operatingExpense})는
  * 0 이나 임의값으로 채우지 않고 빈 배열·{@code null} 로 정직하게 둔다 (FR-TWIN-008, BR-001, OQ-036).
+ * {@code improvementSuggestions}는 BE-035 가 {@link JdbcOptimizationRunRepository}에 저장한
+ * 후보를 조회 시점에 다시 계산하지 않고 그대로 꺼낸다(FR-SIM-023).
  */
 @Service
 public class SimulationResultQuery {
 
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+	private static final int IMPROVEMENT_SUGGESTION_LIMIT = 10;
 
 	private final SimulationResultDetailRepository results;
 	private final SimulationTimelineRepository timelines;
+	private final JdbcOptimizationRunRepository optimizationRuns;
+	private final JdbcCardSnapshotRepository cardSnapshots;
 	private final ObjectMapper objectMapper;
 
 	public SimulationResultQuery(SimulationResultDetailRepository results,
-			SimulationTimelineRepository timelines, ObjectMapper objectMapper) {
+			SimulationTimelineRepository timelines, JdbcOptimizationRunRepository optimizationRuns,
+			JdbcCardSnapshotRepository cardSnapshots, ObjectMapper objectMapper) {
 		this.results = results;
 		this.timelines = timelines;
+		this.optimizationRuns = optimizationRuns;
+		this.cardSnapshots = cardSnapshots;
 		this.objectMapper = objectMapper;
 	}
 
@@ -72,8 +84,7 @@ public class SimulationResultQuery {
 		body.put("comparisonMetrics", row.comparisonMetricsJson() == null
 				? null : readJson(row.comparisonMetricsJson()));
 		body.put("causeContributions", readJsonOrEmptyList(row.causeContributionsJson()));
-		// BE-035·036 소유, 아직 계산되지 않는다.
-		body.put("improvementSuggestions", List.of());
+		body.put("improvementSuggestions", improvementSuggestions(row));
 		body.put("dataBasis", dataBasis(row));
 		return body;
 	}
@@ -234,6 +245,67 @@ public class SimulationResultQuery {
 		}
 		Map<String, Object> snapshot = readJson(assumptionSnapshotJson);
 		return snapshot.get("operatingPolicy");
+	}
+
+	/**
+	 * SIM-02 {@code improvementSuggestions}(BE-035 §구현범위 7). BASELINE(운영 정책 없음)이면
+	 * 빈 배열이다 — 관점이 없으니 "같은 관점"을 정의할 수 없다. 대응하는 탐색이 없어도 빈 배열이다
+	 * (추정하지 않는다). 조회 시점에 Engine 을 다시 돌리지 않는다.
+	 */
+	@SuppressWarnings("unchecked")
+	private List<Map<String, Object>> improvementSuggestions(ResultRow row) {
+		Object operatingPolicy = operatingPolicy(row.assumptionSnapshotJson());
+		if (operatingPolicy == null) {
+			return List.of();
+		}
+		String perspective = (String) ((Map<String, Object>) operatingPolicy).get("profileType");
+		List<SuggestionCandidate> candidates = optimizationRuns.findImprovementSuggestions(
+				row.scenarioVersionId(), row.twinVersionId(), perspective, IMPROVEMENT_SUGGESTION_LIMIT);
+		if (candidates.isEmpty()) {
+			return List.of();
+		}
+		Map<String, CardSnapshot> cardsById = new LinkedHashMap<>();
+		for (CardSnapshot card : cardSnapshots.findAll(row.scenarioVersionId())) {
+			cardsById.put(card.cardId(), card);
+		}
+
+		List<Map<String, Object>> suggestions = new ArrayList<>();
+		for (SuggestionCandidate c : candidates) {
+			Map<String, Object> s = new LinkedHashMap<>();
+			s.put("suggestionId", c.candidatePublicId());
+			s.put("change", changeSummary(c.modifiedConditions(), cardsById));
+			s.put("candidateResultId", c.resultPublicId());
+			s.put("minimumBalance", c.minimumBalance());
+			// 리뷰 M-1 — 두 항의 해상도를 맞춘다. c.minimumBalance() 는 후보의 월별 최저 잔액
+			// (simulation_result.minimum_balance, saveCandidateSimulationResult 가 월별 값을
+			// 넣는다)이고, row.minimumBalance() 는 일별 30일 축이라 그대로 빼면 안 된다(OQ-035
+			// 재발). 기준 쪽도 월별 축(minimum_month_end_balance)을 써서 맞춘다.
+			//
+			// 리뷰 v2.0 M-1 — minimum_month_end_balance 는 V8 에서 NULL 허용으로 추가됐고
+			// 백필되지 않았다(BE-039 Spec 이 같은 이유로 이 컬럼을 다룬 전례가 있다). V8 이전
+			// 행이면 null 이므로 0 으로 위조하지 않고 그대로 null 을 싣는다(BR-007·BR-001).
+			Long baselineMinimumMonthEnd = row.minimumMonthEndBalance();
+			s.put("minimumBalanceDelta",
+					baselineMinimumMonthEnd == null ? null : c.minimumBalance() - baselineMinimumMonthEnd);
+			s.put("tradeoffs", null);
+			s.put("evidence", List.of(c.selectionReason()));
+			s.put("limitations", List.of());
+			s.put("rank", c.rankNo());
+			suggestions.add(s);
+		}
+		return suggestions;
+	}
+
+	/** {@code "{카드명} 실행을 {YYYY-MM}로 이동"} — 여러 카드가 바뀌었으면 쉼표로 잇는다. */
+	private static String changeSummary(Map<String, String> modifiedConditions, Map<String, CardSnapshot> cardsById) {
+		return modifiedConditions.entrySet().stream()
+				.map(e -> {
+					CardSnapshot card = cardsById.get(e.getKey());
+					String title = card != null ? card.title() : e.getKey();
+					return title + " 실행을 " + e.getValue() + "로 이동";
+				})
+				.reduce((a, b) -> a + ", " + b)
+				.orElse("");
 	}
 
 	/**

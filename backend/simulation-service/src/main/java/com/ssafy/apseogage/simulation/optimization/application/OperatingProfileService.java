@@ -296,7 +296,7 @@ public class OperatingProfileService {
 		GoalEvaluation goalEvaluation = OptimizationJobExecutor.evaluateWinner(
 				cards, winningAssignments, projections.monthly(), command.policy(), null, null);
 
-		String publicId = persistTrackA(command, version, projections, result, goalEvaluation);
+		String publicId = persistTrackA(command, version, projections, cards, result, goalEvaluation);
 
 		if (winningAssignments == null) {
 			// 동기 경로는 422 다(card.md CARD-06 §3). 원인이 둘이라 문구를 나눈다: 전수 탐색을
@@ -346,8 +346,8 @@ public class OperatingProfileService {
 	 * 함께 다룰 후속 과제다 — 이번 수정 범위가 아니다.
 	 */
 	private String persistTrackA(Command command, JdbcScenarioVersionRepository.Version version,
-			TwinSnapshotPort.ProjectionInputs projections, AutoPlacementSearch.Result result,
-			GoalEvaluation goalEvaluation) {
+			TwinSnapshotPort.ProjectionInputs projections, List<CardSnapshot> cards,
+			AutoPlacementSearch.Result result, GoalEvaluation goalEvaluation) {
 		Instant startedAt = clock.instant();
 		return tx.execute(status -> {
 			String jobPublicId = PublicId.generate(PublicId.Prefix.JOB).value();
@@ -367,11 +367,22 @@ public class OperatingProfileService {
 			}
 
 			Instant completedAt = clock.instant();
+			// BE-035 — Track A(동기)도 baselineRevenue·baselineOperatingExpense 가 항상 null 이라
+			// (OQ-031/OQ-036) selectForPersistence 의 계산 자체는 Track B 와 같다.
+			//
+			// 리뷰 M-3 — selectForPersistence 는 추천안·개선안 후보마다 evaluateWinner(Engine
+			// 재계산)를 다시 부른다. 프로덕션 기본값(baselineRevenue=null)에서는 정책이
+			// KEEP_RESERVE 일 때만 최대 11회(추천 1 + 개선안 최대 10, MAX_REVENUE 축은
+			// 항상 비어 있다)가 이 동기 응답(NFR-013 목표 10초, 현재 예산 60초) 시간에 더해진다.
+			// Spec 은 이 동기 경로의 지연 증가를 다루지 않았다 — 실측 후 필요하면 후보 저장을
+			// Track B(비동기) 전용으로 좁힐지 판단한다(수정 범위 밖, 사용자 결정 필요).
+			List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
+					.selectForPersistence(cards, result, projections.monthly(), command.policy(), null, null);
 			String optimizationPublicId = new JdbcOptimizationRunRepository(dataSource).save(
 					job.getSimulationJobId(), version.versionId(), projections.twinVersionId(),
 					SimulationEngine.ENGINE_VERSION, result, startedAt, completedAt, CANDIDATE_STORAGE_LIMIT,
 					0, // Track A(동기)는 AI-003을 호출하지 않는다 — N<=nTarget이 보장돼 있다
-					goalEvaluation);
+					goalEvaluation, persistable, projections.monthly().baseMonth());
 
 			int completed = jobs.completeSuccess(jobPublicId, TRACK_A_WORKER_ID, 1, completedAt);
 			if (completed == 0) {

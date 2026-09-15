@@ -1945,6 +1945,33 @@ BE-039 감사에서 넷이 드러났다.
 
 ---
 
+## OQ-049 — BE-035: 후보 결과 영속화 생산자 부재·유사 후보 판정 규칙 공백
+
+**상태**: `RESOLVED` — **양쪽 다 1안 채택 (사용자 결정, 2026-09-15)** · 제기: 2026-09-14 (BE-035 Spec 작성 중 감사)
+
+**관련 요구사항**: `FR-SIM-023`(개선 제안은 Engine 재계산 후보에서 생성, 재계산 결과 ID 존재) · `FR-OPT-008`(동일 배치 중복 안내) · `BR-007`(0원·추정 금지) · `NFR-002`(결정론)
+
+**관련 문서**: `docs/specs/2026-09-14-be035-plan-selection-and-improvements.md` §결정 필요 D1·D2 · `docs/ERD.sql` `simulation.simulation_run`/`simulation.optimization_candidate` · `docs/api-spec/endpoints/{opt,sim}.md`
+
+**관련 OQ**: `OQ-043`(BE-035 관점 2종 확정, 선행) · `OQ-036`(매출 축 부재)
+
+### 문제
+
+1. **D1** — OQ-043은 "후보는 `optimization_candidate.simulation_result_id`로 이미 영속화된다"고 전제했으나, 실제 OPTIMIZATION Job 경로(`OptimizationJobExecutor`·`JdbcOptimizationRunRepository`)는 후보별 `simulation_run`/`simulation_result`를 한 건도 저장하지 않는다. `OPT-02 plans[].simulationResultId`·`metrics.*`, `SIM-02 improvementSuggestions[].candidateResultId`·`minimumBalance`·`minimumBalanceDelta`(전부 필수 필드)의 생산자가 없다.
+2. **D2** — `is_duplicate` 판정 규칙이 어느 문서에도 정의된 적이 없다. `SIM-02`가 이 값으로 개선안을 필터링하므로 공백으로 두면 10칸이 같은 결과로 채워질 수 있다.
+
+### 결정 — D1: 1안 / D2: 1안 채택
+
+- **D1**: 추천안(최대 2개) + 개선안(최대 10개) = Run당 최대 12개 후보에 대해 `simulation_run(run_type=CANDIDATE, result_type=FINAL, is_representative=추천안만 true)` + `simulation_result`를 저장하고 `optimization_candidate.simulation_result_id`로 잇는다. **Migration 불필요** — `candidate_no`·`rank_no`·`is_representative` 컬럼과 `CANDIDATE`/`FINAL` 값이 이미 스키마에 있다.
+- **D2**: 같은 관점 순위 안에서 순위 기준 튜플(`KEEP_RESERVE`: `shortfallTotal`·`shortfallMonthCount`·`minimumCashBuffer` / `MAX_REVENUE`: `plannedRevenueTotal`·`operatingResult`·`minimumCashBuffer`)이 상위 후보와 완전히 같으면 `is_duplicate=true`. 임계값·유사도 점수 없음 — 완전 일치만 본다.
+
+**채택 이유**: 스키마가 이미 후보 Run 저장을 전제로 설계돼 있어 D1-1안은 Migration이 없고 `FR-SIM-023` 인수 조건("재계산 결과 ID가 존재")을 충족하는 유일한 안이다. D2-1안은 임계값·난수 의존이 없어 `NFR-002` 결정론을 그대로 만족한다.
+
+**반영 완료**: 없음 (Living Document 변경 없음 — 계약 필드 추가·삭제가 아니라 기존 필드를 채우는 구현이다)
+**반영 예정**: 구현 완료 후 `docs/api-spec/internal/simulation.md`의 "`improvementSuggestions` 항상 빈 배열 — BE-035 소유, 아직 계산되지 않는다" 주석 갱신
+
+---
+
 ## OQ-050 — `risk_verdict` 값 집합이 계약 문서와 구현이 다르다
 
 **상태**: `OPEN` · 제기: 2026-09-15 (BE-041 리뷰 v1.0 L-2, v3.0에서 OQ 등록 지시)
