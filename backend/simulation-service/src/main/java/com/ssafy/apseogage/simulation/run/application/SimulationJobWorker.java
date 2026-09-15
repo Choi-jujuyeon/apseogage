@@ -570,9 +570,10 @@ public class SimulationJobWorker {
 		} catch (IllegalArgumentException e) {
 			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
 		}
-		checkpoint(ctx);
-
-		progress(ctx, JobStage.CALCULATING, ProgressUnit.CANDIDATE, 0, null);
+		// 여기서 CALCULATING 을 찍지 않는다 — 축소(REDUCING)가 CALCULATING 앞에 와야 한다
+		// (계약 JOB-01, AI-012). 단계는 claim 시 넣은 PREPARING 으로 남아 있다가,
+		// 축소를 타면 REDUCING, 탐색이 시작될 때 CALCULATING 으로 넘어간다 — 그 신호는
+		// N 을 아는 OptimizationJobExecutor 가 준다(REVIEW HIGH-1 정정).
 		checkpoint(ctx);
 
 		OperatingPolicy policy;
@@ -599,7 +600,38 @@ public class SimulationJobWorker {
 					cards, projections.monthly(), policy, null, null,
 					input.tolerance(), ctx.deadline, clock,
 					searchSpaceReducer, optimizationNTarget, optimizationNFloor,
-					cancelSignal(ctx));
+					cancelSignal(ctx),
+					// AI-012 — 축소 단계를 JOB-01 진행 정보로 옮긴다.
+					// PREPARING → REDUCING(0/3 → n/3) → CALCULATING 순서다. 축소를 안 타면
+					// REDUCING 없이 바로 CALCULATING 이다 — 어느 쪽인지는 N 을 아는 Executor 가
+					// 정한다. 진행 갱신 실패가 실행을 멈추면 안 되므로 전부 여기서 삼킨다 —
+					// 이 값들은 부가 정보이지 계산 결과가 아니다.
+					new SearchSpaceReducer.RoundProgressListener() {
+
+						@Override
+						public void onReductionStarted(int totalRounds) {
+							update(JobStage.REDUCING, ProgressUnit.ROUND, 0, totalRounds);
+						}
+
+						@Override
+						public void onRoundCompleted(int round, int totalRounds, long remainingN) {
+							update(JobStage.REDUCING, ProgressUnit.ROUND, round, totalRounds);
+						}
+
+						@Override
+						public void onSearchStarted() {
+							update(JobStage.CALCULATING, ProgressUnit.CANDIDATE, 0, null);
+						}
+
+						private void update(JobStage stage, ProgressUnit unit, int processed, Integer total) {
+							try {
+								progress(ctx, stage, unit, processed, total);
+							} catch (RuntimeException e) {
+								log.warn("{} 진행률 갱신 실패 — 실행은 계속한다. jobId={}",
+										stage, job.getPublicId(), e);
+							}
+						}
+					});
 		} catch (OptimizationJobExecutor.NoSearchableVariableException e) {
 			// CARD-06 접수 시점에 먼저 걸러졌어야 하는 조건이다. 재시도해도 같은 결과다.
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, e);
