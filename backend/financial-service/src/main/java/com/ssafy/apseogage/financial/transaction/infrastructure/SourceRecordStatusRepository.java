@@ -2,13 +2,14 @@ package com.ssafy.apseogage.financial.transaction.infrastructure;
 
 import com.ssafy.apseogage.financial.sync.infrastructure.SourceRecordEntity;
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
 /**
- * {@code source_record.record_status} 전이 전용 (FR-NORM-001).
+ * {@code source_record} 소유 확인과 상태 전이 (FR-NORM-001, NFR-007).
  *
  * <p>이름이 {@code SourceRecordRepository} 가 아닌 이유는 그 단순명이 이미
  * {@code sync.infrastructure} 에 있기 때문이다. Spring Data 의 빈 이름은 단순명에서
@@ -27,6 +28,24 @@ import org.springframework.data.repository.query.Param;
  * 그건 예외가 아니라 "이미 처리됐다" 는 뜻이다.
  */
 public interface SourceRecordStatusRepository extends Repository<SourceRecordEntity, Long> {
+
+	/**
+	 * 이벤트 INSERT 전에 원본의 사업장·종류를 확인하고 같은 트랜잭션 끝까지 잠근다.
+	 * 상태 UPDATE에만 사업장 조건을 두면 잘못된 이벤트가 먼저 커밋될 수 있다.
+	 * 상태는 제한하지 않는다. 이미 NORMALIZED인 파일 원본도 백필 대상이다.
+	 */
+	@Query(value = """
+			SELECT source_record_id
+			  FROM financial.source_record
+			 WHERE source_record_id = :sourceRecordId
+			   AND business_id = :businessId
+			   AND record_type = :recordType
+			 FOR UPDATE
+			""", nativeQuery = true)
+	Optional<Long> lockMatchingSource(
+			@Param("businessId") long businessId,
+			@Param("sourceRecordId") long sourceRecordId,
+			@Param("recordType") String recordType);
 
 	/**
 	 * 변환을 마친 원본을 {@code NORMALIZED} 로 올린다.

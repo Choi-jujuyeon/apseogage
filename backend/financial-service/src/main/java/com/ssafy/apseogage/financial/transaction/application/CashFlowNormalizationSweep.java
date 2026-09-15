@@ -5,6 +5,7 @@ import com.ssafy.apseogage.financial.transaction.domain.SourceRecordRef;
 import com.ssafy.apseogage.financial.transaction.domain.SourceRecordType;
 import com.ssafy.apseogage.financial.transaction.infrastructure.PendingPosNormalizationReader;
 import com.ssafy.apseogage.financial.transaction.infrastructure.PendingPosNormalizationReader.PendingPosRecord;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -32,7 +33,7 @@ import org.springframework.stereotype.Service;
  *
  * <h2>한 건의 실패가 스윕을 멈추지 않는다</h2>
  * {@link CashFlowEventWriter} 가 변환 실패를 예외가 아니라 결과로 돌려주고, 그 바깥의
- * DB 오류만 여기서 잡는다. 실패한 원본은 이벤트가 없으니 다음 주기에도 대상이 되며,
+ * DB 오류만 여기서 잡는다. 실패한 원본은 이벤트가 없으니 다음 순회에도 대상이 되며,
  * 어느 원본인지는 writer 가 이미 로그에 남겼다.
  */
 @Service
@@ -44,6 +45,10 @@ public class CashFlowNormalizationSweep {
 	private final CashFlowEventWriter writer;
 	private final PosSaleNormalizer posNormalizer;
 
+	// DB 처리 상태가 아니라 이 인스턴스의 순회 위치다. 재기동 시 처음부터 재시도한다.
+	private long afterSourceRecordId;
+	private long upperSourceRecordId;
+
 	public CashFlowNormalizationSweep(PendingPosNormalizationReader pending,
 			CashFlowEventWriter writer, PosSaleNormalizer posNormalizer) {
 		this.pending = pending;
@@ -52,16 +57,31 @@ public class CashFlowNormalizationSweep {
 	}
 
 	/**
-	 * 미변환 POS 원본을 {@code limit} 건까지 변환한다.
+	 * 미변환 POS 원본을 {@code limit} 건까지 시도한다 (실패 포함).
+	 * 고정된 상한까지 진행한 뒤 앞의 실패 행으로 돌아간다. 여러 호출의 커서 경합은
+	 * 인스턴스 안에서 직렬화하고, 인스턴스 간 중복 적재는 DB 유니크가 막는다.
 	 *
 	 * @return 새로 만든 이벤트 수
 	 */
-	public int sweepPosSales(int limit) {
+	public synchronized int sweepPosSales(int limit) {
+		if (limit <= 0) {
+			return 0;
+		}
+		if (upperSourceRecordId == 0) {
+			upperSourceRecordId = pending.highestSourceRecordId();
+		}
+		List<PendingPosRecord> batch = pending.findPending(afterSourceRecordId, upperSourceRecordId, limit);
+		if (batch.isEmpty() && afterSourceRecordId > 0) {
+			// 남은 행을 다른 인스턴스가 처리했어도 앞의 실패 행을 다시 방문한다.
+			afterSourceRecordId = 0;
+			upperSourceRecordId = pending.highestSourceRecordId();
+			batch = pending.findPending(afterSourceRecordId, upperSourceRecordId, limit);
+		}
 		int created = 0;
 		int already = 0;
 		int failed = 0;
 
-		for (PendingPosRecord record : pending.findPending(limit)) {
+		for (PendingPosRecord record : batch) {
 			try {
 				SourceRecordRef ref = new SourceRecordRef(record.businessId(), record.storeId(),
 						record.sourceRecordId(), SourceRecordType.POS_SALE);
@@ -76,6 +96,12 @@ public class CashFlowNormalizationSweep {
 				log.error("POS 원본 변환 중 오류 — 이 건만 건너뛴다 sourceRecordId={}",
 						record.sourceRecordId(), e);
 			}
+			// 성공한 행만 전진시키면 실패 행이 limit을 채울 때 뒤의 원본이 영영 막힌다.
+			afterSourceRecordId = record.sourceRecordId();
+		}
+		if (batch.size() < limit || afterSourceRecordId >= upperSourceRecordId) {
+			afterSourceRecordId = 0;
+			upperSourceRecordId = 0;
 		}
 
 		if (created + already + failed > 0) {

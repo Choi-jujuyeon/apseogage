@@ -117,15 +117,48 @@ class CashFlowEventWriterTest {
 	}
 
 	@Test
-	@DisplayName("타 사업장 원본은 전이시키지 못한다 (NFR-007)")
+	@DisplayName("타 사업장 원본으로 이벤트나 멱등 키를 선점하지 못한다 (NFR-007)")
 	void otherBusinessRecordIsUntouched() {
 		long theirDataSource = insertDataSource(OTHER_BUSINESS);
 		long theirRecord = insertRecord(OTHER_BUSINESS, theirDataSource);
 
 		// 우리 사업장 번호로 남의 원본을 전이시키려 한다.
-		writer.write(normalizer, ref(BUSINESS, theirRecord), transaction());
+		assertThat(writer.write(normalizer, ref(BUSINESS, theirRecord), transaction()))
+				.isEqualTo(CashFlowWriteResult.FAILED);
 
-		assertThat(statusOf(theirRecord)).as("WHERE 의 business_id 가 막는다").isEqualTo("RECEIVED");
+		assertThat(events(BUSINESS)).isZero();
+		assertThat(events(OTHER_BUSINESS)).isZero();
+		assertThat(statusOf(theirRecord)).isEqualTo("RECEIVED");
+
+		assertThat(writer.write(normalizer, ref(OTHER_BUSINESS, theirRecord), transaction(OTHER_BUSINESS)))
+				.as("잘못된 호출이 정당한 소유자의 생성을 막지 않는다")
+				.isEqualTo(CashFlowWriteResult.CREATED);
+		assertThat(events(OTHER_BUSINESS)).isEqualTo(1);
+		assertThat(statusOf(theirRecord)).isEqualTo("NORMALIZED");
+	}
+
+	@Test
+	@DisplayName("DB 원본 종류와 참조 종류가 다르면 적재하지 않는다")
+	void rejectsMismatchedSourceType() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		jdbc.update("UPDATE financial.source_record SET record_type = 'POS_SALE'"
+				+ " WHERE source_record_id = ?", recordId);
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), transaction()))
+				.isEqualTo(CashFlowWriteResult.FAILED);
+		assertThat(events(BUSINESS)).isZero();
+		assertThat(statusOf(recordId)).isEqualTo("RECEIVED");
+	}
+
+	@Test
+	@DisplayName("삭제되거나 없는 원본은 DB 오류나 정상 중복으로 처리하지 않는다")
+	void rejectsMissingSource() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		jdbc.update("DELETE FROM financial.source_record WHERE source_record_id = ?", recordId);
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), transaction()))
+				.isEqualTo(CashFlowWriteResult.FAILED);
+		assertThat(events(BUSINESS)).isZero();
 	}
 
 	@Test
@@ -146,7 +179,11 @@ class CashFlowEventWriterTest {
 	}
 
 	private NormalizedTransaction transaction() {
-		return new NormalizedTransaction(BUSINESS, ProviderCode.SSAFY_FINANCE, "acct-token",
+		return transaction(BUSINESS);
+	}
+
+	private NormalizedTransaction transaction(long businessId) {
+		return new NormalizedTransaction(businessId, ProviderCode.SSAFY_FINANCE, "acct-token",
 				"rec-1", OffsetDateTime.now(ZoneOffset.UTC), Direction.OUT, 2_500_000L, null,
 				"이체", null, Map.of());
 	}

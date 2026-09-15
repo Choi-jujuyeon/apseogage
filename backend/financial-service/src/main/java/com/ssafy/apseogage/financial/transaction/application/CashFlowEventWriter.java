@@ -66,6 +66,13 @@ public class CashFlowEventWriter {
 	 */
 	@Transactional
 	public <P> CashFlowWriteResult write(CashFlowNormalizer<P> normalizer, SourceRecordRef ref, P payload) {
+		if (records.lockMatchingSource(ref.businessId(), ref.sourceRecordId(), ref.recordType().name())
+				.isEmpty()) {
+			log.warn("원본 참조가 일치하지 않는다 sourceRecordId={} businessId={} recordType={}",
+					ref.sourceRecordId(), ref.businessId(), ref.recordType());
+			return CashFlowWriteResult.FAILED;
+		}
+
 		NormalizedCashFlow event;
 		try {
 			event = normalizer.normalize(ref, payload);

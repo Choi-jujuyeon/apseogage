@@ -51,15 +51,12 @@ public class PendingPosNormalizationReader {
 	}
 
 	/**
-	 * 오래된 원본부터 {@code limit} 건.
-	 *
-	 * <p>{@code source_record_id} 오름차순이라 같은 행이 매 주기 앞에 서지 않는다 —
-	 * 변환에 실패하는 행이 있어도 뒤에 있는 행이 영영 밀리지는 않는다. 실패한 행은
-	 * 이벤트가 생기지 않아 다음 주기에도 대상이지만, 그 사실은 로그가 말한다.
+	 * 이번 순회의 상한까지, 마지막 시도한 원본 다음부터 {@code limit} 건.
+	 * 실패 원본도 커서를 지나가게 하고 순회 완료 후 다시 읽는 것은 호출자의 책임이다.
 	 *
 	 * <p>{@code LEFT JOIN ... IS NULL} 이 판별이다. {@code record_status} 를 조건에 넣지 않는다.
 	 */
-	public List<PendingPosRecord> findPending(int limit) {
+	public List<PendingPosRecord> findPending(long afterSourceRecordId, long upperSourceRecordId, int limit) {
 		return jdbc.query("""
 				SELECT r.business_id, r.source_record_id, p.store_id,
 				       p.sales_date, p.payment_method, p.gross_sales_amount, p.cancel_amount,
@@ -68,6 +65,7 @@ public class PendingPosNormalizationReader {
 				  JOIN financial.pos_daily_sales p ON p.source_record_id = r.source_record_id
 				  LEFT JOIN financial.cash_flow_event e ON e.source_record_id = r.source_record_id
 				 WHERE r.record_type = 'POS_SALE'
+				   AND r.source_record_id > ? AND r.source_record_id <= ?
 				   AND e.cash_flow_event_id IS NULL
 				 ORDER BY r.source_record_id
 				 LIMIT ?
@@ -85,6 +83,15 @@ public class PendingPosNormalizationReader {
 								rs.getLong("net_sales_amount"),
 								rs.getInt("order_count"),
 								rs.getBoolean("is_business_day"))),
-				limit);
+				afterSourceRecordId, upperSourceRecordId, limit);
+	}
+
+	/** 새 원본이 계속 들어와도 재시도가 밀리지 않도록 한 순회의 끝을 고정한다. */
+	public long highestSourceRecordId() {
+		return jdbc.queryForObject("""
+				SELECT COALESCE(MAX(source_record_id), 0)
+				  FROM financial.source_record
+				 WHERE record_type = 'POS_SALE'
+				""", Long.class);
 	}
 }

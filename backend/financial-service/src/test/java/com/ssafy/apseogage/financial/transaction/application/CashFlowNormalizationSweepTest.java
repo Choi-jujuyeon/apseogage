@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ssafy.apseogage.financial.PostgresTestSupport;
 import com.ssafy.apseogage.financial.RedisTestSupport;
 import com.ssafy.apseogage.financial.common.api.PublicId;
+import com.ssafy.apseogage.financial.transaction.domain.PosSaleNormalizer;
+import com.ssafy.apseogage.financial.transaction.infrastructure.PendingPosNormalizationReader;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,8 +36,16 @@ class CashFlowNormalizationSweepTest {
 	private static final long OTHER_BUSINESS = 9701L;
 	private static final long STORE = 9702L;
 
-	@Autowired
 	private CashFlowNormalizationSweep sweep;
+
+	@Autowired
+	private PendingPosNormalizationReader pending;
+
+	@Autowired
+	private CashFlowEventWriter writer;
+
+	@Autowired
+	private PosSaleNormalizer posNormalizer;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -44,6 +54,8 @@ class CashFlowNormalizationSweepTest {
 
 	@BeforeEach
 	void setUp() {
+		// 순회 위치는 실행 인스턴스의 상태다. 테스트마다 새 인스턴스와 실제 DB 의존성을 쓴다.
+		sweep = new CashFlowNormalizationSweep(pending, writer, posNormalizer);
 		for (long business : new long[] {BUSINESS, OTHER_BUSINESS}) {
 			jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.pos_daily_sales WHERE business_id = ?", business);
@@ -152,6 +164,62 @@ class CashFlowNormalizationSweepTest {
 				.as("이벤트와 원본의 사업장이 어긋난 행이 없다").isZero();
 	}
 
+	@Test
+	@DisplayName("실패 행이 배치 상한을 채워도 후속 사업장을 처리하고 실패 행은 다시 시도한다")
+	void failedBatchDoesNotStarveLaterBusinessAndRemainsRetryable() {
+		// 과거 적재/백필의 잘못된 금액: 현재 Import 파서를 통과한 값이라고 가정하지 않는다.
+		long first = insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 20), "CARD",
+				100L, 200L, 0L, -100L);
+		long second = insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 21), "CARD",
+				100L, 200L, 0L, -100L);
+		long theirSource = insertDataSource(OTHER_BUSINESS);
+		insertPosRecord(OTHER_BUSINESS, theirSource, LocalDate.of(2026, 9, 22), "CARD",
+				1_000L, 0L, 0L, 1_000L);
+		jdbc.update("UPDATE financial.source_record SET record_status = 'RECEIVED'"
+				+ " WHERE source_record_id IN (?, ?)", first, second);
+
+		assertThat(sweep.sweepPosSales(2)).isZero();
+		assertThat(sweep.sweepPosSales(2)).isEqualTo(1);
+		assertThat(events(OTHER_BUSINESS)).isEqualTo(1);
+		assertThat(events(BUSINESS)).isZero();
+		assertThat(jdbc.queryForList("SELECT record_status FROM financial.source_record"
+				+ " WHERE source_record_id IN (?, ?)", String.class, first, second))
+				.containsOnly("RECEIVED");
+
+		jdbc.update("UPDATE financial.pos_daily_sales SET cancel_amount = 0, net_sales_amount = 100"
+				+ " WHERE source_record_id IN (?, ?)", first, second);
+		assertThat(sweep.sweepPosSales(2)).as("순회를 마치면 앞의 실패 원본도 다시 처리한다").isEqualTo(2);
+		assertThat(events(BUSINESS)).isEqualTo(2);
+		assertThat(sweep.sweepPosSales(2)).isZero();
+	}
+
+	@Test
+	@DisplayName("순회 중 새 원본이 들어와도 이번 순회 끝에서 앞의 실패 행으로 돌아온다")
+	void newArrivalsDoNotPostponeRetryForever() {
+		long failed = insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 20), "CARD",
+				100L, 200L, 0L, -100L);
+		long next = insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 21), "CARD",
+				100L, 0L, 0L, 100L);
+		insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 22), "CARD",
+				100L, 0L, 0L, 100L);
+		assertThat(sweep.sweepPosSales(1)).isZero();
+		jdbc.update("UPDATE financial.pos_daily_sales SET cancel_amount = 0, net_sales_amount = 100"
+				+ " WHERE source_record_id = ?", failed);
+		insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 23), "CARD",
+				100L, 0L, 0L, 100L);
+
+		assertThat(sweep.sweepPosSales(1)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event"
+				+ " WHERE source_record_id = ?", Integer.class, next)).isEqualTo(1);
+		insertPosRecord(BUSINESS, dataSourceId, LocalDate.of(2026, 9, 24), "CARD",
+				100L, 0L, 0L, 100L);
+		assertThat(sweep.sweepPosSales(1)).isEqualTo(1);
+		assertThat(sweep.sweepPosSales(1)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event"
+				+ " WHERE source_record_id = ?", Integer.class, failed))
+				.as("최초 순회의 상한에서 되돌아와 수정된 실패 행을 재시도했다").isEqualTo(1);
+	}
+
 	// ── 보조 ────────────────────────────────────────────────────
 
 	private long insertDataSource(long businessId) {
@@ -167,7 +235,7 @@ class CashFlowNormalizationSweepTest {
 	}
 
 	/** 파일 Import 가 남기는 모양 그대로 — {@code record_status} 는 처음부터 NORMALIZED 다. */
-	private void insertPosRecord(long businessId, long sourceId, LocalDate day, String method,
+	private long insertPosRecord(long businessId, long sourceId, LocalDate day, String method,
 			long gross, long cancel, long refund, long net) {
 
 		String fingerprint = "pos-" + UUID.randomUUID();
@@ -187,6 +255,7 @@ class CashFlowNormalizationSweepTest {
 				+ " VALUES (?, ?, true, ?, ?, ?, ?, ?, 10, now(), now(), ?, ?, ?, ?)",
 				day, day.getDayOfWeek().name(), method, gross, cancel, refund, net,
 				businessId, sourceId, recordId, STORE);
+		return recordId;
 	}
 
 	private int events(long businessId) {
