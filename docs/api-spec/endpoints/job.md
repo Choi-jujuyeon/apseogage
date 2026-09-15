@@ -1,5 +1,10 @@
 # 비동기 Job API
 
+> 2026-09-14 S15P21A308-240 / BE-009 [사용자 승인 명세 저장·완료 계약](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md):
+> IMPORT Job은 Financial의 `sync_job`에서 조회한다. 명세 행·결과를 영속 저장하면 SUCCEEDED이며
+> 입금 완료나 Twin 갱신 완료를 뜻하지 않는다. `resultRef.type=IMPORT`, `resultRef.id=imp_...`로
+> IMP-03을 조회하여 `createdEvents`·`cashFlowStatus`를 확인한다. 공개 JOB-01/03의 Financial IMPORT 분기를 구현했다. 이 변경으로 Simulation Job 조회·취소를 구현한 것은 아니다. 팀 전체 READY와 공유 환경 배포는 별도다.
+
 > ID 접두사: `JOB` · 등록 4건 · 기준 버전: v1.5
 
 비동기 작업 상태·재시도·취소 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
@@ -215,6 +220,11 @@ simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / 
 **2. 유형별 상세 필드**
 
 응답의 `processedCount`·`totalCount`는 현재 처리 단계와 단위를 기준으로 매핑한다. Simulation 계열은 [상세 계약](../simulation-job-contract.md)의 PERIOD/CANDIDATE/RESULT 규칙을 따른다. SYNC의 단계 목록·부분 실패 전달 필드는 관련 담당자가 별도로 합의해야 하며, 저장소 컬럼이나 프로토타입 수치를 공통 진행률로 그대로 복사하지 않는다.
+
+BE-009 IMPORT 구현: count 단위는 파일의 비어 있지 않은 데이터 행이며 생성 현금흐름 수가 아니다.
+PREPARING에서 원본/검증을 확인하고 SAVING에서 정상·오류 제외·확인된 중복 행의 처리 수를 센다.
+진행률은 commit 전 100 미만이며, 명세와 완료 결과가 commit되면 COMPLETED/100으로 전환한다.
+입금일이 없다는 이유로 Job을 RUNNING에 남기지 않는다. 실패한 저장 트랜잭션의 수를 완료 건수로 표시하지 않는다.
 
 2026-09-09 FE-020은 [내부 표시 모델/주입 adapter](../../specs/2026-09-09-job-status-fe020.md)까지만 구현한다. 이 모델의 scope·steps·count·result는 wire DTO가 아니며 새로운 응답 필드로 확정한 것이 아니다. JOB-01~03의 REVIEW 상태와 실제 HTTP 연동 경계는 유지한다.
 

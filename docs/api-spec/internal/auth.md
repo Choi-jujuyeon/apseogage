@@ -1,5 +1,17 @@
 # Internal — Auth Service
 
+> 2026-09-14 BE-009 사용자 승인 구현 추가: AUTH-I01의 private `BusinessAccess`에
+> `internalBusinessId: Long` 및 `internalStoreIds: Map<공개 매장 ID, Long>`를 추가했다.
+> Auth 소유 core 엔티티의 숫자 PK를 사용하며 ACTIVE 멤버십·ACTIVE 사업장·ACTIVE 매장만 포함한다.
+> 기존 공개 `businessId`·`storeIds`는 유지하고 BIZ 공개 응답에는 숫자 매핑을 추가하지 않는다.
+> Gateway는 JWT 사용자로 받은 권한의 공개 ID를 대조한 뒤 이 매핑으로 내부 헤더를 생성한다.
+> 클라이언트의 `X-User-Id`·`X-Business-Id`·`X-Store-Id`는 이 경로의 신뢰 입력이 아니다.
+> 숫자 매핑이 빠진 이전 Redis 값은 miss로 취급해 Auth를 다시 호출한다. Gateway는 캐시를 쓰거나
+> core DB를 조회하지 않으며 새 Auth 응답에도 매핑이 없으면 숫자 호출 없이 503으로 차단한다.
+> Import Job은 private wrapper의 숫자 매장 ID를 허용 매장 매핑과 대조한 뒤 공개 Job만 반환한다.
+> 재시도 쓰기는 반드시 Job 조회와 매장 권한 확인 이후에 실행한다.
+> 이 추가 필드의 사용자 구현 승인과 팀 전체 소비자 READY·공유 환경 배포 확인은 구분한다.
+
 > 제공: Auth Service (**최주연**) · 소비: Gateway
 >
 > 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.
@@ -259,7 +271,9 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
       "role": "OWNER",
       "primaryStoreId": null,
       "storeIds": [],
-      "minimumReserveAmount": 3000000
+      "minimumReserveAmount": 3000000,
+      "internalBusinessId": 31,
+      "internalStoreIds": {}
     }
   ]
 }
@@ -274,6 +288,8 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
 | `businesses[].primaryStoreId` | string 또는 null | 대표 매장. 미등록이면 `null` |
 | `businesses[].storeIds` | string[] | 그 사업장의 매장 목록 |
 | `businesses[].minimumReserveAmount` | number | **서버가 가진** 최소 유지 희망 잔액 (원 단위 정수) |
+| `businesses[].internalBusinessId` | number | Auth 소유 활성 사업장의 내부 숫자 PK. private 호출 전용 |
+| `businesses[].internalStoreIds` | object | 허용된 활성 매장의 공개 ID → 내부 숫자 PK 매핑. 미등록이면 `{}` |
 
 **모르는 사용자도 빈 `businesses`로 `200`이다.** `404`로 답하면 존재하는 사용자 ID를
 찾는 수단이 된다. Gateway는 어느 쪽이든 통과시키지 않는다.

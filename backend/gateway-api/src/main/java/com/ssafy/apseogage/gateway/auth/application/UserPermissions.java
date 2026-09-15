@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.gateway.auth.application;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -36,10 +37,23 @@ public record UserPermissions(
 			String role,
 			String primaryStoreId,
 			List<String> storeIds,
-			long minimumReserveAmount) {
+			long minimumReserveAmount,
+			Long internalBusinessId,
+			Map<String, Long> internalStoreIds) {
+
+		public BusinessAccess(String businessId, String name, String role, String primaryStoreId,
+				List<String> storeIds, long minimumReserveAmount) {
+			this(businessId, name, role, primaryStoreId, storeIds, minimumReserveAmount, null, Map.of());
+		}
 
 		public BusinessAccess {
 			storeIds = storeIds == null ? List.of() : List.copyOf(storeIds);
+			internalStoreIds = internalStoreIds == null ? Map.of() : Map.copyOf(internalStoreIds);
+		}
+
+		public boolean hasInternalMapping() {
+			return internalBusinessId != null && internalBusinessId > 0
+					&& storeIds.stream().allMatch(id -> internalStoreIds.get(id) != null && internalStoreIds.get(id) > 0);
 		}
 	}
 }

@@ -65,7 +65,7 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 | Topic | Producer | Consumer | 계기 |
 |---|---|---|---|
 | `SIMULATION_JOB_REQUESTED` | **Simulation** (Outbox) | Simulation A·B | 사용자 Simulation·Optimization·Backtest 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021, FR-BT-004). Gateway 는 접수를 중계하고 `202`+`jobId` 를 반환한다 — §5 |
-| `FINANCIAL_SYNC_REQUESTED` | **Financial `api`** | Financial `batch` | 정기·수동 동기화 요청 (FR-JOB-001) |
+| `FINANCIAL_SYNC_REQUESTED` | **Financial `api`** | Financial `batch` | 정기·수동 동기화 요청 (FR-JOB-001); BE-009 명세 Import는 아래 사용자 승인 구현 범위 |
 | `AI_EXPLANATION_REQUESTED` | (미구현) | (미구현) | 긴 설명·리포트 비동기 생성 |
 
 **도메인 이벤트** — 현실 상태 변경을 전파한다. `businessId` 기준 순서가 보장돼야 한다.
@@ -157,6 +157,37 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 **이 논거는 도메인 이벤트에만 적용된다.** v53 이 추가한 `FINANCIAL_SYNC_REQUESTED` ·
 `AI_EXPLANATION_REQUESTED` 는 작업 큐라서 서로 순서 관계가 없고, 같은 현실 변화를
 두 경로로 전파하지도 않는다. 그래서 이 판단은 v53 에서도 그대로 유효하다.
+
+---
+
+### BE-009 명세 Import의 Financial 작업 큐 — 사용자 승인 구현, 2026-09-14
+
+S15P21A308-240 / BE-009의 [저장·완료 계약](specs/2026-09-14-delivery-statement-storage-contract-be009.md)은
+기존 `FINANCIAL_SYNC_REQUESTED`를 IMPORT 실행에도 사용한다. 새 Topic이나 Simulation 접수를 만들지 않는다.
+Financial `api`가 같은 트랜잭션에서 sync_job과 Outbox를 저장하고, 기존 batch Outbox Publisher가 발행한다.
+Financial `batch`의 IMPORT handler는 DB에 고정된 검증/원본을 조회한다.
+
+IMPORT payload (`DeliveryImportService` 접수/Outbox 및 `DeliveryImportListener`·`DeliveryImportWorker` 구현;
+공유 환경 배포와 팀 전체 READY는 별도):
+
+```json
+{
+  "jobId": "job_01JB5",
+  "jobType": "IMPORT",
+  "importId": "imp_01JB5",
+  "storeId": 42
+}
+```
+
+Envelope의 businessId·payload의 storeId 및 두 공개 ID의 Financial 소유/관계를 대조한다.
+`sync_job.import_event_id`로 최초 접수한 Outbox eventId도 대조하여 다른 Job에 이벤트를 재결합하지 않는다.
+S3 key·금액 원문·새 scope를 메시지 입력으로 받아 실행하지 않는다. Envelope schemaVersion 1은 유지하며
+이 IMPORT 변형의 handler/검증을 먼저 배포한 뒤 Producer를 켠다. 알 수 없는 변형을 임의 Sync로 처리하지 않는다.
+원본/해석 결과 불일치는 변경된 내용으로 실행하지 않고 실패 기록 후 재검증을 요구한다.
+
+정상 명세 행·결과·Job/Import 완료와 `processed_event`를 원자 commit한다. 재전달은 기존 결과를 재사용한다.
+명세 저장만으로 `FINANCIAL_TWIN_UPDATED`/`ANOMALY_DETECTED`를 발행하지 않는다.
+실제 금융 상태가 바뀌는 별도 대사/현금흐름 반영이 있어야 해당 도메인 이벤트의 조건을 판정한다.
 
 ---
 

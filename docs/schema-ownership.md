@@ -1,6 +1,12 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 68개다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+> 2026-09-14 S15P21A308-240 / BE-009 [사용자 승인 저장·완료 계약](specs/2026-09-14-delivery-statement-storage-contract-be009.md):
+> Financial V6에 `financial.delivery_statement_row`를 신설하고 `import_file` 검증/결과 메타데이터를 확장했다.
+> `source_record`·`sync_job`·Private S3는 재사용하고 예정 현금흐름의 날짜/FK는 유지한다.
+> 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
+> 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
+
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 69개다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-14 S15P21A308-239 / BE-008: Financial V5에 사용자 입금 가정과 결정 이력 2개를 추가했다. 기존 ERD의 66개에 2개를 더한 수로 상단의 오래된 64개 집계도 정정했다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 32개이고 이 ERD의 30개와 구분한다. 고정 아키텍처/소유 서비스 변경은 없다. 공유 DB 적용은 확인하지 않았다.
 
@@ -9,7 +15,7 @@
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 12 |
-| financial | Financial Service | 30 |
+| financial | Financial Service | 31 |
 | simulation | **Simulation Service** | 21 |
 | notification | Notification Service | 5 |
 
@@ -78,7 +84,7 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 | `financial.financial_twin_version` | 19 |
 | `financial.account_verification` | 25 |
 | `financial.pos_link_session` | 18 |
-| `financial.sync_job` | 30 |
+| `financial.sync_job` | 33 |
 | `financial.financial_twin_cash_flow` | 12 |
 | `financial.recurring_pattern_event` | 4 |
 | `financial.settlement_match` | 12 |
@@ -91,7 +97,8 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 | `financial.financial_account` | 17 |
 | `financial.recurring_pattern` | 15 |
 | `financial.loan_account` | 19 |
-| `financial.import_file` | 20 |
+| `financial.import_file` | 26 |
+| `financial.delivery_statement_row` | 14 |
 | `financial.external_credential` | 15 |
 | `financial.settlement_expectation` | 17 |
 | `financial.settlement_assumption` | 12 |

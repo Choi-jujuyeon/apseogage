@@ -4,6 +4,7 @@ import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.business.domain.Business;
 import com.ssafy.apseogage.auth.business.domain.BusinessMember;
+import com.ssafy.apseogage.auth.business.domain.BusinessStatus;
 import com.ssafy.apseogage.auth.business.domain.MemberStatus;
 import com.ssafy.apseogage.auth.business.domain.Store;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessMemberRepository;
@@ -61,7 +62,8 @@ public class PermissionService {
 
 	private List<BusinessAccess> accessesOf(AppUser user) {
 		List<BusinessMember> memberships =
-				memberRepository.findByUserAndStatus(user, MemberStatus.ACTIVE);
+				memberRepository.findByUserAndStatus(user, MemberStatus.ACTIVE).stream()
+						.filter(member -> member.business().status() == BusinessStatus.ACTIVE).toList();
 		if (memberships.isEmpty()) {
 			return List.of();
 		}
@@ -70,8 +72,12 @@ public class PermissionService {
 		// 사업장마다 매장을 따로 조회하면 사업장 수만큼 쿼리가 난다 (N+1).
 		Map<String, List<String>> storeIds = new LinkedHashMap<>();
 		Map<String, String> primaryStoreIds = new LinkedHashMap<>();
+		Map<String, Map<String, Long>> internalStoreIds = new LinkedHashMap<>();
 		for (Store store : storeRepository.findByBusinessIn(businesses)) {
+			if (!store.isActive()) continue;
 			String businessId = store.business().publicId().value();
+			internalStoreIds.computeIfAbsent(businessId, key -> new LinkedHashMap<>())
+					.put(store.publicId().value(), store.internalId());
 			storeIds.computeIfAbsent(businessId, key -> new ArrayList<>())
 					.add(store.publicId().value());
 			if (store.isPrimary()) {
@@ -89,7 +95,8 @@ public class PermissionService {
 							membership.role(),
 							primaryStoreIds.get(businessId),
 							storeIds.getOrDefault(businessId, List.of()),
-							business.minimumReserveAmount());
+							business.minimumReserveAmount(), business.internalId(),
+							internalStoreIds.getOrDefault(businessId, Map.of()));
 				})
 				.toList();
 	}

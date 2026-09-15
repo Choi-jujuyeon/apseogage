@@ -8,7 +8,9 @@
       "role": "OWNER",
       "primaryStoreId": "str_01JAV9K3M2Q8XZPWY4RTBCDEF",
       "storeIds": ["str_01JAV9K3M2Q8XZPWY4RTBCDEF"],
-      "minimumReserveAmount": 3000000
+      "minimumReserveAmount": 3000000,
+      "internalBusinessId": 31,
+      "internalStoreIds": {"str_01JAV9K3M2Q8XZPWY4RTBCDEF": 41}
     }
   ]
 }
