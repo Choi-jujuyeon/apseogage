@@ -74,7 +74,54 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 |---|---|---|---|
 | `FINANCIAL_TWIN_UPDATED` | **Financial `batch`** | Simulation A·B | Twin 갱신 → ACTIVE만 자동 재평가 (FR-ALERT-001, BR-048) |
 | `ANOMALY_DETECTED` | **Financial `batch`** | Notification | 이상 탐지 (FR-ALERT-003) |
-| `SCENARIO_RISK_CHANGED` | **Simulation A** | Notification | 위험도 변화 (FR-ALERT-002) |
+| [`SCENARIO_RISK_CHANGED`](#scenario_risk_changed-payload) | **Simulation A** | Notification | 위험도 변화 (FR-ALERT-002) |
+
+> ### `SCENARIO_RISK_CHANGED` payload
+>
+> **2026-09-14 신설 (OQ-048).** 토픽·Producer·Consumer만 정해져 있고 payload 필드가 없어 Notification이 알림을 만들 수 없었다. **생산자는 BE-041**(ACTIVE 자동 재평가)이다.
+>
+> ```json
+> {
+>   "eventId": "01JAV8Q3M7XKPZ9WY2RTBCDEF",
+>   "eventType": "SCENARIO_RISK_CHANGED",
+>   "schemaVersion": 1,
+>   "occurredAt": "2026-09-14T04:12:00+09:00",
+>   "businessId": 12,
+>   "payload": {
+>     "storeId": 42,
+>     "scenarioId": "scn_01",
+>     "scenarioVersion": 5,
+>     "twinVersion": 19,
+>     "previousResultId": "res_old",
+>     "currentResultId": "res_new",
+>     "verdict":                 { "before": "SAFE",    "after": "RISK" },
+>     "minimumMonthEndBalance":  { "before": 3200000,   "after": 900000, "delta": -2300000 },
+>     "cashGap":                 { "before": null,      "after": "2027-01", "change": "APPEARED" },
+>     "changeReason": "SETTLEMENT_MATCHED",
+>     "dedupKey": "SCENARIO_RISK:scn_01:twin19"
+>   }
+> }
+> ```
+>
+> | 필드 | 설명 | 필수 |
+> |---|---|---|
+> | `storeId` | 매장 ID | O |
+> | `scenarioId`·`scenarioVersion` | 재평가한 ACTIVE 계획 | O |
+> | `twinVersion` | 재평가 기준 Twin 버전 | O |
+> | `previousResultId` | 직전 결과 ID | O |
+> | `currentResultId` | 재평가 결과 ID. Notification이 `relatedRef{type:"SIMULATION_RESULT", id}`로 쓴다 | O |
+> | `verdict.before`·`.after` | 판정. `SAFE` \| `WARNING` \| `RISK` (`simulation_result.risk_verdict`). **ERD 주석이 "판정 변화가 알림 트리거"라고 명시했다** | O |
+> | `minimumMonthEndBalance.before`·`.after`·`.delta` | 12개월 중 가장 적은 월말 잔액(원)과 차이. **`SIM-02 monthlyRisk.minimumMonthEndBalance`와 같은 값·같은 해상도**이며 `SCN-01 latestReevaluation`(OQ-047)과 같은 어휘다 | O |
+> | `cashGap.before`·`.after` | 돈이 처음 마르는 달(`YYYY-MM`). 없으면 `null` | O |
+> | `cashGap.change` | `NONE` \| `APPEARED` \| `RESOLVED` \| `MOVED`. OQ-047이 정의한 값 그대로 | O |
+> | `changeReason` | **`FINANCIAL_TWIN_UPDATED`에서 받은 값을 그대로 전달한다.** Simulation이 만들지 않는다 — 왜 Twin이 바뀌었는지는 Financial이 안다. 값 목록은 아직 미정(예시 `SETTLEMENT_MATCHED` 하나뿐) | X |
+> | `dedupKey` | 중복 알림 억제 키. 형식 `SCENARIO_RISK:{scenarioId}:twin{twinVersion}`. **"같은 계획 + 같은 Twin 버전이면 같은 알림"이라는 판단은 생산자가 가장 잘 안다** | O |
+>
+> **`severity`를 싣지 않는다.** 심각도(`INFO`/`WARNING`/`CRITICAL`) 판정에 쓰는 임계값은 `FR-ALERT-010`으로 **Notification 소유**이고 사용자가 바꿀 수도 있다(`FR-ALERT-008`). Simulation이 미리 박아 보내면 임계값 변경이 반영되지 않는다. **원본 전후 값만 보내고 심각도는 소비자가 판정한다.**
+>
+> **변화가 없으면 발행하지 않는다.** 세 지표(`verdict`·`minimumMonthEndBalance`·`cashGap`) 중 하나라도 바뀐 경우에만 발행한다.
+>
+> 발행은 반드시 **Outbox**를 거친다(아래 §Outbox). 도메인 코드가 `KafkaTemplate`을 직접 부르지 않는다.
 
 > ### `AI_EXPLANATION_REQUESTED` — 토픽만 존재한다
 >

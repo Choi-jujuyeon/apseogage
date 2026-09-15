@@ -1761,12 +1761,12 @@ COMMENT ON COLUMN simulation.optimization_candidate.candidate_no IS 'Run 내 후
 COMMENT ON COLUMN simulation.optimization_candidate.modified_conditions IS 'FR-OPT-001 Searchable Variable 로 바꾼 값';
 COMMENT ON COLUMN simulation.optimization_candidate.simulation_result_id IS 'FR-OPT-004 모든 후보는 Simulation Engine 으로 계산한다. AI 는 금융 숫자를 따로 저장하지 않고 이 결과를 참조한다';
 COMMENT ON COLUMN simulation.optimization_candidate.constraint_violations IS 'FR-OPT-005 / FR-OPT-006 Hard Constraint 위반 사유. 비어 있지 않으면 후보에서 제거된다';
-COMMENT ON COLUMN simulation.optimization_candidate.score IS 'FR-OPT-007 Preference 기반 점수';
-COMMENT ON COLUMN simulation.optimization_candidate.perspective IS 'STABILITY / SCHEDULE / GROWTH - FR-AI-007 안정성·일정 유지·성장 유지 Rescue Plan 관점. 운영 유형(STABLE/BALANCED/GROWTH)과는 다른 축이다';
+COMMENT ON COLUMN simulation.optimization_candidate.score IS 'FR-OPT-007 - 2026-09-14 OQ-043 이후 항상 NULL 이다. 순위는 사전식(lexicographic)이며 가중합이 아니라 후보당 점수 스칼라가 존재하지 않는다(BE-033 LexicographicRanking). 실제 점수는 (카드 x 허용월)당이며 열거 순서용이라 이 테이블 입도와 맞지 않는다. 컬럼 삭제는 마이그레이션을 유발하므로 남겨둔다';
+COMMENT ON COLUMN simulation.optimization_candidate.perspective IS 'KEEP_RESERVE / MAX_REVENUE - FR-AI-007 Rescue Plan 관점. 2026-09-14 OQ-043 으로 운영 유형 enum 과 동일한 2종으로 통일했다. 구형 STABILITY/SCHEDULE/GROWTH 3종은 구형 운영 유형 3종 시절의 잔재이며 폐기했다 - 이력 행에만 남는다';
 COMMENT ON COLUMN simulation.optimization_candidate.is_duplicate IS 'FR-OPT-008 유사 후보 제거 대상. TRUE 면 추천 후보에서 제외한다';
 COMMENT ON COLUMN simulation.optimization_candidate.selection_reason IS 'FR-OPT-008 추천 시기·조건과 선택 근거. 사용자가 적용 여부를 결정한다';
 COMMENT ON COLUMN simulation.optimization_candidate.rank_no IS 'FR-OPT-007 순위';
-COMMENT ON COLUMN simulation.optimization_candidate.selected IS 'FR-OPT-008 추천 실행안 1개만 TRUE';
+COMMENT ON COLUMN simulation.optimization_candidate.selected IS 'FR-OPT-008 추천 실행안만 TRUE - 운영 유형별 1등 각 1건이므로 Run 당 최대 2건이다(2026-09-14 OQ-043). 두 유형의 1등이 같은 후보면 1건이다';
 COMMENT ON COLUMN simulation.optimization_candidate.public_id IS 'API 공개 식별자 (cand_ULID). v1.5 §4.2 신규';
 COMMENT ON TABLE notification.notification_preference IS 'REVIEW; 소유 서비스 스키마: notification';
 COMMENT ON COLUMN notification.notification_preference.user_id IS '논리 FK -> core.APP_USER';
@@ -2215,52 +2215,3 @@ COMMENT ON COLUMN notification.outbox_event.status IS 'PENDING / PUBLISHED / FAI
 COMMENT ON TABLE notification.processed_event IS 'REVIEW; 소유 서비스 스키마: notification';
 COMMENT ON COLUMN notification.processed_event.processing_mode IS 'LIVE / REPLAY';
 COMMIT;
-
-
--- S15P21A308-239 / BE-008: 사용자 승인 가정과 추정 원본을 분리한다.
-CREATE TABLE financial.settlement_assumption (
-    business_id BIGINT NOT NULL,
-    store_id BIGINT NOT NULL,
-    pos_source_id BIGINT NOT NULL REFERENCES financial.data_source(data_source_id),
-    bank_source_id BIGINT NOT NULL REFERENCES financial.data_source(data_source_id),
-    version BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0),
-    status VARCHAR(20),
-    approved_rate NUMERIC(7,6),
-    approved_lag_days INTEGER,
-    evidence_hash VARCHAR(64),
-    request_hash VARCHAR(64),
-    decided_by BIGINT,
-    decided_at TIMESTAMPTZ,
-    PRIMARY KEY (business_id, store_id, pos_source_id, bank_source_id),
-    CHECK ((version = 0 AND status IS NULL AND approved_rate IS NULL AND approved_lag_days IS NULL)
-        OR (version > 0 AND status IS NOT NULL AND status IN ('CONFIRMED','MODIFIED','DEFERRED')
-            AND evidence_hash IS NOT NULL AND request_hash IS NOT NULL AND decided_by IS NOT NULL AND decided_at IS NOT NULL)),
-    CHECK ((status IN ('CONFIRMED','MODIFIED') AND approved_rate IS NOT NULL AND approved_lag_days IS NOT NULL
-            AND approved_rate >= 0 AND approved_rate < 1 AND approved_lag_days BETWEEN 0 AND 60)
-        OR (status IS NULL OR status = 'DEFERRED') AND approved_rate IS NULL AND approved_lag_days IS NULL)
-);
-
-CREATE TABLE financial.settlement_assumption_revision (
-    business_id BIGINT NOT NULL,
-    store_id BIGINT NOT NULL,
-    pos_source_id BIGINT NOT NULL,
-    bank_source_id BIGINT NOT NULL,
-    version BIGINT NOT NULL CHECK (version > 0),
-    status VARCHAR(20) NOT NULL CHECK (status IN ('CONFIRMED','MODIFIED','DEFERRED')),
-    approved_rate NUMERIC(7,6),
-    approved_lag_days INTEGER,
-    evidence_hash VARCHAR(64) NOT NULL,
-    request_hash VARCHAR(64) NOT NULL,
-    decided_by BIGINT NOT NULL,
-    decided_at TIMESTAMPTZ NOT NULL,
-    estimate_snapshot JSONB NOT NULL,
-    PRIMARY KEY (business_id, store_id, pos_source_id, bank_source_id, version),
-    FOREIGN KEY (business_id, store_id, pos_source_id, bank_source_id)
-        REFERENCES financial.settlement_assumption(business_id, store_id, pos_source_id, bank_source_id),
-    CHECK ((status IN ('CONFIRMED','MODIFIED') AND approved_rate IS NOT NULL AND approved_lag_days IS NOT NULL
-            AND approved_rate >= 0 AND approved_rate < 1 AND approved_lag_days BETWEEN 0 AND 60)
-        OR status = 'DEFERRED' AND approved_rate IS NULL AND approved_lag_days IS NULL)
-);
-
-COMMENT ON TABLE financial.settlement_assumption IS 'BE-008: 소스 쌍별 사용자 승인 가정. 실제 입금 또는 Twin 반영을 뜻하지 않는다';
-COMMENT ON TABLE financial.settlement_assumption_revision IS 'BE-008: 결정 당시 추정·근거와 사용자 입력을 보존하는 버전 이력';

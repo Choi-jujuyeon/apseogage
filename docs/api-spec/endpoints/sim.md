@@ -156,6 +156,7 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | 409 | `TWIN_NOT_READY` · Twin 미생성·생성 중 |
 | 409 | `SIMULATION_ALREADY_RUNNING` · 동일 시나리오 실행 중 |
 | 422 | `INCOMPLETE_CARD_EXISTS` · `details`에 `cardId`와 누락 필드 |
+| 422 | `INVALID_EXECUTION_MONTHS` · 실행 월 중복·형식 오류·허용 월 밖 배치 (BE-034, `details`에 `cardId`와 위반 필드) |
 | 422 | `NO_ACTIVE_CARD` · 활성 카드 0개 |
 | 429 | `RATE_LIMITED` · 사업장당 10 req/min 초과 |
 
@@ -240,6 +241,26 @@ GET /stores/{storeId}/simulation-results/{resultId}
 
 ## [SIM-02] 시뮬레이션 결과 리포트 조회
 
+> ### SIM-02가 12개월 배열·KPI의 정본이다 (2026-09-14 확정, OQ-046)
+>
+> `BE-044` 완료 기준이 "`SIM-02`·`DASH-01`·`SCN-01`의 KPI와 월별 배열이 같은 Result·Twin·Scenario·Engine 버전에서 일치한다"인데, 같은 값을 API마다 다른 이름으로 부르고 있었다. **이름은 `SIM-02`를 정본으로 삼고 나머지가 맞춘다.**
+>
+> | 개념 | 정본 (`SIM-02`) | 맞춰야 할 곳 |
+> |---|---|---|
+> | 전년도 실제 12개월 | `historicalActualMonthly` | `DASH-01` `historicalMonthly` |
+> | 계획 12개월 | `scenarioMonthly` | `DASH-01` `forecastMonthly` |
+> | 기본 예상 12개월 | `baselineMonthly` | `DASH-01` 없음 — `appliedResult.type=BASELINE`으로 대체 중 |
+> | 출처·품질 | `dataBasis{actualRange{from,to},confidence,limitations}` | `DASH-01` `dataQuality{actualFrom,actualTo,confidence}` (`limitations` 누락) |
+> | 위험 해상도 | `monthlyRisk.riskBasis{from,to,resolution,limitations}` | `DASH-01` `forecastSummary.riskResolution`+`limitations` (평평하고 `from`/`to` 없음) |
+> | 결과 종류 | **`resultKind`** | `RES-06` `columns[].resultKind` (일치) · 옛 이름 `runType` 폐기 |
+> | 최저 잔액 (월말 기준) | `monthlyRisk.minimumMonthEndBalance` | `SCN-01` `savedEvaluation.minimumBalance` — **해상도 미상, `OQ-035`가 폐기한 이름** |
+> | 최저 잔액 (월중 기준) | `dailyRisk.minimumBalance` | — |
+>
+> **`DASH-01`·`SCN-01`은 박재명 팀장 소유다.** 이 표는 정렬 규약이며 실제 필드 변경은 각 소유자가 한다 — `BE-044`는 이 규약을 확정하는 데까지다.
+>
+> 버전 필드도 `SIM-02`의 `basis{baseDate, baseMonth, twinVersion, scenarioVersion, engineVersion}` 묶음을 정본 형태로 삼는다. 현재 래퍼 이름이 `basis`/`appliedResult`(DASH-01)/`source`(CARD-06)/없음(CARD-08)으로 4종이고, `baseMonth`·`engineVersion`이 `SCN-01`·`RES-05`·`RES-06`·`OPT-02`에 없어 동일 기준 검증이 불가능하다.
+
+
 | 항목 | 내용 |
 | --- | --- |
 | 상태 | `REVIEW` |
@@ -266,7 +287,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
-| resultId/runType | 결과 ID와 FINAL/REEVALUATED | string/enum |
+| resultId/resultKind | 결과 ID와 `FINAL` \| `REEVALUATED`. **`resultKind`가 정식 이름이다** (2026-09-14 OQ-046 — 옛 이름 `runType`은 DB `simulation_run.run_type`(`BASELINE`/`SCENARIO`/…)과 값 도메인이 달라 혼동을 일으켰다. 이 필드가 담는 값은 `simulation_run.result_type`이다) | string/enum |
 | basis | 기준일·기준월·Twin·Scenario·Engine 버전 | object |
 | verdict | 안전·주의·위험 판정과 근거 | object |
 | summary | 연간/월평균 순현금흐름·음수 월 수·기간 말 잔액 등 12개월 요약. **위험 지표(최저 잔액·시점·Cash Gap·최소 유지 잔액 위반·목표 마진)는 담지 않는다** — 해상도별로 `dailyRisk`·`monthlyRisk`를 쓴다 | object |
@@ -280,13 +301,22 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | goalEvaluation | v6 GoalEvaluation의 월별 목표·미달·성과·해상도. 운영 유형이 없는 `BASELINE`은 null이며 0으로 채우지 않는다 | object/null |
 | comparisonMetrics | 기본 예상 대비 추가 금융비용·신규 부채·일정 지연·계획 변경량. 기본 예상은 null | object/null |
 | causeContributions | 카드·요인별 영향. 항목은 `cardId`(가정 원인이면 null)·`label`·`impactAmount`(원, 음수는 현금 감소)·`share`(0.0~1.0). `AI-06`의 `why[]`와 **같은 4개 키**이며 같은 저장값이다 | array |
-| improvementSuggestions | Engine 재실행 기반 개선안 | array |
+| improvementSuggestions | Engine이 계산해 **이미 저장한** 후보에서 뽑은 개선안. **최대 10개**를 순위 오름차순으로 싣는다(`is_duplicate=false`인 후보 중 상위 10개). 생산자는 BE-035 | array |
+| improvementSuggestions[].suggestionId | 제안 ID | String |
+| improvementSuggestions[].change | 무엇을 바꾸는지 (사용자 문구) | String |
+| improvementSuggestions[].candidateResultId | 이 후보의 **저장된** SimulationResult ID. 조회 시점에 Engine을 다시 돌리지 않는다 | String |
+| improvementSuggestions[].minimumBalance | 이 후보의 최저 잔액(원) | number |
+| improvementSuggestions[].minimumBalanceDelta | 기존 결과 대비 차이(원, 양수는 더 남음) | number |
+| improvementSuggestions[].tradeoffs | 함께 고려할 점. 없으면 `null` | array/null |
+| improvementSuggestions[].evidence | 선정 근거(`optimization_candidate.selection_reason` 유래) | array |
+| improvementSuggestions[].limitations | 이 후보의 한계 | array |
+| improvementSuggestions[].rank | 순위(1부터). 프론트의 "다음 안 보여주기" 순서 | number |
 | dataBasis | 출처·수집 기간·신뢰 수준·한계 | object |
 
 ```json
 {
   "resultId": "res_01",
-  "runType": "FINAL",
+  "resultKind": "FINAL",
   "basis": {
     "baseDate": "2026-09-05",
     "baseMonth": "2026-09",
@@ -383,7 +413,11 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
       "change": "광고 실행을 12월로 이동",
       "candidateResultId": "res_candidate",
       "minimumBalance": 5100000,
-      "minimumBalanceDelta": 900000
+      "minimumBalanceDelta": 900000,
+      "tradeoffs": ["광고 효과가 한 달 늦게 나타납니다."],
+      "evidence": ["현금 부족 없이 월말 목표 미달이 가장 작은 평가 후보"],
+      "limitations": [],
+      "rank": 1
     }
   ],
   "dataBasis": {
@@ -457,7 +491,6 @@ DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`�
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
 | 409 | RESULT_NOT_READY | Simulation Job 미완료 |
-| 410 | RESULT_EXPIRED | 임시 Preview 결과 만료 |
 
 ### 4. 프런트 처리
 
@@ -474,7 +507,7 @@ DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`�
 | 유형 적합도 | operatingPolicy/goalEvaluation의 동일 정책 버전 결과. 미제공/미달/충족을 구분하고 임의 3항목 점수를 생성하지 않음 |
 | 월 선택 띠·숫자 표 | 결과 생성 당시 카드 Snapshot의 cardId·이름·실행 월/회차와 월별 배열 대응. 최신 편집 중인 카드나 대시보드 일정을 임의로 붙이지 않음. 미조회와 빈 실행 월은 구분 |
 | 원인·카드별 영향 | causeContributions의 원 단위 순현금 영향·합계·근거. 기여도 계산/비용 중복 방지는 엔진 소유. 미제공은 샘플값으로 대체하지 않음 |
-| 개선 방법 | improvementSuggestions와 candidateResultId. 계산된 후보 없음 / 아직 미계산 / 실패를 구분. 빈 배열만으로 최적·안전을 단정하지 않음 |
+| 개선 방법 | improvementSuggestions와 candidateResultId. 계산된 후보 없음 / 아직 미계산 / 실패를 구분. 빈 배열만으로 최적·안전을 단정하지 않음. **최대 10개를 순위순으로 받아 프론트가 하나씩 보여주고 10번째 다음은 1번으로 순환한다 — 서버는 순환 위치를 보유하지 않는다** (2026-09-14 OQ-043) |
 | 하단 저장·재배치 | 원래 위치의 UI를 유지하고 실제 연결 전 비활성 이유 표시. RES-01/02와 최신 성공 결과·사용자 확인 계약 준수 |
 
 위 표는 읽기 응답의 표시 대응 검토안이다. FE 내부 report 객체를 그대로 API DTO로 승인하지 않는다. 신규 API/DB 테이블/실제 계산 로직은 추가하지 않는다.
@@ -484,7 +517,7 @@ DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`�
 - 개선안에는 원본 결과와 같은 기준월·Twin·Engine·해상도와 별도 candidateResultId가 필요하다. 변경 조건·최저 잔액·원본 대비 차이는 Engine 값만 표시하며 프론트가 차이/안전을 재계산하지 않는다.
 - 원인/개선안/출처 각각 미제공·대기·실패·제공을 식별해야 한다. 제공된 빈 후보 배열은 ‘계산된 후보 없음’이지 ‘현재 배치가 최적’이 아니다. 상태 enum/응답 위치는 담당자 합의 전이며 FE 내부 상태값을 그대로 서버 계약으로 확정하지 않는다.
 - 후보를 펼치면 전달된 Trade-off·한계·계산 근거를 조회한다. AI 설명이 없거나 실패해도 Engine 사실은 제공할 수 있어야 한다. 후보를 확인하는 동작으로 원본을 덮어쓰거나 저장하지 않는다.
-- dataBasis의 출처별 기간·갱신 시각·품질, 적용 가정·한계는 사용자에게 표시한다. 예측 모델 버전·재계산 결과 ID·Result/Scenario·Twin/Engine 정보는 내부 추적·검증용으로 유지하고 결과 화면에는 표시하지 않는다. 분석의 사업장/매장·Result·Scenario·Twin·Engine·기준월·결과 시각/runType이 현재 리포트와 다르면 섞지 않는다. 잘못된 분석은 원본 수치와 분리해 오류로 표시한다.
+- dataBasis의 출처별 기간·갱신 시각·품질, 적용 가정·한계는 사용자에게 표시한다. 예측 모델 버전·재계산 결과 ID·Result/Scenario·Twin/Engine 정보는 내부 추적·검증용으로 유지하고 결과 화면에는 표시하지 않는다. 분석의 사업장/매장·Result·Scenario·Twin·Engine·기준월·결과 시각/`resultKind`가 현재 리포트와 다르면 섞지 않는다. 잘못된 분석은 원본 수치와 분리해 오류로 표시한다.
 - 현재 구현은 주입 loader를 통한 FE 내부 projection과 명시적 샘플이다. 새 HTTP/Job/DB 계약을 추가하지 않았으며 재시도는 기존 결과 읽기 loader를 재호출한다. 실제 어댑터 연결은 위 응답 보완을 합의한 후 수행한다. [343 Spec](../../specs/2026-09-09-result-analysis-fe014-2.md)을 참고한다.
 
 #### FE-009 비교 표시 보완안 — REVIEW

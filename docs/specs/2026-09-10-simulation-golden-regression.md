@@ -113,7 +113,7 @@ classpath 복사본을 manifest와 직접 대조한다. 구현자가 정답을 �
 - **구현 수정** — 골든과 불일치하면 테스트를 고치지 않고 **구현을 의심해 보고**한다. Engine·저장·계약 코드를 이 작업에서 고치지 않는다
 - **9→3 백테스트 실행·MAE/WAPE·BT-01/02** — QA-009 소유
 - **브라우저 화면·픽셀 E2E, 최종 리포트 구획** — QA-005·FE 범위
-- **Engine 개선안(improvementSuggestions) 품질 평가** — BE-036·FR-SIM-023 범위
+- **Engine 개선안(improvementSuggestions) 품질 평가** — **BE-035**·FR-SIM-023 범위 (2026-09-14 OQ-043·OQ-044로 BE-036 폐기, BE-035 소유 확정)
 - **Fixture 생성·수정** — INF-003이 동결했다. `infra/seed/**`를 수정하지 않는다
 - **FR-BT-002 "기준월 중복"** — Fixture가 미충족을 선언했다 (`OQ-021`)
 - **성능·부하 측정** — NFR-013 범위
