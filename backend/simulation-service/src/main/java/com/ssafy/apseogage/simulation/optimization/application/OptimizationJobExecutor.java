@@ -171,8 +171,8 @@ public final class OptimizationJobExecutor {
 			List<Money> baselineRevenue,
 			Map<YearMonth, Money> baselineOperatingExpense) {
 		try {
-			return computePlacementGoal(placedCards, baselineInput, policy, baselineRevenue,
-					baselineOperatingExpense);
+			return computePlacement(placedCards, baselineInput, policy, baselineRevenue,
+					baselineOperatingExpense).goalEvaluation();
 		} catch (RuntimeException e) {
 			log.warn("월별 목표 평가를 만들지 못했다 — 표 없이 결과만 남긴다. class={} message={}",
 					e.getClass().getSimpleName(), e.getMessage());
@@ -180,7 +180,25 @@ public final class OptimizationJobExecutor {
 		}
 	}
 
-	private static GoalEvaluation computePlacementGoal(
+	/**
+	 * 한 배치의 계산 결과 — 월별 12칸 원장과 그 위에서 만든 목표 평가.
+	 *
+	 * <p>{@code goalEvaluation} 은 운영 정책이 없으면 {@code null} 이다 ({@code BASELINE}).
+	 * {@code projection} 은 항상 있다.
+	 */
+	public record PlacementEvaluation(MonthlyProjection projection, GoalEvaluation goalEvaluation) {
+	}
+
+	/**
+	 * {@link #evaluatePlacement} 와 같은 계산이되 <b>월별 원장까지 돌려주고 실패를 삼키지 않는다</b>
+	 * (BE-044, Spec 2026-09-14-be044-editor-preview-and-result-kind §구현범위 1).
+	 *
+	 * <p>CARD-08 미리보기는 12개월 {@code endingBalance} 자체가 응답의 본문이라 계산에 실패하면
+	 * 돌려줄 것이 없다 — {@code null} 로 삼키면 "표가 원래 없는 경우"와 구분되지 않으므로
+	 * 호출자가 {@code 503 ENGINE_UNAVAILABLE} 로 옮길 수 있게 예외를 그대로 올린다.
+	 * 최적화 경로(부가 정보)는 기존대로 {@link #evaluatePlacement} 가 삼킨다.
+	 */
+	public static PlacementEvaluation computePlacement(
 			List<ResolvedCard> placedCards,
 			MonthlyProjectionInput baselineInput,
 			OperatingPolicy policy,
@@ -199,7 +217,11 @@ public final class OptimizationJobExecutor {
 			allEntries.addAll(expansion.entries());
 		}
 
-		MonthlyGoals goals = MonthlyGoals.of(policy, baselineRevenue, baselineInput.minimumReserve());
+		// 정책이 없으면(BASELINE) 목표도 없다 — SimulationJobWorker 의 SIMULATION 경로와 같은
+		// 규칙이다. CARD-06 은 정책이 항상 있지만 CARD-08 미리보기는 운영 유형을 아직 안 고른
+		// 편집 중에도 잔액 12칸을 그려야 한다(BE-044).
+		MonthlyGoals goals = policy == null
+				? null : MonthlyGoals.of(policy, baselineRevenue, baselineInput.minimumReserve());
 		MonthlyProjectionInput trial = new MonthlyProjectionInput(
 				baselineInput.storeId(), baselineInput.twinVersion(), baselineInput.baseDate(),
 				baselineInput.balanceAsOf(), baselineInput.openingBalance(), baselineInput.monthStartBalance(),
@@ -208,7 +230,8 @@ public final class OptimizationJobExecutor {
 				baselineInput.confidenceLevel(), baselineInput.limitations(), allEntries);
 
 		MonthlyProjection projection = new SimulationEngine().runMonthly(trial);
-		return GoalEvaluation.evaluate(policy, goals, projection, projection.risk());
+		return new PlacementEvaluation(projection,
+				GoalEvaluation.evaluate(policy, goals, projection, projection.risk()));
 	}
 
 	/**

@@ -107,7 +107,17 @@ class RequestIdLoggingTest {
 		String output = captured.toString(StandardCharsets.UTF_8);
 
 		// "필터를 안 탄 로그"와 "ID 가 비어 있는 로그"를 구분할 수 있어야 한다.
-		assertThat(output).contains("[simulation-service,-]");
+		//
+		// 애플리케이션 이름은 단언 대상으로 삼지 않는다 — Logback 은 JVM 당 한 번 초기화되므로
+		// 같은 JVM 에서 먼저 뜬 컨텍스트(예: spring.application.name=simulation-a)의 값이 패턴에
+		// 이미 박혀 있어, 이 자식 컨텍스트의 프로퍼티로는 바뀌지 않는다. 테스트 실행 순서에 따라
+		// 깨지던 원인이다. 이 테스트가 지켜야 할 것은 requestId 자리의 `-` 표기다(NFR-024).
+		// 패턴 자체가 선언돼 있는지는 patternIsDeclaredInApplicationYaml() 가 따로 본다.
+		String line = output.lines()
+				.filter(l -> l.contains("필터를 타지 않은 로그"))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("대상 로그를 찾지 못했다:\n" + output));
+		assertThat(line).contains(",-]");
 	}
 
 	@Test

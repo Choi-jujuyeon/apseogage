@@ -124,6 +124,8 @@ public class ResultExplanationService {
 		if (found.preview()) {
 			// Preview 는 기준 버전이 고정돼 있지 않다. 설명하면 사용자가 본 화면과
 			// 다른 값을 설명하게 된다.
+			// BE-044(OQ-046 ②) 결정으로 PREVIEW 행을 만드는 경로가 없어 현재 도달하지 않는다.
+			// 저장 정책이 바뀌면 다시 쓰인다 — 지우지 않는다 (BR-016).
 			throw new BusinessException(ErrorCode.EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW);
 		}
 

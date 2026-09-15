@@ -401,6 +401,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 422 | `SEARCH_SPACE_TOO_LARGE` | 탐색 조합 상한 초과 |
 | 422 | `FILE_COLUMN_MISSING` | 업로드 파일 필수 열 누락 |
 | 422 | `PREVIEW_RESULT_NOT_SAVABLE` | 미리보기 결과로 저장 시도 |
+| 503 | `ENGINE_UNAVAILABLE` | 계산을 수행할 수 없음 — Twin 조회 실패·Engine 실행 실패 (CARD-08). 공통 `SERVICE_UNAVAILABLE`과 나눠 쓴다 — 화면은 미리보기 그래프를 직전 값으로 유지한다 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |

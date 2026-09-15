@@ -33,6 +33,20 @@ public class JdbcScenarioVersionRepository {
                 (rs,row)->new Version(pointer.scenarioId(),rs.getLong("scenario_version_id"),rs.getLong("version_no"),pointer.status()))
                 .stream().findFirst().orElseThrow(BusinessException::notFound);
     }
+    /**
+     * 저장된 v6 운영 유형 정책 JSON. 설정하지 않았으면 {@code null} 이다 (BE-044, CARD-08).
+     *
+     * <p>정책이 없는 것은 오류가 아니다 — 편집 중에는 아직 운영 유형을 고르지 않았을 수 있고,
+     * 그때 미리보기는 목표선 없이({@code goalEvaluation=null}) 잔액 12칸만 그린다.
+     */
+    public String operatingPolicyJson(long versionId) {
+        // findFirst() 를 쓰지 않는다 — 정책 미설정 행은 매핑 결과 자체가 null 이라
+        // Optional.of(null) 로 NPE 가 난다. "행이 없다"와 "행은 있고 값이 null 이다"를
+        // 여기서는 똑같이 null 로 돌려준다(둘 다 정책 없음).
+        var rows = jdbc.query("SELECT operating_policy::text AS policy FROM simulation.scenario_version WHERE scenario_version_id=:version",
+                Map.of("version",versionId),(rs,row)->rs.getString("policy"));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
     public Version historical(long business, long store, String scenario, long versionNo) {
         return jdbc.query("""
                 SELECT s.scenario_id,s.status,v.scenario_version_id,v.version_no

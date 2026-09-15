@@ -53,6 +53,8 @@ public class JdbcScenarioLifecycleRepository {
                 (rs,row)->new Candidate(new FinalResult(rs.getLong("simulation_result_id"),rs.getLong("simulation_run_id"),
                     rs.getLong("twin_version_id"),rs.getObject("completed_at",OffsetDateTime.class)),rs.getString("result_type")))
                 .stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.RESULT_NOT_FOUND));
+        // BE-044(OQ-046 ②) 결정으로 PREVIEW 행을 만드는 경로가 없어 현재 도달하지 않는다.
+        // 저장 정책이 바뀌면 다시 쓰인다 — 지우지 않는다 (BR-016).
         if("PREVIEW".equals(candidate.type())) throw new BusinessException(ErrorCode.PREVIEW_RESULT_NOT_SAVABLE);
         // BE-039 §구현범위 9 (OQ-047 ⑤) — REEVALUATED 도 허용한다. 저장 경로가 FINAL 만 허용하면
         // 재평가 결과를 시나리오에 붙일 수 없다.

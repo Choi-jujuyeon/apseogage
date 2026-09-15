@@ -30,7 +30,14 @@ public class SimulationResultDetailRepository {
 		this.jdbc = new NamedParameterJdbcTemplate(dataSource);
 	}
 
-	/** SIM-02·SIM-03 이 함께 쓰는 원본 행. JSON 컬럼은 텍스트 그대로 담아 호출자가 필요한 키만 읽는다. */
+	/**
+	 * SIM-02·SIM-03 이 함께 쓰는 원본 행. JSON 컬럼은 텍스트 그대로 담아 호출자가 필요한 키만 읽는다.
+	 *
+	 * <p><b>{@code runType} 은 {@code simulation_run.result_type}(FINAL/REEVALUATED/PREVIEW/
+	 * BACKTEST)을 담는다</b> — 이름이 같은 {@code simulation_run.run_type} 컬럼이 아니다.
+	 * 이 어긋남이 SIM-02 응답 필드명 사고의 원인이었고, 응답에서는 {@code resultKind} 로
+	 * 나간다 (BE-044, OQ-046 ①). 컬럼 rename 은 별도 작업이라 여기 이름은 유지한다.
+	 */
 	public record ResultRow(
 			long simulationRunId,
 			String resultPublicId,

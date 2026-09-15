@@ -32,7 +32,9 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 	 *   <li>{@code version_no} · {@code twin_version_no} — 요청에 고정한 기준 버전.
 	 *       최신 결과를 조용히 섞지 않는다 (FR-AI-014, AI 경계 가이드 §3.3)
 	 *   <li>{@code result_type IN ('FINAL','REEVALUATED')} — PREVIEW 는 저장·비교·알림
-	 *       판정에 쓰지 않는다 (BR-016). AI-06 도 Preview 를 설명 대상에서 제외한다
+	 *       판정에 쓰지 않는다 (BR-016). AI-06 도 Preview 를 설명 대상에서 제외한다.
+	 *       BE-044(OQ-046 ②) 결정으로 PREVIEW 행을 만드는 경로가 없어 이 조건은 현재
+	 *       걸러낼 행이 없다 — 저장 정책이 바뀌면 다시 쓰인다. 지우지 않는다
 	 *   <li>{@code is_representative} — Optimization 후보가 여러 개면 대표 1개만 근거로 쓴다
 	 *       (FR-OPT-008)
 	 *   <li>{@code run_type <> 'CANDIDATE'} — BE-035 리뷰 H-2. {@code optimization_candidate}
