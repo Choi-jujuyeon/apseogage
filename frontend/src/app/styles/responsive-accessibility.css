@@ -2,6 +2,41 @@
 .prototype-responsive .prototype-shell {
   min-width: 0 !important;
 }
+
+/*
+ * S15P21A308-248 / FE-002: the app shell chrome reflows on every screen.
+ * Screen bodies keep the zoom fallback (FE-018 owns that) — these rules are
+ * deliberately outside the .prototype-responsive gate, unlike the body rules below.
+ */
+@media (max-width: 800px) {
+  :is(.prototype-account-row, .prototype-nav-row) {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+  .prototype-nav-row {
+    height: auto !important;
+    min-height: 84px;
+    padding-top: 16px !important;
+    padding-bottom: 16px !important;
+    flex-wrap: wrap;
+    gap: 20px !important;
+  }
+  .prototype-primary-nav {
+    flex-wrap: wrap;
+    gap: 16px !important;
+  }
+  .prototype-primary-nav button {
+    font-size: 13px !important;
+  }
+  .prototype-subnav {
+    padding: 22px 20px 0 !important;
+    gap: 18px !important;
+    flex-wrap: wrap;
+  }
+  .prototype-subnav button {
+    font-size: 13px !important;
+  }
+}
 .prototype-responsive .prototype-main {
   min-width: 0;
 }

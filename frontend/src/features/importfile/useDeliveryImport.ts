@@ -2,24 +2,51 @@ import { useEffect, useRef, useState } from 'react'
 import { useSession, useSessionRestore } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { ApiError } from '@/shared/api'
-import { importApi, type ImportScope, type ImportResult, type Validation, type Policy } from './api'
+import { importApi, type ImportApiConfig, type ImportScope, type ImportResult, type Validation, type Policy } from './api'
 
 export const SAVED_MESSAGE = '파일은 저장했어요. 현금흐름에는 아직 반영하지 않았어요.'
+export const POS_SAVED_MESSAGE = 'POS 매출 파일은 저장했어요. 외부 POS는 연결되지 않았고 현금흐름 분석에는 아직 반영하지 않았어요.'
+export interface ImportFileConfig extends ImportApiConfig {
+  recoveryNamespace: string
+  accepts: (name: string) => boolean
+  appLabel: (name: string) => string
+  unsupportedMessage: string
+  scopeNotice: (businessName: string) => string
+  savedMessage: string
+}
+export const DELIVERY_IMPORT_CONFIG: ImportFileConfig = {
+  importType: 'DELIVERY_SETTLEMENT', platform: 'COUPANG_EATS', recoveryNamespace: 'delivery-import',
+  accepts: name => /\.xlsx$/i.test(name) && !/배민|배달의민족|baemin|요기요|yogiyo/i.test(name),
+  appLabel: name => /배민|배달의민족|baemin/i.test(name) ? '배달의민족' : /요기요|yogiyo/i.test(name) ? '요기요' : '쿠팡이츠',
+  unsupportedMessage: '현재 쿠팡이츠 XLSX 양식만 저장할 수 있어요. 이 파일은 지원하지 않아요.',
+  scopeNotice: name => `${name} · 쿠팡이츠 XLSX 명세를 저장해요. 현금흐름에는 반영하지 않아요.`,
+  savedMessage: SAVED_MESSAGE,
+}
+export const POS_STANDARD_IMPORT_CONFIG: ImportFileConfig = {
+  importType: 'POS_STANDARD', platform: 'POS_STANDARD', recoveryNamespace: 'pos-standard-import',
+  accepts: name => /\.csv$/i.test(name), appLabel: () => 'POS 표준',
+  unsupportedMessage: 'POS 표준 CSV만 저장할 수 있어요. 이 파일은 지원하지 않아요.',
+  scopeNotice: name => `${name} · POS 표준 CSV 매출을 저장해요. 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.`,
+  savedMessage: POS_SAVED_MESSAGE,
+}
 type Status = 'selected' | 'unsupported' | 'validating' | 'choice' | 'accepting' | 'polling' | 'saved' | 'error' | 'aborted'
-export interface DeliveryFile {
+export interface ImportFile {
   id: string; name: string; app: string; file?: File; status: Status; message: string
-  validation?: Validation; validationId?: string; policy?: Policy; key?: string; jobId?: string
+  details?: { field: string; reason: string }[]
+  validation?: Validation; validationId?: string; expiresAt?: string; policy?: Policy; key?: string; jobId?: string
   result?: ImportResult; progress?: number | null
   retryable?: boolean; retryKey?: string
 }
-interface Recovery { scope: ImportScope; files: Pick<DeliveryFile, 'id' | 'name' | 'app' | 'validationId' | 'policy' | 'key' | 'jobId' | 'retryable' | 'retryKey'>[] }
+export type DeliveryFile = ImportFile
+type ImportChoice = Policy | 'CONFIRM_REVIEW'
+interface Recovery { scope: ImportScope; files: Pick<ImportFile, 'id' | 'name' | 'app' | 'validationId' | 'expiresAt' | 'policy' | 'key' | 'jobId' | 'retryable' | 'retryKey'>[] }
 interface RecoveryMap { version: 2; lastScope: string; scopes: Record<string, Recovery> }
-const storageKey = (userId: string) => `apseogage.delivery-import.${userId}`
+const storageKey = (config: ImportFileConfig, userId: string) => `apseogage.${config.recoveryNamespace}.${userId}`
 const scopeKey = (scope: ImportScope) => JSON.stringify([scope.userId, scope.businessId, scope.storeId])
-function readRecoveries(userId: string): RecoveryMap {
+function readRecoveries(config: ImportFileConfig, userId: string): RecoveryMap {
   const empty: RecoveryMap = { version: 2, lastScope: '', scopes: {} }
   try {
-    const value = JSON.parse(sessionStorage.getItem(storageKey(userId)) ?? 'null') as RecoveryMap | Recovery | null
+    const value = JSON.parse(sessionStorage.getItem(storageKey(config, userId)) ?? 'null') as RecoveryMap | Recovery | null
     if (value && 'version' in value && value.version === 2 && value.scopes && typeof value.scopes === 'object') return value
     // Migrate the first local implementation; never trust stored completion or permission.
     if (value && 'scope' in value && value.scope?.userId === userId && Array.isArray(value.files)) {
@@ -29,41 +56,55 @@ function readRecoveries(userId: string): RecoveryMap {
     return empty
   } catch { return empty }
 }
-function readRecovery(userId: string, businessId: string | null): Recovery | null {
-  const map = readRecoveries(userId)
+function readRecovery(config: ImportFileConfig, userId: string, businessId: string | null): Recovery | null {
+  const map = readRecoveries(config, userId)
   const value = businessId ? Object.values(map.scopes).find(r => r.scope?.userId === userId && r.scope.businessId === businessId) : map.scopes[map.lastScope]
   return value?.scope?.userId === userId && Array.isArray(value.files) ? value : null
 }
 function message(error: unknown) {
   return error instanceof ApiError ? error.message : '요청 결과를 확인하지 못했어요. 다시 확인해 주세요.'
 }
+function details(error: unknown) {
+  if (!(error instanceof ApiError)) return undefined
+  const source = Array.isArray(error.body.details) ? error.body.details
+    : Array.isArray(error.body.fieldErrors) ? error.body.fieldErrors : undefined
+  const safe = source?.filter(detail => typeof detail.field === 'string' && typeof detail.reason === 'string'
+    && detail.field.trim() && detail.reason.trim() && detail.field.length <= 80 && detail.reason.length <= 240)
+    .slice(0, 3).map(detail => ({ field: detail.field.trim(), reason: detail.reason.trim() }))
+  return safe?.length ? safe : undefined
+}
 
 /** Files stay in memory. Recovery retains only identifiers and the immutable intake key/policy. */
 export function useDeliveryImport() {
+  return useImportFiles()
+}
+
+/** Generic public IMP-01~03 flow. Delivery remains the default for existing callers. */
+export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG) {
   const { restoring } = useSessionRestore()
   const userId = useSession(s => s.user?.userId)
   const authenticated = useSession(s => !!s.accessToken)
   const selected = useSelectedBusiness(s => s.businessId)
   const [scope, setScope] = useState<ImportScope | null>(null)
   const [notice, setNotice] = useState('로그인 후 등록된 매장을 확인하면 파일을 저장할 수 있어요.')
-  const [files, setFiles] = useState<DeliveryFile[]>([])
+  const [files, setFiles] = useState<ImportFile[]>([])
   const [reload, setReload] = useState(0)
-  const rows = useRef<DeliveryFile[]>([])
+  const rows = useRef<ImportFile[]>([])
   const currentScope = useRef<ImportScope | null>(null)
   const controllers = useRef(new Map<string, AbortController>())
   const mounted = useRef(true)
   const valid = (s: ImportScope) => mounted.current && currentScope.current === s && useSession.getState().user?.userId === s.userId && !!useSession.getState().accessToken && (!useSelectedBusiness.getState().businessId || useSelectedBusiness.getState().businessId === s.businessId)
-  function publish(next: DeliveryFile[], s = currentScope.current) {
+  function publish(next: ImportFile[], s = currentScope.current) {
     rows.current = next; setFiles(next)
     if (!s || !valid(s)) return
     try {
-      const saved: Recovery = { scope: s, files: next.filter(f => f.validationId || f.jobId).map(({ id, name, app, validationId, policy, key, jobId, retryable, retryKey }) => ({ id, name, app, validationId, policy, key, jobId, retryable, retryKey })) }
-      const map = readRecoveries(s.userId)
+      const saved: Recovery = { scope: s, files: next.filter(f => f.validationId || f.jobId).map(({ id, name, app, validationId, expiresAt, policy, key, jobId, retryable, retryKey }) => ({ id, name, app, validationId, expiresAt, policy, key, jobId, retryable, retryKey })) }
+      const map = readRecoveries(config, s.userId)
       const key = scopeKey(s)
-      sessionStorage.setItem(storageKey(s.userId), JSON.stringify({ ...map, lastScope: key, scopes: { ...map.scopes, [key]: saved } }))
+      sessionStorage.setItem(storageKey(config, s.userId), JSON.stringify({ ...map, lastScope: key, scopes: { ...map.scopes, [key]: saved } }))
     } catch { /* The current session can continue without recovery storage. */ }
   }
-  function update(s: ImportScope, id: string, change: Partial<DeliveryFile>) {
+  function update(s: ImportScope, id: string, change: Partial<ImportFile>) {
     if (valid(s) && rows.current.some(f => f.id === id)) publish(rows.current.map(f => f.id === id ? { ...f, ...change } : f), s)
   }
   async function watch(s: ImportScope, id: string, jobId: string, signal: AbortSignal) {
@@ -82,18 +123,18 @@ export function useDeliveryImport() {
         if (job.resultRef?.type !== 'IMPORT' || !job.resultRef.id) throw new Error('Missing import result')
         const result = await importApi.result(s, job.resultRef.id, signal)
         if (signal.aborted || !valid(s)) return
-        if (result.importId !== job.resultRef.id || result.status !== 'SUCCEEDED' || result.importType !== 'DELIVERY_SETTLEMENT' || result.cashFlowStatus !== 'NOT_APPLIED' || result.createdEvents !== 0) throw new Error('Invalid import result')
-        update(s, id, { status: 'saved', message: SAVED_MESSAGE, result, progress: 100 }); return
+        if (result.importId !== job.resultRef.id || result.status !== 'SUCCEEDED' || result.importType !== config.importType || result.cashFlowStatus !== 'NOT_APPLIED' || result.createdEvents !== 0) throw new Error('Invalid import result')
+        update(s, id, { status: 'saved', message: config.savedMessage, result, progress: 100 }); return
       }
       update(s, id, { status: 'polling', message: '파일을 저장하는 중이에요.', progress: job.progress })
       await new Promise<void>(resolve => { const timer = setTimeout(done, 1500); function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() } signal.addEventListener('abort', done, { once: true }) })
     }
   }
-  async function start(id: string, choice?: Policy, readOnly = false) {
+  async function start(id: string, choice?: ImportChoice, readOnly = false) {
     const s = currentScope.current
     let row = rows.current.find(f => f.id === id)
     if (!s || !valid(s) || !row || controllers.current.has(id) || ['unsupported', 'saved', 'aborted'].includes(row.status)) return
-    if (choice === 'ABORT_ALL') { update(s, id, { status: 'aborted', message: '오류 행이 있어 저장을 중단했어요.', policy: choice }); return }
+    if (choice === 'ABORT_ALL') { update(s, id, { status: 'aborted', message: '파일 저장을 중단했어요.', policy: choice }); return }
     const controller = new AbortController(); controllers.current.set(id, controller)
     const { signal } = controller
     try {
@@ -114,17 +155,23 @@ export function useDeliveryImport() {
       }
       if (!row.validationId) {
         if (!row.file) throw new Error('Select the file again')
-        update(s, id, { status: 'validating', message: '파일 양식과 행을 확인하는 중이에요.' })
-        const validation = await importApi.validate(s, row.file, signal)
+        update(s, id, { status: 'validating', message: '파일 양식과 행을 확인하는 중이에요.', details: undefined })
+        const validation = await importApi.validate(s, row.file, signal, config)
         if (!valid(s) || signal.aborted) return
-        if (!validation.validationId || validation.importType !== 'DELIVERY_SETTLEMENT') throw new Error('Invalid validation')
-        row = { ...row, validation, validationId: validation.validationId }
+        if (!validation.validationId || validation.importType !== config.importType) throw new Error('Invalid validation')
+        row = { ...row, validation, validationId: validation.validationId, expiresAt: validation.expiresAt }
         update(s, id, row)
+        const expiresAt = Date.parse(validation.expiresAt)
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) { update(s, id, { status: 'aborted', message: '검증 유효시간이 지났어요. 원본 파일을 다시 선택해 주세요.' }); return }
         if (validation.validRows < 1 || validation.columnCheck.missingColumns.length) { update(s, id, { status: 'aborted', message: '저장 가능한 행이 없거나 필수 열이 누락됐어요. 파일을 확인해 주세요.' }); return }
         if (validation.errorRows > 0 && !choice) { update(s, id, { status: 'choice', message: `정상 ${validation.validRows}행 · 오류 ${validation.errorRows}행. 오류 행 처리 방법을 선택해 주세요.` }); return }
+        const hasValidationNotice = validation.columnCheck.unknownColumns.length > 0 || validation.duplicateCheck.duplicatedRows > 0
+        if (validation.errorRows === 0 && hasValidationNotice && choice !== 'CONFIRM_REVIEW') {
+          update(s, id, { status: 'choice', message: '검증 안내를 확인한 뒤 저장해 주세요.' }); return
+        }
       }
       if (row.status === 'choice' && !choice) return
-      const policy = row.policy ?? choice ?? (row.validation && row.validation.errorRows === 0 ? 'ABORT_ALL' : undefined)
+      const policy = row.policy ?? (choice === 'CONFIRM_REVIEW' ? 'ABORT_ALL' : choice) ?? (row.validation && row.validation.errorRows === 0 ? 'ABORT_ALL' : undefined)
       if (!policy) { update(s, id, { status: 'aborted', message: '파일을 다시 선택해 검증 결과를 확인해 주세요.' }); return }
       const key = row.key ?? crypto.randomUUID()
       // Persist BEFORE sending: a lost 202 must be retried with this exact body/key.
@@ -135,7 +182,7 @@ export function useDeliveryImport() {
       update(s, id, { status: 'polling', message: '파일을 저장하는 중이에요.', jobId: accepted.jobId })
       await watch(s, id, accepted.jobId, signal)
     } catch (error) {
-      if (!signal.aborted) update(s, id, { status: 'error', message: message(error) })
+      if (!signal.aborted) update(s, id, { status: 'error', message: message(error), details: details(error) })
     } finally { if (controllers.current.get(id) === controller) controllers.current.delete(id) }
   }
   useEffect(() => {
@@ -152,15 +199,15 @@ export function useDeliveryImport() {
     setNotice('등록된 사업장과 매장 권한을 확인하는 중이에요.')
     void businessApi.list().then(page => {
       if (!alive || useSession.getState().user?.userId !== userId) return
-      const recovery = readRecovery(userId, selected)
+      const recovery = readRecovery(config, userId, selected)
       const businessId = selected ?? recovery?.scope.businessId ?? (page.content.length === 1 ? page.content[0]!.businessId : null)
       const business = page.content.find(b => b.businessId === businessId)
       if (!business?.primaryStoreId) { setNotice('등록된 사업장과 대표 매장을 선택한 후 파일을 저장해 주세요.'); return }
       const s = { userId, businessId: business.businessId, storeId: business.primaryStoreId }
-      currentScope.current = s; setScope(s); setNotice(`${business.name} · 쿠팡이츠 XLSX 명세를 저장해요. 현금흐름에는 반영하지 않아요.`)
-      const scopedRecovery = readRecoveries(userId).scopes[scopeKey(s)]
+      currentScope.current = s; setScope(s); setNotice(config.scopeNotice(business.name))
+      const scopedRecovery = readRecoveries(config, userId).scopes[scopeKey(s)]
       if (scopedRecovery?.scope.userId === s.userId && scopedRecovery.scope.businessId === s.businessId && scopedRecovery.scope.storeId === s.storeId && Array.isArray(scopedRecovery.files)) {
-        const restored: DeliveryFile[] = scopedRecovery.files.filter(f => typeof f.id === 'string' && typeof f.name === 'string').map(f => ({ ...f, status: 'error', message: '이전에 접수한 저장 결과를 확인해 주세요.' }))
+        const restored: ImportFile[] = scopedRecovery.files.filter(f => typeof f.id === 'string' && typeof f.name === 'string').map(f => ({ ...f, status: 'error', message: f.expiresAt && Date.parse(f.expiresAt) <= Date.now() ? '검증 유효시간이 지났어요. 원본 파일을 다시 선택해 주세요.' : '이전에 접수한 저장 결과를 확인해 주세요.' }))
         publish(restored, s)
         restored.filter(f => f.jobId).forEach(f => { void start(f.id, undefined, true) })
       }
@@ -172,9 +219,9 @@ export function useDeliveryImport() {
   const ready = !!scope && scope === currentScope.current && valid(scope)
   return { files, ready, notice, recheck: () => setReload(v => v + 1), start,
     add(list: File[]) {
-      const additions: DeliveryFile[] = list.slice(0, 3).map(file => {
-        const unsupported = !/\.xlsx$/i.test(file.name) || /배민|배달의민족|baemin|요기요|yogiyo/i.test(file.name)
-        return { id: crypto.randomUUID(), name: file.name, app: /배민|배달의민족|baemin/i.test(file.name) ? '배달의민족' : /요기요|yogiyo/i.test(file.name) ? '요기요' : '쿠팡이츠', file, status: unsupported ? 'unsupported' : 'selected', message: unsupported ? '현재 쿠팡이츠 XLSX 양식만 저장할 수 있어요. 이 파일은 지원하지 않아요.' : '파일 선택만 완료 · 업로드·검증 전' }
+      const additions: ImportFile[] = list.slice(0, 3).map(file => {
+        const unsupported = !config.accepts(file.name)
+        return { id: crypto.randomUUID(), name: file.name, app: config.appLabel(file.name), file, status: unsupported ? 'unsupported' : 'selected', message: unsupported ? config.unsupportedMessage : '파일 선택만 완료 · 업로드·검증 전' }
       })
       publish([...rows.current, ...additions])
     },

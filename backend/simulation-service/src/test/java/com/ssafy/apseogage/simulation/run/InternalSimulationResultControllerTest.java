@@ -82,7 +82,8 @@ class InternalSimulationResultControllerTest {
 
 	private String completedResultId(String key) {
 		String jobId = intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID, JobType.SIMULATION,
-				7L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 500_000), key, "req-" + key)).jobId();
+				7L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 500_000), key, "req-" + key,
+				null)).jobId();
 		worker.dispatch(jobId);
 		SimulationJob job = jobs.findByPublicId(jobId).orElseThrow();
 		SimulationResult result = results.findByJobId(job.getSimulationJobId()).orElseThrow();
@@ -100,7 +101,9 @@ class InternalSimulationResultControllerTest {
 						.param("storeId", String.valueOf(STORE_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.resultId").value(resultId))
-				.andExpect(jsonPath("$.runType").value("FINAL"))
+				// BE-044(OQ-046 ①) — 옛 이름 runType 은 DB run_type 과 혼동을 일으켜 폐기했다.
+				.andExpect(jsonPath("$.resultKind").value("FINAL"))
+				.andExpect(jsonPath("$.runType").doesNotExist())
 				.andExpect(jsonPath("$.basis.engineVersion").isNotEmpty())
 				.andExpect(jsonPath("$.basis.twinVersion").value(18))
 				.andExpect(jsonPath("$.basis.scenarioVersion").value(7))

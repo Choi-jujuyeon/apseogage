@@ -35,7 +35,7 @@ class ScenarioStorageMigrationTest {
         assertThat(jdbc.queryForMap("SELECT snapshot_name,horizon_months FROM simulation.scenario_version WHERE scenario_version_id=1"))
                 .containsEntry("snapshot_name",null).containsEntry("horizon_months",null);
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM simulation.scenario WHERE scenario_id=1",Boolean.class)).isTrue();
-        assertThat(jdbc.queryForList("SELECT version,checksum FROM simulation.flyway_schema_history_simulation WHERE version NOT IN ('11','12','13','14','15','16','17') ORDER BY installed_rank"))
+        assertThat(jdbc.queryForList("SELECT version,checksum FROM simulation.flyway_schema_history_simulation WHERE version NOT IN ('11','12','13','14','15','16','17','18') ORDER BY installed_rank"))
                 .isEqualTo(checksums);
         assertThat(migration("latest").migrate().migrationsExecuted).isZero();
     }

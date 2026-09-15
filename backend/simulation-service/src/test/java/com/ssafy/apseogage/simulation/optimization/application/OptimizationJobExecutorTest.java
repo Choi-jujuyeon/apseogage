@@ -8,6 +8,10 @@ import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
+import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
+import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.KeepReserveCandidate;
+import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.MaxRevenueCandidate;
+import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import com.ssafy.apseogage.simulation.optimization.domain.OptimizationResultState;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -240,6 +244,124 @@ class OptimizationJobExecutorTest {
 		assertThat(result.reductionRounds()).isZero();
 		assertThat(result.result().resultState()).isEqualTo(OptimizationResultState.OPTIMAL);
 		assertThat(result.result().generatedCandidates()).isEqualTo(3); // 원본 공간 그대로
+	}
+
+	// ── BE-035 §구현범위 2·3·4: selectForPersistence — 추천안 선정·유사 후보 표시·선정 근거 ──
+
+	private static PlacementAssignment cardAAssignment(int month) {
+		return new PlacementAssignment("card_a", YearMonth.of(2026, month));
+	}
+
+	@Test
+	@DisplayName("같은 관점 안에서 순위 기준 튜플이 상위 후보와 같으면 is_duplicate=true이고 "
+			+ "GoalEvaluation을 계산하지 않는다")
+	void marksIntraPerspectiveDuplicatesAndSkipsTheirEvaluation() {
+		List<CardSnapshot> cards =
+				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10)));
+
+		KeepReserveCandidate c1 = new KeepReserveCandidate(
+				"c1", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(10)));
+		KeepReserveCandidate c2 = new KeepReserveCandidate( // c1과 튜플이 완전히 같다 — 중복
+				"c2", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(10)));
+		KeepReserveCandidate c3 = new KeepReserveCandidate( // 튜플이 다르다 — 중복 아님
+				"c3", Money.of(200_000L), 2, Money.of(300_000L), List.of(cardAAssignment(10)));
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 3, 3, 0, List.of(c1, c2, c3), List.of(), true, List.of());
+
+		var rows = OptimizationJobExecutor.selectForPersistence(
+				cards, result, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null);
+
+		assertThat(rows).hasSize(3);
+		var row1 = rows.get(0);
+		var row2 = rows.get(1);
+		var row3 = rows.get(2);
+		assertThat(row1.candidateId()).isEqualTo("c1");
+		assertThat(row1.selected()).isTrue();
+		assertThat(row1.isDuplicate()).isFalse();
+		assertThat(row1.goalEvaluation()).as("추천안은 반드시 평가된다").isNotNull();
+
+		assertThat(row2.candidateId()).isEqualTo("c2");
+		assertThat(row2.selected()).isFalse();
+		assertThat(row2.isDuplicate()).isTrue();
+		assertThat(row2.goalEvaluation()).as("중복 후보는 평가하지 않는다(OQ-049 D1)").isNull();
+
+		assertThat(row3.candidateId()).isEqualTo("c3");
+		assertThat(row3.isDuplicate()).isFalse();
+		assertThat(row3.goalEvaluation()).as("중복이 아닌 개선안 후보는 평가된다").isNotNull();
+	}
+
+	@Test
+	@DisplayName("두 관점의 1등이 같은 배치면 KEEP_RESERVE만 추천안으로 남고 "
+			+ "MAX_REVENUE는 중복으로 표시된다 (FR-OPT-008)")
+	void mergesDuplicateAcrossProfiles() {
+		List<CardSnapshot> cards =
+				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10)));
+
+		KeepReserveCandidate keep = new KeepReserveCandidate(
+				"same", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(10)));
+		MaxRevenueCandidate revenue = new MaxRevenueCandidate(
+				"same", Money.of(120_000_000L), Money.of(20_000_000L), Money.of(500_000L),
+				List.of(cardAAssignment(10)));
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 1, 1, 0, List.of(keep), List.of(revenue), true, List.of());
+
+		var rows = OptimizationJobExecutor.selectForPersistence(
+				cards, result, baselineInput(), keepReserve(), flatRevenue(10_000_000L), flatExpense(3_000_000L));
+
+		assertThat(rows).hasSize(2);
+		var keepRow = rows.stream().filter(r -> "KEEP_RESERVE".equals(r.perspective())).findFirst().orElseThrow();
+		var revenueRow = rows.stream().filter(r -> "MAX_REVENUE".equals(r.perspective())).findFirst().orElseThrow();
+
+		assertThat(keepRow.selected()).isTrue();
+		assertThat(keepRow.duplicateAcrossProfiles()).isTrue();
+		assertThat(keepRow.isDuplicate()).isFalse();
+
+		assertThat(revenueRow.selected()).isFalse();
+		assertThat(revenueRow.isDuplicate()).isTrue();
+		assertThat(revenueRow.duplicateAcrossProfiles()).isTrue();
+		assertThat(revenueRow.selectionReason()).isEqualTo("두 운영 유형의 1등이 같은 배치");
+	}
+
+	@Test
+	@DisplayName("MAX_REVENUE 축은 실행 정책이 KEEP_RESERVE여도 분모만 있으면 함께 채워진다 (보너스 관점)")
+	void collectsMaxRevenueBonusPerspectiveUnderKeepReservePolicy() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
+
+		var result = OptimizationJobExecutor.run(
+				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), flatExpense(3_000_000L),
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+
+		assertThat(result.rankedCandidates()).as("실행 정책 자신의 관점").isNotEmpty();
+		assertThat(result.rankedMaxRevenueCandidates())
+				.as("baselineRevenue·baselineOperatingExpense 가 있으면 정책과 무관하게 채워진다")
+				.isNotEmpty();
+	}
+
+	@Test
+	@DisplayName("실행 정책이 MAX_REVENUE면 KEEP_RESERVE 축은 채워지지 않는다 — reserveRatio 를 모른다")
+	void neverCollectsKeepReserveUnderMaxRevenuePolicy() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
+		var maxRevenue = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, null,
+				"BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
+
+		var result = OptimizationJobExecutor.run(
+				cards, baselineInput(), maxRevenue, flatRevenue(10_000_000L), flatExpense(3_000_000L),
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+
+		assertThat(result.rankedMaxRevenueCandidates()).isNotEmpty();
+		assertThat(result.rankedCandidates())
+				.as("MAX_REVENUE 정책에는 KEEP_RESERVE 의 reserveRatio 가 저장돼 있지 않다")
+				.isEmpty();
+	}
+
+	private static Map<YearMonth, Money> flatExpense(long won) {
+		Map<YearMonth, Money> map = new java.util.HashMap<>();
+		for (int i = 0; i < 12; i++) {
+			map.put(BASE_MONTH.plusMonths(i), Money.of(won));
+		}
+		return map;
 	}
 
 	/** 호출 여부·인자를 기록하고 미리 정한 {@link SearchSpaceReducer.Reduction}을 돌려준다. */

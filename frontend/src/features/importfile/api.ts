@@ -1,16 +1,22 @@
 import { apiFetch, type components } from '@/shared/api'
 type Schemas = components['schemas']
-export type Validation = Schemas['ImportValidationResponse']
-export type ImportResult = Schemas['ImportResultResponse']
+type GeneratedValidation = Schemas['ImportValidationResponse']
+type GeneratedResult = Schemas['ImportResultResponse']
+export type ImportType = GeneratedValidation['importType']
+export type ImportPlatform = Schemas['ImportValidationRequest']['platform']
+export type Validation = GeneratedValidation
+export type ImportResult = GeneratedResult
 export type Policy = Schemas['ImportIntakeRequest']['errorRowPolicy']
 export interface ImportScope { userId: string; businessId: string; storeId: string }
+export interface ImportApiConfig { importType: ImportType; platform: ImportPlatform }
+export const DEFAULT_IMPORT_API_CONFIG: ImportApiConfig = { importType: 'DELIVERY_SETTLEMENT', platform: 'COUPANG_EATS' }
 const base = (s: ImportScope) => `/businesses/${encodeURIComponent(s.businessId)}/stores/${encodeURIComponent(s.storeId)}/imports`
 export const importApi = {
-  validate(s: ImportScope, file: File, signal: AbortSignal) {
+  validate(s: ImportScope, file: File, signal: AbortSignal, config: ImportApiConfig = DEFAULT_IMPORT_API_CONFIG) {
     const body = new FormData()
     body.append('file', file)
-    body.append('importType', 'DELIVERY_SETTLEMENT')
-    body.append('platform', 'COUPANG_EATS')
+    body.append('importType', config.importType)
+    body.append('platform', config.platform)
     return apiFetch<Validation>(`${base(s)}/validate`, { method: 'POST', body, signal })
   },
   accept(s: ImportScope, validationId: string, errorRowPolicy: Policy, key: string, signal: AbortSignal) {

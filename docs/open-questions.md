@@ -1942,3 +1942,66 @@ BE-039 감사에서 넷이 드러났다.
 
 **반영 완료**: `docs/event-contract.md`(payload 신설)
 **반영 예정**: `docs/요구사항 정의서.md#work-be-041`, `docs/requirements/{FR-ALERT,FR-TWIN,BR}.md`, `docs/CURRENT_STATE.md`, Jira `S15P21A308-289`
+
+---
+
+## OQ-049 — BE-035: 후보 결과 영속화 생산자 부재·유사 후보 판정 규칙 공백
+
+**상태**: `RESOLVED` — **양쪽 다 1안 채택 (사용자 결정, 2026-09-15)** · 제기: 2026-09-14 (BE-035 Spec 작성 중 감사)
+
+**관련 요구사항**: `FR-SIM-023`(개선 제안은 Engine 재계산 후보에서 생성, 재계산 결과 ID 존재) · `FR-OPT-008`(동일 배치 중복 안내) · `BR-007`(0원·추정 금지) · `NFR-002`(결정론)
+
+**관련 문서**: `docs/specs/2026-09-14-be035-plan-selection-and-improvements.md` §결정 필요 D1·D2 · `docs/ERD.sql` `simulation.simulation_run`/`simulation.optimization_candidate` · `docs/api-spec/endpoints/{opt,sim}.md`
+
+**관련 OQ**: `OQ-043`(BE-035 관점 2종 확정, 선행) · `OQ-036`(매출 축 부재)
+
+### 문제
+
+1. **D1** — OQ-043은 "후보는 `optimization_candidate.simulation_result_id`로 이미 영속화된다"고 전제했으나, 실제 OPTIMIZATION Job 경로(`OptimizationJobExecutor`·`JdbcOptimizationRunRepository`)는 후보별 `simulation_run`/`simulation_result`를 한 건도 저장하지 않는다. `OPT-02 plans[].simulationResultId`·`metrics.*`, `SIM-02 improvementSuggestions[].candidateResultId`·`minimumBalance`·`minimumBalanceDelta`(전부 필수 필드)의 생산자가 없다.
+2. **D2** — `is_duplicate` 판정 규칙이 어느 문서에도 정의된 적이 없다. `SIM-02`가 이 값으로 개선안을 필터링하므로 공백으로 두면 10칸이 같은 결과로 채워질 수 있다.
+
+### 결정 — D1: 1안 / D2: 1안 채택
+
+- **D1**: 추천안(최대 2개) + 개선안(최대 10개) = Run당 최대 12개 후보에 대해 `simulation_run(run_type=CANDIDATE, result_type=FINAL, is_representative=추천안만 true)` + `simulation_result`를 저장하고 `optimization_candidate.simulation_result_id`로 잇는다. **Migration 불필요** — `candidate_no`·`rank_no`·`is_representative` 컬럼과 `CANDIDATE`/`FINAL` 값이 이미 스키마에 있다.
+- **D2**: 같은 관점 순위 안에서 순위 기준 튜플(`KEEP_RESERVE`: `shortfallTotal`·`shortfallMonthCount`·`minimumCashBuffer` / `MAX_REVENUE`: `plannedRevenueTotal`·`operatingResult`·`minimumCashBuffer`)이 상위 후보와 완전히 같으면 `is_duplicate=true`. 임계값·유사도 점수 없음 — 완전 일치만 본다.
+
+**채택 이유**: 스키마가 이미 후보 Run 저장을 전제로 설계돼 있어 D1-1안은 Migration이 없고 `FR-SIM-023` 인수 조건("재계산 결과 ID가 존재")을 충족하는 유일한 안이다. D2-1안은 임계값·난수 의존이 없어 `NFR-002` 결정론을 그대로 만족한다.
+
+**반영 완료**: 없음 (Living Document 변경 없음 — 계약 필드 추가·삭제가 아니라 기존 필드를 채우는 구현이다)
+**반영 예정**: 구현 완료 후 `docs/api-spec/internal/simulation.md`의 "`improvementSuggestions` 항상 빈 배열 — BE-035 소유, 아직 계산되지 않는다" 주석 갱신
+
+---
+
+## OQ-050 — `risk_verdict` 값 집합이 계약 문서와 구현이 다르다
+
+**상태**: `OPEN` · 제기: 2026-09-15 (BE-041 리뷰 v1.0 L-2, v3.0에서 OQ 등록 지시)
+
+**관련 요구사항**: `FR-ALERT-002`(변화 알림) · `BR-005`(Cash Gap 정의) · `BR-006`(최소 유지 잔액 위반은 Cash Gap과 별개 상태)
+
+**관련 문서**: `docs/event-contract.md` `SCENARIO_RISK_CHANGED` payload 표(`verdict.before`/`.after`) · `docs/ERD.sql:2087` `simulation.simulation_result.risk_verdict` COMMENT · `backend/simulation-service/.../run/domain/SimulationResult.java:253-254`(`SimulationResult.from`) · `backend/simulation-service/.../reevaluation/domain/ScenarioRiskChange.java`(`Metrics.verdict` Javadoc)
+
+**관련 OQ**: `OQ-048`(`SCENARIO_RISK_CHANGED` payload 신설, 이 필드의 출처를 정한 결정)
+
+### 문제
+
+계약 문서 두 곳이 같은 값 집합을 말하는데, 구현은 다른 값 집합을 쓴다.
+
+| 출처 | 값 |
+|---|---|
+| `docs/event-contract.md` `SCENARIO_RISK_CHANGED` payload 표 | `SAFE` / `WARNING` / `RISK` |
+| `docs/ERD.sql:2087` COMMENT | `SAFE / WARNING / RISK - 기획서 §74 판정 변화가 알림 트리거. FR-RES-013` |
+| 구현(`SimulationResult.from`, V1 스키마 실제 저장값) | `SAFE` / `RESERVE_BREACH` / `CASH_GAP` |
+
+BE-041의 `ScenarioRiskChange`는 `risk_verdict` 컬럼의 **저장된 값을 그대로** payload에 싣기로 결정했다(임의 매핑을 만들지 않는다 — `CASH_GAP`↔`RESERVE_BREACH`를 하나로 합치면 BR-005·BR-006이 구분하는 두 상태를 다시 섞게 된다). 그래서 지금 `SCENARIO_RISK_CHANGED.verdict`에 실제로 실리는 값은 계약 문서가 약속한 것과 다르다.
+
+**영향**: `BE-045`(Notification, 박재명)가 이 필드로 알림 문구·심각도를 판정할 때 계약 문서만 보고 `WARNING`을 매핑하려 하면 그 값이 절대 오지 않는다.
+
+### 선택지
+
+- **(가) 계약 문서(`event-contract.md`·`ERD.sql` COMMENT)를 구현값(`SAFE`/`RESERVE_BREACH`/`CASH_GAP`)에 맞춘다.** ERD 파일 자체는 적용된 Migration이라 COMMENT를 코드로 바꾸지 않지만(체크섬), `docs/ERD.sql`은 문서 사본이라 갱신 가능하다.
+- **(나) 구현을 계약값(`SAFE`/`WARNING`/`RISK`)에 맞춘다.** `RESERVE_BREACH`·`CASH_GAP`을 한 값(`RISK` 등)으로 합치면 BR-005·BR-006이 구분하는 두 상태가 payload에서 다시 안 보이게 된다 — Notification이 "무엇이 위험한지"를 알림 문구에 못 쓴다.
+- **(다) 계약에 세 번째 축을 추가한다** — `WARNING`을 별도 의미(예: 최소 유지 잔액 위반)로 살리고 `RISK`를 Cash Gap 전용으로 재정의. Migration은 불필요(값 목록 변경일 뿐 컬럼은 그대로)하지만 기존 데이터의 의미 해석이 바뀐다.
+
+**추천**: (가). `RESERVE_BREACH`/`CASH_GAP` 구분이 BR-005·BR-006의 핵심이라 값을 합치면 요구사항이 약화된다(CLAUDE.md §10). 계약 문서 쪽이 나중에 쓰인 데다 실제 저장 로직(`SimulationResult.from`, V1 스키마)을 옮기는 것보다 문서를 실측값에 맞추는 쪽이 변경 범위가 작다.
+
+**결정 전 임시 조치**: 이 OQ가 해소되기 전까지 `ScenarioRiskChange.Metrics.verdict`는 **저장값을 그대로** 싣는다(현재 구현 유지). BE-045 착수 전 확정 필요 — Notification이 `verdict` 값으로 분기하는 코드를 쓰기 전에 결정돼야 한다.

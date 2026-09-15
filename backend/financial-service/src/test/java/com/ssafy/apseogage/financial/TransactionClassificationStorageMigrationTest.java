@@ -28,7 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * 막는지만 본다. 구조는 {@code RecurringPatternStorageMigrationTest}(S15P21A308-237) 를 따랐다.
  *
  * <p>V4 는 {@code account_verification_quota_index}(BE-004), V5 는 {@code settlement_assumptions}(BE-008),
- * V6 는 {@code delivery_statement_import}(BE-009) 가 점유했고 V7 은 진행 중인 430 이 들고 있어 이 작업은 V8 이다.
+ * V6 는 {@code delivery_statement_import}(BE-009), V7 은 {@code sync_job_worker_lease}(430) 가 점유했으므로 이 작업은 V8 이다.
  */
 @Testcontainers
 class TransactionClassificationStorageMigrationTest {

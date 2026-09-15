@@ -162,6 +162,11 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 ### BE-009 명세 Import의 Financial 작업 큐 — 사용자 승인 구현, 2026-09-14
 
+2026-09-15 추가 · S15P21A308-241 / BE-010: 동일 IMPORT payload로 표준 POS CSV도 실행한다.
+파일 유형과 고정된 파서 기준은 Financial DB에서 조회하므로 Topic·Envelope·Payload는 변경하지 않는다.
+POS는 원본 계보·일별 집계·결과·완료를 원자 저장하고 `createdEvents=0/NOT_APPLIED`를 반환한다.
+소스 간 중복 재검사와 SKIP/ABORT는 [BE-010 Spec](specs/2026-09-15-import-validation-be010.md)을 따른다.
+
 S15P21A308-240 / BE-009의 [저장·완료 계약](specs/2026-09-14-delivery-statement-storage-contract-be009.md)은
 기존 `FINANCIAL_SYNC_REQUESTED`를 IMPORT 실행에도 사용한다. 새 Topic이나 Simulation 접수를 만들지 않는다.
 Financial `api`가 같은 트랜잭션에서 sync_job과 Outbox를 저장하고, 기존 batch Outbox Publisher가 발행한다.

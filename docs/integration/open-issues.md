@@ -350,6 +350,227 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 
 담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
 
+### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**로컬 구동에서 재현됨**)
+
+| | |
+| --- | --- |
+| 성격 | 운영 위험. BE-004-2 범위 밖이지만 그 스케줄러가 피해자다 |
+| 막히는 작업 | 없음 — 정상 상태에서는 드러나지 않는다 |
+| 결정권자 | 공용 설정(`application.yml`) 소유자 + Outbox 담당 |
+| 발견 | BE-004-2 로컬 구동 확인 (2026-09-15) |
+
+**증상** — `financial-batch` 가 살아 있는데 `QUEUED` Job 이 40초(스윕 주기의 4배) 동안
+집히지 않았다. 스케줄러가 등록돼 있고 직전 Job 은 정상 처리한 상태에서다.
+
+**원인 사슬**
+
+```
+Kafka 토픽이 없거나 브로커가 느리다
+  → OutboxPublishScheduler 가 메타데이터를 60초 대기하며 블록
+     TimeoutException: Topic FINANCIAL_SYNC_REQUESTED not present in metadata after 60000 ms
+  → @Scheduled 기본 풀이 1스레드 (pool size 설정이 어디에도 없다)
+  → QueuedSyncDispatchScheduler·SyncLeaseRecoveryScheduler 가 실행 슬롯을 못 얻는다
+```
+
+토픽을 만들자 즉시 해소됐다. **재현 조건은 "Outbox 발행이 오래 걸리는 것" 이지 토픽 부재가
+아니다** — 브로커가 느리거나 죽어도 같은 일이 난다.
+
+**왜 심각한가** — 수집이 늦어지는 것보다 **lease 회수가 멈추는 쪽**이 나쁘다.
+죽은 워커가 잡은 소스는 `sync_job_one_running_per_source_uq` 때문에 다음 Job 을 못 잡는데,
+회수 스케줄러가 굶으면 그 소스가 계속 막힌다. 수집 지연이 회수 지연을 낳고 회수 지연이
+수집 정지를 낳는다.
+
+**선택지**
+
+| 안 | 내용 | 비용 |
+| --- | --- | --- |
+| A | `spring.task.scheduling.pool.size` 를 올린다 | 가장 작다. 다만 `application.yml` 이 4개 서비스 공용이라 값 결정에 합의가 필요하다 |
+| B | 수집 스케줄러 둘에 전용 `TaskScheduler` 를 준다 | 격리가 확실하다. 스케줄러가 늘 때마다 같은 판단을 반복하게 된다 |
+| C | Outbox 발행 타임아웃을 줄인다 | 근본에 가깝다. 기존 코드라 그쪽 담당의 판단이 필요하다 |
+
+**BE-004-2 에서 고치지 않았다.** `application.yml` 은 공용이고 Outbox 타임아웃은 남의 코드다.
+
+**테스트로는 못 잡는다** — 테스트는 스케줄러를 끄고(`apseogage.sync.scheduler.enabled` 미설정)
+Kafka 도 띄우지 않는다. 1271건 통과 뒤 로컬 구동에서야 드러났다.
+
+### OI-045 · "현재 현금 합계 = 계좌 잔액 합계" 를 갱신하는 코드가 아직 없다 (**BE-004-2 완료 기준**)
+
+| | |
+| --- | --- |
+| 성격 | 담당 공백. BE-004-2 범위 밖이지만 그 완료 기준이다 |
+| 막히는 작업 | BE-004-2 완료 판정 |
+| 결정권자 | 김민서 (TWIN-01~06 담당과 동일인) |
+| 발견 | BE-004-2 4단계에서 완료 기준을 되짚다가 (2026-09-14) |
+
+BE-004-2 완료 기준 중 "현재 현금 합계가 계좌별 잔액 합계와 원 단위까지 일치" 를
+**어느 코드도 수행하지 않는다.**
+
+| | |
+| --- | --- |
+| 합계가 사는 자리 | `financial_twin_version.current_cash_balance` |
+| 읽는 코드 | `FinancialContextReader` · `TwinReadTool` · `MetricAssembler` — **읽기만 한다** |
+| 쓰는 코드 | **없다.** `financial/twin/` 은 `.gitkeep` 뿐이다 |
+| 담당 | TWIN-01~06 (BE-013 이후). 김민서 |
+| 선행 장애물 | **OI-040** — `financial_twin.store_id` 가 `NOT NULL` 이라 매장 없는 계좌의 Twin 을 만들 수 없다 |
+
+즉 SYNC-01(BE-004-2)이 만든 계좌 잔액은 정확한데, 그것을 합산해 Twin 버전에 넣는 쪽이
+아직 없다. **BE-004-2 범위에서 이 기준을 충족시킬 수 없다** — 다른 기능의 테이블에 쓰게 되고
+`twin/README.md` 가 선언한 소유 경계를 넘는다.
+
+**부분 수집일 때 일치가 깨지는가 — 아니다.** 잔액은 거래 조회가 아니라 **계좌 목록 응답**에서
+온다 (`NormalizedAccount.currentBalance`). 거래가 잘려도(`PARTIAL`) 잔액은 그 시점의 정확한
+값이다.
+
+**깨지는 경우는 따로 있다.**
+
+- 계좌 목록 조회 자체가 실패하면 그 소스의 모든 계좌에 `recordBalance` 가 돌지 않아
+  `financial_account.current_balance` 가 **직전 값으로 남는다**
+- 저장된 계좌가 제공자 목록에서 사라지면 그 계좌만 갱신되지 않는다
+
+두 경우 모두 `financial_account.last_synced_at` 이 멈춰 있어 **판별은 가능하다.**
+합계를 만드는 쪽이 그 시각을 함께 봐야 "지금 일치" 인지 "과거 값들의 합" 인지 구분할 수 있다.
+
+### OI-044 · 수집 스케줄러가 v53 표의 "Scheduler 는 api" 와 달리 batch 에 있다 (**되돌리지 말 것**)
+
+| | |
+| --- | --- |
+| 성격 | 문서-코드 불일치 기록. 결정은 끝났다 |
+| 결정권자 | 김민서 — **확정 2026-09-14** |
+| 근거 | `application-batch.yml`, `QueuedSyncDispatchScheduler`, `SyncLeaseRecoveryScheduler` |
+
+아키텍처 v53 은 배포 단위 책임을 이렇게 나눈다 (docker-compose 주석 · `application-{api,batch}.yml`).
+
+| | 책임 |
+| --- | --- |
+| api | 조회 API · Sync Job 접수 · **Scheduler** · Flyway · `FINANCIAL_SYNC_REQUESTED` 발행 |
+| batch | `FINANCIAL_SYNC_REQUESTED` 소비 · **수집**·정규화 · Twin 갱신 · Outbox 발행 |
+
+**SYNC-01 의 수집 스윕과 리스 회수는 batch 에만 켠다.** 표의 "Scheduler 는 api" 와 어긋나 보인다.
+
+**그렇게 한 이유** — 같은 표가 **수집을 batch 에 배정**했고, 스윕은 수집을 시작시키는 장치다.
+api 에 두면 api 가 제공자를 직접 호출하게 되어 표의 실질(누가 외부를 호출하고 누가 오래 도는가)이
+깨진다. 표의 "Scheduler" 항목은 Outbox 발행 스케줄러를 가리키는 것으로 읽히는데,
+**실제로 그 스케줄러조차 batch 에 있다** — `application-api.yml` 이 api 쪽을 명시적으로 끈다.
+즉 표의 그 칸은 이미 코드와 다르다.
+
+**Kafka 를 쓰지 않는 것도 표와 다르다.** 표는 batch 가 `FINANCIAL_SYNC_REQUESTED` 를 소비한다고
+적었지만 SYNC-01 은 `@Scheduled` 스윕만 쓴다 — 수집 Job 은 초 단위 반응이 필요 없고
+Outbox→Kafka 경로를 하나 더 만들면 실패 모드가 는다. 이벤트는 발행하되 **알림용**이고
+실행 신호가 아니다 (`sync/README.md`).
+
+**다음 사람에게** — 이 불일치는 버그가 아니다. 되돌리기 전에 이 항목을 읽어라.
+v53 표를 고칠 기회가 있으면 "Scheduler 는 api" 를 "HTTP 접수는 api · 주기 작업은 batch" 로
+바꾸는 것이 실제와 맞는다.
+
+### OI-043 · 부분 수집 Job 이 `SUCCEEDED` 라 화면에서 "완료" 로 읽힌다 (**4단계에서 결정**)
+
+| | |
+| --- | --- |
+| 성격 | 표시 계약 공백 |
+| 막히는 작업 | 없음 — 저장은 정확하다 |
+| 결정권자 | 김민서 |
+| 발견 | BE-004-2 `SyncJobWorker` 착수 승인 과정 (2026-09-14) |
+
+불완전 수집은 `sync_job.status = SUCCEEDED` 로 끝난다. Job 이 할 수 있는 일은 끝냈고,
+`FAILED` 로 두면 DS-01 의 `collectionGaps[CONNECTION_FAILED]` 가 실제로 받아온 구간까지
+실패로 칠하기 때문이다 (BE-004-2 결정 2).
+
+**그런데 화면은 `SUCCEEDED` 를 "완료" 로 읽는다.** 실제 상태는
+`data_source.connection_status = PARTIAL` 과 `sync_job.stage_progress` 에 있고,
+Job 상태만 보는 폴링 화면은 그것을 모른다.
+
+형제 집계(`SyncJobStatus.aggregate`)도 같은 문제를 갖는다 — 형제 전부가 `SUCCEEDED` 면
+집계도 `SUCCEEDED` 지만 그중 일부는 부분 수집일 수 있다.
+
+**결정 (2026-09-14, 4단계) — 계약을 건드리지 않고 내부 뷰에 싣는다.**
+
+`/internal/sync-jobs/{jobId}` 는 Financial 소유 내부 API 라 JOB-01 계약과 무관하다.
+거기에 다음을 실었다.
+
+- `partial` — 종료됐지만 일부만 확보한 형제가 있는가
+- `sources[].partial` · `sources[].errorCode` · `sources[].retriable` — 소스별 내역
+
+**공개 노출 여부는 JOB-01 소유자(최태선)가 정한다.** 필드는 이미 있으므로 gateway 가
+매핑할지 말지 고르면 되고, 우리가 계약 변경을 요청할 필요가 없다.
+
+**그리고 오늘 당장은 화면이 이미 답을 갖고 있다** — DS-01 이 `connection_status = PARTIAL` 과
+`collectionGaps` 를 낸다. 폴링 화면이 DS-01 을 함께 읽으면 계약 변경 없이 해결된다.
+
+**남은 약한 고리** — `partial` 판정이 `stage_progress` JSONB 파싱에 의존한다. 컬럼 하나를
+더하면 깔끔하지만, 이 값을 실제로 쓰는 곳이 생기기 전에 스키마를 늘리지 않기로 했다.
+공개 노출이 확정되면 그때 컬럼으로 올리는 것을 재검토한다.
+
+### OI-047 · 거래 조회를 구간 분할하지 않는다 — **리스 TTL 하한을 규정한다**
+
+| | |
+| --- | --- |
+| 성격 | Adapter 범위(INF-001). BE-004-2 는 막지 않는다 |
+| 막히는 작업 | 없음. 단 리스 TTL 산정이 이 값에 걸린다 |
+| 결정권자 | INF-001 담당 |
+| 발견 | BE-004-2 `SyncJobWorker` 착수 전 확인 (2026-09-14) |
+
+`SsafyFinancialAccountAdapter.fetchTransactions` 는 `startDate`~`endDate` 를 **한 번에**
+호출한다. 즉 36개월 최초 수집도 계좌당 호출 1회다.
+
+분할은 Adapter 책임이다 — 연결 기준 §1 이 "제공자별 조회 구간 제한은 **Adapter 에서
+변환·분할**하고 경계 중복을 제거한다" 로 정해뒀다. capability-matrix §2.4 는 12개월 일괄
+조회를 **10건 규모에서만** 확인했고 상한은 `UNKNOWN` 이다.
+
+잘려서 오면 `TransactionSlice.partial` 이 잡고 워커가 `PARTIAL` 로 기록하므로 데이터가
+조용히 틀어지지는 않는다. **다만 그 경우 36개월이 영원히 완전해지지 않는다** —
+워터마크가 전진하지 않아 다음 증분도 같은 지점에서 같은 크기의 요청을 보낸다.
+
+**리스 TTL 하한** — 분할되지 않은 단일 호출은 계좌 하나의 조회가 그만큼 오래 걸린다.
+워커는 슬라이스(=계좌) 사이에서만 heartbeat 를 치므로, **한 계좌 조회가 리스 TTL 을 넘으면
+살아 있는 워커가 회수당한다.**
+
+버텨야 하는 구간은 **계좌 하나 처리 시간**이지 계좌 수를 곱한 값이 아니다
+(2026-09-14 정정 — heartbeat 를 계좌마다 치기 때문이다).
+
+```
+TTL > max(계좌 목록 조회, 계좌 하나 처리) × 안전계수
+```
+
+현재 기본값은 **5분** (`apseogage.sync.lease-duration`). 계좌 하나 처리를 **60초로 추정**하고
+안전계수 5 를 곱한 값이며 **실측이 아니다.**
+
+**real 어댑터가 붙으면 36개월 단일 호출 소요를 실측해 TTL 을 다시 정한다.** 그때까지는
+`SyncLeaseRecoveryScheduler` 가 남기는 `원인=LEASE_EXPIRED` 로그 빈도를 본다 —
+그게 늘면 TTL 이 짧은 것이고, `원인=COLLECTION_FAILED` 가 늘면 제공자 쪽 문제다.
+두 로그가 `attempt_no` 소모 원인을 갈라 주는 유일한 근거다.
+
+### OI-046 · SYNC-01 이 조용히 제외한 소스를 응답이 말하지 않는다 (**presentation 단계에서 처리**)
+
+| | |
+| --- | --- |
+| 성격 | 계약 공백. 구현은 SYNC-01 presentation 단계 |
+| 막히는 작업 | 없음 — 접수·수집은 정상 동작한다 |
+| 결정권자 | 김민서 |
+| 발견 | BE-004-2 `SyncJobIntake` 구현 중 (2026-09-14) |
+
+`SyncJobIntake` 는 두 종류의 소스를 대상에서 뺀다.
+
+- `connection_status = DISCONNECTED` — `ConnectionStatus` 전이표에서 SYNC 사건 칸이 비어 있다
+- `syncType = INCREMENTAL` 인데 `collection_end_at` 이 없는 소스 — 증분의 시작 지점이 없다.
+  여기서 36개월을 대신 가져오면 사용자가 요청하지 않은 최초 수집이 조용히 돈다
+
+**전부 제외되면 `422 NO_CONNECTED_DATA_SOURCE` 라 사용자가 안다. 문제는 일부만 제외될 때다** —
+`202` 가 나가고 남은 소스만 수집되는데 응답 어디에도 빠진 소스가 없다. 사용자는 요청한 소스가
+전부 수집된 줄 안다. DS-01 을 열어 `collectedTo` 를 하나씩 비교해야 알 수 있다.
+
+`sync.md` 의 `202` 응답 Body 에는 `jobId`·`requestId`·`type`·`status`·`acceptedAt` 뿐이고
+제외 목록을 담을 필드가 없다. 필드를 더할지(`skipped[]`), 아니면 제외가 하나라도 있으면
+`422` 로 돌려보낼지 결정이 필요하다.
+
+**후자는 쓰기 어렵다** — 계좌는 연결됐고 POS 는 아직 최초 수집 전인 사업장이 `INCREMENTAL` 을
+부르면 아무것도 못 하게 된다. 그래서 현재 구현은 제외하고 진행하되 이 항목을 남긴다.
+
+**부분 처리 (2026-09-14, presentation 단계)** — 제외 규칙 자체는 `sync.md §4.2` 에 명시했다.
+이제 계약을 읽으면 무엇이 언제 빠지는지 알 수 있고, "몰랐다" 가 아니라 "알고 안 알린다" 가 됐다.
+
+**응답 필드는 아직 없다.** 그건 공개 응답 본문을 바꾸는 일이라 Gateway·프런트와 함께 정해야
+한다. 이 항목은 그때까지 열어 둔다.
+
 ### OI-040 · `financial_twin.store_id` 가 NOT NULL 인데 계좌는 매장이 없을 수 있다 — **BE-013 을 막는다**
 
 | | |
@@ -727,6 +948,11 @@ BE-003 의 완료 기준에 "일부 계좌 연결 실패가 전체 사업장 조
 > `SYNC-01` 로 수집하고 DB 를 갱신한다.
 
 ### OI-004 · 표준 POS 파일 유형 이름 불일치
+
+2026-09-15 · S15P21A308-241 / BE-010: 기존 공개 계약을 보존하는 2번 매핑을 구현한다.
+HTTP `POS_STANDARD` → DB `POS_SALES`이며 새 enum/DDL 변경은 없다.
+[BE-010 Spec](../specs/2026-09-15-import-validation-be010.md). 아래는 최초 발견 당시의 선택지이며
+공개 계약 REVIEW를 팀 전체 READY로 바꾸는 근거로 사용하지 않는다.
 
 | | |
 | --- | --- |
@@ -1287,6 +1513,14 @@ CHECK (used_at IS NULL OR (verification_status = 'VERIFIED'
 12개월 초기 수집이 통째로 죽고 사용자는 계좌 연결 자체를 못 한다.
 
 ### OI-023 · `pos_daily_sales` 유니크에 `data_source_id` 가 들어 있다 (중복 계상 위험)
+
+2026-09-15 · S15P21A308-241 / BE-010: 사용자가 재개한 공통 Import 작업에 앞서 제안한
+보수적 저장 기준을 적용한다. 같은 사업장·매장·일자·결제수단은 소스 간에도 비교하고,
+금액·취소·환불·순매출·주문 수·영업 여부가 같으면 제외, 다르면 행 오류로 기존 값을 보존한다.
+검증 후 Batch에서 공유 사업장 잠금 아래 재확인하고 정상 행·계보·완료를 원자 저장한다.
+DDL 유니크는 바꾸지 않는다. 기존 데이터 정리·미구현 실시간 POS 저장자·Twin의 소스 선택은
+남은 범위다. 따라서 파일 Import의 방어선 구현과 이 이슈의 전체 해소를 구분한다.
+[BE-010 Spec](../specs/2026-09-15-import-validation-be010.md). 아래는 최초 발견/결정 필요 기록이다.
 
 | | |
 | --- | --- |

@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import { PrototypeV7App } from './PrototypeV7App'
+import { renderPrototype } from './renderPrototype'
 
 afterEach(() => {
   cleanup()
@@ -12,7 +12,7 @@ it('미연동 배치 확정은 실제 결과로 이동하지 않고 명시적인
   window.scrollTo = vi.fn()
   window.location.hash = 'sim-place'
   const user = userEvent.setup()
-  render(<PrototypeV7App />)
+  renderPrototype()
   await user.click(screen.getByRole('button', { name: /결과 보기/ }))
   await user.click(screen.getByRole('button', { name: '이 배치로 확정' }))
   expect(window.location.hash).toBe('#sim-place')

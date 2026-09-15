@@ -32,6 +32,15 @@ import java.util.function.BooleanSupplier;
  * 실제로는 유효 후보 0건(INFEASIBLE에 가까운 상태이나, 이 클래스는 "계산 불가"와 "하드 제약
  * 불만족"을 구분하지 않고 둘 다 순위에서 제외한다 — 호출자가 {@code evaluatedCandidates}로
  * 원인을 구분한다)이 된다. 테스트에서 목업 값을 주면 정상 동작한다.
+ *
+ * <p><b>BE-035 — 한 번의 탐색에서 두 관점을 모두 수집한다.</b> {@code MAX_REVENUE} 축은 정책과
+ * 무관하게 계산되므로 실행 정책이 {@code KEEP_RESERVE}여도 분모만 있으면 {@code
+ * rankedMaxRevenueCandidates}를 함께 채운다. 반대는 성립하지 않는다 — {@code KEEP_RESERVE} 목표선의
+ * {@code reserveRatio}는 실행 정책이 {@code KEEP_RESERVE}일 때만 저장돼 있어(BE-032,
+ * {@link OperatingPolicy}), 정책이 {@code MAX_REVENUE}인 Run에서는 그 비율을 대신할 값이 없다.
+ * 그래서 {@code rankedCandidates}는 실행 정책이 {@code KEEP_RESERVE}일 때만 채워진다. 이 비대칭은
+ * "두 관점을 항상 대칭으로 계산할 수 있다"는 뜻이 아니라 "저장된 데이터로 계산 가능한 축만
+ * 계산한다"(0원·추정 금지, BR-007)는 원칙을 따른 결과다.
  */
 public final class AutoPlacementSearch {
 
@@ -82,8 +91,12 @@ public final class AutoPlacementSearch {
 	 * @param generatedCandidates 열거된 조합 수(FR-OPT-002)
 	 * @param evaluatedCandidates 카드 효과 전개까지 성공해 실제로 평가한 수
 	 * @param rejectedByConstraint Hard Constraint(Cash Gap) 위반으로 제거된 수
-	 * @param rankedCandidates {@code KEEP_RESERVE} 순위. 다른 유형이거나 {@code INFEASIBLE}이면 빈 리스트
-	 * @param rankedMaxRevenueCandidates {@code MAX_REVENUE} 순위. 다른 유형이거나 {@code INFEASIBLE}이면 빈 리스트
+	 * @param rankedCandidates {@code KEEP_RESERVE} 순위(BE-035). 실행 정책이 {@code KEEP_RESERVE}가
+	 *     아니면(reserveRatio 를 모른다) 또는 {@code goalEvaluable} 후보가 하나도 없으면 빈 리스트 —
+	 *     정책이 {@code MAX_REVENUE}여도 이 목록은 항상 비어 있다
+	 * @param rankedMaxRevenueCandidates {@code MAX_REVENUE} 순위(BE-035). {@code baselineRevenue}·
+	 *     {@code baselineOperatingExpense}(OQ-036)가 있으면 실행 정책과 무관하게 채워진다 — 정책이
+	 *     {@code KEEP_RESERVE}여도 계획 매출을 계산할 수 있으면 함께 담는다
 	 * @param searchComplete 대상 공간을 끝까지 봤는지
 	 * @param lockedCardConstraints {@code resultState=INFEASIBLE}일 때만 채운다(BE-034
 	 *     §구현범위 5, FR-OPT-010, OQ-044) — 모든 후보에 공통으로 들어간 잠금·직접 선택 카드의
@@ -109,6 +122,49 @@ public final class AutoPlacementSearch {
 			rankedCandidates = List.copyOf(rankedCandidates);
 			rankedMaxRevenueCandidates = List.copyOf(rankedMaxRevenueCandidates);
 			lockedCardConstraints = List.copyOf(lockedCardConstraints);
+		}
+	}
+
+	/**
+	 * BE-035 §구현범위 2·3·4 — 두 관점 순위에서 추천안·유사 후보·선정 근거를 조립한 영속화
+	 * 대상 후보 하나. {@link com.ssafy.apseogage.simulation.optimization.application
+	 * .OptimizationJobExecutor#selectForPersistence}가 만든다 — 이 레코드 자체는 domain 에 둬서
+	 * {@code JdbcOptimizationRunRepository}(infrastructure)가 application 계층을 몰라도 되게 한다.
+	 *
+	 * @param candidateId 배정 식별자 — 같은 배치면 두 관점에서 같은 값이다(중복 배치 판정에 쓴다)
+	 * @param perspective {@code KEEP_RESERVE} | {@code MAX_REVENUE}
+	 * @param rankNo 그 관점 안에서의 순위(1부터)
+	 * @param isDuplicate 같은 관점 안에서 상위 후보와 순위 기준 튜플이 완전히 같음(§구현범위 3)
+	 * @param selected 추천안 여부 — 관점당 최대 1건
+	 * @param duplicateAcrossProfiles 두 관점의 1등이 같은 배치라 하나로 합쳐졌음
+	 * @param selectionReason Backend 가 저장된 숫자로 결정론적으로 만든 문장(§구현범위 4, BR-013)
+	 * @param goalEvaluation 저장이 필요한 후보(추천안 최대 2개 + Job 소유 관점의 개선안 최대 10개,
+	 *     OQ-049 D1)에만 채워진다. 나머지는 {@code null} — 순위·배정만 저장되고
+	 *     {@code simulation_result_id}는 비운다
+	 */
+	public record PersistableCandidate(
+			String candidateId,
+			String perspective,
+			int rankNo,
+			boolean isDuplicate,
+			boolean selected,
+			boolean duplicateAcrossProfiles,
+			String selectionReason,
+			List<PlacementAssignment> assignments,
+			com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation goalEvaluation) {
+
+		public PersistableCandidate {
+			Objects.requireNonNull(candidateId, "candidateId");
+			Objects.requireNonNull(perspective, "perspective");
+			Objects.requireNonNull(selectionReason, "selectionReason");
+			assignments = List.copyOf(assignments);
+		}
+
+		/** {@code goalEvaluation}만 바꾼 복사본 — 계산 대상으로 뽑힌 후보에만 채운다. */
+		public PersistableCandidate withGoalEvaluation(
+				com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation goalEvaluation) {
+			return new PersistableCandidate(candidateId, perspective, rankNo, isDuplicate, selected,
+					duplicateAcrossProfiles, selectionReason, assignments, goalEvaluation);
 		}
 	}
 
@@ -157,17 +213,18 @@ public final class AutoPlacementSearch {
 					.toList();
 			String id = assignmentKey(assignment);
 
-			if (keepReserve) {
-				if (!result.goalEvaluable()) {
-					continue; // Hard Constraint는 통과했지만 목표 미달 여부를 모른다 — 순위에 못 넣는다
-				}
+			// BE-035 §구현범위 1 — 한 번의 탐색에서 두 관점을 모두 수집한다. 두 축은 서로 다른
+			// 전제조건을 갖는다: KEEP_RESERVE 는 실행 정책이 실제로 KEEP_RESERVE 여야 한다 —
+			// 목표선 비율(reserveRatio)은 그 정책에만 저장되어 있어(OperatingPolicy, MAX_REVENUE
+			// 는 reserveRatio 가 null 이다) 대체할 값이 없다. 반대로 MAX_REVENUE 축은 정책과
+			// 무관하게 계산되므로(PlannedRevenueCalculator 는 policy 를 받지 않는다) 실행 정책이
+			// KEEP_RESERVE 여도 baselineRevenue·baselineOperatingExpense 만 있으면 함께 수집한다.
+			if (keepReserve && result.goalEvaluable()) {
 				keepReserveCandidates.add(new KeepReserveCandidate(
 						id, result.shortfallTotal(), result.shortfallMonthCount(), result.minimumCashBuffer(),
 						placements));
-			} else {
-				if (!result.revenueResolved()) {
-					continue; // 계획 매출·운영비 분모가 없다(OQ-036) — 순위에 못 넣는다
-				}
+			}
+			if (result.revenueResolved()) {
 				maxRevenueCandidates.add(new MaxRevenueCandidate(
 						id, result.plannedRevenueTotal(), result.plannedOperatingResult(),
 						result.minimumCashBuffer(), placements));
@@ -192,14 +249,16 @@ public final class AutoPlacementSearch {
 				? OptimizationResultState.BEST_SO_FAR
 				: input.reduced() ? OptimizationResultState.BEST_IN_REDUCED : OptimizationResultState.OPTIMAL;
 
-		if (keepReserve) {
-			List<KeepReserveCandidate> ranked =
-					LexicographicRanking.rankKeepReserve(keepReserveCandidates, input.tolerance());
-			return new Result(state, generated, evaluated, rejected, ranked, List.of(), searchComplete, List.of());
-		}
-		List<MaxRevenueCandidate> ranked =
-				LexicographicRanking.rankMaxRevenue(maxRevenueCandidates, input.tolerance());
-		return new Result(state, generated, evaluated, rejected, List.of(), ranked, searchComplete, List.of());
+		// BE-035 — resultState 는 여전히 실행 정책(keepReserve)의 관점만으로 판정한다(위 feasible
+		// 분기). 여기서는 두 목록을 모두 순위화해 돌려준다 — 한쪽이 비어 있으면 각 랭킹 함수가
+		// 빈 리스트를 그대로 돌려준다(LexicographicRanking 의 candidates.isEmpty() 얼리 리턴).
+		List<KeepReserveCandidate> rankedKeepReserve = keepReserveCandidates.isEmpty() ? List.of()
+				: LexicographicRanking.rankKeepReserve(keepReserveCandidates, input.tolerance());
+		List<MaxRevenueCandidate> rankedMaxRevenue = maxRevenueCandidates.isEmpty() ? List.of()
+				: LexicographicRanking.rankMaxRevenue(maxRevenueCandidates, input.tolerance());
+		return new Result(
+				state, generated, evaluated, rejected, rankedKeepReserve, rankedMaxRevenue, searchComplete,
+				List.of());
 	}
 
 	/**

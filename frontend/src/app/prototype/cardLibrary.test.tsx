@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { PrototypeV7App } from './PrototypeV7App'
+import { renderPrototype } from './renderPrototype'
 import { cardsFromLegacy } from '@/features/scenario-draft/cardDraft'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 
@@ -15,7 +15,7 @@ afterEach(() => {
 
 const openPick = () => {
   window.location.hash = 'sim-pick'
-  render(<PrototypeV7App />)
+  renderPrototype()
   return userEvent.setup()
 }
 const amountInput = () => screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' })

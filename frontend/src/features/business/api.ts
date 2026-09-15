@@ -29,6 +29,12 @@ export const businessApi = {
   list: () => apiFetch<BusinessPageResponse>('/businesses'),
 
   /**
+   * BIZ-02. 목록(`BusinessSummary`)에는 업종·최소 유지 잔액이 없다 — 그 값이 필요하면
+   * 선택한 사업장 하나를 여기서 읽는다.
+   */
+  get: (businessId: string) => apiFetch<BusinessResponse>(`/businesses/${businessId}`),
+
+  /**
    * BIZ-01. 같은 시도의 재전송은 같은 키여야 사업장이 둘 생기지 않는다 —
    * 키 수명은 호출자가 관리한다.
    */

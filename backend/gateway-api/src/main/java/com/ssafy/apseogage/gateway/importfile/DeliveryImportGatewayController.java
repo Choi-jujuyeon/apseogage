@@ -21,14 +21,14 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping(value="/api/v1/businesses/{businessId}",produces=MediaType.APPLICATION_JSON_VALUE)
-@Tag(name="Delivery Import",description="BE-009 쿠팡이츠 XLSX 명세 저장. Job 조회/재시도는 Financial IMPORT만 지원한다.")
+@Tag(name="File Import",description="쿠팡이츠 XLSX 명세와 POS 표준 CSV 저장. Job 조회/재시도는 Financial IMPORT만 지원한다.")
 public class DeliveryImportGatewayController {
     private final GatewayUserContext context;
     private final RestDeliveryImportClient client;
     public DeliveryImportGatewayController(GatewayUserContext context,RestDeliveryImportClient client) {
         this.context=context;this.client=client;
     }
-    @Operation(summary="파일 검증 (IMP-01)",description="DELIVERY_SETTLEMENT / COUPANG_EATS XLSX, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.")
+    @Operation(summary="파일 검증 (IMP-01)",description="DELIVERY_SETTLEMENT / COUPANG_EATS XLSX 또는 POS_STANDARD / POS_STANDARD CSV, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@Content(mediaType=MediaType.MULTIPART_FORM_DATA_VALUE,schema=@Schema(implementation=Upload.class)))
     @PostMapping(value="/stores/{storeId}/imports/validate",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Validation validate(@PathVariable String businessId,@PathVariable String storeId,
@@ -36,7 +36,7 @@ public class DeliveryImportGatewayController {
         @Parameter(hidden=true) @RequestParam String importType,@Parameter(hidden=true) @RequestParam String platform,
         @Parameter(hidden=true) HttpServletRequest request) {
         Scope scope=storeScope(request,businessId,storeId);
-        if(!"DELIVERY_SETTLEMENT".equals(importType) || !"COUPANG_EATS".equals(platform))
+        if(!supportedPair(importType,platform))
             throw new BusinessException(ErrorCode.UNSUPPORTED_FILE_TYPE);
         return client.validate(scope,file,importType,platform);
     }
@@ -99,5 +99,9 @@ public class DeliveryImportGatewayController {
     private static URI location(String businessId,String jobId) {
         if(jobId==null || !jobId.matches("job_[A-Za-z0-9]+")) throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
         return URI.create("/api/v1/businesses/"+businessId+"/jobs/"+jobId);
+    }
+    private static boolean supportedPair(String importType,String platform) {
+        return ("DELIVERY_SETTLEMENT".equals(importType) && "COUPANG_EATS".equals(platform))
+            || ("POS_STANDARD".equals(importType) && "POS_STANDARD".equals(platform));
     }
 }

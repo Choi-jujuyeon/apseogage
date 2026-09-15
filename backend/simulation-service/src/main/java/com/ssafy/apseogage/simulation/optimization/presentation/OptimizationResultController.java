@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.simulation.optimization.presentation;
 
+import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
@@ -10,7 +12,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,17 +28,12 @@ import org.springframework.web.bind.annotation.RestController;
  * OPT-02 내부 API (docs/api-spec/endpoints/opt.md [OPT-02], BE-033 Spec
  * 2026-09-14-be033-auto-placement-candidate-search).
  *
- * <p><b>이 컨트롤러가 채우는 필드는 {@code searchEvidence} 계열(generatedCandidates·
- * evaluatedCandidates·rejectedByConstraint·resultState·feasible)과 후보의 배정(rank·
- * modifiedConditions), 그리고 {@code resultState=INFEASIBLE}일 때의 {@code conflicts}·
- * {@code minimumRelaxations}(BE-034 §구현범위 5)뿐이다.</b> {@code opt.md} 본문이 예시로
- * 보여주는 {@code plans[].changes}·{@code metrics}·{@code selectionReason}·{@code tradeOff}·
- * {@code actions} 같은 Rescue Plan 서술 필드는 {@code optimization_candidate}의
- * {@code perspective}·{@code selection_reason}·{@code score}처럼 <b>이 저장(BE-033)이 채우지
- * 않는 컬럼</b>이라 여기서도 만들지 않는다(BE-035 범위, {@code JdbcOptimizationRunRepository}
- * 클래스 주석 참조). {@code minimumRelaxations}도 마찬가지로 "얼마나 모자란지"만 말하고 "어느
- * 제약을 얼마로 풀면 되는지"는 말하지 않는다 — 그건 제한 재탐색(원래 BE-036) 몫이며 이 계산은
- * 재탐색을 하지 않는다.
+ * <p>이 컨트롤러가 채우는 필드는 {@code searchEvidence} 계열(generatedCandidates·
+ * evaluatedCandidates·rejectedByConstraint·resultState·feasible), 후보의 배정(rank·
+ * modifiedConditions), {@code resultState=INFEASIBLE}일 때의 {@code conflicts}·
+ * {@code minimumRelaxations}(BE-034 §구현범위 5), 그리고 <b>{@code plans[]}(BE-035, 추천안
+ * 최대 2개)</b>다. {@code plans[].tradeOff}·{@code actions}는 채우지 않는다 — 선택 필드이고
+ * 생산자가 없다(Spec §구현범위 6).
  *
  * <p>호출자는 Gateway 뿐이다. 공개 프록시 신설은 이번 범위가 아니다(§CARD-06 컨트롤러와 같은 관례).
  */
@@ -46,9 +46,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class OptimizationResultController {
 
 	private final JdbcOptimizationRunRepository runs;
+	private final JdbcCardSnapshotRepository cards;
 
 	public OptimizationResultController(DataSource dataSource) {
 		this.runs = new JdbcOptimizationRunRepository(dataSource);
+		this.cards = new JdbcCardSnapshotRepository(dataSource);
 	}
 
 	@Operation(summary = "OPT-02 — 탐색 결과 조회", description = """
@@ -63,28 +65,33 @@ public class OptimizationResultController {
 		String publicId = PublicId.parse(PublicId.Prefix.OPTIMIZATION_RUN, optimizationId).value();
 		PersistedRun run = runs.findByPublicId(businessId, publicId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.OPTIMIZATION_NOT_FOUND));
-		return Response.of(run);
+		Map<String, CardSnapshot> cardsById = new LinkedHashMap<>();
+		for (CardSnapshot card : cards.findAll(run.scenarioVersionId())) {
+			cardsById.put(card.cardId(), card);
+		}
+		return Response.of(run, cardsById);
 	}
 
 	/**
-	 * CARD-06·OPT-02 공통 {@code searchEvidence} 필드 집합(card.md CARD-06 §2-1과 동일 이름).
-	 * {@code plans}는 아직 만들지 않는다 — 순위(rank)·배정만 있고 관점 분류·근거 문장은 BE-035 몫이다.
+	 * CARD-06·OPT-02 공통 {@code searchEvidence} 필드 집합(card.md CARD-06 §2-1과 동일 이름) +
+	 * BE-035 {@code plans[]}.
 	 */
 	public record Response(
 			String optimizationId, String scenarioId, long scenarioVersion, long twinVersion, String resultState,
 			boolean feasible, int generatedCandidates, int evaluatedCandidates, int rejectedByConstraint,
-			int retryCount, List<CandidateDto> candidates,
+			int retryCount, List<CandidateDto> candidates, List<PlanDto> plans,
 			List<JdbcOptimizationRunRepository.Conflict> conflicts,
 			List<JdbcOptimizationRunRepository.MinimumRelaxation> minimumRelaxations,
 			java.util.Map<String, Object> goalEvaluation,
 			String notice) {
 
-		static Response of(PersistedRun run) {
+		static Response of(PersistedRun run, Map<String, CardSnapshot> cardsById) {
 			return new Response(
 					run.optimizationId(), run.scenarioId(), run.scenarioVersion(), run.twinVersion(),
 					run.resultState(), run.feasible(), run.generatedCandidates(), run.evaluatedCandidates(),
 					run.rejectedByConstraint(), 0,
 					run.candidates().stream().map(CandidateDto::of).toList(),
+					PlanDto.of(run.candidates(), cardsById),
 					run.conflicts(), run.minimumRelaxations(),
 					// 저장해 둔 1등 후보의 월별 목표 평가를 그대로 내린다(V17) — 조회 시점에 다시
 					// 계산하지 않으므로 CARD-06 200 응답의 goalEvaluation 과 항상 같은 값이다.
@@ -94,10 +101,98 @@ public class OptimizationResultController {
 		}
 	}
 
-	/** {@code rank}·{@code modifiedConditions}만 있다 — 관점·선정 근거·metrics 는 BE-035 가 채운다. */
+	/** {@code rank}·{@code modifiedConditions}만 있다 — 관점·선정 근거·metrics 는 {@link PlanDto}가 채운다. */
 	public record CandidateDto(String candidateId, int rank, boolean selected, java.util.Map<String, String> modifiedConditions) {
 		static CandidateDto of(PersistedCandidate c) {
 			return new CandidateDto(c.candidateId(), c.rankNo(), c.selected(), c.modifiedConditions());
+		}
+	}
+
+	/**
+	 * OPT-02 {@code plans[]}(BE-035 §구현범위 6). 관점별 {@code selected=true} 후보에서만
+	 * 만든다 — 관점당 최대 1개, Run 전체 최대 2개(두 관점이 같은 배치면 1개로 합쳐진다).
+	 */
+	public record PlanDto(
+			String planId, String perspective, boolean duplicateAcrossProfiles, String selectionReason,
+			int rank, String title, List<Map<String, Object>> changes, List<Map<String, Object>> kept,
+			String simulationResultId, Map<String, Object> metrics) {
+
+		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById) {
+			List<PlanDto> plans = new ArrayList<>();
+			for (PersistedCandidate c : candidates) {
+				if (!c.selected()) {
+					continue;
+				}
+				// 리뷰 H-1′ — 다른 관점의 "1등"과 같을 때만 병합이다. 판정은 rank_no==1 로 잡는다
+				// (selected 가 아니다). rank_no 를 안 보고 modifiedConditions 만 비교하면, K=20
+				// 안에 같은 배치가 다른 순위로 다시 나타나는 흔한 경우까지 "동일 배치"로
+				// 오판정한다(v1.0 H-1, 거짓 양성). 반대로 selected 로 비교하면, 두 관점이 실제로
+				// 같은 배치일 때 병합되어 selected=false 로 낮아진 형제 행을 못 찾는다(v2.0 수정,
+				// 거짓 음성 — OptimizationJobExecutor.mergeDuplicateAcrossProfiles 참조).
+				// rank_no==1 은 병합 여부와 무관하게 그 관점의 1등을 가리키므로 둘 다 막는다.
+				boolean duplicateAcrossProfiles = candidates.stream()
+						.anyMatch(other -> other.rankNo() == 1 && !other.perspective().equals(c.perspective())
+								&& other.modifiedConditions().equals(c.modifiedConditions()));
+				String title = "KEEP_RESERVE".equals(c.perspective()) ? "지키기형 추천" : "최고 매출형 추천";
+				plans.add(new PlanDto(
+						c.candidateId(), c.perspective(), duplicateAcrossProfiles, c.selectionReason(), c.rankNo(),
+						title, buildChanges(c, cardsById), buildKept(c, cardsById),
+						c.resultPublicId(), buildMetrics(c)));
+			}
+			return plans;
+		}
+
+		/** 자동 배치 카드만 대상이다 — {@code modifiedConditions}가 그 카드들의 배정만 담는다. */
+		private static List<Map<String, Object>> buildChanges(
+				PersistedCandidate c, Map<String, CardSnapshot> cardsById) {
+			List<Map<String, Object>> changes = new ArrayList<>();
+			for (Map.Entry<String, String> e : c.modifiedConditions().entrySet()) {
+				CardSnapshot card = cardsById.get(e.getKey());
+				String title = card != null ? card.title() : e.getKey();
+				List<String> from = card == null
+						? List.of()
+						: card.executionMonths().stream()
+								.map(m -> m.month().toString()).distinct().sorted().toList();
+				Map<String, Object> change = new LinkedHashMap<>();
+				change.put("field", "executionMonths");
+				change.put("from", from);
+				change.put("to", List.of(e.getValue()));
+				change.put("label", title + " 실행 " + e.getValue() + "로 배치");
+				changes.add(change);
+			}
+			return changes;
+		}
+
+		/** 잠금·직접 선택 카드(자동 배치 대상이 아니었던 카드) — 이 후보에서도 그대로 유지된다(BR-041). */
+		private static List<Map<String, Object>> buildKept(
+				PersistedCandidate c, Map<String, CardSnapshot> cardsById) {
+			List<Map<String, Object>> kept = new ArrayList<>();
+			for (CardSnapshot card : cardsById.values()) {
+				if (c.modifiedConditions().containsKey(card.cardId())) {
+					continue; // 자동 배치 대상 — changes[] 에 이미 있다
+				}
+				Map<String, Object> item = new LinkedHashMap<>();
+				item.put("cardId", card.cardId());
+				item.put("label", card.title() + (card.locked() ? " 유지(잠금)" : " 유지"));
+				kept.add(item);
+			}
+			return kept;
+		}
+
+		/**
+		 * {@code additionalFinanceCost}·{@code scheduleDelayDays}·{@code newDebt}는 카드 전개
+		 * 비교(BE-025)의 몫이라 0으로 둔다 — {@code SimulationJobWorker.buildComparisonMetricsJson}
+		 * 과 같은 관례(그 계산이 아직 없을 때의 기본값, 지어낸 값이 아니다).
+		 */
+		private static Map<String, Object> buildMetrics(PersistedCandidate c) {
+			Map<String, Object> metrics = new LinkedHashMap<>();
+			metrics.put("firstCashGapAt", c.firstCashGapAt() == null ? null : c.firstCashGapAt().toString());
+			metrics.put("minimumBalance", c.minimumBalance());
+			metrics.put("safetyMargin", c.safetyMargin());
+			metrics.put("additionalFinanceCost", 0L);
+			metrics.put("scheduleDelayDays", 0);
+			metrics.put("newDebt", 0L);
+			return metrics;
 		}
 	}
 }

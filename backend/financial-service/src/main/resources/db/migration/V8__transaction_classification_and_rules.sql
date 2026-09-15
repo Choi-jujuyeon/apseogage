@@ -6,8 +6,8 @@
 --
 -- V4 는 account_verification_quota_index(BE-004), V5 는 settlement_assumptions(239 / BE-008),
 -- V6 는 delivery_statement_import(240 / BE-009) 가 점유했다. 착수 때 V5, 그 뒤 V6·V7 을 잡았지만
--- V5·V6 는 Develop 에 먼저 머지된 쪽이 가져갔고, V7 은 진행 중인 430(sync_job_worker_lease) 이
--- 들고 있어 V8 로 올렸다. 번호는 비어도 된다 — Flyway 는 순서만 본다. 이 파일은 어느 영속
+-- V5·V6 는 Develop 에 먼저 머지된 쪽이 가져갔고, V7 은 430(sync_job_worker_lease) 이 먼저 머지해
+-- 가져갔다 — V8 로 비켜 간 덕에 재배정이 없었다. Flyway 는 순서만 본다. 이 파일은 어느 영속
 -- DB 에도 적용된 적이 없어 번호만 바꿨다 — 적용됐다면 새 마이그레이션으로 정정해야 한다.
 --
 -- 이 파일이 하는 일 다섯.

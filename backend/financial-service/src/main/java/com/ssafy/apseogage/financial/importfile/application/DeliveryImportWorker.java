@@ -19,9 +19,10 @@ public class DeliveryImportWorker {
     private final ImportObjectStorage storage;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final PosFileImportSupport pos;
     private final CoupangEatsStatementParser parser=new CoupangEatsStatementParser();
-    public DeliveryImportWorker(DeliveryImportRepository repository, ImportObjectStorage storage,ObjectMapper mapper,Clock clock) {
-        this.repository=repository; this.storage=storage; this.mapper=mapper; this.clock=clock;
+    public DeliveryImportWorker(DeliveryImportRepository repository, ImportObjectStorage storage,ObjectMapper mapper,Clock clock,PosFileImportSupport pos) {
+        this.repository=repository; this.storage=storage; this.mapper=mapper; this.clock=clock; this.pos=pos;
     }
     public void process(EventEnvelope event) {
         if(!Topics.FINANCIAL_SYNC_REQUESTED.equals(event.eventType()) || event.schemaVersion()!=1 || event.businessId()<=0) throw new IllegalArgumentException("Unsupported import event");
@@ -47,8 +48,14 @@ public class DeliveryImportWorker {
         try {
             byte[] content=storage.read(snapshot.text("storage_location"));
             if(content.length>ImportObjectStorage.MAX_BYTES || !ImportDigest.bytes(content).equals(snapshot.text("file_hash"))) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-            var parsed=parser.parse(content);
-            if(!parsed.formatVersion().equals(snapshot.text("format_version")) || !ImportDigest.result(parsed).equals(snapshot.text("validation_result_hash"))
+            boolean isPos="POS_SALES".equals(snapshot.text("file_type"));
+            var posParsed=isPos?pos.parse(event.businessId(),content):null;
+            var parsed=isPos?null:parser.parse(content);
+            var metadata=DeliveryImportService.readMetadata(mapper,snapshot);
+            if(isPos) {
+                if(!PosFileImportSupport.FORMAT.equals(snapshot.text("format_version")) || !posParsed.digest().equals(snapshot.text("validation_result_hash"))
+                    || posParsed.rows().validRows().isEmpty() || ("ABORT_ALL".equals(snapshot.text("error_row_policy")) && !metadata.errors().isEmpty())) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+            } else if(!parsed.formatVersion().equals(snapshot.text("format_version")) || !ImportDigest.result(parsed).equals(snapshot.text("validation_result_hash"))
                     || parsed.rows().isEmpty() || parsed.errors().stream().anyMatch(e -> e.rowNumber()==0)
                     || ("ABORT_ALL".equals(snapshot.text("error_row_policy")) && !parsed.errors().isEmpty())) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
             repository.transaction(() -> {
@@ -59,6 +66,10 @@ public class DeliveryImportWorker {
                 if("SUCCEEDED".equals(current.text("job_status"))) { markProcessed(event); return null; }
                 if(!Set.of("RUNNING","QUEUED").contains(current.text("job_status")) || current.number("active_job_id")!=current.number("job_id")) return null;
                 repository.update("update financial.sync_job set current_stage='SAVING' where sync_job_id=?",current.number("job_id"));
+                Map<String,Object> summary;
+                if(isPos) {
+                    summary=pos.save(current,posParsed,new HashSet<>(metadata.excludedRows()),clock);
+                } else {
                 for(var row : parsed.rows()) {
                     String fingerprint=ImportDigest.framed("STATEMENT_FILE_ROW_V1",parsed.fileSha256(),row.sheetName(),row.rowNumber(),row.rowSha256());
                     long source=repository.insert("insert into financial.source_record(data_source_id,business_id,source_fingerprint,record_type,received_at,payload_location,payload_hash,record_status,created_at,updated_at,import_file_id,store_id) values (?,?,?,'DELIVERY_SETTLEMENT',?,?,?,'NORMALIZED',?,?,?,?) returning source_record_id",
@@ -66,14 +77,17 @@ public class DeliveryImportWorker {
                     repository.update("insert into financial.delivery_statement_row(import_file_id,source_record_id,business_id,store_id,sheet_name,row_number,format_version,amounts,source_cells,source_row_hash,created_at) values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?)",
                         current.number("import_file_id"),source,event.businessId(),store,row.sheetName(),row.rowNumber(),parsed.formatVersion(),mapper.writeValueAsString(row.amounts()),mapper.writeValueAsString(row.sourceCells()),row.rowSha256(),time(clock.instant()));
                 }
-                var summary=new LinkedHashMap<String,Object>();
-                summary.put("version",1); summary.put("appliedRows",parsed.rows().size()); summary.put("skippedRows",parsed.errors().size());
+                summary=new LinkedHashMap<String,Object>();
+                int invalid=(int)parsed.errors().stream().map(e -> e.sheetName()+":"+e.rowNumber()).distinct().count();
+                summary.put("version",1); summary.put("appliedRows",parsed.rows().size()); summary.put("skippedRows",invalid);
                 summary.put("duplicatedRows",0); summary.put("createdEvents",0); summary.put("cashFlowStatus","NOT_APPLIED");
                 summary.put("periodFrom",null); summary.put("periodTo",null); summary.put("warnings",ImportViews.warnings());
+                }
                 repository.update("update financial.import_file set status='SUCCEEDED',result_summary=?::jsonb,completed_at=?,updated_at=? where import_file_id=?",
                     mapper.writeValueAsString(summary),time(clock.instant()),time(clock.instant()),current.number("import_file_id"));
-                repository.update("update financial.sync_job set status='SUCCEEDED',current_stage='COMPLETED',progress_percent=100,processed_count=?,created_count=?,failed_count=?,completed_at=?,updated_at=?,error_code=null,error_message=null where sync_job_id=?",
-                    parsed.rows().size()+parsed.errors().size(),parsed.rows().size(),parsed.errors().size(),time(clock.instant()),time(clock.instant()),current.number("job_id"));
+                int applied=(Integer)summary.get("appliedRows"), skipped=(Integer)summary.get("skippedRows"), duplicates=(Integer)summary.get("duplicatedRows");
+                repository.update("update financial.sync_job set status='SUCCEEDED',current_stage='COMPLETED',progress_percent=100,processed_count=?,created_count=?,failed_count=?,duplicate_count=?,completed_at=?,updated_at=?,error_code=null,error_message=null where sync_job_id=?",
+                    applied+skipped+duplicates,applied,skipped,duplicates,time(clock.instant()),time(clock.instant()),current.number("job_id"));
                 markProcessed(event);
                 return null;
             });
@@ -82,7 +96,7 @@ public class DeliveryImportWorker {
             repository.transaction(() -> {
                 repository.lock(event.businessId()); Row row=scope(event.businessId(),store,jobId,importId);
                 if(!Set.of("RUNNING","QUEUED").contains(row.text("job_status")) || row.number("active_job_id")!=row.number("job_id")) return null;
-                ErrorCode code=failure instanceof BusinessException business && business.errorCode()==ErrorCode.VALIDATION_ERROR ? ErrorCode.VALIDATION_ERROR : ErrorCode.SERVICE_UNAVAILABLE;
+                ErrorCode code=failure instanceof BusinessException business && business.errorCode()!=ErrorCode.SERVICE_UNAVAILABLE ? ErrorCode.VALIDATION_ERROR : ErrorCode.SERVICE_UNAVAILABLE;
                 repository.update("update financial.sync_job set status='FAILED',progress_percent=0,processed_count=0,created_count=0,completed_at=?,updated_at=?,error_code=?,error_message=? where sync_job_id=?",
                     time(clock.instant()),time(clock.instant()),code.name(),code.message(),row.number("job_id"));
                 repository.update("update financial.import_file set status='FAILED',completed_at=?,updated_at=? where import_file_id=?",time(clock.instant()),time(clock.instant()),row.number("import_file_id"));

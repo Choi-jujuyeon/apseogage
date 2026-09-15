@@ -510,7 +510,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 
 ## DB 영향
 
-`V8` 이 필요하다. `V1`~`V6` 는 `origin/Develop` 에 있어 고치지 않고, `V7` 은 진행 중인 `430` 이 들고 있어 비운다.
+`V8` 이 필요하다. `V1`~`V7` 은 `origin/Develop` 에 있어 고치지 않는다.
 
 #### 번호 이력 — 세 번 옮겼다
 
@@ -519,7 +519,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | 착수 | `V4` 를 `account_verification_quota_index`(`BE-004`) 가 점유 → `V5` 를 잡았다 |
 | 그 뒤 | `settlement_assumptions`(`S15P21A308-239` / `BE-008`) 가 `Develop` 에 먼저 머지되며 `V5` 를 가져갔다 → `V6` 으로 올렸다 |
 | 다시 | `delivery_statement_import`(`S15P21A308-240` / `BE-009`) 가 `Develop` 에 먼저 머지되며 `V6` 을 가져갔다 → `V7` 로 올렸다 |
-| 또 | `430`(`sync_job_worker_lease`) 이 미머지 브랜치에서 `V7` 을 들고 있다 → 네 번째 충돌을 피해 `V8` 로 올렸다. Flyway 는 번호의 연속성을 요구하지 않는다 |
+| 또 | `430`(`sync_job_worker_lease`) 이 미머지 브랜치에서 `V7` 을 들고 있었다 → 네 번째 충돌을 피해 `V8` 로 비켜 갔다. 09-15 저녁 `430` 이 `V7` 로 먼저 머지돼 **재배정 없이** 지나갔다 |
 
 **번호만 바꿨다. 새 마이그레이션으로 쪼개지 않았다.** 적용된 마이그레이션이라면 그럴 수 없지만 이 파일은 아직 어디에도 적용되지 않았다.
 
@@ -538,6 +538,7 @@ CREATE UNIQUE INDEX ... ON financial.classification_rule
 | --- | --- |
 | `Develop` 의 `V5` | `settlement_assumption` · `settlement_assumption_revision` **신설** |
 | `Develop` 의 `V6` | `240` 배달 정산 명세 테이블 1개 **신설** |
+| `Develop` 의 `V7` | `430` `sync_job` 컬럼·인덱스 — 테이블 없음 |
 | 이 작업의 `V8` | `classification_rule` · `transaction_classification_change` · `cash_flow_event` |
 
 겹치는 테이블이 없어 실행 순서에 의존하지 않는다.

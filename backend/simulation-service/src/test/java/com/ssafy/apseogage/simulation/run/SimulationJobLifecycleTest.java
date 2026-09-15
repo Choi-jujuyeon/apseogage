@@ -91,7 +91,7 @@ class SimulationJobLifecycleTest {
 	private String accepted(String key) {
 		return intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
 				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION,
-				Map.of("months", 12), key, "req-" + key)).jobId();
+				Map.of("months", 12), key, "req-" + key, null)).jobId();
 	}
 
 	/** 워커가 실행 자격을 얻은 상태를 만든다. attempt 1, lease 는 {@code leaseUntil} 까지. */
