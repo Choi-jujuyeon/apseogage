@@ -52,9 +52,9 @@ class SimulationStorageMigrationTest {
 		// V2 저장 매핑 · V3~V6 Job 기반 · V7 카드 효과 메타데이터 · V8 두 해상도 결과 저장(BE-023) ·
 		// V9 Job 번호 · V10 카드/효과 ID · V11 시나리오 Snapshot/삭제 · V12 일별 confidence/events(BE-021~027) ·
 		// V13 dailyRisk/monthlyRisk.riskBasis(BE-021~027 보완) · V14 dataBasis.limitations(BE-021~027 보완) ·
-		// V16 optimization_run.reduction_rounds(AI-003).
+		// V15 optimization_run 탐색 근거·결과 상태(BE-033) · V16 optimization_run.reduction_rounds(AI-003).
 		// V1 자체는 재작성하지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(14);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(16);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -76,6 +76,10 @@ class SimulationStorageMigrationTest {
 				.isEqualTo("0");
 		assertThat(scalar("SELECT count(*) FROM information_schema.columns WHERE table_schema='simulation' AND column_name IN ('run_duration_months','period_anchor','operating_policy') AND column_default IS NOT NULL"))
 				.isEqualTo("0");
+		// V16 — reduction_rounds는 NOT NULL DEFAULT 0이라 기존 행에도 기본값이 채워진다(AI-003, OQ-045).
+		assertThat(scalar("SELECT is_nullable || ':' || column_default FROM information_schema.columns "
+				+ "WHERE table_schema='simulation' AND table_name='optimization_run' AND column_name='reduction_rounds'"))
+				.isEqualTo("NO:0");
 	}
 
 	@ParameterizedTest

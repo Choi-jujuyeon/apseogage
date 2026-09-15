@@ -49,7 +49,7 @@ GET /internal/simulation-results/{resultId}?businessId={businessId}&storeId={sto
 |---|---|
 | `historicalActualMonthly` | 항상 빈 배열 — Financial 소유, 생산자 없음 |
 | `scenarioMonthly[].revenue` / `operatingExpense` | 항상 없음(JSON 직렬화 시 키 자체가 빠진다) — 엔진이 손익 축을 만들지 않는다 (`OQ-036`) |
-| `improvementSuggestions` | 항상 빈 배열 — `BE-035`·`BE-036` 소유, 아직 계산되지 않는다 |
+| `improvementSuggestions` | 항상 빈 배열 — **`BE-035` 소유**, 아직 계산되지 않는다. BE-035 완료 시 `optimization_candidate`(`is_duplicate=false`) 상위 10개를 순위순으로 싣는다. 조회 시점 Engine 재실행이 아니라 **저장된 후보 조회**다 (2026-09-14 OQ-043) |
 | `dataBasis.actualRange` / `confidence` | 항상 없음 — 저장 경로가 없다 |
 | `dataBasis.limitations` | `MonthlyProjection.limitations` 를 그대로 저장·조회한다(`simulation_result.data_basis_limitations` JSONB, V14). 값이 없으면 빈 배열 |
 | `operatingPolicy` / `goalEvaluation` / `comparisonMetrics` | `BASELINE`(정책 없음)이면 없음. 응답의 `null` 은 Jackson 기본 설정(`NON_NULL`)에 따라 키 자체가 빠지는 형태로 나간다 |

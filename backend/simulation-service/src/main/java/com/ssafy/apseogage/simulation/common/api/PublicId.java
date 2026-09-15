@@ -150,6 +150,10 @@ public record PublicId(String value) {
 		BASELINE("bsl_"),
 		/** 백테스트 — simulation.backtest_run */
 		BACKTEST("bt_"),
+		/** 자동 배치 탐색 실행 — simulation.optimization_run (BE-033, OPT-02 {@code optimizationId}) */
+		OPTIMIZATION_RUN("opt_"),
+		/** 자동 배치 후보 — simulation.optimization_candidate (BE-033, OPT-02 {@code plans[].planId}) */
+		OPTIMIZATION_CANDIDATE("cnd_"),
 
 		/** 알림 — notification.alert */
 		ALERT("alt_");

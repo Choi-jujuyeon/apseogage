@@ -26,7 +26,6 @@
 | [BE-024](../요구사항%20정의서.md#work-be-024) | 진단·Dashboard·운영 목표 핵심 지표 계산 구현 | 최태선 | Highest | FR-TWIN-014, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020 |
 | [BE-025](../요구사항%20정의서.md#work-be-025) | 기본 예상·계획 1개 비교와 원인 기여도 계산 구현 | 최태선 | Highest | FR-TWIN-013, FR-TWIN-014 |
 | [BE-040](../요구사항%20정의서.md#work-be-040) | 복수 사업장 권한·개인정보 마스킹·감사 보안 하드닝 | 최주연 | Highest | FR-TWIN-016 |
-| [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-TWIN-015, FR-TWIN-021 |
 | [BE-045](../요구사항%20정의서.md#work-be-045) | 알림 읽음·중복 억제·기본 임계값 API 구현 | 박재명 | High | FR-TWIN-015 |
 | [FE-002](../요구사항%20정의서.md#work-fe-002) | 반응형 앱 셸·사업장 선택·맥락형 이동 구조 구현 | 최주연 | High | FR-TWIN-016 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-014, FR-TWIN-015, FR-TWIN-016, FR-TWIN-017, FR-TWIN-018, FR-TWIN-019, FR-TWIN-020, FR-TWIN-022 |

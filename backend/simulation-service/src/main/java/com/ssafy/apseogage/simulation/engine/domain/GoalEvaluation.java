@@ -14,8 +14,11 @@ import java.util.Objects;
  * {@code min(monthly[].endingBalance - monthly[].targetBalance)}와 인용값이 같은지 검증하고,
  * 다르면 {@link IllegalArgumentException}이다 — Worker는 이 예외를 {@code ENGINE_ERROR}로 옮긴다.
  *
- * <p>{@code totalRevenue}·{@code totalOperatingResult}·{@code hardConstraintsSatisfied}는 이
- * Spec의 생산 범위 밖이다(OQ-036, BE-034 미구현) — 항상 {@code null}이고 0·false 로 가장하지 않는다.
+ * <p>{@code totalRevenue}·{@code totalOperatingResult}는 이 Spec의 생산 범위 밖이다(OQ-036) —
+ * 항상 {@code null}이고 0으로 가장하지 않는다. {@code hardConstraintsSatisfied}는 BE-034부터
+ * {@link MonthlyRisk#firstCashGapMonth()}로 채운다 — Hard Constraint는 Cash Gap 하나이며(OQ-042
+ * 2안, BR-005·BR-046) 월말 보유 목표 미달은 이 값에 포함하지 않는다(아래 {@code shortfallMonthCount}가
+ * 그 몫이다).
  *
  * @param monthly 기준월 포함 12개(목표를 평가할 수 없으면 빈 리스트)
  * @param shortfallMonthCount {@code shortfall > 0}인 월 수
@@ -23,7 +26,8 @@ import java.util.Objects;
  * @param minimumGoalMargin {@link MonthlyRisk#minimumGoalMargin()}의 인용값. 평가 불가면 {@code null}
  * @param totalRevenue 12개월 계획 매출 합계. 생산자가 없어 항상 {@code null} (OQ-036)
  * @param totalOperatingResult 모델 포함 운영손익 합계. 생산자가 없어 항상 {@code null} (OQ-036)
- * @param hardConstraintsSatisfied Hard Constraint 평가 결과. BE-034 미구현이라 항상 {@code null}
+ * @param hardConstraintsSatisfied Cash Gap(월말 잔액 &lt; 0원) 미발생 여부. {@code status=NOT_EVALUABLE}면
+ *     {@code null} (BE-034, FR-SIM-005·BR-005)
  * @param status MET / TARGET_SHORTFALL / INFEASIBLE / NOT_EVALUABLE
  * @param riskResolution DAILY / MONTHLY / MIXED. 이 계산 경로는 항상 {@code MONTHLY}
  * @param limitations 평가 한계 목록
@@ -115,8 +119,9 @@ public record GoalEvaluation(
 		}
 
 		Status status = shortfallCount > 0 ? Status.TARGET_SHORTFALL : Status.MET;
+		Boolean hardConstraintsSatisfied = risk.firstCashGapMonth() == null;
 		return new GoalEvaluation(monthly, shortfallCount, totalShortfall, risk.minimumGoalMargin(),
-				null, null, null, status, "MONTHLY", List.of());
+				null, null, hardConstraintsSatisfied, status, "MONTHLY", List.of());
 	}
 
 	/** MET / TARGET_SHORTFALL / INFEASIBLE / NOT_EVALUABLE (prototype-v6.md §3). */
