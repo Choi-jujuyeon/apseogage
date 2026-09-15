@@ -136,25 +136,44 @@ public class CardStorageService {
      * 있으면(허용 월을 아직 안 정한 초안) 검사하지 않는다.
      */
     private static CardPatch toPatch(TimelineMove move, OffsetDateTime now) {
-        var execMonths = move.executionMonths().stream().sorted().toList();
+        var schedule = schedule(move.scheduleMode(), move.executionMonths(), move.allowedMonths(), move.runDurationMonths(), now);
+        return CardPatch.builder()
+                .scheduleMode(CardPatch.Change.of(move.scheduleMode()))
+                .executionMonths(CardPatch.Change.of(schedule.executionMonths()))
+                .allowedMonths(CardPatch.Change.of(schedule.allowedMonths()))
+                .runDurationMonths(CardPatch.Change.of(move.runDurationMonths()))
+                .build();
+    }
+    /** 정렬·검증이 끝난 실행 일정. {@link #schedule}의 결과다. */
+    public record Schedule(List<CardSnapshot.ExecutionMonth> executionMonths, List<CardSnapshot.AllowedMonth> allowedMonths) {
+        public Schedule { executionMonths=List.copyOf(executionMonths); allowedMonths=List.copyOf(allowedMonths); }
+    }
+    /**
+     * Raw 시작 월 목록을 저장 형태로 바꾸고 일정 규칙을 검사한다 — 위 {@link #toPatch} 주석의 규칙 그대로다.
+     * CARD-07 승인과 CARD-02 카드 추가(공개 API 배선, S15P21A308-300)가 같은 판정을 받도록 한 곳에 둔다.
+     * 두 경로가 따로 검사하면 같은 입력이 한쪽에선 {@code 422 INVALID_EXECUTION_MONTHS}, 다른 쪽에선
+     * {@code 400}이 된다.
+     *
+     * <p>{@code runDurationMonths}가 {@code null}이면(일정 미선택 초안, CARD-02 {@code INCOMPLETE}) 회차
+     * 겹침은 검사할 수 없으므로 건너뛴다. CARD-07은 {@link TimelineMove}가 {@code null}을 거부하므로
+     * 이 분기를 타지 않는다.
+     */
+    public static Schedule schedule(String scheduleMode, List<YearMonth> executionMonths, List<YearMonth> allowedMonths,
+            Integer runDurationMonths, OffsetDateTime now) {
+        var execMonths = executionMonths.stream().sorted().toList();
         rejectDuplicates(execMonths);
-        rejectOverlap(execMonths, move.runDurationMonths());
-        if ("AUTO_PLACED".equals(move.scheduleMode()) && !move.allowedMonths().isEmpty()
-                && !new HashSet<>(move.allowedMonths()).containsAll(execMonths)) {
+        if (runDurationMonths != null) rejectOverlap(execMonths, runDurationMonths);
+        if ("AUTO_PLACED".equals(scheduleMode) && !allowedMonths.isEmpty()
+                && !new HashSet<>(allowedMonths).containsAll(execMonths)) {
             throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
         }
         var execs = new ArrayList<CardSnapshot.ExecutionMonth>();
         for (int i=0;i<execMonths.size();i++) {
-            execs.add(new CardSnapshot.ExecutionMonth(execMonths.get(i),move.scheduleMode(),true,now,null,i,now));
+            execs.add(new CardSnapshot.ExecutionMonth(execMonths.get(i),scheduleMode,true,now,null,i,now));
         }
-        var allowed = move.allowedMonths().stream().sorted()
+        var allowed = allowedMonths.stream().sorted()
                 .map(m -> new CardSnapshot.AllowedMonth(m,now)).toList();
-        return CardPatch.builder()
-                .scheduleMode(CardPatch.Change.of(move.scheduleMode()))
-                .executionMonths(CardPatch.Change.of(List.copyOf(execs)))
-                .allowedMonths(CardPatch.Change.of(allowed))
-                .runDurationMonths(CardPatch.Change.of(move.runDurationMonths()))
-                .build();
+        return new Schedule(execs, allowed);
     }
     private static void rejectDuplicates(List<YearMonth> sortedMonths) {
         for (int i=1;i<sortedMonths.size();i++) {

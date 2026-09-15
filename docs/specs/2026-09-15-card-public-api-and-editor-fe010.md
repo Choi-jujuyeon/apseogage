@@ -71,7 +71,9 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 | `CARD-02` 카드 추가 | `CardStorageService.add` | `POST /internal/scenarios/{scenarioId}/cards` |
 | `CARD-03` 수정·비활성·잠금 | `CardStorageService.update` | `PATCH /internal/scenarios/{scenarioId}/cards/{cardId}` |
 | `CARD-04` 삭제 | `CardStorageService.delete` | `DELETE /internal/scenarios/{scenarioId}/cards/{cardId}` |
-| `CARD-05` 탐색 정책 수정 | (BE-032 저장 계층) | `PUT /internal/scenarios/{scenarioId}/search-policy` |
+
+**`CARD-05` 는 이 MR 에서 뺐다 (결정 ⑤).** `UPDATE simulation.search_policy` 는 `remapCopiedPolicies` 안에만 있고
+`ScenarioStorageService` 에 정책 쓰기 유스케이스가 없다 — 배선이 아니라 application·infrastructure 신설이다.
 
 `/internal/scenarios` 는 `InternalTimelineController`(CARD-07)·`InternalScenarioPreviewController`
 (CARD-08)가 이미 쓰는 접두사다. **같은 접두사에 붙인다.**
@@ -87,8 +89,7 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 | `CARD-02` | `POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/cards` | 사업장 + 매장 |
 | `CARD-03` | `PATCH .../cards/{cardId}` | 사업장 + 매장 |
 | `CARD-04` | `DELETE .../cards/{cardId}` | 사업장 + 매장 |
-| `CARD-05` | `PUT .../search-policy` | 사업장 + 매장 |
-| `CARD-06` | `POST .../operating-profile` | 사업장 + 매장 |
+| `CARD-06` | `POST .../operating-profile` | 사업장 + 매장. **공개 본문 4개 필드만 골라 새 객체를 만들고 검증된 `businessId`·`storeId`·경로 `scenarioId` 를 주입한다** — 내부 Controller 가 범위를 본문으로 받기 때문이다. 클라이언트가 본문에 넣은 범위 값은 병합하지 않고 폐기한다 |
 | `CARD-07` | `PATCH .../timeline` | 사업장 + 매장 |
 | `CARD-08` | `POST .../preview` | 사업장 + 매장 |
 
@@ -118,6 +119,12 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 - **DB Schema 변경** — 카드 테이블은 `V1`·`V2`·`V7`·`V10` 에 이미 있다
 - **`common.md §13.2` 헤더 규약 전면 통일** — 결정 ②가 별도 이슈로 넘겼다 (§후속 작업)
 - **`RestDeliveryImportClient`(240)의 `InternalRestSupport` 이관** — 결정 ③ 조건 2. 담당자에게 공유만 한다
+- **`CARD-05` 탐색 정책 수정** — 결정 ⑤. 저장 유스케이스가 없고 `searchableSchedules` 의 저장 위치가 미정이라 자기 Spec 을 갖는다
+- **`CARD-02` `Idempotency-Key` 재사용 저장** — 결정 ④. Migration 이 필요해 후속 이슈다
+- **`OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION` · `CARD_LIMIT_EXCEEDED` 오류 코드** — `card.md` 에는 있지만 **어느 서비스도 던지지 않는다.** Gateway 화이트리스트에 넣지 않는다. 던지는 쪽이 생길 때 함께 추가한다
+- **`SETTLEMENT_DELAY` 효과** — 저장 어휘에 대응하는 `effectType` 이 없다(결정 ⑥ 표). `400 VALIDATION_ERROR` 로 거절하고 MVP 제외를 명시한다
+- **내부 `5xx` 코드의 통과** — `InternalRestSupport.mapped` 는 438 과 같이 **4xx 만** 공개 코드로 옮긴다. `CARD-06` 의 `503 SIMULATION_INTAKE_UNAVAILABLE`·`CARD-08` 의 `503 ENGINE_UNAVAILABLE` 은 Gateway 를 지나며 `503 SERVICE_UNAVAILABLE` 로 합쳐진다. 상태는 같고 코드만 잃는다 — FE 의 재시도 안내는 동작한다. 5xx 코드 통과가 필요해지면 헬퍼를 `HttpStatusCodeException` 으로 넓히는 별도 변경이다
+- **`CARD-06` 이 실제로 던지는 `NO_SEARCHABLE_VARIABLE`·`NO_VALID_PLACEMENT`** 는 위 "던지지 않는 코드" 규칙의 **반대** 경우라 Gateway `ErrorCode` 에 **추가**하고 화이트리스트에 넣는다 (`OperatingProfileService`·`OptimizationJobExecutor` 가 던진다)
 
 ## 핵심 설계
 
@@ -238,11 +245,11 @@ FE 는 `409` 를 **에러 토스트로 끝내지 않는다.** 최신 스냅샷�
 `INCOMPLETE` 카드로 저장되며 `missingFields` 를 돌려준다(CARD-02 처리 규칙). FE 는 이 둘을 다르게
 보여 준다 — 미완성은 "아직 안 채웠다"이고 `400` 은 "잘못 채웠다"다.
 
-### 5. `Idempotency-Key` — 생성 POST 에만, 재시도는 기존 응답 재사용
+### 5. `Idempotency-Key` — 이번 MR 은 전달·검증까지 (결정 ④)
 
-- `CARD-02`(카드 추가)에 **필수**다. 누락은 `400 VALIDATION_ERROR` (`common.md §7·§8`)
-- 같은 키 + 같은 본문 재시도 → **기존 카드와 기존 응답을 그대로 돌려준다.** 카드가 둘 생기지 않는다
-- 같은 키 + 다른 본문 → `409 IDEMPOTENCY_KEY_REUSED`
+- `CARD-02`(카드 추가)에 **필수**다. Gateway 가 UUID 형식을 검증하고 누락·형식 오류는 `400 VALIDATION_ERROR` (`common.md §7·§8`). 헤더는 내부 호출에 그대로 실린다
+- **재사용(같은 키 재시도 → 기존 카드·응답 반환)은 이 MR 에 없다.** Simulation 에 착지점이 없다 — `CardStorageService.add` 에 키 인자가 없고 `card/`·`scenario/` 에 멱등 처리가 0건이다. 팀 선례(BR-022)는 "DB UNIQUE 로 판정, Redis 아님"이므로 구현하려면 `scenario_card` 에 키 컬럼 + UNIQUE 와 `add(key)` 변경, 즉 Migration 이 필요하다. **후속 이슈로 뺀다** (§후속 작업). `card.md` CARD-02 처리 규칙과의 편차로 기록한다
+- 같은 키 + 다른 본문 → `409 IDEMPOTENCY_KEY_REUSED` 도 같은 후속이다. 이번 MR 에서는 두 번째 요청이 그냥 두 번째 카드를 만든다 — **FE-010 은 POST 를 자동 재시도하지 않는다**
 - `CARD-03`·`CARD-04`·`CARD-05` 는 `If-Match` 로 충분하다. **멱등 키를 붙이지 않는다** — 대상 자원이 이미 식별돼 있어 중복이 새 자원을 만들지 않는다
 - `CARD-08` Preview 는 쓰기가 없다. 멱등 키도 `If-Match` 도 없다
 
@@ -280,7 +287,7 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 
 | 대상 | 변경 |
 |---|---|
-| `endpoints/card.md` CARD-01~08 | **외부 계약 변경 없음.** 상태 표기만 구현 반영 |
+| `endpoints/card.md` CARD-01~08 | **외부 계약 변경 없음.** 상태는 `REVIEW` 그대로 둔다 — README §상태 값 상 `READY` 는 FE·BE·AI·DB 담당자 합의 뒤에 담당자가 바꾸는 값이라 이 MR 이 임의로 올리지 않는다. CARD-02 처리 규칙에 결정 ⑦(카드 확정 도출)과 결정 ④(키 재사용은 후속) 편차를 적었다 |
 | `internal/simulation.md` | CARD-01~05 내부 계약 추가(헤더 방식). "Gateway 프록시는 아직 없다" 문단을 **실제 상태로 갱신**. **과도기 규칙 명시** — "CARD-01~05·07·08 은 헤더(`InternalContext`), CARD-06 은 본문 필드 유지, 전면 통일은 별도 이슈" |
 | Gateway | 공개 라우트 8개 신설 |
 | `frontend/src/shared/api/schema.d.ts` | 재생성 (레인 B 소유 — 레인 A 는 건드리지 않는다) |
@@ -304,7 +311,7 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 | Redis 권한 캐시 miss | Auth Internal REST 조회. **DB fallback 없음** |
 | Redis·Auth 동시 장애 | fail-closed `5xx`. 통과시키지 않는다 |
 | `Idempotency-Key` 누락 (CARD-02) | `400 VALIDATION_ERROR` |
-| 같은 키 재시도 | 기존 카드·응답 재사용. 새로 만들지 않는다 |
+| 같은 키 재시도 | **이번 MR 은 재사용하지 않는다** (결정 ④, 후속). 키 형식 검증과 전달만 한다 |
 | `If-Match` 불일치 | `409 VERSION_CONFLICT`. FE 는 최신 스냅샷을 다시 읽어 나란히 보여 준다 |
 | 잠긴 카드 자동 이동 | `422 CARD_LOCKED` |
 | 일정 미선택 | 오류가 아니다. `INCOMPLETE` 저장 + `missingFields` |
@@ -325,8 +332,9 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 - [ ] 남의 `businessId` → `404`. 없는 `businessId` 와 **응답이 구별되지 않는다**
 - [ ] 사업장은 맞고 `storeId` 가 남의 것 → `404`
 - [ ] `If-Match` 를 낡은 버전으로 → `409 VERSION_CONFLICT`, 저장되지 않는다
-- [ ] 같은 `Idempotency-Key` 2회 → 카드가 **하나만** 생성되고 두 응답이 같다
-- [ ] 같은 키 + 다른 본문 → `409 IDEMPOTENCY_KEY_REUSED`
+- [ ] `Idempotency-Key` 가 UUID 형식이 아니면 `400`, 내부 호출이 일어나지 않는다
+- [ ] 유효한 `Idempotency-Key` 가 내부 호출 헤더에 **그대로** 실린다
+- ~~같은 `Idempotency-Key` 2회 → 카드가 하나만~~ · ~~같은 키 + 다른 본문 → `409`~~ — **후속 이슈** (결정 ④). 이 MR 에서는 검증하지 않는다
 - [ ] 잠긴 카드 자동 이동 → `422 CARD_LOCKED`
 - [ ] `Idempotency-Key` 누락 → `400`
 - [ ] Redis·Auth 동시 장애 → `5xx`. **통과하지 않는다**
@@ -398,7 +406,72 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 헬퍼의 단위 테스트는 **새로 둔다** — REC 테스트에서 옮기지 않는다. REC 테스트는 경로 전체를
 지키는 역할이 따로 있다.
 
+④ **`CARD-02` `Idempotency-Key` 는 전달·검증까지 (2026-09-15).** 재사용 저장은 Simulation 에 착지점이
+없어 Migration 을 요구하므로 후속 이슈다. 상세는 §핵심 설계 5.
+
+⑤ **`CARD-05` 는 이 MR 에서 제외 (2026-09-15).** 정책 쓰기 유스케이스가 없고 `searchableSchedules[].allowedMonths`
+를 카드 행에 쓸지 `searchable_variables` jsonb 에 쓸지 미정이다. 자기 Spec 을 갖는다. FE-010 의 5단계 핵심
+(카드·타임라인·운영 유형·미리보기)은 `CARD-06`·`07`·`08` 로 동작한다.
+
+⑥ **공개 효과 어휘 ↔ 저장 어휘 어댑터를 아래 표대로 구현하고 `card-effect.md` 에 "저장 어휘 매핑" 절로 기록한다 (2026-09-15).**
+`card-effect.md:114` 가 "API·DB Enum 은 동일하다고 가정하지 않는다 … 저장 Adapter 는 해당 CRUD 구현에서 계약 전체와
+대조한다"고 이 작업에 위임했는데 표가 어디에도 없었다. `PresetInputMappingPolicy` 는 조합의 지원 여부만 판정하고
+`prototype-v6.md §8` 은 세 필드만 다룬다. 각 행은 `CardInputValidator` 의 허용값 집합과 `CardPreset.EffectMeaning` 에서
+도출했다. 담당자(BE-028 최태선)에게는 MR 로 **공유**한다.
+
+| 공개 (`card.md` · `card-effect.md`) | 저장 (`CardEffectSnapshot`) |
+|---|---|
+| `effectType=ONE_TIME_EXPENSE` / `ONE_TIME_INCOME` | `effectType=ONE_TIME`, `direction=OUT` / `IN` |
+| `RECURRING_EXPENSE` / `RECURRING_INCOME` | `RECURRING`, `OUT` / `IN` |
+| `REVENUE_RATE_CHANGE` / `EXPENSE_RATE_CHANGE` | `SALES_RATE, IN` / `COST_RATE, OUT` |
+| `SETTLEMENT_DELAY` | 저장 어휘 없음 → `400 VALIDATION_ERROR` (MVP 제외 명시) |
+| `valueUnit=KRW` + `value` | `unit=AMOUNT`, `valueType=AMOUNT`, `amount=value` (원 단위 정수) |
+| `valueUnit=RATE` + `value` | `unit=RATE`, `valueType=RATE`, `rate=value` |
+| `direction=INCREASE/DECREASE` | `valueDirection` |
+| `source=USER_INPUT` · `confirmedByUser` · `startOffsetMonths` | `effectSource=USER` · `userConfirmed` · `startOffsetMonth` |
+| `scope{type, referenceKey}` | `scopeType`, `scopeReferenceKey` |
+| `costLink{…}` · `paymentTerms{…}` | JSON 문자열 그대로 — `CardPaymentTerms` 가 그 형식을 파싱한다 |
+| `inputMode` · `valueOperation` · `rateBasis` · `changeCause` · `periodAnchor` · `durationMonths` · `recurrence` · `effectRole` · `enabled` | 동명 그대로 |
+| `effectId` | 응답에서 복원. `CARD-02` 요청에 있으면 `400` (`add` 가 거절), `CARD-03` 은 교체 목록 안의 식별자 |
+| `rangeMin` / `rangeMax` (`inputMode=RANGE`) | `minimumValue` / `maximumValue`, `valueType=RANGE`. `amount`·`rate` 는 null |
+| (공개 필드 없음) 효과 `name` · 카드 `source` · `creationMethod` | `CardInputValidator` 가 **필수**로 요구하지만 공개 계약에 없다. 어댑터가 채운다 — `name` = 공개 `effectType` 문자열, `source=USER_INPUT`, `creationMethod=DIRECT`(직접 카드 CRUD). 응답에 내보내지 않는다 |
+
+응답은 역방향이다 — `IN/OUT` × `ONE_TIME/RECURRING/SALES_RATE/COST_RATE` 를 `…_INCOME/…_EXPENSE/REVENUE_RATE_CHANGE/EXPENSE_RATE_CHANGE` 로 되돌린다.
+어댑터는 `card/presentation/CardEffectPayload` 하나에 두고 **양방향 라운드트립 테스트**로 표를 고정한다.
+
+⑦ **카드 수준 확정은 "켠 효과가 전부 `confirmedByUser=true`" 로 도출한다 (2026-09-15).**
+공개 계약에는 카드 수준 `confirmedByUser` 가 없고(효과 수준만 있다) `TimelineApprovalService` 도 세우지 않는데,
+`CardInputValidator.missingFields` 는 카드 수준 값이 거짓이면 `confirmedByUser` 를 누락으로 넣는다 — 그대로 두면
+어떤 공개 경로로도 카드가 `READY` 가 되지 못해 `CARD-06`·`07`·`08` 이 전부 `INCOMPLETE_CARD_EXISTS` 다.
+`card.md` CARD-02 의 201 예시(두 효과 모두 확인 → `READY`)와 맞는 해석이며 새 공개 필드를 만들지 않는다.
+규칙은 `CardCreateRequest.confirmed()` 한 메서드에만 있고, `card.md` CARD-02 처리 규칙에 한 줄로 적는다.
+
 ## 후속 작업
+
+- **`[BE] CARD-02 Idempotency-Key 재사용 저장`** (미생성) — `scenario_card` 에 키 컬럼 + UNIQUE, `CardStorageService.add(key)`, 같은 키·같은 해시면 기존 카드 반환, 다른 해시면 `409` (BR-022 방식)
+- **`[BE] CARD-05 탐색 정책 수정`** (미생성, 자기 Spec) — `ScenarioStorageService.replaceSearchPolicy` · 정책 쓰기 Repository · `searchableSchedules` 저장 위치 결정
+
+## 완료 검증 — 2026-09-15 백엔드 MR (`feature/be-card-public-api-S15P21A308-300`)
+
+실행한 명령과 결과다. "안 돌렸지만 아마 된다"는 없다.
+
+| 명령 | 결과 |
+|---|---|
+| `./gradlew :gateway-api:test` (전체) | **258 tests · 0 failures · 0 errors** (31 클래스). 포함: `CardGatewayTest` 9 · `InternalRestSupportTest` 7 · `RecurringCandidateGatewayTest` 12 (**무수정** — 결정 ③ 이관이 동작을 바꾸지 않았다는 증거) · `OpenApiSpecTest` 1 · `ContextHeaderSpoofingTest` 5 |
+| `./gradlew :simulation-service:test --tests 'com.ssafy.apseogage.simulation.card.*'` | **150 tests · 0 failures** (Testcontainers `postgres` 기동). 포함: `CardStorageServiceTest` 37 (`schedule` 추출 회귀) · `TimelineApprovalServiceTest` 6 · `InternalTimelineControllerTest` 8 · `InternalScenarioPreviewControllerTest` 7 · `CardEffectPayloadTest` 13 |
+| `./gradlew :simulation-service:test --tests '*InternalCardControllerTest' --tests '*InternalCardPresetControllerTest'` | **10 + 5 · 0 failures** |
+
+§테스트 기준 대조:
+- **백엔드 정상·실패 흐름** — 위 테스트가 덮는다. 결정 ④ 로 **후속**인 두 항목만 제외: "같은 키 2회 → 카드 하나만", "같은 키 + 다른 본문 → 409". 대신 "키 형식 검증 → 400, 내부 호출 없음"과 "유효한 키가 헤더에 그대로 실림"을 검증했다.
+- **내부 문맥 헤더 (결정 ②)** — `CardGatewayTest.timelineUsesVerifiedScopeAndIgnoresForgedInternalHeaders`(위조 999 → 나가는 헤더 7·31·41·gateway-api) · `operatingProfileInjectsVerifiedScopeAndDiscardsClientScope`(본문 범위 주입·폐기) · `InternalCardControllerTest.missingBusinessHeaderIsUnauthorized`(401) · `missingStoreScopeIsNotFound`(404). `ContextHeaderSpoofingTest` 의 기존 단언은 그대로고 낡은 주석만 현실에 맞췼다.
+- **`InternalRestSupport` 단위 (결정 ③)** — 7건 전부 통과. 438 12건 무수정 통과.
+- **어휘 어댑터 (결정 ⑥)** — `CardEffectPayloadTest` 13건이 표의 6행 양방향 + 단위 분기 + RANGE + JSON 통과 + `SETTLEMENT_DELAY`/`DAY` 400 + 구형 행 읽기를 고정한다.
+- **FE-010 항목** — 이 MR 범위 밖 (결정 ①). 손대지 않았다.
+
+테스트로 검증하지 않은 것과 이유:
+- **Gateway → 실제 Simulation 의 CARD 왕복** — 가짜 하류 서버로 경로·헤더·본문 조립만 검증했다. 두 서비스를 함께 띄우는 통합 테스트 체계가 저장소에 없다. Compose 기동 후 수동 확인은 FE-010 실연동 착수 시 함께 한다.
+- **내부 `5xx` 코드의 `SERVICE_UNAVAILABLE` 합침** — 설계대로다 (§제외 범위).
+- **리터럴 `..` 경로** — standalone MockMvc 에서 Spring MVC 가 컨트롤러 전에 **500** 을 낸다. Nginx 가 정규화하므로 운영 경로가 아니고 이 MR 범위도 아니지만, Gateway 공통 예외 처리에서 400 으로 닫을지는 별도 확인 대상으로 남긴다.
 
 - **`[BE] 내부 호출 문맥 전달 방식 전면 통일`** (미생성) — `OptimizationResultController`·
   `InternalSimulationJobController` 계열의 쿼리 파라미터와 `CARD-06`(`OperatingProfileController`)의

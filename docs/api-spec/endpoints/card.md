@@ -396,12 +396,14 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 - 직접 효과는 EACH_EXECUTION, v6 나비효과는 FIRST_EXECUTION 기준으로 상대 기간을 확장한다. 나비효과를 회차 수만큼 복제하지 않는다.
 - 같은 대상·기간의 효과는 확인 없이 합산·복리 적용하지 않는다. 반복 집행과 지속형 원가 변경을 구분하며 겹침 처리 규칙이 없는 활성 입력은 INCOMPLETE로 유지한다.
 - Idempotency-Key와 If-Match를 검증하고 카드·효과·실행 월을 한 트랜잭션으로 저장한다.
+- **카드 수준 확정 (2026-09-15, S15P21A308-300 Spec 결정 ⑦)**: 켠 효과가 전부 `confirmedByUser=true`면 카드도 확정이다. 하나라도 미확인이면 `missingFields`에 `confirmedByUser`가 남아 `INCOMPLETE`다. 카드 수준의 별도 필드는 두지 않는다.
+- **편차 (2026-09-15, 결정 ④)**: 현재 구현은 `Idempotency-Key`를 UUID 형식 검증 후 그대로 전달하지만 **재사용(같은 키 재시도 → 기존 카드·응답 반환)은 저장하지 않는다**. Simulation에 착지점이 없어 Migration이 필요한 후속 이슈 `[BE] CARD-02 Idempotency-Key 재사용 저장`이다. 그때까지 프런트는 POST를 자동 재시도하지 않는다.
 
 ### 6. 검증 항목
 
 - [ ] 10월·12월·2월 선택 시 11월·1월이 생성되지 않는다.
 - [ ] AUTO_PLACED의 allowedMonths가 미정이면 INCOMPLETE 초안으로 보존하고 실행 전 필수값 점검에서 안내한다. 숫자·형식 오류와 구분한다(v6 §4).
-- [ ] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다.
+- [ ] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다. — **후속 이슈** (2026-09-15 결정 ④, 위 편차 참조). 현재는 키 형식 검증·전달만 검증한다.
 
 
 ---

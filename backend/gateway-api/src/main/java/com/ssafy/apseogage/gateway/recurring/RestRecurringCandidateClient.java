@@ -2,16 +2,12 @@ package com.ssafy.apseogage.gateway.recurring;
 
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
-import com.ssafy.apseogage.gateway.common.error.ErrorResponse;
-import java.net.http.HttpClient;
+import com.ssafy.apseogage.gateway.common.web.InternalRestSupport;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -25,10 +21,6 @@ public class RestRecurringCandidateClient {
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
 	private static final Duration BULK_READ_TIMEOUT = Duration.ofSeconds(30);
-	private static final int MAX_PUBLIC_DETAILS = 20;
-	private static final int MAX_PUBLIC_FIELD_LENGTH = 80;
-	private static final int MAX_PUBLIC_REASON_LENGTH = 240;
-	private static final int MAX_PUBLIC_MESSAGE_LENGTH = 240;
 	private static final EnumSet<ErrorCode> PUBLIC_REC_ERRORS = EnumSet.of(
 			ErrorCode.VALIDATION_ERROR,
 			ErrorCode.CANDIDATE_NOT_FOUND,
@@ -49,8 +41,8 @@ public class RestRecurringCandidateClient {
 
 	RestRecurringCandidateClient(String baseUrl, ObjectMapper mapper, Duration connectTimeout,
 			Duration readTimeout, Duration bulkReadTimeout) {
-		this.client = client(baseUrl, connectTimeout, readTimeout);
-		this.bulkClient = client(baseUrl, connectTimeout, bulkReadTimeout);
+		this.client = InternalRestSupport.client(baseUrl, connectTimeout, readTimeout);
+		this.bulkClient = InternalRestSupport.client(baseUrl, connectTimeout, bulkReadTimeout);
 		this.mapper = mapper;
 	}
 
@@ -89,7 +81,7 @@ public class RestRecurringCandidateClient {
 			if (response == null) throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
 			return mapper.readTree(response);
 		} catch (HttpClientErrorException e) {
-			throw mapped(e);
+			throw InternalRestSupport.mapped(e, mapper, PUBLIC_REC_ERRORS);
 		} catch (RestClientException e) {
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
 		} catch (BusinessException e) {
@@ -97,49 +89,6 @@ public class RestRecurringCandidateClient {
 		} catch (RuntimeException e) {
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
 		}
-	}
-
-	private BusinessException mapped(HttpClientErrorException e) {
-		try {
-			JsonNode body = mapper.readTree(e.getResponseBodyAsString());
-			ErrorCode code = ErrorCode.valueOf(body.path("code").asText());
-			if (!PUBLIC_REC_ERRORS.contains(code) || code.status().value() != e.getStatusCode().value()) {
-				return new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
-			}
-			if (code == ErrorCode.VALIDATION_ERROR) {
-				return new BusinessException(code, publicMessage(body), publicValidationDetails(body.path("details")));
-			}
-			return new BusinessException(code);
-		} catch (RuntimeException ignored) { }
-		return new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
-	}
-
-	private static String publicMessage(JsonNode body) {
-		String message = body.path("message").asText("");
-		return !message.isBlank() && message.length() <= MAX_PUBLIC_MESSAGE_LENGTH
-				? message : ErrorCode.VALIDATION_ERROR.message();
-	}
-
-	private static List<ErrorResponse.FieldError> publicValidationDetails(JsonNode details) {
-		if (!details.isArray()) return List.of();
-		var safe = new ArrayList<ErrorResponse.FieldError>();
-		for (JsonNode detail : details) {
-			if (safe.size() >= MAX_PUBLIC_DETAILS) break;
-			String field = detail.path("field").asText("");
-			String reason = detail.path("reason").asText("");
-			if (detail.isObject() && !field.isBlank() && !reason.isBlank()
-					&& field.length() <= MAX_PUBLIC_FIELD_LENGTH && reason.length() <= MAX_PUBLIC_REASON_LENGTH) {
-				safe.add(ErrorResponse.FieldError.of(field, reason));
-			}
-		}
-		return List.copyOf(safe);
-	}
-
-	private static RestClient client(String baseUrl, Duration connectTimeout, Duration readTimeout) {
-		JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-				HttpClient.newBuilder().connectTimeout(connectTimeout).build());
-		factory.setReadTimeout(readTimeout);
-		return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
 	}
 
 	private static String segment(String value) {
