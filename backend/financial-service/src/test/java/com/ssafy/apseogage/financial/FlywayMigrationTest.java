@@ -102,7 +102,9 @@ class FlywayMigrationTest {
 					String def = rs.getString("indexdef");
 					assertThat(def).as("UNIQUE 가 아니면 막지 못한다").contains("CREATE UNIQUE INDEX");
 					// 부분 인덱스가 아니면 종료된 Job 까지 유일해져 같은 소스를 다시 수집할 수 없다.
-					assertThat(def).contains("WHERE ((status)::text = 'RUNNING'::text)");
+					// V10은 IMPORT를 파일별로 제한한다. 실제 허용/거절은
+					// ImportJobConcurrencyMigrationTest에서 DB 쓰기로 검증한다.
+					assertThat(def).contains("WHERE", "(status)::text = 'RUNNING'::text");
 				}
 			}
 
