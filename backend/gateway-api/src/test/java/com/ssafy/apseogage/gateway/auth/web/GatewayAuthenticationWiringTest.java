@@ -118,6 +118,8 @@ class GatewayAuthenticationWiringTest {
 				.subject(PublicId.generate(PublicId.Prefix.USER).value())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(expiration))
+				// Auth 가 발급하는 기본 모양 — 본인인증을 마친 사용자. 없으면 필터가 403 으로 막는다.
+				.claim("iv", true)
 				.signWith(KEY_PAIR.getPrivate(), Jwts.SIG.RS256)
 				.compact();
 	}

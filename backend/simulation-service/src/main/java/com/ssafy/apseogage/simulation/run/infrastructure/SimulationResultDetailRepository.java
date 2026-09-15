@@ -30,7 +30,14 @@ public class SimulationResultDetailRepository {
 		this.jdbc = new NamedParameterJdbcTemplate(dataSource);
 	}
 
-	/** SIM-02·SIM-03 이 함께 쓰는 원본 행. JSON 컬럼은 텍스트 그대로 담아 호출자가 필요한 키만 읽는다. */
+	/**
+	 * SIM-02·SIM-03 이 함께 쓰는 원본 행. JSON 컬럼은 텍스트 그대로 담아 호출자가 필요한 키만 읽는다.
+	 *
+	 * <p><b>{@code runType} 은 {@code simulation_run.result_type}(FINAL/REEVALUATED/PREVIEW/
+	 * BACKTEST)을 담는다</b> — 이름이 같은 {@code simulation_run.run_type} 컬럼이 아니다.
+	 * 이 어긋남이 SIM-02 응답 필드명 사고의 원인이었고, 응답에서는 {@code resultKind} 로
+	 * 나간다 (BE-044, OQ-046 ①). 컬럼 rename 은 별도 작업이라 여기 이름은 유지한다.
+	 */
 	public record ResultRow(
 			long simulationRunId,
 			String resultPublicId,
@@ -38,6 +45,8 @@ public class SimulationResultDetailRepository {
 			String engineVersion,
 			long twinVersionNo,
 			long scenarioVersionNo,
+			long twinVersionId,
+			long scenarioVersionId,
 			LocalDate baseMonth,
 			String riskVerdict,
 			long minimumBalance,
@@ -79,6 +88,7 @@ public class SimulationResultDetailRepository {
 				  r.simulation_run_id, r.public_id AS result_public_id,
 				  run.result_type, run.engine_version,
 				  job.twin_version_no, sv.version_no AS scenario_version_no,
+				  run.twin_version_id, run.scenario_version_id,
 				  r.base_month, r.risk_verdict,
 				  r.minimum_balance, r.minimum_balance_at, r.maximum_shortfall, r.minimum_reserve_margin,
 				  r.effective_reserve_amount, r.ending_balance,
@@ -112,6 +122,8 @@ public class SimulationResultDetailRepository {
 						rs.getString("engine_version"),
 						rs.getLong("twin_version_no"),
 						rs.getLong("scenario_version_no"),
+						rs.getLong("twin_version_id"),
+						rs.getLong("scenario_version_id"),
 						rs.getObject("base_month", LocalDate.class),
 						rs.getString("risk_verdict"),
 						rs.getLong("minimum_balance"),

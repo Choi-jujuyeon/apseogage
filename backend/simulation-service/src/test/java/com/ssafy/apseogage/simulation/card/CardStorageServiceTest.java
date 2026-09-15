@@ -419,6 +419,29 @@ class CardStorageServiceTest {
         assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
     }
 
+    // --- BE-034 §구현범위 4: AUTO_PLACED 실행 월의 허용 월 소속 저장 시점 검증 ---
+
+    @Test void applyTimelineRejectsAutoPlacedExecutionMonthOutsideAllowedMonths() {
+        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().scheduleMode("AUTO_PLACED")
+                .executionMonths(List.of()).allowedMonths(List.of()).build());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"AUTO_PLACED",
+                List.of(YearMonth.of(2027,2)),List.of(YearMonth.of(2026,11),YearMonth.of(2027,1)),1);
+        fails(ErrorCode.INVALID_EXECUTION_MONTHS, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+    }
+
+    @Test void applyTimelineAllowsUserSelectedExecutionMonthOutsideAllowedMonths() {
+        // allowedMonths 는 AUTO_PLACED 전용 제약이다 — USER_SELECTED 는 직접 고른 월이라 적용하지 않는다.
+        var saved=service.add(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",
+                List.of(YearMonth.of(2027,6)),List.of(YearMonth.of(2026,11)),1);
+        var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
+        assertThat(after.cards().getFirst().executionMonths()).extracting(m->m.month().toString())
+                .containsExactly("2027-06");
+    }
+
     @Test void applyTimelineRejectsDuplicateCardIdInMoves() {
         var saved=service.add(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();

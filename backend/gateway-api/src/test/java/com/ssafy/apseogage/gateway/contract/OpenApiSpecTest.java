@@ -71,6 +71,30 @@ class OpenApiSpecTest {
 				.as("명세에 paths 가 있어야 한다")
 				.isTrue();
 
+		var schemas = spec.path("components").path("schemas");
+		assertThat(schemas.path("ImportValidationResponse").path("required").toString())
+				.contains("validationId", "totalRows", "expiresAt");
+		assertThat(schemas.path("ImportAcceptanceResponse").path("required").toString())
+				.contains("jobId", "status", "type");
+		var result = schemas.path("ImportResultResponse");
+		assertThat(result.path("properties").path("periodFrom").path("type").toString())
+				.contains("string", "null");
+		var job = schemas.path("ImportJobResponse").path("properties");
+		for (String field : new String[]{"error", "resultRef"}) {
+			assertThat(job.path(field).has("$ref")).as("nullable union must not also require an object ref").isFalse();
+			assertThat(job.path(field).path("anyOf").toString()).contains("ImportNull");
+		}
+		assertThat(schemas.path("ImportNull").path("type").asText()).isEqualTo("null");
+		var validate = spec.path("paths").path("/api/v1/businesses/{businessId}/stores/{storeId}/imports/validate").path("post");
+		assertThat(validate.path("parameters").toString()).doesNotContain("importType", "platform", "requestId");
+		assertThat(validate.path("requestBody").toString()).contains("multipart/form-data", "ImportValidationRequest");
+		assertThat(schemas.path("ImportValidationRequest").path("required").toString()).contains("file", "importType", "platform");
+		var upload = schemas.path("ImportValidationRequest").path("properties");
+		assertThat(upload.path("importType").path("enum").toString()).contains("DELIVERY_SETTLEMENT", "POS_STANDARD");
+		assertThat(upload.path("platform").path("enum").toString()).contains("COUPANG_EATS", "POS_STANDARD");
+		assertThat(schemas.path("ImportValidationResponse").path("properties").path("importType").path("enum").toString())
+				.contains("DELIVERY_SETTLEMENT", "POS_STANDARD");
+
 		Files.createDirectories(OUTPUT.getParent());
 		Files.writeString(
 				OUTPUT,

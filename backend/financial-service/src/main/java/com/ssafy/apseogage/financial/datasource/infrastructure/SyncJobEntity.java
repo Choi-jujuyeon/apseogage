@@ -9,7 +9,14 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * {@code financial.sync_job} 한 행 — DS-03 의 최근 이력과 DS-01 의 실패 구간.
+ * {@code financial.sync_job} 한 행 — <b>읽기 경로</b>. DS-03 의 최근 이력과 DS-01 의 실패 구간.
+ *
+ * <p>쓰기 경로는
+ * {@link com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteEntity} 이고
+ * SYNC-01 접수·워커 실행이 쓴다. 같은 테이블에 엔티티가 둘인 이유는 그쪽 javadoc 에 있다 —
+ * 요약하면 <b>이 클래스는 투영</b>이고, 쓰기에 필요한 30개 컬럼을 여기 넣으면
+ * 사업장의 실패 Job 전체를 읽는 {@code findAllByBusinessIdAndStatus} 가
+ * 쓰지도 않는 컬럼을 매번 끌고 온다.
  *
  * <p>BE-003 은 <b>읽기만</b> 한다. Job 접수·실행은 {@code SYNC-01}(BE-005)이다.
  * DS-02 가 이 테이블에 쓰지 않는다는 것이 계약이다 — "이 API 는 데이터 소스만 만들고

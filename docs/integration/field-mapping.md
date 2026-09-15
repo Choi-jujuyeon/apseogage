@@ -6,7 +6,8 @@
 > FR-DATA-011, FR-DATA-019, FR-DATA-020, FR-NORM-003, BR-045
 
 이 문서는 **컬럼 이름 수준의 계약**이다. BE-004·BE-005·BE-007~010 은 여기 적힌 컬럼에만
-값을 넣는다. 새 테이블·새 컬럼을 만들지 않는다.
+값을 넣는다. 새 테이블·새 컬럼은 별도 승인된 계약과 Migration을 따른다.
+2026-09-14 S15P21A308-240 / BE-009는 아래 §8의 사용자 승인 V6 명세 저장 확장을 적용한다.
 
 ## 0. 전역 규칙
 
@@ -267,6 +268,20 @@ long toWon(double v) {
 
 ## 7. POS → `pos_daily_sales`
 
+### 2026-09-15 · S15P21A308-241 / BE-010 공통 Import 연결
+
+공개 `POS_STANDARD/POS_STANDARD`는 `file_type=POS_SALES`, `provider=POS_STANDARD_FILE`,
+`source_type=POS`로 매핑한다. 원본을 S3에 저장하고 1시간 검증·Job/Outbox·Batch로 처리한다.
+새 DDL 없이 기존 BE-007 계보/지문과 V6 검증/결과 컬럼을 사용한다. 파일 저장 소스는
+DISCONNECTED이며 외부 POS 연결 완료로 바꾸지 않는다. 공개 파일은 매장코드를 비우고
+권한 확인된 선택 매장을 사용한다. 기존 내부 verifiedStoreCode 계약은 유지한다.
+
+소스 간 같은 매장·영업일·결제수단의 동일 집계는 제외, 상충 값은 오류다. 기존 source_record의
+최초 원본 참조를 유지한다. Batch에서 잠금 아래 재확인하고 SKIP/ABORT 선택을 적용한다.
+일별 매출 저장 결과와 CSV 기간을 반환하지만 현금흐름은 `createdEvents=0/NOT_APPLIED`다.
+기존 중복 데이터 정리·향후 실시간 POS/Twin 대사는 별도다.
+[구현 Spec](../specs/2026-09-15-import-validation-be010.md).
+
 ### 2026-09-14 · BE-007 표준 파일 저장 구현
 
 S15P21A308-236의 [Spec](../specs/2026-09-14-pos-standard-import-be007.md)은 등록된
@@ -312,9 +327,25 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 
 ## 8. 정산 파일 → `settlement_expectation`
 
+> **후속 저장 구현(2026-09-14, S15P21A308-240 / BE-009):** 날짜 없는 이미지 명세는
+> `import_file → source_record → delivery_statement_row`로 보관한다. 새 명세 행의
+> `amounts`에 다단 헤더별 정수를, `source_cells`에 원본 위치/값을 보존한다.
+> 기간·입금 시점은 미확인으로 두고 `settlement_expectation`/`cash_flow_event`를 생성하지 않는다.
+> [스키마·원자 저장·완료 계약](../specs/2026-09-14-delivery-statement-storage-contract-be009.md).
+> `import_file.file_hash`는 XLSX bytes SHA-256이고 `source_record.payload_hash`와
+> `delivery_statement_row.source_row_hash`는 같은 원본 행의 셀 위치·타입·값 SHA-256이다.
+> `payload_location`은 불변 원본 파일 위치이며 명세의 시트/행/셀로 해당 행을 다시 검증한다.
+> 아래 표는 **정산 예정 반영 조건이 갖춰진 기존 경로**이며 이 명세 저장 경로의 필수 열 목록이 아니다.
+
+> 2026-09-14 S15P21A308-240 / BE-009: 대표 배달사는 쿠팡이츠다. 아래는 기존 목적지
+> 구조다. 사용자가 승인한 이미지 기준 XLSX 파서는 날짜 없는 금액 사실을 별도로 반환하며
+> 아래 정산 예정/현금흐름으로 자동 변환하지 않는다. 입금일 없이도 파일을 읽는다. 비용 합계와 구성 성분,
+> 산정 전후 금액·환급을 중복 합산하지 않으며 플랫폼의 출금 가능 시각을 은행 입금
+> 시각으로 간주하지 않는다. [이미지 기준 매핑과 원본 추적](../specs/2026-09-14-coupang-settlement-import-be009.md).
+
 `import_file.file_type = CARD_SETTLEMENT` / `DELIVERY_SETTLEMENT`
 
-실제 엑셀 헤더는 미확인이므로 (OI-002, OI-003) 여기서 확정하는 것은 **목적지 컬럼과
+실제 다운로드 파일의 전체 헤더는 미검증이므로 (OI-002, OI-003) 아래에서 정하는 것은 **목적지 컬럼과
 계산 규칙**이다. 헤더 문자열 → 아래 개념 항목의 대응만 Mapping Profile 로 나중에 채운다.
 
 | 개념 항목 | → 컬럼 | 규칙 |
@@ -322,7 +353,7 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | 총매출 / 주문금액 / 매출금액 | `gross_amount` | 양수 BIGINT |
 | 수수료 · 공제액 (여러 열이면 **합계**) | `deduction_amount` | 양수 BIGINT. 성분 내역은 `cash_flow_event.event_metadata` 에 원본 열 이름 그대로 보존 |
 | 실정산액 / 입금액 / 최종지급액 | `expected_net_amount` | 양수 BIGINT |
-| 정산 예정일 / 입금일 | `expected_settlement_at` | `NOT NULL`. 파일에 없으면 **추정하지 않고 Import 실패** (BR-045) |
+| 정산 예정일 / 입금일 | `expected_settlement_at` | `NOT NULL`. 기존 CSV 정산 예정 어댑터는 누락 시 변환 실패. BE-009의 금액 읽기에는 요구하지 않으며 정산 예정으로 옮기기 전에 별도 확인 |
 | 매출일 | `sales_date` | 건별 파일일 때 |
 | 정산 기간 | `sales_period_start` / `sales_period_end` | 기간 집계 파일일 때 |
 | — | `payment_channel` | 카드 → `CARD`, 배달 → `DELIVERY` (DDL 주석 허용값) |

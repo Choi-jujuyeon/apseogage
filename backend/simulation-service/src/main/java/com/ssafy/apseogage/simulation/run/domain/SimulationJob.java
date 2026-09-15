@@ -223,6 +223,23 @@ public class SimulationJob {
 			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, Instant requestedAt, Instant now) {
+		// SIMULATION·OPTIMIZATION 은 사용자 실행 요청이다. REEVALUATION 은 BE-039 §구현범위 8 —
+		// 호출자가 trigger(USER_OPENED/USER_REQUESTED)를 명시하는 오버로드를 쓴다.
+		return queued(publicId, businessId, storeId, scenarioPublicId, scenarioVersionNo, scenarioVersionId,
+				twinVersionNo, engineVersion, idempotencyKey, operationScope, requestHash, jobType, input,
+				"USER_REQUESTED", requestedAt, now);
+	}
+
+	/**
+	 * BE-039 §구현범위 8 — {@code trigger}(RES-04 의 {@code USER_OPENED}/{@code USER_REQUESTED})를
+	 * 그대로 {@code trigger_type} 에 싣는다. {@code SimulationJobRepository.findNextQueued} 의
+	 * 우선순위 {@code CASE} 가 이미 이 두 값을 구분한다.
+	 */
+	public static SimulationJob queued(String publicId, long businessId, long storeId,
+			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
+			String engineVersion, String idempotencyKey, String operationScope,
+			String requestHash, String jobType, String input, String triggerType,
+			Instant requestedAt, Instant now) {
 
 		SimulationJob job = new SimulationJob();
 		job.publicId = publicId;
@@ -238,8 +255,7 @@ public class SimulationJob {
 		job.requestHash = requestHash;
 		job.jobType = jobType;
 		job.input = input;
-		// 사용자 실행 요청. 재평가의 USER_OPENED / TWIN_UPDATED 는 그 경로가 붙을 때 넣는다 (계약 §INF-004 범위).
-		job.triggerType = "USER_REQUESTED";
+		job.triggerType = triggerType;
 		job.status = JobStatus.QUEUED;
 		job.retryCount = 0;
 		job.maxRetries = 3;

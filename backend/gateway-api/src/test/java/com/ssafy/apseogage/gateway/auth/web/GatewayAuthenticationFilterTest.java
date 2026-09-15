@@ -110,6 +110,66 @@ class GatewayAuthenticationFilterTest {
 	}
 
 	// ─────────────────────────────────────────────────────────
+	// 본인인증 전 (FR-AUTH-001 "미인증 사용자는 사업 데이터에 접근할 수 없다")
+
+	@Test
+	@DisplayName("본인인증 전 토큰은 사업 데이터 경로에서 403 IDENTITY_VERIFICATION_REQUIRED 다")
+	void rejectsUnverifiedTokenOnBusinessPath() throws Exception {
+		MockHttpServletRequest request = request("GET", "/api/v1/businesses");
+		request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token(NOW, TTL, userId.value(), false));
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		MockFilterChain chain = doFilter(request, response, NOW);
+
+		assertThat(chain.getRequest()).as("뒤 단계로 넘기지 않는다").isNull();
+		assertError(response, ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
+	}
+
+	@ParameterizedTest(name = "[{index}] {0} {1}")
+	@DisplayName("본인인증 전이라도 /auth/** 는 지나간다 — 인증하러 가는 길이다 (AUTH-08~12·재발급·로그아웃)")
+	@CsvSource({
+			"GET,/api/v1/auth/identities",
+			"POST,/api/v1/auth/identity-verifications",
+			"POST,/api/v1/auth/identity-verifications/iv_01/verify",
+			"POST,/api/v1/auth/identities/link",
+			"DELETE,/api/v1/auth/identities/aid_01",
+			"POST,/api/v1/auth/logout"})
+	void allowsAuthPathsForUnverifiedToken(String method, String path) throws Exception {
+		MockHttpServletRequest request = request(method, path);
+		request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token(NOW, TTL, userId.value(), false));
+
+		MockFilterChain chain = doFilter(request, NOW);
+
+		assertThat(chain.getRequest()).isNotNull();
+		assertThat(request.getAttribute(GatewayAuthenticationFilter.IDENTITY_VERIFIED_ATTRIBUTE))
+				.isEqualTo(false);
+	}
+
+	@Test
+	@DisplayName("claim 이 없는 토큰(이 기능 배포 전 발급)은 미인증으로 본다 — 통과시키면 30분이 구멍이다")
+	void treatsMissingClaimAsUnverified() throws Exception {
+		MockHttpServletRequest request = request("GET", GUARDED);
+		request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token(NOW, TTL, userId.value(), null));
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		doFilter(request, response, NOW);
+
+		assertError(response, ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
+	}
+
+	@Test
+	@DisplayName("본인인증을 마친 토큰은 인증 여부도 요청 문맥에 남긴다")
+	void storesIdentityVerifiedAttribute() throws Exception {
+		MockHttpServletRequest request = request("GET", GUARDED);
+		request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token(NOW, TTL, userId.value()));
+
+		doFilter(request, NOW);
+
+		assertThat(request.getAttribute(GatewayAuthenticationFilter.IDENTITY_VERIFIED_ATTRIBUTE))
+				.isEqualTo(true);
+	}
+
+	// ─────────────────────────────────────────────────────────
 	// 막는 것
 
 	@Test
@@ -224,8 +284,8 @@ class GatewayAuthenticationFilterTest {
 	private static void assertError(MockHttpServletResponse response, ErrorCode expected)
 			throws Exception {
 
+		// 코드마다 상태가 다르다 — 401(토큰 문제) 과 403(본인인증 전). 코드의 상태를 그대로 따른다.
 		assertThat(response.getStatus()).isEqualTo(expected.status().value());
-		assertThat(response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
 		assertThat(response.getContentType()).startsWith(MediaType.APPLICATION_JSON_VALUE);
 		assertThat(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
 		assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
@@ -266,12 +326,22 @@ class GatewayAuthenticationFilterTest {
 		return chain;
 	}
 
+	/** 본인인증을 마친 사용자의 토큰. Auth 가 발급하는 기본 모양이다. */
 	private static String token(Instant issuedAt, Duration ttl, String subject) {
-		return Jwts.builder()
+		return token(issuedAt, ttl, subject, Boolean.TRUE);
+	}
+
+	/**
+	 * @param identityVerified {@code null} 이면 claim 을 넣지 않는다 — 이 기능 배포 전 Auth 가 발급한 토큰 모양
+	 */
+	private static String token(Instant issuedAt, Duration ttl, String subject, Boolean identityVerified) {
+		var builder = Jwts.builder()
 				.subject(subject)
 				.issuedAt(Date.from(issuedAt))
-				.expiration(Date.from(issuedAt.plus(ttl)))
-				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
-				.compact();
+				.expiration(Date.from(issuedAt.plus(ttl)));
+		if (identityVerified != null) {
+			builder.claim("iv", identityVerified);
+		}
+		return builder.signWith(keyPair.getPrivate(), Jwts.SIG.RS256).compact();
 	}
 }

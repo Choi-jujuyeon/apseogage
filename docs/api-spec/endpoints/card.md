@@ -544,7 +544,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 422 | INVALID_EXECUTION_MONTHS | 회차 중복·기간 초과·실행 월 규칙 위반 |
 | 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복 |
 | 422 | LEGACY_CARD_RECONFIRMATION_REQUIRED | 구형 분모/기간 재확인 필요 |
-| 422 | LOCKED_CARD_MOVE_NOT_ALLOWED | 잠긴 카드를 자동 이동하려 함 |
+| 422 | CARD_LOCKED | 잠긴 카드를 자동 이동하려 함 |
 
 ### 4. 프런트 처리
 
@@ -826,6 +826,19 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 지키기형/최고 매출형 정책에 따른 배치 후보와 월별 현금 보유 목표를 계산한다. 후보 조회는 PREVIEW이고 카드·정책·ScenarioVersion을 저장하지 않는다. 두 안 비교가 필요하면 같은 기준 버전으로 유형별로 호출한다. 사용자가 한 안을 선택하면 CARD-07로 승인한다.
 
+**2026-09-14 결정(BE-033, 팀 확인 대기) — 동기/비동기 하이브리드.** 이 API는 탐색공간 `N`(= 잠기지 않은 카드별 허용 시작 월 수의 곱)에 따라 두 가지로 응답한다.
+
+| 조건 | 응답 | 처리 |
+| --- | --- | --- |
+| `N` ≤ `N_TARGET` | `200 OK` + 결과 | 그 자리에서 **전수 탐색**. AI를 호출하지 않는다 |
+| `N` > `N_TARGET` | `202 Accepted` + `jobId` | Job 접수. Worker가 AI로 탐색공간을 줄인 뒤 축소 공간을 전수 탐색한다 |
+
+`202` 경로는 `jobType=OPTIMIZATION`이며 접수·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. 완료 후 결과는 [OPT-02](opt.md)로 조회하며, **`200`과 `OPT-02`의 응답 필드 집합은 동일하다** — 프론트는 응답 코드로만 분기한다.
+
+폐기된 [OPT-01](opt.md)이 담당하던 접수 경로를 이 API가 승계했다. `N_TARGET`은 벤치마크 전 미정이다.
+
+**2026-09-14 담당 이관 · 2026-09-14 루프 소유권 확정(OQ-045)**: `202` 경로의 축소는 **AI-003**(`S15P21A308-293`, 같은 담당자)이 맡는다. Backend는 [`AI-I04`](../internal/ai.md)(`POST /internal/ai/search-reductions`)를 **1회** 호출해 목표 `N`과 (카드 × 월) 정규화 점수를 넘기고, **LangGraph 라운드 루프는 그 단일 호출 안에서 AI가 직접 돈다** — 최종 축소안만 돌아온다. Backend는 돌아온 결과를 재검증(부분집합·잠금·`N` 일치)한 뒤 실제 계산·순위를 결정론적으로 수행하며, 검증 실패·장애·타임아웃이면 **fail-closed로 축소를 버리고 Track A 전수 탐색으로 강등**한다. 아래 처리 규칙의 API 동작 자체는 바뀌지 않는다.
+
 ### 1. Request
 
 `POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/operating-profile`
@@ -852,7 +865,21 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 }
 ```
 
-### 2. Response — 200 OK
+### 2. Response — 202 Accepted (`N` > `N_TARGET`)
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| jobId | String | Job ID. `Location` 헤더에 상태 조회 URL |
+| type | String(ENUM) | `OPTIMIZATION` |
+| status | String(ENUM) | `QUEUED` |
+
+```json
+{ "jobId": "job_01JL1", "type": "OPTIMIZATION", "status": "QUEUED" }
+```
+
+같은 `Idempotency-Key` 재요청, 또는 키가 달라도 `(businessId, operationScope=OPTIMIZATION, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 `200 reused=true`로 기존 Job을 반환한다([상세 계약](../simulation-job-contract.md)).
+
+### 2-1. Response — 200 OK (`N` ≤ `N_TARGET`)
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
@@ -861,7 +888,15 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 | source | object | scenarioVersion/twinVersion/engineVersion/policyVersion. 승인 시 재검증 |
 | placements | array | 카드 ID·회차 시작 월·길이·근거. 위임·허용 조건만 변경 |
 | goalEvaluation | object | 월별 목표·잔액·미달과 연매출/운영손익. [GoalEvaluation](../prototype-v6.md) 참조 |
-| searchEvidence | object | evaluatedCandidates, searchComplete, selectionBasis. 부분 탐색을 전역 최적이라고 표시하지 않음 |
+| searchEvidence | object | 탐색 근거. 부분 탐색을 전역 최적이라고 표시하지 않음 |
+| searchEvidence.generatedCandidates | integer | 생성 후보 수 (FR-OPT-002) |
+| searchEvidence.evaluatedCandidates | integer | 실제 평가 후보 수 (FR-OPT-002) |
+| searchEvidence.rejectedByConstraint | integer | Cash Gap 등 하드 제약으로 제거된 수 |
+| searchEvidence.retryCount | integer | AI 축소 라운드 재시도 횟수(AI-003 소유, `FR-OPT-003`). `200` 경로는 항상 0. **`FR-OPT-009`(제한 재탐색)는 MVP 제외라 이 필드가 세지 않는다** (2026-09-14 OQ-044) |
+| searchEvidence.searchComplete | boolean | 대상 공간을 끝까지 봤는지 |
+| searchEvidence.selectionBasis | String(ENUM) | `KEEP_RESERVE` \| `MAX_REVENUE` |
+| searchEvidence.resultState | String(ENUM) | `OPTIMAL` \| `BEST_IN_REDUCED` \| `BEST_SO_FAR` \| `INFEASIBLE`. 아래 표 참조 |
+| searchEvidence.reductionRounds | integer | AI 축소 라운드 수(0~3). `200` 경로는 0 |
 | scenarioVersion | integer | 원본 버전, 조회로 증가하지 않음 |
 
 ```json
@@ -914,9 +949,14 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
     ]
   },
   "searchEvidence": {
+    "generatedCandidates": 36,
     "evaluatedCandidates": 36,
+    "rejectedByConstraint": 12,
+    "retryCount": 0,
     "searchComplete": true,
-    "selectionBasis": "KEEP_RESERVE"
+    "selectionBasis": "KEEP_RESERVE",
+    "resultState": "OPTIMAL",
+    "reductionRounds": 0
   },
   "scenarioVersion": 3
 }
@@ -932,18 +972,38 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 | 401 | UNAUTHORIZED | 인증 실패 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·시나리오 없음/권한 없음 |
 | 409 | VERSION_CONFLICT | Scenario/Twin이 요청 기준과 다름 |
-| 422 | INCOMPLETE_CARD_EXISTS | 금액·기간·켠 효과의 기준값 미확정 |
+| 422 | INCOMPLETE_CARD_EXISTS | 금액·기간·켠 효과의 기준값 미확정, 또는 **실행 월 미선택**. 저장은 허용하고 접수에서 거부해 Job을 만들지 않는다 (BE-034) |
+| 422 | INVALID_EXECUTION_MONTHS | 실행 월 중복·형식 오류·회차 겹침, `AUTO_PLACED` 카드의 허용 월 밖 배치 (BE-034) |
+| 422 | CARD_LOCKED | 잠긴 카드를 이동하려 함 |
 | 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복 |
-| 422 | NO_VALID_PLACEMENT | 현금 부족 또는 명시 Hard Constraint로 유효 후보 없음 |
+| 422 | NO_VALID_PLACEMENT | Cash Gap(월말 잔액 < 0원)으로 유효 후보 없음. **희망 잔액 미달만으로는 반환하지 않는다** (FR-OPT-010) |
+| 422 | SEARCH_SPACE_TOO_LARGE | 축소 후에도 `N`이 상한을 넘어 탐색을 시작할 수 없음. `details`에 조합 수와 축소 권장 변수 (FR-OPT-003) |
+| 422 | NO_SEARCHABLE_VARIABLE | 모든 카드가 잠겨 탐색 변수 없음 |
+| 503 | SIMULATION_INTAKE_UNAVAILABLE | `202` 경로에서 접수 commit을 확인하지 못함. `jobId`를 반환하지 않는다 |
+
+`202`로 접수한 탐색이 **유효 후보 0건으로 끝나는 것은 실패가 아니다.** Job은 `SUCCEEDED`이고 결과가 `resultState=INFEASIBLE` + `conflicts`·`minimumRelaxations`를 담는다 (FR-OPT-010). 프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다. 동기 `200` 경로에서만 `422 NO_VALID_PLACEMENT`를 쓴다.
+
+#### 결과 상태
+
+| resultState | 의미 | 사용자에게 |
+| --- | --- | --- |
+| `OPTIMAL` | 전체 탐색공간을 전수 탐색해 끝냄 | 최적안이라고 말해도 된다 |
+| `BEST_IN_REDUCED` | AI가 줄인 공간 안에서의 최적 | **최적이라고 부르지 않는다.** "탐색 범위를 줄여 찾은 안"으로 표기 (FR-AI-009) |
+| `BEST_SO_FAR` | 60초 예산 소진. 그때까지 본 것 중 최선 | 남은 공간이 있음을 표시 |
+| `INFEASIBLE` | 하드 제약을 만족하는 후보 0건 | 충돌 조건과 최소 완화 조건을 표시 (FR-OPT-010) |
 
 ### 4. 처리 규칙
 
-- 지키기형은 월별 목표 미달 합계·미달 월 수·현금 여유 순, 최고 매출형은 12개월 계획 매출·운영손익·현금 여유 순으로 평가한다.
-- 목표만 못 맞추면 200 / goalEvaluation.status=TARGET_SHORTFALL로 가장 가까운 유효 후보와 미달 금액을 보여준다. 현금 음수/명시 하드 제약 위반 후보는 제외한다.
+- 지키기형은 월별 목표 미달 합계·미달 월 수·현금 여유 순, 최고 매출형은 12개월 계획 매출·운영손익·현금 여유 순으로 평가한다. **사전식(lexicographic)이며 가중합이 아니다.**
+- **1단계 기준에만 허용오차 밴딩을 적용한다(2026-09-14, BE-033).** 전체 1등 값 `best`를 기준으로 밴드(`best × (1 ± 허용오차)`)를 만들고, 밴드 안의 후보만 남겨 2단계 기준으로 정렬한다. **후보끼리 짝지어 "오차 이내면 같다"고 비교하지 않는다** — 추이성이 깨져 정렬 결과가 입력 순서에 따라 달라진다. 허용오차 기본값은 벤치마크 전 미정이며 BR-040의 평가 순서를 바꾸지 않는 **동점 판정 규칙**이다.
+- 최종 동점은 실행 월 오름차순 → 카드 ID 오름차순으로 깬다. 같은 입력은 항상 같은 결과를 낸다.
+- 목표만 못 맞추면 200 / goalEvaluation.status=TARGET_SHORTFALL로 가장 가까운 유효 후보와 미달 금액을 보여준다. 현금 음수(Cash Gap) 후보는 제외한다.
 - 일별 자료가 없는 구간은 MONTHLY/MIXED와 한계를 표시한다. 날짜별 안전을 확정하지 않는다.
 - 금액·나비효과 비율·기간을 추천을 위해 임의 변경하지 않는다. 잠금·직접 선택 월·허용 월·회차 간격/길이를 유지한다.
-- 사용자 희망 잔액과 명시 Hard Constraint는 별개다. 월 순현금흐름이 음수인 것만으로 후보를 제거하지 않는다.
-- 계산량은 공통 탐색 상한으로 제한한다. 장기 최종 탐색은 OPT-01 Job을 사용한다.
+- 사용자 희망 잔액(storeReserveWish)과 명시 Hard Constraint는 별개다. 이 API(CARD-06 기본 흐름)에서 명시 Hard Constraint는 월말 잔액 < 0원(Cash Gap) 고정 규칙이며, 희망 잔액 미달은 하드 제약 위반이 아니라 TARGET_SHORTFALL이다. 월 순현금흐름이 음수인 것만으로 후보를 제거하지 않는다. 희망 잔액을 하드 제약으로 승격하는 기능은 **MVP 범위 밖이다 (2026-09-14 확정, OQ-042 `RESOLVED`).** OQ-041이 지정했던 [OPT-01](opt.md)의 `goal=KEEP_MINIMUM_RESERVE`가 `DEPRECATED`가 되었고 대체 입력 필드를 신설하지 않는다. **Hard Constraint는 Cash Gap 하나로 고정**한다. `docs/open-questions.md` OQ-042 참조.
+- 계산량은 `N_TARGET`으로 제한한다. `N`이 그보다 크면 **동기로 처리하지 않고 `202`로 접수**해 AI 축소 루프를 거친다(위 §2). **`N_TARGET`·`N_floor`·라운드 상한은 Backend가 정한다** — AI가 정하지 않는다(제1원칙, `NFR-013`). AI는 어느 월을 남길지만 정하고 **실제 계산·순위는 Backend가 결정론적으로 수행한다** (FR-OPT-004, FR-AI-010).
+- AI 축소 루프의 **종료 조건은 4가지**다 — ① 목표 `N` 도달 ② 다양성 하한(`N_floor`) 도달 ③ 직전 대비 축소율이 하한 미만 ④ **최대 3회 또는 AI 예산(12초) 소진.** 하나라도 걸리면 즉시 전수 탐색으로 넘어간다. 예산 소진 시에는 그때까지 줄인 결과를 쓴다 — 안 줄인 것보다 낫다. AI 장애·무응답이면 축소 없이 Track A 전수 탐색으로 진행한다 (FR-AI-013). 라운드 수는 `optimization_run.retry_no`·`reduction_rounds`에 기록한다.
+- 전체 실행 예산은 60초다. 초과 시 `resultState=BEST_SO_FAR`로 반환하며 부분 결과임을 표시한다. NFR-013(1,000 후보 10초)은 `200` 동기 경로의 목표다.
 - CARD-07 승인 시 원본 source와 현재 버전을 검증한다. 변경되었다면 409이고 입력/정책을 부분 저장하지 않는다.
 
 ### 5. 검증 항목
@@ -953,6 +1013,15 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 - [ ] MAX_REVENUE 순위가 잔액 합계가 아니라 계획 매출 합계를 사용한다.
 - [ ] 목표 미달 후보와 하드 제약 실패를 구분한다.
 - [ ] 취소하면 정책/카드/버전이 바뀌지 않고 승인 시 최신 source를 검증한다.
+- [ ] `N` ≤ `N_TARGET` → `200` + `resultState=OPTIMAL`, `reductionRounds=0`, AI 미호출.
+- [ ] `N` > `N_TARGET` → `202` + `jobId`, `Location` 헤더 존재.
+- [ ] 같은 `Idempotency-Key` 재요청 → 자원이 1개. 다른 키·같은 요청 해시 → `200 reused=true`.
+- [ ] 축소 후에도 상한 초과 → `422 SEARCH_SPACE_TOO_LARGE`, `details`에 조합 수와 축소 권장 변수.
+- [ ] 하드 제약 만족 후보 0건 → `202` 경로는 `SUCCEEDED` + `resultState=INFEASIBLE`, `200` 경로는 `422 NO_VALID_PLACEMENT`.
+- [ ] 같은 입력을 두 번 호출하면 `placements`와 순위가 완전히 동일하다(결정론).
+- [ ] 허용오차 밴딩이 전체 1등 기준으로 동작하며, 후보 입력 순서를 섞어도 1등이 바뀌지 않는다.
+- [ ] 60초 초과 → `resultState=BEST_SO_FAR`, `searchComplete=false`.
+- [ ] `searchEvidence`의 `generatedCandidates`·`evaluatedCandidates`·`rejectedByConstraint`가 응답에 있다(FR-OPT-002).
 
 ---
 
@@ -1069,7 +1138,7 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
-| 422 | LOCKED_CARD_MOVE_NOT_ALLOWED | 잠긴 카드 이동 |
+| 422 | CARD_LOCKED | 잠긴 카드 이동 |
 | 422 | INVALID_EXECUTION_MONTHS | 월 중복·형식·범위 오류 |
 
 ### 4. 프런트 처리
@@ -1094,6 +1163,10 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 > 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
 
 ## [CARD-08] 편집기 미리보기
+
+> **2026-09-14 확정 (OQ-046).** 배선 담당은 **BE-044**(`S15P21A308-287`, 최태선)다 — 5개 Spec이 "CARD-08 Preview 배선은 BE-044"로 인계했다.
+> **Preview 결과를 저장하지 않는다.** 계산해서 응답만 주고 끝이며 `resultId`를 발급하지 않는다(`prv_` 접두사는 이 API에서 쓰지 않는다). 편집 중 그래프는 화면이 들고 있고 재조회 경로가 없으므로 만료(TTL)도 없다 — `SIM-02`의 `410 RESULT_EXPIRED`는 이 결정으로 삭제됐다.
+> 대신 **`previewStatus`·`inputVersion`으로 응답 순서 역전을 막는다.** 카드를 빠르게 여러 번 옮기면 늦게 도착한 과거 응답이 최신 그래프를 덮어쓸 수 있다.
 
 매출·변동비·공헌이익과 실제 현금 영향을 분리하고 기본 예상 대비 전체 변화와 직접 효과만 대비 나비효과를 구분한다. 세부 응답 필드·위험 해상도는 [계산 보완안](../financial-calculation.md)의 REVIEW 사항이며 미완성 효과를 AI 가정으로 채워 실행하지 않는다.
 
@@ -1136,11 +1209,15 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| twinVersion | 기준 Twin 버전. 미지정 시 최신 | number | X | 18 |
+| inputVersion | 편집 세션의 입력 버전. **서버는 해석하지 않고 응답에 그대로 돌려준다** — 프론트가 자기 최신 값과 다른 응답을 버려 늦게 도착한 과거 응답이 최신 그래프를 덮지 않게 한다 | integer | O | 7 |
+| scenarioVersion | 이 요청이 딛고 선 시나리오 버전. 실제 계산 버전과 다르면 `previewStatus=STALE` 이다. 없으면 대조하지 않는다 | number | X | 6 |
+| twinVersion | 기준 Twin 버전. 미지정 시 최신 확정 Twin | number | X | 18 |
 
 ```json
-{ "twinVersion": 18 }
+{ "inputVersion": 7, "scenarioVersion": 6, "twinVersion": 18 }
 ```
+
+> **2026-09-14 추가 (BE-044).** `inputVersion`·`scenarioVersion` 행이 없어 응답의 `inputVersion`·`previewStatus`가 돌려줄 값의 출처를 갖지 못했다 — 계약 자체의 모순이었다.
 
 ---
 
@@ -1156,18 +1233,23 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| resultId | 미리보기 결과 ID | String | O | `prv_01JH9` |
-| resultKind | 결과 종류. `PREVIEW` | String(ENUM) | O | `PREVIEW` |
+| resultKind | 결과 종류. `PREVIEW` 고정 | String(ENUM) | O | `PREVIEW` |
+| previewStatus | `READY` \| `STALE`. 요청의 `inputVersion`이 서버가 아는 최신과 다르면 `STALE` | String(ENUM) | O | `READY` |
+| inputVersion | **요청에 실린 입력 버전을 그대로 돌려준다.** 프론트는 자기 최신 값과 다르면 이 응답을 버린다 — 늦게 도착한 과거 응답이 최신 그래프를 덮지 않게 한다 | integer | O | 7 |
+| monthly | 12개월 배열. 편집기 상단 `예상 월말 잔액` 그래프의 원천 | Array | O | `[{}]` |
+| monthly[].month | `YYYY-MM` | String | O | `2026-11` |
+| monthly[].endingBalance | **월말에 통장에 남는 돈(원).** 그래프는 이 값으로 그린다 | number | O | 4120000 |
+| monthly[].netCashFlow | 그 달 유입 − 유출(원). **`endingBalance`와 다른 값이며 잔액 대신 표시하지 않는다** | number | O | -320000 |
 | scenarioVersion | 계산한 시나리오 버전 | number | O | 6 |
 | twinVersion | 기준 Twin 버전 | number | O | 18 |
 | engineVersion | 엔진 버전 | String | O | `sim-1.2.0` |
 | operatingPolicy | 계산한 v6 운영 목표 Snapshot | object | O | 공통 계약 참조 |
 | goalEvaluation | 월별 목표·미달·성과·해상도 | object | O | 공통 계약 참조 |
-| summary.firstCashGapAt | 잔액 0원 미만 최초일 | String | X | `2027-02-25` |
-| summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일 | String | X | `2027-01-18` |
-| summary.minimumBalance | 최저 예상 잔액(원) | number | O | -840000 |
-| summary.safetyMargin | 안전마진(원) | number | O | -3840000 |
-| summary.recoveryAt | 회복 시점 | String | X | `2027-02-28` |
+| summary.firstCashGapAt | 잔액 0원 미만 최초일. **미리보기는 일별 축을 계산하지 않아 항상 없다** (아래 해상도 주석) | String | X | `2027-02-25` |
+| summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일. **미리보기에서는 항상 없다** | String | X | `2027-01-18` |
+| summary.minimumBalance | 최저 예상 잔액(원). **월말 기준**(`SIM-02` `monthlyRisk.minimumMonthEndBalance`와 같은 해상도) | number | O | -840000 |
+| summary.safetyMargin | 안전마진(원) = 최저 월말 잔액 − 최소 유지 잔액 | number | O | -3840000 |
+| summary.recoveryAt | 회복 시점. **미리보기에서는 항상 없다** | String | X | `2027-02-28` |
 | summary.endingBalance | 기간 말 예상 잔액(원) | number | O | 4120000 |
 | diffFromBaseline | 기준 미래 대비 차이 | Object | O | `{}` |
 | notice | 미리보기 안내 문구 | String | O | `미리보기 결과입니다.` |
@@ -1175,8 +1257,12 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 
 ```json
 {
-  "resultId": "prv_01JH9",
   "resultKind": "PREVIEW",
+  "previewStatus": "READY",
+  "inputVersion": 7,
+  "monthly": [
+    { "month": "2026-11", "endingBalance": 4120000, "netCashFlow": -320000 }
+  ],
   "scenarioVersion": 6,
   "twinVersion": 18,
   "engineVersion": "sim-1.2.0",
@@ -1240,6 +1326,8 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 ---
 
 monthly는 첫 월과 현금 부족 월만 발췌했다. 실제는 12개월이고, 합계와 최솟값은 전체 기간 기준이다. 일자형 위험은 원장을 확보한 구간에서만 반환한다.
+
+> **해상도 (2026-09-14, BE-044).** 미리보기는 **월별 12개월 축 하나만 계산한다.** 카드 효과 전개가 월 단위 앵커라 일별 원장에 실을 수 없고, 그대로 일별 축을 돌리면 "카드를 반영하지 않은 날짜 지표"가 편집 화면에 섞인다. 그래서 날짜형 세 필드(`firstCashGapAt`·`firstReserveBreachAt`·`recoveryAt`)는 **응답에서 빠지고**(`null`), 사유를 `goalEvaluation.limitations`에 싣는다 — 월 해상도 값을 날짜로 바꿔 채우지 않는다(BR-001, FR-TWIN-008). 금액 지표는 전부 월말 기준이다.
 
 ### 3. Status
 

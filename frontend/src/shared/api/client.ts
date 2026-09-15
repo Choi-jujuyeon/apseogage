@@ -76,7 +76,7 @@ export class ApiError extends Error {
 
 function send(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers)
-  if (init?.body != null && !headers.has('Content-Type')) {
+  if (init?.body != null && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   const token = accessTokenProvider()
@@ -86,18 +86,36 @@ function send(path: string, init?: RequestInit): Promise<Response> {
   return fetch(`${API_BASE}${path}`, { ...init, credentials: 'include', headers })
 }
 
+/**
+ * 재발급 한 번으로 풀릴 수 있는 응답인가.
+ *
+ * - 401: Access Token 만료
+ * - 403 `IDENTITY_VERIFICATION_REQUIRED`: 토큰의 본인인증 claim 이 낡았다 — 방금 인증을 마쳤거나
+ *   이 기능 배포 전에 발급된 토큰이다. 재발급하면 서버가 DB 를 다시 읽어 claim 을 채운다.
+ *   진짜 미인증이면 재발급해도 같은 403 이고, 그때는 그대로 호출자에게 간다 (공통규약 §8.2).
+ */
+function recoverableByRefresh(status: number, body: unknown): boolean {
+  if (status === 401) return true
+  return status === 403 && body != null && typeof body === 'object'
+    && 'code' in body && body.code === 'IDENTITY_VERIFICATION_REQUIRED'
+}
+
 export async function apiFetchResponse<T>(path: string, init?: AuthRetryInit): Promise<ApiResponse<T>> {
   let res = await send(path, init)
+  // 오류 본문은 한 번만 읽을 수 있다. 재시도 판정과 오류 변환이 같은 값을 쓴다.
+  let raw: unknown = res.ok ? null : await res.json().catch(() => null)
 
-  // 세션이 만료됐을 뿐일 수 있다. 복구되면 **한 번만** 다시 보낸다.
+  // 세션이 만료됐거나 claim 이 낡았을 뿐일 수 있다. 복구되면 **한 번만** 다시 보낸다.
   // 호출자가 직접 Authorization 을 넘긴 요청은 그 토큰을 쓰겠다는 뜻이라 건드리지 않는다.
-  if (res.status === 401 && unauthorizedRetry && !init?.skipAuthRetry
+  if (!res.ok && recoverableByRefresh(res.status, raw) && unauthorizedRetry && !init?.skipAuthRetry
     && !new Headers(init?.headers).has('Authorization')) {
-    if (await unauthorizedRetry()) res = await send(path, init)
+    if (await unauthorizedRetry()) {
+      res = await send(path, init)
+      raw = res.ok ? null : await res.json().catch(() => null)
+    }
   }
 
   if (!res.ok) {
-    const raw: unknown = await res.json().catch(() => null)
     const body: ApiErrorBody = raw && typeof raw === 'object'
       && 'code' in raw && typeof raw.code === 'string'
       && 'message' in raw && typeof raw.message === 'string'

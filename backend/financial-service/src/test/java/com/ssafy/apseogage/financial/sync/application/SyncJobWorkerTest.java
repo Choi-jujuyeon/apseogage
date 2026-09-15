@@ -1,0 +1,173 @@
+package com.ssafy.apseogage.financial.sync.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ssafy.apseogage.financial.PostgresTestSupport;
+import com.ssafy.apseogage.financial.RedisTestSupport;
+import com.ssafy.apseogage.financial.common.api.PublicId;
+import com.ssafy.apseogage.financial.sync.domain.CollectionRange;
+import com.ssafy.apseogage.financial.sync.domain.OperationScope;
+import com.ssafy.apseogage.financial.sync.domain.SyncRequestHash;
+import com.ssafy.apseogage.financial.sync.domain.SyncTrigger;
+import com.ssafy.apseogage.financial.sync.domain.SyncType;
+import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteEntity;
+import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteRepository;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 워커 본문을 <b>끝까지 실제로 돌린다.</b>
+ *
+ * <h2>이 테스트가 없어서 무엇을 놓쳤나</h2>
+ * 리포지터리(lease)·읽기 모델·HTTP 접수는 덮었는데 {@code SyncJobWorker} 본문이 한 번도
+ * 실행되지 않았다. 그래서 <b>아무도 {@code financial_account} 행을 만들지 않는다</b>는 사실이
+ * 1271건을 통과한 뒤 로컬 구동에서야 드러났다. 순회할 계좌가 없어 수집이 영원히 0건이었다.
+ *
+ * <p>MOCK 어댑터를 그대로 쓴다 — 별도 스텁을 끼우면 "우리 코드가 제공자 응답을 어떻게 다루는가"
+ * 가 아니라 스텁 동작을 보게 된다.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import({PostgresTestSupport.class, RedisTestSupport.class})
+class SyncJobWorkerTest {
+
+	private static final long BUSINESS = 9400L;
+	private static final long STORE = 9401L;
+
+	@Autowired
+	private SyncJobWorker worker;
+
+	@Autowired
+	private SyncJobWriteRepository jobs;
+
+	@Autowired
+	private TransactionTemplate transaction;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	private long dataSourceId;
+
+	@BeforeEach
+	void setUp() {
+		jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", BUSINESS);
+		jdbc.update("DELETE FROM financial.sync_job WHERE business_id = ?", BUSINESS);
+		jdbc.update("DELETE FROM financial.financial_account WHERE business_id = ?", BUSINESS);
+		jdbc.update("DELETE FROM financial.data_source WHERE business_id = ?", BUSINESS);
+		dataSourceId = insertDataSource();
+	}
+
+	@Test
+	@DisplayName("워커가 계좌를 만들고 거래를 쌓는다 — 계좌 행이 없어도 수집이 된다")
+	void createsAccountsAndCollectsTransactions() {
+		String jobId = insertQueued();
+
+		assertThat(worker.tryRun(jobId, BUSINESS, "worker-A")).isTrue();
+
+		// 이게 이번에 고친 것이다. DS-02 는 계좌 행을 만들지 않으므로 수집이 만들어야 한다.
+		assertThat(count("financial_account")).as("제공자가 준 계좌가 저장됐다").isPositive();
+		assertThat(count("source_record")).as("거래 원본이 쌓였다").isPositive();
+
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		assertThat(jdbc.queryForObject("SELECT processed_count FROM financial.sync_job"
+				+ " WHERE public_id = ?", Long.class, jobId)).isPositive();
+	}
+
+	@Test
+	@DisplayName("만든 계좌는 원문이 아니라 토큰과 마스킹만 갖는다")
+	void storedAccountsCarryNoRawNumber() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+
+		List<String> masked = jdbc.queryForList("SELECT account_number_masked"
+				+ " FROM financial.financial_account WHERE business_id = ?", String.class, BUSINESS);
+		assertThat(masked).isNotEmpty().allSatisfy(value -> assertThat(value).contains("*"));
+
+		// 소유 확인은 DS-07·DS-08 의 일이다. 제공자 목록에 있다는 것이 소유 확인은 아니다.
+		assertThat(jdbc.queryForList("SELECT verification_status FROM financial.financial_account"
+				+ " WHERE business_id = ?", String.class, BUSINESS))
+				.containsOnly("UNVERIFIED");
+		// 사업장당 주거래는 하나뿐이라(financial_account_primary_uq) 수집이 찍지 않는다.
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_account"
+				+ " WHERE business_id = ? AND is_primary", Integer.class, BUSINESS)).isZero();
+	}
+
+	@Test
+	@DisplayName("같은 구간을 다시 수집해도 건수가 늘지 않는다 (FR-DATA-011)")
+	void recollectingDoesNotGrowCounts() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+		int accountsAfterFirst = count("financial_account");
+		int recordsAfterFirst = count("source_record");
+
+		String second = insertQueued();
+		assertThat(worker.tryRun(second, BUSINESS, "worker-B")).isTrue();
+
+		assertThat(count("financial_account")).isEqualTo(accountsAfterFirst);
+		assertThat(count("source_record")).as("중복은 유니크가 흡수한다").isEqualTo(recordsAfterFirst);
+		assertThat(jdbc.queryForObject("SELECT duplicate_count FROM financial.sync_job"
+				+ " WHERE public_id = ?", Long.class, second))
+				.as("중복으로 집계된다 — 조용히 사라지지 않는다").isPositive();
+	}
+
+	@Test
+	@DisplayName("수집이 끝나면 수집 지점과 잔액이 반영된다")
+	void reflectsCollectionPointAndBalance() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+
+		assertThat(jdbc.queryForObject("SELECT collection_end_at IS NOT NULL"
+				+ " FROM financial.data_source WHERE data_source_id = ?", Boolean.class, dataSourceId))
+				.as("완전 수집이면 수집 지점이 전진한다").isTrue();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_account"
+				+ " WHERE business_id = ? AND last_synced_at IS NOT NULL", Integer.class, BUSINESS))
+				.as("잔액 갱신 시각이 찍힌다 — 멈춰 있으면 갱신 안 된 계좌를 판별할 수 있다")
+				.isPositive();
+	}
+
+	// ── 보조 ────────────────────────────────────────────────────
+
+	private long insertDataSource() {
+		String publicId = PublicId.generate(PublicId.Prefix.DATA_SOURCE).value();
+		jdbc.update("""
+				INSERT INTO financial.data_source
+				  (business_id, source_type, connection_status, is_mock, public_id,
+				   provides_item_level_sales, provider, seed_version, store_id, created_at, updated_at)
+				VALUES (?, 'BANK_ACCOUNT', 'CONNECTED', true, ?, false, 'MOCK', '1.0.0', ?, now(), now())
+				""", BUSINESS, publicId, STORE);
+		return jdbc.queryForObject(
+				"SELECT data_source_id FROM financial.data_source WHERE public_id = ?",
+				Long.class, publicId);
+	}
+
+	private String insertQueued() {
+		SyncJobWriteEntity job = SyncJobWriteEntity.queued(
+				PublicId.generate(PublicId.Prefix.JOB).value(), BUSINESS, dataSourceId, STORE,
+				SyncType.INITIAL, SyncTrigger.USER,
+				new OperationScope("INITIAL_SYNC:ds_" + dataSourceId),
+				UUID.randomUUID().toString(),
+				SyncRequestHash.of(SyncType.INITIAL,
+						List.of(PublicId.generate(PublicId.Prefix.DATA_SOURCE))),
+				"req-" + UUID.randomUUID(),
+				CollectionRange.initial(LocalDate.now()), Instant.now());
+		return transaction.execute(status -> jobs.save(job)).publicId();
+	}
+
+	private int count(String table) {
+		return jdbc.queryForObject("SELECT count(*) FROM financial." + table
+				+ " WHERE business_id = ?", Integer.class, BUSINESS);
+	}
+
+	private String status(String jobId) {
+		return jdbc.queryForObject("SELECT status FROM financial.sync_job WHERE public_id = ?",
+				String.class, jobId);
+	}
+}

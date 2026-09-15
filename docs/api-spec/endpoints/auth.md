@@ -1,6 +1,6 @@
 # 인증 API
 
-> ID 접두사: `AUTH` · 등록 14건 · 기준 버전: v1.5
+> ID 접두사: `AUTH` · 등록 16건 · 기준 버전: v1.5
 
 자체·소셜 로그인, 본인인증, 계정 연결 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -228,6 +228,7 @@ POST /api/v1/auth/signup
 | password | 비밀번호. 8~64자, 영문·숫자·특수문자 중 2종 이상 | String | O | `Example!2026` |
 | nickname | 표시명 (1~20자) | String | O | `김사장` |
 | termsAgreed | 이용약관 동의 | boolean | O | true |
+| identityVerificationId | `AUTH-16` 으로 `VERIFIED` 된 가입 전 본인인증 식별자. 있으면 가입과 함께 CI 행을 만든다 | String | X | `iv_01J...` |
 
 **요청 예시**
 
@@ -304,6 +305,7 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | 201 | 회원가입 성공 |
 | 400 | `VALIDATION_ERROR` · 이메일 형식 오류, 비밀번호 정책 위반 (`details`에 위반 규칙) |
 | 409 | `EMAIL_ALREADY_EXISTS` · 새 계정을 만들지 않고 기존 로그인 또는 본인인증 기반 계정 연결 안내 |
+| 409 | `CI_ALREADY_REGISTERED` · `identityVerificationId` 의 CI 로 가입한 계정이 이미 있다 (FR-AUTH-009). 새 계정을 만들지 않는다 |
 
 ---
 

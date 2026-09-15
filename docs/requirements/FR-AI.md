@@ -15,7 +15,7 @@
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
 | [AI-002](../요구사항%20정의서.md#work-ai-002) | 직접 입력 카드 복수 효과 종합 영향 요약 구현 | 박상은 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
-| [AI-003](../요구사항%20정의서.md#work-ai-003) | Engine 추천 실행 월·제약 미충족 사유 설명 구현 | 최태선 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
+| [AI-003](../요구사항%20정의서.md#work-ai-003) | CARD-06 Track B 탐색공간 축소 구현 | 최태선 | Highest | FR-AI-009, FR-AI-010, FR-AI-013 |
 | [AI-004](../요구사항%20정의서.md#work-ai-004) | Tool 결과 전용 금융 설명·가정·기준 시점 표시 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [AI-005](../요구사항%20정의서.md#work-ai-005) | 기본 예상·사용자 계획 Trade-off 설명 구현 | 고대영 | High | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-007, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [AI-006](../요구사항%20정의서.md#work-ai-006) | AI 요약·설명 장애 Fallback·금융 안전정책 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-019, FR-AI-020 |
@@ -25,7 +25,6 @@
 | [BE-027](../요구사항%20정의서.md#work-be-027) | Simulation 입력 무결성·AI 숫자 차단 구현 | 최태선 | Highest | FR-AI-010 |
 | [BE-031](../요구사항%20정의서.md#work-be-031) | 직접 카드 복수 효과·필수값 검증 API 구현 | 최태선 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [BE-035](../요구사항%20정의서.md#work-be-035) | Preference 점수·유사 후보 제거·추천 실행안 1개 선정 구현 | 최태선 | Highest | FR-AI-007 |
-| [BE-036](../요구사항%20정의서.md#work-be-036) | 제한 재탐색·무해결 상태·확장형 검색 모듈 구현 | 최태선 | Medium | FR-AI-007 |
 | [BE-037](../요구사항%20정의서.md#work-be-037) | AI 카드 요약·결과 설명·질의응답 Tool Gateway·감사 로그 구현 | 고대영 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015, FR-AI-016, FR-AI-017, FR-AI-018, FR-AI-019, FR-AI-020, FR-AI-021 |
 | [FE-011](../요구사항%20정의서.md#work-fe-011) | 직접 카드 실행 월·복수 효과 확인·종합 영향 요약 화면 구현 | 박상은 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
 | [FE-014](../요구사항%20정의서.md#work-fe-014) | 판정·12개월 흐름·원인·Engine 개선안 결과 리포트 구현 | 박재명 | Highest | FR-AI-004, FR-AI-005, FR-AI-006, FR-AI-008, FR-AI-009, FR-AI-010, FR-AI-011, FR-AI-012, FR-AI-013, FR-AI-014, FR-AI-015 |
@@ -42,7 +41,7 @@
 | FR-AI-004 | AI는 입력된 카드 효과를 요약하며 별도 나비효과 추천에서는 발생 가능 이유·방향·출처·한계를 설명해야 한다. | 입력 요약에 새 효과를 섞지 않는다. 정성 추천은 사용자 선택과 수치·기간 확정 전 카드에 반영하지 않고 근거 없는 금융값을 생성하지 않는다. | Highest |
 | FR-AI-005 | Optimization·Simulation Tool 반환값만 금융 결과로 사용해야 한다. | 설명의 금액·날짜가 Tool 결과와 일치한다. | Highest |
 | FR-AI-006 | AI는 Engine이 반환한 추천 실행 월과 제약 미충족 사유를 설명해야 한다. | 잠근 조건·직접 선택한 실행 월·자동 배치의 허용 월을 임의로 완화하거나 다른 추천값으로 바꾸지 않는다. | Highest |
-| FR-AI-007 | 안정성·일정 유지·성장 유지 관점의 Rescue Plan을 최대 3개 구성할 수 있어야 한다. | 유효 후보가 있는 경우에만 서로 다른 Trade-off를 제시한다. | Medium |
+| FR-AI-007 | 지키기형(`KEEP_RESERVE`)·최고 매출형(`MAX_REVENUE`) 관점의 Rescue Plan을 최대 2개 구성할 수 있어야 한다. | 유효 후보가 있는 경우에만 서로 다른 Trade-off를 제시한다. 두 관점이 같은 배치를 가리키면 하나만 남기고 동일 배치임을 안내한다. | Medium |
 | FR-AI-008 | 기본 예상과 사용자 계획의 변경·유지 목표·Trade-off·실행 행동을 설명해야 한다. | 설명만으로 두 결과의 차이를 알 수 있다. | Highest |
 | FR-AI-009 | 하나의 Plan을 절대적인 최적안으로 강요하지 않아야 한다. | 최종 선택은 사용자에게 제공된다. | Highest |
 | FR-AI-010 | 잔액·이자·Cash Gap을 직접 계산하거나 수정하지 않아야 한다. | 불일치 시 Engine 값을 표시하고 AI 응답을 폐기한다. | Highest |

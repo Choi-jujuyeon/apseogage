@@ -54,7 +54,18 @@ public class OutboxAppender {
 		String json = objectMapper.writeValueAsString(payload);
 
 		UUID eventId = UUID.randomUUID();
-		repository.save(OutboxEvent.pending(
+		// saveAndFlush 다 — save 만으로는 이벤트가 조용히 사라진다.
+		//
+		// OutboxEvent 의 @Id 는 할당식 UUID 라 save() 가 즉시 INSERT 하지 않고 영속성 컨텍스트에
+		// 보류된다(IDENTITY 엔티티와 다르다). 같은 트랜잭션에서 뒤이어
+		// @Modifying(clearAutomatically = true) 벌크 쿼리가 돌면 — SimulationJobWorker 의
+		// SAVING 단계가 updateProgress · completeSuccess 로 정확히 그렇게 한다 — 컨텍스트가
+		// 비워지면서 보류 중이던 INSERT 가 함께 버려진다. 결과는 저장됐는데 이벤트만 없는,
+		// Outbox 패턴이 막으려던 바로 그 상태다 (docs/event-contract.md §3).
+		//
+		// 여기서 flush 하면 INSERT 가 트랜잭션 안에서 즉시 나가므로 이후 clear 에 영향받지 않고,
+		// 롤백 시에는 결과와 함께 되돌아간다 — "같은 트랜잭션" 보장은 그대로다.
+		repository.saveAndFlush(OutboxEvent.pending(
 				eventId, aggregateType, aggregateId, eventType,
 				EventEnvelope.CURRENT_SCHEMA_VERSION, businessId, json,
 				occurredAt, clock.instant()));

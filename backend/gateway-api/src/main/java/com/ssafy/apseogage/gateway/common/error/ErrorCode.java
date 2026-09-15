@@ -27,6 +27,14 @@ public enum ErrorCode {
 			"로그인이 만료되었습니다. 다시 시도해 주세요."),
 	FORBIDDEN_BUSINESS(HttpStatus.FORBIDDEN,
 			"이 기능을 사용할 권한이 없습니다."),
+	/**
+	 * 로그인은 했지만 본인인증(PortOne CI)을 아직 마치지 않았다 (FR-AUTH-001 인수조건).
+	 *
+	 * <p>{@code /auth/**} 밖의 사업 데이터 API 에만 난다. 클라이언트는 재발급 후 1회 재시도한다 —
+	 * 방금 인증을 마친 토큰과 배포 전 발급된 토큰은 그것으로 풀린다. 여전히 403 이면 본인인증 화면이다.
+	 */
+	IDENTITY_VERIFICATION_REQUIRED(HttpStatus.FORBIDDEN,
+			"본인인증을 먼저 완료해 주세요."),
 	RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"요청하신 정보를 찾을 수 없습니다."),
 	VERSION_CONFLICT(HttpStatus.CONFLICT,
@@ -89,6 +97,11 @@ public enum ErrorCode {
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
+	UNSUPPORTED_FILE_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),
+	FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일 크기 제한을 초과했습니다."),
+	VALIDATION_NOT_FOUND(HttpStatus.NOT_FOUND, "검증 결과가 없거나 만료되었습니다."),
+	IMPORT_HAS_ERROR_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "파일에 오류 행이 있습니다."),
+	IMPORT_NO_VALID_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 정상 행이 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,

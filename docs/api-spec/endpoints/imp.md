@@ -1,5 +1,20 @@
 # Import API
 
+> 2026-09-15 · S15P21A308-241 / BE-010: [공통 검증 Spec](../../specs/2026-09-15-import-validation-be010.md)에 따라
+> 기존 경로를 `POS_STANDARD/POS_STANDARD` UTF-8 CSV까지 확장한다. 공개 POS 파일 유형은 DB의
+> `POS_SALES`로 매핑한다. 열·행 오류, 부분 저장, 파일/일별 집계 중복을 검증한다.
+> 아래 BE-009·007 메모는 해당 시점의 범위다. 최신 실행 증거는 CURRENT_STATE를 따른다.
+> POS도 `createdEvents=0`, `cashFlowStatus=NOT_APPLIED`이며 CSV 영업일자의 기간을 반환한다.
+> 외부 POS 연결·현금흐름/Twin 생성 완료를 뜻하지 않는다. HTTP 계약의 REVIEW는 유지한다.
+
+> 2026-09-14 · S15P21A308-240 / BE-009: 사용자가 [날짜 없는 명세 저장·완료 계약](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md)의 구현을 승인했다.
+> 현재 구현은 **DELIVERY_SETTLEMENT / COUPANG_EATS의 이미지 기준 XLSX**다. 다른 importType/platform,
+> CSV 및 다른 배달사 파일을 이 경로에서 처리하지 않으며 `400 UNSUPPORTED_FILE_TYPE`으로 거절한다.
+> Financial [FIN-I11~15](../internal/delivery-import.md)와 Gateway 공개 IMP-01~03·IMPORT Job 경로를 구현했다.
+> 실제 로컬 인증·S3·Kafka·Batch·DB 통합을 합성 파일로 검증했다. 팀 전체 READY 및 공유 환경 배포와는 구분한다.
+> `SUCCEEDED`는 명세·원본 근거의 영속 저장이다. `createdEvents=0`, `cashFlowStatus=NOT_APPLIED`,
+> 기간 null이며 입금 완료를 의미하지 않는다. 프론트 연결의 최신 검증은 CURRENT_STATE를 따른다.
+
 > 2026-09-14 S15P21A308-239 / BE-008: FR-DATA-008은 POS·확인된 계좌 정산 입금에서 가정을 추정하고 사용자에게 확인하는 흐름으로 변경 승인됐다. 이 페이지의 파일 검증/Import 계약과 기존 어댑터는 유지한다. 가정 조회·결정은 [FIN-I08/09](../internal/settlement-assumptions.md)로 분리하며 IMP 요청에 추정값을 원본처럼 넣지 않는다. 공개 가정 확인 경로는 아직 REVIEW/미연결이다.
 
 > ID 접두사: `IMP` · 등록 3건 · 기준 버전: v1.5
@@ -15,13 +30,13 @@ CSV·정산 파일 검증과 반영 계약을 관리한다. 공통 인증·오�
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `IMP-01` | 업로드 파일 사전 검증 | `POST` | `/businesses/{businessId}/stores/{storeId}/imports/validate` | `REVIEW` | 김민서 |
-| `IMP-02` | 파일 Import 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/imports` | `REVIEW` | 김민서 |
-| `IMP-03` | Import 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/imports/{importId}` | `REVIEW` | 김민서 |
+| `IMP-01` | 업로드 파일 사전 검증 | `POST` | `/businesses/{businessId}/stores/{storeId}/imports/validate` | `REVIEW` | 박재명 |
+| `IMP-02` | 파일 Import 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/imports` | `REVIEW` | 박재명 |
+| `IMP-03` | Import 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/imports/{importId}` | `REVIEW` | 박재명 |
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 박재명 · Notion 상세 계약 이관본
 
 ## [IMP-01] 업로드 파일 사전 검증
 
@@ -32,7 +47,9 @@ CSV·정산 파일 검증과 반영 계약을 관리한다. 공통 인증·오�
 | 요구사항 | FR-DATA-010 |
 | 관련 이벤트 | 없음 |
 
-업로드 전 파일 유형 · 필수 열 · 행 값을 검증하고 오류 행과 사유, 정상 행 수를 반환합니다. 이 단계에서는 데이터를 반영하지 않습니다.
+업로드 전 파일 유형 · 필수 열 · 행 값을 검증하고 오류 행과 사유, 정상 행 수를 반환합니다.
+원본은 Private S3에, 검증 메타데이터는 Financial에 영속 보관한 뒤 검증 ID를 반환합니다.
+이 단계에서는 명세 행·현금흐름 등 업무 데이터를 반영하지 않습니다. 입금일 부재는 BE-009 금액 행 오류가 아닙니다.
 
 ---
 
@@ -54,16 +71,24 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/imports/validate
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
-| `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
+| `Content-Type` | 파일과 메타데이터 전송 형식. 브라우저 FormData가 boundary를 설정 | String | O | `multipart/form-data; boundary=...` |
 | `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
 #### Request Part
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| file | 업로드 파일 (최대 20MB · 10,000행). `.xlsx` \| `.csv` | Binary | O | `카드정산_2026-08.xlsx` |
+| file | 업로드 파일 (최대 20 MiB · 10,000행). `.xlsx` \| `.csv` | Binary | O | `카드정산_2026-08.xlsx` |
 | importType | 파일 종류. `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `POS_STANDARD` | String(ENUM) | O | `CARD_SETTLEMENT` |
-| platform | 플랫폼. `SHINHAN_CARD` \| `BAEMIN` \| `COUPANG_EATS` | String | △ | `SHINHAN_CARD` |
+| platform | 플랫폼. 현재 구현은 `COUPANG_EATS` \| `POS_STANDARD`. 기존 `SHINHAN_CARD`·`BAEMIN`은 미지원 | String | O | `COUPANG_EATS` |
+
+BE-009 이미지 양식은 `importType=DELIVERY_SETTLEMENT`, `platform=COUPANG_EATS`다.
+입금일/기간을 별도 필수 Part로 추가하지 않는다. format·S3 key·내부 scope·해시는 서버가 결정한다.
+BE-010 표준 파일은 `importType=POS_STANDARD`, `platform=POS_STANDARD`, 확장자 `.csv`다.
+UTF-8/BOM과 [표준 열](../../integration/capability-matrix.md#32-대체-경로--표준-pos-파일-접근-여부와-무관하게-필요)을 따른다.
+공개 업로드의 매장코드는 비워 두며 선택한 매장의 권한 문맥을 사용한다. 비어 있지 않은
+외부 코드는 소유 관계를 검증할 수 없으므로 행 오류다. 내부 숫자 매장 ID를 파일에 요구하지 않는다.
+공개 CSV의 추가 자원 상한은 128열·셀 16,384자·헤더 65,536자이며 초과 시 `413 FILE_TOO_LARGE`다.
 
 ---
 
@@ -83,8 +108,8 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/imports/validate
 | importType | 파일 종류 | String(ENUM) | O | `CARD_SETTLEMENT` |
 | fileName | 원본 파일명 | String | O | `카드정산_2026-08.xlsx` |
 | totalRows | 전체 행 수 | number | O | 312 |
-| validRows | 정상 행 수 | number | O | 309 |
-| errorRows | 오류 행 수 | number | O | 3 |
+| validRows | 정상 해석 행 수. 확인된 중복 후보를 포함 | number | O | 309 |
+| errorRows | 오류가 있는 서로 다른 행 수. 메시지 수와 다를 수 있음 | number | O | 3 |
 | columnCheck.missingColumns | 누락 필수 열 | Array | O | `[]` |
 | columnCheck.unknownColumns | 정의되지 않은 열 | Array | O | `["비고"]` |
 | errors | 오류 행 상세 | Array | O | `[{}]` |
@@ -93,7 +118,16 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/imports/validate
 | errors[].reason | 오류 사유 | String | O | `날짜 형식이 아닙니다.` |
 | errors[].value | 원본 값 | String | X | `2026/13/01` |
 | duplicateCheck.duplicatedRows | 이미 반영된 중복 행 수 | number | O | 12 |
+| duplicateCheck.crossFileIdentityVerified | 파일 간 원본 거래 식별 근거 확인 여부. 이미지 양식은 false | boolean | O | false |
 | expiresAt | 검증 결과 만료 시각 (1시간) | String | O | `2026-09-05T11:26:00+09:00` |
+
+`validationId`는 사업장·매장·소스·원본 해시·파서 기준과 결합한 영속 검증이다.
+원본 보관/DB 등록 실패에는 성공 ID를 반환하지 않는다. 원본 식별자가 없는 다른 파일과의
+중복은 0건으로 확정해 표현하지 않으며 `duplicateCheck`에 `crossFileIdentityVerified: false`를
+추가한다(REVIEW). 확인 가능한 범위에서만 `duplicatedRows`를 계산한다.
+POS의 `duplicatedRows`는 정상 행 중 같은 매장·일자·결제수단에 이미 저장된 동일 집계 값의 수다.
+소스가 달라도 비교하며 값이 다르면 오류 행이다. 거래 원본 ID를 확인한 것은 아니므로
+`crossFileIdentityVerified=false`를 유지한다. Batch에서 다시 검사하므로 검증 시점과 완료 수는 달라질 수 있다.
 
 ```json
 {
@@ -108,7 +142,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/imports/validate
     { "rowNumber": 17, "column": "정산예정일", "reason": "날짜 형식이 아닙니다.", "value": "2026/13/01" },
     { "rowNumber": 88, "column": "실정산액", "reason": "숫자가 아닙니다.", "value": "-" }
   ],
-  "duplicateCheck": { "duplicatedRows": 12, "policy": "중복 행은 반영되지 않습니다." },
+  "duplicateCheck": { "duplicatedRows": 12, "crossFileIdentityVerified": false, "policy": "확인된 중복 행은 반영되지 않습니다." },
   "expiresAt": "2026-09-05T11:26:00+09:00"
 }
 ```
@@ -120,9 +154,10 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/imports/validate
 | status | response content |
 | --- | --- |
 | 200 | 검증 완료 (오류 행 포함) |
-| 400 | `UNSUPPORTED_FILE_TYPE` · 지원하지 않는 확장자 |
+| 400 | `UNSUPPORTED_FILE_TYPE` · 지원하지 않는 확장자·현재 미지원 importType/platform |
 | 413 | `FILE_TOO_LARGE` · 20MB 초과 |
 | 422 | `FILE_COLUMN_MISSING` · 필수 열 누락으로 처리 중단. `details`에 누락 열과 지원 양식 안내 |
+| 422 | `IMPORT_NO_VALID_ROWS` · 양식은 읽을 수 있지만 데이터 행이 없음. BE-010에서 POS와 배달의 빈 데이터 검증을 명확히 구분 |
 
 ---
 
@@ -176,7 +211,7 @@ POST /stores/{storeId}/imports
 
 ---
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 박재명 · Notion 상세 계약 이관본
 
 ## [IMP-02] 파일 Import 실행
 
@@ -187,7 +222,9 @@ POST /stores/{storeId}/imports
 | 요구사항 | FR-DATA-008, FR-DATA-009, FR-DATA-011, NFR-003 |
 | 관련 이벤트 | 완료 시 Financial이 Twin 재생성 필요 여부를 판단 |
 
-검증을 통과한 파일을 실제로 반영합니다. 동일 파일 · 동일 원본 거래는 두 번 처리해도 건수와 합계가 증가하지 않습니다.
+검증을 통과한 파일의 정상 업무 행을 영속 저장합니다. BE-009은 별도 정산 명세 행에 저장하며
+현금흐름을 자동 생성하지 않습니다. 동일 파일·식별이 확인된 동일 원본 거래는 중복 반영하지 않습니다.
+서로 다른 파일의 원본 거래 식별이 미확인인 명세를 금융 합계에 자동 합산하지 않습니다.
 
 ---
 
@@ -272,6 +309,12 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | 404 | `VALIDATION_NOT_FOUND` · 검증 결과 만료(1시간) |
 | 409 | `DUPLICATE_IMPORT` · 동일 파일 Hash 이미 반영 |
 | 422 | `IMPORT_HAS_ERROR_ROWS` · `ABORT_ALL` 선택 시 오류 행 존재 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키의 요청 내용 불일치 (공통 코드 재사용) |
+| 422 | `IMPORT_NO_VALID_ROWS` · 정상 행 0개 (Job 미생성) |
+
+`SKIP_ERROR_ROWS`는 오류 행만 제외한다. 정상 행과 최종 Import/Job 결과는 원자 저장한다.
+저장 중 인프라 실패는 rollback 후 FAILED이며 부분 성공으로 바꾸지 않는다.
+검증 만료는 접수 시 판정하며, 만료 전에 접수한 Job의 실행에는 고정된 검증 결과를 사용한다.
 
 ---
 
@@ -343,7 +386,7 @@ GET /stores/{storeId}/imports/{importId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `REVIEW` · 담당자: 박재명 · Notion 상세 계약 이관본
 
 ## [IMP-03] Import 결과 조회
 
@@ -354,7 +397,9 @@ GET /stores/{storeId}/imports/{importId}
 | 요구사항 | FR-DATA-010, FR-DATA-011 |
 | 관련 이벤트 | 없음 |
 
-반영된 행 수, 건너뛴 행 수, 중복 행 수와 생성된 이벤트 수를 조회합니다.
+저장한 업무 행 수, 건너뛴 행 수, 확인된 중복 행 수와 실제 생성된 현금흐름 수를 조회합니다.
+Import 완료와 현금흐름 반영 여부를 구분합니다. BE-009의 날짜 없는 명세 저장은
+`SUCCEEDED + NOT_APPLIED`이며 날짜가 확인될 때까지 RUNNING으로 남기지 않습니다.
 
 ---
 
@@ -395,15 +440,19 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/imports/{importId}
 | --- | --- | --- | --- | --- |
 | importId | Import ID | String | O | `imp_01JB5` |
 | importType | 파일 종류. `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `POS_STANDARD` | String(ENUM) | O | `CARD_SETTLEMENT` |
-| status | 처리 상태. `SUCCEEDED` \| `FAILED` \| `RUNNING` | String(ENUM) | O | `SUCCEEDED` |
-| appliedRows | 반영된 행 수 | number | O | 297 |
+| status | 처리 상태. `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` | String(ENUM) | O | `SUCCEEDED` |
+| appliedRows | 해당 Import에서 새로 영속 저장한 업무 행 수. BE-009은 정산 명세 행, BE-010 POS는 일별 집계 행 | number | O | 297 |
 | skippedRows | 건너뛴 오류 행 수 | number | O | 3 |
 | duplicatedRows | 중복으로 제외된 행 수 | number | O | 12 |
 | createdEvents | 생성된 CashFlowEvent 수 | number | O | 297 |
-| periodFrom | 데이터 시작일 | String | O | `2026-08-01` |
-| periodTo | 데이터 종료일 | String | O | `2026-08-31` |
+| cashFlowStatus | 실제 현금흐름 반영 결과. `NOT_APPLIED` \| `PARTIALLY_APPLIED` \| `APPLIED`; BE-009 명세 저장은 `NOT_APPLIED` | String(ENUM) | O | `NOT_APPLIED` |
+| periodFrom | 원본 매출 자료 시작일. 기간을 모르면 NULL; 입금일/업로드일로 대체하지 않음 | String 또는 null | O | null |
+| periodTo | 원본 매출 자료 종료일. 기간을 모르면 NULL; 시작일과 함께 알려질 때만 값 반환 | String 또는 null | O | null |
 | fileName | 원본 파일명 | String | O | `카드정산_2026-08.xlsx` |
-| processedAt | 처리 완료 시각 | String | O | `2026-09-05T10:31:20+09:00` |
+| processedAt | 완료/실패 시각. QUEUED/RUNNING이면 NULL | String 또는 null | O | `2026-09-05T10:31:20+09:00` |
+| warnings | 금액/계좌 원문을 포함하지 않는 안내. 해당 없으면 빈 배열 | Array | O | `[]` |
+| warnings[].code | `CASH_FLOW_NOT_APPLIED` \| `SALES_PERIOD_UNKNOWN` \| `CROSS_FILE_IDENTITY_UNVERIFIED` | String | O | `CASH_FLOW_NOT_APPLIED` |
+| warnings[].message | 사용자 안내 문구 | String | O | `파일은 저장했어요. 현금흐름에는 아직 반영하지 않았어요.` |
 
 ```json
 {
@@ -414,12 +463,22 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/imports/{importId}
   "skippedRows": 3,
   "duplicatedRows": 12,
   "createdEvents": 297,
+  "cashFlowStatus": "APPLIED",
   "periodFrom": "2026-08-01",
   "periodTo": "2026-08-31",
   "fileName": "카드정산_2026-08.xlsx",
-  "processedAt": "2026-09-05T10:31:20+09:00"
+  "processedAt": "2026-09-05T10:31:20+09:00",
+  "warnings": []
 }
 ```
+
+위 예시는 날짜가 있는 기존 카드 정산 경로다. 날짜 없는 쿠팡이츠 명세 저장 예시는
+[권고 계약 §3](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md#3-import-성공과-현금흐름-반영의-계약)을 따른다.
+카드 예시는 아직 공개 구현을 뜻하지 않는다. 현재 구현된 POS CSV와 쿠팡이츠 XLSX는 모두
+`createdEvents=0`, `cashFlowStatus=NOT_APPLIED`다. POS 기간은 저장 대상 CSV 영업일자에서 계산한다.
+SUCCEEDED일 때 `totalRows=appliedRows+skippedRows+duplicatedRows`다. 진행 중 위 집계는 0으로
+반환하며 진행률은 JOB-01로 조회한다. 완료 응답은 이후 입금 대사로 소급 변경하지 않는다.
+저장 실패 rollback으로 FAILED가 되면 appliedRows/createdEvents는 0이며 성공 건수 등식은 적용하지 않는다.
 
 ---
 

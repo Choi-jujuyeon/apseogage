@@ -18,6 +18,7 @@ import com.ssafy.apseogage.simulation.run.domain.JobFailure;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
 import com.ssafy.apseogage.simulation.run.domain.SimulationResult;
+import com.ssafy.apseogage.simulation.run.domain.SimulationRun;
 import com.ssafy.apseogage.simulation.run.domain.SimulationTimeline;
 import com.ssafy.apseogage.simulation.run.infrastructure.JobQueueMetrics;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
@@ -107,17 +108,29 @@ class SimulationJobWorkerTest {
 	 * Run·Result·Timeline 은 Job 을 FK 로 참조한다. 여기서 만든 행을 남겨두면 다른 테스트 클래스의
 	 * {@code jobs.deleteAll()} 이 FK 위반으로 깨진다 — 실행을 일으키는 테스트가 스스로 치운다.
 	 * Timeline 이 Run 을 FK 로 참조하므로 Run 보다 먼저 지운다 (BE-023).
+	 *
+	 * <p><b>리뷰 C-2.</b> {@code Reevaluation} 중첩 클래스(BE-039)가 {@code scenario_evaluation} 에
+	 * {@code simulation_result_id} FK 행(SAVED_SNAPSHOT·LATEST_REEVALUATION)을 남기는데, 이 정리가
+	 * 그 테이블을 몰라 {@code results.deleteAll()} 이 FK 위반으로 죽었다 — 그 뒤 모든 테스트의
+	 * {@code @BeforeEach} 가 같은 지점에서 연쇄로 실패했다. FK 역순(evaluation → timeline → result
+	 * → run)으로 가장 먼저 지운다.
 	 */
 	@AfterEach
 	void cleanRunsAndResults() {
+		jdbc.execute("DELETE FROM simulation.scenario_evaluation");
 		timelines.deleteAll();
 		results.deleteAll();
 		runs.deleteAll();
 	}
 
 	private String accepted(String key, JobType type, Map<String, Object> input) {
+		return accepted(key, type, input, null);
+	}
+
+	/** {@code trigger} 는 REEVALUATION 전용이다(BE-039 §구현범위 8) — 그 외 jobType 은 무시된다. */
+	private String accepted(String key, JobType type, Map<String, Object> input, String trigger) {
 		return intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID, type,
-				7L, 18L, input, key, "req-" + key)).jobId();
+				7L, 18L, input, key, "req-" + key, trigger)).jobId();
 	}
 
 	private String accepted(String key) {
@@ -443,15 +456,179 @@ class SimulationJobWorkerTest {
 		}
 
 		@Test
-		@DisplayName("아직 실행 경로가 없는 OPTIMIZATION 은 재시도 불가 실패다 — 재시도 버튼을 띄우지 않는다")
-		void optimizationNotYetSupported() {
-			String jobId = accepted("w-f4", JobType.OPTIMIZATION, Map.of());
+		@DisplayName("BE-039 — SAVED_SNAPSHOT 평가 행이 없는 재평가는 INVALID_JOB_INPUT, 재시도 불가. "
+				+ "Engine 을 낭비하지 않는다")
+		void reevaluationWithoutSavedSnapshotIsRejected() {
+			// BE-039 구현 전 tripwire(reevaluationNotYetSupported)를 실제 실행 검증으로 교체한다
+			// (Spec 2026-09-14-be039-saved-reevaluation §구현범위 10). REEVALUATION 은 이제 실행
+			// 경로가 열려 있지만, 비교 기준(SAVED_SNAPSHOT)이 없으면 여전히 거부된다(§예외상황 1).
+			String jobId = accepted("w-f4", JobType.REEVALUATION, Map.of("horizonMonths", 12, "minimumReserve", 500_000),
+					"USER_REQUESTED");
 
 			worker.dispatch(jobId);
 
 			var error = query.findFor(BUSINESS_ID, jobId).orElseThrow().error();
-			assertThat(error.code()).isEqualTo(JobFailure.ENGINE_EXECUTION_FAILED.name());
+			assertThat(error.code()).isEqualTo(JobFailure.INVALID_JOB_INPUT.name());
 			assertThat(error.retryable()).isFalse();
+			assertThat(twins.fetchCount()).isZero();
+		}
+	}
+
+	/**
+	 * BE-039 — SAVED 히스토리 요청형 최신 재평가·변화 비교 (Spec 2026-09-14-be039-saved-reevaluation).
+	 *
+	 * <p>Engine 계산은 SIMULATION 과 완전히 같다({@code Failures.invalidInput} 등에서 이미 검증) —
+	 * 여기서는 저장 시점에서 갈리는 것만 확인한다: {@code result_type='REEVALUATED'}, 별도
+	 * {@code LATEST_REEVALUATION} 평가 행, 변화량 2지표, 완료 Job 재사용, 저장 당시 결과 불변성.
+	 */
+	@Nested
+	@DisplayName("REEVALUATION — 별도 결과 저장과 변화량 (BE-039)")
+	class Reevaluation {
+
+		/**
+		 * {@code JdbcScenarioLifecycleRepository.save()} 와 같은 모양의 {@code SAVED_SNAPSHOT} 행을
+		 * 직접 심는다 — Scenario 도메인 API(BE-038/043)를 거치지 않고 이 계층만 검증한다.
+		 */
+		private long insertSavedSnapshot(String jobPublicId) {
+			SimulationJob baseline = job(jobPublicId);
+			SimulationRun run = runs.findBySimulationJobId(baseline.getSimulationJobId()).orElseThrow();
+			SimulationResult result = results.findByJobId(baseline.getSimulationJobId()).orElseThrow();
+			return jdbc.queryForObject("""
+					INSERT INTO simulation.scenario_evaluation
+					  (scenario_id, scenario_version_id, simulation_run_id, simulation_result_id, twin_version_id,
+					   evaluation_type, trigger_type, is_current, evaluated_at, created_at, public_id, is_stale)
+					SELECT scenario_id, ?, ?, ?, ?, 'SAVED_SNAPSHOT', 'USER', true, now(), now(), ?, false
+					FROM simulation.scenario_version WHERE scenario_version_id = ?
+					RETURNING scenario_evaluation_id
+					""", Long.class,
+					baseline.getScenarioVersionId(), run.getSimulationRunId(), result.getSimulationResultId(),
+					run.getTwinVersionId(), "eval_" + jobPublicId, baseline.getScenarioVersionId());
+		}
+
+		private String resultType(long simulationRunId) {
+			return jdbc.queryForObject(
+					"SELECT result_type FROM simulation.simulation_run WHERE simulation_run_id = ?",
+					String.class, simulationRunId);
+		}
+
+		@Test
+		@DisplayName("SIMULATION 과 같은 Engine 을 타 REEVALUATED 결과·LATEST_REEVALUATION 평가 행·"
+				+ "변화량 2지표를 만들고 저장 당시 행은 그대로 둔다")
+		void savesSeparateReevaluatedResultWithDeltaAndKeepsSavedSnapshotIntact() {
+			String baselineJobId = accepted("re-base");
+			worker.dispatch(baselineJobId);
+			long baselineEvaluationId = insertSavedSnapshot(baselineJobId);
+
+			// BR-048 회귀 대조용 — 재평가 뒤에도 이 값들이 그대로인지 비교한다.
+			long baselineRunId = runs.findBySimulationJobId(job(baselineJobId).getSimulationJobId())
+					.orElseThrow().getSimulationRunId();
+			SimulationResult baselineResult = results.findByJobId(job(baselineJobId).getSimulationJobId())
+					.orElseThrow();
+			// 델타를 정밀하게 검증하기 위해 저장 당시 값을 알려진 값으로 고정한다 — Engine 내부 값을
+			// 추측하지 않는다. 재평가는 실제 Engine 값을 그대로 쓰므로 delta 는 "실제값 - 이 값"이다.
+			// 리뷰 T-1 — V8 CHECK(simulation_result_month_end_shortfall_ck)가 minimum_month_end_balance
+			// 와 maximum_month_end_shortfall 을 함께 묶는다(둘 다 NOT NULL AND shortfall=GREATEST(0,
+			// -balance)). balance 만 바꾸면 Engine 이 넣은 옛 shortfall 과 항등식이 깨진다 —
+			// GREATEST(0, -111111)=0 을 같이 맞춘다.
+			jdbc.update("UPDATE simulation.simulation_result SET minimum_month_end_balance = 111111, "
+					+ "maximum_month_end_shortfall = 0, first_cash_gap_month = NULL WHERE simulation_result_id = ?",
+					baselineResult.getSimulationResultId());
+
+			String reevalJobId = accepted("re-latest", JobType.REEVALUATION,
+					Map.of("horizonMonths", 12, "minimumReserve", 500_000), "USER_REQUESTED");
+			worker.dispatch(reevalJobId);
+
+			SimulationJob reevalJob = job(reevalJobId);
+			assertThat(reevalJob.getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			SimulationRun reevalRun = runs.findBySimulationJobId(reevalJob.getSimulationJobId()).orElseThrow();
+			SimulationResult reevalResult = results.findByJobId(reevalJob.getSimulationJobId()).orElseThrow();
+			assertThat(reevalRun.getSimulationRunId()).isNotEqualTo(baselineRunId);
+			assertThat(resultType(reevalRun.getSimulationRunId())).isEqualTo("REEVALUATED");
+
+			// delta_summary 는 jsonb 라 queryForMap 이 PGobject 로 돌려준다 — String 캐스팅이 깨진다.
+			// 저장소 코드와 같은 관례(conflicts::text · goal_evaluation::text)로 text 로 뽑는다.
+			Map<String, Object> evaluation = jdbc.queryForMap("""
+					SELECT *, delta_summary::text AS delta_summary_text
+					  FROM simulation.scenario_evaluation
+					 WHERE scenario_version_id = ? AND evaluation_type = 'LATEST_REEVALUATION'
+					""", job(reevalJobId).getScenarioVersionId());
+			assertThat(evaluation.get("simulation_run_id")).isEqualTo(reevalRun.getSimulationRunId());
+			assertThat(evaluation.get("simulation_result_id")).isEqualTo(reevalResult.getSimulationResultId());
+			assertThat(evaluation.get("previous_evaluation_id")).isEqualTo(baselineEvaluationId);
+			assertThat(evaluation.get("latest_twin_version_id")).isEqualTo(reevalRun.getTwinVersionId());
+			assertThat(evaluation.get("is_stale")).isEqualTo(false);
+			assertThat((Boolean) evaluation.get("is_current")).isTrue();
+
+			// jsonb 는 저장 시 정규화한다 — 키 순서가 바뀌고 콜론 뒤에 공백이 들어간다.
+			// 문자열로 대조하면 직렬화 형식에 묶이므로 값으로 단언한다.
+			@SuppressWarnings("unchecked")
+			Map<String, Object> deltaSummary = objectMapper.readValue(
+					(String) evaluation.get("delta_summary_text"), Map.class);
+			long expectedDelta = reevalResult.getMinimumMonthEndBalance() - 111111L;
+			assertThat(((Number) deltaSummary.get("minimumMonthEndBalanceDelta")).longValue())
+					.isEqualTo(expectedDelta);
+			String expectedCashGapChange = reevalResult.getFirstCashGapMonth() == null ? "NONE" : "APPEARED";
+			assertThat(deltaSummary.get("cashGapChange")).isEqualTo(expectedCashGapChange);
+
+			// 저장 당시 SAVED_SNAPSHOT 행은 is_current 만 false 로 넘어가고 나머지 포인터는 그대로다 (BR-048).
+			Map<String, Object> baselineRow = jdbc.queryForMap(
+					"SELECT * FROM simulation.scenario_evaluation WHERE scenario_evaluation_id = ?",
+					baselineEvaluationId);
+			assertThat(baselineRow.get("simulation_run_id")).isEqualTo(baselineRunId);
+			assertThat(baselineRow.get("simulation_result_id")).isEqualTo(baselineResult.getSimulationResultId());
+			assertThat((Boolean) baselineRow.get("is_current")).isFalse();
+			// 저장 당시 결과 자체의 값도 UPDATE 되지 않는다 — 방금 심어둔 고정값이 그대로다.
+			assertThat(jdbc.queryForObject(
+					"SELECT minimum_month_end_balance FROM simulation.simulation_result WHERE simulation_result_id = ?",
+					Long.class, baselineResult.getSimulationResultId())).isEqualTo(111111L);
+		}
+
+		@Test
+		@DisplayName("완료된 재평가 재요청은 새 Job 을 만들지 않고 reused=true·resultRef 로 재사용한다")
+		void reusesCompletedReevaluationBasisWithoutCreatingNewJob() {
+			String baselineJobId = accepted("re2-base");
+			worker.dispatch(baselineJobId);
+			insertSavedSnapshot(baselineJobId);
+
+			String firstJobId = accepted("re2-first", JobType.REEVALUATION,
+					Map.of("horizonMonths", 12, "minimumReserve", 500_000), "USER_REQUESTED");
+			worker.dispatch(firstJobId);
+			assertThat(job(firstJobId).getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			long jobCountAfterFirst = jobs.count();
+
+			// 다른 Idempotency-Key · 다른 requestId · 다른 trigger(USER_OPENED) — 같은 basis
+			// (scenarioVersion+twinVersion+engineVersion)라 requestHash 대조 없이 바로 재사용된다.
+			var reused = intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+					JobType.REEVALUATION, 7L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 500_000),
+					"re2-second", "req-re2-second", "USER_OPENED"));
+
+			assertThat(reused.reused()).isTrue();
+			assertThat(reused.jobId()).isEqualTo(firstJobId);
+			assertThat(reused.resultRef()).isNotNull();
+			assertThat(reused.resultRef().type()).isEqualTo("SIMULATION_RESULT");
+			assertThat(reused.resultRef().id()).isEqualTo(
+					results.findByJobId(job(firstJobId).getSimulationJobId()).orElseThrow().getPublicId());
+			assertThat(jobs.count()).as("basis 재사용은 새 Job 을 만들지 않는다").isEqualTo(jobCountAfterFirst);
+		}
+
+		@Test
+		@DisplayName("scenarioVersion 이 다르면 basis 가 달라 재사용하지 않고 새 Job 을 만든다")
+		void differentScenarioVersionIsNotReused() {
+			String baselineJobId = accepted("re3-base");
+			worker.dispatch(baselineJobId);
+			insertSavedSnapshot(baselineJobId);
+			ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, 8L);
+
+			String firstJobId = accepted("re3-first", JobType.REEVALUATION,
+					Map.of("horizonMonths", 12, "minimumReserve", 500_000), "USER_REQUESTED");
+			worker.dispatch(firstJobId);
+
+			var other = intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+					JobType.REEVALUATION, 8L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 500_000),
+					"re3-other", "req-re3-other", "USER_REQUESTED"));
+
+			assertThat(other.reused()).isFalse();
+			assertThat(other.jobId()).isNotEqualTo(firstJobId);
 		}
 	}
 
@@ -611,7 +788,7 @@ class SimulationJobWorkerTest {
 			// 스케줄러는 테스트에서 꺼져 있어 이 쿼리(DISTINCT + Limit)가 실행된 적이 없다.
 			String mine = accepted("w-c7");
 			intake.accept(new IntakeCommand(OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS,
-					JobType.SIMULATION, 7L, 18L, Map.of(), "w-c8", "req-w-c8"));
+					JobType.SIMULATION, 7L, 18L, Map.of(), "w-c8", "req-w-c8", null));
 
 			assertThat(jobs.findBusinessIdsWithQueued(Limit.of(50)))
 					.containsExactlyInAnyOrder(BUSINESS_ID, OTHER_BUSINESS_ID);
@@ -628,7 +805,7 @@ class SimulationJobWorkerTest {
 		void differentBusinessesRunIndependently() {
 			String mine = accepted("w-c5");
 			String other = intake.accept(new IntakeCommand(OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS,
-					JobType.SIMULATION, 7L, 18L, Map.of(), "w-c6", "req-w-c6")).jobId();
+					JobType.SIMULATION, 7L, 18L, Map.of(), "w-c6", "req-w-c6", null)).jobId();
 			tx.executeWithoutResult(s -> jobs.claimForRun(mine, "other-worker",
 					Instant.now().plusSeconds(60), Instant.now()));
 

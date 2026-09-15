@@ -1,8 +1,18 @@
 # 거래·분류 API
 
-> ID 접두사: `TX` · 등록 4건 · 기준 버전: v1.5
+> ID 접두사: `TX` · 등록 5건 · 기준 버전: v1.5
 
 거래 조회와 분류 규칙 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
+
+> **`TransactionCategory` 의 정본은 `financial.cash_flow_event.category` 컬럼 주석**(`V1__init_financial.sql`)이며 출처는 기획서 §21이다. `docs/ERD.sql` 도 같다.
+>
+> 12개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
+>
+> **`RENT` 은 분류가 아니라 `event_type` 이다.** 축을 섞으면 항상 0인 필드가 생긴다.
+>
+> 2026-09-11 — 이 문서에 있던 `LABOR_COST` · `FACILITY_EQUIPMENT` · `OWNER_CONTRIBUTION` 을 위 이름으로 정정했다. Notion 이관 중의 드리프트였고, 머지된 `FIN-I02` 집계가 스키마 쪽 이름을 쓴다 (`FinancialContextReader.java:187` — *"인건비의 분류값은 `PAYROLL` 이다"*). 옛 이름으로 저장하면 그 집계가 해당 행을 조용히 0 으로 센다. 정정 시점에 `TX-01`~`TX-04` 는 모두 미구현이라 깨지는 클라이언트가 없다 (`S15P21A308-426`).
+>
+> 이 목록을 늘리려면 **컬럼 주석과 이 문서를 함께** 고친다. DB CHECK 는 두지 않는다 — 아직 착수되지 않은 `BE-013` 정규화를 미리 묶지 않기 위해서다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
@@ -10,6 +20,7 @@
 | `TX-02` | 거래 분류 변경·분석 제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}` | `REVIEW` | 박상은 |
 | `TX-03` | 분류 규칙 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/classification-rules` | `REVIEW` | 박상은 |
 | `TX-04` | 분류 규칙 되돌리기 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}` | `REVIEW` | 박상은 |
+| `TX-05` | 분류 적용 대상 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope` | `REVIEW` | 박상은 |
 
 ## 상세 명세
 
@@ -56,7 +67,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | --- | --- | --- | --- | --- | --- |
 | from / to | 조회 기간 (최대 24개월) | String | 최근 3개월 | X | `2026-08-01` |
 | direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | 전체 | X | `OUT` |
-| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `LABOR_COST` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY_EQUIPMENT` \| `FINANCE_COST` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_CONTRIBUTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `LABOR_COST` |
+| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
 | status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | 전체 | X | `OBSERVED` |
 | classification | 분류 확정 상태. `UNCLASSIFIED` \| `NEEDS_REVIEW` \| `CONFIRMED` | String(ENUM) | 전체 | X | `UNCLASSIFIED` |
 | excluded | 분석 제외 거래 포함 | boolean | false | X | false |
@@ -228,20 +239,24 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| category | 변경할 분류. TransactionCategory | String(ENUM) | △ (category·excluded 중 최소 하나 필수) | `LABOR_COST` |
+| category | 변경할 분류. TransactionCategory | String(ENUM) | △ (category·excluded 중 최소 하나 필수) | `PAYROLL` |
 | excluded | 분석 제외 지정 | boolean | △ (category·excluded 중 최소 하나 필수) | false |
 | excludeReason | 제외 사유. `PERSONAL` \| `INTERNAL_TRANSFER` \| `OTHER` | String(ENUM) | △ (`excluded=true`일 때 O) | `PERSONAL` |
 | applyScope | 적용 범위. `THIS_ONLY` \| `SAME_MERCHANT` | String(ENUM) | O | `SAME_MERCHANT` |
+| scopeToken | `TX-05`가 내려준 값을 그대로 돌려준다. 서버가 대상이 그대로인지 확인한다 | String | △ (`applyScope=SAME_MERCHANT`일 때 O) | `c1f2...` |
 | memo | 사용자 메모 | String | X | `직원 급여 확정` |
 
 ```json
 {
-  "category": "LABOR_COST",
+  "category": "PAYROLL",
   "excluded": false,
   "applyScope": "SAME_MERCHANT",
+  "scopeToken": "c1f2a9b7e4d0...",
   "memo": "직원 급여 확정"
 }
 ```
+
+`scopeToken`은 **상태 비교 토큰**이며 일회용이 아니다. 클라이언트는 내용을 해석하지 않고 그대로 전달한다.
 
 ---
 
@@ -258,21 +273,23 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | transactionId | 거래 ID | String | O | `cfe_01JC1` |
-| category | 변경된 분류. TransactionCategory | String(ENUM) | O | `LABOR_COST` |
+| category | 변경된 분류. TransactionCategory | String(ENUM) | O | `PAYROLL` |
 | classificationSource | 분류 출처. `USER_INPUT` | String(ENUM) | O | `USER_INPUT` |
 | excluded | 제외 여부. 제외해도 감사 이력은 보존 | boolean | O | false |
 | appliedScope | 실제 적용 범위. `THIS_ONLY` \| `SAME_MERCHANT` | String(ENUM) | O | `SAME_MERCHANT` |
 | affectedTransactionCount | 함께 변경된 거래 수 | number | O | 14 |
-| createdRule.ruleId | 생성된 분류 규칙 ID | String | X | `rule_01JC7` |
+| createdRule.ruleId | 생성·갱신된 분류 규칙 ID | String | X | `rule_01JC7` |
 | createdRule.counterpartyPattern | 규칙 적용 거래처 조건 | String | X | `박○○` |
 | createdRule.revertible | 되돌리기 가능 여부 | boolean | X | true |
+
+**`createdRule`이 `null`일 수 있습니다.** `THIS_ONLY`이거나, 재적용할 내용이 없는 요청(제외 해제만 하는 요청)일 때입니다. 규칙은 *"앞으로 들어올 거래에 다시 적용할 내용"*이고, 담을 결정이 없으면 만들지 않습니다.
 | memo | 저장된 사용자 메모 | String | X | `직원 급여 확정` |
 | twinRebuildRequired | Twin 재생성 필요 여부 | boolean | O | true |
 
 ```json
 {
   "transactionId": "cfe_01JC1",
-  "category": "LABOR_COST",
+  "category": "PAYROLL",
   "classificationSource": "USER_INPUT",
   "excluded": false,
   "appliedScope": "SAME_MERCHANT",
@@ -290,8 +307,9 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 | status | response content |
 | --- | --- |
 | 200 | 변경 성공 |
-| 400 | `VALIDATION_ERROR` · `excludeReason` 누락 |
+| 400 | `VALIDATION_ERROR` · `excludeReason` 누락 · **제외하지 않는데 `excludeReason` 있음**(모순 입력, 조용히 지우지 않음) · `SAME_MERCHANT`인데 `scopeToken` 누락 |
 | 404 | `TRANSACTION_NOT_FOUND` |
+| 409 | `CLASSIFICATION_SCOPE_CHANGED` · 확인한 대상이 달라졌다 · 같은 거래처 규칙이 그 사이 되돌려져 재확보 상한을 넘었다 — 둘 다 **아무것도 바꾸지 않았다.** `TX-05` 재조회 후 재시도 |
 | 409 | `TRANSACTION_LOCKED` · 재계산 진행 중 |
 
 ---
@@ -314,9 +332,26 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 ### 4. 이후 흐름
 
 ```
-PATCH /stores/{storeId}/transactions/{transactionId}
+GET  /stores/{storeId}/transactions/{transactionId}/classification-scope   ← TX-05, 사용자가 대상 확인
+PATCH /stores/{storeId}/transactions/{transactionId}                       ← scopeToken 전달
 → 200
 ```
+
+`SAME_MERCHANT`는 **`TX-05`로 대상을 확인한 뒤에만** 보낸다.
+
+#### 응답을 받지 못했을 때 — 재전송이 `409`일 수 있다
+
+변경이 실제로 성공했는데 네트워크 문제로 응답을 못 받는 경우가 있다. 그때 같은 요청을 다시 보내면 **`409 CLASSIFICATION_SCOPE_CHANGED`** 가 온다 — 첫 요청이 대상들의 상태를 이미 바꿔 놓았기 때문이다.
+
+**이 `409`를 최초 요청 실패로 표시하지 않는다.** 재조회로 저장된 상태를 확인한 뒤 사용자에게 알린다.
+
+| 재조회 결과 | 화면 |
+| --- | --- |
+| 원하던 값으로 저장돼 있다 | 성공으로 표시한다. 첫 요청이 성공한 것이다 |
+| 그대로다 | `TX-05`를 다시 불러 재확인 후 다시 시도한다 |
+| 다른 값이다 | 다른 사람이 바꿨다. 현재 상태를 보여주고 사용자에게 결정을 맡긴다 |
+
+바꿀 것이 없던 요청은 대상의 버전이 오르지 않으므로 **같은 `scopeToken`으로 다시 성공**한다 (`affectedTransactionCount: 0`).
 
 ---
 
@@ -327,6 +362,14 @@ PATCH /stores/{storeId}/transactions/{transactionId}
 | 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
 | 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| **`SAME_MERCHANT`의 대상은 서버가 정한다.** 클라이언트가 보낸 거래 목록을 받지 않는다 | FR-NORM-010 |
+| **확인한 대상과 적용 시점 대상이 다르면 아무것도 바꾸지 않는다.** 부분 적용하지 않는다 | FR-NORM-010 |
+| `affectedTransactionCount`는 **이번 호출이 실제로 바꾼 수**다. 같은 요청이라도 달라질 수 있다 | |
+| **분류 없이 제외만 하는 요청도 정상이다.** 규칙에 임의의 분류를 채우지 않는다 — 사용자가 정하지 않은 분류가 Twin까지 간다 | BR-013 |
+| **제외 해제만 하는 요청**은 거래에 적용하되 규칙을 만들지 않는다. 기존 규칙이 제외만 하던 것이면 그 규칙을 폐기한다 — 남겨 두면 앞으로 들어올 거래를 다시 제외한다 | FR-NORM-008 |
+| 값이 같아도 **결정 주체가 규칙에서 사용자로 바뀌면** 저장한다. 그러지 않으면 되돌리기가 사용자 확정을 지운다 | BR-004 |
+| **요청이 `SAME_MERCHANT`면 토큰을 검증한다** — 기준 거래의 거래처가 그 사이 비어 실제 범위가 `THIS_ONLY`로 줄었어도, 사용자가 확인한 것은 일괄이었다. `409`·무변경. 처음부터 거래처가 없던 거래는 `TX-05`가 `THIS_ONLY` 토큰을 내려 그대로 적용된다 | FR-NORM-010 |
+| `createdRule.counterpartyPattern`은 `TX-05`와 같은 마스킹(`박○○`)이다. 저장·매칭 원문은 그대로다 | 개인정보 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -334,7 +377,21 @@ PATCH /stores/{storeId}/transactions/{transactionId}
 ### 6. 검증 항목
 
 - [ ]  변경 성공 → `200`
+- [ ]  `SAME_MERCHANT`인데 `scopeToken` 누락 → `400` `VALIDATION_ERROR`
+- [ ]  확인 이후 대상이 늘거나 줄거나 교체되면 → `409` `CLASSIFICATION_SCOPE_CHANGED`, **아무 거래도 바뀌지 않는가**
+- [ ]  건수가 같아도 대상이 교체되면 `409`인가
+- [ ]  바꿀 것이 없던 요청은 같은 `scopeToken`으로 다시 성공하는가 (`affectedTransactionCount: 0`)
 - [ ]  `excludeReason` 누락 → `400` `VALIDATION_ERROR`
+- [ ]  `category`·`excluded` 둘 다 없으면 → `400`, 아무 거래도 확정되지 않는가
+- [ ]  정의되지 않은 분류·제외 사유 → `400`
+- [ ]  `excluded=false`(또는 생략)인데 `excludeReason`이 있으면 → `400`, **500이 아닌가** (규칙 INSERT의 CHECK에 닿기 전에 API가 막는가)
+- [ ]  규칙 INSERT와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋돼도 → 500이 아니라 재확보 후 계속, 대상이 바뀌었으면 `409`
+- [ ]  확인 뒤 기준 거래의 거래처가 비어 범위가 `THIS_ONLY`로 줄면 → `409`, **아무 거래도 바뀌지 않는가**
+- [ ]  처음부터 거래처가 없는 거래를 `SAME_MERCHANT`로 요청하면 → `TX-05`의 `THIS_ONLY` 토큰으로 `200`, `appliedScope: THIS_ONLY`
+- [ ]  `createdRule.counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
+- [ ]  감사 이력의 `request_id`가 **응답 헤더의 `X-Request-Id`와 같은가** — 헤더가 없거나 64자를 넘어도 서버가 만든 값이 저장되는가
+- [ ]  분류 없이 제외만 하는 일괄 요청이 성공하고, 규칙의 분류가 비어 있는가
+- [ ]  제외 해제만 하는 요청에서 규칙이 만들어지지 않는가
 - [ ]  거래를 찾을 수 없습니다. → `404` `TRANSACTION_NOT_FOUND`
 - [ ]  재계산 진행 중 → `409` `TRANSACTION_LOCKED`
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
@@ -395,11 +452,13 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules
 | content | 규칙 목록 | Array | O | `[{}]` |
 | ruleId | 규칙 ID | String | O | `rule_01JC7` |
 | counterpartyPattern | 적용 거래처 조건 | String | O | `박○○` |
-| category | 확정 분류. TransactionCategory | String(ENUM) | O | `LABOR_COST` |
+| category | 확정 분류. TransactionCategory. **제외만 하는 규칙은 `null`** | String(ENUM) | X | `PAYROLL` |
+| excluded | 이 규칙이 분석에서 제외하는가 | boolean | O | false |
+| excludeReason | 제외 사유. `excluded=true`일 때만 | String(ENUM) | X | `PERSONAL` |
 | appliedCount | 적용된 거래 수 | number | O | 14 |
-| createdBy | 생성 주체. `USER_INPUT` \| `MERCHANT_RULE` | String(ENUM) | O | `USER_INPUT` |
+| createdBy | 생성 주체. `USER_INPUT` \| `MERCHANT_RULE`. V1의 `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`는 사용자 규칙의 적용 대상이므로 `USER_INPUT`으로 반환한다. 생성 주체와 되돌리기 가능 여부는 별개다 | String(ENUM) | O | `USER_INPUT` |
 | createdAt | 생성 시각 | String | O | `2026-09-05T10:45:00+09:00` |
-| revertible | 되돌리기 가능 여부 | boolean | O | true |
+| revertible | 원래 DB `rule_type=USER_INPUT`인 TX-02 형식의 규칙이며 `ACTIVE`이고 매장 범위일 때만 true. V1 사용자 규칙은 복원 근거를 보장할 수 없어 false이며, 사업장 공통 규칙도 false | boolean | O | true |
 
 ```json
 {
@@ -407,7 +466,9 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules
     {
       "ruleId": "rule_01JC7",
       "counterpartyPattern": "박○○",
-      "category": "LABOR_COST",
+      "category": "PAYROLL",
+      "excluded": false,
+      "excludeReason": null,
       "appliedCount": 14,
       "createdBy": "USER_INPUT",
       "createdAt": "2026-09-05T10:45:00+09:00",
@@ -453,6 +514,12 @@ GET /stores/{storeId}/classification-rules
 ### 6. 검증 항목
 
 - [ ]  조회 성공 → `200`
+- [ ]  **제외만 하는 규칙의 `category`가 `null`로 내려오는가**
+- [ ]  `counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
+- [ ]  `size=200` → `content` 100건 · `page.size` 100 · `totalPages`가 그 크기로 계산되는가 (조회 **전에** 클램프)
+- [ ]  V1 시절 규칙(`rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`)이 있어도 `200`이고 `createdBy: USER_INPUT` · `revertible: false`인가 (`ACTIVE`·`ARCHIVED` 포함)
+- [ ]  V1 사용자 규칙에 `store_id`가 있어도 출처만 사용자로 표시하고, TX-04는 `409 RULE_NOT_REVERTIBLE`로 거부하며 규칙·거래·이력을 변경하지 않는가
+- [ ]  매장이 없는 사업장 공통 규칙(V1 시절)이 목록에 보이고 `revertible: false`인가
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
@@ -470,7 +537,9 @@ GET /stores/{storeId}/classification-rules
 | 요구사항 | FR-NORM-010 |
 | 관련 이벤트 | 없음 |
 
-분류 규칙을 삭제하고 해당 거래를 재분류 대상으로 되돌립니다.
+분류 규칙을 폐기하고 **그 규칙이 지금도 소유한 거래**를 규칙 적용 직전 값으로 되돌립니다. 규칙 적용 이후 사용자가 개별로 고친 거래는 되돌리지 않습니다 — 더 최신 결정입니다.
+
+행을 지우지 않습니다. 규칙은 `REVERTED` 상태로 남고 변경 이력도 보존됩니다 (`FR-DATA-013`).
 
 ---
 
@@ -497,7 +566,7 @@ DELETE /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules/{ru
 
 ---
 
-### 2. Response — 204 No Content
+### 2. Response — 200 OK
 
 #### Header
 
@@ -507,7 +576,25 @@ DELETE /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules/{ru
 
 #### Body
 
-본문 없음 (`204 No Content`)
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| ruleId | 되돌린 규칙 ID | String | O | `rule_01JC7` |
+| revertedCount | 실제로 되돌린 거래 수 | number | O | 9 |
+| skippedCount | 이후 개별 수정되어 건너뛴 거래 수 | number | O | 3 |
+| twinRebuildRequired | Twin 재생성 필요 여부 | boolean | O | true |
+
+```json
+{
+  "ruleId": "rule_01JC7",
+  "revertedCount": 9,
+  "skippedCount": 3,
+  "twinRebuildRequired": true
+}
+```
+
+**`204`가 아니라 `200`인 이유** — 규칙 적용 이후 사용자가 개별로 고친 거래는 되돌리지 않는다. 더 최신 사용자 결정이기 때문이다 (`BR-004`). 몇 건이 건너뛰어졌는지 알리지 못하면 사용자는 전부 되돌아간 줄 안다.
+
+건수는 **거래 단위**다. 같은 규칙이 한 거래의 소유를 여러 번 가져갔어도 그 거래는 하나로 센다.
 
 ---
 
@@ -515,9 +602,9 @@ DELETE /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules/{ru
 
 | status | response content |
 | --- | --- |
-| 204 | 삭제 성공 |
+| 200 | 되돌리기 성공 (`revertedCount: 0`이어도 성공이다 — 규칙은 폐기됐다) |
 | 404 | `RULE_NOT_FOUND` |
-| 409 | `RULE_NOT_REVERTIBLE` · 되돌릴 수 없는 규칙 |
+| 409 | `RULE_NOT_REVERTIBLE` · 이미 되돌렸거나, 사용자 규칙이 아니거나, **매장이 없는 사업장 공통 규칙**이다 |
 
 ---
 
@@ -540,7 +627,7 @@ DELETE /api/v1/businesses/{businessId}/stores/{storeId}/classification-rules/{ru
 
 ```
 DELETE /stores/{storeId}/classification-rules/{ruleId}
-→ 204
+→ 200
 ```
 
 ---
@@ -552,15 +639,154 @@ DELETE /stores/{storeId}/classification-rules/{ruleId}
 | 응답에 내부 PK(BIGINT)를 노출하지 않는다. `public_id`를 쓴다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | `businessId`는 권한 경계, `storeId`는 분석 단위다. 둘 다 검증한다 | 기획서 §77 |
 | 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+| **매장이 없는 사업장 공통 규칙(V1 시절)은 매장 경로에서 되돌리지 않는다.** 다른 매장 사용자가 예고 없이 규칙을 잃는다 — 영향 범위가 요청 범위를 넘는다 | 기획서 §77 |
+| 건수는 **거래 단위 중복 제거 집합**으로 센다. 이력 행 수로 세면 한 거래에 적용이 둘 쌓였을 때 정상 복원인데도 건너뜀이 된다 | |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
 
 ### 6. 검증 항목
 
-- [ ]  삭제 성공 → `204`
+- [ ]  되돌리기 성공 → `200`, `revertedCount`·`skippedCount`가 있는가
+- [ ]  사업장 공통 규칙(매장 없음) → `409` `RULE_NOT_REVERTIBLE`
+- [ ]  적용 후 개별 수정한 거래가 **되돌아가지 않고** `skippedCount`에 잡히는가
+- [ ]  되돌린 거래가 **분류뿐 아니라 제외·제외사유·메모까지** 복원되는가
+- [ ]  `revertedCount: 0`이어도 `200`이고 규칙이 폐기되는가
 - [ ]  분류 규칙을 찾을 수 없습니다. → `404` `RULE_NOT_FOUND`
-- [ ]  되돌릴 수 없는 규칙 → `409` `RULE_NOT_REVERTIBLE`
+- [ ]  이미 되돌린 규칙 · 내장 사전 규칙 → `409` `RULE_NOT_REVERTIBLE`
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+> 상태: `REVIEW` · 담당자: 박상은
+
+## [TX-05] 분류 적용 대상 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-NORM-010 |
+| 관련 이벤트 | 없음 |
+
+`TX-02`를 `SAME_MERCHANT`로 보내기 전에 **무엇이 바뀔지** 보여줍니다. `FR-NORM-010`의 *"적용 범위를 확인하고"* 를 충족하는 경로이며, 적용 후 건수를 알려주는 것으로 대신하지 않습니다.
+
+---
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope?applyScope=SAME_MERCHANT
+```
+
+#### Path Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `businessId` | 사업장 ID | String | O | `biz_01JAV8Q3M7XKPZ9WY2RTBCDEF` |
+| `storeId` | 매장 ID | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| `transactionId` | 기준 거래 ID | String | O | `cfe_01JC1M7XKPZ9WY2RTBCDEF` |
+
+#### Query Parameter
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| applyScope | 적용 범위. `THIS_ONLY` \| `SAME_MERCHANT` | String(ENUM) | O | `SAME_MERCHANT` |
+
+#### Header
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
+| `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
+
+---
+
+### 2. Response — 200 OK
+
+#### Body
+
+| key | 설명 | 타입 | 필수 | 예시 |
+| --- | --- | --- | --- | --- |
+| appliedScope | 실제 적용될 범위 | String(ENUM) | O | `SAME_MERCHANT` |
+| matchCondition.counterparty | 대상 거래처 (마스킹 규칙 적용) | String | O | `박○○` |
+| matchCondition.direction | 방향. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
+| matchCondition.storeId | 매장 ID. 매장 경계를 넘지 않는다 | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
+| matchCondition.periodFrom | 대상 기간 시작. 전체면 `null` | String | X | `2026-03-01` |
+| matchCondition.periodTo | 대상 기간 끝. 전체면 `null` | String | X | `2026-09-11` |
+| affectedTransactionCount | 지금 기준 대상 건수 | number | O | 14 |
+| sample | 대표 거래. 건수만으로는 판단이 어렵다 | Array | O | `[{}]` |
+| sample[].transactionId | 거래 ID | String | O | `cfe_01JC1` |
+| sample[].occurredAt | 발생 시각 | String | O | `2026-09-05T10:45:00+09:00` |
+| sample[].amount | 금액(원) | number | O | 2800000 |
+| sample[].category | 현재 분류 | String(ENUM) | X | `UNKNOWN` |
+| scopeToken | `TX-02`에 그대로 돌려줄 값 | String | O | `c1f2a9b7e4d0...` |
+
+```json
+{
+  "appliedScope": "SAME_MERCHANT",
+  "matchCondition": {
+    "counterparty": "박○○",
+    "direction": "OUT",
+    "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+    "periodFrom": null,
+    "periodTo": null
+  },
+  "affectedTransactionCount": 14,
+  "sample": [
+    { "transactionId": "cfe_01JC1", "occurredAt": "2026-09-05T10:45:00+09:00", "amount": 2800000, "category": "UNKNOWN" }
+  ],
+  "scopeToken": "c1f2a9b7e4d0..."
+}
+```
+
+---
+
+### 3. Status
+
+| status | response content |
+| --- | --- |
+| 200 | 조회 성공 |
+| 400 | `VALIDATION_ERROR` · `applyScope` 누락·미정의 값 |
+| 404 | `TRANSACTION_NOT_FOUND` |
+
+---
+
+### 4. 이후 흐름
+
+```
+GET   .../transactions/{transactionId}/classification-scope?applyScope=SAME_MERCHANT
+→ 200 (사용자가 대상 확인)
+PATCH .../transactions/{transactionId}   { "scopeToken": "..." }
+→ 200 또는 409 CLASSIFICATION_SCOPE_CHANGED
+```
+
+`409`면 이 API를 다시 불러 재확인합니다.
+
+---
+
+### 5. 구현 시 지킬 것
+
+| 항목 | 근거 |
+| --- | --- |
+| 대상은 **서버가 정한다.** 클라이언트가 조건이나 거래 목록을 보내지 않는다 | FR-NORM-010 |
+| `scopeToken`은 **대상 ID 집합과 그 상태**를 담는다. 건수만으로는 같은 건수의 대상 교체를 감지할 수 없다 | FR-NORM-010 |
+| **만료를 검증하지 않는다.** 상태가 같으면 오래된 토큰도 유효하다. 달라졌으면 `TX-02`가 `409`를 낸다 | |
+| 거래처가 급여성이면 `counterparty`를 마스킹한다 | NFR-006 |
+| 응답에 내부 PK(BIGINT)를 노출하지 않는다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
+| 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
+
+---
+
+### 6. 검증 항목
+
+- [ ]  조회 성공 → `200`
+- [ ]  대상 조건(거래처·방향·매장·기간)과 건수·표본이 함께 오는가
+- [ ]  `scopeToken`이 있는가
+- [ ]  `THIS_ONLY`면 건수가 1인가
+- [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
+- [ ]  급여성 거래처가 마스킹되는가
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가

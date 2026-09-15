@@ -67,8 +67,16 @@ public class JwtProvider {
 	 * 그래서 이메일·이름·CI 같은 개인정보를 넣지 않는다 (NFR-006, NFR-032).
 	 *
 	 * <p>내부 PK(BIGINT)가 아니라 공개 식별자({@code usr_...})를 넣는 이유도 같다 (규약 §5).
+	 *
+	 * <p>예외 하나 — {@value #IDENTITY_VERIFIED_CLAIM}(boolean). 본인인증(PortOne CI)을 마쳤는지다.
+	 * Gateway 가 이 값으로 사업 데이터 API 를 막는다 (FR-AUTH-001 "미인증 사용자는 사업 데이터에
+	 * 접근할 수 없다"). Gateway 는 DB 가 없어 물어볼 곳이 없고, 서명 안에 넣으면 추가 의존성이 0 이다.
+	 * boolean 이라 사람을 식별하지 못하므로 개인정보가 아니다.
+	 *
+	 * @param identityVerified {@code core.user_identity} 에 이 사용자의 CI 행이 있는가.
+	 *                         AUTH-11 의 {@code identityVerified} 와 같은 기준이다
 	 */
-	public String createAccessToken(PublicId userId) {
+	public String createAccessToken(PublicId userId, boolean identityVerified) {
 		Objects.requireNonNull(userId, "userId");
 		if (!userId.hasPrefix(PublicId.Prefix.USER)) {
 			throw new IllegalArgumentException("userId must have usr_ prefix");
@@ -78,9 +86,16 @@ public class JwtProvider {
 				.subject(userId.value())
 				.issuedAt(Date.from(now))
 				.expiration(Date.from(now.plus(accessTtl)))
+				.claim(IDENTITY_VERIFIED_CLAIM, identityVerified)
 				.signWith(privateKey, Jwts.SIG.RS256)
 				.compact();
 	}
+
+	/**
+	 * 본인인증 여부 claim 이름. Gateway 의 {@code GatewayJwtVerifier} 와 같은 문자열이어야 한다 —
+	 * 두 서비스가 코드를 공유하지 않으므로 여기서 바꾸면 그쪽도 바꾼다.
+	 */
+	public static final String IDENTITY_VERIFIED_CLAIM = "iv";
 
 	/**
 	 * Token 을 검증하고 사용자 식별자를 꺼낸다.

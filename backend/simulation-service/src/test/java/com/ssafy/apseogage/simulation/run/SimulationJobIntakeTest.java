@@ -77,6 +77,12 @@ class SimulationJobIntakeTest {
 	void reset() {
 		jobs.deleteAll();
 		outbox.deleteAll();
+		// BE-034 — CardInputRejection 이 scenario_card 에 넣은 카드가 다른 테스트로 새지 않게 한다.
+		// FK 자식(효과·실행월·허용월)부터 지운다 — scenario_card 단독 삭제는 FK 위반이다.
+		jdbc.update("DELETE FROM simulation.scenario_card_effect");
+		jdbc.update("DELETE FROM simulation.scenario_card_execution_month");
+		jdbc.update("DELETE FROM simulation.scenario_card_allowed_month");
+		jdbc.update("DELETE FROM simulation.scenario_card");
 		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
 		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
 		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
@@ -91,7 +97,7 @@ class SimulationJobIntakeTest {
 
 	private static IntakeCommand command(String key) {
 		return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
-				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key);
+				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key, null);
 	}
 
 	@Nested
@@ -181,7 +187,7 @@ class SimulationJobIntakeTest {
 
 			IntakeCommand differentBody = new IntakeCommand(
 					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-4", "req-key-4b");
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-4", "req-key-4b", null);
 
 			// 같은 키인데 twinVersion 이 다르다 — 다른 계산이다.
 			assertThatThrownBy(() -> intake.accept(differentBody))
@@ -199,7 +205,7 @@ class SimulationJobIntakeTest {
 			// 이 테스트 전용 fixture(OTHER_BUSINESS_ID)를 쓴다. 검증 대상(멱등 키의 사업장 분리)은 그대로다.
 			IntakeResult other = intake.accept(new IntakeCommand(
 					OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "same-key", "req-other"));
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "same-key", "req-other", null));
 
 			assertThat(other.jobId()).isNotEqualTo(mine.jobId());
 			assertThat(other.reused()).isFalse();
@@ -302,7 +308,7 @@ class SimulationJobIntakeTest {
 			IntakeResult first = intake.accept(command("key-g"));
 			IntakeResult other = intake.accept(new IntakeCommand(
 					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-h", "req-key-h"));
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "key-h", "req-key-h", null));
 
 			assertThat(other.jobId()).isNotEqualTo(first.jobId());
 			assertThat(other.reused()).isFalse();
@@ -345,6 +351,77 @@ class SimulationJobIntakeTest {
 		}
 	}
 
+	/**
+	 * BE-039 §핵심설계 5·6 (리뷰 H-1, M-2 기준 14·15·16) — REEVALUATION 은 basis
+	 * {@code (scenarioVersion, twinVersion, engineVersion)} 로 완료·진행 Job 을 재사용한다.
+	 * {@code tryAccept}·{@code resolveExisting} 두 경로 모두 이 basis 를 봐야 한다 — 하나만
+	 * 보면 동시 접수의 진 쪽이 {@link IllegalStateException}으로 떨어진다(리뷰 H-1).
+	 */
+	@Nested
+	@DisplayName("BE-039 §핵심설계 5·6 — REEVALUATION 완료 Job·결과 재사용")
+	class ReevaluationBasisReuse {
+
+		private IntakeCommand reevalCommand(String key, Map<String, Object> input) {
+			return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.REEVALUATION,
+					SCENARIO_VERSION, TWIN_VERSION, input, key, "req-" + key, "USER_REQUESTED");
+		}
+
+		@Test
+		@DisplayName("리뷰 H-1 — 같은 basis 로 서로 다른 요청 본문이 동시에 들어와도 Job 은 하나다")
+		void concurrentDifferentInputsSameBasisProduceOneReevaluationJob() throws Exception {
+			int threads = 8;
+			ExecutorService pool = Executors.newFixedThreadPool(threads);
+			try {
+				List<Callable<String>> tasks = new ArrayList<>();
+				for (int i = 0; i < threads; i++) {
+					int nonce = i;
+					// input 을 스레드마다 다르게 해 requestHash 를 모두 다르게 만든다 — basis 만
+					// 같다. requestHash 가 같으면 findActiveByRequestHash(기존 경로)만으로도
+					// 수렴해 H-1 결함을 가리지 못한다.
+					tasks.add(() -> intake.accept(
+							reevalCommand("basis-key-" + nonce, Map.of("nonce", nonce))).jobId());
+				}
+
+				List<String> ids = new ArrayList<>();
+				for (Future<String> f : pool.invokeAll(tasks)) {
+					ids.add(f.get());
+				}
+
+				assertThat(ids)
+						.as("진 쪽이 resolveExisting 에서 basis 로 이긴 쪽을 찾지 못하면 여기서 예외가 난다")
+						.containsOnly(ids.get(0));
+				assertThat(jobs.count()).isEqualTo(1);
+			} finally {
+				pool.shutdownNow();
+			}
+		}
+
+		@Test
+		@DisplayName("리뷰 M-2 기준 16 — 완료·진행 Job 재사용은 Outbox 를 추가로 만들지 않는다")
+		void reuseDoesNotAppendAdditionalOutboxEvent() {
+			IntakeResult first = intake.accept(reevalCommand("reuse-a", Map.of("nonce", 1)));
+			// 다른 키·다른 본문(=다른 requestHash)이지만 같은 basis 다.
+			IntakeResult second = intake.accept(reevalCommand("reuse-b", Map.of("nonce", 2)));
+
+			assertThat(second.jobId()).isEqualTo(first.jobId());
+			assertThat(second.reused()).isTrue();
+			assertThat(outbox.count()).as("basis 재사용은 Outbox 를 추가로 만들지 않는다").isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("리뷰 M-2 기준 14 — twinVersion 이 다르면 basis 가 달라 새 Job 을 만든다")
+		void differentTwinVersionIsNotReused() {
+			IntakeResult first = intake.accept(reevalCommand("twin-a", Map.of()));
+			IntakeResult other = intake.accept(new IntakeCommand(
+					BUSINESS_ID, STORE_ID, SCENARIO_ID, SimulationJobIntake.JobType.REEVALUATION,
+					SCENARIO_VERSION, TWIN_VERSION + 1, Map.of(), "twin-b", "req-twin-b", "USER_REQUESTED"));
+
+			assertThat(other.jobId()).isNotEqualTo(first.jobId());
+			assertThat(other.reused()).isFalse();
+			assertThat(jobs.count()).isEqualTo(2);
+		}
+	}
+
 	@Nested
 	@DisplayName("BR-020 — scenario_version_id 해석 실패는 접수를 거부한다 (NFR-007)")
 	class ScenarioVersionResolution {
@@ -354,7 +431,7 @@ class SimulationJobIntakeTest {
 		void unknownScenarioIsRejected() {
 			IntakeCommand unknownScenario = new IntakeCommand(BUSINESS_ID, STORE_ID,
 					"scn_does_not_exist_00000000000", SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-unknown-scenario", "req-unknown-scenario");
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-unknown-scenario", "req-unknown-scenario", null);
 
 			assertThatThrownBy(() -> intake.accept(unknownScenario))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
@@ -369,7 +446,7 @@ class SimulationJobIntakeTest {
 			// SCENARIO_ID_OTHER_BUSINESS 는 OTHER_BUSINESS_ID 소유다. 내 businessId 로 그 scenario 를 부른다.
 			IntakeCommand crossBusiness = new IntakeCommand(BUSINESS_ID, STORE_ID,
 					SCENARIO_ID_OTHER_BUSINESS, SimulationJobIntake.JobType.SIMULATION,
-					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-cross-business", "req-cross-business");
+					SCENARIO_VERSION, TWIN_VERSION, Map.of(), "key-cross-business", "req-cross-business", null);
 
 			assertThatThrownBy(() -> intake.accept(crossBusiness))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
@@ -383,7 +460,7 @@ class SimulationJobIntakeTest {
 		void unknownVersionNoIsRejected() {
 			IntakeCommand unknownVersion = new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
 					SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION + 999, TWIN_VERSION,
-					Map.of(), "key-unknown-version", "req-unknown-version");
+					Map.of(), "key-unknown-version", "req-unknown-version", null);
 
 			assertThatThrownBy(() -> intake.accept(unknownVersion))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
@@ -398,13 +475,98 @@ class SimulationJobIntakeTest {
 			long otherStoreId = STORE_ID + 1;
 			IntakeCommand otherStore = new IntakeCommand(BUSINESS_ID, otherStoreId, SCENARIO_ID,
 					SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION,
-					Map.of(), "key-other-store", "req-other-store");
+					Map.of(), "key-other-store", "req-other-store", null);
 
 			assertThatThrownBy(() -> intake.accept(otherStore))
 					.isInstanceOfSatisfying(BusinessException.class, e ->
 							assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
 			assertThat(jobs.count()).isZero();
 			assertThat(outbox.count()).isZero();
+		}
+	}
+
+	@Nested
+	@DisplayName("BE-034 §구현범위 1 — 카드 실행 조건 위반은 Job 을 만들지 않고 거부한다")
+	class CardInputRejection {
+
+		@Autowired
+		private com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository cardRepository;
+
+		private long scenarioVersionId() {
+			return jdbc.queryForObject("""
+					SELECT v.scenario_version_id FROM simulation.scenario_version v
+					JOIN simulation.scenario s ON s.scenario_id = v.scenario_id
+					WHERE s.business_id = ? AND s.store_id = ? AND s.public_id = ? AND v.version_no = ?
+					""", Long.class, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
+		}
+
+		private com.ssafy.apseogage.simulation.card.domain.CardSnapshot cardWithExecutionMonths(
+				String cardId, java.util.List<java.time.YearMonth> executionMonths) {
+			var now = java.time.OffsetDateTime.now();
+			var effect = com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot.builder()
+					.effectId(PublicId.generate(PublicId.Prefix.CARD_EFFECT).value())
+					.name("effect").direction("OUT").effectType("ONE_TIME").inputMode("DIRECT")
+					.valueType("AMOUNT").unit("AMOUNT").amount(100_000L).recurrence("NONE")
+					.paymentTerms("{\"mode\":\"LUMP_SUM\",\"installmentMonths\":1,\"upfrontRate\":0}")
+					.startOffsetMonth(0).durationMonths(1).displayOrder(0).effectSource("USER").userConfirmed(true)
+					.periodAnchor("EACH_EXECUTION").effectRole("DIRECT").enabled(true)
+					.valueDirection("INCREASE").valueOperation("DELTA").scopeType("STORE")
+					.changeCause("USER_ESTIMATE").createdAt(now).build();
+			var execs = new java.util.ArrayList<com.ssafy.apseogage.simulation.card.domain.CardSnapshot.ExecutionMonth>();
+			for (int i = 0; i < executionMonths.size(); i++) {
+				execs.add(new com.ssafy.apseogage.simulation.card.domain.CardSnapshot.ExecutionMonth(
+						executionMonths.get(i), "USER_SELECTED", true, now, null, i, now));
+			}
+			return com.ssafy.apseogage.simulation.card.domain.CardSnapshot.builder()
+					.cardId(cardId).kind("DECISION").actionType("ADVERTISING")
+					.title("Test card").status("INCOMPLETE").source("USER_INPUT").locked(false).enabled(true)
+					.userConfirmed(true).scheduleMode("USER_SELECTED").creationMethod("DIRECT")
+					.aiSummaryStatus("NONE")
+					.runDurationMonths(1).effects(List.of(effect)).executionMonths(execs).allowedMonths(List.of())
+					.createdAt(now).updatedAt(now).build();
+		}
+
+		@Test
+		@DisplayName("실행 월을 하나도 안 고른 카드가 있으면 422 INCOMPLETE_CARD_EXISTS 이고 Job 이 생성되지 않는다")
+		void rejectsIntakeWhenCardHasNoExecutionMonth() {
+			cardRepository.insert(scenarioVersionId(),
+					cardWithExecutionMonths("card_no_month_0001", List.of()), java.time.OffsetDateTime.now());
+
+			assertThatThrownBy(() -> intake.accept(command("no-month-key")))
+					.isInstanceOfSatisfying(BusinessException.class, ex -> {
+						assertThat(ex.errorCode()).isEqualTo(ErrorCode.INCOMPLETE_CARD_EXISTS);
+						assertThat(ex.details()).anyMatch(d -> d.field().contains("executionMonths"));
+					});
+			assertThat(jobs.count()).as("실행 월 미선택은 오류이지 Job 생성 대상이 아니다").isZero();
+			assertThat(outbox.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("실행 월이 기준월보다 12개월 이상 과거면 422 INVALID_EXECUTION_MONTHS 이고 Job 이 생성되지 않는다")
+		void rejectsIntakeWhenExecutionMonthIsOutOfRange() {
+			// scenario_card_execution_month 는 UNIQUE(scenario_card_id, execution_month)라
+			// 중복 월 자체를 저장할 수 없다 — 저장 가능한 위반(범위 밖)으로 검증한다.
+			var outOfRange = List.of(java.time.YearMonth.of(2000, 1));
+			cardRepository.insert(scenarioVersionId(),
+					cardWithExecutionMonths("card_out_of_range_0001", outOfRange), java.time.OffsetDateTime.now());
+
+			assertThatThrownBy(() -> intake.accept(command("out-of-range-key")))
+					.isInstanceOfSatisfying(BusinessException.class,
+							ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.INVALID_EXECUTION_MONTHS));
+			assertThat(jobs.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("실행 월이 정상이면 접수를 막지 않는다")
+		void acceptsWhenExecutionMonthsAreValid() {
+			cardRepository.insert(scenarioVersionId(),
+					cardWithExecutionMonths("card_valid_month_0001", List.of(java.time.YearMonth.of(2026, 11))),
+					java.time.OffsetDateTime.now());
+
+			IntakeResult result = intake.accept(command("valid-month-key"));
+
+			assertThat(result.status()).isEqualTo(JobStatus.QUEUED);
+			assertThat(jobs.count()).isEqualTo(1);
 		}
 	}
 }

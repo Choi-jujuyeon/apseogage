@@ -1,5 +1,225 @@
 # 현재 개발 기준
 
+## 2026-09-15 · S15P21A308-426 / MR !101 기존 사용자 규칙 출처 보완
+
+사용자가 MR !101의 남은 출처 오표시 수정·커밋과 별도 worktree 사용을 승인했다.
+기준은 해당 MR의 `fb13b889`이며 원래 인증 작업의 미커밋 변경은 건드리지 않았다.
+FR-NORM-008·010, BR-004, NFR-007·026에 따라 V1의 `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`를
+사용자 출처로 반환한다. 원래 저장 형식·상태·매장 범위를 별도로 보존해 되돌리기 허용 범위는 넓히지 않는다.
+
+TX/내부 Financial 명세·작업 Spec·회귀 테스트를 함께 맞췄다. 공개 필드·Enum·DB 행·V1~V8 checksum은 유지한다.
+V8의 잘못된 과거 컬럼 주석은 Spec에서 명시적으로 정정했고, 고정 아키텍처·ERD·Event는 변경하지 않았다.
+최종 직접 실행한 관련 테스트 **237개, 실패·오류·생략 0**, Financial bootJar를 통과했다(1분 46초).
+PostgreSQL 기반 분류·동시성·마이그레이션 검증을 포함하며 앞선 부분 실행 건수를 중복 합산하지 않는다.
+실행 환경·공개 HTTP/브라우저 미검증 등 제한은 [검증 기록](reviews/2026-09-15-transaction-rule-origin-verification.md)을 따른다.
+푸시·MR 병합·Jira 상태 변경·배포는 이번 요청 범위가 아니다.
+
+## 2026-09-15 12:11 KST · S15P21A308-241 / BE-010 발행 전 재검증
+
+사용자가 BE-010 구현과 검증 문서의 커밋·푸시를 요청했다.
+FR-DATA-005·010·011, FR-NORM-001·003, FR-JOB-003~006, NFR-014, BR-001·002 범위의
+31개 파일을 `feature/be-import-validation-flow-S15P21A308-241`에서 함께 발행한다.
+구현 기준은 Develop `4b7a1af`다. 새로 fetch한 Develop `bc4a292`는 39개 커밋 앞서며,
+겹치는 `onboarding.tsx`와 `open-issues.md`는 정규화한 별도 사본의 3-way 검사에서 충돌이 없다.
+최신 Develop을 로컬 병합하거나 통합 검증한 것은 아니다.
+
+이번 발행 단계에서 Financial 197 suites / 1,290 tests, Gateway 27 suites / 213 tests를
+캐시 없이 다시 실행해 실패·오류·생략 0 및 두 서비스 bootJar 성공을 확인했다(3분 30초).
+프론트 전체 49 suites / 557 tests, 타입 검사·린트·빌드와 새 OpenAPI 타입 일치도 통과했다.
+아래 실제 공개 HTTP·브라우저 증거는 구현 단계의 실행이며 발행 단계에서 반복하지 않았다.
+기존 경고와 원격 Pipeline·공유 배포·외부 POS의 미검증 범위는
+[검증 기록](reviews/2026-09-15-import-validation-be010-verification.md)을 따른다.
+원래 418 작업과 ai.zip을 보존했으며 MR 생성·병합·Jira 상태 수동 변경은 발행 범위에 없다.
+
+## 2026-09-15 11:22 KST · S15P21A308-241 / BE-010 표준 POS Import·기존 화면 연결
+
+사용자가 인계한 BE-010을 Develop `4b7a1af` 기반의 기존 작업 폴더에서 구현했다.
+FR-DATA-005·010·011, FR-NORM-001·003, FR-JOB-003~006, NFR-014, BR-001·002를 적용한다.
+브랜치는 `feature/be-import-validation-flow-S15P21A308-241`이며 변경은 미커밋이다.
+
+BE-007 파서/저장소와 병합된 BE-009 원본·검증·Job/Outbox·Batch를 재사용해
+`POS_STANDARD/POS_STANDARD` CSV를 기존 공개 IMP-01~03에 연결했다. 인증된 매장에 원본과
+일별 매출을 저장하고, 열/행 오류·전체 중단/정상 행 저장·동일 파일/다른 소스 중복·재시도를 처리한다.
+동일 매장·일자·결제수단의 같은 집계는 제외하고 다른 값은 오류로 기존 데이터를 보존한다.
+기존 BE-007 검증 메타데이터 없는 파일의 재업로드 오류도 409로 보완했다.
+
+기존 560px POS 패널에 표준 CSV 입력을 연결했다. 검증 안내·오류 행 선택·중복 후보·Job 결과와
+사용자/사업장/매장별 복원을 지원하며 POS/배달 복원은 분리한다. 파일 소스는 DISCONNECTED,
+`createdEvents=0/NOT_APPLIED`다. 외부 POS 연결이나 현금흐름/Twin 반영 완료를 뜻하지 않는다.
+
+이번 직접 검증: Financial 197 suites / 1,290 tests, Gateway 27 suites / 213 tests 모두 실패·오류·생략 0,
+bootJar 성공. 프론트 전체 49 suites / 556 tests 이후 UI 보완 관련 2 suites / 24 tests와
+타입 검사·린트·빌드를 다시 통과했다. 서로 겹치는 실행의 건수를 합산하지 않는다.
+실제 공개 HTTP 15개·저장소 장애/자식 Job 재시도 4개를 통과했고 합성 10,000행은 공개 검증부터
+Kafka/Batch/DB 성공 결과까지 2,264ms였다. 브라우저에서 오류·중복 안내, 1/1/1 저장 결과와
+새로고침 복원을 확인했다. UI 보완 재검토와 전체 최종 리뷰도 승인됐으며 남은 중대한 지적은 없다.
+
+요구사항·통합 정의서·IMP/JOB/내부 계약·Event 설명·연동 이슈·Spec을 맞췄다.
+고정 아키텍처·ERD/소유권·기존 V6와 다른 마이그레이션·이벤트 필드는 변경하지 않았다.
+원래 418의 HEAD/status/20개 파일 해시와 무관한 ai.zip은 보존했다. 커밋·푸시·병합·MR/Jira 상태 변경은 없다.
+범위와 기존 경고는 [검증 기록](reviews/2026-09-15-import-validation-be010-verification.md),
+[구현 Spec](specs/2026-09-15-import-validation-be010.md)을 따른다. 공유 배포·실제 외부 POS·기존 중복 데이터 정리는 별도다.
+
+## 2026-09-15 09:57 KST · S15P21A308-240 / BE-009 MR 충돌·병합 회귀 해소
+
+사용자 MR 충돌 수정 요청으로 기존 240 브랜치 `860b9a9`에 최신 Develop `d784499`를 반영했다.
+FR-DATA-009~011, FR-NORM-001·003, FR-JOB-003~006, BR-001·002의 기존 구현을 유지한다.
+`CURRENT_STATE.md`의 BE-007~009 작업·검증 이력과 `ERD.sql`의 실제 Financial V5/V6 대응 정의를
+보존하며 Develop의 새 Simulation 설명을 함께 반영했다. 고정 아키텍처·기존 마이그레이션은 수정하지 않았다.
+
+자동 병합 뒤 PublicId 정합 검사 4건과 기존 정산 AI 설명 테스트 5건의 실패를 재현했다.
+새 `opt_`/`cnd_`를 기존 공통 ID 관례대로 다섯 서비스에 맞추고, Develop에서 누락된 BE-008의
+정산 설명 purpose·상태 문맥·정밀도·안전 문구를 복원했다. 새 AI-I04 탐색 기능과 기존 Import ID는 보존한다.
+이는 FR-DATA-008, FR-AI-010·013·019·020, NFR-026의 기존 동작을 지키는 병합 보완이다.
+
+이번 직접 검증: Docker Engine 29.6.2, Java 21에서 전체 백엔드 459 suites / 2,994 tests,
+실패·오류·생략 0 및 5개 서비스 bootJar 성공(5분 10초, 34개 task 실제 실행).
+프론트 49 suites / 552 tests·타입 검사·린트·빌드, AI 123 tests, 공통 parity 46개,
+새 OpenAPI 타입 일치, 로컬/운영 Compose 검사도 통과했다. 격리 PostgreSQL 17.11에 ERD를
+직접 적용해 69개 테이블(Financial 31개)을 확인하고 해당 일회용 컨테이너만 종료했다.
+상세 범위와 경고는 [검증 기록](reviews/2026-09-14-delivery-import-verification.md)을 따른다.
+별도 실제 공개 HTTP·브라우저·모델 호출은 반복하지 않았으며 아래 이전 실행 기록과 구분한다.
+공유 배포·실제 판매자 파일·GitLab 원격 Pipeline 결과는 이번 검증으로 대신하지 않는다.
+
+## 2026-09-15 09:34 KST · S15P21A308-240 / BE-009 Docker 복구·전체 재검증
+
+사용자가 Docker까지 정상 상태에서 재검증하도록 요청해 아래 발행 검증의 Docker 제한을 해소했다
+(FR-DATA-009~011, FR-NORM-001·003, FR-JOB-003~006, BR-001·002).
+기준은 발행된 `5e2359e`이며 브랜치·구현 코드·고정 아키텍처는 변경하지 않았다.
+오래된 `dockerInference`/`engine.sock` 임시 소켓이 Docker Desktop 시작을 막았다.
+해당 런타임 폴더를 백업 이름으로 보존하고 재생성해 Engine 29.6.2의 정상 응답과 기존 컨테이너 보존을 확인했다.
+
+이번 직접 실행: `test bootJar --rerun-tasks --no-build-cache --max-workers=3`가 5분 28초에 성공했다.
+Auth 371, Gateway 209, Financial 1,271, Simulation 986, Notification 42개로 총 2,879개이며
+실패·오류·생략 0이다. 5개 서비스 bootJar, 프론트 47 suites / 528 tests·타입 검사·린트·빌드,
+새 OpenAPI 산출물의 타입 일치, 공통 복제 46개 정합 및 로컬/운영 Compose 구문 검사도 통과했다.
+
+새 JAR 사본의 Auth/Gateway/Financial API·Batch와 격리 PostgreSQL/Kafka/Redis/MinIO에서
+공개 HTTP 12개 및 실제 저장소 장애·새 자식 Job 재시도 4개 검증을 통과했다.
+새 명세 3행 모두 날짜 NULL, 현금흐름 0건을 DB에서 확인했다.
+이번에는 브라우저 조작을 반복하지 않았으며 과거 브라우저 증거와 새 HTTP 검증을 구분한다.
+상세 결과는 [검증 기록](reviews/2026-09-14-delivery-import-verification.md)을 따른다.
+재검증 단계에서는 문서만 갱신했다. 이후 사용자가 검증 문서도 함께 커밋·푸시하도록 요청해
+같은 240 브랜치에 후속 문서 커밋으로 발행한다. 구현 코드·병합·배포 변경은 없다.
+
+## 2026-09-15 · S15P21A308-240 / BE-009 후속 구현 발행 검증
+
+사용자가 명세 저장·공개 API·기존 프론트 연결 후속 구현의 커밋·푸시를 승인했다
+(FR-DATA-009~011, FR-NORM-001·003, FR-JOB-003~006, BR-001·002).
+원격 Develop `ed1c256`에는 기존 파서 `84d212b`가 이미 병합됐다. 같은 240 작업 브랜치에
+후속 구현을 발행하며 Develop의 소셜 로그인 변경을 로컬 병합하지 않았다. 겹치는 3개 파일은
+Git 정규화 기준 3-way 사전 검사에서 충돌이 없었다. 실제 MR 생성·병합은 이번 요청에 없다.
+
+이번 프론트 재실행은 47 suites / 528 tests, 타입 검사·린트·빌드 통과다.
+Financial의 Docker 비의존 검증 29개와 Gateway Import/권한 캐시 검증 22개를 다시 통과했다.
+Auth 내부 권한 매핑 테스트 1개도 캐시 없이 재실행해 통과했다.
+Financial·Gateway·Auth bootJar 및 Simulation/Notification 컴파일도 이번에 실행했다.
+백엔드 전체 테스트는 Docker 데몬 부재로 실패해 중단했다. Docker Desktop 시작 로그에서
+오래된 `dockerInference` 소켓 접근 오류를 확인했다. 임시 소켓 폴더 복구는 별도 승인 대기이며,
+9월 14일 전체 테스트·실제 HTTP/브라우저 증거를 이번 재실행으로 보고하지 않는다.
+세부 검증·제한은 [검증 기록](reviews/2026-09-14-delivery-import-verification.md)을 따른다.
+
+## 2026-09-14 23:32 KST · S15P21A308-240 / BE-009 명세 저장·공개 API·기존 화면 연결
+
+사용자가 아래 저장·완료 권고안을 `구현해줘`로 승인했다. FR-DATA-009~011,
+FR-NORM-001·003, FR-JOB-003~006, BR-001·002를 적용한다. 기존 240 브랜치/HEAD `84d212b`를
+유지하며 이 후속 구현과 문서는 미커밋이다. 커밋·푸시·병합·MR·Jira 상태 변경은 하지 않았다.
+
+Financial V6에 명세 행과 검증/결과 메타데이터를 추가하고 Private S3 원본 보관,
+영속 Job·Outbox 접수, 기존 Financial Sync Topic의 Batch 저장, 결과 재조회와 새 Job 재시도를 구현했다.
+날짜 없는 자료는 기간/발생일 NULL, `createdEvents=0`, `cashFlowStatus=NOT_APPLIED`로 저장한다.
+Auth 소유 사업장/매장의 내부 ID 매핑을 비공개 권한 계약에 추가하고, Gateway JWT·권한 확인을 거치는
+IMP-01~03 및 Import Job 조회/재시도 경로를 연결했다. Simulation Job 전체 연결 완료를 뜻하지 않는다.
+
+기존 560px 배달 파일 패널에서 실제 File/FormData, 오류 행 제외/전체 중단 선택,
+Job 진행·실패·재시도, 사용자/사업장/매장별 새로고침 복원을 연결했다. 새 화면이나 필수 날짜 입력은 없다.
+완료 문구는 “파일은 저장했어요. 현금흐름에는 아직 반영하지 않았어요.”다.
+
+이번 직접 검증은 Financial 전체 1,268개 및 후속 수정 범위 29개, Gateway 전체 209개 및
+후속 OpenAPI 계약 1개, Auth 전체 371개 통과다. 각 서비스 bootJar와 Simulation/Notification 컴파일도
+통과했다. 프론트는 최종 수정 후 47 suites / 528 tests, 타입 검사·린트·빌드를 통과했다.
+겹치는 실행 수를 합산하지 않는다. 실제 격리 Auth/Gateway/Financial/Batch·S3·Kafka·DB에서 공개 HTTP
+12개 검증과 브라우저 정상 저장·새로고침·저장소 장애 후 새 Job 재시도까지 확인했다.
+합성 XLSX를 사용했으며 [검증 기록](reviews/2026-09-14-delivery-import-verification.md)에 범위와 증거를 남겼다.
+
+요구사항·통합 정의서·IMP/JOB/내부 계약·Event·ERD·소유 배분·Spec을 맞췄고 고정 아키텍처는 유지했다.
+ERD 69개/Financial 31개이며 실제 Financial migration의 기존 V3 차이 2개는 유지한다.
+로컬 MinIO pull 오류는 공식 Quay의 같은 릴리스로 수정해 기동을 확인했다.
+원래 418 작업의 HEAD/status/파일 해시와 무관한 ai.zip은 보존했다.
+실제 판매자 다운로드 XLSX의 호환성, 공유 환경 배포와 팀 전체 READY는 별도 확인 대상이다.
+
+## 2026-09-14 16:45 KST · S15P21A308-240 / BE-009 날짜 없는 명세 저장·완료 권고
+
+사용자가 권장 방식으로 저장·Import 완료 계약을 정리하도록 요청했다.
+[권고 계약](specs/2026-09-14-delivery-statement-storage-contract-be009.md)은 정상 명세 행의 영속 저장과
+재조회로 Import를 완료하고, 현금흐름 반영 여부를 별도 반환한다(FR-DATA-009·010·011,
+FR-NORM-001·003, BR-001·002). 원본은 Private S3, 금액/원본 행은 Financial 소유 명세 테이블에 보관한다.
+예정 현금흐름 테이블의 날짜/FK 제약은 유지하며 날짜 없는 명세 저장은 createdEvents=0/NOT_APPLIED다.
+
+multipart·nullable 기간·검증 메타데이터·명세 행 스키마·SKIP/ABORT·중복/멱등성·원자 완료,
+기존 Financial Sync Topic의 IMPORT 변형과 Job 조회 의미를 권고안으로 구체화했다.
+다른 파일의 같은 금액을 동일 거래로 합치지 않고 식별 미확인은 경고로 보존하며 금융 합계에서 제외한다.
+관련 요구사항·통합 정의서·IMP/JOB/공통 오류·Event·스키마 소유권·매핑/미결정 문서를 함께 맞췄다.
+
+**이번은 문서 정리다.** 권고 계약은 REVIEW이며 팀 소비자 합의·API/DB/프론트 구현을 완료로 표시하지 않는다.
+ERD CREATE TABLE·실제 Migration·고정 아키텍처·UI·런타임 코드는 변경하지 않았고,
+물리 테이블 수도 늘리지 않았다. 활성 Excel 대응본은 이 계약 범위에 없다.
+문서 JSON 예시 문법·신규 Spec 링크·diff 공백을 검사했다. 코드 테스트/빌드는 재실행하지 않았다.
+브랜치/HEAD는 발행된 240/84d212b를 유지하며 이번 문서 변경은 미커밋이다. 커밋·푸시·MR·Jira 변경은 없다.
+
+## 2026-09-14 16:23 KST · S15P21A308-240 / BE-009 연동 재확인·발행 전 검증
+
+사용자가 실제 연결이 가능하면 진행하고 그렇지 않으면 현재 작업을 커밋·푸시하도록 승인했다
+(FR-DATA-009·010·011). fetch한 Develop `77f1a78`과 관련 BE/Infra 원격 브랜치에도
+공개 IMP Controller/Gateway 경로는 없다. 기존 정산 테이블은 정산 예정일과 현금흐름 행이
+필수이고 IMP-03 응답은 기간·생성 이벤트 수를 요구한다. 날짜 없는 금액 사실의 저장과
+반영 완료 계약을 먼저 정의해야 하므로 이번 발행은 이미지 기준 파서·문서로 한정한다.
+
+**이번 재실행: Financial 192 suites / 1,242 tests, 실패·오류·생략 0, bootJar 성공(2분 42초).**
+Java 21에서 `:financial-service:test :financial-service:bootJar --rerun-tasks`로 7개 task를
+실행했다. 새 파서 19개를 포함하며 이전 실행 결과를 재인용한 수치가 아니다.
+실제 다운로드 파일·공개 HTTP/브라우저·다른 서비스/프론트 테스트는 이번 검증에 포함하지 않는다.
+
+출발점 `8f1b423` 이후 Develop의 6개 커밋은 소셜 로그인 변경이며 기능 코드와 겹치지 않는다.
+이번 브랜치에 해당 커밋을 병합하지 않았고 최신 Develop을 포함한 검증으로 보고하지 않는다.
+원래 418의 HEAD/status/파일 해시와 ai.zip은 보존했다. MR은 제목·본문만 준비하며 생성·병합과
+Jira 상태 수동 변경은 하지 않는다. 아래의 미커밋/발행 미승인 기록은 해당 시점의 이력이다.
+
+## 2026-09-14 16:15 KST · S15P21A308-240 / BE-009 이미지 양식 구현
+
+사용자가 쿠팡이츠 공식 이미지와 같은 구조의 XLSX가 들어온다고 가정해 구현하라고
+명시했다(FR-DATA-009·010·011). 실제 파일을 기다리던 아래 사전 검토를 대체한다.
+입금일은 금액 읽기의 필수값에서 제외한다. [구현 Spec](specs/2026-09-14-coupang-settlement-import-be009.md).
+
+Financial에 이미지 기준 다단 헤더 파서와 XLSX 사전 제한을 추가했다. 매출·비용·산정
+전후 정산금액·환급을 원본 셀/행과 함께 보존한다. 비용 합계와 구성 성분을 중복으로
+더하지 않고 날짜 없는 자료는 현금흐름으로 만들지 않는다. 공개 IMP API·Gateway·DB
+반영은 이번 파서와 별개이며 프론트는 아직 실제 연결되지 않았다. 고정 아키텍처와 UI는 유지한다.
+
+**이번 최종 직접 검증: Financial 192 suites / 1,242 tests, 실패·오류·생략 0, bootJar 성공(2분 51초).**
+Java 21에서 `:financial-service:test :financial-service:bootJar --rerun-tasks`로 7개 task를 실행했다.
+새 파서 테스트 19개가 포함된다. 독립 리뷰의 공유 문자열 확장 문제를 회귀 테스트로
+재현해 셀 길이·전체 해석 문자열 제한과 점진 해시로 수정했고, 같은 재현 파일을
+제한된 JVM 메모리에서 다시 검증했다. 재리뷰 미해결 지적은 없다. diff 공백 검사도 통과했다.
+공식 이미지 재구성 합성 XLSX 검증이며 실제 다운로드 파일이나 실제 업로드 통합은 미검증이다.
+원래 418 작업의 HEAD/status/파일 해시 및 ai.zip 보존을 확인했다. 커밋·푸시·MR·Jira 변경은 없다.
+요구사항·통합 정의서·IMP 안내·연동 가능성/매핑/차단 요인·Spec을 함께 갱신했다.
+DB·Event 변경이 없어 ERD/소유 배분/Event 계약은 유지하며, 고정 아키텍처와 프론트는 수정하지 않았다.
+
+## 2026-09-14 15:38 KST · S15P21A308-240 / BE-009 쿠팡이츠 기준 확인
+
+사용자가 다음 업무 및 대표 배달사로 쿠팡이츠를 지정했다(FR-DATA-009·010·011).
+Jira 실제 담당은 jaemyungp47, 상태는 To Do로 확인했다. 최신 Develop `8f1b423`에는
+BE-007·BE-008이 모두 병합됐으며 기존 승인된 worktree에 240 로컬 브랜치를 만들었다.
+[사전 검토 Spec](specs/2026-09-14-coupang-settlement-import-be009.md)은 DRAFT다.
+
+공식 매출 내역서의 다단 헤더·금액 구분과 별도 출금 절차를 확인했다. 실제 파일의
+날짜/식별 열·전체 구조·산정 전후 금액 선택은 미확정이다. 플랫폼 정산을 은행 입금으로
+취급하거나 공제 합계와 성분을 중복 반영하지 않는다. 다음 단계는 익명화 원본의 매핑 확인이다.
+**이번 변경은 문서뿐이며 새 파서·API·UI는 구현하지 않았다. 테스트/빌드도 재실행하지 않았다.**
+공개 IMP 경로와 업로드 실행 계약의 미완료도 실제 코드에서 확인했다. 기존 239 브랜치,
+원래 418 작업과 무관한 ai.zip은 보존하며 커밋·푸시·외부 상태 변경은 하지 않는다.
+
 ## 2026-09-14 · S15P21A308-239 / BE-008 MR 충돌 정리
 
 BE-007이 병합된 최신 Develop `4dbee96`과 기존 239 커밋 `f84d8c4` 사이에서 이 문서의 상단 기록만 충돌했다. 사용자 요청으로 현재 239 브랜치에 Develop을 가져오고 BE-008·BE-007 기록을 모두 보존해 정리했다(FR-DATA-008). 기능 코드에는 수동 병합 수정이 없다. 아래 검증·미병합·미발행 설명은 각 기록 당시의 상태로 유지한다. 실제 모델·공개 Gateway/확인 UI·Twin 소비의 남은 조건도 유지한다.
@@ -7,6 +227,42 @@ BE-007이 병합된 최신 Develop `4dbee96`과 기존 239 커밋 `f84d8c4` 사�
 **15:20 KST 이번 직접 검증: 전체 백엔드 436 suites / 2,813 tests, 실패·오류·생략 0, Financial·Simulation bootJar 성공(3분 30초).** Java 21에서 `test :financial-service:bootJar :simulation-service:bootJar --rerun-tasks --continue`로 28개 task를 실행했다. Financial 1,223개에는 BE-007 저장 및 BE-008 추정/결정/AI 검증이 함께 포함된다. 공통 parity 46개와 diff 검사도 통과했다. 원본 두 브랜치의 CURRENT_STATE 문단이 모두 보존됐음을 확인했다. 프론트 테스트·실제 모델 호출·공개 브라우저 통합은 이번 검증에 포함하지 않는다. 원격 MR 자체를 병합하지 않고 기존 작업 브랜치에 충돌 해결을 발행한다.
 
 ## 2026-09-14 15:05 KST · S15P21A308-239 / BE-008 커밋·푸시 승인 검증
+
+## 2026-09-14 23:32 KST · S15P21A308-240 / BE-009 명세 저장·공개 API·기존 화면 연결
+
+사용자가 아래 저장·완료 권고안을 `구현해줘`로 승인했다. FR-DATA-009~011,
+FR-NORM-001·003, FR-JOB-003~006, BR-001·002를 적용한다. 기존 240 브랜치/HEAD `84d212b`를
+유지하며 이 후속 구현과 문서는 미커밋이다. 커밋·푸시·병합·MR·Jira 상태 변경은 하지 않았다.
+
+Financial V6와 Private S3 원본 보관, 영속 검증/멱등 접수, IMPORT Job/Outbox,
+기존 FINANCIAL_SYNC_REQUESTED를 통한 Batch 명세 저장·결과 조회·새 Job 재시도를 구현했다.
+원본 해시/해석/정책을 고정하고 정상 행·원본 계보·결과·완료 상태·processed_event를 원자 저장한다.
+날짜 없는 자료는 기간/발생 시각 NULL, createdEvents=0, cashFlowStatus=NOT_APPLIED다.
+현금흐름·Twin·AI 판단으로 자동 반영하지 않는다.
+
+Auth 소유 사업장/매장에서 내부 숫자 ID 매핑을 제공하고 Gateway가 JWT·권한 캐시/내부 Auth로
+공개 ID를 검증한다. IMP-01~03, Financial IMPORT의 JOB-01/03을 공개 연결했다.
+외부 내부-ID 헤더는 무시하고 재시도 전 매장 권한을 확인한다. 다른 Job 소유자의 조회/취소와
+다른 플랫폼/CSV Import를 이번 구현으로 완료했다고 보지 않는다.
+
+기존 배달 정산 파일 영역에 실제 File/FormData, 부분 오류 선택, 실패/재시도,
+사용자·사업장·매장별 새로고침 복원을 연결했다. 원본은 메모리에만 두고 복원은 최소 ID/정책/키만
+보관한다. 저장 결과를 재조회한 뒤 “파일은 저장했어요. 현금흐름에는 아직 반영하지 않았어요.”를
+표시한다. 새 페이지나 필수 날짜 입력은 없고 560px 기존 패널/배치/스타일을 유지한다.
+POS·계좌·카드 등의 별도 미연결 흐름은 시연임을 유지한다.
+
+**이번 검증:** Financial 전체 1,268개 후 최종 범위 29개, Gateway 전체 209개 후 최종 OpenAPI 1개,
+Auth 371개 통과 및 세 모듈 bootJar 성공. Simulation·Notification은 공통 변경 compileJava를 확인했다.
+프론트 최종 수정 후 전체 47 suites/528개와 타입 검사·린트·빌드가 통과했다. 숫자는 실행별이며 합산하지 않는다.
+분리된 실제 Auth/Gateway/Financial API·Batch/PostgreSQL/Kafka/MinIO에서 공개 12항목을 검증했고,
+브라우저 파일 저장·새로고침 복원·저장소 장애 후 새 Job 재시도까지 확인했다. 합성 파일 검증이다.
+[상세 증거와 제한](reviews/2026-09-14-delivery-import-verification.md).
+
+관련 요구사항·통합 정의서·API·Event·ERD/소유 배분·매핑·Spec·환경 설정을 동기화했다.
+고정 아키텍처는 그대로다. ERD 69개/Financial 31개, 실제 Financial migration은 기존 V3 차이를 포함해 33개다.
+로컬 MinIO는 Docker Hub pull 실패를 확인해 공식 Quay의 동일 릴리스로 기동했다.
+원래 418 작업과 ai.zip을 보존했다. 실제 판매자 다운로드 파일 호환성, 공유 환경 S3/IAM·배포,
+팀 전체 READY는 별도이며 아래 과거 미구현/문서만 기록은 해당 시점의 이력이다.
 
 사용자가 추정·사용자 확인 및 기존 AI 설명 연결의 커밋·푸시를 승인했다(FR-DATA-008, FR-AI-010·013·019·020). 최신 fetch의 origin/Develop은 `ec1e3f6`으로 현재 출발점 `66cb28f`보다 10개 커밋 앞서며, 새 변경 경로와 이번 37개 파일은 겹치지 않는다. 현재 작업 브랜치를 유지해 발행하며 Develop 병합·rebase·MR 생성/병합은 하지 않는다. 아래 미커밋 표기는 구현 당시 기록이다.
 
@@ -670,7 +926,19 @@ API REVIEW 상태, Jira 개발 상태와 고정 아키텍처는 변경하지 않
 
   Server B 는 `--profile scale` 로만 뜬다 (평소 미기동). 조건 4개는 OQ-010.
 - **Kafka Topic 은 6개다** — 작업 큐 3(`*_REQUESTED`) + 도메인 이벤트 3.
-  `FINANCIAL_SYNC_REQUESTED` · `AI_EXPLANATION_REQUESTED` 는 **토픽만 있고 Producer/Consumer 가 없다.**
+  **2026-09-14 감사 교정 (OQ-048), 2026-09-15 BE-009 병합 보완.** `SIMULATION_JOB_REQUESTED` 외에
+  `FINANCIAL_SYNC_REQUESTED`의 배달 명세 IMPORT 경로도 Producer/Consumer가 구현됐다. 다른 Sync 종류나 공유 배포 완료를 뜻하지 않는다.
+
+  | Topic | Producer | Consumer |
+  |---|---|---|
+  | `SIMULATION_JOB_REQUESTED` | 있음 (`SimulationJobIntake` → Outbox) | 있음 (`SimulationJobListener`) |
+  | `FINANCIAL_SYNC_REQUESTED` | 있음 — `DeliveryImportService` → Outbox (IMPORT) | 있음 — `DeliveryImportListener` → `DeliveryImportWorker` (배달 명세 저장) |
+  | `AI_EXPLANATION_REQUESTED` | 없음 | 없음 |
+  | `FINANCIAL_TWIN_UPDATED` | **없음** — `financial/batch/`·`twin/` 이 `.java` 0개 | **없음** — BE-041 |
+  | `ANOMALY_DETECTED` | **없음** — `financial/anomaly/` 가 `.java` 0개 | 있음 (`AnomalyEventListener`, 단 Alert 저장은 유보) |
+  | `SCENARIO_RISK_CHANGED` | **없음** — BE-041 | 있음 (`AnomalyEventListener`, 단 Alert 저장은 유보) |
+
+  Consumer 가 있는 두 토픽도 `EventProcessor.handle()` 이 **카운터 증가만** 한다 — Alert 저장은 "Phase 5" 로 유보돼 있다.
   계약 정본은 [`event-contract.md`](event-contract.md) §2.
 - 운영 컨테이너 상시 **11개** (`mem_limit` 약 5.4GB), Server B 를 켜면 **12개** (약 5.9GB). EC2 16GB.
 

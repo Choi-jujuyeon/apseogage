@@ -58,6 +58,29 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 			@Param("operationScope") String operationScope,
 			@Param("requestHash") String requestHash);
 
+	/**
+	 * 완료 Job·결과 재사용 — 재평가 전용 (BE-039 §구현범위 6, OQ-047 ③).
+	 *
+	 * <p>{@code simulation_job_reevaluation_basis_uq} 부분 유니크 인덱스와 같은 키
+	 * {@code (business_id, scenario_version_id, twin_version_no, engine_version)} 로 <b>상태 무관</b>
+	 * 조회한다 — 그 인덱스가 {@code job_type='REEVALUATION'} 에 대해 상태와 무관하게 유일성을
+	 * 강제하므로 결과는 최대 1건이다. {@link #findActiveByRequestHash} 는 {@code QUEUED}·
+	 * {@code RUNNING} 만 보므로 완료(SUCCEEDED)된 재평가를 놓친다 — 이 조회가 그 갭을 메운다.
+	 */
+	@Query("""
+			SELECT j FROM SimulationJob j
+			WHERE j.businessId = :businessId
+			  AND j.jobType = 'REEVALUATION'
+			  AND j.scenarioVersionId = :scenarioVersionId
+			  AND j.twinVersionNo = :twinVersionNo
+			  AND j.engineVersion = :engineVersion
+			""")
+	Optional<SimulationJob> findReevaluationBasis(
+			@Param("businessId") long businessId,
+			@Param("scenarioVersionId") long scenarioVersionId,
+			@Param("twinVersionNo") long twinVersionNo,
+			@Param("engineVersion") String engineVersion);
+
 	// ─────────────────────────────────────────────────────────
 	// 실행 워커 (Consumer)
 	// ─────────────────────────────────────────────────────────
@@ -247,6 +270,39 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 			""")
 	int cancelQueued(@Param("publicId") String publicId,
 			@Param("businessId") long businessId, @Param("now") Instant now);
+
+	/**
+	 * 이전 Twin 의 대기 중 자동 재평가를 취소한다 (BE-041 §구현범위 5, FR-RES-021).
+	 *
+	 * <p>Twin 이 연속으로 갱신되면 사업장당 대기 Job 이 쌓인다. 낡은 Twin 으로 계산해봐야
+	 * 곧바로 다시 낡으므로 <b>최신 Twin 대기 Job 하나로 수렴</b>시킨다.
+	 *
+	 * <p><b>{@code QUEUED} 만 건드린다.</b> 실행 중({@code RUNNING}) Job 은 시작 Twin 으로
+	 * 완료한다 (BR-020, FR-RES-021) — 중간에 끊으면 그 계산이 통째로 버려진다.
+	 *
+	 * <p><b>{@code triggerType='TWIN_UPDATED'} 로 좁힌다.</b> 사용자가 요청한 재평가
+	 * ({@code USER_OPENED}·{@code USER_REQUESTED}, BE-039)는 사용자가 기다리고 있으므로
+	 * 시스템이 임의로 취소하지 않는다.
+	 *
+	 * <p>조건부 UPDATE 다 — 워커의 {@code claimForRun}({@code QUEUED -> RUNNING}) 과 DB 에서
+	 * 중재된다. "조회 후 판단" 하면 그 사이에 워커가 집어간 Job 을 취소로 덮어쓴다.
+	 *
+	 * @param twinVersionNo 새로 도착한 Twin 버전. 이보다 낮은 대기 Job 만 취소한다
+	 * @return 취소된 Job 수
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query("""
+			UPDATE SimulationJob j
+			   SET j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.CANCELLED,
+			       j.cancelRequestedAt = :now, j.cancelledAt = :now, j.updatedAt = :now
+			 WHERE j.businessId = :businessId
+			   AND j.jobType = 'REEVALUATION'
+			   AND j.triggerType = 'TWIN_UPDATED'
+			   AND j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.QUEUED
+			   AND j.twinVersionNo < :twinVersionNo
+			""")
+	int cancelSupersededAutoReevaluations(@Param("businessId") long businessId,
+			@Param("twinVersionNo") long twinVersionNo, @Param("now") Instant now);
 
 	/** RUNNING 취소 요청 기록. 이미 요청됐으면 0 — 반복 요청도 202 로 답하면 된다. */
 	@Modifying(clearAutomatically = true)

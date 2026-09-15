@@ -71,6 +71,29 @@ public enum ErrorCode {
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
+	/** 거래를 못 찾거나 타 사업장 거래다. 403 을 쓰지 않는다 — 존재를 알려준다. */
+	TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"거래를 찾을 수 없습니다."),
+	RULE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"분류 규칙을 찾을 수 없습니다."),
+	/** 이미 되돌렸거나 사용자가 만든 규칙이 아니다 — 되돌릴 사용자 결정이 없다. */
+	RULE_NOT_REVERTIBLE(HttpStatus.CONFLICT,
+			"되돌릴 수 없는 규칙입니다."),
+	/**
+	 * 확인한 대상과 적용 시점 대상이 다르다 (TX-02).
+	 *
+	 * <p>건수가 같아도 대상이 교체됐거나 다른 사람이 고쳤으면 여기 걸린다. 아무것도 바꾸지
+	 * 않으므로 다시 확인한 뒤 시도하면 된다.
+	 */
+	CLASSIFICATION_SCOPE_CHANGED(HttpStatus.CONFLICT,
+			"확인하신 내용이 그 사이 바뀌었습니다. 다시 확인해 주세요."),
+	UNSUPPORTED_FILE_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),
+	FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일 크기 제한을 초과했습니다."),
+	VALIDATION_NOT_FOUND(HttpStatus.NOT_FOUND, "검증 결과가 없거나 만료되었습니다."),
+	IMPORT_HAS_ERROR_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "파일에 오류 행이 있습니다."),
+	JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "작업을 찾을 수 없습니다."),
+	JOB_NOT_RETRYABLE(HttpStatus.CONFLICT, "다시 실행할 수 없는 작업입니다."),
+	IMPORT_NO_VALID_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 정상 행이 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
 	/**
@@ -288,7 +311,38 @@ public enum ErrorCode {
 	 * <p>기존 데이터를 지우지 않는다. 화면은 Mock·표준 파일 경로를 대체 수단으로 안내한다.
 	 */
 	EXTERNAL_PROVIDER_UNAVAILABLE(HttpStatus.BAD_GATEWAY,
-			"연동 기관에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+			"연동 기관에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+
+	// ─────────────────────────────────────────────────────────
+	// 동기화 접수 (sync.md SYNC-01)
+	// ─────────────────────────────────────────────────────────
+
+	/**
+	 * 진행 중인 동기화가 이미 있다 (SYNC-01, {@code 409}).
+	 *
+	 * <p>판정은 사업장 단위다 — 계약이 "진행 중인 동기화 존재" 를 그렇게 말한다.
+	 *
+	 * <p><b>이 판정은 경합의 심판이 아니다.</b> 동시 접수면 둘 다 "없음" 을 볼 수 있고,
+	 * 그때 데이터를 지키는 것은 {@code sync_job_one_running_per_source_uq} 다.
+	 * 이 코드는 사용자에게 상황을 빨리 알려주기 위한 것이다.
+	 */
+	SYNC_ALREADY_RUNNING(HttpStatus.CONFLICT,
+			"이미 진행 중인 동기화가 있습니다. 완료된 뒤 다시 시도해 주세요."),
+
+	/**
+	 * 수집할 수 있는 연결된 소스가 없다 (SYNC-01, {@code 422}).
+	 *
+	 * <p>{@code 404} 가 아닌 이유는 사업장은 존재하고 요청 형식도 맞기 때문이다 —
+	 * "지금 이 요청을 수행할 수 없는 상태" 이므로 화면은 연결 화면으로 안내해야 한다.
+	 *
+	 * <p>{@code DISCONNECTED} 소스만 있는 경우도 여기다. 해제된 소스를 수집이 되살리지 않는다.
+	 */
+	NO_CONNECTED_DATA_SOURCE(HttpStatus.UNPROCESSABLE_ENTITY,
+			"연결된 데이터 소스가 없습니다. 먼저 계좌나 POS 를 연결해 주세요.");
+
+	// JOB_NOT_FOUND 는 여기 없다 — BE-009 가 §업무 에 먼저 추가했고 값도 같아서 그쪽을 쓴다.
+	// 없는 Job 과 타 사업장 Job 을 같은 코드로 답하는 이유는 NFR-007 이다 —
+	// 403 을 내면 그 ID 가 존재한다는 사실이 새어 나간다.
 
 	private final HttpStatus status;
 	private final String message;

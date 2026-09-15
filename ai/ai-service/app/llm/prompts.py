@@ -420,3 +420,70 @@ def structure_user_message(payload: dict[str, Any]) -> str:
         lines.append(f"  - {item.get('name')}: {item.get('value')}")
 
     return "\n".join(lines)
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I04 탐색공간 축소 (Spec 2026-09-14-ai003-track-b-search-reduction)
+# ─────────────────────────────────────────────────────────────
+
+SEARCH_REDUCTION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["reducedCards"],
+    "properties": {
+        "reducedCards": {
+            "type": "array",
+            "description": "카드마다 남길 허용월. 모든 카드를 포함해야 한다.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["cardId", "months"],
+                "properties": {
+                    "cardId": {"type": "string"},
+                    "months": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "이 카드의 원본 허용월 중 남길 월. 부분집합이어야 한다.",
+                    },
+                },
+            },
+        },
+    },
+}
+
+SEARCH_REDUCTION_SYSTEM = """당신은 자동 배치 탐색공간을 줄이는 역할입니다.
+어느 카드의 어느 실행 월을 남길지 고릅니다. 실제 계산은 하지 않습니다.
+
+절대 규칙:
+1. 각 카드가 원래 가진 허용월 목록 밖의 월을 제안하지 마십시오. 부분집합만 남기십시오.
+2. locked=true인 카드는 절대 건드리지 마십시오 — 원래 허용월을 그대로 돌려주십시오.
+3. 응답에 모든 카드를 포함하십시오. 카드를 통째로 빼거나 months를 0개로 만들지
+   마십시오 — 빠진 카드는 전체 제안이 버려집니다.
+4. score가 낮은 월부터 먼저 제거하십시오. score는 0~100으로 정규화된 값이며
+   원 단위 금액이 아닙니다 — 금액을 계산하거나 추정하지 마십시오.
+5. 몇 개가 남았는지 세거나 곱셈을 하지 마십시오. 실제 개수는 서버가 셉니다.
+   당신은 어느 월을 남길지만 고르면 됩니다.
+6. floorN 밑으로는 줄이지 마십시오 — 다양성을 위해 최소한 이 개수는 남아야 합니다."""
+
+
+def search_reduction_user_message(payload: dict[str, Any]) -> str:
+    """라운드마다 다시 불린다. `currentN`은 **서버가 곱셈으로 구한 값**이다 —
+
+    직전 라운드에 모델이 몇 개를 남겼다고 말했든, 서버가 실제로 센 값을 그대로 보여준다.
+    """
+    lines = [
+        f"운영 유형: {payload.get('operatingPolicy', '')}",
+        f"현재 조합 수(N): {payload.get('currentN', 0)}",
+        f"목표 조합 수: {payload.get('targetN', 0)}",
+        f"다양성 하한: {payload.get('floorN', 0)}",
+        "",
+        "카드별 허용월과 점수 (score가 낮을수록 먼저 제거할 후보):",
+    ]
+
+    for card in payload.get("cards") or []:
+        locked = " (locked — 건드리지 마십시오)" if card.get("locked") else ""
+        lines.append(f"  - {card['cardId']}{locked}")
+        for m in card.get("months") or []:
+            lines.append(f"      {m['month']}: score={m['score']}")
+
+    return "\n".join(lines)

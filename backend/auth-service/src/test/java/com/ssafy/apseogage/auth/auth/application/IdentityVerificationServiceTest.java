@@ -540,8 +540,8 @@ class IdentityVerificationServiceTest {
 	}
 
 	/**
-	 * PortOne 테스트 채널은 누가 인증하든 같은 CI 를 준다. 완화가 없으면 두 번째 가입이
-	 * 다른 이메일이어도 CI_ALREADY_REGISTERED 로 막힌다.
+	 * 한 사람이 같은 휴대폰으로 두 번째 테스트 계정을 만들면 CI_ALREADY_REGISTERED 로
+	 * 막힌다 (FR-AUTH-009). 테스트 모드는 그 유일성만 완화한다 (OI-041).
 	 */
 	@Test
 	@DisplayName("테스트 모드면 같은 CI 라도 가입마다 다른 보호값이 된다")

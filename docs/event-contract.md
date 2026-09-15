@@ -65,7 +65,7 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 | Topic | Producer | Consumer | 계기 |
 |---|---|---|---|
 | `SIMULATION_JOB_REQUESTED` | **Simulation** (Outbox) | Simulation A·B | 사용자 Simulation·Optimization·Backtest 또는 SAVED 재평가 요청 (FR-JOB-003, FR-RES-021, FR-BT-004). Gateway 는 접수를 중계하고 `202`+`jobId` 를 반환한다 — §5 |
-| `FINANCIAL_SYNC_REQUESTED` | **Financial `api`** | Financial `batch` | 정기·수동 동기화 요청 (FR-JOB-001) |
+| `FINANCIAL_SYNC_REQUESTED` | **Financial `api`** | Financial `batch` | 정기·수동 동기화 요청 (FR-JOB-001); BE-009 명세 Import는 아래 사용자 승인 구현 범위 |
 | `AI_EXPLANATION_REQUESTED` | (미구현) | (미구현) | 긴 설명·리포트 비동기 생성 |
 
 **도메인 이벤트** — 현실 상태 변경을 전파한다. `businessId` 기준 순서가 보장돼야 한다.
@@ -74,7 +74,54 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 |---|---|---|---|
 | `FINANCIAL_TWIN_UPDATED` | **Financial `batch`** | Simulation A·B | Twin 갱신 → ACTIVE만 자동 재평가 (FR-ALERT-001, BR-048) |
 | `ANOMALY_DETECTED` | **Financial `batch`** | Notification | 이상 탐지 (FR-ALERT-003) |
-| `SCENARIO_RISK_CHANGED` | **Simulation A** | Notification | 위험도 변화 (FR-ALERT-002) |
+| [`SCENARIO_RISK_CHANGED`](#scenario_risk_changed-payload) | **Simulation A** | Notification | 위험도 변화 (FR-ALERT-002) |
+
+> ### `SCENARIO_RISK_CHANGED` payload
+>
+> **2026-09-14 신설 (OQ-048).** 토픽·Producer·Consumer만 정해져 있고 payload 필드가 없어 Notification이 알림을 만들 수 없었다. **생산자는 BE-041**(ACTIVE 자동 재평가)이다.
+>
+> ```json
+> {
+>   "eventId": "01JAV8Q3M7XKPZ9WY2RTBCDEF",
+>   "eventType": "SCENARIO_RISK_CHANGED",
+>   "schemaVersion": 1,
+>   "occurredAt": "2026-09-14T04:12:00+09:00",
+>   "businessId": 12,
+>   "payload": {
+>     "storeId": 42,
+>     "scenarioId": "scn_01",
+>     "scenarioVersion": 5,
+>     "twinVersion": 19,
+>     "previousResultId": "res_old",
+>     "currentResultId": "res_new",
+>     "verdict":                 { "before": "SAFE",    "after": "RISK" },
+>     "minimumMonthEndBalance":  { "before": 3200000,   "after": 900000, "delta": -2300000 },
+>     "cashGap":                 { "before": null,      "after": "2027-01", "change": "APPEARED" },
+>     "changeReason": "SETTLEMENT_MATCHED",
+>     "dedupKey": "SCENARIO_RISK:scn_01:twin19"
+>   }
+> }
+> ```
+>
+> | 필드 | 설명 | 필수 |
+> |---|---|---|
+> | `storeId` | 매장 ID | O |
+> | `scenarioId`·`scenarioVersion` | 재평가한 ACTIVE 계획 | O |
+> | `twinVersion` | 재평가 기준 Twin 버전 | O |
+> | `previousResultId` | 직전 결과 ID | O |
+> | `currentResultId` | 재평가 결과 ID. Notification이 `relatedRef{type:"SIMULATION_RESULT", id}`로 쓴다 | O |
+> | `verdict.before`·`.after` | 판정. `SAFE` \| `WARNING` \| `RISK` (`simulation_result.risk_verdict`). **ERD 주석이 "판정 변화가 알림 트리거"라고 명시했다** | O |
+> | `minimumMonthEndBalance.before`·`.after`·`.delta` | 12개월 중 가장 적은 월말 잔액(원)과 차이. **`SIM-02 monthlyRisk.minimumMonthEndBalance`와 같은 값·같은 해상도**이며 `SCN-01 latestReevaluation`(OQ-047)과 같은 어휘다 | O |
+> | `cashGap.before`·`.after` | 돈이 처음 마르는 달(`YYYY-MM`). 없으면 `null` | O |
+> | `cashGap.change` | `NONE` \| `APPEARED` \| `RESOLVED` \| `MOVED`. OQ-047이 정의한 값 그대로 | O |
+> | `changeReason` | **`FINANCIAL_TWIN_UPDATED`에서 받은 값을 그대로 전달한다.** Simulation이 만들지 않는다 — 왜 Twin이 바뀌었는지는 Financial이 안다. 값 목록은 아직 미정(예시 `SETTLEMENT_MATCHED` 하나뿐) | X |
+> | `dedupKey` | 중복 알림 억제 키. 형식 `SCENARIO_RISK:{scenarioId}:twin{twinVersion}`. **"같은 계획 + 같은 Twin 버전이면 같은 알림"이라는 판단은 생산자가 가장 잘 안다** | O |
+>
+> **`severity`를 싣지 않는다.** 심각도(`INFO`/`WARNING`/`CRITICAL`) 판정에 쓰는 임계값은 `FR-ALERT-010`으로 **Notification 소유**이고 사용자가 바꿀 수도 있다(`FR-ALERT-008`). Simulation이 미리 박아 보내면 임계값 변경이 반영되지 않는다. **원본 전후 값만 보내고 심각도는 소비자가 판정한다.**
+>
+> **변화가 없으면 발행하지 않는다.** 세 지표(`verdict`·`minimumMonthEndBalance`·`cashGap`) 중 하나라도 바뀐 경우에만 발행한다.
+>
+> 발행은 반드시 **Outbox**를 거친다(아래 §Outbox). 도메인 코드가 `KafkaTemplate`을 직접 부르지 않는다.
 
 > ### `AI_EXPLANATION_REQUESTED` — 토픽만 존재한다
 >
@@ -110,6 +157,42 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 **이 논거는 도메인 이벤트에만 적용된다.** v53 이 추가한 `FINANCIAL_SYNC_REQUESTED` ·
 `AI_EXPLANATION_REQUESTED` 는 작업 큐라서 서로 순서 관계가 없고, 같은 현실 변화를
 두 경로로 전파하지도 않는다. 그래서 이 판단은 v53 에서도 그대로 유효하다.
+
+---
+
+### BE-009 명세 Import의 Financial 작업 큐 — 사용자 승인 구현, 2026-09-14
+
+2026-09-15 추가 · S15P21A308-241 / BE-010: 동일 IMPORT payload로 표준 POS CSV도 실행한다.
+파일 유형과 고정된 파서 기준은 Financial DB에서 조회하므로 Topic·Envelope·Payload는 변경하지 않는다.
+POS는 원본 계보·일별 집계·결과·완료를 원자 저장하고 `createdEvents=0/NOT_APPLIED`를 반환한다.
+소스 간 중복 재검사와 SKIP/ABORT는 [BE-010 Spec](specs/2026-09-15-import-validation-be010.md)을 따른다.
+
+S15P21A308-240 / BE-009의 [저장·완료 계약](specs/2026-09-14-delivery-statement-storage-contract-be009.md)은
+기존 `FINANCIAL_SYNC_REQUESTED`를 IMPORT 실행에도 사용한다. 새 Topic이나 Simulation 접수를 만들지 않는다.
+Financial `api`가 같은 트랜잭션에서 sync_job과 Outbox를 저장하고, 기존 batch Outbox Publisher가 발행한다.
+Financial `batch`의 IMPORT handler는 DB에 고정된 검증/원본을 조회한다.
+
+IMPORT payload (`DeliveryImportService` 접수/Outbox 및 `DeliveryImportListener`·`DeliveryImportWorker` 구현;
+공유 환경 배포와 팀 전체 READY는 별도):
+
+```json
+{
+  "jobId": "job_01JB5",
+  "jobType": "IMPORT",
+  "importId": "imp_01JB5",
+  "storeId": 42
+}
+```
+
+Envelope의 businessId·payload의 storeId 및 두 공개 ID의 Financial 소유/관계를 대조한다.
+`sync_job.import_event_id`로 최초 접수한 Outbox eventId도 대조하여 다른 Job에 이벤트를 재결합하지 않는다.
+S3 key·금액 원문·새 scope를 메시지 입력으로 받아 실행하지 않는다. Envelope schemaVersion 1은 유지하며
+이 IMPORT 변형의 handler/검증을 먼저 배포한 뒤 Producer를 켠다. 알 수 없는 변형을 임의 Sync로 처리하지 않는다.
+원본/해석 결과 불일치는 변경된 내용으로 실행하지 않고 실패 기록 후 재검증을 요구한다.
+
+정상 명세 행·결과·Job/Import 완료와 `processed_event`를 원자 commit한다. 재전달은 기존 결과를 재사용한다.
+명세 저장만으로 `FINANCIAL_TWIN_UPDATED`/`ANOMALY_DETECTED`를 발행하지 않는다.
+실제 금융 상태가 바뀌는 별도 대사/현금흐름 반영이 있어야 해당 도메인 이벤트의 조건을 판정한다.
 
 ---
 

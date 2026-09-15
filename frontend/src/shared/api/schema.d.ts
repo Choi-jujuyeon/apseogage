@@ -40,6 +40,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 파일 Import 실행 (IMP-02)
+         * @description 영속 Job/Outbox 접수. 202 신규, 동일 키/요청 재조회는 200. Location은 실제 접수 Job이다.
+         */
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/imports/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 파일 검증 (IMP-01)
+         * @description DELIVERY_SETTLEMENT / COUPANG_EATS XLSX 또는 POS_STANDARD / POS_STANDARD CSV, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.
+         */
+        post: operations["validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/jobs/{jobId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Job 재시도 (JOB-03)
+         * @description 먼저 원본 Job 매장 권한을 확인한 뒤 같은 원본/정책으로 새 IMPORT Job을 접수한다. Financial IMPORT만 지원한다.
+         */
+        post: operations["retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/token/refresh": {
         parameters: {
             query?: never;
@@ -388,6 +448,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import 결과 조회 (IMP-03)
+         * @description 명세 저장 성공은 현금흐름 반영을 뜻하지 않는다. 미확인 매출 기간은 null이다.
+         */
+        get: operations["result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/jobs/{jobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Job 조회 (JOB-01)
+         * @description Financial IMPORT Job만 조회한다. Simulation 등 다른 소유자의 Job 조회는 이 구현 범위에 없다.
+         */
+        get: operations["job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/identities": {
         parameters: {
             query?: never;
@@ -542,6 +642,66 @@ export interface components {
             field: string;
             reason: string;
             value?: unknown;
+        };
+        ImportIntakeRequest: {
+            validationId: string;
+            /** @enum {string} */
+            errorRowPolicy: "ABORT_ALL" | "SKIP_ERROR_ROWS";
+        };
+        ImportAcceptanceResponse: {
+            jobId: string;
+            /** @enum {string} */
+            type: "IMPORT";
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+        };
+        ImportValidationRequest: {
+            /** Format: binary */
+            file: string;
+            /** @enum {string} */
+            importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
+            /** @enum {string} */
+            platform: "COUPANG_EATS" | "POS_STANDARD";
+        };
+        ColumnCheck: {
+            missingColumns: string[];
+            unknownColumns: string[];
+        };
+        DuplicateCheck: {
+            /** Format: int32 */
+            duplicatedRows: number;
+            crossFileIdentityVerified: boolean;
+        };
+        ImportValidationResponse: {
+            validationId: string;
+            /** @enum {string} */
+            importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
+            fileName: string;
+            /** Format: int32 */
+            totalRows: number;
+            /** Format: int32 */
+            validRows: number;
+            /** Format: int32 */
+            errorRows: number;
+            columnCheck: components["schemas"]["ColumnCheck"];
+            errors: components["schemas"]["RowError"][];
+            duplicateCheck: components["schemas"]["DuplicateCheck"];
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        RowError: {
+            /** Format: int32 */
+            rowNumber: number;
+            column: string;
+            reason: string;
+        };
+        ImportRetryResponse: {
+            jobId: string;
+            retriedFromJobId: string;
+            /** @enum {string} */
+            type: "IMPORT";
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
         };
         /** @description 토큰 재발급·로그아웃 요청 (AUTH-05 · AUTH-07) */
         RefreshTokenRequest: {
@@ -1087,6 +1247,72 @@ export interface components {
              */
             hasNext: boolean;
         };
+        ImportResultResponse: {
+            importId: string;
+            /** @enum {string} */
+            importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+            /** Format: int32 */
+            appliedRows: number;
+            /** Format: int32 */
+            skippedRows: number;
+            /** Format: int32 */
+            duplicatedRows: number;
+            /** Format: int32 */
+            createdEvents: number;
+            /** @enum {string} */
+            cashFlowStatus: "NOT_APPLIED" | "PARTIALLY_APPLIED" | "APPLIED";
+            /** Format: date */
+            periodFrom: string | null;
+            /** Format: date */
+            periodTo: string | null;
+            fileName: string;
+            /** Format: date-time */
+            processedAt: string | null;
+            warnings: components["schemas"]["Warning"][];
+        };
+        Warning: {
+            code: string;
+            message: string;
+        };
+        /** @description Financial IMPORT Job only. Other Job owners are not routed by this implementation. */
+        ImportJobResponse: {
+            jobId: string;
+            requestId: string;
+            /** @enum {string} */
+            type: "IMPORT";
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+            /** Format: int32 */
+            progress: number | null;
+            phase: string | null;
+            unit: string | null;
+            /** Format: int64 */
+            processedCount: number | null;
+            /** Format: int64 */
+            totalCount: number | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+            retryable: boolean;
+            error: components["schemas"]["JobError"] | components["schemas"]["ImportNull"];
+            resultRef: components["schemas"]["ResultRef"] | components["schemas"]["ImportNull"];
+            /** Format: date-time */
+            startedAt: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+            staleTwin: boolean;
+        };
+        ImportNull: null;
+        JobError: {
+            code: string;
+            message: string;
+        };
+        ResultRef: {
+            /** @enum {string} */
+            type: "IMPORT";
+            id: string;
+        };
         /** @description 연결된 로그인 수단 목록 (AUTH-11) */
         IdentitiesResponse: {
             /** @description 로그인 수단 목록. 연결 순서 */
@@ -1300,6 +1526,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportIntakeRequest"];
+            };
+        };
+        responses: {
+            /** @description 멱등 재조회 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAcceptanceResponse"];
+                };
+            };
+            /** @description 신규 접수 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAcceptanceResponse"];
+                };
+            };
+        };
+    };
+    validate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportValidationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportValidationResponse"];
+                };
+            };
+        };
+    };
+    retry: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 멱등 재조회 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRetryResponse"];
+                };
+            };
+            /** @description 새 재시도 Job */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRetryResponse"];
                 };
             };
         };
@@ -2260,6 +2585,53 @@ export interface operations {
                     "*/*": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    result: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResultResponse"];
+                };
+            };
+        };
+    };
+    job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
                 };
             };
         };

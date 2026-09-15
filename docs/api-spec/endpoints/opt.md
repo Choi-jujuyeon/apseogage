@@ -4,21 +4,27 @@
 
 2026-09-09 반영: OPT-01의 내부 접수·멱등성·진행 정보·취소·Worker 실행은 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. `jobType=OPTIMIZATION`이며 진행 단위는 `CANDIDATE`다.
 
+2026-09-14 결정(BE-033, **팀 확인 대기**): `OPT-01`(접수)과 `OPT-03`(선택 Plan 반영)을 `DEPRECATED`로 전환한다. 자동 배치 후보 탐색의 **접수는 [CARD-06](card.md)**, **선택 후보의 승인은 [CARD-07](card.md)**이 대신한다. `OPT-02`는 **유지**한다 — CARD-06이 `202`로 접수한 Job의 `resultRef.type=OPTIMIZATION`이 가리키는 결과 조회처가 이 API다. 근거와 범위는 `docs/specs/2026-09-14-be033-auto-placement-candidate-search.md`.
+
 > ID 접두사: `OPT` · 등록 3건 · 기준 버전: v1.5
 
 Simulation Engine 기반 개선안 탐색 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `OPT-01` | 「이 미래 살리기」 탐색 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/rescue-plans` | `REVIEW` | 최태선 |
+| `OPT-01` | 「이 미래 살리기」 탐색 실행 | `POST` | `/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/rescue-plans` | `DEPRECATED` | 최태선 |
 | `OPT-02` | 탐색 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}` | `REVIEW` | 최태선 |
-| `OPT-03` | 선택 Plan 반영 | `POST` | `/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply` | `REVIEW` | 최태선 |
+| `OPT-03` | 선택 Plan 반영 | `POST` | `/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply` | `DEPRECATED` | 최태선 |
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 최태선 · Notion 상세 계약 이관본
 
 ## [OPT-01] 「이 미래 살리기」 탐색 실행
+
+> **`DEPRECATED` (2026-09-14, 팀 확인 대기) — 대체: [CARD-06](card.md) 운영 유형 적용·자동 배치**
+> 후보 탐색 접수를 CARD-06으로 일원화했다. CARD-06은 탐색공간 `N`에 따라 `200`(동기 완탐) 또는 `202`(Job 접수)를 반환하며, `202` 경로의 `jobType=OPTIMIZATION`·`operationScope`·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 이 문서가 정의한 것을 **그대로 승계한다.**
+> 종료 일정: BE-033 구현 완료 시점. 그때까지 기존 소비자의 전환 참고용으로만 남긴다.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -209,6 +215,9 @@ GET /stores/{storeId}/optimizations/{optimizationId}
 
 ## [OPT-02] 탐색 결과 조회
 
+> **유지 (2026-09-14).** [CARD-06](card.md)이 `202`로 접수한 Job이 `SUCCEEDED`가 되면 `JOB-01`의 `resultRef { type: "OPTIMIZATION", id }`가 이 API를 가리킨다. `N`이 작아 CARD-06이 `200`으로 즉답한 경우에는 호출하지 않는다.
+> 후보 수 4종(`generatedCandidates`·`evaluatedCandidates`·`rejectedByConstraint`·`retryCount`, FR-OPT-002)과 불가능 상태(`feasible:false`·`conflicts`·`minimumRelaxations`, FR-OPT-010)는 이 응답에만 있다. **CARD-06 `200` 응답도 같은 필드 집합을 내린다** — 프론트가 스키마 하나만 다루게 한다.
+
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Scenario |
@@ -260,14 +269,18 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
 | scenarioVersion | 시나리오 버전 | number | O | 7 |
 | twinVersion | 기준 Twin 버전 | number | O | 18 |
 | goal | 달성 목표. `NO_CASH_GAP` \| `KEEP_MINIMUM_RESERVE` | String(ENUM) | O | `NO_CASH_GAP` |
-| feasible | 유효 후보 존재 여부 | boolean | O | true |
+| resultState | 결과 상태. `OPTIMAL` \| `BEST_IN_REDUCED` \| `BEST_SO_FAR` \| `INFEASIBLE`. **[CARD-06](card.md)과 같은 필드·같은 enum이다** (2026-09-14 확정) | String(ENUM) | O | `OPTIMAL` |
+| feasible | 유효 후보 존재 여부. **하위 호환용 파생 필드이며 신규 구현의 판정 기준으로 쓰지 않는다.** ~~`resultState != INFEASIBLE`과 항상 같다~~ — 2026-09-14 이후로는 **같지 않다**: 예산이 소진돼 유효 후보를 못 찾으면 `resultState=BEST_SO_FAR`(불가능을 증명하지 못했다)인데 `feasible=false`다. 상태는 `resultState`로 판정한다 | boolean | O | true |
 | generatedCandidates | 생성 후보 수 | number | O | 96 |
 | evaluatedCandidates | 평가 후보 수 | number | O | 96 |
 | rejectedByConstraint | 제약 위반으로 제거된 수 | number | O | 71 |
-| retryCount | 재탐색 횟수 | number | O | 0 |
-| plans | 대표 대안 (최대 3개) | Array | O | `[{}]` |
+| retryCount | **AI 축소 라운드 재시도 횟수**(AI-003 소유, `FR-OPT-003`). `FR-OPT-009`(제한 재탐색)는 MVP 제외라 사용자 트리거 재탐색을 세지 않는다 (2026-09-14 OQ-044) | number | O | 0 |
+| plans | 대표 대안 (**최대 2개** — 운영 유형별 1등, 2026-09-14 OQ-043). 두 유형이 같은 배치면 1개만 담고 `duplicateAcrossProfiles=true` | Array | O | `[{}]` |
 | plans[].planId | Plan ID | String | O | `pln_1` |
-| plans[].perspective | 관점. `STABILITY` \| `SCHEDULE` \| `GROWTH` | String(ENUM) | O | `STABILITY` |
+| plans[].perspective | 관점. `KEEP_RESERVE` \| `MAX_REVENUE`. **운영 유형 enum과 같은 값이다** (2026-09-14 OQ-043 — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종을 대체) | String(ENUM) | O | `KEEP_RESERVE` |
+| plans[].duplicateAcrossProfiles | 두 운영 유형의 1등이 같은 배치라 하나로 합쳤는지. `true`면 화면에 "두 유형 추천이 같습니다"를 표시한다 (`FR-OPT-008`) | boolean | O | false |
+| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035) | String | O | `현금 부족 없이 월말 목표 미달이 가장 작음` |
+| plans[].rank | 해당 관점 안에서의 순위. 추천안은 항상 1 | number | O | 1 |
 | plans[].title | 표시명 | String | O | `안정성 우선` |
 | plans[].changes | 변경 내역 | Array | O | `[{}]` |
 | plans[].changes[].effectId | 효과 속성을 바꿀 때 필수인 효과 ID | String | X | `eff_machine` |
@@ -284,8 +297,9 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
 | plans[].metrics.newDebt | 신규 부채(원) | number | O | 0 |
 | plans[].tradeOff | 감수해야 하는 점 | String | X | `머신 도입이 1개월 늦어집니다.` |
 | plans[].actions | 실행 행동 | Array | X | `["12월 1일 계약"]` |
-| conflicts | 충돌 조건. `feasible: true`면 빈 배열 | Array | O | `[{}]` |
-| minimumRelaxations | 최소 완화 조건. `feasible: true`면 빈 배열 | Array | O | `[{}]` |
+| conflicts | 충돌 조건(무엇이 걸렸는지). `resultState != INFEASIBLE`이면 빈 배열. 생산자는 **BE-034**다 (2026-09-14 OQ-044) | Array | O | `[{}]` |
+| minimumRelaxations | 최소 완화 조건. **MVP 범위 밖이라 항상 빈 배열이다** (2026-09-14 확정, OQ-044 — BE-036 폐기로 생산자가 없다). 사용자는 `conflicts` 목록을 보고 직접 제약을 고쳐 [CARD-06](card.md)을 다시 호출한다 | Array | O | `[]` |
+| goalEvaluation | **1등 후보의 월별 보유 목표 평가 12칸.** [CARD-06](card.md) `200` 응답의 같은 이름 필드와 **같은 값·같은 모양**이다 — 탐색이 끝난 시점에 계산해 저장하고(V17) 조회 때 그대로 내리므로 재계산하지 않는다. 유효 후보가 없으면 `null` (2026-09-14 BE-033) | object | X | `{"monthly":[...],"status":"MET"}` |
 | notice | 안내 문구 | String | O | `최종 선택과 실행 책임은 사용자에게 있습니다.` |
 
 **해 있음**
@@ -305,8 +319,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
   "plans": [
     {
       "planId": "pln_1",
-      "perspective": "STABILITY",
-      "title": "안정성 우선",
+      "perspective": "KEEP_RESERVE",
+      "duplicateAcrossProfiles": false,
+      "selectionReason": "현금 부족 없이 월말 목표 미달이 가장 작은 평가 후보",
+      "rank": 1,
+      "title": "지키기형 추천",
       "changes": [
         { "cardId": "card_01JJ6", "field": "executionMonths", "from": ["2026-11"], "to": ["2026-12"], "label": "머신 구매 1개월 연기" },
         { "cardId": "card_01JJ6", "effectId": "eff_machine", "field": "paymentTerms.installmentMonths", "from": 1, "to": 6, "label": "6개월 분할" }
@@ -327,8 +344,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
     },
     {
       "planId": "pln_2",
-      "perspective": "SCHEDULE",
-      "title": "일정 유지",
+      "perspective": "MAX_REVENUE",
+      "duplicateAcrossProfiles": false,
+      "selectionReason": "12개월 계획 매출 합계가 가장 큰 평가 후보",
+      "rank": 1,
+      "title": "최고 매출형 추천",
       "changes": [
         { "cardId": "card_01JJ6", "effectId": "eff_machine", "field": "paymentTerms.installmentMonths", "from": 1, "to": 6, "label": "결제 방식만 변경" }
       ],
@@ -435,9 +455,13 @@ POST /stores/{storeId}/optimizations/{optimizationId}/plans/{planId}/apply
 
 ---
 
-> 상태: `REVIEW` · 담당자: 최태선 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 최태선 · Notion 상세 계약 이관본
 
 ## [OPT-03] 선택 Plan 반영
+
+> **`DEPRECATED` (2026-09-14, 팀 확인 대기) — 대체: [CARD-07](card.md) 타임라인 실행 월 편집**
+> 선택한 후보를 ScenarioVersion에 고정하는 경로가 CARD-07과 중복이다. CARD-07이 `operatingPolicy`와 실행 월을 한 트랜잭션에 저장하므로(BE-032) 그쪽으로 일원화한다.
+> 종료 일정: BE-033 구현 완료 시점.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -569,4 +593,6 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 
 ## v6 두 목표와 개선안의 관계
 
-카드 배치의 기본 비교 목표는 KEEP_RESERVE/MAX_REVENUE이며 저장된 OperatingPolicy를 따른다. OPT의 STABILITY/SCHEDULE/GROWTH는 구조화된 Rescue Plan 설명 관점으로만 남기고 운영 유형 enum으로 재사용하지 않는다. NO_CASH_GAP은 현금 부족 금지, KEEP_MINIMUM_RESERVE는 사용자가 명시적으로 보유 목표를 Hard Constraint로 승격해 재탐색할 때만 사용한다. 기본 지키기형의 목표 미달만으로 NO_SOLUTION을 만들지 않는다. 허용하지 않은 금액·비율·기간·신규 대출은 바꾸지 않는다.
+카드 배치의 기본 비교 목표는 KEEP_RESERVE/MAX_REVENUE이며 저장된 OperatingPolicy를 따른다. **추천안(`plans[]`)의 `perspective`도 같은 2종을 쓴다 (2026-09-14 확정, OQ-043 `RESOLVED`)** — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종은 구형 운영 유형 3종(`STABLE`/`BALANCED`/`GROWTH`) 시절의 잔재이며 폐기한다. `plans[]`는 **운영 유형별 1등 정확히 2개**이고, 두 유형이 같은 배치를 가리키면 하나로 합쳐 `duplicateAcrossProfiles=true`로 안내한다(`FR-OPT-008` "동일 배치는 중복 안내한다"). 생산자는 BE-035다. NO_CASH_GAP은 현금 부족 금지다. **`KEEP_MINIMUM_RESERVE`(보유 목표의 Hard Constraint 승격)는 MVP 범위 밖이다 (2026-09-14 확정, OQ-042 `RESOLVED`)** — 접수 API였던 OPT-01이 `DEPRECATED`가 되었고 대체 입력을 신설하지 않으므로 이 enum 값은 실제로 들어오지 않는다. 기본 지키기형의 목표 미달만으로 NO_SOLUTION을 만들지 않는다. 허용하지 않은 금액·비율·기간·신규 대출은 바꾸지 않는다.
+
+**BE-032([card.md](card.md) CARD-06)와의 경계**: [CARD-06] 기본 흐름의 `goalEvaluation`에서는 희망 잔액(`storeReserveWish`) 미달이 항상 Soft Target(`TARGET_SHORTFALL`)이며 하드 제약이 아니다. **승격 경로는 MVP에 존재하지 않는다 (2026-09-14 확정, OQ-042 `RESOLVED`).** OQ-041이 지정했던 이 API의 `goal=KEEP_MINIMUM_RESERVE`는 OPT-01 폐기로 사라졌고 대체 입력을 만들지 않으므로, **모든 흐름에서 희망 잔액 미달은 Soft Target이며 Hard Constraint는 Cash Gap 하나뿐이다**(FR-OPT-006/BR-046, `docs/open-questions.md` OQ-041·OQ-042).

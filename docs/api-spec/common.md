@@ -354,6 +354,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 401 | `UNAUTHORIZED` | 토큰 없음 | 로그인 화면 |
 | 401 | `ACCESS_TOKEN_EXPIRED` | 토큰 만료 | 재발급 후 1회 재시도 |
 | 403 | `FORBIDDEN_BUSINESS` | 권한 없음 | 홈으로 이동 |
+| 403 | `IDENTITY_VERIFICATION_REQUIRED` | 로그인은 했으나 본인인증(CI) 전. `/auth/**` 밖 사업 데이터 API 에만 난다 | 재발급 후 1회 재시도 (방금 인증한 토큰·배포 전 토큰이 풀린다). 여전히 403 이면 본인인증 화면 |
 | 404 | `RESOURCE_NOT_FOUND` | 자원 없음 | 목록 새로고침 |
 | 409 | `VERSION_CONFLICT` | `If-Match` 불일치 | 최신 조회 후 재시도 |
 | 429 | `RATE_LIMITED` | 요청 과다 | `Retry-After` 후 재시도 |
@@ -391,6 +392,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | --- | --- | --- |
 | 409 | `TWIN_NOT_READY` | Twin 생성 전에 계산 요청 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 Idempotency-Key를 다른 요청 내용에 재사용 |
+| 422 | `IMPORT_NO_VALID_ROWS` | IMP-02 실행할 정상 행이 없음. BE-009 사용자 승인 저장·완료 계약에 따라 구현. Job/Outbox를 생성하지 않음 |
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
 | 409 | `DUPLICATE_IMPORT` | 동일 파일 재업로드 |
@@ -399,6 +401,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 422 | `SEARCH_SPACE_TOO_LARGE` | 탐색 조합 상한 초과 |
 | 422 | `FILE_COLUMN_MISSING` | 업로드 파일 필수 열 누락 |
 | 422 | `PREVIEW_RESULT_NOT_SAVABLE` | 미리보기 결과로 저장 시도 |
+| 503 | `ENGINE_UNAVAILABLE` | 계산을 수행할 수 없음 — Twin 조회 실패·Engine 실행 실패 (CARD-08). 공통 `SERVICE_UNAVAILABLE`과 나눠 쓴다 — 화면은 미리보기 그래프를 직전 값으로 유지한다 |
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |

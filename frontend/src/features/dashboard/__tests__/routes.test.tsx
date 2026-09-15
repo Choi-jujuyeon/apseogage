@@ -1,11 +1,13 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BrowserRouter } from 'react-router-dom'
 import { afterEach, expect, it } from 'vitest'
 import { App } from '@/app/App'
+import { AppProviders } from '@/app/providers'
+import { queryClient } from '@/app/providers/query-client'
 
 afterEach(() => {
   cleanup()
+  queryClient.clear()
   window.history.replaceState(null, '', '/')
 })
 
@@ -13,9 +15,9 @@ it('/#dash-plan에서 원본 화면 안에 추가 분석 기능만 표시한다'
   window.history.replaceState(null, '', '/#dash-plan')
   const user = userEvent.setup()
   render(
-    <BrowserRouter>
+    <AppProviders>
       <App />
-    </BrowserRouter>,
+    </AppProviders>,
   )
   expect(screen.getByText('앞으로 1년, 돈이 모자라는 달 없이 버틸 수 있어요.')).toBeInTheDocument()
   expect(screen.getByText('맞춤 계획 일정')).toBeInTheDocument()

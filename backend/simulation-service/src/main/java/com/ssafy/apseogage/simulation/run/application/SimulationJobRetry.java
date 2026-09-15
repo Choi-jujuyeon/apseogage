@@ -88,7 +88,7 @@ public class SimulationJobRetry {
 			SimulationJob reused = existing.get();
 			return new IntakeResult(reused.getPublicId(), reused.getJobType(),
 					reused.getStatus(), reused.getScenarioVersionNo(),
-					reused.getTwinVersionNo(), reused.getRequestedAt(), true);
+					reused.getTwinVersionNo(), reused.getRequestedAt(), true, null);
 		}
 
 		// 멱등 판정 뒤에 상태를 본다 — 같은 키 재요청이 "이미 재시도됐다" 로 409 가 되면 안 된다.
@@ -104,7 +104,7 @@ public class SimulationJobRetry {
 
 		return new IntakeResult(retryJob.getPublicId(), retryJob.getJobType(),
 				retryJob.getStatus(), retryJob.getScenarioVersionNo(),
-				retryJob.getTwinVersionNo(), retryJob.getRequestedAt(), false);
+				retryJob.getTwinVersionNo(), retryJob.getRequestedAt(), false, null);
 	}
 
 	/** 재시도 요청 해시 — 원본 jobId 를 포함한다 (계약 §JOB-03). */
