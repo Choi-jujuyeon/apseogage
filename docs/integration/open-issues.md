@@ -726,6 +726,11 @@ BE-003 의 완료 기준에 "일부 계좌 연결 실패가 전체 사업장 조
 
 ### OI-004 · 표준 POS 파일 유형 이름 불일치
 
+2026-09-15 · S15P21A308-241 / BE-010: 기존 공개 계약을 보존하는 2번 매핑을 구현한다.
+HTTP `POS_STANDARD` → DB `POS_SALES`이며 새 enum/DDL 변경은 없다.
+[BE-010 Spec](../specs/2026-09-15-import-validation-be010.md). 아래는 최초 발견 당시의 선택지이며
+공개 계약 REVIEW를 팀 전체 READY로 바꾸는 근거로 사용하지 않는다.
+
 | | |
 | --- | --- |
 | 지점 | DDL `import_file.file_type = POS_SALES` vs `imp.md` `importType = POS_STANDARD` |
@@ -1285,6 +1290,14 @@ CHECK (used_at IS NULL OR (verification_status = 'VERIFIED'
 12개월 초기 수집이 통째로 죽고 사용자는 계좌 연결 자체를 못 한다.
 
 ### OI-023 · `pos_daily_sales` 유니크에 `data_source_id` 가 들어 있다 (중복 계상 위험)
+
+2026-09-15 · S15P21A308-241 / BE-010: 사용자가 재개한 공통 Import 작업에 앞서 제안한
+보수적 저장 기준을 적용한다. 같은 사업장·매장·일자·결제수단은 소스 간에도 비교하고,
+금액·취소·환불·순매출·주문 수·영업 여부가 같으면 제외, 다르면 행 오류로 기존 값을 보존한다.
+검증 후 Batch에서 공유 사업장 잠금 아래 재확인하고 정상 행·계보·완료를 원자 저장한다.
+DDL 유니크는 바꾸지 않는다. 기존 데이터 정리·미구현 실시간 POS 저장자·Twin의 소스 선택은
+남은 범위다. 따라서 파일 Import의 방어선 구현과 이 이슈의 전체 해소를 구분한다.
+[BE-010 Spec](../specs/2026-09-15-import-validation-be010.md). 아래는 최초 발견/결정 필요 기록이다.
 
 | | |
 | --- | --- |

@@ -2,29 +2,41 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useSession } from '@/features/auth/session'
 import { useSelectedBusiness } from '@/features/business'
-import { useDeliveryImport } from './useDeliveryImport'
+import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from './useDeliveryImport'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); useSession.getState().clear(); useSelectedBusiness.getState().clear(); sessionStorage.clear() })
 const validation = { validationId: 'val_real', importType: 'DELIVERY_SETTLEMENT', fileName: 'generic.xlsx', totalRows: 2, validRows: 2, errorRows: 0, columnCheck: { missingColumns: [], unknownColumns: [] }, errors: [], duplicateCheck: { duplicatedRows: 0, crossFileIdentityVerified: false }, expiresAt: '2099-01-01T00:00:00Z' }
 const saved = { importId: 'imp_real', importType: 'DELIVERY_SETTLEMENT', status: 'SUCCEEDED', appliedRows: 2, skippedRows: 0, duplicatedRows: 0, createdEvents: 0, cashFlowStatus: 'NOT_APPLIED', periodFrom: null, periodTo: null, fileName: 'generic.xlsx', processedAt: '2026-09-14T10:00:00Z', warnings: [] }
 function login() { useSession.getState().signIn({ accessToken: 'test-token', refreshToken: 'test-refresh', user: { userId: 'usr_real', email: null, nickname: 'test' } }, false); useSelectedBusiness.getState().select('biz_real') }
-function server(options: { partial?: boolean; failIntake?: boolean; noValid?: boolean; resultFails?: boolean; noStore?: boolean; failedJob?: boolean; failRetry?: boolean } = {}) {
+function server(options: { partial?: boolean; failIntake?: boolean; noValid?: boolean; resultFails?: boolean; noStore?: boolean; failedJob?: boolean; failRetry?: boolean; pos?: boolean; expired?: boolean; missingColumns?: boolean } = {}) {
   const requests: { path: string; init?: RequestInit }[] = []
   let failed = false
   let retryFailed = false
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     requests.push({ path, init })
     if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_real', primaryStoreId: options.noStore ? null : 'str_real', name: 'real', role: 'OWNER' }] })
-    if (path.endsWith('/validate')) return Response.json({ ...validation, ...(options.partial ? { validRows: 1, errorRows: 1, errors: [{ rowNumber: 2, column: '금액', reason: '금액 오류' }] } : {}), ...(options.noValid ? { validRows: 0 } : {}) })
+    if (path.endsWith('/validate')) {
+      if (options.missingColumns) return Response.json({ code: 'FILE_COLUMN_MISSING', message: '파일에 필요한 항목이 없어요.', requestId: 'req_public', details: [{ field: 'salesDate', reason: '필수 열이 없어요.', value: null }] }, { status: 422 })
+      return Response.json({ ...validation, ...(options.pos ? { importType: 'POS_STANDARD', fileName: 'pos.csv' } : {}), ...(options.expired ? { expiresAt: '2000-01-01T00:00:00Z' } : {}), ...(options.partial ? { validRows: 1, errorRows: 1, errors: [{ rowNumber: 2, column: '금액', reason: '금액 오류' }] } : {}), ...(options.noValid ? { validRows: 0 } : {}) })
+    }
     if (path.endsWith('/imports')) { if (options.failIntake && !failed) { failed = true; throw new TypeError('network') } return Response.json({ jobId: 'job_real', type: 'IMPORT', status: 'QUEUED' }, { status: 202 }) }
     if (path.endsWith('/jobs/job_real')) return Response.json(options.failedJob ? { jobId: 'job_real', type: 'IMPORT', status: 'FAILED', retryable: !retryFailed, error: { code: 'IO', message: '저장 실패' }, resultRef: null } : { jobId: 'job_real', type: 'IMPORT', status: 'SUCCEEDED', resultRef: { type: 'IMPORT', id: 'imp_real' } })
     if (path.endsWith('/jobs/job_real/retry')) { if (options.failRetry && !retryFailed) { retryFailed = true; throw new TypeError('network') } return Response.json({ jobId: 'job_child', type: 'IMPORT', status: 'QUEUED', retriedFromJobId: 'job_real' }) }
     if (path.endsWith('/jobs/job_child')) return Response.json({ jobId: 'job_child', type: 'IMPORT', status: 'SUCCEEDED', resultRef: { type: 'IMPORT', id: 'imp_real' } })
-    if (path.endsWith('/imports/imp_real')) { if (options.resultFails) throw new TypeError('network'); return Response.json(saved) }
+    if (path.endsWith('/imports/imp_real')) { if (options.resultFails) throw new TypeError('network'); return Response.json({ ...saved, ...(options.pos ? { importType: 'POS_STANDARD', fileName: 'pos.csv' } : {}) }) }
     throw new Error(path)
   }))
   return requests
 }
+it('keeps structured missing-column details so the import row can explain the correction', async () => {
+  login(); server({ missingColumns: true }); const { result } = renderHook(() => useImportFiles(POS_STANDARD_IMPORT_CONFIG))
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['amount'], 'pos.csv', { type: 'text/csv' })]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  expect(result.current.files[0]!.status).toBe('error')
+  expect(result.current.files[0]!.message).toBe('파일에 필요한 항목이 없어요.')
+  expect(result.current.files[0]!.details).toEqual([{ field: 'salesDate', reason: '필수 열이 없어요.' }])
+})
 it('sends actual File multipart under current public scope and confirms IMP-03 before success', async () => {
   login(); const requests = server(); const { result } = renderHook(() => useDeliveryImport())
   await waitFor(() => expect(result.current.ready).toBe(true))
@@ -37,6 +49,35 @@ it('sends actual File multipart under current public scope and confirms IMP-03 b
   expect((upload.init!.body as FormData).get('file')).toBe(file)
   expect(new Headers(upload.init?.headers).has('Content-Type')).toBe(false)
   expect(result.current.files[0]!.result?.appliedRows).toBe(2)
+})
+it('uses the POS_STANDARD multipart pair and keeps POS recovery separate from delivery', async () => {
+  login(); const requests = server({ pos: true }); const first = renderHook(() => useImportFiles(POS_STANDARD_IMPORT_CONFIG))
+  await waitFor(() => expect(first.result.current.ready).toBe(true))
+  const file = new File(['salesDate,amount'], 'pos.csv', { type: 'text/csv' })
+  act(() => first.result.current.add([file]))
+  await act(() => first.result.current.start(first.result.current.files[0]!.id))
+  await waitFor(() => expect(first.result.current.files[0]!.status).toBe('saved'))
+  const form = requests.find(r => r.path.endsWith('/validate'))!.init!.body as FormData
+  expect(form.get('file')).toBe(file)
+  expect(form.get('importType')).toBe('POS_STANDARD')
+  expect(form.get('platform')).toBe('POS_STANDARD')
+  expect(first.result.current.files[0]!.message).toMatch(/외부 POS는 연결되지 않았고.*분석에는 아직 반영하지 않았어요/)
+  expect(sessionStorage.getItem('apseogage.pos-standard-import.usr_real')).toBeTruthy()
+  expect(sessionStorage.getItem('apseogage.delivery-import.usr_real')).toBeNull()
+
+  first.unmount(); server(); const delivery = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(delivery.result.current.ready).toBe(true))
+  expect(delivery.result.current.files).toHaveLength(0)
+})
+it('does not accept an expired validation and asks for the original file again', async () => {
+  login(); const requests = server({ partial: true, expired: true }); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'generic.xlsx')]))
+  const id = result.current.files[0]!.id
+  await act(() => result.current.start(id))
+  await act(() => result.current.start(id, 'SKIP_ERROR_ROWS'))
+  expect(result.current.files[0]!.message).toMatch(/검증 유효시간/)
+  expect(requests.filter(r => r.path.endsWith('/imports'))).toHaveLength(0)
 })
 it('retries a retryable failed Job using the same durable key after an uncertain retry response', async () => {
   login(); const requests = server({ failedJob: true, failRetry: true }); const first = renderHook(() => useDeliveryImport())

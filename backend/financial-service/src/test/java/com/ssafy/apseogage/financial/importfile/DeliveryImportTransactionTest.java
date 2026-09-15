@@ -225,6 +225,19 @@ class DeliveryImportTransactionTest {
         assertThat(job.has("requestId")).isTrue(); assertThat(job.path("totalCount").asInt()).isEqualTo(1);
         assertThat(job.path("staleTwin").asBoolean()).isFalse();
     }
+    @Test void legacyValidationErrorArrayAndParserDigestStillComplete() throws Exception {
+        byte[] bytes=withErrorRow(false); var validation=validate(bytes);
+        String digest=jdbc.queryForObject("select validation_result_hash from financial.import_file where validation_public_id=?",String.class,validation.validationId());
+        jdbc.update("update financial.import_file set validation_errors=?::jsonb where validation_public_id=?",mapper.writeValueAsString(validation.errors()),validation.validationId());
+        var reused=validate(bytes);
+        assertThat(reused.errors()).isEqualTo(validation.errors()); assertThat(reused.errorRows()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select validation_result_hash from financial.import_file where validation_public_id=?",String.class,validation.validationId())).isEqualTo(digest);
+        String job=service.accept(context,validation.validationId(),"SKIP_ERROR_ROWS",key(),"legacy").jobId();
+        worker.process(event(job));
+        var result=service.result(context,importId(job));
+        assertThat(result.status()).isEqualTo("SUCCEEDED"); assertThat(result.skippedRows()).isEqualTo(1);
+        assertThat(result.periodFrom()).isNull(); assertThat(result.createdEvents()).isZero();
+    }
     String key() { return UUID.randomUUID().toString(); }
     com.ssafy.apseogage.financial.importfile.domain.ImportViews.Validation validate(byte[] bytes) {
         when(storage.put(any(),anyString())).thenReturn("test-object"); when(storage.read("test-object")).thenReturn(bytes);
