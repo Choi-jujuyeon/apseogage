@@ -2,6 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
 import {
   authFailure, passwordRules, socialBlockedReason, startSocialLogin, takeResetTokenFromLocation,
   useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
@@ -1829,105 +1830,8 @@ const LFASSET = A;
       );
     }
 
-    /* ── 14. 거래 확인 ── */
-    return (
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
-        <Head title="분류한 거래 확인하기"
-          sub="AI가 같은 성격끼리 분류했어요. 틀린 게 있으면 지금 고쳐주세요."
-          right={<span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Button variant="secondary" size="lg" onClick={onBack}>‹ 뒤로가기</Button>
-            <Button variant="primary" size="lg" trailing="›" onClick={onDash}>대시보드로 가기</Button>
-          </span>} />
-
-        {unclassified ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '18px 20px', border: '1px solid var(--line-strong)' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>먼저 확인해주세요</span>
-              <span style={{
-                padding: '3px 7px', border: '1px solid var(--brand)',
-                font: 'var(--fw-bold) 11px/1 var(--font-num)', color: 'var(--brand)'
-              }}>{unclassified}</span>
-            </span>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {d.txnUnclassified.map((t, k) => (
-                <div key={t.id} style={{
-                  display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0',
-                  borderTop: k ? '1px solid var(--line-soft)' : 'none'
-                }}>
-                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{t.label}</span>
-                    <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>{t.when} · 계좌</span>
-                  </span>
-                  <span style={{ font: 'var(--fw-bold) 14px/1 var(--font-num)', color: t.amount.startsWith('+') ? 'var(--money-in)' : 'var(--money-out)', fontVariantNumeric: 'tabular-nums' }}>{t.amount}</span>
-                  <Button size="sm" variant="secondary" onClick={() => onClassify({ merchant: t.label, sub: t.when + ' · 계좌', recent: t.amount, recentWhen: t.when })}>분류하기</Button>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 36, alignItems: 'start' }}>
-          {[['들어오는 돈', '+'], ['나가는 돈', '-']].map(([groupName, sign]) => {
-            const list = d.txnClassified.filter(t => t.amount.startsWith('+') === (sign === '+'));
-            return (
-              <div key={groupName} style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{
-                  display: 'flex', alignItems: 'baseline', gap: 7, paddingBottom: 8,
-                  font: 'var(--fw-bold) 12px/1 var(--font-ui)',
-                  color: sign === '+' ? 'var(--money-in)' : 'var(--money-out)', letterSpacing: '.04em'
-                }}>
-                  {groupName}
-                  <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-num)', color: 'var(--text-muted)' }}>{list.length}</span>
-                </span>
-                {list.map((t, k) => {
-                  const on = open === t.id;
-                  return (
-                    <div key={t.id} style={{ borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)') }}>
-                      <button type="button" onClick={() => setOpen(on ? null : t.id)} style={{
-                        all: 'unset', cursor: 'pointer', width: '100%', boxSizing: 'border-box',
-                        display: 'flex', alignItems: 'center', gap: 12, padding: '12px 2px'
-                      }}>
-                        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                          <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{t.label}</span>
-                          <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>{t.when} · {t.n}건 · {t.src}</span>
-                        </span>
-                        <span style={{
-                          font: 'var(--fw-bold) 15px/1.2 var(--font-num)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-                          color: on ? (t.amount.startsWith('+') ? 'var(--money-in)' : 'var(--money-out)') : 'var(--text-title)', transition: 'color .2s'
-                        }}>{t.amount}</span>
-                        <span style={{
-                          width: 12, textAlign: 'center', font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: 'var(--text-muted)',
-                          transform: on ? 'rotate(180deg)' : 'none', transition: 'transform .2s'
-                        }}>⌄</span>
-                      </button>
-                      {on ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', padding: '0 0 14px', animation: 'lfCollapse .22s cubic-bezier(.2,.8,.2,1) both' }}>
-                          {(t.rows || []).map(([date, name, amt]) => (
-                            <div key={date + name} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0 8px 14px' }}>
-                              <span style={{ width: 38, font: 'var(--fw-regular) 11px/1 var(--font-num)', color: 'var(--text-muted)' }}>{date}</span>
-                              <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) 12px/1.4 var(--font-ui)', color: 'var(--text-body)' }}>{name}</span>
-                              <span style={{ font: 'var(--fw-regular) 12px/1 var(--font-num)', color: 'var(--text-body)', fontVariantNumeric: 'tabular-nums' }}>{amt}</span>
-                              <button type="button" onClick={() => onClassify({ merchant: name, sub: t.label + ' · ' + t.src, recent: amt, recentWhen: date })} style={{
-                                all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)', textDecoration: 'underline'
-                              }}>수정</button>
-                            </div>
-                          ))}
-                          <button type="button" onClick={() => onClassify({ merchant: t.label, sub: t.when + ' · ' + t.src, recent: t.amount, recentWhen: t.when })} style={{
-                            all: 'unset', cursor: 'pointer', padding: '6px 0 0 14px',
-                            font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--brand)'
-                          }}>{t.n}건 모두 보기 ›</button>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                <span style={{ borderTop: '1px solid var(--line)' }} />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
+    /* FE-006: 실제 문맥 없이는 예시 거래를 확정하지 않는다. */
+    return <PrototypeRecurringReview onBack={onBack} onDash={onDash} />;
   };
 
 })();
