@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { PrototypeV7App } from './PrototypeV7App'
+import { renderPrototype } from './renderPrototype'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 
 beforeAll(() => {
@@ -15,7 +15,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('히스토리를 보고 시뮬레이션 메뉴로 돌아오면 보관한 초안을 계속 편집한다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
     await user.click(screen.getByRole('button', { name: '시뮬레이션 히스토리' }))
     await screen.findByRole('heading', { name: '시뮬레이션 히스토리', level: 1 })
@@ -27,7 +27,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('자동 배치를 켰다 끈 초안도 기간 단계 왕복 후 잠금을 잃지 않는다', async () => {
     window.location.hash = 'sim-pick'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getByRole('button', { name: /2장으로 시작/ }))
     await user.click(screen.getAllByRole('button', { name: /알아서 정해주세요/ })[0]!)
     await user.click(screen.getAllByRole('button', { name: /알아서 정해주세요/ })[0]!)
@@ -44,7 +44,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('대시보드 계획 수정은 다른 새 초안을 만드는 것으로 대체하지 않는다', async () => {
     window.location.hash = 'dash-plan'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getByRole('button', { name: '계획 수정하기' }))
     expect(screen.getByRole('dialog', { name: '계획을 불러올 수 없어요' })).toBeInTheDocument()
     expect(screen.getByText(/예시 계획.*실제 저장한/)).toBeInTheDocument()
@@ -54,7 +54,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('잠금은 undo/redo에 포함되고 이전 단계 왕복 후에도 유지된다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
     expect(screen.getByRole('button', { name: '되돌리기' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: '되돌리기' }))
@@ -69,7 +69,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('배치 메모는 번호가 겹치지 않고 화면을 벗어나면 사라진다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     expect(screen.getByText(/배치 메모는.*화면/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '지금 배치 저장' }))
     await user.click(screen.getByRole('button', { name: '지금 배치 저장' }))
@@ -86,7 +86,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
     window.location.hash = 'sim-pick'
     const user = userEvent.setup()
     const original = prototypeWindow.SIM_MONEY['직원 채용']
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getAllByTitle('금액 고치기')[0]!)
     const input = screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' })
     await user.clear(input)
@@ -105,7 +105,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('이름 변경과 새 초안 확인을 제공하고 서버 임시 저장을 성공 처리하지 않는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
     await user.click(screen.getByRole('button', { name: '초안 관리' }))
     const dialog = screen.getByRole('dialog', { name: '현재 초안' })
@@ -135,7 +135,7 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('수정한 초안이 있으면 새로고침/닫기에 유실 경고를 등록한다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
-    render(<PrototypeV7App />)
+    renderPrototype()
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
     const event = new Event('beforeunload', { cancelable: true })
     fireEvent(window, event)
