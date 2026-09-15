@@ -42,12 +42,14 @@ public class EventProcessor {
 	private static final int MAX_SCHEMA_VERSION = EventEnvelope.CURRENT_SCHEMA_VERSION;
 
 	private final IdempotencyGuard guard;
+	private final com.ssafy.apseogage.notification.alert.application.RiskAlertPosting riskAlerts;
 
 	/** 실제 업무 처리 건수. 통합 테스트에서 "몇 번 처리됐는가" 를 보는 데 쓴다. */
 	private final AtomicInteger handledCount = new AtomicInteger();
 
-	public EventProcessor(IdempotencyGuard guard) {
+	public EventProcessor(IdempotencyGuard guard, com.ssafy.apseogage.notification.alert.application.RiskAlertPosting riskAlerts) {
 		this.guard = guard;
+		this.riskAlerts = riskAlerts;
 	}
 
 	@Transactional
@@ -74,7 +76,8 @@ public class EventProcessor {
 	/**
 	 * 업무 처리.
 	 *
-	 * <p>Alert 생성은 Phase 5 다. 지금은 멱등성·재시도·DLT 배선을 검증할 수 있을 만큼만 둔다.
+	 * <p>SCENARIO_RISK_CHANGED persists approved in-app receipts. ANOMALY_DETECTED retains
+	 * transport-count behavior until its detailed producer contract is available.
 	 *
 	 * <p><b>여기서 금액·날짜를 계산하지 않는다.</b> 이벤트에 실려온 값을 그대로 쓴다
 	 * (CLAUDE.md §5 Notification).
@@ -84,6 +87,9 @@ public class EventProcessor {
 			// 과거 이벤트를 다시 돌리는 중이다. 알림을 보내면 사용자에게 방금 일어난 일처럼 보인다.
 			log.info("REPLAY 처리 — 알림은 만들지 않는다 eventId={}", envelope.eventId());
 			return;
+		}
+		if ("SCENARIO_RISK_CHANGED".equals(envelope.eventType())) {
+			riskAlerts.post(envelope);
 		}
 		handledCount.incrementAndGet();
 	}

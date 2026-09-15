@@ -1,12 +1,16 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
+> 2026-09-15 S15P21A308-290 / BE-045, 선행 411 승인: Notification V2의 개인 수신·원천 dedup·운영 정책·두 변경 이력 테이블을 반영했다.
+> 기존 V1/공용 읽음/사업장 없는 legacy 설정은 보존하고 새 API는 사용자+사업장 범위를 사용한다.
+> 다른 스키마 FK/조회나 소유 서비스 변경은 없다. 아래 수는 현재 ERD 기준이고 공유/운영 DB 적용을 뜻하지 않는다.
+
 > 2026-09-14 S15P21A308-240 / BE-009 [사용자 승인 저장·완료 계약](specs/2026-09-14-delivery-statement-storage-contract-be009.md):
 > Financial V6에 `financial.delivery_statement_row`를 신설하고 `import_file` 검증/결과 메타데이터를 확장했다.
 > `source_record`·`sync_job`·Private S3는 재사용하고 예정 현금흐름의 날짜/FK는 유지한다.
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 69개다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 74개다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-14 S15P21A308-239 / BE-008: Financial V5에 사용자 입금 가정과 결정 이력 2개를 추가했다. 기존 ERD의 66개에 2개를 더한 수로 상단의 오래된 64개 집계도 정정했다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 32개이고 이 ERD의 30개와 구분한다. 고정 아키텍처/소유 서비스 변경은 없다. 공유 DB 적용은 확인하지 않았다.
 
@@ -17,7 +21,7 @@
 | core | **Auth Service** | 12 |
 | financial | Financial Service | 31 |
 | simulation | **Simulation Service** | 21 |
-| notification | Notification Service | 5 |
+| notification | Notification Service | 10 |
 
 > **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
 > 근거 `NFR-011` — Auth/Identity Service 가 인증·계정 연결을 처리하고 **API Server 가
@@ -141,11 +145,16 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 
 | 테이블 | 컬럼 수 |
 | --- | --- |
-| `notification.alert` | 21 |
+| `notification.alert` | 23 |
 | `notification.alert_impact` | 10 |
-| `notification.notification_preference` | 7 |
+| `notification.notification_preference` | 8 |
 | `notification.outbox_event` | 13 |
 | `notification.processed_event` | 7 |
+| `notification.alert_recipient` | 5 |
+| `notification.alert_source_event` | 5 |
+| `notification.notification_policy` | 4 |
+| `notification.notification_policy_history` | 6 |
+| `notification.notification_history` | 7 |
 
 ## 제약과 적용 경계
 

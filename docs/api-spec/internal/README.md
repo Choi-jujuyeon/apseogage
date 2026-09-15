@@ -34,7 +34,7 @@
 
 **골격만**인 파일은 소비자 요구만 적혀 있다. 각 파일의 최신 상태를 확인한다.
 Notification은 [승인 Spec](../../specs/2026-09-15-notification-internal-contract.md)에 따라
-후속 BE-045에서 내부 API·Gateway·프론트를 구현·검증한다. 계약 READY는 실제 REST·프론트 연결 검증 완료를 뜻하지 않는다.
+[290 구현 계획](../../specs/2026-09-15-notification-be045-plan.md)의 구현·기존 프론트 연결을 완료했다. 실제 실행 범위와 외부 의존성은 [290 검증 기록](../../reviews/2026-09-15-notification-be045-verification.md)을 따른다. 계약 READY와 실제 배포 완료는 구분한다.
 
 ## 호출 규약
 

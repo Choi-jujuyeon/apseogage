@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { useAlerts, AlertStatus, alertDate, severityLabel } from '@/features/alerts'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -18,17 +19,24 @@ const LFASSET = A;
     '확인 요청': 'var(--text-muted)'
   };
 
-  prototypeWindow.AlertPanel = function AlertPanel({ onDetail, onClose, read, onRead, onReadAll }) {
-    const d = prototypeWindow.LF_DATA;
+  prototypeWindow.AlertPanel = function AlertPanel({ onDetail, onClose }) {
     const [tab, setTab] = React.useState('안 읽음');
-    const isRead = n => read[n.id] != null ? read[n.id] : n.read;
-    const unread = d.notifications.filter(n => !isRead(n)).length;
-    const list = tab === '안 읽음' ? d.notifications.filter(n => !isRead(n))
-      : tab === '확인함' ? d.notifications.filter(isRead)
-      : d.notifications;
+    const [page, setPage] = React.useState(0);
+    const alerts = useAlerts({ ...(tab === '안 읽음' ? {read: false} : tab === '확인함' ? {read: true} : {}), page });
+    const totalPages = alerts.list.data?.page.totalPages;
+    React.useEffect(() => {
+      if (alerts.list.isSuccess && totalPages != null && page > Math.max(0, totalPages - 1)) {
+        setPage(Math.max(0, totalPages - 1));
+      }
+    }, [alerts.list.isSuccess, totalPages, page]);
+    const isRead = n => n.read;
+    const unread = alerts.list.isError ? 0 : alerts.list.data?.unreadCount ?? 0;
+    const list = alerts.list.isError ? [] : (alerts.list.data?.content || []).map(n => ({...n, id:n.alertId, cat: severityLabel(n.severity), when: alertDate(n.createdAt)}));
+    const onRead = id => alerts.markRead.mutate(id);
+    const onReadAll = () => alerts.markAll.mutate();
     return (
       <span style={{
-        position: 'absolute', top: 'calc(100% + 12px)', right: 0, zIndex: 50, width: 520,
+        position: 'absolute', top: 'calc(100% + 12px)', right: 0, zIndex: 50, width: 520, maxWidth: 'calc(100vw - 32px)',
         display: 'flex', flexDirection: 'column',
         background: 'var(--white)', border: '1px solid var(--line-strong)', boxShadow: 'var(--shadow-modal)',
         animation: 'lfCollapse .18s cubic-bezier(.2,.8,.2,1) both', textAlign: 'left'
@@ -39,7 +47,7 @@ const LFASSET = A;
             {unread ? <span style={{ font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-num)', color: 'var(--brand)' }}>{unread}</span> : null}
           </span>
           {['안 읽음', '확인함', '전체'].map(t => (
-            <button type="button" key={t} onClick={() => setTab(t)} style={{
+            <button type="button" key={t} onClick={() => { setTab(t); setPage(0); }} style={{
               all: 'unset', cursor: 'pointer', font: 'var(--fw-' + (tab === t ? 'bold' : 'regular') + ') var(--fs-xs)/1 var(--font-ui)',
               color: tab === t ? 'var(--text-title)' : 'var(--text-muted)'
             }}>{t}</button>
@@ -47,7 +55,9 @@ const LFASSET = A;
         </span>
 
         <span style={{ display: 'flex', flexDirection: 'column', maxHeight: 480, overflow: 'auto' }}>
-          {list.length === 0 ? (
+          <AlertStatus enabled={alerts.enabled} pending={alerts.list.isPending} error={alerts.list.isError} retry={() => alerts.list.refetch()} />
+          {alerts.readError && <span role="alert">읽음 상태를 저장하지 못했어요. 다시 눌러 주세요.</span>}
+          {list.length === 0 && alerts.list.isSuccess ? (
             <span style={{ padding: '38px 18px', textAlign: 'center', font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
               {tab === '안 읽음' ? '확인하지 않은 알림이 없어요.' : '해당하는 알림이 없어요.'}
             </span>
@@ -63,7 +73,7 @@ const LFASSET = A;
                   width: 6, height: 6, flex: '0 0 auto', marginTop: 7, borderRadius: 3,
                   background: done ? 'transparent' : 'var(--brand)'
                 }} />
-                <button type="button" onClick={() => { onRead && onRead(n.id); onDetail && onDetail(); onClose && onClose(); }} style={{
+                <button type="button" onClick={() => { alerts.selectAlert(n.id); onDetail && onDetail(n.id); onClose && onClose(); }} style={{
                   all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3
                 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -82,7 +92,7 @@ const LFASSET = A;
                   }}>{n.title}</span>
                   <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{n.body}</span>
                 </button>
-                <button type="button" onClick={() => onRead && onRead(n.id)} disabled={done}
+                <button type="button" onClick={() => onRead && onRead(n.id)} disabled={done || alerts.markRead.isPending}
                   title={done ? '확인함' : '읽음으로 표시'} style={{
                     all: 'unset', cursor: done ? 'default' : 'pointer', flex: '0 0 auto', marginTop: 1,
                     width: 22, height: 22, borderRadius: 11, boxSizing: 'border-box',
@@ -98,14 +108,15 @@ const LFASSET = A;
           })}
         </span>
 
+        {(alerts.list.data?.page.totalPages ?? 0) > 1 && <span style={{display:'flex', gap:16, padding:'8px 20px'}}><button type="button" disabled={page===0} onClick={()=>setPage(p=>p-1)}>이전</button><span>{page+1} / {alerts.list.data.page.totalPages}</span><button type="button" disabled={page+1>=alerts.list.data.page.totalPages} onClick={()=>setPage(p=>p+1)}>다음</button></span>}
         <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 20px', borderTop: '1px solid var(--line)' }}>
-          <button type="button" onClick={onReadAll} disabled={!unread} style={{
+          <button type="button" onClick={onReadAll} disabled={!unread || alerts.markAll.isPending} style={{
             all: 'unset', cursor: unread ? 'pointer' : 'default', flex: 1,
             font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)',
             color: unread ? 'var(--text-title)' : 'var(--ink-300)'
           }}>모두 읽음으로 표시</button>
           <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            같은 종류는 하루 한 번만 알려드려요
+            기본 알림 간격은 24시간이에요
           </span>
         </span>
       </span>

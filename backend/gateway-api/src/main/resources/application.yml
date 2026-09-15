@@ -61,6 +61,8 @@ management:
       show-details: when-authorized
 
 apseogage:
+  notification:
+    base-url: ${NOTIFICATION_INTERNAL_BASE_URL:http://notification-service:8083}
   financial:
     base-url: ${FINANCIAL_INTERNAL_BASE_URL:http://financial-service:8081}
   auth:
