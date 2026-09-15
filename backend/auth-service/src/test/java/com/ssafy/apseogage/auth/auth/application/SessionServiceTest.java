@@ -11,8 +11,10 @@ import static org.mockito.Mockito.when;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.RefreshToken;
 import com.ssafy.apseogage.auth.auth.domain.SecretToken;
+import com.ssafy.apseogage.auth.auth.domain.UserIdentity;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
@@ -47,6 +49,8 @@ class SessionServiceTest {
 	private AppUserRepository userRepository;
 	@Mock
 	private AuthIdentityRepository identityRepository;
+	@Mock
+	private UserIdentityRepository userIdentityRepository;
 
 	private SessionService service;
 	private JwtProvider jwtProvider;
@@ -61,7 +65,7 @@ class SessionServiceTest {
 		jwtProvider = new JwtProvider(
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		service = new SessionService(
-				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
+				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
 				new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
 	}
@@ -124,17 +128,52 @@ class SessionServiceTest {
 	}
 
 	@Test
-	@DisplayName("이미 재발급에 쓴 Token은 REFRESH_TOKEN_INVALID로 거절한다")
-	void rejectsAlreadyRotatedToken() {
+	@DisplayName("이미 재발급에 쓴 Token 이 다시 오면 탈취로 보고 그 사용자의 살아 있는 세션을 전부 끊는다")
+	void reusedRotatedTokenRevokesAllLiveSessions() {
 		SecretToken secret = SecretToken.generate();
 		RefreshToken stored = givenStoredToken(secret, NOW);
 		stored.markUsed(NOW);
+		RefreshToken otherLive = RefreshToken.issue(user, SecretToken.generate().hash(), NOW, TTL);
+		when(refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user))
+				.thenReturn(java.util.List.of(otherLive));
 
 		assertThatThrownBy(() -> service.rotate(secret.raw()))
-				.isInstanceOf(BusinessException.class)
+				// noRollbackFor 대상이라 별도 타입이다. 응답 코드는 기존과 같아 탈취 감지 여부를 드러내지 않는다.
+				.isInstanceOf(RefreshTokenReusedException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
+		assertThat(otherLive.revokedAt()).as("다른 세션도 끊는다").isEqualTo(NOW);
+		verify(refreshTokenRepository).saveAll(java.util.List.of(otherLive));
 		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("세션을 열 때 본인인증 여부를 iv claim 으로 넣는다 — AUTH-11 과 같은 조회 기준")
+	void openCarriesIdentityVerifiedClaim() {
+		// 저장된 사용자여야 CI 행을 조회한다 — JPA 가 채우는 PK 를 테스트에서 직접 넣는다.
+		org.springframework.test.util.ReflectionTestUtils.setField(user, "userId", 7L);
+		when(userIdentityRepository.findFirstByUserUserIdAndIdentityTypeOrderByIdentityIdAsc(
+				7L, UserIdentity.TYPE_CI))
+				.thenReturn(Optional.of(org.mockito.Mockito.mock(UserIdentity.class)));
+
+		assertThat(payloadOf(service.open(user).accessToken())).contains("\"iv\":true");
+	}
+
+	@Test
+	@DisplayName("CI 행이 없으면 iv=false 다 — Gateway 가 사업 데이터 API 를 막는다")
+	void openMarksUnverifiedWhenNoCi() {
+		org.springframework.test.util.ReflectionTestUtils.setField(user, "userId", 7L);
+		when(userIdentityRepository.findFirstByUserUserIdAndIdentityTypeOrderByIdentityIdAsc(
+				7L, UserIdentity.TYPE_CI))
+				.thenReturn(Optional.empty());
+
+		assertThat(payloadOf(service.open(user).accessToken())).contains("\"iv\":false");
+	}
+
+	/** JWT 본문(2번째 조각)을 그대로 읽는다. 서명 검증은 JwtProviderTest 몫이다. */
+	private static String payloadOf(String jwt) {
+		String payload = jwt.split("\\.")[1];
+		return new String(java.util.Base64.getUrlDecoder().decode(payload), java.nio.charset.StandardCharsets.UTF_8);
 	}
 
 	@Test
@@ -182,7 +221,7 @@ class SessionServiceTest {
 		Instant expiresAt = stored.expiresAt();
 		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
 		SessionService lockAwareService = new SessionService(
-				refreshTokenRepository, userRepository, identityRepository, jwtProvider,
+				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
 				new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
 				.thenReturn(Optional.of(user.publicId().value()));

@@ -8,6 +8,7 @@ import com.ssafy.apseogage.auth.auth.domain.PasswordPolicy;
 import com.ssafy.apseogage.auth.auth.domain.SignupIdempotency;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
+import com.ssafy.apseogage.auth.auth.infrastructure.LoginAttemptLimiter;
 import com.ssafy.apseogage.auth.auth.infrastructure.SignupIdempotencyRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
@@ -37,6 +38,7 @@ public class LocalAuthService {
 	private final EntityManager entityManager;
 	private final IdentityVerificationService identityVerificationService;
 	private final UserIdentityService userIdentityService;
+	private final LoginAttemptLimiter loginAttemptLimiter;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
@@ -49,6 +51,7 @@ public class LocalAuthService {
 			EntityManager entityManager,
 			IdentityVerificationService identityVerificationService,
 			UserIdentityService userIdentityService,
+			LoginAttemptLimiter loginAttemptLimiter,
 			Clock clock) {
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
@@ -58,6 +61,7 @@ public class LocalAuthService {
 		this.entityManager = entityManager;
 		this.identityVerificationService = identityVerificationService;
 		this.userIdentityService = userIdentityService;
+		this.loginAttemptLimiter = loginAttemptLimiter;
 		this.clock = clock;
 		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
@@ -197,6 +201,11 @@ public class LocalAuthService {
 	@Transactional
 	public AuthenticatedSession login(String email, String password) {
 		String normalizedEmail = EmailAddress.normalizeOrNull(email);
+		// 잠긴 계정은 비밀번호를 보기 전에 거절한다 — 해시 비교(≈250ms) 도 하지 않는다.
+		// 없는 이메일도 같은 키로 세므로 429 가 나는 조건이 가입 여부를 드러내지 않는다.
+		if (loginAttemptLimiter.isBlocked(normalizedEmail)) {
+			throw new BusinessException(ErrorCode.RATE_LIMITED);
+		}
 		String userPublicId = normalizedEmail == null ? null : identityRepository
 				.findUserPublicIdByProviderAndProviderUserId(AuthProvider.LOCAL, normalizedEmail)
 				.orElse(null);
@@ -210,9 +219,11 @@ public class LocalAuthService {
 		String hashToCheck = identity == null ? dummyPasswordHash : identity.passwordHash();
 		boolean passwordMatches = passwordEncoder.matches(password == null ? "" : password, hashToCheck);
 		if (identity == null || !passwordMatches || !identity.isUsableLocalIdentity()) {
+			loginAttemptLimiter.recordFailure(normalizedEmail);
 			throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
 		}
 
+		loginAttemptLimiter.reset(normalizedEmail);
 		identity.recordLogin(clock.instant());
 		return authenticated(user);
 	}

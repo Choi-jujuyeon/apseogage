@@ -443,8 +443,8 @@ scope 는 경로마다 다르다 — 로그인 상태의 검증(AUTH-09·12)은 
 | `auth/application/IdentityVerificationService.java` | `protect(rawCi, scope)` · 기동 WARN |
 | `auth/presentation/PasswordResetController.java` | 플래그 분기 · 기동 WARN |
 | `auth/presentation/PasswordResetAcceptedResponse.java` | `resetToken` (NON_NULL) · `withToken` |
-| `auth/resources/application{,-local}.yml` | 플래그 2개 — 기본 꺼짐 · local 만 켜짐 |
-| `.env.example` · `docker-compose.{local,prod}.yml` | 두 env 전달 (기본 `false`) |
+| `auth/resources/application{,-local}.yml` | 플래그 2개 — 기본 꺼짐 · `expose-token` 만 local 에서 켜짐 (2026-09-14 (3) 정정) |
+| `.env.example` · `docker-compose.{local,prod}.yml` | local 만 env 전달 (기본 `false`) · prod 는 전달하지 않음 |
 | `frontend/features/auth/{api,useLocalAuth}.ts` | `resetToken` 수신 · 스토어 보관 |
 | `frontend/pages/ui/onboarding.tsx` | 메일 단계 건너뛰기 · 토큰 우선순위 · 문구 |
 
@@ -470,3 +470,32 @@ cd frontend && npx vitest run                    # 45 files · 503 tests, 실패
 
 **실물 휴대폰 인증으로 두 번째 가입을 끝까지 밟는 것은 수행하지 않았다** — 서버 판정은
 실제 코드로 확인했고 SDK 경계는 스텁이다.
+
+---
+
+## 2026-09-14 (3) — 정정: "테스트 채널은 모두에게 같은 CI" 는 검증된 사실이 아니다 (S15P21A308-433)
+
+위 2026-09-13 (5)·(6) 과 2026-09-14 (2) §(1) 의 "이니시스 테스트 채널은 누가 인증하든
+같은 CI 를 준다" 는 **한 사람이 자기 휴대폰으로 여러 이메일을 가입하려다 막힌 관찰**에서
+나온 추정이다. 같은 사람 → 같은 CI 는 FR-AUTH-009 의 정상 동작이고, 다른 사람의 휴대폰으로는
+아무도 확인하지 않았다. 정본은 `docs/integration/open-issues.md` OI-041 (정정판) 이다.
+
+이에 따라 바뀐 것:
+
+| 항목 | 이전 | 현재 |
+| --- | --- | --- |
+| `shared-ci-test-mode` 기본값 | `application-local.yml` 에서 `true` | 어디서도 켜지 않음. env 로만 켠다 |
+| 운영 차단 | `docker-compose.prod.yml` 이 env 전달, 기본 `false` | `application-prod.yml` 이 두 플래그를 `false` 로 고정 · compose 는 전달하지 않음 |
+| `expose-token-test-mode` | `.env.example` 이 `false` 를 써서 dev 스크립트로 띄우면 local 기본값(`true`)이 덮였다 | `.env.example` 은 주석 처리 — local 기본값이 그대로 적용된다 |
+| 기동 로그 | WARN 2건 | local 은 `expose-token-test-mode` WARN 1건 |
+
+같은 이유로 2026-09-13 (6) "이메일로 가입한 모든 계정이 user 1 과 이 상황" 은 **개발자 본인의
+계정들**에 한해 맞는 말이다. 다른 팀원은 각자 폰으로 가입하면 `201` 이어야 하며, 그렇지
+않으면 OI-041 을 다시 연다.
+
+### 함께 고친 것
+
+- 가입 폼: AUTH-16 이 후보를 못 잡았는데 AUTH-02 가 `409 CI_ALREADY_REGISTERED` 를 돌려주면
+  (사이에 같은 CI 로 가입된 경합) 오류를 숨기지 않고 안내를 띄운다.
+- 계약 문서: `AUTH-02` 에 `identityVerificationId`·`409 CI_ALREADY_REGISTERED`, Internal
+  `AUTH-I15`·`I16` 등록, `AUTH-I03`·`I07` 주석. 공개 등록 건수 16.

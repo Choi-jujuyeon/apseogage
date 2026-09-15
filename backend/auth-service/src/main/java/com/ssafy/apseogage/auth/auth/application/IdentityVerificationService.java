@@ -308,10 +308,11 @@ public class IdentityVerificationService {
 	/**
 	 * CI 보호값을 만든다.
 	 *
-	 * <p>{@code scope} 는 <b>테스트 모드에서만</b> 쓰인다. PortOne 테스트 채널은 누가
-	 * 인증하든 같은 CI 를 주기 때문에, 그대로 두면 두 번째 가입이 다른 이메일이어도
-	 * {@code CI_ALREADY_REGISTERED} 에 걸린다. 테스트 모드에서는 원문에 scope 를 섞어
-	 * "매 가입이 서로 다른 사람"이 되게 한다.
+	 * <p>{@code scope} 는 <b>테스트 모드에서만</b> 쓰인다. 한 사람이 같은 휴대폰으로
+	 * 테스트 계정을 여러 개 만들면 두 번째 가입이 {@code CI_ALREADY_REGISTERED} 에 걸리는데
+	 * (FR-AUTH-009 의 정상 동작), 테스트 모드에서는 원문에 scope 를 섞어 "매 가입이 서로
+	 * 다른 사람"이 되게 한다. 테스트 채널이 다른 사람에게도 같은 CI 를 주는지는 미검증이다
+	 * (OI-041).
 	 *
 	 * <p>scope 는 경로마다 다르다 — 로그인 상태의 검증(AUTH-09·12)은 {@code userId} 라
 	 * 같은 사용자의 재인증이 계속 같은 값이 되고, 가입 전 검증(AUTH-16)은

@@ -54,6 +54,18 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	/** 검증된 사용자 공개 ID. 값 타입은 {@link PublicId} 다. */
 	public static final String USER_ID_ATTRIBUTE = "apseogage.userId";
 
+	/** 본인인증(PortOne CI) 여부. 값 타입은 {@link Boolean} 이다. 토큰 claim 그대로다. */
+	public static final String IDENTITY_VERIFIED_ATTRIBUTE = "apseogage.identityVerified";
+
+	/**
+	 * 본인인증 전에도 열어두는 경로 (FR-AUTH-001 인수조건 "미인증 사용자는 사업 데이터에 접근할 수 없다").
+	 *
+	 * <p>나열이 아니라 <b>반전</b>이다 — 기본은 막고 이 접두어만 연다. 본인인증 자체(AUTH-08~10),
+	 * 수단 조회·해제(AUTH-11·12), 재발급·로그아웃이 전부 이 아래라 "인증하러 갈 길"이 막히지 않고,
+	 * 새 사업 데이터 API 가 생겨도 별도 조치 없이 막힌다. 막을 경로를 고르면 언젠가 빠뜨린다.
+	 */
+	private static final String IDENTITY_EXEMPT_PREFIX = ApiPaths.V1 + "/auth/";
+
 	/**
 	 * 인증 경계의 시작 경로.
 	 *
@@ -114,11 +126,21 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 			return;
 		}
 
+		GatewayJwtVerifier.VerifiedToken token;
 		try {
-			request.setAttribute(USER_ID_ATTRIBUTE, verifier.parseUserId(bearerToken(request)));
+			token = verifier.verify(bearerToken(request));
 		} catch (BusinessException e) {
 			// 필터는 @RestControllerAdvice 보다 바깥이라 여기서 직접 규약 §8.1 형식으로 쓴다.
 			writeError(request, response, e.errorCode());
+			return;
+		}
+		request.setAttribute(USER_ID_ATTRIBUTE, token.userId());
+		request.setAttribute(IDENTITY_VERIFIED_ATTRIBUTE, token.identityVerified());
+
+		// 로그인은 했지만 본인인증 전이다. 사업 데이터는 막고 /auth/** 는 연다 — 그 아래가 인증하러 가는 길이다.
+		// 클라이언트는 이 403 에 재발급 1회를 시도한다 (방금 인증 마친 토큰·배포 전 토큰은 그것으로 풀린다).
+		if (!token.identityVerified() && !requestPath(request).startsWith(IDENTITY_EXEMPT_PREFIX)) {
+			writeError(request, response, ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
 			return;
 		}
 
