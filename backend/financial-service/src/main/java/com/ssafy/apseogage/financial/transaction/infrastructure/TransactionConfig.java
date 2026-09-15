@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.transaction.infrastructure;
 
 import com.ssafy.apseogage.financial.transaction.domain.BankTransactionNormalizer;
+import com.ssafy.apseogage.financial.transaction.domain.PosSaleNormalizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,5 +19,10 @@ public class TransactionConfig {
 	@Bean
 	public BankTransactionNormalizer bankTransactionNormalizer() {
 		return new BankTransactionNormalizer();
+	}
+
+	@Bean
+	public PosSaleNormalizer posSaleNormalizer() {
+		return new PosSaleNormalizer();
 	}
 }

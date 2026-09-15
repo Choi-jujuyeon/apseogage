@@ -12,7 +12,13 @@ package com.ssafy.apseogage.financial.transaction.domain;
  */
 public enum FlowStatus {
 
-	/** 이미 발생한 현금 이동. 계좌 거래는 전부 이것이다. */
+	/**
+	 * 이미 발생한 사건.
+	 *
+	 * <p><b>현금이 움직였다는 뜻은 아니다.</b> POS 매출도 여기 온다 — 매출은 실제로
+	 * 일어났지만 계좌 현금 유입이 아니다 (BR-001). 현금 여부는 상태가 아니라
+	 * {@code affects_cash_balance} 가 표현한다. 두 축을 섞으면 POS 매출을 둘 데가 없어진다.
+	 */
 	OBSERVED,
 
 	/** 예정된 이동. 정산 예정액이 여기 온다 (BE-015). */

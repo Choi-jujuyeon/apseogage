@@ -34,17 +34,28 @@ class CashFlowNormalizerCoverageTest {
 	private List<CashFlowNormalizer<?>> normalizers;
 
 	@Test
-	@DisplayName("계좌 거래만 공통 이벤트로 변환된다 (BE-013 이번 범위)")
-	void onlyBankTransactionsAreNormalized() {
+	@DisplayName("계좌 거래와 POS 매출이 공통 이벤트로 변환된다")
+	void bankAndPosAreNormalized() {
 		Set<SourceRecordType> covered = normalizers.stream()
 				.map(CashFlowNormalizer::supports)
 				.collect(Collectors.toSet());
 
-		assertThat(covered).containsExactly(SourceRecordType.BANK_TRANSACTION);
+		assertThat(covered).containsExactlyInAnyOrder(
+				SourceRecordType.BANK_TRANSACTION, SourceRecordType.POS_SALE);
 	}
 
+	/**
+	 * 남은 넷은 사유가 서로 다르다. 목록만 고정하고 실패로 만들지 않는 이유다.
+	 *
+	 * <ul>
+	 *   <li>{@code DELIVERY_SETTLEMENT} — 원본은 쌓이지만 <b>계약이 변환을 금지한다.</b>
+	 *       예정일·금액 기준·중복 식별 근거가 없다 (OI-055)</li>
+	 *   <li>{@code CARD_SETTLEMENT} · {@code LOAN} — 원본을 만드는 코드 자체가 없다</li>
+	 *   <li>{@code USER_INPUT} — 원본 없이 이벤트만 만드는 쪽이라 변환기 대상이 아니다 (BE-011)</li>
+	 * </ul>
+	 */
 	@Test
-	@DisplayName("나머지 소스는 아직 변환기가 없다 — 어디를 채워야 하는지가 목록으로 보인다")
+	@DisplayName("남은 소스는 사유가 다르다 — 어디를 왜 채우지 않았는지가 목록으로 보인다")
 	void remainingSourcesAreListed() {
 		Set<SourceRecordType> covered = normalizers.stream()
 				.map(CashFlowNormalizer::supports)
@@ -53,7 +64,6 @@ class CashFlowNormalizerCoverageTest {
 		missing.removeAll(covered);
 
 		assertThat(missing).containsExactlyInAnyOrder(
-				SourceRecordType.POS_SALE,
 				SourceRecordType.CARD_SETTLEMENT,
 				SourceRecordType.DELIVERY_SETTLEMENT,
 				SourceRecordType.LOAN,
