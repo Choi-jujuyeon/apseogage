@@ -1,0 +1,484 @@
+package com.ssafy.apseogage.financial.sync.application;
+
+import com.ssafy.apseogage.financial.datasource.application.ProviderAccountLocator;
+import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceEntity;
+import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceRepository;
+import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountEntity;
+import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountRepository;
+import com.ssafy.apseogage.financial.integration.domain.AccountRef;
+import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
+import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedAccount;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
+import com.ssafy.apseogage.financial.integration.domain.TransactionSlice;
+import com.ssafy.apseogage.financial.sync.domain.CollectionOutcome;
+import com.ssafy.apseogage.financial.sync.domain.SliceFailure;
+import com.ssafy.apseogage.financial.sync.domain.SliceOutcome;
+import com.ssafy.apseogage.financial.sync.domain.StageProgress;
+import com.ssafy.apseogage.financial.sync.domain.SyncStage;
+import com.ssafy.apseogage.financial.sync.infrastructure.DataSourceCollectionRepository;
+import com.ssafy.apseogage.financial.sync.infrastructure.FinancialAccountCollectionRepository;
+import com.ssafy.apseogage.financial.sync.infrastructure.SourceRecordEntity;
+import com.ssafy.apseogage.financial.sync.infrastructure.SourceRecordRepository;
+import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteEntity;
+import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 수집 실행 (FR-DATA-002, FR-DATA-003, OI-024).
+ *
+ * <h2>왜 계좌를 제공자에게 다시 묻는가</h2>
+ * {@code fetchTransactions} 는 {@link AccountRef} 를 받고 그 안에는 <b>계좌번호 원문</b>이
+ * 들어 있다. 그런데 {@code financial_account} 에 있는 것은 마스킹 값과
+ * {@code external_account_id}(HMAC) 뿐이라 <b>되돌릴 수 없다</b> (NFR-006).
+ * {@code sync_job} 에도 계좌 정보가 없고 {@code external_credential} 에도 없다.
+ *
+ * <p><b>연결 해제를 잡으려는 것이 아니다.</b> 그건 반영 리포지터리의
+ * {@code connectionStatus <> 'DISCONNECTED'} 가 이미 막는다. 여기서 목록을 다시 받는 것은
+ * <b>원문 없이는 조회 자체를 할 수 없기 때문</b>이고, DS-08 이 같은 이유로 같은 선택을 했다
+ * ({@code ProviderAccountLocator} javadoc).
+ *
+ * <p>부수 효과로 잔액이 딸려 온다 — {@link NormalizedAccount#currentBalance()} 가 그 목록에
+ * 있어 잔액 갱신에 추가 호출이 필요 없다.
+ *
+ * <h2>트랜잭션 경계</h2>
+ * 이 메서드 전체에 {@code @Transactional} 을 걸지 않는다. 외부 호출이 안에 있어서
+ * 트랜잭션이 제공자 응답 시간만큼 열려 있게 된다. 대신 <b>DB 쓰기마다 짧게 연다.</b>
+ *
+ * <h2>재시도</h2>
+ * 재시도는 <b>아무것도 받지 못했고 실패가 전부 재시도 가능할 때만</b> 한다.
+ * 일부라도 받았으면 {@code PARTIAL} 로 기록하고 끝낸다 — 워터마크를 전진시키지 않았으므로
+ * 다음 증분이 나머지를 가져간다. 받은 것을 버리고 처음부터 다시 도는 것보다 낫다.
+ *
+ * <p>재개하지 않는다. 재시도는 처음부터 다시 돈다 — {@code source_record} 유니크가
+ * 재수집을 멱등으로 만들고, 워터마크가 그대로라 처음부터가 정확한 시작점이다.
+ */
+@Service
+public class SyncJobWorker {
+
+	private static final Logger log = LoggerFactory.getLogger(SyncJobWorker.class);
+
+	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+	/** {@code error_message} 컬럼 길이. 제공자 메시지를 그대로 싣지 않으므로 여유가 있다. */
+	private static final int MESSAGE_LIMIT = 500;
+
+	private final SyncJobWriteRepository jobs;
+	private final SourceRecordRepository records;
+	private final DataSourceRepository dataSources;
+	private final FinancialAccountRepository accounts;
+	private final DataSourceCollectionRepository dataSourceCollection;
+	private final FinancialAccountCollectionRepository accountCollection;
+	private final ProviderAccountLocator locator;
+	private final TransactionTemplate transaction;
+	private final ObjectMapper objectMapper;
+	private final SyncWorkerProperties properties;
+	private final Clock clock;
+
+	public SyncJobWorker(SyncJobWriteRepository jobs, SourceRecordRepository records,
+			DataSourceRepository dataSources, FinancialAccountRepository accounts,
+			DataSourceCollectionRepository dataSourceCollection,
+			FinancialAccountCollectionRepository accountCollection, ProviderAccountLocator locator,
+			TransactionTemplate transaction, ObjectMapper objectMapper,
+			SyncWorkerProperties properties, Clock clock) {
+		this.jobs = jobs;
+		this.records = records;
+		this.dataSources = dataSources;
+		this.accounts = accounts;
+		this.dataSourceCollection = dataSourceCollection;
+		this.accountCollection = accountCollection;
+		this.locator = locator;
+		this.transaction = transaction;
+		this.objectMapper = objectMapper;
+		this.properties = properties;
+		this.clock = clock;
+	}
+
+	/**
+	 * Job 하나를 선점해 실행한다.
+	 *
+	 * @return 선점에 성공해 실행했으면 {@code true}. {@code false} 면 다른 워커가 가져갔거나
+	 *     같은 소스에 이미 RUNNING 이 있다 — <b>오류가 아니다</b>
+	 */
+	public boolean tryRun(String jobPublicId, long businessId, String workerId) {
+		Instant now = clock.instant();
+		int claimed = transaction.execute(status -> jobs.claimForRun(
+				jobPublicId, workerId, now.plus(properties.leaseDuration()), now));
+		if (claimed == 0) {
+			log.debug("선점 실패 — 다른 워커가 가져갔거나 같은 소스가 실행 중이다 jobId={}", jobPublicId);
+			return false;
+		}
+
+		SyncJobWriteEntity job = jobs.findByPublicIdAndBusinessId(jobPublicId, businessId)
+				.orElseThrow(() -> new IllegalStateException(
+						"방금 선점한 Job 이 없다 — 조회 범위가 어긋났다: " + jobPublicId));
+		try {
+			run(job, workerId);
+		} catch (RuntimeException unexpected) {
+			// 여기까지 올라온 것은 우리 코드 버그다. lease 만료 복구에 맡기면 그 Job 이
+			// 소스의 RUNNING 자리를 lease 시간만큼 붙들고 있는다.
+			log.error("수집 중 예상치 못한 오류 jobId={}", jobPublicId, unexpected);
+			finishFailed(job, workerId, null, "INTERNAL_ERROR", "수집 처리 중 오류가 발생했습니다.");
+		}
+		return true;
+	}
+
+	private void run(SyncJobWriteEntity job, String workerId) {
+		Optional<DataSourceEntity> source = findSource(job.businessId(), job.dataSourceId());
+		if (source.isEmpty()) {
+			// 접수와 실행 사이에 소스가 사라졌다. 되살릴 근거가 없다.
+			finishFailed(job, workerId, null, "DATA_SOURCE_NOT_FOUND", "데이터 소스를 찾을 수 없습니다.");
+			return;
+		}
+
+		ProviderCode provider = ProviderCode.valueOf(source.get().provider());
+		FinancialAccountPort port = locator.portFor(provider);
+		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
+
+		List<NormalizedAccount> provided;
+		Instant fetchedAt;
+		try {
+			fetchedAt = clock.instant();
+			provided = port.fetchAccounts(job.businessId(), credential);
+		} catch (IntegrationException e) {
+			// 계좌 목록을 못 받으면 거래 조회를 시작할 수조차 없다 — 원문이 거기서 나온다.
+			// 여기서 끝나는 것과 "목록은 받았는데 비어 있다" 는 다르다 (CollectionOutcome).
+			handleTotalFailure(job, workerId, SliceFailure.of(e.type()));
+			return;
+		}
+
+		// 제공자가 준 계좌 중 우리에게 없는 것을 만든다. 이게 없으면 아래 순회가 0회 돌고
+		// 수집이 영원히 0건이다 — DS-02 는 계좌 행을 만들지 않는다.
+		createMissingAccounts(job, source.get().storeId(), provided);
+
+		Map<String, NormalizedAccount> byToken = indexByToken(provided);
+
+		List<SliceOutcome> slices = new ArrayList<>();
+		Counts counts = new Counts();
+		LocalDate from = LocalDate.ofInstant(job.rangeStartAt(), KST);
+		LocalDate to = LocalDate.ofInstant(job.rangeEndAt(), KST).minusDays(1);
+
+		for (FinancialAccountEntity ours : accounts
+				.findAllByBusinessIdAndDataSourceId(job.businessId(), job.dataSourceId())) {
+
+			if (!extendLease(job, workerId)) {
+				// lease 를 잃었다. 계속하면 같은 소스를 두 워커가 수집한다.
+				log.warn("lease 를 잃어 수집을 중단한다 jobId={}", job.publicId());
+				return;
+			}
+			slices.add(collectOne(job, ours, byToken, port, credential, from, to, fetchedAt, counts));
+			// 슬라이스마다 쓴다. 재개 근거가 아니라 관측 때문이다 — 오래 걸리는 Job 이
+			// 어느 계좌까지 갔는지 보이지 않으면 멈춘 것과 구분할 수 없다.
+			publishProgress(job, workerId, slices, counts);
+		}
+
+		finish(job, workerId, new StageProgress(SyncStage.ACCOUNT_FETCH, slices), counts, from);
+	}
+
+	/**
+	 * 계좌 하나의 거래를 수집한다.
+	 *
+	 * <p>실패해도 예외를 던지지 않는다 — 다른 계좌는 계속 수집해야 하고, 실패 사실은
+	 * {@link SliceOutcome} 에 담겨 {@code stage_progress} 로 남는다.
+	 */
+	private SliceOutcome collectOne(SyncJobWriteEntity job, FinancialAccountEntity ours,
+			Map<String, NormalizedAccount> byToken, FinancialAccountPort port,
+			ProviderCredential credential, LocalDate from, LocalDate to, Instant fetchedAt,
+			Counts counts) {
+
+		NormalizedAccount provided = byToken.get(ours.externalAccountId());
+		if (provided == null) {
+			// 제공자 목록에 없다 — 해지됐거나 접근 권한이 사라졌다. 다시 물어도 없다.
+			log.warn("저장된 계좌가 제공자 목록에 없다 jobId={} accountId={}",
+					job.publicId(), ours.financialAccountId());
+			return SliceOutcome.failed(ours.externalAccountId(), from, to,
+					SliceFailure.accountNoLongerAvailable());
+		}
+
+		// 잔액은 목록 응답에 이미 있다. fetchedAt 이 단조 증가 조건의 기준값이다.
+		transaction.executeWithoutResult(status -> accountCollection.recordBalance(
+				job.businessId(), ours.financialAccountId(), provided.currentBalance(),
+				fetchedAt, clock.instant()));
+
+		TransactionSlice slice;
+		try {
+			slice = port.fetchTransactions(job.businessId(), credential, provided.account(), from, to);
+		} catch (IntegrationException e) {
+			return SliceOutcome.failed(ours.externalAccountId(), from, to, SliceFailure.of(e.type()));
+		}
+
+		// 부분이어도 받은 것은 저장한다 (FR-DATA-002). 이 메서드를 부르는 쪽이
+		// 수집 완료 지점을 전진시키지 않을 책임을 진다 — 아래 finish() 가 그 자리다.
+		store(job, ours, slice.transactionsAllowingPartial(), counts);
+
+		return SliceOutcome.collected(ours.externalAccountId(), from, to,
+				slice.declaredCount(), slice.receivedCount(), slice.complete());
+	}
+
+	/**
+	 * 원본을 적재한다 — 청크 트랜잭션, 충돌한 청크만 건별 폴백.
+	 *
+	 * <p>건별로만 하면 커밋 수가 건수를 그대로 따라가고, 청크로만 하면 충돌 1건이 청크 전체를
+	 * 롤백시켜 성공분까지 날아간다. 증분의 Overlap Window 때문에 <b>충돌은 예외가 아니라
+	 * 일상</b>이라 폴백 경로가 실제로 자주 돈다.
+	 */
+	private void store(SyncJobWriteEntity job, FinancialAccountEntity account,
+			List<NormalizedTransaction> transactions, Counts counts) {
+
+		int chunkSize = properties.chunkSize();
+		for (int start = 0; start < transactions.size(); start += chunkSize) {
+			List<NormalizedTransaction> chunk =
+					transactions.subList(start, Math.min(start + chunkSize, transactions.size()));
+			try {
+				transaction.executeWithoutResult(status -> chunk.forEach(tx -> save(job, account, tx)));
+				counts.created += chunk.size();
+			} catch (DataIntegrityViolationException conflict) {
+				// 이 청크 어딘가에 이미 있는 거래가 섞였다. 어느 건인지는 모르므로 하나씩 다시 넣는다.
+				storeOneByOne(job, account, chunk, counts);
+			}
+		}
+	}
+
+	private void storeOneByOne(SyncJobWriteEntity job, FinancialAccountEntity account,
+			List<NormalizedTransaction> chunk, Counts counts) {
+
+		for (NormalizedTransaction tx : chunk) {
+			try {
+				transaction.executeWithoutResult(status -> save(job, account, tx));
+				counts.created++;
+			} catch (DataIntegrityViolationException duplicate) {
+				// 예외가 아니라 판정 결과다 — 같은 거래를 이미 갖고 있다는 뜻이다 (NFR-003).
+				counts.duplicate++;
+			}
+		}
+	}
+
+	private void save(SyncJobWriteEntity job, FinancialAccountEntity account, NormalizedTransaction tx) {
+		records.saveAndFlush(SourceRecordEntity.bankTransaction(
+				job.businessId(),
+				job.dataSourceId(),
+				account.financialAccountId(),
+				job.storeId(),
+				// Adapter 가 만든 값을 그대로 쓴다. MOCK Seed 의
+				// {seedVersion}:{sourceType}:{sourceRecordId} 인코딩이 여기 실려 온다.
+				tx.externalRecordId(),
+				null,
+				tx.occurredAt() == null ? null : tx.occurredAt().toInstant(),
+				// payload_hash 는 채우지 않는다 — 포트가 정규화 값만 내보내므로
+				// 해시할 원본이 없다. SourceRecordEntity javadoc 참고.
+				null,
+				clock.instant()));
+	}
+
+	// ── 마무리 ──────────────────────────────────────────────────
+
+	/** 수집 결과를 {@code data_source} 와 {@code sync_job} 에 반영한다. */
+	private void finish(SyncJobWriteEntity job, String workerId, StageProgress progress,
+			Counts counts, LocalDate collectedFrom) {
+
+		CollectionOutcome outcome = progress.outcome();
+		String json = serialize(progress);
+
+		if (outcome == CollectionOutcome.FAILED) {
+			handleTotalFailure(job, workerId, progress.firstFailure());
+			return;
+		}
+
+		Instant now = clock.instant();
+		Instant fromAt = collectedFrom.atStartOfDay(KST).toInstant();
+		transaction.executeWithoutResult(status -> {
+			switch (outcome) {
+				case COMPLETE -> dataSourceCollection.recordCompleteCollection(
+						job.businessId(), job.dataSourceId(), fromAt, job.rangeEndAt(), now);
+				// OI-024 — 이 경로는 collection_end_at 을 건드리지 않는다. SET 절에 없다.
+				case PARTIAL -> dataSourceCollection.recordPartialCollection(
+						job.businessId(), job.dataSourceId(), fromAt, now);
+				// 물어본 계좌가 없다 — 시작점도 끝점도 밀지 않는다. 확보한 구간이 없다.
+				case NOTHING_COLLECTED -> dataSourceCollection.recordEmptyCollection(
+						job.businessId(), job.dataSourceId(), now);
+				case FAILED -> throw new IllegalStateException(
+						"FAILED 는 위에서 처리했다 — 여기 오면 분기가 새는 것이다");
+			}
+		});
+
+		int updated = transaction.execute(status -> jobs.completeSuccess(job.publicId(), workerId,
+				job.attemptNo(), json, progress.receivedCount(), counts.created, counts.duplicate,
+				counts.failed(progress), clock.instant()));
+		if (updated == 0) {
+			// 졌다 — lease 가 만료돼 복구됐거나 다른 워커가 이어받았다. 예외가 아니다.
+			log.info("완료 기록이 거부됐다 — 이미 자격을 잃은 워커다 jobId={}", job.publicId());
+		}
+	}
+
+	/**
+	 * 아무것도 받지 못했을 때. 재시도 가능하면 되돌리고, 아니면 실패로 확정한다.
+	 *
+	 * <p>상한 판정을 <b>여기서 명시적으로 분기</b>한다. {@code releaseForRetry} 의 0 을 보고
+	 * 그냥 넘기면 Job 이 {@code RUNNING} 인 채 lease 만료까지 남는다. 두 SQL 모두
+	 * 상한 술어를 갖고 있으므로 분기를 잘못해도 잘못된 전이는 일어나지 않는다.
+	 */
+	private void handleTotalFailure(SyncJobWriteEntity job, String workerId, SliceFailure failure) {
+		SliceFailure resolved = failure == null
+				? new SliceFailure("INTERNAL_ERROR", false) : failure;
+		boolean canRetry = resolved.retryable() && job.attemptNo() < job.maxRetries();
+
+		if (canRetry) {
+			int released = transaction.execute(status -> jobs.releaseForRetry(job.publicId(), workerId,
+					job.attemptNo(), resolved.errorCode(), messageFor(resolved), clock.instant()));
+			if (released > 0) {
+				// ─ 진단 ─ attempt_no 소모 원인을 회수(LEASE_EXPIRED)와 구분해 남긴다.
+				// 이 구분이 없으면 "lease 가 짧아 산 워커가 회수된 것" 과 "제공자가 계속
+				// 실패한 것" 을 나중에 갈라낼 수 없다 (SyncWorkerProperties 참고).
+				log.warn("재시도 가능한 실패 — 즉시 재큐한다. 원인=COLLECTION_FAILED "
+								+ "jobId={} attempt={}/{} code={}",
+						job.publicId(), job.attemptNo(), job.maxRetries(), resolved.errorCode());
+				return;
+			}
+			// 상한 술어에 걸렸거나 자격을 잃었다. 아래로 떨어져 확정을 시도한다.
+		}
+		finishFailed(job, workerId, null, resolved.errorCode(), messageFor(resolved));
+	}
+
+	/** 실패 확정 — {@code data_source} 와 {@code sync_job} 양쪽. */
+	private void finishFailed(SyncJobWriteEntity job, String workerId, String stageProgress,
+			String errorCode, String message) {
+
+		Instant now = clock.instant();
+		transaction.executeWithoutResult(status -> dataSourceCollection.recordFailedCollection(
+				job.businessId(), job.dataSourceId(), errorCode, message, now));
+
+		log.warn("수집 실패로 확정한다. 원인=COLLECTION_FAILED jobId={} attempt={}/{} code={}",
+				job.publicId(), job.attemptNo(), job.maxRetries(), errorCode);
+		int updated = transaction.execute(status -> jobs.completeFailure(
+				job.publicId(), workerId, job.attemptNo(), stageProgress, errorCode, message, now));
+		if (updated == 0) {
+			// 상한을 다 쓴 경우 completeFailure 는 통과한다 — 술어가 attempt 상한과 무관하다.
+			// 0 이면 자격을 잃은 것이므로 재시도 상한 경로도 한 번 시도한다.
+			jobs.failRetriesExhausted(job.publicId(), workerId, job.attemptNo(), stageProgress,
+					errorCode, message, now);
+		}
+	}
+
+	// ── 보조 ────────────────────────────────────────────────────
+
+	/**
+	 * 소스를 내부 PK 로 찾는다.
+	 *
+	 * <p>{@code DataSourceRepository} 에 내부 PK 조회가 없어 사업장 목록에서 고른다.
+	 * 사업장당 소스는 많아야 몇 건이고, <b>BE-003 소유 인터페이스에 메서드를 더하지 않으려고</b>
+	 * 이렇게 둔다. 목록이 커지면 그때 조회를 추가한다.
+	 */
+	private Optional<DataSourceEntity> findSource(long businessId, long dataSourceId) {
+		return dataSources.findAllByBusinessIdOrderByCreatedAtAsc(businessId).stream()
+				.filter(source -> source.dataSourceId() == dataSourceId)
+				.findFirst();
+	}
+
+	/**
+	 * 제공자 목록에 있는데 우리에게 없는 계좌를 만든다.
+	 *
+	 * <p><b>계좌번호 원문을 넘기지 않는다.</b> 식별은 {@code externalAccountId}(HMAC 토큰),
+	 * 표시는 마스킹 값이다 (NFR-006). {@code AccountRef.accountNumber} 는 제공자 호출을
+	 * 조립할 때만 쓰고 저장 경로에 들어가지 않는다.
+	 *
+	 * <p>이미 있는 계좌는 {@code DO NOTHING} 으로 건너뛴다 — 갱신은 잔액만이고
+	 * 그건 {@code recordBalance} 가 단조 증가 조건과 함께 한다.
+	 *
+	 * <p>제공자 목록에서 사라진 계좌를 <b>지우지 않는다.</b> 그 계좌는 아래 순회에서
+	 * {@code accountNoLongerAvailable} 로 실패하고, {@code last_synced_at} 이 멈춰 있는 것이
+	 * 판별 근거로 남는다.
+	 */
+	private void createMissingAccounts(SyncJobWriteEntity job, Long storeId,
+			List<NormalizedAccount> provided) {
+
+		Instant now = clock.instant();
+		for (NormalizedAccount account : provided) {
+			int created = transaction.execute(status -> accountCollection.insertMissing(
+					job.businessId(), job.dataSourceId(), storeId,
+					account.account().externalAccountId(),
+					account.bankCode(), account.bankName(),
+					account.account().accountNumberMasked(),
+					account.accountType() == null ? null : account.accountType().name(),
+					account.currentBalance(), now));
+			if (created > 0) {
+				// 계좌 식별자는 토큰이라 로그에 남아도 계좌번호가 새지 않는다.
+				log.info("계좌를 새로 등록했다 jobId={} dataSourceId={} account={}",
+						job.publicId(), job.dataSourceId(), account.account().externalAccountId());
+			}
+		}
+	}
+
+	private static Map<String, NormalizedAccount> indexByToken(List<NormalizedAccount> provided) {
+		Map<String, NormalizedAccount> byToken = new HashMap<>();
+		for (NormalizedAccount account : provided) {
+			byToken.put(account.account().externalAccountId(), account);
+		}
+		return byToken;
+	}
+
+	/** lease 를 연장한다. {@code false} 면 이 워커는 자격을 잃었다. */
+	private boolean extendLease(SyncJobWriteEntity job, String workerId) {
+		Instant now = clock.instant();
+		return transaction.execute(status -> jobs.heartbeat(job.publicId(), workerId,
+				job.attemptNo(), now.plus(properties.leaseDuration()), now)) > 0;
+	}
+
+	private void publishProgress(SyncJobWriteEntity job, String workerId,
+			List<SliceOutcome> slices, Counts counts) {
+
+		StageProgress progress = new StageProgress(SyncStage.ACCOUNT_FETCH, slices);
+		transaction.executeWithoutResult(status -> jobs.updateProgress(job.publicId(), workerId,
+				job.attemptNo(), SyncStage.ACCOUNT_FETCH, serialize(progress),
+				progress.receivedCount(),
+				// 전체 건수를 모른다 — 추정 백분율을 만들지 않는다 (JOB-01).
+				null, clock.instant()));
+	}
+
+	private String serialize(StageProgress progress) {
+		return objectMapper.writeValueAsString(progress);
+	}
+
+	/**
+	 * 사용자에게 보일 메시지.
+	 *
+	 * <p><b>제공자 응답 원문을 쓰지 않는다</b> — 계좌번호·Token 이 섞여 들어올 수 있고
+	 * 이 값은 DS-01 을 타고 화면까지 나간다.
+	 */
+	private static String messageFor(SliceFailure failure) {
+		String message = switch (failure.errorCode()) {
+			case "EXTERNAL_AUTH_FAILED" -> "연동 인증이 만료되었습니다. 다시 연결해 주세요.";
+			case "RATE_LIMITED" -> "연동 기관 호출이 일시적으로 제한되었습니다.";
+			case "EXTERNAL_PROVIDER_UNAVAILABLE" -> "연동 기관에 연결하지 못했습니다.";
+			case "BANK_ACCOUNT_NO_LONGER_AVAILABLE" -> "연결된 계좌를 더 이상 조회할 수 없습니다.";
+			default -> "수집 처리 중 오류가 발생했습니다.";
+		};
+		return message.length() > MESSAGE_LIMIT ? message.substring(0, MESSAGE_LIMIT) : message;
+	}
+
+	/** 집계 카운터. {@code sync_job} 의 네 건수 컬럼으로 간다. */
+	private static final class Counts {
+		private long created;
+		private long duplicate;
+
+		/** 실패 건수는 <b>슬라이스</b> 수다. 실패한 조회의 거래 건수는 알 수 없다. */
+		long failed(StageProgress progress) {
+			return progress.slices().stream().filter(slice -> !slice.succeeded()).count();
+		}
+	}
+}

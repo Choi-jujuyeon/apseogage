@@ -13,6 +13,7 @@ import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountE
 import com.ssafy.apseogage.financial.datasource.infrastructure.LoanAccountEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.SyncJobEntity;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.sync.domain.CollectionRange;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -40,8 +41,18 @@ public class DataSourceAssembler {
 	/** 전 구간 KST (컬럼 TIMESTAMPTZ · PostgreSQL · JVM · 컨테이너가 일치). */
 	static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-	/** 최초 수집 상한 (연결 기준 §1). 달력 기준 3년이며 365×3 이 아니다. */
-	static final int MAX_COLLECTION_MONTHS = 36;
+	/**
+	 * 최초 수집 상한 (연결 기준 §1). 달력 기준 3년이며 365×3 이 아니다.
+	 *
+	 * <p><b>정본은 {@link CollectionRange#MAX_MONTHS} 다.</b> 36개월은 <b>수집 정책</b>이고
+	 * DS-01 은 그 결과를 표시할 뿐이다. 여기에 숫자를 따로 두면 수집이 쓰는 하한과
+	 * DS-01 이 부족 기간을 재는 하한이 갈릴 수 있고, 그러면
+	 * {@code collectionGaps[PROVIDER_LIMIT]} 가 실제로 요청하지 않은 구간을 부족 기간으로 그린다.
+	 *
+	 * <p>이름을 지우지 않고 별칭으로 남긴 이유는 이 클래스와 {@code DataSourceQueryService} 의
+	 * 호출부를 건드리지 않기 위해서다 — BE-003 소유 코드의 변경분을 한 줄로 묶는다.
+	 */
+	static final int MAX_COLLECTION_MONTHS = CollectionRange.MAX_MONTHS;
 
 	/** 오류 코드별 대체 경로 안내. 저장할 컬럼이 없어 코드에 둔다. */
 	private static final Map<String, String> ERROR_HINTS = Map.of(

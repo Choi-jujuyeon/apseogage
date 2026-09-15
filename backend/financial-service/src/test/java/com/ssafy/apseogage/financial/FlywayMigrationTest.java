@@ -81,6 +81,46 @@ class FlywayMigrationTest {
 	}
 
 	@Test
+	@DisplayName("V7 이 적용되고 sync_job 워커 lease 가 준비됐다 (SYNC-01 · BE-004-2)")
+	void v7PreparesTheSyncJobWorkerLease() throws Exception {
+		try (Connection c = dataSource.getConnection()) {
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT success FROM " + SCHEMA + "." + HISTORY + " WHERE version = '7'");
+					ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).as("V7 이 적용되지 않았다").isTrue();
+				assertThat(rs.getBoolean("success")).as("V7 이 실패로 기록됐다").isTrue();
+			}
+
+			// 소스당 RUNNING 하나. 이게 없으면 NOT EXISTS 만 남고, 그건 경합의 심판이 못 된다 —
+			// 두 워커가 같은 소스를 동시에 수집해 collection_end_at 이 서로 다른 값으로 전진한다.
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?")) {
+				ps.setString(1, SCHEMA);
+				ps.setString(2, "sync_job_one_running_per_source_uq");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).as("sync_job_one_running_per_source_uq 가 없다").isTrue();
+					String def = rs.getString("indexdef");
+					assertThat(def).as("UNIQUE 가 아니면 막지 못한다").contains("CREATE UNIQUE INDEX");
+					// 부분 인덱스가 아니면 종료된 Job 까지 유일해져 같은 소스를 다시 수집할 수 없다.
+					assertThat(def).contains("WHERE ((status)::text = 'RUNNING'::text)");
+				}
+			}
+
+			// 모른다(NULL)와 아무것도 못 했다(0)를 구분할 수 있어야 한다 (JOB-01 §추정 백분율 금지).
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT is_nullable FROM information_schema.columns"
+							+ " WHERE table_schema = ? AND table_name = 'sync_job' AND column_name = ?")) {
+				ps.setString(1, SCHEMA);
+				ps.setString(2, "progress_percent");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).as("sync_job.progress_percent 가 없다").isTrue();
+					assertThat(rs.getString("is_nullable")).isEqualTo("YES");
+				}
+			}
+		}
+	}
+
+	@Test
 	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (33개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();

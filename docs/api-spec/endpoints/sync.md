@@ -73,6 +73,14 @@ POST /api/v1/businesses/{businessId}/sync-jobs
 | `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
+> **구현 현황 (2026-09-14)** — `Location` 이 가리키는 이 공개 경로는 `JOB-01` 이고
+> **아직 어디에도 구현돼 있지 않다.** Gateway 프록시도 없다 (open-issues `OI-025`).
+>
+> 그래서 Financial 내부 구현은 `Location` 에 **이 서비스에서 실제로 조회되는 경로**
+> (`/internal/sync-jobs/{jobId}`)를 낸다. 공개 경로로의 변환은 Gateway 몫이다 —
+> 헤더만 계약대로 적고 그 주소가 `404` 인 것은 계약을 지킨 것이 아니다.
+> `DS-02` 도 같은 규칙을 따르고, 그쪽 테스트는 `Location` 을 실제로 GET 해본다.
+
 #### Body
 
 | key | 설명 | 타입 | 필수 | 예시 |
@@ -123,6 +131,7 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | 200 | 동일 `Idempotency-Key` 재요청 → 기존 Job 반환 |
 | 400 | `VALIDATION_ERROR` · `syncType` 오류 |
 | 409 | `SYNC_ALREADY_RUNNING` · 진행 중인 동기화 존재 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 `Idempotency-Key` 로 **다른 내용**을 보냄 (§3 참고) |
 | 422 | `NO_CONNECTED_DATA_SOURCE` · 연결된 소스 없음 |
 | 429 | `RATE_LIMITED` |
 
@@ -140,6 +149,45 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
   "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
 }
 ```
+
+---
+
+### 4.1 복수 소스 요청의 상태 집계
+
+`dataSourceIds` 에 여러 소스를 넣으면 **소스마다 Job 행이 하나씩** 생긴다
+(`sync_job.data_source_id` 가 단일 값이다). 응답 `jobId` 는 그중 **대표 하나**이고,
+내부 식별자 오름차순 첫 행이라 같은 `Idempotency-Key` 재요청에서 변하지 않는다.
+
+응답 `status` 는 형제 전체를 합친 값이다. **우선순위는 위에서부터다.**
+
+| 조건 | `status` |
+| --- | --- |
+| 전부 `QUEUED` | `QUEUED` |
+| 하나라도 `QUEUED` 또는 `RUNNING` | `RUNNING` |
+| (전부 종료) 하나라도 `FAILED` | `FAILED` |
+| (전부 종료) 하나라도 `CANCELLED` | `CANCELLED` |
+| 전부 `SUCCEEDED` | `SUCCEEDED` |
+
+**진행 중이 실패보다 우선한다.** 형제 하나가 이미 실패했어도 다른 형제가 돌고 있으면
+`RUNNING` 이다 — 여기서 `FAILED` 를 내면 클라이언트가 종료로 보고 폴링을 멈추는데
+그 사이 남은 형제가 계속 수집을 이어간다.
+
+이 값은 **조회 시점 계산**이며 어느 Job 행에도 저장되지 않는다. 저장하면 형제가 상태를
+바꿀 때마다 대표 행을 함께 갱신해야 하고, 그 갱신이 실패하는 순간 두 정본이 생긴다.
+
+### 4.2 수집 대상에서 제외되는 소스
+
+접수는 아래 소스를 **대상에서 조용히 뺀다.**
+
+| 조건 | 이유 |
+| --- | --- |
+| `connectionStatus = DISCONNECTED` | 사용자가 `DS-05` 로 끊은 소스를 수집이 되살리지 않는다 |
+| `syncType = INCREMENTAL` 인데 이전 수집 지점이 없음 | 증분은 마지막 성공 지점 이후를 가져온다. 그 지점이 없을 때 최대 36개월을 대신 가져오면 요청하지 않은 최초 수집이 도는 셈이다 |
+
+**전부 제외되면 `422 NO_CONNECTED_DATA_SOURCE` 다.** 문제는 일부만 제외될 때다 —
+`202` 가 나가고 남은 소스만 수집되는데 현재 응답 본문에는 빠진 소스를 알릴 자리가 없다.
+`DS-01` 의 `collectedTo` 를 소스별로 비교해야 알 수 있다.
+응답에 제외 목록을 더할지는 미결이다 (open-issues `OI-046`).
 
 ---
 
