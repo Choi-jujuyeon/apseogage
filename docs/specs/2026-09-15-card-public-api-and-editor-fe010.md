@@ -31,12 +31,13 @@ MR 범위와 테스트가 섞이지 않도록 §구현 범위 1~2(백엔드)와 
 - 없음 (카드 편집은 동기 저장이다. Job 접수는 `CARD-06`·`SIM-01` 경로이며 이 작업 범위 밖)
 
 이전 Spec:
+- `docs/specs/2026-09-15-rec-gateway-routing.md` (`S15P21A308-438` — REC-01~03 Gateway 공개 라우팅. **이 Spec 의 Gateway 부분은 이것을 복제한다**)
 - `docs/specs/2026-09-14-be032-operating-policy-and-card-schedule-storage.md` (BE-032 — `scheduleMode`·실행 월·OperatingPolicy 저장)
 - `docs/specs/2026-09-14-be044-editor-preview-and-result-kind.md` (BE-044 — `CARD-08` Preview 계산·`previewStatus`·`inputVersion`. **이 Spec은 그 결정을 따르고 바꾸지 않는다**)
 - `docs/specs/2026-09-15-ai002-card-impact-summary.md` (레인 A — 같은 카드 입력 모델을 공유한다)
 
 요구사항과 차이:
-- **내부 호출 문맥 전달 방식의 편차가 정리됐다 (2026-09-15 결정 ②).** `common.md §13.2` 는 `X-Business-Id`·`X-Store-Id` **헤더**를 규정하는데 기존 `InternalSimulationJobController` 는 `@RequestParam businessId` 를 쓴다. `docs/api-spec/internal/simulation.md` 가 이를 "알려진 편차"로 적고 결정을 열어 뒀다. **정본(`common.md §13.2`)을 따른다** — 신규 `CARD-01~05` 는 헤더, 기존 `CARD-06~08` 은 쿼리 파라미터 호환 유지, 전면 통일은 별도 마이그레이션 이슈. §핵심 설계 2
+- **내부 호출 문맥 전달 방식의 편차가 정리됐다 (2026-09-15 결정 ②).** `common.md §13.2` 는 `X-Business-Id`·`X-Store-Id` **헤더**를 규정한다. `docs/api-spec/internal/simulation.md` 는 `InternalSimulationJobController` 의 `@RequestParam businessId` 를 "알려진 편차"로 적고 결정을 열어 뒀다. **정본(`common.md §13.2`)을 따른다.** 다만 실제 코드를 보면 CARD 계열의 편차는 작다 — `CARD-07`(`InternalTimelineController`)·`CARD-08`(`InternalScenarioPreviewController`)은 **이미 `InternalContext` 헤더 방식**이고, 쿼리 파라미터는 `OptimizationResultController` 쪽이며, `CARD-06`(`OperatingProfileController`)만 `businessId` 를 **요청 본문 필드**로 받는다. 신규 `CARD-01~05` 는 헤더, `CARD-06` 본문 계약은 이번 범위에서 유지, 전면 통일은 별도 이슈. §핵심 설계 2
 
 API 변경 여부:
 - 있음 — 공개 경로 신설 배선과 `internal/simulation.md` 에 CARD 내부 계약 추가. `endpoints/card.md` 의 CARD-01~08 **외부 계약은 변경하지 않는다**
@@ -114,7 +115,11 @@ possess verified Auth/Gateway scope; **no public route is registered**."*
 
 ### 1. Ownership 은 Gateway 에서만 판정한다
 
-`DeliveryImportGatewayController.storeScope` 가 이미 확립한 방식을 그대로 쓴다.
+`RecurringCandidateGatewayController`(438)가 확립한 방식을 그대로 쓴다 —
+`permissions.access(businessId).orElseThrow(notFound)` → `access.storeIds().contains(storeId)` →
+`internalStoreIds.get(storeId)` → `Scope(userId, internalBusinessId, internalStoreId, requestId)`.
+`DeliveryImportGatewayController.storeScope`(240)도 같은 판정이지만 438 이 더 최근이고
+`Scope` 에 `requestId` 까지 싣는다.
 
 ```
 JWT → GatewayUserContext.permissions(request)   (Redis 권한 캐시 · miss 시 Auth Internal REST)
@@ -128,17 +133,22 @@ JWT → GatewayUserContext.permissions(request)   (Redis 권한 캐시 · miss �
 - **Gateway 는 DB 를 보지 않는다.** 캐시 miss 를 DB 로 fallback 하지 않고, Redis·Auth 동시 장애면 fail-closed 로 `5xx` 다 (CLAUDE.md §5)
 - **Scenario 내부 Controller 는 Ownership 을 다시 판정하지 않는다.** `CardStorageService.Scope(userId, businessId, storeId)` 를 이미 검증된 값으로 받는다 — 서비스 주석이 요구하는 전제가 그것이다
 
-### 2. 내부 호출 문맥 — 신규는 헤더, 기존은 그대로 (결정 ②)
+### 2. 내부 호출 문맥 — 신규는 헤더, 기존 계약은 손대지 않는다 (결정 ②)
 
 ```text
-신규 CARD-01~05 : X-Business-Id · X-Store-Id · X-User-Id · X-Internal-Caller 헤더
-기존 CARD-06~08 : 기존 query parameter 유지 (이번 범위에서 바꾸지 않는다)
-전면 통일       : 별도 마이그레이션 이슈
+신규 CARD-01~05        : X-User-Id · X-Business-Id · X-Store-Id · X-Internal-Caller · X-Request-Id 헤더
+기존 CARD-07 · CARD-08 : 이미 헤더(InternalContext). 그대로 부른다
+기존 CARD-06           : businessId·storeId·scenarioId 가 요청 본문 필드. 이번 범위에서 바꾸지 않는다
+전면 통일              : 별도 마이그레이션 이슈 (쿼리 파라미터는 OptimizationResultController·Job 계열)
 ```
 
-정본은 `common.md §13.2` 다. **신규 내부 API 에 쿼리 파라미터 관례를 늘리지 않는다.**
-기존 `CARD-06~08` 계약을 같이 바꾸면 이 작업의 MR 에 회귀 위험이 섞이므로 손대지 않고,
-Gateway 가 호출 대상에 맞춰 두 방식을 나눠 쓴다. 과도기 규칙을 `internal/simulation.md` 에 남긴다.
+정본은 `common.md §13.2` 다. **신규 내부 API 에 헤더 이외의 관례를 늘리지 않는다.**
+`CARD-06` 의 본문 계약을 같이 바꾸면 이 작업의 MR 에 회귀 위험이 섞이므로 손대지 않고,
+`RestCardClient` 는 `CARD-06` 호출에만 본문에 범위를 함께 싣는다. 이 과도기 규칙을
+`internal/simulation.md` 에 남긴다.
+
+**처음 적었던 "기존 CARD-06~08 은 쿼리 파라미터 유지"는 틀렸다.** 07·08 은 이미 헤더다.
+그 문장대로 클라이언트를 만들면 07·08 을 잘못된 모양으로 부른다.
 
 **필요한 것이 이미 다 있다.** `simulation-service` 의 `common/web/InternalContextResolver` 가
 `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Internal-Caller` 를 `InternalContext` 로 해석하고
@@ -151,8 +161,12 @@ Gateway 는 들어온 헤더를 **지우는 대신 애초에 복사하지 않는
 가 나갈 헤더를 직접 만들고, 문맥은 `토큰 → PermissionLookup → 내부 숫자 ID` 로만 생긴다.
 **제거 목록을 두면 새 헤더가 늘 때 빠뜨리지만, 화이트리스트는 빠뜨릴 자리가 없다.**
 
-CARD 용 내부 클라이언트(`RestCardClient`)도 **같은 방식으로 만든다** — 요청에서 헤더를
-복사하는 코드를 쓰지 않는다. 이것이 `X-Business-Id` 를 신뢰 가능하게 만드는 유일한 근거다.
+CARD 용 내부 클라이언트(`RestCardClient`)는 **`RestRecurringCandidateClient`(438)를 복제한다** —
+`exchange(...)` 가 `X-Internal-Caller: gateway-api` · `X-User-Id` · `X-Business-Id` · `X-Store-Id` ·
+`X-Request-Id` 다섯을 `Scope` 값으로만 조립한다. 요청에서 헤더를 복사하는 코드를 쓰지 않는다.
+타임아웃도 그대로다 — connect 5s · read 15s · bulk read 30s. 4xx 는 `PUBLIC_*_ERRORS` 화이트리스트에
+있는 코드만 통과시키고 `VALIDATION_ERROR` 에만 메시지·정제된 `details` 를 싣는다.
+이것이 `X-Business-Id` 를 신뢰 가능하게 만드는 유일한 근거다.
 
 #### ⚠ `ContextHeaderSpoofingTest` 는 **깨지지 않는다** — 그래서 직접 넓혀야 한다
 
@@ -172,9 +186,11 @@ CARD 용 내부 클라이언트(`RestCardClient`)도 **같은 방식으로 만�
 - 기존 단언을 **지우지 않는다.** 그대로 두고 **CARD 경로용 케이스를 추가한다**
 - `CardGatewayController` 를 `standaloneSetup` 에 엮은 케이스에서, 위조 `X-Business-Id`·`X-Store-Id` 를
   실은 요청이 `404` 를 받고 **토큰이 가리키는 사업장으로만** 판정되는지 확인한다
-- **나가는 헤더를 직접 검증한다.** `RestCardClient` 가 실제로 보낸 `X-Business-Id` 가
-  Gateway 가 판정한 값이고 **인바운드 헤더 값이 아님**을 단언한다. 이 단언이 이 작업에서
-  새로 생기는 유일한 자동 방어다
+- **나가는 헤더를 직접 검증한다 — 새로 설계하지 않는다.** 438 의
+  `RecurringCandidateGatewayTest.listUsesVerifiedScopeAndIgnoresForgedInternalHeaders` 가 이미
+  정확히 이 일을 한다: 위조 `X-User-Id`·`X-Business-Id`·`X-Store-Id`=`999` 와 잘못된 `X-Request-Id` 를
+  보내고, 실제로 나간 다섯 헤더가 **Gateway 판정값**(`7`·`31`·`41`·`gateway-api`·서버 발급 ID)인지
+  단언한다. **그 테스트를 CARD 경로로 옮겨 쓴다**
 - 실제 `GatewayAuthenticationFilter` 와 RS256 토큰을 계속 쓴다. 스텁으로 바꾸면
   "토큰이 헤더를 이긴다"를 증명하지 못한다
 - 418 의 주석을 현재 사실에 맞게 고친다 — "CARD 경로가 싣는다. 그 경로의 단언은 여기 있다"
@@ -257,7 +273,7 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 | 대상 | 변경 |
 |---|---|
 | `endpoints/card.md` CARD-01~08 | **외부 계약 변경 없음.** 상태 표기만 구현 반영 |
-| `internal/simulation.md` | CARD-01~05 내부 계약 추가(헤더 방식). "Gateway 프록시는 아직 없다" 문단을 **실제 상태로 갱신**. **과도기 규칙 명시** — "CARD-01~05 는 헤더, 기존 CARD-06~08 은 쿼리 파라미터 호환 유지, 전면 통일은 별도 이슈" |
+| `internal/simulation.md` | CARD-01~05 내부 계약 추가(헤더 방식). "Gateway 프록시는 아직 없다" 문단을 **실제 상태로 갱신**. **과도기 규칙 명시** — "CARD-01~05·07·08 은 헤더(`InternalContext`), CARD-06 은 본문 필드 유지, 전면 통일은 별도 이슈" |
 | Gateway | 공개 라우트 8개 신설 |
 | `frontend/src/shared/api/schema.d.ts` | 재생성 (레인 B 소유 — 레인 A 는 건드리지 않는다) |
 
@@ -314,7 +330,7 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 - [ ] 위조 `X-Business-Id` 로 남의 사업장 카드를 조회하면 `404`
 - [ ] `ContextHeaderSpoofingTest` 의 **기존 단언이 그대로 있고**, CARD 경로용 케이스가 **추가**돼 있다 (§핵심 설계 2)
 - [ ] `RestCardClient` 가 보낸 `X-Business-Id` 가 **Gateway 판정값**이고 인바운드 헤더 값이 아님을 단언한다
-- [ ] CARD-06~08 은 기존 쿼리 파라미터 계약 그대로 동작한다 (회귀)
+- [ ] CARD-07·08 은 기존 `InternalContext` 헤더 계약으로, CARD-06 은 기존 본문 계약으로 **그대로** 동작한다 (회귀)
 
 **정상 흐름 (FE-010)**
 - [ ] 5단계를 순서대로 진행하고 각 단계에서 이전 단계로 돌아가도 입력이 보존된다 (FR-SCN-026)
@@ -343,11 +359,27 @@ MR 범위와 테스트가 섞인다.
 ② **신규 CARD-01~05 부터 `X-Business-Id` 헤더를 표준으로 적용한다.**
 정본 `common.md §13.2` 를 따르고 신규 내부 API 에 쿼리 파라미터 관례를 늘리지 않는다.
 Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 넣고, 외부 클라이언트의 동명 헤더는
-그대로 전달하지 않는다. 기존 CARD-06~08 은 이번 범위에서 바꾸지 않으며, 전면 통일은 별도
-마이그레이션 이슈다. 상세와 위험은 §핵심 설계 2.
+그대로 전달하지 않는다. `CARD-07`·`08` 은 이미 헤더 방식이라 그대로 부르고, `CARD-06` 의 본문 계약은
+이번 범위에서 바꾸지 않는다. 전면 통일은 별도 마이그레이션 이슈다. 상세와 위험은 §핵심 설계 2.
+
+## 확인이 필요한 결정
+
+③ **내부 REST 공통 지원을 뺄 것인가.** `RestCardClient` 를 438 대로 복제하면 `mapped()` ·
+`publicValidationDetails()` · 타임아웃 팩토리(`client(baseUrl, connect, read)`)가
+`RestRecurringCandidateClient` 와 **두 번** 존재하게 된다. CLAUDE.md §8 은 요청 없는 공통화를
+금하지만, 소비자가 둘이 되는 시점이 바로 지금이다. 선택지:
+
+| | 영향 |
+|---|---|
+| (a) 화이트리스트를 파라미터로 받는 `InternalRestSupport` 하나로 뺀다 | 순수 함수 셋 · 위험 낮음 · 뒤에 `RestDeliveryImportClient`(240)도 같은 것으로 옮길 수 있다 |
+| (b) 두 번째 복제를 감수한다 | 이 MR 은 더 작다 · 세 번째 소비자(레인 A 의 CARD-09 라우트)에서 같은 질문이 다시 나온다 |
+
+**B 착수 전에 정한다.** 이 Spec 은 결정을 내리지 않는다. 레인 A 의 Gateway 라우트가 세 번째
+소비자가 되므로, (a) 를 고르면 레인 A 는 그 위에 얹고 (b) 를 고르면 레인 A 도 복제한다.
 
 ## 후속 작업
 
-- **`[BE] 내부 호출 문맥 전달 방식 전면 통일`** (미생성) — CARD-06~08 과 `InternalSimulationJobController`
-  계열의 쿼리 파라미터를 `common.md §13.2` 헤더로 수렴시킨다. 이 Spec 은 과도기 규칙만 남긴다
+- **`[BE] 내부 호출 문맥 전달 방식 전면 통일`** (미생성) — `OptimizationResultController`·
+  `InternalSimulationJobController` 계열의 쿼리 파라미터와 `CARD-06`(`OperatingProfileController`)의
+  본문 범위 필드를 `common.md §13.2` 헤더로 수렴시킨다. 이 Spec 은 과도기 규칙만 남긴다
 - FE-011(최종 확인 화면) · FE-013(실행 월·운영 유형 선택 화면) — 이 Spec 의 결과를 받아 시작한다
