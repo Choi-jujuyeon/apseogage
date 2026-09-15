@@ -1,5 +1,25 @@
 # 현재 개발 기준
 
+## 2026-09-15 · S15P21A308-300 / CARD-01~08 공개 API 배선 (레인 B 백엔드)
+
+사용자가 카드 두 레인의 병렬 진행과 레인 B 의 결정 ①~⑦([Spec](specs/2026-09-15-card-public-api-and-editor-fe010.md) §결정 기록)을 확정했다.
+FR-SCN-003·004·006·007·009·013·014·015·016·017·020·026, FR-SIM-021, NFR-034 범위다.
+브랜치 `feature/be-card-public-api-S15P21A308-300`(worktree `.worktrees/300-be`), 구현 커밋 `e40270a`, 기준 Develop `ed61a16`.
+구현 뒤 fetch 한 Develop `453428b`(290 알림·247 FE-006 등 9커밋)를 `39509e0` 로 병합했다 — 코드 충돌 없음
+(`gateway/common/error/ErrorCode.java` 는 290 의 `ALERT_NOT_FOUND` 와 자동 병합).
+저장 계층(BE-029~031)은 있었고 공개 HTTP 표면만 없었다 — Simulation 에 CARD-01~04 내부 Controller 를 `InternalContext` 헤더 방식으로
+신설하고, Gateway 에 CARD-01~08 공개 라우트를 438(REC) 패턴으로 얹었다. `common/web/InternalRestSupport` 로 4xx 매핑·타임아웃 팩토리를
+뽑아 438 클라이언트를 이관했고, 공개 효과 어휘 ↔ 저장 어휘 어댑터는 `CardEffectPayload` 한 곳이며 표는
+[효과 계약](api-spec/card-effect.md) §저장 어휘 매핑이다. DB 변경은 없다.
+
+병합 전 직접 실행한 테스트: Gateway 전체 31 suites / 258 tests, Simulation `card.*` 150 tests(Testcontainers PostgreSQL) + 신규 28 tests,
+실패·오류·생략 0. 438 의 `RecurringCandidateGatewayTest` 12건은 무수정으로 통과해 이관이 동작을 바꾸지 않았음을 증명한다.
+병합 후 재실행: Gateway 전체 32 suites / 324 tests, Simulation `card.*` 13 suites / 165 tests(Testcontainers), 실패·오류·생략 0 — 290 의 `ErrorCode` 2줄 추가는 카드 경로에 영향이 없다.
+두 서비스를 함께 띄운 왕복·공개 HTTP·브라우저는 미검증이다(가짜 하류 서버로 경로·헤더·본문 조립만 확인).
+CARD-05 와 CARD-02 `Idempotency-Key` 재사용 저장은 후속 이슈로 뺐고, 내부 5xx 코드는 Gateway 에서 `SERVICE_UNAVAILABLE` 로 합쳐진다.
+`card.md` CARD 상태는 `REVIEW` 그대로다 — `READY` 는 담당자 합의 몫이다.
+푸시·MR 병합·Jira 상태 변경·배포는 이번 요청 범위가 아니다.
+
 ## 2026-09-15 15:42 KST · S15P21A308-290 / BE-045 최신 병합·발행 전 검증
 
 사용자 승인으로 알림 구현 `1b6b321`과 선행 계약 병합 `5889409`를 만들고, 추가 fetch한 Develop `037358d`까지 로컬 병합했다.
