@@ -10,13 +10,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
-import time
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from app import reduction
+from app import reduction, reduction_graph
 from app.api import schemas
 from app.config import Settings, settings
 from app.llm.client import (
@@ -196,122 +196,122 @@ async def structures(
     return schemas.StructureResponse(**data)
 
 
-#: AI 예산. 이 안에서 루프가 끝나야 한다 (`AI-I04`, Spec 2026-09-14-ai003-track-b-search-reduction).
+#: AI 예산. 이 안에서 그래프가 끝나야 한다 (`AI-I04`).
 #:
-#: Job 전체 예산 60초를 AI 20초 + 전수탐색 40초로 나눈 값이다(2026-09-14 사용자 결정).
+#: Job 전체 예산 60초를 AI 20초 + 전수탐색 40초로 나눈 값이다(2026-09-14 결정).
 #: **라운드마다 남은 예산을 LLM 호출 상한으로 넘긴다** — 그러지 않으면 설정값
 #: (`LLM_TIMEOUT_SECONDS` 기본 20초)짜리 호출 하나가 이 예산을 통째로 넘길 수 있고,
 #: 그때는 소비자(25초)가 먼저 끊어 이미 줄여놓은 결과까지 버려진다.
 _SEARCH_REDUCTION_BUDGET_SECONDS = 20.0
 
-#: 남은 예산이 이보다 적으면 라운드를 시작하지 않는다. 0.3초 남기고 부르면 어차피
-#: 타임아웃인데 호출 비용만 나간다.
-_SEARCH_REDUCTION_MIN_ROUND_SECONDS = 2.0
+#: 제공자 오류 코드 -> 사용자 메시지. `_call()`의 매핑과 같은 문구를 쓴다 —
+#: 라운드 밖(그래프 내부)에서 난 오류도 같은 계약으로 나가야 한다. HTTP 상태는
+#: 더 이상 안 쓴다 — SSE는 스트림이 시작된 뒤 상태 코드를 바꿀 수 없다(AI-012).
+_PROVIDER_ERROR_MESSAGES = {
+    "AI_RATE_LIMITED": "AI 요청이 많습니다. 잠시 후 다시 시도해 주세요.",
+    "AI_SCHEMA_ERROR": "자동 정리에 실패했습니다. 직접 입력해 주세요.",
+    "AI_UNAVAILABLE": "AI 기능을 일시적으로 사용할 수 없습니다. 직접 입력은 가능합니다.",
+}
+
+
+def _sse(event: str, data: dict) -> str:
+    """SSE 한 프레임. `event:`·`data:` 두 줄 + 빈 줄로 끝난다."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 @router.post(
     "/search-reductions",
-    response_model=schemas.SearchReductionResponse,
-    summary="[AI-I04] 탐색공간 축소",
+    summary="[AI-I04] 탐색공간 축소 (SSE)",
 )
 async def search_reductions(
     request: schemas.SearchReductionRequest, client: StructuredLlm = Depends(llm)
 ):
-    """CARD-06 Track B 탐색공간을 줄인다 (AI-003, `OQ-045`).
+    """CARD-06 Track B 탐색공간을 줄인다 (AI-012, SSE 전환 — 이전 AI-003·AI-011).
 
-    **호출은 1회다.** 이 라우터 안에서 최대 `maxRounds`(하드 상한 3)회, 20초 예산
-    안에서 LLM 을 반복 호출한다 — 소비자 입장에서는 단일 HTTP 호출이다.
-    **라운드마다 남은 예산을 그 호출의 상한으로 넘기므로 20초를 넘기지 않는다.**
+    **응답이 `text/event-stream`이다.** 요청 검증(모르는 필드 등)은 스트림을
+    열기 전에 끝나므로 그때 오류는 여전히 일반 HTTP `400`이다. **스트림이 열린
+    뒤의 실패는 상태 코드로 표현할 수 없다** — `error` 이벤트로 나간다.
 
-    **`N` 계산·라운드 검증·종료 판정은 `app.reduction`(LLM 을 부르지 않는 순수
-    함수)이 한다.** LLM 은 어느 월을 남길지만 제안한다 (`FR-AI-010`).
+    이벤트 3종:
 
-    라운드 제안이 검증(부분집합·잠금·카드 집합)을 어기면 그 라운드를 버리고
-    직전 상태를 유지한 채 다음 라운드로 넘어간다. **한 라운드도 줄이지 못했으면
-    `422 AI_SCHEMA_ERROR`다** — `200`으로 "줄었지만 그대로"인 것처럼 보이면
-    소비자가 실패와 성공을 구분할 수 없다.
+    - `round_completed` — 라운드가 하나 끝날 때마다. `{round, totalRounds, remainingN}`
+    - `result` — 마지막에 한 번. 이전(AI-011) 버전의 `200` 응답 본문과 같은 모양
+    - `error` — 실패로 끝났을 때. `{code, message}` — 기존 오류 봉투와 같은 모양
+
+    **라운드가 끝날 때마다** 그래프의 진행을 이벤트로 흘린다
+    (`app.reduction_graph.stream`). 소비자(Simulation)는 이걸로 `JOB-01`의
+    `phase=REDUCING` 진행률을 채운다. **스트림 수신 실패가 Job 실패로 이어지지
+    않는다** — 진행 표시는 부가 정보다. 최종 `result`를 못 받았을 때만 Track A로
+    강등한다(`FR-AI-013`).
     """
-    max_rounds = request.maxRounds
-    deadline = time.monotonic() + _SEARCH_REDUCTION_BUDGET_SECONDS
+    return StreamingResponse(
+        _search_reductions_events(request, client), media_type="text/event-stream"
+    )
 
+
+async def _search_reductions_events(
+    request: schemas.SearchReductionRequest, client: StructuredLlm
+):
     cards: list[dict] = [c.model_dump() for c in request.cards]
-    n = reduction.combination_count(cards)
-    original_n = n
+    original_n = reduction.combination_count(cards)
 
-    rounds = 0
-    stop = None
-    provider_error: JSONResponse | None = None
+    prev_rounds = 0
+    final_state: reduction_graph.ReductionState | None = None
 
-    while rounds < max_rounds:
-        remaining = deadline - time.monotonic()
-        if remaining < _SEARCH_REDUCTION_MIN_ROUND_SECONDS:
-            stop = "BUDGET_EXHAUSTED"
-            break
+    async for state in reduction_graph.stream(
+        client,
+        cards=cards,
+        target_n=request.targetN,
+        floor_n=request.floorN,
+        max_rounds=request.maxRounds,
+        operating_policy=request.operatingPolicy,
+        budget_seconds=_SEARCH_REDUCTION_BUDGET_SECONDS,
+    ):
+        final_state = state
+        # `stream()`은 초기 상태(rounds=0)도 한 번 낸다 — "직전보다 늘었는가"로
+        # 자연히 걸러진다. BUDGET_EXHAUSTED로 즉시 끝나거나 두 호출 모두
+        # 실패(abort)한 라운드는 rounds가 안 늘어 이벤트가 나가지 않는다 —
+        # 알릴 만한 진행이 없었기 때문이다.
+        #
+        # 반대로 **모델은 답했지만 두 안이 모두 검증에 걸린 라운드는 이벤트가 나간다**
+        # — rounds는 늘고 `n`은 그대로라 `remainingN`이 직전과 같다. 라운드를 실제로
+        # 한 번 쓴 것은 맞으므로 진행으로 센다(계약 §2 `remainingN` = "이 라운드가
+        # 끝난 시점의 조합 수").
+        if state["rounds"] > prev_rounds:
+            prev_rounds = state["rounds"]
+            yield _sse("round_completed", {
+                "round": state["rounds"],
+                "totalRounds": state["max_rounds"],
+                "remainingN": state["n"],
+            })
 
-        payload = {
-            "operatingPolicy": request.operatingPolicy,
-            "currentN": n,
-            "targetN": request.targetN,
-            "floorN": request.floorN,
-            "cards": cards,
-        }
-        started = time.monotonic()
-        data, error = await _call(
-            client,
-            system=prompts.SEARCH_REDUCTION_SYSTEM,
-            user=prompts.search_reduction_user_message(payload),
-            name="search_reduction",
-            schema=prompts.SEARCH_REDUCTION_SCHEMA,
-            # 재현성 — 같은 Safe Context 면 같은 축소안이 나와야 한다 (NFR-002).
-            temperature=0.0,
-            # 남은 예산만큼만 기다린다. 이 값이 없으면 설정값(20초)이 예산을 넘어선다.
-            timeout=remaining,
-        )
-        # 라운드가 실제로 몇 초 걸리는지는 측정된 적이 없다. 예산(20초)이 적절한지
-        # 판단하려면 이 값이 필요하다 — 프롬프트·응답 본문은 남기지 않는다(NFR-034).
-        log.info(
-            "축소 라운드 종료. round=%d elapsed=%.2fs remaining=%.2fs ok=%s",
-            rounds + 1, time.monotonic() - started,
-            deadline - time.monotonic(), error is None,
-        )
-        if error is not None:
-            provider_error = error
-            break
+    assert final_state is not None  # stream()은 최소 1개(초기 상태)는 반드시 낸다
 
-        rounds += 1
-        proposal = data.get("reducedCards") or []
-        if not reduction.validate_round(cards, proposal):
-            log.info("축소 라운드 검증 실패 — 직전 상태 유지. round=%d", rounds)
-            continue
-
-        prev_n = n
-        cards = reduction.apply_proposal(cards, proposal)
-        n = reduction.combination_count(cards)
-
-        stop = reduction.stop_reason(
-            result_n=n,
-            target_n=request.targetN,
-            floor_n=request.floorN,
-            round_no=rounds,
-            max_rounds=max_rounds,
-            prev_n=prev_n,
-        )
-        if stop:
-            break
+    rounds = final_state["rounds"]
+    n = final_state["n"]
+    cards = final_state["cards"]
+    stop = final_state.get("stop")
+    aborted = bool(final_state.get("abort"))
+    provider_error_code = final_state.get("provider_error_code")
 
     if stop is None:
         # 제공자 장애로 끊긴 것과 예산이 다한 것을 **구분해서 보고한다.** 둘을 한
         # 코드로 묶으면 운영자가 "예산이 모자라구나"로 잘못 읽고 엉뚱한 값을 올린다
         # — 실제 원인은 AI 제공자였는데도.
-        stop = "PROVIDER_ERROR" if provider_error is not None else "MAX_ROUNDS"
+        stop = "PROVIDER_ERROR" if aborted else "MAX_ROUNDS"
 
     if rounds == 0 or n == original_n:
         # 한 라운드도 줄이지 못했다. 제공자 오류가 원인이면 그 오류를 그대로 알린다 —
-        # 429/503 을 422 로 위장시키지 않는다.
-        if provider_error is not None:
-            return provider_error
+        # 429/503 을 422 로 위장시키지 않는다. (상태 코드는 이제 없다 — code 필드로만.)
+        if aborted and provider_error_code in _PROVIDER_ERROR_MESSAGES:
+            yield _sse("error", {
+                "code": provider_error_code,
+                "message": _PROVIDER_ERROR_MESSAGES[provider_error_code],
+            })
+            return
         log.warning("모든 축소 라운드가 실패했다. rounds=%d", rounds)
-        return _error(422, "AI_SCHEMA_ERROR", "탐색공간을 줄이지 못했습니다.")
+        yield _sse("error", {"code": "AI_SCHEMA_ERROR", "message": "탐색공간을 줄이지 못했습니다."})
+        return
 
     reduced_cards = [{"cardId": c["cardId"], "months": reduction.months_of(c)} for c in cards]
 
@@ -319,10 +319,11 @@ async def search_reductions(
         "탐색공간 축소 완료. rounds=%d stopReason=%s targetReached=%s",
         rounds, stop, n <= request.targetN,
     )
-    return schemas.SearchReductionResponse(
+    result = schemas.SearchReductionResponse(
         reducedCards=reduced_cards,
         resultN=n,
         rounds=rounds,
         stopReason=stop,
         targetReached=n <= request.targetN,
     )
+    yield _sse("result", result.model_dump())

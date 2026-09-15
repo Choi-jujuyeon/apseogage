@@ -92,6 +92,61 @@ def apply_proposal(cards: list[dict[str, Any]], proposal: list[dict[str, Any]]) 
     return result
 
 
+def select_proposal(
+    *,
+    current_n: int,
+    target_n: int,
+    floor_n: int,
+    remaining_rounds: int,
+    safe: tuple[list[dict[str, Any]], int] | None,
+    aggressive: tuple[list[dict[str, Any]], int] | None,
+) -> tuple[list[dict[str, Any]], int] | None:
+    """안전형·과감형 두 안 중 하나를 결정론적으로 채택한다 (AI-011,
+
+    Spec `2026-09-15-ai011-langgraph-parallel-reduction.md` §핵심 설계 2).
+
+    `safe`/`aggressive`는 3항목 검증(`validate_round`)을 통과해 실제로 반영한
+    `(카드 상태, 결과 N)`이거나, 검증 실패·응답 실패면 `None`이다.
+
+    판정 순서 — **목표 달성이 하한보다 먼저다.** `stop_reason()`도 같은 순서로
+    본다(`TARGET_REACHED`를 `FLOOR_REACHED`보다 먼저 확인한다) — 여기서 순서를
+    뒤집으면 두 함수가 서로 다른 기준으로 같은 라운드를 다르게 판정하게 된다.
+
+    1. `target_n`을 달성한 안이 있으면 **그중 가장 덜 줄인 것**을 채택한다.
+       축소의 목적은 계산 가능한 크기로 만드는 것이지 최대한 줄이는 것이
+       아니다 — 많이 남길수록 좋은 후보가 그 안에 있을 확률이 높다. 목표를
+       달성한 안은 하한 미만이어도 채택한다 — 한 번에 목표 밑으로, 하한
+       밑까지 같이 떨어진 것은 "과하게 줄였다"가 아니라 "이미 다 됐다"이다.
+    2. 목표 미달인 안 중 `floor_n` 밑으로 깎은 것은 탈락시킨다 — 이 밑은
+       AI가 줄여도 안 쓴다.
+    3. 남은 안 중 필요 속도 `(현재 N ÷ 목표 N) ^ (1 / 남은 라운드)`를 넘는
+       것 중 **가장 덜 줄인 것**을 채택한다. 남은 라운드가 줄수록 이 기준이
+       저절로 엄격해진다 — 임의 임계값 없이 "여유 있으면 남기고, 빡빡하면
+       과감히 줄인다"가 성립한다.
+    4. 둘 다 필요 속도에 못 미치면 **더 많이 줄인 쪽**을 채택한다.
+
+    모두 탈락하면 `None`을 돌려준다 — 호출자는 이 라운드를 되돌린다.
+    """
+    candidates = [c for c in (safe, aggressive) if c is not None]
+    if not candidates:
+        return None
+
+    reached = [c for c in candidates if c[1] <= target_n]
+    if reached:
+        return max(reached, key=lambda c: c[1])
+
+    above_floor = [c for c in candidates if c[1] >= floor_n]
+    if not above_floor:
+        return None
+
+    required_multiple = (current_n / target_n) ** (1 / remaining_rounds)
+    meets_speed = [c for c in above_floor if current_n / c[1] >= required_multiple]
+    if meets_speed:
+        return max(meets_speed, key=lambda c: c[1])
+
+    return min(above_floor, key=lambda c: c[1])
+
+
 def stop_reason(
     *,
     result_n: int,
@@ -104,7 +159,7 @@ def stop_reason(
     """종료 조건 4가지를 판정한다. 계속 돌아야 하면 `None`.
 
     ① `TARGET_REACHED` ② `FLOOR_REACHED`(다양성 하한) ③ `LOW_YIELD`(직전 라운드
-    대비 축소율이 하한 미만) ④ `MAX_ROUNDS`. `BUDGET_EXHAUSTED`(12초 예산 소진)는
+    대비 축소율이 하한 미만) ④ `MAX_ROUNDS`. `BUDGET_EXHAUSTED`(20초 예산 소진)는
     시간을 재는 호출자(라우터)가 직접 판정한다 — 이 함수는 시간을 모른다.
     """
     if result_n <= target_n:

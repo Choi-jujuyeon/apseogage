@@ -82,7 +82,7 @@ public final class OptimizationJobExecutor {
 			Instant deadline,
 			Clock clock) {
 		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense, tolerance,
-				deadline, clock, null, 0, 0, null).result();
+				deadline, clock, null, 0, 0, null, null).result();
 	}
 
 	/**
@@ -106,6 +106,13 @@ public final class OptimizationJobExecutor {
 	 *     한다</b>(DB 조회라면 주기를 제한할 것). {@code null}이면 취소를 확인하지 않는다.
 	 *     취소가 잡히면 예산 소진과 같은 경로로 탐색을 끊는다 — 부분 결과는 호출자가
 	 *     {@code searchComplete=false}로 보고 폐기한다(FR-JOB-008)
+	 * @param progressListener 축소 구간의 <b>단계 경계와 라운드 진행</b>을 알린다(AI-012).
+	 *     호출자(Worker)가 {@code JOB-01}의 {@code phase}를 채우는 데 쓴다.
+	 *     축소를 타면 {@code onReductionStarted} → {@code onRoundCompleted}* →
+	 *     {@code onSearchStarted} 순서로, <b>축소를 건너뛰거나 리듀서가 없어도
+	 *     {@code onSearchStarted}는 반드시 온다</b> — 그래야 단계가 준비 상태에 멈추지 않는다.
+	 *     {@code null}이면 아무 알림도 받지 않는다
+	 *     ({@link SearchSpaceReducer.RoundProgressListener#NO_OP}와 동치)
 	 */
 	public static ExecutionResult runWithReduction(
 			List<CardSnapshot> cards,
@@ -119,9 +126,10 @@ public final class OptimizationJobExecutor {
 			SearchSpaceReducer reducer,
 			long nTarget,
 			long nFloor,
-			BooleanSupplier cancelled) {
+			BooleanSupplier cancelled,
+			SearchSpaceReducer.RoundProgressListener progressListener) {
 		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense, tolerance,
-				deadline, clock, reducer, nTarget, nFloor, cancelled);
+				deadline, clock, reducer, nTarget, nFloor, cancelled, progressListener);
 	}
 
 	/**
@@ -406,7 +414,8 @@ public final class OptimizationJobExecutor {
 			SearchSpaceReducer reducer,
 			long nTarget,
 			long nFloor,
-			BooleanSupplier cancelled) {
+			BooleanSupplier cancelled,
+			SearchSpaceReducer.RoundProgressListener progressListener) {
 		Objects.requireNonNull(cards, "cards");
 		Objects.requireNonNull(baselineInput, "baselineInput");
 
@@ -457,11 +466,13 @@ public final class OptimizationJobExecutor {
 		Map<String, List<YearMonth>> effectiveMonthsByCard = rankedMonthsByCard;
 		boolean reduced = false;
 		int reductionRounds = 0;
+		SearchSpaceReducer.RoundProgressListener listener =
+				progressListener != null ? progressListener : SearchSpaceReducer.RoundProgressListener.NO_OP;
 		if (reducer != null) {
 			long n = AutoPlacementSearch.searchSpaceSize(rankedMonthsByCard);
 			if (n > nTarget) {
 				SearchSpaceReducer.Reduction reduction = reducer.reduce(new SearchSpaceReducer.ReductionRequest(
-						policy.profileType(), rankedMonthsByCard, scoresByCard, nTarget, nFloor));
+						policy.profileType(), rankedMonthsByCard, scoresByCard, nTarget, nFloor), listener);
 				if (reduction.applied()) {
 					effectiveMonthsByCard = reduction.reducedMonthsByCard();
 					reduced = true;
@@ -469,6 +480,10 @@ public final class OptimizationJobExecutor {
 				}
 			}
 		}
+		// 축소를 탔든(REDUCING) 건너뛰었든 여기서부터 전수 탐색이다 — 호출자가 단계를
+		// CALCULATING 으로 되돌린다(AI-012, REVIEW HIGH-1 정정). 이 신호가 없으면 축소가
+		// 끝난 뒤에도 phase 가 REDUCING 3/3 에 멈춰 진행률이 100% 인 채로 탐색이 돈다.
+		listener.onSearchStarted();
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				fixedCards, effectiveMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,

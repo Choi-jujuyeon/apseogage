@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -186,10 +187,61 @@ class OptimizationJobExecutorTest {
 				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
 		var withReduction = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, null, 200, 20, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, null, 200, 20, null, null);
 
 		assertThat(withReduction.result()).isEqualTo(plain);
 		assertThat(withReduction.reductionRounds()).isZero();
+	}
+
+	// ── AI-012 단계 전이 (Spec 2026-09-15-ai012-reduction-progress-streaming §구현범위 7, REVIEW HIGH-1) ──
+
+	@Test
+	@DisplayName("축소를 타면 REDUCING 신호 뒤에 탐색 시작 신호가 온다 — 축소 단계에 머물지 않는다")
+	void emitsReductionSignalsThenSearchSignal() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11),
+						YearMonth.of(2026, 12)));
+		var reduced = new SearchSpaceReducer.Reduction(
+				Map.of("card_a", List.of(YearMonth.of(2026, 10))), 1, true);
+		var listener = new RecordingListener();
+
+		OptimizationJobExecutor.runWithReduction(
+				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, new RecordingReducer(reduced), 1, 1, null,
+				listener);
+
+		// 마지막이 반드시 "search" 다 — 이게 빠지면 호출자가 phase 를 CALCULATING 으로
+		// 되돌리지 못해 전수 탐색 내내 REDUCING 3/3 (진행률 100%)이 떠 있는다.
+		assertThat(listener.signals).containsExactly("started:3", "round:1/3", "search");
+	}
+
+	@Test
+	@DisplayName("reducer가 없으면 REDUCING 없이 탐색 시작 신호만 온다")
+	void emitsOnlySearchSignalWhenReducerIsNull() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
+		var listener = new RecordingListener();
+
+		OptimizationJobExecutor.runWithReduction(
+				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, null, 200, 20, null, listener);
+
+		assertThat(listener.signals).containsExactly("search");
+	}
+
+	@Test
+	@DisplayName("N<=nTarget이라 축소를 건너뛰어도 탐색 시작 신호는 온다 — 단계가 준비에 멈추지 않는다")
+	void emitsSearchSignalEvenWhenReductionIsSkipped() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
+		var listener = new RecordingListener();
+
+		OptimizationJobExecutor.runWithReduction(
+				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
+				new RecordingReducer(SearchSpaceReducer.Reduction.notApplied()), 200, 20, null, listener);
+
+		assertThat(listener.signals).containsExactly("search");
 	}
 
 	@Test
@@ -201,7 +253,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 200, 20, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 200, 20, null, null);
 
 		assertThat(reducer.called).isFalse();
 		assertThat(result.reductionRounds()).isZero();
@@ -220,7 +272,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 1, 1, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 1, 1, null, null);
 
 		assertThat(reducer.called).isTrue();
 		assertThat(result.reductionRounds()).isEqualTo(2);
@@ -238,7 +290,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 1, 1, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 1, 1, null, null);
 
 		assertThat(reducer.called).isTrue();
 		assertThat(result.reductionRounds()).isZero();
@@ -374,9 +426,33 @@ class OptimizationJobExecutorTest {
 		}
 
 		@Override
-		public Reduction reduce(ReductionRequest request) {
+		public Reduction reduce(ReductionRequest request, RoundProgressListener progressListener) {
 			called = true;
+			// 실제 어댑터(AiServiceSearchSpaceReducer)와 같은 순서로 알린다 — 시작 신호를
+			// 내는 것은 라운드 상한을 아는 리듀서 쪽 책임이다(AI-012).
+			progressListener.onReductionStarted(3);
+			progressListener.onRoundCompleted(1, 3, 2);
 			return toReturn;
+		}
+	}
+
+	/** 리스너가 받은 신호를 순서대로 기록한다(AI-012 단계 전이 회귀). */
+	private static final class RecordingListener implements SearchSpaceReducer.RoundProgressListener {
+		final List<String> signals = new ArrayList<>();
+
+		@Override
+		public void onReductionStarted(int totalRounds) {
+			signals.add("started:" + totalRounds);
+		}
+
+		@Override
+		public void onRoundCompleted(int round, int totalRounds, long remainingN) {
+			signals.add("round:" + round + "/" + totalRounds);
+		}
+
+		@Override
+		public void onSearchStarted() {
+			signals.add("search");
 		}
 	}
 }
