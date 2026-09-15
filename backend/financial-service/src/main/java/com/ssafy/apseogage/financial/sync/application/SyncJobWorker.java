@@ -24,6 +24,11 @@ import com.ssafy.apseogage.financial.sync.infrastructure.SourceRecordEntity;
 import com.ssafy.apseogage.financial.sync.infrastructure.SourceRecordRepository;
 import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteEntity;
 import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteRepository;
+import com.ssafy.apseogage.financial.transaction.application.CashFlowEventWriter;
+import com.ssafy.apseogage.financial.transaction.application.CashFlowWriteResult;
+import com.ssafy.apseogage.financial.transaction.domain.BankTransactionNormalizer;
+import com.ssafy.apseogage.financial.transaction.domain.SourceRecordRef;
+import com.ssafy.apseogage.financial.transaction.domain.SourceRecordType;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -86,6 +91,8 @@ public class SyncJobWorker {
 	private final DataSourceCollectionRepository dataSourceCollection;
 	private final FinancialAccountCollectionRepository accountCollection;
 	private final ProviderAccountLocator locator;
+	private final CashFlowEventWriter cashFlow;
+	private final BankTransactionNormalizer bankNormalizer;
 	private final TransactionTemplate transaction;
 	private final ObjectMapper objectMapper;
 	private final SyncWorkerProperties properties;
@@ -95,6 +102,7 @@ public class SyncJobWorker {
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
 			DataSourceCollectionRepository dataSourceCollection,
 			FinancialAccountCollectionRepository accountCollection, ProviderAccountLocator locator,
+			CashFlowEventWriter cashFlow, BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
 			SyncWorkerProperties properties, Clock clock) {
 		this.jobs = jobs;
@@ -104,6 +112,8 @@ public class SyncJobWorker {
 		this.dataSourceCollection = dataSourceCollection;
 		this.accountCollection = accountCollection;
 		this.locator = locator;
+		this.cashFlow = cashFlow;
+		this.bankNormalizer = bankNormalizer;
 		this.transaction = transaction;
 		this.objectMapper = objectMapper;
 		this.properties = properties;
@@ -232,11 +242,15 @@ public class SyncJobWorker {
 	}
 
 	/**
-	 * 원본을 적재한다 — 청크 트랜잭션, 충돌한 청크만 건별 폴백.
+	 * 원본을 적재하고 공통 이벤트로 변환한다 — 청크 트랜잭션, 충돌한 청크만 건별 폴백.
 	 *
 	 * <p>건별로만 하면 커밋 수가 건수를 그대로 따라가고, 청크로만 하면 충돌 1건이 청크 전체를
 	 * 롤백시켜 성공분까지 날아간다. 증분의 Overlap Window 때문에 <b>충돌은 예외가 아니라
 	 * 일상</b>이라 폴백 경로가 실제로 자주 돈다.
+	 *
+	 * <p>{@code source_record} 와 {@code cash_flow_event} 를 같은 트랜잭션에 쓴다. 변환에
+	 * 필요한 금액·방향·적요는 {@link NormalizedTransaction} 에만 있고 {@code source_record}
+	 * 컬럼에는 없다 — 여기서 하지 않으면 나중에 다시 만들 수 없다 (BE-013).
 	 */
 	private void store(SyncJobWriteEntity job, FinancialAccountEntity account,
 			List<NormalizedTransaction> transactions, Counts counts) {
@@ -246,10 +260,11 @@ public class SyncJobWorker {
 			List<NormalizedTransaction> chunk =
 					transactions.subList(start, Math.min(start + chunkSize, transactions.size()));
 			try {
-				transaction.executeWithoutResult(status -> chunk.forEach(tx -> save(job, account, tx)));
+				transaction.executeWithoutResult(status -> chunk.forEach(tx -> save(job, account, tx, counts)));
 				counts.created += chunk.size();
 			} catch (DataIntegrityViolationException conflict) {
 				// 이 청크 어딘가에 이미 있는 거래가 섞였다. 어느 건인지는 모르므로 하나씩 다시 넣는다.
+				// 청크가 통째로 롤백됐으므로 이벤트도 같이 사라졌다 — 건별 경로가 다시 만든다.
 				storeOneByOne(job, account, chunk, counts);
 			}
 		}
@@ -260,17 +275,20 @@ public class SyncJobWorker {
 
 		for (NormalizedTransaction tx : chunk) {
 			try {
-				transaction.executeWithoutResult(status -> save(job, account, tx));
+				transaction.executeWithoutResult(status -> save(job, account, tx, counts));
 				counts.created++;
 			} catch (DataIntegrityViolationException duplicate) {
 				// 예외가 아니라 판정 결과다 — 같은 거래를 이미 갖고 있다는 뜻이다 (NFR-003).
 				counts.duplicate++;
+				backfill(job, tx, counts);
 			}
 		}
 	}
 
-	private void save(SyncJobWriteEntity job, FinancialAccountEntity account, NormalizedTransaction tx) {
-		records.saveAndFlush(SourceRecordEntity.bankTransaction(
+	private void save(SyncJobWriteEntity job, FinancialAccountEntity account,
+			NormalizedTransaction tx, Counts counts) {
+
+		SourceRecordEntity saved = records.saveAndFlush(SourceRecordEntity.bankTransaction(
 				job.businessId(),
 				job.dataSourceId(),
 				account.financialAccountId(),
@@ -284,6 +302,42 @@ public class SyncJobWorker {
 				// 해시할 원본이 없다. SourceRecordEntity javadoc 참고.
 				null,
 				clock.instant()));
+
+		normalize(job, saved.sourceRecordId(), tx, counts);
+	}
+
+	/**
+	 * 이미 있는 원본의 빠진 이벤트를 채운다.
+	 *
+	 * <p>이 경로가 있어서 <b>재수집이 곧 백필</b>이 된다. BE-004-2 가 적재한 원본들은
+	 * {@code cash_flow_event} 없이 {@code RECEIVED} 로 남아 있는데, 다시 수집하면
+	 * {@code source_record} 는 중복으로 걸러지므로 여기가 유일한 기회다.
+	 *
+	 * <p>충돌을 잡은 트랜잭션은 abort 상태라 그 안에서 조회할 수 없다. 새 트랜잭션을 연다.
+	 *
+	 * <p>원본을 못 찾으면 아무것도 하지 않는다 — 유니크 충돌의 상대가
+	 * {@code source_fingerprint} 쪽이었거나 다른 사업장의 행이라는 뜻이고, 둘 다 우리가
+	 * 건드릴 것이 아니다.
+	 */
+	private void backfill(SyncJobWriteEntity job, NormalizedTransaction tx, Counts counts) {
+		transaction.executeWithoutResult(status -> records
+				.findByBusinessIdAndDataSourceIdAndExternalRecordId(
+						job.businessId(), job.dataSourceId(), tx.externalRecordId())
+				.ifPresent(existing -> normalize(job, existing.sourceRecordId(), tx, counts)));
+	}
+
+	/** 원본 1건을 공통 이벤트로 옮긴다 (FR-NORM-001). 실패해도 던지지 않는다. */
+	private void normalize(SyncJobWriteEntity job, long sourceRecordId,
+			NormalizedTransaction tx, Counts counts) {
+
+		SourceRecordRef ref = new SourceRecordRef(
+				job.businessId(), job.storeId(), sourceRecordId, SourceRecordType.BANK_TRANSACTION);
+		CashFlowWriteResult result = cashFlow.write(bankNormalizer, ref, tx);
+		switch (result) {
+			case CREATED -> counts.normalized++;
+			case ALREADY_PRESENT -> counts.normalizedAlready++;
+			case FAILED -> counts.normalizeFailed++;
+		}
 	}
 
 	// ── 마무리 ──────────────────────────────────────────────────
@@ -294,6 +348,11 @@ public class SyncJobWorker {
 
 		CollectionOutcome outcome = progress.outcome();
 		String json = serialize(progress);
+
+		// 변환 결과는 sync_job 에 담을 컬럼이 없어 여기서 남긴다. 실패가 0 이 아니면
+		// 어느 원본인지는 CashFlowEventWriter 가 건별로 이미 적어 뒀다.
+		log.info("정규화 결과 jobId={} 생성={} 기존={} 실패={}",
+				job.publicId(), counts.normalized, counts.normalizedAlready, counts.normalizeFailed);
 
 		if (outcome == CollectionOutcome.FAILED) {
 			handleTotalFailure(job, workerId, progress.firstFailure());
@@ -475,6 +534,17 @@ public class SyncJobWorker {
 	private static final class Counts {
 		private long created;
 		private long duplicate;
+
+		/**
+		 * 변환 결과 (BE-013). {@code sync_job} 에 대응 컬럼이 없어 로그로만 남긴다 —
+		 * 컬럼을 늘리는 것은 계약 변경이라 이번 범위 밖이다.
+		 *
+		 * <p>{@code normalizedAlready} 가 큰 것은 정상이다. 재수집이 백필로 도는 중이거나
+		 * 이미 다 변환된 구간을 다시 훑은 것이다. {@code normalizeFailed} 만 사람이 봐야 한다.
+		 */
+		private long normalized;
+		private long normalizedAlready;
+		private long normalizeFailed;
 
 		/** 실패 건수는 <b>슬라이스</b> 수다. 실패한 조회의 거래 건수는 알 수 없다. */
 		long failed(StageProgress progress) {
