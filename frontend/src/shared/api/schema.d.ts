@@ -71,7 +71,7 @@ export interface paths {
         put?: never;
         /**
          * 파일 검증 (IMP-01)
-         * @description DELIVERY_SETTLEMENT / COUPANG_EATS XLSX, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.
+         * @description DELIVERY_SETTLEMENT / COUPANG_EATS XLSX 또는 POS_STANDARD / POS_STANDARD CSV, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.
          */
         post: operations["validate"];
         delete?: never;
@@ -659,9 +659,9 @@ export interface components {
             /** Format: binary */
             file: string;
             /** @enum {string} */
-            importType: "DELIVERY_SETTLEMENT";
+            importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
             /** @enum {string} */
-            platform: "COUPANG_EATS";
+            platform: "COUPANG_EATS" | "POS_STANDARD";
         };
         ColumnCheck: {
             missingColumns: string[];
@@ -675,7 +675,7 @@ export interface components {
         ImportValidationResponse: {
             validationId: string;
             /** @enum {string} */
-            importType: "DELIVERY_SETTLEMENT";
+            importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
             fileName: string;
             /** Format: int32 */
             totalRows: number;
@@ -1250,7 +1250,7 @@ export interface components {
         ImportResultResponse: {
             importId: string;
             /** @enum {string} */
-            importType: "DELIVERY_SETTLEMENT";
+            importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
             /** @enum {string} */
             status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
             /** Format: int32 */

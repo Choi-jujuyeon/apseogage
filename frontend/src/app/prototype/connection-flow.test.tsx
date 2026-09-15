@@ -1,11 +1,17 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSession } from '@/features/auth/session'
+import { useSelectedBusiness } from '@/features/business'
 import { PrototypeV7App } from './PrototypeV7App'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  useSession.getState().clear()
+  useSelectedBusiness.getState().clear()
+  sessionStorage.clear()
   window.location.hash = ''
 })
 beforeEach(() => {
@@ -58,6 +64,50 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(await screen.findByText('정산.csv')).toBeInTheDocument()
     expect(screen.getByText('현재 쿠팡이츠 XLSX 양식만 저장할 수 있어요. 이 파일은 지원하지 않아요.')).toBeInTheDocument()
     expect(screen.queryByText(/정산 48건|3,180,000/)).not.toBeInTheDocument()
+  })
+
+  it('기존 POS 패널 안에서 표준 CSV fallback을 제공하고 외부 연결이나 분석 준비로 표시하지 않는다', async () => {
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    const { container } = render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    const input = screen.getByLabelText('POS 표준 CSV 파일 선택')
+    await user.upload(input, new File(['salesDate,amount'], 'pos.csv', { type: 'text/csv' }))
+    expect(await screen.findByText('pos.csv')).toBeInTheDocument()
+    expect(screen.getByText(/POS 표준 CSV만 지원/)).toBeInTheDocument()
+    expect(screen.getAllByText(/외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요/).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText(/필수 열: 영업일자·결제수단·총매출금액·주문건수/)).toBeInTheDocument()
+    expect(screen.getByText(/상품별 내역은 제공하지 않아요/)).toBeInTheDocument()
+    expect(screen.queryByText(/POS 연결 완료|분석 준비 완료/)).not.toBeInTheDocument()
+    expect(container.querySelector('input[accept=".csv"]')).toBe(input)
+  })
+
+  it('저장 전 검증에서 알 수 없는 열과 중복 후보를 실제 행에 보여준다', async () => {
+    useSession.getState().signIn({ accessToken: 'test-token', refreshToken: 'test-refresh', user: { userId: 'usr_real', email: null, nickname: 'test' } }, false)
+    useSelectedBusiness.getState().select('biz_real')
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      requests.push(path)
+      if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_real', primaryStoreId: 'str_real', name: '우리 가게', role: 'OWNER' }] })
+      if (path.endsWith('/validate')) return Response.json({
+        validationId: 'val_review', importType: 'POS_STANDARD', fileName: 'pos.csv', totalRows: 2, validRows: 2, errorRows: 0,
+        columnCheck: { missingColumns: [], unknownColumns: ['memo', 'manager'] }, errors: [],
+        duplicateCheck: { duplicatedRows: 1, crossFileIdentityVerified: false }, expiresAt: '2099-01-01T00:00:00Z',
+      })
+      throw new Error(path)
+    }))
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    await user.upload(screen.getByLabelText('POS 표준 CSV 파일 선택'), new File(['rows'], 'pos.csv', { type: 'text/csv' }))
+    const submit = screen.getByRole('button', { name: /POS 파일 확인하고 저장하기/ })
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+    expect(await screen.findByText('알 수 없는 열: memo · manager')).toBeInTheDocument()
+    expect(screen.getByText('정상 2행에는 중복 후보 1행이 포함돼요. 저장할 때 제외될 수 있어요.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '안내 확인 후 저장' })).toBeInTheDocument()
+    expect(requests.some(path => path.endsWith('/imports'))).toBe(false)
   })
 
   it.each([true, false])('코드 복사 성공 여부를 정직하게 안내한다: %s', async (success) => {

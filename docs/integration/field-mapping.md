@@ -268,6 +268,20 @@ long toWon(double v) {
 
 ## 7. POS → `pos_daily_sales`
 
+### 2026-09-15 · S15P21A308-241 / BE-010 공통 Import 연결
+
+공개 `POS_STANDARD/POS_STANDARD`는 `file_type=POS_SALES`, `provider=POS_STANDARD_FILE`,
+`source_type=POS`로 매핑한다. 원본을 S3에 저장하고 1시간 검증·Job/Outbox·Batch로 처리한다.
+새 DDL 없이 기존 BE-007 계보/지문과 V6 검증/결과 컬럼을 사용한다. 파일 저장 소스는
+DISCONNECTED이며 외부 POS 연결 완료로 바꾸지 않는다. 공개 파일은 매장코드를 비우고
+권한 확인된 선택 매장을 사용한다. 기존 내부 verifiedStoreCode 계약은 유지한다.
+
+소스 간 같은 매장·영업일·결제수단의 동일 집계는 제외, 상충 값은 오류다. 기존 source_record의
+최초 원본 참조를 유지한다. Batch에서 잠금 아래 재확인하고 SKIP/ABORT 선택을 적용한다.
+일별 매출 저장 결과와 CSV 기간을 반환하지만 현금흐름은 `createdEvents=0/NOT_APPLIED`다.
+기존 중복 데이터 정리·향후 실시간 POS/Twin 대사는 별도다.
+[구현 Spec](../specs/2026-09-15-import-validation-be010.md).
+
 ### 2026-09-14 · BE-007 표준 파일 저장 구현
 
 S15P21A308-236의 [Spec](../specs/2026-09-14-pos-standard-import-be007.md)은 등록된

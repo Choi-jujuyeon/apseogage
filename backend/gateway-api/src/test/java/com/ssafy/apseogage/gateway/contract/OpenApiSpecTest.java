@@ -89,6 +89,11 @@ class OpenApiSpecTest {
 		assertThat(validate.path("parameters").toString()).doesNotContain("importType", "platform", "requestId");
 		assertThat(validate.path("requestBody").toString()).contains("multipart/form-data", "ImportValidationRequest");
 		assertThat(schemas.path("ImportValidationRequest").path("required").toString()).contains("file", "importType", "platform");
+		var upload = schemas.path("ImportValidationRequest").path("properties");
+		assertThat(upload.path("importType").path("enum").toString()).contains("DELIVERY_SETTLEMENT", "POS_STANDARD");
+		assertThat(upload.path("platform").path("enum").toString()).contains("COUPANG_EATS", "POS_STANDARD");
+		assertThat(schemas.path("ImportValidationResponse").path("properties").path("importType").path("enum").toString())
+				.contains("DELIVERY_SETTLEMENT", "POS_STANDARD");
 
 		Files.createDirectories(OUTPUT.getParent());
 		Files.writeString(

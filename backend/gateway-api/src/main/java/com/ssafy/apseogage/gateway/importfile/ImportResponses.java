@@ -10,7 +10,7 @@ import java.util.List;
 /** Public allowlist. Private Financial wrappers and future storage fields never leave this boundary. */
 public final class ImportResponses {
     private ImportResponses() {}
-    public enum ImportType { DELIVERY_SETTLEMENT }
+    public enum ImportType { DELIVERY_SETTLEMENT, POS_STANDARD }
     public enum Status { QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
     public enum JobType { IMPORT }
     public enum ErrorRowPolicy { ABORT_ALL, SKIP_ERROR_ROWS }
@@ -19,8 +19,8 @@ public final class ImportResponses {
     public static final class NullValue { private NullValue() {} }
     @Schema(name="ImportValidationRequest",requiredProperties={"file","importType","platform"})
     public record Upload(@Schema(type="string",format="binary") String file,
-        @Schema(allowableValues={"DELIVERY_SETTLEMENT"}) String importType,
-        @Schema(allowableValues={"COUPANG_EATS"}) String platform) {}
+        @Schema(allowableValues={"DELIVERY_SETTLEMENT","POS_STANDARD"}) String importType,
+        @Schema(allowableValues={"COUPANG_EATS","POS_STANDARD"}) String platform) {}
     @Schema(name="ImportIntakeRequest",requiredProperties={"validationId","errorRowPolicy"})
     public record Intake(String validationId, ErrorRowPolicy errorRowPolicy) {}
     @JsonIgnoreProperties(ignoreUnknown=true)

@@ -52,6 +52,21 @@ class DeliveryImportGatewayTest {
         assertThat(headers.get("X-user-id")).containsExactly("7");assertThat(headers.get("Content-type").getFirst()).contains("boundary=");
         assertThat(body).contains("COUPANG_EATS",new String(new byte[]{1,2,3},StandardCharsets.UTF_8));
     }
+    @Test void acceptsOnlyThePosStandardTypeAndPlatformPair() throws Exception {
+        response="{\"validationId\":\"val_pos\",\"importType\":\"POS_STANDARD\",\"totalRows\":1,\"validRows\":1,\"errorRows\":0}";
+        mvc.perform(multipart(base+store+"/validate").file(new MockMultipartFile("file","pos.csv","text/csv","salesDate,amount".getBytes(StandardCharsets.UTF_8)))
+            .param("importType","POS_STANDARD").param("platform","POS_STANDARD")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.importType").value("POS_STANDARD"));
+        assertThat(body).contains("POS_STANDARD","salesDate,amount");
+
+        calls=0;
+        mvc.perform(multipart(base+store+"/validate").file(new MockMultipartFile("file","pos.csv","text/csv",new byte[]{1}))
+            .param("importType","POS_STANDARD").param("platform","COUPANG_EATS")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isBadRequest());
+        assertThat(calls).isZero();
+    }
     @Test void inaccessibleStoreNeverReachesFinancial() throws Exception {
         mvc.perform(get(base+"/stores/str_other/imports/imp_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isNotFound());assertThat(calls).isZero();
@@ -110,6 +125,27 @@ class DeliveryImportGatewayTest {
         mvc.perform(get(base+"/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("JOB_NOT_FOUND"))
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret"))));
+    }
+    @Test void validationErrorsKeepOnlyBoundedPublicFieldAndReasonDetails() throws Exception {
+        statusCode=422;
+        response="{\"code\":\"FILE_COLUMN_MISSING\",\"message\":\"private parser message\",\"details\":["
+            +"{\"field\":\"salesDate\",\"reason\":\"\uD544\uC218 \uC5F4\uC774 \uC5C6\uC5B4\uC694.\",\"value\":\"raw customer data\"},"
+            +"{\"field\":\"\",\"reason\":\"must be discarded\"},"
+            +"{\"field\":\"amount\",\"reason\":\""+"x".repeat(241)+"\"}]}";
+        mvc.perform(multipart(base+store+"/validate").file(new MockMultipartFile("file","pos.csv","text/csv",new byte[]{1}))
+            .param("importType","POS_STANDARD").param("platform","POS_STANDARD")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("FILE_COLUMN_MISSING"))
+            .andExpect(jsonPath("$.details.length()").value(1))
+            .andExpect(jsonPath("$.details[0].field").value("salesDate"))
+            .andExpect(jsonPath("$.details[0].reason").value("\uD544\uC218 \uC5F4\uC774 \uC5C6\uC5B4\uC694."))
+            .andExpect(jsonPath("$.details[0].value").isEmpty())
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("raw customer data"))))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private parser message"))));
+
+        response="{\"code\":\"IMPORT_HAS_ERROR_ROWS\",\"details\":[{\"field\":\"secret\",\"reason\":\"internal\"}]}";
+        mvc.perform(get(base+store+"/imp_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details").isEmpty());
     }
     @Test void unavailableIs503() throws Exception {
         statusCode=500;response="private SQL";

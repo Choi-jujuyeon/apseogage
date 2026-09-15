@@ -1,4 +1,9 @@
-# Internal — 쿠팡이츠 명세 Import
+# Internal — 파일 Import
+
+2026-09-15 추가: S15P21A308-241 / BE-010(FR-DATA-005·010·011)은 같은 FIN-I11~15를
+`POS_STANDARD/POS_STANDARD` CSV에도 사용한다. 경로·권한 헤더·Job wrapper·이벤트는 유지한다.
+[BE-010 Spec](../../specs/2026-09-15-import-validation-be010.md)의 공개 유형→DB 유형 매핑,
+부분 저장·중복 대사·파일 소스 DISCONNECTED 규칙을 적용한다. 새 내부 API ID나 마이그레이션은 없다.
 
 S15P21A308-240 / BE-009 · FR-DATA-009~011, FR-NORM-001·003, FR-JOB-003~006.
 제공: Financial API / 실행: Financial Batch / 소비: Gateway. 사용자 승인 구현 범위이며 팀 전체 READY는 별도다.
@@ -7,7 +12,7 @@ S15P21A308-240 / BE-009 · FR-DATA-009~011, FR-NORM-001·003, FR-JOB-003~006.
 
 | ID | Method / 경로 | 본문·응답 |
 |---|---|---|
-| FIN-I11 | POST `/internal/imports/validate` | multipart `file`, `importType=DELIVERY_SETTLEMENT`, `platform=COUPANG_EATS`; IMP-01 검증 응답 |
+| FIN-I11 | POST `/internal/imports/validate` | multipart `file`; `DELIVERY_SETTLEMENT/COUPANG_EATS` XLSX 또는 `POS_STANDARD/POS_STANDARD` CSV; IMP-01 검증 응답 |
 | FIN-I12 | POST `/internal/imports` | `{validationId,errorRowPolicy}`; 202 신규/200 멱등 재조회 `{jobId,type,status}` |
 | FIN-I13 | GET `/internal/imports/{importId}` | IMP-03 저장 결과. 기간은 nullable, 현금흐름은 NOT_APPLIED |
 | FIN-I14 | GET `/internal/import-jobs/{jobId}` | 아래 Private Job wrapper |
@@ -54,6 +59,11 @@ Financial Outbox의 동일 commit 이후다. Batch는 원본 SHA와 고정된 �
 ABORT_ALL과 오류 행은 실행422다. SKIP_ERROR_ROWS의 제외 수는 오류가 있는 실제 행 수다.
 S3/DB 장애는 성공으로 대체하지 않는다. 저장 완료 전에는 완료 문구와 진행률100을 노출하지 않는다.
 검증되지 않은 금액/원본 셀/스토리지 위치/내부 PK는 공개 응답이나 오류 로그에 담지 않는다.
+
+POS는 UTF-8/행 수 제한을 검사하고 기존 JSON 컬럼에 열·제외 행·중복 후보 정보를 보관한다.
+과거 배달 오류 배열과 해시도 읽는다. 공유 사업장 잠금 아래 일별 집계를 다른 소스와 대조한 뒤
+source_record·pos_daily_sales·결과·Job·processed_event를 같은 트랜잭션으로 저장한다.
+POS의 기간은 원본 영업일자에서 계산한다. 두 파일 유형 모두 `createdEvents=0/NOT_APPLIED`다.
 
 배포 시에는 소비자와 private 권한 매핑을 먼저 준비하고 공개 업로드를 연다.
 공유/운영 환경 배포와 실제 사용자 원본의 완전한 호환성은 코드/합성 데이터 검증과 구분한다.

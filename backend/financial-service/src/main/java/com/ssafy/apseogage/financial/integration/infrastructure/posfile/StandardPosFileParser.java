@@ -63,6 +63,25 @@ public class StandardPosFileParser {
 	 *                         {@code pos_daily_sales.store_id} 가 NOT NULL 이라 필수다
 	 */
 	public Result parse(Long businessId, String defaultStoreCode, InputStream content) {
+		return parse(businessId, defaultStoreCode, content, false);
+	}
+
+	/** Public file scope comes only from the selected authorized store, never from a merchant code. */
+	public Result parsePublicFile(Long businessId, InputStream content) {
+		return parse(businessId, "SELECTED_STORE", content, true);
+	}
+
+	public record Columns(List<String> missing, List<String> unknown) {}
+	public Columns columns(String headerLine) {
+		String[] header = strictCsv(stripBom(headerLine));
+		Map<String, Integer> index = headerIndex(header);
+		Set<Integer> known = new HashSet<>(index.values());
+		List<String> unknown = new ArrayList<>();
+		for (int i=0; i<header.length; i++) if (!known.contains(i)) unknown.add(header[i].trim());
+		return new Columns(REQUIRED.stream().filter(c -> !index.containsKey(c)).toList(), List.copyOf(unknown));
+	}
+
+	private Result parse(Long businessId, String defaultStoreCode, InputStream content, boolean publicFile) {
 		if (businessId == null) {
 			throw new IllegalArgumentException("businessId 는 필수다 — 데이터 격리는 조회 시점에 강제한다");
 		}
@@ -111,23 +130,28 @@ public class StandardPosFileParser {
 				}
 				rowNumber++;
 				total++;
+				int resultRowNumber=publicFile?sourceLineNumber:rowNumber;
 				try {
 					String[] cells = strictCsv(line);
 					if (cells.length != columnCount) {
 						throw new RowException(null, "헤더와 데이터의 열 수가 다르다");
 					}
+					String merchant = cell(index, cells, "매장코드");
+					if (publicFile && merchant != null && !merchant.isBlank()) {
+						throw new RowException("매장코드", "매장 코드의 소유를 확인할 수 없습니다. 매장코드를 비우면 선택한 매장에 저장됩니다.");
+					}
 					NormalizedPosDailySales row = toRow(businessId, defaultStoreCode, index, cells);
 					String key = row.storeCode() + "|" + row.salesDate() + "|" + row.paymentMethod();
-					if (!seen.add(key)) {
-						invalid.add(new InvalidRow(rowNumber, "매장코드, 영업일자, 결제수단",
+					if (!seen.add(key) && !publicFile) {
+						invalid.add(new InvalidRow(resultRowNumber, "매장코드, 영업일자, 결제수단",
 								"같은 매장·일자·결제수단이 두 번 있다"));
 						continue;
 					}
 					valid.add(row);
-					sourceRows.add(new ParsedRow(rowNumber, sourceLineNumber, line, row));
+					sourceRows.add(new ParsedRow(resultRowNumber, sourceLineNumber, line, row));
 				}
 				catch (RowException e) {
-					invalid.add(new InvalidRow(rowNumber, e.column, e.getMessage()));
+					invalid.add(new InvalidRow(resultRowNumber, e.column, e.getMessage()));
 				}
 			}
 		}

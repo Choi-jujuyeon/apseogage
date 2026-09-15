@@ -1,5 +1,51 @@
 # 현재 개발 기준
 
+## 2026-09-15 12:11 KST · S15P21A308-241 / BE-010 발행 전 재검증
+
+사용자가 BE-010 구현과 검증 문서의 커밋·푸시를 요청했다.
+FR-DATA-005·010·011, FR-NORM-001·003, FR-JOB-003~006, NFR-014, BR-001·002 범위의
+31개 파일을 `feature/be-import-validation-flow-S15P21A308-241`에서 함께 발행한다.
+구현 기준은 Develop `4b7a1af`다. 새로 fetch한 Develop `bc4a292`는 39개 커밋 앞서며,
+겹치는 `onboarding.tsx`와 `open-issues.md`는 정규화한 별도 사본의 3-way 검사에서 충돌이 없다.
+최신 Develop을 로컬 병합하거나 통합 검증한 것은 아니다.
+
+이번 발행 단계에서 Financial 197 suites / 1,290 tests, Gateway 27 suites / 213 tests를
+캐시 없이 다시 실행해 실패·오류·생략 0 및 두 서비스 bootJar 성공을 확인했다(3분 30초).
+프론트 전체 49 suites / 557 tests, 타입 검사·린트·빌드와 새 OpenAPI 타입 일치도 통과했다.
+아래 실제 공개 HTTP·브라우저 증거는 구현 단계의 실행이며 발행 단계에서 반복하지 않았다.
+기존 경고와 원격 Pipeline·공유 배포·외부 POS의 미검증 범위는
+[검증 기록](reviews/2026-09-15-import-validation-be010-verification.md)을 따른다.
+원래 418 작업과 ai.zip을 보존했으며 MR 생성·병합·Jira 상태 수동 변경은 발행 범위에 없다.
+
+## 2026-09-15 11:22 KST · S15P21A308-241 / BE-010 표준 POS Import·기존 화면 연결
+
+사용자가 인계한 BE-010을 Develop `4b7a1af` 기반의 기존 작업 폴더에서 구현했다.
+FR-DATA-005·010·011, FR-NORM-001·003, FR-JOB-003~006, NFR-014, BR-001·002를 적용한다.
+브랜치는 `feature/be-import-validation-flow-S15P21A308-241`이며 변경은 미커밋이다.
+
+BE-007 파서/저장소와 병합된 BE-009 원본·검증·Job/Outbox·Batch를 재사용해
+`POS_STANDARD/POS_STANDARD` CSV를 기존 공개 IMP-01~03에 연결했다. 인증된 매장에 원본과
+일별 매출을 저장하고, 열/행 오류·전체 중단/정상 행 저장·동일 파일/다른 소스 중복·재시도를 처리한다.
+동일 매장·일자·결제수단의 같은 집계는 제외하고 다른 값은 오류로 기존 데이터를 보존한다.
+기존 BE-007 검증 메타데이터 없는 파일의 재업로드 오류도 409로 보완했다.
+
+기존 560px POS 패널에 표준 CSV 입력을 연결했다. 검증 안내·오류 행 선택·중복 후보·Job 결과와
+사용자/사업장/매장별 복원을 지원하며 POS/배달 복원은 분리한다. 파일 소스는 DISCONNECTED,
+`createdEvents=0/NOT_APPLIED`다. 외부 POS 연결이나 현금흐름/Twin 반영 완료를 뜻하지 않는다.
+
+이번 직접 검증: Financial 197 suites / 1,290 tests, Gateway 27 suites / 213 tests 모두 실패·오류·생략 0,
+bootJar 성공. 프론트 전체 49 suites / 556 tests 이후 UI 보완 관련 2 suites / 24 tests와
+타입 검사·린트·빌드를 다시 통과했다. 서로 겹치는 실행의 건수를 합산하지 않는다.
+실제 공개 HTTP 15개·저장소 장애/자식 Job 재시도 4개를 통과했고 합성 10,000행은 공개 검증부터
+Kafka/Batch/DB 성공 결과까지 2,264ms였다. 브라우저에서 오류·중복 안내, 1/1/1 저장 결과와
+새로고침 복원을 확인했다. UI 보완 재검토와 전체 최종 리뷰도 승인됐으며 남은 중대한 지적은 없다.
+
+요구사항·통합 정의서·IMP/JOB/내부 계약·Event 설명·연동 이슈·Spec을 맞췄다.
+고정 아키텍처·ERD/소유권·기존 V6와 다른 마이그레이션·이벤트 필드는 변경하지 않았다.
+원래 418의 HEAD/status/20개 파일 해시와 무관한 ai.zip은 보존했다. 커밋·푸시·병합·MR/Jira 상태 변경은 없다.
+범위와 기존 경고는 [검증 기록](reviews/2026-09-15-import-validation-be010-verification.md),
+[구현 Spec](specs/2026-09-15-import-validation-be010.md)을 따른다. 공유 배포·실제 외부 POS·기존 중복 데이터 정리는 별도다.
+
 ## 2026-09-15 09:57 KST · S15P21A308-240 / BE-009 MR 충돌·병합 회귀 해소
 
 사용자 MR 충돌 수정 요청으로 기존 240 브랜치 `860b9a9`에 최신 Develop `d784499`를 반영했다.

@@ -2,8 +2,11 @@ package com.ssafy.apseogage.gateway.importfile;
 
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
+import com.ssafy.apseogage.gateway.common.error.ErrorResponse;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
@@ -20,6 +23,9 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class RestDeliveryImportClient {
     public static final int MAX_BYTES=20*1024*1024;
+    private static final int MAX_PUBLIC_DETAILS=20;
+    private static final int MAX_PUBLIC_FIELD_LENGTH=80;
+    private static final int MAX_PUBLIC_REASON_LENGTH=240;
     private final RestClient client;
     private final ObjectMapper mapper;
     public record Scope(long userId,long businessId,Long storeId,String requestId) {
@@ -41,7 +47,7 @@ public class RestDeliveryImportClient {
         catch(IOException e) { throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE); }
         if(bytes.length>MAX_BYTES) throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
         var form=new LinkedMultiValueMap<String,Object>();
-        String filename=file.getOriginalFilename()==null?"upload.xlsx":file.getOriginalFilename();
+        String filename=file.getOriginalFilename()==null?("POS_STANDARD".equals(type)?"upload.csv":"upload.xlsx"):file.getOriginalFilename();
         // Filename cannot inject multipart headers; FormHttpMessageConverter generates a new boundary.
         String safeName=filename.replace('\r','_').replace('\n','_').replace('"','_');
         form.add("file",new ByteArrayResource(bytes){@Override public String getFilename(){return safeName;}});
@@ -84,15 +90,33 @@ public class RestDeliveryImportClient {
             return new Reply<>(response.getStatusCode().value(),mapper.readTree(response.getBody()));
         } catch(HttpClientErrorException e) {
             ErrorCode code=ErrorCode.SERVICE_UNAVAILABLE;
+            List<ErrorResponse.FieldError> details=List.of();
             try {
-                String name=mapper.readTree(e.getResponseBodyAsString()).path("code").asText();
+                JsonNode error=mapper.readTree(e.getResponseBodyAsString());
+                String name=error.path("code").asText();
                 ErrorCode candidate=ErrorCode.valueOf(name);
-                if(candidate.status().value()==e.getStatusCode().value()) code=candidate;
+                if(candidate.status().value()==e.getStatusCode().value()) {
+                    code=candidate;
+                    details=publicValidationDetails(candidate,error.path("details"));
+                }
             } catch(RuntimeException ignored) { /* malformed/unknown errors fail closed, never echo raw text */ }
-            throw new BusinessException(code);
+            throw new BusinessException(code,details);
         } catch(RestClientException e) { throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE); }
         catch(BusinessException e) { throw e; }
         catch(RuntimeException e) { throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE); }
+    }
+    private static List<ErrorResponse.FieldError> publicValidationDetails(ErrorCode code,JsonNode details) {
+        if((code!=ErrorCode.FILE_COLUMN_MISSING && code!=ErrorCode.UNSUPPORTED_FILE_TYPE) || !details.isArray()) return List.of();
+        var safe=new ArrayList<ErrorResponse.FieldError>();
+        for(JsonNode detail:details) {
+            if(safe.size()>=MAX_PUBLIC_DETAILS) break;
+            if(!detail.isObject() || !detail.path("field").isTextual() || !detail.path("reason").isTextual()) continue;
+            String field=detail.path("field").asText();
+            String reason=detail.path("reason").asText();
+            if(field.isBlank() || reason.isBlank() || field.length()>MAX_PUBLIC_FIELD_LENGTH || reason.length()>MAX_PUBLIC_REASON_LENGTH) continue;
+            safe.add(ErrorResponse.FieldError.of(field,reason));
+        }
+        return List.copyOf(safe);
     }
     private static String segment(String id) {
         if(id==null || !id.matches("[A-Za-z0-9_]+")) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
