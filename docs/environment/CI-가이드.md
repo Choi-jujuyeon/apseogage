@@ -3,14 +3,15 @@
 > **CI 가 빨간 X 로 떴을 때 뭘 보면 되는지**를 정리한 문서입니다.
 > 파이프라인 정의는 저장소 루트의 `.gitlab-ci.yml` 하나입니다.
 >
-> ⚠ **2026-09-01 변경**: CI 는 이제 **머지된 뒤 `Develop` 에서만** 돕니다.
-> MR 화면에는 파이프라인이 뜨지 않습니다. 자세한 이유는 아래 "언제 도는가".
+> **2026-09-15 · S15P21A308-424 / NFR-026**: MR 생성·갱신과 `Develop`/기본 브랜치에서 검사하도록 변경했습니다.
+> 이 문서는 해당 변경이 포함된 브랜치의 동작입니다. 발행·Runner 실행·프로젝트 설정 적용 여부는
+> [424 검증 기록](../reviews/2026-09-15-mr-ci-nfr026-verification.md)을 확인합니다.
 
 ---
 
 ## CI 가 하는 일
 
-`Develop` 에 머지되면, GitLab 이 우리 코드를 받아서 **테스트를 대신 돌려봅니다.**
+MR 을 열거나 갱신하면 GitLab 이 변경 영역의 검사를 실행합니다. 병합 후 `Develop` 검사도 유지합니다.
 
 왜 필요하냐면 — 사람은 "내가 고친 부분"만 확인합니다. 내가 고친 코드가 **남의 코드를 깼는지**는
 전체 테스트를 돌려보기 전엔 모릅니다. 그런데 매번 전체를 돌리는 사람은 없습니다.
@@ -21,7 +22,7 @@
 
 | ID | 항목 | 검증 방법 |
 |---|---|---|
-| NFR-026 | 핵심 계산·제약·AI Schema 에 자동 테스트가 있어야 한다 | **CI 통과** |
+| NFR-026 | 핵심 계산·제약·카드 입력 검증·AI 설명 근거에 자동 테스트가 있어야 한다 | **CI 통과** |
 
 즉 CI 는 "있으면 좋은 것"이 아니라 요구사항의 **합격 기준 그 자체**입니다.
 
@@ -29,16 +30,21 @@
 
 ## 지금 CI 가 검사하는 것
 
-파이프라인에는 job 이 5개 있습니다. **바뀐 영역의 job 만** 생성되고, Runner 설정상 **2개씩 병렬**로 돕니다.
-하나가 실패해도 나머지는 끝까지 돌기 때문에 "프론트만 깨진 건지, 전부 깨진 건지"를 한 번에 알 수 있습니다.
+정의된 job 은 7개입니다. 무거운 검사는 변경 영역에 따라 선택하고, 가벼운 `parity` 는 항상 실행합니다.
+`contract` 는 `backend` 성공과 OpenAPI artifact 를 기다립니다. 다른 작업의 실행 시점은 stage/needs 와 Runner 가용량을 따릅니다.
+현재 Runner 수·동시 실행 수는 GitLab/운영 설정에서 별도로 확인합니다. 과거 기록을 현재 운영값으로 단정하지 않습니다.
 
-| job | 검사 내용 | 개수 | 언제 도나 |
-|---|---|---|---|
-| **backend** | `./gradlew test` — 단위 + 통합 테스트 | 177개 | `backend/**` 등이 바뀌면 |
-| **frontend** | `npm ci` → 타입검사 → 린트 → 테스트 → 빌드 | 21개 | `frontend/**` 가 바뀌면 |
-| **ai** | `uv sync --frozen` → `pytest` | 2개 | `ai/**` 가 바뀌면 |
-| **compose** | `docker compose config` — local / prod 양쪽 | 2개 파일 | compose·`infra/**`·`.env.example` 이 바뀌면 |
-| **contract** | API 명세 ↔ 프론트 타입 드리프트 | 1개 | backend 와 같은 조건 (backend artifact 를 씀) |
+| job | 검사 내용 | 언제 도나 |
+|---|---|---|
+| **seed-fixture** | 생성기와 커밋된 Seed 산출물 일치 | `infra/seed/**` 변경 |
+| **backend** | `./gradlew test --rerun-tasks --no-build-cache` — 단위 + 통합 테스트 실제 실행 | backend·Gradle·Seed·공개 API 타입 변경 |
+| **frontend** | `npm ci` → 타입검사 → 린트 → 테스트 → 빌드 (CI 선택 규칙 회귀 검사 포함) | `frontend/**` 변경 |
+| **ai** | `uv sync --frozen` → `pytest` | `ai/**` 변경 |
+| **compose** | `docker compose config` — local / prod 양쪽 | compose·`infra/**`·`.env.example` 변경 |
+| **contract** | backend OpenAPI 명세 ↔ 프론트 타입 드리프트 | backend 와 같은 조건 |
+| **parity** | AI 계약 검증 코드의 서비스 간 복제 정합 | 허용된 모든 파이프라인 |
+
+`.gitlab-ci.yml` 변경은 7개 검사를 모두 선택합니다. 테스트 개수는 각 실행의 리포트를 확인합니다.
 
 ### backend 안에는 이런 것들이 들어 있습니다
 
@@ -55,30 +61,27 @@
 ## 언제 도는가
 
 ```
-Develop 에 머지됐을 때        →  돈다
-MR 을 열거나 push 했을 때     →  안 돈다
-개인 브랜치에 push            →  안 돈다
+MR 생성·새 커밋 push          →  변경 영역 검사 + parity
+Develop / 기본 브랜치 push    →  변경 영역 검사 + parity
+일반 작업 브랜치 push         →  별도 push 파이프라인 없음
+태그 push                    →  없음
 ```
 
-**MR 단계에서는 아무것도 돌지 않습니다.** 머지하고 나서 결과를 봅니다.
+MR 파이프라인은 `CI_PIPELINE_SOURCE == "merge_request_event"` 로 허용합니다.
+일반 작업 브랜치 push 는 workflow 에서 제외하므로 같은 작업 브랜치에 push/MR 파이프라인이 중복 생성되지 않습니다.
+`Develop`/기본 브랜치의 기존 수동·예약 실행은 유지합니다. push/MR 비교 정보가 없는 실행에서는 `changes` 가 참으로 평가되어 전체 검사가 선택될 수 있습니다.
 
-이 팀은 MR 파이프라인 결과를 기다리지 않고 머지하기 때문에
-(`Pipelines must succeed` 가 꺼져 있습니다), 결과가 나오기도 전에 무의미해지는
-파이프라인이 Runner 를 25분씩 잡아먹고 있었습니다.
+MR 의 변경 파일은 대상 브랜치와 비교하고, branch push 는 이전 커밋과 비교합니다.
+일반 MR 파이프라인은 소스 브랜치를 검사하므로 대상 브랜치와 합친 결과의 검증까지 자동 보장하지 않습니다.
+병합 직전 최신 대상과의 호환성을 확인합니다. Merged results pipelines 활성화는 이번 변경에 포함하지 않습니다.
 
-연달아 머지하면 앞의 파이프라인은 **자동으로 취소되고 마지막 것만** 돕니다.
-5번 연속 머지해도 검사는 한 번입니다.
+문서만 변경한 경우에도 `parity` 가 실행되어 빈 파이프라인으로 남지 않습니다.
+`parity.rules` 를 지우면 규칙 없는 job 의 기본 MR 제외 동작이 적용되므로 `when: on_success` 를 명시합니다.
+프로젝트의 `Auto-cancel redundant pipelines` 설정과 모든 job 의 `interruptible: true` 를 함께 사용하면
+같은 브랜치/MR 에 새 커밋이 왔을 때 오래된 실행을 줄일 수 있습니다. 서로 다른 MR 을 모두 취소하는 기능은 아닙니다.
 
-### 그래서 실패를 언제 아나
-
-머지한 뒤입니다. `Develop` 이 잠시 빨간불일 수 있습니다.
-
-**운영은 안전합니다.** 배포는 `infra/deploy.sh` 가 따로 하고,
-컴파일이 깨지면 이미지 빌드 단계에서 멈춰 배포 자체를 하지 않으며,
-기동이 안 되면 Health 판정 후 이전 버전으로 자동 롤백합니다.
-
-고치는 방법은 **되돌리기(revert)가 아니라 정방향 수정**입니다.
-고친 커밋을 머지하면 그 시점의 `Develop` 전체를 기준으로 CI 가 새로 돕니다.
+설정의 근거는 GitLab 공식 [MR 파이프라인](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/),
+[job rules](https://docs.gitlab.com/ci/jobs/job_rules/), [파이프라인 설정](https://docs.gitlab.com/ci/pipelines/settings/)입니다.
 
 ---
 
@@ -141,8 +144,8 @@ docker compose --env-file .env.ci -f docker-compose.prod.yml config -q
 CI 를 기다리는 것보다 빠릅니다. CI 와 **같은 명령**입니다.
 
 ```bash
-# backend  (약 50초)
-./gradlew test
+# backend (실제 실행 시간은 테스트와 Docker 상태에 따라 다름)
+./gradlew test --rerun-tasks --no-build-cache
 
 # frontend
 cd frontend && npm ci && npm run typecheck && npm run lint && npm test && npm run build
@@ -150,6 +153,10 @@ cd frontend && npm ci && npm run typecheck && npm run lint && npm test && npm ru
 # ai
 cd ai/ai-service && uv sync --frozen && uv run pytest
 ```
+
+CI 선택 규칙만 빠르게 확인하려면 `frontend` 에서 `npm test -- ci/ci-policy.test.ts` 를 실행합니다.
+실제 YAML 과 anchor 를 읽어 MR·push·문서 전용 변경·job 의존관계를 확인하는 제한된 로컬 규칙 모델입니다.
+GitLab CI Lint, 실제 MR 생성, Runner 실행을 대체하지 않습니다. 새로운 rules 문법을 추가하면 서버 검증도 필요합니다.
 
 backend 통합 테스트는 Testcontainers 가 PostgreSQL / Kafka 컨테이너를 띄우므로
 **Docker Desktop 이 켜져 있어야** 합니다.
@@ -168,9 +175,11 @@ backend 통합 테스트는 Testcontainers 가 PostgreSQL / Kafka 컨테이너�
 
 ---
 
-## CI 가 실패하면 배포되지 않습니다 (2026-09-02 추가)
+## 병합 후 Jenkins 검증과의 관계
 
-**머지는 예전처럼 바로 됩니다.** 대신 배포가 CI 결과를 기다립니다.
+MR 검사와 별도로, 기존 `Jenkinsfile` 은 배포 대상 커밋의 CI 결과를 확인합니다.
+이번 424 변경은 Jenkins·이미지 빌드·배포 절차를 수정하지 않습니다.
+실패한 MR 의 병합 자체를 막으려면 아래 적용 순서에 따라 `Pipelines must succeed` 를 별도로 켜야 합니다.
 
 ```
 머지 → Develop
@@ -191,12 +200,9 @@ Jenkins 가 `소스 갱신` 뒤 `CI 검증` 스테이지에서 그 커밋의 파
 
 **머지 직후 배포가 바로 안 나가는 것이 정상입니다.** CI 가 끝나야 시작합니다.
 
-`canceled` 를 실패로 치지 않는 이유는 위 "연달아 머지하면" 과 같습니다 — 앞 파이프라인이
-취소된 것은 더 새로운 커밋이 있다는 뜻이고, 그 커밋을 다음 폴링이 배포합니다.
-
-"파이프라인 없음" 은 문서만 고친 커밋에서 나옵니다. 잡이 전부 `rules:changes` 라
-걸리는 파일이 없으면 파이프라인 자체가 만들어지지 않습니다. 이때 배포를 막으면
-문서 수정이 영영 반영되지 않으므로, 경고만 남기고 진행합니다.
+`canceled`/`skipped` 가 항상 새 커밋의 존재를 뜻하지는 않습니다. 수동 취소나 `[ci skip]` 여부도 확인합니다.
+문서 변경도 이제 `parity` 파이프라인을 생성하므로 "문서만 변경해서 파이프라인 없음"은 정상 예외가 아닙니다.
+기존 Jenkins 의 파이프라인 부재 시 경고 후 배포 정책은 남아 있습니다. 따라서 모든 경우의 배포 차단을 보장한다고 보고하지 않습니다.
 
 > 이 검증에는 `read_api` 스코프를 가진 Access Token 이 필요합니다.
 > Jenkins Credential `gitlab-api-token` 으로 등록돼 있습니다 (EC2 배포 런북 §7-5).
@@ -208,10 +214,11 @@ Jenkins 가 `소스 갱신` 뒤 `CI 검증` 스테이지에서 그 커밋의 파
 
 | 항목 | 언제 |
 |---|---|
-| 이미지 빌드 · Registry Push · 배포 | Phase 7 (CD) |
-| 골든 데이터셋 테스트 (`NFR-002`) | 데이터셋 확정 후 |
-| AI ↔ Engine 교차검증 (`NFR-005`) | AI 설명 생성 경로 구현 후 |
-| API 계약 드리프트 검사 | CI 에서 gateway-api 를 띄워 `/v3/api-docs` 를 뽑을 수 있게 된 후 |
+| 이미지 빌드 · Registry Push · 배포 | 기존 Jenkins/CD 의 책임이며 GitLab CI job 에 추가하지 않음 |
+| 실제 MR Runner 실행·설정 검증 | 424 발행/접근 확인 후 수행, 로컬 검사와 구분 |
+| Merged results pipelines·Jira 자동화 규칙 수정 | 이번 CI 설정 변경 범위 밖 |
+
+Seed/Engine 골든 검증과 OpenAPI 계약 드리프트 검사는 이미 등록되어 있으므로 새로 만드는 업무가 아닙니다.
 
 **커버리지 게이트는 넣지 않습니다.** 요구사항에 없고, 스켈레톤 단계의 커버리지 임계값은
 의미 없는 숫자 맞추기를 유발합니다.
@@ -220,48 +227,46 @@ Jenkins 가 `소스 갱신` 뒤 `CI 검증` 스테이지에서 그 커밋의 파
 
 ## Runner 관련 (관리자용)
 
-### 언제 도는가 — **머지된 뒤 Develop 에서만** (2026-09-01 변경)
+### MR CI 적용 순서 — S15P21A308-424 / NFR-026
 
-MR 파이프라인은 돌지 않습니다. MR 을 올리거나 브랜치에 push 해도 아무것도 안 돕니다.
-**`Develop` 에 머지된 뒤에 한 번** 돕니다.
+1. 변경 YAML 을 해당 GitLab 버전의 CI Lint 에서 검증한 뒤 승인된 424 브랜치를 발행합니다.
+2. 424 MR 에서 실제 `merge_request_event` 파이프라인과 7개 job 생성을 확인합니다.
+   `contract` 가 backend artifact 를 받아야 하며, backend 테스트가 UP-TO-DATE/FROM-CACHE 로 끝나면 완료로 보지 않습니다.
+3. Runner 가 MR 소스 브랜치의 job 을 받을 수 있는지 확인합니다. protected-only Runner/변수의 접근 조건과
+   dind 사용 가능 여부를 점검하되 운영 비밀값 공개, Runner 권한 확대, 동시 실행 수 증가는 자동으로 하지 않습니다.
+4. 설정 병합 후 기존 MR 은 대상 브랜치를 갱신해야 새 YAML 을 사용합니다. 문서 전용 MR 은 parity 만,
+   backend MR 은 backend·contract·parity, 실패한 검사는 실패 상태로 표시되는지 실제로 확인합니다.
+5. MR 파이프라인이 정상 생성·실행되는 것을 확인한 다음 `Settings > Merge requests > Pipelines must succeed` 를 적용합니다.
+   설정을 먼저 켜면 아직 새 YAML 이 없는 MR 이 파이프라인을 생성하지 못한 채 막힐 수 있습니다.
+   검사 실패를 `allow_failure` 로 숨기거나 skipped pipeline 을 성공으로 취급해 우회하지 않습니다.
+6. `Auto-cancel redundant pipelines` 를 확인하고 같은 MR 에 새 커밋을 올렸을 때 이전 실행이 취소되는지 검증합니다.
+   Runner 대기/실행 시간을 측정해 기존 자원 한도 내 운영 가능 여부를 확인합니다.
 
-왜 그렇게 했나:
-
-- 이 팀은 MR 파이프라인 결과를 기다리지 않고 머지합니다
-  (`Settings > Merge requests` 의 `Pipelines must succeed` 가 꺼져 있습니다).
-  결과가 나오기도 전에 무의미해지는 파이프라인이 Runner 를 25분씩 잡아먹고 있었습니다
-- 모든 파이프라인이 `Develop` 하나의 ref 가 되면서
-  `Auto-cancel redundant pipelines` 가 완전히 작동합니다 —
-  연달아 머지하면 앞의 파이프라인이 전부 취소되고 마지막 것만 남습니다.
-  MR 파이프라인은 ref 가 달라 취소 대상이 아니었습니다
-
-**대가**: MR 화면에 파이프라인이 뜨지 않고, 실패를 머지 후에 알게 됩니다.
-`Develop` 이 잠시 빨간불일 수 있습니다. 운영은 `infra/deploy.sh` 의 Health 판정과
-자동 롤백이 지키므로 배포까지 나가지는 않습니다.
-
-**되돌리는 법** (팀원이 늘거나 시연을 준비할 때):
-`.gitlab-ci.yml` 의 `workflow:rules` 에
-`- if: $CI_PIPELINE_SOURCE == "merge_request_event"` 를 되살리고
-`Pipelines must succeed` 를 켭니다.
+위 원격 발행·프로젝트 설정 변경은 각각 승인이 필요한 단계입니다. 이 문서 갱신만으로 적용되지는 않습니다.
+GitLab 서버 버전과 현재 Runner/설정값은 이번 로컬 검사에서 확인하지 못했습니다.
+CI Lint 의 기본 시뮬레이션은 기본 브랜치 push 를 가정하므로 실제 MR 이벤트 검증도 필요합니다
+([공식 CI Lint 설명](https://docs.gitlab.com/ci/yaml/lint/)).
 
 ### 바뀐 영역만 검사합니다
 
 `rules:changes` 로 job 별 실행 조건을 걸었습니다.
-README 오타 하나에 통합테스트 177개가 도는 일을 막습니다.
+README 오타 하나에 무거운 통합테스트가 도는 일을 막습니다.
 
 | 고친 것 | 도는 job |
 |---|---|
-| 문서만 | 없음 |
-| `frontend/**` | frontend |
-| `ai/**` | ai |
-| `backend/**` | backend → contract |
-| `infra/**`, compose, `.env.example` | compose |
+| 문서만 | parity |
+| `frontend/**` (공개 API 타입 제외) | frontend + parity |
+| `frontend/src/shared/api/**` | backend → contract + frontend + parity |
+| `ai/**` | ai + parity |
+| `backend/**`, Gradle 설정/wrapper | backend → contract + parity |
+| `infra/seed/**` | seed-fixture + backend → contract + compose + parity |
+| 그 외 `infra/**`, compose, `.env.example` | compose + parity |
 | `.gitlab-ci.yml` | **전부** (파이프라인 정의 변경은 반드시 검증) |
 
 > ⚠ **`contract` 의 조건은 `backend` 의 부분집합이어야 합니다.**
 > `contract` 는 `backend` 의 artifact(`build/openapi.json`)를 받습니다.
 > `backend` 가 skip 되면 artifact 가 없어 `contract` 가 실패합니다.
-> 그래서 `frontend/src/api/**` 를 `backend` 목록에도 넣어두었습니다 —
+> 그래서 `frontend/src/shared/api/**` 를 `backend` 목록에도 넣어두었습니다 —
 > 생성 파일을 손으로 고친 경우에도 `backend` 가 같이 돌아야 드리프트 검사가 성립합니다.
 > **`contract` 의 경로를 늘릴 때는 `backend` 에도 같이 넣으십시오.**
 
@@ -279,7 +284,7 @@ Runner 가 privileged 가 아니거나 dind 를 못 씁니다. 선택지는 둘�
 1. 팀 EC2 에 Runner 를 직접 등록한다 (`docker` executor + `privileged = true`)
 2. backend job 을 **Docker 가 필요 없는 테스트만** 돌도록 축소한다
 
-**현재 상태 (2026-09-01)**: 1번으로 해결했습니다. SSAFY GitLab 에는 이 프로젝트가 쓸 수 있는
+**과거 구축 기록 (2026-09-01, 현재값 재확인 필요)**: 1번으로 해결했습니다. 당시 SSAFY GitLab 에는 이 프로젝트가 쓸 수 있는
 Runner 가 하나도 없어서(Instance/Group/Project 전부 비어 있음) 팀 EC2 에 직접 등록했습니다.
 
 ```toml
@@ -296,7 +301,8 @@ concurrent = 2                # job 2개 병렬. 3 은 하지 마십시오 (아�
 > `.gitlab-ci.yml` 이 `docker:28-dind` 를 service 로 띄우고 `DOCKER_HOST=tcp://docker:2375` 를 쓰므로
 > 소켓을 따로 넣을 이유가 없습니다. 보안상으로도 job 스크립트가 운영 컨테이너를 조작할 수 있게 됩니다.
 
-**`concurrent` 는 2 까지만.** Runner 가 운영 서버와 같은 EC2 에 있습니다.
+아래 자원 값은 2026-09-01 당시 기록입니다. 운영과 Runner 가 같은 EC2 를 사용하므로
+MR 활성화를 이유로 기존 `concurrent = 2` 를 올리지 않습니다. 현재 컨테이너 수·사용량은 따로 측정합니다.
 
 | | 메모리 |
 |---|---|
@@ -308,8 +314,8 @@ concurrent = 2                # job 2개 병렬. 3 은 하지 마십시오 (아�
 같은 파이프라인의 job 2개가 동시에 돌면 약 9.2GB 로 여유가 있습니다.
 3 으로 올리면 Jenkins 배포 빌드까지 겹칠 때 넘칩니다.
 
-운영 컨테이너에는 `mem_limit` 이 걸려 있어 OOM Killer 는 제한 없는 CI job 을 먼저 죽입니다.
-즉 자원이 모자라도 **운영이 아니라 CI 가 실패**합니다.
+컨테이너 `mem_limit` 만으로 호스트 메모리 고갈 때 운영 프로세스가 보호된다고 보장할 수는 없습니다.
+CI 활성화 후 실제 메모리와 Runner 대기 시간을 확인해야 합니다.
 
 2번으로 축소해도 CI 는 여전히 의미가 있습니다.
 ArchUnit 아키텍처 규칙, 공통 에러 응답 규약, 엔진 결정론 테스트는 전부 Docker 없이 돕니다.
@@ -322,3 +328,5 @@ ArchUnit 아키텍처 규칙, 공통 에러 응답 규약, 엔진 결정론 테�
 `.gradle/caches` 를 통째로 캐시하면 Gradle **build-cache** 까지 잡혀서
 테스트가 `FROM-CACHE` 로 **실행되지 않고 통과 처리**됩니다.
 CI 의 목적은 테스트를 실제로 돌리는 것이므로 그러면 안 됩니다.
+`--rerun-tasks --no-build-cache` 도 명시해 UP-TO-DATE 판정과 build-cache 결과 재사용을 막습니다.
+의존성 다운로드 캐시는 유지하므로 매번 의존성을 새로 받을 필요는 없습니다.
