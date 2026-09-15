@@ -14,7 +14,7 @@
 
 | 업무 ID | 업무명 | 담당자 | 우선순위 | 연결 요구사항 |
 | --- | --- | --- | --- | --- |
-| [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009, FR-ALERT-010, FR-ALERT-011 |
+| [BE-041](../요구사항%20정의서.md#work-be-041) | ACTIVE 전용 자동 재평가·Dashboard 변화 반영 구현 | 최태선 | High | FR-ALERT-001, FR-ALERT-002 |
 | [BE-045](../요구사항%20정의서.md#work-be-045) | 알림 읽음·중복 억제·기본 임계값 API 구현 | 박재명 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009, FR-ALERT-010, FR-ALERT-011 |
 | [FE-008](../요구사항%20정의서.md#work-fe-008) | 한 화면 대시보드·실제 12개월·적용 결과 전망 구현 | 박재명 | Highest | FR-ALERT-011 |
 | [FE-019](../요구사항%20정의서.md#work-fe-019) | 이상 변화 근거·정상 처리·계획 반영·재평가 진입 구현 | 박재명 | High | FR-ALERT-001, FR-ALERT-002, FR-ALERT-003, FR-ALERT-004, FR-ALERT-005, FR-ALERT-006, FR-ALERT-007, FR-ALERT-008, FR-ALERT-009, FR-ALERT-011 |

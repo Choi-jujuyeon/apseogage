@@ -96,7 +96,11 @@ apseogage:
     lease-duration: ${JOB_LEASE_DURATION:30s}
     max-attempts: ${JOB_MAX_ATTEMPTS:3}
     simulation-timeout: ${JOB_SIMULATION_TIMEOUT:60s}
-    optimization-timeout: ${JOB_OPTIMIZATION_TIMEOUT:30s}
+    # 60초다 — card.md §CARD-06 "전체 실행 예산은 60초"와 맞춘다(2026-09-14 사용자 결정).
+    # 30초였을 때는 문서와 코드가 어긋나 있었다. 이 60초를 AI 축소(최대 20초, AI-I04)와
+    # 전수 탐색(나머지 40초 이상)이 나눠 쓴다 — deadline 이 절대 시각이라
+    # AI 가 빨리 끝나면 그만큼 탐색이 더 가져간다.
+    optimization-timeout: ${JOB_OPTIMIZATION_TIMEOUT:60s}
     worker-threads: ${JOB_WORKER_THREADS:4}
     # pool: 전용 스레드 풀 (기본) / direct: 호출 스레드에서 즉시 (테스트)
     executor: pool
@@ -122,6 +126,21 @@ apseogage:
   # 미설정을 곧 미연동으로 떨어뜨리는 편이 빠르고 정확하다.
   ai:
     base-url: ${AI_INTERNAL_BASE_URL:}
+  # CARD-06 Track A/B 분기·AI-003 축소(AI-I04) 파라미터. n-target은 BE-033부터 이미 쓰던 값이고
+  # n-floor는 AI-003이 새로 쓴다(Spec 2026-09-14-ai003-track-b-search-reduction) — 다양성 하한,
+  # 이 밑으로는 줄이지 않는다. 벤치마크 전 값이라 코드 상수로 박지 않고 환경변수로 둔다.
+  optimization:
+    n-target: ${OPTIMIZATION_N_TARGET:200}
+    n-floor: ${OPTIMIZATION_N_FLOOR:20}
+    # 접수 자체를 거부하는 방어선 (422 SEARCH_SPACE_TOO_LARGE, BE-033). n-target 과 역할이 다르다 —
+    # 이건 "AI 축소를 시도할 가치조차 없는 크기"다. 없으면 카드 20장 × 허용월 12개 같은 입력이
+    # long 오버플로로 500 이 되거나 끝나지 않을 Job 이 접수된다.
+    n-hard-limit: ${OPTIMIZATION_N_HARD_LIMIT:1000000}
+    # 동기(CARD-06 200) 경로 전용 예산. Job 의 optimization-timeout(60s)과 일부러 다르다 —
+    # 이쪽은 사용자가 화면 앞에서 기다리고 **취소 버튼을 달 수 없는** 경로다(응답 전에는
+    # 클라이언트에 jobId 가 없다). 60초를 쓰는 쪽은 취소 가능한 비동기 경로뿐이다
+    # (2026-09-14 사용자 결정). 실측 후 조정한다.
+    sync-timeout-seconds: ${OPTIMIZATION_SYNC_TIMEOUT_SECONDS:10}
 
 server:
   port: ${SIMULATION_PORT:8082}

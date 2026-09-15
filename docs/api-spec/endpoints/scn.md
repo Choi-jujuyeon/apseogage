@@ -68,9 +68,20 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 | content | 시나리오 목록 | array |
 | content[].status | DRAFT, SAVED, ACTIVE, ARCHIVED | enum |
 | content[].active | 현재 적용 계획 여부 | boolean |
-| content[].savedEvaluation | 저장 당시 결과 요약 | object\|null |
-| content[].latestReevaluation | 이미 완료된 최신 재평가 요약 | object\|null |
-| content[].stale | 최신 Twin보다 오래된 결과인지 | boolean |
+| content[].savedAt | **저장 시각** (`FR-RES-020`) | datetime |
+| content[].savedEvaluation | 저장 당시 결과 요약. 생산자는 **BE-039** | object\|null |
+| content[].savedEvaluation.resultId | 저장 당시 결과 ID | String |
+| content[].savedEvaluation.twinVersion | 저장 당시 Twin 버전 | number |
+| content[].savedEvaluation.minimumMonthEndBalance | **12개월 중 가장 적은 월말 잔액(원).** `SIM-02 monthlyRisk.minimumMonthEndBalance`와 같은 값·같은 해상도다 (2026-09-14 OQ-047 — 옛 이름 `minimumBalance`는 일별 축 `dailyRisk.minimumBalance`와 겹쳐 `OQ-035`가 폐기했다) | number |
+| content[].savedEvaluation.firstCashGapMonth | 돈이 처음 마르는 달(`YYYY-MM`). 없으면 `null` | String\|null |
+| content[].latestReevaluation | 이미 완료된 최신 재평가 요약. 생산자는 **BE-039** | object\|null |
+| content[].latestReevaluation.resultId | 재평가 결과 ID | String |
+| content[].latestReevaluation.twinVersion | 재평가 기준 Twin 버전 | number |
+| content[].latestReevaluation.minimumMonthEndBalance | 위와 같은 정의 | number |
+| content[].latestReevaluation.firstCashGapMonth | 위와 같은 정의 | String\|null |
+| content[].latestReevaluation.minimumMonthEndBalanceDelta | **변화량 ①** — 최신 − 저장 당시(원). 음수면 줄었다 | number |
+| content[].latestReevaluation.cashGapChange | **변화량 ②** — `NONE`(양쪽 다 없음) \| `APPEARED`(없다가 생김) \| `RESOLVED`(있다가 사라짐) \| `MOVED`(달이 바뀜) | String(ENUM) |
+| content[].stale | 최신 Twin보다 오래된 결과인지. `latest_twin_version_id`와 평가 Twin 버전 비교로 판정한다 | boolean |
 | content[].lastReevaluatedAt | 마지막 재평가 시각 | datetime\|null |
 | content[].cardTimeline | 카드명·실행 월·완료 여부 | array |
 | page | 페이지 정보 | object |
@@ -83,16 +94,20 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
       "name": "겨울 확장 계획",
       "status": "SAVED",
       "active": false,
+      "savedAt": "2026-03-15T14:20:00+09:00",
       "savedEvaluation": {
         "resultId": "res_old",
         "twinVersion": 12,
-        "minimumBalance": 4700000
+        "minimumMonthEndBalance": 4700000,
+        "firstCashGapMonth": null
       },
       "latestReevaluation": {
         "resultId": "res_new",
         "twinVersion": 14,
-        "minimumBalance": 4200000,
-        "minimumBalanceDelta": -500000
+        "minimumMonthEndBalance": 4200000,
+        "firstCashGapMonth": "2027-01",
+        "minimumMonthEndBalanceDelta": -500000,
+        "cashGapChange": "APPEARED"
       },
       "stale": false,
       "lastReevaluatedAt": "2026-09-02T10:00:00+09:00",
@@ -277,7 +292,11 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 | cards[].scheduleMode | 실행 방식 | enum |
 | cards[].executionMonths | 확정 실행 월 | array<string> |
 | cards[].allowedMonths | 자동 배치 허용 월 | array<string> |
-| evaluation | 저장·최신 평가 요약과 stale | object |
+| evaluation | 저장·최신 평가 요약과 stale. **하위 필드는 `SCN-01`의 `savedEvaluation`·`latestReevaluation`과 같은 이름을 쓴다** (2026-09-14 OQ-047 — 두 API가 서로 다른 구조였다) | object |
+| evaluation.saved | `SCN-01` `savedEvaluation`과 동일 구조 | object\|null |
+| evaluation.latest | `SCN-01` `latestReevaluation`과 동일 구조 | object\|null |
+| evaluation.stale | 최신 Twin보다 오래된 결과인지 | boolean |
+| evaluation.lastReevaluatedAt | 마지막 재평가 시각 | datetime\|null |
 
 ```json
 {

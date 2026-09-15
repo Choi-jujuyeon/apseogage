@@ -77,6 +77,12 @@ class SimulationJobIntakeTest {
 	void reset() {
 		jobs.deleteAll();
 		outbox.deleteAll();
+		// BE-034 — CardInputRejection 이 scenario_card 에 넣은 카드가 다른 테스트로 새지 않게 한다.
+		// FK 자식(효과·실행월·허용월)부터 지운다 — scenario_card 단독 삭제는 FK 위반이다.
+		jdbc.update("DELETE FROM simulation.scenario_card_effect");
+		jdbc.update("DELETE FROM simulation.scenario_card_execution_month");
+		jdbc.update("DELETE FROM simulation.scenario_card_allowed_month");
+		jdbc.update("DELETE FROM simulation.scenario_card");
 		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
 		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
 		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
@@ -405,6 +411,91 @@ class SimulationJobIntakeTest {
 							assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
 			assertThat(jobs.count()).isZero();
 			assertThat(outbox.count()).isZero();
+		}
+	}
+
+	@Nested
+	@DisplayName("BE-034 §구현범위 1 — 카드 실행 조건 위반은 Job 을 만들지 않고 거부한다")
+	class CardInputRejection {
+
+		@Autowired
+		private com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository cardRepository;
+
+		private long scenarioVersionId() {
+			return jdbc.queryForObject("""
+					SELECT v.scenario_version_id FROM simulation.scenario_version v
+					JOIN simulation.scenario s ON s.scenario_id = v.scenario_id
+					WHERE s.business_id = ? AND s.store_id = ? AND s.public_id = ? AND v.version_no = ?
+					""", Long.class, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
+		}
+
+		private com.ssafy.apseogage.simulation.card.domain.CardSnapshot cardWithExecutionMonths(
+				String cardId, java.util.List<java.time.YearMonth> executionMonths) {
+			var now = java.time.OffsetDateTime.now();
+			var effect = com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot.builder()
+					.effectId(PublicId.generate(PublicId.Prefix.CARD_EFFECT).value())
+					.name("effect").direction("OUT").effectType("ONE_TIME").inputMode("DIRECT")
+					.valueType("AMOUNT").unit("AMOUNT").amount(100_000L).recurrence("NONE")
+					.paymentTerms("{\"mode\":\"LUMP_SUM\",\"installmentMonths\":1,\"upfrontRate\":0}")
+					.startOffsetMonth(0).durationMonths(1).displayOrder(0).effectSource("USER").userConfirmed(true)
+					.periodAnchor("EACH_EXECUTION").effectRole("DIRECT").enabled(true)
+					.valueDirection("INCREASE").valueOperation("DELTA").scopeType("STORE")
+					.changeCause("USER_ESTIMATE").createdAt(now).build();
+			var execs = new java.util.ArrayList<com.ssafy.apseogage.simulation.card.domain.CardSnapshot.ExecutionMonth>();
+			for (int i = 0; i < executionMonths.size(); i++) {
+				execs.add(new com.ssafy.apseogage.simulation.card.domain.CardSnapshot.ExecutionMonth(
+						executionMonths.get(i), "USER_SELECTED", true, now, null, i, now));
+			}
+			return com.ssafy.apseogage.simulation.card.domain.CardSnapshot.builder()
+					.cardId(cardId).kind("DECISION").actionType("ADVERTISING")
+					.title("Test card").status("INCOMPLETE").source("USER_INPUT").locked(false).enabled(true)
+					.userConfirmed(true).scheduleMode("USER_SELECTED").creationMethod("DIRECT")
+					.aiSummaryStatus("NONE")
+					.runDurationMonths(1).effects(List.of(effect)).executionMonths(execs).allowedMonths(List.of())
+					.createdAt(now).updatedAt(now).build();
+		}
+
+		@Test
+		@DisplayName("실행 월을 하나도 안 고른 카드가 있으면 422 INCOMPLETE_CARD_EXISTS 이고 Job 이 생성되지 않는다")
+		void rejectsIntakeWhenCardHasNoExecutionMonth() {
+			cardRepository.insert(scenarioVersionId(),
+					cardWithExecutionMonths("card_no_month_0001", List.of()), java.time.OffsetDateTime.now());
+
+			assertThatThrownBy(() -> intake.accept(command("no-month-key")))
+					.isInstanceOfSatisfying(BusinessException.class, ex -> {
+						assertThat(ex.errorCode()).isEqualTo(ErrorCode.INCOMPLETE_CARD_EXISTS);
+						assertThat(ex.details()).anyMatch(d -> d.field().contains("executionMonths"));
+					});
+			assertThat(jobs.count()).as("실행 월 미선택은 오류이지 Job 생성 대상이 아니다").isZero();
+			assertThat(outbox.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("실행 월이 기준월보다 12개월 이상 과거면 422 INVALID_EXECUTION_MONTHS 이고 Job 이 생성되지 않는다")
+		void rejectsIntakeWhenExecutionMonthIsOutOfRange() {
+			// scenario_card_execution_month 는 UNIQUE(scenario_card_id, execution_month)라
+			// 중복 월 자체를 저장할 수 없다 — 저장 가능한 위반(범위 밖)으로 검증한다.
+			var outOfRange = List.of(java.time.YearMonth.of(2000, 1));
+			cardRepository.insert(scenarioVersionId(),
+					cardWithExecutionMonths("card_out_of_range_0001", outOfRange), java.time.OffsetDateTime.now());
+
+			assertThatThrownBy(() -> intake.accept(command("out-of-range-key")))
+					.isInstanceOfSatisfying(BusinessException.class,
+							ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.INVALID_EXECUTION_MONTHS));
+			assertThat(jobs.count()).isZero();
+		}
+
+		@Test
+		@DisplayName("실행 월이 정상이면 접수를 막지 않는다")
+		void acceptsWhenExecutionMonthsAreValid() {
+			cardRepository.insert(scenarioVersionId(),
+					cardWithExecutionMonths("card_valid_month_0001", List.of(java.time.YearMonth.of(2026, 11))),
+					java.time.OffsetDateTime.now());
+
+			IntakeResult result = intake.accept(command("valid-month-key"));
+
+			assertThat(result.status()).isEqualTo(JobStatus.QUEUED);
+			assertThat(jobs.count()).isEqualTo(1);
 		}
 	}
 }

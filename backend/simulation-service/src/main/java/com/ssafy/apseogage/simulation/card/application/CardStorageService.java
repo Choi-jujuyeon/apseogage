@@ -129,11 +129,20 @@ public class CardStorageService {
      * card.md CARD-07 §3 {@code 422 INVALID_EXECUTION_MONTHS}, REVIEW HIGH-2·3). 겹침 판정은
      * 두 월의 상대 간격({@link ChronoUnit#MONTHS})만 보므로 Twin 기준월이 필요 없다 — 12개월
      * 유효 기간 검사는 기준월이 있어야 해 execution-time({@link CardExecutionValidator})에 남긴다.
+     *
+     * <p>{@code AUTO_PLACED}의 실행 월이 이 move가 함께 저장하는 {@code allowedMonths} 밖이면
+     * 저장 시점에 거부한다(BE-034 Spec §구현범위 4, BR-041·FR-SCN-023). 이 포함 검사는 두 집합의
+     * 관계만 보므로 12개월 범위 검사와 달리 기준월이 필요 없다. {@code allowedMonths}가 비어
+     * 있으면(허용 월을 아직 안 정한 초안) 검사하지 않는다.
      */
     private static CardPatch toPatch(TimelineMove move, OffsetDateTime now) {
         var execMonths = move.executionMonths().stream().sorted().toList();
         rejectDuplicates(execMonths);
         rejectOverlap(execMonths, move.runDurationMonths());
+        if ("AUTO_PLACED".equals(move.scheduleMode()) && !move.allowedMonths().isEmpty()
+                && !new HashSet<>(move.allowedMonths()).containsAll(execMonths)) {
+            throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
+        }
         var execs = new ArrayList<CardSnapshot.ExecutionMonth>();
         for (int i=0;i<execMonths.size();i++) {
             execs.add(new CardSnapshot.ExecutionMonth(execMonths.get(i),move.scheduleMode(),true,now,null,i,now));
