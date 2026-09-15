@@ -27,12 +27,14 @@
 | 호출 | 무엇을 위해 | 상태 |
 |---|---|---|
 | Gateway → Auth | 권한 캐시 miss 채우기 (`NFR-011`) | **골격만.** 최주연 |
-| Gateway → Notification | Alert 목록·읽음·Preference | **골격만.** Notification 담당 |
+| Gateway → Notification | Alert 목록·상세·단건/전체 읽음·Preference 조회/변경 | **READY 계약**. NOTI-I01~03, 6개 operation. S15P21A308-411 / BE-045, 2026-09-15 사용자 A/B/C 승인. 실제 구현·연동 검증은 별도 |
 | Simulation → Financial | Twin Snapshot·매출·정산 Safe Context | 초안 있음 |
 | 소유 서비스 → AI Service | LLM 호출 (문장 생성·구조화) | 초안 있음 |
 | Gateway → Simulation | 결과 리포트·일별 상세 조회 (SIM-02·SIM-03 프록시) | Simulation 내부 Controller 구현됨, Gateway 프록시는 **골격만**(미구현) |
 
-**골격만**인 두 파일은 소비자 쪽 요구만 적혀 있다. 제공 서비스 담당자가 실제 계약을 채운다.
+**골격만**인 파일은 소비자 요구만 적혀 있다. 각 파일의 최신 상태를 확인한다.
+Notification은 [승인 Spec](../../specs/2026-09-15-notification-internal-contract.md)에 따라
+후속 BE-045에서 내부 API·Gateway·프론트를 구현·검증한다. 계약 READY는 실제 REST·프론트 연결 검증 완료를 뜻하지 않는다.
 
 ## 호출 규약
 

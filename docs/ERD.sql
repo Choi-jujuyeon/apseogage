@@ -1621,8 +1621,8 @@ COMMENT ON COLUMN core.store.is_primary IS '기획서 §77 최초 회원가입 �
 COMMENT ON COLUMN core.store.public_id IS 'API 공개 식별자 (str_ULID). 내부 PK 는 노출하지 않는다';
 COMMENT ON TABLE notification.alert_impact IS 'REVIEW; 소유 서비스 스키마: notification';
 COMMENT ON COLUMN notification.alert_impact.impact_type IS 'NEW_CASH_GAP / SAFETY_MARGIN_DROP / RESERVE_BREACH / VERDICT_CHANGED';
-COMMENT ON COLUMN notification.alert_impact.previous_verdict IS 'SAFE / WARNING / RISK';
-COMMENT ON COLUMN notification.alert_impact.current_verdict IS '기획서 §74 SAFE -> WARNING / RISK. FR-RES-013 판정 변화';
+COMMENT ON COLUMN notification.alert_impact.previous_verdict IS 'SAFE / RESERVE_BREACH / CASH_GAP - OQ-050';
+COMMENT ON COLUMN notification.alert_impact.current_verdict IS 'SAFE / RESERVE_BREACH / CASH_GAP. FR-RES-013 판정 변화, OQ-050';
 COMMENT ON COLUMN notification.alert_impact.previous_value IS '예 기존 안전마진 +500만원';
 COMMENT ON COLUMN notification.alert_impact.current_value IS '예 새 안전마진 -300만원';
 COMMENT ON COLUMN notification.alert_impact.scenario_id IS '논리 FK -> simulation.SCENARIO';
@@ -2101,7 +2101,7 @@ COMMENT ON COLUMN simulation.simulation_result.cause_contributions IS 'FR-SIM-01
 COMMENT ON COLUMN simulation.simulation_result.assumption_snapshot IS '계산 당시 가정 Snapshot. v6 결과 operatingPolicy는 assumption_snapshot.operatingPolicy에 복사하여 goalEvaluation과 같은 트랜잭션으로 저장. 현재 매장 설정으로 과거 결과를 재해석하지 않음';
 COMMENT ON COLUMN simulation.simulation_result.comparison_metrics IS 'FR-SIM-011 추가 금융비용 / 신규 부채 / 일정 지연 / 계획 변경량';
 COMMENT ON COLUMN simulation.simulation_result.source_synced_at IS '기획서 §61② 데이터 Freshness. 프로토타입 사업계좌 14:03 기준';
-COMMENT ON COLUMN simulation.simulation_result.risk_verdict IS 'SAFE / WARNING / RISK - 기획서 §74 판정 변화가 알림 트리거. FR-RES-013';
+COMMENT ON COLUMN simulation.simulation_result.risk_verdict IS 'SAFE / RESERVE_BREACH / CASH_GAP - 판정 변화가 알림 트리거. FR-RES-013, OQ-050';
 COMMENT ON COLUMN simulation.simulation_result.public_id IS 'API 공개 식별자 (res_ULID). 내부 PK 는 노출하지 않는다';
 COMMENT ON COLUMN simulation.simulation_result.profile_evaluation IS 'BR-040·BR-046 / FR-SIM-022 API goalEvaluation 객체 저장. 정책은 assumption_snapshot.operatingPolicy로 구분. KEEP_RESERVE / MAX_REVENUE 목표 미달과 Cash Gap은 별개. 기존 JSON 보존; BASELINE 또는 평가 없음은 NULL';
 COMMENT ON COLUMN simulation.scenario_card.run_duration_months IS 'FR-SCN-030·BR-047 runDurationMonths: 한 회차 길이 1~12개월. 미확정/기존 행은 NULL, 자동 1개월 기본값 없음';

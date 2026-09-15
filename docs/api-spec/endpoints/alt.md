@@ -4,19 +4,25 @@
 
 인앱 알림과 알림 설정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
+> 2026-09-15 · S15P21A308-411 / S15P21A308-290 (BE-045), FR-ALERT-001~011:
+> 사용자가 사용자/사업장별 동의·수신·읽음, 현재 판정 3종, nullable 근거/대상 상태를 승인했다.
+> ALT-01~06은 **READY(계약 승인)**이며 실제 배포·연동 검증 완료와는 별개다. ALT-07은 Stretch REVIEW다.
+> 경로·문맥·입력 검증·읽음 반복/cutoff·오류·2초 예산 및 승인된 DTO 보완은
+> [NOTI-I01~03](../internal/notification.md)을 함께 따른다. [승인 Spec](../../specs/2026-09-15-notification-internal-contract.md).
+
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `ALT-01` | 알림 목록 조회 | `GET` | `/businesses/{businessId}/alerts` | `REVIEW` | 박재명 팀장 |
-| `ALT-02` | 알림 상세 조회 | `GET` | `/businesses/{businessId}/alerts/{alertId}` | `REVIEW` | 박재명 팀장 |
-| `ALT-03` | 알림 읽음 처리 | `PATCH` | `/businesses/{businessId}/alerts/{alertId}` | `REVIEW` | 박재명 팀장 |
-| `ALT-04` | 알림 전체 읽음 처리 | `POST` | `/businesses/{businessId}/alerts/read-all` | `REVIEW` | 박재명 팀장 |
-| `ALT-05` | 알림 설정 조회 | `GET` | `/businesses/{businessId}/notification-preferences` | `REVIEW` | 박재명 팀장 |
-| `ALT-06` | 알림 설정 변경 | `PUT` | `/businesses/{businessId}/notification-preferences` | `REVIEW` | 박재명 팀장 |
+| `ALT-01` | 알림 목록 조회 | `GET` | `/businesses/{businessId}/alerts` | `READY` | 박재명 팀장 |
+| `ALT-02` | 알림 상세 조회 | `GET` | `/businesses/{businessId}/alerts/{alertId}` | `READY` | 박재명 팀장 |
+| `ALT-03` | 알림 읽음 처리 | `PATCH` | `/businesses/{businessId}/alerts/{alertId}` | `READY` | 박재명 팀장 |
+| `ALT-04` | 알림 전체 읽음 처리 | `POST` | `/businesses/{businessId}/alerts/read-all` | `READY` | 박재명 팀장 |
+| `ALT-05` | 알림 설정 조회 | `GET` | `/businesses/{businessId}/notification-preferences` | `READY` | 박재명 팀장 |
+| `ALT-06` | 알림 설정 변경 | `PUT` | `/businesses/{businessId}/notification-preferences` | `READY` | 박재명 팀장 |
 | `ALT-07` | 디바이스 토큰 등록 (Stretch) | `POST` | `/devices` | `REVIEW` | 박재명 팀장 |
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
 
 ## [ALT-01] 알림 목록 조회
 
@@ -81,17 +87,19 @@ GET /api/v1/businesses/{businessId}/alerts
 | severity | 심각도. `INFO` \| `WARNING` \| `CRITICAL` | String(ENUM) | O | `CRITICAL` |
 | title | 알림 제목 | String | O | `월요일 매출이 평소보다 크게 낮습니다` |
 | body | 알림 본문 | String | O | `4주 평균 대비 22.8% 감소했습니다.` |
-| previousValue | 변화 전 값 | Object | X | `{}` |
-| currentValue | 변화 후 값 | Object | X | `{}` |
+| previousValue | 변화 전 표시 값 `{label,amount}`; 미제공은 생략 | Object | X | `{"label":"최저 월말 잔액","amount":3200000}` |
+| currentValue | 변화 후 표시 값 `{label,amount}`; 미제공은 생략 | Object | X | `{"label":"최저 월말 잔액","amount":-900000}` |
 | changeRate | 변화율 | number | X | -0.228 |
-| causeEventIds | 근거 이벤트 ID | Array | O | `["cfe_01JR1"]` |
-| relatedRef | 연결 대상. 삭제되면 `available: false` | Object | X | `{}` |
+| causeEventIds | 실제 근거 공개 ID, 미제공은 [] | Array | O | `["cfe_01JR1"]` |
+| relatedRef | 연결 대상. 없으면 null | Object 또는 null | O | `{}` |
 | relatedRef.type | 연결 대상 유형. `SCENARIO` \| `SIMULATION_RESULT` \| `TRANSACTION` | String(ENUM) | O | `TRANSACTION` |
-| relatedRef.available | 연결 대상 존재 여부 | boolean | O | true |
+| relatedRef.id | 연결 대상 공개 ID. relatedRef가 있을 때 필수 | String | O | `cfe_01JR1` |
+| relatedRef.available | 확인된 존재/접근 여부, 미확인 null | boolean 또는 null | O | null |
 | dedupKey | 중복 억제 키 | String | O | `SALES_DROP:2026-09-01:twin19` |
 | read | 읽음 상태 | boolean | O | false |
 | createdAt | 생성 시각 | String | O | `2026-09-05T09:05:00+09:00` |
-| unreadCount | 미읽음 총 개수 | number | O | 2 |
+| page | 페이지 메타데이터. number/size/totalElements/totalPages | Object | O | `{}` |
+| unreadCount | 최상위 미읽음 총 개수. content 항목의 필드가 아님 | number | O | 2 |
 
 ```json
 {
@@ -102,11 +110,23 @@ GET /api/v1/businesses/{businessId}/alerts
       "severity": "CRITICAL",
       "title": "월요일 매출이 평소보다 크게 낮습니다",
       "body": "최근 4주 같은 요일 평균 대비 22.8% 감소했습니다.",
-      "previousValue": { "label": "4주 평균 매출", "amount": 1450000 },
-      "currentValue": { "label": "이번 매출", "amount": 1120000 },
+      "previousValue": {
+        "label": "4주 평균 매출",
+        "amount": 1450000
+      },
+      "currentValue": {
+        "label": "이번 매출",
+        "amount": 1120000
+      },
       "changeRate": -0.228,
-      "causeEventIds": ["cfe_01JR1"],
-      "relatedRef": { "type": "TRANSACTION", "id": "cfe_01JR1", "available": true },
+      "causeEventIds": [
+        "cfe_01JR1"
+      ],
+      "relatedRef": {
+        "type": "TRANSACTION",
+        "id": "cfe_01JR1",
+        "available": true
+      },
       "dedupKey": "SALES_DROP:2026-09-01:twin19",
       "read": false,
       "createdAt": "2026-09-05T09:05:00+09:00"
@@ -115,15 +135,33 @@ GET /api/v1/businesses/{businessId}/alerts
       "alertId": "alt_01JK2",
       "type": "SCENARIO_SAFETY_MARGIN_DROPPED",
       "severity": "WARNING",
-      "title": "저장한 계획의 안전마진이 줄었습니다",
-      "previousValue": { "label": "안전마진", "amount": 3910000 },
-      "currentValue": { "label": "안전마진", "amount": 870000 },
-      "relatedRef": { "type": "SIMULATION_RESULT", "id": "res_01JQ1", "available": true },
+      "title": "활성 계획의 안전마진이 줄었습니다",
+      "body": "활성 계획을 다시 계산한 결과 안전마진이 줄었습니다.",
+      "previousValue": {
+        "label": "안전마진",
+        "amount": 3910000
+      },
+      "currentValue": {
+        "label": "안전마진",
+        "amount": 870000
+      },
+      "causeEventIds": [],
+      "relatedRef": {
+        "type": "SIMULATION_RESULT",
+        "id": "res_01JQ1",
+        "available": true
+      },
+      "dedupKey": "SCENARIO_RISK:scn_01JQ1:19",
       "read": false,
       "createdAt": "2026-09-05T09:06:00+09:00"
     }
   ],
-  "page": { "number": 0, "size": 20, "totalElements": 2, "totalPages": 1 },
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 2,
+    "totalPages": 1
+  },
   "unreadCount": 2
 }
 ```
@@ -184,7 +222,7 @@ GET /alerts
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
 
 ## [ALT-02] 알림 상세 조회
 
@@ -231,41 +269,91 @@ GET /api/v1/businesses/{businessId}/alerts/{alertId}
 
 #### Body
 
-ALT-01의 단건 구조에 아래 필드가 추가됩니다.
+ALT-01의 단건 구조에 아래 필드가 추가됩니다. 재평가 원천에 없는 통계 탐지기는 detector:null로 반환합니다. 원천 미제공을 샘플 값으로 채우지 않습니다.
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
+| detector | 원천 통계 탐지기. 재평가는 null | Object 또는 null | O | null |
 | detector.name | 탐지기 이름 | String | O | `SALES_DROP` |
 | detector.version | 탐지기 버전 | String | O | `sales-drop-v1` |
-| detector.baselineWindow | 비교 기준 구간 | String | O | `최근 4주 동일 요일` |
-| detector.minimumSamples | 최소 표본 수 | number | O | 3 |
-| detector.threshold.warning | WARNING 임계값 | number | O | -0.15 |
-| detector.threshold.critical | CRITICAL 임계값 | number | O | -0.25 |
+| detector.baselineWindow | 비교 기준 구간 | String | X | `최근 4주 동일 요일` |
+| detector.minimumSamples | 최소 표본 수 | number | X | 3 |
+| detector.threshold.warning | WARNING 임계값 | number | X | -0.15 |
+| detector.threshold.critical | CRITICAL 임계값 | number | X | -0.25 |
 | evidence | 근거 데이터 | Array | O | `[{}]` |
 | evidence[].label | 항목명 | String | O | `최근 4주 월요일 평균` |
 | evidence[].amount | 금액(원) | number | O | 1450000 |
-| twinVersion | 판정 기준 Twin 버전 | number | O | 19 |
+| twinVersion | 원천 Twin 버전. 미제공 null | number 또는 null | O | 19 |
+| changes | 판정·잔액·Cash Gap 변화 스냅샷. 내부 DTO 보완 절 참조 | Array | O | [] |
+| appliedRule | 생성 당시 적용 버전·조건 스냅샷 | Object | O | {} |
 
 ```json
 {
-  "alertId": "alt_01JK1",
-  "type": "SALES_DROP",
+  "alertId": "alt_01JAV8Q3M7XKPZ9WY2RTBCDEFG",
+  "type": "SCENARIO_RISK_CHANGED",
   "severity": "CRITICAL",
-  "title": "월요일 매출이 평소보다 크게 낮습니다",
-  "detector": {
-    "name": "SALES_DROP",
-    "version": "sales-drop-v1",
-    "baselineWindow": "최근 4주 동일 요일",
-    "minimumSamples": 3,
-    "threshold": { "warning": -0.15, "critical": -0.25 }
+  "title": "활성 계획에 현금 부족이 예상돼요",
+  "body": "재평가 결과 현금이 부족해지는 달이 생겼어요.",
+  "previousValue": {
+    "label": "최저 월말 잔액",
+    "amount": 3200000
   },
+  "currentValue": {
+    "label": "최저 월말 잔액",
+    "amount": -900000
+  },
+  "causeEventIds": [],
+  "relatedRef": {
+    "type": "SIMULATION_RESULT",
+    "id": "res_01JAV8Q3M7XKPZ9WY2RTBCDEFG",
+    "available": null
+  },
+  "dedupKey": "SCENARIO_RISK:scn_01JAV8Q3M7XKPZ9WY2RTBCDEFG:twin19",
+  "read": true,
+  "createdAt": "2026-09-15T13:00:00+09:00",
+  "detector": null,
   "evidence": [
-    { "label": "최근 4주 월요일 평균", "amount": 1450000 },
-    { "label": "2026-09-01 월요일", "amount": 1120000 }
+    {
+      "label": "이전 최저 월말 잔액",
+      "amount": 3200000
+    },
+    {
+      "label": "현재 최저 월말 잔액",
+      "amount": -900000
+    }
   ],
-  "relatedRef": { "type": "TRANSACTION", "id": "cfe_01JR1", "available": true },
   "twinVersion": 19,
-  "read": true
+  "changes": [
+    {
+      "metric": "VERDICT",
+      "before": "SAFE",
+      "after": "CASH_GAP",
+      "unit": "VERDICT"
+    },
+    {
+      "metric": "MINIMUM_MONTH_END_BALANCE",
+      "before": 3200000,
+      "after": -900000,
+      "unit": "KRW"
+    },
+    {
+      "metric": "CASH_GAP",
+      "before": null,
+      "after": "2027-01",
+      "unit": "MONTH"
+    }
+  ],
+  "appliedRule": {
+    "version": "notification-default-v1",
+    "conditions": [
+      {
+        "metric": "CASH_GAP",
+        "operator": "APPEARED",
+        "value": "2027-01",
+        "unit": "MONTH"
+      }
+    ]
+  }
 }
 ```
 
@@ -325,7 +413,7 @@ GET /alerts/{alertId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
 
 ## [ALT-03] 알림 읽음 처리
 
@@ -451,7 +539,7 @@ PATCH /alerts/{alertId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
 
 ## [ALT-04] 알림 전체 읽음 처리
 
@@ -571,7 +659,7 @@ POST /alerts/read-all
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
 
 ## [ALT-05] 알림 설정 조회
 
@@ -623,16 +711,28 @@ GET /api/v1/businesses/{businessId}/notification-preferences
 | inAppAlertEnabled | 인앱 알림 동의 | boolean | O | true |
 | pushEnabled | Push 동의 (Stretch) | boolean | O | false |
 | thresholds.salesDropWarning | 매출 감소 WARNING 임계값 | number | O | -0.15 |
-| thresholds.salesDropCritical | 매출 감소 CRITICAL 임계값 | number | O | -0.25 |
-| thresholds.cooldownMinutes | 중복 알림 억제 시간(분) | number | O | 180 |
-| updatedAt | 최근 변경 시각 | String | O | `2026-09-05T12:10:00+09:00` |
+| thresholds.salesDropCritical | 합의된 운영값 없으면 null | number 또는 null | O | null |
+| thresholds.materialCostRatioRiseWarning | 재료비 비중 상승, 소수 비중 +0.03=+3%p | number | O | 0.03 |
+| thresholds.settlementDelayDaysWarning | 정산 지연 일수 | number | O | 1 |
+| thresholds.recurringCostRiseWarning | 고정비 증가율 | number | O | 0.05 |
+| thresholds.scenarioCashDropWarning | ACTIVE 계획 잔여 현금 감소율 | number | O | -0.30 |
+| thresholds.cooldownMinutes | 중복 알림 억제 시간(분), 기본 24시간 | number | O | 1440 |
+| updatedAt | 최근 실제 동의 변경 시각. 최초 미설정 null | String 또는 null | O | `2026-09-05T12:10:00+09:00` |
 
 ```json
 {
   "autoReevaluationEnabled": true,
   "inAppAlertEnabled": true,
   "pushEnabled": false,
-  "thresholds": { "salesDropWarning": -0.15, "salesDropCritical": -0.25, "cooldownMinutes": 180 },
+  "thresholds": {
+    "salesDropWarning": -0.15,
+    "salesDropCritical": null,
+    "materialCostRatioRiseWarning": 0.03,
+    "settlementDelayDaysWarning": 1,
+    "recurringCostRiseWarning": 0.05,
+    "scenarioCashDropWarning": -0.3,
+    "cooldownMinutes": 1440
+  },
   "updatedAt": "2026-09-05T12:10:00+09:00"
 }
 ```
@@ -692,7 +792,7 @@ GET /notification-preferences
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박재명 팀장 · Notion 상세 계약 이관본
 
 ## [ALT-06] 알림 설정 변경
 
@@ -771,17 +871,29 @@ PUT /api/v1/businesses/{businessId}/notification-preferences
 | inAppAlertEnabled | 인앱 알림 동의 | boolean | O | true |
 | pushEnabled | Push 동의 (Stretch) | boolean | O | false |
 | thresholds.salesDropWarning | 매출 감소 WARNING 임계값 | number | O | -0.15 |
-| thresholds.salesDropCritical | 매출 감소 CRITICAL 임계값 | number | O | -0.25 |
-| thresholds.cooldownMinutes | 중복 알림 억제 시간(분) | number | O | 180 |
+| thresholds.salesDropCritical | 합의된 운영값 없으면 null | number 또는 null | O | null |
+| thresholds.materialCostRatioRiseWarning | 재료비 비중 상승, 소수 비중 +0.03=+3%p | number | O | 0.03 |
+| thresholds.settlementDelayDaysWarning | 정산 지연 일수 | number | O | 1 |
+| thresholds.recurringCostRiseWarning | 고정비 증가율 | number | O | 0.05 |
+| thresholds.scenarioCashDropWarning | ACTIVE 계획 잔여 현금 감소율 | number | O | -0.30 |
+| thresholds.cooldownMinutes | 중복 알림 억제 시간(분), 기본 24시간 | number | O | 1440 |
 | appliedFrom | 변경값 반영 시점. `NEXT_DETECTION` | String(ENUM) | O | `NEXT_DETECTION` |
-| updatedAt | 최근 변경 시각 | String | O | `2026-09-05T12:10:00+09:00` |
+| updatedAt | 최근 실제 동의 변경 시각. 최초 미설정 null | String 또는 null | O | `2026-09-05T12:10:00+09:00` |
 
 ```json
 {
   "autoReevaluationEnabled": true,
   "inAppAlertEnabled": true,
   "pushEnabled": false,
-  "thresholds": { "salesDropWarning": -0.15, "salesDropCritical": -0.25, "cooldownMinutes": 180 },
+  "thresholds": {
+    "salesDropWarning": -0.15,
+    "salesDropCritical": null,
+    "materialCostRatioRiseWarning": 0.03,
+    "settlementDelayDaysWarning": 1,
+    "recurringCostRiseWarning": 0.05,
+    "scenarioCashDropWarning": -0.3,
+    "cooldownMinutes": 1440
+  },
   "appliedFrom": "NEXT_DETECTION",
   "updatedAt": "2026-09-05T12:10:00+09:00"
 }
