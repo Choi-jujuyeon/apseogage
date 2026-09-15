@@ -137,10 +137,14 @@ Backend가 저장된 숫자만으로 결정론적으로 만든다. 템플릿은 
 
 | 경우 | 문장 |
 |---|---|
-| `KEEP_RESERVE` 1등 | `현금 부족 없이 월말 목표 미달이 가장 작음 (미달 {n}개월, 합계 {amount}원)` |
-| `MAX_REVENUE` 1등 | `현금 부족 없이 12개월 계획 매출이 가장 큼 ({amount}원)` |
-| 동일 배치로 합쳐진 행 | `두 운영 유형의 1등이 같은 배치` |
-| `is_duplicate=true` | `상위 후보와 지표가 같아 중복` |
+| `KEEP_RESERVE` 1등(추천안) | `현금 부족 없이 월말 목표 미달이 가장 작음 (미달 {n}개월, 합계 {amount}원)` |
+| `MAX_REVENUE` 1등(추천안) | `현금 부족 없이 12개월 계획 매출이 가장 큼 ({amount}원)` |
+| `KEEP_RESERVE` 2~10위(개선안, `is_duplicate=false`) | `{rank}순위 대안 — 미달 {n}개월, 합계 {amount}원` |
+| `MAX_REVENUE` 2~10위(개선안, `is_duplicate=false`) | `{rank}순위 대안 — 계획 매출 {amount}원` |
+| 동일 배치로 합쳐져 제외된 행 | `두 운영 유형의 1등이 같은 배치` |
+| `is_duplicate=true`(2~10위 중 중복) | `상위 후보와 지표가 같아 중복` |
+
+(2026-09-15 리뷰 L-1 — 순위 2위 이하 개선안 행에 `{rank}순위 대안 —` 접두어가 붙는다는 사실이 최초 표에 빠져 있었다. 구현은 이미 이렇게 동작하고 있었고, 결정론(NFR-002)은 지켜지므로 표만 갱신한다.)
 
 `VARCHAR(500)` 안에 들어간다. AI가 이 필드를 채우지 않는다.
 
@@ -161,7 +165,7 @@ Backend가 저장된 숫자만으로 결정론적으로 만든다. 템플릿은 
 |---|---|
 | `planId` | `optimization_candidate.public_id` |
 | `perspective` | `optimization_candidate.perspective` |
-| `duplicateAcrossProfiles` | 같은 `modified_conditions`를 가진 `is_duplicate=true` 형제 행이 있으면 `true` |
+| `duplicateAcrossProfiles` | **다른 관점의 `rank_no==1`(관점 내 1등) 행**과 `modified_conditions`가 같으면 `true`. `selected`로 비교하지 않는다 — 두 관점이 실제로 같은 배치면 병합되어 한쪽 1등의 `selected`가 `false`로 낮아지므로(§구현범위 2), `selected`를 기준으로 삼으면 바로 그 병합 케이스를 못 찾는다(거짓 음성). 반대로 K=20 저장 상한 안에서 같은 배치가 다른 순위로 두 관점에 각각 나타나는 것은 정상이므로 "다른 관점의 아무 행"과 비교해도 안 된다(거짓 양성). `rank_no==1`만이 병합 여부와 무관하게 항상 "그 관점의 1등"을 가리킨다(2026-09-15 리뷰 H-1 → H-1′ 수정) |
 | `selectionReason` | `optimization_candidate.selection_reason` |
 | `rank` | `rank_no` (추천안은 항상 1) |
 | `title` | 관점 표시명 — 지키기형 우선 / 최고 매출형 우선 |

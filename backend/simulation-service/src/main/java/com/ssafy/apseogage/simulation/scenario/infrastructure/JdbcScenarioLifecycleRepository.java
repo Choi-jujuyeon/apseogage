@@ -29,6 +29,11 @@ public class JdbcScenarioLifecycleRepository {
      * {@code REEVALUATED} 는 정의상 저장 당시보다 더 최신(다른) Twin 으로 돌기 때문에,
      * 그 조건을 그대로 두면 재평가 결과는 영원히 여기 걸리지 않는다. {@code PREVIEW} 거부(BR-016)와
      * 사업장·매장 소유 검증은 그대로 유지한다.
+     *
+     * <p>BE-035 리뷰 H-2 — {@code run_type='CANDIDATE'}(Optimization 후보 결과, 채택되지 않은
+     * 가정 배치)는 제외한다. 그 {@code res_} ID를 그대로 이 시나리오의 저장 결과로 붙이면
+     * 사용자가 선택하지 않은 가정을 확정 결과처럼 저장하게 된다 — 개선안 채택은 별도 승인
+     * 흐름을 거쳐야 한다(sim.md "즉시 원본 계획을 덮어쓰지 않는다").
      */
     public FinalResult finalResult(long business,long store,long version,String resultId) {
         record Candidate(FinalResult result,String type) {}
@@ -42,6 +47,7 @@ public class JdbcScenarioLifecycleRepository {
                   AND j.business_id=:business AND j.store_id=:store
                   AND u.status='SUCCEEDED' AND j.status='SUCCEEDED' AND u.completed_at IS NOT NULL
                   AND (u.result_type<>'FINAL' OR u.twin_version_id=v.base_twin_version_id)
+                  AND u.run_type<>'CANDIDATE'
                 """,new MapSqlParameterSource("result",resultId).addValue("version",version)
                     .addValue("business",business).addValue("store",store),
                 (rs,row)->new Candidate(new FinalResult(rs.getLong("simulation_result_id"),rs.getLong("simulation_run_id"),

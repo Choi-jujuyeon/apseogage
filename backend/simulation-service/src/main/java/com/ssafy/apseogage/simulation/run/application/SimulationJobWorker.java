@@ -618,13 +618,18 @@ public class SimulationJobWorker {
 		// 어긋난다. baselineRevenue 는 항상 null 이다(OQ-031) — 그 경우 NOT_EVALUABLE 로 저장된다.
 		GoalEvaluation topCandidateGoal = OptimizationJobExecutor.evaluateWinner(
 				cards, topAssignments(result, policy), projections.monthly(), policy, null, null);
+		// BE-035 §구현범위 2·3·4 — 추천안 선정·유사 후보 표시·선정 근거. baselineRevenue·
+		// baselineOperatingExpense 는 프로덕션에서 항상 null 이다(OQ-031/OQ-036).
+		List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
+				.selectForPersistence(cards, result, projections.monthly(), policy, null, null);
 		Boolean saved;
 		try {
 			saved = tx.execute(s -> {
 				new JdbcOptimizationRunRepository(jdbc.getDataSource()).save(
 						job.getSimulationJobId(), job.getScenarioVersionId(), projections.twinVersionId(),
 						SimulationEngine.ENGINE_VERSION, result, startedAt, completedAt,
-						OPTIMIZATION_CANDIDATE_STORAGE_LIMIT, executed.reductionRounds(), topCandidateGoal);
+						OPTIMIZATION_CANDIDATE_STORAGE_LIMIT, executed.reductionRounds(), topCandidateGoal,
+						persistable, projections.monthly().baseMonth());
 				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
 						JobStage.SAVING.name(), ProgressUnit.RESULT.name(), 1, 1, completedAt);
 				int confirmed = jobs.completeSuccess(job.getPublicId(), workerId, ctx.attempt, completedAt);

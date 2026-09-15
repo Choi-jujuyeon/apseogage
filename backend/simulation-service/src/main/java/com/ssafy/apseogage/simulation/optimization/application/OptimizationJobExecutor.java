@@ -16,6 +16,8 @@ import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.Res
 import com.ssafy.apseogage.simulation.optimization.domain.CardEffectExpander;
 import com.ssafy.apseogage.simulation.optimization.domain.CardMonthScore;
 import com.ssafy.apseogage.simulation.optimization.domain.CardMonthScorer;
+import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.KeepReserveCandidate;
+import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.MaxRevenueCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -23,11 +25,15 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -232,6 +238,137 @@ public final class OptimizationJobExecutor {
 			}
 		}
 		return resolved;
+	}
+
+	// ── BE-035 §구현범위 1~4 — 추천안 선정·유사 후보 표시·선정 근거 ─────────────────
+	//
+	// 새 클래스를 만들지 않는다(ponytail 6단 사다리 — 이 조립은 AutoPlacementSearch 결과와
+	// evaluateWinner 만 있으면 되는 이 클래스의 연장선이라 5단: 기존 파일 확장으로 충분하다).
+	// JdbcOptimizationRunRepository 는 순수 영속화만 하고 Engine 호출을 모른다(그 클래스
+	// Javadoc대로) — 그래서 이 조립은 여기, application 계층에 둔다.
+
+	/** SIM-02 상위 10개가 담을 개선안 수(FR-SIM-023, 2026-09-14 사용자 결정). */
+	private static final int IMPROVEMENT_SUGGESTION_LIMIT = 10;
+
+	/**
+	 * 두 관점 순위에서 추천안·유사 후보·선정 근거를 조립한다(§구현범위 2·3·4). 반환 순서는
+	 * KEEP_RESERVE 전체 → MAX_REVENUE 전체이며, 호출자(저장소)가 각 관점 안에서의 순서를
+	 * {@code rankNo}로 다시 보장할 필요는 없다 — 이미 순위 오름차순이다.
+	 *
+	 * <p>결과는 {@link AutoPlacementSearch.PersistableCandidate}(domain)로 돌려준다 — 저장소
+	 * ({@code JdbcOptimizationRunRepository}, infrastructure)가 이 application 클래스가 아니라
+	 * domain 레코드에만 의존하게 하기 위해서다(기존 계층 방향 유지).
+	 *
+	 * @param cards 이 ScenarioVersion 의 카드 전체 — {@link #evaluateWinner} 재계산에 필요하다
+	 * @param result {@link AutoPlacementSearch}의 두 관점 순위(저장 상한 K 로 아직 자르지 않은 전체)
+	 * @param policy 이 Job 이 실행된 운영 유형 — "Job 소유 관점"(개선안 10개의 출처)을 정한다
+	 */
+	public static List<AutoPlacementSearch.PersistableCandidate> selectForPersistence(
+			List<CardSnapshot> cards,
+			AutoPlacementSearch.Result result,
+			MonthlyProjectionInput baselineInput,
+			OperatingPolicy policy,
+			List<Money> baselineRevenue,
+			Map<YearMonth, Money> baselineOperatingExpense) {
+		List<AutoPlacementSearch.PersistableCandidate> keepReserveRows = buildKeepReserveRows(result.rankedCandidates());
+		List<AutoPlacementSearch.PersistableCandidate> maxRevenueRows = buildMaxRevenueRows(result.rankedMaxRevenueCandidates());
+		mergeDuplicateAcrossProfiles(keepReserveRows, maxRevenueRows);
+
+		boolean ownIsKeepReserve = policy.profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE;
+		List<AutoPlacementSearch.PersistableCandidate> ownRows = ownIsKeepReserve ? keepReserveRows : maxRevenueRows;
+
+		Set<String> needsEvaluation = new LinkedHashSet<>();
+		if (!keepReserveRows.isEmpty()) {
+			needsEvaluation.add(keepReserveRows.get(0).candidateId());
+		}
+		if (!maxRevenueRows.isEmpty()) {
+			needsEvaluation.add(maxRevenueRows.get(0).candidateId());
+		}
+		ownRows.stream()
+				.filter(row -> !row.isDuplicate())
+				.limit(IMPROVEMENT_SUGGESTION_LIMIT)
+				.forEach(row -> needsEvaluation.add(row.candidateId()));
+
+		Map<String, GoalEvaluation> evaluated = new HashMap<>();
+		for (AutoPlacementSearch.PersistableCandidate row : concat(keepReserveRows, maxRevenueRows)) {
+			if (!needsEvaluation.contains(row.candidateId()) || evaluated.containsKey(row.candidateId())) {
+				continue;
+			}
+			evaluated.put(row.candidateId(), evaluateWinner(
+					cards, row.assignments(), baselineInput, policy, baselineRevenue, baselineOperatingExpense));
+		}
+
+		return concat(keepReserveRows, maxRevenueRows).stream()
+				.map(row -> row.withGoalEvaluation(evaluated.get(row.candidateId())))
+				.toList();
+	}
+
+	private static List<AutoPlacementSearch.PersistableCandidate> buildKeepReserveRows(List<KeepReserveCandidate> ranked) {
+		List<AutoPlacementSearch.PersistableCandidate> rows = new ArrayList<>();
+		Object lastTuple = null;
+		for (int i = 0; i < ranked.size(); i++) {
+			KeepReserveCandidate c = ranked.get(i);
+			int rankNo = i + 1;
+			List<Object> tuple = List.of(c.shortfallTotal(), c.shortfallMonthCount(), c.minimumCashBuffer());
+			boolean isDuplicate = i > 0 && tuple.equals(lastTuple);
+			lastTuple = tuple;
+			boolean selected = rankNo == 1;
+			String reason = isDuplicate
+					? "상위 후보와 지표가 같아 중복"
+					: String.format("%s현금 부족 없이 월말 목표 미달이 가장 작음 (미달 %d개월, 합계 %d원)",
+							selected ? "" : rankNo + "순위 대안 — ", c.shortfallMonthCount(), c.shortfallTotal().won());
+			rows.add(new AutoPlacementSearch.PersistableCandidate(
+					c.candidateId(), "KEEP_RESERVE", rankNo, isDuplicate, selected, false, reason,
+					c.assignments(), null));
+		}
+		return rows;
+	}
+
+	private static List<AutoPlacementSearch.PersistableCandidate> buildMaxRevenueRows(List<MaxRevenueCandidate> ranked) {
+		List<AutoPlacementSearch.PersistableCandidate> rows = new ArrayList<>();
+		Object lastTuple = null;
+		for (int i = 0; i < ranked.size(); i++) {
+			MaxRevenueCandidate c = ranked.get(i);
+			int rankNo = i + 1;
+			List<Object> tuple = List.of(c.plannedRevenueTotal(), c.operatingResult(), c.minimumCashBuffer());
+			boolean isDuplicate = i > 0 && tuple.equals(lastTuple);
+			lastTuple = tuple;
+			boolean selected = rankNo == 1;
+			String reason = isDuplicate
+					? "상위 후보와 지표가 같아 중복"
+					: String.format("%s현금 부족 없이 12개월 계획 매출이 가장 큼 (%d원)",
+							selected ? "" : rankNo + "순위 대안 — ", c.plannedRevenueTotal().won());
+			rows.add(new AutoPlacementSearch.PersistableCandidate(
+					c.candidateId(), "MAX_REVENUE", rankNo, isDuplicate, selected, false, reason,
+					c.assignments(), null));
+		}
+		return rows;
+	}
+
+	/**
+	 * 두 관점의 1등이 같은 배치({@code candidateId} 동일)면 KEEP_RESERVE 만 추천안으로 남기고
+	 * MAX_REVENUE 쪽은 제외한다(§구현범위 2, FR-OPT-008). {@code candidateId}는 (카드→월) 배정을
+	 * 오름차순 정렬해 만든 문자열이라(AutoPlacementSearch#assignmentKey) 두 리스트가 같은 값을
+	 * 가지면 실제로 같은 배치다.
+	 */
+	private static void mergeDuplicateAcrossProfiles(
+			List<AutoPlacementSearch.PersistableCandidate> keepReserveRows, List<AutoPlacementSearch.PersistableCandidate> maxRevenueRows) {
+		if (keepReserveRows.isEmpty() || maxRevenueRows.isEmpty()) {
+			return;
+		}
+		AutoPlacementSearch.PersistableCandidate keepTop = keepReserveRows.get(0);
+		AutoPlacementSearch.PersistableCandidate revenueTop = maxRevenueRows.get(0);
+		if (!keepTop.candidateId().equals(revenueTop.candidateId())) {
+			return;
+		}
+		keepReserveRows.set(0, new AutoPlacementSearch.PersistableCandidate(keepTop.candidateId(), keepTop.perspective(),
+				keepTop.rankNo(), false, true, true, keepTop.selectionReason(), keepTop.assignments(), null));
+		maxRevenueRows.set(0, new AutoPlacementSearch.PersistableCandidate(revenueTop.candidateId(), revenueTop.perspective(),
+				revenueTop.rankNo(), true, false, true, "두 운영 유형의 1등이 같은 배치", revenueTop.assignments(), null));
+	}
+
+	private static List<AutoPlacementSearch.PersistableCandidate> concat(List<AutoPlacementSearch.PersistableCandidate> a, List<AutoPlacementSearch.PersistableCandidate> b) {
+		return Stream.concat(a.stream(), b.stream()).toList();
 	}
 
 	private static ExecutionResult runInternal(
