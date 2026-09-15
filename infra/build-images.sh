@@ -67,12 +67,33 @@ cleanup_staging() {
 }
 trap cleanup_staging EXIT
 
+# 프론트만 빌드 인자가 필요하다. Vite 는 `VITE_*` 를 빌드 시점에 번들로 굽는데
+# `frontend/.env` 는 `.gitignore` 대상이라 배포 머신에는 없다 (S15P21A308-436).
+# 값은 compose 가 이미 쓰고 있는 루트 `.env` 의 KAKAO_CLIENT_ID 하나를 재사용한다 —
+# 같은 카카오 앱이므로 두 벌로 관리할 이유가 없다.
+#
+# `.env` 를 통째로 source 하지 않는다. 그러면 LLM 키·JWT 키까지 이 셸에 올라온다
+# (docker-compose.prod.yml 의 "env_file 로 통째로 넣지 않는다" 와 같은 이유).
+# `client_id` 는 인가 주소 쿼리로 나가는 공개값이라 번들에 있어도 된다. secret 은 넘기지 않는다.
+KAKAO_CLIENT_ID="${KAKAO_CLIENT_ID:-$(
+    sed -n 's/^[[:space:]]*KAKAO_CLIENT_ID=//p' "$REPO_ROOT/.env" 2>/dev/null \
+        | tail -n1 | tr -d "\"' "
+)}"
+if [ -z "$KAKAO_CLIENT_ID" ]; then
+    echo "경고: KAKAO_CLIENT_ID 가 비어 있다. 배포본에서 카카오 로그인 버튼이 비활성이 된다." >&2
+fi
+
 for entry in "${BUILDS[@]}"; do
     IFS=':' read -r name dockerfile context <<< "$entry"
     echo "===== BUILD $name ====="
+    BUILD_ARGS=()
+    if [ "$name" = "frontend" ]; then
+        BUILD_ARGS=(--build-arg "VITE_KAKAO_CLIENT_ID=$KAKAO_CLIENT_ID")
+    fi
     docker build \
         -f "$REPO_ROOT/$dockerfile" \
         -t "$REGISTRY/$name:$STAGING" \
+        "${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}" \
         "$REPO_ROOT/$context"
     BUILT+=("$name")
 done

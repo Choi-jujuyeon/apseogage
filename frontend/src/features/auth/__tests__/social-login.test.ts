@@ -5,7 +5,7 @@ import {
   socialFailure,
   startSocialLogin,
 } from '../useSocialLogin'
-import { SOCIAL_PROVIDERS, isSocialCallbackPath, socialEnabled } from '../socialProviders'
+import { SOCIAL_PROVIDERS, defaultRedirectUri, isSocialCallbackPath, socialEnabled } from '../socialProviders'
 import { ApiError } from '@/shared/api'
 
 /**
@@ -63,6 +63,14 @@ describe('제공자 활성 판정', () => {
     TOSS.clientId = 'toss-client-id'
     TOSS.redirectUri = 'http://localhost:5173/oauth/callback'
     expect(socialBlockedReason('TOSS')).toBeNull()
+  })
+
+  // S15P21A308-436. 오리진을 빌드 변수로 박으면 배포 이미지에서 빈 값이 구워져
+  // (`frontend/.env` 는 .gitignore 대상) 카카오 버튼이 조용히 비활성이 된다.
+  // 환경변수가 채워져 있으면 그 값이 이기므로 SOCIAL_PROVIDERS 로는 확인할 수 없다
+  // (개발자 머신의 `.env` 마다 결과가 갈린다). 기본값 자체를 본다.
+  it('redirectUri 기본값은 지금 오리진에서 만든다 — 로컬·배포가 같은 번들이다', () => {
+    expect(defaultRedirectUri).toBe(`${location.origin}/oauth/callback`)
   })
 
   it('콜백 경로는 설정된 redirectUri 에서 알아낸다', () => {
