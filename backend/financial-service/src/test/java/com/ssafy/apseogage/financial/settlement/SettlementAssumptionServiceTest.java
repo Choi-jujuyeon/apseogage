@@ -117,11 +117,33 @@ class SettlementAssumptionServiceTest {
 		assertThat(revisions()).isZero();
 	}
 
+	/**
+	 * 한 원본에서 나온 입금이 여러 근거로 세어지지 않는다.
+	 *
+	 * <p><b>2026-09-15 · BE-013 으로 검증 수단이 바뀌었다.</b> 원래 이 테스트는 계좌 이벤트
+	 * 여러 건을 같은 {@code source_record_id} 로 몰아붙인 뒤
+	 * {@code SettlementEvidenceReader} 의 {@code NOT EXISTS} 가 그것들을 근거에서 빼는지
+	 * 확인했다. 이제 <b>DB 가 그 상태 자체를 거부한다</b> —
+	 * {@code cash_flow_event_source_record_uq} (V8, FR-NORM-001 재처리 멱등)가
+	 * 원본 1건에 이벤트 1건만 허용한다.
+	 *
+	 * <p>그래서 막으려던 것(중복 계상)은 더 강한 수단으로 달성되고, 이 테스트는 그 수단이
+	 * 실제로 작동하는지를 본다. 의도가 약해진 것이 아니라 방어선이 앞당겨진 것이다.
+	 *
+	 * <p><b>{@code NOT EXISTS} 는 지우지 않았다.</b> 정산 원본 하나가 예정과 실제로 갈리는
+	 * 설계가 나오면 유니크를 재설계해야 하고(open-issues OI-054), 그때 이 방어가 다시
+	 * 필요해진다. 지금 지우면 그때 없다.
+	 */
 	@Test
 	void repeatedBankSourceRecordIsNotIndependentEvidence() {
 		long first = jdbc.queryForObject("SELECT min(source_record_id) FROM financial.source_record WHERE data_source_id=?", Long.class, bankId);
-		jdbc.update("UPDATE financial.cash_flow_event SET source_record_id=? WHERE source_record_id IN (SELECT source_record_id FROM financial.source_record WHERE data_source_id=?)", first, bankId);
-		assertThat(inspect().estimate().effectiveDeductionRate()).isNull();
+
+		assertThatThrownBy(() -> jdbc.update("UPDATE financial.cash_flow_event SET source_record_id=? WHERE source_record_id IN (SELECT source_record_id FROM financial.source_record WHERE data_source_id=?)", first, bankId))
+				.as("원본 1건에 이벤트 여러 개는 만들 수 없다 (cash_flow_event_source_record_uq)")
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+		// 근거는 그대로다 — 거부된 UPDATE 는 아무것도 바꾸지 않는다.
+		assertThat(inspect().estimate().effectiveDeductionRate()).isEqualByComparingTo("0.02");
 	}
 
 	@Test

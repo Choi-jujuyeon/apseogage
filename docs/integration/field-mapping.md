@@ -145,18 +145,18 @@ source_fingerprint = SHA-256(
 | `transactionBalance` | `amount` | 절대값 정수. 부호는 `direction` 이 가진다 |
 | `transactionSummary` | `description` | 255자 절단 |
 | `transactionSummary` | `counterparty_name` | 상대방을 추출할 수 있을 때만. 못 하면 NULL (G1) |
-| — | `counterparty_name_normalized` | 정규화 규칙은 BE-013 범위. 이번에는 NULL |
+| — | `counterparty_name_normalized` | **규칙 미정이라 NULL 이다.** BE-013 범위로 적혀 있었으나 정규화 규칙 자체가 정의된 적이 없다. `classification_rule.merchant_name_normalized` 와 같은 문자열이 나와야 매칭되므로 사용자 규칙을 만드는 쪽(BE-012)이 정해야 한다. 값이 없는 동안 반복 탐지와 TX-02 일괄 적용이 이 거래들을 제외한다 (open-issues OI-053) |
 | `transactionAccountNo` | `event_metadata.counterpartyAccountMasked` | 원문 저장 금지 (G4). 빈 문자열이면 키를 넣지 않는다 |
 | `transactionAfterBalance` | `event_metadata.balanceAfter` | 잔액 정합성 대사용 (PoC 5번). 정규 컬럼이 없다 |
 | `transactionMemo` | `event_metadata.memo` | 비어 있으면 키 없음 |
-| — | `event_type = BANK_TRANSACTION` | DDL 주석 허용값 |
+| — | `event_type = BANK_TRANSACTION` | DDL 주석 허용값. TX-01 응답 어휘와 다르다 — 변환은 조회 API 가 한다 ([tx.md 저장 계약 §3](../api-spec/endpoints/tx.md)) |
 | — | `flow_status = OBSERVED` | 이미 발생한 거래다 |
 | — | `source_type = BANK` | DDL 주석 허용값 |
 | — | `occurred_at` | `source_record.occurred_at` 과 같은 값 |
 | — | `expected_at = NULL` | 예정이 아니다 |
 | — | `affects_cash_balance = true` | 계좌 실입출금이다 |
 | — | `is_excluded = false` | 사용자가 지정하기 전까지 |
-| — | `classification_source` | 이번 단계에서는 `RULE` 이 아니라 미분류 상태. 분류는 BE-013 |
+| — | `classification_source` | `UNCLASSIFIED`. 변환은 분류하지 않는다 — 분류는 `pattern/` 의 규칙과 BE-012 의 사용자 확정이 맡는다 |
 | — | `classification_confidence = NULL` | 분류하지 않았으므로 신뢰도도 없다 (G1) |
 | — | `user_confirmed = false`, `review_status` 기본값 | |
 
@@ -324,6 +324,45 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 
 **POS 매출은 현금 유입이 아니다** (BR-001, `settlement/README.md`). `pos_daily_sales` 를
 `cash_flow_event` 로 바로 옮기지 않는다. 현금이 되는 것은 정산 입금이다.
+
+### 7.1 POS 집계 → `cash_flow_event` (BE-013)
+
+`pos_daily_sales` 1행이 `cash_flow_event` 1행이 된다. 원본은 `source_record`(`POS_SALE`)이고
+세 테이블이 `source_record_id` 로 1:1로 묶인다.
+
+**Import 트랜잭션 안에서 만들지 않는다.** BE-010 의 Import 결과가
+`createdEvents=0 / NOT_APPLIED` 로 규정돼 있고, 이미 쌓인 원본은 파일을 다시 올려도
+중복으로 거부돼 변환될 기회가 없다. 그래서 미변환 원본을 찾는 별도 스윕이 만든다.
+판별 기준은 `record_status` 가 아니라 **`cash_flow_event` 부재**다 (open-issues OI-052).
+
+| `pos_daily_sales` | → 컬럼 | 변환 |
+| --- | --- | --- |
+| `net_sales_amount` | `amount` | **순매출 하나만 이벤트가 된다.** `gross - cancel - refund = net` 이 적재 시점에 검증되고, 셋을 각각 이벤트로 내면 원본 1건이 이벤트 3건이 되어 멱등 유니크와 부딪힌다 (OI-054) |
+| `sales_date` | `occurred_at` | **KST 자정으로 파생한다.** 집계 행은 발생 시각을 주지 않는다(§7). 비우면 완료 기준(날짜 존재)을 못 지키므로 만들되, `event_metadata.derivedOccurredAt = true` 로 파생값임을 남긴다 |
+| `payment_method` | `description` | `POS 매출 {결제수단}`. 집계에는 적요가 없어 우리가 만든다 |
+| `gross_sales_amount` · `cancel_amount` · `refund_amount` · `order_count` · `is_business_day` · `sales_date` · `payment_method` | `event_metadata` | `amount` 가 순매출 하나라 나머지가 컬럼에서 사라진다. 정산 대사와 객단가 분석이 쓰므로 보존한다 |
+| — | `event_type = POS_SALE` | DDL 주석 허용값 |
+| — | `direction = IN` | 매출 발생 |
+| — | `flow_status = OBSERVED` | 이미 일어난 사건이다. 예정도 계획도 아니다 |
+| — | `affects_cash_balance = false` | **BR-001** — 매출 발생 정보이며 계좌 현금 유입이 아니다. 현금이 되는 것은 정산 입금이고 그것은 계좌 거래로 따로 들어온다 |
+| — | `expected_at = NULL` | 예정이 아니다 |
+| — | `store_id` | `source_record.store_id`. POS 원본은 매장이 확정돼 있다 |
+| — | `category = UNKNOWN` · `classification_source = UNCLASSIFIED` | 변환은 분류하지 않는다. `SALES` 가 자명해 보여도 여기서 찍으면 사용자 확정 우선(BR-004)의 경계가 흐려진다 |
+| — | `counterparty_name`, `counterparty_name_normalized` | 둘 다 NULL. 집계에 상대방 개념이 없고 정규화 규칙도 없다 (OI-053) |
+
+`flow_status = OBSERVED` 와 `affects_cash_balance = false` 가 같이 붙는 것이 요점이다.
+"일어났는가" 와 "현금인가" 는 다른 축이고, 섞으면 POS 매출을 둘 데가 없어진다.
+
+**순매출이 음수인 날은 변환하지 않는다.** 환불이 매출보다 큰 날이 실제로 있을 수 있는데
+그건 방향이 다른 사건이라 지금 구조로 표현할 수 없다. 지어내지 않고 거부하고 로그에 남긴다.
+
+### 7.2 배달·카드 정산은 아직 변환하지 않는다
+
+배달 정산 원본(`DELIVERY_SETTLEMENT`)은 쌓이지만 `cash_flow_event` 를 만들지 않는다.
+[BE-009 저장 계약](../specs/2026-09-14-delivery-statement-storage-contract-be009.md)이
+금지한다 — 예정일·금액 기준·중복 식별 근거가 모두 없다. 자세한 내용은 open-issues OI-055.
+
+카드 정산(`CARD_SETTLEMENT`)은 원본을 만드는 코드 자체가 없다 (OI-002).
 
 ## 8. 정산 파일 → `settlement_expectation`
 

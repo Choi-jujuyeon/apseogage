@@ -61,6 +61,7 @@ class SyncJobWorkerTest {
 
 	@BeforeEach
 	void setUp() {
+		jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.sync_job WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.financial_account WHERE business_id = ?", BUSINESS);
@@ -131,6 +132,79 @@ class SyncJobWorkerTest {
 				+ " WHERE business_id = ? AND last_synced_at IS NOT NULL", Integer.class, BUSINESS))
 				.as("잔액 갱신 시각이 찍힌다 — 멈춰 있으면 갱신 안 된 계좌를 판별할 수 있다")
 				.isPositive();
+	}
+
+	@Test
+	@DisplayName("수집이 공통 이벤트까지 만든다 (BE-013 · FR-NORM-001)")
+	void collectionProducesCashFlowEvents() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+
+		// 원본 1건 = 이벤트 1건. 변환에 필요한 금액·방향은 source_record 에 없으므로
+		// 수집 시점에 만들지 않으면 나중에 다시 만들 수 없다.
+		assertThat(count("cash_flow_event")).isEqualTo(count("source_record")).isPositive();
+
+		assertThat(jdbc.queryForList("SELECT record_status FROM financial.source_record"
+				+ " WHERE business_id = ?", String.class, BUSINESS))
+				.as("변환한 원본은 NORMALIZED 로 올라간다").containsOnly("NORMALIZED");
+
+		assertThat(jdbc.queryForList("SELECT event_type FROM financial.cash_flow_event"
+				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("BANK_TRANSACTION");
+		assertThat(jdbc.queryForList("SELECT flow_status FROM financial.cash_flow_event"
+				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("OBSERVED");
+		assertThat(jdbc.queryForList("SELECT classification_source FROM financial.cash_flow_event"
+				+ " WHERE business_id = ?", String.class, BUSINESS))
+				.as("변환은 분류하지 않는다 (FR-NORM-009)").containsOnly("UNCLASSIFIED");
+	}
+
+	@Test
+	@DisplayName("이벤트는 필수 필드와 원본 식별자를 갖는다 (완료 기준)")
+	void eventsCarryRequiredFields() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM financial.cash_flow_event
+				 WHERE business_id = ?
+				   AND (source_record_id IS NULL OR occurred_at IS NULL
+				        OR amount < 0 OR public_id IS NULL)
+				""", Integer.class, BUSINESS))
+				.as("사업장·금액·방향·날짜·상태·출처·원본 식별자가 전부 있어야 한다")
+				.isZero();
+
+		assertThat(jdbc.queryForList("SELECT public_id FROM financial.cash_flow_event"
+				+ " WHERE business_id = ?", String.class, BUSINESS))
+				.isNotEmpty().allSatisfy(id -> assertThat(id).startsWith("cfe_"));
+	}
+
+	@Test
+	@DisplayName("같은 원본을 다시 수집해도 이벤트가 늘지 않는다 (재처리 멱등)")
+	void recollectingDoesNotGrowEvents() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+		int eventsAfterFirst = count("cash_flow_event");
+
+		worker.tryRun(insertQueued(), BUSINESS, "worker-B");
+
+		// 막는 것은 코드 규율이 아니라 cash_flow_event_source_record_uq 다.
+		assertThat(count("cash_flow_event")).isEqualTo(eventsAfterFirst);
+	}
+
+	@Test
+	@DisplayName("이미 쌓인 원본의 빠진 이벤트를 재수집이 채운다 (백필)")
+	void recollectionBackfillsMissingEvents() {
+		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
+		int records = count("source_record");
+
+		// BE-004-2 가 적재한 원본들의 상태를 그대로 만든다 — 원본은 있고 이벤트는 없다.
+		jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", BUSINESS);
+		jdbc.update("UPDATE financial.source_record SET record_status = 'RECEIVED'"
+				+ " WHERE business_id = ?", BUSINESS);
+		assertThat(count("cash_flow_event")).isZero();
+
+		worker.tryRun(insertQueued(), BUSINESS, "worker-B");
+
+		// 원본은 전부 중복으로 걸러지므로, 중복 경로에서 채우지 않으면 영영 비어 있다.
+		assertThat(count("cash_flow_event")).isEqualTo(records);
+		assertThat(jdbc.queryForList("SELECT record_status FROM financial.source_record"
+				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("NORMALIZED");
 	}
 
 	// ── 보조 ────────────────────────────────────────────────────
