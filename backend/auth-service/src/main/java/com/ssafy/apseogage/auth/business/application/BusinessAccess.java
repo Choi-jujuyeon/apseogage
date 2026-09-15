@@ -2,6 +2,7 @@ package com.ssafy.apseogage.auth.business.application;
 
 import com.ssafy.apseogage.auth.business.domain.MemberRole;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 사용자가 접근할 수 있는 사업장 하나 (AUTH-I01).
@@ -18,5 +19,11 @@ public record BusinessAccess(
 		MemberRole role,
 		String primaryStoreId,
 		List<String> storeIds,
-		long minimumReserveAmount) {
+		long minimumReserveAmount,
+		Long internalBusinessId,
+		Map<String, Long> internalStoreIds) {
+	public BusinessAccess(String businessId, String name, MemberRole role, String primaryStoreId,
+			List<String> storeIds, long minimumReserveAmount) {
+		this(businessId, name, role, primaryStoreId, storeIds, minimumReserveAmount, null, Map.of());
+	}
 }

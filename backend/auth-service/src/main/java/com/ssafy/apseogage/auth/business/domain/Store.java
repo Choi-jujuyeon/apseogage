@@ -58,4 +58,8 @@ public class Store {
 	public boolean isPrimary() {
 		return primary;
 	}
+
+	public Long internalId() { return storeId; }
+
+	public boolean isActive() { return "ACTIVE".equals(status); }
 }

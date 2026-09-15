@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 사용자 확정 분류 규칙 목록 ({@code TX-03} / {@code FIN-I12}).
+ * 사용자 확정 분류 규칙 목록 ({@code TX-03} / {@code FIN-I17}).
  *
  * <p>{@code revertible} 과 {@code appliedCount} 를 <b>저장하지 않고 파생한다.</b> 저장하면
  * 규칙 상태·이력과 어긋날 수 있고, 어긋났을 때 무엇이 정본인지가 또 하나의 규약이 된다.

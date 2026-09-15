@@ -1,0 +1,182 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { useSession } from '@/features/auth/session'
+import { useSelectedBusiness } from '@/features/business'
+import { useDeliveryImport } from './useDeliveryImport'
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); useSession.getState().clear(); useSelectedBusiness.getState().clear(); sessionStorage.clear() })
+const validation = { validationId: 'val_real', importType: 'DELIVERY_SETTLEMENT', fileName: 'generic.xlsx', totalRows: 2, validRows: 2, errorRows: 0, columnCheck: { missingColumns: [], unknownColumns: [] }, errors: [], duplicateCheck: { duplicatedRows: 0, crossFileIdentityVerified: false }, expiresAt: '2099-01-01T00:00:00Z' }
+const saved = { importId: 'imp_real', importType: 'DELIVERY_SETTLEMENT', status: 'SUCCEEDED', appliedRows: 2, skippedRows: 0, duplicatedRows: 0, createdEvents: 0, cashFlowStatus: 'NOT_APPLIED', periodFrom: null, periodTo: null, fileName: 'generic.xlsx', processedAt: '2026-09-14T10:00:00Z', warnings: [] }
+function login() { useSession.getState().signIn({ accessToken: 'test-token', refreshToken: 'test-refresh', user: { userId: 'usr_real', email: null, nickname: 'test' } }, false); useSelectedBusiness.getState().select('biz_real') }
+function server(options: { partial?: boolean; failIntake?: boolean; noValid?: boolean; resultFails?: boolean; noStore?: boolean; failedJob?: boolean; failRetry?: boolean } = {}) {
+  const requests: { path: string; init?: RequestInit }[] = []
+  let failed = false
+  let retryFailed = false
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    requests.push({ path, init })
+    if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_real', primaryStoreId: options.noStore ? null : 'str_real', name: 'real', role: 'OWNER' }] })
+    if (path.endsWith('/validate')) return Response.json({ ...validation, ...(options.partial ? { validRows: 1, errorRows: 1, errors: [{ rowNumber: 2, column: '금액', reason: '금액 오류' }] } : {}), ...(options.noValid ? { validRows: 0 } : {}) })
+    if (path.endsWith('/imports')) { if (options.failIntake && !failed) { failed = true; throw new TypeError('network') } return Response.json({ jobId: 'job_real', type: 'IMPORT', status: 'QUEUED' }, { status: 202 }) }
+    if (path.endsWith('/jobs/job_real')) return Response.json(options.failedJob ? { jobId: 'job_real', type: 'IMPORT', status: 'FAILED', retryable: !retryFailed, error: { code: 'IO', message: '저장 실패' }, resultRef: null } : { jobId: 'job_real', type: 'IMPORT', status: 'SUCCEEDED', resultRef: { type: 'IMPORT', id: 'imp_real' } })
+    if (path.endsWith('/jobs/job_real/retry')) { if (options.failRetry && !retryFailed) { retryFailed = true; throw new TypeError('network') } return Response.json({ jobId: 'job_child', type: 'IMPORT', status: 'QUEUED', retriedFromJobId: 'job_real' }) }
+    if (path.endsWith('/jobs/job_child')) return Response.json({ jobId: 'job_child', type: 'IMPORT', status: 'SUCCEEDED', resultRef: { type: 'IMPORT', id: 'imp_real' } })
+    if (path.endsWith('/imports/imp_real')) { if (options.resultFails) throw new TypeError('network'); return Response.json(saved) }
+    throw new Error(path)
+  }))
+  return requests
+}
+it('sends actual File multipart under current public scope and confirms IMP-03 before success', async () => {
+  login(); const requests = server(); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  const file = new File(['xlsx bytes'], 'generic.xlsx')
+  act(() => result.current.add([file]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  await waitFor(() => expect(result.current.files[0]!.message).toBe('파일은 저장했어요. 현금흐름에는 아직 반영하지 않았어요.'))
+  const upload = requests.find(r => r.path.endsWith('/validate'))!
+  expect(upload.path).toBe('/api/v1/businesses/biz_real/stores/str_real/imports/validate')
+  expect((upload.init!.body as FormData).get('file')).toBe(file)
+  expect(new Headers(upload.init?.headers).has('Content-Type')).toBe(false)
+  expect(result.current.files[0]!.result?.appliedRows).toBe(2)
+})
+it('retries a retryable failed Job using the same durable key after an uncertain retry response', async () => {
+  login(); const requests = server({ failedJob: true, failRetry: true }); const first = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(first.result.current.ready).toBe(true))
+  act(() => first.result.current.add([new File(['x'], 'generic.xlsx')]))
+  const id = first.result.current.files[0]!.id
+  await act(() => first.result.current.start(id))
+  expect(first.result.current.files[0]!.status).toBe('error')
+  await act(() => first.result.current.start(id))
+  expect(first.result.current.files[0]!.status).toBe('error')
+  first.unmount()
+  const second = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(second.result.current.files[0]?.status).toBe('error'))
+  await act(() => second.result.current.start(id))
+  await waitFor(() => expect(second.result.current.files[0]!.status).toBe('saved'))
+  expect(second.result.current.files[0]!.jobId).toBe('job_child')
+  const retries = requests.filter(r => r.path.endsWith('/retry'))
+  expect(retries).toHaveLength(2)
+  expect(new Headers(retries[0]!.init!.headers).get('Idempotency-Key')).toBe(new Headers(retries[1]!.init!.headers).get('Idempotency-Key'))
+  expect(requests.filter(r => r.path.endsWith('/imports'))).toHaveLength(1)
+})
+it('does not claim success when the successful Job result cannot be read', async () => {
+  login(); server({ resultFails: true }); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'generic.xlsx')]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  expect(result.current.files[0]!.status).toBe('error')
+  expect(result.current.files[0]!.result).toBeUndefined()
+})
+it('blocks zero-valid files and lets the user explicitly abort partial validation', async () => {
+  login(); const requests = server({ noValid: true }); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'generic.xlsx')]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  expect(result.current.files[0]!.status).toBe('aborted')
+  expect(requests.filter(r => r.path.endsWith('/imports'))).toHaveLength(0)
+})
+it('revalidates scope on reload and recovers Job/result without a new upload', async () => {
+  login(); server(); const first = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(first.result.current.ready).toBe(true))
+  act(() => first.result.current.add([new File(['secret bytes'], 'generic.xlsx')]))
+  await act(() => first.result.current.start(first.result.current.files[0]!.id))
+  first.unmount(); useSelectedBusiness.getState().clear()
+  const requests = server(); const second = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(second.result.current.files[0]?.status).toBe('saved'))
+  expect(requests[0]!.path).toBe('/api/v1/businesses')
+  expect(requests.some(r => r.path.endsWith('/validate') || r.path.endsWith('/imports'))).toBe(false)
+  expect(sessionStorage.getItem('apseogage.delivery-import.usr_real')).not.toMatch(/secret bytes|test-token|appliedRows/)
+})
+it('never recovers an old store when current public permission no longer includes it', async () => {
+  login(); sessionStorage.setItem('apseogage.delivery-import.usr_real', JSON.stringify({ scope: { userId: 'usr_real', businessId: 'biz_real', storeId: 'str_old' }, files: [{ id: 'old', name: 'old.xlsx', jobId: 'job_old' }] }))
+  const requests = server(); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  expect(result.current.files).toHaveLength(0)
+  expect(requests).toHaveLength(1)
+})
+it('keeps the accepted retry key after reload when intake response was lost', async () => {
+  login(); server({ failIntake: true }); const first = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(first.result.current.ready).toBe(true))
+  act(() => first.result.current.add([new File(['x'], 'generic.xlsx')]))
+  await act(() => first.result.current.start(first.result.current.files[0]!.id))
+  const key = first.result.current.files[0]!.key
+  first.unmount(); const requests = server(); const second = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(second.result.current.files).toHaveLength(1))
+  await act(() => second.result.current.start(second.result.current.files[0]!.id))
+  expect(second.result.current.files[0]!.status).toBe('saved')
+  expect(new Headers(requests.find(r => r.path.endsWith('/imports'))!.init!.headers).get('Idempotency-Key')).toBe(key)
+  expect(requests.some(r => r.path.endsWith('/validate'))).toBe(false)
+})
+it('explicit ABORT_ALL leaves partial rows unsaved', async () => {
+  login(); const requests = server({ partial: true }); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'generic.xlsx')]))
+  const id = result.current.files[0]!.id
+  await act(() => result.current.start(id))
+  await act(() => result.current.start(id, 'ABORT_ALL'))
+  expect(result.current.files[0]!.status).toBe('aborted')
+  expect(requests.filter(r => r.path.endsWith('/imports'))).toHaveLength(0)
+})
+it('retains separate recovery records when the same user switches businesses', async () => {
+  login(); server()
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => path.endsWith('/businesses')
+    ? Promise.resolve(Response.json({ content: [{ businessId: 'biz_real', primaryStoreId: 'str_real', name: 'A', role: 'OWNER' }, { businessId: 'biz_other', primaryStoreId: 'str_other', name: 'B', role: 'OWNER' }] }))
+    : original(path, init))
+  const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['a'], 'A.xlsx')]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  act(() => useSelectedBusiness.getState().select('biz_other'))
+  await waitFor(() => expect(result.current.notice).toMatch(/^B/))
+  act(() => result.current.add([new File(['b'], 'B.xlsx')]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  act(() => useSelectedBusiness.getState().select('biz_real'))
+  await waitFor(() => expect(result.current.notice).toMatch(/^A/))
+  await waitFor(() => expect(result.current.files[0]?.name).toBe('A.xlsx'))
+  await waitFor(() => expect(result.current.files[0]?.status).toBe('saved'))
+})
+it('disables unauthenticated/missing-store submission and unsupported formats', async () => {
+  const requests = server(); const { result } = renderHook(() => useDeliveryImport())
+  act(() => result.current.add([new File(['x'], '배민.xlsx'), new File(['x'], 'generic.csv')]))
+  expect(result.current.files.every(f => f.status === 'unsupported')).toBe(true)
+  await act(() => result.current.start(result.current.files[0]!.id))
+  expect(requests).toHaveLength(0)
+  server({ noStore: true }); act(login)
+  await waitFor(() => expect(result.current.notice).toMatch(/대표 매장을 선택/))
+  expect(result.current.ready).toBe(false)
+})
+it.each(['remove', 'user', 'business'])('ignores late validation after %s changes', async change => {
+  login(); server(); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  let resolve!: (value: Response) => void
+  const fetcher = vi.fn(() => new Promise<Response>(r => { resolve = r }))
+  vi.stubGlobal('fetch', fetcher)
+  act(() => result.current.add([new File(['x'], 'generic.xlsx')]))
+  const id = result.current.files[0]!.id
+  let pending!: Promise<void>
+  act(() => { pending = result.current.start(id) })
+  const resolveValidation = resolve
+  act(() => {
+    if (change === 'remove') result.current.remove(id)
+    if (change === 'user') useSession.getState().clear()
+    if (change === 'business') useSelectedBusiness.getState().select('biz_other')
+  })
+  await act(async () => { resolveValidation(Response.json(validation)); await pending })
+  expect(result.current.files).toHaveLength(0)
+  expect(fetcher.mock.calls.length).toBe(change === 'business' ? 2 : 1)
+})
+it('requires an explicit choice for row errors and retries uncertain intake with the same key', async () => {
+  login(); const requests = server({ partial: true, failIntake: true }); const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'generic.xlsx')]))
+  const id = result.current.files[0]!.id
+  await act(() => result.current.start(id))
+  expect(result.current.files[0]!.status).toBe('choice')
+  expect(requests.filter(r => r.path.endsWith('/imports'))).toHaveLength(0)
+  await act(() => result.current.start(id, 'SKIP_ERROR_ROWS'))
+  expect(result.current.files[0]!.status).toBe('error')
+  await act(() => result.current.start(id))
+  await waitFor(() => expect(result.current.files[0]!.status).toBe('saved'))
+  const keys = requests.filter(r => r.path.endsWith('/imports')).map(r => new Headers(r.init?.headers).get('Idempotency-Key'))
+  expect(keys[0]).toBeTruthy(); expect(keys[0]).toBe(keys[1])
+})

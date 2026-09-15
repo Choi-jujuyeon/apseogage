@@ -17,6 +17,7 @@ Purpose = Literal[
     "CHAT_ANSWER",
     "RESULT_EXPLANATION",
     "ANOMALY_EXPLANATION",
+    "SETTLEMENT_ASSUMPTION_REVIEW",
 ]
 
 
@@ -57,12 +58,28 @@ class Coverage(Strict):
 # ─────────────────────────────────────────────────────────────
 
 
+class SettlementReview(Strict):
+    """BE-008: 계산된 추정과 사용자 승인 상태는 서로 다르다. 원본 거래는 받지 않는다."""
+
+    estimateStatus: Literal["ESTIMATED"]
+    decisionStatus: Literal["NONE", "CONFIRMED", "MODIFIED", "DEFERRED"]
+    dayBasis: Literal["CALENDAR_DAYS"]
+    isMock: bool
+
+
 class NarrativeRequest(Strict):
     purpose: Purpose
     question: str | None = None
     metrics: list[Metric] = Field(min_length=1)
     coverage: Coverage | None = None
     sources: list[Literal["PLAN", "STORE", "EXTERNAL"]] = Field(default_factory=list)
+    settlementReview: SettlementReview | None = None
+
+    @model_validator(mode="after")
+    def _settlement_context_matches_purpose(self) -> "NarrativeRequest":
+        if (self.purpose == "SETTLEMENT_ASSUMPTION_REVIEW") != (self.settlementReview is not None):
+            raise ValueError("정산 설명 용도와 정산 상태 문맥은 함께 지정해야 한다")
+        return self
 
 
 class NarrativeResponse(Strict):

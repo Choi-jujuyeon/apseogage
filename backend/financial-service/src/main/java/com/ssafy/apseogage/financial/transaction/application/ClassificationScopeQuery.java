@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 적용 대상 조회 ({@code TX-05} / {@code FIN-I14}).
+ * 적용 대상 조회 ({@code TX-05} / {@code FIN-I19}).
  *
  * <p>{@code FR-NORM-010} 의 <i>"적용 범위를 확인하고"</i> 를 충족하는 경로다. 적용 후 건수를
  * 알려주는 것으로 대신하지 않는다 — 이미 바뀐 뒤에 몇 건이 바뀌었다고 알려주는 것은 확인이

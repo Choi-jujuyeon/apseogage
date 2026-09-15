@@ -2,14 +2,15 @@
 --
 -- Spec: docs/specs/2026-09-11-transaction-classification-and-rules.md
 -- 계약: docs/api-spec/endpoints/tx.md (TX-02·TX-03·TX-04·TX-05)
---       docs/api-spec/internal/financial.md (FIN-I11~I14)
+--       docs/api-spec/internal/financial.md (FIN-I16~I19)
 --
--- V4 는 account_verification_quota_index 가, V5 는 settlement_assumptions
--- (S15P21A308-239 / BE-008) 가 점유했다. 착수 시점엔 V5 가 비어 있었고 239 가
--- 뒤에 들어와 V6 으로 올렸다. 이 파일은 어느 영속 DB 에도 적용된 적이 없어
--- 번호만 바꿨다 — 적용됐다면 새 마이그레이션으로 정정해야 한다.
+-- V4 는 account_verification_quota_index(BE-004), V5 는 settlement_assumptions(239 / BE-008),
+-- V6 는 delivery_statement_import(240 / BE-009) 가 점유했다. 착수 때 V5, 그 뒤 V6·V7 을 잡았지만
+-- V5·V6 는 Develop 에 먼저 머지된 쪽이 가져갔고, V7 은 진행 중인 430(sync_job_worker_lease) 이
+-- 들고 있어 V8 로 올렸다. 번호는 비어도 된다 — Flyway 는 순서만 본다. 이 파일은 어느 영속
+-- DB 에도 적용된 적이 없어 번호만 바꿨다 — 적용됐다면 새 마이그레이션으로 정정해야 한다.
 --
--- 이 파일이 하는 일 넷.
+-- 이 파일이 하는 일 다섯.
 --   ① classification_rule 보강 — public_id · store_id · 동시 생성 차단
 --   ② transaction_classification_change 신설 — append-only 변경 이력
 --   ③ cash_flow_event 보강 — 제외 사유 · 메모 · 소유 포인터 · 변경 버전
@@ -196,3 +197,13 @@ COMMENT ON COLUMN financial.cash_flow_event.classification_version IS
   '사용자 결정이 실제로 달라질 때만 증가 - TX-05 scopeToken 의 변경 버전 축';
 COMMENT ON TABLE financial.transaction_classification_change IS
   'append-only 변경 이력. UPDATE/DELETE 하지 않는다 - FR-DATA-013 감사 이력 보존';
+
+-- ⑤ 컬럼 주석 — 값 집합을 사실대로
+--
+-- V1 주석은 rule_type 을 MERCHANT / DESCRIPTION / AMOUNT_RANGE 로 정했고, TX-02 는 사용자 확정 규칙에
+-- USER_INPUT 을 쓴다. 기존 행의 값은 바꾸지 않는다 (BR-013) — 읽는 쪽이 USER_INPUT 외 전부를
+-- 시스템 규칙(계약의 MERCHANT_RULE)으로 해석한다. valueOf 로 읽어 V1 행에서 500 이 나던 결함의 기록이다.
+COMMENT ON COLUMN financial.classification_rule.rule_type IS
+  'MERCHANT / DESCRIPTION / AMOUNT_RANGE (V1 시스템 규칙) / USER_INPUT (TX-02 사용자 확정 — 되돌릴 수 있다)';
+COMMENT ON COLUMN financial.classification_rule.rule_status IS
+  'ACTIVE / REVERTED / ARCHIVED — TX-04 되돌리기와 재적용은 ACTIVE 만. 변경 이력은 transaction_classification_change';
