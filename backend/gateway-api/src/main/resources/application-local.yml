@@ -19,6 +19,8 @@ spring:
     bootstrap-servers: localhost:${KAFKA_PORT:9092}
 
 apseogage:
+  notification:
+    base-url: http://localhost:${NOTIFICATION_PORT:8083}
   auth:
     base-url: http://localhost:${AUTH_PORT:8084}
   # 로컬 IDE 에서 simulation-service 를 함께 띄웠을 때의 접수 경로 (OQ-012).

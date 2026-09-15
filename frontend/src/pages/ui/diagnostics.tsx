@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { useAlerts, useAlertPreferences, AlertCards, AlertPreview } from '@/features/alerts'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
 import { authFailure, useLogout, useSession } from '@/features/auth'
 import {
@@ -21,7 +22,7 @@ const LFASSET = A;
  */
 const NOT_WIRED = {
   dataSource: '데이터 소스 연결 기능을 준비하고 있어요. 준비되면 여기서 바로 관리할 수 있어요.',
-  alert: '알림 설정 저장 기능을 준비하고 있어요. 지금은 모두 기본값으로 동작해요.',
+  alert: '유형별 설정과 임계값 편집은 아직 지원하지 않아요.',
   reserve: '최소 유지 잔액 변경 기능을 준비하고 있어요.',
   archive: '자료 내려받기와 기록 보기를 준비하고 있어요.',
   member: '함께 쓰는 사람 관리를 준비하고 있어요.',
@@ -475,38 +476,7 @@ const NOT_WIRED = {
     );
 
 
-    /* POS·계좌에서 뽑은 이상값 — 평소 범위를 벗어난 날 */
-    const ANOMALIES = [
-      { id: 'a1', dir: 'down', title: '월요일 매출이 평소보다 33만원 적어요', when: '8월 25일', days: '3주째',
-        value: 1120000, base: 1450000, band: [1310000, 1590000], pct: -22.8, diff: -330000,
-        unit: '주별 월요일 매출', axis: ['12주 전', '6주 전', '이번 주'],
-        series: [1490000, 1520000, 1430000, 1460000, 1550000, 1410000, 1480000, 1390000, 1440000, 1210000, 1180000, 1120000],
-        outFrom: 9,
-        where: '오후 2–5시 · 홀 주문', why: '같은 요일 12주 평균보다 아래 범위를 벗어났어요. 3주 연속이라 일시적인 변동으로 보기 어려워요.',
-        impact: '이대로 4주 더 가면 10월 25일 잔액이 84만원 부족해져요.' },
-      { id: 'a2', dir: 'up', title: '하루 매출이 평소의 2.4배였어요', when: '8월 17일', days: '하루',
-        value: 2180000, base: 906000, band: [720000, 1090000], pct: 140.5, diff: 1274000,
-        unit: '일별 매출', axis: ['14일 전', '7일 전', '어제'],
-        series: [880000, 940000, 1010000, 860000, 790000, 920000, 970000, 2180000, 890000, 850000, 930000, 1020000, 880000, 910000],
-        outFrom: 7, outTo: 7,
-        where: '오전 10시 · 단체 주문 1건 (케이터링 210만원)', why: '한 건이 하루 매출을 끌어올렸어요. 이후 열흘은 다시 평소 범위예요.',
-        impact: '한 번뿐인 매출로 보고 다음 달 예측에서 뺐어요. 넣으면 매출이 실제보다 높게 잡혀요.' },
-      { id: 'a3', dir: 'up', title: '인테리어로 620만원이 한 번에 나갔어요', when: '7월 12일', days: '하루',
-        value: 6200000, base: 380000, band: [0, 900000], pct: 1531.6, diff: 5820000,
-        unit: '월별 시설·비품 지출', axis: ['12개월 전', '6개월 전', '이번 달'],
-        series: [310000, 0, 420000, 180000, 0, 560000, 240000, 0, 390000, 6200000, 120000, 0],
-        outFrom: 9, outTo: 9,
-        where: '(주)한빛인테리어 · 계좌 출금', why: '지난 1년에 없던 종류의 지출이에요. 매달 반복되는 흐름이 아니에요.',
-        impact: '한 번뿐인 지출로 보고 월평균 계산에서 뺐어요.' },
-      { id: 'a4', dir: 'up', title: '식자재 비중이 21.3%에서 27.7%로 올랐어요', when: '8월', days: '2개월째',
-        value: 3200000, base: 2460000, band: [2280000, 2680000], pct: 30.1, diff: 740000,
-        unit: '월별 식자재 지출', axis: ['12개월 전', '6개월 전', '이번 달'],
-        series: [2380000, 2450000, 2520000, 2410000, 2600000, 2340000, 2480000, 2550000, 2420000, 2510000, 2940000, 3200000],
-        outFrom: 10,
-        where: '커피원두 도매 · 주 2회 → 주 3회', why: '매출은 비슷한데 식자재 지출만 늘었어요. 두 달 연속 위 범위를 벗어났어요.',
-        impact: '매달 74만원씩 더 나가면 남는 돈이 697만원에서 623만원으로 줄어요.' }
-    ];
-
+    const notifications = useAlerts();
     const won = n => n.toLocaleString() + '원';
     const [tab, setTab] = React.useState(forced || '요약 리포트');
     const [howto, setHowto] = React.useState(false);
@@ -519,7 +489,7 @@ const NOT_WIRED = {
         <div style={{ display: 'flex', gap: 30, marginBottom: -4 }}>
           {['요약 리포트', '돈 흐름', '평소와 다른 점'].map(t => {
             const on = tab === t;
-            const n = t === '평소와 다른 점' ? ANOMALIES.length : 0;
+            const n = t === '평소와 다른 점' ? (notifications.list.isError ? 0 : notifications.list.data?.unreadCount || 0) : 0;
             return (
               <button type="button" key={t} onClick={() => setTab(t)} style={{
                 all: 'unset', cursor: 'pointer', position: 'relative',
@@ -554,7 +524,7 @@ const NOT_WIRED = {
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <span style={{ width: 5, height: 5, borderRadius: 3, background: 'var(--brand)' }} />
-              <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em' }}>2025년 9월 – 2026년 8월 분석 요약</span>
+              <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em' }}>2025년 9월 – 2026년 8월 분석 요약 · 예시</span>
             </span>
             <span style={{ font: '700 26px/1.5 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>
               매출은 1년째 꾸준하지만, 매달 25일 전후로 현금이 가장 적게 남아요.
@@ -643,33 +613,8 @@ const NOT_WIRED = {
         
         {/* 이상 변화 미리보기 */}
         <Section title="평소보다 눈에 띄는 날이 있어요"
-          right={<MoreLink label={ANOMALIES.length + '건 모두 보기'} onClick={() => setTab('평소와 다른 점')} />}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
-            {ANOMALIES.slice(0, 3).map(a => (
-              <button type="button" key={a.id} onClick={() => { setTab('평소와 다른 점'); setOpenA(a.id); }} style={{
-                all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
-                display: 'flex', flexDirection: 'column', gap: 8, padding: '18px 20px',
-                border: '1px solid var(--line)'
-              }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <span style={{
-                    width: 22, height: 22, flex: '0 0 auto', borderRadius: 11,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: a.dir === 'up' ? '#D92D20' : '#1B62D4', color: 'var(--white)',
-                    font: 'var(--fw-bold) 11px/1 var(--font-ui)'
-                  }}>{a.dir === 'up' ? '↑' : '↓'}</span>
-                  <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>{a.when} · {a.days}</span>
-                </span>
-                <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.5 var(--font-ui)', color: 'var(--text-title)', textWrap: 'pretty' }}>{a.title}</span>
-                <span style={{
-                  font: 'var(--fw-bold) 20px/1.2 var(--font-num)', fontVariantNumeric: 'tabular-nums',
-                  color: a.dir === 'up' ? '#D92D20' : '#1B62D4'
-                }}>
-                  {a.pct > 0 ? '+' : ''}{a.pct}%
-                </span>
-              </button>
-            ))}
-          </div>
+          right={<MoreLink label={(notifications.list.data?.page.totalElements ?? '—') + '건 모두 보기'} onClick={() => setTab('평소와 다른 점')} />}>
+          <AlertPreview onOpen={id => { notifications.markRead.mutate(id); setTab('평소와 다른 점'); }} />
         </Section>
 </>) : null}
 
@@ -680,7 +625,7 @@ const NOT_WIRED = {
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <span style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-            <span style={{ flex: 1, font: 'var(--fw-bold) var(--fs-h4)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>달마다 오간 돈</span>
+            <span style={{ flex: 1, font: 'var(--fw-bold) var(--fs-h4)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>달마다 오간 돈 · 예시</span>
             <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>단위: 만원</span>
           </span>
 
@@ -974,14 +919,14 @@ const NOT_WIRED = {
               <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em' }}>평소와 다른 점</span>
             </span>
             <span style={{ font: '700 26px/1.5 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>
-              눈에 띄는 변화 4건 중 2건은 지금도 이어지고 있어요.
+              {notifications.list.data && !notifications.list.isError ? `새로 확인할 변화 알림이 ${notifications.list.data.unreadCount}건 있어요.` : '가게의 변화 알림을 확인해 보세요.'}
             </span>
             <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-              지난 1년 같은 조건의 값과 비교했어요. 평소 범위를 벗어난 값만 골라 보여드려요.
+              알림이 만들어진 시점의 전후 값과 적용 기준을 보여드려요.
             </span>
           </span>
           <span style={{ flex: '0 0 auto', display: 'flex' }}>
-            {[['이어지는 변화', '2건', 'var(--brand)'], ['한 번뿐인 일', '2건', 'var(--text-title)'], ['이번 달 현금 영향', '-740,000원', 'var(--money-out)']].map(([k, v, c], idx) => (
+            {[['이어지는 변화', '미제공', 'var(--brand)'], ['한 번뿐인 일', '미제공', 'var(--text-title)'], ['이번 달 현금 영향', '미제공', 'var(--money-out)']].map(([k, v, c], idx) => (
               <span key={k} style={{
                 display: 'flex', flexDirection: 'column', gap: 6, minWidth: 116,
                 paddingLeft: idx ? 24 : 0, marginLeft: idx ? 24 : 0,
@@ -994,126 +939,7 @@ const NOT_WIRED = {
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          {ANOMALIES.map(a => {
-            const up = a.dir === 'up';
-            const lo = a.band[0], hi = a.band[1];
-            const vals = a.series;
-            const n = vals.length;
-            const W = 520, H = 108, PAD = 10;
-            const yMax = Math.max(...vals, hi) * 1.14;
-            const px = i => PAD + i * ((W - PAD * 2) / (n - 1));
-            const py = v => H - (v / yMax) * H;
-            const isOut = i => a.outTo != null ? i === a.outFrom : i >= a.outFrom;
-            const line = vals.map((v, i) => px(i).toFixed(1) + ',' + py(v).toFixed(1)).join(' ');
-            const lastOut = a.outTo != null ? a.outTo : n - 1;
-            const man = v => Math.round(Math.abs(v) / 10000).toLocaleString() + '만원';
-
-            return (
-              <div key={a.id} style={{
-                display: 'flex', flexDirection: 'column', gap: 18, padding: 26,
-                border: '1px solid var(--line)', boxSizing: 'border-box'
-              }}>
-                {/* 제목 */}
-                <span style={{ display: 'flex', alignItems: 'flex-start', gap: 11 }}>
-                  <span style={{
-                    width: 26, height: 26, flex: '0 0 auto', marginTop: 1, borderRadius: 13,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: up ? '#D92D20' : '#1B62D4', color: 'var(--white)',
-                    font: 'var(--fw-bold) 13px/1 var(--font-ui)'
-                  }}>{up ? '↑' : '↓'}</span>
-                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <span style={{ font: '700 17px/1.45 var(--font-ui)', color: 'var(--text-title)', textWrap: 'pretty' }}>{a.title}</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <span style={{
-                        padding: '2px 7px',
-                        border: '1px solid ' + (a.days === '하루' ? 'var(--line-strong)' : 'var(--brand)'),
-                        font: 'var(--fw-bold) 10px/1.5 var(--font-ui)',
-                        color: a.days === '하루' ? 'var(--text-muted)' : 'var(--brand)'
-                      }}>{a.days === '하루' ? '한 번뿐' : a.days}</span>
-                      <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{a.when} · {a.where}</span>
-                    </span>
-                  </span>
-                </span>
-
-                {/* 차이 금액 */}
-                <span style={{ display: 'flex', alignItems: 'flex-end', gap: 14 }}>
-                  <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>평소와 차이</span>
-                    <span style={{
-                      font: '700 30px/1.1 var(--font-num)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-.02em',
-                      color: up ? '#D92D20' : '#1B62D4'
-                    }}>{a.diff > 0 ? '+' : '−'}{man(a.diff)}</span>
-                  </span>
-                  <span style={{
-                    paddingBottom: 5, font: 'var(--fw-bold) 14px/1 var(--font-num)',
-                    color: up ? '#D92D20' : '#1B62D4', fontVariantNumeric: 'tabular-nums'
-                  }}>{a.pct > 0 ? '+' : ''}{a.pct}%</span>
-                </span>
-
-                {/* 시계열 + 평소 범위 */}
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                  <span style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-                    <span style={{ flex: 1, font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-body)' }}>{a.unit}</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 5, font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-                      <span style={{ width: 10, height: 7, background: 'var(--ivory-100)', border: '1px solid var(--line)' }} />
-                      평소 범위
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 5, font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-                      <span style={{ width: 7, height: 7, borderRadius: 4, background: up ? '#D92D20' : '#1B62D4' }} />
-                      벗어난 값
-                    </span>
-                  </span>
-
-                  <span style={{ position: 'relative', display: 'block', paddingTop: 22 }}>
-                    <svg viewBox={'0 0 ' + W + ' ' + H} width="100%" height="108" preserveAspectRatio="none" style={{ display: 'block', overflow: 'visible' }}>
-                      <rect x="0" y={py(hi)} width={W} height={Math.max(2, py(lo) - py(hi))} fill="var(--ivory-100)" />
-                      <line x1="0" y1={py(hi)} x2={W} y2={py(hi)} stroke="var(--line)" strokeWidth="1" />
-                      <line x1="0" y1={py(lo)} x2={W} y2={py(lo)} stroke="var(--line)" strokeWidth="1" />
-                      <line x1="0" y1={py(a.base)} x2={W} y2={py(a.base)} stroke="var(--ink-300)" strokeWidth="1" strokeDasharray="4 4" />
-                      <polyline points={line} fill="none" stroke="var(--ink-300)" strokeWidth="1.5" />
-                      {vals.map((v, i) => isOut(i) ? (
-                        <circle key={i} cx={px(i)} cy={py(v)} r="4.5" fill={up ? '#D92D20' : '#1B62D4'} stroke="var(--white)" strokeWidth="1.5" />
-                      ) : (
-                        <circle key={i} cx={px(i)} cy={py(v)} r="2.2" fill="var(--ink-300)" />
-                      ))}
-                    </svg>
-                    <span style={{
-                      position: 'absolute', left: (px(lastOut) / W * 100) + '%', top: (22 + py(vals[lastOut])) + 'px',
-                      transform: 'translate(' + (lastOut === 0 ? '0' : lastOut === n - 1 ? '-100%' : '-50%') + ', ' + (up ? '-120%' : '40%') + ')', whiteSpace: 'nowrap',
-                      padding: '2px 6px', background: up ? '#D92D20' : '#1B62D4', color: 'var(--white)',
-                      font: 'var(--fw-bold) 10px/1.4 var(--font-num)'
-                    }}>{won(vals[lastOut])}</span>
-                    <span style={{
-                      position: 'absolute', right: 2, top: Math.min(22 + py(a.base), 22 + H - 4) + 'px',
-                      transform: 'translateY(-115%)', whiteSpace: 'nowrap',
-                      font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)'
-                    }}>평소 {man(a.base)}</span>
-                  </span>
-
-                  <span style={{ display: 'flex', justifyContent: 'space-between', font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {a.axis.map(t => <span key={t}>{t}</span>)}
-                  </span>
-                </span>
-
-                {/* 해석 · 영향 */}
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4, borderTop: '1px solid var(--line-soft)' }}>
-                  <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.7 var(--font-ui)', color: 'var(--text-body)', textWrap: 'pretty' }}>{a.why}</span>
-                  <span style={{ display: 'flex', gap: 9 }}>
-                    <span style={{
-                      width: 3, flex: '0 0 auto', background: up ? '#D92D20' : '#1B62D4'
-                    }} />
-                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>현금에 미치는 영향</span>
-                      <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.7 var(--font-ui)', color: 'var(--text-title)', textWrap: 'pretty' }}>{a.impact}</span>
-                    </span>
-                  </span>
-                </span>
-
-              </div>
-            );
-          })}
-        </div>
+        <AlertCards key={notifications.scopeId} />
         </>) : null}
       </div>
     );
@@ -1561,6 +1387,12 @@ const NOT_WIRED = {
   };
 
   prototypeWindow.MyPage = function MyPage({ onBack, onAlerts, onLogout }) {
+    const notificationSettings = useAlertPreferences();
+    const changeConsent = (field) => {
+      const saved = notificationSettings.query.data;
+      if (!saved || notificationSettings.save.isPending) return;
+      notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: saved.inAppAlertEnabled, [field]: !saved[field] });
+    };
     const [tab, setTab] = React.useState('연결');
     /* AUTH-07 — 서버 응답과 무관하게 메모리 세션을 지우고 로그인 화면으로 보낸다 */
     const logout = useLogout();
@@ -1667,12 +1499,8 @@ const NOT_WIRED = {
       </span>
     );
 
-    /**
-     * FE-022 — **저장 API(ALT-05·06)가 없으므로 토글은 움직이지 않는다.**
-     * 로컬 state 로 움직이게 두면 저장된 것처럼 보이는데 새로고침 한 번에 사라진다.
-     * 인수 기준이 금지한 "가짜 저장 성공"이다.
-     */
-    const Toggle = ({ label, note, reason, badge }) => (
+    /* 승인된 두 수신 동의만 서버 응답으로 표시한다. */
+    const Toggle = ({ label, note, reason, badge, field }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -1681,11 +1509,11 @@ const NOT_WIRED = {
           </span>
           {badge ? <MediumBadge /> : null}
           {/* 상태를 단정하지 않는다 — 비활성 토글이 "꺼짐"으로 읽히면 알림이 꺼진 줄 안다 */}
-          <button type="button" role="switch" aria-checked="false" aria-label={label} disabled style={{
-            all: 'unset', cursor: 'not-allowed', flex: '0 0 auto', opacity: 0.45,
+          <button type="button" role="switch" aria-checked={field ? !!notificationSettings.query.data?.[field] : false} aria-label={label} disabled={!field || !notificationSettings.query.isSuccess || notificationSettings.query.isError || notificationSettings.save.isPending} onClick={() => field && changeConsent(field)} style={{
+            all: 'unset', cursor: field && notificationSettings.query.isSuccess ? 'pointer' : 'not-allowed', flex: '0 0 auto', opacity: field && notificationSettings.query.isSuccess ? 1 : 0.45,
             width: 42, height: 24, borderRadius: 12, boxSizing: 'border-box', padding: 3,
-            background: 'var(--line-strong)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-start'
+            background: field && notificationSettings.query.data?.[field] ? 'var(--brand)' : 'var(--line-strong)',
+            display: 'inline-flex', alignItems: 'center', justifyContent: field && notificationSettings.query.data?.[field] ? 'flex-end' : 'flex-start'
           }}>
             <span style={{ width: 18, height: 18, borderRadius: 9, background: 'var(--white)' }} />
           </button>
@@ -1959,19 +1787,18 @@ const NOT_WIRED = {
                 right={<button type="button" onClick={onAlerts} style={{
                   all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--brand)'
                 }}>지금 알림 보기 ›</button>} />
-              {/*
-                FE-022 — ALT-05·06(알림 설정 조회·변경)이 아직 없다. 토글을 움직이게 두면
-                저장된 것처럼 보이는데 새로고침 한 번에 사라진다 (FR-ALERT-007).
-              */}
+              {/* ALT-05·06 — 실제 조회/저장 상태 */}
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ padding: '0 2px 4px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {NOT_WIRED.alert}
+                <span role={notificationSettings.query.isError || notificationSettings.save.isError ? 'alert' : 'status'} style={{ padding: '0 2px 4px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                  {!notificationSettings.enabled ? '로그인 후 가게를 선택해 주세요.' : notificationSettings.query.isPending ? '알림 설정을 불러오는 중이에요.' : notificationSettings.query.isError ? '알림 설정을 불러오지 못했어요.' : notificationSettings.save.isPending ? '알림 설정을 저장하는 중이에요.' : notificationSettings.save.isError ? '알림 설정을 저장하지 못했어요. 다시 눌러 주세요.' : notificationSettings.save.isSuccess ? '저장했어요. 다음 탐지부터 적용돼요.' : '두 수신 설정을 모두 켜면 새 재평가 알림을 받을 수 있어요.'}
+                  {notificationSettings.query.isError && <button type="button" onClick={() => notificationSettings.query.refetch()}>다시 시도</button>}
+                  <br />유형별 알림 설정은 아직 지원하지 않아요.
                 </span>
                 <Toggle label="현금이 부족해질 것 같을 때" note="지키고 싶은 잔액보다 내려갈 때" />
                 <Toggle label="매출이 평소와 크게 다를 때" note="4주 평균에서 크게 벌어질 때" />
                 <Toggle label="정산금이 늦게 들어올 때" note="예정일보다 지날 때" />
                 <Toggle label="큰 지출이 갑자기 생길 때" note="평소 지출보다 훨씬 클 때" />
-                <Toggle label="저장한 계획이 위험해질 때" note="새 거래를 넣고 다시 계산했을 때" />
+                <Toggle label="활성 계획 재평가 알림" note="재평가로 위험이 커졌을 때 받는 알림 · 자동 계산 중단 설정은 아니에요" field="autoReevaluationEnabled" />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1985,11 +1812,11 @@ const NOT_WIRED = {
                 남기되 채널 값(전화번호·메일 주소)은 출처가 없으므로 표시하지 않는다.
               */}
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Toggle label="앱 알림" note="앞서가게 화면 위쪽 알림" />
-                <Toggle label="모바일 Push" note="휴대폰 알림으로 받기" badge />
-                <Toggle label="카카오 알림톡" note="받을 번호는 아직 등록하지 않았어요" badge />
-                <Toggle label="이메일" note="받을 주소는 아직 등록하지 않았어요" badge />
-                <Line label="같은 알림 다시 안 보내기" note="같은 종류는 정해둔 시간만큼 쉬어요"
+                <Toggle label="앱 알림" note="앞서가게 화면 위쪽 알림" field="inAppAlertEnabled" />
+                <Toggle label="모바일 Push" note="휴대폰 알림으로 받기" reason="모바일 Push는 아직 지원하지 않아요." badge />
+                <Toggle label="카카오 알림톡" note="아직 지원하지 않는 알림 채널이에요" badge />
+                <Toggle label="이메일" note="아직 지원하지 않는 알림 채널이에요" badge />
+                <Line label="같은 알림 다시 안 보내기" note={notificationSettings.query.data ? `같은 종류는 ${notificationSettings.query.data.thresholds.cooldownMinutes / 60}시간 동안 다시 알리지 않아요` : '알림 간격을 아직 불러오지 못했어요'}
                   action="바꾸기" disabled badge reason={NOT_WIRED.alert} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>

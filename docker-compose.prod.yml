@@ -143,6 +143,7 @@ services:
       # JWT 는 **공개키만** 받는다 — 개인키는 auth-service 에만 있다.
       JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:?JWT_PUBLIC_KEY_BASE64 가 필요합니다 (RS256 공개키. 개인키는 주지 않는다)}
       AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
+      NOTIFICATION_INTERNAL_BASE_URL: ${NOTIFICATION_INTERNAL_BASE_URL:-http://notification-service:8083}
       FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
