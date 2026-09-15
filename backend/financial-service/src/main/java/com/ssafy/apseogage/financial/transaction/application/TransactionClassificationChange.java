@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 거래 분류 변경 · 분석 제외 ({@code TX-02} / {@code FIN-I08}).
+ * 거래 분류 변경 · 분석 제외 ({@code TX-02} / {@code FIN-I11}).
  *
  * <h2>순서가 설계다 — 잠금 → 검증 → 변경</h2>
  *
@@ -91,7 +91,7 @@ public class TransactionClassificationChange {
 
 			// 규칙은 "앞으로 들어올 거래에 다시 적용할 내용" 이다. 분류도 제외도 담지 않은
 			// 요청 — 이를테면 제외 해제만 하는 요청 — 은 재적용할 내용이 없으므로 규칙을
-			// 만들지 않는다. 빈 결정을 저장하지 않는 것은 V5 의 decision CHECK 와 같은 판단이다.
+			// 만들지 않는다. 빈 결정을 저장하지 않는 것은 V6 의 decision CHECK 와 같은 판단이다.
 			//
 			// 이미 규칙이 있으면 그 규칙의 결정을 갱신한다 (아래 updateDecision).
 			boolean carriesDecision = decision.category() != null || excluding;
@@ -99,6 +99,9 @@ public class TransactionClassificationChange {
 					? rules.acquire(businessId, storeId, actorUserId,
 							base.counterparty(), base.direction(),
 							decision.category(), excluding, decision.excludeReason(), now)
+							// 상한 번 넘게 되돌리기가 끼어들었다면 사용자가 확인한 상태가 이미 아니다.
+							// 500 이 아니라 재확인을 요구한다 (Spec §핵심 설계 8 — 만들고 잠그는 사이).
+							.orElseThrow(() -> new BusinessException(ErrorCode.CLASSIFICATION_SCOPE_CHANGED))
 					: rules.lockActive(storeId, base.counterparty(), base.direction()).orElse(null);
 
 			// 기존 규칙이 제외만 하던 것인데 사용자가 제외를 풀면, 그 규칙은 할 일이 없어진다.

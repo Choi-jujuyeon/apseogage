@@ -5,6 +5,7 @@ import com.ssafy.apseogage.financial.common.api.PageResponse;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
+import com.ssafy.apseogage.financial.common.web.RequestIdFilter;
 import com.ssafy.apseogage.financial.transaction.application.ClassificationRuleQuery;
 import com.ssafy.apseogage.financial.transaction.application.ClassificationRuleRevert;
 import com.ssafy.apseogage.financial.transaction.application.ClassificationScopeQuery;
@@ -19,19 +20,23 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 거래 분류·규칙 API ({@code FIN-I08} ~ {@code FIN-I11} — 공개 계약 {@code TX-02} ·
+ * 거래 분류·규칙 API ({@code FIN-I11} ~ {@code FIN-I14} — 공개 계약 {@code TX-02} ·
  * {@code TX-03} · {@code TX-04} · {@code TX-05} 를 Gateway 가 여기로 라우팅한다).
  *
  * <p>{@code /internal} 아래에 두는 이유와 {@code businessId} 가 경로에 없는 이유는
  * {@code RecurringCandidateController}(237) 와 같다 — 범위는 <b>헤더가 정본</b>이다
  * ({@code OQ-013}).
+ *
+ * <p>요청 ID 는 헤더가 아니라 {@link RequestIdFilter#ATTRIBUTE} 에서 받는다. 필터가 없는 헤더는
+ * 만들고 64자 초과·허용 외 문자는 버리므로, 헤더를 직접 읽으면 감사 이력에 {@code null} 이나
+ * 저장할 수 없는 값이 간다. {@code GlobalExceptionHandler} 와 같은 값을 쓴다.
  */
 @RestController
 @RequestMapping(ApiPaths.INTERNAL + "/stores/{storeId}")
@@ -83,7 +88,7 @@ public class TransactionClassificationController {
 			@PathVariable long storeId,
 			@PathVariable String transactionId,
 			@Valid @RequestBody TransactionClassificationRequest request,
-			@RequestHeader(name = "X-Request-Id", required = false) String requestId,
+			@RequestAttribute(RequestIdFilter.ATTRIBUTE) String requestId,
 			InternalContext context) {
 
 		requireStore(context, storeId);
@@ -130,7 +135,7 @@ public class TransactionClassificationController {
 	public ClassificationRuleRevertResponse revert(
 			@PathVariable long storeId,
 			@PathVariable String ruleId,
-			@RequestHeader(name = "X-Request-Id", required = false) String requestId,
+			@RequestAttribute(RequestIdFilter.ATTRIBUTE) String requestId,
 			InternalContext context) {
 
 		requireStore(context, storeId);
@@ -159,6 +164,12 @@ public class TransactionClassificationController {
 		}
 		if (excluding && request.excludeReason() == null) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "제외 사유를 선택해 주세요.");
+		}
+		if (!excluding && request.excludeReason() != null) {
+			// 사유는 제외에 딸린 값이다. 제외하지 않는 요청에 사유가 오면 모순이고, 통과시키면
+			// 규칙 INSERT 가 exclusion_reason_ck 에 걸려 500 이 된다. 조용히 지우지 않는다 (BR-013).
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+					"제외하지 않는 거래에는 제외 사유를 보낼 수 없습니다.");
 		}
 		if (request.excludeReason() != null && !isDefinedReason(request.excludeReason())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "제외 사유를 확인해 주세요.");

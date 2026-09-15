@@ -307,9 +307,9 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 | status | response content |
 | --- | --- |
 | 200 | 변경 성공 |
-| 400 | `VALIDATION_ERROR` · `excludeReason` 누락 · `SAME_MERCHANT`인데 `scopeToken` 누락 |
+| 400 | `VALIDATION_ERROR` · `excludeReason` 누락 · **제외하지 않는데 `excludeReason` 있음**(모순 입력, 조용히 지우지 않음) · `SAME_MERCHANT`인데 `scopeToken` 누락 |
 | 404 | `TRANSACTION_NOT_FOUND` |
-| 409 | `CLASSIFICATION_SCOPE_CHANGED` · 확인한 대상이 달라졌다 |
+| 409 | `CLASSIFICATION_SCOPE_CHANGED` · 확인한 대상이 달라졌다 · 같은 거래처 규칙이 그 사이 되돌려져 재확보 상한을 넘었다 — 둘 다 **아무것도 바꾸지 않았다.** `TX-05` 재조회 후 재시도 |
 | 409 | `TRANSACTION_LOCKED` · 재계산 진행 중 |
 
 ---
@@ -382,6 +382,9 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 - [ ]  `excludeReason` 누락 → `400` `VALIDATION_ERROR`
 - [ ]  `category`·`excluded` 둘 다 없으면 → `400`, 아무 거래도 확정되지 않는가
 - [ ]  정의되지 않은 분류·제외 사유 → `400`
+- [ ]  `excluded=false`(또는 생략)인데 `excludeReason`이 있으면 → `400`, **500이 아닌가** (규칙 INSERT의 CHECK에 닿기 전에 API가 막는가)
+- [ ]  규칙 INSERT와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋돼도 → 500이 아니라 재확보 후 계속, 대상이 바뀌었으면 `409`
+- [ ]  감사 이력의 `request_id`가 **응답 헤더의 `X-Request-Id`와 같은가** — 헤더가 없거나 64자를 넘어도 서버가 만든 값이 저장되는가
 - [ ]  분류 없이 제외만 하는 일괄 요청이 성공하고, 규칙의 분류가 비어 있는가
 - [ ]  제외 해제만 하는 요청에서 규칙이 만들어지지 않는가
 - [ ]  거래를 찾을 수 없습니다. → `404` `TRANSACTION_NOT_FOUND`

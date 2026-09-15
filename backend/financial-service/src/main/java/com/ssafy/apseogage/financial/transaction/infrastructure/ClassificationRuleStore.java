@@ -62,6 +62,9 @@ public class ClassificationRuleStore {
 		this.jdbc = jdbc;
 	}
 
+	/** INSERT 와 잠금 사이에 되돌리기가 끼어들 수 있는 횟수의 상한. 둘째 시도에서 거의 항상 끝난다. */
+	private static final int ACQUIRE_ATTEMPTS = 3;
+
 	/**
 	 * 규칙을 확보하고 잠근다.
 	 *
@@ -69,8 +72,33 @@ public class ClassificationRuleStore {
 	 * 실패할 뿐 흐름이 정의되지 않는다. {@code ON CONFLICT DO NOTHING} 으로 이긴 쪽의 행을
 	 * 만들고, <b>진 쪽은 실패하지 않고 그 행을 잠근 뒤 갱신으로 이어간다</b>
 	 * (Spec §핵심 설계 8 가).
+	 *
+	 * <p><b>왜 반복하는가.</b> {@code DO NOTHING} 은 충돌한 기존 행을 <b>잠그지 않는다.</b> 그래서
+	 * INSERT 와 {@code FOR UPDATE} 사이에 다른 트랜잭션의 되돌리기가 커밋되면 잠글 {@code ACTIVE}
+	 * 행이 없다. 잠금이 그 트랜잭션에 막혀 있다가 커밋 뒤 재평가돼 빈 결과가 되는 경로도 같다.
+	 * 그때는 다시 만들면 된다 — 되돌려진 행은 부분 인덱스 밖이라 새 INSERT 가 통한다.
+	 * 재확보 뒤의 대상 검증은 호출자가 그대로 이어간다 (Spec §핵심 설계 8 — 만들고 잠그는 사이).
+	 *
+	 * @return 상한 안에 확보하지 못하면 비어 있다. 판정은 호출자가 한다 — 저장소가 업무 예외를
+	 *         던지지 않는다
 	 */
-	public Rule acquire(long businessId, long storeId, long actorUserId,
+	public Optional<Rule> acquire(long businessId, long storeId, long actorUserId,
+			String counterparty, String direction,
+			String category, boolean excluded, String excludeReason, OffsetDateTime now) {
+
+		for (int attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt++) {
+			insertIfAbsent(businessId, storeId, actorUserId, counterparty, direction,
+					category, excluded, excludeReason, now);
+			Optional<Rule> locked = lockActive(storeId, counterparty, direction);
+			if (locked.isPresent()) {
+				return locked;
+			}
+		}
+		return Optional.empty();
+	}
+
+	/** 같은 거래처의 {@code ACTIVE} 규칙이 없을 때만 만든다. 있으면 아무것도 하지 않고 잠그지도 않는다. */
+	private void insertIfAbsent(long businessId, long storeId, long actorUserId,
 			String counterparty, String direction,
 			String category, boolean excluded, String excludeReason, OffsetDateTime now) {
 
@@ -102,10 +130,6 @@ public class ClassificationRuleStore {
 				.param("excludeReason", excludeReason)
 				.param("now", now)
 				.update();
-
-		return lockActive(storeId, counterparty, direction)
-				.orElseThrow(() -> new IllegalStateException(
-						"규칙을 확보하지 못했습니다 — INSERT 직후 ACTIVE 행이 없습니다"));
 	}
 
 	/** 거래처의 {@code ACTIVE} 규칙을 잠근다. */
