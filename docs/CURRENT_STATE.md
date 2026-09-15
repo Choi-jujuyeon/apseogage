@@ -1234,3 +1234,24 @@ V7은 보존하고 V10에서 파일 ID가 있는 IMPORT만 파일별 1개로 제
 [후속 검증 기록](reviews/2026-09-15-import-concurrency-fix.md)에 결과와 적용 주의사항을 기록했다.
 V10은 기존 행과 이전 migration checksum을 보존하며 데이터 초기화가 필요 없다.
 공유 DB에 직접 적용하거나 MR을 병합·배포한 것은 아니다. 공개 HTTP/이벤트/고정 아키텍처는 변경하지 않는다.
+
+## 2026-09-15 · S15P21A308-258 / BE-018 Financial Twin 현금·구성요소
+
+브랜치 `feature/be-twin-cash-snapshot-S15P21A308-258`, 기준 `origin/Develop` = `e192e63`.
+이 서비스에 Twin 을 만드는 코드가 처음 생겼다. 세 테이블에 INSERT 하는 운영 코드가 없어
+읽는 쪽 넷이 전부 빈 테이블을 보고 있었고 그것이 OI-045 가 가리킨 상태다.
+
+V12 로 `financial_twin.store_id` 를 NULL 허용으로 바꾸고 유니크를 부분 유니크 둘로 나눴다
+(OI-040). 매장이 있으면 매장당 하나, 없으면 사업장당 하나다. DDL 만 바꾸면 읽는 쪽 다섯
+조회가 `NULL = NULL` 때문에 공용 Twin 을 조용히 못 찾으므로 함께 고쳤다.
+
+`TwinVersionWriter` 가 소유 확인된 계좌 잔액을 합산해 `current_cash_balance` 에 넣는다.
+부채는 NULL 이다 — `loan_account` 적재 코드가 없어 근거가 없고 0 은 "부채 없음" 으로 읽힌다.
+FIN-I01 조회를 붙였고 `limitations` 가 비거나 0 인 자리마다 사유를 한 줄씩 싣는다.
+
+OQ-031 을 닫았다. 월별 전망 소유는 Financial 로 확정했고 `monthToDate` 는 이번에 냈다.
+`monthly[].revenue` 12칸은 앞으로의 12개월이라 전망이고 규칙은 FR-TWIN-012 · BE-020 이라
+내지 않았다 — 0 이나 null 로 채우면 Simulation 의 `MonthlyGoals` 가 거부하거나 오해한다.
+
+완료 기준은 부분 충족이다. 현금 합계·구성요소·출처는 조회되고 부채 잔액은 미제공이다.
+Twin 버전을 언제 만들지는 BE-019 범위라 스케줄러를 두지 않았다.

@@ -643,6 +643,17 @@ Kafka 도 띄우지 않는다. 1271건 통과 뒤 로컬 구동에서야 드러�
 
 ### OI-045 · "현재 현금 합계 = 계좌 잔액 합계" 를 갱신하는 코드가 아직 없다 (**BE-004-2 완료 기준**)
 
+> **닫힘 (2026-09-15, S15P21A308-258 / BE-018).** 쓰는 코드가 생겼다.
+> `twin/application/TwinVersionWriter` 가 `CashBalanceReader` 로 소유 확인된
+> (`verification_status='VERIFIED'`) 현금성 계좌 잔액을 합산해
+> `financial_twin_version.current_cash_balance` 에 넣는다. 합계와 계좌별 구성 내역을 같이
+> 만들어 둘이 어긋날 수 없게 했다 (FR-DATA-019 인수조건).
+>
+> **BE-004-2 완료 기준은 이것으로 충족된다** — "현재 현금 합계가 계좌별 잔액 합계와 원
+> 단위까지 일치" 하는 코드가 생겼고 `TwinVersionWriterTest` 가 고정한다. 다만 Twin 버전을
+> *언제* 만들지(무엇이 새 버전을 촉발하는지)는 BE-019 범위라 지금은 명시적 호출뿐이고
+> 스케줄러가 없다. 운영에서 값이 자동으로 최신화되려면 BE-019 가 필요하다.
+
 | | |
 | --- | --- |
 | 성격 | 담당 공백. BE-004-2 범위 밖이지만 그 완료 기준이다 |
@@ -820,6 +831,18 @@ TTL > max(계좌 목록 조회, 계좌 하나 처리) × 안전계수
 한다. 이 항목은 그때까지 열어 둔다.
 
 ### OI-040 · `financial_twin.store_id` 가 NOT NULL 인데 계좌는 매장이 없을 수 있다 — **BE-013 을 막는다**
+
+> **닫힘 (2026-09-15, S15P21A308-258 / BE-018).**
+> `V12__financial_twin_shared_store.sql` 이 `store_id` 를 NULL 허용으로 바꾸고 유니크를
+> 부분 유니크 둘로 나눴다 — `store_id IS NOT NULL` 이면 `(store_id)`,
+> `store_id IS NULL` 이면 `(business_id)`. 기획서 §77 "매장당 Twin 하나" 는 첫 인덱스가
+> 그대로 지키고, 바뀐 것은 "매장이 없어도 된다" 뿐이다.
+>
+> **DDL 만 바꾸면 안 됐다.** 읽는 쪽 네 곳(`TwinVersionResolver`·`FinancialContextReader`·
+> `TwinBasisReader`·`TwinReadTool`)의 조회 5개가 전부 `t.store_id = :storeId` 였다.
+> PostgreSQL 에서 `NULL = NULL` 은 참이 아니라 공용 Twin 을 **조용히 못 찾는다** —
+> 오류가 아니라 빈 결과라 눈에 띄지 않는다. 다섯 자리를
+> `IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)` 로 함께 고쳤다.
 
 | | |
 | --- | --- |
