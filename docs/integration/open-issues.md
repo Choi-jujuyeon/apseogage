@@ -342,6 +342,49 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 
 담당자가 정해지기 전까지 **`ds.md`·`common.md`·`PublicId.java` 세 곳이 정본**이다.
 
+### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**로컬 구동에서 재현됨**)
+
+| | |
+| --- | --- |
+| 성격 | 운영 위험. BE-004-2 범위 밖이지만 그 스케줄러가 피해자다 |
+| 막히는 작업 | 없음 — 정상 상태에서는 드러나지 않는다 |
+| 결정권자 | 공용 설정(`application.yml`) 소유자 + Outbox 담당 |
+| 발견 | BE-004-2 로컬 구동 확인 (2026-09-15) |
+
+**증상** — `financial-batch` 가 살아 있는데 `QUEUED` Job 이 40초(스윕 주기의 4배) 동안
+집히지 않았다. 스케줄러가 등록돼 있고 직전 Job 은 정상 처리한 상태에서다.
+
+**원인 사슬**
+
+```
+Kafka 토픽이 없거나 브로커가 느리다
+  → OutboxPublishScheduler 가 메타데이터를 60초 대기하며 블록
+     TimeoutException: Topic FINANCIAL_SYNC_REQUESTED not present in metadata after 60000 ms
+  → @Scheduled 기본 풀이 1스레드 (pool size 설정이 어디에도 없다)
+  → QueuedSyncDispatchScheduler·SyncLeaseRecoveryScheduler 가 실행 슬롯을 못 얻는다
+```
+
+토픽을 만들자 즉시 해소됐다. **재현 조건은 "Outbox 발행이 오래 걸리는 것" 이지 토픽 부재가
+아니다** — 브로커가 느리거나 죽어도 같은 일이 난다.
+
+**왜 심각한가** — 수집이 늦어지는 것보다 **lease 회수가 멈추는 쪽**이 나쁘다.
+죽은 워커가 잡은 소스는 `sync_job_one_running_per_source_uq` 때문에 다음 Job 을 못 잡는데,
+회수 스케줄러가 굶으면 그 소스가 계속 막힌다. 수집 지연이 회수 지연을 낳고 회수 지연이
+수집 정지를 낳는다.
+
+**선택지**
+
+| 안 | 내용 | 비용 |
+| --- | --- | --- |
+| A | `spring.task.scheduling.pool.size` 를 올린다 | 가장 작다. 다만 `application.yml` 이 4개 서비스 공용이라 값 결정에 합의가 필요하다 |
+| B | 수집 스케줄러 둘에 전용 `TaskScheduler` 를 준다 | 격리가 확실하다. 스케줄러가 늘 때마다 같은 판단을 반복하게 된다 |
+| C | Outbox 발행 타임아웃을 줄인다 | 근본에 가깝다. 기존 코드라 그쪽 담당의 판단이 필요하다 |
+
+**BE-004-2 에서 고치지 않았다.** `application.yml` 은 공용이고 Outbox 타임아웃은 남의 코드다.
+
+**테스트로는 못 잡는다** — 테스트는 스케줄러를 끄고(`apseogage.sync.scheduler.enabled` 미설정)
+Kafka 도 띄우지 않는다. 1271건 통과 뒤 로컬 구동에서야 드러났다.
+
 ### OI-045 · "현재 현금 합계 = 계좌 잔액 합계" 를 갱신하는 코드가 아직 없다 (**BE-004-2 완료 기준**)
 
 | | |
