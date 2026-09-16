@@ -159,7 +159,7 @@ public class TwinRepository {
 				       e.affects_cash_balance, :now
 				  FROM financial.cash_flow_event e
 				 WHERE e.business_id = :businessId
-				   AND e.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+				   AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
 				   AND e.is_excluded = FALSE
 				""")
 				.param("twinVersionId", twinVersionId)
@@ -167,6 +167,39 @@ public class TwinRepository {
 				.param("storeId", scope.storeId())
 				.param("now", asOf.atOffset(ZoneOffset.UTC))
 				.update();
+	}
+
+	/** 확정 반복비의 계산값을 버전 안에 복사한다. 이후 원본을 다시 읽지 않는다. */
+	public int copyRecurringPatterns(long twinVersionId, TwinScope scope, Instant asOf) {
+		return jdbcClient.sql("""
+				INSERT INTO financial.financial_twin_pattern (
+				    twin_version_id, source_recurring_pattern_id, category, direction,
+				    frequency, interval_value, average_amount, expected_day,
+				    merchant_name_normalized, pattern_status, created_at,
+				    source_pattern_public_id, effective_from, effective_to)
+				SELECT :twinVersionId, p.recurring_pattern_id,
+				       COALESCE(p.confirmed_category, p.suggested_category), p.direction,
+				       p.frequency, p.interval_value, COALESCE(p.confirmed_amount, p.average_amount),
+				       p.expected_day, p.merchant_name_normalized, p.pattern_status, :now,
+				       p.public_id, (p.created_at AT TIME ZONE 'Asia/Seoul')::date, p.ends_at
+				  FROM financial.recurring_pattern p
+				 WHERE p.business_id = :businessId
+				   AND (CAST(:storeId AS BIGINT) IS NULL OR p.store_id = :storeId OR p.store_id IS NULL)
+				   AND p.pattern_status IN ('CONFIRMED', 'MODIFIED')
+				""")
+				.param("twinVersionId", twinVersionId)
+				.param("businessId", scope.businessId())
+				.param("storeId", scope.storeId())
+				.param("now", asOf.atOffset(ZoneOffset.UTC))
+				.update();
+	}
+
+	/** 빈 목록도 복사가 끝났음을 표시한다. 호출자는 버전 생성 트랜잭션 안에서만 사용한다. */
+	public void markRecurringSnapshotComplete(long twinVersionId) {
+		jdbcClient.sql("""
+				UPDATE financial.financial_twin_version
+				   SET recurring_snapshot_complete = TRUE WHERE twin_version_id = :twinVersionId
+				""").param("twinVersionId", twinVersionId).update();
 	}
 
 	/** 버전 1행이 될 값. 시계와 {@code public_id} 는 부르는 쪽이 정한다. */

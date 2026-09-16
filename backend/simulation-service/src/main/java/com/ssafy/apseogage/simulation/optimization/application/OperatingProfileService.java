@@ -116,7 +116,13 @@ public class OperatingProfileService {
 	 */
 	public record Command(
 			long businessId, long storeId, String scenarioId, OperatingPolicy policy, boolean autoPlace,
-			long expectedScenarioVersion, long expectedTwinVersion, String idempotencyKey, String requestId) {
+			long expectedScenarioVersion, long expectedTwinVersion, String idempotencyKey, String requestId,
+			Long requestedByUserId) {
+		public Command(long businessId, long storeId, String scenarioId, OperatingPolicy policy, boolean autoPlace,
+				long expectedScenarioVersion, long expectedTwinVersion, String idempotencyKey, String requestId) {
+			this(businessId, storeId, scenarioId, policy, autoPlace, expectedScenarioVersion,
+					expectedTwinVersion, idempotencyKey, requestId, null);
+		}
 	}
 
 	/** 응답 판별 — Track A(동기)는 {@code body}, Track B(비동기)는 {@code accepted}만 채운다. */
@@ -233,7 +239,7 @@ public class OperatingProfileService {
 
 		TwinSnapshotPort.ProjectionInputs projections = twins.fetchProjectionInputs(
 				command.businessId(), command.storeId(), command.expectedTwinVersion(), Money.ZERO,
-				command.requestId());
+				command.requestId(), command.requestedByUserId());
 
 		List<ResolvedCard> resolved = new ArrayList<>();
 		for (CardSnapshot card : cards) {
@@ -270,7 +276,7 @@ public class OperatingProfileService {
 	private SyncBody runTrackA(Command command, JdbcScenarioVersionRepository.Version version, List<CardSnapshot> cards) {
 		TwinSnapshotPort.ProjectionInputs projections = twins.fetchProjectionInputs(
 				command.businessId(), command.storeId(), command.expectedTwinVersion(), Money.ZERO,
-				command.requestId());
+				command.requestId(), command.requestedByUserId());
 
 		// 비동기(Job)의 60초와 다른 값이다 — 여기는 사장님이 화면 앞에서 기다리는 경로이고,
 		// 취소 버튼을 달 수 없다(응답이 오기 전에는 클라이언트에 jobId 가 없다). "취소하지 못한 채
@@ -355,7 +361,8 @@ public class OperatingProfileService {
 					jobPublicId, command.businessId(), command.storeId(), command.scenarioId(),
 					command.expectedScenarioVersion(), version.versionId(), command.expectedTwinVersion(),
 					SimulationEngine.ENGINE_VERSION, null, JobType.OPTIMIZATION.operationScope(), null,
-					JobType.OPTIMIZATION.name(), null, startedAt, startedAt);
+					JobType.OPTIMIZATION.name(), null, "USER_REQUESTED", startedAt, startedAt,
+					command.requestedByUserId());
 			jobs.save(job);
 			int claimed = jobs.claimForRun(jobPublicId, TRACK_A_WORKER_ID, startedAt.plusSeconds(60), startedAt);
 			if (claimed == 0) {
@@ -402,7 +409,7 @@ public class OperatingProfileService {
 				command.expectedScenarioVersion(), command.expectedTwinVersion(), input,
 				command.idempotencyKey(), command.requestId(),
 				// trigger 는 REEVALUATION 전용 검증이라 OPTIMIZATION 은 null 이다 (BE-039 §구현범위 8).
-				null));
+				null, command.requestedByUserId()));
 		return new AcceptedJob(result.jobId(), result.type(),
 				result.status() == JobStatus.QUEUED ? "QUEUED" : result.status().name(), result.reused());
 	}

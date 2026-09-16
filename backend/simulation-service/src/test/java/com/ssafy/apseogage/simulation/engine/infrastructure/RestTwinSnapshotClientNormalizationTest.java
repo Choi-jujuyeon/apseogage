@@ -484,7 +484,7 @@ class RestTwinSnapshotClientNormalizationTest {
 			// java.time.format.DateTimeParseException 은 표준 라이브러리가 만드는 자체 메시지에
 			// 파싱하려던 원문을 그대로 담는다(JDK 동작이라 이 Spec 범위에서 바꿀 수 없다) — 그래서
 			// 이 어댑터는 그 원문을 wrapper 메시지로 복사하지 않는 방식으로 방어한다.
-			assertThatThrownBy(() -> client.fetchProjectionInputs(1L, STORE_ID, TWIN_VERSION, Money.of(500_000L), "req-1"))
+			assertThatThrownBy(() -> client.fetchProjectionInputs(1L, STORE_ID, TWIN_VERSION, Money.of(500_000L), "req-1", 7L))
 					.isInstanceOf(IllegalArgumentException.class)
 					.hasMessageNotContaining(PII);
 
@@ -498,7 +498,7 @@ class RestTwinSnapshotClientNormalizationTest {
 		void serverErrorWithPiiBodyDoesNotLeak() {
 			RestTwinSnapshotClient client = respond(500, "{\"detail\":\"" + PII + "\"}");
 
-			assertThatThrownBy(() -> client.fetchProjectionInputs(1L, STORE_ID, TWIN_VERSION, Money.of(500_000L), "req-2"))
+			assertThatThrownBy(() -> client.fetchProjectionInputs(1L, STORE_ID, TWIN_VERSION, Money.of(500_000L), "req-2", 7L))
 					.isInstanceOf(TwinSnapshotPort.TwinUnavailableException.class)
 					.hasMessageNotContaining(PII);
 

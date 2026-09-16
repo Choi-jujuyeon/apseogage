@@ -67,8 +67,12 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 
 	@Override
 	public ProjectionInputs fetchProjectionInputs(
-			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId) {
-		Map<String, Object> body = fetchBody(businessId, storeId, twinVersion, requestId);
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId,
+			Long requestedByUserId) {
+		if (requestedByUserId == null || requestedByUserId <= 0) {
+			throw new IllegalArgumentException("FIN-I01 requires an authenticated requesting user");
+		}
+		Map<String, Object> body = fetchBody(businessId, storeId, twinVersion, requestId, requestedByUserId);
 
 		long twinVersionId;
 		long versionNo;
@@ -102,12 +106,14 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	}
 
 	/** 두 조회 메서드가 공유하는 HTTP GET — 같은 오류 분류(BR-020, fail-closed)를 그대로 쓴다. */
-	private Map<String, Object> fetchBody(long businessId, long storeId, long twinVersion, String requestId) {
+	private Map<String, Object> fetchBody(long businessId, long storeId, long twinVersion, String requestId,
+			long requestedByUserId) {
 		Map<String, Object> body;
 		try {
 			body = restClient.get()
 					.uri("/internal/twins/{businessId}/versions/{twinVersion}", businessId, twinVersion)
 					.header("X-Business-Id", Long.toString(businessId))
+					.header("X-User-Id", Long.toString(requestedByUserId))
 					.header("X-Store-Id", Long.toString(storeId))
 					.header(RequestIdFilter.HEADER, requestId)
 					.header("X-Internal-Caller", "simulation-service")

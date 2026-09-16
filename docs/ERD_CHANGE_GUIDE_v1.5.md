@@ -6,6 +6,11 @@
 
 ## 현재 반영 상태
 
+2026-09-16 / BE-018 리뷰 보완: `ERD.sql`에 Financial V13의 반복비 스냅샷 완전성 플래그와
+패턴 공개 ID·효력 구간을 반영했다. 기존 버전은 false로 보존하며 현재 반복비로 소급 복원하지
+않는다. `average_amount` 복사값은 사용자 확정 금액을 우선한다. 기존 migration은 변경하지
+않고 운영 DB 적용도 하지 않았다. [변경 Spec](specs/2026-09-16-twin-snapshot-review-fixes-be258.md).
+
 | 영역 | 검토 DDL의 구조 | 적용 전 확인 |
 | --- | --- | --- |
 | 카드 | SCENARIO_CARD → EFFECT / EXECUTION_MONTH / ALLOWED_MONTH | API effectId·월 집합·반복·결제 조합을 [효과 계약](api-spec/card-effect.md)과 매핑 |

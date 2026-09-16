@@ -55,9 +55,7 @@ class RecurringPatternStorageMigrationTest {
 		String checksum = scalar(
 				"SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 
-		assertThat(flyway("latest").migrate().migrationsExecuted)
-				.as("V2~V11 — 기존 V2~V10 과 V11 Twin 공용 범위")
-				.isEqualTo(10);
+		migrateAllPending();
 
 		// category 를 suggested_category 로 옮겼을 뿐 값은 그대로다.
 		assertThat(scalar("SELECT suggested_category FROM financial.recurring_pattern WHERE recurring_pattern_id=1"))
@@ -86,7 +84,7 @@ class RecurringPatternStorageMigrationTest {
 			statement.execute("CREATE SCHEMA financial");
 		}
 
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(11);
+		migrateAllPending();
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
 				.as("V1 28개 + V3 반복 확인 2개 + V5 입금 가정·이력 2개 + V6 배달 명세 1개 + V8 변경 이력 1개. V2/V4/V7/V9/V10/V12 는 테이블을 더하지 않는다")
@@ -219,8 +217,8 @@ class RecurringPatternStorageMigrationTest {
 		String v1 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'");
 		String v2 = scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'");
 
-		// V3~V11 이 적용된다. 아홉 다 앞선 checksum 을 건드리지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(9);
+		// 후속 migration을 모두 적용하되 이미 적용된 V1·V2 checksum은 보존한다.
+		migrateAllPending();
 
 		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='1'")).isEqualTo(v1);
 		assertThat(scalar("SELECT checksum FROM financial.flyway_schema_history_financial WHERE version='2'")).isEqualTo(v2);
@@ -499,6 +497,43 @@ class RecurringPatternStorageMigrationTest {
 						error -> assertThat(error.getSQLState())
 								.as("22001 string_data_right_truncation — 앱 레이어에서 먼저 잘라야 한다")
 								.isEqualTo("22001"));
+	}
+
+	@Test
+	void v13DoesNotInventHistoricalRecurringValues() throws Exception {
+		flyway("12").migrate();
+		try (var c = connection(); var s = c.createStatement()) {
+			s.execute("INSERT INTO financial.financial_twin (financial_twin_id, business_id, store_id, created_at, updated_at)"
+					+ " VALUES (100, 77, NULL, now(), now())");
+			s.execute("INSERT INTO financial.financial_twin_version"
+					+ " (twin_version_id, financial_twin_id, version_no, as_of_at, current_cash_balance,"
+					+ " generation_reason, created_at, unclassified_transaction_count, unmatched_settlement_count, public_id)"
+					+ " VALUES (100, 100, 1, now(), 345678, 'INITIAL_SYNC', now(), 0, 0, 'snp_legacy_v12')");
+			s.execute("INSERT INTO financial.financial_twin_pattern"
+					+ " (twin_version_id, source_recurring_pattern_id, category, direction, frequency, interval_value,"
+					+ " average_amount, expected_day, pattern_status, created_at)"
+					+ " VALUES (100, 4, 'UTILITY', 'OUT', 'MONTHLY', 1, 120000, 15, 'CONFIRMED', now())");
+		}
+		migrateAllPending();
+		assertThat(scalar("SELECT recurring_snapshot_complete FROM financial.financial_twin_version WHERE twin_version_id=100"))
+				.isEqualTo("f");
+		assertThat(scalar("SELECT current_cash_balance FROM financial.financial_twin_version WHERE twin_version_id=100"))
+				.isEqualTo("345678");
+		assertThat(scalar("SELECT average_amount FROM financial.financial_twin_pattern WHERE twin_version_id=100"))
+				.isEqualTo("120000");
+		assertThat(scalar("SELECT source_pattern_public_id FROM financial.financial_twin_pattern WHERE twin_version_id=100"))
+				.isNull();
+		assertThat(scalar("SELECT effective_from FROM financial.financial_twin_pattern WHERE twin_version_id=100"))
+				.isNull();
+	}
+
+	private void migrateAllPending() {
+		// 병렬 MR의 서로 다른 버전(V11/V12/V13)이 합쳐져도 개수 상수를 다시 바꾸지 않는다.
+		var latest = flyway("latest");
+		int pending = latest.info().pending().length;
+		assertThat(pending).isPositive();
+		assertThat(latest.migrate().migrationsExecuted).isEqualTo(pending);
+		assertThat(latest.info().pending()).isEmpty();
 	}
 
 	private Flyway flyway(String target) {

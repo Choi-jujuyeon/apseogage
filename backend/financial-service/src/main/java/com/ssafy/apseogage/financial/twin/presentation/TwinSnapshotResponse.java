@@ -48,9 +48,8 @@ public record TwinSnapshotResponse(
 	 *
 	 * @param invalidDayPolicy 29~31일이 없는 달의 처리. 계약이 "MVP 는
 	 *                         {@code LAST_CALENDAR_DAY}" 로 고정해 뒀다
-	 * @param effectiveTo      효력 종료. {@code recurring_pattern} 에 그 컬럼이 없어
-	 *                         언제나 {@code null} 이다 — 종료가 없다는 뜻이 아니라
-	 *                         우리가 모른다는 뜻이고, 계약이 null 을 허용한다
+	 * @param effectiveTo      버전 생성 때 복사한 {@code recurring_pattern.ends_at}.
+	 *                         null이면 종료일 미지정이다
 	 */
 	public record RecurringFlow(String flowId, String direction, String category, long amount,
 			Integer dayOfMonth, String effectiveFrom, String effectiveTo, String invalidDayPolicy) {}
@@ -94,7 +93,7 @@ public record TwinSnapshotResponse(
 		// flowId 는 패턴의 공개 식별자다. 내부 PK 를 노출하지 않는다 (공통규약 §5).
 		return new RecurringFlow(r.publicId(), r.direction(), r.category(), r.amount(),
 				r.dayOfMonth(), r.effectiveFrom() == null ? null : r.effectiveFrom().toString(),
-				null, INVALID_DAY_POLICY);
+				r.effectiveTo() == null ? null : r.effectiveTo().toString(), INVALID_DAY_POLICY);
 	}
 
 	private static ExpectedFlow toExpected(TwinSnapshotReader.ExpectedFlow e) {

@@ -11,6 +11,7 @@ import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -72,7 +73,7 @@ public class TwinVersionWriter {
 	 *
 	 * @param reason {@code financial_twin_version.generation_reason} 허용값 하나
 	 */
-	@Transactional
+	@Transactional(isolation = Isolation.REPEATABLE_READ)
 	public CreatedVersion create(TwinScope scope, String reason) {
 		Instant now = clock.instant();
 		long twinId = twins.ensureTwin(scope, now);
@@ -98,6 +99,8 @@ public class TwinVersionWriter {
 				PublicId.generate(PublicId.Prefix.SNAPSHOT).value()));
 
 		int copied = twins.copyCashFlows(twinVersionId, scope, now);
+		twins.copyRecurringPatterns(twinVersionId, scope, now);
+		twins.markRecurringSnapshotComplete(twinVersionId);
 
 		log.info("Twin 버전 생성 businessId={} storeId={} versionNo={} 현금={} 흐름={} 신뢰={}",
 				scope.businessId(), scope.storeId(), versionNo, balance.total(), copied, confidence);

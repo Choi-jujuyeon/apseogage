@@ -33,7 +33,8 @@ public class TwinSnapshotReader {
 	public record VersionHeader(long twinVersionId, long versionNo, Long storeId, Instant asOf,
 			Instant sourceSyncedAt, String confidenceLevel, Integer dataCoverageDays,
 			long currentCashBalance, Long debtBalance,
-			int unclassifiedTransactionCount, int unmatchedSettlementCount) {}
+			int unclassifiedTransactionCount, int unmatchedSettlementCount,
+			boolean recurringSnapshotComplete) {}
 
 	/**
 	 * <p><b>범위를 함께 조건에 넣는 이유</b> — {@code version_no} 는
@@ -45,7 +46,8 @@ public class TwinSnapshotReader {
 		return jdbcClient.sql("""
 				SELECT v.twin_version_id, v.version_no, t.store_id, v.as_of_at, v.source_synced_at,
 				       v.confidence_level, v.data_coverage_days, v.current_cash_balance,
-				       v.debt_balance, v.unclassified_transaction_count, v.unmatched_settlement_count
+				       v.debt_balance, v.unclassified_transaction_count, v.unmatched_settlement_count,
+				       v.recurring_snapshot_complete
 				  FROM financial.financial_twin t
 				  JOIN financial.financial_twin_version v
 				    ON v.financial_twin_id = t.financial_twin_id
@@ -67,7 +69,8 @@ public class TwinSnapshotReader {
 						rs.getLong("current_cash_balance"),
 						(Long) rs.getObject("debt_balance"),
 						rs.getInt("unclassified_transaction_count"),
-						rs.getInt("unmatched_settlement_count")))
+						rs.getInt("unmatched_settlement_count"),
+						rs.getBoolean("recurring_snapshot_complete")))
 				.optional();
 	}
 
@@ -120,32 +123,32 @@ public class TwinSnapshotReader {
 	 * 후보가 하나도 만들어지지 않는다. 탐지 코드는 이미 있고 테스트도 통과하는데 입력이
 	 * 전부 걸러진다. Twin 의 결함이 아니라 그 항목의 결과이며 {@code limitations} 에 적는다.
 	 *
-	 * @param effectiveFrom {@code recurring_pattern} 에 효력 시작 컬럼이 없다 —
-	 *                      패턴을 처음 만든 날({@code created_at})을 쓴다. 임의 기본값이다
+	 * @param effectiveFrom 패턴 생성일의 KST 날짜를 버전 생성 때 복사한 값
 	 */
 	public record RecurringFlow(long recurringPatternId, String publicId, String direction,
-			String category, long amount, Integer dayOfMonth, LocalDate effectiveFrom) {}
+			String category, long amount, Integer dayOfMonth, LocalDate effectiveFrom,
+			LocalDate effectiveTo, String frequency, int intervalValue) {}
 
-	public List<RecurringFlow> recurringFlows(long businessId, Long storeId) {
+	public List<RecurringFlow> recurringFlows(long twinVersionId) {
 		return jdbcClient.sql("""
-				SELECT p.recurring_pattern_id, p.public_id, p.direction, p.suggested_category,
-				       p.average_amount, p.expected_day, p.created_at
-				  FROM financial.recurring_pattern p
-				 WHERE p.business_id = :businessId
-				   AND p.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
-				   AND p.pattern_status IN ('CONFIRMED', 'MODIFIED')
-				 ORDER BY p.recurring_pattern_id
+				SELECT p.source_recurring_pattern_id, p.source_pattern_public_id, p.direction, p.category,
+				       p.average_amount, p.expected_day, p.effective_from, p.effective_to,
+				       p.frequency, p.interval_value
+				  FROM financial.financial_twin_pattern p
+				 WHERE p.twin_version_id = :twinVersionId
+				 ORDER BY p.source_recurring_pattern_id
 				""")
-				.param("businessId", businessId)
-				.param("storeId", storeId)
+				.param("twinVersionId", twinVersionId)
 				.query((rs, rowNum) -> new RecurringFlow(
-						rs.getLong("recurring_pattern_id"),
-						rs.getString("public_id"),
+						rs.getLong("source_recurring_pattern_id"),
+						rs.getString("source_pattern_public_id"),
 						rs.getString("direction"),
-						rs.getString("suggested_category"),
+						rs.getString("category"),
 						rs.getLong("average_amount"),
 						(Integer) rs.getObject("expected_day"),
-						rs.getObject("created_at", OffsetDateTime.class).toLocalDate()))
+						rs.getObject("effective_from", LocalDate.class),
+						rs.getObject("effective_to", LocalDate.class),
+						rs.getString("frequency"), rs.getInt("interval_value")))
 				.list();
 	}
 

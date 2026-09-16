@@ -37,26 +37,26 @@ public class TwinCoverageReader {
 			SELECT
 			  (SELECT MIN(e.occurred_at) FROM financial.cash_flow_event e
 			    WHERE e.business_id = :businessId
-			      AND e.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+			      AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
 			      AND e.is_excluded = FALSE
 			      AND e.occurred_at IS NOT NULL)                               AS data_start,
 			  (SELECT MAX(e.occurred_at) FROM financial.cash_flow_event e
 			    WHERE e.business_id = :businessId
-			      AND e.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+			      AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
 			      AND e.is_excluded = FALSE
 			      AND e.occurred_at IS NOT NULL)                               AS data_end,
 			  (SELECT COUNT(*) FROM financial.cash_flow_event e
 			    WHERE e.business_id = :businessId
-			      AND e.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+			      AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
 			      AND e.is_excluded = FALSE
 			      AND e.classification_source = 'UNCLASSIFIED')                AS unclassified,
 			  (SELECT COUNT(*) FROM financial.settlement_expectation s
 			    WHERE s.business_id = :businessId
-			      AND s.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+			      AND (CAST(:storeId AS BIGINT) IS NULL OR s.store_id = :storeId OR s.store_id IS NULL)
 			      AND s.settlement_status = 'PENDING')                         AS unmatched,
 			  (SELECT MAX(d.last_success_at) FROM financial.data_source d
 			    WHERE d.business_id = :businessId
-			      AND d.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT))                AS source_synced_at
+			      AND (CAST(:storeId AS BIGINT) IS NULL OR d.store_id = :storeId OR d.store_id IS NULL)) AS source_synced_at
 			""";
 
 	private final JdbcClient jdbcClient;

@@ -51,6 +51,10 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 
 헤더: `X-User-Id`·`X-Business-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
 
+사용자 실행 Job은 인증된 요청자를 접수 시 `requested_by_user_id`에 고정하고 worker의
+FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자를 유지한다. 사용자 맥락이
+없는 구 Job·자동 재평가에 임의 사용자 ID를 넣지 않는다. 시스템 실행 권한 계약은 별도 확정이 필요하다.
+
 ### 2. Response — 200 OK
 
 > [!IMPORTANT]
@@ -89,6 +93,25 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 | expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상. 실제 입금과 대사된 건은 `MATCHED` | enum |
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
 | unmatchedSettlementCount | 미대사 정산 수 | number |
+
+**반복비 버전 고정과 준비 상태 (2026-09-16 / BE-018 리뷰 보완)**
+
+- `recurringFlows`는 요청 버전의 `financial_twin_pattern` 복사본만 읽는다. 현재
+  `recurring_pattern`을 다시 조회해 과거 버전을 바꾸지 않는다.
+- 버전 생성 당시 `confirmed_amount` / `confirmed_category`가 있으면 우선하고,
+  없을 때만 `average_amount` / `suggested_category`를 쓴다. 공개 ID, `created_at`의
+  KST 날짜(`effectiveFrom`), `ends_at`(`effectiveTo`, 해당일까지 유효)도 함께 고정한다.
+- V13 이전 버전은 당시 복사값을 복구할 근거가 없으므로 현재 패턴으로 backfill하지 않는다.
+  `recurring_snapshot_complete=false`이면 `409 TWIN_NOT_READY`이며 새 버전 생성이 필요하다.
+- 현재 월간 입력은 `MONTHLY`, 간격 1, 지급일 1~31만 표현한다. 주간·영업일·다개월 간격을
+  월간으로 바꾸거나 조용히 제외하지 않고 `409 TWIN_NOT_READY`로 응답한다.
+  전체 주기 지원은 Financial·Simulation 계약 보완이 남아 있다.
+- 잔액·복사 거래·반복비·자료 범위는 같은 범위다. 사업장 Twin(`storeId` 없음)은 사업장 전체,
+  매장 Twin은 해당 매장+공용 자료를 사용한다. 다른 매장은 제외한다. 단, 버전 조회는 요청
+  `storeId`와 정확히 같은 Twin만 찾으며 공용/다른 매장 버전으로 대체하지 않는다.
+  공용 계좌 다매장 배분 정책은 미정이므로 여러 매장 Twin 잔액을 단순 합산하면 안 된다.
+
+저장 구조 및 검증 범위는 [리뷰 보완 Spec](../../specs/2026-09-16-twin-snapshot-review-fixes-be258.md)을 따른다.
 
 **월별 축 입력 (2026-09-15, S15P21A308-258 / BE-018 로 소유 확정 — `OQ-031` CLOSED)**
 
@@ -169,7 +192,7 @@ Simulation은 접수 Snapshot의 `baseDate`를 계산 기준일로 사용하고 
 |---|---|---|
 | `401` | `UNAUTHORIZED` | 필수 헤더 누락 (fail-closed) |
 | `404` | `RESOURCE_NOT_FOUND` | 사업장이 없거나 그 버전이 없음 |
-| `409` | `TWIN_NOT_READY` | 확정 Twin이 아직 없음 |
+| `409` | `TWIN_NOT_READY` | 확정 Twin 미준비, 구버전 반복비 스냅샷 미완성, 또는 현재 월간 계약으로 표현 불가능한 반복비 |
 
 ### 4. 검증 항목
 

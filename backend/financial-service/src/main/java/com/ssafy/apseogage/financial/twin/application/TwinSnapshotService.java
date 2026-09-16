@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.financial.twin.application;
 
+import com.ssafy.apseogage.financial.common.error.BusinessException;
+import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinSnapshotReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,7 +90,19 @@ public class TwinSnapshotService {
 	@Transactional(readOnly = true)
 	public Optional<Snapshot> find(long businessId, Long storeId, long versionNo) {
 		return reader.findVersion(businessId, storeId, versionNo).map(header -> {
-			var recurring = reader.recurringFlows(businessId, header.storeId());
+			if (!header.recurringSnapshotComplete()) {
+				throw new BusinessException(ErrorCode.TWIN_NOT_READY,
+						"해당 Twin 버전의 반복비 스냅샷이 없습니다. 새 버전을 생성해야 합니다");
+			}
+			var recurring = reader.recurringFlows(header.twinVersionId());
+			for (var flow : recurring) {
+				if (!"MONTHLY".equals(flow.frequency()) || flow.intervalValue() != 1
+						|| flow.dayOfMonth() == null || flow.dayOfMonth() < 1 || flow.dayOfMonth() > 31
+						|| flow.effectiveFrom() == null || flow.publicId() == null) {
+					throw new BusinessException(ErrorCode.TWIN_NOT_READY,
+							"반복비를 현재 월간 입력 계약으로 표현할 수 없습니다");
+				}
+			}
 			var expected = reader.expectedFlows(header.twinVersionId());
 			var mtd = reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf());
 

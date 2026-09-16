@@ -130,7 +130,7 @@ class SimulationJobWorkerTest {
 	/** {@code trigger} 는 REEVALUATION 전용이다(BE-039 §구현범위 8) — 그 외 jobType 은 무시된다. */
 	private String accepted(String key, JobType type, Map<String, Object> input, String trigger) {
 		return intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID, type,
-				7L, 18L, input, key, "req-" + key, trigger)).jobId();
+				7L, 18L, input, key, "req-" + key, trigger, 953L)).jobId();
 	}
 
 	private String accepted(String key) {
@@ -167,6 +167,7 @@ class SimulationJobWorkerTest {
 			assertThat(result.getMaximumShortfall()).isEqualTo(-result.getMinimumBalance());
 			assertThat(result.getSafetyMargin()).isEqualTo(result.getMinimumBalance() - 500_000L);
 			assertThat(twins.fetchCount()).as("1 Run = 1 Twin Snapshot (CLAUDE.md §6)").isEqualTo(1);
+			assertThat(twins.requestedByUserId()).isEqualTo(953L);
 
 			// Spec 2026-09-11-simulation-input-integrity §핵심 설계 4·테스트 기준 11 (BR-016) — 이미
 			// 동작하는 규칙(SimulationRun.completed 가 항상 FINAL)을 회귀로 고정한다. PREVIEW 는

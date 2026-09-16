@@ -46,6 +46,10 @@ public class SimulationJob {
 	@Column(name = "store_id", nullable = false)
 	private long storeId;
 
+	/** Accepted user context; legacy and system-triggered jobs may have no user. */
+	@Column(name = "requested_by_user_id")
+	private Long requestedByUserId;
+
 	/**
 	 * {@code simulation.scenario_version} 의 내부 PK. 조인용이다.
 	 *
@@ -247,8 +251,22 @@ public class SimulationJob {
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, String triggerType,
 			Instant requestedAt, Instant now) {
+		return queued(publicId, businessId, storeId, scenarioPublicId, scenarioVersionNo, scenarioVersionId,
+				twinVersionNo, engineVersion, idempotencyKey, operationScope, requestHash, jobType, input,
+				triggerType, requestedAt, now, null);
+	}
+
+	public static SimulationJob queued(String publicId, long businessId, long storeId,
+			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
+			String engineVersion, String idempotencyKey, String operationScope,
+			String requestHash, String jobType, String input, String triggerType,
+			Instant requestedAt, Instant now, Long requestedByUserId) {
+		if (requestedByUserId != null && requestedByUserId <= 0) {
+			throw new IllegalArgumentException("Requesting user must be positive");
+		}
 
 		SimulationJob job = new SimulationJob();
+		job.requestedByUserId = requestedByUserId;
 		job.publicId = publicId;
 		job.businessId = businessId;
 		job.storeId = storeId;
@@ -288,6 +306,7 @@ public class SimulationJob {
 				original.twinVersionNo, original.engineVersion, idempotencyKey, original.operationScope,
 				requestHash, original.jobType, original.input, requestedAt, now);
 		job.retryOfJobId = original.publicId;
+		job.requestedByUserId = original.requestedByUserId;
 		return job;
 	}
 
@@ -313,6 +332,10 @@ public class SimulationJob {
 
 	public long getStoreId() {
 		return storeId;
+	}
+
+	public Long getRequestedByUserId() {
+		return requestedByUserId;
 	}
 
 	public Long getScenarioVersionId() {

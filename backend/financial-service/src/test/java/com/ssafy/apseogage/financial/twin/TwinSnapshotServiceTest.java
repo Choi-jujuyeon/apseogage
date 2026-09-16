@@ -1,13 +1,17 @@
 package com.ssafy.apseogage.financial.twin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.financial.PostgresTestSupport;
 import com.ssafy.apseogage.financial.RedisTestSupport;
 import com.ssafy.apseogage.financial.common.api.PublicId;
+import com.ssafy.apseogage.financial.common.error.BusinessException;
+import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.twin.application.TwinSnapshotService;
 import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
+import com.ssafy.apseogage.financial.twin.presentation.TwinSnapshotResponse;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -55,6 +59,10 @@ class TwinSnapshotServiceTest {
 	@BeforeEach
 	void setUp() {
 		for (long business : new long[] {BUSINESS, OTHER_BUSINESS}) {
+			jdbc.update("DELETE FROM financial.financial_twin_pattern WHERE twin_version_id IN"
+					+ " (SELECT v.twin_version_id FROM financial.financial_twin_version v"
+					+ "  JOIN financial.financial_twin t ON t.financial_twin_id = v.financial_twin_id"
+					+ "  WHERE t.business_id = ?)", business);
 			jdbc.update("DELETE FROM financial.financial_twin_cash_flow WHERE twin_version_id IN"
 					+ " (SELECT v.twin_version_id FROM financial.financial_twin_version v"
 					+ "  JOIN financial.financial_twin t ON t.financial_twin_id = v.financial_twin_id"
@@ -199,6 +207,84 @@ class TwinSnapshotServiceTest {
 		writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
 
 		assertThat(service.find(BUSINESS, null, 9999L)).isEmpty();
+	}
+
+	@Test
+	void laterApprovalDoesNotRewriteEarlierVersion() {
+		insertPattern("DETECTED", 1_000_000L, 25);
+		var first = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		jdbc.update("UPDATE financial.recurring_pattern SET pattern_status = 'CONFIRMED' WHERE business_id = ?", BUSINESS);
+		var second = writer.create(TwinScope.shared(BUSINESS), "USER_CORRECTION");
+		assertThat(service.find(BUSINESS, null, first.versionNo()).orElseThrow().recurringFlows()).isEmpty();
+		assertThat(service.find(BUSINESS, null, second.versionNo()).orElseThrow().recurringFlows()).hasSize(1);
+	}
+
+	@Test
+	void confirmedValuesAndEndDateAreFrozen() {
+		insertPattern("MODIFIED", 1_000_000L, 25);
+		LocalDate end = LocalDate.now(clock.withZone(KST)).plusMonths(2).withDayOfMonth(28);
+		jdbc.update("UPDATE financial.recurring_pattern SET confirmed_amount = 800000,"
+				+ " confirmed_category = 'SUPPLY', ends_at = ? WHERE business_id = ?", end, BUSINESS);
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		// 저장소 불변성 검증: 원본이 바뀌어도 이미 발급된 버전은 바뀌지 않는다.
+		jdbc.update("UPDATE financial.recurring_pattern SET confirmed_amount = 700000,"
+				+ " confirmed_category = 'UTILITY', ends_at = NULL WHERE business_id = ?", BUSINESS);
+		var response = TwinSnapshotResponse.from(BUSINESS,
+				service.find(BUSINESS, null, created.versionNo()).orElseThrow());
+		assertThat(response.recurringFlows()).hasSize(1);
+		assertThat(response.recurringFlows().getFirst().amount()).isEqualTo(800_000L);
+		assertThat(response.recurringFlows().getFirst().category()).isEqualTo("SUPPLY");
+		assertThat(response.recurringFlows().getFirst().effectiveTo()).isEqualTo(end.toString());
+	}
+
+	@Test
+	void weeklyCannotMasqueradeAsMonthlyFlow() {
+		insertPattern("CONFIRMED", 100_000L, 25);
+		jdbc.update("UPDATE financial.recurring_pattern SET frequency = 'WEEKLY', expected_day = NULL WHERE business_id = ?", BUSINESS);
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		assertThatThrownBy(() -> service.find(BUSINESS, null, created.versionNo()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
+	}
+
+	@Test
+	void storeSnapshotIncludesSharedFlowsAndPatternsButNotAnotherStore() {
+		long store = 9912L;
+		insertAccount(1_000_000L);
+		LocalDate today = LocalDate.now(clock.withZone(KST));
+		insertEvent(200_000L, "OBSERVED", null, today.withDayOfMonth(1), null);
+		insertEvent(50_000L, "OBSERVED", null, today.withDayOfMonth(1), null, "OUT");
+		insertEvent(900_000L, "OBSERVED", null, today.withDayOfMonth(1), null);
+		jdbc.update("UPDATE financial.cash_flow_event SET store_id = 9913 WHERE business_id = ? AND amount = 900000", BUSINESS);
+		insertPattern("CONFIRMED", 100_000L, 25);
+		var created = writer.create(new TwinScope(BUSINESS, store), "INITIAL_SYNC");
+		var snapshot = service.find(BUSINESS, store, created.versionNo()).orElseThrow();
+		assertThat(snapshot.currentCashBalance()).isEqualTo(1_000_000L);
+		assertThat(snapshot.monthToDate().actualCashIn()).isEqualTo(200_000L);
+		assertThat(snapshot.monthToDate().actualCashOut()).isEqualTo(50_000L);
+		assertThat(snapshot.monthToDate().monthStartBalance()).isEqualTo(850_000L);
+		assertThat(snapshot.unclassifiedTransactionCount()).isEqualTo(2);
+		assertThat(snapshot.recurringFlows()).hasSize(1);
+	}
+
+	@Test
+	void businessSnapshotIncludesStoreFlows() {
+		insertEvent(300_000L, "OBSERVED", null, LocalDate.now(clock.withZone(KST)).withDayOfMonth(1), null);
+		jdbc.update("UPDATE financial.cash_flow_event SET store_id = 9912 WHERE business_id = ?", BUSINESS);
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		var snapshot = service.find(BUSINESS, null, created.versionNo()).orElseThrow();
+		assertThat(snapshot.monthToDate().actualCashIn()).isEqualTo(300_000L);
+		assertThat(snapshot.unclassifiedTransactionCount()).isEqualTo(1);
+	}
+
+	@Test
+	void legacyVersionWithoutFrozenPatternsRequiresNewVersion() {
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		jdbc.update("UPDATE financial.financial_twin_version SET recurring_snapshot_complete = false WHERE twin_version_id = ?",
+				created.twinVersionId());
+		assertThatThrownBy(() -> service.find(BUSINESS, null, created.versionNo()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
 	}
 
 	// ── fixtures ────────────────────────────────────────────────
