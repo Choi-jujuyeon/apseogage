@@ -151,6 +151,26 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 `FINANCIAL_TWIN_UPDATED` Consumer는 해당 매장의 ACTIVE 시나리오 최대 1개만 조회한다. SAVED 전체를 순회하지 않는다. SAVED는 RES-04 요청이 Gateway에서 검증된 뒤 `SIMULATION_JOB_REQUESTED`의 `jobType=REEVALUATION`, `triggerType=USER_OPENED|USER_REQUESTED`로 전달한다.
 
+### BE-019 Twin 버전 이벤트와 자동 실행 제한
+
+2026-09-16 S15P21A308-267 / BE-019 구현: 새 **매장 Twin** 버전과 기존 payload
+`{storeId, twinVersion, changeReason}`의 Outbox를 같은 트랜잭션에 저장한다.
+`changeReason`은 기존 Financial `generation_reason`을 사용한다. 자동 변경 감지는 최초/구버전
+갱신 `INITIAL_SYNC`, 확정 반복비·사용자 분류 변경 `USER_CORRECTION`, 정산 상태 변경
+`RECONCILIATION`, 그 외 실제 입력 변경 `INCREMENTAL_SYNC`다. 같은 입력 재검사나 같은
+생성 키 재처리는 중복 버전·이벤트를 만들지 않는다. Outbox Kafka 발행은 기존 batch 경로만 사용한다.
+
+사용자 승인 범위: storeId 없는 **공용 Twin은 이력만 보존**하고 가짜 매장 이벤트를 내지 않는다.
+공용 입력을 사용하는 기존 매장 Twin도 각각 변경을 감지한다. 버전 번호는 Twin마다 독립이므로
+Simulation은 ACTIVE 계획의 storeId와 이벤트 storeId가 같은 경우만 재평가한다.
+Envelope/schemaVersion/Topic은 그대로다. 자동 Job의 시스템 FIN-I01 인증 계약은 여전히 미결로,
+사용자 ID를 임의 주입하지 않으며 이벤트/접수 검증을 실제 계산 성공으로 보고하지 않는다.
+
+같은 날 사용자 승인: 자동 Job이 실제 FIN-I01 호출에서 거절되는 동안 **배치 자동 Twin 갱신은
+기본 비활성**이다. 시스템 실행 인증 계약과 실제 통합 검증 후
+`APSEOGAGE_TWIN_REFRESH_ENABLED=true`로 활성화한다. 명시적 내부 생성은 별도 요청이며
+새 매장 버전의 Outbox 저장과 기존 batch 발행 경로를 사용한다.
+
 ### `TRANSACTION_CLASSIFICATION_CORRECTED` 는 만들지 않는다
 
 분류 정정도 결국 Twin 을 바꾸므로 `FINANCIAL_TWIN_UPDATED` 의 `changeReason` 으로 표현한다.

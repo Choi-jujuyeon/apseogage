@@ -18,7 +18,7 @@
 | [BE-002](../요구사항%20정의서.md#work-be-002) | 3종 인증·비밀번호 재설정·복수 사업장 API 구현 | 최주연 | Highest | FR-TWIN-016 |
 | [BE-012](../요구사항%20정의서.md#work-be-012) | 반복·일회성 확인·분류 규칙·미분류 보존 API 구현 | 박상은 | Highest | FR-TWIN-021 |
 | [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-017, FR-TWIN-018, FR-TWIN-019, FR-TWIN-022 |
-| [BE-019](../요구사항%20정의서.md#work-be-019) | Financial Twin 버전·기준 시점·Snapshot 관리 구현 | 김민서 | High | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012 |
+| [BE-019](../요구사항%20정의서.md#work-be-019) | Financial Twin 버전·기준 시점·Snapshot 관리 구현 | 박재명 | High | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012 |
 | [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-017, FR-TWIN-022 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-TWIN-006, FR-TWIN-008, FR-TWIN-020 |
 | [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-TWIN-002, FR-TWIN-005, FR-TWIN-007, FR-TWIN-008, FR-TWIN-012 |
@@ -41,8 +41,8 @@
 | --- | --- | --- | --- |
 | FR-TWIN-001 | 확인 거래·반복 패턴·예정 정산·예정 지출로 Financial Twin을 생성해야 한다. | 사용자 확인 후 기본 예상을 실행할 수 있다. | Highest |
 | FR-TWIN-002 | Twin은 현재 현금·부채·반복 수입/지출·예정 수입/지출·정산 패턴·장기 가정을 포함해야 한다. | 현금과 부채가 분리되고 각 값의 출처를 조회할 수 있다. | Highest |
-| FR-TWIN-003 | Twin 생성 기준 시점과 버전을 관리해야 한다. | SimulationRun에서 사용 버전을 식별한다. | Highest |
-| FR-TWIN-004 | 신규 데이터나 사용자 수정 반영 시 새 버전을 생성해야 한다. | 과거 Simulation 입력이 보존된다. 확정 반복비의 금액·분류·효력 구간도 버전에 고정하며 현재 원본으로 과거 버전을 재해석하지 않는다. 당시 복사본이 없는 구버전은 미준비로 알린다. | Highest |
+| FR-TWIN-003 | Twin 생성 기준 시점과 버전을 관리해야 한다. | SimulationRun에서 사용 버전을 식별한다. 같은 변경 요청 재처리는 당시 버전을 반환하고 동시 생성도 범위별 버전 번호가 충돌하지 않는다. | Highest |
+| FR-TWIN-004 | 신규 데이터나 사용자 수정 반영 시 새 버전을 생성해야 한다. | 과거 Simulation 입력이 보존된다. 확정 반복비의 금액·분류·효력 구간과 예정 흐름의 출처도 버전에 고정하며 현재 원본으로 과거 버전을 재해석하지 않는다. 당시 복사본이 없는 구버전은 미준비로 알린다. 입력이 그대로인 자동 순회는 버전을 늘리지 않는다. | Highest |
 | FR-TWIN-005 | 카드를 적용하지 않고 현재 운영·확정 일정·승인 기초 가정을 유지하는 기본 예상을 생성해야 한다. | 사용자 화면에는 기본 예상으로 표시하고 동일 기준 시점·초기 잔액·Twin 버전으로 계획과 비교하며 이미 편입된 변경을 중복 적용하지 않는다. | Highest |
 | FR-TWIN-006 | 고정된 기준일부터 향후 30일을 일 단위로 계산해야 한다. | `baseDate`부터 `baseDate + 29일`까지 30개 캘린더 날짜의 시작 잔액·수입·지출·종료 잔액을 확인하며 조회 시각이나 시스템 현재 날짜로 기준을 바꾸지 않는다. | Highest |
 | FR-TWIN-007 | 기준월을 포함한 향후 12개월의 월별 결과를 제공해야 한다. | 2026-09 기준이면 2026-09~2027-08의 12칸이며 각 칸은 캘린더 월이다. 30일 뒤에 12개월을 붙이지 않고, 기준월 칸은 잔액 기준 시각 이전의 당월 실제 누적과 그 이후 잔여 예상을 중복 없이 결합한다. 다음 달 시작 잔액은 전달 월말 잔액과 같다. | Highest |

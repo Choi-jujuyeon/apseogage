@@ -104,6 +104,10 @@ public class TwinSnapshotService {
 				}
 			}
 			var expected = reader.expectedFlows(header.twinVersionId());
+			if (expected.stream().anyMatch(flow -> flow.sourceType() == null)) {
+				throw new BusinessException(ErrorCode.TWIN_NOT_READY,
+						"해당 Twin 버전의 예정 흐름 출처 복사본이 없습니다. 새 버전을 생성해야 합니다");
+			}
 			var mtd = reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf());
 
 			return new Snapshot(

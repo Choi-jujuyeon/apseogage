@@ -24,6 +24,27 @@
 
 ---
 
+## BE-019 버전 생성·보존 구현 — 2026-09-16
+
+S15P21A308-267 / BE-019의 [Spec](../../specs/2026-09-16-twin-version-management-be019.md)을 따른다.
+FIN-I01·공개 TWIN 계약의 REVIEW 상태를 READY로 변경하지 않는다.
+
+- 기존 내부 `POST /internal/twins/{businessId}/versions?reason=...`는 선택적 UUID
+  `Idempotency-Key`를 받는다. 같은 Twin 범위·키·사유는 당시 201 응답을 재사용하고,
+  사유가 다르면 `409 IDEMPOTENCY_KEY_REUSED`, UUID 형식 오류는 400이다.
+  헤더가 없는 기존 호출은 별도 생성 요청으로 처리한다. public TWIN-01의 202 Job 접수와 다르다.
+- 버전 생성 사유는 기존 DB의 `INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION /
+  USER_CORRECTION / ASSUMPTION_CHANGE`를 유지한다. 사업장/매장 범위는 인증된 내부 문맥을 사용한다.
+- 같은 범위의 동시 생성은 잠금·트랜잭션 재시도 후 서로 다른 순번을 받으며, 같은 키는 한 버전으로 수렴한다.
+- FIN-I01의 `expectedFlows[].sourceType`도 생성 당시 복사본을 사용한다. V14 이전 예상 흐름에
+  출처 복사본이 없으면 현재 원본으로 backfill하지 않고 `409 TWIN_NOT_READY`다.
+- 버전에 비식별 계좌별 잔액 근거, 입력 해시·구성별 해시와 판정 버전을 영속한다.
+  기존 HTTP 응답에 임의 필드를 추가하지 않는다.
+- 실제 분류 변경 API→입력 재검사→새 버전과 과거 버전 조회는 테스트 서버 HTTP로 검증한다.
+  Gateway 공개 Twin 경로와 자동 실행 시스템 인증은 별도 선행 작업이다.
+- 자동 Twin 갱신은 api/batch 모두 기본 비활성이다. 시스템 인증 계약·실제 자동 실행 검증 후
+  batch에서만 활성화한다. 명시적 생성 경로의 Outbox 저장은 유지한다.
+
 ## [FIN-I01] 확정 Twin Snapshot 조회
 
 | 항목 | 내용 |

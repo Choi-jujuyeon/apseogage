@@ -108,8 +108,7 @@ public class TwinUpdatedReevaluation {
 
 		long businessId = envelope.businessId();
 		long twinVersion = requiredLong(payload, "twinVersion");
-		// storeId 는 "Twin 이 갱신된 매장" 이다. 재평가 대상 매장은 ACTIVE 계획이 알려준다.
-		requiredLong(payload, "storeId");
+		long updatedStoreId = requiredLong(payload, "storeId");
 		String changeReason = payload.get("changeReason") == null
 				? null : String.valueOf(payload.get("changeReason"));
 
@@ -129,6 +128,10 @@ public class TwinUpdatedReevaluation {
 			return;
 		}
 		ActivePlan plan = active.get();
+		// Twin 버전 번호는 매장마다 독립적이다. 다른 매장의 동일 번호로 계산하면 안 된다.
+		if (plan.storeId() != updatedStoreId) {
+			return;
+		}
 
 		// FR-RES-021 — 이전 Twin 의 대기 Job 은 낡은 기준으로 계산하게 되므로 취소하고
 		// 최신 Twin 대기 Job 하나로 수렴시킨다. RUNNING 은 시작 Twin 으로 완료한다 (BR-020).

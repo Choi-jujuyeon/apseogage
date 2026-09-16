@@ -1,5 +1,31 @@
 # 현재 개발 기준
 
+## 2026-09-16 14:27 KST · S15P21A308-267 / BE-019 Twin 버전·Snapshot 관리
+
+Develop `aaf60572` 기반 `feature/be-twin-version-snapshot-S15P21A308-267`에서 BE-018을 확장했다.
+입력 변경 시 새 버전, 동일 생성 키 재처리의 당시 응답, 동시 채번, 과거 출처·계좌 잔액 근거 보존,
+버전과 매장 Outbox의 원자 저장을 구현했다. 공용 Twin 이력은 보존하고 실제 매장 Twin만 이벤트를
+발행한다. Simulation은 다른 매장의 버전으로 ACTIVE 계획을 재평가하지 않는다.
+기존 V1~V13은 유지하며 새 Financial V14를 추가했다. FR-TWIN-003·004 및 관련 문서를 함께 정리했다.
+
+사용자 결정에 따라 **자동 Twin 갱신은 api/batch 모두 기본 비활성**이다. 자동 재평가 Job의
+`requestedByUserId`가 없어 실제 FIN-I01이 거절되는 선행 문제가 남아 있다. 시스템 실행 인증 계약과
+실제 통합 검증 후 batch에서 활성화한다. 명시적 내부 생성은 기존 Outbox 발행 경로를 사용한다.
+공개 Twin Gateway route·TWIN_BUILD 접수/공개 응답 조립은 없고 계약도 REVIEW여서 프론트 연결은 미완료다.
+고정 아키텍처·최종 프로토타입·UI는 변경하지 않았다.
+
+이번 직접 검증: Docker 기반 Financial **1,605건**, 관련 Simulation **18건**, 실패·오류·생략 0.
+두 bootJar도 통과했다. 캐시 없이 14개 task를 모두 실행했고 5분 54초가 걸렸다. 내부 HTTP·멱등·
+동시성·V13→V14 보존·프로파일 기본 비활성을 포함한다. 실제 Kafka→계산 전체 E2E와 원격 CI는 미검증이다.
+루트 418 및 별도 241의 기존 작업·`ai.zip`을 보존했으며 커밋·푸시·MR·배포·Jira 상태 변경은 하지 않았다.
+상세는 [Spec](specs/2026-09-16-twin-version-management-be019.md)과
+[검증 기록](reviews/2026-09-16-twin-version-management-be019-verification.md)을 따른다.
+
+이후 사용자가 BE-019 구현·검증 문서의 커밋·푸시를 요청했다. 발행 전 fetch한 Develop
+`e349e4cd`는 기준보다 AI Gateway 관련 2커밋 앞서 있고 이번 변경 경로와 겹치지 않는다.
+임의 병합하지 않고 검증된 작업 브랜치를 발행한다. 자동 갱신 기본 비활성 값을 `.env.example`에도
+기록했으며 컨테이너 자동 주입·활성화·배포는 하지 않는다. MR 생성·병합은 발행 범위에 포함하지 않는다.
+
 ## 2026-09-16 13:19 KST · S15P21A308-300 공개 카드 API 리뷰 수정·Develop 통합
 
 MR 소스 `a6bedc77` 기준으로 CARD-01 중첩 공개 Schema·직접 효과·기간 범위, 잘못된 효과 입력의

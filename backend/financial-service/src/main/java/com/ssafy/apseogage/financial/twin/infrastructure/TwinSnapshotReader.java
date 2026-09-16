@@ -91,10 +91,8 @@ public class TwinSnapshotReader {
 	public List<ExpectedFlow> expectedFlows(long twinVersionId) {
 		return jdbcClient.sql("""
 				SELECT cf.source_cash_flow_event_id, cf.direction, cf.category, cf.amount,
-				       cf.expected_at, e.source_type
+				       cf.expected_at, cf.source_type
 				  FROM financial.financial_twin_cash_flow cf
-				  JOIN financial.cash_flow_event e
-				    ON e.cash_flow_event_id = cf.source_cash_flow_event_id
 				 WHERE cf.twin_version_id = :twinVersionId
 				   AND cf.flow_status     = 'EXPECTED'
 				 ORDER BY cf.expected_at, cf.source_cash_flow_event_id

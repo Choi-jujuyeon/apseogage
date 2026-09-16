@@ -18,6 +18,13 @@ spring:
     enabled: false
 
 apseogage:
+  twin:
+    refresh:
+      # BE-019 사용자 결정: 시스템 FIN-I01 인증 계약 미결로 기본 비활성.
+      # 계약 확정·실제 자동 실행 검증 후에만 APSEOGAGE_TWIN_REFRESH_ENABLED=true로 활성화한다.
+      # 주기는 입력 비교만 하며 변화 없는 데이터로 버전을 만들지 않는다.
+      enabled: false
+
   outbox:
     scheduler:
       # 도메인 이벤트 발행은 여기서만 한다. api 는 끈다 (application-api.yml 주석 참조).
