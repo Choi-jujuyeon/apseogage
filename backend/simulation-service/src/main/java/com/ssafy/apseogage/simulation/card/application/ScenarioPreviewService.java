@@ -19,7 +19,6 @@ import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import java.time.Clock;
 import java.time.OffsetDateTime;
-import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -180,17 +179,14 @@ public class ScenarioPreviewService {
 	 * <p>미리보기는 <b>더 나은 배치를 찾지 않는다</b>(그것은 CARD-06). 실행 월이 아직 없는
 	 * {@code AUTO_PLACED} 카드는 그릴 자리가 없어 빠진다 — 입력 자체의 결함은 위에서
 	 * {@code rejectIfInvalidCardInputs} 가 이미 걸렀다.
+	 *
+	 * <p>판정을 여기에 적지 않는다 — {@code SimulationJobWorker} 의 SIMULATION 경로와
+	 * <b>같은 한 곳</b>({@link ResolvedCard#executableFrom}, 기준은
+	 * {@code CardSnapshot.executableInCalculation()})을 쓴다. 각자 적어 두면 갈리고,
+	 * 갈리면 편집기에서 본 12개월과 실행 결과 숫자가 달라진다 (FR-SIM-019·BR-028).
 	 */
 	private static List<ResolvedCard> resolve(List<CardSnapshot> stored) {
-		List<ResolvedCard> resolved = new ArrayList<>();
-		for (CardSnapshot card : stored) {
-			List<YearMonth> months = card.executionMonths().stream()
-					.map(CardSnapshot.ExecutionMonth::month).distinct().sorted().toList();
-			if (!months.isEmpty()) {
-				resolved.add(new ResolvedCard(card.cardId(), card.title(), card.effects(), months));
-			}
-		}
-		return resolved;
+		return ResolvedCard.executableFrom(stored);
 	}
 
 	/** 정책이 없으면 {@code null} — 오류가 아니다. 편집 중에는 아직 운영 유형을 안 골랐을 수 있다. */

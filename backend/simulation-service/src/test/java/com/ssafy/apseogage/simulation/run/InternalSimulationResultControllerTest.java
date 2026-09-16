@@ -18,6 +18,7 @@ import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultReposit
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationRunRepository;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationTimelineRepository;
 import com.ssafy.apseogage.simulation.run.support.StubTwinSnapshotPort;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -119,14 +120,23 @@ class InternalSimulationResultControllerTest {
 				// 이 시나리오는 CARD-06 승인분(operatingPolicy) 없이 접수됐다(BASELINE) — 목표 평가·정책은 비어야 정직하다.
 				.andExpect(jsonPath("$.operatingPolicy").doesNotExist())
 				.andExpect(jsonPath("$.goalEvaluation").doesNotExist())
-				// comparisonMetrics 는 정책 유무와 무관하게 항상 채워진다 — 카드 전개(BE-028~033) 전이라
-				// 값 자체는 전부 0 이다(§예외상황 1), 그러나 키는 있다.
+				// comparisonMetrics 는 정책 유무와 무관하게 항상 채워진다. 이 시나리오는 카드가
+				// 0장이라 값이 전부 0 이고 causeContributions 가 빈 배열이다 — 카드가 있는
+				// 경우의 실제 값은 SimulationJobWorkerCardEffectsTest 가 본다. 네 키 전부를 본다 —
+				// 둘(additionalFinanceCost·changedCardCount)만 보면 나머지 둘이 떨어져도 안 잡힌다.
 				.andExpect(jsonPath("$.comparisonMetrics.additionalFinanceCost").value(0))
-				.andExpect(jsonPath("$.causeContributions").isArray())
+				.andExpect(jsonPath("$.comparisonMetrics.newDebt").value(0))
+				.andExpect(jsonPath("$.comparisonMetrics.scheduleDelayDays").value(0))
+				.andExpect(jsonPath("$.comparisonMetrics.changedCardCount").value(0))
+				.andExpect(jsonPath("$.causeContributions").isEmpty())
 				.andExpect(jsonPath("$.improvementSuggestions").isArray())
 				.andExpect(jsonPath("$.dataBasis.limitations").isArray())
 				.andExpect(jsonPath("$.dataBasis.limitations", org.hamcrest.Matchers.not(
-						org.hamcrest.Matchers.empty())));
+						org.hamcrest.Matchers.empty())))
+				// 카드가 0장이면 카드 관련 한계 문구가 하나도 없어야 한다 — 이번 가드 수정이
+				// 반대로 과잉 적용돼도(예: 조건을 잘못 넣어 카드 0장에도 문구가 붙어도) 여기서 잡는다.
+				.andExpect(jsonPath("$.dataBasis.limitations", org.hamcrest.Matchers.not(
+						org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("계획 카드")))));
 	}
 
 	@Test
@@ -259,5 +269,134 @@ class InternalSimulationResultControllerTest {
 						.param("to", outOfRangeTo))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// QA-003 — SIM-02 ↔ SIM-03 계약 대조
+	// (docs/specs/2026-09-15-simulation-card-wiring-and-result-regression.md §구현범위 5)
+	//
+	// basis()·dailyRisk() 는 두 응답이 같은 private 메서드를 공유해 항상 같다 — 이 테스트가
+	// 지키는 것은 "지금 같다"가 아니라 "앞으로도 갈라지면 잡는다"는 회귀 방어선이다.
+	// minimumBalance(simulation_result 컬럼)와 days[]의 최저 종료 잔액(simulation_timeline 행)은
+	// 서로 다른 테이블에서 온 값이라 실제 교차검증이다.
+
+	@Test
+	@DisplayName("SIM-02·SIM-03 — 같은 resultId 조회는 resultId·basis 5키·dailyRisk 10키가 원 단위까지 같다")
+	void reportAndDailyShareResultIdBasisAndDailyRisk() throws Exception {
+		String resultId = completedResultId("sim02-sim03-contrast");
+
+		var reportResponse = mockMvc.perform(get("/internal/simulation-results/{resultId}", resultId)
+						.param("businessId", String.valueOf(BUSINESS_ID))
+						.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk())
+				.andReturn();
+		var dailyResponse = mockMvc.perform(get("/internal/simulation-results/{resultId}/daily", resultId)
+						.param("businessId", String.valueOf(BUSINESS_ID))
+						.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		JsonNode report = objectMapper.readTree(reportResponse.getResponse().getContentAsString());
+		JsonNode daily = objectMapper.readTree(dailyResponse.getResponse().getContentAsString());
+
+		assertThat(daily.get("resultId").asText()).as("resultId 일치")
+				.isEqualTo(report.get("resultId").asText());
+
+		JsonNode reportBasis = report.get("basis");
+		JsonNode dailyBasis = daily.get("basis");
+		for (String key : List.of("baseDate", "baseMonth", "twinVersion", "scenarioVersion", "engineVersion")) {
+			assertThat(dailyBasis.get(key)).as("basis.%s 일치", key).isEqualTo(reportBasis.get(key));
+		}
+
+		JsonNode reportDailyRisk = report.get("dailyRisk");
+		JsonNode dailyDailyRisk = daily.get("dailyRisk");
+		for (String key : List.of("minimumReserveAmount", "firstCashGapAt", "firstReserveBreachAt",
+				"minimumBalance", "minimumBalanceAt", "maximumShortfall", "minimumReserveMargin",
+				"cashGapRecoveryAt", "reserveRecoveryAt")) {
+			assertThat(dailyDailyRisk.get(key)).as("dailyRisk.%s 일치", key)
+					.isEqualTo(reportDailyRisk.get(key));
+		}
+		assertThat(dailyDailyRisk.get("riskBasis").get("resolution").asText()).isEqualTo("DAILY");
+		assertThat(reportDailyRisk.get("riskBasis").get("resolution").asText()).isEqualTo("DAILY");
+	}
+
+	@Test
+	@DisplayName("SIM-02·SIM-03 — simulation_timeline 최저 종료 잔액이 simulation_result.minimumBalance 와 원 단위 일치한다")
+	void dailyMinimumEndingBalanceMatchesReportMinimumBalance() throws Exception {
+		String resultId = completedResultId("sim02-sim03-minimum-crosscheck");
+
+		var reportResponse = mockMvc.perform(get("/internal/simulation-results/{resultId}", resultId)
+						.param("businessId", String.valueOf(BUSINESS_ID))
+						.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk())
+				.andReturn();
+		var dailyResponse = mockMvc.perform(get("/internal/simulation-results/{resultId}/daily", resultId)
+						.param("businessId", String.valueOf(BUSINESS_ID))
+						.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		JsonNode report = objectMapper.readTree(reportResponse.getResponse().getContentAsString());
+		JsonNode days = objectMapper.readTree(dailyResponse.getResponse().getContentAsString()).get("days");
+
+		long minimumFromTimelineRows = Long.MAX_VALUE;
+		String earliestMinimumDate = null;
+		for (JsonNode day : days) {
+			long endingBalance = day.get("endingBalance").asLong();
+			if (endingBalance < minimumFromTimelineRows) {
+				minimumFromTimelineRows = endingBalance;
+				earliestMinimumDate = day.get("date").asText();
+			}
+		}
+
+		assertThat(minimumFromTimelineRows)
+				.as("simulation_timeline(days[]) 최저 종료 잔액이 simulation_result.minimum_balance 와 같아야 한다 — "
+						+ "서로 다른 테이블에 각자 저장된 값의 교차검증")
+				.isEqualTo(report.get("dailyRisk").get("minimumBalance").asLong());
+		// 엄격한 부등호로 훑었으니 earliestMinimumDate 는 최저값이 처음 나온 날이다.
+		// 같은 최저값이 여러 날이면 가장 이른 날을 고른다는 규칙(FR-SIM-007)을 여기서 고정한다.
+		assertThat(report.get("dailyRisk").get("minimumBalanceAt").asText())
+				.as("최저 잔액일은 그 값이 처음 나온 날이다 — 같은 값이 여러 날이어도 뒤쪽 날짜를 고르지 않는다")
+				.startsWith(earliestMinimumDate);
+	}
+
+	/**
+	 * <b>조회가 Twin 을 다시 부르지 않고 새 Run·Result 행을 만들지 않는다</b> (FR-SIM-019 의
+	 * 부분 확인).
+	 *
+	 * <p>{@code SimulationEngine} 은 스프링 빈이 아니라 {@code SimulationJobWorker} 안에서
+	 * {@code new} 로 만들어지므로 <b>엔진 자체에 스파이를 걸 수 없다</b>(Spec §테스트 기준이 요구한
+	 * "스파이로 단언"의 완전한 대체는 아니다). 대신 엔진이 계산을 새로 시작하려면 반드시 거쳐야
+	 * 하는 두 가지를 본다 — Twin Snapshot 조회 횟수와 새로 생긴 {@code simulation_run}·
+	 * {@code simulation_result} 행.
+	 *
+	 * <p><b>이 테스트가 잡지 못하는 것</b>: 저장된 {@code simulation_timeline} 행에서 위험 지표를
+	 * "다시 계산"해 조회 시점에 덮어써도(Twin 을 다시 부르지 않고 새 행도 만들지 않는 형태의
+	 * 재계산) 이 두 지표는 움직이지 않는다. FR-SIM-019 가 금지하는 재계산의 전부를 이 테스트
+	 * 하나로 확인했다고 보고하지 않는다.
+	 */
+	@Test
+	@DisplayName("SIM-02·SIM-03 — 조회가 Twin 을 다시 부르지 않고 Run·Result 를 새로 만들지 않는다 (FR-SIM-019)")
+	void readingResultsDoesNotRecompute() throws Exception {
+		String resultId = completedResultId("read-only-path");
+
+		int twinFetchesAfterRun = twins.fetchCount();
+		long runsAfterRun = runs.count();
+		long resultsAfterRun = results.count();
+
+		mockMvc.perform(get("/internal/simulation-results/{resultId}", resultId)
+						.param("businessId", String.valueOf(BUSINESS_ID))
+						.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/internal/simulation-results/{resultId}/daily", resultId)
+						.param("businessId", String.valueOf(BUSINESS_ID))
+						.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk());
+
+		assertThat(twins.fetchCount())
+				.as("조회가 Twin Snapshot 을 다시 가져오면 그것은 재계산 경로다")
+				.isEqualTo(twinFetchesAfterRun);
+		assertThat(runs.count()).as("조회는 simulation_run 을 만들지 않는다").isEqualTo(runsAfterRun);
+		assertThat(results.count()).as("조회는 simulation_result 를 만들지 않는다").isEqualTo(resultsAfterRun);
 	}
 }

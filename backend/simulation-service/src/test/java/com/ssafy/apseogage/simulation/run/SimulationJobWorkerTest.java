@@ -46,6 +46,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -975,7 +976,8 @@ class SimulationJobWorkerTest {
 		}
 
 		@Test
-		@DisplayName("카드가 없으면(BE-028~033 미착수) BASELINE·SCENARIO 월별 값이 원 단위로 같다 (BE-025 §예외상황 1)")
+		@DisplayName("카드가 한 장도 없으면 BASELINE·SCENARIO 월별 값이 원 단위로 같다 (BE-025 §예외상황 1) "
+				+ "— BE-025-1 배선 후에도 이 저장값은 달라지지 않는다")
 		void baselineAndScenarioMonthlyMatchWithoutCards() {
 			String jobId = accepted("w-tl6");
 			worker.dispatch(jobId);
@@ -1115,4 +1117,5 @@ class SimulationJobWorkerTest {
 					.hasMessageContaining("simulation_timeline_granularity_ck");
 		}
 	}
+
 }

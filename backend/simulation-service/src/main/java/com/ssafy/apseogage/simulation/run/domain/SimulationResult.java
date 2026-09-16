@@ -333,6 +333,22 @@ public class SimulationResult {
 		return firstCashGapAt;
 	}
 
+	public Instant getMinimumBalanceAt() {
+		return minimumBalanceAt;
+	}
+
+	public Instant getCashGapRecoveryAt() {
+		return cashGapRecoveryAt;
+	}
+
+	public Instant getFirstReserveBreachAt() {
+		return firstReserveBreachAt;
+	}
+
+	public Instant getReserveRecoveryAt() {
+		return reserveRecoveryAt;
+	}
+
 	public LocalDate getFirstCashGapMonth() {
 		return firstCashGapMonth;
 	}
