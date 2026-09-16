@@ -1,5 +1,67 @@
 # 현재 개발 기준
 
+## 2026-09-16 · S15P21A308-445 / CARD-10 정성 추천 — 중간 인계 (WIP)
+
+브랜치 `스토리/ai-002-1-card-10-카드-나비효과-정성-추천-구현-S15P21A308-445`,
+Develop `109caff8` 기준. **로컬 커밋만 했고 푸시하지 않았다.**
+Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
+
+### 완료한 범위
+
+| 단계 | 상태 |
+|---|---|
+| AI Service `AI-I05` | **완료** — 계약 문서·스키마·프롬프트·라우트·테스트 |
+| Scenario `SIM-I05` | **핵심 완료** — 계약 문서·도메인 7·검증기·서비스·컨트롤러·AI 어댑터·서비스 테스트 |
+| Gateway 공개 라우트 | 미착수 |
+| 프론트 결선 | 미착수 |
+| `endpoints/card.md` 갱신 | 미착수 |
+
+### 실행한 테스트
+
+- AI Service `pytest` 전체 — **184 passed**
+- `:simulation-service:test --tests '*cardrecommendation*'` — **BUILD SUCCESSFUL**
+- `:simulation-service:compileJava` — 통과
+- 모듈 전체 회귀·`gateway-api`·프론트는 **아직 돌리지 않았다**
+
+### 설계상 굳힌 것
+
+- **프롬프트에 숫자를 넣지 않는다.** 요청·응답 스키마 모두 수치 필드가 없다. 다만
+  카드명에는 숫자가 있을 수 있어(`24시간 영업`) 그 한 가지 통과를 전체 보장으로 읽지 않는다
+- **검증 대상은 `title`·`reason`·추천별 `limitations`·전체 `limitations` 전부**다.
+  숫자 필드가 없다는 사실이 자유 텍스트의 안전을 보장하지 않는다
+- **`AI-I05` 의 `422`(빈 추천·미지원 유형)를 밖으로 올리지 않는다.** `200 UNAVAILABLE` 로
+  바꾼다. 공개 계약의 `422` 는 `useExternalContext` 전용이다
+- **미지원 `effectType` 은 생략하지 않고 응답 전체를 폐기한다.** `CARD-09` 와 달리
+  이쪽 출력은 사용자가 고르면 효과 폼으로 이어져, 유형이 없으면 열 폼이 없다
+- **출처는 서버가 조립한다.** AI 는 허용 키를 고르기만 하고 `referenceId`·`label`·`asOf`
+  는 서버가 채운다. `STORE_TWIN:*` 은 **실제로 전달한 관찰 사실마다** 키를 만든다
+- **Twin 미연동이면 AI 를 부르지 않는다.** `UNAVAILABLE` + `context: null` 이다.
+  현재 시각이나 요청에서 온 `twinVersion` 을 근거 시점으로 채우지 않는다
+
+### 남은 작업
+
+1. Scenario 잔여 — 조립기·가드 단위 테스트, 컨트롤러 테스트, 프론트 `EffectType` 대조 계약 테스트
+2. Gateway — 공개 라우트·소유권 판정·오류 변환·테스트
+3. 프론트 — `suggestions` 표시, 선택 시 **값·기간·분모가 빈** 효과 폼 연결,
+   요청 후 카드·효과·`twinVersion` 이 바뀌면 **늦은 응답 폐기**
+4. `docs/api-spec/endpoints/card.md` — `context` nullable 보완, 구현 메모,
+   요구사항 표에 `FR-AI-010`·`NFR-034` 추가
+5. 전체 회귀 4종과 Spec·코드·테스트 대조
+
+### 선행 대기
+
+- **`FIN-I01` 소비 범위** (Financial 담당). 물을 것은 하나다 — "CARD-10 동기 요청에서도
+  기존 `FIN-I01` 을 동일한 사용자 헤더·범위 검증으로 조회해도 되는가." 합의 전에는
+  `TwinBasisPort` 를 인터페이스로 두고 결선하지 않는다. **미연동 응답이 나온다는 사실은
+  구현 완료가 아니다**
+- `CARD-10` 상태 `READY` 전환 — 박상은·최태선 합의 시점까지 보류
+- `429` 공통 요청 제한 — `CARD-09` 와 같은 미구현 항목. 이번 완료 조건이 아니다
+
+### 환경 메모
+
+**445 worktree 에 Python venv 가 없다**(추적 대상이 아니다). 292 worktree 의 인터프리터를
+빌려 445 소스로 실행했다. 292 가 정리되면 445 에 venv 를 새로 만들어야 한다.
+
 ## 2026-09-16 14:27 KST · S15P21A308-267 / BE-019 Twin 버전·Snapshot 관리
 
 Develop `aaf60572` 기반 `feature/be-twin-version-snapshot-S15P21A308-267`에서 BE-018을 확장했다.

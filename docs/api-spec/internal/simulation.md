@@ -9,6 +9,7 @@
 | [`SIM-I01`](#sim-i01-시뮬레이션-결과-리포트-조회) | 시뮬레이션 결과 리포트 조회 (SIM-02 내부 경로) | Gateway | `REVIEW` |
 | [`SIM-I02`](#sim-i02-일별-상세-조회) | 일별 상세 조회 (SIM-03 내부 경로) | Gateway | `REVIEW` |
 | [`SIM-I03`](#sim-i03-저장-전-카드-영향-요약) | 저장 전 카드 영향 요약 (CARD-09 내부 경로) | Gateway | `REVIEW` |
+| [`SIM-I05`](#sim-i05-카드-나비효과-정성-추천) | 카드 나비효과 정성 추천 (CARD-10 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I01`](#card-i01-기본-카드-프리셋-조회) | 기본 카드 프리셋 조회 (CARD-01 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I02`](#card-i02-카드-추가) | 카드 추가 (CARD-02 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I03`](#card-i03-카드-수정비활성잠금) | 카드 수정·비활성·잠금 (CARD-03 내부 경로) | Gateway | `REVIEW` |
@@ -418,3 +419,77 @@ PUT /internal/businesses/{businessId}/commercial-profile
 
 기준 지역·업종은 `AI-11` 요청에서도 받지 않는다. 클라이언트가 실어 보낸 값을 서버가
 검증할 수 없는데 그 값이 답변의 근거(`sources[].region`)로 남기 때문이다(`BR-045`).
+
+---
+
+## [SIM-I05] 카드 나비효과 정성 추천
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | Simulation Service |
+| 소비 | Gateway (`CARD-10` 공개 경로) |
+| 타임아웃 | 25초 (Gateway 가 정한다) |
+| 근거 | `FR-SCN-029`, `FR-AI-004`, `FR-AI-010`, `FR-AI-013`, `BR-035`, `BR-042`, `NFR-034` |
+| Spec | `docs/specs/2026-09-16-card-effect-recommendations.md` |
+
+**`SIM-I04` 가 아니다.** 그 번호는 `S15P21A308-392`(사업장 상권 비교 기준 조회·설정)가
+2026-09-16 에 가져갔다.
+
+공개 계약 `CARD-10` 을 Gateway 가 이 경로로 넘긴다. 공개 경로의 `businessId` 가 여기 없는
+것은 의도다 — **범위는 헤더가 정본이다** (`OQ-013`).
+
+**저장하지 않는다.** `POST` 이지만 만들어지는 자원이 없어 `Location` 도 `201` 도 없다.
+멱등성 키를 받지 않는 것도 같은 이유다 — 쓰기가 없어 중복 요청이 상태를 바꾸지 않는다.
+
+### 1. Request
+
+```
+POST /internal/stores/{storeId}/card-effect-recommendations
+```
+
+헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
+
+본문은 `CARD-10` 요청과 같다 — `presetId` 또는 `customTitle`, `directEffects`,
+`twinVersion`, `useExternalContext`.
+
+### 2. Response — 200 OK
+
+`CARD-10` 응답과 같다. `status` 는 `AVAILABLE` / `UNAVAILABLE` 이다.
+
+> [!IMPORTANT]
+> **`context` 는 확인된 근거가 있을 때만 채운다.** Twin 을 조회하지 못했으면 `null` 이다.
+> 현재 시각이나 요청에서 온 `twinVersion` 을 채우면 검증되지 않은 값이 근거 시점으로
+> 표시된다 — 요청값은 우리가 확인한 것이 아니라 사용자가 보낸 것이다.
+>
+> 이 구분이 `UNAVAILABLE` 두 경우를 가른다. `context` 가 있으면 **매장 기준은 확인됐고 AI 만
+> 실패한 것**, `null` 이면 **기준 자체를 확인하지 못한 것**이다.
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 카드·직접 입력 형식 오류 |
+| `401` | `UNAUTHORIZED` | 필수 헤더 누락 |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 헤더의 매장 불일치 · Twin 접근 불가 |
+| `409` | `VERSION_CONFLICT` | 지정 Twin 을 현재 조건으로 쓸 수 없음 |
+| `422` | `EXTERNAL_CONTEXT_CONSENT_REQUIRED` | `useExternalContext=true` — 동의·허용 출처 계약이 아직 없다 |
+
+> [!WARNING]
+> **`AI-I05` 의 오류를 그대로 올리지 않는다.** 그 계약은 빈 추천과 미지원 유형을 `422`
+> `AI_SCHEMA_ERROR` 로 돌려주는데, 이것은 **AI 계층의 실패**이므로 `200` +
+> `status=UNAVAILABLE` + `suggestions=[]` 로 바꾼다 (`FR-AI-013`).
+>
+> 공개 계약의 `422` 는 **`useExternalContext` 전용**이다. 두 가지를 같은 코드로 내보내면
+> 클라이언트가 "동의가 필요하다" 와 "AI 가 실패했다" 를 구분할 수 없다.
+
+### 4. 구현·검증
+
+- AI 타임아웃·`5xx`·연결 실패·빈 추천·미지원 유형·안전정책 위반·정량 표현 검출은 모두
+  `200` + `UNAVAILABLE` 이다. 직접 입력·카드 저장·Simulation 흐름을 막지 않는다
+- Scenario 자체가 죽으면 `503` 이다 — AI 계층의 장애를 가리는 축약과 구분한다
+- 추천 문자열(`title`·`reason`·추천별 `limitations`·전체 `limitations`)에 정량·기간 표현이
+  하나라도 있으면 **응답 전체를 폐기**한다. 부분 수정하지 않는다
+- `sourceKey` 는 서버가 조립한 허용 목록 안에서만 받는다. `referenceId`·`label`·`asOf` 는
+  서버가 원본 메타데이터로 채운다 (`BR-042`)
+- 프롬프트·AI 응답 본문을 로그에 남기지 않는다 (`NFR-034`)

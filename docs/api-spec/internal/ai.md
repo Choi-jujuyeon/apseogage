@@ -10,6 +10,7 @@
 | [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`·`CARD-09`) | `REVIEW` |
 | [`AI-I03`](#ai-i03-구조화-변환) | 자연어 → 구조화 | Simulation (`AI-08` 탐색 전략) | `REVIEW` |
 | [`AI-I04`](#ai-i04-탐색공간-축소) | 탐색공간 축소 (Track B) | Simulation (`CARD-06` `202` 경로 / AI-003) | `REVIEW` |
+| [`AI-I05`](#ai-i05-정성-추천-생성) | 정성 추천 생성 (숫자 없음) | Simulation (`CARD-10`) | `REVIEW` |
 
 ---
 
@@ -484,3 +485,107 @@ POST /internal/ai/search-reductions
 - **Tool Gateway를 호출하지 않는다**
 - **대화 내역을 저장하지 않는다** (`FR-AI-021`, `OQ-011`)
 - **Kafka Producer·Consumer를 갖지 않는다**
+
+---
+
+## [AI-I05] 정성 추천 생성
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | AI Service |
+| 소비 | Simulation Service — `CARD-10` 카드 나비효과 정성 추천 |
+| 타임아웃 | 20초 (호출자가 정한다. 재시도 없음) |
+| 근거 | `FR-SCN-029`, `FR-AI-004`, `FR-AI-010`, `FR-AI-013`, `BR-035`, `BR-042`, `NFR-034` |
+| Spec | `docs/specs/2026-09-16-card-effect-recommendations.md` |
+
+**`AI-I02`를 쓰지 않는 이유는 판정 기준이 반대이기 때문이다.** `AI-I02`는 확정 수치 목록을
+받아 문장의 숫자가 그 목록과 **일치**하는지 대조한다. `AI-I05`는 숫자를 주지 않고 출력에
+숫자가 **없어야** 한다. 응답 모양도 다르다(`suggestions[]` 대 `headline`/`body`/`sections`).
+`AI-I02`에 얹으면 `NarrativeResponse`가 용도별로 분기하고 기존 소비자 다섯 곳이 함께 흔들린다.
+
+> [!IMPORTANT]
+> **요청에 숫자를 넣지 않는다.** 금액·비율·기간·건수·날짜를 담을 필드가 없다.
+> 모델에게 인용할 수치를 주지 않는 것이 이 계약의 전제다.
+
+### 1. Request
+
+```
+POST /internal/ai/recommendations
+```
+
+| 필드 | 필수 | 내용 |
+|---|---|---|
+| card | O | 추천 대상 카드 문맥 |
+| card.presetLabel | | 프리셋의 한국어 라벨. 서버가 조회해 채운다 |
+| card.customTitle | | 사용자 정의 카드명. **자유 텍스트라 마스킹을 거친다** |
+| card.directEffects | O | 확인된 직접 효과의 **뜻만**. 값·기간을 담지 않는다. 미입력이면 `[]` |
+| card.directEffects[].effectType | O | 지원 유형 |
+| card.directEffects[].direction | O | `INCREASE` / `DECREASE` |
+| card.directEffects[].rateBasis | | 비율의 분모. 비율이 아니면 `null` |
+| twinFacts | O | Twin에서 뽑은 **숫자 없는 관찰 라벨** 집합. 미연동이면 `[]` |
+| allowedSourceKeys | O | AI가 **고를 수 있는** 출처 키. 1개 이상 |
+
+`presetLabel`과 `customTitle` 중 하나는 있어야 한다.
+
+```json
+{
+  "card": {
+    "presetLabel": "광고 집행",
+    "customTitle": null,
+    "directEffects": [
+      {"effectType": "ONE_TIME_EXPENSE", "direction": "INCREASE", "rateBasis": null}
+    ]
+  },
+  "twinFacts": ["HAS_SETTLEMENT_FLOW", "HAS_RECURRING_OUTFLOW"],
+  "allowedSourceKeys": ["PRESET", "STORE_TWIN:HAS_SETTLEMENT_FLOW", "GENERAL_HYPOTHESIS"]
+}
+```
+
+### 2. Response — 200 OK
+
+| 필드 | 내용 |
+|---|---|
+| suggestions | 추천 목록. 서로 다른 근거가 있으면 2~3개. **강제로 개수를 채우지 않는다** |
+| suggestions[].title | 변화 항목. **숫자를 쓰지 않는다** |
+| suggestions[].reason | 발생 가능 이유. **숫자를 쓰지 않는다** |
+| suggestions[].effectType | 지원 유형 중 하나 |
+| suggestions[].direction | `INCREASE` / `DECREASE` |
+| suggestions[].rateBasis | 비율 분모 또는 `null` |
+| suggestions[].sourceKey | `allowedSourceKeys` 중 **하나를 고른다.** 만들지 않는다 |
+| suggestions[].limitations | 가설·데이터 부재 등 한계. **숫자를 쓰지 않는다** |
+
+**`suggestionId`·`referenceId`·`label`·`asOf`는 이 응답에 없다.** 소비자가 채운다 —
+식별자와 출처 메타데이터를 모델이 만들면 없는 자료를 지어낸다.
+
+```json
+{
+  "suggestions": [
+    {
+      "title": "신규 고객 유입으로 매출이 늘 수 있어요",
+      "reason": "광고 노출이 늘면 주문이 함께 늘어나는 경우가 있어요.",
+      "effectType": "REVENUE_RATE_CHANGE",
+      "direction": "INCREASE",
+      "rateBasis": "BASELINE_REVENUE",
+      "sourceKey": "PRESET",
+      "limitations": ["증가 폭과 기간은 직접 입력해야 해요."]
+    }
+  ]
+}
+```
+
+### 3. 오류
+
+`AI-I01`과 같다. 소비자는 모든 오류를 `200` + `status=UNAVAILABLE` + `suggestions=[]`로
+흡수한다 (`FR-AI-013`).
+
+### 4. 검증은 소비자가 한다
+
+이 계약은 **초안**을 돌려준다. AI가 자기 응답을 스스로 통과시킬 수 없다.
+
+- 숫자·기간 표기 부재 — 소비자
+- 지원 유형·방향·분모 정의역과 짝 — 스키마가 1차, 소비자가 2차
+- `sourceKey`가 허용 목록 안인지 — 소비자
+- 금융상품 권유 — 소비자 (`SafetyPolicyGuard`)
+
+하나라도 어긋나면 소비자가 **응답 전체를 폐기**한다. 부분 수정하지 않는다.
