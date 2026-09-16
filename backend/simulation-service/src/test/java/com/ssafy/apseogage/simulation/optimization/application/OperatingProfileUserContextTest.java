@@ -78,7 +78,7 @@ class OperatingProfileUserContextTest {
     @Test
     void asynchronousOptimizationRetainsActorInAcceptedJobCommand() {
         when(intake.accept(any())).thenReturn(new SimulationJobIntake.IntakeResult("job_opt", "OPTIMIZATION",
-                JobStatus.QUEUED, 7, 18, Instant.now(), false, null));
+                JobStatus.QUEUED, 7L, 18, Instant.now(), false, null));
         try (var ignored = mockConstruction(JdbcCardSnapshotRepository.class,
                 (repository, context) -> when(repository.findAll(17L)).thenReturn(cards()))) {
             var result = service(mock(TwinSnapshotPort.class), 0).evaluate(command(true));

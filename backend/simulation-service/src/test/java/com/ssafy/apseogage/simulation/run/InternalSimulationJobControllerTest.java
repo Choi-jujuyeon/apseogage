@@ -94,6 +94,26 @@ class InternalSimulationJobControllerTest {
 		return body(42L, 7L, 18L);
 	}
 
+	/**
+	 * QA-009 BT-01 — 시나리오 없이 접수한다. {@code scenarioId}/{@code scenarioVersion} 을
+	 * 넣고 싶으면 {@code extraFields} 에 준다(거절돼야 한다).
+	 */
+	private static String backtestBody(String extraFields) {
+		return """
+				{
+				  "businessId": %d,
+				  "storeId": 42,
+				  "jobType": "BACKTEST",
+				  "twinVersion": 18%s,
+				  "input": {
+				    "datasetType": "SEED",
+				    "seedVersion": "1.0.0",
+				    "evaluationBaseMonth": "2026-06"
+				  }
+				}
+				""".formatted(BUSINESS_ID, extraFields);
+	}
+
 	private MvcResult accept(String idempotencyKey, String requestBody) throws Exception {
 		return mockMvc.perform(post(PATH)
 						.header("Idempotency-Key", idempotencyKey)
@@ -129,6 +149,40 @@ class InternalSimulationJobControllerTest {
 					.andExpect(jsonPath("$.twinVersion").value(18))
 					.andExpect(jsonPath("$.acceptedAt").isNotEmpty())
 					.andExpect(jsonPath("$.reused").value(false));
+		}
+
+		@Test
+		@DisplayName("BT-01 — BACKTEST 는 시나리오 없이 202, type=BACKTEST 와 twinVersion 을 돌려준다")
+		void backtestIsAcceptedWithoutScenario() throws Exception {
+			mockMvc.perform(post(PATH)
+							.header("Idempotency-Key", "key-bt-1")
+							.header("X-Request-Id", "req-bt-1")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(backtestBody("")))
+					.andExpect(status().isAccepted())
+					.andExpect(jsonPath("$.jobId").isNotEmpty())
+					.andExpect(jsonPath("$.type").value("BACKTEST"))
+					.andExpect(jsonPath("$.status").value("QUEUED"))
+					.andExpect(jsonPath("$.scenarioVersion").doesNotExist())
+					.andExpect(jsonPath("$.twinVersion").value(18))
+					.andExpect(jsonPath("$.reused").value(false));
+		}
+
+		@Test
+		@DisplayName("BT-01 — BACKTEST 에 scenarioId·scenarioVersion 을 실으면 400 이다 (무시하지 않는다)")
+		void backtestRejectsScenarioFields() throws Exception {
+			// 서버 고정 계약을 클라이언트가 흔들지 못하게 한다. 조용히 무시하면 보낸 쪽은
+			// 그 값이 반영됐다고 믿는다.
+			for (String extra : new String[] {
+					", \"scenarioId\": \"scn_01JAV8Q3M7XKPZ9WY2RTBCDEF\"",
+					", \"scenarioVersion\": 7"}) {
+				mockMvc.perform(post(PATH)
+								.header("Idempotency-Key", "key-bt-reject-" + extra.hashCode())
+								.header("X-Request-Id", "req-bt-reject")
+								.contentType(MediaType.APPLICATION_JSON)
+								.content(backtestBody(extra)))
+						.andExpect(status().isBadRequest());
+			}
 		}
 
 		@Test

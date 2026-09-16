@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.backtest.application.BacktestExecutor;
+import com.ssafy.apseogage.simulation.backtest.infrastructure.BacktestSeedDataset;
 import com.ssafy.apseogage.simulation.card.domain.CardExecutionValidator;
 import com.ssafy.apseogage.simulation.card.domain.CardExecutionValidator.InputOrigin;
 import com.ssafy.apseogage.simulation.card.domain.CardExecutionValidator.Issue;
@@ -117,6 +119,10 @@ public class SimulationJobIntake {
 				"storeId=" + command.storeId()
 						+ "|scenarioId=" + command.scenarioId()
 						+ "|scenarioVersion=" + command.scenarioVersion()
+						// BACKTEST 도 포함한다 — simulation-job-contract.md:35 "Twin 버전"은 조건부가
+						// 아니다. requestHash 공식은 바꾸지 않는다(Spec §구현범위 1-5, 2026-09-16 리뷰로
+						// 복원 — twinVersion 을 빼면 bt.md 의 "동일 키·다른 본문 → 409" 인수조건이
+						// 깨지고, BT-01 응답의 twinVersion 이 요청자가 보낸 값과 달라진다).
 						+ "|twinVersion=" + command.twinVersion()
 						+ "|jobType=" + jobType.name()
 						+ "|input=" + canonicalInput);
@@ -156,12 +162,21 @@ public class SimulationJobIntake {
 			return asExisting(canonical, requestHash);
 		}
 
-		// BR-020 — 접수 시점에 (businessId, storeId, scenarioPublicId, scenarioVersionNo) 를
-		// scenario_version 내부 PK 로 고정한다. 존재하지 않으면 BusinessException.notFound() 가
-		// 그대로 전파돼 접수를 거부한다 (규약 §2 — 타 사업장도 같은 404).
-		long scenarioVersionId = scenarioVersions.historical(
-				command.businessId(), command.storeId(), command.scenarioId(), command.scenarioVersion())
-				.versionId();
+		// BACKTEST 에는 시나리오가 없다(QA-009 Spec §구현범위 1-2) — 해석·검증을 건너뛴다.
+		// scenarioVersionId 는 null 로 남고, DB CHECK(simulation_job_scenario_basis_ck)가
+		// SIMULATION/OPTIMIZATION/REEVALUATION 에는 여전히 이 값을 필수로 강제한다.
+		Long scenarioVersionId = null;
+		if (jobType != JobType.BACKTEST) {
+			// BR-020 — 접수 시점에 (businessId, storeId, scenarioPublicId, scenarioVersionNo) 를
+			// scenario_version 내부 PK 로 고정한다. 존재하지 않으면 BusinessException.notFound() 가
+			// 그대로 전파돼 접수를 거부한다 (규약 §2 — 타 사업장도 같은 404).
+			scenarioVersionId = scenarioVersions.historical(
+					command.businessId(), command.storeId(), command.scenarioId(), command.scenarioVersion())
+					.versionId();
+		} else {
+			// QA-009 Spec §예외상황 — Job·Outbox 를 만들기 전에 데이터셋 자체를 확인한다.
+			validateBacktestInput(command.input());
+		}
 
 		String triggerType = "USER_REQUESTED";
 		if (jobType == JobType.REEVALUATION) {
@@ -190,7 +205,10 @@ public class SimulationJobIntake {
 		// 여기서 거부한다. 기준월은 "오늘"로 고정한다(사용자 결정, 2026-09-14) — Twin 조회 없이
 		// 판정 가능한 범위로 좁힌 것이다. 위에서 고정한 scenarioVersionId(=이 Job 이 실행할 바로
 		// 그 버전)로 카드를 읽는다 — "current" 포인터가 아니다.
-		rejectIfInvalidCardInputs(scenarioVersionId);
+		// BACKTEST 는 카드가 없다 — 검증 자체가 성립하지 않는다(QA-009 Spec §구현범위 1-2).
+		if (jobType != JobType.BACKTEST) {
+			rejectIfInvalidCardInputs(scenarioVersionId);
+		}
 
 		String publicId = PublicId.generate(PublicId.Prefix.JOB).value();
 		Instant now = clock.instant();
@@ -202,7 +220,10 @@ public class SimulationJobIntake {
 				command.scenarioVersion(),
 				scenarioVersionId,
 				command.twinVersion(),
-				SimulationEngine.ENGINE_VERSION,
+				// BACKTEST 는 SimulationEngine 을 거치지 않는다(§핵심설계 5) — 그 버전을 적으면
+				// simulation_job 과 simulation_run 이 같은 Job 에 대해 서로 다른(그리고 job 쪽은
+				// 실행되지도 않은) 계산식 버전을 주장하게 된다(2026-09-16 3라운드 리뷰).
+				jobType == JobType.BACKTEST ? BacktestExecutor.VERSION : SimulationEngine.ENGINE_VERSION,
 				command.idempotencyKey(),
 				jobType.operationScope(),
 				requestHash,
@@ -279,6 +300,57 @@ public class SimulationJobIntake {
 		}
 		if (leadCode != null) {
 			throw new BusinessException(leadCode, details);
+		}
+	}
+
+	/**
+	 * QA-009 — BACKTEST 접수 전용 검증 (Spec §예외상황, docs/api-spec/endpoints/bt.md [BT-01] §4).
+	 * Job·Outbox 를 만들기 전에 거부한다.
+	 *
+	 * <ul>
+	 *   <li>{@code datasetType} 은 {@code SEED} 만 지원한다 — {@code BUSINESS_HISTORY} 는
+	 *       과거 실적 공급자(BE-020)가 코드 0줄이라 400 이다(요구사항 축소가 아니라 선행 부재)
+	 *   <li>{@code evaluationBaseMonth} 는 {@code 2026-06} 고정이다 — Fixture 가 12개월을
+	 *       완주하는 유일한 후보다(OQ-021 은 대신 확정하지 않는다)
+	 *   <li>{@code seedVersion} 은 {@code datasetType=SEED} 면 필수다
+	 *   <li>{@code trainMonths}·{@code testMonths}·{@code baseDate} 는 서버 고정 계약이라
+	 *       Request 로 받지 않는다 — 보내면 400 이다
+	 *   <li>SEED Fixture 자체가 12개월 미만이면 422 {@code INSUFFICIENT_DATA_PERIOD} 다(FR-BT-004).
+	 *       Fixture 는 동결(INF-003)이라 지금은 항상 12개월이지만, 다음 버전이 부족할 가능성에
+	 *       대비해 확인은 남겨 둔다
+	 * </ul>
+	 */
+	private void validateBacktestInput(Map<String, Object> input) {
+		if (input.containsKey("trainMonths") || input.containsKey("testMonths") || input.containsKey("baseDate")) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		Object datasetType = input.get("datasetType");
+		if (!"SEED".equals(datasetType)) {
+			// BUSINESS_HISTORY 도 여기로 온다 — BE-020 미구현이라 400 이다(§제외범위).
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		Object evaluationBaseMonth = input.get("evaluationBaseMonth");
+		if (!"2026-06".equals(evaluationBaseMonth)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		Object seedVersion = input.get("seedVersion");
+		if (!(seedVersion instanceof String s) || s.isBlank()) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		try {
+			var dataset = BacktestSeedDataset.load(s);
+			long monthsCovered = java.time.temporal.ChronoUnit.MONTHS.between(
+					dataset.periodStart(), dataset.periodEnd()) + 1;
+			if (monthsCovered < 12) {
+				throw new BusinessException(ErrorCode.INSUFFICIENT_DATA_PERIOD,
+						List.of(new ErrorResponse.FieldError("seedVersion", "months=" + monthsCovered, null)));
+			}
+		} catch (IllegalStateException notFound) {
+			// Fixture 자체가 없거나 형식이 틀렸다 — "12개월 미만"과 같은 사유(데이터가 없다)로 옮긴다.
+			// BusinessException 은 스택 트레이스를 채우지 않는다(정상 흐름) — cause 를 신지 않는다.
+			log.warn("SEED Fixture 를 읽을 수 없어 접수를 거절한다 seedVersion={} message={}", s,
+					notFound.getMessage());
+			throw new BusinessException(ErrorCode.INSUFFICIENT_DATA_PERIOD);
 		}
 	}
 
@@ -453,9 +525,14 @@ public class SimulationJobIntake {
 		}
 	}
 
-	/** 접수 대상 작업 종류. scope 는 서버가 여기서 파생한다 (계약 §내부 접수). */
+	/**
+	 * 접수 대상 작업 종류. scope 는 서버가 여기서 파생한다 (계약 §내부 접수).
+	 *
+	 * <p>{@code BACKTEST} — QA-009. 시나리오·Twin 없이 SEED 12개월 Fixture 로 9→3 Holdout
+	 * 백테스트를 실행한다. {@link #tryAccept}가 시나리오 해석·카드 검증을 건너뛴다.
+	 */
 	public enum JobType {
-		SIMULATION, OPTIMIZATION, REEVALUATION;
+		SIMULATION, OPTIMIZATION, REEVALUATION, BACKTEST;
 
 		public String operationScope() {
 			return name();
@@ -467,13 +544,18 @@ public class SimulationJobIntake {
 	 *
 	 * <p>{@code trigger} 는 BE-039 §구현범위 8 — RES-04 의 {@code USER_OPENED}/{@code USER_REQUESTED}.
 	 * {@code jobType=REEVALUATION} 일 때만 요구하며, 그 외 jobType 은 무시한다(항상 {@code USER_REQUESTED}).
+	 *
+	 * <p>{@code scenarioId}·{@code scenarioVersion} 은 {@code jobType=BACKTEST} 면 {@code null} 이다
+	 * (QA-009 Spec §구현범위 1-3) — 백테스트에는 시나리오가 없다. {@code twinVersion} 은 BACKTEST 도
+	 * 여전히 필수다({@code simulation_job.twin_version_no} 는 NOT NULL 로 남는다) — SEED 실행
+	 * 자체는 이 값을 쓰지 않지만, 접수 계약을 jobType 마다 다른 필수 필드 집합으로 쪼개지 않는다.
 	 */
 	public record IntakeCommand(long businessId, long storeId, String scenarioId,
-			JobType jobType, long scenarioVersion, long twinVersion, Map<String, Object> input,
+			JobType jobType, Long scenarioVersion, long twinVersion, Map<String, Object> input,
 			String idempotencyKey, String requestId, String trigger, Long requestedByUserId) {
 		/** System events and legacy internal callers have no authenticated actor. */
 		public IntakeCommand(long businessId, long storeId, String scenarioId,
-				JobType jobType, long scenarioVersion, long twinVersion, Map<String, Object> input,
+				JobType jobType, Long scenarioVersion, long twinVersion, Map<String, Object> input,
 				String idempotencyKey, String requestId, String trigger) {
 			this(businessId, storeId, scenarioId, jobType, scenarioVersion, twinVersion, input,
 					idempotencyKey, requestId, trigger, null);
@@ -487,9 +569,11 @@ public class SimulationJobIntake {
 	 * 만으로는 부족하다. {@code reused=true} 면 같은 키의 기존 canonical Job 이다 (재사용 200).
 	 * {@code resultRef} 는 BE-039 §구현범위 7 — 재사용된 {@code REEVALUATION} Job 이
 	 * {@code SUCCEEDED} 일 때만 채워진다. 그 외에는 {@code null} 이다.
+	 *
+	 * <p>{@code scenarioVersion} 은 {@code type=BACKTEST} 면 {@code null} 이다.
 	 */
 	public record IntakeResult(String jobId, String type, JobStatus status,
-			long scenarioVersion, long twinVersion, Instant acceptedAt, boolean reused, ResultRef resultRef) {
+			Long scenarioVersion, long twinVersion, Instant acceptedAt, boolean reused, ResultRef resultRef) {
 	}
 
 	/** 성공 결과의 위치. {@code SimulationJobQuery.ResultRef} 와 같은 모양이다. */

@@ -39,7 +39,7 @@ class SimulationUserContextControllerTest {
                 .setCustomArgumentResolvers(new InternalContextResolver())
                 .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).build();
         when(intake.accept(any())).thenReturn(new SimulationJobIntake.IntakeResult(
-                "job_test", "SIMULATION", JobStatus.QUEUED, 7, 18, Instant.now(), false, null));
+                "job_test", "SIMULATION", JobStatus.QUEUED, 7L, 18, Instant.now(), false, null));
         when(profiles.evaluate(any())).thenReturn(new OperatingProfileService.Outcome(null,
                 new OperatingProfileService.AcceptedJob("job_opt", "OPTIMIZATION", "QUEUED", false)));
     }

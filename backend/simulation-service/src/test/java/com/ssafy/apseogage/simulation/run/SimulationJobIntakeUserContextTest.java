@@ -39,14 +39,14 @@ class SimulationJobIntakeUserContextTest {
                 mock(OutboxAppender.class), transaction, new ObjectMapper(), Clock.systemUTC(),
                 versions, mock(JdbcCardSnapshotRepository.class), mock(SimulationResultRepository.class));
         intake.accept(new SimulationJobIntake.IntakeCommand(77, 42, "scn_test",
-                SimulationJobIntake.JobType.SIMULATION, 7, 18, Map.of(), "key", "req", null, 953L));
+                SimulationJobIntake.JobType.SIMULATION, 7L, 18, Map.of(), "key", "req", null, 953L));
         var saved = ArgumentCaptor.forClass(SimulationJob.class);
         verify(jobs).save(saved.capture());
         assertThat(saved.getValue().getRequestedByUserId()).isEqualTo(953L);
         when(jobs.findActiveByRequestHash(anyLong(), anyString(), anyString()))
                 .thenReturn(java.util.Optional.of(saved.getValue()));
         var reused = intake.accept(new SimulationJobIntake.IntakeCommand(77, 42, "scn_test",
-                SimulationJobIntake.JobType.SIMULATION, 7, 18, Map.of(), "second-key", "second-req", null, 954L));
+                SimulationJobIntake.JobType.SIMULATION, 7L, 18, Map.of(), "second-key", "second-req", null, 954L));
         assertThat(reused.reused()).isTrue();
         assertThat(saved.getValue().getRequestedByUserId()).isEqualTo(953L);
         verify(jobs, times(1)).save(any(SimulationJob.class));
@@ -57,7 +57,7 @@ class SimulationJobIntakeUserContextTest {
 
     @Test
     void legacyRetryDoesNotInventAnActor() {
-        var legacy = SimulationJob.queued("job_old", 77, 42, "scn_test", 7, 17L, 18,
+        var legacy = SimulationJob.queued("job_old", 77, 42, "scn_test", 7L, 17L, 18,
                 "v1", "key", "SIMULATION", "hash", "SIMULATION", "{}", Instant.now(), Instant.now());
         assertThat(SimulationJob.retryOf(legacy, "job_retry", "retry-key", "hash", Instant.now(), Instant.now())
                 .getRequestedByUserId()).isNull();

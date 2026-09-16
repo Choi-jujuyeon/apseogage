@@ -1,5 +1,11 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.backtest.application.BacktestExecutor;
+import com.ssafy.apseogage.simulation.backtest.application.BacktestResponseAssembler;
+import com.ssafy.apseogage.simulation.backtest.infrastructure.BacktestSeedDataset;
+import com.ssafy.apseogage.simulation.backtest.domain.LeakageGuard;
+import com.ssafy.apseogage.simulation.backtest.infrastructure.JdbcBacktestRunRepository;
+import com.ssafy.apseogage.simulation.backtest.infrastructure.JdbcBacktestTimelineRepository;
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
@@ -320,6 +326,11 @@ public class SimulationJobWorker {
 		if ("OPTIMIZATION".equals(job.getJobType())) {
 			// BE-033, Spec 2026-09-14-be033-auto-placement-candidate-search §구현범위 9.
 			return runOptimization(ctx, startedAt);
+		}
+		if ("BACKTEST".equals(job.getJobType())) {
+			// QA-009, Spec 2026-09-15-seed-backtest-execution §구현범위 2. 시나리오·Twin 이 없어
+			// 아래(REEVALUATION 판정·Twin 조회·카드 배선)를 전부 건너뛴다.
+			return runBacktest(ctx, startedAt);
 		}
 		if (!"SIMULATION".equals(job.getJobType()) && !isReevaluation) {
 			// 재시도해도 결과가 같으므로 retryable=false — 프론트가 의미 없는 재시도 버튼을 띄우지 않는다.
@@ -768,6 +779,112 @@ public class SimulationJobWorker {
 				job.getBusinessId(), optimizationPublicId, projections.monthly().baseMonth().atDay(1));
 
 		return "SUCCEEDED";
+	}
+
+	/**
+	 * QA-009 — SEED 9→3 Holdout 백테스트 (Spec 2026-09-15-seed-backtest-execution §구현범위 2).
+	 *
+	 * <p>선점·lease·MDC/Timer/heartbeat·확인지점·실패 확정·취소 확정·입력 파싱은 {@code run()}
+	 * 바깥의 공통 인프라를 그대로 쓴다(Spec §구현범위 2) — 이 메서드는 카드·Twin·정책이 없는
+	 * 계산 자체만 담당한다.
+	 */
+	private String runBacktest(Execution ctx, Instant startedAt) {
+		SimulationJob job = ctx.job;
+		Map<String, Object> input = readInput(job.getInput());
+		String seedVersion = (String) input.get("seedVersion");
+		String evaluationBaseMonthText = (String) input.get("evaluationBaseMonth");
+
+		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 0, 3);
+
+		BacktestSeedDataset dataset;
+		try {
+			dataset = BacktestSeedDataset.load(seedVersion);
+		} catch (IllegalStateException e) {
+			// 접수 시점(SimulationJobIntake)에 이미 같은 Fixture 로 충분성을 확인했다 — 여기서
+			// 걸리면 접수 이후 Fixture 자체가 손상됐다는 뜻이라 재시도해도 같다.
+			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
+		}
+
+		YearMonth evaluationBaseMonth = YearMonth.parse(evaluationBaseMonthText);
+		BacktestExecutor.Result result;
+		try {
+			result = BacktestExecutor.run(job.getStoreId(), dataset, evaluationBaseMonth);
+		} catch (LeakageGuard.FutureDataLeakageException e) {
+			throw new Failure(JobFailure.FUTURE_DATA_LEAKAGE_DETECTED, e);
+		}
+		checkpoint(ctx);
+		progress(ctx, JobStage.CALCULATING, ProgressUnit.PERIOD, 3, 3);
+
+		// ── SAVING ────────────────────────────────────────────
+		progress(ctx, JobStage.SAVING, ProgressUnit.RESULT, 0, 1);
+		Instant completedAt = clock.instant();
+
+		String inputSnapshotJson = objectMapper.writeValueAsString(Map.of(
+				"datasetType", input.get("datasetType"), "seedVersion", seedVersion,
+				"evaluationBaseMonth", evaluationBaseMonthText, "engineVersion", BacktestExecutor.VERSION));
+
+		Map<String, Object> evaluationMethod = BacktestResponseAssembler.evaluationMethod(
+				evaluationBaseMonth, result.trainEnd());
+		Map<String, Object> metricsByHorizon = BacktestResponseAssembler.metricsByHorizon(result);
+		List<Map<String, Object>> benchmarks = BacktestResponseAssembler.benchmarks(result);
+		Map<String, Object> versions = BacktestResponseAssembler.versions(seedVersion, BacktestExecutor.VERSION);
+		List<Map<String, Object>> limitations = BacktestResponseAssembler.limitations();
+		var netCashFlowOverall = result.forecast().netCashFlowOverall();
+		Map<String, Object> wapeUnavailableReasons = new LinkedHashMap<>();
+		// 리터럴을 여기서 다시 적지 않는다 — BacktestResponseAssembler 의 상수를 그대로 쓴다
+		// (2026-09-16 3라운드 리뷰: 이전엔 같은 문구가 두 곳에 복사돼 있어 사유 정정이 한쪽에만
+		// 반영되고 다른 쪽엔 안 갔다).
+		wapeUnavailableReasons.put("revenue", BacktestResponseAssembler.revenueUnavailableReason());
+		wapeUnavailableReasons.put("cost", BacktestResponseAssembler.costUnavailableReason());
+		if (netCashFlowOverall.wapeUnavailableReason() != null) {
+			wapeUnavailableReasons.put("netCashFlow", Map.of(
+					"code", netCashFlowOverall.wapeUnavailableReason().code(),
+					"message", netCashFlowOverall.wapeUnavailableReason().message()));
+		}
+
+		Boolean saved;
+		try {
+			saved = tx.execute(s -> {
+				SimulationRun run = runs.save(SimulationRun.completed(
+						PublicId.generate(PublicId.Prefix.BASELINE).value(), job.getSimulationJobId(),
+						null, null, "BACKTEST", BacktestExecutor.VERSION, inputSnapshotJson,
+						startedAt, completedAt));
+				String backtestPublicId = new JdbcBacktestRunRepository(jdbc.getDataSource()).save(
+						run.getSimulationRunId(), toInstant(result.trainStart()), toInstant(result.trainEnd()),
+						toInstant(result.validationStart()), toInstant(result.validationEnd()),
+						"SEED", seedVersion, netCashFlowOverall.mae(), netCashFlowOverall.wape(),
+						result.forecast().balanceOverall().mae(), evaluationBaseMonth.atDay(1), 3,
+						evaluationMethod, metricsByHorizon, benchmarks, versions, limitations,
+						wapeUnavailableReasons, completedAt);
+				long backtestRunId = jdbc.queryForObject(
+						"SELECT backtest_run_id FROM simulation.backtest_run WHERE public_id = ?",
+						Long.class, backtestPublicId);
+				int inserted = new JdbcBacktestTimelineRepository(jdbc.getDataSource())
+						.saveAll(backtestRunId, result.forecast().monthly(), completedAt);
+				if (inserted != 3) {
+					throw new IllegalStateException("backtest_timeline 삽입 행 수가 3 이 아니다: " + inserted);
+				}
+				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
+						JobStage.SAVING.name(), ProgressUnit.RESULT.name(), 1, 1, completedAt);
+				int confirmed = jobs.completeSuccess(job.getPublicId(), workerId, ctx.attempt, completedAt);
+				if (confirmed == 0) {
+					s.setRollbackOnly();
+					return false;
+				}
+				return true;
+			});
+		} catch (DataAccessException e) {
+			throw new Failure(JobFailure.RESULT_SAVE_FAILED, e);
+		}
+		if (!Boolean.TRUE.equals(saved)) {
+			settleCancelIfRequested(ctx);
+			throw new Interrupted("CANCELLED", "취소 또는 lease 상실이 결과보다 먼저 확정됐다");
+		}
+		return "SUCCEEDED";
+	}
+
+	private static Instant toInstant(LocalDate date) {
+		return date.atStartOfDay(ZoneOffset.UTC).toInstant();
 	}
 
 	/**

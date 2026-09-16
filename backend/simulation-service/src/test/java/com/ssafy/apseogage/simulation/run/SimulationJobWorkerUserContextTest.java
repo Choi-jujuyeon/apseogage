@@ -27,7 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 
 class SimulationJobWorkerUserContextTest {
     private SimulationJobRepository dispatch(String type, Long actor, String baseUrl) {
-        var job = SimulationJob.queued("job_user", 77, 42, "scn_test", 7, 17L, 18,
+        var job = SimulationJob.queued("job_user", 77, 42, "scn_test", 7L, 17L, 18,
                 "v1", "key", type, "hash", type, "{}", "USER_REQUESTED", Instant.now(), Instant.now(), actor);
         var jobs = mock(SimulationJobRepository.class);
         when(jobs.claimForRun(anyString(), anyString(), any(), any())).thenReturn(1);
@@ -41,7 +41,7 @@ class SimulationJobWorkerUserContextTest {
         doReturn(mock(ScheduledFuture.class)).when(heartbeat).scheduleAtFixedRate(any(), anyLong(), anyLong(), any());
         var worker = new SimulationJobWorker(jobs, null, null, null,
                 new RestTwinSnapshotClient(baseUrl), null, tx, new ObjectMapper(), Clock.systemUTC(),
-                new JobWorkerProperties(null, null, 3, null, null, 1), Runnable::run,
+                new JobWorkerProperties(null, null, 3, null, null, null, 1), Runnable::run,
                 heartbeat, new SimpleMeterRegistry(), "test-worker", null, 50, Optional.empty(), 200, 20, null,
                 Optional.empty());
         worker.dispatch("job_user");

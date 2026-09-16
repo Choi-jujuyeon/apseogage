@@ -101,6 +101,10 @@ apseogage:
     # 전수 탐색(나머지 40초 이상)이 나눠 쓴다 — deadline 이 절대 시각이라
     # AI 가 빨리 끝나면 그만큼 탐색이 더 가져간다.
     optimization-timeout: ${JOB_OPTIMIZATION_TIMEOUT:60s}
+    # QA-009 — simulation-timeout 을 재사용하지 않는다. simulation-job-contract.md 가
+    # "Backtest timeout 은 별도 환경설정으로 분리하고 9→3 기준 실측 전 다른 작업의 값을
+    # 재사용하지 않는다"고 정했다. 120초는 실측 전 임시값이다.
+    backtest-timeout: ${JOB_BACKTEST_TIMEOUT:120s}
     worker-threads: ${JOB_WORKER_THREADS:4}
     # pool: 전용 스레드 풀 (기본) / direct: 호출 스레드에서 즉시 (테스트)
     executor: pool

@@ -57,8 +57,8 @@
     {
       "path": "golden/hand-check.md",
       "scope": "GOLDEN",
-      "sha256": "16ff1ee06c5a31756408dd275e9f10d51ea921b3a24dc5ee58292e3aa2606844",
-      "bytes": 7942
+      "sha256": "702fb01eb37eca9d2cfa8c11003d6bc2bde175e66c13bfa21a22ad84a282a877",
+      "bytes": 13826
     },
     {
       "path": "golden/scenario-inputs.json",
