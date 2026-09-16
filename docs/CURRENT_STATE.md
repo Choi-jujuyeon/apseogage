@@ -11,17 +11,28 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 | 단계 | 상태 |
 |---|---|
 | AI Service `AI-I05` | **완료** — 계약 문서·스키마·프롬프트·라우트·테스트 |
-| Scenario `SIM-I05` | **핵심 완료** — 계약 문서·도메인 7·검증기·서비스·컨트롤러·AI 어댑터·서비스 테스트 |
-| Gateway 공개 라우트 | 미착수 |
-| 프론트 결선 | 미착수 |
-| `endpoints/card.md` 갱신 | 미착수 |
+| Scenario `SIM-I05` | **완료** — 계약 문서·도메인 7·검증기·서비스·컨트롤러·AI 어댑터 + 조립기·가드·컨트롤러·프론트 대조 테스트 |
+| Gateway 공개 라우트 | **완료** — 컨트롤러·REST 클라이언트·오류 변환·테스트 22건 |
+| 프론트 결선 | **로직 완료 · 화면 미착수** — `suggestions` 상태 기계와 어댑터는 있고, `SimPick` 의 표시·효과 폼 연결은 남았다 |
+| `endpoints/card.md` 갱신 | **완료** — `context` nullable·구현 메모 9개·검증 항목 7개 |
 
-### 실행한 테스트
+### 실행한 테스트 (2026-09-16 갱신)
 
-- AI Service `pytest` 전체 — **184 passed**
-- `:simulation-service:test --tests '*cardrecommendation*'` — **BUILD SUCCESSFUL**
-- `:simulation-service:compileJava` — 통과
-- 모듈 전체 회귀·`gateway-api`·프론트는 **아직 돌리지 않았다**
+- AI Service `pytest` 전체 — **184 passed** *(이전 세션. 이번 환경에서는 못 돌렸다 — 아래 환경 메모)*
+- `:simulation-service:test --tests '*cardrecommendation*'` — **90건, 실패·건너뜀 0**
+- `:simulation-service:test` 전체 — 1469건 중 **253건 실패. 전부 Docker 부재**
+  (`Could not find a valid Docker environment`)와 그 여파인 `ApplicationContext` 기동 실패다.
+  실패 클래스를 전수 확인했고 그 둘로 설명되지 않는 것은 **0개**
+- `:gateway-api:test` 전체 — 399건 중 **10건 실패. 같은 Docker 원인.** 설명 안 되는 실패 0개
+- 프론트 `typecheck`·`oxlint`·`vitest` 전체 — **658건 통과** (신규 21 포함)
+
+**이 환경에서 확인하지 못한 것 — Docker 가 없다.**
+
+- `OpenApiSpecTest` 가 못 돌아 **`build/openapi.json` 이 없다.** 새 Gateway 라우트가 OpenAPI
+  문서에 어떻게 나오는지 미확인이고, 프론트 생성 타입(`shared/api/schema.d.ts`)도 갱신하지
+  못했다. Docker 환경에서 `CardOpenApiContractTest`·`OpenApiSpecTest` 를 **반드시** 다시 돌리고
+  `npm run api:types:file` 로 타입을 다시 뽑아야 한다
+- 통합·마이그레이션 테스트 전부 미검증
 
 ### 설계상 굳힌 것
 
@@ -38,15 +49,32 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 - **Twin 미연동이면 AI 를 부르지 않는다.** `UNAVAILABLE` + `context: null` 이다.
   현재 시각이나 요청에서 온 `twinVersion` 을 근거 시점으로 채우지 않는다
 
-### 남은 작업
+### 남은 작업 (2026-09-16 갱신 — 1·2·4 완료, 3은 로직만)
 
-1. Scenario 잔여 — 조립기·가드 단위 테스트, 컨트롤러 테스트, 프론트 `EffectType` 대조 계약 테스트
-2. Gateway — 공개 라우트·소유권 판정·오류 변환·테스트
-3. 프론트 — `suggestions` 표시, 선택 시 **값·기간·분모가 빈** 효과 폼 연결,
-   요청 후 카드·효과·`twinVersion` 이 바뀌면 **늦은 응답 폐기**
-4. `docs/api-spec/endpoints/card.md` — `context` nullable 보완, 구현 메모,
-   요구사항 표에 `FR-AI-010`·`NFR-034` 추가
-5. 전체 회귀 4종과 Spec·코드·테스트 대조
+1. ~~Scenario 잔여 테스트~~ — **완료.** 가드 26 · 조립기 30 · 컨트롤러 16 · 프론트 대조 4
+2. ~~Gateway 공개 라우트~~ — **완료.** `422 EXTERNAL_CONTEXT_CONSENT_REQUIRED` 를
+   Gateway `ErrorCode` 에 새로 더했다 (`CARD-09` 에 없던 갈래)
+3. 프론트 — **로직 완료, 화면 남음.** `features/card-library/recommendation.ts` 가
+   늦은 응답 폐기와 값 빈 효과 폼 초안을 갖는다. **`SimPick` 의 `suggestions` 표시와
+   효과 폼 연결이 남았다** — 이 slice 는 규약상 마크업을 갖지 않으므로 화면 담당이 정한다
+4. ~~`endpoints/card.md` 갱신~~ — **완료**
+5. 전체 회귀 4종과 Spec·코드·테스트 대조 — **Docker 환경에서 다시** (위 "확인하지 못한 것")
+
+#### 이번에 고친 것 · 새로 안 것
+
+- **`needsRateBasis(null)` 이 `NullPointerException` 이었다.** `Set.of` 는 `contains(null)`
+  에서 던진다. `supports` 는 null-safe 한데 이쪽만 아니어서 규약이 갈라져 있었다. 현재
+  호출자는 도달하지 않지만 공개 정적 메서드라 맞췄다
+- **프론트 어댑터가 서버가 내지 않는 필드를 읽고 있었다.** `createCard10Classifier` 가
+  읽는 `classification` 은 미승인·미구현이라 그 경로는 항상 로컬 규칙으로 떨어진다.
+  설계된 폴백이라 깨지지는 않지만, 실제 산출물인 `suggestions` 는 결선돼 있지 않았다
+- **`suggestions` 는 `classification` 승인과 무관하게 쓸 수 있다** — 계약이 이미 승인한
+  필드다. `createCard10Recommender` 를 주입하면 된다
+- **프론트 전체 테스트가 1·2회차에 1건 실패했다** (`auth/social-callback-flow`).
+  3회차에 통과했고 단독 실행과 변경 전 베이스라인도 통과한다. `vitest.config.ts` 주석이
+  같은 부류를 기록해 뒀다 — `S15P21A308-419`, 병렬 부하 타임아웃. **테스트 파일이
+  56→57 로 늘어 그 부하를 키운 것이 방아쇠로 보인다.** 로직 충돌은 아니지만 빈도를
+  높인 것은 사실이라 auth 테스트의 격리·대기 조건을 따로 볼 필요가 있다
 
 ### 선행 대기
 
