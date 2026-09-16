@@ -40,7 +40,7 @@ class SimulationJobWorkerUserContextTest {
         var heartbeat = mock(ScheduledExecutorService.class);
         doReturn(mock(ScheduledFuture.class)).when(heartbeat).scheduleAtFixedRate(any(), anyLong(), anyLong(), any());
         var worker = new SimulationJobWorker(jobs, null, null, null,
-                new RestTwinSnapshotClient(baseUrl), tx, new ObjectMapper(), Clock.systemUTC(),
+                new RestTwinSnapshotClient(baseUrl), null, tx, new ObjectMapper(), Clock.systemUTC(),
                 new JobWorkerProperties(null, null, 3, null, null, 1), Runnable::run,
                 heartbeat, new SimpleMeterRegistry(), "test-worker", null, 50, Optional.empty(), 200, 20, null,
                 Optional.empty());

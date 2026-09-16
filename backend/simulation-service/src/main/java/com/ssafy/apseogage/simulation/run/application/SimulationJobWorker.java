@@ -24,6 +24,7 @@ import com.ssafy.apseogage.simulation.engine.domain.TwelveMonthSummary;
 import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutor;
 import com.ssafy.apseogage.simulation.optimization.application.SearchSpaceReducer;
 import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
+import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import com.ssafy.apseogage.simulation.optimization.application.PlanNarrationPort;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
@@ -47,6 +48,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -117,6 +119,7 @@ public class SimulationJobWorker {
 	private final SimulationResultRepository results;
 	private final SimulationTimelineBatchWriter timelines;
 	private final TwinSnapshotPort twins;
+	private final JdbcCardSnapshotRepository cards;
 	private final SimulationEngine engine = new SimulationEngine();
 	private final TransactionTemplate tx;
 	private final ObjectMapper objectMapper;
@@ -138,7 +141,7 @@ public class SimulationJobWorker {
 
 	public SimulationJobWorker(SimulationJobRepository jobs, SimulationRunRepository runs,
 			SimulationResultRepository results, SimulationTimelineBatchWriter timelines,
-			TwinSnapshotPort twins, TransactionTemplate tx,
+			TwinSnapshotPort twins, JdbcCardSnapshotRepository cards, TransactionTemplate tx,
 			ObjectMapper objectMapper, Clock clock, JobWorkerProperties props,
 			@Qualifier(JobWorkerConfig.EXECUTOR) Executor pool,
 			@Qualifier(JobWorkerConfig.HEARTBEAT) ScheduledExecutorService heartbeats,
@@ -147,8 +150,7 @@ public class SimulationJobWorker {
 			String workerId,
 			JdbcTemplate jdbc,
 			// BE-025, Spec 2026-09-11-baseline-plan-comparison §예외상황 5 — leave-one-out 은
-			// 카드 N 장에 N+2 회 엔진을 돈다. 카드 전개(BE-028~033)가 아직 없어 지금은 도달하지
-			// 않지만 계약은 만들어 둔다.
+			// 카드 N 장에 N+2 회 엔진을 돈다. BE-025-1 로 카드 전개가 붙어 이제 실제로 도달한다.
 			@Value("${apseogage.simulation.cause-attribution.max-cards:50}") int causeAttributionMaxCards,
 			// AI-003, Spec 2026-09-14-ai003-track-b-search-reduction. 빈이 없으면(AI Service
 			// 미연동, apseogage.ai.base-url 미설정) Optional 이 비어 있고 Track A로만 동작한다
@@ -167,6 +169,7 @@ public class SimulationJobWorker {
 		this.results = results;
 		this.timelines = timelines;
 		this.twins = twins;
+		this.cards = cards;
 		this.tx = tx;
 		this.objectMapper = objectMapper;
 		this.clock = clock;
@@ -364,6 +367,13 @@ public class SimulationJobWorker {
 		TwelveMonthSummary summary;
 		OperatingPolicy operatingPolicy;
 		MonthlyGoals monthlyGoals;
+		// BE-025-1 — 카드 전개 결과. 저장 단계에서 changedCardCount·limitations 에 쓴다.
+		List<CandidateEvaluator.ResolvedCard> placedCards;
+		List<CauseAttribution.CardGroup> cardGroups;
+		List<String> unresolvedEffectIds;
+		// 제외 사유를 따로 센다 — 사용자에게 다른 문구로 알린다(REVIEW HIGH-3).
+		int disabledCardCount;
+		int unscheduledCardCount;
 		try {
 			// BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 1 — 30일 일별 축은 계획
 			// (SCENARIO) 하나만 계산한다. SIM-03·dailyRisk 는 계획 결과 하나만 노출한다.
@@ -388,19 +398,55 @@ public class SimulationJobWorker {
 			}
 
 			// BE-025 §구현범위 1 — 같은 TwinSnapshot·같은 engineVersion 으로 월별 축을 두 계열로
-			// 계산한다. 카드 전개(BE-028~033)가 아직 없어 scenarioEntries 는 항상 빈 리스트다
-			// (§예외상황 7) — 비어 있으면 엔진을 두 번 돌리지 않고 같은 결과를 두 계열로 쓴다(§예외상황 1).
-			// TODO(BE-028+): 카드 전개가 붙으면 이 자리에서 Scenario 도메인이 만든 카드별
-			// CashflowEntry 를 채운다 — 아래 if 의 else 분기와 withScenarioEntries() 가 그 seam 이다.
-			// 지금은 항상 비어 있어 else 분기가 도달하지 않는다(구조는 유지, 정리하지 않는다).
-			List<CashflowEntry> scenarioEntries = List.of();
+			// 계산한다. BE-025-1 §구현범위 1~3 — 카드 전개를 여기서 붙인다(BE-025 §예외상황 7 해소).
+			//
+			// 카드 선별 판정은 CARD-08 미리보기와 **같은 한 곳**을 쓴다
+			// (CandidateEvaluator.ResolvedCard.executableFrom → CardSnapshot.executableInCalculation).
+			// 여기에 필터를 다시 적으면 갈린다 — 실제로 갈라져 편집기와 실행 결과의 숫자가 달랐다
+			// (BE-025-1 REVIEW HIGH-1).
+			//
+			// OptimizationJobExecutor.resolvePlacedCards 는 쓰지 않는다: 그 함수는 탐색이 배정한
+			// 월을 반영하는 최적화 경로 전용이라, 배정이 없으면 AUTO_PLACED 카드를 저장된 실행 월을
+			// 보지도 않고 버린다. 탐색이 없는 이 경로에서는 접수 검증이 이미 확정을 강제한 카드를
+			// 통째로 잃는다.
+			List<CardSnapshot> storedCards = job.getScenarioVersionId() == null
+					? List.of()
+					: cards.findAll(job.getScenarioVersionId());
+			placedCards = CandidateEvaluator.ResolvedCard.executableFrom(storedCards);
+			// 제외 사유는 사용자에게 다른 문구로 알린다 — 같은 판정을 두 번 하지 않도록
+			// executableInCalculation() 의 두 조건을 그대로 나눠 센다.
+			disabledCardCount = 0;
+			unscheduledCardCount = 0;
+			for (CardSnapshot card : storedCards) {
+				if (!card.enabled()) {
+					disabledCardCount++;
+				} else if (card.distinctExecutionMonths().isEmpty()) {
+					unscheduledCardCount++;
+				}
+			}
+
 			baselineMonthly = engine.runMonthly(monthlyInput);
-			if (scenarioEntries.isEmpty()) {
+			if (placedCards.isEmpty()) {
+				// 카드가 없거나 전부 제외됐다 — 엔진을 두 번 돌리지 않고 같은 결과를 두 계열로
+				// 쓴다(BE-025 §예외상황 1). 이 분기의 저장값은 이번 변경 전후가 같아야 한다.
 				planInput = monthlyInput;
 				monthly = baselineMonthly;
+				cardGroups = List.of();
+				unresolvedEffectIds = List.of();
 			} else {
-				planInput = withScenarioEntries(monthlyInput, scenarioEntries);
-				monthly = engine.runMonthly(planInput);
+				// CARD-06(autoPlace=false)·CARD-08 미리보기와 같은 계산을 쓴다 — 세 경로의 12개월
+				// 숫자가 갈라지지 않게 한 곳에서 계산한다 (BE-025-1 §핵심설계 2).
+				// baselineRevenue·baselineOperatingExpense 는 여전히 null 이다(OQ-031 미결) —
+				// 매출·비용 비례 효과는 unresolved 로 빠지고 0원으로 대체되지 않는다(BR-007).
+				OptimizationJobExecutor.PlacementEvaluation placement =
+						OptimizationJobExecutor.computePlacement(
+								placedCards, monthlyInput, operatingPolicy, null, null);
+				// planInput 은 반드시 placement 가 만든 입력이어야 한다 — CauseAttribution 이
+				// cardGroups 의 흐름이 planInput.entries() 에 실제로 있는지 검사한다.
+				planInput = placement.planInput();
+				monthly = placement.projection();
+				cardGroups = placement.cardGroups();
+				unresolvedEffectIds = placement.unresolvedEffectIds();
 			}
 			summary = TwelveMonthSummary.of(monthly);
 		} catch (DataAccessException e) {
@@ -418,11 +464,16 @@ public class SimulationJobWorker {
 			// (Spec §예외상황 3). 재시도로 낫지 않는다.
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED, invariantViolation);
 		}
-		if (daily.days().size() != 30 || monthly.months().size() != 12) {
+		// baselineMonthly 도 함께 본다 (BE-025-1 REVIEW MEDIUM) — 카드 전개 전에는 monthly 와
+		// 같은 객체라 monthly 검사가 곧 baseline 검사였지만, 이제 둘은 독립 투영이다. 여기서
+		// 안 잡으면 tx 안 `inserted != 54` 까지 가서야 롤백되고 실패 코드가 뒤섞인다.
+		if (daily.days().size() != 30 || monthly.months().size() != 12
+				|| baselineMonthly.months().size() != 12) {
 			// 저장 전 검증 — 부분 저장으로 넘기지 않는다 (Spec §예외상황).
 			throw new Failure(JobFailure.ENGINE_EXECUTION_FAILED,
 					new IllegalStateException("일별 30행·월별 12행이 아니다: daily="
-							+ daily.days().size() + " monthly=" + monthly.months().size()));
+							+ daily.days().size() + " monthly=" + monthly.months().size()
+							+ " baselineMonthly=" + baselineMonthly.months().size()));
 		}
 		var currentMonthBasis = monthly.currentMonthBasis();
 		long firstMonthActualPlusExpected =
@@ -438,9 +489,8 @@ public class SimulationJobWorker {
 		CauseAttribution causeAttribution;
 		try {
 			comparisonDelta = ComparisonDelta.of(baselineMonthly, monthly);
-			// 카드 전개(BE-028~033)가 아직 없어 카드별 시나리오 흐름 묶음도 항상 빈 리스트다
-			// (§예외상황 7) — causeContributions 는 빈 배열로 저장된다(§예외상황 1).
-			List<CauseAttribution.CardGroup> cardGroups = List.of();
+			// BE-025-1 §구현범위 5 — 카드별 흐름 묶음을 그대로 넘긴다. 카드가 없으면 빈 리스트라
+			// 기존처럼 causeContributions 가 빈 배열로 저장된다(BE-025 §예외상황 1).
 			causeAttribution = CauseAttribution.compute(
 					engine, planInput, baselineMonthly, comparisonDelta, cardGroups, causeAttributionMaxCards);
 		} catch (IllegalStateException calculationDefect) {
@@ -470,16 +520,34 @@ public class SimulationJobWorker {
 		// BE-025 §구현범위 3·4·6 — cause_contributions 는 AI-06 ResultExplanationReader 가 읽는
 		// 4키(cardId·label·impactAmount·share)와 정확히 같은 이름으로 직렬화한다.
 		String causeContributionsJson = buildCauseContributionsJson(objectMapper, causeAttribution);
-		// 카드 전개가 없어(§예외상황 1) 지금은 항상 0이다. V1 COMMENT 가 정한 네 항목이다.
-		String comparisonMetricsJson = buildComparisonMetricsJson();
+		// V1 COMMENT 가 정한 네 항목. changedCardCount 만 근거가 생겼다 (BE-025-1 §구현범위 8) —
+		// 나머지 셋은 계산할 근거가 여전히 없어 0이다(값을 지어내지 않는다).
+		// 전개된 흐름이 하나도 없는 카드는 세지 않는다 (BE-025-1 REVIEW MEDIUM) — 효과가 전부
+		// unresolved 면(OQ-031 로 SALES_RATE·COST_RATE 는 항상 그렇다) 결과가 한 푼도 안 움직였는데
+		// "계획 변경량" 이 잡힌다. 근거 없는 값을 만들지 않는다(FR-TWIN-008).
+		int appliedCardCount = 0;
+		for (CauseAttribution.CardGroup group : cardGroups) {
+			if (!group.entries().isEmpty()) {
+				appliedCardCount++;
+			}
+		}
+		String comparisonMetricsJson = buildComparisonMetricsJson(appliedCardCount);
 		String comparisonSummaryJson = buildComparisonSummaryJson(comparisonDelta, causeAttribution);
 		// BE-021~027 보완 — dailyRisk.riskBasis·monthlyRisk.riskBasis (SIM-02·SIM-03). Engine 값을
 		// 그대로 옮긴다(V13 마이그레이션 COMMENT).
-		String dailyRiskBasisJson = buildRiskBasisJson(daily.risk().riskBasis());
+		// placedCards.size() 가 아니라 appliedCardCount 다 — 효과가 전부 unresolved 면 월별 축에도
+		// 흐름이 안 실렸으므로 "일별만 카드 반영 전" 이 아니다. 그때 이 문구를 붙이면 거짓이다.
+		String dailyRiskBasisJson = buildRiskBasisJson(daily.risk().riskBasis(), appliedCardCount);
 		String monthlyRiskBasisJson = buildRiskBasisJson(monthly.risk().riskBasis());
 		// BE-021~027 보완 — dataBasis.limitations (SIM-02). MonthlyProjection.limitations 를
 		// 그대로 옮긴다(V14 마이그레이션 COMMENT) — 다시 계산하지 않는다.
-		String dataBasisLimitationsJson = objectMapper.writeValueAsString(monthly.limitations());
+		// BE-025-1 §구현범위 6·7 — 카드 때문에 생긴 한계를 여기서 덧붙인다. 엔진 입력이 아니라
+		// 저장 시점에 붙이는 이유: unresolvedEffectIds 는 전개 "후"에야 나오는데 입력 limitations
+		// 는 전개 "전"에 굳는다. 여기서 붙이면 CARD-06·CARD-08 응답을 건드리지 않는다
+		// (ScenarioPreviewService 가 MONTHLY_ONLY_LIMITATION 을 붙이는 것과 같은 패턴).
+		String dataBasisLimitationsJson = objectMapper.writeValueAsString(
+				withCardLimitations(monthly.limitations(), disabledCardCount,
+						unscheduledCardCount, unresolvedEffectIds.size()));
 
 		Boolean saved;
 		try {
@@ -585,14 +653,14 @@ public class SimulationJobWorker {
 		checkpoint(ctx);
 
 		OperatingPolicy policy;
-		List<CardSnapshot> cards;
+		List<CardSnapshot> storedCards;
 		try {
 			policy = resolveOperatingPolicy(job.getScenarioVersionId());
 			if (policy == null) {
 				throw new IllegalArgumentException(
 						"운영 유형 정책이 설정되지 않았다 — CARD-06/07 승인이 먼저 필요하다");
 			}
-			cards = new JdbcCardSnapshotRepository(jdbc.getDataSource()).findAll(job.getScenarioVersionId());
+			storedCards = cards.findAll(job.getScenarioVersionId());
 		} catch (DataAccessException e) {
 			throw new Failure(JobFailure.SCENARIO_POLICY_UNAVAILABLE, e);
 		} catch (IllegalArgumentException e) {
@@ -605,7 +673,7 @@ public class SimulationJobWorker {
 			// 전망을 안 준다(OQ-031). KEEP_RESERVE 는 NOT_EVALUABLE 로 이어지고(BR-007), 매출
 			// 나비효과가 있는 카드는 그 효과만 unresolved 로 빠진다(0원 대체 금지).
 			executed = OptimizationJobExecutor.runWithReduction(
-					cards, projections.monthly(), policy, null, null,
+					storedCards, projections.monthly(), policy, null, null,
 					input.tolerance(), ctx.deadline, clock,
 					searchSpaceReducer, optimizationNTarget, optimizationNFloor,
 					cancelSignal(ctx),
@@ -657,11 +725,11 @@ public class SimulationJobWorker {
 		// 저장하지 않으면 OPT-02 조회 시점에 이 표를 만들 재료가 없어 동기(200) 응답과 필드가
 		// 어긋난다. baselineRevenue 는 항상 null 이다(OQ-031) — 그 경우 NOT_EVALUABLE 로 저장된다.
 		GoalEvaluation topCandidateGoal = OptimizationJobExecutor.evaluateWinner(
-				cards, topAssignments(result, policy), projections.monthly(), policy, null, null);
+				storedCards, topAssignments(result, policy), projections.monthly(), policy, null, null);
 		// BE-035 §구현범위 2·3·4 — 추천안 선정·유사 후보 표시·선정 근거. baselineRevenue·
 		// baselineOperatingExpense 는 프로덕션에서 항상 null 이다(OQ-031/OQ-036).
 		List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
-				.selectForPersistence(cards, result, projections.monthly(), policy, null, null);
+				.selectForPersistence(storedCards, result, projections.monthly(), policy, null, null);
 		Boolean saved;
 		String optimizationPublicId;
 		try {
@@ -759,16 +827,28 @@ public class SimulationJobWorker {
 	}
 
 	/**
-	 * {@code dailyRisk.riskBasis} — {@code from}·{@code to} 를 다른 메서드들과 같은 방식으로
-	 * 문자열로 직접 변환한다({@code buildCurrentMonthBasisJson} 과 같은 패턴). {@code LocalDate}
-	 * 자동 직렬화에 기대지 않는다.
+	 * {@code dailyRisk.riskBasis} — 일별 축의 기준 구간과 한계. {@code from}·{@code to} 는 다른
+	 * 메서드들과 같은 방식으로 문자열로 직접 변환한다({@code buildCurrentMonthBasisJson} 과 같은
+	 * 패턴) — {@code LocalDate} 자동 직렬화에 기대지 않는다.
+	 *
+	 * <p><b>카드가 한 장이라도 반영됐으면 "이 30일은 카드 반영 전 기준" 을 여기에도 싣는다</b>
+	 * (BE-025-1 REVIEW HIGH-2). 같은 문구가 {@code dataBasis.limitations} 에도 들어가지만 그쪽은
+	 * SIM-02 응답에만 실린다 — {@code SimulationResultQuery.daily()} 는 {@code dataBasis} 를
+	 * 돌려주지 않으므로, 이 문구가 없으면 <b>SIM-03(30일 상세)만 보는 소비자는 그 숫자가 계획을
+	 * 반영하지 않았다는 사실을 알 수 없다</b> (FR-TWIN-008, BR-013).
 	 */
-	private String buildRiskBasisJson(com.ssafy.apseogage.simulation.engine.domain.DailyRiskBasis riskBasis) {
+	private String buildRiskBasisJson(
+			com.ssafy.apseogage.simulation.engine.domain.DailyRiskBasis riskBasis, int appliedCardCount) {
 		Map<String, Object> json = new LinkedHashMap<>();
 		json.put("from", riskBasis.from().toString());
 		json.put("to", riskBasis.to().toString());
 		json.put("resolution", riskBasis.resolution());
-		json.put("limitations", riskBasis.limitations());
+		List<String> limitations = riskBasis.limitations();
+		if (appliedCardCount > 0) {
+			limitations = new ArrayList<>(limitations);
+			limitations.add("30일 일별 지표는 계획 카드를 반영하기 전 기준입니다.");
+		}
+		json.put("limitations", limitations);
 		return objectMapper.writeValueAsString(json);
 	}
 
@@ -927,13 +1007,22 @@ public class SimulationJobWorker {
 	 *
 	 * <p>{@code scenario_id} 기준이다. 시나리오 버전이 바뀌어도 "직전에 사용자가 보던 결과" 를
 	 * 따라가야 변화 알림이 사람의 체감과 맞는다.
+	 *
+	 * <p><b>엔진 버전이 다르면 {@code null} 을 돌려준다</b> (BE-025-1 REVIEW HIGH-5).
+	 * 이전 행이 다른 엔진 버전으로 계산됐으면 두 값의 차이는 "위험도가 변했다" 가 아니라
+	 * "계산 규칙이 바뀌었다" 다. 그대로 비교하면 배포 직후 첫 Twin 갱신 때 카드를 가진 모든
+	 * ACTIVE 시나리오가 {@code changeReason=TWIN_UPDATED} 로 알림을 쏟아낸다 — 사용자에게
+	 * 사실과 다른 사유를 알리는 것이라 발행하지 않는다. 비교 기준은 다음 재평가부터 다시 선다.
 	 */
 	private ScenarioRiskChange.Metrics currentEvaluationRisk(long scenarioId) {
+		// 엔진 버전 조건을 SQL 에 둔다 — RowMapper 가 null 을 돌려주면 결과 목록에 null 이 담겨
+		// 읽는 쪽이 오해한다. 버전이 다르면 아예 0행이고, 그대로 "비교 기준 없음" 이 된다.
 		List<ScenarioRiskChange.Metrics> found = jdbc.query("""
 				SELECT r.public_id, r.risk_verdict, r.minimum_month_end_balance, r.first_cash_gap_month
 				FROM simulation.scenario_evaluation e
 				JOIN simulation.simulation_result r ON r.simulation_result_id = e.simulation_result_id
-				WHERE e.scenario_id = ? AND e.is_current
+				JOIN simulation.simulation_run run ON run.simulation_run_id = r.simulation_run_id
+				WHERE e.scenario_id = ? AND e.is_current AND run.engine_version = ?
 				ORDER BY e.evaluated_at DESC, e.scenario_evaluation_id DESC LIMIT 1
 				""",
 				(rs, i) -> ScenarioRiskChange.Metrics.of(
@@ -941,7 +1030,7 @@ public class SimulationJobWorker {
 						rs.getString("risk_verdict"),
 						(Long) rs.getObject("minimum_month_end_balance"),
 						rs.getObject("first_cash_gap_month", LocalDate.class)),
-				scenarioId);
+				scenarioId, SimulationEngine.ENGINE_VERSION);
 		return found.isEmpty() ? null : found.get(0);
 	}
 
@@ -1016,7 +1105,9 @@ public class SimulationJobWorker {
 	 * (BE-025, Spec 2026-09-11-baseline-plan-comparison §구현범위 5). 일별 축은 계획(SCENARIO)
 	 * 하나만 저장한다 — {@code SIM-03}·{@code dailyRisk}가 계획 결과 하나만 노출하기 때문이다.
 	 */
-	private List<SimulationTimeline> buildTimelineRows(long simulationRunId, DailyLedger daily,
+	// package-private — SimulationJobWorkerTimelineRowsTest 가 SCENARIO/BASELINE 라벨 스왑을
+	// 단위 테스트로 직접 검증한다(QA-003 Phase B, REVIEW MEDIUM B-9).
+	List<SimulationTimeline> buildTimelineRows(long simulationRunId, DailyLedger daily,
 			MonthlyProjection baselineMonthly, MonthlyProjection monthly, Instant now) {
 		List<SimulationTimeline> rows = new ArrayList<>(54);
 		for (DailyLedger.Day day : daily.days()) {
@@ -1072,15 +1163,53 @@ public class SimulationJobWorker {
 		return objectMapper.writeValueAsString(items);
 	}
 
-	/** 카드 전개(BE-028~033)가 아직 없어 twin 흐름만 쓴다 — 이 경로는 지금 호출되지 않는다(§예외상황 7). */
-	private static MonthlyProjectionInput withScenarioEntries(
-			MonthlyProjectionInput base, List<CashflowEntry> scenarioEntries) {
-		List<CashflowEntry> merged = new ArrayList<>(base.entries());
-		merged.addAll(scenarioEntries);
-		return new MonthlyProjectionInput(base.storeId(), base.twinVersion(), base.baseDate(), base.balanceAsOf(),
-				base.openingBalance(), base.monthStartBalance(), base.actualCashIn(), base.actualCashOut(),
-				base.minimumReserve(), base.monthlyGoals(), base.coverageThrough(), base.confidenceLevel(),
-				base.limitations(), merged);
+	/**
+	 * 카드 때문에 생긴 한계를 {@code dataBasis.limitations} 에 덧붙인다
+	 * (BE-025-1, Spec 2026-09-15 §구현범위 6·7, FR-TWIN-008).
+	 *
+	 * <p><b>카드 제목·효과 ID 를 문구에 싣지 않는다</b> — 이 값은 SIM-02 응답과 로그로 나간다
+	 * (NFR-006, NFR-032). 몇 건인지까지만 밝히고 무엇인지는 카드 조회로 확인하게 둔다.
+	 *
+	 * <p>"30일 일별 지표는 카드 반영 전 기준" 문구는 <b>여기 넣지 않는다.</b> {@link
+	 * #buildRiskBasisJson(com.ssafy.apseogage.simulation.engine.domain.DailyRiskBasis, int)} 가
+	 * {@code dailyRisk.riskBasis.limitations} 에만 싣는다 — 그 문구는 일별 축 전용 사유이지 카드
+	 * 전반에 대한 한계가 아니다. 둘 다에 실으면 SIM-02 응답에서 같은 문장이 두 번 보인다
+	 * (REVIEW BE-025-1 후속 MEDIUM — dataBasis 와 dailyRisk.riskBasis 중복).
+	 *
+	 * <p>카드가 아예 없는 Run 은 문구를 붙이지 않는다 — 기본 예상 Run 의 저장값이 이번 변경
+	 * 전후로 같아야 한다(§예외상황 1). 판단 기준은 <b>세 가지 카운트가 전부 0</b> 이다.
+	 * {@code unresolvedEffectCount} 를 이 가드에서 빼면 정확히 지금 가장 흔한 경우가 조용해진다 —
+	 * 켜져 있고 실행 월도 확정된 카드인데 효과가 {@code SALES_RATE}·{@code COST_RATE} 뿐이라
+	 * 하나도 전개되지 않는 경우(OQ-031 OPEN)다. 그러면 앞의 두 카운트가 모두 0 이라 여기서
+	 * 반환해 버리고, 사장님은 카드를 넣었는데 결과가 한 푼도 안 움직이는 이유를 못 본다
+	 * (BR-013 위반 — Spec §핵심설계 4 가 "반드시 싣는다" 고 적은 지점).
+	 */
+	private static List<String> withCardLimitations(List<String> base,
+			int disabledCardCount, int unscheduledCardCount, int unresolvedEffectCount) {
+		if (disabledCardCount == 0 && unscheduledCardCount == 0 && unresolvedEffectCount == 0) {
+			return base;
+		}
+		List<String> limitations = new ArrayList<>(base);
+		// 제외 사유를 합치지 않는다 (BE-025-1 REVIEW HIGH-3) — "꺼 둔 카드" 와 "실행 월이 없는
+		// 카드" 는 사용자가 할 일이 다르다. 합쳐서 한 문구로 쓰면 둘 중 하나는 거짓이 된다.
+		if (disabledCardCount > 0) {
+			limitations.add("사용하지 않음으로 꺼 둔 계획 카드 " + disabledCardCount
+					+ "건은 계산에서 제외했습니다.");
+		}
+		if (unscheduledCardCount > 0) {
+			limitations.add("실행 월이 확정되지 않은 계획 카드 " + unscheduledCardCount
+					+ "건은 계산에서 제외했습니다.");
+		}
+		if (unresolvedEffectCount > 0) {
+			// "기준값이 없어" 라고 단정하지 않는다 (BE-025-1 REVIEW HIGH-3) — CardEffectExpander 가
+			// 효과를 unresolved 로 빼는 사유는 분모 부재 하나가 아니다: valueOperation=REPLACE,
+			// scope!=STORE, RECURRING+WEEKLY, 회차 구간 겹침, 평가 기간 초과도 같은 목록에 담긴다.
+			// 그중 하나만 참인 문구를 전부에 붙이면 나머지 경우엔 사용자에게 틀린 이유를 말하는
+			// 것이라 BR-013 을 어긴다. 사유를 가리지 않는 문구만 쓴다.
+			limitations.add("계획 카드 효과 " + unresolvedEffectCount
+					+ "건은 계산 조건을 충족하지 않아 반영하지 못했습니다.");
+		}
+		return limitations;
 	}
 
 	/**
@@ -1107,15 +1236,18 @@ public class SimulationJobWorker {
 
 	/**
 	 * {@code comparison_metrics} — V1 마이그레이션 COMMENT("추가 금융비용 / 신규 부채 / 일정 지연 /
-	 * 계획 변경량")와 SIM-02 응답 계약(sim.md)의 네 키. 카드 전개(BE-028~033)가 없어 지금은 항상
-	 * 0이다(§예외상황 1) — 계산할 근거가 없는데 값을 지어내지 않는다.
+	 * 계획 변경량")와 SIM-02 응답 계약(sim.md)의 네 키.
+	 *
+	 * <p>{@code changedCardCount} 는 실제로 계산에 반영된 카드 수다 (BE-025-1 §구현범위 8) —
+	 * 제외된 카드(실행 월 없음)는 세지 않는다. 나머지 셋은 대출·일정 모델이 없어 계산할 근거가
+	 * 없으므로 0으로 둔다. 근거가 없는데 값을 지어내지 않는다.
 	 */
-	private String buildComparisonMetricsJson() {
+	private String buildComparisonMetricsJson(int changedCardCount) {
 		Map<String, Object> json = new LinkedHashMap<>();
 		json.put("additionalFinanceCost", 0L);
 		json.put("newDebt", 0L);
 		json.put("scheduleDelayDays", 0);
-		json.put("changedCardCount", 0);
+		json.put("changedCardCount", changedCardCount);
 		return objectMapper.writeValueAsString(json);
 	}
 
