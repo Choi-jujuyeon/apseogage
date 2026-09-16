@@ -49,13 +49,26 @@ public record ResultFacts(
 		LocalDate firstReserveBreachAt,
 		LocalDate reserveRecoveryAt,
 		LocalDate baseMonth,
+		Long minimumMonthEndBalance,
 		ExplanationBasis basis,
-		List<CauseContribution> causes) {
+		List<CauseContribution> causes,
+		ImprovementSuggestion suggestion) {
 
 	public ResultFacts {
 		Objects.requireNonNull(resultPublicId, "resultPublicId");
 		Objects.requireNonNull(basis, "basis");
 		causes = List.copyOf(Objects.requireNonNullElse(causes, List.of()));
+	}
+
+	/**
+	 * 인용할 개선안이 있는가 ({@code S15P21A308-420}).
+	 *
+	 * <p>없는 것이 정상인 경우가 여럿이다 — BASELINE 결과(운영 정책 없음), 최적화 미실행,
+	 * 관점 불일치, {@code V8} 이전 행이라 월별 축이 없음. 그때는 {@code whatIf} 를 비우고
+	 * 사유를 남긴다. <b>추정하지 않는다</b> ({@code FR-SIM-022}).
+	 */
+	public boolean suggestionUnavailable() {
+		return suggestion == null;
 	}
 
 	/** 자금 부족이 한 번도 생기지 않는 결과인가. */

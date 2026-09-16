@@ -11,6 +11,7 @@ import com.ssafy.apseogage.simulation.ai.explanation.application.ResultFactsPort
 import com.ssafy.apseogage.simulation.ai.explanation.domain.CauseContribution;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ExplanationBasis;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ExplanationSafeContext;
+import com.ssafy.apseogage.simulation.ai.explanation.domain.ImprovementSuggestion;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
 import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
@@ -52,6 +53,17 @@ class ResultExplanationServiceTest {
 	private static final long MAXIMUM_SHORTFALL = 1_240_000L;
 	private static final LocalDate FIRST_GAP = LocalDate.of(2026, 11, 14);
 
+	/**
+	 * 월별 최저 잔액. 개선안 인용의 전제다 (Spec 설계 3).
+	 *
+	 * <p>{@link #MINIMUM_BALANCE}(일별 30일 축)와 <b>다른 값</b>으로 둔다. 같게 두면
+	 * 해상도를 섞어도 테스트가 통과해 버린다.
+	 */
+	private static final long MONTH_END_BALANCE = -520_000L;
+
+	/** 개선안 적용 시 월별 최저 잔액. 위 값들과 겹치지 않는다. */
+	private static final long IMPROVED_BALANCE = 310_000L;
+
 	private final SummaryVerifier verifier = new SummaryVerifier(new FigureExtractor());
 	private final ExplanationFacts assembler = new ExplanationFacts();
 
@@ -68,13 +80,25 @@ class ResultExplanationServiceTest {
 	}
 
 	private static ResultFacts facts(boolean preview, List<CauseContribution> causes) {
+		return facts(preview, causes, null, null);
+	}
+
+	/** 개선안이 있는 결과. 월별 최저 잔액이 있어야 인용할 수 있다 (Spec 설계 3). */
+	private static ResultFacts factsWithSuggestion(ImprovementSuggestion suggestion) {
+		return facts(false, List.of(), MONTH_END_BALANCE, suggestion);
+	}
+
+	private static ResultFacts facts(boolean preview, List<CauseContribution> causes,
+			Long minimumMonthEndBalance, ImprovementSuggestion suggestion) {
+
 		return new ResultFacts(
 				RESULT_ID, preview, "AT_RISK",
 				MINIMUM_BALANCE, FIRST_GAP,
 				MAXIMUM_SHORTFALL, -400_000L, 2_100_000L,
 				FIRST_GAP, LocalDate.of(2026, 11, 17), null, null,
 				LocalDate.of(2026, 9, 1),
-				basis(), causes);
+				minimumMonthEndBalance,
+				basis(), causes, suggestion);
 	}
 
 	private ResultExplanationService service(ExplanationNarrator narrator) {
@@ -187,6 +211,100 @@ class ResultExplanationServiceTest {
 
 		ExplanationSafeContext lastContext() {
 			return received.get(received.size() - 1);
+		}
+	}
+
+	@Nested
+	@DisplayName("개선안 · whatIf (S15P21A308-420)")
+	class WhatIf {
+
+		/**
+		 * 변경 요약이다 — 선정 근거가 아니다 (Spec 구현범위 2).
+		 *
+		 * <p><b>금액이 들어 있지 않다.</b> {@code selection_reason} 처럼 확정 수치에 없는
+		 * 금액이 박힌 문장을 주면, 모델이 그대로 인용했을 때 교차검증이 정상 설명을
+		 * 폐기한다. 그 오탐을 만들지 않는 것이 이 형태의 이유다.
+		 */
+		private static final ImprovementSuggestion SUGGESTION = new ImprovementSuggestion(
+				"cnd_01JAV8Q3M7XKPZ9WY2RTBCDEFG",
+				"장비 구매 실행을 2026-12로 이동",
+				IMPROVED_BALANCE);
+
+		/** 개선안 숫자까지 인용하는 정상 문장. */
+		private ExplanationNarrator quotingSuggestion() {
+			return safe -> new GeneratedExplanation(
+					"2026-11-14 에 잔액이 처음으로 마이너스가 됩니다.",
+					"최대 부족액은 1,240,000원입니다.",
+					"장비 구매 실행을 2026-12로 옮기면 월별 최저 잔액이 310,000원이 됩니다.",
+					List.of());
+		}
+
+		@Test
+		@DisplayName("개선안이 있으면 whatIf 가 채워지고 VERIFIED 다")
+		void filled() {
+			ResultExplanation out = service(factsWithSuggestion(SUGGESTION), quotingSuggestion())
+					.explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(out.whatIf()).contains("310,000원");
+		}
+
+		@Test
+		@DisplayName("개선안 숫자가 교차검증 대상이다 — metrics 에 실린다")
+		void suggestionIsVerifiable() {
+			AtomicReference<ExplanationSafeContext> seen = new AtomicReference<>();
+			service(factsWithSuggestion(SUGGESTION), safe -> {
+				seen.set(safe);
+				return quotingSuggestion().narrate(safe);
+			}).explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(seen.get().metrics())
+					.extracting(m -> m.code())
+					.contains("IMPROVED_MINIMUM_BALANCE", "MINIMUM_MONTH_END_BALANCE");
+			assertThat(seen.get().suggestion()).isNotNull();
+		}
+
+		@Test
+		@DisplayName("개선안에 없는 개선 효과를 쓰면 폐기된다")
+		void inventedEffectDiscarded() {
+			ResultExplanation out = service(factsWithSuggestion(SUGGESTION),
+					safe -> new GeneratedExplanation(
+							"2026-11-14 에 잔액이 처음으로 마이너스가 됩니다.",
+							"최대 부족액은 1,240,000원입니다.",
+							// 확정 수치에 없는 값이다.
+							"장비 구매 실행을 2026-12로 옮기면 월별 최저 잔액이 9,999,999원이 됩니다.",
+							List.of()))
+					.explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("개선안이 없으면 whatIf 를 비우고 사유를 남긴다 — when·howMuch 는 정상")
+		void unavailable() {
+			ResultExplanation out = explain(honest());
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(out.whatIf()).isNull();
+			assertThat(out.notice()).contains("개선안은 아직 제공되지 않습니다");
+			// 설명의 나머지는 그대로 나간다 (FR-AI-013).
+			assertThat(out.when()).contains("2026-11-14");
+			assertThat(out.howMuch()).contains("1,240,000원");
+		}
+
+		@Test
+		@DisplayName("개선안이 없으면 Safe Context 에도 없다 — 모델이 지어낼 재료가 없다")
+		void notInSafeContext() {
+			AtomicReference<ExplanationSafeContext> seen = new AtomicReference<>();
+			explain(safe -> {
+				seen.set(safe);
+				return honest().narrate(safe);
+			});
+
+			assertThat(seen.get().suggestion()).isNull();
+			assertThat(seen.get().metrics())
+					.extracting(m -> m.code())
+					.doesNotContain("IMPROVED_MINIMUM_BALANCE");
 		}
 	}
 
@@ -505,8 +623,12 @@ class ResultExplanationServiceTest {
 			ResultExplanation out = svc.explain(BUSINESS_ID, STORE_ID, RESULT_ID);
 
 			assertThat(out.why()).containsExactly(cause);
-			// 채워지면 미연동 안내가 사라져야 한다.
-			assertThat(out.notice()).isNull();
+			// 채워지면 **원인** 미연동 안내가 사라져야 한다.
+			//
+			// notice 가 null 인지로 보지 않는다 — S15P21A308-420 이 개선안 미연동 안내를
+			// 같은 자리에 추가했고, 이 픽스처에는 개선안이 없어 그쪽 문구는 남는다.
+			// 두 구획은 서로 독립이므로 원인 쪽만 확인한다.
+			assertThat(out.notice()).doesNotContain("원인 분석은 아직 제공되지 않습니다");
 		}
 
 		@Test

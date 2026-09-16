@@ -25,6 +25,7 @@ import java.util.Objects;
  * @param metrics     인용 가능한 확정 금액. <b>이 밖의 숫자를 쓰면 폐기된다</b>
  * @param timepoints  인용 가능한 확정 시점. 비어 있으면 문장에 날짜가 있으면 안 된다
  * @param causes      원인 기여도. 비어 있으면 모델에게 원인을 말하지 말라고 지시한다
+ * @param suggestion  인용할 개선안. {@code null} 이면 {@code whatIf} 를 비우라고 지시한다
  * @param mismatched  재생성 요청일 때 앞선 시도에서 어긋난 지표 코드. <b>값은 담지 않는다</b>
  */
 public record ExplanationSafeContext(
@@ -32,13 +33,14 @@ public record ExplanationSafeContext(
 		List<SummaryMetric> metrics,
 		List<SummaryTimepoint> timepoints,
 		List<CauseContribution> causes,
+		ImprovementSuggestion suggestion,
 		List<String> mismatched,
 		boolean retry) {
 
 	public ExplanationSafeContext(String riskVerdict, List<SummaryMetric> metrics,
 			List<SummaryTimepoint> timepoints, List<CauseContribution> causes,
-			List<String> mismatched) {
-		this(riskVerdict, metrics, timepoints, causes, mismatched,
+			ImprovementSuggestion suggestion, List<String> mismatched) {
+		this(riskVerdict, metrics, timepoints, causes, suggestion, mismatched,
 				mismatched != null && !mismatched.isEmpty());
 	}
 
@@ -55,9 +57,10 @@ public record ExplanationSafeContext(
 			String riskVerdict,
 			List<SummaryMetric> metrics,
 			List<SummaryTimepoint> timepoints,
-			List<CauseContribution> causes) {
+			List<CauseContribution> causes,
+			ImprovementSuggestion suggestion) {
 
-		this(riskVerdict, metrics, timepoints, causes, List.of());
+		this(riskVerdict, metrics, timepoints, causes, suggestion, List.of());
 	}
 
 	/**
@@ -69,7 +72,7 @@ public record ExplanationSafeContext(
 	 */
 	public ExplanationSafeContext retryWith(List<String> mismatchedCodes) {
 		return new ExplanationSafeContext(
-				riskVerdict, metrics, timepoints, causes, mismatchedCodes, true);
+				riskVerdict, metrics, timepoints, causes, suggestion, mismatchedCodes, true);
 	}
 
 	public boolean isRetry() {
