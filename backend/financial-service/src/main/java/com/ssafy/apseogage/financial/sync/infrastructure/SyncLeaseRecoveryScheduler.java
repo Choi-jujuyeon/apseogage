@@ -58,7 +58,8 @@ public class SyncLeaseRecoveryScheduler {
 		this.clock = clock;
 	}
 
-	@Scheduled(fixedDelayString = "${apseogage.sync.lease-recovery-interval-ms:30000}")
+	@Scheduled(fixedDelayString = "${apseogage.sync.lease-recovery-interval-ms:30000}",
+			scheduler = "financialRecoveryScheduler")
 	public void recover() {
 		Instant now = clock.instant();
 		for (SyncJobWriteEntity job : jobs.findExpiredLeases(now, Limit.of(BATCH_SIZE))) {
