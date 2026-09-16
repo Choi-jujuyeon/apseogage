@@ -43,7 +43,7 @@ class SimulationJobAcceptanceTest {
 
 	private static IntakeRequest request(String idempotencyKey, String requestId) {
 		return new IntakeRequest(BUSINESS_ID, STORE_ID, SCENARIO_ID, "SIMULATION",
-				SCENARIO_VERSION_ID, TWIN_VERSION, Map.of(), idempotencyKey, requestId);
+				SCENARIO_VERSION_ID, TWIN_VERSION, Map.of(), idempotencyKey, requestId, 7L);
 	}
 
 	@Test

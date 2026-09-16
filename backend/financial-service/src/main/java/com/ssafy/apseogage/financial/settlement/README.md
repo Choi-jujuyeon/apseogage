@@ -4,7 +4,7 @@
 |---|---|
 | 서비스 | `financial-service` |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-DATA-006·008, FR-REC-003·005·006, BR-001~004·013·043 |
+| 요구사항 | FR-DATA-006·008, FR-REC-001·002·003·005·006, BR-001~004·013·043 |
 
 ## 이 폴더가 책임지는 것
 
@@ -18,6 +18,8 @@
 - `SETTLEMENT_EXPECTATION`
 - `SETTLEMENT_MATCH`
 - `SETTLEMENT_ASSUMPTION` / `SETTLEMENT_ASSUMPTION_REVISION` — BE-008 사용자 승인 가정 및 추정 원본 이력. 실제 입금·Twin 반영을 의미하지 않는다.
+
+BE-015(S15P21A308-257)가 그 승인 가정을 POS 카드 매출에 적용해 정산 예정을 적재한다. 예정 이벤트와 `SETTLEMENT_EXPECTATION` 행이 한 트랜잭션이며 이벤트가 먼저다 — `cash_flow_event_id`가 `NOT NULL`이다. 같은 POS 원본이 매출(`POS_SALE`·현금 아님)과 예정(`SETTLEMENT`·현금) 두 이벤트를 가지므로 V11이 이벤트 유니크를 종류별로 바꿨다. 승인 가정이 없거나 둘 이상이거나, 카드가 아니거나, 매출일이 과거·당일이면 만들지 않는다 — 근거 없는 값을 지어내지 않는다. 대사는 여전히 BE-016 몫이고 이 경로는 `PENDING`까지만 적재한다.
 
 BE-008은 확인된 정산 입금과 POS 자료를 읽어 유일한 안정적 패턴을 제안한다. 표본이 부족하면 직접 입력/보류하고, 숫자는 승인된 가정만 미래 EXPECTED 계산에 사용한다. 일수는 달력일이며 공휴일을 추측하지 않는다. 대사 및 Twin 생성은 각 소유 기능에서 연결한다. [S15P21A308-239 Spec](../../../../../../../../../../docs/specs/2026-09-14-settlement-assumption-be008.md).
 

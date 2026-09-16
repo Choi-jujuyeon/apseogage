@@ -151,6 +151,48 @@ class FlywayMigrationTest {
 	}
 
 	@Test
+	@DisplayName("V11 이 적용되고 원본 1건이 종류별로 이벤트 1건이 된다 (BE-015 · FR-REC-001)")
+	void v11SplitsEventUniquenessByType() throws Exception {
+		try (Connection c = dataSource.getConnection()) {
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT success FROM " + SCHEMA + "." + HISTORY + " WHERE version = '11'");
+					ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).as("V11 이 적용되지 않았다").isTrue();
+				assertThat(rs.getBoolean("success")).as("V11 이 실패로 기록됐다").isTrue();
+			}
+
+			// POS 원본 하나가 POS_SALE 과 SETTLEMENT 둘을 갖는다. 축이 event_type 이 아니면
+			// 정산 예정 INSERT 가 매출 이벤트와 충돌해 조용히 버려진다 (ON CONFLICT DO NOTHING).
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?")) {
+				ps.setString(1, SCHEMA);
+				ps.setString(2, "cash_flow_event_source_record_uq");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).as("cash_flow_event_source_record_uq 가 없다").isTrue();
+					String def = rs.getString("indexdef");
+					assertThat(def).as("UNIQUE 가 아니면 막지 못한다").contains("CREATE UNIQUE INDEX");
+					assertThat(def).as("종류를 축에 넣지 않으면 두 번째 이벤트가 막힌다")
+							.contains("event_type");
+					assertThat(def).as("원본 없는 이벤트는 여전히 제외한다")
+							.contains("WHERE (source_record_id IS NOT NULL)");
+				}
+			}
+
+			// 정산 예정 1건 = 예정 이벤트 1행 (field-mapping §8.1). 없으면 스윕 재실행이
+			// 같은 이벤트에 정산 예정 행을 계속 더한다.
+			try (PreparedStatement ps = c.prepareStatement(
+					"SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?")) {
+				ps.setString(1, SCHEMA);
+				ps.setString(2, "settlement_expectation_cash_flow_event_uq");
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).as("settlement_expectation_cash_flow_event_uq 가 없다").isTrue();
+					assertThat(rs.getString("indexdef")).contains("CREATE UNIQUE INDEX");
+				}
+			}
+		}
+	}
+
+	@Test
 	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (34개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();

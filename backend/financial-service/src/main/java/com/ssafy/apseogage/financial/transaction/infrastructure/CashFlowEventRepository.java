@@ -1,7 +1,9 @@
 package com.ssafy.apseogage.financial.transaction.infrastructure;
 
+import com.ssafy.apseogage.financial.transaction.domain.CashFlowEventType;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -59,7 +61,7 @@ public interface CashFlowEventRepository extends Repository<CashFlowEventEntity,
 			    :counterpartyName, :counterpartyNameNormalized, :classificationSource,
 			    :classificationConfidence, CAST(:eventMetadata AS jsonb), :userConfirmed,
 			    :reviewStatus, :storeId, :publicId)
-			ON CONFLICT (source_record_id) WHERE source_record_id IS NOT NULL DO NOTHING
+			ON CONFLICT (source_record_id, event_type) WHERE source_record_id IS NOT NULL DO NOTHING
 			""", nativeQuery = true)
 	int insertIfAbsent(
 			@Param("businessId") long businessId,
@@ -93,6 +95,21 @@ public interface CashFlowEventRepository extends Repository<CashFlowEventEntity,
 	 * <p>{@code businessId} 를 조건에 넣어 격리를 DB 까지 가져간다. {@code source_record_id}
 	 * 가 이미 사업장을 함의하지만, 빠뜨린 호출이 조용히 남의 데이터를 보는 경로를 남기지
 	 * 않는다.
+	 *
+	 * <p><b>목록인 이유</b> — V11 부터 원본 1건이 종류별로 이벤트를 갖는다. POS 원본은
+	 * {@code POS_SALE} 과 {@code SETTLEMENT} 둘이다 (BE-015 · FR-REC-001). 단건으로 두면
+	 * 그런 원본에서 {@code IncorrectResultSizeDataAccessException} 이 난다.
 	 */
-	Optional<CashFlowEventEntity> findByBusinessIdAndSourceRecordId(long businessId, long sourceRecordId);
+	List<CashFlowEventEntity> findByBusinessIdAndSourceRecordId(long businessId, long sourceRecordId);
+
+	/**
+	 * 원본의 특정 종류 이벤트 하나 (BE-015).
+	 *
+	 * <p>{@code cash_flow_event_source_record_uq} 가 (원본, 종류) 당 1건을 보장하므로
+	 * 단건이 맞다. 적재 직후 {@code settlement_expectation.cash_flow_event_id} 에 넣을
+	 * 식별자를 얻는 자리다 — {@code insertIfAbsent} 는 {@code ON CONFLICT DO NOTHING} 이라
+	 * 이미 있는 경우 생성 키를 돌려주지 못한다.
+	 */
+	Optional<CashFlowEventEntity> findByBusinessIdAndSourceRecordIdAndEventType(
+			long businessId, long sourceRecordId, CashFlowEventType eventType);
 }

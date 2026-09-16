@@ -2,7 +2,6 @@ package com.ssafy.apseogage.simulation.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -41,6 +40,12 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles({"test", "api"})
 @Import(PostgresTestSupport.class)
 class InternalSimulationJobControllerTest {
+
+	private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder post(String path) {
+		return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+				.header("X-User-Id", "953").header("X-Business-Id", "77")
+				.header("X-Store-Id", "42").header("X-Internal-Caller", "gateway-api");
+	}
 
 	private static final String PATH = "/internal/simulation-jobs";
 	private static final long BUSINESS_ID = 77L;

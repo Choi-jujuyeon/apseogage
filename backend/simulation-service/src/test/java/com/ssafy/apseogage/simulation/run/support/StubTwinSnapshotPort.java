@@ -56,16 +56,25 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 		return fetchCount.get();
 	}
 
+	private Long requestedByUserId;
+
+	public Long requestedByUserId() {
+		return requestedByUserId;
+	}
+
 	public void reset() {
 		mode = Mode.OK;
 		onFetch = v -> { };
 		fetchCount.set(0);
+		requestedByUserId = null;
 		customEntries = null;
 	}
 
 	@Override
 	public ProjectionInputs fetchProjectionInputs(
-			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId) {
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId,
+			Long requestedByUserId) {
+		this.requestedByUserId = requestedByUserId;
 		fetchCount.incrementAndGet();
 		onFetch.accept(twinVersion);
 		switch (mode) {

@@ -65,6 +65,10 @@ public class RestSimulationJobIntakeClient implements SimulationJobAcceptor.Simu
 					.uri("/internal/simulation-jobs")
 					.header("Idempotency-Key", request.idempotencyKey())
 					.header("X-Request-Id", request.requestId())
+					.header("X-User-Id", Long.toString(request.userId()))
+					.header("X-Business-Id", Long.toString(request.businessId()))
+					.header("X-Store-Id", Long.toString(request.storeId()))
+					.header("X-Internal-Caller", "gateway-api")
 					.body(intakeBody(request))
 					.retrieve()
 					.body(SimulationJobAcceptor.IntakeResult.class);

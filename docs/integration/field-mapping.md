@@ -396,7 +396,7 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | 매출일 | `sales_date` | 건별 파일일 때 |
 | 정산 기간 | `sales_period_start` / `sales_period_end` | 기간 집계 파일일 때 |
 | — | `payment_channel` | 카드 → `CARD`, 배달 → `DELIVERY` (DDL 주석 허용값) |
-| — | `settlement_status` | 최초 `PENDING`. 실입금과 매칭되면 `MATCHED` (BE-012 범위) |
+| — | `settlement_status` | 최초 `PENDING`. 실입금과 매칭되면 `MATCHED` (**BE-016** 범위 — 2026-09-15 정정. BE-012 는 거래 분류·규칙이고 대사가 아니다. `PENDING` 적재는 BE-015) |
 
 검증 규칙
 
@@ -422,6 +422,47 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | `source_type` | `SETTLEMENT_FILE` |
 | `affects_cash_balance` | `true` |
 | `event_metadata` | 공제 성분 내역 + 원본 열 이름 |
+
+#### 8.1.1 POS 파생 경로 — 정산 파일이 없을 때 (2026-09-15, S15P21A308-257 / BE-015)
+
+위 표는 **정산 파일에서 오는 경로**다. BE-008 이 승인받은 방식(§9.1)은 파일 없이 POS 매출과
+사용자 승인 가정으로 정산 예정을 계산하므로 정산 예정 전용 `source_record` 가 없다.
+그 경로는 아래 두 칸만 다르고 나머지는 위 표와 같다.
+
+| 컬럼 | 파일 경로 | POS 파생 경로 | 이유 |
+| --- | --- | --- | --- |
+| `source_type` | `SETTLEMENT_FILE` | `POS` | 읽은 파일이 없다. 출처가 POS 매출과 승인 가정이다 |
+| `source_record_id` | 정산 파일 원본 | **POS 매출 원본** (`POS_SALE` 이벤트와 같은 행) | 예정 전용 원본이 없다 |
+| `event_metadata` | 공제 성분 + 원본 열 이름 | `grossAmount`·`deductionAmount`·`assumptionVersion`·`dayBasis`·`derivedFromAssumption` | 읽은 열이 없다. 대신 어느 승인값으로 계산했는지를 남긴다 |
+
+**원본 1건이 이벤트 2건이 된다.** 같은 POS `source_record` 가 `POS_SALE`(OBSERVED,
+`affects_cash_balance=false`)과 `SETTLEMENT`(EXPECTED, `affects_cash_balance=true`) 둘을
+갖는다. V9 의 `cash_flow_event_source_record_uq` 가 `(source_record_id)` 였으므로
+V11 에서 `(source_record_id, event_type)` 으로 바꿨다 (OI-054 가 예고한 경우).
+
+계산식은 `SettlementEstimator.project` 하나이며 내부 계약
+[`api-spec/internal/settlement-assumptions.md`](../api-spec/internal/settlement-assumptions.md)
+의 문장을 구현한다 — 순입금 = 매출 − HALF_UP(매출 × 공제율), 날짜 = 매출일 + 달력일 지연.
+
+만들지 않는 경우를 함께 고정한다. 아래는 오류가 아니라 **근거가 없어 만들지 않는 것**이다.
+
+| 상황 | 이유 |
+| --- | --- |
+| 승인된 가정이 없거나 `DEFERRED` | 승인 전 값은 계산에 쓰지 않는다 (§9.1) |
+| 한 POS 소스에 승인된 가정이 둘 이상 | 어느 공제율을 쓸지 정할 근거가 없다. 아무거나 고르지 않는다 |
+| 조회 후 승인 가정의 식별자·버전·상태·개수·값 또는 POS 원본 값이 변경됨 | 쓰기 트랜잭션에서 같은 POS 소스 잠금 아래 재검증하고 이번 후보는 건너뛴다. 다음 순회에서 다시 조회한다 |
+| 카드 외 결제수단 | 현금 매출에는 정산 단계가 없다. 예정을 만들면 오지 않을 입금을 잔액에 더한다. 간편결제·배달의 `payment_channel` 대응표는 아직 없다 |
+| 매출일이 과거·당일 | BE-008 내부 계약이 거부한다. 이미 발생한 매출의 정산 예정을 만들려면 그 계약을 먼저 바꿔야 한다 |
+
+마지막 줄의 대가를 적어 둔다 — **이미 적재된 POS 매출은 전부 과거라 예정이 만들어지지 않는다.**
+BE-015 완료 기준("POS·정산·계좌가 함께 있어도 입금이 한 번만 반영")을 실데이터로 확인하려면
+계약 변경이 선행이다. 별도 안건으로 남긴다.
+
+2026-09-16 MR !133 리뷰 보완: FIN-I09 결정과 예정 생성은 같은 사업장·매장·POS 소스 행을
+먼저 잠그고 트랜잭션 종료까지 유지한다. 이후 원본/매출 소유와 선택한 은행 가정의
+현재 상태를 다시 확인한다. DEFERRED가 먼저 커밋되면 이전 승인 조회 결과로 새 예정을
+만들지 않는다. writer가 먼저 완료한 기존 예정의 취소·재계산이나 대사는 이 수정의 범위가 아니다.
+[동시성 Spec](../specs/2026-09-16-settlement-expectation-approval-race-be015.md).
 
 ## 9. 미매핑 원본 필드 (의도적으로 버리는 것)
 

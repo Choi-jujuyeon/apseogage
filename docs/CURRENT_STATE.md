@@ -1,86 +1,61 @@
 # 현재 개발 기준
 
-## 2026-09-16 09:47 KST · S15P21A308-424 / NFR-026 API 타입 생성 순서 안정화
+## 2026-09-16 12:16 KST · S15P21A308-258 / MR !134 Develop 충돌 해결·DB 재검증
 
-Develop 반영 커밋 `fa7faa4`의 실제 MR Pipeline #197441에서 backend 3,414 tests가 실패·오류·skip 없이 통과했다.
-기존 POS 동시 Import 실패는 해소됐고 frontend·AI·Compose·Seed·parity도 통과했다.
-이어진 contract는 backend OpenAPI artifact를 정상 수신했지만 JsonNode 속성의 출력 순서 차이만으로 실패했다.
-로컬/CI의 `api:types`와 `api:types:file`에 동일한 `--alphabetize`를 적용하고 타입을 재생성했다.
-실제 CLI 회귀 테스트 2개는 수정 전 순서 차이로 실패, 수정 후 순서 무관 일치와 실제 타입 변경 감지를 확인했다.
-직접 실행한 프론트 최종 검증은 58 files / 659 tests, 타입·린트·빌드 통과(기존 lint 경고 2개)다.
-생성 타입은 AST 비교에서 멤버 순서·주석을 제외한 내용이 동일하다. API 계약·UI·backend 제품 코드는 변경하지 않는다.
-후속 커밋의 실제 CI 결과는 [MR !130](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130)에서 확인하며 전체 성공 전 Draft를 유지한다.
-로컬 Docker 시작 오류는 남아 있고 원격 Runner 성공과 구분한다. [검증 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)의 최신 절을 따른다.
+사용자 요청으로 작업 HEAD `dbf9aef`에 Develop `9e43e48`을 로컬 `--no-commit` 병합했다.
+Develop에 BE-015가 합류하면서 이 문서와 `RecurringPatternStorageMigrationTest`가 충돌했다.
+문서는 양쪽 기록의 모든 줄을 순서대로 보존했고, 테스트는 BE-018의 실제 pending migration 전체 적용
+검증을 유지했다. V11·V12·V13 SQL, 기존 값·체크섬·테이블 수·V13 과거 데이터 보존 검사는 그대로다.
+BE-015 운영 코드는 Develop과, BE-018 Twin 및 Simulation/Gateway 변경은 병합 전 HEAD와 동일하다.
 
-## 2026-09-16 09:23 KST · S15P21A308-424 / NFR-026 실패 수정 반영·MR CI 재검증
+병합본 Financial 전체 **1,576건(245 suites), 실패·오류·생략 0**과 bootJar를 캐시 없이 다시 실행해
+통과했다(5분 17초, 7개 task 실제 실행). PostgreSQL/Testcontainers 마이그레이션·Twin·정산 동시성 검증을
+포함한다. Simulation/Gateway 테스트·bootJar 재확인은 13개 task UP-TO-DATE로 성공했으며 기존
+1,205건·310건 결과를 재사용한 것이므로 이번 신규 실행 수에 더하지 않는다.
+프런트·원격 CI·공개 브라우저 E2E는 이번 충돌 해결에서 실행하지 않았다.
+상세는 [BE-018 검증 기록](reviews/2026-09-16-twin-review-fixes-verification.md)의 마지막 절을 따른다.
+이번 요청 범위에서는 충돌 해결과 로컬 검증만 했으며 커밋·푸시·원격 MR 병합·배포는 하지 않는다.
+이후 사용자가 커밋·푸시를 승인했다. 발행 직전 fetch에서도 작업 원격 `dbf9aef`와 Develop `9e43e48`은
+동일했고, 테스트·bootJar 재확인에서 Financial 7개 및 Simulation/Gateway 13개 task가 모두
+UP-TO-DATE / BUILD SUCCESSFUL이었다. 검증 문서를 포함해 병합 커밋으로 발행하며 원격 MR 병합은 하지 않는다.
 
-MR !130의 실패 파이프라인 #196481은 소스 `ad2ff55` 기준이며 POS 동시 Import 테스트 1개가 실패했다.
-최신 Develop `e192e63`에는 BE-013의 파일별 실행 제한 V10과 수집 워커의 IMPORT 제외 수정이 이미 병합돼 있다.
-사용자 승인으로 별도 `infra424-ci-fix` 작업 폴더에서 이 Develop을 기존 424 브랜치에 충돌 없이 로컬 병합했다.
-사업장 잠금 아래 POS 중복 재검사를 유지하고 다른 파일의 준비는 병렬로 허용하는 Develop 구현을 그대로 재사용한다.
-별도 241 폴더의 미커밋 대안은 보존하며 이번 424에 포함하지 않는다.
+## 2026-09-16 11:08 KST · S15P21A308-257 / MR !133 Develop 문서 충돌 해결
 
-이번 직접 실행: 새 npm ci 후 프론트 57 files / 657 tests(CI 규칙 20개 포함), 타입 검사·빌드 성공,
-린트 오류 0/기존 경고 2, parity 46개·Seed 산출물 15개 일치. Financial 컴파일·bootJar 생성도 완료됐다.
-Financial 전체 테스트는 로컬 Docker 엔진 미기동으로 1,433개 중 523개 실패했고 성공으로 보고하지 않는다.
-Docker Desktop은 어제 남은 dockerInference 임시 소켓 접근 오류로 시작에 실패했다.
-임시 소켓 보존 이동/이름 변경도 OS가 거부했으며 데이터·볼륨·설정 초기화는 하지 않았다.
+사용자 요청으로 작업 HEAD `01cc5a8`에 Develop `be7976a`를 로컬 `--no-commit` 병합했다.
+충돌은 이 문서의 맨 위에 각각 추가된 BE-015 검증 기록과 NFR-026 CI 검증 기록 한 곳뿐이었다.
+두 기록을 모두 보존했고 양쪽 원문의 모든 줄이 기존 순서대로 남아 있음을 검증했다.
+Develop의 나머지 CI/프런트 9개 파일은 원격 내용과 동일하며 백엔드·마이그레이션·고정 아키텍처는
+병합 전 작업 HEAD와 같다. 미해결 index 항목·충돌 표시·diff 공백 오류는 없다.
 
-검증 문서를 포함해 424에 커밋·푸시하고 실제 MR Runner에서 backend와 contract를 다시 검증한다.
-푸시 이후 최신 SHA의 파이프라인 결과는 [MR !130](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130)의
-Pipelines 탭과 갱신한 본문에 기록한다. 실제 성공 전에는 Draft를 해제하지 않는다.
-MR 병합·프로젝트 설정 변경·배포는 포함하지 않는다. [검증 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)의 최신 절을 따른다.
+Financial 테스트·bootJar 명령은 BUILD SUCCESSFUL / 7 task UP-TO-DATE였다.
+코드 입력이 같아 기존 1,540건 결과를 재사용했으며 새 DB 전체 실행으로 보고하지 않는다.
+프런트 테스트·원격 CI는 이번 충돌 해결에서 실행하지 않았다. 상세는 기존 검증 기록의 후속 절을 따른다.
+충돌 해결 단계에서는 로컬 병합 준비 상태로 남겼고, 이후 사용자가 커밋·푸시를 승인했다.
+발행 전 fetch에서도 작업 원격 `01cc5a8`과 Develop `be7976a`가 유지됨을 확인했다.
+검증 문서를 포함해 병합 커밋으로 발행하며 원격 MR 병합·배포는 하지 않는다.
 
-## 2026-09-15 16:59 KST · S15P21A308-424 / NFR-026 실제 MR 파이프라인 생성 확인
+## 2026-09-16 · S15P21A308-257 / MR !133 승인 가정 동시성 리뷰 수정
 
-사용자 승인으로 Develop 대상 [Draft MR !130](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130)을 생성했다.
-검증 문서 커밋 `bef8243`을 원격과 대조했고, [Pipeline #196451](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/pipelines/196451)이
-실제 merge request 이벤트로 7개 job을 생성했다. Seed는 통과했으며 backend/frontend는 실행 중이었다.
-이 기록 발행으로 갱신되는 최신 pipeline의 최종 결과는 MR의 Pipelines 탭과 MR 본문 후속 결과를 확인한다.
-전체 검사 성공과 새 커밋 자동 취소는 아직 관찰 중이며, 병합 성공 필수 설정은 꺼진 상태를 유지한다.
-고정 아키텍처·제품 코드·배포는 변경하지 않았다. 상세 근거는 [424 검증 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)을 따른다.
+스윕 조회 뒤 FIN-I09 결정이 바뀌어도 과거 승인값으로 새 정산 예정을 만들던 경계를 보완했다.
+결정과 writer가 같은 POS 소스 행을 먼저 잠그고, writer가 원본/매출 소유와 승인 식별자·버전·상태·개수·값을
+같은 트랜잭션에서 다시 확인한다. 바뀐 후보는 다음 순회에서 다시 판단하며 기존 예정의 취소/대사는 추가하지 않는다.
+미래 카드 매출 정책·V1~V11·고정 아키텍처를 유지했다.
 
-## 2026-09-15 16:46 KST · S15P21A308-424 / NFR-026 GitLab 서버 검증
-
-추가 접근 허용과 사용자 SSO 로그인으로 GitLab 조회 차단을 해소했다. 검증 대상 424는 `301b49f`, Develop은 `453428b`다.
-424 YAML의 서버 문법 검사와 Develop 조건 시뮬레이션(7개 job/rules/needs)은 통과했다. 작업 브랜치 push 조건은 workflow에서 제외됐다.
-Runner #2046은 UI상 Online/Idle, untagged 허용·Protected/Paused 해제다. 자동 취소는 켜짐, Pipelines must succeed는 꺼짐으로 확인했다.
-실제 새 job 실행·호스트 concurrent/메모리는 미확인이고 설정은 변경하지 않았다.
-
-424 MR은 아직 없다. 실제 MR 이벤트 실행 성공을 주장하지 않는다.
-기존 Develop Pipeline #196111에서 POS 동시 업로드 backend 테스트와 소셜 로그인 frontend 테스트 각 1개 실패를 확인했다.
-둘은 424 변경 전 실행이며 근거와 남은 검증은 [424 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)의 최신 후속 기록을 따른다.
-이번에는 서버 조회·시뮬레이션을 했으며 제품 코드 수정, 실제 CI 실행·MR 생성/병합·설정 변경·배포는 하지 않았다.
-이미 발행된 작업의 후속 검증 문서는 사용자 상시 동의에 따라 424에 함께 발행한다.
-
-## 2026-09-15 16:30 KST · S15P21A308-424 / NFR-026 커밋·푸시 전 검증
-
-사용자가 이번 424 구현과 검증 문서의 커밋·푸시를 승인했다. 새로 fetch한 원격 Develop은 `453428b`로 작업 기준과 같고 추가 병합은 없다.
-발행 전 직접 재실행한 Vitest는 57 files / 657 tests 통과, 타입 검사·빌드 성공, 린트 오류 0/기존 경고 2다.
-parity 46개·Seed 생성물 15개도 일치하며 원래 418 작업의 HEAD/status/20개 파일 해시와 ai.zip을 보존했다.
-
-발행 범위는 `.gitlab-ci.yml`, CI 회귀 검사/Node 설정/의존성 선언, CI 가이드와 검증/current-state 문서 총 8개다.
-푸시 대상은 `fix/infra-mr-ci-gates-S15P21A308-424`, MR 대상은 Develop이다. 실제 푸시 SHA와 결과는 Git 이력과 MR 인계 파일을 따른다.
-실제 GitLab CI·Runner·프로젝트 설정 확인은 앞서 기록한 브라우저 심사 차단으로 남아 있으므로 Draft MR로 인계한다.
-이번 승인에는 MR 생성/병합·프로젝트 설정 변경·배포가 포함되지 않는다.
-
-## 2026-09-15 16:11 KST · S15P21A308-424 / NFR-026 MR CI 로컬 구현·검증
-
-사용자 요청으로 최신 fetch한 Develop `453428b` 기반 `fix/infra-mr-ci-gates-S15P21A308-424`에서 MR CI를 보완했다.
-이 기준에는 411 계약과 290/BE-045 구현이 이미 병합되어 있다. 승인된 기존 worktree를 재사용하고 원래 418 변경·ai.zip을 보존했다.
-
-MR 이벤트를 workflow에 추가하고 일반 작업 브랜치 push 중복 실행을 제외했다. 변경 영역별 무거운 검사와 backend→contract 의존관계는 유지한다.
-parity를 모든 허용된 파이프라인에서 실행해 문서 전용 MR에도 검사 결과를 남기고, Gradle 테스트의 실제 재실행 옵션을 명시했다.
-기존 UI·API·DB·고정 아키텍처·Jenkins 배포 동작은 변경하지 않았다.
-
-이번 직접 검증: CI 규칙 20개(변경 전 15개 실패 재현, 변경 후 전부 통과), 전체 Vitest 57 files / 657 tests,
-타입 검사·빌드 통과, 린트 오류 0/기존 경고 2, parity 46개·Seed 생성물 15개 일치.
-정확한 실행 범위와 제한은 [424 검증 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)을 따른다.
-
-GitLab 브라우저 조회는 자동 승인 심사에서 차단되어 서버 CI Lint·Runner·실제 MR 실행·프로젝트 설정은 미확인이다.
-사용자가 GitLab 읽기 재조회를 허용했으나 도구는 별도 origin `project.ssafy.com` 접근 승인 부재를 이유로 재차 차단했다. 우회하지 않았다.
-커밋/푸시 후 실제 MR 실행을 확인하고 나서 성공 필수 설정을 적용해야 한다. Jira 자동화 보완은 이번 범위 밖이다.
-커밋·푸시·MR 생성/병합·원격 설정 변경·배포·Jira 상태 변경은 하지 않았다.
+전용 worktree `be257-review-fix`, 수정 기준 HEAD는 `e201cea`다.
+Docker 복구 후 집중 67개와 전체 테스트를 확인했고, Docker Desktop 4.91.0 / Engine 29.8.0 업데이트 후
+캐시 없이 전체 **1,540개(242 suites), 실패·오류·생략 0**과 bootJar를 다시 통과했다(10:41 KST, 7분 3초).
+7개 빌드 작업이 모두 실행됐으며 이전 10:16 KST 보고서는 별도 경로에 보존했다. 실행 건수는 중복 합산하지 않는다.
+정산 결정/예정 생성의 실제 잠금 대기·동시성, 내부 HTTP, 마이그레이션·아키텍처 검사를 포함한다.
+첫 실제 실행의 테스트 fixture 복원 누락을 finally 정리로 고쳤으며 운영 코드는 추가 변경하지 않았다.
+Docker 복구 전 초기화 실패는 검증 기록에 과거 이력으로 보존했다. 공개 브라우저 E2E·공유 배포·외부 금융망 쓰기는 포함하지 않는다.
+Docker 기동은 복구했지만 4.91.0 정상 재시작에서 `sailor-ingest.sock`의 `.stale` rename 1920이 재발했다.
+이 재시작 문제는 미해결이며 코드 테스트 통과와 구분한다.
+[수정 Spec](specs/2026-09-16-settlement-expectation-approval-race-be015.md)과
+[직접 검증·환경 한계](reviews/2026-09-16-settlement-approval-race-verification.md)를 따른다.
+구현·환경 검증 단계에서는 커밋·푸시하지 않았다. 이후 사용자가 두 MR의 커밋·푸시를 승인했다.
+발행 전 fetch한 Develop `be7976a`는 공통 조상보다 6커밋 앞서며 CI/프런트 관련 변경이다.
+이를 임의 병합하지 않는다. 같은 소스로 테스트·bootJar 명령을 재확인했고 7개 task가 UP-TO-DATE였다.
+관련 검증 문서를 함께 커밋하며 원격 MR 병합·Jira 수동 변경·배포는 포함하지 않는다.
 
 ## 2026-09-15 15:42 KST · S15P21A308-290 / BE-045 최신 병합·발행 전 검증
 
@@ -1316,3 +1291,87 @@ V7은 보존하고 V10에서 파일 ID가 있는 IMPORT만 파일별 1개로 제
 [후속 검증 기록](reviews/2026-09-15-import-concurrency-fix.md)에 결과와 적용 주의사항을 기록했다.
 V10은 기존 행과 이전 migration checksum을 보존하며 데이터 초기화가 필요 없다.
 공유 DB에 직접 적용하거나 MR을 병합·배포한 것은 아니다. 공개 HTTP/이벤트/고정 아키텍처는 변경하지 않는다.
+
+## 2026-09-15 · S15P21A308-258 / BE-018 Financial Twin 현금·구성요소
+
+브랜치 `feature/be-twin-cash-snapshot-S15P21A308-258`, 기준 `origin/Develop` = `e192e63`.
+이 서비스에 Twin 을 만드는 코드가 처음 생겼다. 세 테이블에 INSERT 하는 운영 코드가 없어
+읽는 쪽 넷이 전부 빈 테이블을 보고 있었고 그것이 OI-045 가 가리킨 상태다.
+
+V12 로 `financial_twin.store_id` 를 NULL 허용으로 바꾸고 유니크를 부분 유니크 둘로 나눴다
+(OI-040). 매장이 있으면 매장당 하나, 없으면 사업장당 하나다. DDL 만 바꾸면 읽는 쪽 다섯
+조회가 `NULL = NULL` 때문에 공용 Twin 을 조용히 못 찾으므로 함께 고쳤다.
+
+`TwinVersionWriter` 가 소유 확인된 계좌 잔액을 합산해 `current_cash_balance` 에 넣는다.
+부채는 NULL 이다 — `loan_account` 적재 코드가 없어 근거가 없고 0 은 "부채 없음" 으로 읽힌다.
+FIN-I01 조회를 붙였고 `limitations` 가 비거나 0 인 자리마다 사유를 한 줄씩 싣는다.
+
+OQ-031 을 닫았다. 월별 전망 소유는 Financial 로 확정했고 `monthToDate` 는 이번에 냈다.
+`monthly[].revenue` 12칸은 앞으로의 12개월이라 전망이고 규칙은 FR-TWIN-012 · BE-020 이라
+내지 않았다 — 0 이나 null 로 채우면 Simulation 의 `MonthlyGoals` 가 거부하거나 오해한다.
+
+완료 기준은 부분 충족이다. 현금 합계·구성요소·출처는 조회되고 부채 잔액은 미제공이다.
+Twin 버전을 언제 만들지는 BE-019 범위라 스케줄러를 두지 않았다.
+
+## 2026-09-16 · MR !134 리뷰 수정 — 반복비 불변성과 사용자 문맥
+
+구현·환경 검증 단계는 전용 `be258-review-fix` worktree에서 수행했고 당시 커밋·푸시·머지는 하지 않았다.
+V13으로 반복비 복사 완료 상태/공개 ID/효력 구간을 추가하고, 확정 금액·분류·종료일을
+버전 생성 때 고정했다. 구버전을 현재 반복비로 소급 해석하지 않으며 새 버전이 필요하다.
+잔액과 거래·반복비·자료 범위를 일치시켰고 현재 월간 입력으로 표현하지 못하는 반복 주기는
+조용히 제외하지 않고 `TWIN_NOT_READY`로 반환한다.
+
+Gateway 인증 사용자 인자부터 Simulation 접수·Job 저장·Worker·최적화·CARD-08·FIN-I01까지
+실제 사용자 문맥을 연결했다. actor 없는 자동/구 Job은 임의 사용자로 보정하지 않는다.
+자동 실행 권한 계약, BE-019 트리거, BE-020 전망, 부채 적재와 Gateway 공개 접수 진입점은 남아 있다.
+
+최초 집중 테스트 110건과 세 서비스 bootJar는 통과했으나 DB 실행은 Docker 초기화에서 실패했다.
+후속 요청으로 접근 불가 런타임 소켓 폴더를 백업·격리해 Docker를 복구했고,
+실제 PostgreSQL/Redis 기반 전체 검증이 완료됐다. Financial **1,534건**, Simulation **1,205건**,
+Gateway **310건**, 합계 **3,049건** 모두 통과했고 실패·오류·생략은 0이다. 세 서비스 bootJar도 성공했다.
+과거 집중 건수와 중복 합산하지 않는다. 반복비 복사·범위·V13 기존 데이터 보존과 실제 Job 사용자 저장·재조회가 포함된다.
+최초 환경 실패와 ArchUnit 임시 출력 경로 문제, 복구 후 결과는
+[검증 기록](reviews/2026-09-16-twin-review-fixes-verification.md)에 구분했다.
+기존 데이터 디스크·컨테이너·볼륨·설정은 초기화하지 않았다. 공개 E2E·자동 실행 권한·공유 배포 검증은 별도다.
+
+Docker는 사용자 승인으로 Desktop 4.91.0 / Engine 29.8.0까지 업데이트했다. 기존 컨테이너 ID 12개와
+프로젝트 named volume 4개가 유지됐고, 원래 가동 중이던 서비스 4개도 복원했다. 설정 비교에서 변경된
+항목은 업데이트 시각·이전 버전 기록뿐이다. 다만 **정상 재시작 시 런타임 소켓 rename 실패는 새 버전에서도
+재현됐다.** 소켓 폴더를 보존·격리하여 현재 기동은 복구했지만 재발 문제의 완전 해결로 표시하지 않는다.
+Windows 재부팅은 임의 수행하지 않았으며 다음 환경 진단은 사용자 승인 후 진행해야 한다.
+4.91.0 기동 복구 후에도 캐시 없이 전체 검증을 다시 수행하여 같은 **3,049건 통과**, 세 서비스
+bootJar 성공을 확인했다. 업데이트 전 결과와 합산하지 않는다. 코드 검증 완료와 Docker 재시작
+안정성 미해결을 구분한다.
+
+후속 요청으로 관련 검증 문서를 포함한 커밋·푸시가 승인됐다. 발행 전 fetch한 작업 원격은
+`767c1a3`, Develop은 `be7976a`이며 공통 조상 이후 Develop의 6커밋은 CI/프런트 변경이다.
+기존 원격 모든 ref에서 Financial V13 중복은 없었다. 최신 Develop을 임의 병합하지 않으며
+원격 MR 병합·Jira 수동 변경·배포는 하지 않는다. 발행 전 재확인의 정확한 결과는 검증 기록을 따른다.
+
+## 2026-09-15 · S15P21A308-257 / BE-015 POS 매출·정산 예정 분리
+
+브랜치 `feature/be-pos-settlement-split-S15P21A308-257`, 기준 `origin/Develop` = `e192e63`.
+승인된 정산 가정(BE-008)이 있는 POS 카드 매출에 정산 예정 이벤트와
+`settlement_expectation` 행을 한 트랜잭션으로 만든다. FR-REC-001·002·006 범위이며
+매칭(FR-REC-003·005·007)은 BE-016, 조회·수동 대사(FR-REC-004·008)는 BE-017이다.
+
+같은 POS 원본이 이벤트 둘을 갖는다. `POS_SALE`은 OBSERVED·현금 아님(BR-001), 정산 예정은
+SETTLEMENT·EXPECTED·현금(BR-002)이다. V9의 원본당 1건 유니크가 두 번째 적재를 막으므로
+V11에서 `(source_record_id, event_type)`으로 바꿨다. OI-054가 예고한 경우이고 그 항목은 닫았다.
+다만 전제는 달랐다 — 정산 예정 전용 원본이 생기는 것이 아니라 파일 없이 POS 매출과 승인
+가정으로 계산한다. `settlement_expectation`에도 이벤트별 1건 유니크를 더했다.
+
+계산식은 `SettlementEstimator.project` 한 곳이며 BE-008 `forecast`와 공유한다.
+`source_type`은 `POS`다 — 이 경로에는 정산 파일이 없어 `SETTLEMENT_FILE`이 사실과 어긋난다.
+[field-mapping §8.1.1](integration/field-mapping.md)에 POS 파생 경로를 추가했고
+TX 저장 계약의 유니크 정의와 소스 표도 갱신했다.
+
+만들지 않는 경우를 계약에 고정했다. 승인 가정 없음·`DEFERRED`, 한 POS 소스에 승인 가정
+둘 이상, 카드 외 결제수단, 매출일이 과거·당일이다. 마지막 것은 BE-008 내부 계약이 과거·당일
+요청을 거부하기 때문이며 계약을 임의로 완화하지 않았다. **그 결과 이미 적재된 POS 매출은
+전부 과거라 현재 데이터로는 예정이 만들어지지 않는다.** 완료 기준을 실데이터로 확인하려면
+계약 변경이 선행이고 별도 안건으로 남겼다.
+
+OI-055는 BE-015에서 풀리지 않는다. 범위가 POS이고 배달 명세의 예정일·금액 기준·중복 식별을
+정하지 않는다. BE-009 저장 계약은 바꾸지 않았고 기한 재조정이 필요하다고 적었다.
+MR 생성·병합·푸시·Jira 상태 변경은 수행하지 않았다.
