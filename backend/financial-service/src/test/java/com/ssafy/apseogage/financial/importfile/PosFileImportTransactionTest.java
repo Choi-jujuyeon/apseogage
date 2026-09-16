@@ -33,6 +33,8 @@ class PosFileImportTransactionTest {
     @Autowired DeliveryImportWorker worker;
     @Autowired PosStandardImportService legacy;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteRepository collectionJobs;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transaction;
     @MockitoBean ImportObjectStorage storage;
     @MockitoSpyBean JdbcPosImportRepository posRepository;
     private static final java.util.concurrent.atomic.AtomicLong IDS=new java.util.concurrent.atomic.AtomicLong(241000);
@@ -124,9 +126,19 @@ class PosFileImportTransactionTest {
         System.out.println("POS 10000 rows validation+acceptance+worker elapsed_ms="+elapsed);
         assertThat(elapsed).isLessThan(30000);
     }
-    @Test void simultaneousFilesReconcileNewlySavedIdenticalRows() throws Exception {
+    @RepeatedTest(5) void simultaneousFilesReconcileNewlySavedIdenticalRows() throws Exception {
         String one=accept(validate(HEADER+ROW),"ABORT_ALL");
         String two=accept(validate(HEADER+"\n"+ROW),"ABORT_ALL");
+        var bothReading=new CyclicBarrier(2);
+        var contentByLocation=Map.of(
+            jdbc.queryForObject("select storage_location from financial.import_file where public_id=?",String.class,importId(one)),(HEADER+ROW).getBytes(StandardCharsets.UTF_8),
+            jdbc.queryForObject("select storage_location from financial.import_file where public_id=?",String.class,importId(two)),(HEADER+"\n"+ROW).getBytes(StandardCharsets.UTF_8));
+        doAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                .as("Original object I/O must stay outside the DB transaction").isFalse();
+            bothReading.await(10,TimeUnit.SECONDS);
+            return contentByLocation.get(call.getArgument(0,String.class));
+        }).when(storage).read(anyString());
         try(var pool=Executors.newFixedThreadPool(2)) {
             var first=pool.submit(() -> worker.process(event(one)));
             var second=pool.submit(() -> worker.process(event(two)));
@@ -137,6 +149,31 @@ class PosFileImportTransactionTest {
         assertThat(first.appliedRows()+second.appliedRows()).isEqualTo(1);
         assertThat(first.duplicatedRows()+second.duplicatedRows()).isEqualTo(1);
         assertThat(count("pos_daily_sales")).isEqualTo(1); assertThat(count("source_record")).isEqualTo(1);
+    }
+    @Test void differentFilesOnTheSameSourceMayPrepareConcurrently() {
+        String one=accept(validate(HEADER+ROW),"ABORT_ALL");
+        String two=accept(validate(HEADER+"\n"+ROW),"ABORT_ALL");
+        assertThat(jdbc.queryForObject("select count(distinct data_source_id) from financial.sync_job where business_id=?",Long.class,context.businessId())).isEqualTo(1);
+        jdbc.update("update financial.sync_job set status='RUNNING' where public_id=?",one);
+        assertThatCode(() -> jdbc.update("update financial.sync_job set status='RUNNING' where public_id=?",two))
+            .as("Independent immutable files must not contend for an external collection lease")
+            .doesNotThrowAnyException();
+        assertThat(jdbc.queryForObject("select count(*) from financial.sync_job where business_id=? and status='RUNNING'",Long.class,context.businessId())).isEqualTo(2);
+    }
+    @Test void collectionSweepAndDirectClaimCannotTakeAnImportJob() {
+        String job=accept(validate(HEADER+ROW),"ABORT_ALL");
+        long source=jdbc.queryForObject("select data_source_id from financial.sync_job where public_id=?",Long.class,job);
+        org.assertj.core.api.SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(collectionJobs.findDataSourceIdsWithQueued(org.springframework.data.domain.Limit.unlimited()))
+                .as("Collection sweep must leave file imports to the Import consumer").doesNotContain(source);
+            softly.assertThatCode(() -> assertThat(collectionJobs.findNextQueued(source,org.springframework.data.domain.Limit.of(1))).isEmpty())
+                .as("Collection lookup must not hydrate IMPORT-only enum values").doesNotThrowAnyException();
+            int claimed=transaction.execute(status -> collectionJobs.claimForRun(job,"wrong-collection-worker",Instant.now().plusSeconds(60),Instant.now()));
+            softly.assertThat(claimed).as("Direct dispatch must not bypass the worker ownership boundary").isZero();
+        });
+        assertThat(service.job(context,job).job().status()).isEqualTo("QUEUED");
+        worker.process(event(job));
+        assertThat(service.job(context,job).job().status()).isEqualTo("SUCCEEDED");
     }
     @Test void legacyAndPublicWritersShareTheLockAcrossProviders() throws Exception {
         String job=accept(validate(HEADER+ROW),"ABORT_ALL");

@@ -165,3 +165,52 @@ Draft 상태를 유지하며 source branch 자동 삭제는 선택하지 않았�
 이 기록을 발행한 뒤 새 커밋에 대한 이전 pipeline 자동 취소와 최신 pipeline 최종 상태를 확인한다.
 최종 실행 결과는 [MR의 Pipelines 탭](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130/pipelines)과
 MR 본문 후속 결과를 기준으로 인계한다. 실행 결과 기록 자체로 또 파이프라인을 만드는 반복 발행은 하지 않는다.
+
+## 2026-09-16 09:23 KST · 실패 수정이 병합된 Develop 반영
+
+사용자가 실패한 MR !130의 수정·커밋·푸시를 요청했고, 별도 작업 폴더 생성 및 최신 Develop의
+424 로컬 병합을 명시 승인했다. 원격 fetch에서 424 `ad2ff55`와 Develop `e192e63`은 각각 3/16개
+독자 커밋이 있었으며, 사전 merge-tree와 실제 `--no-commit` 병합 모두 충돌이 없었다.
+병합 직후 tree는 `186ef9393736feb8dc37741dafdb664c2088cc89`이며 backend와 고정 아키텍처는 Develop과 동일하다.
+
+### 원격 실패와 적용한 수정
+
+- 실제 MR [Pipeline #196481](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/pipelines/196481)은
+  수정 전 소스 `ad2ff55`에서 backend JUnit 3,349개 중 POS 동시 Import 1개가 실패했다.
+  frontend·AI·Compose·Seed·parity는 통과했고 backend에 의존하는 contract는 미실행이었다.
+- 근본 원인은 V7의 소스별 RUNNING 하나 제약이 서로 다른 파일 Import까지 차단한 것이다.
+  Develop에 병합된 BE-013의 `dff4df3`이 V10에서 파일 ID가 있는 IMPORT를 파일별 실행 제한으로
+  구분하고 일반 수집 조회/선점에서 IMPORT를 제외했다. [이미 병합된 수정 기록](2026-09-15-import-concurrency-fix.md)을 따른다.
+- 이 수정과 최신 Develop을 424에 그대로 반영했다. 새 제품 코드, 추가 migration, 테스트 제외,
+  allow_failure, CI 오류 무시는 추가하지 않았다. 파일 원본 준비의 병렬성과 기존 원자 저장/중복 방지를 유지한다.
+- 앞서 다른 241 작업 폴더에서 준비한 QUEUED/nack 방식의 대안은 이번 병합에 포함하지 않는다.
+  그 폴더의 미커밋 변경과 원래 418 작업/ai.zip은 보존한다.
+
+### 이번 로컬 실행
+
+| 검사 | 직접 관찰한 결과 |
+|---|---|
+| 새 작업 폴더 npm ci | 잠금 파일 기준 259개 설치, 성공. 번들 Node 24와 임시 npm 11.19.1 사용, 전역 설정 변경 없음 |
+| 프론트 전체 | 57 files / 657 tests, 실패·pending 0. CI 규칙 20개 포함 |
+| 타입 / 린트 / 빌드 | 타입·빌드 성공, 린트 오류 0/기존 경고 2. 기존 scrollTo 및 큰 번들 경고 유지 |
+| AI 계약 parity / Seed | 46개 기계 파일 일치 / 15개 생성 산출물 일치 |
+| Financial Java 컴파일 / bootJar | 완료. 전체 Gradle 실행 성공과는 구분한다 |
+| Financial 전체 테스트 | 239 suites / 1,433 tests, 523 failed. PostgreSQL/Redis/Kafka 컨테이너 시작 전 Docker 연결 실패로 Spring context 검사들이 연쇄 실패. 새 코드 검증 통과로 보고하지 않는다 |
+
+Financial 명령은 Java 21, 기존 UTF-8 컴파일 init script와
+`:financial-service:test :financial-service:bootJar --rerun-tasks --no-build-cache --max-workers=2`를 사용했다.
+실제 금융망 쓰기 태그는 기존대로 제외했다. 이 기록의 로컬 테스트는 전날 241의 1,443개 및
+BE-013 작성자의 1,498개 성공 기록과 다른 실행이며 건수를 합산하거나 성공을 전용하지 않는다.
+
+Docker API의 `dockerDesktopLinuxEngine` 파이프가 없었고 `docker desktop status`도 미기동을 반환했다.
+기존 Desktop을 시작했지만 로그에 `initializing Inference manager` 및
+`dockerInference: The file cannot be accessed by the system` 오류가 기록됐다.
+해당 항목은 2026-09-15 09:25의 0바이트 reparse 항목이었다. 이번에 시작했다 실패한 프로세스만
+종료하고 임시 소켓의 보존 이동/이름 변경을 시도했으나 OS가 거부했다. 소켓 삭제, 설정 수정,
+factory reset, 컨테이너·볼륨 초기화는 하지 않았다. 로컬 Docker 복구는 이 MR 변경과 구분한다.
+
+로컬 증거는 저장소 밖 `.codex-tmp/be424-ci-fix-20260916/`의 financial-full.log, npm-ci.log,
+frontend-tests.json/log, frontend-typecheck.log, frontend-lint.log, frontend-build.log에 보관한다.
+이 실패는 실제 GitLab Runner의 재실행으로 검증하며, 성공을 확인하기 전 Draft를 유지한다.
+새 파이프라인의 SHA·각 job 최종 결과·contract artifact 전달은 MR 본문에 후속 기록한다.
+기록 자체를 재커밋하며 동일 CI를 무한 재실행하지 않는다.
