@@ -7,7 +7,7 @@
 | ID | 용도 | 소비자 | 상태 |
 |---|---|---|---|
 | [`AI-I01`](#ai-i01-tool-선택-제안) | Tool 선택 제안 | Simulation (`AI-11`) | `REVIEW` |
-| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`) | `REVIEW` |
+| [`AI-I02`](#ai-i02-문장-생성) | 문장 생성 | Simulation·Financial (`AI-11`·`AI-15`·`AI-06`·`AI-07`·`CARD-09`) | `REVIEW` |
 | [`AI-I03`](#ai-i03-구조화-변환) | 자연어 → 구조화 | Simulation (`AI-08` 탐색 전략) | `REVIEW` |
 | [`AI-I04`](#ai-i04-탐색공간-축소) | 탐색공간 축소 (Track B) | Simulation (`CARD-06` `202` 경로 / AI-003) | `REVIEW` |
 
@@ -144,7 +144,7 @@ POST /internal/ai/narratives
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` |
+| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` / `SETTLEMENT_ASSUMPTION_REVIEW` / `CARD_IMPACT_SUMMARY` |
 | question | | 챗봇일 때 사용자 질문 |
 | metrics | O | **인용 가능한 확정 수치.** 이 밖의 숫자를 쓰면 폐기된다 |
 | metrics[].code / label | O | 지표 코드와 표시 이름 |
@@ -152,6 +152,35 @@ POST /internal/ai/narratives
 | metrics[].period | | 기준 기간 |
 | coverage | | 다루지 못한 범위 (미분류·미대사 건수) |
 | sources | | 근거 출처 (`PLAN` / `STORE` / `EXTERNAL`) |
+| settlementReview | 조건부 | `purpose=SETTLEMENT_ASSUMPTION_REVIEW` 일 때만. 추정·결정 상태 (`BE-008`) |
+| cardImpact | 조건부 | `purpose=CARD_IMPACT_SUMMARY` 일 때만. 저장 전 카드 입력 문맥 (`AI-002`) |
+
+> [!NOTE]
+> **용도 전용 문맥은 purpose 와 짝을 이룬다** (2026-09-16, `S15P21A308-292`).
+>
+> 문맥만 오거나 purpose 만 오면 `400 VALIDATION_ERROR`다. 문맥 없이 용도만 받으면 모델이
+> 설명 대상을 지표 이름에서 추측하는데, 그 추측은 숫자가 아니라 **뜻**이라 소비자의
+> 교차검증이 잡지 못한다 — 틀린 설명이 조용히 통과한다.
+>
+> `cardImpact` (`CARD-09` 저장 전 카드 영향 요약)
+>
+> | 필드 | 필수 | 설명 |
+> |---|---|---|
+> | title | O | 사용자가 쓴 카드명. 자유 텍스트라 프롬프트에서 마스킹을 거친다 |
+> | effects | O | 1개 이상. 효과의 **뜻**만 담는다 |
+> | effects[].metricCode | O | 이 효과의 숫자가 들어 있는 `metrics[].code` |
+> | effects[].role | O | `DIRECT` / `BUTTERFLY` |
+> | effects[].effectType | O | 프리셋 Schema 의 효과 유형 |
+> | effects[].direction | O | `INCREASE` / `DECREASE` |
+> | effects[].valueOperation | O | `DELTA` / `REPLACE` |
+> | effects[].rateBasis | | 비율의 분모. 비율이 아니면 `null` |
+> | effects[].recurrence | O | `NONE` / `WEEKLY` / `MONTHLY` |
+> | scheduleMode | O | `USER_SELECTED` / `AUTO_PLACED` |
+> | executionMonths / allowedMonths | | `yyyy-MM` 배열 |
+>
+> **`effects` 에 금액·비율을 담지 않는다.** 숫자는 `metrics` 로만 가고 `metricCode` 가 둘을
+> 잇는다. 같은 값을 두 곳에 실으면 모델이 표기가 다른 쪽을 베끼는데, 소비자는 `metrics`
+> 하고만 대조하므로 **멀쩡한 요약이 폐기된다**.
 
 > [!IMPORTANT]
 > **Safe Context만 보낸다** (`NFR-034`, `FR-AI-019`). 원문 거래·계좌번호·거래 상대방 실명·CI·Token을 넣지 않는다. 소비자 쪽은 담을 필드가 없는 타입(`SafeContext` record)으로 이 경계를 강제한다.
@@ -171,7 +200,7 @@ POST /internal/ai/narratives
 >
 > | purpose | 요구하는 필드 |
 > |---|---|
-> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` | `headline` · `body` · `limitations` · `followUpQuestions` |
+> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` · `SETTLEMENT_ASSUMPTION_REVIEW` · `CARD_IMPACT_SUMMARY` | `headline` · `body` · `limitations` · `followUpQuestions` |
 > | `RESULT_EXPLANATION` | **`sections`** · `limitations` |
 >
 > `RESULT_EXPLANATION` 의 `sections` 키는 `when` · `howMuch` · `whatIf` 다 —

@@ -182,7 +182,8 @@ CARD-09 처리 규칙 §4. 트랜잭션 경계가 없다. 멱등성 키도 두�
 **실패 흐름**
 - [ ] AI Service 타임아웃 → `200` · `UNAVAILABLE` · `summary=null`. **같은 입력의 카드 저장·Simulation 경로가 계속 동작한다** (FR-AI-013)
 - [ ] AI가 입력에 없는 금액(예 `1,200,000원`)을 넣은 문장 → 폐기되어 `UNAVAILABLE`
-- [ ] AI가 입력에 없는 날짜(예 `2026-12`)를 넣은 문장 → 폐기
+- [x] AI가 입력에 없는 날짜(예 `2026-12-01`)를 넣은 문장 → 폐기
+- [!] **연-월 표기(`2026-12`)는 폐기되지 않는다** — 아래 "알려진 제한" 참고. 작성 당시 이 기준은 재사용 대상 추출기가 연-월을 읽는다고 전제했는데, 읽지 않는다
 - [ ] 빈 문장 반환 → `UNAVAILABLE` (통과시키지 않는다)
 - [ ] 다른 사업장의 `storeId` → `404`
 
@@ -195,3 +196,53 @@ CARD-09 처리 규칙 §4. 트랜잭션 경계가 없다. 멱등성 키도 두�
 
 **회귀**
 - [ ] `AI-I02` 의 기존 purpose(`DIAGNOSTICS_SUMMARY`·`CHAT_ANSWER`·`RESULT_EXPLANATION`·`ANOMALY_EXPLANATION`·`SETTLEMENT_ASSUMPTION_REVIEW`) 동작이 그대로다
+
+
+---
+
+## 구현 결과 — 2026-09-16
+
+| 층 | 만든 것 |
+|---|---|
+| AI Service | `Purpose` 에 `CARD_IMPACT_SUMMARY`, `CardImpact` 문맥 타입, 전용 System Prompt·용도 안내 |
+| Scenario 도메인 | `CardEffectInput` · `CardSafeContext` · `CardImpactInput` · `CardImpactSummary` |
+| Scenario 응용 | `CardImpactMetricAssembler`(검증·단위 변환) · `CardImpactNarrator` · `CardImpactSummaryService` |
+| Scenario 연동 | `AiServiceCardImpactNarrator` (`AI-I02`, 20초 상한, 재시도 없음) |
+| Scenario 공개 | `POST /internal/stores/{storeId}/card-impact-summary` (`SIM-I03`) |
+| Gateway | `POST /api/v1/businesses/{businessId}/stores/{storeId}/card-impact-summary` |
+
+Spec 대비 달라진 것 하나 — **`CardSafeContext` 에 효과의 금액·비율을 담지 않는다.** 숫자는
+`metrics` 로만 보내고 효과는 `metricCode` 로 그 목록을 가리킨다. 같은 값이 두 곳에 있으면
+모델이 표기가 다른 쪽을 베끼는데 소비자는 `metrics` 하고만 대조하므로 멀쩡한 요약이 폐기된다.
+설계 2("검증 기준 수치는 사용자 입력값 그 자체")를 더 강하게 지키는 방향이라 계약 변경은 없다.
+
+## 알려진 제한 — 검증되지 않는 표기
+
+재사용한 `FigureExtractor` 가 두 표기를 읽지 못한다. **이 Spec 작성 시점에 확인하지 않은
+전제였고, 구현 중 정규식과 테스트로 실측했다.**
+
+| 표기 | 현재 동작 | 왜 문제인가 |
+|---|---|---|
+| `5개월` 같은 개월 수 | 추출되지 않아 대조 없이 통과 | `durationMonths` 를 `COUNT` 지표로 넘겨도 문장의 개월 수는 대조되지 않는다 |
+| `2026-12` 같은 연-월 | 날짜 패턴이 일(日)까지 요구해 대조 없이 통과 | **실행 월이 바로 이 표기다.** 공백이 정확히 겹친다 |
+
+정상 동작하는 것: 금액(`1,000,000원`·`124만원`), 비율(`10%`·`10.0%p`), 건수(`2건`),
+일수(`3일`), 일까지 있는 날짜(`2026-12-01`·`9월 10일`).
+
+**이번 범위에서 고치지 않는 이유.** `FigureExtractor` 와 `SummaryVerifier` 는 챗봇(`AI-11`)·
+결과 설명(`AI-06`)·진단 요약(Financial `AI-15`)이 함께 쓴다. 개월·연월 추출을 그냥 추가하면
+"지난 3개월 재료비 추이" 같은 정상 답변이 확정 수치에 없는 값으로 잡혀 무더기로 폐기된다.
+`MetricUnit` 은 두 서비스에 복제돼 있어 enum 추가도 양쪽을 함께 봐야 한다. 파서 한 곳의
+문제가 아니라 공용 검증 계층의 설계 결정이라 별도 이슈로 분리한다.
+
+현재 동작은 `CardImpactMetricAssemblerTest.KnownVerificationGaps` 에 **통과하는 테스트**로
+고정했다. 통과가 정상이라는 뜻이 아니라 결함을 고정한 것이고, 고치면 그 테스트가 깨져
+갱신을 강제한다.
+
+## 검증
+
+| 대상 | 결과 |
+|---|---|
+| AI Service `pytest` 전체 | 132건 통과 |
+| `simulation-service` 신규 (`ai.cardimpact`) | 46건 통과 |
+| `gateway-api` 신규 (`cardimpact`) | 9건 통과 |

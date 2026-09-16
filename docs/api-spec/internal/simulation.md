@@ -8,6 +8,7 @@
 |---|---|---|---|
 | [`SIM-I01`](#sim-i01-시뮬레이션-결과-리포트-조회) | 시뮬레이션 결과 리포트 조회 (SIM-02 내부 경로) | Gateway | `REVIEW` |
 | [`SIM-I02`](#sim-i02-일별-상세-조회) | 일별 상세 조회 (SIM-03 내부 경로) | Gateway | `REVIEW` |
+| [`SIM-I03`](#sim-i03-저장-전-카드-영향-요약) | 저장 전 카드 영향 요약 (CARD-09 내부 경로) | Gateway | `REVIEW` |
 
 이미 있는 `/internal/simulation-jobs`(`InternalSimulationJobController`, SIM-01·JOB-01~04)와 같은 서비스가 소유한다. 새 파일로 나눈 이유는 담당 기능(`run`)은 같지만 계약 대상 자원(Job vs Result)이 달라 `endpoints/sim.md`의 SIM-02·SIM-03과 1:1로 대응시키기 위해서다.
 
@@ -94,3 +95,53 @@ GET /internal/simulation-results/{resultId}/daily?businessId={businessId}&storeI
 | `404` | `RESULT_NOT_FOUND` | 없거나 타 사업장 |
 
 `409 RESULT_NOT_READY` 는 SIM-I01과 같은 이유로 현재 도달하지 않는다.
+
+
+## [SIM-I03] 저장 전 카드 영향 요약
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | Simulation Service |
+| 소비 | Gateway — CARD-09 프록시 (`CardImpactGatewayController`, 구현 완료) |
+| 근거 | `docs/api-spec/endpoints/card.md` [CARD-09] · `docs/specs/2026-09-15-ai002-card-impact-summary.md` |
+
+**이 엔드포인트만 헤더 규약을 따른다.** 위 "알려진 편차"의 쿼리 파라미터 방식은
+`InternalSimulationJobController` 계열의 기존 관례이고, 이 경로는 `AI-06`(결과 설명)과 같은
+`InternalContext` 헤더(`X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Internal-Caller`)를 쓴다 —
+같은 `ai/**` 계열이라 그쪽과 맞추는 것이 Gateway 프록시 구현에도 단순하다.
+
+### 1. Request
+
+```
+POST /internal/stores/{storeId}/card-impact-summary
+```
+
+본문은 `endpoints/card.md` [CARD-09] §1과 같다. 효과 공통 계약의 전체 모양을 받되
+요약이 쓰는 필드만 읽는다 — `costLink`·`paymentTerms`·`scope`·`changeCause`·`source`·
+`confirmedByUser`·`effectId` 는 무시한다. 저장하지 않으므로 저장 계약의 필드가 필요 없다.
+
+경로의 `storeId`와 `X-Store-Id` 가 다르면 `404`다. 범위는 **헤더가 정본이다**(`OQ-013`).
+
+`Idempotency-Key` 를 받지 않는다. 쓰기가 없어 같은 요청이 상태를 바꾸지 않는다.
+
+### 2. Response — 200 OK
+
+`endpoints/card.md` [CARD-09] §2 응답과 같다 (`status` · `summary` · `limitations`).
+
+내부 판정은 3상태(`VERIFIED` / `DISCARDED` / `UNAVAILABLE`)지만 응답은 2상태로 줄인다.
+**로그에서는 3개를 구분해 남긴다** — `DISCARDED`(숫자가 어긋나 버렸다)와
+`UNAVAILABLE`(AI 를 쓸 수 없었다)은 원인이 다르고, 요청 ID 로 단계별 상태를 구분하라는 것이
+`FR-AI-015`의 요구다.
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 효과·실행 월 형식 또는 범위 위반. AI 를 부르지 않는다 |
+| `401` | `UNAUTHORIZED` | 필수 문맥 헤더 누락 |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 헤더의 매장 불일치 |
+
+**AI 장애는 오류가 아니다.** 타임아웃(20초 상한)·연결 실패·빈 응답·입력과 어긋난 출력은
+모두 `200` + `status=UNAVAILABLE` + `summary=null` 이다 (`FR-AI-013`). `5xx` 를 쓰지 않는다 —
+AI 가 죽어도 카드 저장과 Simulation 경로는 열려 있어야 한다.
