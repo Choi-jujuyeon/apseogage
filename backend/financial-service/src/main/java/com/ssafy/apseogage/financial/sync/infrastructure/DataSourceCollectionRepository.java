@@ -172,4 +172,53 @@ public interface DataSourceCollectionRepository extends Repository<DataSourceEnt
 	int recordFailedCollection(@Param("businessId") long businessId,
 			@Param("dataSourceId") long dataSourceId, @Param("errorCode") String errorCode,
 			@Param("errorMessage") String errorMessage, @Param("now") Instant now);
+
+	/**
+	 * 부채 수집 성공 — <b>수집 지점을 시점으로 전진시킨다</b> (BE-006 · FR-DATA-020).
+	 *
+	 * <h2>왜 {@link #recordCompleteCollection} 을 쓸 수 없는가</h2>
+	 * 그쪽은 {@code collectedTo} 에 {@code sync_job.range_end_at} 을 받는데, 대출 Job 은
+	 * 그 값이 <b>NULL</b> 이다 — 대출은 구간 조회가 아니라 시점 조회라 물어본 구간이 없고,
+	 * 없는 구간을 지어내지 않는다 (BR-045). NULL 을 넘기면 {@code collectionEndAt < NULL} 이
+	 * 참이 되지 않아 0행이 갱신되고, 통과하더라도 {@code SET collection_end_at = NULL} 은
+	 * 전진이 아니라 지우기다.
+	 *
+	 * <h2>왜 {@link #recordEmptyCollection} 도 아닌가</h2>
+	 * 그쪽은 수집 지점을 둘 다 건드리지 않는다. 그러면 {@code collection_end_at} 이 영영
+	 * NULL 이라 {@code SyncJobIntake} 의 증분 필터
+	 * ({@code syncType != INCREMENTAL || collectionEndAt != null})에서 대출 소스가 조용히
+	 * 빠진다. 부채 잔액은 매달 상환으로 줄어드는 값이라 갱신 경로가 없으면 이 티켓의 값이
+	 * 곧 낡는다.
+	 *
+	 * <h2>{@code collection_start_at} 은 건드리지 않는다</h2>
+	 * 시작점은 "이 날부터의 자료를 확보했다" 는 뜻인데 대출에는 그런 구간이 없다.
+	 * NULL 로 두면 DS-01 의 {@code collectionGaps[PROVIDER_LIMIT]} 도 만들어지지 않는다 —
+	 * {@code CollectionGap.providerLimit} 이 {@code actualFrom == null} 에서 {@code null} 을
+	 * 돌려준다. 없는 부족 기간을 그리지 않는다.
+	 *
+	 * <h2>0건도 이 경로다</h2>
+	 * 제공자에게 물었고 "부채 없음" 을 받은 것은 수집 결과다. 거래가 0건인 계좌를
+	 * {@code COMPLETE} 로 치는 것과 같다. 목록 조회 자체가 실패하면
+	 * {@code IntegrationException} 이 나고 그건 {@link #recordFailedCollection} 이다.
+	 *
+	 * @param now 이 수집이 끝난 시각. {@code collection_end_at} 이 이 값으로 전진한다
+	 * @return 1 이면 반영됨. <b>0 은 정상이다</b> — 더 최근 수집이 이미 기록됐거나
+	 *     타 사업장이거나 연결이 끊겼다
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query("""
+			UPDATE DataSourceEntity d
+			   SET d.collectionEndAt = :now,
+			       d.lastSuccessAt = :now,
+			       d.connectionStatus = 'CONNECTED',
+			       d.lastErrorCode = null,
+			       d.lastErrorMessage = null,
+			       d.updatedAt = :now
+			 WHERE d.dataSourceId = :dataSourceId
+			   AND d.businessId = :businessId
+			   AND d.connectionStatus <> 'DISCONNECTED'
+			   AND (d.collectionEndAt IS NULL OR d.collectionEndAt < :now)
+			""")
+	int recordLoanCollection(@Param("businessId") long businessId,
+			@Param("dataSourceId") long dataSourceId, @Param("now") Instant now);
 }

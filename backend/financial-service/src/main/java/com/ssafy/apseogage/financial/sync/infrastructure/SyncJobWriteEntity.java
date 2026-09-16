@@ -229,8 +229,10 @@ public class SyncJobWriteEntity {
 		job.idempotencyKey = idempotencyKey;
 		job.requestHash = requestHash.value();
 		job.requestId = requestId;
-		job.rangeStartAt = startOfDay(range.from());
-		job.rangeEndAt = endOfDay(range.to());
+		// 구간이 없는 수집이 있다. 부채는 시점 조회라 "어느 구간을 받았는가" 가 없고
+		// 컬럼도 NULL 을 허용한다 (V1). 없는 구간을 지어내지 않는다 (BR-045, BE-006).
+		job.rangeStartAt = range == null ? null : startOfDay(range.from());
+		job.rangeEndAt = range == null ? null : endOfDay(range.to());
 		// 아직 아무것도 세지 않았다. 컬럼이 NOT NULL 이라 0 을 명시한다.
 		job.processedCount = 0;
 		job.createdCount = 0;

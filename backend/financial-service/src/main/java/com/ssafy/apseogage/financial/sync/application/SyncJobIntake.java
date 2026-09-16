@@ -5,6 +5,7 @@ import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.event.Topics;
 import com.ssafy.apseogage.financial.datasource.domain.ConnectionStatus;
+import com.ssafy.apseogage.financial.datasource.domain.SourceKind;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceRepository;
 import com.ssafy.apseogage.financial.outbox.application.OutboxAppender;
@@ -200,6 +201,18 @@ public class SyncJobIntake {
 		return targets;
 	}
 
+	/**
+	 * 부채 소스인가. 구간 없는 시점 조회라 {@code range_*} 를 NULL 로 둔다 (BE-006).
+	 *
+	 * <p>계약 밖 {@code source_type} 은 거짓이다 — 모르는 값을 부채로 취급하지 않는다.
+	 * 그 소스는 워커가 {@code NOTHING_COLLECTED} 로 끝낸다.
+	 */
+	private static boolean isLoan(DataSourceEntity source) {
+		return SourceKind.fromStorage(source.sourceType())
+				.filter(kind -> kind == SourceKind.LOAN)
+				.isPresent();
+	}
+
 	private static boolean collectable(DataSourceEntity source) {
 		return ConnectionStatus.fromStorage(source.connectionStatus())
 				.filter(status -> status != ConnectionStatus.DISCONNECTED)
@@ -216,6 +229,11 @@ public class SyncJobIntake {
 	 * 그 대신 제공자가 나중에 추가·정정한 그 날의 거래를 놓치지 않는다.
 	 */
 	private static CollectionRange rangeFor(SyncType type, DataSourceEntity source, LocalDate baseDate) {
+		if (isLoan(source)) {
+			// 부채는 시점 조회다. 구간이 없어 NULL 이고 컬럼도 NULL 을 허용한다 (BE-006).
+			// 36개월을 넣으면 DS-01 이 "그 구간의 부채 자료를 확보했다" 로 읽는다.
+			return null;
+		}
 		if (type == SyncType.INITIAL) {
 			return CollectionRange.initial(baseDate);
 		}

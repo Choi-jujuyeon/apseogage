@@ -17,6 +17,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.ObjectMapper;
 
 class TwinSnapshotReadinessTest {
 
@@ -26,11 +27,11 @@ class TwinSnapshotReadinessTest {
 		var at = Instant.parse("2026-09-16T00:00:00Z");
 		when(reader.findVersion(1L, null, 1L)).thenReturn(Optional.of(
 				new TwinSnapshotReader.VersionHeader(10, 1, null, at, at, "LOW", 30,
-						100_000, null, 0, 0, true)));
+						100_000, null, 0, 0, true, null)));
 		when(reader.recurringFlows(10L)).thenReturn(List.of(
 				new TwinSnapshotReader.RecurringFlow(20, "rp_test", "OUT", "SUPPLY", 10_000,
 						null, LocalDate.of(2026, 9, 1), null, "MONTHLY", 1)));
-		assertThatThrownBy(() -> new TwinSnapshotService(reader).find(1, null, 1))
+		assertThatThrownBy(() -> new TwinSnapshotService(reader, new ObjectMapper()).find(1, null, 1))
 				.isInstanceOfSatisfying(BusinessException.class,
 						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
 	}
@@ -64,7 +65,7 @@ class TwinSnapshotReadinessTest {
 		var at = Instant.parse("2026-09-16T00:00:00Z");
 		when(reader.findVersion(1L, null, 1L)).thenReturn(Optional.of(
 				new TwinSnapshotReader.VersionHeader(10, 1, null, at, at, "LOW", 30,
-						100_000, null, 0, 0, false)));
+						100_000, null, 0, 0, false, null)));
 		assertNotReady(reader);
 		org.mockito.Mockito.verify(reader, org.mockito.Mockito.never()).recurringFlows(10L);
 	}
@@ -74,7 +75,7 @@ class TwinSnapshotReadinessTest {
 		var reader = readyReader();
 		var flow = flow(31, "MONTHLY", 1);
 		when(reader.recurringFlows(10L)).thenReturn(List.of(flow));
-		var snapshot = new TwinSnapshotService(reader).find(1, null, 1).orElseThrow();
+		var snapshot = new TwinSnapshotService(reader, new ObjectMapper()).find(1, null, 1).orElseThrow();
 		assertThat(snapshot.recurringFlows()).containsExactly(flow);
 		assertThat(TwinSnapshotResponse.from(1, snapshot).recurringFlows().getFirst().effectiveTo())
 				.isEqualTo("2026-11-30");
@@ -82,7 +83,7 @@ class TwinSnapshotReadinessTest {
 
 	@Test
 	void aCompleteEmptySnapshotIsValid() {
-		assertThat(new TwinSnapshotService(readyReader()).find(1, null, 1).orElseThrow().recurringFlows()).isEmpty();
+		assertThat(new TwinSnapshotService(readyReader(), new ObjectMapper()).find(1, null, 1).orElseThrow().recurringFlows()).isEmpty();
 	}
 
 	private static TwinSnapshotReader readyReader() {
@@ -90,7 +91,7 @@ class TwinSnapshotReadinessTest {
 		var at = Instant.parse("2026-09-16T00:00:00Z");
 		when(reader.findVersion(1L, null, 1L)).thenReturn(Optional.of(
 				new TwinSnapshotReader.VersionHeader(10, 1, null, at, at, "LOW", 30,
-						100_000, null, 0, 0, true)));
+						100_000, null, 0, 0, true, null)));
 		when(reader.monthToDate(10L, 100_000L, at)).thenReturn(new TwinSnapshotReader.MonthToDate(100_000, 0, 0));
 		return reader;
 	}
@@ -101,7 +102,7 @@ class TwinSnapshotReadinessTest {
 	}
 
 	private static void assertNotReady(TwinSnapshotReader reader) {
-		assertThatThrownBy(() -> new TwinSnapshotService(reader).find(1, null, 1))
+		assertThatThrownBy(() -> new TwinSnapshotService(reader, new ObjectMapper()).find(1, null, 1))
 				.isInstanceOfSatisfying(BusinessException.class,
 						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
 	}

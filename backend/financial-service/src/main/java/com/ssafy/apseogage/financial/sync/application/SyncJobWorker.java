@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.sync.application;
 
 import com.ssafy.apseogage.financial.datasource.application.ProviderAccountLocator;
+import com.ssafy.apseogage.financial.datasource.domain.SourceKind;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceRepository;
 import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountEntity;
@@ -92,6 +93,7 @@ public class SyncJobWorker {
 	private final FinancialAccountCollectionRepository accountCollection;
 	private final ProviderAccountLocator locator;
 	private final CashFlowEventWriter cashFlow;
+	private final LoanAccountCollector loanCollector;
 	private final BankTransactionNormalizer bankNormalizer;
 	private final TransactionTemplate transaction;
 	private final ObjectMapper objectMapper;
@@ -102,7 +104,8 @@ public class SyncJobWorker {
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
 			DataSourceCollectionRepository dataSourceCollection,
 			FinancialAccountCollectionRepository accountCollection, ProviderAccountLocator locator,
-			CashFlowEventWriter cashFlow, BankTransactionNormalizer bankNormalizer,
+			CashFlowEventWriter cashFlow, LoanAccountCollector loanCollector,
+			BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
 			SyncWorkerProperties properties, Clock clock) {
 		this.jobs = jobs;
@@ -113,6 +116,7 @@ public class SyncJobWorker {
 		this.accountCollection = accountCollection;
 		this.locator = locator;
 		this.cashFlow = cashFlow;
+		this.loanCollector = loanCollector;
 		this.bankNormalizer = bankNormalizer;
 		this.transaction = transaction;
 		this.objectMapper = objectMapper;
@@ -154,6 +158,19 @@ public class SyncJobWorker {
 		if (source.isEmpty()) {
 			// 접수와 실행 사이에 소스가 사라졌다. 되살릴 근거가 없다.
 			finishFailed(job, workerId, null, "DATA_SOURCE_NOT_FOUND", "데이터 소스를 찾을 수 없습니다.");
+			return;
+		}
+
+		if (isLoan(source.get())) {
+			runLoan(job, workerId, source.get());
+			return;
+		}
+
+		if (!collectsCashAccounts(source.get())) {
+			// 현금성 계좌 수집 대상이 아니다. 아래로 내려가면 fetchAccounts 가 준 계좌를
+			// 이 소스 밑에 만들어 버린다 (createMissingAccounts).
+			finish(job, workerId, new StageProgress(SyncStage.ACCOUNT_FETCH, List.of()),
+					new Counts(), LocalDate.ofInstant(job.rangeStartAt(), KST));
 			return;
 		}
 
@@ -199,6 +216,106 @@ public class SyncJobWorker {
 		}
 
 		finish(job, workerId, new StageProgress(SyncStage.ACCOUNT_FETCH, slices), counts, from);
+	}
+
+	/**
+	 * 이 소스가 현금성 계좌 수집 대상인가.
+	 *
+	 * <h2>왜 필요한가</h2>
+	 * {@code SyncJobIntake.resolveTargets} 는 소스를 <b>종류로 거르지 않는다</b>.
+	 * 필터가 {@code DISCONNECTED} 제외와 증분 수집 지점 유무 둘뿐이라 {@code LOAN} 소스도
+	 * Job 을 받는다. 그대로 내려가면 {@link #run} 이 {@code fetchAccounts}(현금성 계좌)를
+	 * 부르고 {@code createMissingAccounts} 가 <b>현금 계좌 행을 대출 소스 밑에 만든다.</b>
+	 *
+	 * <p>{@code financial_account.data_source_id} 가 대출 소스를 가리키게 되면 DS-01·DS-03 이
+	 * 그 대출을 계좌로 표시하고, 이후 증분 수집이 그 계좌의 거래를 대출 소스에 쌓는다.
+	 *
+	 * <h2>모르는 값은 수집하지 않는다</h2>
+	 * {@link SourceKind#fromStorage} 가 비어 있으면(계약 밖 값) 거짓이다. 무엇인지 모르는
+	 * 소스에 현금성 계좌 수집을 돌리는 것보다 아무것도 하지 않는 편이 안전하다 —
+	 * 그 상태는 {@code CollectionOutcome.NOTHING_COLLECTED} 로 남아 수집 지점을 밀지 않는다.
+	 */
+	private static boolean collectsCashAccounts(DataSourceEntity source) {
+		return SourceKind.fromStorage(source.sourceType())
+				.filter(kind -> kind != SourceKind.LOAN)
+				.isPresent();
+	}
+
+	private static boolean isLoan(DataSourceEntity source) {
+		return SourceKind.fromStorage(source.sourceType())
+				.filter(kind -> kind == SourceKind.LOAN)
+				.isPresent();
+	}
+
+	/**
+	 * 부채 소스 하나를 수집한다 (BE-006 · FR-DATA-020).
+	 *
+	 * <h2>계좌 경로와 무엇이 다른가</h2>
+	 * <ul>
+	 *   <li><b>구간이 없다.</b> 시점 조회라 {@code range_*} 가 NULL 이고
+	 *       {@link SliceOutcome}(계좌 × 구간)으로 표현하지 않는다. 슬라이스를 만들려면
+	 *       {@code requestedFrom}·{@code requestedTo} 를 지어내야 하고, 그것은 없는 구간을
+	 *       기록하는 일이다 (BR-045)</li>
+	 *   <li><b>{@code financial_account} 를 만들지 않는다.</b> 부채는 현금성 계좌와 같은
+	 *       목록에 담지 않는다 (FR-DATA-020, BR-031)</li>
+	 *   <li><b>정규화하지 않는다.</b> 부채 잔액은 현금흐름 이벤트가 아니다</li>
+	 * </ul>
+	 *
+	 * <h2>0건은 실패가 아니다</h2>
+	 * 목록 조회가 실패하면 {@link IntegrationException} 이 나고 기존
+	 * {@link #handleTotalFailure} 로 간다. 정상으로 받았는데 비어 있는 것은 "물어봤고 부채가
+	 * 없다" 이고 수집 성공이다 — 거래가 0건인 계좌를 {@code COMPLETE} 로 치는 것과 같다.
+	 *
+	 * <p><b>{@code CollectionOutcome.NOTHING_COLLECTED} 를 쓰지 않는 이유</b>가 여기 있다.
+	 * 그 값은 BE-004-2 가 "물어본 구간이 하나도 없는데 36개월을 확보로 기록" 하는 것을 막으려고
+	 * 뺀 것이다. 대출에는 칠할 구간 자체가 없어({@code range_*} NULL) 그 위험이 성립하지 않고,
+	 * 반대로 그 경로를 쓰면 {@code collection_end_at} 이 영영 NULL 이라 증분에서 빠진다.
+	 */
+	private void runLoan(SyncJobWriteEntity job, String workerId, DataSourceEntity source) {
+		ProviderCode provider = ProviderCode.valueOf(source.provider());
+		FinancialAccountPort port = locator.portFor(provider);
+		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
+
+		Instant fetchedAt = clock.instant();
+		LoanAccountCollector.Result result;
+		try {
+			result = loanCollector.collect(job.businessId(), job.dataSourceId(), port, credential,
+					fetchedAt, fetchedAt);
+		} catch (IntegrationException e) {
+			handleTotalFailure(job, workerId, SliceFailure.of(e.type()), null);
+			return;
+		}
+
+		Instant now = clock.instant();
+		String json = serializeLoan(result);
+		int updated = transaction.execute(status -> {
+			int completed = jobs.completeSuccess(job.publicId(), workerId, job.attemptNo(), json,
+					result.fetched(), result.upserted(), result.unchanged(), 0, now);
+			if (completed == 0) return 0;
+			dataSourceCollection.recordLoanCollection(job.businessId(), job.dataSourceId(), now);
+			return completed;
+		});
+
+		if (updated == 0) {
+			// 졌다 — lease 가 만료돼 복구됐거나 다른 워커가 이어받았다. 예외가 아니다.
+			log.info("완료 기록이 거부됐다 — 이미 자격을 잃은 워커다 jobId={}", job.publicId());
+		}
+	}
+
+	/**
+	 * 대출 수집의 {@code stage_progress}.
+	 *
+	 * <p>{@code sync_job.stage_progress} 는 JSONB 이고 V1 주석이 "단계별 처리 건수·완료·실패"
+	 * 라 슬라이스 모양을 강제하지 않는다. {@code kind} 로 계좌 기록과 구분해, 나중에 이 JSON 을
+	 * 읽는 사람이 슬라이스가 없는 것을 결함으로 오해하지 않게 한다.
+	 */
+	private String serializeLoan(LoanAccountCollector.Result result) {
+		return objectMapper.writeValueAsString(Map.of(
+				"stage", SyncStage.ACCOUNT_FETCH.name(),
+				"kind", SourceKind.LOAN.name(),
+				"fetched", result.fetched(),
+				"upserted", result.upserted(),
+				"unchanged", result.unchanged()));
 	}
 
 	/**

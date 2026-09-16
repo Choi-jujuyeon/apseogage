@@ -95,6 +95,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 | confidenceLevel | Twin 신뢰 수준 | enum |
 | dataCoverageDays | 데이터 보유 일수 | number |
 | currentCashBalance | 기준 시점 현금 잔액 (원 단위 정수) | number |
+| debtBalance | 기준 시점 부채 잔액 (원 단위 정수). **현금과 상계하지 않는다** (BR-031). 근거가 없으면 키가 없다 — 아래 `null` 필드 절 | number\|키 부재 |
 | limitations | 부족 항목·근사 가정·검증 한계. 없으면 빈 배열 | array&lt;string&gt; |
 | recurringFlows | 반복 현금흐름 (`CONFIRMED`·`MODIFIED`만) | array&lt;object&gt; |
 | recurringFlows[].flowId | Twin 버전 안에서 안정적인 흐름 ID | string |
@@ -145,7 +146,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 | monthToDate | 기준월 시작 잔액과 `asOf` 이전의 당월 실제 유입·유출 누적. 기준월 칸을 중복 없이 결합하는 근거 | object | **구현됨 (BE-018)** |
 | monthToDate.monthStartBalance / actualCashIn / actualCashOut | 원 단위 정수 | number | **구현됨** |
 | monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; | **내지 않는다 (BE-020 대기)** |
-| debtSchedule | 부채별 월 상환 스케줄(원금·이자 분리). FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; | **내지 않는다 (BE-006 대기)** |
+| debtSchedule | 부채 계정별 잔액·상환 조건. FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; | **구현됨 (BE-006).** 원금·이자 분리는 제외 — 아래 |
 
 `monthToDate`는 확정 실적만으로 만들 수 있어 BE-018이 구현했다. 산출은 이렇다.
 
@@ -154,7 +155,32 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 
 `monthlyBaseline`을 **내지 않는 이유**는 그 12칸이 기준월 포함 **앞으로의** 12개월(FR-TWIN-007)이라 실적이 아니라 전망이기 때문이다. 전망 규칙(추세·계절성)은 FR-TWIN-012이고 BE-020 업무다. 0으로 채우면 `debtBalance` 0과 같은 함정이고, `null` 요소를 넣으면 Simulation의 `MonthlyGoals.of`가 `Objects.requireNonNull(baselineRevenue.get(i))`에서 실패한다. 그쪽 설계가 "없으면 목표를 만들지 않는다 — 0원·추정으로 채우지 않는다"이므로 **필드를 아예 내지 않고 사유를 `limitations`에 적는다.**
 
-`debtSchedule`은 `loan_account`에 적재하는 코드가 서비스 전체에 없어(BE-006 미착수) 채울 근거가 없다.
+### `debtSchedule` (2026-09-16, S15P21A308-238 / BE-006)
+
+계약이 `array<object>` 타입만 정하고 필드를 정의하지 않아 BE-006이 정했다. **적재된 값을 그대로 낸다** — 제공자가 주지 않은 값은 키를 내지 않는다.
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| debtSchedule | 부채 계정별 상환 조건. 근거가 없으면 **키 자체가 없다** | array&lt;object&gt;\|키 부재 |
+| debtSchedule[].debtId | 부채 식별자. `loan_account.external_loan_id`이며 `AccountTokens`가 만든 **결정적 토큰**이다. 계좌번호 원문도 내부 PK도 아니다 | string |
+| debtSchedule[].productName | 상품명 | string\|생략 |
+| debtSchedule[].outstandingBalance | 잔액. 원 단위 정수. **마이너스통장은 한도가 아니라 사용액이다** (field-mapping §5.2) | number |
+| debtSchedule[].interestRate | 연이율. 소수 6자리 | number\|생략 |
+| debtSchedule[].repaymentAmount | 월 상환액(원리금 합). 원 단위 정수 | number\|생략 |
+| debtSchedule[].repaymentDay | 상환일 1~31 | number\|생략 |
+| debtSchedule[].nextRepaymentAt | 다음 상환 예정 시각 | datetime\|생략 |
+| debtSchedule[].repaymentType | 상환 방식. **enum이 아니라 제공자 문자열 그대로다** | string\|생략 |
+| debtSchedule[].maturityAt | 만기 | datetime\|생략 |
+
+`debtBalance`는 `debtSchedule[].outstandingBalance`의 합이다. 둘은 **같은 조회 결과 하나**(`DebtBalanceReader.Debt`)에서 같은 트랜잭션에 쓰이므로 어긋날 수 없다. 현금에서 FR-DATA-019가 요구한 것과 같은 구조다.
+
+`rateType`·`remainingMonths`·`prepaymentFeeRate`는 **내지 않는다.** `NormalizedLoanAccount`에 필드 자체가 없어 제공자가 주지 않는다.
+
+**원금·이자 분리를 내지 않는다.** 상환 방식별 상각 규칙이 계약에 없고 `repaymentType`이 enum이 아닌 자유 문자열(대출은 `null`, 마이너스통장은 제공자 원문, Seed는 `"원리금균등"`)이라 방식별로 나눌 근거가 없다. 반올림 규칙도 정해진 것이 없다 — Seed 골든의 `calculation-notes.md`에 있는 식은 INF-003의 모델이지 제품 규칙이 아니다. **12개월 전개는 `monthlyBaseline`을 만드는 BE-020이 같은 서비스 안에서 한다** (`OQ-031`로 소유가 Financial로 확정됐다). 잔액·이율·월 상환액이 그 입력이다.
+
+**버전에 고정된다.** `financial_twin_version.debt_snapshot`(V16)을 읽고 현재 `loan_account`를 다시 읽지 않는다 (FR-TWIN-004). V14의 `account_balance_snapshot`이 현금의 구성 내역을 얼리는 것과 대칭이다.
+
+**V16 이전 버전은 키가 없다.** 그 버전들은 구성 내역을 복구할 근거가 없다. **`409 TWIN_NOT_READY`로 막지 않는다** — V13 이전 반복비는 `recurringFlows`가 빈 배열로 나가 "반복비가 없는 사업장"과 구분되지 않는 것이 문제였지만, 여기는 키 자체를 내지 않아 그 혼동이 없고 나머지 필드는 전부 정상이다. 사유는 `limitations`가 말한다.
 
 **`null` 필드는 직렬화되지 않는다 (2026-09-15, BE-018 확인)**
 
@@ -164,7 +190,8 @@ Financial 은 `default-property-inclusion: non_null` 이다 (`application.yml`).
 | 필드 | 언제 빠지나 | 뜻 |
 |---|---|---|
 | `storeId` | 사업자 공용 Twin (`store_id IS NULL`, OI-040) | 매장 귀속이 아니다. 오류가 아니다 |
-| `debtBalance` | 항상 (BE-006 미착수) | 위 표 참고. 사유는 `limitations` 에 실린다 |
+| `debtBalance` | **연결된 부채 소스가 없을 때** (BE-006) | "모른다" 다. 소스가 있고 부채가 0건이면 `0` 이고 뜻이 다르다 |
+| `debtSchedule` | 근거가 없거나 V16 이전 버전 | 위 `debtSchedule` 절 참고. 빈 배열과 뜻이 다르다 |
 
 `RestTwinSnapshotClient` 는 `storeId` 를 호출 인자로 갖고 있고 응답 본문에서 읽지 않으므로
 현재 소비자에는 영향이 없다. 값의 부재를 "없음(0)" 으로 읽지 않도록 `limitations` 를 함께 본다.
@@ -175,7 +202,16 @@ Financial 은 `default-property-inclusion: non_null` 이다 (`application.yml`).
 
 - 사람이 읽는 문장이다. 기계 판정에 쓰지 않는다 — 그럴 값이면 코드를 따로 둔다
 - **비었거나 0인 자리마다 사유를 한 줄씩 넣는다.** 0과 빈 배열이 "없다"인지 "아직 못 만든다"인지를 구분해 주는 것이 이 배열뿐이다. Simulation은 Financial의 javadoc을 볼 수 없다
-- 현재 실리는 사유 — 예정 흐름 없음(BE-015 미반영) · 부채 미제공(BE-006) · 미대사 수 0의 의미 · 월별 전망 미제공(BE-020) · 반복 흐름 없음(OI-053) · 신뢰 수준 LOW(FR-TWIN-008)
+- 현재 실리는 사유 — 예정 흐름 없음(BE-015 미반영) · 미대사 수 0의 의미 · 월별 전망 미제공(BE-020) · 반복 흐름 없음(OI-053) · 신뢰 수준 LOW(FR-TWIN-008) · 부채 관련 넷(아래)
+
+**부채 관련 문구 (2026-09-16, BE-006)** — 넷 중 하나 이상이 실린다. 앞의 셋은 배타적이다.
+
+| 조건 | 요지 |
+|---|---|
+| `debtBalance` 키 부재 | 연결된 부채 소스가 없어 확인된 자료가 없다. **0원이라는 뜻이 아니다.** 현금에서 상계하지 말 것 |
+| 합계는 있고 `debtSchedule` 키 부재 | 이 Twin 버전에는 부채 구성 내역이 기록되지 않았다 (V16 이전 버전). 합계는 `debtBalance`를 보라 |
+| `debtSchedule`이 빈 배열 | 연결된 부채 소스에 부채가 없다. **확인한 결과 0건**이며 자료가 없다는 뜻이 아니다 |
+| 언제나 | 부채 상환의 원금·이자 분리를 제공하지 않는다. 상환 방식별 상각 규칙이 계약에 없어 추정하지 않았다 |
 
 ```json
 {
@@ -195,6 +231,10 @@ Financial 은 `default-property-inclusion: non_null` 이다 (`application.yml`).
   ],
   "expectedFlows": [
     { "flowId": "flow_settlement_20260903", "direction": "IN", "category": "SETTLEMENT", "amount": 3120000, "expectedAt": "2026-09-03T09:00:00+09:00", "sourceType": "CARD_SETTLEMENT", "reconciliationStatus": "UNMATCHED" }
+  ],
+  "debtBalance": 28400000,
+  "debtSchedule": [
+    { "debtId": "loan_7f3a...", "productName": "소상공인 운전자금 대출", "outstandingBalance": 28400000, "interestRate": 4.85, "repaymentAmount": 1150000, "repaymentDay": 20, "nextRepaymentAt": "2026-10-20T00:00:00+09:00", "repaymentType": "원리금균등", "maturityAt": "2029-08-31T00:00:00+09:00" }
   ],
   "unclassifiedTransactionCount": 3,
   "unmatchedSettlementCount": 0
