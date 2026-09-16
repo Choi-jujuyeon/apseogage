@@ -80,6 +80,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/card-impact-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 저장 전 카드 영향 요약 (CARD-09)
+         * @description 입력한 효과·실행 월만 근거로 예상 변화 방향과 주요 부담을 문장으로 요약한다. 잔액·자금 부족은 계산하지 않는다 — 시뮬레이션 결과에서 확인한다. AI 장애·타임아웃·입력과 어긋난 출력은 200 + status=UNAVAILABLE 이며, 카드 저장과 Simulation 경로는 그대로 쓸 수 있다.
+         */
+        post: operations["summarize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/jobs/{jobId}/retry": {
         parameters: {
             query?: never;
@@ -694,6 +714,34 @@ export interface components {
             rowNumber: number;
             column: string;
             reason: string;
+        };
+        CardImpactEffect: {
+            effectRole?: string;
+            effectType?: string;
+            enabled?: boolean;
+            inputMode?: string;
+            value?: number;
+            valueUnit?: string;
+            direction?: string;
+            valueOperation?: string;
+            rateBasis?: string;
+            recurrence?: string;
+            /** Format: int32 */
+            startOffsetMonths?: number;
+            /** Format: int32 */
+            durationMonths?: number;
+        };
+        CardImpactSummaryRequest: {
+            title?: string;
+            effects?: components["schemas"]["CardImpactEffect"][];
+            scheduleMode?: string;
+            executionMonths?: string[];
+            allowedMonths?: string[];
+        };
+        CardImpactSummaryResponse: {
+            status?: string;
+            summary?: string;
+            limitations?: string[];
         };
         ImportRetryResponse: {
             jobId: string;
@@ -1591,6 +1639,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportValidationResponse"];
+                };
+            };
+        };
+    };
+    summarize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardImpactSummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description 요약 결과 또는 비가용 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardImpactSummaryResponse"];
+                };
+            };
+            /** @description 효과·실행 월 형식 또는 범위 위반 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardImpactSummaryResponse"];
+                };
+            };
+            /** @description 매장 없음 또는 접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardImpactSummaryResponse"];
+                };
+            };
+            /** @description 공통 AI 요청 제한 초과 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardImpactSummaryResponse"];
                 };
             };
         };
