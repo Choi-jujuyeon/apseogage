@@ -97,6 +97,8 @@ public class ToolExecutor {
 		Map<ToolCallRequest, Future<Map<String, Object>>> running = new LinkedHashMap<>();
 		Map<ToolCallRequest, ToolResult> settled = new LinkedHashMap<>();
 		Map<ToolCallRequest, Long> startedAt = new LinkedHashMap<>();
+		// 결과를 보고서야 아는 경고(ReadOnlyTool#warningFor)를 물으려면 구현체가 필요하다.
+		Map<ToolCallRequest, ReadOnlyTool> executed = new LinkedHashMap<>();
 
 		for (Map.Entry<ToolCallRequest, SanitizedToolCall> entry : sanitized.entrySet()) {
 			ToolCallRequest request = entry.getKey();
@@ -117,6 +119,7 @@ public class ToolExecutor {
 			}
 
 			startedAt.put(request, System.nanoTime());
+			executed.put(request, tool.get());
 			running.put(request, submit(tool.get(), context, call));
 		}
 
@@ -124,7 +127,7 @@ public class ToolExecutor {
 		for (Map.Entry<ToolCallRequest, Future<Map<String, Object>>> entry : running.entrySet()) {
 			ToolCallRequest request = entry.getKey();
 			SanitizedToolCall call = sanitized.get(request);
-			settled.put(request, collect(context, call, entry.getValue(),
+			settled.put(request, collect(context, call, executed.get(request), entry.getValue(),
 					startedAt.get(request), deadline));
 		}
 
@@ -162,7 +165,8 @@ public class ToolExecutor {
 	}
 
 	private ToolResult collect(AiRequestContext context, SanitizedToolCall call,
-			Future<Map<String, Object>> future, long startNanos, long deadline) {
+			ReadOnlyTool tool, Future<Map<String, Object>> future,
+			long startNanos, long deadline) {
 
 		long remaining = Math.max(0L, deadline - System.nanoTime());
 		try {
@@ -178,10 +182,17 @@ public class ToolExecutor {
 						context.basis(), elapsed);
 			}
 
-			return capabilityGate.degradedReason(context, call.toolCode())
-					.map(reason -> ToolResult.succeededWithWarning(call.toolCode(), payload,
+			// 요청 문맥으로 아는 사유(DEGRADED)를 먼저 보고, 없으면 결과를 보고서야 아는
+			// 사유(자료의 나이 등)를 Tool 에 묻는다. 문맥 쪽이 우선인 이유는 그것이
+			// 사용자에게 이미 안내된 상태이기 때문이다 — 같은 요청에서 사유가 뒤집히면 안 된다.
+			Optional<CapabilityReason> reason = capabilityGate
+					.degradedReason(context, call.toolCode())
+					.or(() -> tool.warningFor(payload));
+
+			return reason
+					.map(r -> ToolResult.succeededWithWarning(call.toolCode(), payload,
 							context.basis(), elapsed,
-							new ToolResult.Warning(reason, call.toolCode().capability(), false)))
+							new ToolResult.Warning(r, call.toolCode().capability(), false)))
 					.orElseGet(() -> ToolResult.succeeded(call.toolCode(), payload,
 							context.basis(), elapsed));
 

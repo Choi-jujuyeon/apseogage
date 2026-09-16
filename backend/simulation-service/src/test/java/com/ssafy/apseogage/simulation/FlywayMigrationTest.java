@@ -55,7 +55,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (23개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (26개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -67,7 +67,10 @@ class FlywayMigrationTest {
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
 					// V20 이 scenario_card_idempotency 를 추가했다 (CARD-02 멱등, S15P21A308-300).
-					.isEqualTo(23);
+					// V24 가 외부 상권 3개를 추가했다 — commercial_area_dataset ·
+					// commercial_area_stat · business_commercial_profile
+					// (AI-010-2, S15P21A308-392).
+					.isEqualTo(26);
 		}
 	}
 

@@ -61,8 +61,10 @@ class SimulationStorageMigrationTest {
 		// V23 QA-009 백테스트 배선 — simulation_job/simulation_run NOT NULL 완화 + CHECK,
 		// backtest_run/backtest_timeline 컬럼 추가, COMMENT 정정 3건.
 		// (V22·V23 은 Develop 이 먼저 V19~V21 을 가져가 원래 번호에서 밀렸다.)
+		// V24 외부 상권 참조 2개 + 사업장 상권 프로필 신설(AI-010-2, S15P21A308-392 —
+		// 기존 테이블을 건드리지 않아 앞선 checksum 이 그대로다).
 		// V1 자체는 재작성하지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(22);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(23);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -78,8 +80,9 @@ class SimulationStorageMigrationTest {
 		assertThat(flyway("latest").migrate().migrationsExecuted).isZero();
 		assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema='simulation' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.as("V5 가 job_idempotency_key 를, V20 이 scenario_card_idempotency 를 추가했다")
-				.isEqualTo("23");
+				.as("V5 가 job_idempotency_key 를, V20 이 scenario_card_idempotency 를, "
+						+ "V24 가 외부 상권 3개를 추가했다")
+				.isEqualTo("26");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('core','financial','notification')"))
 				.isEqualTo("0");
 		assertThat(scalar("SELECT count(*) FROM information_schema.columns WHERE table_schema='simulation' AND column_name IN ('run_duration_months','period_anchor','operating_policy') AND column_default IS NOT NULL"))

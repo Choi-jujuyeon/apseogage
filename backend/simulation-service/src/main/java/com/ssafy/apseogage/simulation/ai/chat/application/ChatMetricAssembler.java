@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.ai.chat.application;
 
 import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource;
+import com.ssafy.apseogage.simulation.ai.commercialarea.domain.YearQuarter;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
@@ -32,16 +33,38 @@ public class ChatMetricAssembler {
 
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-	/** 조립 결과. */
+	/**
+	 * 조립 결과.
+	 *
+	 * @param limitations <b>Backend 가 판정한</b> 한계. AI 가 만든 문구와 섞지 않고 따로
+	 *                    둔다 — 이쪽은 사실이고 저쪽은 생성물이라 신뢰도가 다르다
+	 */
 	public record Assembled(
 			List<SummaryMetric> metrics,
 			List<SummaryTimepoint> timepoints,
-			List<AnswerSource> sources) {
+			List<AnswerSource> sources,
+			List<String> limitations) {
 
 		public boolean isEmpty() {
 			return metrics.isEmpty();
 		}
 	}
+
+	/**
+	 * 외부 상권 근거를 쓴 답변에 항상 붙는 한계.
+	 *
+	 * <p><b>AI 의 판단에 맡기지 않는다.</b> 원자료가 지역 합계만 주고 점포별 분포를 주지
+	 * 않으므로 백분위를 낼 수 없는데, 말하지 않으면 사용자는 평균 비교를 순위로 오해한다.
+	 * 분포를 가정해 백분위를 만드는 것은 {@code BR-045} 가 금지한 "연결되지 않은 지표를
+	 * 추정해 채우는" 행위다 (Spec §핵심 설계 6).
+	 */
+	static final String PERCENTILE_UNAVAILABLE =
+			"외부 상권 자료는 지역 합계만 제공하고 점포별 분포를 제공하지 않습니다. "
+					+ "평균 대비 비교는 가능하지만 상위 몇 퍼센트인지는 알 수 없습니다.";
+
+	/** 평균의 분자(매출)와 분모(점포수)의 기준 분기가 다를 때 (Spec §핵심 설계 4). */
+	static final String QUARTER_MISMATCH =
+			"상권 평균은 매출과 점포수의 기준 분기가 서로 달라 계산한 값입니다.";
 
 	/**
 	 * 성공한 Tool 결과만 모아 확정 수치를 만든다.
@@ -52,6 +75,12 @@ public class ChatMetricAssembler {
 		List<SummaryMetric> metrics = new ArrayList<>();
 		List<SummaryTimepoint> timepoints = new ArrayList<>();
 		List<AnswerSource> sources = new ArrayList<>();
+		List<String> limitations = new ArrayList<>();
+
+		// 파생 지표는 Tool 두 개의 결과가 모두 있어야 만들 수 있는데 ToolExecutor 는
+		// 각 Tool 을 독립 실행한다. 그래서 여기서 붙잡아 뒀다가 루프 뒤에 합친다.
+		Map<String, Object> storePayload = null;
+		Map<String, Object> areaPayload = null;
 
 		int sourceSeq = 0;
 
@@ -64,6 +93,7 @@ public class ChatMetricAssembler {
 			String sourceId = "src_" + sourceSeq;
 
 			if (result.toolCode() == ToolCode.STORE_FINANCIAL_READ) {
+				storePayload = result.payload();
 				metrics.addAll(storeMetrics(result.payload()));
 				sources.add(AnswerSource.store(sourceId, result.basis().twinVersion()));
 			} else if (result.toolCode() == ToolCode.SIMULATION_RESULT_READ) {
@@ -82,13 +112,182 @@ public class ChatMetricAssembler {
 						text(result.payload().get("name")),
 						text(result.payload().get("scenarioId")),
 						result.basis().scenarioVersion()));
+			} else if (result.toolCode() == ToolCode.COMMERCIAL_AREA_READ) {
+				AnswerSource.External evidence = evidence(result.payload());
+				if (evidence == null) {
+					// 증적 없는 외부 수치는 내보내지 않는다. BR-045 는 제공 기관·지역·기간·
+					// 갱신 시점의 표시를 조건이 아니라 의무로 둔다 — 숫자만 보여 주면
+					// 사용자는 그것이 어느 동네·어느 시점 자료인지 모른 채 자기 가게와 비교한다.
+					// 예외를 던지지 않는 이유는 나머지 근거로 만든 답변까지 죽이기 때문이다.
+					sourceSeq--;
+					continue;
+				}
+				areaPayload = result.payload();
+				metrics.addAll(commercialAreaMetrics(result.payload()));
+				sources.add(AnswerSource.commercialArea(
+						sourceId, scopeLabel(result.payload()), evidence));
+				limitations.add(PERCENTILE_UNAVAILABLE);
+				if (Boolean.TRUE.equals(result.payload().get("storeCountQuarterMismatch"))) {
+					limitations.add(QUARTER_MISMATCH);
+				}
 			} else {
-				// COMMERCIAL_AREA_READ 는 Adapter 가 없다. 붙으면 여기에 매핑을 추가한다.
 				sourceSeq--;
 			}
 		}
 
-		return new Assembled(List.copyOf(metrics), List.copyOf(timepoints), List.copyOf(sources));
+		// 내 가게 x 상권 교차 파생. 두 근거가 모두 성공했을 때만 만든다 (Spec §핵심 설계 3).
+		SummaryMetric ratio = compareToArea(storePayload, areaPayload);
+		if (ratio != null) {
+			metrics.add(ratio);
+		}
+
+		return new Assembled(List.copyOf(metrics), List.copyOf(timepoints),
+				List.copyOf(sources), List.copyOf(limitations));
+	}
+
+	// -- 외부 상권 -----------------------------------------------------------
+
+	/**
+	 * {@code COMMERCIAL_AREA_READ} payload → 확정 수치.
+	 *
+	 * <p>요일별·시간대별·성별·연령대별 지표는 담지 않는다. 원자료에는 있지만 담으면
+	 * {@code metrics} 가 수십 개로 늘어 교차검증 대상이 커진다 — 비교 질문 하나를
+	 * 성립시키는 것이 이번 목표다 (Spec §제외 범위).
+	 */
+	private static List<SummaryMetric> commercialAreaMetrics(Map<String, Object> payload) {
+		LocalDate from = date(payload.get("periodFrom"));
+		LocalDate to = date(payload.get("periodTo"));
+		if (from == null || to == null) {
+			return List.of();
+		}
+
+		String scope = scopeLabel(payload);
+		List<SummaryMetric> out = new ArrayList<>();
+
+		Long average = number(payload.get("averageMonthlySales"));
+		if (average != null) {
+			// 점포수가 0이거나 없으면 Tool 이 null 을 담는다. 그때는 평균 지표 자체가 없다 —
+			// 0 으로 나누지도, 분모를 1 로 바꾸지도 않는다 (BR-045).
+			out.add(SummaryMetric.money("AREA_AVG_MONTHLY_SALES",
+					scope + " 점포당 월평균 매출", average, from, to));
+		}
+
+		Long storeCount = number(payload.get("storeCount"));
+		if (storeCount != null) {
+			out.add(SummaryMetric.count("AREA_STORE_COUNT",
+					scope + " 점포 수", storeCount, from, to));
+		}
+
+		return out;
+	}
+
+	/**
+	 * 외부 근거의 증적 ({@code BR-045}). 전부 Tool payload 에서 오고 AI 가 만든 값이 없다.
+	 *
+	 * <p>필수 증적이 하나라도 없으면 {@code null} 이다 — 그러면 호출자가 이 근거를 통째로
+	 * 버린다. 계약이 {@code EXTERNAL} 일 때 {@code provider}·{@code dataset}·
+	 * {@code region}·{@code period} 를 필수로 정의하므로 일부만 채워 내보낼 수 없다.
+	 */
+	private static AnswerSource.External evidence(Map<String, Object> payload) {
+		String provider = text(payload.get("provider"));
+		String dataset = text(payload.get("dataset"));
+		String regionCode = text(payload.get("adminDongCode"));
+		LocalDate from = date(payload.get("periodFrom"));
+		LocalDate to = date(payload.get("periodTo"));
+
+		if (provider == null || dataset == null || regionCode == null || from == null || to == null) {
+			return null;
+		}
+
+		return new AnswerSource.External(
+				provider, dataset, regionCode,
+				text(payload.get("adminDongName")),
+				from, to,
+				offsetDateTime(payload.get("sourceUpdatedAt")),
+				offsetDateTime(payload.get("retrievedAt")),
+				"STALE".equals(payload.get("freshness")),
+				text(payload.get("datasetUrl")));
+	}
+
+	/** "성수2가3동 한식음식점" — 어느 동네·어느 업종과 비교했는지가 답변의 전제다. */
+	private static String scopeLabel(Map<String, Object> payload) {
+		String region = text(payload.get("adminDongName"));
+		String industry = text(payload.get("serviceIndustryName"));
+		return (region == null ? "우리 지역" : region)
+				+ " " + (industry == null ? "동종업종" : industry);
+	}
+
+	/**
+	 * 내 가게 매출 ÷ 상권 평균 — <b>Backend 가 계산한다</b> (Spec §핵심 설계 3).
+	 *
+	 * <p>이 지표가 없으면 비교 질문이 <b>구조적으로 실패한다.</b> 두 값만 넘기고 AI 가
+	 * 나누게 두면 그 결과는 {@code ChatSafeContext.metrics} 에 없는 숫자이고,
+	 * {@code SummaryVerifier} 가 불일치로 잡아 재생성 1회 뒤 {@code DISCARDED} 가 된다.
+	 *
+	 * <p>비교 대상은 <b>상권 기준 분기와 겹치는 달</b>만이다. 겹치는 달이 없으면 만들지
+	 * 않는다 — 2026년 3분기 매출을 2025년 4분기 상권 평균과 나눈 값은 의미가 없다.
+	 *
+	 * <p>단위는 {@code PERCENT} 다. {@code 140.0} 이 "평균의 1.4배" 다.
+	 * {@code MetricUnit} 에 새 값을 만들지 않는다.
+	 *
+	 * @return 비교 지표. 어느 한쪽 근거가 없거나 겹치는 달이 없으면 {@code null}
+	 */
+	private static SummaryMetric compareToArea(
+			Map<String, Object> storePayload, Map<String, Object> areaPayload) {
+
+		if (storePayload == null || areaPayload == null) {
+			return null;
+		}
+
+		Long areaAverage = number(areaPayload.get("averageMonthlySales"));
+		if (areaAverage == null || areaAverage <= 0) {
+			return null;
+		}
+
+		YearQuarter quarter = YearQuarter.parse(text(areaPayload.get("baseYearQuarter")));
+		if (quarter == null) {
+			return null;
+		}
+
+		long total = 0L;
+		int months = 0;
+		YearMonth earliest = null;
+		YearMonth latest = null;
+
+		for (Map<String, Object> row : rows(storePayload.get("monthly"))) {
+			String label = text(row.get("month"));
+			Long sales = number(row.get("sales"));
+			if (label == null || sales == null) {
+				continue;
+			}
+			YearMonth month;
+			try {
+				month = YearMonth.parse(label);
+			} catch (DateTimeParseException e) {
+				continue;
+			}
+			if (!quarter.contains(month)) {
+				continue;
+			}
+			total += sales;
+			months++;
+			if (earliest == null || month.isBefore(earliest)) {
+				earliest = month;
+			}
+			if (latest == null || month.isAfter(latest)) {
+				latest = month;
+			}
+		}
+
+		if (months == 0) {
+			return null;
+		}
+
+		double ratio = (total / months) * 100.0 / areaAverage;
+
+		// 기간은 내 가게 쪽이다. 상권 쪽 기준 기간은 sources[].period 로 따로 표시된다 (BR-045).
+		return SummaryMetric.percent("STORE_VS_AREA_AVG_RATIO",
+				"상권 평균 대비 내 가게 매출", ratio, earliest.atDay(1), latest.atEndOfMonth());
 	}
 
 	/**
@@ -257,6 +456,27 @@ public class ChatMetricAssembler {
 			return out;
 		}
 		return List.of();
+	}
+
+	/**
+	 * payload 의 시각을 읽는다.
+	 *
+	 * <p>{@code sources[].updatedAt}·{@code retrievedAt} 은 계약이 {@code datetime} 으로
+	 * 정의하므로 날짜로 낮추지 않는다 — "오늘 조회함" 과 "10:05:03 에 조회함" 은
+	 * 재현 가능성이 다르다 ({@code FR-AI-014}).
+	 */
+	private static OffsetDateTime offsetDateTime(Object value) {
+		if (value instanceof OffsetDateTime odt) {
+			return odt;
+		}
+		if (value instanceof CharSequence cs) {
+			try {
+				return OffsetDateTime.parse(cs.toString().trim());
+			} catch (DateTimeParseException e) {
+				return null;
+			}
+		}
+		return null;
 	}
 
 	private static Long number(Object value) {
