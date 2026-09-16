@@ -103,7 +103,8 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
 				.thenReturn(List.of(
 						new SuggestionCandidate("cnd_1", 1, "현금 부족 없이 월말 목표 미달이 가장 작음",
-								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L)));
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L,
+								"광고 실행이 2026-12로 미뤄집니다.")));
 		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
 				CardSnapshot.builder().cardId("card_a").title("광고").build()));
 
@@ -121,6 +122,32 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				.as("2_900_000 - 2_000_000(row.minimumMonthEndBalance)").isEqualTo(900_000L);
 		assertThat(s.get("rank")).isEqualTo(1);
 		assertThat(s.get("evidence")).isEqualTo(List.of("현금 부족 없이 월말 목표 미달이 가장 작음"));
+		assertThat(s.get("tradeoffs"))
+				.as("AI-005 — 탐색 완료 시점에 저장한 문장이다. 조회 때 만들지 않는다")
+				.isEqualTo(List.of("광고 실행이 2026-12로 미뤄집니다."));
+	}
+
+	@Test
+	@DisplayName("AI-005 — 설명이 없는 후보의 tradeoffs 는 null 이다. 빈 배열로 채우지 않는다")
+	void tradeoffsIsNullWhenNoNarrationWasStored() {
+		// 빈 배열이면 "고려할 점이 없다" 로 읽히는데, 사실은 "아직 만들지 않았다" 다 (BR-007).
+		// 설명은 관점별 추천안(최대 2개)에만 붙으므로 여기 실리는 10개 중 나머지는 null 이다.
+		String snapshot = """
+				{"operatingPolicy":{"profileType":"KEEP_RESERVE"}}""";
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID)).thenReturn(Optional.of(baseRow(snapshot)));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of(
+						new SuggestionCandidate("cnd_1", 1, "reason",
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L, null)));
+		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
+				CardSnapshot.builder().cardId("card_a").title("광고").build()));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		@SuppressWarnings("unchecked")
+		List<Map<String, Object>> suggestions = (List<Map<String, Object>>) body.get("improvementSuggestions");
+		assertThat(suggestions.get(0).get("tradeoffs")).isNull();
 	}
 
 	@Test
@@ -135,7 +162,7 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
 				.thenReturn(List.of(
 						new SuggestionCandidate("cnd_1", 1, "reason",
-								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L)));
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L, null)));
 		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
 				CardSnapshot.builder().cardId("card_a").title("광고").build()));
 

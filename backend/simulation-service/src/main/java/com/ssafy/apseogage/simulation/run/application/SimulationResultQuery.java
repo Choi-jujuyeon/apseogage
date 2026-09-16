@@ -290,7 +290,17 @@ public class SimulationResultQuery {
 			Long baselineMinimumMonthEnd = row.minimumMonthEndBalance();
 			s.put("minimumBalanceDelta",
 					baselineMinimumMonthEnd == null ? null : c.minimumBalance() - baselineMinimumMonthEnd);
-			s.put("tradeoffs", null);
+			// AI-005 — 탐색 완료 시점에 저장한 문장을 그대로 싣는다 (S15P21A308-296, V21).
+			//
+			// OPT-02 plans[].tradeOff 와 **같은 후보의 같은 값**이다. 두 화면이 같은 제안을
+			// 두고 하나는 설명하고 하나는 비워 두면 사용자는 다른 것으로 읽는다.
+			//
+			// 계약이 array 라 한 문장을 담아 보낸다. 없으면 null 이다 — 빈 배열로 채우면
+			// "고려할 점이 없다"로 읽히는데, 사실은 "아직 만들지 않았다"다 (BR-007).
+			//
+			// 설명은 관점별 추천안(selected=true, 최대 2개)에만 붙는다. 여기 실리는 최대
+			// 10개 중 나머지는 null 로 남는다 — 후보마다 LLM 을 부르면 탐색 한 번에 10회다.
+			s.put("tradeoffs", c.tradeOff() == null ? null : List.of(c.tradeOff()));
 			s.put("evidence", List.of(c.selectionReason()));
 			s.put("limitations", List.of());
 			s.put("rank", c.rankNo());

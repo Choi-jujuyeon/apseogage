@@ -18,6 +18,7 @@ Purpose = Literal[
     "RESULT_EXPLANATION",
     "ANOMALY_EXPLANATION",
     "SETTLEMENT_ASSUMPTION_REVIEW",
+    "PLAN_TRADEOFF",
 ]
 
 
@@ -102,6 +103,15 @@ class NarrativeResponse(Strict):
     limitations: list[str] = Field(default_factory=list)
     followUpQuestions: list[str] = Field(default_factory=list)
     sections: dict[str, str] = Field(default_factory=dict)
+    #: `PLAN_TRADEOFF`(`AI-005`) 전용 — 사용자가 실제로 해야 할 일.
+    #:
+    #: `sections` 안이 아니라 최상위에 둔다. `sections` 는 `dict[str, str]` 이고
+    #: 문단 하나가 문자열 하나라는 것이 그 타입의 뜻이다 — 거기에 배열을 넣으려면
+    #: 값 타입을 느슨하게 풀어야 하고, 그러면 `AI-06` 의 세 문단도 같이 풀린다.
+    #:
+    #: `body` 에 담지 않는 이유: `body` 는 "상황 설명 문단"이고 이쪽은 "할 일"이다.
+    #: 같은 칸에 담으면 소비자가 설명과 행동을 구분할 수 없다.
+    actions: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _requires_headline_or_sections(self) -> "NarrativeResponse":

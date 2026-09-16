@@ -220,6 +220,7 @@ public class JdbcOptimizationRunRepository {
 				"""
 				SELECT oc.public_id, oc.rank_no, oc.selected, oc.perspective, oc.is_duplicate,
 				       oc.selection_reason, oc.modified_conditions::text AS modified_conditions,
+				       oc.trade_off, oc.actions::text AS actions,
 				       sr.public_id AS result_public_id, sr.minimum_balance, sr.safety_margin,
 				       sr.ending_balance, sr.first_cash_gap_at
 				FROM simulation.optimization_candidate oc
@@ -239,7 +240,8 @@ public class JdbcOptimizationRunRepository {
 						rs.getObject("safety_margin") == null ? null : rs.getLong("safety_margin"),
 						rs.getObject("ending_balance") == null ? null : rs.getLong("ending_balance"),
 						rs.getTimestamp("first_cash_gap_at") == null ? null
-								: rs.getTimestamp("first_cash_gap_at").toInstant()));
+								: rs.getTimestamp("first_cash_gap_at").toInstant(),
+						rs.getString("trade_off"), readActions(rs.getString("actions"))));
 
 		return Optional.of(run.withCandidates(candidates));
 	}
@@ -266,8 +268,8 @@ public class JdbcOptimizationRunRepository {
 		return jdbc.query(
 				"""
 				SELECT oc.public_id AS candidate_public_id, oc.rank_no, oc.selection_reason,
-				       oc.modified_conditions::text AS modified_conditions, sr.public_id AS result_public_id,
-				       sr.minimum_balance
+				       oc.modified_conditions::text AS modified_conditions, oc.trade_off,
+				       sr.public_id AS result_public_id, sr.minimum_balance
 				FROM simulation.optimization_candidate oc
 				JOIN simulation.optimization_run r ON r.optimization_run_id = oc.optimization_run_id
 				JOIN simulation.simulation_result sr ON sr.simulation_result_id = oc.simulation_result_id
@@ -291,7 +293,8 @@ public class JdbcOptimizationRunRepository {
 				(rs, rowNum) -> new SuggestionCandidate(
 						rs.getString("candidate_public_id"), rs.getInt("rank_no"),
 						rs.getString("selection_reason"), readModifiedConditions(rs.getString("modified_conditions")),
-						rs.getString("result_public_id"), rs.getLong("minimum_balance")));
+						rs.getString("result_public_id"), rs.getLong("minimum_balance"),
+						rs.getString("trade_off")));
 	}
 
 	/**
@@ -304,7 +307,8 @@ public class JdbcOptimizationRunRepository {
 	 */
 	public record SuggestionCandidate(
 			String candidatePublicId, int rankNo, String selectionReason,
-			Map<String, String> modifiedConditions, String resultPublicId, long minimumBalance) {
+			Map<String, String> modifiedConditions, String resultPublicId, long minimumBalance,
+			String tradeOff) {
 	}
 
 	private static Map<String, String> readModifiedConditions(String json) {
@@ -312,6 +316,44 @@ public class JdbcOptimizationRunRepository {
 			return Map.of();
 		}
 		return JSON.readValue(json, Map.class);
+	}
+
+	/** {@code actions} — {@code V21} 이전 행은 {@code NULL} 이다. 그때는 빈 목록이다. */
+	@SuppressWarnings("unchecked")
+	private static List<String> readActions(String json) {
+		if (json == null) {
+			return List.of();
+		}
+		return JSON.readValue(json, List.class);
+	}
+
+	/**
+	 * 추천안의 Trade-off·실행 행동을 채운다 ({@code AI-005}, {@code S15P21A308-296}).
+	 *
+	 * <p><b>탐색 결과 저장과 같은 트랜잭션에 두지 않는다.</b> 이 값은 LLM 호출로 만들어지고,
+	 * 그 호출이 느리거나 실패해도 이미 확정된 탐색 결과를 되돌릴 이유가 없다 (Spec §예외상황 4).
+	 *
+	 * <p>목록에 없는 후보는 건드리지 않는다 — {@code NULL} 로 남는 것이 "설명하지 않았다"다.
+	 *
+	 * @param narrationsByCandidateId 후보 공개 ID → {@code (tradeOff, actions)}
+	 */
+	public void updatePlanNarrations(Map<String, PlanNarrationRow> narrationsByCandidateId) {
+		for (Map.Entry<String, PlanNarrationRow> e : narrationsByCandidateId.entrySet()) {
+			jdbc.update(
+					"""
+					UPDATE simulation.optimization_candidate
+					   SET trade_off = :tradeOff, actions = CAST(:actions AS jsonb)
+					 WHERE public_id = :publicId
+					""",
+					new MapSqlParameterSource()
+							.addValue("tradeOff", e.getValue().tradeOff())
+							.addValue("actions", JSON.writeValueAsString(e.getValue().actions()))
+							.addValue("publicId", e.getKey()));
+		}
+	}
+
+	/** {@link #updatePlanNarrations} 입력 1건. */
+	public record PlanNarrationRow(String tradeOff, List<String> actions) {
 	}
 
 	/**
@@ -349,10 +391,20 @@ public class JdbcOptimizationRunRepository {
 	 * 있을 때만 채워진다(추천안 + Job 소유 관점 개선안 최대 10개뿐, OQ-049 D1) — 나머지는 전부
 	 * {@code null}이다.
 	 */
+	/**
+	 * @param tradeOff 감수해야 하는 점 ({@code AI-005}, {@code V21}). 설명이 없으면 {@code null} —
+	 *     빈 문자열이 아니다. "설명했는데 내용이 없다"와 "설명하지 않았다"는 다르다
+	 * @param actions  실행 행동. 설명이 없으면 빈 목록
+	 */
 	public record PersistedCandidate(
 			String candidateId, int rankNo, boolean selected, String perspective, boolean isDuplicate,
 			String selectionReason, Map<String, String> modifiedConditions, String resultPublicId,
-			Long minimumBalance, Long safetyMargin, Long endingBalance, Instant firstCashGapAt) {
+			Long minimumBalance, Long safetyMargin, Long endingBalance, Instant firstCashGapAt,
+			String tradeOff, List<String> actions) {
+
+		public PersistedCandidate {
+			actions = List.copyOf(java.util.Objects.requireNonNullElse(actions, List.of()));
+		}
 	}
 
 	/**
