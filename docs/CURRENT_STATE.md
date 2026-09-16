@@ -8,31 +8,34 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 
 ### 완료한 범위
 
+> [!IMPORTANT]
+> **기능은 아직 동작하지 않는다.** `TwinBasisPort` 구현체가 없어 **모든 요청이
+> `UNAVAILABLE`** 이다. 아래 "완료" 는 <b>각 계층의 코드와 검증이 끝났다</b>는 뜻이지
+> 기능이 쓸 수 있다는 뜻이 아니다. 차단 요인 둘 — **`TwinBasisPort` 구현**(선행 대기
+> `FIN-I01` 합의)과 **`SimPick` 화면 연결**. 2026-09-16 리뷰 지적.
+
 | 단계 | 상태 |
 |---|---|
 | AI Service `AI-I05` | **완료** — 계약 문서·스키마·프롬프트·라우트·테스트 |
 | Scenario `SIM-I05` | **완료** — 계약 문서·도메인 7·검증기·서비스·컨트롤러·AI 어댑터 + 조립기·가드·컨트롤러·프론트 대조 테스트 |
 | Gateway 공개 라우트 | **완료** — 컨트롤러·REST 클라이언트·오류 변환·테스트 22건 |
-| 프론트 결선 | **로직 완료 · 화면 미착수** — `suggestions` 상태 기계와 어댑터는 있고, `SimPick` 의 표시·효과 폼 연결은 남았다 |
+| 프론트 결선 | **로직 완료 · 화면 미착수** — `suggestions` 상태 기계·어댑터·HTTP 경계 테스트는 있고, `SimPick` 의 표시·효과 폼 연결은 남았다 |
 | `endpoints/card.md` 갱신 | **완료** — `context` nullable·구현 메모 9개·검증 항목 7개 |
+| **`TwinBasisPort` 구현** | **미착수 — 기능 차단 요인.** 코드에 명시된 의도적 미구현이지만, 이것이 없으면 서버는 항상 `UNAVAILABLE` 이다 |
 
-### 실행한 테스트 (2026-09-16 갱신)
+### 실행한 테스트 (2026-09-16 · Docker 환경에서 재실행)
 
-- AI Service `pytest` 전체 — **184 passed** *(이전 세션. 이번 환경에서는 못 돌렸다 — 아래 환경 메모)*
-- `:simulation-service:test --tests '*cardrecommendation*'` — **90건, 실패·건너뜀 0**
-- `:simulation-service:test` 전체 — 1469건 중 **253건 실패. 전부 Docker 부재**
-  (`Could not find a valid Docker environment`)와 그 여파인 `ApplicationContext` 기동 실패다.
-  실패 클래스를 전수 확인했고 그 둘로 설명되지 않는 것은 **0개**
-- `:gateway-api:test` 전체 — 399건 중 **10건 실패. 같은 Docker 원인.** 설명 안 되는 실패 0개
-- 프론트 `typecheck`·`oxlint`·`vitest` 전체 — **658건 통과** (신규 21 포함)
+- `:simulation-service:test` **전체 1628건 — 실패·오류 0**
+- `:gateway-api:test` **전체 399건 — 실패·오류 0** (OpenAPI 계약 테스트 포함)
+- `build/openapi.json` 추출 확인, 새 라우트가 문서에 들어갔다
+- `npm run api:types:file` 로 프론트 생성 타입 갱신 — **123줄 추가만, 삭제 없음**
+- 프론트 `typecheck`·`oxlint`·`vitest` — **667건 통과**, 신규 lint 경고 없음
 
-**이 환경에서 확인하지 못한 것 — Docker 가 없다.**
+앞선 세션의 "Docker 부재로 253건·10건 실패" 는 **해소됐다.** 남은 미검증은 아래 둘뿐이다.
 
-- `OpenApiSpecTest` 가 못 돌아 **`build/openapi.json` 이 없다.** 새 Gateway 라우트가 OpenAPI
-  문서에 어떻게 나오는지 미확인이고, 프론트 생성 타입(`shared/api/schema.d.ts`)도 갱신하지
-  못했다. Docker 환경에서 `CardOpenApiContractTest`·`OpenApiSpecTest` 를 **반드시** 다시 돌리고
-  `npm run api:types:file` 로 타입을 다시 뽑아야 한다
-- 통합·마이그레이션 테스트 전부 미검증
+- AI Service `pytest` — 이 환경에 **Python 3.12 가 없어** 못 돌렸다 (아래 환경 메모).
+  이전 세션의 184 passed 가 마지막 기록이다
+- 브라우저 E2E·원격 CI
 
 ### 설계상 굳힌 것
 
@@ -55,12 +58,33 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 2. ~~Gateway 공개 라우트~~ — **완료.** `422 EXTERNAL_CONTEXT_CONSENT_REQUIRED` 를
    Gateway `ErrorCode` 에 새로 더했다 (`CARD-09` 에 없던 갈래)
 3. 프론트 — **로직 완료, 화면 남음.** `features/card-library/recommendation.ts` 가
-   늦은 응답 폐기와 값 빈 효과 폼 초안을 갖는다. **`SimPick` 의 `suggestions` 표시와
-   효과 폼 연결이 남았다** — 이 slice 는 규약상 마크업을 갖지 않으므로 화면 담당이 정한다
+   늦은 응답 폐기와 값 빈 효과 폼 초안을 갖고, `recommenderApi.test.ts` 가 어댑터 HTTP
+   경계를 덮는다. **`SimPick` 의 `suggestions` 표시와 효과 폼 연결이 남았다** — 이 slice 는
+   규약상 마크업을 갖지 않으므로 화면 담당이 정한다
 4. ~~`endpoints/card.md` 갱신~~ — **완료**
-5. 전체 회귀 4종과 Spec·코드·테스트 대조 — **Docker 환경에서 다시** (위 "확인하지 못한 것")
+5. ~~전체 회귀~~ — **완료** (Docker 환경, 위 테스트 절)
+6. **`TwinBasisPort` 구현 — 기능 차단 요인.** 선행 대기의 `FIN-I01` 합의가 풀려야 한다.
+   지금은 이것이 없어 서버가 항상 `UNAVAILABLE` 이므로, 위 "완료" 들을 기능 완료로 읽으면 안 된다
 
-#### 이번에 고친 것 · 새로 안 것
+#### 2026-09-16 리뷰에서 고친 것 — 4건 지적 + 같은 부류 1건
+
+전부 사실이었다. 넷 중 셋이 **`Set.of`/`List.of` 의 `contains(null)` 이 NPE** 라는 한
+뿌리에서 나왔다.
+
+- **미연결 응답 전에 입력 검증** — `twinBasis == null` 조기 반환이 검증보다 앞에 있어,
+  포트가 없는 **현재 모든 요청**에서 계약의 `400`·`422` 가 죽어 있었다. 주석은
+  "형식은 Twin 조회 전에 본다" 였지만 도달하지 않았다
+- **`direction` 누락이 NPE** — `needsRateBasis` 를 고치며 같은 파일의 형제를 놓쳤다
+- **프론트가 `sourceRefs` 를 버렸다** — 타입에 선언조차 없어 변환에서 유실됐다.
+  화면이 매장 근거와 일반 가설을 구분할 수 없게 된다 (`BR-042`)
+- **네트워크 장애가 비가용으로 변환되지 않았다** — `shared/api/client.ts` 의 `send` 가
+  `fetch` 를 그대로 반환해 연결 실패의 `TypeError` 가 `ApiError` 로 감싸이지 않는다.
+  기존 `createCard10Classifier` 에도 같은 구멍이 있어 함께 맞췄다
+- **(추가로 찾음) `sourceKey` 누락이 `500` 이었다** — `allowedSourceKeys().contains(null)`
+  도 NPE 이고 이 판정은 `narrate` 의 try 밖이라, AI 가 출처를 빠뜨리면 화면이 막혔다
+  (`FR-AI-013` 위반). 폐기 대상이지 내부 오류가 아니다
+
+#### 그 전에 고친 것 · 새로 안 것
 
 - **`needsRateBasis(null)` 이 `NullPointerException` 이었다.** `Set.of` 는 `contains(null)`
   에서 던진다. `supports` 는 null-safe 한데 이쪽만 아니어서 규약이 갈라져 있었다. 현재
@@ -103,6 +127,10 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 `uv` 도 `py` 런처도 없다. `uv.lock` 이 있으므로 `uv` 를 설치해 `uv sync` 하는 것이
 이전 세션과 같은 의존성을 재현하는 경로다. **AI Service 의 pytest 184 건은 이걸 풀기
 전에는 돌릴 수 없다.** Java 쪽(Java 21, 루트 `gradlew`)은 영향 없이 바로 된다.
+
+*2026-09-16 추가* — **Docker 는 이제 된다.** `docker` CLI 는 PATH 에 없지만 Docker Desktop
+이 떠 있어 `\.\pipe\docker_engine` 로 Testcontainers 가 붙는다. Gradle 통합·마이그레이션
+테스트를 그대로 돌릴 수 있다.
 
 ## 2026-09-16 14:27 KST · S15P21A308-267 / BE-019 Twin 버전·Snapshot 관리
 
