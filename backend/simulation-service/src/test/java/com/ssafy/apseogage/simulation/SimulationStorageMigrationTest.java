@@ -55,9 +55,10 @@ class SimulationStorageMigrationTest {
 		// V15 optimization_run 탐색 근거·결과 상태(BE-033) · V16 optimization_run.reduction_rounds(AI-003) ·
 		// V18 simulation_run.run_type COMMENT 교정(BE-044 — COMMENT 한 줄이라 기존 checksum 불변) ·
 		// V19 simulation_job.unit 에 ROUND 추가(AI-012 축소 진행 기록) ·
-		// V20 scenario_card_idempotency 신설(CARD-02 멱등, S15P21A308-300 — 기존 테이블을 건드리지 않는다).
+		// V20 scenario_card_idempotency 신설(CARD-02 멱등, S15P21A308-300 — 기존 테이블을 건드리지 않는다) ·
+		// V21 optimization_candidate.trade_off·actions(AI-005 추천안 설명).
 		// V1 자체는 재작성하지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(19);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(20);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();

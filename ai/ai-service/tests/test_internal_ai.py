@@ -580,6 +580,65 @@ class TestErrorBoundary:
         assert client.get("/health").status_code == 200
 
 
+class TestPlanTradeOffSections:
+    """`AI-005` 추천안 Trade-off·실행 행동 (`S15P21A308-296`).
+
+    `OPT-02` `plans[].tradeOff` 와 `plans[].actions` 두 자리로 나뉘어 들어간다.
+    `actions` 는 배열이라 `sections`(`dict[str, str]`) 안에 담을 수 없다 — 담으려면
+    값 타입을 풀어야 하고 그러면 `AI-06` 의 세 문단까지 같이 느슨해진다.
+    """
+
+    REQUEST = {**NARRATIVE_REQUEST, "purpose": "PLAN_TRADEOFF"}
+
+    OK = {
+        "sections": {"tradeOff": "장비 구매가 2026-12로 미뤄지는 대신 직원 채용은 그대로 유지됩니다."},
+        "actions": ["장비 구매 계약을 2026-12로 조정합니다."],
+    }
+
+    def test_uses_its_own_schema(self):
+        fake = use(FakeLlm(self.OK))
+        client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert fake.last_schema["required"] == ["sections", "actions"]
+        assert list(fake.last_schema["properties"]["sections"]["properties"]) == ["tradeOff"]
+        # 이 계약이 쓰지 않는 것을 요구하면 모델이 같은 내용을 두 번 쓴다.
+        assert "headline" not in fake.last_schema["properties"]
+        assert "followUpQuestions" not in fake.last_schema["properties"]
+
+    def test_reaches_the_consumer(self):
+        use(FakeLlm(self.OK))
+        res = client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert res.status_code == 200
+        body = res.json()
+        assert body["sections"]["tradeOff"].startswith("장비 구매가")
+        assert body["actions"] == ["장비 구매 계약을 2026-12로 조정합니다."]
+
+    def test_blank_trade_off_is_not_a_success(self):
+        """감수할 점이 비면 `503` 이다 — 빈 설명을 정상으로 내보내지 않는다."""
+        use(FakeLlm({"sections": {"tradeOff": ""}, "actions": []}))
+        res = client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert res.status_code == 503
+        assert res.json()["code"] == "AI_UNAVAILABLE"
+
+    def test_guide_forbids_declaring_it_optimal(self):
+        """`FR-AI-009` — 하나의 안을 절대적인 최적안으로 강요하지 않는다."""
+        fake = use(FakeLlm(self.OK))
+        client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert "최적" in fake.last_user
+        assert "선택은 사용자가 합니다" in fake.last_user
+
+    def test_guide_forbids_the_three_unmeasured_metrics(self):
+        """항상 0 인 값을 언급하면 미측정이 참으로 나간다 — 교차검증은 0 과 0 이 같다."""
+        fake = use(FakeLlm(self.OK))
+        client.post("/internal/ai/narratives", json=self.REQUEST)
+
+        assert "추가 금융비용" in fake.last_user
+        assert "신규 부채" in fake.last_user
+
+
 class TestResultExplanationSections:
     """`AI-06` 이 요구하는 **이름 붙은 문단** (`S15P21A308-294`).
 

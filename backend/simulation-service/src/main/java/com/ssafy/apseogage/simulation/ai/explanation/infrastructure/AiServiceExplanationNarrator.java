@@ -165,13 +165,25 @@ public class AiServiceExplanationNarrator implements ExplanationNarrator {
 			}
 		}
 
+		if (safe.suggestion() == null) {
+			sb.append("\n[개선안] 제공되지 않는다. sections.whatIf 를 빈 문자열로 두어라.\n");
+		} else {
+			// Engine 이 저장한 후보를 그대로 옮긴 것이다 (BR-013). 바꿀 것은 문구 그대로,
+			// 금액은 확정 수치에 실린 값이라 둘 다 인용해도 교차검증을 통과한다.
+			sb.append("\n[개선안]\n")
+					.append("- 바꿀 것: ").append(safe.suggestion().change()).append('\n')
+					.append("- 적용 시 월별 최저 잔액: ")
+					.append(safe.suggestion().improvedMinimumBalance()).append("원\n");
+		}
+
 		sb.append("""
 
 				[작성 규칙]
 				- sections.when: 언제 문제가 생기는지. 위 확정 시점만 인용한다.
 				  "없음" 인 시점은 날짜를 쓰지 말고 발생하지 않는다고 적는다.
 				- sections.howMuch: 얼마가 부족한지. 위 확정 수치만 인용한다.
-				- sections.whatIf: 개선안 근거가 제공되지 않았으므로 비워 둔다.
+				- sections.whatIf: 위 [개선안] 이 있으면 그것만 인용해 한 문장으로 쓴다.
+				  제공되지 않았으면 빈 문자열로 둔다. 다른 개선안을 지어내지 마라.
 				- 확정 수치·시점에 없는 숫자와 날짜를 만들지 마라. 하나라도 있으면 전부 폐기된다.
 				- 앞으로의 전망을 예측하지 마라.
 				""");

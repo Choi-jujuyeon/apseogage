@@ -77,7 +77,9 @@ class ScenarioPreviewServiceTest {
 	}
 
 	private Preview preview(Long expectedScenarioVersion) {
-		return service.preview(SCOPE, SCENARIO_ID, TWIN_VERSION, expectedScenarioVersion, 7L, "req-1");
+		Preview preview = service.preview(SCOPE, SCENARIO_ID, TWIN_VERSION, expectedScenarioVersion, 7L, "req-1");
+		assertThat(twins.requestedByUserId()).isEqualTo(7L);
+		return preview;
 	}
 
 	// ── 정상 흐름 ────────────────────────────────────────────

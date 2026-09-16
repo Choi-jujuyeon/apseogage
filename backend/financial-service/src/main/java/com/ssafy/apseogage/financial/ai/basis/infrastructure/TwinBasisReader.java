@@ -30,6 +30,11 @@ import org.springframework.stereotype.Component;
  *
  * <p>{@code business_id} 와 {@code store_id} 를 조건에 함께 넣는다. DB 계정 권한은
  * 스키마 단위라 사업장을 구분하지 못한다 — 격리는 이 WHERE 절이 한다 ({@code NFR-007}).
+ *
+ * <p><b>{@code IS NOT DISTINCT FROM} 인 이유</b> — {@code financial_twin.store_id} 가
+ * V12 부터 NULL 을 허용한다 (OI-040). 매장 없는 사업장의 공용 Twin 이 그 값이다.
+ * {@code = :storeId} 로 두면 {@code NULL = NULL} 이 참이 아니라 공용 Twin 을 조용히
+ * 못 찾는다. 범위가 정확히 일치하는 Twin 만 본다.
  */
 @Component
 public class TwinBasisReader {
@@ -53,7 +58,7 @@ public class TwinBasisReader {
 			  JOIN financial.financial_twin_version v
 			    ON v.financial_twin_id = t.financial_twin_id
 			 WHERE t.business_id = :businessId
-			   AND t.store_id    = :storeId
+			   AND t.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
 			 ORDER BY v.version_no DESC
 			 LIMIT 1
 			""";
@@ -76,7 +81,7 @@ public class TwinBasisReader {
 			  JOIN financial.financial_twin_version v
 			    ON v.financial_twin_id = t.financial_twin_id
 			 WHERE t.business_id     = :businessId
-			   AND t.store_id        = :storeId
+			   AND t.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
 			   AND v.twin_version_id = :versionId
 			""";
 

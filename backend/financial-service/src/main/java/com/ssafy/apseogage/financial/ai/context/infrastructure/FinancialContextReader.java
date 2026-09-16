@@ -35,6 +35,13 @@ public class FinancialContextReader {
 	 *
 	 * <p>{@code business_id} 와 {@code store_id} 를 함께 넣는다. DB 계정 권한은 스키마
 	 * 단위라 사업장을 구분하지 못한다 — 격리는 이 조건이 한다 (`NFR-007`).
+	 *
+	 * <p><b>{@code IS NOT DISTINCT FROM} 인 이유</b> — {@code financial_twin.store_id} 가
+	 * V12 부터 NULL 을 허용한다 (OI-040). 매장 없는 사업장의 공용 Twin 이 그 값이다.
+	 * {@code = :storeId} 로 두면 PostgreSQL 에서 {@code NULL = NULL} 이 참이 아니라
+	 * 공용 Twin 을 <b>조용히 못 찾는다</b> — 오류가 아니라 빈 결과라서 눈에 띄지 않는다.
+	 * {@code storeId} 가 있으면 기존과 같고, {@code null} 이면 공용 Twin 을 찾는다.
+	 * 범위가 정확히 일치하는 Twin 만 본다 — 매장 Twin 을 공용의 대체로 쓰지 않는다.
 	 */
 	private static final String VERSION_SQL = """
 			SELECT v.twin_version_id, v.version_no, v.as_of_at, v.source_synced_at,
@@ -44,7 +51,7 @@ public class FinancialContextReader {
 			  JOIN financial.financial_twin_version v
 			    ON v.financial_twin_id = t.financial_twin_id
 			 WHERE t.business_id = :businessId
-			   AND t.store_id    = :storeId
+			   AND t.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
 			 ORDER BY v.version_no DESC
 			 LIMIT 1
 			""";

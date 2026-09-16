@@ -210,7 +210,8 @@ public class SimulationJobIntake {
 				canonicalInput,
 				triggerType,
 				now,
-				now);
+				now,
+				command.requestedByUserId());
 		repository.save(job);
 		mapKeyTo(command, jobType, requestHash, job);
 
@@ -469,7 +470,14 @@ public class SimulationJobIntake {
 	 */
 	public record IntakeCommand(long businessId, long storeId, String scenarioId,
 			JobType jobType, long scenarioVersion, long twinVersion, Map<String, Object> input,
-			String idempotencyKey, String requestId, String trigger) {
+			String idempotencyKey, String requestId, String trigger, Long requestedByUserId) {
+		/** System events and legacy internal callers have no authenticated actor. */
+		public IntakeCommand(long businessId, long storeId, String scenarioId,
+				JobType jobType, long scenarioVersion, long twinVersion, Map<String, Object> input,
+				String idempotencyKey, String requestId, String trigger) {
+			this(businessId, storeId, scenarioId, jobType, scenarioVersion, twinVersion, input,
+					idempotencyKey, requestId, trigger, null);
+		}
 	}
 
 	/**

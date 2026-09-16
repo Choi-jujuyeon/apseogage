@@ -35,13 +35,21 @@ public interface TwinSnapshotPort {
 	 * (BR-007).
 	 *
 	 * @param minimumReserve 접수 시 고정한 최소 유지 잔액. Twin Snapshot 에는 없어 호출자가 넘긴다 (BR-006)
+	 * @param requestedByUserId 접수 시 인증된 실행 사용자. 없으면 HTTP 어댑터가 호출 전에 거절한다
 	 * @throws TwinUnavailableException Financial 연결 불가·타임아웃·5xx — 재시도 가능
 	 * @throws TwinNotFoundException 그 버전이 없다 — 재시도해도 같다
 	 * @throws IllegalArgumentException FIN-I01 응답이 계약과 다르거나, 12개월 월별 전망 입력이
 	 *     불완전하다(OQ-031). 재시도해도 같은 결과라 {@code INVALID_JOB_INPUT}으로 옮긴다
 	 */
 	ProjectionInputs fetchProjectionInputs(
-			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId);
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId,
+			Long requestedByUserId);
+
+	/** Legacy callers have no actor; the HTTP adapter must reject them without fabricating one. */
+	default ProjectionInputs fetchProjectionInputs(
+			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId) {
+		return fetchProjectionInputs(businessId, storeId, twinVersion, minimumReserve, requestId, null);
+	}
 
 	/**
 	 * @param twinVersionId Financial 내부 PK (OQ-014)

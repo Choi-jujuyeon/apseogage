@@ -51,6 +51,10 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 
 헤더: `X-User-Id`·`X-Business-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
 
+사용자 실행 Job은 인증된 요청자를 접수 시 `requested_by_user_id`에 고정하고 worker의
+FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자를 유지한다. 사용자 맥락이
+없는 구 Job·자동 재평가에 임의 사용자 ID를 넣지 않는다. 시스템 실행 권한 계약은 별도 확정이 필요하다.
+
 ### 2. Response — 200 OK
 
 > [!IMPORTANT]
@@ -90,16 +94,67 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
 | unmatchedSettlementCount | 미대사 정산 수 | number |
 
-**월별 축 입력 (BE-022 소비자 요구 · 담당자 확인 대상)**
+**반복비 버전 고정과 준비 상태 (2026-09-16 / BE-018 리뷰 보완)**
 
-아래 3개는 기준월 포함 12개월 월별 시뮬레이션(FR-TWIN-007, BR-008)을 계산하려면 필요한데 현재 응답에 없다. 필드 형태와 소유 범위는 Financial 담당자 확인 후 확정한다 — 특히 월별 전망 숫자를 Financial이 만들어 넘기는지는 [`OQ-031`](../../open-questions.md) 미결이다. 확정 전에는 Simulation이 이 값을 임의로 추정하지 않는다.
+- `recurringFlows`는 요청 버전의 `financial_twin_pattern` 복사본만 읽는다. 현재
+  `recurring_pattern`을 다시 조회해 과거 버전을 바꾸지 않는다.
+- 버전 생성 당시 `confirmed_amount` / `confirmed_category`가 있으면 우선하고,
+  없을 때만 `average_amount` / `suggested_category`를 쓴다. 공개 ID, `created_at`의
+  KST 날짜(`effectiveFrom`), `ends_at`(`effectiveTo`, 해당일까지 유효)도 함께 고정한다.
+- V13 이전 버전은 당시 복사값을 복구할 근거가 없으므로 현재 패턴으로 backfill하지 않는다.
+  `recurring_snapshot_complete=false`이면 `409 TWIN_NOT_READY`이며 새 버전 생성이 필요하다.
+- 현재 월간 입력은 `MONTHLY`, 간격 1, 지급일 1~31만 표현한다. 주간·영업일·다개월 간격을
+  월간으로 바꾸거나 조용히 제외하지 않고 `409 TWIN_NOT_READY`로 응답한다.
+  전체 주기 지원은 Financial·Simulation 계약 보완이 남아 있다.
+- 잔액·복사 거래·반복비·자료 범위는 같은 범위다. 사업장 Twin(`storeId` 없음)은 사업장 전체,
+  매장 Twin은 해당 매장+공용 자료를 사용한다. 다른 매장은 제외한다. 단, 버전 조회는 요청
+  `storeId`와 정확히 같은 Twin만 찾으며 공용/다른 매장 버전으로 대체하지 않는다.
+  공용 계좌 다매장 배분 정책은 미정이므로 여러 매장 Twin 잔액을 단순 합산하면 안 된다.
 
-| 필드 | 설명 | 타입 |
+저장 구조 및 검증 범위는 [리뷰 보완 Spec](../../specs/2026-09-16-twin-snapshot-review-fixes-be258.md)을 따른다.
+
+**월별 축 입력 (2026-09-15, S15P21A308-258 / BE-018 로 소유 확정 — `OQ-031` CLOSED)**
+
+월별 전망 숫자는 **Financial이 만들어 넘긴다**. 매출·원가 자료를 소유한 쪽이 만들고 Simulation은 그 Snapshot 위에서 카드 효과와 위험만 판정한다 — `1 SimulationRun = 1 Twin Snapshot`(CLAUDE.md §6) 원칙과 맞는다.
+
+세 필드의 현재 상태가 다르다.
+
+| 필드 | 설명 | 타입 | 상태 |
+|---|---|---|---|
+| monthToDate | 기준월 시작 잔액과 `asOf` 이전의 당월 실제 유입·유출 누적. 기준월 칸을 중복 없이 결합하는 근거 | object | **구현됨 (BE-018)** |
+| monthToDate.monthStartBalance / actualCashIn / actualCashOut | 원 단위 정수 | number | **구현됨** |
+| monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; | **내지 않는다 (BE-020 대기)** |
+| debtSchedule | 부채별 월 상환 스케줄(원금·이자 분리). FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; | **내지 않는다 (BE-006 대기)** |
+
+`monthToDate`는 확정 실적만으로 만들 수 있어 BE-018이 구현했다. 산출은 이렇다.
+
+- `actualCashIn` / `actualCashOut` — Twin 버전 안의 흐름 중 `flow_status='OBSERVED'` 이고 `affects_cash_balance=true` 이며 `category<>'INTERNAL_TRANSFER'` 인 것을 기준월 1일 00:00(KST)부터 `asOf`까지 방향별로 합산. POS 매출은 `affects_cash_balance=false`라 여기서 빠진다 (BR-001)
+- `monthStartBalance` — `currentCashBalance - actualCashIn + actualCashOut`. 과거 잔액 스냅샷을 보관하지 않아 현재 잔액에서 당월 실적을 되돌린다. 당월 실적이 모두 잡혀 있으면 정확하고 누락이 있으면 그만큼 어긋난다
+
+`monthlyBaseline`을 **내지 않는 이유**는 그 12칸이 기준월 포함 **앞으로의** 12개월(FR-TWIN-007)이라 실적이 아니라 전망이기 때문이다. 전망 규칙(추세·계절성)은 FR-TWIN-012이고 BE-020 업무다. 0으로 채우면 `debtBalance` 0과 같은 함정이고, `null` 요소를 넣으면 Simulation의 `MonthlyGoals.of`가 `Objects.requireNonNull(baselineRevenue.get(i))`에서 실패한다. 그쪽 설계가 "없으면 목표를 만들지 않는다 — 0원·추정으로 채우지 않는다"이므로 **필드를 아예 내지 않고 사유를 `limitations`에 적는다.**
+
+`debtSchedule`은 `loan_account`에 적재하는 코드가 서비스 전체에 없어(BE-006 미착수) 채울 근거가 없다.
+
+**`null` 필드는 직렬화되지 않는다 (2026-09-15, BE-018 확인)**
+
+Financial 은 `default-property-inclusion: non_null` 이다 (`application.yml`). 값이 `null` 인
+필드는 응답에 **키 자체가 없다.** 이 계약에서 실제로 빠지는 것 둘이다.
+
+| 필드 | 언제 빠지나 | 뜻 |
 |---|---|---|
-| monthToDate | 기준월 시작 잔액과 `asOf` 이전의 당월 실제 유입·유출 누적. 기준월 칸을 중복 없이 결합하는 근거 | object |
-| monthToDate.monthStartBalance / actualCashIn / actualCashOut | 원 단위 정수 | number |
-| monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; |
-| debtSchedule | 부채별 월 상환 스케줄(원금·이자 분리). FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; |
+| `storeId` | 사업자 공용 Twin (`store_id IS NULL`, OI-040) | 매장 귀속이 아니다. 오류가 아니다 |
+| `debtBalance` | 항상 (BE-006 미착수) | 위 표 참고. 사유는 `limitations` 에 실린다 |
+
+`RestTwinSnapshotClient` 는 `storeId` 를 호출 인자로 갖고 있고 응답 본문에서 읽지 않으므로
+현재 소비자에는 영향이 없다. 값의 부재를 "없음(0)" 으로 읽지 않도록 `limitations` 를 함께 본다.
+
+**`limitations` 문구 규칙 (2026-09-15, BE-018 — 임의 기본값)**
+
+계약은 `array<string>` 타입만 정하고 문구 규칙이 없다. BE-018이 아래를 정했다.
+
+- 사람이 읽는 문장이다. 기계 판정에 쓰지 않는다 — 그럴 값이면 코드를 따로 둔다
+- **비었거나 0인 자리마다 사유를 한 줄씩 넣는다.** 0과 빈 배열이 "없다"인지 "아직 못 만든다"인지를 구분해 주는 것이 이 배열뿐이다. Simulation은 Financial의 javadoc을 볼 수 없다
+- 현재 실리는 사유 — 예정 흐름 없음(BE-015 미반영) · 부채 미제공(BE-006) · 미대사 수 0의 의미 · 월별 전망 미제공(BE-020) · 반복 흐름 없음(OI-053) · 신뢰 수준 LOW(FR-TWIN-008)
 
 ```json
 {
@@ -137,7 +192,7 @@ Simulation은 접수 Snapshot의 `baseDate`를 계산 기준일로 사용하고 
 |---|---|---|
 | `401` | `UNAUTHORIZED` | 필수 헤더 누락 (fail-closed) |
 | `404` | `RESOURCE_NOT_FOUND` | 사업장이 없거나 그 버전이 없음 |
-| `409` | `TWIN_NOT_READY` | 확정 Twin이 아직 없음 |
+| `409` | `TWIN_NOT_READY` | 확정 Twin 미준비, 구버전 반복비 스냅샷 미완성, 또는 현재 월간 계약으로 표현 불가능한 반복비 |
 
 ### 4. 검증 항목
 

@@ -718,6 +718,15 @@ PUT /stores/{storeId}/twins/current/assumptions
 
 새 계획 카드를 적용하지 않고 현재 운영·확정 일정·승인 가정을 유지하는 기본 예상을 반환한다. 월별 결과는 기준월 포함 12개월이며 30일 일별 진단은 겹치는 별도 조회 구간이다. 모든 시나리오는 같은 기준 시점·초기 잔액·Twin 버전의 기본 예상과 비교한다. 월별 화면은 include=monthly로 조회할 수 있고 30일 차트 표시를 강제하지 않는다.
 
+> **월별 전망의 소유 — Financial (2026-09-15, S15P21A308-258 / BE-018, `OQ-031` RESOLVED).**
+> `monthly[]`의 전망 숫자는 Financial이 만들어 `FIN-I01` Snapshot으로 넘긴다. Simulation은
+> 그 위에서 카드 효과와 위험만 판정한다 — `TWIN-05`와 `SIM-02`가 같은 달을 각자 계산하면
+> 두 화면의 값이 어긋나 NFR-002와 충돌하기 때문이다.
+>
+> **현재 낼 수 있는 것은 `monthToDate`(기준월 실제 누적)뿐이다.** `monthly[].revenue` 12칸은
+> 앞으로의 12개월이라 실적이 아니라 전망이고, 전망 규칙(추세·계절성)은 FR-TWIN-012 ·
+> **BE-020** 업무다. 그 전까지는 0이나 추정으로 채우지 않고 사유를 `limitations`에 적는다.
+
 `monthly`의 12칸은 `baseMonth`부터의 **캘린더 월**이며 일별 30일 뒤에 이어 붙이지 않는다. `baseMonth`는 `baseDate`가 속한 연월이고 `baseDate=2026-09-05`이면 `2026-09~2027-08`이다. 기준월 칸은 `currentMonthBasis.actualThrough` 이전의 당월 실제 누적과 그 이후 잔여 예상의 합이며 같은 흐름을 두 번 세지 않는다. 각 칸의 `endingBalance`는 다음 칸의 시작 잔액이 되고, 반복 흐름은 `dayOfMonth`·`invalidDayPolicy`·효력 구간으로 12개월에 전개한다. `dailyRisk`와 `monthlyRisk`는 해상도가 다른 별도 지표이므로 합치거나 서로 덮어쓰지 않는다.
 
 ---
