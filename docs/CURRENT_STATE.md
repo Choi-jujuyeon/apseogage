@@ -1,28 +1,5 @@
 # 현재 개발 기준
 
-## 2026-09-16 10:56 KST · S15P21A308-353 / INF-006-1 외부 실패 격리·수집 재시도 보완
-
-Develop `be7976a`에서 `feature/infra-external-failure-isolation-S15P21A308-353` 로컬 브랜치로 진행했다.
-Financial batch의 Outbox 발행·금융 수집·lease 복구를 전용 스케줄러로 분리하고 POS 파일 정규화는 별도 기본 스케줄러를 쓴다(NFR-015·016, OI-048).
-모든 계좌가 실패하면 재시도 불가 오류를 우선해 불필요한 자동 반복을 막고, 종료 시 계좌별 오류 기록을 보존한다.
-Job 완료 선점과 소스 상태 갱신을 같은 트랜잭션으로 묶어 복구 후 이전 워커가 소스 상태·마지막 성공 시각을 덮어쓰지 못하게 했다.
-기존 유한 재시도·부분 성공·저장 데이터 조회·AI 실패 시 확정 수치 반환·Import 복구는 재사용한다.
-
-이번 직접 검증: Docker PostgreSQL·Redis 기반 Financial 241 suites / **1,505 tests**, 실패·오류·skip 0, bootJar 성공.
-새 장애 검사 7개와 기존 AI 진단 42개·Import 73개가 포함되며, 프론트 Import 17개도 통과했다.
-실제 금융/LLM/Toss 장애 주입이나 배포 검증은 아니며, DS·SYNC의 Gateway 공개 라우팅/프론트 실호출은 기준 Develop에 없어 NFR-016 전체 화면 E2E는 남는다.
-공개 API·DB/이벤트 구조·고정 아키텍처·UI 변경은 없다. MR 생성·병합·Jira Done 처리는 하지 않았다.
-11:02 KST 사용자 커밋·푸시 요청에 따른 직전 점검: 최신 Develop은 같은 `be7976a`이며 회귀·아키텍처 26개와 bootJar를 다시 실행해 통과했다.
-제품 코드는 위 전체 검증 후 변경하지 않았고 검증 문서를 함께 게시 범위에 포함한다. NFR-016 공개 연결 인수조건이 남아 Draft MR 인계를 준비한다.
-[Spec](specs/2026-09-16-external-failure-isolation-inf006-1.md) · [검증 기록](reviews/2026-09-16-external-failure-isolation-verification.md).
-
-선행 상태도 새로 확인했다. S15P21A308-424 / NFR-026은 MR !130 병합이 Develop `be7976a`에 있고,
-GitLab의 **Pipelines must succeed**를 켜고 skipped pipeline 허용은 끈 상태로 저장 성공을 확인했다.
-기존 !133에서 `Pipeline must succeed` 병합 차단을 확인했다. 조회 당시 !133·!134·!135는 pipeline 0건이므로
-각 소스 브랜치에 최신 CI 구성을 반영하고 성공 파이프라인을 만들어야 한다. 다른 사람의 MR/브랜치는 수정하지 않았다.
-Docker 4.91.0 / Engine 29.8.0이 이미 정상 실행 중인 것을 확인해 이번 테스트에 사용했다. 이번 작업에서 Docker를 복구한 것은 아니다.
-루트 418·기존 241 미커밋 작업과 무관한 `ai.zip`은 보존했다.
-
 ## 2026-09-16 09:47 KST · S15P21A308-424 / NFR-026 API 타입 생성 순서 안정화
 
 Develop 반영 커밋 `fa7faa4`의 실제 MR Pipeline #197441에서 backend 3,414 tests가 실패·오류·skip 없이 통과했다.
@@ -1284,6 +1261,34 @@ v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 `REVIEW` API를 최종 계약으로 가정한 FE·BE 병렬 구현, `DEPRECATED` API 신규 구현, 과거 프로토타입만 근거로 한 기능 추가는 시작하지 않는다.
 
 **대화 내역 저장을 전제한 구현도 시작하지 않는다** (`OQ-011`) — 대화 목록·복원·삭제 화면, `AI_ANSWER` Job 폴링·재시도 UI, `ai_conversation` 계열 테이블 접근이 여기 해당한다. 프로토타입 v7에 남아 있는 관련 화면은 폐기된 설계다.
+
+## 2026-09-16 10:56 KST · S15P21A308-353 / INF-006-1 외부 실패 격리·수집 재시도 보완
+
+후속 사전 점검(2026-09-16 12:54 KST): 아래는 구현 당시 기록이다. 최신 Develop `d2b20054`와
+MR !135·!136·!137·!138의 순차 반영을 Git tree로 계산했다. 이 353 기록을 기존 문서의 독립된 위치로
+옮겨 맨 위 기록 충돌을 제거했고 원문은 보존했다. 선행 MR의 마이그레이션 테스트 2개·생성 API 타입
+충돌은 별도로 남는다. 실제 병합·제품 실행 없이 확인한 범위와 SHA는 [후속 검증](reviews/2026-09-16-external-failure-isolation-verification.md#선행-mr-순차-병합-사전-점검--2026-09-16-1254-kst)을 따른다.
+
+Develop `be7976a`에서 `feature/infra-external-failure-isolation-S15P21A308-353` 로컬 브랜치로 진행했다.
+Financial batch의 Outbox 발행·금융 수집·lease 복구를 전용 스케줄러로 분리하고 POS 파일 정규화는 별도 기본 스케줄러를 쓴다(NFR-015·016, OI-048).
+모든 계좌가 실패하면 재시도 불가 오류를 우선해 불필요한 자동 반복을 막고, 종료 시 계좌별 오류 기록을 보존한다.
+Job 완료 선점과 소스 상태 갱신을 같은 트랜잭션으로 묶어 복구 후 이전 워커가 소스 상태·마지막 성공 시각을 덮어쓰지 못하게 했다.
+기존 유한 재시도·부분 성공·저장 데이터 조회·AI 실패 시 확정 수치 반환·Import 복구는 재사용한다.
+
+이번 직접 검증: Docker PostgreSQL·Redis 기반 Financial 241 suites / **1,505 tests**, 실패·오류·skip 0, bootJar 성공.
+새 장애 검사 7개와 기존 AI 진단 42개·Import 73개가 포함되며, 프론트 Import 17개도 통과했다.
+실제 금융/LLM/Toss 장애 주입이나 배포 검증은 아니며, DS·SYNC의 Gateway 공개 라우팅/프론트 실호출은 기준 Develop에 없어 NFR-016 전체 화면 E2E는 남는다.
+공개 API·DB/이벤트 구조·고정 아키텍처·UI 변경은 없다. MR 생성·병합·Jira Done 처리는 하지 않았다.
+11:02 KST 사용자 커밋·푸시 요청에 따른 직전 점검: 최신 Develop은 같은 `be7976a`이며 회귀·아키텍처 26개와 bootJar를 다시 실행해 통과했다.
+제품 코드는 위 전체 검증 후 변경하지 않았고 검증 문서를 함께 게시 범위에 포함한다. NFR-016 공개 연결 인수조건이 남아 Draft MR 인계를 준비한다.
+[Spec](specs/2026-09-16-external-failure-isolation-inf006-1.md) · [검증 기록](reviews/2026-09-16-external-failure-isolation-verification.md).
+
+선행 상태도 새로 확인했다. S15P21A308-424 / NFR-026은 MR !130 병합이 Develop `be7976a`에 있고,
+GitLab의 **Pipelines must succeed**를 켜고 skipped pipeline 허용은 끈 상태로 저장 성공을 확인했다.
+기존 !133에서 `Pipeline must succeed` 병합 차단을 확인했다. 조회 당시 !133·!134·!135는 pipeline 0건이므로
+각 소스 브랜치에 최신 CI 구성을 반영하고 성공 파이프라인을 만들어야 한다. 다른 사람의 MR/브랜치는 수정하지 않았다.
+Docker 4.91.0 / Engine 29.8.0이 이미 정상 실행 중인 것을 확인해 이번 테스트에 사용했다. 이번 작업에서 Docker를 복구한 것은 아니다.
+루트 418·기존 241 미커밋 작업과 무관한 `ai.zip`은 보존했다.
 
 ## 최근 수정·검증
 
