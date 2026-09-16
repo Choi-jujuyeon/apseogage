@@ -135,6 +135,12 @@ public enum ErrorCode {
 	/** PREVIEW 결과는 저장·비교·알림 판정에 쓸 수 없다 (BR-016). */
 	PREVIEW_RESULT_NOT_SAVABLE(HttpStatus.UNPROCESSABLE_ENTITY,
 			"미리보기 결과는 저장할 수 없습니다."),
+	/** AI-06 — 없거나 남의 사업장 결과. Simulation 의 같은 이름·같은 상태다. */
+	RESULT_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"계산 결과를 찾을 수 없습니다."),
+	/** AI-06 — PREVIEW 결과는 설명하지 않는다. 404 가 아니라 409 다 (결과는 있다). */
+	EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW(HttpStatus.CONFLICT,
+			"미리보기 결과는 설명을 제공하지 않습니다. 결과를 저장한 뒤 다시 시도해 주세요."),
 	AI_SCHEMA_ERROR(HttpStatus.BAD_GATEWAY,
 			"자동 정리에 실패했습니다. 직접 입력해 주세요."),
 	/** AI 가 죽어도 직접 카드 편집 경로는 유지된다. */
