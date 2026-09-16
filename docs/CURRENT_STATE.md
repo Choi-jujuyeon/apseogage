@@ -1,5 +1,17 @@
 # 현재 개발 기준
 
+## 2026-09-16 09:47 KST · S15P21A308-424 / NFR-026 API 타입 생성 순서 안정화
+
+Develop 반영 커밋 `fa7faa4`의 실제 MR Pipeline #197441에서 backend 3,414 tests가 실패·오류·skip 없이 통과했다.
+기존 POS 동시 Import 실패는 해소됐고 frontend·AI·Compose·Seed·parity도 통과했다.
+이어진 contract는 backend OpenAPI artifact를 정상 수신했지만 JsonNode 속성의 출력 순서 차이만으로 실패했다.
+로컬/CI의 `api:types`와 `api:types:file`에 동일한 `--alphabetize`를 적용하고 타입을 재생성했다.
+실제 CLI 회귀 테스트 2개는 수정 전 순서 차이로 실패, 수정 후 순서 무관 일치와 실제 타입 변경 감지를 확인했다.
+직접 실행한 프론트 최종 검증은 58 files / 659 tests, 타입·린트·빌드 통과(기존 lint 경고 2개)다.
+생성 타입은 AST 비교에서 멤버 순서·주석을 제외한 내용이 동일하다. API 계약·UI·backend 제품 코드는 변경하지 않는다.
+후속 커밋의 실제 CI 결과는 [MR !130](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/merge_requests/130)에서 확인하며 전체 성공 전 Draft를 유지한다.
+로컬 Docker 시작 오류는 남아 있고 원격 Runner 성공과 구분한다. [검증 기록](reviews/2026-09-15-mr-ci-nfr026-verification.md)의 최신 절을 따른다.
+
 ## 2026-09-16 09:23 KST · S15P21A308-424 / NFR-026 실패 수정 반영·MR CI 재검증
 
 MR !130의 실패 파이프라인 #196481은 소스 `ad2ff55` 기준이며 POS 동시 Import 테스트 1개가 실패했다.

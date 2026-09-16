@@ -214,3 +214,31 @@ frontend-tests.json/log, frontend-typecheck.log, frontend-lint.log, frontend-bui
 이 실패는 실제 GitLab Runner의 재실행으로 검증하며, 성공을 확인하기 전 Draft를 유지한다.
 새 파이프라인의 SHA·각 job 최종 결과·contract artifact 전달은 MR 본문에 후속 기록한다.
 기록 자체를 재커밋하며 동일 CI를 무한 재실행하지 않는다.
+
+## 2026-09-16 09:47 KST · 원격 backend 성공과 계약 출력 순서 수정
+
+`fa7faa41`의 [Pipeline #197441](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/pipelines/197441)은
+09:25:31~09:38:04 KST에 실행됐다. backend #545356은 Passed이며 Tests 탭에서 3,414 tests,
+0 failures / 0 errors / 0 skipped / 100% success를 직접 확인했다. frontend #545357, ai #545358,
+compose #545359, seed-fixture #545355, parity #545361도 Passed다.
+이는 로컬 Docker 실패와 별개의 실제 Runner 검증이며 이전 POS 동시 Import 실패를 해소했다.
+
+[contract #545360](https://lab.ssafy.com/s15-fintech-finance-sub1/S15P21A308/-/jobs/545360)은 backend artifact를
+정상 수신하고 openapi-typescript 7.13.0으로 타입을 생성한 뒤 `git diff --exit-code`에서 실패했다.
+로그의 유일한 차이는 JsonNode의 string/valueNode/숫자 관련 속성 출력 순서이며 필드와 타입은 같았다.
+현재 생성기에 정렬 옵션이 없어 실행 환경의 명세 속성 탐색 순서가 그대로 출력되는 문제다.
+
+수정은 frontend/package.json의 URL/파일 생성 경로 양쪽에 `--alphabetize`를 적용하고 생성 타입을 갱신하는 것이다.
+CI 실패 무시, 테스트 제외, API/DB/서비스 경계 변경은 없다. 실제 CLI를 실행하는 회귀 테스트 2개는
+수정 전 동일 속성의 순서 변경으로 실패했고 수정 후 통과했다. 실제 boolean→string 변경은 계속 출력 차이를 만든다.
+
+로컬 Docker가 시작되지 않아 기존 241 폴더의 OpenAPI 산출물을 읽기 전용으로 사용했다.
+우선 정렬 없이 재생성하여 현재 커밋의 schema.d.ts와 diff 0임을 확인한 뒤 정렬 옵션을 적용했다.
+재생성 전후 TypeScript AST를 멤버 순서/주석만 정규화해 비교한 결과 동일하다.
+이는 새로운 Gateway 실행으로 명세를 수집했다는 뜻이 아니며, 최종 일치는 새 CI의 실제 backend artifact로 검증한다.
+
+직접 실행 결과: 프론트 58 files / 659 tests, CI 전용 22 tests 포함 전부 통과. 타입 검사 및 빌드 성공,
+린트 오류 0/기존 경고 2. 잠금 파일과 backend 코드는 이번 후속 수정에서 바꾸지 않았다.
+로컬 자료는 `.codex-tmp/be424-ci-fix-20260916/`의 frontend-final-tests.json/log,
+frontend-final-build.log, check-schema-order.cjs, schema-local-unsorted.d.ts에 보관한다.
+이번 변경·검증 문서를 추가 커밋·푸시하고, 최종 원격 결과는 MR 본문에 기록한다.

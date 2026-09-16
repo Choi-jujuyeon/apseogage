@@ -273,6 +273,13 @@ README 오타 하나에 무거운 통합테스트가 도는 일을 막습니다.
 > 생성 파일을 손으로 고친 경우에도 `backend` 가 같이 돌아야 드리프트 검사가 성립합니다.
 > **`contract` 의 경로를 늘릴 때는 `backend` 에도 같이 넣으십시오.**
 
+### API 타입의 속성 순서만 달라 contract가 실패한다면
+
+`api:types`와 `api:types:file`은 모두 `openapi-typescript --alphabetize`로 객체 키를 정렬합니다.
+JVM의 속성 탐색 순서가 달라도 같은 API 명세는 같은 타입 파일을 생성하도록 두 경로의 옵션을 유지합니다.
+`frontend/ci/api-types.test.ts`는 실제 CLI로 순서가 다른 입력의 일치와 실제 타입 변경의 불일치를 검사합니다.
+생성 파일을 손으로 재배열하거나 `git diff` 검사를 제거하지 말고, backend 산출물에서 `npm run api:types:file`로 재생성합니다.
+
 ### backend job 은 Docker 가 필요합니다
 
 Testcontainers 가 PostgreSQL / Kafka 컨테이너를 띄우기 때문에,
