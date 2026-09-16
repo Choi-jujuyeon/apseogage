@@ -207,7 +207,43 @@ class SyncJobWorkerTest {
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("NORMALIZED");
 	}
 
+	@Test
+	@DisplayName("LOAN 소스에는 현금성 계좌를 만들지 않는다 — 대출 소스 밑에 계좌가 붙던 결함")
+	void loanSourceDoesNotCollectCashAccounts() {
+		long loanSourceId = insertLoanDataSource();
+
+		assertThat(worker.tryRun(insertQueuedFor(loanSourceId), BUSINESS, "worker-A")).isTrue();
+
+		// 제공자 목록에는 현금성 계좌가 있다. 그것을 대출 소스에 붙이지 않는 것이 이 테스트다.
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_account"
+				+ " WHERE business_id = ? AND data_source_id = ?", Integer.class,
+				BUSINESS, loanSourceId))
+				.as("대출 소스 밑에 현금 계좌가 생기지 않았다")
+				.isZero();
+		assertThat(count("source_record")).as("거래 원본도 쌓이지 않았다").isZero();
+
+		// 물어본 구간이 없으므로 수집 지점을 밀지 않는다 (CollectionOutcome.NOTHING_COLLECTED).
+		assertThat(jdbc.queryForObject("SELECT collection_end_at FROM financial.data_source"
+				+ " WHERE data_source_id = ?", Instant.class, loanSourceId)).isNull();
+		// 연결은 멀쩡하다. 물어보지 않은 것과 실패한 것은 다르다.
+		assertThat(jdbc.queryForObject("SELECT connection_status FROM financial.data_source"
+				+ " WHERE data_source_id = ?", String.class, loanSourceId)).isEqualTo("CONNECTED");
+	}
+
 	// ── 보조 ────────────────────────────────────────────────────
+
+	private long insertLoanDataSource() {
+		String publicId = PublicId.generate(PublicId.Prefix.DATA_SOURCE).value();
+		jdbc.update("""
+				INSERT INTO financial.data_source
+				  (business_id, source_type, connection_status, is_mock, public_id,
+				   provides_item_level_sales, provider, seed_version, store_id, created_at, updated_at)
+				VALUES (?, 'LOAN', 'CONNECTED', true, ?, false, 'MOCK', '1.0.0', ?, now(), now())
+				""", BUSINESS, publicId, STORE);
+		return jdbc.queryForObject(
+				"SELECT data_source_id FROM financial.data_source WHERE public_id = ?",
+				Long.class, publicId);
+	}
 
 	private long insertDataSource() {
 		String publicId = PublicId.generate(PublicId.Prefix.DATA_SOURCE).value();
@@ -223,6 +259,10 @@ class SyncJobWorkerTest {
 	}
 
 	private String insertQueued() {
+		return insertQueuedFor(dataSourceId);
+	}
+
+	private String insertQueuedFor(long dataSourceId) {
 		SyncJobWriteEntity job = SyncJobWriteEntity.queued(
 				PublicId.generate(PublicId.Prefix.JOB).value(), BUSINESS, dataSourceId, STORE,
 				SyncType.INITIAL, SyncTrigger.USER,

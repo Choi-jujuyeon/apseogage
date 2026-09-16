@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.sync.application;
 
 import com.ssafy.apseogage.financial.datasource.application.ProviderAccountLocator;
+import com.ssafy.apseogage.financial.datasource.domain.SourceKind;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceRepository;
 import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountEntity;
@@ -157,6 +158,14 @@ public class SyncJobWorker {
 			return;
 		}
 
+		if (!collectsCashAccounts(source.get())) {
+			// 현금성 계좌 수집 대상이 아니다. 아래로 내려가면 fetchAccounts 가 준 계좌를
+			// 이 소스 밑에 만들어 버린다 (createMissingAccounts).
+			finish(job, workerId, new StageProgress(SyncStage.ACCOUNT_FETCH, List.of()),
+					new Counts(), LocalDate.ofInstant(job.rangeStartAt(), KST));
+			return;
+		}
+
 		ProviderCode provider = ProviderCode.valueOf(source.get().provider());
 		FinancialAccountPort port = locator.portFor(provider);
 		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
@@ -199,6 +208,29 @@ public class SyncJobWorker {
 		}
 
 		finish(job, workerId, new StageProgress(SyncStage.ACCOUNT_FETCH, slices), counts, from);
+	}
+
+	/**
+	 * 이 소스가 현금성 계좌 수집 대상인가.
+	 *
+	 * <h2>왜 필요한가</h2>
+	 * {@code SyncJobIntake.resolveTargets} 는 소스를 <b>종류로 거르지 않는다</b>.
+	 * 필터가 {@code DISCONNECTED} 제외와 증분 수집 지점 유무 둘뿐이라 {@code LOAN} 소스도
+	 * Job 을 받는다. 그대로 내려가면 {@link #run} 이 {@code fetchAccounts}(현금성 계좌)를
+	 * 부르고 {@code createMissingAccounts} 가 <b>현금 계좌 행을 대출 소스 밑에 만든다.</b>
+	 *
+	 * <p>{@code financial_account.data_source_id} 가 대출 소스를 가리키게 되면 DS-01·DS-03 이
+	 * 그 대출을 계좌로 표시하고, 이후 증분 수집이 그 계좌의 거래를 대출 소스에 쌓는다.
+	 *
+	 * <h2>모르는 값은 수집하지 않는다</h2>
+	 * {@link SourceKind#fromStorage} 가 비어 있으면(계약 밖 값) 거짓이다. 무엇인지 모르는
+	 * 소스에 현금성 계좌 수집을 돌리는 것보다 아무것도 하지 않는 편이 안전하다 —
+	 * 그 상태는 {@code CollectionOutcome.NOTHING_COLLECTED} 로 남아 수집 지점을 밀지 않는다.
+	 */
+	private static boolean collectsCashAccounts(DataSourceEntity source) {
+		return SourceKind.fromStorage(source.sourceType())
+				.filter(kind -> kind != SourceKind.LOAN)
+				.isPresent();
 	}
 
 	/**
