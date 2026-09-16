@@ -45,7 +45,15 @@ public final class SupportedEffectType {
 		return effectType != null && VALUES.contains(effectType);
 	}
 
+	/**
+	 * 비율 분모가 필요한 유형인가.
+	 *
+	 * <p>{@code null} 은 {@code false} 다 — {@link #supports} 와 같은 규약이다.
+	 * {@code Set.of} 로 만든 집합은 {@code contains(null)} 에서 {@code NullPointerException}
+	 * 을 던지므로 먼저 거른다. 현재 호출자는 {@code supports} 를 통과한 값만 넘기지만,
+	 * 두 판정의 null 규약이 갈라져 있으면 다음 호출자가 그 차이를 모른 채 쓴다.
+	 */
 	public static boolean needsRateBasis(String effectType) {
-		return RATE_TYPES.contains(effectType);
+		return effectType != null && RATE_TYPES.contains(effectType);
 	}
 }
