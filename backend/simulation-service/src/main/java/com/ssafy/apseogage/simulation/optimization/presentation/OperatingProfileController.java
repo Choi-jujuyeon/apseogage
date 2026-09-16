@@ -1,6 +1,8 @@
 package com.ssafy.apseogage.simulation.optimization.presentation;
 
 import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
+import com.ssafy.apseogage.simulation.common.error.BusinessException;
+import com.ssafy.apseogage.simulation.common.web.InternalContext;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.optimization.application.OperatingProfileService;
 import com.ssafy.apseogage.simulation.optimization.application.OperatingProfileService.AcceptedJob;
@@ -69,14 +71,18 @@ public class OperatingProfileController {
 	})
 	@PostMapping
 	public ResponseEntity<Object> evaluate(
+			InternalContext context,
 			@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody Request request) {
+		if (context.businessId() != request.businessId() || !context.matchesStore(request.storeId())) {
+			throw BusinessException.notFound();
+		}
 
 		Outcome outcome = service.evaluate(new Command(
 				request.businessId(), request.storeId(), request.scenarioId(), request.operatingPolicy(),
 				request.autoPlace(), request.expectedScenarioVersion(), request.expectedTwinVersion(),
-				traceId(idempotencyKey), traceId(requestId)));
+				traceId(idempotencyKey), traceId(requestId), context.userId()));
 
 		if (outcome.isAsync()) {
 			AcceptedJob accepted = outcome.accepted();

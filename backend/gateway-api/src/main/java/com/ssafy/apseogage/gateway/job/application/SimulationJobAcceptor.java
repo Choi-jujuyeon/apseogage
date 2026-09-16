@@ -48,10 +48,16 @@ public class SimulationJobAcceptor {
 	 * 계약 §내부 접수 Body + 헤더 값.
 	 * {@code idempotencyKey} 는 {@code Idempotency-Key} 헤더로,
 	 * {@code requestId} 는 {@code X-Request-Id} 헤더로 전달된다 (NFR-024).
+	 * {@code userId} 는 인증·Ownership 확인을 마친 사용자이며 X-User-Id 헤더로만 전달한다.
 	 */
 	public record IntakeRequest(long businessId, long storeId, String scenarioId,
 			String jobType, long scenarioVersion, long twinVersion, Map<String, Object> input,
-			String idempotencyKey, String requestId) {
+			String idempotencyKey, String requestId, long userId) {
+		public IntakeRequest {
+			if (userId <= 0) {
+				throw new IllegalArgumentException("Authenticated requesting user must be positive");
+			}
+		}
 	}
 
 	/**

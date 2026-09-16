@@ -160,7 +160,7 @@ public class ScenarioPreviewService {
 			CardStorageService.Scope scope, long twinVersion, String requestId) {
 		try {
 			return twins.fetchProjectionInputs(
-					scope.businessId(), scope.storeId(), twinVersion, Money.ZERO, requestId);
+					scope.businessId(), scope.storeId(), twinVersion, Money.ZERO, requestId, scope.userId());
 		} catch (TwinSnapshotPort.TwinNotFoundException notFound) {
 			throw new BusinessException(ErrorCode.TWIN_NOT_READY);
 		} catch (TwinSnapshotPort.TwinUnavailableException unavailable) {

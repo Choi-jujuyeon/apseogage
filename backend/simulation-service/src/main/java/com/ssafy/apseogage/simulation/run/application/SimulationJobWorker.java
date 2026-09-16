@@ -334,7 +334,7 @@ public class SimulationJobWorker {
 		ProjectionInputs projections;
 		try {
 			projections = twins.fetchProjectionInputs(job.getBusinessId(), job.getStoreId(),
-					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc());
+					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc(), job.getRequestedByUserId());
 		} catch (TwinNotFoundException e) {
 			throw new Failure(JobFailure.SNAPSHOT_NOT_FOUND, e);
 		} catch (TwinUnavailableException e) {
@@ -562,7 +562,7 @@ public class SimulationJobWorker {
 		TwinSnapshotPort.ProjectionInputs projections;
 		try {
 			projections = twins.fetchProjectionInputs(job.getBusinessId(), job.getStoreId(),
-					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc());
+					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc(), job.getRequestedByUserId());
 		} catch (TwinNotFoundException e) {
 			throw new Failure(JobFailure.SNAPSHOT_NOT_FOUND, e);
 		} catch (TwinUnavailableException e) {

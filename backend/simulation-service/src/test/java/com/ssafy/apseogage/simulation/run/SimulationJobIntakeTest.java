@@ -97,7 +97,7 @@ class SimulationJobIntakeTest {
 
 	private static IntakeCommand command(String key) {
 		return new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
-				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key, null);
+				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key, null, 953L);
 	}
 
 	@Nested
@@ -116,6 +116,9 @@ class SimulationJobIntakeTest {
 			assertThat(job.getStatus()).isEqualTo(JobStatus.QUEUED);
 			assertThat(job.getBusinessId()).isEqualTo(BUSINESS_ID);
 			assertThat(job.getStoreId()).isEqualTo(STORE_ID);
+			assertThat(job.getRequestedByUserId()).isEqualTo(953L);
+			assertThat(jdbc.queryForObject("SELECT requested_by_user_id FROM simulation.simulation_job WHERE public_id = ?",
+					Long.class, result.jobId())).isEqualTo(953L);
 			assertThat(job.getRequestHash()).as("같은 키·다른 본문 판정 근거").isNotBlank();
 			assertThat(job.getScenarioPublicId()).isEqualTo(SCENARIO_ID);
 			assertThat(job.getScenarioVersionNo())

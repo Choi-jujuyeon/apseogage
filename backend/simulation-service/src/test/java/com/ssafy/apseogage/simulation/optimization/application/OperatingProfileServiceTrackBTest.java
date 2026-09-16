@@ -112,7 +112,7 @@ class OperatingProfileServiceTrackBTest {
 				new BigDecimal("0.10"), "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
 		OperatingProfileService.Command command = new OperatingProfileService.Command(
 				BUSINESS_ID, STORE_ID, scenarioId, policy, true, 1, StubTwinSnapshotPort.TWIN_VERSION_ID,
-				UUID.randomUUID().toString(), UUID.randomUUID().toString());
+				UUID.randomUUID().toString(), UUID.randomUUID().toString(), 953L);
 
 		OperatingProfileService.Outcome outcome = service.evaluate(command);
 
@@ -126,5 +126,6 @@ class OperatingProfileServiceTrackBTest {
 		var job = jobs.findByPublicIdAndBusinessId(accepted.jobId(), BUSINESS_ID).orElseThrow();
 		assertThat(job.getStatus()).isEqualTo(JobStatus.QUEUED);
 		assertThat(job.getJobType()).isEqualTo("OPTIMIZATION");
+		assertThat(job.getRequestedByUserId()).isEqualTo(953L);
 	}
 }

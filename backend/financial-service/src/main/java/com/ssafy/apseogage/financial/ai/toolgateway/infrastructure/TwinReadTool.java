@@ -39,6 +39,11 @@ public class TwinReadTool implements ReadOnlyTool {
 	 * <p>{@code business_id} · {@code store_id} 가 WHERE 절에 함께 들어간다.
 	 * DB 계정 권한은 스키마 단위라 사업장을 구분하지 못한다 — 격리는 이 조건이 한다
 	 * (FR-AI-016, NFR-007).
+ *
+	 * <p><b>{@code IS NOT DISTINCT FROM} 인 이유</b> — {@code financial_twin.store_id} 가
+	 * V12 부터 NULL 을 허용한다 (OI-040). 매장 없는 사업장의 공용 Twin 이 그 값이다.
+	 * {@code = :storeId} 로 두면 {@code NULL = NULL} 이 참이 아니라 공용 Twin 을 조용히
+	 * 못 찾는다. 범위가 정확히 일치하는 Twin 만 본다.
 	 *
 	 * <p>월별로 버전을 되감지 않는다. 고정된 버전 하나를 쓰고 그 안에서 월을 자른다
 	 * (Spec 의 API 영향 — {@code month} 와 Twin 버전 관계).
@@ -66,7 +71,7 @@ public class TwinReadTool implements ReadOnlyTool {
 			  JOIN financial.financial_twin_version v
 			    ON v.financial_twin_id = t.financial_twin_id
 			 WHERE t.business_id = :businessId
-			   AND t.store_id    = :storeId
+			   AND t.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
 			   AND v.version_no  = :versionNo
 			""";
 

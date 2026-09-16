@@ -81,6 +81,11 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 
 ## financial
 
+2026-09-16 BE-018 리뷰 보완: Financial V13이 `financial_twin_version.recurring_snapshot_complete`와
+`financial_twin_pattern.source_pattern_public_id/effective_from/effective_to`를 추가한다.
+소유 서비스는 그대로 Financial이며 다른 스키마 접근은 없다. 아래 기존 컬럼 수는 초기 검토
+기준이고 현행 적용 상태는 migration 파일을 따른다. [변경 Spec](specs/2026-09-16-twin-snapshot-review-fixes-be258.md).
+
 | 테이블 | 컬럼 수 |
 | --- | --- |
 | `financial.financial_twin` | 5 |

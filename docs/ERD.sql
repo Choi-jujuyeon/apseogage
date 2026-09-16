@@ -120,6 +120,7 @@ CREATE TABLE financial.financial_twin_version (
   material_change_triggers JSONB NULL,
   material_change_detector_version VARCHAR(20) NULL,
   public_id VARCHAR(40) NOT NULL,
+  recurring_snapshot_complete BOOLEAN NOT NULL DEFAULT FALSE,
   CONSTRAINT financial_twin_version_pk PRIMARY KEY (twin_version_id)
 );
 
@@ -507,6 +508,9 @@ CREATE TABLE financial.financial_twin_pattern (
   merchant_name_normalized VARCHAR(255) NULL,
   pattern_status VARCHAR(20) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL,
+  source_pattern_public_id VARCHAR(40) NULL,
+  effective_from DATE NULL,
+  effective_to DATE NULL,
   CONSTRAINT financial_twin_pattern_pk PRIMARY KEY (twin_pattern_id)
 );
 
@@ -1849,6 +1853,11 @@ COMMENT ON COLUMN financial.financial_twin_assumption.value_type IS 'AMOUNT / RA
 COMMENT ON COLUMN financial.financial_twin_assumption.assumption_source IS 'SYSTEM_DEFAULT / USER_APPROVED / USER_INPUT - BR-009 불확실한 매출 효과는 사용자 입력·승인 가정';
 COMMENT ON COLUMN financial.financial_twin_assumption.created_by_user_id IS '논리 FK -> core.APP_USER';
 COMMENT ON TABLE financial.financial_twin_pattern IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON COLUMN financial.financial_twin_version.recurring_snapshot_complete IS 'BE-018 V13: 반복비 복사 완료. 기존 false 버전은 FIN-I01 TWIN_NOT_READY, 현재값 소급 backfill 금지';
+COMMENT ON COLUMN financial.financial_twin_pattern.average_amount IS '버전 생성 당시 confirmed_amount 우선, 없으면 average_amount';
+COMMENT ON COLUMN financial.financial_twin_pattern.source_pattern_public_id IS '버전 생성 당시 원본 반복 패턴 공개 ID';
+COMMENT ON COLUMN financial.financial_twin_pattern.effective_from IS '원본 created_at의 Asia/Seoul 날짜를 버전 생성 때 고정';
+COMMENT ON COLUMN financial.financial_twin_pattern.effective_to IS '원본 ends_at을 버전 생성 때 고정. NULL은 종료일 미지정';
 COMMENT ON TABLE simulation.optimization_run IS 'REVIEW; 소유 서비스 스키마: simulation';
 COMMENT ON COLUMN simulation.optimization_run.twin_version_id IS '논리 FK -> financial.FINANCIAL_TWIN_VERSION. BR-020 시작 시점 Twin 버전으로 완료한다';
 COMMENT ON COLUMN simulation.optimization_run.status IS 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED - FR-JOB-002';

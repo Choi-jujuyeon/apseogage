@@ -1011,6 +1011,46 @@ BR-002, BR-003, NFR-001
 
 ## OQ-031 — 12개월 월별 전망 숫자를 Financial 이 만드는가 Simulation 이 만드는가
 
+**상태**: `RESOLVED` (2026-09-15, S15P21A308-258 / BE-018 — 김민서 결정)
+
+### 결정 — 1번. Financial 이 만든다
+
+추천안 그대로다. 매출·원가 자료를 소유한 Financial 이 전망을 만들고 Simulation 은 그
+Snapshot 위에서 카드 효과와 위험만 판정한다. 2번(Simulation 이 각자 계산)은 `TWIN-05` 와
+`SIM-02` 가 같은 달을 다르게 내어 NFR-002 와 충돌하고, 3번(공유 모듈)은 계산 책임이 두
+서비스에 걸쳐 CLAUDE.md §5 의 경계를 흐린다.
+
+### 이번에 낸 것과 안 낸 것
+
+| 필드 | 이번 | 사유 |
+|---|---|---|
+| `monthToDate` | **낸다** | 확정 실적만으로 만들 수 있다. Simulation 이 없으면 응답을 거부하는 필수 입력이라 이것이 실제 차단 요인이었다 |
+| `monthlyBaseline` | 안 낸다 | 12칸이 **앞으로의** 12개월(FR-TWIN-007)이라 전망이다. 전망 규칙은 FR-TWIN-012 이고 BE-020 업무다 |
+| `debtSchedule` | 안 낸다 | `loan_account` 에 적재하는 코드가 없다 (BE-006 미착수) |
+
+**`monthly[].revenue` 12칸을 이번에 못 낸 것이 이 결정의 한계다.** 2026-09-14 추가분이
+"BE-033 은 이 12칸 하나면 된다" 고 적었고 범위를 그것으로 좁혔는데, 막상 만들려니 실적
+으로는 미래 12개월을 만들 수 없었다. 0 으로 채우면 `debtBalance` 0 과 같은 함정이고,
+`null` 요소는 Simulation 의 `MonthlyGoals.of` 가
+`Objects.requireNonNull(baselineRevenue.get(i))` 에서 거부한다. 그쪽 설계가 "없으면 목표를
+만들지 않는다 — 0원·추정으로 채우지 않는다" 이므로 필드를 아예 내지 않고 사유를
+`limitations` 에 적었다.
+
+즉 **소유는 확정됐고(Financial), 12칸의 산출은 BE-020 에 남았다.** BE-033 의 세 차단
+(매출 나비효과·`KEEP_RESERVE` 목표선·`MAX_REVENUE` 순위)은 BE-020 이 전망을 만들 때 풀린다.
+
+### 남은 배선 — Simulation 쪽
+
+`RestTwinSnapshotClient` 가 `monthlyBaseline` 을 **읽지 않는다.** `monthlyGoals` 에 `null` 을
+넣고 `coverageThrough` 를 `baseDate + 29일` 로 정직하게 선언해 두었다. Financial 이 나중에
+`monthlyBaseline` 을 내더라도 그쪽이 읽도록 고쳐야 값이 쓰인다 — 이 작업 범위가 아니라
+보고만 한다 (BE-022 담당).
+
+**반영한 곳**: `docs/api-spec/internal/financial.md` §FIN-I01, `docs/api-spec/endpoints/twin.md` §TWIN-05.
+
+<details>
+<summary>결정 전 기록 (원문)</summary>
+
 **상태**: `OPEN` — 김민서(BE-020 기본 예상 / TWIN-05) · 최태선(BE-022 월별 시뮬레이션) 결정 필요
 
 **관련 요구사항**: FR-TWIN-007(기준월 포함 12칸), FR-TWIN-012 / BR-030(기본 예상 전망·계절성), FR-SIM-003(두 축 분리), BR-008, CLAUDE.md §5·§6
@@ -1040,6 +1080,8 @@ BR-002, BR-003, NFR-001
 **2026-09-14 추가 — BE-033이 필요로 하는 최소 범위**: BE-033(자동 배치 후보 탐색)은 이 항목 전체가 아니라 **`monthly[].revenue` 12칸 하나**만 있으면 된다. `cost`·`operatingExpense`·`operatingResult`는 BE-025(공헌이익 비교)가 필요한 것이지 BE-033 범위가 아니다. 그 12칸이 BE-033의 **세 곳을 동시에** 막고 있다 — ① 매출 나비효과(`REVENUE_RATE_CHANGE`의 `rateBasis=BASELINE_REVENUE`, `card-effect.md` §101) ② `KEEP_RESERVE` 목표선(`max(storeReserveWish, baselineRevenue × ratio)`, BR-046) ③ `MAX_REVENUE` 순위(12개월 계획 매출 합계, BR-040). 받는 자리는 이미 있다(`MonthlyGoals.baselineRevenue`, `SimulationJobWorker`의 `baselineRevenue = null` 하드코딩). **요청을 이 12칸으로 좁히면 Financial 합의가 빨라진다.**
 
 **번호 부여 근거**: 처음엔 이 문서의 다른 브랜치 참조를 확인하지 않고 `OQ-026`을 썼다가, `origin/Develop`이 이미 그 번호를 AI 계열(`AI-14`)에 쓰고 있어 `OQ-031`로 재번호했다 — "갱신 규칙"이 요구하는 교차 브랜치 확인을 건너뛴 결과다.
+
+</details>
 
 ---
 

@@ -12,6 +12,7 @@ import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobTyp
 import com.ssafy.apseogage.simulation.run.application.SimulationJobQuery;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobQuery.JobDetail;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobRetry;
+import com.ssafy.apseogage.simulation.common.web.InternalContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -96,9 +97,13 @@ public class InternalSimulationJobController {
 	})
 	@PostMapping
 	public ResponseEntity<IntakeResponse> accept(
+			InternalContext context,
 			@RequestHeader("Idempotency-Key") @NotBlank String idempotencyKey,
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody IntakeRequest request) {
+		if (context.businessId() != request.businessId() || !context.matchesStore(request.storeId())) {
+			throw BusinessException.notFound();
+		}
 
 		// BE-041 — TWIN_UPDATED 는 FINANCIAL_TWIN_UPDATED Consumer 전용 trigger 다.
 		// 내부 접수 계층({@code SimulationJobIntake})은 Consumer 와 이 Controller 를 모두 받으므로
@@ -118,7 +123,7 @@ public class InternalSimulationJobController {
 				request.input(),
 				idempotencyKey,
 				traceId(requestId),
-				request.trigger()));
+				request.trigger(), context.userId()));
 
 		return ResponseEntity
 				.status(result.reused() ? HttpStatus.OK : HttpStatus.ACCEPTED)
