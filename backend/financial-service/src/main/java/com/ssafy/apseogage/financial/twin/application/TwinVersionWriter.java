@@ -8,6 +8,7 @@ import com.ssafy.apseogage.financial.outbox.application.OutboxAppender;
 import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import com.ssafy.apseogage.financial.twin.infrastructure.CashBalanceReader;
+import com.ssafy.apseogage.financial.twin.infrastructure.DebtBalanceReader;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinCoverageReader;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinRepository;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinInputStateReader;
@@ -40,8 +41,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <h2>지어내지 않는 값</h2>
  * <ul>
- *   <li>{@code debt_balance} — {@code loan_account} 에 적재하는 코드가 서비스 전체에 없다
- *       (BE-006 미착수). NULL 로 둔다. 0 은 "부채가 없다" 로 읽혀 BR-031 의 취지와 반대다</li>
+ *   <li>{@code debt_balance} — <b>부채 소스가 연결되지 않았을 때만</b> NULL 이다 (BE-006).
+ *       연결돼 있고 부채가 0건이면 0 이다. 둘은 뜻이 다르다 — 앞은 "모른다", 뒤는 "확인했고
+ *       없다" 다. 근거 없이 0 으로 채우면 BR-031 의 취지와 반대로 작동한다</li>
  *   <li>{@code unmatched_settlement_count} — {@code settlement_expectation} 을 세지만
  *       그 테이블을 채우는 코드는 BE-015 다. 머지 전까지 0 이고, 그 0 은 "대사가 끝났다"
  *       가 아니라 "아직 예정이 없다" 는 뜻이다</li>
@@ -60,6 +62,7 @@ public class TwinVersionWriter {
 
 	private final TwinRepository twins;
 	private final CashBalanceReader cash;
+	private final DebtBalanceReader debt;
 	private final TwinCoverageReader coverage;
 	private final Clock clock;
 	private final TwinInputStateReader inputs;
@@ -68,11 +71,12 @@ public class TwinVersionWriter {
 	private static final Set<String> REASONS = Set.of("INITIAL_SYNC", "INCREMENTAL_SYNC",
 			"RECONCILIATION", "USER_CORRECTION", "ASSUMPTION_CHANGE");
 
-	public TwinVersionWriter(TwinRepository twins, CashBalanceReader cash,
+	public TwinVersionWriter(TwinRepository twins, CashBalanceReader cash, DebtBalanceReader debt,
 			TwinCoverageReader coverage, Clock clock, TwinInputStateReader inputs,
 			OutboxAppender outbox, PlatformTransactionManager transactions) {
 		this.twins = twins;
 		this.cash = cash;
+		this.debt = debt;
 		this.coverage = coverage;
 		this.clock = clock;
 		this.inputs = inputs;
@@ -153,6 +157,7 @@ public class TwinVersionWriter {
 		long versionNo = twins.nextVersionNo(twinId);
 
 		CashBalanceReader.CashBalance balance = cash.read(scope);
+		DebtBalanceReader.Debt debts = debt.read(scope);
 		TwinCoverageReader.Coverage cov = coverage.read(scope);
 
 		ConfidenceLevel confidence = confidenceOf(cov.coverageDays());
@@ -161,8 +166,8 @@ public class TwinVersionWriter {
 				twinId, versionNo, now,
 				cov.dataStart(), cov.dataEnd(),
 				balance.total(),
-				// 부채는 근거가 없다. 위 javadoc 참고.
-				null,
+				// 근거가 있을 때만 값이다. 없으면 NULL — 0 으로 채우지 않는다 (BR-031).
+				debts.total(),
 				confidence.name(),
 				cov.coverageDays(),
 				reason,
@@ -170,6 +175,9 @@ public class TwinVersionWriter {
 				cov.unclassifiedCount(),
 				cov.unmatchedSettlementCount(),
 				PublicId.generate(PublicId.Prefix.SNAPSHOT).value()));
+
+		// 합계는 insertVersion 이 넣었고 여기는 그 근거 목록이다. 같은 Debt 하나에서 나온다.
+		twins.recordDebt(twinVersionId, debts.snapshot());
 
 		int copied = twins.copyCashFlows(twinVersionId, scope, now);
 		twins.copyRecurringPatterns(twinVersionId, scope, now);

@@ -134,6 +134,31 @@ public class TwinRepository {
 				.param("components", input.components()).param("accounts", input.accounts()).param("reason", reason).update();
 	}
 
+	/**
+	 * 부채 구성 내역을 버전에 고정한다 (BE-006 · V16).
+	 *
+	 * <p>{@code debt_balance}(합계)는 {@code insertVersion} 이 이미 넣었고 여기는 그 합계의
+	 * <b>근거 목록</b>이다. 둘 다 같은 {@code DebtBalanceReader.Debt} 하나에서 나오고 같은
+	 * 트랜잭션에 쓰이므로 합계와 내역이 어긋날 수 없다.
+	 *
+	 * <p>{@code snapshot} 이 {@code null} 이면 컬럼도 NULL 이다 — 부채 소스가 없어 근거가
+	 * 없는 경우이고, 그때는 {@code debt_balance} 도 NULL 이다.
+	 *
+	 * <p>V14 의 {@code account_balance_snapshot} 과 같은 자리·같은 방식이다. 컬럼을 따로 둔
+	 * 이유는 BR-031 이다 — 현금과 부채를 한 자리에 섞으면 상계하지 않는다는 규칙이 저장
+	 * 구조에서부터 흐려진다.
+	 */
+	public void recordDebt(long versionId, String snapshot) {
+		jdbcClient.sql("""
+				UPDATE financial.financial_twin_version
+				   SET debt_snapshot = CAST(:snapshot AS jsonb)
+				 WHERE twin_version_id = :id
+				""")
+				.param("id", versionId)
+				.param("snapshot", snapshot)
+				.update();
+	}
+
 	public void rememberRequest(long twinId, UUID key, String reason, long versionId, Instant now) {
 		jdbcClient.sql("""
 				INSERT INTO financial.twin_version_request

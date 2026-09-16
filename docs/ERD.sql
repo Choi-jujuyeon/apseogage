@@ -2264,6 +2264,12 @@ CREATE TABLE financial.twin_version_request (
     PRIMARY KEY (financial_twin_id, idempotency_key)
 );
 
+-- S15P21A308-238 / BE-006: Financial V16. 부채 구성 내역을 버전에 고정한다.
+-- account_balance_snapshot 과 대칭이고 기존 이력은 backfill 하지 않는다 (FR-TWIN-004).
+ALTER TABLE financial.financial_twin_version ADD COLUMN debt_snapshot JSONB;
+COMMENT ON COLUMN financial.financial_twin_version.debt_snapshot IS
+    'BE-006: 생성 당시 부채 계정별 잔액·상환 조건 근거. 과거 조회에서 현재 원본을 참조하지 않음. 계좌번호 제외. NULL은 미기록 구버전';
+
 COMMIT;
 
 

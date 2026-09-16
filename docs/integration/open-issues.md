@@ -152,6 +152,201 @@ BE-009은 쿠팡이츠 이미지와 같은 XLSX라는 사용자 승인 가정으
 
 ## 2. 미결정 (Non-blocking, 그러나 착수 전에 정해야 함)
 
+### OI-061 · 식별자 없는 대출은 재수집마다 행이 늘어난다 (2026-09-16, BE-006)
+
+| | |
+| --- | --- |
+| 성격 | **잠재 데이터 오염.** V1 부터 있던 것이고 지금은 드러나지 않는다 |
+| 결정권자 | 김민서 |
+| 기한 | REAL 대출 경로를 열기 전 (OI-005 Q2 와 함께) |
+| 영향 | `loan_account` 행 수 · `FIN-I01.debtBalance` 합계 · `debtSchedule` |
+
+재수집 멱등을 막는 것은 V1 의 제약이다 (635행).
+
+```sql
+ALTER TABLE financial.loan_account
+  ADD CONSTRAINT loan_account_external_loan_uq UNIQUE (data_source_id, external_loan_id);
+```
+
+**`external_loan_id` 가 NULL 인 대출은 이 제약이 막지 못한다.** PostgreSQL 이 유니크에서
+NULL 을 서로 다른 값으로 보기 때문이다. 그래서 **같은 대출을 다시 수집할 때마다 행이
+하나씩 는다.**
+
+인덱스 형태의 문제가 아니라 NULL 의 의미다. 부분 유니크
+(`WHERE external_loan_id IS NOT NULL`)로 바꿔도 강제 범위가 같아 결과가 달라지지 않는다.
+2026-09-16 로컬 구동에서 실측했다 — 같은 `(data_source_id, NULL)` 로 두 번 INSERT 하면
+둘 다 들어간다.
+
+늘어난 행은 그대로 합계가 된다. `DebtBalanceReader` 가 `loan_account` 전 행의
+`outstanding_balance` 를 더하므로 부채가 실제의 2배·3배로 보고되고, 그 값이 BR-031 이
+"현금과 상계하지 말라" 고 한 숫자로 `FIN-I01` 에 실린다. 오류가 아니라 큰 숫자라 눈에
+띄지 않는다.
+
+**지금 드러나지 않는 이유는 두 어댑터가 다 값을 채우기 때문이다.**
+
+| 어댑터 | `externalLoanId` |
+| --- | --- |
+| `SsafyFinancialAccountAdapter` | `accountTokens.tokenOf(SSAFY_FINANCE, loanAccountNo)` — 언제나 값이 있다 |
+| `MockFinancialAccountAdapter` (Seed) | `seed-loan-01` — 언제나 값이 있다 |
+
+**REAL 이 열리거나 제공자가 바뀌면 조용히 불어난다.** 식별자를 주지 않는 제공자가 하나만
+들어와도 그 소스의 부채가 수집 횟수만큼 곱해진다.
+
+정하지 않은 것 셋이다.
+
+1. 식별자가 없는 대출을 **받을 것인가 거절할 것인가.** 거절하면 그 제공자의 부채가 아예
+   안 보이고, 받으면 아래 2를 정해야 한다
+2. 받는다면 **대체 키를 무엇으로 할 것인가.** 후보는 `(data_source_id, product_name,
+   maturity_at)` 같은 자연키인데 셋 다 nullable 이라 유니크 축으로 쓰기 어렵다
+3. 이미 늘어난 행을 **어떻게 되돌릴 것인가.** 중복 판정 기준이 2와 같은 문제다
+
+BE-006 이 정하지 않은 이유는 REAL 경로를 열지 않아(OI-005 Q2) 지어낼 근거가 없어서다.
+**실제로 식별자를 주지 않는 제공자를 보기 전에 대체 키를 정하면 그 키가 맞는지 확인할
+방법이 없다.**
+
+### OI-060 · `loan_account` 의 공개 식별자 접두어가 정해지지 않았다 (2026-09-16, BE-006)
+
+| | |
+| --- | --- |
+| 결정권자 | API 계약 리뷰어 |
+| 기한 | 없음. 지금 동작은 막히지 않는다 |
+| 영향 | `FIN-I01.debtSchedule[].debtId` |
+
+`loan_account` 에는 `public_id` 컬럼이 없다. V1 에서 `public_id VARCHAR(40) NOT NULL` 을
+가진 테이블 11개 중에 이 테이블은 없다. `PublicId.Prefix` 에도 대출·부채 접두어가 없고,
+그 enum javadoc 이 이렇게 적는다.
+
+```
+ * 여기 없는 리소스는 아직 접두어가 정해지지 않은 것이다.
+ * 임의로 만들지 말고 팀에 확인한다.
+```
+
+**BE-006 은 접두어를 만들지 않았다.** `debtId` 에 `external_loan_id` 를 쓴다. 그 값은
+`AccountTokens.tokenOf` 가 만든 결정적 토큰이라 계좌번호 원문이 아니고(NFR-006),
+`SliceOutcome.externalAccountId` 가 `stage_progress` JSONB 에 같은 종류를 담는 전례가 있다.
+
+접두어가 정해지면 `public_id` 컬럼을 더하고 `debtId` 를 그것으로 바꾼다. **그때 계약이
+바뀐다** — 지금 값을 저장해 둔 소비자가 있으면 깨진다. 현재 `RestTwinSnapshotClient` 는
+`debtSchedule` 을 읽지 않는다.
+
+### OI-059 · 대출의 매장 귀속을 정한 문서가 없다 — NULL 이 임의 기본값이다 (2026-09-16, BE-006)
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 + 기획 |
+| 기한 | 매장이 둘 이상인 사업장을 다루기 전 |
+| 영향 | `loan_account.store_id` · 매장 Twin 의 `debtBalance` |
+
+찾아본 곳과 결과다.
+
+| 문서 | 결과 |
+| --- | --- |
+| `요구사항 정의서.md` BE-006 | 언급 없음 |
+| `ds.md` DS-02·DS-04 | `LOAN` 연결에 매장 파라미터가 없다 |
+| V1 `loan_account.store_id` 컬럼 주석 | 없었다 (V15 에서 이 결정을 적었다) |
+| `schema-ownership.md` | 언급 없음 |
+
+**BE-006 이 NULL(사업자 공용)을 임의 기본값으로 정했다.** 근거 셋이다 — 같은 스키마의
+`financial_account`·`data_source`·`source_record`·`cash_flow_event` 가 전부 `store_id`
+NULL 을 "사업자 공용" 정상 상태로 두고, DS-02 가 `LOAN` 연결에서 매장을 받지 않으며,
+대출은 보통 사업자 명의라 매장 귀속이 자연스럽지 않다.
+
+DDL 주석에 그 판단을 남겼다.
+
+```
+COMMENT ON COLUMN financial.loan_account.store_id IS
+  '논리 FK -> core.STORE. 대출의 매장 귀속을 정한 문서가 없어 BE-006 이 NULL(사업자 공용)을
+   임의 기본값으로 둔다. DS-02 가 LOAN 연결에서 매장을 받지 않는다';
+```
+
+### OI-058 · 매장이 둘 이상이면 공용 부채가 중복 계상된다 (2026-09-16, BE-006)
+
+| | |
+| --- | --- |
+| 결정권자 | 김민서 + 기획 |
+| 기한 | 매장이 둘 이상인 사업장을 다루기 전 |
+| 영향 | 매장 Twin 의 `debtBalance`·`debtSchedule` |
+
+부채는 `store_id` 가 언제나 NULL(OI-059)이라 매장 Twin 도 사업장의 부채를 전부 센다.
+매장이 둘이면 **같은 부채가 두 Twin 에 각각 잡힌다.** 두 매장 Twin 의 `debtBalance` 를
+더하면 실제 부채의 2배다.
+
+**BE-018 이 공용 계좌에 대해 남긴 것과 같은 한계다.** 그쪽 `CashBalanceReader` javadoc 도
+"매장이 둘 이상이면 공용 계좌가 중복 계상된다 … 배분 규칙은 계약에 없으므로 만들지 않는다"
+로 적는다. 임의로 나누면 어느 쪽 합계도 원본과 맞지 않는다.
+
+`FIN-I01` 의 기존 문구가 이 경우를 이미 경고한다 — "공용 계좌 다매장 배분 정책은
+미정이므로 여러 매장 Twin 잔액을 단순 합산하면 안 된다". 부채도 같다.
+
+### OI-057 · SSAFY 대출의 `nextRepaymentAt` 인계를 BE-006 이 받지 않았다 (2026-09-16)
+
+| | |
+| --- | --- |
+| 성격 | **인계 미완.** 코드 주석이 완료된 것처럼 읽힌다 |
+| 결정권자 | 김민서 |
+| 기한 | REAL 대출 경로를 열 때 (OI-005 Q2 와 함께) |
+
+`SsafyFinancialAccountAdapter.toLoan` 마지막에 주석이 있다.
+
+```java
+        repaymentDay,
+        repaymentAmount,
+        // 상환일 규칙(개설일 다음날부터 매일 08:30 자동상환, §2.7.9)은 BE-006 이 계산한다.
+        null,
+        null);
+```
+
+> **이 주석이 BE-006 에 인계했지만 BE-006 은 받지 않았다. 인계가 완료된 것이 아니다.**
+> 주석은 그대로 남아 있으므로 다음 사람이 "BE-006 이 이미 계산한다" 로 읽지 않도록
+> 여기 적어 둔다.
+
+받지 않은 이유 둘이다.
+
+1. **REAL 경로를 이번에 열지 않았다.** OI-005 Q2(대출 OAuth 토큰 보관처)가 미결이라
+   SSAFY 대출 수집이 돌지 않는다. 돌지 않는 경로의 계산을 만들면 검증할 방법이 없다
+2. **"매일 08:30 자동상환" 은 SSAFY 샌드박스의 동작이지 실제 대출 상품의 상환 주기가
+   아니다.** 그것으로 `next_repayment_at` 을 만들면 언제나 "내일" 이 나오고, 그 값이
+   `FIN-I01.debtSchedule` 을 타고 BE-020 의 12개월 유출 계산에 그대로 흘러간다
+
+MOCK/SEED 경로는 `SeedDataset.nextRepaymentAfter` 가 이미 채우므로 지금 비어 있지 않다.
+REAL 을 열 때 이 둘을 같이 정한다.
+
+### OI-056 · Seed 골든의 대출 잔액과 Mock 어댑터 반환값이 다르다 (2026-09-16, BE-006)
+
+| | |
+| --- | --- |
+| 결정권자 | **최태선 (INF-003 Seed 소유자)** |
+| 기한 | 골든 대조를 부채까지 넓히기 전 |
+| 영향 | `infra/seed/1.0.0` 골든 검증 · 로컬 시연의 부채 숫자 |
+
+값이 12,702,600원 어긋난다.
+
+| 출처 | 값 |
+| --- | --- |
+| `SeedDataset.loanAccounts()` → `loan_account.outstanding_balance` | **28,400,000** |
+| `infra/seed/1.0.0/golden/financial-twin.json` 의 `loanOutstanding` | **15,697,400** |
+
+원인은 어댑터가 **기간 시작값**을 내기 때문이다. `SeedDataset` 이
+`loan.openingOutstanding()` 을 그대로 `outstandingBalance` 에 넣는데, `accounts.json` 의
+그 값은 역사 구간 시작(2025-09)의 잔액이다. 골든의 15,697,400 은 기준월(2026-09)의 잔액이고
+`golden/calculation-notes.md` 가 상각식을 정의한다.
+
+```
+이자 = round100(잔액 x 485 // (10,000 x 12))    # 연 4.85%, 내림 후 100원 HALF_UP
+원금 = 1,150,000 - 이자
+첫 달: 잔액 28,400,000원 → 이자 114,800원 → 원금 1,035,200원
+```
+
+**BE-006 은 어댑터가 준 값을 그대로 적재한다.** "제공자가 준 값을 그대로 적재" 가 이
+티켓의 계약이고, 상각 계산을 적재 코드에 넣으면 Seed 의 모델을 제품 규칙으로 승격시키는
+셈이 된다. 그래서 로컬 구동에서 28,400,000 이 나오는 것이 **정상이고 골든과 다르다.**
+
+선택지 둘이다.
+
+1. `SeedDataset` 이 기준월 잔액을 상각식으로 계산해 낸다 — 규칙이 `calculation-notes.md`
+   소유이므로 INF-003 범위다
+2. 골든의 `loanOutstanding` 이 무엇을 뜻하는지 다시 정의한다 — 시작값인지 기준월값인지
+
 ### OI-042 · 토스 로그인 OAuth 규격 미확보 — 토스 버튼은 FE·BE 양쪽에서 비활성이다 (2026-09-14)
 
 | | |

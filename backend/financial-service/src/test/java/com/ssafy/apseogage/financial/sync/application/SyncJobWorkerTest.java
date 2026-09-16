@@ -65,6 +65,8 @@ class SyncJobWorkerTest {
 		jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.sync_job WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.financial_account WHERE business_id = ?", BUSINESS);
+		// loan_account 가 data_source 를 FK 로 잡는다. 먼저 지우지 않으면 아래가 막힌다.
+		jdbc.update("DELETE FROM financial.loan_account WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.data_source WHERE business_id = ?", BUSINESS);
 		dataSourceId = insertDataSource();
 	}
@@ -207,7 +209,42 @@ class SyncJobWorkerTest {
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("NORMALIZED");
 	}
 
+	@Test
+	@DisplayName("LOAN 소스에는 현금성 계좌를 만들지 않는다 — 대출 소스 밑에 계좌가 붙던 결함")
+	void loanSourceDoesNotCollectCashAccounts() {
+		long loanSourceId = insertLoanDataSource();
+
+		assertThat(worker.tryRun(insertQueuedFor(loanSourceId), BUSINESS, "worker-A")).isTrue();
+
+		// 제공자 목록에는 현금성 계좌가 있다. 그것을 대출 소스에 붙이지 않는 것이 이 테스트다.
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_account"
+				+ " WHERE business_id = ? AND data_source_id = ?", Integer.class,
+				BUSINESS, loanSourceId))
+				.as("대출 소스 밑에 현금 계좌가 생기지 않았다")
+				.isZero();
+		assertThat(count("source_record")).as("거래 원본도 쌓이지 않았다").isZero();
+		// 연결은 멀쩡하다. 대출 소스를 건너뛴 것이지 실패한 것이 아니다.
+		assertThat(jdbc.queryForObject("SELECT connection_status FROM financial.data_source"
+				+ " WHERE data_source_id = ?", String.class, loanSourceId)).isEqualTo("CONNECTED");
+
+		// 대출 소스가 무엇을 수집하는지는 LoanAccountCollectionTest 가 본다. 여기서 고정하는
+		// 것은 "현금성 계좌 경로를 타지 않는다" 하나다.
+	}
+
 	// ── 보조 ────────────────────────────────────────────────────
+
+	private long insertLoanDataSource() {
+		String publicId = PublicId.generate(PublicId.Prefix.DATA_SOURCE).value();
+		jdbc.update("""
+				INSERT INTO financial.data_source
+				  (business_id, source_type, connection_status, is_mock, public_id,
+				   provides_item_level_sales, provider, seed_version, store_id, created_at, updated_at)
+				VALUES (?, 'LOAN', 'CONNECTED', true, ?, false, 'MOCK', '1.0.0', ?, now(), now())
+				""", BUSINESS, publicId, STORE);
+		return jdbc.queryForObject(
+				"SELECT data_source_id FROM financial.data_source WHERE public_id = ?",
+				Long.class, publicId);
+	}
 
 	private long insertDataSource() {
 		String publicId = PublicId.generate(PublicId.Prefix.DATA_SOURCE).value();
@@ -223,6 +260,10 @@ class SyncJobWorkerTest {
 	}
 
 	private String insertQueued() {
+		return insertQueuedFor(dataSourceId);
+	}
+
+	private String insertQueuedFor(long dataSourceId) {
 		SyncJobWriteEntity job = SyncJobWriteEntity.queued(
 				PublicId.generate(PublicId.Prefix.JOB).value(), BUSINESS, dataSourceId, STORE,
 				SyncType.INITIAL, SyncTrigger.USER,
