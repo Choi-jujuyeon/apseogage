@@ -244,6 +244,36 @@ class CardImpactSummaryServiceTest {
 			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
 		}
 
+		/**
+		 * 두 비율 효과의 크기가 같으면 단위 연결을 판정할 수 없다.
+		 *
+		 * <p>문장의 {@code 10%} 가 비율 효과를 옳게 쓴 것인지 퍼센트포인트 효과를 틀리게
+		 * 쓴 것인지 숫자만으로는 알 수 없다. 통과시키면 단위를 바꿔 말한 문장이 검증을
+		 * 지나므로 폐기한다 — 정상 문장까지 폐기되는 대가를 안다.
+		 */
+		@Test
+		@DisplayName("같은 수치의 비율·퍼센트포인트가 함께 있으면 폐기한다")
+		void sameMagnitudeAcrossRateUnitsIsDiscarded() {
+			CardEffectInput direct = new CardEffectInput("DIRECT", "ONE_TIME_EXPENSE", true,
+				"DIRECT", BigDecimal.valueOf(1_000_000), "KRW", "INCREASE", "DELTA", null,
+				"NONE", 0, 1);
+			CardEffectInput rate = new CardEffectInput("BUTTERFLY", "EXPENSE_RATE_CHANGE", true,
+				"DIRECT", new BigDecimal("0.1"), "RATE", "INCREASE", "DELTA",
+				"BASELINE_OPERATING_EXPENSE", "NONE", 0, 3);
+			CardEffectInput point = new CardEffectInput("BUTTERFLY", "COST_RATE_CHANGE", true,
+				"DIRECT", new BigDecimal("0.1"), "RATE_POINT", "INCREASE", "DELTA",
+				"BASELINE_COST_ITEM", "NONE", 0, 3);
+
+			CardImpactInput ambiguous = new CardImpactInput("직원 채용",
+				List.of(direct, rate, point), "USER_SELECTED", List.of(OCTOBER), List.of());
+
+			FakeNarrator narrator = FakeNarrator.returning(
+				draft("1,000,000원 지출과 원가율 10% 증가가 반영됩니다."));
+
+			assertThat(service(narrator).summarize(ambiguous).status())
+				.isEqualTo(SummaryStatus.DISCARDED);
+		}
+
 		@Test
 		@DisplayName("같은 문장을 % 로 쓰면 통과한다 — 단위만이 차이다")
 		void correctRateUnitPasses() {

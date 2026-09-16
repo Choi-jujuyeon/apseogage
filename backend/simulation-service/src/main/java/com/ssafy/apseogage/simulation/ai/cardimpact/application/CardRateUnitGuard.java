@@ -39,6 +39,15 @@ import org.springframework.stereotype.Component;
  * <p><b>기준은 효과가 선언한 단위다.</b> {@code RATE_POINT} 효과의 값은 {@code %p} 로만,
  * {@code RATE} 효과의 값은 {@code %} 로만 쓸 수 있다. 어긋난 <b>값</b>은 담지 않고 사유
  * 종류만 돌려준다 (`NFR-034`).
+ *
+ * <p><b>판정할 수 없으면 폐기한다.</b> 두 단위에 같은 수치가 있으면(운영비 {@code 2%} 와
+ * 원가율 {@code 2%p}) 문장의 {@code 2%} 가 어느 효과의 것인지 숫자만으로는 알 수 없다 —
+ * 이 가드는 한국어 명사를 읽지 않는다. 그때는 {@link Reason#AMBIGUOUS} 다.
+ *
+ * <p>대가가 있다. 두 비율 효과의 크기가 같으면 그 값을 언급한 <b>정상 문장도</b> 폐기된다.
+ * 통과시키는 쪽은 단위를 바꿔 말한 문장이 검증을 지나는 것이고, 폐기하는 쪽은 요약이
+ * 비가용이 되는 것이다. 후자를 택했다 — 카드 저장과 Simulation 은 이 경로를 거치지 않는다
+ * ({@code FR-AI-013}). 값을 효과에 잇는 구조화 주장은 응답 계약을 바꿔야 해서 별도 작업이다.
  */
 @Component
 public class CardRateUnitGuard {
@@ -50,7 +59,17 @@ public class CardRateUnitGuard {
 		POINT_AS_PERCENT,
 
 		/** 비율 값을 {@code %p} 로 썼다. */
-		PERCENT_AS_POINT
+		PERCENT_AS_POINT,
+
+		/**
+		 * 같은 수치가 두 단위에 모두 있어 어느 효과의 것인지 판정할 수 없다.
+		 *
+		 * <p>운영비 {@code 2%} 와 원가율 {@code 2%p} 를 함께 입력하면 문장의 {@code 2%} 가
+		 * 비율 효과를 옳게 쓴 것인지 퍼센트포인트 효과를 틀리게 쓴 것인지 <b>숫자만으로는
+		 * 알 수 없다.</b> 이 가드는 한국어 명사를 읽지 않으므로 효과에 이을 수단이 없다.
+		 * 판정할 수 없으면 불일치로 본다 (`FR-AI-010`).
+		 */
+		AMBIGUOUS
 	}
 
 	/**
@@ -100,6 +119,10 @@ public class CardRateUnitGuard {
 			return new Verdict(List.of(), 0);
 		}
 
+		// 두 단위에 같은 수치가 있으면 그 값은 어느 쪽 효과의 것인지 판정할 수 없다.
+		Set<BigDecimal> ambiguous = new LinkedHashSet<>(pointValues);
+		ambiguous.retainAll(rateValues);
+
 		List<Reason> reasons = new ArrayList<>();
 		int checked = 0;
 
@@ -111,8 +134,10 @@ public class CardRateUnitGuard {
 			Scan points = collect(sentence, PERCENT_POINT);
 			for (BigDecimal value : points.values()) {
 				checked++;
-				// %p 로 썼는데 그 값이 비율(RATE) 효과의 것이면 단위를 바꿔 말한 것이다.
-				if (!contains(pointValues, value) && contains(rateValues, value)) {
+				if (contains(ambiguous, value)) {
+					reasons.add(Reason.AMBIGUOUS);
+				} else if (!contains(pointValues, value) && contains(rateValues, value)) {
+					// %p 로 썼는데 그 값이 비율(RATE) 효과의 것이면 단위를 바꿔 말한 것이다.
 					reasons.add(Reason.PERCENT_AS_POINT);
 				}
 			}
@@ -120,7 +145,9 @@ public class CardRateUnitGuard {
 			Scan percents = collect(points.rest(), PERCENT);
 			for (BigDecimal value : percents.values()) {
 				checked++;
-				if (!contains(rateValues, value) && contains(pointValues, value)) {
+				if (contains(ambiguous, value)) {
+					reasons.add(Reason.AMBIGUOUS);
+				} else if (!contains(rateValues, value) && contains(pointValues, value)) {
 					reasons.add(Reason.POINT_AS_PERCENT);
 				}
 			}

@@ -349,6 +349,35 @@ class TestCardImpactSummary:
         assert "0.04%" in line
         assert "0.0%" not in line
 
+    def test_high_precision_percent_survives_the_wire(self):
+        """JSON 수신부터 프롬프트까지 정확한 십진값을 유지한다.
+
+        `float` 으로 디코딩하면 `12.3456789012345678` 이 수신 단계에서 잘리고
+        `Decimal(str(value))` 로도 복구되지 않는다. 그러면 모델이 프롬프트의 값을
+        **정확히 인용해도** 소유 서비스의 교차검증에서 원래 값과 어긋나 폐기된다 —
+        숫자를 만들지 않았는데 요약이 사라진다.
+
+        `json.dumps` 는 float 를 거치므로 원문 문자열을 직접 보낸다. 이 테스트가
+        검증하는 것이 바로 그 경로다.
+        """
+        raw = json.dumps(CARD_REQUEST)
+        raw = raw.replace('"value": 10.0', '"value": 12.3456789012345678', 1)
+        assert "12.3456789012345678" in raw
+
+        fake = use(FakeLlm(CARD_OK))
+        response = client.post(
+            "/internal/ai/narratives",
+            content=raw.encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 200
+
+        line = next(
+            line for line in fake.last_user.splitlines()
+            if "EFFECT_2_VALUE" in line and "%" in line
+        )
+        assert "12.3456789012345678%" in line
+
     def test_auto_placed_does_not_fix_a_month(self):
         payload = json.loads(json.dumps(CARD_REQUEST))
         payload["cardImpact"]["scheduleMode"] = "AUTO_PLACED"

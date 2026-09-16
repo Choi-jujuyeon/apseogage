@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -45,7 +46,13 @@ class Metric(Strict):
 
     code: str
     label: str
-    value: float
+
+    #: `float` 이 아니다. 소유 서비스가 `BigDecimal` 로 보낸 값을 자르지 않는다.
+    #:
+    #: 애노테이션만으로는 부족하다 — 라우터(`DecimalJsonRoute`)가 JSON 파서 단계에서
+    #: `Decimal` 로 읽어야 한다. 잘린 값을 프롬프트에 보여주면 모델이 그대로 인용해도
+    #: 소유 서비스의 교차검증에서 어긋나 요약이 폐기된다 (`FR-AI-010`).
+    value: Decimal
     unit: MetricUnit = "KRW"
     period: Period | None = None
 
