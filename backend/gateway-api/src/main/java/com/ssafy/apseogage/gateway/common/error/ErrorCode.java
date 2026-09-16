@@ -141,6 +141,15 @@ public enum ErrorCode {
 	/** AI-06 — PREVIEW 결과는 설명하지 않는다. 404 가 아니라 409 다 (결과는 있다). */
 	EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW(HttpStatus.CONFLICT,
 			"미리보기 결과는 설명을 제공하지 않습니다. 결과를 저장한 뒤 다시 시도해 주세요."),
+	/** AI-11·AI-15 — 일반 API rate limit 과 분리해 화면의 다른 수치 조회는 유지한다. */
+	AI_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS,
+			"AI 요청이 많습니다. 잠시 후 다시 시도해 주세요."),
+	/** AI-11 — 상태 변경·금융 실행처럼 답변 범위를 벗어난 요청. */
+	QUESTION_OUT_OF_SCOPE(HttpStatus.UNPROCESSABLE_ENTITY,
+			"이 질문은 답변할 수 있는 범위를 벗어납니다."),
+	/** AI-11 — 질문에 필요한 근거를 하나도 조회할 수 없다. */
+	AI_CAPABILITY_UNAVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY,
+			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요."),
 	AI_SCHEMA_ERROR(HttpStatus.BAD_GATEWAY,
 			"자동 정리에 실패했습니다. 직접 입력해 주세요."),
 	/** AI 가 죽어도 직접 카드 편집 경로는 유지된다. */
