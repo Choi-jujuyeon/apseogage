@@ -923,27 +923,27 @@ export interface components {
             empty?: boolean;
             null?: boolean;
             float?: boolean;
-            floatingPointNumber?: boolean;
-            bigInteger?: boolean;
-            integralNumber?: boolean;
-            bigDecimal?: boolean;
-            valueNode?: boolean;
-            /** @enum {string} */
-            nodeType?: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
-            pojo?: boolean;
-            short?: boolean;
-            int?: boolean;
-            double?: boolean;
-            long?: boolean;
-            /** @deprecated */
-            textual?: boolean;
-            binary?: boolean;
-            object?: boolean;
-            boolean?: boolean;
-            string?: boolean;
             container?: boolean;
             missingNode?: boolean;
+            string?: boolean;
+            boolean?: boolean;
+            floatingPointNumber?: boolean;
+            binary?: boolean;
+            short?: boolean;
+            /** @deprecated */
+            textual?: boolean;
+            pojo?: boolean;
+            double?: boolean;
+            long?: boolean;
+            object?: boolean;
+            int?: boolean;
             number?: boolean;
+            bigInteger?: boolean;
+            valueNode?: boolean;
+            bigDecimal?: boolean;
+            integralNumber?: boolean;
+            /** @enum {string} */
+            nodeType?: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             embeddedValue?: boolean;
         };
         ImportIntakeRequest: {
@@ -1835,6 +1835,351 @@ export interface components {
              */
             unlinkedAt: string;
         };
+        CardNull: null;
+        CardEffectScope: {
+            type?: string | null;
+            referenceKey?: string | null;
+        };
+        CardCostLink: {
+            /** @enum {string} */
+            driver?: "VOLUME" | "REVENUE" | "FIXED";
+            referenceBasis?: string;
+            referenceMonth?: string;
+        };
+        CardPaymentTerms: {
+            /** @enum {string} */
+            mode?: "LUMP_SUM" | "INSTALLMENT";
+            /** Format: int64 */
+            installmentMonths?: number;
+            upfrontRate?: number;
+        };
+        /** @description Public effect vocabulary. Missing metadata/value may persist as INCOMPLETE. New effects omit effectId; retained PATCH effects include it. SETTLEMENT_DELAY/DAY are not supported by this CRUD adapter. */
+        CardEffect: {
+            effectId?: string;
+            effectRole?: string | null;
+            effectType: string;
+            enabled?: boolean | null;
+            /** @enum {string} */
+            inputMode: "DIRECT" | "RANGE";
+            value?: number | null;
+            /** @enum {string} */
+            valueUnit: "KRW" | "RATE";
+            rangeMin?: number | null;
+            rangeMax?: number | null;
+            direction?: string | null;
+            valueOperation?: string | null;
+            rateBasis?: string | null;
+            scope?: components["schemas"]["CardEffectScope"] | components["schemas"]["CardNull"];
+            changeCause?: string | null;
+            costLink?: components["schemas"]["CardCostLink"] | components["schemas"]["CardNull"];
+            periodAnchor?: string | null;
+            startOffsetMonths?: number | null;
+            durationMonths?: number | null;
+            /** @enum {string} */
+            recurrence?: "NONE" | "WEEKLY" | "MONTHLY";
+            paymentTerms?: components["schemas"]["CardPaymentTerms"] | components["schemas"]["CardNull"];
+            source?: string;
+            confirmedByUser?: boolean;
+        };
+        /** @description Selection draft may omit schedule arrays (treated as empty) and use runDurationMonths=null. No default monetary assumptions. */
+        CardCreateRequest: {
+            /** @enum {string} */
+            kind: "DECISION" | "SHOCK";
+            actionType: string;
+            presetId?: string | null;
+            title: string;
+            effects: components["schemas"]["CardEffect"][];
+            /** @enum {string} */
+            scheduleMode: "USER_SELECTED" | "AUTO_PLACED";
+            executionMonths?: string[];
+            allowedMonths?: string[];
+            runDurationMonths?: number | null;
+            locked?: boolean;
+        };
+        /** @description All fields optional: omission preserves existing values. effects replaces the entire array. Only runDurationMonths can be cleared with null; READY is recalculated by Simulation. */
+        CardPatchRequest: {
+            title?: string;
+            /** @enum {string} */
+            status?: "READY" | "INACTIVE";
+            locked?: boolean;
+            effects?: components["schemas"]["CardEffect"][];
+            /** @enum {string} */
+            scheduleMode?: "USER_SELECTED" | "AUTO_PLACED";
+            executionMonths?: string[];
+            allowedMonths?: string[];
+            runDurationMonths?: number | null;
+        };
+        CardResponse: {
+            cardId: string;
+            presetId?: string | null;
+            /** @enum {string} */
+            kind: "DECISION" | "SHOCK";
+            actionType: string;
+            title: string;
+            /** @enum {string} */
+            status: "INCOMPLETE" | "READY" | "INACTIVE";
+            locked: boolean;
+            effects: components["schemas"]["CardEffect"][];
+            /** @enum {string} */
+            scheduleMode: "USER_SELECTED" | "AUTO_PLACED";
+            executionMonths: string[];
+            allowedMonths: string[];
+            runDurationMonths?: number | null;
+            missingFields: string[];
+            /** Format: int64 */
+            scenarioVersion: number;
+        };
+        /** @description Catalog meanings are preserved, including UNRESOLVED. null bounds are not an approved numerical range. defaultValue is always null, never an assumed user value. */
+        CardPresetDirectInput: {
+            effectType: string;
+            valueUnit: string;
+            /** @enum {string} */
+            amountBasis: "TOTAL" | "MONTHLY" | "PER_EXECUTION" | "UNRESOLVED";
+            /** @enum {string} */
+            direction: "INCREASE" | "DECREASE" | "NONE";
+            rateBasis: string | null;
+            required: boolean;
+            /** Format: int64 */
+            min: number | null;
+            /** Format: int64 */
+            max: number | null;
+            defaultValue: null;
+        };
+        CardPresetEffect: {
+            /** @enum {string} */
+            effectRole: "DIRECT" | "BUTTERFLY";
+            effectType: string;
+            required: boolean;
+            valueModes: "DIRECT"[];
+            valueUnit: string;
+            rateBasis?: string | null;
+        };
+        CardPresetSchedule: {
+            modes: ("USER_SELECTED" | "AUTO_PLACED")[];
+            /** @enum {string} */
+            monthFormat: "YYYY-MM";
+            nonContiguousAllowed: boolean;
+            runDurationMonths: {
+                /** Format: int64 */
+                min: number;
+                /** Format: int64 */
+                max: number;
+            };
+        };
+        CardPreset: {
+            presetId: string;
+            title: string;
+            icon: string;
+            /** @enum {string} */
+            category: "STAFF" | "FACILITY" | "MARKETING" | "FINANCE" | "OPERATION" | "EXTERNAL";
+            /** @enum {string} */
+            kind: "DECISION" | "SHOCK";
+            directInputSchema: components["schemas"]["CardPresetDirectInput"];
+            effectSchemas: components["schemas"]["CardPresetEffect"][];
+            scheduleSchema: components["schemas"]["CardPresetSchedule"];
+            relatedPresetIds: string[];
+            conflictPresetIds: string[];
+        };
+        CardPresetPage: {
+            content: components["schemas"]["CardPreset"][];
+            page: {
+                /** Format: int64 */
+                number: number;
+                /** Format: int64 */
+                size: number;
+                /** Format: int64 */
+                totalElements: number;
+                /** Format: int64 */
+                totalPages: number;
+            };
+        };
+        /** @description KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio. */
+        CardOperatingPolicy: {
+            /** @enum {string} */
+            profileType: "KEEP_RESERVE" | "MAX_REVENUE";
+            reserveRatio?: number | null;
+            /** @enum {string} */
+            basis: "BASELINE_REVENUE";
+            /** @enum {string} */
+            targetMetric: "MONTH_END_CASH_BALANCE";
+            /** @enum {string} */
+            policyVersion: "V6_20260908";
+        };
+        CardSource: {
+            /** Format: int64 */
+            scenarioVersion: number;
+            /** Format: int64 */
+            twinVersion: number;
+            engineVersion: string;
+            policyVersion: string;
+        };
+        CardOperatingProfileRequest: {
+            operatingPolicy: components["schemas"]["CardOperatingPolicy"];
+            autoPlace: boolean;
+            /** Format: int64 */
+            expectedScenarioVersion: number;
+            /** Format: int64 */
+            expectedTwinVersion: number;
+        };
+        /** @description New acceptance is QUEUED; replay returns the existing Job status. */
+        CardAcceptedJob: {
+            jobId: string;
+            /** @enum {string} */
+            type: "OPTIMIZATION";
+            status: string;
+        };
+        CardPlacement: {
+            cardId: string;
+            executionMonths: string[];
+            runDurationMonths: number;
+            reason: string;
+        };
+        CardSearchEvidence: {
+            /** Format: int64 */
+            generatedCandidates: number;
+            /** Format: int64 */
+            evaluatedCandidates: number;
+            /** Format: int64 */
+            rejectedByConstraint: number;
+            /** Format: int64 */
+            retryCount: number;
+            searchComplete: boolean;
+            /** @enum {string} */
+            selectionBasis: "KEEP_RESERVE" | "MAX_REVENUE";
+            /** @enum {string} */
+            resultState: "OPTIMAL" | "BEST_IN_REDUCED" | "BEST_SO_FAR" | "INFEASIBLE";
+            /** Format: int64 */
+            reductionRounds: number;
+        };
+        CardGoalMonth: {
+            month: string;
+            /** Format: int64 */
+            baselineRevenue?: number | null;
+            /** Format: int64 */
+            storeReserveWish: number;
+            /** Format: int64 */
+            targetBalance: number;
+            /** Format: int64 */
+            endingBalance: number;
+            /** Format: int64 */
+            shortfall: number;
+        };
+        CardGoalEvaluation: {
+            monthly: components["schemas"]["CardGoalMonth"][];
+            /** Format: int64 */
+            shortfallMonthCount: number;
+            /** Format: int64 */
+            totalShortfall: number;
+            /** Format: int64 */
+            minimumGoalMargin?: number | null;
+            /** Format: int64 */
+            totalRevenue?: number | null;
+            /** Format: int64 */
+            totalOperatingResult?: number | null;
+            hardConstraintsSatisfied?: boolean | null;
+            /** @enum {string} */
+            status: "MET" | "TARGET_SHORTFALL" | "INFEASIBLE" | "NOT_EVALUABLE";
+            riskResolution: string;
+            limitations: string[];
+        };
+        CardOperatingProfileResult: {
+            /** @enum {string} */
+            resultKind: "PREVIEW";
+            operatingPolicy: components["schemas"]["CardOperatingPolicy"];
+            source: components["schemas"]["CardSource"];
+            placements: components["schemas"]["CardPlacement"][];
+            goalEvaluation: components["schemas"]["CardGoalEvaluation"];
+            searchEvidence: components["schemas"]["CardSearchEvidence"];
+            /** Format: int64 */
+            scenarioVersion: number;
+            /** @description Present for a persisted search result; omitted when autoPlace=false evaluates the current placement. */
+            optimizationId?: string;
+        };
+        CardTimelineMove: {
+            cardId: string;
+            /** @enum {string} */
+            scheduleMode: "USER_SELECTED" | "AUTO_PLACED";
+            executionMonths?: string[];
+            allowedMonths?: string[];
+            runDurationMonths: number;
+        };
+        CardTimelineRequest: {
+            /** Format: int64 */
+            expectedScenarioVersion: number;
+            source?: components["schemas"]["CardSource"];
+            operatingPolicy?: components["schemas"]["CardOperatingPolicy"];
+            moves: components["schemas"]["CardTimelineMove"][];
+        };
+        CardTimelineCard: {
+            cardId: string;
+            /** @enum {string} */
+            scheduleMode: "USER_SELECTED" | "AUTO_PLACED";
+            executionMonths: string[];
+            allowedMonths: string[];
+            runDurationMonths?: number | null;
+            locked: boolean;
+            /** @enum {string} */
+            status: "INCOMPLETE" | "READY" | "INACTIVE";
+        };
+        CardTimelineResponse: {
+            /** Format: int64 */
+            scenarioVersion: number;
+            cards: components["schemas"]["CardTimelineCard"][];
+            missingFields: {
+                [key: string]: string[];
+            };
+        };
+        CardPreviewRequest: {
+            /** Format: int64 */
+            inputVersion: number;
+            scenarioVersion?: number | null;
+            twinVersion?: number | null;
+        };
+        CardPreviewMonth: {
+            month: string;
+            /** Format: int64 */
+            endingBalance: number;
+            /** Format: int64 */
+            netCashFlow: number;
+        };
+        /** @description Monthly resolution; daily date fields are unavailable and omitted. */
+        CardPreviewSummary: {
+            /** Format: int64 */
+            minimumBalance: number;
+            /** Format: int64 */
+            safetyMargin: number;
+            /** Format: int64 */
+            endingBalance: number;
+            firstCashGapAt?: string | null;
+            firstReserveBreachAt?: string | null;
+            recoveryAt?: string | null;
+        };
+        CardPreviewResponse: {
+            /** @enum {string} */
+            resultKind: "PREVIEW";
+            /** @enum {string} */
+            previewStatus: "READY" | "STALE";
+            /** Format: int64 */
+            inputVersion: number;
+            monthly: components["schemas"]["CardPreviewMonth"][];
+            /** Format: int64 */
+            scenarioVersion: number;
+            /** Format: int64 */
+            twinVersion: number;
+            engineVersion: string;
+            operatingPolicy?: components["schemas"]["CardOperatingPolicy"] | components["schemas"]["CardNull"];
+            goalEvaluation?: components["schemas"]["CardGoalEvaluation"] | components["schemas"]["CardNull"];
+            summary: components["schemas"]["CardPreviewSummary"];
+            diffFromBaseline: {
+                /** Format: int64 */
+                minimumBalance: number;
+                /** Format: int64 */
+                endingBalance: number;
+            };
+            notice: string;
+            /** Format: date-time */
+            computedAt: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -2027,17 +2372,85 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["JsonNode"];
+                "application/json": components["schemas"]["CardPreviewRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description Unsaved monthly PREVIEW; echoes inputVersion */
             200: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonNode"];
+                    "application/json": components["schemas"]["CardPreviewResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND (including inaccessible resources) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT; CARD-02 may also return IDEMPOTENCY_KEY_REUSED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid/incomplete card inputs or placement constraints; details identify fields */
+            422: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2057,17 +2470,98 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["JsonNode"];
+                "application/json": components["schemas"]["CardOperatingProfileRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description Synchronous PREVIEW or idempotent accepted Job replay */
             200: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonNode"];
+                    "application/json": components["schemas"]["CardOperatingProfileResult"] | components["schemas"]["CardAcceptedJob"];
+                };
+            };
+            /** @description Job accepted */
+            202: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    /** @description Public Job status URL */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardAcceptedJob"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND (including inaccessible resources) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT; CARD-02 may also return IDEMPOTENCY_KEY_REUSED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid/incomplete card inputs or placement constraints; details identify fields */
+            422: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2075,9 +2569,9 @@ export interface operations {
     addCard: {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string;
-                "If-Match"?: string;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
             };
             path: {
                 businessId: string;
@@ -2088,17 +2582,104 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["JsonNode"];
+                "application/json": components["schemas"]["CardCreateRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description Idempotent replay; current ETag */
             200: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    /** @description Current scenario version */
+                    ETag?: string;
+                    /** @description Public card URL */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonNode"];
+                    "application/json": components["schemas"]["CardResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    /** @description Current scenario version */
+                    ETag?: string;
+                    /** @description Public card URL */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND (including inaccessible resources) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT; CARD-02 may also return IDEMPOTENCY_KEY_REUSED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid/incomplete card inputs or placement constraints; details identify fields */
+            422: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -3208,17 +3789,85 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["JsonNode"];
+                "application/json": components["schemas"]["CardTimelineRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description Approved schedule; no calculation */
             200: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonNode"];
+                    "application/json": components["schemas"]["CardTimelineResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND (including inaccessible resources) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT; CARD-02 may also return IDEMPOTENCY_KEY_REUSED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid/incomplete card inputs or placement constraints; details identify fields */
+            422: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -3226,8 +3875,8 @@ export interface operations {
     deleteCard: {
         parameters: {
             query?: never;
-            header?: {
-                "If-Match"?: string;
+            header: {
+                "If-Match": string;
             };
             path: {
                 businessId: string;
@@ -3239,20 +3888,90 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Deleted; no body */
+            204: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    /** @description New scenario version */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND (including inaccessible resources) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT; CARD-02 may also return IDEMPOTENCY_KEY_REUSED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid/incomplete card inputs or placement constraints; details identify fields */
+            422: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
     patchCard: {
         parameters: {
             query?: never;
-            header?: {
-                "If-Match"?: string;
+            header: {
+                "If-Match": string;
             };
             path: {
                 businessId: string;
@@ -3264,17 +3983,87 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["JsonNode"];
+                "application/json": components["schemas"]["CardPatchRequest"];
             };
         };
         responses: {
-            /** @description OK */
+            /** @description Updated */
             200: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    /** @description Current scenario version */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonNode"];
+                    "application/json": components["schemas"]["CardResponse"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RESOURCE_NOT_FOUND (including inaccessible resources) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT; CARD-02 may also return IDEMPOTENCY_KEY_REUSED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid/incomplete card inputs or placement constraints; details identify fields */
+            422: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -3382,7 +4171,7 @@ export interface operations {
     presets: {
         parameters: {
             query?: {
-                category?: string;
+                category?: "ALL" | "STAFF" | "FACILITY" | "MARKETING" | "FINANCE" | "OPERATION" | "EXTERNAL";
                 page?: number;
                 size?: number;
             };
@@ -3392,13 +4181,48 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description Preset catalog (REVIEW) */
             200: {
                 headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonNode"];
+                    "application/json": components["schemas"]["CardPresetPage"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

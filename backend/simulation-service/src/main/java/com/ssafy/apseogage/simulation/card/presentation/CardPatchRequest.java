@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -60,7 +61,7 @@ final class CardPatchRequest {
 			var stored = new ArrayList<CardEffectSnapshot>();
 			var payloads = new ArrayList<CardEffectPayload>();
 			for (int i = 0; i < effects.size(); i++) {
-				var payload = JSON.treeToValue(effects.get(i), CardEffectPayload.class);
+				CardEffectPayload payload = effect(effects.get(i));
 				payloads.add(payload);
 				stored.add(payload.toDomain(i));
 			}
@@ -93,6 +94,16 @@ final class CardPatchRequest {
 		return b.build();
 	}
 
+	private static CardEffectPayload effect(JsonNode node) {
+		if (node == null || !node.isObject()) invalid();
+		try {
+			return JSON.treeToValue(node, CardEffectPayload.class);
+		} catch (DatabindException malformed) {
+			invalid();
+			return null;
+		}
+	}
+
 	private static List<YearMonth> months(JsonNode node) {
 		if (!node.isArray()) invalid();
 		var months = new ArrayList<YearMonth>(node.size());
@@ -113,7 +124,7 @@ final class CardPatchRequest {
 	}
 
 	private static Integer integer(JsonNode node) {
-		if (!node.isIntegralNumber()) invalid();
+		if (!node.isIntegralNumber() || !node.canConvertToInt()) invalid();
 		return node.asInt();
 	}
 

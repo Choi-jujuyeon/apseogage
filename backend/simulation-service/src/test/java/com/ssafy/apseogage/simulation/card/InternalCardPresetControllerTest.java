@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.apseogage.simulation.card.application.CardPresetService;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.simulation.card.infrastructure.StaticCardPresetCatalog;
 import com.ssafy.apseogage.simulation.card.presentation.InternalCardPresetController;
 import com.ssafy.apseogage.simulation.common.error.GlobalExceptionHandler;
@@ -15,6 +16,8 @@ import java.time.Clock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -111,5 +114,78 @@ class InternalCardPresetControllerTest {
 		return request
 				.header(InternalContextResolver.USER_ID, "7")
 				.header(InternalContextResolver.CALLER, "gateway-api");
+	}
+
+	@Test
+	@DisplayName("중첩 입력 Schema도 공개 어휘를 사용하며 미입력 기본값은 null이다")
+	void nestedSchemasUsePublicVocabulary() throws Exception {
+		mvc.perform(scoped(get(PATH)).param("category", "STAFF"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].directInputSchema.effectType").value("RECURRING_EXPENSE"))
+				.andExpect(jsonPath("$.content[0].directInputSchema.valueUnit").value("KRW"))
+				.andExpect(jsonPath("$.content[0].directInputSchema.amountBasis").value("MONTHLY"))
+				.andExpect(jsonPath("$.content[0].directInputSchema.min").value(0))
+				.andExpect(jsonPath("$.content[0].directInputSchema.max").value(1000000000000L))
+				.andExpect(jsonPath("$.content[0].effectSchemas[0].effectRole").value("DIRECT"))
+				.andExpect(jsonPath("$.content[0].effectSchemas[0].effectType").value("RECURRING_EXPENSE"))
+				.andExpect(jsonPath("$.content[0].effectSchemas[0].valueUnit").value("KRW"))
+				.andExpect(jsonPath("$.content[0].effectSchemas[0].valueModes[0]").value("DIRECT"))
+				.andExpect(jsonPath("$.content[0].directInputSchema.effectMeaning").doesNotExist())
+				.andExpect(jsonPath("$.content[0].effectSchemas[0].role").doesNotExist());
+		JsonNode body = JSON.readTree(mvc.perform(scoped(get(PATH))).andReturn().getResponse().getContentAsString());
+		JsonNode direct = body.path("content").get(0).path("directInputSchema");
+		assertThat(direct.has("defaultValue")).isTrue();
+		assertThat(direct.get("defaultValue").isNull()).isTrue();
+	}
+
+	@Test
+	@DisplayName("기간 Schema는 YYYY-MM과 runDurationMonths 범위를 제공한다")
+	void scheduleUsesPublicDurationBounds() throws Exception {
+		mvc.perform(scoped(get(PATH)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].scheduleSchema.monthFormat").value("YYYY-MM"))
+				.andExpect(jsonPath("$.content[0].scheduleSchema.runDurationMonths.min").value(1))
+				.andExpect(jsonPath("$.content[0].scheduleSchema.runDurationMonths.max").value(12))
+				.andExpect(jsonPath("$.content[0].scheduleSchema.minimumDurationMonths").doesNotExist());
+	}
+
+	@Test
+	@DisplayName("NON_NULL 설정에서도 미합의 의미와 null 기본값·범위를 보존한다")
+	void preservesUnresolvedMeaningsAndExplicitNulls() throws Exception {
+		JsonMapper nonNull = JsonMapper.builder().changeDefaultPropertyInclusion(v ->
+				JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL)).build();
+		// Read through the actual HTTP DTO, then serialize with the application inclusion policy.
+		String raw = mvc.perform(scoped(get(PATH)).param("size", "100"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		var dto = JSON.readValue(raw, com.ssafy.apseogage.simulation.card.presentation.CardPresetResponse.class);
+		JsonNode content = JSON.readTree(nonNull.writeValueAsString(dto)).path("content");
+		assertThat(dto.content()).extracting(item -> item.presetId())
+				.contains("join-delivery-app", "buy-coffee-machine", "renegotiate-rent");
+		for (JsonNode item : content) {
+			assertThat(item.path("directInputSchema").has("defaultValue")).isTrue();
+			assertThat(item.path("directInputSchema").get("defaultValue").isNull()).isTrue();
+			if (item.path("presetId").asString().equals("join-delivery-app")) {
+				JsonNode direct = item.path("directInputSchema");
+				assertThat(direct.path("effectType").asString()).isEqualTo("UNRESOLVED");
+				assertThat(direct.path("amountBasis").asString()).isEqualTo("UNRESOLVED");
+				assertThat(direct.get("min").isNull()).isTrue();
+				assertThat(direct.get("max").isNull()).isTrue();
+			}
+			if (item.path("presetId").asString().equals("buy-coffee-machine"))
+				assertThat(item.path("directInputSchema").path("amountBasis").asString()).isEqualTo("TOTAL");
+			if (item.path("presetId").asString().equals("renegotiate-rent"))
+				assertThat(item.path("directInputSchema").path("direction").asString()).isEqualTo("DECREASE");
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {1, 20, 100, Integer.MAX_VALUE})
+	@DisplayName("큰 양수 페이지는 곱셈 오버플로우 없이 빈 목록을 반환한다")
+	void highPagesAreEmpty(int size) throws Exception {
+		mvc.perform(scoped(get(PATH)).param("page", Integer.toString(Integer.MAX_VALUE)).param("size", Integer.toString(size)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content").isEmpty())
+				.andExpect(jsonPath("$.page.number").value(Integer.MAX_VALUE))
+				.andExpect(jsonPath("$.page.size").value(Math.min(size, 100)));
 	}
 }

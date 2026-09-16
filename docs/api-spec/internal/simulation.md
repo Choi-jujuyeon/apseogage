@@ -143,7 +143,10 @@ GET /internal/card-presets?category={ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERAT
 ### 2. Response — 200 OK
 
 `endpoints/card.md` [CARD-01] §2 와 같다. `content[]` 의 `directInputSchema`·`effectSchemas`·`scheduleSchema` 는
-`CardPreset` 의 `InputDefinition`·`ScheduleConstraints` 레코드를 그대로 내보낸다. `guidance`·`reviewReasons`·`industries` 는 내보내지 않는다.
+`CardPresetResponse`에서 중첩 필드까지 공개 어휘로 변환한다. 직접 입력은 `effectType`·`valueUnit`·`amountBasis`,
+효과는 `effectRole`·`effectType`·`valueModes`, 일정은 `monthFormat`·`runDurationMonths.min/max`를 사용한다.
+직접 효과도 `effectSchemas` 첫 항목에 포함한다. 원래 의미·미합의 값은 보존하며 `defaultValue`는 명시적 null이다.
+`guidance`·`reviewReasons`·`industries`는 내보내지 않는다. 범위를 넘는 양수 페이지는 200 빈 목록이다.
 
 ### 3. 오류 계약
 

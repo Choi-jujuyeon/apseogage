@@ -43,6 +43,9 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 
 요청 본문 없음.
 
+현재 구현의 `page`는 0 이상, `size`는 1 이상이며 최대 100으로 제한한다. 전체 범위를 넘는
+페이지(예: `page=2147483647&size=20`)는 `200`과 빈 `content`를 반환하며 전체 개수는 유지한다.
+
 
 
 ### 2. Response — 200 OK
@@ -149,12 +152,28 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 
 - 프리셋은 입력 Schema와 정성 안내만 제공한다. 금액은 defaultValue=null이며 사용자 입력이다.
 - 예상 연쇄 효과는 사용자 확정 전 Simulation 입력으로 사용하지 않는다.
+- 중첩 Schema도 공개 어휘로 변환한다. `directInputSchema`는 `effectType`·`valueUnit`·`amountBasis`,
+  `effectSchemas`는 `effectRole`·`effectType`·`valueModes`·`valueUnit`을 사용한다.
+  내부 `effectMeaning`·`unit`·`role`·`amountMeaning`은 응답 필드가 아니다.
+- `effectSchemas`에는 직접 효과를 먼저, 추가 나비효과를 그다음에 포함한다.
+  `scheduleSchema`는 `monthFormat="YYYY-MM"`과 `runDurationMonths.min/max`를 제공한다.
+- **현재 카탈로그 의미를 그대로 보존한다.** `amountBasis`의 `TOTAL`·`MONTHLY`·`PER_EXECUTION`은
+  서로 다르며 일괄 변환하지 않는다. 미합의 `UNRESOLVED`는 계산 가능한 값으로 간주하지 않는다.
+  방향은 `direction`(`INCREASE`·`DECREASE`·`NONE`), 분모는 `rateBasis`로 제공한다.
+- `defaultValue`는 항상 명시적 `null`이다. KRW 입력 범위는 위 예시의 `0~1000000000000`을 제공하고,
+  상한이 미합의인 RATE·DAY는 `max=null`, 단위도 미합의이면 `min/max=null`이다.
+  `null` 범위를 승인된 무제한 범위나 기본 0으로 해석하지 않는다. 카탈로그의 DAY 안내가 있어도
+  현재 카드 CRUD 어댑터의 `SETTLEMENT_DELAY`·`DAY` 지원이 추가되는 것은 아니다.
+- 위 예시는 응답 구조 예시이며 실제 `run-ads`의 미합의 의미를 확정하지 않는다. 업종 제안·계약 상태는
+  기존과 같이 미승인·`REVIEW`다.
 
 ### 6. 검증 항목
 
 - [ ] ALL과 각 카테고리 Pagination이 같다.
 - [ ] 모든 프리셋에 directInputSchema·scheduleSchema와 1개 이상의 effectSchema가 있다.
 - [ ] 직접 금액 미입력과 확정 0을 구분하고 정산 지연 등에 불필요한 금액을 요구하지 않는다.
+- [ ] 내부 필드명 없이 중첩 공개 필드·직접 효과·기간 범위가 존재하고, NON_NULL 환경에서도 defaultValue=null이 유지된다.
+- [ ] 큰 양수 페이지가 정수 오버플로우 없이 빈 페이지로 반환된다.
 
 
 ---
