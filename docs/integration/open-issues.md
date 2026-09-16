@@ -152,6 +152,105 @@ BE-009은 쿠팡이츠 이미지와 같은 XLSX라는 사용자 승인 가정으
 
 ## 2. 미결정 (Non-blocking, 그러나 착수 전에 정해야 함)
 
+### OI-063 · 증분 수집을 누가 언제 거는지 정해지지 않았다 (2026-09-16, BE-005)
+
+| | |
+| --- | --- |
+| 성격 | **기능이 있는데 부르는 주체가 없다.** 구현은 끝나 있다 |
+| 결정권자 | 김민서 (수집) + 박재명 (배포 단위·스케줄러 배치) |
+| 기한 | FE-003·FE-004 가 수집 화면을 붙이기 전. 늦어도 REAL 제공자 경로를 열기 전 |
+| 영향 | FR-DATA-003 · `SYNC-01` · 외부 API 호출 빈도 · `data_source.collection_end_at` 신선도 |
+
+증분 수집은 동작한다. 접수(`SyncJobIntake`)가 마지막 수집 지점부터 범위를 잡고, 워커가 그
+구간을 가져오고, 겹치는 거래는 `source_record` 유니크가 흡수한다. BE-005 가 그 경로를
+테스트로 고정했다 (`IncrementalSyncTest`).
+
+**그런데 증분 Job 을 만드는 주체가 없다.** `QueuedSyncDispatchScheduler` 는 이미 `QUEUED` 인
+Job 만 집어간다(`findDataSourceIdsWithQueued`). 누군가 `SYNC-01` 을 불러야 증분이 돈다.
+
+```
+$ grep -rn 'SyncType.INCREMENTAL' backend/*/src/main --include=*.java
+SyncJobIntake.java:192   ← 접수 필터 한 곳뿐
+```
+
+**계약이 주체와 주기를 정하지 않았다.**
+
+| 근거 | 무엇을 말하나 |
+| --- | --- |
+| FR-DATA-003 | "**시스템은** 마지막 성공 지점 이후의 신규 거래만 증분 수집해야 한다" — 주어는 시스템인데 주기가 없다 |
+| FR-DATA-003 인수조건 | "같은 외부 거래가 재수집되어도 중복 저장되지 않는다" — 멱등만 말한다 |
+| `sync.md` §1 | "이후에는 마지막 성공 지점 이후의 신규 거래만 증분 수집" — 시점·주체가 없다 |
+| `ds.md` DS-04 | 응답 `nextAction` 이 **항상 `START_INCREMENTAL_SYNC`** — 호출자가 건다는 뜻이다 |
+| 문서 전체 | "자동 수집" · "수집 주기" · "정기 동기화" 를 정한 문장이 없다 |
+
+DS-04 의 `nextAction` 이 계약에 있는 유일한 트리거 규정이고, 그것은 클라이언트가 건다.
+
+**BE-005 가 스케줄러를 만들지 않은 이유는 주기 값에 근거가 없어서다.** 임의로 고른 숫자
+하나가 전 사업장의 외부 API 호출 빈도를 정하게 되고, SSAFY 호출 한도(OI-007 계열)와
+`SYNC_ALREADY_RUNNING`(409) 정책까지 그 값에 딸려 온다. 2 SP 도 안 되는 티켓이 낼 판단이
+아니다.
+
+정해야 할 것 넷이다.
+
+1. **주체** — 서버 스케줄러인가, FE 가 화면 진입 시 거는가, 둘 다인가
+2. **주기** — 서버가 건다면 얼마마다인가. 사업장 수 × 소스 수 × 제공자 호출 한도로 정해야 한다
+3. **겹침 정책** — 진행 중인 Job 이 있으면 건너뛰는가, 큐에 쌓는가. 지금 접수는 409 다
+4. **배포 단위** — 켠다면 `application-batch.yml` 이다 (기본 꺼짐, OI-044 의 선례)
+
+지금 상태로 두면 증분은 DS-04 재연결 직후에만 돈다. 그것이 의도라면 이 OI 를 그렇게 닫으면
+된다 — 없는 기능이 아니라 **부르는 쪽이 정해지지 않은 기능**이라는 것이 요점이다.
+
+### OI-064 · `sync.md` §3.1 은 upsert 를 적는데 구현은 INSERT 전용이다 (2026-09-16, BE-005)
+
+| | |
+| --- | --- |
+| 성격 | **계약과 구현의 불일치.** 지금은 드러나지 않는다 — 갱신할 값 자체가 안 온다 |
+| 결정권자 | 김민서 + API 계약 리뷰어 |
+| 기한 | REAL 제공자 경로를 열기 전, 또는 취소·정정을 주는 제공자가 들어올 때 |
+| 영향 | `sync.md` §3.1 · `source_record.record_status` · FR-DATA-011 |
+
+계약은 이렇게 적는다.
+
+> 동일 키를 upsert하고 새 거래 건수를 늘리지 않는다. **취소·정정 필드는 최신 제공자 버전으로
+> 갱신한다.**
+
+**구현은 INSERT 전용이다.** 중복이면 `SyncJobWorker.storeOneByOne` 이 `duplicate_count` 를
+올리고 `backfill` 이 빠진 `cash_flow_event` 만 채운다. 기존 행의 필드를 갱신하지 않는다.
+
+**갱신할 값이 없다.** 포트에도 제공자 응답에도 취소·정정 필드가 없다.
+
+| 자리 | 취소·정정 필드 |
+| --- | --- |
+| `NormalizedTransaction` | 없다 — `externalRecordId` · `occurredAt` · `direction` · `amount` · `balanceAfter` · `description` · `counterpartyName` · `metadata` |
+| `inquireTransactionHistoryList` 응답 (capability-matrix §2.3) | 없다 — `transactionUniqueNo` · 날짜 · 시각 · 유형 · 금액 · 잔액 · 적요 · 메모 |
+
+그래서 지금 구현이 계약을 어기고 있다기보다 **계약이 아직 근거 없이 앞서 있다.**
+지금 upsert 를 만들면 무엇을 갱신할지 정할 수 없고, 억지로 만들면 근거 없는 값이 된다.
+
+**같은 자리에 두 번째 증상이 있다.** `source_record.record_status` 의 네 값이 어디서도 쓰이지
+않는다.
+
+```
+$ grep -rn "'UPDATED'|'CANCELED'|'REVERSED'|'AMOUNT_MISMATCH'" backend/financial-service/src/main --include=*.java
+(0건 — CoupangEatsStatementParser 의 오류 코드 문자열 하나를 빼면 없다)
+```
+
+V1 주석이 이 값들을 "기획서 §18 Reconciliation 판정" 으로 정의해 뒀다. 허용값은 있는데 쓰는
+코드가 없는 상태이고, **BE-014 직전의 `FAILED` 와 같다** — 그쪽은 BE-014 가 실제로 쓰기
+시작하면서 닫혔다 (OI-052).
+
+**OI-052 와 다른 문제다.** 그쪽은 `RECEIVED`/`NORMALIZED` 가 경로마다 다른 뜻을 갖는 의미
+불일치이고, 이쪽은 Reconciliation 판정 네 값이 아예 쓰이지 않는 것과 그 원인이 제공자 응답에
+있다는 것이다. 먼저 OI-052 에 덧붙일 수 있는지 확인했고 담기지 않아 새로 등록한다.
+
+정해야 할 것 셋이다.
+
+1. **계약을 현실에 맞출 것인가, 현실을 계약에 맞출 것인가.** SSAFY 가 취소·정정을 주지 않는
+   것이 확정이면 §3.1 의 그 문장에 "제공자가 줄 때" 라는 조건을 달아야 한다
+2. **준다면 어느 필드인가.** 포트(`NormalizedTransaction`)에 필드를 더하는 일이고 그것은
+   field-mapping §3 의 변경이다 — 변환 판(`mappingVersion`)을 올려야 한다
+3. **Reconciliation 네 값을 누가 쓰는가.** 쓰는 티켓이 없으면 V1 주석의 그 문장이 계속 거짓이다
+
 ### OI-061 · 식별자 없는 대출은 재수집마다 행이 늘어난다 (2026-09-16, BE-006)
 
 | | |
@@ -483,12 +582,12 @@ REAL 을 열 때 이 둘을 같이 정한다.
 즉 **지금 이 API 는 사용자가 요청한 것과 다르게 동작한다.** 그 사실을 여기 남긴다.
 결정할 것: MVP 이후 물리 삭제를 구현할 것인가, 아니면 `keepData` 를 계약에서 뺄 것인가.
 
-### OI-029 · `collectionGaps` 의 `NO_SOURCE_DATA` 는 BE-005 범위다 (BE-003 이 내지 않는다)
+### OI-029 · `collectionGaps` 의 `NO_SOURCE_DATA` 는 BE-005 범위다 — **구현됨 (2026-09-16, BE-005 · V18)**
 
 | | |
 | --- | --- |
-| 결정권자 | 김민서 |
-| 기한 | BE-005 (수집) 착수 시 |
+| 결정권자 | 김민서 — **확정 (2026-09-16)** |
+| 기한 | BE-005 (수집) 착수 시 — 지켰다 |
 | 영향 | DS-01·DS-03 응답의 `collectionGaps[].reason` 완전성 |
 
 `ds.md` 는 `PROVIDER_LIMIT / CONNECTION_FAILED / NO_SOURCE_DATA` 세 사유를 정의하는데,
@@ -504,6 +603,37 @@ BE-003 은 **마이그레이션을 만들지 않기로 했으므로** 두 사유
 | `NO_SOURCE_DATA` | **내지 않는다** — 없는 근거로 사유를 붙이지 않는다 |
 
 BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션과 함께 이 사유를 추가한다.
+
+**저장하기로 했다 (2026-09-16 · S15P21A308-235 / BE-005).**
+
+`V18__financial_account_opened_at.sql` 이 `financial_account.opened_at DATE` 를 더하고,
+`insertMissing` 이 새 계좌에, `recordOpenedAt` 이 기존 계좌에 값을 넣는다. 값은 이미 들어오고
+있었다 — `SsafyFinancialAccountAdapter` 의 `accountCreatedDate` 와 Seed fixture 가 둘 다
+`NormalizedAccount.openedAt` 을 채우는데 저장할 자리가 없어 버려지고 있었다.
+
+`ds.md` 는 고치지 않았다. 세 사유가 처음부터 계약에 있었고 구현이 그것을 따라간 것이다.
+
+**닫기로 한 이유는 지금 상태가 틀린 값을 내고 있어서다.** `PROVIDER_LIMIT` 의 유도가
+`[36개월 하한, collection_start_at)` 이라 **계좌가 아직 없던 기간까지 "제공자가 주지 않았다"
+로 표시한다.** 사용자는 고칠 것이 없는 문제를 두고 제공자나 연결을 의심하게 된다.
+두 사유를 나누는 값어치가 여기 있다 — 제공자 미제공은 다른 경로로 보완할 여지가 있고,
+개설 전 구간은 아무도 할 수 있는 것이 없다.
+
+| 사유 | BE-005 이후 유도 |
+| --- | --- |
+| `NO_SOURCE_DATA` | `[36개월 하한, opened_at)` — 개설일을 아는 소스에서만 |
+| `PROVIDER_LIMIT` | `[max(36개월 하한, opened_at), collection_start_at)` |
+| `CONNECTION_FAILED` | 그대로 |
+
+**기존 행을 backfill 하지 않는다.** 마이그레이션이 채울 값이 DB 안에 없고, 마이그레이션에서
+제공자를 부르지 않는다. 대신 다음 수집이 `opened_at IS NULL` 인 행에만 채운다. 그래서
+`NO_SOURCE_DATA` 는 **해당 소스를 한 번 더 수집한 뒤부터** 나온다. 그 전까지의 gap 은
+BE-003 시절과 같다 — 덜 정확할 뿐 틀린 값은 아니다. 확보하지 못한 구간이라는 사실은 참이고
+이유를 아직 특정하지 못한 것이다.
+
+**개설일을 모르는 계좌가 하나라도 섞인 소스는 이 사유를 내지 않는다.** 아는 계좌만 보고
+경계를 잡으면 모르는 계좌가 더 오래된 경우 자료가 있을 수 있는 기간을 "계좌가 없었다" 로
+단정하게 된다. V18 이전 행이 실제로 그 상태다.
 
 ### OI-030 · 계좌 소유 확인 공개 식별자 접두사는 `av_` 다 — **발급 구현됨 (2026-09-11, BE-004)**
 
