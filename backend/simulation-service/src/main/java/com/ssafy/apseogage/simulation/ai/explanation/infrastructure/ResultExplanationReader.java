@@ -3,7 +3,10 @@ package com.ssafy.apseogage.simulation.ai.explanation.infrastructure;
 import com.ssafy.apseogage.simulation.ai.explanation.application.ResultFactsPort;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.CauseContribution;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ExplanationBasis;
+import com.ssafy.apseogage.simulation.ai.explanation.domain.ImprovementSuggestion;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
+import com.ssafy.apseogage.simulation.optimization.domain.CandidateChangeSummary;
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,10 +15,13 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
@@ -66,6 +72,9 @@ public class ResultExplanationReader implements ResultFactsPort {
 			       r.base_month              AS base_month,
 			       r.cause_contributions     AS cause_contributions,
 			       r.assumption_snapshot     AS assumption_snapshot,
+			       r.minimum_month_end_balance AS minimum_month_end_balance,
+			       run.scenario_version_id   AS scenario_version_id,
+			       run.twin_version_id       AS twin_version_id,
 			       run.result_type           AS result_type,
 			       run.engine_version        AS engine_version,
 			       j.twin_version_no         AS twin_version_no,
@@ -84,12 +93,25 @@ public class ResultExplanationReader implements ResultFactsPort {
 			   AND s.store_id    = :storeId
 			""";
 
+	/** {@code whatIf} 근거. 조회 시점에 다시 계산하지 않고 저장된 후보만 꺼낸다 (FR-SIM-023). */
+	private static final int SUGGESTION_LIMIT = 1;
+
 	private final JdbcClient jdbcClient;
 	private final ObjectMapper objectMapper;
 
-	public ResultExplanationReader(JdbcClient jdbcClient, ObjectMapper objectMapper) {
+	/**
+	 * 개선안 후보 조회 ({@code S15P21A308-420}).
+	 *
+	 * <p><b>{@code SimulationResultQuery} 의 조립을 복제하지 않고 같은 포트를 쓴다.</b>
+	 * 따로 SQL 을 쓰면 같은 결과에 두 값이 나올 수 있다 (Spec 설계 1).
+	 */
+	private final JdbcOptimizationRunRepository optimizationRuns;
+
+	public ResultExplanationReader(JdbcClient jdbcClient, ObjectMapper objectMapper,
+			JdbcOptimizationRunRepository optimizationRuns) {
 		this.jdbcClient = jdbcClient;
 		this.objectMapper = objectMapper;
+		this.optimizationRuns = optimizationRuns;
 	}
 
 	@Override
@@ -124,8 +146,10 @@ public class ResultExplanationReader implements ResultFactsPort {
 				localDate(rs.getTimestamp("first_reserve_breach_at")),
 				localDate(rs.getTimestamp("reserve_recovery_at")),
 				rs.getObject("base_month", LocalDate.class),
+				(Long) rs.getObject("minimum_month_end_balance"),
 				basis,
-				causes(rs.getString("cause_contributions")));
+				causes(rs.getString("cause_contributions")),
+				suggestion(rs));
 	}
 
 	private static LocalDate localDate(Timestamp ts) {
@@ -134,6 +158,113 @@ public class ResultExplanationReader implements ResultFactsPort {
 
 	private static OffsetDateTime offsetDateTime(Timestamp ts) {
 		return ts == null ? null : ts.toInstant().atZone(KST).toOffsetDateTime();
+	}
+
+	/**
+	 * 인용할 개선안 하나 ({@code whatIf} 근거 · {@code S15P21A308-420}).
+	 *
+	 * <p><b>없는 것이 정상인 경우가 여럿이다.</b> BASELINE 결과(시나리오 버전 없음),
+	 * 운영 정책 없음(관점을 정할 수 없다), 최적화 미실행, {@code V8} 이전 행이라 월별
+	 * 최저 잔액이 없음. 그때는 {@code null} 을 돌려주고 서비스가 사유를 표시한다
+	 * ({@code FR-SIM-022}). <b>추정하지 않는다.</b>
+	 *
+	 * <p><b>월별 축이 없으면 인용하지 않는다.</b> 후보의 {@code minimum_balance} 는 월별
+	 * 축인데 기준 결과의 {@code minimum_month_end_balance} 가 {@code null}({@code V8}
+	 * 이전 행, 백필 안 됨)이면 비교 대상이 없다. {@code 0} 으로 위조하지 않는다
+	 * ({@code BR-001}).
+	 *
+	 * <p><b>조회 실패가 설명을 막지 않는다.</b> 개선안은 설명의 한 구획일 뿐이고 그것
+	 * 때문에 {@code when}·{@code howMuch} 까지 못 보여줄 이유가 없다 ({@code FR-AI-013}).
+	 *
+	 * <p><b>문장은 {@code modified_conditions} 로 만든다 — {@code selection_reason} 이
+	 * 아니다.</b> 두 가지 이유다.
+	 * <ol>
+	 *   <li>{@code whatIf} 가 답하는 질문은 "무엇을 <b>바꾸면</b> 해결되는가" 다.
+	 *       {@code selection_reason} 은 <b>왜 이 후보를 골랐는가</b>이며 다른 값이다 —
+	 *       {@code SIM-02} 도 그것을 {@code evidence} 에 싣는다 (Spec 구현범위 2)
+	 *   <li>{@code selection_reason} 에는 {@code "(미달 2개월, 합계 1,300,000원)"} 처럼
+	 *       <b>{@code metrics} 에 없는 금액</b>이 박혀 있다. 모델이 그대로 인용하면
+	 *       {@code SummaryVerifier} 가 근거 없는 숫자로 보고 <b>설명 전체를 폐기한다</b>
+	 *       ({@code FR-AI-010}). 정상 설명이 사라지는 오탐이다
+	 * </ol>
+	 */
+	private ImprovementSuggestion suggestion(ResultSet rs) throws SQLException {
+		Long scenarioVersionId = (Long) rs.getObject("scenario_version_id");
+		Long twinVersionId = (Long) rs.getObject("twin_version_id");
+		Long monthEnd = (Long) rs.getObject("minimum_month_end_balance");
+		if (scenarioVersionId == null || twinVersionId == null || monthEnd == null) {
+			return null;
+		}
+
+		String perspective = perspective(rs.getString("assumption_snapshot"));
+		if (perspective == null) {
+			// BASELINE(운영 정책 없음)이다. 어느 관점의 후보를 골라야 할지 알 수 없다.
+			return null;
+		}
+
+		try {
+			var candidates = optimizationRuns.findImprovementSuggestions(
+					scenarioVersionId, twinVersionId, perspective, SUGGESTION_LIMIT);
+			if (candidates.isEmpty()) {
+				return null;
+			}
+			var top = candidates.get(0);
+			String change = CandidateChangeSummary.of(
+					top.modifiedConditions(), cardTitles(scenarioVersionId, top.modifiedConditions()));
+			if (change.isBlank()) {
+				// 바꾸는 것이 없는 후보다. "이렇게 바꾸면" 이라고 할 말이 없으므로 인용하지 않는다.
+				return null;
+			}
+			return new ImprovementSuggestion(
+					top.candidatePublicId(), change, top.minimumBalance());
+
+		} catch (RuntimeException e) {
+			// 값 자체는 로그에 남기지 않는다 (NFR-034) — 형태만 알린다.
+			log.warn("개선안을 읽지 못했다. whatIf 를 비운다. cause={}", e.getClass().getSimpleName());
+			return null;
+		}
+	}
+
+	/**
+	 * 바뀐 카드의 제목 ({@code S15P21A308-420}).
+	 *
+	 * <p><b>필요한 카드만 고른다.</b> 문장에 쓸 제목 하나 때문에 시나리오의 카드 전체와
+	 * 그 효과·실행월까지 읽어올 이유가 없다 — 설명에 쓰지 않는 값은 Safe Context 근처에
+	 * 두지 않는 것이 이 클래스의 방침이다.
+	 *
+	 * <p>제목을 찾지 못한 카드는 {@link CandidateChangeSummary} 가 ID 로 대체한다.
+	 * 카드가 그 사이 삭제돼도 "무엇을 바꾸는 제안인지" 를 통째로 잃지 않는다.
+	 */
+	private Map<String, String> cardTitles(long scenarioVersionId, Map<String, String> modifiedConditions) {
+		if (modifiedConditions.isEmpty()) {
+			return Map.of();
+		}
+		Map<String, String> titles = new LinkedHashMap<>();
+		jdbcClient.sql("""
+				SELECT public_id, title
+				  FROM simulation.scenario_card
+				 WHERE scenario_version_id = :scenarioVersionId
+				   AND public_id IN (:cardIds)
+				""")
+				.param("scenarioVersionId", scenarioVersionId)
+				.param("cardIds", modifiedConditions.keySet())
+				.query((RowCallbackHandler) rs -> titles.put(rs.getString("public_id"), rs.getString("title")));
+		return titles;
+	}
+
+	/** {@code assumption_snapshot.operatingPolicy.profileType} — {@code SimulationResultQuery} 와 같은 자리다. */
+	private String perspective(String assumptionSnapshotJson) {
+		if (assumptionSnapshotJson == null || assumptionSnapshotJson.isBlank()) {
+			return null;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(assumptionSnapshotJson)
+					.path("operatingPolicy").path("profileType");
+			return node.isTextual() ? node.asText() : null;
+		} catch (RuntimeException e) {
+			log.warn("운영 관점을 읽지 못했다. whatIf 를 비운다. cause={}", e.getClass().getSimpleName());
+			return null;
+		}
 	}
 
 	/**

@@ -53,6 +53,24 @@ public class ExplanationFacts {
 				"CAUSE_IMPACT_" + out.size(), cause.label(),
 				cause.impactAmount(), from, to)));
 
+		// 개선안 숫자도 확정 수치다 (S15P21A308-420, Spec 설계 4).
+		//
+		// 여기 싣지 않고 프롬프트로만 주면 모델이 개선 효과를 지어내도 교차검증이 잡지
+		// 못한다 — 대조 목록에 없는 숫자는 "근거 없는 값" 으로 폐기되거나, 반대로 아예
+		// 검사되지 않는다. 둘 다 틀렸다.
+		//
+		// 기준 쪽도 **월별** 최저 잔액을 함께 싣는다. 후보의 minimumBalance 는 월별 축인데
+		// 위의 MINIMUM_BALANCE 는 일별 30일 축이라, 두 값을 한 문장에서 비교하면 해상도가
+		// 다른 값을 견주게 된다 (OQ-035 재발 · Spec 설계 3).
+		if (facts.suggestion() != null) {
+			out.add(SummaryMetric.money("IMPROVED_MINIMUM_BALANCE", "개선안 적용 시 최저 잔액",
+					facts.suggestion().improvedMinimumBalance(), from, to));
+			if (facts.minimumMonthEndBalance() != null) {
+				out.add(SummaryMetric.money("MINIMUM_MONTH_END_BALANCE", "월별 최저 잔액",
+						facts.minimumMonthEndBalance(), from, to));
+			}
+		}
+
 		return List.copyOf(out);
 	}
 
