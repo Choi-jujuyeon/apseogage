@@ -3,6 +3,7 @@ package com.ssafy.apseogage.financial.settlement.infrastructure;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -36,9 +37,11 @@ import org.springframework.stereotype.Component;
 public class PendingSettlementExpectationReader {
 
 	private final JdbcTemplate jdbc;
+	private final SettlementAssumptionStore assumptions;
 
-	public PendingSettlementExpectationReader(JdbcTemplate jdbc) {
+	public PendingSettlementExpectationReader(JdbcTemplate jdbc, SettlementAssumptionStore assumptions) {
 		this.jdbc = jdbc;
+		this.assumptions = assumptions;
 	}
 
 	/**
@@ -58,7 +61,31 @@ public class PendingSettlementExpectationReader {
 			BigDecimal approvedRate,
 			Integer approvedLagDays,
 			Long assumptionVersion,
-			int assumptionCount) {}
+			int assumptionCount,
+			long posSourceId,
+			Long bankSourceId,
+			String assumptionStatus) {}
+
+	/** 호출자의 쓰기 트랜잭션에서 POS 소스 → 원본/매출 순서로 잠근 뒤 승인값을 다시 읽는다. */
+	public Optional<PendingSettlement> lockAndReadCurrent(PendingSettlement selected, LocalDate today) {
+		if (!assumptions.lockPosSource(selected.businessId(), selected.storeId(), selected.posSourceId())) {
+			return Optional.empty();
+		}
+		var locked = jdbc.queryForList("""
+				SELECT r.source_record_id FROM financial.source_record r
+				JOIN financial.pos_daily_sales p ON p.source_record_id=r.source_record_id
+				  AND p.business_id=r.business_id AND p.store_id=r.store_id
+				  AND p.data_source_id=r.data_source_id
+				WHERE r.business_id=? AND r.store_id=? AND r.data_source_id=?
+				  AND r.source_record_id=? AND r.record_type='POS_SALE'
+				FOR UPDATE OF r, p
+				""", Long.class, selected.businessId(), selected.storeId(), selected.posSourceId(),
+				selected.sourceRecordId());
+		if (locked.isEmpty()) return Optional.empty();
+		// A separate statement sees decisions committed while the POS lock was awaited.
+		return findCandidates(selected.sourceRecordId() - 1, selected.sourceRecordId(), today, 1, false)
+				.stream().findFirst();
+	}
 
 	/**
 	 * 이번 순회의 상한까지, 마지막 시도한 원본 다음부터 {@code limit} 건.
@@ -67,20 +94,29 @@ public class PendingSettlementExpectationReader {
 	 */
 	public List<PendingSettlement> findPending(long afterSourceRecordId, long upperSourceRecordId,
 			LocalDate today, int limit) {
+		return findCandidates(afterSourceRecordId, upperSourceRecordId, today, limit, true);
+	}
+
+	private List<PendingSettlement> findCandidates(long afterSourceRecordId, long upperSourceRecordId,
+			LocalDate today, int limit, boolean onlyMissing) {
 		return jdbc.query("""
 				SELECT r.business_id, p.store_id, r.source_record_id, p.sales_date,
 				       p.payment_method, p.net_sales_amount,
-				       a.approved_rate, a.approved_lag_days, a.version, COALESCE(a.n, 0) AS n
+				       a.approved_rate, a.approved_lag_days, a.version, COALESCE(a.n, 0) AS n,
+				       r.data_source_id, a.bank_source_id, a.status
 				  FROM financial.source_record r
 				  JOIN financial.pos_daily_sales p ON p.source_record_id = r.source_record_id
+				       AND p.business_id = r.business_id AND p.store_id = r.store_id
+				       AND p.data_source_id = r.data_source_id
 				  JOIN financial.cash_flow_event sale
 				       ON sale.source_record_id = r.source_record_id
 				      AND sale.event_type = 'POS_SALE'
+				      AND sale.business_id = r.business_id AND sale.store_id = p.store_id
 				  LEFT JOIN financial.cash_flow_event expected
 				       ON expected.source_record_id = r.source_record_id
 				      AND expected.event_type = 'SETTLEMENT'
 				  LEFT JOIN LATERAL (
-				       SELECT sa.approved_rate, sa.approved_lag_days, sa.version,
+				       SELECT sa.approved_rate, sa.approved_lag_days, sa.version, sa.bank_source_id, sa.status,
 				              count(*) OVER () AS n
 				         FROM financial.settlement_assumption sa
 				        WHERE sa.business_id = r.business_id
@@ -91,7 +127,7 @@ public class PendingSettlementExpectationReader {
 				        LIMIT 1
 				  ) a ON true
 				 WHERE r.record_type = 'POS_SALE'
-				   AND expected.cash_flow_event_id IS NULL
+				   AND (NOT ? OR expected.cash_flow_event_id IS NULL)
 				   AND p.sales_date > ?
 				   AND r.source_record_id > ? AND r.source_record_id <= ?
 				 ORDER BY r.source_record_id
@@ -107,8 +143,11 @@ public class PendingSettlementExpectationReader {
 						rs.getBigDecimal("approved_rate"),
 						rs.getObject("approved_lag_days", Integer.class),
 						rs.getObject("version", Long.class),
-						rs.getInt("n")),
-				today, afterSourceRecordId, upperSourceRecordId, limit);
+						rs.getInt("n"),
+						rs.getLong("data_source_id"),
+						rs.getObject("bank_source_id", Long.class),
+						rs.getString("status")),
+				onlyMissing, today, afterSourceRecordId, upperSourceRecordId, limit);
 	}
 
 	/** 새 원본이 계속 들어와도 재시도가 밀리지 않도록 한 순회의 끝을 고정한다. */

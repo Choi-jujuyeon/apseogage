@@ -2,7 +2,9 @@ package com.ssafy.apseogage.financial.settlement.application;
 
 import com.ssafy.apseogage.financial.common.api.PublicId;
 import com.ssafy.apseogage.financial.settlement.domain.SettlementEstimator;
+import com.ssafy.apseogage.financial.settlement.infrastructure.PendingSettlementExpectationReader;
 import com.ssafy.apseogage.financial.settlement.infrastructure.PendingSettlementExpectationReader.PendingSettlement;
+import com.ssafy.apseogage.financial.settlement.infrastructure.SettlementEvidenceReader;
 import com.ssafy.apseogage.financial.settlement.infrastructure.SettlementExpectationRepository;
 import com.ssafy.apseogage.financial.transaction.application.CashFlowEventWriter;
 import com.ssafy.apseogage.financial.transaction.application.CashFlowWriteResult;
@@ -13,6 +15,7 @@ import com.ssafy.apseogage.financial.transaction.domain.SourceRecordRef;
 import com.ssafy.apseogage.financial.transaction.domain.SourceRecordType;
 import com.ssafy.apseogage.financial.transaction.infrastructure.CashFlowEventRepository;
 import java.time.Clock;
+import java.time.LocalDate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -52,13 +55,16 @@ public class SettlementExpectationWriter {
 	private final CashFlowEventRepository eventLookup;
 	private final SettlementExpectationRepository expectations;
 	private final Clock clock;
+	private final PendingSettlementExpectationReader pendingReader;
 
 	public SettlementExpectationWriter(CashFlowEventWriter events, CashFlowEventRepository eventLookup,
-			SettlementExpectationRepository expectations, Clock clock) {
+			SettlementExpectationRepository expectations, Clock clock,
+			PendingSettlementExpectationReader pendingReader) {
 		this.events = events;
 		this.eventLookup = eventLookup;
 		this.expectations = expectations;
 		this.clock = clock;
+		this.pendingReader = pendingReader;
 	}
 
 	/** 한 건의 결과. 스윕이 이 값으로 센다. */
@@ -82,10 +88,20 @@ public class SettlementExpectationWriter {
 			return Result.SKIPPED;
 		}
 		if (pending.assumptionCount() != 1 || pending.approvedRate() == null
-				|| pending.approvedLagDays() == null || pending.assumptionVersion() == null) {
+				|| pending.approvedLagDays() == null || pending.assumptionVersion() == null
+				|| pending.bankSourceId() == null
+				|| !("CONFIRMED".equals(pending.assumptionStatus()) || "MODIFIED".equals(pending.assumptionStatus()))) {
 			// 아무거나 고르지 않는다. 근거 없는 값을 지어내지 않는 것과 같은 규칙이다.
 			log.debug("승인된 정산 가정이 하나로 정해지지 않아 건너뛴다 sourceRecordId={} 승인건수={}",
 					pending.sourceRecordId(), pending.assumptionCount());
+			return Result.SKIPPED;
+		}
+
+		// The sweep result is detached. FIN-I09 and this transaction hold the same POS
+		// scope lock through commit; compare identity, version, status, count and source values.
+		var current = pendingReader.lockAndReadCurrent(pending,
+				LocalDate.now(clock.withZone(SettlementEvidenceReader.ZONE)));
+		if (current.isEmpty() || !pending.equals(current.get())) {
 			return Result.SKIPPED;
 		}
 
