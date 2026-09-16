@@ -36,7 +36,7 @@ FR-JOB-003·006의 내부 접수·scope·503 및 FR-JOB-005·008의 상세 응�
 
 | ID | 요구사항 | 인수 조건 | 우선순위 |
 | --- | --- | --- | --- |
-| FR-JOB-001 | 동기화·Import, 장기 Simulation·Optimization·ACTIVE 자동 재평가·SAVED 사용자 재평가는 비동기 Job으로 식별해야 한다. | Simulation 계열은 `SIMULATION`, `OPTIMIZATION`, `REEVALUATION` 유형과 `USER_REQUESTED`, `USER_OPENED`, `TWIN_UPDATED` trigger를 구분한다. 각 장기 요청에 `jobId`와 `requestId`가 존재하고 편집기 PREVIEW와 구분된다. 동기 응답하는 챗봇 AI-11은 Job을 생성하지 않는다. | Highest |
+| FR-JOB-001 | 동기화·Import, 장기 Simulation·Optimization·ACTIVE 자동 재평가·SAVED 사용자 재평가는 비동기 Job으로 식별해야 한다. | Simulation 계열은 `SIMULATION`, `OPTIMIZATION`, `REEVALUATION`, `BACKTEST` 유형과 `USER_REQUESTED`, `USER_OPENED`, `TWIN_UPDATED` trigger를 구분한다. `BACKTEST`는 [이벤트 계약](../event-contract.md) 2026-09-09 승인이 jobType 도메인에 포함한 값이며 이 인수 조건이 3개만 열거하던 불일치를 해소한 것이다. 각 장기 요청에 `jobId`와 `requestId`가 존재하고 편집기 PREVIEW와 구분된다. 동기 응답하는 챗봇 AI-11은 Job을 생성하지 않는다. | Highest |
 | FR-JOB-002 | Job 상태를 `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`로 구분해야 한다. | API·DB·화면이 같은 상태값을 사용한다. | Highest |
 | FR-JOB-003 | 장기 Simulation·Optimization·재평가 접수 시 계산 완료를 기다리지 않고 Job 식별자를 반환해야 한다. | Simulation 계열 요청은 Simulation 서비스가 영속 Job·요청 해시·Outbox를 같은 DB 트랜잭션으로 commit한 뒤에만 Gateway가 최초 `202`와 `jobId`를 반환한다. Client는 Polling 또는 SSE로 진행 상황과 최종 결과 위치를 확인한다. 챗봇 AI-11의 답변은 같은 HTTP 요청의 동기 응답으로 받으며 Job 조회·폴링 대상에 포함하지 않는다. | Highest |
 | FR-JOB-004 | Client는 진행 단계·처리 단위·처리 수·실패 원인을 표시해야 한다. | Simulation 계열은 `PREPARING`, `CALCULATING`, `SAVING`과 `PERIOD`, `CANDIDATE`, `RESULT` 단위를 사용한다. 전체 수를 아는 경우에만 백분율을 계산하고 새로고침 후에도 진행 중 Job을 복원한다. 미등록·타 사업장 `jobId`는 `404`다. 완료 결과는 JOB-01의 `resultRef`로 조회한다. 챗봇 대화·답변은 이 복원 대상이 아니며 새로고침·화면 이탈 시 사라진다. | Highest |

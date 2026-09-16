@@ -34,6 +34,11 @@ public class SchedulingConfig {
 	}
 
 	@Bean
+	ThreadPoolTaskScheduler financialTwinScheduler() {
+		return scheduler("financial-twin-");
+	}
+
+	@Bean
 	ThreadPoolTaskScheduler financialRecoveryScheduler() {
 		return scheduler("financial-recovery-");
 	}

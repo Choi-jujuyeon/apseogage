@@ -74,7 +74,7 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
 | requestId | 요청 추적 ID | String | O | `9f1c3a5e-2b41-...` |
 | type | 작업 유형. `INITIAL_SYNC` \| `INCREMENTAL_SYNC` \| `IMPORT` \| `TWIN_BUILD` \| `SIMULATION` \| `OPTIMIZATION` \| `LIMIT_ANALYSIS` \| `REEVALUATION` \| `BACKTEST` \| `AI_CFO` | String(ENUM) | O | `OPTIMIZATION` |
 | status | Job 상태. `QUEUED` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELLED` | String(ENUM) | O | `SUCCEEDED` |
-| progress | 진행률. 0~100. **같은 단위의 `totalCount`를 알 때만 채우고 모르면 null** (OQ-013) | number | X | 100 |
+| progress | 진행률. 0~100. **같은 단위의 `totalCount`를 알 때만 채우고 모르면 null** (OQ-018) | number | X | 100 |
 | phase | 현재 단계. 공통 완료 `COMPLETED`; Simulation 서비스 장기 Job(`SIMULATION`·`OPTIMIZATION`·`REEVALUATION`·`BACKTEST`)은 `PREPARING` \| `CALCULATING` \| `SAVING`을 사용하고 `QUEUED`에서는 null | String(ENUM) | X | `COMPLETED` |
 | unit | 처리 단위. Simulation·재평가·Backtest `PERIOD`, Optimization `CANDIDATE`, 저장 `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `CANDIDATE` |
 | processedCount | 현재 단계의 실제 처리 건수. 건수 개념이 없으면 null | number | X | 100 |
@@ -139,7 +139,7 @@ GET /api/v1/businesses/{businessId}/jobs/{jobId}
   "type": "IMPORT",
   "status": "FAILED",
   "progress": 62,
-  "phase": "NORMALIZING",
+  "phase": "SAVING",
   "retryable": true,
   "error": {
     "code": "FILE_ROW_PARSE_ERROR",
@@ -204,7 +204,7 @@ GET /jobs/{jobId}
 
 ```
 financial.SYNC_JOB        INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT
-simulation.SIMULATION_JOB BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST
+simulation.SIMULATION_JOB SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST
 ```
 
 컬럼 구성도 다르다. `SYNC_JOB`은 `processed_count`·`created_count`·`duplicate_count`를, `SIMULATION_JOB`은 `generated_candidate_count`·`evaluated_candidate_count`·`infeasible_reason`을 가진다.
@@ -305,7 +305,7 @@ GET /api/v1/businesses/{businessId}/jobs
 | content[].jobId | Job ID | String | O | `job_01JM1` |
 | content[].type | 작업 유형. JobType | String(ENUM) | O | `SIMULATION` |
 | content[].status | Job 상태. `QUEUED` \| `RUNNING` | String(ENUM) | O | `RUNNING` |
-| content[].progress | 진행률 (0~100). 같은 단위의 `totalCount`를 알 때만 채우고 모르면 null (OQ-013) | number | X | 45 |
+| content[].progress | 진행률 (0~100). 같은 단위의 `totalCount`를 알 때만 채우고 모르면 null (OQ-018) | number | X | 45 |
 | content[].phase | 현재 단계. Simulation·Optimization·재평가·Backtest는 `PREPARING` \| `CALCULATING` \| `SAVING`, `QUEUED`에서는 null | String | X | `CALCULATING` |
 | content[].unit | 처리 단위. `PERIOD` \| `CANDIDATE` \| `RESULT`. 건수 개념이 없으면 null | String(ENUM) | X | `PERIOD` |
 | content[].processedCount | 현재 단계의 처리 건수 | number | X | 18 |
@@ -316,7 +316,7 @@ GET /api/v1/businesses/{businessId}/jobs
 ```json
 {
   "content": [
-    { "jobId": "job_01JG9", "type": "REEVALUATION", "status": "RUNNING", "progress": 70, "phase": "EVALUATING" }
+    { "jobId": "job_01JG9", "type": "REEVALUATION", "status": "RUNNING", "phase": "CALCULATING", "unit": "RESULT", "processedCount": 7, "totalCount": 10, "progress": 70 }
   ],
   "page": { "number": 0, "size": 20, "totalElements": 1, "totalPages": 1 }
 }

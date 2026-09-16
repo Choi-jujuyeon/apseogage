@@ -287,6 +287,15 @@ class TwinSnapshotServiceTest {
 						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
 	}
 
+	@Test
+	void changingSourceTypeCannotRewriteHistoricalExpectedFlow() {
+		insertEvent(90_000L, "EXPECTED", "SETTLEMENT", null, LocalDate.of(2026, 10, 1));
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		jdbc.update("UPDATE financial.cash_flow_event SET source_type = 'POS' WHERE business_id = ?", BUSINESS);
+		assertThat(service.find(BUSINESS, null, created.versionNo()).orElseThrow()
+				.expectedFlows().getFirst().sourceType()).isEqualTo("BANK");
+	}
+
 	// ── fixtures ────────────────────────────────────────────────
 
 	private long insertDataSource(long businessId) {

@@ -105,9 +105,12 @@ public record CauseAttribution(Money totalDelta, Money residual, List<CardAttrib
 			for (CardGroup group : ordered) {
 				for (CashflowEntry entry : group.entries()) {
 					if (!originalEntries.contains(entry)) {
+						// 금액·label(사용자가 입력한 효과 이름)을 메시지에 싣지 않는다 — 이 예외는
+						// ENGINE_EXECUTION_FAILED 의 cause 가 되어 스택트레이스째 로그에 남는다
+						// (NFR-032, CLAUDE.md §9). 진단에 필요한 것은 어느 카드의 몇 번째 흐름인지다.
 						throw new IllegalStateException("카드 '" + group.cardPublicId()
 								+ "' 의 시나리오 흐름이 planInput 에 없다 — leave-one-out 역산이 어긋난다: "
-								+ entry);
+								+ "date=" + entry.date() + " origin=" + entry.origin());
 					}
 				}
 			}

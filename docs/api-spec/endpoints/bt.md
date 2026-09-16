@@ -21,10 +21,12 @@
 | --- | --- |
 | 담당 서비스 | Simulation |
 | 소유 스키마 | `simulation` |
-| 요구사항 | FR-BT-004, FR-BT-007, FR-JOB-003, FR-JOB-006, FR-JOB-007, NFR-001, NFR-004, NFR-020, NFR-021, BR-020, BR-023, BR-030 |
+| 요구사항 | FR-BT-004, FR-BT-007, FR-JOB-001, FR-JOB-003, FR-JOB-006, FR-JOB-007, NFR-001, NFR-004, NFR-020, BR-020, BR-023, BR-030 |
 | 관련 이벤트 | `SIMULATION_JOB_REQUESTED` (`jobType=BACKTEST`) |
 
 고정된 데이터 버전과 평가 기준 월을 사용해 직전 9개월로 이후 3개월을 예측하는 검증을 비동기 Job으로 접수합니다. 학습·검증 구간은 분리하고 실행 시점의 오늘 날짜를 기본값으로 사용하지 않습니다.
+
+> **1차 구현 범위(QA-009)**: `datasetType=SEED`와 `evaluationBaseMonth=2026-06`만 지원하며 **내부 엔드포인트까지** 구현합니다. 아래 공개 경로는 Gateway 프록시 신설 전까지 서빙되지 않습니다 — SIM-02·SIM-03과 같은 상태입니다. `BUSINESS_HISTORY`는 과거 실적 공급자(BE-020)가 없어 제외하며 병합 후 재개합니다.
 
 ---
 
@@ -54,15 +56,15 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/backtests
 
 | key | 설명 | 타입 | 기본값 | 필수 | 예시 |
 | --- | --- | --- | --- | --- | --- |
-| datasetType | 데이터 유형. 실제 사업장 이력 `BUSINESS_HISTORY` \| 합성 Seed `SEED` | String(ENUM) | 없음 | O | `SEED` |
-| twinVersion | 평가에 사용할 고정 Financial Twin 버전 | String | 없음 | O | `twin-v18` |
+| datasetType | 데이터 유형. 실제 사업장 이력 `BUSINESS_HISTORY` \| 합성 Seed `SEED`. **1차 구현은 `SEED`만 지원하며 `BUSINESS_HISTORY`는 `400 VALIDATION_ERROR`** | String(ENUM) | 없음 | O | `SEED` |
+| twinVersion | 평가에 사용할 고정 Financial Twin 버전 번호. 문자열이 아닌 **정수**다 (OQ-014 `RESOLVED` — FIN-I01·이벤트 계약과 같은 도메인) | Number | 없음 | O | `1` |
 | seedVersion | 합성 Seed 버전. `datasetType=SEED`일 때 필수이며 실제 이력이면 null 또는 생략 | String | 없음 | △ | `1.0.0` |
-| evaluationBaseMonth | 검증 구간의 첫 월. `YYYY-MM` | String | 없음 | O | `2026-06` |
+| evaluationBaseMonth | 검증 구간의 첫 월. `YYYY-MM`. **1차 구현은 `2026-06` 고정** — Fixture가 12개월을 완주하는 유일한 후보다 | String | 없음 | O | `2026-06` |
 
 ```json
 {
   "datasetType": "SEED",
-  "twinVersion": "twin-v18",
+  "twinVersion": 1,
   "seedVersion": "1.0.0",
   "evaluationBaseMonth": "2026-06"
 }
@@ -78,7 +80,7 @@ MVP의 `trainMonths=9`, `testMonths=3`은 서버 계약으로 고정하며 Reque
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8Q3M7XKPZ9WY2RTBCDEF/jobs/job_01JS1` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
 #### Body
@@ -88,6 +90,7 @@ MVP의 `trainMonths=9`, `testMonths=3`은 서버 계약으로 고정하며 Reque
 | jobId | Job ID | String | O | `job_01JS1` |
 | type | 작업 유형. `BACKTEST` | String(ENUM) | O | `BACKTEST` |
 | status | Job 상태. `QUEUED` | String(ENUM) | O | `QUEUED` |
+| twinVersion | 접수 시 고정한 Twin 버전 번호. [Simulation Job 상세 계약](../simulation-job-contract.md)이 접수 응답 필수로 선언한다 | Number | O | `1` |
 | acceptedAt | 영속 접수 완료 시각 | String | O | `2026-09-09T15:00:00+09:00` |
 | reused | 기존 canonical Job 재사용 여부. 최초 접수는 false | boolean | O | false |
 
@@ -96,6 +99,7 @@ MVP의 `trainMonths=9`, `testMonths=3`은 서버 계약으로 고정하며 Reque
   "jobId": "job_01JS1",
   "type": "BACKTEST",
   "status": "QUEUED",
+  "twinVersion": 1,
   "acceptedAt": "2026-09-09T15:00:00+09:00",
   "reused": false
 }
@@ -117,10 +121,10 @@ Body 구조는 `202 Accepted`와 같고 `reused=true`이며, 상태 값은 조�
 | --- | --- |
 | 200 | 동일 요청 또는 실행 중 동일 요청 재사용 |
 | 202 | 접수 성공 |
-| 400 | `VALIDATION_ERROR` · `datasetType`, `evaluationBaseMonth`, 고정 기간 계약 또는 조건부 필드 오류 |
+| 400 | `VALIDATION_ERROR` · `datasetType`, `evaluationBaseMonth`, 고정 기간 계약 또는 조건부 필드 오류. 1차 구현 범위 밖인 `BUSINESS_HISTORY`도 여기로 거부 |
 | 404 | `RESOURCE_NOT_FOUND` · 사업장·매장·Twin·Seed 버전이 없거나 타 사업장 자원 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키에 다른 본문 |
-| 422 | `INSUFFICIENT_DATA_PERIOD` · 12개월 미만. `details`에 보유 개월 수. 핵심 흐름은 차단하지 않음 |
+| 422 | `INSUFFICIENT_DATA_PERIOD` · 12개월 미만. `details`에 보유 개월 수. **Job·Outbox를 만들지 않고 거부한다** |
 | 503 | `SIMULATION_INTAKE_UNAVAILABLE` · Simulation 접수 commit을 확인하지 못함. 같은 키·본문으로 재요청 |
 
 ---
@@ -148,7 +152,7 @@ POST /stores/{storeId}/backtests
    Location: .../jobs/{jobId}
 
 GET .../jobs/{jobId}
-→ 200 { status: "RUNNING", progress }
+→ 200 { status: "RUNNING", phase: "CALCULATING", unit: "PERIOD", processedCount: 1, totalCount: 3 }
 ← 2초 간격
 
 GET .../jobs/{jobId}
@@ -185,7 +189,7 @@ GET /stores/{storeId}/backtests/{backtestId}
 - [ ]  접수 성공 → `202`
 - [ ]  동일 키·동일 본문 및 키가 다른 실행 중 동일 본문 → 같은 `jobId`, `200`, `reused=true`
 - [ ]  동일 키·다른 본문 → `409 IDEMPOTENCY_KEY_REUSED`, 새 Job 없음
-- [ ]  12개월 미만. `details`에 보유 개월 수. 핵심 흐름은 차단하지 않음 → `422` `INSUFFICIENT_DATA_PERIOD`
+- [ ]  12개월 미만. `details`에 보유 개월 수. Job·Outbox를 만들지 않고 거부 → `422` `INSUFFICIENT_DATA_PERIOD`
 - [ ]  `datasetType=SEED`인데 `seedVersion` 누락 또는 REAL 이력에 `seedVersion` 지정 → `400 VALIDATION_ERROR`
 - [ ]  `trainMonths`, `testMonths`, `baseDate` 전송 → `400 VALIDATION_ERROR`
 - [ ]  접수 commit 미확인 → `503 SIMULATION_INTAKE_UNAVAILABLE`, 성공 Body 없음
@@ -209,6 +213,8 @@ GET /stores/{storeId}/backtests/{backtestId}
 | 관련 이벤트 | 없음 |
 
 매출 · 비용 · 순현금흐름의 MAE · WAPE와 실제/예측 월별 그래프, 데이터 · 모델 버전을 반환합니다. 정확도를 고정 퍼센트로 과장하지 않고 데이터 범위 · 지표 · 한계를 함께 표시합니다.
+
+> **1차 구현 범위(QA-009)**: `SUCCEEDED` 결과만 `200`으로 반환하며 그 외 상태는 JOB-01에서 확인합니다. 순현금흐름·종료 잔액 지표를 먼저 제공하고, **매출·비용 지표는 `null`과 구조화된 사유로 반환**합니다 — 예측값은 생산자가 없어서(`OQ-031`·`OQ-036` `OPEN`), 실제값은 집계 방식(분류 축)이 정해지지 않아서(`OQ-053` `OPEN`)이며 두 사유는 서로 다릅니다. 해당 OQ 해소 후 실제 값으로 채웁니다. BT-01과 마찬가지로 내부 엔드포인트까지 구현하며 공개 경로는 아직 서빙되지 않습니다.
 
 ---
 
@@ -250,20 +256,20 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
 | backtestId | 백테스트 ID | String | O | `bt_01JS9` |
 | dataset.type | 데이터 유형. `BUSINESS_HISTORY` \| `SEED` | String(ENUM) | O | `SEED` |
 | dataset.seedVersion | 합성 Seed 버전. `SEED`일 때 필수 | String | △ | `1.0.0` |
-| dataset.twinVersion | 평가에 사용한 고정 Twin 버전 | String | O | `twin-v18` |
+| dataset.twinVersion | 접수 시 고정한 Twin 버전 번호(`BR-020`, OQ-014 `RESOLVED` — 정수). **`datasetType=SEED`는 Twin을 읽지 않으므로 재현용 기록값이며 결과 계산에는 영향을 주지 않는다**(`limitations[]`에 `TWIN_NOT_USED`로 표시) | Number | O | `1` |
 | trainPeriod.from / to | 학습 구간 | String | O | `2025-09-01` |
 | testPeriod.from / to | 검증 구간 | String | O | `2026-06-01` |
-| evaluationMethod.type | 평가 방식. MVP는 `HOLDOUT` | String(ENUM) | O | `HOLDOUT` |
+| evaluationMethod.type | 평가 방식. 현재 값은 `HOLDOUT` 하나뿐이며 다른 값을 추가하려면 별도 결정이 필요하다 | String(ENUM) | O | `HOLDOUT` |
 | evaluationMethod.trainMonths | 학습 개월 수. MVP는 9 | number | O | 9 |
 | evaluationMethod.testMonths | 검증 개월 수. MVP는 3 | number | O | 3 |
 | evaluationMethod.evaluationBaseMonth | 검증 첫 월 | String | O | `2026-06` |
 | evaluationMethod.futureLeakageCutoff | 학습에 사용할 수 있는 마지막 일자 | String | O | `2026-05-31` |
 | sampleCount | 월별 평가 표본 수 | number | O | 3 |
 | evaluatedHorizons | 평가한 예측 거리(개월) | Array<number> | O | `[1,2,3]` |
-| metrics.revenue.mae | 매출 MAE(원) | number | O | 812000 |
-| metrics.revenue.wape | 매출 WAPE | number | X | 0.047 |
-| metrics.cost.mae | 비용 MAE(원) | number | O | 640000 |
-| metrics.cost.wape | 비용 WAPE | number | X | 0.039 |
+| metrics.revenue.mae | 매출 MAE(원). 예측 부재(`OQ-031`) **및** 실제 집계 방식 미정(`OQ-053`) — MAE는 둘 다 있어야 계산되므로 둘 다 해소돼야 채워진다 | number | X | `null` |
+| metrics.revenue.wape | 매출 WAPE. 사유는 위와 같다(`OQ-031`·`OQ-053`) | number | X | `null` |
+| metrics.cost.mae | 비용 MAE(원). 예측 부재(`OQ-036`) **및** 실제 집계 방식 미정(`OQ-053`) | number | X | `null` |
+| metrics.cost.wape | 비용 WAPE. 사유는 위와 같다(`OQ-036`·`OQ-053`) | number | X | `null` |
 | metrics.netCashFlow.mae | 순현금흐름 MAE(원) | number | O | 1120000 |
 | metrics.netCashFlow.wape | 순현금흐름 WAPE. 분모 0이면 null | number | X | `null` |
 | metrics.*.wapeUnavailableReason | WAPE 계산 불가 사유. 계산 가능하면 null | Object | X | `{"code":"ZERO_ACTUAL_DENOMINATOR","message":"..."}` |
@@ -274,20 +280,20 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
 | benchmarks[].method | `RECENT_3_MONTH_SAME_WEEKDAY_AVERAGE` \| `PREVIOUS_MONTH_SAME_DAY` | String(ENUM) | O | `RECENT_3_MONTH_SAME_WEEKDAY_AVERAGE` |
 | monthly | 월별 실제/예측 비교 | Array | O | `[{}]` |
 | monthly[].month | 연월 | String | O | `2026-06` |
-| monthly[].actualRevenue | 실제 매출(원) | number | O | 21400000 |
-| monthly[].predictedRevenue | 예측 매출(원) | number | O | 20800000 |
-| monthly[].actualCost | 실제 비용(원) | number | O | 14000000 |
-| monthly[].predictedCost | 예측 비용(원) | number | O | 13500000 |
+| monthly[].actualRevenue | 실제 매출(원). **집계 방식 미정으로 항상 `null`**(`OQ-053`) — 예측 부재(`OQ-031`)와 별개 사유다 | number\|null | X | `null` |
+| monthly[].predictedRevenue | 예측 매출(원). 예측 생산자 부재로 **항상 `null`** (`OQ-031`) | number\|null | X | `null` |
+| monthly[].actualCost | 실제 비용(원). **집계 방식 미정으로 항상 `null`**(`OQ-053`) — 예측 부재(`OQ-036`)와 별개 사유다 | number\|null | X | `null` |
+| monthly[].predictedCost | 예측 비용(원). 예측 생산자 부재로 **항상 `null`** (`OQ-036`) | number\|null | X | `null` |
 | monthly[].actualNetCashFlow | 실제 순현금흐름(원) | number | O | 7400000 |
 | monthly[].predictedNetCashFlow | 예측 순현금흐름(원) | number | O | 7300000 |
 | monthly[].actualEndingBalance | 실제 월말 잔액(원) | number | O | 9210000 |
 | monthly[].predictedEndingBalance | 예측 월말 잔액(원) | number | O | 9740000 |
 | monthly[].balanceDiff | `actualEndingBalance - predictedEndingBalance` | number | O | -530000 |
-| versions.dataVersion | 실제 평가 데이터 버전 | String | O | `twin-v18` |
+| versions.dataVersion | 실제 평가 데이터 버전. `datasetType=SEED`이면 `seedVersion`, 실제 이력이면 Twin 버전 번호를 문자열로 적는다 | String | O | `1.0.0` |
 | versions.inputSchemaVersion | 입력 Schema 버전 | String | O | `1` |
 | versions.featureVersion | Feature 버전 | String | O | `feat-1.1` |
 | versions.modelVersion | 모델 버전 | String | O | `fc-1.0.0` |
-| versions.simulationEngineVersion | Simulation Engine 버전 | String | O | `engine-1.0.0` |
+| versions.simulationEngineVersion | 이 실행을 실제로 계산한 로직의 버전. `datasetType=SEED`는 `SimulationEngine`을 거치지 않아 백테스트 집계 로직 버전(`backtest-holdout-aggregation-v1`)이 들어가며, SIM-02 `basis.engineVersion`과 같은 값이 아니다 | String | O | `backtest-holdout-aggregation-v1` |
 | versions.forecastRuleVersion | 예측 규칙 버전 | String | O | `forecast-1.0.0` |
 | versions.benchmarkVersion | 기준 방법 구현 버전 | String | O | `benchmark-1.0.0` |
 | versions.assumptionVersion | 가정 버전 | String | O | `asm-3` |
@@ -296,7 +302,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
 ```json
 {
   "backtestId": "bt_01JS9",
-  "dataset": { "type": "SEED", "seedVersion": "1.0.0", "twinVersion": "twin-v18" },
+  "dataset": { "type": "SEED", "seedVersion": "1.0.0", "twinVersion": 1 },
   "trainPeriod": { "from": "2025-09-01", "to": "2026-05-31" },
   "testPeriod": { "from": "2026-06-01", "to": "2026-08-31" },
   "evaluationMethod": {
@@ -371,10 +377,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
   "monthly": [
     {
       "month": "2026-06",
-      "actualRevenue": 21400000,
-      "predictedRevenue": 20800000,
-      "actualCost": 14000000,
-      "predictedCost": 13500000,
+      "actualRevenue": null,
+      "predictedRevenue": null,
+      "actualCost": null,
+      "predictedCost": null,
       "actualNetCashFlow": 7400000,
       "predictedNetCashFlow": 7300000,
       "actualEndingBalance": 9210000,
@@ -383,10 +389,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
     },
     {
       "month": "2026-07",
-      "actualRevenue": 22000000,
-      "predictedRevenue": 21500000,
-      "actualCost": 14200000,
-      "predictedCost": 14100000,
+      "actualRevenue": null,
+      "predictedRevenue": null,
+      "actualCost": null,
+      "predictedCost": null,
       "actualNetCashFlow": 7800000,
       "predictedNetCashFlow": 7400000,
       "actualEndingBalance": 17010000,
@@ -395,10 +401,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
     },
     {
       "month": "2026-08",
-      "actualRevenue": 20000000,
-      "predictedRevenue": 20400000,
-      "actualCost": 13500000,
-      "predictedCost": 13800000,
+      "actualRevenue": null,
+      "predictedRevenue": null,
+      "actualCost": null,
+      "predictedCost": null,
       "actualNetCashFlow": 6500000,
       "predictedNetCashFlow": 6600000,
       "actualEndingBalance": 23510000,
@@ -407,7 +413,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/backtests/{backtestId}
     }
   ],
   "versions": {
-    "dataVersion": "twin-v18",
+    "dataVersion": "1.0.0",
     "inputSchemaVersion": "1",
     "featureVersion": "feat-1.1",
     "modelVersion": "fc-1.0.0",

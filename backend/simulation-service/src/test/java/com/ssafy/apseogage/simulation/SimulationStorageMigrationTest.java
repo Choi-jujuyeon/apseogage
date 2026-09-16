@@ -56,9 +56,13 @@ class SimulationStorageMigrationTest {
 		// V18 simulation_run.run_type COMMENT 교정(BE-044 — COMMENT 한 줄이라 기존 checksum 불변) ·
 		// V19 simulation_job.unit 에 ROUND 추가(AI-012 축소 진행 기록) ·
 		// V20 scenario_card_idempotency 신설(CARD-02 멱등, S15P21A308-300 — 기존 테이블을 건드리지 않는다) ·
-		// V21 optimization_candidate.trade_off·actions(AI-005 추천안 설명).
+		// V21 optimization_candidate.trade_off·actions(AI-005 추천안 설명) ·
+		// V22 daily_risk_basis/data_basis_limitations COMMENT 교정(BE-025-1 REVIEW MEDIUM-1) ·
+		// V23 QA-009 백테스트 배선 — simulation_job/simulation_run NOT NULL 완화 + CHECK,
+		// backtest_run/backtest_timeline 컬럼 추가, COMMENT 정정 3건.
+		// (V22·V23 은 Develop 이 먼저 V19~V21 을 가져가 원래 번호에서 밀렸다.)
 		// V1 자체는 재작성하지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(20);
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(22);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -236,6 +240,22 @@ class SimulationStorageMigrationTest {
 			statement.setObject(1, value);
 			assertThat(statement.executeUpdate()).isEqualTo(1);
 		}
+	}
+
+	@Test
+	void backtestOnlyNullabilityDoesNotWeakenTheSimulationPath() {
+		// V20 은 BACKTEST 를 위해 simulation_job.scenario_public_id/scenario_version_no 와
+		// simulation_run.twin_version_id 의 NOT NULL 을 풀었다. 그 대가로 CHECK 두 개가
+		// "BACKTEST 가 아니면 여전히 필수"를 지켜야 한다 — 그 증명이 없으면 CHECK 를
+		// job_type IS NOT NULL 같은 무해한 식으로 바꿔도 아무 테스트가 깨지지 않는다.
+		flyway("latest").migrate();
+
+		assertCheckViolation(
+				"UPDATE simulation.simulation_job SET scenario_public_id = NULL WHERE job_type <> ?", "BACKTEST");
+		assertCheckViolation(
+				"UPDATE simulation.simulation_job SET scenario_version_no = NULL WHERE job_type <> ?", "BACKTEST");
+		assertCheckViolation(
+				"UPDATE simulation.simulation_run SET twin_version_id = NULL WHERE run_type <> ?", "BACKTEST");
 	}
 
 	private void assertCheckViolation(String sql, Object value) {

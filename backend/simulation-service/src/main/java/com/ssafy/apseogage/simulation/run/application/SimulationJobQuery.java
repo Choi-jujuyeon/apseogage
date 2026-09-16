@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.run.application;
 
+import com.ssafy.apseogage.simulation.backtest.infrastructure.JdbcBacktestRunRepository;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
@@ -40,12 +41,14 @@ public class SimulationJobQuery {
 	private final SimulationJobRepository repository;
 	private final SimulationResultRepository results;
 	private final JdbcOptimizationRunRepository optimizationRuns;
+	private final JdbcBacktestRunRepository backtestRuns;
 
 	public SimulationJobQuery(SimulationJobRepository repository, SimulationResultRepository results,
 			DataSource dataSource) {
 		this.repository = repository;
 		this.results = results;
 		this.optimizationRuns = new JdbcOptimizationRunRepository(dataSource);
+		this.backtestRuns = new JdbcBacktestRunRepository(dataSource);
 	}
 
 	/** JOB-01. empty 는 미등록이거나 타 사업장이며 호출자가 404 로 바꾼다. */
@@ -70,6 +73,12 @@ public class SimulationJobQuery {
 		if ("OPTIMIZATION".equals(job.getJobType())) {
 			return optimizationRuns.findPublicIdBySimulationJobId(job.getSimulationJobId())
 					.map(id -> detail.withResultRef(new ResultRef("OPTIMIZATION_RUN", id)))
+					.orElse(detail);
+		}
+		// QA-009 — BACKTEST 결과 위치는 simulation_result 가 아니라 backtest_run 이다 (BT-02).
+		if ("BACKTEST".equals(job.getJobType())) {
+			return backtestRuns.findPublicIdBySimulationJobId(job.getSimulationJobId())
+					.map(id -> detail.withResultRef(new ResultRef("BACKTEST", id)))
 					.orElse(detail);
 		}
 		return results.findByJobId(job.getSimulationJobId())
@@ -125,8 +134,8 @@ public class SimulationJobQuery {
 			@Schema(description = "QUEUED(대기) · RUNNING(실행) · SUCCEEDED · FAILED · CANCELLED")
 			JobStatus status,
 
-			@Schema(description = "접수 시 고정한 시나리오 버전", example = "7")
-			long scenarioVersion,
+			@Schema(description = "접수 시 고정한 시나리오 버전. type=BACKTEST 면 null", example = "7")
+			Long scenarioVersion,
 
 			@Schema(description = "접수 시 고정한 Twin 버전. 실행 중 Twin 이 갱신돼도 이 버전으로 완료한다", example = "18")
 			long twinVersion,

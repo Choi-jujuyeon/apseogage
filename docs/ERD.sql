@@ -2250,6 +2250,20 @@ COMMENT ON COLUMN notification.outbox_event.business_id IS '논리 FK -> core.BU
 COMMENT ON COLUMN notification.outbox_event.status IS 'PENDING / PUBLISHED / FAILED. INDEX(status, occurred_at) WHERE status = PENDING. NFR-017 Producer 책임 분리';
 COMMENT ON TABLE notification.processed_event IS 'REVIEW; 소유 서비스 스키마: notification';
 COMMENT ON COLUMN notification.processed_event.processing_mode IS 'LIVE / REPLAY';
+-- S15P21A308-267 / BE-019: Financial V14와 같은 버전 보존 구조. 기존 이력은 backfill하지 않는다.
+ALTER TABLE financial.financial_twin_version
+    ADD COLUMN input_components JSONB,
+    ADD COLUMN account_balance_snapshot JSONB;
+ALTER TABLE financial.financial_twin_cash_flow ADD COLUMN source_type VARCHAR(30);
+CREATE TABLE financial.twin_version_request (
+    financial_twin_id BIGINT NOT NULL REFERENCES financial.financial_twin(financial_twin_id) ON DELETE CASCADE,
+    idempotency_key UUID NOT NULL,
+    generation_reason VARCHAR(30) NOT NULL,
+    twin_version_id BIGINT NOT NULL REFERENCES financial.financial_twin_version(twin_version_id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (financial_twin_id, idempotency_key)
+);
+
 COMMIT;
 
 

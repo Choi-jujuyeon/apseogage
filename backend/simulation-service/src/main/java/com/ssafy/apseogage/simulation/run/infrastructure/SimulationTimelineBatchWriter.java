@@ -46,7 +46,7 @@ public class SimulationTimelineBatchWriter {
 	 *     DAILY 30 / MONTHLY 12로 구성됐는지 보증하지 않는다(총 개수만 본다). 현재 유일한
 	 *     호출자({@code SimulationJobWorker})는 {@code rows}를 만들기 <b>전에</b> 이미
 	 *     {@code daily.days().size() == 30}·{@code monthly.months().size() == 12}를 확인하고,
-	 *     이 결과에 대해서는 <b>삽입 후</b> 총합만 {@code != 42}로 재확인한다.
+	 *     이 결과에 대해서는 <b>삽입 후</b> 총합만 {@code != 54}로 재확인한다.
 	 */
 	public int insertAll(List<SimulationTimeline> rows) {
 		int[] counts = jdbcTemplate.batchUpdate(INSERT_SQL, new BatchPreparedStatementSetter() {

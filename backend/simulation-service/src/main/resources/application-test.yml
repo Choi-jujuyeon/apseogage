@@ -30,6 +30,7 @@ apseogage:
     lease-duration: 1s
     simulation-timeout: 5s
     optimization-timeout: 5s
+    backtest-timeout: 5s
   financial:
     # 테스트는 TwinSnapshotPort 스텁을 쓴다. 실제로 붙는 주소가 아니다.
     #

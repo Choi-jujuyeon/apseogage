@@ -28,6 +28,10 @@ Dockerfile      text eol=lf
 # 생성기가 LF 로 쓰므로 저장소에서도 LF 로 유지한다.
 infra/seed/**   text eol=lf
 
+# 테스트 전용 합성 Seed Fixture 도 같은 SHA-256 검증을 타므로 같은 규칙을 적용한다
+# (QA-009 BacktestExecutorTest 의 fold 하한 커버리지용 Fixture).
+backend/simulation-service/src/test/resources/seed/**   text eol=lf
+
 # 생성기·검증 스크립트는 Linux CI 에서도 그대로 실행된다
 *.py            text eol=lf
 

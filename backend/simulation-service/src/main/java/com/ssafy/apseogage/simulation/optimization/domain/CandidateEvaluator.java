@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.optimization.domain;
 
 import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
+import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
@@ -43,6 +44,28 @@ public final class CandidateEvaluator {
 			Objects.requireNonNull(cardId, "cardId");
 			effects = List.copyOf(effects);
 			executionMonths = List.copyOf(executionMonths);
+		}
+
+		/**
+		 * 저장된 카드 중 <b>계산에 넣을 것만</b> 골라 저장된 실행 월 그대로 변환한다 —
+		 * 탐색이 월을 배정하지 않는 경로(SIM-01 최종 실행 · CARD-08 편집기 미리보기)가 쓴다.
+		 *
+		 * <p>판정은 {@link CardSnapshot#executableInCalculation()} 한 곳에 있다. 두 경로가 각자
+		 * 필터를 적어 두면 갈린다 — 실제로 갈라져 편집기와 실행 결과의 숫자가 달랐다
+		 * (BE-025-1 REVIEW HIGH-1). 기준이 바뀌면 {@code CardSnapshot} 만 고치면 된다.
+		 *
+		 * <p>탐색으로 월을 배정하는 최적화 경로(CARD-06)는 이 메서드를 쓰지 않는다 —
+		 * 그쪽은 이긴 후보의 배정 월을 써야 한다.
+		 */
+		public static List<ResolvedCard> executableFrom(List<CardSnapshot> storedCards) {
+			List<ResolvedCard> resolved = new ArrayList<>();
+			for (CardSnapshot card : storedCards) {
+				if (card.executableInCalculation()) {
+					resolved.add(new ResolvedCard(card.cardId(), card.title(), card.effects(),
+							card.distinctExecutionMonths()));
+				}
+			}
+			return List.copyOf(resolved);
 		}
 	}
 

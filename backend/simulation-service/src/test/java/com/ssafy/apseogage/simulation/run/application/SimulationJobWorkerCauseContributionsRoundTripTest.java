@@ -41,10 +41,11 @@ import tools.jackson.databind.ObjectMapper;
  * (={@code ResultExplanationReader})로 다시 읽어 4키(cardId·label·impactAmount·share)가 그대로
  * 보존되는지 확인한다.
  *
- * <p>Worker 실행 경로 자체(=job 전체 실행)로는 이 케이스를 만들 수 없다 — 카드 전개(BE-028~033)가
- * 아직 없어 {@code SimulationJobWorker.run()} 이 넘기는 {@code cardGroups} 는 항상 빈 리스트이고,
- * 그 경로는 {@code SimulationJobWorkerTest.Persistence#baselineAndScenarioMonthlyMatchWithoutCards}
- * 가 이미 "빈 배열" 케이스로 검증한다. 이 테스트는 카드가 있을 때의 직렬화·역직렬화 계약을 확인한다.
+ * <p>Worker 실행 경로 자체(=job 전체 실행)에서 카드가 실제로 반영되는지는 BE-025-1 이후
+ * {@code SimulationJobWorkerTest.CardEffects} 가 검증한다(카드 전개 배선, Spec 2026-09-15).
+ * 카드가 없을 때의 "빈 배열" 케이스는
+ * {@code SimulationJobWorkerTest.Persistence#baselineAndScenarioMonthlyMatchWithoutCards} 가 맡는다.
+ * 이 테스트가 보는 것은 그 둘과 다른 층이다 — <b>직렬화·역직렬화 계약</b>(4키 보존)만 확인한다.
  */
 @SpringBootTest
 @ActiveProfiles("test")

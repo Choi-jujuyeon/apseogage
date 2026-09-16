@@ -158,6 +158,14 @@ class TwinUpdatedReevaluationTest {
 
 	// ─────────────────────────────────────────────────────────
 
+	@Test
+	void anotherStoreVersionCannotReevaluateThisActivePlan() {
+		var foreign = payload(TWIN_VERSION, "USER_CORRECTION");
+		foreign.put("storeId", STORE_ID + 1);
+		reevaluation.onTwinUpdated(envelope(UUID.randomUUID(), EventEnvelope.CURRENT_SCHEMA_VERSION), foreign);
+		assertThat(autoJobs()).isEmpty();
+	}
+
 	@Nested
 	@DisplayName("접수 — ACTIVE 1개만 (FR-RES-021, BR-048)")
 	class Intake {

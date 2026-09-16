@@ -31,8 +31,17 @@ public final class SimulationEngine {
 	/**
 	 * 계산 규칙이 바뀌면 올린다. 결과에 기록되어 재현에 쓰인다 (FR-SIM-015).
 	 * 이 값을 올리지 않고 계산을 바꾸면 과거 결과를 재현할 수 없게 된다.
+	 *
+	 * <p><b>1.1.0 (2026-09-15, BE-025-1)</b> — 일반 시뮬레이션 경로가 카드 효과를 전개하기
+	 * 시작했다. 계산 코드(이 클래스)는 그대로지만 <b>같은 {@code (twinVersion, scenarioVersion)}
+	 * 입력이 다른 결과를 낳는다</b> — 엔진이 받는 {@code entries} 가 달라지기 때문이다.
+	 * 버전을 올리지 않으면 (1) 저장된 행이 카드 전개 전인지 후인지 DB 만으로 구별할 수 없고,
+	 * (2) {@code simulation_job_reevaluation_basis_uq}(V9)가
+	 * {@code (business, scenarioVersion, twinVersion, engineVersion)} 를 키로 잡고 있어
+	 * <b>이미 평가된 basis 의 재평가 접수가 막혀</b> 기존 SAVED·ACTIVE 시나리오가 Twin 이
+	 * 갱신될 때까지 영구히 카드 미반영 값으로 남는다.
 	 */
-	public static final String ENGINE_VERSION = "1.0.0";
+	public static final String ENGINE_VERSION = "1.1.0";
 
 	/**
 	 * 기간 전체의 현금흐름을 계산한다.

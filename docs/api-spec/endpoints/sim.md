@@ -271,11 +271,13 @@ GET /stores/{storeId}/simulation-results/{resultId}
 
 WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 계산 데이터를 반환한다. LLM 설명이 없어도 화면을 구성할 수 있어야 한다.
 
-기본 예상·계획의 손익 항목은 매출·변동비·공헌이익·추가 운영비로 구분하고 현금 배열과 별도로 제공하는 보완안을 사용한다. effectImpacts에는 BASELINE 또는 DIRECT_ONLY 비교 기준이 필요하다. 구조와 필수성은 [공통 보완안](../financial-calculation.md#4-월별-결과와-비교-응답)에서 REVIEW하며, 원두 교체+판매량 골든 사례를 만족해야 한다.
+기본 예상·계획의 손익 항목은 매출·변동비·공헌이익·추가 운영비로 구분하고 현금 배열과 별도로 제공하는 보완안을 사용한다. 비교 기준(`BASELINE` 또는 `DIRECT_ONLY`)을 붙이는 `effectImpacts`는 아직 응답 필드 표에 등록되지 않은 검토 중 항목이며, 등록 전까지 응답에 싣지 않는다. 구조와 필수성은 [공통 보완안](../financial-calculation.md#4-월별-결과와-비교-응답)에서 REVIEW하며, 원두 교체+판매량 골든 사례를 만족해야 한다.
 
 ### 1. Request
 
 `GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}`
+
+> **구현 현황**: 이 공개 경로는 Gateway 프록시가 아직 없어 서빙되지 않는다. 현재 호출 가능한 것은 Simulation 내부 경로 `GET /internal/simulation-results/{resultId}` 하나이며, `businessId`·`storeId`를 **Query Parameter**로 받는다(공개 경로는 Path Parameter). QA·계약 검증은 내부 경로를 직접 호출한다.
 
 
 
@@ -287,10 +289,10 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
-| resultId/resultKind | 결과 ID와 `FINAL` \| `REEVALUATED`. **`resultKind`가 정식 이름이다** (2026-09-14 OQ-046 — 옛 이름 `runType`은 DB `simulation_run.run_type`(`BASELINE`/`SCENARIO`/…)과 값 도메인이 달라 혼동을 일으켰다. 이 필드가 담는 값은 `simulation_run.result_type`이다) | string/enum |
-| basis | 기준일·기준월·Twin·Scenario·Engine 버전 | object |
-| verdict | 안전·주의·위험 판정과 근거 | object |
-| summary | 연간/월평균 순현금흐름·음수 월 수·기간 말 잔액 등 12개월 요약. **위험 지표(최저 잔액·시점·Cash Gap·최소 유지 잔액 위반·목표 마진)는 담지 않는다** — 해상도별로 `dailyRisk`·`monthlyRisk`를 쓴다 | object |
+| resultId/resultKind | 결과 ID와 결과 종류. 값 도메인은 `FINAL` \| `REEVALUATED` \| `PREVIEW` \| `BACKTEST` 4개이며(CLAUDE.md §14), **이 조회 경로로는 `FINAL`·`REEVALUATED`만 도달한다** — `PREVIEW`는 저장하지 않고(OQ-046) `BACKTEST`는 BT-02로 조회한다. **`resultKind`가 정식 이름이다** (2026-09-14 OQ-046 — 옛 이름 `runType`은 DB `simulation_run.run_type`(`BASELINE`/`SCENARIO`/…)과 값 도메인이 달라 혼동을 일으켰다. 이 필드가 담는 값은 `simulation_run.result_type`이다) | string/enum |
+| basis | 기준일·기준월·Twin·Scenario·Engine 버전. 하위 키는 `baseDate`·`baseMonth`·`twinVersion`·`scenarioVersion`·`engineVersion` 5개이며 SIM-03·DASH-01·TWIN-05와 대조하는 기준이다 | object |
+| verdict | 안전·주의·위험 판정과 근거. 하위 키는 `level`(`SAFE` \| `WARNING` \| `CRITICAL`)·`reason` 2개다 | object |
+| summary | 연간/월평균 순현금흐름·음수 월 수·기간 말 잔액 등 12개월 요약. 하위 키는 `annualNetCashFlow`·`averageMonthlyNetCashFlow`·`negativeNetCashFlowMonthCount`·`endingBalance` 4개다. **위험 지표(최저 잔액·시점·Cash Gap·최소 유지 잔액 위반·목표 마진)는 담지 않는다** — 해상도별로 `dailyRisk`·`monthlyRisk`를 쓴다 | object |
 | dailyRisk | SIM-03과 동일한 30일 일별 위험 지표와 `riskBasis` | object |
 | monthlyRisk | 기준월 포함 12개월의 월말 위험·월별 목표 지표와 `riskBasis`. 최초 위반 월과 월별 최대 부족액을 포함하고 `minimumGoalMargin`은 월별 목표가 없으면 null | object |
 | currentMonthBasis | 기준월 칸의 실제 누적과 잔여 예상 분리. `monthly` 첫 칸이 이 둘의 합임을 확인하는 근거 | object |
@@ -299,7 +301,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | baselineMonthly | 동일 축 기본 예상 | array |
 | operatingPolicy | v6 OperatingPolicy Snapshot, 기본 예상은 null | object/null |
 | goalEvaluation | v6 GoalEvaluation의 월별 목표·미달·성과·해상도. 운영 유형이 없는 `BASELINE`은 null이며 0으로 채우지 않는다 | object/null |
-| comparisonMetrics | 기본 예상 대비 추가 금융비용·신규 부채·일정 지연·계획 변경량. 기본 예상은 null | object/null |
+| comparisonMetrics | 기본 예상 대비 추가 금융비용·신규 부채·일정 지연·계획 변경량. 기본 예상은 null. `changedCardCount`는 **실제로 흐름이 전개된 카드 수**다 — 효과가 전부 unresolved인 카드는 세지 않는다. 나머지 세 값(`additionalFinanceCost`·`newDebt`·`scheduleDelayDays`)은 대출·일정 모델이 아직 없어 **상시 0이며 이는 값 부재를 뜻한다**(계약 위반이 아니다). 재개 조건은 FR-SIM-020 대출 3요소 구현이다 | object/null |
 | causeContributions | 카드·요인별 영향. 항목은 `cardId`(가정 원인이면 null)·`label`·`impactAmount`(원, 음수는 현금 감소)·`share`(0.0~1.0). `AI-06`의 `why[]`와 **같은 4개 키**이며 같은 저장값이다 | array |
 | improvementSuggestions | Engine이 계산해 **이미 저장한** 후보에서 뽑은 개선안. **최대 10개**를 순위 오름차순으로 싣는다(`is_duplicate=false`인 후보 중 상위 10개). 생산자는 BE-035 | array |
 | improvementSuggestions[].suggestionId | 제안 ID | String |
@@ -489,8 +491,7 @@ DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`�
 | --- | --- | --- |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
-| 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
-| 409 | RESULT_NOT_READY | Simulation Job 미완료 |
+| 409 | RESULT_NOT_READY | Simulation Job 미완료. **현재 구현에 이 코드를 던지는 지점이 없다** — 미완료 Job의 결과는 `resultId`가 아직 없어 `404`로 나간다. 실제 필요 여부를 확정할 때까지 클라이언트가 이 코드를 기대하지 않는다 |
 
 ### 4. 프런트 처리
 
@@ -583,6 +584,9 @@ DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`�
 GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/daily
 ```
 
+> **구현 현황**: 이 공개 경로는 Gateway 프록시가 아직 없어 서빙되지 않는다. 현재 호출 가능한 것은 Simulation 내부 경로 `GET /internal/simulation-results/{resultId}/daily` 하나이며, `businessId`·`storeId`를 **Query Parameter**로 받는다(공개 경로는 Path Parameter). QA·계약 검증은 내부 경로를 직접 호출한다.
+
+
 #### Path Parameter
 
 | key | 설명 | 타입 | 필수 | 예시 |
@@ -621,7 +625,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultI
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | resultId | 결과 ID | String | O | `res_01JG8` |
-| basis | SIM-02와 같은 기준일·기준월·Twin·Scenario·Engine 버전. 기본 예상이면 `scenarioVersion=null` | Object | O | `{}` |
+| basis | SIM-02와 같은 기준일·기준월·Twin·Scenario·Engine 버전 5개 키. 조회 경로가 `scenario_version`을 반드시 거치므로 `scenarioVersion`은 null이 될 수 없고, 시나리오 버전이 없는 결과는 조회 자체가 `404`다 | Object | O | `{}` |
 | granularity | 집계 단위. `DAILY` | String(ENUM) | O | `DAILY` |
 | dailyRisk | 이 결과의 30일 일별 위험 지표와 평가 기준 | Object | O | `{}` |
 | dailyRisk.riskBasis | `from`, `to`, `resolution=DAILY`, `limitations` | Object | O | `{}` |
@@ -642,7 +646,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultI
 | days[].confidence | 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `HIGH` |
 | days[].events | 해당 일 이벤트 목록 | Array | O | `[{}]` |
 | days[].events[].eventId | Twin 버전과 Result 안에서 안정적인 비식별 이벤트 ID | String | O | `cfe_01JC5` |
-| days[].events[].label | 이벤트 명칭 | String | O | `직원 급여` |
+| days[].events[].label | 이벤트 명칭. Twin Snapshot이 라벨을 제공하기 전까지 `null`이다 | String | X | `null` |
 | days[].events[].direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
 | days[].events[].amount | 금액(원) | number | O | 5820000 |
 | days[].events[].status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | O | `EXPECTED` |
@@ -702,7 +706,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultI
 | 200 | 조회 성공 |
 | 400 | `INVALID_DATE_RANGE` · `from > to`, 저장 결과의 30일 범위 이탈 또는 30일 초과 요청 |
 | 404 | `RESULT_NOT_FOUND` |
-| 409 | `RESULT_NOT_READY` · Simulation Job 미완료 |
+| 409 | `RESULT_NOT_READY` · Simulation Job 미완료. **현재 구현에 던지는 지점이 없다** (SIM-02와 같은 사유) |
 
 ---
 
@@ -751,7 +755,7 @@ GET /stores/{storeId}/simulation-results/{resultId}/daily
 - [ ]  조회 성공 → `200`
 - [ ]  30일 구간을 벗어난 일 단위 요청 → `400` `INVALID_DATE_RANGE`
 - [ ]  계산 결과를 찾을 수 없습니다. → `404` `RESULT_NOT_FOUND`
-- [ ]  Simulation Job 미완료 → `409` `RESULT_NOT_READY`
+- [ ]  Simulation Job 미완료 → 현재는 `404`. `409 RESULT_NOT_READY`는 던지는 지점이 생긴 뒤 검증한다
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  기본 조회가 `baseDate`부터 30개 행이고 각 행의 종료 잔액이 다음 행 시작 잔액으로 이어지는가
