@@ -265,6 +265,14 @@ public class CardImpactMetricAssembler {
 			}
 			// "없음" 과 "틀림" 은 다른 문구로 남긴다.
 			enumValue(effect.rateBasis(), RATE_BASES, path + ".rateBasis");
+
+			// 효과 공통 계약의 교차 규칙 하나. 지출 비율 변화의 분모는 매출이 아니다 —
+			// 계약이 이 조합을 400 으로 못박았다. 저장 경로도 자기 어휘로 같은 규칙을 건다.
+			// 유형 집합 전체를 닫지 않고 계약이 이름을 적어 둔 이 쌍만 막는다.
+			if ("EXPENSE_RATE_CHANGE".equals(effect.effectType())
+					&& "BASELINE_REVENUE".equals(effect.rateBasis())) {
+				throw invalid(path + ".rateBasis", "지출 비율 변화의 분모가 될 수 없다");
+			}
 		} else {
 			if (effect.rateBasis() != null) {
 				throw invalid(path + ".rateBasis", "비율이 아닌 효과는 분모를 갖지 않는다");

@@ -15,13 +15,18 @@ import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,10 +63,80 @@ class AiServiceCardImpactNarratorContractTest {
 	private static final List<String> NARRATIVE_FIELDS = List.of(
 		"purpose", "question", "metrics", "coverage", "sources", "settlementReview", "cardImpact");
 
-	/** {@code CardEffect} 가 허용하는 필드 전부. */
-	private static final List<String> CARD_EFFECT_FIELDS = List.of(
-		"metricCode", "role", "effectType", "direction", "valueOperation", "rateBasis",
-		"recurrence");
+	/**
+	 * 수신 스키마 파일. Gradle 테스트 작업 디렉터리는 모듈 루트다.
+	 *
+	 * <p><b>옮겨 적지 않고 읽는다.</b> 목록을 복사해 두면 막는 방향이 한쪽뿐이다 —
+	 * Java 가 필드를 더하면 잡지만, Python 이 필드를 고치거나 빼면 테스트는 계속 통과하고
+	 * 운영에서만 {@code extra="forbid"} 가 거절해 조용한 {@code UNAVAILABLE} 이 된다.
+	 * 정확히 이 테스트가 막으려던 실패 모양이다. {@code CardImpactContractParityTest} 가
+	 * Gateway↔Simulation 에서 쓰는 방식과 같다.
+	 */
+	private static final Path SCHEMAS_PY =
+		Path.of("..", "..", "ai", "ai-service", "app", "api", "schemas.py");
+
+	/** 파이썬 클래스 본문의 필드 선언 한 줄. */
+	private static final Pattern PYTHON_FIELD = Pattern.compile("^ {4}([A-Za-z_]\\w*)\\s*:");
+
+	/** {@code CardEffect} 가 허용하는 필드 전부. 수신 스키마에서 읽는다. */
+	private static final List<String> CARD_EFFECT_FIELDS = pythonFields("CardEffect");
+
+	/** {@code CardImpact} 가 허용하는 필드 전부. 수신 스키마에서 읽는다. */
+	private static final List<String> CARD_IMPACT_FIELDS = pythonFields("CardImpact");
+
+	private static String schemasSource() {
+		try {
+			return Files.readString(SCHEMAS_PY, StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			// 조용히 넘어가지 않는다. 읽지 못하면 이 테스트는 아무것도 막지 못한다.
+			throw new UncheckedIOException(
+				"수신 스키마를 찾지 못했다: " + SCHEMAS_PY.toAbsolutePath(), e);
+		}
+	}
+
+	/**
+	 * {@code class <name>(Strict):} 블록의 필드 이름을 뽑는다.
+	 *
+	 * <p>독스트링 안의 줄은 건너뛴다. 클래스 본문이 끝나면(들여쓰기가 사라지면) 멈춘다.
+	 */
+	private static List<String> pythonFields(String className) {
+		String source = schemasSource();
+		String header = "class " + className + "(Strict):";
+		int at = source.indexOf(header);
+		if (at < 0) {
+			throw new AssertionError("수신 스키마에서 " + header + " 를 찾지 못했다");
+		}
+
+		List<String> names = new ArrayList<>();
+		boolean inDocstring = false;
+		for (String raw : source.substring(at + header.length()).split("\\n", -1)) {
+			String line = raw.strip();
+			if (line.isEmpty()) {
+				continue;
+			}
+			if (!raw.startsWith("    ")) {
+				break;
+			}
+			if (line.startsWith("\"\"\"")) {
+				boolean oneLiner = line.length() > 3 && line.endsWith("\"\"\"");
+				if (!oneLiner) {
+					inDocstring = !inDocstring;
+				}
+				continue;
+			}
+			if (inDocstring) {
+				if (line.endsWith("\"\"\"")) {
+					inDocstring = false;
+				}
+				continue;
+			}
+			Matcher matched = PYTHON_FIELD.matcher(raw);
+			if (matched.find()) {
+				names.add(matched.group(1));
+			}
+		}
+		return List.copyOf(names);
+	}
 
 	/**
 	 * 효과 payload 에 <b>있으면 안 되는</b> 이름.
@@ -199,8 +274,16 @@ class AiServiceCardImpactNarratorContractTest {
 
 			narrator().narrate(userSelected());
 
-			assertThat(fieldNames(sentBody().get("cardImpact"))).containsExactlyInAnyOrder(
-				"title", "effects", "scheduleMode", "executionMonths", "allowedMonths");
+			assertThat(fieldNames(sentBody().get("cardImpact")))
+				.containsExactlyInAnyOrderElementsOf(CARD_IMPACT_FIELDS);
+		}
+
+		@Test
+		@DisplayName("수신 스키마를 실제로 읽어 왔다")
+		void receivingSchemaWasActuallyRead() {
+			// 읽기에 실패하면 아래 부분집합 검사가 공허하게 통과한다.
+			assertThat(CARD_EFFECT_FIELDS).contains("metricCode", "role", "effectType");
+			assertThat(CARD_IMPACT_FIELDS).contains("title", "effects", "scheduleMode");
 		}
 
 		@Test

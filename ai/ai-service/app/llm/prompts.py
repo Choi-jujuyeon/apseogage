@@ -8,10 +8,13 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from decimal import Decimal
 
 from app.llm.redaction import redact, redact_turns
+
+log = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────
 # 공통 — 모든 프롬프트가 지켜야 할 경계
@@ -364,13 +367,24 @@ def _effect_line(effect: dict[str, Any]) -> str:
         f"[{effect['metricCode']}] {_EFFECT_ROLE_LABEL.get(effect.get('role', ''), '효과')}",
     ]
     # 모르는 유형은 절을 생략한다. 원문을 싣지 않는다 (NFR-034).
-    effect_type = _EFFECT_TYPE_LABEL.get(effect.get("effectType"))
+    #
+    # **생략했다는 사실은 남긴다.** 프리셋이 늘면 모르는 유형은 반드시 온다. 그때 요약이
+    # 조용히 뭉툭해지는데 로그가 없으면 아무도 모른다 (`FR-AI-015`). 이 값은 서버가
+    # `^[A-Z][A-Z0-9_]{0,49}$` 로 좁혀 둔 기계 토큰이라 남겨도 자유 텍스트가 아니다.
+    raw_type = effect.get("effectType")
+    effect_type = _EFFECT_TYPE_LABEL.get(raw_type)
     if effect_type:
         parts.append(f"유형 {effect_type}")
+    elif raw_type:
+        log.debug("알 수 없는 효과 유형이라 유형 절을 생략한다. effectType=%s", raw_type)
+
     # 분모도 같다. 예전에는 조회 실패 시 원문으로 떨어졌다.
-    basis = _RATE_BASIS_LABEL.get(effect.get("rateBasis"))
+    raw_basis = effect.get("rateBasis")
+    basis = _RATE_BASIS_LABEL.get(raw_basis)
     if basis:
         parts.append(f"기준 분모는 {basis}")
+    elif raw_basis:
+        log.debug("알 수 없는 분모라 분모 절을 생략한다. rateBasis=%s", raw_basis)
     if effect.get("valueOperation") == "REPLACE":
         parts.append("변화량이 아니라 새 총값")
     recurrence = _RECURRENCE_LABEL.get(effect.get("recurrence", ""))

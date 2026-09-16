@@ -481,7 +481,12 @@ class CardImpactMetricAssemblerTest {
 		}
 
 		private static CardEffectInput withRateBasis(String unit, String rateBasis) {
-			return new CardEffectInput("BUTTERFLY", "EXPENSE_RATE_CHANGE", true, "DIRECT",
+			return withRateBasis("EXPENSE_RATE_CHANGE", unit, rateBasis);
+		}
+
+		private static CardEffectInput withRateBasis(
+				String effectType, String unit, String rateBasis) {
+			return new CardEffectInput("BUTTERFLY", effectType, true, "DIRECT",
 					new BigDecimal("0.1"), unit, "INCREASE", "DELTA", rateBasis, "NONE", 0, 3);
 		}
 
@@ -532,11 +537,30 @@ class CardImpactMetricAssemblerTest {
 		@Test
 		@DisplayName("분모는 계약이 열거한 세 값만 받는다")
 		void rateBasisAllowlist() {
-			for (String basis : List.of(
-					"BASELINE_REVENUE", "BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM")) {
+			// 분모는 효과 유형과 짝이 맞아야 한다. 매출 분모는 매출 비율 변화의 것이다.
+			assertThat(assembler.assemble(input(
+					withRateBasis("REVENUE_RATE_CHANGE", "RATE", "BASELINE_REVENUE"))).effects())
+				.hasSize(1);
+			for (String basis : List.of("BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM")) {
 				assertThat(assembler.assemble(input(withRateBasis("RATE", basis))).effects())
 						.hasSize(1);
 			}
+		}
+
+		/**
+		 * 효과 공통 계약의 교차 규칙.
+		 *
+		 * <p>지출 비율 변화의 분모는 매출이 아니다. 저장 경로가 자기 어휘로 같은 규칙을
+		 * 걸고 있어, 막지 않으면 저장할 수 없는 조합을 요약해 주고 사용자는 저장 단계에서
+		 * 거절당한다.
+		 */
+		@Test
+		@DisplayName("지출 비율 변화에 매출 분모를 붙이면 거절한다")
+		void expenseRateWithRevenueBasisIsRejected() {
+			BusinessException thrown = rejected(() -> assembler.assemble(
+					input(withRateBasis("EXPENSE_RATE_CHANGE", "RATE", "BASELINE_REVENUE"))));
+
+			assertThat(thrown.details()).anyMatch(d -> "effects[0].rateBasis".equals(d.field()));
 		}
 
 		@Test

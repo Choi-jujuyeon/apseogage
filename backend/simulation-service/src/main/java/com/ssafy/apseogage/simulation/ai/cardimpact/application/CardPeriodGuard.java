@@ -299,8 +299,22 @@ public class CardPeriodGuard {
 		return rest.toString();
 	}
 
+	/**
+	 * 제목을 그대로 인용한 구간을 지운다.
+	 *
+	 * <p>카드 이름에 월이 들어 있으면("12월 프로모션") 그 글자가 모델의 주장으로 오인된다.
+	 * 제목과 <b>글자 그대로 같은</b> 구간만 지운다.
+	 *
+	 * <p><b>제목이 기간 표기 그 자체면 지우지 않는다.</b> 제목은 공백만 아니면 되고 100자
+	 * 이하면 되므로 {@code "3"} 이나 {@code "3개월"} 도 유효한 제목이다. 그런 제목을 지우면
+	 * 문장의 모든 {@code 3} 이 사라져 <b>사용자가 제목 한 글자로 기간 대조를 꺼 버릴 수
+	 * 있다.</b> 그 경우에는 인용과 주장을 구분할 방법이 없으므로 주장으로 본다 — fail-closed.
+	 *
+	 * <p>판정은 둘이다. 제목에 기간 표기가 하나도 없으면 지울 이유가 없다(지우면 해롭기만
+	 * 하다). 기간 표기를 빼고 나서 아무것도 남지 않으면 제목이 곧 주장이다.
+	 */
 	private static String eraseTitle(String sentence, String title) {
-		if (title == null || title.isBlank()) {
+		if (title == null || title.isBlank() || !titleIsQuotable(title)) {
 			return sentence;
 		}
 		StringBuilder rest = new StringBuilder(sentence);
@@ -313,6 +327,21 @@ public class CardPeriodGuard {
 			erase(rest, at, at + title.length());
 			from = at + title.length();
 		}
+	}
+
+	/**
+	 * 제목을 지워도 되는가.
+	 *
+	 * <p>기간 표기를 하나 이상 담고 있고, 그것을 빼고도 글자가 남아야 한다.
+	 */
+	private static boolean titleIsQuotable(String title) {
+		String stripped = title;
+		for (Pattern pattern : List.of(
+				ISO_DATE, KOREAN_DATE, DURATION, YEAR_MONTH_ISO, YEAR_MONTH_KOREAN, BARE_MONTH)) {
+			stripped = erase(stripped, pattern);
+		}
+		boolean hasPeriodToken = !stripped.equals(title);
+		return hasPeriodToken && !stripped.isBlank();
 	}
 
 	/** 구간을 같은 길이의 공백으로 덮는다. 인덱스가 밀리지 않는다. */
