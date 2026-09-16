@@ -378,6 +378,46 @@ class TestCardImpactSummary:
         )
         assert "12.3456789012345678%" in line
 
+    def test_precision_beyond_the_decimal_context_survives(self):
+        """28 자리를 넘는 값도 자르지 않는다.
+
+        수신을 `Decimal` 로 고쳐도 포맷터의 `normalize()` 가 기본 문맥의 28 자리 정밀도를
+        적용해 다시 반올림한다. 계약에 자릿수 제한이 없어 유효한 입력이고, 잘린 값을
+        보여주면 모델이 그대로 인용해도 소유 서비스의 교차검증에서 폐기된다.
+        """
+        target = "12.345678901234567890123456789"  # 29 자리
+        raw = json.dumps(CARD_REQUEST).replace('"value": 10.0', f'"value": {target}', 1)
+        assert target in raw
+
+        fake = use(FakeLlm(CARD_OK))
+        response = client.post(
+            "/internal/ai/narratives",
+            content=raw.encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 200
+
+        line = next(
+            line for line in fake.last_user.splitlines()
+            if "EFFECT_2_VALUE" in line and "%" in line
+        )
+        assert f"{target}%" in line
+
+    def test_trailing_zeros_are_kept(self):
+        """후행 0 을 지우지 않는다.
+
+        소비자가 대조 전에 `stripTrailingZeros` 로 정규화하므로 `10.0` 과 `10` 은 같은
+        키다. 지우는 쪽이 정밀도 손실 경로(`normalize`)를 다시 불러들인다.
+        """
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        line = next(
+            line for line in fake.last_user.splitlines()
+            if "EFFECT_2_VALUE" in line and "%" in line
+        )
+        assert "10.0%" in line
+
     def test_auto_placed_does_not_fix_a_month(self):
         payload = json.loads(json.dumps(CARD_REQUEST))
         payload["cardImpact"]["scheduleMode"] = "AUTO_PLACED"

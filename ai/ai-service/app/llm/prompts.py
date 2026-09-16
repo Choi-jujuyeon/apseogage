@@ -324,7 +324,7 @@ def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
     if unit == "PERCENT":
         if exact:
             # 정산율의 작은 차이를 기존 진단용 소수 첫째 자리로 잘라내지 않는다.
-            return f"{format(Decimal(str(value)).normalize(), 'f')}%"
+            return f"{_exact(value)}%"
         # 소수점 첫째 자리까지. 소비자도 같은 자리로 비교한다.
         return f"{float(value):.1f}%"
     if unit == "COUNT":
@@ -334,8 +334,26 @@ def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
     return str(value)
 
 
+def _exact(value: Decimal) -> str:
+    """수신한 십진값을 그대로 쓴다.
+
+    **`normalize()` 를 거치지 않는다.** 그 연산은 `Decimal` 기본 문맥의 28 자리 정밀도를
+    적용해 그보다 긴 값을 반올림한다 — `12.345678901234567890123456789` 가
+    `12.34567890123456789012345679` 가 된다. 계약에 자릿수 제한이 없으므로 유효한
+    입력이고, 잘린 값을 보여주면 모델이 그대로 인용해도 소비자의 교차검증에서 원래 값과
+    어긋나 폐기된다 (`FR-AI-010`). 수신부만 고치면 여기서 다시 잃는다.
+
+    **후행 0 은 지우지 않는다.** 소비자(`SummaryVerifier`)가 대조 전에
+    `stripTrailingZeros` 로 정규화하므로 `10.0` 과 `10` 은 같은 키다 —
+    financial·simulation 양쪽 사본이 같다. 여기서 지울 이유가 없다.
+
+    `Metric.value` 가 `Decimal` 로 확정돼 있어 문자열 왕복도 필요 없다.
+    """
+    return format(value, "f")
+
+
 def _settlement_fact(metric: dict[str, Any]) -> str | None:
-    value = format(Decimal(str(metric["value"])).normalize(), "f")
+    value = _exact(metric["value"])
     templates = {
         "EFFECTIVE_DEDUCTION_RATE": "추정 실효 공제율은 {value}%입니다.",
         "MIN_DEDUCTION_RATE": "관측 실효 공제율 최솟값은 {value}%입니다.",
