@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
@@ -58,7 +59,11 @@ public class GlobalExceptionHandler {
 			log.debug("업무 예외 code={} requestId={} message={}",
 					code, body.requestId(), e.getMessage());
 		}
-		return ResponseEntity.status(code.status()).body(body);
+		var response = ResponseEntity.status(code.status());
+		if (code == ErrorCode.AI_RATE_LIMITED || code == ErrorCode.AI_UNAVAILABLE) {
+			response.header(HttpHeaders.RETRY_AFTER, "5");
+		}
+		return response.body(body);
 	}
 
 	// ─────────────────────────────────────────────────────────

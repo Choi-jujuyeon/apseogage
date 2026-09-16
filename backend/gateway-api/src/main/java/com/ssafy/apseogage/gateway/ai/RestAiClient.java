@@ -62,12 +62,31 @@ public class RestAiClient {
 	 * <p>여기 없는 코드는 {@code SERVICE_UNAVAILABLE} 로 덮는다. 하류 오류를 그대로 흘리면
 	 * 내부 구조가 새어 나가고, 클라이언트가 계약에 없는 코드를 보고 분기하게 된다.
 	 */
-	private static final EnumSet<ErrorCode> PUBLIC_AI_ERRORS = EnumSet.of(
+	private static final EnumSet<ErrorCode> CONTEXT_ERRORS = EnumSet.of(
+			ErrorCode.RESOURCE_NOT_FOUND,
+			ErrorCode.TWIN_NOT_READY,
+			ErrorCode.AI_UNAVAILABLE);
+
+	private static final EnumSet<ErrorCode> QUESTION_ERRORS = EnumSet.of(
 			ErrorCode.VALIDATION_ERROR,
 			ErrorCode.RESOURCE_NOT_FOUND,
+			ErrorCode.VERSION_CONFLICT,
+			ErrorCode.TWIN_NOT_READY,
+			ErrorCode.QUESTION_OUT_OF_SCOPE,
+			ErrorCode.AI_CAPABILITY_UNAVAILABLE,
+			ErrorCode.AI_RATE_LIMITED,
+			ErrorCode.AI_UNAVAILABLE);
+
+	private static final EnumSet<ErrorCode> EXPLANATION_ERRORS = EnumSet.of(
 			ErrorCode.RESULT_NOT_FOUND,
 			ErrorCode.EXPLANATION_NOT_AVAILABLE_FOR_PREVIEW,
+			ErrorCode.AI_UNAVAILABLE);
+
+	private static final EnumSet<ErrorCode> DIAGNOSTICS_ERRORS = EnumSet.of(
+			ErrorCode.VALIDATION_ERROR,
+			ErrorCode.RESOURCE_NOT_FOUND,
 			ErrorCode.TWIN_NOT_READY,
+			ErrorCode.AI_RATE_LIMITED,
 			ErrorCode.AI_UNAVAILABLE);
 
 	/** 검증된 내부 문맥. 외부 입력이 아니다. */
@@ -103,31 +122,32 @@ public class RestAiClient {
 	public JsonNode context(Scope scope, String scenarioId) {
 		String path = "/internal/stores/" + scope.storeId() + "/ai/context"
 				+ (scenarioId == null ? "" : "?scenarioId=" + encode(scenarioId));
-		return exchange(context, scope, HttpMethod.GET, path, null);
+		return exchange(context, scope, HttpMethod.GET, path, null, CONTEXT_ERRORS);
 	}
 
 	/** {@code AI-11} 질문 전송. */
 	public JsonNode ask(Scope scope, JsonNode body) {
 		return exchange(question, scope, HttpMethod.POST,
-				"/internal/stores/" + scope.storeId() + "/ai/questions", body);
+				"/internal/stores/" + scope.storeId() + "/ai/questions", body, QUESTION_ERRORS);
 	}
 
 	/** {@code AI-06} 시뮬레이션 결과 설명. */
 	public JsonNode explanation(Scope scope, String resultId) {
 		return exchange(narration, scope, HttpMethod.GET,
 				"/internal/stores/" + scope.storeId() + "/simulation-results/" + resultId + "/explanation",
-				null);
+				null, EXPLANATION_ERRORS);
 	}
 
 	/** {@code AI-15} 내 가게 진단 요약. <b>Financial 이 소유한다.</b> */
 	public JsonNode diagnosticsSummary(Scope scope, String month) {
 		String path = "/internal/stores/" + scope.storeId() + "/diagnostics/summary"
 				+ (month == null ? "" : "?month=" + encode(month));
-		return exchange(financial, scope, HttpMethod.GET, path, null);
+		return exchange(financial, scope, HttpMethod.GET, path, null, DIAGNOSTICS_ERRORS);
 	}
 
 	private JsonNode exchange(
-			RestClient transport, Scope scope, HttpMethod method, String path, JsonNode body) {
+			RestClient transport, Scope scope, HttpMethod method, String path, JsonNode body,
+			EnumSet<ErrorCode> allowedErrors) {
 		try {
 			var request = transport.method(method).uri(path)
 					.header("X-Internal-Caller", "gateway-api")
@@ -145,11 +165,11 @@ public class RestAiClient {
 			return mapper.readTree(response);
 
 		} catch (HttpClientErrorException e) {
-			throw mapped(e.getResponseBodyAsString(), e.getStatusCode().value());
+			throw mapped(e.getResponseBodyAsString(), e.getStatusCode().value(), allowedErrors);
 		} catch (HttpServerErrorException e) {
 			// 503 AI_UNAVAILABLE 은 "응답 예산 초과" 라는 계약된 뜻이 있어 그대로 전달한다.
 			// 나머지 5xx 는 하류 결함이고 그 구분을 외부에 알릴 이유가 없다.
-			throw mapped(e.getResponseBodyAsString(), e.getStatusCode().value());
+			throw mapped(e.getResponseBodyAsString(), e.getStatusCode().value(), allowedErrors);
 		} catch (RestClientException e) {
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
 		} catch (BusinessException e) {
@@ -168,11 +188,12 @@ public class RestAiClient {
 	 * <p>메시지를 옮기지 않는다. 계약이 정한 문구가 {@link ErrorCode} 에 있고, 하류 문구를
 	 * 그대로 실으면 내부 사정이 문장으로 새어 나간다.
 	 */
-	private BusinessException mapped(String responseBody, int status) {
+	private BusinessException mapped(
+			String responseBody, int status, EnumSet<ErrorCode> allowedErrors) {
 		try {
 			JsonNode body = mapper.readTree(responseBody);
 			ErrorCode code = ErrorCode.valueOf(body.path("code").asText());
-			if (PUBLIC_AI_ERRORS.contains(code) && code.status().value() == status) {
+			if (allowedErrors.contains(code) && code.status().value() == status) {
 				return new BusinessException(code);
 			}
 		} catch (RuntimeException ignored) {

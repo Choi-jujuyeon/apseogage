@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.apseogage.gateway.auth.application.PermissionLookup;
@@ -51,6 +52,7 @@ class AiGatewayTest {
 		int calls;
 		int statusCode = 200;
 		String response = "{}";
+		String retryAfter;
 		String path;
 		String query;
 		String body;
@@ -66,6 +68,9 @@ class AiGatewayTest {
 				body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 				byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
 				exchange.getResponseHeaders().add("Content-Type", "application/json");
+				if (retryAfter != null) {
+					exchange.getResponseHeaders().add("Retry-After", retryAfter);
+				}
 				exchange.sendResponseHeaders(statusCode, bytes.length);
 				exchange.getResponseBody().write(bytes);
 				exchange.close();
@@ -277,7 +282,47 @@ class AiGatewayTest {
 			mvc.perform(asOwner(post(BASE + "/ai/questions"))
 							.contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"x\"}"))
 					.andExpect(status().isServiceUnavailable())
+					.andExpect(header().string("Retry-After", "5"))
 					.andExpect(jsonPath("$.code").value("AI_UNAVAILABLE"));
+		}
+
+		@Test
+		@DisplayName("AI-11 의 버전·범위·사용량 오류를 계약 상태로 전달한다")
+		void questionContractErrorsPassThrough() throws Exception {
+			assertQuestionError(409, "VERSION_CONFLICT");
+			assertQuestionError(422, "QUESTION_OUT_OF_SCOPE");
+			assertQuestionError(422, "AI_CAPABILITY_UNAVAILABLE");
+
+			simulation.statusCode = 429;
+			simulation.response = "{\"code\":\"AI_RATE_LIMITED\",\"message\":\"...\"}";
+			simulation.retryAfter = "120";
+
+			mvc.perform(asOwner(post(BASE + "/ai/questions"))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"x\"}"))
+					.andExpect(status().isTooManyRequests())
+					.andExpect(header().string("Retry-After", "5"))
+					.andExpect(jsonPath("$.code").value("AI_RATE_LIMITED"));
+		}
+
+		@Test
+		@DisplayName("다른 AI 업무의 오류 코드는 통과시키지 않는다")
+		void errorAllowlistIsScopedPerOperation() throws Exception {
+			simulation.statusCode = 409;
+			simulation.response = "{\"code\":\"TWIN_NOT_READY\",\"message\":\"...\"}";
+
+			mvc.perform(asOwner(get(BASE + "/simulation-results/" + RESULT_ID + "/explanation")))
+					.andExpect(status().isServiceUnavailable())
+					.andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+		}
+
+		private void assertQuestionError(int statusCode, String code) throws Exception {
+			simulation.statusCode = statusCode;
+			simulation.response = "{\"code\":\"" + code + "\",\"message\":\"...\"}";
+
+			mvc.perform(asOwner(post(BASE + "/ai/questions"))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"x\"}"))
+					.andExpect(status().is(statusCode))
+					.andExpect(jsonPath("$.code").value(code));
 		}
 
 		@Test
@@ -335,6 +380,17 @@ class AiGatewayTest {
 			assertThat(simulation.calls)
 					.as("경로 조작을 Gateway 에서 끊는다")
 					.isZero();
+		}
+
+		@Test
+		@DisplayName("접두어만 맞는 짧은 공개 ID도 400 이고 내부 호출이 일어나지 않는다")
+		void shortPublicIdsNeverReachDownstream() throws Exception {
+			mvc.perform(asOwner(get(BASE + "/simulation-results/res_X/explanation")))
+					.andExpect(status().isBadRequest());
+			mvc.perform(asOwner(get(BASE + "/ai/context")).param("scenarioId", "scn_X"))
+					.andExpect(status().isBadRequest());
+
+			assertThat(simulation.calls).isZero();
 		}
 
 		@Test

@@ -3,6 +3,8 @@ package com.ssafy.apseogage.gateway.ai;
 import com.ssafy.apseogage.gateway.ai.RestAiClient.Scope;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.auth.web.GatewayUserContext;
+import com.ssafy.apseogage.gateway.common.api.PublicId;
+import com.ssafy.apseogage.gateway.common.api.PublicId.Prefix;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,17 +49,13 @@ public class AiGatewayController {
 	/**
 	 * 공개 명세에 담는 응답 설명.
 	 *
-	 * <p><b>{@code JsonNode} 를 그대로 노출하지 않는다.</b> springdoc 이 Jackson 의 내부 구조
+	 * <p><b>{@code JsonNode} 를 OpenAPI 에 그대로 노출하지 않는다.</b> springdoc 이 Jackson 의 내부 구조
 	 * ({@code isArray}·{@code isBigDecimal} …)를 스키마로 적어 버리고, 그것이 프런트 타입
 	 * 생성기까지 그대로 흘러 <b>계약에 없는 Java 구현 세부가 프런트 타입이 된다.</b>
 	 *
-	 * <p>{@code type=object} 로 두어 "자유 형식 JSON" 임을 밝힌다. 모양의 정본은
-	 * {@code docs/api-spec/endpoints/ai.md} 다 — Gateway 가 DTO 를 복제하면 정본이 둘이 된다.
+	 * <p>런타임 반환형은 {@code JsonNode} 를 유지하고, OpenAPI 에만 {@link AiPublicContract}
+	 * Schema를 연결한다. 따라서 하류 응답은 재가공하지 않으면서 프런트에는 구체 타입을 제공한다.
 	 */
-	private static final String SCHEMA_NOTE =
-			"응답 모양의 정본은 docs/api-spec/endpoints/ai.md 다. Gateway 는 하류 응답을 "
-					+ "재가공하지 않고 그대로 전달한다.";
-
 	private final GatewayUserContext context;
 	private final RestAiClient client;
 
@@ -70,8 +68,7 @@ public class AiGatewayController {
 	@Operation(summary = "AI-14 — 질의 가능 범위")
 	@ApiResponse(responseCode = "200", description = "AI-14 응답",
 			content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-					schema = @Schema(type = "object", description = SCHEMA_NOTE,
-							additionalProperties = Schema.AdditionalPropertiesValue.TRUE)))
+					schema = @Schema(implementation = AiPublicContract.QueryContextResponse.class)))
 	@GetMapping("/ai/context")
 	public JsonNode aiContext(
 			@PathVariable String businessId,
@@ -79,7 +76,7 @@ public class AiGatewayController {
 			@RequestParam(required = false) String scenarioId,
 			HttpServletRequest request) {
 
-		return client.context(scope(request, businessId, storeId), publicId(scenarioId, "scn_"));
+		return client.context(scope(request, businessId, storeId), publicId(scenarioId, Prefix.SCENARIO));
 	}
 
 	/**
@@ -91,13 +88,11 @@ public class AiGatewayController {
 	@Operation(summary = "AI-11 — 질문 전송")
 	@ApiResponse(responseCode = "200", description = "AI-11 응답",
 			content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-					schema = @Schema(type = "object", description = SCHEMA_NOTE,
-							additionalProperties = Schema.AdditionalPropertiesValue.TRUE)))
+					schema = @Schema(implementation = AiPublicContract.ChatAnswerResponse.class)))
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(
 			description = "AI-11 요청. 모양의 정본은 docs/api-spec/endpoints/ai.md 다.",
 			content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-					schema = @Schema(type = "object",
-							additionalProperties = Schema.AdditionalPropertiesValue.TRUE)))
+					schema = @Schema(implementation = AiPublicContract.ChatQuestionRequest.class)))
 	@PostMapping(value = "/ai/questions", consumes = MediaType.APPLICATION_JSON_VALUE)
 	public JsonNode ask(
 			@PathVariable String businessId,
@@ -112,8 +107,7 @@ public class AiGatewayController {
 	@Operation(summary = "AI-06 — 시뮬레이션 결과 설명")
 	@ApiResponse(responseCode = "200", description = "AI-06 응답",
 			content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-					schema = @Schema(type = "object", description = SCHEMA_NOTE,
-							additionalProperties = Schema.AdditionalPropertiesValue.TRUE)))
+					schema = @Schema(implementation = AiPublicContract.ResultExplanationResponse.class)))
 	@GetMapping("/simulation-results/{resultId}/explanation")
 	public JsonNode explanation(
 			@PathVariable String businessId,
@@ -122,15 +116,14 @@ public class AiGatewayController {
 			HttpServletRequest request) {
 
 		return client.explanation(
-				scope(request, businessId, storeId), requirePublicId(resultId, "res_"));
+				scope(request, businessId, storeId), requirePublicId(resultId, Prefix.RESULT));
 	}
 
 	/** {@code AI-15} — 내 가게 진단 요약. 이것만 Financial 이 소유한다. */
 	@Operation(summary = "AI-15 — 내 가게 진단 요약")
 	@ApiResponse(responseCode = "200", description = "AI-15 응답",
 			content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-					schema = @Schema(type = "object", description = SCHEMA_NOTE,
-							additionalProperties = Schema.AdditionalPropertiesValue.TRUE)))
+					schema = @Schema(implementation = AiPublicContract.DiagnosticsSummaryResponse.class)))
 	@GetMapping("/diagnostics/summary")
 	public JsonNode diagnosticsSummary(
 			@PathVariable String businessId,
@@ -171,15 +164,12 @@ public class AiGatewayController {
 	 * <p>하류까지 가서 {@code 404} 를 받는 것보다 낫고, 경로 조작을 Gateway 에서 끊는다
 	 * ({@code REC-01~03} 의 {@code segment()} 와 같은 관례).
 	 */
-	private static String requirePublicId(String value, String prefix) {
-		if (value == null || !value.matches(prefix + "[A-Za-z0-9]+")) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-		}
-		return value;
+	private static String requirePublicId(String value, Prefix prefix) {
+		return PublicId.parse(prefix, value).toString();
 	}
 
 	/** 선택 값이라 없으면 {@code null} 이다. 주어졌으면 형식을 지켜야 한다. */
-	private static String publicId(String value, String prefix) {
+	private static String publicId(String value, Prefix prefix) {
 		return value == null ? null : requirePublicId(value, prefix);
 	}
 

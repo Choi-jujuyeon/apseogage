@@ -1086,6 +1086,77 @@ export interface components {
             summary?: string;
             limitations?: string[];
         };
+        AiChatQuestionBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: int64 */
+            scenarioVersion?: number | null;
+        };
+        AiChatQuestionRequest: {
+            content: string;
+            scenarioId?: string | null;
+            allowExternalSources?: boolean;
+            expectedBasis: components["schemas"]["AiChatQuestionBasis"];
+            history?: components["schemas"]["AiChatTurn"][];
+        };
+        AiChatTurn: {
+            /** @enum {string} */
+            role: "USER" | "ASSISTANT";
+            content: string;
+        };
+        AiChatAnswerBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: int64 */
+            scenarioVersion: number | null;
+        };
+        AiChatAnswerResponse: {
+            answer: string | null;
+            /** @enum {string} */
+            answerStatus: "VERIFIED" | "DISCARDED" | "UNAVAILABLE";
+            metrics: components["schemas"]["AiChatMetric"][];
+            sources: components["schemas"]["AiChatSource"][];
+            basis: components["schemas"]["AiChatAnswerBasis"];
+            warnings: components["schemas"]["AiChatWarning"][];
+            limitations: string[];
+            followUpQuestions: string[];
+            notice: string | null;
+            /** Format: int64 */
+            elapsedMs: number;
+        };
+        AiChatMetric: {
+            code: string;
+            label: string;
+            value: number;
+            /** @enum {string} */
+            unit: "KRW" | "PERCENT" | "COUNT" | "DAYS";
+            period: components["schemas"]["AiMetricPeriod"];
+            sourceIds: string[];
+        };
+        AiChatReference: {
+            resourceType: string;
+            referenceId: string;
+            /** Format: int64 */
+            version: number | null;
+        };
+        AiChatSource: {
+            sourceId: string;
+            /** @enum {string} */
+            type: "STORE" | "PLAN" | "EXTERNAL";
+            label: string;
+            reference: components["schemas"]["AiChatReference"];
+        };
+        AiChatWarning: {
+            code: string;
+            capabilityCode: string | null;
+            retryable: boolean;
+        };
+        AiMetricPeriod: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
         ImportRetryResponse: {
             jobId: string;
             retriedFromJobId: string;
@@ -1659,6 +1730,42 @@ export interface components {
              */
             hasNext: boolean;
         };
+        AiExplanationBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: int64 */
+            scenarioVersion: number | null;
+            engineVersion: string;
+            /** Format: date-time */
+            dataSyncedAt: string;
+            assumptions: string[];
+        };
+        AiExplanationCause: {
+            cardId: string | null;
+            label: string;
+            /** Format: int64 */
+            impactAmount: number;
+            share: number;
+        };
+        AiResultExplanationResponse: {
+            resultId: string;
+            /** @enum {string} */
+            explanationStatus: "VERIFIED" | "DISCARDED" | "UNAVAILABLE";
+            when: string | null;
+            howMuch: string | null;
+            why: components["schemas"]["AiExplanationCause"][];
+            whatIf: string | null;
+            basis: components["schemas"]["AiExplanationBasis"];
+            verification: components["schemas"]["AiVerification"];
+            limitations: string[];
+            notice: string | null;
+        };
+        AiVerification: {
+            /** Format: int32 */
+            checkedFigures: number;
+            /** Format: int32 */
+            mismatchCount: number;
+        };
         ImportResultResponse: {
             importId: string;
             /** @enum {string} */
@@ -1687,6 +1794,76 @@ export interface components {
         Warning: {
             code: string;
             message: string;
+        };
+        AiDiagnosticsBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: date-time */
+            asOf: string;
+            /** Format: date-time */
+            sourceSyncedAt: string;
+            stale: boolean;
+        };
+        AiDiagnosticsCoverage: {
+            /** Format: int32 */
+            unclassifiedTransactionCount: number;
+            /** Format: int32 */
+            unmatchedSettlementCount: number;
+        };
+        AiDiagnosticsMetric: {
+            code: string;
+            label: string;
+            value: number;
+            /** @enum {string} */
+            unit: "KRW" | "PERCENT" | "COUNT" | "DAYS";
+            period: components["schemas"]["AiMetricPeriod"];
+        };
+        AiDiagnosticsSummaryResponse: {
+            month: string;
+            /** @enum {string} */
+            summaryStatus: "VERIFIED" | "DISCARDED" | "UNAVAILABLE";
+            headline: string | null;
+            body: string[] | null;
+            metrics: components["schemas"]["AiDiagnosticsMetric"][];
+            basis: components["schemas"]["AiDiagnosticsBasis"];
+            coverage: components["schemas"]["AiDiagnosticsCoverage"];
+            limitations: string[];
+            notice: string | null;
+            verification: components["schemas"]["AiVerification"];
+        };
+        AiQueryContextResponse: {
+            /** @enum {string} */
+            retention: "SESSION_ONLY";
+            retentionNotice: string;
+            scenario: components["schemas"]["AiQueryScenario"] | components["schemas"]["AiNull"];
+            basis: components["schemas"]["AiQueryBasis"];
+            capabilities: components["schemas"]["AiQueryCapability"][];
+            suggestedQuestions: string[];
+            externalSourcesAvailable: boolean;
+        };
+        AiQueryScenario: {
+            scenarioId: string;
+            name: string;
+        };
+        AiNull: null;
+        AiQueryBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: int64 */
+            scenarioVersion: number | null;
+            /** Format: date-time */
+            asOf: string;
+            stale: boolean;
+        };
+        AiQueryCapability: {
+            code: string;
+            /** @enum {string} */
+            sourceType: "STORE" | "PLAN" | "EXTERNAL";
+            /** @enum {string} */
+            status: "AVAILABLE" | "DEGRADED" | "UNAVAILABLE" | "DISABLED_BY_USER";
+            reasonCode: string | null;
+            /** Format: date-time */
+            asOf: string | null;
         };
         NotificationPreferences: {
             autoReevaluationEnabled: boolean;
@@ -2937,9 +3114,7 @@ export interface operations {
         /** @description AI-11 요청. 모양의 정본은 docs/api-spec/endpoints/ai.md 다. */
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["AiChatQuestionRequest"];
             };
         };
         responses: {
@@ -2949,9 +3124,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AiChatAnswerResponse"];
                 };
             };
         };
@@ -4428,9 +4601,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AiResultExplanationResponse"];
                 };
             };
         };
@@ -4508,9 +4679,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AiDiagnosticsSummaryResponse"];
                 };
             };
         };
@@ -4535,9 +4704,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AiQueryContextResponse"];
                 };
             };
         };
