@@ -8,6 +8,7 @@
 이 문서는 **컬럼 이름 수준의 계약**이다. BE-004·BE-005·BE-007~010 은 여기 적힌 컬럼에만
 값을 넣는다. 새 테이블·새 컬럼은 별도 승인된 계약과 Migration을 따른다.
 2026-09-14 S15P21A308-240 / BE-009는 아래 §8의 사용자 승인 V6 명세 저장 확장을 적용한다.
+2026-09-16 S15P21A308-235 / BE-005는 §2의 `accountCreatedDate`를 V18 `financial_account.opened_at`에 저장한다 (OI-029 종결).
 
 ## 0. 전역 규칙
 
@@ -118,7 +119,7 @@ source_fingerprint = SHA-256(
 | `accountTypeCode` | `financial_account.account_type` | `1` → `CHECKING`. `2`/`3` 은 MVP 미수집 (OI-009) |
 | `accountBalance` | `financial_account.current_balance` | 응답이 문자열로 와도 정수 파싱 (G2) |
 | `lastTransactionDate` | `financial_account.last_synced_at` 아님 | **매핑하지 않는다.** `last_synced_at` 은 우리가 성공적으로 수집한 시각이지 제공자의 최종거래일이 아니다. 최종거래일은 `data_source.collection_end_at` 산정에만 쓴다 |
-| `accountCreatedDate` | 컬럼 없음 | `data_source.collection_start_at` 하한 계산에 쓴다 (아래 4장) |
+| `accountCreatedDate` | `financial_account.opened_at` | 계좌 개설일. **2026-09-16 BE-005(V18)부터 저장한다** — 그 전에는 컬럼이 없어 버렸다 (OI-029). `data_source.collection_start_at` 하한 계산(아래 4장)과 `ds.md` `collectionGaps[NO_SOURCE_DATA]` 판정에 쓴다. V18 이전에 만들어진 행은 NULL 이고 backfill 하지 않는다 — 다음 수집이 NULL 인 행에만 채운다 |
 | `accountName` | `financial_account.account_alias` 아님 | **매핑하지 않는다.** `account_alias` 는 사용자가 붙이는 별칭이다 (DDL 주석). 제공자 상품명을 넣으면 사용자 입력과 구분이 사라진다 |
 | `currency` | 컬럼 없음 | KRW 가 아니면 수집 대상에서 제외하고 사유를 기록 |
 | `userName` | 컬럼 없음 | 예금주명. 저장하지 않는다 (수집 목적 밖) |
