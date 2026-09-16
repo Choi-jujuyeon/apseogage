@@ -180,6 +180,159 @@ class TestNarratives:
 
 
 # ─────────────────────────────────────────────────────────────
+# AI-I02 — CARD_IMPACT_SUMMARY (AI-002 · CARD-09)
+# ─────────────────────────────────────────────────────────────
+
+CARD_REQUEST = {
+    "purpose": "CARD_IMPACT_SUMMARY",
+    "metrics": [
+        {
+            "code": "EFFECT_1_VALUE",
+            "label": "효과 1 금액",
+            "value": 1000000,
+            "unit": "KRW",
+            "period": {"from": "2026-10-01", "to": "2026-10-31"},
+        },
+        {
+            "code": "EFFECT_2_VALUE",
+            "label": "효과 2 비율",
+            "value": 10.0,
+            "unit": "PERCENT",
+            "period": {"from": "2026-10-01", "to": "2026-12-31"},
+        },
+    ],
+    "cardImpact": {
+        "title": "직원 채용",
+        "effects": [
+            {
+                "metricCode": "EFFECT_1_VALUE",
+                "role": "DIRECT",
+                "effectType": "ONE_TIME_EXPENSE",
+                "direction": "INCREASE",
+                "valueOperation": "DELTA",
+                "rateBasis": None,
+                "recurrence": "NONE",
+            },
+            {
+                "metricCode": "EFFECT_2_VALUE",
+                "role": "BUTTERFLY",
+                "effectType": "EXPENSE_RATE_CHANGE",
+                "direction": "INCREASE",
+                "valueOperation": "DELTA",
+                "rateBasis": "BASELINE_OPERATING_EXPENSE",
+                "recurrence": "NONE",
+            },
+        ],
+        "scheduleMode": "USER_SELECTED",
+        "executionMonths": ["2026-10"],
+        "allowedMonths": [],
+    },
+}
+
+CARD_OK = {
+    "headline": "입력하신 1,000,000원 지출과 운영비 10% 증가가 함께 반영된 계획입니다.",
+    "body": ["실제 잔액과 자금 부족 여부는 시뮬레이션 결과에서 확인합니다."],
+    "limitations": ["직접 입력 효과 설명이며 금융 예측 결과가 아닙니다."],
+    "followUpQuestions": [],
+}
+
+
+class TestCardImpactSummary:
+    def test_returns_sentences(self):
+        use(FakeLlm(CARD_OK))
+        res = client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        assert res.status_code == 200
+        assert res.json()["headline"] == CARD_OK["headline"]
+
+    def test_purpose_requires_card_context(self):
+        """문맥 없이 용도만 오면 거절한다.
+
+        문맥이 없으면 모델이 설명 대상을 지표 이름에서 추측한다. 그 추측은 숫자가
+        아니라 뜻이라 소비자의 교차검증이 잡지 못한다.
+        """
+        payload = {k: v for k, v in CARD_REQUEST.items() if k != "cardImpact"}
+        res = client.post("/internal/ai/narratives", json=payload)
+
+        # 요청 형식 오류는 400 이다 (internal/ai.md 3). 모델 출력 오류(422)와 나눈다.
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
+
+    def test_card_context_requires_purpose(self):
+        payload = dict(CARD_REQUEST, purpose="DIAGNOSTICS_SUMMARY")
+        res = client.post("/internal/ai/narratives", json=payload)
+
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
+
+    def test_prompt_carries_effect_meaning(self):
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        assert "아직 저장하지 않은 계획 카드" in fake.last_user
+        assert "직접 입력 효과" in fake.last_user
+        assert "사장님이 확인한 파급 효과" in fake.last_user
+        assert "계획 미적용 기본 예상 운영비" in fake.last_user
+        assert "2026-10" in fake.last_user
+
+    def test_effect_lines_carry_no_values(self):
+        """효과 줄에 숫자를 적지 않는다.
+
+        같은 값이 두 곳에 있으면 모델이 표기가 다른 쪽을 베끼는데, 소비자는
+        `metrics` 하고만 대조하므로 멀쩡한 요약이 폐기된다.
+        """
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        effect_lines = [
+            line for line in fake.last_user.splitlines() if line.strip().startswith("- [EFFECT_")
+        ]
+        assert len(effect_lines) == 2
+        for line in effect_lines:
+            assert "1,000,000" not in line
+            assert "10.0" not in line
+
+    def test_auto_placed_does_not_fix_a_month(self):
+        payload = json.loads(json.dumps(CARD_REQUEST))
+        payload["cardImpact"]["scheduleMode"] = "AUTO_PLACED"
+        payload["cardImpact"]["executionMonths"] = []
+        payload["cardImpact"]["allowedMonths"] = ["2026-10", "2026-11"]
+
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=payload)
+
+        assert "아직 정해지지 않았습니다" in fake.last_user
+        assert "단정하지 마십시오" in fake.last_user
+
+    def test_boundary_forbids_balance_talk(self):
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        assert "잔액·자금 부족·부족 시점·이자·회복 시점을 말하지 마십시오" in fake.last_system
+
+    def test_title_is_redacted(self):
+        """카드 이름은 사용자가 쓴 자유 텍스트다.
+
+        타입에 연락처 필드가 없다는 것이 사용자가 이름에 안 쓴다는 뜻은 아니다.
+        """
+        payload = json.loads(json.dumps(CARD_REQUEST))
+        payload["cardImpact"]["title"] = "알바 010-1234-5678 채용"
+
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=payload)
+
+        assert "010-1234-5678" not in fake.last_user
+
+    def test_uses_the_plain_narrative_schema(self):
+        """`sections` 를 요구하지 않는다. 쓰지 않는 문단은 폐기 확률만 올린다."""
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        assert "sections" not in fake.last_schema["properties"]
+        assert "headline" in fake.last_schema["properties"]
+
+
+# ─────────────────────────────────────────────────────────────
 # AI-I01 Tool 선택 제안
 # ─────────────────────────────────────────────────────────────
 

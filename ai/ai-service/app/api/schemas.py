@@ -18,6 +18,7 @@ Purpose = Literal[
     "RESULT_EXPLANATION",
     "ANOMALY_EXPLANATION",
     "SETTLEMENT_ASSUMPTION_REVIEW",
+    "CARD_IMPACT_SUMMARY",
 ]
 
 
@@ -67,6 +68,40 @@ class SettlementReview(Strict):
     isMock: bool
 
 
+class CardEffect(Strict):
+    """AI-002: 사용자가 저장 전에 입력한 효과 하나.
+
+    **금액·비율 자체를 담지 않는다.** 숫자는 `metrics` 로만 온다 — 같은 값이 두 곳에
+    있으면 모델이 어느 쪽을 인용해도 되는 것이 되고, 소비자가 대조하는 것은 `metrics`
+    하나뿐이라 다른 쪽을 베낀 문장이 폐기된다. 여기에는 **뜻**만 담는다.
+
+    `metricCode` 가 두 곳을 잇는다. 효과의 뜻과 그 효과의 숫자를 모델이 짝지을 수 있어야
+    "운영비가 10% 오른다" 를 쓸 수 있다.
+    """
+
+    metricCode: str
+    role: Literal["DIRECT", "BUTTERFLY"]
+    effectType: str
+    direction: Literal["INCREASE", "DECREASE"]
+    valueOperation: Literal["DELTA", "REPLACE"]
+    rateBasis: str | None = None
+    recurrence: Literal["NONE", "WEEKLY", "MONTHLY"]
+
+
+class CardImpact(Strict):
+    """AI-002: 아직 저장하지 않은 카드의 입력 문맥 (`CARD-09`, `FR-SCN-022`).
+
+    카드 제목은 사용자가 쓴 자유 텍스트라 프롬프트에서 마스킹을 거친다.
+    계좌·거래·상대방 실명을 담을 필드는 두지 않는다 (`NFR-034`).
+    """
+
+    title: str
+    effects: list[CardEffect] = Field(min_length=1)
+    scheduleMode: Literal["USER_SELECTED", "AUTO_PLACED"]
+    executionMonths: list[str] = Field(default_factory=list)
+    allowedMonths: list[str] = Field(default_factory=list)
+
+
 class NarrativeRequest(Strict):
     purpose: Purpose
     question: str | None = None
@@ -74,11 +109,24 @@ class NarrativeRequest(Strict):
     coverage: Coverage | None = None
     sources: list[Literal["PLAN", "STORE", "EXTERNAL"]] = Field(default_factory=list)
     settlementReview: SettlementReview | None = None
+    cardImpact: CardImpact | None = None
 
     @model_validator(mode="after")
     def _settlement_context_matches_purpose(self) -> "NarrativeRequest":
         if (self.purpose == "SETTLEMENT_ASSUMPTION_REVIEW") != (self.settlementReview is not None):
             raise ValueError("정산 설명 용도와 정산 상태 문맥은 함께 지정해야 한다")
+        return self
+
+    @model_validator(mode="after")
+    def _card_context_matches_purpose(self) -> "NarrativeRequest":
+        """용도와 문맥을 함께 요구한다.
+
+        문맥 없이 `CARD_IMPACT_SUMMARY` 를 받으면 모델이 설명할 대상을 `metrics` 의
+        지표 이름에서 추측하게 된다. 그 추측은 숫자가 아니라 **뜻**이라 교차검증이
+        잡지 못한다 — 틀린 설명이 조용히 통과한다.
+        """
+        if (self.purpose == "CARD_IMPACT_SUMMARY") != (self.cardImpact is not None):
+            raise ValueError("카드 영향 요약 용도와 카드 문맥은 함께 지정해야 한다")
         return self
 
 

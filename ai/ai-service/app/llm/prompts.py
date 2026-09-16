@@ -165,6 +165,18 @@ _PURPOSE_GUIDE = {
         "감지된 이상 변화를 설명합니다. 원인을 단정하지 말고 "
         "확인해 볼 지점을 제시하십시오."
     ),
+    "CARD_IMPACT_SUMMARY": (
+        "사장님이 아직 저장하지 않은 계획 카드의 입력 내용을 설명합니다. "
+        "입력한 효과가 언제부터 얼마 동안 어떤 방향으로 작용하는지만 말하십시오. "
+        "효과가 여러 개면 서로 어떻게 겹치는지 한 문단으로 짚어 주십시오. "
+        "잔액·자금 부족·이자·회복 시점은 아직 계산되지 않았습니다. "
+        "그런 것은 시뮬레이션 결과에서 확인한다고 안내하십시오. "
+        "입력에 없는 효과를 덧붙이거나 좋은 계획인지 판단하지 마십시오. "
+        "limitations 에는 이것이 직접 입력 효과 설명이며 금융 예측 결과가 아니라는 "
+        "한계를 반드시 넣으십시오. "
+        "'적용 개월' 지표는 개월 수입니다. 공용 표기가 '건'으로 보이더라도 문장에서는 "
+        "'3개월'처럼 개월로 쓰십시오. 숫자 자체는 바꾸지 마십시오."
+    ),
 }
 
 
@@ -191,6 +203,11 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
             fact = _settlement_fact(metric)
             if fact:
                 lines.append(f"  {metric['code']}: {fact}")
+        lines.append("")
+
+    card = payload.get("cardImpact")
+    if purpose == "CARD_IMPACT_SUMMARY" and card:
+        lines.extend(_card_lines(card))
         lines.append("")
 
     # 자유 텍스트는 외부로 나가기 전에 지운다 (NFR-034·NFR-006·FR-AI-019).
@@ -261,7 +278,85 @@ def _settlement_fact(metric: dict[str, Any]) -> str | None:
     return template.format(value=value) if template else None
 
 
+_EFFECT_ROLE_LABEL = {
+    "DIRECT": "직접 입력 효과",
+    "BUTTERFLY": "사장님이 확인한 파급 효과",
+}
+
+_RATE_BASIS_LABEL = {
+    "BASELINE_REVENUE": "계획 미적용 기본 예상 매출",
+    "BASELINE_OPERATING_EXPENSE": "계획 미적용 기본 예상 운영비",
+    "BASELINE_COST_ITEM": "선택한 비용 항목",
+}
+
+_RECURRENCE_LABEL = {
+    "NONE": "지정한 기간의 각 달에 한 번",
+    "WEEKLY": "매주",
+    "MONTHLY": "매달",
+}
+
+
+def _card_lines(card: dict[str, Any]) -> list[str]:
+    """저장 전 카드 입력을 프롬프트 본문으로 만든다 (`AI-002`, `CARD-09`).
+
+    **금액·비율을 여기 적지 않는다.** 숫자는 "인용 가능한 수치" 목록에만 두고 각
+    효과는 `metricCode` 로 그 목록을 가리킨다. 같은 값을 두 곳에 적으면 모델이
+    표기가 다른 쪽을 베끼는데, 소비자는 `metrics` 하고만 대조하므로 멀쩡한 요약이
+    폐기된다 (`FR-AI-010`).
+    """
+    lines = ["설명 대상: 아직 저장하지 않은 계획 카드입니다. 저장·실행되지 않았습니다."]
+
+    # 카드 이름은 사용자가 쓴 자유 텍스트다. 타입에 계좌번호 필드가 없다는 것이
+    # 사용자가 이름에 안 쓴다는 뜻은 아니다 (NFR-034).
+    title = redact(card.get("title"))
+    if title:
+        lines.append(f"카드 이름: {title}")
+
+    lines.append("입력된 효과 (이 목록 밖의 효과를 덧붙이지 마십시오):")
+    for effect in card.get("effects") or []:
+        lines.append(f"  - {_effect_line(effect)}")
+
+    if card.get("scheduleMode") == "USER_SELECTED":
+        months = ", ".join(card.get("executionMonths") or [])
+        lines.append(f"실행 월: {months}. 사장님이 직접 고른 달입니다.")
+    else:
+        months = ", ".join(card.get("allowedMonths") or [])
+        lines.append(
+            f"실행 월: 아직 정해지지 않았습니다. 배치가 허용된 달은 {months} 입니다. "
+            "특정 달에 실행된다고 단정하지 마십시오."
+        )
+    return lines
+
+
+def _effect_line(effect: dict[str, Any]) -> str:
+    """효과 하나의 **뜻**. 값은 담지 않는다."""
+    parts = [
+        f"[{effect['metricCode']}] {_EFFECT_ROLE_LABEL.get(effect.get('role', ''), '효과')}",
+        f"유형 {effect.get('effectType')}",
+    ]
+    basis = effect.get("rateBasis")
+    if basis:
+        parts.append(f"기준 분모는 {_RATE_BASIS_LABEL.get(basis, basis)}")
+    if effect.get("valueOperation") == "REPLACE":
+        parts.append("변화량이 아니라 새 총값")
+    recurrence = _RECURRENCE_LABEL.get(effect.get("recurrence", ""))
+    if recurrence:
+        parts.append(recurrence)
+    parts.append("늘어남" if effect.get("direction") == "INCREASE" else "줄어듦")
+    return ", ".join(parts)
+
+
 def narrative_boundary(purpose: str) -> str:
+    if purpose == "CARD_IMPACT_SUMMARY":
+        return BOUNDARY + (
+            "\n카드 영향 요약 문맥: 설명 대상은 사장님이 방금 입력했고 아직 저장하지 않은 "
+            "계획입니다. 계산은 아직 실행되지 않았습니다. "
+            "잔액·자금 부족·부족 시점·이자·회복 시점을 말하지 마십시오 — 주어지지도 않았고 "
+            "지어내면 요약 전체가 버려집니다. "
+            "입력에 없는 효과를 추가하거나, 효과의 크기를 서로 더하거나 빼지 마십시오. "
+            "이 계획이 좋은지 나쁜지 판단하지 말고 입력한 내용만 설명하십시오. "
+            "저장되었다거나 반영되었다고 말하지 마십시오."
+        )
     if purpose != "SETTLEMENT_ASSUMPTION_REVIEW":
         return BOUNDARY
     return BOUNDARY + (
