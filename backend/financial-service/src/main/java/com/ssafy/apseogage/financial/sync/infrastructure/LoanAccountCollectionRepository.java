@@ -40,10 +40,13 @@ public interface LoanAccountCollectionRepository extends Repository<LoanAccountE
 	/**
 	 * 부채 계정 한 건을 넣거나 갱신한다.
 	 *
-	 * <p>충돌 대상은 V15 의 부분 유니크 {@code loan_account_external_uq}
-	 * ({@code (data_source_id, external_loan_id) WHERE external_loan_id IS NOT NULL}) 다.
-	 * 부분 유니크를 {@code ON CONFLICT} 대상으로 쓰려면 인덱스의 WHERE 절까지 그대로 적어야
-	 * 한다 — V12 의 {@code financial_twin} 에서 같은 제약을 이미 겪었다.
+	 * <p>충돌 대상은 <b>V1 의 {@code loan_account_external_loan_uq}</b>
+	 * ({@code UNIQUE (data_source_id, external_loan_id)}) 다. BE-006 이 만든 것이 아니라
+	 * 원래 있던 제약이고, {@code financial_account_external_account_uq} 와 같은 축이다.
+	 *
+	 * <p>{@code external_loan_id} 가 NULL 인 행은 이 제약에 걸리지 않아 재수집마다 늘어난다.
+	 * PostgreSQL 이 NULL 을 서로 다른 값으로 보기 때문이고, 부분 유니크로 바꿔도 같다.
+	 * 현재 두 어댑터가 다 값을 채워 드러나지 않는다 (OI-061).
 	 *
 	 * <p>{@code WHERE loan_account.last_synced_at IS NULL OR ... < :syncedAt} 이 갱신 쪽에
 	 * 붙는다. lease 가 만료돼 복구된 뒤 이전 워커가 살아 돌아와도 더 최근 값을 옛 조회로
@@ -68,8 +71,7 @@ public interface LoanAccountCollectionRepository extends Repository<LoanAccountE
 			        :outstandingBalance, :interestRate, :repaymentAmount, :repaymentDay,
 			        :nextRepaymentAt, :repaymentType, :maturityAt, :syncedAt,
 			        :now, :now)
-			ON CONFLICT (data_source_id, external_loan_id) WHERE external_loan_id IS NOT NULL
-			DO UPDATE SET
+			ON CONFLICT (data_source_id, external_loan_id) DO UPDATE SET
 			    product_name        = EXCLUDED.product_name,
 			    outstanding_balance = EXCLUDED.outstanding_balance,
 			    interest_rate       = EXCLUDED.interest_rate,

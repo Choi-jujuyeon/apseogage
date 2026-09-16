@@ -156,22 +156,26 @@ BE-009은 쿠팡이츠 이미지와 같은 XLSX라는 사용자 승인 가정으
 
 | | |
 | --- | --- |
-| 성격 | **잠재 데이터 오염.** 지금은 드러나지 않는다 |
+| 성격 | **잠재 데이터 오염.** V1 부터 있던 것이고 지금은 드러나지 않는다 |
 | 결정권자 | 김민서 |
 | 기한 | REAL 대출 경로를 열기 전 (OI-005 Q2 와 함께) |
 | 영향 | `loan_account` 행 수 · `FIN-I01.debtBalance` 합계 · `debtSchedule` |
 
-V15 의 멱등 유니크가 **부분 유니크**다.
+재수집 멱등을 막는 것은 V1 의 제약이다 (635행).
 
 ```sql
-CREATE UNIQUE INDEX loan_account_external_uq
-	ON financial.loan_account (data_source_id, external_loan_id)
-	WHERE external_loan_id IS NOT NULL;
+ALTER TABLE financial.loan_account
+  ADD CONSTRAINT loan_account_external_loan_uq UNIQUE (data_source_id, external_loan_id);
 ```
 
-`external_loan_id` 가 NULL 인 대출은 이 인덱스가 막지 못한다. PostgreSQL 이 NULL 을 서로
-다른 값으로 보기도 하지만, 그 이전에 WHERE 절이 그 행들을 인덱스 대상에서 빼고 있다.
-그래서 **같은 대출을 다시 수집할 때마다 행이 하나씩 는다.**
+**`external_loan_id` 가 NULL 인 대출은 이 제약이 막지 못한다.** PostgreSQL 이 유니크에서
+NULL 을 서로 다른 값으로 보기 때문이다. 그래서 **같은 대출을 다시 수집할 때마다 행이
+하나씩 는다.**
+
+인덱스 형태의 문제가 아니라 NULL 의 의미다. 부분 유니크
+(`WHERE external_loan_id IS NOT NULL`)로 바꿔도 강제 범위가 같아 결과가 달라지지 않는다.
+2026-09-16 로컬 구동에서 실측했다 — 같은 `(data_source_id, NULL)` 로 두 번 INSERT 하면
+둘 다 들어간다.
 
 늘어난 행은 그대로 합계가 된다. `DebtBalanceReader` 가 `loan_account` 전 행의
 `outstanding_balance` 를 더하므로 부채가 실제의 2배·3배로 보고되고, 그 값이 BR-031 이

@@ -1485,7 +1485,10 @@ MR 생성·병합·푸시·Jira 상태 변경은 수행하지 않았다.
 `range_end_at` 을 `collectedTo` 로 받아 NULL 이면 0행이 갱신되고, 빈 슬라이스 경로
 (`NOTHING_COLLECTED`)는 수집 지점을 밀지 않아 증분에서 대출이 영영 빠진다.
 
-V15 가 `(data_source_id, external_loan_id)` 부분 유니크로 재수집 멱등을 막는다.
+재수집 멱등은 V1 의 `loan_account_external_loan_uq`(`UNIQUE (data_source_id,
+external_loan_id)`)가 이미 막는다. 착수 조사에서 `CREATE TABLE` 블록만 보고 "유니크가 없다"
+로 판단해 V15 에 부분 유니크를 만들려 했으나, V1 은 제약을 테이블 정의와 떨어진 자리에
+모아 두고 635행에 이미 있었다. V15 는 컬럼 주석만 남긴다.
 V16 이 `financial_twin_version.debt_snapshot JSONB` 를 더해 부채 구성 내역을 버전에
 고정한다 — V14 의 `account_balance_snapshot` 과 대칭이고, 라이브로 읽으면 과거 버전 조회에서
 부채만 오늘 값이 나온다 (FR-TWIN-004).

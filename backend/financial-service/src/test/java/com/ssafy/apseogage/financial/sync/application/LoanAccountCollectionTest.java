@@ -108,7 +108,7 @@ class LoanAccountCollectionTest {
 	}
 
 	@Test
-	@DisplayName("같은 대출을 다시 수집해도 행이 늘지 않는다 — 막는 것은 loan_account_external_uq 다")
+	@DisplayName("같은 대출을 다시 수집해도 행이 늘지 않는다 — 막는 것은 V1 의 loan_account_external_loan_uq 다")
 	void recollectingDoesNotDuplicate() {
 		worker.tryRun(insertQueued(), BUSINESS, "worker-A");
 		int afterFirst = count("loan_account");
