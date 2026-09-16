@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.routing import APIRoute
 
 from app import reduction, reduction_graph
 from app.api import schemas
@@ -29,7 +32,40 @@ from app.llm import prompts
 
 log = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/internal/ai", tags=["internal"])
+
+class DecimalJsonRoute(APIRoute):
+    """JSON 숫자를 `float` 이 아니라 `Decimal` 로 읽는다.
+
+    **왜 필요한가.** 소유 서비스는 확정 수치를 `BigDecimal` 로 보낸다. 기본 경로는
+    본문을 `float` 으로 디코딩하므로 `12.3456789012345678` 같은 값이 수신 단계에서
+    잘리고, `Decimal(str(value))` 로도 복구되지 않는다. 모델이 프롬프트의 값을
+    **정확히 인용해도** 소유 서비스의 교차검증에서 원래 값과 어긋나 폐기된다
+    (`FR-AI-010`). 숫자를 만들지 않았는데 요약이 사라진다.
+
+    Pydantic 애노테이션만 `Decimal` 로 바꾸는 것으로는 부족하다 — `model_validate_json`
+    도 `float` 을 거친다. 정밀도는 **JSON 파서에서** 지켜야 한다.
+
+    Starlette 의 `Request.json()` 은 결과를 `_json` 에 캐시하고 있으면 다시 파싱하지
+    않는다. 그 자리를 미리 채워 FastAPI 의 본문 처리가 이 값을 쓰게 한다.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        original = super().get_route_handler()
+
+        async def decimal_aware(request: Request) -> Response:
+            body = await request.body()
+            if body:
+                try:
+                    request._json = json.loads(body, parse_float=Decimal)  # noqa: SLF001
+                except ValueError:
+                    # 형식이 깨진 본문은 기본 처리가 오류 응답을 만든다. 가로채지 않는다.
+                    pass
+            return await original(request)
+
+        return decimal_aware
+
+
+router = APIRouter(prefix="/internal/ai", tags=["internal"], route_class=DecimalJsonRoute)
 
 
 def llm(config: Settings = Depends(settings)) -> StructuredLlm:

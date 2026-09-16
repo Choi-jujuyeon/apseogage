@@ -8,6 +8,7 @@
 |---|---|---|---|
 | [`SIM-I01`](#sim-i01-시뮬레이션-결과-리포트-조회) | 시뮬레이션 결과 리포트 조회 (SIM-02 내부 경로) | Gateway | `REVIEW` |
 | [`SIM-I02`](#sim-i02-일별-상세-조회) | 일별 상세 조회 (SIM-03 내부 경로) | Gateway | `REVIEW` |
+| [`SIM-I03`](#sim-i03-저장-전-카드-영향-요약) | 저장 전 카드 영향 요약 (CARD-09 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I01`](#card-i01-기본-카드-프리셋-조회) | 기본 카드 프리셋 조회 (CARD-01 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I02`](#card-i02-카드-추가) | 카드 추가 (CARD-02 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I03`](#card-i03-카드-수정비활성잠금) | 카드 수정·비활성·잠금 (CARD-03 내부 경로) | Gateway | `REVIEW` |
@@ -35,7 +36,7 @@ SIM 은 다르다. `gateway-api`에는 SIM-01(Job 접수) 프록시 Controller�
 
 | 경로 | 문맥 전달 | 비고 |
 |---|---|---|
-| `CARD-I02~I04` (신규) · `CARD-07` `InternalTimelineController` · `CARD-08` `InternalScenarioPreviewController` | **헤더** (`InternalContext` — `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Internal-Caller`, 누락은 `401`) | 07·08 은 BE-032·BE-044 때부터 이미 헤더였다 |
+| `CARD-I02~I04`·`SIM-I03` (신규) · `CARD-07` `InternalTimelineController` · `CARD-08` `InternalScenarioPreviewController` | **헤더** (`InternalContext` — `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Internal-Caller`, 누락은 `401`) | 07·08 은 BE-032·BE-044 때부터 이미 헤더였다 |
 | `CARD-I01` (신규) | `X-User-Id`·`X-Internal-Caller` 만 | 사업장 범위가 없는 정적 카탈로그. `InternalContext` 는 `X-Business-Id` 를 필수로 요구해 쓸 수 없다 |
 | `CARD-06` `OperatingProfileController` | **요청 본문 필드** (`businessId`·`storeId`·`scenarioId`) | 이번 범위에서 바꾸지 않는다. Gateway 가 공개 본문의 허용 필드 4개만 골라 새 객체를 만들고 검증된 범위를 주입한다 — 클라이언트가 본문에 넣은 범위 값은 폐기된다 |
 | `SIM-I01`·`SIM-I02` · `OptimizationResultController` · `InternalSimulationJobController` | **쿼리 파라미터** | 기존 관례. 전면 통일은 별도 이슈 `[BE] 내부 호출 문맥 전달 방식 전면 통일` |
@@ -271,3 +272,56 @@ DELETE /internal/scenarios/{scenarioId}/cards/{cardId}
 ### 3. 오류 계약
 
 `400 VALIDATION_ERROR`(`If-Match` 누락·형식) · `401` · `404`(카드·시나리오 없음, 타 사업장) · `409 VERSION_CONFLICT`.
+
+---
+
+## [SIM-I03] 저장 전 카드 영향 요약
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | Simulation Service |
+| 소비 | Gateway — CARD-09 프록시 (`CardImpactGatewayController`, 구현 완료) |
+| 근거 | `docs/api-spec/endpoints/card.md` [CARD-09] · `docs/specs/2026-09-15-ai002-card-impact-summary.md` |
+
+문맥은 헤더로 받는다 — 위 [과도기 규칙](#과도기-규칙--2026-09-15-결정-s15p21a308-300-spec-결정-)의 첫 행이다.
+`InternalContext`(`X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Internal-Caller`)를 쓰고 누락은 `401`이다.
+
+### 1. Request
+
+```
+POST /internal/stores/{storeId}/card-impact-summary
+```
+
+본문은 `endpoints/card.md` [CARD-09] §1과 같다. 효과 공통 계약의 전체 모양을 받되
+요약이 쓰는 필드만 읽는다 — `costLink`·`paymentTerms`·`scope`·`changeCause`·`source`·
+`confirmedByUser`·`effectId`는 무시한다. 저장하지 않으므로 저장 계약의 필드가 필요 없다.
+
+`effectType`은 형식(`^[A-Z][A-Z0-9_]{0,49}$`)으로만 검증한다. 계약이 "…등"으로 열어 둔
+집합이라 값을 열거하지 않는다. `rateBasis`는 계약이 열거한 세 값만 받고, 지출 비율 변화에
+매출 분모를 붙인 조합은 `400`이다(효과 공통 계약의 교차 규칙).
+
+경로의 `storeId`와 `X-Store-Id`가 다르면 `404`다. 범위는 **헤더가 정본이다**(`OQ-013`).
+
+`Idempotency-Key`를 받지 않는다. 쓰기가 없어 같은 요청이 상태를 바꾸지 않는다.
+
+### 2. Response — 200 OK
+
+`endpoints/card.md` [CARD-09] §2 응답과 같다 (`status` · `summary` · `limitations`).
+
+내부 판정은 3상태(`VERIFIED` / `DISCARDED` / `UNAVAILABLE`)지만 응답은 2상태로 줄인다.
+**로그에서는 3개를 구분해 남긴다** — `DISCARDED`(숫자·기간이 어긋나 버렸다)와
+`UNAVAILABLE`(AI를 쓸 수 없었다)은 원인이 다르고, 요청 ID로 단계별 상태를 구분하라는 것이
+`FR-AI-015`의 요구다.
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 효과·실행 월 형식 또는 범위 위반. AI를 부르지 않는다 |
+| `401` | `UNAUTHORIZED` | 필수 문맥 헤더 누락 |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 헤더의 매장 불일치 |
+
+**AI 장애는 오류가 아니다.** 타임아웃(20초 상한)·연결 실패·빈 응답·입력과 어긋난 출력은
+모두 `200` + `status=UNAVAILABLE` + `summary=null`이다 (`FR-AI-013`). `5xx`를 쓰지 않는다 —
+AI가 죽어도 카드 저장과 Simulation 경로는 열려 있어야 한다.

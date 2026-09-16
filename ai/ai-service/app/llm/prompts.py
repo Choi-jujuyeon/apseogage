@@ -8,10 +8,13 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from decimal import Decimal
 
 from app.llm.redaction import redact, redact_turns
+
+log = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────
 # 공통 — 모든 프롬프트가 지켜야 할 경계
@@ -219,6 +222,21 @@ _PURPOSE_GUIDE = {
         "감지된 이상 변화를 설명합니다. 원인을 단정하지 말고 "
         "확인해 볼 지점을 제시하십시오."
     ),
+    "CARD_IMPACT_SUMMARY": (
+        "사장님이 아직 저장하지 않은 계획 카드의 입력 내용을 설명합니다. "
+        "입력한 효과가 언제부터 얼마 동안 어떤 방향으로 작용하는지만 말하십시오. "
+        "효과가 여러 개면 각 효과가 각각 언제부터 몇 개월인지 나란히 적으십시오. "
+        "기간을 서로 더해 합계를 만들지 마십시오. "
+        "잔액·자금 부족·이자·회복 시점은 아직 계산되지 않았습니다. "
+        "그런 것은 시뮬레이션 결과에서 확인한다고 안내하십시오. "
+        "입력에 없는 효과를 덧붙이거나 좋은 계획인지 판단하지 마십시오. "
+        "limitations 에는 이것이 직접 입력 효과 설명이며 금융 예측 결과가 아니라는 "
+        "한계를 반드시 넣으십시오. "
+        "'적용 개월' 지표는 개월 수입니다. 공용 표기가 '건'으로 보이더라도 문장에서는 "
+        "'3개월'처럼 개월로 쓰십시오. 숫자 자체는 바꾸지 마십시오. "
+        "월은 위 '실행 월' 목록에 있는 표기만 쓰십시오. 종료 월을 계산해 쓰지 마십시오. "
+        "일(日) 단위 날짜를 쓰지 마십시오."
+    ),
 }
 
 
@@ -247,6 +265,11 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
                 lines.append(f"  {metric['code']}: {fact}")
         lines.append("")
 
+    card = payload.get("cardImpact")
+    if purpose == "CARD_IMPACT_SUMMARY" and card:
+        lines.extend(_card_lines(card))
+        lines.append("")
+
     # 자유 텍스트는 외부로 나가기 전에 지운다 (NFR-034·NFR-006·FR-AI-019).
     # 타입에 계좌번호 필드가 없다는 사실이 사용자가 질문에 안 쓴다는 뜻은 아니다.
     question = redact(payload.get("question"))
@@ -256,7 +279,7 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
     for metric in payload.get("metrics") or []:
-        lines.append(f"  - {metric['label']}: {_format_metric(metric, exact=purpose == 'SETTLEMENT_ASSUMPTION_REVIEW')} [{metric['code']}]")
+        lines.append(f"  - {metric['label']}: {_format_metric(metric, exact=purpose in _EXACT_PERCENT_PURPOSES)} [{metric['code']}]")
     lines.append("")
 
     coverage = payload.get("coverage") or {}
@@ -277,6 +300,15 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+#: 비율을 소수점 첫째 자리로 자르지 않는 용도.
+#:
+#: 기본 표기(`.1f`)는 진단 요약이 쓰는 자릿수다. 여기 있는 용도는 그보다 작은 차이가
+#: 뜻을 갖는다 — 정산율의 미세한 차이, 그리고 `CARD_IMPACT_SUMMARY` 는 **사용자가 방금
+#: 입력한 비율**이라 자르면 입력하지 않은 숫자를 보여주게 된다 (`BR-035`).
+#: 서버가 지표에 원래 정밀도를 실어 보내므로 여기서 자르면 그 보존이 무의미해진다.
+_EXACT_PERCENT_PURPOSES = frozenset({"SETTLEMENT_ASSUMPTION_REVIEW", "CARD_IMPACT_SUMMARY"})
+
+
 def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
     """단위별 표기.
 
@@ -292,7 +324,7 @@ def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
     if unit == "PERCENT":
         if exact:
             # 정산율의 작은 차이를 기존 진단용 소수 첫째 자리로 잘라내지 않는다.
-            return f"{format(Decimal(str(value)).normalize(), 'f')}%"
+            return f"{_exact(value)}%"
         # 소수점 첫째 자리까지. 소비자도 같은 자리로 비교한다.
         return f"{float(value):.1f}%"
     if unit == "COUNT":
@@ -302,8 +334,26 @@ def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
     return str(value)
 
 
+def _exact(value: Decimal) -> str:
+    """수신한 십진값을 그대로 쓴다.
+
+    **`normalize()` 를 거치지 않는다.** 그 연산은 `Decimal` 기본 문맥의 28 자리 정밀도를
+    적용해 그보다 긴 값을 반올림한다 — `12.345678901234567890123456789` 가
+    `12.34567890123456789012345679` 가 된다. 계약에 자릿수 제한이 없으므로 유효한
+    입력이고, 잘린 값을 보여주면 모델이 그대로 인용해도 소비자의 교차검증에서 원래 값과
+    어긋나 폐기된다 (`FR-AI-010`). 수신부만 고치면 여기서 다시 잃는다.
+
+    **후행 0 은 지우지 않는다.** 소비자(`SummaryVerifier`)가 대조 전에
+    `stripTrailingZeros` 로 정규화하므로 `10.0` 과 `10` 은 같은 키다 —
+    financial·simulation 양쪽 사본이 같다. 여기서 지울 이유가 없다.
+
+    `Metric.value` 가 `Decimal` 로 확정돼 있어 문자열 왕복도 필요 없다.
+    """
+    return format(value, "f")
+
+
 def _settlement_fact(metric: dict[str, Any]) -> str | None:
-    value = format(Decimal(str(metric["value"])).normalize(), "f")
+    value = _exact(metric["value"])
     templates = {
         "EFFECTIVE_DEDUCTION_RATE": "추정 실효 공제율은 {value}%입니다.",
         "MIN_DEDUCTION_RATE": "관측 실효 공제율 최솟값은 {value}%입니다.",
@@ -315,7 +365,133 @@ def _settlement_fact(metric: dict[str, Any]) -> str | None:
     return template.format(value=value) if template else None
 
 
+#: 효과 역할 라벨.
+#:
+#: **payload 에 없는 사실을 단언하지 않는다.** BUTTERFLY 를 "사장님이 확인한" 으로 쓰면
+#: 확인 상태를 단언하는데, `CardImpact.effects` 에는 `confirmedByUser` 가 없다
+#: (`internal/ai.md` 의 `cardImpact` 표). `scheduleMode`·`effects` 에 대응하는 다른 문구와
+#: 다른 점이 그것이다 — 근거 필드가 아예 없다 (`BR-035`).
+#:
+#: 이 dict 의 **값 문자열에만** 확인·확정·승인 금지를 적용한다. 같은 모듈의
+#: "시뮬레이션 결과에서 확인한다" 안내는 계약이 출력하라고 지시한 문장이다.
+_EFFECT_ROLE_LABEL = {
+    "DIRECT": "직접 입력 효과",
+    "BUTTERFLY": "파급 효과(나비효과)",
+}
+
+#: 알려진 효과 유형의 한국어 라벨.
+#:
+#: **모르는 유형은 프롬프트에 싣지 않는다.** 서버가 `effectType` 을 형식
+#: (`^[A-Z][A-Z0-9_]{0,49}$`)으로만 검증하는데, 계약이 "…등" 으로 열어 둔 집합이라
+#: 허용목록으로 닫을 수 없다 (`card-effect.md`). 원문을 그대로 실으면 사용자 입력이
+#: 프롬프트 본문이 된다 — 라벨 조회에 실패하면 유형 절을 통째로 생략한다.
+#: 역할·방향·반복만으로도 뜻은 남는다 (`NFR-034`).
+_EFFECT_TYPE_LABEL = {
+    "ONE_TIME_EXPENSE": "일회성 지출",
+    "RECURRING_EXPENSE": "반복 지출",
+    "ONE_TIME_INCOME": "일회성 수입",
+    "RECURRING_INCOME": "반복 수입",
+    "REVENUE_RATE_CHANGE": "매출 비율 변화",
+    "EXPENSE_RATE_CHANGE": "운영비 비율 변화",
+    "COST_RATE_CHANGE": "원가율 변화",
+    "SETTLEMENT_DELAY": "정산 지연",
+}
+
+_RATE_BASIS_LABEL = {
+    "BASELINE_REVENUE": "계획 미적용 기본 예상 매출",
+    "BASELINE_OPERATING_EXPENSE": "계획 미적용 기본 예상 운영비",
+    "BASELINE_COST_ITEM": "선택한 비용 항목",
+}
+
+_RECURRENCE_LABEL = {
+    "NONE": "지정한 기간의 각 달에 한 번",
+    "WEEKLY": "매주",
+    "MONTHLY": "매달",
+}
+
+
+def _card_lines(card: dict[str, Any]) -> list[str]:
+    """저장 전 카드 입력을 프롬프트 본문으로 만든다 (`AI-002`, `CARD-09`).
+
+    **금액·비율을 여기 적지 않는다.** 숫자는 "인용 가능한 수치" 목록에만 두고 각
+    효과는 `metricCode` 로 그 목록을 가리킨다. 같은 값을 두 곳에 적으면 모델이
+    표기가 다른 쪽을 베끼는데, 소비자는 `metrics` 하고만 대조하므로 멀쩡한 요약이
+    폐기된다 (`FR-AI-010`).
+    """
+    lines = ["설명 대상: 아직 저장하지 않은 계획 카드입니다. 저장·실행되지 않았습니다."]
+
+    # 카드 이름은 사용자가 쓴 자유 텍스트다. 타입에 계좌번호 필드가 없다는 것이
+    # 사용자가 이름에 안 쓴다는 뜻은 아니다 (NFR-034).
+    title = redact(card.get("title"))
+    if title:
+        lines.append(f"카드 이름: {title}")
+
+    lines.append("입력된 효과 (이 목록 밖의 효과를 덧붙이지 마십시오):")
+    for effect in card.get("effects") or []:
+        lines.append(f"  - {_effect_line(effect)}")
+
+    if card.get("scheduleMode") == "USER_SELECTED":
+        months = ", ".join(card.get("executionMonths") or [])
+        lines.append(f"실행 월: {months}. 사장님이 직접 고른 달입니다.")
+    else:
+        months = ", ".join(card.get("allowedMonths") or [])
+        lines.append(
+            f"실행 월: 아직 정해지지 않았습니다. 배치가 허용된 달은 {months} 입니다. "
+            "특정 달에 실행된다고 단정하지 마십시오."
+        )
+    return lines
+
+
+def _effect_line(effect: dict[str, Any]) -> str:
+    """효과 하나의 **뜻**. 값은 담지 않는다."""
+    parts = [
+        f"[{effect['metricCode']}] {_EFFECT_ROLE_LABEL.get(effect.get('role', ''), '효과')}",
+    ]
+    # 모르는 유형은 절을 생략한다. 원문을 싣지 않는다 (NFR-034).
+    #
+    # **생략했다는 사실은 남긴다.** 프리셋이 늘면 모르는 유형은 반드시 온다. 그때 요약이
+    # 조용히 뭉툭해지는데 로그가 없으면 아무도 모른다 (`FR-AI-015`). 이 값은 서버가
+    # `^[A-Z][A-Z0-9_]{0,49}$` 로 좁혀 둔 기계 토큰이라 남겨도 자유 텍스트가 아니다.
+    raw_type = effect.get("effectType")
+    effect_type = _EFFECT_TYPE_LABEL.get(raw_type)
+    if effect_type:
+        parts.append(f"유형 {effect_type}")
+    elif raw_type:
+        log.debug("알 수 없는 효과 유형이라 유형 절을 생략한다. effectType=%s", raw_type)
+
+    # 퍼센트포인트는 비율과 뜻이 다르다. 지표는 둘 다 `PERCENT` 로 오므로 이 줄이
+    # 유일한 구분 수단이다 — 원가율 2%p 인상을 "2% 인상" 으로 쓰면 소비자가 폐기한다.
+    if effect.get("valueUnit") == "RATE_POINT":
+        parts.append("이 숫자는 퍼센트포인트라 '%' 가 아니라 '%p' 로 쓴다")
+
+    # 분모는 스키마가 열거로 닫아 두어 조회가 실패할 수 없다. 로그 분기를 두지 않는다 —
+    # 도달할 수 없는 가지는 읽는 사람에게 "여기로 올 수 있다" 는 잘못된 신호를 준다.
+    basis = _RATE_BASIS_LABEL.get(effect.get("rateBasis"))
+    if basis:
+        parts.append(f"기준 분모는 {basis}")
+    if effect.get("valueOperation") == "REPLACE":
+        parts.append("변화량이 아니라 새 총값")
+    recurrence = _RECURRENCE_LABEL.get(effect.get("recurrence", ""))
+    if recurrence:
+        parts.append(recurrence)
+    parts.append("늘어남" if effect.get("direction") == "INCREASE" else "줄어듦")
+    return ", ".join(parts)
+
+
 def narrative_boundary(purpose: str) -> str:
+    if purpose == "CARD_IMPACT_SUMMARY":
+        return BOUNDARY + (
+            "\n카드 영향 요약 문맥: 설명 대상은 사장님이 방금 입력했고 아직 저장하지 않은 "
+            "계획입니다. 계산은 아직 실행되지 않았습니다. "
+            "잔액·자금 부족·부족 시점·이자·회복 시점을 말하지 마십시오 — 주어지지도 않았고 "
+            "지어내면 요약 전체가 버려집니다. "
+            "입력에 없는 효과를 추가하거나, 효과의 크기나 기간을 서로 더하거나 빼지 "
+            "마십시오. "
+            "사장님이 이 효과를 확인·승인·확정했다고 서술하지 마십시오. 잔액과 자금 부족 "
+            "여부를 시뮬레이션 결과에서 확인한다는 안내는 그대로 하십시오. "
+            "이 계획이 좋은지 나쁜지 판단하지 말고 입력한 내용만 설명하십시오. "
+            "저장되었다거나 반영되었다고 말하지 마십시오."
+        )
     if purpose != "SETTLEMENT_ASSUMPTION_REVIEW":
         return BOUNDARY
     return BOUNDARY + (
