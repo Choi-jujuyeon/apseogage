@@ -57,6 +57,9 @@ public class RestCardClient {
 	/** CARD-06 공개 본문에서 내부로 넘기는 필드. 이 밖의 것 — 특히 클라이언트가 넣은 범위 값 — 은 버린다. */
 	private static final List<String> OPERATING_PROFILE_FIELDS =
 			List.of("operatingPolicy", "autoPlace", "expectedScenarioVersion", "expectedTwinVersion");
+	private static final EnumSet<ErrorCode> CARD_DETAIL_ERRORS = EnumSet.of(
+			ErrorCode.INCOMPLETE_CARD_EXISTS, ErrorCode.INVALID_EXECUTION_MONTHS,
+			ErrorCode.LEGACY_CARD_RECONFIRMATION_REQUIRED);
 
 	public record Scope(long userId, long businessId, long storeId, String requestId) {}
 
@@ -155,7 +158,7 @@ public class RestCardClient {
 			JsonNode node = raw == null || raw.isBlank() ? null : mapper.readTree(raw);
 			return new Reply(response.getStatusCode().value(), response.getHeaders().getETag(), node);
 		} catch (HttpClientErrorException e) {
-			throw InternalRestSupport.mapped(e, mapper, PUBLIC_CARD_ERRORS);
+			throw InternalRestSupport.mapped(e, mapper, PUBLIC_CARD_ERRORS, CARD_DETAIL_ERRORS);
 		} catch (RestClientException e) {
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
 		} catch (BusinessException e) {

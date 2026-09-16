@@ -18,6 +18,7 @@ import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.auth.web.GatewayAuthenticationFilter;
 import com.ssafy.apseogage.gateway.auth.web.GatewayUserContext;
 import com.ssafy.apseogage.gateway.common.error.GlobalExceptionHandler;
+import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import com.ssafy.apseogage.gateway.common.web.RequestIdFilter;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -30,6 +31,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -206,6 +209,24 @@ class CardGatewayTest {
 		assertThat(sent.path("expectedTwinVersion").asInt()).isEqualTo(14);
 		assertThat(sent.path("operatingPolicy").path("profileType").asString()).isEqualTo("KEEP_RESERVE");
 		assertThat(sent.has("extra")).isFalse();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ErrorCode.class,
+			names = {"INCOMPLETE_CARD_EXISTS", "INVALID_EXECUTION_MONTHS", "LEGACY_CARD_RECONFIRMATION_REQUIRED"})
+	void previewPreservesSafeCardDetails(ErrorCode code) throws Exception {
+		statusCode = 422;
+		response = "{\"code\":\"" + code.name() + "\",\"message\":\"private internal message\","
+				+ "\"details\":[{\"field\":\"cards[card_9].runDurationMonths\",\"reason\":\"" + code.name()
+				+ "\",\"value\":\"private value\"},{\"field\":\"\",\"reason\":\"invalid\"}]}";
+		mvc.perform(post(BASE + "/preview").contentType(MediaType.APPLICATION_JSON).content("{}")
+				.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isUnprocessableEntity())
+				.andExpect(jsonPath("$.message").value(code.message()))
+				.andExpect(jsonPath("$.details.length()").value(1))
+				.andExpect(jsonPath("$.details[0].field").value("cards[card_9].runDurationMonths"))
+				.andExpect(jsonPath("$.details[0].reason").value(code.name()))
+				.andExpect(jsonPath("$.details[0].value").doesNotExist());
 	}
 
 	@Test

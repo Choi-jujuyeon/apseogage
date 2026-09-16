@@ -9,6 +9,8 @@ import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardIdempotencyRepository;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
+import com.ssafy.apseogage.simulation.card.presentation.InternalCardController;
+import com.ssafy.apseogage.simulation.common.web.InternalContext;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
@@ -38,6 +40,8 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * CARD-02 멱등성 (S15P21A308-300, Spec 결정 ⑧). 실제 PostgreSQL 트랜잭션·잠금을 쓴다.
@@ -210,6 +214,58 @@ class CardIdempotencyTest {
 	}
 
 	// ── 픽스처 ──
+	@Test
+	void patchConfirmationCanCompleteAndReopenPersistedCard() {
+		var created = service.add(SCOPE, "scn_one", 1,
+				input().toBuilder().userConfirmed(false)
+						.effects(List.of(effect().toBuilder().userConfirmed(false).build())).build(), KEY, HASH);
+		var controller = new InternalCardController(service,
+				Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
+		var scope = new InternalContext(7, 77, 42L, "gateway-api");
+		var json = JsonMapper.builder().build();
+		var unchanged = controller.patch("scn_one", created.cardId(), scope, "2", json.readTree("{\"title\":\"Edited\"}"));
+		assertThat(unchanged.getBody().missingFields()).contains("confirmedByUser");
+		var body = json.createObjectNode();
+		var effects = json.createArrayNode();
+		var effect = (ObjectNode) json.valueToTree(unchanged.getBody().effects().get(0));
+		effect.put("confirmedByUser", true);
+		effects.add(effect);
+		body.set("effects", effects);
+		var confirmed = controller.patch("scn_one", created.cardId(), scope, "3", body);
+		assertThat(confirmed.getBody().status()).isEqualTo("READY");
+		assertThat(confirmed.getBody().missingFields()).isEmpty();
+		assertThat(service.read(SCOPE, "scn_one").cards().get(0).userConfirmed()).isTrue();
+		effect.put("confirmedByUser", false);
+		var reopened = controller.patch("scn_one", created.cardId(), scope, "4", body);
+		assertThat(reopened.getBody().status()).isEqualTo("INCOMPLETE");
+		assertThat(reopened.getBody().missingFields()).contains("confirmedByUser", "effects[0].confirmedByUser");
+	}
+
+	@Test
+	void durationOnlyPatchRejectsOverlapWithoutAdvancingVersion() {
+		var months = List.of(input().executionMonths().get(0),
+				new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 12), "USER_SELECTED", true, NOW, "chosen", 1, NOW));
+		var created = service.add(SCOPE, "scn_one", 1, input().toBuilder().executionMonths(months).build(), KEY, HASH);
+		var controller = new InternalCardController(service,
+				Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
+		var scope = new InternalContext(7, 77, 42L, "gateway-api");
+		var json = JsonMapper.builder().build();
+		assertThatThrownBy(() -> controller.patch("scn_one", created.cardId(), scope, "2",
+				json.readTree("{\"runDurationMonths\":3}")))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.INVALID_EXECUTION_MONTHS);
+		assertThat(service.read(SCOPE, "scn_one").scenarioVersion()).isEqualTo(2);
+		assertThat(service.read(SCOPE, "scn_one").cards().get(0).runDurationMonths()).isEqualTo(1);
+		controller.patch("scn_one", created.cardId(), scope, "2", json.readTree("{\"runDurationMonths\":2}"));
+		assertThat(service.read(SCOPE, "scn_one").cards().get(0).executionMonths())
+				.isEqualTo(created.snapshot().cards().get(0).executionMonths());
+		var cleared = controller.patch("scn_one", created.cardId(), scope, "3", json.readTree("{\"runDurationMonths\":null}"));
+		assertThat(cleared.getBody().status()).isEqualTo("INCOMPLETE");
+		assertThat(cleared.getBody().runDurationMonths()).isNull();
+		var switched = controller.patch("scn_one", created.cardId(), scope, "4",
+				json.readTree("{\"scheduleMode\":\"AUTO_PLACED\",\"runDurationMonths\":3}"));
+		assertThat(switched.getBody().executionMonths()).isEmpty();
+	}
 
 	private Callable<String> attempt() {
 		return () -> service.add(SCOPE, "scn_one", 1, input(), KEY, HASH).cardId();

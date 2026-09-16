@@ -32,8 +32,8 @@ import tools.jackson.databind.ObjectMapper;
  *   <li>화이트리스트 밖 코드, 또는 코드가 말하는 상태와 실제 HTTP 상태가 다르면 {@code 503} 이다.
  *       내부 서비스의 배선 오류({@code 401} 등)가 공개 오류로 새어 나가 프런트를 로그아웃시키는
  *       것을 여기서 막는다
- *   <li>{@code VALIDATION_ERROR} 만 메시지와 정제된 {@code details} 를 싣는다. 그 외 공개 코드는
- *       Gateway 의 표준 문구다 — 내부 문구를 그대로 내보내지 않는다
+ *   <li>{@code VALIDATION_ERROR}는 메시지와 정제된 {@code details}를 싣는다. 그 외 공개 코드는
+ *       표준 문구이며, 호출자가 detailCodes로 지정한 오류만 정제된 details를 추가한다
  *   <li>본문이 JSON 이 아니거나 {@code code} 가 없으면 {@code 503}. 원문을 되돌려 주지 않는다
  * </ul>
  */
@@ -66,6 +66,12 @@ public final class InternalRestSupport {
 	 */
 	public static BusinessException mapped(HttpClientErrorException e, ObjectMapper mapper,
 			Set<ErrorCode> publicCodes) {
+		return mapped(e, mapper, publicCodes, Set.of());
+	}
+
+	/** Additional domain errors may expose sanitized field/reason, never their internal message. */
+	public static BusinessException mapped(HttpClientErrorException e, ObjectMapper mapper,
+			Set<ErrorCode> publicCodes, Set<ErrorCode> detailCodes) {
 		try {
 			JsonNode body = mapper.readTree(e.getResponseBodyAsString());
 			ErrorCode code = ErrorCode.valueOf(body.path("code").asText());
@@ -74,6 +80,9 @@ public final class InternalRestSupport {
 			}
 			if (code == ErrorCode.VALIDATION_ERROR) {
 				return new BusinessException(code, publicMessage(body), publicValidationDetails(body.path("details")));
+			}
+			if (detailCodes.contains(code)) {
+				return new BusinessException(code, code.message(), publicValidationDetails(body.path("details")));
 			}
 			return new BusinessException(code);
 		} catch (RuntimeException ignored) { }

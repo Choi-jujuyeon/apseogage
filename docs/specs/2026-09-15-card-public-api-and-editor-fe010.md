@@ -47,6 +47,14 @@ Event Contract 변경 여부:
 
 ---
 
+## 재검토 보완 (2026-09-16)
+
+- CARD-03 효과 교체 시 CARD-02와 같은 규칙으로 카드 수준 확정을 다시 계산한다. 효과 생략 시 기존 확정을 유지한다.
+- 실행 월·허용 월뿐 아니라 회차 길이·모드 변경도 변경 후 유효 일정 전체로 검증한다. 모드 전환에서 생략된 목록은 저장 계층의 초기화 규칙을 따른다. 길이만 변경할 때 기존 월 메타데이터는 다시 쓰지 않는다.
+- CARD 오류 `INCOMPLETE_CARD_EXISTS`, `INVALID_EXECUTION_MONTHS`, `LEGACY_CARD_RECONFIRMATION_REQUIRED`는 표준 메시지와 정제한 `details[].field/reason`을 전달한다. `value`와 내부 메시지는 전달하지 않는다. REC 오류 정책은 유지한다.
+- 검증: 미확정 효과를 확정/다시 미확정으로 교체, 효과 생략, 회차 길이만 늘려 겹침 발생 시 422, 유효 길이·null 길이·모드 전환, 공개 Preview 422의 카드별 누락 필드 및 내부 값 비노출.
+- 실행 결과: `./gradlew :gateway-api:test :simulation-service:test --tests '*card*' --no-daemon` — Gateway 전체 327건, Simulation 카드 190건 통과(실패·오류·건너뜀 0). 신규 PostgreSQL 저장 테스트 2건, Gateway 오류별 매개변수 테스트 3건 포함. 사용자 Gradle 캐시와 실행 중인 Docker를 사용했다. Simulation 전체 회귀 및 배포 E2E는 이번 수정에서 실행하지 않았다.
+
 ## 목표
 
 카드 편집기가 Mock 이 아니라 **실제 서버**를 보고 동작하게 만든다.
@@ -180,7 +188,7 @@ CARD 용 내부 클라이언트(`RestCardClient`)는 **`RestRecurringCandidateCl
 `exchange(...)` 가 `X-Internal-Caller: gateway-api` · `X-User-Id` · `X-Business-Id` · `X-Store-Id` ·
 `X-Request-Id` 다섯을 `Scope` 값으로만 조립한다. 요청에서 헤더를 복사하는 코드를 쓰지 않는다.
 타임아웃도 그대로다 — connect 5s · read 15s · bulk read 30s. 4xx 는 `PUBLIC_*_ERRORS` 화이트리스트에
-있는 코드만 통과시키고 `VALIDATION_ERROR` 에만 메시지·정제된 `details` 를 싣는다.
+있는 코드만 통과시키고 `VALIDATION_ERROR`에 메시지·정제된 `details`를 싣는다. 카드 입력 오류 3종은 §재검토 보완에 따라 표준 메시지와 정제된 `details`만 싣는다.
 이것이 `X-Business-Id` 를 신뢰 가능하게 만드는 유일한 근거다.
 
 #### ⚠ `ContextHeaderSpoofingTest` 는 **깨지지 않는다** — 그래서 직접 넓혀야 한다
@@ -372,7 +380,7 @@ BE-044 가 정한 서버 동작은 단순하다 — **서버는 항상 현재 �
 **`InternalRestSupport` 단위 (결정 ③) — 새로 둔다**
 - [ ] 화이트리스트 밖 코드 → `503 SERVICE_UNAVAILABLE`
 - [ ] 코드는 화이트리스트 안인데 HTTP 상태가 그 코드의 상태와 다르다 → `503`
-- [ ] `VALIDATION_ERROR` 만 메시지·`details` 를 싣고, 그 외 공개 코드는 표준 문구만
+- [ ] `VALIDATION_ERROR`는 메시지·`details`를 싣고, 그 외 공개 코드는 표준 문구를 쓴다. 카드 입력 오류 3종의 정제된 `details`도 전달하며 REC 정책은 유지한다.
 - [ ] 메시지 240자 초과 → 표준 문구로 대체 · details 21건째부터 버림 · field 80자 / reason 240자 초과 항목 폐기
 - [ ] `details[].value` 는 어떤 경우에도 응답에 실리지 않는다
 - [ ] 빈 `field` 또는 빈 `reason` 항목은 폐기
@@ -417,7 +425,7 @@ Gateway 가 Ownership 을 검증한 뒤 **신뢰 가능한** 값을 헤더로 �
 | 뺀다 (`InternalRestSupport`) | 클라이언트마다 남긴다 |
 |---|---|
 | `client(baseUrl, connectTimeout, readTimeout)` — `JdkClientHttpRequestFactory` 팩토리 | `Scope` 레코드와 **헤더 조립** — REC 는 `long storeId` 필수, 240 은 `Long storeId` nullable + `forStore()`. 모양이 달라 억지로 합치면 일반화가 앞선다 |
-| `mapped(HttpClientErrorException, ObjectMapper, Set<ErrorCode> publicCodes)` — 화이트리스트는 **파라미터**. 화이트리스트 밖 코드 · 상태 불일치 → `503`. `VALIDATION_ERROR` 만 메시지·정제 `details`, 그 외 공개 코드는 표준 문구 | 도메인별 `PUBLIC_*_ERRORS` 집합과 경로 검증(`segment` 정규식) |
+| `mapped(HttpClientErrorException, ObjectMapper, Set<ErrorCode> publicCodes)` — 화이트리스트는 **파라미터**. 화이트리스트 밖 코드 · 상태 불일치 → `503`. `VALIDATION_ERROR` 메시지·정제 `details`, 그 외 공개 코드는 표준 문구. 추가 `detailCodes` 인자로 허용된 카드 입력 오류의 정제된 `details`를 전달한다 | 도메인별 `PUBLIC_*_ERRORS`·`CARD_DETAIL_ERRORS` 집합과 경로 검증(`segment` 정규식) |
 | `publicMessage(JsonNode)` · `publicValidationDetails(JsonNode)` — 메시지 240자 · details 20건 · field 80자 · reason 240자 상한. `value` 는 싣지 않는다 | |
 
 조건 셋:

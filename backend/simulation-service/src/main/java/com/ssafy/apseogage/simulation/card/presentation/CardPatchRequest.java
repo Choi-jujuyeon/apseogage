@@ -58,14 +58,19 @@ final class CardPatchRequest {
 			JsonNode effects = body.get("effects");
 			if (!effects.isArray()) invalid();
 			var stored = new ArrayList<CardEffectSnapshot>();
+			var payloads = new ArrayList<CardEffectPayload>();
 			for (int i = 0; i < effects.size(); i++) {
-				stored.add(JSON.treeToValue(effects.get(i), CardEffectPayload.class).toDomain(i));
+				var payload = JSON.treeToValue(effects.get(i), CardEffectPayload.class);
+				payloads.add(payload);
+				stored.add(payload.toDomain(i));
 			}
 			b.effects(Change.of(List.copyOf(stored)));
+			b.userConfirmed(Change.of(CardCreateRequest.confirmed(payloads)));
 		}
 
-		boolean monthsPresent = body.has("executionMonths") || body.has("allowedMonths");
-		if (monthsPresent) {
+		boolean schedulePresent = body.has("executionMonths") || body.has("allowedMonths")
+				|| body.has("runDurationMonths") || body.has("scheduleMode");
+		if (schedulePresent) {
 			String mode = body.has("scheduleMode") ? text(body.get("scheduleMode")) : current.scheduleMode();
 			Integer runDuration = body.has("runDurationMonths")
 					? (body.get("runDurationMonths").isNull() ? null : integer(body.get("runDurationMonths")))
@@ -76,6 +81,11 @@ final class CardPatchRequest {
 			List<YearMonth> allowed = body.has("allowedMonths")
 					? months(body.get("allowedMonths"))
 					: current.allowedMonths().stream().map(CardSnapshot.AllowedMonth::month).toList();
+			// Match CardStorageService.merge: a mode change clears omitted schedules.
+			if (!java.util.Objects.equals(mode, current.scheduleMode())) {
+				if ("AUTO_PLACED".equals(mode) && !body.has("executionMonths")) execution = List.of();
+				if ("USER_SELECTED".equals(mode) && !body.has("allowedMonths")) allowed = List.of();
+			}
 			var schedule = CardStorageService.schedule(mode, execution, allowed, runDuration, now);
 			if (body.has("executionMonths")) b.executionMonths(Change.of(schedule.executionMonths()));
 			if (body.has("allowedMonths")) b.allowedMonths(Change.of(schedule.allowedMonths()));
