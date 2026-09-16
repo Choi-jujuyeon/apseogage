@@ -42,13 +42,28 @@ export interface EffectSuggestion {
 }
 
 /**
- * 추천의 출처 하나.
+ * 공개 출처 종류. **AI 가 고르는 내부 키가 아니다.**
  *
- * <p>`type` 은 `PRESET` · `GENERAL_HYPOTHESIS` · `STORE_TWIN:<관찰 사실>` 이다.
- * 서버가 요청마다 허용 키를 다르게 만들므로 화면은 열린 문자열로 받는다.
+ * <p>모델은 `PRESET` · `GENERAL_HYPOTHESIS` · `STORE_TWIN:<관찰 사실>` 중에서 고르지만,
+ * 그것은 서버 안에서만 쓰는 키다. 서버가 그 키를 여기 세 값으로 바꿔 내보낸다 —
+ * `SourceRefs.of` 가 그 변환이고 세 값 외에는 나오지 않는다.
+ *
+ * <p>둘을 혼동하면 화면이 출처별 분기를 내부 키로 써서 어느 갈래에도 걸리지 않는다.
+ * 갈라지면 `SourceRefTypeContractTest` 가 잡는다 (2026-09-16 리뷰).
+ */
+export type SourceRefType = 'PRESET' | 'STORE' | 'GENERAL'
+
+/**
+ * 추천의 출처 하나. **서버가 조립한다** (`BR-042`).
+ *
+ * <p>`referenceId` 는 `STORE` 일 때만 있고, 값은 관찰 사실 키다
+ * (`HAS_SETTLEMENT_FLOW` 등 — `STORE_TWIN:` 접두어는 서버 안에서 떨어진다).
+ *
+ * <p>`asOf` 도 `STORE` 일 때만 있다. 프리셋과 일반 가설은 Twin 시점과 무관하고,
+ * 거기 조회 시각을 붙이면 관찰된 사실처럼 보인다.
  */
 export interface SourceRef {
-  type: string
+  type: SourceRefType
   referenceId: string | null
   label: string | null
   asOf: string | null

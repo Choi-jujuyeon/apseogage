@@ -21,12 +21,14 @@ const suggestionBody = {
       effectType: 'REVENUE_RATE_CHANGE',
       direction: 'INCREASE',
       rateBasis: 'BASELINE_REVENUE',
+      // 공개 응답 모양이다. AI 가 고르는 내부 키(STORE_TWIN:…)가 아니라
+      // 서버 SourceRefs.of 가 바꿔 내보내는 PRESET / STORE / GENERAL 이다.
       sourceRefs: [
-        { type: 'PRESET', referenceId: 'hire-staff', label: '직원 채용의 일반적 가설', asOf: null },
+        { type: 'PRESET', referenceId: null, label: '고른 카드의 일반적 가설', asOf: null },
         {
-          type: 'STORE_TWIN:카드 정산 흐름이 있음',
-          referenceId: 'twin_14',
-          label: '카드 정산 흐름이 있음',
+          type: 'STORE',
+          referenceId: 'HAS_SETTLEMENT_FLOW',
+          label: '이 가게의 카드·배달 정산 흐름',
           asOf: '2026-09-08T10:00:00+09:00',
         },
       ],
@@ -50,11 +52,11 @@ describe('서버가 준 것을 버리지 않는다', () => {
     const result = await call()
 
     expect(result?.suggestions[0]?.sourceRefs).toEqual([
-      { type: 'PRESET', referenceId: 'hire-staff', label: '직원 채용의 일반적 가설', asOf: null },
+      { type: 'PRESET', referenceId: null, label: '고른 카드의 일반적 가설', asOf: null },
       {
-        type: 'STORE_TWIN:카드 정산 흐름이 있음',
-        referenceId: 'twin_14',
-        label: '카드 정산 흐름이 있음',
+        type: 'STORE',
+        referenceId: 'HAS_SETTLEMENT_FLOW',
+        label: '이 가게의 카드·배달 정산 흐름',
         asOf: '2026-09-08T10:00:00+09:00',
       },
     ])
@@ -70,6 +72,14 @@ describe('서버가 준 것을 버리지 않는다', () => {
     const result = await call()
 
     expect(result?.suggestions[0]?.sourceRefs).toEqual([])
+  })
+
+  it('매장 근거가 아니면 시점이 없다 — 일반 가설에 조회 시각을 붙이지 않는다', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(suggestionBody)))
+
+    const refs = (await call())?.suggestions[0]?.sourceRefs ?? []
+
+    expect(refs.filter((r) => r.type !== 'STORE').map((r) => r.asOf)).toEqual([null])
   })
 
   it('근거 시점과 한계를 함께 옮긴다', async () => {

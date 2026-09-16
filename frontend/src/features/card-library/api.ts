@@ -6,6 +6,7 @@
 import type { CardCategoryCode, EffectDirection, EffectType } from '@/entities/scenario-card'
 import { ApiError, apiFetch } from '@/shared/api'
 import type { CardClassification, CardClassifier, CardRecommender } from './model'
+import type { SourceRefType } from './recommendation'
 
 /** CARD-10 응답 중 이 어댑터가 읽는 부분. 전체 DTO 가 아니다. */
 interface Card10Response {
@@ -37,7 +38,7 @@ interface Card10Recommendations {
     effectType: EffectType
     direction: EffectDirection
     rateBasis?: string | null
-    sourceRefs?: { type: string; referenceId?: string | null; label?: string | null; asOf?: string | null }[]
+    sourceRefs?: { type: SourceRefType; referenceId?: string | null; label?: string | null; asOf?: string | null }[]
     limitations?: string[]
   }[]
   limitations?: string[]
