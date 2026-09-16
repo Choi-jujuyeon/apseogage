@@ -17,6 +17,36 @@ public final class SettlementEstimator {
 	private static final BigDecimal MAX_SPREAD = new BigDecimal("0.0025");
 
 	public enum Status { ESTIMATED, INSUFFICIENT_DATA, AMBIGUOUS }
+
+	/**
+	 * 승인된 가정을 매출 한 건에 적용한 결과 (BE-008 내부 계약 · BE-015 FR-REC-002).
+	 *
+	 * @param deductionAmount  공제액. {@code HALF_UP} 으로 원 단위까지 내린다
+	 * @param expectedNetAmount 매출 − 공제액. 실제로 들어올 금액이다
+	 * @param expectedOn       매출일 + 달력일 지연
+	 */
+	public record Projection(long salesAmount, long deductionAmount, long expectedNetAmount,
+			LocalDate expectedOn) {}
+
+	/**
+	 * 계산식은 한 곳에만 둔다.
+	 *
+	 * <p>내부 계약(`api-spec/internal/settlement-assumptions.md`)이 문장으로 고정해 둔 것이다 —
+	 * "순입금 = 매출 − HALF_UP(매출 × 공제율), 날짜 = 매출일 + 달력일 지연".
+	 * 미래 전망(BE-008 `forecast`)과 정산 예정 적재(BE-015)가 같은 숫자를 내야 하므로
+	 * 양쪽이 이 메서드를 부른다. 복사하면 한쪽만 바뀐다.
+	 *
+	 * <p>날짜가 미래인지, 가정이 승인 상태인지는 <b>여기서 보지 않는다.</b> 그건 부르는 쪽의
+	 * 정책이고 둘이 서로 다르다.
+	 */
+	public static Projection project(long salesAmount, BigDecimal deductionRate, int lagCalendarDays,
+			LocalDate salesDate) {
+		long deduction = BigDecimal.valueOf(salesAmount).multiply(deductionRate)
+				.setScale(0, RoundingMode.HALF_UP).longValueExact();
+		return new Projection(salesAmount, deduction, salesAmount - deduction,
+				salesDate.plusDays(lagCalendarDays));
+	}
+
 	public record Sale(LocalDate salesDate, long amount) {}
 	public record Deposit(String transactionId, LocalDate depositedOn, long amount) {}
 	public record Evidence(LocalDate salesDate, long salesAmount, String transactionId,

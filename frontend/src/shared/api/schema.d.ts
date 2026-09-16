@@ -58,6 +58,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * CARD-08 편집기 미리보기
+         * @description 저장하지 않는 동기 계산. inputVersion 은 그대로 되돌아오고 scenarioVersion 이 어긋나면 previewStatus=STALE 이다.
+         */
+        post: operations["preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/operating-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * CARD-06 운영 유형 적용·자동 배치
+         * @description N ≤ N_TARGET 이면 200 + 결과, 아니면 202 + jobId (Location 은 Job 상태 조회). Idempotency-Key 는 202 경로에서만 쓰이며 선택이다.
+         */
+        post: operations["operatingProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * CARD-02 카드 추가
+         * @description 최초 201 + Location + ETag. 같은 Idempotency-Key 재요청은 200 + 기존 카드이고,
+         *     같은 키에 다른 본문이면 409 IDEMPOTENCY_KEY_REUSED 다 (Spec 결정 ⑧).
+         *     Idempotency-Key 와 If-Match 가 필수다.
+         */
+        post: operations["addCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm": {
         parameters: {
             query?: never;
@@ -475,6 +537,50 @@ export interface paths {
         patch: operations["update"];
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * CARD-07 타임라인 실행 월 편집
+         * @description 여러 카드의 실행 월·운영 유형을 한 트랜잭션으로 승인 저장한다.
+         */
+        patch: operations["timeline"];
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * CARD-04 카드 삭제
+         * @description 204 + ETag. If-Match 필수.
+         */
+        delete: operations["deleteCard"];
+        options?: never;
+        head?: never;
+        /**
+         * CARD-03 카드 수정·비활성·잠금
+         * @description If-Match 필수. 낡은 버전이면 409 이고 저장되지 않는다.
+         */
+        patch: operations["patchCard"];
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{candidateId}": {
         parameters: {
             query?: never;
@@ -525,6 +631,26 @@ export interface paths {
          *     집계가 필요하면 내부 전용 /internal/health 를 쓴다.
          */
         get: operations["health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/card-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * CARD-01 기본 카드 프리셋 조회
+         * @description 정적 카탈로그. 사업장 Ownership 판정 대상이 아니다 — 로그인 사용자면 된다.
+         */
+        get: operations["presets"];
         put?: never;
         post?: never;
         delete?: never;
@@ -797,27 +923,27 @@ export interface components {
             empty?: boolean;
             null?: boolean;
             float?: boolean;
-            container?: boolean;
-            missingNode?: boolean;
-            boolean?: boolean;
-            string?: boolean;
-            number?: boolean;
-            object?: boolean;
-            pojo?: boolean;
-            short?: boolean;
-            long?: boolean;
-            int?: boolean;
-            double?: boolean;
+            floatingPointNumber?: boolean;
+            bigInteger?: boolean;
+            integralNumber?: boolean;
+            bigDecimal?: boolean;
+            valueNode?: boolean;
             /** @enum {string} */
             nodeType?: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
-            integralNumber?: boolean;
-            valueNode?: boolean;
+            pojo?: boolean;
+            short?: boolean;
+            int?: boolean;
+            double?: boolean;
+            long?: boolean;
             /** @deprecated */
             textual?: boolean;
             binary?: boolean;
-            floatingPointNumber?: boolean;
-            bigDecimal?: boolean;
-            bigInteger?: boolean;
+            object?: boolean;
+            boolean?: boolean;
+            string?: boolean;
+            container?: boolean;
+            missingNode?: boolean;
+            number?: boolean;
             embeddedValue?: boolean;
         };
         ImportIntakeRequest: {
@@ -1884,6 +2010,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
+                };
+            };
+        };
+    };
+    operatingProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
+                };
+            };
+        };
+    };
+    addCard: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+                "If-Match"?: string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
                 };
             };
         };
@@ -2980,6 +3195,90 @@ export interface operations {
             };
         };
     };
+    timeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
+                };
+            };
+        };
+    };
+    deleteCard: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    patchCard: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
+                };
+            };
+        };
+    };
     decide: {
         parameters: {
             query?: never;
@@ -3076,6 +3375,30 @@ export interface operations {
                     "*/*": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    presets: {
+        parameters: {
+            query?: {
+                category?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonNode"];
                 };
             };
         };

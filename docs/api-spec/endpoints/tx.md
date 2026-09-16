@@ -36,6 +36,7 @@ TX-01~04 는 조회·수정 계약이다. 이 절은 **조회 대상이 어떻�
 | --- | --- | --- | --- |
 | 계좌 거래 | SYNC-01 수집 워커 | 적재와 같은 트랜잭션 | 구현됨 (BE-013) |
 | POS 일별 매출 | 정규화 스윕 | Import 이후, 별도 주기 | 구현됨 (BE-013) |
+| POS 정산 예정 | 정산 예정 스윕 | 가정 승인 이후, 별도 주기 | 구현됨 (BE-015). 같은 POS 원본의 두 번째 이벤트다 |
 | 배달 정산 | — | — | **만들지 않는다.** [BE-009 저장 계약](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md)이 금지한다 (OI-055) |
 | 카드 정산 | — | — | 원본을 만드는 코드가 없다 (OI-002) |
 | 대출 | — | — | BE-006 미착수 |
@@ -125,11 +126,17 @@ DB 가 막는다.
 
 ```sql
 CREATE UNIQUE INDEX cash_flow_event_source_record_uq
-  ON financial.cash_flow_event (source_record_id)
+  ON financial.cash_flow_event (source_record_id, event_type)
   WHERE source_record_id IS NOT NULL;
 ```
 
-원본 1건이 이벤트 1건이다. 원본 없는 이벤트(사용자 등록 예정 항목, 시나리오)는 제외된다.
+원본 1건이 **종류별로** 이벤트 1건이다. 원본 없는 이벤트(사용자 등록 예정 항목, 시나리오)는
+제외된다.
+
+축에 `event_type` 이 들어간 것은 BE-015 부터다 (V11). POS 원본 하나가 매출과 정산 예정
+두 이벤트를 갖는다 — `POS_SALE`(OBSERVED, 현금 아님)과 `SETTLEMENT`(EXPECTED, 현금).
+정산 예정을 파일이 아니라 POS 매출 + 승인 가정으로 계산하므로 예정 전용 원본이 없다
+([field-mapping §8.1.1](../../integration/field-mapping.md)). 계좌 거래는 여전히 1:1 이다.
 
 공통 저장기는 **이벤트 INSERT 전에** 원본 식별자·사업장·원본 종류가 실제 `source_record`와
 일치하는지 확인하고 해당 행을 같은 트랜잭션이 끝날 때까지 잠근다 (NFR-007).
