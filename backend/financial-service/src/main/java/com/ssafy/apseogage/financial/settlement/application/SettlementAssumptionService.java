@@ -109,10 +109,12 @@ public class SettlementAssumptionService {
 		return store.read(scope).map(SettlementAssumptionStore.Stored::decision)
 				.filter(d -> "CONFIRMED".equals(d.status()) || "MODIFIED".equals(d.status()))
 				.map(d -> {
-					long deduction = BigDecimal.valueOf(futureSalesAmount).multiply(d.effectiveDeductionRate())
-							.setScale(0, RoundingMode.HALF_UP).longValueExact();
-					return new Forecast(futureSalesAmount, deduction, futureSalesAmount - deduction,
-							futureSalesDate.plusDays(d.lagCalendarDays()), "EXPECTED", d.version(), "CALENDAR_DAYS", scope.isMock());
+					// 계산식은 SettlementEstimator.project 하나다 — BE-015 정산 예정 적재가
+					// 같은 숫자를 내야 한다 (내부 계약 "순입금 = 매출 − HALF_UP(매출 × 공제율)").
+					var p = SettlementEstimator.project(futureSalesAmount, d.effectiveDeductionRate(),
+							d.lagCalendarDays(), futureSalesDate);
+					return new Forecast(p.salesAmount(), p.deductionAmount(), p.expectedNetAmount(),
+							p.expectedOn(), "EXPECTED", d.version(), "CALENDAR_DAYS", scope.isMock());
 				});
 	}
 

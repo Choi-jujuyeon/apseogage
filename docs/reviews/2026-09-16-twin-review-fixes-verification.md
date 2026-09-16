@@ -220,3 +220,70 @@ V13 중복이 없음을 확인했다. 미푸시 예약은 개발자 간 별도 �
 동일 소스로 테스트·bootJar 명령도 다시 호출하여 Financial 7 task 및 Simulation/Gateway 13 task가
 모두 UP-TO-DATE이고 BUILD SUCCESSFUL임을 확인했다. 커밋 직전 재확인에서 테스트를 새로 실행한 것은 아니다.
 MR 병합·Jira 수동 변경·공유 배포는 이번 발행의 범위가 아니다.
+
+## 2026-09-16 12:16 KST · Develop 합류 충돌 해결 후 검증
+
+사용자가 #258 충돌 확인·수정을 요청했다. 별도 worktree의 시작 상태는 깨끗했고 HEAD와 원격 소스는
+모두 `dbf9aef61942879ceeadda801bbd19ce8c92c260`이었다. fetch한 Develop은
+`9e43e48a228e65c27208afbd7a0197f0367ad948`로, 앞선 검증 이후 BE-015가 병합됐다.
+`git merge --no-commit --no-ff origin/Develop`으로 로컬 병합했고 다음 두 파일을 해결했다.
+
+| 충돌 파일 | 해결 및 보존 확인 |
+| --- | --- |
+| `docs/CURRENT_STATE.md` | BE-015와 BE-018 기록을 모두 보존. 병합 전 HEAD 1,292줄과 Develop 1,384줄이 각각 원래 순서대로 모두 남는지 검사했다. |
+| `RecurringPatternStorageMigrationTest.java` | Develop의 V11 기준 고정 실행 개수 대신 기존 BE-018 `migrateAllPending()`을 유지. 실제 pending 수와 적용 수 일치·미적용 0을 검사하며 기존 값·체크섬·34개 테이블·V13 과거 데이터 검증을 보존했다. 설명에 V11·V13을 함께 명시했다. |
+
+병합 후 Financial migration은 V1~V13으로 중복이 없다. V11은 Develop과, V12·V13은 병합 전
+HEAD와 같은 SQL이다. BE-015 settlement/transaction 운영 코드와 `FlywayMigrationTest`는 Develop과
+동일하고, Twin 운영 코드와 Simulation/Gateway 변경은 병합 전 HEAD와 동일하다. 별도 제품 동작이나
+새 API/DDL을 추가하지 않았다. 자동 병합된 `open-issues.md`의 BE-015·BE-018 변경도 함께 보존했다.
+고정 아키텍처와 기존 요구사항/API/ERD/Event 계약은 이번 충돌 해결에서 추가 수정하지 않았다.
+
+### 실제 실행 결과
+
+| 검증 | 결과 | 실행 구분 |
+| --- | --- | --- |
+| Financial 전체 테스트 | 245 suites / **1,576건**, 실패·오류·생략 0 | `--rerun-tasks --no-build-cache` 새 실행 |
+| Financial bootJar | 성공 | 7개 task 모두 실행, 전체 5분 17초 |
+| Simulation/Gateway 테스트·bootJar | BUILD SUCCESSFUL, 13개 task UP-TO-DATE, 13초 | 동일 입력의 기존 결과 재사용, 신규 테스트 실행 아님 |
+| 충돌·공백 검사 | 미해결 index·충돌 표시 없음, `git diff --cached --check` 통과 | 로컬 병합본 검사 |
+
+Financial 전체 결과에는 충돌했던 `RecurringPatternStorageMigrationTest` 48건,
+`FlywayMigrationTest` 9건, `TwinSnapshotServiceTest` 15건, `TwinVersionWriterTest` 11건,
+`TwinSnapshotReadinessTest` 9건, `SettlementExpectationSweepTest` 21건이 포함된다.
+집중 범위와 전체 결과를 중복 합산하지 않는다. 실제 PostgreSQL/Testcontainers를 사용했고,
+기존 Docker 엔진을 재시작하거나 사용자 데이터·설정·볼륨을 삭제하지 않았다.
+
+실행 명령(worktree 루트):
+
+```powershell
+$env:JAVA_HOME='C:/Users/SSAFY/Desktop/특화프로젝트/.codex-tmp/be231-java21/jdk-21.0.12.1+1'
+$env:GRADLE_USER_HOME='C:/Users/SSAFY/.gradle'
+./gradlew.bat --offline --no-daemon --console=plain --max-workers=2 --rerun-tasks --no-build-cache -I 'C:/Users/SSAFY/Desktop/특화프로젝트/reviews/be258-merge-9e43e48.init.gradle' :financial-service:test :financial-service:bootJar
+./gradlew.bat --offline --no-daemon --console=plain --max-workers=2 -I 'C:/Users/SSAFY/Desktop/특화프로젝트/reviews/be258-sim-docker491.init.gradle' :simulation-service:test :simulation-service:bootJar :gateway-api:test :gateway-api:bootJar
+```
+
+Financial XML/HTML 보고서는 `%LOCALAPPDATA%/Temp/codex-be258-merge-9e43e48/financial-service/build/`의
+`test-results/test/` 및 `reports/tests/test/`에 별도 보존했다. 앞선 1,534건 결과를 덮어쓰지 않았다.
+외부 init script는 빌드 출력을 위 경로로 옮기고 UTF-8 및 테스트 fork 1을 지정할 뿐,
+테스트 필터·제외·검증 로직을 바꾸지 않는다. Java 21.0.12.1 / Gradle 8.14.4다.
+Simulation/Gateway 기존 XML도 각각 1,205건·310건, 실패·오류·생략 0임을 재확인했지만
+이번 새 실행 1,576건에 더하지 않는다.
+
+프런트 테스트·원격 CI·공개 브라우저 E2E·공유 배포는 실행하지 않았다. 앞서 기록한 Docker 정상
+재시작 문제와 BE-019/BE-020 등 후속 구현 경계는 그대로다. 충돌 해결 파일을 스테이징한 로컬
+병합 준비 상태이며 이번 요청에서는 커밋·푸시·원격 MR 병합·Jira 변경을 하지 않는다.
+
+### 충돌 해결 후 커밋·푸시 승인 및 발행 전 재확인
+
+사용자가 이어서 커밋·푸시를 승인했다. 새 fetch에서도 원격 소스는 `dbf9aef`, Develop은
+`9e43e48`로 유지됐다. 위 Financial 명령에서 `--rerun-tasks --no-build-cache`만 제외하여
+재확인한 결과 7개 task가 모두 UP-TO-DATE / BUILD SUCCESSFUL(18초)이었다.
+Simulation/Gateway 명령도 13개 task UP-TO-DATE / BUILD SUCCESSFUL(11초)이었다.
+Financial XML 245 suites / 1,576건의 실패·오류·생략 0을 다시 집계했으며 새 DB 실행으로
+중복 합산하지 않는다. 병합본 코드에는 추가 수정이 없다.
+
+검토한 충돌 해결과 검증 기록만 기존 로컬 병합에 추가 스테이징했다. Develop에서 들어온
+CI/프런트·BE-015 코드는 원격 원본과 동일하고, 로컬 하네스·비밀정보·빌드 산출물은 추가하지 않았다.
+검증 기록을 포함해 기존 작업 브랜치에 병합 커밋으로 발행하며 force push·원격 MR 병합·
+Reviewer/승인 상태 변경·Jira 수동 변경·배포는 수행하지 않는다.
