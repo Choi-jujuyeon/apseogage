@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.UnaryOperator;
 import com.ssafy.apseogage.simulation.card.domain.*;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardIdempotencyRepository;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
@@ -49,9 +50,11 @@ public class CardStorageService {
     }
     private final JdbcCardSnapshotRepository cards;
     private final JdbcScenarioVersionRepository versions;
+    private final JdbcCardIdempotencyRepository idempotency;
     private final Clock clock;
-    public CardStorageService(JdbcCardSnapshotRepository cards, JdbcScenarioVersionRepository versions, Clock clock) {
-        this.cards=cards; this.versions=versions; this.clock=clock;
+    public CardStorageService(JdbcCardSnapshotRepository cards, JdbcScenarioVersionRepository versions,
+            JdbcCardIdempotencyRepository idempotency, Clock clock) {
+        this.cards=cards; this.versions=versions; this.idempotency=idempotency; this.clock=clock;
     }
     @Transactional(readOnly=true)
     public Snapshot read(Scope scope, String scenarioId) {
@@ -63,17 +66,65 @@ public class CardStorageService {
         var found=versions.historical(scope.businessId(),scope.storeId(),scenarioId,version);
         return snapshot(found.versionNo(),cards.findAll(found.versionId()));
     }
+    /**
+     * CARD-02 카드 추가 결과.
+     *
+     * <p>{@code cardId} 를 함께 돌려주는 이유: 재사용이면 이번에 만든 카드가 없으므로 호출자가
+     * "이전에 없던 cardId" 로 찾을 수 없다. 호출자가 목록을 앞뒤로 비교하게 두면 그 조회가
+     * 이 트랜잭션 밖이라 잠금 밖에서 읽히기도 한다.
+     */
+    public record Creation(Snapshot snapshot, String cardId, boolean reused) {}
+
+    /**
+     * CARD-02 카드 추가 (S15P21A308-300, Spec 결정 ⑧).
+     *
+     * <p><b>판정 순서가 이 메서드의 핵심이다.</b> 시나리오 행을 잠근 뒤 <b>멱등 조회를 가장 먼저</b>
+     * 한다 — {@code expectedVersion} 비교보다도 앞이다. 뒤에 두면 "201 을 못 받아 화면을 새로
+     * 읽고 재시도" 라는, 멱등성이 가장 필요한 경로가 그 전에 {@code 409 VERSION_CONFLICT} 로
+     * 떨어진다. {@code DRAFT} 검사보다도 앞이다 — 이미 일어난 생성의 응답이므로 그 뒤 시나리오가
+     * {@code SAVED}/{@code ACTIVE} 로 넘어갔더라도 같은 답을 준다.
+     *
+     * <p>재사용 응답은 <b>현재 버전</b>의 그 카드다. 생성 당시 스냅샷을 주면 {@code scenarioVersion}·
+     * {@code ETag} 가 이미 낡아 클라이언트가 그 값으로 다음 편집을 하면 즉시 409 다.
+     * 그 카드가 {@code CARD-04} 로 지워졌으면 {@code 404} 다 — 새로 만들면 사용자가 의도적으로
+     * 지운 카드가 되살아난다.
+     *
+     * @param idempotencyKey {@code Idempotency-Key} 헤더. 필수다
+     * @param requestHash    정규화한 요청 본문의 SHA-256. <b>{@code expectedVersion} 을 재료에
+     *                       넣지 않는다</b> — 넣으면 ETag 를 다시 읽고 재시도한 요청이 "다른 본문"
+     *                       으로 판정돼 409 가 난다
+     */
     @Transactional
-    public Snapshot add(Scope scope, String scenarioId, long expectedVersion, CardSnapshot input) {
-        return mutate(scope,scenarioId,expectedVersion,list -> {
+    public Creation add(Scope scope, String scenarioId, long expectedVersion, CardSnapshot input,
+            String idempotencyKey, String requestHash) {
+        if (idempotencyKey==null || idempotencyKey.isBlank() || requestHash==null || requestHash.isBlank()) invalid();
+        // 잠금을 먼저 잡는다. 멱등 조회가 이 잠금 안에 있어야 경합에서 진 쪽도 같은 답을 본다
+        // (BusinessService.create 가 findByIdForUpdate 안에서 조회한 것과 같은 이유).
+        var locked=versions.current(scope.businessId(),scope.storeId(),scenarioId,true);
+        var replayed=idempotency.find(locked.scenarioId(),idempotencyKey);
+        if (replayed.isPresent()) {
+            var record=replayed.orElseThrow();
+            if (!record.requestHash().equals(requestHash)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+            var current=snapshot(locked.versionNo(),cards.findAll(locked.versionId()));
+            boolean alive=current.cards().stream().anyMatch(c -> record.cardPublicId().equals(c.cardId()));
+            if (!alive) throw BusinessException.notFound(); // CARD-04 로 지워졌다
+            return new Creation(current,record.cardPublicId(),true);
+        }
+
+        var created=new String[1];
+        Snapshot after=mutate(scope,scenarioId,expectedVersion,list -> {
             if (input.cardId()!=null || input.effects().stream().anyMatch(e->e.effectId()!=null)) invalid();
             var now=OffsetDateTime.now(clock);
             var card=input.toBuilder().cardId(PublicId.generate(PublicId.Prefix.CARD).value())
                     .createdAt(now).updatedAt(now).effects(identifyEffects(input.effects(),List.of(),now))
                     .aiImpactSummary(null).aiSummaryStatus("NONE").build();
+            created[0]=card.cardId();
             list.add(CardInputValidator.prepare(card));
             return list;
         });
+        idempotency.save(locked.scenarioId(),idempotencyKey,requestHash,created[0],
+                after.scenarioVersion(),OffsetDateTime.now(clock));
+        return new Creation(after,created[0],false);
     }
     @Transactional
     public Snapshot update(Scope scope, String scenarioId, long expectedVersion, String cardId, CardPatch patch) {
@@ -136,25 +187,44 @@ public class CardStorageService {
      * 있으면(허용 월을 아직 안 정한 초안) 검사하지 않는다.
      */
     private static CardPatch toPatch(TimelineMove move, OffsetDateTime now) {
-        var execMonths = move.executionMonths().stream().sorted().toList();
+        var schedule = schedule(move.scheduleMode(), move.executionMonths(), move.allowedMonths(), move.runDurationMonths(), now);
+        return CardPatch.builder()
+                .scheduleMode(CardPatch.Change.of(move.scheduleMode()))
+                .executionMonths(CardPatch.Change.of(schedule.executionMonths()))
+                .allowedMonths(CardPatch.Change.of(schedule.allowedMonths()))
+                .runDurationMonths(CardPatch.Change.of(move.runDurationMonths()))
+                .build();
+    }
+    /** 정렬·검증이 끝난 실행 일정. {@link #schedule}의 결과다. */
+    public record Schedule(List<CardSnapshot.ExecutionMonth> executionMonths, List<CardSnapshot.AllowedMonth> allowedMonths) {
+        public Schedule { executionMonths=List.copyOf(executionMonths); allowedMonths=List.copyOf(allowedMonths); }
+    }
+    /**
+     * Raw 시작 월 목록을 저장 형태로 바꾸고 일정 규칙을 검사한다 — 위 {@link #toPatch} 주석의 규칙 그대로다.
+     * CARD-07 승인과 CARD-02 카드 추가(공개 API 배선, S15P21A308-300)가 같은 판정을 받도록 한 곳에 둔다.
+     * 두 경로가 따로 검사하면 같은 입력이 한쪽에선 {@code 422 INVALID_EXECUTION_MONTHS}, 다른 쪽에선
+     * {@code 400}이 된다.
+     *
+     * <p>{@code runDurationMonths}가 {@code null}이면(일정 미선택 초안, CARD-02 {@code INCOMPLETE}) 회차
+     * 겹침은 검사할 수 없으므로 건너뛴다. CARD-07은 {@link TimelineMove}가 {@code null}을 거부하므로
+     * 이 분기를 타지 않는다.
+     */
+    public static Schedule schedule(String scheduleMode, List<YearMonth> executionMonths, List<YearMonth> allowedMonths,
+            Integer runDurationMonths, OffsetDateTime now) {
+        var execMonths = executionMonths.stream().sorted().toList();
         rejectDuplicates(execMonths);
-        rejectOverlap(execMonths, move.runDurationMonths());
-        if ("AUTO_PLACED".equals(move.scheduleMode()) && !move.allowedMonths().isEmpty()
-                && !new HashSet<>(move.allowedMonths()).containsAll(execMonths)) {
+        if (runDurationMonths != null) rejectOverlap(execMonths, runDurationMonths);
+        if ("AUTO_PLACED".equals(scheduleMode) && !allowedMonths.isEmpty()
+                && !new HashSet<>(allowedMonths).containsAll(execMonths)) {
             throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
         }
         var execs = new ArrayList<CardSnapshot.ExecutionMonth>();
         for (int i=0;i<execMonths.size();i++) {
-            execs.add(new CardSnapshot.ExecutionMonth(execMonths.get(i),move.scheduleMode(),true,now,null,i,now));
+            execs.add(new CardSnapshot.ExecutionMonth(execMonths.get(i),scheduleMode,true,now,null,i,now));
         }
-        var allowed = move.allowedMonths().stream().sorted()
+        var allowed = allowedMonths.stream().sorted()
                 .map(m -> new CardSnapshot.AllowedMonth(m,now)).toList();
-        return CardPatch.builder()
-                .scheduleMode(CardPatch.Change.of(move.scheduleMode()))
-                .executionMonths(CardPatch.Change.of(List.copyOf(execs)))
-                .allowedMonths(CardPatch.Change.of(allowed))
-                .runDurationMonths(CardPatch.Change.of(move.runDurationMonths()))
-                .build();
+        return new Schedule(execs, allowed);
     }
     private static void rejectDuplicates(List<YearMonth> sortedMonths) {
         for (int i=1;i<sortedMonths.size();i++) {

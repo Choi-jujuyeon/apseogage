@@ -43,6 +43,9 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 
 요청 본문 없음.
 
+현재 구현의 `page`는 0 이상, `size`는 1 이상이며 최대 100으로 제한한다. 전체 범위를 넘는
+페이지(예: `page=2147483647&size=20`)는 `200`과 빈 `content`를 반환하며 전체 개수는 유지한다.
+
 
 
 ### 2. Response — 200 OK
@@ -149,12 +152,28 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 
 - 프리셋은 입력 Schema와 정성 안내만 제공한다. 금액은 defaultValue=null이며 사용자 입력이다.
 - 예상 연쇄 효과는 사용자 확정 전 Simulation 입력으로 사용하지 않는다.
+- 중첩 Schema도 공개 어휘로 변환한다. `directInputSchema`는 `effectType`·`valueUnit`·`amountBasis`,
+  `effectSchemas`는 `effectRole`·`effectType`·`valueModes`·`valueUnit`을 사용한다.
+  내부 `effectMeaning`·`unit`·`role`·`amountMeaning`은 응답 필드가 아니다.
+- `effectSchemas`에는 직접 효과를 먼저, 추가 나비효과를 그다음에 포함한다.
+  `scheduleSchema`는 `monthFormat="YYYY-MM"`과 `runDurationMonths.min/max`를 제공한다.
+- **현재 카탈로그 의미를 그대로 보존한다.** `amountBasis`의 `TOTAL`·`MONTHLY`·`PER_EXECUTION`은
+  서로 다르며 일괄 변환하지 않는다. 미합의 `UNRESOLVED`는 계산 가능한 값으로 간주하지 않는다.
+  방향은 `direction`(`INCREASE`·`DECREASE`·`NONE`), 분모는 `rateBasis`로 제공한다.
+- `defaultValue`는 항상 명시적 `null`이다. KRW 입력 범위는 위 예시의 `0~1000000000000`을 제공하고,
+  상한이 미합의인 RATE·DAY는 `max=null`, 단위도 미합의이면 `min/max=null`이다.
+  `null` 범위를 승인된 무제한 범위나 기본 0으로 해석하지 않는다. 카탈로그의 DAY 안내가 있어도
+  현재 카드 CRUD 어댑터의 `SETTLEMENT_DELAY`·`DAY` 지원이 추가되는 것은 아니다.
+- 위 예시는 응답 구조 예시이며 실제 `run-ads`의 미합의 의미를 확정하지 않는다. 업종 제안·계약 상태는
+  기존과 같이 미승인·`REVIEW`다.
 
 ### 6. 검증 항목
 
 - [ ] ALL과 각 카테고리 Pagination이 같다.
 - [ ] 모든 프리셋에 directInputSchema·scheduleSchema와 1개 이상의 effectSchema가 있다.
 - [ ] 직접 금액 미입력과 확정 0을 구분하고 정산 지연 등에 불필요한 금액을 요구하지 않는다.
+- [ ] 내부 필드명 없이 중첩 공개 필드·직접 효과·기간 범위가 존재하고, NON_NULL 환경에서도 defaultValue=null이 유지된다.
+- [ ] 큰 양수 페이지가 정수 오버플로우 없이 빈 페이지로 반환된다.
 
 
 ---
@@ -381,8 +400,16 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
-| 422 | CARD_LIMIT_EXCEEDED | 시나리오당 카드 제한 초과 |
+| 409 | IDEMPOTENCY_KEY_REUSED | 같은 Idempotency-Key로 다른 본문이 접수됨 ([공통 규약](../common.md) §8.2) |
 | 422 | INVALID_EXECUTION_MONTHS | 확정 일정의 중복·허용 범위 위반. 일정 미선택 초안은 INCOMPLETE로 저장 |
+
+> **2026-09-15 · `422 CARD_LIMIT_EXCEEDED` 를 이 표에서 제거했다** (S15P21A308-300 Spec 결정 ⑨).
+> 시나리오당 카드 **개수** 상한을 정한 요구사항이 `docs/requirements/**`·`요구사항 정의서.md`·`기획서.md`
+> 어디에도 없고, `FR-SCN-007`은 "여러 카드를 선택"이라고만 하며 상한을 두지 않는다. 저장 계층
+> (`CardStorageService.add`)도 개수를 세지 않는다. `FR-OPT-002`·`FR-OPT-003`·`NFR-013`이 정하는 상한은
+> **카드 개수가 아니라 탐색공간·후보 수**이고, 그쪽은 이미 `CARD-06`의 `422 SEARCH_SPACE_TOO_LARGE`가
+> 담당한다(`OperatingProfileService`가 실제로 던진다). 개수 상한이 필요해지면 요구사항을 먼저 정하고
+> 이 표에 다시 넣는다 — 계약이 구현을 앞서 만들지 않는다.
 
 ### 4. 프런트 처리
 
@@ -396,12 +423,19 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 - 직접 효과는 EACH_EXECUTION, v6 나비효과는 FIRST_EXECUTION 기준으로 상대 기간을 확장한다. 나비효과를 회차 수만큼 복제하지 않는다.
 - 같은 대상·기간의 효과는 확인 없이 합산·복리 적용하지 않는다. 반복 집행과 지속형 원가 변경을 구분하며 겹침 처리 규칙이 없는 활성 입력은 INCOMPLETE로 유지한다.
 - Idempotency-Key와 If-Match를 검증하고 카드·효과·실행 월을 한 트랜잭션으로 저장한다.
+- **카드 수준 확정 (2026-09-15, S15P21A308-300 Spec 결정 ⑦)**: 켠 효과가 전부 `confirmedByUser=true`면 카드도 확정이다. 하나라도 미확인이면 `missingFields`에 `confirmedByUser`가 남아 `INCOMPLETE`다. 카드 수준의 별도 필드는 두지 않는다.
+- **멱등성 (2026-09-15, S15P21A308-300 Spec 결정 ⑧)**: `Idempotency-Key`는 `(scenarioId, key)` 범위로 durable 저장된다(`simulation.scenario_card_idempotency`, V20).
+  - 최초 생성은 **`201 Created`**, 같은 키·같은 본문 재시도는 **`200 OK`** 이며 **기존 카드와 현재 `ETag`** 를 돌려준다. `Location`은 두 경우 모두 그 카드를 가리킨다.
+  - **멱등 판정이 `If-Match` 비교보다 앞선다.** 201 응답을 못 받아 화면을 새로 읽고(= 새 `scenarioVersion`으로) 재시도해도 `409`가 아니라 `200`이다 — 그 경로가 바로 중복 카드가 생기던 자리다.
+  - 같은 키에 **다른 본문**이면 `409 IDEMPOTENCY_KEY_REUSED`. 본문 해시는 요청 본문만으로 계산하며 **`If-Match`/`expectedVersion`은 재료에서 제외**한다(넣으면 위 재시도가 "다른 본문"이 된다).
+  - 그 카드가 `CARD-04`로 삭제된 뒤 같은 키가 오면 `404 RESOURCE_NOT_FOUND`다 — 지운 카드를 되살리지 않는다.
+  - 멱등 범위는 **시나리오**다. 다른 시나리오에 같은 키를 쓰면 별개 카드가 만들어진다.
 
 ### 6. 검증 항목
 
 - [ ] 10월·12월·2월 선택 시 11월·1월이 생성되지 않는다.
 - [ ] AUTO_PLACED의 allowedMonths가 미정이면 INCOMPLETE 초안으로 보존하고 실행 전 필수값 점검에서 안내한다. 숫자·형식 오류와 구분한다(v6 §4).
-- [ ] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다.
+- [x] 동일 Idempotency-Key 재요청에서 카드가 하나만 생성된다. (2026-09-15 구현 — `CardIdempotencyTest` 8건이 같은 키·같은 본문 재시도, ETag 새로 읽은 재시도, 동시 4건, 다른 본문 409, 시나리오 범위, 삭제 후 404 를 검증한다)
 
 
 ---
@@ -542,7 +576,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
 | 422 | INVALID_EXECUTION_MONTHS | 회차 중복·기간 초과·실행 월 규칙 위반 |
-| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복 |
+| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | LEGACY_CARD_RECONFIRMATION_REQUIRED | 구형 분모/기간 재확인 필요 |
 | 422 | CARD_LOCKED | 잠긴 카드를 자동 이동하려 함 |
 
@@ -975,7 +1009,7 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 | 422 | INCOMPLETE_CARD_EXISTS | 금액·기간·켠 효과의 기준값 미확정, 또는 **실행 월 미선택**. 저장은 허용하고 접수에서 거부해 Job을 만들지 않는다 (BE-034) |
 | 422 | INVALID_EXECUTION_MONTHS | 실행 월 중복·형식 오류·회차 겹침, `AUTO_PLACED` 카드의 허용 월 밖 배치 (BE-034) |
 | 422 | CARD_LOCKED | 잠긴 카드를 이동하려 함 |
-| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복 |
+| 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | NO_VALID_PLACEMENT | Cash Gap(월말 잔액 < 0원)으로 유효 후보 없음. **희망 잔액 미달만으로는 반환하지 않는다** (FR-OPT-010) |
 | 422 | SEARCH_SPACE_TOO_LARGE | 축소 후에도 `N`이 상한을 넘어 탐색을 시작할 수 없음. `details`에 조합 수와 축소 권장 변수 (FR-OPT-003) |
 | 422 | NO_SEARCHABLE_VARIABLE | 모든 카드가 잠겨 탐색 변수 없음 |

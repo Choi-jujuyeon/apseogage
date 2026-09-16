@@ -111,4 +111,31 @@
 - 분할은 일회 금액 유출만 허용한다. 원금 합계를 보존하고 나머지는 마지막 회차에 반영한다. 반복 비용은 MONTHLY와 기간으로 표시하고 LUMP_SUM이다. 이자·수수료는 별도 확인 효과이며 임의 생성하지 않는다. 일시불 installmentMonths=1/upfrontRate=0, 분할 installmentMonths≥2/0≤upfrontRate<1이다.
 - CARD-03의 effects 배열은 전체 교체다. 생략은 유지, 빈 배열은 유효성 검증, 남겨둘 효과는 effectId 포함. 꺼짐과 삭제를 구분한다.
 
-API·DB Enum은 동일하다고 가정하지 않는다. 2026-09-09 합의한 기간 매핑은 `periodAnchor → scenario_card_effect.period_anchor`, `startOffsetMonths → start_offset_month`, `durationMonths → duration_months`다. `FIRST_EXECUTION`/`EACH_EXECUTION`을 명시 저장하고 기존 NULL은 재확인한다. [v6 저장 매핑](prototype-v6.md#8-물리-저장-매핑--2026-09-09-합의)을 따른다. 나머지 분모·방향·효과 속성의 저장 Adapter는 해당 CRUD 구현에서 계약 전체와 대조한다. 분모 없는 과거 효과를 자동으로 비용 기준으로 바꾸지 않는다.
+API·DB Enum은 동일하다고 가정하지 않는다. 2026-09-09 합의한 기간 매핑은 `periodAnchor → scenario_card_effect.period_anchor`, `startOffsetMonths → start_offset_month`, `durationMonths → duration_months`다. `FIRST_EXECUTION`/`EACH_EXECUTION`을 명시 저장하고 기존 NULL은 재확인한다. [v6 저장 매핑](prototype-v6.md#8-물리-저장-매핑--2026-09-09-합의)을 따른다. 나머지 분모·방향·효과 속성의 저장 Adapter는 아래 §저장 어휘 매핑이다 (2026-09-15, S15P21A308-300). 분모 없는 과거 효과를 자동으로 비용 기준으로 바꾸지 않는다.
+
+## 저장 어휘 매핑 — 2026-09-15 (S15P21A308-300 · Spec 결정 ⑥)
+
+위 문단이 "해당 CRUD 구현에서 계약 전체와 대조한다"고 넘긴 어댑터다. 구현은 `simulation-service`
+`card/presentation/CardEffectPayload` **한 곳**이고, 양방향 라운드트립 테스트(`CardEffectPayloadTest`)가 이 표를 고정한다.
+**표를 바꾸면 그 클래스와 테스트를 같이 바꾼다.** 각 행은 `CardInputValidator` 의 허용값 집합과 `CardPreset.EffectMeaning` 에서 도출했다.
+
+| 공개 (이 문서 · `endpoints/card.md`) | 저장 (`scenario_card_effect` · `CardEffectSnapshot`) |
+| --- | --- |
+| `effectType=ONE_TIME_EXPENSE` / `ONE_TIME_INCOME` | `effect_type=ONE_TIME`, `direction=OUT` / `IN` |
+| `RECURRING_EXPENSE` / `RECURRING_INCOME` | `RECURRING`, `OUT` / `IN` |
+| `REVENUE_RATE_CHANGE` / `EXPENSE_RATE_CHANGE` | `SALES_RATE, IN` / `COST_RATE, OUT` |
+| `SETTLEMENT_DELAY` · `valueUnit=DAY` | 저장 어휘 없음 → `400 VALIDATION_ERROR` (MVP 제외 명시) |
+| `valueUnit=KRW` + `value` | `unit=AMOUNT`, `value_type=AMOUNT`, `amount=value` (원 단위 정수. 소수는 `400`) |
+| `valueUnit=RATE` + `value` | `unit=RATE`, `value_type=RATE`, `rate=value` |
+| `inputMode=RANGE` + `rangeMin`/`rangeMax` | `value_type=RANGE`, `minimum_value`/`maximum_value`. `amount`·`rate` 는 NULL |
+| `direction=INCREASE/DECREASE` | `value_direction` (저장의 `direction` 은 위 현금 방향 `IN/OUT` 이다) |
+| `source=USER_INPUT` · `confirmedByUser` · `startOffsetMonths` | `effect_source=USER` · `user_confirmed` · `start_offset_month` |
+| `scope{type, referenceKey}` | `scope_type`, `scope_reference_key` |
+| `costLink{…}` · `paymentTerms{…}` | JSON 문자열 그대로 (`cost_link`, `payment_terms`). `CardPaymentTerms` 가 그 형식을 파싱한다 |
+| `inputMode` · `valueOperation` · `rateBasis` · `changeCause` · `periodAnchor` · `durationMonths` · `recurrence` · `effectRole` · `enabled` | 동명 그대로 |
+| `effectId` | 응답에서 복원. CARD-02 요청에 있으면 `400`, CARD-03 은 교체 목록 안의 식별자 |
+| (공개 필드 없음) 효과 `name` · 카드 `source` · `creationMethod` | 저장 계층 필수값. 어댑터가 채운다 — `name` = 공개 `effectType` 문자열, 카드 `source=USER_INPUT`, `creation_method=DIRECT`. 응답에 내보내지 않는다 |
+| (공개 필드 없음) `recurrence` 가 비었을 때 | 반복 아닌 유형은 `NONE` 으로 채운다. `RECURRING_*` 은 비워 두어 저장 계층이 `400` 으로 거절한다 |
+
+응답은 역방향이다 — `IN/OUT × ONE_TIME/RECURRING/SALES_RATE/COST_RATE` 를 `…_INCOME/…_EXPENSE/REVENUE_RATE_CHANGE/EXPENSE_RATE_CHANGE` 로 되돌린다.
+구형 행의 낯선 저장 값은 읽기에서 던지지 않고 그대로 내보낸다.

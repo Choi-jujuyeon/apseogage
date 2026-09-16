@@ -169,7 +169,7 @@ public class SyncJobWorker {
 		} catch (IntegrationException e) {
 			// 계좌 목록을 못 받으면 거래 조회를 시작할 수조차 없다 — 원문이 거기서 나온다.
 			// 여기서 끝나는 것과 "목록은 받았는데 비어 있다" 는 다르다 (CollectionOutcome).
-			handleTotalFailure(job, workerId, SliceFailure.of(e.type()));
+			handleTotalFailure(job, workerId, SliceFailure.of(e.type()), null);
 			return;
 		}
 
@@ -355,13 +355,18 @@ public class SyncJobWorker {
 				job.publicId(), counts.normalized, counts.normalizedAlready, counts.normalizeFailed);
 
 		if (outcome == CollectionOutcome.FAILED) {
-			handleTotalFailure(job, workerId, progress.firstFailure());
+			handleTotalFailure(job, workerId, progress.failureForRetry(), json);
 			return;
 		}
 
 		Instant now = clock.instant();
 		Instant fromAt = collectedFrom.atStartOfDay(KST).toInstant();
-		transaction.executeWithoutResult(status -> {
+		int updated = transaction.execute(status -> {
+			int completed = jobs.completeSuccess(job.publicId(), workerId,
+					job.attemptNo(), json, progress.receivedCount(), counts.created, counts.duplicate,
+					counts.failed(progress), now);
+			if (completed == 0) return 0;
+			// 완료 선점과 소스 갱신을 함께 커밋한다. 복구된 이전 시도는 소스를 바꾸지 않는다.
 			switch (outcome) {
 				case COMPLETE -> dataSourceCollection.recordCompleteCollection(
 						job.businessId(), job.dataSourceId(), fromAt, job.rangeEndAt(), now);
@@ -374,11 +379,9 @@ public class SyncJobWorker {
 				case FAILED -> throw new IllegalStateException(
 						"FAILED 는 위에서 처리했다 — 여기 오면 분기가 새는 것이다");
 			}
+			return completed;
 		});
 
-		int updated = transaction.execute(status -> jobs.completeSuccess(job.publicId(), workerId,
-				job.attemptNo(), json, progress.receivedCount(), counts.created, counts.duplicate,
-				counts.failed(progress), clock.instant()));
 		if (updated == 0) {
 			// 졌다 — lease 가 만료돼 복구됐거나 다른 워커가 이어받았다. 예외가 아니다.
 			log.info("완료 기록이 거부됐다 — 이미 자격을 잃은 워커다 jobId={}", job.publicId());
@@ -392,7 +395,8 @@ public class SyncJobWorker {
 	 * 그냥 넘기면 Job 이 {@code RUNNING} 인 채 lease 만료까지 남는다. 두 SQL 모두
 	 * 상한 술어를 갖고 있으므로 분기를 잘못해도 잘못된 전이는 일어나지 않는다.
 	 */
-	private void handleTotalFailure(SyncJobWriteEntity job, String workerId, SliceFailure failure) {
+	private void handleTotalFailure(SyncJobWriteEntity job, String workerId, SliceFailure failure,
+			String stageProgress) {
 		SliceFailure resolved = failure == null
 				? new SliceFailure("INTERNAL_ERROR", false) : failure;
 		boolean canRetry = resolved.retryable() && job.attemptNo() < job.maxRetries();
@@ -411,7 +415,7 @@ public class SyncJobWorker {
 			}
 			// 상한 술어에 걸렸거나 자격을 잃었다. 아래로 떨어져 확정을 시도한다.
 		}
-		finishFailed(job, workerId, null, resolved.errorCode(), messageFor(resolved));
+		finishFailed(job, workerId, stageProgress, resolved.errorCode(), messageFor(resolved));
 	}
 
 	/** 실패 확정 — {@code data_source} 와 {@code sync_job} 양쪽. */
@@ -419,18 +423,20 @@ public class SyncJobWorker {
 			String errorCode, String message) {
 
 		Instant now = clock.instant();
-		transaction.executeWithoutResult(status -> dataSourceCollection.recordFailedCollection(
-				job.businessId(), job.dataSourceId(), errorCode, message, now));
-
-		log.warn("수집 실패로 확정한다. 원인=COLLECTION_FAILED jobId={} attempt={}/{} code={}",
-				job.publicId(), job.attemptNo(), job.maxRetries(), errorCode);
-		int updated = transaction.execute(status -> jobs.completeFailure(
-				job.publicId(), workerId, job.attemptNo(), stageProgress, errorCode, message, now));
-		if (updated == 0) {
-			// 상한을 다 쓴 경우 completeFailure 는 통과한다 — 술어가 attempt 상한과 무관하다.
-			// 0 이면 자격을 잃은 것이므로 재시도 상한 경로도 한 번 시도한다.
-			jobs.failRetriesExhausted(job.publicId(), workerId, job.attemptNo(), stageProgress,
-					errorCode, message, now);
+		int updated = transaction.execute(status -> {
+			int completed = jobs.completeFailure(job.publicId(), workerId, job.attemptNo(),
+					stageProgress, errorCode, message, now);
+			if (completed > 0) {
+				dataSourceCollection.recordFailedCollection(
+						job.businessId(), job.dataSourceId(), errorCode, message, now);
+			}
+			return completed;
+		});
+		if (updated > 0) {
+			log.warn("수집 실패로 확정한다. 원인=COLLECTION_FAILED jobId={} attempt={}/{} code={}",
+					job.publicId(), job.attemptNo(), job.maxRetries(), errorCode);
+		} else {
+			log.info("실패 기록이 거부됐다 — 이미 자격을 잃은 워커다 jobId={}", job.publicId());
 		}
 	}
 

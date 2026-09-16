@@ -1,5 +1,22 @@
 # 현재 개발 기준
 
+## 2026-09-16 13:19 KST · S15P21A308-300 공개 카드 API 리뷰 수정·Develop 통합
+
+MR 소스 `a6bedc77` 기준으로 CARD-01 중첩 공개 Schema·직접 효과·기간 범위, 잘못된 효과 입력의
+400 처리, Gateway OpenAPI/프런트 생성 타입, 큰 페이지 오버플로우를 보완했다. 미합의 카탈로그 의미와
+계약 `REVIEW`, 미완성 카드 허용 규칙은 유지했다. CARD-06 자동 배치 없는 응답의 선택 `optimizationId`도
+생성 타입과 맞췄다. CARD-05·프런트 화면 실연동을 새로 구현한 것은 아니다.
+
+사용자 승인으로 Develop `e070616f`를 통합했다. V20·V21 마이그레이션 검증을 모두 보존했고,
+Develop 사용자 문맥 테스트의 신규 생성자 인자 누락은 테스트에서만 수정했다(통합 커밋 `c6974ef`).
+관련 서버 전체 **1,630건**(Gateway 336 / Simulation 1,294), 프런트 **637건**, 두 bootJar와
+타입 검사·프런트 빌드가 통과했다. 서버 테스트는 캐시 재사용이 아닌 새 실행이며 Docker 통합 테스트를 포함한다.
+최종 수정 후 Gateway 전체·OpenAPI 추출·타입 생성·타입 검사·프런트 빌드를 다시 수행했다.
+
+검증 문서를 포함해 기존 작업 원격 브랜치에 커밋·푸시하는 범위다. 원격 MR 병합·배포·Jira 상태 변경은
+하지 않는다. 브라우저 E2E와 원격 CI는 미실행이다. 상세는
+[공개 카드 API 리뷰 보완 검증](reviews/2026-09-16-card-public-api-review-fixes.md)을 따른다.
+
 ## 2026-09-16 12:16 KST · S15P21A308-258 / MR !134 Develop 충돌 해결·DB 재검증
 
 사용자 요청으로 작업 HEAD `dbf9aef`에 Develop `9e43e48`을 로컬 `--no-commit` 병합했다.
@@ -56,6 +73,27 @@ Docker 기동은 복구했지만 4.91.0 정상 재시작에서 `sailor-ingest.so
 발행 전 fetch한 Develop `be7976a`는 공통 조상보다 6커밋 앞서며 CI/프런트 관련 변경이다.
 이를 임의 병합하지 않는다. 같은 소스로 테스트·bootJar 명령을 재확인했고 7개 task가 UP-TO-DATE였다.
 관련 검증 문서를 함께 커밋하며 원격 MR 병합·Jira 수동 변경·배포는 포함하지 않는다.
+
+## 2026-09-15 · S15P21A308-300 / CARD-01~08 공개 API 배선 (레인 B 백엔드)
+
+사용자가 카드 두 레인의 병렬 진행과 레인 B 의 결정 ①~⑦([Spec](specs/2026-09-15-card-public-api-and-editor-fe010.md) §결정 기록)을 확정했다.
+FR-SCN-003·004·006·007·009·013·014·015·016·017·020·026, FR-SIM-021, NFR-034 범위다.
+브랜치 `feature/be-card-public-api-S15P21A308-300`(worktree `.worktrees/300-be`), 구현 커밋 `e40270a`, 기준 Develop `ed61a16`.
+구현 뒤 fetch 한 Develop `453428b`(290 알림·247 FE-006 등 9커밋)를 `39509e0` 로 병합했다 — 코드 충돌 없음
+(`gateway/common/error/ErrorCode.java` 는 290 의 `ALERT_NOT_FOUND` 와 자동 병합).
+저장 계층(BE-029~031)은 있었고 공개 HTTP 표면만 없었다 — Simulation 에 CARD-01~04 내부 Controller 를 `InternalContext` 헤더 방식으로
+신설하고, Gateway 에 CARD-01~08 공개 라우트를 438(REC) 패턴으로 얹었다. `common/web/InternalRestSupport` 로 4xx 매핑·타임아웃 팩토리를
+뽑아 438 클라이언트를 이관했고, 공개 효과 어휘 ↔ 저장 어휘 어댑터는 `CardEffectPayload` 한 곳이며 표는
+[효과 계약](api-spec/card-effect.md) §저장 어휘 매핑이다. DB 변경은 없다.
+
+병합 전 직접 실행한 테스트: Gateway 전체 31 suites / 258 tests, Simulation `card.*` 150 tests(Testcontainers PostgreSQL) + 신규 28 tests,
+실패·오류·생략 0. 438 의 `RecurringCandidateGatewayTest` 12건은 무수정으로 통과해 이관이 동작을 바꾸지 않았음을 증명한다.
+병합 후 재실행: Gateway 전체 32 suites / 324 tests, Simulation `card.*` 13 suites / 165 tests(Testcontainers), 실패·오류·생략 0 — 290 의 `ErrorCode` 2줄 추가는 카드 경로에 영향이 없다.
+두 서비스를 함께 띄운 왕복·공개 HTTP·브라우저는 미검증이다(가짜 하류 서버로 경로·헤더·본문 조립만 확인).
+CARD-05 와 CARD-02 `Idempotency-Key` 재사용 저장은 후속 이슈로 뺐고, 내부 5xx 코드는 Gateway 에서 `SERVICE_UNAVAILABLE` 로 합쳐진다.
+`card.md` CARD 상태는 `REVIEW` 그대로다 — `READY` 는 담당자 합의 몫이다.
+푸시·MR 병합·Jira 상태 변경·배포는 이번 요청 범위가 아니다.
+
 
 ## 2026-09-15 15:42 KST · S15P21A308-290 / BE-045 최신 병합·발행 전 검증
 
@@ -1236,6 +1274,34 @@ v1.5 API는 23개 카테고리에 124건이 등록되어 있다.
 `REVIEW` API를 최종 계약으로 가정한 FE·BE 병렬 구현, `DEPRECATED` API 신규 구현, 과거 프로토타입만 근거로 한 기능 추가는 시작하지 않는다.
 
 **대화 내역 저장을 전제한 구현도 시작하지 않는다** (`OQ-011`) — 대화 목록·복원·삭제 화면, `AI_ANSWER` Job 폴링·재시도 UI, `ai_conversation` 계열 테이블 접근이 여기 해당한다. 프로토타입 v7에 남아 있는 관련 화면은 폐기된 설계다.
+
+## 2026-09-16 10:56 KST · S15P21A308-353 / INF-006-1 외부 실패 격리·수집 재시도 보완
+
+후속 사전 점검(2026-09-16 12:54 KST): 아래는 구현 당시 기록이다. 최신 Develop `d2b20054`와
+MR !135·!136·!137·!138의 순차 반영을 Git tree로 계산했다. 이 353 기록을 기존 문서의 독립된 위치로
+옮겨 맨 위 기록 충돌을 제거했고 원문은 보존했다. 선행 MR의 마이그레이션 테스트 2개·생성 API 타입
+충돌은 별도로 남는다. 실제 병합·제품 실행 없이 확인한 범위와 SHA는 [후속 검증](reviews/2026-09-16-external-failure-isolation-verification.md#선행-mr-순차-병합-사전-점검--2026-09-16-1254-kst)을 따른다.
+
+Develop `be7976a`에서 `feature/infra-external-failure-isolation-S15P21A308-353` 로컬 브랜치로 진행했다.
+Financial batch의 Outbox 발행·금융 수집·lease 복구를 전용 스케줄러로 분리하고 POS 파일 정규화는 별도 기본 스케줄러를 쓴다(NFR-015·016, OI-048).
+모든 계좌가 실패하면 재시도 불가 오류를 우선해 불필요한 자동 반복을 막고, 종료 시 계좌별 오류 기록을 보존한다.
+Job 완료 선점과 소스 상태 갱신을 같은 트랜잭션으로 묶어 복구 후 이전 워커가 소스 상태·마지막 성공 시각을 덮어쓰지 못하게 했다.
+기존 유한 재시도·부분 성공·저장 데이터 조회·AI 실패 시 확정 수치 반환·Import 복구는 재사용한다.
+
+이번 직접 검증: Docker PostgreSQL·Redis 기반 Financial 241 suites / **1,505 tests**, 실패·오류·skip 0, bootJar 성공.
+새 장애 검사 7개와 기존 AI 진단 42개·Import 73개가 포함되며, 프론트 Import 17개도 통과했다.
+실제 금융/LLM/Toss 장애 주입이나 배포 검증은 아니며, DS·SYNC의 Gateway 공개 라우팅/프론트 실호출은 기준 Develop에 없어 NFR-016 전체 화면 E2E는 남는다.
+공개 API·DB/이벤트 구조·고정 아키텍처·UI 변경은 없다. MR 생성·병합·Jira Done 처리는 하지 않았다.
+11:02 KST 사용자 커밋·푸시 요청에 따른 직전 점검: 최신 Develop은 같은 `be7976a`이며 회귀·아키텍처 26개와 bootJar를 다시 실행해 통과했다.
+제품 코드는 위 전체 검증 후 변경하지 않았고 검증 문서를 함께 게시 범위에 포함한다. NFR-016 공개 연결 인수조건이 남아 Draft MR 인계를 준비한다.
+[Spec](specs/2026-09-16-external-failure-isolation-inf006-1.md) · [검증 기록](reviews/2026-09-16-external-failure-isolation-verification.md).
+
+선행 상태도 새로 확인했다. S15P21A308-424 / NFR-026은 MR !130 병합이 Develop `be7976a`에 있고,
+GitLab의 **Pipelines must succeed**를 켜고 skipped pipeline 허용은 끈 상태로 저장 성공을 확인했다.
+기존 !133에서 `Pipeline must succeed` 병합 차단을 확인했다. 조회 당시 !133·!134·!135는 pipeline 0건이므로
+각 소스 브랜치에 최신 CI 구성을 반영하고 성공 파이프라인을 만들어야 한다. 다른 사람의 MR/브랜치는 수정하지 않았다.
+Docker 4.91.0 / Engine 29.8.0이 이미 정상 실행 중인 것을 확인해 이번 테스트에 사용했다. 이번 작업에서 Docker를 복구한 것은 아니다.
+루트 418·기존 241 미커밋 작업과 무관한 `ai.zip`은 보존했다.
 
 ## 최근 수정·검증
 

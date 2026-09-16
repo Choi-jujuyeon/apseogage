@@ -23,10 +23,9 @@ import org.springframework.stereotype.Component;
  * {@code ON CONFLICT DO NOTHING} 이고, 진 쪽은 "이미 있다" 로 센다 —
  * {@code PendingPosNormalizationReader} 주석 참고.
  *
- * <h2>Outbox 스케줄러와 실행 슬롯을 나눠 쓴다</h2>
- * {@code @Scheduled} 기본 풀이 1스레드라 Outbox 발행이 블록하면 이 스윕도 같이 멈춘다.
- * 수집 스윕에서 이미 겪은 문제이고 open-issues OI-048 에 있다. 이 스윕은 지연에 관대하지만
- * 같은 원인으로 멈춘다는 사실은 같다.
+ * <h2>외부 호출과 실행 자원을 분리한다</h2>
+ * 기본 taskScheduler는 내부 DB 작업에 쓰고 Outbox·외부 수집·lease 복구는 각 전용
+ * 스케줄러를 쓴다. 외부 대기로 파일 정규화가 함께 멈추지 않는다 (OI-048).
  */
 @Component
 @ConditionalOnProperty(name = "apseogage.transaction.normalization-scheduler.enabled", havingValue = "true")

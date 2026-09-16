@@ -134,8 +134,12 @@ class ContextHeaderSpoofingTest {
 	}
 
 	/**
-	 * {@code X-Business-Id}·{@code X-Store-Id} 는 아직 어느 내부 호출에도 싣지 않는다.
-	 * 싣게 되는 날 이 테스트가 먼저 깨지도록 지금 고정해 둔다 — 그때가 위험이 생기는 시점이다.
+	 * 인바운드 위조 {@code X-Business-Id}·{@code X-Store-Id} 가 사업장 Ownership 판정을 뒤집지 못한다.
+	 *
+	 * <p>이 테스트는 {@code BusinessGatewayController} 하나만 엮으므로 <b>나가는</b> 내부 호출은 보지 못한다.
+	 * REC(438)·CARD(300) 경로는 이제 두 헤더를 실제로 싣는다 — 그 값이 위조가 아니라 판정값인지는
+	 * {@code RecurringCandidateGatewayTest}·{@code CardGatewayTest} 가 가짜 하류 서버로 단언한다.
+	 * 새 프록시 컨트롤러가 생기면 그쪽 테스트에 같은 케이스를 둔다. 여기가 자동으로 깨지지는 않는다.
 	 */
 	@ParameterizedTest(name = "[{index}] {0}")
 	@DisplayName("위조한 사업장·매장 헤더는 Ownership 판정을 뒤집지 못한다")

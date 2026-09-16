@@ -51,7 +51,8 @@ public class QueuedSyncDispatchScheduler {
 		this.worker = worker;
 	}
 
-	@Scheduled(fixedDelayString = "${apseogage.sync.dispatch-sweep-interval-ms:10000}")
+	@Scheduled(fixedDelayString = "${apseogage.sync.dispatch-sweep-interval-ms:10000}",
+			scheduler = "financialSyncScheduler")
 	public void sweep() {
 		for (Long dataSourceId : jobs.findDataSourceIdsWithQueued(Limit.of(BATCH_SIZE))) {
 			dispatchOne(dataSourceId);

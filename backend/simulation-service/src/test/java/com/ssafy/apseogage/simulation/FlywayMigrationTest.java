@@ -55,7 +55,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (22개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (23개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -66,7 +66,8 @@ class FlywayMigrationTest {
 			rs.next();
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(22);
+					// V20 이 scenario_card_idempotency 를 추가했다 (CARD-02 멱등, S15P21A308-300).
+					.isEqualTo(23);
 		}
 	}
 
@@ -75,7 +76,7 @@ class FlywayMigrationTest {
 	void keyTablesExist() throws Exception {
 		try (Connection c = dataSource.getConnection()) {
 			for (String t : new String[] {"scenario", "simulation_job", "job_idempotency_key",
-					"outbox_event", "processed_event"}) {
+					"scenario_card_idempotency", "outbox_event", "processed_event"}) {
 				try (PreparedStatement ps = c.prepareStatement(
 						"SELECT 1 FROM information_schema.tables"
 								+ " WHERE table_schema = ? AND table_name = ?")) {

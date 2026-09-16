@@ -6,6 +6,7 @@ import com.ssafy.apseogage.simulation.card.application.CardValidationService;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService.TimelineMove;
 import com.ssafy.apseogage.simulation.card.domain.*;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardIdempotencyRepository;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy.ProfileType;
@@ -46,8 +47,10 @@ class CardStorageServiceTest {
         @Bean DataSourceTransactionManager transactionManager(DataSource source) { return new DataSourceTransactionManager(source); }
         @Bean JdbcCardSnapshotRepository cards(DataSource source) { return new JdbcCardSnapshotRepository(source); }
         @Bean JdbcScenarioVersionRepository versions(DataSource source) { return new JdbcScenarioVersionRepository(source); }
-        @Bean CardStorageService service(JdbcCardSnapshotRepository cards, JdbcScenarioVersionRepository versions) {
-            return new CardStorageService(cards, versions, Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
+        @Bean JdbcCardIdempotencyRepository idempotency(DataSource source) { return new JdbcCardIdempotencyRepository(source); }
+        @Bean CardStorageService service(JdbcCardSnapshotRepository cards, JdbcScenarioVersionRepository versions,
+                JdbcCardIdempotencyRepository idempotency) {
+            return new CardStorageService(cards, versions, idempotency, Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
         }
         @Bean CardValidationService validation(CardStorageService service) { return new CardValidationService(service); }
     }
@@ -105,6 +108,18 @@ class CardStorageServiceTest {
                         new CardSnapshot.ExecutionMonth(YearMonth.of(2026,12),"USER_SELECTED",true,NOW,"chosen again",1,NOW)))
                 .allowedMonths(List.of()).build();
     }
+    /**
+     * 기존 단언을 그대로 두기 위한 도우미 — CARD-02 멱등 기록(Spec 결정 ⑧)이 붙으면서
+     * {@code add} 가 키·해시를 받고 {@link CardStorageService.Creation} 을 돌려주게 됐다.
+     *
+     * <p><b>호출마다 다른 키를 준다.</b> 같은 키를 재사용하면 이 클래스의 "두 번째 카드를 만든다"
+     * 류 검증이 재사용(200)으로 바뀌어 검증 대상이 달라진다. 멱등성 자체는
+     * {@link CardIdempotencyTest} 가 따로 검증한다.
+     */
+    static CardStorageService.Snapshot addCard(Scope scope, String scenarioId, long expectedVersion, CardSnapshot input) {
+        String key = UUID.randomUUID().toString();
+        return service.add(scope, scenarioId, expectedVersion, input, key, "hash-" + key).snapshot();
+    }
     static CardPatch.CardPatchBuilder patch() { return CardPatch.builder(); }
     static <T> CardPatch.Change<T> change(T value) { return CardPatch.Change.of(value); }
     void fails(ErrorCode code, org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
@@ -112,7 +127,7 @@ class CardStorageServiceTest {
     }
 
     @Test void preflightReadsPersistedIncompleteInputWithoutCreatingAVersion() {
-        var saved = service.add(SCOPE, "scn_test", 1, input().toBuilder().runDurationMonths(null).build());
+        var saved = addCard(SCOPE, "scn_test", 1, input().toBuilder().runDurationMonths(null).build());
         String id = saved.cards().getFirst().cardId();
         var validation = context.getBean(CardValidationService.class);
         var result = validation.checkCurrentInputs(SCOPE, "scn_test", 2, YearMonth.of(2026, 9),
@@ -125,7 +140,7 @@ class CardStorageServiceTest {
     }
 
     @Test void preflightRejectsStaleVersionAndHidesOtherBusinessAndStore() {
-        service.add(SCOPE, "scn_test", 1, input());
+        addCard(SCOPE, "scn_test", 1, input());
         var validation = context.getBean(CardValidationService.class);
         var base = YearMonth.of(2026, 9);
         var origin = Map.<String, CardExecutionValidator.InputOrigin>of();
@@ -136,7 +151,7 @@ class CardStorageServiceTest {
     }
 
     @Test void preflightUsesCallerFixedMonthAndPreservesReadyStorageStatusOnPeriodError() {
-        var saved = service.add(SCOPE, "scn_test", 1, input());
+        var saved = addCard(SCOPE, "scn_test", 1, input());
         String id = saved.cards().getFirst().cardId();
         var validation = context.getBean(CardValidationService.class);
         assertThat(validation.checkCurrentInputs(SCOPE, "scn_test", 2, YearMonth.of(2026, 9),
@@ -149,9 +164,9 @@ class CardStorageServiceTest {
     }
 
     @Test void preflightClassifiesMixedLegacyAndCurrentCardsSeparatelyWithoutDefaults() {
-        var old = service.add(SCOPE, "scn_test", 1, input().toBuilder().runDurationMonths(null).build());
+        var old = addCard(SCOPE, "scn_test", 1, input().toBuilder().runDurationMonths(null).build());
         String legacyId = old.cards().getFirst().cardId();
-        var mixed = service.add(SCOPE, "scn_test", 2, input().toBuilder().runDurationMonths(null).build());
+        var mixed = addCard(SCOPE, "scn_test", 2, input().toBuilder().runDurationMonths(null).build());
         String newId = mixed.cards().stream().map(CardSnapshot::cardId).filter(id -> !id.equals(legacyId)).findFirst().orElseThrow();
         var validation = context.getBean(CardValidationService.class);
         var result = validation.checkCurrentInputs(SCOPE, "scn_test", 3, YearMonth.of(2026, 9),
@@ -164,7 +179,7 @@ class CardStorageServiceTest {
         assertThat(service.read(SCOPE, "scn_test")).isEqualTo(mixed);
     }
     @Test void addsAndReadsBothIndependentEffectsWithServerIds() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         assertThat(saved.scenarioVersion()).isEqualTo(2);
         var card = saved.cards().getFirst();
         assertThat(card.cardId()).startsWith("card_");
@@ -179,8 +194,8 @@ class CardStorageServiceTest {
         assertThat(service.readVersion(SCOPE,"scn_test",1).cards()).isEmpty();
     }
     @Test void editsOnlyTargetAndPreservesEveryOldVersionAndEffectId() {
-        var first = service.add(SCOPE,"scn_test",1,input());
-        var before = service.add(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
+        var first = addCard(SCOPE,"scn_test",1,input());
+        var before = addCard(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
         var card = before.cards().getFirst();
         var effects = new ArrayList<>(card.effects());
         effects.set(0,effects.getFirst().toBuilder().amount(2800000L).build());
@@ -194,7 +209,7 @@ class CardStorageServiceTest {
         assertThat(service.readVersion(SCOPE,"scn_test",3)).isEqualTo(before);
     }
     @Test void lockDisableAndDeleteKeepHistoricalValues() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         String id = saved.cards().getFirst().cardId();
         var locked = service.update(SCOPE,"scn_test",2,id,patch().locked(change(true)).enabled(change(false)).build());
         assertThat(locked.cards().getFirst().status()).isEqualTo("INACTIVE");
@@ -206,7 +221,7 @@ class CardStorageServiceTest {
         assertThat(service.readVersion(SCOPE,"scn_test",3)).isEqualTo(locked);
     }
     @Test void rejectsMovingLockedCardWithoutUnlocking() {
-        var saved = service.add(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
+        var saved = addCard(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
         var id = saved.cards().getFirst().cardId();
         fails(ErrorCode.CARD_LOCKED, () -> service.update(SCOPE,"scn_test",2,id,patch().executionMonths(change(List.of())).build()));
         assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
@@ -215,7 +230,7 @@ class CardStorageServiceTest {
         assertThat(unlocked.cards().getFirst().status()).isEqualTo("INCOMPLETE");
     }
     @Test void preservesMissingAndExplicitZeroAndPatchOmission() {
-        var saved = service.add(SCOPE,"scn_test",1,input().toBuilder()
+        var saved = addCard(SCOPE,"scn_test",1,input().toBuilder()
                 .effects(List.of(direct().toBuilder().amount(null).startOffsetMonth(null).build()))
                 .runDurationMonths(null).executionMonths(List.of()).build());
         var card = saved.cards().getFirst();
@@ -228,7 +243,7 @@ class CardStorageServiceTest {
         assertThat(service.readVersion(SCOPE,"scn_test",2)).isEqualTo(saved);
     }
     @Test void omittedEffectsKeepAllValuesAndExplicitNullClearsNullablePeriod() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         var card = saved.cards().getFirst();
         var edited = service.update(SCOPE,"scn_test",2,card.cardId(),patch().runDurationMonths(change(null)).title(change("Edited")).build());
         assertThat(edited.cards().getFirst().effects()).isEqualTo(card.effects());
@@ -236,25 +251,25 @@ class CardStorageServiceTest {
         assertThat(edited.cards().getFirst().status()).isEqualTo("INCOMPLETE");
     }
     @Test void wrongScopeScenarioCardAndEffectAreHidden() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         String id = saved.cards().getFirst().cardId();
         fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.read(new Scope(7,78,42),"scn_test"));
         fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.read(new Scope(7,77,43),"scn_test"));
         fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.update(SCOPE,"scn_other",2,id,patch().title(change("No")).build()));
         fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.delete(SCOPE,"scn_test",2,"card_other"));
-        var second = service.add(SCOPE,"scn_test",2,input());
+        var second = addCard(SCOPE,"scn_test",2,input());
         var foreign = second.cards().get(1).effects().getFirst();
         fails(ErrorCode.RESOURCE_NOT_FOUND, () -> service.update(SCOPE,"scn_test",3,id,patch().effects(change(List.of(foreign))).build()));
         assertThat(service.read(SCOPE,"scn_test")).isEqualTo(second);
     }
     @Test void rejectsNegativeValuesAndMalformedEffectsWithoutVersionAdvance() {
-        fails(ErrorCode.VALIDATION_ERROR, () -> service.add(SCOPE,"scn_test",1,input().toBuilder()
+        fails(ErrorCode.VALIDATION_ERROR, () -> addCard(SCOPE,"scn_test",1,input().toBuilder()
                 .effects(List.of(direct().toBuilder().amount(-1L).build())).build()));
-        fails(ErrorCode.VALIDATION_ERROR, () -> service.add(SCOPE,"scn_test",1,input().toBuilder().effects(List.of()).build()));
+        fails(ErrorCode.VALIDATION_ERROR, () -> addCard(SCOPE,"scn_test",1,input().toBuilder().effects(List.of()).build()));
         assertThat(service.read(SCOPE,"scn_test").scenarioVersion()).isEqualTo(1);
     }
     @Test void replacingEffectsDropsOmittedOnesOnlyInNewVersionAndNewEffectsGetIds() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         var card = saved.cards().getFirst();
         var edited = service.update(SCOPE,"scn_test",2,card.cardId(),patch().effects(change(List.of(card.effects().getFirst(),butterfly()))).build());
         assertThat(edited.cards().getFirst().effects().get(1).effectId()).isNotEqualTo(card.effects().get(1).effectId());
@@ -265,7 +280,7 @@ class CardStorageServiceTest {
         try (var executor = Executors.newFixedThreadPool(2)) {
             Callable<String> command = () -> {
                 barrier.await(10,TimeUnit.SECONDS);
-                try { service.add(SCOPE,"scn_test",1,input()); return "OK"; }
+                try { addCard(SCOPE,"scn_test",1,input()); return "OK"; }
                 catch (BusinessException e) { return e.errorCode().name(); }
             };
             var first = executor.submit(command); var second = executor.submit(command);
@@ -276,7 +291,7 @@ class CardStorageServiceTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_version",Long.class)).isEqualTo(2);
     }
     @Test void databaseFailureRollsBackVersionCardsAndPointer() {
-        assertThatThrownBy(() -> service.add(SCOPE,"scn_test",1,input().toBuilder().guidanceSnapshot("not-json").build()))
+        assertThatThrownBy(() -> addCard(SCOPE,"scn_test",1,input().toBuilder().guidanceSnapshot("not-json").build()))
                 .isInstanceOf(org.springframework.dao.DataAccessException.class);
         assertThat(service.read(SCOPE,"scn_test").scenarioVersion()).isEqualTo(1);
         assertThat(service.read(SCOPE,"scn_test").cards()).isEmpty();
@@ -286,7 +301,7 @@ class CardStorageServiceTest {
     @Test void copiesVersionPolicyAndSearchConstraintsWithoutChangingOriginal() {
         String original = jdbc.queryForObject("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id','snapshot_name'])::text FROM simulation.scenario_version v",String.class);
         String policy = jdbc.queryForObject("SELECT (to_jsonb(p)-ARRAY['search_policy_id','scenario_version_id'])::text FROM simulation.search_policy p",String.class);
-        service.add(SCOPE,"scn_test",1,input());
+        addCard(SCOPE,"scn_test",1,input());
         assertThat(jdbc.queryForList("SELECT (to_jsonb(v)-ARRAY['scenario_version_id','version_no','created_at','created_by_user_id','snapshot_name'])::text FROM simulation.scenario_version v",String.class))
                 .containsExactly(original,original);
         assertThat(jdbc.queryForList("SELECT snapshot_name FROM simulation.scenario_version ORDER BY version_no",String.class))
@@ -297,12 +312,12 @@ class CardStorageServiceTest {
     @Test void savedActiveArchivedCannotBeEditedUntilLifecycleContractIsReady() {
         for (String status : List.of("SAVED","ACTIVE","ARCHIVED")) {
             jdbc.update("UPDATE simulation.scenario SET status=?",status);
-            fails(ErrorCode.VALIDATION_ERROR, () -> service.add(SCOPE,"scn_test",1,input()));
+            fails(ErrorCode.VALIDATION_ERROR, () -> addCard(SCOPE,"scn_test",1,input()));
             assertThat(service.read(SCOPE,"scn_test").scenarioVersion()).isEqualTo(1);
         }
     }
     @Test void legacyNullMetadataIsReadableAndNotInventedOnOtherCardEdit() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         jdbc.update("UPDATE simulation.scenario_card_effect SET effect_role=NULL,enabled=NULL,rate_basis=NULL,period_anchor=NULL");
         var legacy = service.read(SCOPE,"scn_test").cards().getFirst();
         assertThat(legacy.effects().getFirst().enabled()).isNull();
@@ -311,13 +326,13 @@ class CardStorageServiceTest {
         assertThat(edited.cards().getFirst().status()).isEqualTo("INCOMPLETE");
     }
     @Test void duplicateEffectIdsCannotBeUsedTwice() {
-        var saved = service.add(SCOPE,"scn_test",1,input());
+        var saved = addCard(SCOPE,"scn_test",1,input());
         var card = saved.cards().getFirst(); var effect = card.effects().getFirst();
         fails(ErrorCode.VALIDATION_ERROR, () -> service.update(SCOPE,"scn_test",2,card.cardId(),patch().effects(change(List.of(effect,effect))).build()));
         assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
     }
     @Test void explicitlyConfirmsCardWithoutRewritingOldConfirmation() {
-        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().userConfirmed(false).build());
+        var saved=addCard(SCOPE,"scn_test",1,input().toBuilder().userConfirmed(false).build());
         assertThat(saved.cards().getFirst().status()).isEqualTo("INCOMPLETE");
         var updated=service.update(SCOPE,"scn_test",2,saved.cards().getFirst().cardId(),patch().userConfirmed(change(true)).build());
         assertThat(updated.cards().getFirst().status()).isEqualTo("READY");
@@ -346,7 +361,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineStoresNonContiguousMonthsAsUserSelectedWithoutFillingGaps() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",
                 List.of(YearMonth.of(2027,3),YearMonth.of(2026,11),YearMonth.of(2027,1)),List.of(),2);
@@ -361,7 +376,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineKeepsExecutionAndAllowedMonthsTogetherForAutoPlacedCards() {
-        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().scheduleMode("AUTO_PLACED")
+        var saved=addCard(SCOPE,"scn_test",1,input().toBuilder().scheduleMode("AUTO_PLACED")
                 .executionMonths(List.of()).allowedMonths(List.of()).build());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"AUTO_PLACED",
@@ -374,8 +389,8 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineStoresOperatingPolicyAndLeavesUntouchedCardsUnchanged() {
-        var first=service.add(SCOPE,"scn_test",1,input());
-        var withSecond=service.add(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
+        var first=addCard(SCOPE,"scn_test",1,input());
+        var withSecond=addCard(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
         var target=withSecond.cards().getFirst();
         var untouched=withSecond.cards().get(1);
         var move=new TimelineMove(target.cardId(),"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
@@ -386,7 +401,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineWithoutPolicyKeepsPreviousOperatingPolicyUnchanged() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var before=operatingPolicyJsonAt(saved.scenarioVersion());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
@@ -395,7 +410,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineCanChangeOperatingPolicyAloneWithoutTouchingCardSchedule() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(),maxRevenue());
         assertThat(after.scenarioVersion()).isEqualTo(3);
         assertThat(after.cards().getFirst().executionMonths()).isEqualTo(saved.cards().getFirst().executionMonths());
@@ -403,7 +418,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineRejectsVersionConflictWithoutCreatingNewVersion() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
         fails(ErrorCode.VERSION_CONFLICT, () -> service.applyTimeline(SCOPE,"scn_test",1,List.of(move),null));
@@ -412,7 +427,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineRejectsMovingLockedCardWithoutUnlocking() {
-        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
+        var saved=addCard(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2027,6)),List.of(),1);
         fails(ErrorCode.CARD_LOCKED, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
@@ -422,7 +437,7 @@ class CardStorageServiceTest {
     // --- BE-034 §구현범위 4: AUTO_PLACED 실행 월의 허용 월 소속 저장 시점 검증 ---
 
     @Test void applyTimelineRejectsAutoPlacedExecutionMonthOutsideAllowedMonths() {
-        var saved=service.add(SCOPE,"scn_test",1,input().toBuilder().scheduleMode("AUTO_PLACED")
+        var saved=addCard(SCOPE,"scn_test",1,input().toBuilder().scheduleMode("AUTO_PLACED")
                 .executionMonths(List.of()).allowedMonths(List.of()).build());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"AUTO_PLACED",
@@ -433,7 +448,7 @@ class CardStorageServiceTest {
 
     @Test void applyTimelineAllowsUserSelectedExecutionMonthOutsideAllowedMonths() {
         // allowedMonths 는 AUTO_PLACED 전용 제약이다 — USER_SELECTED 는 직접 고른 월이라 적용하지 않는다.
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",
                 List.of(YearMonth.of(2027,6)),List.of(YearMonth.of(2026,11)),1);
@@ -443,7 +458,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineRejectsDuplicateCardIdInMoves() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         var moveA=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
         var moveB=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2027,1)),List.of(),1);
@@ -455,7 +470,7 @@ class CardStorageServiceTest {
     // --- REVIEW HIGH-2/3/5, MEDIUM-1/2 fixes ---
 
     @Test void applyTimelineRejectsDuplicateExecutionMonthsInsteadOfSilentlyMerging() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",
                 List.of(YearMonth.of(2026,11),YearMonth.of(2026,11)),List.of(),1);
@@ -464,7 +479,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineRejectsOverlappingRuns() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         // runDurationMonths=2 인데 시작 월 간격이 1개월 — 첫 회차가 끝나기 전에 다음 회차가 시작한다.
         var move=new TimelineMove(cardId,"USER_SELECTED",
@@ -474,7 +489,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineAcceptsBackToBackRunsExactlyAtDurationBoundary() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         // 간격이 정확히 runDurationMonths 면 겹치지 않는다 — 경계값은 유효하다.
         var move=new TimelineMove(cardId,"USER_SELECTED",
@@ -494,8 +509,8 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelinePreservesAiSummaryOfCardsNotInMoves() {
-        service.add(SCOPE,"scn_test",1,input());
-        var withThird=service.add(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
+        addCard(SCOPE,"scn_test",1,input());
+        var withThird=addCard(SCOPE,"scn_test",2,input().toBuilder().title("Second").build());
         var untouchedId=withThird.cards().getFirst().cardId();
         jdbc.update("UPDATE simulation.scenario_card SET ai_impact_summary='kept',ai_summary_status='READY' WHERE public_id=?",untouchedId);
         var touchedId=withThird.cards().get(1).cardId();
@@ -508,7 +523,7 @@ class CardStorageServiceTest {
     }
 
     @Test void applyTimelineClearsAiSummaryOnlyForCardsInMoves() {
-        var saved=service.add(SCOPE,"scn_test",1,input());
+        var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         jdbc.update("UPDATE simulation.scenario_card SET ai_impact_summary='stale',ai_summary_status='READY' WHERE public_id=?",cardId);
         var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2026,11)),List.of(),1);
