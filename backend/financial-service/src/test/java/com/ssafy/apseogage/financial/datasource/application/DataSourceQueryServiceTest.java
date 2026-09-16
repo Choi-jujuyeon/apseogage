@@ -11,6 +11,7 @@ import com.ssafy.apseogage.financial.datasource.domain.ConnectionStatus;
 import com.ssafy.apseogage.financial.datasource.domain.GapReason;
 import com.ssafy.apseogage.financial.datasource.domain.SourceKind;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
@@ -225,17 +226,71 @@ class DataSourceQueryServiceTest {
 	}
 
 	@Test
-	@DisplayName("NO_SOURCE_DATA gap 은 내지 않는다 — 판정 근거가 없다 (OI-029)")
-	void noSourceDataGapIsNeverEmitted() {
+	@DisplayName("개설일을 모르면 NO_SOURCE_DATA 를 내지 않는다 — V18 이전 계좌의 상태다 (BE-005)")
+	void noSourceDataGapNeedsTheOpeningDate() {
 		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",
 				"SSAFY_FINANCE");
-		fixtures.failedSyncJob(BUSINESS, id,
-				Instant.parse("2026-08-01T00:00:00Z"), Instant.parse("2026-08-31T00:00:00Z"));
+		// opened_at 을 비워 둔다. backfill 하지 않으므로 이 상태가 실제로 존재한다.
+		fixtures.account(BUSINESS, id, "110-***-****89", "신한은행", 1_000_000L);
+		fixtures.collectionRange(id,
+				OffsetDateTime.of(2025, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant(),
+				OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant());
 
 		assertThat(find(service.list(BUSINESS), "ds_bank").collectionGaps())
 				.extracting(gap -> gap.reason())
-				.containsAnyOf(GapReason.PROVIDER_LIMIT, GapReason.CONNECTION_FAILED)
-				.doesNotContainNull();
+				.doesNotContain(GapReason.NO_SOURCE_DATA)
+				.contains(GapReason.PROVIDER_LIMIT);
+	}
+
+	@Test
+	@DisplayName("개설 전 구간은 NO_SOURCE_DATA 로 갈라 나온다 (BE-005 · V18 · OI-029)")
+	void openingDateSplitsTheHeadGap() {
+		LocalDate openedAt = LocalDate.of(2024, 6, 1);
+		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",
+				"SSAFY_FINANCE");
+		fixtures.accountOpenedAt(BUSINESS, id, "110-***-****89", "신한은행", 1_000_000L, openedAt);
+		// 자료는 2025-09-01 부터다. 그 앞이 통째로 PROVIDER_LIMIT 이었던 자리다.
+		fixtures.collectionRange(id,
+				OffsetDateTime.of(2025, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant(),
+				OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant());
+
+		var gaps = find(service.list(BUSINESS), "ds_bank").collectionGaps();
+
+		// 계좌가 없던 기간과 제공자가 주지 않은 기간이 나뉜다. 사용자가 할 일이 다르다.
+		assertThat(gaps).anySatisfy(gap -> {
+			assertThat(gap.reason()).isEqualTo(GapReason.NO_SOURCE_DATA);
+			assertThat(gap.to()).as("개설일 자체는 계좌가 있던 날이다").isEqualTo(openedAt.minusDays(1));
+		});
+		assertThat(gaps).anySatisfy(gap -> {
+			assertThat(gap.reason()).isEqualTo(GapReason.PROVIDER_LIMIT);
+			assertThat(gap.from()).as("개설일부터는 계좌가 있었는데 자료가 없다").isEqualTo(openedAt);
+		});
+	}
+
+	@Test
+	@DisplayName("개설일을 모르는 계좌가 섞여 있으면 NO_SOURCE_DATA 를 내지 않는다")
+	void oneUnknownOpeningDateDisablesTheReason() {
+		LocalDate openedAt = LocalDate.of(2024, 6, 1);
+		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",
+				"SSAFY_FINANCE");
+		fixtures.accountOpenedAt(BUSINESS, id, "110-***-****89", "신한은행", 1_000_000L, openedAt);
+		// 같은 소스의 두 번째 계좌는 개설일을 모른다. 그 계좌가 더 오래됐을 수 있으므로
+		// 첫 계좌의 개설일로 "그 전에는 계좌가 없었다" 고 단정할 수 없다.
+		jdbc.update("""
+				INSERT INTO financial.financial_account (
+				    business_id, data_source_id, external_account_id, bank_code, bank_name,
+				    account_number_masked, account_type, current_balance, is_primary,
+				    verification_status, created_at, updated_at)
+				VALUES (?, ?, 'acc-unknown', '088', '신한은행', '110-***-****77', 'CHECKING',
+				        0, false, 'VERIFIED', now(), now())
+				""", BUSINESS, id);
+		fixtures.collectionRange(id,
+				OffsetDateTime.of(2025, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant(),
+				OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant());
+
+		assertThat(find(service.list(BUSINESS), "ds_bank").collectionGaps())
+				.extracting(gap -> gap.reason())
+				.doesNotContain(GapReason.NO_SOURCE_DATA);
 	}
 
 	@Test

@@ -2,6 +2,7 @@ package com.ssafy.apseogage.financial.sync.infrastructure;
 
 import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountEntity;
 import java.time.Instant;
+import java.time.LocalDate;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -62,6 +63,8 @@ public interface FinancialAccountCollectionRepository
 	 * </ul>
 	 *
 	 * @param externalAccountId {@code AccountTokens} 가 만든 결정적 토큰. 계좌번호가 아니다
+	 * @param openedAt 제공자가 준 계좌 개설일 (BE-005 · V18). 주지 않으면 {@code null} 이고
+	 *     그 소스는 {@code NO_SOURCE_DATA} gap 을 내지 않는다 — 없는 근거로 사유를 붙이지 않는다
 	 * @return 1 이면 새로 만들었고, <b>0 은 이미 있다는 뜻으로 정상이다</b>
 	 */
 	@Modifying(clearAutomatically = true)
@@ -69,10 +72,10 @@ public interface FinancialAccountCollectionRepository
 			INSERT INTO financial.financial_account
 			  (business_id, data_source_id, store_id, external_account_id, bank_code, bank_name,
 			   account_number_masked, account_type, current_balance, is_primary,
-			   verification_status, last_synced_at, created_at, updated_at)
+			   verification_status, opened_at, last_synced_at, created_at, updated_at)
 			VALUES (:businessId, :dataSourceId, :storeId, :externalAccountId, :bankCode, :bankName,
 			        :accountNumberMasked, :accountType, :currentBalance, false,
-			        'UNVERIFIED', NULL, :now, :now)
+			        'UNVERIFIED', :openedAt, NULL, :now, :now)
 			ON CONFLICT (data_source_id, external_account_id) DO NOTHING
 			""")
 	int insertMissing(@Param("businessId") long businessId,
@@ -81,7 +84,41 @@ public interface FinancialAccountCollectionRepository
 			@Param("bankCode") String bankCode, @Param("bankName") String bankName,
 			@Param("accountNumberMasked") String accountNumberMasked,
 			@Param("accountType") String accountType, @Param("currentBalance") long currentBalance,
+			@Param("openedAt") LocalDate openedAt,
 			@Param("now") Instant now);
+
+	/**
+	 * 개설일이 비어 있는 계좌를 채운다 (BE-005 · V18 · OI-029).
+	 *
+	 * <h2>왜 따로 있는가</h2>
+	 * {@link #insertMissing} 은 새 행만 만든다 ({@code DO NOTHING}). V18 이전에 만들어진
+	 * 계좌는 그 경로로 영영 오지 않으므로, 그 행들의 {@code opened_at} 은 이 메서드가 아니면
+	 * 계속 {@code NULL} 이고 {@code NO_SOURCE_DATA} gap 도 계속 나오지 않는다.
+	 *
+	 * <h2>{@code IS NULL} 인 행에만 쓴다 — 덮어쓰지 않는다</h2>
+	 * 개설일은 바뀌지 않는 값이다. 제공자가 다른 값을 주기 시작했다면 그것은 갱신할 사실이
+	 * 아니라 조사할 사건이고, 조용히 덮으면 그 사건이 보이지 않는다.
+	 *
+	 * <p>{@code recordBalance} 와 달리 단조 증가 조건이 필요 없는 이유도 같다 — 늦게 도착한
+	 * 옛 조회가 덮을 값이 애초에 없다.
+	 *
+	 * <p>{@code businessId} 가 조건절에 있다. 파라미터로만 받고 WHERE 에 넣지 않으면
+	 * 격리가 호출자의 규율에 달린다 (NFR-007).
+	 *
+	 * @return 갱신 건수. <b>{@code 0} 은 정상이다</b> — 이미 채워져 있거나 타 사업장 계좌다
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query("""
+			UPDATE FinancialAccountEntity a
+			   SET a.openedAt = :openedAt,
+			       a.updatedAt = :now
+			 WHERE a.financialAccountId = :financialAccountId
+			   AND a.businessId = :businessId
+			   AND a.openedAt IS NULL
+			""")
+	int recordOpenedAt(@Param("businessId") long businessId,
+			@Param("financialAccountId") long financialAccountId,
+			@Param("openedAt") LocalDate openedAt, @Param("now") Instant now);
 
 	/**
 	 * 현재 잔액과 수집 시각을 반영한다.

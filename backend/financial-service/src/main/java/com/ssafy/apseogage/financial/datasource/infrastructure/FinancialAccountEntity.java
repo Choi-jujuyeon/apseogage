@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * {@code financial.financial_account} 한 행 — 계좌 소스의 잔액·마스킹 계좌번호.
@@ -75,6 +76,18 @@ public class FinancialAccountEntity {
 	@Column(name = "activated_at")
 	private Instant activatedAt;
 
+	/**
+	 * 제공자가 준 계좌 개설일 (BE-005 · V18 · FR-DATA-002).
+	 *
+	 * <p>{@code ds.md} 의 {@code collectionGaps[NO_SOURCE_DATA]} 판정 근거다 — 이 날 이전
+	 * 구간은 제공자가 주지 않은 것이 아니라 계좌가 없던 것이다.
+	 *
+	 * <p>V18 이전에 만들어진 행은 {@code null} 이고 backfill 하지 않는다. 다음 수집이
+	 * {@code null} 인 행에만 채운다 ({@code FinancialAccountCollectionRepository.recordOpenedAt}).
+	 */
+	@Column(name = "opened_at")
+	private LocalDate openedAt;
+
 	@Column(name = "last_synced_at")
 	private Instant lastSyncedAt;
 
@@ -125,6 +138,11 @@ public class FinancialAccountEntity {
 
 	public String verificationStatus() {
 		return verificationStatus;
+	}
+
+	/** 계좌 개설일. V18 이전 행과 제공자가 주지 않은 계좌는 {@code null} 이다. */
+	public LocalDate openedAt() {
+		return openedAt;
 	}
 
 	public Instant lastSyncedAt() {

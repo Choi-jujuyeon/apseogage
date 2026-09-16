@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.datasource.application;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicLong;
@@ -88,6 +89,24 @@ final class ApplicationFixtures {
 				VALUES (?, ?, ?, '088', ?, ?, 'CHECKING', ?, false, 'VERIFIED', ?, ?)
 				""", businessId, dataSourceId, "acc-" + dataSourceId, bankName, maskedNumber,
 				balance, ts(DEFAULT_NOW), ts(DEFAULT_NOW));
+	}
+
+	/**
+	 * 개설일을 아는 계좌 (BE-005 · V18).
+	 *
+	 * <p>{@link #account} 는 {@code opened_at} 을 비워 둔다 — V18 이전에 만들어진 행의
+	 * 상태이고 그쪽도 계속 검증해야 한다.
+	 */
+	void accountOpenedAt(long businessId, long dataSourceId, String maskedNumber, String bankName,
+			long balance, LocalDate openedAt) {
+		jdbc.update("""
+				INSERT INTO financial.financial_account (
+				    business_id, data_source_id, external_account_id, bank_code, bank_name,
+				    account_number_masked, account_type, current_balance, is_primary,
+				    verification_status, opened_at, created_at, updated_at)
+				VALUES (?, ?, ?, '088', ?, ?, 'CHECKING', ?, false, 'VERIFIED', ?, ?, ?)
+				""", businessId, dataSourceId, "acc-" + dataSourceId, bankName, maskedNumber,
+				balance, openedAt, ts(DEFAULT_NOW), ts(DEFAULT_NOW));
 	}
 
 	void loan(long businessId, long dataSourceId, String externalLoanId, String productName) {

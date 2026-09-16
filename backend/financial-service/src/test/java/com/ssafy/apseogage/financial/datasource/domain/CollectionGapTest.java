@@ -69,9 +69,35 @@ class CollectionGapTest {
 	}
 
 	@Test
-	@DisplayName("GapReason 에는 NO_SOURCE_DATA 가 없다 — opened_at 이 없어 판정할 수 없다 (OI-029)")
-	void noSourceDataIsNotAvailableYet() {
-		assertThat(GapReason.values())
-				.containsExactlyInAnyOrder(GapReason.PROVIDER_LIMIT, GapReason.CONNECTION_FAILED);
+	@DisplayName("계약이 정의한 세 사유를 전부 낸다 (BE-005 · V18 · OI-029 종결)")
+	void allThreeContractReasonsExist() {
+		// BE-003 은 opened_at 이 없어 둘만 냈다. V18 이 그 근거를 만들었다.
+		assertThat(GapReason.values()).containsExactlyInAnyOrder(
+				GapReason.PROVIDER_LIMIT, GapReason.CONNECTION_FAILED, GapReason.NO_SOURCE_DATA);
+	}
+
+	@Test
+	@DisplayName("개설일 앞 구간이 NO_SOURCE_DATA 다 — 제공자 미제공이 아니다 (BE-005)")
+	void beforeAccountOpenedCoversThePreOpeningHead() {
+		CollectionGap gap = CollectionGap.beforeAccountOpened(LOWER_BOUND, LocalDate.of(2024, 3, 15));
+
+		assertThat(gap.reason()).isEqualTo(GapReason.NO_SOURCE_DATA);
+		assertThat(gap.from()).isEqualTo(LOWER_BOUND);
+		// 개설일 자체는 계좌가 있던 날이라 gap 이 아니다.
+		assertThat(gap.to()).isEqualTo(LocalDate.of(2024, 3, 14));
+	}
+
+	@Test
+	@DisplayName("개설일을 모르면 NO_SOURCE_DATA 를 만들지 않는다 — 없는 근거로 사유를 붙이지 않는다")
+	void unknownOpeningDateProducesNoGap() {
+		// V18 이전에 만들어진 계좌 행이 이 상태다. backfill 하지 않으므로 실제로 존재한다.
+		assertThat(CollectionGap.beforeAccountOpened(LOWER_BOUND, null)).isNull();
+	}
+
+	@Test
+	@DisplayName("하한보다 먼저 열린 계좌는 NO_SOURCE_DATA 가 없다")
+	void accountOlderThanTheWindowHasNoGap() {
+		assertThat(CollectionGap.beforeAccountOpened(LOWER_BOUND, LocalDate.of(2020, 1, 1))).isNull();
+		assertThat(CollectionGap.beforeAccountOpened(LOWER_BOUND, LOWER_BOUND)).isNull();
 	}
 }
