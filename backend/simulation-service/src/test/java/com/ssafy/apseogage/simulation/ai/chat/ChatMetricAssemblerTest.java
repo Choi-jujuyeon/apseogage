@@ -237,18 +237,23 @@ class ChatMetricAssemblerTest {
 	class Skipped {
 
 		@Test
-		@DisplayName("COMMERCIAL_AREA_READ 는 매핑이 없어 출처를 만들지 않는다")
-		void commercialAreaProducesNothing() {
-			// Adapter 가 붙어 payload 가 와도 매핑을 추가하기 전에는 조립하지 않는다.
+		@DisplayName("증적 없는 외부 상권 payload 는 수치도 출처도 만들지 않는다")
+		void commercialAreaWithoutEvidenceProducesNothing() {
+			// BR-045 는 제공 기관·지역·기간·갱신 시점의 표시를 의무로 둔다. 숫자만 있고
+			// 증적이 없으면 사용자는 어느 동네·어느 시점 자료인지 모른 채 자기 가게와
+			// 비교하게 된다 — 그럴 바에 내보내지 않는다.
 			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
 					ok(ToolCode.COMMERCIAL_AREA_READ, Map.of("metric", "FOOT_TRAFFIC", "value", 1234))));
 
 			assertThat(result.metrics()).isEmpty();
 			assertThat(result.sources()).isEmpty();
+			assertThat(result.limitations())
+					.as("근거를 못 쓴 답변에 백분위 한계를 붙일 이유가 없다")
+					.isEmpty();
 		}
 
 		@Test
-		@DisplayName("매핑되지 않은 Tool 이 뒤 출처의 번호를 밀지 않는다")
+		@DisplayName("건너뛴 결과가 뒤 출처의 번호를 밀지 않는다")
 		void sourceIdsStayContiguous() {
 			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
 					ok(ToolCode.COMMERCIAL_AREA_READ, Map.of("metric", "FOOT_TRAFFIC")),

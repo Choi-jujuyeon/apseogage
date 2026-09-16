@@ -130,6 +130,19 @@ apseogage:
   # 미설정을 곧 미연동으로 떨어뜨리는 편이 빠르고 정확하다.
   ai:
     base-url: ${AI_INTERNAL_BASE_URL:}
+  # AI-010-2 외부 상권 근거 (Spec 2026-09-16-commercial-area-external-source).
+  #
+  # seoul-api-key 는 적재 경로(SeoulCommercialAreaLoader)에서만 쓴다. 챗봇 조회 경로는
+  # 우리 테이블만 읽으므로 이 값이 없어도 동작한다 — 자료가 비어 있을 뿐이고
+  # 그건 NO_DATA_AVAILABLE 이다. 값이 비면 적재 빈이 만들어지지 않는다.
+  #
+  # 키 값을 여기에 쓰지 않는다 (CLAUDE.md §9). .env 로만 넣는다.
+  commercial-area:
+    seoul-api-key: ${SEOUL_OPEN_DATA_API_KEY:}
+    seoul-base-url: ${SEOUL_OPEN_DATA_BASE_URL:http://openapi.seoul.go.kr:8088}
+    # 자료를 오래됐다고 볼 기준. 서울시 자료는 분기 갱신인데 공개가 2~3분기 지연되므로
+    # 1~2 로 잡으면 정상 자료가 항상 STALE 이 되어 경고가 의미를 잃는다.
+    stale-after-quarters: ${COMMERCIAL_AREA_STALE_AFTER_QUARTERS:3}
   # CARD-06 Track A/B 분기·AI-003 축소(AI-I04) 파라미터. n-target은 BE-033부터 이미 쓰던 값이고
   # n-floor는 AI-003이 새로 쓴다(Spec 2026-09-14-ai003-track-b-search-reduction) — 다양성 하한,
   # 이 밑으로는 줄이지 않는다. 벤치마크 전 값이라 코드 상수로 박지 않고 환경변수로 둔다.

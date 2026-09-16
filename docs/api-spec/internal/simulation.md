@@ -325,3 +325,96 @@ POST /internal/stores/{storeId}/card-impact-summary
 **AI 장애는 오류가 아니다.** 타임아웃(20초 상한)·연결 실패·빈 응답·입력과 어긋난 출력은
 모두 `200` + `status=UNAVAILABLE` + `summary=null`이다 (`FR-AI-013`). `5xx`를 쓰지 않는다 —
 AI가 죽어도 카드 저장과 Simulation 경로는 열려 있어야 한다.
+
+---
+
+## [SIM-I04] 사업장 상권 비교 기준 조회·설정
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 제공 | Simulation Service |
+| 소비 | **아직 없다** — Gateway 프록시와 공개 API ID가 없다. 그전까지 운영자가 직접 호출한다 |
+| 근거 | `docs/specs/2026-09-16-commercial-area-external-source.md` · `OQ-054` · `FR-AI-017` · `BR-045` |
+
+`AI-11`의 외부 상권 근거가 쓸 **기준 행정동·업종**을 보관한다.
+
+`COMMERCIAL_AREA_READ` Tool은 행정동코드 + 서울시 서비스업종코드가 있어야 조회하는데
+Simulation은 둘 다 갖고 있지 않다 — 주소는 `core.store`·`financial.store_profile`에,
+업종은 `core.business.business_type`에 있고 셋 다 읽을 수 없다(CLAUDE.md §6).
+게다가 `business_type`은 `CAFE`/`RESTAURANT`/`ETC` 3종인데 서울시 생활밀접업종은 100개라
+**어디서 값을 가져와도 자동 매핑이 성립하지 않는다**. 그래서 사용자가 확인한 값만 저장한다(`OQ-054`).
+
+문맥은 헤더로 받는다 — 위 [과도기 규칙](#과도기-규칙--2026-09-15-결정-s15p21a308-300-spec-결정-)의 첫 행이다.
+`InternalContext`(`X-User-Id`·`X-Business-Id`·`X-Internal-Caller`)를 쓰고 누락은 `401`이다.
+`X-Store-Id`는 쓰지 않는다 — 이 설정의 단위는 사업장이다.
+
+### 1. Request
+
+```
+GET /internal/businesses/{businessId}/commercial-profile
+PUT /internal/businesses/{businessId}/commercial-profile
+```
+
+경로의 `businessId`와 `X-Business-Id`가 다르면 `404`다. 범위는 **헤더가 정본이다**(`OQ-013`).
+조용히 헤더를 따르지 않는 이유는, 어느 사업장을 고치려 했는지가 모호해지고 로그에는
+헤더 쪽만 남아 사후에 구분할 수 없기 때문이다.
+
+`PUT` 본문:
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| `adminDongCode` | 행정안전부 주민등록 행정기관코드. 원자료의 `ADSTRD_CD` | string(20), 필수 |
+| `serviceIndustryCode` | 서울시 서비스업종코드. 원자료의 `SVC_INDUTY_CD` (예 `CS100001`) | string(20), 필수 |
+
+```json
+{ "adminDongCode": "11440700", "serviceIndustryCode": "CS100001" }
+```
+
+**참조 자료에 없는 조합은 `400`이다.** 넣어 두면 조회가 영구히 0건이고 사용자는 이유를
+알 수 없다 — "자료가 없다"로만 보인다. 서울 밖 행정동도 여기서 걸린다(설정 시점에는
+사용자가 값을 고칠 수 있으므로 오류가 맞다. 조회 시점의 서울 밖은 오류가 아니다).
+
+같은 사업장에 여러 번 `PUT`해도 행은 하나다(`business_commercial_profile_uk`).
+
+### 2. Response
+
+`GET` — 설정돼 있으면 `200`, 아니면 **`204 No Content`**다. `404`를 쓰지 않는다 —
+사업장은 존재하고 설정만 없는 상태이며, `404`면 사업장 자체가 없는 것으로 읽힌다.
+
+`PUT` — `200`.
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| `adminDongCode` | 기준 행정동코드 | string |
+| `serviceIndustryCode` | 기준 업종코드 | string |
+| `confirmedAt` | 사용자가 확인한 시각 | datetime |
+
+```json
+{
+  "adminDongCode": "11440700",
+  "serviceIndustryCode": "CS100001",
+  "confirmedAt": "2026-09-16T10:05:03+09:00"
+}
+```
+
+`confirmedByUserId`는 반환하지 않는다. 화면에 쓸 값이 아니고, 사용자 식별자는 필요 없는
+곳에 보내지 않는다(`NFR-034`). 저장은 한다 — `BR-045`의 "기준 지역 표시" 출처가 사용자
+확인이라는 사실을 추적 가능하게 두기 위해서다.
+
+### 3. 오류 계약
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 코드 누락·형식 위반, 또는 참조 자료에 없는 행정동·업종 조합 |
+| `401` | `UNAUTHORIZED` | 필수 문맥 헤더 누락 |
+| `404` | `RESOURCE_NOT_FOUND` | 경로와 헤더의 사업장 불일치 |
+
+### 4. AI 경계
+
+**이 값을 바꾸는 Tool은 존재하지 않는다.** `ToolCode`에 쓰기 Tool을 등록하지 않았고
+(`FR-AI-020`), `COMMERCIAL_AREA_READ`는 이 값을 **읽기만** 한다. AI가 프로필을 바꿀 수
+있으면 자기가 비교 대상을 고르게 된다.
+
+기준 지역·업종은 `AI-11` 요청에서도 받지 않는다. 클라이언트가 실어 보낸 값을 서버가
+검증할 수 없는데 그 값이 답변의 근거(`sources[].region`)로 남기 때문이다(`BR-045`).

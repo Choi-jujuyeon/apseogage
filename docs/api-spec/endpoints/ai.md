@@ -2523,13 +2523,17 @@ stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버�
 | `STORE_FINANCIAL_READ` | Financial 미연동 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
 | `PLAN_RESULT_READ` | `scenarioId` 지정 + 계획 존재 | `AVAILABLE` | `null` |
 | `PLAN_RESULT_READ` | `scenarioId` 미지정 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
-| `COMMERCIAL_AREA_READ` | Adapter 없음 (**현재 상태**) | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
-| `COMMERCIAL_AREA_READ` | Adapter 있음 | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
+| `COMMERCIAL_AREA_READ` | Adapter 있음 (**현재 상태**) | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
+| `COMMERCIAL_AREA_READ` | Adapter 없음 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
 
 > [!NOTE]
 > `scenarioId` 미지정에 `NO_DATA_AVAILABLE`을 쓰는 것은 정확한 대응이 아니다. 여섯 값 중 "조회할 대상을 지정하지 않았다"에 해당하는 것이 없다. **가장 가까운 값을 쓰고 이 한계를 여기 적는다** (`OQ-026`).
 >
-> `DEGRADED`·`DISABLED_BY_USER`·`DATA_SOURCE_DISCONNECTED`·`DATA_STALE`·`EXTERNAL_PROVIDER_UNAVAILABLE`은 현재 어떤 경로에서도 산출되지 않는다. 외부 상권 Adapter(`INF-001`)가 붙을 때 이 표를 다시 본다.
+> 외부 상권 Adapter는 `AI-010-2`(`S15P21A308-392`)에서 붙었다 — Spec `docs/specs/2026-09-16-commercial-area-external-source.md`. Tool 구현체가 항상 존재하므로 `COMMERCIAL_AREA_READ`의 `CAPABILITY_NOT_INTEGRATED`는 더 이상 정상 경로에서 나오지 않는다. **자료가 적재되지 않았거나 사업장의 기준 지역·업종이 설정되지 않은 상태는 `NO_DATA_AVAILABLE`이다** — 미연동과 구분한다. 사용자가 할 수 있는 행동이 다르기 때문이다(미연동은 기다려야 하고, 자료 없음은 기준을 설정하면 된다).
+>
+> `DATA_STALE`은 `AI-11`의 `warnings[]`에서 산출된다. 적재된 상권 자료의 기준 분기가 설정값(기본 3분기) 이상 오래되면 조회는 성공하되 경고와 `sources[].freshness=STALE`이 함께 나간다. 판정은 요청 문맥이 아니라 **조회 결과**로 하므로 `capabilities[].status`의 `DEGRADED`와는 경로가 다르다.
+>
+> `DISABLED_BY_USER`·`DATA_SOURCE_DISCONNECTED`·`EXTERNAL_PROVIDER_UNAVAILABLE`은 여전히 어떤 경로에서도 산출되지 않는다.
 
 `capabilities[].asOf`: `STORE`는 기준 Twin의 `as_of_at`, `PLAN`은 기준 계획 버전의 생성 시각, `EXTERNAL`은 `null`(제공 기관이 정하므로 조회 전에는 알 수 없다, `BR-045`).
 

@@ -43,6 +43,30 @@ public record ChatAnswer(
 		followUpQuestions = List.copyOf(Objects.requireNonNullElse(followUpQuestions, List.of()));
 	}
 
+	/**
+	 * <b>Backend 가 판정한 한계</b>를 앞에 덧붙인다.
+	 *
+	 * <p>AI 가 만든 문구는 지우지 않고 <b>추가만</b> 한다. 앞에 두는 이유는 이쪽이
+	 * 사실이고 뒤쪽이 생성물이기 때문이다 — 사용자가 먼저 읽어야 하는 것은 사실이다.
+	 *
+	 * <p><b>폐기·미제공 상태에서도 붙인다.</b> 그 상태에서도 {@code metrics} 는 화면에
+	 * 남고 ({@code FR-AI-013}), "상권 평균 대비 140%" 를 순위로 오해할 여지는 문장이
+	 * 폐기됐다고 사라지지 않는다 ({@code BR-045}).
+	 *
+	 * <p>같은 문구를 두 번 넣지 않는다 — Tool 이 여러 번 성공해도 한계는 하나다.
+	 */
+	public ChatAnswer plusLimitations(List<String> backendLimitations) {
+		if (backendLimitations == null || backendLimitations.isEmpty()) {
+			return this;
+		}
+		// LinkedHashSet 이라 순서는 유지되고 중복만 사라진다. AI 가 같은 Tool 을 두 번
+		// 제안하면 backendLimitations 안에서도 중복이 생기므로 양쪽 모두 걸러야 한다.
+		java.util.Set<String> merged = new java.util.LinkedHashSet<>(backendLimitations);
+		merged.addAll(limitations);
+		return new ChatAnswer(status, answer, metrics, sources, basis,
+				warnings, List.copyOf(merged), followUpQuestions, notice);
+	}
+
 	/** 검증을 통과한 답변. */
 	public static ChatAnswer verified(
 			String answer,

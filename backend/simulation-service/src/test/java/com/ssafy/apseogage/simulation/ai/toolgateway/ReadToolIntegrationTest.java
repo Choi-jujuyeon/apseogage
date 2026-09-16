@@ -319,20 +319,13 @@ class ReadToolIntegrationTest {
 	class ThroughGateway {
 
 		@Test
-		@DisplayName("구현된 Tool 3종이 Registry 에 붙고 외부 상권만 비어 있다")
-		void registersOnlyImplementedTools() {
-			// STORE_FINANCIAL_READ 는 FIN-I02 가 구현되면서 붙었다.
+		@DisplayName("Allowlist 의 Tool 4종에 모두 구현체가 붙어 있다")
+		void registersEveryAllowlistedTool() {
+			// COMMERCIAL_AREA_READ 는 AI-010-2 에서 붙었다 (S15P21A308-392).
+			// 이 Tool 은 외부 주소를 갖지 않고 우리 테이블만 읽으므로 설정에 따라
+			// 빈이 사라지지 않는다 — 자료가 없으면 조회 결과가 비는 것이지 미연동이 아니다.
 			assertThat(registry.registered().keySet())
-					.containsExactlyInAnyOrder(
-							ToolCode.SCENARIO_READ,
-							ToolCode.SIMULATION_RESULT_READ,
-							ToolCode.STORE_FINANCIAL_READ);
-
-			// 외부 상권만 Adapter(INF-001)가 없다. 그래도 기동은 실패하지 않는다 —
-			// 남의 작업이 끝날 때까지 이 서비스를 띄울 수 없으면 안 된다.
-			assertThat(registry.lookup(ToolCode.COMMERCIAL_AREA_READ))
-					.as("미연동 Tool 이 있어도 기동은 실패하지 않는다")
-					.isEmpty();
+					.containsExactlyInAnyOrder(ToolCode.values());
 		}
 
 		@Test
@@ -349,17 +342,20 @@ class ReadToolIntegrationTest {
 		}
 
 		@Test
-		@DisplayName("미연동 Tool 은 CAPABILITY_NOT_INTEGRATED 로 안내된다")
-		void reportsNotIntegratedTool() {
-			// 외부 상권으로 확인한다. STORE_FINANCIAL_READ 는 이제 구현체가 있으므로
-			// 미연동의 예가 아니다 — 그걸로 검증하면 "구현했는데도 미연동" 을 요구하게 된다.
+		@DisplayName("상권 프로필이 없으면 NO_DATA_AVAILABLE 이다 — 미연동이 아니다")
+		void reportsNoDataWhenProfileMissing() {
+			// 둘을 구분하는 이유는 사용자가 할 수 있는 행동이 다르기 때문이다.
+			// 미연동이면 기다려야 하고, 자료 없음이면 기준 지역·업종을 설정하면 된다.
+			// Tool 빈은 존재하므로 CAPABILITY_NOT_INTEGRATED 로 안내하면 거짓이다.
 			List<ToolResult> results = toolExecutor.execute(contextWithExternalConsent(),
 					List.of(ToolCallRequest.of(ToolCode.COMMERCIAL_AREA_READ,
-							Map.of("metric", "FOOT_TRAFFIC"))));
+							Map.of("metric", "AVG_SALES"))));
 
-			assertThat(results).singleElement().satisfies(r ->
-					assertThat(r.warning().code())
-							.isEqualTo(CapabilityReason.CAPABILITY_NOT_INTEGRATED));
+			assertThat(results).singleElement().satisfies(r -> {
+				assertThat(r.usable()).as("조회는 성공이다. 0건은 오류가 아니다").isTrue();
+				assertThat(r.warning().code())
+						.isEqualTo(CapabilityReason.NO_DATA_AVAILABLE);
+			});
 		}
 
 		@Test

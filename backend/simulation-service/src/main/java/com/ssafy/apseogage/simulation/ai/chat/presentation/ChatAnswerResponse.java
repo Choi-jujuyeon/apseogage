@@ -5,6 +5,7 @@ import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
 import com.ssafy.apseogage.simulation.ai.summary.domain.MetricUnit;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -50,17 +51,43 @@ public record ChatAnswerResponse(
 	/**
 	 * 근거 출처.
 	 *
-	 * <p>{@code navigation} 을 서버가 만들지 않는다. 화면 경로는 프런트 라우팅이고,
-	 * 서버가 문자열로 만들면 라우팅을 바꿀 때마다 배포가 묶인다.
+	 * <p><b>내부 근거의 {@code navigation} 은 서버가 만들지 않는다.</b> 화면 경로는
+	 * 프런트 라우팅이고, 서버가 문자열로 만들면 라우팅을 바꿀 때마다 배포가 묶인다 —
+	 * 프런트가 {@code reference} 로 만든다.
+	 *
+	 * <p><b>{@code EXTERNAL} 만 예외다.</b> 계약이 "{@code navigation.href} 는 Backend 가
+	 * 생성한 허용된 내부 경로 또는 외부 제공기관 URL 만 반환하며 LLM 이 임의 URL 을
+	 * 만들지 못하게 한다" 고 못박는다. 외부 링크는 프런트가 조립할 근거가 없고, 조립하게
+	 * 두면 결국 LLM 이 준 문자열을 쓰게 된다.
+	 *
+	 * <p>{@code provider} 이하는 {@code EXTERNAL} 일 때만 채워진다. 내부 근거에서는
+	 * {@code null} 이고 {@code spring.jackson.default-property-inclusion=non_null} 이
+	 * 응답에서 지운다 — 기존 응답 모양이 바뀌지 않는다.
 	 */
 	public record Source(
 			String sourceId,
 			String type,
 			String label,
-			Reference reference) {
+			Reference reference,
+			String provider,
+			String dataset,
+			Region region,
+			Period period,
+			OffsetDateTime updatedAt,
+			OffsetDateTime retrievedAt,
+			String freshness,
+			Navigation navigation) {
 	}
 
 	public record Reference(String resourceType, String referenceId, Long version) {
+	}
+
+	/** 외부 자료의 기준 지역 ({@code BR-045}). */
+	public record Region(String code, String name) {
+	}
+
+	/** 원본으로 이동하는 링크. {@code kind} 는 {@code IN_APP} 또는 {@code EXTERNAL} 이다. */
+	public record Navigation(String kind, String href, String label) {
 	}
 
 	public record Basis(long twinVersion, Long scenarioVersion) {
@@ -73,6 +100,29 @@ public record ChatAnswerResponse(
 	 * 문구를 서버가 만들면 다국어·톤 변경 때마다 배포해야 한다.
 	 */
 	public record Warning(String code, String capabilityCode, boolean retryable) {
+	}
+
+	/**
+	 * 근거 하나를 계약 모양으로 옮긴다.
+	 *
+	 * <p>외부 근거는 {@code reference} 가 {@code null} 이고 증적이 채워진다.
+	 * 내부 근거는 그 반대다 — 둘을 한 응답에서 섞어도 프런트가 {@code type} 으로 구분한다
+	 * ({@code FR-AI-018}).
+	 */
+	private static Source source(com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource s) {
+		var ext = s.external();
+		if (ext == null) {
+			return new Source(s.sourceId(), s.type().name(), s.label(),
+					new Reference(s.resourceType(), s.referenceId(), s.version()),
+					null, null, null, null, null, null, null, null);
+		}
+		return new Source(s.sourceId(), s.type().name(), s.label(),
+				null,
+				ext.provider(), ext.dataset(),
+				new Region(ext.regionCode(), ext.regionName()),
+				new Period(ext.periodFrom(), ext.periodTo()),
+				ext.updatedAt(), ext.retrievedAt(), ext.freshness(),
+				new Navigation("EXTERNAL", ext.navigationHref(), ext.dataset()));
 	}
 
 	/** 도메인 결과를 계약 모양으로 옮긴다. */
@@ -92,8 +142,7 @@ public record ChatAnswerResponse(
 								new Period(m.from(), m.to()), allSourceIds))
 						.toList(),
 				answer.sources().stream()
-						.map(s -> new Source(s.sourceId(), s.type().name(), s.label(),
-								new Reference(s.resourceType(), s.referenceId(), s.version())))
+						.map(ChatAnswerResponse::source)
 						.toList(),
 				new Basis(answer.basis().twinVersion(), answer.basis().scenarioVersion()),
 				answer.warnings().stream()

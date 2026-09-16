@@ -2157,3 +2157,36 @@ manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 �
 2. **`actualRevenue`/`actualCost`만 별도 사유(`AGGREGATION_METHOD_UNDECIDED` 등)로 `null` 유지, 1차 구현 범위 밖으로 명시한다.** `predictedRevenue`/`predictedCost`(`OQ-031`/`OQ-036`)와 사유를 분리해 bt.md·`V20` DB COMMENT·런타임 사유 코드(`REVENUE_FORECAST_UNAVAILABLE` 등) 전부에 정확히 적는다. 재개 조건: 분류 축·집계 방식 결정.
 
 **결정**: 미정. 임시 조치로 (2)를 적용한다 — `bt.md`·`V20` COMMENT·`BacktestResponseAssembler`의 `wapeUnavailableReasons` 사유를 `OQ-031`/`OQ-036`이 아니라 이 OQ로 정정한다. `limitations[]`에도 이 한계를 구조화해 표시한다(`FR-TWIN-008`).
+
+---
+
+## OQ-054 — 외부 상권 조회의 기준 지역·업종을 Simulation 이 얻을 경로가 없다
+
+**상태**: `RESOLVED` (2026-09-16 제기·결정·**구현 완료**, `AI-010-2` / `S15P21A308-392`, Flyway `V24`. Requirement 해석 항목은 **여전히 팀 확인 대상** — 아래 참조.)
+
+**관련 요구사항**: `FR-AI-017`(Medium — 허용된 경우 외부 상권 데이터로 **지역·업종 지표**를 조회해 답변에 활용하고 기준 지역·기간을 표시), `BR-045`(외부 상권 답변은 제공 기관·지역·기간·갱신 시점을 표시하고 연결되지 않은 지표를 추정해 채우지 않는다), `FR-AUTH-004`(업종).
+
+**문제**: `COMMERCIAL_AREA_READ` Tool 은 **행정동코드 + 서울시 서비스업종코드**가 있어야 조회할 수 있는데, Simulation 은 둘 다 갖고 있지 않다.
+
+| 값 | 실제 위치 | 소유 서비스 | Simulation 접근 |
+| --- | --- | --- | --- |
+| 사업장 주소 | `core.store.address` | Auth | 불가 (CLAUDE.md §6) |
+| 업종 | `core.business.business_type` | Auth | 불가 |
+| POS 주소 | `financial.store_profile.address` | Financial | 불가 |
+
+**접근 경로만의 문제가 아니다.** `core.business.business_type` 은 `CAFE` / `RESTAURANT` / `ETC` **3종뿐**이고(`docs/ERD.sql` `COMMENT ON COLUMN core.business.business_type`), 서울시 상권분석서비스의 생활밀접업종은 **100개**다. `ETC` 는 어떤 업종코드에도 대응하지 않는다. 즉 **어느 서비스에서 값을 가져오더라도 자동 매핑이 원리적으로 성립하지 않는다.** 주소 → 행정동코드 변환도 자동으로는 정확하지 않다.
+
+**선택지와 영향**:
+
+1. **`simulation` 스키마에 사업장별 상권 프로필 테이블을 두고 사용자가 1회 설정한다.** 타 서비스 계약 변경이 0 이고, 자동 매핑 불가 문제를 사용자 확인으로 해소한다. `BR-045` 의 "기준 지역 표시" 와도 자연스럽게 맞는다 — 사용자가 고른 값이 그대로 근거로 표시된다. 단점: 설정 화면이 필요해 `FE-024` 범위가 늘고, **`FR-AI-017` 에 "사용자가 지역·업종을 고른다"는 문구가 없다** — Requirement 해석이 필요하다.
+2. **Financial `FIN-I02` 를 확장해 `store_profile.address` 기반으로 행정동·업종을 반환한다.** 사용자 입력이 없다. 단점: Financial 계약 변경 + 담당자(김민서) 일정 의존, 주소 → 행정동 변환 책임이 Financial 로 넘어가며, 업종 3종 문제는 그대로 남는다.
+3. **Auth Internal REST 를 신설해 `business_type` + `store.address` 를 받는다.** 원본 소유자에게 묻는 정공법이다. 단점: 신규 Internal 계약이 필요하고, 업종 매핑 문제는 해결되지 않는다.
+4. **`AI-11` 요청 본문에 프런트가 지역·업종을 실어 보낸다.** 가장 빠르다. 단점: 클라이언트 값을 서버가 검증할 수 없는데 그 값이 답변의 근거(`sources[].region`)로 남는다. `BR-045` 의 "기준 지역 표시" 가 검증되지 않은 값을 표시하는 것이 된다.
+
+**결정**: **(1) 을 채택한다** (2026-09-16 사용자 결정). 업종 3종 문제 때문에 (2)·(3) 어느 쪽으로 값을 가져와도 100개 업종코드로 매핑할 수 없으므로 자동화가 원리적으로 불가능하고, 그렇다면 사용자 확인이 불가피하다. 그 값을 Simulation 이 직접 보관하는 편이 계약 의존이 가장 적다. (4) 는 검증되지 않은 값을 근거로 표시하게 되어 `BR-045` 와 충돌한다.
+
+**팀 확인이 남은 항목**: (1) 의 단점인 "`FR-AI-017` 에 사용자 선택 근거가 없다" 는 Requirement **해석** 문제다. 사용자 설정을 `FR-AI-017` 이 말하는 "지역·업종 지표 조회" 의 전제로 읽을 수 있는지 팀이 확인한다. 읽을 수 없다면 `FR-AI-017` 수정이 필요하고, 그때는 Living Document 수정 → `AI-11`·`AI-14` 영향 확인 → Spec 수정 순서를 따른다 (SDD §22).
+
+**관련 Spec**: `docs/specs/2026-09-16-commercial-area-external-source.md` (§구현 결과에 설계와 달라진 점과 남은 일을 적었다)
+
+> **구현 시 확인된 정정 1건.** 이 OQ와 Spec 초안은 서울시 점포 자료를 "연간 갱신"으로 적었으나 실측 결과 **분기 단위**다(`STDR_YYQU_CD` 보유). 결론(분자·분모의 기준 시점이 어긋날 수 있다)은 바뀌지 않고 단위만 연→분기다.

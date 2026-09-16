@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.ai.toolgateway.domain;
 
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 조회 전용 Tool. <b>쓰기 Tool 인터페이스는 존재하지 않는다</b> (FR-AI-020).
@@ -29,4 +30,22 @@ public interface ReadOnlyTool {
 	 * @throws RuntimeException 조회 실패. 게이트가 잡아 {@link ToolOutcome#FAILED} 로 격리한다
 	 */
 	Map<String, Object> read(AiRequestContext context, Map<String, String> params);
+
+	/**
+	 * 조회는 됐지만 함께 알려야 할 사유가 있는가 — <b>결과를 보고서야 아는 것</b>만.
+	 *
+	 * <p>{@code CapabilityGate.degradedReason} 과 나눠 두는 이유: 그쪽은 요청 문맥의
+	 * {@link CapabilityStatus} 로 판정하므로 <b>조회 전에</b> 알 수 있는 것만 다룬다.
+	 * 외부 상권 자료가 몇 분기 전 것인지는 조회해 봐야 알고, 그래서 Tool 이 판정한다
+	 * (Spec {@code 2026-09-16-commercial-area-external-source} §핵심 설계 7).
+	 *
+	 * <p>{@code ToolExecutor} 가 성공한 결과에 대해서만 부른다. 여기서 사유를 돌려줘도
+	 * <b>결과는 성공</b>이다 — 경고는 답변과 함께 나가지 사용자를 막지 않는다.
+	 *
+	 * @param payload {@link #read} 가 방금 돌려준 결과
+	 * @return 함께 보낼 경고 사유. 없으면 {@link Optional#empty()}
+	 */
+	default Optional<CapabilityReason> warningFor(Map<String, Object> payload) {
+		return Optional.empty();
+	}
 }

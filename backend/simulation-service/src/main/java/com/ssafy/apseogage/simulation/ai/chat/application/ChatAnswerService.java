@@ -155,7 +155,12 @@ public class ChatAnswerService {
 		}
 
 		// 4~5. 문장 생성 + 교차검증 + 재생성 1회.
-		return narrate(question, assembled, warnings, context, budget);
+		//
+		// Backend 가 판정한 한계를 마지막에 덧붙인다. AI 의 판단에 맡길 수 없는 사실이고
+		// (BR-045 백분위 불가), 상태가 VERIFIED 든 DISCARDED 든 metrics 는 화면에 남으므로
+		// 어느 경로로 끝나든 함께 나가야 한다 (Spec 설계 6).
+		return narrate(question, assembled, warnings, context, budget)
+				.plusLimitations(assembled.limitations());
 	}
 
 	/**
