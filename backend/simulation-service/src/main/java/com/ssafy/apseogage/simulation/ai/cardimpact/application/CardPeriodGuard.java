@@ -99,9 +99,27 @@ public class CardPeriodGuard {
 	 *
 	 * <p>앞의 {@code (?<![\\d.,])} 가 {@code 3.5개월} 에서 {@code 5} 만 떼어 가는 것과
 	 * {@code 1,200개월} 에서 {@code 200} 만 떼어 가는 것을 막는다.
+	 *
+	 * <p><b>콤마 없는 정수도 잡는다.</b> 이전 패턴은 {@code \\d{1,3}(?:,\\d{3})*} 라
+	 * {@code 1,000개월} 은 잡고 {@code 1000개월} 은 놓쳤다 — 앞의 lookbehind 때문에 뒤쪽
+	 * 자리에서 다시 잡히지도 않아 네 자리 이상 주장이 통째로 무검증 통과했다. 공유
+	 * 검증기는 개월을 아예 보지 않으므로 그 주장을 볼 곳이 여기뿐이다.
+	 *
+	 * <p>소수부는 <b>캡처 그룹 안에</b> 둔다. 밖에 두면 {@code 3.5개월} 이 {@code 3} 으로
+	 * 잡혀 정수 계약을 어긴 값이 오히려 통과한다.
 	 */
 	private static final Pattern DURATION =
-		Pattern.compile("(?<![\\d.,])(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:개월|달)");
+		Pattern.compile("(?<![\\d.,])((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)\\s*(?:개월|달)");
+
+	/**
+	 * 위 패턴이 읽지 못한 개월 표기.
+	 *
+	 * <p>{@code 1,0000개월} 처럼 자리 구분이 잘못된 표기는 엄격한 패턴에 걸리지 않는다.
+	 * <b>걸리지 않는다고 통과시키지 않는다</b> — 읽지 못한 기간 주장은 판정할 수 없으므로
+	 * 불일치로 본다. 엄격한 패턴을 먼저 지운 <b>나머지</b>에만 돌린다.
+	 */
+	private static final Pattern MALFORMED_DURATION =
+		Pattern.compile("[\\d.,]+\\s*(?:개월|달)");
 
 	/**
 	 * 연-월 ISO 표기.
@@ -162,6 +180,17 @@ public class CardPeriodGuard {
 					reasons.add(Reason.DURATION);
 				}
 			}
+
+			// 엄격한 패턴이 읽지 못한 개월 표기가 남아 있으면 판정할 수 없는 주장이다.
+			// 조용히 넘기면 자리 구분을 흐트러뜨리는 것만으로 검사를 우회할 수 있다.
+			Matcher malformed = MALFORMED_DURATION.matcher(rest);
+			StringBuilder cleaned = new StringBuilder(rest);
+			while (malformed.find()) {
+				checked++;
+				reasons.add(Reason.DURATION);
+				erase(cleaned, malformed.start(), malformed.end());
+			}
+			rest = cleaned.toString();
 
 			Scan isoMonths = collect(rest, YEAR_MONTH_ISO);
 			rest = isoMonths.rest();

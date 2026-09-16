@@ -279,7 +279,7 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
     for metric in payload.get("metrics") or []:
-        lines.append(f"  - {metric['label']}: {_format_metric(metric, exact=purpose == 'SETTLEMENT_ASSUMPTION_REVIEW')} [{metric['code']}]")
+        lines.append(f"  - {metric['label']}: {_format_metric(metric, exact=purpose in _EXACT_PERCENT_PURPOSES)} [{metric['code']}]")
     lines.append("")
 
     coverage = payload.get("coverage") or {}
@@ -298,6 +298,15 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
         lines.append(f"근거 출처: {', '.join(sources)}")
 
     return "\n".join(lines)
+
+
+#: 비율을 소수점 첫째 자리로 자르지 않는 용도.
+#:
+#: 기본 표기(`.1f`)는 진단 요약이 쓰는 자릿수다. 여기 있는 용도는 그보다 작은 차이가
+#: 뜻을 갖는다 — 정산율의 미세한 차이, 그리고 `CARD_IMPACT_SUMMARY` 는 **사용자가 방금
+#: 입력한 비율**이라 자르면 입력하지 않은 숫자를 보여주게 된다 (`BR-035`).
+#: 서버가 지표에 원래 정밀도를 실어 보내므로 여기서 자르면 그 보존이 무의미해진다.
+_EXACT_PERCENT_PURPOSES = frozenset({"SETTLEMENT_ASSUMPTION_REVIEW", "CARD_IMPACT_SUMMARY"})
 
 
 def _format_metric(metric: dict[str, Any], *, exact: bool = False) -> str:
@@ -431,6 +440,11 @@ def _effect_line(effect: dict[str, Any]) -> str:
         parts.append(f"유형 {effect_type}")
     elif raw_type:
         log.debug("알 수 없는 효과 유형이라 유형 절을 생략한다. effectType=%s", raw_type)
+
+    # 퍼센트포인트는 비율과 뜻이 다르다. 지표는 둘 다 `PERCENT` 로 오므로 이 줄이
+    # 유일한 구분 수단이다 — 원가율 2%p 인상을 "2% 인상" 으로 쓰면 소비자가 폐기한다.
+    if effect.get("valueUnit") == "RATE_POINT":
+        parts.append("이 숫자는 퍼센트포인트라 '%' 가 아니라 '%p' 로 쓴다")
 
     # 분모는 스키마가 열거로 닫아 두어 조회가 실패할 수 없다. 로그 분기를 두지 않는다 —
     # 도달할 수 없는 가지는 읽는 사람에게 "여기로 올 수 있다" 는 잘못된 신호를 준다.

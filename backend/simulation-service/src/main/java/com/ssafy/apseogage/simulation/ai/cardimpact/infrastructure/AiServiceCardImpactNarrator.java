@@ -145,6 +145,10 @@ public class AiServiceCardImpactNarrator implements CardImpactNarrator {
 		mapped.put("role", effect.effectRole());
 		mapped.put("effectType", effect.effectType());
 		mapped.put("direction", effect.direction());
+		// 단위는 값이 아니라 뜻이다. RATE 와 RATE_POINT 가 같은 PERCENT 지표가 되므로
+		// 이걸 안 보내면 "원가율 2%p 인상"이 "2% 인상"으로 설명되고, 공유 추출기가
+		// % 와 %p 를 같은 패턴으로 잡아 교차검증도 구분하지 못한다.
+		mapped.put("valueUnit", effect.valueUnit());
 		mapped.put("valueOperation", effect.valueOperation());
 		mapped.put("rateBasis", effect.rateBasis());
 		mapped.put("recurrence", effect.recurrence());

@@ -7,6 +7,7 @@ import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardImpactMetric
 import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardImpactNarrator;
 import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardImpactSummaryService;
 import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardPeriodGuard;
+import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardRateUnitGuard;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardEffectInput;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardImpactInput;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardImpactSummary;
@@ -78,6 +79,7 @@ class CardImpactSummaryServiceTest {
 			new SummaryVerifier(new FigureExtractor()),
 			new SafetyPolicyGuard(),
 			new CardPeriodGuard(),
+			new CardRateUnitGuard(),
 			Optional.ofNullable(narrator));
 	}
 
@@ -196,6 +198,61 @@ class CardImpactSummaryServiceTest {
 			CardImpactSummary summary = service(narrator).summarize(input());
 
 			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		/**
+		 * 기간 주장이 서비스 경로에서도 폐기되는지.
+		 *
+		 * <p>가드 단위 테스트와 별개로 둔다 — 가드를 만들어도 서비스에 결선하지 않으면
+		 * 아무것도 막지 못하고, 그 실수는 가드 테스트로는 드러나지 않는다.
+		 */
+		@Test
+		@DisplayName("콤마 없는 네 자리 개월 수를 말하면 폐기한다")
+		void commaLessDurationIsDiscarded() {
+			FakeNarrator narrator = FakeNarrator.returning(
+				draft("1,000,000원 지출이 1000개월간 이어집니다."));
+
+			CardImpactSummary summary = service(narrator).summarize(input());
+
+			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("잘못된 자리 구분의 개월 수도 폐기한다")
+		void malformedDurationIsDiscarded() {
+			FakeNarrator narrator = FakeNarrator.returning(
+				draft("1,000,000원 지출이 1,0000개월간 이어집니다."));
+
+			assertThat(service(narrator).summarize(input()).status())
+				.isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		/**
+		 * 단위를 바꿔 말한 문장이 서비스 경로에서 폐기되는지.
+		 *
+		 * <p>숫자는 확정 수치와 같아 공유 검증기는 통과시킨다. 그래서 이 케이스는
+		 * {@code CardRateUnitGuard} 가 결선돼 있을 때만 폐기된다.
+		 */
+		@Test
+		@DisplayName("비율을 %p 로 바꿔 말하면 폐기한다")
+		void swappedRateUnitIsDiscarded() {
+			FakeNarrator narrator = FakeNarrator.returning(
+				draft("1,000,000원 지출과 운영비 10%p 증가가 반영됩니다."));
+
+			CardImpactSummary summary = service(narrator).summarize(input());
+
+			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("같은 문장을 % 로 쓰면 통과한다 — 단위만이 차이다")
+		void correctRateUnitPasses() {
+			FakeNarrator narrator = FakeNarrator.returning(
+				draft("1,000,000원 지출과 운영비 10% 증가가 반영됩니다."));
+
+			CardImpactSummary summary = service(narrator).summarize(input());
+
+			assertThat(summary.status()).isEqualTo(SummaryStatus.VERIFIED);
 		}
 
 		@Test

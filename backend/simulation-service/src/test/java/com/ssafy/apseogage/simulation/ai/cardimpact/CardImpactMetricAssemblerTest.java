@@ -109,6 +109,34 @@ class CardImpactMetricAssemblerTest {
 			assertThat(value.value()).isEqualByComparingTo("2.0");
 		}
 
+		/**
+		 * 입력 정밀도를 자르지 않는다.
+		 *
+		 * <p>{@code SummaryMetric#percent} 는 {@code double} 을 받아 소수점 첫째 자리로
+		 * 반올림한다. 그 팩터리를 쓰면 {@code 0.0004}({@code 0.04%})가 {@code 0.0%} 가 되고,
+		 * <b>바뀐 값이 프롬프트와 대조 기준 양쪽</b>에 들어가 사용자가 입력하지 않은 숫자가
+		 * 통과한다. API 는 이런 소수 입력을 거절하지 않는다.
+		 */
+		@Test
+		@DisplayName("소수점 아래 비율도 잘리지 않는다 — 0.0004 는 0.04% 다")
+		void smallRateKeepsItsPrecision() {
+			CardSafeContext context = assembler.assemble(input(rate("0.0004", 1)));
+
+			SummaryMetric value = metric(context, "EFFECT_1_VALUE");
+			assertThat(value.unit()).isEqualTo(MetricUnit.PERCENT);
+			assertThat(value.value()).isEqualByComparingTo("0.04");
+			assertThat(value.value()).isNotEqualByComparingTo("0.0");
+		}
+
+		@Test
+		@DisplayName("소수 셋째 자리까지도 그대로 간다")
+		void threeDecimalRateKeepsItsPrecision() {
+			SummaryMetric value =
+					metric(assembler.assemble(input(rate("0.12345", 1))), "EFFECT_1_VALUE");
+
+			assertThat(value.value()).isEqualByComparingTo("12.345");
+		}
+
 		@Test
 		@DisplayName("DAY 는 일수 지표가 된다")
 		void dayBecomesDaysMetric() {
@@ -302,6 +330,27 @@ class CardImpactMetricAssemblerTest {
 
 			assertThat(result.mismatchCount()).isEqualTo(1);
 			assertThat(result.passed()).isFalse();
+		}
+
+		/**
+		 * 보존한 정밀도가 대조까지 이어지는지.
+		 *
+		 * <p>반올림하던 때는 지표가 {@code 0.0} 이라 모델이 {@code 0.0%} 라고 써도 통과했다 —
+		 * 사용자가 입력한 {@code 0.04%} 는 어디에도 남지 않았다. 지금은 반대다.
+		 */
+		@Test
+		@DisplayName("소수점 아래 비율을 그대로 쓰면 통과하고 반올림해 쓰면 어긋난다")
+		void smallRateIsVerifiedAtFullPrecision() {
+			SummaryVerifier exact = new SummaryVerifier(new FigureExtractor());
+			CardSafeContext small = assembler.assemble(input(rate("0.0004", 1)));
+
+			assertThat(exact.verify(
+					new GeneratedSummary("운영비가 0.04% 오릅니다.", List.of(), List.of()),
+					small.metrics()).passed()).isTrue();
+
+			assertThat(exact.verify(
+					new GeneratedSummary("운영비가 0.0% 오릅니다.", List.of(), List.of()),
+					small.metrics()).passed()).isFalse();
 		}
 
 		@Test

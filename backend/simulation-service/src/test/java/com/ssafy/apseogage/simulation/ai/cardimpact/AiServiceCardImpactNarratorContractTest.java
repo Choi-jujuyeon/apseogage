@@ -143,12 +143,17 @@ class AiServiceCardImpactNarratorContractTest {
 	/**
 	 * 효과 payload 에 <b>있으면 안 되는</b> 이름.
 	 *
-	 * <p>효과 공통 계약의 필드에서 위 7개를 뺀 것과, {@code CardEffectInput} 이 "일부러 두지
-	 * 않은 필드" 로 적은 것을 합쳤다. 부분집합 검사와 겹치지만 둘 다 둔다 — 이쪽이
-	 * 실패했을 때 무엇이 새어 나갔는지 이름으로 바로 보인다.
+	 * <p>효과 공통 계약의 필드에서 수신 스키마가 받는 것을 뺀 것과, {@code CardEffectInput}
+	 * 이 "일부러 두지 않은 필드" 로 적은 것을 합쳤다. 부분집합 검사와 겹치지만 둘 다 둔다 —
+	 * 이쪽이 실패했을 때 무엇이 새어 나갔는지 이름으로 바로 보인다.
+	 *
+	 * <p><b>{@code valueUnit} 은 여기 없다.</b> 이 payload 가 막는 것은 <b>값</b>이지
+	 * 값의 뜻이 아니다. {@code RATE} 와 {@code RATE_POINT} 는 소비자 쪽에서 같은
+	 * {@code PERCENT} 지표가 되므로, 단위를 빼면 {@code 2%p} 를 {@code 2%} 로 쓴 문장이
+	 * 교차검증을 통과한다. {@code value} 는 계속 금지다 — 숫자는 {@code metrics} 로만 간다.
 	 */
 	private static final List<String> FORBIDDEN_EFFECT_FIELDS = List.of(
-		"value", "valueUnit", "enabled", "inputMode", "startOffsetMonths", "durationMonths",
+		"value", "enabled", "inputMode", "startOffsetMonths", "durationMonths",
 		"effectId", "scope", "changeCause", "costLink", "paymentTerms", "periodAnchor",
 		"source", "confirmedByUser", "rangeMin", "rangeMax", "resolvedPeriod", "resolvedBasis");
 

@@ -172,6 +172,7 @@ POST /internal/ai/narratives
 > | effects[].role | O | `DIRECT` / `BUTTERFLY` |
 > | effects[].effectType | O | 프리셋 Schema 의 효과 유형 |
 > | effects[].direction | O | `INCREASE` / `DECREASE` |
+> | effects[].valueUnit | O | `KRW` / `RATE` / `RATE_POINT` / `DAY`. **값이 아니라 뜻이다** — 소비자가 `RATE`와 `RATE_POINT`를 같은 `PERCENT` 지표로 보내므로, 이것이 없으면 `2%p`를 `2%`로 쓴 문장이 교차검증을 통과한다 |
 > | effects[].valueOperation | O | `DELTA` / `REPLACE` |
 > | effects[].rateBasis | | 비율의 분모. 비율이 아니면 `null` |
 > | effects[].recurrence | O | `NONE` / `WEEKLY` / `MONTHLY` |

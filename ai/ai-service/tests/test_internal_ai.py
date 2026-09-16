@@ -209,6 +209,7 @@ CARD_REQUEST = {
                 "role": "DIRECT",
                 "effectType": "ONE_TIME_EXPENSE",
                 "direction": "INCREASE",
+                "valueUnit": "KRW",
                 "valueOperation": "DELTA",
                 "rateBasis": None,
                 "recurrence": "NONE",
@@ -218,6 +219,7 @@ CARD_REQUEST = {
                 "role": "BUTTERFLY",
                 "effectType": "EXPENSE_RATE_CHANGE",
                 "direction": "INCREASE",
+                "valueUnit": "RATE",
                 "valueOperation": "DELTA",
                 "rateBasis": "BASELINE_OPERATING_EXPENSE",
                 "recurrence": "NONE",
@@ -291,6 +293,61 @@ class TestCardImpactSummary:
         for line in effect_lines:
             assert "1,000,000" not in line
             assert "10.0" not in line
+
+    def test_rate_point_is_marked_as_percentage_point(self):
+        """`%p` 는 `%` 와 뜻이 다르다.
+
+        소비자 쪽에서 `RATE` 와 `RATE_POINT` 는 같은 `PERCENT` 지표가 되고, 공유
+        추출기는 `%` 와 `%p` 를 같은 패턴으로 잡는다. 이 줄이 없으면 원가율 2%p 인상이
+        "2% 인상" 으로 설명되고 교차검증도 그 차이를 못 본다.
+        """
+        payload = json.loads(json.dumps(CARD_REQUEST))
+        payload["cardImpact"]["effects"][1]["valueUnit"] = "RATE_POINT"
+
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=payload)
+
+        line = next(
+            line for line in fake.last_user.splitlines() if "EFFECT_2_VALUE" in line
+        )
+        assert "%p" in line
+
+    def test_rate_is_not_marked_as_percentage_point(self):
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=CARD_REQUEST)
+
+        line = next(
+            line for line in fake.last_user.splitlines() if "EFFECT_2_VALUE" in line
+        )
+        assert "%p" not in line
+
+    def test_value_unit_is_required(self):
+        """단위가 빠지면 거절한다.
+
+        기본값을 두면 누락이 조용히 `KRW` 나 `RATE` 로 읽혀 뜻이 바뀐다.
+        """
+        payload = json.loads(json.dumps(CARD_REQUEST))
+        del payload["cardImpact"]["effects"][0]["valueUnit"]
+
+        assert client.post("/internal/ai/narratives", json=payload).status_code == 400
+
+    def test_percent_metrics_keep_their_precision(self):
+        """비율을 소수점 첫째 자리로 자르지 않는다.
+
+        서버가 지표에 입력 정밀도를 실어 보내는데 여기서 자르면 그 보존이 무의미해지고,
+        사용자가 입력하지 않은 숫자(`0.0%`)를 모델에게 보여주게 된다.
+        """
+        payload = json.loads(json.dumps(CARD_REQUEST))
+        payload["metrics"][1]["value"] = 0.04
+
+        fake = use(FakeLlm(CARD_OK))
+        client.post("/internal/ai/narratives", json=payload)
+
+        line = next(
+            line for line in fake.last_user.splitlines() if "EFFECT_2_VALUE" in line and "%" in line
+        )
+        assert "0.04%" in line
+        assert "0.0%" not in line
 
     def test_auto_placed_does_not_fix_a_month(self):
         payload = json.loads(json.dumps(CARD_REQUEST))

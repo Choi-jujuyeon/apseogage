@@ -92,6 +92,14 @@ class CardEffect(Strict):
     effectType: str = Field(pattern=r"^[A-Z][A-Z0-9_]{0,49}$")
 
     direction: Literal["INCREASE", "DECREASE"]
+
+    #: 값의 단위. **값 자체가 아니라 뜻이다.**
+    #:
+    #: `RATE`(비율)와 `RATE_POINT`(퍼센트포인트)는 소비자 쪽에서 같은 `PERCENT` 지표가
+    #: 된다. 이 필드가 없으면 "원가율 2%p 인상"을 "2% 인상"으로 쓰게 되고, 공유 추출기가
+    #: `%` 와 `%p` 를 같은 패턴으로 잡아 교차검증도 그 차이를 못 본다 (`FR-AI-010`).
+    valueUnit: Literal["KRW", "RATE", "RATE_POINT", "DAY"]
+
     valueOperation: Literal["DELTA", "REPLACE"]
 
     #: 비율의 분모. 효과 공통 계약이 열거한 정의역 그대로다.

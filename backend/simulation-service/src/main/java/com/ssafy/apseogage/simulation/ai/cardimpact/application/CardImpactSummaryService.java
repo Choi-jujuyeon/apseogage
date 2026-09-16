@@ -54,6 +54,15 @@ public class CardImpactSummaryService {
 	 */
 	private final CardPeriodGuard periodGuard;
 
+	/**
+	 * 비율 단위 대조 (`FR-AI-010`).
+	 *
+	 * <p>{@code RATE} 와 {@code RATE_POINT} 가 같은 {@code PERCENT} 지표가 되고 공유
+	 * 추출기가 {@code %} 와 {@code %p} 를 같은 패턴으로 잡아, 숫자는 맞고 단위만 틀린
+	 * 문장이 교차검증을 통과한다. 이 용도에서만 돈다.
+	 */
+	private final CardRateUnitGuard rateUnitGuard;
+
 	/** AI Service 연동 지점. <b>미연동이면 비어 있다.</b> */
 	private final CardImpactNarrator narrator;
 
@@ -62,12 +71,14 @@ public class CardImpactSummaryService {
 		SummaryVerifier verifier,
 		SafetyPolicyGuard safetyGuard,
 		CardPeriodGuard periodGuard,
+		CardRateUnitGuard rateUnitGuard,
 		Optional<CardImpactNarrator> narrator) {
 
 		this.assembler = assembler;
 		this.verifier = verifier;
 		this.safetyGuard = safetyGuard;
 		this.periodGuard = periodGuard;
+		this.rateUnitGuard = rateUnitGuard;
 		this.narrator = narrator.orElse(null);
 
 		if (this.narrator == null) {
@@ -116,7 +127,10 @@ public class CardImpactSummaryService {
 		// 5. 기간 주장. 공용 검증기가 보지 못하는 연·월과 개월을 여기서 본다.
 		CardPeriodGuard.Verdict period = periodGuard.inspect(safe, draft.allSentences());
 
-		// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-011).
+		// 6. 비율 단위. 공용 추출기가 % 와 %p 를 같게 보므로 여기서 구분한다.
+		CardRateUnitGuard.Verdict rateUnit = rateUnitGuard.inspect(safe, draft.allSentences());
+
+		// 7. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-011).
 		SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
 
 		if (!safety.passed()) {
@@ -142,8 +156,16 @@ public class CardImpactSummaryService {
 			return CardImpactSummary.discarded(verification);
 		}
 
-		log.debug("카드 영향 요약 검증 통과. effects={} figures={} periods={}",
-			safe.effects().size(), verification.checkedFigures(), period.checked());
+		if (!rateUnit.passed()) {
+			// 숫자는 맞고 단위만 틀린 경우다. 위 둘과 또 다른 메시지로 남긴다.
+			log.warn("카드 영향 요약 비율 단위 불일치. 폐기한다. checked={} reasons={}",
+				rateUnit.checked(), rateUnit.reasons());
+			return CardImpactSummary.discarded(verification);
+		}
+
+		log.debug("카드 영향 요약 검증 통과. effects={} figures={} periods={} rates={}",
+			safe.effects().size(), verification.checkedFigures(), period.checked(),
+			rateUnit.checked());
 
 		return CardImpactSummary.verified(sentence(draft), draft.limitations(), verification);
 	}

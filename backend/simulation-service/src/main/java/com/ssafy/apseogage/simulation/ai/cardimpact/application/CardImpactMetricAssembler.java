@@ -3,6 +3,7 @@ package com.ssafy.apseogage.simulation.ai.cardimpact.application;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardEffectInput;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardImpactInput;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardSafeContext;
+import com.ssafy.apseogage.simulation.ai.summary.domain.MetricUnit;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
@@ -191,19 +192,27 @@ public class CardImpactMetricAssembler {
 	/**
 	 * 효과 하나의 값을 확정 수치로 옮긴다.
 	 *
-	 * <p><b>비율의 자릿수는 소수점 첫째 자리로 고정된다</b> ({@link SummaryMetric#percent}).
-	 * v6 나비효과 입력이 1%p 단위라 입력값이 잘리는 경우는 없지만, 자릿수를 여기서 정하지
-	 * 않으면 {@code 10.0} 과 {@code 10.00} 이 다른 키가 되어 대조가 빗나간다.
+	 * <p><b>비율은 입력 정밀도를 그대로 둔다.</b> {@link SummaryMetric#percent} 는
+	 * {@code double} 을 받아 소수점 첫째 자리로 반올림한다 — 그 팩터리를 쓰면
+	 * {@code RATE 0.0004}(={@code 0.04%})가 {@code 0.0%} 가 되어, <b>바뀐 값이 프롬프트와
+	 * 대조 기준 양쪽</b>에 들어간다. 사용자가 입력하지 않은 숫자를 우리가 만들어 통과시키는
+	 * 셈이다 ({@code BR-035}). 정규 생성자에 {@code BigDecimal} 을 그대로 넘긴다.
+	 *
+	 * <p>자릿수를 여기서 고정할 이유도 없다. {@code SummaryVerifier} 가 대조 전에
+	 * {@code stripTrailingZeros} 로 정규화하므로 {@code 10.0} 과 {@code 10.00} 은 이미 같은
+	 * 키다. 공유 팩터리는 다른 소비자가 쓰므로 건드리지 않는다.
+	 *
+	 * <p>{@code RATE} 와 {@code RATE_POINT} 는 같은 {@code PERCENT} 지표가 된다 — 공유
+	 * {@code MetricUnit} 에 값을 더하지 않기 위해서다. 둘의 <b>뜻</b>({@code %} 대 {@code %p})은
+	 * 효과 문맥의 {@code valueUnit} 으로 전달하고 {@link CardRateUnitGuard} 가 대조한다.
 	 */
 	private static SummaryMetric valueMetric(CardEffectInput effect, int sequence, Window window) {
 		String code = valueMetricCode(sequence);
 		return switch (effect.valueUnit()) {
 			case KRW -> SummaryMetric.money(code, "효과 " + sequence + " 금액",
 					effect.value().longValueExact(), window.from(), window.to());
-			// RATE_POINT 도 소수 표기다 (효과 공통 계약 — "금액 원 정수, 비율 소수").
-			// 추출기는 % 와 %p 를 같은 패턴으로 잡으므로 대조 단위도 같다.
-			case "RATE", "RATE_POINT" -> SummaryMetric.percent(code, "효과 " + sequence + " 비율",
-					effect.value().multiply(HUNDRED).doubleValue(), window.from(), window.to());
+			case "RATE", "RATE_POINT" -> new SummaryMetric(code, "효과 " + sequence + " 비율",
+					effect.value().multiply(HUNDRED), MetricUnit.PERCENT, window.from(), window.to());
 			case "DAY" -> SummaryMetric.days(code, "효과 " + sequence + " 일수",
 					effect.value().longValueExact(), window.from(), window.to());
 			default -> throw invalid("valueUnit", "지원하지 않는 단위다");
