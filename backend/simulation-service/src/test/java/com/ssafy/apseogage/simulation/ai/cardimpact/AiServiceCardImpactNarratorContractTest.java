@@ -59,9 +59,6 @@ class AiServiceCardImpactNarratorContractTest {
 
 	private static final YearMonth OCTOBER = YearMonth.of(2026, 10);
 
-	/** {@code NarrativeRequest} 가 허용하는 필드 전부. 수신 스키마에서 읽는다. */
-	private static final List<String> NARRATIVE_FIELDS = pythonFields("NarrativeRequest");
-
 	/**
 	 * 수신 스키마 파일. Gradle 테스트 작업 디렉터리는 모듈 루트다.
 	 *
@@ -76,6 +73,12 @@ class AiServiceCardImpactNarratorContractTest {
 
 	/** 파이썬 클래스 본문의 필드 선언 한 줄. */
 	private static final Pattern PYTHON_FIELD = Pattern.compile("^ {4}([A-Za-z_]\\w*)\\s*:");
+
+	// 아래 세 목록은 위 두 상수를 쓴다. 정적 필드는 선언 순서대로 초기화되므로 반드시
+	// 뒤에 온다 — 앞에 두면 SCHEMAS_PY 가 null 인 채로 읽혀 클래스 초기화가 통째로 깨진다.
+
+	/** {@code NarrativeRequest} 가 허용하는 필드 전부. 수신 스키마에서 읽는다. */
+	private static final List<String> NARRATIVE_FIELDS = pythonFields("NarrativeRequest");
 
 	/** {@code CardEffect} 가 허용하는 필드 전부. 수신 스키마에서 읽는다. */
 	private static final List<String> CARD_EFFECT_FIELDS = pythonFields("CardEffect");
