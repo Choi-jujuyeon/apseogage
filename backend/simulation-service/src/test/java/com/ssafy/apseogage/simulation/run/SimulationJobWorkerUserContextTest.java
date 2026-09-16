@@ -42,7 +42,10 @@ class SimulationJobWorkerUserContextTest {
         var worker = new SimulationJobWorker(jobs, null, null, null,
                 new RestTwinSnapshotClient(baseUrl), tx, new ObjectMapper(), Clock.systemUTC(),
                 new JobWorkerProperties(null, null, 3, null, null, 1), Runnable::run,
-                heartbeat, new SimpleMeterRegistry(), "test-worker", null, 50, Optional.empty(), 200, 20, null);
+                heartbeat, new SimpleMeterRegistry(), "test-worker", null, 50, Optional.empty(), 200, 20, null,
+                // AI-005 — 추천안 설명은 이 테스트의 검증 대상이 아니다. 미연동(빈 Optional)이면
+                // 워커가 DISABLED 구현을 쓰고 아무것도 부르지 않는다.
+                Optional.empty());
         worker.dispatch("job_user");
         return jobs;
     }
