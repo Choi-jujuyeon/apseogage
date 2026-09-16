@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.scenario;
 
+import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import static org.assertj.core.api.Assertions.*;
 import com.ssafy.apseogage.simulation.card.application.CardStorageService;
 import com.ssafy.apseogage.simulation.card.domain.*;
@@ -273,7 +274,7 @@ class ScenarioStorageServiceTest {
         var scenarioTool=new ScenarioReadTool(client);
         var resultTool=new SimulationResultReadTool(client);
         var ai=new AiRequestContext(7,77,42,1L,new ToolBasis(140,1L),false,null);
-        var explanation=new ResultExplanationReader(client,JsonMapper.builder().build());
+        var explanation=new ResultExplanationReader(client,JsonMapper.builder().build(),new JdbcOptimizationRunRepository(context.getBean(DataSource.class)));
         var originalFacts=explanation.find(77,42,"res_storage");
         assertThat(originalFacts).isPresent();
         assertThat(scenarioTool.read(ai,Map.of())).isNotEmpty();

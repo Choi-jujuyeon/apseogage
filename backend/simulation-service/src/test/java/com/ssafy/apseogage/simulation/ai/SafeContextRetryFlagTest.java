@@ -48,7 +48,7 @@ class SafeContextRetryFlagTest {
 	@DisplayName("결과 설명 — 코드 없는 재생성도 재생성이다")
 	void explanationContext() {
 		ExplanationSafeContext first =
-				new ExplanationSafeContext("SAFE", List.of(), List.of(), List.of());
+				new ExplanationSafeContext("SAFE", List.of(), List.of(), List.of(), null);
 
 		assertThat(first.isRetry()).isFalse();
 		assertThat(first.retryWith(List.of()).isRetry()).isTrue();

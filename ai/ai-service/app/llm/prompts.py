@@ -129,14 +129,60 @@ EXPLANATION_SCHEMA: dict[str, Any] = {
 }
 
 
+#: `PLAN_TRADEOFF` 전용 스키마 (`AI-005`).
+#:
+#: 소비자가 `tradeOff` 를 한 칸에, `actions` 를 배열로 넣는다 — `OPT-02`
+#: `plans[].tradeOff` 와 `plans[].actions` 가 그 두 자리다.
+#:
+#: `actions` 를 `body[]` 로 받지 않는 이유: `body` 는 "상황 설명 문단"이고 이쪽은
+#: "사용자가 할 일"이다. 같은 칸에 담으면 소비자가 설명과 행동을 구분할 수 없다.
+#:
+#: `headline`·`followUpQuestions` 를 빼는 이유: 이 계약이 쓰지 않는다. 요구하면
+#: 모델이 같은 내용을 두 번 쓰고, 그 문장도 교차검증 대상이 되어 폐기 확률만 올린다.
+PLAN_TRADEOFF_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["sections", "actions"],
+    "properties": {
+        "sections": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["tradeOff"],
+            "properties": {
+                "tradeOff": {
+                    "type": "string",
+                    "description": (
+                        "이 추천안에서 감수해야 하는 점. 한 문장. 바꾸는 것 때문에 "
+                        "무엇이 늦어지거나 미뤄지는지를 적는다. metrics·확정 시점에 "
+                        "없는 숫자와 날짜를 쓰지 않는다."
+                    ),
+                },
+            },
+        },
+        "actions": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "사용자가 실제로 해야 할 일. 1~3개, 각각 한 줄. "
+                "추측한 금액·날짜를 넣지 않는다."
+            ),
+        },
+    },
+}
+
+
 def narrative_schema(purpose: str) -> dict[str, Any]:
     """purpose 에 맞는 구조화 출력 스키마.
 
-    `AI-06` 만 이름 붙은 문단을 요구한다. 나머지는 기존 모양 그대로다 —
-    스키마를 하나로 합쳐 모든 purpose 에 `sections` 를 요구하면, 쓰지도 않는
-    문단을 모델이 매번 만들고 그 문장까지 교차검증 대상이 된다.
+    `AI-06` 과 `AI-005` 만 이름 붙은 문단을 요구한다. 나머지는 기존 모양
+    그대로다 — 스키마를 하나로 합쳐 모든 purpose 에 `sections` 를 요구하면,
+    쓰지도 않는 문단을 모델이 매번 만들고 그 문장까지 교차검증 대상이 된다.
     """
-    return EXPLANATION_SCHEMA if purpose == "RESULT_EXPLANATION" else NARRATIVE_SCHEMA
+    if purpose == "RESULT_EXPLANATION":
+        return EXPLANATION_SCHEMA
+    if purpose == "PLAN_TRADEOFF":
+        return PLAN_TRADEOFF_SCHEMA
+    return NARRATIVE_SCHEMA
 
 _PURPOSE_GUIDE = {
     "SETTLEMENT_ASSUMPTION_REVIEW": (
@@ -163,6 +209,14 @@ _PURPOSE_GUIDE = {
     "RESULT_EXPLANATION": (
         "시뮬레이션 결과를 설명합니다. 계산은 이미 끝났습니다 — "
         "무엇이 왜 그렇게 나왔는지만 말하십시오."
+    ),
+    "PLAN_TRADEOFF": (
+        "자동 배치 탐색이 찾은 추천안 하나를 설명합니다. 무엇을 감수해야 하는지와 "
+        "사용자가 실제로 해야 할 일을 말하십시오. "
+        "이 안이 최적이라거나 유일한 방법이라고 쓰지 마십시오 — 선택은 사용자가 합니다. "
+        "그대로 두는 항목을 건드린다고 쓰지 마십시오. "
+        "추가 금융비용·일정 지연 일수·신규 부채는 주어지지 않았으므로 언급하지 마십시오. "
+        "금융상품을 권유하지 말고, 이미 실행했거나 이체를 마쳤다고 쓰지 마십시오."
     ),
     "ANOMALY_EXPLANATION": (
         "감지된 이상 변화를 설명합니다. 원인을 단정하지 말고 "

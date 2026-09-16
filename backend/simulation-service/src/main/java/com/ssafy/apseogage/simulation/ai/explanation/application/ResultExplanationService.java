@@ -73,6 +73,15 @@ public class ResultExplanationService {
 	private static final String CAUSES_UNAVAILABLE_NOTICE =
 			"원인 분석은 아직 제공되지 않습니다.";
 
+	/**
+	 * 개선안 미연동 안내 ({@code S15P21A308-420}).
+	 *
+	 * <p>{@code FR-SIM-022} — 구획을 지우지 않고 비어 있는 이유를 남긴다. 개선안이 없는
+	 * 것은 정상인 경우가 여럿이다 (BASELINE·최적화 미실행·관점 불일치).
+	 */
+	private static final String SUGGESTION_UNAVAILABLE_NOTICE =
+			"개선안은 아직 제공되지 않습니다.";
+
 	private final ResultFactsPort facts;
 	private final ExplanationFacts assembler;
 	private final SummaryVerifier verifier;
@@ -138,7 +147,7 @@ public class ResultExplanationService {
 
 		// 2. Safe Context. 이 타입 밖의 것은 LLM 에 갈 수 없다 (NFR-034).
 		ExplanationSafeContext safe = new ExplanationSafeContext(
-				found.riskVerdict(), metrics, timepoints, found.causes());
+				found.riskVerdict(), metrics, timepoints, found.causes(), found.suggestion());
 
 		VerificationResult lastVerification = null;
 
@@ -239,9 +248,17 @@ public class ResultExplanationService {
 	 * 사용자가 "원인이 없는 결과" 로 오해하면 안 된다 ({@code FR-SIM-022}).
 	 */
 	private static String noticeFor(ResultFacts found, String base) {
-		if (!found.causesUnavailable()) {
-			return base;
+		String notice = base;
+		if (found.causesUnavailable()) {
+			notice = append(notice, CAUSES_UNAVAILABLE_NOTICE);
 		}
-		return base == null ? CAUSES_UNAVAILABLE_NOTICE : base + " " + CAUSES_UNAVAILABLE_NOTICE;
+		if (found.suggestionUnavailable()) {
+			notice = append(notice, SUGGESTION_UNAVAILABLE_NOTICE);
+		}
+		return notice;
+	}
+
+	private static String append(String base, String added) {
+		return base == null ? added : base + " " + added;
 	}
 }

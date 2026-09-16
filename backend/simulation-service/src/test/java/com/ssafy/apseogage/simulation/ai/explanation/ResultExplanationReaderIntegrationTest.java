@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ssafy.apseogage.simulation.PostgresTestSupport;
 import com.ssafy.apseogage.simulation.ai.explanation.application.ResultFactsPort;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.CauseContribution;
+import com.ssafy.apseogage.simulation.ai.explanation.domain.ImprovementSuggestion;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -66,6 +67,29 @@ class ResultExplanationReaderIntegrationTest {
 
 	private static final String RESULT_ID = "res_01JAV8Q3M7XKPZ9WY2RTBCDEFG";
 	private static final String PREVIEW_RESULT_ID = "res_01JAV8Q3M7XKPZ9WY2RTBCDEFH";
+
+	/** 개선안 근거가 갖춰진 결과 (S15P21A308-420). 운영 관점과 월별 최저 잔액이 있다. */
+	private static final String SUGGESTION_RESULT_ID = "res_01JAV8Q3M7XKPZ9WY2RTBCDEFK";
+
+	/** 후보가 옮기는 카드. */
+	private static final String CARD_ID = "card_01JAV8Q3M7XKPZ9WY2RTBCDEFG";
+
+	/** 이 결과의 운영 관점. 후보는 <b>같은 관점</b>에서만 골라야 한다. */
+	private static final String PERSPECTIVE = "KEEP_RESERVE";
+
+	private static final String OPERATING_POLICY_SNAPSHOT =
+			"{\"operatingPolicy\":{\"profileType\":\"" + PERSPECTIVE + "\"}}";
+
+	/**
+	 * 기준 결과의 <b>월별</b> 최저 잔액.
+	 *
+	 * <p>일별 축({@code minimum_balance} = -1,240,000)과 다른 값으로 둔다 — 같게 두면
+	 * 해상도를 섞어도 테스트가 통과한다 ({@code OQ-035}).
+	 */
+	private static final long MONTH_END_BALANCE = -820_000L;
+
+	/** 순위 1위 후보를 적용했을 때의 월별 최저 잔액. */
+	private static final long TOP_CANDIDATE_BALANCE = 310_000L;
 
 	private static final OffsetDateTime NOW =
 			OffsetDateTime.of(2026, 9, 10, 9, 0, 0, 0, ZoneOffset.ofHours(9));
@@ -206,6 +230,130 @@ class ResultExplanationReaderIntegrationTest {
 		}
 	}
 
+	/**
+	 * {@code whatIf} 근거 ({@code S15P21A308-420}).
+	 *
+	 * <p><b>이 경로도 SQL 이 한 번도 실행되지 않았다.</b> 서비스 테스트는 포트를 람다로
+	 * 대체하므로, 후보 조회·관점 추출·카드 제목 조회가 실제 DB 에서 도는지는 여기서만
+	 * 확인한다 ({@code TwinVersion} 이 같은 이유로 생겼다).
+	 */
+	@Nested
+	@DisplayName("개선안 (S15P21A308-420)")
+	class Suggestion {
+
+		@Test
+		@DisplayName("순위 1위 후보의 변경 요약을 카드 제목으로 읽는다")
+		void readsTopRankedChangeSummary() {
+			insertCard(CARD_ID, "여름 장비 구매");
+			long optimizationRunId = insertOptimizationRun(2000L);
+			insertCandidate(optimizationRunId, 1, PERSPECTIVE, false, "cnd_rank_one",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE));
+			insertCandidate(optimizationRunId, 2, PERSPECTIVE, false, "cnd_rank_two",
+					changeJson("2027-01"), candidateResult(3001L, 120_000L));
+
+			ImprovementSuggestion suggestion = suggestionOf(insertSuggestionBasisResult(MONTH_END_BALANCE));
+
+			assertThat(suggestion).isNotNull();
+			assertThat(suggestion.change()).isEqualTo("여름 장비 구매 실행을 2026-12로 이동");
+			assertThat(suggestion.improvedMinimumBalance())
+					.as("후보의 월별 최저 잔액이다 — 2순위(120,000) 것이 아니다")
+					.isEqualTo(TOP_CANDIDATE_BALANCE);
+			assertThat(suggestion.suggestionPublicId()).isEqualTo("cnd_rank_one");
+		}
+
+		@Test
+		@DisplayName("선정 근거를 문장으로 쓰지 않는다 — 확정 수치에 없는 금액이 섞인다")
+		void doesNotQuoteSelectionReason() {
+			insertCard(CARD_ID, "여름 장비 구매");
+			long optimizationRunId = insertOptimizationRun(2000L);
+			insertCandidate(optimizationRunId, 1, PERSPECTIVE, false, "cnd_rank_one",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE),
+					"현금 부족 없이 월말 목표 미달이 가장 작음 (미달 2개월, 합계 1,300,000원)");
+
+			ImprovementSuggestion suggestion = suggestionOf(insertSuggestionBasisResult(MONTH_END_BALANCE));
+
+			// 이 금액이 문장에 실리면 모델이 인용했을 때 교차검증이 정상 설명을 폐기한다.
+			assertThat(suggestion.change())
+					.as("selection_reason 의 금액이 whatIf 근거로 새어 나가면 안 된다 (FR-AI-010)")
+					.doesNotContain("1,300,000")
+					.doesNotContain("원");
+		}
+
+		@Test
+		@DisplayName("운영 정책이 없으면(BASELINE) 개선안을 읽지 않는다")
+		void baselineHasNoPerspective() {
+			insertCard(CARD_ID, "여름 장비 구매");
+			long optimizationRunId = insertOptimizationRun(2000L);
+			insertCandidate(optimizationRunId, 1, PERSPECTIVE, false, "cnd_rank_one",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE));
+
+			// 관점이 없으면 어느 후보를 골라야 할지 정할 수 없다. 아무거나 고르지 않는다.
+			ResultFacts facts = factsOf(insertResultWithBasis(
+					960L, RUN_ID + 60, "res_baseline_no_policy", MONTH_END_BALANCE, null));
+
+			assertThat(facts.suggestion()).isNull();
+			assertThat(facts.suggestionUnavailable()).isTrue();
+		}
+
+		@Test
+		@DisplayName("월별 최저 잔액이 없으면 인용하지 않는다 — 0 으로 채우지 않는다 (V8 이전 행)")
+		void withoutMonthEndAxis() {
+			insertCard(CARD_ID, "여름 장비 구매");
+			long optimizationRunId = insertOptimizationRun(2000L);
+			insertCandidate(optimizationRunId, 1, PERSPECTIVE, false, "cnd_rank_one",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE));
+
+			// 후보는 월별 축인데 기준에 월별 축이 없다. 해상도가 다른 값을 견주지 않는다.
+			assertThat(suggestionOf(insertSuggestionBasisResult(null))).isNull();
+		}
+
+		@Test
+		@DisplayName("다른 관점의 후보는 섞이지 않는다")
+		void otherPerspectiveIsNotMixed() {
+			insertCard(CARD_ID, "여름 장비 구매");
+			long optimizationRunId = insertOptimizationRun(2000L);
+			insertCandidate(optimizationRunId, 1, "MAX_REVENUE", false, "cnd_other_view",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE));
+
+			assertThat(suggestionOf(insertSuggestionBasisResult(MONTH_END_BALANCE))).isNull();
+		}
+
+		@Test
+		@DisplayName("다른 시나리오 버전의 후보는 섞이지 않는다")
+		void otherScenarioVersionIsNotMixed() {
+			insertCard(CARD_ID, "여름 장비 구매");
+			// 같은 관점이지만 다른 시나리오 버전의 탐색 결과다.
+			insertVersion(SCENARIO_VERSION_ID + 1, VERSION_NO + 1);
+			long otherRunId = insertOptimizationRun(2000L, SCENARIO_VERSION_ID + 1, TWIN_VERSION_ID);
+			insertCandidate(otherRunId, 1, PERSPECTIVE, false, "cnd_other_version",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE));
+
+			assertThat(suggestionOf(insertSuggestionBasisResult(MONTH_END_BALANCE))).isNull();
+		}
+
+		@Test
+		@DisplayName("후보가 아예 없으면 없음으로 둔다 — 추정하지 않는다")
+		void noCandidates() {
+			insertOptimizationRun(2000L);
+
+			assertThat(suggestionOf(insertSuggestionBasisResult(MONTH_END_BALANCE))).isNull();
+		}
+
+		@Test
+		@DisplayName("카드 제목을 찾지 못해도 무엇을 바꾸는 제안인지는 남긴다")
+		void missingCardTitleFallsBackToId() {
+			// 카드를 넣지 않는다 (그 사이 삭제된 상황).
+			long optimizationRunId = insertOptimizationRun(2000L);
+			insertCandidate(optimizationRunId, 1, PERSPECTIVE, false, "cnd_rank_one",
+					changeJson("2026-12"), candidateResult(3000L, TOP_CANDIDATE_BALANCE));
+
+			ImprovementSuggestion suggestion = suggestionOf(insertSuggestionBasisResult(MONTH_END_BALANCE));
+
+			assertThat(suggestion).isNotNull();
+			assertThat(suggestion.change()).isEqualTo(CARD_ID + " 실행을 2026-12로 이동");
+		}
+	}
+
 	// ────────────────────────────────────────────────────────────
 
 	private ResultFacts found() {
@@ -213,9 +361,13 @@ class ResultExplanationReaderIntegrationTest {
 	}
 
 	private void clean() {
+		// 지우는 순서가 FK 순서다 (optimization_candidate → optimization_run → result → run).
+		jdbc.sql("DELETE FROM simulation.optimization_candidate").update();
+		jdbc.sql("DELETE FROM simulation.optimization_run").update();
 		jdbc.sql("DELETE FROM simulation.simulation_result").update();
 		jdbc.sql("DELETE FROM simulation.simulation_run").update();
 		jdbc.sql("DELETE FROM simulation.simulation_job").update();
+		jdbc.sql("DELETE FROM simulation.scenario_card").update();
 		jdbc.sql("DELETE FROM simulation.scenario_version").update();
 		jdbc.sql("DELETE FROM simulation.scenario").update();
 	}
@@ -235,15 +387,19 @@ class ResultExplanationReaderIntegrationTest {
 	}
 
 	private void insertVersion() {
+		insertVersion(SCENARIO_VERSION_ID, VERSION_NO);
+	}
+
+	private void insertVersion(long scenarioVersionId, long versionNo) {
 		jdbc.sql("""
 				INSERT INTO simulation.scenario_version
 				  (scenario_version_id, scenario_id, base_twin_version_id, version_no,
 				   operation_mode, created_at, created_by_user_id)
 				VALUES (:id, :scenarioId, :twinVersionId, :versionNo, 'BALANCED', :now, :userId)
 				""")
-				.param("id", SCENARIO_VERSION_ID).param("scenarioId", SCENARIO_ID)
+				.param("id", scenarioVersionId).param("scenarioId", SCENARIO_ID)
 				.param("twinVersionId", TWIN_VERSION_ID)
-				.param("versionNo", VERSION_NO).param("now", NOW)
+				.param("versionNo", versionNo).param("now", NOW)
 				.param("userId", USER_ID)
 				.update();
 	}
@@ -347,5 +503,181 @@ class ResultExplanationReaderIntegrationTest {
 						.param("effectiveReserve", effectiveReserve)
 						.param("causes", causeContributionsJson)
 				.update();
+	}
+
+	// ──────────────────── 개선안 픽스처 (S15P21A308-420) ────────────────────
+
+	private ResultFacts factsOf(String resultPublicId) {
+		return reader.find(BUSINESS_ID, STORE_ID, resultPublicId).orElseThrow();
+	}
+
+	private ImprovementSuggestion suggestionOf(String resultPublicId) {
+		return factsOf(resultPublicId).suggestion();
+	}
+
+	/** {@code optimization_candidate.modified_conditions} — 카드 공개 ID → 옮긴 달. */
+	private static String changeJson(String month) {
+		return "{\"" + CARD_ID + "\":\"" + month + "\"}";
+	}
+
+	/** 운영 관점과 월별 최저 잔액이 갖춰진 결과. 개선안을 인용할 수 있는 최소 조건이다. */
+	private String insertSuggestionBasisResult(Long minimumMonthEndBalance) {
+		return insertResultWithBasis(950L, RUN_ID + 50, SUGGESTION_RESULT_ID,
+				minimumMonthEndBalance, OPERATING_POLICY_SNAPSHOT);
+	}
+
+	/**
+	 * 개선안 판정에 쓰이는 두 값을 갖춘 결과를 넣는다.
+	 *
+	 * <p>{@code minimum_month_end_balance} 와 {@code maximum_month_end_shortfall} 은
+	 * 함께 있거나 함께 없어야 한다 ({@code simulation_result_month_end_shortfall_ck}) —
+	 * 한쪽만 넣으면 INSERT 가 거절된다. 그래서 유도해서 넣는다.
+	 */
+	private String insertResultWithBasis(long resultId, long runId, String publicId,
+			Long minimumMonthEndBalance, String assumptionSnapshotJson) {
+
+		insertJob(runId, TWIN_VERSION_NO);
+		insertRun(runId, runId, TWIN_VERSION_ID, "FINAL");
+
+		long minimumBalance = -1_240_000L;
+		long maximumShortfall = Math.max(0L, -minimumBalance);
+		long effectiveReserve = 500_000L;
+		long safetyMargin = minimumBalance - effectiveReserve;
+		Long monthEndShortfall = minimumMonthEndBalance == null
+				? null : Math.max(0L, -minimumMonthEndBalance);
+
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_result
+				  (simulation_result_id, simulation_run_id, minimum_balance, maximum_shortfall,
+				   safety_margin, ending_balance, created_at, risk_verdict, public_id,
+				   base_month, effective_reserve_amount, source_synced_at,
+				   minimum_month_end_balance, maximum_month_end_shortfall, assumption_snapshot)
+				VALUES (:id, :runId, :minimumBalance, :maximumShortfall,
+				        :safetyMargin, 2100000, :now, 'AT_RISK', :publicId,
+				        :baseMonth, :effectiveReserve, :now,
+				        :monthEndBalance, :monthEndShortfall, CAST(:assumptions AS JSONB))
+				""")
+				.param("id", resultId).param("runId", runId)
+				.param("minimumBalance", minimumBalance)
+				.param("maximumShortfall", maximumShortfall)
+				.param("safetyMargin", safetyMargin)
+				.param("now", NOW).param("publicId", publicId)
+				.param("baseMonth", NOW.atZoneSameInstant(ZoneId.of("Asia/Seoul"))
+						.toLocalDate().withDayOfMonth(1))
+				.param("effectiveReserve", effectiveReserve)
+				.param("monthEndBalance", minimumMonthEndBalance)
+				.param("monthEndShortfall", monthEndShortfall)
+				.param("assumptions", assumptionSnapshotJson)
+				.update();
+		return publicId;
+	}
+
+	private void insertCard(String cardPublicId, String title) {
+		jdbc.sql("""
+				INSERT INTO simulation.scenario_card
+				  (scenario_version_id, kind, action_type, title, status, source,
+				   locked, enabled, user_confirmed, created_at, updated_at, public_id,
+				   schedule_mode, creation_method, ai_summary_status)
+				VALUES (:versionId, 'PLAN', 'EQUIPMENT_PURCHASE', :title, 'ACTIVE', 'USER',
+				        FALSE, TRUE, TRUE, :now, :now, :publicId,
+				        'SINGLE', 'MANUAL', 'NONE')
+				""")
+				.param("versionId", SCENARIO_VERSION_ID).param("title", title)
+				.param("now", NOW).param("publicId", cardPublicId)
+				.update();
+	}
+
+	private long insertOptimizationRun(long optimizationRunId) {
+		return insertOptimizationRun(optimizationRunId, SCENARIO_VERSION_ID, TWIN_VERSION_ID);
+	}
+
+	private long insertOptimizationRun(long optimizationRunId, long scenarioVersionId, long twinVersionId) {
+		jdbc.sql("""
+				INSERT INTO simulation.optimization_run
+				  (optimization_run_id, simulation_job_id, scenario_version_id, twin_version_id,
+				   status, engine_version, feasible, sampling_applied, retry_no,
+				   created_at, completed_at, public_id, result_state, search_complete)
+				VALUES (:id, :jobId, :versionId, :twinVersionId,
+				        'SUCCEEDED', 'sim-1.2.0', TRUE, FALSE, 0,
+				        :now, :now, :publicId, 'OPTIMAL', TRUE)
+				""")
+				.param("id", optimizationRunId).param("jobId", JOB_ID)
+				.param("versionId", scenarioVersionId).param("twinVersionId", twinVersionId)
+				.param("now", NOW).param("publicId", "opt_test-" + optimizationRunId)
+				.update();
+		return optimizationRunId;
+	}
+
+	private void insertCandidate(long optimizationRunId, int rankNo, String perspective,
+			boolean duplicate, String publicId, String modifiedConditionsJson, long candidateResultId) {
+
+		insertCandidate(optimizationRunId, rankNo, perspective, duplicate, publicId,
+				modifiedConditionsJson, candidateResultId, rankNo + "순위");
+	}
+
+	private void insertCandidate(long optimizationRunId, int rankNo, String perspective,
+			boolean duplicate, String publicId, String modifiedConditionsJson, long candidateResultId,
+			String selectionReason) {
+
+		jdbc.sql("""
+				INSERT INTO simulation.optimization_candidate
+				  (optimization_run_id, candidate_no, modified_conditions, simulation_result_id,
+				   perspective, is_duplicate, selection_reason, rank_no, selected, created_at, public_id)
+				VALUES (:runId, :candidateNo, CAST(:modifiedConditions AS JSONB), :resultId,
+				        :perspective, :duplicate, :selectionReason, :rankNo, :selected, :now, :publicId)
+				""")
+				.param("runId", optimizationRunId).param("candidateNo", rankNo)
+				.param("modifiedConditions", modifiedConditionsJson)
+				.param("resultId", candidateResultId)
+				.param("perspective", perspective).param("duplicate", duplicate)
+				.param("selectionReason", selectionReason)
+				.param("rankNo", rankNo).param("selected", rankNo == 1)
+				.param("now", NOW).param("publicId", publicId)
+				.update();
+	}
+
+	/**
+	 * 후보의 결과 행. {@code minimum_balance} 가 <b>월별</b> 값이다 —
+	 * {@code saveCandidateSimulationResult} 가 월별 최저 잔액을 이 컬럼에 넣는다.
+	 */
+	private long candidateResult(long resultId, long monthlyMinimumBalance) {
+		long runId = resultId;
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_run
+				  (simulation_run_id, twin_version_id, simulation_job_id, scenario_version_id,
+				   run_type, result_type, engine_version, status, input_snapshot,
+				   created_at, is_representative, public_id, candidate_no, rank_no)
+				VALUES (:id, :twinVersionId, :jobId, :versionId,
+				        'CANDIDATE', 'FINAL', 'sim-1.2.0', 'SUCCEEDED', CAST('{}' AS JSONB),
+				        :now, FALSE, :publicId, 1, 1)
+				""")
+				.param("id", runId).param("twinVersionId", TWIN_VERSION_ID)
+				.param("jobId", JOB_ID).param("versionId", SCENARIO_VERSION_ID)
+				.param("now", NOW).param("publicId", "bsl_candidate-" + runId)
+				.update();
+
+		long maximumShortfall = Math.max(0L, -monthlyMinimumBalance);
+		long effectiveReserve = 500_000L;
+		jdbc.sql("""
+				INSERT INTO simulation.simulation_result
+				  (simulation_result_id, simulation_run_id, minimum_balance, maximum_shortfall,
+				   safety_margin, ending_balance, created_at, risk_verdict, public_id,
+				   base_month, effective_reserve_amount,
+				   minimum_month_end_balance, maximum_month_end_shortfall)
+				VALUES (:id, :runId, :minimumBalance, :maximumShortfall,
+				        :safetyMargin, :minimumBalance, :now, 'RESERVE_BREACH', :publicId,
+				        :baseMonth, :effectiveReserve,
+				        :minimumBalance, :maximumShortfall)
+				""")
+				.param("id", resultId).param("runId", runId)
+				.param("minimumBalance", monthlyMinimumBalance)
+				.param("maximumShortfall", maximumShortfall)
+				.param("safetyMargin", monthlyMinimumBalance - effectiveReserve)
+				.param("now", NOW).param("publicId", "res_candidate-" + resultId)
+				.param("baseMonth", NOW.atZoneSameInstant(ZoneId.of("Asia/Seoul"))
+						.toLocalDate().withDayOfMonth(1))
+				.param("effectiveReserve", effectiveReserve)
+				.update();
+		return resultId;
 	}
 }

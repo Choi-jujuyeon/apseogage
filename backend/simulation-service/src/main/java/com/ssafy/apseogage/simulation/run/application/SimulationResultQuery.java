@@ -4,6 +4,7 @@ import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import com.ssafy.apseogage.simulation.optimization.domain.CandidateChangeSummary;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.SuggestionCandidate;
 import com.ssafy.apseogage.simulation.run.domain.SimulationTimeline;
@@ -267,16 +268,16 @@ public class SimulationResultQuery {
 		if (candidates.isEmpty()) {
 			return List.of();
 		}
-		Map<String, CardSnapshot> cardsById = new LinkedHashMap<>();
+		Map<String, String> cardTitlesById = new LinkedHashMap<>();
 		for (CardSnapshot card : cardSnapshots.findAll(row.scenarioVersionId())) {
-			cardsById.put(card.cardId(), card);
+			cardTitlesById.put(card.cardId(), card.title());
 		}
 
 		List<Map<String, Object>> suggestions = new ArrayList<>();
 		for (SuggestionCandidate c : candidates) {
 			Map<String, Object> s = new LinkedHashMap<>();
 			s.put("suggestionId", c.candidatePublicId());
-			s.put("change", changeSummary(c.modifiedConditions(), cardsById));
+			s.put("change", CandidateChangeSummary.of(c.modifiedConditions(), cardTitlesById));
 			s.put("candidateResultId", c.resultPublicId());
 			s.put("minimumBalance", c.minimumBalance());
 			// 리뷰 M-1 — 두 항의 해상도를 맞춘다. c.minimumBalance() 는 후보의 월별 최저 잔액
@@ -290,25 +291,23 @@ public class SimulationResultQuery {
 			Long baselineMinimumMonthEnd = row.minimumMonthEndBalance();
 			s.put("minimumBalanceDelta",
 					baselineMinimumMonthEnd == null ? null : c.minimumBalance() - baselineMinimumMonthEnd);
-			s.put("tradeoffs", null);
+			// AI-005 — 탐색 완료 시점에 저장한 문장을 그대로 싣는다 (S15P21A308-296, V21).
+			//
+			// OPT-02 plans[].tradeOff 와 **같은 후보의 같은 값**이다. 두 화면이 같은 제안을
+			// 두고 하나는 설명하고 하나는 비워 두면 사용자는 다른 것으로 읽는다.
+			//
+			// 계약이 array 라 한 문장을 담아 보낸다. 없으면 null 이다 — 빈 배열로 채우면
+			// "고려할 점이 없다"로 읽히는데, 사실은 "아직 만들지 않았다"다 (BR-007).
+			//
+			// 설명은 관점별 추천안(selected=true, 최대 2개)에만 붙는다. 여기 실리는 최대
+			// 10개 중 나머지는 null 로 남는다 — 후보마다 LLM 을 부르면 탐색 한 번에 10회다.
+			s.put("tradeoffs", c.tradeOff() == null ? null : List.of(c.tradeOff()));
 			s.put("evidence", List.of(c.selectionReason()));
 			s.put("limitations", List.of());
 			s.put("rank", c.rankNo());
 			suggestions.add(s);
 		}
 		return suggestions;
-	}
-
-	/** {@code "{카드명} 실행을 {YYYY-MM}로 이동"} — 여러 카드가 바뀌었으면 쉼표로 잇는다. */
-	private static String changeSummary(Map<String, String> modifiedConditions, Map<String, CardSnapshot> cardsById) {
-		return modifiedConditions.entrySet().stream()
-				.map(e -> {
-					CardSnapshot card = cardsById.get(e.getKey());
-					String title = card != null ? card.title() : e.getKey();
-					return title + " 실행을 " + e.getValue() + "로 이동";
-				})
-				.reduce((a, b) -> a + ", " + b)
-				.orElse("");
 	}
 
 	/**

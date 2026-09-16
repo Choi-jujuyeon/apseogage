@@ -5,6 +5,7 @@ import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotReposi
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import com.ssafy.apseogage.simulation.optimization.domain.PlanChangeLabels;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.PersistedCandidate;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.PersistedRun;
@@ -32,8 +33,13 @@ import org.springframework.web.bind.annotation.RestController;
  * evaluatedCandidates·rejectedByConstraint·resultState·feasible), 후보의 배정(rank·
  * modifiedConditions), {@code resultState=INFEASIBLE}일 때의 {@code conflicts}·
  * {@code minimumRelaxations}(BE-034 §구현범위 5), 그리고 <b>{@code plans[]}(BE-035, 추천안
- * 최대 2개)</b>다. {@code plans[].tradeOff}·{@code actions}는 채우지 않는다 — 선택 필드이고
- * 생산자가 없다(Spec §구현범위 6).
+ * 최대 2개)</b>다.
+ *
+ * <p>{@code plans[].tradeOff}·{@code actions}는 <b>탐색 완료 시점에 저장된 값을 그대로
+ * 내린다</b>(AI-005, {@code V21}, Spec 2026-09-16-plan-tradeoff-explanation). 여기서 만들지
+ * 않는 이유는 {@code goalEvaluation}과 같다 — 조회 응답을 모델에 묶지 않고, 같은 결과에
+ * 같은 문장이 나오게 하고, AI 장애가 탐색 결과 조회를 막지 않게 하기 위해서다. 설명이
+ * 없으면 {@code null}·빈 배열이며 그것이 정상이다.
  *
  * <p>호출자는 Gateway 뿐이다. 공개 프록시 신설은 이번 범위가 아니다(§CARD-06 컨트롤러와 같은 관례).
  */
@@ -115,7 +121,8 @@ public class OptimizationResultController {
 	public record PlanDto(
 			String planId, String perspective, boolean duplicateAcrossProfiles, String selectionReason,
 			int rank, String title, List<Map<String, Object>> changes, List<Map<String, Object>> kept,
-			String simulationResultId, Map<String, Object> metrics) {
+			String simulationResultId, Map<String, Object> metrics,
+			String tradeOff, List<String> actions) {
 
 		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById) {
 			List<PlanDto> plans = new ArrayList<>();
@@ -134,10 +141,12 @@ public class OptimizationResultController {
 						.anyMatch(other -> other.rankNo() == 1 && !other.perspective().equals(c.perspective())
 								&& other.modifiedConditions().equals(c.modifiedConditions()));
 				String title = "KEEP_RESERVE".equals(c.perspective()) ? "지키기형 추천" : "최고 매출형 추천";
+				// tradeOff·actions 는 탐색 완료 시점에 저장된 값이다(AI-005, V21). 여기서 만들지
+				// 않는다 — 조회마다 다른 문장이 나오면 감수할 점을 믿을 수 없다.
 				plans.add(new PlanDto(
 						c.candidateId(), c.perspective(), duplicateAcrossProfiles, c.selectionReason(), c.rankNo(),
 						title, buildChanges(c, cardsById), buildKept(c, cardsById),
-						c.resultPublicId(), buildMetrics(c)));
+						c.resultPublicId(), buildMetrics(c), c.tradeOff(), c.actions()));
 			}
 			return plans;
 		}
@@ -157,7 +166,7 @@ public class OptimizationResultController {
 				change.put("field", "executionMonths");
 				change.put("from", from);
 				change.put("to", List.of(e.getValue()));
-				change.put("label", title + " 실행 " + e.getValue() + "로 배치");
+				change.put("label", PlanChangeLabels.change(title, e.getValue()));
 				changes.add(change);
 			}
 			return changes;
@@ -173,7 +182,7 @@ public class OptimizationResultController {
 				}
 				Map<String, Object> item = new LinkedHashMap<>();
 				item.put("cardId", card.cardId());
-				item.put("label", card.title() + (card.locked() ? " 유지(잠금)" : " 유지"));
+				item.put("label", PlanChangeLabels.kept(card.title(), card.locked()));
 				kept.add(item);
 			}
 			return kept;

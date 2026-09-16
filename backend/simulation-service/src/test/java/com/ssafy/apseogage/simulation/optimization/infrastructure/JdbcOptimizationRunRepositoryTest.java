@@ -390,6 +390,20 @@ class JdbcOptimizationRunRepositoryTest {
 		assertThat(suggestions.get(1).candidatePublicId()).startsWith("cnd_");
 		assertThat(suggestions.get(1).rankNo()).isEqualTo(2);
 		assertThat(suggestions.get(1).selectionReason()).isEqualTo("2순위 대안");
+		assertThat(suggestions).as("AI-005 — 아직 설명을 붙이지 않았다")
+				.allSatisfy(c -> assertThat(c.tradeOff()).isNull());
+
+		// SIM-02 가 읽는 이 SQL 도 저장된 설명을 실제로 꺼내야 한다 (S15P21A308-296).
+		// 여기 없으면 OPT-02 에는 문장이 뜨고 SIM-02 는 비는데, 같은 후보다.
+		repository.updatePlanNarrations(Map.of(suggestions.get(0).candidatePublicId(),
+				new JdbcOptimizationRunRepository.PlanNarrationRow(
+						"광고 실행이 2026-10으로 앞당겨집니다.", List.of("광고 집행 시점을 조정합니다."))));
+
+		var afterNarration = repository.findImprovementSuggestions(scenarioVersionId, 999L, "KEEP_RESERVE", 10);
+		assertThat(afterNarration.get(0).tradeOff()).isEqualTo("광고 실행이 2026-10으로 앞당겨집니다.");
+		assertThat(afterNarration.get(1).tradeOff())
+				.as("설명을 붙이지 않은 후보는 그대로 null 이다 — 빈 문자열로 채우지 않는다")
+				.isNull();
 	}
 
 	@Test
@@ -473,5 +487,102 @@ class JdbcOptimizationRunRepositoryTest {
 		var found = repository.findByPublicId(77L, publicId).orElseThrow();
 		assertThat(found.conflicts()).isEmpty();
 		assertThat(found.minimumRelaxations()).isEmpty();
+	}
+
+	// ─────────────────────────────────────────────────────────
+	// AI-005 추천안 설명 (S15P21A308-296, V21)
+	// ─────────────────────────────────────────────────────────
+
+	/**
+	 * 저장하지 않은 후보는 {@code trade_off=NULL}·{@code actions=[]} 로 읽힌다.
+	 *
+	 * <p>{@code V21} 이전 행과 같은 모양이다. <b>0 이나 빈 문자열로 위조하지 않는다</b> —
+	 * "설명했는데 내용이 없다"와 "설명하지 않았다"는 다르다 (Spec §핵심 설계 5).
+	 */
+	@Test
+	void candidatesWithoutNarrationReadAsAbsent() {
+		String publicId = saveOneCandidate();
+
+		var candidate = repository.findByPublicId(77L, publicId).orElseThrow().candidates().getFirst();
+
+		assertThat(candidate.tradeOff()).isNull();
+		assertThat(candidate.actions()).isEmpty();
+	}
+
+	/**
+	 * 쓴 그대로 읽힌다.
+	 *
+	 * <p><b>이 왕복을 지나가는 테스트가 없으면 SQL 이 한 번도 실행되지 않는다.</b>
+	 * {@code PlanNarrationServiceTest} 는 포트를 람다로 바꾸므로 UPDATE 도 SELECT 도
+	 * 거치지 않는다 — 컬럼 이름을 틀려도 단위 테스트는 전부 통과한다.
+	 */
+	@Test
+	void narrationRoundTripsThroughTheNewColumns() {
+		String publicId = saveOneCandidate();
+		String candidateId =
+				repository.findByPublicId(77L, publicId).orElseThrow().candidates().getFirst().candidateId();
+
+		repository.updatePlanNarrations(Map.of(candidateId,
+				new JdbcOptimizationRunRepository.PlanNarrationRow(
+						"장비 구매가 2026-12로 미뤄지는 대신 직원 채용은 그대로 유지됩니다.",
+						List.of("장비 구매 계약을 2026-12로 조정합니다.", "직원 채용 일정은 그대로 진행합니다."))));
+
+		var candidate = repository.findByPublicId(77L, publicId).orElseThrow().candidates().getFirst();
+
+		assertThat(candidate.tradeOff()).isEqualTo("장비 구매가 2026-12로 미뤄지는 대신 직원 채용은 그대로 유지됩니다.");
+		assertThat(candidate.actions())
+				.as("JSONB 배열이 순서 그대로 돌아와야 한다 — 실행 행동은 순서가 뜻을 갖는다")
+				.containsExactly("장비 구매 계약을 2026-12로 조정합니다.", "직원 채용 일정은 그대로 진행합니다.");
+	}
+
+	/** 목록에 없는 후보는 건드리지 않는다 — 부분 저장이 나머지를 지우지 않는다. */
+	@Test
+	void updateLeavesUnlistedCandidatesUntouched() {
+		var candidates = List.of(
+				new KeepReserveCandidate("c1", Money.of(1L), 0, Money.ZERO, List.of(assignment("card_a", 1))),
+				new KeepReserveCandidate("c2", Money.of(2L), 0, Money.ZERO, List.of(assignment("card_a", 2))));
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 2, 2, 0, candidates, List.of(), true, List.of());
+		String publicId = repository.save(
+				simulationJobId, scenarioVersionId, 999L, "1.0.0", result,
+				Instant.parse("2026-09-14T00:00:00Z"), Instant.parse("2026-09-14T00:01:00Z"), 10, 0, null,
+				asPersistable(candidates), YearMonth.of(2026, 9));
+
+		var before = repository.findByPublicId(77L, publicId).orElseThrow().candidates();
+		repository.updatePlanNarrations(Map.of(before.get(0).candidateId(),
+				new JdbcOptimizationRunRepository.PlanNarrationRow("첫 후보만 설명한다.", List.of("하나"))));
+
+		var after = repository.findByPublicId(77L, publicId).orElseThrow().candidates();
+		assertThat(after.get(0).tradeOff()).isEqualTo("첫 후보만 설명한다.");
+		assertThat(after.get(1).tradeOff())
+				.as("설명하지 못한 후보는 NULL 로 남는다")
+				.isNull();
+		assertThat(after.get(1).actions()).isEmpty();
+	}
+
+	/** 500자를 꽉 채워도 저장된다 — 컬럼 길이가 도메인 상한과 같다. */
+	@Test
+	void acceptsTradeOffAtTheColumnLimit() {
+		String publicId = saveOneCandidate();
+		String candidateId =
+				repository.findByPublicId(77L, publicId).orElseThrow().candidates().getFirst().candidateId();
+		String atLimit = "가".repeat(500);
+
+		repository.updatePlanNarrations(Map.of(candidateId,
+				new JdbcOptimizationRunRepository.PlanNarrationRow(atLimit, List.of())));
+
+		assertThat(repository.findByPublicId(77L, publicId).orElseThrow()
+				.candidates().getFirst().tradeOff()).hasSize(500);
+	}
+
+	private String saveOneCandidate() {
+		var candidates = List.of(new KeepReserveCandidate("c1", Money.of(1L), 0, Money.ZERO,
+				List.of(assignment("card_a", 12))));
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 1, 1, 0, candidates, List.of(), true, List.of());
+		return repository.save(
+				simulationJobId, scenarioVersionId, 999L, "1.0.0", result,
+				Instant.parse("2026-09-14T00:00:00Z"), Instant.parse("2026-09-14T00:01:00Z"), 10, 0, null,
+				asPersistable(candidates), YearMonth.of(2026, 9));
 	}
 }

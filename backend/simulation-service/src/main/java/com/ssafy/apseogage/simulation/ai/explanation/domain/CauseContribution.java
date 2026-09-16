@@ -9,10 +9,14 @@ import java.util.Objects;
  * <p><b>Engine 이 계산한 값이다.</b> AI 가 만들지 않는다 — 원인 귀속은 숫자 판정이고
  * 그건 Backend 몫이다 (`CLAUDE.md` §7, {@code FR-AI-010}).
  *
- * <p><b>지금은 항상 비어 있다.</b> 출처인 {@code simulation_result.cause_contributions}
- * 에 쓰는 코드가 없다 — 생산자는 {@code BE-025}(원인 기여도 계산)이고 착수 전이다.
- * 이 타입과 읽는 자리를 미리 두는 이유는, {@code BE-025} 가 들어왔을 때 코드를 다시
- * 손대지 않기 위해서다. 판단 근거는 {@code OQ-032}.
+ * <p><b>지금도 항상 비어 있다 — 이유가 바뀌었다.</b> {@code BE-025}(원인 기여도 계산)는
+ * 2026-09-11 에 머지되어 {@code simulation_result.cause_contributions} 에 쓰는 코드가
+ * 생겼다. 그러나 {@code SimulationJobWorker} 가 카드를 {@code CashflowEntry} 로 전개하지
+ * 않아({@code scenarioEntries} 가 항상 빈 리스트) 저장되는 값이 **빈 배열**이다.
+ * 생산자는 카드 전개({@code BE-028~033})이고 미배선이다.
+ *
+ * <p>{@code BE-025} Spec §예외상황 7 이 이 상태를 "결함이 아니다" 로 명시한다. 읽는 자리는
+ * 이미 있으므로 카드 전개가 들어오면 <b>코드 변경 없이</b> 채워진다. 판단 근거는 {@code OQ-032}.
  *
  * @param cardPublicId 원인이 된 카드. <b>가정에서 온 원인이면 {@code null}</b> 이며
  *                     그 자체가 의미다 ("겨울 매출 감소 가정" 처럼 카드가 없는 원인)
