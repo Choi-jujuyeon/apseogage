@@ -25,7 +25,10 @@ class OptimizationResultControllerPlanDtoTest {
 		return new PersistedCandidate(
 				candidateId, rank, selected, perspective, isDuplicate, "reason", modifiedConditions,
 				selected ? "res_" + candidateId : null,
-				selected ? 1_000_000L : null, selected ? 500_000L : null, selected ? 1_000_000L : null, null);
+				selected ? 1_000_000L : null, selected ? 500_000L : null, selected ? 1_000_000L : null, null,
+				// AI-005 — 설명이 없는 것이 이 테스트의 기본값이다. duplicateAcrossProfiles 판정은
+				// 설명 유무와 무관하다.
+				null, List.of());
 	}
 
 	@Test

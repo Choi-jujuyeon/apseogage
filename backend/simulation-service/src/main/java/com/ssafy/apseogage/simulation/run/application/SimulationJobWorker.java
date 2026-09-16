@@ -25,6 +25,7 @@ import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobEx
 import com.ssafy.apseogage.simulation.optimization.application.SearchSpaceReducer;
 import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
+import com.ssafy.apseogage.simulation.optimization.application.PlanNarrationPort;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.reevaluation.application.ScenarioRiskChangePublisher;
 import com.ssafy.apseogage.simulation.reevaluation.domain.ScenarioRiskChange;
@@ -108,6 +109,9 @@ public class SimulationJobWorker {
 	/** 탐색 중 취소 확인 주기 — 후보마다 DB를 보지 않기 위한 상한이다 ({@link #cancelSignal}). */
 	private static final long CANCEL_POLL_INTERVAL_MILLIS = 1_000L;
 
+	/** AI-005 — 탐색 결과 커밋 뒤에 추천안 설명을 채운다. */
+	private final PlanNarrationPort planNarrations;
+
 	private final SimulationJobRepository jobs;
 	private final SimulationRunRepository runs;
 	private final SimulationResultRepository results;
@@ -153,7 +157,11 @@ public class SimulationJobWorker {
 			@Value("${apseogage.optimization.n-target:200}") long optimizationNTarget,
 			@Value("${apseogage.optimization.n-floor:20}") long optimizationNFloor,
 			// BE-041, Spec 2026-09-14-be041-active-auto-reevaluation §구현범위 8~9.
-			ScenarioRiskChangePublisher riskChangePublisher) {
+			ScenarioRiskChangePublisher riskChangePublisher,
+			// AI-005, Spec 2026-09-16-plan-tradeoff-explanation. 탐색 결과가 커밋된 뒤에
+			// 추천안 설명을 채운다 — 실패해도 Job 을 뒤집지 않는다.
+			Optional<PlanNarrationPort> planNarrations) {
+		this.planNarrations = planNarrations.orElse(PlanNarrationPort.DISABLED);
 		this.jobs = jobs;
 		this.runs = runs;
 		this.results = results;
@@ -655,13 +663,16 @@ public class SimulationJobWorker {
 		List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
 				.selectForPersistence(cards, result, projections.monthly(), policy, null, null);
 		Boolean saved;
+		String optimizationPublicId;
 		try {
+			java.util.concurrent.atomic.AtomicReference<String> savedOptimizationId =
+					new java.util.concurrent.atomic.AtomicReference<>();
 			saved = tx.execute(s -> {
-				new JdbcOptimizationRunRepository(jdbc.getDataSource()).save(
+				savedOptimizationId.set(new JdbcOptimizationRunRepository(jdbc.getDataSource()).save(
 						job.getSimulationJobId(), job.getScenarioVersionId(), projections.twinVersionId(),
 						SimulationEngine.ENGINE_VERSION, result, startedAt, completedAt,
 						OPTIMIZATION_CANDIDATE_STORAGE_LIMIT, executed.reductionRounds(), topCandidateGoal,
-						persistable, projections.monthly().baseMonth());
+						persistable, projections.monthly().baseMonth()));
 				jobs.updateProgress(job.getPublicId(), workerId, ctx.attempt,
 						JobStage.SAVING.name(), ProgressUnit.RESULT.name(), 1, 1, completedAt);
 				int confirmed = jobs.completeSuccess(job.getPublicId(), workerId, ctx.attempt, completedAt);
@@ -672,6 +683,7 @@ public class SimulationJobWorker {
 				}
 				return true;
 			});
+			optimizationPublicId = savedOptimizationId.get();
 		} catch (DataAccessException e) {
 			throw new Failure(JobFailure.RESULT_SAVE_FAILED, e);
 		}
@@ -679,6 +691,14 @@ public class SimulationJobWorker {
 			settleCancelIfRequested(ctx);
 			throw new Interrupted("CANCELLED", "취소 또는 lease 상실이 결과보다 먼저 확정됐다");
 		}
+
+		// AI-005 — 커밋 뒤에 추천안 설명을 채운다 (Spec 2026-09-16-plan-tradeoff-explanation).
+		// 위 트랜잭션 안에 두면 모델이 느린 만큼 DB 커넥션과 lease 를 잡고, 생성이 실패하면
+		// 이미 확정된 탐색 결과까지 되돌아간다. 설명은 부가 정보지 결과의 일부가 아니다.
+		// 이 호출은 어떤 예외도 밖으로 내보내지 않는다 — Job 은 이미 SUCCEEDED 다.
+		planNarrations.write(
+				job.getBusinessId(), optimizationPublicId, projections.monthly().baseMonth().atDay(1));
+
 		return "SUCCEEDED";
 	}
 
