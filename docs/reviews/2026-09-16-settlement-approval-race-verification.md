@@ -165,3 +165,27 @@ fetch 후 작업 브랜치와 원격은 모두 `e201cea`였고, Develop은 `be79
 BUILD SUCCESSFUL / 7 task UP-TO-DATE를 확인했다. 실제 DB 전체 실행 결과는 위 10:41 KST의
 1,540건이며 XML도 다시 집계해 실패·오류·생략 0을 확인했다. 새 1,540건 실행으로 합산하지 않는다.
 머지·Jira 수동 변경·공유 배포는 이번 발행의 범위가 아니다.
+
+## 2026-09-16 11:08 KST — Develop 충돌 해결 후 확인
+
+사용자가 MR !133 충돌의 확인·수정을 요청했다. fetch 결과 작업 원격/HEAD는 `01cc5a8`,
+Develop은 `be7976a`였다. `git merge-tree --write-tree --name-only HEAD origin/Develop`에서
+`docs/CURRENT_STATE.md` 한 파일의 내용 충돌을 재현했다. 양쪽이 같은 문서 시작 위치에
+서로 다른 작업 기록을 추가한 것이 원인이며 Java/DDL 충돌은 아니었다.
+
+깨끗한 기존 전용 worktree에서 `git merge --no-commit --no-ff origin/Develop`을 실행한 뒤
+이 문서의 양쪽 기록을 결합했다. 한쪽 전체 채택으로 다른 기록을 버리지 않았다.
+
+- 병합 전 HEAD 문서 1,287줄, Develop 문서 1,318줄 모두 해결본에 원래 순서대로 포함됨을 검사했다.
+- Develop에서 들어온 나머지 CI/프런트 9개 파일은 원격 blob과 일치한다.
+- backend, Gradle 설정 및 고정 아키텍처는 병합 전 작업 HEAD와 같으며 새 migration 변경도 없다.
+- `git ls-files -u`는 비어 있고 충돌 표시 검사와 `git diff --cached --check`를 통과했다.
+- 동일 helper로 `:financial-service:test :financial-service:bootJar`를 호출해
+  **BUILD SUCCESSFUL in 9s / 7 task UP-TO-DATE**를 확인했다. 새 테스트 실행이 아니다.
+- 프런트 의존성 설치/테스트 및 원격 GitLab CI는 이 단계에서 실행하지 않았다.
+
+충돌 해결 단계에서는 이 검증 기록을 포함해 로컬 index에 준비하고 커밋·푸시하지 않았다.
+이후 사용자가 커밋·푸시를 승인했다. 발행 전 fetch에서 작업 원격 `01cc5a8`과 Develop
+`be7976a`가 그대로임을 확인했으며 두 부모를 보존하는 병합 커밋으로 발행한다.
+원격 MR 병합·배포는 하지 않는다. 원격 CI 최종 결과는 별도로 확인해야 한다.
+#258 worktree는 수정하지 않았다.
