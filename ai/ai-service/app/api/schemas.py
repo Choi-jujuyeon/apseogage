@@ -83,10 +83,25 @@ class CardEffect(Strict):
     metricCode: str
     role: Literal["DIRECT", "BUTTERFLY"]
 
-    effectType: str
+    #: 프리셋 Schema 의 효과 유형.
+    #:
+    #: **열린 집합이라 값을 열거하지 않지만 형식은 닫는다.** 이 값은 사용자 입력에서
+    #: 오고 프롬프트 라벨 조회 실패 시 로그에 남는다 — 자유 텍스트면 한국어 지시문을
+    #: 심을 수 있다. Simulation 이 같은 정규식을 걸지만 그건 **다른 서비스의 제약**이고,
+    #: 이 모듈의 원칙은 "담을 자리를 두지 않으면 잊을 수가 없다" 다 (`NFR-034`).
+    effectType: str = Field(pattern=r"^[A-Z][A-Z0-9_]{0,49}$")
+
     direction: Literal["INCREASE", "DECREASE"]
     valueOperation: Literal["DELTA", "REPLACE"]
-    rateBasis: str | None = None
+
+    #: 비율의 분모. 효과 공통 계약이 열거한 정의역 그대로다.
+    #:
+    #: 열거로 닫으면 프롬프트의 분모 라벨 조회가 실패할 수 없다 — 그게 제약이 여기
+    #: 있어야 한다는 신호다.
+    rateBasis: (
+        Literal["BASELINE_REVENUE", "BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM"] | None
+    ) = None
+
     recurrence: Literal["NONE", "WEEKLY", "MONTHLY"]
 
 

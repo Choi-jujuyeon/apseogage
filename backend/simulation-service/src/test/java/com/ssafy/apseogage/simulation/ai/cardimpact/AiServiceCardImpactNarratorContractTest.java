@@ -59,9 +59,8 @@ class AiServiceCardImpactNarratorContractTest {
 
 	private static final YearMonth OCTOBER = YearMonth.of(2026, 10);
 
-	/** {@code NarrativeRequest} 가 허용하는 필드 전부 (`app/api/schemas.py`). */
-	private static final List<String> NARRATIVE_FIELDS = List.of(
-		"purpose", "question", "metrics", "coverage", "sources", "settlementReview", "cardImpact");
+	/** {@code NarrativeRequest} 가 허용하는 필드 전부. 수신 스키마에서 읽는다. */
+	private static final List<String> NARRATIVE_FIELDS = pythonFields("NarrativeRequest");
 
 	/**
 	 * 수신 스키마 파일. Gradle 테스트 작업 디렉터리는 모듈 루트다.
@@ -282,6 +281,7 @@ class AiServiceCardImpactNarratorContractTest {
 		@DisplayName("수신 스키마를 실제로 읽어 왔다")
 		void receivingSchemaWasActuallyRead() {
 			// 읽기에 실패하면 아래 부분집합 검사가 공허하게 통과한다.
+			assertThat(NARRATIVE_FIELDS).contains("purpose", "metrics", "cardImpact");
 			assertThat(CARD_EFFECT_FIELDS).contains("metricCode", "role", "effectType");
 			assertThat(CARD_IMPACT_FIELDS).contains("title", "effects", "scheduleMode");
 		}
@@ -423,6 +423,28 @@ class AiServiceCardImpactNarratorContractTest {
 
 			assertThatThrownBy(() -> narrator().narrate(userSelected()))
 				.isInstanceOf(SummaryGenerationException.class);
+		}
+
+		/**
+		 * 수신 스키마는 소비자보다 빨리 자란다.
+		 *
+		 * <p>{@code NarrativeResponse} 에는 이 용도가 쓰지 않는 필드가 이미 있고
+		 * ({@code sections}) 앞으로도 는다 ({@code actions}). 역직렬화가 모르는 필드에
+		 * 걸려 터지면 <b>모든 요약이 조용한 {@code UNAVAILABLE}</b> 이 된다 — 계약상
+		 * 정상 응답이라 아무도 모른다.
+		 *
+		 * <p>다른 어댑터들이 성립시켜 온 전제지만 어디에도 고정돼 있지 않았다.
+		 */
+		@Test
+		@DisplayName("응답에 모르는 필드가 와도 초안을 읽는다")
+		void unknownResponseFieldsAreTolerated() {
+			respond(200, "{\"headline\":\"입력하신 1,000,000원 지출이 반영됩니다.\","
+				+ "\"body\":[],\"limitations\":[],\"followUpQuestions\":[],"
+				+ "\"sections\":{\"when\":\"x\"},\"actions\":[\"y\"],\"futureField\":1}");
+
+			GeneratedSummary draft = narrator().narrate(userSelected());
+
+			assertThat(draft.headline()).isEqualTo("입력하신 1,000,000원 지출이 반영됩니다.");
 		}
 
 		@Test

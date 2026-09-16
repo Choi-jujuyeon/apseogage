@@ -432,13 +432,11 @@ def _effect_line(effect: dict[str, Any]) -> str:
     elif raw_type:
         log.debug("알 수 없는 효과 유형이라 유형 절을 생략한다. effectType=%s", raw_type)
 
-    # 분모도 같다. 예전에는 조회 실패 시 원문으로 떨어졌다.
-    raw_basis = effect.get("rateBasis")
-    basis = _RATE_BASIS_LABEL.get(raw_basis)
+    # 분모는 스키마가 열거로 닫아 두어 조회가 실패할 수 없다. 로그 분기를 두지 않는다 —
+    # 도달할 수 없는 가지는 읽는 사람에게 "여기로 올 수 있다" 는 잘못된 신호를 준다.
+    basis = _RATE_BASIS_LABEL.get(effect.get("rateBasis"))
     if basis:
         parts.append(f"기준 분모는 {basis}")
-    elif raw_basis:
-        log.debug("알 수 없는 분모라 분모 절을 생략한다. rateBasis=%s", raw_basis)
     if effect.get("valueOperation") == "REPLACE":
         parts.append("변화량이 아니라 새 총값")
     recurrence = _RECURRENCE_LABEL.get(effect.get("recurrence", ""))
