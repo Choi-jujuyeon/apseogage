@@ -233,16 +233,43 @@ Spec 대비 달라진 것 하나 — **`CardSafeContext` 에 효과의 금액·�
 결과 설명(`AI-06`)·진단 요약(Financial `AI-15`)이 함께 쓴다. 개월·연월 추출을 그냥 추가하면
 "지난 3개월 재료비 추이" 같은 정상 답변이 확정 수치에 없는 값으로 잡혀 무더기로 폐기된다.
 `MetricUnit` 은 두 서비스에 복제돼 있어 enum 추가도 양쪽을 함께 봐야 한다. 파서 한 곳의
-문제가 아니라 공용 검증 계층의 설계 결정이라 별도 이슈로 분리한다.
+문제가 아니라 공용 검증 계층의 설계 결정이라 **별도 작업으로 남긴다**(이슈 미생성).
 
 현재 동작은 `CardImpactMetricAssemblerTest.KnownVerificationGaps` 에 **통과하는 테스트**로
 고정했다. 통과가 정상이라는 뜻이 아니라 결함을 고정한 것이고, 고치면 그 테스트가 깨져
 갱신을 강제한다.
 
+## 미해결 — 공통 AI 요청 제한 (`429`)
+
+Spec 예외 상황 표와 `CARD-09` 오류 계약이 `429 TOO_MANY_REQUESTS`를 적었는데 **구현이
+없다.** Gateway 가 상류 `429`를 옮기기만 하고 상류에도 제한이 없다. 이 Spec 은 타임아웃
+20초만 구현 범위로 다뤘고 요청 제한은 다루지 않았다 — 제외 범위에도 적지 않았다.
+Spec 의 누락이다.
+
+`effects[]` 개수 상한도 같은 줄기로 비어 있다. 저장소에 선례가 없어 임의로 숫자를
+정하지 않았다.
+
+범위 결정이 필요하다 — 공통 제한을 구현할지, 계약에서 `429`를 내릴지, 미구현 조항으로
+남길지. 결정 전까지 계약을 바꾸지 않는다. 자세한 근거는 `endpoints/card.md` CARD-09
+구현 메모에 있다.
+
 ## 검증
+
+2026-09-16 리뷰 반영 후, `origin/Develop`(`be7976a`) 병합 상태 기준이다.
 
 | 대상 | 결과 |
 |---|---|
-| AI Service `pytest` 전체 | 132건 통과 |
-| `simulation-service` 신규 (`ai.cardimpact`) | 46건 통과 |
-| `gateway-api` 신규 (`cardimpact`) | 9건 통과 |
+| AI Service `pytest` 전체 | 151건 통과 |
+| `simulation-service` 신규 (`ai.cardimpact`) | 51건 통과 |
+| `gateway-api` 신규 (`cardimpact`) | 12건 통과 |
+
+## 리뷰 반영 — 2026-09-16
+
+| 지적 | 처리 |
+|---|---|
+| 큰 금액이 `400` 이 아니라 `503` 으로 나간다 | `MAX_METRIC_VALUE` 상한을 검증에 추가. `longValueExact` 가 던지는 `ArithmeticException` 은 `GlobalExceptionHandler` 의 `IllegalArgumentException` 분기에 걸리지 않아 500 이 됐다. 비율은 예외 없이 `Infinity` 가 됐다 |
+| `AUTO_PLACED` 인데 확정 실행 월이 Safe Context 에 실린다 | 조립에서 `USER_SELECTED` 가 아니면 `executionMonths` 를 빈 목록으로 넘긴다. 프롬프트가 우연히 막고 있던 것을 타입 경계로 옮겼다 |
+| 없는 테스트(`CardImpactRouteTest`)를 안전장치로 적었다 | `CardImpactContractParityTest` 를 실제로 만들어 두 서비스의 레코드 컴포넌트를 대조한다. 주석도 그 이름으로 고쳤다 |
+| `schema.d.ts` 가 Develop 의 `--alphabetize` 도입과 충돌한다 | 병합에서 Develop 판을 받고 재생성했다. 결과는 Develop 판 + 102줄 추가, 삭제 없음 |
+| `429` 가 계약에만 있고 구현이 없다 | 위 "미해결" 절에 기록. 범위 결정 전까지 계약을 바꾸지 않는다 |
+| "별도 이슈로 분리했다"는 이슈가 없다 | "별도 작업으로 남긴다(이슈 미생성)"로 고쳤다 |

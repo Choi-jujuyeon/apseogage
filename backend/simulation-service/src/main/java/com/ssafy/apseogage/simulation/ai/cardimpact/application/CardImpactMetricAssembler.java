@@ -41,6 +41,20 @@ public class CardImpactMetricAssembler {
 
 	private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+	/**
+	 * 지표가 담을 수 있는 최대값.
+	 *
+	 * <p><b>없으면 입력 오류가 장애로 보인다.</b> {@link SummaryMetric} 의 금액·일수는
+	 * {@code long} 이라 {@code longValueExact} 가 {@code ArithmeticException} 을 던지는데,
+	 * 그 예외는 {@code GlobalExceptionHandler} 의 {@code IllegalArgumentException} 분기에
+	 * 걸리지 않아 <b>500</b> 이 되고 Gateway 가 상류 5xx 를 <b>503</b> 으로 옮긴다. 비율 쪽은
+	 * 예외조차 없이 {@code Infinity} 가 되어 뜻 없는 지표가 실린다.
+	 *
+	 * <p>둘 다 사용자에게는 "잠시 후 다시" 로 보이지만 다시 보내도 같다. 형식 위반은
+	 * 형식 위반으로 끊는다 — {@code 400 VALIDATION_ERROR} 다 (Spec 예외 상황 표).
+	 */
+	private static final BigDecimal MAX_METRIC_VALUE = BigDecimal.valueOf(Long.MAX_VALUE);
+
 	private static final int MAX_TITLE_LENGTH = 100;
 	private static final int MAX_EFFECT_TYPE_LENGTH = 50;
 
@@ -117,7 +131,14 @@ public class CardImpactMetricAssembler {
 			throw invalid("effects", "적용되는 효과가 하나도 없다");
 		}
 
-		return new CardSafeContext(title, included, scheduleMode, executionMonths, allowedMonths, metrics);
+		// AUTO_PLACED 는 실행 월이 아직 정해지지 않았다. 확정 월을 함께 실으면 그 값이
+		// Safe Context 에 남고, 지금은 프롬프트가 scheduleMode 에 맞는 목록만 읽어서 새어
+		// 나가지 않을 뿐이다. 프롬프트를 손대는 다음 작업이 그 가정을 조용히 깬다 —
+		// CardSafeContext 의 타입 문서가 단언하는 불변식을 여기서 강제한다.
+		List<YearMonth> confirmedMonths =
+				USER_SELECTED.equals(scheduleMode) ? executionMonths : List.of();
+
+		return new CardSafeContext(title, included, scheduleMode, confirmedMonths, allowedMonths, metrics);
 	}
 
 	/**
@@ -196,6 +217,13 @@ public class CardImpactMetricAssembler {
 		if (value.signum() < 0) {
 			// 증감은 direction 이 나타낸다. 숫자 자체는 양수다 (효과 공통 계약).
 			throw invalid(path + ".value", "0 이상이어야 한다");
+		}
+
+		// 지표 타입이 담지 못하는 값은 여기서 끊는다. 아래 변환까지 가면 금액은 예외로
+		// 터져 500 이 되고 비율은 조용히 Infinity 가 된다.
+		BigDecimal asMetric = RATE_UNITS.contains(unit) ? value.multiply(HUNDRED) : value;
+		if (asMetric.compareTo(MAX_METRIC_VALUE) > 0) {
+			throw invalid(path + ".value", "표현할 수 있는 범위를 넘는다");
 		}
 
 		if (RATE_UNITS.contains(unit)) {

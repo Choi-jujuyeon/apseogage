@@ -9,7 +9,8 @@ import java.util.List;
  *
  * <p>Simulation 내부 계약과 같은 필드를 다시 선언한다. 두 서비스가 공유하는 모듈이 없어
  * 이 저장소의 관례가 그렇다 ({@code MetricUnit}·{@code SummaryMetric} 도 서비스마다
- * 복제돼 있다). 모양이 갈라지면 {@code CardImpactRouteTest} 가 잡는다.
+ * 복제돼 있다). 모양이 갈라지면 {@code CardImpactContractParityTest} 가 잡는다 — 그 테스트가
+ * Simulation 쪽 레코드를 소스에서 읽어 컴포넌트 이름을 대조한다.
  *
  * <p>효과 공통 계약의 나머지 필드({@code costLink}·{@code paymentTerms}·{@code scope} 등)를
  * 선언하지 않는 것은 <b>Simulation 도 그것들을 쓰지 않기 때문</b>이다. 요약은 저장하지

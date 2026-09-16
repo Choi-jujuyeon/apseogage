@@ -390,4 +390,83 @@ class CardImpactMetricAssemblerTest {
 			assertThat(result.mismatchCount()).isZero();
 		}
 	}
+
+	@Nested
+	@DisplayName("리뷰 반영 — 표현 범위와 확정 월")
+	class BoundsAndSchedule {
+
+		/**
+		 * 상한이 없으면 입력 오류가 장애로 보인다.
+		 *
+		 * <p>{@code 1e30} 은 소수부가 없어 정수 검사를 통과하고 {@code longValueExact} 에서
+		 * {@code ArithmeticException} 이 난다. 그 예외는 {@code GlobalExceptionHandler} 의
+		 * {@code IllegalArgumentException} 분기에 걸리지 않아 500 이 되고, Gateway 가 상류
+		 * 5xx 를 503 으로 옮긴다. 사용자는 재시도하지만 결과는 같다.
+		 */
+		@Test
+		@DisplayName("표현 범위를 넘는 금액은 400 이다 — 500 이 아니다")
+		void oversizedAmountIsValidationError() {
+			CardEffectInput huge = new CardEffectInput("DIRECT", "ONE_TIME_EXPENSE", true, "DIRECT",
+					new BigDecimal("1e30"), "KRW", "INCREASE", "DELTA", null, "NONE", 0, 1);
+
+			rejected(() -> assembler.assemble(input(huge)));
+		}
+
+		/**
+		 * 비율은 예외조차 나지 않는다.
+		 *
+		 * <p>{@code value * 100} 이 {@code Infinity} 가 되면 {@code Math.round} 가
+		 * {@code Long.MAX_VALUE} 로 포화해 <b>뜻 없는 지표가 조용히 실린다.</b> 금액보다
+		 * 나쁘다 — 아무도 눈치채지 못한다.
+		 */
+		@Test
+		@DisplayName("표현 범위를 넘는 비율도 400 이다")
+		void oversizedRateIsValidationError() {
+			CardEffectInput huge = new CardEffectInput("BUTTERFLY", "EXPENSE_RATE_CHANGE", true,
+					"DIRECT", new BigDecimal("1e30"), "RATE", "INCREASE", "DELTA",
+					"BASELINE_OPERATING_EXPENSE", "NONE", 0, 3);
+
+			rejected(() -> assembler.assemble(input(huge)));
+		}
+
+		@Test
+		@DisplayName("경계 바로 아래 금액은 통과한다 — 상한이 정상 입력을 막지 않는다")
+		void amountAtBoundaryPasses() {
+			CardEffectInput big = new CardEffectInput("DIRECT", "ONE_TIME_EXPENSE", true, "DIRECT",
+					BigDecimal.valueOf(Long.MAX_VALUE), "KRW", "INCREASE", "DELTA",
+					null, "NONE", 0, 1);
+
+			CardSafeContext context = assembler.assemble(input(big));
+
+			assertThat(metric(context, "EFFECT_1_VALUE").value())
+					.isEqualByComparingTo(BigDecimal.valueOf(Long.MAX_VALUE));
+		}
+
+		/**
+		 * 타입 문서가 단언하는 불변식을 조립이 강제한다.
+		 *
+		 * <p>지금은 프롬프트가 {@code scheduleMode} 에 맞는 목록만 읽어서 확정 월이 새어
+		 * 나가지 않는다. 그건 프롬프트가 우연히 막고 있는 것이고, 프롬프트를 손대는 다음
+		 * 작업이 조용히 이 가정을 깬다.
+		 */
+		@Test
+		@DisplayName("AUTO_PLACED 면 확정 실행 월을 문맥에 싣지 않는다")
+		void autoPlacedDropsConfirmedMonths() {
+			CardImpactInput both = new CardImpactInput("직원 채용", List.of(won(1_000_000, 1)),
+					"AUTO_PLACED", List.of(OCTOBER), List.of(OCTOBER, YearMonth.of(2026, 11)));
+
+			CardSafeContext context = assembler.assemble(both);
+
+			assertThat(context.executionMonths()).isEmpty();
+			assertThat(context.allowedMonths()).containsExactly(OCTOBER, YearMonth.of(2026, 11));
+		}
+
+		@Test
+		@DisplayName("USER_SELECTED 는 확정 실행 월을 그대로 싣는다")
+		void userSelectedKeepsConfirmedMonths() {
+			CardSafeContext context = assembler.assemble(input(won(1_000_000, 1)));
+
+			assertThat(context.executionMonths()).containsExactly(OCTOBER);
+		}
+	}
 }
