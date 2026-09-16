@@ -1467,3 +1467,42 @@ TX 저장 계약의 유니크 정의와 소스 표도 갱신했다.
 OI-055는 BE-015에서 풀리지 않는다. 범위가 POS이고 배달 명세의 예정일·금액 기준·중복 식별을
 정하지 않는다. BE-009 저장 계약은 바꾸지 않았고 기한 재조정이 필요하다고 적었다.
 MR 생성·병합·푸시·Jira 상태 변경은 수행하지 않았다.
+
+## 2026-09-16 · S15P21A308-238 / BE-006 부채 계정·대출 잔액·상환 정보 분리
+
+브랜치 `feature/be-loan-account-debt-S15P21A308-238`, 기준 `origin/Develop`.
+이 서비스에서 `loan_account` 에 쓰는 코드가 처음 생겼다. `FinancialAccountPort
+.fetchLoanAccounts` 는 포트에 선언돼 있고 SSAFY·Mock 어댑터가 둘 다 완전히 구현했는데
+부르는 코드가 없어 테이블이 비어 있었다. 그것이 BE-018 이 `debt_balance` 를 NULL 로 둔
+이유다.
+
+수집은 SYNC-01 에 붙였다. DS-02 연결 시 1회 수집은 갱신 경로가 없어 값이 낡고, 동기 API 에
+외부 호출을 넣는 것은 OI-005 가 이미 금지한 패턴이다. `SyncStage` 에 값을 더하지 않고
+`ACCOUNT_FETCH` 안에서 분기한다.
+
+대출은 시점 조회라 구간이 없다. `sync_job.range_*` 를 NULL 로 두고 `collection_end_at` 만
+시점으로 전진시키는 `recordLoanCollection` 을 따로 뒀다. 공용 완료 경로는
+`range_end_at` 을 `collectedTo` 로 받아 NULL 이면 0행이 갱신되고, 빈 슬라이스 경로
+(`NOTHING_COLLECTED`)는 수집 지점을 밀지 않아 증분에서 대출이 영영 빠진다.
+
+V15 가 `(data_source_id, external_loan_id)` 부분 유니크로 재수집 멱등을 막는다.
+V16 이 `financial_twin_version.debt_snapshot JSONB` 를 더해 부채 구성 내역을 버전에
+고정한다 — V14 의 `account_balance_snapshot` 과 대칭이고, 라이브로 읽으면 과거 버전 조회에서
+부채만 오늘 값이 나온다 (FR-TWIN-004).
+
+`debt_balance` 는 부채 소스가 **연결되지 않았을 때만** NULL 이다. 연결돼 있고 부채가 0건이면
+0 이고 둘은 뜻이 다르다 — 앞은 "모른다", 뒤는 "확인했고 없다". `limitations` 가 그 구분을
+문장으로 말한다.
+
+FIN-I01 에 `debtSchedule` 을 냈다. 계약이 `array<object>` 타입만 정해 BE-006 이 필드를
+정의했다. **원금·이자 분리는 내지 않는다** — 상환 방식별 상각 규칙이 계약에 없고
+`repayment_type` 이 enum 이 아닌 자유 문자열이다. 12개월 전개는 BE-020 이 한다.
+
+REAL 대출 경로는 열지 않았다 (OI-005 Q2 미결). MOCK/SEED 만 수집한다.
+
+완료 기준은 부분 충족이다. 현금·부채 분리와 수집·표시는 충족이고, "대출 효과의 세 현금·부채
+변화가 함께 계산된다" 는 계산 주체가 Simulation 이라 이 티켓으로 닫지 않는다 (BR-032 ·
+FR-SIM-020). Financial 은 재료까지다.
+
+이 작업으로 BE-018 완료 기준의 미충족 항목(부채 잔액 조회)이 닫힌다.
+OI-056~061 여섯을 등록했다. 공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은 아니다.

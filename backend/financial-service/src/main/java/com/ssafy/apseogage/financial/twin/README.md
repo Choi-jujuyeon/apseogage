@@ -57,11 +57,40 @@ Twin 을 만드는 코드가 생겼다. `TwinVersionWriter` 가 Twin 행 확보 
 스냅샷 복사를 한 트랜잭션으로 한다. 현금 합계는 소유 확인된(`VERIFIED`) 계좌 잔액의 합이고
 합계와 계좌별 구성 내역을 같이 만들어 둘이 어긋날 수 없게 했다 (FR-DATA-019).
 
-**부채 잔액은 NULL 이다.** `loan_account` 에 적재하는 코드가 서비스 전체에 없다 (BE-006
-미착수). 0 으로 채우면 "부채가 없다" 로 읽혀 BR-031 의 취지와 반대로 작동한다.
+~~**부채 잔액은 NULL 이다.** `loan_account` 에 적재하는 코드가 서비스 전체에 없다 (BE-006
+미착수).~~ → BE-006 에서 해소됐다. 아래 참고. 0 으로 채우면 "부채가 없다" 로 읽혀 BR-031 의
+취지와 반대로 작동한다는 판단은 그대로 유지된다.
 
 **버전을 언제 만들지는 여기서 정하지 않는다.** 명시적 호출뿐이고 스케줄러가 없다.
 `generation_reason` 다섯 값이 "사건이 계기" 라는 뜻이고, 무엇이 사건인지 판정하는 것은
 기획서 §72 `material_change_triggers` 와 함께 **BE-019** 범위다.
 
 `FINANCIAL_TWIN_UPDATED` 발행도 아직 없다 — 위와 같은 이유로 BE-019 와 함께 붙인다.
+
+## BE-006 구현 이력 (2026-09-16)
+
+부채가 이 폴더에 들어왔다. `DebtBalanceReader` 가 `CashBalanceReader` 와 짝이고,
+`TwinVersionWriter` 가 `debt_balance` 를 채운다.
+
+**현금과 부채를 섞지 않는다** (BR-031 · FR-DATA-020). 두 Reader 가 서로 다른 테이블만 읽고
+(`financial_account` · `loan_account`) 합산 결과도 다른 컬럼으로 간다
+(`current_cash_balance` · `debt_balance`). 스냅샷 컬럼도 따로다
+(`account_balance_snapshot` · `debt_snapshot`). 한 자리에 섞으면 상계하지 않는다는 규칙이
+저장 구조에서부터 흐려진다.
+
+**NULL 과 0 은 뜻이 다르다.** 부채 소스가 연결되지 않았으면 NULL("모른다")이고, 연결돼
+있는데 부채가 0건이면 0("확인했고 없다")이다. `DebtBalanceReader` 가 `loan_account` 행 수만
+보지 않고 `data_source` 에 `LOAN` 소스가 있는지를 함께 보는 이유다. `limitations` 가 그
+구분을 문장으로 말한다.
+
+**부채 구성 내역은 버전에 고정된다.** V16 의 `debt_snapshot` 을 읽고 현재 `loan_account` 를
+다시 읽지 않는다 (FR-TWIN-004). V14 의 `account_balance_snapshot` 과 같은 원칙이다.
+V16 이전 버전은 `debtSchedule` 키를 내지 않는다 — `409 TWIN_NOT_READY` 로 막지 않는 이유는
+빈 배열이 아니라 키 부재라 오해가 없고 나머지 필드는 전부 정상이기 때문이다.
+
+**원금·이자 분리를 만들지 않는다.** 상환 방식별 상각 규칙이 계약에 없고
+`repayment_type` 이 enum 이 아닌 자유 문자열이다. 12개월 전개는 `monthlyBaseline` 을 만드는
+**BE-020** 이 같은 서비스 안에서 한다 (OQ-031).
+
+매장이 둘 이상이면 공용 부채가 중복 계상된다 (OI-058). 현금 쪽 공용 계좌와 같은 한계이고
+배분 규칙이 계약에 없어 만들지 않는다.
