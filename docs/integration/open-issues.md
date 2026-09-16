@@ -619,7 +619,12 @@ Hibernate 가 enum 변환에서 던진다 — 한 건이 아니라 그 행을 �
   3. **`CashFlowEventEntity` 의 `String` 매핑을 enum 으로 되돌린다.** 위 둘이 끝나야
      안전하다. 되돌리지 않으면 임시 조치가 설계처럼 굳는다
 
-### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**로컬 구동에서 재현됨**)
+### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**353 로컬 수정·장애 주입 검증, 배포 미검증**)
+
+2026-09-16 S15P21A308-353 / INF-006-1, NFR-015·016: Financial 내부의 Outbox 발행·금융 수집·lease 복구를 각각 전용 스케줄러로 분리하고 파일 정규화는 별도 기본 스케줄러를 쓴다.
+실제 Spring 스케줄러에 Outbox/수집 대기를 주입한 2개 검사에서 복구·정규화·나머지 작업의 실행을 확인했다.
+기존 프로파일 활성 조건·주기·서비스 경계는 유지한다. 아래는 최초 발견 기록이며 배포 환경 장애 검증은 별도로 필요하다.
+[Spec](../specs/2026-09-16-external-failure-isolation-inf006-1.md) · [검증](../reviews/2026-09-16-external-failure-isolation-verification.md).
 
 | | |
 | --- | --- |

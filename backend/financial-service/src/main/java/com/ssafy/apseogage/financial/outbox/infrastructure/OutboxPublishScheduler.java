@@ -22,7 +22,8 @@ public class OutboxPublishScheduler {
 		this.publisher = publisher;
 	}
 
-	@Scheduled(fixedDelayString = "${apseogage.outbox.publish-interval-ms:1000}")
+	@Scheduled(fixedDelayString = "${apseogage.outbox.publish-interval-ms:1000}",
+			scheduler = "financialOutboxScheduler")
 	public void publish() {
 		publisher.publishPending();
 	}

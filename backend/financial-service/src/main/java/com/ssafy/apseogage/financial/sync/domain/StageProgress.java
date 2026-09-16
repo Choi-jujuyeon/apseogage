@@ -84,8 +84,16 @@ public record StageProgress(SyncStage stage, List<SliceOutcome> slices) {
 						.allMatch(slice -> slice.failure().retryable());
 	}
 
-	/** 첫 실패 사유. {@code sync_job.error_code} 에 남길 값이다. 실패가 없으면 {@code null}. */
-	public SliceFailure firstFailure() {
+	/** 재연결 등 사용자 조치가 필요한 실패를 우선한다. 일시 장애만 있을 때는 첫 실패다. */
+	public SliceFailure failureForRetry() {
+		return slices.stream()
+				.filter(slice -> !slice.succeeded() && !slice.failure().retryable())
+				.map(SliceOutcome::failure)
+				.findFirst()
+				.orElseGet(this::firstFailure);
+	}
+
+	private SliceFailure firstFailure() {
 		return slices.stream()
 				.filter(slice -> !slice.succeeded())
 				.map(SliceOutcome::failure)
