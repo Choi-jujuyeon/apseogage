@@ -81,6 +81,12 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 
 ## financial
 
+2026-09-16 S15P21A308-267 / BE-019: V14가 `twin_version_request`와 버전의
+`input_components/account_balance_snapshot`, 현금흐름 복사본의 `source_type`을 추가한다.
+기존 `snapshot_hash/material_change_triggers/material_change_detector_version`을 재사용한다.
+모두 Financial 소유이며 타 스키마 직접 접근과 기존 데이터 backfill은 없다.
+[버전 관리 Spec](specs/2026-09-16-twin-version-management-be019.md).
+
 2026-09-16 BE-018 리뷰 보완: Financial V13이 `financial_twin_version.recurring_snapshot_complete`와
 `financial_twin_pattern.source_pattern_public_id/effective_from/effective_to`를 추가한다.
 소유 서비스는 그대로 Financial이며 다른 스키마 접근은 없다. 아래 기존 컬럼 수는 초기 검토

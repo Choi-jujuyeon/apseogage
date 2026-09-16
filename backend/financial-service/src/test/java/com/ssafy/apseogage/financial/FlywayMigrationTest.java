@@ -193,7 +193,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (34개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (35개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -204,11 +204,12 @@ class FlywayMigrationTest {
 			rs.next();
 			// V1 28개 + V3 2개(반복 확인 — 237) + V5 2개(입금 가정·이력 — 239) + V6 1개(배달 정산 명세 — 240)
 			// + V8 1개(transaction_classification_change — 426). V7(430 sync_job lease) 은 컬럼·인덱스만이라 테이블을 더하지 않는다.
+			// + V14 1개(twin_version_request — BE-019).
 			// 양쪽 병합이 각자 +1 을 쓰면 git 이 마커 없이 한쪽을 택한다 — 병합 뒤 이 숫자를 손으로 다시 센다.
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(34);
+					.isEqualTo(35);
 		}
 	}
 

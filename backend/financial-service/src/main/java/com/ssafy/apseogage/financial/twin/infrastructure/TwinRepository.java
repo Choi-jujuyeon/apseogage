@@ -1,10 +1,13 @@
 package com.ssafy.apseogage.financial.twin.infrastructure;
 
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
+import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter.CreatedVersion;
+import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -24,9 +27,8 @@ import org.springframework.stereotype.Repository;
  * {@code financial_twin_business_uq}. 조회해서 없으면 INSERT 하는 방식은 쓰지 않는다.
  * 두 호출이 동시에 들어오면 두 조회가 모두 "없음" 을 본다.
  *
- * <p>버전 번호는 {@code MAX(version_no) + 1} 이고 동시 채번은
- * {@code financial_twin_version_version_uq (financial_twin_id, version_no)} 가 막는다.
- * 진 쪽은 제약 위반을 받는다 — 조용히 덮어쓰지 않는다.
+ * <p>버전 번호는 Twin 행을 잠근 뒤 {@code MAX(version_no) + 1}로 채번한다.
+ * REPEATABLE READ 경합은 호출자가 전체 트랜잭션을 재시도하며 버전 UNIQUE는 최종 방어다.
  */
 @Repository
 public class TwinRepository {
@@ -86,7 +88,62 @@ public class TwinRepository {
 				.optional();
 	}
 
-	/** 다음 버전 번호. 첫 버전은 1 이다. */
+	/** REPEATABLE READ에서 경합한 생성자는 전체 트랜잭션을 재시도한다. */
+	public void lockVersionSequence(long twinId, Instant now) {
+		jdbcClient.sql("UPDATE financial.financial_twin SET updated_at = :now WHERE financial_twin_id = :id")
+				.param("now", now.atOffset(ZoneOffset.UTC)).param("id", twinId).update();
+	}
+
+	public record StoredVersion(CreatedVersion version, String reason, String fingerprint, String components) {}
+
+	public boolean syncRunning(long businessId) {
+		return jdbcClient.sql("SELECT EXISTS(SELECT 1 FROM financial.sync_job WHERE business_id = :id AND status = 'RUNNING')")
+				.param("id", businessId).query(Boolean.class).single();
+	}
+
+	public Optional<StoredVersion> requested(long twinId, UUID key) {
+		return stored("JOIN financial.twin_version_request r ON r.twin_version_id = v.twin_version_id "
+				+ "WHERE v.financial_twin_id = :twinId AND r.idempotency_key = :key", twinId, key);
+	}
+
+	public Optional<StoredVersion> latest(long twinId) {
+		return stored("WHERE v.financial_twin_id = :twinId ORDER BY v.version_no DESC LIMIT 1", twinId, null);
+	}
+
+	private Optional<StoredVersion> stored(String condition, long twinId, UUID key) {
+		var query = jdbcClient.sql("""
+				SELECT v.*, (SELECT count(*) FROM financial.financial_twin_cash_flow f
+				             WHERE f.twin_version_id = v.twin_version_id) AS flow_count
+				FROM financial.financial_twin_version v
+				""" + condition).param("twinId", twinId);
+		if (key != null) query = query.param("key", key);
+		return query.query((rs, n) -> new StoredVersion(new CreatedVersion(rs.getLong("twin_version_id"),
+				rs.getLong("version_no"), rs.getLong("current_cash_balance"), rs.getInt("flow_count"),
+				ConfidenceLevel.valueOf(rs.getString("confidence_level"))), rs.getString("generation_reason"),
+				rs.getString("snapshot_hash"), rs.getString("input_components"))).optional();
+	}
+
+	public void recordInput(long versionId, TwinInputStateReader.State input, String reason) {
+		jdbcClient.sql("""
+				UPDATE financial.financial_twin_version SET snapshot_hash = :fingerprint,
+				input_components = CAST(:components AS jsonb), account_balance_snapshot = CAST(:accounts AS jsonb),
+				material_change_detector_version = 'INPUT_SHA256_V1',
+				material_change_triggers = jsonb_build_object('generationReason', CAST(:reason AS text), 'inputFingerprint', CAST(:fingerprint AS text))
+				WHERE twin_version_id = :id
+				""").param("id", versionId).param("fingerprint", input.fingerprint())
+				.param("components", input.components()).param("accounts", input.accounts()).param("reason", reason).update();
+	}
+
+	public void rememberRequest(long twinId, UUID key, String reason, long versionId, Instant now) {
+		jdbcClient.sql("""
+				INSERT INTO financial.twin_version_request
+				(financial_twin_id, idempotency_key, generation_reason, twin_version_id, created_at)
+				VALUES (:twinId, :key, :reason, :versionId, :now)
+				""").param("twinId", twinId).param("key", key).param("reason", reason)
+				.param("versionId", versionId).param("now", now.atOffset(ZoneOffset.UTC)).update();
+	}
+
+	/** 다음 버전 번호. 호출자는 Twin 행을 먼저 잠근다. */
 	public long nextVersionNo(long financialTwinId) {
 		Long max = jdbcClient.sql("""
 				SELECT COALESCE(MAX(version_no), 0)
@@ -153,10 +210,10 @@ public class TwinRepository {
 		return jdbcClient.sql("""
 				INSERT INTO financial.financial_twin_cash_flow (
 				    twin_version_id, source_cash_flow_event_id, event_type, direction, amount,
-				    flow_status, category, occurred_at, expected_at, affects_cash_balance, created_at)
+				    flow_status, category, occurred_at, expected_at, affects_cash_balance, created_at, source_type)
 				SELECT :twinVersionId, e.cash_flow_event_id, e.event_type, e.direction, e.amount,
 				       e.flow_status, e.category, e.occurred_at, e.expected_at,
-				       e.affects_cash_balance, :now
+				       e.affects_cash_balance, :now, e.source_type
 				  FROM financial.cash_flow_event e
 				 WHERE e.business_id = :businessId
 				   AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)

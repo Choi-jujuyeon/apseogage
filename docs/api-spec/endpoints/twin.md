@@ -19,6 +19,13 @@ Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류
 
 ## 상세 명세
 
+2026-09-16 S15P21A308-267 / BE-019: Financial 내부 버전 생성의 멱등성·변경 입력 감지·
+과거 Snapshot 보존을 구현했다. [내부 계약](../internal/financial.md#be-019-버전-생성보존-구현--2026-09-16)과
+[Spec](../../specs/2026-09-16-twin-version-management-be019.md)을 참조한다.
+현재 Gateway에는 이 공개 Twin 경로가 없으며 TWIN-01의 TWIN_BUILD 접수와 TWIN-02~04 공개
+응답·장기 가정 편집도 구현되지 않았다. 내부 201 응답을 공개 202 Job 응답으로 위장하지 않는다.
+아래 공개 계약은 REVIEW이며 프론트 연결 완료를 뜻하지 않는다.
+
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [TWIN-01] Financial Twin 생성·재생성

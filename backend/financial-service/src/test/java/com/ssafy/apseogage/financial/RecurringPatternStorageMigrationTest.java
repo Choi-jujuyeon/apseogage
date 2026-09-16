@@ -87,8 +87,8 @@ class RecurringPatternStorageMigrationTest {
 		migrateAllPending();
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.as("V1 28개 + V3 반복 확인 2개 + V5 입금 가정·이력 2개 + V6 배달 명세 1개 + V8 변경 이력 1개. V2/V4/V7/V9/V10/V11/V12/V13은 테이블을 더하지 않는다")
-				.isEqualTo("34");
+				.as("기존 34개 + V14 Twin 생성 요청 멱등 기록 1개")
+				.isEqualTo("35");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
 				.as("다른 서비스 스키마를 건드리지 않는다 (CLAUDE.md 6)")
