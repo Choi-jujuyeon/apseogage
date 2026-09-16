@@ -31,7 +31,27 @@ export interface EffectSuggestion {
   direction: EffectDirection
   /** 비율 효과의 분모 후보. 비율이 아닌 효과는 `null`. */
   rateBasis: string | null
+  /**
+   * 이 추천이 무엇에 기댔는지. **서버가 조립한다** (`BR-042`) — AI 는 키를 고르기만 한다.
+   *
+   * <p>화면이 프리셋 가설·매장 데이터·일반 가설을 구분해 보여주는 근거다. 버리면
+   * "우리 가게 데이터를 봤다" 와 "일반적으로 그렇다" 가 같아 보인다.
+   */
+  sourceRefs: readonly SourceRef[]
   limitations: readonly string[]
+}
+
+/**
+ * 추천의 출처 하나.
+ *
+ * <p>`type` 은 `PRESET` · `GENERAL_HYPOTHESIS` · `STORE_TWIN:<관찰 사실>` 이다.
+ * 서버가 요청마다 허용 키를 다르게 만들므로 화면은 열린 문자열로 받는다.
+ */
+export interface SourceRef {
+  type: string
+  referenceId: string | null
+  label: string | null
+  asOf: string | null
 }
 
 /** 응답 근거 시점. 매장 Twin 을 확인하지 못했으면 응답에 없다. */

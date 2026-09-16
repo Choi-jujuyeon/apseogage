@@ -27,6 +27,9 @@ const suggestion = (over: Partial<EffectSuggestion> = {}): EffectSuggestion => (
   effectType: 'REVENUE_RATE_CHANGE',
   direction: 'INCREASE',
   rateBasis: 'BASELINE_REVENUE',
+  sourceRefs: [
+    { type: 'PRESET', referenceId: 'hire-staff', label: '직원 채용의 일반적 가설', asOf: null },
+  ],
   limitations: ['추정이며 보장이 아니에요'],
   ...over,
 })
@@ -203,6 +206,12 @@ describe('추천을 고르면 값이 빈 효과 폼 초안이 된다', () => {
 
   it('어느 추천에서 왔는지 남긴다 — 화면이 근거 문구를 다시 찾는다', () => {
     expect(draft.suggestionId).toBe('suggestion_01')
+  })
+
+  it('출처는 추천에 남아 있다 — 화면이 근거를 구분해 보여준다 (BR-042)', () => {
+    expect(suggestion().sourceRefs).toEqual([
+      { type: 'PRESET', referenceId: 'hire-staff', label: '직원 채용의 일반적 가설', asOf: null },
+    ])
   })
 
   it('비율이 아닌 효과는 분모가 없다', () => {

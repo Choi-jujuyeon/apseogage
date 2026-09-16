@@ -33,6 +33,7 @@ export type {
   RecommendationResult,
   RecommendationState,
   RecommendationStatus,
+  SourceRef,
 } from './recommendation'
 export { createCard10Recommender, unavailableRecommender } from './api'
 export type { CardRecommender } from './model'

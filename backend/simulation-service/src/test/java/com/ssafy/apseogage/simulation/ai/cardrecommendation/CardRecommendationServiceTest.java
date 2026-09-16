@@ -127,6 +127,54 @@ class CardRecommendationServiceTest {
 	}
 
 	@Nested
+	@DisplayName("입력 검증은 Twin 미연동보다 앞이다")
+	class ValidationFirst {
+
+		/**
+		 * 2026-09-16 리뷰.
+		 *
+		 * <p>미연동 분기가 검증보다 앞에 있으면, 포트 구현체가 없는 동안 계약의
+		 * {@code 400}·{@code 422} 가 통째로 죽는다. 지금이 바로 그 상태라 이 순서는
+		 * "언젠가 문제" 가 아니라 <b>현재 모든 요청</b>에 적용된다.
+		 */
+		@Test
+		@DisplayName("포트가 없어도 형식 위반은 400 이다 — 200 UNAVAILABLE 로 덮지 않는다")
+		void validationRunsWithoutPort() {
+			CardRecommendationInput broken = new CardRecommendationInput(
+				null, null, List.of(), TWIN_VERSION, false);
+
+			assertThatThrownBy(() -> service(null, null).recommend(STORE_ID, broken))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		}
+
+		@Test
+		@DisplayName("포트가 없어도 외부 문맥 요청은 422 다")
+		void externalContextRejectedWithoutPort() {
+			CardRecommendationInput external = new CardRecommendationInput(
+				null, "광고 늘리기", List.of(), TWIN_VERSION, true);
+
+			assertThatThrownBy(() -> service(null, null).recommend(STORE_ID, external))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.EXTERNAL_CONTEXT_CONSENT_REQUIRED);
+		}
+
+		@Test
+		@DisplayName("포트가 없어도 twinVersion 누락은 400 이다")
+		void missingTwinVersionRejectedWithoutPort() {
+			CardRecommendationInput noVersion = new CardRecommendationInput(
+				null, "광고 늘리기", List.of(), null, false);
+
+			assertThatThrownBy(() -> service(null, null).recommend(STORE_ID, noVersion))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode())
+				.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		}
+	}
+
+	@Nested
 	@DisplayName("Twin 을 확인하지 못하면 AI 를 부르지 않는다")
 	class TwinGate {
 
@@ -285,6 +333,20 @@ class CardRecommendationServiceTest {
 				.recommend(STORE_ID, input());
 
 			assertThat(result.available()).isTrue();
+		}
+
+		@Test
+		@DisplayName("출처를 빠뜨리면 폐기한다 — 내부 오류가 아니다")
+		void missingSourceKeyIsDiscarded() {
+			// allowedSourceKeys 는 List.copyOf 라 contains(null) 에서 던지고, 이 판정은
+			// narrate 의 try 밖이라 그대로 500 이 된다. AI 실패가 화면을 막으면 안 된다
+			// (FR-AI-013, 2026-09-16 리뷰).
+			CardRecommendation result = service(FakeTwin.verified(),
+				FakeNarrator.returning(suggestion("광고 노출이 늘어요", null)))
+				.recommend(STORE_ID, input());
+
+			assertThat(result.available()).isFalse();
+			assertThat(result.basis()).isNotNull();
 		}
 
 		@Test

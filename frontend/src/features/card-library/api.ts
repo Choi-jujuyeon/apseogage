@@ -37,6 +37,7 @@ interface Card10Recommendations {
     effectType: EffectType
     direction: EffectDirection
     rateBasis?: string | null
+    sourceRefs?: { type: string; referenceId?: string | null; label?: string | null; asOf?: string | null }[]
     limitations?: string[]
   }[]
   limitations?: string[]
@@ -79,8 +80,9 @@ export const createCard10Classifier =
       }
     } catch (error) {
       // 취소는 그대로 던진다 — 늦은 응답 폐기와 구분한다. 그 밖의 API 오류는 UNAVAILABLE 이다.
+      // 연결 실패의 TypeError 도 포함한다 — 주석이 밝힌 의도가 구현에 빠져 있었다.
       if (error instanceof DOMException && error.name === 'AbortError') throw error
-      if (error instanceof ApiError) return null
+      if (error instanceof ApiError || error instanceof TypeError) return null
       throw error
     }
   }
@@ -122,13 +124,23 @@ export const createCard10Recommender =
           effectType: s.effectType,
           direction: s.direction,
           rateBasis: s.rateBasis ?? null,
+          // 출처를 버리면 화면이 매장 근거와 일반 가설을 구분할 수 없다 (BR-042).
+          sourceRefs: (s.sourceRefs ?? []).map((ref) => ({
+            type: ref.type,
+            referenceId: ref.referenceId ?? null,
+            label: ref.label ?? null,
+            asOf: ref.asOf ?? null,
+          })),
           limitations: s.limitations ?? [],
         })),
         limitations: res.limitations ?? [],
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error
-      if (error instanceof ApiError) return null
+      // fetch 는 연결 실패에 TypeError 로 거부한다 (WHATWG fetch). ApiError 만 잡으면
+      // 서버가 안 뜬 상태에서 그대로 전파돼 "호출 실패 → 기준 미확인" 이 작동하지 않는다.
+      // 그 밖의 예외는 우리 쪽 결함이므로 삼키지 않고 던진다.
+      if (error instanceof ApiError || error instanceof TypeError) return null
       throw error
     }
   }

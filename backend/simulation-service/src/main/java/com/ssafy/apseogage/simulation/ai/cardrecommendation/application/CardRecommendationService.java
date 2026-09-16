@@ -78,15 +78,19 @@ public class CardRecommendationService {
 	 *                           — AI 를 부르기 전 단계. {@code RESOURCE_NOT_FOUND} — Twin 접근 불가
 	 */
 	public CardRecommendation recommend(long storeId, CardRecommendationInput input) {
-		// 1. Twin 미연동. AI 를 부르지 않는다 — 근거 없는 추천을 만들지 않는다.
+		// 1. 외부 문맥·형식을 가장 먼저 본다. 형식 오류로 상류를 부르지 않는다.
+		//    twinFacts 는 아래에서 채운다.
+		//
+		//    Twin 미연동 분기보다 앞이어야 한다. 뒤에 두면 포트가 없는 동안 빈 요청도
+		//    useExternalContext=true 도 200 UNAVAILABLE 이 되어 계약의 400·422 가 죽는다.
+		//    지금은 구현체가 없어 그 경로가 항상 타므로 검증이 통째로 무력했다 (2026-09-16 리뷰).
+		assembler.assemble(input, List.of());
+
+		// 2. Twin 미연동. AI 를 부르지 않는다 — 근거 없는 추천을 만들지 않는다.
 		if (twinBasis == null) {
 			log.warn("Twin 조회 포트가 없어 추천을 만들지 않는다.");
 			return CardRecommendation.unavailable(null, NO_BASIS_NOTICE);
 		}
-
-		// 2. 외부 문맥·형식은 Twin 조회 전에 본다. 형식 오류로 상류를 부르지 않는다.
-		//    twinFacts 는 아래에서 채운다.
-		assembler.assemble(input, List.of());
 
 		// 3. Twin 확인. 이 매장의 버전이 아니면 404 다 — 존재 여부를 알려주지 않는다.
 		RecommendationBasis basis = twinBasis.verify(storeId, input.twinVersion())
@@ -186,7 +190,13 @@ public class CardRecommendationService {
 
 		// 모델은 출처를 고를 수 있고 만들 수 없다. 전달하지 않은 관찰 사실의 키는
 		// 목록에 없으므로, 없는 키를 고르면 일반 가설에 매장 근거를 붙인 것이다.
-		if (!safe.allowedSourceKeys().contains(suggestion.sourceKey())) {
+		//
+		// null 을 먼저 거른다. allowedSourceKeys 는 List.copyOf 라 contains(null) 에서
+		// NullPointerException 을 던지고, 이 판정은 narrate 의 try 밖이라 그대로 500 이
+		// 되어 FR-AI-013 이 요구한 "AI 실패가 화면을 막지 않는다" 가 깨진다. 출처를
+		// 빠뜨린 응답은 폐기 대상이지 내부 오류가 아니다 (2026-09-16 리뷰에서 같은 부류 발견).
+		if (suggestion.sourceKey() == null
+				|| !safe.allowedSourceKeys().contains(suggestion.sourceKey())) {
 			return "UNKNOWN_SOURCE_KEY";
 		}
 		return null;

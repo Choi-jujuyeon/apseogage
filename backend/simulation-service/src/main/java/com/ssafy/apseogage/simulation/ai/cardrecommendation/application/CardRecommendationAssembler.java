@@ -122,7 +122,10 @@ public class CardRecommendationAssembler {
 			if (!SupportedEffectType.supports(effect.effectType())) {
 				throw invalid(path + ".effectType", "지원하지 않는 유형이다");
 			}
-			if (!DIRECTIONS.contains(effect.direction())) {
+			// null 을 먼저 거른다. DIRECTIONS 는 Set.of 라 contains(null) 에서
+			// NullPointerException 을 던져, 방향을 빠뜨린 요청이 400 이 아니라 500 이 됐다.
+			// SupportedEffectType.supports 와 같은 규약이다 (2026-09-16 리뷰).
+			if (effect.direction() == null || !DIRECTIONS.contains(effect.direction())) {
 				throw invalid(path + ".direction", "허용되지 않은 값이다");
 			}
 			rateBasis(effect, path);

@@ -206,6 +206,17 @@ class CardRecommendationAssemblerTest {
 		}
 
 		@Test
+		@DisplayName("증감이 없으면 400 이다 — NullPointerException 이 아니다")
+		void nullDirectionIsRejected() {
+			// Set.of 는 contains(null) 에서 던진다. 500 이 되면 계약의 400 이 죽는다
+			// (2026-09-16 리뷰).
+			assertValidationFails(
+				() -> assembler.assemble(
+					preset(new CardEffectMeaning("ONE_TIME_EXPENSE", null, null)), List.of()),
+				"directEffects[0].direction");
+		}
+
+		@Test
 		@DisplayName("목록 안의 null 은 400 이다")
 		void nullElementIsRejected() {
 			List<CardEffectMeaning> effects = new ArrayList<>();
