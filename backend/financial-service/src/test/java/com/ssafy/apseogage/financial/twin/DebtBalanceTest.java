@@ -153,6 +153,94 @@ class DebtBalanceTest {
 				.isEqualTo(27_000_000L);
 	}
 
+	@Test
+	@DisplayName("debtSchedule 이 버전에 고정된다 — 현재 loan_account 를 다시 읽지 않는다")
+	void debtScheduleIsFrozenPerVersion() {
+		long sourceId = insertLoanSource(BUSINESS);
+		insertLoan(BUSINESS, sourceId, "loan-1", 28_400_000L);
+		var first = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+
+		jdbc.update("UPDATE financial.loan_account SET outstanding_balance = ?, product_name = ?"
+				+ " WHERE business_id = ? AND external_loan_id = 'loan-1'",
+				27_000_000L, "이름이 바뀐 대출", BUSINESS);
+
+		var snapshot = service.find(BUSINESS, null, first.versionNo()).orElseThrow();
+		assertThat(snapshot.debtSchedule()).hasSize(1);
+		assertThat(snapshot.debtSchedule().get(0).outstandingBalance()).isEqualTo(28_400_000L);
+		assertThat(snapshot.debtSchedule().get(0).productName()).isEqualTo("테스트 대출");
+	}
+
+	@Test
+	@DisplayName("debtBalance 와 debtSchedule 의 합이 같다 — 같은 스냅샷에서 나온다")
+	void debtBalanceEqualsScheduleSum() {
+		long sourceId = insertLoanSource(BUSINESS);
+		insertLoan(BUSINESS, sourceId, "loan-1", 28_400_000L);
+		insertLoan(BUSINESS, sourceId, "loan-2", 1_600_000L);
+
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		var snapshot = service.find(BUSINESS, null, created.versionNo()).orElseThrow();
+
+		long sum = snapshot.debtSchedule().stream()
+				.mapToLong(l -> l.outstandingBalance()).sum();
+		assertThat(snapshot.debtBalance())
+				.as("합계와 내역이 따로 계산되면 어긋날 수 있다. 같은 Debt 하나에서 나온다")
+				.isEqualTo(sum);
+	}
+
+	@Test
+	@DisplayName("부채 소스가 없으면 debtSchedule 키도 없다 — 빈 배열이 아니다")
+	void debtScheduleIsAbsentWhenNoEvidence() {
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+
+		var snapshot = service.find(BUSINESS, null, created.versionNo()).orElseThrow();
+
+		assertThat(snapshot.debtSchedule())
+				.as("빈 배열로 내면 '부채가 없다' 로 읽힌다")
+				.isNull();
+	}
+
+	@Test
+	@DisplayName("소스는 있고 부채가 0건이면 빈 배열이고 그 뜻을 limitations 가 말한다")
+	void emptyScheduleCarriesReason() {
+		insertLoanSource(BUSINESS);
+
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		var snapshot = service.find(BUSINESS, null, created.versionNo()).orElseThrow();
+
+		assertThat(snapshot.debtSchedule()).isEmpty();
+		assertThat(snapshot.limitations()).anyMatch(l -> l.contains("확인한 결과 0건"));
+	}
+
+	@Test
+	@DisplayName("스냅샷이 없는 구버전은 키를 내지 않고 사유를 싣는다 — 409 로 막지 않는다")
+	void versionWithoutSnapshotOmitsScheduleWithoutRejecting() {
+		long sourceId = insertLoanSource(BUSINESS);
+		insertLoan(BUSINESS, sourceId, "loan-1", 5_000_000L);
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+
+		// V16 이전에 만들어진 버전의 상태를 그대로 만든다 — 합계는 있고 내역이 없다.
+		jdbc.update("UPDATE financial.financial_twin_version SET debt_snapshot = NULL"
+				+ " WHERE twin_version_id = ?", created.twinVersionId());
+
+		var snapshot = service.find(BUSINESS, null, created.versionNo()).orElseThrow();
+
+		assertThat(snapshot.debtBalance()).isEqualTo(5_000_000L);
+		assertThat(snapshot.debtSchedule()).isNull();
+		assertThat(snapshot.limitations()).anyMatch(l -> l.contains("부채 구성 내역이 기록되지 않았"));
+	}
+
+	@Test
+	@DisplayName("원금·이자 분리를 내지 않는 사유가 언제나 실린다")
+	void principalInterestSplitIsNotProvided() {
+		long sourceId = insertLoanSource(BUSINESS);
+		insertLoan(BUSINESS, sourceId, "loan-1", 5_000_000L);
+
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		var snapshot = service.find(BUSINESS, null, created.versionNo()).orElseThrow();
+
+		assertThat(snapshot.limitations()).anyMatch(l -> l.contains("원금·이자 분리"));
+	}
+
 	// ── 보조 ────────────────────────────────────────────────────
 
 	private long insertLoanSource(long business) {

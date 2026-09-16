@@ -34,7 +34,7 @@ public class TwinSnapshotReader {
 			Instant sourceSyncedAt, String confidenceLevel, Integer dataCoverageDays,
 			long currentCashBalance, Long debtBalance,
 			int unclassifiedTransactionCount, int unmatchedSettlementCount,
-			boolean recurringSnapshotComplete) {}
+			boolean recurringSnapshotComplete, String debtSnapshot) {}
 
 	/**
 	 * <p><b>범위를 함께 조건에 넣는 이유</b> — {@code version_no} 는
@@ -47,7 +47,7 @@ public class TwinSnapshotReader {
 				SELECT v.twin_version_id, v.version_no, t.store_id, v.as_of_at, v.source_synced_at,
 				       v.confidence_level, v.data_coverage_days, v.current_cash_balance,
 				       v.debt_balance, v.unclassified_transaction_count, v.unmatched_settlement_count,
-				       v.recurring_snapshot_complete
+				       v.recurring_snapshot_complete, v.debt_snapshot
 				  FROM financial.financial_twin t
 				  JOIN financial.financial_twin_version v
 				    ON v.financial_twin_id = t.financial_twin_id
@@ -70,7 +70,10 @@ public class TwinSnapshotReader {
 						(Long) rs.getObject("debt_balance"),
 						rs.getInt("unclassified_transaction_count"),
 						rs.getInt("unmatched_settlement_count"),
-						rs.getBoolean("recurring_snapshot_complete")))
+						rs.getBoolean("recurring_snapshot_complete"),
+						// V16 이전 버전은 NULL 이다. 그때는 debtSchedule 키를 내지 않는다 —
+						// 빈 배열로 내면 debtBalance 가 있는데 내역이 없는 모순이 나간다.
+						rs.getString("debt_snapshot")))
 				.optional();
 	}
 

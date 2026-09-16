@@ -176,6 +176,9 @@ public class TwinVersionWriter {
 				cov.unmatchedSettlementCount(),
 				PublicId.generate(PublicId.Prefix.SNAPSHOT).value()));
 
+		// 합계는 insertVersion 이 넣었고 여기는 그 근거 목록이다. 같은 Debt 하나에서 나온다.
+		twins.recordDebt(twinVersionId, debts.snapshot());
+
 		int copied = twins.copyCashFlows(twinVersionId, scope, now);
 		twins.copyRecurringPatterns(twinVersionId, scope, now);
 		twins.markRecurringSnapshotComplete(twinVersionId);

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 부채 계정 잔액 합산 (BE-006 · FR-DATA-020 · BR-031).
@@ -82,9 +83,11 @@ public class DebtBalanceReader {
 			""";
 
 	private final JdbcClient jdbcClient;
+	private final ObjectMapper json;
 
-	public DebtBalanceReader(JdbcClient jdbcClient) {
+	public DebtBalanceReader(JdbcClient jdbcClient, ObjectMapper json) {
 		this.jdbcClient = jdbcClient;
+		this.json = json;
 	}
 
 	/**
@@ -104,10 +107,18 @@ public class DebtBalanceReader {
 	/**
 	 * 부채 합계와 그 구성 내역.
 	 *
+	 * <h2>합계와 내역이 어긋날 수 없다</h2>
+	 * {@code total} 은 {@code loans} 의 단순 합이고 {@code snapshot} 은 그 <b>같은 목록</b>을
+	 * 직렬화한 것이다. 따로 조회하지 않으므로
+	 * {@code debt_balance} 와 {@code debt_snapshot} 이 다른 값에서 나올 수 없다.
+	 * 현금에서 FR-DATA-019 가 요구한 것과 같은 구조다.
+	 *
 	 * @param total 원 단위 정수 합. <b>{@code null} 이면 "모른다"</b> 이고 0 과 다르다
 	 * @param loans 근거 목록. {@code total} 이 {@code null} 이면 비어 있다
+	 * @param snapshot {@code financial_twin_version.debt_snapshot} 에 넣을 JSON.
+	 *     {@code total} 이 {@code null} 이면 {@code null} 이다 — 근거가 없으면 스냅샷도 없다
 	 */
-	public record Debt(Long total, List<LoanBalance> loans) {
+	public record Debt(Long total, List<LoanBalance> loans, String snapshot) {
 
 		public Debt {
 			loans = List.copyOf(loans);
@@ -115,7 +126,7 @@ public class DebtBalanceReader {
 
 		/** 부채 소스가 없어 근거가 없는 상태. {@code debt_balance} 를 NULL 로 둔다. */
 		public static Debt unknown() {
-			return new Debt(null, List.of());
+			return new Debt(null, List.of(), null);
 		}
 
 		/** 근거가 있는가. 거짓이면 {@code limitations} 가 사유를 말해야 한다. */
@@ -154,7 +165,8 @@ public class DebtBalanceReader {
 			total += loan.outstandingBalance();
 		}
 		// 소스는 있는데 부채가 0건이면 0 이다 — "확인했고 없다" 라서 NULL 과 뜻이 다르다.
-		return new Debt(total, loans);
+		// 스냅샷은 합계와 같은 목록에서 만든다. 둘이 다른 조회에서 나오면 어긋날 수 있다.
+		return new Debt(total, loans, json.writeValueAsString(loans));
 	}
 
 	private static Instant instantOf(java.time.OffsetDateTime value) {
