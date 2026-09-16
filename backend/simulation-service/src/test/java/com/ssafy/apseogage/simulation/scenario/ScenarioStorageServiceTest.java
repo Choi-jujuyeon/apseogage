@@ -12,6 +12,7 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.infrastructure.SimulationRe
 import com.ssafy.apseogage.simulation.ai.explanation.infrastructure.ResultExplanationReader;
 import tools.jackson.databind.json.JsonMapper;
 import com.ssafy.apseogage.simulation.scenario.domain.ScenarioSnapshot;
+import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardIdempotencyRepository;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.scenario.application.ScenarioStorageService;
 import com.ssafy.apseogage.simulation.scenario.application.ScenarioStorageService.*;
@@ -59,8 +60,10 @@ class ScenarioStorageServiceTest {
         @Bean ScenarioStorageService service(JdbcScenarioRepository scenarios,JdbcScenarioVersionRepository versions,JdbcCardSnapshotRepository cards,Clock clock) {
             return new ScenarioStorageService(scenarios,versions,cards,clock);
         }
-        @Bean CardStorageService cardService(JdbcCardSnapshotRepository cards,JdbcScenarioVersionRepository versions,Clock clock) {
-            return new CardStorageService(cards,versions,clock);
+        @Bean JdbcCardIdempotencyRepository cardIdempotency(DataSource source) { return new JdbcCardIdempotencyRepository(source); }
+        @Bean CardStorageService cardService(JdbcCardSnapshotRepository cards,JdbcScenarioVersionRepository versions,
+                JdbcCardIdempotencyRepository cardIdempotency,Clock clock) {
+            return new CardStorageService(cards,versions,cardIdempotency,clock);
         }
     }
     @BeforeAll static void open() {
@@ -74,6 +77,15 @@ class ScenarioStorageServiceTest {
     }
     @AfterAll static void close() { if(context != null) context.close(); }
     @BeforeEach void clean() { jdbc.execute("TRUNCATE simulation.scenario CASCADE"); }
+
+    /**
+     * CARD-02 멱등 기록(S15P21A308-300 Spec 결정 ⑧)이 붙으면서 {@code add} 가 키·해시를 받는다.
+     * 이 클래스는 시나리오 저장을 검증하므로 호출마다 새 키를 줘 재사용 경로를 타지 않게 한다.
+     */
+    static CardStorageService.Snapshot addCard(CardStorageService.Scope scope,String scenarioId,long expectedVersion,CardSnapshot input) {
+        String key=UUID.randomUUID().toString();
+        return cardService.add(scope,scenarioId,expectedVersion,input,key,"hash-"+key).snapshot();
+    }
 
     @Test void createsPersistedEmptyDraftWithFixedTwinAndVersionOne() {
         var created = service.create(SCOPE,"  Winter plan  ",BASIS);
@@ -143,7 +155,7 @@ class ScenarioStorageServiceTest {
         var draft=service.create(SCOPE,"Auto",BASIS);
         var auto=input().toBuilder().scheduleMode("AUTO_PLACED").runDurationMonths(2).executionMonths(List.of())
                 .allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2026,10),NOW),new CardSnapshot.AllowedMonth(YearMonth.of(2026,12),NOW))).build();
-        cardService.add(cardScope(),draft.scenarioId(),1,auto);
+        addCard(cardScope(),draft.scenarioId(),1,auto);
         jdbc.update("UPDATE simulation.scenario_card_effect SET effect_role=NULL,enabled=NULL,rate_basis=NULL,period_anchor=NULL");
         jdbc.update("UPDATE simulation.scenario_version SET snapshot_name=NULL,horizon_months=NULL");
         status(draft.scenarioId(),"ACTIVE");
@@ -210,7 +222,7 @@ class ScenarioStorageServiceTest {
         fails("RESOURCE_NOT_FOUND",()->service.read(SCOPE,draft.scenarioId()));
         fails("RESOURCE_NOT_FOUND",()->service.readVersion(SCOPE,draft.scenarioId(),1));
         fails("RESOURCE_NOT_FOUND",()->cardService.read(cardScope(),draft.scenarioId()));
-        fails("RESOURCE_NOT_FOUND",()->cardService.add(cardScope(),draft.scenarioId(),2,input()));
+        fails("RESOURCE_NOT_FOUND",()->addCard(cardScope(),draft.scenarioId(),2,input()));
         fails("RESOURCE_NOT_FOUND",()->service.delete(SCOPE,draft.scenarioId()));
         assertThat(resolver.resolve(77,42,draft.scenarioId())).isEmpty();
         assertThat(jdbc.queryForList("SELECT to_jsonb(v)::text FROM simulation.scenario_version v ORDER BY scenario_version_id",String.class)).isEqualTo(before);
@@ -322,7 +334,7 @@ class ScenarioStorageServiceTest {
     @Test void editingLegacyDraftCapturesKnownCurrentNameOnlyInNewVersion() {
         var draft=service.create(SCOPE,"Legacy name",BASIS);
         jdbc.update("UPDATE simulation.scenario_version SET snapshot_name=NULL,horizon_months=NULL");
-        cardService.add(cardScope(),draft.scenarioId(),1,input());
+        addCard(cardScope(),draft.scenarioId(),1,input());
         assertThat(service.read(SCOPE,draft.scenarioId()).input().snapshotName()).isEqualTo("Legacy name");
         service.rename(SCOPE,draft.scenarioId(),2,"Renamed");
         assertThat(service.readVersion(SCOPE,draft.scenarioId(),1).input().snapshotName()).isNull();
@@ -351,7 +363,7 @@ class ScenarioStorageServiceTest {
 
     private ScenarioSnapshot withCard() {
         var draft=service.create(SCOPE,"Original",BASIS);
-        cardService.add(cardScope(),draft.scenarioId(),1,input());
+        addCard(cardScope(),draft.scenarioId(),1,input());
         jdbc.update("""
             UPDATE simulation.scenario_version SET operating_policy='{"profileType":"MAX_REVENUE","reserveRatio":null,
               "basis":"BASELINE_REVENUE","targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}'

@@ -1,5 +1,22 @@
 # 현재 개발 기준
 
+## 2026-09-16 13:19 KST · S15P21A308-300 공개 카드 API 리뷰 수정·Develop 통합
+
+MR 소스 `a6bedc77` 기준으로 CARD-01 중첩 공개 Schema·직접 효과·기간 범위, 잘못된 효과 입력의
+400 처리, Gateway OpenAPI/프런트 생성 타입, 큰 페이지 오버플로우를 보완했다. 미합의 카탈로그 의미와
+계약 `REVIEW`, 미완성 카드 허용 규칙은 유지했다. CARD-06 자동 배치 없는 응답의 선택 `optimizationId`도
+생성 타입과 맞췄다. CARD-05·프런트 화면 실연동을 새로 구현한 것은 아니다.
+
+사용자 승인으로 Develop `e070616f`를 통합했다. V20·V21 마이그레이션 검증을 모두 보존했고,
+Develop 사용자 문맥 테스트의 신규 생성자 인자 누락은 테스트에서만 수정했다(통합 커밋 `c6974ef`).
+관련 서버 전체 **1,630건**(Gateway 336 / Simulation 1,294), 프런트 **637건**, 두 bootJar와
+타입 검사·프런트 빌드가 통과했다. 서버 테스트는 캐시 재사용이 아닌 새 실행이며 Docker 통합 테스트를 포함한다.
+최종 수정 후 Gateway 전체·OpenAPI 추출·타입 생성·타입 검사·프런트 빌드를 다시 수행했다.
+
+검증 문서를 포함해 기존 작업 원격 브랜치에 커밋·푸시하는 범위다. 원격 MR 병합·배포·Jira 상태 변경은
+하지 않는다. 브라우저 E2E와 원격 CI는 미실행이다. 상세는
+[공개 카드 API 리뷰 보완 검증](reviews/2026-09-16-card-public-api-review-fixes.md)을 따른다.
+
 ## 2026-09-16 12:16 KST · S15P21A308-258 / MR !134 Develop 충돌 해결·DB 재검증
 
 사용자 요청으로 작업 HEAD `dbf9aef`에 Develop `9e43e48`을 로컬 `--no-commit` 병합했다.
@@ -56,6 +73,27 @@ Docker 기동은 복구했지만 4.91.0 정상 재시작에서 `sailor-ingest.so
 발행 전 fetch한 Develop `be7976a`는 공통 조상보다 6커밋 앞서며 CI/프런트 관련 변경이다.
 이를 임의 병합하지 않는다. 같은 소스로 테스트·bootJar 명령을 재확인했고 7개 task가 UP-TO-DATE였다.
 관련 검증 문서를 함께 커밋하며 원격 MR 병합·Jira 수동 변경·배포는 포함하지 않는다.
+
+## 2026-09-15 · S15P21A308-300 / CARD-01~08 공개 API 배선 (레인 B 백엔드)
+
+사용자가 카드 두 레인의 병렬 진행과 레인 B 의 결정 ①~⑦([Spec](specs/2026-09-15-card-public-api-and-editor-fe010.md) §결정 기록)을 확정했다.
+FR-SCN-003·004·006·007·009·013·014·015·016·017·020·026, FR-SIM-021, NFR-034 범위다.
+브랜치 `feature/be-card-public-api-S15P21A308-300`(worktree `.worktrees/300-be`), 구현 커밋 `e40270a`, 기준 Develop `ed61a16`.
+구현 뒤 fetch 한 Develop `453428b`(290 알림·247 FE-006 등 9커밋)를 `39509e0` 로 병합했다 — 코드 충돌 없음
+(`gateway/common/error/ErrorCode.java` 는 290 의 `ALERT_NOT_FOUND` 와 자동 병합).
+저장 계층(BE-029~031)은 있었고 공개 HTTP 표면만 없었다 — Simulation 에 CARD-01~04 내부 Controller 를 `InternalContext` 헤더 방식으로
+신설하고, Gateway 에 CARD-01~08 공개 라우트를 438(REC) 패턴으로 얹었다. `common/web/InternalRestSupport` 로 4xx 매핑·타임아웃 팩토리를
+뽑아 438 클라이언트를 이관했고, 공개 효과 어휘 ↔ 저장 어휘 어댑터는 `CardEffectPayload` 한 곳이며 표는
+[효과 계약](api-spec/card-effect.md) §저장 어휘 매핑이다. DB 변경은 없다.
+
+병합 전 직접 실행한 테스트: Gateway 전체 31 suites / 258 tests, Simulation `card.*` 150 tests(Testcontainers PostgreSQL) + 신규 28 tests,
+실패·오류·생략 0. 438 의 `RecurringCandidateGatewayTest` 12건은 무수정으로 통과해 이관이 동작을 바꾸지 않았음을 증명한다.
+병합 후 재실행: Gateway 전체 32 suites / 324 tests, Simulation `card.*` 13 suites / 165 tests(Testcontainers), 실패·오류·생략 0 — 290 의 `ErrorCode` 2줄 추가는 카드 경로에 영향이 없다.
+두 서비스를 함께 띄운 왕복·공개 HTTP·브라우저는 미검증이다(가짜 하류 서버로 경로·헤더·본문 조립만 확인).
+CARD-05 와 CARD-02 `Idempotency-Key` 재사용 저장은 후속 이슈로 뺐고, 내부 5xx 코드는 Gateway 에서 `SERVICE_UNAVAILABLE` 로 합쳐진다.
+`card.md` CARD 상태는 `REVIEW` 그대로다 — `READY` 는 담당자 합의 몫이다.
+푸시·MR 병합·Jira 상태 변경·배포는 이번 요청 범위가 아니다.
+
 
 ## 2026-09-15 15:42 KST · S15P21A308-290 / BE-045 최신 병합·발행 전 검증
 
