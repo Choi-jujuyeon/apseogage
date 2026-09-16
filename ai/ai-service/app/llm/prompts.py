@@ -168,14 +168,17 @@ _PURPOSE_GUIDE = {
     "CARD_IMPACT_SUMMARY": (
         "사장님이 아직 저장하지 않은 계획 카드의 입력 내용을 설명합니다. "
         "입력한 효과가 언제부터 얼마 동안 어떤 방향으로 작용하는지만 말하십시오. "
-        "효과가 여러 개면 서로 어떻게 겹치는지 한 문단으로 짚어 주십시오. "
+        "효과가 여러 개면 각 효과가 각각 언제부터 몇 개월인지 나란히 적으십시오. "
+        "기간을 서로 더해 합계를 만들지 마십시오. "
         "잔액·자금 부족·이자·회복 시점은 아직 계산되지 않았습니다. "
         "그런 것은 시뮬레이션 결과에서 확인한다고 안내하십시오. "
         "입력에 없는 효과를 덧붙이거나 좋은 계획인지 판단하지 마십시오. "
         "limitations 에는 이것이 직접 입력 효과 설명이며 금융 예측 결과가 아니라는 "
         "한계를 반드시 넣으십시오. "
         "'적용 개월' 지표는 개월 수입니다. 공용 표기가 '건'으로 보이더라도 문장에서는 "
-        "'3개월'처럼 개월로 쓰십시오. 숫자 자체는 바꾸지 마십시오."
+        "'3개월'처럼 개월로 쓰십시오. 숫자 자체는 바꾸지 마십시오. "
+        "월은 위 '실행 월' 목록에 있는 표기만 쓰십시오. 종료 월을 계산해 쓰지 마십시오. "
+        "일(日) 단위 날짜를 쓰지 마십시오."
     ),
 }
 
@@ -278,9 +281,36 @@ def _settlement_fact(metric: dict[str, Any]) -> str | None:
     return template.format(value=value) if template else None
 
 
+#: 효과 역할 라벨.
+#:
+#: **payload 에 없는 사실을 단언하지 않는다.** BUTTERFLY 를 "사장님이 확인한" 으로 쓰면
+#: 확인 상태를 단언하는데, `CardImpact.effects` 에는 `confirmedByUser` 가 없다
+#: (`internal/ai.md` 의 `cardImpact` 표). `scheduleMode`·`effects` 에 대응하는 다른 문구와
+#: 다른 점이 그것이다 — 근거 필드가 아예 없다 (`BR-035`).
+#:
+#: 이 dict 의 **값 문자열에만** 확인·확정·승인 금지를 적용한다. 같은 모듈의
+#: "시뮬레이션 결과에서 확인한다" 안내는 계약이 출력하라고 지시한 문장이다.
 _EFFECT_ROLE_LABEL = {
     "DIRECT": "직접 입력 효과",
-    "BUTTERFLY": "사장님이 확인한 파급 효과",
+    "BUTTERFLY": "파급 효과(나비효과)",
+}
+
+#: 알려진 효과 유형의 한국어 라벨.
+#:
+#: **모르는 유형은 프롬프트에 싣지 않는다.** 서버가 `effectType` 을 형식
+#: (`^[A-Z][A-Z0-9_]{0,49}$`)으로만 검증하는데, 계약이 "…등" 으로 열어 둔 집합이라
+#: 허용목록으로 닫을 수 없다 (`card-effect.md`). 원문을 그대로 실으면 사용자 입력이
+#: 프롬프트 본문이 된다 — 라벨 조회에 실패하면 유형 절을 통째로 생략한다.
+#: 역할·방향·반복만으로도 뜻은 남는다 (`NFR-034`).
+_EFFECT_TYPE_LABEL = {
+    "ONE_TIME_EXPENSE": "일회성 지출",
+    "RECURRING_EXPENSE": "반복 지출",
+    "ONE_TIME_INCOME": "일회성 수입",
+    "RECURRING_INCOME": "반복 수입",
+    "REVENUE_RATE_CHANGE": "매출 비율 변화",
+    "EXPENSE_RATE_CHANGE": "운영비 비율 변화",
+    "COST_RATE_CHANGE": "원가율 변화",
+    "SETTLEMENT_DELAY": "정산 지연",
 }
 
 _RATE_BASIS_LABEL = {
@@ -332,11 +362,15 @@ def _effect_line(effect: dict[str, Any]) -> str:
     """효과 하나의 **뜻**. 값은 담지 않는다."""
     parts = [
         f"[{effect['metricCode']}] {_EFFECT_ROLE_LABEL.get(effect.get('role', ''), '효과')}",
-        f"유형 {effect.get('effectType')}",
     ]
-    basis = effect.get("rateBasis")
+    # 모르는 유형은 절을 생략한다. 원문을 싣지 않는다 (NFR-034).
+    effect_type = _EFFECT_TYPE_LABEL.get(effect.get("effectType"))
+    if effect_type:
+        parts.append(f"유형 {effect_type}")
+    # 분모도 같다. 예전에는 조회 실패 시 원문으로 떨어졌다.
+    basis = _RATE_BASIS_LABEL.get(effect.get("rateBasis"))
     if basis:
-        parts.append(f"기준 분모는 {_RATE_BASIS_LABEL.get(basis, basis)}")
+        parts.append(f"기준 분모는 {basis}")
     if effect.get("valueOperation") == "REPLACE":
         parts.append("변화량이 아니라 새 총값")
     recurrence = _RECURRENCE_LABEL.get(effect.get("recurrence", ""))
@@ -353,7 +387,10 @@ def narrative_boundary(purpose: str) -> str:
             "계획입니다. 계산은 아직 실행되지 않았습니다. "
             "잔액·자금 부족·부족 시점·이자·회복 시점을 말하지 마십시오 — 주어지지도 않았고 "
             "지어내면 요약 전체가 버려집니다. "
-            "입력에 없는 효과를 추가하거나, 효과의 크기를 서로 더하거나 빼지 마십시오. "
+            "입력에 없는 효과를 추가하거나, 효과의 크기나 기간을 서로 더하거나 빼지 "
+            "마십시오. "
+            "사장님이 이 효과를 확인·승인·확정했다고 서술하지 마십시오. 잔액과 자금 부족 "
+            "여부를 시뮬레이션 결과에서 확인한다는 안내는 그대로 하십시오. "
             "이 계획이 좋은지 나쁜지 판단하지 말고 입력한 내용만 설명하십시오. "
             "저장되었다거나 반영되었다고 말하지 마십시오."
         )

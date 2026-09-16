@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
@@ -70,6 +71,33 @@ public class CardImpactMetricAssembler {
 
 	/** 분모가 필요한 단위. 비율은 분모 없이는 뜻이 정해지지 않는다. */
 	private static final Set<String> RATE_UNITS = Set.of("RATE", "RATE_POINT");
+
+	/**
+	 * 허용되는 분모.
+	 *
+	 * <p>효과 공통 계약이 열거한 정의역 그대로다. 저장 경로({@code CardInputValidator})가
+	 * 같은 세 값을 쓴다 — 거기서는 {@code null} 을 허용하지만 여기서는 비율 효과에
+	 * 분모가 반드시 있어야 하므로 더 좁다.
+	 *
+	 * <p><b>왜 형식 검사로 끝내지 않는가.</b> 이 값은 프롬프트에서 한국어 분모 이름으로
+	 * 번역된다. 모르는 값이 오면 번역이 실패하고, 예전에는 원문이 그대로 프롬프트에
+	 * 실렸다 (NFR-034).
+	 */
+	private static final Set<String> RATE_BASES =
+			Set.of("BASELINE_REVENUE", "BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM");
+
+	/**
+	 * 효과 유형의 형식.
+	 *
+	 * <p><b>허용목록으로 닫지 않는다.</b> 효과 공통 계약이 "…등" 으로 열어 둔 집합이라
+	 * 목록을 고정하면 계약을 좁히는 별개 결정이 된다 (CLAUDE.md §1).
+	 *
+	 * <p>대신 <b>기계 토큰</b>으로 제한한다. 한글·공백·문장부호가 막히므로 이 필드를 통한
+	 * 한국어 지시문 주입이 불가능해지고, 정상 유형 토큰은 전부 통과한다. 모르는 유형을
+	 * 프롬프트에 어떻게 실을지는 AI Service 의 라벨 표가 정한다 — 조회에 실패하면
+	 * 유형 절을 통째로 생략한다.
+	 */
+	private static final Pattern EFFECT_TYPE = Pattern.compile("^[A-Z][A-Z0-9_]{0,49}$");
 
 	/**
 	 * 카드 입력을 검증하고 Safe Context 를 만든다.
@@ -201,6 +229,10 @@ public class CardImpactMetricAssembler {
 	private static void validate(CardEffectInput effect, String path) {
 		enumValue(effect.effectRole(), EFFECT_ROLES, path + ".effectRole");
 		text(effect.effectType(), MAX_EFFECT_TYPE_LENGTH, path + ".effectType");
+		if (!EFFECT_TYPE.matcher(effect.effectType()).matches()) {
+			// 미입력("필수다")과 형식 오류를 다른 문구로 남긴다. 어긋난 값은 담지 않는다.
+			throw invalid(path + ".effectType", "형식이 올바르지 않다");
+		}
 		// RANGE 는 미합의 대표값으로 실행하지 않는다 (효과 공통 계약).
 		// 대표값을 골라 요약하면 사용자가 입력하지 않은 숫자를 우리가 만든 것이 된다.
 		enumValue(effect.inputMode(), Set.of("DIRECT"), path + ".inputMode");
@@ -231,6 +263,8 @@ public class CardImpactMetricAssembler {
 				// value 만으로 분모를 추론하지 않는다 (효과 공통 계약).
 				throw invalid(path + ".rateBasis", "비율 효과는 분모가 필요하다");
 			}
+			// "없음" 과 "틀림" 은 다른 문구로 남긴다.
+			enumValue(effect.rateBasis(), RATE_BASES, path + ".rateBasis");
 		} else {
 			if (effect.rateBasis() != null) {
 				throw invalid(path + ".rateBasis", "비율이 아닌 효과는 분모를 갖지 않는다");

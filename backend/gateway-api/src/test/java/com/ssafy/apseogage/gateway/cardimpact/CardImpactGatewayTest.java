@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -74,6 +76,7 @@ class CardImpactGatewayTest {
 
 	private HttpServer server;
 	private MockMvc mvc;
+	private PermissionLookup lookup;
 
 	private int calls;
 	private int statusCode;
@@ -105,7 +108,7 @@ class CardImpactGatewayTest {
 		});
 		server.start();
 
-		PermissionLookup lookup = mock(PermissionLookup.class);
+		lookup = mock(PermissionLookup.class);
 		when(lookup.of(eq("usr_own"), any())).thenReturn(new UserPermissions("usr_own", 7L,
 			List.of(new UserPermissions.BusinessAccess("biz_own", "name", "OWNER", "str_own",
 				List.of("str_own"), 0, 31L, Map.of("str_own", 41L)))));
@@ -243,6 +246,111 @@ class CardImpactGatewayTest {
 			server.stop(0);
 
 			mvc.perform(summarize()).andExpect(status().isServiceUnavailable());
+		}
+	}
+	@Nested
+	@DisplayName("리뷰 반영 — 사업장 경계와 요청 ID")
+	class BusinessBoundaryAndTracing {
+
+		@Test
+		@DisplayName("남의 사업장은 Simulation 에 닿지 않고 404 다")
+		void otherBusinessNeverReachesSimulation() throws Exception {
+			mvc.perform(post("/api/v1/businesses/biz_other/stores/str_own/card-impact-summary")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(BODY)
+						.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+
+			assertThat(calls).isZero();
+		}
+
+		@Test
+		@DisplayName("사업장 없음과 매장 없음을 구분해 알려주지 않는다")
+		void businessAndStoreDenialsAreIndistinguishable() throws Exception {
+			// 구분되면 "그 사업장은 있다" 가 새어 나간다 (공통규약 §7).
+			String byBusiness = mvc.perform(
+					post("/api/v1/businesses/biz_other/stores/str_own/card-impact-summary")
+						.contentType(MediaType.APPLICATION_JSON).content(BODY)
+						.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andReturn().getResponse().getContentAsString();
+
+			String byStore = mvc.perform(
+					post(BASE + "/stores/str_other/card-impact-summary")
+						.contentType(MediaType.APPLICATION_JSON).content(BODY)
+						.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andReturn().getResponse().getContentAsString();
+
+			assertThat(codeAndMessage(byBusiness)).isEqualTo(codeAndMessage(byStore));
+		}
+
+		@Test
+		@DisplayName("거절 응답에 조회한 식별자를 담지 않는다")
+		void denialDoesNotEchoIdentifiers() throws Exception {
+			String body = mvc.perform(
+					post("/api/v1/businesses/biz_other/stores/str_secret/card-impact-summary")
+						.contentType(MediaType.APPLICATION_JSON).content(BODY)
+						.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andReturn().getResponse().getContentAsString();
+
+			// timestamp·requestId 는 정상적으로 달라지는 필드다. code·message·details 만 본다.
+			assertThat(codeAndMessage(body)).doesNotContain("biz_other", "str_secret", "usr_own");
+		}
+
+		@Test
+		@DisplayName("권한 캐시가 내부 ID 를 못 채우면 fail-closed 503 이다")
+		void missingInternalMappingIsFailClosed() throws Exception {
+			when(lookup.of(eq("usr_own"), any())).thenReturn(new UserPermissions("usr_own", 7L,
+				List.of(new UserPermissions.BusinessAccess("biz_own", "name", "OWNER", "str_own",
+					List.of("str_own"), 0))));
+
+			mvc.perform(summarize()).andExpect(status().isServiceUnavailable());
+
+			assertThat(calls).isZero();
+		}
+
+		@Test
+		@DisplayName("클라이언트 요청 ID 가 상류와 응답 헤더와 Auth 조회까지 이어진다")
+		void requestIdPropagates() throws Exception {
+			String requestId = "3f1c2b6a-0d4e-4a91-8c2f-7b5e9d0a1c34";
+
+			mvc.perform(summarize().header(RequestIdFilter.HEADER, requestId))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RequestIdFilter.HEADER, requestId));
+
+			assertThat(upstreamHeaders.get("X-request-id")).containsExactly(requestId);
+			// Simulation 을 부르지 않는 실패에서도 추적이 끊기지 않아야 한다.
+			verify(lookup).of(eq("usr_own"), eq(requestId));
+		}
+
+		@Test
+		@DisplayName("형식이 어긋난 요청 ID 는 그대로 상류로 가지 않는다")
+		void forgedRequestIdIsSanitized() throws Exception {
+			mvc.perform(summarize().header(RequestIdFilter.HEADER, "bad value"))
+				.andExpect(status().isOk());
+
+			assertThat(upstreamHeaders.get("X-request-id")).doesNotContain("bad value");
+		}
+
+		@Test
+		@DisplayName("호출자 이름을 코드가 보내는 값으로 고정한다")
+		void callerHeaderIsPinned() throws Exception {
+			mvc.perform(summarize()).andExpect(status().isOk());
+
+			assertThat(upstreamHeaders.get("X-internal-caller")).containsExactly("gateway-api");
+		}
+
+		/**
+		 * 정상적으로 달라지는 값을 뺀 나머지.
+		 *
+		 * <p>{@code timestamp} 와 {@code requestId} 는 요청마다 달라지는 것이 정상이다.
+		 * 본문 전체를 비교하거나 본문 전체에 substring 검사를 걸면 정상 응답을 누출로 오판한다.
+		 */
+		private String codeAndMessage(String body) {
+			var node = JsonMapper.builder().build().readTree(body);
+			return node.path("code").asString()
+					+ "|" + node.path("message").asString()
+					+ "|" + node.path("details");
 		}
 	}
 }

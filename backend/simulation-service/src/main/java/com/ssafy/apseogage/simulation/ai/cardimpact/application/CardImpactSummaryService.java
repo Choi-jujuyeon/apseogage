@@ -46,6 +46,14 @@ public class CardImpactSummaryService {
 	private final SummaryVerifier verifier;
 	private final SafetyPolicyGuard safetyGuard;
 
+	/**
+	 * 기간 주장 대조 (`FR-SCN-022`).
+	 *
+	 * <p>공용 검증기가 보지 못하는 연·월과 적용 개월을 본다. 이 용도에서만 돈다 —
+	 * 공용 추출기를 고치면 챗봇·결과 설명의 정상 문장이 무더기로 폐기된다.
+	 */
+	private final CardPeriodGuard periodGuard;
+
 	/** AI Service 연동 지점. <b>미연동이면 비어 있다.</b> */
 	private final CardImpactNarrator narrator;
 
@@ -53,11 +61,13 @@ public class CardImpactSummaryService {
 		CardImpactMetricAssembler assembler,
 		SummaryVerifier verifier,
 		SafetyPolicyGuard safetyGuard,
+		CardPeriodGuard periodGuard,
 		Optional<CardImpactNarrator> narrator) {
 
 		this.assembler = assembler;
 		this.verifier = verifier;
 		this.safetyGuard = safetyGuard;
+		this.periodGuard = periodGuard;
 		this.narrator = narrator.orElse(null);
 
 		if (this.narrator == null) {
@@ -103,7 +113,10 @@ public class CardImpactSummaryService {
 		// 3~4. 추출·대조. 전부 아니면 전무다 (FR-AI-010).
 		VerificationResult verification = verifier.verify(draft, safe.metrics());
 
-		// 5. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-011).
+		// 5. 기간 주장. 공용 검증기가 보지 못하는 연·월과 개월을 여기서 본다.
+		CardPeriodGuard.Verdict period = periodGuard.inspect(safe, draft.allSentences());
+
+		// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-011).
 		SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
 
 		if (!safety.passed()) {
@@ -121,8 +134,16 @@ public class CardImpactSummaryService {
 			return CardImpactSummary.discarded(verification);
 		}
 
-		log.debug("카드 영향 요약 교차검증 통과. effects={} checked={}",
-			safe.effects().size(), verification.checkedFigures());
+		if (!period.passed()) {
+			// 숫자 불일치와 **다른 메시지**로 남긴다. 그러지 않으면 mismatch=0 인 폐기가
+			// 로그에서 원인을 잃는다 (FR-AI-015). 어긋난 값이 아니라 사유 종류만 남긴다.
+			log.warn("카드 영향 요약 기간 주장 불일치. 폐기한다. checked={} reasons={}",
+				period.checked(), period.reasons());
+			return CardImpactSummary.discarded(verification);
+		}
+
+		log.debug("카드 영향 요약 검증 통과. effects={} figures={} periods={}",
+			safe.effects().size(), verification.checkedFigures(), period.checked());
 
 		return CardImpactSummary.verified(sentence(draft), draft.limitations(), verification);
 	}

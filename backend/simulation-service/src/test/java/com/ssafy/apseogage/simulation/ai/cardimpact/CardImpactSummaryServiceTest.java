@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardImpactMetricAssembler;
 import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardImpactNarrator;
 import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardImpactSummaryService;
+import com.ssafy.apseogage.simulation.ai.cardimpact.application.CardPeriodGuard;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardEffectInput;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardImpactInput;
 import com.ssafy.apseogage.simulation.ai.cardimpact.domain.CardImpactSummary;
@@ -76,6 +77,7 @@ class CardImpactSummaryServiceTest {
 			new CardImpactMetricAssembler(),
 			new SummaryVerifier(new FigureExtractor()),
 			new SafetyPolicyGuard(),
+			new CardPeriodGuard(),
 			Optional.ofNullable(narrator));
 	}
 
@@ -205,6 +207,42 @@ class CardImpactSummaryServiceTest {
 			CardImpactSummary summary = service(narrator).summarize(input());
 
 			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("입력에 없는 적용 개월을 말하면 폐기한다")
+		void unknownDurationIsDiscarded() {
+			// 공용 검증기는 "개월" 을 뽑지 못한다. 용도 전용 가드가 막는다.
+			FakeNarrator narrator = FakeNarrator.returning(
+					draft("입력하신 1,000,000원 지출이 5개월간 이어집니다."));
+
+			CardImpactSummary summary = service(narrator).summarize(input());
+
+			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(summary.summary()).isNull();
+		}
+
+		@Test
+		@DisplayName("입력에 없는 연월을 말하면 폐기한다")
+		void unknownYearMonthIsDiscarded() {
+			// 공용 날짜 패턴은 일(日)을 요구해 "2026-12" 를 잡지 못한다.
+			FakeNarrator narrator = FakeNarrator.returning(
+					draft("2026-12부터 1,000,000원이 나갑니다."));
+
+			CardImpactSummary summary = service(narrator).summarize(input());
+
+			assertThat(summary.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("입력에 있는 기간을 쓴 문장은 통과한다")
+		void inputPeriodsAreVerified() {
+			FakeNarrator narrator = FakeNarrator.returning(
+					draft("2026-10부터 3개월간 운영비가 10% 늘고 1,000,000원이 나갑니다."));
+
+			CardImpactSummary summary = service(narrator).summarize(input());
+
+			assertThat(summary.status()).isEqualTo(SummaryStatus.VERIFIED);
 		}
 
 		@Test
