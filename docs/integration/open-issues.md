@@ -814,6 +814,27 @@ Hibernate 가 enum 변환에서 던진다 — 한 건이 아니라 그 행을 �
   3. **`CashFlowEventEntity` 의 `String` 매핑을 enum 으로 되돌린다.** 위 둘이 끝나야
      안전하다. 되돌리지 않으면 임시 조치가 설계처럼 굳는다
 
+**세 번째 쓰는 쪽이 생겼다 (2026-09-16 · S15P21A308-242 / BE-011).**
+사용자 등록 예정 현금흐름(`TX-07`)이 `classification_source = 'USER_INPUT'` 을 넣는다.
+계약 어휘 쪽을 골랐고, 근거는 **BE-019 의 입력 지문**이다 —
+`TwinInputStateReader` 가 `WHERE e.classification_source = 'USER_INPUT'` 로 사용자 교정을
+센다. DDL 어휘인 `USER` 로 넣으면 사용자가 등록한 예정이 Twin 변경 감지에서 빠진다.
+
+이로써 한 컬럼에 어휘가 둘 섞인 상태에서 **쓰는 코드가 셋**이 됐다.
+
+| 쓰는 곳 | 값 | 어휘 |
+| --- | --- | --- |
+| BE-013 변환 (`BankTransactionNormalizer` 등) | `UNCLASSIFIED` | DDL |
+| BE-012 분류 확정 (`TransactionClassificationWriter`) | `USER_INPUT` | 계약 |
+| **BE-011 예정 등록 (`PlannedCashFlowRepository`)** | **`USER_INPUT`** | **계약** |
+
+`transaction/domain/ClassificationSource` 의 `USER`·`RULE`·`AI` 는 **어디서도 쓰이지
+않는다.** enum 은 있는데 그 값으로 저장되는 행이 없다.
+
+BE-011 이 이 OI 를 닫지 않은 이유는 위 세 결정이 함께 가야 하기 때문이다 — 어휘를 정하고,
+CHECK 제약을 더하고, 엔티티 매핑을 되돌리는 것이 한 묶음이다. 그중 둘이 마이그레이션이라
+2 SP 티켓이 낼 판단이 아니다. 대신 쓰는 쪽을 늘리면서 무엇을 왜 골랐는지 여기 적는다.
+
 ### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**353 로컬 수정·장애 주입 검증, 배포 미검증**)
 
 2026-09-16 S15P21A308-353 / INF-006-1, NFR-015·016: Financial 내부의 Outbox 발행·금융 수집·lease 복구를 각각 전용 스케줄러로 분리하고 파일 정규화는 별도 기본 스케줄러를 쓴다.
