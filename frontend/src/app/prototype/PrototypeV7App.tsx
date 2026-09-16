@@ -131,7 +131,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen previewConfirmed={!!connectionDraft}
       onPreview={() => setView('twin')} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
-    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} />;
+    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} onAddBusiness={() => setView('business')} />;
 
     const BARE = {
       twin: {
