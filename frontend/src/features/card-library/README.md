@@ -9,7 +9,8 @@
 
 - `amountEdit.ts`: 인라인 금액 편집의 순수 상태 기계. 만원 문자열 → 정수 원, 빈 값 `null`, 취소·확정 직후 blur 재저장 금지.
 - `classification.ts`: 사용자 정의 카드 분류(카테고리·일회/반복)의 순수 상태 기계. `requestId` 로 늦은 응답을 버리고, AI 가 없으면 로컬 규칙으로 초안을 만든다.
-- `api.ts`: CARD-10 어댑터 자리. `classification` 필드는 **2026-09-10 제안, 미승인**이다.
+- `recommendation.ts`: CARD-10 `suggestions` 의 순수 상태 기계. 요청 컨텍스트가 **카드·효과·`twinVersion`** 셋이라 `classification.ts`(제목만 봄)와 다르다. 고른 추천을 **값·기간이 빈** 효과 폼 초안으로 바꾼다.
+- `api.ts`: CARD-10 어댑터. `createCard10Recommender` 는 계약이 승인한 `suggestions` 를 읽고, `createCard10Classifier` 가 읽는 `classification` 필드는 **2026-09-10 제안, 미승인이며 서버가 구현하지 않았다**.
 - `model.ts`: FE 내부 모델. HTTP DTO 가 아니다.
 
 카드 프리셋·결제 조건 규칙은 `entities/scenario-card`, 초안 상태는 `features/scenario-draft` 의 `CardDraft` 다.
@@ -18,4 +19,11 @@
 
 1. `CARD-10` 의 `classification` 제안이 승인되면 `createCard10Classifier` 를 인증·사업장 맥락에서 주입한다. 그 전에는 `unavailableClassifier` 로 로컬 규칙 경로만 탄다.
 2. 분류 제안은 **초안**이다. 사용자가 카드 목록에서 바꿀 수 있어야 하고, 값(금액·비율·기간)은 사용자 입력이다 (FR-SCN-014). 자연어 카드 생성이 아니다.
-3. 늦은 응답은 `resolveClassification` 이 `requestId` 로 버린다. 요청 취소는 `AbortSignal` 로 한다.
+3. 늦은 응답은 `resolveClassification`·`resolveRecommendation` 이 `requestId` 로 버린다. 요청 취소는 `AbortSignal` 로 한다.
+4. `suggestions` 경로는 `classification` 승인과 무관하게 쓸 수 있다 — 계약이 이미 승인한 필드다. `createCard10Recommender` 를 인증·사업장 맥락에서 주입하면 되고, 주입 전에는 `unavailableRecommender` 로 직접 입력 경로만 탄다.
+5. `UNAVAILABLE` 은 두 가지다. `UNAVAILABLE_AI` 는 매장 기준은 확인됐고 AI 만 실패한 것이라 "잠시 후 다시" 이고, `UNAVAILABLE_BASIS` 는 기준 자체를 확인하지 못한 것이라 "매장 연결을 확인하세요" 다. 화면이 둘을 같게 다루면 사용자가 무엇을 해야 할지 알 수 없다.
+6. 추천을 고르는 것만으로 `confirmedByUser` 가 되지 않는다 (CARD-10 §4). `draftFromSuggestion` 이 `false` 로 둔다.
+
+## 남은 것
+
+화면(`SimPick`)의 `suggestions` 표시와 효과 폼 연결은 아직이다. 이 slice 는 규약대로 마크업을 갖지 않으므로, 배치·문구는 화면 담당이 정한다.
