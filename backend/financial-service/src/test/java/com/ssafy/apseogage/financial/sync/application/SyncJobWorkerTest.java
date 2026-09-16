@@ -65,6 +65,8 @@ class SyncJobWorkerTest {
 		jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.sync_job WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.financial_account WHERE business_id = ?", BUSINESS);
+		// loan_account 가 data_source 를 FK 로 잡는다. 먼저 지우지 않으면 아래가 막힌다.
+		jdbc.update("DELETE FROM financial.loan_account WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.data_source WHERE business_id = ?", BUSINESS);
 		dataSourceId = insertDataSource();
 	}
@@ -221,13 +223,12 @@ class SyncJobWorkerTest {
 				.as("대출 소스 밑에 현금 계좌가 생기지 않았다")
 				.isZero();
 		assertThat(count("source_record")).as("거래 원본도 쌓이지 않았다").isZero();
-
-		// 물어본 구간이 없으므로 수집 지점을 밀지 않는다 (CollectionOutcome.NOTHING_COLLECTED).
-		assertThat(jdbc.queryForObject("SELECT collection_end_at FROM financial.data_source"
-				+ " WHERE data_source_id = ?", Instant.class, loanSourceId)).isNull();
-		// 연결은 멀쩡하다. 물어보지 않은 것과 실패한 것은 다르다.
+		// 연결은 멀쩡하다. 대출 소스를 건너뛴 것이지 실패한 것이 아니다.
 		assertThat(jdbc.queryForObject("SELECT connection_status FROM financial.data_source"
 				+ " WHERE data_source_id = ?", String.class, loanSourceId)).isEqualTo("CONNECTED");
+
+		// 대출 소스가 무엇을 수집하는지는 LoanAccountCollectionTest 가 본다. 여기서 고정하는
+		// 것은 "현금성 계좌 경로를 타지 않는다" 하나다.
 	}
 
 	// ── 보조 ────────────────────────────────────────────────────
