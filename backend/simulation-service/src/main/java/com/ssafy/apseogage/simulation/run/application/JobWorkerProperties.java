@@ -7,7 +7,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Worker 실행 시간값 (계약 §INF-004 Lease·Timeout·취소).
  *
  * <p>기본값은 승인된 초기값이다 — heartbeat 10초 / lease 30초 / 시도 3회 /
- * Simulation·재평가 60초 / Optimization 30초. <b>환경설정으로 분리</b>해 성능 측정 후 조정한다.
+ * Simulation·재평가 60초 / Optimization 30초 / Backtest 120초. <b>환경설정으로 분리</b>해
+ * 성능 측정 후 조정한다.
+ *
+ * <p>Backtest 가 Simulation 값을 재사용하지 않는 이유는 계약이 그렇게 정했기 때문이다 —
+ * {@code docs/api-spec/simulation-job-contract.md} "Backtest timeout 은 별도 환경설정으로
+ * 분리하고 9→3 기준 실측 전 다른 작업의 값을 재사용하지 않는다". 120초는 실측 전 임시값이다.
  * 코드 상수로 박으면 운영에서 바꿀 때마다 배포가 필요하다.
  *
  * <p>lease 가 heartbeat 의 3배인 이유: heartbeat 한 번이 GC·DB 지연으로 늦어도
@@ -20,6 +25,7 @@ public record JobWorkerProperties(
 		int maxAttempts,
 		Duration simulationTimeout,
 		Duration optimizationTimeout,
+		Duration backtestTimeout,
 		int workerThreads) {
 
 	public JobWorkerProperties {
@@ -28,6 +34,7 @@ public record JobWorkerProperties(
 		maxAttempts = maxAttempts <= 0 ? 3 : maxAttempts;
 		simulationTimeout = simulationTimeout == null ? Duration.ofSeconds(60) : simulationTimeout;
 		optimizationTimeout = optimizationTimeout == null ? Duration.ofSeconds(30) : optimizationTimeout;
+		backtestTimeout = backtestTimeout == null ? Duration.ofSeconds(120) : backtestTimeout;
 		workerThreads = workerThreads <= 0 ? 4 : workerThreads;
 		if (!leaseDuration.minus(heartbeatInterval).isPositive()) {
 			throw new IllegalArgumentException(
@@ -38,6 +45,10 @@ public record JobWorkerProperties(
 
 	/** jobType 별 실행 제한. 모르는 타입은 보수적으로 Simulation 값을 쓴다. */
 	public Duration timeoutFor(String jobType) {
-		return "OPTIMIZATION".equals(jobType) ? optimizationTimeout : simulationTimeout;
+		return switch (jobType == null ? "" : jobType) {
+			case "OPTIMIZATION" -> optimizationTimeout;
+			case "BACKTEST" -> backtestTimeout;
+			default -> simulationTimeout;
+		};
 	}
 }

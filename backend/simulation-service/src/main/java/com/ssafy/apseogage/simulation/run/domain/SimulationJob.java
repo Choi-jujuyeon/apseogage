@@ -61,13 +61,25 @@ public class SimulationJob {
 	@Column(name = "scenario_version_id")
 	private Long scenarioVersionId;
 
-	/** API 공개 시나리오 식별자 (scn_ULID). 접수 요청이 준 값 그대로다. */
-	@Column(name = "scenario_public_id", nullable = false, length = 40)
+	/**
+	 * API 공개 시나리오 식별자 (scn_ULID). 접수 요청이 준 값 그대로다.
+	 *
+	 * <p>{@code jobType=BACKTEST} 는 시나리오가 없다 — {@code null} 이다 (V20, QA-009).
+	 * 센티널({@code "scn_LEGACY"})을 쓰지 않는다 — 존재하지 않는 시나리오가 DB 에 진짜 있는
+	 * 것처럼 남으면 나중에 조인·집계에서 걸린다. DB CHECK({@code simulation_job_scenario_basis_ck})가
+	 * {@code SIMULATION}/{@code OPTIMIZATION}/{@code REEVALUATION} 은 여전히 필수로 강제한다.
+	 */
+	@Column(name = "scenario_public_id", length = 40)
 	private String scenarioPublicId;
 
-	/** API 계약의 {@code scenarioVersion} — 실행 대상으로 고정한 버전 번호다. */
-	@Column(name = "scenario_version_no", nullable = false)
-	private long scenarioVersionNo;
+	/**
+	 * API 계약의 {@code scenarioVersion} — 실행 대상으로 고정한 버전 번호다.
+	 *
+	 * <p>{@code jobType=BACKTEST} 는 {@code null} 이다 (V20, QA-009) — 위 {@link #scenarioPublicId}
+	 * 와 같은 이유다.
+	 */
+	@Column(name = "scenario_version_no")
+	private Long scenarioVersionNo;
 
 	@Column(name = "idempotency_key", length = 255)
 	private String idempotencyKey;
@@ -231,7 +243,7 @@ public class SimulationJob {
 	 * commit 전에는 밖으로 나갈 ID 가 없다.
 	 */
 	public static SimulationJob queued(String publicId, long businessId, long storeId,
-			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
+			String scenarioPublicId, Long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, Instant requestedAt, Instant now) {
 		// SIMULATION·OPTIMIZATION 은 사용자 실행 요청이다. REEVALUATION 은 BE-039 §구현범위 8 —
@@ -247,7 +259,7 @@ public class SimulationJob {
 	 * 우선순위 {@code CASE} 가 이미 이 두 값을 구분한다.
 	 */
 	public static SimulationJob queued(String publicId, long businessId, long storeId,
-			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
+			String scenarioPublicId, Long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, String triggerType,
 			Instant requestedAt, Instant now) {
@@ -257,7 +269,7 @@ public class SimulationJob {
 	}
 
 	public static SimulationJob queued(String publicId, long businessId, long storeId,
-			String scenarioPublicId, long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
+			String scenarioPublicId, Long scenarioVersionNo, Long scenarioVersionId, long twinVersionNo,
 			String engineVersion, String idempotencyKey, String operationScope,
 			String requestHash, String jobType, String input, String triggerType,
 			Instant requestedAt, Instant now, Long requestedByUserId) {
@@ -370,7 +382,8 @@ public class SimulationJob {
 		return scenarioPublicId;
 	}
 
-	public long getScenarioVersionNo() {
+	/** {@code jobType=BACKTEST} 는 시나리오가 없어 {@code null} 이다 (V20, QA-009). */
+	public Long getScenarioVersionNo() {
 		return scenarioVersionNo;
 	}
 

@@ -25,6 +25,23 @@ class ArchitectureRulesTest {
 
 	private static final String ROOT = "com.ssafy.apseogage.simulation";
 
+	/**
+	 * 순수 도메인 패키지 — Spring·JPA·Repository·{@code now()}·부동소수점을 쓰지 않는다.
+	 *
+	 * <p>QA-009 에서 {@code backtest.domain} 을 추가했다. 규칙이 {@code engine.domain} 에만
+	 * 걸려 있으면 <b>새 기능 폴더가 생길 때마다 규칙이 따라가지 않아</b> 처음 만든 패키지에만
+	 * 적용된다 — 실제로 QA-009 리뷰에서 그 상태가 발견됐다(파일을 직접 읽는
+	 * {@code BacktestSeedDataset} 이 {@code domain} 에 있었고 아무 규칙도 막지 않았다.
+	 * 그 클래스는 {@code backtest.infrastructure} 로 옮겼다).
+	 *
+	 * <p><b>{@code BigDecimal} 규칙은 여기에 넓히지 않는다.</b> {@code backtest.domain} 의
+	 * MAE·WAPE 는 금액이 아니라 <b>비율·평균</b>이고(WAPE 는 소수 6자리 비율, 영업일당 평균은
+	 * 나눗셈 중간값), {@code BIG_DECIMAL_RATIO_TYPES} 예외와 같은 성격이다. 금액 자체는 이
+	 * 패키지에서도 전부 원 단위 {@code long} 이다 — 부동소수점 금지는 위에서 그대로 적용된다.
+	 */
+	private static final String[] PURE_DOMAIN_PACKAGES = {
+			ROOT + ".engine.domain..", ROOT + ".backtest.domain.."};
+
 	private final JavaClasses classes = new ClassFileImporter()
 			.withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
 			.importPackages(ROOT);
@@ -34,10 +51,10 @@ class ArchitectureRulesTest {
 	// ────────────────────────────────────────────────────────────
 
 	@Test
-	@DisplayName("engine.domain 은 Spring 에 의존하지 않는다")
+	@DisplayName("engine.domain·backtest.domain 은 Spring 에 의존하지 않는다")
 	void engineDomainHasNoSpringDependency() {
 		ArchRule rule = noClasses()
-				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.that().resideInAnyPackage(PURE_DOMAIN_PACKAGES)
 				.should().dependOnClassesThat().resideInAnyPackage("org.springframework..")
 				.because("""
 						엔진이 Spring 컨테이너를 필요로 하면 컨테이너 없이 테스트할 수 없고, \
@@ -48,10 +65,10 @@ class ArchitectureRulesTest {
 	}
 
 	@Test
-	@DisplayName("engine.domain 은 JPA 에 의존하지 않는다")
+	@DisplayName("engine.domain·backtest.domain 은 JPA 에 의존하지 않는다")
 	void engineDomainHasNoJpaDependency() {
 		ArchRule rule = noClasses()
-				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.that().resideInAnyPackage(PURE_DOMAIN_PACKAGES)
 				.should().dependOnClassesThat().resideInAnyPackage("jakarta.persistence..")
 				.because("""
 						@Entity 를 붙이는 순간 도메인 모델이 테이블 구조에 묶인다. \
@@ -61,10 +78,10 @@ class ArchitectureRulesTest {
 	}
 
 	@Test
-	@DisplayName("engine.domain 은 Repository 를 부르지 않는다 — Twin Snapshot 을 인자로 받는다")
+	@DisplayName("engine.domain·backtest.domain 은 Repository 를 부르지 않는다 — Snapshot 을 인자로 받는다")
 	void engineDomainDoesNotCallRepositories() {
 		ArchRule rule = noClasses()
-				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.that().resideInAnyPackage(PURE_DOMAIN_PACKAGES)
 				.should().dependOnClassesThat().haveSimpleNameEndingWith("Repository")
 				.because("""
 						엔진이 Twin 을 직접 조회하면 (1) Scenario 가 Financial 스키마에 의존하고 \
@@ -76,10 +93,11 @@ class ArchitectureRulesTest {
 	}
 
 	@Test
-	@DisplayName("engine.domain 은 현재 시각을 읽지 않는다 — 기준일을 인자로 받는다")
+	@DisplayName("engine.domain·backtest.domain·backtest.application 은 현재 시각을 읽지 않는다")
 	void engineDomainDoesNotReadCurrentTime() {
 		ArchRule rule = noClasses()
-				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.that().resideInAnyPackage(ROOT + ".engine.domain..", ROOT + ".backtest.domain..",
+						ROOT + ".backtest.application..")
 				.should().callMethodWhere(isNowCall())
 				.because("""
 						지금 시각을 안에서 읽으면 같은 입력으로 돌려도 어제와 오늘의 결과가 달라지고 \
@@ -108,10 +126,10 @@ class ArchitectureRulesTest {
 					"CauseAttribution", "CardAttribution");
 
 	@Test
-	@DisplayName("engine.domain 은 금액에 부동소수점(Double/Float)을 쓰지 않는다 (FR-NORM-003) — 예외 없음")
+	@DisplayName("engine.domain·backtest.domain 은 금액에 부동소수점(Double/Float)을 쓰지 않는다 (FR-NORM-003) — 예외 없음")
 	void engineDomainUsesNoFloatingPointTypes() {
 		ArchRule rule = noClasses()
-				.that().resideInAPackage(ROOT + ".engine.domain..")
+				.that().resideInAnyPackage(PURE_DOMAIN_PACKAGES)
 				.should().dependOnClassesThat().haveFullyQualifiedName("java.lang.Double")
 				.orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Float")
 				.because("""
@@ -233,6 +251,44 @@ class ArchitectureRulesTest {
 						서비스를 나눈 이유가 배포와 스키마를 분리하기 위해서인데 \
 						컴파일 의존성이 생기면 그 경계가 다시 붙는다. \
 						데이터가 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md 6).""");
+
+		rule.check(classes);
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// 카드 선별 판정은 한 곳에만 (FR-SIM-019, BR-028)
+	// ────────────────────────────────────────────────────────────
+
+	/**
+	 * "이 카드를 계산에 넣는가" 를 {@code CardSnapshot} 밖에서 따로 판정하지 못하게 막는다.
+	 *
+	 * <p>이 규칙이 있는 이유는 실제로 사고가 났기 때문이다 (BE-025-1 REVIEW HIGH-1).
+	 * 최종 실행 경로에만 {@code enabled} 필터가 있고 편집기 미리보기에는 없어서, 사장님이 꺼 둔
+	 * 카드가 미리보기 그래프에만 반영됐다 — 같은 시나리오인데 편집기와 실행 결과의 12개월
+	 * 숫자가 달랐다.
+	 *
+	 * <p><b>계산 경로에서만</b> 막는다 — {@code run..} · {@code optimization..} ·
+	 * {@code card.application..}. 저장 계층({@code card.infrastructure})은 이 플래그를 DB 에
+	 * 읽고 쓰는 것이 본업이라 대상이 아니고, 판정의 주인인 {@code card.domain} 도 아니다.
+	 * {@code SimulationJobWorker} 만 예외다 — 제외 <b>사유</b>를 사용자에게 구분해 알려야 해서
+	 * (꺼 둔 카드 / 실행 월 없는 카드) 플래그를 직접 본다.
+	 *
+	 * <p>계산 경로가 새로 생기면 {@code CardSnapshot.executableInCalculation()} 을 부른다.
+	 */
+	@Test
+	@DisplayName("카드를 계산에 넣을지는 CardSnapshot 이 판정한다 — 계산 경로가 enabled 로 따로 거르지 않는다")
+	void cardInclusionIsDecidedInOnePlace() {
+		ArchRule rule = noClasses()
+				.that().resideInAnyPackage(
+						ROOT + ".run..", ROOT + ".optimization..", ROOT + ".card.application..")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".run.application.SimulationJobWorker")
+				.should().callMethod(ROOT + ".card.domain.CardSnapshot", "enabled")
+				.because("""
+						카드를 계산에 넣을지 판정하는 규칙이 두 곳에 복사되면 갈린다. \
+						실제로 갈라져 편집기 미리보기와 최종 실행 결과의 숫자가 달랐다 \
+						(꺼 둔 카드가 미리보기에만 반영됨). \
+						CardSnapshot.executableInCalculation() 을 쓴다 — 기준이 바뀌면 그 한 곳만 고친다. \
+						SimulationJobWorker 는 제외 사유를 사용자에게 구분해 알리려고 예외로 둔다.""");
 
 		rule.check(classes);
 	}

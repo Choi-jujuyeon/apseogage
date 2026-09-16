@@ -34,8 +34,12 @@ public class SimulationRun {
 	@Column(name = "simulation_job_id", nullable = false)
 	private long simulationJobId;
 
-	@Column(name = "twin_version_id", nullable = false)
-	private long twinVersionId;
+	/**
+	 * {@code runType=BACKTEST} 는 Twin 을 거치지 않는다(SEED 백테스트, QA-009 §핵심설계 5) —
+	 * {@code null} 이다 (V20). 논리 FK 라 물리 참조 무결성 문제는 없다(V1 COMMENT).
+	 */
+	@Column(name = "twin_version_id")
+	private Long twinVersionId;
 
 	/**
 	 * {@code simulation.scenario_version} 내부 PK (nullable). 접수 시 해석되지 않았으면(과거 행) {@code null}이다.
@@ -86,7 +90,7 @@ public class SimulationRun {
 	}
 
 	/** 성공한 실행. 결과와 같은 트랜잭션에서 저장된다. */
-	public static SimulationRun completed(String publicId, long simulationJobId, long twinVersionId,
+	public static SimulationRun completed(String publicId, long simulationJobId, Long twinVersionId,
 			Long scenarioVersionId, String runType, String engineVersion, String inputSnapshot,
 			Instant startedAt, Instant completedAt) {
 
@@ -98,7 +102,10 @@ public class SimulationRun {
 		run.runType = runType;
 		// BE-039 §구현범위 2 — REEVALUATION Job 의 결과만 REEVALUATED 다. 저장 당시 결과(FINAL)를
 		// 덮어쓰지 않고 별도 result_type 으로 구분해 BR-048 불변성을 지킨다.
-		run.resultType = "REEVALUATION".equals(runType) ? "REEVALUATED" : "FINAL";
+		// QA-009 — BACKTEST 는 PREVIEW/FINAL/REEVALUATED 어디에도 속하지 않는 별도 result_type 이다
+		// (OQ-046 RESOLVED — BACKTEST 를 result_type enum 에 유지).
+		run.resultType = "BACKTEST".equals(runType) ? "BACKTEST"
+				: "REEVALUATION".equals(runType) ? "REEVALUATED" : "FINAL";
 		run.engineVersion = engineVersion;
 		run.status = JobStatus.SUCCEEDED.name();
 		run.inputSnapshot = inputSnapshot;
@@ -121,7 +128,7 @@ public class SimulationRun {
 		return simulationJobId;
 	}
 
-	public long getTwinVersionId() {
+	public Long getTwinVersionId() {
 		return twinVersionId;
 	}
 

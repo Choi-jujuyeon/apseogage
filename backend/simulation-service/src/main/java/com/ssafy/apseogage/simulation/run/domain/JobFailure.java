@@ -23,7 +23,14 @@ public enum JobFailure {
 	SNAPSHOT_NOT_FOUND(false, "기준 데이터 버전을 찾을 수 없습니다. 최신 데이터로 다시 실행해 주세요."),
 	UNSUPPORTED_INPUT_VERSION(false, "지원하지 않는 입력 형식입니다."),
 	UNSUPPORTED_ENGINE_VERSION(false, "지원하지 않는 계산 버전입니다."),
-	ENGINE_EXECUTION_FAILED(false, "계산 중 오류가 발생했습니다. 조건을 확인해 주세요.");
+	ENGINE_EXECUTION_FAILED(false, "계산 중 오류가 발생했습니다. 조건을 확인해 주세요."),
+	/**
+	 * QA-009 — 백테스트 학습 입력에 검증 구간 데이터가 섞였다 (FR-BT-004,
+	 * {@code LeakageGuard}). 사용자가 조건을 고쳐 해결할 수 있는 것이 아니라 개발자가 고쳐야
+	 * 하는 결함이라 {@code ENGINE_EXECUTION_FAILED} 의 "조건을 확인해 주세요" 문구를 재사용하지
+	 * 않는다 — 다른 원인의 실패와 뭉치면 "정확히 이 실패로 끝났다"는 테스트 단언이 무의미해진다.
+	 */
+	FUTURE_DATA_LEAKAGE_DETECTED(false, "검증 구간 데이터가 학습 입력에 섞였습니다. 관리자에게 문의해 주세요.");
 
 	private final boolean retryable;
 	private final String message;

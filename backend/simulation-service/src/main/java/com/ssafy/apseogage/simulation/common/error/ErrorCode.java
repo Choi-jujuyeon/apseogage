@@ -211,7 +211,20 @@ public enum ErrorCode {
 	 * {@code warnings} 에 남긴다. 근거가 하나도 없을 때만 오류다.
 	 */
 	AI_CAPABILITY_UNAVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY,
-			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요.");
+			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요."),
+
+	/**
+	 * QA-009 — SEED Fixture 가 9→3 Holdout 에 필요한 12개월을 채우지 못한다 (FR-BT-004).
+	 * Job·Outbox 를 만들지 않고 접수 자체를 거절한다.
+	 */
+	INSUFFICIENT_DATA_PERIOD(HttpStatus.UNPROCESSABLE_ENTITY,
+			"백테스트에 필요한 12개월 데이터가 부족합니다."),
+
+	/** QA-009 — BT-02 조회. 존재 여부를 알려주지 않는다(NFR-007) — 타 사업장도 같은 404. */
+	BACKTEST_NOT_FOUND(HttpStatus.NOT_FOUND, "백테스트 결과를 찾을 수 없습니다."),
+
+	/** QA-009 — BT-02 를 {@code SUCCEEDED} 가 아닌 상태로 조회. 상태·실패 원인은 JOB-01 에서 확인한다. */
+	BACKTEST_NOT_COMPLETED(HttpStatus.CONFLICT, "백테스트가 아직 완료되지 않았습니다. 진행 상태는 Job 조회로 확인해 주세요.");
 
 	private final HttpStatus status;
 	private final String message;

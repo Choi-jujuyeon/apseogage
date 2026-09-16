@@ -994,7 +994,10 @@ BR-002, BR-003, NFR-001
 
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **041**)
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **054**. **번호를 붙이기 전에 반드시
+  `git fetch origin Develop && git show origin/Develop:docs/open-questions.md | grep '^## OQ-'`
+  로 원격 최신 번호를 확인한다** — 로컬 사본만 보고 세면 겹친다. 2026-09-10·2026-09-16(두 번) 실제로
+  겹쳤다.)
 - **번호를 붙이기 전에 미병합 브랜치까지 확인한다.** `origin/Develop` 만 보면 다른 사람의
   작업 브랜치에 있는 번호가 보이지 않아 2026-09-10 에 실제로 겹쳤다:
   ```bash
@@ -2083,3 +2086,74 @@ Auth 멤버십 철회 전달/확인 및 기존 설정 이전 정책은 구현 �
 **완료 조건**: 수신 범위·최초 동의·응답 필드/단위·운영 기준 결정 → ALT/내부 계약 승인 → ERD 문서 및
 신규 migration/DTO/프론트 동시 반영. 기존 V1 migration·고정 아키텍처를 수정하지 않는다.
 판정 enum은 별도 OQ-050 결정과 연결한다. 골격 해소는 실제 API 사용 가능 또는 BE-045 완료를 뜻하지 않는다.
+---
+
+## OQ-052 — `normalized/cash-flow-events.json` 의 scope: GOLDEN 인가 INPUT 인가
+
+**상태**: `OPEN` (2026-09-16 제기, QA-009 리뷰. **번호를 두 번 틀렸다** — 처음
+`.claude/harness/open-questions.md` 에 `OQ-047` 로 등록했는데 그 번호는 이미 BE-039 항목(2026-09-14)이
+쓰고 있었다(계약 문서 6곳이 인용 중). 이 문서로 옮기며 `OQ-051` 로 다시 붙였는데, **로컬 사본이
+`origin/Develop` 보다 낡아** Develop 이 이미 그 번호를 Notification 항목(2026-09-15 RESOLVED)에 쓰고
+있는 것을 못 봤다. `git fetch origin Develop` 으로 확인 후 `OQ-052` 로 재번호했다 — `OQ-031` 항목과
+같은 실수를 두 번 반복한 것이라 여기 남긴다. **다음부터 번호를 붙이기 전에 반드시
+`git fetch origin Develop && git show origin/Develop:docs/open-questions.md | grep '^## OQ-'` 로
+원격 최신을 먼저 확인한다.**)
+
+**관련 요구사항**: `FR-DATA-021`(SEED Fixture), `FR-DATA-022`(불변 버전), `NFR-004`(재현 근거), `BR-001`·`BR-002`·`BR-003`(현금흐름 분류 판정 주체는 Financial), INF-003.
+
+**문제**: `infra/seed/1.0.0/manifest.json` 은 이 파일을 **`scope=GOLDEN`**(기대 결과)으로 선언한다.
+생성기 `tools/generate_seed.py` 주석도 *"INPUT 은 서비스 런타임이 읽는 입력, GOLDEN 은 기대 결과다.
+Financial 운영 jar 에는 INPUT 만 넣는다"* 라고 못 박았고, `build_normalized_events` 는 이 파일을
+*"정규화 기대 결과 — Raw 를 현금흐름 사건으로 바꾼 것"* 이라고 설명한다. 즉 이 파일은
+**Financial 이 BR-001/002/003 으로 내린 판정의 정답지**다.
+
+그런데 QA-009 SEED 백테스트는 이 파일을 **운영 classpath 에 넣고 런타임 입력으로 읽는다**
+(`simulation-service/build.gradle` `processResources`, `BacktestSeedDataset`). 결과:
+
+1. Financial 이 정규화 규칙을 바꾸면(예: BR-003 절단 키) 이 파일이 바뀌고 **Simulation 운영 결과가
+   아무 버전 게이트 없이 따라 바뀐다.**
+2. manifest 가 "서비스가 읽지 않는다(GOLDEN)"고 선언하므로 **Financial 쪽에서는 이 의존이 보이지 않는다.**
+3. 두 서비스가 같은 파일을 서로 다른 성격으로 취급한다 — financial-service 는 제외하고 simulation-service 는 포함한다.
+
+**선택지와 영향**:
+1. **`scope=INPUT` 으로 재분류** — `generate_seed.py` 의 scope 판정식과 manifest 를 함께 고치고,
+   `requiredInputs` 에 넣는다. 의존이 선언으로 남고 financial-service 의 `SeedFixtureLoader` 검증
+   대상에도 자동으로 들어온다. 대신 **골든 파일 해시가 바뀌므로 INF-003 동결 재확인이 필요**하고,
+   "정답지를 입력으로 승격"하는 것이 맞는지 판단이 필요하다.
+2. **백테스트를 테스트 scope 로 한정** — `processTestResources` 는 이미 전부 포함하므로 build.gradle
+   변경이 불필요해진다. 대신 BT-01/BT-02 를 운영 엔드포인트로 낸 현재 설계와 충돌한다.
+3. **FIN-I01 병합 후 Twin 계약으로 되돌린다** — 가장 깨끗하지만 FIN-I01 은 현재 코드 0줄이라
+   백테스트 자체가 무기한 대기한다.
+4. **운영 jar 의 패키징을 `exclude` 나열 대신 `include` 로 좁힌다** — 읽는 3파일(`calendar.json`,
+   `raw/accounts.json`, `normalized/cash-flow-events.json`) + `manifest.json` 만 포함하면, 읽지 않는
+   Financial 원본(`raw/pos-sales.json`·`raw/bank-transactions.json`·`raw/settlements.json` 등 약 540KB)이
+   Simulation 운영 이미지에서 함께 빠진다(2026-09-16 리뷰 — Data Minimization). scope 재분류와 별개로
+   적용 가능하다.
+
+**현재 임시 조치** (결정 전까지): `BacktestSeedDataset` 이 읽는 세 파일 전부를 **scope 와 무관하게
+manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 통과한다" 담보가 이 경로에서만
+비어 있던 문제는 이것으로 닫았다. 남은 것은 **의존의 가시성과 계약**이며 그것이 이 OQ 다.
+
+**결정**: 미정. INF-003 소유자 확인 필요.
+
+---
+
+## OQ-053 — 백테스트 검증 구간 실제 매출·비용 집계 방식 미정
+
+**상태**: `OPEN` (2026-09-16 제기, QA-009 리뷰. 번호는 `OQ-052` 와 함께 재부여했다 — 위 항목 참조.)
+
+**관련 요구사항**: `FR-BT-005`·`FR-BT-006`(둘 다 Highest — 매출·비용·순현금흐름의 실제/예측 MAE·WAPE를 요구), `FR-TWIN-008`(근사 시 한계 표시).
+
+**문제**: `docs/api-spec/endpoints/bt.md`의 `monthly[].actualRevenue`/`actualCost`와 `metrics.revenue`/`metrics.cost`를 이번 QA-009 구현에서 `null`(필수 X)로 내렸다. 근거로 인용한 `OQ-031`·`OQ-036`은 둘 다 **예측(predicted) 생산자 부재**를 다루며, `predictedRevenue`/`predictedCost`에는 정확히 맞지만 **`actualRevenue`/`actualCost`에는 논리적으로 적용되지 않는다** — 실제값은 예측 로직이 없어도 원장에서 집계할 수 있는 값이다.
+
+**실제 데이터로 확인한 사실 (2026-09-16 3라운드 리뷰 정정)**:
+- `raw/pos-sales.json`·`raw/planned-expenses.json`은 manifest 상 `scope=INPUT`이라 파일 자체는 존재한다.
+- 그러나 `raw/planned-expenses.json`은 **3행 전부가 백테스트 창(2025-09~2026-08) 밖**이다(`dueDate` 2026-11-20 / 2026-12-31 / 2027-03-15) — "비용 일부"가 아니라 이 창 안에서는 **0건**이다. 실제 지출은 `raw/bank-transactions.json`의 OUT 항목이 창을 덮는다.
+- **더 근본적으로, `normalized/cash-flow-events.json`(백테스트가 실제로 읽는 파일)에는 매출/비용 분류 축 자체가 없다** — 필드는 `date`/`amount`/`status`/`source`/`sourceRecordId`/`accountId`/`description`뿐이고 부호는 현금 IN/OUT이지 매출/비용이 아니다. 따라서 이 결정은 "이미 있는 집계 시점(발생 기준 vs 입금 기준)을 고르는 것"이 아니라 **"매출/비용이라는 분류 축 자체를 새로 만들 것인가"**다 — POS/원장 원본(`raw/pos-sales.json` 등)까지 다시 읽어야 한다.
+- `JdbcBacktestTimelineRepository`·`V20__backtest_execution.sql`의 기존 주석이 이 상태를 암시한다: *"'실적'의 집계 방식조차 정해지지 않아 0 으로 채우면 근거 없는 확정값이 된다"*.
+
+**선택지와 영향**:
+1. **분류 축을 신설하고 집계 방식을 확정해 이번 스프린트에 구현한다** — FR-BT-005/006을 온전히 충족한다. `normalized/cash-flow-events.json`에 매출/비용 축을 추가하거나 `raw/pos-sales.json` 등을 별도로 다시 읽어야 한다 — 범위가 SEED 백테스트 자체보다 크다.
+2. **`actualRevenue`/`actualCost`만 별도 사유(`AGGREGATION_METHOD_UNDECIDED` 등)로 `null` 유지, 1차 구현 범위 밖으로 명시한다.** `predictedRevenue`/`predictedCost`(`OQ-031`/`OQ-036`)와 사유를 분리해 bt.md·`V20` DB COMMENT·런타임 사유 코드(`REVENUE_FORECAST_UNAVAILABLE` 등) 전부에 정확히 적는다. 재개 조건: 분류 축·집계 방식 결정.
+
+**결정**: 미정. 임시 조치로 (2)를 적용한다 — `bt.md`·`V20` COMMENT·`BacktestResponseAssembler`의 `wapeUnavailableReasons` 사유를 `OQ-031`/`OQ-036`이 아니라 이 OQ로 정정한다. `limitations[]`에도 이 한계를 구조화해 표시한다(`FR-TWIN-008`).

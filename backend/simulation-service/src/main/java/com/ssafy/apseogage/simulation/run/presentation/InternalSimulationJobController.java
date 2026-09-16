@@ -113,6 +113,19 @@ public class InternalSimulationJobController {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		}
 
+		// QA-009 — scenarioId·scenarioVersion 은 BACKTEST 만 없어도 된다. Bean Validation
+		// 애노테이션은 jobType 에 따라 갈라지지 않으므로(항상 적용) 여기서 조건부로 검증한다 —
+		// BACKTEST 가 아닌데 없으면 지금까지와 같은 400, BACKTEST 인데 있으면 서버가 무시하지 않고
+		// 거부한다(서버 고정 계약을 클라이언트가 흔들지 못하게 한다, Spec §예외상황).
+		if (request.jobType() == JobType.BACKTEST) {
+			if (request.scenarioId() != null || request.scenarioVersion() != null) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+			}
+		} else if (request.scenarioId() == null || request.scenarioId().isBlank()
+				|| request.scenarioVersion() == null || request.scenarioVersion() <= 0) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+
 		IntakeResult result = intake.accept(new IntakeCommand(
 				request.businessId(),
 				request.storeId(),
@@ -244,15 +257,18 @@ public class InternalSimulationJobController {
 			@Schema(description = "분석 단위. Financial Twin 은 매장 1:1 이다 (기획서 §77)", example = "42")
 			@NotNull Long storeId,
 
-			@Schema(description = "실행 대상 시나리오의 공개 식별자", example = "scn_01JG2M7XKPZ9WY2RTBCDEF")
-			@NotBlank String scenarioId,
+			@Schema(description = "실행 대상 시나리오의 공개 식별자. jobType=BACKTEST 면 시나리오가 없다 — null",
+					example = "scn_01JG2M7XKPZ9WY2RTBCDEF")
+			String scenarioId,
 
-			@Schema(description = "SIMULATION(최종 계산) / OPTIMIZATION(후보 탐색) / REEVALUATION(재평가). "
+			@Schema(description = "SIMULATION(최종 계산) / OPTIMIZATION(후보 탐색) / REEVALUATION(재평가) / "
+					+ "BACKTEST(SEED 9→3 Holdout 백테스트, QA-009). "
 					+ "서버가 이 값에서 멱등 판정 범위(operationScope)를 결정한다 — 클라이언트 지정 scope 를 신뢰하지 않는다")
 			@NotNull JobType jobType,
 
-			@Schema(description = "실행할 시나리오 버전 번호. 이 버전으로 고정해 계산한다", example = "7")
-			@NotNull @Positive Long scenarioVersion,
+			@Schema(description = "실행할 시나리오 버전 번호. 이 버전으로 고정해 계산한다. "
+					+ "jobType=BACKTEST 면 시나리오가 없다 — null", example = "7")
+			Long scenarioVersion,
 
 			@Schema(description = "기준 Twin 버전 번호. **실행 중 Twin 이 갱신돼도 이 버전으로 완료한다** (BR-020). "
 					+ "서버가 '최신 확정' 을 해석하지 않는다 — 접수 경로에 Financial 조회를 넣으면 "
@@ -282,8 +298,8 @@ public class InternalSimulationJobController {
 			@Schema(description = "접수 직후는 QUEUED. 재사용 응답이면 조회 시점의 실제 상태다", example = "QUEUED")
 			String status,
 
-			@Schema(description = "고정된 시나리오 버전", example = "7")
-			long scenarioVersion,
+			@Schema(description = "고정된 시나리오 버전. type=BACKTEST 면 null", example = "7")
+			Long scenarioVersion,
 
 			@Schema(description = "고정된 Twin 버전", example = "18")
 			long twinVersion,

@@ -415,6 +415,9 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 422 | `BANK_ACCOUNT_VERIFICATION_FAILED` | 계좌 소유 확인 값 불일치 |
 | 429 | `BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED` | 계좌 소유 확인 허용 시도 횟수 초과 |
 | 502 | `EXTERNAL_PROVIDER_UNAVAILABLE` | 외부 금융·POS 제공자 일시 장애 |
+| 422 | `INSUFFICIENT_DATA_PERIOD` | BT-01 12개월 미만 데이터로 백테스트 요청. Job·Outbox를 생성하지 않음 |
+| 404 | `BACKTEST_NOT_FOUND` | BT-02 조회 대상 백테스트가 없거나 타 사업장 자원 |
+| 409 | `BACKTEST_NOT_COMPLETED` | BT-02를 `SUCCEEDED` 아닌 상태에서 조회. 상태·실패 원인은 JOB-01에서 확인 |
 
 ### 8.5 매장 · POS 연결 확인
 
