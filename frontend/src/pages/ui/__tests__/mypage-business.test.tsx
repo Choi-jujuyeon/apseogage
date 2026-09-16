@@ -24,6 +24,7 @@ function at(url: string) {
 function stubApi({ list, detail }: { list?: unknown; detail?: unknown } = {}) {
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url)
+    if (url.includes('/notification-preferences')) return Promise.resolve(Response.json({ code: 'SERVICE_UNAVAILABLE', message: '설정 조회 실패' }, { status: 503 }))
     if (url.includes('/auth/identities')) {
       return Promise.resolve(Response.json({ identities: [], identityVerified: false }))
     }
@@ -177,8 +178,8 @@ describe('데이터 소스 미연동 (DS-01~08 공개 경로 없음)', () => {
   })
 })
 
-describe('알림 동의 미연동 (ALT-05·06 미구현)', () => {
-  it('토글이 비활성이고 저장되지 않는다는 사유가 읽힌다 (FR-ALERT-007)', async () => {
+describe('알림 동의 조회 실패와 미지원 기능', () => {
+  it('유형별 토글은 비활성이고 미지원 사유가 읽힌다 (FR-ALERT-007)', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
     at('/#mypage')
@@ -187,10 +188,10 @@ describe('알림 동의 미연동 (ALT-05·06 미구현)', () => {
     const toggle = await screen.findByRole('switch', { name: '현금이 부족해질 것 같을 때' })
     expect(toggle).toBeDisabled()
     // 알림 유형 구획과 쿨다운 줄 양쪽에 사유가 붙는다
-    expect(screen.getAllByText(/알림 설정 저장 기능을 준비하고 있어요/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/유형별.*설정.*지원하지 않아요/).length).toBeGreaterThan(0)
   })
 
-  it('누른다고 켜지지 않는다 — 가짜 저장 성공을 만들지 않는다', async () => {
+  it('조회에 실패하면 누른다고 켜지지 않는다 — 가짜 저장 성공을 만들지 않는다', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
     at('/#mypage')

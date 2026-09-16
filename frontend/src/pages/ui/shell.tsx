@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { useAlerts } from '@/features/alerts'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { INDUSTRY_LABELS, useBusinessDetail, useBusinesses, useRestoreSelectedBusiness, useSelectedBusiness } from '@/features/business'
 const LFASSET = A;
@@ -29,10 +30,8 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
   const currentIndustry = industryLabel(detail.data?.industry);
   const [shopOpen, setShopOpen] = React.useState(false);
   const [alertOpen, setAlertOpen] = React.useState(false);
-  const [read, setRead] = React.useState({});
-  const unread = prototypeWindow.LF_DATA.notifications.filter(n => (read[n.id] != null ? read[n.id] : n.read) === false).length;
-  const markRead = id => setRead(r => ({ ...r, [id]: true }));
-  const markAll = () => setRead(Object.fromEntries(prototypeWindow.LF_DATA.notifications.map(n => [n.id, true])));
+  const alerts = useAlerts();
+  const unread = alerts.list.isError ? 0 : alerts.list.data?.unreadCount ?? 0;
   return (
     /* FE-002 — 셸은 고정 폭을 갖지 않는다. 본문의 좁은 화면 처리는 FE-018 범위다 */
     <div className="prototype-shell" style={{ width: '100%', minHeight: 'var(--app-h, 100vh)', background: 'var(--bg-app)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
@@ -131,7 +130,7 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
               ) : null}
             </button>
             {alertOpen ? (
-              <prototypeWindow.AlertPanel onDetail={onAlerts} onClose={() => setAlertOpen(false)} read={read} onRead={markRead} onReadAll={markAll} />
+              <prototypeWindow.AlertPanel key={alerts.scopeId} onDetail={id => { alerts.selectAlert(id); alerts.markRead.mutate(id); onAlerts && onAlerts(id); }} onClose={() => setAlertOpen(false)} />
             ) : null}
           </span>
           <button type="button" onClick={onMypage} style={{

@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>진행 정보 규칙 (FR-JOB-004):
  * stage 는 {@code PREPARING → CALCULATING → SAVING}, QUEUED 에서는 null.
+ * {@code OPTIMIZATION}이 Track B(AI 축소)를 타면 {@code CALCULATING} 앞에 {@code REDUCING}이 끼어든다 (AI-012).
  * {@code processedCount} 는 현재 단계의 실제 처리 건수, {@code totalCount} 는 모르면 null.
  * <b>추정 백분율을 만들지 않는다</b> — JOB-02 목록도 마찬가지다 (OQ-013 결정 전 방침).
  * 실패는 {@code error.code / message / retryable} 로 표현하고 내부 예외·개인정보를 노출하지 않는다.
@@ -166,17 +167,18 @@ public class SimulationJobQuery {
 
 	/**
 	 * {@code totalCount} 는 모르면 null — 추정 백분율을 만들지 않는다 (OQ-018).
-	 * {@code unit} 은 건수의 뜻(PERIOD / CANDIDATE / RESULT)이다.
+	 * {@code unit} 은 건수의 뜻(PERIOD / CANDIDATE / RESULT / ROUND)이다.
 	 */
 	@Schema(description = "진행 정보. **추정 백분율을 만들지 않는다** — 같은 단위의 totalCount 를 알 때만 "
 			+ "프론트가 백분율을 계산하고, 모르면 처리 건수를 그대로 보여준다 (OQ-018)")
 	public record JobProgress(
-			@Schema(description = "PREPARING(Twin·입력 준비) → CALCULATING(Engine 실행) → SAVING(결과 저장)",
+			@Schema(description = "PREPARING(Twin·입력 준비) → REDUCING(AI 탐색공간 축소, OPTIMIZATION Track B 한정) "
+					+ "→ CALCULATING(Engine 실행) → SAVING(결과 저장)",
 					example = "CALCULATING")
 			String stage,
 
-			@Schema(description = "처리 건수의 단위. PERIOD(계산 기간 구간) / CANDIDATE(탐색 후보) / RESULT(저장 0→1). "
-					+ "건수 개념이 없는 단계는 null — 이 값이 없으면 processedCount 를 해석하지 않는다",
+			@Schema(description = "처리 건수의 단위. PERIOD(계산 기간 구간) / CANDIDATE(탐색 후보) / RESULT(저장 0→1) / "
+					+ "ROUND(AI 축소 라운드). 건수 개념이 없는 단계는 null — 이 값이 없으면 processedCount 를 해석하지 않는다",
 					example = "PERIOD")
 			String unit,
 

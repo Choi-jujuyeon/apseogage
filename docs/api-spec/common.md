@@ -13,17 +13,17 @@
 | 응답 형식 | 리소스 객체 직접 반환 · 성공/실패는 HTTP status로 판단 |
 | 엔드포인트 수 | 등록 122개 · 구현 검토 111개 · DEPRECATED 11개 |
 
-**진입점** — 클라이언트는 Nginx → Edge API만 호출합니다. Financial · Scenario · AI · Notification 서비스는 Private 영역이라 직접 호출할 수 없습니다.
+**진입점** — 클라이언트는 Nginx → Gateway API만 호출합니다. Auth · Financial · Simulation · AI · Notification 서비스는 Private 영역이라 직접 호출할 수 없습니다. 서비스 경계는 고정 아키텍처 `아키텍쳐_v2.html`을 따릅니다.
 
 ```
-Client → Nginx(443) → Edge API ─┬→ Auth/Identity Service
-                                 ├→ Financial Data Service
-                                 ├→ Scenario Engine
-                                 ├→ AI Orchestrator
+Client → Nginx(443) → Gateway API ─┬→ Auth Service
+                                 ├→ Financial Service
+                                 ├→ Simulation Service
+                                 ├→ AI Service
                                  └→ Notification Service
 ```
 
-**URL 규칙** — 사업장에 속한 모든 업무 리소스는 `/businesses/{businessId}` 하위에 둡니다. Edge API가 "경로의 businessId를 이 사용자가 소유하는가"라는 단일 규칙으로 권한을 검증할 수 있기 때문입니다.
+**URL 규칙** — 사업장에 속한 모든 업무 리소스는 `/businesses/{businessId}` 하위에 둡니다. Gateway API가 경로의 businessId에 대한 현재 사용자의 접근 권한을 검증합니다.
 
 ---
 
@@ -392,6 +392,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | --- | --- | --- |
 | 409 | `TWIN_NOT_READY` | Twin 생성 전에 계산 요청 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 Idempotency-Key를 다른 요청 내용에 재사용 |
+| 404 | `ALERT_NOT_FOUND` | 선택 사업장·현재 사용자에게 없는 알림. 타 사용자/사업장의 존재 여부도 공개하지 않음 (ALT-02·03, S15P21A308-411 / BE-045 선행 계약) |
 | 422 | `IMPORT_NO_VALID_ROWS` | IMP-02 실행할 정상 행이 없음. BE-009 사용자 승인 저장·완료 계약에 따라 구현. Job/Outbox를 생성하지 않음 |
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
@@ -619,6 +620,7 @@ Gateway → Auth의 권한 캐시 채우기처럼 **사용자 문맥 자체가 �
 | 호출 | 상한 | 근거 |
 |---|---|---|
 | Gateway → Auth (권한) | 1초 | 모든 요청 경로에 있다 |
+| Gateway → Notification (ALT-01~06) | 2초 | 알림 영역의 전체 호출 예산. GET 재시도 최대 1회를 포함 (`NOTI-I01~03`, S15P21A308-411 / BE-045) |
 | Simulation → Financial (Twin) | 3초 | `AI-11` 40초 예산 안의 조회 단계 |
 | 소유 서비스 → AI Service | 20초 | `AI-11`·`AI-15`의 LLM 단계 |
 
@@ -629,6 +631,7 @@ Nginx `proxy_read_timeout 60s`가 전체 상한이다. **서버가 Nginx보다 �
 | 경계 | 처리 |
 |---|---|
 | Gateway → Auth | **fail-closed.** `5xx`. Redis·Auth 동시 장애 시 요청을 통과시키지 않는다 (CLAUDE.md §5) |
+| Gateway → Notification | `503 SERVICE_UNAVAILABLE`. 프론트는 알림 영역의 오류·재시도와 나머지 렌더링을 분리. 빈 목록 `200`/읽음 성공으로 대체 금지 ([내부 계약](internal/notification.md)) |
 | Simulation → Financial | 해당 조회 기능만 `UNAVAILABLE`. 나머지 답변은 계속 만든다 |
 | → AI Service | `200` + `UNAVAILABLE`. **AI 장애가 화면을 막지 않는다** (`FR-AI-013`, `OQ-016`) |
 

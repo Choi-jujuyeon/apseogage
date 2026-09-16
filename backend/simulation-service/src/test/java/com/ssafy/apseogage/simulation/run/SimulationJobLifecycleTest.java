@@ -358,6 +358,25 @@ class SimulationJobLifecycleTest {
 		}
 
 		@Test
+		@DisplayName("REDUCING·ROUND 가 실제 DB 제약을 통과해 저장·조회된다 (AI-012)")
+		void reducingRoundProgressIsPersistable() {
+			// simulation_job_unit_ck 는 V6 에서 PERIOD/CANDIDATE/RESULT 만 허용했다 — V19 가
+			// ROUND 를 더한다. 이 단언이 없어서 "Job 은 성공하는데 REDUCING 이 한 번도 안 뜨는"
+			// 상태가 테스트 1185건을 그대로 통과했다(REVIEW CRITICAL-1). 진행 갱신 실패는
+			// 호출자가 삼키도록 돼 있어 Job 성공만 봐서는 잡히지 않는다 — 여기서 직접 쓴다.
+			String jobId = accepted("key-reducing");
+			claimedBy(jobId, "w1", T.plusSeconds(60));
+
+			tx.execute(s -> jobs.updateProgress(jobId, "w1", 1, "REDUCING", "ROUND", 1, 3, T));
+
+			var running = query.findFor(BUSINESS_ID, jobId).orElseThrow();
+			assertThat(running.progress().stage()).isEqualTo("REDUCING");
+			assertThat(running.progress().unit()).isEqualTo("ROUND");
+			assertThat(running.progress().processedCount()).isEqualTo(1);
+			assertThat(running.progress().totalCount()).isEqualTo(3);
+		}
+
+		@Test
 		@DisplayName("FAILED 는 error.code / 사용자용 message / retryable 을 제공한다")
 		void failureIsExposedSafely() {
 			String jobId = accepted("key-p2");

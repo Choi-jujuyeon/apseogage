@@ -254,6 +254,7 @@ services:
       # compose 를 직접 쓸 때는 .env 에 키를 채워야 한다 (명령은 .env.example 의 '인증' 항목).
       JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:-}
       AUTH_INTERNAL_BASE_URL: ${AUTH_INTERNAL_BASE_URL:-http://auth-service:8084}
+      NOTIFICATION_INTERNAL_BASE_URL: ${NOTIFICATION_INTERNAL_BASE_URL:-http://notification-service:8083}
       FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
       OWNERSHIP_CACHE_TTL_SECONDS: ${OWNERSHIP_CACHE_TTL_SECONDS:-300}
     ports:

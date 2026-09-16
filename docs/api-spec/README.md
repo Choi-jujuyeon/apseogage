@@ -38,7 +38,7 @@ docs/api-spec/
     ├── README.md              # 네 개 경계와 ID 체계
     ├── auth.md                # Gateway → Auth (골격)
     ├── financial.md           # Simulation → Financial
-    ├── notification.md        # Gateway → Notification (골격)
+    ├── notification.md        # Gateway → Notification (NOTI-I01~03 READY 계약, 411 / BE-045; 구현·검증 별도)
     └── ai.md                  # 소유 서비스 → AI Service
 ```
 

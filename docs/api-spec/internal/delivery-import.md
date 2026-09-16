@@ -51,6 +51,13 @@ FIN-I15의 job은 `{jobId,retriedFromJobId,type,status}`이며 원본 실패 Job
 
 ## 저장·실패 경계
 
+2026-09-15 동시성 보완: 파일 ID가 있는 IMPORT는 파일당 RUNNING 1개로 제한한다(Financial V10).
+서로 다른 파일은 같은 파일 소스를 사용해도 원본 읽기·검증을 병렬로 수행할 수 있다.
+실제 POS 저장은 아래 사업장 잠금과 재검사를 그대로 사용한다. 같은 파일의 중복 실행,
+일반 수집의 소스별 동시 실행 및 파일 ID가 없는 과거 IMPORT의 소스별 제한은 유지한다.
+일반 수집 스윕의 소스/Job 조회 및 선점은 IMPORT를 제외하고, 파일은 기존 Import Consumer가 처리한다.
+HTTP 필드·상태 값·이벤트·권한은 바뀌지 않는다. [검증/적용 기록](../../reviews/2026-09-15-import-concurrency-fix.md)을 따른다.
+
 검증 성공은 원본 S3 저장과 검증 메타데이터 commit 이후다. 실행 접수는 IMPORT sync_job과
 Financial Outbox의 동일 commit 이후다. Batch는 원본 SHA와 고정된 해석 해시를 확인한 후
 명세·계보·완료 결과·processed_event를 원자 저장한다. 입금일 부재는 오류 행이 아니다.

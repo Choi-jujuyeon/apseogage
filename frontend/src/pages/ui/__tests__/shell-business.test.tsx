@@ -40,6 +40,9 @@ function accountRow() {
 function stubBusinesses(body: unknown, init?: ResponseInit, detail?: unknown) {
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url)
+    if (/\/alerts\?/.test(url)) {
+      return Promise.resolve(Response.json({ content: [], unreadCount: 0, page: { number: 0, size: 20, totalElements: 0, totalPages: 0 } }))
+    }
     if (/\/businesses\/[^/]+$/.test(url)) {
       return Promise.resolve(Response.json(detail ?? {}, detail ? undefined : { status: 404 }))
     }

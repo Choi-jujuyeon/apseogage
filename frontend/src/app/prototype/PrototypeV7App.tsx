@@ -260,7 +260,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
       return KEYS.includes(h) ? h : 'intro';
     };
     const [view, setView] = React.useState(fromHash);
-    const responsive = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {
