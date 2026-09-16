@@ -3,6 +3,7 @@ package com.ssafy.apseogage.simulation.optimization.application;
 import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
+import com.ssafy.apseogage.simulation.engine.domain.CauseAttribution;
 import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyGoals;
@@ -157,7 +158,7 @@ public final class OptimizationJobExecutor {
 		if (winningAssignments == null || winningAssignments.isEmpty()) {
 			return null;
 		}
-		return evaluatePlacement(mergeWinningAssignments(cards, winningAssignments), baselineInput, policy,
+		return evaluatePlacement(resolvePlacedCards(cards, winningAssignments), baselineInput, policy,
 				baselineRevenue, baselineOperatingExpense);
 	}
 
@@ -193,8 +194,24 @@ public final class OptimizationJobExecutor {
 	 *
 	 * <p>{@code goalEvaluation} 은 운영 정책이 없으면 {@code null} 이다 ({@code BASELINE}).
 	 * {@code projection} 은 항상 있다.
+	 *
+	 * @param planInput {@code projection} 을 만든 입력 그대로. Twin 흐름과 모든 카드 전개분이
+	 *     합쳐져 있다 — {@code CauseAttribution.compute} 가 leave-one-out 역산의 원본으로
+	 *     요구하는 값이라 밖으로 돌려준다 (BE-025-1, Spec 2026-09-15 §구현범위 4)
+	 * @param cardGroups 카드별로 나뉜 전개 결과. 합쳐지기 전 상태라 어느 흐름이 어느 카드에서
+	 *     나왔는지 알 수 있다. 카드가 없으면 빈 리스트다
+	 * @param unresolvedEffectIds 전개하지 못한 효과들. 분모 부재(OQ-031)·겹침·기간 초과 등이며
+	 *     계산에서 빠졌다. 0원으로 대체하지 않았다는 사실을 호출자가 사용자에게 알릴 수 있게
+	 *     돌려준다 (BR-007, FR-TWIN-008)
 	 */
-	public record PlacementEvaluation(MonthlyProjection projection, GoalEvaluation goalEvaluation) {
+	public record PlacementEvaluation(MonthlyProjection projection, GoalEvaluation goalEvaluation,
+			MonthlyProjectionInput planInput, List<CauseAttribution.CardGroup> cardGroups,
+			List<String> unresolvedEffectIds) {
+
+		public PlacementEvaluation {
+			cardGroups = List.copyOf(cardGroups);
+			unresolvedEffectIds = List.copyOf(unresolvedEffectIds);
+		}
 	}
 
 	/**
@@ -217,12 +234,26 @@ public final class OptimizationJobExecutor {
 				CandidateEvaluator.toMonthMap(baselineInput.baseMonth(), baselineRevenue);
 
 		List<CashflowEntry> allEntries = new ArrayList<>(baselineInput.entries());
+		// 카드별로 나눠 담아 둔다 — 합치고 나면 어느 흐름이 어느 카드에서 나왔는지 복원할 수 없고,
+		// 원인 기여도(CauseAttribution)가 그 구분을 요구한다 (BE-025-1 §구현범위 4).
+		List<CauseAttribution.CardGroup> cardGroups = new ArrayList<>(placedCards.size());
+		List<String> unresolvedEffectIds = new ArrayList<>();
 		for (ResolvedCard card : placedCards) {
 			CardEffectExpander.Result expansion = CardEffectExpander.expand(
 					card.effects(), card.executionMonths(), latestCoveredMonth,
 					baselineRevenueByMonth, baselineOperatingExpense);
 			// 전개하지 못한 효과는 빼고 계산한다 — 0원으로 대체하지 않는다(BR-007).
 			allEntries.addAll(expansion.entries());
+			// 전개된 흐름이 하나도 없으면 그룹 자체를 만들지 않는다 (BE-025-1 REVIEW MEDIUM-1).
+			// 넣어 두면 leave-one-out 이 "뺄 것이 없는" 카드에 대해 impactAmount=0 을 계산해
+			// cause_contributions 에 저장한다 — "모른다"(unresolvedEffectIds 로 이미 밝힌 사실)를
+			// "영향이 0원으로 확정됐다"로 바꿔 말하는 것과 같다 (BR-007·FR-TWIN-008 위반,
+			// data_basis_limitations 가 같은 카드를 "기준값이 없어 반영 못함"이라 적는 것과 모순).
+			if (!expansion.entries().isEmpty()) {
+				cardGroups.add(new CauseAttribution.CardGroup(
+						card.cardId(), card.title() == null ? card.cardId() : card.title(), expansion.entries()));
+			}
+			unresolvedEffectIds.addAll(expansion.unresolvedEffectIds());
 		}
 
 		// 정책이 없으면(BASELINE) 목표도 없다 — SimulationJobWorker 의 SIMULATION 경로와 같은
@@ -239,14 +270,24 @@ public final class OptimizationJobExecutor {
 
 		MonthlyProjection projection = new SimulationEngine().runMonthly(trial);
 		return new PlacementEvaluation(projection,
-				GoalEvaluation.evaluate(policy, goals, projection, projection.risk()));
+				GoalEvaluation.evaluate(policy, goals, projection, projection.risk()),
+				trial, cardGroups, unresolvedEffectIds);
 	}
 
 	/**
-	 * 이긴 후보의 배정을 원본 카드 목록과 합쳐 전체 {@link ResolvedCard} 목록을 만든다 —
+	 * 저장된 카드 목록을 실행 월이 확정된 {@link ResolvedCard} 목록으로 바꾼다 —
 	 * 잠금/{@code USER_SELECTED} vs {@code AUTO_PLACED} 판정은 {@link #runInternal}과 같다(BR-041).
+	 *
+	 * <p><b>탐색이 월을 배정하는 최적화 경로 전용이다.</b> {@code AUTO_PLACED}면서 잠기지 않은
+	 * 카드는 {@code winningAssignments}에 배정이 없으면 빠진다 — 저장된 {@code executionMonths}를
+	 * 보지 않는다. 탐색 결과를 반영하는 것이 목적이기 때문이다.
+	 *
+	 * <p><b>탐색이 없는 경로에서 빈 목록을 넘겨 쓰면 안 된다</b> (BE-025-1 REVIEW HIGH-1) —
+	 * 접수 검증이 이미 실행 월을 확정해 둔 {@code AUTO_PLACED} 카드를 통째로 잃는다.
+	 * {@code SimulationJobWorker}의 SIMULATION 경로와 {@code ScenarioPreviewService}는 각자
+	 * "enabled + 확정 executionMonths" 규칙을 쓴다.
 	 */
-	private static List<ResolvedCard> mergeWinningAssignments(
+	private static List<ResolvedCard> resolvePlacedCards(
 			List<CardSnapshot> cards, List<PlacementAssignment> winningAssignments) {
 		Map<String, YearMonth> byCard = new LinkedHashMap<>();
 		for (PlacementAssignment a : winningAssignments) {
