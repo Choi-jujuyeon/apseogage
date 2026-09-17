@@ -210,6 +210,7 @@ class FlywayMigrationTest {
 			// + V18 1개(twin_build_job — BE-020 manual public build).
 			// V19(BE-014 감사 추적) 는 ALTER·COMMENT 뿐이라 테이블을 더하지 않는다.
 			// V20(BE-005 계좌 개설일) 도 financial_account 에 컬럼 하나라 테이블을 더하지 않는다.
+			// V21(BE-016 대사 식별) 도 settlement_match 에 컬럼 하나와 유니크 둘이라 같다.
 			// 양쪽 병합이 각자 +1 을 쓰면 git 이 마커 없이 한쪽을 택한다 — 병합 뒤 이 숫자를 손으로 다시 센다.
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
