@@ -458,6 +458,8 @@ const LFASSET = A;
           <FieldError text={failure?.fields.password} />
           <Input label="비밀번호 확인" type="password" autoComplete="new-password" placeholder="비밀번호를 다시 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
           <FieldError text={mismatch} />
+          {/* 재설정 화면과 같은 체크리스트 — 제출 전에 조건·일치 여부를 실시간으로 보여준다 */}
+          {pw || pw2 ? <RuleList rules={passwordRules(pw, pw2)} /> : null}
           <button type="button" onClick={() => setAgree(v => !v)} style={{
             all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
           }}>
