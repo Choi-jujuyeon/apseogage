@@ -45,10 +45,13 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 ### 완료한 범위
 
 > [!IMPORTANT]
-> **기능은 아직 동작하지 않는다.** `TwinBasisPort` 구현체가 없어 **모든 요청이
-> `UNAVAILABLE`** 이다. 아래 "완료" 는 <b>각 계층의 코드와 검증이 끝났다</b>는 뜻이지
-> 기능이 쓸 수 있다는 뜻이 아니다. 차단 요인 둘 — **`TwinBasisPort` 구현**(선행 대기
-> `FIN-I01` 합의)과 **`SimPick` 화면 연결**. 2026-09-16 리뷰 지적.
+> **2026-09-17 갱신 — 아래 두 차단 요인은 해소됐다.** `TwinBasisPort` 는
+> `RestRecommendationTwinClient` 로 결선됐고 `SimPick` 화면도 연결됐다.
+>
+> **다만 실서비스 E2E 는 아직이다.** 앱 셸의 `usePreviewDraft` 가 `preview` 범위라
+> 실제 매장·Twin 문맥을 주입하지 않아, 지금 화면을 열면 요청 없이 비가용 안내가 뜬다.
+> 주입 지점은 `SimPick.recommendationContext` 이고, CARD-02/03 저장·Simulation 입력
+> 변환도 남아 있다. 아래 "완료" 는 <b>각 계층의 코드와 검증이 끝났다</b>는 뜻이다.
 
 | 단계 | 상태 |
 |---|---|
@@ -57,7 +60,9 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
 | Gateway 공개 라우트 | **완료** — 컨트롤러·REST 클라이언트·오류 변환·테스트 22건 |
 | 프론트 결선 | **로직 완료 · 화면 미착수** — `suggestions` 상태 기계·어댑터·HTTP 경계 테스트는 있고, `SimPick` 의 표시·효과 폼 연결은 남았다 |
 | `endpoints/card.md` 갱신 | **완료** — `context` nullable·구현 메모 9개·검증 항목 7개 |
-| **`TwinBasisPort` 구현** | **미착수 — 기능 차단 요인.** 코드에 명시된 의도적 미구현이지만, 이것이 없으면 서버는 항상 `UNAVAILABLE` 이다 |
+| **`TwinBasisPort` 구현** | **완료 (2026-09-17)** — `RestRecommendationTwinClient` 가 `FIN-I01` 을 요청당 한 번 조회한다. Financial 설정이 비면 기존 미연동 경로가 유지된다 |
+| **`SimPick` 화면 연결** | **완료 (2026-09-17)** — 추천 패널·값 빈 효과 폼·명시적 확인·늦은 응답 폐기 |
+| **앱 셸 문맥 주입** | **미착수 — 실서비스 E2E 차단 요인.** `SimPick.recommendationContext` 에 확인된 `{businessId, storeId, twinVersion}` 을 넣어야 실제 어댑터를 탄다 |
 
 ### 실행한 테스트 (2026-09-16 · Docker 환경에서 재실행)
 
@@ -99,8 +104,10 @@ Spec 은 `docs/specs/2026-09-16-card-effect-recommendations.md`.
    규약상 마크업을 갖지 않으므로 화면 담당이 정한다
 4. ~~`endpoints/card.md` 갱신~~ — **완료**
 5. ~~전체 회귀~~ — **완료** (Docker 환경, 위 테스트 절)
-6. **`TwinBasisPort` 구현 — 기능 차단 요인.** 선행 대기의 `FIN-I01` 합의가 풀려야 한다.
-   지금은 이것이 없어 서버가 항상 `UNAVAILABLE` 이므로, 위 "완료" 들을 기능 완료로 읽으면 안 된다
+6. ~~`TwinBasisPort` 구현~~ — **완료 (2026-09-17).** 사용자 지시로 기존 사용자 헤더·범위
+   검증을 그대로 쓰는 방향을 택했다. Financial 담당자 합의나 계약 `READY` 전환을 이것으로
+   선언하지는 않는다
+7. **앱 셸 문맥 주입과 CARD-02/03 저장 변환 — 실서비스 E2E 차단 요인.** 위 경고 참고
 
 #### 2026-09-16 리뷰에서 고친 것 — 4건 지적 + 같은 부류 1건
 
