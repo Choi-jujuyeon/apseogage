@@ -189,3 +189,43 @@ describe('일정이 확정되지 않으면 부르지 않는다', () => {
     expect(summarizer).not.toHaveBeenCalled()
   })
 })
+
+describe('일정 모드 전환이 이전 요약을 무효화한다 (FR-SCN-016)', () => {
+  it('READY 에서 AUTO_SCHEDULE 로 바뀌면 STALE 이 된다 — 확정 결과처럼 남지 않는다', async () => {
+    const summarizer: CardSummarizer = async () => answer()
+    const { result, rerender } = render({ summarizer })
+    await act(async () => { await result.current.request() })
+    expect(result.current.state.status).toBe('AVAILABLE')
+
+    rerender({ ...base, summarizer, scheduleMode: 'AUTO_PLACED' })
+    await waitFor(() => expect(result.current.state.status).toBe('STALE'))
+    expect(result.current.reason).toBe('AUTO_SCHEDULE')
+  })
+
+  it('진행 중에 자동 배치로 바뀌면 늦은 응답을 반영하지 않는다', async () => {
+    let release: (value: CardImpactResult) => void = () => {}
+    const slow = new Promise<CardImpactResult>((resolve) => { release = resolve })
+    const summarizer = vi.fn<CardSummarizer>().mockImplementation(() => slow)
+
+    const { result, rerender } = render({ summarizer })
+    act(() => { void result.current.request() })
+    expect(result.current.state.status).toBe('REQUESTING')
+
+    rerender({ ...base, summarizer, scheduleMode: 'AUTO_PLACED' })
+    await act(async () => { release(answer({ summary: '이전 확정 월 설명' })); await slow })
+
+    // REQUESTING 에 갇히지 않고, 끊긴 응답도 붙지 않는다.
+    expect(result.current.state.status).toBe('STALE')
+    expect(result.current.state.summary).toBeNull()
+  })
+
+  it('월이 사라져도 STALE 이 된다', async () => {
+    const summarizer: CardSummarizer = async () => answer()
+    const { result, rerender } = render({ summarizer })
+    await act(async () => { await result.current.request() })
+
+    rerender({ ...base, summarizer, months: [] })
+    await waitFor(() => expect(result.current.state.status).toBe('STALE'))
+    expect(result.current.reason).toBe('NO_MONTHS')
+  })
+})

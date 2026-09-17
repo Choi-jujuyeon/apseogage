@@ -29,6 +29,12 @@ export interface ImpactKey {
   card: string
   effects: readonly string[]
   months: readonly string[]
+  /**
+   * 일정 모드. 같은 카드·효과·월이라도 모드가 다르면 서버가 다른 것을 설명한다 —
+   * `USER_SELECTED` 는 확정 실행 월을, `AUTO_PLACED` 는 허용 월을 근거로 삼는다.
+   * 빠뜨리면 모드만 바꿨을 때 이전 문장이 확정 결과처럼 남는다 (FR-SCN-016).
+   */
+  scheduleMode: string
 }
 
 export interface ImpactState {
@@ -178,16 +184,19 @@ export const impactKey = (
   card: string,
   effects: readonly CardImpactEffect[],
   months: readonly string[],
+  scheduleMode = 'USER_SELECTED',
 ): ImpactKey => ({
   card,
   effects: effects.map((e) => JSON.stringify(e)),
   months: [...months],
+  scheduleMode,
 })
 
 export const sameImpactKey = (a: ImpactKey | null, b: ImpactKey | null): boolean => {
   if (a === null || b === null) return a === b
   return (
     a.card === b.card &&
+    a.scheduleMode === b.scheduleMode &&
     a.effects.length === b.effects.length &&
     a.effects.every((e, i) => e === b.effects[i]) &&
     a.months.length === b.months.length &&

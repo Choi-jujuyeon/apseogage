@@ -2214,7 +2214,8 @@ const LFASSET = A;
                         지금은 요약을 만들지 못했어요. 입력과 저장은 그대로 쓸 수 있어요.
                       </span>
                     ) : null}
-                    {ripSummary.state.status === 'STALE' ? (
+                    {/* 문장이 없는 STALE 에는 안내를 내지 않는다 — 아래에 가리킬 것이 없다 */}
+                    {ripSummary.state.status === 'STALE' && ripSummary.state.summary ? (
                       <span role="status" style={adviceNote}>입력이 바뀌었어요. 아래는 이전 입력의 요약이에요.</span>
                     ) : null}
                     {ripSummary.state.summary ? (

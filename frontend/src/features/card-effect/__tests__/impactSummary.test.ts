@@ -6,6 +6,7 @@ import {
   beginImpact,
   impactEffects,
   impactKey,
+  sameImpactKey,
   impactRequest,
   invalidateImpact,
   resolveImpact,
@@ -194,5 +195,28 @@ describe('금액은 원 단위 정수다 (FR-NORM-003)', () => {
   it('부동소수 오차를 남기지 않는다 — 0.0003 × 10000 은 2.9999… 다', () => {
     expect(Number.isInteger(won(0.0003))).toBe(true)
     expect(Number.isInteger(won(1.2345))).toBe(true)
+  })
+})
+
+describe('일정 모드는 요청 컨텍스트의 일부다', () => {
+  const effects = impactEffects('직원 채용', card())
+
+  it('모드만 달라도 다른 키다', () => {
+    const picked = impactKey('직원 채용', effects, ['2026-10'], 'USER_SELECTED')
+    const auto = impactKey('직원 채용', effects, ['2026-10'], 'AUTO_PLACED')
+    expect(sameImpactKey(picked, auto)).toBe(false)
+  })
+
+  it('모드까지 같아야 같은 키다', () => {
+    const a = impactKey('직원 채용', effects, ['2026-10'], 'AUTO_PLACED')
+    const b = impactKey('직원 채용', effects, ['2026-10'], 'AUTO_PLACED')
+    expect(sameImpactKey(a, b)).toBe(true)
+  })
+
+  it('모드가 바뀌면 완료된 요약이 STALE 이 된다', () => {
+    const picked = impactKey('직원 채용', effects, ['2026-10'], 'USER_SELECTED')
+    const done = resolveImpact(beginImpact(IDLE_IMPACT, picked, 1), 1, answer())
+    const auto = impactKey('직원 채용', effects, ['2026-10'], 'AUTO_PLACED')
+    expect(invalidateImpact(done, auto).status).toBe('STALE')
   })
 })

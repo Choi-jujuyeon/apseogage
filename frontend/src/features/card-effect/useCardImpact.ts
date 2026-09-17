@@ -84,6 +84,16 @@ export function useCardImpact({
     [summarizer, businessId, storeId],
   )
 
+  const reason: ImpactReason = !summarizer && !usableContext(context)
+    ? 'NO_CONTEXT'
+    : effects.length === 0
+      ? 'NO_EFFECTS'
+      : scheduleMode === 'AUTO_PLACED'
+        ? 'AUTO_SCHEDULE'
+        : months.length === 0
+          ? 'NO_MONTHS'
+          : 'READY'
+
   const [state, setState] = useState(IDLE_IMPACT)
   const sequence = useRef(0)
   const pending = useRef<AbortController | null>(null)
@@ -98,9 +108,9 @@ export function useCardImpact({
     setState(IDLE_IMPACT)
   }, [businessId, storeId])
 
-  const signature = JSON.stringify([card, effects, months])
+  const signature = JSON.stringify([card, effects, months, scheduleMode])
   const key = useMemo(
-    () => impactKey(card, effects, months),
+    () => impactKey(card, effects, months, scheduleMode),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [signature],
   )
@@ -108,6 +118,15 @@ export function useCardImpact({
   useEffect(() => {
     setState((s) => invalidateImpact(s, key))
   }, [key])
+
+  /* 부를 수 없는 상태로 바뀌면 진행 중 요청을 끊는다 — 그러지 않으면 자동 배치 안내 아래로
+     이전 확정 월을 설명한 응답이 정상 결과처럼 도착한다. 끊긴 요청은 resolveImpact 를 타지
+     않아 REQUESTING 에 갇히지만, scheduleMode 가 키에 있어 바로 위 invalidate 가 STALE 로 내린다. */
+  useEffect(() => {
+    if (reason === 'READY') return
+    pending.current?.abort()
+    pending.current = null
+  }, [reason])
 
   const request = useCallback(async () => {
     pending.current?.abort()
@@ -130,16 +149,6 @@ export function useCardImpact({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call, key, card, scheduleMode, signature])
-
-  const reason: ImpactReason = !summarizer && !usableContext(context)
-    ? 'NO_CONTEXT'
-    : effects.length === 0
-      ? 'NO_EFFECTS'
-      : scheduleMode === 'AUTO_PLACED'
-        ? 'AUTO_SCHEDULE'
-        : months.length === 0
-          ? 'NO_MONTHS'
-          : 'READY'
 
   return { state, reason, request: reason === 'READY' ? request : noRequest }
 }
