@@ -209,6 +209,97 @@ class TimepointVerificationTest {
 		}
 	}
 
+	/**
+	 * 달까지만 말한 언급 ({@code S15P21A308-457}).
+	 *
+	 * <p>이것을 검사하지 않던 시절, <b>"2027년 3월에 예비비가 바닥납니다"</b> 는
+	 * 대조도 폐기도 되지 않고 그대로 통과했다 — 같은 거짓말을 일까지 붙여 말하면
+	 * 잡혔는데 달만 말하면 안 잡혔다. 모델 입장에서는 <b>아무 달이나 말해도</b>
+	 * 되는 구멍이었다.
+	 *
+	 * <p>다만 달은 세 가지로 쓰인다. 시점 주장 · 지표 기간 라벨("8월 매출") ·
+	 * 서버가 인용하라고 준 문구 안의 달. 뒤 둘까지 폐기하면 정상 문장이 대량으로
+	 * 사라진다 — 그래서 셋을 갈라 본다.
+	 */
+	@Nested
+	@DisplayName("달만 말한 언급")
+	class MonthPrecision {
+
+		/** 확정 시점(2026-09-10)과 지표 기간(2026-09) 둘 다에서 먼 달이다. */
+		private static final List<SummaryMetric> FAR = List.of(
+				SummaryMetric.money("MAXIMUM_SHORTFALL", "최대 부족액", 500_000L,
+						LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30)));
+
+		@Test
+		@DisplayName("확정 시점에도 지표 기간에도 없는 달은 폐기한다 — 이 구멍이 457이다")
+		void inventedMonthDiscarded() {
+			VerificationResult r = verifier.verify(
+					say("2027년 3월에 예비비가 바닥납니다."), FAR, TIMEPOINTS, List.of());
+
+			assertThat(r.checkedFigures()).isEqualTo(1);
+			assertThat(r.mismatchCount()).isEqualTo(1);
+			assertThat(r.passed()).isFalse();
+		}
+
+		@Test
+		@DisplayName("2026-12 처럼 쓴 달도 검사한다")
+		void isoMonthChecked() {
+			assertThat(verifier.verify(
+					say("2027-03 에 바닥납니다."), FAR, TIMEPOINTS, List.of()).passed())
+					.isFalse();
+		}
+
+		@Test
+		@DisplayName("확정 시점과 같은 달이면 통과한다 — 일까지 요구하지 않는다")
+		void sameMonthPasses() {
+			VerificationResult r = verifier.verify(
+					say("9월에 자금이 부족해집니다."), FAR, TIMEPOINTS, List.of());
+
+			assertThat(r.checkedFigures()).isEqualTo(1);
+			assertThat(r.passed()).isTrue();
+		}
+
+		@Test
+		@DisplayName("지표 기간을 가리키는 달은 통과한다 — \"9월 매출\" 은 주장이 아니라 라벨이다")
+		void metricPeriodLabelPasses() {
+			assertThat(verifier.verify(
+					say("9월 최대 부족액은 500,000원입니다."), FAR, TIMEPOINTS, List.of())
+					.passed()).isTrue();
+		}
+
+		@Test
+		@DisplayName("인용하라고 준 문구 안의 달은 통과한다 (BR-013)")
+		void quotedMonthPasses() {
+			// Engine 이 저장한 개선안 문구다. 모델은 그대로 옮기라는 지시를 따랐을 뿐인데
+			// 확정 시점하고만 대조하면 지시를 지킨 문장이 폐기된다.
+			List<String> quoted = List.of("장비 구매 실행을 2027-03 로 이동");
+
+			assertThat(verifier.verify(
+					say("장비 구매 실행을 2027-03 로 옮기면 여유가 생깁니다."),
+					FAR, TIMEPOINTS, quoted).passed()).isTrue();
+		}
+
+		@Test
+		@DisplayName("인용문에 없는 달까지 덤으로 통과시키지는 않는다")
+		void quotedDoesNotWhitelistOtherMonths() {
+			List<String> quoted = List.of("장비 구매 실행을 2027-03 로 이동");
+
+			assertThat(verifier.verify(
+					say("2027년 5월에 바닥납니다."), FAR, TIMEPOINTS, quoted).passed())
+					.isFalse();
+		}
+
+		@Test
+		@DisplayName("온전한 날짜의 앞부분을 달로 잘라 세지 않는다")
+		void fullDateNotDoubleCounted() {
+			VerificationResult r = verifier.verify(
+					say("2026년 9월 10일에 부족해집니다."), FAR, TIMEPOINTS, List.of());
+
+			assertThat(r.checkedFigures()).isEqualTo(1);
+			assertThat(r.passed()).isTrue();
+		}
+	}
+
 	@Nested
 	@DisplayName("기존 동작을 깨지 않는다")
 	class BackwardCompatible {

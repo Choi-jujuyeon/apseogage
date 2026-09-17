@@ -92,7 +92,8 @@ export function operatingPolicyInput(
   type: string,
   percent: number,
 ) {
-  if (type !== '최고 매출형' && (!Number.isFinite(percent) || percent < 10 || percent > 70))
+  if (type !== 'MAX_REVENUE' && type !== 'KEEP_RESERVE') throw Error('운영 유형을 확인해 주세요.')
+  if (type !== 'MAX_REVENUE' && (!Number.isFinite(percent) || percent < 10 || percent > 70))
     throw Error('남겨둘 비율을 확인해 주세요.')
   return {
     ...(current ?? {
@@ -100,7 +101,7 @@ export function operatingPolicyInput(
       targetMetric: 'MONTH_END_CASH_BALANCE',
       policyVersion: 'V6_20260908',
     }),
-    profileType: type === '최고 매출형' ? ('MAX_REVENUE' as const) : ('KEEP_RESERVE' as const),
-    reserveRatio: type === '최고 매출형' ? null : percent / 100,
+    profileType: type === 'MAX_REVENUE' ? ('MAX_REVENUE' as const) : ('KEEP_RESERVE' as const),
+    reserveRatio: type === 'MAX_REVENUE' ? null : percent / 100,
   }
 }

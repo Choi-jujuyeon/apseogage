@@ -62,6 +62,17 @@ public class TwinBuildRepository {
                 .param("mapped",j.generationReason()).param("generation",j.generationKey()).param("date",j.baseDate())
                 .param("event",j.eventId()).param("parent",j.retryOfJobId()).param("now",at(j.createdAt())).update();
     }
+    public Optional<com.ssafy.apseogage.financial.twin.domain.TwinCaptureContext> captureContext(String jobId) {
+        return jdbc.sql("SELECT calculation_user_id,calculation_request_id,minimum_reserve_amount FROM financial.twin_build_job WHERE job_id=:id AND minimum_reserve_amount IS NOT NULL")
+                .param("id",jobId).query((rs,n)->new com.ssafy.apseogage.financial.twin.domain.TwinCaptureContext(rs.getLong(1),rs.getString(2),rs.getLong(3))).optional();
+    }
+    /** Written inside the acceptance transaction; immutable after the first acceptance. */
+    public void captureContext(String jobId,com.ssafy.apseogage.financial.twin.domain.TwinCaptureContext context) {
+        jdbc.sql("""
+                UPDATE financial.twin_build_job SET calculation_user_id=:user,calculation_request_id=:request,minimum_reserve_amount=:reserve
+                WHERE job_id=:id AND minimum_reserve_amount IS NULL
+                """).param("id",jobId).param("user",context.userId()).param("request",context.requestId()).param("reserve",context.minimumReserveAmount()).update();
+    }
     @Transactional
     public Optional<Job> claim(Job job,UUID owner,Instant now) {
         return jdbc.sql("""

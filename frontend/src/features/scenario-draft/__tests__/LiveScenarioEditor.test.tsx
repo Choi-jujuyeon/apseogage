@@ -55,6 +55,8 @@ const preset = {
 }
 afterEach(() => {
   cleanup()
+  sessionStorage.clear()
+  localStorage.clear()
   useSession.getState().clear()
   vi.unstubAllGlobals()
 })
@@ -180,76 +182,81 @@ it('requires discard confirmation and does not delete when the user keeps editin
   expect(deleted).not.toHaveBeenCalled()
 })
 
-it('persists canonical policy then previews and submits the exact saved version', async () => {
-  let version = 2
-  const writes: { url: string; body: any }[] = []
-  const months = Array.from(
-    { length: 12 },
-    (_, i) => `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
-  )
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('?status='))
-        return Response.json({
-          content: [{ scenarioId: 'scn_1' }],
-          page: { totalElements: 1, totalPages: 1 },
-        })
-      if (init?.method === 'PATCH') {
-        writes.push({ url, body: JSON.parse(String(init.body)) })
-        version++
-        return Response.json({ scenarioVersion: version })
-      }
-      if (url.endsWith('/preview'))
-        return Response.json({
-          resultKind: 'PREVIEW',
-          previewStatus: 'READY',
-          inputVersion: version,
-          scenarioVersion: version,
-          twinVersion: 3,
-          monthly: months.map((month) => ({ month, endingBalance: 12000, netCashFlow: -7000 })),
-        })
-      if (url.endsWith('/simulations')) {
-        writes.push({ url, body: JSON.parse(String(init?.body)) })
-        return Response.json({
-          jobId: 'job_1',
-          type: 'SIMULATION',
-          status: 'QUEUED',
-          scenarioVersion: version,
-          twinVersion: 3,
-        })
-      }
-      if (url.includes('/jobs/'))
-        return Response.json({
-          jobId: 'job_1',
-          type: 'SIMULATION',
-          status: 'RUNNING',
-          scenarioVersion: version,
-          twinVersion: 3,
-        })
-      return Response.json(
-        { ...empty, scenarioVersion: version },
-        { headers: { ETag: `"${version}"` } },
-      )
-    }),
-  )
-  open('sim-type')
-  await userEvent.click(await screen.findByRole('button', { name: /카드 배치하러 가기/ }))
-  await waitFor(() => expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled())
-  expect(writes[0]?.body.operatingPolicy).toEqual({
-    profileType: 'KEEP_RESERVE',
-    reserveRatio: 0.3,
-    basis: 'BASELINE_REVENUE',
-    targetMetric: 'MONTH_END_CASH_BALANCE',
-    policyVersion: 'V6_20260908',
-  })
-  expect(screen.getAllByText('1.2').length).toBeGreaterThan(0)
-  await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
-  await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
-  await waitFor(() => expect(writes.some((w) => w.url.endsWith('/simulations'))).toBe(true))
-  expect(writes.at(-1)?.body).toEqual({ scenarioVersion: 3, twinVersion: 3, horizonMonths: 12 })
-})
+it.each(['KEEP_RESERVE', 'MAX_REVENUE'])(
+  'persists %s policy then previews and submits the exact saved version',
+  async (profileType) => {
+    let version = 2
+    const writes: { url: string; body: any }[] = []
+    const months = Array.from(
+      { length: 12 },
+      (_, i) => `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('?status='))
+          return Response.json({
+            content: [{ scenarioId: 'scn_1' }],
+            page: { totalElements: 1, totalPages: 1 },
+          })
+        if (init?.method === 'PATCH') {
+          writes.push({ url, body: JSON.parse(String(init.body)) })
+          version++
+          return Response.json({ scenarioVersion: version })
+        }
+        if (url.endsWith('/preview'))
+          return Response.json({
+            resultKind: 'PREVIEW',
+            previewStatus: 'READY',
+            inputVersion: version,
+            scenarioVersion: version,
+            twinVersion: 3,
+            monthly: months.map((month) => ({ month, endingBalance: 12000, netCashFlow: -7000 })),
+          })
+        if (url.endsWith('/simulations')) {
+          writes.push({ url, body: JSON.parse(String(init?.body)) })
+          return Response.json({
+            jobId: 'job_1',
+            type: 'SIMULATION',
+            status: 'QUEUED',
+            scenarioVersion: version,
+            twinVersion: 3,
+          })
+        }
+        if (url.includes('/jobs/'))
+          return Response.json({
+            jobId: 'job_1',
+            type: 'SIMULATION',
+            status: 'RUNNING',
+            scenarioVersion: version,
+            twinVersion: 3,
+          })
+        return Response.json(
+          { ...empty, scenarioVersion: version },
+          { headers: { ETag: `"${version}"` } },
+        )
+      }),
+    )
+    open('sim-type')
+    if (profileType === 'MAX_REVENUE')
+      await userEvent.click(await screen.findByRole('button', { name: '최고 매출형' }))
+    await userEvent.click(await screen.findByRole('button', { name: /카드 배치하러 가기/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled())
+    expect(writes[0]?.body.operatingPolicy).toEqual({
+      profileType,
+      reserveRatio: profileType === 'KEEP_RESERVE' ? 0.3 : null,
+      basis: 'BASELINE_REVENUE',
+      targetMetric: 'MONTH_END_CASH_BALANCE',
+      policyVersion: 'V6_20260908',
+    })
+    expect(screen.getAllByText('1.2').length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
+    await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
+    await waitFor(() => expect(writes.some((w) => w.url.endsWith('/simulations'))).toBe(true))
+    expect(writes.at(-1)?.body).toEqual({ scenarioVersion: 3, twinVersion: 3, horizonMonths: 12 })
+  },
+)
 
 it('reads an existing draft but does not request preview or execute while readiness is false', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {

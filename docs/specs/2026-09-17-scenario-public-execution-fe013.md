@@ -136,3 +136,22 @@ CARD-02 필수 actionType을 기존 ERD 유형으로 서버 프리셋 목록에 
 SIM01 replay rejects `retryOfJobId != null`: JOB03 operation keys cannot be presented as original
 SIM01 request keys even when retryOf copies the publicOperation marker and frozen input. Lookup
 uses the canonical intake-key mapping first, then the Job row key used by the existing retry service.
+
+## 2026-09-17 후속 통합 — Develop 47265a8f / MR !182 이후
+
+사용자가 병합한 FE-013 기간·운영 유형·5단계 화면을 유지하면서 기존 API 연결을 통합한다.
+사용자 승인 범위는 작업 보존 커밋, 최신 Develop 로컬 병합, 검증·커밋·푸시이며 MR 생성/병합은 제외한다.
+
+- 운영 유형은 KEEP_RESERVE/MAX_REVENUE 코드로 끝까지 전달한다. 표시 라벨을 서버 정책으로
+  해석하지 않으며, 최고 매출형을 저장할 때 reserveRatio는 null이다.
+- 같은 카드의 회차 겹침 안내와 별도 카드의 동시 실행 허용을 보존한다.
+- 새 Twin 준비 상태는 Financial 내부 simulationReady 단독 값으로 판단하지 않는다.
+  Financial 동결 baseline의 monthly 준비 상태와 Simulation의 실제 SUCCEEDED 계산을 확인하고,
+  사업장·매장·Twin 버전·schema2·asOf·가정 버전·모델·최소 잔액·12개월이 일치해야 생성/실행한다.
+  미완료 계산은 TWIN_NOT_READY이며 불일치는 SERVICE_UNAVAILABLE이다. 기존 초안 조회는 이 차단과 분리한다.
+- Develop에는 기본 예상 V25가 포함돼 있다. V26은 그대로 유지하고 311의 V27은 별도 후속이다.
+- 저장형 배치 화면의 드래그·추천 배치·나비효과 편집은 여전히 연결 대상 후속으로 비활성이다.
+  기존 화면 확인용 CARD-09 테스트는 화면 모드에서 유지한다. 이 통합으로 AI 편집까지 완료됐다고 주장하지 않는다.
+- 이번 환경에서 Docker Desktop Secrets Engine이 시작 실패하여 DB/공개 HTTP/브라우저 통합 재검증은
+  완료하지 못했다. 과거 격리 HTTP 기록은 이번 Develop 조합의 검증을 대체하지 않는다.
+  상세 명령·실행 결과는 verification/2026-09-17-fe306-develop-integration.md에 기록한다.

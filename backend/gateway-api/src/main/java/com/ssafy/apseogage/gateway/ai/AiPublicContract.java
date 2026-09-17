@@ -118,8 +118,17 @@ public final class AiPublicContract {
 			long elapsedMs) {
 	}
 
+	/**
+	 * 답변이 근거로 쓴 확정 수치 하나.
+	 *
+	 * <p><b>{@code sourceIds} 는 이 지표가 실제로 온 곳만 가리킨다</b>
+	 * ({@code S15P21A308-454}). 예전에는 모든 지표가 답변의 모든 출처를 가리켜
+	 * "현재 현금 잔액 · 내 가게 금융 데이터 · 계획 계산 결과" 처럼 틀린 출처가
+	 * 붙었다 — {@code FR-AI-018} 이 요구하는 구분이 되지 않았다.
+	 */
 	@Schema(name = "AiChatMetric",
-			requiredProperties = {"code", "label", "value", "unit", "period", "sourceIds"},
+			requiredProperties = {"code", "label", "value", "unit", "period", "sourceIds",
+					"cited"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatMetric(
 			String code,
@@ -127,7 +136,10 @@ public final class AiPublicContract {
 			BigDecimal value,
 			MetricUnit unit,
 			MetricPeriod period,
-			List<String> sourceIds) {
+			List<String> sourceIds,
+			@Schema(description = "답변 문장이 이 수치를 실제로 인용했는지. "
+					+ "화면은 인용된 것을 먼저 보이고 나머지를 접는다.")
+			boolean cited) {
 	}
 
 	@Schema(name = "AiMetricPeriod", requiredProperties = {"from", "to"},

@@ -43,7 +43,7 @@ class TwinGatewayTest {
             .thenReturn(new UserPermissions("usr_own",7L,List.of(new UserPermissions.BusinessAccess(
                 "biz_own","name","OWNER","str_own",List.of("str_own"),0,31L,Map.of("str_own",41L)))));
         var context=new GatewayUserContext(lookup);var mapper=JsonMapper.builder().build();String url="http://127.0.0.1:"+server.getAddress().getPort();
-        mvc=MockMvcBuilders.standaloneSetup(new TwinGatewayController(context,new RestTwinClient(url,mapper)),
+        mvc=MockMvcBuilders.standaloneSetup(new TwinGatewayController(context,new RestTwinClient(url,mapper),new RestBaselineCalculationClient(url,mapper)),
             new DeliveryImportGatewayController(context,new RestDeliveryImportClient(url,mapper),new RestTwinClient(url,mapper)))
             .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
@@ -171,7 +171,7 @@ class TwinGatewayTest {
         assertThat(path).isEqualTo("/internal/twin-views/baseline?twinVersion=18&include=monthly");
         assertThat(publicJson).contains("\"revenue\":null","\"cost\":null","\"cashIn\":null","\"cashOut\":null",
             "\"netCashFlow\":null","\"endingBalance\":null","\"minimumReserveAmount\":null","\"amount\":null");
-        assertThat(publicJson).doesNotContain("\"daily\":");
+        assertThat(JsonMapper.builder().build().readTree(publicJson).has("daily")).isFalse();
         assertThat(publicJson).doesNotContain("privatePk","internalSourceId","assumption_123");
     }
     @Test void dailyOnlyIncludesExplicitUnknownDailyButOmitsMonthly() throws Exception {
@@ -179,7 +179,8 @@ class TwinGatewayTest {
         String publicJson=mvc.perform(get(base+"/baseline?include=daily")
             .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(publicJson).contains("\"daily\":null").doesNotContain("\"monthly\":");
+        assertThat(publicJson).contains("\"daily\":null");
+        assertThat(JsonMapper.builder().build().readTree(publicJson).has("monthly")).isFalse();
     }
     @Test void unexpectedUnmodeledDailyRowsFailClosedInsteadOfPassingPrivateFields() throws Exception {
         statusCode=200;response=baselineFixture().replace("\"notice\":\"partial\"",
@@ -322,7 +323,7 @@ class TwinGatewayTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
         }
     }
-    private static String twinFixture() {
+    static String twinFixture() {
         return """
             {"twinVersion":18,"asOf":"2026-09-16T00:00:00Z","baseDate":"2026-09-16","availability":"INCOMPLETE","simulationReady":false,
              "limitations":["SCHEDULE_PUBLIC_IDENTIFIERS_UNAVAILABLE"],"createdAt":"2026-09-16T00:00:00Z","currentCash":null,
@@ -338,7 +339,7 @@ class TwinGatewayTest {
                 "internalSourceId":987},"financialTwinId":99}
             """;
     }
-    private static String baselineFixture() {
+    static String baselineFixture() {
         String months=IntStream.range(0,12).mapToObj(i->String.format("""
             {"month":"%s","revenue":null,"cost":null,"cashIn":null,"cashOut":null,"netCashFlow":null,"endingBalance":null,
              "dataStatus":{"revenue":"INCOMPLETE","cost":"INCOMPLETE","cash":"INCOMPLETE"},"confidence":"LOW","assumptions":[]}

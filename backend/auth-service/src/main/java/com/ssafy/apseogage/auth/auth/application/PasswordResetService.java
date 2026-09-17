@@ -27,8 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Token 은 일회용이고 30분에 만료되며, 재발급하면 이전 Token 을 폐기한다.
  * 원문은 저장하지 않고 Hash 만 남긴다 (NFR-008).
  *
- * <p>AUTH-13·14의 Internal HTTP 경계는 열려 있다. 메일 발송과 공개 Gateway 라우팅은
- * 각각 S15P21A308-416·228에서 연결한다.
+ * <p>메일 발송은 {@code PasswordResetController}가 {@code PasswordResetMailSender}로
+ * 이어 붙인다 (S15P21A308-452).
  */
 @Service
 public class PasswordResetService {

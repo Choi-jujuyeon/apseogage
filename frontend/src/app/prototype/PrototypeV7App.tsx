@@ -9,9 +9,13 @@ import { SimulationExecution } from '@/features/job-status'
 import { PrototypeHistory } from '@/features/simulation-history'
 import { isSocialCallbackPath, SocialCallbackScreen } from '@/features/auth'
 import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/usePreviewDraft'
+import { confirmProfile, reservePercent, selectProfile } from '@/features/scenario-draft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 import { useTwin } from '@/features/twin/useTwin'
 import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
+import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
+import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
+import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -35,6 +39,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     ['sync', '데이터 분석'],
     ['twin', '분석 요약'],
     ['twin-review', '거래 확인'],
+    ['transaction-review', '거래 분류 확인'],
     ['first', '첫 대시보드'],
     ['first-flow', '내 가게 진단 · 돈 흐름'],
     ['first-anomaly', '내 가게 진단 · 평소와 다른 점'],
@@ -57,14 +62,32 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     const newPlanViews = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'];
     const readiness = useTwin(live && [...newPlanViews, 'saved', 'dash-plan', 'sim-empty'].includes(view));
     const canCreate = !live || readiness.simulationReady;
+    /* 나비효과 비율의 분모를 기본 예상에서 넣는다. 화면이 스스로 만들지 않는다 (BR-034).
+       없으면 null 을 넣어 미제공으로 떨어뜨린다 — 이전 매장의 분모가 남으면 안 된다. */
+    React.useEffect(() => {
+      prototypeWindow.setRippleBasis(readiness.data?.baseline ?? null);
+    }, [readiness.data]);
+    /* CARD-10 요청 문맥. 분모와 **같은 Twin 버전**을 쓴다 — 추천 근거 시점이 화면의 기본 예상과
+       어긋나면 "내 가게 데이터를 봤다" 는 표시가 다른 시점을 가리킨다 (BR-042).
+       셋 중 하나라도 없으면 null 이다. 빈 ID 로 /businesses//stores// 를 부르지 않는다. */
+    const recommendationContext = React.useMemo(() => {
+      const scope = readiness.scope;
+      const twinVersion = readiness.data?.twin?.twinVersion;
+      if (!scope?.businessId || !scope?.storeId || typeof twinVersion !== 'number') return null;
+      return { businessId: scope.businessId, storeId: scope.storeId, twinVersion };
+    }, [readiness.scope, readiness.data]);
     const { draft, update, rename, reset } = usePreviewDraft(prototypeWindow.SIM_MONEY);
-    const { picked, amounts, pickState, spans, autos, plans, simType, keepPct, placement } = draft.input;
+    const { picked, amounts, pickState, spans, autos, plans, policy, placement } = draft.input;
+    /* 초안이 드는 것은 계약 코드뿐이다. 한글 라벨은 화면이 표시할 때만 만든다 (FE-013). */
+    const keepPct = reservePercent(policy);
     const [draftDialog, setDraftDialog] = React.useState(null);
     const placementSource = Object.fromEntries((picked || ['직원 채용', '광고비 집행', '커피머신 구매']).map(n =>
       [n, JSON.stringify([spans?.[n] ?? null, plans?.[n] ?? null, autos?.[n] ?? false])]));
     const placementBasis = JSON.stringify(placementSource);
     const currentPlacement = placement;
-    const setSimType = value => update({ simType: value });
+    /* 배치 화면의 추천안 적용은 사장님이 그 유형으로 계산을 시작시키는 명시적 행동이다.
+       화면이 그 유형의 목표선을 쓰기 시작하므로 계약 비율도 그때 확인된다 (BR-046). */
+    const setProfile = value => update({ policy: confirmProfile(policy, value) });
     const startNew = () => {
       if (!canCreate) return;
       reset({ name: '내 계획', input: createPreviewInput(prototypeWindow.SIM_MONEY) });
@@ -85,6 +108,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
       <>시뮬레이션이 완료됐어요!<br />결과를 확인하고, 더 나은<br />미래를 선택해봐요!</>
     ];
     const setView = onGo;
+    const openMonth = cursor => onGo(live && cursor ? monthDetailHash(cursor).slice(1) : 'month-detail');
     const go = onGo;
     const NAV_OF = {
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
@@ -144,26 +168,30 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     const BARE = {
       twin: {
         account: false,
-        render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('twin-review')} onClassify={setClassify} />
+        render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('transaction-review')} onClassify={setClassify} />
       },
       'twin-review': {
         account: false,
         render: () => <prototypeWindow.TwinReport stage="review" onDash={() => setView('first')} onBack={() => setView('twin')} onClassify={setClassify} />
       },
+      'transaction-review': {
+        account: false,
+        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onRecurring={() => setView('twin-review')} />
+      },
       'month-detail': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.MonthDetail live={live} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
+        render: () => live ? <TwinMonthDetail cursor={readMonthCursor(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} /> : <prototypeWindow.MonthDetail live={false} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
-        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} />
       },
       'first-flow': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={openMonth} />
       },
       'first-anomaly': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} />
       },
       'dash-plan': {
         render: () => live ? <TwinPlanDashboard onCreate={requestNew} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
@@ -178,6 +206,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
       },
       'sim-pick': {
         render: () => <prototypeWindow.SimPick key={draft.sessionId} picked={picked} amounts={amounts} draftState={pickState}
+          recommendationContext={recommendationContext}
           onDraftChange={(p, a, state) => update({ picked: p, amounts: a, pickState: state })}
           onNext={p => { update({ picked: p }); setView('sim-when'); }} onBack={() => setView('sim-intro')} />
       },
@@ -188,18 +217,21 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
           onBack={() => setView('sim-pick')} />
       },
       'sim-type': {
-        render: () => <prototypeWindow.SimType value={simType} pct={keepPct}
-          onDraftChange={(t, p) => update({ simType: t, keepPct: p })}
-          onNext={(t, p) => { update({ simType: t, keepPct: p }); setView('sim-place'); }}
+        /* 유형은 코드로, 비율은 퍼센트로 오간다. 화면이 보고만 한 값은 확인이 아니다 —
+           이 유형으로 다음 단계에 갈 때 비율이 확인된다 (BR-046). */
+        render: () => <prototypeWindow.SimType value={policy.profileType} pct={keepPct}
+          onDraftChange={(t, p) => update({ policy: selectProfile(policy, t, p) })}
+          onNext={(t, p) => { update({ policy: confirmProfile(policy, t, p) }); setView('sim-place'); }}
           onBack={() => setView('sim-when')} />
       },
       'sim-place': {
         // Saved scenario/version + public SIM/JOB adapters are not yet available here.
         render: () => <SimulationExecution onPreview={() => setView('sim-result')}>
-          {({ start, blocked, panel }) => <prototypeWindow.SimPlace key={draft.sessionId + placementBasis} picked={picked} spans={spans} plans={plans} autos={autos} amounts={amounts} type={simType} pct={keepPct} onType={setSimType}
+          {({ start, blocked, panel }) => <prototypeWindow.SimPlace key={draft.sessionId + placementBasis} picked={picked} spans={spans} plans={plans} autos={autos} amounts={amounts} type={policy.profileType} pct={keepPct} onType={setProfile}
             placement={currentPlacement} placementSource={placementSource} inputVersion={draft.revision}
             onPlacementChange={value => update({ placement: { ...value, basis: placementBasis, source: placementSource } })}
-            draftName={draft.name} onManageDraft={() => setDraftDialog('manage')}
+            draftName={draft.name} onManageDraft={() => setDraftDialog('manage')} recommendationContext={recommendationContext}
+            confirmedDirectEffects={pickState?.confirmedDirectEffects}
             onNext={start} executionBlocked={blocked} executionStatus={panel} onBack={() => setView('sim-type')} />}
         </SimulationExecution>
       },
@@ -230,7 +262,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
         render: () => (
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
             <prototypeWindow.SimStepBar at={4} />
-            <prototypeWindow.SimReport type={simType} pct={keepPct} ripples={currentPlacement?.rip} picked={picked} spans={currentPlacement?.span || spans} plans={plans}
+            <prototypeWindow.SimReport ripples={currentPlacement?.rip} picked={picked} spans={currentPlacement?.span || spans} plans={plans}
               onEdit={() => setView('sim-place')} />
           </div>
         )
@@ -253,7 +285,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     }
 
     /* 목록에 없는 주소로 들어오면 첫 대시보드로 */
-    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={() => setView('month-detail')} /></prototypeWindow.Shell>;
+    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} /></prototypeWindow.Shell>;
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
@@ -265,10 +297,11 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
       if (isSocialCallbackPath(prototypeWindow.location.pathname)) return 'oauth';
       const h = (prototypeWindow.location.hash || '').replace('#', '');
       if (h === 'ai' || h === 'ask') return 'sim-intro';
-      return KEYS.includes(h) ? h : 'intro';
+      return KEYS.includes(h.split('?')[0]) ? h : 'intro';
     };
-    const [view, setView] = React.useState(fromHash);
-    const responsive = ['twin-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const [route, setView] = React.useState(fromHash);
+    const view = route.split('?')[0];
+    const responsive = ['twin', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'twin-review', 'transaction-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {
@@ -300,7 +333,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     }, []);
 
     const go = k => {
-      if (!KEYS.includes(k)) return;
+      if (!KEYS.includes(k.split('?')[0])) return;
       setView(k);
       if (prototypeWindow.location.hash !== '#' + k) prototypeWindow.history.pushState(null, '', '#' + k);
       prototypeWindow.scrollTo({ top: 0 });

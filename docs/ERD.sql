@@ -2605,3 +2605,67 @@ CREATE TABLE simulation.scenario_draft_receipt (
     PRIMARY KEY (user_id,business_id,store_id,idempotency_key)
 );
 COMMENT ON TABLE simulation.scenario_draft_receipt IS 'SCN-02 creation receipt; replay retains original public ID and confirmed Twin version';
+
+-- 2026-09-17 BE-020 approved completion; Financial V22 / Simulation V25 fresh DDL counterpart.
+-- REVIEW schema only. Old migration files and frozen legacy JSON are not rewritten.
+ALTER TABLE financial.financial_twin_baseline DROP CONSTRAINT financial_twin_baseline_schema_version_check;
+ALTER TABLE financial.financial_twin_baseline ADD CONSTRAINT financial_twin_baseline_schema_version_check CHECK (schema_version IN (1,2));
+CREATE TABLE financial.twin_approved_assumption (
+    twin_version_id BIGINT PRIMARY KEY REFERENCES financial.financial_twin_version(twin_version_id) ON DELETE CASCADE,
+    assumptions JSONB NOT NULL CHECK (jsonb_typeof(assumptions)='object'),
+    assumption_version CHAR(64) NOT NULL,
+    approved_by_user_id BIGINT NOT NULL CHECK (approved_by_user_id > 0),
+    confirmed_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE financial.twin_assumption_request (
+    financial_twin_id BIGINT NOT NULL REFERENCES financial.financial_twin(financial_twin_id) ON DELETE CASCADE,
+    idempotency_key UUID NOT NULL,
+    actor_id BIGINT NOT NULL CHECK (actor_id > 0),
+    request_hash CHAR(64) NOT NULL,
+    twin_version_id BIGINT NOT NULL REFERENCES financial.financial_twin_version(twin_version_id) ON DELETE CASCADE,
+    response_snapshot JSONB NOT NULL CHECK (jsonb_typeof(response_snapshot)='object'),
+    PRIMARY KEY(financial_twin_id,idempotency_key)
+);
+ALTER TABLE financial.financial_twin_cash_flow ADD COLUMN source_public_id VARCHAR(100);
+ALTER TABLE financial.twin_build_job ADD COLUMN minimum_reserve_amount BIGINT CHECK (minimum_reserve_amount BETWEEN 0 AND 9007199254740991);
+ALTER TABLE financial.twin_build_job ADD COLUMN calculation_user_id BIGINT CHECK (calculation_user_id > 0),
+    ADD COLUMN calculation_request_id VARCHAR(100),
+    ADD CONSTRAINT twin_build_calculation_context_check CHECK (
+        (minimum_reserve_amount IS NULL AND calculation_user_id IS NULL AND calculation_request_id IS NULL) OR
+        (minimum_reserve_amount IS NOT NULL AND calculation_user_id IS NOT NULL AND calculation_request_id IS NOT NULL));
+COMMENT ON COLUMN financial.financial_twin_cash_flow.source_public_id IS 'Original opaque cfe_ public ID frozen at capture; legacy NULL stays unknown';
+COMMENT ON COLUMN financial.twin_build_job.minimum_reserve_amount IS 'Trusted Auth value at first explicit acceptance; NULL means legacy contextless job';
+
+-- Financial V23: frozen display only, no legacy backfill.
+ALTER TABLE financial.financial_twin_cash_flow ADD COLUMN display_name VARCHAR(255);
+COMMENT ON COLUMN financial.financial_twin_cash_flow.display_name IS
+  'Counterparty name masked at capture; legacy and absent source names remain NULL';
+CREATE INDEX ix_twin_cash_month_detail
+  ON financial.financial_twin_cash_flow
+  (twin_version_id, occurred_at DESC, source_public_id ASC NULLS LAST, twin_cash_flow_id ASC)
+  WHERE flow_status='OBSERVED' AND affects_cash_balance=true;
+
+CREATE TABLE simulation.baseline_calculation (
+    business_id bigint NOT NULL CHECK (business_id > 0),
+    store_id bigint NOT NULL CHECK (store_id > 0),
+    twin_version bigint NOT NULL CHECK (twin_version > 0),
+    user_id bigint NOT NULL CHECK (user_id > 0),
+    request_id varchar(100) NOT NULL,
+    status varchar(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','RUNNING','SUCCEEDED','FAILED')),
+    retryable boolean NOT NULL DEFAULT false,
+    attempt integer NOT NULL DEFAULT 0,
+    owner_id uuid,
+    lease_expires_at timestamptz,
+    input_json jsonb,
+    input_hash varchar(64),
+    result_json jsonb,
+    error_code varchar(40),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (business_id, store_id, twin_version),
+    CHECK ((input_json IS NULL) = (input_hash IS NULL)),
+    CHECK (status <> 'SUCCEEDED' OR (input_json IS NOT NULL AND result_json IS NOT NULL)),
+    CHECK (status <> 'RUNNING' OR (owner_id IS NOT NULL AND lease_expires_at IS NOT NULL))
+);
+CREATE INDEX baseline_calculation_pending_idx ON simulation.baseline_calculation (status, lease_expires_at, created_at)
+    WHERE status IN ('PENDING','RUNNING');

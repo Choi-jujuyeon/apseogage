@@ -4,6 +4,7 @@ import com.ssafy.apseogage.simulation.ai.chat.application.AnswerNarrator;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
 import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
 import com.ssafy.apseogage.simulation.common.web.RequestIdFilter;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -113,8 +114,15 @@ public class AiServiceAnswerNarrator implements AnswerNarrator {
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("purpose", PURPOSE);
 		body.put("question", question(context));
+		body.put("priorQuestions", context.priorQuestions());
 		body.put("metrics", context.metrics().stream()
 				.map(AiServiceAnswerNarrator::metric)
+				.toList());
+		// 확정 시점. 이것을 보내지 않으면 모델이 날짜를 말할 방법이 없다
+		// (S15P21A308-454). 값이 null 인 시점도 보낸다 — "발생하지 않는다" 와
+		// "조회하지 않았다" 는 다르고, 전자는 답변에 쓸 수 있는 사실이다.
+		body.put("timepoints", context.timepoints().stream()
+				.map(AiServiceAnswerNarrator::timepoint)
 				.toList());
 		body.put("sources", context.sources());
 		return body;
@@ -137,6 +145,15 @@ public class AiServiceAnswerNarrator implements AnswerNarrator {
 				"value", m.value(),
 				"unit", m.unit().name(),
 				"period", Map.of("from", m.from().toString(), "to", m.to().toString()));
+	}
+
+	private static Map<String, Object> timepoint(SummaryTimepoint t) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("code", t.code());
+		out.put("label", t.label());
+		// null 을 그대로 보낸다. 프롬프트가 "해당 없음" 으로 옮긴다.
+		out.put("date", t.date() == null ? null : t.date().toString());
+		return out;
 	}
 
 	private static String currentRequestId() {

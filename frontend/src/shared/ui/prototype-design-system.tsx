@@ -248,8 +248,20 @@ NS.OptionCard=OptionCard;
 })();
 (function(){
 
-function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id: givenId, onFocus, onBlur, ...rest }) {
+// 눈 아이콘 두 상태(보기/가리기). type="password" Input 전용이라 여기 안에만 둔다.
+const EyeIcon = ({ crossed }) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
+    {crossed ? <line x1="2.5" y1="21.5" x2="21.5" y2="2.5" /> : null}
+  </svg>
+);
+
+function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id: givenId, onFocus, onBlur, type, ...rest }) {
   const [focus, setFocus] = React.useState(false);
+  // 비밀번호 필드에서만 쓴다 — 오타를 눈으로 확인할 수 있게 (FE-018).
+  const [reveal, setReveal] = React.useState(false);
+  const isPassword = type === 'password';
   // 라벨과 입력을 연결한다 — 스크린리더·라벨 클릭·테스트 조회가 모두 이것에 의존한다 (FE-018).
   const generatedId = React.useId();
   const id = givenId || generatedId;
@@ -268,6 +280,7 @@ function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id:
         {icon ? <span style={{ display: 'flex', color: 'var(--ink-300)' }}>{icon}</span> : null}
         <input
           id={id}
+          type={isPassword ? (reveal ? 'text' : 'password') : type}
           onFocus={e => { setFocus(true); onFocus && onFocus(e); }}
           onBlur={e => { setFocus(false); onBlur && onBlur(e); }}
           style={{
@@ -277,7 +290,13 @@ function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id:
           }}
           {...rest}
         />
-        {trailing}
+        {isPassword ? (
+          <button type="button" onClick={() => setReveal(v => !v)}
+            aria-label={reveal ? '비밀번호 숨기기' : '비밀번호 표시'}
+            style={{ all: 'unset', cursor: 'pointer', display: 'flex', color: 'var(--ink-300)' }}>
+            <EyeIcon crossed={reveal} />
+          </button>
+        ) : trailing}
       </div>
       {hint ? <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span> : null}
     </div>

@@ -1,0 +1,122 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useSession } from '@/features/auth/session'
+import { useSelectedBusiness } from '@/features/business'
+import { TwinMonthDetail } from './TwinMonthDetail'
+import { monthDetailHash, readMonthCursor } from './monthSelection'
+
+const scope = { userId: 'usr_month', businessId: 'biz_month', storeId: 'str_month' }
+const cursor = { scope, version: 18, month: '2026-08' }
+const response = {
+  twinVersion: 18,
+  month: '2026-08',
+  asOf: '2026-09-16T03:00:00Z',
+  dataStatus: 'INCOMPLETE',
+  summary: { cashIn: 9000, cashOut: 2000, netCashFlow: 7000, transactionCount: 9 },
+  page: 1,
+  size: 8,
+  totalElements: 9,
+  totalPages: 2,
+  items: [
+    {
+      id: null,
+      date: '2026-08-27',
+      direction: 'IN',
+      amount: 9000,
+      category: null,
+      displayName: null,
+    },
+  ],
+}
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+let requests: string[]
+beforeEach(() => {
+  useSession.setState({
+    user: { userId: scope.userId, nickname: '사장님', email: null },
+    accessToken: 'test',
+  })
+  useSelectedBusiness.setState({ businessId: scope.businessId })
+  requests = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      requests.push(url)
+      if (url === '/api/v1/businesses')
+        return Promise.resolve(
+          json({ content: [{ businessId: scope.businessId, primaryStoreId: scope.storeId }] }),
+        )
+      const page = Number(new URL(url, 'http://localhost').searchParams.get('page'))
+      return Promise.resolve(
+        json({
+          ...response,
+          page,
+          ...(url.includes('direction=OUT')
+            ? {
+                totalElements: 1,
+                totalPages: 1,
+                items: [
+                  { ...response.items[0], direction: 'OUT', amount: 2000, displayName: '김**' },
+                ],
+              }
+            : {}),
+        }),
+      )
+    }),
+  )
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  useSession.setState({ user: null, accessToken: null })
+})
+function mount(selected = cursor) {
+  return render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TwinMonthDetail cursor={selected} onBack={vi.fn()} />
+    </QueryClientProvider>,
+  )
+}
+it('retains a frozen cursor through reload and rejects malformed dates/versions', () => {
+  expect(readMonthCursor(monthDetailHash(cursor))).toEqual(cursor)
+  expect(readMonthCursor('#month-detail')).toBeUndefined()
+  expect(readMonthCursor(monthDetailHash({ ...cursor, month: '2026-13' }))).toBeUndefined()
+})
+it('renders four whole-month summaries, readonly missing names and filtered server paging', async () => {
+  mount()
+  expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
+  expect(screen.getByText('7,000원')).toBeInTheDocument()
+  expect(screen.getByText('9건')).toBeInTheDocument()
+  expect(screen.getByText(/불완전한 관측/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '수정' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+  await waitFor(() =>
+    expect(
+      requests.some((r) => r.includes('/twins/18/months/2026-08?direction=ALL&page=2&size=8')),
+    ).toBe(true),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '나간 돈' }))
+  expect(await screen.findByText('김**')).toBeInTheDocument()
+  expect(screen.getByText('7,000원')).toBeInTheDocument()
+  expect(requests.at(-1)).toContain('direction=OUT&page=1&size=8')
+})
+it('does not request a cursor from another business or substitute preview transactions', async () => {
+  mount({ ...cursor, scope: { ...scope, businessId: 'biz_else' } })
+  expect(await screen.findByText(/진단에서 월을 다시 선택/)).toBeInTheDocument()
+  expect(requests.some((r) => r.includes('/months/'))).toBe(false)
+  expect(screen.queryByText('신한카드 정산')).not.toBeInTheDocument()
+})
+it('renders retrieval error without old rows or sample values', async () => {
+  const fetcher = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation((url, init) =>
+    String(url).includes('/months/')
+      ? Promise.resolve(json({ code: 'UNAVAILABLE', message: '실패' }, 503))
+      : fetcher(url, init),
+  )
+  mount()
+  expect(await screen.findByRole('alert')).toHaveTextContent('불러오지 못했어요')
+  expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
+  expect(screen.queryByText('7,000원')).not.toBeInTheDocument()
+})

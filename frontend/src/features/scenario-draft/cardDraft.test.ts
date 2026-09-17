@@ -128,13 +128,13 @@ describe('legacyFromCards — presetId·정수 원 → 이름·만원', () => {
 })
 
 describe('reconcileCards — 패치 한 곳에서 두 형태를 맞춘다', () => {
-  const state = { ...legacy(), cards: {} as Record<string, CardDraft>, simType: '지키기형' }
+  const state = { ...legacy(), cards: {} as Record<string, CardDraft>, profileType: 'KEEP_RESERVE' }
 
   it('레거시 패치는 레거시 값을 그대로 두고 cards 만 파생한다', () => {
     const next = reconcileCards(state, { amounts: { ...state.amounts, '직원 채용': -1.5 } })
     expect(next.amounts['직원 채용']).toBe(-1.5)
     expect(next.cards['hire-staff']?.amountWon).toBe(15_000)
-    expect(next.simType).toBe('지키기형')
+    expect(next.profileType).toBe('KEEP_RESERVE')
   })
 
   it('cards 패치는 레거시 필드를 파생한다', () => {
@@ -148,8 +148,8 @@ describe('reconcileCards — 패치 한 곳에서 두 형태를 맞춘다', () =
   })
 
   it('카드와 무관한 패치는 아무것도 파생하지 않는다', () => {
-    const next = reconcileCards(state, { simType: '최고 매출형' })
+    const next = reconcileCards(state, { profileType: 'MAX_REVENUE' })
     expect(next.cards).toBe(state.cards)
-    expect(next.simType).toBe('최고 매출형')
+    expect(next.profileType).toBe('MAX_REVENUE')
   })
 })

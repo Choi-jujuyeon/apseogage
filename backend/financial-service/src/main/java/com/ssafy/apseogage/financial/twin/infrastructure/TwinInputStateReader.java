@@ -82,7 +82,14 @@ public class TwinInputStateReader {
                   WHERE t.business_id=:businessId AND t.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
                 ) a
                 """).param("businessId",scope.businessId()).param("storeId",scope.storeId()).query(String.class).single();
-        components.put("baselineAssumptions",hash(assumptions));
+        var approved=jdbc.sql("""
+                SELECT a.assumption_version FROM financial.twin_approved_assumption a
+                JOIN financial.financial_twin_version v USING(twin_version_id)
+                JOIN financial.financial_twin t USING(financial_twin_id)
+                WHERE t.business_id=:businessId AND t.store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+                ORDER BY v.version_no DESC LIMIT 1
+                """).param("businessId",scope.businessId()).param("storeId",scope.storeId()).query(String.class).optional();
+        components.put("baselineAssumptions",approved.orElseGet(()->hash(assumptions)));
         components.put("baselineSettlementTerms",hash(rows(scope,"""
                 SELECT concat(s.store_id,':',s.pos_source_id,':',s.bank_source_id) AS id,s.store_id,s.bank_source_id,s.version,s.status,s.approved_rate,s.approved_lag_days,
                     s.decided_at AT TIME ZONE 'UTC' AS decided_at,s.decided_by
@@ -92,6 +99,14 @@ public class TwinInputStateReader {
                 .forecast(java.time.Instant.EPOCH,java.util.List.of(),Map.of()).modelVersion()));
         String encoded = json.writeValueAsString(components);
         return new State(hash(encoded), encoded, accounts);
+    }
+
+    public State withApproved(State state,String contentHash) {
+        var components=new TreeMap<String,String>();
+        json.readTree(state.components()).properties().forEach(e->components.put(e.getKey(),e.getValue().asString()));
+        components.put("baselineAssumptions",contentHash);
+        String encoded=json.writeValueAsString(components);
+        return new State(hash(encoded),encoded,state.accounts());
     }
 
     public String reason(String previousComponents, State current) {

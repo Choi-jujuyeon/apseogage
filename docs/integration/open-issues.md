@@ -184,6 +184,235 @@ OI-050 은 `external_record_id` 를 그대로 내기로 했다. 나중에 `sourc
 
 ---
 
+### OI-064 · `classification_evidence` 를 쓰는 코드가 없어 FR-NORM-011 의 "근거" 를 낼 수 없다 (2026-09-16, BE-014)
+
+| | |
+| --- | --- |
+| 성격 | 요구사항 부분 미충족. 컬럼은 있고 값이 없다 |
+| 막히는 작업 | 없음 — TX-10 은 신뢰도까지 낸다 |
+| 결정권자 | 박상은 (AI-007) + API 계약 리뷰어 |
+| 기한 | AI 분류를 켜기 전 |
+| 영향 | `TX-10` 응답 · FR-NORM-011 · FR-NORM-013 |
+
+FR-NORM-011 의 인수조건이 "AI 분류 사용 시 **신뢰도와 근거**를 표시하고 사용자 확인을
+받아야 한다" 다. 둘 중 하나만 낼 수 있다.
+
+| 축 | 컬럼 | 값이 있나 | TX-10 이 내나 |
+| --- | --- | --- | --- |
+| 신뢰도 | `cash_flow_event.classification_confidence` | 아직 없다 (AI-007 이 채운다) | 낸다 |
+| 근거 | `cash_flow_event.classification_evidence` JSONB | 없다 | **내지 않는다** |
+
+`classification_evidence` 는 V1 에 있고 주석이 "FR-NORM-011 / FR-NORM-013 분류 근거.
+사용자가 거래별 근거를 보고 확인한다" 다. 그런데 **쓰는 코드가 하나도 없다.**
+
+```
+$ grep -rn 'classification_evidence\|classificationEvidence' .../financial --include=*.java
+CashFlowEventEntity   : 필드 매핑만
+CashFlowEventRepository: javadoc — "넣지 않는다"
+(INSERT/UPDATE 0건)
+```
+
+**BE-014 가 TX-10 에서 이 값을 내지 않은 이유는 형태가 정해진 적이 없어서다.** JSONB 이고
+안에 무엇이 들어갈지 아무도 쓰지 않았다. 지금 그대로 통과시키면 응답 형태를 정의하지 않은
+채 계약에 올리는 것이 되고, 사용자 입력이나 거래처명이 섞여 나올 위험도 판단할 수 없다
+(NFR-006).
+
+정해야 할 것 둘이다.
+
+1. **`classification_evidence` 의 형태.** AI-007 이 무엇을 담는지가 먼저다 — 규칙 이름인지,
+   비교한 과거 거래 목록인지, 모델 출력 원문인지에 따라 마스킹 요구가 달라진다
+2. **TX-10 이 그것을 그대로 낼지 요약할지.** 그대로 내면 AI 출력 형태가 공개 계약이 된다
+
+BE-014 는 낼 자리만 비워 뒀다. 형태가 정해지면 `TX-10` 응답의 `classification` 아래에
+키 하나를 더하면 된다 — 지금 구조를 바꾸지 않는다.
+
+---
+
+### OI-065 · 증분 수집을 누가 언제 거는지 정해지지 않았다 (2026-09-16, BE-005)
+
+| | |
+| --- | --- |
+| 성격 | **기능이 있는데 부르는 주체가 없다.** 구현은 끝나 있다 |
+| 결정권자 | 김민서 (수집) + 박재명 (배포 단위·스케줄러 배치) |
+| 기한 | FE-003·FE-004 가 수집 화면을 붙이기 전. 늦어도 REAL 제공자 경로를 열기 전 |
+| 영향 | FR-DATA-003 · `SYNC-01` · 외부 API 호출 빈도 · `data_source.collection_end_at` 신선도 |
+
+증분 수집은 동작한다. 접수(`SyncJobIntake`)가 마지막 수집 지점부터 범위를 잡고, 워커가 그
+구간을 가져오고, 겹치는 거래는 `source_record` 유니크가 흡수한다. BE-005 가 그 경로를
+테스트로 고정했다 (`IncrementalSyncTest`).
+
+**그런데 증분 Job 을 만드는 주체가 없다.** `QueuedSyncDispatchScheduler` 는 이미 `QUEUED` 인
+Job 만 집어간다(`findDataSourceIdsWithQueued`). 누군가 `SYNC-01` 을 불러야 증분이 돈다.
+
+```
+$ grep -rn 'SyncType.INCREMENTAL' backend/*/src/main --include=*.java
+SyncJobIntake.java:192   ← 접수 필터 한 곳뿐
+```
+
+**계약이 주체와 주기를 정하지 않았다.**
+
+| 근거 | 무엇을 말하나 |
+| --- | --- |
+| FR-DATA-003 | "**시스템은** 마지막 성공 지점 이후의 신규 거래만 증분 수집해야 한다" — 주어는 시스템인데 주기가 없다 |
+| FR-DATA-003 인수조건 | "같은 외부 거래가 재수집되어도 중복 저장되지 않는다" — 멱등만 말한다 |
+| `sync.md` §1 | "이후에는 마지막 성공 지점 이후의 신규 거래만 증분 수집" — 시점·주체가 없다 |
+| `ds.md` DS-04 | 응답 `nextAction` 이 **항상 `START_INCREMENTAL_SYNC`** — 호출자가 건다는 뜻이다 |
+| 문서 전체 | "자동 수집" · "수집 주기" · "정기 동기화" 를 정한 문장이 없다 |
+
+DS-04 의 `nextAction` 이 계약에 있는 유일한 트리거 규정이고, 그것은 클라이언트가 건다.
+
+**BE-005 가 스케줄러를 만들지 않은 이유는 주기 값에 근거가 없어서다.** 임의로 고른 숫자
+하나가 전 사업장의 외부 API 호출 빈도를 정하게 되고, SSAFY 호출 한도(OI-007 계열)와
+`SYNC_ALREADY_RUNNING`(409) 정책까지 그 값에 딸려 온다. 2 SP 도 안 되는 티켓이 낼 판단이
+아니다.
+
+정해야 할 것 넷이다.
+
+1. **주체** — 서버 스케줄러인가, FE 가 화면 진입 시 거는가, 둘 다인가
+2. **주기** — 서버가 건다면 얼마마다인가. 사업장 수 × 소스 수 × 제공자 호출 한도로 정해야 한다
+3. **겹침 정책** — 진행 중인 Job 이 있으면 건너뛰는가, 큐에 쌓는가. 지금 접수는 409 다
+4. **배포 단위** — 켠다면 `application-batch.yml` 이다 (기본 꺼짐, OI-044 의 선례)
+
+지금 상태로 두면 증분은 DS-04 재연결 직후에만 돈다. 그것이 의도라면 이 OI 를 그렇게 닫으면
+된다 — 없는 기능이 아니라 **부르는 쪽이 정해지지 않은 기능**이라는 것이 요점이다.
+
+### OI-066 · `sync.md` §3.1 은 upsert 를 적는데 구현은 INSERT 전용이다 (2026-09-16, BE-005)
+
+| | |
+| --- | --- |
+| 성격 | **계약과 구현의 불일치.** 지금은 드러나지 않는다 — 갱신할 값 자체가 안 온다 |
+| 결정권자 | 김민서 + API 계약 리뷰어 |
+| 기한 | REAL 제공자 경로를 열기 전, 또는 취소·정정을 주는 제공자가 들어올 때 |
+| 영향 | `sync.md` §3.1 · `source_record.record_status` · FR-DATA-011 |
+
+계약은 이렇게 적는다.
+
+> 동일 키를 upsert하고 새 거래 건수를 늘리지 않는다. **취소·정정 필드는 최신 제공자 버전으로
+> 갱신한다.**
+
+**구현은 INSERT 전용이다.** 중복이면 `SyncJobWorker.storeOneByOne` 이 `duplicate_count` 를
+올리고 `backfill` 이 빠진 `cash_flow_event` 만 채운다. 기존 행의 필드를 갱신하지 않는다.
+
+**갱신할 값이 없다.** 포트에도 제공자 응답에도 취소·정정 필드가 없다.
+
+| 자리 | 취소·정정 필드 |
+| --- | --- |
+| `NormalizedTransaction` | 없다 — `externalRecordId` · `occurredAt` · `direction` · `amount` · `balanceAfter` · `description` · `counterpartyName` · `metadata` |
+| `inquireTransactionHistoryList` 응답 (capability-matrix §2.3) | 없다 — `transactionUniqueNo` · 날짜 · 시각 · 유형 · 금액 · 잔액 · 적요 · 메모 |
+
+그래서 지금 구현이 계약을 어기고 있다기보다 **계약이 아직 근거 없이 앞서 있다.**
+지금 upsert 를 만들면 무엇을 갱신할지 정할 수 없고, 억지로 만들면 근거 없는 값이 된다.
+
+**같은 자리에 두 번째 증상이 있다.** `source_record.record_status` 의 네 값이 어디서도 쓰이지
+않는다.
+
+```
+$ grep -rn "'UPDATED'|'CANCELED'|'REVERSED'|'AMOUNT_MISMATCH'" backend/financial-service/src/main --include=*.java
+(0건 — CoupangEatsStatementParser 의 오류 코드 문자열 하나를 빼면 없다)
+```
+
+V1 주석이 이 값들을 "기획서 §18 Reconciliation 판정" 으로 정의해 뒀다. 허용값은 있는데 쓰는
+코드가 없는 상태이고, **BE-014 직전의 `FAILED` 와 같다** — 그쪽은 BE-014 가 실제로 쓰기
+시작하면서 닫혔다 (OI-052).
+
+**OI-052 와 다른 문제다.** 그쪽은 `RECEIVED`/`NORMALIZED` 가 경로마다 다른 뜻을 갖는 의미
+불일치이고, 이쪽은 Reconciliation 판정 네 값이 아예 쓰이지 않는 것과 그 원인이 제공자 응답에
+있다는 것이다. 먼저 OI-052 에 덧붙일 수 있는지 확인했고 담기지 않아 새로 등록한다.
+
+정해야 할 것 셋이다.
+
+1. **계약을 현실에 맞출 것인가, 현실을 계약에 맞출 것인가.** SSAFY 가 취소·정정을 주지 않는
+   것이 확정이면 §3.1 의 그 문장에 "제공자가 줄 때" 라는 조건을 달아야 한다
+2. **준다면 어느 필드인가.** 포트(`NormalizedTransaction`)에 필드를 더하는 일이고 그것은
+   field-mapping §3 의 변경이다 — 변환 판(`mappingVersion`)을 올려야 한다
+3. **Reconciliation 네 값을 누가 쓰는가.** 쓰는 티켓이 없으면 V1 주석의 그 문장이 계속 거짓이다
+
+### OI-067 · 대사 규칙이 계약에 정의되지 않았다 (2026-09-17, BE-016)
+
+| | |
+| --- | --- |
+| 성격 | 계약 공백. 구현이 임의 기본값을 쓴다 |
+| 막히는 작업 | 없음 — BE-016 이 값을 정하고 돌고 있다 |
+| 결정권자 | 기획 + API 계약 리뷰어 (`set.md` 담당 김민서) |
+| 기한 | `SET-02` 를 화면에 붙이기 전 (BE-017 · FE-008) |
+| 영향 | `settlement_match.confidence` · `match_status` · `SET-02` 응답 |
+
+`set.md` 가 "허용 오차" 를 네 번 말하면서 숫자를 한 번도 주지 않는다. 점수 계산식도, 후보가
+여럿일 때의 규칙도, 자동 확정 임계값도 없다. BE-016 이 정하지 않을 수 없어 정했고 그 값들이
+`SettlementMatchRule` 에 상수로 있다.
+
+**다섯 가지다. 앞 셋은 유도했고 뒤 둘이 임의 기본값이다.**
+
+#### 1. 금액 허용 오차 — 유도했다
+
+`round(gross_amount × 0.0025)` 다. 계수는 `SettlementEstimator.MAX_SPREAD` 와 같은 값이다.
+BE-008 이 증거들의 공제율 편차가 그 폭 이하일 때만 "안정적 패턴" 으로 인정하므로, 이
+코드베이스가 이미 "이 폭 안의 흔들림은 같은 공제율로 본다" 고 정해 뒀다. 그것을 금액으로
+환산했다.
+
+차이가 0원이면 `MATCHED`, 0원이 아니고 허용 오차 이내면 `AMOUNT_MISMATCH`(자동 확정 안 함),
+넘으면 후보가 아니다. **0원을 기본으로 잡은 것은 예정액이 결정적 정수이기 때문이다** —
+`SettlementEstimator.project` 가 `gross − HALF_UP(gross × rate)` 로 계산하고 반올림이 한
+번뿐이라 승인 공제율이 맞으면 입금액과 정확히 같아야 한다.
+
+**정해야 할 것** — `set.md` 가 숫자를 준다면 그쪽이 정본이 된다. 특히 제공자가 원 단위
+절사를 하는 경우 0원 기본이 맞는지.
+
+#### 2. 후보가 여럿일 때 — 유도했다
+
+최고 점수가 유일하면 확정하고, 동점이면 아무것도 고르지 않는다. 한 입금이 여러 예정의 최고
+후보가 되는 경우도 같다 — 그 예정들을 전부 미대사로 둔다.
+
+새 규칙이 아니다. 이 코드베이스가 같은 것을 세 층에서 이미 쓴다 —
+`SettlementEstimator.estimate` 의 `matches.size() != 1 → continue` 와
+`proposals.size() > 1 → AMBIGUOUS`, `PendingSettlementExpectationReader` 의
+`assumptionCount != 1`. BE-016 은 네 번째 층이다.
+
+#### 3. 자동 확정 임계값 — 절반은 유도, 절반은 임의
+
+`diff == 0` 그리고 `|lagDelta| ≤ 1` 일 때만 자동 확정한다. 앞은 1번에서 나오고 뒤가 아래
+4번과 짝이다.
+
+#### 4. 시차 폭 `LAG_WINDOW_DAYS = 3` — **임의 기본값이다**
+
+계약이 준 유일한 날짜 크기가 FR-REC-007 과 `set.md` SET-02 의 "2~3일" 이라 그 크기를
+빌려 왔다. **다만 축이 다르다** — 그 2~3일은 POS 발생 → 계좌 입금이고 승인 지연일이 이미
+그것을 담고 있다. BE-016 이 보는 것은 예정일 기준 흔들림이다. 주말·공휴일로 입금이 하루
+이틀 밀리는 것을 담으려면 이 정도가 필요하다고 봤을 뿐 근거가 없다.
+
+**정해야 할 것** — 예정일 기준으로 며칠까지를 같은 정산으로 볼 것인가. 달력(휴일)을 반영할
+것인가.
+
+#### 5. 점수 계산식 — **임의 기본값이다**
+
+`0.5 × 금액점수 + 0.5 × 시차점수` 다. 금액과 날짜 중 어느 쪽이 더 중요한지 정한 문서가
+없어 같게 뒀다.
+
+`set.md` SET-02 의 예시 `score: 0.92` 는 **재현하지 않는다.** 그 예시는 금액이 정확히 같아
+어떤 식이든 금액 점수가 1.0 인데, 0.92 가 나오려면 시차 점수가 0.84 여야 하고 그 값을 낼
+근거가 없다. 예시를 계약으로 삼지 않았다.
+
+**점수는 판정에 쓰지 않는다.** 자동 확정은 금액과 시차가 직접 가르고 점수는 `SET-02` 가
+후보를 정렬해 보여 줄 때 쓴다. 임의 기본값인 가중치가 돈의 판정 기준이 되면 안 된다.
+
+**정해야 할 것** — 계산식과 가중치. 또는 점수를 계약에서 빼는 것.
+
+#### 곁들여 나온 것 둘
+
+**`match_status = 'UNMATCHED'` 는 이 스키마에서 쓸 수 없다.** `settlement_match` 의 FK
+둘(`settlement_expectation_id` · `actual_cash_flow_event_id`)이 다 `NOT NULL` 이라 입금이
+없는 행을 만들 수 없다. 미대사는 입금이 없는 상태이므로 그 테이블에 담기지 않는다.
+BE-016 은 `settlement_expectation.settlement_status` 에 담는다. V1 주석이 FR-REC-005 를
+인용하고 있어 계약 의도가 남아 있으므로 값을 지우지는 않았다.
+
+**`PARTIAL`(분할 입금) 판정 규칙이 없다.** `set.md` SET-03 의 `reason` 예시가 "배달 정산
+분할 입금" 이라 계약이 분할을 알고는 있는데 "어디까지가 한 정산인가" 를 정한 문장이 없다.
+BE-016 은 만들지 않는다. V21 의 유니크를
+`(settlement_expectation_id, actual_cash_flow_event_id)` 로 잡아 뒀으므로 규칙이 정해지면
+스키마를 바꾸지 않고 넣을 수 있다.
+
+---
+
 ### OI-061 · 식별자 없는 대출은 재수집마다 행이 늘어난다 (2026-09-16, BE-006)
 
 | | |
@@ -515,12 +744,12 @@ REAL 을 열 때 이 둘을 같이 정한다.
 즉 **지금 이 API 는 사용자가 요청한 것과 다르게 동작한다.** 그 사실을 여기 남긴다.
 결정할 것: MVP 이후 물리 삭제를 구현할 것인가, 아니면 `keepData` 를 계약에서 뺄 것인가.
 
-### OI-029 · `collectionGaps` 의 `NO_SOURCE_DATA` 는 BE-005 범위다 (BE-003 이 내지 않는다)
+### OI-029 · `collectionGaps` 의 `NO_SOURCE_DATA` 는 BE-005 범위다 — **구현됨 (2026-09-16, BE-005 · V20)**
 
 | | |
 | --- | --- |
-| 결정권자 | 김민서 |
-| 기한 | BE-005 (수집) 착수 시 |
+| 결정권자 | 김민서 — **확정 (2026-09-16)** |
+| 기한 | BE-005 (수집) 착수 시 — 지켰다 |
 | 영향 | DS-01·DS-03 응답의 `collectionGaps[].reason` 완전성 |
 
 `ds.md` 는 `PROVIDER_LIMIT / CONNECTION_FAILED / NO_SOURCE_DATA` 세 사유를 정의하는데,
@@ -536,6 +765,37 @@ BE-003 은 **마이그레이션을 만들지 않기로 했으므로** 두 사유
 | `NO_SOURCE_DATA` | **내지 않는다** — 없는 근거로 사유를 붙이지 않는다 |
 
 BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션과 함께 이 사유를 추가한다.
+
+**저장하기로 했다 (2026-09-16 · S15P21A308-235 / BE-005).**
+
+`V20__financial_account_opened_at.sql` 이 `financial_account.opened_at DATE` 를 더하고,
+`insertMissing` 이 새 계좌에, `recordOpenedAt` 이 기존 계좌에 값을 넣는다. 값은 이미 들어오고
+있었다 — `SsafyFinancialAccountAdapter` 의 `accountCreatedDate` 와 Seed fixture 가 둘 다
+`NormalizedAccount.openedAt` 을 채우는데 저장할 자리가 없어 버려지고 있었다.
+
+`ds.md` 는 고치지 않았다. 세 사유가 처음부터 계약에 있었고 구현이 그것을 따라간 것이다.
+
+**닫기로 한 이유는 지금 상태가 틀린 값을 내고 있어서다.** `PROVIDER_LIMIT` 의 유도가
+`[36개월 하한, collection_start_at)` 이라 **계좌가 아직 없던 기간까지 "제공자가 주지 않았다"
+로 표시한다.** 사용자는 고칠 것이 없는 문제를 두고 제공자나 연결을 의심하게 된다.
+두 사유를 나누는 값어치가 여기 있다 — 제공자 미제공은 다른 경로로 보완할 여지가 있고,
+개설 전 구간은 아무도 할 수 있는 것이 없다.
+
+| 사유 | BE-005 이후 유도 |
+| --- | --- |
+| `NO_SOURCE_DATA` | `[36개월 하한, opened_at)` — 개설일을 아는 소스에서만 |
+| `PROVIDER_LIMIT` | `[max(36개월 하한, opened_at), collection_start_at)` |
+| `CONNECTION_FAILED` | 그대로 |
+
+**기존 행을 backfill 하지 않는다.** 마이그레이션이 채울 값이 DB 안에 없고, 마이그레이션에서
+제공자를 부르지 않는다. 대신 다음 수집이 `opened_at IS NULL` 인 행에만 채운다. 그래서
+`NO_SOURCE_DATA` 는 **해당 소스를 한 번 더 수집한 뒤부터** 나온다. 그 전까지의 gap 은
+BE-003 시절과 같다 — 덜 정확할 뿐 틀린 값은 아니다. 확보하지 못한 구간이라는 사실은 참이고
+이유를 아직 특정하지 못한 것이다.
+
+**개설일을 모르는 계좌가 하나라도 섞인 소스는 이 사유를 내지 않는다.** 아는 계좌만 보고
+경계를 잡으면 모르는 계좌가 더 오래된 경우 자료가 있을 수 있는 기간을 "계좌가 없었다" 로
+단정하게 된다. V20 이전 행이 실제로 그 상태다.
 
 ### OI-030 · 계좌 소유 확인 공개 식별자 접두사는 `av_` 다 — **발급 구현됨 (2026-09-11, BE-004)**
 
@@ -598,6 +858,16 @@ BE-005 가 `opened_at` 을 저장하기로 하면 그때 V2 마이그레이션�
 | 결정권자 | 기획 + BE-009 담당 |
 | 발견 | BE-013 남은 소스 착수 조사 (2026-09-15) |
 | 기한 | **재조정 필요.** "BE-015 착수 전" 은 성립하지 않는다 (위 註) |
+
+> **2026-09-17 S15P21A308-266 / BE-016 에서도 풀리지 않았다.** BE-016 의 범위는 POS ↔ 은행
+> 대사다. 배달 정산은 `settlement_expectation` 행이 아예 없어 매칭 대상이 될 수 없다 —
+> 위에 적힌 세 결핍(`sales_period_start`/`end` 가 NULL · `amounts` jsonb 의 다단 금액 선택 ·
+> 중복 식별이 배달 파서 쪽)이 그대로다. BE-009 저장 계약은 건드리지 않았다.
+>
+> **`set.md` SET-02 의 `"platform": "BAEMIN"` 이 계약과 구현이 어긋난 자리다.** 그 응답
+> 예시가 배달 대사를 전제하는데 배달은 `cash_flow_event` 자체가 만들어지지 않는다. BE-017 이
+> SET-02 를 구현할 때 이 필드에 넣을 값이 없다 — 이 OI 가 풀리기 전에는 계약 쪽에서
+> 그 필드의 조건을 적거나 예시를 바꿔야 한다.
 
 배달 정산 원본(`source_record.record_type = 'DELIVERY_SETTLEMENT'`)은 쌓이지만
 `cash_flow_event` 를 만들지 않는다. **계약이 금지하고, 만들 근거도 없다.**
@@ -662,6 +932,12 @@ BE-015 가 다루는 세 이벤트(POS 매출 · 정산 예정 · 실제 입금)
 적어 둔다.**
 
 ### OI-053 · `counterparty_name_normalized` 정규화 규칙이 없어 반복 탐지가 빈다
+
+> 2026-09-17 S15P21A308-450 / TX-01~05 후속: 사용자 승인으로 정규화 구현을 인수했다.
+> Financial 공용 MerchantNameNormalizer를 신규 계좌 변환·TX 규칙 생성·탐지에 연결하고
+> BANK_TRANSACTION mappingVersion을 2로 올렸다. 1.0.0/기존 행은 보존한다.
+> 아래 발견 당시 설명은 역사이며 규칙 미정 상태는 해소됐다. 실제 HTTP·Twin 인수 완료 여부는 후속 검증 기록을 따른다.
+
 
 | | |
 | --- | --- |
@@ -750,6 +1026,34 @@ boolean bulk = scope.isBulk() && base.counterparty() != null && !base.counterpar
 남은 것은 **값의 의미를 통일할지**다. 파일 경로가 `RECEIVED` 로 시작하도록 바꾸면 세 경로가
 같은 뜻을 쓰게 되지만, 이미 쌓인 행의 상태를 고쳐야 하고 BE-009 계약의 문장도 바뀐다.
 판정에 쓰지 않기로 한 이상 급하지 않다.
+
+**네 번째 값이 생겼다 (2026-09-16 · S15P21A308-265 / BE-014).**
+변환기가 거부한 원본을 `record_status = 'FAILED'` 로 전이한다. 티켓의 처리·권한·예외가
+"변환 실패 원본은 오류 상태로 보존한다" 인데 그때까지 그 값을 쓰는 코드가 서비스 전체에
+없었다 — 실패 행은 `RECEIVED` 로 남고 사유는 로그에만 있었다.
+
+| 경로 | 삽입 시 | 변환 성공 | 변환 거부 |
+| --- | --- | --- | --- |
+| 계좌 | `RECEIVED` | `NORMALIZED` | **`FAILED`** |
+| POS 파일 | `NORMALIZED` | `NORMALIZED` (그대로) | **`FAILED`** |
+| 배달 정산 | `NORMALIZED` | 변환 경로 없음 (OI-055) | 해당 없음 |
+
+**이 값이 재시도를 멈추지 않는다.** 이 OI 가 이미 확정한 것 — 판정 기준은 `record_status` 가
+아니라 `cash_flow_event` 부재다 — 가 그대로 적용된다. 스윕은 `FAILED` 행도 계속 집어가고,
+다음에 성공하면 `NORMALIZED` 로 올라간다. `markNormalized` 의 조건이 그래서
+`record_status IN ('RECEIVED','FAILED')` 다.
+
+POS 파일 원본이 `NORMALIZED` → `FAILED` 로 내려가는 것이 이 OI 의 의미 불일치를 한 겹
+늘린다. 그 경로에서 `NORMALIZED` 는 "명세 형태로 파싱했다" 는 뜻이고 그 사실은 여전히
+참인데 값은 `FAILED` 가 된다. 그래도 그렇게 한 이유는 실제로 거부되는 경우가 그 경로에
+있기 때문이다 — field-mapping §7.1 의 "순매출이 음수인 날". `RECEIVED` 만 허용하면 그
+경우를 놓친다. 파싱 결과는 `pos_daily_sales` 행이 말한다.
+
+**값의 의미를 통일할지는 여전히 미결이다.** BE-014 가 그것을 정하지 않았다. 통일한다면
+`FAILED` 가 "변환 실패" 하나를 뜻하게 되므로 지금 쓰는 방식과 어긋나지 않는다.
+
+사유는 담지 않았다. `source_record` 에 `failure_reason` 컬럼을 더하는 것은 사유 형식을
+계약으로 만드는 일이고, 그 결정은 이 티켓 범위 밖이다 (field-mapping §0.3).
 
 ### OI-051 · `Direction` enum 이 세 곳에 흩어질 수 있다
 
@@ -871,6 +1175,23 @@ CHECK 제약을 더하고, 엔티티 매핑을 되돌리는 것이 한 묶음이
 2 SP 티켓이 낼 판단이 아니다. 대신 쓰는 쪽을 늘리면서 무엇을 왜 골랐는지 여기 적는다.
 
 ### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**353 로컬 수정·장애 주입 검증, 배포 미검증**)
+
+> **2026-09-17 S15P21A308-266 / BE-016 보완.** 353 이 풀을 다섯으로 나눴지만 **셋이 아직
+> 기본 풀에 남아 있다.** 직접 세어 확인했다 — 전용 풀로 나간 것은
+> `OutboxPublishScheduler`(`financialOutboxScheduler`) ·
+> `QueuedSyncDispatchScheduler`(`financialSyncScheduler`) ·
+> `SyncLeaseRecoveryScheduler`(`financialRecoveryScheduler`) ·
+> `TwinRefreshScheduler`(`financialTwinScheduler`) 넷이고, 기본 풀(`taskScheduler`)에 남은
+> 것이 `SettlementExpectationScheduler` · `CashFlowNormalizationScheduler` ·
+> `TwinBuildRecoveryScheduler` 셋이다. 전부 `poolSize = 1` 이다.
+>
+> BE-016 의 `SettlementMatchScheduler` 가 **기본 풀의 네 번째**로 들어온다. 전용 풀을 만들지
+> 않은 이유는 `SchedulingConfig` 가 공용 설정이고 353 이 정한 분리 기준이 "외부 수집·Kafka
+> 대기가 복구·정규화를 점유하지 않게" 인데 정산 계열 스윕이 그 보호 대상이 아니어서다.
+>
+> **표현 정정.** `SettlementExpectationScheduler` javadoc 이 "세 번째 스윕이 같은 슬롯" 이라
+> 적고 있었는데 353 이후로는 전체의 세 번째가 아니라 **기본 풀의 세 번째**다. 그 javadoc 을
+> 같이 고쳤다.
 
 2026-09-16 S15P21A308-353 / INF-006-1, NFR-015·016: Financial 내부의 Outbox 발행·금융 수집·lease 복구를 각각 전용 스케줄러로 분리하고 파일 정규화는 별도 기본 스케줄러를 쓴다.
 실제 Spring 스케줄러에 Outbox/수집 대기를 주입한 2개 검사에서 복구·정규화·나머지 작업의 실행을 확인했다.

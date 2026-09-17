@@ -28,6 +28,8 @@ x-jvm-env: &jvm-env
 # Credential 을 gateway·auth·simulation 컨테이너에 주지 않는다 —
 # 그 컨테이너들은 외부 금융 API 를 부르지 않는다.
 x-financial-integration-env: &financial-integration-env
+  # Explicit fixture version; shared by Financial API and batch.
+  SEED_VERSION: ${SEED_VERSION-1.0.0}
   # S15P21A308-240 / BE-009: API 원본 저장과 Batch 재조회에 같은 Private Bucket을 사용한다.
   AWS_REGION: ${AWS_REGION:-ap-northeast-2}
   S3_BUCKET_NAME: ${S3_BUCKET_NAME:-apseogage-import}
@@ -316,8 +318,13 @@ services:
       CI_HASH_SECRET: ${CI_HASH_SECRET:-}
       # 한 사람이 같은 휴대폰으로 테스트 계정을 여러 개 만들 때만 true (OI-041).
       PORTONE_SHARED_CI_TEST_MODE: ${PORTONE_SHARED_CI_TEST_MODE:-false}
-      # 메일 발송(S15P21A308-416) 전까지만 true. 켜면 계정 열거 방지가 무력화된다.
+      # 메일 서버를 안 붙인 채로도 재설정을 확인하고 싶을 때만 true. 켜면 계정 열거 방지가 무력화된다.
       PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE: ${PASSWORD_RESET_EXPOSE_TOKEN_TEST_MODE:-false}
+      # 비밀번호 재설정 메일 발송 (S15P21A308-452). 비어 있으면 기동은 정상이고 발송만 실패한다.
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-smtp.gmail.com}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
     ports:
       # 로컬에서 IDE·psql 로 붙기 위해서만 연다. 운영(prod)에서는 열지 않는다.
       - "${AUTH_PORT:-8084}:8084"

@@ -312,8 +312,8 @@ function ScopedEditor({
           policyInput?.version === doc.scenarioVersion
             ? policyInput.type
             : doc.operatingPolicy?.profileType === 'MAX_REVENUE'
-              ? '최고 매출형'
-              : '지키기형'
+              ? 'MAX_REVENUE'
+              : 'KEEP_RESERVE'
         }
         onDraftChange={(type: string, percent: number) =>
           setPolicyInput({ version: doc.scenarioVersion, type, percent })
@@ -519,7 +519,9 @@ function LivePlacement({
               labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
               locks: Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
             }}
-            type={draft.operatingPolicy?.profileType === 'MAX_REVENUE' ? '최고 매출형' : '지키기형'}
+            type={
+              draft.operatingPolicy?.profileType === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE'
+            }
             pct={(draft.operatingPolicy?.reserveRatio ?? 0) * 100}
             draftName={draft.name}
             onBack={onBack}

@@ -134,7 +134,7 @@ public class DataSourceAssembler {
 				account == null ? null : account.currentBalance(),
 				collectedFrom,
 				collectedTo,
-				gapsOf(lowerBound, collectedFrom, rows.failedJobsBySource(id)),
+				gapsOf(lowerBound, collectedFrom, openedBoundary(accounts), rows.failedJobsBySource(id)),
 				rows.recordCountBySource(id),
 				source.lastSuccessAt(),
 				errorOf(source),
@@ -202,12 +202,58 @@ public class DataSourceAssembler {
 				view.collectedFrom().withDayOfMonth(1), view.collectedTo().withDayOfMonth(1)) + 1;
 	}
 
+	/**
+	 * 이 소스의 계좌가 존재하기 시작한 날. 모르면 {@code null} 이다 (BE-005 · V20 · OI-029).
+	 *
+	 * <h2>하나라도 모르면 전체를 모르는 것으로 본다</h2>
+	 * 계좌가 여럿인 소스에서 개설일을 아는 계좌만 보고 경계를 잡으면, 모르는 계좌가 더 오래된
+	 * 경우 <b>실제로 자료가 있을 수 있는 기간을 "계좌가 없었다" 로 단정하게 된다.</b>
+	 * V20 이전 행은 {@code null} 이라 이 상황이 실제로 생긴다.
+	 *
+	 * <p>계좌 행이 없으면 {@code null} 이다. 아직 수집이 계좌를 만들지 않은 소스이고,
+	 * 그 소스에 대해 개설 전 구간을 말할 근거가 없다.
+	 *
+	 * <p>여럿이면 <b>가장 이른</b> 개설일이다. 그중 하나라도 있던 날부터는 자료가 있을 수 있다.
+	 */
+	private static LocalDate openedBoundary(List<FinancialAccountEntity> accounts) {
+		if (accounts.isEmpty()) {
+			return null;
+		}
+		LocalDate earliest = null;
+		for (FinancialAccountEntity account : accounts) {
+			if (account.openedAt() == null) {
+				return null;
+			}
+			if (earliest == null || account.openedAt().isBefore(earliest)) {
+				earliest = account.openedAt();
+			}
+		}
+		return earliest;
+	}
+
 	private static List<CollectionGap> gapsOf(LocalDate lowerBound, LocalDate collectedFrom,
-			List<SyncJobEntity> failedJobs) {
+			LocalDate openedAt, List<SyncJobEntity> failedJobs) {
 
 		List<CollectionGap> gaps = new ArrayList<>();
 
-		CollectionGap providerLimit = CollectionGap.providerLimit(lowerBound, collectedFrom);
+		// 개설일보다 앞선 자료가 실제로 있으면 그 앞까지만 "계좌가 없던 기간" 이다.
+		// 둘이 어긋나는 것은 제공자 값의 문제인데, 확보한 자료가 있는 구간을 "없었다" 로
+		// 말하는 쪽이 더 나쁘다.
+		LocalDate noSourceUntil = openedAt;
+		if (noSourceUntil != null && collectedFrom != null && collectedFrom.isBefore(noSourceUntil)) {
+			noSourceUntil = collectedFrom;
+		}
+
+		CollectionGap beforeOpened = CollectionGap.beforeAccountOpened(lowerBound, noSourceUntil);
+		if (beforeOpened != null) {
+			gaps.add(beforeOpened);
+		}
+
+		// 개설일을 알면 PROVIDER_LIMIT 는 그 날부터다. 모르면 요청 하한부터이고 그것이
+		// V20 이전 계좌의 상태다 — 개설 전 구간이 이 사유에 섞여 있다.
+		LocalDate providerFrom = noSourceUntil != null && noSourceUntil.isAfter(lowerBound)
+				? noSourceUntil : lowerBound;
+		CollectionGap providerLimit = CollectionGap.providerLimit(providerFrom, collectedFrom);
 		if (providerLimit != null) {
 			gaps.add(providerLimit);
 		}

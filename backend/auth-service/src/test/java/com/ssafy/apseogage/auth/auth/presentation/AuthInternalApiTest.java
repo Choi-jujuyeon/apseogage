@@ -18,6 +18,7 @@ import com.ssafy.apseogage.auth.auth.application.LocalAuthService;
 import com.ssafy.apseogage.auth.auth.application.PasswordResetIssued;
 import com.ssafy.apseogage.auth.auth.application.PasswordResetService;
 import com.ssafy.apseogage.auth.auth.application.SessionService;
+import com.ssafy.apseogage.auth.auth.infrastructure.PasswordResetMailSender;
 import com.ssafy.apseogage.auth.auth.application.SignupResult;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
 import com.ssafy.apseogage.auth.common.api.PublicId;
@@ -58,6 +59,7 @@ class AuthInternalApiTest {
 	private LocalAuthService localAuthService;
 	private SessionService sessionService;
 	private PasswordResetService passwordResetService;
+	private PasswordResetMailSender passwordResetMailSender;
 	private MockMvc mvc;
 	private MockMvc headerlessMvc;
 
@@ -66,13 +68,14 @@ class AuthInternalApiTest {
 		localAuthService = mock(LocalAuthService.class);
 		sessionService = mock(SessionService.class);
 		passwordResetService = mock(PasswordResetService.class);
+		passwordResetMailSender = mock(PasswordResetMailSender.class);
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		PasswordResetResponseTiming responseTiming =
 				new PasswordResetResponseTiming(Duration.ZERO);
 		mvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
-						new PasswordResetController(passwordResetService, responseTiming, false))
+						new PasswordResetController(passwordResetService, passwordResetMailSender, responseTiming, false))
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
 				.defaultRequest(get("/")
@@ -82,7 +85,7 @@ class AuthInternalApiTest {
 		headerlessMvc = MockMvcBuilders.standaloneSetup(
 						new LocalAuthController(localAuthService),
 						new SessionController(sessionService),
-						new PasswordResetController(passwordResetService, responseTiming, false))
+						new PasswordResetController(passwordResetService, passwordResetMailSender, responseTiming, false))
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				.addFilters(new RequestIdFilter(), new InternalRequestHeaderFilter(clock))
 				.build();
@@ -324,7 +327,7 @@ class AuthInternalApiTest {
 	}
 
 	/**
-	 * 메일 발송(S15P21A308-416)이 붙기 전까지의 임시 경로다. 켜면 §2 계정 열거 방지가
+	 * 메일 서버를 안 붙인 로컬 환경을 위한 완화 플래그다. 켜면 §2 계정 열거 방지가
 	 * 성립하지 않는다 — 그 대가를 치르고 재설정을 확인할 수 있게 하는 것이 목적이다.
 	 */
 	@Test
@@ -336,6 +339,7 @@ class AuthInternalApiTest {
 		MockMvc testMode = MockMvcBuilders.standaloneSetup(
 						new PasswordResetController(
 								passwordResetService,
+								passwordResetMailSender,
 								new PasswordResetResponseTiming(Duration.ZERO),
 								true))
 				.addFilters(new RequestIdFilter())

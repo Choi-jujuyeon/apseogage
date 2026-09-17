@@ -48,13 +48,18 @@ it('uses exact confirmed dated months and preserves operating policy during time
 })
 it('uses the canonical persisted operating policy and preserves existing policy metadata', async () => {
   const { operatingPolicyInput } = await import('../editorInput')
-  expect(operatingPolicyInput(null, '지키기형', 30)).toEqual({
+  expect(operatingPolicyInput(null, 'KEEP_RESERVE', 30)).toEqual({
     profileType: 'KEEP_RESERVE',
     reserveRatio: 0.3,
     basis: 'BASELINE_REVENUE',
     targetMetric: 'MONTH_END_CASH_BALANCE',
     policyVersion: 'V6_20260908',
   })
-  expect(operatingPolicyInput(null, '최고 매출형', 30).reserveRatio).toBeNull()
-  expect(() => operatingPolicyInput(null, '지키기형', 95)).toThrow()
+  expect(operatingPolicyInput(null, 'MAX_REVENUE', 30).reserveRatio).toBeNull()
+  expect(() => operatingPolicyInput(null, 'KEEP_RESERVE', 95)).toThrow()
+})
+
+it('rejects display labels instead of silently selecting another policy', async () => {
+  const { operatingPolicyInput } = await import('../editorInput')
+  expect(() => operatingPolicyInput(null, '지키기형', 30)).toThrow()
 })

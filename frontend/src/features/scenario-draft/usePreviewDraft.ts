@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { createScenarioDraftStore } from './scenarioDraftStore'
 import { reconcileCards, type CardDraft, type LegacyCardFields } from './cardDraft'
+import { DEFAULT_OPERATING_POLICY, type OperatingPolicyDraft } from './operatingPolicy'
 import type { Layout } from './layoutHistory'
 import type { PreviewPlacement } from './previewPlacement'
 
@@ -13,8 +14,11 @@ export interface PreviewDraftInput extends LegacyCardFields {
    */
   cards: Record<string, CardDraft>
   spans: Layout['span'] | null
-  simType: string
-  keepPct: number
+  /**
+   * 운영 유형과 확인한 비율 (FE-013). 초안의 정본은 `KEEP_RESERVE`/`MAX_REVENUE` 코드이고
+   * 한글 라벨은 화면이 표시할 때만 파생한다 (`operatingPolicy.ts`).
+   */
+  policy: OperatingPolicyDraft
   placement: (PreviewPlacement & { basis: string }) | null
 }
 export const createPreviewInput = (amounts: Record<string, number>): PreviewDraftInput => ({
@@ -25,8 +29,7 @@ export const createPreviewInput = (amounts: Record<string, number>): PreviewDraf
   spans: null,
   plans: null,
   autos: null,
-  simType: '지키기형',
-  keepPct: 30,
+  policy: { ...DEFAULT_OPERATING_POLICY },
   placement: null,
 })
 

@@ -23,6 +23,33 @@
 | [`FIN-I19`](#fin-i19-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
 | [FIN-I20](store-onboarding.md#fin-i20--financial-매장-온보딩-상태) | 실제 매장 데이터 연결·Twin 상태 | Gateway (`STORE-01·02`) | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
+| [FIN-I31](twin-public.md#2026-09-17-승인-가정-저장-사용자-승인-범위-팀-review-유지) | 승인 입력 세트·새 Twin 원자 저장 | Gateway (`TWIN-04`) | 2026-09-17 사용자 승인 범위; 팀 REVIEW 유지 |
+| [FIN-I29](twin-public.md#fin-i29-동결-월별-상세-2026-09-17-구현-팀-review-유지) | 선택 버전 동결 월별 관측 현금 근거 | Gateway (`TWIN-07`) | 2026-09-17 사용자 승인 범위; 팀 REVIEW 유지 |
+| [`FIN-I28`](#fin-i28-이벤트-감사-추적-조회) | 이벤트 감사 추적 조회 | Gateway (`TX-10`) | `REVIEW` |
+| [`FIN-I30`](#fin-i30-거래-목록-조회) | 현재 거래 목록·필터 집계 | Gateway (`TX-01`) | 2026-09-17 S15P21A308-450 사용자 승인 구현 범위 |
+
+## [FIN-I30] 거래 목록 조회
+
+S15P21A308-450 / FR-NORM-001·002·009·011. `GET /internal/stores/{storeId}/transactions`.
+검증된 `X-User-Id`, `X-Business-Id`, `X-Store-Id`, `X-Internal-Caller`, `X-Request-Id`를 받는다.
+경로 매장과 헤더 매장이 다르면 404이며, Financial이 사업장·매장 동시 범위로 조회한다.
+쿼리·200 응답은 [승인 TX-01](../endpoints/tx.md#tx-01-거래-목록-조회)과 동일하다.
+내부 PK 대신 `eventId` 공개 식별자를 반환하며, sourceId만 제공자 원본 식별자/null이다.
+
+- from/to는 KST 날짜 양 끝 포함, 미지정 to=오늘/from=to의 3개월 전, 최대 24개월.
+- `category`는 콤마 구분 category12. page=0, size=20(최대100).
+- 현재 매장에 귀속된 거래만 조회한다. 공용 storeId=null 행은 포함하지 않는다.
+- occurredAt 또는 expectedAt의 유효 시각 내림차순, 내부 정렬 키로 동률을 고정한다. 정렬 키는 응답하지 않는다.
+- summary는 같은 필터 전체이며 페이지 합계가 아니다. POS와 계좌 사건을 현금 잔액이나 중복 제거 매출로 해석하지 않는다.
+- `UNCLASSIFIED`는 UNKNOWN/null category 또는 UNCLASSIFIED 출처다. `CONFIRMED`는 user_confirmed다.
+- last included twinVersion은 해당 매장 Twin 포함 이력의 최대 버전/null이다. 변경 반영 완료와 다르다.
+- 날짜·원본·반복 패턴·신뢰도·Twin 이력이 없으면 키를 보존한 null을 반환한다.
+- 400 VALIDATION_ERROR/INVALID_DATE_RANGE, 404 RESOURCE_NOT_FOUND. 공개 Gateway는 하류 응답 계약 오류/타임아웃을 503으로 처리한다.
+
+FIN-I16~19는 449 승인 TX-02~05를 재사용한다. 이 작업은 분류 저장·규칙·되돌리기를 재구현하지 않는다.
+Gateway는 FIN-I19의 숫자 matchCondition.storeId가 인증 범위와 같은지 확인한 뒤 공개 storeId로 바꾼다.
+응답 nullable 필드는 생략하지 않는다. 새 마이그레이션·이벤트 변경은 없다.
+FIN-I28은 현재 감사 추적에 사용 중이므로 신규 목록에 재사용하지 않는다.
 
 FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
@@ -51,6 +78,41 @@ FIN-I01·공개 TWIN 계약의 REVIEW 상태를 READY로 변경하지 않는다.
   batch에서만 활성화한다. 명시적 생성 경로의 Outbox 저장은 유지한다.
 
 ## [FIN-I01] 확정 Twin Snapshot 조회
+
+### 2026-09-17 schema 2 승인 입력 추가
+
+기존 필드와 저장된 schema 1 응답은 유지한다. 새 승인 세트가 고정된 버전만 선택
+`approvedBaseline`을 반환한다. 저장 input_snapshot은 `{observation,approvedBaseline}`이며
+관측 원천·품질·실제 누적은 observation에 별도로 고정한다. 공개 Gateway 응답은 아래 내부 문맥을 노출하지 않는다.
+
+```text
+approvedBaseline = {
+  inputVersion: 2, assumptions: ApprovedBaselineAssumptions,
+  assumptionVersion: SHA256 canonical set hash,
+  approvedByUserId, confirmedAt,
+  userId?, requestId?, minimumReserveAmount?,
+  readiness: {monthly,daily,limitations},
+  futureCash: [{sourceKey,dueDate,direction,amount,category}]
+}
+```
+
+승인자/시각은 원 세트의 확인 문맥이고 userId/requestId/reserve는 이번 명시적 계산 문맥이다.
+자동 캡처에는 후자가 없다. 새 값으로 과거 JSON을 보충하지 않는다.
+서비스의 NON_NULL 직렬화에 따라 자동 캡처의 userId/requestId/minimumReserveAmount 키는 생략된다.
+명시적 부분/준비 입력에는 세 값이 모두 고정된다. forecastBasis.assumptionVersion은
+동일한 세트 해시이며 속성/세트 행 순서·십진수 scale·복사 버전 PK·시각이 해시를 바꾸지 않는다.
+준비 상태와 dataQuality INCOMPLETE를 구분한다. 소비자는 monthly/daily 및 필요한 신뢰 문맥을 검증해야 한다.
+futureCash는 동일 버전의 잔여 현금 입력이며 기존 recurringFlows/expectedFlows를 다시 전개해 더하지 않는다.
+schema 2의 현금 sourceKey/expectedFlows.flowId는 새 버전에 복사한 source cash_flow_event.public_id(cfe_)다.
+event_<PK>/flow_<PK>는 승인 replacement reference가 아니며, 구버전에는 없는 identity를 live 조회로 채우지 않는다.
+source-known 시각이 asOf보다 늦은 행은 관측/전망 근거에 사용하지 않는다.
+
+remainingFixedCost는 당월 지급일이 확정된 미지급 FIXED 운영비만 합산하고, taxReserve는 별도 승인
+taxReserveAmount다. 세금 지급액이나 Auth minimumReserveAmount로 바꾸지 않는다. 세 구성값이 알려져 있을 때만
+availableCash=currentCash-remainingFixedCost-taxReserve다. 기존 실제 월 집계와 관측 완전성을 유지한다.
+세트 내용 변경은 ASSUMPTION_CHANGE를 한 번 만들며 같은 입력의 refresh는 새 버전을 계속 만들지 않는다.
+준비 전 저장/기간 만료 승계/실행 소비·재시도 조건은 [승인 입력 계약](../baseline-completion.md)과
+[내부 공개 자료](twin-public.md)를 함께 따른다.
 
 | 항목 | 내용 |
 |---|---|
@@ -1030,3 +1092,35 @@ SCN-03이 저장된 내부 base Twin 참조를 공개 버전 번호로 해석하
 누락·다른 business/store·매장 헤더 없음은 404다. readiness를 주장하거나 변경하지 않는다.
 Simulation은 외부 schema SQL을 실행하지 않으며 Gateway는 내부 PK를 공개하지 않는다.
 정식 FIN-I 번호/READY 합의는 별도다. [306 구현 계약](../../specs/2026-09-17-scenario-public-execution-fe013.md).
+
+---
+
+## [FIN-I28] 이벤트 감사 추적 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-10`](../endpoints/tx.md) |
+| 요구사항 | FR-NORM-001 · FR-NORM-008 · FR-NORM-011 |
+
+```
+GET /internal/stores/{storeId}/transactions/{transactionId}/audit
+```
+
+`businessId` 는 경로가 아니라 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2).
+
+응답 본문은 `TX-10` 과 같다. 정규화 이벤트 한 건의 **원본 · 변환 규칙과 판 · 분류 근거 · 얼려진 Twin 스냅샷**을 낸다.
+
+내부 PK 를 내지 않는다. 연결은 `data_source.public_id`, Twin 버전은 `financial_twin_version.public_id` 로 나간다. 계좌번호 원문은 어느 경로로도 나가지 않는다 (`NFR-006`).
+
+`transformation` 과 `origin` 은 없을 수 있다 — 각각 BE-014 이전 변환 행과 원본 없는 이벤트(`BE-011`)다. **키를 유지하고 값을 `null` 로 낸다** (`tx.md` §6, `S15P21A308-449`). 빈 객체 `{}` 는 내지 않는다. 둘이 함께 `null` 일 때의 구분은 `tx.md` §4.1 에 있다.
+
+**경로의 `storeId` 는 범위 조건이다.** 그 매장의 이벤트와 사업장 공용 이벤트(`store_id` 가 NULL)만 낸다. 스냅샷도 요청 매장의 Twin 과 사업장 공용 Twin 만 본다 — 공용 이벤트가 여러 매장 Twin 에 복사되므로 매장을 걸지 않으면 다른 매장 Twin 의 버전 공개 ID 가 실린다.
+
+**경로의 `storeId` 와 `X-Store-Id` 가 다르면 `404` 다.** 이 서비스의 다른 매장 범위 내부 계약과 같다 (`FIN-I` 의 분류·패턴·정산 계열). 조회 조건은 경로 값을 쓰므로 이 검사가 없으면 헤더가 매장 B 인 호출자가 매장 A 경로로 물어 매장 A 의 데이터를 받는다 — 범위 조건만으로는 걸리지 않는다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `401` | 필수 문맥 헤더 없음 (fail-closed) |
+| `404` | `RESOURCE_NOT_FOUND` — 없는 이벤트 · 타 사업장 · **같은 사업장 다른 매장** · **경로와 `X-Store-Id` 불일치** |

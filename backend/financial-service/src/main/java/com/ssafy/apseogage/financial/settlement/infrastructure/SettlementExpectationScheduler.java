@@ -22,8 +22,15 @@ import org.springframework.stereotype.Component;
  * 없는 원본은 이 조회에 안 잡히고 다음 주기에 잡힌다.
  *
  * <h2>실행 슬롯</h2>
- * {@code @Scheduled} 기본 풀이 1스레드라 Outbox 발행이 블록하면 이 스윕도 멈춘다 (OI-048).
- * 세 번째 스윕이 같은 슬롯에 들어온 것이라 그 항목의 근거가 하나 늘었다.
+ * {@code @Scheduled} 기본 풀이 1스레드라 그 풀의 다른 작업이 블록하면 이 스윕도 멈춘다
+ * (OI-048).
+ *
+ * <p><b>2026-09-17 정정.</b> 원래 "세 번째 스윕이 같은 슬롯" 이라고 적었는데 353(INF-006-1)이
+ * 풀을 다섯으로 나눈 뒤로는 그 표현이 정확하지 않다. Outbox·수집·복구·Twin 은 전용 풀로
+ * 나갔고 기본 풀({@code taskScheduler})에 남은 것이 셋이다 — 이것과
+ * {@code CashFlowNormalizationScheduler} · {@code TwinBuildRecoveryScheduler} 다.
+ * <b>전체의 세 번째가 아니라 기본 풀의 세 번째</b>이고, BE-016 의
+ * {@code SettlementMatchScheduler} 가 네 번째로 들어온다.
  */
 @Component
 @ConditionalOnProperty(name = "apseogage.settlement.expectation-scheduler.enabled", havingValue = "true")
