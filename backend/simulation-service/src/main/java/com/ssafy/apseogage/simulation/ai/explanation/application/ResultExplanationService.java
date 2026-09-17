@@ -173,7 +173,7 @@ public class ResultExplanationService {
 
 			// 4~5. 추출·대조. 전부 아니면 전무다 (FR-AI-010).
 			VerificationResult verification =
-					verifier.verify(draft.toVerifiable(), metrics, timepoints);
+					verifier.verify(draft.toVerifiable(), metrics, timepoints, quoted(found));
 			lastVerification = verification;
 
 			// 6. 안전정책. 숫자가 맞아도 해서는 안 되는 말이 있다 (FR-AI-009·011·012).
@@ -228,6 +228,20 @@ public class ResultExplanationService {
 				// 폐기된 문장의 한계 문구는 근거가 없다. 함께 버린다.
 				List.of(),
 				DISCARDED_NOTICE, lastVerification);
+	}
+
+	/**
+	 * 모델에게 "그대로 인용하라"고 준 문장들.
+	 *
+	 * <p>개선안의 바꿀 것({@code change})은 Engine 이 저장한 문구를 그대로 옮긴 것이다
+	 * (BR-013). 그 안에 든 달("장비 구매 실행을 2026-12 로 이동")은 모델이 지어낸 것이
+	 * 아니므로, 확정 시점 목록에 없다는 이유로 설명 전체를 폐기하면 안 된다.
+	 *
+	 * <p>금액은 이 문제가 없다 — 개선안의 금액은 {@code metrics} 에 실려 있어 대조로
+	 * 통과한다. 달에는 그 대응물이 없어서 여기서 따로 넘긴다.
+	 */
+	private static List<String> quoted(ResultFacts found) {
+		return found.suggestion() == null ? List.of() : List.of(found.suggestion().change());
 	}
 
 	/** AI 를 쓸 수 없었다. 계산값은 그대로 반환한다 (FR-AI-013). */

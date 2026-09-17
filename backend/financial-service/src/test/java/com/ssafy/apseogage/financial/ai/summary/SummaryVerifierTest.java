@@ -58,7 +58,9 @@ class SummaryVerifierTest {
 
 			assertThat(r.passed()).isTrue();
 			assertThat(r.mismatchCount()).isZero();
-			assertThat(r.checkedFigures()).isEqualTo(3);
+			// 숫자 3개 + "8월" 1개. 달도 검사 대상이다 — 확정 수치의 기간(2026-08)을
+			// 가리키므로 근거가 있고, 그래서 통과한다.
+			assertThat(r.checkedFigures()).isEqualTo(4);
 		}
 
 		@ParameterizedTest
