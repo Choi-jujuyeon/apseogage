@@ -266,3 +266,11 @@ describe('일정 모드 전환이 이전 요약을 무효화한다 (FR-SCN-016)'
     expect(result.current.reason).toBe('NO_MONTHS')
   })
 })
+
+it('동일 카드의 겹치는 회차는 요약을 요청하지 않는다', async () => {
+  const summarizer = vi.fn<CardSummarizer>(async () => answer())
+  const { result } = render({ summarizer, scheduleState: 'OVERLAPPING_RUNS', months: [] })
+  expect(result.current.reason).toBe('SCHEDULE_OVERLAP')
+  await act(async () => { await result.current.request() })
+  expect(summarizer).not.toHaveBeenCalled()
+})

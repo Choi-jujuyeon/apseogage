@@ -298,3 +298,40 @@ describe('회차가 1년을 넘치면 화면이 요약을 막는다 (BR-047)', (
     ])
   })
 })
+
+it('같은 카드의 회차 겹침은 조정 안내를 표시하고 CARD-09를 호출하지 않는다', async () => {
+  const user = userEvent.setup()
+  prototypeWindow.setRippleBasis(baseline)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <prototypeWindow.SimPlace
+        picked={['광고비 집행']}
+        spans={{ '광고비 집행': [1, 4] }}
+        plans={{ '광고비 집행': { starts: [1, 2], len: 3 } }}
+        autos={{}}
+        amounts={{ '광고비 집행': -100 }}
+        recommendationContext={{ businessId: 'b1', storeId: 's1', twinVersion: 7 }}
+        confirmedDirectEffects={{ '광고비 집행': { effectType: 'RECURRING_EXPENSE', direction: 'DECREASE' } }}
+      />
+    </QueryClientProvider>,
+  )
+  await user.click(screen.getAllByTitle('눌러서 나비효과 고치기')[0]!)
+  expect(await screen.findByText(/같은 카드의 실행 기간이 겹쳐요/)).toBeInTheDocument()
+  expect(screen.getByText(/서로 다른 광고라면 별도 카드로/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '요약 보기' })).not.toBeInTheDocument()
+  expect(card09Bodies).toHaveLength(0)
+})
+
+it('기간 선택 단계에서 겹친 카드만 안내하고 기간을 고치면 안내가 사라진다', async () => {
+  const user = userEvent.setup()
+  render(<prototypeWindow.SimWhen
+    picked={['직원 채용', '광고비 집행']}
+    plans={{ '직원 채용': { starts: [1], len: 3 }, '광고비 집행': { starts: [1, 2], len: 3 } }}
+    autos={{}}
+  />)
+  expect(screen.getByRole('status')).toHaveTextContent('광고비 집행')
+  expect(screen.getByRole('status')).not.toHaveTextContent('직원 채용')
+  await user.click(screen.getByRole('button', { name: '광고비 집행 기간 줄이기' }))
+  await user.click(screen.getByRole('button', { name: '광고비 집행 기간 줄이기' }))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})

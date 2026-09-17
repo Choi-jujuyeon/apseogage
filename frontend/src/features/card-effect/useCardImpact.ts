@@ -47,6 +47,8 @@ export type ImpactReason =
    * 기간 정하기에서 조정하도록 안내한다. `NO_MONTHS` 와 할 일이 다르므로 사유를 나눈다.
    */
   | 'SCHEDULE_OUT_OF_RANGE'
+  /** 같은 카드의 반복 회차 겹침. 서로 다른 카드는 독립적으로 처리한다. */
+  | 'SCHEDULE_OVERLAP'
   /**
    * 사장님이 실행 시작 월을 하나도 고르지 않았다.
    *
@@ -111,11 +113,13 @@ export function useCardImpact({
         ? 'AUTO_SCHEDULE'
         : scheduleState === 'OUT_OF_RANGE'
           ? 'SCHEDULE_OUT_OF_RANGE'
-          : scheduleState === 'NO_START_MONTHS'
-            ? 'NO_START_MONTHS'
-            : months.length === 0
-              ? 'NO_MONTHS'
-              : 'READY'
+          : scheduleState === 'OVERLAPPING_RUNS'
+            ? 'SCHEDULE_OVERLAP'
+            : scheduleState === 'NO_START_MONTHS'
+              ? 'NO_START_MONTHS'
+              : months.length === 0
+                ? 'NO_MONTHS'
+                : 'READY'
 
   const [state, setState] = useState(IDLE_IMPACT)
   const sequence = useRef(0)

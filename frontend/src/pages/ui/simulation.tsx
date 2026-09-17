@@ -8,6 +8,7 @@ import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
+import { executionSchedule } from '@/features/scenario-draft/executionSchedule'
 import { RESERVE_PERCENT_MAX, RESERVE_PERCENT_MIN, profileLabel } from '@/features/scenario-draft/operatingPolicy'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
 import { impactRequest, isRippleConfirmed, rippleBlockers, rippleFingerprint, useCardImpact } from '@/features/card-effect'
@@ -605,6 +606,9 @@ const LFASSET = A;
     });
     const toggleAuto = n => setAuto(a => ({ ...a, [n]: !a[n] }));
     const fixed = CARDS.filter(n => !auto[n] && plan[n].starts.length);
+    const overlappingCards = fixed.filter(n => executionSchedule({
+      startIndexes: plan[n].starts, runDurationMonths: plan[n].len, basisMonths: []
+    }).scheduleState === 'OVERLAPPING_RUNS');
     const span = Object.fromEntries(CARDS.map(n => {
       const p = plan[n];
       if (!p.starts.length) return [n, [2, 2]];
@@ -684,6 +688,11 @@ const LFASSET = A;
           </span>
         </div>
 
+        {overlappingCards.length ? (
+          <span role="status" style={{ font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+            {overlappingCards.join(', ')}: 같은 카드의 실행 기간이 겹쳐요. 시작 월이나 기간을 조정해 주세요. 서로 다른 광고라면 별도 카드로 구분해 주세요.
+          </span>
+        ) : null}
         {/* 위 달력 — 정한 기간이 한눈에 */}
         <div style={{
           flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 10,
@@ -2207,6 +2216,11 @@ const LFASSET = A;
                     {ripSummary.reason === 'SCHEDULE_OUT_OF_RANGE' ? (
                       <span role="status" style={adviceNote}>
                         실행 회차가 1년을 벗어났어요. 기간 정하기에서 회차를 조정하거나 카드를 옮기면 요약을 만들어 드려요.
+                      </span>
+                    ) : null}
+                    {ripSummary.reason === 'SCHEDULE_OVERLAP' ? (
+                      <span role="status" style={adviceNote}>
+                        같은 카드의 실행 기간이 겹쳐요. 기간 정하기에서 시작 월이나 기간을 조정해 주세요. 서로 다른 광고라면 별도 카드로 구분해 주세요.
                       </span>
                     ) : null}
                     {ripSummary.reason === 'NO_START_MONTHS' ? (

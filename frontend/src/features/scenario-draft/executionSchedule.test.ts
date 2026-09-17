@@ -234,3 +234,20 @@ describe('회차 집합은 SimWhen 이 정하고 위치는 SimPlace 가 정한�
     expect(executionStartIndexes(authored, [])).toEqual([1, 3, 5])
   })
 })
+
+describe('동일 카드 회차 겹침과 별도 카드 동시 실행을 구분한다 (BR-047)', () => {
+  it('3개월 회차를 연속 월에 시작하면 겹침을 알리고 요청 월을 보내지 않는다', () => {
+    const result = schedule({ startIndexes: [1, 2], runDurationMonths: 3 })
+    expect(result.scheduleState).toBe('OVERLAPPING_RUNS')
+    expect(result.executionMonths).toEqual([])
+  })
+  it('끝난 다음 달에 시작하는 회차는 그대로 허용한다', () => {
+    expect(schedule({ startIndexes: [1, 4], runDurationMonths: 3 }).scheduleState).toBe('READY')
+  })
+  it('서로 다른 카드가 같은 월에 실행되는 것은 허용한다', () => {
+    const firstCard = schedule({ startIndexes: [1], runDurationMonths: 3 })
+    const secondCard = schedule({ startIndexes: [1], runDurationMonths: 3 })
+    expect([firstCard.scheduleState, secondCard.scheduleState]).toEqual(['READY', 'READY'])
+    expect(firstCard.executionMonths).toEqual(secondCard.executionMonths)
+  })
+})

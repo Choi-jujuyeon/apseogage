@@ -40,10 +40,11 @@ export type ScheduleMode = 'USER_SELECTED' | 'AUTO_PLACED'
  * 고른 회차를 계약 값으로 옮긴 결과. 사장님이 할 일이 갈래마다 다르므로 나눈다.
  *
  * - `READY` — 옮겼다. 실행 월이 비었다면 그건 **월 표기(`YYYY-MM`)를 모르는** 것이다.
+ * - `OVERLAPPING_RUNS` — 같은 카드의 반복 회차가 겹친다. 다른 카드와의 동시 실행은 허용한다.
  * - `NO_START_MONTHS` — 시작 월을 하나도 고르지 않았다. 기간 정하기에서 고르면 된다.
  * - `OUT_OF_RANGE` — 회차가 1년을 벗어난다. 회차나 배치를 조정해야 한다.
  */
-export type ScheduleState = 'READY' | 'NO_START_MONTHS' | 'OUT_OF_RANGE'
+export type ScheduleState = 'READY' | 'NO_START_MONTHS' | 'OUT_OF_RANGE' | 'OVERLAPPING_RUNS'
 
 export interface CardExecutionSchedule {
   scheduleMode: ScheduleMode
@@ -93,15 +94,17 @@ export function executionSchedule({
     typeof runDurationMonths === 'number' && Number.isFinite(runDurationMonths)
       ? Math.min(MONTH_SLOTS, Math.max(1, Math.round(runDurationMonths)))
       : 1
+  // Compare runs within this card only. Independent cards may execute together.
+  const overlaps = starts.some((start, index) => index > 0 && start < starts[index - 1]! + duration)
   return {
     scheduleMode: autoPlaced ? 'AUTO_PLACED' : 'USER_SELECTED',
     executionMonths:
-      startIndexes && basisMonths.length === MONTH_SLOTS
+      startIndexes && !overlaps && basisMonths.length === MONTH_SLOTS
         ? starts.map((index) => basisMonths[index]).filter((month): month is string => !!month)
         : [],
     runDurationMonths: duration,
     scheduleState:
-      startIndexes === null ? 'OUT_OF_RANGE' : starts.length ? 'READY' : 'NO_START_MONTHS',
+      startIndexes === null ? 'OUT_OF_RANGE' : overlaps ? 'OVERLAPPING_RUNS' : starts.length ? 'READY' : 'NO_START_MONTHS',
   }
 }
 
