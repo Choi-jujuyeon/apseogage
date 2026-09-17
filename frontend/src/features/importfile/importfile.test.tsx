@@ -8,6 +8,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); useSession.getState().clear(
 const validation = { validationId: 'val_real', importType: 'DELIVERY_SETTLEMENT', fileName: 'generic.xlsx', totalRows: 2, validRows: 2, errorRows: 0, columnCheck: { missingColumns: [], unknownColumns: [] }, errors: [], duplicateCheck: { duplicatedRows: 0, crossFileIdentityVerified: false }, expiresAt: '2099-01-01T00:00:00Z' }
 const saved = { importId: 'imp_real', importType: 'DELIVERY_SETTLEMENT', status: 'SUCCEEDED', appliedRows: 2, skippedRows: 0, duplicatedRows: 0, createdEvents: 0, cashFlowStatus: 'NOT_APPLIED', periodFrom: null, periodTo: null, fileName: 'generic.xlsx', processedAt: '2026-09-14T10:00:00Z', warnings: [] }
 function login() { useSession.getState().signIn({ accessToken: 'test-token', refreshToken: 'test-refresh', user: { userId: 'usr_real', email: null, nickname: 'test' } }, false); useSelectedBusiness.getState().select('biz_real') }
+it('enables import for a selected business from the second list page', async () => {
+  login()
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => Response.json(String(input).includes('?page=1')
+    ? { content: [{ businessId: 'biz_real', primaryStoreId: 'str_real', name: 'real', role: 'OWNER' }], page: { number: 1, hasNext: false } }
+    : { content: [{ businessId: 'biz_other', primaryStoreId: 'str_other', name: 'other', role: 'OWNER' }], page: { number: 0, hasNext: true } })))
+  const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  expect(useSelectedBusiness.getState().businessId).toBe('biz_real')
+})
 function server(options: { partial?: boolean; failIntake?: boolean; noValid?: boolean; resultFails?: boolean; noStore?: boolean; failedJob?: boolean; failRetry?: boolean; pos?: boolean; expired?: boolean; missingColumns?: boolean } = {}) {
   const requests: { path: string; init?: RequestInit }[] = []
   let failed = false

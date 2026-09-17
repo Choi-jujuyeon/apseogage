@@ -1,0 +1,375 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useSession } from '@/features/auth'
+import { useSelectedBusiness } from '@/features/business'
+import '@/entities/prototype-data'
+import '@/pages'
+import { prototypeWindow } from '@/shared/lib/prototype-runtime'
+
+let client: QueryClient
+const context = {
+  retention: 'SESSION_ONLY',
+  retentionNotice: '대화는 이 화면을 벗어나면 사라집니다.',
+  basis: { twinVersion: 17, asOf: '2026-09-16T09:00:00+09:00', stale: false },
+  capabilities: [
+    {
+      code: 'STORE_FINANCIAL_READ',
+      sourceType: 'STORE',
+      status: 'AVAILABLE',
+      asOf: '2026-09-16T09:00:00+09:00',
+    },
+  ],
+  suggestedQuestions: ['최근 3개월 순현금흐름은 어때?'],
+  externalSourcesAvailable: true,
+}
+const answer = {
+  answer: '조회한 순현금흐름입니다.',
+  answerStatus: 'VERIFIED',
+  metrics: [
+    {
+      code: 'CASH_FLOW',
+      label: '확정 순현금흐름',
+      value: 1234567,
+      unit: 'KRW',
+      period: { from: '2026-08-01', to: '2026-08-31' },
+      sourceIds: ['src_1'],
+    },
+  ],
+  sources: [
+    {
+      sourceId: 'src_1',
+      type: 'STORE',
+      label: '내 가게 금융 데이터',
+      reference: { resourceType: 'FINANCIAL_TWIN', version: 17 },
+    },
+  ],
+  basis: { twinVersion: 17 },
+  warnings: [],
+  limitations: ['확정 거래만 포함합니다.'],
+  followUpQuestions: ['비용을 알려줘'],
+  elapsedMs: 340,
+}
+type Handler = (path: string, init?: RequestInit) => Response | Promise<Response>
+function setup(handler?: Handler, withStore = true) {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === '/api/v1/businesses')
+      return Response.json({
+        content: [
+          {
+            businessId: 'biz_a',
+            primaryStoreId: withStore ? 'str_a' : null,
+            name: 'A',
+            role: 'OWNER',
+          },
+          { businessId: 'biz_b', primaryStoreId: 'str_b', name: 'B', role: 'OWNER' },
+        ],
+      })
+    if (handler) return handler(path, init)
+    return Response.json(path.endsWith('/context') ? context : answer)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  const rendered = render(
+    <QueryClientProvider client={client}>
+      <prototypeWindow.AiChat />
+    </QueryClientProvider>,
+  )
+  return { fetcher, ...rendered }
+}
+function signIn(id = 'usr_a') {
+  useSession
+    .getState()
+    .signIn(
+      {
+        accessToken: 'chat-access',
+        refreshToken: 'chat-refresh',
+        user: { userId: id, nickname: '사장님', email: null },
+      },
+      false,
+    )
+}
+async function ask(text = '이번 달 실제 현금흐름') {
+  await screen.findByText(context.suggestedQuestions[0]!)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
+  fireEvent.click(screen.getByRole('button', { name: '물어보기' }))
+}
+beforeEach(() => {
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  signIn()
+  useSelectedBusiness.getState().select('biz_a')
+})
+afterEach(() => {
+  cleanup()
+  client.clear()
+  useSession.getState().clear()
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  vi.unstubAllGlobals()
+})
+
+it('gets a real scoped basis then posts through the authenticated public client and renders API evidence', async () => {
+  const { fetcher } = setup()
+  await ask()
+  expect(await screen.findByText(answer.answer)).toBeInTheDocument()
+  expect(screen.getByText(context.retentionNotice)).toBeInTheDocument()
+  expect(screen.getByText('1,234,567원')).toBeInTheDocument()
+  expect(screen.getByText(answer.limitations[0]!)).toBeInTheDocument()
+  expect(screen.getAllByText('내 가게 금융 데이터').length).toBeGreaterThan(0)
+  const post = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(post[0]).toBe('/api/v1/businesses/biz_a/stores/str_a/ai/questions')
+  expect(new Headers(post[1]?.headers).get('Authorization')).toBe('Bearer chat-access')
+  expect(JSON.parse(String(post[1]?.body))).toEqual({
+    content: '이번 달 실제 현금흐름',
+    expectedBasis: { twinVersion: 17 },
+    allowExternalSources: false,
+    history: [],
+  })
+  expect(screen.getByRole('checkbox', { name: /외부 상권/ })).toBeDisabled()
+  expect(screen.queryByText('오후 3:26')).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.every(([path]) => String(path).startsWith('/api/v1/'))).toBe(true)
+})
+
+it('keeps a business from the second list page as the chat request scope', async () => {
+  useSelectedBusiness.getState().select('biz_b')
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === '/api/v1/businesses') return Response.json({ content: [
+      { businessId: 'biz_a', primaryStoreId: 'str_a', name: 'A', role: 'OWNER' },
+    ], page: { number: 0, hasNext: true } })
+    if (path === '/api/v1/businesses?page=1&size=20') return Response.json({ content: [
+      { businessId: 'biz_b', primaryStoreId: 'str_b', name: 'B', role: 'OWNER' },
+    ], page: { number: 1, hasNext: false } })
+    if (path.includes('/businesses/biz_b/stores/str_b/')) return Response.json(path.endsWith('/context') ? context : answer)
+    return Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 })
+  }))
+  render(<QueryClientProvider client={client}><prototypeWindow.AiChat /></QueryClientProvider>)
+  await ask()
+  expect(await screen.findByText(answer.answer)).toBeVisible()
+  expect(useSelectedBusiness.getState().businessId).toBe('biz_b')
+})
+
+it('keeps send disabled on missing Twin and retries context without manufacturing a version', async () => {
+  let ready = false
+  const { fetcher } = setup(() =>
+    Response.json(
+      ready ? context : { code: 'TWIN_NOT_READY', message: '확정 데이터가 없습니다.' },
+      { status: ready ? 200 : 409 },
+    ),
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent(/확정/)
+  expect(screen.getByRole('button', { name: '물어보기' })).toBeDisabled()
+  ready = true
+  fireEvent.click(screen.getByRole('button', { name: '질의 범위 다시 확인' }))
+  await screen.findByText(context.suggestedQuestions[0]!)
+  expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+})
+
+it.each(['UNAVAILABLE', 'DISCARDED'])(
+  'never displays unverified prose for %s and preserves real metrics',
+  async (status) => {
+    setup((path) =>
+      Response.json(
+        path.endsWith('/context')
+          ? context
+          : {
+              ...answer,
+              answer: '표시하면 안 되는 답변',
+              answerStatus: status,
+              notice: '현재 AI 설명을 표시할 수 없습니다.',
+              warnings: [
+                { code: 'DATA_STALE', capabilityCode: 'STORE_FINANCIAL_READ', retryable: false },
+              ],
+            },
+      ),
+    )
+    await ask()
+    expect(await screen.findByText('현재 AI 설명을 표시할 수 없습니다.')).toBeInTheDocument()
+    expect(screen.queryByText('표시하면 안 되는 답변')).not.toBeInTheDocument()
+    expect(screen.getByText('1,234,567원')).toBeInTheDocument()
+    expect(screen.getByText(/오래된 자료/)).toBeInTheDocument()
+  },
+)
+
+it('clears conversation locally and suppresses a late response even if transport ignores abort', async () => {
+  let resolve!: (value: Response) => void
+  const { fetcher } = setup((path) =>
+    path.endsWith('/context')
+      ? Response.json(context)
+      : new Promise<Response>((r) => {
+          resolve = r
+        }),
+  )
+  await ask()
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+  expect(fetcher.mock.calls.filter(([path]) => String(path).endsWith('/questions'))).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: '대화 지우기' }))
+  const pending = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(pending[1]?.signal?.aborted).toBe(true)
+  const count = fetcher.mock.calls.length
+  await act(async () => resolve(Response.json(answer)))
+  expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
+  expect(screen.queryByText('이번 달 실제 현금흐름')).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.length).toBe(count)
+})
+
+it.each(['business', 'user', 'logout'])(
+  'does not reveal an old question after %s scope changes',
+  async (change) => {
+    let resolve!: (value: Response) => void
+    const { fetcher } = setup((path) =>
+      path.endsWith('/context')
+        ? Response.json(context)
+        : new Promise<Response>((r) => {
+            resolve = r
+          }),
+    )
+    await ask('이전 가게 질문')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '작성 중인 질문' } })
+    act(() => {
+      if (change === 'business') useSelectedBusiness.getState().select('biz_b')
+      else if (change === 'user') signIn('usr_b')
+      else useSession.getState().clear()
+    })
+    await act(async () => resolve(Response.json(answer)))
+    expect(screen.queryByText('이전 가게 질문')).not.toBeInTheDocument()
+    expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    if (change === 'business')
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.some(
+            ([path]) => String(path) === '/api/v1/businesses/biz_b/stores/str_b/ai/context',
+          ),
+        ).toBe(true),
+      )
+  },
+)
+
+it('refreshes a conflicting basis and only resends when explicitly retried', async () => {
+  let version = 17
+  let posts = 0
+  const { fetcher } = setup((path) => {
+    if (path.endsWith('/context'))
+      return Response.json({ ...context, basis: { ...context.basis, twinVersion: version } })
+    posts++
+    if (posts === 1) {
+      version = 18
+      return Response.json(
+        { code: 'VERSION_CONFLICT', message: '기준이 바뀌었습니다.' },
+        { status: 409 },
+      )
+    }
+    return Response.json({ ...answer, basis: { twinVersion: 18 } })
+  })
+  await ask()
+  expect(await screen.findByRole('alert')).toHaveTextContent(/기준/)
+  await waitFor(() =>
+    expect(fetcher.mock.calls.filter(([path]) => String(path).endsWith('/context')).length).toBe(2),
+  )
+  expect(posts).toBe(1)
+  fireEvent.click(screen.getByRole('button', { name: '질문 다시 보내기' }))
+  await screen.findByText(answer.answer)
+  const last = fetcher.mock.calls.filter(([path]) => String(path).endsWith('/questions')).at(-1)!
+  expect(JSON.parse(String(last[1]?.body)).expectedBasis.twinVersion).toBe(18)
+  expect(screen.getAllByText('이번 달 실제 현금흐름')).toHaveLength(1)
+})
+
+it('caps client history and input without saving conversations in browser storage', async () => {
+  const { fetcher } = setup()
+  for (let i = 0; i < 7; i++) {
+    await ask(`질문 ${i}: ${'가'.repeat(600)}`)
+    await waitFor(() => expect(screen.getAllByText(answer.answer)).toHaveLength(i + 1))
+  }
+  const posts = fetcher.mock.calls.filter(([path]) => String(path).endsWith('/questions'))
+  const body = JSON.parse(String(posts.at(-1)![1]?.body))
+  expect(body.history.length).toBeLessThanOrEqual(10)
+  expect(
+    body.history.reduce((sum: number, turn: { content: string }) => sum + turn.content.length, 0),
+  ).toBeLessThanOrEqual(4000)
+  expect(
+    body.history.every((turn: { role: string }) => ['USER', 'ASSISTANT'].includes(turn.role)),
+  ).toBe(true)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '가'.repeat(1001) } })
+  expect(screen.getByRole('button', { name: '물어보기' })).toBeDisabled()
+  expect(within(screen.getByRole('textbox').parentElement!).getByText(/1,000/)).toBeInTheDocument()
+  expect(JSON.stringify(window.localStorage)).not.toContain('질문 0')
+  expect(JSON.stringify(window.sessionStorage)).not.toContain('질문 0')
+})
+
+it.each([
+  [429, 'AI_RATE_LIMITED'],
+  [503, 'AI_UNAVAILABLE'],
+])('keeps HTTP %s failure honest and retries only on click', async (status, code) => {
+  let available = false
+  const { fetcher } = setup((path) =>
+    path.endsWith('/context')
+      ? Response.json(context)
+      : available
+        ? Response.json(answer)
+        : Response.json({ code, message: 'AI 실패' }, { status: Number(status) }),
+  )
+  await ask()
+  expect(await screen.findByRole('alert')).toHaveTextContent(/잠시 후/)
+  expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.filter(([path]) => String(path).endsWith('/questions'))).toHaveLength(1)
+  available = true
+  fireEvent.click(screen.getByRole('button', { name: '질문 다시 보내기' }))
+  await screen.findByText(answer.answer)
+})
+
+it('aborts pending work when leaving the screen and never restores the old conversation', async () => {
+  let resolve!: (value: Response) => void
+  const { fetcher, unmount } = setup((path) =>
+    path.endsWith('/context')
+      ? Response.json(context)
+      : new Promise<Response>((r) => {
+          resolve = r
+        }),
+  )
+  await ask('화면 이탈 전 질문')
+  unmount()
+  const pending = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(pending[1]?.signal?.aborted).toBe(true)
+  await act(async () => resolve(Response.json(answer)))
+  setup()
+  await screen.findByText(context.suggestedQuestions[0]!)
+  expect(screen.queryByText('화면 이탈 전 질문')).not.toBeInTheDocument()
+  expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
+})
+
+it('does not submit during Korean IME composition', async () => {
+  const { fetcher } = setup()
+  await screen.findByText(context.suggestedQuestions[0]!)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '조합 중' } })
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', isComposing: true })
+  expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+})
+
+it('never invents a store id when the selected business has no primary store', async () => {
+  const { fetcher } = setup(undefined, false)
+  expect(await screen.findByRole('alert')).toHaveTextContent('대표 매장이 없습니다')
+  expect(screen.getByRole('button', { name: '물어보기' })).toBeDisabled()
+  expect(fetcher.mock.calls.every(([path]) => String(path) === '/api/v1/businesses')).toBe(true)
+})
+
+it('does not call protected APIs without an authenticated session', () => {
+  useSession.getState().clear()
+  const { fetcher } = setup()
+  expect(screen.getByRole('alert')).toHaveTextContent('로그인')
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('does not restore a completed conversation when returning to its previous business', async () => {
+  setup()
+  await ask('A 가게에만 있던 질문')
+  await screen.findByText(answer.answer)
+  act(() => useSelectedBusiness.getState().select('biz_b'))
+  await screen.findByText(context.suggestedQuestions[0]!)
+  act(() => useSelectedBusiness.getState().select('biz_a'))
+  await screen.findByText(context.suggestedQuestions[0]!)
+  expect(screen.queryByText('A 가게에만 있던 질문')).not.toBeInTheDocument()
+  expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
+})

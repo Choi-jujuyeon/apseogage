@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { money } from './model'
 import { useTwin } from './useTwin'
 import { RevenueForecast, TwinNotice, TwinSection, TwinMoreLink } from './TwinReport'
@@ -24,7 +24,7 @@ function CashRow({ rows }: { rows: [string, number | null | undefined, string][]
     </div>
   )
 }
-export function TwinDiagnosticSummary({ onFlow }: { onFlow: () => void }) {
+export function TwinDiagnosticSummary({ onFlow, summary }: { onFlow: () => void; summary?: ReactNode }) {
   const state = useTwin()
   const { twin } = state.data ?? {}
   const d = twin?.diagnostic
@@ -32,7 +32,7 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: () => void }) {
   const max = Math.max(1, ...months.map((m) => Math.abs(m.cashIn ?? 0)))
   return (
     <>
-      <div className={styles.insight}>
+      {summary ?? <div className={styles.insight}>
         <p className={styles.note}>
           {d?.analysisStart?.slice(0, 10) ?? '기간 확인 전'} ~{' '}
           {d?.analysisEnd?.slice(0, 10) ?? '확인 전'} 분석 요약
@@ -42,10 +42,11 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: () => void }) {
           현금 예상과 위험 판단은 자료 부족으로 아직 제공되지 않아요. 관측된 계좌 자료가 전체 가게
           거래를 뜻하지는 않아요.
         </p>
-        <TwinNotice state={state} />
-      </div>
+      </div>}
+      <TwinNotice state={state} />
       <TwinSection
         title={`${twin?.baseDate?.slice(0, 7) ?? '기준월'} 1일부터 분석 시점까지 관측된 돈`}
+        note={`분석 기간 ${d?.analysisStart?.slice(0, 10) ?? '확인 전'} ~ ${d?.analysisEnd?.slice(0, 10) ?? '확인 전'} · 관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요.`}
         right={<TwinMoreLink onClick={onFlow}>돈 흐름 보기</TwinMoreLink>}
       >
         <CashRow

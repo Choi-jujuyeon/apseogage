@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { useSession } from '@/features/auth'
 import { CardRecommendationPanel } from './CardRecommendationPanel'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
@@ -12,7 +13,8 @@ import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLa
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
   IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, beginAmountEdit, beginClassification, cancelAmountEdit,
-  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier
+  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier,
+  usePublicCardCatalog, publicPresetDisplay, PublicPresetDetails
 } from '@/features/card-library'
 const LFASSET = A;
 (function () {
@@ -339,10 +341,30 @@ const LFASSET = A;
     </svg>
   );
 
-  prototypeWindow.SimPick = function SimPick({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, recommendationContext = null, recommender }) {
-    const PICK_CATS = React.useMemo(() => buildPickCats((prototypeWindow.SHOP && prototypeWindow.SHOP.industry) || null), []);
-    const [sel, setSel] = React.useState(() => picked ?? ['직원 채용', '광고비 집행']);
-    const [moneyValues, setMoneyValues] = React.useState(() => ({ ...(amounts || prototypeWindow.SIM_MONEY) }));
+  prototypeWindow.SimPick = function SimPick(props) {
+    const userId = useSession(s => s.user?.userId ?? null);
+    // An expired live session must not silently become the anonymous prototype.
+    const connectedOnce = React.useRef(false);
+    if (userId) connectedOnce.current = true;
+    return userId ? <ConnectedSimPick key={userId} {...props} userId={userId} />
+      : connectedOnce.current ? <SimPickContent key="signed-out" {...props} publicCatalog={{ requiresLogin: true }} />
+      : <SimPickContent key="preview" {...props} />;
+  };
+  function ConnectedSimPick({ userId, ...props }) {
+    const catalog = usePublicCardCatalog(userId);
+    return <SimPickContent {...props} publicCatalog={catalog} />;
+  }
+  function SimPickContent({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, publicCatalog, recommendationContext = null, recommender }) {
+    const connected = !!publicCatalog;
+    const publicPresets = publicCatalog?.isSuccess ? publicCatalog.data : [];
+    const publicById = Object.fromEntries(publicPresets.map(p => [p.presetId, p]));
+    const displayName = key => connected ? publicById[key]?.title || key : key;
+    const PICK_CATS = React.useMemo(() => connected
+      ? CARD_CATEGORIES.map(c => [c.label, c.icon, publicPresets.filter(p => p.category === c.code)
+        .map(p => [p.presetId, publicPresetDisplay(p).unit + ' —', '', p.icon, undefined, p.presetId])])
+      : buildPickCats((prototypeWindow.SHOP && prototypeWindow.SHOP.industry) || null), [connected, publicCatalog?.data, publicCatalog?.isSuccess]);
+    const [sel, setSel] = React.useState(() => connected ? [] : picked ?? ['직원 채용', '광고비 집행']);
+    const [moneyValues, setMoneyValues] = React.useState(() => connected ? {} : ({ ...(amounts || prototypeWindow.SIM_MONEY) }));
     /* 금액 편집과 사용자 정의 카드 분류는 features/card-library 의 순수 상태 기계를 쓴다 (FE-012) */
     const [amountEdit, setAmountEdit] = React.useState(IDLE_AMOUNT_EDIT);
     const classification = React.useRef(IDLE_CLASSIFICATION);
@@ -352,18 +374,18 @@ const LFASSET = A;
     const [cat, setCat] = React.useState('인력');
     const [q, setQ] = React.useState('');
     const [focus, setFocus] = React.useState(null);
-    const [mine, setMine] = React.useState(() => structuredClone(draftState?.mine || []));
+    const [mine, setMine] = React.useState(() => connected ? [] : structuredClone(draftState?.mine || []));
     const [draft, setDraft] = React.useState({ name: '' });
     const [making, setMaking] = React.useState(null);
-    const [chainEdit] = React.useState(() => structuredClone(draftState?.chainEdit || {}));
-    const [recommendationDrafts, setRecommendationDrafts] = React.useState(() => structuredClone(draftState?.recommendationDrafts || {}));
-    const [confirmedDirectEffects, setConfirmedDirectEffects] = React.useState(() => structuredClone(draftState?.confirmedDirectEffects || {}));
+    const [chainEdit] = React.useState(() => connected ? {} : structuredClone(draftState?.chainEdit || {}));
+    const [recommendationDrafts, setRecommendationDrafts] = React.useState(() => connected ? {} : structuredClone(draftState?.recommendationDrafts || {}));
+    const [confirmedDirectEffects, setConfirmedDirectEffects] = React.useState(() => connected ? {} : structuredClone(draftState?.confirmedDirectEffects || {}));
     const recommendationDraftKey = name => JSON.stringify([recommendationContext?.businessId, recommendationContext?.storeId, recommendationContext?.twinVersion, name]);
-    React.useEffect(() => { onDraftChange?.(sel, moneyValues, { mine, chainEdit, recommendationDrafts, confirmedDirectEffects }); }, [sel, moneyValues, mine, chainEdit, recommendationDrafts, confirmedDirectEffects]);
+    React.useEffect(() => { if (!connected) onDraftChange?.(sel, moneyValues, { mine, chainEdit, recommendationDrafts, confirmedDirectEffects }); }, [sel, moneyValues, mine, chainEdit, recommendationDrafts, confirmedDirectEffects, connected]);
     const MAX = Infinity;
 
     const MINE_CAT = ['직접 입력', 'pencil', mine];
-    const meta = Object.fromEntries([...PICK_CATS, MINE_CAT].flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3], preset: it[5] ? findCardPreset(it[5]) : null }])));
+    const meta = Object.fromEntries([...PICK_CATS, MINE_CAT].flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3], preset: connected ? publicById[it[5]] : it[5] ? findCardPreset(it[5]) : null }])));
     /* 화면 계약·Jira 구현 범위의 "전체/6개 카테고리" — 전체 탭은 모든 프리셋을 한 목록으로 */
     const ALL_CATS = [['전체', 'chart', PICK_CATS.flatMap(c => c[2])], ...PICK_CATS, MINE_CAT];
     /* 검색 원본은 프리셋과 사용자 정의 카드에서 한 번만 만든다.
@@ -384,7 +406,7 @@ const LFASSET = A;
 
     const searching = q.trim().length > 0;
     const items = searching
-      ? SEARCH_ITEMS.filter(it => it[0].includes(q))
+      ? SEARCH_ITEMS.filter(it => displayName(it[0]).includes(q))
       : (ALL_CATS.find(c => c[0] === cat) || ALL_CATS[0])[2];
     /* 사용자 정의 카드 — 분류(카테고리·일회/반복)는 CARD-10 제안 또는 로컬 규칙, 값은 사용자 입력.
        늦은 응답은 requestId 로 버린다 (CARD-10 §4). 예시 금액을 채우지 않는다. */
@@ -429,8 +451,8 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={!sel.length || missingAmount.length > 0} onClick={() => onNext && onNext(sel)}>
-              {!sel.length ? '카드를 골라주세요' : missingAmount.length ? '금액을 입력해주세요 (' + missingAmount.length + '장)' : sel.length + '장으로 시작'}
+            <Button variant="primary" size="lg" trailing="›" disabled={connected || !sel.length || missingAmount.length > 0} onClick={() => onNext && onNext(sel)}>
+              {connected ? '계획 저장 연결 준비 중' : !sel.length ? '카드를 골라주세요' : missingAmount.length ? '금액을 입력해주세요 (' + missingAmount.length + '장)' : sel.length + '장으로 시작'}
             </Button>
           </span>
         </div>
@@ -454,7 +476,7 @@ const LFASSET = A;
               <span style={{ display: 'inline-flex', color: 'var(--text-muted)' }}>{prototypeWindow.lineIcon((meta[n] || {}).icon || 'box', 14)}</span>
               <button type="button" onClick={() => { if (meta[n]) setCat(meta[n].g); setQ(''); setFocus(n); }} style={{
                 all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-title)'
-              }}>{n}</button>
+              }}>{displayName(n)}</button>
               <button type="button" onClick={() => toggle(n)} aria-label="빼기" style={{
                 all: 'unset', cursor: 'pointer', color: 'var(--text-muted)', font: 'var(--fw-regular) 13px/1 var(--font-ui)'
               }}>×</button>
@@ -513,6 +535,15 @@ const LFASSET = A;
 
           {/* 카드 목록 */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+            {connected && <div role={publicCatalog.isError ? 'alert' : 'status'} style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+              {publicCatalog.requiresLogin ? '로그인이 필요해요. 다시 로그인한 뒤 실제 카드 목록을 불러올 수 있어요.'
+                : publicCatalog.isPending ? '카드 목록을 불러오고 있어요.' : publicCatalog.isError ? '카드 목록을 불러오지 못했어요.'
+                : '실제 카드 목록이에요. 선택과 금액은 이 화면에서만 보관해요. 계획 초안을 서버에 만들고 불러오는 기능이 아직 연결되지 않아 저장과 계산을 진행할 수 없어요.'}
+              {publicCatalog.isError && <button type="button" onClick={() => publicCatalog.refetch()} disabled={publicCatalog.isFetching}>카드 목록 다시 불러오기</button>}
+            </div>}
+            {!connected && <div role="status" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+              화면 확인용 예시예요. 로그인 후에는 실제 카드 목록을 불러와요.
+            </div>}
             <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>
               {searching ? '‘' + q + '’ 검색 결과 ' + items.length + '개'
                 : cat === '직접 입력' ? '내가 만든 카드 ' + items.length + '개'
@@ -524,20 +555,20 @@ const LFASSET = A;
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>카드 직접 만들기</span>
                   <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    목록에 없는 일도 적어주세요. 분류를 제안하고, 금액은 직접 입력해요.
+                    {connected ? '직접 카드 저장과 효과 입력은 아직 연결되지 않았어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
                   </span>
                 </span>
                 <span style={{ display: 'flex', gap: 8 }}>
                   <input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter') addMine(); }}
-                    disabled={!!making}
+                    disabled={connected || !!making}
                     placeholder="무엇을 하실 건가요? (예: 커피 트럭 운영)"
                     style={{
                       all: 'unset', boxSizing: 'border-box', flex: 1, padding: '11px 13px',
                       border: '1px solid var(--line-strong)',
                       font: 'var(--fw-regular) var(--fs-sm)/1.4 var(--font-ui)', color: 'var(--text-title)'
                     }} />
-                  <Button variant="primary" size="lg" disabled={!draft.name.trim() || !!making} onClick={addMine}>
+                  <Button variant="primary" size="lg" disabled={connected || !draft.name.trim() || !!making} onClick={addMine}>
                     카드 만들기
                   </Button>
                 </span>
@@ -571,7 +602,7 @@ const LFASSET = A;
             }}>
               {items.length === 0 ? (
                 <span style={{ gridColumn: '1 / -1', padding: '40px 0', textAlign: 'center', font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {cat === '직접 입력' ? (making ? '' : '위에서 카드를 만들면 여기에 쌓여요.') : '맞는 카드가 없어요.'}
+                  {connected && !publicCatalog.isSuccess ? '' : connected && publicPresets.length === 0 ? '등록된 카드가 없어요.' : cat === '직접 입력' ? (making ? '' : '위에서 카드를 만들면 여기에 쌓여요.') : '맞는 카드가 없어요.'}
                 </span>
               ) : items.map((it, k) => {
                 const [name, cost, eff, ic] = it;
@@ -594,7 +625,7 @@ const LFASSET = A;
                       }}>{prototypeWindow.lineIcon(ic, 17)}</span>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <button type="button" aria-expanded={isFocus} onClick={() => setFocus(isFocus ? null : name)} style={{ all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{name}</button>
+                          <button type="button" aria-expanded={isFocus} onClick={() => setFocus(isFocus ? null : name)} style={{ all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{displayName(name)}</button>
                           {it[4] ? <span style={{
                             padding: '2px 6px', background: 'var(--ivory-100)',
                             font: 'var(--fw-bold) 9px/1.4 var(--font-ui)', color: 'var(--text-muted)'
@@ -607,9 +638,10 @@ const LFASSET = A;
                         const money = moneyValues[name];
                         const m = meta[name] || {};
                         const schema = m.preset ? m.preset.directInputSchema : { valueUnit: 'KRW', min: 0, max: 1000000000000 };
-                        const editable = schema.valueUnit === 'KRW';
-                        const outflow = m.preset ? isCashOutflow(schema) : true;
-                        const unit = m.preset ? unitLabelOf(m.preset) : cost.split(' ')[0];
+                        const publicDisplay = connected && m.preset ? publicPresetDisplay(m.preset) : null;
+                        const editable = connected ? !!publicDisplay?.editable : schema.valueUnit === 'KRW';
+                        const outflow = publicDisplay ? publicDisplay.outflow : m.preset ? isCashOutflow(schema) : true;
+                        const unit = publicDisplay ? publicDisplay.unit : m.preset ? unitLabelOf(m.preset) : cost.split(' ')[0];
                         const commit = () => {
                           const { state, commit: result } = commitAmountEdit(amountEdit, schema);
                           setAmountEdit(state);
@@ -629,14 +661,14 @@ const LFASSET = A;
                           return (
                             <span style={{ minWidth: 108, textAlign: 'right', whiteSpace: 'nowrap',
                               font: 'var(--fw-bold) 15px/1 var(--font-num)', color: 'var(--ink-300)' }}>
-                              {cost.split(' ').slice(1).join(' ')}
+                              {publicDisplay ? publicDisplay.placeholder : cost.split(' ').slice(1).join(' ')}
                             </span>
                           );
                         }
                         if (amountEdit.cardId === name) {
                           return (
                             <span style={{ minWidth: 108, display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
-                              <input autoFocus aria-label={name + ' 금액 (만원)'} value={amountEdit.text}
+                              <input autoFocus aria-label={displayName(name) + ' 금액 (만원)'} value={amountEdit.text}
                                 onChange={e => setAmountEdit(s2 => changeAmountText(s2, e.target.value))}
                                 onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setAmountEdit(cancelAmountEdit()); }}
                                 onBlur={commit}
@@ -685,9 +717,10 @@ const LFASSET = A;
                       }}>{on ? '✓ 담음' : '담기'}</button>
                     </span>
                   </div>
+                  {isFocus && connected && publicById[name] && <PublicPresetDetails preset={publicById[name]} />}
                   {isFocus && <CardRecommendationPanel
                     context={recommendationContext} recommender={recommender}
-                    title={name} presetId={meta[name]?.preset?.presetId ?? null}
+                    title={displayName(name)} presetId={meta[name]?.preset?.presetId ?? null}
                     directEffects={confirmedDirectEffects[name] ? [confirmedDirectEffects[name]] : []}
                     onConfirm={effect => setRecommendationDrafts(previous => ({
                       ...previous,

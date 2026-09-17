@@ -17,6 +17,9 @@ export type { ClassificationState, ClassificationStatus } from './classification
 export { createCard10Classifier, unavailableClassifier } from './api'
 export type { ClassifierContext } from './api'
 export type { CardClassification, CardClassifier } from './model'
+export { usePublicCardCatalog, publicPresetDisplay } from './publicCatalog'
+export type { PublicCardPreset } from './publicCatalog'
+export { PublicPresetDetails } from './PublicPresetDetails'
 export {
   IDLE_RECOMMENDATION,
   beginRecommendation,

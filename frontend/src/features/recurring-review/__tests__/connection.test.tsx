@@ -60,6 +60,18 @@ it('선택한 사업장의 실제 기본 매장 ID로 공개 API를 호출한다
     expect.anything(),
   )
 })
+it('두 번째 페이지의 선택 사업장도 실제 반복 후보를 조회한다', async () => {
+  signIn()
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === '/api/v1/businesses') return Response.json({ content: [{ businessId: 'biz_other', primaryStoreId: 'str_other' }], page: { number: 0, hasNext: true } })
+    if (url === '/api/v1/businesses?page=1&size=20') return Response.json({ content: [{ businessId: 'biz_1', primaryStoreId: 'str_real' }], page: { number: 1, hasNext: false } })
+    if (url.includes('/biz_1/stores/str_real/recurring-candidates')) return Response.json({ content: [], page: { number: 0, size: 20, totalElements: 0, totalPages: 0 } })
+    return Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 })
+  }))
+  open()
+  expect(await screen.findByText('현재 조건에 해당하는 후보가 없습니다.')).toBeVisible()
+})
 it('기본 매장이 없으면 데모 ID나 다른 사업장 ID를 대신 쓰지 않는다', async () => {
   signIn()
   const fetcher = vi.fn().mockResolvedValue(

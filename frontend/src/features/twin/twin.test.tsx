@@ -312,12 +312,27 @@ describe('public partial Twin', () => {
       ).toBeDisabled()
     },
   )
-  it('renders real current-month evidence in the original diagnostic entry', async () => {
+  it('keeps AI summary and frozen Twin evidence together without sample charts after integration', async () => {
+    const previous = route
+    route = (url, init) => url.endsWith('/diagnostics/summary') ? json({
+      month: '2026-08', summaryStatus: 'VERIFIED', headline: '서버가 확인한 이전 월 진단',
+      body: ['8월 확정 자료의 설명이에요.'], metrics: [],
+      basis: { twinVersion: 17, asOf: '2026-09-01T00:00:00Z', sourceSyncedAt: '2026-09-01T00:00:00Z', stale: false },
+      coverage: { unclassifiedTransactionCount: 0, unmatchedSettlementCount: 0 },
+      limitations: [], notice: null, verification: { checkedFigures: 0, mismatchCount: 0 },
+    }) : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
+    expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
+    const summary = screen.getByRole('region', { name: '한 줄 진단' })
+    expect(summary).toHaveTextContent('2026년 8월')
+    expect(summary).toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
     expect(await screen.findByText('2026-09 1일부터 분석 시점까지 관측된 돈')).toBeInTheDocument()
+    expect(screen.getByText(/분석 기간 2025-09-01 ~ 2026-09-16/)).toBeVisible()
+    expect(screen.getByText(/관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요/)).toBeVisible()
     expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
+    expect(screen.queryByText(/아래 돈 흐름·매출 차트는 화면 확인용 예시/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '평소와 다른 점' })).toBeEnabled()
   })
   it('keeps the live dashboard from presenting a sample ACTIVE plan', async () => {
@@ -463,7 +478,7 @@ describe('public partial Twin', () => {
         : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
-    await screen.findByRole('alert')
+    expect(await screen.findByText(/분석 자료를 불러오지 못했어요/)).toHaveAttribute('role', 'alert')
     fireEvent.click(screen.getByRole('button', { name: '평소와 다른 점' }))
     expect(await screen.findByText('새로 확인할 변화 알림이 0건 있어요.')).toBeInTheDocument()
     expect(screen.queryByText('시뮬레이션을 준비하고 있어요')).not.toBeInTheDocument()
