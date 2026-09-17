@@ -120,11 +120,16 @@ export const twinApi = {
   },
   job: (s: TwinScope, id: string, signal?: AbortSignal) =>
     apiFetch<TwinJob>(jobPath(s, id), { signal }),
-  create: (s: TwinScope, key: string, signal?: AbortSignal) =>
+  create: (
+    s: TwinScope,
+    key: string,
+    signal?: AbortSignal,
+    reason: 'INITIAL' | 'USER_CONFIRMATION' = 'INITIAL',
+  ) =>
     apiFetch<components['schemas']['TwinAcceptanceResponse']>(`${storePath(s)}/twins`, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
-      body: JSON.stringify({ reason: 'INITIAL' }),
+      body: JSON.stringify({ reason }),
       signal,
     }),
   retry: (s: TwinScope, id: string, key: string, signal?: AbortSignal) =>

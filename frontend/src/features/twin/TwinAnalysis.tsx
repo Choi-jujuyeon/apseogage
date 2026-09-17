@@ -50,12 +50,23 @@ function ConnectedAnalysis({
     mutationFn: async () => {
       const keyName = `apseogage:twin-intake:v1:${twinScopeKey(scope)}`
       const previous = sessionStorage.getItem(keyName)
-      const key = previous && /^[0-9a-f-]{36}$/i.test(previous) ? previous : crypto.randomUUID()
+      const reuse = previous && /^[0-9a-f-]{36}$/i.test(previous)
+      const key = reuse ? previous : crypto.randomUUID()
+      const reasonName = keyName + ':reason'
+      // Legacy saved keys were INITIAL. Never change a replay's payload when the latest job changes.
+      const reason = reuse
+        ? sessionStorage.getItem(reasonName) === 'USER_CONFIRMATION'
+          ? 'USER_CONFIRMATION'
+          : 'INITIAL'
+        : state.job
+          ? 'USER_CONFIRMATION'
+          : 'INITIAL'
       // Storage failure blocks intake: do not lose the command key on reload.
+      sessionStorage.setItem(reasonName, reason)
       sessionStorage.setItem(keyName, key)
       controller.current = new AbortController()
       const signal = controller.current.signal
-      const accepted = await twinApi.create(scope, key, signal)
+      const accepted = await twinApi.create(scope, key, signal, reason)
       signal.throwIfAborted()
       if (accepted.type !== 'TWIN_BUILD' || !accepted.jobId)
         throw new Error('접수 상태를 확인할 수 없어요.')
@@ -63,6 +74,7 @@ function ConnectedAnalysis({
       signal.throwIfAborted()
       state.adopt(job)
       sessionStorage.removeItem(keyName)
+      sessionStorage.removeItem(reasonName)
     },
     onSettled: () => {
       lock.current = false
@@ -93,7 +105,7 @@ function ConnectedAnalysis({
           onDone?.(version)
         }}
       />
-      {!state.job && (
+      {(!state.job || state.job.status === 'SUCCEEDED') && (
         <div className={styles.panel}>
           <button
             className={styles.button}
@@ -111,7 +123,7 @@ function ConnectedAnalysis({
               }
             }}
           >
-            분석 시작
+            {state.job ? '현재 자료로 새 분석 시작' : '분석 시작'}
           </button>
           {intake.isError && <p role="alert">{message}</p>}
           {needsReview && (
