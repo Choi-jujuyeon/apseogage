@@ -99,7 +99,8 @@ public class TwinSnapshotService {
 			List<BaselineProjection.MonthlyBaseline> monthlyBaseline,
 			List<BaselineInput.CostComponent> costComponents,
 			List<BaselineProjection.OperatingExpense> baselineOperatingExpenseMonthly,
-			List<DebtBalanceReader.LoanBalance> debtSchedule) {}
+			List<DebtBalanceReader.LoanBalance> debtSchedule,
+			com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approvedBaseline) {}
 
 	/**
 	 * @return 범위에 그 버전이 없으면 비어 있다. 상위가 404 로 낸다 —
@@ -126,7 +127,9 @@ public class TwinSnapshotService {
 				throw new BusinessException(ErrorCode.TWIN_NOT_READY,
 						"해당 Twin 버전의 예정 흐름 출처 복사본이 없습니다. 새 버전을 생성해야 합니다");
 			}
-			var mtd = reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf());
+			var approved=baselines.approved(header.twinVersionId()).orElse(null);
+			var mtd = approved==null?reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf())
+					:reader.monthToDate(header.twinVersionId(),header.currentCashBalance(),header.asOf(),true);
 			var baseline = baselines.find(header.twinVersionId()).orElse(null);
 			List<DebtBalanceReader.LoanBalance> debtSchedule = debtScheduleOf(header);
 			var limitations = new ArrayList<>(limitationsOf(header, recurring, expected, debtSchedule));
@@ -144,7 +147,7 @@ public class TwinSnapshotService {
 					mtd, baseline == null ? null : baseline.forecastBasis(),
 					baseline == null ? null : baseline.monthlyBaseline(),
 					baseline == null ? null : baseline.costComponents(),
-					baseline == null ? null : baseline.baselineOperatingExpenseMonthly(), debtSchedule);
+					baseline == null ? null : baseline.baselineOperatingExpenseMonthly(), debtSchedule,approved);
 		});
 	}
 

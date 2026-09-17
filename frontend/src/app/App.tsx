@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom'
 import { DashboardPreview } from '@/features/dashboard/DashboardPreview'
 import { useSessionRestore } from '@/features/auth'
+import { readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeV7App } from './prototype'
 
 const prototypeViewsByPath = {
@@ -36,10 +37,15 @@ interface PrototypeScreenProps {
 }
 
 function PrototypeScreen({ view }: PrototypeScreenProps) {
-  const hash = `#${view}`
+  const hash =
+    view === 'first' && readMonthCursor(window.location.hash) ? window.location.hash : `#${view}`
 
   if (window.location.hash !== hash) {
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`)
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}${hash}`,
+    )
   }
 
   return <PrototypeV7App key={view} />

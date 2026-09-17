@@ -64,7 +64,8 @@ class SimulationStorageMigrationTest {
 		// V24 외부 상권 참조 2개 + 사업장 상권 프로필 신설(AI-010-2, S15P21A308-392 —
 		// 기존 테이블을 건드리지 않아 앞선 checksum 이 그대로다).
 		// V1 자체는 재작성하지 않는다.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(23);
+		// V25 adds baseline_calculation without rewriting earlier tables or results.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(24);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -82,7 +83,7 @@ class SimulationStorageMigrationTest {
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema='simulation' AND table_name NOT LIKE 'flyway_schema_history%'"))
 				.as("V5 가 job_idempotency_key 를, V20 이 scenario_card_idempotency 를, "
 						+ "V24 가 외부 상권 3개를 추가했다")
-				.isEqualTo("26");
+				.isEqualTo("27");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('core','financial','notification')"))
 				.isEqualTo("0");
 		assertThat(scalar("SELECT count(*) FROM information_schema.columns WHERE table_schema='simulation' AND column_name IN ('run_duration_months','period_anchor','operating_policy') AND column_default IS NOT NULL"))

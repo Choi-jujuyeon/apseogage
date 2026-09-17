@@ -97,11 +97,16 @@ class TestLimitationsAreAboutData:
         assert "옮겨 적지 않는다" in description
         assert "일반론" in description
 
-    def test_explanation_schema_forbids_copying_rules(self):
-        # AI-06 에서 실제로 두 번 새어 나왔다:
-        # "확정 수치·시점에 없는 숫자와 날짜를 만들지 마라."
+    def test_explanation_schema_defines_the_field_by_its_reader(self):
+        """금지 목록이 아니라 "누가 읽는 문장인가" 로 정의한다 (S15P21A308-456).
+
+        "옮겨 적지 마라" 를 넣었더니 표현만 바꿔서 왔다 — 금지형 대신 자기 행동
+        보고("계산된 수치 외의 숫자를 사용하지 않았습니다") 로. 금지 목록을
+        늘리는 싸움이라 정의를 바꿨다.
+        """
         description = EXPLANATION_SCHEMA["properties"]["limitations"]["description"]
-        assert "옮겨 적지 않는다" in description
+        assert "사장님이 읽고 판단에 쓰는 문장" in description
+        assert "네 행동을 보고하는 문장" in description
 
     def test_result_explanation_uses_explanation_schema(self):
         assert narrative_schema("RESULT_EXPLANATION") is EXPLANATION_SCHEMA

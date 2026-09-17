@@ -614,7 +614,7 @@ const NOT_WIRED = {
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow /> : <>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow onDetail={onDetail} /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

@@ -10,7 +10,7 @@
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 81개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job, 상권 근거 3개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 84개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-14 S15P21A308-239 / BE-008: Financial V5에 사용자 입금 가정과 결정 이력 2개를 추가했다. 기존 ERD의 66개에 2개를 더한 수로 상단의 오래된 64개 집계도 정정했다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 32개이고 이 ERD의 30개와 구분한다. 고정 아키텍처/소유 서비스 변경은 없다. 공유 DB 적용은 확인하지 않았다.
 
@@ -19,8 +19,8 @@
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
-| financial | Financial Service | 34 |
-| simulation | **Simulation Service** | 24 |
+| financial | Financial Service | 36 |
+| simulation | **Simulation Service** | 25 |
 | notification | Notification Service | 10 |
 
 > **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
@@ -89,6 +89,15 @@ Financial의 신규 FIN-I20은 자기 스키마의 실제 연결·버전 상태�
 
 ## financial
 
+2026-09-17 승인 후속: Financial V22의 `twin_approved_assumption`(5열)·`twin_assumption_request`(6열)는
+버전별 승인 세트/서버 승인자·시각과 최초 멱등 응답을 소유한다. `twin_build_job`에 최소 유지 잔액·
+계산 사용자·requestId 3열을 추가하고 동결 현금 행의 `source_public_id` 1열은 과거 null을 보존한다.
+V23은 마스킹한 `display_name`과 상세 정렬 인덱스를 추가하며 현재 원본으로 과거 이름을 채우지 않는다.
+baseline은 schema1 읽기를 유지하며 schema2 승인 입력을 구분한다. Simulation V25의
+`baseline_calculation`(16열)은 버전별 상태·lease·불변 입력/결과를 소유한다. 타 서비스 FK/DB 직접
+조회와 Gateway DB 의존성을 추가하지 않는다. 실제 적용 테이블 수·검증은
+[이번 검증 기록](reviews/2026-09-17-baseline-completion-verification.md)과 구분해 읽는다.
+
 2026-09-16 BE-020 공개 연결: V18의 `twin_build_job`은 사용자가 접수한 TWIN_BUILD만 영속한다.
 원천 수집의 `sync_job` 제약은 완화하지 않는다. 사업장/매장별 멱등 키와 진행 중 유일 키,
 고정 생성 키·이벤트 ID·소유 토큰·lease·재시도 연결을 보관하며 기존 Financial Outbox를 사용한다.
@@ -122,13 +131,15 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.financial_twin` | 5 |
 | `financial.twin_version_request` | 5 |
 | `financial.financial_twin_baseline` | 6 |
-| `financial.twin_build_job` | 24 |
+| `financial.twin_build_job` | 27 |
+| `financial.twin_approved_assumption` | 5 |
+| `financial.twin_assumption_request` | 6 |
 | `financial.data_source` | 24 |
 | `financial.financial_twin_version` | 19 |
 | `financial.account_verification` | 25 |
 | `financial.pos_link_session` | 18 |
 | `financial.sync_job` | 33 |
-| `financial.financial_twin_cash_flow` | 12 |
+| `financial.financial_twin_cash_flow` | 20 |
 | `financial.recurring_pattern_event` | 4 |
 | `financial.settlement_match` | 12 |
 | `financial.source_record` | 16 |
@@ -158,6 +169,7 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 
 | 테이블 | 컬럼 수 |
 | --- | --- |
+| `simulation.baseline_calculation` | 16 |
 | `simulation.ai_cfo_run` | 17 |
 | `simulation.simulation_suggestion` | 16 |
 | `simulation.scenario_card_effect` | 31 |

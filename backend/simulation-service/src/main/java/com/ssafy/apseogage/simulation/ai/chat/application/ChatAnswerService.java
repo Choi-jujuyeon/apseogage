@@ -8,6 +8,7 @@ import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
 import com.ssafy.apseogage.simulation.ai.summary.domain.ExtractedFigure;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
+import com.ssafy.apseogage.simulation.ai.summary.application.LimitationsFilter;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
@@ -351,7 +352,8 @@ public class ChatAnswerService {
 				// 위반한 질문만 빼고 답변은 살린다 (Spec 설계 4).
 				return ChatAnswer.verified(
 						answerText(draft), assembled.metrics(), assembled.sources(),
-						context.basis(), warnings, draft.limitations(),
+						context.basis(), warnings,
+						LimitationsFilter.clean(draft.limitations()),
 						safetyGuard.filterFollowUps(draft.followUpQueries()));
 			}
 

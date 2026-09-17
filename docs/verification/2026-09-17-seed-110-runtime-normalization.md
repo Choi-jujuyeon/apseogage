@@ -47,3 +47,13 @@ S15P21A308-450 / TX-01~05 · FR-DATA-021·022, FR-NORM-001·004·010, FR-DATA-01
 설계: [Spec](../specs/2026-09-17-seed-110-runtime-normalization.md).
 
 발행 전 최종 코드 재검증도 Java 389건(실패·오류·skip 0), Python 1건 및 Seed 17파일 일치를 확인했다. 로그: `.codex-tmp/seed110-publish-tests.log`.
+
+## 사용자 승인 Develop 병합·충돌 해결
+
+- 최신 Develop f06d470b를 로컬 병합했다. CURRENT_STATE의 양쪽 기록을 모두 보존해 유일한 충돌을 해결했다.
+- 원격 기본 예상·정산 매칭·AI 변경 및 migration을 그대로 보존했다. 제품 코드 수동 충돌 해결은 없었다.
+- 통합 후 Docker PostgreSQL·Redis 포함 Java **622건, 실패·오류·skip 0**.
+  앞선 검사에 Twin*Test·Baseline*Test·SettlementMatch*Test를 추가한 영향 검사다.
+- Python 1건 및 Seed 17파일 재현성 통과. 고정 아키텍처·migration은 Develop과 diff 없음.
+- 로그: `.codex-tmp/seed110-merge-tests.log`. 전체 서비스·공개 Gateway Seed 흐름·브라우저를 재검증한 것은 아니다.
+- 사용자 요청으로 충돌 해결 및 검증 기록을 함께 커밋·푸시한다. 원격 MR 병합은 포함하지 않는다.

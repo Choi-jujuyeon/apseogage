@@ -233,7 +233,7 @@ public class DiagnosticsSummaryService {
 					month, SummaryStatus.VERIFIED,
 					draft.headline(), draft.body(),
 					metrics, basis, coverage,
-					withUnclassifiedNotice(payload, draft.limitations()),
+					withUnclassifiedNotice(payload, LimitationsFilter.clean(draft.limitations())),
 					null, verification);
 		}
 

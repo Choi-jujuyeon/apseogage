@@ -89,12 +89,16 @@ public class TwinSnapshotReader {
 	 * 빈 배열을 상수로 돌려주면 나중에 채워지는지 확인할 방법이 없다.
 	 */
 	public record ExpectedFlow(long cashFlowEventId, String direction, String category,
-			long amount, Instant expectedAt, String sourceType, String reconciliationStatus) {}
+			long amount, Instant expectedAt, String sourceType, String reconciliationStatus,String publicId) {
+		public ExpectedFlow(long cashFlowEventId,String direction,String category,long amount,Instant expectedAt,String sourceType,String reconciliationStatus) {
+			this(cashFlowEventId,direction,category,amount,expectedAt,sourceType,reconciliationStatus,null);
+		}
+	}
 
 	public List<ExpectedFlow> expectedFlows(long twinVersionId) {
 		return jdbcClient.sql("""
 				SELECT cf.source_cash_flow_event_id, cf.direction, cf.category, cf.amount,
-				       cf.expected_at, cf.source_type, COALESCE(cf.reconciliation_status,'UNKNOWN') AS reconciliation_status
+				       cf.expected_at, cf.source_type, COALESCE(cf.reconciliation_status,'UNKNOWN') AS reconciliation_status,cf.source_public_id
 				  FROM financial.financial_twin_cash_flow cf
 				 WHERE cf.twin_version_id = :twinVersionId
 				   AND cf.flow_status     = 'EXPECTED'
@@ -107,7 +111,7 @@ public class TwinSnapshotReader {
 						rs.getString("category"),
 						rs.getLong("amount"),
 						instant(rs.getObject("expected_at", OffsetDateTime.class)),
-						rs.getString("source_type"), rs.getString("reconciliation_status")))
+						rs.getString("source_type"), rs.getString("reconciliation_status"),rs.getString("source_public_id")))
 				.list();
 	}
 
@@ -170,6 +174,11 @@ public class TwinSnapshotReader {
 	public record MonthToDate(long monthStartBalance, long actualCashIn, long actualCashOut) {}
 
 	public MonthToDate monthToDate(long twinVersionId, long currentCashBalance, Instant asOf) {
+		return monthToDate(twinVersionId,currentCashBalance,asOf,false);
+	}
+
+	/** Schema 2 uses the same source knowledge cutoff as its immutable observation/projection. */
+	public MonthToDate monthToDate(long twinVersionId, long currentCashBalance, Instant asOf,boolean approved) {
 		return jdbcClient.sql("""
 				SELECT
 				  COALESCE(SUM(cf.amount) FILTER (WHERE cf.direction = 'IN'), 0)  AS cash_in,
@@ -183,9 +192,11 @@ public class TwinSnapshotReader {
 				                                              AT TIME ZONE 'Asia/Seoul')
 				                          AT TIME ZONE 'Asia/Seoul'
 				   AND cf.occurred_at <= CAST(:asOf AS timestamptz)
+				   AND (NOT :approved OR cf.source_known_at <= CAST(:asOf AS timestamptz))
 				""")
 				.param("twinVersionId", twinVersionId)
 				.param("asOf", asOf.atOffset(java.time.ZoneOffset.UTC))
+				.param("approved",approved)
 				.query((rs, rowNum) -> {
 					long in = rs.getLong("cash_in");
 					long out = rs.getLong("cash_out");

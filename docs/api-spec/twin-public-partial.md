@@ -1,5 +1,12 @@
 # 최초 분석·부분 기본 예상 공개 연결 계약
 
+2026-09-17 후속: [승인 가정·기본 예상 완성 계약](baseline-completion.md#공개-gateway-저장조회재시도-task-4)이
+승인 세트 저장(TWIN-04), 같은 버전 결과 합성(TWIN-02/03/05), 명시 재시도(TWIN-08)를 추가한다.
+아래 부분/과거 버전의 null 의미는 유지한다. 새 버전은 원천 `INCOMPLETE`를 유지해도 승인 입력과
+필요 계산이 모두 검증되면 simulationReady=true일 수 있다. Auth 최소 잔액은 명시 저장 시 동결하며
+과거 조회는 당시 값을 쓴다. 읽기 응답의 readiness/calculation/assumptions와 no-store 폴링 계약은
+후속 계약을 따른다. 동일 ETag의 계산 상태 변경은304가 아닌 최신 본문200으로 응답한다.
+
 2026-09-16 · BE-020 후속 사용자 승인 범위. 팀 전체 READY·공용 환경 배포 여부와 구분한다.
 기존 TWIN-01~03·05, JOB-01·03의 아래 보완은 부분 입력에 대해 기존 완전 결과 예시보다 우선한다.
 [구현 설계](../specs/2026-09-16-twin-public-partial-be020.md),
@@ -11,7 +18,7 @@
 - `availability=INCOMPLETE`: 매출 일부는 전망할 수 있지만 모든 비용·정산·지급 일정이나 위험 결과가 준비되지 않았다.
 - `simulationReady=false`: 신규 계획 계산/미리보기/자동 배치를 시작하지 않는다. 원천 입력의 검증도 서버에서 유지한다.
 - 미확인 금액은 `null`, 확인한 0원은 `0`이다. 오류나 빈 결과를 데모 성공으로 바꾸지 않는다.
-- 현재 공개 연결은 부분 응답이다. 비용/현금 완전성 및 동일 버전 Simulation·Auth 결과가 갖춰지기 전에는
+- 기존 부분 버전은 부분 응답이다. 비용/현금 입력 준비 및 동일 버전 Simulation·동결 Auth 문맥이 갖춰지기 전에는
   완전 결과로 승격하지 않는다. 기간이 짧다는 이유만으로 유효한 매출 부분 전망을 숨기지는 않는다.
 - 이 부분 계약은 동결 버전·선택 월의 개별 거래 상세를 제공하지 않는다. 실제 진단의 상세 이동과
   직접 상세 주소는 미연결 안내로 보호하고 예시 거래를 표시하지 않는다. 별도 상세 계약 없이
@@ -95,7 +102,7 @@ Twin 버전은 있지만 고정 기본 예상이 없는 과거 버전은 `409 TW
 | twinVersion / asOf / baseDate / baseMonth | 같은 동결 입력 기준 |
 | availability / simulationReady | `INCOMPLETE` / `false` |
 | forecastBasis | 모델·관측 범위·가정 버전·품질·한계, 저장된 값만 |
-| engineVersion / minimumReserveAmount | 동일 결과 연결 전 null |
+| engineVersion / minimumReserveAmount | engineVersion은 동일 계산 결과 연결 전 null. reserve는 명시 입력에 고정한 값이 있으면 계산 전에도 제공 |
 | summary.endingBalance | 원래 현금 계산이 없으면 null |
 | dailyRisk / monthlyRisk | 원래 위험 계산이 없으면 null. '위험 없음'이 아님 |
 | currentMonthBasis | 실제 관측 누적과 잔여 예상 구분. 미확인 예상은 null |

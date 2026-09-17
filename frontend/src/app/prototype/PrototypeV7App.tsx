@@ -11,6 +11,8 @@ import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/u
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 import { useTwin } from '@/features/twin/useTwin'
 import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
+import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
+import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 
   const SCREENS = [
@@ -100,6 +102,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
       <>시뮬레이션이 완료됐어요!<br />결과를 확인하고, 더 나은<br />미래를 선택해봐요!</>
     ];
     const setView = onGo;
+    const openMonth = cursor => onGo(live && cursor ? monthDetailHash(cursor).slice(1) : 'month-detail');
     const go = onGo;
     const NAV_OF = {
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
@@ -171,18 +174,18 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
       },
       'month-detail': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.MonthDetail live={live} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
+        render: () => live ? <TwinMonthDetail cursor={readMonthCursor(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} /> : <prototypeWindow.MonthDetail live={false} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
-        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} />
       },
       'first-flow': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={openMonth} />
       },
       'first-anomaly': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} />
       },
       'dash-plan': {
         render: () => live ? <TwinPlanDashboard onCreate={requestNew} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
@@ -274,7 +277,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
     }
 
     /* 목록에 없는 주소로 들어오면 첫 대시보드로 */
-    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={() => setView('month-detail')} /></prototypeWindow.Shell>;
+    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} /></prototypeWindow.Shell>;
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
@@ -286,10 +289,11 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
       if (isSocialCallbackPath(prototypeWindow.location.pathname)) return 'oauth';
       const h = (prototypeWindow.location.hash || '').replace('#', '');
       if (h === 'ai' || h === 'ask') return 'sim-intro';
-      return KEYS.includes(h) ? h : 'intro';
+      return KEYS.includes(h.split('?')[0]) ? h : 'intro';
     };
-    const [view, setView] = React.useState(fromHash);
-    const responsive = ['twin-review', 'transaction-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const [route, setView] = React.useState(fromHash);
+    const view = route.split('?')[0];
+    const responsive = ['twin', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'twin-review', 'transaction-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {
@@ -321,7 +325,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
     }, []);
 
     const go = k => {
-      if (!KEYS.includes(k)) return;
+      if (!KEYS.includes(k.split('?')[0])) return;
       setView(k);
       if (prototypeWindow.location.hash !== '#' + k) prototypeWindow.history.pushState(null, '', '#' + k);
       prototypeWindow.scrollTo({ top: 0 });
