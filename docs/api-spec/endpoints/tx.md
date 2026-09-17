@@ -17,10 +17,10 @@
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
 | `TX-01` | 거래 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions` | `REVIEW` | 박상은 |
-| `TX-02` | 거래 분류 변경·분석 제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}` | `REVIEW` | 박상은 |
-| `TX-03` | 분류 규칙 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/classification-rules` | `REVIEW` | 박상은 |
-| `TX-04` | 분류 규칙 되돌리기 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}` | `REVIEW` | 박상은 |
-| `TX-05` | 분류 적용 대상 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope` | `REVIEW` | 박상은 |
+| `TX-02` | 거래 분류 변경·분석 제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}` | `READY` | 박상은 |
+| `TX-03` | 분류 규칙 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/classification-rules` | `READY` | 박상은 |
+| `TX-04` | 분류 규칙 되돌리기 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}` | `READY` | 박상은 |
+| `TX-05` | 분류 적용 대상 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope` | `READY` | 박상은 |
 | `TX-06` | 예정 현금흐름 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows` | `REVIEW` | 김민서 |
 | `TX-07` | 예정 현금흐름 등록 | `POST` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows` | `REVIEW` | 김민서 |
 | `TX-08` | 예정 현금흐름 수정 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
@@ -167,7 +167,13 @@ POS 스윕은 실행 인스턴스별로 마지막 시도 ID와 순회 시작 시
 ### 5. 결정된 항목 (2026-09-17)
 
 계약 담당 박상은. 검토는 `API_WORK_ASSIGNMENT.md` §4-2 대로 소비 FE · 구현 BE · 데이터 소유가 한다.
-**상태는 `REVIEW` 를 유지한다** — 합의가 끝난 계약만 MR 에서 `READY` 로 바꾼다 (§4-5).
+**2026-09-17 사용자(박재명)의 명시적 결정으로 TX-02~05를 `READY`로 전환한다.**
+이는 이번 MR의 계약 사용 승인 기록이며 다른 담당자의 개별 검토 회신을 대신 기록하지 않는다.
+TX-01은 아래 `twinVersion` 의미를 확정하되 `REVIEW`를 유지한다. 저장 계약과 TX-06~09의 상태는 변경하지 않는다.
+인수 구현은 S15P21A308-450에서 진행한다. `READY`는 공개 경로·직렬화·화면·통합 테스트 완료를 뜻하지 않는다.
+TX-02·05는 거래처 정규화 값이 없는 경우 `THIS_ONLY`, 확인 이후 범위가 바뀐 경우 `409`·무변경을 유지한다.
+정규화와 Seed 1.1.0이 배포됐다고 가정하지 않는다. TX-03·04의 `createdBy: USER_INPUT`과
+`revertible: false` 조합 및 기존 되돌리기 제한도 그대로 승인 범위에 포함한다.
 
 | 항목 | 결정 | 근거 |
 | --- | --- | --- |
@@ -188,29 +194,42 @@ POS 스윕은 실행 인스턴스별로 마지막 시도 ID와 순회 시작 시
 **MOCK 시드는 `counterpartyName` 을 채운 새 버전(`seedVersion` 1.1.0)으로 진행한다** — 기존 1.0.0 은 보존한다.
 실 SSAFY 금융망 경로는 적요 추출 여부에 달려 있어 이 결정의 범위 밖이다.
 
-### 5-1. 미결
+### 5-1. `twinVersion` 결정 — 마지막 포함 이력
 
-| 항목 | 내용 |
-| --- | --- |
-| `twinVersion` 의 의미 | 아래 |
+**2026-09-17 사용자(박재명) 결정: A안을 채택한다.** `twinVersion`은 요청한 사업장·매장 범위의
+Twin 중 **해당 거래가 마지막으로 포함된 버전 번호**다. 현재 분류 변경이나 분석 제외의 반영 완료 표시가 아니다.
 
-**`twinVersion`** (TX-01) — 계약은 "반영된 Twin 버전"이다. 조회 경로는
-`financial_twin_cash_flow`(`twin_version_id` ↔ `source_cash_flow_event_id`)로 존재한다.
-그러나 **포함 이력만으로는 현재 분류 변경의 반영 완료를 판단할 수 없다.**
+- `cash_flow_event_id` → `financial_twin_cash_flow.source_cash_flow_event_id` → `twin_version_id`
+  → `financial_twin_version.version_no`를 따라 **거래별 `MAX(version_no)`**를 구한다.
+- 버전의 부모 `financial_twin`이 요청 사업장과 매장에 정확히 일치해야 한다.
+  `store_id IS NOT DISTINCT FROM :storeId`로 범위를 제한한다. 다른 매장이나 공용 Twin을 대체값으로 쓰지 않는다.
+  거래가 여러 범위의 Snapshot에 들어가더라도 다른 범위의 버전 번호를 섞지 않는다.
+- 해당 범위에 Twin이 없거나 거래가 어느 버전에도 포함되지 않았으면 **`twinVersion: null`**이다.
+  키는 항상 포함한다(`X`, 6절). 이 경우에도 거래 목록은 정상 `200`이며 `TWIN_NOT_READY` 오류로 바꾸지 않는다.
+- 분류 변경 후 재생성 전에는 과거 포함 버전이 그대로 나온다. 분석 제외가 새 Twin에 반영되면
+  그 거래는 새 Snapshot에 없으므로 과거 포함 버전 또는 `null`을 유지한다.
+- 화면은 숫자를 **"마지막 포함 버전"**, null을 **"해당 범위의 포함 이력 없음"**으로 해석한다.
+  숫자가 있다고 "수정 반영 완료", null이라고 "반영 대기/실패"를 표시하지 않는다.
 
-- 분류 변경 후 재생성 전에도 **이전 버전이 조회된다**
-- **분석 제외가 정상 반영되면 새 버전에 그 거래가 없다** — 성공과 실패가 같은 모양이 된다
+예: 거래가 v18에 포함된 뒤 분류를 수정하면 재생성 전 값은 18, 수정된 거래를 포함한 v19 생성 후에는 19다.
+이후 분석 제외를 반영한 v20에서는 값이 19로 남는다. 한 번도 포함되지 않은 거래를 제외하면 null로 남는다.
+어느 경우에도 `twinVersion`만으로 현재 변경의 반영 성공/실패를 판정하지 않는다.
 
-| 안 | 내용 |
-| --- | --- |
-| **A** | 해당 범위에서 거래가 **마지막으로 포함된 버전**(거래별 `MAX(version_no)`). **완료 여부 표시 용도로 쓰지 않는다.** 현재 변경의 반영 여부는 별도로 검증한다 |
-| **B** | **현재 변경까지 반영된 버전.** 이 의미로 가려면 분류 변경·제외를 확인할 근거를 계약에 추가해야 한다 |
+포함 이력 없는 거래의 응답 필드 예시(아래는 전체 거래 객체가 아닌 발췌):
 
-**안을 고르면 `필수` 열도 함께 정해진다** — A 는 아직 어느 버전에도 포함되지 않은 거래가 `null` 이므로
-`O` → `X` 로 내려야 하고(6절의 키 포함 규칙을 함께 적용한다), B 는 `O` 를 유지한다.
-지금 TX-01 응답표는 `O` 인 채로 두었다.
+```json
+{
+  "twinVersion": null
+}
+```
 
-합의 전까지 `REVIEW` 를 유지한다. 검증(분류 변경 후 재생성 전·후, 분석 제외 반영)은 인수 구현 Spec 에서 다룬다.
+450의 **분석 반영 완료 검증은 별도**로 수행한다. 승인된 재생성 흐름으로 만든 동일 범위의 Snapshot과
+실제 분석 소비 결과에서 변경된 분류의 반영 또는 제외 거래의 부재를 확인한다. 이미 변경이 반영된 입력이라
+기존 버전을 재사용하는 경우에도 입력 상태와 결과를 확인한다. 버전 번호 증가나 `twinRebuildRequired`만으로
+성공을 판정하지 않는다. 새 공개 완료 필드나 상태 enum은 이번 결정에 추가하지 않는다.
+
+OI-062의 의미 미결은 해소한다. **TX-01 전체의 `READY` 승격은 이번 요청 범위에 포함하지 않는다.**
+분류 변경 전후·제외·Twin 없음·다른 범위·다중 거래 집합 조회 검증을 450의 신규 Spec과 테스트에 연결한다.
 
 ### 6. 응답의 `null` 표기
 
@@ -222,16 +241,17 @@ POS 스윕은 실행 인스턴스별로 마지막 시도 ID와 순회 시작 시
 - 응답 DTO 에 `@JsonInclude(JsonInclude.Include.ALWAYS)` 를 명시한다 (`DiagnosticsSummaryResponse` 선례).
   `Map` 으로 조립하는 응답은 `TwinViewService.NullableFields` 선례를 쓴다
 - **Gateway 에서 DTO 를 다시 만드는 지점도 같이 해야 한다** — 통과만 시키는 것이 아니다
-- OpenAPI 는 `nullable: true` + `required` 포함으로 적어 생성 타입이 optional(`?`)이 아니라 `T | null` 이 되게 한다
+- OpenAPI는 대상 키를 `required`에 포함하고 사용하는 버전에 맞게 null 허용을 표현한다.
+  3.0은 `nullable: true`, 3.1은 null을 포함한 타입/스키마를 사용하여 생성 타입이 optional(`?`)이 아닌 `T | null`이 되게 한다
 - 계약 테스트로 고정한다
 
-대상 — `sourceId` · `matchCondition.counterparty` · 그 밖에 `필수` 열이 `X` 인 응답 필드.
+대상 — `sourceId` · `twinVersion` · `matchCondition.counterparty` · 그 밖에 `필수` 열이 `X` 인 응답 필드.
 
 ---
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태는 상단 API별 표를 따른다: TX-02~05 `READY`, TX-01·06~09 `REVIEW`. 명세 책임자는 API별 담당자를 따른다.
 
 ## [TX-01] 거래 목록 조회
 
@@ -312,7 +332,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` \| `FINANCIAL_DATA` \| `UNCLASSIFIED` | String(ENUM) | O | `MERCHANT_RULE` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
 | excluded | 분석 제외 여부 | boolean | O | false |
-| twinVersion | 반영된 Twin 버전. **의미 미결 — 5-1절** | number | O | 18 |
+| twinVersion | 요청 사업장·매장 범위에서 해당 거래가 마지막으로 포함된 Twin 버전 번호. 포함 이력이 없으면 키를 유지한 채 `null`. 현재 변경 반영 여부가 아님 (5-1절) | number | X | 18 |
 | summary.totalIn | 기간 총 유입(원) | number | O | 18420000 |
 | summary.totalOut | 기간 총 유출(원) | number | O | 15980000 |
 | summary.unclassifiedCount | 미분류 건수 | number | O | 23 |
@@ -397,6 +417,11 @@ GET /stores/{storeId}/transactions
 ### 6. 검증 항목
 
 - [ ]  조회 성공 → `200`
+- [ ]  Twin이 없거나 해당 범위에 포함 이력이 없으면 `200` + `twinVersion: null`이며 키가 존재하는가
+- [ ]  동일 범위에서 해당 거래를 포함한 버전의 MAX만 반환하고 다른 매장·공용 Twin으로 대체하지 않는가
+- [ ]  분류 변경 후 재생성 전 과거 버전, 재생성 후 새 포함 버전을 반환하는가
+- [ ]  제외 반영 후 과거 포함 버전 또는 null을 유지하며 이를 반영 실패로 표시하지 않는가
+- [ ]  분석 반영 완료는 입력 상태·Snapshot·실제 분석 결과로 별도 검증하고 버전 숫자만으로 판정하지 않는가
 - [ ]  from > to, 기간 24개월 초과 → `400` `INVALID_DATE_RANGE`
 - [ ]  미분류 거래가 `classificationSource: "UNCLASSIFIED"` 로 내려가는가 (계좌 원본은 변환 직후 전부 미분류다)
 - [ ]  원본이 없는 이벤트(사용자 예정·시나리오)도 `200` 이고 `sourceId` 가 **키째 빠지지 않고 `null`** 로 오는가 (6절)
@@ -407,7 +432,7 @@ GET /stores/{storeId}/transactions
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박상은 · 2026-09-17 사용자 결정 (449)
 
 ## [TX-02] 거래 분류 변경·분석 제외
 
@@ -609,7 +634,7 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박상은 · 2026-09-17 사용자 결정 (449)
 
 ## [TX-03] 분류 규칙 목록 조회
 
@@ -735,7 +760,7 @@ GET /stores/{storeId}/classification-rules
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박상은 · Notion 상세 계약 이관본
+> 상태: `READY` · 담당자: 박상은 · 2026-09-17 사용자 결정 (449)
 
 ## [TX-04] 분류 규칙 되돌리기
 
@@ -869,7 +894,7 @@ DELETE /stores/{storeId}/classification-rules/{ruleId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 박상은
+> 상태: `READY` · 담당자: 박상은 · 2026-09-17 사용자 결정 (449)
 
 ## [TX-05] 분류 적용 대상 조회
 
