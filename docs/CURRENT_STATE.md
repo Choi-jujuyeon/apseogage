@@ -1800,3 +1800,35 @@ FR-SIM-020). Financial 은 재료까지다.
 
 이 작업으로 BE-018 완료 기준의 미충족 항목(부채 잔액 조회)이 닫힌다.
 OI-056~061 여섯을 등록했다. 공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은 아니다.
+
+## 2026-09-16 · S15P21A308-242 / BE-011 예정 수입·지출 등록
+
+브랜치 `feature/be-planned-cashflow-exclusion-S15P21A308-242`, 기준 `origin/Develop`.
+사용자가 계좌에 나타나지 않은 예정 수입·지출을 직접 등록·수정·삭제하는 경로가 생겼다.
+`tx.md` 에 TX-06~09 를 정의했다.
+
+마이그레이션이 없다. 필요한 컬럼이 전부 V1 에 있었고 `recurrence_rule` 은 컬럼 주석이
+"FR-DATA-012 사용자 등록 예정 수입/지출의 반복 규칙" 이라 이 티켓을 위해 만들어져 있었다.
+`source_record_id` NULL 허용과 V9 의 부분 유니크도 BE-013 이 이 경우를 지목해 둔 것이다.
+
+분석 제외는 이 티켓이 만들지 않았다. TX-02(박상은, BE-012-1)가 이미 구현했고 그쪽 계약의
+요구사항에 FR-DATA-013 이 적혀 있다. 규칙 생성·되돌리기·감사 이력까지 묶여 있어 제외만
+떼어 다른 경로로 만들면 그 이력이 갈린다. BE-011 은 응답에 `excluded` 를 싣되 바꾸지 않는다.
+
+반복 규칙은 `recurrence_rule` JSONB 에 FIN-I01 `recurringFlows[]` 와 같은 필드 이름으로
+저장한다. 다만 지금은 그 경로로 흘러가지 않는다 — `recurringFlows` 는
+`recurring_pattern` → `financial_twin_pattern` 에서만 온다. 예정 이벤트 자체는
+`financial_twin_cash_flow` 로 복사돼 Twin 버전에 들어간다.
+
+`classification_source` 는 `USER_INPUT` 이다. 컬럼 주석은 `USER` 지만 BE-019 의 입력 지문이
+`USER_INPUT` 으로 조회해서, `USER` 로 넣으면 Twin 변경 감지에서 빠진다 (OI-049 에 덧붙였다).
+
+`affects_cash_balance` 는 `true` 이고 임의 기본값이다. POS 매출이 `false` 인 것과 다른
+이유는 POS 는 정산 입금이라는 짝이 있어 둘을 다 세면 중복이지만(BR-001·BR-003) 사용자
+예정에는 그런 짝이 없어서다.
+
+완료 기준은 부분 충족이다. 예정 저장·재조회는 충족, 제외 설정은 TX-02 로 이미 충족,
+"Twin 입력 조회에서 즉시 반영" 은 입력 지문에는 들어가지만 자동 갱신 스위치
+(`apseogage.twin.refresh.enabled`)가 BE-019 결정으로 꺼져 있다.
+
+공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은 아니다.
