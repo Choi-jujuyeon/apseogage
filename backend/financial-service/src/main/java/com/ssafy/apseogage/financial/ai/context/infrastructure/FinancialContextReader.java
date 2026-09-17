@@ -173,14 +173,36 @@ public class FinancialContextReader {
 		return value == null ? null : value.atZoneSameInstant(KST).toOffsetDateTime();
 	}
 
-	/** 한 달의 방향·카테고리 합계를 모은다. */
+	/**
+	 * 한 달의 방향·카테고리 합계를 모은다.
+	 *
+	 * <p><b>"합이 0" 과 "분류된 근거가 없음" 을 구분한다</b> ({@code S15P21A308-447}).
+	 *
+	 * <p>자동 수집 경로는 분류를 하지 않는다 — {@code BankTransactionNormalizer} ·
+	 * {@code PosSaleNormalizer} · {@code SettlementExpectationNormalizer} 가 모두
+	 * {@code TransactionCategory.UNKNOWN} 을 넣고, 실제 분류는 사용자가 직접 할 때만
+	 * 붙는다. 그 상태에서 항목 합계를 {@code 0} 으로 내보내면 소비자는 그것을
+	 * <b>확정 수치</b>로 싣고, AI 가 "매출은 0원입니다" 라고 말해도 교차검증을 통과한다.
+	 * 근거 없는 값이 아니라 <b>근거 있는 틀린 값</b>이라 기존 안전장치가 잡지 못한다.
+	 *
+	 * <p>그래서 해당 분류의 행을 한 번도 보지 못했으면 {@code null} 을 돌려준다.
+	 * 행이 있었는데 합이 0이면 <b>0을 그대로</b> 돌려준다 — 진짜 0을 숨기지 않는다.
+	 * {@code materialCostRatio} 가 이미 같은 규칙을 쓰고 있다.
+	 */
 	private static final class Accumulator {
 		private long cashIn;
 		private long cashOut;
+
+		// 값과 "봤는가" 를 함께 둔다. Long 하나로 합치면 덧셈마다 unboxing 이 생기고
+		// null 검사가 누산 코드에 섞인다.
 		private long sales;
+		private boolean sawSales;
 		private long materialCost;
+		private boolean sawMaterialCost;
 		private long laborCost;
+		private boolean sawLaborCost;
 		private long rent;
+		private boolean sawRent;
 
 		void add(Row row) {
 			if ("IN".equals(row.direction())) {
@@ -189,10 +211,19 @@ public class FinancialContextReader {
 				cashOut += row.total();
 			}
 			switch (String.valueOf(row.category())) {
-				case "SALES" -> sales += row.total();
-				case "MATERIAL_COST" -> materialCost += row.total();
+				case "SALES" -> {
+					sales += row.total();
+					sawSales = true;
+				}
+				case "MATERIAL_COST" -> {
+					materialCost += row.total();
+					sawMaterialCost = true;
+				}
 				// 인건비의 분류값은 PAYROLL 이다. LABOR_COST 라는 값은 존재하지 않는다.
-				case "PAYROLL" -> laborCost += row.total();
+				case "PAYROLL" -> {
+					laborCost += row.total();
+					sawLaborCost = true;
+				}
 				default -> {
 					// 그 밖의 분류는 유입·유출 합계에만 반영한다.
 					// 항목을 늘리려면 계약(FIN-I02)을 먼저 고친다.
@@ -202,16 +233,27 @@ public class FinancialContextReader {
 			// 주요 항목을 더해 총비용을 만들면 두 번 세어진다 — 계약에 경고를 적어 두었다.
 			if ("RENT".equals(row.eventType())) {
 				rent += row.total();
+				sawRent = true;
 			}
+		}
+
+		/** 분류된 항목이 하나라도 있었는가. 없으면 소비자가 사유를 표시한다. */
+		boolean sawAnyClassifiedItem() {
+			return sawSales || sawMaterialCost || sawLaborCost || sawRent;
 		}
 
 		FinancialContext.Monthly toMonthly(String month) {
 			return new FinancialContext.Monthly(
 					month, cashIn, cashOut, cashIn - cashOut,
-					sales, materialCost, laborCost, rent,
-					// 매출이 0이면 비율을 만들지 않는다. 0으로 나눈 값을 억지로 채우면
-					// 근거 없는 수치가 답변에 들어간다.
-					sales == 0 ? null : Math.round(materialCost * 1000.0 / sales) / 10.0);
+					sawSales ? sales : null,
+					sawMaterialCost ? materialCost : null,
+					sawLaborCost ? laborCost : null,
+					sawRent ? rent : null,
+					// 매출이 없거나 0이면 비율을 만들지 않는다. 0으로 나눈 값을 억지로
+					// 채우면 근거 없는 수치가 답변에 들어간다.
+					!sawSales || sales == 0
+							? null
+							: Math.round(materialCost * 1000.0 / sales) / 10.0);
 		}
 	}
 

@@ -32,7 +32,7 @@ public record CollectionGap(LocalDate from, LocalDate to, GapReason reason) {
 	 * 제공자가 주지 않은 앞 구간.
 	 *
 	 * <p>계좌 개설일을 아는 소스에서는 {@code requestedFrom} 이 요청 하한이 아니라
-	 * <b>개설일</b>이다 (BE-005 · V18). 개설 전 구간은 제공자가 주지 않은 것이 아니라
+	 * <b>개설일</b>이다 (BE-005 · V20). 개설 전 구간은 제공자가 주지 않은 것이 아니라
 	 * 계좌가 없던 것이고, 그쪽은 {@link #beforeAccountOpened} 가 낸다.
 	 *
 	 * @param requestedFrom 이 사유가 시작할 수 있는 가장 이른 날. 개설일을 알면 그 날,
@@ -50,10 +50,10 @@ public record CollectionGap(LocalDate from, LocalDate to, GapReason reason) {
 	}
 
 	/**
-	 * 계좌가 아직 없던 앞 구간 (BE-005 · V18 · OI-029).
+	 * 계좌가 아직 없던 앞 구간 (BE-005 · V20 · OI-029).
 	 *
 	 * <p>{@code openedAt} 을 모르면({@code null}) gap 을 만들지 않는다. 그 경우 그 구간은
-	 * {@link #providerLimit} 가 통째로 가져가고, 그것이 V18 이전 계좌의 상태다.
+	 * {@link #providerLimit} 가 통째로 가져가고, 그것이 V20 이전 계좌의 상태다.
 	 *
 	 * @param requestedFrom 우리가 요청한 하한 (수집 기준일 − 36개월)
 	 * @param openedAt 계좌 개설일. 이 날은 계좌가 있던 날이라 gap 이 아니다

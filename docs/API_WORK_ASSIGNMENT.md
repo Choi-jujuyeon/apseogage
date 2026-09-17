@@ -10,7 +10,7 @@
 | --- | ---: | --- | --- |
 | 박재명 팀장 | 19 | ALT-01, ALT-02, ALT-03, ALT-04, ALT-05, ALT-06, ALT-07, DASH-01, RES-01, RES-02, RES-03, RES-04, SCN-01, SCN-02, SCN-03, SCN-04, SCN-05, SCN-06, SYS-01 | 없음 |
 | 최주연 | 25 | AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTH-07, AUTH-08, AUTH-09, AUTH-10, AUTH-11, AUTH-12, AUTH-13, AUTH-14, AUTH-15, AUTH-16, BIZ-01, BIZ-02, BIZ-03, BIZ-04, STORE-01, STORE-02, STORE-03, STORE-04, STORE-05 | 없음 |
-| 박상은 | 17 | CARD-01, CARD-02, CARD-03, CARD-04, CARD-05, CARD-06, CARD-07, CARD-08, CARD-09, CARD-10, REC-01, REC-02, REC-03, TX-01, TX-02, TX-03, TX-04 | AI-01~05 |
+| 박상은 | 18 | CARD-01, CARD-02, CARD-03, CARD-04, CARD-05, CARD-06, CARD-07, CARD-08, CARD-09, CARD-10, REC-01, REC-02, REC-03, TX-01, TX-02, TX-03, TX-04, TX-05 | AI-01~05 |
 | 김민서 | 30 | DS-01, DS-02, DS-03, DS-04, DS-05, DS-06, DS-07, DS-08, IMP-01, IMP-02, IMP-03, POS-05, POS-06, POS-07, POS-08, SCH-01, SCH-02, SCH-03, SCH-04, SET-01, SET-02, SET-03, SET-04, SYNC-01, TWIN-01, TWIN-02, TWIN-03, TWIN-04, TWIN-05, TWIN-06 | POS-01~04 |
 | 최태선 | 14 | AI-08, AI-09, BT-01, BT-02, JOB-01, JOB-02, JOB-03, JOB-04, OPT-02, RES-05, RES-06, SIM-01, SIM-02, SIM-03 | SIM-04~05, OPT-01, OPT-03 |
 | 고대영 | 5 | AI-06, AI-07, AI-11, AI-14, AI-15 | AI-10, AI-12, AI-13 |
@@ -33,14 +33,17 @@
 
 | 구현 담당 | 주요 구현 영역 | v1.5 상세 업무 ID |
 | --- | --- | --- |
-| 박재명 | 공통 Backend 기준·알림, Dashboard·결과·히스토리·Job UX와 통합 검증 | QA-001, QA-002, QA-010, BE-001, FE-008, FE-009, FE-020, BE-045, FE-014, FE-015, FE-021, FE-016, FE-019, FE-017, QA-005, QA-008, INF-006, INF-007, INF-005, FE-018 |
+| 박재명 | 공통 Backend 기준·알림·기본 예상, Dashboard·결과·히스토리·Job UX와 통합 검증 | QA-001, QA-002, QA-010, BE-001, BE-020, FE-008, FE-009, FE-020, BE-045, FE-014, FE-015, FE-021, FE-016, FE-019, FE-017, QA-005, QA-008, INF-006, INF-007, INF-005, FE-018 |
 | 최주연 | 인증·사업장 권한·PortOne·보안 및 관련 FE | QA-011, INF-008, INF-010, BE-002, BE-046, FE-001, FE-002, FE-023, FE-022, QA-006, BE-040 |
 | 박상은 | 거래 분류·탐지, 카드·5단계 편집기 FE와 AI 정성 효과/입력 요약 | BE-012, AI-001, FE-006, QA-004, AI-002, FE-010, FE-011, FE-012, FE-013, AI-007 |
-| 김민서 | 금융·POS·계좌·Import·정산·Financial Twin와 관련 FE | INF-001, BE-003, BE-004, BE-005, BE-007, BE-006, BE-008, BE-009, BE-010, BE-011, FE-003, FE-004, FE-005, BE-013, BE-015, BE-018, BE-020, BE-014, BE-016, BE-019, BE-017, FE-007 |
+| 김민서 | 금융·POS·계좌·Import·정산·Financial Twin와 관련 FE | INF-001, BE-003, BE-004, BE-005, BE-007, BE-006, BE-008, BE-009, BE-010, BE-011, FE-003, FE-004, FE-005, BE-013, BE-015, BE-018, BE-014, BE-016, BE-019, BE-017, FE-007 |
 | 최태선 | 카드·배치·시나리오 저장/생명주기·Simulation·Job·재평가 Backend와 인프라 | INF-002, INF-003, QA-003, QA-009, INF-004, INF-009, BE-022, BE-023, BE-024, BE-025, BE-027, BE-021, BE-042, BE-028, BE-029, BE-030, BE-031, BE-032, BE-033, BE-034, BE-035, BE-038, BE-043, BE-044, BE-039, BE-041, BE-036, AI-003, AI-008 |
 | 고대영 | AI 조회 Gateway·결과 설명·챗봇과 안전 평가 | BE-037, AI-004, AI-006, AI-005, AI-009, AI-010, FE-024, QA-007 |
 
 2026-09-08 Jira에서 확인한 기존 배정 중 문서와 달랐던 8건을 동기화했다. FE-009/014/015/020은 박재명, FE-013은 박상은, BE-038/043·INF-002는 최태선이다. Jira 담당자·상태·SP·Sprint는 변경하지 않았다. API 명세 책임자는 구현 담당자와 별개로 위 1절을 유지한다.
+
+2026-09-16 사용자 인계 요청 및 live Jira #259 확인에 따라 BE-020 구현 담당만 박재명으로 맞췄다.
+API 명세 책임자와 다른 업무 담당·상태는 변경하지 않았다.
 
 ## 3. 공동 책임이 필요한 경계
 
@@ -80,6 +83,15 @@
 5. 합의가 끝난 계약만 MR에서 `REVIEW`에서 `READY`로 변경한다.
 
 ## 5. 남은 검토
+
+### 2026-09-17 · 449 TX 승인 범위
+
+- 사용자(박재명)의 명시적 지시로 **TX-02~05를 READY**로 전환한다. 이번 건의 승인 근거는 해당 사용자 결정이며, §4의 다른 담당자별 검토 회신이 모두 수집됐다는 기록은 아니다. 일반 READY 절차는 유지한다.
+- 명세 책임자는 박상은으로 유지한다. S15P21A308-450에서 박재명이 TX-01 조회·TX 공개 경로·FE 연동·통합 검증을 인수한다. 기존 BE-012 및 426의 완료 범위를 중복 구현하지 않는다.
+- 요구사항 연결: FR-NORM-008·009·010·013 → BE-012/FE-006 → TX-02~05 → 450 신규 Spec·코드·테스트. 폐기 API를 신규 흐름에 사용하지 않는다.
+- 거래처 정규화가 없을 때 TX-05의 THIS_ONLY 및 TX-02의 범위 변경 409·무변경을 유지한다. V1 규칙의 USER_INPUT + revertible=false도 정상이다. 정규화/Seed 개선은 별도 변경이다.
+- TX-01의 twinVersion은 마지막 포함 이력으로 확정하고 포함 이력 없음은 null로 표현한다. TX-01·저장 계약·TX-06~09는 이번 READY 전환 대상이 아니다.
+- 이번 변경은 문서 계약과 사용 승인만 다룬다. ERD·마이그레이션·Event 변경은 없고 공개 경로·직렬화·화면·통합 검증 완료를 뜻하지 않는다.
 
 - 실명 미정이던 FE 5건은 위의 현재 Jira 배정으로 정리했다. 계약 READY 합의는 별도다.
 - 최종 프로토타입의 배치 메모와 최종 저장 경계는 [반영 기준](PROTOTYPE_FINAL_ALIGNMENT.md)을 따른다.

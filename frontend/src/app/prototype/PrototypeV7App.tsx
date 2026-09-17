@@ -9,6 +9,8 @@ import { PrototypeHistory } from '@/features/simulation-history'
 import { isSocialCallbackPath, SocialCallbackScreen } from '@/features/auth'
 import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/usePreviewDraft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
+import { useTwin } from '@/features/twin/useTwin'
+import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -51,6 +53,9 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
 
   /* One screen instance with its own local state — usable standalone or as a canvas frame */
   function ScreenView({ view, onGo, live = true }) {
+    const newPlanViews = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'];
+    const readiness = useTwin(live && [...newPlanViews, 'saved', 'dash-plan', 'sim-empty'].includes(view));
+    const canCreate = !live || readiness.simulationReady;
     const { draft, update, rename, reset } = usePreviewDraft(prototypeWindow.SIM_MONEY);
     const { picked, amounts, pickState, spans, autos, plans, simType, keepPct, placement } = draft.input;
     const [draftDialog, setDraftDialog] = React.useState(null);
@@ -60,11 +65,12 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     const currentPlacement = placement;
     const setSimType = value => update({ simType: value });
     const startNew = () => {
+      if (!canCreate) return;
       reset({ name: '내 계획', input: createPreviewInput(prototypeWindow.SIM_MONEY) });
       setDraftDialog(null);
       onGo('sim-pick');
     };
-    const requestNew = () => draft.revision ? setDraftDialog('new') : startNew();
+    const requestNew = () => { if (canCreate) draft.revision ? setDraftDialog('new') : startNew(); };
     /* FE-001-2 — 소셜 로그인이 실패해 되돌아온 사유. 로그인·회원가입 화면이 그대로 보여준다 */
     const [socialNotice, setSocialNotice] = React.useState(null);
     const [connectionDraft, setConnectionDraft] = React.useState(null);
@@ -127,16 +133,17 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
-      stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
+      live={live} stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
-    if (view === 'sync') return <prototypeWindow.SyncScreen previewConfirmed={!!connectionDraft}
-      onPreview={() => setView('twin')} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
-    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} />;
+    if (view === 'sync') return <prototypeWindow.SyncScreen live={live} previewConfirmed={!!connectionDraft}
+      onDone={() => setView('twin')} onReview={() => setView('twin-review')}
+      onPreview={!live ? () => setView('twin') : undefined} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
+    if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} onAddBusiness={() => setView('business')} />;
 
     const BARE = {
       twin: {
         account: false,
-        render: () => <prototypeWindow.TwinReport stage="summary" onDash={() => setView('first')} onReview={() => setView('twin-review')} onClassify={setClassify} />
+        render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('twin-review')} onClassify={setClassify} />
       },
       'twin-review': {
         account: false,
@@ -144,21 +151,21 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
       },
       'month-detail': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.MonthDetail onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
+        render: () => <prototypeWindow.MonthDetail live={live} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
-        render: () => <prototypeWindow.FirstDashboard onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={() => setView('month-detail')} />
       },
       'first-flow': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard tab="돈 흐름" onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={() => setView('month-detail')} />
       },
       'first-anomaly': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard tab="평소와 다른 점" onDetail={() => setView('month-detail')} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={() => setView('month-detail')} />
       },
       'dash-plan': {
-        render: () => <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onCreate={requestNew} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.
@@ -213,7 +220,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
               하고 싶은 일을 카드로 골라 시뮬레이션을 한 번 돌리면, 앞으로 1년이 어떻게 흘러가는지 여기서 분석해드려요.
             </span>
             <span style={{ paddingTop: 6 }}>
-              <DS.Button variant="primary" size="lg" trailing="›" onClick={() => setView('sim-intro')}>시뮬레이션 돌려보기</DS.Button>
+              <DS.Button variant="primary" size="lg" trailing="›" disabled={!canCreate} title={!canCreate ? '현금 예상에 필요한 자료가 부족해요.' : undefined} onClick={() => setView('sim-intro')}>시뮬레이션 돌려보기</DS.Button>
             </span>
           </div>
         )
@@ -228,7 +235,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
         )
       },
       saved: {
-        render: () => <PrototypeHistory onNew={requestNew} />
+        render: () => <><PrototypeHistory onNew={canCreate ? requestNew : undefined} />{live && !canCreate && <p>새 시뮬레이션에 필요한 비용·현금 자료가 부족해요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />
@@ -236,7 +243,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     };
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{live && newPlanViews.includes(view) ? <TwinPlanGate>{BARE[view].render()}</TwinPlanGate> : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}
@@ -245,7 +252,7 @@ import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog
     }
 
     /* 목록에 없는 주소로 들어오면 첫 대시보드로 */
-    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard onDetail={() => setView('month-detail')} /></prototypeWindow.Shell>;
+    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={() => setView('month-detail')} /></prototypeWindow.Shell>;
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */

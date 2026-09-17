@@ -202,10 +202,10 @@ class IncrementalSyncTest {
 				.isAfter(pushedBack);
 	}
 
-	// ── 개설일 (V18 · OI-029) ───────────────────────────────────
+	// ── 개설일 (V20 · OI-029) ───────────────────────────────────
 
 	@Test
-	@DisplayName("수집이 계좌 개설일을 저장한다 (BE-005 · V18 · OI-029)")
+	@DisplayName("수집이 계좌 개설일을 저장한다 (BE-005 · V20 · OI-029)")
 	void collectionStoresTheOpeningDate() {
 		worker.tryRun(insertInitialJob(), BUSINESS, "worker-A");
 
@@ -215,11 +215,11 @@ class IncrementalSyncTest {
 	}
 
 	@Test
-	@DisplayName("V18 이전에 만들어진 계좌의 개설일을 다음 수집이 채운다 — backfill 하지 않는 대신이다")
+	@DisplayName("V20 이전에 만들어진 계좌의 개설일을 다음 수집이 채운다 — backfill 하지 않는 대신이다")
 	void nextCollectionFillsTheMissingOpeningDate() {
 		worker.tryRun(insertInitialJob(), BUSINESS, "worker-A");
 
-		// V18 이전에 만들어진 행의 상태를 그대로 만든다. insertMissing 은 DO NOTHING 이라
+		// V20 이전에 만들어진 행의 상태를 그대로 만든다. insertMissing 은 DO NOTHING 이라
 		// 이 행들은 그 경로로 다시 오지 않는다.
 		jdbc.update("UPDATE financial.financial_account SET opened_at = NULL WHERE business_id = ?",
 				BUSINESS);

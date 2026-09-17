@@ -74,6 +74,18 @@ class QueryContextServiceTest {
 		ChatScenarioResolver mock = Mockito.mock(ChatScenarioResolver.class);
 		Mockito.when(mock.resolve(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString()))
 				.thenReturn(Optional.ofNullable(value));
+		// resolveDefault 는 스텁하지 않는다 — Mockito 가 Optional.empty() 를 준다.
+		// "기본 계획도 없는 사업장" 이 기존 테스트들이 전제하던 상태다.
+		return mock;
+	}
+
+	/** 화면이 계획을 지목하지 않았을 때 서버가 고를 기준 계획 ({@code S15P21A308-451}). */
+	private static ChatScenarioResolver resolverWithDefault(ChatScenarioResolver.Resolved value) {
+		ChatScenarioResolver mock = Mockito.mock(ChatScenarioResolver.class);
+		Mockito.when(mock.resolve(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString()))
+				.thenReturn(Optional.empty());
+		Mockito.when(mock.resolveDefault(Mockito.anyLong(), Mockito.anyLong()))
+				.thenReturn(Optional.ofNullable(value));
 		return mock;
 	}
 
@@ -91,7 +103,7 @@ class QueryContextServiceTest {
 
 	private static ChatScenarioResolver.Resolved plan(long versionNo, Long baseTwinVersionId) {
 		return new ChatScenarioResolver.Resolved(
-				4242L, "겨울 확장 계획", versionNo, baseTwinVersionId, PLAN_CREATED);
+				4242L, "scn_winter", "겨울 확장 계획", versionNo, baseTwinVersionId, PLAN_CREATED);
 	}
 
 	private static QueryCapability find(QueryContext context, CapabilityCode code) {
@@ -102,6 +114,73 @@ class QueryContextServiceTest {
 	}
 
 	// ────────────────────────────────────────────────────────────
+
+	@Nested
+	@DisplayName("기준 계획 자동 선택 (S15P21A308-451)")
+	class DefaultScenario {
+
+		@Test
+		@DisplayName("계획을 지정하지 않으면 기준 계획을 대신 집는다")
+		void picksDefaultWhenNotNamed() {
+			// 시나리오 목록 공개 경로가 없어 화면은 scenarioId 를 알 수 없다.
+			// 그래도 계획 질문이 되어야 한다.
+			QueryContext context = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ, ToolCode.SIMULATION_RESULT_READ),
+					resolverWithDefault(plan(5L, 900L)),
+					basisReturning(14L, 14L))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+
+			assertThat(context.scenario()).isNotNull();
+			assertThat(context.basis().scenarioVersion()).isEqualTo(5L);
+			assertThat(find(context, CapabilityCode.PLAN_RESULT_READ).status())
+					.isEqualTo(CapabilityStatus.AVAILABLE);
+		}
+
+		@Test
+		@DisplayName("고른 계획의 공개 ID 와 이름을 돌려준다 — 화면이 무엇을 골랐는지 보여야 한다")
+		void tellsWhichPlanItPicked() {
+			QueryContext context = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ),
+					resolverWithDefault(plan(5L, 900L)),
+					basisReturning(14L, 14L))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+
+			// 호출자는 이 ID 를 모른 채 불렀다. 그대로 AI-11 로 넘겨야 하므로 응답에 있어야 한다.
+			assertThat(context.scenario().scenarioId()).isEqualTo("scn_winter");
+			assertThat(context.scenario().name()).isEqualTo("겨울 확장 계획");
+		}
+
+		@Test
+		@DisplayName("쓸 만한 계획이 없으면 계획 없이 답한다 — 404 가 아니다")
+		void noDefaultIsNotAnError() {
+			// 지정한 계획이 없는 것(404)과 다르다. 아직 계획을 안 만든 사용자다.
+			QueryContext context = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ),
+					resolverWithDefault(null),
+					basisReturning(14L, null))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+
+			assertThat(context.scenario()).isNull();
+			assertThat(context.basis().scenarioVersion()).isNull();
+			assertThat(find(context, CapabilityCode.PLAN_RESULT_READ).reasonCode())
+					.isEqualTo(CapabilityReason.NO_DATA_AVAILABLE);
+		}
+
+		@Test
+		@DisplayName("계획을 지정하면 기본 선택을 하지 않는다")
+		void namedScenarioWins() {
+			ChatScenarioResolver resolver = Mockito.mock(ChatScenarioResolver.class);
+			Mockito.when(resolver.resolve(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString()))
+					.thenReturn(Optional.of(plan(5L, 900L)));
+
+			service(registryWith(ToolCode.STORE_FINANCIAL_READ), resolver,
+					basisReturning(14L, 14L))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, "scn_winter");
+
+			Mockito.verify(resolver, Mockito.never())
+					.resolveDefault(Mockito.anyLong(), Mockito.anyLong());
+		}
+	}
 
 	@Nested
 	@DisplayName("stale 판정 (OQ-026)")

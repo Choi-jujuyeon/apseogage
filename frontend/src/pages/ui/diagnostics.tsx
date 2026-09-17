@@ -1,8 +1,12 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { PrototypeAiChat } from '@/features/ai-chat'
+import { BusinessReserveEditor } from '@/features/business/BusinessReserveEditor'
 import { useAlerts, useAlertPreferences, AlertCards, AlertPreview } from '@/features/alerts'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
+import { DiagnosticSummary } from '@/features/diagnostic-summary/DiagnosticSummary'
+import { TwinDiagnosticSummary, TwinDiagnosticFlow } from '@/features/twin/TwinDiagnostics'
 import { authFailure, useLogout, useSession } from '@/features/auth'
 import {
   PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
@@ -23,7 +27,6 @@ const LFASSET = A;
 const NOT_WIRED = {
   dataSource: '데이터 소스 연결 기능을 준비하고 있어요. 준비되면 여기서 바로 관리할 수 있어요.',
   alert: '유형별 설정과 임계값 편집은 아직 지원하지 않아요.',
-  reserve: '최소 유지 잔액 변경 기능을 준비하고 있어요.',
   archive: '자료 내려받기와 기록 보기를 준비하고 있어요.',
   member: '함께 쓰는 사람 관리를 준비하고 있어요.',
 };
@@ -142,12 +145,12 @@ const NOT_WIRED = {
   }
 
   /* 이번 달 거래 내역 — 진단 요약에서 ‘자세히 보기’로 들어옵니다 */
-  prototypeWindow.MonthDetail = function MonthDetail({ onBack, onClassify, onGoTab }) {
+  prototypeWindow.MonthDetail = function MonthDetail({ onBack, onClassify, onGoTab, live = true }) {
     const [tab, setTab] = React.useState('전체');
     const [page, setPage] = React.useState(1);
     const PER = 8;
     const goTab = t => { setTab(t); setPage(1); };
-    const ROWS = [
+    const ROWS = live ? [] : [
       ['08.27', '카드 매출 입금', '신한카드 정산', '+412,000원', '카드 매출'],
       ['08.27', '현금 매출', '현금 주문 14건', '+96,000원', '현금 매출'],
       ['08.27', '배달앱 정산 입금', '배달의민족 정산', '+412,000원', '배달앱 정산'],
@@ -179,7 +182,7 @@ const NOT_WIRED = {
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
         <div style={{ display: 'flex', gap: 30, marginBottom: -4 }}>
           {['요약 리포트', '돈 흐름', '평소와 다른 점'].map(t => {
-            const n = t === '평소와 다른 점' ? 4 : 0;
+            const n = !live && t === '평소와 다른 점' ? 4 : 0;
             const on = t === '돈 흐름';
             return (
               <button type="button" key={t} onClick={() => onGoTab && onGoTab(t)} style={{
@@ -220,6 +223,7 @@ const NOT_WIRED = {
               돌아가기
             </button>
             <span style={{ font: '700 24px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>이번 달 거래 내역</span>
+            {!live && <span style={{ color: 'var(--text-muted)' }}>예시 거래 · 미리보기</span>}
           </span>
         </div>
 
@@ -236,7 +240,7 @@ const NOT_WIRED = {
               borderLeft: idx ? '1px solid var(--line-soft)' : 'none'
             }}>
               <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
-              <span style={{ font: '700 22px/1.2 var(--font-num)', color: c, fontVariantNumeric: 'tabular-nums' }}>{v}</span>
+              <span style={{ font: '700 22px/1.2 var(--font-num)', color: c, fontVariantNumeric: 'tabular-nums' }}>{live ? '자료 부족' : v}</span>
             </span>
           ))}
         </div>
@@ -246,8 +250,8 @@ const NOT_WIRED = {
             {['전체', '들어온 돈', '나간 돈'].map(t => {
               const on = tab === t;
               return (
-                <button type="button" key={t} onClick={() => goTab(t)} style={{
-                  all: 'unset', cursor: 'pointer', padding: '8px 16px', borderRadius: 'var(--radius-pill)',
+                <button type="button" key={t} disabled={live} onClick={() => goTab(t)} style={{
+                  all: 'unset', cursor: live ? 'not-allowed' : 'pointer', opacity: live ? .45 : 1, padding: '8px 16px', borderRadius: 'var(--radius-pill)',
                   font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)',
                   background: on ? 'var(--ink-900)' : 'transparent',
                   border: '1px solid ' + (on ? 'var(--ink-900)' : 'var(--line-strong)'),
@@ -266,6 +270,7 @@ const NOT_WIRED = {
             <span style={{ width: 104, textAlign: 'right' }}>금액</span>
             <span style={{ width: 34 }} />
           </span>
+          {live && <p role="status" style={{ margin: 0, padding: '48px 2px', borderTop: '1px solid var(--line)', color: 'var(--text-muted)', font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)' }}>선택한 분석 기준의 거래 상세는 아직 제공되지 않아요.</p>}
           {list.map(([date, cat, name, amt, tag], k) => (
             <span key={date + name + k} style={{
               display: 'flex', alignItems: 'center', gap: 14, padding: '13px 2px',
@@ -303,17 +308,17 @@ const NOT_WIRED = {
 
           <span style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 18 }}>
             <span style={{ flex: 1, font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-              전체 {all.length}건 중 {(cur - 1) * PER + 1}–{Math.min(cur * PER, all.length)}건
+              {live ? '거래 내역 미제공' : `전체 ${all.length}건 중 ${(cur - 1) * PER + 1}–${Math.min(cur * PER, all.length)}건`}
             </span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <button type="button" onClick={() => setPage(Math.max(1, cur - 1))} style={{
+              <button type="button" disabled={live} onClick={() => setPage(Math.max(1, cur - 1))} style={{
                 all: 'unset', cursor: cur === 1 ? 'default' : 'pointer',
                 width: 28, height: 28, boxSizing: 'border-box', display: 'inline-flex',
                 alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)',
                 font: 'var(--fw-bold) 12px/1 var(--font-ui)',
                 color: cur === 1 ? 'var(--ink-300)' : 'var(--text-title)'
               }}>‹</button>
-              {Array.from({ length: pages }, (_, k) => k + 1).map(n => (
+              {Array.from({ length: live ? 0 : pages }, (_, k) => k + 1).map(n => (
                 <button type="button" key={n} onClick={() => setPage(n)} style={{
                   all: 'unset', cursor: 'pointer',
                   width: 28, height: 28, boxSizing: 'border-box', display: 'inline-flex',
@@ -324,7 +329,7 @@ const NOT_WIRED = {
                   font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-num)'
                 }}>{n}</button>
               ))}
-              <button type="button" onClick={() => setPage(Math.min(pages, cur + 1))} style={{
+              <button type="button" disabled={live} onClick={() => setPage(Math.min(pages, cur + 1))} style={{
                 all: 'unset', cursor: cur === pages ? 'default' : 'pointer',
                 width: 28, height: 28, boxSizing: 'border-box', display: 'inline-flex',
                 alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)',
@@ -396,7 +401,7 @@ const NOT_WIRED = {
     );
   };
 
-  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced }) {
+  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced, live = false }) {
     const MONTHS = ['9월', '10월', '11월', '12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월'];
     const SALES = prototypeWindow.SALES_M;
     const maxS = Math.max(...SALES);
@@ -519,22 +524,9 @@ const NOT_WIRED = {
         </div>
 
         {tab === '요약 리포트' ? (<>
+        {live ? <TwinDiagnosticSummary onFlow={() => setTab('돈 흐름')} summary={<DiagnosticSummary previewCharts={false} />} /> : <>
 {/* 한 줄 진단 */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20, paddingBottom: 30, borderBottom: '1px solid var(--line)' }}>
-          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <span style={{ width: 5, height: 5, borderRadius: 3, background: 'var(--brand)' }} />
-              <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em' }}>2025년 9월 – 2026년 8월 분석 요약 · 예시</span>
-            </span>
-            <span style={{ font: '700 26px/1.5 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>
-              매출은 1년째 꾸준하지만, 매달 25일 전후로 현금이 가장 적게 남아요.
-            </span>
-            <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-              급여와 대출 상환 295만원이 25일에 함께 빠지는데, 카드 정산은 그보다 열흘 앞선 10일에 들어와요.
-              지난 1년 동안 이 시기에 잔액이 3번 300만원 아래로 내려갔어요.
-            </span>
-          </span>
-        </div>
+        <DiagnosticSummary />
 
         {/* 이번 달 요약 */}
         <Section title="8월 1일부터 오늘까지 실제로 오간 돈"
@@ -611,6 +603,7 @@ const NOT_WIRED = {
         </Section>
 
         
+        </>}
         {/* 이상 변화 미리보기 */}
         <Section title="평소보다 눈에 띄는 날이 있어요"
           right={<MoreLink label={(notifications.list.data?.page.totalElements ?? '—') + '건 모두 보기'} onClick={() => setTab('평소와 다른 점')} />}>
@@ -620,7 +613,7 @@ const NOT_WIRED = {
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (<>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -947,446 +940,10 @@ const NOT_WIRED = {
 
   // FE-015 history now lives in features/simulation-history; no name-based fake save/recalculation.
 
-  /* AI에게 물어보기 — 내용은 다음 단계에서 */
-  /* ── AI에게 물어보기 ─────────────────────────────────── */
-  const ASK_GROUPS = [
-    ['내 가게 데이터', '토스 POS 주문과 연결한 계좌에서 읽은 값이에요.', [
-      { key: 'cash', icon: 'money', title: '매출과 남는 돈',
-        note: '지난 1년 흐름 · 이번 달 상황',
-        qs: ['이번 달 남는 돈이 얼마야?', '지난 1년 중 매출이 가장 좋았던 달은?', '현금이 가장 적게 남는 시기가 언제야?'] },
-      { key: 'cost', icon: 'box', title: '지출 구조',
-        note: '무엇에 얼마나 쓰는지',
-        qs: ['식자재비 비중이 높은 편이야?', '이번 달에 평소보다 많이 나간 돈이 있어?', '고정비를 줄일 수 있는 항목이 뭐야?'] },
-      { key: 'settle', icon: 'store', title: '정산과 입금',
-        note: '아직 안 들어온 돈',
-        qs: ['아직 안 들어온 정산금이 얼마야?', '입금이 늦어지고 있는 곳이 있어?', '카드사별 입금까지 며칠 걸려?'] },
-      { key: 'plan', icon: 'bolt', title: '내가 세운 계획',
-        note: '저장한 계획과 나비효과',
-        qs: ['지금 목표로 삼은 계획이 안전해?', '직원을 채용하면 어떤 일이 이어져?', '장비 구입을 언제 하는 게 좋아?'] }
-    ]],
-    ['우리 동네 상권', '소상공인365 상권정보에서 가져온 값이에요.', [
-      { key: 'market', icon: 'store', title: '상권 진단',
-        note: '상권지도 · 간단분석 · 상세분석',
-        api: ['상권지도', '간단분석', '상세분석'],
-        qs: ['우리 가게가 있는 상권은 어떤 곳이야?', '망원1동 카페 상권을 자세히 분석해줘', '우리 상권에 어떤 업종이 많아?'] },
-      { key: 'sales', icon: 'money', title: '동네 평균과 비교',
-        note: '점포당 매출액 추이',
-        api: ['점포당 매출액 추이'],
-        qs: ['우리 매출이 동네 카페 평균보다 높아?', '망원동 카페 점포당 매출이 오르고 있어?', '내 매출 순위가 동네에서 어느 정도야?'] },
-      { key: 'rival', icon: 'people', title: '경쟁 현황',
-        note: '업소현황 · 업력현황 · 창업기상도',
-        api: ['업소현황', '업력현황', '창업기상도'],
-        qs: ['우리 동네에 카페가 몇 곳이야?', '이 동네 카페들은 얼마나 오래 버텨?', '지금 이 상권에 창업하기 좋은 시기야?'] },
-      { key: 'channel', icon: 'megaphone', title: '배달과 온라인',
-        note: '배달분석 · SNS 분석',
-        api: ['배달분석', 'SNS 분석'],
-        qs: ['우리 동네 배달 주문이 많은 편이야?', '배달앱에 입점하면 매출이 늘어날까?', '동네 카페들 SNS 반응은 어때?'] },
-      { key: 'flow', icon: 'bolt', title: '유동인구와 행사',
-        note: '테마상권 분석 · 관광 축제 정보',
-        api: ['테마상권 분석', '관광 축제 정보'],
-        qs: ['이번 달 근처에 행사가 있어?', '주말에 사람이 몰리는 시간대가 언제야?', '우리 상권은 어떤 테마 상권이야?'] }
-    ]]
-  ];
+  // FE-024 — authenticated public context/question APIs; session-only conversation.
+  prototypeWindow.AiChat = PrototypeAiChat;
 
-  /* 질문마다 준비된 답 — 근거와 함께 */
-  const M = prototypeWindow.MARKET;
-  const ASK_ANSWERS = {
-    /* ── 내 가게 데이터 ── */
-    '지난 1년 중 매출이 가장 좋았던 달은?': {
-      src: ['앞서가게 데이터', 'POS 주문 · 계좌 거래'],
-      body: '8월이 가장 좋았어요. 1,530만원이 들어왔고, 12월이 1,520만원으로 거의 같아요. 반대로 2월이 1,010만원으로 가장 낮았어요.',
-      rows: [['8월', '+15,300,000원'], ['12월', '+15,200,000원'], ['2월', '+10,100,000원'], ['1년 월평균', '+12,880,000원']],
-      next: ['현금이 가장 적게 남는 시기가 언제야?', '우리 매출이 동네 카페 평균보다 높아?']
-    },
-    '현금이 가장 적게 남는 시기가 언제야?': {
-      src: ['앞서가게 데이터', 'POS 주문 · 계좌 거래'],
-      body: '매달 25일 전후예요. 급여 250만원과 대출 상환 45만원이 같은 날 나가는데, 카드 정산은 그보다 열흘 앞선 10일에 들어와요. 지난 1년 동안 이 시기에 잔액이 세 번 300만원 아래로 내려갔어요.',
-      rows: [['가장 적었던 날', '2026.01.26'], ['그때 잔액', '+1,240,000원'], ['25일에 나가는 돈', '-2,950,000원'], ['300만원 아래로 내려간 횟수', '3번']],
-      next: ['고정비를 줄일 수 있는 항목이 뭐야?', '지금 목표로 삼은 계획이 안전해?']
-    },
-    '식자재비 비중이 높은 편이야?': {
-      src: ['앞서가게 데이터', '소상공인365 · 상세분석'],
-      body: '월평균 320만원으로 전체 지출의 38%예요. 월평균 매출 1,288만원에 대면 25%인데, 망원1동 카페 평균 24%보다 조금 높아요. 지난 3개월은 계속 오르고 있어요.',
-      rows: [['식자재비', '-3,200,000원'], ['지출 중 비중', '38%'], ['월평균 매출 대비', '25%'], ['동네 평균', '24%']],
-      next: ['고정비를 줄일 수 있는 항목이 뭐야?', '이번 달에 평소보다 많이 나간 돈이 있어?']
-    },
-    '이번 달에 평소보다 많이 나간 돈이 있어?': {
-      src: ['앞서가게 데이터', '계좌 거래'],
-      body: '두 건이 눈에 띄어요. 8월 26일 커피원두 도매 48만원은 평소 46만원과 비슷하지만 주 2회에서 3회로 늘었고, 8월 10일 김철수 출금 80만원은 아직 분류하지 못한 거래예요.',
-      rows: [['식자재 대금', '-4,600,000원'], ['평소 이맘때', '-3,900,000원'], ['차이', '-700,000원'], ['분류 못 한 거래', '3건']],
-      next: ['식자재비 비중이 높은 편이야?', '이번 달 남는 돈이 얼마야?']
-    },
-    '고정비를 줄일 수 있는 항목이 뭐야?': {
-      src: ['앞서가게 데이터', '계좌 거래'],
-      body: '매달 같은 날 같은 금액으로 나가는 돈이 663만원이에요. 이 중 임대료와 대출 상환은 계약에 묶여 바로 줄이기 어렵고, 공과금 38만원과 식자재 거래처는 조건을 바꿀 수 있는 여지가 있어요.',
-      rows: [['임대료', '-1,800,000원'], ['인건비', '-2,500,000원'], ['대출 상환', '-450,000원'], ['공과금', '-380,000원']],
-      next: ['현금이 가장 적게 남는 시기가 언제야?', '지금 목표로 삼은 계획이 안전해?']
-    },
-    '입금이 늦어지고 있는 곳이 있어?': {
-      src: ['앞서가게 데이터', 'POS 정산 · 계좌 입금 대사'],
-      body: 'KB카드 한 곳이 늦어요. 8월 11일 매출 40만원이 예정일보다 2일 지났는데 아직 통장에 없어요. 나머지 세 곳은 예정대로 들어올 예정이에요.',
-      rows: [['KB카드', '+400,000원'], ['늦어진 날수', '2일'], ['신한카드', '8.28 예정'], ['배달의민족', '8.27 예정']],
-      next: ['카드사별 입금까지 며칠 걸려?', '아직 안 들어온 정산금이 얼마야?']
-    },
-    '카드사별 입금까지 며칠 걸려?': {
-      src: ['앞서가게 데이터', 'POS 정산 · 계좌 입금 대사'],
-      body: '지난 1년 실제 입금일을 세어봤어요. 카드사는 영업일 기준 2–3일, 배달앱은 주 1회 수요일에 한꺼번에 들어와요. 그래서 주말 매출은 화요일이나 수요일에 통장에 닿아요.',
-      rows: [['신한카드', '2영업일'], ['삼성카드', '2영업일'], ['KB카드', '3영업일'], ['배달의민족', '매주 수요일']],
-      next: ['입금이 늦어지고 있는 곳이 있어?', '현금이 가장 적게 남는 시기가 언제야?']
-    },
-    '직원을 채용하면 어떤 일이 이어져?': {
-      src: ['앞서가게 데이터', '소상공인365 · 상세분석'],
-      body: '급여 280만원이 매달 나가고, 피크타임 주문을 더 받아 매출이 224만원 올라요. 재료비도 68만원 따라 오르니 첫 달은 124만원 마이너스, 3개월 뒤부터 42만원 플러스로 돌아서요.',
-      rows: [['급여', '-2,800,000원'], ['매출 증가', '+2,240,000원'], ['재료비 증가', '-680,000원'], ['첫 달 합계', '-1,240,000원']],
-      next: ['장비 구입을 언제 하는 게 좋아?', '지금 목표로 삼은 계획이 안전해?']
-    },
-    '장비 구입을 언제 하는 게 좋아?': {
-      src: ['앞서가게 데이터', '저장한 계획'],
-      body: '12월이 가장 안전해요. 500만원이 한 번에 나가니 매출이 높은 달에 붙이는 게 좋고, 급여가 나가는 25일과 겹치지 않게 초순에 두는 게 안전해요. 1월이나 2월에 두면 잔액이 300만원 아래로 내려가요.',
-      rows: [['12월에 사면 가장 적은 잔액', '+7,600,000원'], ['1월에 사면', '+2,100,000원'], ['2월에 사면', '-400,000원'], ['원금 회수', '약 7개월']],
-      next: ['직원을 채용하면 어떤 일이 이어져?', '지금 목표로 삼은 계획이 안전해?']
-    },
-
-    /* ── 우리 동네 상권 ── */
-    '망원1동 카페 상권을 자세히 분석해줘': {
-      src: ['소상공인365', '상세분석 · 업소현황'],
-      body: '망원1동은 주거지 골목 상권이에요. 카페 ' + M.cafes + '곳이 있고 3년 넘게 버티는 가게가 ' + M.survive3 + '%로 마포구 평균과 비슷해요. 주말 오후에 매출이 몰리고, 평일 낮은 재택 근무 손님이 받쳐주는 구조예요.',
-      rows: [['카페 점포 수', '84곳'], ['점포당 월평균 매출', '11,400,000원'], ['3년 이상 생존', '62%'], ['주 이용 시간', '주말 13–18시']],
-      next: ['우리 매출이 동네 카페 평균보다 높아?', '이 동네 카페들은 얼마나 오래 버텨?']
-    },
-    '우리 상권에 어떤 업종이 많아?': {
-      src: ['소상공인365', '업소현황 · 간단분석'],
-      body: '음식점이 212곳으로 가장 많고 카페가 84곳으로 그다음이에요. 생활 서비스와 소매점이 뒤를 잇는 주거지형 구성이라, 출근길보다 저녁·주말 수요가 큰 동네예요.',
-      rows: [['음식점', '212곳'], ['카페', '84곳'], ['생활 서비스', '61곳'], ['소매점', '48곳']],
-      next: ['우리 동네에 카페가 몇 곳이야?', '망원1동 카페 상권을 자세히 분석해줘']
-    },
-    '망원동 카페 점포당 매출이 오르고 있어?': {
-      src: ['소상공인365', '점포당 매출액 추이'],
-      body: '1년 동안 6% 올랐어요. 지난해 3분기 1,075만원에서 올해 2분기 1,140만원까지 완만하게 오르는 중이에요. 다만 올해 1분기에 한 번 꺾였어요.',
-      rows: [['2025 3분기', '10,750,000원'], ['2026 1분기', '10,320,000원'], ['2026 2분기', '11,400,000원'], ['1년 변화', '+6%']],
-      next: ['우리 매출이 동네 카페 평균보다 높아?', '내 매출 순위가 동네에서 어느 정도야?']
-    },
-    '내 매출 순위가 동네에서 어느 정도야?': {
-      src: ['앞서가게 데이터', '소상공인365 · 점포당 매출액 추이'],
-      body: '망원1동 카페 84곳 가운데 상위 30% 안에 들어요. 내 월평균 매출 1,288만원이 동네 평균 1,140만원보다 13% 높아요. 상위 10%는 1,800만원대예요.',
-      rows: [['내 월평균 매출', '12,880,000원'], ['동네 평균', '11,400,000원'], ['차이', '+13%'], ['내 위치', '상위 30%']],
-      next: ['망원동 카페 점포당 매출이 오르고 있어?', '지난 1년 중 매출이 가장 좋았던 달은?']
-    },
-    '이 동네 카페들은 얼마나 오래 버텨?': {
-      src: ['소상공인365', '업력현황'],
-      body: '평균 업력이 3년 4개월이에요. 1년을 못 넘기는 곳이 18%, 3년을 넘기는 곳이 62%예요. 우리 가게는 문을 연 지 2년 3개월 됐어요.',
-      rows: [['평균 업력', '3년 4개월'], ['1년 미만 폐업', '18%'], ['3년 이상 생존', '62%'], ['우리 가게', '2년 3개월']],
-      next: ['지금 이 상권에 창업하기 좋은 시기야?', '망원1동 카페 상권을 자세히 분석해줘']
-    },
-    '지금 이 상권에 창업하기 좋은 시기야?': {
-      src: ['소상공인365', '창업기상도'],
-      body: '망원1동 카페 업종은 이번 분기 “보통”이에요. 점포 수가 1년 동안 ' + (M.open1y - M.close1y) + '곳 늘었지만 점포당 매출도 같이 올라서, 아직 포화라고 보긴 어려운 상태예요.',
-      rows: [['창업기상도', '보통'], ['1년 점포 증감', '+' + (M.open1y - M.close1y) + '곳'], ['점포당 매출 변화', '+6%'], ['폐업률', '연 ' + Math.round(M.close1y / M.cafes * 100) + '%']],
-      next: ['이 동네 카페들은 얼마나 오래 버텨?', '우리 상권에 어떤 업종이 많아?']
-    },
-    '배달앱에 입점하면 매출이 늘어날까?': {
-      src: ['앞서가게 데이터', '소상공인365 · 배달분석'],
-      body: '동네 카페 평균 배달 비중이 23%인데 우리는 20%예요. 지금 수준으로 올리면 매출이 216만원 늘고, 수수료 26만원과 포장재 14만원이 빠져서 176만원이 남아요. 다만 저녁 주문이 몰리면 홀 대기가 길어질 수 있어요.',
-      rows: [['매출 증가', '+2,160,000원'], ['수수료', '-259,000원'], ['포장재', '-140,000원'], ['남는 돈', '+1,761,000원']],
-      next: ['우리 동네 배달 주문이 많은 편이야?', '직원을 채용하면 어떤 일이 이어져?']
-    },
-    '동네 카페들 SNS 반응은 어때?': {
-      src: ['소상공인365', 'SNS 분석'],
-      body: '망원동 카페 언급은 지난 3개월 동안 12% 늘었어요. 가장 많이 붙는 말은 “조용한”, “작업하기 좋은”, “디저트”예요. 커피 맛보다 공간과 디저트로 찾아오는 동네라는 뜻이에요.',
-      rows: [['3개월 언급 변화', '+12%'], ['많이 나온 말 1', '조용한'], ['많이 나온 말 2', '작업하기 좋은'], ['많이 나온 말 3', '디저트']],
-      next: ['우리 동네 배달 주문이 많은 편이야?', '이번 달 근처에 행사가 있어?']
-    },
-    '주말에 사람이 몰리는 시간대가 언제야?': {
-      src: ['앞서가게 데이터', '소상공인365 · 테마상권 분석'],
-      body: '토·일 오후 1시에서 5시 사이가 가장 붐벼요. 이 네 시간에 주말 매출의 절반이 나와요. 평일은 오전 10–12시와 오후 2–4시로 두 번 나뉘어요.',
-      rows: [['주말 피크', '13–17시'], ['그 시간 매출 비중', '51%'], ['평일 피크 1', '10–12시'], ['평일 피크 2', '14–16시']],
-      next: ['직원을 채용하면 어떤 일이 이어져?', '이번 달 근처에 행사가 있어?']
-    },
-    '우리 상권은 어떤 테마 상권이야?': {
-      src: ['소상공인365', '테마상권 분석'],
-      body: '망원동은 “한강 산책 · 골목 카페” 테마 상권으로 분류돼요. 망원한강공원과 망원시장을 오가는 사람이 주말에 몰리고, 평일에는 인근 주거지 수요가 받쳐줘요.',
-      rows: [['테마', '한강 산책 · 골목 카페'], ['주말 유동인구', '평일의 1.7배'], ['가까운 거점', '망원한강공원'], ['함께 묶인 상권', '연남 · 합정']],
-      next: ['이번 달 근처에 행사가 있어?', '주말에 사람이 몰리는 시간대가 언제야?']
-    },
-
-    '우리 가게가 있는 상권은 어떤 곳이야?': {
-      src: ['소상공인365', '상권지도 · 간단분석 · 상세분석'],
-      body: '망원1동은 주거지에 붙은 골목 상권이에요. 오가는 사람보다 사는 사람이 많아서, 주말 낮과 저녁에 매출이 몰리는 편이에요. 카페 업종은 이 상권에서 음식점 다음으로 점포가 많아요.',
-      rows: [['상권 유형', '골목상권'], ['주 이용 시간', '주말 13–18시'], ['카페 점포 수', '84곳'], ['업종 순위', '음식점 다음 2위']],
-      next: ['우리 매출이 동네 카페 평균보다 높아?', '우리 동네에 카페가 몇 곳이야?']
-    },
-    '우리 동네 배달 주문이 많은 편이야?': {
-      src: ['소상공인365', '배달분석 · SNS 분석'],
-      body: '망원1동 카페의 배달 주문 비중은 매출의 18%로, 마포구 평균 23%보다 낮아요. 주거지 상권이라 저녁 시간대 주문이 몰리고, 커피보다 디저트 주문이 많은 동네예요.',
-      rows: [['배달 매출 비중', '18%'], ['마포구 평균', '23%'], ['주문 많은 시간', '19–21시'], ['내 가게 배달 비중', '20%']],
-      next: ['배달앱에 입점하면 매출이 늘어날까?', '아직 안 들어온 정산금이 얼마야?']
-    },
-    '이번 달 근처에 행사가 있어?': {
-      src: ['소상공인365', '테마상권 분석 · 관광 축제 정보'],
-      body: '9월에는 망원동 인근에서 두 개 행사가 열려요. 한강 야시장이 매주 금·토 저녁에, 홍대 걷고싶은거리 축제가 9월 셋째 주말에 있어요. 두 행사 모두 유동인구가 늘어나는 시기예요.',
-      rows: [['한강 야시장', '매주 금 · 토 18시'], ['홍대 거리축제', '9월 19–21일'], ['예상 유동인구 증가', '+12%'], ['지난해 같은 주 매출', '+8%']],
-      next: ['주말에 사람이 몰리는 시간대가 언제야?', '지난 1년 중 매출이 가장 좋았던 달은?']
-    },
-    '이번 달 남는 돈이 얼마야?': {
-      src: ['앞서가게 데이터', 'POS 주문 · 계좌 거래'],
-      body: '8월 1일부터 오늘까지 들어온 돈이 1,530만원, 나간 돈이 833만원이에요. 지금까지 697만원이 남았어요. 다만 25일에 급여와 대출 상환 295만원이 함께 빠지기 때문에, 월말 잔액은 400만원 안쪽으로 내려갈 거예요.',
-      rows: [['들어온 돈', '+15,300,000원'], ['나간 돈', '-8,330,000원'], ['지금 남은 돈', '+6,970,000원']],
-      next: ['현금이 가장 적게 남는 시기가 언제야?', '고정비를 줄일 수 있는 항목이 뭐야?']
-    },
-    '우리 매출이 동네 카페 평균보다 높아?': {
-      src: ['소상공인365', '점포당 매출액 추이'],
-      body: '망원1동 카페 업종의 점포당 월평균 매출은 1,140만원이에요. 사장님 가게는 월평균 1,288만원으로 13% 높아요. 다만 이 통계는 카드 결제 기준이라 현금 매출이 많은 가게는 실제보다 낮게 잡혀요.',
-      rows: [['내 월평균 매출', '12,880,000원'], ['동네 카페 평균', '11,400,000원'], ['차이', '+13%'], ['내 위치', '상위 30%']],
-      next: ['우리 동네에 카페가 몇 곳이야?', '망원동 카페 점포당 매출이 오르고 있어?']
-    },
-    '아직 안 들어온 정산금이 얼마야?': {
-      src: ['앞서가게 데이터', 'POS 매출 ↔ 계좌 입금 대사'],
-      body: '판 금액과 통장에 들어온 금액을 맞춰보니 418만원이 아직 안 들어왔어요. 이 중 KB카드 40만원은 예정일보다 2일 늦어지고 있어요.',
-      rows: [['신한카드', '+1,240,000원'], ['배달의민족', '+1,680,000원'], ['KB카드 (지연)', '+400,000원']],
-      next: ['입금이 늦어지고 있는 곳이 있어?', '카드사별 입금까지 며칠 걸려?']
-    },
-    '우리 동네에 카페가 몇 곳이야?': {
-      src: ['소상공인365', '업소현황 · 업력현황'],
-      body: '망원1동 반경 500m 안에 카페가 ' + M.cafes + '곳 있어요. 최근 1년 사이 ' + M.open1y + '곳이 새로 열고 ' + M.close1y + '곳이 문을 닫았어요. 3년 넘게 버틴 가게는 전체의 ' + M.survive3 + '%예요.',
-      rows: [['카페 수', M.cafes + '곳'], ['1년 내 개업', M.open1y + '곳'], ['1년 내 폐업', M.close1y + '곳'], ['3년 이상 생존', M.survive3 + '%']],
-      next: ['지금 이 상권에 창업하기 좋은 시기야?', '이 동네 카페들은 얼마나 오래 버텨?']
-    },
-    '지금 목표로 삼은 계획이 안전해?': {
-      src: ['앞서가게 데이터', '목표 계획 · 최신 거래 반영'],
-      body: '지금 목표로 삼은 계획은 가장 적게 남는 달에도 760만원이 남아서 잔액이 0원 아래로 내려가지는 않아요. 저장할 때 예측보다 369만원 늘었어요. 최근 매출이 예상보다 잘 들어온 게 반영됐어요.',
-      rows: [['가장 적게 남는 달', '+7,600,000원'], ['잔액 0원 미만', '없음'], ['저장할 때와 차이', '+3,690,000원']],
-      next: ['장비 구입을 언제 하는 게 좋아?', '직원을 채용하면 어떤 일이 이어져?']
-    }
-  };
-  const ASK_FALLBACK = {
-    src: ['앞서가게 데이터', '소상공인365 상권정보'],
-    body: '내 가게 거래 기록과 소상공인365 상권정보를 함께 보고 답해드릴 수 있어요. 지금은 준비된 예시 답변만 보여드리고 있어요.',
-    rows: null, next: ['이번 달 남는 돈이 얼마야?', '우리 매출이 동네 카페 평균보다 높아?']
-  };
-
-  prototypeWindow.AiChat = function AiChat() {
-    const [msgs, setMsgs] = React.useState([]);
-    const [text, setText] = React.useState('');
-    const [typing, setTyping] = React.useState(false);
-    const [page, setPage] = React.useState(0);
-    const feedRef = React.useRef(null);
-    const started = msgs.length > 0;
-
-    const ask = q => {
-      const query = (q || '').trim();
-      if (!query || typing) return;
-      setMsgs(m => [...m, { who: 'me', text: query }]);
-      setText('');
-      setTyping(true);
-      setTimeout(() => {
-        setMsgs(m => [...m, { who: 'ai', q: query, a: ASK_ANSWERS[query] || ASK_FALLBACK }]);
-        setTyping(false);
-      }, 1000);
-    };
-    React.useEffect(() => {
-      const el = feedRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-    }, [msgs.length, typing]);
-
-    const GROUPS = ASK_GROUPS;
-    const pages = GROUPS.length;
-    const [gTitle, gNote, gCats] = GROUPS[Math.min(page, pages - 1)];
-
-    /* 앞서가게 마스코트 */
-    const Face = () => (
-      <span style={{
-        width: 34, height: 34, flex: '0 0 auto', borderRadius: 17,
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        background: 'var(--ink-900)', color: 'var(--white)',
-        font: "400 15px/1 'Song Myung', var(--font-serif)"
-      }}>앞</span>
-    );
-
-    const Bubble = ({ children, mine, wide }) => (
-      <span style={{
-        display: 'flex', gap: 10, alignItems: 'flex-start',
-        justifyContent: mine ? 'flex-end' : 'flex-start',
-        animation: 'lfRise .28s cubic-bezier(.22,.8,.2,1) both'
-      }}>
-        {mine ? null : <Face />}
-        <span style={{
-          maxWidth: wide ? 620 : 520, boxSizing: 'border-box',
-          padding: mine ? '13px 16px' : '18px 20px',
-          background: mine ? 'var(--ink-900)' : 'var(--ivory-100)',
-          color: mine ? 'var(--white)' : 'var(--text-body)',
-          display: 'flex', flexDirection: 'column', gap: 12
-        }}>{children}</span>
-      </span>
-    );
-
-    return (
-      <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-        {/* 대화 영역 */}
-        <div ref={feedRef} style={{
-          flex: 1, minHeight: 0, maxHeight: 500, overflowY: 'auto', overflowX: 'hidden',
-          display: 'flex', flexDirection: 'column', gap: 16, paddingRight: 6
-        }}>
-          {/* 첫 인사 + 무엇을 물어볼 수 있는지 */}
-          <Bubble wide>
-            <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-              <span style={{ font: '700 19px/1.5 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
-                안녕하세요, 앞서가게예요.
-              </span>
-              <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-                사장님 가게의 POS 주문과 계좌 거래, 그리고 소상공인365 상권 통계를 함께 보고 답해드려요.
-                아래에서 궁금한 주제를 고르거나, 직접 물어보셔도 돼요.
-              </span>
-            </span>
-
-            {/* 무엇을 근거로 답하는지 두 갈래로 */}
-            <span style={{ display: 'flex', gap: 6 }}>
-              {GROUPS.map(([t2], k) => {
-                const on = k === page;
-                return (
-                  <button type="button" key={t2} onClick={() => setPage(k)} style={{
-                    all: 'unset', cursor: 'pointer', flex: 1, textAlign: 'center', padding: '10px 0',
-                    background: on ? 'var(--ink-900)' : 'var(--white)',
-                    border: '1px solid ' + (on ? 'var(--ink-900)' : 'var(--line)'),
-                    color: on ? 'var(--white)' : 'var(--text-muted)',
-                    font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)',
-                    transition: 'background .16s, color .16s'
-                  }}>{t2}</button>
-                );
-              })}
-            </span>
-
-            <span style={{ font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{gNote}</span>
-
-            <span key={page} style={{
-              display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8,
-              animation: 'lfRise .26s cubic-bezier(.22,.8,.2,1) both'
-            }}>
-              {gCats.map(c => (
-                <button type="button" key={c.key} onClick={() => ask(c.qs[0])} style={{
-                  all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
-                  display: 'flex', flexDirection: 'column', gap: 8, padding: '15px 14px 13px',
-                  background: 'var(--white)', border: '1px solid var(--line)'
-                }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ display: 'inline-flex', flex: '0 0 auto', color: 'var(--brand)' }}>{prototypeWindow.lineIcon(c.icon, 17)}</span>
-                    <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)', color: 'var(--text-title)', textWrap: 'pretty' }}>{c.title}</span>
-                  </span>
-                  {c.api ? null : (
-                    <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{c.note}</span>
-                  )}
-                  {c.api ? (
-                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 'auto' }}>
-                      {c.api.map(t2 => (
-                        <span key={t2} style={{
-                          padding: '2px 6px', background: 'var(--ivory-100)',
-                          font: 'var(--fw-bold) 9px/1.5 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap'
-                        }}>#{t2}</span>
-                      ))}
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </span>
-
-            <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--ink-300)' }}>오후 3:26</span>
-          </Bubble>
-
-          {/* 주고받은 대화 */}
-          {msgs.map((m, k) => m.who === 'me' ? (
-            <Bubble key={k} mine>
-              <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.5 var(--font-ui)' }}>{m.text}</span>
-            </Bubble>
-          ) : (
-            <Bubble key={k} wide>
-              <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {(m.a.src || []).map(t => (
-                  <span key={t} style={{
-                    padding: '3px 8px', background: 'var(--white)', border: '1px solid var(--line)',
-                    font: 'var(--fw-bold) 10px/1.5 var(--font-ui)', color: 'var(--text-muted)'
-                  }}>{t}</span>
-                ))}
-              </span>
-              <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.8 var(--font-ui)', color: 'var(--text-body)', textWrap: 'pretty' }}>{m.a.body}</span>
-
-              {m.a.rows ? (
-                <span style={{ display: 'flex', flexDirection: 'column', background: 'var(--white)', border: '1px solid var(--line)' }}>
-                  {m.a.rows.map(([kk, vv], ri) => (
-                    <span key={kk} style={{
-                      display: 'flex', alignItems: 'baseline', gap: 12, padding: '11px 14px',
-                      borderTop: ri ? '1px solid var(--line-soft)' : 'none'
-                    }}>
-                      <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{kk}</span>
-                      <span style={{
-                        font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-num)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-                        color: String(vv).startsWith('+') ? '#0E7A50' : String(vv).startsWith('-') ? '#D92D20' : 'var(--text-title)'
-                      }}>{vv}</span>
-                    </span>
-                  ))}
-                </span>
-              ) : null}
-
-              {m.a.next && m.a.next.length ? (
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>이어서 물어보기</span>
-                  <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {m.a.next.map(q => (
-                      <button type="button" key={q} onClick={() => ask(q)} style={{
-                        all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8,
-                        padding: '11px 14px', background: 'var(--white)', border: '1px solid var(--line-strong)',
-                        font: 'var(--fw-bold) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-title)'
-                      }}>
-                        <span style={{ flex: 1, minWidth: 0 }}>{q}</span>
-                        <span style={{ color: 'var(--brand)', font: 'var(--fw-bold) 12px/1 var(--font-ui)' }}>›</span>
-                      </button>
-                    ))}
-                  </span>
-                </span>
-              ) : null}
-
-              <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--ink-300)' }}>방금 전</span>
-            </Bubble>
-          ))}
-
-          {typing ? (
-            <Bubble>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 0' }}>
-                {[0, 1, 2].map(k => (
-                  <span key={k} style={{
-                    width: 6, height: 6, borderRadius: 3, background: 'var(--ink-300)',
-                    animation: 'lfPulse 1s ease-in-out ' + (k * 0.16) + 's infinite'
-                  }} />
-                ))}
-              </span>
-            </Bubble>
-          ) : null}
-        </div>
-
-        {/* 입력 */}
-        <div style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input value={text} onChange={e => setText(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') ask(text); }}
-              placeholder="예: 이번 달 남는 돈이 얼마야?"
-              style={{
-                all: 'unset', boxSizing: 'border-box', flex: 1, padding: '15px 18px',
-                background: 'var(--white)', border: '1px solid var(--line-strong)',
-                font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)'
-              }} />
-            <Button variant="primary" size="lg" disabled={!text.trim() || typing} onClick={() => ask(text)}>물어보기</Button>
-            {started ? (
-              <Button variant="secondary" size="lg" onClick={() => { setMsgs([]); setText(''); }}>대화 지우기</Button>
-            ) : null}
-          </div>
-          <span style={{ font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            AI에게는 계좌번호 없이 요약만 전달해요. 상권 통계는 소상공인365 자료라 실제 내 가게와 다를 수 있어요.
-          </span>
-        </div>
-      </div>
-    );
-  };
-
-  prototypeWindow.MyPage = function MyPage({ onBack, onAlerts, onLogout }) {
+  prototypeWindow.MyPage = function MyPage({ onBack, onAlerts, onLogout, onAddBusiness }) {
     const notificationSettings = useAlertPreferences();
     const changeConsent = (field) => {
       const saved = notificationSettings.query.data;
@@ -1416,6 +973,9 @@ const NOT_WIRED = {
     const detail = useBusinessDetail(current ? selectedId : null);
     const industry = (INDUSTRY_LABELS.find(i => i.value === detail.data?.industry) || {}).label || null;
     const reserve = detail.data?.minimumReserveAmount;
+    const [reserveEditing, setReserveEditing] = React.useState(null);
+    const [reserveSaved, setReserveSaved] = React.useState(null);
+    React.useEffect(() => { setReserveEditing(null); setReserveSaved(null); }, [selectedId, me?.userId]);
     /* FE-023 — 로그인 수단은 AUTH-11 이 준다. 재인증 값은 이 화면 state 에만 두고 어디에도 남기지 않는다 */
     const identities = useIdentities();
     const unlink = useUnlinkIdentity();
@@ -1766,11 +1326,15 @@ const NOT_WIRED = {
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="지키고 싶은 잔액" note="이 금액보다 내려가면 알려드려요." />
               <span style={{ display: 'flex', flexDirection: 'column' }}>
-                {/* BIZ-02 가 준 값이다. 못 읽었으면 비워 둔다 — 0 이나 기본값으로 대체하지 않는다.
-                    변경(BIZ-03 PATCH)은 Gateway 에 노출되지 않아 버튼이 비활성이다 */}
+                {/* BIZ-02 ETag를 다시 읽은 뒤 BIZ-03으로 수정한다. 서버 성공 전 표시값은 유지한다. */}
                 <Line icon="money" label="최소 유지 잔액" note="시뮬레이션 기준선으로도 쓰여요"
                   value={typeof reserve === 'number' ? reserve.toLocaleString('ko-KR') + '원' : null}
-                  action="바꾸기" disabled reason={NOT_WIRED.reserve} />
+                  action="바꾸기" disabled={!current || !detail.isSuccess || detail.isError || reserveEditing === selectedId}
+                  onAction={() => { setReserveSaved(null); setReserveEditing(selectedId); }} />
+                {current && reserveEditing === selectedId ? <BusinessReserveEditor key={me?.userId + ':' + selectedId}
+                  businessId={selectedId} onCancel={() => setReserveEditing(null)}
+                  onSaved={() => { setReserveEditing(null); setReserveSaved(selectedId); }} /> : null}
+                {current && reserveSaved === selectedId ? <span role="status" style={{ color: 'var(--text-muted)', font: 'var(--fw-regular) 11px/1.6 var(--font-ui)' }}>저장했어요. 다음 시뮬레이션과 재평가부터 반영돼요.</span> : null}
                 {/* AUTH-11 은 인증 여부만 준다 — 인증 일시는 계약에 없으므로 날짜를 지어내지 않는다 */}
                 <Line icon="lock" label="본인인증" note={verification.note} value={verification.value} tone={verification.tone} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
@@ -1839,7 +1403,7 @@ const NOT_WIRED = {
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
               <span style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
-                <Button variant="secondary" size="lg">로그아웃</Button>
+                <Button variant="secondary" size="lg" onClick={doLogout} disabled={logout.isPending}>로그아웃</Button>
                 <button type="button" style={{
                   all: 'unset', cursor: 'pointer', padding: '11px 18px', border: '1px solid var(--line)',
                   font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)', color: '#D92D20'
@@ -1849,7 +1413,7 @@ const NOT_WIRED = {
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="내 가게" note="가게마다 따로 분석해드려요."
-                right={<Button variant="secondary" size="sm" disabled>가게 추가</Button>} />
+                right={<Button variant="secondary" size="sm" disabled={!onAddBusiness} onClick={onAddBusiness}>가게 추가</Button>} />
               {/* 주소는 BusinessSummary 에 없다 — 이름과 역할만 보여준다 (BIZ-04) */}
               <span role="group" aria-label="내 가게" style={{ display: 'flex', flexDirection: 'column' }}>
                 {businesses.isError ? (

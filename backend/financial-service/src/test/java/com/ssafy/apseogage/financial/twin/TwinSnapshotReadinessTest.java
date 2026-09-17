@@ -31,7 +31,7 @@ class TwinSnapshotReadinessTest {
 		when(reader.recurringFlows(10L)).thenReturn(List.of(
 				new TwinSnapshotReader.RecurringFlow(20, "rp_test", "OUT", "SUPPLY", 10_000,
 						null, LocalDate.of(2026, 9, 1), null, "MONTHLY", 1)));
-		assertThatThrownBy(() -> new TwinSnapshotService(reader, new ObjectMapper()).find(1, null, 1))
+		assertThatThrownBy(() -> new TwinSnapshotService(reader, mock(com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository.class), new ObjectMapper()).find(1, null, 1))
 				.isInstanceOfSatisfying(BusinessException.class,
 						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
 	}
@@ -75,7 +75,7 @@ class TwinSnapshotReadinessTest {
 		var reader = readyReader();
 		var flow = flow(31, "MONTHLY", 1);
 		when(reader.recurringFlows(10L)).thenReturn(List.of(flow));
-		var snapshot = new TwinSnapshotService(reader, new ObjectMapper()).find(1, null, 1).orElseThrow();
+		var snapshot = new TwinSnapshotService(reader, mock(com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository.class), new ObjectMapper()).find(1, null, 1).orElseThrow();
 		assertThat(snapshot.recurringFlows()).containsExactly(flow);
 		assertThat(TwinSnapshotResponse.from(1, snapshot).recurringFlows().getFirst().effectiveTo())
 				.isEqualTo("2026-11-30");
@@ -83,7 +83,7 @@ class TwinSnapshotReadinessTest {
 
 	@Test
 	void aCompleteEmptySnapshotIsValid() {
-		assertThat(new TwinSnapshotService(readyReader(), new ObjectMapper()).find(1, null, 1).orElseThrow().recurringFlows()).isEmpty();
+		assertThat(new TwinSnapshotService(readyReader(), mock(com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository.class), new ObjectMapper()).find(1, null, 1).orElseThrow().recurringFlows()).isEmpty();
 	}
 
 	private static TwinSnapshotReader readyReader() {
@@ -102,7 +102,7 @@ class TwinSnapshotReadinessTest {
 	}
 
 	private static void assertNotReady(TwinSnapshotReader reader) {
-		assertThatThrownBy(() -> new TwinSnapshotService(reader, new ObjectMapper()).find(1, null, 1))
+		assertThatThrownBy(() -> new TwinSnapshotService(reader, mock(com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository.class), new ObjectMapper()).find(1, null, 1))
 				.isInstanceOfSatisfying(BusinessException.class,
 						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.TWIN_NOT_READY));
 	}

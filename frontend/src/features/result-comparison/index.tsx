@@ -2,6 +2,7 @@ import { ResultReportContent } from './ResultReport'
 import { demoAnalysisComparison } from './analysis-sample'
 import { useState } from 'react'
 import { SavePlanDialog } from '../simulation-history/SavePlanDialog'
+import { PublicResultReport } from './PublicResultReport'
 
 export { ResultReport } from './ResultReport'
 export type { ComparisonLoader, ComparisonSnapshot } from './model'
@@ -15,6 +16,9 @@ export function PrototypeResultReport({
   hideTopEdit?: boolean
 }) {
   const [saveOpen, setSaveOpen] = useState(false)
+  const resultId = new URLSearchParams(window.location.search).get('resultId')
+  // An explicit result address must never inherit preview numbers or prototype identities.
+  if (resultId !== null) return <PublicResultReport resultId={resultId} />
   return (
     <>
       <ResultReportContent

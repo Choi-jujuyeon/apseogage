@@ -57,7 +57,8 @@ public class QueryContextService {
 	/**
 	 * 질의 가능 범위를 조회한다.
 	 *
-	 * @param scenarioPublicId 기준 계획의 공개 ID. 없으면 {@code null}
+	 * @param scenarioPublicId 기준 계획의 공개 ID. {@code null} 이면 이 사업장의 기준
+	 *                         계획({@code ACTIVE}, 없으면 최근 {@code SAVED})을 대신 쓴다
 	 * @throws BusinessException {@code RESOURCE_NOT_FOUND}(계획 없음·타 사업장) ·
 	 *                           {@code TWIN_NOT_READY}(확정 Twin 없음) ·
 	 *                           {@code AI_UNAVAILABLE}(Financial 미연동·장애)
@@ -67,11 +68,17 @@ public class QueryContextService {
 
 		// 1. 계획을 지정했으면 먼저 확인한다. 없거나 남의 것이면 404 다 —
 		//    Twin 을 조회하기 전에 끊어 불필요한 왕복을 만들지 않는다.
-		ChatScenarioResolver.Resolved scenario = null;
+		//
+		//    지정하지 않았으면 기준 계획(ACTIVE, 없으면 최근 SAVED)을 대신 집는다
+		//    (S15P21A308-451). 지정한 계획이 404 인 것과 달리, 기본 계획이 없는 것은
+		//    오류가 아니다 — 계획 없이 가게 데이터만으로 답한다.
+		ChatScenarioResolver.Resolved scenario;
 		if (scenarioPublicId != null && !scenarioPublicId.isBlank()) {
 			scenario = scenarioResolver.resolve(businessId, storeId, scenarioPublicId)
 					// 없는 계획인지 남의 계획인지 구분해 알려주지 않는다 (공통규약 §13.4).
 					.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+		} else {
+			scenario = scenarioResolver.resolveDefault(businessId, storeId).orElse(null);
 		}
 
 		// 2. 기준 Twin. 이것이 없으면 답할 것이 없다.
@@ -110,7 +117,8 @@ public class QueryContextService {
 		QueryContext context = new QueryContext(
 				scenario == null
 						? null
-						: new QueryContext.Scenario(scenarioPublicId.trim(), scenario.name()),
+						// 기본 선택이면 호출자가 모르는 ID 다. 조회한 값을 그대로 싣는다.
+						: new QueryContext.Scenario(scenario.publicId(), scenario.name()),
 				basis,
 				capabilities,
 				SuggestedQuestions.of(capabilities));

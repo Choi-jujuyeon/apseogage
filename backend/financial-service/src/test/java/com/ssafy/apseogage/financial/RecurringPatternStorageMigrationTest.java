@@ -87,8 +87,10 @@ class RecurringPatternStorageMigrationTest {
 		migrateAllPending();
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
-				.as("기존 34개 + V14 Twin 생성 요청 멱등 기록 1개")
-				.isEqualTo("35");
+				.as("기존 34개 + V14 Twin 생성 요청 + V17 baseline + V18 수동 build Job"
+						+ " (V19 감사 추적은 ALTER·COMMENT 뿐, V20 계좌 개설일은 컬럼 하나라"
+						+ " 둘 다 테이블을 더하지 않는다)")
+				.isEqualTo("37");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
 				.as("다른 서비스 스키마를 건드리지 않는다 (CLAUDE.md 6)")
@@ -525,6 +527,41 @@ class RecurringPatternStorageMigrationTest {
 				.isNull();
 		assertThat(scalar("SELECT effective_from FROM financial.financial_twin_pattern WHERE twin_version_id=100"))
 				.isNull();
+	}
+
+	@Test
+	void v15PreservesLegacyDiagnosticNumbersWithoutInventingBaselineOrAvailability() throws Exception {
+		flyway("14").migrate();
+		legacyDiagnostic();
+		migrateAllPending();
+		assertThat(scalar("SELECT available_cash FROM financial.diagnostic_snapshot WHERE public_id='diag_legacy_be020'"))
+				.isEqualTo("0");
+		assertThat(scalar("SELECT availability FROM financial.diagnostic_snapshot WHERE public_id='diag_legacy_be020'"))
+				.isNull();
+		assertThat(scalar("SELECT count(*) FROM financial.financial_twin_baseline")).isEqualTo("0");
+		try (var c = connection(); var s = c.createStatement()) {
+			s.execute("UPDATE financial.diagnostic_snapshot SET remaining_fixed_cost=NULL,tax_reserve=NULL,available_cash=NULL WHERE public_id='diag_legacy_be020'");
+		}
+		assertThat(scalar("SELECT available_cash FROM financial.diagnostic_snapshot WHERE public_id='diag_legacy_be020'")).isNull();
+	}
+
+	@Test
+	void v15RejectsDuplicateLegacyDiagnosticKeysWithoutDeletingHistory() throws Exception {
+		flyway("14").migrate();
+		legacyDiagnostic();
+		try (var c = connection(); var s = c.createStatement()) {
+			s.execute("INSERT INTO financial.diagnostic_snapshot(business_id,store_id,twin_version_id,snapshot_type,analysis_start_at,analysis_end_at,actual_cash_in,actual_cash_out,actual_net_cash_flow,current_cash_balance,remaining_fixed_cost,tax_reserve,available_cash,as_of_at,created_at,public_id) SELECT business_id,store_id,twin_version_id,snapshot_type,analysis_start_at,analysis_end_at,actual_cash_in,actual_cash_out,actual_net_cash_flow,current_cash_balance,remaining_fixed_cost,tax_reserve,available_cash,as_of_at,created_at,'diag_legacy_duplicate' FROM financial.diagnostic_snapshot");
+		}
+		assertThatThrownBy(() -> flyway("latest").migrate()).hasStackTraceContaining("Duplicate diagnostic snapshot keys");
+		assertThat(scalar("SELECT count(*) FROM financial.diagnostic_snapshot")).isEqualTo("2");
+	}
+
+	private void legacyDiagnostic() throws Exception {
+		try (var c = connection(); var s = c.createStatement()) {
+			s.execute("INSERT INTO financial.financial_twin(financial_twin_id,business_id,store_id,created_at,updated_at) VALUES(100,77,78,now(),now())");
+			s.execute("INSERT INTO financial.financial_twin_version(twin_version_id,financial_twin_id,version_no,as_of_at,current_cash_balance,generation_reason,created_at,unclassified_transaction_count,unmatched_settlement_count,public_id) VALUES(100,100,1,now(),100,'INITIAL_SYNC',now(),0,0,'snp_legacy_be020')");
+			s.execute("INSERT INTO financial.diagnostic_snapshot(business_id,store_id,twin_version_id,snapshot_type,analysis_start_at,analysis_end_at,actual_cash_in,actual_cash_out,actual_net_cash_flow,current_cash_balance,remaining_fixed_cost,tax_reserve,available_cash,as_of_at,created_at,public_id) VALUES(77,78,100,'INITIAL_REPORT',now(),now(),0,0,0,100,0,0,0,now(),now(),'diag_legacy_be020')");
+		}
 	}
 
 	private void migrateAllPending() {

@@ -226,7 +226,7 @@ class DataSourceQueryServiceTest {
 	}
 
 	@Test
-	@DisplayName("개설일을 모르면 NO_SOURCE_DATA 를 내지 않는다 — V18 이전 계좌의 상태다 (BE-005)")
+	@DisplayName("개설일을 모르면 NO_SOURCE_DATA 를 내지 않는다 — V20 이전 계좌의 상태다 (BE-005)")
 	void noSourceDataGapNeedsTheOpeningDate() {
 		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",
 				"SSAFY_FINANCE");
@@ -243,7 +243,7 @@ class DataSourceQueryServiceTest {
 	}
 
 	@Test
-	@DisplayName("개설 전 구간은 NO_SOURCE_DATA 로 갈라 나온다 (BE-005 · V18 · OI-029)")
+	@DisplayName("개설 전 구간은 NO_SOURCE_DATA 로 갈라 나온다 (BE-005 · V20 · OI-029)")
 	void openingDateSplitsTheHeadGap() {
 		LocalDate openedAt = LocalDate.of(2024, 6, 1);
 		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",

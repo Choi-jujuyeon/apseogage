@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.ai.summary.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.MetricUnit;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryStatus;
@@ -18,6 +19,7 @@ import java.util.List;
  * {@code metrics}·{@code basis}·{@code coverage} 는 <b>어떤 상태에서도</b> 채워진다 —
  * 수치·차트·탭 이동은 AI 장애와 무관하게 동작해야 한다 (FR-AI-013).
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record DiagnosticsSummaryResponse(
 		String month,
 		SummaryStatus summaryStatus,
@@ -36,20 +38,25 @@ public record DiagnosticsSummaryResponse(
 	 * <p>프런트는 이 값·단위만 렌더링하고 <b>본문에서 숫자를 다시 파싱하지 않는다</b>
 	 * (AI-15 명세 §5). 그래야 표시값과 검증된 값이 같다.
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Metric(
 			String code, String label, BigDecimal value, MetricUnit unit, Period period) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Period(LocalDate from, LocalDate to) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Basis(
 			long twinVersion, OffsetDateTime asOf, OffsetDateTime sourceSyncedAt, boolean stale) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Coverage(int unclassifiedTransactionCount, int unmatchedSettlementCount) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Verification(int checkedFigures, int mismatchCount) {
 	}
 

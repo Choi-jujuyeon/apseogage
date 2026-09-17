@@ -10,7 +10,7 @@
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 74개다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 81개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job, 상권 근거 3개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-14 S15P21A308-239 / BE-008: Financial V5에 사용자 입금 가정과 결정 이력 2개를 추가했다. 기존 ERD의 66개에 2개를 더한 수로 상단의 오래된 64개 집계도 정정했다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 32개이고 이 ERD의 30개와 구분한다. 고정 아키텍처/소유 서비스 변경은 없다. 공유 DB 적용은 확인하지 않았다.
 
@@ -18,9 +18,9 @@
 
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
-| core | **Auth Service** | 12 |
-| financial | Financial Service | 31 |
-| simulation | **Simulation Service** | 21 |
+| core | **Auth Service** | 13 |
+| financial | Financial Service | 34 |
+| simulation | **Simulation Service** | 24 |
 | notification | Notification Service | 10 |
 
 > **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
@@ -64,9 +64,17 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 
 ## core
 
+2026-09-16 S15P21A308-333 / BE-002-3: Auth V5는 store의 `industry`,
+`minimum_reserve_amount`, 항목별 상속 표시와 `store_idempotency`를 추가한다.
+기존 매장 설정은 사업장 현재값으로 초기화하고 과거 Twin은 변경하지 않는다.
+Gateway는 Auth와 Financial 내부 HTTP 응답을 합성하며 어떤 DB도 직접 조회하지 않는다.
+Financial의 신규 FIN-I20은 자기 스키마의 실제 연결·버전 상태만 읽고 migration을 추가하지 않는다.
+위 표는 이 REVIEW DDL의 테이블 수이며 실제 적용 여부는 각 서비스 Flyway 이력으로 확인한다.
+
 | 테이블 | 컬럼 수 |
 | --- | --- |
-| `core.store` | 10 |
+| `core.store` | 14 |
+| `core.store_idempotency` | 6 |
 | `core.password_reset_token` | 8 |
 | `core.business_member` | 8 |
 | `core.user_identity` | 12 |
@@ -80,6 +88,23 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 | `core.signup_idempotency` | 5 |
 
 ## financial
+
+2026-09-16 BE-020 공개 연결: V18의 `twin_build_job`은 사용자가 접수한 TWIN_BUILD만 영속한다.
+원천 수집의 `sync_job` 제약은 완화하지 않는다. 사업장/매장별 멱등 키와 진행 중 유일 키,
+고정 생성 키·이벤트 ID·소유 토큰·lease·재시도 연결을 보관하며 기존 Financial Outbox를 사용한다.
+`financial_twin_baseline.public_id`는 영속한 `bsl_` 식별자다. 기존 baseline의 JSON 금액/근거는
+수정하지 않고 식별자만 추가한다. Financial V1–V18 적용 테이블은 37개이며 공용 DB 적용과 구분한다.
+[공개 연결 설계](specs/2026-09-16-twin-public-partial-be020.md).
+
+2026-09-16 S15P21A308-259 / BE-020: V17은 `financial_twin_baseline`에 버전별
+schema 1 입력/결과 JSONB를 함께 고정한다. `diagnostic_snapshot`의 알 수 없는 공제/가용현금은
+nullable로 두고 availability/diagnostic_basis와 버전·유형 유일 키를 추가한다.
+기존 진단 값은 보존하며 중복 키가 있으면 migration이 실패하고 명시적 해결을 요구한다.
+현금흐름의 원천/일회성/확정/인지시점/대사 상태를 추가 복사하며 V14의 source_type은 재추가하지 않는다.
+Financial V1–V17 적용 테이블은 36개다. 공유/운영 DB 적용, 공개 API 준비 완료를 뜻하지 않는다.
+Develop의 BE-006 V15(대출 멱등 키)·V16(동결 부채 구성)을 보존하면서 미병합 BE-020 파일 번호를
+V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 DB는 그대로 갱신할 수 없다.
+적용 이력/데이터를 확인하기 전 `repair`, 이력 삭제, 볼륨 초기화를 자동 실행하지 않는다.
 
 2026-09-16 S15P21A308-267 / BE-019: V14가 `twin_version_request`와 버전의
 `input_components/account_balance_snapshot`, 현금흐름 복사본의 `source_type`을 추가한다.
@@ -95,6 +120,9 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 | 테이블 | 컬럼 수 |
 | --- | --- |
 | `financial.financial_twin` | 5 |
+| `financial.twin_version_request` | 5 |
+| `financial.financial_twin_baseline` | 6 |
+| `financial.twin_build_job` | 24 |
 | `financial.data_source` | 24 |
 | `financial.financial_twin_version` | 19 |
 | `financial.account_verification` | 25 |
@@ -151,6 +179,9 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 | `simulation.scenario_card` | 23 |
 | `simulation.outbox_event` | 13 |
 | `simulation.processed_event` | 7 |
+| `simulation.commercial_area_dataset` | 6 |
+| `simulation.commercial_area_stat` | 15 |
+| `simulation.business_commercial_profile` | 8 |
 
 ## notification
 

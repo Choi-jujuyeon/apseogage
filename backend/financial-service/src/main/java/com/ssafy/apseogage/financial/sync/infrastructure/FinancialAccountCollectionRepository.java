@@ -63,7 +63,7 @@ public interface FinancialAccountCollectionRepository
 	 * </ul>
 	 *
 	 * @param externalAccountId {@code AccountTokens} 가 만든 결정적 토큰. 계좌번호가 아니다
-	 * @param openedAt 제공자가 준 계좌 개설일 (BE-005 · V18). 주지 않으면 {@code null} 이고
+	 * @param openedAt 제공자가 준 계좌 개설일 (BE-005 · V20). 주지 않으면 {@code null} 이고
 	 *     그 소스는 {@code NO_SOURCE_DATA} gap 을 내지 않는다 — 없는 근거로 사유를 붙이지 않는다
 	 * @return 1 이면 새로 만들었고, <b>0 은 이미 있다는 뜻으로 정상이다</b>
 	 */
@@ -88,10 +88,10 @@ public interface FinancialAccountCollectionRepository
 			@Param("now") Instant now);
 
 	/**
-	 * 개설일이 비어 있는 계좌를 채운다 (BE-005 · V18 · OI-029).
+	 * 개설일이 비어 있는 계좌를 채운다 (BE-005 · V20 · OI-029).
 	 *
 	 * <h2>왜 따로 있는가</h2>
-	 * {@link #insertMissing} 은 새 행만 만든다 ({@code DO NOTHING}). V18 이전에 만들어진
+	 * {@link #insertMissing} 은 새 행만 만든다 ({@code DO NOTHING}). V20 이전에 만들어진
 	 * 계좌는 그 경로로 영영 오지 않으므로, 그 행들의 {@code opened_at} 은 이 메서드가 아니면
 	 * 계속 {@code NULL} 이고 {@code NO_SOURCE_DATA} gap 도 계속 나오지 않는다.
 	 *

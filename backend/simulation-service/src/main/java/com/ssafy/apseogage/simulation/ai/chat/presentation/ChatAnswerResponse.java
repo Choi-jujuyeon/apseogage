@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.ai.chat.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerStatus;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
 import com.ssafy.apseogage.simulation.ai.summary.domain.MetricUnit;
@@ -18,6 +19,7 @@ import java.util.List;
  * {@code metrics}·{@code sources}·{@code basis} 는 <b>어떤 상태에서도</b> 채워진다 —
  * 수치·출처 이동은 AI 장애와 무관하게 동작해야 한다 ({@code FR-AI-013}).
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record ChatAnswerResponse(
 		String answer,
 		AnswerStatus answerStatus,
@@ -36,6 +38,7 @@ public record ChatAnswerResponse(
 	 * <p>프런트는 이 값·단위만 렌더링하고 <b>본문에서 숫자를 다시 파싱하지 않는다.</b>
 	 * 그래야 표시값과 검증된 값이 같다.
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Metric(
 			String code,
 			String label,
@@ -45,6 +48,7 @@ public record ChatAnswerResponse(
 			List<String> sourceIds) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Period(LocalDate from, LocalDate to) {
 	}
 
@@ -64,6 +68,7 @@ public record ChatAnswerResponse(
 	 * {@code null} 이고 {@code spring.jackson.default-property-inclusion=non_null} 이
 	 * 응답에서 지운다 — 기존 응답 모양이 바뀌지 않는다.
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Source(
 			String sourceId,
 			String type,
@@ -79,17 +84,21 @@ public record ChatAnswerResponse(
 			Navigation navigation) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Reference(String resourceType, String referenceId, Long version) {
 	}
 
 	/** 외부 자료의 기준 지역 ({@code BR-045}). */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Region(String code, String name) {
 	}
 
 	/** 원본으로 이동하는 링크. {@code kind} 는 {@code IN_APP} 또는 {@code EXTERNAL} 이다. */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Navigation(String kind, String href, String label) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Basis(long twinVersion, Long scenarioVersion) {
 	}
 
@@ -99,6 +108,7 @@ public record ChatAnswerResponse(
 	 * <p>문구를 서버가 만들지 않는다 — 코드만 넘기고 표현은 화면이 정한다.
 	 * 문구를 서버가 만들면 다국어·톤 변경 때마다 배포해야 한다.
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Warning(String code, String capabilityCode, boolean retryable) {
 	}
 

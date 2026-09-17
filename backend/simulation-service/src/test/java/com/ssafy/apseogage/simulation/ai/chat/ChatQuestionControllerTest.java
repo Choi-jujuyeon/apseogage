@@ -151,7 +151,9 @@ class ChatQuestionControllerTest {
 					.andExpect(jsonPath("$.basis.twinVersion").value(18))
 					.andExpect(jsonPath("$.limitations.length()").value(1))
 					.andExpect(jsonPath("$.followUpQuestions.length()").value(1))
-					.andExpect(jsonPath("$.notice").doesNotExist())
+					// doesNotExist() 를 쓰지 않는다 — JsonPath 는 null 과 부재를 구분하지 않아
+					// 두 경우 모두 통과시킨다. 직렬화 결과의 키 존재는 AiResponseWireShapeTest 가 본다.
+					.andExpect(jsonPath("$.notice").value(org.hamcrest.Matchers.nullValue()))
 					.andExpect(jsonPath("$.elapsedMs").exists());
 		}
 
@@ -265,7 +267,7 @@ class ChatQuestionControllerTest {
 		void resolvesPublicId() throws Exception {
 			when(scenarioResolver.resolve(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString()))
 					.thenReturn(Optional.of(new ChatScenarioResolver.Resolved(
-							4242L, "겨울 확장 계획", 5L, 900L,
+							4242L, "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF", "겨울 확장 계획", 5L, 900L,
 							java.time.OffsetDateTime.parse("2026-09-01T10:00:00+09:00"))));
 			when(service.answer(any(), any(), any())).thenReturn(verifiedAnswer());
 

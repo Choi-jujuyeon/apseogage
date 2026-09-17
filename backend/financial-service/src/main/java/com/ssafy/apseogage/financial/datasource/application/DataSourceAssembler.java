@@ -203,12 +203,12 @@ public class DataSourceAssembler {
 	}
 
 	/**
-	 * 이 소스의 계좌가 존재하기 시작한 날. 모르면 {@code null} 이다 (BE-005 · V18 · OI-029).
+	 * 이 소스의 계좌가 존재하기 시작한 날. 모르면 {@code null} 이다 (BE-005 · V20 · OI-029).
 	 *
 	 * <h2>하나라도 모르면 전체를 모르는 것으로 본다</h2>
 	 * 계좌가 여럿인 소스에서 개설일을 아는 계좌만 보고 경계를 잡으면, 모르는 계좌가 더 오래된
 	 * 경우 <b>실제로 자료가 있을 수 있는 기간을 "계좌가 없었다" 로 단정하게 된다.</b>
-	 * V18 이전 행은 {@code null} 이라 이 상황이 실제로 생긴다.
+	 * V20 이전 행은 {@code null} 이라 이 상황이 실제로 생긴다.
 	 *
 	 * <p>계좌 행이 없으면 {@code null} 이다. 아직 수집이 계좌를 만들지 않은 소스이고,
 	 * 그 소스에 대해 개설 전 구간을 말할 근거가 없다.
@@ -250,7 +250,7 @@ public class DataSourceAssembler {
 		}
 
 		// 개설일을 알면 PROVIDER_LIMIT 는 그 날부터다. 모르면 요청 하한부터이고 그것이
-		// V18 이전 계좌의 상태다 — 개설 전 구간이 이 사유에 섞여 있다.
+		// V20 이전 계좌의 상태다 — 개설 전 구간이 이 사유에 섞여 있다.
 		LocalDate providerFrom = noSourceUntil != null && noSourceUntil.isAfter(lowerBound)
 				? noSourceUntil : lowerBound;
 		CollectionGap providerLimit = CollectionGap.providerLimit(providerFrom, collectedFrom);

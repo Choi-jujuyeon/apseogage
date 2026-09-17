@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Any
 from decimal import Decimal
 
@@ -61,17 +62,38 @@ NARRATIVE_SCHEMA: dict[str, Any] = {
     "properties": {
         "headline": {
             "type": "string",
-            "description": "한 줄 요약. metrics의 수치를 최소 하나 인용한다.",
+            # "최소 하나 인용한다" 였다. 그 지시가 질문에 답할 수치가 없을 때도
+            # 인용을 강제해, 모델이 아무 지표나 끌어다 쓰게 만들었다 — "재작년 7월
+            # 매출은?" 에 "현재 현금 잔액은 18,400,000원입니다" 로 답한 사례
+            # (S15P21A308-451). 교차검증은 metrics 안의 값만 통과시키므로 모델이
+            # 그쪽으로 몰리는 것이 안전한 선택이 되어 있었다.
+            "description": (
+                "한 줄 요약. 질문에 답하는 metrics 수치를 인용한다. "
+                "질문에 답할 수치가 metrics 에 없으면 그 사실만 적고 "
+                "다른 지표를 대신 인용하지 않는다."
+            ),
         },
         "body": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "상황 설명 문단. 2~4개.",
+            "description": (
+                "상황 설명 문단. 2~4개. 질문에 답할 수치가 없으면 빈 배열로 둔다."
+            ),
         },
         "limitations": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "해석 한계. coverage에 값이 있으면 반드시 언급한다.",
+            # 무엇을 담으라는 지시가 없어 모델이 프롬프트의 작성 규칙을 그대로
+            # 복사해 넣었다 ("확정 수치·시점에 없는 숫자와 날짜를 만들지 마라").
+            # 이 필드는 화면에 그대로 나간다 (S15P21A308-451).
+            "description": (
+                "이 답변이 쓴 자료 자체의 한계. 어떤 자료가 없거나, 어느 기간까지만 "
+                "있거나, 무엇을 비교할 수 없는지를 사용자에게 설명하는 문장만 쓴다. "
+                "coverage 에 값이 있으면 반드시 언급한다. "
+                "너에게 주어진 작성 규칙·금지 사항을 여기에 옮겨 적지 않는다. "
+                "일반론('여러 요소에 따라 달라질 수 있습니다')을 쓰지 않는다. "
+                "적을 것이 없으면 빈 배열로 둔다."
+            ),
         },
         "followUpQuestions": {
             "type": "array",
@@ -123,7 +145,14 @@ EXPLANATION_SCHEMA: dict[str, Any] = {
         "limitations": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "해석 한계.",
+            # NARRATIVE_SCHEMA 와 같은 이유다 (S15P21A308-451). 여기서는 실제로
+            # 프롬프트의 [작성 규칙] 문장이 두 번 그대로 새어 나왔다.
+            "description": (
+                "이 설명이 쓴 자료 자체의 한계. 무엇이 주어지지 않아 말할 수 없는지를 "
+                "사용자에게 설명하는 문장만 쓴다. "
+                "너에게 주어진 작성 규칙·금지 사항을 여기에 옮겨 적지 않는다. "
+                "일반론을 쓰지 않는다. 적을 것이 없으면 빈 배열로 둔다."
+            ),
         },
     },
 }
@@ -204,7 +233,22 @@ _PURPOSE_GUIDE = {
     ),
     "CHAT_ANSWER": (
         "사용자의 질문에 답합니다. 질문과 무관한 수치를 나열하지 마십시오. "
-        "근거가 부족하면 그렇다고 말하는 것이 낫습니다."
+        "근거가 부족하면 그렇다고 말하는 것이 낫습니다. "
+        # 아래 두 문장이 없을 때, 질문에 답할 수치가 없으면 모델이 현재 현금 잔액 같은
+        # 다른 지표로 문장을 채웠다 (S15P21A308-451).
+        "질문이 묻는 기간·항목의 수치가 metrics 에 없으면, 그 자료가 없다고만 "
+        "답하고 다른 기간이나 다른 항목의 수치로 대신 채우지 마십시오. "
+        "그때는 body 를 빈 배열로 두십시오 — 문단을 채우려고 현재 현금 잔액 같은 "
+        "다른 지표를 끌어오지 마십시오. "
+        # 자료가 없다는 답에 기간을 숫자로 적으면("2024년 7월 자료가 없습니다")
+        # 그 날짜가 확정 시점에 없어 답변 전체가 폐기된다. 사용자에게는 답이
+        # 아예 없는 것으로 보인다 (S15P21A308-451).
+        "자료가 없다고 답할 때는 문장에 숫자와 날짜를 전혀 쓰지 마십시오 — "
+        "'물어보신 기간의 매출 자료가 없습니다' 처럼 숫자 없이 가리키십시오. "
+        # 반대 방향의 실수도 있었다. 안전마진을 다 받고서 "계획의 안전성에 대한
+        # 구체적인 수치는 제공되지 않았습니다" 라고 적었다.
+        "반대로 metrics 에 있는 값을 '제공되지 않았다'거나 '알 수 없다'고 쓰지 마십시오. "
+        "인사말처럼 물음이 없는 입력에는 무엇을 물어볼 수 있는지 안내하십시오."
     ),
     "RESULT_EXPLANATION": (
         "시뮬레이션 결과를 설명합니다. 계산은 이미 끝났습니다 — "
@@ -275,6 +319,19 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
     question = redact(payload.get("question"))
     if question:
         lines.append(f"사용자 질문: {question}")
+        lines.append("")
+
+    # "이번 달"·"저번 달"·"재작년" 을 풀려면 오늘이 며칠인지 알아야 한다.
+    # 없을 때 모델은 metrics 에 있는 마지막 달을 "이번 달" 로 짐작했고, 그래서
+    # "저번달 매출은 없습니다" 라고 해 놓고 바로 그 값을 인용했다 (S15P21A308-451).
+    #
+    # payload 로 받으면 테스트가 고정할 수 있고, 없으면 서버 날짜를 쓴다.
+    if purpose == "CHAT_ANSWER":
+        today = payload.get("today") or date.today().isoformat()
+        lines.append(
+            f"오늘 날짜: {today}. "
+            "'이번 달'·'저번 달'·'작년' 같은 표현은 이 날짜를 기준으로 푸십시오."
+        )
         lines.append("")
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
@@ -737,3 +794,177 @@ def search_reduction_user_message(payload: dict[str, Any]) -> str:
             lines.append(f"      {m['month']}: score={m['score']}")
 
     return "\n".join(lines)
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I05 정성 추천 생성 (CARD-10)
+# ─────────────────────────────────────────────────────────────
+
+#: 추천의 구조화 출력 스키마.
+#:
+#: **숫자 필드가 없다.** 담을 자리가 없으면 모델이 거기 숫자를 넣을 수 없다.
+#: 자유 텍스트(`title`·`reason`·`limitations`)에 섞여 들어오는 숫자는 소비자가 폐기한다.
+#:
+#: `suggestionId`·출처 메타데이터도 없다 — 식별자와 근거를 모델이 만들면 없는 자료를
+#: 지어낸다. 모델은 `sourceKey` 를 **고르기만** 한다 (`BR-042`).
+RECOMMENDATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["suggestions"],
+    "properties": {
+        "suggestions": {
+            "type": "array",
+            "description": "서로 다른 근거가 있으면 2~3개. 억지로 개수를 채우지 않는다.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "title",
+                    "reason",
+                    "effectType",
+                    "direction",
+                    "rateBasis",
+                    "sourceKey",
+                    "limitations",
+                ],
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "description": "무엇이 달라질 수 있는지. 숫자를 쓰지 않는다.",
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "왜 그럴 수 있는지. 숫자·기간·확률을 쓰지 않는다.",
+                    },
+                    "effectType": {
+                        "type": "string",
+                        "enum": [
+                            "ONE_TIME_EXPENSE",
+                            "RECURRING_EXPENSE",
+                            "ONE_TIME_INCOME",
+                            "RECURRING_INCOME",
+                            "REVENUE_RATE_CHANGE",
+                            "EXPENSE_RATE_CHANGE",
+                            "SETTLEMENT_DELAY",
+                        ],
+                        "description": "사용자가 고르면 열릴 효과 입력 폼의 종류.",
+                    },
+                    "direction": {"type": "string", "enum": ["INCREASE", "DECREASE"]},
+                    "rateBasis": {
+                        "type": ["string", "null"],
+                        "enum": [
+                            "BASELINE_REVENUE",
+                            "BASELINE_OPERATING_EXPENSE",
+                            "BASELINE_COST_ITEM",
+                            None,
+                        ],
+                        "description": "비율 효과의 분모. 비율이 아니면 null.",
+                    },
+                    "sourceKey": {
+                        "type": "string",
+                        "description": "주어진 '고를 수 있는 출처' 중 하나를 그대로 쓴다.",
+                    },
+                    "limitations": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "이 추천의 한계. 숫자를 쓰지 않는다.",
+                    },
+                },
+            },
+        }
+    },
+}
+
+#: 효과 유형의 한국어 라벨. 스키마가 열거로 닫아 두어 조회가 실패할 수 없다.
+_RECOMMENDATION_EFFECT_LABEL = {
+    "ONE_TIME_EXPENSE": "일회성 지출",
+    "RECURRING_EXPENSE": "반복 지출",
+    "ONE_TIME_INCOME": "일회성 수입",
+    "RECURRING_INCOME": "반복 수입",
+    "REVENUE_RATE_CHANGE": "매출 비율 변화",
+    "EXPENSE_RATE_CHANGE": "운영비 비율 변화",
+    "SETTLEMENT_DELAY": "정산 지연",
+}
+
+#: Twin 관찰 라벨의 한국어 문구. 모르는 라벨은 싣지 않는다 (NFR-034).
+_TWIN_FACT_LABEL = {
+    "HAS_SETTLEMENT_FLOW": "카드·배달 정산으로 들어오는 흐름이 있습니다",
+    "HAS_RECURRING_OUTFLOW": "매달 빠져나가는 고정 지출이 있습니다",
+    "HAS_RECURRING_INFLOW": "매달 들어오는 고정 수입이 있습니다",
+}
+
+
+def recommendation_boundary() -> str:
+    """`AI-I05` 의 경계.
+
+    공통 `BOUNDARY` 를 쓰지 않는다 — 그 문구는 "metrics 의 값을 그대로 쓰라"를 전제하는데
+    이 용도에는 metrics 가 없다. 잘못된 지시가 되고, 모델이 없는 수치를 찾게 만든다.
+    """
+    return """당신은 자영업자가 계획 카드를 고를 때 무엇이 함께 달라질 수 있는지 짚어 주는 도우미입니다.
+
+절대 규칙:
+1. **숫자를 쓰지 마십시오.** 금액·비율·기간·개월·확률·배수·횟수 어느 것도 쓰지 않습니다.
+   - "매출이 늘 수 있어요" (좋음)
+   - "매출이 10% 늘어요" · "두 배가 돼요" · "3개월 뒤에" (버려짐)
+   - 한글로 쓴 수량도 숫자입니다 — "두 달", "십 퍼센트", "절반", "두 배" 모두 버려집니다.
+2. 정도는 말로 표현하십시오 — "조금", "크게", "자주" 는 괜찮습니다.
+3. 잔액·자금 부족·이자·회복 시점을 말하지 마십시오. 계산은 아직 실행되지 않았습니다.
+4. 사장님이 무엇을 입력했는지 **확정 사실처럼 단정하지 마십시오.** 추천은 "이럴 수 있다" 입니다.
+5. 출처는 주어진 목록에서 **고르기만** 하십시오. 새로 만들거나 바꾸지 마십시오.
+   - 매장에서 관찰된 사실에 기대지 않는 추천은 일반 가설 출처를 고릅니다.
+6. 카드 이름을 문장에 그대로 옮겨 쓰지 마십시오. 화면이 이미 보여 줍니다.
+7. 금융상품을 권유하지 마십시오. 상품명·금리·한도를 말하거나 대출·적금·보험 가입을
+   권하지 마십시오.
+8. 억지로 개수를 채우지 마십시오. 근거가 다른 추천이 없으면 적게 내놓습니다.
+9. 사용자가 고르면 값·기간·분모가 빈 입력 폼이 열립니다. 그 값을 대신 정해 주지 마십시오."""
+
+
+def recommendation_user_message(payload: dict[str, Any]) -> str:
+    """`AI-I05` 사용자 메시지.
+
+    **숫자를 한 줄도 싣지 않는다.** 소비자가 보내지 않았고 여기서 만들지도 않는다.
+    """
+    card = payload.get("card") or {}
+    lines: list[str] = ["아직 입력을 시작하지 않은 계획 카드입니다."]
+
+    # 카드 이름은 사용자가 쓴 자유 텍스트다. 타입에 계좌번호 필드가 없다는 것이
+    # 사용자가 이름에 안 쓴다는 뜻은 아니다 (NFR-034).
+    title = redact(card.get("customTitle"))
+    if title:
+        lines.append(f"카드 이름: {title}")
+    if card.get("presetLabel"):
+        lines.append(f"고른 프리셋: {card['presetLabel']}")
+
+    effects = card.get("directEffects") or []
+    if effects:
+        lines.append("사장님이 이미 확인한 직접 효과 (값과 기간은 아직 입력 전입니다):")
+        for effect in effects:
+            lines.append(f"  - {_recommendation_effect_line(effect)}")
+    else:
+        lines.append("아직 입력한 직접 효과가 없습니다.")
+
+    facts = [
+        _TWIN_FACT_LABEL[fact]
+        for fact in payload.get("twinFacts") or []
+        if fact in _TWIN_FACT_LABEL
+    ]
+    if facts:
+        lines.append("")
+        lines.append("이 가게에서 관찰된 사실 (숫자는 주어지지 않았습니다):")
+        lines.extend(f"  - {fact}" for fact in facts)
+
+    lines.append("")
+    lines.append("고를 수 있는 출처 (이 중 하나를 그대로 씁니다):")
+    lines.extend(f"  - {key}" for key in payload.get("allowedSourceKeys") or [])
+
+    return "\n".join(lines)
+
+
+def _recommendation_effect_line(effect: dict[str, Any]) -> str:
+    """직접 효과 하나의 뜻. 값·기간은 담지 않는다."""
+    parts = [_RECOMMENDATION_EFFECT_LABEL.get(effect.get("effectType"), "효과")]
+    basis = _RATE_BASIS_LABEL.get(effect.get("rateBasis"))
+    if basis:
+        parts.append(f"기준 분모는 {basis}")
+    parts.append("늘어남" if effect.get("direction") == "INCREASE" else "줄어듦")
+    return ", ".join(parts)

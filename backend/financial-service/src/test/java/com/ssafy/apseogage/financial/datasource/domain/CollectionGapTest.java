@@ -69,9 +69,9 @@ class CollectionGapTest {
 	}
 
 	@Test
-	@DisplayName("계약이 정의한 세 사유를 전부 낸다 (BE-005 · V18 · OI-029 종결)")
+	@DisplayName("계약이 정의한 세 사유를 전부 낸다 (BE-005 · V20 · OI-029 종결)")
 	void allThreeContractReasonsExist() {
-		// BE-003 은 opened_at 이 없어 둘만 냈다. V18 이 그 근거를 만들었다.
+		// BE-003 은 opened_at 이 없어 둘만 냈다. V20 이 그 근거를 만들었다.
 		assertThat(GapReason.values()).containsExactlyInAnyOrder(
 				GapReason.PROVIDER_LIMIT, GapReason.CONNECTION_FAILED, GapReason.NO_SOURCE_DATA);
 	}
@@ -90,7 +90,7 @@ class CollectionGapTest {
 	@Test
 	@DisplayName("개설일을 모르면 NO_SOURCE_DATA 를 만들지 않는다 — 없는 근거로 사유를 붙이지 않는다")
 	void unknownOpeningDateProducesNoGap() {
-		// V18 이전에 만들어진 계좌 행이 이 상태다. backfill 하지 않으므로 실제로 존재한다.
+		// V20 이전에 만들어진 계좌 행이 이 상태다. backfill 하지 않으므로 실제로 존재한다.
 		assertThat(CollectionGap.beforeAccountOpened(LOWER_BOUND, null)).isNull();
 	}
 

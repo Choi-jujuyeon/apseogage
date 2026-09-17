@@ -204,6 +204,28 @@ class ChatAnswerServiceTest {
 		}
 
 		@Test
+		@DisplayName("인용한 수치가 하나도 없으면 사유를 구분해 안내한다 (S15P21A308-451)")
+		void discardedWithoutFiguresHasItsOwnNotice() {
+			// 질문한 기간의 자료가 없을 때 모델은 숫자 없이 "자료가 없습니다" 라고 쓴다.
+			// 규칙상 그 문장은 통과할 수 없지만, 틀린 숫자를 말한 것은 아니다.
+			// "계산 결과와 일치하지 않습니다" 로 안내하면 자기 데이터가 틀렸다고 읽는다.
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(
+					"물어보신 기간의 매출 자료가 없습니다.", List.of(), List.of()));
+
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start());
+
+			assertThat(answer.status()).isEqualTo(AnswerStatus.DISCARDED);
+			assertThat(answer.answer()).isNull();
+			assertThat(answer.metrics()).isNotEmpty();
+			assertThat(answer.notice()).contains("해당하는 수치가 없어");
+			assertThat(answer.notice()).doesNotContain("일치하지 않아");
+			// 재생성하지 않는다 — 어긋난 지표가 없어 다시 물어도 같은 답이 온다.
+			assertThat(narrator.calls()).isEqualTo(1);
+		}
+
+		@Test
 		@DisplayName("위반한 후속 질문만 빼고 답변은 살린다")
 		void onlyViolatingFollowUpDropped() {
 			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(

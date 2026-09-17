@@ -26,7 +26,20 @@ export const INDUSTRY_LABELS: ReadonlyArray<{ value: Industry; label: string }> 
 
 export const businessApi = {
   /** BIZ-04. 사업장이 없으면 빈 `content` 다 — 그 상태가 온보딩의 시작점이다. */
-  list: () => apiFetch<BusinessPageResponse>('/businesses'),
+  list: (page = 0, signal?: AbortSignal) =>
+    apiFetch<BusinessPageResponse>(page === 0 ? '/businesses' : `/businesses?page=${page}&size=20`, { signal }),
+
+  /** The picker and store consumers need every accessible business, not just the first 20. */
+  listAll: async (signal?: AbortSignal): Promise<{ content: BusinessSummary[] }> => {
+    let page = await businessApi.list(0, signal)
+    const content = [...page.content]
+    while (page.page?.hasNext) {
+      signal?.throwIfAborted()
+      page = await businessApi.list(page.page.number + 1, signal)
+      content.push(...page.content)
+    }
+    return { content }
+  },
 
   /**
    * BIZ-02. 목록(`BusinessSummary`)에는 업종·최소 유지 잔액이 없다 — 그 값이 필요하면

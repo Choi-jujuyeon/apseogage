@@ -2,6 +2,8 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
+import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
 import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
 import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from '@/features/importfile/useDeliveryImport'
 import {
@@ -9,8 +11,8 @@ import {
   useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
 } from '@/features/auth'
 import {
-  INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel,
-  useBusinesses, useCreateBusiness, useSelectedBusiness
+  INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel, storeOnboardingFailure,
+  useBusinesses, useBusinessOnboarding
 } from '@/features/business'
 import {
   PROVIDER_LABELS, useIdentities, useIdentityVerification, useLinkIdentity,
@@ -533,19 +535,45 @@ const LFASSET = A;
    */
   prototypeWindow.BusinessOnboard = function BusinessOnboard({ onNext }) {
     const list = useBusinesses();
-    const createBusiness = useCreateBusiness();
-    const selectBusiness = useSelectedBusiness(s => s.select);
+    const onboarding = useBusinessOnboarding();
+    const { register, pick, attempt, existingBusiness } = onboarding;
     const items = list.data?.content ?? [];
     /* 목록이 비면 등록부터다. 사용자가 '새 가게 등록'을 누르면 그때부터는 선택을 강요하지 않는다 */
     const [forceNew, setForceNew] = React.useState(false);
-    const stage = forceNew || (!list.isPending && items.length === 0) ? 'new' : 'pick';
+    const stage = forceNew || attempt || existingBusiness || (list.isSuccess && items.length === 0) ? 'new' : 'pick';
 
-    const [name, setName] = React.useState('');
-    const [industry, setIndustry] = React.useState('CAFE');
-    const [reserve, setReserve] = React.useState('');
-    const [opened, setOpened] = React.useState('');
+    const [name, setName] = React.useState(attempt?.storeInput.name ?? '');
+    const [industry, setIndustry] = React.useState(attempt?.input.industry ?? 'CAFE');
+    const [reserve, setReserve] = React.useState(attempt ? formatReserveAmount(String(attempt.input.minimumReserveAmount)) : '');
+    const [opened, setOpened] = React.useState(attempt?.storeInput.openedAt ?? '');
     const [reserveError, setReserveError] = React.useState('');
-    const failure = createBusiness.error ? authFailure(createBusiness.error) : null;
+    const failure = register.error ? storeOnboardingFailure(register.error) : null;
+    const selectionFailure = pick.error ? storeOnboardingFailure(pick.error) : null;
+    const pending = register.isPending || pick.isPending;
+    const locked = pending || !!attempt && !attempt.storeRejected;
+    const inherited = !!existingBusiness || !!attempt?.businessId;
+
+    React.useEffect(() => {
+      const restored = onboarding.restoredAttempt;
+      setName(restored?.storeInput.name ?? '');
+      setIndustry(restored?.input.industry ?? 'CAFE');
+      setReserve(restored ? formatReserveAmount(String(restored.input.minimumReserveAmount)) : '');
+      setOpened(restored?.storeInput.openedAt ?? '');
+      setReserveError('');
+      setForceNew(false);
+    }, [onboarding.restoredAttempt, onboarding.userId]);
+
+    const chooseBusiness = businessId => {
+      if (pending) return;
+      pick.mutate(businessId, { onSuccess: result => {
+        if (result.ready) { onNext && onNext(); return; }
+        const business = result.business;
+        setName(business.name);
+        setIndustry(business.industry);
+        setReserve(formatReserveAmount(String(business.minimumReserveAmount)));
+        setOpened(business.openedOn ?? '');
+      } });
+    };
 
     const H = ({ title, body }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center' }}>
@@ -558,11 +586,11 @@ const LFASSET = A;
       /* 목록을 기다리는 동안 등록 폼을 먼저 그렸다가 바꾸면 화면이 튄다 — 자리만 잡아 둔다 */
       return (
         <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-          <H title="어느 가게부터 보실까요?" body={list.isPending ? '가게 목록을 불러오는 중이에요.' : '고른 가게를 기준으로 매출과 잔액을 계산해요. 나중에 바꿀 수 있어요.'} />
+          <H title="어느 가게부터 보실까요?" body={list.isPending ? '가게 목록을 불러오는 중이에요.' : pick.isPending ? '등록된 매장을 확인하는 중이에요.' : '고른 가게를 기준으로 매출과 잔액을 계산해요. 나중에 바꿀 수 있어요.'} />
           <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {items.map(b => (
-              <button type="button" key={b.businessId}
-                onClick={() => { selectBusiness(b.businessId); onNext && onNext(); }}
+              <button type="button" key={b.businessId} disabled={pending}
+                onClick={() => chooseBusiness(b.businessId)}
                 style={{
                   all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%',
                   display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px',
@@ -577,9 +605,14 @@ const LFASSET = A;
               </button>
             ))}
             {list.isError ? (
-              <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
+              <>
+                <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
+                <Button onClick={() => list.refetch()} disabled={list.isFetching}>다시 불러오기</Button>
+              </>
             ) : null}
-            <button type="button" onClick={() => setForceNew(true)} style={{
+            <FieldError text={selectionFailure?.message} />
+            <button type="button" disabled={pending || list.isPending || list.isError}
+              onClick={() => { onboarding.resetSelection(); setForceNew(true); }} style={{
               all: 'unset', cursor: 'pointer', alignSelf: 'center', paddingTop: 6,
               font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
             }}>새 가게를 등록할게요</button>
@@ -590,7 +623,7 @@ const LFASSET = A;
 
     const submit = e => {
       e.preventDefault();
-      if (createBusiness.isPending) return;
+      if (pending) return;
       const minimumReserveAmount = parseReserveAmount(reserve);
       if (minimumReserveAmount === null) {
         setReserveError('숫자로 적어주세요. 예: 3,000,000');
@@ -599,14 +632,15 @@ const LFASSET = A;
       setReserveError('');
       const body = { name, industry, minimumReserveAmount };
       if (opened) body.openedOn = opened;
-      createBusiness.mutate(body, { onSuccess: () => onNext && onNext() });
+      setForceNew(true);
+      register.mutate(body, { onSuccess: () => onNext && onNext() });
     };
 
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
         <H title="가게를 등록해 주세요" body="이 정보로 잔액이 언제 얼마나 비는지 계산해요." />
         <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} onChange={e => setName(e.target.value)} />
+          <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} disabled={locked} onChange={e => setName(e.target.value)} />
           <FieldError text={failure?.fields.name} />
           {/*
             업종은 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다.
@@ -619,7 +653,7 @@ const LFASSET = A;
               display: 'flex', alignItems: 'center', gap: 7,
               borderBottom: '1px solid var(--line-strong)', padding: '9px 2px'
             }}>
-              <select id="biz-industry" value={industry} onChange={e => setIndustry(e.target.value)}
+              <select id="biz-industry" value={industry} disabled={locked || inherited} onChange={e => setIndustry(e.target.value)}
                 style={{
                   all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer',
                   font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)'
@@ -632,19 +666,19 @@ const LFASSET = A;
           <FieldError text={failure?.fields.industry} />
           <Input label="최소 유지 희망 잔액" inputMode="numeric" placeholder="3,000,000"
             trailing={<span style={{ font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)' }}>원</span>}
-            hint="통장에 최소한 남아 있었으면 하는 금액이에요."
-            value={reserve}
+            hint={inherited ? '업종과 최소 유지 희망 잔액은 사업장 설정을 따라요.' : '통장에 최소한 남아 있었으면 하는 금액이에요.'}
+            value={reserve} disabled={locked || inherited}
             onChange={e => setReserve(e.target.value)}
             onBlur={e => setReserve(formatReserveAmount(e.target.value))} />
           <FieldError text={reserveError || failure?.fields.minimumReserveAmount} />
-          <Input label="개업일 (선택)" type="date" value={opened} onChange={e => setOpened(e.target.value)} />
-          <FieldError text={failure?.fields.openedOn} />
+          <Input label="개업일 (선택)" type="date" value={opened} disabled={locked} onChange={e => setOpened(e.target.value)} />
+          <FieldError text={failure?.fields.openedOn || failure?.fields.openedAt} />
           <FieldError text={failure?.message} />
-          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={createBusiness.isPending}>
-            {createBusiness.isPending ? '등록하는 중…' : '등록하고 계속하기'}
+          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={pending}>
+            {pending ? '등록하는 중…' : '등록하고 계속하기'}
           </Button>
-          {items.length ? (
-            <button type="button" onClick={() => setForceNew(false)} style={{
+          {items.length && !attempt ? (
+            <button type="button" disabled={pending} onClick={() => { onboarding.resetSelection(); setForceNew(false); }} style={{
               all: 'unset', cursor: 'pointer', alignSelf: 'center',
               font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
             }}>이미 등록한 가게 고르기</button>
@@ -1073,7 +1107,7 @@ const LFASSET = A;
     input: '서비스 코드 입력 화면 캡처'
   };
 
-  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft }) {
+  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false }) {
     const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
@@ -1648,7 +1682,7 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>분석 화면 미리보기</Button>
+              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</Button>
               <Button variant="secondary" full onClick={() => setStep(0)}>연결 대상 수정</Button>
             </div>
           )}
@@ -1662,7 +1696,7 @@ const LFASSET = A;
   prototypeWindow.SyncScreen = function SyncScreen(props) {
     return (
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
-        <SyncStatus {...props} />
+        {props.live ? <TwinAnalysis onDone={props.onDone} onConnections={props.onConnections} onReview={props.onReview} /> : <SyncStatus {...props} />}
       </prototypeWindow.Page>
     );
   };
@@ -1771,7 +1805,11 @@ const LFASSET = A;
   };
 
   /* 13 분석 요약 · 14 거래 확인 — 두 화면으로 나눴습니다 */
-  prototypeWindow.TwinReport = function TwinReport({ stage = 'summary', onDash, onReview, onBack, onClassify }) {
+  prototypeWindow.TwinReport = function TwinReport(props) {
+    if (props.live && props.stage !== 'review') return <ConnectedTwinReport onReview={props.onReview} onSimulate={props.onSimulate} onDash={props.onDash} />;
+    return <PreviewTwinReport {...props} />;
+  };
+  function PreviewTwinReport({ stage = 'summary', onDash, onReview, onBack, onClassify }) {
     const d = prototypeWindow.LF_DATA;
     const [open, setOpen] = React.useState(null);
     const unclassified = d.txnUnclassified.length;

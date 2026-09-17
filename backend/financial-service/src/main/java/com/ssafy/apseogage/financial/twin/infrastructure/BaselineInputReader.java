@@ -1,0 +1,139 @@
+package com.ssafy.apseogage.financial.twin.infrastructure;
+
+import com.ssafy.apseogage.financial.twin.domain.*;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput.*;
+import java.time.*;
+import java.util.*;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/** Runs only during explicit version creation in its repeatable-read transaction. */
+@Repository
+public class BaselineInputReader {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private final JdbcClient jdbc;
+    private final TwinSnapshotReader snapshots;
+    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots) { this.jdbc = jdbc; this.snapshots = snapshots; }
+
+    public BaselineInput read(long versionId, TwinScope scope, Instant asOf, long currentCash, boolean hasNoAccount) {
+        var limitations = new LinkedHashSet<String>(List.of("POS_ALL_CHANNEL_COVERAGE_UNKNOWN", "POS_DELIVERY_OVERLAP_UNPROVEN_POS_ONLY",
+                "POS_DATE_IS_NOT_INTRADAY_COVERAGE", "OPERATING_COST_COVERAGE_UNKNOWN", "COST_PAYMENT_TERMS_UNKNOWN",
+                "CASH_RECONCILIATION_AND_COVERAGE_UNKNOWN", "DEBT_AND_TAX_SCHEDULE_UNKNOWN"));
+        if (hasNoAccount) limitations.add("NO_VERIFIED_CASH_ACCOUNT");
+        var pos = pos(scope, asOf);
+        var days = normalize(pos, limitations);
+        var assumptions = assumptions(scope, versionId, asOf);
+        var costs = new ArrayList<CostComponent>();
+        var recurring = snapshots.recurringFlows(versionId);
+        for (var row : recurring) {
+            if (!"OUT".equals(row.direction()) || !"MONTHLY".equals(row.frequency()) || row.intervalValue() != 1
+                    || row.effectiveFrom() == null || row.amount() < 0) { limitations.add("UNSUPPORTED_RECURRING_COST"); continue; }
+            // A recurring payment does not attest supply consumption, lease principal, or total cost coverage.
+            costs.add(new CostComponent(row.publicId(), Driver.FIXED, row.category(), row.amount(), null,
+                    row.effectiveFrom(), row.effectiveTo(), "CONFIRMED_RECURRING"));
+        }
+        var material = assumptions.stream().filter(a -> "MATERIAL_COST_RATE".equals(a.type())
+                && "RATE".equals(a.valueType()) && "USER_APPROVED".equals(a.source()) && a.createdBy() != null
+                && a.rate() != null && a.rate().signum() >= 0 && a.rate().compareTo(java.math.BigDecimal.ONE) <= 0
+                && a.effectiveFrom() != null && a.effectiveTo() != null && !a.effectiveTo().isBefore(a.effectiveFrom())).toList();
+        for (var row : assumptions) if (!material.contains(row)) limitations.add("UNSUPPORTED_OR_UNAPPROVED_ASSUMPTION");
+        for (var row : material) {
+            boolean conflict = material.stream().anyMatch(other -> other.id() != row.id()
+                    && !other.effectiveFrom().isAfter(row.effectiveTo()) && !row.effectiveFrom().isAfter(other.effectiveTo()));
+            if (conflict) { limitations.add("CONFLICTING_MATERIAL_COST_ASSUMPTIONS"); continue; }
+            costs.add(new CostComponent("assumption_" + row.id(), Driver.REVENUE, "MATERIAL_COST", null,
+                    row.rate(), row.effectiveFrom().atZone(SEOUL).toLocalDate(), row.effectiveTo().atZone(SEOUL).toLocalDate(), row.source()));
+        }
+        var actual = jdbc.sql("""
+                SELECT source_cash_flow_event_id,occurred_at,direction,amount,category,source_type
+                FROM financial.financial_twin_cash_flow WHERE twin_version_id=:id AND flow_status='OBSERVED'
+                  AND affects_cash_balance=true AND occurred_at <= :asOf
+                  AND (category IS NULL OR category<>'INTERNAL_TRANSFER')
+                ORDER BY occurred_at,source_cash_flow_event_id
+                """).param("id", versionId).param("asOf", at(asOf)).query((rs,n) -> new ActualCash(
+                        "event_" + rs.getLong(1), instant(rs.getObject(2, OffsetDateTime.class)), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getString(6))).list();
+        var expected = jdbc.sql("""
+                SELECT source_cash_flow_event_id,direction,amount,expected_at,reconciliation_status
+                FROM financial.financial_twin_cash_flow WHERE twin_version_id=:id AND flow_status='EXPECTED'
+                  AND expected_at > :asOf AND amount >= 0 AND affects_cash_balance=true
+                  AND (category IS NULL OR category<>'INTERNAL_TRANSFER') ORDER BY expected_at,source_cash_flow_event_id
+                """).param("id", versionId).param("asOf", at(asOf)).query((rs,n) -> new ScheduledCash(
+                        "event_" + rs.getLong(1), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
+                        rs.getString(5) == null ? Reconciliation.UNKNOWN : Reconciliation.valueOf(rs.getString(5)))).list();
+        return new BaselineInput(asOf, scope.businessId(), scope.storeId(), currentCash,
+                hasNoAccount ? Coverage.INCOMPLETE : Coverage.AVAILABLE, pos, days, costs, assumptions, settlementTerms(scope, asOf),
+                actual, expected, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE, List.of(), recurring.size(), List.copyOf(limitations));
+    }
+
+    private List<PosObservation> pos(TwinScope scope, Instant asOf) {
+        return jdbc.sql("""
+                SELECT p.pos_daily_sales_id,p.data_source_id,p.source_record_id,p.store_id,p.sales_date,p.payment_method,
+                    p.net_sales_amount,p.is_business_day,COALESCE(e.is_excluded,false) excluded,COALESCE(e.is_one_time,false) one_time,
+                    GREATEST(p.created_at,p.updated_at,s.received_at,s.updated_at,e.created_at,e.updated_at) known_at
+                FROM financial.pos_daily_sales p LEFT JOIN financial.source_record s ON s.source_record_id=p.source_record_id
+                LEFT JOIN financial.cash_flow_event e ON e.source_record_id=p.source_record_id AND e.event_type='POS_SALE'
+                    AND e.business_id=p.business_id AND e.store_id=p.store_id
+                WHERE p.business_id=:business AND (CAST(:store AS BIGINT) IS NULL OR p.store_id=:store)
+                  AND p.sales_date <= :today AND p.sales_date >= :from
+                  AND GREATEST(p.created_at,p.updated_at,s.received_at,s.updated_at,e.created_at,e.updated_at) <= :asOf
+                ORDER BY p.sales_date,p.store_id,p.payment_method,p.pos_daily_sales_id
+                """).param("business", scope.businessId()).param("store", scope.storeId()).param("asOf", at(asOf))
+                .param("today", asOf.atZone(SEOUL).toLocalDate()).param("from", YearMonth.from(asOf.atZone(SEOUL)).minusMonths(12).atDay(1))
+                .query((rs,n) -> new PosObservation(rs.getLong(1),rs.getLong(2),(Long)rs.getObject(3),rs.getLong(4),rs.getObject(5,LocalDate.class),
+                        rs.getString(6),rs.getLong(7),rs.getBoolean(8),rs.getBoolean(9),rs.getBoolean(10),instant(rs.getObject(11,OffsetDateTime.class)))).list();
+    }
+
+    private List<RevenueForecaster.SalesDay> normalize(List<PosObservation> rows, Set<String> limitations) {
+        var grouped = new LinkedHashMap<String,List<PosObservation>>();
+        for (var row : rows) grouped.computeIfAbsent(row.storeId() + ":" + row.date() + ":" + row.paymentMethod(), k -> new ArrayList<>()).add(row);
+        var days = new TreeMap<LocalDate,List<PosObservation>>();
+        for (var group : grouped.values()) {
+            var row = group.getFirst();
+            boolean conflict = group.stream().anyMatch(r -> r.revenue()!=row.revenue() || r.open()!=row.open()
+                    || r.excluded()!=row.excluded() || r.oneTime()!=row.oneTime());
+            if (conflict) { limitations.add("AMBIGUOUS_DUPLICATE_POS_DAY_CHANNEL"); continue; }
+            if (group.size()>1) limitations.add("DUPLICATE_POS_DAY_CHANNEL_COLLAPSED");
+            if (row.excluded()) { limitations.add("EXCLUDED_POS_OBSERVATIONS"); continue; }
+            days.computeIfAbsent(row.date(), k -> new ArrayList<>()).add(row);
+        }
+        var out = new ArrayList<RevenueForecaster.SalesDay>();
+        for (var entry : days.entrySet()) {
+            long amount=0; boolean open=false, oneTime=false; Instant known=Instant.MIN;
+            for (var row : entry.getValue()) {
+                amount=Math.addExact(amount,row.revenue()); open |= row.open(); oneTime |= row.oneTime();
+                if (row.knownAt().isAfter(known)) known=row.knownAt();
+            }
+            // Preserve observed actuals; exclude the entire contaminated day from training conservatively.
+            if (oneTime) limitations.add("ONE_TIME_POS_DAY_EXCLUDED_FROM_TRAINING");
+            out.add(new RevenueForecaster.SalesDay(entry.getKey(),amount,false,open && !oneTime,known));
+        }
+        return List.copyOf(out);
+    }
+
+    private List<Assumption> assumptions(TwinScope scope, long current, Instant asOf) {
+        return jdbc.sql("""
+                SELECT a.* FROM financial.financial_twin_assumption a
+                JOIN financial.financial_twin_version v ON v.twin_version_id=a.twin_version_id
+                JOIN financial.financial_twin t ON t.financial_twin_id=v.financial_twin_id
+                WHERE t.business_id=:business AND t.store_id IS NOT DISTINCT FROM CAST(:store AS BIGINT)
+                  AND a.twin_version_id<>:current AND v.as_of_at<=:asOf AND a.created_at<=:asOf
+                ORDER BY a.twin_assumption_id
+                """).param("business",scope.businessId()).param("store",scope.storeId()).param("current",current).param("asOf",at(asOf))
+                .query((rs,n)->new Assumption(rs.getLong("twin_assumption_id"),rs.getLong("twin_version_id"),rs.getString("assumption_type"),
+                        rs.getString("value_type"),(Long)rs.getObject("amount_value"),rs.getBigDecimal("rate_value"),rs.getString("text_value"),instant(rs.getObject("effective_from",OffsetDateTime.class)),
+                        instant(rs.getObject("effective_to",OffsetDateTime.class)),rs.getString("assumption_source"),instant(rs.getObject("created_at",OffsetDateTime.class)),
+                        (Long)rs.getObject("created_by_user_id"))).list();
+    }
+    private List<SettlementTerms> settlementTerms(TwinScope scope, Instant asOf) {
+        return jdbc.sql("""
+                SELECT store_id,pos_source_id,bank_source_id,version,status,approved_rate,approved_lag_days,decided_at,decided_by
+                FROM financial.settlement_assumption WHERE business_id=:business
+                  AND (CAST(:store AS BIGINT) IS NULL OR store_id=:store) AND decided_at<=:asOf
+                ORDER BY store_id,pos_source_id,bank_source_id
+                """).param("business",scope.businessId()).param("store",scope.storeId()).param("asOf",at(asOf))
+                .query((rs,n)->new SettlementTerms(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getLong(4),rs.getString(5),rs.getBigDecimal(6),
+                        (Integer)rs.getObject(7),instant(rs.getObject(8,OffsetDateTime.class)),(Long)rs.getObject(9))).list();
+    }
+    static OffsetDateTime at(Instant instant) { return instant.atOffset(ZoneOffset.UTC); }
+    static Instant instant(OffsetDateTime at) { return at == null ? null : at.toInstant(); }
+}

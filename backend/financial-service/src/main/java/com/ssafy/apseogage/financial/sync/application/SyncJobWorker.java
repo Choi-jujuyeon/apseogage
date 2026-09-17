@@ -343,7 +343,7 @@ public class SyncJobWorker {
 				job.businessId(), ours.financialAccountId(), provided.currentBalance(),
 				fetchedAt, clock.instant()));
 
-		// V18 이전에 만들어진 계좌의 개설일을 채운다 (BE-005 · OI-029). insertMissing 은
+		// V20 이전에 만들어진 계좌의 개설일을 채운다 (BE-005 · OI-029). insertMissing 은
 		// 새 행만 만들므로 그 행들은 이 경로가 아니면 영영 NULL 이고, 그러면 DS-01 이
 		// 계좌 개설 전 구간을 계속 PROVIDER_LIMIT 으로 잘못 표시한다.
 		if (ours.openedAt() == null && provided.openedAt() != null) {
@@ -605,7 +605,7 @@ public class SyncJobWorker {
 					account.bankCode(), account.bankName(),
 					account.account().accountNumberMasked(),
 					account.accountType() == null ? null : account.accountType().name(),
-					// 개설일은 제공자가 준 값이다 (BE-005 · V18). 주지 않으면 NULL 로 두고
+					// 개설일은 제공자가 준 값이다 (BE-005 · V20). 주지 않으면 NULL 로 두고
 					// 그 소스는 NO_SOURCE_DATA gap 을 내지 않는다 — 지어내지 않는다.
 					account.currentBalance(), account.openedAt(), now));
 			if (created > 0) {

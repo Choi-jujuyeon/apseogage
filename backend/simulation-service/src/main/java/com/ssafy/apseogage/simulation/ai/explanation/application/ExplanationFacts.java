@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.ai.explanation.application;
 
+import com.ssafy.apseogage.simulation.ai.explanation.domain.CauseContribution;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
@@ -49,9 +50,18 @@ public class ExplanationFacts {
 				facts.endingBalance(), from, to));
 
 		// 원인 금액도 인용 대상이다. 여기 없으면 모델이 원인을 말할 때마다 폐기된다.
-		facts.causes().forEach(cause -> out.add(SummaryMetric.money(
-				"CAUSE_IMPACT_" + out.size(), cause.label(),
-				cause.impactAmount(), from, to)));
+		//
+		// 번호는 <b>원인의 순번</b>이다. 한동안 out.size()(= 목록에서의 위치)를 썼는데,
+		// 그러면 앞에 기본 지표를 하나 추가하는 순간 같은 원인의 코드가 통째로 밀린다.
+		// SummaryMetric 의 code 는 "프런트가 분기하는 안정적인 식별자" 로 정의돼 있고
+		// (AI-06 계약의 metrics[].code 도 "안정적인 지표 코드"다), 재생성 요청에 실리는
+		// mismatchedCodes 도 이 값이다 — 위치에 묶어 두면 둘 다 흔들린다.
+		List<CauseContribution> causes = facts.causes();
+		for (int i = 0; i < causes.size(); i++) {
+			CauseContribution cause = causes.get(i);
+			out.add(SummaryMetric.money(
+					"CAUSE_IMPACT_" + i, cause.label(), cause.impactAmount(), from, to));
+		}
 
 		// 개선안 숫자도 확정 수치다 (S15P21A308-420, Spec 설계 4).
 		//

@@ -38,6 +38,12 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 	 * 시나리오를 테스트가 직접 구성하기 위한 훅이다 — 도메인 계약을 바꾸지 않는다.
 	 */
 	private volatile List<CashflowEntry> customEntries;
+	private volatile boolean completeBaseline;
+
+	/** Opt-in complete frozen denominators; legacy fixtures retain unavailable values. */
+	public void completeBaseline() {
+		completeBaseline = true;
+	}
 
 	public void mode(Mode mode) {
 		this.mode = mode;
@@ -68,6 +74,7 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 		fetchCount.set(0);
 		requestedByUserId = null;
 		customEntries = null;
+		completeBaseline = false;
 	}
 
 	@Override
@@ -110,7 +117,13 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 				Money.of(OPENING_BALANCE), Money.of(OPENING_BALANCE), Money.ZERO, Money.ZERO,
 				minimumReserve, null, coverageThrough, "HIGH", List.of(), entries);
 
-		return new ProjectionInputs(daily, monthly, TWIN_VERSION_ID);
+		if (!completeBaseline) return new ProjectionInputs(daily, monthly, TWIN_VERSION_ID);
+		var revenue = java.util.Collections.nCopies(12, Money.of(2_000_000));
+		var expenses = new java.util.LinkedHashMap<YearMonth, Money>();
+		for (int i = 0; i < 12; i++) expenses.put(baseMonth.plusMonths(i), Money.of(400_000));
+		return new ProjectionInputs(daily, monthly, TWIN_VERSION_ID, revenue, expenses,
+				new BaselineProvenance(java.time.Instant.parse("2026-03-02T00:00:00Z"),
+						"fixture-model-v1", "fixture-assumption-v1", "STORE_AND_SHARED_OBSERVED_POS"));
 	}
 
 	@TestConfiguration

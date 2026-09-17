@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { ApiError } from '@/shared/api'
+import { useJobStatus } from '@/features/job-status/useJobStatus'
+import { SyncView } from '@/features/job-status/SyncStatus'
+import styles from '@/features/job-status/sync-status.module.css'
+import { buildScope, projectJob, twinApi, twinJobAdapter } from './api'
+import { twinScopeKey, type TwinScope } from './model'
+import { versionCursor } from './selection'
+import { useTwinScope } from './useTwin'
+
+interface Props {
+  onDone?: (version: number) => void
+  onConnections?: () => void
+  onReview?: () => void
+}
+export function TwinAnalysis(props: Props) {
+  const { scope, pending, businesses } = useTwinScope()
+  if (!scope)
+    return (
+      <div>
+        <SyncView manual onConnections={props.onConnections} />
+        {pending && <p role="status">선택한 가게를 확인하고 있어요.</p>}
+        {businesses.error && (
+          <p role="alert">
+            가게 정보를 불러오지 못했어요.{' '}
+            <button className={styles.button} onClick={() => void businesses.refetch()}>
+              다시 확인
+            </button>
+          </p>
+        )}
+      </div>
+    )
+  return <ConnectedAnalysis key={twinScopeKey(scope)} scope={scope} {...props} />
+}
+function ConnectedAnalysis({
+  scope,
+  onDone,
+  onConnections,
+  onReview,
+}: Props & { scope: TwinScope }) {
+  const jobScope = buildScope(scope)
+  const state = useJobStatus({ scope: jobScope, adapter: twinJobAdapter, restoreLatest: true })
+  const controller = useRef<AbortController | null>(null)
+  const lock = useRef(false)
+  const [selectedVersion, setSelectedVersion] = useState<number>()
+  useEffect(() => () => controller.current?.abort(), [])
+  const intake = useMutation({
+    retry: false,
+    mutationFn: async () => {
+      const keyName = `apseogage:twin-intake:v1:${twinScopeKey(scope)}`
+      const previous = sessionStorage.getItem(keyName)
+      const key = previous && /^[0-9a-f-]{36}$/i.test(previous) ? previous : crypto.randomUUID()
+      // Storage failure blocks intake: do not lose the command key on reload.
+      sessionStorage.setItem(keyName, key)
+      controller.current = new AbortController()
+      const signal = controller.current.signal
+      const accepted = await twinApi.create(scope, key, signal)
+      signal.throwIfAborted()
+      if (accepted.type !== 'TWIN_BUILD' || !accepted.jobId)
+        throw new Error('접수 상태를 확인할 수 없어요.')
+      const job = projectJob(await twinApi.job(scope, accepted.jobId, signal), jobScope)
+      signal.throwIfAborted()
+      state.adopt(job)
+      sessionStorage.removeItem(keyName)
+    },
+    onSettled: () => {
+      lock.current = false
+    },
+  })
+  const code = intake.error instanceof ApiError ? intake.error.body.code : undefined
+  const needsReview = code === 'UNCONFIRMED_CANDIDATES_EXIST'
+  const alreadyRunning = code === 'TWIN_BUILD_ALREADY_RUNNING'
+  const message = needsReview
+    ? '분석 전에 반복 거래 후보를 확인해 주세요.'
+    : alreadyRunning
+      ? '이미 진행 중인 분석이 있어요. 저장된 작업을 확인해 주세요.'
+      : intake.error instanceof ApiError && [401, 403, 404].includes(intake.error.status)
+        ? '로그인과 선택한 가게의 접근 권한을 확인해 주세요.'
+        : intake.error instanceof ApiError && intake.error.status < 500
+          ? '분석 요청 내용을 확인해야 해요. 가게와 자료 상태를 다시 확인해 주세요.'
+          : '분석 접수를 확인하지 못했어요. 다시 누르면 같은 요청을 확인해요. 저장 공간과 연결 상태를 확인해 주세요.'
+  return (
+    <div>
+      <SyncView
+        manual
+        state={state}
+        onConnections={onConnections}
+        onDone={(result) => {
+          const version = Number(result.id)
+          versionCursor(scope, version)
+          setSelectedVersion(version)
+          onDone?.(version)
+        }}
+      />
+      {!state.job && (
+        <div className={styles.panel}>
+          <button
+            className={styles.button}
+            disabled={
+              state.loading ||
+              !!state.readError ||
+              intake.isPending ||
+              needsReview ||
+              alreadyRunning
+            }
+            onClick={() => {
+              if (!lock.current) {
+                lock.current = true
+                intake.mutate()
+              }
+            }}
+          >
+            분석 시작
+          </button>
+          {intake.isError && <p role="alert">{message}</p>}
+          {needsReview && (
+            <button className={styles.button} disabled={!onReview} onClick={onReview}>
+              거래 확인하러 가기
+            </button>
+          )}
+          {alreadyRunning && (
+            <button className={styles.button} disabled={state.loading} onClick={state.recheck}>
+              진행 중인 분석 확인
+            </button>
+          )}
+        </div>
+      )}
+      {selectedVersion && !onDone && (
+        <p role="status">분석을 확인했어요. 분석 요약에서 결과를 볼 수 있어요.</p>
+      )}
+    </div>
+  )
+}

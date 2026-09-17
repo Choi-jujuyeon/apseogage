@@ -117,6 +117,31 @@ public record ChatAnswer(
 				"답변이 안내 기준에 맞지 않아 표시하지 않습니다. 조회된 수치는 그대로 확인할 수 있습니다.");
 	}
 
+	/**
+	 * 문장에 인용한 확정 수치가 하나도 없어 폐기했다 ({@code S15P21A308-451}).
+	 *
+	 * <p>{@link #discarded} 와 <b>상태는 같고 안내만 다르다.</b> 숫자 없는 문장을
+	 * 통과시키지 않는 규칙은 그대로 둔다 — 근거 없는 판단("안전합니다")이 답변으로
+	 * 나가면 안 된다 (CLAUDE.md §7).
+	 *
+	 * <p>다만 <b>왜 폐기했는지가 다르다.</b> 불일치가 0인데 검증한 숫자도 0이면,
+	 * 모델이 틀린 숫자를 말한 것이 아니라 <b>인용할 수치가 없어 숫자를 쓰지 않은</b>
+	 * 것이다. 챗봇에서는 거의 언제나 "질문한 기간·항목의 자료가 없다" 는 뜻이다.
+	 * 그런데도 "계산 결과와 일치하지 않습니다" 라고 안내하면 사용자는 자기 데이터가
+	 * 틀렸다고 읽는다 — 실제로 "재작년 7월 매출" 질문에서 그렇게 나왔다.
+	 */
+	public static ChatAnswer discardedWithoutFigures(
+			List<SummaryMetric> metrics,
+			List<AnswerSource> sources,
+			ToolBasis basis,
+			List<ToolResult.Warning> warnings) {
+
+		return new ChatAnswer(AnswerStatus.DISCARDED, null, metrics, sources, basis,
+				warnings, List.of(), List.of(),
+				"물어보신 내용에 해당하는 수치가 없어 답변을 만들지 못했습니다. "
+						+ "다른 기간이나 항목으로 물어봐 주세요.");
+	}
+
 	/** 문장을 만들지 못했다. 수치는 남긴다. */
 	public static ChatAnswer unavailable(
 			List<SummaryMetric> metrics,

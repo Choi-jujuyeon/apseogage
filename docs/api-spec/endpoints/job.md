@@ -1,5 +1,11 @@
 # 비동기 Job API
 
+2026-09-16 BE-020 후속 사용자 승인: JOB-01/03에 Financial `twin_build_job`의 TWIN_BUILD를
+추가한다. 기존 IMPORT 분기는 유지하며, Simulation 전체 Job 연결 완료를 뜻하지 않는다.
+TWIN 성공의 `resultRef={type:"TWIN",twinVersion:18}`은 공개 버전 번호로 조회한다.
+이 변형에서는 `resultRef.id`가 필요하지 않다. 부분 분석 성공과 시뮬레이션 준비 완료는 다르다.
+[생성·복원·재시도와 부분 결과 계약](../twin-public-partial.md)을 따른다.
+
 > 2026-09-14 S15P21A308-240 / BE-009 [사용자 승인 명세 저장·완료 계약](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md):
 > IMPORT Job은 Financial의 `sync_job`에서 조회한다. 명세 행·결과를 영속 저장하면 SUCCEEDED이며
 > 입금 완료나 Twin 갱신 완료를 뜻하지 않는다. `resultRef.type=IMPORT`, `resultRef.id=imp_...`로

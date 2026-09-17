@@ -197,6 +197,75 @@ class ChatMetricAssemblerCommercialAreaTest {
 	// ────────────────────────────────────────────────────────────
 
 	@Nested
+	@DisplayName("분류 근거 부재 (S15P21A308-447)")
+	class Unclassified {
+
+		/** 분류된 거래가 없을 때 FIN-I02 가 보내는 모양 — 키는 있고 값이 null 이다. */
+		private static Map<String, Object> unclassifiedStorePayload() {
+			Map<String, Object> row = new LinkedHashMap<>();
+			row.put("month", "2026-05");
+			row.put("cashIn", 14_000_000L);
+			row.put("cashOut", 9_000_000L);
+			row.put("netCashFlow", 5_000_000L);
+			row.put("sales", null);
+			row.put("materialCost", null);
+			row.put("laborCost", null);
+			row.put("rent", null);
+			row.put("materialCostRatio", null);
+
+			Map<String, Object> payload = new LinkedHashMap<>();
+			payload.put("from", "2026-05-01");
+			payload.put("to", "2026-05-31");
+			payload.put("twinVersion", 14L);
+			payload.put("monthly", List.of(row));
+			return payload;
+		}
+
+		@Test
+		@DisplayName("항목별 금액이 null 이면 확정 수치로 싣지 않는다")
+		void nullItemsAreNotCitable() {
+			// 0 으로 실으면 AI 가 "매출은 0원입니다" 라고 말해도 교차검증을 통과한다.
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, unclassifiedStorePayload())));
+
+			assertThat(result.metrics())
+					.extracting(SummaryMetric::code)
+					.doesNotContain("SALES_2026_05", "MATERIAL_COST_2026_05",
+							"LABOR_COST_2026_05", "RENT_2026_05");
+		}
+
+		@Test
+		@DisplayName("방향 기준 집계는 그대로 나간다 — 분류와 무관하다")
+		void directionBasedMetricsSurvive() {
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, unclassifiedStorePayload())));
+
+			assertThat(result.metrics())
+					.extracting(SummaryMetric::code)
+					.contains("CASH_IN_2026_05", "CASH_OUT_2026_05", "NET_CASH_FLOW_2026_05");
+		}
+
+		@Test
+		@DisplayName("항목이 빠진 이유를 한계로 알린다 — 구획을 조용히 지우지 않는다")
+		void reasonIsShown() {
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, unclassifiedStorePayload())));
+
+			assertThat(result.limitations())
+					.anySatisfy(l -> assertThat(l).contains("거래가 아직 분류되지 않아"));
+		}
+
+		@Test
+		@DisplayName("분류가 돼 있으면 한계를 붙이지 않는다")
+		void noNoticeWhenClassified() {
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload(Map.of("2026-05", 14_000_000L)))));
+
+			assertThat(result.limitations()).isEmpty();
+		}
+	}
+
+	@Nested
 	@DisplayName("한계 문구 — Backend 가 주입한다")
 	class Limitations {
 

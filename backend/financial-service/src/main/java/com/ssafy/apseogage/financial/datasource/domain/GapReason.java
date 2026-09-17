@@ -5,10 +5,10 @@ package com.ssafy.apseogage.financial.datasource.domain;
  *
  * <p>계약이 정의한 세 사유를 전부 낸다. BE-003 시점에는 {@link #NO_SOURCE_DATA} 를 판정할
  * 근거가 DB 에 없어 둘만 냈고, BE-005 가 {@code financial_account.opened_at} 을 저장하면서
- * (V18) 그 사유가 열렸다 (open-issues OI-029 종결).
+ * (V20) 그 사유가 열렸다 (open-issues OI-029 종결).
  *
  * <h2>{@code NO_SOURCE_DATA} 는 소스마다 늦게 나타난다</h2>
- * V18 이전에 만들어진 계좌 행은 {@code opened_at} 이 {@code NULL} 이고 backfill 하지 않는다.
+ * V20 이전에 만들어진 계좌 행은 {@code opened_at} 이 {@code NULL} 이고 backfill 하지 않는다.
  * 그 소스를 한 번 더 수집해야 값이 채워지고({@code recordOpenedAt}), 그 전까지는 BE-003
  * 시절과 같은 gap 이 나온다. <b>개설일을 모르는 동안 {@link #PROVIDER_LIMIT} 로 두는 것은
  * 틀린 값이 아니라 덜 정확한 값이다</b> — 확보하지 못한 구간이라는 사실은 참이고, 이유를
@@ -35,7 +35,7 @@ public enum GapReason {
 	CONNECTION_FAILED,
 
 	/**
-	 * 계좌가 아직 없던 기간이다 (BE-005 · V18).
+	 * 계좌가 아직 없던 기간이다 (BE-005 · V20).
 	 *
 	 * <p>유도: {@code [요청 하한, financial_account.opened_at)}.
 	 *

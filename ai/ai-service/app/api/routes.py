@@ -363,3 +363,46 @@ async def _search_reductions_events(
         targetReached=n <= request.targetN,
     )
     yield _sse("result", result.model_dump())
+
+
+@router.post(
+    "/recommendations",
+    response_model=schemas.RecommendationResponse,
+    summary="[AI-I05] 정성 추천 생성",
+)
+async def recommendations(
+    request: schemas.RecommendationRequest, client: StructuredLlm = Depends(llm)
+):
+    """입력 전 카드의 정성 나비효과 후보를 만든다 (`CARD-10`).
+
+    **숫자를 만들지 않는다.** 요청에 수치를 담을 필드가 없고 응답 스키마에도 없다 —
+    모델에게 인용할 근거를 주지 않는 것이 이 계약의 전제다 (`FR-AI-010`).
+
+    **검증은 소비자가 한다.** 숫자·기간 표기 부재, 지원 유형, `sourceKey` 가 허용 목록
+    안인지, 금융상품 권유 여부를 Simulation 이 판정하고 하나라도 어긋나면 응답 전체를
+    폐기한다. AI 가 자기 응답을 스스로 통과시킬 수 없어야 한다.
+
+    빈 추천을 `200` 으로 돌려주지 않는다. 소비자가 빈 목록을 정상으로 오인하면 "관련
+    후보가 없음" 과 "만들지 못함" 이 구분되지 않는다.
+    """
+    payload = request.model_dump()
+    data, error = await _call(
+        client,
+        system=prompts.recommendation_boundary(),
+        user=prompts.recommendation_user_message(payload),
+        name="recommendation",
+        schema=prompts.RECOMMENDATION_SCHEMA,
+    )
+    if error is not None:
+        return error
+
+    result = schemas.RecommendationResponse(**data)
+    if result.is_blank():
+        log.warning("추천이 비어 있다. 정상으로 돌려주지 않는다.")
+        return _error(
+            422, "AI_SCHEMA_ERROR", "추천을 만들지 못했습니다. 직접 입력은 가능합니다."
+        )
+
+    # 본문·출처 키를 남기지 않는다. 개수만 남긴다 (NFR-034).
+    log.debug("추천 생성 완료. count=%d", len(result.suggestions))
+    return result

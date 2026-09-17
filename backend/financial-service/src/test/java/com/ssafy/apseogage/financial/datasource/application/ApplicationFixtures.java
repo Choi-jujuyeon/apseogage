@@ -92,9 +92,9 @@ final class ApplicationFixtures {
 	}
 
 	/**
-	 * 개설일을 아는 계좌 (BE-005 · V18).
+	 * 개설일을 아는 계좌 (BE-005 · V20).
 	 *
-	 * <p>{@link #account} 는 {@code opened_at} 을 비워 둔다 — V18 이전에 만들어진 행의
+	 * <p>{@link #account} 는 {@code opened_at} 을 비워 둔다 — V20 이전에 만들어진 행의
 	 * 상태이고 그쪽도 계속 검증해야 한다.
 	 */
 	void accountOpenedAt(long businessId, long dataSourceId, String maskedNumber, String bankName,
