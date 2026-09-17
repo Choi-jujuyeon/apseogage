@@ -67,6 +67,7 @@ public class SimulationResultQuery {
 
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("resultId", row.resultPublicId());
+		body.put("scenarioId", row.scenarioPublicId());
 		// BE-044(OQ-046 ①) — 결과 종류의 정식 이름은 resultKind 다. 옛 이름 runType 은 DB
 		// simulation_run.run_type(BASELINE/SCENARIO/…)과 값 도메인이 달라 혼동을 일으켰다.
 		// 이 자리에 담기는 값은 simulation_run.result_type(FINAL/REEVALUATED/…)이다.

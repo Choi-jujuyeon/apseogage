@@ -1,6 +1,6 @@
 # Internal — Simulation Service
 
-> 제공: Simulation Service (최태선 · CARD-I01~04 는 박상은) · 소비: Gateway (SIM-02·SIM-03 프록시는 아직 미구현, CARD-01~08 프록시는 `card/CardGatewayController`)
+> 제공: Simulation Service (최태선 · CARD-I01~04 는 박상은) · 소비: Gateway (SIM-02·SIM-03은 `simulationresult/SimulationResultGatewayController`, CARD-01~08은 `card/CardGatewayController`)
 >
 > 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.
 
@@ -19,13 +19,16 @@
 
 이미 있는 `/internal/simulation-jobs`(`InternalSimulationJobController`, SIM-01·JOB-01~04)와 같은 서비스가 소유한다. 새 파일로 나눈 이유는 담당 기능(`run`)은 같지만 계약 대상 자원(Job vs Result)이 달라 `endpoints/sim.md`의 SIM-02·SIM-03과 1:1로 대응시키기 위해서다.
 
-## Gateway 프록시 — CARD 는 있고 SIM 은 아직 없다
+## Gateway 프록시 — CARD 및 SIM 결과 조회
 
 **CARD-01~08 의 공개 프록시는 `gateway-api/card/CardGatewayController` + `RestCardClient` 다** (S15P21A308-300,
 `docs/specs/2026-09-15-card-public-api-and-editor-fe010.md`). Ownership 판정은 거기서 끝나고 아래 CARD-I 계약은
 검증된 문맥을 헤더로 받는다.
 
-SIM 은 다르다. `gateway-api`에는 SIM-01(Job 접수) 프록시 Controller조차 없다 — `job/application/SimulationJobAcceptor`·`job/infrastructure/RestSimulationJobIntakeClient`까지만 있고 공개 `/api/v1/...` Controller는 다음 단계다. SIM-02·SIM-03도 같은 관례를 따른다 — Simulation 내부 Controller까지만 있고 Gateway 프록시는 아직 없다. 이 문서는 그 프록시가 호출할 계약을 먼저 고정해 둔다.
+2026-09-17 / 303에서 SIM-02·SIM-03 공개 GET을 연결했다. Gateway는 인증된 사업장·매장 ID를
+내부 숫자 쿼리로 바꾸고, 각 중첩 응답의 공개 필드만 전달한다. SIM-01 접수는 별도다.
+실제 resultId 화면의 SIM-02와 펼침형 SIM-03 연결은 [303 Spec](../../specs/2026-09-17-result-public-read-fe014.md)을 따른다.
+REVIEW 상태와 내부 쿼리 문맥 계약은 유지하며, transport 테스트를 실제 DB/서버 E2E로 간주하지 않는다.
 
 ## 헤더 규약과 실제 구현의 차이 — 알려진 편차
 
@@ -52,7 +55,7 @@ SIM-I06/I07은 아래 별도 자원 계약을 따른다. 기존 SIM/Job 접수·
 |---|---|
 | 상태 | `REVIEW` |
 | 제공 | Simulation Service |
-| 소비 | Gateway — SIM-02 프록시 (미구현) |
+| 소비 | Gateway — SIM-02 공개 조회 프록시 (303) |
 | 근거 | `docs/api-spec/endpoints/sim.md` [SIM-02], NFR-007 |
 
 ### 1. Request
@@ -96,7 +99,7 @@ GET /internal/simulation-results/{resultId}?businessId={businessId}&storeId={sto
 |---|---|
 | 상태 | `REVIEW` |
 | 제공 | Simulation Service |
-| 소비 | Gateway — SIM-03 프록시 (미구현) |
+| 소비 | Gateway — SIM-03 공개 조회 프록시 (303) |
 | 근거 | `docs/api-spec/endpoints/sim.md` [SIM-03] |
 
 ### 1. Request
@@ -578,3 +581,9 @@ ID 응답과 범위를 대조한다(문서의 공개 ID 표기와 기존 차이 
 - `POST /internal/scenarios/{scenarioId}/reevaluate`: 공개 RES-04 본문과 Idempotency-Key를 받는다. 새 키는 SAVED·입력 버전·현재 ready Twin을 확인하고 저장된 결과의 최소 유지 잔액을 사용한다. 같은 키는 별도 receipt에 고정된 원본 결과/입력으로 재사용하며 새 Twin 조회 실패가 기존 접수 복원을 막지 않는다. Job+Outbox+receipt는 같은 접수 트랜잭션에 속한다.
 
 SIM-02의 Gateway 소비자는 303, REEVALUATION JOB-01/03 공개 상태/재시도 소비자는 306의 통합 의존성이다. 독립 311 브랜치만으로 그 경로를 구현했다고 주장하지 않는다. 오류/금액 누락을 0 또는 샘플로 보정하지 않는다.
+
+## 2026-09-17 · 303 / FE-014 원본 계획 식별
+
+SIM-I01 결과 리포트는 scenarioId를 함께 반환한다. 결과→실행→scenario_version→scenario의
+기존 범위 검증 조인에서 얻은 공개 ID이며, 현재 초안이나 최신 입력 버전으로 대체하지 않는다.
+Gateway SIM-02가 이를 노출해 RES-01 저장 시 계산 버전과 원본 계획을 그대로 지정한다.

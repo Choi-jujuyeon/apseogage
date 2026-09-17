@@ -41,6 +41,7 @@ public class SimulationResultDetailRepository {
 	public record ResultRow(
 			long simulationRunId,
 			String resultPublicId,
+			String scenarioPublicId,
 			String runType,
 			String engineVersion,
 			long twinVersionNo,
@@ -85,7 +86,7 @@ public class SimulationResultDetailRepository {
 	public Optional<ResultRow> find(long businessId, long storeId, String resultPublicId) {
 		return jdbc.query("""
 				SELECT
-				  r.simulation_run_id, r.public_id AS result_public_id,
+				  r.simulation_run_id, r.public_id AS result_public_id, s.public_id AS scenario_public_id,
 				  run.result_type, run.engine_version,
 				  job.twin_version_no, sv.version_no AS scenario_version_no,
 				  run.twin_version_id, run.scenario_version_id,
@@ -118,6 +119,7 @@ public class SimulationResultDetailRepository {
 				(rs, row) -> new ResultRow(
 						rs.getLong("simulation_run_id"),
 						rs.getString("result_public_id"),
+						rs.getString("scenario_public_id"),
 						rs.getString("result_type"),
 						rs.getString("engine_version"),
 						rs.getLong("twin_version_no"),

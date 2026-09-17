@@ -1,21 +1,52 @@
 import { useQuery } from '@tanstack/react-query'
-import { Fragment } from 'react'
 import { ApiError } from '@/shared/api'
 import { formatWon } from '@/shared/lib/money'
 import { displayTime } from '@/features/diagnostic-summary/api'
 import { useReadScope } from '@/features/diagnostic-summary/scope'
 import { isPublicResultId, loadResultExplanation } from './explanation-api'
-import { Chapter, EditButton } from './ReportSections'
+import { Chapter } from './ReportSections'
+import { loadSimulationReport } from './result-api'
+import { ResultFinancialSections, ResultSuggestions } from './PublicResultSections'
 import styles from './ResultReport.module.css'
+import { ResultSaveAction } from './ResultSaveAction'
 import '../dashboard/dashboard.css'
 import './comparison.css'
 import './analysis.css'
 
-/** Existing report geometry, with missing SIM-02 sections left explicitly unavailable. */
+/** Stored SIM-02/03 facts and AI-06 explanation are independent queries in the existing report. */
 export function PublicResultReport({ resultId }: { resultId: string }) {
   const context = useReadScope()
   const scope = context.scope
   const validId = isPublicResultId(resultId)
+  const resultQuery = useQuery({
+    queryKey: ['simulation-result', ...context.key, resultId],
+    queryFn: ({ signal }) => loadSimulationReport(scope!, resultId, signal),
+    enabled: !!scope && validId,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const report = validId && scope && !resultQuery.isError ? resultQuery.data : undefined
+  const contributionScale = Math.max(
+    1,
+    ...(report?.causeContributions ?? []).map((c) => Math.abs(c.impactAmount)),
+  )
+  const resultError = resultQuery.error instanceof ApiError ? resultQuery.error : null
+  const resultReason =
+    !validId || context.reason
+      ? null
+      : resultQuery.isError
+        ? resultError?.status === 404
+          ? '이 가게의 계산 결과를 찾을 수 없어요.'
+          : '계산 결과를 불러오지 못했어요.'
+        : !report
+          ? '계산 결과를 불러오고 있어요.'
+          : null
+  const resultRetry =
+    scope && validId && resultQuery.isError
+      ? () => {
+          void resultQuery.refetch()
+        }
+      : undefined
   const query = useQuery({
     queryKey: ['result-explanation', ...context.key, resultId],
     queryFn: ({ signal }) => loadResultExplanation(scope!, resultId, signal),
@@ -49,60 +80,14 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
   return (
     <div className={`df-app ${styles.root}`}>
       <div className="rc-content">
-        <header className="rc-intro">
-          <div className="rc-verdict-row">
-            <span className="rc-verdict rc-tone-neutral">판정 확인 불가</span>
-            <span className="rc-context">시뮬레이션 결과</span>
-            <EditButton />
-          </div>
-          <h1>계산 결과를 확인해요</h1>
-          <p className="rc-pending">
-            결과 설명을 확인할 수 있어요. 잔액·월별 비교는 아직 제공되지 않아요.
-          </p>
-        </header>
-        <section className="rc-section" aria-label="잔액과 운영 유형">
-          <Chapter number="01" title="시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요" />
-          <div className="rc-scenes-grid">
-            <section className="rc-cash-scenes" aria-label="잔액 세 장면">
-              {[
-                '마지막으로 확인한 통장 잔액',
-                '가장 빠듯할 때 남을 돈',
-                '1년 뒤 통장에 남을 돈',
-              ].map((label, index) => (
-                <Fragment key={label}>
-                  {index > 0 && (
-                    <span className="rc-cash-arrow" aria-hidden="true">
-                      →
-                    </span>
-                  )}
-                  <div className="rc-cash-card">
-                    <span>{label}</span>
-                    <strong>자료 없음</strong>
-                    <p>잔액 자료가 아직 제공되지 않았어요.</p>
-                  </div>
-                </Fragment>
-              ))}
-            </section>
-            <section className="rc-fit" aria-label="운영 유형 적합도">
-              <h3>운영 유형에 맞았나요</h3>
-              <p>고른 운영 유형에 맞는지 아직 확인할 수 없어요.</p>
-            </section>
-          </div>
-        </section>
-        <section className="rc-comparison" aria-label="월별 비교">
-          <Chapter number="02" title="작년과 겹쳐 보기" />
-          <div
-            className="rc-pending"
-            style={{
-              minHeight: 220,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            월별 비교 자료가 아직 제공되지 않았어요.
-          </div>
-        </section>
+        <ResultFinancialSections
+          report={report}
+          reason={resultReason}
+          retry={resultRetry}
+          fetching={resultQuery.isFetching}
+          scope={scope}
+          scopeKey={context.key}
+        />
         <section className="rc-section" aria-label="결과 설명">
           <Chapter number="03" title="왜 이렇게 됐고, 어떻게 개선하면 좋을까?" />
           {reason && (
@@ -133,6 +118,7 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
                     <>
                       {data.when && <p>{data.when}</p>}
                       {data.howMuch && <p>{data.howMuch}</p>}
+                      {report && data.whatIf && <p>{data.whatIf}</p>}
                     </>
                   )}
                   {data.notice && <p>{data.notice}</p>}
@@ -154,29 +140,92 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
                 <p>설명이 도착하면 계산한 근거를 함께 보여드려요.</p>
               )}
             </section>
-            <section className="rc-improvement-panel" aria-label="개선 방법">
-              <span className="rc-eyebrow">개선 방법</span>
-              <h3>이렇게 바꿔보면</h3>
-              <p>
-                {verified && data?.whatIf ? data.whatIf : '검증된 개선안이 아직 제공되지 않았어요.'}
-              </p>
-              <button className="rc-action" disabled type="button">
-                개선안 확인
-              </button>
-            </section>
+            {report ? (
+              <ResultSuggestions key={resultId} report={report} />
+            ) : (
+              <section className="rc-improvement-panel" aria-label="개선 방법">
+                <span className="rc-eyebrow">개선 방법</span>
+                <h3>이렇게 바꿔보면</h3>
+                <p>
+                  {verified && data?.whatIf
+                    ? data.whatIf
+                    : '검증된 개선안이 아직 제공되지 않았어요.'}
+                </p>
+                <button className="rc-action" disabled type="button">
+                  개선안 확인
+                </button>
+              </section>
+            )}
           </div>
           <section className="rc-contributions" aria-label="카드별 영향">
             <div className="rc-contribution-heading">
               <div>
                 <h3>어느 카드 때문에 이렇게 됐나</h3>
-                <p>카드별로 얼마나 달라지는지 아직 확인할 수 없어요.</p>
+                <p>
+                  {report?.causeContributions.length
+                    ? '같은 저장 결과의 카드·요인별 기여 금액이에요.'
+                    : '카드별로 얼마나 달라지는지 아직 확인할 수 없어요.'}
+                </p>
               </div>
             </div>
+            {report?.causeContributions.length ? (
+              <div>
+                {report.causeContributions.map((cause, index) => (
+                  <div className="rc-contribution-row" key={index}>
+                    <span className="rc-contribution-icon" aria-hidden="true">
+                      ↗
+                    </span>
+                    <b>{cause.label}</b>
+                    <div className="rc-diverging" aria-hidden="true">
+                      <span>
+                        {cause.impactAmount < 0 && (
+                          <i
+                            style={{
+                              width: `${(Math.abs(cause.impactAmount) / contributionScale) * 100}%`,
+                            }}
+                          />
+                        )}
+                      </span>
+                      <span>
+                        {cause.impactAmount > 0 && (
+                          <i
+                            style={{ width: `${(cause.impactAmount / contributionScale) * 100}%` }}
+                          />
+                        )}
+                      </span>
+                    </div>
+                    <strong
+                      className={
+                        cause.impactAmount < 0
+                          ? 'df-negative'
+                          : cause.impactAmount > 0
+                            ? 'df-positive'
+                            : ''
+                      }
+                    >
+                      {formatWon(cause.impactAmount)}
+                    </strong>
+                    <small>저장된 결과의 기여 금액</small>
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </section>
         </section>
         <footer className="rc-report-footer">
           <div>
             <h3>이 결과는 무엇을 바탕으로 했나요?</h3>
+            {report && (
+              <details className="rc-evidence">
+                <summary>계산 결과의 기준과 한계 보기</summary>
+                <p>
+                  기준일 {report.basis.baseDate}
+                </p>
+                {report.dataBasis.limitations.map((line, index) => (
+                  <p key={index}>{line}</p>
+                ))}
+              </details>
+            )}
             {data && (
               <details className="rc-evidence">
                 <summary>계산에 사용한 자료와 조건 보기</summary>
@@ -191,11 +240,21 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
                 ))}
               </details>
             )}
-            <p id="report-action-note">현재는 계획을 저장하거나 배치를 수정할 수 없어요.</p>
+            <p id="report-action-note">계산에 사용한 입력과 결과를 함께 보존해요.</p>
           </div>
-          <button className="rc-action rc-primary" type="button" disabled>
-            이 계획을 목표로 저장
-          </button>
+          {scope && report?.scenarioId && report.resultKind === 'FINAL' ? (
+            <ResultSaveAction
+              key={[...context.key, resultId].join(':')}
+              scope={scope}
+              scenarioId={report.scenarioId}
+              resultId={resultId}
+              scenarioVersion={report.basis.scenarioVersion}
+            />
+          ) : (
+            <button className="rc-action rc-primary" type="button" disabled>
+              이 계획을 목표로 저장
+            </button>
+          )}
         </footer>
       </div>
     </div>

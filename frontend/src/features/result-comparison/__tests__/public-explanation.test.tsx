@@ -43,6 +43,8 @@ function stub(read = async () => Response.json(reply)) {
           ],
         }),
       )
+    if (!String(input).endsWith('/explanation'))
+      return Promise.resolve(Response.json({ code: 'RESULT_NOT_FOUND' }, { status: 404 }))
     return read()
   })
   vi.stubGlobal('fetch', fetcher)
