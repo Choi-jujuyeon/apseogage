@@ -12,8 +12,8 @@ import { rippleBlockers } from '@/features/card-effect'
 import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
-  IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, beginAmountEdit, beginClassification, cancelAmountEdit,
-  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier
+  IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, SOURCE_LABELS, beginAmountEdit, beginClassification, cancelAmountEdit,
+  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier, useRecommendation
 } from '@/features/card-library'
 const LFASSET = A;
 (function () {
@@ -817,7 +817,7 @@ const LFASSET = A;
     return st || { low: 0, lowM: 0, end: 0, gain: 0 };
   };
 
-  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus }) {
+  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, recommendationContext = null }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     const [mode, setMode] = React.useState(type === '최고 매출형' ? '최고 매출형' : '지키기형');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
@@ -903,6 +903,26 @@ const LFASSET = A;
       return [n, { on: !!c.on, up: sideOf('up'), down: sideOf('down') }];
     }))), [CARDS.join(), rip, span, plans]);
     const ripBlocked = ripBlockers.length > 0;
+    /* 카드 이름 → 프리셋 ID. CARD-10 은 프리셋이면 presetId 로 근거를 잡는다 (계약 §요청). */
+    const presetIdOf = React.useMemo(() => Object.fromEntries(
+      buildPickCats((prototypeWindow.SHOP && prototypeWindow.SHOP.industry) || null)
+        .flatMap(([, , items]) => items.map(it => [it[0], it[5] || null]))
+    ), []);
+    /* 모달이 연 카드의 CARD-10 추천. 요청 구동·늦은 응답 폐기·STALE 은 features 가 한다.
+       직접 효과는 아직 확정 입력이 없어 빈 목록이다 — CARD-10 은 입력 전 안내다. */
+    const noDirectEffects = React.useMemo(() => [], []);
+    const ripCard = ripModal && CARDS.includes(ripModal) ? ripModal : '';
+    const ripAdvice = useRecommendation({
+      context: recommendationContext,
+      presetId: ripCard ? (presetIdOf[ripCard] || null) : null,
+      title: ripCard,
+      directEffects: noDirectEffects
+    });
+    const askRipAdvice = ripAdvice.request;
+    React.useEffect(() => {
+      /* 카드를 열 때 한 번만 묻는다. 같은 카드가 열려 있는 동안 request 동일성이 유지된다. */
+      if (ripCard && !ripAdvice.unavailable) void askRipAdvice();
+    }, [ripCard, ripAdvice.unavailable, askRipAdvice]);
 
     const balance = React.useCallback(sp => {
       const out = BASE.slice();
@@ -1795,7 +1815,6 @@ const LFASSET = A;
             {(() => {
               if (!ripModal || !CARDS.includes(ripModal)) return null;
               const name = ripModal;
-              const agg = prototypeWindow.ripAgg(name);
               const cfg = prototypeWindow.ripCfgOf(name, rip);
               const upSum = prototypeWindow.ripSideSum(span, plans, name, rip, 'up');
               const downSum = prototypeWindow.ripSideSum(span, plans, name, rip, 'down');
@@ -1807,6 +1826,7 @@ const LFASSET = A;
               const net = upSum == null || downSum == null ? null : upSum + downSum;
               /* 분모를 모르면 금액 대신 미제공을 보여준다 (BR-034 · twin.md TWIN-05). */
               const manWon = v => (v == null ? '—' : (v > 0 ? '+' : '') + v.toLocaleString() + '만원');
+              const adviceNote = { font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' };
               const renderSide = ({ side, sign, col, bg, edge }) => {
                 const c = cfg[side];
                 const sum = side === 'up' ? upSum : downSum;
@@ -1968,30 +1988,75 @@ const LFASSET = A;
                     }}>×</button>
                   </span>
 
-                  {/* 따라올 수 있는 일 — 이득과 손실을 한 번에 */}
+                  {/* 따라올 수 있는 일 — CARD-10 추천이다. 추천은 가설이고 값·기간은 직접 넣는다 (FR-SCN-014) */}
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <span style={{ font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
-                      이 카드를 하면 따라올 수 있는 일
-                    </span>
-                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {[].concat(
-                        (agg.up.labels || []).map(t => [t, 'up']),
-                        (agg.down.labels || []).map(t => [t, 'down'])
-                      ).map(([t, sd]) => (
-                        <span key={sd + t} style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6, boxSizing: 'border-box',
-                          padding: '8px 12px', borderRadius: 10,
-                          background: sd === 'up' ? '#EDF7F2' : '#FDF0EE',
-                          font: 'var(--fw-regular) 12px/1.3 var(--font-ui)', color: 'var(--text-body)'
-                        }}>
-                          <span aria-hidden="true" style={{
-                            flex: '0 0 auto', font: 'var(--fw-bold) 12px/1 var(--font-num)',
-                            color: sd === 'up' ? 'var(--money-in)' : '#D92D20'
-                          }}>{sd === 'up' ? '+' : '−'}</span>
-                          {t}
+                    <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                      <span style={{ flex: 1, font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
+                        이 카드를 하면 따라올 수 있는 일
+                      </span>
+                      {/* 근거 시점을 함께 보여준다. 확인 못 했으면 요청 버전으로 대신 채우지 않는다 */}
+                      {ripAdvice.state.basis ? (
+                        <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
+                          근거 버전 {ripAdvice.state.basis.twinVersion} · {ripAdvice.state.basis.dataAsOf}
                         </span>
-                      ))}
+                      ) : null}
                     </span>
+
+                    {/* 기준 미확인과 AI 실패는 사장님이 할 일이 다르다 — 같게 다루지 않는다 */}
+                    {ripAdvice.unavailable || ripAdvice.state.status === 'UNAVAILABLE_BASIS' ? (
+                      <span role="status" style={adviceNote}>
+                        매장 기준 정보를 확인할 수 없어요. 매장 연결을 확인해 주세요. 비율은 계속 직접 입력할 수 있어요.
+                      </span>
+                    ) : null}
+                    {ripAdvice.state.status === 'UNAVAILABLE_AI' ? (
+                      <span role="status" style={adviceNote}>
+                        지금은 추천을 만들지 못했어요. 직접 입력해도 되고,{' '}
+                        <button type="button" onClick={() => void askRipAdvice()} style={{
+                          all: 'unset', cursor: 'pointer', textDecoration: 'underline', color: 'var(--text-body)'
+                        }}>다시 시도</button>
+                        해도 돼요.
+                      </span>
+                    ) : null}
+                    {ripAdvice.state.status === 'REQUESTING' ? (
+                      <span role="status" style={adviceNote}>추천을 확인하고 있어요.</span>
+                    ) : null}
+                    {ripAdvice.state.status === 'STALE' ? (
+                      <span role="status" style={adviceNote}>기준이 바뀌었어요. 아래는 이전 기준으로 받은 추천이에요.</span>
+                    ) : null}
+
+                    <span style={{
+                      display: 'flex', flexWrap: 'wrap', gap: 6,
+                      opacity: ripAdvice.state.status === 'STALE' ? .5 : 1
+                    }}>
+                      {ripAdvice.state.suggestions.map(s => {
+                        const sd = s.effectType === 'REVENUE_RATE_CHANGE' || /_INCOME$/.test(s.effectType) ? 'up' : 'down';
+                        const refs = s.sourceRefs.length ? s.sourceRefs : [{ type: 'GENERAL', label: null }];
+                        return (
+                          <span key={s.suggestionId} title={s.reason} style={{
+                            display: 'inline-flex', alignItems: 'flex-start', gap: 6, boxSizing: 'border-box',
+                            padding: '8px 12px', borderRadius: 10,
+                            background: sd === 'up' ? '#EDF7F2' : '#FDF0EE',
+                            font: 'var(--fw-regular) 12px/1.3 var(--font-ui)', color: 'var(--text-body)'
+                          }}>
+                            <span aria-hidden="true" style={{
+                              flex: '0 0 auto', font: 'var(--fw-bold) 12px/1.3 var(--font-num)',
+                              color: sd === 'up' ? 'var(--money-in)' : '#D92D20'
+                            }}>{sd === 'up' ? '+' : '−'}</span>
+                            <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span>{s.title}</span>
+                              {/* 출처를 버리면 매장 근거와 일반 가설이 같아 보인다 (BR-042) */}
+                              <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>
+                                {refs.map(r => SOURCE_LABELS[r.type] + (r.label ? ' · ' + r.label : '')).join(' · ')}
+                                {s.limitations.length ? ' · ' + s.limitations.join(' · ') : ''}
+                              </span>
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </span>
+                    {ripAdvice.state.limitations.map((t, i) => (
+                      <span key={i} style={adviceNote}>{t}</span>
+                    ))}
                   </span>
 
                   <span className="ripple-sides" style={{ display: 'flex', gap: 12 }}>

@@ -33,7 +33,18 @@
 주입한다. 카드·매장·버전·직접 효과가 바뀌면 이전 요청과 미확정 폼을 폐기한다.
 확인된 효과 초안도 사업장·매장·Twin 버전별로 분리한다.
 
-앱 셸은 아직 preview 초안만 사용하므로 실제 매장/Twin 문맥 주입, CARD-02/03 저장과
-Simulation 입력 변환은 남아 있다. 문맥이 없으면 가짜 ID나 버전을 만들지 않고 비가용
-안내를 표시한다. 개별 비용 분모는 대상 선택이 없으므로 확인을 막고 운영비 기준을
-사용자가 명시적으로 선택하게 한다.
+CARD-02/03 저장과 Simulation 입력 변환은 남아 있다. 문맥이 없으면 가짜 ID나 버전을
+만들지 않고 비가용 안내를 표시한다. 개별 비용 분모는 대상 선택이 없으므로 확인을 막고
+운영비 기준을 사용자가 명시적으로 선택하게 한다.
+
+## 실제 문맥 주입과 두 번째 사용처 (2026-09-17 · FE-011 MR 4)
+
+앱 셸(`app/prototype/PrototypeV7App.tsx`)이 `useTwin()` 에서 `{businessId, storeId, twinVersion}`
+을 조립해 `SimPick` 과 `SimPlace` 에 넘긴다. **분모와 같은 Twin 버전**이다 — 추천 근거 시점이
+화면의 기본 예상과 어긋나면 출처 표시가 다른 시점을 가리킨다 (BR-042). 셋 중 하나라도 없으면
+`null` 이고, 빈 ID 로 `/businesses//stores//…` 를 부르지 않는다.
+
+요청 구동부는 `useRecommendation.ts` 다. `CardRecommendationPanel` 안에 있던 절차(이전 요청
+취소 → `requestId` 발급 → `begin` → `await` → `resolve`)를 나비효과 모달이 두 번째로 쓰게 되면서
+한 곳으로 옮겼다. `invalidateRecommendation`(`STALE`)의 첫 프로덕션 사용처도 이 훅이다 —
+패널은 remount key 로 폐기하던 자리이며 그 전략은 그대로 뒀다.
