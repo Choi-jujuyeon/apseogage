@@ -206,3 +206,11 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 - 사업장당 ACTIVE 하나, 공개 ID 유일, 원본 거래 중복 방지, Job 접수 범위, 실행 월·대화 메시지 관계를 DDL로 보강했다. API 입력·소유권·상태 전이·JSON 필드 검증은 서비스에도 필요하다.
 
 상세 변경·잔여 과제는 [ERD 수정 결과](reviews/ERD_REMEDIATION_2026-09-07.md), 이전 43테이블 기준 배분은 [감사 전 원문](reviews/input/schema-ownership-before-2026-09-07.txt)을 참조한다.
+
+## 2026-09-17 · 311 공개 저장·재평가 데이터 소유권
+
+`simulation.scenario_saved_snapshot`과 `simulation.saved_reevaluation_receipt`는 Simulation 단독 소유다.
+V27은 계산 버전을 변경하지 않는 별도 불변 `snp_` ID 및 응답 유실 복원을 위한 RES-04 접수 기준을 저장한다.
+Snapshot은 같은 Simulation 스키마의 입력 버전·결과만 FK 참조하며 Financial/Core 테이블을 직접 조회하거나 외부 FK를 추가하지 않는다.
+Notification 동의는 Gateway의 기존 내부 REST로, 현재 확정 Twin은 Simulation→Financial 내부 REST로 확인한다.
+공유/운영 DB에 V27을 적용했다는 뜻은 아니다.

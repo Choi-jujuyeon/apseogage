@@ -1,13 +1,8 @@
 # 결과·생명주기 API
 
-> 2026-09-14 · S15P21A308-286 / BE-043: 기존 Scenario 저장을 확장한 내부 생명주기 구현을
-> 추가했다. 성공한 현재 버전의 FINAL 저장, 사업장 단위 ACTIVE 교체, SAVED 보관을 다룬다.
-> [286 Spec](../../specs/2026-09-14-scenario-lifecycle-be043.md)을 따른다. 아래 공개 HTTP 계약은
-> 계속 REVIEW이며 이 구현을 READY 또는 Gateway·프론트 연동 완료로 계산하지 않는다.
-> RES-01의 공개 snapshotId와 저장 버전 증가 규칙, RES-02의 자동 재평가 동의 조회 및
-> RES별 오류 매핑을 확정한 뒤 공개 adapter가 필요하다. 내부 eval_는 snp_의 대체물이 아니다.
-> 현재 Worker의 Run에는 ScenarioVersion FK가 연결되지 않아 실제 결과 저장도 거절된다.
-> 계산한 입력 버전의 Job/Run 연결을 마쳐야 하며, 요청받은 현재 버전으로 추정 연결하지 않는다.
+> 2026-09-17 · S15P21A308-311 / FE-017: 사용자 결정으로 RES-01은 계산된 입력 버전(예: 7)을 유지하고 별도 불변 `snp_` 식별자를 저장한다. `eval_`로 대체하지 않는다. V27의 simulation.scenario_saved_snapshot이 정확한 입력 버전·성공 FINAL 결과를 참조한다. 기존 Worker는 이미 ScenarioVersion FK를 고정하므로 종전의 미연결 메모는 현행 코드에 해당하지 않는다.
+> RES-02는 Gateway가 Notification의 인증 범위별 실제 자동 재평가 동의를 먼저 읽는다. 조회 불가 시 503으로 종료하며 활성 상태를 변경하지 않는다. 반환 동의는 실행 보장이나 런타임 기능 플래그가 아니다.
+> 공개 adapter와 FE 연결 구현/검증 중이며 문서만으로 런타임 완료나 전체 REVIEW 계약 승인을 뜻하지 않는다.
 
 > 최종 UI의 세션 배치 메모/undo·redo는 서버 시나리오·최종 결과 저장과 다르다. [저장 경계](../prototype-v6.md#7-최종-오프라인-ui-추가-계약)를 적용한다. 메모 삭제는 RES-03 호출이 아니며 성공한 최종 결과만 RES-01/02로 저장·활성화한다.
 
@@ -101,7 +96,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/sav
 | scenarioId | 시나리오 ID | String | O | `scn_01JG2` |
 | name | 저장 이름 | String | O | `10월 채용안` |
 | status | 상태. `SAVED` | String(ENUM) | O | `SAVED` |
-| scenarioVersion | 저장된 버전 | number | O | 8 |
+| scenarioVersion | 계산 결과와 같은 입력 버전. 저장만으로 증가하지 않음 | number | O | 7 |
 | snapshotId | 보존된 Snapshot ID | String | O | `snp_01JQ0` |
 | resultId | 연결된 결과 ID | String | O | `res_01JG8` |
 | savedAt | 저장 시각 | String | O | `2026-09-05T11:58:00+09:00` |
@@ -111,7 +106,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/sav
   "scenarioId": "scn_01JG2",
   "name": "10월 채용안",
   "status": "SAVED",
-  "scenarioVersion": 8,
+  "scenarioVersion": 7,
   "snapshotId": "snp_01JQ0",
   "resultId": "res_01JG8",
   "savedAt": "2026-09-05T11:58:00+09:00"

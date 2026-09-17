@@ -14,6 +14,8 @@ import org.springframework.http.HttpStatus;
  * 스택 트레이스, 테이블명, 내부 용어를 넣지 않는다.
  */
 public enum ErrorCode {
+    SCENARIO_ALREADY_ACTIVE(HttpStatus.CONFLICT, "이미 적용 중인 계획입니다."),
+    SCENARIO_NOT_SAVED(HttpStatus.UNPROCESSABLE_ENTITY, "저장한 계획만 선택할 수 있습니다."),
 
 	// ─────────────────────────────────────────────────────────
 	// 공통 (규약 §8.2)

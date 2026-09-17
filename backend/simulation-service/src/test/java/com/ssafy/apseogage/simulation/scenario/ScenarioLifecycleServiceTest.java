@@ -83,6 +83,24 @@ class ScenarioLifecycleServiceTest {
         jdbc.execute("SELECT setval(pg_get_serial_sequence('simulation.scenario_card_effect','card_effect_id'),1)");
     }
 
+    @Test void publicSavePersistsDistinctImmutableSnapshotAndKeepsCalculatedVersion() throws Exception {
+        var type=Class.forName("com.ssafy.apseogage.simulation.scenario.application.PublicScenarioLifecycle");
+        var repositoryType=Class.forName("com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcPublicScenarioSnapshotRepository");
+        var repository=repositoryType.getConstructor(DataSource.class).newInstance(context.getBean(DataSource.class));
+        var service=type.getConstructor(ScenarioLifecycleService.class,JdbcScenarioVersionRepository.class,repositoryType).newInstance(lifecycle,context.getBean(JdbcScenarioVersionRepository.class),repository);
+        var transaction=new TransactionTemplate(context.getBean(DataSourceTransactionManager.class));
+        @SuppressWarnings("unchecked")
+        Map<String,Object> receipt=transaction.execute(status->{try {
+            return (Map<String,Object>)type.getMethod("save",Scope.class,String.class,long.class,String.class,String.class).invoke(service,SCOPE,"scn_storage",1L,"Saved","res_storage");
+        }catch(Exception ex){throw new RuntimeException(ex);}});
+        assertThat(receipt.get("scenarioVersion")).isEqualTo(1L);
+        assertThat(receipt.get("snapshotId").toString()).startsWith("snp_");
+        assertThat(receipt.get("snapshotId")).isNotEqualTo(storage.read(SCOPE,"scn_storage").evaluations().getFirst().evaluationId());
+        String persisted=jdbc.queryForObject("SELECT public_id FROM simulation.scenario_saved_snapshot",String.class);
+        assertThat(persisted).isEqualTo(receipt.get("snapshotId"));
+        assertThat(jdbc.queryForObject("SELECT public_id FROM simulation.scenario_saved_snapshot",String.class)).isEqualTo(persisted);
+        assertThat(count("scenario_version")).isEqualTo(1);
+    }
     @Test void savePinsCalculatedVersionAndKeepsInputResultAndAssumptionsUnchanged() {
         var before=storage.read(SCOPE,"scn_storage");
         var result=resultJson();

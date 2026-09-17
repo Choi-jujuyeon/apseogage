@@ -194,7 +194,9 @@ describe('public partial Twin', () => {
         })
       if (url === '/api/v1/businesses?page=1&size=20')
         return json({
-          content: [{ businessId: 'biz_21', primaryStoreId: 'str_21', name: '선택한 가게', role: 'OWNER' }],
+          content: [
+            { businessId: 'biz_21', primaryStoreId: 'str_21', name: '선택한 가게', role: 'OWNER' },
+          ],
           page: { number: 1, size: 20, totalElements: 21, totalPages: 2, hasNext: false },
         })
       if (url === '/api/v1/businesses/biz_21/stores/str_21/twins/current')
@@ -314,13 +316,26 @@ describe('public partial Twin', () => {
   )
   it('keeps AI summary and frozen Twin evidence together without sample charts after integration', async () => {
     const previous = route
-    route = (url, init) => url.endsWith('/diagnostics/summary') ? json({
-      month: '2026-08', summaryStatus: 'VERIFIED', headline: '서버가 확인한 이전 월 진단',
-      body: ['8월 확정 자료의 설명이에요.'], metrics: [],
-      basis: { twinVersion: 17, asOf: '2026-09-01T00:00:00Z', sourceSyncedAt: '2026-09-01T00:00:00Z', stale: false },
-      coverage: { unclassifiedTransactionCount: 0, unmatchedSettlementCount: 0 },
-      limitations: [], notice: null, verification: { checkedFigures: 0, mismatchCount: 0 },
-    }) : previous(url, init)
+    route = (url, init) =>
+      url.endsWith('/diagnostics/summary')
+        ? json({
+            month: '2026-08',
+            summaryStatus: 'VERIFIED',
+            headline: '서버가 확인한 이전 월 진단',
+            body: ['8월 확정 자료의 설명이에요.'],
+            metrics: [],
+            basis: {
+              twinVersion: 17,
+              asOf: '2026-09-01T00:00:00Z',
+              sourceSyncedAt: '2026-09-01T00:00:00Z',
+              stale: false,
+            },
+            coverage: { unclassifiedTransactionCount: 0, unmatchedSettlementCount: 0 },
+            limitations: [],
+            notice: null,
+            verification: { checkedFigures: 0, mismatchCount: 0 },
+          })
+        : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
     expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
@@ -463,12 +478,17 @@ describe('public partial Twin', () => {
     },
   )
   it('keeps history readable while its new simulation action is disabled', async () => {
+    const previous = route
+    route = (url, init) =>
+      url.includes('/scenarios?status=')
+        ? json({ content: [], page: { number: 0, size: 20, totalElements: 0, totalPages: 0 } })
+        : previous(url, init)
     window.history.replaceState(null, '', '/#saved')
     mount(<PrototypeV7App />)
     expect(
-      await screen.findByRole('heading', { name: '시뮬레이션 히스토리', level: 1 }),
+      await screen.findByRole('heading', { name: '아직 저장한 계획이 없어요', level: 1 }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /새 계획 만들기/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /새 시뮬레이션 시작하기/ })).toBeDisabled()
   })
   it('does not block the real alerts tab while Twin retrieval fails', async () => {
     const previous = route
@@ -478,7 +498,10 @@ describe('public partial Twin', () => {
         : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
-    expect(await screen.findByText(/분석 자료를 불러오지 못했어요/)).toHaveAttribute('role', 'alert')
+    expect(await screen.findByText(/분석 자료를 불러오지 못했어요/)).toHaveAttribute(
+      'role',
+      'alert',
+    )
     fireEvent.click(screen.getByRole('button', { name: '평소와 다른 점' }))
     expect(await screen.findByText('새로 확인할 변화 알림이 0건 있어요.')).toBeInTheDocument()
     expect(screen.queryByText('시뮬레이션을 준비하고 있어요')).not.toBeInTheDocument()
@@ -594,7 +617,7 @@ describe('public partial Twin', () => {
         expect(screen.getAllByText('자료 부족')).toHaveLength(4)
         for (const label of ['날짜', '내역', '분류', '금액'])
           expect(screen.getByText(label)).toBeInTheDocument()
-          expect(screen.getByRole('button', { name: '전체' })).toBeDisabled()
+        expect(screen.getByRole('button', { name: '전체' })).toBeDisabled()
         expect(screen.queryByRole('button', { name: '수정' })).not.toBeInTheDocument()
         expect(screen.queryByText('신한카드 정산')).not.toBeInTheDocument()
         expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()

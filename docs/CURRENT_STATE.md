@@ -1,5 +1,13 @@
 # 현재 개발 기준
 
+## 2026-09-17 · 311 저장 히스토리·RES 공개 연결 (미커밋)
+
+인증된 SCN-01 SAVED/ACTIVE/ARCHIVED와 RES-01/02/04 Gateway·Simulation 및 실제 히스토리를 연결했다.
+사용자 결정대로 계산 입력 버전을 유지하며 별도 불변 `snp_`를 V27에 저장한다. 활성화 전 실제 Notification 동의를 읽고, 재평가 재접수는 원래 저장 결과·입력을 유지한다. 없는 완료 사실·금액은 추정하지 않는다.
+프런트 전체 801건, 추가 terminal UI 5건, Gateway/Simulation 39건과 실제 Auth→Gateway→Simulation/Notification HTTP를 확인했다. RES04 Financial 불가 503·Job 무생성까지 확인했으며 실제 Worker 성공 및 303/306과의 브라우저 통합은 미검증이다.
+V25(448)→V26(306)→V27(311) 적용 순서를 유지한다. [Spec](specs/2026-09-17-saved-history-public-fe017.md) · [검증](reviews/2026-09-17-saved-history-public-fe017-verification.md).
+
+
 ## 2026-09-17 · 449 TX 계약 확정 및 인수 범위
 
 - 사용자(박재명)의 명시적 결정으로 TX-02~05를 READY로 전환했다. 별도 담당자들의 개별 승인 회신을 확인했다는 뜻은 아니다. 근거와 제한은 [업무 분담](API_WORK_ASSIGNMENT.md#5-남은-검토) 및 [TX 계약](api-spec/endpoints/tx.md)에 기록했다.
