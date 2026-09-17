@@ -16,16 +16,69 @@ class SimulationJobRoutingTest {
         var c=new DeliveryImportGatewayController(new GatewayUserContext(p),imports,twins);c.simulationClient(simulations);
         mvc=MockMvcBuilders.standaloneSetup(c).setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
-    @Test void onlyConfirmedAbsenceFallsThroughAndStoreIdsBecomePublic()throws Exception{
+    @Test void confirmedAbsenceFallsThroughAndStoreIdsBecomePublic()throws Exception{
         var body=JsonMapper.builder().build().createObjectNode().put("jobId","job_one").put("scenarioVersion",3).put("twinVersion",14);
         when(simulations.job(any(),eq("job_one"))).thenReturn(new RestScenarioSimulationClient.ScopedJob(42,"scn_one",body));
         mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.storeId").value("str_own")).andExpect(jsonPath("$.scenarioId").value("scn_one"));
     }
-    @Test void upstreamFailureAndForeignStoreDoNotFallThrough()throws Exception{
+    @Test void unavailableFinancialAndMissingSimulationRemainUnavailable()throws Exception{
         when(twins.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+        when(simulations.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.JOB_NOT_FOUND));
         mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isServiceUnavailable());
-        verifyNoInteractions(simulations);
+        verify(simulations).job(any(),eq("job_one"));
+    }
+    @Test void financialOutageDoesNotHideOwnedSimulation()throws Exception{
+        when(imports.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+        ownedSimulation(42);
+        mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.storeId").value("str_own"));
+        verifyNoInteractions(twins);
+    }
+    @Test void retryUsesConfirmedOwnerAndPreservesKeyDuringFinancialOutage()throws Exception{
+        when(imports.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+        ownedSimulation(42);String key=UUID.randomUUID().toString();
+        when(simulations.retry(any(),eq("job_one"),eq(key),eq(3L),eq(14L))).thenReturn(new RestScenarioSimulationClient.Reply(202,
+            JsonMapper.builder().build().createObjectNode().put("jobId","job_retry")));
+        mvc.perform(post("/api/v1/businesses/biz_own/jobs/job_one/retry").header("Idempotency-Key",key)
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isAccepted()).andExpect(header().string("Location","/api/v1/businesses/biz_own/jobs/job_retry"));
+        verify(simulations).retry(argThat(s->s.storeId()==42L && s.businessId()==77L && s.userId()==7L),eq("job_one"),eq(key),eq(3L),eq(14L));
+        verifyNoInteractions(twins);
+    }
+    @Test void foreignStoreCannotRetryEvenDuringOutage()throws Exception{
+        when(imports.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));ownedSimulation(99);
+        mvc.perform(post("/api/v1/businesses/biz_own/jobs/job_one/retry").header("Idempotency-Key",UUID.randomUUID().toString())
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isNotFound());
+        verify(simulations,never()).retry(any(),any(),any(),anyLong(),anyLong());
+    }
+    @Test void authorizationErrorNeverFallsThrough()throws Exception{
+        when(imports.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.FORBIDDEN_BUSINESS));
+        mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isForbidden());verifyNoInteractions(twins,simulations);
+    }
+    @Test void confirmedAbsenceEverywhereRemainsNotFound()throws Exception{
+        when(simulations.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.JOB_NOT_FOUND));
+        mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isNotFound());
+    }
+    private void ownedSimulation(long store){
+        var body=JsonMapper.builder().build().createObjectNode().put("jobId","job_one").put("scenarioVersion",3).put("twinVersion",14);
+        when(simulations.job(any(),eq("job_one"))).thenReturn(new RestScenarioSimulationClient.ScopedJob(store,"scn_one",body));
+    }
+    @Test void unavailableBothOwnersRemainUnavailable()throws Exception{
+        when(imports.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+        when(simulations.job(any(),eq("job_one"))).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+        mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isServiceUnavailable());
+    }
+    @Test void retryExecutionFailureIsNotSentToAnotherOwner()throws Exception{
+        ownedSimulation(42);
+        when(simulations.retry(any(),any(),any(),anyLong(),anyLong())).thenThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE));
+        mvc.perform(post("/api/v1/businesses/biz_own/jobs/job_one/retry").header("Idempotency-Key",UUID.randomUUID().toString())
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isServiceUnavailable());
+        verify(imports,never()).retry(any(),any(),any());verify(twins,never()).retry(any(),any(),any());
+        verify(simulations,times(1)).retry(any(),any(),any(),anyLong(),anyLong());
     }
     @Test void anotherStoreSimulationIsHidden()throws Exception{
         when(simulations.job(any(),eq("job_one"))).thenReturn(new RestScenarioSimulationClient.ScopedJob(99,"scn_one",JsonMapper.builder().build().createObjectNode()));

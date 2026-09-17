@@ -29,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("baseline-e2e")
 class BaselineE2eTest {
     private static final boolean CORE_E2E = Boolean.getBoolean("baseline.e2e.core");
+    private static final boolean RECOVERY_E2E = Boolean.getBoolean("baseline.e2e.recovery");
     private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
     private static final String EMAIL = "baseline-owner@example.com";
     private static final String PASSWORD = "Baseline!2026";
@@ -38,6 +39,8 @@ class BaselineE2eTest {
     private final JsonMapper json = JsonMapper.builder().build();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private final List<Process> children = new ArrayList<>();
+    private final Map<String, ProcessBuilder> launchers = new HashMap<>();
+    private final Map<String, Process> running = new HashMap<>();
     private final Path output = Path.of(System.getProperty("baseline.e2e.output"));
     private final Map<String,Integer> ports = new LinkedHashMap<>();
     private JdbcTemplate jdbc;
@@ -48,6 +51,8 @@ class BaselineE2eTest {
     @Test void authenticatedApprovalFlowsThroughKafkaAndEngineAndPreservesFrozenEvidence() throws Exception {
         if (CORE_E2E && SEED_ACCEPTANCE)
             throw new IllegalArgumentException("coreE2e and seedPublicAcceptance must run separately");
+        if (RECOVERY_E2E && !CORE_E2E)
+            throw new IllegalArgumentException("recoveryE2e requires coreE2e");
         Files.createDirectories(output);
         try (var postgres = new PostgreSQLContainer<>("postgres:17.11")
                     .withDatabaseName("baseline_e2e").withUsername("fixture").withPassword(UUID.randomUUID().toString())
@@ -127,7 +132,37 @@ class BaselineE2eTest {
             env.put("SPRING_DATASOURCE_URL", pg.getJdbcUrl()); env.put("SPRING_DATASOURCE_USERNAME", pg.getUsername());
             env.put("SPRING_DATASOURCE_PASSWORD", pg.getPassword());
         }
-        children.add(builder.start());
+        launchers.put(module, builder);
+        var process = builder.start();
+        running.put(module, process);
+        children.add(process);
+    }
+
+    private void stopOwned(String module) throws Exception {
+        Process process = running.remove(module);
+        if (process != null) {
+            process.destroyForcibly();
+            assertThat(process.waitFor(20, TimeUnit.SECONDS)).as(module + " stopped").isTrue();
+        }
+    }
+
+    private void restartOwned(String module, boolean pauseDispatch) throws Exception {
+        stopOwned(module);
+        ProcessBuilder original = launchers.get(module);
+        var command = new ArrayList<>(original.command());
+        if (pauseDispatch) {
+            command.removeIf(arg -> arg.startsWith("--apseogage.kafka.consumer.enabled="));
+            command.add("--apseogage.kafka.consumer.enabled=false");
+            command.add("--apseogage.job.dispatch-sweep.enabled=false");
+        }
+        var builder = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(output.resolve(module + ".log").toFile()));
+        builder.environment().clear();
+        builder.environment().putAll(original.environment());
+        var process = builder.start();
+        running.put(module, process);
+        children.add(process);
+        healthy(module);
     }
 
     private void healthy(String module) {
@@ -458,12 +493,16 @@ class BaselineE2eTest {
         assertThat(lastHeaders.firstValue("ETag").orElseThrow()).isEqualTo("\"3\"");
         var history=request("GET",scope+"/scenarios?status=SAVED",null,200);
         assertThat(history.path("content").get(0).path("snapshotId")).isEqualTo(saved.path("snapshotId"));
-        String key=UUID.randomUUID().toString();
-        String reevaluate="{\"trigger\":\"USER_REQUESTED\",\"expectedScenarioVersion\":3,\"expectedTwinVersion\":2,\"compareWithSaved\":true}";
-        var accepted=request("POST",path+"/reevaluate",reevaluate,202,"Idempotency-Key",key);
-        String latest=awaitResult(accepted.path("jobId").asString());
-        var replay=request("POST",path+"/reevaluate",reevaluate,200,"Idempotency-Key",key);
-        assertThat(replay.path("jobId")).isEqualTo(accepted.path("jobId"));
+        String latest;
+        if (RECOVERY_E2E) latest=verifyFailureRecovery(path, resultPath, report, expectedEndingBalance);
+        else {
+            String key=UUID.randomUUID().toString();
+            String reevaluate="{\"trigger\":\"USER_REQUESTED\",\"expectedScenarioVersion\":3,\"expectedTwinVersion\":2,\"compareWithSaved\":true}";
+            var accepted=request("POST",path+"/reevaluate",reevaluate,202,"Idempotency-Key",key);
+            latest=awaitResult(accepted.path("jobId").asString());
+            var replay=request("POST",path+"/reevaluate",reevaluate,200,"Idempotency-Key",key);
+            assertThat(replay.path("jobId")).isEqualTo(accepted.path("jobId"));
+        }
         assertThat(request("GET",scope+"/simulation-results/"+latest,null,200).path("resultKind").asString()).isEqualTo("REEVALUATED");
         assertThat(request("GET",resultPath,null,200)).isEqualTo(report);
         var after=request("GET",scope+"/scenarios?status=SAVED",null,200).path("content").get(0);
@@ -474,6 +513,49 @@ class BaselineE2eTest {
         request("POST",path+"/activate",null,200);
         assertThat(request("GET",scope+"/scenarios?status=ACTIVE",null,200).path("content").get(0).path("scenarioId").asString()).isEqualTo(scenarioId);
         System.out.println("CORE_SAVED_VERIFIED scenario="+scenarioId+" final="+result+" reevaluated="+latest+" snapshot="+saved.path("snapshotId").asString()+" endingBalance="+expectedEndingBalance);
+    }
+
+    private String verifyFailureRecovery(String scenarioPath, String resultPath, JsonNode original, long expectedEndingBalance) throws Exception {
+        long runsBefore = jdbc.queryForObject("select count(*) from simulation.simulation_run", Long.class);
+        // Disable only execution signals on our process; intake still commits the real Job and Outbox.
+        restartOwned("simulation-service", true);
+        var accepted = request("POST", scenarioPath+"/reevaluate",
+                "{\"trigger\":\"USER_REQUESTED\",\"expectedScenarioVersion\":3,\"expectedTwinVersion\":2,\"compareWithSaved\":true}",
+                202, "Idempotency-Key", UUID.randomUUID().toString(), "X-Request-Id", "req-recovery355");
+        String failedId = accepted.path("jobId").asString();
+        String jobs = "/api/v1/businesses/"+businessPublic+"/jobs/";
+        assertThat(request("GET", jobs+failedId, null, 200).path("status").asString()).isEqualTo("QUEUED");
+        stopOwned("financial-service");
+        restartOwned("simulation-service", false);
+        await().atMost(Duration.ofSeconds(100)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET", jobs+failedId, null, 200).path("status").asString()).isEqualTo("FAILED"));
+        var failed = request("GET", jobs+failedId, null, 200);
+        assertThat(failed.path("error").path("retryable").asBoolean()).isTrue();
+        assertThat(failed.path("error").path("code").asString()).isEqualTo("TWIN_SERVICE_UNAVAILABLE");
+        assertThat(request("GET", resultPath, null, 200)).isEqualTo(original);
+        assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run", Long.class)).isEqualTo(runsBefore);
+        restartOwned("financial-service", false);
+        String key = UUID.randomUUID().toString();
+        var retried = request("POST", jobs+failedId+"/retry", "{}", 202,
+                "Idempotency-Key", key, "X-Request-Id", "req-retry355");
+        String retryId = retried.path("jobId").asString();
+        assertThat(retryId).isNotBlank().isNotEqualTo(failedId);
+        assertThat(request("POST", jobs+failedId+"/retry", "{}", 200, "Idempotency-Key", key)
+                .path("jobId").asString()).isEqualTo(retryId);
+        String recoveredResult = awaitResult(retryId);
+        var recoveredJob = request("GET", jobs+retryId, null, 200);
+        assertThat(recoveredJob.path("retryOfJobId").asString()).isEqualTo(failedId);
+        assertThat(recoveredJob.path("scenarioVersion").asLong()).isEqualTo(3);
+        assertThat(recoveredJob.path("twinVersion").asLong()).isEqualTo(2);
+        assertThat(request("GET", scope+"/simulation-results/"+recoveredResult, null, 200)
+                .path("summary").path("endingBalance").asLong()).isEqualTo(expectedEndingBalance);
+        assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run", Long.class)).isEqualTo(runsBefore+1);
+        assertThat(request("GET", resultPath, null, 200)).isEqualTo(original);
+        assertThat(request("GET", jobs+failedId, null, 200).path("status").asString()).isEqualTo("FAILED");
+        request("POST", jobs+retryId+"/retry", "{}", 409, "Idempotency-Key", UUID.randomUUID().toString());
+        System.out.println("RECOVERY_PUBLIC_VERIFIED queuedRestart=true failure=TWIN_SERVICE_UNAVAILABLE previousResultPreserved=true retryIdempotent=true failed="
+                +failedId+" retry="+retryId+" result="+recoveredResult);
+        return recoveredResult;
     }
 
     private String awaitResult(String jobId) {

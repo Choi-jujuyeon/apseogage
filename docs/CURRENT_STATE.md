@@ -1,4 +1,20 @@
-# 2026-09-18 최신 — S15P21A308-354 / INF-006-2 요청·Job·Tool 추적 연결
+# 2026-09-18 최신 — S15P21A308-355 / INF-006-3 장애 격리·재평가 재시도 보완
+
+Develop `f72e0ee4` 기준 별도 355 브랜치. #250 병렬 작업은 수정하지 않았다.
+격리 Docker 복구 E2E 모드와 운영 절차를 추가했다. 실제 장애 검증에서 발견한 Financial 503의
+공개 Simulation Job 조회 차단을 사용자 승인 후 Gateway·계약에 반영했다. 소유 불명은 503,
+타 매장은 404로 유지하며 권한 오류·재시도 실행 오류는 다른 소유자에게 넘기지 않는다.
+후속 실제 JOB-03에서 발견한 재평가 basis UNIQUE 충돌은 Simulation V28로 원본만 제약하도록
+보완했다. 새 재시도는 원본 입력·버전·실패 이력을 보존하고 기존 멱등 키를 유지한다.
+관련 Gateway 52건·Simulation 84건 통과. 앞선 이번 작업의 Financial 24건도 통과했으며
+후속 Financial 운영 코드 변경은 없다. 공개 장애 복구 E2E 1건도 통과했다: 대기 Job 재시작,
+Financial 장애 중 Job·과거 결과 조회, 복구 후 공개 재시도, 같은 키 재요청 및 결과 1개 추가,
+원본 실패 Job·저장 Snapshot 보존을 확인했다. 실제 외부 제공자·공유 배포 인수와는 구분한다.
+UI·고정 아키텍처·자동 재평가 비활성 유지. 사용자 후속 요청으로 코드·검증 문서를 함께 커밋·푸시한다.
+MR 생성·병합·Jira 상태 변경은 포함하지 않는다.
+[설계](specs/2026-09-18-inf355-failure-recovery.md) · [신규 검증·복구 절차](verification/2026-09-18-inf355-failure-recovery.md).
+
+# 2026-09-18 이전 — S15P21A308-354 / INF-006-2 요청·Job·Tool 추적 연결
 
 Develop `09b1cc2c`에서 별도 354 브랜치로 진행했다. Simulation Kafka/Worker/heartbeat와
 Financial Sync·Import·Twin에 저장된 요청 ID를 복원하고 종료 시 이전 문맥을 복원한다.
