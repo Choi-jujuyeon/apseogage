@@ -971,20 +971,41 @@ GET /stores/{storeId}/simulation-results/{resultId}/explanation
 구현: `simulation-service` 의 `ai/explanation/**`.
 Spec: [`docs/specs/2026-09-10-simulation-result-explanation.md`](../../specs/2026-09-10-simulation-result-explanation.md).
 
-> **정정 1 — 필수 필드가 빈 값으로 나갈 수 있다.** `why[]` 와 `basis.assumptions` 는
-> 표에 필수(`O`)로 적혀 있으나, 출처인 `simulation_result.cause_contributions` ·
-> `assumption_snapshot` 에 **쓰는 코드가 없다.** 생산자는 `BE-025`(원인 기여도 계산)이고
-> 착수 전이다.
+> **정정 1 — 필수 필드가 빈 값으로 나갈 수 있다.** (2026-09-10 작성 · **2026-09-16
+> `S15P21A308-442` 로 갱신**)
 >
-> 세 가지 중 하나를 골라야 했다 — (A) 여기서 기여도를 계산한다, (B) AI 에게 추정하게
-> 한다, (C) 비우고 사유를 표시한다. A 는 `BE-025` 와 계산 주체가 둘이 되어 같은 결과에
-> 다른 값이 나온다. B 는 `FR-AI-010` 위반이고 대조할 기준이 없어 교차검증이 성립하지
-> 않는다. **C 를 택했다** — `FR-SIM-022` 가 "미제공 근거와 미연동 액션은 원래 위치에
-> 상태/사유를 표시한다"고 이미 정하고 있다.
+> 원래 `why[]` 와 `basis.assumptions` 둘 다 생산자가 없었다. 세 가지 중 하나를 골라야
+> 했고 — (A) 여기서 기여도를 계산한다, (B) AI 에게 추정하게 한다, (C) 비우고 사유를
+> 표시한다 — **C 를 택했다.** A 는 계산 주체가 둘이 되어 같은 결과에 다른 값이 나오고,
+> B 는 `FR-AI-010` 위반이며 대조할 기준이 없어 교차검증이 성립하지 않는다.
+> `FR-SIM-022` 가 "미제공 근거와 미연동 액션은 원래 위치에 상태/사유를 표시한다"고
+> 이미 정하고 있다.
 >
-> 지금 동작: `why: []` · `basis.assumptions: []` · `notice` 에 "원인 분석은 아직
-> 제공되지 않습니다". `when` · `howMuch` 는 정상이다. **`BE-025` 가 들어오면 코드 변경
-> 없이 채워진다** — 읽는 자리를 미리 만들어 두었다. 미결 판단은 `OQ-032`.
+> **`why[]` 는 해소됐다.** `BE-025-1`(`S15P21A308-441`)이 `SimulationJobWorker` 에
+> 카드별 기여도(leave-one-out)를 배선해 `cause_contributions` 를 채운다. 읽는 자리를
+> 미리 만들어 둔 대로 **코드 변경 없이** 응답에 나가고, 채워지면 "원인 분석은 아직
+> 제공되지 않습니다" 안내도 사라진다.
+>
+> 다만 **비어 있는 경우가 남는다.** 카드가 없거나 카드 효과가 전부 unresolved 인
+> 결과다 — `OQ-031`(baselineRevenue 조달 경로 부재)로 `SALES_RATE` · `COST_RATE` 효과는
+> 아직 항상 unresolved 이므로, **비율형 효과만 있는 계획은 `why[]` 가 비고 안내가
+> 남는다.** 이것은 미연동이 아니라 계산 근거 부재다.
+>
+> **`basis.assumptions` 는 여전히 비어 있고, 당분간 그대로 둔다.** 두 겹으로 막혀 있다.
+>
+> 1. 쓰는 쪽(`SimulationJobWorker`)은 `assumption_snapshot` 에 `{operatingPolicy}` 를
+>    담고, 읽는 쪽은 `assumptions` 배열을 본다. 키가 다르다.
+> 2. 더 근본적으로 **계약이 말하는 "적용 가정" 은 Twin 가정**("매출 추세 FLAT",
+>    "재료비율 22%" 같은)이고, 그 값이 Financial 에서 Simulation 으로 전달되는 경로가
+>    없다. 담당 업무도 아직 잡혀 있지 않다.
+>
+> **키만 맞추지 않는다.** `operatingPolicy` 를 `assumptions` 로 옮기면 운영 목표 정책을
+> *사용자가 승인한 가정*으로 위장해 내보내게 된다. 표에 필수(`O`)로 적힌 필드가 빈
+> 배열로 나가는 것보다, 근거 없는 값이 가정으로 표시되는 쪽이 나쁘다 (`BR-013` — AI 의
+> 모든 금액·날짜는 Engine 또는 승인 입력으로 추적 가능해야 한다). 값을 지어내거나 0 으로
+> 채우지 않는다.
+>
+> Twin 가정 전달 경로가 생기면 그때 연결한다. 미결 판단은 `OQ-032`.
 
 > **정정 2 — AI 장애는 `503` 이 아니라 `200` + `UNAVAILABLE` 이다.** 위 Status 표의
 > `503 AI_UNAVAILABLE` 과 내부 계약 [`AI-I02` §6](../internal/ai.md)(`OQ-016` `RESOLVED`)이
