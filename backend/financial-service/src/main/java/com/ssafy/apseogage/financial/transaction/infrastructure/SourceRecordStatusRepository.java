@@ -24,8 +24,16 @@ import org.springframework.data.repository.query.Param;
  * 엔티티를 읽어 setter 로 바꾸고 dirty checking 에 맡기면, 두 경로가 같은 행을 각자 읽고
  * 각자 쓰는 것을 막을 수 없다. 마지막에 쓴 쪽이 이긴다.
  *
- * <p>{@code record_status = 'RECEIVED'} 조건 때문에 두 번째 호출은 <b>0 건 갱신</b>이고,
- * 그건 예외가 아니라 "이미 처리됐다" 는 뜻이다.
+ * <p>목표 상태와 다른 행만 고르므로 두 번째 호출은 <b>0 건 갱신</b>이고, 그건 예외가 아니라
+ * "이미 그 상태다" 는 뜻이다.
+ *
+ * <h2>{@code FAILED} 는 재시도를 멈추지 않는다 (BE-014)</h2>
+ * 미변환 원본을 찾는 기준은 {@code record_status} 가 아니라 {@code cash_flow_event} 부재다
+ * ({@code OI-052}, {@code PendingPosNormalizationReader}). 스윕은 {@code FAILED} 행도 계속
+ * 집어가고, 다음에 성공하면 {@link #markNormalized} 가 {@code NORMALIZED} 로 올린다.
+ *
+ * <p>이 값은 "지금까지 변환되지 않았고 그 이유가 거부였다" 를 말할 뿐이다. <b>"다시 시도하지
+ * 않는다" 로 읽으면 안 된다.</b>
  */
 public interface SourceRecordStatusRepository extends Repository<SourceRecordEntity, Long> {
 
@@ -53,12 +61,16 @@ public interface SourceRecordStatusRepository extends Repository<SourceRecordEnt
 	 * <p>{@code businessId} 가 조건절에 들어간다. 파라미터로만 받고 WHERE 에 넣지 않으면
 	 * 격리가 호출자의 규율에 달린다 (NFR-007).
 	 *
-	 * <p>실패한 원본은 이 메서드를 부르지 않아 {@code RECEIVED} 로 남는다. {@code FAILED} 로
-	 * 찍지 않는 이유는 그 값이 수집 실패 쪽 의미로 쓰이고 있고, 변환 실패는 코드 결함이거나
-	 * 스키마 드리프트라 고친 뒤 다시 시도할 대상으로 남아야 하기 때문이다. 대신 어느 원본이
-	 * 실패했는지는 application 이 식별자와 함께 로그에 남긴다.
+	 * <p><b>{@code FAILED} 에서도 올라온다 (BE-014).</b> BE-013 은 실패 행을 {@code RECEIVED}
+	 * 로 두고 {@code FAILED} 를 쓰지 않았는데, 그 근거로 적었던 "그 값이 수집 실패 쪽 의미로
+	 * 쓰이고 있다" 는 코드로 확인되지 않았다 — 서비스 전체에서 {@code record_status} 에
+	 * {@code FAILED} 를 쓰는 곳이 없었다. 티켓이 요구하는 "변환 실패 원본은 오류 상태로
+	 * 보존한다" 를 만족시키려면 그 값을 써야 하고, 그러면 성공 시 돌아올 길도 있어야 한다.
 	 *
-	 * @return 갱신 건수. {@code 0} 은 이미 {@code RECEIVED} 가 아니라는 뜻이다
+	 * <p>{@code NORMALIZED} 는 조건에서 뺀다. 이미 그 상태면 갱신할 것이 없고, 파일 경로
+	 * 원본은 처음부터 {@code NORMALIZED} 라 여기서 언제나 0 건이다 ({@code OI-052}).
+	 *
+	 * @return 갱신 건수. {@code 0} 은 이미 {@code NORMALIZED} 이거나 다른 상태라는 뜻이다
 	 */
 	@Modifying
 	@Query(value = """
@@ -66,9 +78,39 @@ public interface SourceRecordStatusRepository extends Repository<SourceRecordEnt
 			   SET record_status = 'NORMALIZED', updated_at = :now
 			 WHERE source_record_id = :sourceRecordId
 			   AND business_id = :businessId
-			   AND record_status = 'RECEIVED'
+			   AND record_status IN ('RECEIVED', 'FAILED')
 			""", nativeQuery = true)
 	int markNormalized(
+			@Param("businessId") long businessId,
+			@Param("sourceRecordId") long sourceRecordId,
+			@Param("now") Instant now);
+
+	/**
+	 * 변환기가 거부한 원본을 {@code FAILED} 로 남긴다 (BE-014 · field-mapping §0.3).
+	 *
+	 * <p>{@code RECEIVED} 에서도 {@code NORMALIZED} 에서도 온다. 파일 경로 원본은 처음부터
+	 * {@code NORMALIZED} 인데({@code OI-052}) 실제로 거부되는 경우가 그쪽에 있다 —
+	 * field-mapping §7.1 의 "순매출이 음수인 날". {@code RECEIVED} 만 허용하면 그 경우를
+	 * 놓친다.
+	 *
+	 * <p>{@code NORMALIZED} 를 덮어쓰는 것이 파싱 결과를 지우지는 않는다. 파일이 명세 형태로
+	 * 저장됐다는 사실은 {@code pos_daily_sales} 행이 말하고, 판정에 {@code record_status} 를
+	 * 쓰지 않기로 이미 정해져 있다.
+	 *
+	 * <p>사유를 남기지 않는다. {@code source_record} 에 사유 컬럼을 두는 것은 사유 형식을
+	 * 계약으로 만드는 일이라 미뤄 뒀고, 어느 원본이 왜 실패했는지는 호출자가 로그에 남긴다.
+	 *
+	 * @return 갱신 건수. {@code 0} 은 이미 {@code FAILED} 라는 뜻이고 정상 경로다
+	 */
+	@Modifying
+	@Query(value = """
+			UPDATE financial.source_record
+			   SET record_status = 'FAILED', updated_at = :now
+			 WHERE source_record_id = :sourceRecordId
+			   AND business_id = :businessId
+			   AND record_status <> 'FAILED'
+			""", nativeQuery = true)
+	int markFailed(
 			@Param("businessId") long businessId,
 			@Param("sourceRecordId") long sourceRecordId,
 			@Param("now") Instant now);

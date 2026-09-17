@@ -19,6 +19,9 @@ export type { ClassifierContext } from './api'
 export type { CardClassification, CardClassifier } from './model'
 export { useRecommendation } from './useRecommendation'
 export type { DirectEffects, RecommendationSource, UseRecommendation } from './useRecommendation'
+export { usePublicCardCatalog, publicPresetDisplay } from './publicCatalog'
+export type { PublicCardPreset } from './publicCatalog'
+export { PublicPresetDetails } from './PublicPresetDetails'
 export {
   IDLE_RECOMMENDATION,
   SOURCE_LABELS,

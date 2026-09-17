@@ -65,6 +65,12 @@ public final class SettlementExpectationNormalizer implements CashFlowNormalizer
 		return SourceRecordType.POS_SALE;
 	}
 
+	/** 매핑 정본은 field-mapping §8.1 다 (field-mapping §0.2). */
+	@Override
+	public NormalizationRule rule() {
+		return NormalizationRule.SETTLEMENT_EXPECTATION;
+	}
+
 	@Override
 	public NormalizedCashFlow normalize(SourceRecordRef ref, SettlementProjection projection) {
 		if (ref.recordType() != SourceRecordType.POS_SALE) {

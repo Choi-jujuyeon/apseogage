@@ -1,0 +1,58 @@
+import { z } from 'zod'
+import { apiFetch, type components } from '@/shared/api'
+
+export type DiagnosticSummaryResponse = components['schemas']['AiDiagnosticsSummaryResponse']
+export type ReadScope = { businessId: string; storeId: string }
+const timestamp = z.string().refine((value) => Number.isFinite(Date.parse(value)))
+const count = z.number().int().nonnegative().refine(Number.isSafeInteger)
+export const summarySchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  summaryStatus: z.enum(['VERIFIED', 'DISCARDED', 'UNAVAILABLE']),
+  // Financial uses NON_NULL serialization. Omitted nullable fields remain unavailable.
+  headline: z.string().nullable().default(null),
+  body: z.array(z.string()).nullable().default(null),
+  metrics: z.array(
+    z.object({
+      code: z.string(),
+      label: z.string(),
+      value: z.number().finite(),
+      unit: z.enum(['KRW', 'PERCENT', 'COUNT', 'DAYS']),
+      period: z.object({ from: z.string(), to: z.string() }),
+    }),
+  ),
+  basis: z.object({
+    twinVersion: count,
+    asOf: timestamp,
+    sourceSyncedAt: timestamp,
+    stale: z.boolean(),
+  }),
+  coverage: z.object({ unclassifiedTransactionCount: count, unmatchedSettlementCount: count }),
+  limitations: z.array(z.string()),
+  notice: z.string().nullable().default(null),
+  verification: z.object({ checkedFigures: count, mismatchCount: count }),
+})
+
+export async function loadDiagnosticSummary(
+  scope: ReadScope,
+  signal: AbortSignal,
+): Promise<DiagnosticSummaryResponse> {
+  const path = `/businesses/${encodeURIComponent(scope.businessId)}/stores/${encodeURIComponent(scope.storeId)}/diagnostics/summary`
+  // No synthetic month: the server selects its latest confirmed month.
+  return summarySchema.parse(await apiFetch<DiagnosticSummaryResponse>(path, { signal }))
+}
+
+export function metricValue(metric: DiagnosticSummaryResponse['metrics'][number]) {
+  const suffix = { KRW: '원', PERCENT: '%', COUNT: '건', DAYS: '일' }[metric.unit]
+  return `${metric.value.toLocaleString('ko-KR')}${suffix}`
+}
+export function displayTime(value: string) {
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(value))
+}
