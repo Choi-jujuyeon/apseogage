@@ -57,7 +57,12 @@ export interface LegacyCardFields {
   picked: string[] | null
   /** 이름 → 부호 있는 만원. 유출이 음수다 (`SIM_MONEY` 관례). */
   amounts: Record<string, number>
-  pickState: { mine: unknown[][]; chainEdit: Record<string, unknown> }
+  pickState: {
+    mine: unknown[][]
+    chainEdit: Record<string, unknown>
+    recommendationDrafts?: Record<string, unknown[]>
+    confirmedDirectEffects?: Record<string, unknown>
+  }
   plans: Record<string, CardSchedule> | null
   autos: Record<string, boolean> | null
 }
