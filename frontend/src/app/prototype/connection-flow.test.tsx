@@ -1,9 +1,13 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render as renderUI, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSession } from '@/features/auth/session'
 import { useSelectedBusiness } from '@/features/business'
 import { PrototypeV7App } from './PrototypeV7App'
+
+const render = (ui: ReactElement) => renderUI(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>{ui}</QueryClientProvider>)
 
 afterEach(() => {
   cleanup()
@@ -44,12 +48,12 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const skipped = screen.getAllByText('건너뜀')
     expect(skipped.length).toBeGreaterThanOrEqual(2)
     expect(screen.queryByText('연결이 모두 끝났어요')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /분석 화면 미리보기/ }))
+    await user.click(screen.getByRole('button', { name: /저장된 자료 분석하기/ }))
     expect(
-      screen.getByRole('heading', { name: '분석 과정을 미리 확인해 보세요' }),
+      screen.getByRole('heading', { name: '저장된 가게 자료를 분석할 준비를 해요' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '연결 대상 수정' }))
+    await user.click(screen.getByRole('button', { name: '연결 화면으로 가기' }))
     expect(screen.getByText('카드 연결 안 함')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '연결 대상 수정' }))
     expect(screen.getByText('토스 POS 연결 방법을 확인해 보세요')).toBeInTheDocument()

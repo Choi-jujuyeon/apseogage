@@ -99,6 +99,8 @@ class RecurringCandidateQueryTest {
 	@BeforeEach
 	void reset() {
 		jdbc.update("DELETE FROM financial.financial_twin_pattern");
+		jdbc.update("DELETE FROM financial.diagnostic_snapshot");
+		jdbc.update("DELETE FROM financial.financial_twin_baseline");
 		jdbc.update("DELETE FROM financial.financial_twin_version");
 		jdbc.update("DELETE FROM financial.financial_twin");
 		evidence.deleteAll();

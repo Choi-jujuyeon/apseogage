@@ -20,7 +20,7 @@
 | [BE-012](../요구사항%20정의서.md#work-be-012) | 반복·일회성 확인·분류 규칙·미분류 보존 API 구현 | 박상은 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013 |
 | [BE-013](../요구사항%20정의서.md#work-be-013) | CashFlowEvent 정규화 파이프라인 구현 | 김민서 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
 | [BE-014](../요구사항%20정의서.md#work-be-014) | 원본 출처·신뢰도·정규화 감사 추적 구현 | 김민서 | High | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011 |
-| [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | FR-NORM-012 |
+| [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 박재명 | Highest | FR-NORM-012 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-NORM-003 |
 | [FE-006](../요구사항%20정의서.md#work-fe-006) | 반복·일회성 자동 탐지 확인 화면 구현 | 박상은 | Highest | FR-NORM-001, FR-NORM-002, FR-NORM-003, FR-NORM-004, FR-NORM-005, FR-NORM-006, FR-NORM-007, FR-NORM-008, FR-NORM-009, FR-NORM-010, FR-NORM-011, FR-NORM-012, FR-NORM-013 |
 | [QA-002](../요구사항%20정의서.md#work-qa-002) | Sprint 1 인증·복수 사업장/계좌·Import·분류 통합 검증 | 박재명 | High | FR-NORM-012 |

@@ -160,6 +160,11 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 `RECONCILIATION`, 그 외 실제 입력 변경 `INCREMENTAL_SYNC`다. 같은 입력 재검사나 같은
 생성 키 재처리는 중복 버전·이벤트를 만들지 않는다. Outbox Kafka 발행은 기존 batch 경로만 사용한다.
 
+BE-020 통합에서는 기본 예상 생성·저장도 같은 버전 생성 트랜잭션에 포함한다. 예측에 사용한
+POS·승인 가정·정산 조건·모델 입력 변경을 기존 변경 감지에 포함하며, 승인 가정/정산 조건의
+변경 사유는 기존 허용값 `ASSUMPTION_CHANGE`로 기록한다. Payload와 Topic은 추가하지 않는다.
+기본 예상 저장 실패 시 버전·멱등 요청 기록·Outbox 모두 롤백하며 자동 갱신 기본 비활성은 유지한다.
+
 사용자 승인 범위: storeId 없는 **공용 Twin은 이력만 보존**하고 가짜 매장 이벤트를 내지 않는다.
 공용 입력을 사용하는 기존 매장 Twin도 각각 변경을 감지한다. 버전 번호는 Twin마다 독립이므로
 Simulation은 ACTIVE 계획의 storeId와 이벤트 storeId가 같은 경우만 재평가한다.
@@ -170,6 +175,15 @@ Envelope/schemaVersion/Topic은 그대로다. 자동 Job의 시스템 FIN-I01 �
 기본 비활성**이다. 시스템 실행 인증 계약과 실제 통합 검증 후
 `APSEOGAGE_TWIN_REFRESH_ENABLED=true`로 활성화한다. 명시적 내부 생성은 별도 요청이며
 새 매장 버전의 Outbox 저장과 기존 batch 발행 경로를 사용한다.
+
+BE-020 통합 시 Simulation의 자동 재평가 수신도 별도로 기본 차단한다.
+`apseogage.reevaluation.automatic.enabled`가 명시적 true이고 공용 Kafka consumer가
+활성인 경우에만 `FinancialTwinUpdatedListener`를 등록한다. 애플리케이션 기본값과
+`AUTOMATIC_REEVALUATION_ENABLED` 예시는 false다. 자동 Twin 갱신을 끄는 것만으로는
+수동 생성의 Outbox 이벤트까지 막을 수 없으므로 두 설정을 구분한다.
+일반 `SIMULATION_JOB_REQUESTED` 수신·수동 실행·Outbox 저장/발행 및 기존 Job은 변경하지 않는다.
+시스템 실행 인증과 실제 통합 검증 전에는 활성화하지 않으며, 환경 예시 수정은 컨테이너에 값을
+주입하거나 배포했다는 뜻이 아니다. Event payload/schemaVersion/토픽 변경은 없다.
 
 ### `TRANSACTION_CLASSIFICATION_CORRECTED` 는 만들지 않는다
 
@@ -217,6 +231,26 @@ S3 key·금액 원문·새 scope를 메시지 입력으로 받아 실행하지 �
 실제 금융 상태가 바뀌는 별도 대사/현금흐름 반영이 있어야 해당 도메인 이벤트의 조건을 판정한다.
 
 ---
+
+### BE-020 최초 분석의 Financial 작업 큐 — 2026-09-16 사용자 승인
+
+TWIN-01 수동 접수는 Financial `twin_build_job`과 Outbox를 같은 트랜잭션에 저장한다.
+기존 `FINANCIAL_SYNC_REQUESTED` Topic/schemaVersion 1에 다음 변형을 추가한다.
+
+```json
+{"jobId":"job_01JTW1","jobType":"TWIN_BUILD","storeId":42}
+```
+
+Financial batch만 실행한다. IMPORT 변형과 분리하여 jobType을 검사하고, 최초 eventId·businessId·storeId를
+저장된 Job과 대조한다. 메시지의 외부 금액이나 새 범위로 입력을 바꾸지 않는다. 같은 Job의 중복 전달·
+lease 복구·사용자 재시도는 원본 생성 키로 TwinVersionWriter의 기존 멱등 처리를 사용한다.
+Twin·기본 예상·진단·버전 요청·FINANCIAL_TWIN_UPDATED Outbox의 기존 원자 저장을 유지한다.
+Job 완료 직전 장애로 다시 실행되더라도 버전을 새로 만들지 않는다.
+
+이 handler/마이그레이션을 준비한 뒤 TWIN-01 접수를 연결한다. 미지원 변형을 기존 계좌 수집으로 실행하지 않는다.
+이 변경은 자동 Twin refresh·자동 Simulation 재평가 활성화가 아니다. 두 기본 비활성 설정은 유지한다.
+완료 이벤트와 Job 성공이 현금 입력 완전성이나 위험 결과 생성까지 보장하지 않는다.
+[공개 부분 결과](api-spec/twin-public-partial.md)와 [설계](specs/2026-09-16-twin-public-partial-be020.md)를 따른다.
 
 ## 3. Producer 책임 — Transactional Outbox (NFR-020)
 

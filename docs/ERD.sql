@@ -2442,6 +2442,75 @@ COMMIT;
 COMMENT ON COLUMN notification.alert.detail_snapshot IS '생성 당시 evidence, changes, appliedRule, twinVersion 및 source 없는 명시적 null';
 COMMENT ON COLUMN notification.alert.scenario_public_id IS '재평가 원천의 공개 scn_ID. 사용자/사업장/유형/시나리오 쿨다운 키';
 
+-- 2026-09-16 BE-020 / Financial V17; V14 source_type remains unchanged. No legacy backfill.
+CREATE TABLE financial.financial_twin_baseline (
+    twin_version_id BIGINT PRIMARY KEY REFERENCES financial.financial_twin_version(twin_version_id),
+    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    input_snapshot JSONB NOT NULL CHECK (jsonb_typeof(input_snapshot) = 'object'),
+    forecast_snapshot JSONB NOT NULL CHECK (jsonb_typeof(forecast_snapshot) = 'object'),
+    created_at TIMESTAMPTZ NOT NULL
+);
+ALTER TABLE financial.financial_twin_cash_flow
+    ADD COLUMN source_record_id BIGINT,
+    ADD COLUMN is_one_time BOOLEAN,
+    ADD COLUMN user_confirmed BOOLEAN,
+    ADD COLUMN source_known_at TIMESTAMPTZ,
+    ADD COLUMN reconciliation_status VARCHAR(20);
+ALTER TABLE financial.diagnostic_snapshot
+    ALTER COLUMN remaining_fixed_cost DROP NOT NULL,
+    ALTER COLUMN tax_reserve DROP NOT NULL,
+    ALTER COLUMN available_cash DROP NOT NULL,
+    ADD COLUMN availability JSONB,
+    ADD COLUMN diagnostic_basis JSONB;
+-- Flyway checks pre-existing duplicate version/type keys before this index; it never deletes them.
+CREATE UNIQUE INDEX diagnostic_snapshot_version_type_uq
+    ON financial.diagnostic_snapshot(twin_version_id, snapshot_type);
+
+-- 2026-09-16 BE-020 / Financial V18; explicit manual jobs, automatic refresh stays disabled.
+-- Only identities are added to old baselines; their frozen input/output stays unchanged.
+ALTER TABLE financial.financial_twin_baseline ADD COLUMN public_id VARCHAR(40);
+UPDATE financial.financial_twin_baseline
+SET public_id = 'bsl_0' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 25));
+ALTER TABLE financial.financial_twin_baseline ALTER COLUMN public_id SET NOT NULL;
+CREATE UNIQUE INDEX financial_twin_baseline_public_id_uq ON financial.financial_twin_baseline(public_id);
+
+CREATE TABLE financial.twin_build_job (
+    job_id VARCHAR(40) PRIMARY KEY,
+    business_id BIGINT NOT NULL CHECK (business_id > 0),
+    store_id BIGINT NOT NULL CHECK (store_id > 0),
+    requested_by_user_id BIGINT NOT NULL CHECK (requested_by_user_id > 0),
+    request_id VARCHAR(100),
+    idempotency_key UUID NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    public_reason VARCHAR(30) NOT NULL CHECK (public_reason IN ('INITIAL','USER_CONFIRMATION','NEW_DATA','CLASSIFICATION_CHANGED')),
+    generation_reason VARCHAR(30) NOT NULL CHECK (generation_reason IN ('INITIAL_SYNC','INCREMENTAL_SYNC','USER_CORRECTION')),
+    generation_key UUID NOT NULL,
+    requested_base_date DATE NOT NULL,
+    event_id UUID NOT NULL UNIQUE,
+    retry_of_job_id VARCHAR(40) REFERENCES financial.twin_build_job(job_id),
+    status VARCHAR(20) NOT NULL CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED')),
+    attempt INTEGER NOT NULL DEFAULT 0 CHECK (attempt >= 0),
+    owner_token UUID,
+    lease_expires_at TIMESTAMPTZ,
+    retryable BOOLEAN NOT NULL DEFAULT false,
+    error_code VARCHAR(50),
+    result_version BIGINT,
+    created_at TIMESTAMPTZ NOT NULL,
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL,
+    UNIQUE (business_id,store_id,idempotency_key),
+    CHECK ((status = 'RUNNING') = (owner_token IS NOT NULL AND lease_expires_at IS NOT NULL)),
+    CHECK ((status = 'SUCCEEDED') = (result_version IS NOT NULL)),
+    CHECK (result_version IS NULL OR result_version > 0)
+);
+CREATE UNIQUE INDEX twin_build_job_active_scope_uq ON financial.twin_build_job(business_id,store_id)
+WHERE status IN ('QUEUED','RUNNING');
+CREATE INDEX twin_build_job_recovery_idx ON financial.twin_build_job(status,lease_expires_at,created_at);
+CREATE INDEX twin_build_job_latest_idx ON financial.twin_build_job(business_id,store_id,created_at DESC);
+COMMENT ON TABLE financial.twin_build_job IS 'Financial-owned manual TWIN_BUILD; durable acceptance and fenced recovery';
+COMMENT ON COLUMN financial.twin_build_job.generation_key IS 'Stable across delivery, recovery and user retry; TwinVersionWriter idempotency key';
+COMMENT ON COLUMN financial.financial_twin_baseline.public_id IS 'Opaque persisted bsl_ public identity; frozen forecast values are unchanged';
 -- 2026-09-16 S15P21A308-392 / AI-010-2 외부 상권 근거. Fresh DDL counterpart of Simulation V24.
 -- Spec: docs/specs/2026-09-16-commercial-area-external-source.md · OQ-054
 BEGIN;

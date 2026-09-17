@@ -2,6 +2,8 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
+import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
 import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
 import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from '@/features/importfile/useDeliveryImport'
 import {
@@ -1073,7 +1075,7 @@ const LFASSET = A;
     input: '서비스 코드 입력 화면 캡처'
   };
 
-  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft }) {
+  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false }) {
     const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
@@ -1648,7 +1650,7 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>분석 화면 미리보기</Button>
+              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</Button>
               <Button variant="secondary" full onClick={() => setStep(0)}>연결 대상 수정</Button>
             </div>
           )}
@@ -1662,7 +1664,7 @@ const LFASSET = A;
   prototypeWindow.SyncScreen = function SyncScreen(props) {
     return (
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
-        <SyncStatus {...props} />
+        {props.live ? <TwinAnalysis onDone={props.onDone} onConnections={props.onConnections} onReview={props.onReview} /> : <SyncStatus {...props} />}
       </prototypeWindow.Page>
     );
   };
@@ -1771,7 +1773,11 @@ const LFASSET = A;
   };
 
   /* 13 분석 요약 · 14 거래 확인 — 두 화면으로 나눴습니다 */
-  prototypeWindow.TwinReport = function TwinReport({ stage = 'summary', onDash, onReview, onBack, onClassify }) {
+  prototypeWindow.TwinReport = function TwinReport(props) {
+    if (props.live && props.stage !== 'review') return <ConnectedTwinReport onReview={props.onReview} onSimulate={props.onSimulate} onDash={props.onDash} />;
+    return <PreviewTwinReport {...props} />;
+  };
+  function PreviewTwinReport({ stage = 'summary', onDash, onReview, onBack, onClassify }) {
     const d = prototypeWindow.LF_DATA;
     const [open, setOpen] = React.useState(null);
     const unclassified = d.txnUnclassified.length;

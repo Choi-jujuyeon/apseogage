@@ -3,6 +3,10 @@ package com.ssafy.apseogage.simulation.engine.application;
 import com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
+import java.time.Instant;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Financial Twin Snapshot 을 받아오는 경계 (FIN-I01, CLAUDE.md §6).
@@ -54,8 +58,26 @@ public interface TwinSnapshotPort {
 	/**
 	 * @param twinVersionId Financial 내부 PK (OQ-014)
 	 */
-	record ProjectionInputs(DailyLedgerInput daily, MonthlyProjectionInput monthly, long twinVersionId) {
+	record ProjectionInputs(DailyLedgerInput daily, MonthlyProjectionInput monthly, long twinVersionId,
+			List<Money> baselineRevenue, Map<YearMonth, Money> baselineOperatingExpense,
+			BaselineProvenance baselineProvenance) {
+		public ProjectionInputs {
+			baselineRevenue = baselineRevenue == null ? null : List.copyOf(baselineRevenue);
+			baselineOperatingExpense = baselineOperatingExpense == null ? null : Map.copyOf(baselineOperatingExpense);
+		}
+
+		public ProjectionInputs(DailyLedgerInput daily, MonthlyProjectionInput monthly, long twinVersionId) {
+			this(daily, monthly, twinVersionId, null, null, null);
+		}
+
+		public ProjectionInputs(DailyLedgerInput daily, MonthlyProjectionInput monthly, long twinVersionId,
+				List<Money> baselineRevenue, Map<YearMonth, Money> baselineOperatingExpense) {
+			this(daily, monthly, twinVersionId, baselineRevenue, baselineOperatingExpense, null);
+		}
 	}
+
+	/** Frozen FIN-I01 provenance; no lookup of current sources is needed to replay the version. */
+	record BaselineProvenance(Instant asOf, String modelVersion, String assumptionVersion, String sourceScope) {}
 
 	class TwinUnavailableException extends RuntimeException {
 		public TwinUnavailableException(String message, Throwable cause) {

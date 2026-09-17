@@ -1,0 +1,143 @@
+package com.ssafy.apseogage.financial.twin;
+
+import static org.assertj.core.api.Assertions.*;
+import com.ssafy.apseogage.financial.twin.domain.*;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class BaselineAssemblerTest {
+    static final Instant AS_OF = Instant.parse("2026-09-15T03:00:00Z");
+    static final LocalDate FROM = LocalDate.of(2026, 1, 1);
+    final BaselineAssembler assembler = new BaselineAssembler();
+
+    @Test void separatesVariableFixedAndOperatingDenominator() {
+        var input = input(List.of(cost("material", Driver.REVENUE, "MATERIAL_COST", null, new BigDecimal(".35")),
+                cost("rent", Driver.FIXED, "RENT", 15L, null)), List.of(), Coverage.AVAILABLE);
+        var out = assembler.assemble(input, forecast());
+        assertThat(out.monthlyBaseline().getFirst().cost()).isEqualTo(50);
+        assertThat(out.profitabilityMonthly().getFirst().contributionMargin()).isEqualTo(65);
+        assertThat(out.profitabilityMonthly().getFirst().operatingResult()).isEqualTo(50);
+        assertThat(out.baselineOperatingExpenseMonthly().getFirst().amount()).isEqualTo(50);
+    }
+
+    @Test void addsOnlyRemainingCashToCurrentBalance() {
+        var flow = new ScheduledCash("remaining", "IN", 30, Instant.parse("2026-09-20T03:00:00Z"), Reconciliation.UNMATCHED);
+        var out = assembler.assemble(input(List.of(), List.of(flow), Coverage.AVAILABLE), forecast());
+        var month = out.monthlyBaseline().getFirst();
+        assertThat(month.cashIn()).isEqualTo(50);
+        assertThat(month.remainingCashIn()).isEqualTo(30);
+        assertThat(out.profitabilityMonthly().getFirst().endingCash()).isEqualTo(150);
+        assertThat(out.monthlyBaseline().get(1).remainingCashIn()).isEqualTo(out.monthlyBaseline().get(1).cashIn());
+    }
+
+    @Test void netSettlementIsNotDoubleAddedOrFeeDeductedTwice() {
+        var net = ScheduledCash.settlement("sale-1", 100, new BigDecimal(".03"),
+                Instant.parse("2026-09-20T03:00:00Z"), Reconciliation.UNMATCHED);
+        var out = assembler.assemble(input(List.of(), List.of(net, net), Coverage.AVAILABLE), forecast());
+        assertThat(out.monthlyBaseline().getFirst().remainingCashIn()).isEqualTo(97);
+        assertThat(out.monthlyBaseline().getFirst().remainingCashOut()).isZero();
+    }
+
+    @Test void matchedSettlementIsNotPaidAgainAndConflictingDuplicatesFail() {
+        var matched = new ScheduledCash("sale", "IN", 97, AS_OF.plusSeconds(99), Reconciliation.MATCHED);
+        assertThat(assembler.assemble(input(List.of(), List.of(matched), Coverage.AVAILABLE), forecast())
+                .monthlyBaseline().getFirst().remainingCashIn()).isZero();
+        var conflict = new ScheduledCash("sale", "IN", 98, AS_OF.plusSeconds(99), Reconciliation.UNMATCHED);
+        assertThatThrownBy(() -> assembler.assemble(input(List.of(), List.of(matched, conflict), Coverage.AVAILABLE), forecast()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,IN", "0,IN", "-1,OUT", "0,OUT"})
+    void unresolvedCashDueAtOrBeforeBasisCannotBecomeAvailableZero(long seconds, String direction) {
+        var unpaid = new ScheduledCash("unpaid", direction, 30, AS_OF.plusSeconds(seconds), Reconciliation.UNMATCHED);
+        var out = assembler.assemble(input(List.of(), List.of(unpaid), Coverage.AVAILABLE), forecast());
+        assertThat(out.monthlyBaseline()).allSatisfy(month -> {
+            assertThat(month.dataStatus().cash()).isEqualTo(Coverage.INCOMPLETE);
+            assertThat(month.cashIn()).isNull();
+            assertThat(month.cashOut()).isNull();
+            assertThat(month.remainingCashIn()).isNull();
+            assertThat(month.remainingCashOut()).isNull();
+        });
+        assertThat(out.profitabilityMonthly()).allSatisfy(month -> assertThat(month.endingCash()).isNull());
+    }
+
+    @Test void matchedOrZeroCashDueAtOrBeforeBasisDoesNotInventAnUnpaidBalance() {
+        var flows = List.of(
+                new ScheduledCash("matched-before", "IN", 30, AS_OF.minusSeconds(1), Reconciliation.MATCHED),
+                new ScheduledCash("matched-at", "OUT", 30, AS_OF, Reconciliation.MATCHED),
+                new ScheduledCash("zero-before", "IN", 0, AS_OF.minusSeconds(1), Reconciliation.UNMATCHED),
+                new ScheduledCash("zero-at", "OUT", 0, AS_OF, Reconciliation.UNMATCHED));
+        var out = assembler.assemble(input(List.of(), flows, Coverage.AVAILABLE), forecast());
+        assertThat(out.monthlyBaseline().getFirst().dataStatus().cash()).isEqualTo(Coverage.AVAILABLE);
+        assertThat(out.monthlyBaseline().getFirst().remainingCashIn()).isZero();
+        assertThat(out.monthlyBaseline().getFirst().remainingCashOut()).isZero();
+        assertThat(out.profitabilityMonthly().getFirst().endingCash()).isEqualTo(120);
+    }
+
+    @Test void missingCostsAndCashRemainNullWhileObservedZeroIsPreserved() {
+        var out = assembler.assemble(input(List.of(), List.of(), Coverage.INCOMPLETE), forecast());
+        assertThat(out.monthlyBaseline().getFirst().cost()).isNull();
+        assertThat(out.monthlyBaseline().getFirst().cashIn()).isNull();
+        assertThat(out.baselineOperatingExpenseMonthly().getFirst().amount()).isNull();
+        assertThat(out.diagnostic().availableCash()).isNull();
+        assertThat(out.diagnostic().monthlyAverageCashIn()).isNull();
+        assertThat(out.diagnostic().eligibleMonthCount()).isZero();
+    }
+
+    @Test void principalAndTaxAreExcludedFromExpenseDenominator() {
+        var out = assembler.assemble(input(List.of(cost("loan", Driver.FIXED, "LOAN", 99L, null),
+                cost("tax", Driver.FIXED, "TAX", 80L, null), cost("rent", Driver.FIXED, "RENT", 15L, null)),
+                List.of(), Coverage.AVAILABLE), forecast());
+        assertThat(out.baselineOperatingExpenseMonthly().getFirst().amount()).isEqualTo(15);
+        assertThat(out.baselineOperatingExpenseMonthly().getFirst().excludedComponentIds()).containsExactly("loan", "tax");
+    }
+
+    @Test void overflowAbortsInsteadOfReturningMissingAmounts() {
+        var input = input(List.of(cost("a", Driver.FIXED, "RENT", Long.MAX_VALUE, null),
+                cost("b", Driver.FIXED, "PAYROLL", 1L, null)), List.of(), Coverage.AVAILABLE);
+        assertThatThrownBy(() -> assembler.assemble(input, forecast())).isInstanceOf(ArithmeticException.class);
+    }
+
+    @Test void unclassifiedCostCannotCrashOrBecomeAnAttestedZeroDenominator() {
+        var out=assembler.assemble(input(List.of(cost("unknown",Driver.FIXED,null,10L,null)),List.of(),Coverage.AVAILABLE),forecast());
+        assertThat(out.monthlyBaseline().getFirst().cost()).isNull();
+        assertThat(out.baselineOperatingExpenseMonthly().getFirst().dataStatus()).isEqualTo(Coverage.INCOMPLETE);
+    }
+
+    @Test void averagingUsesOnlyCompleteFinishedMonthsAndKeepsComparisonWindowSeparate() {
+        var input = new BaselineInput(AS_OF,1,2L,120,Coverage.AVAILABLE,List.of(),List.of(),List.of(),List.of(),List.of(),
+                List.of(new ActualCash("july",Instant.parse("2026-07-02T00:00:00Z"),"IN",100,"SALES","BANK"),
+                    new ActualCash("aug",Instant.parse("2026-08-02T00:00:00Z"),"IN",300,"SALES","BANK"),
+                    new ActualCash("sep",Instant.parse("2026-09-02T00:00:00Z"),"IN",900,"SALES","BANK")),
+                List.of(),Coverage.INCOMPLETE,Coverage.INCOMPLETE,Coverage.INCOMPLETE,
+                List.of(YearMonth.of(2026,7),YearMonth.of(2026,8),YearMonth.of(2026,9)),0,List.of());
+        var d=assembler.assemble(input,forecast()).diagnostic();
+        assertThat(d.eligibleMonthCount()).isEqualTo(2);
+        assertThat(d.monthlyAverageCashIn()).isEqualTo(200);
+        assertThat(d.actualCashIn()).isEqualTo(900);
+        assertThat(d.analyzedMonths().getFirst().month()).isEqualTo("2025-10");
+        assertThat(d.completedComparisonMonths().getFirst().month()).isEqualTo("2025-09");
+        assertThat(d.completedComparisonMonths().getLast().month()).isEqualTo("2026-08");
+    }
+
+    static CostComponent cost(String id, Driver driver, String category, Long amount, BigDecimal rate) {
+        return new CostComponent(id, driver, category, amount, rate, FROM, null, "USER_APPROVED");
+    }
+    static BaselineInput input(List<CostComponent> costs, List<ScheduledCash> future, Coverage coverage) {
+        return new BaselineInput(AS_OF, 1, 2L, 120, Coverage.AVAILABLE, List.of(), List.of(), costs,
+                List.of(), List.of(), List.of(new ActualCash("actual", AS_OF.minusSeconds(1), "IN", 20, "SALES", "BANK")),
+                future, coverage, coverage, coverage, List.of(), 0, List.of());
+    }
+    static RevenueForecaster.Forecast forecast() {
+        return new RevenueForecaster.Forecast(IntStream.range(0, 12).mapToObj(i ->
+                new RevenueForecaster.RevenueMonth(YearMonth.of(2026, 9).plusMonths(i), 100, i == 0 ? 20 : 0, i == 0 ? 80 : 100)).toList(),
+                "test-model", "RECENT_LEVEL", "LOW", List.of(), true, FROM, LocalDate.of(2026, 9, 14), List.of(), "TEST");
+    }
+}

@@ -21,6 +21,7 @@ const pendingSteps = [
 ]
 
 interface Props {
+  manual?: boolean
   binding?: JobBinding
   onPreview?: () => void
   onDone?: (result: JobResultRef) => void
@@ -75,12 +76,13 @@ function validProcessed(count: JobCount | null): boolean {
     !!count.unitLabel.trim()
   )
 }
-function SyncView({
+export function SyncView({
   state,
   onPreview,
   onDone,
   onConnections,
   previewConfirmed,
+  manual,
 }: Props & { state?: ReturnType<typeof useJobStatus> }) {
   const job = state?.job
   const running = job?.status === 'RUNNING' && !state?.readError
@@ -90,8 +92,8 @@ function SyncView({
     job?.steps ??
     pendingSteps.map(([title, caption], i) => ({
       id: String(i),
-      title: title!,
-      caption: caption!,
+      title: manual ? ['주문·결제 자료', '계좌 거래 자료', '카드 결제 자료', '거래 대사', '거래 분류', '반복 흐름'][i]! : title!,
+      caption: manual ? '이미 저장된 자료를 사용해요. 개별 수집 단계 상태는 제공되지 않아요.' : caption!,
       status: null,
       count: null,
     }))
@@ -105,19 +107,18 @@ function SyncView({
   const title = state?.readError
     ? '분석 상태를 확인해 주세요'
     : job
-      ? titles[job.status]
+      ? manual && job.status === 'RUNNING' ? '저장된 가게 자료를 분석하고 있어요' : titles[job.status]
       : state?.loading
         ? '진행하던 분석을 확인하고 있어요'
         : previewConfirmed
           ? '분석 과정을 미리 확인해 보세요'
-          : '가게 정보를 연결하면 분석을 시작해요'
+          : manual ? '저장된 가게 자료를 분석할 준비를 해요' : '가게 정보를 연결하면 분석을 시작해요'
   return (
     <section className={styles.panel} aria-label="데이터 분석">
       <header className={styles.header}>
         <h1>{title}</h1>
         <p>
-          과거 자료가 있으면 최대 3년까지 불러와 분석해요. 실제 수집 기간은 연결한 곳에서 제공하는
-          범위에 따라 달라요.
+          {manual ? '이미 저장된 자료로 분석을 만들어요. 외부 계좌·POS 연결이나 새 자료 수집을 뜻하지 않아요.' : '과거 자료가 있으면 최대 3년까지 불러와 분석해요. 실제 수집 기간은 연결한 곳에서 제공하는 범위에 따라 달라요.'}
         </p>
       </header>
       <div className={styles.progress}>
@@ -178,11 +179,11 @@ function SyncView({
           <p>
             {previewConfirmed
               ? '선택한 연결 대상은 이 화면을 나가기 전까지 유지돼요. 시연 화면에서는 실제 연결·업로드·분석을 진행하지 않아요.'
-              : '아직 실제 거래정보와 연결되지 않았어요. 분석이 자동으로 시작되지는 않아요.'}
+              : manual ? '로그인하고 분석할 가게를 선택해 주세요. 분석은 자동으로 시작되지 않아요.' : '아직 실제 거래정보와 연결되지 않았어요. 분석이 자동으로 시작되지는 않아요.'}
           </p>
         )}
         {state && !state.loading && !state.readError && !job && (
-          <p>진행 중인 분석을 찾지 못했어요. 연결 화면에서 분석을 시작해 주세요.</p>
+          <p>{manual ? '진행 중인 분석을 찾지 못했어요. 아래 버튼으로 저장된 자료 분석을 시작할 수 있어요.' : '진행 중인 분석을 찾지 못했어요. 연결 화면에서 분석을 시작해 주세요.'}</p>
         )}
         {job?.status === 'QUEUED' && !state?.readError && (
           <p>요청을 접수했어요. 순서가 되면 분석을 시작해요.</p>

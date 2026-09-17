@@ -54,6 +54,106 @@ class OperatingProfileServiceTest {
 	@Autowired private JdbcTemplate jdbc;
 	@Autowired private StubTwinSnapshotPort twins;
 	@Autowired private javax.sql.DataSource dataSource;
+	@Autowired private com.ssafy.apseogage.simulation.run.application.SimulationJobIntake intake;
+	@Autowired private com.ssafy.apseogage.simulation.run.application.SimulationJobWorker worker;
+	@Autowired private com.ssafy.apseogage.simulation.card.application.ScenarioPreviewService preview;
+	@Autowired private tools.jackson.databind.ObjectMapper mapper;
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void frozenBaselineReachesBothSynchronousPathsAndPersistedCandidates(boolean autoPlace) {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		var body = service.evaluate(command(id, autoPlace, 1)).body();
+		assertThat(body.goalEvaluation().monthly()).hasSize(12);
+		assertThat(body.goalEvaluation().monthly().getFirst().baselineRevenue().won()).isEqualTo(2_000_000);
+		assertThat(body.goalEvaluation().monthly().getFirst().targetBalance().won()).isEqualTo(200_000);
+		assertThat(body.goalEvaluation().monthly().getLast().endingBalance().won()).isEqualTo(1_060_000);
+		if (autoPlace) assertFrozenOptimizationPersistence(version);
+	}
+
+	@Test
+	void frozenBaselineReachesAsynchronousSearchWinnerAndPersistedCandidates() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+				BUSINESS_ID, STORE_ID, id, com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
+				1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+				UUID.randomUUID().toString(), "frozen-optimization", null, 7L));
+		worker.dispatch(job.jobId());
+		assertFrozenOptimizationPersistence(version);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void frozenBaselineProducesSameGoalInPreviewAndNormalWorker(boolean withCard) {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version);
+		if (withCard) cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		var shown = preview.preview(new com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope(7L, BUSINESS_ID, STORE_ID),
+				id, 18L, 1L, 1L, "frozen-preview");
+		var json = mapper.valueToTree(shown.goalEvaluation());
+		assertThat(json.path("monthly").size()).isEqualTo(12);
+		assertThat(json.at("/monthly/0/baselineRevenue").asLong()).isEqualTo(2_000_000);
+		assertThat(json.at("/monthly/0/targetBalance").asLong()).isEqualTo(200_000);
+		assertThat(shown.monthly().getLast().endingBalance()).isEqualTo(withCard ? 1_060_000 : 1_000_000);
+		var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+				BUSINESS_ID, STORE_ID, id, com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.SIMULATION,
+				1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+				UUID.randomUUID().toString(), "frozen-normal", null, 7L));
+		worker.dispatch(job.jobId());
+		var saved = mapper.readTree(jdbc.queryForObject("SELECT profile_evaluation::text FROM simulation.simulation_result", String.class));
+		assertThat(saved.at("/monthly/0/baselineRevenue").asLong()).isEqualTo(2_000_000);
+		assertThat(saved.at("/monthly/0/targetBalance").asLong()).isEqualTo(200_000);
+		assertThat(saved.at("/monthly/11/endingBalance").asLong()).isEqualTo(shown.monthly().getLast().endingBalance());
+		var metadata = mapper.readTree(jdbc.queryForObject("SELECT input_snapshot::text FROM simulation.simulation_run", String.class));
+		assertThat(metadata.at("/baselineProvenance/asOf").asText()).isEqualTo("2026-03-02T00:00:00Z");
+		assertThat(metadata.at("/baselineProvenance/modelVersion").asText()).isEqualTo("fixture-model-v1");
+		assertThat(jdbc.queryForObject("SELECT reserve_source FROM simulation.simulation_result", String.class)).isEqualTo("BUSINESS_SETTING");
+	}
+
+	private void setFrozenPolicy(long version) {
+		jdbc.update("UPDATE simulation.scenario_version SET operating_policy = ?::jsonb WHERE scenario_version_id = ?",
+				mapper.writeValueAsString(keepReserve()), version);
+	}
+
+	private void assertFrozenOptimizationPersistence(long version) {
+		String goalJson = jdbc.queryForObject("SELECT goal_evaluation::text FROM simulation.optimization_run WHERE scenario_version_id = ?", String.class, version);
+		assertThat(goalJson).as("complete frozen denominators produce an evaluable winning placement").isNotNull();
+		var goal = mapper.readTree(goalJson);
+		assertThat(goal.at("/monthly/0/baselineRevenue").asLong()).isEqualTo(2_000_000);
+		assertThat(goal.at("/monthly/0/targetBalance").asLong()).isEqualTo(200_000);
+		assertThat(goal.at("/monthly/11/endingBalance").asLong()).isEqualTo(1_060_000);
+		// Expense denominator must reach search, not only winner evaluation: it makes the bonus MAX_REVENUE perspective evaluable.
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.optimization_candidate WHERE perspective = 'MAX_REVENUE'", Long.class)).isPositive();
+		var candidates = jdbc.queryForList("SELECT r.profile_evaluation::text FROM simulation.optimization_candidate c JOIN simulation.simulation_result r ON r.simulation_result_id = c.simulation_result_id WHERE c.perspective = 'KEEP_RESERVE'", String.class);
+		assertThat(candidates).isNotEmpty();
+		for (String candidate : candidates) {
+			assertThat(mapper.readTree(candidate).at("/monthly/0/baselineRevenue").asLong()).isEqualTo(2_000_000);
+			assertThat(mapper.readTree(candidate).at("/monthly/11/endingBalance").asLong()).isEqualTo(1_060_000);
+		}
+	}
+
+	private static CardSnapshot frozenRateCard() {
+		var card = autoPlacedCard("card_frozen", month(1), month(2));
+		var costRate = expense(100_000).toBuilder().effectId("eff_frozen_cost").effectType("COST_RATE")
+				.amount(null).valueType("RATE").unit("RATE").rate(new BigDecimal("0.10"))
+				.paymentTerms(null).effectRole("BUTTERFLY").periodAnchor("FIRST_EXECUTION").rateBasis("BASELINE_OPERATING_EXPENSE")
+				.changeCause("USER_ESTIMATE").displayOrder(1).build();
+		var salesRate = costRate.toBuilder().effectId("eff_frozen_sales").effectType("SALES_RATE")
+				.direction("IN").rateBasis("BASELINE_REVENUE").changeCause("SALES_VOLUME").displayOrder(2).build();
+		return card.toBuilder().effects(List.of(card.effects().getFirst(), costRate, salesRate)).build();
+	}
 
 	private JdbcOptimizationRunRepository runs;
 

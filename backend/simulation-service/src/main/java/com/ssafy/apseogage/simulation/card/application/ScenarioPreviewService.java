@@ -114,11 +114,13 @@ public class ScenarioPreviewService {
 		try {
 			// 기준 미래 = 카드 0장. 계획과 같은 메서드·같은 Twin Snapshot 으로 만든다 —
 			// 두 축이 다른 Snapshot 을 보면 diffFromBaseline 이 의미를 잃는다 (CLAUDE.md §6).
-			// baselineRevenue·baselineOperatingExpense 는 프로덕션에서 항상 null 이다 (OQ-031).
+			// Both evaluations share the same frozen revenue and operating-expense denominators.
 			baseline = OptimizationJobExecutor.computePlacement(
-					List.of(), projections.monthly(), policy, null, null);
+					List.of(), projections.monthly(), policy,
+					projections.baselineRevenue(), projections.baselineOperatingExpense());
 			plan = OptimizationJobExecutor.computePlacement(
-					resolve(stored), projections.monthly(), policy, null, null);
+					resolve(stored), projections.monthly(), policy,
+					projections.baselineRevenue(), projections.baselineOperatingExpense());
 		} catch (RuntimeException engineFailure) {
 			// 12개월 배열이 이 응답의 본문이다 — 만들지 못했으면 돌려줄 것이 없다.
 			log.warn("미리보기 계산 실패 scenarioVersionId={} twinVersion={} class={} message={}",
