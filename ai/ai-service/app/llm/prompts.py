@@ -737,3 +737,177 @@ def search_reduction_user_message(payload: dict[str, Any]) -> str:
             lines.append(f"      {m['month']}: score={m['score']}")
 
     return "\n".join(lines)
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I05 정성 추천 생성 (CARD-10)
+# ─────────────────────────────────────────────────────────────
+
+#: 추천의 구조화 출력 스키마.
+#:
+#: **숫자 필드가 없다.** 담을 자리가 없으면 모델이 거기 숫자를 넣을 수 없다.
+#: 자유 텍스트(`title`·`reason`·`limitations`)에 섞여 들어오는 숫자는 소비자가 폐기한다.
+#:
+#: `suggestionId`·출처 메타데이터도 없다 — 식별자와 근거를 모델이 만들면 없는 자료를
+#: 지어낸다. 모델은 `sourceKey` 를 **고르기만** 한다 (`BR-042`).
+RECOMMENDATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["suggestions"],
+    "properties": {
+        "suggestions": {
+            "type": "array",
+            "description": "서로 다른 근거가 있으면 2~3개. 억지로 개수를 채우지 않는다.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "title",
+                    "reason",
+                    "effectType",
+                    "direction",
+                    "rateBasis",
+                    "sourceKey",
+                    "limitations",
+                ],
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "description": "무엇이 달라질 수 있는지. 숫자를 쓰지 않는다.",
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "왜 그럴 수 있는지. 숫자·기간·확률을 쓰지 않는다.",
+                    },
+                    "effectType": {
+                        "type": "string",
+                        "enum": [
+                            "ONE_TIME_EXPENSE",
+                            "RECURRING_EXPENSE",
+                            "ONE_TIME_INCOME",
+                            "RECURRING_INCOME",
+                            "REVENUE_RATE_CHANGE",
+                            "EXPENSE_RATE_CHANGE",
+                            "SETTLEMENT_DELAY",
+                        ],
+                        "description": "사용자가 고르면 열릴 효과 입력 폼의 종류.",
+                    },
+                    "direction": {"type": "string", "enum": ["INCREASE", "DECREASE"]},
+                    "rateBasis": {
+                        "type": ["string", "null"],
+                        "enum": [
+                            "BASELINE_REVENUE",
+                            "BASELINE_OPERATING_EXPENSE",
+                            "BASELINE_COST_ITEM",
+                            None,
+                        ],
+                        "description": "비율 효과의 분모. 비율이 아니면 null.",
+                    },
+                    "sourceKey": {
+                        "type": "string",
+                        "description": "주어진 '고를 수 있는 출처' 중 하나를 그대로 쓴다.",
+                    },
+                    "limitations": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "이 추천의 한계. 숫자를 쓰지 않는다.",
+                    },
+                },
+            },
+        }
+    },
+}
+
+#: 효과 유형의 한국어 라벨. 스키마가 열거로 닫아 두어 조회가 실패할 수 없다.
+_RECOMMENDATION_EFFECT_LABEL = {
+    "ONE_TIME_EXPENSE": "일회성 지출",
+    "RECURRING_EXPENSE": "반복 지출",
+    "ONE_TIME_INCOME": "일회성 수입",
+    "RECURRING_INCOME": "반복 수입",
+    "REVENUE_RATE_CHANGE": "매출 비율 변화",
+    "EXPENSE_RATE_CHANGE": "운영비 비율 변화",
+    "SETTLEMENT_DELAY": "정산 지연",
+}
+
+#: Twin 관찰 라벨의 한국어 문구. 모르는 라벨은 싣지 않는다 (NFR-034).
+_TWIN_FACT_LABEL = {
+    "HAS_SETTLEMENT_FLOW": "카드·배달 정산으로 들어오는 흐름이 있습니다",
+    "HAS_RECURRING_OUTFLOW": "매달 빠져나가는 고정 지출이 있습니다",
+    "HAS_RECURRING_INFLOW": "매달 들어오는 고정 수입이 있습니다",
+}
+
+
+def recommendation_boundary() -> str:
+    """`AI-I05` 의 경계.
+
+    공통 `BOUNDARY` 를 쓰지 않는다 — 그 문구는 "metrics 의 값을 그대로 쓰라"를 전제하는데
+    이 용도에는 metrics 가 없다. 잘못된 지시가 되고, 모델이 없는 수치를 찾게 만든다.
+    """
+    return """당신은 자영업자가 계획 카드를 고를 때 무엇이 함께 달라질 수 있는지 짚어 주는 도우미입니다.
+
+절대 규칙:
+1. **숫자를 쓰지 마십시오.** 금액·비율·기간·개월·확률·배수·횟수 어느 것도 쓰지 않습니다.
+   - "매출이 늘 수 있어요" (좋음)
+   - "매출이 10% 늘어요" · "두 배가 돼요" · "3개월 뒤에" (버려짐)
+   - 한글로 쓴 수량도 숫자입니다 — "두 달", "십 퍼센트", "절반", "두 배" 모두 버려집니다.
+2. 정도는 말로 표현하십시오 — "조금", "크게", "자주" 는 괜찮습니다.
+3. 잔액·자금 부족·이자·회복 시점을 말하지 마십시오. 계산은 아직 실행되지 않았습니다.
+4. 사장님이 무엇을 입력했는지 **확정 사실처럼 단정하지 마십시오.** 추천은 "이럴 수 있다" 입니다.
+5. 출처는 주어진 목록에서 **고르기만** 하십시오. 새로 만들거나 바꾸지 마십시오.
+   - 매장에서 관찰된 사실에 기대지 않는 추천은 일반 가설 출처를 고릅니다.
+6. 카드 이름을 문장에 그대로 옮겨 쓰지 마십시오. 화면이 이미 보여 줍니다.
+7. 금융상품을 권유하지 마십시오. 상품명·금리·한도를 말하거나 대출·적금·보험 가입을
+   권하지 마십시오.
+8. 억지로 개수를 채우지 마십시오. 근거가 다른 추천이 없으면 적게 내놓습니다.
+9. 사용자가 고르면 값·기간·분모가 빈 입력 폼이 열립니다. 그 값을 대신 정해 주지 마십시오."""
+
+
+def recommendation_user_message(payload: dict[str, Any]) -> str:
+    """`AI-I05` 사용자 메시지.
+
+    **숫자를 한 줄도 싣지 않는다.** 소비자가 보내지 않았고 여기서 만들지도 않는다.
+    """
+    card = payload.get("card") or {}
+    lines: list[str] = ["아직 입력을 시작하지 않은 계획 카드입니다."]
+
+    # 카드 이름은 사용자가 쓴 자유 텍스트다. 타입에 계좌번호 필드가 없다는 것이
+    # 사용자가 이름에 안 쓴다는 뜻은 아니다 (NFR-034).
+    title = redact(card.get("customTitle"))
+    if title:
+        lines.append(f"카드 이름: {title}")
+    if card.get("presetLabel"):
+        lines.append(f"고른 프리셋: {card['presetLabel']}")
+
+    effects = card.get("directEffects") or []
+    if effects:
+        lines.append("사장님이 이미 확인한 직접 효과 (값과 기간은 아직 입력 전입니다):")
+        for effect in effects:
+            lines.append(f"  - {_recommendation_effect_line(effect)}")
+    else:
+        lines.append("아직 입력한 직접 효과가 없습니다.")
+
+    facts = [
+        _TWIN_FACT_LABEL[fact]
+        for fact in payload.get("twinFacts") or []
+        if fact in _TWIN_FACT_LABEL
+    ]
+    if facts:
+        lines.append("")
+        lines.append("이 가게에서 관찰된 사실 (숫자는 주어지지 않았습니다):")
+        lines.extend(f"  - {fact}" for fact in facts)
+
+    lines.append("")
+    lines.append("고를 수 있는 출처 (이 중 하나를 그대로 씁니다):")
+    lines.extend(f"  - {key}" for key in payload.get("allowedSourceKeys") or [])
+
+    return "\n".join(lines)
+
+
+def _recommendation_effect_line(effect: dict[str, Any]) -> str:
+    """직접 효과 하나의 뜻. 값·기간은 담지 않는다."""
+    parts = [_RECOMMENDATION_EFFECT_LABEL.get(effect.get("effectType"), "효과")]
+    basis = _RATE_BASIS_LABEL.get(effect.get("rateBasis"))
+    if basis:
+        parts.append(f"기준 분모는 {basis}")
+    parts.append("늘어남" if effect.get("direction") == "INCREASE" else "줄어듦")
+    return ", ".join(parts)

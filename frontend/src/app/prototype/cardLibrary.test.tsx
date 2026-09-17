@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { renderPrototype } from './renderPrototype'
@@ -21,6 +21,43 @@ const openPick = () => {
 const amountInput = () => screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' })
 
 describe('S15P21A308-302 / FE-012 카드 라이브러리', () => {
+  it('추천은 확인한 직접 효과만 받고 사용자 확인 후 화면 초안에 남는다', async () => {
+    const user = userEvent.setup()
+    const changes = vi.fn()
+    const recommender = vi.fn(async () => ({ available: true,
+      basis: { twinVersion: 14, dataAsOf: '2026-09-08T01:00:00Z' }, limitations: [],
+      suggestions: [{ suggestionId: 'suggestion_01', title: '주문 증가 가설', reason: '업무 여력이 늘 수 있어요',
+        effectType: 'REVENUE_RATE_CHANGE', direction: 'INCREASE', rateBasis: 'BASELINE_REVENUE',
+        sourceRefs: [], limitations: [] }],
+    }))
+    const SimPick = prototypeWindow.SimPick
+    const props = { picked: ['직원 채용'], amounts: { '직원 채용': -280 }, onDraftChange: changes,
+      recommendationContext: { businessId: 'b', storeId: 's', twinVersion: 14 }, recommender }
+    const view = render(<SimPick {...props} />)
+    await user.click(screen.getAllByRole('button', { name: '직원 채용' }).at(-1)!)
+    await user.click(screen.getByRole('button', { name: '추천 받기' }))
+    expect(recommender.mock.lastCall).toEqual([expect.objectContaining({ directEffects: [] })])
+    await user.click(screen.getAllByTitle('금액 고치기')[0]!)
+    await user.clear(amountInput())
+    await user.type(amountInput(), '250{Enter}')
+    await user.click(screen.getByRole('button', { name: '추천 받기' }))
+    expect(recommender.mock.lastCall).toEqual([expect.objectContaining({
+      directEffects: [{ effectType: 'RECURRING_EXPENSE', direction: 'INCREASE', rateBasis: null }],
+    })])
+    await user.click(await screen.findByRole('button', { name: '주문 증가 가설 효과 입력' }))
+    const form = within(screen.getByRole('form', { name: '추천 효과 입력' }))
+    await user.type(form.getByLabelText('변화율 (%)'), '5')
+    await user.type(form.getByLabelText('실행 후 시작 (개월)'), '0')
+    await user.type(form.getByLabelText('적용 기간 (개월)'), '2')
+    await user.click(form.getByRole('checkbox'))
+    await user.click(form.getByRole('button', { name: '초안에 반영' }))
+    const pickState = changes.mock.lastCall![2]
+    expect(Object.values(pickState.recommendationDrafts)).toEqual([[expect.objectContaining({ value: .05, confirmedByUser: true })]])
+    view.unmount()
+    render(<SimPick {...props} draftState={pickState} />)
+    expect(screen.getByText('확인한 효과 초안 1개 · 서버 저장 전')).toBeInTheDocument()
+  })
+
   it('전체 탭이 있고, 매장 업종(카페) 카드가 공통 카드와 함께 보인다 (FR-SCN-025)', async () => {
     const user = openPick()
     await user.click(screen.getByRole('button', { name: /^전체/ }))

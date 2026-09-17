@@ -213,6 +213,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/card-effect-recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 카드 나비효과 정성 추천 (CARD-10)
+         * @description 선택한 카드와 권한이 확인된 매장 맥락으로 예상되는 변화의 이유를 제안한다. CARD-09 가 입력 완료 후 요약이라면 이쪽은 입력 전 후보 안내다. AI 장애·타임아웃·검증 실패는 200 + status=UNAVAILABLE 이며, 직접 입력과 카드 저장 경로는 그대로 쓸 수 있다. 추천을 고르는 것만으로 카드가 생기지 않는다.
+         */
+        post: operations["recommend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/ai/questions": {
         parameters: {
             query?: never;
@@ -1180,6 +1200,46 @@ export interface components {
         CardImpactSummaryResponse: {
             status?: string;
             summary?: string;
+            limitations?: string[];
+        };
+        CardRecommendationEffect: {
+            effectType?: string;
+            direction?: string;
+            rateBasis?: string;
+        };
+        CardRecommendationRequest: {
+            presetId?: string;
+            customTitle?: string;
+            directEffects?: components["schemas"]["CardRecommendationEffect"][];
+            /** Format: int32 */
+            twinVersion?: number;
+            useExternalContext?: boolean;
+        };
+        CardRecommendationContext: {
+            /** Format: int32 */
+            twinVersion?: number;
+            dataAsOf?: string;
+        };
+        CardRecommendationResponse: {
+            status?: string;
+            context?: components["schemas"]["CardRecommendationContext"];
+            suggestions?: components["schemas"]["CardRecommendationSuggestion"][];
+            limitations?: string[];
+        };
+        CardRecommendationSourceRef: {
+            type?: string;
+            referenceId?: string;
+            label?: string;
+            asOf?: string;
+        };
+        CardRecommendationSuggestion: {
+            suggestionId?: string;
+            title?: string;
+            reason?: string;
+            effectType?: string;
+            direction?: string;
+            rateBasis?: string;
+            sourceRefs?: components["schemas"]["CardRecommendationSourceRef"][];
             limitations?: string[];
         };
         AiChatQuestionBasis: {
@@ -3544,6 +3604,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardImpactSummaryResponse"];
+                };
+            };
+        };
+    };
+    recommend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardRecommendationRequest"];
+            };
+        };
+        responses: {
+            /** @description 추천 결과 또는 비가용 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 카드·직접 입력 형식 위반 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 매장 없음 또는 접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 외부 자료 이용 동의 없음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 공통 AI 요청 제한 초과 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
                 };
             };
         };
