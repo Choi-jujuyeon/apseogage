@@ -4,6 +4,7 @@ import com.ssafy.apseogage.simulation.ai.explanation.domain.ExplanationSafeConte
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultFacts;
 import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
+import com.ssafy.apseogage.simulation.ai.summary.application.LimitationsFilter;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
@@ -214,7 +215,9 @@ public class ResultExplanationService {
 					found.resultPublicId(), SummaryStatus.VERIFIED,
 					draft.when(), draft.howMuch(), draft.whatIf(),
 					found.causes(), found.basis(),
-					draft.limitations(),
+					// 모델이 규칙을 지켰다는 보고는 사장님이 읽고 할 일이 없다
+					// (S15P21A308-456). 프롬프트로 한 번, 여기서 한 번 막는다.
+					LimitationsFilter.clean(draft.limitations()),
 					noticeFor(found, null), verification);
 		}
 
