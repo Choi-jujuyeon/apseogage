@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.transaction.application.ClassificationRuleQuery;
 import java.time.OffsetDateTime;
@@ -14,6 +15,7 @@ import java.time.OffsetDateTime;
  *                   {@code created_by_user_id}(사람)와 다른 값이다
  * @param revertible 저장하지 않고 파생한다. 저장하면 규칙 상태와 어긋난다
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record ClassificationRuleResponse(
 		String ruleId,
 		String counterpartyPattern,

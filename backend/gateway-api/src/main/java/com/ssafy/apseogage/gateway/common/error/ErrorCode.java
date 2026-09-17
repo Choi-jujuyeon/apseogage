@@ -14,6 +14,12 @@ import org.springframework.http.HttpStatus;
  * 스택 트레이스, 테이블명, 내부 용어를 넣지 않는다.
  */
 public enum ErrorCode {
+	INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "조회 기간을 확인해 주세요."),
+	TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND, "거래를 찾을 수 없습니다."),
+	RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),
+	CLASSIFICATION_SCOPE_CHANGED(HttpStatus.CONFLICT, "적용 대상이 변경되었습니다. 다시 확인해 주세요."),
+	TRANSACTION_LOCKED(HttpStatus.CONFLICT, "다른 변경이 진행 중입니다. 다시 확인해 주세요."),
+	RULE_NOT_REVERTIBLE(HttpStatus.CONFLICT, "되돌릴 수 없는 규칙입니다."),
 
 	// ─────────────────────────────────────────────────────────
 	// 공통 (규약 §8.2)
