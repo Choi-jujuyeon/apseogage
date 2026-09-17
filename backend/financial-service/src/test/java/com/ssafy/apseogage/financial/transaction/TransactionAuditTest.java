@@ -114,7 +114,7 @@ class TransactionAuditTest {
 		assertThat(found.transformation()).isNotNull();
 		assertThat(found.transformation().normalizerId())
 				.isEqualTo(NormalizationRule.BANK_TRANSACTION.name());
-		assertThat(found.transformation().mappingVersion()).isEqualTo(1);
+		assertThat(found.transformation().mappingVersion()).isEqualTo(2);
 	}
 
 	@Test
