@@ -4,6 +4,7 @@ import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource;
 import com.ssafy.apseogage.simulation.ai.commercialarea.domain.YearQuarter;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.SourceType;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
 import java.time.LocalDate;
@@ -39,11 +40,16 @@ public class ChatMetricAssembler {
 	 * @param limitations <b>Backend 가 판정한</b> 한계. AI 가 만든 문구와 섞지 않고 따로
 	 *                    둔다 — 이쪽은 사실이고 저쪽은 생성물이라 신뢰도가 다르다
 	 */
+	/**
+	 * @param sourceIdsByMetric 지표 코드 → 그 지표가 <b>실제로 온</b> 출처 ID
+	 *                          ({@code S15P21A308-454}). 파생 지표는 둘을 가리킨다
+	 */
 	public record Assembled(
 			List<SummaryMetric> metrics,
 			List<SummaryTimepoint> timepoints,
 			List<AnswerSource> sources,
-			List<String> limitations) {
+			List<String> limitations,
+			Map<String, List<String>> sourceIdsByMetric) {
 
 		public boolean isEmpty() {
 			return metrics.isEmpty();
@@ -88,6 +94,11 @@ public class ChatMetricAssembler {
 		List<AnswerSource> sources = new ArrayList<>();
 		List<String> limitations = new ArrayList<>();
 
+		// 지표가 어느 출처에서 왔는지 기록한다. 예전에는 응답이 모든 지표에 모든
+		// 출처를 붙여 "현재 현금 잔액 · 내 가게 · 계획 계산 결과" 처럼 틀린 출처가
+		// 나갔다 — FR-AI-018 이 요구하는 구분이 되지 않았다 (S15P21A308-454).
+		Map<String, List<String>> sourceIdsByMetric = new LinkedHashMap<>();
+
 		// 파생 지표는 Tool 두 개의 결과가 모두 있어야 만들 수 있는데 ToolExecutor 는
 		// 각 Tool 을 독립 실행한다. 그래서 여기서 붙잡아 뒀다가 루프 뒤에 합친다.
 		Map<String, Object> storePayload = null;
@@ -105,13 +116,13 @@ public class ChatMetricAssembler {
 
 			if (result.toolCode() == ToolCode.STORE_FINANCIAL_READ) {
 				storePayload = result.payload();
-				metrics.addAll(storeMetrics(result.payload()));
+				attribute(sourceIdsByMetric, storeMetrics(result.payload()), sourceId, metrics);
 				if (itemsUnclassified(result.payload())) {
 					limitations.add(UNCLASSIFIED_ITEMS);
 				}
 				sources.add(AnswerSource.store(sourceId, result.basis().twinVersion()));
 			} else if (result.toolCode() == ToolCode.SIMULATION_RESULT_READ) {
-				metrics.addAll(planMetrics(result.payload()));
+				attribute(sourceIdsByMetric, planMetrics(result.payload()), sourceId, metrics);
 				timepoints.addAll(planTimepoints(result.payload()));
 				sources.add(AnswerSource.plan(sourceId, "계획 계산 결과",
 						text(result.payload().get("resultId")), result.basis().scenarioVersion()));
@@ -137,7 +148,8 @@ public class ChatMetricAssembler {
 					continue;
 				}
 				areaPayload = result.payload();
-				metrics.addAll(commercialAreaMetrics(result.payload()));
+				attribute(sourceIdsByMetric, commercialAreaMetrics(result.payload()),
+						sourceId, metrics);
 				sources.add(AnswerSource.commercialArea(
 						sourceId, scopeLabel(result.payload()), evidence));
 				limitations.add(PERCENTILE_UNAVAILABLE);
@@ -153,10 +165,19 @@ public class ChatMetricAssembler {
 		SummaryMetric ratio = compareToArea(storePayload, areaPayload);
 		if (ratio != null) {
 			metrics.add(ratio);
+			// 파생 지표는 두 근거가 모두 있어야 나온다. 둘 다 가리키는 것이 사실이다.
+			List<String> both = new ArrayList<>();
+			for (AnswerSource source : sources) {
+				if (source.type() == SourceType.STORE || source.type() == SourceType.EXTERNAL) {
+					both.add(source.sourceId());
+				}
+			}
+			sourceIdsByMetric.put(ratio.code(), List.copyOf(both));
 		}
 
 		return new Assembled(List.copyOf(metrics), List.copyOf(timepoints),
-				List.copyOf(sources), List.copyOf(limitations));
+				List.copyOf(sources), List.copyOf(limitations),
+				Map.copyOf(sourceIdsByMetric));
 	}
 
 	// -- 외부 상권 -----------------------------------------------------------
@@ -448,6 +469,7 @@ public class ChatMetricAssembler {
 	 */
 	private static List<SummaryTimepoint> planTimepoints(Map<String, Object> payload) {
 		Map<String, String> labels = new LinkedHashMap<>();
+		labels.put("minimumBalanceAt", "잔액이 가장 낮아지는 시점");
 		labels.put("firstCashGapAt", "첫 자금 부족 시점");
 		labels.put("firstReserveBreachAt", "첫 최소 유지 잔액 위반 시점");
 		labels.put("cashGapRecoveryAt", "자금 부족 회복 시점");
@@ -462,6 +484,16 @@ public class ChatMetricAssembler {
 					screamingSnake(entry.getKey()), entry.getValue(), date(payload.get(entry.getKey()))));
 		}
 		return out;
+	}
+
+	/** 지표를 목록에 넣으면서 어느 출처에서 왔는지 기록한다. */
+	private static void attribute(Map<String, List<String>> index,
+			List<SummaryMetric> produced, String sourceId, List<SummaryMetric> into) {
+
+		for (SummaryMetric metric : produced) {
+			into.add(metric);
+			index.put(metric.code(), List.of(sourceId));
+		}
 	}
 
 	/** {@code firstCashGapAt} → {@code FIRST_CASH_GAP_AT}. */

@@ -48,6 +48,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			SELECT r.public_id               AS result_public_id,
 			       r.risk_verdict            AS risk_verdict,
 			       r.minimum_balance         AS minimum_balance,
+			       r.minimum_balance_at      AS minimum_balance_at,
 			       r.maximum_shortfall       AS maximum_shortfall,
 			       r.safety_margin           AS safety_margin,
 			       r.ending_balance          AS ending_balance,
@@ -131,6 +132,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 						rs.getString("result_public_id"),
 						rs.getString("risk_verdict"),
 						rs.getLong("minimum_balance"),
+						offsetDateTime(rs, "minimum_balance_at"),
 						rs.getLong("maximum_shortfall"),
 						rs.getLong("safety_margin"),
 						rs.getLong("ending_balance"),
@@ -154,6 +156,7 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 		payload.put("resultId", row.resultPublicId());
 		payload.put("riskVerdict", row.riskVerdict());
 		payload.put("minimumBalance", row.minimumBalance());
+		payload.put("minimumBalanceAt", row.minimumBalanceAt());
 		payload.put("maximumShortfall", row.maximumShortfall());
 		payload.put("safetyMargin", row.safetyMargin());
 		payload.put("endingBalance", row.endingBalance());
@@ -198,6 +201,13 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			String resultPublicId,
 			String riskVerdict,
 			long minimumBalance,
+			/**
+			 * 최저 잔액을 찍는 시점 ({@code S15P21A308-454}).
+			 *
+			 * <p>DB 에 있는데 조회하지 않고 있었다. 그래서 "잔액이 언제 가장 낮아?" 에
+			 * 답할 근거가 없었고, 모델이 다른 시점을 끌어다 쓰면 교차검증이 폐기했다.
+			 */
+			OffsetDateTime minimumBalanceAt,
 			long maximumShortfall,
 			long safetyMargin,
 			long endingBalance,

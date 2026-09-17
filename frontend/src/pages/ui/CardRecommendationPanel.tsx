@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createCard10Recommender, unavailableRecommender } from '@/features/card-library'
+import { useState } from 'react'
+import { SOURCE_LABELS, useRecommendation } from '@/features/card-library'
 import type { ClassifierContext } from '@/features/card-library'
 import type { CardRecommender } from '@/features/card-library'
-import { IDLE_RECOMMENDATION, beginRecommendation, resolveRecommendation } from '@/features/card-library'
 import type { EffectSuggestion } from '@/features/card-library'
 import { confirmRecommendationDraft, suggestionUnit } from '@/features/card-library'
 import type { ConfirmedRecommendationDraft, RecommendationFormInput } from '@/features/card-library'
@@ -17,7 +16,6 @@ interface Props {
   onConfirm: (draft: ConfirmedRecommendationDraft) => void
 }
 
-const sourceLabels = { PRESET: '프리셋 가설', STORE: '내 가게 데이터', GENERAL: '일반 가설' }
 const typeLabels: Record<EffectSuggestion['effectType'], string> = {
   ONE_TIME_EXPENSE: '일회 지출', RECURRING_EXPENSE: '반복 지출', ONE_TIME_INCOME: '일회 수입',
   RECURRING_INCOME: '반복 수입', REVENUE_RATE_CHANGE: '매출 비율 변화',
@@ -32,35 +30,21 @@ export function CardRecommendationPanel(props: Props) {
 }
 
 function RecommendationContent({ context, presetId, title, directEffects, recommender, onConfirm }: Props) {
-  const call = useMemo(() => recommender ?? (context ? createCard10Recommender(context) : unavailableRecommender),
-    [recommender, context])
-  const [state, setState] = useState(IDLE_RECOMMENDATION)
+  /* 요청 구동은 features/card-library 의 훅이 한다 — 나비효과 모달과 같은 절차를 쓴다. */
+  const { state, request: ask, unavailable: noSource } = useRecommendation({
+    context, recommender, presetId, title, directEffects,
+  })
   const [selected, setSelected] = useState<EffectSuggestion | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
-  const sequence = useRef(0)
-  const pending = useRef<AbortController | null>(null)
   const [form, setForm] = useState<RecommendationFormInput>({
     value: '', direction: 'INCREASE', rateBasis: '', startOffsetMonths: '', durationMonths: '', confirmed: false,
   })
-  useEffect(() => () => { pending.current?.abort() }, [])
   const request = async () => {
-    pending.current?.abort()
-    const controller = new AbortController()
-    pending.current = controller
-    const id = ++sequence.current
     setSelected(null)
     setSaved(false)
     setError(null)
-    setState(s => beginRecommendation(s, {
-      card: presetId ?? title, effects: directEffects.map(e => JSON.stringify(e)), twinVersion: context?.twinVersion ?? 0,
-    }, id))
-    try {
-      const result = await call({ presetId, customTitle: presetId ? null : title, directEffects, signal: controller.signal })
-      if (!controller.signal.aborted) setState(s => resolveRecommendation(s, id, result))
-    } catch {
-      if (!controller.signal.aborted) setState(s => resolveRecommendation(s, id, null))
-    }
+    await ask()
   }
   const choose = (suggestion: EffectSuggestion) => {
     setSelected(suggestion)
@@ -73,7 +57,7 @@ function RecommendationContent({ context, presetId, title, directEffects, recomm
     setForm(s => ({ ...s, ...patch, confirmed: false }))
     setError(null)
   }
-  const unavailable = !context && !recommender || state.status === 'UNAVAILABLE_BASIS'
+  const unavailable = noSource || state.status === 'UNAVAILABLE_BASIS'
   const unit = selected ? suggestionUnit(selected.effectType) : 'KRW'
   return <section className={styles.panel} aria-label={`${title} 나비효과 추천`}>
     <h3>어떤 변화가 생길 수 있을까요?</h3>
@@ -81,12 +65,12 @@ function RecommendationContent({ context, presetId, title, directEffects, recomm
     {unavailable && <p role="status">매장 기준 정보를 확인할 수 없어요. 매장 연결을 확인해 주세요. 카드 금액은 계속 직접 입력할 수 있어요.</p>}
     {state.status === 'UNAVAILABLE_AI' && <p role="status">지금은 추천을 만들지 못했어요. 잠시 후 다시 시도하거나 직접 입력해 주세요.</p>}
     {state.status === 'REQUESTING' && <p role="status">추천을 확인하고 있어요.</p>}
-    <button type="button" disabled={(!context && !recommender) || state.status === 'REQUESTING'} onClick={request}>추천 받기</button>
+    <button type="button" disabled={noSource || state.status === 'REQUESTING'} onClick={request}>추천 받기</button>
     {state.basis && <p>근거 버전 {state.basis.twinVersion} · {state.basis.dataAsOf}</p>}
     {state.status === 'AVAILABLE' && <ul>{state.suggestions.map(suggestion => <li key={suggestion.suggestionId}>
       <h4>{suggestion.title}</h4><p>{suggestion.reason}</p>
       <ul>{suggestion.sourceRefs.map((ref, i) => <li key={i}>
-        {sourceLabels[ref.type]}{ref.label ? ` · ${ref.label}` : ''}{ref.asOf ? ` · ${ref.asOf}` : ''}
+        {SOURCE_LABELS[ref.type]}{ref.label ? ` · ${ref.label}` : ''}{ref.asOf ? ` · ${ref.asOf}` : ''}
       </li>)}</ul>
       {suggestion.limitations.map((text, i) => <p key={i}>{text}</p>)}
       <button type="button" onClick={() => choose(suggestion)}>{suggestion.title} 효과 입력</button>

@@ -1933,7 +1933,7 @@ GET .../simulation-results/{simulationResultId}
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
 | answer | 답변 본문. 검증 실패로 폐기되면 null | string |
-| answerStatus | 교차검증 결과. `VERIFIED` / `DISCARDED` / `UNAVAILABLE` | enum |
+| answerStatus | 교차검증 결과. `VERIFIED` / `DISCARDED` / `UNAVAILABLE`. 대화 답변은 항상 `VERIFIED`이고 `metrics`가 비어 있다 | enum |
 | metrics | 답변 숫자 요약. 숫자가 없으면 빈 배열 | array&lt;object&gt; |
 | metrics[].code / label | 안정적인 지표 코드와 표시 이름 | string |
 | metrics[].value / unit | Tool에서 검증한 값과 `KRW` / `PERCENT` / `COUNT` / `DAYS` | number / enum |
@@ -2027,6 +2027,30 @@ GET .../simulation-results/{simulationResultId}
 | **합계 예산** | **40초** |
 
 **전체** 예산을 초과하면 `503 AI_UNAVAILABLE`에 `Retry-After`를 붙여 반환한다. 부분 결과를 억지로 만들지 않는다.
+
+#### 대화 답변 — 근거 데이터를 쓰지 않는 답 (`S15P21A308-453`)
+
+`AI-11`은 답변을 두 종류로 만든다.
+
+| | **데이터 답변** | **대화 답변** |
+| --- | --- | --- |
+| 예 | "저번달 매출은?" | "안녕하세요", "뭘 도와줄 수 있어?" |
+| `metrics`·`sources` | 조회 결과 | **빈 배열** |
+| 검증 | 숫자가 `metrics`와 다르면 폐기 | **숫자·날짜가 하나라도 있으면 폐기** |
+| `answerStatus` | `VERIFIED` / `DISCARDED` / `UNAVAILABLE` | `VERIFIED` |
+
+**판정 방향이 반대다.** 대화 답변은 아무것도 조회하지 않았으므로 문장에 나타난 금액·날짜는 전부 지어낸 것이다. 그래서 숫자를 한 글자도 쓰지 않는 것이 이 종류의 정의이자 안전장치다 — 금액을 말할 수 없으면 금융 판단을 할 수 없다 (`CLAUDE.md` §7). 수치 없는 판단("안전합니다")도 같은 이유로 막는다.
+
+> [!IMPORTANT]
+> **데이터 답변의 "숫자 없는 문장은 통과시키지 않는다" 규칙은 그대로다.** 대화 답변은 그 규칙의 예외가 아니라 다른 종류의 답변이다. `VerificationResult.passed()`는 바뀌지 않았다.
+
+**새 `answerStatus` 값을 만들지 않는다.** 화면이 하는 일이 같다 — 본문을 그리고 후속 질문을 보여 준다 (`OQ-016`이 두 API의 상태값을 일부러 통일한 것과 같은 이유). `metrics`가 비어 있다는 사실로 구분할 수 있다.
+
+**"무엇을 도와줄 수 있는지"는 서버가 답한다.** 내용은 `capabilities[]`에서 나오고 LLM은 문장만 만든다. 모델에게 맡기면 없는 기능을 지어내고, 사장님은 그 말을 믿고 헛걸음한다. 쓸 수 있는 근거가 바뀌면 답도 따라 바뀐다.
+
+**분류는 `AI-I01`이 한다.** 같은 호출에 필드 하나가 늘 뿐이라 추가 비용이 없다. **애매하면 데이터 답변으로 기울인다** — 손해가 비대칭이기 때문이다. 데이터로 잘못 분류하면 지금까지의 동작과 같지만, 반대로 잘못 가면 근거 없이 판단을 말하게 된다. `"이번 달 괜찮아?"`는 대화가 아니라 데이터다.
+
+**LLM이 실패해도 답한다.** 같은 재료로 서버가 템플릿 문장을 만든다. 인사에 실패하는 챗봇은 고장 난 것으로 보인다.
 
 다만 LLM 단계만 실패·초과하고 예산이 남아 있으면 `200` + `answerStatus=UNAVAILABLE`로 **조회한 수치는 돌려준다** (`OQ-016`). 수치는 이미 손에 있으므로 버릴 이유가 없다.
 

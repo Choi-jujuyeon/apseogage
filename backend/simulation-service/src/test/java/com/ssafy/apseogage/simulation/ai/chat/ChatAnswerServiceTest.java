@@ -10,6 +10,11 @@ import com.ssafy.apseogage.simulation.ai.chat.application.ChatMetricAssembler;
 import com.ssafy.apseogage.simulation.ai.chat.application.ResponseBudget;
 import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerStatus;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
+import com.ssafy.apseogage.simulation.ai.chat.application.ConversationalAnswerComposer;
+import com.ssafy.apseogage.simulation.ai.chat.application.ConversationalAnswerGuard;
+import com.ssafy.apseogage.simulation.ai.chat.application.ConversationalNarrator;
+import com.ssafy.apseogage.simulation.ai.chat.application.CapabilityResolver;
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatIntent;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
 import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
@@ -21,6 +26,8 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityReason;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityStatus;
+import com.ssafy.apseogage.simulation.ai.toolgateway.application.ToolRegistry;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ReadOnlyTool;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
@@ -115,7 +122,7 @@ class ChatAnswerServiceTest {
 		for (ToolCode code : codes) {
 			calls.add(ToolCallRequest.of(code, Map.of("from", "2026-08-01", "to", "2026-08-31")));
 		}
-		return (q, available) -> new AnswerPlanner.Plan(calls, false, false);
+		return (q, available) -> new AnswerPlanner.Plan(calls, false, ChatIntent.DATA);
 	}
 
 	/** 지정한 문장을 순서대로 내는 Narrator. 호출 횟수를 센다. */
@@ -153,6 +160,41 @@ class ChatAnswerServiceTest {
 				executor,
 				new ChatMetricAssembler(),
 				new SummaryVerifier(new FigureExtractor()),
+				new SafetyPolicyGuard(),
+				composer(null),
+				new FigureExtractor());
+	}
+
+	/** Tool 이 등록된 Registry. CapabilityResolver 가 가용 판정에 쓴다. */
+	private static ToolRegistry registryWith(ToolCode... codes) {
+		List<ReadOnlyTool> tools = java.util.Arrays.stream(codes)
+				.map(code -> (ReadOnlyTool) new ReadOnlyTool() {
+					@Override
+					public ToolCode code() {
+						return code;
+					}
+
+					@Override
+					public Map<String, Object> read(
+							AiRequestContext context, Map<String, String> params) {
+						return Map.of();
+					}
+				})
+				.toList();
+		return new ToolRegistry(tools);
+	}
+
+	/**
+	 * 대화 답변 조립기 ({@code S15P21A308-453}).
+	 *
+	 * <p>{@code narrator} 가 {@code null} 이면 템플릿으로 답한다 — LLM 없이도
+	 * 인사가 실패하지 않는다는 것이 이 경로의 요구사항이다.
+	 */
+	private static ConversationalAnswerComposer composer(ConversationalNarrator narrator) {
+		return new ConversationalAnswerComposer(
+				new CapabilityResolver(registryWith(ToolCode.STORE_FINANCIAL_READ)),
+				Optional.ofNullable(narrator),
+				new ConversationalAnswerGuard(new FigureExtractor()),
 				new SafetyPolicyGuard());
 	}
 
@@ -521,7 +563,7 @@ class ChatAnswerServiceTest {
 		@DisplayName("422 QUESTION_OUT_OF_SCOPE 다 — 답변을 만들어 주지 않는다")
 		void rejected() {
 			AnswerPlanner outOfScope = (q, available) ->
-					new AnswerPlanner.Plan(List.of(), false, true);
+					new AnswerPlanner.Plan(List.of(), false, ChatIntent.OUT_OF_SCOPE);
 
 			assertThatThrownBy(() -> service(outOfScope,
 					new ScriptedNarrator(new GeneratedSummary("x", List.of(), List.of())),

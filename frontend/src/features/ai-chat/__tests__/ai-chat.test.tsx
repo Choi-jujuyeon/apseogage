@@ -6,7 +6,7 @@ import { useSelectedBusiness } from '@/features/business'
 import '@/entities/prototype-data'
 import '@/pages'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
-import { externalEvidence } from '../PrototypeAiChat'
+import { externalEvidence, sourceLink } from '../PrototypeAiChat'
 
 let client: QueryClient
 const context = {
@@ -37,6 +37,7 @@ const answer = {
       unit: 'KRW',
       period: { from: '2026-08-01', to: '2026-08-31' },
       sourceIds: ['src_1'],
+      cited: true,
     },
   ],
   sources: [
@@ -433,4 +434,104 @@ it('adds no evidence line to internal sources', () => {
       navigation: null,
     }),
   ).toBeNull()
+})
+
+// ── 인용한 수치를 먼저 보인다 (S15P21A308-454) ────────────────────
+
+it('shows only the figures the answer cited, and unfolds the rest on demand', async () => {
+  // 조회한 것을 모두 그리면 "이번 달 남는 돈 얼마야" 에 최저 잔액·안전마진까지
+  // 카드로 떠서 무엇이 답이고 무엇이 곁다리인지 알 수 없었다.
+  const withExtras = {
+    ...answer,
+    answer: '현재 현금 잔액은 1,234,567원입니다.',
+    metrics: [
+      answer.metrics[0],
+      {
+        code: 'SAFETY_MARGIN',
+        label: '안전마진',
+        value: -400000,
+        unit: 'KRW',
+        period: { from: '2026-09-01', to: '2027-08-31' },
+        sourceIds: ['src_1'],
+        cited: false,
+      },
+    ],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : withExtras))
+  signIn()
+  await ask()
+
+  expect(await screen.findByText('확정 순현금흐름')).toBeInTheDocument()
+  expect(screen.queryByText('안전마진')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /함께 조회한 수치/ }))
+  expect(screen.getByText('안전마진')).toBeInTheDocument()
+})
+
+it('shows every figure when the answer cited none', async () => {
+  // 폐기된 답변에서도 수치는 화면에 남는 유일한 근거다 (FR-AI-013).
+  const discarded = {
+    ...answer,
+    answer: null,
+    answerStatus: 'DISCARDED',
+    notice: '표시하지 않습니다.',
+    metrics: [{ ...answer.metrics[0], cited: false }],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : discarded))
+  signIn()
+  await ask()
+
+  expect(await screen.findByText('확정 순현금흐름')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /함께 조회한 수치/ })).toBeNull()
+})
+
+// ── 출처에서 원본 근거로 이동 (FE-024 완료 조건 · S15P21A308-310) ──
+
+it('routes internal sources to the screen that owns them', () => {
+  // 내부 경로는 프런트가 만든다 — 서버가 문자열로 만들면 라우팅을 바꿀 때마다
+  // 배포가 묶인다. 서버는 resourceType 만 준다.
+  const internal = (resourceType: string) =>
+    sourceLink({
+      sourceId: 'src_1',
+      type: 'PLAN',
+      label: '근거',
+      reference: { resourceType, referenceId: '', version: 1 },
+      provider: null,
+      dataset: null,
+      region: null,
+      period: null,
+      updatedAt: null,
+      retrievedAt: null,
+      freshness: null,
+      navigation: null,
+    })
+
+  expect(internal('FINANCIAL_TWIN')?.href).toBe('/diagnosis')
+  expect(internal('SIMULATION_RESULT')?.href).toBe('/scenarios/result')
+  expect(internal('SCENARIO')?.href).toBe('/scenarios/saved')
+  expect(internal('FINANCIAL_TWIN')?.external).toBe(false)
+})
+
+it('never guesses a screen for an unknown resource type', () => {
+  // 엉뚱한 화면으로 보내는 것보다 링크가 없는 편이 낫다.
+  expect(
+    sourceLink({
+      ...areaSource,
+      type: 'PLAN',
+      reference: { resourceType: 'WHAT_IS_THIS', referenceId: '', version: 1 },
+      navigation: null,
+    }),
+  ).toBeNull()
+})
+
+it('uses only the href the server built for external sources', () => {
+  // 프런트가 조립하게 두면 결국 LLM 이 준 문자열을 쓰게 된다.
+  expect(
+    sourceLink({
+      ...areaSource,
+      navigation: { kind: 'EXTERNAL', href: 'https://data.seoul.go.kr/x', label: '원본' },
+    }),
+  ).toEqual({ href: 'https://data.seoul.go.kr/x', label: '원본 자료 보기', external: true })
+
+  expect(sourceLink(areaSource)).toBeNull()
 })

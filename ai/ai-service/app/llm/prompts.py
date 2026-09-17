@@ -200,6 +200,49 @@ PLAN_TRADEOFF_SCHEMA: dict[str, Any] = {
 }
 
 
+#: 근거 데이터 없이 답하는 용도 (`S15P21A308-453`).
+#:
+#: 인사와 능력 안내다. 데이터 답변과 **한 가지가 결정적으로 다르다** — 여기에는
+#: 숫자를 한 글자도 쓰지 않는다. 그것이 이 종류의 정의이자 안전장치다: 금액을
+#: 말할 수 없으므로 금융 판단을 할 수 없다 (CLAUDE.md §7).
+CONVERSATIONAL_PURPOSES = frozenset({"CHAT_SMALL_TALK", "CHAT_CAPABILITY"})
+
+#: 대화 답변 스키마.
+#:
+#: `metrics` 가 없으므로 교차검증할 것이 없다. 대신 소비 서비스가 숫자·날짜가
+#: 하나라도 있으면 폐기한다 — 판정 방향이 반대다.
+#:
+#: `limitations` 를 빼는 이유: 이 답변에는 인용한 자료가 없어 자료의 한계도 없다.
+#: 요구하면 모델이 빈칸을 자기 지시문으로 채운다 (`S15P21A308-451` 에서 겪었다).
+CONVERSATIONAL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["headline", "body", "followUpQuestions"],
+    "properties": {
+        "headline": {
+            "type": "string",
+            "description": "한 문장. 숫자와 날짜를 쓰지 않는다.",
+        },
+        "body": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "0~3개 문단. 숫자와 날짜를 쓰지 않는다. "
+                "주어진 '지금 답할 수 있는 것' 밖의 기능을 지어내지 않는다."
+            ),
+        },
+        "followUpQuestions": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "이어 물을 만한 질문. 주어진 '추천 질문' 을 그대로 옮긴다. "
+                "새로 지어내지 않는다."
+            ),
+        },
+    },
+}
+
+
 def narrative_schema(purpose: str) -> dict[str, Any]:
     """purpose 에 맞는 구조화 출력 스키마.
 
@@ -211,6 +254,8 @@ def narrative_schema(purpose: str) -> dict[str, Any]:
         return EXPLANATION_SCHEMA
     if purpose == "PLAN_TRADEOFF":
         return PLAN_TRADEOFF_SCHEMA
+    if purpose in CONVERSATIONAL_PURPOSES:
+        return CONVERSATIONAL_SCHEMA
     return NARRATIVE_SCHEMA
 
 _PURPOSE_GUIDE = {
@@ -250,6 +295,26 @@ _PURPOSE_GUIDE = {
         "반대로 metrics 에 있는 값을 '제공되지 않았다'거나 '알 수 없다'고 쓰지 마십시오. "
         "인사말처럼 물음이 없는 입력에는 무엇을 물어볼 수 있는지 안내하십시오."
     ),
+    "CHAT_SMALL_TALK": (
+        "사장님이 건넨 짧은 말에 답합니다. 아래 '대화 종류' 에 맞춰 답하십시오. "
+        "**한두 문장으로 끝내십시오.** "
+        # 말투를 줄이지 않으면 "열심히 하시는 모습이 정말 멋집니다" 까지 나온다.
+        # 이것은 금융 도구이지 친구가 아니다 (S15P21A308-454).
+        "응원·덕담·감탄을 하지 마십시오 — '응원합니다', '좋은 하루 되세요', "
+        "'멋집니다', '힘내세요' 같은 말을 쓰지 않습니다. "
+        "**숫자와 날짜를 쓰지 마십시오.** 금액·비율·기간·건수를 한 글자도 쓰지 않습니다. "
+        "아래 '지금 답할 수 있는 것' 밖의 기능을 지어내지 마십시오. "
+        "가게 상태가 좋다거나 나쁘다고, 안전하다거나 위험하다고 말하지 마십시오 — "
+        "그 판단에는 수치가 필요한데 지금은 아무 수치도 조회하지 않았습니다."
+    ),
+    "CHAT_CAPABILITY": (
+        "무엇을 도와줄 수 있는지 묻는 질문에 답합니다. "
+        "아래 '지금 답할 수 있는 것' 에 적힌 것만 말하십시오 — 그 목록이 사실이고, "
+        "거기 없는 것은 지금 할 수 없습니다. 없는 기능을 지어내면 사장님이 헛걸음합니다. "
+        "쓸 수 없는 근거가 있으면 왜 못 쓰는지도 함께 알려 주십시오. "
+        "**숫자와 날짜를 쓰지 마십시오.** "
+        "응원·덕담을 하지 마십시오. 할 수 있는 일만 담백하게 적습니다."
+    ),
     "RESULT_EXPLANATION": (
         "시뮬레이션 결과를 설명합니다. 계산은 이미 끝났습니다 — "
         "무엇이 왜 그렇게 나왔는지만 말하십시오."
@@ -283,6 +348,45 @@ _PURPOSE_GUIDE = {
     ),
 }
 
+
+
+#: 잡담 종류별 응답 지시 (`S15P21A308-454`).
+#:
+#: 한 종류로 뭉쳐 있을 때는 "ㅂㅇ"(작별)에 "안녕하세요" 로 답하고, 불만에 응원으로
+#: 답했다. 무엇을 말해야 하는지가 종류마다 다르므로 종류마다 적는다.
+_SMALL_TALK_GUIDE = {
+    "GREETING": (
+        "만날 때 하는 인사입니다. 짧게 인사하고 무엇을 물어보면 되는지 한 줄로 "
+        "안내하십시오. 기능을 길게 나열하지 마십시오."
+    ),
+    "FAREWELL": (
+        "헤어질 때 하는 말입니다. **'안녕하세요' 로 답하지 마십시오.** "
+        "짧게 배웅하고 끝내십시오. 무엇을 물어보라고 권하지 마십시오 — "
+        "대화를 닫으려는 분께 질문을 들이미는 것이 됩니다."
+    ),
+    "THANKS": (
+        "감사 인사입니다. 짧게 받고 끝내십시오. 한 문장이면 충분합니다. "
+        "기능을 다시 안내하지 마십시오."
+    ),
+    "BACKCHANNEL": (
+        "앞 답변에 대한 맞장구입니다. 질문이 아닙니다. "
+        "**인사하지 마십시오** — 이미 대화 중입니다. "
+        "더 궁금한 것이 있으면 말씀해 달라고 한 문장으로 답하십시오."
+    ),
+    "COMPLAINT": (
+        "불만이나 빈정거림입니다. **응원하지 마십시오.** 먼저 짧게 사과하고, "
+        "무엇을 다시 물어보면 되는지 구체적으로 안내하십시오. "
+        "변명하거나 사정을 설명하지 마십시오."
+    ),
+    "IDENTITY": (
+        "정체를 묻는 말입니다. 한 문장으로 자기를 소개하고, "
+        "아래 '지금 답할 수 있는 것' 을 이어서 알려 주십시오."
+    ),
+    "CHITCHAT": (
+        "가게 재무와 무관한 잡담입니다. 짧게 받되, 이 대화에서 도울 수 있는 것은 "
+        "가게 재무라고 한 문장으로 안내하십시오. 잡담을 이어가지 마십시오."
+    ),
+}
 
 def narrative_user_message(payload: dict[str, Any]) -> str:
     """Safe Context 를 프롬프트 본문으로 만든다.
@@ -334,10 +438,64 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
         )
         lines.append("")
 
+    # 대화 답변은 수치를 쓰지 않는다. 대신 "무엇을 답할 수 있는가" 를 싣는다
+    # (S15P21A308-453). 이 목록은 서버가 capabilities[] 로 만든 것이고 사실이다 —
+    # 모델이 지어내면 사장님이 없는 기능을 기대하고 헛걸음한다.
+    if purpose in CONVERSATIONAL_PURPOSES:
+        kind = payload.get("intent")
+        if kind and kind in _SMALL_TALK_GUIDE:
+            lines.append(f"대화 종류: {kind} — {_SMALL_TALK_GUIDE[kind]}")
+            lines.append("")
+        answerable = payload.get("answerable") or []
+        unavailable = payload.get("unavailable") or []
+        if answerable:
+            lines.append("지금 답할 수 있는 것:")
+            lines.extend(f"  - {item}" for item in answerable)
+        else:
+            lines.append("지금 답할 수 있는 것: 없습니다. 자료 연결이 끝나야 합니다.")
+        lines.append("")
+        if unavailable:
+            lines.append("지금 쓸 수 없는 근거 (이유를 함께 알려 주십시오):")
+            lines.extend(f"  - {item}" for item in unavailable)
+            lines.append("")
+        suggestions = payload.get("suggestedQuestions") or []
+        if suggestions:
+            lines.append("추천 질문 (followUpQuestions 에 그대로 옮기십시오):")
+            lines.extend(f"  - {q}" for q in suggestions)
+            lines.append("")
+        return "\n".join(lines)
+
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
     for metric in payload.get("metrics") or []:
         lines.append(f"  - {metric['label']}: {_format_metric(metric, exact=purpose in _EXACT_PERCENT_PURPOSES)} [{metric['code']}]")
     lines.append("")
+
+    # 앞서 사장님이 무엇을 물었는지. 답변은 싣지 않는다 — 이전 턴의 숫자를
+    # 재인용하면 이번 metrics 에 없어 폐기된다 (S15P21A308-454).
+    prior = [redact(q) for q in (payload.get("priorQuestions") or []) if q]
+    if prior:
+        lines.append("앞서 사장님이 물으신 것 (이번 질문이 이것을 이어받을 수 있습니다):")
+        lines.extend(f"  - {q}" for q in prior[-3:])
+        lines.append(
+            "  '그게', '거기', '그때' 처럼 가리키는 말이 있으면 위 질문을 이어받아 "
+            "해석하십시오. 위 질문에 답하지 말고 이번 질문에 답하십시오."
+        )
+        lines.append("")
+
+    # 확정 시점. 이것이 없으면 모델이 날짜를 말할 방법이 없는데, 소비 서비스는
+    # 문장의 날짜를 이 목록과 대조해 폐기한다 — 본 적 없는 값으로 검증당하는
+    # 셈이라 "언제 위험해?" 에 달을 말할 수 없었다 (S15P21A308-454).
+    timepoints = payload.get("timepoints") or []
+    if timepoints:
+        lines.append("인용 가능한 시점 (이 날짜만 쓰십시오):")
+        for point in timepoints:
+            when = point.get("date") or "해당 없음 (발생하지 않습니다)"
+            lines.append(f"  - {point.get('label')}: {when} [{point.get('code')}]")
+        lines.append(
+            "  위 목록에 없는 날짜를 쓰지 마십시오. '해당 없음' 인 시점은 날짜를 쓰지 말고 "
+            "발생하지 않는다고 적으십시오."
+        )
+        lines.append("")
 
     coverage = payload.get("coverage") or {}
     unclassified = coverage.get("unclassifiedTransactionCount") or 0
@@ -567,7 +725,9 @@ def narrative_boundary(purpose: str) -> str:
 TOOL_PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["toolCalls", "answerableWithoutTools", "outOfScope"],
+    # strict 구조화 출력은 additionalProperties=false 일 때 모든 속성을 required 에
+    # 요구한다. 하나라도 빠지면 LLM 호출 자체가 422 로 떨어진다.
+    "required": ["toolCalls", "answerableWithoutTools", "outOfScope", "intent"],
     "properties": {
         "toolCalls": {
             "type": "array",
@@ -595,6 +755,44 @@ TOOL_PLAN_SCHEMA: dict[str, Any] = {
         },
         "answerableWithoutTools": {"type": "boolean"},
         "outOfScope": {"type": "boolean"},
+        # 답변의 종류 (S15P21A308-453).
+        #
+        # 없을 때는 조회할 것이 없는 입력("안녕")이 수치 0개로 끝나 화면에
+        # "지금은 답변을 만들 수 없습니다" 만 남았다. outOfScope 와 별개다 —
+        # 세무 상담은 거절이지만 인사는 답해야 한다.
+        #
+        # DATA 가 기본값이다. 애매하면 DATA 로 기울인다: DATA 로 잘못 분류해도
+        # 지금까지의 동작과 같아 손해가 없지만, 반대로 잘못 가면 금액 근거 없이
+        # 판단을 말하게 된다.
+        "intent": {
+            "type": "string",
+            "enum": [
+                "DATA",
+                "GREETING",
+                "FAREWELL",
+                "THANKS",
+                "BACKCHANNEL",
+                "COMPLAINT",
+                "IDENTITY",
+                "CAPABILITY",
+                "CHITCHAT",
+                "OUT_OF_SCOPE",
+            ],
+            "description": (
+                "DATA: 가게·계획·상권 수치가 필요한 질문. 조금이라도 수치를 묻는 "
+                "기색이 있으면 DATA 다. "
+                "GREETING: 만날 때 하는 인사. '안녕', 'ㅎㅇ', '하이'. "
+                "FAREWELL: 헤어질 때 하는 말. 'ㅂㅇ', '잘 있어', '수고', '나갈게'. "
+                "THANKS: '고마워', '감사합니다'. "
+                "BACKCHANNEL: 앞 답변에 대한 맞장구. '오호라', '아하', '그렇구나', 'ㅇㅇ'. "
+                "질문이 아니라 반응이다. "
+                "COMPLAINT: 불만·빈정거림. '장난하니', '이것밖에 안 돼?', '못하네'. "
+                "IDENTITY: 정체를 묻는 말. '넌 뭐하는 애야', '누구야'. "
+                "CAPABILITY: 무엇을 물어볼 수 있는지 묻는 말. '뭘 도와줄 수 있어?'. "
+                "CHITCHAT: 그 밖의 잡담. '밥 먹었어?', '날씨 좋다'. "
+                "OUT_OF_SCOPE: 이 서비스가 다룰 수 없는 것(세무 상담·법률·타 업체)."
+            ),
+        },
     },
 }
 
@@ -609,6 +807,23 @@ TOOL_PLAN_SYSTEM = """당신은 사용자 질문에 답하기 위해 어떤 조�
 4. 조회 없이 답할 수 있으면 answerableWithoutTools를 true로 하십시오.
 5. 이 서비스가 다룰 수 없는 질문(세무 상담, 법률, 타 업체 정보 등)이면
    outOfScope를 true로 하십시오.
+5-1. intent로 답변의 종류를 고르십시오.
+   - DATA: 가게·계획·상권 수치가 필요한 질문. **기본값입니다.**
+   - GREETING / FAREWELL / THANKS: 만날 때 인사 / 헤어질 때 인사 / 감사.
+     "ㅎㅇ"는 GREETING이고 "ㅂㅇ"는 FAREWELL입니다. 둘을 섞지 마십시오.
+   - BACKCHANNEL: 앞 답변에 대한 맞장구. "오호라", "아하", "ㅇㅇ".
+   - COMPLAINT: 불만·빈정거림. "장난하니", "이것밖에 안 돼?"
+   - IDENTITY: "넌 뭐하는 애야", "누구야"
+   - CAPABILITY: "뭘 물어볼 수 있어?", "무엇을 도와줄 수 있어?"
+   - CHITCHAT: 그 밖의 잡담.
+   - OUT_OF_SCOPE: 세무 상담·법률·타 업체 정보.
+   **애매하면 DATA를 고르십시오.** 수치를 묻는 기색이 조금이라도 있으면 DATA입니다.
+   "이번 달 괜찮아?"는 잡담이 아니라 DATA입니다 — 잔액을 봐야 답할 수 있습니다.
+5-2. **이전 대화를 먼저 보십시오.** 짧은 말은 앞 턴을 이어받는 경우가 많습니다.
+   - 앞 턴에서 도우미가 수치로 답했고 사용자가 "그게 몇월인데", "얼마라고?",
+     "왜?"처럼 되물으면 **DATA입니다.** 그 질문에 필요한 조회를 다시 고르십시오.
+   - 이어받을 앞 턴이 없을 때만 BACKCHANNEL·CHITCHAT을 고르십시오.
+   - 맥락을 무시하고 짧은 말을 인사로 처리하면 대화가 끊깁니다.
 6. **날짜는 주어진 "오늘"을 기준으로 환산하십시오.** 당신은 오늘이 언제인지 모릅니다.
    - "지난 3개월"은 오늘이 2026-09-09이면 2026-06-01 ~ 2026-08-31입니다.
    - "8월"은 오늘이 2026-09-09이면 2026-08-01 ~ 2026-08-31입니다.

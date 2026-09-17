@@ -9,11 +9,12 @@ import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
-import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLabelOf } from '@/entities/scenario-card'
+import { impactRequest, isRippleConfirmed, rippleBlockers, rippleFingerprint, useCardImpact } from '@/features/card-effect'
+import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, recurrenceOf, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
-  IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, beginAmountEdit, beginClassification, cancelAmountEdit,
-  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier,
+  IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, SOURCE_LABELS, beginAmountEdit, beginClassification, cancelAmountEdit,
+  changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier, useRecommendation,
   usePublicCardCatalog, publicPresetDisplay, PublicPresetDetails
 } from '@/features/card-library'
 const LFASSET = A;
@@ -142,173 +143,6 @@ const LFASSET = A;
     c.label, c.icon,
     listCardPresets({ category: c.code, industry }).map(p => [p.title, costLabelOf(p), p.exampleEffectLabel, p.icon, undefined, p.presetId])
   ]);
-
-  /* 카드를 고르면 무엇이 연달아 벌어지는지 */
-  const RIPPLE = {
-    '직원 채용': { sum: '3개월 뒤부터 남는 돈이 늘어나요',
-      chain: [['급여가 매달 나가요', '-2,800,000원', 'out'], ['피크타임에 손님을 더 받아요', '주문 +14%', 'in'],
-        ['매출이 올라요', '+2,240,000원', 'in'], ['재료비도 같이 올라요', '-680,000원', 'out']],
-      net: '-1,240,000원', netNote: '첫 달 · 3개월 뒤 +420,000원',
-      warn: '4대보험과 퇴직금 적립이 더해지면 실제 부담은 월 320만원에 가까워요.',
-      with: ['광고비 집행', '신메뉴 출시'], vs: ['직원 1명 줄이기'] },
-    '커피머신 구매': { sum: '한 번에 크게 나가고, 천천히 돌아와요',
-      chain: [['장비값을 한 번에 내요', '-5,000,000원', 'out'], ['한 잔 뽑는 시간이 줄어요', '회전율 +12%', 'in'],
-        ['피크타임 매출이 올라요', '+840,000원', 'in'], ['유지보수비가 붙어요', '-60,000원', 'out']],
-      net: '+780,000원', netNote: '매달 · 원금 회수 7개월',
-      warn: '구매한 달에 잔액이 500만원 줄어요. 급여일과 겹치지 않게 배치해야 해요.',
-      with: ['직원 채용'], vs: ['장비 렌탈'] },
-    '광고비 집행': { sum: '쓴 만큼 바로 손님이 늘어요',
-      chain: [['광고비를 매달 내요', '-1,000,000원', 'out'], ['새 손님이 들어와요', '신규 +15%', 'in'],
-        ['매출이 올라요', '+1,800,000원', 'in'], ['재료비가 따라 올라요', '-540,000원', 'out']],
-      net: '+260,000원', netNote: '매달 · 광고를 멈추면 2개월 안에 원래대로',
-      warn: '주방이 감당할 수 있는 주문량을 넘으면 대기시간이 늘어 재방문이 떨어져요.',
-      with: ['직원 채용', '배달앱 입점'], vs: [] },
-    '배달앱 입점': { sum: '매출은 늘지만 수수료가 따라와요',
-      chain: [['주문이 늘어요', '+18%', 'in'], ['매출이 올라요', '+2,160,000원', 'in'],
-        ['수수료를 떼요', '-259,000원', 'out'], ['포장재가 더 들어요', '-140,000원', 'out']],
-      net: '+1,761,000원', netNote: '매달 · 정산은 주 1회 들어와요',
-      warn: '배달 주문이 몰리면 홀 손님 대기가 길어질 수 있어요.',
-      with: ['광고비 집행'], vs: [] },
-    '가격 인상': { sum: '비용 없이 올릴 수 있지만 손님이 줄 수 있어요',
-      chain: [['객단가가 올라요', '+5%', 'in'], ['매출이 올라요', '+765,000원', 'in'],
-        ['손님이 조금 줄어요', '-3%', 'out']],
-      net: '+306,000원', netNote: '매달 · 2개월 뒤 회복 예상',
-      warn: '주변 카페 가격과 비교해 500원 이상 올리면 이탈이 커질 수 있어요.',
-      with: ['신메뉴 출시'], vs: [] },
-    '대출 상환': { sum: '지금 크게 나가지만 매달이 가벼워져요',
-      chain: [['원금을 한 번에 갚아요', '-3,000,000원', 'out'], ['이자가 사라져요', '+120,000원', 'in'],
-        ['월 상환금이 줄어요', '+450,000원', 'in']],
-      net: '+570,000원', netNote: '매달 · 갚은 달만 300만원 감소',
-      warn: '갚은 달의 잔액이 가장 적게 남아요. 성수기 직후에 배치하는 게 안전해요.',
-      with: [], vs: ['추가 대출'] }
-  };
-  Object.assign(RIPPLE, {
-    '알바 채용': { sum: '가볍게 사람을 늘리는 방법이에요',
-      chain: [['시급이 매달 나가요', '-1,200,000원', 'out'], ['피크타임 주문을 더 받아요', '주문 +6%', 'in'],
-        ['매출이 올라요', '+960,000원', 'in'], ['재료비도 올라요', '-290,000원', 'out']],
-      net: '-530,000원', netNote: '매달 · 주 15시간 미만이면 주휴수당 없음',
-      warn: '주 15시간을 넘으면 주휴수당이 붙어 월 부담이 20만원가량 늘어요.',
-      with: ['광고비 집행'], vs: ['직원 채용'] },
-    '급여 인상 · 보너스': { sum: '지금 나가는 돈은 늘지만 사람이 남아요',
-      chain: [['급여가 올라가요', '-600,000원', 'out'], ['이직이 줄어요', '재채용 비용 절감', 'in'],
-        ['숙련도가 유지돼요', '주문 처리 +4%', 'in']],
-      net: '-320,000원', netNote: '매달 · 재채용 1회 비용은 약 180만원',
-      warn: '한 번 올린 급여는 내리기 어려워요. 성수기 매출로만 감당되는 수준이면 위험해요.',
-      with: ['직원 채용'], vs: [] },
-    '근무시간 변경': { sum: '돈을 더 쓰지 않고 매출을 옮기는 방법이에요',
-      chain: [['한가한 시간대를 줄여요', '+320,000원', 'in'], ['붐비는 시간에 사람을 더 둬요', '-400,000원', 'out'],
-        ['대기 이탈이 줄어요', '주문 +5%', 'in'], ['매출이 올라요', '+760,000원', 'in']],
-      net: '+680,000원', netNote: '매달 · 첫 달은 적응 기간',
-      warn: '영업시간을 줄이면 단골 일부가 다른 가게로 옮겨갈 수 있어요.',
-      with: ['알바 채용'], vs: [] },
-    '외주 활용': { sum: '고정비를 늘리지 않고 일을 넘겨요',
-      chain: [['건당 비용을 내요', '-300,000원', 'out'], ['직원이 본업에 집중해요', '주문 처리 +3%', 'in'],
-        ['야근 수당이 줄어요', '+180,000원', 'in']],
-      net: '-120,000원', netNote: '일이 있는 달에만 · 고정비 증가 없음',
-      warn: '일이 몰리는 달에는 외주 단가가 올라 예상보다 더 나갈 수 있어요.',
-      with: [], vs: ['직원 채용'] },
-    '장비 렌탈': { sum: '목돈 없이 시작하지만 오래 쓰면 비싸요',
-      chain: [['매달 렌탈료를 내요', '-350,000원', 'out'], ['수리비를 안 내요', '+60,000원', 'in'],
-        ['회전율이 올라요', '+8%', 'in'], ['매출이 올라요', '+560,000원', 'in']],
-      net: '+270,000원', netNote: '매달 · 17개월 넘게 쓰면 구매가 더 저렴',
-      warn: '중도 해지하면 위약금이 남은 기간의 30%까지 나올 수 있어요.',
-      with: [], vs: ['커피머신 구매'] },
-    '인테리어 공사': { sum: '크게 쓰고 천천히 돌아와요',
-      chain: [['공사비를 한 번에 내요', '-8,000,000원', 'out'], ['공사 기간에 문을 닫아요', '-2,400,000원', 'out'],
-        ['객단가가 올라요', '+6%', 'in'], ['매출이 올라요', '+918,000원', 'in']],
-      net: '+918,000원', netNote: '매달 · 원금 회수 12개월',
-      warn: '공사 2주 동안 매출이 0에 가까워요. 비수기에 놓아야 손실이 적어요.',
-      with: ['신메뉴 출시'], vs: ['매장 확장 · 이전'] },
-    '매장 확장 · 이전': { sum: '가장 크게 걸고 가장 크게 바뀌어요',
-      chain: [['보증금과 공사비가 나가요', '-20,000,000원', 'out'], ['좌석이 늘어요', '+40%', 'in'],
-        ['매출이 올라요', '+4,590,000원', 'in'], ['임대료가 올라요', '-800,000원', 'out'],
-        ['사람이 더 필요해요', '-2,800,000원', 'out']],
-      net: '+990,000원', netNote: '매달 · 원금 회수 20개월',
-      warn: '이전하면 기존 단골의 30%가량이 떨어져 나가요. 회복에 6개월쯤 걸려요.',
-      with: ['직원 채용'], vs: ['인테리어 공사'] },
-    '리모델링 · 유지보수': { sum: '큰 고장을 미리 막는 지출이에요',
-      chain: [['수리비를 내요', '-3,000,000원', 'out'], ['갑작스러운 고장이 줄어요', '휴업 위험 감소', 'in'],
-        ['월 수리비가 줄어요', '+150,000원', 'in']],
-      net: '+150,000원', netNote: '매달 · 고장 1회 손실은 약 200만원',
-      warn: '미루면 성수기 한복판에 고장 나 하루 매출을 통째로 잃을 수 있어요.',
-      with: [], vs: [] },
-    '신메뉴 출시': { sum: '적게 쓰고 손님을 다시 부르는 카드예요',
-      chain: [['개발과 재료 준비에 써요', '-800,000원', 'out'], ['재방문이 늘어요', '+9%', 'in'],
-        ['매출이 올라요', '+1,071,000원', 'in'], ['재료 종류가 늘어 폐기가 생겨요', '-120,000원', 'out']],
-      net: '+951,000원', netNote: '매달 · 두 달 뒤 효과가 절반으로',
-      warn: '메뉴가 늘면 조리 시간이 길어져 피크타임 대기가 늘 수 있어요.',
-      with: ['광고비 집행', '가격 인상'], vs: [] },
-    '멤버십 · 쿠폰': { sum: '있는 손님을 더 자주 오게 해요',
-      chain: [['할인 비용이 나가요', '-200,000원', 'out'], ['재방문이 늘어요', '+9%', 'in'],
-        ['매출이 올라요', '+1,071,000원', 'in']],
-      net: '+871,000원', netNote: '매달 · 신규 유입 효과는 거의 없음',
-      warn: '할인율이 15%를 넘으면 원래 제값 내던 손님까지 할인가로 사요.',
-      with: ['신메뉴 출시'], vs: ['가격 인상'] },
-    '추가 대출': { sum: '지금 숨통이 트이고 매달이 무거워져요',
-      chain: [['목돈이 들어와요', '+10,000,000원', 'in'], ['원리금을 매달 갚아요', '-450,000원', 'out'],
-        ['잔액 부족 위험이 사라져요', '안전마진 확보', 'in']],
-      net: '-450,000원', netNote: '매달 · 24개월 상환',
-      warn: '매출이 지금 수준에 머물면 상환 부담만 남아요. 쓸 곳이 정해졌을 때만 받으세요.',
-      with: ['커피머신 구매'], vs: ['대출 상환'] },
-    '임대료 재계약': { sum: '작지만 2년 내내 이어지는 절감이에요',
-      chain: [['월 임대료가 내려가요', '+200,000원', 'in'], ['2년간 고정돼요', '인상 위험 없음', 'in']],
-      net: '+200,000원', netNote: '매달 · 2년간 총 480만원',
-      warn: '계약을 길게 묶으면 이전이 필요해질 때 위약금이 생겨요.',
-      with: [], vs: ['매장 확장 · 이전'] },
-    '보험 · 세금 정리': { sum: '작은 돈이지만 연말 부담이 줄어요',
-      chain: [['불필요한 보험을 정리해요', '+120,000원', 'in'], ['공제 항목을 챙겨요', '연말 환급 +80만원', 'in']],
-      net: '+120,000원', netNote: '매달 · 연말 환급은 1회',
-      warn: '보장을 줄이면 사고가 났을 때 자비로 부담해야 할 수 있어요.',
-      with: [], vs: [] },
-    '원재료 거래처 변경': { sum: '매달 새는 돈을 줄이는 카드예요',
-      chain: [['원가가 내려가요', '+450,000원', 'in'], ['거래처를 바꾸는 데 시간이 들어요', '-100,000원', 'out'],
-        ['품질이 달라질 수 있어요', '재방문 -2%', 'out']],
-      net: '+112,000원', netNote: '매달 · 첫 달만 전환 비용',
-      warn: '맛이 달라졌다는 반응이 나오면 되돌리는 데 두 달쯤 걸려요.',
-      with: ['대량 선구매'], vs: [] },
-    '대량 선구매': { sum: '한 번에 크게 사서 단가를 낮춰요',
-      chain: [['목돈이 한 번에 나가요', '-4,000,000원', 'out'], ['단가가 내려가요', '+384,000원', 'in'],
-        ['보관 공간과 폐기 위험이 생겨요', '-80,000원', 'out']],
-      net: '+304,000원', netNote: '매달 · 6개월치 물량 기준',
-      warn: '사는 달의 잔액이 400만원 줄어요. 급여일과 같은 달은 피하세요.',
-      with: ['원재료 거래처 변경', '재고 관리 개선'], vs: [] },
-    '재고 관리 개선': { sum: '버리는 돈을 줄이는 가장 싼 방법이에요',
-      chain: [['관리 도구에 써요', '-500,000원', 'out'], ['폐기가 줄어요', '+280,000원', 'in'],
-        ['품절로 놓치던 주문이 줄어요', '+150,000원', 'in']],
-      net: '+430,000원', netNote: '매달 · 첫 달만 도입 비용',
-      warn: '직원이 기록을 계속 남겨야 효과가 나요. 두 달 지나면 흐지부지되기 쉬워요.',
-      with: ['대량 선구매'], vs: [] },
-    '원재료비 상승': { sum: '내가 정할 수 없는 지출이 늘어요',
-      chain: [['재료 단가가 올라요', '-700,000원', 'out'], ['원가율이 올라가요', '38% → 43%', 'out'],
-        ['남는 돈이 줄어요', '-700,000원', 'out']],
-      net: '-700,000원', netNote: '매달 · 원자재 시세에 따라 달라져요',
-      warn: '가격을 올리거나 거래처를 바꾸지 않으면 그대로 남는 돈이 줄어요.',
-      with: ['가격 인상', '원재료 거래처 변경'], vs: [] },
-    '정산 지연': { sum: '벌었지만 아직 통장에 없는 상태예요',
-      chain: [['입금이 늦어져요', '+3일', 'out'], ['그날 통장 남는 돈이 적어요', '-1,240,000원', 'out'],
-        ['매출 자체는 그대로예요', '변화 없음', 'in']],
-      net: '-1,240,000원', netNote: '지연된 기간만 · 매출 손실은 아님',
-      warn: '급여일과 겹치면 돈이 있는데도 잔액이 모자라는 일이 생겨요.',
-      with: [], vs: [] },
-    '매출 급감': { sum: '가장 자주 겪고 가장 아픈 변화예요',
-      chain: [['손님이 줄어요', '-15%', 'out'], ['매출이 줄어요', '-2,295,000원', 'out'],
-        ['재료비는 같이 줄어요', '+688,000원', 'in'], ['임대료와 급여는 그대로예요', '변화 없음', 'out']],
-      net: '-1,607,000원', netNote: '매달 · 비수기 2–3개월 기준',
-      warn: '고정비가 그대로라 두 달만 이어져도 잔액이 320만원 줄어요.',
-      with: [], vs: [] },
-    '돌발 지출': { sum: '언제 올지 모르지만 반드시 오는 지출이에요',
-      chain: [['수리비가 한 번에 나가요', '-1,000,000원', 'out'], ['고치는 동안 매출이 줄어요', '-400,000원', 'out']],
-      net: '-1,400,000원', netNote: '한 번 · 1년에 평균 2회',
-      warn: '남는 돈이 적은 달에 겹치면 바로 마이너스가 돼요. 여윳돈을 남겨두는 이유예요.',
-      with: ['리모델링 · 유지보수'], vs: [] }
-  });
-
-  prototypeWindow.LF_RIPPLE = RIPPLE;
-
-  const RIPPLE_FALLBACK = { sum: '이 카드를 배치하면 이렇게 이어져요',
-    chain: [['비용이 나가요', '카드에 적힌 만큼', 'out'], ['기대 효과가 생겨요', '카드에 적힌 만큼', 'in']],
-    net: '배치한 달에 따라 달라져요', netNote: '다음 단계에서 계산해드려요',
-    warn: '카드를 배치한 달에 따라 결과가 크게 달라져요.', with: [], vs: [] };
 
   /* 이 줄의 숫자가 어디서 나온 값인지 */
   const SRC_OF = t => {
@@ -1016,7 +850,7 @@ const LFASSET = A;
     return st || { low: 0, lowM: 0, end: 0, gain: 0 };
   };
 
-  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus }) {
+  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, recommendationContext = null, confirmedDirectEffects = null }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     const [mode, setMode] = React.useState(type === '최고 매출형' ? '최고 매출형' : '지키기형');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
@@ -1083,21 +917,102 @@ const LFASSET = A;
     React.useEffect(() => { onPlacementChange?.({ span, locks, rip }); }, [span, locks, rip]);
     const editRip = (n, side, patch) => setRip(v => {
       const cur = prototypeWindow.ripCfgOf(n, v);
-      const next = side === 'on'
-        ? Object.assign({}, cur, patch)
-        : Object.assign({}, cur, { [side]: Object.assign({}, cur[side], patch) });
-      return Object.assign({}, v, { [n]: next });
+      if (side === 'on') return Object.assign({}, v, { [n]: Object.assign({}, cur, patch) });
+      const nextSide = Object.assign({}, cur[side], patch);
+      /* 값·기간을 만진 순간이 확정이다. 그때의 값과 **해결된 적용 구간**을 지문으로 남겨
+         이후 비율이나 배치가 바뀌면 확정이 저절로 풀린다 (BR-035 · FR-AI-004).
+         프리셋이 자동으로 채운 값은 이 지문이 없어 CARD-09 로 나가지 않는다. */
+      const probe = Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: nextSide }) });
+      const r = prototypeWindow.ripRange(span, plans, n, probe, side);
+      const stamped = Object.assign({}, nextSide, {
+        confirmedAt: rippleFingerprint(nextSide.pct, r ? r[0] : null, r ? r[1] : null)
+      });
+      return Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: stamped }) });
     });
     const ripOnOf = n => !!prototypeWindow.ripCfgOf(n, rip).on;
     React.useEffect(() => { if (onRipples) onRipples(rip); }, [rip]);
+    /* 켠 카드에 값·기간이 빈 효과가 있으면 실행을 막는다 (FR-SCN-014). 판정은 features 가 하고
+       화면은 모양만 옮긴다 — 같은 검증기를 카드 추천 폼도 쓴다. */
+    /* 한 카드의 확정 입력 모양. 실행 차단 판정과 CARD-09 요약이 같은 것을 본다. */
+    const ripInputOf = React.useCallback(n => {
+      const c = prototypeWindow.ripCfgOf(n, rip);
+      const a = prototypeWindow.ripAgg(n);
+      const sideOf = sd => {
+        const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
+        const from = r ? r[0] : null, to = r ? r[1] : null;
+        const mark = c[sd].confirmedAt;
+        return {
+          pct: c[sd].pct, from, to, has: a[sd].labels.length > 0,
+          /* 지문이 지금 값·구간과 같을 때만 확정이다. 저장된 옛 초안에는 지문이 없어 미확정으로
+             떨어진다 — 안전한 쪽이다. */
+          confirmed: isRippleConfirmed(mark, c[sd].pct, from, to)
+        };
+      };
+      /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
+         features 가 절대 월을 상대 월로 옮기게 한다. */
+      const first = (prototypeWindow.simRuns(span, plans, n) || [])[0];
+      return { on: !!c.on, anchorMonth: first ? first[0] : 0, up: sideOf('up'), down: sideOf('down') };
+    }, [rip, span, plans]);
+    const ripBlockers = React.useMemo(
+      () => rippleBlockers(Object.fromEntries(CARDS.map(n => [n, ripInputOf(n)]))),
+      [CARDS.join(), ripInputOf]);
+    const ripBlocked = ripBlockers.length > 0;
+    /* 카드 이름 → 프리셋 ID. CARD-10 은 프리셋이면 presetId 로 근거를 잡는다 (계약 §요청). */
+    const presetIdOf = React.useMemo(() => Object.fromEntries(
+      buildPickCats((prototypeWindow.SHOP && prototypeWindow.SHOP.industry) || null)
+        .flatMap(([, , items]) => items.map(it => [it[0], it[5] || null]))
+    ), []);
+    /* 모달이 연 카드의 CARD-10 추천. 요청 구동·늦은 응답 폐기·STALE 은 features 가 한다.
+       직접 효과는 아직 확정 입력이 없어 빈 목록이다 — CARD-10 은 입력 전 안내다. */
+    const noDirectEffects = React.useMemo(() => [], []);
+    const ripCard = ripModal && CARDS.includes(ripModal) ? ripModal : '';
+    const ripAdvice = useRecommendation({
+      context: recommendationContext,
+      presetId: ripCard ? (presetIdOf[ripCard] || null) : null,
+      title: ripCard,
+      directEffects: noDirectEffects
+    });
+    const askRipAdvice = ripAdvice.request;
+    React.useEffect(() => {
+      /* 카드를 열 때 한 번만 묻는다. 같은 카드가 열려 있는 동안 request 동일성이 유지된다. */
+      if (ripCard && !ripAdvice.unavailable) void askRipAdvice();
+    }, [ripCard, ripAdvice.unavailable, askRipAdvice]);
+
+    /* CARD-09 요약에 보낼 확정 입력.
+       직접 효과는 **확정 기록이 있을 때만** 싣는다. amounts 는 SIM_MONEY 예시값으로 차 있어
+       "값이 있다" 가 "사장님이 정했다" 가 아니다 (BR-035 · FR-AI-004). 단위 환산은 features 가 한다. */
+    const ripImpact = React.useMemo(() => {
+      if (!ripCard) return { effects: [], months: [] };
+      const preset = presetIdOf[ripCard] ? findCardPreset(presetIdOf[ripCard]) : null;
+      return impactRequest({
+        card: ripCard,
+        ripple: ripInputOf(ripCard),
+        runs: prototypeWindow.simRuns(span, plans, ripCard) || [],
+        basisMonths: prototypeWindow.rippleBasisMonths(),
+        confirmed: (confirmedDirectEffects && confirmedDirectEffects[ripCard]) || null,
+        manWon: amounts ? amounts[ripCard] : null,
+        recurrence: preset ? recurrenceOf(preset.directInputSchema.effectType) : 'NONE'
+      });
+    }, [ripCard, ripInputOf, span, plans, amounts, presetIdOf, confirmedDirectEffects]);
+    const ripSummary = useCardImpact({
+      context: recommendationContext,
+      card: ripCard,
+      effects: ripImpact.effects,
+      months: ripImpact.months,
+      /* "알아서 정해주세요" 를 고른 카드의 월은 SimWhen 이 만든 임시값이라 확정 실행 월이 아니다.
+         계약이 그 경우 allowedMonths 를 요구하는데 화면에 허용 월 개념이 없다 (card.md §카드 수정). */
+      scheduleMode: autos && autos[ripCard] ? 'AUTO_PLACED' : 'USER_SELECTED'
+    });
+    const askRipSummary = ripSummary.request;
 
     const balance = React.useCallback(sp => {
       const out = BASE.slice();
       CARDS.forEach(n => {
         const c = COST[n] != null ? COST[n] : -150;
         runsOf(sp, n).forEach(([a, b]) => { for (let m = a; m <= b; m++) out[m] += c; });
+        /* 분모를 모르면 나비효과를 빼고 직접 효과만 그린다. 0 으로 메우지 않는다. */
         const d = prototypeWindow.ripDeltas(sp, plans, n, rip);
-        for (let m = 0; m < 12; m++) out[m] += d[m];
+        if (d) for (let m = 0; m < 12; m++) out[m] += d[m];
       });
       return out;
     }, [CARDS.join(), rip, COST, plans]);
@@ -1416,7 +1331,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', gap: 8 }}>
                 <Button variant="secondary" size="lg" full onClick={() => setConfirm(false)}>더 손보기</Button>
-                <Button variant="primary" size="lg" full disabled={executionBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
+                <Button variant="primary" size="lg" full disabled={executionBlocked || ripBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
           </PrototypeDialog>
@@ -1433,9 +1348,23 @@ const LFASSET = A;
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
             {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || ripBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
+
+        {/* 왜 막혔는지 말해 준다 — 비활성 버튼만 보이면 사장님이 무엇을 채워야 할지 알 수 없다 */}
+        {ripBlocked ? (
+          <span role="status" style={{
+            display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 14px', borderRadius: 12,
+            background: '#FFF6F5', border: '1px solid #F3C9C5', font: '400 12px/1.6 var(--font-ui)', color: '#9E1C13'
+          }}>
+            {ripBlockers.map(b => (
+              <span key={b.card + b.side}>
+                <strong>{b.card}</strong> · {b.side === 'up' ? '매출' : '지출'} 효과 — {b.message}
+              </span>
+            ))}
+          </span>
+        ) : null}
 
         {executionStatus}
         <span style={{ font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
@@ -1976,9 +1905,13 @@ const LFASSET = A;
                 if (!r) return '—';
                 return WHEN_MONTHS[r[0]] + ' ~ ' + WHEN_MONTHS[r[1]];
               };
-              const net = upSum + downSum;
+              const net = upSum == null || downSum == null ? null : upSum + downSum;
+              /* 분모를 모르면 금액 대신 미제공을 보여준다 (BR-034 · twin.md TWIN-05). */
+              const manWon = v => (v == null ? '—' : (v > 0 ? '+' : '') + v.toLocaleString() + '만원');
+              const adviceNote = { font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' };
               const renderSide = ({ side, sign, col, bg, edge }) => {
                 const c = cfg[side];
+                const a = agg[side] || {};
                 const sum = side === 'up' ? upSum : downSum;
                 const set = patch => { if (cfg.on) editRip(name, side, patch); };
                 const r0 = prototypeWindow.ripRange(span, plans, name, rip, side) || [runsOf(span, name)[0][0], 11];
@@ -2021,7 +1954,7 @@ const LFASSET = A;
                       <span style={{
                         font: '700 30px/1.05 var(--font-num)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-.02em',
                         color: cfg.on ? col : 'var(--ink-300)'
-                      }}>{sum > 0 ? '+' : ''}{sum.toLocaleString()}만원</span>
+                      }}>{manWon(sum)}</span>
                       <span style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>
                         1년 합계 · {WHEN_MONTHS[cur[0]]}~{WHEN_MONTHS[cur[1]]}
                       </span>
@@ -2029,18 +1962,57 @@ const LFASSET = A;
 
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 16, borderTop: '1px solid ' + edge }}>
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                        <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>매출의 몇 %만큼</span>
+                        <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
+                          {sign > 0 ? '기본 예상 매출의 몇 %만큼' : '기본 예상 대상 운영비의 몇 %만큼'}
+                        </span>
                         <span style={{
                           display: 'flex', alignItems: 'center', gap: 8, padding: 4, borderRadius: 12,
                           background: 'var(--white)', border: '1px solid ' + edge, boxSizing: 'border-box'
                         }}>
-                          {renderBump({ lab: "−", off: c.pct <= 0, fn: () => set({ pct: Math.max(0, c.pct - 1) }) })}
+                          {renderBump({ lab: "−", off: c.pct == null || c.pct <= 0, fn: () => set({ pct: Math.max(0, c.pct - 1) }) })}
+                          {/* 비워 두면 미입력이다. 0 과 다르며, 켠 채로 두면 실행을 막는다 (FR-SCN-014). */}
                           <span style={{
-                            flex: 1, textAlign: 'center', font: 'var(--fw-bold) 18px/1 var(--font-num)',
-                            fontVariantNumeric: 'tabular-nums', color: cfg.on ? col : 'var(--ink-300)'
-                          }}>{sign > 0 ? '+' : '−'}{c.pct}%</span>
-                          {renderBump({ lab: "+", off: c.pct >= 60, fn: () => set({ pct: Math.min(60, c.pct + 1) }) })}
+                            flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            font: 'var(--fw-bold) 18px/1 var(--font-num)', fontVariantNumeric: 'tabular-nums',
+                            color: cfg.on ? col : 'var(--ink-300)'
+                          }}>
+                            <span aria-hidden="true">{sign > 0 ? '+' : '−'}</span>
+                            <input type="text" inputMode="numeric" disabled={!cfg.on} value={c.pct == null ? '' : String(c.pct)}
+                              placeholder="—" aria-label={(sign > 0 ? '매출' : '지출') + ' 효과 비율 (%)'}
+                              onChange={e => {
+                                const t = e.target.value.trim();
+                                if (t === '') { set({ pct: null }); return; }
+                                if (!/^\d{1,2}$/.test(t)) return;
+                                set({ pct: Math.min(60, Number(t)) });
+                              }}
+                              style={{
+                                width: 44, minWidth: 0, textAlign: 'center', padding: 0, border: 'none', outline: 'none',
+                                background: 'transparent', font: 'inherit', color: 'inherit'
+                              }} />
+                            <span aria-hidden="true">%</span>
+                          </span>
+                          {renderBump({ lab: "+", off: c.pct != null && c.pct >= 60, fn: () => set({ pct: c.pct == null ? 1 : Math.min(60, c.pct + 1) }) })}
                         </span>
+
+                        {/* 합산 근거 — 무엇을 더해 그 숫자가 되는지 펼쳐 보여준다. 합계는 제안이고
+                            누르는 순간이 확인이다. 확인 전에는 비어 있어 계산에 들어가지 않는다 (BR-042). */}
+                        {a.parts && a.parts.length && (a.merged || a.parts.some(p => !p[2])) ? (
+                          <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 2 }}>
+                            <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                              {a.parts.map(([t, p, base]) =>
+                                t + ' ' + (sign > 0 ? '+' : '−') + p + '%' + (base ? '' : ' (기본 미적용)')
+                              ).join(' · ')}
+                            </span>
+                            {a.merged ? (
+                            <button type="button" disabled={!cfg.on} onClick={() => set({ pct: a.suggested })} style={{
+                              all: 'unset', boxSizing: 'border-box', textAlign: 'center',
+                              cursor: cfg.on ? 'pointer' : 'default', padding: '8px 10px', borderRadius: 10,
+                              background: 'var(--white)', border: '1px solid ' + edge,
+                              font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: cfg.on ? col : 'var(--ink-300)'
+                            }}>합계 {a.suggested}% 넣기</button>
+                            ) : null}
+                          </span>
+                        ) : null}
                       </span>
 
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -2119,35 +2091,142 @@ const LFASSET = A;
                     }}>×</button>
                   </span>
 
-                  {/* 따라올 수 있는 일 — 이득과 손실을 한 번에 */}
+                  {/* 따라올 수 있는 일 — CARD-10 추천이다. 추천은 가설이고 값·기간은 직접 넣는다 (FR-SCN-014) */}
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <span style={{ font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
-                      이 카드를 하면 따라올 수 있는 일
-                    </span>
-                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {[].concat(
-                        (agg.up.labels || []).map(t => [t, 'up']),
-                        (agg.down.labels || []).map(t => [t, 'down'])
-                      ).map(([t, sd]) => (
-                        <span key={sd + t} style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6, boxSizing: 'border-box',
-                          padding: '8px 12px', borderRadius: 10,
-                          background: sd === 'up' ? '#EDF7F2' : '#FDF0EE',
-                          font: 'var(--fw-regular) 12px/1.3 var(--font-ui)', color: 'var(--text-body)'
-                        }}>
-                          <span aria-hidden="true" style={{
-                            flex: '0 0 auto', font: 'var(--fw-bold) 12px/1 var(--font-num)',
-                            color: sd === 'up' ? 'var(--money-in)' : '#D92D20'
-                          }}>{sd === 'up' ? '+' : '−'}</span>
-                          {t}
+                    <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                      <span style={{ flex: 1, font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
+                        이 카드를 하면 따라올 수 있는 일
+                      </span>
+                      {/* 근거 시점을 함께 보여준다. 확인 못 했으면 요청 버전으로 대신 채우지 않는다 */}
+                      {ripAdvice.state.basis ? (
+                        <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
+                          근거 버전 {ripAdvice.state.basis.twinVersion} · {ripAdvice.state.basis.dataAsOf}
                         </span>
-                      ))}
+                      ) : null}
                     </span>
+
+                    {/* 기준 미확인과 AI 실패는 사장님이 할 일이 다르다 — 같게 다루지 않는다 */}
+                    {ripAdvice.unavailable || ripAdvice.state.status === 'UNAVAILABLE_BASIS' ? (
+                      <span role="status" style={adviceNote}>
+                        매장 기준 정보를 확인할 수 없어요. 매장 연결을 확인해 주세요. 비율은 계속 직접 입력할 수 있어요.
+                      </span>
+                    ) : null}
+                    {ripAdvice.state.status === 'UNAVAILABLE_AI' ? (
+                      <span role="status" style={adviceNote}>
+                        지금은 추천을 만들지 못했어요. 직접 입력해도 되고,{' '}
+                        <button type="button" onClick={() => void askRipAdvice()} style={{
+                          all: 'unset', cursor: 'pointer', textDecoration: 'underline', color: 'var(--text-body)'
+                        }}>다시 시도</button>
+                        해도 돼요.
+                      </span>
+                    ) : null}
+                    {ripAdvice.state.status === 'REQUESTING' ? (
+                      <span role="status" style={adviceNote}>추천을 확인하고 있어요.</span>
+                    ) : null}
+                    {ripAdvice.state.status === 'STALE' ? (
+                      <span role="status" style={adviceNote}>기준이 바뀌었어요. 아래는 이전 기준으로 받은 추천이에요.</span>
+                    ) : null}
+
+                    <span style={{
+                      display: 'flex', flexWrap: 'wrap', gap: 6,
+                      opacity: ripAdvice.state.status === 'STALE' ? .5 : 1
+                    }}>
+                      {ripAdvice.state.suggestions.map(s => {
+                        const sd = s.effectType === 'REVENUE_RATE_CHANGE' || /_INCOME$/.test(s.effectType) ? 'up' : 'down';
+                        const refs = s.sourceRefs.length ? s.sourceRefs : [{ type: 'GENERAL', label: null }];
+                        return (
+                          <span key={s.suggestionId} title={s.reason} style={{
+                            display: 'inline-flex', alignItems: 'flex-start', gap: 6, boxSizing: 'border-box',
+                            padding: '8px 12px', borderRadius: 10,
+                            background: sd === 'up' ? '#EDF7F2' : '#FDF0EE',
+                            font: 'var(--fw-regular) 12px/1.3 var(--font-ui)', color: 'var(--text-body)'
+                          }}>
+                            <span aria-hidden="true" style={{
+                              flex: '0 0 auto', font: 'var(--fw-bold) 12px/1.3 var(--font-num)',
+                              color: sd === 'up' ? 'var(--money-in)' : '#D92D20'
+                            }}>{sd === 'up' ? '+' : '−'}</span>
+                            <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span>{s.title}</span>
+                              {/* 출처를 버리면 매장 근거와 일반 가설이 같아 보인다 (BR-042) */}
+                              <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>
+                                {refs.map(r => SOURCE_LABELS[r.type] + (r.label ? ' · ' + r.label : '')).join(' · ')}
+                                {s.limitations.length ? ' · ' + s.limitations.join(' · ') : ''}
+                              </span>
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </span>
+                    {ripAdvice.state.limitations.map((t, i) => (
+                      <span key={i} style={adviceNote}>{t}</span>
+                    ))}
                   </span>
 
                   <span className="ripple-sides" style={{ display: 'flex', gap: 12 }}>
                     {renderSide({ side: "up", sign: 1, col: "var(--money-in)", bg: "#EDF7F2", edge: "rgba(26,107,71,.18)" })}
                     {renderSide({ side: "down", sign: -1, col: "#D92D20", bg: "#FDF0EE", edge: "rgba(217,45,32,.18)" })}
+                  </span>
+
+                  {/* 저장 전 종합 영향 — 확정 입력만 설명한다. AI 가 새 금액·날짜를 만들지 않는다 (BR-035) */}
+                  <span className="ripple-summary" style={{
+                    display: 'flex', flexDirection: 'column', gap: 8,
+                    padding: '14px 16px', borderRadius: 14, background: '#F7F8FA'
+                  }}>
+                    <span className="ripple-summary-heading" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ flex: 1, font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
+                        저장 전 종합 영향
+                      </span>
+                      {ripSummary.reason === 'READY' ? (
+                        <button type="button" disabled={ripSummary.state.status === 'REQUESTING'}
+                          onClick={() => void askRipSummary()} style={{
+                            all: 'unset', boxSizing: 'border-box', padding: '8px 12px', borderRadius: 10,
+                            cursor: ripSummary.state.status === 'REQUESTING' ? 'default' : 'pointer',
+                            background: 'var(--white)', border: '1px solid rgba(23,21,20,.12)',
+                            font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--text-body)'
+                          }}>{ripSummary.state.status === 'IDLE' ? '요약 보기' : '다시 요약'}</button>
+                      ) : null}
+                    </span>
+
+                    {/* 부를 수 없는 이유가 둘이다 — 사장님이 할 일이 다르다 */}
+                    {ripSummary.reason === 'NO_EFFECTS' ? (
+                      <span role="status" style={adviceNote}>값을 확정하면 지금 입력으로 요약을 만들어 드려요.</span>
+                    ) : null}
+                    {ripSummary.reason === 'AUTO_SCHEDULE' ? (
+                      <span role="status" style={adviceNote}>
+                        실행 월을 자동으로 정하는 카드예요. 직접 월을 고르면 그 입력으로 요약을 만들어 드려요.
+                      </span>
+                    ) : null}
+                    {ripSummary.reason === 'NO_MONTHS' ? (
+                      <span role="status" style={adviceNote}>
+                        실행 월을 확인하지 못했어요. 기본 예상을 불러오면 요약을 만들어 드려요.
+                      </span>
+                    ) : null}
+                    {ripSummary.reason === 'NO_CONTEXT' ? (
+                      <span role="status" style={adviceNote}>
+                        매장 기준 정보를 확인할 수 없어요. 입력과 저장은 그대로 쓸 수 있어요.
+                      </span>
+                    ) : null}
+                    {ripSummary.state.status === 'REQUESTING' ? (
+                      <span role="status" style={adviceNote}>요약을 만들고 있어요.</span>
+                    ) : null}
+                    {ripSummary.state.status === 'UNAVAILABLE' ? (
+                      <span role="status" style={adviceNote}>
+                        지금은 요약을 만들지 못했어요. 입력과 저장은 그대로 쓸 수 있어요.
+                      </span>
+                    ) : null}
+                    {/* 문장이 없는 STALE 에는 안내를 내지 않는다 — 아래에 가리킬 것이 없다 */}
+                    {ripSummary.state.status === 'STALE' && ripSummary.state.summary ? (
+                      <span role="status" style={adviceNote}>입력이 바뀌었어요. 아래는 이전 입력의 요약이에요.</span>
+                    ) : null}
+                    {ripSummary.state.summary ? (
+                      <span style={{
+                        font: 'var(--fw-regular) 13px/1.6 var(--font-ui)', color: 'var(--text-body)',
+                        opacity: ripSummary.state.status === 'STALE' ? .5 : 1
+                      }}>{ripSummary.state.summary}</span>
+                    ) : null}
+                    {ripSummary.state.limitations.map((t, i) => (
+                      <span key={i} style={adviceNote}>{t}</span>
+                    ))}
                   </span>
 
                   {/* 마무리 — 적용할지 말지 한 번에 고릅니다 */}

@@ -21,6 +21,8 @@ public enum ErrorCode {
 
 	VALIDATION_ERROR(HttpStatus.BAD_REQUEST,
 			"입력값을 확인해 주세요."),
+	INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST,
+			"조회 기간을 확인해 주세요."),
 	UNAUTHORIZED(HttpStatus.UNAUTHORIZED,
 			"로그인이 필요합니다."),
 	ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,

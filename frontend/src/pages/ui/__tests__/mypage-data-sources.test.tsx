@@ -1,0 +1,284 @@
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { App } from '@/app/App'
+import { AppProviders } from '@/app/providers'
+import { queryClient } from '@/app/providers/query-client'
+import { useSession } from '@/features/auth'
+import { useSelectedBusiness } from '@/features/business'
+
+const source = {
+  dataSourceId: 'ds_1',
+  type: 'BANK_ACCOUNT',
+  status: 'PARTIAL',
+  adapterMode: 'MOCK',
+  seedVersion: '1.0.0',
+  displayName: '사업용 계좌',
+  accountNumberMasked: '110-***-89',
+  currentBalance: 123000,
+  collectedFrom: '2025-09-01',
+  collectedTo: '2026-08-31',
+  collectionGaps: [{ from: '2025-01-01', to: '2025-08-31', reason: 'PROVIDER_LIMIT' }],
+  transactionCount: 27,
+  lastSucceededAt: '2026-09-01T09:00:00+09:00',
+  error: { code: 'PARTIAL_DATA', message: '일부 자료 누락', hint: '제공 범위를 확인하세요' },
+}
+let listStatus = 200
+let detailStatus = 200
+let detailId = 'ds_1'
+let disconnected = false
+let disconnectStatus = 200
+function start(sources: unknown = [source]) {
+  useSession.getState().signIn(
+    {
+      accessToken: 'token',
+      refreshToken: 'refresh',
+      user: { userId: 'u1', nickname: '사장', email: 'me@example.com' },
+    },
+    true,
+  )
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input)
+    if (init.method === 'DELETE') {
+      if (disconnectStatus !== 200) return Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: disconnectStatus })
+      disconnected = true
+      return Response.json({
+        dataSourceId: 'ds_1',
+        status: 'DISCONNECTED',
+        credentialRevoked: true,
+        dataRetention: {
+          keptTransactions: 27,
+          affectedFeatures: ['잔액 추적'],
+          policy: '수집 자료는 보존돼요.',
+        },
+      })
+    }
+    if (url.endsWith('/data-sources/ds_1'))
+      return Response.json(
+        detailStatus === 200
+          ? {
+              ...source,
+              status: disconnected ? 'DISCONNECTED' : source.status,
+              dataSourceId: detailId,
+              recentSyncJobs: [
+                {
+                  jobId: 'job_1',
+                  type: 'INITIAL',
+                  status: 'SUCCEEDED',
+                  processedCount: 27,
+                  finishedAt: '2026-09-01T09:00:00+09:00',
+                },
+              ],
+            }
+          : { code: 'FAIL' },
+        { status: detailStatus },
+      )
+    if (url.endsWith('/data-sources'))
+      return Response.json(
+        listStatus === 200
+          ? {
+              sources: url.includes('biz_2')
+                ? []
+                : disconnected
+                  ? [{ ...source, status: 'DISCONNECTED' }]
+                  : sources,
+            }
+          : { code: 'FAIL' },
+        { status: listStatus },
+      )
+    if (url.endsWith('/businesses'))
+      return Response.json({
+        content: [
+          { businessId: 'biz_1', name: '망원', role: 'OWNER' },
+          { businessId: 'biz_2', name: '연남', role: 'OWNER' },
+        ],
+        page: { hasNext: false },
+      })
+    if (url.endsWith('/auth/identities'))
+      return Response.json({ identities: [], identityVerified: false })
+    return Response.json({})
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  window.history.replaceState(null, '', '/#mypage')
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  return fetchMock
+}
+afterEach(() => {
+  cleanup()
+  queryClient.clear()
+  useSession.getState().clear()
+  useSelectedBusiness.setState({ businessId: null })
+  vi.unstubAllGlobals()
+  window.localStorage.clear()
+  listStatus = 200
+  detailStatus = 200
+  detailId = 'ds_1'
+  disconnected = false
+  disconnectStatus = 200
+})
+it('keeps the source connected after failed disconnect and allows an explicit retry', async () => {
+  const request = start()
+  disconnectStatus = 503
+  await screen.findByText('사업용 계좌')
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
+  await userEvent.click(await accounts.findByRole('button', { name: '연결 해제' }))
+  await userEvent.click(accounts.getByRole('button', { name: '자료를 보존하고 해제' }))
+  await accounts.findByRole('alert')
+  expect(accounts.queryByText('연결 해제됨')).not.toBeInTheDocument()
+  expect(request.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1)
+  disconnectStatus = 200
+  await userEvent.click(accounts.getByRole('button', { name: '자료를 보존하고 해제' }))
+  await accounts.findByText('연결 해제됨')
+})
+it('disconnects only after confirmation, keeps collected data and refreshes actual status', async () => {
+  const request = start()
+  await screen.findByText('사업용 계좌')
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
+  await userEvent.click(await accounts.findByRole('button', { name: '연결 해제' }))
+  expect(request.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+  await userEvent.click(accounts.getByRole('button', { name: '해제 취소' }))
+  expect(request.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+  await userEvent.click(accounts.getByRole('button', { name: '연결 해제' }))
+  await userEvent.click(accounts.getByRole('button', { name: '자료를 보존하고 해제' }))
+  await accounts.findByText('연결 해제됨')
+  expect(request.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[0]).toContain(
+    '/businesses/biz_1/data-sources/ds_1?keepData=true',
+  )
+  expect(accounts.queryByRole('button', { name: '연결 해제' })).not.toBeInTheDocument()
+})
+it('renders DS-01 data, honest modes and collection evidence; DS-03 only on expansion', async () => {
+  const fetchMock = start()
+  expect(await screen.findByText('사업용 계좌')).toBeInTheDocument()
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  expect(accounts.getByText(/110-\*\*\*-89/)).toBeInTheDocument()
+  expect(accounts.getByText(/시연용 자료/)).toBeInTheDocument()
+  expect(accounts.queryByText(/27건/)).not.toBeInTheDocument()
+  expect(accounts.queryByText(/일부 자료 누락/)).not.toBeInTheDocument()
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/data-sources/ds_1'))).toBe(
+    false,
+  )
+  await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
+  expect(await accounts.findByText(/SUCCEEDED · 27건/)).toBeInTheDocument()
+  expect(accounts.getByText(/제공 기관의 기간 제한/)).toBeInTheDocument()
+  expect(accounts.getByText(/일부 자료 누락/)).toBeInTheDocument()
+})
+it('hides old source on business switch and never falls back to fake data', async () => {
+  start()
+  await screen.findByText('사업용 계좌')
+  act(() => useSelectedBusiness.getState().select('biz_2'))
+  await waitFor(() => expect(screen.queryByText('사업용 계좌')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('연결한 계좌가 없어요')).toBeInTheDocument())
+})
+it('hides successful cached list after refetch failure and retries', async () => {
+  start()
+  await screen.findByText('사업용 계좌')
+  listStatus = 503
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['data-sources'] })
+  })
+  await waitFor(() => expect(screen.queryByText('사업용 계좌')).not.toBeInTheDocument())
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  expect(accounts.getByText('자료 연결 정보를 불러오지 못했어요')).toBeInTheDocument()
+  listStatus = 200
+  await userEvent.click(accounts.getByRole('button', { name: '다시 시도' }))
+  expect(await screen.findByText('사업용 계좌')).toBeInTheDocument()
+})
+it('shows detail failure without cached jobs and retries', async () => {
+  start()
+  await screen.findByText('사업용 계좌')
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
+  await accounts.findByText(/SUCCEEDED · 27건/)
+  detailStatus = 503
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['data-source'] })
+  })
+  await waitFor(() => expect(accounts.queryByText(/SUCCEEDED · 27건/)).not.toBeInTheDocument())
+  expect(accounts.getByText('상세 정보를 불러오지 못했어요')).toBeInTheDocument()
+  detailStatus = 200
+  await userEvent.click(accounts.getByRole('button', { name: '다시 시도' }))
+  expect(await accounts.findByText(/SUCCEEDED · 27건/)).toBeInTheDocument()
+})
+
+it('keeps FILE/POS and REAL accounts distinct and never sends mutation requests', async () => {
+  const fetchMock = start([
+    { ...source, adapterMode: 'REAL', seedVersion: null },
+    {
+      ...source,
+      dataSourceId: 'ds_file',
+      type: 'POS',
+      adapterMode: 'FILE',
+      seedVersion: null,
+      displayName: '업로드 매출',
+      accountNumberMasked: null,
+    },
+  ])
+  await waitFor(() => expect(screen.getByText('업로드 매출')).toBeInTheDocument())
+  expect(
+    within(screen.getByRole('group', { name: '카드 단말기' })).getByText(/파일 자료/),
+  ).toBeInTheDocument()
+  expect(
+    within(screen.getByRole('group', { name: '계좌' })).getByText(/실제 연결/),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/시연용 자료/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '계좌 추가' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled()
+  expect(
+    fetchMock.mock.calls.filter(([url]) => String(url).includes('/data-sources')).length,
+  ).toBeGreaterThan(0)
+})
+it('isolates a new login from cached data even with the same selected business', async () => {
+  start()
+  await screen.findByText('사업용 계좌')
+  listStatus = 503
+  act(() =>
+    useSession.getState().signIn(
+      {
+        accessToken: 'new-token',
+        refreshToken: 'new-refresh',
+        user: { userId: 'u2', nickname: '다른 사장', email: null },
+      },
+      true,
+    ),
+  )
+  await waitFor(() => expect(screen.queryByText('사업용 계좌')).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('group', { name: '계좌' })).getByText(
+        '자료 연결 정보를 불러오지 못했어요',
+      ),
+    ).toBeInTheDocument(),
+  )
+})
+it('initial failure provides retry and a genuine empty response stays empty', async () => {
+  listStatus = 503
+  start([])
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  await accounts.findByText('자료 연결 정보를 불러오지 못했어요')
+  expect(accounts.queryByText('연결한 계좌가 없어요')).not.toBeInTheDocument()
+  listStatus = 200
+  await userEvent.click(accounts.getByRole('button', { name: '다시 시도' }))
+  await waitFor(() => expect(accounts.getByText('연결한 계좌가 없어요')).toBeInTheDocument())
+})
+
+it('treats malformed source lists as failure rather than empty', async () => {
+  start(null)
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  await accounts.findByText('자료 연결 정보를 불러오지 못했어요')
+  expect(accounts.queryByText('연결한 계좌가 없어요')).not.toBeInTheDocument()
+})
+it('rejects a detail response for a different source', async () => {
+  detailId = 'ds_other'
+  start()
+  await screen.findByText('사업용 계좌')
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
+  await accounts.findByText('상세 정보를 불러오지 못했어요')
+  expect(accounts.queryByText(/SUCCEEDED · 27건/)).not.toBeInTheDocument()
+})

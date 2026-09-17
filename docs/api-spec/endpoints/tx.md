@@ -16,7 +16,7 @@
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `TX-01` | 거래 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions` | `REVIEW` | 박상은 |
+| `TX-01` | 거래 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions` | `READY` | 박상은 |
 | `TX-02` | 거래 분류 변경·분석 제외 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}` | `READY` | 박상은 |
 | `TX-03` | 분류 규칙 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/classification-rules` | `READY` | 박상은 |
 | `TX-04` | 분류 규칙 되돌리기 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}` | `READY` | 박상은 |
@@ -109,13 +109,13 @@ Import 트랜잭션 밖에 두는 이유는 셋이다 — 이미 쌓인 원본�
 
 ### 3. 저장 어휘와 응답 어휘
 
-세 필드는 DB 저장값과 TX-01 응답값의 어휘가 다르다. **저장은 DDL 주석을 따르고**,
-응답 변환은 TX-01 이 한 곳에서 한다.
+2026-09-17 S15P21A308-450 사용자 승인으로 eventType/sourceType은 저장 코드를 그대로
+내려준다. 화면에서 한글로 표시한다. classificationSource만 아래 대응표로 변환한다.
 
 | 필드 | 저장 (DDL 주석) | 응답 (TX-01) |
 | --- | --- | --- |
-| `event_type` / `eventType` | `BANK_TRANSACTION` `POS_SALE` `SETTLEMENT` `PAYROLL` `RENT` `UTILITY` `MATERIAL` `LOAN_REPAYMENT` `TAX` `EQUIPMENT` `INTERNAL_TRANSFER` `OWNER_INJECTION` `OWNER_WITHDRAWAL` `USER_PLANNED` | `SALES` `SETTLEMENT` `EXPENSE` `TRANSFER` |
-| `source_type` / `sourceType` | `BANK` `POS` `SETTLEMENT_FILE` `LOAN` `USER` `SCENARIO` | `BANK_ACCOUNT` `POS` `CARD_SETTLEMENT` `DELIVERY_SETTLEMENT` `USER_INPUT` |
+| `event_type` / `eventType` | `BANK_TRANSACTION` `POS_SALE` `SETTLEMENT` `PAYROLL` `RENT` `UTILITY` `MATERIAL` `LOAN_REPAYMENT` `TAX` `EQUIPMENT` `INTERNAL_TRANSFER` `OWNER_INJECTION` `OWNER_WITHDRAWAL` `USER_PLANNED` | 저장 코드와 동일 |
+| `source_type` / `sourceType` | `BANK` `POS` `SETTLEMENT_FILE` `LOAN` `USER` `SCENARIO` | 저장 코드와 동일 |
 | `classification_source` / `classificationSource` | `USER` `RULE` `AI` `UNCLASSIFIED` | `USER_INPUT` `MERCHANT_RULE` `AI_INTERPRETED` `FINANCIAL_DATA` `UNCLASSIFIED` |
 
 **저장에 두 어휘가 섞여 있다** — TX-02 구현이 `USER_INPUT` 을 저장하고 변환은 `UNCLASSIFIED` 를 저장한다 (OI-049).
@@ -123,7 +123,7 @@ Import 트랜잭션 밖에 두는 이유는 셋이다 — 이미 쌓인 원본�
 
 **결정 (2026-09-17)** — 응답 어휘에 `UNCLASSIFIED` 를 더한다. 임의로 다른 값에 끼워 맞추지 않는다 —
 분류하지 않은 것을 분류했다고 말하는 셈이 된다. **TX-01 조회 변환 한 곳이 저장 어휘 두 갈래를 모두 읽는다**:
-`USER` `USER_INPUT` → `USER_INPUT` · `RULE` `MERCHANT_RULE` → `MERCHANT_RULE` · `AI` → `AI_INTERPRETED` ·
+`USER` `USER_INPUT` → `USER_INPUT` · `RULE` `MERCHANT_RULE` → `MERCHANT_RULE` · `AI` `AI_INTERPRETED` → `AI_INTERPRETED` ·
 `UNCLASSIFIED` → `UNCLASSIFIED`. 저장 어휘 자체의 통일과 `CHECK` 추가는 이 결정에 포함되지 않는다 (OI-049 후속).
 
 `flow_status` 와 `category` 는 어휘가 같아 변환이 없다.
@@ -252,9 +252,26 @@ OI-062의 의미 미결은 해소한다. **TX-01 전체의 `READY` 승격은 이
 
 ## 상세 명세
 
-> 상태는 상단 API별 표를 따른다: TX-02~05 `READY`, TX-01·06~09 `REVIEW`. 명세 책임자는 API별 담당자를 따른다.
+> 상태는 상단 API별 표를 따른다: TX-01~05 `READY`, TX-06~10 `REVIEW`. 명세 책임자는 API별 담당자를 따른다.
+
+> **2026-09-17 · S15P21A308-450 사용자 승인:** TX-01도 READY로 전환한다.
+> 거래 종류(eventType)와 출처(sourceType)는 CashFlowEvent의 저장 도메인 열거값을 그대로 공개한다.
+> 이전 449 이력의 TX-01 REVIEW 및 축약 어휘 설명보다 이 결정이 우선한다. category12개,
+> classificationSource 변환, sourceId nullable, 마지막 포함 twinVersion은 유지한다.
+> 현재 입금을 임의로 매출로, 대출/시나리오를 다른 출처로 치환하지 않는다.
+> 화면은 한글 라벨로 표시하며 공개 enum은 내부 PK가 아니다.
+> Spec: [450 거래 공개 연결](../../specs/2026-09-17-transaction-public-integration-450.md).
 
 ## [TX-01] 거래 목록 조회
+
+2026-09-17 S15P21A308-450 사용자 승인 구현 세부 기준:
+KST 날짜 양 끝 포함(미지정 to=오늘, from=to의 3개월 전), page=0/size=20(최대100),
+occurredAt 또는 expectedAt 내림차순이다. 두 날짜가 모두 없는 행에 임의 날짜를 넣지 않는다.
+현재 사업장·매장에 귀속된 거래만 조회하며, 공용 storeId=null 행은 제외한다.
+summary는 페이지 전 전체 필터 결과다. POS 매출·계좌 입출금 등 서로 다른 사건의 합이므로
+현금 잔액 또는 중복 제거 매출로 표시하지 않는다. category=null인 구형 거래는 UNKNOWN으로 반환한다.
+UNCLASSIFIED 필터/건수는 UNKNOWN/null category 또는 UNCLASSIFIED 출처를 포함한다.
+nullable 응답 필드는 키를 유지한다. page에는 hasNext도 포함한다.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -317,7 +334,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | --- | --- | --- | --- | --- |
 | content | 거래 목록 | Array | O | `[{}]` |
 | eventId | 이벤트 ID | String | O | `cfe_01JC1` |
-| eventType | 이벤트 종류. `SALES` \| `SETTLEMENT` \| `EXPENSE` \| `TRANSFER` | String(ENUM) | O | `EXPENSE` |
+| eventType | 이벤트 종류. `BANK_TRANSACTION` \| `POS_SALE` \| `SETTLEMENT` \| `PAYROLL` \| `RENT` \| `UTILITY` \| `MATERIAL` \| `LOAN_REPAYMENT` \| `TAX` \| `EQUIPMENT` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `USER_PLANNED` | String(ENUM) | O | `BANK_TRANSACTION` |
 | direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
 | amount | 금액(원, 항상 양수) | number | O | 2500000 |
 | status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | O | `OBSERVED` |
@@ -326,7 +343,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | category | 분류. TransactionCategory | String(ENUM) | O | `FIXED_OPEX` |
 | counterparty | 거래 상대방 (마스킹 적용) | String | X | `김○○` |
 | memo | 적요 | String | X | `이체` |
-| sourceType | 출처. `BANK_ACCOUNT` \| `POS` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `USER_INPUT` | String(ENUM) | O | `BANK_ACCOUNT` |
+| sourceType | 출처. `BANK` \| `POS` \| `SETTLEMENT_FILE` \| `LOAN` \| `USER` \| `SCENARIO` | String(ENUM) | O | `BANK` |
 | sourceId | 원본 식별자. 제공자가 준 원본 거래 ID 이며 우리가 발급한 공개 식별자가 아니다. `{접두어}_{ULID}` 형식을 따르지 않는다. **원본 이벤트가 있을 때만 값이 있다** (5절) | String | X | `"88213"` |
 | recurringPatternId | 연결된 반복 패턴 | String | X | `rp_01JC9` |
 | confidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 UNKNOWN. 0.0~1.0 | number | X | 0.91 |
@@ -343,7 +360,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
   "content": [
     {
       "eventId": "cfe_01JC1",
-      "eventType": "EXPENSE",
+      "eventType": "BANK_TRANSACTION",
       "direction": "OUT",
       "amount": 2500000,
       "status": "OBSERVED",
@@ -352,7 +369,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
       "category": "FIXED_OPEX",
       "counterparty": "김○○",
       "memo": "이체",
-      "sourceType": "BANK_ACCOUNT",
+      "sourceType": "BANK",
       "sourceId": "88213",
       "recurringPatternId": "rp_01JC9",
       "confidence": 0.91,

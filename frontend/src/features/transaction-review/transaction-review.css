@@ -1,0 +1,296 @@
+.tr {
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 32px 24px;
+  font-family: var(--font-ui, sans-serif);
+  color: var(--text-title, #242424);
+}
+.tr-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.tr-header h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.tr-header p,
+.tr-row p {
+  margin: 7px 0 0;
+  color: var(--text-muted, #777);
+  font-size: 13px;
+}
+.tr-actions,
+.tr-dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+.tr button,
+.tr select,
+.tr input {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px 10px;
+  font: inherit;
+}
+.tr button {
+  cursor: pointer;
+}
+.tr-notice {
+  padding: 18px;
+  border-radius: 12px;
+  background: #f8f8f8;
+}
+.tr-filter,
+.tr-summary {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  margin: 22px 0;
+}
+.tr-filter label,
+.tr-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.tr-summary span {
+  font-size: 13px;
+  color: #555;
+}
+.tr-list {
+  border-top: 1px solid #e8e8e8;
+}
+.tr-row {
+  display: grid;
+  grid-template-columns: 1fr 130px 110px 52px;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 4px;
+  border-bottom: 1px solid #eee;
+}
+.tr-row strong {
+  font-size: 15px;
+}
+.tr-in {
+  color: #18794e;
+}
+.tr-out {
+  color: #222;
+}
+.tr-row em {
+  display: block;
+  font-size: 11px;
+  color: #b5542b;
+  font-style: normal;
+}
+.tr-overlay {
+  position: fixed;
+  inset: 0;
+  background: #0006;
+}
+.tr-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  transform: translate(-50%, -50%);
+  background: white;
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 20px 60px #0003;
+}
+.tr-dialog > label {
+  margin-top: 14px;
+}
+.tr-check {
+  flex-direction: row !important;
+  align-items: center;
+}
+.tr-scope {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #eee;
+}
+.tr-scope ul {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+.tr-dialog-actions {
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.tr-rules {
+  margin-top: 36px;
+  padding-top: 20px;
+  border-top: 1px solid #e8e8e8;
+}
+.tr-rules h3 {
+  font-size: 17px;
+}
+.tr-rules > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 0;
+  font-size: 13px;
+}
+.tr-rules small {
+  color: #888;
+}
+@media (max-width: 700px) {
+  .tr-header,
+  .tr-actions {
+    flex-direction: column;
+  }
+  .tr-row {
+    grid-template-columns: 1fr auto;
+  }
+  .tr-row > div:nth-child(3) {
+    grid-column: 1;
+  }
+  .tr-row > button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .tr-filter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+.tr-dialog {
+  padding: 0;
+  border: 1px solid var(--line, #ddd);
+  border-radius: var(--radius-xl, 16px);
+  box-shadow: var(--shadow-modal, 0 20px 60px #0003);
+  color: var(--text-title, #242424);
+  font-family: var(--font-ui, sans-serif);
+  z-index: 101;
+}
+.tr-overlay {
+  z-index: 100;
+  background: var(--scrim, #0006);
+}
+.tr-dialog button,
+.tr-dialog input,
+.tr-dialog select {
+  box-sizing: border-box;
+  font: inherit;
+}
+.tr-dialog button {
+  cursor: pointer;
+}
+.tr-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.tr-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 16px 18px 12px;
+}
+.tr-dialog-header h2 {
+  margin: 0;
+  flex: 1;
+  font: var(--fw-bold, 700) var(--fs-h2, 22px)/1.2 var(--font-ui, sans-serif);
+}
+.tr-dialog-header button {
+  border: 0;
+  background: none;
+  color: var(--ink-400, #777);
+}
+.tr-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 18px 16px;
+}
+.tr-help {
+  margin: 0;
+  color: var(--text-muted, #777);
+  font-size: var(--fs-sm, 13px);
+  line-height: 1.6;
+}
+.tr-merchant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: var(--radius-md, 8px);
+}
+.tr-merchant > div {
+  flex: 1;
+  min-width: 0;
+}
+.tr-merchant small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted, #777);
+}
+.tr-merchant-amount {
+  text-align: right;
+}
+.tr-category-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.tr-category-options button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: var(--radius-md, 8px);
+  background: var(--white, #fff);
+  color: var(--text-body, #333);
+  font-size: var(--fs-xs, 12px);
+  font-weight: 700;
+}
+.tr-category-options button[aria-pressed='true'] {
+  border: 2px solid var(--blue-500, #4285eb);
+  background: var(--blue-50, #edf4ff);
+  color: var(--blue-600, #2864cc);
+}
+.tr-dialog-body > label input:not([type='checkbox']),
+.tr-dialog-body > label select {
+  width: 100%;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink-900, #222);
+  padding: 11px 2px;
+  background: var(--white, #fff);
+}
+.tr-scope > button {
+  border: 1px solid var(--line, #ddd);
+  border-radius: var(--radius-md, 8px);
+  background: white;
+  padding: 8px 10px;
+}
+.tr-dialog-actions {
+  padding: 12px 18px 16px;
+  margin: 0;
+  border-top: 1px solid var(--line-soft, #eee);
+}
+.tr-dialog-actions button {
+  flex: 1;
+  padding: 13px 8px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: var(--radius-md, 8px);
+  background: var(--white, #fff);
+  font-weight: 700;
+}
+.tr-dialog-actions .tr-primary {
+  background: var(--ink-900, #181818);
+  border-color: var(--ink-900, #181818);
+  color: var(--white, #fff);
+}

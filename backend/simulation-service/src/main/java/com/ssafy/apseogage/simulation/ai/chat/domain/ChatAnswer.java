@@ -4,7 +4,9 @@ import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 챗봇 답변 하나 ({@code AI-11} 응답).
@@ -22,6 +24,12 @@ import java.util.Objects;
  * @param limitations       해석 한계
  * @param followUpQuestions 후속 질문
  * @param notice            폐기·미제공 안내. 정상이면 {@code null}
+ * @param metricSources     지표 코드 → 그 지표가 <b>실제로 온</b> 출처 ID
+ *                          ({@code S15P21A308-454}). 예전에는 모든 지표가 모든
+ *                          출처를 가리켜 "현재 현금 잔액 · 내 가게 · 계획 계산 결과"
+ *                          처럼 틀린 출처가 붙었다 ({@code FR-AI-018})
+ * @param citedMetricCodes  답변 문장이 <b>실제로 인용한</b> 지표 코드. 화면이 이것을
+ *                          먼저 보이고 나머지를 접는다
  */
 public record ChatAnswer(
 		AnswerStatus status,
@@ -32,10 +40,14 @@ public record ChatAnswer(
 		List<ToolResult.Warning> warnings,
 		List<String> limitations,
 		List<String> followUpQuestions,
-		String notice) {
+		String notice,
+		Map<String, List<String>> metricSources,
+		Set<String> citedMetricCodes) {
 
 	public ChatAnswer {
 		Objects.requireNonNull(status, "status");
+		metricSources = Map.copyOf(Objects.requireNonNullElse(metricSources, Map.of()));
+		citedMetricCodes = Set.copyOf(Objects.requireNonNullElse(citedMetricCodes, Set.of()));
 		metrics = List.copyOf(Objects.requireNonNullElse(metrics, List.of()));
 		sources = List.copyOf(Objects.requireNonNullElse(sources, List.of()));
 		warnings = List.copyOf(Objects.requireNonNullElse(warnings, List.of()));
@@ -64,7 +76,21 @@ public record ChatAnswer(
 		java.util.Set<String> merged = new java.util.LinkedHashSet<>(backendLimitations);
 		merged.addAll(limitations);
 		return new ChatAnswer(status, answer, metrics, sources, basis,
-				warnings, List.copyOf(merged), followUpQuestions, notice);
+				warnings, List.copyOf(merged), followUpQuestions, notice,
+				metricSources, citedMetricCodes);
+	}
+
+	/**
+	 * 지표별 출처와 인용 여부를 덧붙인다 ({@code S15P21A308-454}).
+	 *
+	 * <p>팩터리마다 인자를 늘리지 않고 따로 붙인다 — 이 둘은 답변의 판정과 무관하고,
+	 * 폐기된 답변에도 {@code metrics} 는 남으므로 출처는 그때도 정확해야 한다.
+	 */
+	public ChatAnswer withEvidence(
+			Map<String, List<String>> sourcesByMetric, Set<String> cited) {
+
+		return new ChatAnswer(status, answer, metrics, sources, basis,
+				warnings, limitations, followUpQuestions, notice, sourcesByMetric, cited);
 	}
 
 	/** 검증을 통과한 답변. */
@@ -78,7 +104,27 @@ public record ChatAnswer(
 			List<String> followUpQuestions) {
 
 		return new ChatAnswer(AnswerStatus.VERIFIED, answer, metrics, sources, basis,
-				warnings, limitations, followUpQuestions, null);
+				warnings, limitations, followUpQuestions, null, Map.of(), Set.of());
+	}
+
+	/**
+	 * 인사·능력 안내 ({@code S15P21A308-453}).
+	 *
+	 * <p><b>수치가 없는데 {@code VERIFIED} 인 유일한 경우다.</b> 교차검증은 AI 가
+	 * 말한 숫자를 확정 수치와 대조하는 장치인데, 이 답변에는 대조할 숫자가 없다 —
+	 * 숫자를 쓰지 않는 것이 이 종류의 정의이고 {@code ConversationalAnswerGuard} 가
+	 * 그것을 강제한다. 검증할 것이 없으니 폐기할 것도 없다.
+	 *
+	 * <p>데이터 답변의 "숫자 없는 문장은 통과시키지 않는다" 규칙을 <b>완화하지
+	 * 않는다</b>. 그 규칙은 그대로다 — 이것은 다른 종류의 답변이다.
+	 *
+	 * <p>{@code sources} 가 비는 것도 사실 그대로다. 아무것도 조회하지 않았다.
+	 */
+	public static ChatAnswer conversational(
+			String answer, ToolBasis basis, List<String> followUpQuestions) {
+
+		return new ChatAnswer(AnswerStatus.VERIFIED, answer, List.of(), List.of(), basis,
+				List.of(), List.of(), followUpQuestions, null, Map.of(), Set.of());
 	}
 
 	/**
@@ -95,7 +141,7 @@ public record ChatAnswer(
 
 		return new ChatAnswer(AnswerStatus.DISCARDED, null, metrics, sources, basis,
 				warnings, List.of(), List.of(),
-				"답변이 계산 결과와 일치하지 않아 표시하지 않습니다. 결과 화면에서 값을 확인해 주세요.");
+				"답변이 계산 결과와 일치하지 않아 표시하지 않습니다. 결과 화면에서 값을 확인해 주세요.", Map.of(), Set.of());
 	}
 
 	/**
@@ -114,7 +160,7 @@ public record ChatAnswer(
 
 		return new ChatAnswer(AnswerStatus.DISCARDED, null, metrics, sources, basis,
 				warnings, List.of(), List.of(),
-				"답변이 안내 기준에 맞지 않아 표시하지 않습니다. 조회된 수치는 그대로 확인할 수 있습니다.");
+				"답변이 안내 기준에 맞지 않아 표시하지 않습니다. 조회된 수치는 그대로 확인할 수 있습니다.", Map.of(), Set.of());
 	}
 
 	/**
@@ -139,7 +185,7 @@ public record ChatAnswer(
 		return new ChatAnswer(AnswerStatus.DISCARDED, null, metrics, sources, basis,
 				warnings, List.of(), List.of(),
 				"물어보신 내용에 해당하는 수치가 없어 답변을 만들지 못했습니다. "
-						+ "다른 기간이나 항목으로 물어봐 주세요.");
+						+ "다른 기간이나 항목으로 물어봐 주세요.", Map.of(), Set.of());
 	}
 
 	/** 문장을 만들지 못했다. 수치는 남긴다. */
@@ -151,6 +197,6 @@ public record ChatAnswer(
 
 		return new ChatAnswer(AnswerStatus.UNAVAILABLE, null, metrics, sources, basis,
 				warnings, List.of(), List.of(),
-				"지금은 답변을 만들 수 없습니다. 조회된 수치는 그대로 확인할 수 있습니다.");
+				"지금은 답변을 만들 수 없습니다. 조회된 수치는 그대로 확인할 수 있습니다.", Map.of(), Set.of());
 	}
 }
