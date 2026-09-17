@@ -75,6 +75,13 @@ class SimulationJobIntakeTest {
 
 	@BeforeEach
 	void reset() {
+		cleanFixtures();
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
+		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
+	}
+
+	@org.junit.jupiter.api.AfterEach
+	void cleanFixtures() {
 		jobs.deleteAll();
 		outbox.deleteAll();
 		// BE-034 — CardInputRejection 이 scenario_card 에 넣은 카드가 다른 테스트로 새지 않게 한다.
@@ -83,9 +90,6 @@ class SimulationJobIntakeTest {
 		jdbc.update("DELETE FROM simulation.scenario_card_execution_month");
 		jdbc.update("DELETE FROM simulation.scenario_card_allowed_month");
 		jdbc.update("DELETE FROM simulation.scenario_card");
-		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
-		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
-		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
 	}
 
 	private static final String SCENARIO_ID = "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF";

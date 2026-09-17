@@ -129,7 +129,8 @@ class SimulationJobWorkerCauseContributionsRoundTripTest {
 		return CauseAttribution.compute(engine, planInput, baseline, delta, groups, 10);
 	}
 
-	private void clean() {
+	@org.junit.jupiter.api.AfterEach
+	void clean() {
 		jdbc.sql("DELETE FROM simulation.simulation_result WHERE simulation_run_id = :runId")
 				.param("runId", RUN_ID).update();
 		jdbc.sql("DELETE FROM simulation.simulation_run WHERE simulation_run_id = :runId")
