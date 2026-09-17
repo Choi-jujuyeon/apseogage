@@ -429,7 +429,7 @@ PUT /internal/businesses/{businessId}/commercial-profile
 | 상태 | `REVIEW` |
 | 제공 | Simulation Service |
 | 소비 | Gateway (`CARD-10` 공개 경로) |
-| 타임아웃 | 25초 (Gateway 가 정한다) |
+| 타임아웃 | 30초 (Financial 조회 + AI 호출, Gateway 가 정한다) |
 | 근거 | `FR-SCN-029`, `FR-AI-004`, `FR-AI-010`, `FR-AI-013`, `BR-035`, `BR-042`, `NFR-034` |
 | Spec | `docs/specs/2026-09-16-card-effect-recommendations.md` |
 
@@ -493,3 +493,11 @@ POST /internal/stores/{storeId}/card-effect-recommendations
 - `sourceKey` 는 서버가 조립한 허용 목록 안에서만 받는다. `referenceId`·`label`·`asOf` 는
   서버가 원본 메타데이터로 채운다 (`BR-042`)
 - 프롬프트·AI 응답 본문을 로그에 남기지 않는다 (`NFR-034`)
+
+### 2026-09-17 소비자 구현 보완
+
+FIN-I01 동기 조회를 연결했다. 요청 사용자·사업장·매장 헤더와 버전 번호를 전달하고,
+하나의 응답에서 근거 시점과 숫자 없는 관찰 라벨을 함께 얻는다. 제공자의 현재 내부 숫자
+ID 응답과 범위를 대조한다(문서의 공개 ID 표기와 기존 차이 있음). 404/다른 범위는 404,
+409는 `UNAVAILABLE` + null context, 연결/형식 오류는 503이다. Financial 설정이 빈 경우만
+기존 포트 미연동 처리를 유지한다. 실제 담당자 합의·READY 전환은 이 변경으로 선언하지 않는다.

@@ -24,6 +24,16 @@
 5. `UNAVAILABLE` 은 두 가지다. `UNAVAILABLE_AI` 는 매장 기준은 확인됐고 AI 만 실패한 것이라 "잠시 후 다시" 이고, `UNAVAILABLE_BASIS` 는 기준 자체를 확인하지 못한 것이라 "매장 연결을 확인하세요" 다. 화면이 둘을 같게 다루면 사용자가 무엇을 해야 할지 알 수 없다.
 6. 추천을 고르는 것만으로 `confirmedByUser` 가 되지 않는다 (CARD-10 §4). `draftFromSuggestion` 이 `false` 로 둔다.
 
-## 남은 것
+## 화면 연결 (2026-09-17)
 
-화면(`SimPick`)의 `suggestions` 표시와 효과 폼 연결은 아직이다. 이 slice 는 규약대로 마크업을 갖지 않으므로, 배치·문구는 화면 담당이 정한다.
+`pages/ui/CardRecommendationPanel.tsx`를 `SimPick` 상세에 연결했다. 마크업은 pages에,
+입력 검증·퍼센트 변환은 `recommendationDraft.ts`에 둔다. 추천을 고르면 값·기간이 빈 폼이
+열리고, 사용자 확인 후 `pickState.recommendationDrafts`에 로컬 초안을 보관한다.
+실제 API 문맥은 `SimPick.recommendationContext`에 `{businessId, storeId, twinVersion}`으로
+주입한다. 카드·매장·버전·직접 효과가 바뀌면 이전 요청과 미확정 폼을 폐기한다.
+확인된 효과 초안도 사업장·매장·Twin 버전별로 분리한다.
+
+앱 셸은 아직 preview 초안만 사용하므로 실제 매장/Twin 문맥 주입, CARD-02/03 저장과
+Simulation 입력 변환은 남아 있다. 문맥이 없으면 가짜 ID나 버전을 만들지 않고 비가용
+안내를 표시한다. 개별 비용 분모는 대상 선택이 없으므로 확인을 막고 운영비 기준을
+사용자가 명시적으로 선택하게 한다.

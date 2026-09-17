@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.ai.cardrecommendation.presentation;
 
 import com.ssafy.apseogage.simulation.ai.cardrecommendation.application.CardRecommendationService;
+import com.ssafy.apseogage.simulation.ai.cardrecommendation.application.TwinBasisPort;
 import com.ssafy.apseogage.simulation.ai.cardrecommendation.domain.CardRecommendation;
 import com.ssafy.apseogage.simulation.common.api.ApiPaths;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
@@ -60,7 +61,7 @@ public class CardRecommendationController {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		}
 
-		CardRecommendation result = service.recommend(storeId, request.toInput());
+		CardRecommendation result = service.recommend(new TwinBasisPort.Scope(context.userId(), context.businessId(), storeId), request.toInput());
 		return CardRecommendationResponse.from(result);
 	}
 }

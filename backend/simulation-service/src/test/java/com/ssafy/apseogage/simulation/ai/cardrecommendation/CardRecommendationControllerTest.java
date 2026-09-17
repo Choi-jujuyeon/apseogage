@@ -2,7 +2,6 @@ package com.ssafy.apseogage.simulation.ai.cardrecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.apseogage.simulation.ai.cardrecommendation.application.CardRecommendationService;
+import com.ssafy.apseogage.simulation.ai.cardrecommendation.application.TwinBasisPort;
 import com.ssafy.apseogage.simulation.ai.cardrecommendation.domain.CardRecommendation;
 import com.ssafy.apseogage.simulation.ai.cardrecommendation.domain.CardRecommendationInput;
 import com.ssafy.apseogage.simulation.ai.cardrecommendation.domain.RecommendationBasis;
@@ -128,7 +128,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("추천이 있으면 AVAILABLE 로 내보낸다")
 		void availableRecommendations() throws Exception {
-			when(service.recommend(anyLong(), any())).thenReturn(available());
+			when(service.recommend(any(TwinBasisPort.Scope.class), any())).thenReturn(available());
 
 			mvc.perform(recommend(STORE_ID))
 				.andExpect(status().isOk())
@@ -142,7 +142,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("suggestionId 는 서버가 순서대로 채운다 — 모델이 만들지 않는다")
 		void suggestionIdIsServerAssigned() throws Exception {
-			when(service.recommend(anyLong(), any())).thenReturn(available());
+			when(service.recommend(any(TwinBasisPort.Scope.class), any())).thenReturn(available());
 
 			mvc.perform(recommend(STORE_ID))
 				.andExpect(jsonPath("$.suggestions[0].suggestionId").value("suggestion_01"))
@@ -152,7 +152,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("출처는 서버가 조립해 내려간다 — AI 는 키를 고르기만 했다")
 		void sourceRefsAreAssembled() throws Exception {
-			when(service.recommend(anyLong(), any())).thenReturn(available());
+			when(service.recommend(any(TwinBasisPort.Scope.class), any())).thenReturn(available());
 
 			mvc.perform(recommend(STORE_ID))
 				.andExpect(jsonPath("$.suggestions[0].sourceRefs.length()").value(1))
@@ -162,7 +162,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("추천에 숫자 필드가 없다 — 정량 표현은 응답 모양부터 막는다")
 		void noNumericFieldsInSuggestions() throws Exception {
-			when(service.recommend(anyLong(), any())).thenReturn(available());
+			when(service.recommend(any(TwinBasisPort.Scope.class), any())).thenReturn(available());
 
 			mvc.perform(recommend(STORE_ID))
 				.andExpect(jsonPath("$.suggestions[0].value").doesNotExist())
@@ -178,13 +178,13 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("계약 밖 필드가 와도 받아들이되 뜻만 옮긴다 — value·durationMonths 는 받지 않는다")
 		void extraFieldsAreIgnored() throws Exception {
-			when(service.recommend(anyLong(), any())).thenReturn(available());
+			when(service.recommend(any(TwinBasisPort.Scope.class), any())).thenReturn(available());
 			ArgumentCaptor<CardRecommendationInput> captor =
 				ArgumentCaptor.forClass(CardRecommendationInput.class);
 
 			mvc.perform(recommend(STORE_ID)).andExpect(status().isOk());
 
-			verify(service).recommend(anyLong(), captor.capture());
+			verify(service).recommend(any(TwinBasisPort.Scope.class), captor.capture());
 			CardRecommendationInput input = captor.getValue();
 			assertThat(input.presetId()).isEqualTo("hire-staff");
 			assertThat(input.twinVersion()).isEqualTo(TWIN_VERSION);
@@ -199,13 +199,13 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("경로의 매장을 그대로 넘긴다")
 		void storeIdIsPassedThrough() throws Exception {
-			when(service.recommend(anyLong(), any())).thenReturn(available());
-			ArgumentCaptor<Long> captor = ArgumentCaptor.forClass(Long.class);
+			when(service.recommend(any(TwinBasisPort.Scope.class), any())).thenReturn(available());
+			ArgumentCaptor<TwinBasisPort.Scope> captor = ArgumentCaptor.forClass(TwinBasisPort.Scope.class);
 
 			mvc.perform(recommend(STORE_ID)).andExpect(status().isOk());
 
 			verify(service).recommend(captor.capture(), any());
-			assertThat(captor.getValue()).isEqualTo(STORE_ID);
+			assertThat(captor.getValue()).isEqualTo(new TwinBasisPort.Scope(USER_ID, BUSINESS_ID, STORE_ID));
 		}
 	}
 
@@ -216,7 +216,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("UNAVAILABLE 도 200 이다 — 화면이 카드 편집을 막으면 안 된다")
 		void unavailableIsStillOk() throws Exception {
-			when(service.recommend(anyLong(), any()))
+			when(service.recommend(any(TwinBasisPort.Scope.class), any()))
 				.thenReturn(CardRecommendation.unavailable(basis(), "추천을 만들지 못했어요"));
 
 			mvc.perform(recommend(STORE_ID))
@@ -229,7 +229,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("Twin 을 확인했으면 UNAVAILABLE 이어도 context 가 있다 — AI 만 실패한 것이다")
 		void unavailableKeepsVerifiedContext() throws Exception {
-			when(service.recommend(anyLong(), any()))
+			when(service.recommend(any(TwinBasisPort.Scope.class), any()))
 				.thenReturn(CardRecommendation.unavailable(basis(), "추천을 만들지 못했어요"));
 
 			mvc.perform(recommend(STORE_ID))
@@ -239,7 +239,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("Twin 미연동이면 context 가 null 이다 — 요청값을 근거 시점으로 채우지 않는다")
 		void unverifiedBasisIsNull() throws Exception {
-			when(service.recommend(anyLong(), any()))
+			when(service.recommend(any(TwinBasisPort.Scope.class), any()))
 				.thenReturn(CardRecommendation.unavailable(null, "매장 기준을 확인하지 못했어요"));
 
 			mvc.perform(recommend(STORE_ID))
@@ -259,7 +259,7 @@ class CardRecommendationControllerTest {
 			mvc.perform(recommend(STORE_ID + 1))
 				.andExpect(status().isNotFound());
 
-			verify(service, never()).recommend(anyLong(), any());
+			verify(service, never()).recommend(any(TwinBasisPort.Scope.class), any());
 		}
 
 		@Test
@@ -270,7 +270,7 @@ class CardRecommendationControllerTest {
 					.content(BODY))
 				.andExpect(status().isUnauthorized());
 
-			verify(service, never()).recommend(anyLong(), any());
+			verify(service, never()).recommend(any(TwinBasisPort.Scope.class), any());
 		}
 	}
 
@@ -281,7 +281,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("형식 위반은 400 이다")
 		void validationErrorIsBadRequest() throws Exception {
-			when(service.recommend(anyLong(), any()))
+			when(service.recommend(any(TwinBasisPort.Scope.class), any()))
 				.thenThrow(new BusinessException(ErrorCode.VALIDATION_ERROR));
 
 			mvc.perform(recommend(STORE_ID)).andExpect(status().isBadRequest());
@@ -290,7 +290,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("외부 문맥 요청은 422 다 — 공개 계약의 422 는 이 경우 전용이다")
 		void externalContextIsUnprocessable() throws Exception {
-			when(service.recommend(anyLong(), any()))
+			when(service.recommend(any(TwinBasisPort.Scope.class), any()))
 				.thenThrow(new BusinessException(ErrorCode.EXTERNAL_CONTEXT_CONSENT_REQUIRED));
 
 			mvc.perform(recommend(STORE_ID)).andExpect(status().isUnprocessableEntity());
@@ -299,7 +299,7 @@ class CardRecommendationControllerTest {
 		@Test
 		@DisplayName("Twin 접근 불가는 404 다")
 		void twinNotAccessibleIsNotFound() throws Exception {
-			when(service.recommend(anyLong(), any()))
+			when(service.recommend(any(TwinBasisPort.Scope.class), any()))
 				.thenThrow(new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
 			mvc.perform(recommend(STORE_ID)).andExpect(status().isNotFound());

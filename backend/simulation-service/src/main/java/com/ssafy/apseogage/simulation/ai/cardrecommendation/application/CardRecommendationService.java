@@ -67,7 +67,7 @@ public class CardRecommendationService {
 
 		if (this.twinBasis == null) {
 			log.info("TwinBasisPort 구현체가 없다. 카드 추천은 AI 를 부르지 않고 UNAVAILABLE 로 "
-				+ "응답한다. FIN-I01 소비 범위 합의 후 결선한다.");
+				+ "응답한다. Financial 연결 설정을 확인한다.");
 		}
 	}
 
@@ -77,13 +77,13 @@ public class CardRecommendationService {
 	 * @throws BusinessException {@code VALIDATION_ERROR} · {@code EXTERNAL_CONTEXT_CONSENT_REQUIRED}
 	 *                           — AI 를 부르기 전 단계. {@code RESOURCE_NOT_FOUND} — Twin 접근 불가
 	 */
-	public CardRecommendation recommend(long storeId, CardRecommendationInput input) {
+	public CardRecommendation recommend(TwinBasisPort.Scope scope, CardRecommendationInput input) {
 		// 1. 외부 문맥·형식을 가장 먼저 본다. 형식 오류로 상류를 부르지 않는다.
 		//    twinFacts 는 아래에서 채운다.
 		//
 		//    Twin 미연동 분기보다 앞이어야 한다. 뒤에 두면 포트가 없는 동안 빈 요청도
 		//    useExternalContext=true 도 200 UNAVAILABLE 이 되어 계약의 400·422 가 죽는다.
-		//    지금은 구현체가 없어 그 경로가 항상 타므로 검증이 통째로 무력했다 (2026-09-16 리뷰).
+		//    연결 설정이 없는 환경에서도 형식·외부 문맥 검증은 동일하게 적용한다.
 		assembler.assemble(input, List.of());
 
 		// 2. Twin 미연동. AI 를 부르지 않는다 — 근거 없는 추천을 만들지 않는다.
@@ -93,11 +93,16 @@ public class CardRecommendationService {
 		}
 
 		// 3. Twin 확인. 이 매장의 버전이 아니면 404 다 — 존재 여부를 알려주지 않는다.
-		RecommendationBasis basis = twinBasis.verify(storeId, input.twinVersion())
+		TwinBasisPort.Snapshot snapshot = twinBasis.fetch(scope, input.twinVersion())
 				.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
+		RecommendationBasis basis = snapshot.basis();
+		if (basis == null) {
+			return CardRecommendation.unavailable(null, NO_BASIS_NOTICE);
+		}
+
 		CardRecommendationSafeContext safe =
-				assembler.assemble(input, twinBasis.facts(storeId, input.twinVersion()));
+				assembler.assemble(input, snapshot.facts());
 
 		// 4. 생성. 구현체가 무엇을 던지든 화면을 막지 않는다.
 		List<RecommendationSuggestion> draft;

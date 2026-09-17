@@ -38,3 +38,5 @@ export type {
 } from './recommendation'
 export { createCard10Recommender, unavailableRecommender } from './api'
 export type { CardRecommender } from './model'
+export { confirmRecommendationDraft, suggestionUnit } from './recommendationDraft'
+export type { ConfirmedRecommendationDraft, RecommendationFormInput } from './recommendationDraft'

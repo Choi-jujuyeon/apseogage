@@ -22,9 +22,8 @@ import tools.jackson.databind.ObjectMapper;
  * <p>compose private-network 안의 호출이다. {@code /internal/**} 은 Nginx 가 외부에서
  * 차단한다. {@code RestCardImpactClient} 와 같은 구조이며 다른 점만 아래에 적는다.
  *
- * <p><b>읽기 상한이 25초인 이유는 같다.</b> Simulation 이 AI Service 를 20초까지 기다리고
- * 그 초과를 스스로 {@code 200 UNAVAILABLE} 로 바꾼다. Gateway 가 20초에 끊으면 그 변환이
- * 일어나기 전에 연결이 끊겨 <b>사용자에게는 오류로</b> 보인다.
+ * <p>읽기 상한은 30초다. Simulation의 FIN-I01 조회(연결 1초·읽기 3초)와
+ * AI 호출(연결 2초·읽기 20초) 뒤 비가용 응답을 조립할 여유를 둔다.
  *
  * <p><b>오류 변환 — 상태 코드로만 가른다.</b> 상류 응답 본문의 {@code code} 를 믿고 옮기면
  * 계약에 없는 코드가 외부로 샌다. {@code CARD-10} 의 오류 계약은
@@ -65,7 +64,8 @@ public class RestCardRecommendationClient {
 
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		factory.setConnectTimeout(Duration.ofSeconds(2));
-		factory.setReadTimeout(Duration.ofSeconds(25));
+		// Financial 조회(연결 1초 + 읽기 3초) 뒤 AI(연결 2초 + 읽기 20초)를 기다린다.
+		factory.setReadTimeout(Duration.ofSeconds(30));
 		this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
 		this.mapper = mapper;
 	}

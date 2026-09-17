@@ -38,6 +38,7 @@ class CardRecommendationServiceTest {
 
 	private static final long STORE_ID = 77L;
 	private static final int TWIN_VERSION = 14;
+	private static final TwinBasisPort.Scope SCOPE = new TwinBasisPort.Scope(10L, 20L, STORE_ID);
 	/** 이 요청은 `customTitle` 이라 허용 목록에 `PRESET` 이 없다 (Spec 설계 3). */
 	private static final String GENERAL = RecommendationSourceKeys.GENERAL_HYPOTHESIS;
 
@@ -92,15 +93,11 @@ class CardRecommendationServiceTest {
 			return new FakeTwin(false, List.of());
 		}
 
-		@Override
-		public Optional<RecommendationBasis> verify(long storeId, int twinVersion) {
-			return known ? Optional.of(new RecommendationBasis(twinVersion, AS_OF)) : Optional.empty();
-		}
+        @Override
+        public Optional<Snapshot> fetch(Scope scope, int twinVersion) {
+            return known ? Optional.of(new Snapshot(new RecommendationBasis(twinVersion, AS_OF), facts)) : Optional.empty();
+        }
 
-		@Override
-		public List<String> facts(long storeId, int twinVersion) {
-			return facts;
-		}
 	}
 
 	private static RecommendationSuggestion suggestion(String title, String sourceKey) {
@@ -143,7 +140,7 @@ class CardRecommendationServiceTest {
 			CardRecommendationInput broken = new CardRecommendationInput(
 				null, null, List.of(), TWIN_VERSION, false);
 
-			assertThatThrownBy(() -> service(null, null).recommend(STORE_ID, broken))
+			assertThatThrownBy(() -> service(null, null).recommend(SCOPE, broken))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).errorCode())
 				.isEqualTo(ErrorCode.VALIDATION_ERROR);
@@ -155,7 +152,7 @@ class CardRecommendationServiceTest {
 			CardRecommendationInput external = new CardRecommendationInput(
 				null, "광고 늘리기", List.of(), TWIN_VERSION, true);
 
-			assertThatThrownBy(() -> service(null, null).recommend(STORE_ID, external))
+			assertThatThrownBy(() -> service(null, null).recommend(SCOPE, external))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).errorCode())
 				.isEqualTo(ErrorCode.EXTERNAL_CONTEXT_CONSENT_REQUIRED);
@@ -167,7 +164,7 @@ class CardRecommendationServiceTest {
 			CardRecommendationInput noVersion = new CardRecommendationInput(
 				null, "광고 늘리기", List.of(), null, false);
 
-			assertThatThrownBy(() -> service(null, null).recommend(STORE_ID, noVersion))
+			assertThatThrownBy(() -> service(null, null).recommend(SCOPE, noVersion))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).errorCode())
 				.isEqualTo(ErrorCode.VALIDATION_ERROR);
@@ -189,7 +186,7 @@ class CardRecommendationServiceTest {
 		void unwiredPortSkipsTheAi() {
 			FakeNarrator narrator = FakeNarrator.returning(suggestion("매출이 늘 수 있어요", GENERAL));
 
-			CardRecommendation result = service(null, narrator).recommend(STORE_ID, input());
+			CardRecommendation result = service(null, narrator).recommend(SCOPE, input());
 
 			assertThat(result.available()).isFalse();
 			assertThat(result.basis()).isNull();
@@ -201,7 +198,7 @@ class CardRecommendationServiceTest {
 		void unknownTwinVersionIsNotFound() {
 			FakeNarrator narrator = FakeNarrator.returning(suggestion("매출이 늘 수 있어요", GENERAL));
 
-			assertThatThrownBy(() -> service(FakeTwin.unknown(), narrator).recommend(STORE_ID, input()))
+			assertThatThrownBy(() -> service(FakeTwin.unknown(), narrator).recommend(SCOPE, input()))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).errorCode())
 				.isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
@@ -226,7 +223,7 @@ class CardRecommendationServiceTest {
 			FakeNarrator narrator = FakeNarrator.failing(
 				new SummaryGenerationException("카드 추천 생성 호출 실패: HttpClientErrorException"));
 
-			CardRecommendation result = service(FakeTwin.verified(), narrator).recommend(STORE_ID, input());
+			CardRecommendation result = service(FakeTwin.verified(), narrator).recommend(SCOPE, input());
 
 			assertThat(result.available()).isFalse();
 			// 기준은 확인됐다 — 근거 시점이 채워져 "AI 만 실패" 임이 구분된다.
@@ -237,7 +234,7 @@ class CardRecommendationServiceTest {
 		@DisplayName("빈 추천도 UNAVAILABLE 이다")
 		void emptyDraftIsUnavailable() {
 			CardRecommendation result =
-				service(FakeTwin.verified(), FakeNarrator.returning()).recommend(STORE_ID, input());
+				service(FakeTwin.verified(), FakeNarrator.returning()).recommend(SCOPE, input());
 
 			assertThat(result.available()).isFalse();
 			assertThat(result.basis()).isNotNull();
@@ -246,7 +243,7 @@ class CardRecommendationServiceTest {
 		@Test
 		@DisplayName("AI 미연동도 UNAVAILABLE 이다 — 기동 실패가 아니다")
 		void unwiredNarratorIsUnavailable() {
-			assertThat(service(FakeTwin.verified(), null).recommend(STORE_ID, input()).available())
+			assertThat(service(FakeTwin.verified(), null).recommend(SCOPE, input()).available())
 				.isFalse();
 		}
 	}
@@ -260,7 +257,7 @@ class CardRecommendationServiceTest {
 		void qualitativeSuggestionPasses() {
 			CardRecommendation result = service(FakeTwin.verified(),
 				FakeNarrator.returning(suggestion("매출이 크게 늘 수 있어요", GENERAL)))
-				.recommend(STORE_ID, input());
+				.recommend(SCOPE, input());
 
 			assertThat(result.available()).isTrue();
 			assertThat(result.suggestions()).hasSize(1);
@@ -272,7 +269,7 @@ class CardRecommendationServiceTest {
 		void digitInTitleDiscardsEverything() {
 			assertThat(service(FakeTwin.verified(),
 				FakeNarrator.returning(suggestion("매출이 10% 늘 수 있어요", GENERAL)))
-				.recommend(STORE_ID, input()).available()).isFalse();
+				.recommend(SCOPE, input()).available()).isFalse();
 		}
 
 		/** 숫자 필드가 없어도 자유 텍스트에는 정량 표현이 들어간다. */
@@ -285,7 +282,7 @@ class CardRecommendationServiceTest {
 				List.of("두 달 안에 효과가 나타나요."));
 
 			assertThat(service(FakeTwin.verified(), FakeNarrator.returning(withQuantity))
-				.recommend(STORE_ID, input()).available()).isFalse();
+				.recommend(SCOPE, input()).available()).isFalse();
 		}
 
 		@Test
@@ -296,7 +293,7 @@ class CardRecommendationServiceTest {
 				"REVENUE_RATE_CHANGE", "INCREASE", "BASELINE_REVENUE", GENERAL, List.of());
 
 			assertThat(service(FakeTwin.verified(), FakeNarrator.returning(doubled))
-				.recommend(STORE_ID, input()).available()).isFalse();
+				.recommend(SCOPE, input()).available()).isFalse();
 		}
 
 		@Test
@@ -304,7 +301,7 @@ class CardRecommendationServiceTest {
 		void degreeAdverbsPass() {
 			assertThat(service(FakeTwin.verified(),
 				FakeNarrator.returning(suggestion("매출이 조금씩 자주 늘 수 있어요", GENERAL)))
-				.recommend(STORE_ID, input()).available()).isTrue();
+				.recommend(SCOPE, input()).available()).isTrue();
 		}
 	}
 
@@ -319,7 +316,7 @@ class CardRecommendationServiceTest {
 			CardRecommendation result = service(FakeTwin.verified(),
 				FakeNarrator.returning(suggestion("매출이 늘 수 있어요",
 					RecommendationSourceKeys.storeTwin("HAS_SETTLEMENT_FLOW"))))
-				.recommend(STORE_ID, input());
+				.recommend(SCOPE, input());
 
 			assertThat(result.available()).isFalse();
 		}
@@ -330,7 +327,7 @@ class CardRecommendationServiceTest {
 			CardRecommendation result = service(FakeTwin.verified("HAS_SETTLEMENT_FLOW"),
 				FakeNarrator.returning(suggestion("정산 흐름이 달라질 수 있어요",
 					RecommendationSourceKeys.storeTwin("HAS_SETTLEMENT_FLOW"))))
-				.recommend(STORE_ID, input());
+				.recommend(SCOPE, input());
 
 			assertThat(result.available()).isTrue();
 		}
@@ -343,7 +340,7 @@ class CardRecommendationServiceTest {
 			// (FR-AI-013, 2026-09-16 리뷰).
 			CardRecommendation result = service(FakeTwin.verified(),
 				FakeNarrator.returning(suggestion("광고 노출이 늘어요", null)))
-				.recommend(STORE_ID, input());
+				.recommend(SCOPE, input());
 
 			assertThat(result.available()).isFalse();
 			assertThat(result.basis()).isNotNull();
@@ -354,7 +351,7 @@ class CardRecommendationServiceTest {
 		void inventedSourceKeyIsRejected() {
 			assertThat(service(FakeTwin.verified(),
 				FakeNarrator.returning(suggestion("매출이 늘 수 있어요", "서울시 통계")))
-				.recommend(STORE_ID, input()).available()).isFalse();
+				.recommend(SCOPE, input()).available()).isFalse();
 		}
 	}
 
@@ -370,7 +367,7 @@ class CardRecommendationServiceTest {
 				"COST_RATE_CHANGE", "INCREASE", "BASELINE_COST_ITEM", GENERAL, List.of());
 
 			assertThat(service(FakeTwin.verified(), FakeNarrator.returning(unsupported))
-				.recommend(STORE_ID, input()).available()).isFalse();
+				.recommend(SCOPE, input()).available()).isFalse();
 		}
 
 		@Test
@@ -381,7 +378,7 @@ class CardRecommendationServiceTest {
 				"EXPENSE_RATE_CHANGE", "INCREASE", "BASELINE_REVENUE", GENERAL, List.of());
 
 			assertThat(service(FakeTwin.verified(), FakeNarrator.returning(crossed))
-				.recommend(STORE_ID, input()).available()).isFalse();
+				.recommend(SCOPE, input()).available()).isFalse();
 		}
 	}
 
@@ -396,7 +393,7 @@ class CardRecommendationServiceTest {
 				null, "광고 늘리기", List.of(), TWIN_VERSION, true);
 			FakeNarrator narrator = FakeNarrator.returning(suggestion("매출이 늘 수 있어요", GENERAL));
 
-			assertThatThrownBy(() -> service(FakeTwin.verified(), narrator).recommend(STORE_ID, external))
+			assertThatThrownBy(() -> service(FakeTwin.verified(), narrator).recommend(SCOPE, external))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).errorCode())
 				.isEqualTo(ErrorCode.EXTERNAL_CONTEXT_CONSENT_REQUIRED);
