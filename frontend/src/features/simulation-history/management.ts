@@ -97,7 +97,8 @@ export function mergeManagementSnapshot(
       return old?.latest &&
         old.scenarioVersion === plan.scenarioVersion &&
         old.saved?.resultId === plan.saved?.resultId &&
-        (!plan.latest || Date.parse(old.latest.evaluatedAt) > Date.parse(plan.latest.evaluatedAt))
+        (!plan.latest ||
+          Date.parse(old.latest.evaluatedAt ?? '') > Date.parse(plan.latest.evaluatedAt ?? ''))
         ? { ...plan, latest: old.latest, stale: old.stale || plan.stale }
         : plan
     }),

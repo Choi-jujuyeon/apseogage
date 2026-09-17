@@ -10,7 +10,7 @@
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 86개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개와 BE-017 대사 멱등 요청 1개·FE-013 초안 생성 멱등 요청 1개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 88개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개와 BE-017 대사 멱등 요청 1개·FE-013 초안 생성 멱등 요청 1개·FE-017 저장 Snapshot/재평가 접수 2개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-17 BE-017 리뷰 보완: Financial V25에 `reconciliation_request_receipt`를 추가한다.
 > 사업장·사용자·키 범위로 SET-03 요청과 결과를 같은 트랜잭션에 기록한다.
@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
 | financial | Financial Service | 37 |
-| simulation | **Simulation Service** | 26 |
+| simulation | **Simulation Service** | 28 |
 | notification | Notification Service | 10 |
 
 > **`core` 소유자가 Edge API 에서 Auth Service 로 바뀌었다** (2026-09-07, 아키텍처 v53).
@@ -236,3 +236,11 @@ ERD 85개/Simulation 26개는 검토용 파일 기준이며 공유 DB 적용을 
 합쳐진 V25가 자동 적용되지 않으므로 번호 비중복과 적용 순서를 구분한다. 독립 V26 테스트는
 V25 통합 검증을 대체하지 않는다. 기존 공유 DB에 앞선 V26이 있으면 이력/데이터 검토 없이
 outOfOrder·repair·이력 삭제를 수행하지 않는다.
+
+## 2026-09-17 · 311 공개 저장·재평가 데이터 소유권
+
+`simulation.scenario_saved_snapshot`과 `simulation.saved_reevaluation_receipt`는 Simulation 단독 소유다.
+V27은 계산 버전을 변경하지 않는 별도 불변 `snp_` ID 및 응답 유실 복원을 위한 RES-04 접수 기준을 저장한다.
+Snapshot은 같은 Simulation 스키마의 입력 버전·결과만 FK 참조하며 Financial/Core 테이블을 직접 조회하거나 외부 FK를 추가하지 않는다.
+Notification 동의는 Gateway의 기존 내부 REST로, 현재 확정 Twin은 Simulation→Financial 내부 REST로 확인한다.
+공유/운영 DB에 V27을 적용했다는 뜻은 아니다.

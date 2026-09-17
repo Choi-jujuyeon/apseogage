@@ -17,3 +17,13 @@ vi.mock('@/features/twin/useTwin', async (importOriginal) => {
     }),
   }
 })
+
+// Design navigation keeps explicit sample history; real history transport is tested separately.
+vi.mock('@/features/simulation-history', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/features/simulation-history')>()
+  return {
+    ...original,
+    PrototypeHistory: (props: Parameters<typeof original.PrototypeHistory>[0]) =>
+      original.PrototypeHistory({ ...props, live: false }),
+  }
+})

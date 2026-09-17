@@ -1,3 +1,20 @@
+# 2026-09-17 최신 — S15P21A308-311 / FE-017 303 병합 후 충돌 해결
+
+Develop adc2e394를 병합하여 303 결과 조회와 311 저장·재평가를 함께 보존했다.
+충돌 문서2개 해결, 관련 FE196건·BE66건·타입/린트/빌드 통과. 미해결 충돌0개.
+사용자 요청으로 검증 문서와 함께 커밋·푸시한다. 이번 HTTP/브라우저·원격 CI는 미검증이다.
+[최신 검증 기록](verification/2026-09-17-fe311-publish-integration.md). 아래는 이전 시점 이력이다.
+# 2026-09-17 최신 — S15P21A308-311 / FE-017 발행 통합
+
+Develop 65ca0536 병합 후 FE 1098건·BE 44건과 타입/린트/빌드 통과.
+사용자 요청으로 검증 문서와 병합 커밋을 함께 푸시한다. HTTP/브라우저 재검증·원격 CI는 미실행.
+[최신 검증](verification/2026-09-17-fe311-publish-integration.md). 아래는 이전 기록이다.
+
+# 2026-09-17 최신 — S15P21A308-311 / FE-017 Develop 통합
+
+- 기존 구현 보존 커밋 `1d0dbba8` 후 승인된 Develop `038eac77` 로컬 병합·충돌 해결.
+- 이번 직접 검증: FE 992건·타입/린트/빌드 통과, 관련 BE 42건 통과.
+
 # 2026-09-17 최신 — S15P21A308-303 / FE-014 발행 통합
 
 Develop 65ca0536 병합 후 FE 1096건·BE 22건과 타입/린트/빌드 통과.
@@ -68,6 +85,15 @@ Simulation V26 유지(V25 선행, 311 V27 후속). 사용자 승인으로 보존
 관련 12파일 204건·타입 검사·린트·빌드 통과. 실제 브라우저/외부 API/원격 CI는 이번 검증 범위가 아니다.
 기존 MR 브랜치에서 작업했으며 서버 계약·DB·Event·고정 아키텍처 변경 없음.
 [검증 기록](verification/2026-09-17-fe013-overlap-review-fix.md). 303·311 브랜치는 보존했다.
+
+## 2026-09-17 · 311 저장 히스토리·RES 공개 연결 (미커밋)
+
+인증된 SCN-01 SAVED/ACTIVE/ARCHIVED와 RES-01/02/04 Gateway·Simulation 및 실제 히스토리를 연결했다.
+사용자 결정대로 계산 입력 버전을 유지하며 별도 불변 `snp_`를 V27에 저장한다. 활성화 전 실제 Notification 동의를 읽고, 재평가 재접수는 원래 저장 결과·입력을 유지한다. 없는 완료 사실·금액은 추정하지 않는다.
+프런트 전체 801건, 추가 terminal UI 5건, Gateway/Simulation 39건과 실제 Auth→Gateway→Simulation/Notification HTTP를 확인했다. RES04 Financial 불가 503·Job 무생성까지 확인했으며 실제 Worker 성공 및 303/306과의 브라우저 통합은 미검증이다.
+V25(448)→V26(306)→V27(311) 적용 순서를 유지한다. [Spec](specs/2026-09-17-saved-history-public-fe017.md) · [검증](reviews/2026-09-17-saved-history-public-fe017-verification.md).
+
+
 
 ## 2026-09-17 · S15P21A308-303 / FE-014 저장 결과 공개 조회
 

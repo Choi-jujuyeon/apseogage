@@ -6,6 +6,8 @@
 > [구현 범위·정책](../../specs/2026-09-17-scenario-public-execution-fe013.md),
 > [이번 검증](../../verification/2026-09-17-fe306-develop-integration.md). 아래 날짜별 기록은 당시 상태다.
 
+> 2026-09-17 · S15P21A308-311 / FE-017: 아래 285 기준 미구현 메모 이후, 공개 SCN-01의 명시적 SAVED/ACTIVE/ARCHIVED 상태 조회와 실제 저장 이력 연결을 구현했다. 시즌 필터는 아직 400이며 DRAFT 경로는 별도 306 작업이다. [311 Spec](../../specs/2026-09-17-saved-history-public-fe017.md)과 검증 기록을 따르며 전체 SCN 계약을 READY로 전환하지 않는다.
+
 > 2026-09-11 · S15P21A308-285 / BE-038: Simulation 내부 저장 계층에 빈 DRAFT 생성,
 > scope별 조회/페이지, DRAFT 이름 변경, SAVED/ACTIVE 복제와 삭제 표시를 구현했다.
 > 버전·카드·효과·정책·제약·과거 결과 참조를 보존한다. [285 Spec](../../specs/2026-09-11-scenario-storage-be038.md)을 따른다.
@@ -74,6 +76,7 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 | content | 시나리오 목록 | array |
 | content[].status | DRAFT, SAVED, ACTIVE, ARCHIVED | enum |
 | content[].active | 현재 적용 계획 여부 | boolean |
+| content[].snapshotId | RES-01이 별도 보존한 불변 Snapshot ID. 도입 전 저장 행은 null | String\|null |
 | content[].savedAt | **저장 시각** (`FR-RES-020`) | datetime |
 | content[].savedEvaluation | 저장 당시 결과 요약. 생산자는 **BE-039** | object\|null |
 | content[].savedEvaluation.resultId | 저장 당시 결과 ID | String |
@@ -89,7 +92,7 @@ Query: `status`, `season`, `page`, `size`, `includeEvaluationSummary`, `includeC
 | content[].latestReevaluation.cashGapChange | **변화량 ②** — `NONE`(양쪽 다 없음) \| `APPEARED`(없다가 생김) \| `RESOLVED`(있다가 사라짐) \| `MOVED`(달이 바뀜) | String(ENUM) |
 | content[].stale | 최신 Twin보다 오래된 결과인지. `latest_twin_version_id`와 평가 Twin 버전 비교로 판정한다 | boolean |
 | content[].lastReevaluatedAt | 마지막 재평가 시각 | datetime\|null |
-| content[].cardTimeline | 카드명·실행 월·완료 여부 | array |
+| content[].cardTimeline | 카드명·실행 월·완료 여부. 실행 완료 사실 생산자가 없으면 completed=null이며 과거 월만으로 완료를 추정하지 않음 | array |
 | page | 페이지 정보 | object |
 
 ```json

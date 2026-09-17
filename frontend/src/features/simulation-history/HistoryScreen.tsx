@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatManWon } from '../dashboard/format'
 import { monthAt } from '../dashboard/model'
 import { ResultReport } from '../result-comparison/ResultReport'
@@ -20,10 +20,12 @@ import './history.css'
 
 interface Props extends Scope {
   load: HistoryLoader
+  onOpenResult?: (resultId: string) => void
   loadResult?: ComparisonLoader
   activate?: ActivatePlan
   onNew?: () => void
   reevaluation?: ReevaluationConnection
+  reevaluationView?: (plan: HistoryPlan, onReload: () => void) => ReactNode
   management?: ManagementConnection
 }
 const statusLabel = {
@@ -35,16 +37,18 @@ const statusLabel = {
 const monthLabel = (month: string) => `${Number(month.slice(5))}월`
 const periodLabel = (baseMonth: string) =>
   `${baseMonth.replace('-', '.')} ~ ${monthAt(baseMonth, 11).replace('-', '.')}`
-const timeLabel = (value: string) =>
-  new Intl.DateTimeFormat('ko-KR', {
-    timeZone: 'Asia/Seoul',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(value))
+const timeLabel = (value: string | null) =>
+  value === null
+    ? '계산 시각 미제공'
+    : new Intl.DateTimeFormat('ko-KR', {
+        timeZone: 'Asia/Seoul',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date(value))
 const money = (value?: number | null, signed = false) =>
   value == null ? '—' : formatManWon(value, signed)
 const minimumNote = (evaluation: Evaluation | null) =>
@@ -120,10 +124,12 @@ function HistoryContent({
   storeId,
   load,
   loadResult,
+  onOpenResult,
   activate,
   onNew,
   onReload,
   reevaluation,
+  reevaluationView,
   management,
 }: Props & { initial: HistorySnapshot; onReload: () => void }) {
   const [data, setData] = useState(initial)
@@ -167,6 +173,10 @@ function HistoryContent({
     setNotice('')
   }
   const openReport = (evaluation: Evaluation | null, kind: string) => {
+    if (evaluation && onOpenResult) {
+      onOpenResult(evaluation.resultId)
+      return
+    }
     if (evaluation && current)
       setReport({
         resultId: evaluation.resultId,
@@ -237,7 +247,9 @@ function HistoryContent({
     )
   const delta =
     current && comparable(current)
-      ? current.latest!.minimumBalance - current.saved!.minimumBalance
+      ? current.storedMinimumDelta !== undefined
+        ? current.storedMinimumDelta
+        : current.latest!.minimumBalance - current.saved!.minimumBalance
       : null
   const activateReason = data.isSample
     ? '샘플에서는 목표 계획을 변경하지 않아요.'
@@ -320,7 +332,7 @@ function HistoryContent({
               )}
               <button
                 className="sh-btn"
-                disabled={!current.saved || !loadResult}
+                disabled={!current.saved || (!loadResult && !onOpenResult)}
                 onClick={() => openReport(current.saved, '저장 당시 결과')}
               >
                 저장 결과 자세히 보기 ↗
@@ -363,7 +375,7 @@ function HistoryContent({
             {current.latest && (
               <button
                 className="sh-link"
-                disabled={!loadResult}
+                disabled={!loadResult && !onOpenResult}
                 onClick={() => openReport(current.latest, '최근 계산 결과')}
               >
                 최근 결과 보기 ↗
@@ -375,24 +387,28 @@ function HistoryContent({
             selected={cardId}
             onSelect={(id) => setCardId(cardId === id ? null : id)}
           />
-          <SavedPlanReevaluation
-            key={JSON.stringify([
-              reevaluation?.userId,
-              businessId,
-              storeId,
-              current.scenarioId,
-              current.scenarioVersion,
-              current.status,
-              current.saved,
-            ])}
-            plan={current}
-            isSample={data.isSample}
-            businessId={businessId}
-            storeId={storeId}
-            load={load}
-            connection={reevaluation}
-            onUpdated={updateReevaluation}
-          />
+          {reevaluationView ? (
+            reevaluationView(current, onReload)
+          ) : (
+            <SavedPlanReevaluation
+              key={JSON.stringify([
+                reevaluation?.userId,
+                businessId,
+                storeId,
+                current.scenarioId,
+                current.scenarioVersion,
+                current.status,
+                current.saved,
+              ])}
+              plan={current}
+              isSample={data.isSample}
+              businessId={businessId}
+              storeId={storeId}
+              load={load}
+              connection={reevaluation}
+              onUpdated={updateReevaluation}
+            />
+          )}
         </section>
       )}
       <section className="sh-list" aria-label="저장 계획 목록">
@@ -402,7 +418,12 @@ function HistoryContent({
           </h2>
           <span className="sh-list-order">최근 저장순</span>
         </header>
-        <div className="sh-table-scroll" role="region" aria-label="저장 계획 목록 스크롤" tabIndex={0}>
+        <div
+          className="sh-table-scroll"
+          role="region"
+          aria-label="저장 계획 목록 스크롤"
+          tabIndex={0}
+        >
           <div className="sh-list-head">
             <span>계획 · 무엇을 하는 계획인지</span>
             <span>계획 기간 · 카드</span>
@@ -449,7 +470,9 @@ function HistoryContent({
               >
                 {money(
                   comparable(plan)
-                    ? plan.latest!.minimumBalance - plan.saved!.minimumBalance
+                    ? plan.storedMinimumDelta !== undefined
+                      ? plan.storedMinimumDelta
+                      : plan.latest!.minimumBalance - plan.saved!.minimumBalance
                     : null,
                   true,
                 )}
@@ -461,12 +484,14 @@ function HistoryContent({
                 }
               >
                 {plan.latest ? (
-                  <time dateTime={plan.latest.evaluatedAt}>
-                    {new Intl.DateTimeFormat('ko-KR', {
-                      timeZone: 'Asia/Seoul',
-                      month: 'numeric',
-                      day: 'numeric',
-                    }).format(new Date(plan.latest.evaluatedAt))}
+                  <time dateTime={plan.latest.evaluatedAt ?? undefined}>
+                    {plan.latest.evaluatedAt
+                      ? new Intl.DateTimeFormat('ko-KR', {
+                          timeZone: 'Asia/Seoul',
+                          month: 'numeric',
+                          day: 'numeric',
+                        }).format(new Date(plan.latest.evaluatedAt))
+                      : '계산 시각 미제공'}
                   </time>
                 ) : (
                   '—'
@@ -616,13 +641,15 @@ function ExecutionSchedule({
                             : undefined
                         }
                       >
-                        {card.executionMonths.length > 1
-                          ? '반복'
-                          : card.completed
-                            ? '실행함'
-                            : '예정'}
+                        {card.completed === null
+                          ? '완료 여부 미확인'
+                          : card.executionMonths.length > 1
+                            ? '반복'
+                            : card.completed
+                              ? '실행함'
+                              : '예정'}
                       </b>
-                      {card.executionMonths.length > 1 && (
+                      {card.completed !== null && card.executionMonths.length > 1 && (
                         <span>
                           {card.executionMonths.filter((m) => m <= month).length}/
                           {card.executionMonths.length}회
@@ -631,7 +658,7 @@ function ExecutionSchedule({
                     </span>
                     <strong>{card.title}</strong>
                     <span
-                      className={`sh-card-amount ${card.amount < 0 ? 'sh-negative' : card.amount > 0 ? 'sh-positive' : ''}`}
+                      className={`sh-card-amount ${card.amount != null && card.amount < 0 ? 'sh-negative' : card.amount != null && card.amount > 0 ? 'sh-positive' : ''}`}
                     >
                       {money(card.amount, true)}
                     </span>

@@ -7,7 +7,7 @@ export interface Scope {
 }
 export interface Evaluation {
   resultId: string
-  evaluatedAt: string
+  evaluatedAt: string | null
   scenarioVersion: string
   baseMonth: string
   riskResolution: 'DAILY' | 'MONTHLY'
@@ -23,15 +23,16 @@ export interface HistoryPlan {
   baseMonth: string
   savedAt: string
   policyLabel: string
+  storedMinimumDelta?: number | null
   stale: boolean
   saved: Evaluation | null
   latest: Evaluation | null
   cards: {
     cardId: string
     title: string
-    amount: number
+    amount: number | null
     executionMonths: string[]
-    completed: boolean
+    completed: boolean | null
   }[]
 }
 export interface HistorySnapshot extends Scope {
@@ -65,7 +66,12 @@ export function validateHistory(data: HistorySnapshot, scope: Scope) {
     if (p.status === 'SAVED' || p.status === 'ACTIVE') assert(p.saved)
     for (const e of [p.saved, p.latest])
       if (e) {
-        assert(e.resultId && e.scenarioVersion && month(e.baseMonth) && date(e.evaluatedAt))
+        assert(
+          e.resultId &&
+            e.scenarioVersion &&
+            month(e.baseMonth) &&
+            (e.evaluatedAt === null || date(e.evaluatedAt)),
+        )
         assert(['DAILY', 'MONTHLY'].includes(e.riskResolution))
         assert(Number.isSafeInteger(e.minimumBalance) && Number.isSafeInteger(e.endingBalance))
         assert(e.riskResolution === 'DAILY' ? date(e.minimumBalanceAt) : month(e.minimumBalanceAt))
@@ -78,11 +84,11 @@ export function validateHistory(data: HistorySnapshot, scope: Scope) {
     for (const c of p.cards) {
       assert(c.cardId && !cardIds.has(c.cardId) && c.title)
       cardIds.add(c.cardId)
-      assert(Number.isSafeInteger(c.amount) && typeof c.completed === 'boolean')
       assert(
-        c.executionMonths.length > 0 &&
-          new Set(c.executionMonths).size === c.executionMonths.length,
+        (c.amount === null || Number.isSafeInteger(c.amount)) &&
+          (c.completed === null || typeof c.completed === 'boolean'),
       )
+      assert(new Set(c.executionMonths).size === c.executionMonths.length)
       assert(
         c.executionMonths.every(
           (m) => month(m) && m >= p.baseMonth && m <= monthAt(p.baseMonth, 11),

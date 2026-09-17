@@ -569,7 +569,20 @@ ID 응답과 범위를 대조한다(문서의 공개 ID 표기와 기존 차이 
 409는 `UNAVAILABLE` + null context, 연결/형식 오류는 503이다. Financial 설정이 빈 경우만
 기존 포트 미연동 처리를 유지한다. 실제 담당자 합의·READY 전환은 이 변경으로 선언하지 않는다.
 
-### 2026-09-17 · 303 / FE-014 원본 계획 식별
+## SCN-01 저장 히스토리 · RES-01/02/04 공개 소비자 (2026-09-17 / 311)
+
+`gateway/savedscenario`가 인증/사업장·매장 매핑 후 아래 Simulation API를 호출한다.
+공통 `X-User-Id`, `X-Business-Id`, `X-Store-Id`, `X-Request-Id`, `X-Internal-Caller` 헤더가 필요하다.
+이 경로는 `api` 프로파일에서만 노출한다.
+
+- `GET /internal/scenarios?status=SAVED|ACTIVE|ARCHIVED&page=0&size=20&includeEvaluationSummary=true&includeCardTimeline=true`: 명시적 상태별 페이지, 저장 시각, 저장/최신 평가의 저장된 월말 지표, 카드 일정. 읽기로 접수하지 않는다. DRAFT는 306의 별도 조건부 매핑이다. 미지원 season 조건은 공개 API에서 400으로 거절한다.
+- `POST /internal/scenarios/{scenarioId}/save`: `{name,resultId,expectedScenarioVersion}`. 성공한 정확한 현재 FINAL만 저장한다. 버전은 유지하며 별도 `snp_`를 저장한다. 공개 If-Match와 결과 버전을 일치시킨다.
+- `POST /internal/scenarios/{scenarioId}/activate`: 본문 없음. 기존 lifecycle의 사업장 단위 ACTIVE 교체. Gateway가 먼저 실제 Notification 동의를 읽으며 내부 Simulation에는 동의 값의 소유권을 옮기지 않는다.
+- `POST /internal/scenarios/{scenarioId}/reevaluate`: 공개 RES-04 본문과 Idempotency-Key를 받는다. 새 키는 SAVED·입력 버전·현재 ready Twin을 확인하고 저장된 결과의 최소 유지 잔액을 사용한다. 같은 키는 별도 receipt에 고정된 원본 결과/입력으로 재사용하며 새 Twin 조회 실패가 기존 접수 복원을 막지 않는다. Job+Outbox+receipt는 같은 접수 트랜잭션에 속한다.
+
+SIM-02의 Gateway 소비자는 303, REEVALUATION JOB-01/03 공개 상태/재시도 소비자는 306의 통합 의존성이다. 독립 311 브랜치만으로 그 경로를 구현했다고 주장하지 않는다. 오류/금액 누락을 0 또는 샘플로 보정하지 않는다.
+
+## 2026-09-17 · 303 / FE-014 원본 계획 식별
 
 SIM-I01 결과 리포트는 scenarioId를 함께 반환한다. 결과→실행→scenario_version→scenario의
 기존 범위 검증 조인에서 얻은 공개 ID이며, 현재 초안이나 최신 입력 버전으로 대체하지 않는다.
