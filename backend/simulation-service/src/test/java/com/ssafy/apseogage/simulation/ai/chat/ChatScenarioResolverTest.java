@@ -171,22 +171,144 @@ class ChatScenarioResolverTest {
 		}
 	}
 
+	// ────────────────────────────────────────────────────────────
+
+	@Nested
+	@DisplayName("기준 계획 자동 선택 (S15P21A308-451)")
+	class DefaultScenario {
+
+		@BeforeEach
+		void addVersion() {
+			insertVersion(6100L, 1L, 900L, NOW);
+		}
+
+		@Test
+		@DisplayName("ACTIVE 가 있으면 최근에 손댄 SAVED 보다 ACTIVE 를 고른다")
+		void activeWinsOverRecentSaved() {
+			// 저장만 해 둔 계획을 방금 수정했더라도, 사용자가 "지금 가고 있는 계획" 으로
+			// 고른 것은 ACTIVE 다. 최신순만 보면 엉뚱한 것을 집는다.
+			insertScenario(5300L, BUSINESS_ID, STORE_ID, "scn_active-1", "활성 계획",
+					"ACTIVE", NOW.minusDays(30));
+			insertVersion(6300L, 2L, 901L, NOW.minusDays(30), 5300L);
+			touch(SCENARIO_ID, NOW);
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID))
+					.get()
+					.satisfies(r -> {
+						assertThat(r.publicId()).isEqualTo("scn_active-1");
+						assertThat(r.name()).isEqualTo("활성 계획");
+					});
+		}
+
+		@Test
+		@DisplayName("ACTIVE 가 없으면 가장 최근에 손댄 SAVED 를 고른다")
+		void fallsBackToMostRecentSaved() {
+			insertScenario(5300L, BUSINESS_ID, STORE_ID, "scn_newer-1", "최근 계획",
+					"SAVED", NOW.plusDays(1));
+			insertVersion(6300L, 2L, 901L, NOW, 5300L);
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID))
+					.get()
+					.satisfies(r -> assertThat(r.publicId()).isEqualTo("scn_newer-1"));
+		}
+
+		@Test
+		@DisplayName("DRAFT·ARCHIVED 는 고르지 않는다")
+		void skipsDraftAndArchived() {
+			jdbc.sql("DELETE FROM simulation.scenario_version").update();
+			jdbc.sql("DELETE FROM simulation.scenario").update();
+
+			// 입력이 덜 찬 초안과 사용자가 치워 둔 계획은 근거가 될 수 없다.
+			insertScenario(5400L, BUSINESS_ID, STORE_ID, "scn_draft-1", "초안",
+					"DRAFT", NOW.plusDays(2));
+			insertVersion(6400L, 1L, 900L, NOW, 5400L);
+			insertScenario(5500L, BUSINESS_ID, STORE_ID, "scn_arch-1", "치워 둔 계획",
+					"ARCHIVED", NOW.plusDays(3));
+			insertVersion(6500L, 1L, 900L, NOW, 5500L);
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID)).isEmpty();
+		}
+
+		@Test
+		@DisplayName("고른 계획의 최신 버전을 준다")
+		void picksLatestVersionOfChosenPlan() {
+			insertVersion(6101L, 7L, 907L, NOW);
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID))
+					.get()
+					.satisfies(r -> {
+						assertThat(r.versionNo()).isEqualTo(7L);
+						assertThat(r.baseTwinVersionId()).isEqualTo(907L);
+					});
+		}
+
+		@Test
+		@DisplayName("다른 사업장 계획을 집지 않는다 (NFR-007)")
+		void neverPicksOtherBusiness() {
+			jdbc.sql("DELETE FROM simulation.scenario_version").update();
+			jdbc.sql("DELETE FROM simulation.scenario").update();
+
+			insertScenario(5600L, OTHER_BUSINESS_ID, OTHER_STORE_ID, "scn_theirs-1",
+					"남의 활성 계획", "ACTIVE", NOW);
+			insertVersion(6600L, 1L, 900L, NOW, 5600L);
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID)).isEmpty();
+		}
+
+		@Test
+		@DisplayName("삭제 표시된 계획은 고르지 않는다")
+		void skipsDeleted() {
+			jdbc.sql("UPDATE simulation.scenario SET deleted_at = :now WHERE scenario_id = :id")
+					.param("now", NOW)
+					.param("id", SCENARIO_ID)
+					.update();
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID)).isEmpty();
+		}
+
+		@Test
+		@DisplayName("쓸 만한 계획이 하나도 없으면 비어 있다")
+		void emptyWhenNothingUsable() {
+			jdbc.sql("DELETE FROM simulation.scenario_version").update();
+			jdbc.sql("DELETE FROM simulation.scenario").update();
+
+			assertThat(resolver.resolveDefault(BUSINESS_ID, STORE_ID)).isEmpty();
+		}
+	}
+
 	// ── 픽스처 ──────────────────────────────────────────────────
+
+	private void touch(long scenarioId, OffsetDateTime updatedAt) {
+		jdbc.sql("UPDATE simulation.scenario SET updated_at = :at WHERE scenario_id = :id")
+				.param("at", updatedAt)
+				.param("id", scenarioId)
+				.update();
+	}
 
 	private void insertScenario(
 			long scenarioId, long businessId, long storeId, String publicId, String name) {
+
+		insertScenario(scenarioId, businessId, storeId, publicId, name, "SAVED", NOW);
+	}
+
+	private void insertScenario(
+			long scenarioId, long businessId, long storeId, String publicId, String name,
+			String status, OffsetDateTime updatedAt) {
 
 		jdbc.sql("""
 				INSERT INTO simulation.scenario
 				  (scenario_id, business_id, created_by_user_id, name, status,
 				   created_at, updated_at, store_id, public_id)
-				VALUES (:id, :businessId, :userId, :name, 'SAVED', :now, :now, :storeId, :publicId)
+				VALUES (:id, :businessId, :userId, :name, :status, :now, :updatedAt,
+				        :storeId, :publicId)
 				""")
 				.param("id", scenarioId)
 				.param("businessId", businessId)
 				.param("userId", USER_ID)
 				.param("name", name)
+				.param("status", status)
 				.param("now", NOW)
+				.param("updatedAt", updatedAt)
 				.param("storeId", storeId)
 				.param("publicId", publicId)
 				.update();

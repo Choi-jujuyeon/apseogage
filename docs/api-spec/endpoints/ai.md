@@ -2500,13 +2500,30 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 
 요청 본문 없음.
 
+#### `scenarioId`를 주지 않으면 — 기준 계획 자동 선택 (`S15P21A308-451`)
+
+서버가 그 사업장·매장의 **기준 계획**을 대신 고른다. 순서는 이렇다.
+
+1. `ACTIVE` 계획. `scenario_one_active_uq`가 사업장마다 하나로 강제하므로 고를 여지가 없다 — 사용자가 "지금 가고 있는 계획"으로 설정한 바로 그것이다.
+2. 없으면 가장 최근에 갱신된 `SAVED` 계획.
+3. 그것도 없으면 `scenario`는 `null`이고 계획 근거 없이 답한다. **오류가 아니다** — 지정한 계획을 못 찾는 `404`와 구분한다.
+
+`DRAFT`와 `ARCHIVED`는 고르지 않는다. 입력이 덜 찬 초안의 계산 결과를 근거로 삼을 수 없고, 사용자가 치워 둔 계획을 되살려 답할 이유도 없다.
+
+> [!IMPORTANT]
+> **왜 기본값을 두는가.** 시나리오 목록 공개 경로(`SCN-01`)가 없어 화면이 `scenarioId`를 구할 방법이 없었다. 그 결과 `PLAN_RESULT_READ`가 항상 `NO_DATA_AVAILABLE`이었고 계획 질문이 구조적으로 불가능했다.
+>
+> **화면은 고른 계획을 반드시 표시한다.** 응답의 `scenario.name`이 그 값이다. 어느 계획을 기준으로 답했는지 보이지 않으면 사용자가 다른 계획의 숫자를 자기 계획으로 읽는다. 자동 선택을 허용하는 조건이 이 표시다.
+>
+> `AI-11`은 이 기본값을 쓰지 않는다 — 화면이 `AI-14`가 돌려준 `scenario.scenarioId`를 그대로 실어 보낸다. 두 곳에서 각각 고르면 답변의 기준과 화면의 표시가 어긋날 수 있다.
+
 ### 2. Response — 200 OK
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
 | retention | 대화 보관 정책. 항상 `SESSION_ONLY` | enum |
 | retentionNotice | 화면이 질문 전에 표시할 안내 문구 | string |
-| scenario | 기준으로 삼은 계획 ID·이름. `scenarioId`를 주지 않았으면 null | object |
+| scenario | 기준으로 삼은 계획 ID·이름. `scenarioId`를 주지 않으면 서버가 고른 기준 계획이며, 고를 것이 없으면 null | object |
 | basis | Twin·Scenario 버전, 기준 시각, 최신 대비 오래됨 여부 | object |
 | basis.twinVersion / scenarioVersion | 확정 기준 버전 | number |
 | basis.asOf | 데이터 기준 시각 | datetime |
@@ -2527,10 +2544,11 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 의미가 성립하는 유일한 읽기는 **기준 전체(Twin + Scenario)가 최신 Twin보다 오래됐는가**다.
 
 ```
-stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버전 < 최신 Twin 버전)
+stale = (기준 계획이 있고) && (그 계획이 계산에 쓴 Twin 버전 < 최신 Twin 버전)
 ```
 
-- `scenarioId`를 주지 않으면 기준이 곧 최신이므로 항상 `false`다.
+- 기준 계획은 호출자가 지정한 것이거나 서버가 자동 선택한 것이다 — 자동 선택된 계획도 오래될 수 있으므로 판정 대상에 똑같이 들어간다 (`S15P21A308-451`).
+- 계획이 하나도 없으면 기준이 곧 최신이므로 항상 `false`다.
 - 계획이 참조하는 Twin을 확인할 수 없으면(삭제 등) `false`다 — **모르는 것을 "오래됐다"로 기울이지 않는다.** 그러면 사용자가 멀쩡한 계획을 다시 계산한다.
 
 `stale=true`는 "이 계획의 숫자가 오래된 자료로 계산됐다"는 뜻이며, 화면은 `RES-04` 재평가로 유도한다.
@@ -2543,8 +2561,8 @@ stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버�
 | --- | --- | --- | --- |
 | `STORE_FINANCIAL_READ` | Financial 연동됨 | `AVAILABLE` | `null` |
 | `STORE_FINANCIAL_READ` | Financial 미연동 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
-| `PLAN_RESULT_READ` | `scenarioId` 지정 + 계획 존재 | `AVAILABLE` | `null` |
-| `PLAN_RESULT_READ` | `scenarioId` 미지정 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
+| `PLAN_RESULT_READ` | 계획 지정 또는 기준 계획 자동 선택됨 | `AVAILABLE` | `null` |
+| `PLAN_RESULT_READ` | 지정도 없고 고를 계획도 없음 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
 | `COMMERCIAL_AREA_READ` | Adapter 있음 (**현재 상태**) | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
 | `COMMERCIAL_AREA_READ` | Adapter 없음 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
 

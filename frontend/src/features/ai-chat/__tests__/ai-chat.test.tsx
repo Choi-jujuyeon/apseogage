@@ -6,6 +6,7 @@ import { useSelectedBusiness } from '@/features/business'
 import '@/entities/prototype-data'
 import '@/pages'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
+import { externalEvidence } from '../PrototypeAiChat'
 
 let client: QueryClient
 const context = {
@@ -22,6 +23,8 @@ const context = {
   ],
   suggestedQuestions: ['최근 3개월 순현금흐름은 어때?'],
   externalSourcesAvailable: true,
+  // AI-14 가 골라 준 기준 계획. 화면은 이 값을 지목하지 않고 받기만 한다 (451).
+  scenario: { scenarioId: 'scn_winter', name: '겨울 확장 계획' },
 }
 const answer = {
   answer: '조회한 순현금흐름입니다.',
@@ -123,11 +126,17 @@ it('gets a real scoped basis then posts through the authenticated public client 
   expect(new Headers(post[1]?.headers).get('Authorization')).toBe('Bearer chat-access')
   expect(JSON.parse(String(post[1]?.body))).toEqual({
     content: '이번 달 실제 현금흐름',
-    expectedBasis: { twinVersion: 17 },
-    allowExternalSources: false,
+    // 계획은 AI-14 가 고른 것을 그대로 돌려보낸다. 화면이 다시 고르지 않는다 (451).
+    scenarioId: 'scn_winter',
+    expectedBasis: { twinVersion: 17, scenarioVersion: null },
+    // 체크박스가 아니라 서버가 알려 준 가용 여부다. 기본 꺼짐이던 시절
+    // "동네 평균보다 높아?" 가 빈손으로 답했다.
+    allowExternalSources: true,
     history: [],
   })
-  expect(screen.getByRole('checkbox', { name: /외부 상권/ })).toBeDisabled()
+  expect(screen.queryByRole('checkbox', { name: /외부 상권/ })).toBeNull()
+  // 어느 계획을 기준으로 답했는지 보여야 한다 — 자동 선택을 허용하는 조건이다.
+  expect(screen.getAllByText(/겨울 확장 계획/).length).toBeGreaterThan(0)
   expect(screen.queryByText('오후 3:26')).not.toBeInTheDocument()
   expect(fetcher.mock.calls.every(([path]) => String(path).startsWith('/api/v1/'))).toBe(true)
 })
@@ -372,4 +381,56 @@ it('does not restore a completed conversation when returning to its previous bus
   await screen.findByText(context.suggestedQuestions[0]!)
   expect(screen.queryByText('A 가게에만 있던 질문')).not.toBeInTheDocument()
   expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
+})
+
+// ── 외부 근거 증적 (BR-045 · S15P21A308-451) ──────────────────────
+//
+// 계약이 표시를 조건이 아니라 의무로 둔다. 숫자만 보여 주면 사용자는 그것이
+// 어느 동네·어느 시점 자료인지 모른 채 자기 가게와 비교한다.
+
+const areaSource = {
+  sourceId: 'src_2',
+  type: 'EXTERNAL' as const,
+  label: '성수2가3동 한식음식점',
+  reference: null,
+  provider: '서울열린데이터광장',
+  dataset: '서울시 상권분석서비스(추정매출-행정동)',
+  region: { code: '11200690', name: '성수2가3동' },
+  period: { from: '2026-04-01', to: '2026-06-30' },
+  updatedAt: '2026-08-01T00:00:00+09:00',
+  retrievedAt: '2026-09-17T10:05:03+09:00',
+  freshness: 'CURRENT' as const,
+  navigation: null,
+}
+
+it('shows the provider, region, period and refresh date of external evidence', () => {
+  const line = externalEvidence(areaSource)!
+  expect(line).toContain('서울열린데이터광장')
+  expect(line).toContain('성수2가3동')
+  expect(line).toContain('2026-04-01 ~ 2026-06-30')
+  expect(line).toContain('갱신 2026-08-01')
+})
+
+it('says so when the external figures are stale', () => {
+  expect(externalEvidence({ ...areaSource, freshness: 'STALE' })).toContain('오래된 자료')
+})
+
+it('adds no evidence line to internal sources', () => {
+  // 내 가게·계획 근거에는 제공 기관이 없다. 빈 줄을 그리지 않는다.
+  expect(
+    externalEvidence({
+      sourceId: 'src_1',
+      type: 'STORE',
+      label: '내 가게 금융 데이터',
+      reference: { resourceType: 'FINANCIAL_TWIN', referenceId: '', version: 17 },
+      provider: null,
+      dataset: null,
+      region: null,
+      period: null,
+      updatedAt: null,
+      retrievedAt: null,
+      freshness: null,
+      navigation: null,
+    }),
+  ).toBeNull()
 })

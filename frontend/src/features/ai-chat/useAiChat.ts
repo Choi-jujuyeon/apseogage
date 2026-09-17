@@ -167,8 +167,19 @@ export function useAiChat() {
           requestScope,
           {
             content,
-            expectedBasis: { twinVersion: captured.basis.twinVersion },
-            allowExternalSources: false,
+            // 기준 계획은 AI-14 가 골라 준다. 화면이 scenarioId 를 알 방법이 없어
+            // 계획 질문이 구조적으로 불가능했다 (S15P21A308-451).
+            // 여기서 다시 고르지 않는다 — 두 곳에서 고르면 답변의 기준과 화면의
+            // 표시가 어긋난다.
+            scenarioId: captured.scenario?.scenarioId ?? null,
+            expectedBasis: {
+              twinVersion: captured.basis.twinVersion,
+              scenarioVersion: captured.basis.scenarioVersion ?? null,
+            },
+            // 켜 둔다고 아무 때나 외부를 조회하지 않는다. 허용은 모델이 그 Tool 을
+            // 고를 수 있게 할 뿐이고, 무관한 질문에서는 고르지 않는다. 기본 꺼짐
+            // 체크박스는 "동네 평균보다 높아?" 를 빈손으로 답하게 만들었다.
+            allowExternalSources: captured.externalSourcesAvailable ?? false,
             history,
           },
           abort.signal,

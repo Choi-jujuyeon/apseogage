@@ -136,6 +136,8 @@ public record PublicId(String value) {
 		IMPORT_VALIDATION("val_"),
 		/** Twin Snapshot — financial.financial_twin_version */
 		SNAPSHOT("snp_"),
+		/** Diagnostic snapshot — financial.diagnostic_snapshot (existing ERD diag_ULID). */
+		DIAGNOSTIC("diag_"),
 
 		/** 시나리오 — simulation.scenario */
 		SCENARIO("scn_"),
