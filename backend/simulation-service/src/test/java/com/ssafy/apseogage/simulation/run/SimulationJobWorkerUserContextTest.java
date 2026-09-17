@@ -14,12 +14,14 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -39,10 +41,13 @@ class SimulationJobWorkerUserContextTest {
                 ((TransactionCallback<?>) call.getArgument(0)).doInTransaction(new SimpleTransactionStatus()));
         var heartbeat = mock(ScheduledExecutorService.class);
         doReturn(mock(ScheduledFuture.class)).when(heartbeat).scheduleAtFixedRate(any(), anyLong(), anyLong(), any());
+        // Legacy jobs may have no intake trace; the JDBC dependency itself is still required.
+        var jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(anyString(), eq("job_user"), eq(77L))).thenReturn(List.of());
         var worker = new SimulationJobWorker(jobs, null, null, null,
                 new RestTwinSnapshotClient(baseUrl), null, tx, new ObjectMapper(), Clock.systemUTC(),
                 new JobWorkerProperties(null, null, 3, null, null, null, 1), Runnable::run,
-                heartbeat, new SimpleMeterRegistry(), "test-worker", null, 50, Optional.empty(), 200, 20, null,
+                heartbeat, new SimpleMeterRegistry(), "test-worker", jdbc, 50, Optional.empty(), 200, 20, null,
                 Optional.empty());
         worker.dispatch("job_user");
         return jobs;
