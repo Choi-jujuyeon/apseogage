@@ -60,6 +60,31 @@ class Seed110FixtureTest {
         var mapped = new BankTransactionNormalizer().normalize(new SourceRecordRef(450L, 1L, 1L,
                 SourceRecordType.BANK_TRANSACTION), row);
         assertThat(mapped.counterpartyName()).isEqualTo("합성 식자재 A");
+        assertThat(mapped.counterpartyNameNormalized()).isEqualTo("합성 식자재 A");
+    }
+
+    @Test void merchantVariantsMapToOneKeyAndUnknownMerchantRemainsUnknown() {
+        var rows = datasets.forBusiness(450L).transactions(from,to);
+        var normalizer = new BankTransactionNormalizer();
+        var mapped = rows.stream().filter(r -> r.externalRecordId().contains(":tx-material-"))
+                .map(r -> normalizer.normalize(new SourceRecordRef(450L, 1L, 1L,
+                        SourceRecordType.BANK_TRANSACTION), r)).toList();
+        assertThat(mapped).hasSize(23);
+        assertThat(mapped.stream().map(NormalizedCashFlow::counterpartyNameNormalized).distinct())
+                .containsExactly("합성 식자재 A");
+        var cash = rows.stream().filter(r -> r.externalRecordId().endsWith(":tx-cash-2025-09-01"))
+                .findFirst().orElseThrow();
+        assertThat(normalizer.normalize(new SourceRecordRef(450L, 1L, 1L,
+                SourceRecordType.BANK_TRANSACTION), cash).counterpartyNameNormalized()).isNull();
+    }
+
+    @Test void detectionGroupsWidthAndWhitespaceVariantsButPreservesCaseAndPunctuation() {
+        var variants = java.util.List.of("합성 식자재 A", "  합성  식자재 A  ", "합성 식자재 Ａ");
+        var groups = variants.stream().map(name -> new com.ssafy.apseogage.financial.pattern.domain.CashFlowSample(
+                1L, 450L, 1L, com.ssafy.apseogage.financial.pattern.domain.Direction.OUT, 100L,
+                from, name, "", true, true, false).group()).distinct().toList();
+        assertThat(groups).hasSize(1);
+        assertThat(groups.getFirst().merchantNameNormalized()).isEqualTo("합성 식자재 A");
     }
 
     @Test void rejectsWrongVersionAndTamperedInput(@TempDir Path directory) throws Exception {

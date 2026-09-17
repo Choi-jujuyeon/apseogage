@@ -1,5 +1,25 @@
 # 현재 개발 기준
 
+## 2026-09-17 · S15P21A308-450 / TX-01~05 Develop 통합·충돌 해결
+
+사용자 승인으로 Develop `f06d470b`를 병합하고 상태 문서의 양쪽 기록을 보존했다.
+원격 기본 예상·정산 매칭·AI 변경과 migration은 그대로 유지한다.
+통합 후 Docker DB 포함 Seed·분류·탐지·Twin·기본 예상·정산 매칭 Java 622건,
+Python 1건과 Seed 17파일 재현성 검증을 통과했다(실패·오류·skip 0).
+이번 검사와 아래 과거 검사 수는 합산하지 않는다. 공개 Gateway Seed 전체 흐름·브라우저는 미검증이다.
+충돌 해결과 검증 문서를 사용자 요청에 따라 커밋·푸시한다. 원격 MR 병합은 하지 않는다.
+
+## 2026-09-17 · S15P21A308-450 / TX-01~05 Seed 선택·거래처 정규화 후속
+
+Seed 1.1.0 병합 기준 Develop `dddb4fb1`에서 사용자가 거래처 정규화까지 인수하도록 승인했다.
+SEED_VERSION을 Financial API·batch에 연결하고 기본 1.0.0은 유지한다.
+OI-053 공용 NFKC·공백 정리를 계좌 변환·규칙 생성·탐지에 연결했으며 신규 계좌 매핑 판은 2다.
+기존 이벤트·규칙·Twin 백필은 하지 않는다. Seed 두 버전과 UI·고정 아키텍처는 보존한다.
+Docker PostgreSQL·Redis 포함 관련 Java 389건, Python 1건, Seed 17파일 재현성 검증 통과.
+실제 DB에서 23건 일괄 변경·23건 복원 및 개별 수정 보존 22건 복원을 확인했다.
+공개 Gateway HTTP·브라우저 및 새 Twin/전체 분석 인수는 미실행이다. 사용자 요청으로 구현·검증 문서를 함께 발행한다.
+[Spec](specs/2026-09-17-seed-110-runtime-normalization.md), [검증](verification/2026-09-17-seed-110-runtime-normalization.md).
+
 ## 2026-09-17 · BE-020 최종 Develop AI 검증 변경 통합
 
 추가 통합을 `f5bf2e7d`에 보존한 뒤 Develop `cda15571`의 AI 설명·시점 검증 변경19파일을

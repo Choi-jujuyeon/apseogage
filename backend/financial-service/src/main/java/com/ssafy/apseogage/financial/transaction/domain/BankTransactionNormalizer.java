@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.transaction.domain;
 
 import com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction;
+import com.ssafy.apseogage.financial.common.text.MerchantNameNormalizer;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -31,15 +32,9 @@ import java.util.Map;
  *       <td>FR-NORM-012 는 사용자가 확정하는 개념이다. 확정 전 기본값</td></tr>
  * </table>
  *
- * <h2>{@code counterparty_name_normalized} 를 채우지 않는다</h2>
- * field-mapping §3.2 가 이 컬럼의 정규화 규칙을 BE-013 범위로 적고 있지만, 규칙 자체가
- * 어디에도 정의돼 있지 않다. 같은 문자열이 {@code classification_rule.merchant_name_normalized}
- * 에서도 나와야 매칭되므로, 규칙은 사용자 규칙을 만드는 쪽(BE-012)이 정해야 한다.
- * 임의 규칙을 지어 넣으면 두 값이 영영 어긋난다.
- *
- * <p><b>대가가 있다.</b> {@code pattern/} 의 반복 탐지는 상대방명이 없는 행을 제외하므로
- * ({@code CashFlowSample.eligibleForDetection()}) 계좌 거래만 있는 사업장은 반복 후보가
- * 비게 된다. 이미 구현된 기능이 값 부재로 멈추는 것이라 OI 로 등록했다.
+ * <h2>거래처 정규화 (OI-053 v1)</h2>
+ * NFKC·공백 정리를 분류 규칙·탐지와 공유한다. 원본 이름이 없으면 추측하지 않는다.
+ * 기존 저장 행은 소급 갱신하지 않는다.
  *
  * <p>SSAFY 금융망 어댑터는 {@code counterparty_name} 자체도 {@code null} 로 준다 —
  * 적요 문자열에서 상대방을 추측하지 않는다는 결정이다 (FR-DATA-006).
@@ -91,7 +86,7 @@ public final class BankTransactionNormalizer implements CashFlowNormalizer<Norma
 				false,
 				false,
 				NormalizedCashFlow.truncate(tx.counterpartyName()),
-				null,
+				MerchantNameNormalizer.normalize(tx.counterpartyName()),
 				ClassificationSource.UNCLASSIFIED,
 				null,
 				metadata(tx),
