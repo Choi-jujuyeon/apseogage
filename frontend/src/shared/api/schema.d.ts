@@ -990,6 +990,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/data-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{dataSourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_1"];
+        put?: never;
+        post?: never;
+        delete: operations["disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/alerts": {
         parameters: {
             query?: never;
@@ -998,7 +1030,7 @@ export interface paths {
             cookie?: never;
         };
         /** List alerts (ALT-01) */
-        get: operations["list_3"];
+        get: operations["list_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1019,7 +1051,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_4"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2652,6 +2684,53 @@ export interface components {
             type: "IMPORT";
             id: string;
         };
+        Gap: {
+            from?: string;
+            to?: string;
+            reason?: string;
+        };
+        Job: {
+            jobId?: string;
+            type?: string;
+            status?: string;
+            /** Format: int64 */
+            processedCount?: number;
+            finishedAt?: string;
+        };
+        Readiness: {
+            ready?: boolean;
+            missing?: string[];
+            confidenceLevel?: string;
+            reason?: string;
+        };
+        Source: {
+            dataSourceId?: string;
+            type?: string;
+            status?: string;
+            adapterMode?: string;
+            seedVersion?: string;
+            displayName?: string;
+            accountNumberMasked?: string;
+            /** Format: int64 */
+            currentBalance?: number;
+            collectedFrom?: string;
+            collectedTo?: string;
+            collectionGaps?: components["schemas"]["Gap"][];
+            /** Format: int64 */
+            transactionCount?: number;
+            lastSucceededAt?: string;
+            error?: components["schemas"]["SourceError"];
+            recentSyncJobs?: components["schemas"]["Job"][];
+        };
+        SourceError: {
+            code?: string;
+            message?: string;
+            hint?: string;
+        };
+        SourceList: {
+            sources?: components["schemas"]["Source"][];
+            analysisReadiness?: components["schemas"]["Readiness"];
+        };
         NotificationAlert: {
             alertId: string;
             /** @enum {string} */
@@ -2792,6 +2871,18 @@ export interface components {
             /** Format: int64 */
             skippedCount: number;
             twinRebuildRequired: boolean;
+        };
+        Disconnected: {
+            dataSourceId?: string;
+            status?: string;
+            dataRetention?: components["schemas"]["Retention"];
+            credentialRevoked?: boolean;
+        };
+        Retention: {
+            /** Format: int64 */
+            keptTransactions?: number;
+            affectedFeatures?: string[];
+            policy?: string;
         };
         /** @description 로그인 수단 해제 요청 (AUTH-12) */
         IdentityUnlinkRequest: {
@@ -5948,6 +6039,76 @@ export interface operations {
     };
     list_3: {
         parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SourceList"];
+                };
+            };
+        };
+    };
+    detail_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                dataSourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Source"];
+                };
+            };
+        };
+    };
+    disconnect: {
+        parameters: {
+            query?: {
+                keepData?: boolean;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                dataSourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Disconnected"];
+                };
+            };
+        };
+    };
+    list_4: {
+        parameters: {
             query?: {
                 /** @description Comma-separated INFO, WARNING, CRITICAL */
                 severity?: string;
@@ -5977,7 +6138,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: never;
             header?: never;
