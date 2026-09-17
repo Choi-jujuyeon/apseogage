@@ -82,6 +82,26 @@ public record ChatAnswer(
 	}
 
 	/**
+	 * 인사·능력 안내 ({@code S15P21A308-453}).
+	 *
+	 * <p><b>수치가 없는데 {@code VERIFIED} 인 유일한 경우다.</b> 교차검증은 AI 가
+	 * 말한 숫자를 확정 수치와 대조하는 장치인데, 이 답변에는 대조할 숫자가 없다 —
+	 * 숫자를 쓰지 않는 것이 이 종류의 정의이고 {@code ConversationalAnswerGuard} 가
+	 * 그것을 강제한다. 검증할 것이 없으니 폐기할 것도 없다.
+	 *
+	 * <p>데이터 답변의 "숫자 없는 문장은 통과시키지 않는다" 규칙을 <b>완화하지
+	 * 않는다</b>. 그 규칙은 그대로다 — 이것은 다른 종류의 답변이다.
+	 *
+	 * <p>{@code sources} 가 비는 것도 사실 그대로다. 아무것도 조회하지 않았다.
+	 */
+	public static ChatAnswer conversational(
+			String answer, ToolBasis basis, List<String> followUpQuestions) {
+
+		return new ChatAnswer(AnswerStatus.VERIFIED, answer, List.of(), List.of(), basis,
+				List.of(), List.of(), followUpQuestions, null);
+	}
+
+	/**
 	 * 문장을 폐기했다. 수치는 남긴다.
 	 *
 	 * <p>{@code limitations}·{@code followUpQuestions} 를 넘기지 않는다 — 폐기된 문장과

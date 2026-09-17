@@ -105,3 +105,119 @@ class TestLimitationsAreAboutData:
 
     def test_result_explanation_uses_explanation_schema(self):
         assert narrative_schema("RESULT_EXPLANATION") is EXPLANATION_SCHEMA
+
+
+# ── 대화 답변 (S15P21A308-453) ────────────────────────────────
+
+from app.llm.prompts import CONVERSATIONAL_SCHEMA, narrative_schema  # noqa: E402
+
+
+class TestConversationalPrompt:
+    """인사·능력 안내. 수치를 싣지 않고, 무엇을 말할지는 서버가 준다."""
+
+    PAYLOAD = {
+        "purpose": "CHAT_CAPABILITY",
+        "question": "뭘 도와줄 수 있어?",
+        "answerable": ["내 가게의 매출·재료비"],
+        "unavailable": ["동네 평균 비교 — 지금은 외부 자료를 쓸 수 없습니다"],
+        "suggestedQuestions": ["최근 3개월 순현금흐름은 어때?"],
+    }
+
+    def test_lists_what_the_server_says_is_possible(self):
+        prompt = narrative_user_message(self.PAYLOAD)
+        assert "지금 답할 수 있는 것:" in prompt
+        assert "내 가게의 매출·재료비" in prompt
+
+    def test_explains_what_is_blocked(self):
+        prompt = narrative_user_message(self.PAYLOAD)
+        assert "지금 쓸 수 없는 근거" in prompt
+        assert "외부 자료를 쓸 수 없습니다" in prompt
+
+    def test_carries_suggested_questions_verbatim(self):
+        prompt = narrative_user_message(self.PAYLOAD)
+        assert "최근 3개월 순현금흐름은 어때?" in prompt
+
+    def test_never_asks_for_metrics(self):
+        # 수치를 실을 자리가 없다. 있으면 모델이 인용하고, 그 숫자는 조회된 적이 없다.
+        prompt = narrative_user_message(self.PAYLOAD)
+        assert "인용 가능한 수치" not in prompt
+
+    def test_forbids_digits(self):
+        prompt = narrative_user_message(self.PAYLOAD)
+        assert "숫자와 날짜를 쓰지 마십시오" in prompt
+
+    def test_forbids_inventing_features(self):
+        # 능력 안내는 목록을 사실로 못 박는다.
+        assert "적힌 것만 말하십시오" in narrative_user_message(self.PAYLOAD)
+        # 인사는 목록 밖 기능을 금지한다.
+        assert "지어내지 마십시오" in narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK"})
+
+    def test_small_talk_greets_then_guides(self):
+        prompt = narrative_user_message({**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK"})
+        assert "인사" in prompt
+        assert "지금 답할 수 있는 것:" in prompt
+
+    def test_nothing_answerable_is_said_plainly(self):
+        prompt = narrative_user_message({**self.PAYLOAD, "answerable": []})
+        assert "없습니다" in prompt
+
+    def test_uses_the_conversational_schema(self):
+        assert narrative_schema("CHAT_SMALL_TALK") is CONVERSATIONAL_SCHEMA
+        assert narrative_schema("CHAT_CAPABILITY") is CONVERSATIONAL_SCHEMA
+
+    def test_schema_has_no_limitations(self):
+        # 인용한 자료가 없으니 자료의 한계도 없다. 요구하면 모델이 빈칸을
+        # 자기 지시문으로 채운다 (S15P21A308-451 에서 겪었다).
+        assert "limitations" not in CONVERSATIONAL_SCHEMA["properties"]
+
+
+class TestIntentClassification:
+    """애매하면 DATA 로 기울인다 — 분류 오류의 손해가 비대칭이다."""
+
+    def test_tool_plan_schema_offers_intent(self):
+        from app.llm.prompts import TOOL_PLAN_SCHEMA
+
+        assert TOOL_PLAN_SCHEMA["properties"]["intent"]["enum"] == [
+            "DATA", "SMALL_TALK", "CAPABILITY", "OUT_OF_SCOPE",
+        ]
+
+    def test_tool_plan_prompt_leans_to_data(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "애매하면 DATA를 고르십시오" in TOOL_PLAN_SYSTEM
+        # 판단을 요구하는 질문은 수치가 필요하다.
+        assert "이번 달 괜찮아?" in TOOL_PLAN_SYSTEM
+
+
+class TestStrictSchemaInvariant:
+    """strict 구조화 출력의 규칙을 테스트로 고정한다.
+
+    `additionalProperties: false` 인 객체는 **모든 속성이 required** 여야 한다.
+    하나라도 빠지면 LLM 호출이 422 로 떨어지고, 그러면 챗봇이 질문 종류와
+    상관없이 전부 "지금은 답변을 만들 수 없습니다" 가 된다 — 실제로 그랬다.
+    스키마를 눈으로 봐서는 알 수 없는 종류의 실수다.
+    """
+
+    def _check(self, node, path="root"):
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "object" and node.get("additionalProperties") is False:
+            properties = set(node.get("properties", {}))
+            required = set(node.get("required", []))
+            assert properties == required, (
+                f"{path}: required 와 properties 가 다르다. "
+                f"빠진 것={sorted(properties - required)}"
+            )
+        for key, child in (node.get("properties") or {}).items():
+            self._check(child, f"{path}.{key}")
+        if "items" in node:
+            self._check(node["items"], f"{path}[]")
+
+    def test_every_strict_object_requires_all_properties(self):
+        from app.llm import prompts
+
+        for name in dir(prompts):
+            if not name.endswith("_SCHEMA"):
+                continue
+            self._check(getattr(prompts, name), name)

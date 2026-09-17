@@ -78,6 +78,9 @@ public class ChatAnswerService {
 
 	private final AnswerPlanner planner;
 	private final AnswerNarrator narrator;
+
+	/** 인사·능력 안내. 근거 데이터를 쓰지 않는 답변 경로다 (S15P21A308-453). */
+	private final ConversationalAnswerComposer conversational;
 	private final ToolExecutor toolExecutor;
 	private final ChatMetricAssembler assembler;
 	private final SummaryVerifier verifier;
@@ -91,7 +94,8 @@ public class ChatAnswerService {
 			ToolExecutor toolExecutor,
 			ChatMetricAssembler assembler,
 			SummaryVerifier verifier,
-			SafetyPolicyGuard safetyGuard) {
+			SafetyPolicyGuard safetyGuard,
+			ConversationalAnswerComposer conversational) {
 
 		// Optional 로 받는다. AI Service 주소가 없으면 빈이 없고, 그때도 이 서비스는
 		// 기동해야 한다 — 조회는 되므로 UNAVAILABLE + 수치로 답할 수 있다.
@@ -101,6 +105,7 @@ public class ChatAnswerService {
 		this.assembler = assembler;
 		this.verifier = verifier;
 		this.safetyGuard = safetyGuard;
+		this.conversational = conversational;
 	}
 
 	/**
@@ -132,6 +137,15 @@ public class ChatAnswerService {
 
 		if (plan.outOfScope()) {
 			throw new BusinessException(ErrorCode.QUESTION_OUT_OF_SCOPE);
+		}
+
+		// 1-1. 조회할 것이 없는 말(인사·능력 질문)은 여기서 갈라진다 (S15P21A308-453).
+		//
+		// 예전에는 이 분기가 없어서 "안녕" 이 Tool 을 하나도 못 고르고, 수치 0개로
+		// 아래 assembled.isEmpty() 에 걸려 "지금은 답변을 만들 수 없습니다" 로 끝났다.
+		// 버그가 아니라 이 길이 없었다.
+		if (plan.intent().conversational()) {
+			return conversational.compose(context, question, plan.intent());
 		}
 
 		// 2. Tool 실행. 검증 실패(파라미터·기준 버전)는 여기서 예외로 올라간다.
@@ -210,7 +224,7 @@ public class ChatAnswerService {
 				.limit(MAX_TOOL_CALLS)
 				.toList();
 
-		return new AnswerPlanner.Plan(calls, plan.answerableWithoutTools(), plan.outOfScope());
+		return new AnswerPlanner.Plan(calls, plan.answerableWithoutTools(), plan.intent());
 	}
 
 	/** 이 요청에서 실제로 부를 수 있는 Tool. */

@@ -16,6 +16,10 @@ MetricUnit = Literal["KRW", "PERCENT", "COUNT", "DAYS"]
 Purpose = Literal[
     "DIAGNOSTICS_SUMMARY",
     "CHAT_ANSWER",
+    # 근거 데이터 없이 답하는 두 용도 (S15P21A308-453). 숫자를 쓰지 않는 것이
+    # 이 종류의 정의다 — 소비자가 숫자·날짜가 있으면 폐기한다.
+    "CHAT_SMALL_TALK",
+    "CHAT_CAPABILITY",
     "RESULT_EXPLANATION",
     "ANOMALY_EXPLANATION",
     "SETTLEMENT_ASSUMPTION_REVIEW",
@@ -137,11 +141,34 @@ class CardImpact(Strict):
 class NarrativeRequest(Strict):
     purpose: Purpose
     question: str | None = None
-    metrics: list[Metric] = Field(min_length=1)
+    #: 대화 용도(CHAT_SMALL_TALK·CHAT_CAPABILITY)는 인용할 수치가 없다.
+    #: 나머지 용도는 여전히 최소 하나를 요구한다 — 아래 검증자가 강제한다.
+    metrics: list[Metric] = Field(default_factory=list)
     coverage: Coverage | None = None
     sources: list[Literal["PLAN", "STORE", "EXTERNAL"]] = Field(default_factory=list)
     settlementReview: SettlementReview | None = None
     cardImpact: CardImpact | None = None
+    #: 대화 용도 전용 — 지금 답할 수 있는 것과 없는 것, 추천 질문.
+    #: 서버가 capabilities[] 로 만든 사실이다. 모델이 지어내면 안 된다.
+    answerable: list[str] = Field(default_factory=list)
+    unavailable: list[str] = Field(default_factory=list)
+    suggestedQuestions: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _metrics_required_unless_conversational(self) -> "NarrativeRequest":
+        """수치 없는 요약이 조용히 통과하지 않게 한다.
+
+        예전에는 `min_length=1` 이 이 일을 했는데, 대화 용도가 생기면서 필드
+        수준에서는 강제할 수 없게 됐다. 용도별로 나눠 같은 보호를 유지한다.
+        """
+        conversational = self.purpose in ("CHAT_SMALL_TALK", "CHAT_CAPABILITY")
+        if not conversational and not self.metrics:
+            raise ValueError("이 용도는 인용할 수치가 최소 하나 있어야 한다")
+        if conversational and self.metrics:
+            # 대화 답변에 수치를 실으면 모델이 그것을 문장에 쓴다. 숫자를 쓰지
+            # 않는다는 이 종류의 정의가 무너진다.
+            raise ValueError("대화 용도에는 수치를 싣지 않는다")
+        return self
 
     @model_validator(mode="after")
     def _settlement_context_matches_purpose(self) -> "NarrativeRequest":
@@ -272,6 +299,9 @@ class ToolPlanResponse(Strict):
     toolCalls: list[ToolCallSuggestion] = Field(default_factory=list)
     answerableWithoutTools: bool = False
     outOfScope: bool = False
+    #: 답변의 종류 (S15P21A308-453). 모르는 값이 오면 DATA 로 떨어뜨린다 —
+    #: 애매할 때 데이터 답변으로 기울이는 것이 안전하다.
+    intent: Literal["DATA", "SMALL_TALK", "CAPABILITY", "OUT_OF_SCOPE"] = "DATA"
 
 
 # ─────────────────────────────────────────────────────────────

@@ -200,6 +200,49 @@ PLAN_TRADEOFF_SCHEMA: dict[str, Any] = {
 }
 
 
+#: 근거 데이터 없이 답하는 용도 (`S15P21A308-453`).
+#:
+#: 인사와 능력 안내다. 데이터 답변과 **한 가지가 결정적으로 다르다** — 여기에는
+#: 숫자를 한 글자도 쓰지 않는다. 그것이 이 종류의 정의이자 안전장치다: 금액을
+#: 말할 수 없으므로 금융 판단을 할 수 없다 (CLAUDE.md §7).
+CONVERSATIONAL_PURPOSES = frozenset({"CHAT_SMALL_TALK", "CHAT_CAPABILITY"})
+
+#: 대화 답변 스키마.
+#:
+#: `metrics` 가 없으므로 교차검증할 것이 없다. 대신 소비 서비스가 숫자·날짜가
+#: 하나라도 있으면 폐기한다 — 판정 방향이 반대다.
+#:
+#: `limitations` 를 빼는 이유: 이 답변에는 인용한 자료가 없어 자료의 한계도 없다.
+#: 요구하면 모델이 빈칸을 자기 지시문으로 채운다 (`S15P21A308-451` 에서 겪었다).
+CONVERSATIONAL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["headline", "body", "followUpQuestions"],
+    "properties": {
+        "headline": {
+            "type": "string",
+            "description": "한 문장. 숫자와 날짜를 쓰지 않는다.",
+        },
+        "body": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "0~3개 문단. 숫자와 날짜를 쓰지 않는다. "
+                "주어진 '지금 답할 수 있는 것' 밖의 기능을 지어내지 않는다."
+            ),
+        },
+        "followUpQuestions": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "이어 물을 만한 질문. 주어진 '추천 질문' 을 그대로 옮긴다. "
+                "새로 지어내지 않는다."
+            ),
+        },
+    },
+}
+
+
 def narrative_schema(purpose: str) -> dict[str, Any]:
     """purpose 에 맞는 구조화 출력 스키마.
 
@@ -211,6 +254,8 @@ def narrative_schema(purpose: str) -> dict[str, Any]:
         return EXPLANATION_SCHEMA
     if purpose == "PLAN_TRADEOFF":
         return PLAN_TRADEOFF_SCHEMA
+    if purpose in CONVERSATIONAL_PURPOSES:
+        return CONVERSATIONAL_SCHEMA
     return NARRATIVE_SCHEMA
 
 _PURPOSE_GUIDE = {
@@ -249,6 +294,22 @@ _PURPOSE_GUIDE = {
         # 구체적인 수치는 제공되지 않았습니다" 라고 적었다.
         "반대로 metrics 에 있는 값을 '제공되지 않았다'거나 '알 수 없다'고 쓰지 마십시오. "
         "인사말처럼 물음이 없는 입력에는 무엇을 물어볼 수 있는지 안내하십시오."
+    ),
+    "CHAT_SMALL_TALK": (
+        "사장님이 건넨 인사나 짧은 말에 답합니다. 짧고 따뜻하게 한두 문장이면 됩니다. "
+        "그 뒤에 무엇을 물어보면 되는지 아래 '지금 답할 수 있는 것' 으로 안내하십시오. "
+        "**숫자와 날짜를 쓰지 마십시오.** 금액·비율·기간·건수를 한 글자도 쓰지 않습니다. "
+        "아래에 적히지 않은 기능을 지어내지 마십시오. "
+        "가게 상태가 좋다거나 나쁘다고, 안전하다거나 위험하다고 말하지 마십시오 — "
+        "그 판단에는 수치가 필요한데 지금은 아무 수치도 조회하지 않았습니다."
+    ),
+    "CHAT_CAPABILITY": (
+        "무엇을 도와줄 수 있는지 묻는 질문에 답합니다. "
+        "아래 '지금 답할 수 있는 것' 에 적힌 것만 말하십시오 — 그 목록이 사실이고, "
+        "거기 없는 것은 지금 할 수 없습니다. 없는 기능을 지어내면 사장님이 헛걸음합니다. "
+        "쓸 수 없는 근거가 있으면 왜 못 쓰는지도 함께 알려 주십시오. "
+        "**숫자와 날짜를 쓰지 마십시오.** "
+        "마지막에 아래 '추천 질문' 을 그대로 옮겨 이어서 물어볼 거리를 주십시오."
     ),
     "RESULT_EXPLANATION": (
         "시뮬레이션 결과를 설명합니다. 계산은 이미 끝났습니다 — "
@@ -333,6 +394,29 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
             "'이번 달'·'저번 달'·'작년' 같은 표현은 이 날짜를 기준으로 푸십시오."
         )
         lines.append("")
+
+    # 대화 답변은 수치를 쓰지 않는다. 대신 "무엇을 답할 수 있는가" 를 싣는다
+    # (S15P21A308-453). 이 목록은 서버가 capabilities[] 로 만든 것이고 사실이다 —
+    # 모델이 지어내면 사장님이 없는 기능을 기대하고 헛걸음한다.
+    if purpose in CONVERSATIONAL_PURPOSES:
+        answerable = payload.get("answerable") or []
+        unavailable = payload.get("unavailable") or []
+        if answerable:
+            lines.append("지금 답할 수 있는 것:")
+            lines.extend(f"  - {item}" for item in answerable)
+        else:
+            lines.append("지금 답할 수 있는 것: 없습니다. 자료 연결이 끝나야 합니다.")
+        lines.append("")
+        if unavailable:
+            lines.append("지금 쓸 수 없는 근거 (이유를 함께 알려 주십시오):")
+            lines.extend(f"  - {item}" for item in unavailable)
+            lines.append("")
+        suggestions = payload.get("suggestedQuestions") or []
+        if suggestions:
+            lines.append("추천 질문 (followUpQuestions 에 그대로 옮기십시오):")
+            lines.extend(f"  - {q}" for q in suggestions)
+            lines.append("")
+        return "\n".join(lines)
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
     for metric in payload.get("metrics") or []:
@@ -567,7 +651,9 @@ def narrative_boundary(purpose: str) -> str:
 TOOL_PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["toolCalls", "answerableWithoutTools", "outOfScope"],
+    # strict 구조화 출력은 additionalProperties=false 일 때 모든 속성을 required 에
+    # 요구한다. 하나라도 빠지면 LLM 호출 자체가 422 로 떨어진다.
+    "required": ["toolCalls", "answerableWithoutTools", "outOfScope", "intent"],
     "properties": {
         "toolCalls": {
             "type": "array",
@@ -595,6 +681,26 @@ TOOL_PLAN_SCHEMA: dict[str, Any] = {
         },
         "answerableWithoutTools": {"type": "boolean"},
         "outOfScope": {"type": "boolean"},
+        # 답변의 종류 (S15P21A308-453).
+        #
+        # 없을 때는 조회할 것이 없는 입력("안녕")이 수치 0개로 끝나 화면에
+        # "지금은 답변을 만들 수 없습니다" 만 남았다. outOfScope 와 별개다 —
+        # 세무 상담은 거절이지만 인사는 답해야 한다.
+        #
+        # DATA 가 기본값이다. 애매하면 DATA 로 기울인다: DATA 로 잘못 분류해도
+        # 지금까지의 동작과 같아 손해가 없지만, 반대로 잘못 가면 금액 근거 없이
+        # 판단을 말하게 된다.
+        "intent": {
+            "type": "string",
+            "enum": ["DATA", "SMALL_TALK", "CAPABILITY", "OUT_OF_SCOPE"],
+            "description": (
+                "DATA: 가게·계획·상권 수치가 필요한 질문. 조금이라도 수치를 묻는 "
+                "기색이 있으면 DATA 다. "
+                "SMALL_TALK: 인사·감사·잡담처럼 답할 수치가 아예 없는 말. "
+                "CAPABILITY: 무엇을 물어볼 수 있는지, 무엇을 도와줄 수 있는지 묻는 말. "
+                "OUT_OF_SCOPE: 이 서비스가 다룰 수 없는 것(세무 상담·법률·타 업체)."
+            ),
+        },
     },
 }
 
@@ -609,6 +715,13 @@ TOOL_PLAN_SYSTEM = """당신은 사용자 질문에 답하기 위해 어떤 조�
 4. 조회 없이 답할 수 있으면 answerableWithoutTools를 true로 하십시오.
 5. 이 서비스가 다룰 수 없는 질문(세무 상담, 법률, 타 업체 정보 등)이면
    outOfScope를 true로 하십시오.
+5-1. intent로 답변의 종류를 고르십시오.
+   - DATA: 가게·계획·상권 수치가 필요한 질문. **기본값입니다.**
+   - SMALL_TALK: "안녕", "고마워"처럼 답할 수치가 아예 없는 말.
+   - CAPABILITY: "뭘 물어볼 수 있어?", "무엇을 도와줄 수 있어?"
+   - OUT_OF_SCOPE: 세무 상담·법률·타 업체 정보.
+   **애매하면 DATA를 고르십시오.** 수치를 묻는 기색이 조금이라도 있으면 DATA입니다.
+   "이번 달 괜찮아?"는 SMALL_TALK가 아니라 DATA입니다 — 잔액을 봐야 답할 수 있습니다.
 6. **날짜는 주어진 "오늘"을 기준으로 환산하십시오.** 당신은 오늘이 언제인지 모릅니다.
    - "지난 3개월"은 오늘이 2026-09-09이면 2026-06-01 ~ 2026-08-31입니다.
    - "8월"은 오늘이 2026-09-09이면 2026-08-01 ~ 2026-08-31입니다.
