@@ -327,6 +327,92 @@ V1 주석이 이 값들을 "기획서 §18 Reconciliation 판정" 으로 정의�
    field-mapping §3 의 변경이다 — 변환 판(`mappingVersion`)을 올려야 한다
 3. **Reconciliation 네 값을 누가 쓰는가.** 쓰는 티켓이 없으면 V1 주석의 그 문장이 계속 거짓이다
 
+### OI-067 · 대사 규칙이 계약에 정의되지 않았다 (2026-09-17, BE-016)
+
+| | |
+| --- | --- |
+| 성격 | 계약 공백. 구현이 임의 기본값을 쓴다 |
+| 막히는 작업 | 없음 — BE-016 이 값을 정하고 돌고 있다 |
+| 결정권자 | 기획 + API 계약 리뷰어 (`set.md` 담당 김민서) |
+| 기한 | `SET-02` 를 화면에 붙이기 전 (BE-017 · FE-008) |
+| 영향 | `settlement_match.confidence` · `match_status` · `SET-02` 응답 |
+
+`set.md` 가 "허용 오차" 를 네 번 말하면서 숫자를 한 번도 주지 않는다. 점수 계산식도, 후보가
+여럿일 때의 규칙도, 자동 확정 임계값도 없다. BE-016 이 정하지 않을 수 없어 정했고 그 값들이
+`SettlementMatchRule` 에 상수로 있다.
+
+**다섯 가지다. 앞 셋은 유도했고 뒤 둘이 임의 기본값이다.**
+
+#### 1. 금액 허용 오차 — 유도했다
+
+`round(gross_amount × 0.0025)` 다. 계수는 `SettlementEstimator.MAX_SPREAD` 와 같은 값이다.
+BE-008 이 증거들의 공제율 편차가 그 폭 이하일 때만 "안정적 패턴" 으로 인정하므로, 이
+코드베이스가 이미 "이 폭 안의 흔들림은 같은 공제율로 본다" 고 정해 뒀다. 그것을 금액으로
+환산했다.
+
+차이가 0원이면 `MATCHED`, 0원이 아니고 허용 오차 이내면 `AMOUNT_MISMATCH`(자동 확정 안 함),
+넘으면 후보가 아니다. **0원을 기본으로 잡은 것은 예정액이 결정적 정수이기 때문이다** —
+`SettlementEstimator.project` 가 `gross − HALF_UP(gross × rate)` 로 계산하고 반올림이 한
+번뿐이라 승인 공제율이 맞으면 입금액과 정확히 같아야 한다.
+
+**정해야 할 것** — `set.md` 가 숫자를 준다면 그쪽이 정본이 된다. 특히 제공자가 원 단위
+절사를 하는 경우 0원 기본이 맞는지.
+
+#### 2. 후보가 여럿일 때 — 유도했다
+
+최고 점수가 유일하면 확정하고, 동점이면 아무것도 고르지 않는다. 한 입금이 여러 예정의 최고
+후보가 되는 경우도 같다 — 그 예정들을 전부 미대사로 둔다.
+
+새 규칙이 아니다. 이 코드베이스가 같은 것을 세 층에서 이미 쓴다 —
+`SettlementEstimator.estimate` 의 `matches.size() != 1 → continue` 와
+`proposals.size() > 1 → AMBIGUOUS`, `PendingSettlementExpectationReader` 의
+`assumptionCount != 1`. BE-016 은 네 번째 층이다.
+
+#### 3. 자동 확정 임계값 — 절반은 유도, 절반은 임의
+
+`diff == 0` 그리고 `|lagDelta| ≤ 1` 일 때만 자동 확정한다. 앞은 1번에서 나오고 뒤가 아래
+4번과 짝이다.
+
+#### 4. 시차 폭 `LAG_WINDOW_DAYS = 3` — **임의 기본값이다**
+
+계약이 준 유일한 날짜 크기가 FR-REC-007 과 `set.md` SET-02 의 "2~3일" 이라 그 크기를
+빌려 왔다. **다만 축이 다르다** — 그 2~3일은 POS 발생 → 계좌 입금이고 승인 지연일이 이미
+그것을 담고 있다. BE-016 이 보는 것은 예정일 기준 흔들림이다. 주말·공휴일로 입금이 하루
+이틀 밀리는 것을 담으려면 이 정도가 필요하다고 봤을 뿐 근거가 없다.
+
+**정해야 할 것** — 예정일 기준으로 며칠까지를 같은 정산으로 볼 것인가. 달력(휴일)을 반영할
+것인가.
+
+#### 5. 점수 계산식 — **임의 기본값이다**
+
+`0.5 × 금액점수 + 0.5 × 시차점수` 다. 금액과 날짜 중 어느 쪽이 더 중요한지 정한 문서가
+없어 같게 뒀다.
+
+`set.md` SET-02 의 예시 `score: 0.92` 는 **재현하지 않는다.** 그 예시는 금액이 정확히 같아
+어떤 식이든 금액 점수가 1.0 인데, 0.92 가 나오려면 시차 점수가 0.84 여야 하고 그 값을 낼
+근거가 없다. 예시를 계약으로 삼지 않았다.
+
+**점수는 판정에 쓰지 않는다.** 자동 확정은 금액과 시차가 직접 가르고 점수는 `SET-02` 가
+후보를 정렬해 보여 줄 때 쓴다. 임의 기본값인 가중치가 돈의 판정 기준이 되면 안 된다.
+
+**정해야 할 것** — 계산식과 가중치. 또는 점수를 계약에서 빼는 것.
+
+#### 곁들여 나온 것 둘
+
+**`match_status = 'UNMATCHED'` 는 이 스키마에서 쓸 수 없다.** `settlement_match` 의 FK
+둘(`settlement_expectation_id` · `actual_cash_flow_event_id`)이 다 `NOT NULL` 이라 입금이
+없는 행을 만들 수 없다. 미대사는 입금이 없는 상태이므로 그 테이블에 담기지 않는다.
+BE-016 은 `settlement_expectation.settlement_status` 에 담는다. V1 주석이 FR-REC-005 를
+인용하고 있어 계약 의도가 남아 있으므로 값을 지우지는 않았다.
+
+**`PARTIAL`(분할 입금) 판정 규칙이 없다.** `set.md` SET-03 의 `reason` 예시가 "배달 정산
+분할 입금" 이라 계약이 분할을 알고는 있는데 "어디까지가 한 정산인가" 를 정한 문장이 없다.
+BE-016 은 만들지 않는다. V21 의 유니크를
+`(settlement_expectation_id, actual_cash_flow_event_id)` 로 잡아 뒀으므로 규칙이 정해지면
+스키마를 바꾸지 않고 넣을 수 있다.
+
+---
+
 ### OI-061 · 식별자 없는 대출은 재수집마다 행이 늘어난다 (2026-09-16, BE-006)
 
 | | |
@@ -773,6 +859,16 @@ BE-003 시절과 같다 — 덜 정확할 뿐 틀린 값은 아니다. 확보하
 | 발견 | BE-013 남은 소스 착수 조사 (2026-09-15) |
 | 기한 | **재조정 필요.** "BE-015 착수 전" 은 성립하지 않는다 (위 註) |
 
+> **2026-09-17 S15P21A308-266 / BE-016 에서도 풀리지 않았다.** BE-016 의 범위는 POS ↔ 은행
+> 대사다. 배달 정산은 `settlement_expectation` 행이 아예 없어 매칭 대상이 될 수 없다 —
+> 위에 적힌 세 결핍(`sales_period_start`/`end` 가 NULL · `amounts` jsonb 의 다단 금액 선택 ·
+> 중복 식별이 배달 파서 쪽)이 그대로다. BE-009 저장 계약은 건드리지 않았다.
+>
+> **`set.md` SET-02 의 `"platform": "BAEMIN"` 이 계약과 구현이 어긋난 자리다.** 그 응답
+> 예시가 배달 대사를 전제하는데 배달은 `cash_flow_event` 자체가 만들어지지 않는다. BE-017 이
+> SET-02 를 구현할 때 이 필드에 넣을 값이 없다 — 이 OI 가 풀리기 전에는 계약 쪽에서
+> 그 필드의 조건을 적거나 예시를 바꿔야 한다.
+
 배달 정산 원본(`source_record.record_type = 'DELIVERY_SETTLEMENT'`)은 쌓이지만
 `cash_flow_event` 를 만들지 않는다. **계약이 금지하고, 만들 근거도 없다.**
 
@@ -1073,6 +1169,23 @@ CHECK 제약을 더하고, 엔티티 매핑을 되돌리는 것이 한 묶음이
 2 SP 티켓이 낼 판단이 아니다. 대신 쓰는 쪽을 늘리면서 무엇을 왜 골랐는지 여기 적는다.
 
 ### OI-048 · Outbox 발행이 블록하면 수집 스윕·lease 회수가 같이 멈춘다 (**353 로컬 수정·장애 주입 검증, 배포 미검증**)
+
+> **2026-09-17 S15P21A308-266 / BE-016 보완.** 353 이 풀을 다섯으로 나눴지만 **셋이 아직
+> 기본 풀에 남아 있다.** 직접 세어 확인했다 — 전용 풀로 나간 것은
+> `OutboxPublishScheduler`(`financialOutboxScheduler`) ·
+> `QueuedSyncDispatchScheduler`(`financialSyncScheduler`) ·
+> `SyncLeaseRecoveryScheduler`(`financialRecoveryScheduler`) ·
+> `TwinRefreshScheduler`(`financialTwinScheduler`) 넷이고, 기본 풀(`taskScheduler`)에 남은
+> 것이 `SettlementExpectationScheduler` · `CashFlowNormalizationScheduler` ·
+> `TwinBuildRecoveryScheduler` 셋이다. 전부 `poolSize = 1` 이다.
+>
+> BE-016 의 `SettlementMatchScheduler` 가 **기본 풀의 네 번째**로 들어온다. 전용 풀을 만들지
+> 않은 이유는 `SchedulingConfig` 가 공용 설정이고 353 이 정한 분리 기준이 "외부 수집·Kafka
+> 대기가 복구·정규화를 점유하지 않게" 인데 정산 계열 스윕이 그 보호 대상이 아니어서다.
+>
+> **표현 정정.** `SettlementExpectationScheduler` javadoc 이 "세 번째 스윕이 같은 슬롯" 이라
+> 적고 있었는데 353 이후로는 전체의 세 번째가 아니라 **기본 풀의 세 번째**다. 그 javadoc 을
+> 같이 고쳤다.
 
 2026-09-16 S15P21A308-353 / INF-006-1, NFR-015·016: Financial 내부의 Outbox 발행·금융 수집·lease 복구를 각각 전용 스케줄러로 분리하고 파일 정규화는 별도 기본 스케줄러를 쓴다.
 실제 Spring 스케줄러에 Outbox/수집 대기를 주입한 2개 검사에서 복구·정규화·나머지 작업의 실행을 확인했다.
