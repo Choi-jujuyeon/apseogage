@@ -184,6 +184,48 @@ OI-050 은 `external_record_id` 를 그대로 내기로 했다. 나중에 `sourc
 
 ---
 
+### OI-064 · `classification_evidence` 를 쓰는 코드가 없어 FR-NORM-011 의 "근거" 를 낼 수 없다 (2026-09-16, BE-014)
+
+| | |
+| --- | --- |
+| 성격 | 요구사항 부분 미충족. 컬럼은 있고 값이 없다 |
+| 막히는 작업 | 없음 — TX-10 은 신뢰도까지 낸다 |
+| 결정권자 | 박상은 (AI-007) + API 계약 리뷰어 |
+| 기한 | AI 분류를 켜기 전 |
+| 영향 | `TX-10` 응답 · FR-NORM-011 · FR-NORM-013 |
+
+FR-NORM-011 의 인수조건이 "AI 분류 사용 시 **신뢰도와 근거**를 표시하고 사용자 확인을
+받아야 한다" 다. 둘 중 하나만 낼 수 있다.
+
+| 축 | 컬럼 | 값이 있나 | TX-10 이 내나 |
+| --- | --- | --- | --- |
+| 신뢰도 | `cash_flow_event.classification_confidence` | 아직 없다 (AI-007 이 채운다) | 낸다 |
+| 근거 | `cash_flow_event.classification_evidence` JSONB | 없다 | **내지 않는다** |
+
+`classification_evidence` 는 V1 에 있고 주석이 "FR-NORM-011 / FR-NORM-013 분류 근거.
+사용자가 거래별 근거를 보고 확인한다" 다. 그런데 **쓰는 코드가 하나도 없다.**
+
+```
+$ grep -rn 'classification_evidence\|classificationEvidence' .../financial --include=*.java
+CashFlowEventEntity   : 필드 매핑만
+CashFlowEventRepository: javadoc — "넣지 않는다"
+(INSERT/UPDATE 0건)
+```
+
+**BE-014 가 TX-10 에서 이 값을 내지 않은 이유는 형태가 정해진 적이 없어서다.** JSONB 이고
+안에 무엇이 들어갈지 아무도 쓰지 않았다. 지금 그대로 통과시키면 응답 형태를 정의하지 않은
+채 계약에 올리는 것이 되고, 사용자 입력이나 거래처명이 섞여 나올 위험도 판단할 수 없다
+(NFR-006).
+
+정해야 할 것 둘이다.
+
+1. **`classification_evidence` 의 형태.** AI-007 이 무엇을 담는지가 먼저다 — 규칙 이름인지,
+   비교한 과거 거래 목록인지, 모델 출력 원문인지에 따라 마스킹 요구가 달라진다
+2. **TX-10 이 그것을 그대로 낼지 요약할지.** 그대로 내면 AI 출력 형태가 공개 계약이 된다
+
+BE-014 는 낼 자리만 비워 뒀다. 형태가 정해지면 `TX-10` 응답의 `classification` 아래에
+키 하나를 더하면 된다 — 지금 구조를 바꾸지 않는다.
+
 ### OI-061 · 식별자 없는 대출은 재수집마다 행이 늘어난다 (2026-09-16, BE-006)
 
 | | |
@@ -750,6 +792,34 @@ boolean bulk = scope.isBulk() && base.counterparty() != null && !base.counterpar
 남은 것은 **값의 의미를 통일할지**다. 파일 경로가 `RECEIVED` 로 시작하도록 바꾸면 세 경로가
 같은 뜻을 쓰게 되지만, 이미 쌓인 행의 상태를 고쳐야 하고 BE-009 계약의 문장도 바뀐다.
 판정에 쓰지 않기로 한 이상 급하지 않다.
+
+**네 번째 값이 생겼다 (2026-09-16 · S15P21A308-265 / BE-014).**
+변환기가 거부한 원본을 `record_status = 'FAILED'` 로 전이한다. 티켓의 처리·권한·예외가
+"변환 실패 원본은 오류 상태로 보존한다" 인데 그때까지 그 값을 쓰는 코드가 서비스 전체에
+없었다 — 실패 행은 `RECEIVED` 로 남고 사유는 로그에만 있었다.
+
+| 경로 | 삽입 시 | 변환 성공 | 변환 거부 |
+| --- | --- | --- | --- |
+| 계좌 | `RECEIVED` | `NORMALIZED` | **`FAILED`** |
+| POS 파일 | `NORMALIZED` | `NORMALIZED` (그대로) | **`FAILED`** |
+| 배달 정산 | `NORMALIZED` | 변환 경로 없음 (OI-055) | 해당 없음 |
+
+**이 값이 재시도를 멈추지 않는다.** 이 OI 가 이미 확정한 것 — 판정 기준은 `record_status` 가
+아니라 `cash_flow_event` 부재다 — 가 그대로 적용된다. 스윕은 `FAILED` 행도 계속 집어가고,
+다음에 성공하면 `NORMALIZED` 로 올라간다. `markNormalized` 의 조건이 그래서
+`record_status IN ('RECEIVED','FAILED')` 다.
+
+POS 파일 원본이 `NORMALIZED` → `FAILED` 로 내려가는 것이 이 OI 의 의미 불일치를 한 겹
+늘린다. 그 경로에서 `NORMALIZED` 는 "명세 형태로 파싱했다" 는 뜻이고 그 사실은 여전히
+참인데 값은 `FAILED` 가 된다. 그래도 그렇게 한 이유는 실제로 거부되는 경우가 그 경로에
+있기 때문이다 — field-mapping §7.1 의 "순매출이 음수인 날". `RECEIVED` 만 허용하면 그
+경우를 놓친다. 파싱 결과는 `pos_daily_sales` 행이 말한다.
+
+**값의 의미를 통일할지는 여전히 미결이다.** BE-014 가 그것을 정하지 않았다. 통일한다면
+`FAILED` 가 "변환 실패" 하나를 뜻하게 되므로 지금 쓰는 방식과 어긋나지 않는다.
+
+사유는 담지 않았다. `source_record` 에 `failure_reason` 컬럼을 더하는 것은 사유 형식을
+계약으로 만드는 일이고, 그 결정은 이 티켓 범위 밖이다 (field-mapping §0.3).
 
 ### OI-051 · `Direction` enum 이 세 곳에 흩어질 수 있다
 

@@ -23,6 +23,7 @@
 | [`FIN-I19`](#fin-i19-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
 | [FIN-I20](store-onboarding.md#fin-i20--financial-매장-온보딩-상태) | 실제 매장 데이터 연결·Twin 상태 | Gateway (`STORE-01·02`) | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
+| [`FIN-I28`](#fin-i28-이벤트-감사-추적-조회) | 이벤트 감사 추적 조회 | Gateway (`TX-10`) | `REVIEW` |
 
 FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
@@ -1020,3 +1021,35 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/classification-scope
 | `400` | `VALIDATION_ERROR` — `applyScope` 누락·미정의 |
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `TRANSACTION_NOT_FOUND` |
+
+---
+
+## [FIN-I28] 이벤트 감사 추적 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-10`](../endpoints/tx.md) |
+| 요구사항 | FR-NORM-001 · FR-NORM-008 · FR-NORM-011 |
+
+```
+GET /internal/stores/{storeId}/transactions/{transactionId}/audit
+```
+
+`businessId` 는 경로가 아니라 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2).
+
+응답 본문은 `TX-10` 과 같다. 정규화 이벤트 한 건의 **원본 · 변환 규칙과 판 · 분류 근거 · 얼려진 Twin 스냅샷**을 낸다.
+
+내부 PK 를 내지 않는다. 연결은 `data_source.public_id`, Twin 버전은 `financial_twin_version.public_id` 로 나간다. 계좌번호 원문은 어느 경로로도 나가지 않는다 (`NFR-006`).
+
+`transformation` 과 `origin` 은 없을 수 있다 — 각각 BE-014 이전 변환 행과 원본 없는 이벤트(`BE-011`)다. **키를 유지하고 값을 `null` 로 낸다** (`tx.md` §6, `S15P21A308-449`). 빈 객체 `{}` 는 내지 않는다. 둘이 함께 `null` 일 때의 구분은 `tx.md` §4.1 에 있다.
+
+**경로의 `storeId` 는 범위 조건이다.** 그 매장의 이벤트와 사업장 공용 이벤트(`store_id` 가 NULL)만 낸다. 스냅샷도 요청 매장의 Twin 과 사업장 공용 Twin 만 본다 — 공용 이벤트가 여러 매장 Twin 에 복사되므로 매장을 걸지 않으면 다른 매장 Twin 의 버전 공개 ID 가 실린다.
+
+**경로의 `storeId` 와 `X-Store-Id` 가 다르면 `404` 다.** 이 서비스의 다른 매장 범위 내부 계약과 같다 (`FIN-I` 의 분류·패턴·정산 계열). 조회 조건은 경로 값을 쓰므로 이 검사가 없으면 헤더가 매장 B 인 호출자가 매장 A 경로로 물어 매장 A 의 데이터를 받는다 — 범위 조건만으로는 걸리지 않는다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `401` | 필수 문맥 헤더 없음 (fail-closed) |
+| `404` | `RESOURCE_NOT_FOUND` — 없는 이벤트 · 타 사업장 · **같은 사업장 다른 매장** · **경로와 `X-Store-Id` 불일치** |

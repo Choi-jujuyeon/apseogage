@@ -100,8 +100,8 @@ class CashFlowEventWriterTest {
 	}
 
 	@Test
-	@DisplayName("변환하지 못한 원본은 RECEIVED 로 남고 이벤트가 생기지 않는다")
-	void failedNormalizationLeavesTheRecordAlone() {
+	@DisplayName("변환하지 못한 원본은 FAILED 로 남고 이벤트가 생기지 않는다 (BE-014)")
+	void failedNormalizationMarksTheRecord() {
 		long recordId = insertRecord(BUSINESS, dataSourceId);
 		// 발생 시각 없는 OBSERVED 는 완료 기준을 어긴다 (FR-NORM-001).
 		NormalizedTransaction undated = new NormalizedTransaction(BUSINESS,
@@ -112,8 +112,24 @@ class CashFlowEventWriterTest {
 				.isEqualTo(CashFlowWriteResult.FAILED);
 
 		assertThat(events(BUSINESS)).isZero();
-		// FAILED 로 찍으면 고친 뒤 다시 시도할 대상을 찾을 수 없다.
-		assertThat(statusOf(recordId)).isEqualTo("RECEIVED");
+		// BE-013 은 여기서 RECEIVED 로 뒀다. 티켓의 "변환 실패 원본은 오류 상태로 보존한다"
+		// 를 만족시키려면 상태로 남아야 한다. 재시도는 막히지 않는다 — 다음 테스트가 본다.
+		assertThat(statusOf(recordId)).isEqualTo("FAILED");
+	}
+
+	@Test
+	@DisplayName("FAILED 여도 다시 시도할 수 있고 성공하면 NORMALIZED 로 올라간다 (BE-014)")
+	void failedRecordIsStillRetryable() {
+		long recordId = insertRecord(BUSINESS, dataSourceId);
+		NormalizedTransaction undated = new NormalizedTransaction(BUSINESS,
+				ProviderCode.SSAFY_FINANCE, "acct-token", "rec-1", null, Direction.OUT, 100L,
+				null, "이체", null, Map.of());
+		writer.write(normalizer, ref(BUSINESS, recordId), undated);
+		assertThat(statusOf(recordId)).isEqualTo("FAILED");
+
+		assertThat(writer.write(normalizer, ref(BUSINESS, recordId), transaction()))
+				.as("FAILED 가 재시도를 막지 않는다").isEqualTo(CashFlowWriteResult.CREATED);
+		assertThat(statusOf(recordId)).isEqualTo("NORMALIZED");
 	}
 
 	@Test
@@ -162,14 +178,19 @@ class CashFlowEventWriterTest {
 	}
 
 	@Test
-	@DisplayName("부가 정보가 없으면 컬럼을 NULL 로 둔다 — 빈 객체를 넣지 않는다")
-	void emptyMetadataStaysNull() {
+	@DisplayName("변환기가 준 부가 정보가 없어도 변환 규칙의 판은 남는다 (BE-014)")
+	void metadataCarriesTheRuleEvenWhenNormalizerAddsNothing() {
 		long recordId = insertRecord(BUSINESS, dataSourceId);
 		writer.write(normalizer, ref(BUSINESS, recordId), transaction());
 
-		// {} 를 넣으면 "부가 정보가 있는데 비어 있다" 로 읽힌다.
-		assertThat(jdbc.queryForObject("SELECT event_metadata IS NULL FROM financial.cash_flow_event"
-				+ " WHERE source_record_id = ?", Boolean.class, recordId)).isTrue();
+		// BE-013 은 여기서 컬럼이 NULL 이었다. 빈 객체 {} 를 넣지 않는다는 규칙은 그대로이고,
+		// 바뀐 것은 이제 언제나 넣을 값이 둘 있다는 것이다 (field-mapping §0.2).
+		assertThat(jdbc.queryForObject("SELECT event_metadata->>'normalizerId'"
+				+ " FROM financial.cash_flow_event WHERE source_record_id = ?",
+				String.class, recordId)).isEqualTo("BANK_TRANSACTION");
+		assertThat(jdbc.queryForObject("SELECT (event_metadata->>'mappingVersion')::int"
+				+ " FROM financial.cash_flow_event WHERE source_record_id = ?",
+				Integer.class, recordId)).isEqualTo(1);
 	}
 
 	// ── 보조 ────────────────────────────────────────────────────

@@ -1890,3 +1890,57 @@ OI-056~061 여섯을 등록했다. 공유 DB 에 직접 적용하거나 MR 을 �
 (`apseogage.twin.refresh.enabled`)가 BE-019 결정으로 꺼져 있다.
 
 공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은 아니다.
+
+## 2026-09-16 · S15P21A308-265 / BE-014 원본 출처·신뢰도·정규화 감사 추적
+
+브랜치 `feature/be-normalization-audit-trail-S15P21A308-265`, 기준 `origin/Develop` `f31c61ad`.
+정규화 이벤트에서 원본·변환 규칙·분류 근거를 역추적하는 경로가 생겼다. `tx.md` 에 TX-10,
+`internal/financial.md` 에 FIN-I28 을 정의했다.
+
+"변환 규칙" 을 둘로 갈랐다. 어떤 매핑을 탔는가와 그 매핑의 어느 판인가다. `field-mapping`
+§3.2·§7.1·§8.1 이 각각 한 변환기의 매핑 정본이고, 그 판을 `normalizerId`·`mappingVersion`
+두 값으로 남긴다. 저장 위치는 `cash_flow_event.event_metadata` JSONB 이며 키 이름의 정본은
+field-mapping §0.2 다. 정규 컬럼을 쓰지 않은 이유는 이 값을 조건으로 걸어 행을 찾는 요구가
+아직 없어서다 — 같은 자리에 `derivedOccurredAt`·`assumptionVersion` 이 이미 있다. 요구가
+생기면 컬럼으로 옮기고 기존 행은 JSONB 에서 읽어 채운다.
+
+찍는 것은 `CashFlowEventWriter` 한 곳이다. 변환기가 직접 넣게 하면 키 이름이 흩어지고
+새 변환기를 붙이는 사람이 빠뜨린다. `CashFlowNormalizer.rule()` 을 기본 구현 없이 뒀다.
+
+변환 실패 원본을 `source_record.record_status = 'FAILED'` 로 남긴다. BE-013 은 이 값을 쓰지
+않고 `RECEIVED` 로 뒀는데, 그 근거로 적었던 "수집 실패 쪽 의미로 쓰이고 있다" 는 코드로
+확인되지 않았다 — 서비스 전체에서 그 값을 쓰는 곳이 없었다. `FAILED` 가 재시도를 멈추지
+않는다는 것을 V19 주석·리포지터리 javadoc·field-mapping §0.3·OI-052 네 곳에 적었다.
+미변환 판별은 `record_status` 가 아니라 `cash_flow_event` 부재이고(OI-052) `markNormalized`
+조건을 `IN ('RECEIVED','FAILED')` 로 넓혔다. 사유는 로그에만 남는다.
+
+감사 축 넷(`source_record_id`·`classification_source`·`classification_confidence`·
+`user_confirmed`)을 Twin 버전에 고정하고 `copyCashFlows` 가 함께 복사한다. 계산값은 BE-018 이
+이미 얼렸지만 그 값의 근거는 얼려지지 않아, 과거 버전에서 "그때 그 분류가 사용자 확정이었나
+추정이었나" 를 답할 수 없었다. BE-019 소유 테이블이지만 그 티켓이 머지돼 더 넣을 수 없어
+사용자 승인을 받고 여기서 더했다 — BE-006 의 V16 과 같은 경로다.
+기존 버전은 NULL 이고 backfill 하지 않는다. V13·V14·V16 이 같은 방식이다.
+
+넷 중 둘은 BE-020(V17)이 이미 넣었다. 259 가 `financial_twin_cash_flow` 에
+`source_record_id`·`user_confirmed` 를 더하고 `copyCashFlows` 가 채우므로 V19 는 남은
+`classification_source`·`classification_confidence` 둘만 더하고 그 둘에는 `COMMENT` 만 붙인다.
+259 가 주석을 달지 않아 그대로 두면 다음 사람이 그 컬럼의 용도를 알 수 없다.
+
+TX-10 은 `origin`·`transformation` 을 통째로 뺄 수 있다. 각각 원본 없는 이벤트(BE-011)와
+BE-014 이전 변환 행이다. 빈 객체를 내면 "모른다" 와 "없다" 가 섞인다. 스냅샷은 최근 버전부터
+20건까지 낸다. 내부 PK 를 내지 않고 연결은 `data_source.public_id`, Twin 버전은
+`financial_twin_version.public_id` 로 나간다.
+
+완료 기준은 부분 충족이다. 이벤트 상세·원본 역추적·사용자 확인 여부·변환 규칙과 판·변환 실패
+보존은 충족이고, 재정규화 비파괴(`ON CONFLICT DO NOTHING`)와 과거 실행 입력 Snapshot 은
+이미 닫혀 있었다. **추정 신뢰도는 닫지 못한다** — 낼 자리는 만들었지만 값을 채우는 것은
+AI-007 이다. 분류 근거(`classification_evidence`)도 형태가 정해진 적이 없어 내지 않았고
+OI-064 로 등록했다.
+
+`api-spec/README.md` §7 의 계획 수치가 실제 등록 행보다 3건 적었다. TX-10 을 더하면서 다시
+세어 132·116 으로 맞추고 경위를 각주로 남겼다. `endpoints/README.md` 의 카테고리 표도 tx.md 행이
+실제와 달라 이번에 만진 행만 고쳤다.
+
+OI-064 하나를 등록하고 OI-052 에 덧붙였다. 처음에는 OI-062 였는데 S15P21A308-449 가 그 번호와
+OI-063 을 먼저 가져가 밀었다. 공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은
+아니다.
