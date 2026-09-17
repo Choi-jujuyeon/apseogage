@@ -1,5 +1,10 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
+> 2026-09-18 S15P21A308-250 사용자 승인: Financial V26 `planned_cash_flow_receipt`를 추가한다.
+> 사용자·사업장·매장·요청 키의 최초 등록 결과를 원장 생성과 동일 트랜잭션에 저장하며,
+> 항목 수정·삭제 후에도 응답 재생 근거를 보존한다. cross-service FK/계정/소유권 변경은 없다.
+> ERD의 Financial은 38개, 전체 89개다. 실제 migration은 별도 집계하며 공유/운영 DB 적용은 아니다.
+
 > 2026-09-15 S15P21A308-290 / BE-045, 선행 411 승인: Notification V2의 개인 수신·원천 dedup·운영 정책·두 변경 이력 테이블을 반영했다.
 > 기존 V1/공용 읽음/사업장 없는 legacy 설정은 보존하고 새 API는 사용자+사업장 범위를 사용한다.
 > 다른 스키마 FK/조회나 소유 서비스 변경은 없다. 아래 수는 현재 ERD 기준이고 공유/운영 DB 적용을 뜻하지 않는다.
@@ -10,7 +15,7 @@
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 88개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개와 BE-017 대사 멱등 요청 1개·FE-013 초안 생성 멱등 요청 1개·FE-017 저장 Snapshot/재평가 접수 2개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 89개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개와 BE-017 대사 멱등 요청 1개·FE-005 예정 등록 멱등 요청 1개·FE-013 초안 생성 멱등 요청 1개·FE-017 저장 Snapshot/재평가 접수 2개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-17 BE-017 리뷰 보완: Financial V25에 `reconciliation_request_receipt`를 추가한다.
 > 사업장·사용자·키 범위로 SET-03 요청과 결과를 같은 트랜잭션에 기록한다.
@@ -24,7 +29,7 @@
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
-| financial | Financial Service | 37 |
+| financial | Financial Service | 38 |
 | simulation | **Simulation Service** | 28 |
 | notification | Notification Service | 10 |
 

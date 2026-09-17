@@ -5,6 +5,7 @@ import { ApiError } from '@/shared/api/client'
 import { useSession } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { transactionReviewApi } from './api'
+import { PlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
 import { categoryLabels, transactionCategories } from './model'
 import type {
   ClassificationRule,
@@ -128,6 +129,7 @@ function ScopedTransactionReview({
   const [selected, setSelected] = useState<{ row: Transaction; scopeKey: string } | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const [showPlanned, setShowPlanned] = useState(false)
   const scopeKey = scope ? `${scope.contextKey}:${scope.businessId}:${scope.storeId}` : null
   const list = useQuery({
     queryKey: ['transaction-review-list', scopeKey, filters, refresh],
@@ -137,6 +139,16 @@ function ScopedTransactionReview({
     staleTime: 0,
   })
   const reload = () => setRefresh((n) => n + 1)
+  if (scope && showPlanned)
+    return (
+      <PlannedCashFlows
+        scope={scope}
+        onBack={() => {
+          reload()
+          setShowPlanned(false)
+        }}
+      />
+    )
   return (
     <section className="tr" aria-label="거래 확인">
       <header className="tr-header">
@@ -147,6 +159,7 @@ function ScopedTransactionReview({
         <div className="tr-actions">
           <button onClick={onBack}>‹ 뒤로가기</button>
           <button onClick={onRecurring}>반복 후보 확인하기 ›</button>
+          {scope && <button onClick={() => setShowPlanned(true)}>예정 수입·지출 관리</button>}
           {onSettlement && <button onClick={onSettlement}>정산·입금 대사 확인 ›</button>}
         </div>
       </header>

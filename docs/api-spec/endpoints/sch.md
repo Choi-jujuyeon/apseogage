@@ -2,18 +2,24 @@
 
 > ID 접두사: `SCH` · 등록 4건 · 기준 버전: v1.5
 
+> **2026-09-18 · S15P21A308-250 · DEPRECATED**: 사용자 승인으로 예정 수입·지출 계약을
+> [TX-06~09](tx.md#tx-0609-예정-현금흐름-2026-09-16-s15p21a308-242--be-011)로 일원화한다.
+> SCH-01→TX-06, SCH-02→TX-07, SCH-03→TX-08, SCH-04→TX-09로 대체하며 이날부터 신규 구현·호출을 중단한다.
+> 이 파일의 나머지는 과거 이관 이력이며 구현 기준이 아니다. 별칭 라우트는 제공하지 않는다.
+> 대체 계약은 `planned-cashflows`·`cfe_` 식별자·배열 목록·전체 교체 수정이며 아래 구형 필드를 섞지 않는다.
+
 예정 수입·지출 관리 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
-| `SCH-01` | 예정 수입·지출 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows` | `REVIEW` | 김민서 |
-| `SCH-02` | 예정 수입·지출 등록 | `POST` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows` | `REVIEW` | 김민서 |
-| `SCH-03` | 예정 수입·지출 수정 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows/{scheduledCashflowId}` | `REVIEW` | 김민서 |
-| `SCH-04` | 예정 수입·지출 삭제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows/{scheduledCashflowId}` | `REVIEW` | 김민서 |
+| `SCH-01` | 예정 수입·지출 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows` | `DEPRECATED` | 김민서 |
+| `SCH-02` | 예정 수입·지출 등록 | `POST` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows` | `DEPRECATED` | 김민서 |
+| `SCH-03` | 예정 수입·지출 수정 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows/{scheduledCashflowId}` | `DEPRECATED` | 김민서 |
+| `SCH-04` | 예정 수입·지출 삭제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/scheduled-cashflows/{scheduledCashflowId}` | `DEPRECATED` | 김민서 |
 
 ## 상세 명세
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 김민서 · 아래는 Notion 상세 계약 이관 당시 이력
 
 ## [SCH-01] 예정 수입·지출 목록 조회
 
@@ -161,7 +167,7 @@ GET /stores/{storeId}/scheduled-cashflows
 
 ---
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 김민서 · 아래는 Notion 상세 계약 이관 당시 이력
 
 ## [SCH-02] 예정 수입·지출 등록
 
@@ -337,7 +343,7 @@ POST /stores/{storeId}/twins
 
 ---
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 김민서 · 아래는 Notion 상세 계약 이관 당시 이력
 
 ## [SCH-03] 예정 수입·지출 수정
 
@@ -475,7 +481,7 @@ PATCH /stores/{storeId}/scheduled-cashflows/{scheduledCashflowId}
 
 ---
 
-> 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
+> 상태: `DEPRECATED` · 담당자: 김민서 · 아래는 Notion 상세 계약 이관 당시 이력
 
 ## [SCH-04] 예정 수입·지출 삭제
 

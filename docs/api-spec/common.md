@@ -398,6 +398,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | --- | --- | --- |
 | 409 | `TWIN_NOT_READY` | Twin 생성 전에 계산 요청 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 Idempotency-Key를 다른 요청 내용에 재사용 |
+| 409 | `PLANNED_CASHFLOW_REFERENCED` | 과거 Twin·감사 이력이 참조하는 사용자 예정 항목 삭제 제한. 원본과 과거 분석은 보존하고 TX-02 분석 제외를 안내 (S15P21A308-250 사용자 승인) |
 | 404 | `ALERT_NOT_FOUND` | 선택 사업장·현재 사용자에게 없는 알림. 타 사용자/사업장의 존재 여부도 공개하지 않음 (ALT-02·03, S15P21A308-411 / BE-045 선행 계약) |
 | 422 | `IMPORT_NO_VALID_ROWS` | IMP-02 실행할 정상 행이 없음. BE-009 사용자 승인 저장·완료 계약에 따라 구현. Job/Outbox를 생성하지 않음 |
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |

@@ -2716,3 +2716,16 @@ CREATE TABLE financial.reconciliation_request_receipt (
     PRIMARY KEY (business_id, actor_user_id, idempotency_key)
 );
 COMMENT ON TABLE financial.reconciliation_request_receipt IS 'REVIEW; Financial 소유. SET-03 멱등 요청·결과. 연결 해제 후에도 보존하며 settlement_match FK를 두지 않음';
+
+-- FE-005 / Financial V26. 사용자 승인: 등록 응답 유실 시 중복 생성 방지.
+CREATE TABLE financial.planned_cash_flow_receipt (
+    business_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    actor_user_id BIGINT NOT NULL,
+    idempotency_key UUID NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    response_snapshot JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (business_id, store_id, actor_user_id, idempotency_key)
+);
+COMMENT ON TABLE financial.planned_cash_flow_receipt IS 'REVIEW; Financial 소유. TX-07 요청 키·최초 응답을 원장과 같은 트랜잭션에 기록. 항목 수정·삭제 뒤에도 보존하며 cash_flow_event FK 없음';

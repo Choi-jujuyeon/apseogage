@@ -1048,6 +1048,41 @@ PATCH .../transactions/{transactionId}   { "scopeToken": "..." }
 
 ## [TX-06~09] 예정 현금흐름 (2026-09-16, S15P21A308-242 / BE-011)
 
+> **2026-09-18 · S15P21A308-250 사용자 승인**: FE-005의 예정 관리 연동은 이 계약을 기준으로 한다.
+> SCH-01~04는 대체 이력으로 남기며 신규 사용하지 않는다. 이 기록은 사용자 구현 승인이지
+> FE·BE·데이터 소유자 모두의 검토 완료를 대신하지 않으므로 상태는 REVIEW를 유지한다.
+
+### 공개 전송 형태
+
+- 경로: `/api/v1/businesses/{businessId}/stores/{storeId}/planned-cashflows`.
+- GET 목록: 예정일 순 bare JSON 배열(`[]` 포함), 페이지 객체나 `data` envelope 없음.
+- POST: `201`, PATCH `/{plannedId}`: `200`, DELETE `/{plannedId}`: `204`(본문 없음).
+- GET `/{plannedId}`는 TX-06의 단건 조회이며 POST의 `Location`이 가리키는 공개 자원이다.
+- POST는 UUID `Idempotency-Key` 필수. 인증 사용자·사업장·매장·키 범위에서 같은 정규화 요청은
+  최초 `201` 응답과 Location을 재생하고, 다른 요청은 `409 IDEMPOTENCY_KEY_REUSED`다.
+  최초 항목이 수정·삭제된 후에도 같은 키는 최초 응답을 재생하며 새 항목을 만들지 않는다.
+  최신 상태는 GET으로 확인한다. 입력을 바꿔 새 등록을 의도할 때는 새 키를 사용한다.
+- 요청: `direction` (`IN`/`OUT`), `amount` (0 이상 정수 원), `plannedAt` (`YYYY-MM-DD`) 필수.
+  `category`는 TransactionCategory이며 생략 시 UNKNOWN, `description`은 255자 이하 선택값이다.
+  `recurrence`는 아래 월간 규칙이며 생략하면 단건이다. PATCH도 필수 필드를 모두 보낸다.
+- 응답: `plannedId`, `direction`, `amount`, `plannedAt`, `category`, `flowStatus: PLANNED`,
+  `excluded`, `createdAt`, `updatedAt`. `description`·`recurrence`는 없을 때 생략될 수 있다.
+- 범위: 인증된 사업장·매장으로 조회하고 타 사업장/다른 매장 항목은 404. 목록은 해당 매장과
+  사업장 공용 항목을 포함한다. 분석 제외 변경은 TX-02를 사용하되, TX-02는 정확한 매장 귀속만
+  허용하므로 기존 공용(`store_id=NULL`) 항목의 제외·복원은 현재 매장 경로에서 지원하지 않는다.
+- 삭제 제한(사용자 승인): 과거 Twin·감사 이력이 참조하는 항목은 `409 PLANNED_CASHFLOW_REFERENCED`.
+  항목·과거 분석을 보존하고 제외 가능한 매장 항목에 TX-02의 분석 제외를 안내한다.
+  공용 항목은 제외 불가를 명시한다. 원본 없는 미참조 예정만 물리 삭제한다.
+
+### 저장과 계산 반영의 구분 — 2026-09-18 확인
+
+등록·수정·삭제 성공은 현재 원장 저장 성공이다. 새 분석 완료를 의미하지 않는다.
+`TwinRepository.copyCashFlows`는 제외되지 않은 PLANNED를 복사하지만 반복 JSON을 동결하지 않는다.
+`BaselineInputReader`와 `TwinSnapshotReader.expectedFlows`는 EXPECTED만 예정 계산 입력으로 읽으며,
+`recurringFlows`는 별도 반복 패턴 Snapshot을 읽는다. **따라서 현재 사용자 예정은 단건·월간 모두
+12개월 계산에 반영되지 않는다.** 새 분석 버튼을 누르는 것만으로 이 누락이 해결된다고 안내하지 않는다.
+FE-005 화면은 저장 관리와 이 계산 미연동 한계를 명시한다. 계산 입력·반복 전개 보완은 별도 작업이다.
+
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Financial |
@@ -1107,9 +1142,13 @@ MVP는 `MONTHLY`·간격 1·`LAST_CALENDAR_DAY`만 표현합니다. 다른 주�
 
 ### Twin 반영
 
-등록·수정·삭제가 `TwinInputStateReader`의 입력 지문을 바꿉니다 — 그쪽 `flows` 성분에 `flow_status` 필터가 없어 `PLANNED`도 들어갑니다.
+등록·삭제 및 금액·날짜·분류 변경은 `TwinInputStateReader`의 입력 지문을 바꿉니다 — 그쪽 `flows` 성분에 `flow_status` 필터가 없어 `PLANNED`도 들어갑니다.
+다만 `recurrence_rule`은 현재 지문 대상이 아니므로 반복 규칙만 바꾼 경우에는 변화 감지가 보장되지 않습니다.
+이것과 계산 미연동을 혼동하지 않습니다(상단 2026-09-18 확인 참고).
 
-**새 Twin 버전이 자동으로 만들어지지는 않습니다.** `apseogage.twin.refresh.enabled`가 api·batch 모두 `false`이고 그 스위치는 BE-019 소유입니다(시스템 FIN-I01 인증 계약 미결). BE-011은 버전을 직접 만들지 않습니다 — 예정 하나 등록할 때마다 버전이 생기면 `version_no`가 의미를 잃습니다.
+**새 Twin 버전이 자동으로 만들어지지는 않습니다.** `apseogage.twin.refresh.enabled` 기본 비활성은 유지합니다.
+기존 TWIN-01의 사용자 명시 재생성 경로는 별도로 존재하지만, 예정 CRUD는 이를 자동 호출하지 않습니다.
+재생성은 원장 복사와 계산 입력의 구분을 해소하지 않으므로 예정 계산 미연동 안내를 유지합니다.
 
 ### 수정은 전체 교체
 
@@ -1120,7 +1159,9 @@ MVP는 `MONTHLY`·간격 1·`LAST_CALENDAR_DAY`만 표현합니다. 다른 주�
 | 상태 | 사유 |
 |---|---|
 | `400 VALIDATION_ERROR` | 금액 음수 · 예정일 누락 · MVP 밖 주기 · 발생일 1~31 밖 · 설명 255자 초과 |
-| `404 RESOURCE_NOT_FOUND` | 없는 `plannedId` · 타 사업장 · **수집 거래(`OBSERVED`)를 지목** |
+| `404 RESOURCE_NOT_FOUND` | 없는 `plannedId` · 타 사업장/다른 매장 · **수집 거래(`OBSERVED`)를 지목** |
+| `409 IDEMPOTENCY_KEY_REUSED` | 같은 등록 요청 키를 다른 내용에 재사용 |
+| `409 PLANNED_CASHFLOW_REFERENCED` | 과거 Twin·감사 이력에 참조된 항목 삭제 시도. 분석 제외로 전환 안내 |
 
 수집 거래를 지목한 경우도 `404`입니다. `403`으로 답하면 그 거래가 존재한다는 사실을 알려줍니다(NFR-007). 티켓의 "OBSERVED 원본 금액 변경은 차단한다"가 이 경로입니다.
 

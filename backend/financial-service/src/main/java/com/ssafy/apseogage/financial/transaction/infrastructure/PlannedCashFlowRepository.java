@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -34,11 +35,43 @@ public class PlannedCashFlowRepository {
 	/** 사용자 등록 예정만 지목한다. 수집 이벤트는 이 조건에 걸리지 않는다. */
 	private static final String USER_PLANNED =
 			" AND e.source_type = 'USER' AND e.flow_status = 'PLANNED'";
+	private static final String STORE_SCOPE =
+			" AND (e.store_id = :storeId OR e.store_id IS NULL)";
 
 	private final JdbcClient jdbcClient;
 
 	public PlannedCashFlowRepository(JdbcClient jdbcClient) {
 		this.jdbcClient = jdbcClient;
+	}
+
+	public record Receipt(String requestHash, String responseSnapshot) { }
+
+	/** Transaction-scoped serialization for the same actor/scope/key, including concurrent first requests. */
+	public void lockCreate(long businessId, long storeId, long actorUserId, UUID key) {
+		String scope=businessId+":"+storeId+":"+actorUserId+":"+key;
+		jdbcClient.sql("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))) AS lock_row")
+				.param("scope",scope).query(Integer.class).single();
+	}
+
+	public Optional<Receipt> receipt(long businessId,long storeId,long actorUserId,UUID key) {
+		return jdbcClient.sql("""
+				SELECT request_hash,response_snapshot::text AS snapshot
+				  FROM financial.planned_cash_flow_receipt
+				 WHERE business_id=:businessId AND store_id=:storeId AND actor_user_id=:actorUserId
+				   AND idempotency_key=:key
+				""")
+				.param("businessId",businessId).param("storeId",storeId).param("actorUserId",actorUserId).param("key",key)
+				.query((rs,n)->new Receipt(rs.getString("request_hash"),rs.getString("snapshot"))).optional();
+	}
+
+	public void saveReceipt(long businessId,long storeId,long actorUserId,UUID key,String hash,String snapshot,Instant now) {
+		jdbcClient.sql("""
+				INSERT INTO financial.planned_cash_flow_receipt
+				(business_id,store_id,actor_user_id,idempotency_key,request_hash,response_snapshot,created_at)
+				VALUES (:businessId,:storeId,:actorUserId,:key,:hash,CAST(:snapshot AS jsonb),:now)
+				""")
+				.param("businessId",businessId).param("storeId",storeId).param("actorUserId",actorUserId)
+				.param("key",key).param("hash",hash).param("snapshot",snapshot).param("now",utc(now)).update();
 	}
 
 	/**
@@ -104,7 +137,7 @@ public class PlannedCashFlowRepository {
 	 * @return 1 이면 고쳤다. <b>0 은 예외가 아니다</b> — 없거나, 타 사업장이거나,
 	 *     사용자 등록이 아닌 거래를 지목한 경우다. 상위가 404 로 낸다
 	 */
-	public int update(long businessId, String publicId, String direction, long amount,
+	public int update(long businessId, Long storeId, String publicId, String direction, long amount,
 			Instant plannedAt, String category, String description, String recurrenceJson,
 			boolean oneTime, Instant now) {
 
@@ -120,8 +153,9 @@ public class PlannedCashFlowRepository {
 				       updated_at      = :now
 				 WHERE e.public_id   = :publicId
 				   AND e.business_id = :businessId
-				""" + USER_PLANNED)
+				""" + USER_PLANNED + STORE_SCOPE)
 				.param("businessId", businessId)
+				.param("storeId", storeId)
 				.param("publicId", publicId)
 				.param("direction", direction)
 				.param("amount", amount)
@@ -143,23 +177,25 @@ public class PlannedCashFlowRepository {
 	 *
 	 * @return 1 이면 지웠다. 0 은 정상 경로다 (위 {@link #update} 와 같다)
 	 */
-	public int delete(long businessId, String publicId) {
+	public int delete(long businessId, Long storeId, String publicId) {
 		return jdbcClient.sql("""
 				DELETE FROM financial.cash_flow_event e
 				 WHERE e.public_id   = :publicId
 				   AND e.business_id = :businessId
-				""" + USER_PLANNED)
+				""" + USER_PLANNED + STORE_SCOPE)
 				.param("businessId", businessId)
+				.param("storeId", storeId)
 				.param("publicId", publicId)
 				.update();
 	}
 
 	/** 한 건. 없으면 비어 있다 — 타 사업장이거나 사용자 등록이 아닌 경우도 같다. */
-	public Optional<Row> find(long businessId, String publicId) {
+	public Optional<Row> find(long businessId, Long storeId, String publicId) {
 		return jdbcClient.sql(selectPrefix() + """
 				   AND e.public_id = :publicId
-				""" + USER_PLANNED)
+				""" + USER_PLANNED + STORE_SCOPE)
 				.param("businessId", businessId)
+				.param("storeId", storeId)
 				.param("publicId", publicId)
 				.query(PlannedCashFlowRepository::map)
 				.optional();

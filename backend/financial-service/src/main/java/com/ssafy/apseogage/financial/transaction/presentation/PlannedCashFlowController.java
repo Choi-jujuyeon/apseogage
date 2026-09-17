@@ -2,9 +2,11 @@ package com.ssafy.apseogage.financial.transaction.presentation;
 
 import com.ssafy.apseogage.financial.common.api.ApiPaths;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
+import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.transaction.application.PlannedCashFlowService;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -58,7 +61,7 @@ public class PlannedCashFlowController {
 	@GetMapping
 	public List<PlannedCashFlowResponse> list(@PathVariable long storeId,
 			InternalContext context) {
-
+		verifyStore(storeId, context);
 		return service.list(context.businessId(), context.storeId()).stream()
 				.map(PlannedCashFlowResponse::from)
 				.toList();
@@ -68,8 +71,8 @@ public class PlannedCashFlowController {
 	@GetMapping("/{plannedId}")
 	public PlannedCashFlowResponse one(@PathVariable long storeId,
 			@PathVariable String plannedId, InternalContext context) {
-
-		return PlannedCashFlowResponse.from(service.find(context.businessId(), plannedId));
+		verifyStore(storeId, context);
+		return PlannedCashFlowResponse.from(service.find(context.businessId(), context.storeId(), plannedId));
 	}
 
 	/**
@@ -81,10 +84,11 @@ public class PlannedCashFlowController {
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public PlannedCashFlowResponse create(@PathVariable long storeId,
-			@Valid @RequestBody PlannedCashFlowRequest request, InternalContext context) {
-
+			@Valid @RequestBody PlannedCashFlowRequest request,
+			@RequestHeader("Idempotency-Key") UUID idempotencyKey, InternalContext context) {
+		verifyStore(storeId, context);
 		return PlannedCashFlowResponse.from(
-				service.create(context.businessId(), context.storeId(), request.toDomain()));
+				service.create(context.businessId(), storeId, context.userId(), idempotencyKey, request.toDomain()));
 	}
 
 	/**
@@ -99,8 +103,9 @@ public class PlannedCashFlowController {
 			@PathVariable String plannedId,
 			@Valid @RequestBody PlannedCashFlowRequest request, InternalContext context) {
 
+		verifyStore(storeId, context);
 		return PlannedCashFlowResponse.from(
-				service.update(context.businessId(), plannedId, request.toDomain()));
+				service.update(context.businessId(), context.storeId(), plannedId, request.toDomain()));
 	}
 
 	/**
@@ -113,7 +118,13 @@ public class PlannedCashFlowController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void delete(@PathVariable long storeId, @PathVariable String plannedId,
 			InternalContext context) {
+		verifyStore(storeId, context);
+		service.delete(context.businessId(), context.storeId(), plannedId);
+	}
 
-		service.delete(context.businessId(), plannedId);
+	private static void verifyStore(long storeId, InternalContext context) {
+		if (!context.matchesStore(storeId)) {
+			throw BusinessException.notFound();
+		}
 	}
 }

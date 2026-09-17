@@ -16,6 +16,10 @@ import com.ssafy.apseogage.financial.twin.infrastructure.TwinInputStateReader;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,6 +43,7 @@ class PlannedCashFlowTest {
 	private static final long BUSINESS = 9430L;
 	private static final long OTHER_BUSINESS = 9431L;
 	private static final long STORE = 9432L;
+	private static final long OTHER_STORE = 9433L;
 
 	@Autowired
 	private PlannedCashFlowService service;
@@ -52,7 +57,12 @@ class PlannedCashFlowTest {
 	@BeforeEach
 	void setUp() {
 		for (long business : new long[] {BUSINESS, OTHER_BUSINESS}) {
+			jdbc.update("DELETE FROM financial.financial_twin_cash_flow f USING financial.cash_flow_event e WHERE f.source_cash_flow_event_id=e.cash_flow_event_id AND e.business_id=?", business);
+			jdbc.update("DELETE FROM financial.transaction_classification_change c USING financial.cash_flow_event e WHERE c.cash_flow_event_id=e.cash_flow_event_id AND e.business_id=?", business);
+			jdbc.update("DELETE FROM financial.financial_twin_version v USING financial.financial_twin t WHERE v.financial_twin_id=t.financial_twin_id AND t.business_id=?", business);
+			jdbc.update("DELETE FROM financial.financial_twin WHERE business_id=?", business);
 			jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", business);
+			jdbc.update("DELETE FROM financial.planned_cash_flow_receipt WHERE business_id = ?", business);
 		}
 	}
 
@@ -132,10 +142,10 @@ class PlannedCashFlowTest {
 	void cannotTouchObservedEvent() {
 		String observedId = insertObserved();
 
-		assertThatThrownBy(() -> service.update(BUSINESS, observedId, monthlyRent()))
+		assertThatThrownBy(() -> service.update(BUSINESS, STORE, observedId, monthlyRent()))
 				.isInstanceOfSatisfying(BusinessException.class,
 						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
-		assertThatThrownBy(() -> service.delete(BUSINESS, observedId))
+		assertThatThrownBy(() -> service.delete(BUSINESS, STORE, observedId))
 				.isInstanceOf(BusinessException.class);
 
 		// 금액이 그대로다. 막았다는 것과 바꾸고 되돌린 것은 다르다.
@@ -147,7 +157,7 @@ class PlannedCashFlowTest {
 	void otherBusinessIsNotFound() {
 		var theirs = service.create(OTHER_BUSINESS, null, monthlyRent());
 
-		assertThatThrownBy(() -> service.find(BUSINESS, theirs.plannedId()))
+		assertThatThrownBy(() -> service.find(BUSINESS, STORE, theirs.plannedId()))
 				.isInstanceOfSatisfying(BusinessException.class,
 						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
 		assertThat(service.list(BUSINESS, null)).isEmpty();
@@ -158,7 +168,7 @@ class PlannedCashFlowTest {
 	void updateReplacesWholeItem() {
 		var created = service.create(BUSINESS, null, monthlyRent());
 
-		var updated = service.update(BUSINESS, created.plannedId(), oneTimePurchase());
+		var updated = service.update(BUSINESS, null, created.plannedId(), oneTimePurchase());
 
 		assertThat(updated.recurrence()).isNull();
 		assertThat(updated.amount()).isEqualTo(450_000L);
@@ -170,7 +180,7 @@ class PlannedCashFlowTest {
 	void deleteRemovesRow() {
 		var created = service.create(BUSINESS, null, monthlyRent());
 
-		service.delete(BUSINESS, created.plannedId());
+		service.delete(BUSINESS, null, created.plannedId());
 
 		assertThat(service.list(BUSINESS, null)).isEmpty();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event"
@@ -185,6 +195,113 @@ class PlannedCashFlowTest {
 
 		assertThat(service.list(BUSINESS, STORE)).hasSize(2);
 		assertThat(service.list(BUSINESS, null)).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("같은 사업장 다른 매장의 예정은 조회·수정·삭제 404, 원본 불변")
+	void otherStoreIsNotFoundAndUnchanged() {
+		var other = service.create(BUSINESS, OTHER_STORE, monthlyRent());
+		var common = service.create(BUSINESS, null, oneTimePurchase());
+
+		assertThat(service.list(BUSINESS, STORE)).extracting(PlannedCashFlowService.View::plannedId)
+				.containsExactly(common.plannedId());
+		assertThatThrownBy(() -> service.find(BUSINESS, STORE, other.plannedId()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+		assertThatThrownBy(() -> service.update(BUSINESS, STORE, other.plannedId(), oneTimePurchase()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+		assertThat(rowOf(other.plannedId()).get("amount")).hasToString("2200000");
+		assertThatThrownBy(() -> service.delete(BUSINESS, STORE, other.plannedId()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+		assertThat(rowOf(other.plannedId()).get("amount")).hasToString("2200000");
+		assertThat(service.find(BUSINESS, STORE, common.plannedId()).plannedId())
+				.isEqualTo(common.plannedId());
+	}
+
+	@Test
+	@DisplayName("같은 생성 키의 의미상 동일 요청은 원래 응답을 재생하고 다른 요청은 409")
+	void createReceiptIsAtomicAndStable() {
+		UUID key=UUID.fromString("4e2b8c1a-90c5-4d73-b41a-f78a316b7821");
+		var first=service.create(BUSINESS, STORE, 7L, key, monthlyRent());
+		service.update(BUSINESS, STORE, first.plannedId(), oneTimePurchase());
+		var replay=service.create(BUSINESS, STORE, 7L, key, monthlyRent());
+		assertThat(replay).isEqualTo(first);
+		assertThatThrownBy(() -> service.create(BUSINESS, STORE, 7L, key, oneTimePurchase()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+		assertThat(service.list(BUSINESS, STORE)).hasSize(1);
+		assertThat(service.create(BUSINESS, STORE, 7L, UUID.randomUUID(), monthlyRent()).plannedId())
+				.isNotEqualTo(first.plannedId());
+	}
+
+	@Test
+	@DisplayName("삭제 후 같은 키 재시도는 삭제된 원래 응답을 재생하고 다시 만들지 않는다")
+	void deletedCreateStillReplaysReceipt() {
+		UUID key=UUID.fromString("4e2b8c1a-90c5-4d73-b41a-f78a316b7822");
+		var original=service.create(BUSINESS, STORE, 7L, key, oneTimePurchase());
+		service.delete(BUSINESS, STORE, original.plannedId());
+		assertThat(service.create(BUSINESS, STORE, 7L, key, oneTimePurchase())).isEqualTo(original);
+		assertThat(service.list(BUSINESS, STORE)).isEmpty();
+		assertThat(service.create(BUSINESS, STORE, 8L, key, oneTimePurchase()).plannedId())
+				.isNotEqualTo(original.plannedId());
+	}
+
+	@Test
+	@DisplayName("동시 생성 재시도도 하나의 예정과 하나의 영수증만 남긴다")
+	void concurrentCreateHasSingleEvent() throws Exception {
+		UUID key=UUID.fromString("4e2b8c1a-90c5-4d73-b41a-f78a316b7823");
+		CountDownLatch ready=new CountDownLatch(2),start=new CountDownLatch(1);
+		try(var pool=Executors.newFixedThreadPool(2)){
+			var requests=java.util.stream.IntStream.range(0,2).mapToObj(i->CompletableFuture.supplyAsync(()->{
+				ready.countDown();
+				try{start.await();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new RuntimeException(e);}
+				return service.create(BUSINESS,STORE,7L,key,monthlyRent());
+			},pool)).toList();
+			ready.await();start.countDown();
+			assertThat(requests.get(0).get().plannedId()).isEqualTo(requests.get(1).get().plannedId());
+		}
+		assertThat(service.list(BUSINESS,STORE)).hasSize(1);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.planned_cash_flow_receipt WHERE business_id=?",Integer.class,BUSINESS)).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("Twin 동결 행이 참조한 예정은 삭제 409이고 동결 행은 유지된다")
+	void referencedPlanCannotBeDeleted() {
+		var created=service.create(BUSINESS, STORE, monthlyRent());
+		long eventPk=jdbc.queryForObject("SELECT cash_flow_event_id FROM financial.cash_flow_event WHERE public_id=?",Long.class,created.plannedId());
+		jdbc.update("INSERT INTO financial.financial_twin(business_id,store_id,created_at,updated_at) VALUES(?,?,now(),now())",BUSINESS,STORE);
+		long twinPk=jdbc.queryForObject("SELECT financial_twin_id FROM financial.financial_twin WHERE business_id=? AND store_id=?",Long.class,BUSINESS,STORE);
+		jdbc.update("INSERT INTO financial.financial_twin_version(financial_twin_id,version_no,as_of_at,current_cash_balance,generation_reason,created_at,unclassified_transaction_count,unmatched_settlement_count,public_id) VALUES(?,1,now(),0,'INITIAL_SYNC',now(),0,0,?)",twinPk,"snv_planned_test_"+BUSINESS);
+		long versionPk=jdbc.queryForObject("SELECT twin_version_id FROM financial.financial_twin_version WHERE financial_twin_id=?",Long.class,twinPk);
+		jdbc.update("INSERT INTO financial.financial_twin_cash_flow(twin_version_id,source_cash_flow_event_id,event_type,direction,amount,flow_status,affects_cash_balance,created_at) VALUES(?,?,'USER_PLANNED','OUT',2200000,'PLANNED',true,now())",versionPk,eventPk);
+		assertThatThrownBy(() -> service.delete(BUSINESS, STORE, created.plannedId()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> {
+							assertThat(e.errorCode()).isEqualTo(ErrorCode.PLANNED_CASHFLOW_REFERENCED);
+							assertThat(e.errorCode().message()).doesNotContain("거래 제외");
+						});
+		assertThat(rowOf(created.plannedId()).get("amount")).hasToString("2200000");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE source_cash_flow_event_id=?",Integer.class,eventPk)).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("거래 분류 감사 행이 참조한 예정도 삭제 409, 감사 행 불변")
+	void auditedPlanCannotBeDeleted() {
+		var created=service.create(BUSINESS, STORE, oneTimePurchase());
+		long eventPk=jdbc.queryForObject("SELECT cash_flow_event_id FROM financial.cash_flow_event WHERE public_id=?",Long.class,created.plannedId());
+		jdbc.update("""
+				INSERT INTO financial.transaction_classification_change
+				(cash_flow_event_id,change_kind,before_is_excluded,before_classification_source,before_user_confirmed,
+				 after_is_excluded,after_classification_source,after_user_confirmed,actor_user_id,changed_at)
+				VALUES (?,'INDIVIDUAL_EDIT',false,'USER_INPUT',true,false,'USER_INPUT',true,7,now())
+				""",eventPk);
+		assertThatThrownBy(() -> service.delete(BUSINESS, STORE, created.plannedId()))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.PLANNED_CASHFLOW_REFERENCED));
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.transaction_classification_change WHERE cash_flow_event_id=?",Integer.class,eventPk)).isEqualTo(1);
+		assertThat(rowOf(created.plannedId()).get("amount")).hasToString("450000");
 	}
 
 	@Test
@@ -213,7 +330,7 @@ class PlannedCashFlowTest {
 		var created = service.create(BUSINESS, null, monthlyRent());
 		String afterCreate = inputs.read(TwinScope.shared(BUSINESS)).fingerprint();
 
-		service.delete(BUSINESS, created.plannedId());
+		service.delete(BUSINESS, null, created.plannedId());
 		String afterDelete = inputs.read(TwinScope.shared(BUSINESS)).fingerprint();
 
 		assertThat(afterCreate).as("등록이 지문을 바꾼다").isNotEqualTo(before);
