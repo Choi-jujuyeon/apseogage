@@ -155,5 +155,18 @@ Idempotency-Key다. 일치한 publicOperation=SIM01 영수증은200, 없음204, 
 SIMULATION은 requester user/business, REEVALUATION은 정확한 undeleted SAVED/ACTIVE/ARCHIVED
 source scenario business/store로 제한한다. Gateway가 실제 store 접근권한을 추가 확인하고
 public businessId/storeId/scenarioId를 붙인다. `/retry` POST는 store header까지 검사한 뒤 기존
-재시도 서비스를 호출한다. 공개 JOB-01/03은 IMPORT/TWIN_BUILD의 JOB_NOT_FOUND에만 이 경로로
-넘어간다. 공개 오류 원문·내부 PK는 반환하지 않는다. JOB-02는 이번 adapter에 추가하지 않았다.
+재시도 서비스를 호출한다. 공개 JOB-01/03은 IMPORT/TWIN_BUILD의 JOB_NOT_FOUND 또는
+SERVICE_UNAVAILABLE일 때 이 경로로 넘어간다(2026-09-18, S15P21A308-355 / INF-006-3 사용자 승인).
+IMPORT 조회가 SERVICE_UNAVAILABLE이면 같은 Financial의 TWIN_BUILD를 다시 호출하지 않고
+Simulation 소유를 확인한다. Simulation이 소유·매장 권한을 확인한 Job만 조회·재시도한다.
+Financial이 일시 장애이고 Simulation에도 Job이 없으면 부재를 확정할 수 없으므로 503을 유지한다.
+확인된 타 매장은 기존 404, 권한 오류는 원래 오류를 유지하며 다른 소유자로 넘기지 않는다.
+재시도 POST 실행 오류에는 소유자 fallback을 적용하지 않는다. 공개 오류 원문·내부 PK는
+반환하지 않는다. JOB-02는 이번 adapter에 추가하지 않았다.
+
+### 2026-09-18 / INF-006-3 재평가 재시도 저장 보정
+
+FR-JOB-005의 새 Job 재시도를 막던 basis UNIQUE는 Simulation V28에서 원본 Job만 대상으로 한다.
+재시도는 동일 입력·버전과 `retryOfJobId`를 유지하며 기존 멱등 키 UNIQUE를 따른다.
+일반 재평가의 같은 기준 재사용은 최신 재시도 Job까지 조회해 1건으로 반환한다.
+원본 실패 Job과 저장 결과는 덮어쓰지 않는다. API URL·요청·응답 필드 변경은 없다.

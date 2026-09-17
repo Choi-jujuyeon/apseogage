@@ -204,8 +204,8 @@ public class SimulationJobIntake {
 			triggerType = requireReevaluationTrigger(command.trigger());
 
 			// BE-039 §구현범위 6, §핵심설계 5 (OQ-047 ③) — 완료 Job·결과 재사용을 접수 전에
-			// 조회한다. simulation_job_reevaluation_basis_uq 가 REEVALUATION 에 대해 상태와
-			// 무관하게 유일성을 강제하므로 이 조회 결과는 최대 1건이고, 있으면 그것이 canonical
+			// 조회한다. V28은 원본 REEVALUATION만 유일하게 유지하며, 조회는 재시도를 포함한
+			// 최신 Job 1건을 선택한다. 있으면 그것이 현재 재사용할
 			// Job 이다 — findActiveByRequestHash(QUEUED·RUNNING 만 봄)가 놓치는 완료(SUCCEEDED)
 			// 재사용을 이 조회가 메운다. 요청 본문(input) 이 달라도 이 basis 로는 새 Job 을 만들
 			// 수 없다 — DB UNIQUE 가 이미 그렇게 강제한다. 그래서 asExisting()의 해시 대조 없이
@@ -444,7 +444,7 @@ public class SimulationJobIntake {
 	 * 원본 Job 에서 {@code businessId}·{@code operationScope}·{@code retryHash} 만 들고 온다.
 	 *
 	 * <p>여기서는 <b>REEVALUATION basis 조회를 하지 않는다.</b> 재시도의 {@code requestHash} 는
-	 * 원본 jobId 를 포함하므로(계약 §JOB-03) {@code simulation_job_reevaluation_basis_uq} 위반으로
+	 * 원본 jobId 를 포함하고 V28의 basis UNIQUE는 원본만 대상으로 하므로 {@code simulation_job_reevaluation_basis_uq} 위반으로
 	 * 이 경로에 올 수 없고, basis 로 찾으면 재시도 Job 이 아니라 <b>원본 Job</b> 이 돌아온다.
 	 */
 	IntakeResult resolveExisting(long businessId, String operationScope,

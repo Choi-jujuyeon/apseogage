@@ -650,3 +650,7 @@ POST /jobs/{jobId}/cancel
 # Simulation 계열 JOB 계약 보완
 
 JOB-01 진행 정보, JOB-03 사용자 재시도, JOB-04 취소는 [2026-09-09 승인 계약](../simulation-job-contract.md)을 따른다. `BACKTEST`는 `CALCULATING`에서 `unit=PERIOD`, `processedCount=0~3`, `totalCount=3`을 사용한다. 아래 공통 예시는 그 밖의 Job 종류에 자동 확대 적용하지 않는다.
+
+2026-09-18 / S15P21A308-355 · INF-006-3: 공개 JOB-01/03은 Financial 일시 장애 시에도
+Simulation의 Job 소유·매장 권한을 확인해 조회·재시도할 수 있다. 소유가 확인되지 않으면
+503을 유지한다. 상세 오류 우선순위와 POST 재전송 제한은 위 계약의 Gateway adapter 보충을 따른다.
