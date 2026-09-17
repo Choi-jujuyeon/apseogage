@@ -136,9 +136,11 @@ afterEach(() => {
 
 /** `SimWhen` 의 시작 월 칸. `aria-label` 은 `'10월 시작'` 이다. */
 const startCell = (month: string, cardIndex = 0) =>
-  screen.getAllByRole('button', { name: `${month} 시작` })[cardIndex]!
+  screen.getAllByLabelText(`${month} 시작`, { selector: 'button' })[cardIndex]!
 
 describe('비연속 실행 월이 CARD-09 까지 살아서 간다 (FR-SCN-030 · BR-047)', () => {
+  // CI #203739: 여러 화면과 효과 확인을 거치는 이 시나리오가 15초를 초과했다.
+  // 개별 비동기 대기와 요청 본문 검증은 유지하고, 이 흐름만 유한한 30초 상한을 둔다.
   it('10월·12월·2월을 고르면 요청에 세 달이 모두 담긴다', async () => {
     window.location.hash = 'sim-when'
     const user = userEvent.setup()
@@ -166,7 +168,7 @@ describe('비연속 실행 월이 CARD-09 까지 살아서 간다 (FR-SCN-030 ·
     expect(body.scheduleMode).toBe('USER_SELECTED')
     // 허용 월을 지어내지 않는다 — 직접 고른 카드라 빈 배열이 계약대로다.
     expect(body.allowedMonths).toEqual([])
-  })
+  }, 30_000)
 
   /**
    * `SimWhen` 에서 시작 월을 전부 해제하면 배치는 임시 위치(`[2, 2]`)에 카드를 놓는다.
