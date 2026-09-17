@@ -112,6 +112,25 @@ public class SimulationJobIntake {
 	 * abort 상태라 그 안에서는 어떤 쿼리도 실행할 수 없다.
 	 */
 	public IntakeResult accept(IntakeCommand command) {
+        return accept(command, () -> {});
+    }
+
+    /** Resolve the public request before re-reading mutable server-owned policy/readiness. */
+    public Optional<IntakeResult> replayPublicSimulation(long user,long business,long store,String scenario,
+            long version,long twin,int horizon,String key){
+        return transaction.execute(status -> findByKey(business,JobType.SIMULATION.operationScope(),key)
+            .or(()->repository.findByBusinessIdAndOperationScopeAndIdempotencyKey(business,JobType.SIMULATION.operationScope(),key)).map(job->{
+            if(!Long.valueOf(user).equals(job.getRequestedByUserId()) || job.getStoreId()!=store)throw BusinessException.notFound();
+            var input=objectMapper.readTree(job.getInput());
+            if(job.getRetryOfJobId()!=null || !scenario.equals(job.getScenarioPublicId()) || !Long.valueOf(version).equals(job.getScenarioVersionNo())
+                || job.getTwinVersionNo()!=twin || !input.path("horizonMonths").isIntegralNumber()
+                || input.path("horizonMonths").intValue()!=horizon || !"SIM01".equals(input.path("publicOperation").asText()))
+                throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+            return toReusedResult(job);
+        }));
+    }
+    /** Public route prerequisites run only for new work, after durable replay/deduplication. */
+    public IntakeResult accept(IntakeCommand command, Runnable beforeNewAdmission) {
 		JobType jobType = command.jobType();
 		String canonicalInput = canonicalJson(command.input());
 		// 추적 ID·인증 토큰은 해시에서 제외한다 (계약 §내부 접수).
@@ -129,7 +148,7 @@ public class SimulationJobIntake {
 
 		try {
 			return transaction.execute(status ->
-					tryAccept(command, jobType, canonicalInput, requestHash));
+					tryAccept(command, jobType, canonicalInput, requestHash, beforeNewAdmission));
 		} catch (DataIntegrityViolationException race) {
 			// 같은 키가 동시에 들어왔거나(job_idempotency_key_uq),
 			// 키는 다른데 같은 계산이 동시에 들어왔다(simulation_job_active_request_uq).
@@ -142,7 +161,7 @@ public class SimulationJobIntake {
 	}
 
 	private IntakeResult tryAccept(IntakeCommand command, JobType jobType,
-			String canonicalInput, String requestHash) {
+			String canonicalInput, String requestHash, Runnable beforeNewAdmission) {
 
 		Optional<SimulationJob> byKey = findByKey(
 				command.businessId(), jobType.operationScope(), command.idempotencyKey());
@@ -161,6 +180,8 @@ public class SimulationJobIntake {
 					command.businessId(), command.idempotencyKey(), canonical.getPublicId());
 			return asExisting(canonical, requestHash);
 		}
+
+		beforeNewAdmission.run();
 
 		// BACKTEST 에는 시나리오가 없다(QA-009 Spec §구현범위 1-2) — 해석·검증을 건너뛴다.
 		// scenarioVersionId 는 null 로 남고, DB CHECK(simulation_job_scenario_basis_ck)가

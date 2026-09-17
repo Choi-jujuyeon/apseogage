@@ -12,7 +12,7 @@ import { PrototypeV7App } from './PrototypeV7App'
  * `QueryClientProvider` 없이는 렌더되지 않는다 — 실제 앱은 `main.tsx` 가 항상 감싼다.
  * 테스트마다 새 `QueryClient` 를 만들어 캐시가 넘어가지 않게 한다.
  */
-export function renderPrototype(ui: ReactElement = <PrototypeV7App />) {
+export function renderPrototype(ui: ReactElement = <PrototypeV7App editorLive={false} />) {
   return render(
     <QueryClientProvider
       client={new QueryClient({

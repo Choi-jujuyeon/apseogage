@@ -38,7 +38,7 @@ function deferred<T>() {
 }
 const complete = () =>
   job({ status: 'SUCCEEDED', result: { kind: 'SIMULATION_RESULT', id: 'result-1' } })
-function setup(patch: Partial<SimulationRunBinding> = {}) {
+function setup(patch: Partial<SimulationRunBinding> = {}, onOpenResult?: (resultId: string) => void) {
   const binding: SimulationRunBinding = {
     scope,
     scenarioVersion: '7',
@@ -70,7 +70,7 @@ function setup(patch: Partial<SimulationRunBinding> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (b: SimulationRunBinding) => (
     <QueryClientProvider client={client}>
-      <SimulationExecution binding={b}>
+      <SimulationExecution binding={b} onOpenResult={onOpenResult}>
         {({ start, blocked, panel, result }) => (
           <>
             {result || (
@@ -343,4 +343,13 @@ it('조회 실패를 계산 실패로 바꾸거나 새 접수를 허용하지 �
   await tick()
   expect(screen.getByText('계산 순서를 기다리고 있어요')).toBeInTheDocument()
   expect(x.binding.submit).not.toHaveBeenCalled()
+})
+
+it('성공한 실제 결과 ID만 결과 경로로 전달한다', async () => {
+ const open = vi.fn()
+ const x = setup({adapter: {restore: async()=>complete(), read: async()=>complete(), retry: vi.fn()}}, open)
+ await tick()
+ fireEvent.click(screen.getByRole('button', {name: '계산 결과 보기'}))
+ expect(open).toHaveBeenCalledWith('result-1')
+ expect(x.binding.loadResult).not.toHaveBeenCalled()
 })

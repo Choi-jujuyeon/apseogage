@@ -8,10 +8,72 @@
 | --- | --- | --- | --- | --- | --- |
 | `SET-01` | 정산 현황 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/settlements` | `REVIEW` | 김민서 |
 | `SET-02` | 대사 결과 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/reconciliations` | `REVIEW` | 김민서 |
-| `SET-03` | 대사 수동 연결 (Stretch) | `POST` | `/businesses/{businessId}/stores/{storeId}/reconciliations` | `REVIEW` | 김민서 |
-| `SET-04` | 대사 연결 해제 (Stretch) | `DELETE` | `/businesses/{businessId}/stores/{storeId}/reconciliations/{reconciliationId}` | `REVIEW` | 김민서 |
+| `SET-03` | 대사 수동 연결 | `POST` | `/businesses/{businessId}/stores/{storeId}/reconciliations` | `REVIEW` | 김민서 |
+| `SET-04` | 대사 연결 해제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/reconciliations/{reconciliationId}` | `REVIEW` | 김민서 |
+
+## 6. 2026-09-17 계약 정정 (S15P21A308-270 / BE-017)
+
+구현하면서 계약과 스키마가 어긋난 자리 넷을 고쳤다. 고친 쪽은 전부 계약이다 — 스키마와
+이미 발급된 식별자를 바꾸는 편이 비싸기 때문이다.
+
+| 자리 | 전 | 후 | 왜 |
+| --- | --- | --- | --- |
+| `settlementId` 접두사 | `stl_` | `sch_` | `settlement_expectation.public_id` 가 `sch_` 로 발급된다 (V1 컬럼 주석 · BE-015 의 `PublicId.Prefix.SCHEDULE`). `stl_` 은 레지스트리에 없다. 공개 식별자는 클라이언트가 저장할 수 있어 바꾸는 쪽이 비싸다 (OI-063 과 같은 성질) |
+| `platform` 값 | `SHINHAN_CARD` / `BAEMIN` / `COUPANG_EATS` | `CARD` / `DELIVERY` / `EASY_PAY` | `payment_channel` 의 허용값이다 (V1 컬럼 주석). 카드사 구분을 저장한 적이 없고 배달은 정산 예정 행 자체가 없다 (OI-055). 지금 실제로 나오는 값은 `CARD` 하나다 |
+| `reconciliationStatus` 값 | 셋 | 여섯 | `settlement_status` 의 허용값이다. `DELAYED`(금액은 맞고 날짜가 밀림)와 `AMOUNT_MISMATCH`(금액이 어긋남)를 `PARTIAL` 로 접으면 사용자가 할 일이 달라지는 둘이 같아진다 — FR-REC-005 의 "자동으로 일치 처리하지 않는다" 가 그 구분을 요구한다 |
+| `SET-03`·`SET-04` 의 `(Stretch)` | Stretch | 본 범위 | BE-017 티켓의 상세 동작이 "**Medium 범위에서** 오매칭 해제와 수동 연결을 지원한다" 이고 완료 기준도 "수동 연결·해제 후 관계와 재계산 상태가 갱신된다" 다. FR-REC-008 의 우선순위도 Medium 이다. 티켓이 요구하는 것을 계약이 Stretch 로 적고 있었다 |
+
+`feeAmount` 는 항상 `0` 이다. `settlement_expectation` 에 공제 컬럼이 하나뿐이고
+`SettlementEstimator.project` 가 승인 공제율 하나로 한 번 계산한다. 카드사 수수료와 기타
+공제를 나눌 근거가 제공자 응답에 없다 — 전액이 `deductionAmount` 로 가고 합계
+(`expectedSettlementAmount`)는 어느 쪽이든 맞다. 제공자가 둘을 나눠 주기 시작하면 그때
+채운다.
+
+`settlementDiffAmount` 의 축을 다시 적는다. **계약은 `실제 − 예정`** 이고 저장 컬럼
+(`settlement_match.amount_difference`)은 **`예정 − 실제`** 라 부호가 반대다. 응답에서
+뒤집어 낸다. 축이 다른 값이 둘 있는 자리라 `SettlementQueryResponses.Settlement` 의
+javadoc 에도 같은 내용을 적었다 — 한쪽만 보고 고치면 부호가 뒤집힌다.
+
+`settlementLagDays` 도 축이 둘이다. **응답에 나가는 것은 `실제 입금일 − 매출일`** 이고
+(V21 컬럼 주석 · FR-REC-004·007), 자동 확정 판정에 쓰는 축은 `실제 입금일 − 예정일` 이다.
+승인 지연일이 매출일에서 예정일까지를 이미 담고 있어 둘이 갈린다.
+
+`SET-02` 의 `side` 는 `EXPECTED` 만 나온다. 대사의 축이 정산 예정이라 예정 쪽만 훑을 수
+있고, 붙지 못한 입금(`DEPOSIT`)을 내려면 어느 입금이 정산 입금인지를 예정 없이 판별해야
+한다. OI-068 에 적었다.
+
+---
+
+## 7. 응답의 `null` 표기
+
+**`tx.md` §6 의 규칙을 그대로 따른다.** 규칙의 정본은 그쪽 하나다 — 같은 규칙을 두 문서에
+따로 적으면 나중에 갈린다. 여기서는 SET 에도 적용된다는 사실만 적는다.
+
+> **TX 응답은 키를 항상 포함하고 값을 `null` 로 낸다.**
+> — [`tx.md` §6 응답의 `null` 표기](tx.md) (`S15P21A308-449`)
+
+SET 응답도 같다. `필수` 열이 `X` 인 필드가 `null` 일 때 키를 유지한다. 응답 DTO 에
+`@JsonInclude(JsonInclude.Include.ALWAYS)` 를 명시한다.
+
+대상은 `SET-01` 의 `actualDepositAmount` · `actualDepositDate` · `settlementDiffAmount` ·
+`settlementLagDays` · `summary.averageLagDays`, `SET-02` 의 `reconciliationId` 다. 미대사면
+연결 행이 없는 항목은 `null`이고 0으로 채우지 않는다. 미확정 자동 연결은 ID와 관측된
+입금 값을 유지하지만 확정 대사로 표시하지 않는다. 평균은 시차가 있는 행만 집계한다.
+
+---
 
 ## 상세 명세
+
+### 2026-09-17 리뷰 보완 — S15P21A308-270
+
+- `SET-02.status=MATCHED`는 확정 대사만 뜻한다. `DELAYED`·`AMOUNT_MISMATCH` 등 미확정 연결은 `UNMATCHED` 필터에 포함하고 `status=UNMATCHED`로 반환한다. 기존 연결을 해제할 수 있도록 `reconciliationId`는 유지한다. 미확정 연결을 바꾸거나 수동 확정하려면 `SET-04` 해제 후 `SET-03`을 호출한다. 연결이 남은 동안 후보 목록은 비어 있다.
+- `SET-01.summary.unmatchedCount`도 확정되지 않은 건수를 센다. 연결 행 존재 여부만으로 완료 처리하지 않는다.
+- `SET-03`은 필수 UUID `Idempotency-Key`를 받는다. 사업장·사용자·키 단위로 요청과 결과를 원자 저장한다. 같은 키와 같은 매장·이벤트·사유는 200으로 원래 ID를 반환하고, 다른 본문/매장은 409 `IDEMPOTENCY_KEY_REUSED`다. 해제 후 재시도해도 새 연결을 만들지 않고 원래 ID와 현재 `UNMATCHED` 상태를 반환한다. 새 연결에는 새 키가 필요하다. 사유는 최대 200자다.
+
+- 자동·수동 연결·해제는 같은 사업장 트랜잭션 잠금을 공유한다. 자동 판정은 저장 전에 기존 연결 여부를 다시 확인한다.
+- 확정 연결의 `cashFlowStatus`는 실제 입금 이벤트를 기준으로 한다. 후보 `occurredAt`은 원본 입금 시각을 보존한다.
+
+기존 REVIEW 상태를 유지한다. 공개 Gateway 연결은 이 리뷰 수정 범위에 포함하지 않는다.
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
@@ -55,7 +117,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | from / to | 조회 기간 | String | X | `2026-08-01` |
-| platform | 플랫폼 필터. `SHINHAN_CARD` \| `BAEMIN` \| `COUPANG_EATS` | String | X | `SHINHAN_CARD` |
+| platform | 플랫폼 필터. `CARD` \| `DELIVERY` \| `EASY_PAY` | String | X | `CARD` |
 
 ---
 
@@ -72,8 +134,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | content | 정산 목록 | Array | O | `[{}]` |
-| settlementId | 정산 건 ID | String | O | `stl_01JE1` |
-| platform | 플랫폼 | String | O | `SHINHAN_CARD` |
+| settlementId | 정산 건 ID | String | O | `sch_01JE1` |
+| platform | 플랫폼. `settlement_expectation.payment_channel` 값이다 | String | O | `CARD` |
 | salesDate | 매출 발생일 | String | O | `2026-09-01` |
 | grossSalesAmount | 총매출(원) | number | O | 1500000 |
 | feeAmount | 수수료(원) | number | O | 33000 |
@@ -84,7 +146,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
 | actualDepositDate | 실제 입금일 | String | X | `2026-09-04` |
 | settlementDiffAmount | 정산 차이 = 실제 - 예정 | number | X | -147000 |
 | settlementLagDays | 정산 시차(일) | number | X | 1 |
-| reconciliationStatus | 대사 상태. `MATCHED` \| `UNMATCHED` \| `PARTIAL` | String(ENUM) | O | `MATCHED` |
+| reconciliationStatus | 대사 상태. `PENDING` \| `MATCHED` \| `DELAYED` \| `AMOUNT_MISMATCH` \| `UNMATCHED` \| `PARTIAL` | String(ENUM) | O | `MATCHED` |
 | cashFlowStatus | 현금흐름 상태. 실제 입금 확인 시 OBSERVED가 잔액 기준. `EXPECTED` \| `OBSERVED` | String(ENUM) | O | `OBSERVED` |
 | summary.expectedTotal | 기간 정산 예정 합계(원) | number | O | 42350000 |
 | summary.depositedTotal | 기간 실제 입금 합계(원) | number | O | 40100000 |
@@ -95,8 +157,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
 {
   "content": [
     {
-      "settlementId": "stl_01JE1",
-      "platform": "SHINHAN_CARD",
+      "settlementId": "sch_01JE1",
+      "platform": "CARD",
       "salesDate": "2026-09-01",
       "grossSalesAmount": 1500000,
       "feeAmount": 33000,
@@ -231,7 +293,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | content | 대사 목록 | Array | O | `[{}]` |
-| reconciliationId | 대사 ID. 미대사면 null | String | X | `null` |
+| reconciliationId | 대사 ID. 연결 행이 없으면 null, 미확정 자동 연결은 해제용 ID 유지 | String | X | `null` |
 | status | 대사 상태. `MATCHED` \| `UNMATCHED` | String(ENUM) | O | `UNMATCHED` |
 | side | 미대사 방향. `EXPECTED` \| `DEPOSIT` | String(ENUM) | O | `EXPECTED` |
 | eventId | 대상 이벤트 ID | String | O | `cfe_01JE7` |
@@ -253,7 +315,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
       "status": "UNMATCHED",
       "side": "EXPECTED",
       "eventId": "cfe_01JE7",
-      "platform": "BAEMIN",
+      "platform": "CARD",
       "amount": 842000,
       "expectedAt": "2026-09-03",
       "candidateMatches": [
@@ -310,13 +372,13 @@ GET /stores/{storeId}/reconciliations
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
-## [SET-03] 대사 수동 연결 (Stretch)
+## [SET-03] 대사 수동 연결
 
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-REC-008 (Stretch) |
+| 요구사항 | FR-REC-008 |
 | 관련 이벤트 | 없음 |
 
 자동 매칭되지 않은 정산 예정 건과 실제 입금 건을 사용자가 직접 연결합니다. 연결 후 새 Twin 버전으로 재계산할 수 있습니다.
@@ -466,13 +528,13 @@ POST /stores/{storeId}/reconciliations
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
-## [SET-04] 대사 연결 해제 (Stretch)
+## [SET-04] 대사 연결 해제
 
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
-| 요구사항 | FR-REC-008 (Stretch) |
+| 요구사항 | FR-REC-008 |
 | 관련 이벤트 | 없음 |
 
 잘못 연결된 대사를 해제합니다.

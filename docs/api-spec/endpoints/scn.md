@@ -1,4 +1,10 @@
 # 시나리오 API
+> 2026-09-17 S15P21A308-306 / FE-013 후속: SCN-01(DRAFT)/02/03/05 공개 Gateway adapter와
+> 저장형 편집기를 구현했다. DRAFT 제한은 사용자·사업장·매장별 1개이며 생성 멱등 영수증은 V26이다.
+> 생성 readiness는 Financial 동결 baseline과 Simulation의 동일 근거 SUCCEEDED 결과를 함께 검증한다.
+> 공개 계약의 REVIEW 표시는 유지한다. 이번 Develop 통합 후 실제 DB/HTTP 재검증은 Docker 시작 오류로 미완료다.
+> [구현 범위·정책](../../specs/2026-09-17-scenario-public-execution-fe013.md),
+> [이번 검증](../../verification/2026-09-17-fe306-develop-integration.md). 아래 날짜별 기록은 당시 상태다.
 
 > 2026-09-17 · S15P21A308-311 / FE-017: 아래 285 기준 미구현 메모 이후, 공개 SCN-01의 명시적 SAVED/ACTIVE/ARCHIVED 상태 조회와 실제 저장 이력 연결을 구현했다. 시즌 필터는 아직 400이며 DRAFT 경로는 별도 306 작업이다. [311 Spec](../../specs/2026-09-17-saved-history-public-fe017.md)과 검증 기록을 따르며 전체 SCN 계약을 READY로 전환하지 않는다.
 

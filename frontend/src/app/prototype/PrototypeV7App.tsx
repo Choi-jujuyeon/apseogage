@@ -1,6 +1,7 @@
 // @ts-nocheck -- faithful controller migration; public component boundary is TypeScript.
 /* eslint-disable */
 import React from 'react'
+import { LiveScenarioEditor } from '@/features/scenario-draft/LiveScenarioEditor'
 import '@/entities/prototype-data'
 import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
@@ -8,6 +9,7 @@ import { SimulationExecution } from '@/features/job-status'
 import { PrototypeHistory } from '@/features/simulation-history'
 import { isSocialCallbackPath, SocialCallbackScreen } from '@/features/auth'
 import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/usePreviewDraft'
+import { confirmProfile, reservePercent, selectProfile } from '@/features/scenario-draft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 import { useTwin } from '@/features/twin/useTwin'
 import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
@@ -56,7 +58,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
   ];
 
   /* One screen instance with its own local state — usable standalone or as a canvas frame */
-  function ScreenView({ view, onGo, live = true }) {
+  function ScreenView({ view, onGo, live = true, editorLive = live }) {
     const newPlanViews = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'];
     const readiness = useTwin(live && [...newPlanViews, 'saved', 'dash-plan', 'sim-empty'].includes(view));
     const canCreate = !live || readiness.simulationReady;
@@ -75,13 +77,17 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
       return { businessId: scope.businessId, storeId: scope.storeId, twinVersion };
     }, [readiness.scope, readiness.data]);
     const { draft, update, rename, reset } = usePreviewDraft(prototypeWindow.SIM_MONEY);
-    const { picked, amounts, pickState, spans, autos, plans, simType, keepPct, placement } = draft.input;
+    const { picked, amounts, pickState, spans, autos, plans, policy, placement } = draft.input;
+    /* 초안이 드는 것은 계약 코드뿐이다. 한글 라벨은 화면이 표시할 때만 만든다 (FE-013). */
+    const keepPct = reservePercent(policy);
     const [draftDialog, setDraftDialog] = React.useState(null);
     const placementSource = Object.fromEntries((picked || ['직원 채용', '광고비 집행', '커피머신 구매']).map(n =>
       [n, JSON.stringify([spans?.[n] ?? null, plans?.[n] ?? null, autos?.[n] ?? false])]));
     const placementBasis = JSON.stringify(placementSource);
     const currentPlacement = placement;
-    const setSimType = value => update({ simType: value });
+    /* 배치 화면의 추천안 적용은 사장님이 그 유형으로 계산을 시작시키는 명시적 행동이다.
+       화면이 그 유형의 목표선을 쓰기 시작하므로 계약 비율도 그때 확인된다 (BR-046). */
+    const setProfile = value => update({ policy: confirmProfile(policy, value) });
     const startNew = () => {
       if (!canCreate) return;
       reset({ name: '내 계획', input: createPreviewInput(prototypeWindow.SIM_MONEY) });
@@ -211,15 +217,17 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
           onBack={() => setView('sim-pick')} />
       },
       'sim-type': {
-        render: () => <prototypeWindow.SimType value={simType} pct={keepPct}
-          onDraftChange={(t, p) => update({ simType: t, keepPct: p })}
-          onNext={(t, p) => { update({ simType: t, keepPct: p }); setView('sim-place'); }}
+        /* 유형은 코드로, 비율은 퍼센트로 오간다. 화면이 보고만 한 값은 확인이 아니다 —
+           이 유형으로 다음 단계에 갈 때 비율이 확인된다 (BR-046). */
+        render: () => <prototypeWindow.SimType value={policy.profileType} pct={keepPct}
+          onDraftChange={(t, p) => update({ policy: selectProfile(policy, t, p) })}
+          onNext={(t, p) => { update({ policy: confirmProfile(policy, t, p) }); setView('sim-place'); }}
           onBack={() => setView('sim-when')} />
       },
       'sim-place': {
         // Saved scenario/version + public SIM/JOB adapters are not yet available here.
         render: () => <SimulationExecution onPreview={() => setView('sim-result')}>
-          {({ start, blocked, panel }) => <prototypeWindow.SimPlace key={draft.sessionId + placementBasis} picked={picked} spans={spans} plans={plans} autos={autos} amounts={amounts} type={simType} pct={keepPct} onType={setSimType}
+          {({ start, blocked, panel }) => <prototypeWindow.SimPlace key={draft.sessionId + placementBasis} picked={picked} spans={spans} plans={plans} autos={autos} amounts={amounts} type={policy.profileType} pct={keepPct} onType={setProfile}
             placement={currentPlacement} placementSource={placementSource} inputVersion={draft.revision}
             onPlacementChange={value => update({ placement: { ...value, basis: placementBasis, source: placementSource } })}
             draftName={draft.name} onManageDraft={() => setDraftDialog('manage')} recommendationContext={recommendationContext}
@@ -254,7 +262,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
         render: () => (
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
             <prototypeWindow.SimStepBar at={4} />
-            <prototypeWindow.SimReport type={simType} pct={keepPct} ripples={currentPlacement?.rip} picked={picked} spans={currentPlacement?.span || spans} plans={plans}
+            <prototypeWindow.SimReport ripples={currentPlacement?.rip} picked={picked} spans={currentPlacement?.span || spans} plans={plans}
               onEdit={() => setView('sim-place')} />
           </div>
         )
@@ -268,7 +276,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
     };
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{live && newPlanViews.includes(view) ? <TwinPlanGate>{BARE[view].render()}</TwinPlanGate> : BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}
@@ -281,7 +289,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
-  export function PrototypeV7App() {
+  export function PrototypeV7App({ editorLive = true } = {}) {
     /* 주소창 #해시로 화면을 기억해요 */
     const KEYS = SCREENS.map(([k]) => k);
     const fromHash = () => {
@@ -338,7 +346,7 @@ import { PrototypeTransactionReview } from '@/features/transaction-review/Transa
           flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
           zoom: scale
         }}>
-          <ScreenView view={view} onGo={go} live />
+          <ScreenView view={view} onGo={go} live editorLive={editorLive} />
         </div>
 
       </div>

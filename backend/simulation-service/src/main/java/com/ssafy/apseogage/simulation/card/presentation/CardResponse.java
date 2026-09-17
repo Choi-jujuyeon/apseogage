@@ -28,7 +28,7 @@ public record CardResponse(
 		List<String> missingFields,
 		long scenarioVersion) {
 
-	static CardResponse from(Snapshot snapshot, String cardId) {
+	public static CardResponse from(Snapshot snapshot, String cardId) {
 		CardSnapshot card = snapshot.cards().stream()
 				.filter(c -> cardId.equals(c.cardId()))
 				.findFirst()

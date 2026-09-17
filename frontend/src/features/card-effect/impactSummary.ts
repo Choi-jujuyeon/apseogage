@@ -1,4 +1,12 @@
 import { WON_PER_MAN } from '@/shared/lib/money'
+import type { CardSchedule } from '@/features/scenario-draft/cardDraft'
+import {
+  executionSchedule,
+  executionStartIndexes,
+  scheduleDuration,
+  type ScheduleMode,
+  type ScheduleState,
+} from '@/features/scenario-draft/executionSchedule'
 import { RIPPLE_SIDES, confirmRippleSide, type RippleCardInput } from './effectForm'
 import type { CardImpactEffect, CardImpactResult } from './impactApi'
 
@@ -138,45 +146,71 @@ export function impactEffects(
 export interface ImpactRequestInput {
   card: string
   ripple: RippleCardInput | null | undefined
-  /** `simRuns` 결과. `[시작, 끝]` 월 index 쌍이며 회차마다 하나다. */
+  /**
+   * `simRuns` 결과. 배치 화면은 **첫 회차 하나만** 그리므로 여기엔 보통 한 쌍만 온다 —
+   * 회차 집합은 `schedule` 이 진다.
+   */
   runs: readonly (readonly number[])[]
+  /** `SimWhen` 이 정한 회차 (`plans[card]`). 없으면 `runs` 가 말하는 대로 둔다. */
+  schedule?: CardSchedule | null
   /** 기본 예상 12개월의 `YYYY-MM`. 확인하지 못했으면 빈 배열이다. */
   basisMonths: readonly string[]
   confirmed: DirectImpactInput['confirmed']
   manWon: number | null
   recurrence: string
+  /** `알아서 정해주세요` 를 고른 카드. 실행 월이 확정 월이 아니다 (`FR-SCN-030`). */
+  autoPlaced?: boolean
 }
 
 /**
- * CARD-09 요청의 `effects` 와 `executionMonths` 를 만든다.
+ * CARD-09 요청의 `effects` 와 실행 월·일정 모드를 만든다.
  *
  * <p><b>`executionMonths` 는 회차 시작 월 집합이다</b> (`prototype-v6.md` §81). 실행 기간
  * 전체를 넣으면 10~12월 한 회차가 세 회차로 읽힌다. 지속 기간은 효과의 `durationMonths` 가 진다.
  *
- * <p>월 표기를 확인하지 못했으면 빈 배열이다 — 화면 라벨('9월')에는 연도가 없어 서버의
- * 기간 가드가 대조할 수 없고, 없는 월을 지어내면 AI 가 그 월을 말한다.
+ * <p>그 규칙은 여기서 다시 쓰지 않고 `executionSchedule` 모듈에 있다. 배치 화면의 `simRuns` 는
+ * 첫 회차만 돌려주므로 **회차 집합과 길이 모두** `schedule`(`SimWhen` 의 `plans[card]`)에서 읽고
+ * 배치 이동량만 반영한다 — 그러지 않으면 비연속 실행 월이 한 달로 줄어든다 (`BR-047` · `FR-SCN-019`).
+ *
+ * <p>고른 회차를 그대로 옮길 수 없으면 `scheduleState` 가 `READY` 가 아니다. 호출자는 그때
+ * **부르지 않는다** — 일부 회차만 보내면 사장님이 만들지 않은 계획을 설명하게 된다.
  */
 export function impactRequest({
   card,
   ripple,
   runs,
+  schedule: cardSchedule,
   basisMonths,
   confirmed,
   manWon,
   recurrence,
-}: ImpactRequestInput): { effects: CardImpactEffect[]; months: string[] } {
-  const first = runs[0]
+  autoPlaced = false,
+}: ImpactRequestInput): {
+  effects: CardImpactEffect[]
+  months: string[]
+  scheduleMode: ScheduleMode
+  runDurationMonths: number
+  scheduleState: ScheduleState
+} {
+  const schedule = executionSchedule({
+    startIndexes: executionStartIndexes(cardSchedule, runs),
+    runDurationMonths: scheduleDuration(cardSchedule, runs),
+    basisMonths,
+    autoPlaced,
+  })
   const effects = impactEffects(card, ripple, {
     confirmed,
     manWon,
     recurrence,
-    durationMonths: first ? first[1]! - first[0]! + 1 : 1,
+    durationMonths: schedule.runDurationMonths,
   })
-  const months =
-    basisMonths.length === 12
-      ? runs.map((run) => basisMonths[run[0]!]).filter((m): m is string => !!m)
-      : []
-  return { effects, months }
+  return {
+    effects,
+    months: schedule.executionMonths,
+    scheduleMode: schedule.scheduleMode,
+    runDurationMonths: schedule.runDurationMonths,
+    scheduleState: schedule.scheduleState,
+  }
 }
 
 /** 효과 목록을 키로 압축한다. 값·기간·기준이 바뀌면 다른 키다. */
