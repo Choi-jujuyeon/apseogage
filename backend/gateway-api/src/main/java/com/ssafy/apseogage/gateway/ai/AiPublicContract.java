@@ -31,6 +31,12 @@ public final class AiPublicContract {
 	public enum SourceType { STORE, PLAN, EXTERNAL }
 	public enum CapabilityStatus { AVAILABLE, DEGRADED, UNAVAILABLE, DISABLED_BY_USER }
 
+	/** 외부 자료의 신선도 ({@code sources[].freshness}). */
+	public enum Freshness { CURRENT, STALE }
+
+	/** 원본 이동 링크의 종류. 내부 화면이면 {@code IN_APP}, 제공 기관 페이지면 {@code EXTERNAL}. */
+	public enum NavigationKind { IN_APP, EXTERNAL }
+
 	@Schema(name = "AiChatQuestionRequest", requiredProperties = {"content", "expectedBasis"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatQuestionRequest(
@@ -129,14 +135,62 @@ public final class AiPublicContract {
 	public record MetricPeriod(LocalDate from, LocalDate to) {
 	}
 
+	/**
+	 * 답변 근거 하나.
+	 *
+	 * <p><b>{@code reference} 와 {@code provider} 이하는 서로 배타적이다.</b> 내부 근거
+	 * ({@code STORE}/{@code PLAN})는 {@code reference} 가 차고 외부 증적이 {@code null} 이며,
+	 * {@code EXTERNAL} 은 그 반대다. 둘을 한 배열에 섞어도 프런트가 {@code type} 으로 구분한다
+	 * ({@code FR-AI-018}).
+	 *
+	 * <p><b>외부 증적을 생략 가능한 필드로 두지 않는다.</b> {@code BR-045} 는 제공 기관·지역·
+	 * 기간·갱신 시점의 표시를 조건이 아니라 의무로 둔다. 필드가 있는데 값이 없는 것과, 필드
+	 * 자체가 없어 프런트가 표시할 수 없는 것은 다르다 — 후자는 계약 위반이다.
+	 *
+	 * <p>{@code navigation.href} 는 <b>Backend 가 만든 값만</b> 나간다. 외부 링크는 적재 시
+	 * 참조 테이블에 고정한 URL 이고, LLM 이 만든 문자열을 쓰지 않는다 (AI-11 계약 §응답 규칙).
+	 */
 	@Schema(name = "AiChatSource",
-			requiredProperties = {"sourceId", "type", "label", "reference"},
+			requiredProperties = {"sourceId", "type", "label", "reference", "provider",
+					"dataset", "region", "period", "updatedAt", "retrievedAt",
+					"freshness", "navigation"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatSource(
 			String sourceId,
 			SourceType type,
 			String label,
-			ChatReference reference) {
+			@Schema(implementation = Object.class, anyOf = {ChatReference.class, NullValue.class})
+			ChatReference reference,
+			@Schema(types = {"string", "null"}) String provider,
+			@Schema(types = {"string", "null"}) String dataset,
+			@Schema(implementation = Object.class, anyOf = {ChatRegion.class, NullValue.class})
+			ChatRegion region,
+			@Schema(implementation = Object.class, anyOf = {MetricPeriod.class, NullValue.class})
+			MetricPeriod period,
+			@Schema(types = {"string", "null"}, format = "date-time") OffsetDateTime updatedAt,
+			@Schema(types = {"string", "null"}, format = "date-time") OffsetDateTime retrievedAt,
+			@Schema(implementation = Object.class, anyOf = {Freshness.class, NullValue.class})
+			Freshness freshness,
+			@Schema(implementation = Object.class,
+					anyOf = {ChatNavigation.class, NullValue.class})
+			ChatNavigation navigation) {
+	}
+
+	/** 외부 자료의 기준 지역 ({@code BR-045}). 행정동코드와 표시 이름이다. */
+	@Schema(name = "AiChatRegion", requiredProperties = {"code", "name"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatRegion(
+			String code,
+			@Schema(types = {"string", "null"}) String name) {
+	}
+
+	/** 원본으로 이동하는 링크. */
+	@Schema(name = "AiChatNavigation", requiredProperties = {"kind", "href", "label"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatNavigation(
+			NavigationKind kind,
+			String href,
+			@Schema(types = {"string", "null"}) String label) {
 	}
 
 	@Schema(name = "AiChatReference",
