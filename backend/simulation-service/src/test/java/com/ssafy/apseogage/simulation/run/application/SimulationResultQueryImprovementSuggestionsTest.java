@@ -53,7 +53,7 @@ class SimulationResultQueryImprovementSuggestionsTest {
 	 */
 	private ResultRow baseRow(String assumptionSnapshotJson, Long minimumMonthEndBalance) {
 		return new ResultRow(
-				1L, RESULT_ID, "FINAL", "1.0.0",
+				1L, RESULT_ID, "scn_fixture", "FINAL", "1.0.0",
 				7L, 3L, TWIN_VERSION_ID, SCENARIO_VERSION_ID,
 				LocalDate.of(2026, 9, 1), "SAFE",
 				2_000_000L, null, 0L, null, 500_000L, 2_000_000L,
