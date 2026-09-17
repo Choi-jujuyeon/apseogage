@@ -1332,6 +1332,8 @@ export interface components {
             unit: "KRW" | "PERCENT" | "COUNT" | "DAYS";
             period: components["schemas"]["AiMetricPeriod"];
             sourceIds: string[];
+            /** @description 답변 문장이 이 수치를 실제로 인용했는지. 화면은 인용된 것을 먼저 보이고 나머지를 접는다. */
+            cited: boolean;
         };
         AiChatReference: {
             resourceType: string;

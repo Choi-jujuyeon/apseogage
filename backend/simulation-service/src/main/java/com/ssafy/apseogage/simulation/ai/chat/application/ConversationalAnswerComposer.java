@@ -82,8 +82,9 @@ public class ConversationalAnswerComposer {
 		return ChatAnswer.conversational(
 				text(draft), context.basis(),
 				// 후속 질문은 서버가 만든 것으로 고정한다. 모델이 지어낸 질문은
-				// 조회할 수 없는 것일 수 있다.
-				suggested);
+				// 조회할 수 없는 것일 수 있다. 작별·감사에는 붙이지 않는다 —
+				// 대화를 닫으려는 분께 질문 목록을 들이미는 것이 된다.
+				intent.offersFollowUps() ? suggested : List.of());
 	}
 
 	/** 초안을 만든다. 쓸 수 없으면 {@code null} — 호출자가 템플릿으로 간다. */
@@ -105,8 +106,8 @@ public class ConversationalAnswerComposer {
 		}
 		if (!guard.passes(draft)) {
 			// 값은 남기지 않는다 (NFR-034). 걸렸다는 사실만 남긴다.
-			log.info("대화 답변에 숫자·날짜·판단이 섞였다. 템플릿으로 답한다. purpose={}",
-					safe.purpose());
+			log.info("대화 답변에 숫자·날짜·판단이 섞였다. 템플릿으로 답한다. intent={}",
+					safe.intent());
 			return null;
 		}
 		SafetyPolicyGuard.Verdict safety = safetyGuard.inspect(draft.allSentences());
@@ -136,24 +137,43 @@ public class ConversationalAnswerComposer {
 	 *
 	 * <p>재료는 같다 — {@link CapabilityPhrases} 다. 문장이 덜 자연스러울 뿐 내용은
 	 * 정확하고, 무엇보다 <b>실패하지 않는다</b>.
+	 *
+	 * <p>종류마다 문구가 다르다. 한 문구로 뭉치면 작별에 "안녕하세요" 가 나간다.
 	 */
 	private static ChatAnswer template(ConversationalContext safe, AiRequestContext context) {
 		StringBuilder sb = new StringBuilder();
-		if (safe.intent() == ChatIntent.SMALL_TALK) {
-			sb.append("안녕하세요, 사장님. 무엇을 도와드릴까요? ");
+		switch (safe.intent()) {
+			case GREETING -> sb.append("안녕하세요, 사장님. ");
+			case FAREWELL -> sb.append("네, 사장님. 필요하실 때 다시 찾아 주세요.");
+			case THANKS -> sb.append("도움이 되었다니 다행입니다.");
+			case BACKCHANNEL -> sb.append("더 궁금한 점이 있으시면 말씀해 주세요.");
+			case COMPLAINT -> sb.append("불편을 드려 죄송합니다. ");
+			case IDENTITY -> sb.append("가게의 재무 자료를 찾아 알려 드리는 도우미입니다. ");
+			case CHITCHAT -> sb.append("제가 도와드릴 수 있는 건 가게 재무 쪽입니다. ");
+			// CAPABILITY 는 인사하지 않는다. 묻지 않은 말이다.
+			default -> { }
+		}
+
+		// 작별과 감사는 여기서 끝낸다. 무엇을 물어보라고 권하지 않는다.
+		if (safe.intent() == ChatIntent.FAREWELL || safe.intent() == ChatIntent.THANKS) {
+			return ChatAnswer.conversational(sb.toString(), context.basis(), List.of());
 		}
 
 		if (safe.nothingAnswerable()) {
 			sb.append("아직 답변에 쓸 수 있는 자료가 없어요. 데이터 연결이 끝나면 알려 드릴게요.");
-		} else {
+		} else if (safe.intent().wantsFullCapabilityList()) {
 			sb.append("이런 것을 물어보실 수 있어요 — ");
 			sb.append(String.join(", ", safe.answerable())).append('.');
 			if (!safe.unavailable().isEmpty()) {
 				sb.append(" 지금 쓸 수 없는 것도 있어요: ");
 				sb.append(String.join(", ", safe.unavailable())).append('.');
 			}
+		} else {
+			// 인사에 기능 목록을 쏟으면 인사가 아니다. 한 줄로 줄인다.
+			sb.append("가게 매출·비용이나 저장한 계획에 대해 물어봐 주세요.");
 		}
 
-		return ChatAnswer.conversational(sb.toString(), context.basis(), safe.suggested());
+		return ChatAnswer.conversational(sb.toString(), context.basis(),
+				safe.intent().offersFollowUps() ? safe.suggested() : List.of());
 	}
 }

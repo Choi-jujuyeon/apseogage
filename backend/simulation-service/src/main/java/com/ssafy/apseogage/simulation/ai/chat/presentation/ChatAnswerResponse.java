@@ -45,7 +45,15 @@ public record ChatAnswerResponse(
 			BigDecimal value,
 			MetricUnit unit,
 			Period period,
-			List<String> sourceIds) {
+			List<String> sourceIds,
+			/**
+			 * 답변 문장이 이 지표를 실제로 인용했는지 ({@code S15P21A308-454}).
+			 *
+			 * <p>조회한 것을 모두 그리면 무엇이 답이고 무엇이 곁다리인지 알 수 없다.
+			 * 화면은 인용된 것을 먼저 보이고 나머지를 접는다. 답변이 폐기되면
+			 * 전부 {@code false} 다 — 인용한 문장이 없기 때문이다.
+			 */
+			boolean cited) {
 	}
 
 	@JsonInclude(JsonInclude.Include.ALWAYS)
@@ -137,9 +145,14 @@ public record ChatAnswerResponse(
 
 	/** 도메인 결과를 계약 모양으로 옮긴다. */
 	public static ChatAnswerResponse from(ChatAnswer answer, long elapsedMs) {
-		// 지표가 어느 출처에서 왔는지는 단위가 아니라 종류로 판단한다.
-		// 지금은 출처가 Tool 단위로 하나씩이므로 전체를 가리킨다 — 지표별 세분화는
-		// 출처가 여러 개인 답변이 실제로 생길 때 계약과 함께 정한다.
+		// 지표마다 실제로 온 출처만 가리킨다 (S15P21A308-454).
+		//
+		// 예전에는 전체를 가리켰다. 출처가 Tool 단위로 하나뿐이던 시절의 근사였는데,
+		// 이제 한 답변에 STORE·PLAN·EXTERNAL 이 함께 나오면서 "현재 현금 잔액 ·
+		// 내 가게 금융 데이터 · 계획 계산 결과" 처럼 틀린 출처가 붙었다.
+		// FR-AI-018 은 각 근거가 어디서 왔는지 구분할 수 있어야 한다고 요구한다.
+		//
+		// 귀속을 모르는 지표는 전체를 가리킨다 — 틀린 하나를 고르는 것보다 낫다.
 		List<String> allSourceIds = answer.sources().stream()
 				.map(com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource::sourceId)
 				.toList();
@@ -149,7 +162,9 @@ public record ChatAnswerResponse(
 				answer.status(),
 				answer.metrics().stream()
 						.map(m -> new Metric(m.code(), m.label(), m.value(), m.unit(),
-								new Period(m.from(), m.to()), allSourceIds))
+								new Period(m.from(), m.to()),
+								answer.metricSources().getOrDefault(m.code(), allSourceIds),
+								answer.citedMetricCodes().contains(m.code())))
 						.toList(),
 				answer.sources().stream()
 						.map(ChatAnswerResponse::source)

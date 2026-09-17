@@ -90,6 +90,9 @@ public class AiServiceConversationalNarrator implements ConversationalNarrator {
 	private static Map<String, Object> request(ConversationalContext context) {
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("purpose", context.purpose());
+		// 종류까지 보낸다. purpose 두 개로는 작별과 불만을 구분할 수 없다
+		// (S15P21A308-454).
+		body.put("intent", context.intent().name());
 		body.put("question", context.question());
 		// 무엇을 말할지는 서버가 정한다. 모델은 문장만 만든다.
 		body.put("answerable", context.answerable());
