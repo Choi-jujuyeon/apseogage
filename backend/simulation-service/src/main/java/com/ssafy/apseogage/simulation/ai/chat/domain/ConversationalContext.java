@@ -14,7 +14,7 @@ import java.util.Objects;
  * 갖고 있고 모델이 지어내면 안 되기 때문이다 ({@code CapabilityPhrases}).
  *
  * @param question    사용자가 건넨 말 원문
- * @param intent      {@code SMALL_TALK} 또는 {@code CAPABILITY}
+ * @param intent      대화 종류. 종류마다 응답 모양이 다르다 (S15P21A308-454)
  * @param answerable  지금 답할 수 있는 것. <b>이 밖의 기능을 말하면 안 된다</b>
  * @param unavailable 지금 쓸 수 없는 것과 그 이유
  * @param suggested   추천 질문. 모델이 새로 지어내지 않고 그대로 옮긴다
@@ -39,7 +39,7 @@ public record ConversationalContext(
 
 	/** {@code AI-I02} 의 {@code purpose}. */
 	public String purpose() {
-		return intent == ChatIntent.CAPABILITY ? "CHAT_CAPABILITY" : "CHAT_SMALL_TALK";
+		return intent.purpose();
 	}
 
 	/** 답할 수 있는 것이 하나도 없는가. 그러면 안내 문구가 달라진다. */

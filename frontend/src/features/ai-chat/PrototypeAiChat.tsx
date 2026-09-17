@@ -122,54 +122,40 @@ function Bubble({
   )
 }
 
-function Answer({
-  response,
-  context,
-  onAsk,
-  disabled,
+/**
+ * 수치 표. 답변이 인용한 것을 먼저 보이고 나머지를 접는다 (`S15P21A308-454`).
+ *
+ * 조회한 것을 모두 그리면 "이번 달 남는 돈 얼마야" 에 최저 잔액·안전마진·기말
+ * 잔액까지 카드로 떠서 무엇이 답이고 무엇이 곁다리인지 알 수 없다.
+ *
+ * 인용 표시가 하나도 없으면 — 답변이 폐기됐거나 숫자를 쓰지 않은 답이다 —
+ * 전부 보인다. 그때는 수치가 화면에 남는 유일한 근거다 (`FR-AI-013`).
+ */
+function MetricTable({
+  metrics,
+  sources,
 }: {
-  response: ChatAnswer
-  context: ChatContext
-  onAsk: (question: string) => void
-  disabled: boolean
+  metrics: ChatAnswer['metrics']
+  sources: ChatAnswer['sources']
 }) {
-  const sources = response.sources ?? []
+  const [expanded, setExpanded] = useState(false)
+  const cited = metrics.filter((m) => m.cited)
+  const rest = metrics.filter((m) => !m.cited)
+  const shown = cited.length === 0 || expanded ? metrics : cited
+  const hidden = cited.length === 0 ? 0 : rest.length
+
   return (
-    <Bubble wide>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {sources.map((source) => (
-          <span
-            key={source.sourceId}
-            style={{
-              padding: '3px 8px',
-              background: 'var(--white)',
-              border: '1px solid var(--line)',
-              font: 'var(--fw-bold) 10px/1.5 var(--font-ui)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            {source.label}
-          </span>
-        ))}
-      </div>
-      <span style={body}>
-        {response.answerStatus === 'VERIFIED' && response.answer
-          ? response.answer
-          : response.notice ||
-            (response.answerStatus === 'DISCARDED'
-              ? '답변을 근거와 확인할 수 없어 표시하지 않습니다.'
-              : '지금은 AI 설명을 제공할 수 없습니다. 확인된 근거만 표시합니다.')}
-      </span>
-      {response.metrics?.length > 0 && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            background: 'var(--white)',
-            border: '1px solid var(--line)',
-          }}
-        >
-          {response.metrics.map((metric, index) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          background: 'var(--white)',
+          border: '1px solid var(--line)',
+        }}
+      >
+        {shown.map((metric, index) => (
+
             <div
               key={`${metric.code}-${index}`}
               style={{
@@ -214,8 +200,65 @@ function Answer({
                 {metricValue(metric)}
               </span>
             </div>
-          ))}
-        </div>
+        ))}
+      </div>
+      {hidden > 0 && !expanded && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          style={{ ...textButton, alignSelf: 'flex-start' }}
+        >
+          함께 조회한 수치 {hidden}개 더 보기
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Answer({
+  response,
+  context,
+  onAsk,
+  disabled,
+}: {
+  response: ChatAnswer
+  context: ChatContext
+  onAsk: (question: string) => void
+  disabled: boolean
+}) {
+  const sources = response.sources ?? []
+  return (
+    <Bubble wide>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {sources.map((source) => (
+          <span
+            key={source.sourceId}
+            style={{
+              padding: '3px 8px',
+              background: 'var(--white)',
+              border: '1px solid var(--line)',
+              font: 'var(--fw-bold) 10px/1.5 var(--font-ui)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            {source.label}
+          </span>
+        ))}
+      </div>
+      <span style={body}>
+        {response.answerStatus === 'VERIFIED' && response.answer
+          ? response.answer
+          : response.notice ||
+            (response.answerStatus === 'DISCARDED'
+              ? '답변을 근거와 확인할 수 없어 표시하지 않습니다.'
+              : '지금은 AI 설명을 제공할 수 없습니다. 확인된 근거만 표시합니다.')}
+      </span>
+      {/* 답변이 실제로 인용한 수치를 먼저 보이고 나머지를 접는다 (S15P21A308-454).
+          조회한 것을 모두 그리면 "이번 달 남는 돈 얼마야" 에 최저 잔액·안전마진까지
+          카드로 떠서 무엇이 답이고 무엇이 곁다리인지 알 수 없다.
+          인용 표시가 하나도 없으면(폐기된 답변 등) 예전처럼 전부 보인다. */}
+      {response.metrics?.length > 0 && (
+        <MetricTable metrics={response.metrics} sources={sources} />
       )}
       <span style={small}>
         질문 기준 · {dateTime(context.basis.asOf)}

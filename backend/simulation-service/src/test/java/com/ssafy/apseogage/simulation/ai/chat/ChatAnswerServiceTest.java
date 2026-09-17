@@ -161,7 +161,8 @@ class ChatAnswerServiceTest {
 				new ChatMetricAssembler(),
 				new SummaryVerifier(new FigureExtractor()),
 				new SafetyPolicyGuard(),
-				composer(null));
+				composer(null),
+				new FigureExtractor());
 	}
 
 	/** Tool 이 등록된 Registry. CapabilityResolver 가 가용 판정에 쓴다. */

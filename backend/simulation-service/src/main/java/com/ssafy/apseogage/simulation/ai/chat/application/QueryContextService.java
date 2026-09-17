@@ -121,7 +121,9 @@ public class QueryContextService {
 						: new QueryContext.Scenario(scenario.publicId(), scenario.name()),
 				basis,
 				capabilities,
-				SuggestedQuestions.of(capabilities));
+				// 추천 질문을 실적이 닫힌 달과 고른 계획에 맞춘다 (S15P21A308-455).
+				SuggestedQuestions.of(capabilities, fetched.asOf(),
+						scenario == null ? null : scenario.name()));
 
 		// 값은 남기지 않는다. 개수와 판정만 남긴다 (NFR-034).
 		log.debug("질의 범위 조립 완료. available={} stale={} suggestions={}",

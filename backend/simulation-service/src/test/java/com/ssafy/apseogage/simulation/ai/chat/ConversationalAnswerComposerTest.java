@@ -131,7 +131,7 @@ class ConversationalAnswerComposerTest {
 			ChatAnswer answer = composer(
 					Scripted.saying("안녕하세요, 사장님.", "무엇을 도와드릴까요?"),
 					ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
 			assertThat(answer.answer()).contains("안녕하세요");
@@ -143,7 +143,7 @@ class ConversationalAnswerComposerTest {
 		void carriesNoEvidence() {
 			ChatAnswer answer = composer(
 					Scripted.saying("안녕하세요, 사장님."), ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(answer.metrics()).isEmpty();
 			assertThat(answer.sources()).isEmpty();
@@ -161,7 +161,7 @@ class ConversationalAnswerComposerTest {
 			ChatAnswer answer = composer(
 					Scripted.saying("안녕하세요.", "현재 잔액은 18,400,000원입니다."),
 					ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(answer.answer()).doesNotContain("18,400,000");
 			// 그래도 답은 나간다.
@@ -175,7 +175,7 @@ class ConversationalAnswerComposerTest {
 			ChatAnswer answer = composer(
 					Scripted.saying("안녕하세요.", "2026년 8월 실적을 보고 계시네요."),
 					ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(answer.answer()).doesNotContain("2026");
 		}
@@ -188,12 +188,10 @@ class ConversationalAnswerComposerTest {
 			ChatAnswer answer = composer(
 					Scripted.saying("안녕하세요.", "지금 가게는 안전한 편이에요."),
 					ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(answer.answer()).doesNotContain("안전한");
-			// "안전" 을 통째로 막지는 않는다 — "안전마진" 은 판단이 아니라 지표
-			// 이름이고, 능력 안내가 그 이름을 말해야 한다.
-			assertThat(answer.answer()).contains("물어보실 수 있어요");
+			assertThat(answer.answer()).contains("물어봐 주세요");
 		}
 
 		@Test
@@ -244,6 +242,27 @@ class ConversationalAnswerComposerTest {
 		}
 
 		@Test
+		@DisplayName("이미 물어본 질문은 다시 권하지 않는다 (S15P21A308-455)")
+		void doesNotRepeatWhatWasAlreadyAsked() {
+			// 인사를 다섯 번 하면 똑같은 네 개가 다섯 번 붙었다.
+			Scripted narrator = Scripted.saying("이런 것을 물어보실 수 있어요.");
+			ChatQuestion first = ChatQuestion.of(
+					"뭘 도와줄 수 있어?", null, false, List.of());
+
+			ChatAnswer answer = composer(narrator, ToolCode.STORE_FINANCIAL_READ)
+					.compose(context(), first, ChatIntent.CAPABILITY);
+
+			String repeated = answer.followUpQuestions().get(0);
+			ChatQuestion second = ChatQuestion.of(repeated, null, false,
+					List.of(new ChatQuestion.Turn(ChatQuestion.Role.USER, repeated)));
+
+			ChatAnswer again = composer(narrator, ToolCode.STORE_FINANCIAL_READ)
+					.compose(context(), second, ChatIntent.CAPABILITY);
+
+			assertThat(again.followUpQuestions()).doesNotContain(repeated);
+		}
+
+		@Test
 		@DisplayName("후속 질문은 서버가 만든 것으로 고정한다")
 		void followUpsComeFromServer() {
 			// 모델이 지어낸 질문은 조회할 수 없는 것일 수 있다.
@@ -266,11 +285,12 @@ class ConversationalAnswerComposerTest {
 		@DisplayName("문장 생성이 실패해도 인사는 나간다")
 		void narratorFailure() {
 			ChatAnswer answer = composer(Scripted.failing(), ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
 			assertThat(answer.answer()).contains("안녕하세요");
-			assertThat(answer.answer()).contains("물어보실 수 있어요");
+			// 인사에 기능 목록을 쏟지 않는다. 한 줄로 안내한다.
+			assertThat(answer.answer()).contains("물어봐 주세요");
 		}
 
 		@Test
@@ -288,7 +308,7 @@ class ConversationalAnswerComposerTest {
 		@DisplayName("템플릿 답변에도 숫자가 없다")
 		void templateHasNoFigures() {
 			ChatAnswer answer = composer(null, ToolCode.STORE_FINANCIAL_READ)
-					.compose(context(), question("안녕"), ChatIntent.SMALL_TALK);
+					.compose(context(), question("안녕"), ChatIntent.GREETING);
 
 			assertThat(new ConversationalAnswerGuard(new FigureExtractor())
 					.passes(new GeneratedSummary(answer.answer(), List.of(), List.of())))

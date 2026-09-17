@@ -138,6 +138,19 @@ class CardImpact(Strict):
     allowedMonths: list[str] = Field(default_factory=list)
 
 
+
+class Timepoint(Strict):
+    """확정 시점 하나.
+
+    `date` 가 `None` 인 것은 결함이 아니라 "해당 없음" 이다 — 자금 부족이
+    발생하지 않는 계획이 그렇다. 그 사실도 답변에 쓸 수 있으므로 함께 받는다.
+    """
+
+    code: str
+    label: str
+    date: str | None = None
+
+
 class NarrativeRequest(Strict):
     purpose: Purpose
     question: str | None = None
@@ -148,6 +161,18 @@ class NarrativeRequest(Strict):
     sources: list[Literal["PLAN", "STORE", "EXTERNAL"]] = Field(default_factory=list)
     settlementReview: SettlementReview | None = None
     cardImpact: CardImpact | None = None
+    #: 직전 사용자 질문들 (S15P21A308-454).
+    #:
+    #: **도우미의 답변은 담지 않는다.** 이전 턴의 숫자가 재인용되면 그 숫자는 이번
+    #: 요청의 metrics 에 없어 답변 전체가 폐기된다 — 그래서 history 전체를 넘기지
+    #: 않는다. 사용자 질문만으로도 "그게 몇월인데" 의 '그게' 가 무엇인지 알 수 있고,
+    #: 질문에는 인용할 숫자가 없다.
+    priorQuestions: list[str] = Field(default_factory=list)
+    #: 인용 가능한 확정 시점 (S15P21A308-454). 이것을 받지 않으면 모델이 날짜를
+    #: 말할 방법이 없는데, 소비 서비스는 문장의 날짜를 이 목록과 대조해 폐기한다.
+    timepoints: list[Timepoint] = Field(default_factory=list)
+    #: 대화 용도 전용 — 잡담 종류. 종류마다 답해야 하는 것이 다르다.
+    intent: str | None = None
     #: 대화 용도 전용 — 지금 답할 수 있는 것과 없는 것, 추천 질문.
     #: 서버가 capabilities[] 로 만든 사실이다. 모델이 지어내면 안 된다.
     answerable: list[str] = Field(default_factory=list)
@@ -301,7 +326,10 @@ class ToolPlanResponse(Strict):
     outOfScope: bool = False
     #: 답변의 종류 (S15P21A308-453). 모르는 값이 오면 DATA 로 떨어뜨린다 —
     #: 애매할 때 데이터 답변으로 기울이는 것이 안전하다.
-    intent: Literal["DATA", "SMALL_TALK", "CAPABILITY", "OUT_OF_SCOPE"] = "DATA"
+    #: 값이 늘어날 수 있으므로 Literal 로 고정하지 않는다. 고정했다가 프롬프트만
+    #: 넓혔을 때 tool-plan 전체가 422 가 됐고, 질문 종류와 상관없이 답변이 사라졌다
+    #: (S15P21A308-454). 모르는 값은 소비 서비스가 DATA 로 떨어뜨린다.
+    intent: str = "DATA"
 
 
 # ─────────────────────────────────────────────────────────────

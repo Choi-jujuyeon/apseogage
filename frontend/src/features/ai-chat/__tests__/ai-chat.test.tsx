@@ -37,6 +37,7 @@ const answer = {
       unit: 'KRW',
       period: { from: '2026-08-01', to: '2026-08-31' },
       sourceIds: ['src_1'],
+      cited: true,
     },
   ],
   sources: [
@@ -433,4 +434,53 @@ it('adds no evidence line to internal sources', () => {
       navigation: null,
     }),
   ).toBeNull()
+})
+
+// ── 인용한 수치를 먼저 보인다 (S15P21A308-454) ────────────────────
+
+it('shows only the figures the answer cited, and unfolds the rest on demand', async () => {
+  // 조회한 것을 모두 그리면 "이번 달 남는 돈 얼마야" 에 최저 잔액·안전마진까지
+  // 카드로 떠서 무엇이 답이고 무엇이 곁다리인지 알 수 없었다.
+  const withExtras = {
+    ...answer,
+    answer: '현재 현금 잔액은 1,234,567원입니다.',
+    metrics: [
+      answer.metrics[0],
+      {
+        code: 'SAFETY_MARGIN',
+        label: '안전마진',
+        value: -400000,
+        unit: 'KRW',
+        period: { from: '2026-09-01', to: '2027-08-31' },
+        sourceIds: ['src_1'],
+        cited: false,
+      },
+    ],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : withExtras))
+  signIn()
+  await ask()
+
+  expect(await screen.findByText('확정 순현금흐름')).toBeInTheDocument()
+  expect(screen.queryByText('안전마진')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /함께 조회한 수치/ }))
+  expect(screen.getByText('안전마진')).toBeInTheDocument()
+})
+
+it('shows every figure when the answer cited none', async () => {
+  // 폐기된 답변에서도 수치는 화면에 남는 유일한 근거다 (FR-AI-013).
+  const discarded = {
+    ...answer,
+    answer: null,
+    answerStatus: 'DISCARDED',
+    notice: '표시하지 않습니다.',
+    metrics: [{ ...answer.metrics[0], cited: false }],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : discarded))
+  signIn()
+  await ask()
+
+  expect(await screen.findByText('확정 순현금흐름')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /함께 조회한 수치/ })).toBeNull()
 })

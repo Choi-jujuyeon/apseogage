@@ -154,8 +154,41 @@ class TestConversationalPrompt:
             {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK"})
 
     def test_small_talk_greets_then_guides(self):
-        prompt = narrative_user_message({**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK"})
-        assert "인사" in prompt
+        prompt = narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK", "intent": "GREETING"})
+        assert "만날 때 하는 인사" in prompt
+        assert "지금 답할 수 있는 것:" in prompt
+
+    def test_farewell_must_not_say_hello(self):
+        # "ㅂㅇ" 에 "안녕하세요" 로 답하던 자리다 (S15P21A308-454).
+        prompt = narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK", "intent": "FAREWELL"})
+        assert "'안녕하세요' 로 답하지 마십시오" in prompt
+        assert "배웅" in prompt
+
+    def test_complaint_apologises_instead_of_cheering(self):
+        prompt = narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK", "intent": "COMPLAINT"})
+        assert "응원하지 마십시오" in prompt
+        assert "사과" in prompt
+
+    def test_backchannel_does_not_greet(self):
+        # "오호라" 에 "안녕하세요" 가 나왔다. 이미 대화 중이다.
+        prompt = narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK", "intent": "BACKCHANNEL"})
+        assert "인사하지 마십시오" in prompt
+
+    def test_tone_is_restrained(self):
+        # "열심히 하시는 모습이 정말 멋집니다" 까지 나왔다. 금융 도구다.
+        prompt = narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK", "intent": "GREETING"})
+        assert "응원·덕담·감탄을 하지 마십시오" in prompt
+        assert "한두 문장으로 끝내십시오" in prompt
+
+    def test_unknown_intent_is_ignored_not_fatal(self):
+        # 새 종류가 생겨도 프롬프트가 깨지지 않는다.
+        prompt = narrative_user_message(
+            {**self.PAYLOAD, "purpose": "CHAT_SMALL_TALK", "intent": "NOPE"})
         assert "지금 답할 수 있는 것:" in prompt
 
     def test_nothing_answerable_is_said_plainly(self):
@@ -178,9 +211,24 @@ class TestIntentClassification:
     def test_tool_plan_schema_offers_intent(self):
         from app.llm.prompts import TOOL_PLAN_SCHEMA
 
-        assert TOOL_PLAN_SCHEMA["properties"]["intent"]["enum"] == [
-            "DATA", "SMALL_TALK", "CAPABILITY", "OUT_OF_SCOPE",
-        ]
+        kinds = TOOL_PLAN_SCHEMA["properties"]["intent"]["enum"]
+        assert kinds[0] == "DATA", "기본값이 맨 앞이다"
+        # 잡담을 종류별로 나눈다 (S15P21A308-454). 한 종류로 뭉치면 "ㅂㅇ"(작별)에
+        # "안녕하세요" 로 답하고 불만과 맞장구를 구분하지 못한다.
+        assert {"GREETING", "FAREWELL", "THANKS", "BACKCHANNEL",
+                "COMPLAINT", "IDENTITY", "CHITCHAT"} <= set(kinds)
+
+    def test_prompt_separates_hello_from_goodbye(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "ㅎㅇ" in TOOL_PLAN_SYSTEM and "ㅂㅇ" in TOOL_PLAN_SYSTEM
+
+    def test_prompt_tells_the_model_to_read_history_first(self):
+        # "그게 몇월인데" 가 인사로 분류돼 대화가 끊겼다.
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "이전 대화를 먼저 보십시오" in TOOL_PLAN_SYSTEM
+        assert "그게 몇월인데" in TOOL_PLAN_SYSTEM
 
     def test_tool_plan_prompt_leans_to_data(self):
         from app.llm.prompts import TOOL_PLAN_SYSTEM
