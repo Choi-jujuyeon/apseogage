@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.auth.common.error;
 
 import java.util.List;
+import org.springframework.http.HttpStatus;
 
 /**
  * 업무 규칙 위반 (API 공통규약 §8).
@@ -16,6 +17,7 @@ import java.util.List;
 public class BusinessException extends RuntimeException {
 
 	private final ErrorCode errorCode;
+	private final HttpStatus status;
 	private final transient List<ErrorResponse.FieldError> details;
 
 	public BusinessException(ErrorCode errorCode) {
@@ -32,11 +34,24 @@ public class BusinessException extends RuntimeException {
 
 	public BusinessException(ErrorCode errorCode, String message,
 			List<ErrorResponse.FieldError> details) {
+		this(errorCode, errorCode.status(), message, details);
+	}
+
+	/** Some contracts distinguish semantic 422 validation from malformed 400 input. */
+	public BusinessException(ErrorCode errorCode, HttpStatus status, List<ErrorResponse.FieldError> details) {
+		this(errorCode, status, errorCode.message(), details);
+	}
+
+	private BusinessException(ErrorCode errorCode, HttpStatus status, String message,
+			List<ErrorResponse.FieldError> details) {
 		// writableStackTrace = false
 		super(message, null, false, false);
 		this.errorCode = errorCode;
+		this.status = status;
 		this.details = List.copyOf(details);
 	}
+
+	public HttpStatus status() { return status; }
 
 	public ErrorCode errorCode() {
 		return errorCode;

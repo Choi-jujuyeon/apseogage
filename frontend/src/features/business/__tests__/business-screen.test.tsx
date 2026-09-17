@@ -1,10 +1,11 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/app/providers/query-client'
 import { useSelectedBusiness } from '../useBusiness'
+import { useSession } from '@/features/auth'
 
 /**
  * FE-001-3 사업장 등록·선택 화면이 BIZ-01·04 를 실제로 부르고 결과대로 움직이는가.
@@ -38,15 +39,58 @@ const twoBusinesses = () => Response.json({
   page: { number: 0, size: 20, totalElements: 2, totalPages: 1, hasNext: false },
 })
 
+const createdBusiness = {
+  businessId: 'biz_09', name: '로컬카페 역삼점', industry: 'BAKERY',
+  minimumReserveAmount: 3000000, openedOn: '2020-03-02', twinVersion: null,
+  createdAt: '2026-09-13T10:00:00+09:00',
+}
+const createdStore = {
+  storeId: 'str_09', businessId: 'biz_09', name: '로컬카페 역삼점', address: null,
+  status: 'ACTIVE', isPrimary: true, industry: 'BAKERY', minimumReserveAmount: 3000000,
+  inheritedFields: ['industry', 'minimumReserveAmount'], openedAt: '2020-03-02',
+  twinVersion: null, dataSourceCount: 0, createdAt: '2026-09-13T10:00:00+09:00',
+}
+const stores = (storeId: string | null) => Response.json({
+  stores: storeId ? [{ storeId, name: '로컬카페 역삼점', address: null, status: 'ACTIVE',
+    isPrimary: true, twinVersion: null, dataSourceCount: 0, posLinked: false, onboardingComplete: false }] : [],
+  primaryStoreId: storeId, storeLimit: 1,
+})
+const registered = () => Response.json({
+  content: [{ businessId: 'biz_09', name: '로컬카페 역삼점', role: 'OWNER', primaryStoreId: 'str_09' }],
+  page: { number: 0, size: 20, totalElements: 1, totalPages: 1, hasNext: false },
+})
+async function fillNew(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByLabelText('가게 이름')
+  await user.type(screen.getByLabelText('가게 이름'), '로컬카페 역삼점')
+  await user.selectOptions(screen.getByLabelText('업종'), 'BAKERY')
+  await user.type(screen.getByLabelText('최소 유지 희망 잔액'), '3,000,000')
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   queryClient.clear()
   useSelectedBusiness.getState().clear()
+  useSession.getState().clear()
+  window.sessionStorage.clear()
   window.history.replaceState(null, '', '/')
 })
 
 describe('/#business', () => {
+  it('계정이 바뀌면 이전 계정에서 입력한 등록 폼을 비운다', async () => {
+    useSession.setState({ user: { userId: 'user_a', email: null, nickname: 'A' }, accessToken: 'a' })
+    stubFetch(empty(), empty())
+    const user = userEvent.setup()
+    at('/#business')
+    await fillNew(user)
+
+    await act(async () => {
+      useSession.setState({ user: { userId: 'user_b', email: null, nickname: 'B' }, accessToken: 'b' })
+    })
+    expect(await screen.findByLabelText('가게 이름')).toHaveValue('')
+    expect(screen.getByLabelText('최소 유지 희망 잔액')).toHaveValue('')
+  })
+
   it('사업장이 없으면 등록 폼부터 보여준다', async () => {
     stubFetch(empty())
     at('/#business')
@@ -58,7 +102,7 @@ describe('/#business', () => {
   })
 
   it('사업장이 있으면 고르는 화면이고, 고르면 연결 안내로 간다', async () => {
-    stubFetch(twoBusinesses())
+    stubFetch(twoBusinesses(), stores('str_02'), twoBusinesses())
     const user = userEvent.setup()
     at('/#business')
 
@@ -74,10 +118,8 @@ describe('/#business', () => {
   })
 
   it('등록에 성공하면 BIZ-01 본문이 계약대로 나가고 연결 안내로 간다', async () => {
-    const fetchMock = stubFetch(empty(), Response.json({
-      businessId: 'biz_09', name: '로컬카페 역삼점', industry: 'BAKERY',
-      minimumReserveAmount: 3000000, twinVersion: null, createdAt: '2026-09-13T10:00:00+09:00',
-    }, { status: 201 }))
+    const fetchMock = stubFetch(empty(), Response.json(createdBusiness, { status: 201 }),
+      Response.json(createdStore, { status: 201 }), registered())
     const user = userEvent.setup()
     at('/#business')
 
@@ -95,6 +137,164 @@ describe('/#business', () => {
       .toEqual({ name: '로컬카페 역삼점', industry: 'BAKERY', minimumReserveAmount: 3000000 })
     expect(new Headers((init as RequestInit).headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
     expect(useSelectedBusiness.getState().businessId).toBe('biz_09')
+    const [storeUrl, storeInit] = fetchMock.mock.calls[2]!
+    expect(storeUrl).toBe('/api/v1/businesses/biz_09/stores')
+    expect(JSON.parse((storeInit as RequestInit).body as string)).toEqual({ name: '로컬카페 역삼점' })
+    expect(new Headers((storeInit as RequestInit).headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
+    expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', null])
+      ?.content[0]?.primaryStoreId).toBe('str_09')
+  })
+
+  it('BIZ 성공 뒤 STORE 요청이 끝나기 전에는 다음 화면으로 이동하지 않는다', async () => {
+    let finishStore!: (response: Response) => void
+    const pendingStore = new Promise<Response>(resolve => { finishStore = resolve })
+    const fetchMock = vi.fn().mockResolvedValueOnce(empty())
+      .mockResolvedValueOnce(Response.json(createdBusiness, { status: 201 }))
+      .mockReturnValueOnce(pendingStore).mockResolvedValueOnce(registered())
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    at('/#business')
+    await fillNew(user)
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(window.location.hash).toBe('#business')
+    expect(screen.getByRole('button', { name: /등록하는 중/ })).toBeDisabled()
+    finishStore(Response.json(createdStore, { status: 201 }))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+  })
+
+  it('미래 개업 매장은 등록되어도 영업 시작 안내를 보여주고 데이터 연결로 이동하지 않는다', async () => {
+    const fetchMock = stubFetch(empty(), Response.json(createdBusiness),
+      Response.json({ ...createdStore, status: 'PREPARING', openedAt: '2099-01-01' }), registered())
+    const user = userEvent.setup()
+    at('/#business')
+    await fillNew(user)
+    await user.type(screen.getByLabelText('개업일 (선택)'), '2099-01-01')
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('영업 시작 전 매장은 아직 데이터 연결을 진행할 수 없어요')
+    expect(window.location.hash).toBe('#business')
+    expect(useSelectedBusiness.getState().businessId).toBeNull()
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')).toHaveLength(2)
+  })
+
+  it('기존 PREPARING 대표 매장을 고르면 다음 화면 대신 영업 시작 전 안내를 보여준다', async () => {
+    stubFetch(twoBusinesses(), Response.json({
+      stores: [{ storeId: 'str_02', name: '로컬카페 선릉점', address: null, status: 'PREPARING',
+        isPrimary: true, twinVersion: null, dataSourceCount: 0, posLinked: false, onboardingComplete: false }],
+      primaryStoreId: 'str_02', storeLimit: 1,
+    }), twoBusinesses())
+    const user = userEvent.setup()
+    at('/#business')
+    await user.click(await screen.findByRole('button', { name: /로컬카페 선릉점/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('영업 시작 전 매장은 아직 데이터 연결을 진행할 수 없어요')
+    expect(window.location.hash).toBe('#business')
+    expect(useSelectedBusiness.getState().businessId).toBeNull()
+  })
+
+  it('매장 생성 네트워크 실패 후 다시 누르면 사업장은 재생성하지 않고 같은 매장 키와 본문을 재전송한다', async () => {
+    const fetchMock = stubFetch(empty(), Response.json(createdBusiness, { status: 201 }),
+      new TypeError('Failed to fetch'), Response.json(createdStore), registered())
+    const user = userEvent.setup()
+    at('/#business')
+    await fillNew(user)
+    await user.type(screen.getByLabelText('개업일 (선택)'), '2020-03-02')
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#business')
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
+    expect(posts.map(([url]) => url)).toEqual([
+      '/api/v1/businesses', '/api/v1/businesses/biz_09/stores', '/api/v1/businesses/biz_09/stores',
+    ])
+    expect(posts[1]![1].body).toBe(posts[2]![1].body)
+    expect(JSON.parse(posts[1]![1].body as string)).toEqual({ name: '로컬카페 역삼점', openedAt: '2020-03-02' })
+    expect(new Headers(posts[1]![1].headers).get('Idempotency-Key'))
+      .toBe(new Headers(posts[2]![1].headers).get('Idempotency-Key'))
+  })
+
+  it('매장 생성 실패 후 화면을 다시 열어도 기존 사업장과 매장 키로 재시도한다', async () => {
+    const fetchMock = stubFetch(empty(), Response.json(createdBusiness, { status: 201 }),
+      new TypeError('Failed to fetch'), registered(), Response.json(createdStore), registered())
+    const user = userEvent.setup()
+    const first = at('/#business')
+    await fillNew(user)
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await screen.findByRole('alert')
+    first.unmount()
+    queryClient.clear()
+    at('/#business')
+
+    expect(await screen.findByLabelText('가게 이름')).toHaveValue('로컬카페 역삼점')
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
+    expect(posts.map(([url]) => url)).toEqual([
+      '/api/v1/businesses', '/api/v1/businesses/biz_09/stores', '/api/v1/businesses/biz_09/stores',
+    ])
+    expect(new Headers(posts[1]![1].headers).get('Idempotency-Key'))
+      .toBe(new Headers(posts[2]![1].headers).get('Idempotency-Key'))
+  })
+
+  it('기존 사업장에 매장이 없으면 사업장 값을 채운 동일 폼에서 매장을 만들고 진행한다', async () => {
+    const fetchMock = stubFetch(twoBusinesses(), stores(null), Response.json({ ...createdBusiness, businessId: 'biz_02' }),
+      Response.json({ ...createdStore, businessId: 'biz_02' }), twoBusinesses())
+    const user = userEvent.setup()
+    at('/#business')
+    await user.click(await screen.findByRole('button', { name: /로컬카페 선릉점/ }))
+
+    expect(await screen.findByLabelText('가게 이름')).toHaveValue('로컬카페 역삼점')
+    expect(screen.getByLabelText('업종')).toHaveValue('BAKERY')
+    expect(screen.getByLabelText('최소 유지 희망 잔액')).toHaveValue('3,000,000')
+    expect(window.location.hash).toBe('#business')
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
+    expect(posts.map(([url]) => url)).toEqual(['/api/v1/businesses/biz_02/stores'])
+    expect(JSON.parse(posts[0]![1].body as string)).toEqual({ name: '로컬카페 역삼점', openedAt: '2020-03-02' })
+    expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', null])
+      ?.content[1]?.primaryStoreId).toBe('str_09')
+  })
+
+  it('사업장 생성 응답을 잃은 뒤 다시 열어도 동일 사업장 키와 본문으로 복구한다', async () => {
+    const fetchMock = stubFetch(empty(), new TypeError('Failed to fetch'), registered(),
+      Response.json(createdBusiness), Response.json(createdStore), registered())
+    const user = userEvent.setup()
+    const first = at('/#business')
+    await fillNew(user)
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await screen.findByRole('alert')
+    first.unmount()
+    queryClient.clear()
+    at('/#business')
+
+    expect(await screen.findByLabelText('가게 이름')).toHaveValue('로컬카페 역삼점')
+    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
+    expect(posts.map(([url]) => url)).toEqual([
+      '/api/v1/businesses', '/api/v1/businesses', '/api/v1/businesses/biz_09/stores',
+    ])
+    expect(posts[0]![1].body).toBe(posts[1]![1].body)
+    expect(new Headers(posts[0]![1].headers).get('Idempotency-Key'))
+      .toBe(new Headers(posts[1]![1].headers).get('Idempotency-Key'))
+  })
+
+  it('매장 목록 조회 실패를 빈 목록으로 취급하지 않고 같은 사업장 선택으로 재시도한다', async () => {
+    const fetchMock = stubFetch(twoBusinesses(), new TypeError('Failed to fetch'), stores('str_02'), twoBusinesses())
+    const user = userEvent.setup()
+    at('/#business')
+    await user.click(await screen.findByRole('button', { name: /로컬카페 선릉점/ }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#business')
+    expect(screen.queryByLabelText('가게 이름')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /로컬카페 선릉점/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')).toHaveLength(0)
   })
 
   it('금액이 숫자가 아니면 서버로 보내지 않고 그 자리에 이유를 적는다', async () => {

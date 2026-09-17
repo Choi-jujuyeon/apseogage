@@ -161,9 +161,9 @@ public class BusinessService {
 		if (name == null && industry == null && minimumReserveAmount == null) {
 			throw validation("body", "변경할 항목을 하나 이상 보내 주세요.");
 		}
-		BusinessMember membership = accessibleMembership(userId, businessPublicId);
-		Business business = membership.business();
-		AppUser user = membership.user();
+		Business business = businessRepository.findByPublicIdForUpdate(businessPublicId)
+				.orElseThrow(BusinessException::notFound);
+		accessibleMembership(userId, businessPublicId);
 		if (business.version() != expectedVersion) {
 			// JPA @Version 이 flush 때 잡아주지만, 그때는 이미 다른 쓰기가 섞인다.
 			// 계약이 If-Match 를 요구하므로 진입 시점에 본다.
@@ -178,6 +178,9 @@ public class BusinessService {
 
 		try {
 			business.update(normalizedName, parsedIndustry, minimumReserveAmount, clock.instant());
+			for (Store store : storeRepository.findByBusinessOrderByPrimaryDescStoreIdAsc(business)) {
+				store.inheritBusinessSettings(clock.instant());
+			}
 			businessRepository.saveAndFlush(business);
 		} catch (ObjectOptimisticLockingFailureException concurrent) {
 			throw new BusinessException(ErrorCode.VERSION_CONFLICT);
@@ -185,7 +188,9 @@ public class BusinessService {
 		// name 과 minimumReserveAmount 는 캐시된 BusinessAccess 에 들어 있다.
 		// 지우지 않으면 TTL 동안 옛 금액이 남고, 그 값은 Simulation 접수가 쓰는
 		// 서버 소유 판정값이다 (FR-AUTH-006).
-		evictAfterCommit(user.publicId().value());
+		for (BusinessMember member : memberRepository.findByBusinessAndStatus(business, MemberStatus.ACTIVE)) {
+			evictAfterCommit(member.user().publicId().value());
+		}
 		return view(business);
 	}
 
