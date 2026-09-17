@@ -73,6 +73,11 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			throw new IllegalArgumentException("FIN-I01 requires an authenticated requesting user");
 		}
 		Map<String, Object> body = fetchBody(businessId, storeId, twinVersion, requestId, requestedByUserId);
+		if (body.get("monthlyBaseline") != null
+				&& (MonthlyBaselineInputAdapter.integer(body.get("businessId")) != businessId
+				|| MonthlyBaselineInputAdapter.integer(body.get("storeId")) != storeId)) {
+			throw new IllegalArgumentException("FIN-I01 snapshot scope does not match the request");
+		}
 
 		long twinVersionId;
 		long versionNo;
@@ -99,6 +104,11 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 
 		com.ssafy.apseogage.simulation.engine.domain.DailyLedgerInput daily =
 				toDailyLedgerInput(body, storeId, twinVersion, minimumReserve, baseDate);
+		if (body.get("monthlyBaseline") != null) {
+			var baseline = MonthlyBaselineInputAdapter.adapt(body, storeId, twinVersion, minimumReserve, baseDate);
+			return new ProjectionInputs(daily, baseline.monthly(), twinVersionId,
+					baseline.revenue(), baseline.operatingExpense(), baseline.provenance());
+		}
 		com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput monthly =
 				toMonthlyProjectionInput(body, storeId, twinVersion, minimumReserve, baseDate);
 
@@ -256,6 +266,9 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 				// 실제 입금과 이미 대사됐다 — 계좌 거래로 잔액에 이미 반영돼 있다 (BR-002, BR-003).
 				continue;
 			}
+			if (!"UNMATCHED".equals(flow.get("reconciliationStatus"))) {
+				throw new IllegalArgumentException("FIN-I01 expected flow reconciliation is not ready");
+			}
 			LocalDate date = OffsetDateTime.parse(str(flow, "expectedAt")).atZoneSameInstant(KST).toLocalDate();
 			if (date.isAfter(horizonEnd)) {
 				continue;
@@ -280,7 +293,9 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	 * FIN-I01 응답을 {@link com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput}으로
 	 * 정규화한다 (BE-022, Spec 2026-09-10-monthly-projection-engine §8).
 	 *
-	 * <p>{@link #toDailyLedgerInput}과 <b>다른 규칙</b>을 쓴다:
+	 * <p>동결 {@code monthlyBaseline}이 있으면 정확히 12개월의 현금 준비 상태와 정합성을 검증해
+	 * 잔여 현금만 월말 집계로 전달한다. 반복·예정 흐름은 다시 더하지 않는다.
+	 * 아래의 레거시 규칙은 새 배열이 없을 때만 적용되며 여전히 12개월 준비 검사에서 거절된다:
 	 * <ul>
 	 *   <li>{@code recurringFlows}는 {@code baseMonth+11} 말일까지 펼친다 — 일별 축의
 	 *       {@code baseDate + 29일} 상한과 별개의 값이다. 반복비는 규칙 기반이라 기계적으로
@@ -304,6 +319,9 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	 */
 	public static com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput toMonthlyProjectionInput(
 			Map<String, Object> body, long storeId, long twinVersion, Money minimumReserve, LocalDate baseDate) {
+		if (body.get("monthlyBaseline") != null) {
+			return MonthlyBaselineInputAdapter.adapt(body, storeId, twinVersion, minimumReserve, baseDate).monthly();
+		}
 		try {
 			return toMonthlyProjectionInputOrThrow(body, storeId, twinVersion, minimumReserve, baseDate);
 		} catch (TwinUnavailableException | java.time.format.DateTimeParseException | ClassCastException malformed) {
@@ -342,7 +360,7 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 
 		List<CashflowEntry> entries = monthlyEntries(body, baseDate);
 
-		// FIN-I01 이 아직 monthlyBaseline 을 주지 않는다 — recurringFlows 는 기계적으로 12개월
+		// 레거시 FIN-I01 에 monthlyBaseline 이 없다 — recurringFlows 는 기계적으로 12개월
 		// 펼치지만, 실제 "완전하다"고 보장되는 범위는 확정 예정 흐름(expectedFlows)과 같은
 		// 일별 축 한계(baseDate + 29일)뿐이다. 낙관적으로 12개월을 선언하지 않는다 (OQ-031).
 		LocalDate coverageThrough = baseDate.plusDays(29);

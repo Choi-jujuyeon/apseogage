@@ -1,8 +1,24 @@
 # Financial Twin API
 
+2026-09-16 BE-020 후속 승인: [최초 분석·부분 기본 예상 공개 연결 계약](../twin-public-partial.md)을
+적용한다. TWIN-01의 영속 Job/재시도와 TWIN-02·03·05의 부분 응답을 기존 화면에 연결하는 범위다.
+아래 완전 결과 예시는 계산 준비가 끝난 경우의 목표 모양이며 미확인 비용·현금·위험값을 채우는 근거가 아니다.
+전체 READY·완전 현금 예상·자동 실행 활성화는 승인 범위에 포함하지 않는다.
+
 2026-09-08 v6 반영: [카드·배치·결과 연결 규칙](../prototype-v6.md)의 OperatingPolicy·GoalEvaluation과 [CardEffect](../card-effect.md)를 따른다. API 상태는 REVIEW이며 코드/저장소 반영 완료를 뜻하지 않는다.
 
 기본 예상·원가 가정·예측 검증·결과 해상도는 [계산 API 보완안](../financial-calculation.md)을 함께 적용 검토한다. TWIN-02·03의 원가 구성 조회와 TWIN-04의 승인/버전 필드, TWIN-05의 손익·현금 구분은 REVIEW 보완 대상이며 기존 예시는 전체 보완 필드를 포함하지 않는다.
+
+2026-09-16 BE-020의 [승인 설계](../../specs/2026-09-16-baseline-forecast-be020.md)는
+버전별 기본 예상 저장과 FIN-I01 입력 연결을 다룬다. 내부 예상 제공과 공개 TWIN-05 완료는 별개다.
+TWIN-05의 `engineVersion`·위험 지표·최소 유지 잔액은 같은 Twin의 Simulation 결과 및 Auth 설정을
+기존 계약에 따라 연결해야 하며, Financial이 임의 위험값이나 결과 ID를 만들지 않는다.
+최초 분석의 공개 운반 경로와 자동 Initial Sync 트리거도 별도 연결 조건이다.
+실제 구현·검증 범위는 [BE-020 검증 기록](../../reviews/2026-09-16-baseline-forecast-verification.md)을 확인한다.
+내부 소비자는 준비된 12개월 입력의 잔여 현금과 매출·운영비 분모를 연결하지만, 현재 실제 원천의
+현금 완전성은 입증되지 않아 `INCOMPLETE`다. 계산 fixture 통과를 공개 TWIN-05나 실데이터 연동 완료로
+해석하지 않는다. 자동 재평가 수신은 별도 명시적 opt-in 없이는 비활성이며 일반 Job 수신과 구분한다.
+공개 API 상태와 명세 책임자는 이 작업으로 변경하지 않는다.
 
 > ID 접두사: `TWIN` · 등록 6건 · 기준 버전: v1.5
 
@@ -22,9 +38,9 @@ Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류
 2026-09-16 S15P21A308-267 / BE-019: Financial 내부 버전 생성의 멱등성·변경 입력 감지·
 과거 Snapshot 보존을 구현했다. [내부 계약](../internal/financial.md#be-019-버전-생성보존-구현--2026-09-16)과
 [Spec](../../specs/2026-09-16-twin-version-management-be019.md)을 참조한다.
-현재 Gateway에는 이 공개 Twin 경로가 없으며 TWIN-01의 TWIN_BUILD 접수와 TWIN-02~04 공개
-응답·장기 가정 편집도 구현되지 않았다. 내부 201 응답을 공개 202 Job 응답으로 위장하지 않는다.
-아래 공개 계약은 REVIEW이며 프론트 연결 완료를 뜻하지 않는다.
+이전 BE-019 완료 시점에는 Gateway 공개 Twin 경로가 없었다. 이번 BE-020 후속 연결은 위 보완 계약의
+TWIN-01~03·05를 대상으로 하며 TWIN-04 장기 가정 편집은 여전히 제외한다.
+내부 201 응답을 공개 202 Job 응답으로 위장하지 않는다. 계약 REVIEW와 실제 검증/배포 상태는 별도로 관리한다.
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
@@ -181,45 +197,13 @@ GET /stores/{storeId}/baseline
 
 ---
 
-### 7. ⚠️ 구현 전 필요한 것
+### 7. 최초 분석 저장 경로 — 2026-09-16 결정
 
-**1. TWIN_BUILD Job을 저장할 테이블이 없다**
-
-현재 ERD의 Job 테이블은 두 개이고, `TWIN_BUILD`는 **어느 쪽에도 들어가지 않는다.**
-
-```
-SYNC_JOB.job_type       INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT
-SYNC_JOB.data_source_id BIGINT NOT NULL   ← Twin 생성 Job은 데이터 소스가 없다
-
-SIMULATION_JOB.job_type BASELINE / SIMULATION / OPTIMIZATION / REEVALUATION / BACKTEST
-                        ← simulation 스키마. Financial 서비스가 쓰지 않는다
-```
-
-| 안 | 내용 | 영향 |
-| --- | --- | --- |
-| **A** | `SYNC_JOB.job_type`에 `TWIN_BUILD` 추가 + `data_source_id`를 `NULL` 허용 | 마이그레이션 2줄. Financial 서비스가 자기 스키마 안에서 처리 |
-| B | `SIMULATION_JOB.job_type`에 `TWIN_BUILD` 추가 | Financial이 simulation 스키마에 쓰게 됨. 스키마 소유 원칙 위반 |
-| C | `TWIN_BUILD_JOB` 테이블 신설 | Job 조회 API가 테이블 3개를 봐야 함 |
-
-**A를 권장한다.** Twin 생성은 Financial 서비스의 작업이므로 `financial` 스키마 안에 있어야 하고, `job_type`으로 유형을 구분할 수 있다.
-
-sql
-
-```sql
-ALTER TABLE SYNC_JOB ALTER COLUMN data_source_id DROP NOT NULL;COMMENT ON COLUMNSYNC_JOB.data_source_id IS    'SYNC·IMPORT 계열만 값을 가진다. TWIN_BUILD는 특정 소스에 묶이지 않아 NULL';
-```
-
-**2. `job_type`에 `TWIN_BUILD` 추가**
-
-`SYNC_JOB.job_type` 주석의 값 집합을 갱신하고 `CHECK` 제약을 건다.
-
-```
-INITIAL_SYNC / INCREMENTAL_SYNC / RECONCILIATION / IMPORT / TWIN_BUILD
-```
-
-**3. 진행률 필드**
-
-`SYNC_JOB.progress_percent`가 이미 있다. **어느 시점에 몇 %로 올릴지는 구현자가 정한다.**
+Financial 전용 `twin_build_job`을 사용한다. 기존 `sync_job`은 소스별 형제 작업·수집 범위·lease에
+결합돼 있어 nullable 변경 두 줄만으로 안전하게 확장할 수 없다. `simulation` 스키마에 쓰지 않는다.
+Job과 Outbox를 commit한 뒤 202를 반환하며, 중복·복구·실패 재시도는 같은 생성 키를 사용한다.
+실제 단계와 상태만 공개하고 전체 단위 수를 모르는 진행률은 null이다. 임의 시간별 백분율은 만들지 않는다.
+상세 요청·복원·부분 응답은 [공개 연결 계약](../twin-public-partial.md)을 따른다.
 
 ---
 

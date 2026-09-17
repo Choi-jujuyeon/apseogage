@@ -3,6 +3,8 @@ package com.ssafy.apseogage.financial.twin.presentation;
 import com.ssafy.apseogage.financial.twin.application.TwinSnapshotService;
 import com.ssafy.apseogage.financial.twin.infrastructure.DebtBalanceReader;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinSnapshotReader;
+import com.ssafy.apseogage.financial.twin.domain.BaselineProjection;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -23,9 +25,8 @@ import java.util.List;
  * 계좌번호·거래 상대방 실명·카드번호가 없다 (NFR-006, FR-AI-019). {@code flowId} 는
  * 내부 PK 가 아니라 Twin 버전 안에서만 안정적인 식별자다.
  *
- * <h2>{@code monthlyBaseline} 이 없다</h2>
- * 이번에 내지 않는다. 사유는 {@code limitations} 에 문장으로 실린다 —
- * 필드를 0 이나 빈 배열로 내면 "없다" 로 읽힌다.
+ * <p>BE-020은 저장된 부분 monthlyBaseline을 추가한다. nullable 금액은 dataStatus와
+ * 함께 해석하며 부족한 현금을 0으로 바꾸지 않는다.
  *
  * <h2>{@code debtSchedule} 은 버전에 고정된 값이다 (BE-006)</h2>
  * {@code financial_twin_version.debt_snapshot} 을 읽는다. 현재 {@code loan_account} 를
@@ -51,6 +52,10 @@ public record TwinSnapshotResponse(
 		int unclassifiedTransactionCount,
 		int unmatchedSettlementCount,
 		MonthToDate monthToDate,
+		BaselineProjection.ForecastBasis forecastBasis,
+		List<BaselineProjection.MonthlyBaseline> monthlyBaseline,
+		List<BaselineInput.CostComponent> costComponents,
+		List<BaselineProjection.OperatingExpense> baselineOperatingExpenseMonthly,
 		List<DebtItem> debtSchedule) {
 
 	/**
@@ -67,8 +72,8 @@ public record TwinSnapshotResponse(
 	/**
 	 * 확정 예정 흐름 한 건.
 	 *
-	 * @param reconciliationStatus {@code UNMATCHED} 만 계산 대상이다. 대사는 BE-016 이
-	 *                             하므로 지금은 만들어지는 예정이 전부 {@code UNMATCHED} 다
+	 * @param reconciliationStatus 고정된 {@code UNMATCHED}만 계산 대상이다. MATCHED는 제외하며
+	 *                             UNKNOWN/구버전 누락은 미지급 확인이 아니다.
 	 */
 	public record ExpectedFlow(String flowId, String direction, String category, long amount,
 			Instant expectedAt, String sourceType, String reconciliationStatus) {}
@@ -104,9 +109,6 @@ public record TwinSnapshotResponse(
 	/** MVP 고정값. 계약이 정해 둔 것이라 판단이 아니다. */
 	private static final String INVALID_DAY_POLICY = "LAST_CALENDAR_DAY";
 
-	/** 대사 전 상태. BE-016 이 매칭하면 그때 {@code MATCHED} 가 생긴다. */
-	private static final String UNMATCHED = "UNMATCHED";
-
 	public static TwinSnapshotResponse from(long businessId, TwinSnapshotService.Snapshot s) {
 		List<RecurringFlow> recurring = s.recurringFlows().stream()
 				.map(TwinSnapshotResponse::toRecurring)
@@ -122,6 +124,7 @@ public record TwinSnapshotResponse(
 				s.unclassifiedTransactionCount(), s.unmatchedSettlementCount(),
 				new MonthToDate(s.monthToDate().monthStartBalance(),
 						s.monthToDate().actualCashIn(), s.monthToDate().actualCashOut()),
+				s.forecastBasis(), s.monthlyBaseline(), s.costComponents(), s.baselineOperatingExpenseMonthly(),
 				// null 이면 키가 빠진다. 빈 배열과 뜻이 다르다 (위 javadoc).
 				s.debtSchedule() == null ? null
 						: s.debtSchedule().stream().map(TwinSnapshotResponse::toDebt).toList());
@@ -145,6 +148,6 @@ public record TwinSnapshotResponse(
 		// 예정 흐름에는 공개 식별자를 따로 두지 않았다. Twin 버전 안에서만 안정적이면 되므로
 		// 원본 이벤트 식별자로 만든 접두 형태를 쓴다 — 내부 PK 를 그대로 노출하지 않는다.
 		return new ExpectedFlow("flow_" + e.cashFlowEventId(), e.direction(), e.category(),
-				e.amount(), e.expectedAt(), e.sourceType(), UNMATCHED);
+				e.amount(), e.expectedAt(), e.sourceType(), e.reconciliationStatus());
 	}
 }

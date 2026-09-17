@@ -86,6 +86,8 @@ TWIN-02·03 조회, TWIN-04 가정 수정, TWIN-05 기본 예상 및 결과의 �
 
 ## 4. 월별 결과와 비교 응답
 
+BE-020(2026-09-16)의 실제 내부 전송은 [FIN-I01 추가 계약](internal/financial.md#fin-i01-확정-twin-snapshot-조회)에 고정했다. `baselineOperatingExpenseMonthly[{month,amount,dataStatus,componentIds,excludedComponentIds}]`는 매출 예상과 같은 12개월이며 미확정 분모는 null/INCOMPLETE다. 현재 관측 POS 수집 완전성·전체 원가·현금 지급 조건이 없어 완전한 현금 전망으로 실행할 수 없다. 부분 구성 목록이 전체 비용 확인을 뜻하지 않는다. 공개 TWIN-05와 팀 REVIEW 상태는 유지한다.
+
 TWIN-05 및 SIM-02의 기본/계획 월별 결과는 다음 의미를 공유한다. CARD-08도 같은 계산 의미를 사용하지만 `PREVIEW`로 유지한다.
 
 | 필드안 | 타입·의미 |

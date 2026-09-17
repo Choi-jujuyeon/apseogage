@@ -58,6 +58,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Twin build (TWIN-01) */
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/preview": {
         parameters: {
             query?: never;
@@ -149,7 +166,7 @@ export interface paths {
          * 파일 Import 실행 (IMP-02)
          * @description 영속 Job/Outbox 접수. 202 신규, 동일 키/요청 재조회는 200. Location은 실제 접수 Job이다.
          */
-        post: operations["accept"];
+        post: operations["accept_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -223,8 +240,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import Job 재시도 (JOB-03)
-         * @description 먼저 원본 Job 매장 권한을 확인한 뒤 같은 원본/정책으로 새 IMPORT Job을 접수한다. Financial IMPORT만 지원한다.
+         * Job 재시도 (JOB-03)
+         * @description 원본 Job의 실제 매장 권한을 확인하고 Financial IMPORT 또는 TWIN_BUILD의 실패 Job을 재시도한다.
          */
         post: operations["retry"];
         delete?: never;
@@ -696,6 +713,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read frozen Twin version (TWIN-03) */
+        get: operations["version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current frozen Twin (TWIN-02) */
+        get: operations["current"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/build-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restore latest Twin build Job */
+        get: operations["buildJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/explanation": {
         parameters: {
             query?: never;
@@ -766,6 +834,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read frozen partial baseline (TWIN-05) */
+        get: operations["baseline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/ai/context": {
         parameters: {
             query?: never;
@@ -791,8 +876,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Import Job 조회 (JOB-01)
-         * @description Financial IMPORT Job만 조회한다. Simulation 등 다른 소유자의 Job 조회는 이 구현 범위에 없다.
+         * Job 조회 (JOB-01)
+         * @description Financial IMPORT를 우선 조회하며 JOB_NOT_FOUND에서만 TWIN_BUILD를 조회한다. Simulation 등 다른 소유자는 범위 밖이다.
          */
         get: operations["job"];
         put?: never;
@@ -1005,6 +1090,17 @@ export interface components {
             field: string;
             reason: string;
             value?: unknown;
+        };
+        Intake: {
+            reason?: string;
+            /** Format: date */
+            baseDate?: string;
+        };
+        TwinAcceptanceResponse: {
+            jobId?: string;
+            type?: string;
+            status?: string;
+            retryOfJobId?: string;
         };
         ImportIntakeRequest: {
             validationId: string;
@@ -1730,6 +1826,173 @@ export interface components {
              */
             hasNext: boolean;
         };
+        ActualMonth: {
+            month?: string;
+            /** Format: int64 */
+            cashIn?: number | null;
+            /** Format: int64 */
+            cashOut?: number | null;
+            /** Format: int64 */
+            netCashFlow?: number | null;
+            dataStatus?: string;
+        };
+        Confidence: {
+            level?: string;
+            reason?: string;
+            insufficientAreas?: string[];
+        };
+        DataRange: {
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            to?: string;
+            /** Format: int64 */
+            months?: number;
+        };
+        DiagnosticAvailability: {
+            actualCashFlow?: string;
+            currentCashBalance?: string;
+            remainingFixedCost?: string;
+            taxReserve?: string;
+            availableCash?: string;
+        };
+        Frequency: {
+            type?: string;
+            /** Format: int32 */
+            dayOfMonth?: number;
+            /** Format: int32 */
+            intervalValue?: number;
+        };
+        Recurring: {
+            patternId?: string;
+            label?: string;
+            category?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            /** Format: int64 */
+            averageAmount?: number | null;
+            frequency?: components["schemas"]["Frequency"];
+            /** Format: date */
+            effectiveFrom?: string;
+            /** Format: date */
+            effectiveTo?: string;
+            source?: string;
+        };
+        Scheduled: {
+            scheduledCashflowId?: string;
+            direction?: string;
+            category?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            /** Format: date-time */
+            expectedAt?: string;
+            source?: string;
+            reconciliationStatus?: string;
+        };
+        TwinDiagnostic: {
+            /** Format: date-time */
+            analysisStart?: string;
+            /** Format: date-time */
+            analysisEnd?: string;
+            /** Format: int64 */
+            transactionCount?: number;
+            /** Format: int64 */
+            recurringPatternCount?: number;
+            /** Format: int64 */
+            unclassifiedCount?: number;
+            /** Format: int64 */
+            actualCashIn?: number | null;
+            /** Format: int64 */
+            actualCashOut?: number | null;
+            /** Format: int64 */
+            actualNetCashFlow?: number | null;
+            /** Format: int64 */
+            monthlyAverageCashIn?: number | null;
+            /** Format: int64 */
+            monthlyAverageCashOut?: number | null;
+            /** Format: int32 */
+            eligibleMonthCount?: number;
+            /** Format: int64 */
+            currentCashBalance?: number | null;
+            cashBalanceCoverage?: string;
+            /** Format: int64 */
+            remainingFixedCost?: number | null;
+            /** Format: int64 */
+            taxReserve?: number | null;
+            /** Format: int64 */
+            availableCash?: number | null;
+            analyzedMonths?: components["schemas"]["ActualMonth"][];
+            completedComparisonMonths?: components["schemas"]["ActualMonth"][];
+            availability?: components["schemas"]["DiagnosticAvailability"];
+        };
+        TwinViewResponse: {
+            businessId?: string;
+            storeId?: string;
+            /** Format: int64 */
+            twinVersion?: number;
+            /** Format: date-time */
+            asOf?: string;
+            /** Format: date */
+            baseDate?: string;
+            availability?: string;
+            simulationReady?: boolean;
+            limitations?: string[];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            currentCash?: number | null;
+            dataRange?: components["schemas"]["DataRange"];
+            confidence?: components["schemas"]["Confidence"];
+            recurringOutflows?: components["schemas"]["Recurring"][];
+            recurringInflows?: components["schemas"]["Recurring"][];
+            scheduledCashflows?: components["schemas"]["Scheduled"][];
+            settlementPattern?: null;
+            assumptions?: null;
+            versions?: components["schemas"]["Versions"];
+            /** Format: date-time */
+            sourceWatermark?: string;
+            diagnostic?: components["schemas"]["TwinDiagnostic"];
+        };
+        Versions: {
+            classificationVersion?: string;
+            patternVersion?: string;
+            forecastVersion?: string;
+            schemaVersion?: string;
+        };
+        TwinJobError: {
+            code: string;
+            message: string;
+        };
+        TwinJobResponse: {
+            jobId?: string;
+            requestId?: string;
+            type?: string;
+            status?: string;
+            /** Format: int32 */
+            progress?: number;
+            phase?: string;
+            unit?: string;
+            /** Format: int64 */
+            processedCount?: number;
+            /** Format: int64 */
+            totalCount?: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            retryable?: boolean;
+            error?: components["schemas"]["TwinJobError"] | components["schemas"]["TwinNull"];
+            resultRef?: components["schemas"]["TwinResultRef"] | components["schemas"]["TwinNull"];
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            finishedAt?: string;
+            staleTwin?: boolean;
+        };
+        TwinNull: null;
+        TwinResultRef: {
+            type: string;
+            /** Format: int64 */
+            twinVersion: number;
+        };
         AiExplanationBasis: {
             /** Format: int64 */
             twinVersion: number;
@@ -1831,6 +2094,141 @@ export interface components {
             notice: string | null;
             verification: components["schemas"]["AiVerification"];
         };
+        DataQuality: {
+            revenueCoverage?: string;
+            currentMonthComplete?: boolean;
+            costCoverage?: string;
+            cashCoverage?: string;
+        };
+        ForecastBasis: {
+            /** Format: date-time */
+            asOf?: string;
+            baseMonth?: string;
+            modelVersion?: string;
+            assumptionVersion?: string;
+            trainingPeriod?: components["schemas"]["TrainingPeriod"];
+            model?: string;
+            validation?: components["schemas"]["ModelValidation"][];
+            selectionReason?: string;
+            sourceScope?: string;
+            dataQuality?: components["schemas"]["DataQuality"];
+            limitations?: string[];
+        };
+        ModelValidation: {
+            model?: string;
+            folds?: components["schemas"]["ValidationFold"][];
+            mae?: number;
+            wape?: number;
+        };
+        MonthlyStatus: {
+            revenue?: string;
+            cost?: string;
+            cash?: string;
+        };
+        OperatingExpense: {
+            month?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            dataStatus?: string;
+            componentIds?: string[];
+            excludedComponentIds?: string[];
+        };
+        Summary: {
+            /** Format: int64 */
+            endingBalance?: number | null;
+        };
+        TrainingPeriod: {
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            through?: string;
+        };
+        TwinBaselineResponse: {
+            businessId?: string;
+            storeId?: string;
+            /** Format: int64 */
+            twinVersion?: number;
+            /** Format: date-time */
+            asOf?: string;
+            /** Format: date */
+            baseDate?: string;
+            availability?: string;
+            simulationReady?: boolean;
+            limitations?: string[];
+            baselineId?: string;
+            baseMonth?: string;
+            forecastBasis?: components["schemas"]["ForecastBasis"];
+            engineVersion?: string;
+            /** Format: int64 */
+            minimumReserveAmount?: number | null;
+            summary?: components["schemas"]["Summary"];
+            dailyRisk?: null;
+            monthlyRisk?: null;
+            costComponents?: components["schemas"]["TwinCostComponent"][];
+            baselineOperatingExpenseMonthly?: components["schemas"]["OperatingExpense"][];
+            monthly?: components["schemas"]["TwinMonthly"][];
+            daily?: unknown;
+            currentMonthBasis?: components["schemas"]["TwinCurrentMonthBasis"];
+            notice?: string;
+        };
+        TwinCostComponent: {
+            componentId?: string;
+            driver?: string;
+            category?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            rate?: number;
+            /** Format: date */
+            effectiveFrom?: string;
+            /** Format: date */
+            effectiveTo?: string;
+            source?: string;
+        };
+        TwinCurrentMonthBasis: {
+            month?: string;
+            /** Format: int64 */
+            monthStartBalance?: number | null;
+            /** Format: date-time */
+            actualThrough?: string;
+            /** Format: int64 */
+            actualCashIn?: number | null;
+            /** Format: int64 */
+            actualCashOut?: number | null;
+            /** Format: int64 */
+            expectedCashIn?: number | null;
+            /** Format: int64 */
+            expectedCashOut?: number | null;
+            dataStatus?: string;
+        };
+        TwinMonthly: {
+            month?: string;
+            /** Format: int64 */
+            revenue?: number | null;
+            /** Format: int64 */
+            cost?: number | null;
+            /** Format: int64 */
+            cashIn?: number | null;
+            /** Format: int64 */
+            cashOut?: number | null;
+            /** Format: int64 */
+            netCashFlow?: number | null;
+            /** Format: int64 */
+            endingBalance?: number | null;
+            dataStatus?: components["schemas"]["MonthlyStatus"];
+            confidence?: string;
+            assumptions?: string[];
+        };
+        ValidationFold: {
+            month?: string;
+            /** Format: int64 */
+            actualRevenue?: number;
+            /** Format: int64 */
+            predictedRevenue?: number;
+            /** Format: date */
+            trainingFrom?: string;
+            /** Format: date */
+            trainingThrough?: string;
+        };
         AiQueryContextResponse: {
             /** @enum {string} */
             retention: "SESSION_ONLY";
@@ -1901,11 +2299,11 @@ export interface components {
             finishedAt: string | null;
             staleTwin: boolean;
         };
-        ImportNull: null;
         JobError: {
             code: string;
             message: string;
         };
+        ImportNull: null;
         ResultRef: {
             /** @enum {string} */
             type: "IMPORT";
@@ -2624,6 +3022,35 @@ export interface operations {
             };
         };
     };
+    accept: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Intake"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinAcceptanceResponse"];
+                };
+            };
+        };
+    };
     preview: {
         parameters: {
             query?: never;
@@ -2982,7 +3409,7 @@ export interface operations {
             };
         };
     };
-    accept: {
+    accept_1: {
         parameters: {
             query?: never;
             header: {
@@ -3149,7 +3576,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportRetryResponse"];
+                    "application/json": components["schemas"]["ImportRetryResponse"] | components["schemas"]["TwinAcceptanceResponse"];
                 };
             };
             /** @description 새 재시도 Job */
@@ -3158,7 +3585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportRetryResponse"];
+                    "application/json": components["schemas"]["ImportRetryResponse"] | components["schemas"]["TwinAcceptanceResponse"];
                 };
             };
         };
@@ -4582,6 +5009,76 @@ export interface operations {
             };
         };
     };
+    version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                twinVersion: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinViewResponse"];
+                };
+            };
+        };
+    };
+    current: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinViewResponse"];
+                };
+            };
+        };
+    };
+    buildJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinJobResponse"];
+                };
+            };
+        };
+    };
     explanation: {
         parameters: {
             query?: never;
@@ -4684,6 +5181,32 @@ export interface operations {
             };
         };
     };
+    baseline: {
+        parameters: {
+            query?: {
+                twinVersion?: string;
+                include?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinBaselineResponse"];
+                };
+            };
+        };
+    };
     aiContext: {
         parameters: {
             query?: {
@@ -4721,13 +5244,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description IMPORT 또는 TWIN_BUILD */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportJobResponse"];
+                    "application/json": components["schemas"]["ImportJobResponse"] | components["schemas"]["TwinJobResponse"];
                 };
             };
         };

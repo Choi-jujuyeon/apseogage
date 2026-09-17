@@ -21,6 +21,10 @@
 | [`FIN-I17`](#fin-i17-분류-규칙-목록) | 분류 규칙 목록 | Gateway (`TX-03`) | `REVIEW` |
 | [`FIN-I18`](#fin-i18-분류-규칙-되돌리기) | 분류 규칙 되돌리기 | Gateway (`TX-04`) | `REVIEW` |
 | [`FIN-I19`](#fin-i19-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
+| [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
+
+FIN-I20은 원격 매장 온보딩 작업에 배정돼 있어 건너뛴다. 내부 동기 버전 생성·FIN-I01과
+비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
 
 ---
 
@@ -65,10 +69,13 @@ GET /internal/twins/{businessId}/versions/{twinVersion}
 
 | 항목 | 내용 |
 |---|---|
-| `businessId` | 외부 계약의 사업장 공개 ID(String) |
+| `businessId` | 내부 숫자 사업장 ID(long). `X-Business-Id`와 일치해야 함 |
 | `twinVersion` | **버전 번호** (`version_no`). 내부 PK가 아니다 — 아래 참조 |
 
 Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 허용하지 않는다. 실행 시점에 최신 버전을 다시 해석하면 접수 Snapshot과 다른 Twin으로 계산될 수 있기 때문이다.
+
+이 FIN-I01은 common §13의 인증된 내부 호출이다. 실제 Controller/Response와 기존 소비자는
+숫자 businessId/storeId를 사용한다. 공개 TWIN API의 `biz_`/`store_` 문자열 ID 계약을 바꾸지 않는다.
 
 헤더: `X-User-Id`·`X-Business-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
 
@@ -89,7 +96,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 |---|---|---|
 | twinVersionId | Financial 내부 PK. **Simulation이 그대로 저장한다** | number |
 | versionNo | 버전 번호. **계약의 `twinVersion`이 이 값이다** | number |
-| businessId / storeId | 범위의 공개 ID. 내부 PK를 노출하지 않는다 | string |
+| businessId / storeId | 인증된 내부 호출 범위의 숫자 ID. 공용 Twin의 storeId는 생략 | number |
 | asOf | 시작 잔액에 반영된 마지막 데이터 기준 시각. 첫 일별 버킷은 이 시각 이후 흐름부터 합산한다 | datetime |
 | sourceSyncedAt | 원자료 마지막 동기화 시각 | datetime |
 | confidenceLevel | Twin 신뢰 수준 | enum |
@@ -112,7 +119,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 | expectedFlows[].amount | 금액 (원 단위 정수) | number |
 | expectedFlows[].expectedAt | 예정 발생 시각 | datetime |
 | expectedFlows[].sourceType | 계산 가능한 비식별 출처 유형 | enum |
-| expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상. 실제 입금과 대사된 건은 `MATCHED` | enum |
+| expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상, `MATCHED` 제외. `UNKNOWN`·누락·미지원 상태는 미준비이며 미지급으로 간주하지 않음 | enum |
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
 | unmatchedSettlementCount | 미대사 정산 수 | number |
 
@@ -145,7 +152,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 |---|---|---|---|
 | monthToDate | 기준월 시작 잔액과 `asOf` 이전의 당월 실제 유입·유출 누적. 기준월 칸을 중복 없이 결합하는 근거 | object | **구현됨 (BE-018)** |
 | monthToDate.monthStartBalance / actualCashIn / actualCashOut | 원 단위 정수 | number | **구현됨** |
-| monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; | **내지 않는다 (BE-020 대기)** |
+| monthlyBaseline | 기준월 포함 12개 캘린더 월의 예상 매출·비용·현금 유입·유출과 적용 가정·신뢰 수준. 카드 효과를 적용하지 않은 값 | array&lt;object&gt; | **BE-020 고정 저장·조회 구현. 현재 원천은 부분 결과** |
 | debtSchedule | 부채 계정별 잔액·상환 조건. FR-TWIN-002의 부채가 12개월 유출로 반영되는 근거 | array&lt;object&gt; | **구현됨 (BE-006).** 원금·이자 분리는 제외 — 아래 |
 
 `monthToDate`는 확정 실적만으로 만들 수 있어 BE-018이 구현했다. 산출은 이렇다.
@@ -153,7 +160,37 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 - `actualCashIn` / `actualCashOut` — Twin 버전 안의 흐름 중 `flow_status='OBSERVED'` 이고 `affects_cash_balance=true` 이며 `category<>'INTERNAL_TRANSFER'` 인 것을 기준월 1일 00:00(KST)부터 `asOf`까지 방향별로 합산. POS 매출은 `affects_cash_balance=false`라 여기서 빠진다 (BR-001)
 - `monthStartBalance` — `currentCashBalance - actualCashIn + actualCashOut`. 과거 잔액 스냅샷을 보관하지 않아 현재 잔액에서 당월 실적을 되돌린다. 당월 실적이 모두 잡혀 있으면 정확하고 누락이 있으면 그만큼 어긋난다
 
-`monthlyBaseline`을 **내지 않는 이유**는 그 12칸이 기준월 포함 **앞으로의** 12개월(FR-TWIN-007)이라 실적이 아니라 전망이기 때문이다. 전망 규칙(추세·계절성)은 FR-TWIN-012이고 BE-020 업무다. 0으로 채우면 `debtBalance` 0과 같은 함정이고, `null` 요소를 넣으면 Simulation의 `MonthlyGoals.of`가 `Objects.requireNonNull(baselineRevenue.get(i))`에서 실패한다. 그쪽 설계가 "없으면 목표를 만들지 않는다 — 0원·추정으로 채우지 않는다"이므로 **필드를 아예 내지 않고 사유를 `limitations`에 적는다.**
+BE-020은 버전 생성 트랜잭션에서 입력과 출력 JSON을 한 번 저장한다. GET은 저장된 결과만 읽고 구버전에는 현재 자료를 소급하지 않는다. 관측 영업일 매출 근거가 있으면 기준월 포함 연속 12개를 제공하고, 근거가 없거나 레거시 버전이면 `monthlyBaseline`은 생략한다. 실제 0원 관측은 근거가 없는 상태와 다르다.
+
+**BE-020 추가 전송 계약 (2026-09-16, 팀 REVIEW 유지)**
+
+| 필드 | 실제 전송 형식·의미 |
+| --- | --- |
+| forecastBasis | `asOf`, `baseMonth`, `modelVersion`, `assumptionVersion`, `trainingPeriod{from,through}`, `model`, `validation`, `selectionReason`, `sourceScope`, `dataQuality`, `limitations` |
+| forecastBasis.dataQuality | `revenueCoverage`, `costCoverage`, `cashCoverage`: AVAILABLE/INCOMPLETE; `currentMonthComplete`: 실제 원천의 당월 수집 완전성 |
+| forecastBasis.validation | 후보별 `model`, `folds[{month,actualRevenue,predictedRevenue,trainingFrom,trainingThrough}]`, `mae`, `wape`. WAPE는 비율이며 분모가 0이면 생략 |
+| monthlyBaseline[] | `month`(YYYY-MM), `revenue`, `cost`, `cashIn`, `cashOut`, `remainingCashIn`, `remainingCashOut`, `dataStatus{revenue,cost,cash}`, `confidence`, `assumptions`(적용 비용 구성 ID) |
+| costComponents[] | `componentId`, `driver`(REVENUE/FIXED), `category`, `amount` 또는 `rate`, `effectiveFrom`, `effectiveTo`, `source`(USER_APPROVED/CONFIRMED_RECURRING) |
+| baselineOperatingExpenseMonthly[] | `month`, `amount`, `dataStatus`, `componentIds`, `excludedComponentIds`. 매출 예상이 있으면 동일 12개월 순서 |
+
+금액은 원 정수이고 비율은 소수다. 당월 `cashIn=monthToDate.actualCashIn+remainingCashIn`, `cashOut=monthToDate.actualCashOut+remainingCashOut`이며 이후 월은 전체=잔여다. 각 준비 상태는 독립적이고 부족 사유 문장을 파싱하지 않는다. cash=INCOMPLETE이면 숫자가 있어도 월별 현금 실행을 거절한다. revenue/cost/운영비 분모의 INCOMPLETE는 각 목표·비용 지표를 미산출로 두며, 현금 입력이 완전한 실행까지 그 이유만으로 거절하지 않는다.
+
+현재 POS 스키마에는 모든 채널·일중 수집 완전성 근거가 없어 전망 매출은 INCOMPLETE/LOW다. 원천/매장/일자/결제수단을 고정하고 동일 매장/일자/결제수단 중복은 한 번만 사용하며 값이 충돌하면 모호한 그룹을 제외한다. POS와 배달의 중첩이 확인되지 않아 관측 POS만 사용한다. 계좌 입금을 매출로 더하지 않는다. 제외된 POS와 일회성이 포함된 날짜는 미래 학습에서 제외하고 일회성의 실제 관측값은 고정 입력에 보존한다. `knownAt`은 수신뿐 아니라 포함한 값·사용자 분류의 최신 변경 시각을 반영한다.
+
+동일 값 POS 파일 재수신은 importer가 기존 행을 갱신하지 않아 인지 시각과 버전 hash가 그대로다.
+실제 값의 수정은 최신 인지 시각을 보존하여 과거 검증 fold에 미래 정보를 섞지 않는다.
+
+월간 확정 반복비와 효력 기간이 있는 USER_APPROVED MATERIAL_COST_RATE/RATE만 지원하며 원승인 ID·버전·사용자·시각·값은 내부 입력 JSON에 보존한다. `assumptionVersion`은 가정·정산 조건 내용의 SHA-256(없으면 none)으로 같은 ID의 변경값도 구별한다. 겹치는 가정은 임의 선택하지 않는다. USER_INPUT·계절성 텍스트·미지원 가정은 적용하지 않는다. 한 원가율은 전체 비용 확인이 아니다. 부채 잔액·상환 조건은 별도 `debtSchedule`에 고정되지만 세금·상환금의 월별 지급 완전성·비용 지급 시점·당일 지급 여부·미래 채널별 정산을 증명하지 못하므로 비용/현금/운영비 분모 총액은 null(키 생략)/INCOMPLETE다. 승인 정산율은 차감률이며 순정산을 다시 수수료 차감하지 않는다.
+
+V14의 고정 `source_type`과 V17의 고정 `reconciliation_status`만 예정 흐름 조회에 사용한다. 출처가 없는 레거시는 기존 409 TWIN_NOT_READY를 유지한다. 상태가 없으면 UNKNOWN이다. PENDING/UNMATCHED 예정에 다른 대사 증거가 없을 때만 UNMATCHED, MATCHED는 제외, 부분 대사는 UNKNOWN이다. 일별 소비자도 UNKNOWN을 확정 미지급으로 계산하면 안 된다.
+
+예시(첫 월만 발췌, 실제 배열은 12개):
+
+```json
+{"monthlyBaseline":[{"month":"2026-09","revenue":3000,"dataStatus":{"revenue":"INCOMPLETE","cost":"INCOMPLETE","cash":"INCOMPLETE"},"confidence":"LOW","assumptions":[]}],"baselineOperatingExpenseMonthly":[{"month":"2026-09","dataStatus":"INCOMPLETE","componentIds":[],"excludedComponentIds":[]}]}
+```
+
+동일 트랜잭션의 INITIAL_SYNC는 실제 storeId가 있는 경우 INITIAL_REPORT를 저장한다. 명시적 애플리케이션 DIAGNOSIS도 같은 고정 결과를 사용하며 버전/유형당 한 행이다. 분석은 당월+11개월, 완료 비교는 직전 12개월로 분리한다. 관측 현금 거래 건수·미분류·실제 입출금과 현재 잔액을 구분하고, 완료·완전 월만 평균 분모로 삼는다. 현재 자료의 적격 월 수는 0, 평균·남은 고정비·세금 준비금·사용 가능 현금은 미산출이다. 공개 보고서는 후속 [FIN-I21~27](twin-public.md)과 [부분 결과 계약](../twin-public-partial.md)을 따르며, 이 FIN-I01 내부 계약 자체가 공개 위험 계산을 제공하는 것은 아니다. BE-019의 자동 갱신·재평가 기본 비활성은 유지한다.
 
 ### `debtSchedule` (2026-09-16, S15P21A308-238 / BE-006)
 
@@ -176,7 +213,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 
 `rateType`·`remainingMonths`·`prepaymentFeeRate`는 **내지 않는다.** `NormalizedLoanAccount`에 필드 자체가 없어 제공자가 주지 않는다.
 
-**원금·이자 분리를 내지 않는다.** 상환 방식별 상각 규칙이 계약에 없고 `repaymentType`이 enum이 아닌 자유 문자열(대출은 `null`, 마이너스통장은 제공자 원문, Seed는 `"원리금균등"`)이라 방식별로 나눌 근거가 없다. 반올림 규칙도 정해진 것이 없다 — Seed 골든의 `calculation-notes.md`에 있는 식은 INF-003의 모델이지 제품 규칙이 아니다. **12개월 전개는 `monthlyBaseline`을 만드는 BE-020이 같은 서비스 안에서 한다** (`OQ-031`로 소유가 Financial로 확정됐다). 잔액·이율·월 상환액이 그 입력이다.
+**원금·이자 분리를 내지 않는다.** 상환 방식별 상각 규칙이 계약에 없고 `repaymentType`이 enum이 아닌 자유 문자열(대출은 `null`, 마이너스통장은 제공자 원문, Seed는 `"원리금균등"`)이라 방식별로 나눌 근거가 없다. 반올림 규칙도 정해진 것이 없다 — Seed 골든의 `calculation-notes.md`에 있는 식은 INF-003의 모델이지 제품 규칙이 아니다. **12개월 전개의 소유자는 `monthlyBaseline`을 만드는 BE-020**이다 (`OQ-031`로 Financial 소유 확정). 다만 현재 구현은 상환 방식·지급 일정 완전성이 없는 값을 임의 전개하지 않는다. 부채 조건 제공과 12개월 현금 예상 완성은 다르다.
 
 **버전에 고정된다.** `financial_twin_version.debt_snapshot`(V16)을 읽고 현재 `loan_account`를 다시 읽지 않는다 (FR-TWIN-004). V14의 `account_balance_snapshot`이 현금의 구성 내역을 얼리는 것과 대칭이다.
 
@@ -185,24 +222,30 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 **`null` 필드는 직렬화되지 않는다 (2026-09-15, BE-018 확인)**
 
 Financial 은 `default-property-inclusion: non_null` 이다 (`application.yml`). 값이 `null` 인
-필드는 응답에 **키 자체가 없다.** 이 계약에서 실제로 빠지는 것 둘이다.
+필드는 응답에 **키 자체가 없다.** 아래 항목 및 미확인 예상 금액이 해당한다.
 
 | 필드 | 언제 빠지나 | 뜻 |
 |---|---|---|
 | `storeId` | 사업자 공용 Twin (`store_id IS NULL`, OI-040) | 매장 귀속이 아니다. 오류가 아니다 |
+| `forecastBasis` 등 추가 필드 | V17 이전 기본 예상 미저장 버전 | 현재 자료로 backfill하지 않음 |
+| `monthlyBaseline` | 관측 매출 학습 근거 없음 | 가짜 12개 0원 예상으로 대체하지 않음 |
+| `cost`/현금 금액/분모 `amount` | 해당 dataStatus=INCOMPLETE | 누락은 0원이 아님 |
 | `debtBalance` | **연결된 부채 소스가 없을 때** (BE-006) | "모른다" 다. 소스가 있고 부채가 0건이면 `0` 이고 뜻이 다르다 |
 | `debtSchedule` | 근거가 없거나 V16 이전 버전 | 위 `debtSchedule` 절 참고. 빈 배열과 뜻이 다르다 |
 
-`RestTwinSnapshotClient` 는 `storeId` 를 호출 인자로 갖고 있고 응답 본문에서 읽지 않으므로
-현재 소비자에는 영향이 없다. 값의 부재를 "없음(0)" 으로 읽지 않도록 `limitations` 를 함께 본다.
+레거시 경로(응답에 `monthlyBaseline` 이 없는 경우)의 `RestTwinSnapshotClient` 는 `storeId` 를
+호출 인자로만 사용하고 응답 본문에서 읽지 않는다. 새 월별 기준선 경로에서는 요청의 숫자
+`businessId`·`storeId` 와 응답의 같은 필드를 정확히 일치시켜야 하며, 누락·불완전 값을 `0` 이나
+기타 기본값으로 대체하지 않는다. 월별 가용성·품질의 기계 판정은 구조화된 `dataStatus`·
+`dataQuality` 를 사용하고, `limitations` 는 사람이 읽는 설명으로 함께 본다.
 
 **`limitations` 문구 규칙 (2026-09-15, BE-018 — 임의 기본값)**
 
 계약은 `array<string>` 타입만 정하고 문구 규칙이 없다. BE-018이 아래를 정했다.
 
 - 사람이 읽는 문장이다. 기계 판정에 쓰지 않는다 — 그럴 값이면 코드를 따로 둔다
-- **비었거나 0인 자리마다 사유를 한 줄씩 넣는다.** 0과 빈 배열이 "없다"인지 "아직 못 만든다"인지를 구분해 주는 것이 이 배열뿐이다. Simulation은 Financial의 javadoc을 볼 수 없다
-- 현재 실리는 사유 — 예정 흐름 없음(BE-015 미반영) · 미대사 수 0의 의미 · 월별 전망 미제공(BE-020) · 반복 흐름 없음(OI-053) · 신뢰 수준 LOW(FR-TWIN-008) · 부채 관련 넷(아래)
+- **비었거나 0인 자리마다 사유를 한 줄씩 넣는다.** BE-020 전망은 구조화된 dataStatus/dataQuality를 함께 제공한다. 기존 설명 문구만으로 기계 판정하지 않는다.
+- 현재 실리는 사유 — 예정 흐름 없음 · 미대사 수 0의 의미 · 월별 전망 미제공/부분 제공 · 반복 흐름 없음(OI-053) · 신뢰 수준 LOW(FR-TWIN-008) · 부채 관련 넷(아래)
 
 **부채 관련 문구 (2026-09-16, BE-006)** — 넷 중 하나 이상이 실린다. 앞의 셋은 배타적이다.
 
@@ -217,8 +260,8 @@ Financial 은 `default-property-inclusion: non_null` 이다 (`application.yml`).
 {
   "twinVersionId": 4417,
   "versionNo": 18,
-  "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",
-  "storeId": "str_01JAV8Q3M7XKPZ9WY2RTBCDEG",
+  "businessId": 101,
+  "storeId": 201,
   "asOf": "2026-09-01T09:00:00+09:00",
   "sourceSyncedAt": "2026-09-01T08:55:00+09:00",
   "confidenceLevel": "HIGH",
@@ -263,7 +306,7 @@ Simulation은 접수 Snapshot의 `baseDate`를 계산 기준일로 사용하고 
 - [ ] 필수 헤더가 없으면 `401`이다
 - [ ] 응답에 계좌번호·거래 상대방 실명이 없다
 - [ ] 금액이 원 단위 정수고 시각에 `+09:00` offset이 있다
-- [ ] 공개 `businessId`·`storeId`, 안정적인 `flowId`, 반복 규칙 효력 구간과 예정 흐름 대사 상태가 반환된다
+- [ ] 내부 숫자 `businessId`·`storeId`, 안정적인 `flowId`, 반복 규칙 효력 구간과 예정 흐름 대사 상태가 반환된다
 - [ ] 대사된 `EXPECTED`와 실제 `OBSERVED`가 중복 계산되지 않고 `asOf` 이전 흐름이 시작 잔액에 재반영되지 않는다
 - [ ] 신뢰 수준과 구조화된 `limitations`가 함께 반환된다
 - [ ] 확정 Twin이 없으면 `409`다 (빈 Snapshot을 만들지 않는다)

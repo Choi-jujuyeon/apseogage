@@ -250,9 +250,10 @@ public class OperatingProfileService {
 			}
 		}
 
-		// baselineRevenue·baselineOperatingExpense 는 프로덕션에서 항상 null 이다(OQ-031).
+		// Use the version's frozen denominators; incomplete denominators stay unavailable.
 		GoalEvaluation goalEvaluation = OptimizationJobExecutor.evaluatePlacement(
-				resolved, projections.monthly(), command.policy(), null, null);
+				resolved, projections.monthly(), command.policy(),
+				projections.baselineRevenue(), projections.baselineOperatingExpense());
 
 		List<Placement> placements = cards.stream()
 				.filter(c -> "AUTO_PLACED".equals(c.scheduleMode()))
@@ -286,7 +287,8 @@ public class OperatingProfileService {
 		AutoPlacementSearch.Result result;
 		try {
 			result = OptimizationJobExecutor.run(
-					cards, projections.monthly(), command.policy(), null, null,
+					cards, projections.monthly(), command.policy(),
+					projections.baselineRevenue(), projections.baselineOperatingExpense(),
 					DEFAULT_TOLERANCE, deadline, clock);
 		} catch (OptimizationJobExecutor.NoSearchableVariableException e) {
 			throw new BusinessException(ErrorCode.NO_SEARCHABLE_VARIABLE);
@@ -298,9 +300,10 @@ public class OperatingProfileService {
 				: firstAssignments(result.rankedMaxRevenueCandidates(), c -> c.assignments());
 
 		// 후보가 없으면 null 이다. 그래도 저장은 먼저 한다 — 422 로 끝나는 실행도 감사 기록은 남는다.
-		// baselineRevenue·baselineOperatingExpense 는 프로덕션에서 항상 null 이다(OQ-031).
+		// Winner evaluation uses the identical Snapshot values supplied to search.
 		GoalEvaluation goalEvaluation = OptimizationJobExecutor.evaluateWinner(
-				cards, winningAssignments, projections.monthly(), command.policy(), null, null);
+				cards, winningAssignments, projections.monthly(), command.policy(),
+				projections.baselineRevenue(), projections.baselineOperatingExpense());
 
 		String publicId = persistTrackA(command, version, projections, cards, result, goalEvaluation);
 
@@ -374,17 +377,11 @@ public class OperatingProfileService {
 			}
 
 			Instant completedAt = clock.instant();
-			// BE-035 — Track A(동기)도 baselineRevenue·baselineOperatingExpense 가 항상 null 이라
-			// (OQ-031/OQ-036) selectForPersistence 의 계산 자체는 Track B 와 같다.
-			//
-			// 리뷰 M-3 — selectForPersistence 는 추천안·개선안 후보마다 evaluateWinner(Engine
-			// 재계산)를 다시 부른다. 프로덕션 기본값(baselineRevenue=null)에서는 정책이
-			// KEEP_RESERVE 일 때만 최대 11회(추천 1 + 개선안 최대 10, MAX_REVENUE 축은
-			// 항상 비어 있다)가 이 동기 응답(NFR-013 목표 10초, 현재 예산 60초) 시간에 더해진다.
-			// Spec 은 이 동기 경로의 지연 증가를 다루지 않았다 — 실측 후 필요하면 후보 저장을
-			// Track B(비동기) 전용으로 좁힐지 판단한다(수정 범위 밖, 사용자 결정 필요).
+			// Candidate persistence reevaluates each selected placement using the same frozen inputs.
+			// This synchronous work remains part of Track A's response latency.
 			List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
-					.selectForPersistence(cards, result, projections.monthly(), command.policy(), null, null);
+					.selectForPersistence(cards, result, projections.monthly(), command.policy(),
+							projections.baselineRevenue(), projections.baselineOperatingExpense());
 			String optimizationPublicId = new JdbcOptimizationRunRepository(dataSource).save(
 					job.getSimulationJobId(), version.versionId(), projections.twinVersionId(),
 					SimulationEngine.ENGINE_VERSION, result, startedAt, completedAt, CANDIDATE_STORAGE_LIMIT,

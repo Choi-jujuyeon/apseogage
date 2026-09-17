@@ -60,6 +60,8 @@ class TwinBasisReaderTest {
 	@BeforeEach
 	void setUp() {
 		jdbc.sql("DELETE FROM financial.financial_twin_cash_flow").update();
+		jdbc.sql("DELETE FROM financial.diagnostic_snapshot").update();
+		jdbc.sql("DELETE FROM financial.financial_twin_baseline").update();
 		jdbc.sql("DELETE FROM financial.financial_twin_version").update();
 		jdbc.sql("DELETE FROM financial.financial_twin").update();
 
