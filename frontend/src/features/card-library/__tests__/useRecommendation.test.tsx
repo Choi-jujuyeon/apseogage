@@ -130,3 +130,44 @@ describe('늦은 응답을 버린다', () => {
     expect(result.current.state.suggestions.map((s) => s.title)).toEqual(['두 번째'])
   })
 })
+
+describe('매장이 바뀌면 이전 결과는 내 것이 아니다', () => {
+  it('다른 매장으로 바뀌면 추천을 비운다 — STALE 로 남기지 않는다', async () => {
+    const recommender: CardRecommender = async () => answer()
+    const { result, rerender } = render({ recommender })
+    await act(async () => { await result.current.request() })
+    expect(result.current.state.status).toBe('AVAILABLE')
+
+    // 카드·효과·twinVersion 은 같고 매장만 다르다 — RecommendationKey 로는 구분되지 않는다.
+    rerender({ context: { ...context, storeId: 'store_2' }, recommender, title: '배달앱 입점', directEffects: [] })
+    await waitFor(() => expect(result.current.state.status).toBe('IDLE'))
+    expect(result.current.state.suggestions).toEqual([])
+  })
+
+  it('사업장이 바뀌어도 비운다', async () => {
+    const recommender: CardRecommender = async () => answer()
+    const { result, rerender } = render({ recommender })
+    await act(async () => { await result.current.request() })
+
+    rerender({ context: { ...context, businessId: 'biz_2' }, recommender, title: '배달앱 입점', directEffects: [] })
+    await waitFor(() => expect(result.current.state.status).toBe('IDLE'))
+  })
+
+  it('진행 중이던 이전 매장 요청은 끊어 반영하지 않는다', async () => {
+    let release: (value: RecommendationResult) => void = () => {}
+    const slow = new Promise<RecommendationResult>((resolve) => { release = resolve })
+    const recommender = vi.fn<CardRecommender>().mockImplementation(() => slow)
+
+    const { result, rerender } = render({ recommender })
+    act(() => { void result.current.request() })
+    expect(result.current.state.status).toBe('REQUESTING')
+
+    rerender({ context: { ...context, storeId: 'store_2' }, recommender, title: '배달앱 입점', directEffects: [] })
+    await waitFor(() => expect(result.current.state.status).toBe('IDLE'))
+
+    await act(async () => { release(answer()); await slow })
+    // 늦게 도착한 이전 매장 응답이 붙으면 안 된다.
+    expect(result.current.state.status).toBe('IDLE')
+    expect(result.current.state.suggestions).toEqual([])
+  })
+})

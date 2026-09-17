@@ -214,6 +214,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
             placement={currentPlacement} placementSource={placementSource} inputVersion={draft.revision}
             onPlacementChange={value => update({ placement: { ...value, basis: placementBasis, source: placementSource } })}
             draftName={draft.name} onManageDraft={() => setDraftDialog('manage')} recommendationContext={recommendationContext}
+            confirmedDirectEffects={pickState?.confirmedDirectEffects}
             onNext={start} executionBlocked={blocked} executionStatus={panel} onBack={() => setView('sim-type')} />}
         </SimulationExecution>
       },

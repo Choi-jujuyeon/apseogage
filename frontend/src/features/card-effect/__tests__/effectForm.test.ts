@@ -114,3 +114,27 @@ describe('기간이 빠진 효과를 막는다 (FR-SCN-014)', () => {
 		])
 	})
 })
+
+describe('오프셋은 첫 실행 월 기준 상대 월이다 (card-effect.md §startOffsetMonths)', () => {
+  it('화면의 절대 월을 첫 실행 기준으로 옮긴다', () => {
+    const input = rippleFormInput('up', side({ from: 5, to: 7 }), true, 3)
+    expect(input.startOffsetMonths).toBe('2')
+    // 기간은 차이값이라 기준이 바뀌어도 같다.
+    expect(input.durationMonths).toBe('3')
+  })
+
+  it('효과가 실행 월에 시작하면 0 이다 — 절대 인덱스를 그대로 보내지 않는다', () => {
+    expect(rippleFormInput('up', side({ from: 3, to: 5 }), true, 3).startOffsetMonths).toBe('0')
+  })
+
+  it('확정 초안의 오프셋도 상대 월이다', () => {
+    const result = confirmRippleSide('직원 채용', card({ anchorMonth: 2 }), 'up')
+    expect(result.error).toBeUndefined()
+    expect(result.draft?.startOffsetMonths).toBe(0)
+    expect(result.draft?.durationMonths).toBe(6)
+  })
+
+  it('기준을 주지 않으면 0 으로 보고 절대 월을 그대로 쓴다', () => {
+    expect(confirmRippleSide('직원 채용', card(), 'up').draft?.startOffsetMonths).toBe(2)
+  })
+})

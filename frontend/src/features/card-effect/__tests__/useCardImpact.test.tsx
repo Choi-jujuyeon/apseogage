@@ -130,3 +130,32 @@ describe('늦은 응답을 버린다', () => {
     expect(result.current.state.summary).toBe('두 번째')
   })
 })
+
+describe('매장이 바뀌면 이전 요약은 내 것이 아니다', () => {
+  it('다른 매장으로 바뀌면 요약을 비운다', async () => {
+    const summarizer: CardSummarizer = async () => answer()
+    const { result, rerender } = render({ summarizer })
+    await act(async () => { await result.current.request() })
+    expect(result.current.state.status).toBe('AVAILABLE')
+
+    rerender({ ...base, summarizer, context: { ...context, storeId: 'store_2' } })
+    await waitFor(() => expect(result.current.state.status).toBe('IDLE'))
+    expect(result.current.state.summary).toBeNull()
+  })
+
+  it('진행 중이던 이전 매장 요청은 끊어 반영하지 않는다', async () => {
+    let release: (value: CardImpactResult) => void = () => {}
+    const slow = new Promise<CardImpactResult>((resolve) => { release = resolve })
+    const summarizer = vi.fn<CardSummarizer>().mockImplementation(() => slow)
+
+    const { result, rerender } = render({ summarizer })
+    act(() => { void result.current.request() })
+    expect(result.current.state.status).toBe('REQUESTING')
+
+    rerender({ ...base, summarizer, context: { ...context, businessId: 'biz_2' } })
+    await waitFor(() => expect(result.current.state.status).toBe('IDLE'))
+
+    await act(async () => { release(answer({ summary: '이전 매장' })); await slow })
+    expect(result.current.state.summary).toBeNull()
+  })
+})

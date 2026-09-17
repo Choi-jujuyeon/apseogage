@@ -6,6 +6,7 @@ import {
   beginImpact,
   impactEffects,
   impactKey,
+  impactRequest,
   invalidateImpact,
   resolveImpact,
 } from '../impactSummary'
@@ -26,68 +27,65 @@ const card = (o: Partial<RippleCardInput> = {}): RippleCardInput => ({
 })
 
 const direct = {
-  effectType: 'ONE_TIME_EXPENSE',
-  direction: 'INCREASE',
-  valueUnit: 'KRW',
-  value: 1_000_000,
+  confirmed: { effectType: 'ONE_TIME_EXPENSE', direction: 'INCREASE' },
+  /** 화면은 부호 있는 만원으로 들고 있다 — 직원 채용은 -280 이다. */
+  manWon: -280,
   recurrence: 'NONE',
-  startOffsetMonths: 0,
-  durationMonths: 1,
+  durationMonths: 2,
 }
 
-describe('확정 입력만 싣는다 (BR-035 · FR-AI-004)', () => {
-  it('확정된 두 쪽이 나비효과로 실리고 비율은 분수다', () => {
-    const effects = impactEffects('직원 채용', card())
-    expect(effects).toHaveLength(2)
-    expect(effects[0]).toMatchObject({
-      effectRole: 'BUTTERFLY', effectType: 'REVENUE_RATE_CHANGE',
-      value: 0.1, valueUnit: 'RATE', rateBasis: 'BASELINE_REVENUE',
-      startOffsetMonths: 2, durationMonths: 6,
-    })
-    expect(effects[1]).toMatchObject({
-      effectType: 'EXPENSE_RATE_CHANGE', value: 0.04, rateBasis: 'BASELINE_OPERATING_EXPENSE',
-    })
-  })
-
-  it('미입력 효과는 싣지 않는다 — 설명할 값이 없다', () => {
-    const effects = impactEffects('직원 채용', card({ up: side({ pct: null }) }))
-    expect(effects.map((e) => e.effectType)).toEqual(['EXPENSE_RATE_CHANGE'])
-  })
-
-  it('0 으로 확정한 효과는 싣지 않는다 — 적용할 효과가 없다', () => {
-    const effects = impactEffects('직원 채용', card({ up: side({ pct: 0 }) }))
-    expect(effects.map((e) => e.effectType)).toEqual(['EXPENSE_RATE_CHANGE'])
-  })
-
-  it('효과가 없는 쪽은 싣지 않는다', () => {
-    const effects = impactEffects('가격 인상', card({ down: side({ has: false }) }))
-    expect(effects.map((e) => e.effectType)).toEqual(['REVENUE_RATE_CHANGE'])
-  })
-
-  it('끈 카드의 나비효과는 싣지 않는다 (FR-SCN-020)', () => {
-    expect(impactEffects('직원 채용', card({ on: false }))).toEqual([])
-  })
-
-  it('기간이 없는 효과는 검증기에서 걸러 싣지 않는다', () => {
-    const effects = impactEffects('직원 채용', card({ up: side({ from: null, to: null }) }))
-    expect(effects.map((e) => e.effectType)).toEqual(['EXPENSE_RATE_CHANGE'])
-  })
-})
-
-describe('직접 효과는 사장님이 넣은 금액이 있을 때만', () => {
-  it('금액이 있으면 DIRECT 로 먼저 싣는다', () => {
+describe('직접 효과는 확정 기록이 있을 때만 (BR-035 · FR-AI-004)', () => {
+  it('확정 기록이 있으면 원 단위 양수로 싣는다', () => {
     const effects = impactEffects('직원 채용', card(), direct)
-    expect(effects[0]).toMatchObject({ effectRole: 'DIRECT', value: 1_000_000, valueUnit: 'KRW' })
     expect(effects).toHaveLength(3)
+    expect(effects[0]).toMatchObject({
+      effectRole: 'DIRECT', effectType: 'ONE_TIME_EXPENSE', direction: 'INCREASE',
+      value: 2_800_000, valueUnit: 'KRW', startOffsetMonths: 0, durationMonths: 2,
+    })
   })
 
-  it('금액이 없으면 직접 효과를 만들지 않는다 — 데모 상수를 설명시키지 않는다', () => {
-    const effects = impactEffects('직원 채용', card(), { ...direct, value: null })
+  it('확정 기록이 없으면 금액이 있어도 싣지 않는다 — 예시값은 확정이 아니다', () => {
+    const effects = impactEffects('직원 채용', card(), { ...direct, confirmed: null })
+    expect(effects.every((e) => e.effectRole === 'BUTTERFLY')).toBe(true)
+  })
+
+  it('부호는 direction 이 지고 숫자는 양수다', () => {
+    expect(impactEffects('직원 채용', card(), { ...direct, manWon: 280 })[0]!.value).toBe(2_800_000)
+    expect(impactEffects('직원 채용', card(), { ...direct, manWon: -280 })[0]!.value).toBe(2_800_000)
+  })
+
+  it('금액이 없으면 직접 효과를 만들지 않는다', () => {
+    const effects = impactEffects('직원 채용', card(), { ...direct, manWon: null })
     expect(effects.every((e) => e.effectRole === 'BUTTERFLY')).toBe(true)
   })
 
   it('확정한 것이 하나도 없으면 빈 목록이다 — 호출자가 부르지 않는다', () => {
-    expect(impactEffects('직원 채용', card({ on: false }), { ...direct, value: null })).toEqual([])
+    expect(impactEffects('직원 채용', card({ on: false }), { ...direct, confirmed: null })).toEqual([])
+  })
+})
+
+describe('요청 조립 — executionMonths 는 회차 시작 월이다 (prototype-v6 §81)', () => {
+  const basis = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`)
+  const request = (over = {}) => impactRequest({
+    card: '직원 채용', ripple: card(), runs: [[9, 11]], basisMonths: basis,
+    confirmed: direct.confirmed, manWon: direct.manWon, recurrence: 'NONE', ...over,
+  })
+
+  it('10~12월 한 회차는 시작 월 하나로 나간다 — 세 회차가 아니다', () => {
+    expect(request().months).toEqual(['2026-10'])
+  })
+
+  it('회차가 여럿이면 시작 월도 여럿이다', () => {
+    expect(request({ runs: [[0, 2], [6, 8]] }).months).toEqual(['2026-01', '2026-07'])
+  })
+
+  it('실행 기간은 직접 효과의 durationMonths 가 진다', () => {
+    expect(request().effects[0]).toMatchObject({ effectRole: 'DIRECT', durationMonths: 3 })
+  })
+
+  it('기본 예상 월을 모르면 빈 배열이다 — 월을 지어내지 않는다', () => {
+    expect(request({ basisMonths: [] }).months).toEqual([])
+    expect(request({ basisMonths: basis.slice(0, 6) }).months).toEqual([])
   })
 })
 

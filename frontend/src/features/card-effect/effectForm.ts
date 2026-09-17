@@ -45,6 +45,12 @@ export interface RippleCardInput {
 	on: boolean
 	up: RippleSideInput
 	down: RippleSideInput
+	/**
+	 * 첫 실행 월 index. `from`·`to` 는 화면 전체 기준 절대 월이지만 계약의
+	 * `startOffsetMonths` 는 **기준 실행 월부터** 세는 상대 월이다 (`card-effect.md` §효과 필드).
+	 * 변환을 화면에 두면 계약 지식이 화면으로 샌다.
+	 */
+	anchorMonth?: number
 }
 
 /** 매출 쪽은 기본 예상 매출, 지출 쪽은 대상 운영비가 분모다 (BR-034). */
@@ -96,13 +102,16 @@ export function rippleFormInput(
 	side: RippleSide,
 	input: RippleSideInput,
 	confirmed: boolean,
+	anchorMonth = 0,
 ): RecommendationFormInput {
 	const months = input.from != null && input.to != null ? input.to - input.from + 1 : null
+	// 절대 월을 첫 실행 기준 상대 월로 옮긴다. 기간은 차이값이라 기준이 바뀌어도 같다.
+	const offset = input.from == null ? null : input.from - anchorMonth
 	return {
 		value: input.pct == null ? '' : String(input.pct),
 		direction: 'INCREASE',
 		rateBasis: SIDE_RATE_BASIS[side],
-		startOffsetMonths: input.from == null ? '' : String(input.from),
+		startOffsetMonths: offset == null ? '' : String(offset),
 		durationMonths: months == null ? '' : String(months),
 		confirmed,
 	}
@@ -116,7 +125,7 @@ export function confirmRippleSide(
 ): { draft: ConfirmedRecommendationDraft; error?: never } | { error: string; draft?: never } {
 	return confirmRecommendationDraft(
 		localSuggestion(card, side),
-		rippleFormInput(side, cfg[side], cfg.on),
+		rippleFormInput(side, cfg[side], cfg.on, cfg.anchorMonth ?? 0),
 	)
 }
 

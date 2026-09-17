@@ -73,6 +73,16 @@ export function useRecommendation({
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
 
+  /* 사업장·매장이 바뀌면 이전 결과는 `STALE` 이 아니라 **내 것이 아니다**. 흐리게 남기지 않고
+     비우고, 진행 중이던 요청도 끊는다 — 그러지 않으면 늦게 도착한 이전 매장 응답이
+     `requestId` 가 맞아 그대로 반영된다. 요청 경로와 근거가 사업장·매장에 묶여 있다.
+     `RecommendationKey`(카드·효과·twinVersion)에는 두 ID 가 없어 키 비교로는 걸리지 않는다. */
+  useEffect(() => {
+    pending.current?.abort()
+    pending.current = null
+    setState(IDLE_RECOMMENDATION)
+  }, [businessId, storeId])
+
   // 카드·효과·twinVersion 셋이 요청 컨텍스트다 (CARD-10 §4). 값으로 비교한다.
   const signature = JSON.stringify([presetId ?? title, directEffects, twinVersion ?? 0])
   const key = useMemo<RecommendationKey>(

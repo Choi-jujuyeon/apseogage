@@ -77,6 +77,15 @@ export function useCardImpact({
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
 
+  /* 사업장·매장이 바뀌면 이전 요약은 **내 것이 아니다**. 입력이 바뀐 `STALE` 과 다르므로
+     흐리게 남기지 않고 비우고, 진행 중이던 요청도 끊는다 — 늦게 도착한 이전 매장 응답이
+     `requestId` 가 맞아 그대로 반영되는 것을 막는다. */
+  useEffect(() => {
+    pending.current?.abort()
+    pending.current = null
+    setState(IDLE_IMPACT)
+  }, [businessId, storeId])
+
   const signature = JSON.stringify([card, effects, months])
   const key = useMemo(
     () => impactKey(card, effects, months),

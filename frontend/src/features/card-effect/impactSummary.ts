@@ -1,3 +1,4 @@
+import { WON_PER_MAN } from '@/shared/lib/money'
 import { RIPPLE_SIDES, confirmRippleSide, type RippleCardInput } from './effectForm'
 import type { CardImpactEffect, CardImpactResult } from './impactApi'
 
@@ -48,15 +49,20 @@ export const IDLE_IMPACT: ImpactState = {
   limitations: [],
 }
 
-/** 카드의 직접 효과. **사장님이 입력한 금액이 있을 때만** 넘긴다 — 데모 상수를 싣지 않는다. */
+/**
+ * 카드의 직접 효과.
+ *
+ * <p><b>확정 기록이 근거다.</b> 화면의 금액 맵은 프리셋 예시값(`SIM_MONEY`)으로 채워져 있어
+ * "값이 있다" 가 "사장님이 정했다" 를 뜻하지 않는다 — `simulation.tsx` 가 "예시 금액은 확정
+ * 효과가 아니다" 라고 적고, 사용자가 직접 편집을 확정했을 때만 `confirmed` 를 남긴다.
+ * 그 기록이 없으면 직접 효과를 싣지 않는다 (BR-035 · FR-AI-004).
+ */
 export interface DirectImpactInput {
-  effectType: string
-  direction: string
-  valueUnit: string
-  /** 원 단위 정수. `null` 이면 직접 효과를 싣지 않는다. */
-  value: number | null
+  /** 사용자가 편집을 확정했을 때만 있는 기록. 없으면 싣지 않는다. */
+  confirmed: { effectType: string; direction: string } | null
+  /** 화면이 들고 있는 **부호 있는 만원** 값. 계약은 원 단위 양수라 여기서 환산한다. */
+  manWon: number | null
   recurrence: string
-  startOffsetMonths: number
   durationMonths: number
 }
 
@@ -72,18 +78,20 @@ export function impactEffects(
 ): CardImpactEffect[] {
   const out: CardImpactEffect[] = []
 
-  if (direct && typeof direct.value === 'number' && Number.isFinite(direct.value)) {
+  if (direct?.confirmed && typeof direct.manWon === 'number' && Number.isFinite(direct.manWon)) {
     out.push({
       effectRole: 'DIRECT',
-      effectType: direct.effectType,
+      effectType: direct.confirmed.effectType,
       enabled: true,
       inputMode: 'DIRECT',
-      value: direct.value,
-      valueUnit: direct.valueUnit,
-      direction: direct.direction,
+      // 만원 → 원 정수. 부호는 direction 이 지므로 숫자는 양수다 (card-effect.md §direction).
+      value: Math.abs(direct.manWon) * WON_PER_MAN,
+      valueUnit: 'KRW',
+      direction: direct.confirmed.direction,
       valueOperation: 'DELTA',
       recurrence: direct.recurrence,
-      startOffsetMonths: direct.startOffsetMonths,
+      // 직접 효과는 실행 월에 발생한다 — 기준 실행 월이 0 이다.
+      startOffsetMonths: 0,
       durationMonths: direct.durationMonths,
     })
   }
@@ -113,6 +121,50 @@ export function impactEffects(
   }
 
   return out
+}
+
+export interface ImpactRequestInput {
+  card: string
+  ripple: RippleCardInput | null | undefined
+  /** `simRuns` 결과. `[시작, 끝]` 월 index 쌍이며 회차마다 하나다. */
+  runs: readonly (readonly number[])[]
+  /** 기본 예상 12개월의 `YYYY-MM`. 확인하지 못했으면 빈 배열이다. */
+  basisMonths: readonly string[]
+  confirmed: DirectImpactInput['confirmed']
+  manWon: number | null
+  recurrence: string
+}
+
+/**
+ * CARD-09 요청의 `effects` 와 `executionMonths` 를 만든다.
+ *
+ * <p><b>`executionMonths` 는 회차 시작 월 집합이다</b> (`prototype-v6.md` §81). 실행 기간
+ * 전체를 넣으면 10~12월 한 회차가 세 회차로 읽힌다. 지속 기간은 효과의 `durationMonths` 가 진다.
+ *
+ * <p>월 표기를 확인하지 못했으면 빈 배열이다 — 화면 라벨('9월')에는 연도가 없어 서버의
+ * 기간 가드가 대조할 수 없고, 없는 월을 지어내면 AI 가 그 월을 말한다.
+ */
+export function impactRequest({
+  card,
+  ripple,
+  runs,
+  basisMonths,
+  confirmed,
+  manWon,
+  recurrence,
+}: ImpactRequestInput): { effects: CardImpactEffect[]; months: string[] } {
+  const first = runs[0]
+  const effects = impactEffects(card, ripple, {
+    confirmed,
+    manWon,
+    recurrence,
+    durationMonths: first ? first[1]! - first[0]! + 1 : 1,
+  })
+  const months =
+    basisMonths.length === 12
+      ? runs.map((run) => basisMonths[run[0]!]).filter((m): m is string => !!m)
+      : []
+  return { effects, months }
 }
 
 /** 효과 목록을 키로 압축한다. 값·기간·기준이 바뀌면 다른 키다. */

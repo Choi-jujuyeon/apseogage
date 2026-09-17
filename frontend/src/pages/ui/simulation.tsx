@@ -8,7 +8,7 @@ import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
-import { impactEffects, rippleBlockers, useCardImpact } from '@/features/card-effect'
+import { impactRequest, rippleBlockers, useCardImpact } from '@/features/card-effect'
 import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, recurrenceOf, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
@@ -817,7 +817,7 @@ const LFASSET = A;
     return st || { low: 0, lowM: 0, end: 0, gain: 0 };
   };
 
-  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, recommendationContext = null }) {
+  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, recommendationContext = null, confirmedDirectEffects = null }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     const [mode, setMode] = React.useState(type === '최고 매출형' ? '최고 매출형' : '지키기형');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
@@ -901,7 +901,10 @@ const LFASSET = A;
         const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
         return { pct: c[sd].pct, from: r ? r[0] : null, to: r ? r[1] : null, has: a[sd].labels.length > 0 };
       };
-      return { on: !!c.on, up: sideOf('up'), down: sideOf('down') };
+      /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
+         features 가 절대 월을 상대 월로 옮기게 한다. */
+      const first = (prototypeWindow.simRuns(span, plans, n) || [])[0];
+      return { on: !!c.on, anchorMonth: first ? first[0] : 0, up: sideOf('up'), down: sideOf('down') };
     }, [rip, span, plans]);
     const ripBlockers = React.useMemo(
       () => rippleBlockers(Object.fromEntries(CARDS.map(n => [n, ripInputOf(n)]))),
@@ -928,24 +931,22 @@ const LFASSET = A;
       if (ripCard && !ripAdvice.unavailable) void askRipAdvice();
     }, [ripCard, ripAdvice.unavailable, askRipAdvice]);
 
-    /* CARD-09 요약에 보낼 확정 입력. 사장님이 넣은 금액이 있을 때만 직접 효과를 싣는다 —
-       SIM_MONEY 는 데모 상수라 요약에 넣으면 넣은 적 없는 금액을 AI 가 설명하게 된다 (BR-035). */
+    /* CARD-09 요약에 보낼 확정 입력.
+       직접 효과는 **확정 기록이 있을 때만** 싣는다. amounts 는 SIM_MONEY 예시값으로 차 있어
+       "값이 있다" 가 "사장님이 정했다" 가 아니다 (BR-035 · FR-AI-004). 단위 환산은 features 가 한다. */
     const ripImpact = React.useMemo(() => {
       if (!ripCard) return { effects: [], months: [] };
       const preset = presetIdOf[ripCard] ? findCardPreset(presetIdOf[ripCard]) : null;
-      const schema = preset && preset.directInputSchema;
-      const run = (prototypeWindow.simRuns(span, plans, ripCard) || [])[0];
-      const amount = amounts && amounts[ripCard];
-      const direct = schema && typeof amount === 'number' ? {
-        effectType: schema.effectType, direction: schema.direction, valueUnit: schema.valueUnit,
-        value: amount, recurrence: recurrenceOf(schema.effectType),
-        startOffsetMonths: 0, durationMonths: run ? run[1] - run[0] + 1 : 1
-      } : null;
-      /* 실행 월은 기본 예상에서 읽는다. 없으면 빈 배열 — 월을 지어내지 않는다. */
-      const all = prototypeWindow.rippleBasisMonths();
-      const months = run && all.length === 12 ? all.slice(run[0], run[1] + 1) : [];
-      return { effects: impactEffects(ripCard, ripInputOf(ripCard), direct), months };
-    }, [ripCard, ripInputOf, span, plans, amounts, presetIdOf]);
+      return impactRequest({
+        card: ripCard,
+        ripple: ripInputOf(ripCard),
+        runs: prototypeWindow.simRuns(span, plans, ripCard) || [],
+        basisMonths: prototypeWindow.rippleBasisMonths(),
+        confirmed: (confirmedDirectEffects && confirmedDirectEffects[ripCard]) || null,
+        manWon: amounts ? amounts[ripCard] : null,
+        recurrence: preset ? recurrenceOf(preset.directInputSchema.effectType) : 'NONE'
+      });
+    }, [ripCard, ripInputOf, span, plans, amounts, presetIdOf, confirmedDirectEffects]);
     const ripSummary = useCardImpact({
       context: recommendationContext,
       card: ripCard,
