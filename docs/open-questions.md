@@ -994,7 +994,7 @@ BR-002, BR-003, NFR-001
 
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **057**. **번호를 붙이기 전에 반드시
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **058**. **번호를 붙이기 전에 반드시
   `git fetch origin Develop && git show origin/Develop:docs/open-questions.md | grep '^## OQ-'`
   로 원격 최신 번호를 확인한다** — 로컬 사본만 보고 세면 겹친다. 2026-09-10·2026-09-16(두 번) 실제로
   겹쳤다.)
@@ -2263,3 +2263,37 @@ manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 �
 **반영해야 할 곳(결정 시)**: `frontend/src/pages/ui/simulation.tsx`(`applyRec`·`REC_DEFS`·`move`), `frontend/src/features/scenario-draft/previewPlacement.ts`(`validPreviewLayout`), `frontend/src/features/scenario-draft/executionSchedule.ts`(`executionStartIndexes`).
 
 **관련 Spec**: `docs/specs/2026-09-17-sim-when-type-steps-fe013.md`
+
+---
+
+## OQ-057 — 유형·배치 화면의 월말 보유 목표가 아직 하드코딩 샘플 매출로 돈다
+
+**상태**: `OPEN` (2026-09-17 제기, `FE-013` / `S15P21A308-306` — 박상은). 두 화면이 서로 다른 담당이라 **후속 이슈 하나로 함께** 처리할 대상이다.
+
+**관련 요구사항**: `FR-SCN-027`(지키기형은 **기본 예상 월매출** × 확인한 비율을 월말 현금 보유 목표로 사용한다), `BR-046`(월말 보유 목표 = max(사업장 최소 유지 희망 잔액, **기본 예상 해당 월 매출** × 확인한 비율)), `docs/FRONTEND_PROTOTYPE_CONTRACT.md` 공통 인수 기준 2·3.
+
+**문제**: `prototypeWindow.SALES_M` 은 `simulation-result.tsx:18` 의 **고정 12칸 배열**(`[1180, 1240, …]`, 만원)이다. 이것이 지금 두 화면의 목표 금액을 만든다.
+
+| 위치 | 쓰임 | 담당 |
+| --- | --- | --- |
+| `simulation.tsx:2281` (`SimType`) | `평균 387만원 · 달마다 남길 돈`, `적은 달 303만원 / 많은 달 459만원`, 막대 12개와 `그 달 예상 매출` 범례 | **FE-013 (306)** |
+| `simulation.tsx:860` (`SimPlace`) | 월말 보유 **목표선** `TGT = SALES × pct`, `매출의 N% 남기기` 판정, 월별 금액 표의 `남겨둘 목표` 열 | **FE-010 (300)** |
+| `diagnostics.tsx:407` | 진단 화면 표시 | FE-005 / FE-008 |
+
+즉 사장님이 보는 "달마다 남길 돈" 과 배치 화면의 목표선이 **가게 데이터가 아니다.** 공통 인수 기준 3 이 금지한 샘플 수치이고, CLAUDE.md §7 의 "화면의 모든 금액은 Engine 결과 또는 사용자 승인값으로 추적 가능해야 한다" 와도 어긋난다.
+
+**301 이 절반만 걷어냈다.** `docs/specs/2026-09-17-card-effect-modal-fe011.md` MR 1 이 **나비효과 분모**의 `SALES_M` 의존을 제거하고 `setRippleBasis`·`readRippleBasis`(`rippleBasis.ts`)로 기본 예상에서 읽게 했다. 같은 Spec 의 제외 범위가 "5단계 흐름·실행 월·운영 유형 — FE-013(306)", "SimPlace 배치·Preview — FE-010(300)" 이라고 적어 나머지를 두 이슈로 넘겼다. 주입 경로(`RIPPLE_BASIS.months[i].revenue`)는 이미 있고 **읽는 쪽만 남았다.**
+
+**왜 한쪽만 고치면 안 되는가**: `SimType` 만 실제 매출로 바꾸면 유형 화면은 "평균 X만원 남깁니다" 라고 하고 다음 단계 `SimPlace` 의 목표선은 다른 숫자가 된다. 같은 흐름의 두 화면이 어긋나는 것이 둘 다 샘플인 지금보다 나쁘다. (2026-09-17 사용자 결정 — 별도 이슈로 빼고 FE-010 과 함께 처리한다.)
+
+**함께 정해야 할 것**:
+
+1. **기본 예상을 확인하지 못했을 때의 표시.** 원본 프로토타입에 그 상태가 없다. 공통 인수 기준 2 는 "다른 이슈의 데이터가 없으면 원래 위치에 빈/로딩/실패 상태를 유지한다" 이고, `rippleBasis.ts` 는 이미 "없는 분모를 만들지 않는다 — `0` 으로 대체하지 않는다" 를 지킨다. 같은 규칙으로 금액 자리에 **미제공**을 표시할지, 유형 선택 자체를 막을지 정한다.
+2. **단위.** `SALES_M` 은 만원, `baseline.monthly[].revenue` 는 원 단위 정수다. 환산을 한 곳에 둔다.
+3. **`BR-046` 의 `최소 유지 희망 잔액` 항.** 지금 두 화면 어디에도 없다. 목표가 `max(희망 잔액, 매출×비율)` 이므로 실제 연결 시 함께 들어와야 한다.
+
+**추천**: `SimType` · `SimPlace` · (가능하면 `diagnostics`) 의 `SALES_M` 읽기를 **한 후속 이슈**에서 제거한다. 301 이 만든 `readRippleBasis` 를 그대로 쓰고 새 주입 경로를 만들지 않는다.
+
+**반영해야 할 곳(결정 시)**: `frontend/src/pages/ui/simulation.tsx`(`SimType`·`SimPlace`), `frontend/src/pages/ui/simulation-result.tsx`(`SALES_M` 정의), `frontend/src/pages/ui/diagnostics.tsx`, `docs/FRONTEND_PROTOTYPE_CONTRACT.md` FE-010·FE-013 행.
+
+**관련 Spec**: `docs/specs/2026-09-17-sim-when-type-steps-fe013.md` (§제외 범위), `docs/specs/2026-09-17-card-effect-modal-fe011.md` (MR 1)
