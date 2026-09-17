@@ -56,6 +56,11 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     const newPlanViews = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'];
     const readiness = useTwin(live && [...newPlanViews, 'saved', 'dash-plan', 'sim-empty'].includes(view));
     const canCreate = !live || readiness.simulationReady;
+    /* 나비효과 비율의 분모를 기본 예상에서 넣는다. 화면이 스스로 만들지 않는다 (BR-034).
+       없으면 null 을 넣어 미제공으로 떨어뜨린다 — 이전 매장의 분모가 남으면 안 된다. */
+    React.useEffect(() => {
+      prototypeWindow.setRippleBasis(readiness.data?.baseline ?? null);
+    }, [readiness.data]);
     const { draft, update, rename, reset } = usePreviewDraft(prototypeWindow.SIM_MONEY);
     const { picked, amounts, pickState, spans, autos, plans, simType, keepPct, placement } = draft.input;
     const [draftDialog, setDraftDialog] = React.useState(null);
