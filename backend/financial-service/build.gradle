@@ -36,11 +36,12 @@ tasks.register('baselineE2e', Test) {
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
 	useJUnitPlatform { includeTags 'baseline-e2e'; excludeTags 'external-write' }
-	['auth-service', 'gateway-api', 'financial-service', 'simulation-service'].each { module ->
+	(['auth-service', 'gateway-api', 'financial-service', 'simulation-service'] + (providers.gradleProperty('coreE2e').getOrElse('false') == 'true' ? ['notification-service'] : [])).each { module ->
 		def artifact = project(":${module}").tasks.named('bootJar')
 		dependsOn artifact
 		doFirst { systemProperty "baseline.e2e.jar.${module}", artifact.get().archiveFile.get().asFile.absolutePath }
 	}
+	systemProperty 'baseline.e2e.core', providers.gradleProperty('coreE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.seedAcceptance', providers.gradleProperty('seedPublicAcceptance').getOrElse('false')
 	systemProperty 'baseline.e2e.holdSeconds', providers.gradleProperty('baselineE2eHoldSeconds').getOrElse('0')
 	systemProperty 'baseline.e2e.output', layout.buildDirectory.dir('baseline-e2e').get().asFile.absolutePath

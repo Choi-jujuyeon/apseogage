@@ -92,6 +92,20 @@ class InternalSimulationResultControllerTest {
 	}
 
 	@Test
+	@DisplayName("QA-005-1 / E2E-13 — summary endingBalance equals final monthly balance, not day 30")
+	void summaryUsesTwelveMonthEndingBalance() throws Exception {
+		String resultId = completedResultId("summary-month-end");
+		var response = mockMvc.perform(get("/internal/simulation-results/{resultId}", resultId)
+				.param("businessId", String.valueOf(BUSINESS_ID))
+				.param("storeId", String.valueOf(STORE_ID)))
+				.andExpect(status().isOk()).andReturn();
+		JsonNode report = objectMapper.readTree(response.getResponse().getContentAsString());
+		JsonNode months = report.path("scenarioMonthly");
+		assertThat(months.size()).isEqualTo(12);
+		assertThat(report.path("summary").path("endingBalance").asLong())
+				.isEqualTo(months.get(11).path("endingBalance").asLong());
+	}
+	@Test
 	@DisplayName("SIM-02 — BASELINE(정책 없음) 결과 조회 시 16개 키가 채워지고 "
 			+ "operatingPolicy·goalEvaluation 은 정직하게 없다")
 	void reportReturnsTopLevelKeys() throws Exception {

@@ -15,7 +15,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
-import java.util.List;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -248,8 +247,8 @@ public class SimulationResult {
 		r.firstReserveBreachAt = startOfDay(d.firstReserveBreachAt());
 		r.reserveRecoveryAt = startOfDay(d.reserveRecoveryAt());
 
-		List<DailyLedger.Day> days = daily.days();
-		r.endingBalance = days.get(days.size() - 1).endingBalance().won();
+		// SIM-02 summary and saved history use the twelve-month ending balance.
+		r.endingBalance = summary.endingBalance().won();
 		r.riskVerdict = d.firstCashGapAt() != null ? "CASH_GAP"
 				: d.firstReserveBreachAt() != null ? "RESERVE_BREACH" : "SAFE";
 
