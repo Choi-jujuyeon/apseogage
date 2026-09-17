@@ -10,7 +10,7 @@ export function ComparisonChart({
   onSelect,
   showBaseline,
 }: {
-  months: ComparisonMonth[]
+  months: Pick<ComparisonMonth, 'month' | 'plan' | 'baseline' | 'actual'>[]
   selectedMonth: string
   onSelect: (month: string) => void
   showBaseline: boolean

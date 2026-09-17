@@ -277,7 +277,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 `GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}`
 
-> **구현 현황**: 이 공개 경로는 Gateway 프록시가 아직 없어 서빙되지 않는다. 현재 호출 가능한 것은 Simulation 내부 경로 `GET /internal/simulation-results/{resultId}` 하나이며, `businessId`·`storeId`를 **Query Parameter**로 받는다(공개 경로는 Path Parameter). QA·계약 검증은 내부 경로를 직접 호출한다.
+> **2026-09-17 / 303 구현**: `SimulationResultGatewayController`가 이 공개 GET을 제공한다. 인증된 사업장·매장 ID를 내부 숫자로 변환한 뒤 `GET /internal/simulation-results/{resultId}?businessId=...&storeId=...`를 호출하며 공개 필드만 반환한다. 실제 resultId 화면에 연결했고 미제공 수치는 유지한다. REVIEW 상태와 실제 서버 검증 여부는 [303 Spec](../../specs/2026-09-17-result-public-read-fe014.md)을 따른다.
 
 
 
@@ -289,6 +289,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
+| scenarioId | 저장 결과의 실제 원본 시나리오 공개 ID. 현재 초안을 추정하지 않고 계산 시 참조한 scenario_version에서 조회하며 RES-01 저장 대상에 사용한다. | string |
 | resultId/resultKind | 결과 ID와 결과 종류. 값 도메인은 `FINAL` \| `REEVALUATED` \| `PREVIEW` \| `BACKTEST` 4개이며(CLAUDE.md §14), **이 조회 경로로는 `FINAL`·`REEVALUATED`만 도달한다** — `PREVIEW`는 저장하지 않고(OQ-046) `BACKTEST`는 BT-02로 조회한다. **`resultKind`가 정식 이름이다** (2026-09-14 OQ-046 — 옛 이름 `runType`은 DB `simulation_run.run_type`(`BASELINE`/`SCENARIO`/…)과 값 도메인이 달라 혼동을 일으켰다. 이 필드가 담는 값은 `simulation_run.result_type`이다) | string/enum |
 | basis | 기준일·기준월·Twin·Scenario·Engine 버전. 하위 키는 `baseDate`·`baseMonth`·`twinVersion`·`scenarioVersion`·`engineVersion` 5개이며 SIM-03·DASH-01·TWIN-05와 대조하는 기준이다 | object |
 | verdict | 안전·주의·위험 판정과 근거. 하위 키는 `level`(`SAFE` \| `WARNING` \| `CRITICAL`)·`reason` 2개다 | object |
@@ -584,7 +585,7 @@ DASH-01의 `forecastSummary`는 이 응답의 `monthlyRisk`·`scenarioMonthly`�
 GET /api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/daily
 ```
 
-> **구현 현황**: 이 공개 경로는 Gateway 프록시가 아직 없어 서빙되지 않는다. 현재 호출 가능한 것은 Simulation 내부 경로 `GET /internal/simulation-results/{resultId}/daily` 하나이며, `businessId`·`storeId`를 **Query Parameter**로 받는다(공개 경로는 Path Parameter). QA·계약 검증은 내부 경로를 직접 호출한다.
+> **2026-09-17 / 303 구현**: `SimulationResultGatewayController`가 이 공개 GET을 제공한다. 권한 범위를 검증해 내부 쿼리 문맥으로 전달하며 from/to의 짝과 순서를 확인한다. 결과 화면은 일별 상세를 펼칠 때 저장된 전체 30일을 조회한다. REVIEW 상태는 유지한다.
 
 
 #### Path Parameter

@@ -148,6 +148,7 @@ public enum ErrorCode {
 	PREVIEW_RESULT_NOT_SAVABLE(HttpStatus.UNPROCESSABLE_ENTITY,
 			"미리보기 결과는 저장할 수 없습니다."),
 	/** AI-06 — 없거나 남의 사업장 결과. Simulation 의 같은 이름·같은 상태다. */
+	INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "조회 기간이 올바르지 않습니다."),
 	RESULT_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"계산 결과를 찾을 수 없습니다."),
 	/** AI-06 — PREVIEW 결과는 설명하지 않는다. 404 가 아니라 409 다 (결과는 있다). */
