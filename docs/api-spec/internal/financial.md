@@ -1020,3 +1020,13 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/classification-scope
 | `400` | `VALIDATION_ERROR` — `applyScope` 누락·미정의 |
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `TRANSACTION_NOT_FOUND` |
+
+## FE-013 scope 제한 Twin version reference — REVIEW
+
+SCN-03이 저장된 내부 base Twin 참조를 공개 버전 번호로 해석하기 위한 metadata 전용 조회다.
+`GET /internal/twin-version-references/{internalVersionId}`는 공통 trusted user/business/store
+헤더를 필수로 받는다. Financial 소유 `financial_twin_version`과 Twin의 business/store가
+정확히 일치하는 경우만 `{businessId,storeId,twinVersionId,versionNo}`(양의 정수)를 반환한다.
+누락·다른 business/store·매장 헤더 없음은 404다. readiness를 주장하거나 변경하지 않는다.
+Simulation은 외부 schema SQL을 실행하지 않으며 Gateway는 내부 PK를 공개하지 않는다.
+정식 FIN-I 번호/READY 합의는 별도다. [306 구현 계약](../../specs/2026-09-17-scenario-public-execution-fe013.md).

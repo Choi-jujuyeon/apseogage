@@ -1,0 +1,393 @@
+import { useState } from 'react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { renderPrototype } from '@/app/prototype/renderPrototype'
+import { useSession } from '@/features/auth'
+import { LiveScenarioEditor } from '../LiveScenarioEditor'
+const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
+const empty = {
+  scenarioId: 'scn_1',
+  name: '실제 계획',
+  status: 'DRAFT',
+  scenarioVersion: 1,
+  twinVersion: 3,
+  horizonMonths: 12,
+  cards: [],
+  operatingPolicy: null,
+}
+const preset = {
+  presetId: 'preset_hire',
+  actionType: 'HIRE_EMPLOYEE',
+  title: '서버 직원 채용',
+  icon: 'users',
+  category: 'STAFF',
+  kind: 'DECISION',
+  directInputSchema: {
+    effectType: 'RECURRING_EXPENSE',
+    valueUnit: 'KRW',
+    amountBasis: 'MONTHLY',
+    direction: 'INCREASE',
+    rateBasis: null,
+    required: true,
+    min: 0,
+    max: 1000000000,
+    defaultValue: null,
+  },
+  effectSchemas: [
+    {
+      effectRole: 'DIRECT',
+      effectType: 'RECURRING_EXPENSE',
+      required: true,
+      valueModes: ['DIRECT'],
+      valueUnit: 'KRW',
+      rateBasis: null,
+    },
+  ],
+  scheduleSchema: {
+    modes: ['USER_SELECTED', 'AUTO_PLACED'],
+    monthFormat: 'YYYY-MM',
+    nonContiguousAllowed: true,
+    runDurationMonths: { min: 1, max: 12 },
+  },
+  relatedPresetIds: [],
+  conflictPresetIds: [],
+}
+afterEach(() => {
+  cleanup()
+  useSession.getState().clear()
+  vi.unstubAllGlobals()
+})
+function open(initialView = 'sim-pick', simulationReady = true) {
+  useSession.getState().signIn(
+    {
+      accessToken: 'a',
+      refreshToken: 'r',
+      user: { userId: 'usr_1', nickname: '사장', email: null },
+    },
+    false,
+  )
+  function Harness() {
+    const [view, setView] = useState(initialView)
+    return (
+      <LiveScenarioEditor
+        scope={scope}
+        simulationReady={simulationReady}
+        twinVersion={3}
+        months={[
+          '2026-10',
+          '2026-11',
+          '2026-12',
+          '2027-01',
+          '2027-02',
+          '2027-03',
+          '2027-04',
+          '2027-05',
+          '2027-06',
+          '2027-07',
+          '2027-08',
+          '2027-09',
+        ]}
+        view={view}
+        onGo={setView}
+      />
+    )
+  }
+  return renderPrototype(<Harness />)
+}
+it('resumes live cards and saves confirmed amount before showing dated schedule; no preview money defaults', async () => {
+  let document: unknown = empty
+  const requests: RequestInit[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/card-presets'))
+        return Response.json({
+          content: [preset],
+          page: { number: 0, size: 100, totalElements: 1, totalPages: 1 },
+        })
+      if (url.endsWith('/cards') && init?.method === 'POST') {
+        requests.push(init)
+        const body = JSON.parse(String(init.body))
+        document = {
+          ...empty,
+          scenarioVersion: 2,
+          cards: [
+            {
+              ...body,
+              cardId: 'card_1',
+              status: 'INCOMPLETE',
+              effects: body.effects.map((e: unknown) => ({
+                ...(e as object),
+                effectId: 'effect_1',
+              })),
+              missingFields: ['executionMonths'],
+            },
+          ],
+        }
+        return Response.json({ cardId: 'card_1', scenarioVersion: 2 }, { headers: { ETag: '"2"' } })
+      }
+      if (url.includes('?status=DRAFT'))
+        return Response.json({
+          content: [{ scenarioId: 'scn_1' }],
+          page: { totalElements: 1, totalPages: 1 },
+        })
+      return Response.json(document, { headers: { ETag: '"2"' } })
+    }),
+  )
+  open()
+  await screen.findByText('서버 직원 채용')
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('—')
+  await userEvent.click(screen.getByTitle('금액 고치기'))
+  await userEvent.type(
+    screen.getByRole('textbox', { name: '서버 직원 채용 금액 (만원)' }),
+    '1.5{Enter}',
+  )
+  await userEvent.click(screen.getByRole('button', { name: '담기' }))
+  await userEvent.click(screen.getByRole('button', { name: /1장으로 시작/ }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '2026-10 시작' })).toBeInTheDocument(),
+  )
+  expect(requests).toHaveLength(1)
+  expect(JSON.parse(String(requests[0]?.body)).effects[0].value).toBe(15000)
+  expect(screen.getByRole('button', { name: /카드 배치하러 가기/ })).toBeDisabled()
+})
+it('requires discard confirmation and does not delete when the user keeps editing', async () => {
+  const deleted = vi.fn()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'DELETE') deleted()
+      const url = String(input)
+      if (url.includes('card-presets'))
+        return Response.json({
+          content: [],
+          page: { number: 0, size: 100, totalElements: 0, totalPages: 0 },
+        })
+      return url.includes('?status=')
+        ? Response.json({
+            content: [{ scenarioId: 'scn_1' }],
+            page: { totalElements: 1, totalPages: 1 },
+          })
+        : Response.json(empty, { headers: { ETag: '"1"' } })
+    }),
+  )
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: '새 계획' }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('초안 버리기')
+  await userEvent.click(screen.getByRole('button', { name: '계속 편집' }))
+  expect(deleted).not.toHaveBeenCalled()
+})
+
+it('persists canonical policy then previews and submits the exact saved version', async () => {
+  let version = 2
+  const writes: { url: string; body: any }[] = []
+  const months = Array.from(
+    { length: 12 },
+    (_, i) => `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('?status='))
+        return Response.json({
+          content: [{ scenarioId: 'scn_1' }],
+          page: { totalElements: 1, totalPages: 1 },
+        })
+      if (init?.method === 'PATCH') {
+        writes.push({ url, body: JSON.parse(String(init.body)) })
+        version++
+        return Response.json({ scenarioVersion: version })
+      }
+      if (url.endsWith('/preview'))
+        return Response.json({
+          resultKind: 'PREVIEW',
+          previewStatus: 'READY',
+          inputVersion: version,
+          scenarioVersion: version,
+          twinVersion: 3,
+          monthly: months.map((month) => ({ month, endingBalance: 12000, netCashFlow: -7000 })),
+        })
+      if (url.endsWith('/simulations')) {
+        writes.push({ url, body: JSON.parse(String(init?.body)) })
+        return Response.json({
+          jobId: 'job_1',
+          type: 'SIMULATION',
+          status: 'QUEUED',
+          scenarioVersion: version,
+          twinVersion: 3,
+        })
+      }
+      if (url.includes('/jobs/'))
+        return Response.json({
+          jobId: 'job_1',
+          type: 'SIMULATION',
+          status: 'RUNNING',
+          scenarioVersion: version,
+          twinVersion: 3,
+        })
+      return Response.json(
+        { ...empty, scenarioVersion: version },
+        { headers: { ETag: `"${version}"` } },
+      )
+    }),
+  )
+  open('sim-type')
+  await userEvent.click(await screen.findByRole('button', { name: /카드 배치하러 가기/ }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled())
+  expect(writes[0]?.body.operatingPolicy).toEqual({
+    profileType: 'KEEP_RESERVE',
+    reserveRatio: 0.3,
+    basis: 'BASELINE_REVENUE',
+    targetMetric: 'MONTH_END_CASH_BALANCE',
+    policyVersion: 'V6_20260908',
+  })
+  expect(screen.getAllByText('1.2').length).toBeGreaterThan(0)
+  await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
+  await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
+  await waitFor(() => expect(writes.some((w) => w.url.endsWith('/simulations'))).toBe(true))
+  expect(writes.at(-1)?.body).toEqual({ scenarioVersion: 3, twinVersion: 3, horizonMonths: 12 })
+})
+
+it('reads an existing draft but does not request preview or execute while readiness is false', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('?status=DRAFT'))
+      return Response.json({
+        content: [empty],
+        page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+      })
+    if (url.endsWith('/scenarios/scn_1')) return Response.json(empty, { headers: { ETag: '"1"' } })
+    throw Error(`Unexpected ${url}`)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  open('sim-place', false)
+  expect(await screen.findByText('실제 계획 · 저장된 초안')).toBeVisible()
+  expect(screen.getByRole('button', { name: '이 배치로 계산하기' })).toBeDisabled()
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/preview'))).toBe(false)
+})
+
+it('keeps live editor in one full-width column and blocks presets without an action mapping', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/card-presets'))
+        return Response.json({
+          content: [{ ...preset, actionType: null, title: '외주 활용' }],
+          page: { number: 0, size: 100, totalElements: 1, totalPages: 1 },
+        })
+      if (url.includes('?status=DRAFT'))
+        return Response.json({
+          content: [empty],
+          page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+        })
+      return Response.json(empty, { headers: { ETag: '"1"' } })
+    }),
+  )
+  open()
+  expect(await screen.findByRole('button', { name: '담기' })).toBeDisabled()
+  expect(screen.getByText(/입력한 내용은 다음 단계로 이동할 때 저장/)).toBeVisible()
+  expect(screen.getByText('실제 계획 · 저장된 초안').closest('.live-scenario-editor')).toHaveStyle({
+    flexDirection: 'column',
+    width: '100%',
+  })
+})
+
+it('shows no sample curve or cards while the actual placement preview is unavailable', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/preview')) return new Promise<Response>(() => {})
+      if (url.includes('?status=DRAFT'))
+        return Response.json({
+          content: [empty],
+          page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+        })
+      return Response.json(empty, { headers: { ETag: '"1"' } })
+    }),
+  )
+  open('sim-place')
+  expect(await screen.findByText('지금 계획을 계산하는 중이에요.')).toBeVisible()
+  expect(screen.getByRole('button', { name: '이 배치로 계산하기' })).toBeDisabled()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByText('직원 채용')).not.toBeInTheDocument()
+  expect(screen.queryByText('매장 리모델링')).not.toBeInTheDocument()
+})
+
+it('resumes separate stored cards from the same preset with names and amounts across back/forward navigation', async () => {
+  const cards = [1, 2].map((i) => ({
+    kind: 'DECISION',
+    scheduleMode: 'USER_SELECTED',
+    allowedMonths: [],
+    cardId: 'card_saved_' + i,
+    presetId: preset.presetId,
+    title: '저장 직원 ' + i,
+    category: 'STAFF',
+    actionType: 'EMPLOYEE_HIRING',
+    status: 'READY',
+    executionMonths: ['2026-10'],
+    runDurationMonths: 1,
+    locked: false,
+    effects: [
+      {
+        enabled: true,
+        inputMode: 'DIRECT',
+        effectId: 'effect_' + i,
+        effectRole: 'DIRECT',
+        effectType: 'RECURRING_EXPENSE',
+        valueUnit: 'KRW',
+        direction: 'INCREASE',
+        amountBasis: 'MONTHLY',
+        value: 2800000,
+        confirmedByUser: true,
+      },
+    ],
+  }))
+  const writes: { url: string; body: any }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/card-presets'))
+        return Response.json({
+          content: [preset],
+          page: { number: 0, size: 100, totalElements: 1, totalPages: 1 },
+        })
+      if (init?.method === 'PATCH') {
+        writes.push({ url, body: JSON.parse(String(init.body)) })
+        return Response.json({ scenarioVersion: 2 }, { headers: { ETag: '"2"' } })
+      }
+      if (init?.method === 'POST') throw Error('Must not create duplicate preset card')
+      if (url.includes('?status=DRAFT'))
+        return Response.json({
+          content: [empty],
+          page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+        })
+      return Response.json({ ...empty, cards }, { headers: { ETag: '"1"' } })
+    }),
+  )
+  open()
+  await screen.findByText('저장 직원 1')
+  expect(screen.getAllByTitle('금액 고치기')).toHaveLength(2)
+  for (const button of screen.getAllByTitle('금액 고치기')) expect(button).toHaveTextContent('280')
+  expect(screen.queryByText('card_saved_1')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '담기' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /2장으로 시작/ }))
+  await screen.findByRole('button', { name: /카드 배치하러 가기/ })
+  await userEvent.click(screen.getByRole('button', { name: /이전/ }))
+  await userEvent.click(await screen.findByRole('button', { name: /2장으로 시작/ }))
+  await screen.findByRole('button', { name: /카드 배치하러 가기/ })
+  expect(writes.map((w) => w.url.split('/').at(-1))).toEqual([
+    'card_saved_1',
+    'card_saved_2',
+    'card_saved_1',
+    'card_saved_2',
+  ])
+  expect(
+    writes.every((w) => w.body.effects[0].value === 2800000 && w.body.status !== 'INACTIVE'),
+  ).toBe(true)
+})

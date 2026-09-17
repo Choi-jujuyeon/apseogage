@@ -2589,3 +2589,19 @@ COMMENT ON TABLE simulation.business_commercial_profile IS '사업장의 상권 
 COMMENT ON COLUMN simulation.commercial_area_stat.store_count IS '동종업종 점포수. 평균의 분모. 0 또는 NULL 이면 평균을 만들지 않는다 — 0 으로 나누지도, 1 로 바꾸지도 않는다';
 COMMENT ON COLUMN simulation.commercial_area_stat.store_count_base_year_quarter IS '점포수의 기준 분기. 매출과 다를 수 있어 따로 둔다 — 다르면 답변 limitations 에 남긴다';
 COMMIT;
+
+-- FE-013 / SCN-02: Simulation-owned idempotent draft creation receipt (V26).
+-- V25 is reserved by the existing BE-020-1 baseline work; do not renumber applied migrations.
+CREATE TABLE simulation.scenario_draft_receipt (
+    user_id bigint NOT NULL,
+    business_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    idempotency_key varchar(128) NOT NULL,
+    request_hash char(64) NOT NULL,
+    scenario_public_id varchar(40) NOT NULL,
+    name varchar(160) NOT NULL,
+    twin_version_no bigint NOT NULL CHECK (twin_version_no > 0),
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (user_id,business_id,store_id,idempotency_key)
+);
+COMMENT ON TABLE simulation.scenario_draft_receipt IS 'SCN-02 creation receipt; replay retains original public ID and confirmed Twin version';

@@ -36,6 +36,7 @@ interface Props {
   binding?: SimulationRunBinding
   kind?: 'SIMULATION' | 'REEVALUATION'
   onPreview?: () => void
+  onOpenResult?: (resultId: string) => void
   children: (controls: ExecutionControls) => ReactNode
 }
 function ExecutionContent({
@@ -101,6 +102,7 @@ function readCommand(key: string): { key: string | null; error: boolean } {
 }
 
 function ConnectedExecution({
+  onOpenResult,
   binding,
   children,
   kind = 'SIMULATION',
@@ -335,7 +337,10 @@ function ConnectedExecution({
             </button>
           )}
           {ready && kind === 'SIMULATION' && (
-            <button type="button" onClick={() => setShowResult(true)}>
+            <button
+              type="button"
+              onClick={() => (onOpenResult ? onOpenResult(ready.id) : setShowResult(true))}
+            >
               계산 결과 보기
             </button>
           )}

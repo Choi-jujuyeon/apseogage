@@ -135,3 +135,25 @@ Sync·Import도 접수 성공 전에 복원 가능한 Job을 저장한다는 원
 문서 업무 ID INF-009(S15P21A308-255)는 Kafka/Outbox/Consumer 수신, BE-042(S15P21A308-269)는 접수/조회/멱등성/재시도/취소, INF-004(S15P21A308-254)는 Simulation·Optimization·재평가 Worker 실행, QA-009(S15P21A308-253)는 BACKTEST 접수 입력·실행·진행·결과에 연결한다.
 
 INF-004의 실행 설계·DB 영향·테스트 기준은 [INF-004 Spec](../specs/2026-09-09-inf-004-simulation-job-worker-execution.md)에 있다.
+
+## FE-013 공개 SIM/JOB adapter 보충 — REVIEW, 2026-09-17
+
+Public SIM-01은 scenarioVersion/twinVersion을 명시하고 horizon12 전체 카드를 실행한다.
+부분 includeCardIds는 현재 Worker 지원 전이므로 비어 있지 않으면 400이다.
+Gateway가 Auth StoreView의 정확한 매장 override/상속 minimumReserveAmount를 확인해
+내부 input.minimumReserve로 고정한다. 누락 금액을 0원 또는 사업장 기본값으로 대체하지 않는다.
+
+먼저 `POST /internal/scenarios/{scenarioId}/simulation-replays`로 durable key를 조회한다.
+body는 `{scenarioVersion,twinVersion,horizonMonths:12}`이며 Header는 인증된 numeric scope와
+Idempotency-Key다. 일치한 publicOperation=SIM01 영수증은200, 없음204, 내용 충돌409다.
+다른 requester/store는404다. 이 단계는 mutable StoreView/readiness/DRAFT 상태를 조회하지 않는다.
+새 요청만 `/internal/scenarios/{scenarioId}/simulations`로 위 body와 확인한 minimumReserve를
+보낸다. Simulation은 다시 replay를 확인한 뒤 작성자/현재 버전/활성 카드/readiness를 확인하고
+기존 Job+Outbox 원자 접수 경로를 사용한다. 202/200은 실제 저장된 IntakeResponse다.
+
+`GET /internal/public-simulation-jobs/{jobId}`는 private `{storeId,scenarioId,job:JobDetail}`이다.
+SIMULATION은 requester user/business, REEVALUATION은 정확한 undeleted SAVED/ACTIVE/ARCHIVED
+source scenario business/store로 제한한다. Gateway가 실제 store 접근권한을 추가 확인하고
+public businessId/storeId/scenarioId를 붙인다. `/retry` POST는 store header까지 검사한 뒤 기존
+재시도 서비스를 호출한다. 공개 JOB-01/03은 IMPORT/TWIN_BUILD의 JOB_NOT_FOUND에만 이 경로로
+넘어간다. 공개 오류 원문·내부 PK는 반환하지 않는다. JOB-02는 이번 adapter에 추가하지 않았다.

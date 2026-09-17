@@ -1,6 +1,7 @@
 // @ts-nocheck -- faithful controller migration; public component boundary is TypeScript.
 /* eslint-disable */
 import React from 'react'
+import { LiveScenarioEditor } from '@/features/scenario-draft/LiveScenarioEditor'
 import '@/entities/prototype-data'
 import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
@@ -52,7 +53,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
   ];
 
   /* One screen instance with its own local state — usable standalone or as a canvas frame */
-  function ScreenView({ view, onGo, live = true }) {
+  function ScreenView({ view, onGo, live = true, editorLive = live }) {
     const newPlanViews = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'];
     const readiness = useTwin(live && [...newPlanViews, 'saved', 'dash-plan', 'sim-empty'].includes(view));
     const canCreate = !live || readiness.simulationReady;
@@ -243,7 +244,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     };
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{live && newPlanViews.includes(view) ? <TwinPlanGate>{BARE[view].render()}</TwinPlanGate> : BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}
@@ -256,7 +257,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
-  export function PrototypeV7App() {
+  export function PrototypeV7App({ editorLive = true } = {}) {
     /* 주소창 #해시로 화면을 기억해요 */
     const KEYS = SCREENS.map(([k]) => k);
     const fromHash = () => {
@@ -312,7 +313,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
           flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
           zoom: scale
         }}>
-          <ScreenView view={view} onGo={go} live />
+          <ScreenView view={view} onGo={go} live editorLive={editorLive} />
         </div>
 
       </div>

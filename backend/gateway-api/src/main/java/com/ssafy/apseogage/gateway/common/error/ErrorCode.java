@@ -109,6 +109,7 @@ public enum ErrorCode {
 			"반복 거래 후보를 먼저 확인해 주세요."),
 	SCENARIO_DRAFT_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
+	NO_ACTIVE_CARD(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 카드를 추가해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
 	UNSUPPORTED_FILE_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),

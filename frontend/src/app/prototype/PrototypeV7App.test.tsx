@@ -9,7 +9,7 @@ import { PrototypeV7App } from './PrototypeV7App'
 // 로그인·회원가입 화면(FE-001-1)이 TanStack 뮤테이션을 쓰므로 앱과 같은 Provider 안에서 렌더한다.
 const mount = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
-    <PrototypeV7App />
+    <PrototypeV7App editorLive={false} />
   </QueryClientProvider>,
 )
 

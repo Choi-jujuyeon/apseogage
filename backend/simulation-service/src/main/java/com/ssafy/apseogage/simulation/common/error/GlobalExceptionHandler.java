@@ -13,6 +13,7 @@ import org.springframework.validation.BindException;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.UnsatisfiedServletRequestParameterException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -135,6 +136,11 @@ public class GlobalExceptionHandler {
 		return badRequest(details, request);
 	}
 
+    @ExceptionHandler(UnsatisfiedServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleUnmatchedParams(
+            UnsatisfiedServletRequestParameterException e, HttpServletRequest request) {
+        return badRequest(List.of(), request);
+    }
 	@ExceptionHandler(MissingServletRequestParameterException.class)
 	public ResponseEntity<ErrorResponse> handleMissingParam(
 			MissingServletRequestParameterException e, HttpServletRequest request) {

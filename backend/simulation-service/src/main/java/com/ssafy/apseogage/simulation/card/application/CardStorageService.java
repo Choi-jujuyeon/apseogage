@@ -58,11 +58,13 @@ public class CardStorageService {
     }
     @Transactional(readOnly=true)
     public Snapshot read(Scope scope, String scenarioId) {
+        versions.requireDraftOwner(scope.userId(),scope.businessId(),scope.storeId(),scenarioId);
         var version=versions.current(scope.businessId(),scope.storeId(),scenarioId,false);
         return snapshot(version.versionNo(),cards.findAll(version.versionId()));
     }
     @Transactional(readOnly=true)
     public Snapshot readVersion(Scope scope, String scenarioId, long version) {
+        versions.requireDraftOwner(scope.userId(),scope.businessId(),scope.storeId(),scenarioId);
         var found=versions.historical(scope.businessId(),scope.storeId(),scenarioId,version);
         return snapshot(found.versionNo(),cards.findAll(found.versionId()));
     }
@@ -100,6 +102,7 @@ public class CardStorageService {
         if (idempotencyKey==null || idempotencyKey.isBlank() || requestHash==null || requestHash.isBlank()) invalid();
         // 잠금을 먼저 잡는다. 멱등 조회가 이 잠금 안에 있어야 경합에서 진 쪽도 같은 답을 본다
         // (BusinessService.create 가 findByIdForUpdate 안에서 조회한 것과 같은 이유).
+        versions.requireDraftOwner(scope.userId(),scope.businessId(),scope.storeId(),scenarioId);
         var locked=versions.current(scope.businessId(),scope.storeId(),scenarioId,true);
         var replayed=idempotency.find(locked.scenarioId(),idempotencyKey);
         if (replayed.isPresent()) {
@@ -245,6 +248,7 @@ public class CardStorageService {
     }
     private Snapshot mutate(Scope scope,String scenarioId,long expectedVersion,String operatingPolicyJson,
             UnaryOperator<List<CardSnapshot>> edit) {
+        versions.requireDraftOwner(scope.userId(),scope.businessId(),scope.storeId(),scenarioId);
         var old=versions.current(scope.businessId(),scope.storeId(),scenarioId,true);
         if (old.versionNo()!=expectedVersion) throw new BusinessException(ErrorCode.VERSION_CONFLICT);
         if (!"DRAFT".equals(old.status())) invalid(); // Other lifecycle edits await BE-038/043 contract.

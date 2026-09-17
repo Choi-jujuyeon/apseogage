@@ -1,0 +1,106 @@
+import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
+import type { EditorScenario } from './scenarioEditorApi'
+export function cardCreateInput(preset: PublicCardPreset, amountMan: number | undefined) {
+  const schema = preset.directInputSchema
+  const value = amountMan == null ? NaN : Math.abs(amountMan) * 10000
+  if (
+    !preset.actionType ||
+    !Number.isSafeInteger(value) ||
+    schema.valueUnit !== 'KRW' ||
+    schema.amountBasis === 'UNRESOLVED' ||
+    schema.direction === 'NONE' ||
+    schema.min == null ||
+    schema.max == null ||
+    value < schema.min ||
+    value > schema.max
+  )
+    throw new Error('카드의 입력 기준과 직접 입력한 금액을 확인해 주세요.')
+  const recurring = schema.effectType.startsWith('RECURRING_')
+  return {
+    kind: preset.kind,
+    actionType: preset.actionType,
+    presetId: preset.presetId,
+    title: preset.title,
+    effects: [
+      {
+        effectRole: 'DIRECT',
+        effectType: schema.effectType,
+        enabled: true,
+        inputMode: 'DIRECT',
+        value,
+        valueUnit: 'KRW',
+        direction: schema.direction,
+        valueOperation: 'DELTA',
+        rateBasis: null,
+        scope: { type: 'STORE', referenceKey: null },
+        changeCause: 'USER_ESTIMATE',
+        costLink: null,
+        periodAnchor: 'EACH_EXECUTION',
+        startOffsetMonths: 0,
+        durationMonths: null,
+        recurrence: recurring ? 'MONTHLY' : 'NONE',
+        paymentTerms:
+          schema.effectType === 'ONE_TIME_EXPENSE'
+            ? { mode: 'LUMP_SUM', installmentMonths: 1, upfrontRate: 0 }
+            : null,
+        source: 'USER_INPUT',
+        confirmedByUser: true,
+      },
+    ],
+    scheduleMode: 'USER_SELECTED',
+    executionMonths: [],
+    allowedMonths: [],
+    runDurationMonths: null,
+    locked: false,
+  }
+}
+export type DatedPlans = Record<string, { starts: number[]; len: number }>
+export function timelineInput(draft: EditorScenario, months: string[], plans: DatedPlans) {
+  if (!months.length || months.some((m) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))
+    throw new Error('기준 연월을 확인해 주세요.')
+  const moves = Object.entries(plans).map(([cardId, p]) => {
+    if (
+      !draft.cards.some((c) => c.cardId === cardId) ||
+      !p.starts.length ||
+      !Number.isInteger(p.len) ||
+      p.len < 1 ||
+      p.starts.some((i) => !Number.isInteger(i) || i < 0 || i + p.len > months.length)
+    )
+      throw new Error('카드 시작 연월과 기간을 확인해 주세요.')
+    const occupied = new Set<number>()
+    for (const start of p.starts)
+      for (let i = start; i < start + p.len; i++) {
+        if (occupied.has(i)) throw new Error('같은 카드의 실행 기간이 겹쳐요.')
+        occupied.add(i)
+      }
+    return {
+      cardId,
+      scheduleMode: 'USER_SELECTED',
+      executionMonths: p.starts.map((i) => months[i]!),
+      allowedMonths: [],
+      runDurationMonths: p.len,
+    }
+  })
+  return {
+    expectedScenarioVersion: draft.scenarioVersion,
+    operatingPolicy: draft.operatingPolicy,
+    moves,
+  }
+}
+export function operatingPolicyInput(
+  current: EditorScenario['operatingPolicy'],
+  type: string,
+  percent: number,
+) {
+  if (type !== '최고 매출형' && (!Number.isFinite(percent) || percent < 10 || percent > 70))
+    throw Error('남겨둘 비율을 확인해 주세요.')
+  return {
+    ...(current ?? {
+      basis: 'BASELINE_REVENUE',
+      targetMetric: 'MONTH_END_CASH_BALANCE',
+      policyVersion: 'V6_20260908',
+    }),
+    profileType: type === '최고 매출형' ? ('MAX_REVENUE' as const) : ('KEEP_RESERVE' as const),
+    reserveRatio: type === '최고 매출형' ? null : percent / 100,
+  }
+}
