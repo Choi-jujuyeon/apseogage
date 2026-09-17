@@ -67,7 +67,8 @@ vi.mock('@/features/twin/useTwin', async (importOriginal) => {
 /**
  * `renderPrototype` 을 쓰지 않는다 — 그 헬퍼는 `designReadiness.test-fixture` 를 함께 불러오고,
  * 그 픽스처가 `useTwin` 을 `scope: undefined` 로 모킹한다. 여기서는 **맥락이 있는** 화면이
- * 필요하므로 같은 Provider 를 직접 감싼다.
+ * 필요하므로 같은 Provider 를 직접 감싼다. 카드 선택 UI의 CARD-09 조립을 검증하므로
+ * 저장형 초안 진입만 끈다. 실제 초안 저장 경로는 scenario-draft 테스트에서 검증한다.
  */
 const { PrototypeV7App } = await import('./PrototypeV7App')
 
@@ -80,7 +81,7 @@ const renderApp = () =>
         })
       }
     >
-      <PrototypeV7App />
+      <PrototypeV7App editorLive={false} />
     </QueryClientProvider>,
   )
 

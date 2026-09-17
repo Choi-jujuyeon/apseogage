@@ -75,6 +75,13 @@ class SimulationJobIntakeTest {
 
 	@BeforeEach
 	void reset() {
+		cleanFixtures();
+		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
+		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
+	}
+
+	@org.junit.jupiter.api.AfterEach
+	void cleanFixtures() {
 		jobs.deleteAll();
 		outbox.deleteAll();
 		// BE-034 — CardInputRejection 이 scenario_card 에 넣은 카드가 다른 테스트로 새지 않게 한다.
@@ -83,9 +90,6 @@ class SimulationJobIntakeTest {
 		jdbc.update("DELETE FROM simulation.scenario_card_execution_month");
 		jdbc.update("DELETE FROM simulation.scenario_card_allowed_month");
 		jdbc.update("DELETE FROM simulation.scenario_card");
-		// BR-020 — 접수가 이제 (business, store, scenarioPublicId, versionNo) 를 실제로 resolve 한다.
-		ScenarioVersionFixture.ensure(jdbc, BUSINESS_ID, STORE_ID, SCENARIO_ID, SCENARIO_VERSION);
-		ScenarioVersionFixture.ensure(jdbc, OTHER_BUSINESS_ID, STORE_ID, SCENARIO_ID_OTHER_BUSINESS, SCENARIO_VERSION);
 	}
 
 	private static final String SCENARIO_ID = "scn_01JAV8Q3M7XKPZ9WY2RTBCDEF";
@@ -100,6 +104,53 @@ class SimulationJobIntakeTest {
 				SimulationJobIntake.JobType.SIMULATION, SCENARIO_VERSION, TWIN_VERSION, Map.of(), key, "req-" + key, null, 953L);
 	}
 
+    @Autowired private com.ssafy.apseogage.simulation.run.application.SimulationJobRetry publicRetry;
+    @Test void retryOperationKeyCannotBeReplayedAsPublicSimulationIntake(){
+        var cmd=new IntakeCommand(BUSINESS_ID,STORE_ID,SCENARIO_ID,SimulationJobIntake.JobType.SIMULATION,
+            SCENARIO_VERSION,TWIN_VERSION,Map.of("horizonMonths",12,"minimumReserve",100L,"publicOperation","SIM01"),"original-public","trace",null,953L);
+        var original=intake.accept(cmd);
+        jdbc.update("UPDATE simulation.simulation_job SET status='FAILED',retryable=true,error_code='TWIN_SERVICE_UNAVAILABLE' WHERE public_id=?",original.jobId());
+        var retried=publicRetry.retry(BUSINESS_ID,original.jobId(),"public-retry-operation","trace");
+        assertThat(retried.jobId()).isNotEqualTo(original.jobId());
+        assertThatThrownBy(()->intake.replayPublicSimulation(953L,BUSINESS_ID,STORE_ID,SCENARIO_ID,SCENARIO_VERSION,TWIN_VERSION,12,"public-retry-operation"))
+            .isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+    }
+    @Test void publicReplayKeepsCapturedReserveAndSurvivesSavedStatus(){
+        var cmd=new IntakeCommand(BUSINESS_ID,STORE_ID,SCENARIO_ID,SimulationJobIntake.JobType.SIMULATION,
+            SCENARIO_VERSION,TWIN_VERSION,Map.of("horizonMonths",12,"minimumReserve",100L,"publicOperation","SIM01"),"public-replay","trace",null,953L);
+        var first=intake.accept(cmd);jdbc.update("UPDATE simulation.scenario SET status='SAVED' WHERE public_id=?",SCENARIO_ID);
+        try {
+            assertThat(intake.replayPublicSimulation(953L,BUSINESS_ID,STORE_ID,SCENARIO_ID,SCENARIO_VERSION,TWIN_VERSION,12,"public-replay").orElseThrow().jobId()).isEqualTo(first.jobId());
+            assertThatThrownBy(()->intake.replayPublicSimulation(954L,BUSINESS_ID,STORE_ID,SCENARIO_ID,SCENARIO_VERSION,TWIN_VERSION,12,"public-replay")).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(()->intake.replayPublicSimulation(953L,BUSINESS_ID,STORE_ID,SCENARIO_ID,SCENARIO_VERSION+1,TWIN_VERSION,12,"public-replay")).isInstanceOf(BusinessException.class);
+            assertThat(jobs.findByPublicId(first.jobId()).orElseThrow().getInput()).contains("100");
+        } finally {jdbc.update("UPDATE simulation.scenario SET status='DRAFT' WHERE public_id=?",SCENARIO_ID);}
+    }
+    @Test void canonicalReevaluationIsSharedOnlyWithItsPersistedSavedScenarioScope(){
+        jdbc.update("UPDATE simulation.scenario SET status='SAVED' WHERE public_id=?",SCENARIO_ID);
+        try {
+            var command=new IntakeCommand(BUSINESS_ID,STORE_ID,SCENARIO_ID,SimulationJobIntake.JobType.REEVALUATION,
+                SCENARIO_VERSION,TWIN_VERSION,Map.of("minimumReserve",100L),"shared-reevaluation","trace","USER_REQUESTED",953L);
+            var result=intake.accept(command);
+            assertThat(query.findOwned(954L,BUSINESS_ID,result.jobId())).isPresent();
+            assertThat(query.findOwned(954L,OTHER_BUSINESS_ID,result.jobId())).isEmpty();
+            jdbc.update("UPDATE simulation.scenario SET store_id=99 WHERE public_id=?",SCENARIO_ID);
+            assertThat(query.findOwned(954L,BUSINESS_ID,result.jobId())).isEmpty();
+        } finally {jdbc.update("UPDATE simulation.scenario SET status='DRAFT',store_id=? WHERE public_id=?",STORE_ID,SCENARIO_ID);}
+    }
+    @Test void publicPrerequisiteGuardRunsOnlyBeforeNewDurableWork(){
+        var calls=new AtomicInteger();var first=intake.accept(command("guard-key"),calls::incrementAndGet);
+        var replay=intake.accept(command("guard-key"),()->{throw new AssertionError("Replay must not call Financial");});
+        assertThat(replay.jobId()).isEqualTo(first.jobId());assertThat(calls.get()).isEqualTo(1);
+        assertThat(query.findOwned(953L,BUSINESS_ID,first.jobId())).isPresent();
+        assertThat(query.findOwned(954L,BUSINESS_ID,first.jobId())).isEmpty();
+        assertThat(query.findOwned(953L,OTHER_BUSINESS_ID,first.jobId())).isEmpty();
+    }
+    @Test void failedPublicPrerequisiteCreatesNeitherJobNorOutbox(){
+        assertThatThrownBy(()->intake.accept(command("guard-fail"),()->{throw new BusinessException(ErrorCode.TWIN_NOT_READY);}))
+            .isInstanceOf(BusinessException.class);
+        assertThat(jobs.count()).isZero();assertThat(outbox.count()).isZero();
+    }
 	@Nested
 	@DisplayName("FR-JOB-003 — 영속 접수와 Outbox 는 같은 트랜잭션이다")
 	class Intake {

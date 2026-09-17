@@ -28,6 +28,8 @@ public class DeliveryImportGatewayController {
     private final GatewayUserContext context;
     private final RestDeliveryImportClient client;
     private final RestTwinClient twinClient;
+    private com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient simulationClient;
+    @Autowired public void simulationClient(com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient client){simulationClient=client;}
     public DeliveryImportGatewayController(GatewayUserContext context,RestDeliveryImportClient client) {
         this(context,client,null);
     }
@@ -74,7 +76,16 @@ public class DeliveryImportGatewayController {
             wrapper=client.job(access.scope(),jobId);
         } catch(BusinessException missing) {
             if(missing.errorCode()!=ErrorCode.JOB_NOT_FOUND || twinClient==null) throw missing;
-            var twin=twinClient.job(twinScope(access),jobId);
+            com.ssafy.apseogage.gateway.twin.TwinResponses.JobEnvelope twin;
+            try {
+                twin=twinClient.job(twinScope(access),jobId);
+            } catch(BusinessException absent) {
+                if(absent.errorCode()!=ErrorCode.JOB_NOT_FOUND || simulationClient==null)throw absent;
+                var result=simulationClient.job(simulationScope(access,null),jobId);
+                authorizeJobStore(access.business(),result.storeId());
+                var body=result.body();body.put("scenarioId",result.scenarioId());body.put("businessId",businessId);
+                body.put("storeId",publicStore(access,result.storeId()));return body;
+            }
             authorizeJobStore(access.business(),twin.storeId());
             return RestTwinClient.publicJob(twin.job());
         }
@@ -93,7 +104,16 @@ public class DeliveryImportGatewayController {
             existing=client.job(access.scope(),jobId);
         } catch(BusinessException missing) {
             if(missing.errorCode()!=ErrorCode.JOB_NOT_FOUND || twinClient==null) throw missing;
-            var twin=twinClient.job(twinScope(access),jobId);
+            com.ssafy.apseogage.gateway.twin.TwinResponses.JobEnvelope twin;
+            try {
+                twin=twinClient.job(twinScope(access),jobId);
+            } catch(BusinessException absent) {
+                if(absent.errorCode()!=ErrorCode.JOB_NOT_FOUND || simulationClient==null)throw absent;
+                var original=simulationClient.job(simulationScope(access,null),jobId);authorizeJobStore(access.business(),original.storeId());
+                var reply=simulationClient.retry(simulationScope(access,original.storeId()),jobId,key.toString(),
+                    original.body().path("scenarioVersion").longValue(),original.body().path("twinVersion").longValue());
+                return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().path("jobId").asText())).body(reply.body());
+            }
             authorizeJobStore(access.business(),twin.storeId());
             var reply=twinClient.retry(twinScope(access).forStore(twin.storeId()),jobId,key);
             return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
@@ -101,6 +121,10 @@ public class DeliveryImportGatewayController {
         authorizeJobStore(access.business(),existing.storeId());
         var reply=client.retry(access.scope().forStore(existing.storeId()),jobId,key);
         return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
+    }
+    private static String publicStore(Access a,long id){return a.business().storeIds().stream().filter(s->Long.valueOf(id).equals(a.business().internalStoreIds().get(s))).findFirst().orElseThrow(()->new BusinessException(ErrorCode.JOB_NOT_FOUND));}
+    private static com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient.Scope simulationScope(Access a,Long store){
+        return new com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient.Scope(a.scope().userId(),a.scope().businessId(),store,a.scope().requestId());
     }
     private static RestTwinClient.Scope twinScope(Access access) {
         Scope scope=access.scope();return new RestTwinClient.Scope(scope.userId(),scope.businessId(),null,scope.requestId());

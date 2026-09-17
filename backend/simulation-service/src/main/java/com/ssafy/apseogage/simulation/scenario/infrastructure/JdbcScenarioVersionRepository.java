@@ -14,6 +14,15 @@ public class JdbcScenarioVersionRepository {
     public JdbcScenarioVersionRepository(DataSource source) { jdbc = new NamedParameterJdbcTemplate(source); }
     public record Version(long scenarioId, long versionId, long versionNo, String status) {}
 
+    /** Drafts belong to their creator; published plans retain business/store visibility. */
+    public void requireDraftOwner(long user,long business,long store,String scenario) {
+        var count=jdbc.queryForObject("""
+            SELECT count(*) FROM simulation.scenario
+            WHERE public_id=:scenario AND business_id=:business AND store_id=:store AND deleted_at IS NULL
+              AND (status<>'DRAFT' OR created_by_user_id=:user)
+            """,Map.of("user",user,"business",business,"store",store,"scenario",scenario),Long.class);
+        if(count==null || count!=1)throw BusinessException.notFound();
+    }
     public Version current(long business, long store, String scenario, boolean lock) {
         // Lock the pointer first, then read the version in a fresh statement snapshot.
         // A joined FOR UPDATE can lose its old-version join after waiting for another editor.

@@ -55,6 +55,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | content | 카드 프리셋 목록 | array |
 | content[].presetId | 프리셋 ID | string |
 | content[].title/icon/category | 선택 카드 표시 정보 | string |
+| content[].actionType | CARD-02에 전달할 서버 정의 카드 유형. 기존 ERD 유형과 명확히 대응하지 않으면 null이며 프리셋 저장 불가. 값이 있어도 directInputSchema의 UNRESOLVED 의미를 확정하지는 않음 | string 또는 null |
 | content[].directInputSchema | 직접 금액/일수/비율, 적용 단위·필수값·검증 범위. 예시를 확정값으로 채우지 않음 | object |
 | content[].effectSchemas | 추가 가능한 긍정·부정 효과 입력 Schema | array |
 | content[].scheduleSchema | 지원 실행 방식·월 범위 | object |

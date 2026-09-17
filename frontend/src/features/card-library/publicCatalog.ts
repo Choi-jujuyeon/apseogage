@@ -5,7 +5,7 @@ import { apiFetch } from '@/shared/api'
 import type { components } from '@/shared/api/schema'
 
 /** Public CARD-01 DTO. Never narrow this to the prototype's resolved preset model. */
-export type PublicCardPreset = components['schemas']['CardPreset']
+export type PublicCardPreset = components['schemas']['CardPreset'] & { actionType?: string | null }
 const amount = z.number().int().nonnegative().safe().nullable()
 const directInput = z.object({
   effectType: z.string(), valueUnit: z.string(),
@@ -14,7 +14,7 @@ const directInput = z.object({
   required: z.boolean(), min: amount, max: amount, defaultValue: z.null(),
 })
 const presetSchema: z.ZodType<PublicCardPreset> = z.object({
-  presetId: z.string().min(1), title: z.string().min(1), icon: z.string(),
+  presetId: z.string().min(1), actionType: z.string().min(1).nullish(), title: z.string().min(1), icon: z.string(),
   category: z.enum(['STAFF', 'FACILITY', 'MARKETING', 'FINANCE', 'OPERATION', 'EXTERNAL']),
   kind: z.enum(['DECISION', 'SHOCK']), directInputSchema: directInput,
   effectSchemas: z.array(z.object({
