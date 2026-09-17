@@ -122,8 +122,9 @@ export function useEmailAvailability() {
 export const useResetRequest = create<{
   email: string
   /**
-   * 메일 발송(S15P21A308-416) 전까지만 채워진다. 서버가 테스트 모드일 때 202 응답에
-   * Token 을 담아주고, 화면은 그것으로 메일 단계를 건너뛴다. 메모리에만 있다.
+   * 메일 서버를 안 붙인 로컬 환경(`expose-token-test-mode`)에서만 채워진다. 서버가 202
+   * 응답에 Token 을 담아주면 화면이 "메일 보냈어요" 단계를 건너뛴다. 메모리에만 있다.
+   * 운영은 이 값이 항상 null 이고, 실제 새 비밀번호 화면 진입은 메일 링크 클릭뿐이다.
    */
   token: string | null
   remember: (email: string, token?: string | null) => void
@@ -152,7 +153,8 @@ export function useConfirmPasswordReset() {
 }
 
 /**
- * 메일 링크의 재설정 토큰. 링크 형식은 `/?token=…#reset-new` 다 — 해시에 쿼리를 붙이면 프로토타입의
+ * 메일 링크의 재설정 토큰(S15P21A308-452, `PasswordResetMailSender`가 보내는 링크와 형식을
+ * 맞춘다). 링크 형식은 `/?token=…#reset-new` 다 — 해시에 쿼리를 붙이면 프로토타입의
  * 화면 판정(`#reset-new` 정확 일치)이 깨진다.
  */
 export function resetTokenFromLocation(search = window.location.search): string | null {
