@@ -26,6 +26,7 @@ public enum ErrorCode {
 	RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),
 	CLASSIFICATION_SCOPE_CHANGED(HttpStatus.CONFLICT, "적용 대상이 변경되었습니다. 다시 확인해 주세요."),
 	TRANSACTION_LOCKED(HttpStatus.CONFLICT, "다른 변경이 진행 중입니다. 다시 확인해 주세요."),
+	PLANNED_CASHFLOW_REFERENCED(HttpStatus.CONFLICT, "분석 이력이 있는 예정은 삭제할 수 없습니다. 기존 분석 이력은 보존됩니다."),
 	RULE_NOT_REVERTIBLE(HttpStatus.CONFLICT, "되돌릴 수 없는 규칙입니다."),
 
 	// ─────────────────────────────────────────────────────────

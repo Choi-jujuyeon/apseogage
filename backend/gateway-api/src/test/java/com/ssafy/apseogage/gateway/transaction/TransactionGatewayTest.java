@@ -50,7 +50,9 @@ class TransactionGatewayTest {
         when(lookup.of(eq("usr_own"),any())).thenReturn(new UserPermissions("usr_own",7L,List.of(
             new UserPermissions.BusinessAccess("biz_own","name","OWNER","str_own",List.of("str_own"),0,31L,Map.of("str_own",41L)))));
         mvc=MockMvcBuilders.standaloneSetup(new TransactionGatewayController(new GatewayUserContext(lookup),
-            new RestTransactionClient("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build(),Duration.ofSeconds(2),Duration.ofSeconds(2))))
+            new RestTransactionClient("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build(),Duration.ofSeconds(2),Duration.ofSeconds(2))),
+            new PlannedCashFlowGatewayController(new GatewayUserContext(lookup),
+            new RestPlannedCashFlowClient("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build(),Duration.ofSeconds(2),Duration.ofSeconds(2))))
             .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
     @AfterEach void stop(){server.stop(0);}
@@ -66,6 +68,11 @@ class TransactionGatewayTest {
         mvc.perform(auth(get(BASE.replace("str_own","str_other")+"/transactions"))).andExpect(status().isNotFound()); assertThat(calls).isZero();
     }
     @Test void unauthenticatedIsRejected() throws Exception {mvc.perform(get(BASE+"/transactions")).andExpect(status().isUnauthorized()); assertThat(calls).isZero();}
+    @Test void plannedRouteIsPubliclyAvailable() throws Exception {
+        payload="[]";
+        mvc.perform(auth(get(BASE+"/planned-cashflows")))
+            .andExpect(status().isOk()).andExpect(content().json("[]"));
+    }
     @Test void invalidQueryAndInjectedBodyAreRejected() throws Exception {
         mvc.perform(auth(get(BASE+"/transactions").param("size","101"))).andExpect(status().isBadRequest());
         mvc.perform(auth(patch(BASE+"/transactions/"+EVENT).contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"PAYROLL\",\"applyScope\":\"THIS_ONLY\",\"userId\":9}"))).andExpect(status().isBadRequest());

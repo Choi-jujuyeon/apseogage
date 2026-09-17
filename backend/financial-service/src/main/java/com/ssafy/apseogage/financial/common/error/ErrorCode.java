@@ -103,6 +103,8 @@ public enum ErrorCode {
 	/** 거래를 못 찾거나 타 사업장 거래다. 403 을 쓰지 않는다 — 존재를 알려준다. */
 	TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"거래를 찾을 수 없습니다."),
+	PLANNED_CASHFLOW_REFERENCED(HttpStatus.CONFLICT,
+			"분석 이력이 있는 예정은 삭제할 수 없습니다. 기존 분석 이력은 보존됩니다."),
 	RULE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"분류 규칙을 찾을 수 없습니다."),
 	/** 이미 되돌렸거나 사용자가 만든 규칙이 아니다 — 되돌릴 사용자 결정이 없다. */

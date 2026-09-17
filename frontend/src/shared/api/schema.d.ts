@@ -284,6 +284,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/planned-cashflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_2"];
+        put?: never;
+        post: operations["create_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/imports": {
         parameters: {
             query?: never;
@@ -835,6 +851,22 @@ export interface paths {
         patch: operations["decide"];
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        patch: operations["update_1"];
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/alerts/{alertId}": {
         parameters: {
             query?: never;
@@ -972,7 +1004,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_2"];
+        get: operations["list_3"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1087,7 +1119,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_3"];
+        get: operations["list_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1210,7 +1242,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_4"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1243,7 +1275,7 @@ export interface paths {
             cookie?: never;
         };
         /** List alerts (ALT-01) */
-        get: operations["list_5"];
+        get: operations["list_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1264,7 +1296,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_6"];
+        get: operations["list_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1675,6 +1707,30 @@ export interface components {
             /** Format: int64 */
             lagDays: number;
             twinRebuildRequired: boolean;
+        };
+        Item: {
+            plannedId?: string;
+            direction?: string;
+            /** Format: int64 */
+            amount?: number;
+            plannedAt?: string;
+            category?: string;
+            description?: string;
+            flowStatus?: string;
+            recurrence?: components["schemas"]["Rule"];
+            excluded?: boolean;
+            createdAt?: string;
+            updatedAt?: string;
+        };
+        Rule: {
+            frequency?: string;
+            /** Format: int32 */
+            interval?: number;
+            /** Format: int32 */
+            dayOfMonth?: number;
+            effectiveFrom?: string;
+            effectiveTo?: string;
+            invalidDayPolicy?: string;
         };
         ImportIntakeRequest: {
             validationId: string;
@@ -3841,6 +3897,76 @@ export interface components {
             /** @description 허용 오차 초과 시 비어 있지 않은 사유 필수 */
             reason?: string | null;
         };
+        PlannedCashFlowRequestRecurrence: {
+            /**
+             * @default MONTHLY
+             * @enum {string}
+             */
+            frequency: "MONTHLY";
+            /**
+             * Format: int32
+             * @default 1
+             * @enum {integer}
+             */
+            interval: 1;
+            /** Format: int32 */
+            dayOfMonth: number;
+            /** @description 생략 또는 null이면 plannedAt을 사용 */
+            effectiveFrom?: string | null;
+            effectiveTo?: string | null;
+            /**
+             * @default LAST_CALENDAR_DAY
+             * @enum {string}
+             */
+            invalidDayPolicy: "LAST_CALENDAR_DAY";
+        };
+        PlannedCashFlowResponseRecurrence: {
+            /** @enum {string} */
+            frequency: "MONTHLY";
+            /**
+             * Format: int32
+             * @enum {integer}
+             */
+            interval: 1;
+            /** Format: int32 */
+            dayOfMonth: number;
+            /** Format: date */
+            effectiveFrom: string;
+            effectiveTo?: string | null;
+            /** @enum {string} */
+            invalidDayPolicy: "LAST_CALENDAR_DAY";
+        };
+        PlannedCashFlowRequest: {
+            /** @enum {string} */
+            direction: "IN" | "OUT";
+            /** Format: int64 */
+            amount: number;
+            /** Format: date */
+            plannedAt: string;
+            category?: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            description?: string | null;
+            recurrence?: components["schemas"]["PlannedCashFlowRequestRecurrence"] | null;
+        };
+        PlannedCashFlowItem: {
+            plannedId: string;
+            /** @enum {string} */
+            direction: "IN" | "OUT";
+            /** Format: int64 */
+            amount: number;
+            /** Format: date */
+            plannedAt: string;
+            /** @enum {string} */
+            category: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
+            description?: string | null;
+            /** @enum {string} */
+            flowStatus: "PLANNED";
+            recurrence?: components["schemas"]["PlannedCashFlowResponseRecurrence"] | null;
+            excluded: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         /** @description category 또는 excluded 중 하나 필수. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
         TransactionChangeRequest: {
             /** @enum {string} */
@@ -4844,6 +4970,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReconciliationLinked"];
+                };
+            };
+        };
+    };
+    list_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 매장 및 사업장 공용 예정 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedCashFlowItem"][];
+                };
+            };
+        };
+    };
+    create_2: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedCashFlowRequest"];
+            };
+        };
+        responses: {
+            /** @description 생성 또는 같은 키 재생 */
+            201: {
+                headers: {
+                    /** @description 공개 예정 단건 canonical URI */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedCashFlowItem"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REUSED: 같은 키에 다른 내용을 보낸 요청 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6435,6 +6624,87 @@ export interface operations {
             };
         };
     };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                plannedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 예정 단건 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedCashFlowItem"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                plannedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 참조되지 않은 예정 삭제 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PLANNED_CASHFLOW_REFERENCED: 분석·감사 참조가 있으면 삭제 거절. 공용 예정은 현재 TX-02로 제외할 수 없음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                plannedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedCashFlowRequest"];
+            };
+        };
+        responses: {
+            /** @description 전체 교체 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedCashFlowItem"];
+                };
+            };
+        };
+    };
     detail: {
         parameters: {
             query?: never;
@@ -6665,7 +6935,7 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
         parameters: {
             query?: {
                 from?: string;
@@ -6881,7 +7151,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: {
                 status?: string;
@@ -7059,7 +7329,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -7129,7 +7399,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query?: {
                 /** @description Comma-separated INFO, WARNING, CRITICAL */
@@ -7160,7 +7430,7 @@ export interface operations {
             };
         };
     };
-    list_6: {
+    list_7: {
         parameters: {
             query?: never;
             header?: never;

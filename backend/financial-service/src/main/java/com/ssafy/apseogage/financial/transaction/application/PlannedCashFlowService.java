@@ -10,8 +10,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.SQLException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -78,7 +85,30 @@ public class PlannedCashFlowService {
 				command.categoryOrUnknown().name(), command.description(),
 				toJson(command.recurrence()), command.oneTime(), now);
 
-		return find(businessId, publicId);
+		return find(businessId, storeId, publicId);
+	}
+
+	/** Durable TX-07 replay, serialized per actor/business/store/key and committed with the event. */
+	@Transactional
+	public View create(long businessId, long storeId, long actorUserId, UUID key, PlannedCashFlow command) {
+		if(actorUserId<=0||key==null)throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		PlannedCashFlow normalized=new PlannedCashFlow(command.direction(),command.amount(),command.plannedAt(),
+				command.categoryOrUnknown(),command.description(),command.recurrence());
+		String hash=hash(json.writeValueAsString(normalized));
+		planned.lockCreate(businessId,storeId,actorUserId,key);
+		var existing=planned.receipt(businessId,storeId,actorUserId,key);
+		if(existing.isPresent()){
+			if(!existing.get().requestHash().equals(hash))throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+			return json.readValue(existing.get().responseSnapshot(),View.class);
+		}
+		View created=create(businessId,storeId,normalized);
+		planned.saveReceipt(businessId,storeId,actorUserId,key,hash,json.writeValueAsString(created),clock.instant());
+		return created;
+	}
+
+	private static String hash(String value){
+		try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
+		catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
 	}
 
 	/**
@@ -89,9 +119,9 @@ public class PlannedCashFlowService {
 	 * 계약에 새로 만들기보다 항목 전체를 다시 보내게 하는 편이 단순하다.
 	 */
 	@Transactional
-	public View update(long businessId, String plannedId, PlannedCashFlow command) {
+	public View update(long businessId, Long storeId, String plannedId, PlannedCashFlow command) {
 		Instant now = clock.instant();
-		int updated = planned.update(businessId, plannedId,
+		int updated = planned.update(businessId, storeId, plannedId,
 				command.direction().name(), command.amount(),
 				atStartOfDay(command.plannedAt()),
 				command.categoryOrUnknown().name(), command.description(),
@@ -101,14 +131,21 @@ public class PlannedCashFlowService {
 			// 없거나 · 타 사업장이거나 · 수집 거래다. 셋을 구분해 알려주지 않는다 (NFR-007).
 			throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
 		}
-		return find(businessId, plannedId);
+		return find(businessId, storeId, plannedId);
 	}
 
 	/** TX-09 삭제. */
 	@Transactional
-	public void delete(long businessId, String plannedId) {
-		if (planned.delete(businessId, plannedId) == 0) {
-			throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+	public void delete(long businessId, Long storeId, String plannedId) {
+		try{
+			if (planned.delete(businessId, storeId, plannedId) == 0) {
+				throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+			}
+		}catch(DataIntegrityViolationException e){
+			Throwable root=e.getMostSpecificCause();
+			if(root instanceof SQLException sql && "23503".equals(sql.getSQLState()))
+				throw new BusinessException(ErrorCode.PLANNED_CASHFLOW_REFERENCED);
+			throw e;
 		}
 	}
 
@@ -120,8 +157,8 @@ public class PlannedCashFlowService {
 
 	/** 한 건. 범위에 없으면 404 다 — 403 은 그 행이 존재한다는 사실을 알려준다. */
 	@Transactional(readOnly = true)
-	public View find(long businessId, String plannedId) {
-		return planned.find(businessId, plannedId)
+	public View find(long businessId, Long storeId, String plannedId) {
+		return planned.find(businessId, storeId, plannedId)
 				.map(this::toView)
 				.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 	}
