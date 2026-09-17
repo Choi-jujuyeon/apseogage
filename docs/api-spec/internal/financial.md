@@ -24,6 +24,30 @@
 | [FIN-I20](store-onboarding.md#fin-i20--financial-매장-온보딩-상태) | 실제 매장 데이터 연결·Twin 상태 | Gateway (`STORE-01·02`) | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
 | [`FIN-I28`](#fin-i28-이벤트-감사-추적-조회) | 이벤트 감사 추적 조회 | Gateway (`TX-10`) | `REVIEW` |
+| [`FIN-I30`](#fin-i30-거래-목록-조회) | 현재 거래 목록·필터 집계 | Gateway (`TX-01`) | 2026-09-17 S15P21A308-450 사용자 승인 구현 범위 |
+
+## [FIN-I30] 거래 목록 조회
+
+S15P21A308-450 / FR-NORM-001·002·009·011. `GET /internal/stores/{storeId}/transactions`.
+검증된 `X-User-Id`, `X-Business-Id`, `X-Store-Id`, `X-Internal-Caller`, `X-Request-Id`를 받는다.
+경로 매장과 헤더 매장이 다르면 404이며, Financial이 사업장·매장 동시 범위로 조회한다.
+쿼리·200 응답은 [승인 TX-01](../endpoints/tx.md#tx-01-거래-목록-조회)과 동일하다.
+내부 PK 대신 `eventId` 공개 식별자를 반환하며, sourceId만 제공자 원본 식별자/null이다.
+
+- from/to는 KST 날짜 양 끝 포함, 미지정 to=오늘/from=to의 3개월 전, 최대 24개월.
+- `category`는 콤마 구분 category12. page=0, size=20(최대100).
+- 현재 매장에 귀속된 거래만 조회한다. 공용 storeId=null 행은 포함하지 않는다.
+- occurredAt 또는 expectedAt의 유효 시각 내림차순, 내부 정렬 키로 동률을 고정한다. 정렬 키는 응답하지 않는다.
+- summary는 같은 필터 전체이며 페이지 합계가 아니다. POS와 계좌 사건을 현금 잔액이나 중복 제거 매출로 해석하지 않는다.
+- `UNCLASSIFIED`는 UNKNOWN/null category 또는 UNCLASSIFIED 출처다. `CONFIRMED`는 user_confirmed다.
+- last included twinVersion은 해당 매장 Twin 포함 이력의 최대 버전/null이다. 변경 반영 완료와 다르다.
+- 날짜·원본·반복 패턴·신뢰도·Twin 이력이 없으면 키를 보존한 null을 반환한다.
+- 400 VALIDATION_ERROR/INVALID_DATE_RANGE, 404 RESOURCE_NOT_FOUND. 공개 Gateway는 하류 응답 계약 오류/타임아웃을 503으로 처리한다.
+
+FIN-I16~19는 449 승인 TX-02~05를 재사용한다. 이 작업은 분류 저장·규칙·되돌리기를 재구현하지 않는다.
+Gateway는 FIN-I19의 숫자 matchCondition.storeId가 인증 범위와 같은지 확인한 뒤 공개 storeId로 바꾼다.
+응답 nullable 필드는 생략하지 않는다. 새 마이그레이션·이벤트 변경은 없다.
+FIN-I28은 현재 감사 추적에 사용 중이므로 신규 목록에 재사용하지 않는다.
 
 FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.

@@ -11,6 +11,7 @@ import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/u
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 import { useTwin } from '@/features/twin/useTwin'
 import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
+import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -34,6 +35,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     ['sync', '데이터 분석'],
     ['twin', '분석 요약'],
     ['twin-review', '거래 확인'],
+    ['transaction-review', '거래 분류 확인'],
     ['first', '첫 대시보드'],
     ['first-flow', '내 가게 진단 · 돈 흐름'],
     ['first-anomaly', '내 가게 진단 · 평소와 다른 점'],
@@ -157,11 +159,15 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     const BARE = {
       twin: {
         account: false,
-        render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('twin-review')} onClassify={setClassify} />
+        render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('transaction-review')} onClassify={setClassify} />
       },
       'twin-review': {
         account: false,
         render: () => <prototypeWindow.TwinReport stage="review" onDash={() => setView('first')} onBack={() => setView('twin')} onClassify={setClassify} />
+      },
+      'transaction-review': {
+        account: false,
+        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onRecurring={() => setView('twin-review')} />
       },
       'month-detail': {
         nav: 'diagnose',
@@ -283,7 +289,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
       return KEYS.includes(h) ? h : 'intro';
     };
     const [view, setView] = React.useState(fromHash);
-    const responsive = ['twin-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin-review', 'transaction-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {

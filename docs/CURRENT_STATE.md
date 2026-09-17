@@ -1,5 +1,24 @@
 # 현재 개발 기준
 
+## 2026-09-17 · S15P21A308-450 / TX-01~05 실제 거래 검토 연결
+
+- 사용자 승인으로 TX-01 종류 코드를 저장 어휘 그대로 공개하고 한글 표시한다.
+  category12와 TX-02~05 승인 정책을 유지했다. FR-NORM-001·002·008·009·010·011 / FR-DATA-013 범위다.
+- Financial 거래 목록, Gateway 공개 TX-01~05, FE `#transaction-review`를 연결했다.
+  일괄 대상 확인·변경한 축만 저장·규칙 되돌리기·페이지 이동·제외 거래 포함·범위 전환 오류 처리를 구현했다.
+  REC 화면과 고정 아키텍처는 보존했다. 이전 449의 TX-01 REVIEW 기록은 당시 이력이다.
+- 이번 검증: Financial 79건, Gateway 21건 및 OpenAPI 1건, FE 전체 803건 통과.
+  타입·린트·빌드 통과. 마지막 표시 정리 후 집중 53건도 통과했다(합산하지 않음).
+- 실제 Auth/Gateway/Financial + 일회용 PostgreSQL/Redis HTTP 70개 assertion,
+  브라우저 실제 로그인·일괄 2건 저장·규칙 되돌리기까지 확인했다.
+- 커밋 전 추가 검증: Financial **80건**, FE **803건**과 타입·린트·빌드 통과.
+  분류·제외·복원 후 새 Twin의 Snapshot·진단·부분 기본 예상 반영과 과거 버전 보존을 확인했다.
+- **Seed1.1.0 인수는 미완료**다. 최신 Develop `6dd16f22`에도 1.0.0만 있다.
+  사용자 승인에 따라 이 제한을 명시하고 구현·검증 문서를 발행한다.
+  공개 비동기 Worker 전체 E2E·Engine/AI 소비는 미검증이며 자동 실행·Jira Done·MR 변경은 하지 않는다.
+- 근거: [450 검증 기록](verification/2026-09-17-transaction-public-integration-450.md),
+  [Spec](specs/2026-09-17-transaction-public-integration-450.md).
+
 ## 2026-09-17 · 449 TX 계약 확정 및 인수 범위
 
 - 사용자(박재명)의 명시적 결정으로 TX-02~05를 READY로 전환했다. 별도 담당자들의 개별 승인 회신을 확인했다는 뜻은 아니다. 근거와 제한은 [업무 분담](API_WORK_ASSIGNMENT.md#5-남은-검토) 및 [TX 계약](api-spec/endpoints/tx.md)에 기록했다.

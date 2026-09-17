@@ -32,6 +32,7 @@ const prototypeRoutes = [
   'sync',
   'twin',
   'twin-review',
+  'transaction-review',
   'first',
   'first-flow',
   'first-anomaly',
