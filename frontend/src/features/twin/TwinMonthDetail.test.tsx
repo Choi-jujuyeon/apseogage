@@ -120,3 +120,10 @@ it('renders retrieval error without old rows or sample values', async () => {
   expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
   expect(screen.queryByText('7,000원')).not.toBeInTheDocument()
 })
+
+it('offers current settlement review separately from frozen transactions', async () => {
+  mount()
+  expect(
+    await screen.findByRole('button', { name: '현재 정산·입금 대사 확인' }),
+  ).toBeInTheDocument()
+})

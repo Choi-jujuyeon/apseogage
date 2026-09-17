@@ -10,10 +10,12 @@ export function TwinMonthDetail({
   cursor,
   onBack,
   onGoTab,
+  onSettlement,
 }: {
   cursor?: MonthCursor
   onBack: () => void
   onGoTab?: (tab: string) => void
+  onSettlement?: () => void
 }) {
   const { scope, pending } = useTwinScope()
   const identity = cursor ? `${twinScopeKey(cursor.scope)}:${cursor.version}:${cursor.month}` : ''
@@ -26,6 +28,7 @@ export function TwinMonthDetail({
       pendingScope={pending}
       onBack={onBack}
       onGoTab={onGoTab}
+      onSettlement={onSettlement}
     />
   )
 }
@@ -35,12 +38,14 @@ function MonthContent({
   pendingScope,
   onBack,
   onGoTab,
+  onSettlement,
 }: {
   cursor?: MonthCursor
   allowed: boolean
   pendingScope: boolean
   onBack: () => void
   onGoTab?: (tab: string) => void
+  onSettlement?: () => void
 }) {
   const [direction, setDirection] = useState<'ALL' | 'IN' | 'OUT'>('ALL')
   const [page, setPage] = useState(1)
@@ -79,6 +84,13 @@ function MonthContent({
             Twin {cursor.version} · {data?.asOf ?? '기준 시점 확인 중'} · 읽기 전용 동결 근거
           </p>
         )}
+        <button
+          className={styles.retry}
+          disabled={!allowed || !onSettlement}
+          onClick={onSettlement}
+        >
+          현재 정산·입금 대사 확인
+        </button>
       </div>
       <div className={styles.detailSummary}>
         {[

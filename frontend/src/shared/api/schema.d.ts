@@ -110,6 +110,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
+        put?: never;
+        post: operations["create_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["save_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/reevaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reevaluate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/preview": {
         parameters: {
             query?: never;
@@ -172,6 +236,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/bulk-confirm": {
         parameters: {
             query?: never;
@@ -182,6 +262,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["bulkConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/reconciliations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reconciliations"];
+        put?: never;
+        post: operations["link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -626,7 +722,7 @@ export interface paths {
          *     성공하면 **대상 계정 기준으로 새 토큰**을 준다. 현재 계정의 세션은 모두 끊긴다.
          *     사업장·데이터는 옮기지 않는다. 한 번의 본인인증은 한 번만 쓸 수 있다.
          */
-        post: operations["link"];
+        post: operations["link_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -876,7 +972,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -893,6 +989,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["preview_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SIM-02 저장된 시뮬레이션 결과 조회 */
+        get: operations["report"];
         put?: never;
         post?: never;
         delete?: never;
@@ -918,6 +1031,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SIM-03 저장된 30일 일별 결과 조회 */
+        get: operations["daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["settlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_2"];
+        put?: never;
+        post?: never;
+        delete: operations["discard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates": {
         parameters: {
             query?: never;
@@ -925,7 +1087,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_2"];
+        get: operations["list_3"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1048,7 +1210,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_3"];
+        get: operations["list_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1081,7 +1243,7 @@ export interface paths {
             cookie?: never;
         };
         /** List alerts (ALT-01) */
-        get: operations["list_4"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1102,7 +1264,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_5"];
+        get: operations["list_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1127,6 +1289,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/reconciliations/{reconciliationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unlink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1167,7 +1345,7 @@ export interface paths {
          *     인정한다. 해제한 수단으로는 더 이상 로그인할 수 없고, 같은 이메일·소셜 계정으로 다시
          *     가입하면 새 계정이 된다.
          */
-        delete: operations["unlink"];
+        delete: operations["unlink_1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1459,6 +1637,44 @@ export interface components {
             type?: string;
             status?: string;
             retryOfJobId?: string;
+        };
+        CreateRequest: {
+            name?: string;
+            /** Format: int32 */
+            horizonMonths?: number;
+            /** Format: int64 */
+            baseTwinVersion?: number;
+        };
+        Request: {
+            /** Format: int64 */
+            scenarioVersion?: number;
+            /** Format: int64 */
+            twinVersion?: number;
+            /** Format: int32 */
+            horizonMonths?: number;
+            includeCardIds?: string[];
+        };
+        SaveRequest: {
+            name?: string;
+            resultId?: string;
+        };
+        ReevaluationRequest: {
+            trigger?: string;
+            /** Format: int64 */
+            expectedScenarioVersion?: number;
+            /** Format: int64 */
+            expectedTwinVersion?: number;
+            compareWithSaved?: boolean;
+        };
+        ReconciliationLinked: {
+            reconciliationId: string;
+            /** @enum {string} */
+            status: "MATCHED" | "UNMATCHED";
+            /** Format: int64 */
+            diffAmount: number;
+            /** Format: int64 */
+            lagDays: number;
+            twinRebuildRequired: boolean;
         };
         ImportIntakeRequest: {
             validationId: string;
@@ -2607,6 +2823,67 @@ export interface components {
             /** Format: int32 */
             mismatchCount: number;
         };
+        SettlementItem: {
+            settlementId: string;
+            /** @enum {string} */
+            platform: "CARD" | "DELIVERY" | "EASY_PAY";
+            salesDate: string;
+            /** Format: int64 */
+            grossSalesAmount: number;
+            /** Format: int64 */
+            feeAmount: number;
+            /** Format: int64 */
+            deductionAmount: number;
+            /** Format: int64 */
+            expectedSettlementAmount: number;
+            expectedSettlementDate: string;
+            actualDepositAmount: number | null;
+            actualDepositDate: string | null;
+            settlementDiffAmount: number | null;
+            settlementLagDays: number | null;
+            /** @enum {string} */
+            reconciliationStatus: "AMOUNT_MISMATCH" | "DELAYED" | "MATCHED" | "PARTIAL" | "PENDING" | "UNMATCHED";
+            /** @enum {string} */
+            cashFlowStatus: "EXPECTED" | "OBSERVED";
+        };
+        SettlementList: {
+            content: components["schemas"]["SettlementItem"][];
+            summary: components["schemas"]["SettlementSummary"];
+        };
+        SettlementSummary: {
+            /** Format: int64 */
+            expectedTotal: number;
+            /** Format: int64 */
+            depositedTotal: number;
+            /** Format: int64 */
+            unmatchedCount: number;
+            averageLagDays: number | null;
+        };
+        ReconciliationItem: {
+            reconciliationId: string | null;
+            /** @enum {string} */
+            status: "MATCHED" | "UNMATCHED";
+            /** @enum {string} */
+            side: "DEPOSIT" | "EXPECTED";
+            eventId: string;
+            platform: ("CARD" | "DELIVERY" | "EASY_PAY") | null;
+            /** Format: int64 */
+            amount: number;
+            expectedAt: string | null;
+            candidateMatches: components["schemas"]["SettlementCandidate"][];
+        };
+        ReconciliationList: {
+            content: components["schemas"]["ReconciliationItem"][];
+        };
+        SettlementCandidate: {
+            eventId: string;
+            /** Format: int64 */
+            amount: number;
+            occurredAt: string;
+            score: number;
+            /** Format: int64 */
+            lagDays: number;
+        };
         ImportResultResponse: {
             importId: string;
             /** @enum {string} */
@@ -3351,6 +3628,7 @@ export interface components {
             category: "STAFF" | "FACILITY" | "MARKETING" | "FINANCE" | "OPERATION" | "EXTERNAL";
             /** @enum {string} */
             kind: "DECISION" | "SHOCK";
+            actionType?: string | null;
             directInputSchema: components["schemas"]["CardPresetDirectInput"];
             effectSchemas: components["schemas"]["CardPresetEffect"][];
             scheduleSchema: components["schemas"]["CardPresetSchedule"];
@@ -3556,6 +3834,12 @@ export interface components {
             notice: string;
             /** Format: date-time */
             computedAt: string;
+        };
+        ReconciliationLinkRequest: {
+            expectedEventId: string;
+            depositEventId: string;
+            /** @description 허용 오차 초과 시 비어 있지 않은 사유 필수 */
+            reason?: string | null;
         };
         /** @description category 또는 excluded 중 하나 필수. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
         TransactionChangeRequest: {
@@ -3958,6 +4242,165 @@ export interface operations {
             };
         };
     };
+    list_1: {
+        parameters: {
+            query: {
+                status: string;
+                page?: number;
+                size?: number;
+                includeEvaluationSummary?: boolean;
+                includeCardTimeline?: boolean;
+                season?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    create_1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    submit: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Request"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    save_1: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    reevaluate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReevaluationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     preview: {
         parameters: {
             query?: never;
@@ -4283,6 +4726,32 @@ export interface operations {
             };
         };
     };
+    activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     bulkConfirm: {
         parameters: {
             query?: never;
@@ -4312,6 +4781,69 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    reconciliations: {
+        parameters: {
+            query?: {
+                status?: "MATCHED" | "UNMATCHED";
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationList"];
+                };
+            };
+        };
+    };
+    link: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconciliationLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description 동일 요청 재확인; 해제 후에는 UNMATCHED */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationLinked"];
+                };
+            };
+            /** @description 새 연결 생성; Location은 공개 대사 목록 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationLinked"];
                 };
             };
         };
@@ -5336,7 +5868,7 @@ export interface operations {
             };
         };
     };
-    link: {
+    link_1: {
         parameters: {
             query?: never;
             header: {
@@ -6133,7 +6665,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: {
                 from?: string;
@@ -6193,6 +6725,32 @@ export interface operations {
             };
         };
     };
+    report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                resultId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     explanation: {
         parameters: {
             query?: never;
@@ -6217,7 +6775,113 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    daily: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                resultId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    settlements: {
+        parameters: {
+            query?: {
+                /** @description 매출일 기준, 양끝 포함 */
+                from?: string;
+                /** @description 매출일 기준, 양끝 포함 */
+                to?: string;
+                platform?: "CARD" | "DELIVERY" | "EASY_PAY";
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementList"];
+                };
+            };
+        };
+    };
+    read_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_3: {
         parameters: {
             query?: {
                 status?: string;
@@ -6395,7 +7059,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -6465,7 +7129,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: {
                 /** @description Comma-separated INFO, WARNING, CRITICAL */
@@ -6496,7 +7160,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -6587,6 +7251,28 @@ export interface operations {
             };
         };
     };
+    unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                reconciliationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 연결 해제 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     revert: {
         parameters: {
             query?: never;
@@ -6611,7 +7297,7 @@ export interface operations {
             };
         };
     };
-    unlink: {
+    unlink_1: {
         parameters: {
             query?: never;
             header?: never;
