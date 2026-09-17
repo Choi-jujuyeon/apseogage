@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Tag("baseline-e2e")
 class BaselineE2eTest {
+    private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
     private static final String EMAIL = "baseline-owner@example.com";
     private static final String PASSWORD = "Baseline!2026";
     private static final String STORE_PUBLIC = "str_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
@@ -65,7 +66,7 @@ class BaselineE2eTest {
                 }
                 setupIdentityAndSources();
                 System.out.println("BASELINE_E2E_STACK_HEALTHY gateway=" + base("gateway-api") + " email=" + EMAIL);
-                verifyPublicChain();
+                if (SEED_ACCEPTANCE) verifySeedPublicChain(); else verifyPublicChain();
                 int hold = Integer.parseInt(System.getProperty("baseline.e2e.holdSeconds", "0"));
                 if (hold < 0 || hold > 1800) throw new IllegalArgumentException("holdSeconds must be 0..1800");
                 if (hold > 0) {
@@ -103,7 +104,7 @@ class BaselineE2eTest {
                 "--apseogage.notification.base-url=http://127.0.0.1:1", "--apseogage.ai.base-url=",
                 "--apseogage.kafka.consumer.enabled=true", "--apseogage.outbox.scheduler.enabled=true",
                 "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=false",
-                "--apseogage.sync.scheduler.enabled=false", "--apseogage.transaction.normalization-scheduler.enabled=false",
+                "--apseogage.sync.scheduler.enabled=" + SEED_ACCEPTANCE, "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
                 "--apseogage.settlement.expectation-scheduler.enabled=false", "--apseogage.baseline.worker.enabled=true",
                 "--apseogage.auth.jwt.enabled=true", "--apseogage.gateway.jwt.enabled=true",
                 "--apseogage.integration.financial.adapter=mock", "--apseogage.integration.pos.adapter=mock",
@@ -158,6 +159,7 @@ class BaselineE2eTest {
                 values('격리 검증 매장','ACTIVE',true,now(),now(),?,?,'CAFE',999) returning store_id
                 """, Long.class, business, storePublic);
         scope = "/api/v1/businesses/" + businessPublic + "/stores/" + storePublic;
+        if (SEED_ACCEPTANCE) { ingestSeed(); return; }
         long source = jdbc.queryForObject("""
                 insert into financial.data_source(business_id,store_id,source_type,connection_status,is_mock,public_id,
                   provides_item_level_sales,provider,created_at,updated_at)
@@ -182,6 +184,84 @@ class BaselineE2eTest {
                   'UNCLASSIFIED',true,'NEEDS_REVIEW',?,'UNKNOWN')
                 """, business, store, i%2==0?"IN":"OUT", i%2==0?1000:100,
                 Timestamp.from(day.atTime(12,i).atZone(KST).toInstant()), "cfe_" + com.github.f4b6a3.ulid.UlidCreator.getUlid());
+    }
+
+
+    // S15P21A308-450 / TX-01~05: only source/job acceptance is a fixture because public SYNC is absent.
+    // The production scheduler, adapter, normalization and persistence perform the entire ingestion.
+    private void ingestSeed() {
+        long source = jdbc.queryForObject("""
+                insert into financial.data_source(business_id,store_id,source_type,connection_status,is_mock,public_id,
+                  provides_item_level_sales,provider,created_at,updated_at)
+                values(?,?,'BANK_ACCOUNT','CONNECTED',true,?,false,'MOCK',now(),now()) returning data_source_id
+                """, Long.class,business,store,"ds_"+com.github.f4b6a3.ulid.UlidCreator.getUlid());
+        String job="job_"+com.github.f4b6a3.ulid.UlidCreator.getUlid();
+        jdbc.update("""
+                insert into financial.sync_job(business_id,store_id,data_source_id,public_id,job_type,trigger_type,status,
+                  operation_scope,range_start_at,range_end_at,processed_count,created_count,duplicate_count,failed_count,
+                  retry_count,max_retries,requested_at,created_at,updated_at)
+                values(?,?,?,?,'INITIAL_SYNC','USER','QUEUED','SEED_ACCEPTANCE',
+                  '2025-09-01 00:00:00+09','2026-09-01 00:00:00+09',0,0,0,0,0,3,now(),now(),now())
+                """,business,store,source,job);
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(jdbc.queryForObject("select status from financial.sync_job where public_id=?",String.class,job)).isEqualTo("SUCCEEDED"));
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=?",Long.class,business)).isEqualTo(226);
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=? and counterparty_name_normalized=?",
+                Long.class,business,"합성 식자재 A")).isEqualTo(23);
+    }
+
+    private long buildSeedTwin(String reason) throws Exception {
+        var accepted=request("POST",scope+"/twins","{\"reason\":\""+reason+"\"}",202,"Idempotency-Key",UUID.randomUUID().toString());
+        String job="/api/v1/businesses/"+businessPublic+"/jobs/"+accepted.path("jobId").asString();
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET",job,null,200).path("status").asString()).isEqualTo("SUCCEEDED"));
+        return request("GET",scope+"/twins/current",null,200).path("twinVersion").asLong();
+    }
+
+    private void verifySeedPublicChain() throws Exception {
+        String owner=token; token=null;
+        request("GET",scope+"/transactions",null,401); token=owner;
+        var list=request("GET",scope+"/transactions?size=100&from=2025-09-01&to=2026-08-31",null,200);
+        assertThat(list.path("page").path("totalElements").asLong()).isEqualTo(226);
+        long beforeVersion=buildSeedTwin("INITIAL");
+        assertThat(beforeVersion).isPositive();
+        String oldPath=scope+"/twins/"+beforeVersion+"/months/2026-08";
+        var frozen=request("GET",oldPath,null,200);
+        var oldBaseline=request("GET",scope+"/baseline?twinVersion="+beforeVersion+"&include=monthly,daily",null,200);
+        String transaction=jdbc.queryForObject("select public_id from financial.cash_flow_event where business_id=? and counterparty_name_normalized=? order by occurred_at limit 1",
+                String.class,business,"합성 식자재 A");
+        var preview=request("GET",scope+"/transactions/"+transaction+"/classification-scope?applyScope=SAME_MERCHANT",null,200);
+        assertThat(preview.path("affectedTransactionCount").asLong()).isEqualTo(23);
+        var changed=request("PATCH",scope+"/transactions/"+transaction,
+                json.writeValueAsString(Map.of("excluded",true,"excludeReason","PERSONAL","applyScope","SAME_MERCHANT","scopeToken",preview.path("scopeToken").asString())),200);
+        assertThat(changed.path("affectedTransactionCount").asLong()).isEqualTo(23);
+        assertThat(request("GET",scope+"/transactions?size=100&from=2025-09-01&to=2026-08-31",null,200).path("page").path("totalElements").asLong()).isEqualTo(203);
+        long afterVersion=buildSeedTwin("CLASSIFICATION_CHANGED");
+        assertThat(afterVersion).isGreaterThan(beforeVersion);
+        var updated=request("GET",scope+"/twins/"+afterVersion+"/months/2026-08",null,200);
+        assertThat(updated.path("summary").path("cashOut").asLong()).isEqualTo(frozen.path("summary").path("cashOut").asLong()-8198400);
+        assertThat(request("GET",oldPath,null,200)).isEqualTo(frozen);
+        assertThat(request("GET",scope+"/baseline?twinVersion="+beforeVersion+"&include=monthly,daily",null,200)).isEqualTo(oldBaseline);
+        String rule=changed.path("createdRule").path("ruleId").asString();
+        var reverted=request("DELETE",scope+"/classification-rules/"+rule,null,200);
+        assertThat(reverted.path("revertedCount").asLong()).isEqualTo(23);
+        assertThat(request("GET",scope+"/transactions?size=100&from=2025-09-01&to=2026-08-31",null,200).path("page").path("totalElements").asLong()).isEqualTo(226);
+        assertThat(request("GET",scope+"/twins/"+afterVersion+"/months/2026-08",null,200)).isEqualTo(updated);
+        var again=request("GET",scope+"/transactions/"+transaction+"/classification-scope?applyScope=SAME_MERCHANT",null,200);
+        var classified=request("PATCH",scope+"/transactions/"+transaction,
+                json.writeValueAsString(Map.of("category","MATERIAL_COST","applyScope","SAME_MERCHANT","scopeToken",again.path("scopeToken").asString())),200);
+        assertThat(classified.path("affectedTransactionCount").asLong()).isEqualTo(23);
+        assertThat(request("GET",scope+"/classification-rules",null,200).path("content").size()).isPositive();
+        request("PATCH",scope+"/transactions/"+transaction,"{\"category\":\"TAX_ETC\",\"applyScope\":\"THIS_ONLY\"}",200);
+        request("PATCH",scope+"/transactions/"+transaction,
+                json.writeValueAsString(Map.of("category","MATERIAL_COST","applyScope","SAME_MERCHANT","scopeToken",again.path("scopeToken").asString())),409);
+        var selective=request("DELETE",scope+"/classification-rules/"+classified.path("createdRule").path("ruleId").asString(),null,200);
+        assertThat(selective.path("revertedCount").asLong()).isEqualTo(22);
+        assertThat(selective.path("skippedCount").asLong()).isEqualTo(1);
+        String unnamed=jdbc.queryForObject("select public_id from financial.cash_flow_event where business_id=? and counterparty_name_normalized is null order by occurred_at limit 1",String.class,business);
+        assertThat(request("GET",scope+"/transactions/"+unnamed+"/classification-scope?applyScope=SAME_MERCHANT",null,200)
+                .path("appliedScope").asString()).isEqualTo("THIS_ONLY");
+        System.out.println("SEED_PUBLIC_E2E_VERIFIED transactions=226 bulk=23 excluded=203 reverted=23 oldTwin="+beforeVersion+" newTwin="+afterVersion);
     }
 
     private void verifyPublicChain() throws Exception {
