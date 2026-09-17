@@ -2059,6 +2059,7 @@ GET .../simulation-results/{simulationResultId}
 - `allowExternalSources=false`이거나 해당 capability가 비가용이면 외부 Tool을 호출하지 않는다.
 - `navigation.href`는 Backend가 생성한 허용된 내부 경로 또는 외부 제공기관 URL만 반환하며 LLM이 임의 URL을 만들지 못하게 한다.
 - 로그에 질문·답변 본문을 남기지 않는다. `requestId`·Tool·기준 버전·소요·성공 여부만 남긴다 (NFR-034).
+- **nullable 필드를 생략하지 않는다.** 값이 없으면 키를 빼는 것이 아니라 `null`을 보낸다 — 위 예시의 `notice`·`provider`·`dataset`·`region`이 그것이다. 생성된 프런트 타입은 이 필드를 "항상 존재하며 null일 수 있음"으로 만들므로, 키가 빠지면 타입과 실제 응답이 어긋난다. Simulation은 `spring.jackson.default-property-inclusion=non_null`이지만 AI 공개 응답 DTO에는 `@JsonInclude(ALWAYS)`를 걸어 이 규칙을 지킨다 (`S15P21A308-446`).
 
 ### 7. 검증 항목
 

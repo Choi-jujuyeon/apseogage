@@ -1104,12 +1104,6 @@ export interface components {
             role: "USER" | "ASSISTANT";
             content: string;
         };
-        AiChatAnswerBasis: {
-            /** Format: int64 */
-            twinVersion: number;
-            /** Format: int64 */
-            scenarioVersion: number | null;
-        };
         AiChatAnswerResponse: {
             answer: string | null;
             /** @enum {string} */
@@ -1144,18 +1138,45 @@ export interface components {
             /** @enum {string} */
             type: "STORE" | "PLAN" | "EXTERNAL";
             label: string;
-            reference: components["schemas"]["AiChatReference"];
-        };
-        AiChatWarning: {
-            code: string;
-            capabilityCode: string | null;
-            retryable: boolean;
+            reference: components["schemas"]["AiChatReference"] | components["schemas"]["AiNull"];
+            provider: string | null;
+            dataset: string | null;
+            region: components["schemas"]["AiChatRegion"] | components["schemas"]["AiNull"];
+            period: components["schemas"]["AiMetricPeriod"] | components["schemas"]["AiNull"];
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** Format: date-time */
+            retrievedAt: string | null;
+            freshness: ("CURRENT" | "STALE") | components["schemas"]["AiNull"];
+            navigation: components["schemas"]["AiChatNavigation"] | components["schemas"]["AiNull"];
         };
         AiMetricPeriod: {
             /** Format: date */
             from: string;
             /** Format: date */
             to: string;
+        };
+        AiNull: null;
+        AiChatRegion: {
+            code: string;
+            name: string | null;
+        };
+        AiChatNavigation: {
+            /** @enum {string} */
+            kind: "IN_APP" | "EXTERNAL";
+            href: string;
+            label: string | null;
+        };
+        AiChatAnswerBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: int64 */
+            scenarioVersion: number | null;
+        };
+        AiChatWarning: {
+            code: string;
+            capabilityCode: string | null;
+            retryable: boolean;
         };
         ImportRetryResponse: {
             jobId: string;
@@ -1845,7 +1866,6 @@ export interface components {
             scenarioId: string;
             name: string;
         };
-        AiNull: null;
         AiQueryBasis: {
             /** Format: int64 */
             twinVersion: number;
