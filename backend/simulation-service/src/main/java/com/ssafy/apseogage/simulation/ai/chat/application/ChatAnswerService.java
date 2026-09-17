@@ -329,12 +329,27 @@ public class ChatAnswerService {
 					attempt, verification.checkedFigures(), verification.mismatchCount(),
 					verification.mismatchedCodes());
 
+			if (verification.mismatchCount() == 0) {
+				// 어긋난 지표가 없다 — 모델이 인용할 수치가 없어 숫자를 쓰지 않았다.
+				// 다시 물어도 같은 답이 온다. 재생성 프롬프트는 "다음 지표가 달랐다"
+				// 인데 나열할 코드가 없어 빈 지시가 되기도 한다 (S15P21A308-451).
+				break;
+			}
+
 			safe = safe.retryWith(verification.mismatchedCodes());
 		}
 
 		if (lastVerification == null) {
 			// 한 번도 시도하지 못했다 — 예산이 없었다.
 			return ChatAnswer.unavailable(
+					assembled.metrics(), assembled.sources(), context.basis(), warnings);
+		}
+
+		// 불일치가 0인데 검증한 숫자도 0이면 틀린 숫자를 말한 것이 아니다 —
+		// 인용할 수치가 없어 숫자를 쓰지 않은 것이다 (S15P21A308-451).
+		// 폐기는 그대로 하되 안내 문구를 구분한다.
+		if (lastVerification.mismatchCount() == 0 && lastVerification.checkedFigures() == 0) {
+			return ChatAnswer.discardedWithoutFigures(
 					assembled.metrics(), assembled.sources(), context.basis(), warnings);
 		}
 
