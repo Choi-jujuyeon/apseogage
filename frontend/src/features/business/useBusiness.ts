@@ -109,11 +109,18 @@ export function useRestoreSelectedBusiness(businesses: BusinessSummary[] | undef
   }, [businesses, businessId, select, clear])
 }
 
-/** BIZ-04 목록. 온보딩은 이 결과가 비었는지로 "등록"과 "선택"을 가른다. */
+export const businessQueryKeys = {
+  list: (userId: string | null) => ['businesses', userId] as const,
+  detail: (userId: string | null, businessId: string | null) => ['business', userId, businessId] as const,
+  stores: (userId: string | null, businessId: string) => ['stores', userId, businessId] as const,
+}
+
+/** BIZ-04 전체 목록. 계정별 키와 취소 신호로 다른 계정의 늦은 응답을 격리한다. */
 export function useBusinesses() {
+  const userId = useSession(s => s.user?.userId ?? null)
   return useQuery({
-    queryKey: ['businesses'],
-    queryFn: () => businessApi.list(),
+    queryKey: businessQueryKeys.list(userId),
+    queryFn: ({ signal }) => businessApi.listAll(signal),
     // 온보딩 중에는 방금 만든 사업장이 곧바로 보여야 한다.
     staleTime: 0,
   })
@@ -124,8 +131,9 @@ export function useBusinesses() {
  * role·primaryStoreId 뿐이다. 그 값을 보여줘야 하는 화면은 선택한 사업장 하나만 이걸로 읽는다.
  */
 export function useBusinessDetail(businessId: string | null) {
+  const userId = useSession(s => s.user?.userId ?? null)
   return useQuery({
-    queryKey: ['business', businessId],
+    queryKey: businessQueryKeys.detail(userId, businessId),
     queryFn: () => businessApi.get(businessId as string),
     enabled: businessId !== null,
   })

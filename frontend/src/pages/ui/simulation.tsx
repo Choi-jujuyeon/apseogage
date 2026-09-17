@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { CardRecommendationPanel } from './CardRecommendationPanel'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
@@ -338,7 +339,7 @@ const LFASSET = A;
     </svg>
   );
 
-  prototypeWindow.SimPick = function SimPick({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier }) {
+  prototypeWindow.SimPick = function SimPick({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, recommendationContext = null, recommender }) {
     const PICK_CATS = React.useMemo(() => buildPickCats((prototypeWindow.SHOP && prototypeWindow.SHOP.industry) || null), []);
     const [sel, setSel] = React.useState(() => picked ?? ['직원 채용', '광고비 집행']);
     const [moneyValues, setMoneyValues] = React.useState(() => ({ ...(amounts || prototypeWindow.SIM_MONEY) }));
@@ -354,47 +355,11 @@ const LFASSET = A;
     const [mine, setMine] = React.useState(() => structuredClone(draftState?.mine || []));
     const [draft, setDraft] = React.useState({ name: '' });
     const [making, setMaking] = React.useState(null);
-    /* AI가 낸 연쇄를 사장님이 고치거나 더할 수 있게 */
-    const [editing, setEditing] = React.useState(null);
-    const [chainEdit, setChainEdit] = React.useState(() => structuredClone(draftState?.chainEdit || {}));
-    React.useEffect(() => { onDraftChange?.(sel, moneyValues, { mine, chainEdit }); }, [sel, moneyValues, mine, chainEdit]);
-    const [hist, setHist] = React.useState({ past: [], future: [] });
-    const commit = next => { setHist(h => ({ past: [...h.past, chainEdit], future: [] })); setChainEdit(next); };
-    const undo = () => {
-      if (!hist.past.length) return;
-      const prev = hist.past[hist.past.length - 1];
-      setHist({ past: hist.past.slice(0, -1), future: [chainEdit, ...hist.future] });
-      setChainEdit(prev);
-    };
-    const redo = () => {
-      if (!hist.future.length) return;
-      const nx = hist.future[0];
-      setHist({ past: [...hist.past, chainEdit], future: hist.future.slice(1) });
-      setChainEdit(nx);
-    };
-
-    const defWhen = (ci, dir) => (ci === 0 ? '실행하는 달부터' : dir === 'in' ? ci + '개월 뒤부터 매달' : '실행하는 달부터 매달');
-    const slot = n2 => chainEdit[n2] || { over: {}, added: [], hidden: {} };
-    const rows = (n2, r2) => {
-      const cur2 = slot(n2);
-      const base = r2.chain.map(([t, v, dir], ci) => ({ id: 'b' + ci, t, v, dir, when: defWhen(ci, dir) }));
-      const mine = (cur2.added || []).map((m2, k) => ({ ...m2, id: 'a' + k, mine: true }));
-      return [...base, ...mine]
-        .filter(row => !(cur2.hidden || {})[row.id])
-        .map(row => ({ ...row, ...((cur2.over || {})[row.id] || {}) }));
-    };
-    const setRow = (n2, id, patch) => {
-      const cur2 = slot(n2);
-      commit({ ...chainEdit, [n2]: { ...cur2, over: { ...cur2.over, [id]: { ...(cur2.over || {})[id], ...patch } } } });
-    };
-    const addRow = n2 => {
-      const cur2 = slot(n2);
-      commit({ ...chainEdit, [n2]: { ...cur2, added: [...(cur2.added || []), { t: '', v: '-500,000원', dir: 'out', when: '실행하는 달부터 매달' }] } });
-    };
-    const dropRow = (n2, id) => {
-      const cur2 = slot(n2);
-      commit({ ...chainEdit, [n2]: { ...cur2, hidden: { ...(cur2.hidden || {}), [id]: true } } });
-    };
+    const [chainEdit] = React.useState(() => structuredClone(draftState?.chainEdit || {}));
+    const [recommendationDrafts, setRecommendationDrafts] = React.useState(() => structuredClone(draftState?.recommendationDrafts || {}));
+    const [confirmedDirectEffects, setConfirmedDirectEffects] = React.useState(() => structuredClone(draftState?.confirmedDirectEffects || {}));
+    const recommendationDraftKey = name => JSON.stringify([recommendationContext?.businessId, recommendationContext?.storeId, recommendationContext?.twinVersion, name]);
+    React.useEffect(() => { onDraftChange?.(sel, moneyValues, { mine, chainEdit, recommendationDrafts, confirmedDirectEffects }); }, [sel, moneyValues, mine, chainEdit, recommendationDrafts, confirmedDirectEffects]);
     const MAX = Infinity;
 
     const MINE_CAT = ['직접 입력', 'pencil', mine];
@@ -559,7 +524,7 @@ const LFASSET = A;
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>카드 직접 만들기</span>
                   <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    목록에 없는 일도 적어주세요. 분류와 예상 금액은 AI가 채워드려요.
+                    목록에 없는 일도 적어주세요. 분류를 제안하고, 금액은 직접 입력해요.
                   </span>
                 </span>
                 <span style={{ display: 'flex', gap: 8 }}>
@@ -629,7 +594,7 @@ const LFASSET = A;
                       }}>{prototypeWindow.lineIcon(ic, 17)}</span>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{name}</span>
+                          <button type="button" aria-expanded={isFocus} onClick={() => setFocus(isFocus ? null : name)} style={{ all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{name}</button>
                           {it[4] ? <span style={{
                             padding: '2px 6px', background: 'var(--ivory-100)',
                             font: 'var(--fw-bold) 9px/1.4 var(--font-ui)', color: 'var(--text-muted)'
@@ -648,8 +613,17 @@ const LFASSET = A;
                         const commit = () => {
                           const { state, commit: result } = commitAmountEdit(amountEdit, schema);
                           setAmountEdit(state);
-                          if (result.kind === 'SAVED') setMoneyValues(values => ({ ...values, [name]: (outflow ? -1 : 1) * wonToManWon(result.won) }));
-                          if (result.kind === 'CLEARED') setMoneyValues(values => ({ ...values, [name]: null }));
+                          if (result.kind === 'SAVED') {
+                            setMoneyValues(values => ({ ...values, [name]: (outflow ? -1 : 1) * wonToManWon(result.won) }));
+                            // 예시 금액은 확정 효과가 아니다. 직접 편집을 확인한 뜻만 추천에 전달한다.
+                            if (m.preset) setConfirmedDirectEffects(values => ({ ...values, [name]: {
+                              effectType: schema.effectType, direction: schema.direction, rateBasis: null,
+                            } }));
+                          }
+                          if (result.kind === 'CLEARED') {
+                            setMoneyValues(values => ({ ...values, [name]: null }));
+                            setConfirmedDirectEffects(values => ({ ...values, [name]: null }));
+                          }
                         };
                         if (!editable) {
                           return (
@@ -711,144 +685,17 @@ const LFASSET = A;
                       }}>{on ? '✓ 담음' : '담기'}</button>
                     </span>
                   </div>
-                  {isFocus ? (() => {
-                    const r = RIPPLE[name] || RIPPLE_FALLBACK;
-                    const ed = editing === name;
-                    const list = rows(name, r);
-                    return (
-                      <div className="simulation-card-detail" style={{
-                        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 320px', gap: 48,
-                        padding: '26px 24px 30px 54px', background: 'var(--ivory-100)',
-                        animation: 'lfCollapse .24s cubic-bezier(.2,.8,.2,1) both'
-                      }}>
-                        {/* 왼쪽 — 무엇으로 이어지는지 */}
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
-                          <span style={{ display: 'flex', alignItems: 'flex-end', gap: 14 }}>
-                            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                              <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em' }}>AI 예상</span>
-                              <span style={{ font: '700 20px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{r.sum}</span>
-                            </span>
-                            <button type="button" onClick={() => setEditing(ed ? null : name)} style={{
-                              all: 'unset', cursor: 'pointer', flex: '0 0 auto',
-                              font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)',
-                              color: ed ? 'var(--brand)' : 'var(--text-muted)', textDecoration: 'underline'
-                            }}>{ed ? '고치기 끝내기' : '숫자 고치기'}</button>
-                          </span>
-
-                          <span style={{ display: 'flex', flexDirection: 'column' }}>
-                            {list.map((row, ci) => {
-                              const key = name + '|' + row.id;
-                              const inflow = row.dir === 'in';
-                              return (
-                                <span key={key} style={{
-                                  display: 'flex', alignItems: 'center', gap: 16,
-                                  padding: ed ? '9px 0' : '13px 0',
-                                  borderTop: '1px solid ' + (ci ? 'var(--line-soft)' : 'var(--line-strong)')
-                                }}>
-                                  {ed ? (
-                                    <>
-                                      {row.mine ? (
-                                        <input value={row.t} onChange={e => setRow(name, row.id, { t: e.target.value })}
-                                          placeholder="무엇이 벌어지나요"
-                                          style={{
-                                            all: 'unset', boxSizing: 'border-box', flex: 1, minWidth: 0, padding: '7px 9px',
-                                            background: 'var(--white)', border: '1px solid var(--line-strong)',
-                                            font: 'var(--fw-regular) var(--fs-sm)/1.4 var(--font-ui)', color: 'var(--text-title)'
-                                          }} />
-                                      ) : (
-                                        <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-body)' }}>{row.t}</span>
-                                      )}
-                                      <input value={row.when} onChange={e => setRow(name, row.id, { when: e.target.value })}
-                                        style={{
-                                          all: 'unset', boxSizing: 'border-box', width: 132, padding: '7px 9px',
-                                          background: 'var(--white)', border: '1px solid var(--line-strong)',
-                                          font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-title)'
-                                        }} />
-                                      <input value={row.v} onChange={e => setRow(name, row.id, { v: e.target.value })}
-                                        style={{
-                                          all: 'unset', boxSizing: 'border-box', width: 112, padding: '7px 9px', textAlign: 'right',
-                                          background: 'var(--white)', border: '1px solid var(--line-strong)',
-                                          font: 'var(--fw-bold) var(--fs-xs)/1.4 var(--font-num)', color: 'var(--text-title)'
-                                        }} />
-                                      <button type="button" onClick={() => dropRow(name, row.id)} title="이 줄 빼기" aria-label="이 줄 빼기" style={{
-                                        all: 'unset', cursor: 'pointer', flex: '0 0 auto',
-                                        width: 22, height: 22, borderRadius: 11,
-                                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                        background: '#D92D20', color: 'var(--white)',
-                                        font: 'var(--fw-bold) 13px/1 var(--font-ui)'
-                                      }}>−</button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-body)' }}>{row.t}</span>
-                                      <span style={{ width: 132, textAlign: 'right', font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{row.when}</span>
-                                      <span style={{
-                                        width: 138, textAlign: 'right', whiteSpace: 'nowrap',
-                                        font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-num)', fontVariantNumeric: 'tabular-nums',
-                                        color: inflow ? '#0E7A50' : '#D92D20'
-                                      }}>{row.v}</span>
-                                    </>
-                                  )}
-                                </span>
-                              );
-                            })}
-                            <span style={{ borderTop: '1px solid var(--line-strong)' }} />
-                          </span>
-
-                          {ed ? (
-                            <button type="button" onClick={() => addRow(name)} style={{
-                              all: 'unset', cursor: 'pointer', alignSelf: 'flex-start',
-                              font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--brand)'
-                            }}>+ 빠진 영향 추가</button>
-                          ) : (
-                            <span style={{ font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                              내 POS · 계좌 거래 3,182건과 소상공인365 상권분석(망원1동 카페)으로 계산했어요.
-                            </span>
-                          )}
-                        </span>
-
-                        {/* 오른쪽 — 합계와 감안할 점 */}
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                          <span style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                            <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>합치면</span>
-                            <span style={{
-                              font: '700 30px/1.1 var(--font-num)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-.01em',
-                              color: r.net.startsWith('-') ? '#D92D20' : r.net.startsWith('+') ? '#0E7A50' : 'var(--text-muted)'
-                            }}>{r.net}</span>
-                            <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{r.netNote}</span>
-                          </span>
-
-                          <span style={{
-                            display: 'flex', flexDirection: 'column', gap: 12,
-                            paddingTop: 18, borderTop: '1px solid var(--line-strong)'
-                          }}>
-                            <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.75 var(--font-ui)', color: 'var(--text-body)', textWrap: 'pretty' }}>{r.warn}</span>
-                            <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-                              단골 반응이나 직원 숙련도는 어떤 데이터에도 없어서, 동네 평균으로 계산한 값이에요.
-                            </span>
-                          </span>
-
-                          {(r.with.length || r.vs.length) ? (
-                            <span style={{ display: 'flex', flexDirection: 'column', gap: 9, paddingTop: 18, borderTop: '1px solid var(--line-strong)' }}>
-                              {[['같이 배치하면 좋아요', r.with, '#0E7A50'], ['같이 배치하기 어려워요', r.vs, '#D92D20']].filter(x => x[1].length).map(([label, arr, c]) => (
-                                <span key={label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                  <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>{label}</span>
-                                  <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                                    {arr.map(t2 => (
-                                      <span key={t2} style={{
-                                        padding: '5px 9px', background: 'var(--white)', border: '1px solid ' + c,
-                                        font: 'var(--fw-bold) 11px/1.4 var(--font-ui)', color: c, whiteSpace: 'nowrap'
-                                      }}>#{t2}</span>
-                                    ))}
-                                  </span>
-                                </span>
-                              ))}
-                            </span>
-                          ) : null}
-                        </span>
-                      </div>
-                    );
-                  })() : null}
+                  {isFocus && <CardRecommendationPanel
+                    context={recommendationContext} recommender={recommender}
+                    title={name} presetId={meta[name]?.preset?.presetId ?? null}
+                    directEffects={confirmedDirectEffects[name] ? [confirmedDirectEffects[name]] : []}
+                    onConfirm={effect => setRecommendationDrafts(previous => ({
+                      ...previous,
+                      [recommendationDraftKey(name)]: [...(previous[recommendationDraftKey(name)] || []).filter(item => item.suggestionId !== effect.suggestionId), effect],
+                    }))} />}
+                  {recommendationDrafts[recommendationDraftKey(name)]?.length > 0 && <span style={{ gridColumn: '1 / -1', fontSize: 12 }}>
+                    확인한 효과 초안 {recommendationDrafts[recommendationDraftKey(name)].length}개 · 서버 저장 전
+                  </span>}
                   </React.Fragment>
                 );
               })}

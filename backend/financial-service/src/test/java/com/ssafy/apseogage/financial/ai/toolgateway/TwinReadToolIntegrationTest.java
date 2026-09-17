@@ -100,6 +100,8 @@ class TwinReadToolIntegrationTest {
 
 	private void clean() {
 		jdbc.sql("DELETE FROM financial.financial_twin_cash_flow").update();
+		jdbc.sql("DELETE FROM financial.diagnostic_snapshot").update();
+		jdbc.sql("DELETE FROM financial.financial_twin_baseline").update();
 		jdbc.sql("DELETE FROM financial.financial_twin_version").update();
 		jdbc.sql("DELETE FROM financial.financial_twin").update();
 		jdbc.sql("DELETE FROM financial.cash_flow_event").update();
@@ -152,8 +154,12 @@ class TwinReadToolIntegrationTest {
 		}
 
 		@Test
-		@DisplayName("매출이 0이면 비중을 만들지 않는다 — 근거 없는 수치를 채우지 않는다")
-		void noRatioWhenNoSales() {
+		@DisplayName("분류된 매출이 없으면 sales 는 null 이다 — 0 이 아니다 (S15P21A308-447)")
+		void nullWhenNoClassifiedSales() {
+			// 0 을 내보내면 요약 조립기가 그것을 확정 수치로 싣고, AI 가 "매출은 0원입니다"
+			// 라고 말해도 교차검증을 통과한다. 근거 없는 값이 아니라 근거 있는 틀린 값이라
+			// 기존 안전장치가 잡지 못한다. 자동 수집 경로가 분류를 하지 않으므로
+			// (세 Normalizer 가 모두 UNKNOWN) 이것이 지금의 기본 상태다.
 			clean();
 			insertTwin();
 			insertVersion(0, 0);
@@ -161,7 +167,27 @@ class TwinReadToolIntegrationTest {
 
 			Map<String, Object> payload = tool.read(context(), month("2026-08"));
 
+			assertThat(payload).containsEntry("sales", null);
+			assertThat(payload).containsEntry("materialCostRatio", null);
+			// 재료비는 분류된 행이 있으므로 값이 나간다.
+			assertThat(payload).containsEntry("materialCost", 1_000_000L);
+			// 방향 기준 집계는 분류와 무관하게 정상이다.
+			assertThat(payload).containsEntry("cashOut", 1_000_000L);
+		}
+
+		@Test
+		@DisplayName("분류된 매출이 있고 합이 0이면 0 을 그대로 낸다 — 진짜 0 을 숨기지 않는다")
+		void zeroWhenClassifiedSalesSumToZero() {
+			clean();
+			insertTwin();
+			insertVersion(0, 0);
+			insertFlow(601L, "IN", "SALES", 0L, "OBSERVED", true, day(8, 10));
+			insertFlow(602L, "OUT", "MATERIAL_COST", 1_000_000L, "OBSERVED", true, day(8, 11));
+
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
 			assertThat(payload).containsEntry("sales", 0L);
+			// 매출이 0이면 비중은 여전히 만들지 않는다 — 0으로 나눌 수 없다.
 			assertThat(payload).containsEntry("materialCostRatio", null);
 		}
 

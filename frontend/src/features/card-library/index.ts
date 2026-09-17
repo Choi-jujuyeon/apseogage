@@ -17,3 +17,26 @@ export type { ClassificationState, ClassificationStatus } from './classification
 export { createCard10Classifier, unavailableClassifier } from './api'
 export type { ClassifierContext } from './api'
 export type { CardClassification, CardClassifier } from './model'
+export {
+  IDLE_RECOMMENDATION,
+  beginRecommendation,
+  draftFromSuggestion,
+  invalidateRecommendation,
+  resolveRecommendation,
+  sameKey,
+} from './recommendation'
+export type {
+  EffectFormDraft,
+  EffectSuggestion,
+  RecommendationBasis,
+  RecommendationKey,
+  RecommendationResult,
+  RecommendationState,
+  RecommendationStatus,
+  SourceRef,
+  SourceRefType,
+} from './recommendation'
+export { createCard10Recommender, unavailableRecommender } from './api'
+export type { CardRecommender } from './model'
+export { confirmRecommendationDraft, suggestionUnit } from './recommendationDraft'
+export type { ConfirmedRecommendationDraft, RecommendationFormInput } from './recommendationDraft'

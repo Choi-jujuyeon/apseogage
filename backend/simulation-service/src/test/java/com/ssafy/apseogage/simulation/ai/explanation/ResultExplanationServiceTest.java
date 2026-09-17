@@ -579,9 +579,62 @@ class ResultExplanationServiceTest {
 
 	// ────────────────────────────────────────────────────────────
 
+	/**
+	 * 원인 기여도 ({@code why[]}).
+	 *
+	 * <p><b>이름이 바뀐 이유.</b> 이 블록은 "원인 미연동" 이었다. 생산자가 없어 항상
+	 * 비어 있던 시절의 이름인데, {@code BE-025-1}({@code S15P21A308-441})이
+	 * {@code SimulationJobWorker} 에 카드별 기여도 계산을 배선하면서 사실이 바뀌었다.
+	 * 비는 경우는 이제 "미연동" 이 아니라 <b>카드가 없거나 효과가 전부 unresolved</b> 인
+	 * 경우다 ({@code OQ-031} 로 비율형 효과는 아직 항상 그렇다).
+	 */
 	@Nested
-	@DisplayName("원인 미연동 (OQ-032)")
+	@DisplayName("원인 · why (S15P21A308-442)")
 	class CausesNotProduced {
+
+		@Test
+		@DisplayName("원인 지표 코드는 원인 순번이다 — 앞 지표가 늘어도 밀리지 않는다")
+		void causeMetricCodesAreStable() {
+			// 코드가 목록에서의 위치면, 개선안 지표처럼 다른 지표가 하나 끼는 순간
+			// 같은 원인의 코드가 바뀐다. 프런트의 분기와 재생성 요청의 mismatchedCodes 가
+			// 함께 흔들린다.
+			List<CauseContribution> causes = List.of(
+					new CauseContribution("card_a", "신규 직원 인건비", -2_800_000L,
+							new BigDecimal("0.52")),
+					new CauseContribution("card_b", "장비 구매", -1_200_000L,
+							new BigDecimal("0.23")));
+
+			AtomicReference<ExplanationSafeContext> seen = new AtomicReference<>();
+			service(facts(false, causes), safe -> {
+				seen.set(safe);
+				return honest().narrate(safe);
+			}).explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(seen.get().metrics())
+					.extracting(m -> m.code())
+					.contains("CAUSE_IMPACT_0", "CAUSE_IMPACT_1");
+		}
+
+		@Test
+		@DisplayName("개선안이 함께 있어도 원인 코드는 그대로다")
+		void causeCodesUnaffectedBySuggestion() {
+			List<CauseContribution> causes = List.of(
+					new CauseContribution("card_a", "신규 직원 인건비", -2_800_000L,
+							new BigDecimal("0.52")));
+
+			AtomicReference<ExplanationSafeContext> seen = new AtomicReference<>();
+			service(facts(false, causes, MONTH_END_BALANCE,
+					new ImprovementSuggestion("cnd_01JAV8Q3M7XKPZ9WY2RTBCDEFG",
+							"장비 구매 실행을 2026-12로 이동", IMPROVED_BALANCE)),
+					safe -> {
+						seen.set(safe);
+						return honest().narrate(safe);
+					}).explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(seen.get().metrics())
+					.extracting(m -> m.code())
+					.contains("CAUSE_IMPACT_0", "IMPROVED_MINIMUM_BALANCE");
+		}
 
 		@Test
 		@DisplayName("원인이 비면 사유를 알린다 — 구획을 조용히 지우지 않는다")

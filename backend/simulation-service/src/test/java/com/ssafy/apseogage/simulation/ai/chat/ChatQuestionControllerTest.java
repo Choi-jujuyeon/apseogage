@@ -151,7 +151,9 @@ class ChatQuestionControllerTest {
 					.andExpect(jsonPath("$.basis.twinVersion").value(18))
 					.andExpect(jsonPath("$.limitations.length()").value(1))
 					.andExpect(jsonPath("$.followUpQuestions.length()").value(1))
-					.andExpect(jsonPath("$.notice").doesNotExist())
+					// doesNotExist() 를 쓰지 않는다 — JsonPath 는 null 과 부재를 구분하지 않아
+					// 두 경우 모두 통과시킨다. 직렬화 결과의 키 존재는 AiResponseWireShapeTest 가 본다.
+					.andExpect(jsonPath("$.notice").value(org.hamcrest.Matchers.nullValue()))
 					.andExpect(jsonPath("$.elapsedMs").exists());
 		}
 

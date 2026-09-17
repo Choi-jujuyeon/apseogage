@@ -32,7 +32,8 @@ class TwinVersionMigrationTest {
         flyway("latest").migrate();
         assertThat(jdbc.queryForMap("SELECT twin_version_id,version_no,as_of_at,current_cash_balance,public_id FROM financial.financial_twin_version WHERE twin_version_id=1")).isEqualTo(version);
         assertThat(jdbc.queryForList("SELECT version,checksum FROM financial.flyway_schema_history_financial WHERE version::int<=13 ORDER BY installed_rank")).isEqualTo(history);
-        assertThat(jdbc.queryForMap("SELECT snapshot_hash,input_components,account_balance_snapshot FROM financial.financial_twin_version WHERE twin_version_id=1").values()).containsOnlyNulls();
+        assertThat(jdbc.queryForMap("SELECT snapshot_hash,input_components,account_balance_snapshot,debt_snapshot FROM financial.financial_twin_version WHERE twin_version_id=1").values()).containsOnlyNulls();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_baseline WHERE twin_version_id=1", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.twin_version_request", Integer.class)).isZero();
         assertThat(flyway("latest").validateWithResult().validationSuccessful).isTrue();
         assertThat(flyway("latest").migrate().migrationsExecuted).isZero();

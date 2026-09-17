@@ -312,40 +312,95 @@ class SearchReductionMonth(Strict):
     원 단위 금액이 아니다 (`NFR-034`).
     """
 
-    month: str
-    score: int = Field(ge=0, le=100)
+    month: str = Field(
+        description="이 카드를 둘 수 있는 후보 월. YYYY-MM 형식이다.",
+        examples=["2026-11"],
+    )
+    score: int = Field(
+        ge=0,
+        le=100,
+        description=(
+            "이 월이 얼마나 유망한지. Simulation 이 계산해 0~100 으로 정규화한 값이다. "
+            "원 단위 금액을 그대로 보내지 않는다 — 외부 LLM 에 금융 원본을 넘기지 않기 위해서다 (NFR-034)."
+        ),
+        examples=[72],
+    )
 
 
 class SearchReductionCard(Strict):
-    cardId: str
-    locked: bool = False
-    months: list[SearchReductionMonth] = Field(min_length=1)
+    cardId: str = Field(
+        description="카드 공개 식별자. 응답의 reducedCards 가 같은 값을 돌려준다.",
+        examples=["card_01JG2M7XKPZ9WY2RTBCDEF"],
+    )
+    locked: bool = Field(
+        default=False,
+        description="잠긴 카드인지. true 면 이 카드의 월은 줄이지 않는다 — 사용자가 직접 확정한 일정이기 때문이다.",
+    )
+    months: list[SearchReductionMonth] = Field(
+        min_length=1,
+        description="이 카드의 후보 월과 점수. 최소 1개가 있어야 한다.",
+    )
 
 
 class SearchReductionRequest(Strict):
-    # **참고값이다.** 서버는 이 값을 쓰지 않고 `cards`로 직접 곱셈해 다시 센다
-    # (`app.reduction.combination_count`) — 라운드마다 어차피 다시 세야 하고,
-    # 받은 숫자와 실제 데이터가 어긋나면 실제 데이터가 정본이기 때문이다 (`FR-AI-010`).
-    currentN: int = Field(gt=0)
-
-    # 목표 크기. **소비자가 정한다** — AI가 정하지 않는다 (제1원칙, NFR-013).
-    targetN: int = Field(gt=0)
-
-    # 다양성 하한. 이 밑으로는 줄이지 않는다.
-    floorN: int = Field(gt=0)
-
-    operatingPolicy: Literal["KEEP_RESERVE", "MAX_REVENUE"]
-    cards: list[SearchReductionCard] = Field(min_length=1)
-
-    # 축소 라운드 상한. 계약 기본값은 3. 하드 상한도 3이다 — 이 값이 더 커도 서버가 자른다.
-    maxRounds: int = Field(default=3, ge=1, le=3)
+    currentN: int = Field(
+        gt=0,
+        description=(
+            "현재 탐색공간 크기. **참고값이다** — 서버는 이 값을 쓰지 않고 cards 로 직접 곱해 다시 센다. "
+            "받은 숫자와 실제 데이터가 어긋나면 실제 데이터가 정본이다 (FR-AI-010)."
+        ),
+        examples=[4096],
+    )
+    targetN: int = Field(
+        gt=0,
+        description=(
+            "여기까지 줄여달라는 목표 크기. **소비자(Simulation)가 정한다** — AI 가 정하지 않는다 "
+            "(제1원칙, NFR-013)."
+        ),
+        examples=[256],
+    )
+    floorN: int = Field(
+        gt=0,
+        description=(
+            "다양성 하한. 이 밑으로는 줄이지 않는다 — 너무 좁히면 남은 후보가 서로 비슷해져 "
+            "고를 것이 없어진다."
+        ),
+        examples=[64],
+    )
+    operatingPolicy: Literal["KEEP_RESERVE", "MAX_REVENUE"] = Field(
+        description="무엇을 우선할지. KEEP_RESERVE 는 여유 자금을 지키는 쪽, MAX_REVENUE 는 매출을 키우는 쪽.",
+        examples=["KEEP_RESERVE"],
+    )
+    cards: list[SearchReductionCard] = Field(
+        min_length=1,
+        description="줄일 대상 카드와 그 후보 월. 탐색공간 크기는 카드별 월 개수의 곱이다.",
+    )
+    maxRounds: int = Field(
+        default=3,
+        ge=1,
+        le=3,
+        description=(
+            "축소 라운드 상한. 기본값 3 이고 하드 상한도 3 이다 — 더 큰 값을 보내도 서버가 3 으로 자른다."
+        ),
+        examples=[3],
+    )
 
 
 class ReducedCard(Strict):
     """축소 후 남은 카드별 허용월. `months`는 원본의 부분집합이어야 한다."""
 
-    cardId: str
-    months: list[str] = Field(min_length=1)
+    cardId: str = Field(
+        description="요청에 담겨 온 것과 같은 카드 식별자.",
+        examples=["card_01JG2M7XKPZ9WY2RTBCDEF"],
+    )
+    months: list[str] = Field(
+        min_length=1,
+        description=(
+            "줄이고 남은 월. 요청에 준 months 의 부분집합이어야 하며, 서버가 그것을 검증한다 — "
+            "모델이 없던 월을 지어내면 그 라운드를 버린다."
+        ),
+        examples=[["2026-10", "2026-11"]],
+    )
 
 
 #: `PROVIDER_ERROR`는 제공자 장애(429·503·스키마 오류)로 루프가 끊겼고 **그때까지 줄인
@@ -363,8 +418,148 @@ class SearchReductionResponse(Strict):
     결정론적 함수가 채운다 — LLM이 이 값들을 직접 채우지 않는다 (`FR-AI-010`).
     """
 
-    reducedCards: list[ReducedCard] = Field(default_factory=list)
-    resultN: int
-    rounds: int
-    stopReason: StopReason
-    targetReached: bool
+    reducedCards: list[ReducedCard] = Field(
+        default_factory=list,
+        description="줄이고 남은 카드별 허용월. 이걸 그대로 Track B 탐색에 넣는다.",
+    )
+    resultN: int = Field(
+        description="줄인 뒤의 탐색공간 크기. reducedCards 로 서버가 직접 세어 채운다.",
+        examples=[192],
+    )
+    rounds: int = Field(
+        description="실제로 돈 축소 라운드 수.",
+        examples=[2],
+    )
+    stopReason: StopReason = Field(
+        description=(
+            "왜 멈췄는지. "
+            "TARGET_REACHED(목표 도달) · FLOOR_REACHED(하한 도달) · LOW_YIELD(더 줄여도 소득이 없음) · "
+            "MAX_ROUNDS(라운드 소진) · BUDGET_EXHAUSTED(20초 예산 소진) · "
+            "PROVIDER_ERROR(AI 제공자 장애로 끊겼으나 그때까지 결과는 유효). "
+            "마지막 둘을 나누는 이유는 원인이 다르기 때문이다 — 하나는 제공자, 하나는 예산 설정이다."
+        ),
+        examples=["TARGET_REACHED"],
+    )
+    targetReached: bool = Field(
+        description=(
+            "targetN 이하까지 줄였는지. false 여도 실패가 아니다 — 남은 공간으로 탐색하면 "
+            "resultState 가 BEST_IN_REDUCED 가 된다."
+        ),
+        examples=[True],
+    )
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I05 정성 추천 생성 (CARD-10)
+# ─────────────────────────────────────────────────────────────
+
+#: 이 구현이 추천할 수 있는 효과 유형.
+#:
+#: **계약의 확장 가능성과 현재 구현의 지원 범위는 다르다.** 효과 공통 계약
+#: (`docs/api-spec/card-effect.md`)은 "…등 프리셋 Schema의 유형"으로 열려 있지만,
+#: `CARD-10`의 추천은 사용자가 고르면 **효과 입력 폼으로 이어진다.** 폼을 열 수 없는
+#: 유형을 추천하면 고른 순간 막힌다.
+#:
+#: 그래서 프론트 `entities/scenario-card/model.ts` 의 `EffectType` 과 같은 집합으로
+#: 닫는다. 목록이 늘면 스키마·프론트·소비자 검증기를 함께 고치는 것이 지원 범위 확장이다.
+SupportedEffectType = Literal[
+    "ONE_TIME_EXPENSE",
+    "RECURRING_EXPENSE",
+    "ONE_TIME_INCOME",
+    "RECURRING_INCOME",
+    "REVENUE_RATE_CHANGE",
+    "EXPENSE_RATE_CHANGE",
+    "SETTLEMENT_DELAY",
+]
+
+RateBasis = Literal["BASELINE_REVENUE", "BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM"]
+
+
+class RecommendationEffect(Strict):
+    """확인된 직접 효과 하나. **뜻만 담는다.**
+
+    값·기간을 담을 필드가 없다 — `CARD-10` 의 추천은 숫자를 만들면 안 되고,
+    모델에게 인용할 수치를 주는 것 자체가 그 실패를 부른다.
+    """
+
+    effectType: SupportedEffectType
+    direction: Literal["INCREASE", "DECREASE"]
+    rateBasis: RateBasis | None = None
+
+
+class RecommendationCard(Strict):
+    """추천 대상 카드 문맥."""
+
+    #: 프리셋의 한국어 라벨. 소비자가 조회해 채운다.
+    presetLabel: str | None = None
+
+    #: 사용자 정의 카드명. 자유 텍스트라 프롬프트에서 마스킹을 거친다 (`NFR-034`).
+    customTitle: str | None = None
+
+    directEffects: list[RecommendationEffect] = Field(default_factory=list)
+
+
+class RecommendationRequest(Strict):
+    """`AI-I05` 요청.
+
+    **숫자를 담을 필드가 없다.** 금액·비율·기간·건수·날짜 어느 것도 받지 않는다 —
+    모델에게 인용할 수치를 주지 않는 것이 이 계약의 전제다 (`FR-AI-010`).
+    """
+
+    card: RecommendationCard
+
+    #: Twin 에서 뽑은 **숫자 없는 관찰 라벨.** 미연동이면 빈 배열이다.
+    twinFacts: list[str] = Field(default_factory=list)
+
+    #: AI 가 **고를 수 있는** 출처 키. 만들 수는 없다.
+    allowedSourceKeys: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _card_needs_a_name(self) -> "RecommendationRequest":
+        """프리셋 라벨과 사용자 정의 카드명 중 하나는 있어야 한다.
+
+        둘 다 없으면 모델이 무엇에 대한 추천인지 알 수 없어 일반론을 지어낸다.
+        """
+        if not self.card.presetLabel and not self.card.customTitle:
+            raise ValueError("presetLabel 또는 customTitle 중 하나는 있어야 한다")
+        return self
+
+
+class Suggestion(Strict):
+    """정성 추천 하나.
+
+    **숫자 필드가 없다.** 담을 자리가 없으면 모델이 거기 숫자를 넣을 수 없다 —
+    마스킹으로 거르는 대신 타입으로 막는다. 자유 텍스트에 섞여 들어오는 숫자는
+    소비자가 폐기한다.
+
+    `suggestionId`·`referenceId`·`label`·`asOf` 도 없다. 식별자와 출처 메타데이터를
+    모델이 만들면 없는 자료를 지어낸다 — 소비자가 채운다 (`BR-042`).
+    """
+
+    title: str
+    reason: str
+    effectType: SupportedEffectType
+    direction: Literal["INCREASE", "DECREASE"]
+    rateBasis: RateBasis | None = None
+
+    #: `allowedSourceKeys` 중 **고른** 값. 소비자가 목록 밖이면 전체를 폐기한다.
+    sourceKey: str
+
+    limitations: list[str] = Field(default_factory=list)
+
+
+class RecommendationResponse(Strict):
+    """`AI-I05` 응답. **검증되지 않은 초안이다.**
+
+    숫자 부재·지원 유형·출처 키·안전정책은 소비자가 판정한다. AI 가 자기 응답을
+    스스로 통과시킬 수 없어야 한다.
+    """
+
+    suggestions: list[Suggestion] = Field(default_factory=list)
+
+    def is_blank(self) -> bool:
+        """스키마는 지켰지만 내용이 없는가.
+
+        빈 추천을 `200` 으로 돌려주면 소비자가 정상으로 오인한다.
+        """
+        return not self.suggestions

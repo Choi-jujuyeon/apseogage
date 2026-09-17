@@ -41,13 +41,12 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
     expect(screen.getByTitle('고정 해제')).toBeInTheDocument()
   })
 
-  it('대시보드 계획 수정은 다른 새 초안을 만드는 것으로 대체하지 않는다', async () => {
+  it('현재 적용 결과를 확인하지 못하면 계획 수정으로 새 초안을 만들지 않는다', () => {
     window.location.hash = 'dash-plan'
-    const user = userEvent.setup()
     renderPrototype()
-    await user.click(screen.getByRole('button', { name: '계획 수정하기' }))
-    expect(screen.getByRole('dialog', { name: '계획을 불러올 수 없어요' })).toBeInTheDocument()
-    expect(screen.getByText(/예시 계획.*실제 저장한/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '계획 수정하기' })).toBeDisabled()
+    expect(screen.getByText('현재 적용 계획의 결과를 확인할 수 없어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.location.hash).toBe('#dash-plan')
   })
 

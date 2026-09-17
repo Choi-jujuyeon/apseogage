@@ -14,6 +14,7 @@ import com.ssafy.apseogage.simulation.run.application.SimulationJobQuery.JobDeta
 import com.ssafy.apseogage.simulation.run.application.SimulationJobRetry;
 import com.ssafy.apseogage.simulation.common.web.InternalContext;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -98,7 +99,9 @@ public class InternalSimulationJobController {
 	@PostMapping
 	public ResponseEntity<IntakeResponse> accept(
 			InternalContext context,
+			@Parameter(description = "중복 접수 방지 키. 같은 키 + 같은 본문이면 새 Job 을 만들지 않고 기존 Job 을 200 으로 돌려준다", example = "key-001")
 			@RequestHeader("Idempotency-Key") @NotBlank String idempotencyKey,
+			@Parameter(description = "요청 추적 ID. 주지 않으면 서버가 만든다. 호출 체인 전체가 같은 값을 쓴다 (NFR-024)")
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody IntakeRequest request) {
 		if (context.businessId() != request.businessId() || !context.matchesStore(request.storeId())) {
@@ -155,7 +158,11 @@ public class InternalSimulationJobController {
 			@ApiResponse(responseCode = "404", description = "JOB_NOT_FOUND — 없거나 접근할 수 없는 Job")
 	})
 	@GetMapping("/{jobId}")
-	public JobDetail status(@PathVariable String jobId, @RequestParam long businessId) {
+	public JobDetail status(
+			@Parameter(description = "대상 Job 의 공개 식별자. 접수 응답이 준 값이다", example = "job_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			@PathVariable String jobId,
+			@Parameter(description = "권한 경계. 저장 계층이 조건에 다시 넣는다 — 다른 사업장의 Job 은 404 다 (NFR-007)", example = "77")
+			@RequestParam long businessId) {
 		return query.findFor(businessId, jobId(jobId))
 				.orElseThrow(BusinessException::jobNotFound);
 	}
@@ -170,7 +177,9 @@ public class InternalSimulationJobController {
 			새로고침으로 jobId 를 잃은 화면이 진행 중인 작업을 복원하는 경로다 (FR-JOB-004).
 			해당 사업장의 대기·실행 중 Job 만 반환하며 완료·실패·취소된 Job 은 포함하지 않는다.""")
 	@GetMapping
-	public ActiveJobsResponse active(@RequestParam long businessId) {
+	public ActiveJobsResponse active(
+			@Parameter(description = "진행 중 Job 을 조회할 사업장", example = "77")
+			@RequestParam long businessId) {
 		return new ActiveJobsResponse(query.findActive(businessId));
 	}
 
@@ -191,8 +200,13 @@ public class InternalSimulationJobController {
 			@ApiResponse(responseCode = "404", description = "JOB_NOT_FOUND")
 	})
 	@PostMapping("/{jobId}/retry")
-	public ResponseEntity<IntakeResponse> retry(@PathVariable String jobId,
+	public ResponseEntity<IntakeResponse> retry(
+			@Parameter(description = "재시도할 원본 Job. FAILED 이고 retryable=true 여야 한다",
+					example = "job_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			@PathVariable String jobId,
+			@Parameter(description = "중복 클릭 방지 키. 같은 키로 여러 번 눌러도 같은 재시도 Job 하나로 수렴한다", example = "retry-001")
 			@RequestHeader("Idempotency-Key") @NotBlank String idempotencyKey,
+			@Parameter(description = "요청 추적 ID. 주지 않으면 서버가 만든다. 호출 체인 전체가 같은 값을 쓴다 (NFR-024)")
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody RetryRequest request) {
 
@@ -220,7 +234,10 @@ public class InternalSimulationJobController {
 			@ApiResponse(responseCode = "404", description = "JOB_NOT_FOUND")
 	})
 	@PostMapping("/{jobId}/cancel")
-	public ResponseEntity<CancelResponse> cancel(@PathVariable String jobId,
+	public ResponseEntity<CancelResponse> cancel(
+			@Parameter(description = "취소할 Job. QUEUED 면 즉시 200, RUNNING 이면 접수만 하고 202 다",
+					example = "job_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			@PathVariable String jobId,
 			@Valid @RequestBody CancelRequest request) {
 
 		CancelResult result = cancel.cancel(request.businessId(), jobId(jobId));

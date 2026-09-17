@@ -58,6 +58,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 매장 목록 조회 (STORE-02) */
+        get: operations["listStores"];
+        put?: never;
+        /** 매장 등록 (STORE-01) */
+        post: operations["createStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Twin build (TWIN-01) */
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/preview": {
         parameters: {
             query?: never;
@@ -149,7 +184,7 @@ export interface paths {
          * 파일 Import 실행 (IMP-02)
          * @description 영속 Job/Outbox 접수. 202 신규, 동일 키/요청 재조회는 200. Location은 실제 접수 Job이다.
          */
-        post: operations["accept"];
+        post: operations["accept_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -196,6 +231,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/card-effect-recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 카드 나비효과 정성 추천 (CARD-10)
+         * @description 선택한 카드와 권한이 확인된 매장 맥락으로 예상되는 변화의 이유를 제안한다. CARD-09 가 입력 완료 후 요약이라면 이쪽은 입력 전 후보 안내다. AI 장애·타임아웃·검증 실패는 200 + status=UNAVAILABLE 이며, 직접 입력과 카드 저장 경로는 그대로 쓸 수 있다. 추천을 고르는 것만으로 카드가 생기지 않는다.
+         */
+        post: operations["recommend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/ai/questions": {
         parameters: {
             query?: never;
@@ -223,8 +278,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import Job 재시도 (JOB-03)
-         * @description 먼저 원본 Job 매장 권한을 확인한 뒤 같은 원본/정책으로 새 IMPORT Job을 접수한다. Financial IMPORT만 지원한다.
+         * Job 재시도 (JOB-03)
+         * @description 원본 Job의 실제 매장 권한을 확인하고 Financial IMPORT 또는 TWIN_BUILD의 실패 Job을 재시도한다.
          */
         post: operations["retry"];
         delete?: never;
@@ -696,6 +751,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read frozen Twin version (TWIN-03) */
+        get: operations["version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current frozen Twin (TWIN-02) */
+        get: operations["current"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/build-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restore latest Twin build Job */
+        get: operations["buildJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/explanation": {
         parameters: {
             query?: never;
@@ -766,6 +872,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read frozen partial baseline (TWIN-05) */
+        get: operations["baseline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/ai/context": {
         parameters: {
             query?: never;
@@ -791,8 +914,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Import Job 조회 (JOB-01)
-         * @description Financial IMPORT Job만 조회한다. Simulation 등 다른 소유자의 Job 조회는 이 구현 범위에 없다.
+         * Job 조회 (JOB-01)
+         * @description Financial IMPORT를 우선 조회하며 JOB_NOT_FOUND에서만 TWIN_BUILD를 조회한다. Simulation 등 다른 소유자는 범위 밖이다.
          */
         get: operations["job"];
         put?: never;
@@ -1006,6 +1129,49 @@ export interface components {
             reason: string;
             value?: unknown;
         };
+        StoreCreateRequest: {
+            name: string;
+            address?: string;
+            /** Format: date */
+            openedAt?: string;
+            /** @enum {string} */
+            industry?: "CAFE" | "RESTAURANT" | "BAKERY" | "BAR" | "OTHER";
+            /** Format: int64 */
+            minimumReserveAmount?: number;
+        };
+        StoreCreateResponse: {
+            storeId: string;
+            businessId: string;
+            name: string;
+            address: string | null;
+            /** @enum {string} */
+            status: "PREPARING" | "ACTIVE" | "CLOSED";
+            isPrimary: boolean;
+            /** @enum {string} */
+            industry: "CAFE" | "RESTAURANT" | "BAKERY" | "BAR" | "OTHER";
+            /** Format: int64 */
+            minimumReserveAmount: number;
+            inheritedFields: string[];
+            /** Format: date */
+            openedAt: string | null;
+            /** Format: int64 */
+            twinVersion: number | null;
+            /** Format: int32 */
+            dataSourceCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        Intake: {
+            reason?: string;
+            /** Format: date */
+            baseDate?: string;
+        };
+        TwinAcceptanceResponse: {
+            jobId?: string;
+            type?: string;
+            status?: string;
+            retryOfJobId?: string;
+        };
         ImportIntakeRequest: {
             validationId: string;
             /** @enum {string} */
@@ -1086,6 +1252,46 @@ export interface components {
             summary?: string;
             limitations?: string[];
         };
+        CardRecommendationEffect: {
+            effectType?: string;
+            direction?: string;
+            rateBasis?: string;
+        };
+        CardRecommendationRequest: {
+            presetId?: string;
+            customTitle?: string;
+            directEffects?: components["schemas"]["CardRecommendationEffect"][];
+            /** Format: int32 */
+            twinVersion?: number;
+            useExternalContext?: boolean;
+        };
+        CardRecommendationContext: {
+            /** Format: int32 */
+            twinVersion?: number;
+            dataAsOf?: string;
+        };
+        CardRecommendationResponse: {
+            status?: string;
+            context?: components["schemas"]["CardRecommendationContext"];
+            suggestions?: components["schemas"]["CardRecommendationSuggestion"][];
+            limitations?: string[];
+        };
+        CardRecommendationSourceRef: {
+            type?: string;
+            referenceId?: string;
+            label?: string;
+            asOf?: string;
+        };
+        CardRecommendationSuggestion: {
+            suggestionId?: string;
+            title?: string;
+            reason?: string;
+            effectType?: string;
+            direction?: string;
+            rateBasis?: string;
+            sourceRefs?: components["schemas"]["CardRecommendationSourceRef"][];
+            limitations?: string[];
+        };
         AiChatQuestionBasis: {
             /** Format: int64 */
             twinVersion: number;
@@ -1103,12 +1309,6 @@ export interface components {
             /** @enum {string} */
             role: "USER" | "ASSISTANT";
             content: string;
-        };
-        AiChatAnswerBasis: {
-            /** Format: int64 */
-            twinVersion: number;
-            /** Format: int64 */
-            scenarioVersion: number | null;
         };
         AiChatAnswerResponse: {
             answer: string | null;
@@ -1144,18 +1344,45 @@ export interface components {
             /** @enum {string} */
             type: "STORE" | "PLAN" | "EXTERNAL";
             label: string;
-            reference: components["schemas"]["AiChatReference"];
-        };
-        AiChatWarning: {
-            code: string;
-            capabilityCode: string | null;
-            retryable: boolean;
+            reference: components["schemas"]["AiChatReference"] | components["schemas"]["AiNull"];
+            provider: string | null;
+            dataset: string | null;
+            region: components["schemas"]["AiChatRegion"] | components["schemas"]["AiNull"];
+            period: components["schemas"]["AiMetricPeriod"] | components["schemas"]["AiNull"];
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** Format: date-time */
+            retrievedAt: string | null;
+            freshness: ("CURRENT" | "STALE") | components["schemas"]["AiNull"];
+            navigation: components["schemas"]["AiChatNavigation"] | components["schemas"]["AiNull"];
         };
         AiMetricPeriod: {
             /** Format: date */
             from: string;
             /** Format: date */
             to: string;
+        };
+        AiNull: null;
+        AiChatRegion: {
+            code: string;
+            name: string | null;
+        };
+        AiChatNavigation: {
+            /** @enum {string} */
+            kind: "IN_APP" | "EXTERNAL";
+            href: string;
+            label: string | null;
+        };
+        AiChatAnswerBasis: {
+            /** Format: int64 */
+            twinVersion: number;
+            /** Format: int64 */
+            scenarioVersion: number | null;
+        };
+        AiChatWarning: {
+            code: string;
+            capabilityCode: string | null;
+            retryable: boolean;
         };
         ImportRetryResponse: {
             jobId: string;
@@ -1730,6 +1957,193 @@ export interface components {
              */
             hasNext: boolean;
         };
+        StoreListResponse: {
+            stores: components["schemas"]["StoreSummary"][];
+            primaryStoreId: string | null;
+            /** Format: int32 */
+            storeLimit: number;
+        };
+        StoreSummary: {
+            storeId: string;
+            name: string;
+            /** @enum {string} */
+            status: "PREPARING" | "ACTIVE" | "CLOSED";
+            isPrimary: boolean;
+            address: string | null;
+            /** Format: int64 */
+            twinVersion: number | null;
+            /** Format: int32 */
+            dataSourceCount: number;
+            posLinked: boolean;
+            onboardingComplete: boolean;
+        };
+        ActualMonth: {
+            month?: string;
+            /** Format: int64 */
+            cashIn?: number | null;
+            /** Format: int64 */
+            cashOut?: number | null;
+            /** Format: int64 */
+            netCashFlow?: number | null;
+            dataStatus?: string;
+        };
+        Confidence: {
+            level?: string;
+            reason?: string;
+            insufficientAreas?: string[];
+        };
+        DataRange: {
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            to?: string;
+            /** Format: int64 */
+            months?: number;
+        };
+        DiagnosticAvailability: {
+            actualCashFlow?: string;
+            currentCashBalance?: string;
+            remainingFixedCost?: string;
+            taxReserve?: string;
+            availableCash?: string;
+        };
+        Frequency: {
+            type?: string;
+            /** Format: int32 */
+            dayOfMonth?: number;
+            /** Format: int32 */
+            intervalValue?: number;
+        };
+        Recurring: {
+            patternId?: string;
+            label?: string;
+            category?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            /** Format: int64 */
+            averageAmount?: number | null;
+            frequency?: components["schemas"]["Frequency"];
+            /** Format: date */
+            effectiveFrom?: string;
+            /** Format: date */
+            effectiveTo?: string;
+            source?: string;
+        };
+        Scheduled: {
+            scheduledCashflowId?: string;
+            direction?: string;
+            category?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            /** Format: date-time */
+            expectedAt?: string;
+            source?: string;
+            reconciliationStatus?: string;
+        };
+        TwinDiagnostic: {
+            /** Format: date-time */
+            analysisStart?: string;
+            /** Format: date-time */
+            analysisEnd?: string;
+            /** Format: int64 */
+            transactionCount?: number;
+            /** Format: int64 */
+            recurringPatternCount?: number;
+            /** Format: int64 */
+            unclassifiedCount?: number;
+            /** Format: int64 */
+            actualCashIn?: number | null;
+            /** Format: int64 */
+            actualCashOut?: number | null;
+            /** Format: int64 */
+            actualNetCashFlow?: number | null;
+            /** Format: int64 */
+            monthlyAverageCashIn?: number | null;
+            /** Format: int64 */
+            monthlyAverageCashOut?: number | null;
+            /** Format: int32 */
+            eligibleMonthCount?: number;
+            /** Format: int64 */
+            currentCashBalance?: number | null;
+            cashBalanceCoverage?: string;
+            /** Format: int64 */
+            remainingFixedCost?: number | null;
+            /** Format: int64 */
+            taxReserve?: number | null;
+            /** Format: int64 */
+            availableCash?: number | null;
+            analyzedMonths?: components["schemas"]["ActualMonth"][];
+            completedComparisonMonths?: components["schemas"]["ActualMonth"][];
+            availability?: components["schemas"]["DiagnosticAvailability"];
+        };
+        TwinViewResponse: {
+            businessId?: string;
+            storeId?: string;
+            /** Format: int64 */
+            twinVersion?: number;
+            /** Format: date-time */
+            asOf?: string;
+            /** Format: date */
+            baseDate?: string;
+            availability?: string;
+            simulationReady?: boolean;
+            limitations?: string[];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            currentCash?: number | null;
+            dataRange?: components["schemas"]["DataRange"];
+            confidence?: components["schemas"]["Confidence"];
+            recurringOutflows?: components["schemas"]["Recurring"][];
+            recurringInflows?: components["schemas"]["Recurring"][];
+            scheduledCashflows?: components["schemas"]["Scheduled"][];
+            settlementPattern?: null;
+            assumptions?: null;
+            versions?: components["schemas"]["Versions"];
+            /** Format: date-time */
+            sourceWatermark?: string;
+            diagnostic?: components["schemas"]["TwinDiagnostic"];
+        };
+        Versions: {
+            classificationVersion?: string;
+            patternVersion?: string;
+            forecastVersion?: string;
+            schemaVersion?: string;
+        };
+        TwinJobError: {
+            code: string;
+            message: string;
+        };
+        TwinJobResponse: {
+            jobId?: string;
+            requestId?: string;
+            type?: string;
+            status?: string;
+            /** Format: int32 */
+            progress?: number;
+            phase?: string;
+            unit?: string;
+            /** Format: int64 */
+            processedCount?: number;
+            /** Format: int64 */
+            totalCount?: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            retryable?: boolean;
+            error?: components["schemas"]["TwinJobError"] | components["schemas"]["TwinNull"];
+            resultRef?: components["schemas"]["TwinResultRef"] | components["schemas"]["TwinNull"];
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            finishedAt?: string;
+            staleTwin?: boolean;
+        };
+        TwinNull: null;
+        TwinResultRef: {
+            type: string;
+            /** Format: int64 */
+            twinVersion: number;
+        };
         AiExplanationBasis: {
             /** Format: int64 */
             twinVersion: number;
@@ -1831,6 +2245,141 @@ export interface components {
             notice: string | null;
             verification: components["schemas"]["AiVerification"];
         };
+        DataQuality: {
+            revenueCoverage?: string;
+            currentMonthComplete?: boolean;
+            costCoverage?: string;
+            cashCoverage?: string;
+        };
+        ForecastBasis: {
+            /** Format: date-time */
+            asOf?: string;
+            baseMonth?: string;
+            modelVersion?: string;
+            assumptionVersion?: string;
+            trainingPeriod?: components["schemas"]["TrainingPeriod"];
+            model?: string;
+            validation?: components["schemas"]["ModelValidation"][];
+            selectionReason?: string;
+            sourceScope?: string;
+            dataQuality?: components["schemas"]["DataQuality"];
+            limitations?: string[];
+        };
+        ModelValidation: {
+            model?: string;
+            folds?: components["schemas"]["ValidationFold"][];
+            mae?: number;
+            wape?: number;
+        };
+        MonthlyStatus: {
+            revenue?: string;
+            cost?: string;
+            cash?: string;
+        };
+        OperatingExpense: {
+            month?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            dataStatus?: string;
+            componentIds?: string[];
+            excludedComponentIds?: string[];
+        };
+        Summary: {
+            /** Format: int64 */
+            endingBalance?: number | null;
+        };
+        TrainingPeriod: {
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            through?: string;
+        };
+        TwinBaselineResponse: {
+            businessId?: string;
+            storeId?: string;
+            /** Format: int64 */
+            twinVersion?: number;
+            /** Format: date-time */
+            asOf?: string;
+            /** Format: date */
+            baseDate?: string;
+            availability?: string;
+            simulationReady?: boolean;
+            limitations?: string[];
+            baselineId?: string;
+            baseMonth?: string;
+            forecastBasis?: components["schemas"]["ForecastBasis"];
+            engineVersion?: string;
+            /** Format: int64 */
+            minimumReserveAmount?: number | null;
+            summary?: components["schemas"]["Summary"];
+            dailyRisk?: null;
+            monthlyRisk?: null;
+            costComponents?: components["schemas"]["TwinCostComponent"][];
+            baselineOperatingExpenseMonthly?: components["schemas"]["OperatingExpense"][];
+            monthly?: components["schemas"]["TwinMonthly"][];
+            daily?: unknown;
+            currentMonthBasis?: components["schemas"]["TwinCurrentMonthBasis"];
+            notice?: string;
+        };
+        TwinCostComponent: {
+            componentId?: string;
+            driver?: string;
+            category?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            rate?: number;
+            /** Format: date */
+            effectiveFrom?: string;
+            /** Format: date */
+            effectiveTo?: string;
+            source?: string;
+        };
+        TwinCurrentMonthBasis: {
+            month?: string;
+            /** Format: int64 */
+            monthStartBalance?: number | null;
+            /** Format: date-time */
+            actualThrough?: string;
+            /** Format: int64 */
+            actualCashIn?: number | null;
+            /** Format: int64 */
+            actualCashOut?: number | null;
+            /** Format: int64 */
+            expectedCashIn?: number | null;
+            /** Format: int64 */
+            expectedCashOut?: number | null;
+            dataStatus?: string;
+        };
+        TwinMonthly: {
+            month?: string;
+            /** Format: int64 */
+            revenue?: number | null;
+            /** Format: int64 */
+            cost?: number | null;
+            /** Format: int64 */
+            cashIn?: number | null;
+            /** Format: int64 */
+            cashOut?: number | null;
+            /** Format: int64 */
+            netCashFlow?: number | null;
+            /** Format: int64 */
+            endingBalance?: number | null;
+            dataStatus?: components["schemas"]["MonthlyStatus"];
+            confidence?: string;
+            assumptions?: string[];
+        };
+        ValidationFold: {
+            month?: string;
+            /** Format: int64 */
+            actualRevenue?: number;
+            /** Format: int64 */
+            predictedRevenue?: number;
+            /** Format: date */
+            trainingFrom?: string;
+            /** Format: date */
+            trainingThrough?: string;
+        };
         AiQueryContextResponse: {
             /** @enum {string} */
             retention: "SESSION_ONLY";
@@ -1845,7 +2394,6 @@ export interface components {
             scenarioId: string;
             name: string;
         };
-        AiNull: null;
         AiQueryBasis: {
             /** Format: int64 */
             twinVersion: number;
@@ -1901,11 +2449,11 @@ export interface components {
             finishedAt: string | null;
             staleTwin: boolean;
         };
-        ImportNull: null;
         JobError: {
             code: string;
             message: string;
         };
+        ImportNull: null;
         ResultRef: {
             /** @enum {string} */
             type: "IMPORT";
@@ -2624,6 +3172,186 @@ export interface operations {
             };
         };
     };
+    listStores: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 실제 매장·데이터 연결·Twin 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreListResponse"];
+                };
+            };
+            /** @description status 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 사업장 없음·접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Auth·Financial 조회 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createStore: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 멱등 재요청 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreCreateResponse"];
+                };
+            };
+            /** @description 매장 생성 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreCreateResponse"];
+                };
+            };
+            /** @description 입력 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 사업장 없음·접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 매장 제한·멱등 키 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 영업 시작일 검증 실패 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Auth·Financial 조회 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Intake"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinAcceptanceResponse"];
+                };
+            };
+        };
+    };
     preview: {
         parameters: {
             query?: never;
@@ -2982,7 +3710,7 @@ export interface operations {
             };
         };
     };
-    accept: {
+    accept_1: {
         parameters: {
             query?: never;
             header: {
@@ -3101,6 +3829,69 @@ export interface operations {
             };
         };
     };
+    recommend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardRecommendationRequest"];
+            };
+        };
+        responses: {
+            /** @description 추천 결과 또는 비가용 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 카드·직접 입력 형식 위반 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 매장 없음 또는 접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 외부 자료 이용 동의 없음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+            /** @description 공통 AI 요청 제한 초과 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+        };
+    };
     ask: {
         parameters: {
             query?: never;
@@ -3149,7 +3940,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportRetryResponse"];
+                    "application/json": components["schemas"]["ImportRetryResponse"] | components["schemas"]["TwinAcceptanceResponse"];
                 };
             };
             /** @description 새 재시도 Job */
@@ -3158,7 +3949,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportRetryResponse"];
+                    "application/json": components["schemas"]["ImportRetryResponse"] | components["schemas"]["TwinAcceptanceResponse"];
                 };
             };
         };
@@ -4582,6 +5373,76 @@ export interface operations {
             };
         };
     };
+    version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                twinVersion: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinViewResponse"];
+                };
+            };
+        };
+    };
+    current: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinViewResponse"];
+                };
+            };
+        };
+    };
+    buildJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinJobResponse"];
+                };
+            };
+        };
+    };
     explanation: {
         parameters: {
             query?: never;
@@ -4684,6 +5545,32 @@ export interface operations {
             };
         };
     };
+    baseline: {
+        parameters: {
+            query?: {
+                twinVersion?: string;
+                include?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinBaselineResponse"];
+                };
+            };
+        };
+    };
     aiContext: {
         parameters: {
             query?: {
@@ -4721,13 +5608,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description IMPORT 또는 TWIN_BUILD */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportJobResponse"];
+                    "application/json": components["schemas"]["ImportJobResponse"] | components["schemas"]["TwinJobResponse"];
                 };
             };
         };

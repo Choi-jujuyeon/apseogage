@@ -53,6 +53,14 @@ public enum ErrorCode {
 			"이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요."),
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"본인인증에 실패했습니다."),
+	/**
+	 * CARD-10 {@code useExternalContext=true} — 외부 자료 이용 동의·허용 출처 계약이 없다.
+	 *
+	 * <p>조용히 {@code false} 로 처리하지 않는다. 그러면 {@code true} 를 보낸 클라이언트가
+	 * 외부 자료가 반영됐다고 오해한다. 계약이 이미 이 코드를 정의했다.
+	 */
+	EXTERNAL_CONTEXT_CONSENT_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"외부 자료를 이용하려면 동의가 필요합니다."),
 	/** CI 가 다르면 자동 병합하지 않는다 (BR-025, BR-026). */
 	CI_MISMATCH(HttpStatus.CONFLICT,
 			"본인인증 정보가 기존 계정과 다릅니다. 별도의 계정입니다."),

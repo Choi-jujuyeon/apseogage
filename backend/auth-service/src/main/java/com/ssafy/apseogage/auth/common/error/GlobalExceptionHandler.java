@@ -47,17 +47,17 @@ public class GlobalExceptionHandler {
 
 		ErrorCode code = e.errorCode();
 		ErrorResponse body = new ErrorResponse(
-				clock.instant(), code.status().value(), code.name(),
+				clock.instant(), e.status().value(), code.name(),
 				e.getMessage(), e.details(), requestId(request));
 
 		// 5xx 만 스택을 남긴다. 4xx 는 정상 흐름이라 로그가 쌓이면 진짜 문제가 묻힌다.
-		if (code.status().is5xxServerError()) {
+		if (e.status().is5xxServerError()) {
 			log.error("업무 예외 code={} requestId={}", code, body.requestId(), e);
 		} else {
 			log.debug("업무 예외 code={} requestId={} message={}",
 					code, body.requestId(), e.getMessage());
 		}
-		return ResponseEntity.status(code.status()).body(body);
+		return ResponseEntity.status(e.status()).body(body);
 	}
 
 	// ─────────────────────────────────────────────────────────

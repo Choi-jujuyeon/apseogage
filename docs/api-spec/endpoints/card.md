@@ -1653,7 +1653,7 @@ Spec은 `docs/specs/2026-09-15-ai002-card-impact-summary.md`.
 | 상태 | `REVIEW` |
 | 담당자 | 박상은 |
 | 담당 서비스 | Scenario → AI |
-| 요구사항 | FR-SCN-029, FR-AI-004, FR-AI-013, BR-035, BR-042 |
+| 요구사항 | FR-SCN-029, FR-AI-004, FR-AI-010, FR-AI-013, BR-035, BR-042, NFR-034 |
 | 인증 | Bearer Access Token |
 
 선택한 카드와 권한이 확인된 매장 맥락으로 예상되는 변화의 이유를 제안한다. CARD-09는 입력 완료 후 요약이고, 이 API는 입력 전 후보 안내다. 자연어 카드 생성/확인 질문 API를 재사용하지 않는다.
@@ -1679,7 +1679,7 @@ Spec은 `docs/specs/2026-09-15-ai002-card-impact-summary.md`.
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | status | AVAILABLE / UNAVAILABLE | 관련 후보 없음/AI 실패는 UNAVAILABLE + 빈 배열 |
-| context | object | twinVersion, dataAsOf. 응답 근거 시점 |
+| context | object 또는 **null** | twinVersion, dataAsOf. **확인된 근거가 있을 때만 채운다.** 매장 Twin 을 조회하지 못했으면 `null` 이다 — 요청에서 온 `twinVersion` 이나 현재 시각을 채우지 않는다. 그 값은 우리가 확인한 것이 아니라 사용자가 보낸 것이다. 이 구분이 `UNAVAILABLE` 두 경우를 가른다: `context` 가 있으면 **매장 기준은 확인됐고 AI 만 실패**, `null` 이면 **기준 자체를 확인하지 못함** |
 | suggestions | array | 서로 다른 근거가 있으면 2~3개, 강제 개수 채우기 없음 |
 | suggestions[].suggestionId | string | 응답 내부 식별자. 카드 ID가 아니며 저장 승인 토큰 아님 |
 | suggestions[].title/reason | string | 변화 항목과 발생 가능 이유 |
@@ -1730,8 +1730,39 @@ Spec은 `docs/specs/2026-09-15-ai002-card-impact-summary.md`.
 - 결과가 도착하기 전에 카드 입력이 바뀌면 클라이언트는 요청 컨텍스트가 다른 응답을 폐기한다.
 - Job/대화/ScenarioVersion을 생성하지 않는 동기 보조 요청이다. 요청 제한과 타임아웃은 CARD-09와 동일한 공통 AI 설정을 사용한다.
 
+#### 구현 메모 (2026-09-16, S15P21A308-445 / `SIM-I05`)
+
+계약이 정하지 않고 구현이 결정한 것들이다. 계약을 좁히지 않으며, 현재 무엇이 동작하는지를 밝힌다.
+
+- **추천할 수 있는 `effectType` 은 7종이다** — `ONE_TIME_EXPENSE` · `RECURRING_EXPENSE` · `ONE_TIME_INCOME` · `RECURRING_INCOME` · `REVENUE_RATE_CHANGE` · `EXPENSE_RATE_CHANGE` · `SETTLEMENT_DELAY`. 효과 공통 계약은 *"…등 프리셋 Schema의 유형"* 으로 열려 있고 이 목록은 **이 구현이 지금 열 수 있는 폼**의 범위다. 프론트 `EffectType` 과 갈라지면 `CardRecommendationContractTest` 가 잡는다.
+
+- **지원 범위 밖 유형이 하나라도 오면 응답 전체가 `UNAVAILABLE` 이다.** 생략하지 않는다 — 이 출력은 사용자가 고르면 효과 입력 폼으로 이어져, 유형이 없으면 열 폼이 없다. `CARD-09` 는 `effectType` 이 프롬프트 **입력**이라 생략해도 설명이 성립하지만 여기는 반대다.
+
+- **`suggestionId` 는 서버가 순서대로 채운다** (`suggestion_01`, `suggestion_02` …). 모델이 만들면 없는 자료를 가리키는 값이 나온다.
+
+- **`sourceRefs` 는 서버가 조립한다.** AI 는 허용된 출처 **키를 고르기만** 하고 `referenceId` · `label` · `asOf` 는 서버가 채운다 (`BR-042`). 허용 키는 요청마다 다르다 — 프리셋 요청이면 `PRESET`, 전달한 관찰 사실마다 `STORE_TWIN:<사실>` 하나씩, 그리고 항상 `GENERAL_HYPOTHESIS`. **사실마다 키를 나누는 이유**는 하나로 묶으면 *"카드 정산 흐름이 있음"* 이 *"광고로 신규 고객이 늘 것"* 의 근거처럼 붙어도 검증이 구분하지 못하기 때문이다. 목록에 없는 키를 고르면 응답 전체가 폐기된다.
+
+- **정량 표현은 응답 모양과 문장 검사 둘로 막는다.** 응답 스키마에 수치 필드를 두지 않고, `title` · `reason` · **추천별 `limitations`** · **전체 `limitations`** 전부를 검사해 아라비아 숫자나 한국어 수량 표현(`두 배`, `세 달`, `절반`)이 있으면 폐기한다 (`FR-AI-010`). *정도* 부사(`크게`, `조금`)는 정성 표현이라 통과한다. 이 검사는 마지막 그물이지 유일한 그물이 아니다 — 프롬프트도 수치를 말하지 말라고 지시한다.
+
+- **`422` 는 `useExternalContext` 전용이다.** AI 계층이 빈 추천이나 미지원 유형으로 실패해도 그것을 `422` 로 올리지 않고 `200 UNAVAILABLE` 로 바꾼다. 같은 코드로 내보내면 클라이언트가 *"동의가 필요하다"* 와 *"AI 가 실패했다"* 를 구분할 수 없다.
+
+- **거절 응답에 입력값을 담지 않는다** (`NFR-034`). 형식 위반의 `FieldError` 는 어긋난 자리(`directEffects[1].rateBasis`)와 사유만 싣고 `value` 는 비운다. 오류 응답은 로그로도 남고, 남기면 로그가 곧 입력 기록이 된다.
+
+- **`classification` 은 구현하지 않았다.** 위 응답 표에 **2026-09-10 제안, 미승인** 으로 적힌 그대로다. 현재 응답에 이 필드가 없다.
+
+- **`429` 는 아직 없다.** 공통 AI 요청 제한이 `CARD-09` 와 함께 미구현 항목이다.
+
+- **`409 VERSION_CONFLICT` 는 내지 않는다.** Twin 을 쓸 수 없으면 `UNAVAILABLE` + `context: null` 이고, 접근 자체가 불가하면 `404` 다.
+
 ### 5. 검증 항목
 
 - [ ] 조회·추천 외 데이터 변경, 자연어 카드 생성, 임의 숫자/기간 확정이 없다.
 - [ ] 미선택 추천과 AI 실패가 카드 저장·시뮬레이션을 차단하지 않는다.
 - [ ] 지출 후보의 rateBasis가 BASELINE_REVENUE가 아니며 외부 출처/동의를 검증한다.
+- [ ] AI 실패가 `5xx` 로 새지 않는다 — `200 UNAVAILABLE` 이다 (`FR-AI-013`).
+- [ ] Twin 미확인 응답의 `context` 가 `null` 이다 — 요청에서 온 `twinVersion` 을 근거 시점으로 채우지 않는다.
+- [ ] `title` · `reason` · 추천별 `limitations` · 전체 `limitations` 어디에도 수치·기간 표현이 없다 (`FR-AI-010`).
+- [ ] `sourceRefs` 의 `referenceId` · `label` · `asOf` 를 서버가 채웠다. 전달하지 않은 관찰 사실의 키가 응답에 없다 (`BR-042`).
+- [ ] 지원 범위 밖 `effectType` 이 섞이면 생략이 아니라 응답 전체가 `UNAVAILABLE` 이다.
+- [ ] 거절 응답과 그 로그에 사용자 입력 원문이 없다 (`NFR-034`).
+- [ ] 서버 지원 `effectType` 목록이 프론트 `EffectType` 과 같다.

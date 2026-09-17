@@ -10,6 +10,8 @@ import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizati
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.PersistedCandidate;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository.PersistedRun;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -60,14 +62,29 @@ public class OptimizationResultController {
 	}
 
 	@Operation(summary = "OPT-02 — 탐색 결과 조회", description = """
-			유효 후보가 없어도 오류가 아니라 200 으로 반환한다(feasible=false). resultState 는
-			CARD-06 200 응답과 같은 enum 이다(OPTIMAL/BEST_IN_REDUCED/BEST_SO_FAR/INFEASIBLE).""")
+			CARD-06 이 202 로 접수한 자동 배치 탐색이 끝난 뒤, 무엇을 몇 개 만들어보고 왜 그것을
+			골랐는지를 읽는다. 탐색공간 N 이 작아 CARD-06 이 그 자리에서 200 으로 답한 경우에는
+			이 API 를 부르지 않는다 — 그 응답에 이미 같은 내용이 들어 있다.
+
+			유효한 후보가 하나도 없어도 오류가 아니다. 200 에 feasible=false 로 내려간다 —
+			조건이 서로 부딪혀 답이 없다는 것 자체가 사용자가 알아야 할 결과이기 때문이다.
+			그때는 conflicts 가 무엇과 무엇이 부딪혔는지, minimumRelaxations 가 무엇을 얼마나
+			풀면 답이 생기는지를 함께 준다 (BE-034).
+
+			plans[] 의 설명 문장(tradeOff · actions)은 탐색이 끝난 시점에 저장된 값을 그대로 내린다.
+			조회할 때마다 다시 만들지 않는다 — 같은 결과에 같은 문장이 나와야 하고, AI 장애가
+			탐색 결과 조회를 막으면 안 되기 때문이다. 설명이 없으면 null 과 빈 배열이며 그것이 정상이다.""")
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "조회 성공 (feasible=false 포함)"),
 			@ApiResponse(responseCode = "404", description = "OPTIMIZATION_NOT_FOUND — 없거나 타 사업장")
 	})
 	@GetMapping("/{optimizationId}")
-	public Response find(@PathVariable String optimizationId, @RequestParam long businessId) {
+	public Response find(
+			@Parameter(description = "조회할 탐색의 공개 식별자. CARD-06 202 응답의 jobId 로 JOB-01 을 조회하면 알려준다",
+					example = "opt_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			@PathVariable String optimizationId,
+			@Parameter(description = "권한 경계. 저장 계층이 조건에 다시 넣는다 (NFR-007)", example = "77")
+			@RequestParam long businessId) {
 		String publicId = PublicId.parse(PublicId.Prefix.OPTIMIZATION_RUN, optimizationId).value();
 		PersistedRun run = runs.findByPublicId(businessId, publicId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.OPTIMIZATION_NOT_FOUND));
@@ -83,12 +100,61 @@ public class OptimizationResultController {
 	 * BE-035 {@code plans[]}.
 	 */
 	public record Response(
-			String optimizationId, String scenarioId, long scenarioVersion, long twinVersion, String resultState,
-			boolean feasible, int generatedCandidates, int evaluatedCandidates, int rejectedByConstraint,
-			int retryCount, List<CandidateDto> candidates, List<PlanDto> plans,
+			@Schema(description = "이 탐색의 공개 식별자", example = "opt_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			String optimizationId,
+
+			@Schema(description = "탐색 대상 시나리오", example = "scn_01JG2M7XKPZ9WY2RTBCDEF")
+			String scenarioId,
+
+			@Schema(description = "탐색이 딛고 선 시나리오 버전. 이 버전으로 고정해 계산했다", example = "7")
+			long scenarioVersion,
+
+			@Schema(description = "기준 Twin 버전. 탐색 중 Twin 이 갱신돼도 이 버전으로 끝낸다 (BR-020)", example = "18")
+			long twinVersion,
+
+			@Schema(description = """
+					탐색을 어디까지 해냈는지. CARD-06 200 응답과 같은 값이다.
+					OPTIMAL — 전수 탐색으로 최적을 확정했다
+					BEST_IN_REDUCED — AI 축소 뒤 남은 공간에서의 최적이다 (전체 최적은 보장하지 않는다)
+					BEST_SO_FAR — 예산이 다해 그때까지 최선을 낸다
+					INFEASIBLE — 제약을 모두 만족하는 배치가 없다""",
+					allowableValues = {"OPTIMAL", "BEST_IN_REDUCED", "BEST_SO_FAR", "INFEASIBLE"},
+					example = "OPTIMAL")
+			String resultState,
+
+			@Schema(description = "유효 후보가 하나라도 있었는지. false 여도 200 이다 — 답이 없다는 것도 결과다",
+					example = "true")
+			boolean feasible,
+
+			@Schema(description = "만들어 본 후보 수. 왜 이 답이 나왔는지의 근거다", example = "240")
+			int generatedCandidates,
+
+			@Schema(description = "실제로 시뮬레이션까지 돌려 평가한 후보 수", example = "240")
+			int evaluatedCandidates,
+
+			@Schema(description = "제약에 걸려 탈락한 후보 수. generatedCandidates 와의 차이가 곧 통과 수다",
+					example = "168")
+			int rejectedByConstraint,
+
+			@Schema(description = "재탐색 횟수 (BE-036)", example = "0")
+			int retryCount,
+
+			@Schema(description = "평가된 후보 목록. 순위와 어떤 카드를 몇 월로 옮겼는지만 담는다")
+			List<CandidateDto> candidates,
+
+			@Schema(description = "사용자에게 보여줄 추천 실행안. 관점당 최대 1개, 전체 최대 2개다 (BE-035)")
+			List<PlanDto> plans,
+
+			@Schema(description = "resultState=INFEASIBLE 일 때 무엇과 무엇이 부딪혔는지 (BE-034)")
 			List<JdbcOptimizationRunRepository.Conflict> conflicts,
+
+			@Schema(description = "resultState=INFEASIBLE 일 때 무엇을 얼마나 풀면 답이 생기는지. 최소 완화안이다 (BE-034)")
 			List<JdbcOptimizationRunRepository.MinimumRelaxation> minimumRelaxations,
+
+			@Schema(description = "1등 후보의 월별 목표 달성 평가. 탐색 시점에 저장된 값을 그대로 내린다. 유효 후보가 없었으면 null")
 			java.util.Map<String, Object> goalEvaluation,
+
+			@Schema(description = "화면에 그대로 띄우는 고지 문구", example = "최종 선택과 실행 책임은 사용자에게 있습니다.")
 			String notice) {
 
 		static Response of(PersistedRun run, Map<String, CardSnapshot> cardsById) {
@@ -108,7 +174,20 @@ public class OptimizationResultController {
 	}
 
 	/** {@code rank}·{@code modifiedConditions}만 있다 — 관점·선정 근거·metrics 는 {@link PlanDto}가 채운다. */
-	public record CandidateDto(String candidateId, int rank, boolean selected, java.util.Map<String, String> modifiedConditions) {
+	public record CandidateDto(
+			@Schema(description = "후보 식별자", example = "cand_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			String candidateId,
+
+			@Schema(description = "관점 안에서의 순위. 1 이 그 관점의 1등이다", example = "1")
+			int rank,
+
+			@Schema(description = "추천 실행안으로 선정됐는지. plans[] 는 이 값이 true 인 후보에서만 만든다",
+					example = "true")
+			boolean selected,
+
+			@Schema(description = "이 후보가 바꾼 배치. 카드 ID 를 키로, 배정된 실행 월(YYYY-MM)을 값으로 갖는다",
+					example = "{\"card_01JG...\": \"2026-11\"}")
+			java.util.Map<String, String> modifiedConditions) {
 		static CandidateDto of(PersistedCandidate c) {
 			return new CandidateDto(c.candidateId(), c.rankNo(), c.selected(), c.modifiedConditions());
 		}
@@ -119,10 +198,45 @@ public class OptimizationResultController {
 	 * 만든다 — 관점당 최대 1개, Run 전체 최대 2개(두 관점이 같은 배치면 1개로 합쳐진다).
 	 */
 	public record PlanDto(
-			String planId, String perspective, boolean duplicateAcrossProfiles, String selectionReason,
-			int rank, String title, List<Map<String, Object>> changes, List<Map<String, Object>> kept,
-			String simulationResultId, Map<String, Object> metrics,
-			String tradeOff, List<String> actions) {
+			@Schema(description = "실행안 식별자 (선정된 후보의 candidateId)", example = "cand_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			String planId,
+
+			@Schema(description = "어떤 관점에서 고른 안인지",
+					allowableValues = {"KEEP_RESERVE", "MAX_REVENUE"}, example = "KEEP_RESERVE")
+			String perspective,
+
+			@Schema(description = "두 관점이 같은 배치를 1등으로 골랐는지. true 면 화면에 한 개로 합쳐 보여준다",
+					example = "false")
+			boolean duplicateAcrossProfiles,
+
+			@Schema(description = "왜 이 안을 골랐는지의 선정 근거", example = "최저 잔액이 가장 높다")
+			String selectionReason,
+
+			@Schema(description = "관점 안에서의 순위. 실행안은 항상 1 이다", example = "1")
+			int rank,
+
+			@Schema(description = "화면에 띄우는 이름", example = "지키기형 추천")
+			String title,
+
+			@Schema(description = "무엇을 언제로 옮겼는지. field · from · to · label 로 이루어진다")
+			List<Map<String, Object>> changes,
+
+			@Schema(description = "건드리지 않고 그대로 둔 카드. 잠금 카드와 직접 고른 카드가 여기 온다 (BR-041)")
+			List<Map<String, Object>> kept,
+
+			@Schema(description = "이 안의 시뮬레이션 결과 식별자. SIM-02 로 열어 12개월 리포트를 볼 수 있다",
+					example = "res_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			String simulationResultId,
+
+			@Schema(description = "이 안의 핵심 지표. firstCashGapAt · minimumBalance · safetyMargin 등. 모든 금액은 원 단위 정수다")
+			Map<String, Object> metrics,
+
+			@Schema(description = "이 안을 고르면 감수해야 하는 점. 탐색 시점에 저장된 문장이며 없으면 null 이다",
+					example = "11월 여유 자금이 200만원 줄어듭니다.")
+			String tradeOff,
+
+			@Schema(description = "이 안을 실행하려면 해야 할 일. 탐색 시점에 저장된 값이며 없으면 빈 배열이다")
+			List<String> actions) {
 
 		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById) {
 			List<PlanDto> plans = new ArrayList<>();

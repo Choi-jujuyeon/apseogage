@@ -13,6 +13,7 @@ import com.ssafy.apseogage.simulation.optimization.application.OperatingProfileS
 import com.ssafy.apseogage.simulation.optimization.application.OperatingProfileService.Source;
 import com.ssafy.apseogage.simulation.optimization.application.OperatingProfileService.SyncBody;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -72,7 +73,9 @@ public class OperatingProfileController {
 	@PostMapping
 	public ResponseEntity<Object> evaluate(
 			InternalContext context,
+			@Parameter(description = "중복 접수 방지 키. 202(Track B) 접수에만 쓰인다. 없으면 서버가 만든다", example = "key-001")
 			@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+			@Parameter(description = "요청 추적 ID. 없으면 서버가 만든다 (NFR-024)")
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody Request request) {
 		if (context.businessId() != request.businessId() || !context.matchesStore(request.storeId())) {
@@ -113,13 +116,43 @@ public class OperatingProfileController {
 	}
 
 	/** 202/200(reused) — Track B 접수 응답 (card.md CARD-06 §2). */
-	public record AcceptedResponse(String jobId, String type, String status) {
+	public record AcceptedResponse(
+			@Schema(description = "접수된 Job 의 공개 식별자. 이 값으로 JOB-01 을 폴링해 진행을 보고, SUCCEEDED 뒤 OPT-02 로 결과를 읽는다",
+					example = "job_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
+			String jobId,
+
+			@Schema(description = "작업 유형. 이 경로는 항상 OPTIMIZATION 이다", example = "OPTIMIZATION")
+			String type,
+
+			@Schema(description = "접수 직후는 QUEUED. 같은 키로 다시 부른 재사용 응답이면 조회 시점의 실제 상태다",
+					example = "QUEUED")
+			String status) {
 	}
 
 	/** 200 — Track A 동기 응답 (card.md CARD-06 §2-1). */
 	public record SyncResponse(
-			String resultKind, OperatingPolicy operatingPolicy, Source source, List<PlacementDto> placements,
-			GoalEvaluationDto goalEvaluation, SearchEvidence searchEvidence, long scenarioVersion,
+			@Schema(description = "결과 종류", example = "PREVIEW")
+			String resultKind,
+
+			@Schema(description = "이 탐색에 적용된 운영 유형")
+			OperatingPolicy operatingPolicy,
+
+			@Schema(description = "이 결과가 딛고 선 버전들 (시나리오 · Twin · Engine · 정책)")
+			Source source,
+
+			@Schema(description = "탐색이 정한 카드별 배치. 어떤 카드를 몇 월에 두었고 왜 그랬는지")
+			List<PlacementDto> placements,
+
+			@Schema(description = "그 배치로 월별 목표를 얼마나 달성하는지. 모든 금액은 원 단위 정수다")
+			GoalEvaluationDto goalEvaluation,
+
+			@Schema(description = "몇 개를 만들어 몇 개를 평가하고 몇 개가 제약에 걸렸는지. OPT-02 와 같은 이름의 필드다")
+			SearchEvidence searchEvidence,
+
+			@Schema(description = "계산에 쓰인 시나리오 버전", example = "7")
+			long scenarioVersion,
+
+			@Schema(description = "이 동기 탐색의 기록 식별자", example = "opt_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
 			String optimizationId) {
 
 		static SyncResponse of(SyncBody body) {
@@ -130,7 +163,18 @@ public class OperatingProfileController {
 		}
 	}
 
-	public record PlacementDto(String cardId, List<String> executionMonths, int runDurationMonths, String reason) {
+	public record PlacementDto(
+			@Schema(description = "배치된 카드", example = "card_01JG2M7XKPZ9WY2RTBCDEF")
+			String cardId,
+
+			@Schema(description = "탐색이 정한 실행 월 (YYYY-MM)", example = "[\"2026-11\"]")
+			List<String> executionMonths,
+
+			@Schema(description = "한 번 실행하면 이어지는 개월 수", example = "1")
+			int runDurationMonths,
+
+			@Schema(description = "왜 이 월에 두었는지", example = "여유 자금이 가장 두터운 달")
+			String reason) {
 		static PlacementDto of(Placement p) {
 			return new PlacementDto(p.cardId(), p.executionMonths().stream().map(YearMonth::toString).toList(),
 					p.runDurationMonths(), p.reason());
@@ -139,9 +183,35 @@ public class OperatingProfileController {
 
 	/** {@link GoalEvaluation}을 원 단위 정수로 평탄화한다 — {@link Money}를 그대로 JSON 으로 내리지 않는다. */
 	public record GoalEvaluationDto(
-			List<MonthlyGoalDto> monthly, int shortfallMonthCount, long totalShortfall, Long minimumGoalMargin,
-			Long totalRevenue, Long totalOperatingResult, Boolean hardConstraintsSatisfied, String status,
-			String riskResolution, List<String> limitations) {
+			@Schema(description = "월별 목표 달성 내역")
+			List<MonthlyGoalDto> monthly,
+
+			@Schema(description = "목표에 못 미친 달의 수", example = "2")
+			int shortfallMonthCount,
+
+			@Schema(description = "모자란 금액의 합계 (원)", example = "4200000")
+			long totalShortfall,
+
+			@Schema(description = "가장 빠듯했던 달의 여유분 (원). 이 값이 안전마진이다", example = "310000")
+			Long minimumGoalMargin,
+
+			@Schema(description = "기간 전체 매출 합계 (원)", example = "384000000")
+			Long totalRevenue,
+
+			@Schema(description = "기간 전체 영업 결과 합계 (원)", example = "42000000")
+			Long totalOperatingResult,
+
+			@Schema(description = "반드시 지켜야 하는 제약을 전부 만족했는지", example = "true")
+			Boolean hardConstraintsSatisfied,
+
+			@Schema(description = "목표 달성 상태", example = "MET")
+			String status,
+
+			@Schema(description = "위험이 어떻게 해소되는지에 대한 설명. 없으면 null")
+			String riskResolution,
+
+			@Schema(description = "이 평가를 읽을 때의 한계. 없으면 빈 배열")
+			List<String> limitations) {
 
 		static GoalEvaluationDto of(GoalEvaluation ge) {
 			return new GoalEvaluationDto(
@@ -154,7 +224,22 @@ public class OperatingProfileController {
 	}
 
 	public record MonthlyGoalDto(
-			String month, Long baselineRevenue, long storeReserveWish, long targetBalance, long endingBalance,
+			@Schema(description = "대상 월 (YYYY-MM)", example = "2026-11")
+			String month,
+
+			@Schema(description = "카드 효과를 빼고 본 기본 예상 매출 (원). 없으면 null", example = "32000000")
+			Long baselineRevenue,
+
+			@Schema(description = "사장님이 남겨두고 싶어 한 여유 자금 (원)", example = "5000000")
+			long storeReserveWish,
+
+			@Schema(description = "그 달에 도달해야 하는 목표 잔액 (원)", example = "8000000")
+			long targetBalance,
+
+			@Schema(description = "실제로 계산된 월말 잔액 (원)", example = "6800000")
+			long endingBalance,
+
+			@Schema(description = "목표에 못 미친 금액 (원). 달성했으면 0", example = "1200000")
 			long shortfall) {
 
 		static MonthlyGoalDto of(GoalEvaluation.MonthlyGoal g) {

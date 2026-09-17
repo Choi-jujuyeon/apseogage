@@ -84,6 +84,11 @@ class OpenApiSpecTest {
 			assertThat(job.path(field).has("$ref")).as("nullable union must not also require an object ref").isFalse();
 			assertThat(job.path(field).path("anyOf").toString()).contains("ImportNull");
 		}
+		assertThat(job.path("resultRef").path("anyOf").toString()).contains("#/components/schemas/ResultRef");
+		assertThat(schemas.path("ResultRef").path("required").toString()).contains("type", "id");
+		assertThat(schemas.path("ResultRef").path("properties").has("id")).isTrue();
+		assertThat(schemas.path("ResultRef").path("properties").has("twinVersion")).isFalse();
+		assertThat(job.path("error").path("anyOf").toString()).contains("#/components/schemas/JobError");
 		assertThat(schemas.path("ImportNull").path("type").asText()).isEqualTo("null");
 		var validate = spec.path("paths").path("/api/v1/businesses/{businessId}/stores/{storeId}/imports/validate").path("post");
 		assertThat(validate.path("parameters").toString()).doesNotContain("importType", "platform", "requestId");
@@ -137,6 +142,45 @@ class OpenApiSpecTest {
             assertThat(allowed.get(0).isBoolean()).isTrue();assertThat(allowed.get(0).booleanValue()).isTrue();
         }
         assertThat(paths.path(notificationBase+"/alerts/read-all").path("post").path("requestBody").path("required").asBoolean()).isFalse();
+
+        String twinBase=notificationBase+"/stores/{storeId}";
+        for(String[] route:new String[][]{{"/twins","post"},{"/twins/build-job","get"},
+                {"/twins/current","get"},{"/twins/{twinVersion}","get"},{"/baseline","get"}}) {
+            assertThat(paths.path(twinBase+route[0]).path(route[1]).isMissingNode())
+                .as("public Twin route %s %s",route[1],route[0]).isFalse();
+        }
+        var sharedJob=paths.path(notificationBase+"/jobs/{jobId}").path("get").path("responses").path("200").toString();
+        assertThat(sharedJob).contains("oneOf","ImportJobResponse","TwinJobResponse");
+        var sharedRetry=paths.path(notificationBase+"/jobs/{jobId}/retry").path("post").path("responses").toString();
+        assertThat(sharedRetry).contains("ImportRetryResponse","TwinAcceptanceResponse");
+        var twinJob=schemas.path("TwinJobResponse").path("properties");
+        for(String field:new String[]{"error","resultRef"})
+            assertThat(twinJob.path(field).path("anyOf").toString()).as("nullable Twin Job %s",field)
+                .contains("TwinNull");
+        assertThat(twinJob.path("resultRef").path("anyOf").toString()).contains("#/components/schemas/TwinResultRef");
+        assertThat(schemas.path("TwinResultRef").path("required").toString()).contains("type","twinVersion");
+        assertThat(schemas.path("TwinResultRef").path("properties").has("twinVersion")).isTrue();
+        assertThat(schemas.path("TwinResultRef").path("properties").has("id")).isFalse();
+        assertThat(twinJob.path("error").path("anyOf").toString()).contains("#/components/schemas/TwinJobError");
+        var baselineProperties=schemas.path("TwinBaselineResponse").path("properties");
+        assertThat(baselineProperties.path("minimumReserveAmount").path("type").toString()).contains("integer","null");
+        assertThat(baselineProperties.path("monthly").toString()).contains("TwinMonthly");
+        for(String field:new String[]{"dailyRisk","monthlyRisk"})
+            assertThat(baselineProperties.path(field).path("type").toString()).as("partial risk %s",field).contains("null");
+        var monthlyProperties=schemas.path("TwinMonthly").path("properties");
+        for(String field:new String[]{"revenue","cost","cashIn","cashOut","netCashFlow","endingBalance"})
+            assertThat(monthlyProperties.path(field).path("type").toString()).as("nullable %s",field).contains("integer","null");
+        assertThat(schemas.path("TwinCostComponent").path("properties").path("amount").path("type").toString())
+            .contains("integer","null");
+        assertThat(schemas.path("TwinViewResponse").path("properties").path("diagnostic").toString()).contains("TwinDiagnostic");
+        for(String field:new String[]{"actualCashIn","actualCashOut","actualNetCashFlow","currentCashBalance",
+                "remainingFixedCost","taxReserve","availableCash"})
+            assertThat(schemas.path("TwinDiagnostic").path("properties").path(field).path("type").toString())
+                .as("nullable diagnostic %s",field).contains("integer","null");
+        var monthBasis=schemas.path("TwinCurrentMonthBasis").path("properties");
+        for(String field:new String[]{"monthStartBalance","actualCashIn","actualCashOut","expectedCashIn","expectedCashOut"})
+            assertThat(monthBasis.path(field).path("type").toString()).as("nullable basis %s",field).contains("integer","null");
+
 		Files.createDirectories(OUTPUT.getParent());
 		Files.writeString(
 				OUTPUT,
