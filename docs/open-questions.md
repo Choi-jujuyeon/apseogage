@@ -994,7 +994,7 @@ BR-002, BR-003, NFR-001
 
 ## 갱신 규칙
 
-- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **054**. **번호를 붙이기 전에 반드시
+- 새 충돌·결정 필요 항목은 `OQ-###`로 추가한다 (다음 번호: **057**. **번호를 붙이기 전에 반드시
   `git fetch origin Develop && git show origin/Develop:docs/open-questions.md | grep '^## OQ-'`
   로 원격 최신 번호를 확인한다** — 로컬 사본만 보고 세면 겹친다. 2026-09-10·2026-09-16(두 번) 실제로
   겹쳤다.)
@@ -2204,3 +2204,62 @@ manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 �
 **관련 Spec**: `docs/specs/2026-09-16-commercial-area-external-source.md` (§구현 결과에 설계와 달라진 점과 남은 일을 적었다)
 
 > **구현 시 확인된 정정 1건.** 이 OQ와 Spec 초안은 서울시 점포 자료를 "연간 갱신"으로 적었으나 실측 결과 **분기 단위**다(`STDR_YYQU_CD` 보유). 결론(분자·분모의 기준 시점이 어긋날 수 있다)은 바뀌지 않고 단위만 연→분기다.
+
+---
+
+## OQ-055 — 자동 배치(`AUTO_PLACED`) 허용 월을 사장님이 입력할 화면이 없다
+
+**상태**: `OPEN` (2026-09-17 제기, `FE-013` / `S15P21A308-306` — 박상은)
+
+**관련 요구사항**: `FR-SCN-023`(자동 배치를 선택한 사용자는 카드의 허용 실행 월 범위 또는 허용 월 목록을 설정할 수 있어야 한다), `BR-041`(자동 배치는 허용 실행 월 안에서만 월을 선택한다), `FR-SCN-030`(`USER_SELECTED` / `AUTO_PLACED` 명시).
+
+**문제**: `docs/requirements/FR-SCN.md:33` 은 `FR-SCN-023` 을 **FE-013** 에 매핑했는데, 그 화면을 그릴 원본이 없다.
+
+- `SimWhen` 에는 카드별 `알아서 정해주세요` 체크박스만 있다. 고르면 그 카드는 `AUTO_PLACED` 가 되지만 **허용 월을 받는 자리가 없다.**
+- 프로토타입 원본(`앞서가게 프로토타입 (오프라인).html`)에도 허용 월 입력 화면·모달이 없다. `docs/FRONTEND_PROTOTYPE_CONTRACT.md` 공통 인수 기준 1·5 는 원본에 없는 화면을 새로 설계하는 것을 금지한다.
+- 계약은 이 상태를 이미 규정한다 — `docs/api-spec/endpoints/card.md:403` "AUTO_PLACED의 allowedMonths가 미정이면 INCOMPLETE 초안으로 보존하고 실행 전 필수값 점검에서 안내한다."
+
+**지금 코드가 하는 일**: `S15P21A308-301` 이 세운 차단을 그대로 유지한다. `useCardImpact` 의 `reason='AUTO_SCHEDULE'` 가 `AUTO_PLACED` 카드의 CARD-09 호출을 막고, 화면은 "직접 월을 고르면 그 입력으로 요약을 만들어 드려요" 를 표시한다. **`allowedMonths: []` 를 보내 "허용 월 없음" 을 주장하지 않는다.**
+
+**선택지와 영향**:
+
+1. **현행 유지 — 허용 월 UI 없이 `AUTO_PLACED` 를 INCOMPLETE 로 다룬다.** 계약(`card.md:403`)과 프로토타입 계약을 모두 지킨다. `FR-SCN-023` 은 화면 없이 남는다 — CARD-06 자동 배치 경로를 실제로 연결할 때 비로소 필요해진다.
+2. **`SimWhen` 에 허용 월 선택 줄을 추가한다.** `FR-SCN-023` 을 충족한다. 단점: 원본에 없는 UI 신설이라 `FRONTEND_PROTOTYPE_CONTRACT.md` 공통 인수 기준 1·5 와 충돌하고, FE-018 의 원본 대조 검수 기준이 사라진다.
+3. **`FR-SCN-023` 의 담당을 FE-010(`300`, 타임라인 편집기) 으로 옮긴다.** 허용 월은 배치 화면의 잠금·회차 개념과 더 가깝다. 단점: 요구사항 매핑 변경이므로 Living Document 수정이 필요하다 (SDD §22).
+
+**추천**: (1) 로 이번 스프린트를 넘기고, CARD-06 자동 배치 경로를 붙일 때 (2)·(3) 중에서 고른다. 그 전까지 `allowedMonths` 를 추정하거나 빈 배열로 보내지 않는다.
+
+**반영해야 할 곳(결정 시)**: `docs/requirements/FR-SCN.md` FE-013 행, `docs/FRONTEND_PROTOTYPE_CONTRACT.md` FE-013 행, `frontend/src/features/card-effect/useCardImpact.ts`(`AUTO_SCHEDULE`), `frontend/src/pages/ui/simulation.tsx`(`SimWhen` 의 `알아서 정해주세요`).
+
+**관련 Spec**: `docs/specs/2026-09-17-sim-when-type-steps-fe013.md`
+
+---
+
+## OQ-056 — 배치 이동 경계가 뒤쪽 회차를 보지 않는다
+
+**상태**: `OPEN` (2026-09-17 제기, `FE-013` / `S15P21A308-306` — 박상은). FE-010(`300`) 소유 화면에 대한 결정이라 담당자 확인이 필요하다.
+
+**관련 요구사항**: `BR-047`(executionMonths 는 회차 시작 월. 잠금·회차 간격·길이를 보존하고 **겹침·기간 초과를 확인 없이 수정하지 않는다**), `FR-SCN-019`(비연속 회차·간격 유지), `FR-SCN-030`.
+
+**문제**: `SimPlace` 는 카드 하나를 **한 회차만** 그린다(`prototypeWindow.simRuns` 의 `offs = [0]` 고정). 그래서 이동 경계도 회차 하나만 본다.
+
+| 경로 | 경계 | 뒤쪽 회차가 1년을 넘을 수 있나 |
+| --- | --- | --- |
+| 드래그·키보드 (`move`) | 카드의 **전체 구간 폭**(`spans[card]`)을 0~11 에 가둔다 | **없다** — 전체 구간이 곧 마지막 회차의 끝이다 |
+| 추천 배치 적용 (`applyRec`) | span 을 **한 회차 크기**(`[m, m+len-1]`)로 바꾸고 `m` 을 `12-len` 까지 시험한다 | **있다** — 회차가 둘 이상이면 뒤쪽이 밀려 나간다 |
+
+즉 사장님이 손으로 옮길 때는 생기지 않고, **추천을 적용할 때만** 생긴다. 추천 탐색이 뒤쪽 회차의 존재를 모르기 때문이다.
+
+**지금 코드가 하는 일**: 계약 조립부(`executionStartIndexes`)가 그 상태를 **INCOMPLETE 로 막는다.** 남는 회차만 보내면 사장님이 만들지 않은 계획을 계약에 싣게 되므로(`BR-047`) 아무것도 보내지 않고, 나비효과 모달이 "실행 회차 하나가 1년을 벗어났어요. 기간 정하기에서 회차를 조정하면 요약을 만들어 드려요" 를 표시한다. 입력·저장 경로는 그대로 남는다.
+
+**선택지와 영향**:
+
+1. **현행 유지 — 계약 조립부에서 막고 안내한다.** 화면이 그린 위치와 계약이 말하는 달이 **절대 갈라지지 않는다.** 단점: 추천을 적용했는데 요약이 막히는 조합이 남는다. 사장님이 왜 막혔는지는 안내로 알 수 있으나 추천 자체가 그 자리를 고르는 것은 그대로다.
+2. **추천 탐색이 회차 전체를 고려하게 한다.** `applyRec` 의 `WID` 를 마지막 회차 끝 기준으로 바꾸고 탐색 상한을 `12 - (max(starts)-min(starts)) - len` 으로 줄인다. 근본 해결이다. 단점: `SimPlace` 의 추천 점수·배치 검증(`validPreviewLayout`)·undo 이력이 함께 바뀌며 **FE-010(300) 범위**다.
+3. **계약 조립부에서 이동량을 유효 범위로 줄인다.** 막지 않아도 된다. 단점: **화면은 카드를 9월에 그리는데 계약은 7월을 보낸다.** 화면과 계약이 갈라지므로 채택하지 않는다.
+
+**추천**: 이번 스프린트는 (1) 로 두고, FE-010 담당과 (2) 를 잡는다. (3) 은 어떤 경우에도 하지 않는다.
+
+**반영해야 할 곳(결정 시)**: `frontend/src/pages/ui/simulation.tsx`(`applyRec`·`REC_DEFS`·`move`), `frontend/src/features/scenario-draft/previewPlacement.ts`(`validPreviewLayout`), `frontend/src/features/scenario-draft/executionSchedule.ts`(`executionStartIndexes`).
+
+**관련 Spec**: `docs/specs/2026-09-17-sim-when-type-steps-fe013.md`

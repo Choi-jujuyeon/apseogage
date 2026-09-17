@@ -190,6 +190,43 @@ describe('일정이 확정되지 않으면 부르지 않는다', () => {
   })
 })
 
+describe('일정이 갖춰지지 않으면 부르지 않는다 — 사유를 셋으로 나눈다 (BR-047)', () => {
+  it('회차가 1년을 벗어나면 SCHEDULE_OUT_OF_RANGE 다', () => {
+    expect(render({ months: [], scheduleState: 'OUT_OF_RANGE' }).result.current.reason).toBe(
+      'SCHEDULE_OUT_OF_RANGE',
+    )
+  })
+
+  it('시작 월을 고르지 않았으면 NO_START_MONTHS 다 — 기간 정하기에서 고르면 풀린다', () => {
+    expect(render({ months: [], scheduleState: 'NO_START_MONTHS' }).result.current.reason).toBe(
+      'NO_START_MONTHS',
+    )
+  })
+
+  it('월 표기만 모르면 NO_MONTHS 다 — 기본 예상이 와야 풀린다', () => {
+    expect(render({ months: [], scheduleState: 'READY' }).result.current.reason).toBe('NO_MONTHS')
+  })
+
+  it('자동 배치 안내보다 뒤에 온다 — 맡긴 카드는 회차 판정 전에 막힌다', () => {
+    expect(
+      render({ scheduleMode: 'AUTO_PLACED', scheduleState: 'OUT_OF_RANGE' }).result.current.reason,
+    ).toBe('AUTO_SCHEDULE')
+  })
+
+  it('세 갈래 모두 request() 를 직접 불러도 어댑터가 호출되지 않는다', async () => {
+    for (const scheduleState of ['OUT_OF_RANGE', 'NO_START_MONTHS', 'READY'] as const) {
+      const summarizer = vi.fn()
+      const { result } = render({ summarizer, months: [], scheduleState })
+      await act(() => result.current.request())
+      expect(summarizer).not.toHaveBeenCalled()
+    }
+  })
+
+  it('회차가 다시 들어오면 부를 수 있다', () => {
+    expect(render({ scheduleState: 'READY' }).result.current.reason).toBe('READY')
+  })
+})
+
 describe('일정 모드 전환이 이전 요약을 무효화한다 (FR-SCN-016)', () => {
   it('READY 에서 AUTO_SCHEDULE 로 바뀌면 STALE 이 된다 — 확정 결과처럼 남지 않는다', async () => {
     const summarizer: CardSummarizer = async () => answer()

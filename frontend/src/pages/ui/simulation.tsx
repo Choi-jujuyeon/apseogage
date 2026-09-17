@@ -8,6 +8,7 @@ import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
+import { RESERVE_PERCENT_MAX, RESERVE_PERCENT_MIN, profileLabel } from '@/features/scenario-draft/operatingPolicy'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
 import { impactRequest, isRippleConfirmed, rippleBlockers, rippleFingerprint, useCardImpact } from '@/features/card-effect'
 import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, recurrenceOf, unitLabelOf } from '@/entities/scenario-card'
@@ -836,7 +837,9 @@ const LFASSET = A;
   };
 
   /* 4. 카드 배치하기 — 왼쪽 카드 목록 · 오른쪽 타임라인과 잔액 */
-  prototypeWindow.PLACE_FLOORS = { 안정형: 833, 균형형: 478, 성장형: 0, '지키기형': 0, '최고 매출형': 0 };
+  /* FE-013 — 운영 유형은 KEEP_RESERVE·MAX_REVENUE 둘뿐이다 (BR-040). 구형 세 유형은
+     `prototype-v6.md:25` 가 역사 조회 전용으로 돌렸고 이 화면이 고를 수 없다. */
+  prototypeWindow.PLACE_FLOORS = { KEEP_RESERVE: 0, MAX_REVENUE: 0 };
   /* 지금 목표로 삼은 계획 이름 — 화면마다 같은 이름을 씁니다 */
   /* 받침에 따라 을/를, 은/는 을 골라줍니다 */
   prototypeWindow.withParticle = function (word, pair) {
@@ -850,12 +853,12 @@ const LFASSET = A;
     return st || { low: 0, lowM: 0, end: 0, gain: 0 };
   };
 
-  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = '지키기형', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, recommendationContext = null, confirmedDirectEffects = null }) {
+  prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = 'KEEP_RESERVE', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, recommendationContext = null, confirmedDirectEffects = null }) {
     const CARDS = picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
-    const [mode, setMode] = React.useState(type === '최고 매출형' ? '최고 매출형' : '지키기형');
+    const [mode, setMode] = React.useState(type === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
     const SALES = prototypeWindow.SALES_M;
-    const keepMode = mode !== '최고 매출형';
+    const keepMode = mode !== 'MAX_REVENUE';
     const TGT = SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
     const FLOOR = Math.round(TGT.reduce((s2, v) => s2 + v, 0) / 12);
     const BASE = [1000, 1080, 1110, 1150, 1120, 1220, 1140, 1230, 930, 1010, 1090, 1160];
@@ -982,26 +985,31 @@ const LFASSET = A;
        직접 효과는 **확정 기록이 있을 때만** 싣는다. amounts 는 SIM_MONEY 예시값으로 차 있어
        "값이 있다" 가 "사장님이 정했다" 가 아니다 (BR-035 · FR-AI-004). 단위 환산은 features 가 한다. */
     const ripImpact = React.useMemo(() => {
-      if (!ripCard) return { effects: [], months: [] };
+      if (!ripCard) return { effects: [], months: [], scheduleMode: 'USER_SELECTED', scheduleState: 'READY' };
       const preset = presetIdOf[ripCard] ? findCardPreset(presetIdOf[ripCard]) : null;
       return impactRequest({
         card: ripCard,
         ripple: ripInputOf(ripCard),
         runs: prototypeWindow.simRuns(span, plans, ripCard) || [],
+        /* simRuns 는 타임라인에 첫 회차만 그린다. 회차 집합은 기간 정하기가 정한 것이다 —
+           그것을 넘기지 않으면 비연속 실행 월이 한 달로 줄어든다 (BR-047). */
+        schedule: (plans && plans[ripCard]) || null,
         basisMonths: prototypeWindow.rippleBasisMonths(),
         confirmed: (confirmedDirectEffects && confirmedDirectEffects[ripCard]) || null,
         manWon: amounts ? amounts[ripCard] : null,
-        recurrence: preset ? recurrenceOf(preset.directInputSchema.effectType) : 'NONE'
+        recurrence: preset ? recurrenceOf(preset.directInputSchema.effectType) : 'NONE',
+        /* "알아서 정해주세요" 를 고른 카드의 월은 SimWhen 이 만든 임시값이라 확정 실행 월이 아니다.
+           계약이 그 경우 allowedMonths 를 요구하는데 화면에 허용 월 개념이 없다 (card.md §카드 수정). */
+        autoPlaced: !!(autos && autos[ripCard])
       });
-    }, [ripCard, ripInputOf, span, plans, amounts, presetIdOf, confirmedDirectEffects]);
+    }, [ripCard, ripInputOf, span, plans, amounts, autos, presetIdOf, confirmedDirectEffects]);
     const ripSummary = useCardImpact({
       context: recommendationContext,
       card: ripCard,
       effects: ripImpact.effects,
       months: ripImpact.months,
-      /* "알아서 정해주세요" 를 고른 카드의 월은 SimWhen 이 만든 임시값이라 확정 실행 월이 아니다.
-         계약이 그 경우 allowedMonths 를 요구하는데 화면에 허용 월 개념이 없다 (card.md §카드 수정). */
-      scheduleMode: autos && autos[ripCard] ? 'AUTO_PLACED' : 'USER_SELECTED'
+      scheduleMode: ripImpact.scheduleMode,
+      scheduleState: ripImpact.scheduleState
     });
     const askRipSummary = ripSummary.request;
 
@@ -1069,9 +1077,9 @@ const LFASSET = A;
     /* 추천 두 안 — 유형 정하기에서 고른 기준을 그대로 씁니다 */
     const shortOf = c => c.reduce((s2, v, m) => s2 + Math.max(0, TGT[m] - v), 0);
     const REC_DEFS = [
-      ['지키기형', '매출의 ' + (pct || 30) + '%를 최대한 남기게',
+      ['KEEP_RESERVE', '매출의 ' + (pct || 30) + '%를 최대한 남기게',
         c => shortOf(c) * 100 - Math.min.apply(null, c)],
-      ['최고 매출형', '1년 매출이 가장 많아지게',
+      ['MAX_REVENUE', '1년 매출이 가장 많아지게',
         (c, st) => Math.max(0, -Math.min.apply(null, c)) * 5000 - c.reduce((s2, v) => s2 + v, 0) + st * 40]
     ];
     const RECS = React.useMemo(() => {
@@ -1103,7 +1111,7 @@ const LFASSET = A;
         }
         const c = balance(best);
         const lo = Math.min.apply(null, c);
-        return { key, why, span: best, curve: c, low: lo, lowM: c.indexOf(lo), end: c[11],
+        return { key, label: profileLabel(key), why, span: best, curve: c, low: lo, lowM: c.indexOf(lo), end: c[11],
           kept: c.filter((v, m) => v >= TGT[m]).length, sum: c.reduce((s2, v) => s2 + v, 0) };
       });
     }, [CARDS.join(), pct, mode, rip, locks, CARDS.map(n => span[n][0]).join(',')]);
@@ -1270,7 +1278,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
                 <span style={{ font: '700 19px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
-                  {recLoad.key}에 맞춰 배치 중
+                  {recLoad.label}에 맞춰 배치 중
                 </span>
                 <span key={loadStep} style={{
                   font: 'var(--fw-regular) 13px/1.6 var(--font-ui)', color: 'var(--text-muted)',
@@ -1498,7 +1506,7 @@ const LFASSET = A;
                 background: '#F4F5F7'
               }}>
                 <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {RECS[recPick].key}안과 {diffCount}곳 달라요. 점선이 추천 위치예요.
+                  {RECS[recPick].label}안과 {diffCount}곳 달라요. 점선이 추천 위치예요.
                 </span>
                 <button type="button" onClick={() => applyRec(recPick)} style={{
                   all: 'unset', cursor: 'pointer', whiteSpace: 'nowrap',
@@ -1642,7 +1650,7 @@ const LFASSET = A;
               {RECS.map((r, i) => {
                 const on = recPick === i;
                 return (
-                  <button type="button" key={r.key} onClick={() => setRecLoad({ i: i, key: r.key })}
+                  <button type="button" key={r.key} onClick={() => setRecLoad({ i: i, label: r.label })}
                     onMouseDown={e => { e.currentTarget.style.transform = 'translateY(2px)'; }}
                     onMouseUp={e => { e.currentTarget.style.transform = 'none'; }}
                     onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
@@ -1654,7 +1662,7 @@ const LFASSET = A;
                       boxShadow: on ? '0 3px 0 #000, 0 8px 18px rgba(23,21,20,.18)' : 'inset 0 0 0 1px var(--line), 0 2px 0 #EDEAE4',
                       transition: 'transform .12s, box-shadow .16s, background .16s'
                     }}>
-                    <span style={{ flex: '0 0 auto', font: 'var(--fw-bold) 13px/1.2 var(--font-ui)', whiteSpace: 'nowrap' }}>{r.key}</span>
+                    <span style={{ flex: '0 0 auto', font: 'var(--fw-bold) 13px/1.2 var(--font-ui)', whiteSpace: 'nowrap' }}>{r.label}</span>
                     <span style={{
                       flex: 1, minWidth: 0, font: 'var(--fw-regular) 11px/1.4 var(--font-ui)',
                       color: on ? 'rgba(255,255,255,.7)' : 'var(--text-muted)',
@@ -2196,6 +2204,16 @@ const LFASSET = A;
                         실행 월을 자동으로 정하는 카드예요. 직접 월을 고르면 그 입력으로 요약을 만들어 드려요.
                       </span>
                     ) : null}
+                    {ripSummary.reason === 'SCHEDULE_OUT_OF_RANGE' ? (
+                      <span role="status" style={adviceNote}>
+                        실행 회차가 1년을 벗어났어요. 기간 정하기에서 회차를 조정하거나 카드를 옮기면 요약을 만들어 드려요.
+                      </span>
+                    ) : null}
+                    {ripSummary.reason === 'NO_START_MONTHS' ? (
+                      <span role="status" style={adviceNote}>
+                        실행 시작 월을 선택하지 않았어요. 기간 정하기에서 시작 월을 고르면 요약을 만들어 드려요.
+                      </span>
+                    ) : null}
                     {ripSummary.reason === 'NO_MONTHS' ? (
                       <span role="status" style={adviceNote}>
                         실행 월을 확인하지 못했어요. 기본 예상을 불러오면 요약을 만들어 드려요.
@@ -2261,18 +2279,19 @@ const LFASSET = A;
   prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange }) {
     /* 유형은 둘 — 매출의 일부를 지키기 / 1년 매출을 가장 크게 */
     const SALES = prototypeWindow.SALES_M;
-    const [sel, setSel] = React.useState(value === '최고 매출형' ? '최고 매출형' : '지키기형');
+    /* FE-013 — 고른 값은 계약 코드다. 화면 문구는 profileLabel 로만 만든다 (BR-040). */
+    const [sel, setSel] = React.useState(value === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE');
     const [pct, setPct] = React.useState(pct0 || 30);
     React.useEffect(() => { onDraftChange?.(sel, pct); }, [sel, pct]);
     const avgTgt = Math.round(SALES.reduce((s2, v) => s2 + v, 0) / SALES.length * pct / 100);
     const loTgt = Math.round(Math.min.apply(null, SALES) * pct / 100);
     const hiTgt = Math.round(Math.max.apply(null, SALES) * pct / 100);
-    const bump = d => setPct(v => Math.max(10, Math.min(70, v + d)));
+    const bump = d => setPct(v => Math.max(RESERVE_PERCENT_MIN, Math.min(RESERVE_PERCENT_MAX, v + d)));
     const [why, setWhy] = React.useState(false);
 
     const TYPES = [
       {
-        key: '지키기형',
+        key: 'KEEP_RESERVE',
         rule: '달마다 매출의 일부는 남겨두기',
         body: '달마다 매출이 다르니 남길 금액도 달라져요. 매출이 적은 달에는 ' + loTgt.toLocaleString() +
           '만원, 많은 달에는 ' + hiTgt.toLocaleString() + '만원을 남기게 돼요.',
@@ -2280,7 +2299,7 @@ const LFASSET = A;
         note: '다 남기지 못할 수도 있어요. 그때는 가장 가깝게 남기는 배치를 보여드려요.'
       },
       {
-        key: '최고 매출형',
+        key: 'MAX_REVENUE',
         rule: '1년 동안 매출을 가장 많이',
         body: '매출을 늘리는 카드를 먼저 실행해서 1년 매출이 가장 많아지는 순서를 찾아요. 대신 통장에 남는 돈이 적어지는 달이 생길 수 있어요.',
         fit: '여윳돈이 있거나 대출을 받을 수 있을 때 고르세요.',
@@ -2309,7 +2328,7 @@ const LFASSET = A;
         <div className="simulation-type-columns" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16, alignItems: 'stretch' }}>
           {TYPES.map(t => {
             const on = sel === t.key;
-            const keep = t.key === '지키기형';
+            const keep = t.key === 'KEEP_RESERVE';
             return (
               <div className="simulation-type-card" onClick={() => setSel(t.key)} key={t.key}  style={{
                 all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
@@ -2317,12 +2336,12 @@ const LFASSET = A;
                 border: (on ? 2 : 1) + 'px solid ' + (on ? 'var(--brand)' : 'var(--line)'),
                 margin: on ? 0 : 1, transition: 'border-color .18s'
               }}>
-                <button type="button" aria-label={t.key} aria-pressed={on} onClick={() => setSel(t.key)} style={{ all: 'unset', cursor: 'pointer',  display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" aria-label={profileLabel(t.key)} aria-pressed={on} onClick={() => setSel(t.key)} style={{ all: 'unset', cursor: 'pointer',  display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{
                     width: 16, height: 16, flex: '0 0 auto', borderRadius: 8, boxSizing: 'border-box',
                     border: (on ? 5 : 1) + 'px solid ' + (on ? 'var(--brand)' : 'var(--line-strong)')
                   }} />
-                  <span style={{ flex: 1, font: '700 19px/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{t.key}</span>
+                  <span style={{ flex: 1, font: '700 19px/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{profileLabel(t.key)}</span>
                   <span style={{ font: 'var(--fw-bold) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-body)' }}>{t.rule}</span>
                 </button>
 
@@ -2343,14 +2362,14 @@ const LFASSET = A;
                               <span style={{ font: 'var(--fw-bold) 17px/1 var(--font-ui)', color: on ? 'var(--brand)' : 'var(--text-title)' }}>%</span>
                             </span>
                           ) : null}
-                          <button type="button" aria-label={d < 0 ? '남겨둘 비율 줄이기' : '남겨둘 비율 늘리기'} disabled={d < 0 ? pct <= 10 : pct >= 70}
-                            onClick={e => { e.stopPropagation(); setSel('지키기형'); bump(d); }}
+                          <button type="button" aria-label={d < 0 ? '남겨둘 비율 줄이기' : '남겨둘 비율 늘리기'} disabled={d < 0 ? pct <= RESERVE_PERCENT_MIN : pct >= RESERVE_PERCENT_MAX}
+                            onClick={e => { e.stopPropagation(); setSel('KEEP_RESERVE'); bump(d); }}
                             style={{ all: 'unset',
                               cursor: 'pointer', boxSizing: 'border-box', width: 40, height: 40,
                               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                               border: '1px solid var(--line-strong)', background: 'var(--white)',
                               font: 'var(--fw-bold) 18px/1 var(--font-ui)',
-                              color: (d < 0 ? pct <= 10 : pct >= 70) ? 'var(--ink-300)' : 'var(--text-title)'
+                              color: (d < 0 ? pct <= RESERVE_PERCENT_MIN : pct >= RESERVE_PERCENT_MAX) ? 'var(--ink-300)' : 'var(--text-title)'
                             }}>{lab}</button>
                         </React.Fragment>
                       ))}

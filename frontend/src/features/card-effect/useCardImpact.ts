@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ScheduleState } from '@/features/scenario-draft/executionSchedule'
 import {
   createCard09Summarizer,
   unavailableSummarizer,
@@ -38,7 +39,22 @@ export type ImpactReason =
    * INCOMPLETE 로 규정한다 — 빈 배열로 "허용 월 없음" 을 주장하지 않는다.
    */
   | 'AUTO_SCHEDULE'
-  /** `USER_SELECTED` 인데 실행 월을 확인하지 못했다. 빈 배열은 `400 VALIDATION_ERROR` 다. */
+  /**
+   * 배치가 카드를 옮겨 고른 회차 중 하나가 1년 밖으로 나갔다.
+   *
+   * <p>남는 회차만 보내면 사장님이 만들지 않은 계획을 설명하게 된다 —
+   * `BR-047` 이 "기간 초과를 확인 없이 수정하지 않는다" 고 정했다. 그래서 INCOMPLETE 로 두고
+   * 기간 정하기에서 조정하도록 안내한다. `NO_MONTHS` 와 할 일이 다르므로 사유를 나눈다.
+   */
+  | 'SCHEDULE_OUT_OF_RANGE'
+  /**
+   * 사장님이 실행 시작 월을 하나도 고르지 않았다.
+   *
+   * <p>`NO_MONTHS` 와 나눈다 — 이쪽은 기간 정하기에서 월을 고르면 풀리고, 저쪽은 기본 예상
+   * 자료가 와야 풀린다. 할 일이 다른데 같은 안내를 주면 사장님이 헛수고한다.
+   */
+  | 'NO_START_MONTHS'
+  /** 고른 월은 있는데 `YYYY-MM` 표기를 확인하지 못했다. 빈 배열은 `400 VALIDATION_ERROR` 다. */
   | 'NO_MONTHS'
 
 export interface CardImpactSource {
@@ -50,6 +66,8 @@ export interface CardImpactSource {
   /** `YYYY-MM`. 확인하지 못했으면 빈 배열이다. */
   months: readonly string[]
   scheduleMode?: 'USER_SELECTED' | 'AUTO_PLACED'
+  /** 고른 회차를 계약 값으로 옮긴 결과 (`impactRequest`). `READY` 가 아니면 부르지 않는다. */
+  scheduleState?: ScheduleState
 }
 
 export interface UseCardImpact {
@@ -71,6 +89,7 @@ export function useCardImpact({
   effects,
   months,
   scheduleMode = 'USER_SELECTED',
+  scheduleState = 'READY',
 }: CardImpactSource): UseCardImpact {
   const businessId = context?.businessId
   const storeId = context?.storeId
@@ -90,9 +109,13 @@ export function useCardImpact({
       ? 'NO_EFFECTS'
       : scheduleMode === 'AUTO_PLACED'
         ? 'AUTO_SCHEDULE'
-        : months.length === 0
-          ? 'NO_MONTHS'
-          : 'READY'
+        : scheduleState === 'OUT_OF_RANGE'
+          ? 'SCHEDULE_OUT_OF_RANGE'
+          : scheduleState === 'NO_START_MONTHS'
+            ? 'NO_START_MONTHS'
+            : months.length === 0
+              ? 'NO_MONTHS'
+              : 'READY'
 
   const [state, setState] = useState(IDLE_IMPACT)
   const sequence = useRef(0)
