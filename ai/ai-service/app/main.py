@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from app.api.routes import router as internal_router
 from app.health import router as health_router
+from app.tracing import RequestTracingMiddleware, configure_app_logging
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,8 @@ app = FastAPI(
 
 app.include_router(health_router)
 app.include_router(internal_router)
+configure_app_logging()
+app.add_middleware(RequestTracingMiddleware)
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:

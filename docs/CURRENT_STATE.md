@@ -1,3 +1,15 @@
+# 2026-09-18 최신 — S15P21A308-354 / INF-006-2 요청·Job·Tool 추적 연결
+
+Develop `09b1cc2c`에서 별도 354 브랜치로 진행했다. Simulation Kafka/Worker/heartbeat와
+Financial Sync·Import·Twin에 저장된 요청 ID를 복원하고 종료 시 이전 문맥을 복원한다.
+기존 Tool 감사 로그를 재사용하고 AI Python 로그·응답 헤더에 요청 ID를 연결했다.
+관련 Simulation 75건·Financial 41건·AI 전체 222건·실제 공개 E2E 1건 통과.
+실제 Gateway 요청 `req-core354`와 Worker Job 로그 연결, 별도 AI 서버의 200·400 헤더/로그를 확인했다.
+DB/Event 구조·UI·고정 아키텍처 변경 없음. 사용자 후속 요청으로 코드·검증 문서를 함께 커밋·푸시한다. MR·Jira 상태 변경 없음.
+Outbox 추적 자료가 없는 과거 Simulation은 Job ID로 조회하며 원래 요청 ID 복원으로 표시하지 않는다.
+[구현 범위](specs/2026-09-18-request-job-tool-observability-inf006-2.md) · [검증·운영 조회](verification/2026-09-18-inf354-tracing.md).
+별도 확인: 344 병합 Develop `09b1cc2c`의 GitLab 파이프라인 #204023 Passed. 354 원격 CI 결과는 아니다.
+아래는 이전 작업 이력이다.
 # 2026-09-18 최신 — S15P21A308-344 / QA-005-1 Develop 충돌 해결
 
 사용자 승인으로 Develop `63162621`을 로컬 병합했다. CURRENT_STATE 문서 1개의 충돌에서

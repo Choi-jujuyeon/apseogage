@@ -421,7 +421,7 @@ class BaselineE2eTest {
         assertThat(latest.path("operatingPolicy").path("profileType").asString()).isEqualTo("MAX_REVENUE");
         String executionKey=UUID.randomUUID().toString();
         String executionBody="{\"scenarioVersion\":3,\"twinVersion\":2,\"horizonMonths\":12}";
-        var accepted=request("POST",path+"/simulations",executionBody,202,"Idempotency-Key",executionKey);
+        var accepted=request("POST",path+"/simulations",executionBody,202,"Idempotency-Key",executionKey,"X-Request-Id","req-core354");
         String jobId=accepted.path("jobId").asString();
         assertThat(jobId).isNotBlank();
         assertThat(request("POST",path+"/simulations",executionBody,200,"Idempotency-Key",executionKey).path("jobId").asString()).isEqualTo(jobId);
@@ -435,6 +435,9 @@ class BaselineE2eTest {
         assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run",Long.class)).isEqualTo(1);
         request("POST",path+"/simulations",executionBody.replace("\"scenarioVersion\":3","\"scenarioVersion\":4"),409,"Idempotency-Key",executionKey);
         verifySavedRoundTrip(created.path("scenarioId").asString(), done.path("resultRef").path("id").asString(), after.path("monthly").get(11).path("endingBalance").asLong());
+        assertThat(Files.readAllLines(output.resolve("simulation-service.log"))).anySatisfy(line ->
+                assertThat(line).contains("req-core354", "jobId="+jobId, "실행 시작"));
+        System.out.println("CORE_TRACE_VERIFIED requestId=req-core354 job="+jobId);
         System.out.println("CORE_PUBLIC_VERIFIED draft="+created.path("scenarioId").asString()+" scenarioVersion=3 twinVersion=2 job="+jobId+" result="+done.path("resultRef").path("id").asString());
     }
 

@@ -142,6 +142,34 @@ class SimulationJobWorkerTest {
 		return jobs.findByPublicId(id).orElseThrow();
 	}
 
+    @Test
+    void missingHistoricalTraceFallsBackToJobIdAndFailureDoesNotLeak() {
+        String jobId = accepted("trace-missing354");
+        jdbc.update("delete from simulation.outbox_event where aggregate_id=?", jobId);
+        twins.mode(StubTwinSnapshotPort.Mode.UNAVAILABLE);
+        twins.onFetch(version -> assertThat(org.slf4j.MDC.get("requestId")).isEqualTo(jobId));
+        worker.dispatch(jobId);
+        assertThat(job(jobId).getStatus()).isEqualTo(JobStatus.FAILED);
+        assertThat(org.slf4j.MDC.get("requestId")).isNull();
+        assertThat(org.slf4j.MDC.get("jobId")).isNull();
+    }
+	@Test
+	void durableRequestIdReachesWorkerAndRestoresCallerContext() {
+		String jobId = accepted("trace354");
+		org.slf4j.MDC.put("requestId", "unrelated-caller");
+		twins.onFetch(version -> {
+			assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("req-trace354");
+			assertThat(org.slf4j.MDC.get("jobId")).isEqualTo(jobId);
+		});
+		try {
+			worker.dispatch(jobId);
+			assertThat(job(jobId).getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("unrelated-caller");
+			assertThat(org.slf4j.MDC.get("jobId")).isNull();
+		} finally {
+			org.slf4j.MDC.clear();
+		}
+	}
 	@Nested
 	@DisplayName("정상 흐름 — PREPARING → CALCULATING → SAVING → SUCCEEDED")
 	class HappyPath {

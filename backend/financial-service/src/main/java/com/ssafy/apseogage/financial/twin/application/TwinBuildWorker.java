@@ -42,15 +42,25 @@ public class TwinBuildWorker {
         }
     }
     private void execute(TwinBuildRepository.Job queued) {
+        try(var trace=com.ssafy.apseogage.financial.common.web.JobTraceScope.open(queued.requestId(),queued.jobId())) {
+            executeTraced(queued);
+        }
+    }
+    private void executeTraced(TwinBuildRepository.Job queued) {
         var claim=jobs.claim(queued,UUID.randomUUID(),clock.instant());if(claim.isEmpty())return;
         var job=claim.get();
+        var log=org.slf4j.LoggerFactory.getLogger(TwinBuildWorker.class);
+        log.info("twin.build.started jobId={} attempt={}",job.jobId(),job.attempt());
         try {
             var version=writer.create(new TwinScope(job.businessId(),job.storeId()),job.generationReason(),job.generationKey(),
                     jobs.captureContext(job.jobId()).orElse(null));
-            jobs.complete(job,version.versionNo(),clock.instant());
+            boolean committed=jobs.complete(job,version.versionNo(),clock.instant());
+            log.info("twin.build.finished jobId={} committed={} twinVersion={}",job.jobId(),committed,version.versionNo());
         } catch(BusinessException failure) {
+            log.warn("twin.build.failed jobId={} code=TWIN_BUILD_INPUT_INVALID",job.jobId());
             jobs.fail(job,false,"TWIN_BUILD_INPUT_INVALID",clock.instant());
         } catch(RuntimeException failure) {
+            log.warn("twin.build.failed jobId={} code=TWIN_BUILD_FAILED",job.jobId());
             jobs.fail(job,true,"TWIN_BUILD_FAILED",clock.instant());
         }
     }
