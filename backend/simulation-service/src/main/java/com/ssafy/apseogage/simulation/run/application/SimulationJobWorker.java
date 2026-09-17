@@ -269,6 +269,20 @@ public class SimulationJobWorker {
 	}
 
 	private void execute(SimulationJob job) {
+		// The committed intake Outbox survives executor threads and lease recovery.
+		// Never inherit the unrelated scheduler/HTTP caller's requestId.
+		var traces = jdbc.queryForList("""
+				select payload->>'requestId' as request_id from simulation.outbox_event
+				where aggregate_type='SIMULATION_JOB' and aggregate_id=? and business_id=?
+				and event_type='SIMULATION_JOB_REQUESTED' order by occurred_at, event_id limit 1
+				""", job.getPublicId(), job.getBusinessId());
+		String requestId = traces.isEmpty() ? null : (String) traces.getFirst().get("request_id");
+		try (var trace = com.ssafy.apseogage.simulation.common.web.JobTraceScope.open(requestId, job.getPublicId())) {
+			executeTraced(job);
+		}
+	}
+
+	private void executeTraced(SimulationJob job) {
 		String publicId = job.getPublicId();
 		int attempt = job.getAttemptNo();
 		Instant startedAt = clock.instant();
@@ -281,13 +295,17 @@ public class SimulationJobWorker {
 		MDC.put("attempt", Integer.toString(attempt));
 		Timer.Sample sample = Timer.start(meters);
 		ScheduledFuture<?> heartbeat = heartbeats.scheduleAtFixedRate(
-				() -> beat(ctx),
+				() -> {
+                    try (var trace = com.ssafy.apseogage.simulation.common.web.JobTraceScope.open(ctx.requestId, publicId)) {
+                        beat(ctx);
+                    }
+                },
 				props.heartbeatInterval().toMillis(), props.heartbeatInterval().toMillis(),
 				TimeUnit.MILLISECONDS);
 		String outcome = "FAILED";
 		try {
-			log.info("실행 시작 jobType={} scenarioVersion={} twinVersion={}",
-					job.getJobType(), job.getScenarioVersionNo(), job.getTwinVersionNo());
+			log.info("실행 시작 jobId={} jobType={} scenarioVersion={} twinVersion={}",
+					publicId, job.getJobType(), job.getScenarioVersionNo(), job.getTwinVersionNo());
 
 			outcome = run(ctx, startedAt);
 		} catch (Interrupted i) {
@@ -308,7 +326,7 @@ public class SimulationJobWorker {
 					"jobType", job.getJobType(), "outcome", outcome));
 			meters.counter("simulation_job_completed_total",
 					"jobType", job.getJobType(), "outcome", outcome).increment();
-			log.info("실행 종료 outcome={} durationMs={}", outcome,
+			log.info("실행 종료 jobId={} outcome={} durationMs={}", publicId, outcome,
 					Duration.between(startedAt, clock.instant()).toMillis());
 			MDC.remove("jobId");
 			MDC.remove("businessId");
@@ -1546,6 +1564,7 @@ public class SimulationJobWorker {
 	/** 한 실행의 문맥. heartbeat 스레드와 공유한다. */
 	private static final class Execution {
 		final SimulationJob job;
+		final String requestId = MDC.get(RequestIdFilter.MDC_KEY);
 		final int attempt;
 		final Instant deadline;
 		final Thread thread = Thread.currentThread();

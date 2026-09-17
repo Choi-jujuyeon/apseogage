@@ -52,8 +52,17 @@ class DeliveryImportTransactionTest {
         assertThat(service.accept(context, validation.validationId(), "ABORT_ALL", key, "replay").jobId()).isEqualTo(accepted.jobId());
         String importId = jdbc.queryForObject("select public_id from financial.import_file where validation_public_id=?", String.class, validation.validationId());
         var event = event(accepted.jobId());
-        worker.process(event);
-        worker.process(event);
+        org.slf4j.MDC.put("requestId", "unrelated-import-caller");
+        when(storage.read("test-object")).thenAnswer(invocation -> {
+            assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("synthetic-request");
+            assertThat(org.slf4j.MDC.get("jobId")).isEqualTo(accepted.jobId());
+            return bytes;
+        });
+        try {
+            worker.process(event);
+            worker.process(event);
+            assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("unrelated-import-caller");
+        } finally { org.slf4j.MDC.clear(); }
         assertThat(count("delivery_statement_row")).isEqualTo(1);
         assertThat(count("cash_flow_event")).isZero();
         var result = service.result(context, importId);

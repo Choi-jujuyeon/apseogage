@@ -23,7 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping(value="/api/v1/businesses/{businessId}",produces=MediaType.APPLICATION_JSON_VALUE)
-@Tag(name="File Import",description="쿠팡이츠 XLSX 명세와 POS 표준 CSV 저장. 공용 Job 조회/재시도는 Financial IMPORT와 TWIN_BUILD를 지원한다.")
+@Tag(name="File Import",description="쿠팡이츠 XLSX 명세와 POS 표준 CSV 저장. 공용 Job 조회/재시도는 Financial IMPORT·TWIN_BUILD와 Simulation Job을 지원한다.")
 public class DeliveryImportGatewayController {
     private final GatewayUserContext context;
     private final RestDeliveryImportClient client;
@@ -66,7 +66,7 @@ public class DeliveryImportGatewayController {
         @Parameter(hidden=true) HttpServletRequest request) {
         return client.result(storeScope(request,businessId,storeId),importId);
     }
-    @Operation(summary="Job 조회 (JOB-01)",description="Financial IMPORT를 우선 조회하며 JOB_NOT_FOUND에서만 TWIN_BUILD를 조회한다. Simulation 등 다른 소유자는 범위 밖이다.")
+    @Operation(summary="Job 조회 (JOB-01)",description="Financial IMPORT/TWIN_BUILD와 Simulation Job의 소유·매장 권한을 확인한다. Financial 일시 장애는 Simulation 조회를 차단하지 않는다.")
     @ApiResponse(responseCode="200",description="IMPORT 또는 TWIN_BUILD",content=@Content(schema=@Schema(oneOf={Job.class,com.ssafy.apseogage.gateway.twin.TwinResponses.Job.class})))
     @GetMapping("/jobs/{jobId}")
     public Object job(@PathVariable String businessId,@PathVariable String jobId,@Parameter(hidden=true) HttpServletRequest request) {
@@ -75,16 +75,15 @@ public class DeliveryImportGatewayController {
         try {
             wrapper=client.job(access.scope(),jobId);
         } catch(BusinessException missing) {
+            if(missing.errorCode()==ErrorCode.SERVICE_UNAVAILABLE && simulationClient!=null)
+                return simulationJob(access,businessId,jobId,missing);
             if(missing.errorCode()!=ErrorCode.JOB_NOT_FOUND || twinClient==null) throw missing;
             com.ssafy.apseogage.gateway.twin.TwinResponses.JobEnvelope twin;
             try {
                 twin=twinClient.job(twinScope(access),jobId);
             } catch(BusinessException absent) {
-                if(absent.errorCode()!=ErrorCode.JOB_NOT_FOUND || simulationClient==null)throw absent;
-                var result=simulationClient.job(simulationScope(access,null),jobId);
-                authorizeJobStore(access.business(),result.storeId());
-                var body=result.body();body.put("scenarioId",result.scenarioId());body.put("businessId",businessId);
-                body.put("storeId",publicStore(access,result.storeId()));return body;
+                if(!canLookUpSimulation(absent) || simulationClient==null)throw absent;
+                return simulationJob(access,businessId,jobId,absent);
             }
             authorizeJobStore(access.business(),twin.storeId());
             return RestTwinClient.publicJob(twin.job());
@@ -92,7 +91,7 @@ public class DeliveryImportGatewayController {
         authorizeJobStore(access.business(),wrapper.storeId());
         return client.decode(wrapper.job(),Job.class);
     }
-    @Operation(summary="Job 재시도 (JOB-03)",description="원본 Job의 실제 매장 권한을 확인하고 Financial IMPORT 또는 TWIN_BUILD의 실패 Job을 재시도한다.")
+    @Operation(summary="Job 재시도 (JOB-03)",description="원본 Job의 실제 소유·매장 권한을 확인하고 Financial IMPORT·TWIN_BUILD 또는 Simulation 실패 Job을 재시도한다.")
     @ApiResponses({@ApiResponse(responseCode="202",description="새 재시도 Job",content=@Content(schema=@Schema(oneOf={RetryAcceptance.class,com.ssafy.apseogage.gateway.twin.TwinResponses.Acceptance.class}))),
         @ApiResponse(responseCode="200",description="멱등 재조회",content=@Content(schema=@Schema(oneOf={RetryAcceptance.class,com.ssafy.apseogage.gateway.twin.TwinResponses.Acceptance.class})))})
     @PostMapping("/jobs/{jobId}/retry")
@@ -103,16 +102,15 @@ public class DeliveryImportGatewayController {
         try {
             existing=client.job(access.scope(),jobId);
         } catch(BusinessException missing) {
+            if(missing.errorCode()==ErrorCode.SERVICE_UNAVAILABLE && simulationClient!=null)
+                return retrySimulation(access,businessId,jobId,key,missing);
             if(missing.errorCode()!=ErrorCode.JOB_NOT_FOUND || twinClient==null) throw missing;
             com.ssafy.apseogage.gateway.twin.TwinResponses.JobEnvelope twin;
             try {
                 twin=twinClient.job(twinScope(access),jobId);
             } catch(BusinessException absent) {
-                if(absent.errorCode()!=ErrorCode.JOB_NOT_FOUND || simulationClient==null)throw absent;
-                var original=simulationClient.job(simulationScope(access,null),jobId);authorizeJobStore(access.business(),original.storeId());
-                var reply=simulationClient.retry(simulationScope(access,original.storeId()),jobId,key.toString(),
-                    original.body().path("scenarioVersion").longValue(),original.body().path("twinVersion").longValue());
-                return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().path("jobId").asText())).body(reply.body());
+                if(!canLookUpSimulation(absent) || simulationClient==null)throw absent;
+                return retrySimulation(access,businessId,jobId,key,absent);
             }
             authorizeJobStore(access.business(),twin.storeId());
             var reply=twinClient.retry(twinScope(access).forStore(twin.storeId()),jobId,key);
@@ -121,6 +119,34 @@ public class DeliveryImportGatewayController {
         authorizeJobStore(access.business(),existing.storeId());
         var reply=client.retry(access.scope().forStore(existing.storeId()),jobId,key);
         return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
+    }
+    private static boolean canLookUpSimulation(BusinessException failure) {
+        return failure.errorCode()==ErrorCode.JOB_NOT_FOUND || failure.errorCode()==ErrorCode.SERVICE_UNAVAILABLE;
+    }
+    private com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient.ScopedJob ownedSimulation(
+            Access access,String jobId,BusinessException financialFailure) {
+        com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient.ScopedJob result;
+        try { result=simulationClient.job(simulationScope(access,null),jobId); }
+        catch(BusinessException absent) {
+            // A stopped owner cannot confirm absence. Keep 503 instead of inventing a 404.
+            if(absent.errorCode()==ErrorCode.JOB_NOT_FOUND && financialFailure.errorCode()==ErrorCode.SERVICE_UNAVAILABLE)
+                throw financialFailure;
+            throw absent;
+        }
+        // Outside the lookup catch: a confirmed foreign store remains hidden, never retried.
+        authorizeJobStore(access.business(),result.storeId());
+        return result;
+    }
+    private Object simulationJob(Access access,String businessId,String jobId,BusinessException failure) {
+        var result=ownedSimulation(access,jobId,failure);
+        var body=result.body();body.put("scenarioId",result.scenarioId());body.put("businessId",businessId);
+        body.put("storeId",publicStore(access,result.storeId()));return body;
+    }
+    private ResponseEntity<?> retrySimulation(Access access,String businessId,String jobId,UUID key,BusinessException failure) {
+        var original=ownedSimulation(access,jobId,failure);
+        var reply=simulationClient.retry(simulationScope(access,original.storeId()),jobId,key.toString(),
+            original.body().path("scenarioVersion").longValue(),original.body().path("twinVersion").longValue());
+        return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().path("jobId").asText())).body(reply.body());
     }
     private static String publicStore(Access a,long id){return a.business().storeIds().stream().filter(s->Long.valueOf(id).equals(a.business().internalStoreIds().get(s))).findFirst().orElseThrow(()->new BusinessException(ErrorCode.JOB_NOT_FOUND));}
     private static com.ssafy.apseogage.gateway.scenario.RestScenarioSimulationClient.Scope simulationScope(Access a,Long store){

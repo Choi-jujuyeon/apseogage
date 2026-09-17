@@ -63,18 +63,19 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 	 *
 	 * <p>{@code simulation_job_reevaluation_basis_uq} 부분 유니크 인덱스와 같은 키
 	 * {@code (business_id, scenario_version_id, twin_version_no, engine_version)} 로 <b>상태 무관</b>
-	 * 조회한다 — 그 인덱스가 {@code job_type='REEVALUATION'} 에 대해 상태와 무관하게 유일성을
-	 * 강제하므로 결과는 최대 1건이다. {@link #findActiveByRequestHash} 는 {@code QUEUED}·
+	 * 조회한다. V28부터 원본만 유일하며 재시도 이력이 함께 존재한다. 가장 최근 접수된
+	 * Job 하나를 선택해 실패 원본 대신 현재 재시도 상태·결과를 재사용한다. {@link #findActiveByRequestHash} 는 {@code QUEUED}·
 	 * {@code RUNNING} 만 보므로 완료(SUCCEEDED)된 재평가를 놓친다 — 이 조회가 그 갭을 메운다.
 	 */
-	@Query("""
-			SELECT j FROM SimulationJob j
-			WHERE j.businessId = :businessId
-			  AND j.jobType = 'REEVALUATION'
-			  AND j.scenarioVersionId = :scenarioVersionId
-			  AND j.twinVersionNo = :twinVersionNo
-			  AND j.engineVersion = :engineVersion
-			""")
+	@Query(value = """
+			SELECT j.* FROM simulation.simulation_job j
+			WHERE j.business_id = :businessId
+			  AND j.job_type = 'REEVALUATION'
+			  AND j.scenario_version_id = :scenarioVersionId
+			  AND j.twin_version_no = :twinVersionNo
+			  AND j.engine_version = :engineVersion
+              ORDER BY j.simulation_job_id DESC LIMIT 1
+			""", nativeQuery = true)
 	Optional<SimulationJob> findReevaluationBasis(
 			@Param("businessId") long businessId,
 			@Param("scenarioVersionId") long scenarioVersionId,

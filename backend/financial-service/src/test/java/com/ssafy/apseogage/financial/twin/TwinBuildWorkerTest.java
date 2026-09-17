@@ -25,6 +25,23 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles("test")
 @Import({PostgresTestSupport.class,RedisTestSupport.class})
 class TwinBuildWorkerTest {
+    @Test void failedBuildRestoresDurableTraceAndCallerContext() {
+        var job=accept(2591712);
+        var failing=org.mockito.Mockito.mock(TwinVersionWriter.class);
+        org.mockito.Mockito.when(failing.create(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+            assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("request-test");
+            assertThat(org.slf4j.MDC.get("jobId")).isEqualTo(job.jobId());
+            throw new IllegalStateException("synthetic failure");
+        });
+        org.slf4j.MDC.put("requestId","other-caller");
+        try {
+            new TwinBuildWorker(jobs,failing,mapper,clock).process(event(job));
+            assertThat(jobs.find(job.businessId(),job.jobId()).orElseThrow().status()).isEqualTo("FAILED");
+            assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("other-caller");
+            assertThat(org.slf4j.MDC.get("jobId")).isNull();
+        } finally { org.slf4j.MDC.clear(); }
+    }
     @Autowired TwinBuildService service;
     @Autowired TwinBuildRepository jobs;
     @Autowired TwinVersionWriter writer;

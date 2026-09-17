@@ -47,6 +47,11 @@ public class SimulationJobListener {
 
 		Map<String, Object> payload = objectMapper.convertValue(
 				envelope.payload(), new TypeReference<Map<String, Object>>() {});
-		executor.onJobRequested(envelope, payload);
+		try (var trace = com.ssafy.apseogage.simulation.common.web.JobTraceScope.open(
+                payload.get("requestId") instanceof String id ? id : null,
+                payload.get("jobId") instanceof String id ? id : null)) {
+            org.slf4j.MDC.put("eventId", envelope.eventId().toString());
+            executor.onJobRequested(envelope, payload);
+        }
 	}
 }

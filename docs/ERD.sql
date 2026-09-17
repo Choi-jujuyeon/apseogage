@@ -1402,6 +1402,9 @@ ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_request_hash_ck CHECK (id
 ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_progress_ck CHECK (progress_percent BETWEEN 0 AND 100);
 ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_retry_ck CHECK (retry_count >= 0 AND max_retries >= 0);
 ALTER TABLE financial.sync_job ADD CONSTRAINT sync_job_status_ck CHECK (status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED'));
+-- 초기 모델 정의. 실제 적용 이력: V9에서 twin_version_no로 변경하고, V28에서
+-- WHERE job_type='REEVALUATION' AND retry_of_job_id IS NULL 로 원본만 중복 제한한다.
+-- FR-JOB-005 재시도는 원본 입력·버전을 보존한 새 Job이며 기존 멱등 키 UNIQUE를 따른다.
 CREATE UNIQUE INDEX simulation_job_reevaluation_basis_uq ON simulation.simulation_job (business_id, scenario_version_id, twin_version_id, engine_version) WHERE job_type = 'REEVALUATION';
 ALTER TABLE simulation.simulation_job ADD CONSTRAINT simulation_job_reevaluation_basis_ck CHECK (job_type <> 'REEVALUATION' OR (scenario_version_id IS NOT NULL AND twin_version_id IS NOT NULL AND engine_version IS NOT NULL));
 ALTER TABLE core.business ADD CONSTRAINT business_reserve_ck CHECK (minimum_reserve_balance >= 0);

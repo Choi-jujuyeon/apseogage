@@ -110,6 +110,30 @@ class SimulationJobLifecycleTest {
 	@DisplayName("FR-JOB-005 — 사용자 재시도 (§JOB-03)")
 	class Retry {
 
+        @Test
+        void reevaluationRetryPreservesBasisAndBecomesReusableWithoutDuplicateResults() {
+            var command=new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+                    SimulationJobIntake.JobType.REEVALUATION, SCENARIO_VERSION, TWIN_VERSION,
+                    Map.of("months",12), "reeval-original", "req-355", "USER_REQUESTED");
+            String original=intake.accept(command).jobId();
+            claimedBy(original,"dead-worker",T.plusSeconds(60));
+            failedRetryable(original,"dead-worker",1);
+            var retried=retry.retry(BUSINESS_ID,original,"reeval-retry","req-retry355");
+            assertThat(retried.jobId()).isNotEqualTo(original);
+            assertThat(retry.retry(BUSINESS_ID,original,"reeval-retry","req-replay").jobId()).isEqualTo(retried.jobId());
+            var first=jobs.findByPublicId(original).orElseThrow();
+            var next=jobs.findByPublicId(retried.jobId()).orElseThrow();
+            assertThat(next.getInput()).isEqualTo(first.getInput());
+            assertThat(next.getScenarioVersionId()).isEqualTo(first.getScenarioVersionId());
+            assertThat(next.getTwinVersionNo()).isEqualTo(first.getTwinVersionNo());
+            assertThat(next.getRetryOfJobId()).isEqualTo(original);
+            assertThat(intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+                    SimulationJobIntake.JobType.REEVALUATION, SCENARIO_VERSION, TWIN_VERSION,
+                    Map.of("months",12), "reeval-next-request", "req-next", "USER_REQUESTED")).jobId()).isEqualTo(retried.jobId());
+            assertThat(jobs.count()).isEqualTo(2);
+            assertThat(outbox.count()).isEqualTo(2);
+        }
+
 		@Test
 		@DisplayName("FAILED+retryable 은 새 Job 을 만들고 retryOfJobId·원본 입력·Twin 버전을 잇는다")
 		void retryCreatesLinkedJobPreservingInput() {

@@ -249,3 +249,13 @@ V27은 계산 버전을 변경하지 않는 별도 불변 `snp_` ID 및 응답 �
 Snapshot은 같은 Simulation 스키마의 입력 버전·결과만 FK 참조하며 Financial/Core 테이블을 직접 조회하거나 외부 FK를 추가하지 않는다.
 Notification 동의는 Gateway의 기존 내부 REST로, 현재 확정 Twin은 Simulation→Financial 내부 REST로 확인한다.
 공유/운영 DB에 V27을 적용했다는 뜻은 아니다.
+
+## 2026-09-18 · 355 / INF-006-3 재평가 재시도 제약
+
+Simulation V28은 `simulation_job_reevaluation_basis_uq`의 적용 대상을
+`job_type='REEVALUATION' AND retry_of_job_id IS NULL`인 원본 Job으로 좁힌다.
+FR-JOB-005의 새 재시도 Job은 입력·Twin·scenario 버전을 보존하며 기존 멱등 키 제약을 유지한다.
+동일 기준 재평가 조회는 가장 최근 접수된 Job 1건을 선택해 재시도 진행·완료 상태를 재사용한다.
+기존 Job/결과/이력 삭제나 타 서비스 스키마 변경은 없다. V27 다음에 V28을 적용하며,
+기존 DB index 교체에는 PostgreSQL 잠금이 필요하므로 공유환경 배포 시 적용 창을 확인한다.
+이번 격리 테스트의 적용이 공유/운영 DB 적용을 뜻하지 않는다.
