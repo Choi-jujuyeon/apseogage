@@ -79,7 +79,7 @@ Import 트랜잭션 밖에 두는 이유는 셋이다 — 이미 쌓인 원본�
 | `is_one_time` | `false` | 사용자가 확정하는 값이다 (FR-NORM-012). 임의 기본값 |
 | `is_excluded` | `false` | 사용자가 지정하기 전까지 (FR-DATA-013) |
 | `user_confirmed` | `false` | 사용자 확정 전 |
-| `counterparty_name_normalized` | `null` | 정규화 규칙 미정 — 아래 5절 |
+| `counterparty_name_normalized` | 원본 이름의 NFKC·공백 정규화 값, 없거나 정규화 후 255자 초과면 `null` | S15P21A308-450 신규 BANK_TRANSACTION mappingVersion=2. 기존 행 백필 없음 — 아래 5절 |
 | `recurrence_rule` | `null` | 사용자 등록 예정 항목의 값이다 (FR-DATA-012) |
 | `expected_at` | `null` | 예정이 아니다 |
 
