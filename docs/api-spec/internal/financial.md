@@ -312,8 +312,14 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 | monthly | 월별 집계 | array&lt;object&gt; |
 | monthly[].month | `YYYY-MM` | string |
 | monthly[].cashIn / cashOut / netCashFlow | 확정 실적 (`OBSERVED`만) | number |
-| monthly[].sales / materialCost / laborCost / rent | 주요 항목. 산출 기준은 아래 표 | number |
-| monthly[].materialCostRatio | 재료비 비중. 매출 0이면 `null` | number |
+| monthly[].sales / materialCost / laborCost / rent | 주요 항목. 산출 기준은 아래 표. **그 분류의 거래가 기간 안에 한 건도 없으면 `null`** | number \| null |
+| monthly[].materialCostRatio | 재료비 비중. 매출이 없거나 0이면 `null` | number \| null |
+
+> **`0`과 `null`은 다르다** (`S15P21A308-447`). `0`은 "분류된 거래가 있고 합이 0"이고, `null`은 "그 분류의 거래를 한 건도 보지 못했다"이다.
+>
+> 구분하는 이유: 자동 수집 경로는 분류를 하지 않는다 — `BankTransactionNormalizer`·`PosSaleNormalizer`·`SettlementExpectationNormalizer`가 모두 `TransactionCategory.UNKNOWN`을 넣고, 실제 분류는 사용자가 직접 할 때만 붙는다. 그 상태에서 `0`을 보내면 소비자가 그것을 **확정 수치**로 싣고, AI가 "매출은 0원입니다"라고 말해도 교차검증을 통과한다. 근거 없는 값이 아니라 **근거 있는 틀린 값**이라 기존 안전장치가 잡지 못한다.
+>
+> `cashIn`·`cashOut`·`netCashFlow`는 `direction` 기준이라 분류와 무관하며 항상 값이 있다. 소비자는 항목이 `null`이면 그 사유를 사용자에게 표시한다 (`FR-SIM-022`).
 | currentCashBalance | 현재 현금 잔액 | number |
 | coverage.unclassifiedTransactionCount | 미분류 거래 수 | number |
 | coverage.unmatchedSettlementCount | 미대사 정산 수 | number |
@@ -388,6 +394,8 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 - [ ] `laborCost`가 `PAYROLL` 분류에서 나온다 (`LABOR_COST`는 존재하지 않는 값이다)
 - [ ] `rent`가 `event_type = 'RENT'`에서 나온다
 - [ ] 매출 0인 달의 `materialCostRatio`가 `null`이다
+- [ ] 분류된 거래가 없는 달의 `sales`·`materialCost`·`laborCost`·`rent`가 `0`이 아니라 `null`이다
+- [ ] 분류된 거래가 있고 합이 0인 달은 `0`이 그대로 나간다 (진짜 0을 숨기지 않는다)
 - [ ] `coverage`가 0이어도 반환된다
 - [ ] 응답·로그에 계좌번호와 거래 상대방 실명이 없다
 
