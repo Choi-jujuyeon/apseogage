@@ -16,6 +16,8 @@ const side = (o: Partial<RippleSideInput> = {}): RippleSideInput => ({
   from: 2,
   to: 7,
   has: true,
+  // 기본 픽스처는 **사장님이 확정한** 쪽이다. 프리셋 기본값은 confirmed: false 로 따로 쓴다.
+  confirmed: true,
   ...o,
 })
 
@@ -150,5 +152,47 @@ describe('입력이 바뀌면 STALE 이다 (FR-SCN-016)', () => {
 
   it('한 번도 요청하지 않았으면 STALE 로 만들지 않는다', () => {
     expect(invalidateImpact(IDLE_IMPACT, key)).toBe(IDLE_IMPACT)
+  })
+})
+
+describe('프리셋 기본값은 확정 입력이 아니다 (BR-035 · FR-AI-004)', () => {
+  it('확정 지문이 없는 쪽은 싣지 않는다 — ripConfig 가 자동으로 채운 값이다', () => {
+    const preset = card({ up: side({ confirmed: false }), down: side({ confirmed: false }) })
+    expect(impactEffects('알바 채용', preset)).toEqual([])
+  })
+
+  it('카드가 켜져 있어도 확정이 아니면 싣지 않는다 — on:true 는 자동이다', () => {
+    const preset = card({ on: true, up: side({ confirmed: false }), down: side({ confirmed: false }) })
+    expect(impactEffects('알바 채용', preset)).toEqual([])
+  })
+
+  it('사장님이 만진 쪽만 싣는다 — 합산 여부와 무관하다', () => {
+    const mixed = card({ down: side({ confirmed: false }) })
+    expect(impactEffects('알바 채용', mixed).map((e) => e.effectType)).toEqual(['REVENUE_RATE_CHANGE'])
+  })
+
+  it('확정된 나비효과가 없으면 직접 효과만 남는다', () => {
+    const preset = card({ up: side({ confirmed: false }), down: side({ confirmed: false }) })
+    const effects = impactEffects('알바 채용', preset, direct)
+    expect(effects.map((e) => e.effectRole)).toEqual(['DIRECT'])
+  })
+})
+
+describe('금액은 원 단위 정수다 (FR-NORM-003)', () => {
+  const won = (manWon: number) => impactEffects('직원 채용', card(), { ...direct, manWon })[0]!.value
+
+  it.each([
+    [0.0001, 1],
+    [0.0003, 3],
+    [1.2345, 12_345],
+    [-1.2345, 12_345],
+    [280, 2_800_000],
+  ])('%s만원 → %s원', (manWon, expected) => {
+    expect(won(manWon)).toBe(expected)
+  })
+
+  it('부동소수 오차를 남기지 않는다 — 0.0003 × 10000 은 2.9999… 다', () => {
+    expect(Number.isInteger(won(0.0003))).toBe(true)
+    expect(Number.isInteger(won(1.2345))).toBe(true)
   })
 })

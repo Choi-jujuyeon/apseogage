@@ -9,7 +9,7 @@ import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
-import { impactRequest, rippleBlockers, useCardImpact } from '@/features/card-effect'
+import { impactRequest, isRippleConfirmed, rippleBlockers, rippleFingerprint, useCardImpact } from '@/features/card-effect'
 import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, recurrenceOf, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
@@ -917,10 +917,17 @@ const LFASSET = A;
     React.useEffect(() => { onPlacementChange?.({ span, locks, rip }); }, [span, locks, rip]);
     const editRip = (n, side, patch) => setRip(v => {
       const cur = prototypeWindow.ripCfgOf(n, v);
-      const next = side === 'on'
-        ? Object.assign({}, cur, patch)
-        : Object.assign({}, cur, { [side]: Object.assign({}, cur[side], patch) });
-      return Object.assign({}, v, { [n]: next });
+      if (side === 'on') return Object.assign({}, v, { [n]: Object.assign({}, cur, patch) });
+      const nextSide = Object.assign({}, cur[side], patch);
+      /* 값·기간을 만진 순간이 확정이다. 그때의 값과 **해결된 적용 구간**을 지문으로 남겨
+         이후 비율이나 배치가 바뀌면 확정이 저절로 풀린다 (BR-035 · FR-AI-004).
+         프리셋이 자동으로 채운 값은 이 지문이 없어 CARD-09 로 나가지 않는다. */
+      const probe = Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: nextSide }) });
+      const r = prototypeWindow.ripRange(span, plans, n, probe, side);
+      const stamped = Object.assign({}, nextSide, {
+        confirmedAt: rippleFingerprint(nextSide.pct, r ? r[0] : null, r ? r[1] : null)
+      });
+      return Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: stamped }) });
     });
     const ripOnOf = n => !!prototypeWindow.ripCfgOf(n, rip).on;
     React.useEffect(() => { if (onRipples) onRipples(rip); }, [rip]);
@@ -932,7 +939,14 @@ const LFASSET = A;
       const a = prototypeWindow.ripAgg(n);
       const sideOf = sd => {
         const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
-        return { pct: c[sd].pct, from: r ? r[0] : null, to: r ? r[1] : null, has: a[sd].labels.length > 0 };
+        const from = r ? r[0] : null, to = r ? r[1] : null;
+        const mark = c[sd].confirmedAt;
+        return {
+          pct: c[sd].pct, from, to, has: a[sd].labels.length > 0,
+          /* 지문이 지금 값·구간과 같을 때만 확정이다. 저장된 옛 초안에는 지문이 없어 미확정으로
+             떨어진다 — 안전한 쪽이다. */
+          confirmed: isRippleConfirmed(mark, c[sd].pct, from, to)
+        };
       };
       /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
          features 가 절대 월을 상대 월로 옮기게 한다. */

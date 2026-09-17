@@ -84,8 +84,10 @@ export function impactEffects(
       effectType: direct.confirmed.effectType,
       enabled: true,
       inputMode: 'DIRECT',
-      // 만원 → 원 정수. 부호는 direction 이 지므로 숫자는 양수다 (card-effect.md §direction).
-      value: Math.abs(direct.manWon) * WON_PER_MAN,
+      /* 만원 → 원 정수. 부호는 direction 이 지므로 숫자는 양수다 (card-effect.md §direction).
+         만원 입력은 소수 4자리를 허용하므로(`parseManWonInput`) 3원이 `0.0003만원` 으로 남고
+         되곱하면 `2.9999…` 가 된다. `cardDraft.ts` 와 같이 마지막에 한 번 반올림한다. */
+      value: Math.round(Math.abs(direct.manWon) * WON_PER_MAN),
       valueUnit: 'KRW',
       direction: direct.confirmed.direction,
       valueOperation: 'DELTA',
@@ -101,6 +103,10 @@ export function impactEffects(
     for (const side of RIPPLE_SIDES) {
       // 0 으로 확정한 효과는 적용할 것이 없어 설명할 입력이 아니다.
       if (!cfg[side]?.has || cfg[side].pct === 0) continue
+      /* 프리셋이 채워 둔 값은 확정 입력이 아니다. `ripConfig` 가 on:true 와 비율을 자동으로
+         넣으므로 사장님이 직접 만진 쪽만 싣는다 (BR-035 · FR-AI-004). 카드 단위 `on` 은
+         자동으로 켜져 있어 확정의 근거가 되지 못한다. */
+      if (!cfg[side].confirmed) continue
       const { draft } = confirmRippleSide(card, cfg, side)
       if (!draft) continue
       out.push({

@@ -33,13 +33,43 @@ export type RippleSide = 'up' | 'down'
  * @property from 효과가 시작하는 달 index. 모르면 `null`
  * @property to   효과가 끝나는 달 index. 모르면 `null`
  * @property has  이 쪽에 효과가 정의돼 있는가. 없으면 입력할 것이 없어 막지 않는다
+ * @property confirmed 사용자가 이 값·구간을 직접 확정했는가. 프리셋 기본값은 `false` 다
  */
 export interface RippleSideInput {
 	pct: number | null
 	from: number | null
 	to: number | null
 	has: boolean
+	confirmed?: boolean
 }
+
+/**
+ * 확정 지문. 사용자가 확정한 **그때의 값과 적용 구간**을 담는다.
+ *
+ * <p>`ripConfig` 가 `on: true` 와 프리셋 비율을 자동으로 채우기 때문에 "값이 있다" 가
+ * "사장님이 정했다" 를 뜻하지 않는다. 확정 시점의 지문을 저장해 두고 지금 값과 대조해야
+ * 프리셋 기본값과 사용자 확정값을 가를 수 있다 (BR-035 · FR-AI-004).
+ *
+ * <p>`pct` 만으로 만들면 카드를 타임라인에서 옮겨 적용 구간이 달라져도 지문이 그대로라
+ * 확정이 살아남는다. 그래서 해결된 구간까지 넣는다.
+ */
+export const rippleFingerprint = (
+	pct: number | null,
+	from: number | null,
+	to: number | null,
+): string => JSON.stringify([pct, from, to])
+
+/**
+ * 저장된 지문이 지금 값·구간과 같은가.
+ *
+ * @param mark 확정 시점에 저장한 지문. 저장된 옛 초안에는 없으며 그때는 미확정이다
+ */
+export const isRippleConfirmed = (
+	mark: string | null | undefined,
+	pct: number | null,
+	from: number | null,
+	to: number | null,
+): boolean => !!mark && mark === rippleFingerprint(pct, from, to)
 
 export interface RippleCardInput {
 	on: boolean

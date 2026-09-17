@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
 	SIDE_RATE_BASIS,
 	confirmRippleSide,
+	isRippleConfirmed,
 	rippleBlockers,
+	rippleFingerprint,
 	rippleFormInput,
 	rippleUnit,
 	type RippleCardInput,
@@ -136,5 +138,28 @@ describe('오프셋은 첫 실행 월 기준 상대 월이다 (card-effect.md §
 
   it('기준을 주지 않으면 0 으로 보고 절대 월을 그대로 쓴다', () => {
     expect(confirmRippleSide('직원 채용', card(), 'up').draft?.startOffsetMonths).toBe(2)
+  })
+})
+
+describe('확정 지문 (BR-035 · FR-AI-004)', () => {
+  it('값과 적용 구간을 함께 담는다 — 배치가 바뀌면 달라진다', () => {
+    expect(rippleFingerprint(10, 2, 7)).toBe(rippleFingerprint(10, 2, 7))
+    expect(rippleFingerprint(10, 2, 7)).not.toBe(rippleFingerprint(10, 3, 8))
+    expect(rippleFingerprint(10, 2, 7)).not.toBe(rippleFingerprint(12, 2, 7))
+  })
+
+  it('지문이 지금 값·구간과 같을 때만 확정이다', () => {
+    const mark = rippleFingerprint(10, 2, 7)
+    expect(isRippleConfirmed(mark, 10, 2, 7)).toBe(true)
+    // 비율을 고치면 풀린다.
+    expect(isRippleConfirmed(mark, 12, 2, 7)).toBe(false)
+    // 카드를 옮겨 적용 구간이 달라져도 풀린다.
+    expect(isRippleConfirmed(mark, 10, 3, 8)).toBe(false)
+  })
+
+  it('지문이 없는 저장된 옛 초안은 미확정이다 — 안전한 쪽으로 떨어진다', () => {
+    expect(isRippleConfirmed(undefined, 10, 2, 7)).toBe(false)
+    expect(isRippleConfirmed(null, 10, 2, 7)).toBe(false)
+    expect(isRippleConfirmed('', 10, 2, 7)).toBe(false)
   })
 })
