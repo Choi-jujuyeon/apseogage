@@ -998,7 +998,10 @@ const LFASSET = A;
       context: recommendationContext,
       card: ripCard,
       effects: ripImpact.effects,
-      months: ripImpact.months
+      months: ripImpact.months,
+      /* "알아서 정해주세요" 를 고른 카드의 월은 SimWhen 이 만든 임시값이라 확정 실행 월이 아니다.
+         계약이 그 경우 allowedMonths 를 요구하는데 화면에 허용 월 개념이 없다 (card.md §카드 수정). */
+      scheduleMode: autos && autos[ripCard] ? 'AUTO_PLACED' : 'USER_SELECTED'
     });
     const askRipSummary = ripSummary.request;
 
@@ -2187,6 +2190,16 @@ const LFASSET = A;
                     {/* 부를 수 없는 이유가 둘이다 — 사장님이 할 일이 다르다 */}
                     {ripSummary.reason === 'NO_EFFECTS' ? (
                       <span role="status" style={adviceNote}>값을 확정하면 지금 입력으로 요약을 만들어 드려요.</span>
+                    ) : null}
+                    {ripSummary.reason === 'AUTO_SCHEDULE' ? (
+                      <span role="status" style={adviceNote}>
+                        실행 월을 자동으로 정하는 카드예요. 직접 월을 고르면 그 입력으로 요약을 만들어 드려요.
+                      </span>
+                    ) : null}
+                    {ripSummary.reason === 'NO_MONTHS' ? (
+                      <span role="status" style={adviceNote}>
+                        실행 월을 확인하지 못했어요. 기본 예상을 불러오면 요약을 만들어 드려요.
+                      </span>
                     ) : null}
                     {ripSummary.reason === 'NO_CONTEXT' ? (
                       <span role="status" style={adviceNote}>

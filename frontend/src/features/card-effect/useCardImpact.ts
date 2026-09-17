@@ -31,6 +31,15 @@ export type ImpactReason =
   | 'NO_CONTEXT'
   /** 확정한 효과가 없다 — 설명할 입력이 없으므로 부르지 않는다 (BR-035). */
   | 'NO_EFFECTS'
+  /**
+   * 자동 배치 카드다. `executionMonths` 는 "**직접 선택한** 실행 월" 이라
+   * (`card.md` §카드 수정) 자동으로 놓인 임시 월을 확정 월로 보낼 수 없다.
+   * 대신 `allowedMonths` 를 보내야 하는데 화면에 허용 월 개념이 없고, 계약은 그때를
+   * INCOMPLETE 로 규정한다 — 빈 배열로 "허용 월 없음" 을 주장하지 않는다.
+   */
+  | 'AUTO_SCHEDULE'
+  /** `USER_SELECTED` 인데 실행 월을 확인하지 못했다. 빈 배열은 `400 VALIDATION_ERROR` 다. */
+  | 'NO_MONTHS'
 
 export interface CardImpactSource {
   context?: ImpactContext | null
@@ -51,6 +60,9 @@ export interface UseCardImpact {
 
 const usableContext = (c?: ImpactContext | null): c is ImpactContext =>
   !!c && !!c.businessId && !!c.storeId
+
+/** 부를 수 없을 때의 `request`. 화면이 버튼을 감춰도 프로그램 호출로 우회되지 않게 막는다. */
+const noRequest = async () => {}
 
 export function useCardImpact({
   context,
@@ -123,7 +135,11 @@ export function useCardImpact({
     ? 'NO_CONTEXT'
     : effects.length === 0
       ? 'NO_EFFECTS'
-      : 'READY'
+      : scheduleMode === 'AUTO_PLACED'
+        ? 'AUTO_SCHEDULE'
+        : months.length === 0
+          ? 'NO_MONTHS'
+          : 'READY'
 
-  return { state, reason, request }
+  return { state, reason, request: reason === 'READY' ? request : noRequest }
 }

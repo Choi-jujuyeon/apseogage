@@ -61,13 +61,6 @@ describe('확정 입력을 그대로 보낸다', () => {
     })
     expect(summarizer.mock.lastCall?.[0].effects).toEqual([effect(0.1)])
   })
-
-  it('실행 월을 모르면 빈 배열로 보낸다 — 월을 지어내지 않는다', async () => {
-    const summarizer = vi.fn<CardSummarizer>(async () => answer())
-    const { result } = render({ summarizer, months: [] })
-    await act(async () => { await result.current.request() })
-    expect(summarizer.mock.lastCall?.[0].executionMonths).toEqual([])
-  })
 })
 
 describe('응답을 상태로 옮긴다', () => {
@@ -157,5 +150,42 @@ describe('매장이 바뀌면 이전 요약은 내 것이 아니다', () => {
 
     await act(async () => { release(answer({ summary: '이전 매장' })); await slow })
     expect(result.current.state.summary).toBeNull()
+  })
+})
+
+describe('일정이 확정되지 않으면 부르지 않는다', () => {
+  it('자동 배치 카드는 AUTO_SCHEDULE 이다 — 임시 월을 확정 월로 보내지 않는다', () => {
+    const { result } = render({ scheduleMode: 'AUTO_PLACED' })
+    expect(result.current.reason).toBe('AUTO_SCHEDULE')
+  })
+
+  it('USER_SELECTED 인데 실행 월이 없으면 NO_MONTHS 다 — 빈 배열은 400 이다', () => {
+    expect(render({ months: [] }).result.current.reason).toBe('NO_MONTHS')
+  })
+
+  it('두 사유를 구분한다 — 사장님이 할 일이 다르다', () => {
+    expect(render({ scheduleMode: 'AUTO_PLACED', months: [] }).result.current.reason).toBe('AUTO_SCHEDULE')
+  })
+
+  it('자동 배치면 request() 를 직접 불러도 어댑터가 호출되지 않는다', async () => {
+    const summarizer = vi.fn<CardSummarizer>(async () => answer())
+    const { result } = render({ summarizer, scheduleMode: 'AUTO_PLACED' })
+    await act(async () => { await result.current.request() })
+    expect(summarizer).not.toHaveBeenCalled()
+    expect(result.current.state.status).toBe('IDLE')
+  })
+
+  it('실행 월이 없으면 request() 를 직접 불러도 호출되지 않는다', async () => {
+    const summarizer = vi.fn<CardSummarizer>(async () => answer())
+    const { result } = render({ summarizer, months: [] })
+    await act(async () => { await result.current.request() })
+    expect(summarizer).not.toHaveBeenCalled()
+  })
+
+  it('확정한 효과가 없어도 호출되지 않는다', async () => {
+    const summarizer = vi.fn<CardSummarizer>(async () => answer())
+    const { result } = render({ summarizer, effects: [] })
+    await act(async () => { await result.current.request() })
+    expect(summarizer).not.toHaveBeenCalled()
   })
 })
