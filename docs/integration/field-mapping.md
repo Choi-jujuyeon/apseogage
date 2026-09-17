@@ -48,7 +48,7 @@
 
 | `normalizerId` | 매핑 정본 | 현재 판 | 만드는 이벤트 |
 | --- | --- | --- | --- |
-| `BANK_TRANSACTION` | §3.2 | 1 | `event_type = BANK_TRANSACTION` |
+| `BANK_TRANSACTION` | §3.2 | 2 | `event_type = BANK_TRANSACTION` |
 | `POS_SALE` | §7.1 | 1 | `event_type = POS_SALE` |
 | `SETTLEMENT_EXPECTATION` | §8.1 | 1 | `event_type = SETTLEMENT` |
 
@@ -190,7 +190,7 @@ source_fingerprint = SHA-256(
 | `transactionBalance` | `amount` | 절대값 정수. 부호는 `direction` 이 가진다 |
 | `transactionSummary` | `description` | 255자 절단 |
 | `transactionSummary` | `counterparty_name` | 상대방을 추출할 수 있을 때만. 못 하면 NULL (G1) |
-| — | `counterparty_name_normalized` | **규칙 미정이라 NULL 이다.** BE-013 범위로 적혀 있었으나 정규화 규칙 자체가 정의된 적이 없다. `classification_rule.merchant_name_normalized` 와 같은 문자열이 나와야 매칭되므로 사용자 규칙을 만드는 쪽(BE-012)이 정해야 한다. 값이 없는 동안 반복 탐지와 TX-02 일괄 적용이 이 거래들을 제외한다 (open-issues OI-053) |
+| — | `counterparty_name_normalized` | OI-053 v1 공용 유틸: 원본 거래처명에 NFKC → Unicode 공백 축약 → 앞뒤 공백 제거. null·공백뿐인 값·정규화 후 255자를 넘는 값은 NULL이며, 임의 절단으로 다른 거래처를 합치지 않는다. 대소문자·문장부호 제거 및 적요 추측 없음. 신규 BANK_TRANSACTION 매핑 판 2, 기존 행 백필 없음 |
 | `transactionAccountNo` | `event_metadata.counterpartyAccountMasked` | 원문 저장 금지 (G4). 빈 문자열이면 키를 넣지 않는다 |
 | `transactionAfterBalance` | `event_metadata.balanceAfter` | 잔액 정합성 대사용 (PoC 5번). 정규 컬럼이 없다 |
 | `transactionMemo` | `event_metadata.memo` | 비어 있으면 키 없음 |
@@ -393,7 +393,7 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | — | `expected_at = NULL` | 예정이 아니다 |
 | — | `store_id` | `source_record.store_id`. POS 원본은 매장이 확정돼 있다 |
 | — | `category = UNKNOWN` · `classification_source = UNCLASSIFIED` | 변환은 분류하지 않는다. `SALES` 가 자명해 보여도 여기서 찍으면 사용자 확정 우선(BR-004)의 경계가 흐려진다 |
-| — | `counterparty_name`, `counterparty_name_normalized` | 둘 다 NULL. 집계에 상대방 개념이 없고 정규화 규칙도 없다 (OI-053) |
+| — | `counterparty_name`, `counterparty_name_normalized` | 둘 다 NULL. POS 집계에 상대방 개념이 없으므로 계좌용 정규화 규칙을 적용하지 않는다 |
 
 `flow_status = OBSERVED` 와 `affects_cash_balance = false` 가 같이 붙는 것이 요점이다.
 "일어났는가" 와 "현금인가" 는 다른 축이고, 섞으면 POS 매출을 둘 데가 없어진다.

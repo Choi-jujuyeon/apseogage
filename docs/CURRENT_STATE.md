@@ -1,5 +1,16 @@
 # 현재 개발 기준
 
+## 2026-09-17 · S15P21A308-450 / TX-01~05 Seed 선택·거래처 정규화 후속
+
+Seed 1.1.0 병합 기준 Develop `dddb4fb1`에서 사용자가 거래처 정규화까지 인수하도록 승인했다.
+SEED_VERSION을 Financial API·batch에 연결하고 기본 1.0.0은 유지한다.
+OI-053 공용 NFKC·공백 정리를 계좌 변환·규칙 생성·탐지에 연결했으며 신규 계좌 매핑 판은 2다.
+기존 이벤트·규칙·Twin 백필은 하지 않는다. Seed 두 버전과 UI·고정 아키텍처는 보존한다.
+Docker PostgreSQL·Redis 포함 관련 Java 389건, Python 1건, Seed 17파일 재현성 검증 통과.
+실제 DB에서 23건 일괄 변경·23건 복원 및 개별 수정 보존 22건 복원을 확인했다.
+공개 Gateway HTTP·브라우저 및 새 Twin/전체 분석 인수는 미실행이다. 사용자 요청으로 구현·검증 문서를 함께 발행한다.
+[Spec](specs/2026-09-17-seed-110-runtime-normalization.md), [검증](verification/2026-09-17-seed-110-runtime-normalization.md).
+
 ## 2026-09-17 · S15P21A308-450 / TX-01~05 Seed 1.1.0 제작
 
 사용자 요청으로 1.0.0을 보존하고 합성 거래처·동일 거래처 표기 변형·단건 fallback 자료를

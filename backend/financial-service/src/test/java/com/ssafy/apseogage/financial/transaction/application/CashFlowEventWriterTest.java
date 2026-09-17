@@ -190,7 +190,7 @@ class CashFlowEventWriterTest {
 				String.class, recordId)).isEqualTo("BANK_TRANSACTION");
 		assertThat(jdbc.queryForObject("SELECT (event_metadata->>'mappingVersion')::int"
 				+ " FROM financial.cash_flow_event WHERE source_record_id = ?",
-				Integer.class, recordId)).isEqualTo(1);
+				Integer.class, recordId)).isEqualTo(2);
 	}
 
 	// ── 보조 ────────────────────────────────────────────────────

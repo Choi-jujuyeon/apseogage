@@ -94,11 +94,11 @@ class BankTransactionNormalizerTest {
 	}
 
 	@Test
-	@DisplayName("상대방명 정규화는 채우지 않는다 — 규칙이 정해지지 않았다 (OI-053)")
-	void leavesNormalizedCounterpartyEmpty() {
+	@DisplayName("상대방명 없는 거래는 정규화 이름도 비워 둔다 (OI-053)")
+	void doesNotInferMissingCounterparty() {
 		NormalizedCashFlow event = normalizer.normalize(ref(), transaction(Direction.OUT, 100L));
 
-		// 지어 넣으면 classification_rule.merchant_name_normalized 와 매칭 기준이 어긋난다.
+		// 적요에서 이름을 추측하지 않는다.
 		assertThat(event.counterpartyNameNormalized()).isNull();
 	}
 

@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.transaction.infrastructure;
 
 import com.ssafy.apseogage.financial.transaction.domain.RuleStatus;
+import com.ssafy.apseogage.financial.common.text.MerchantNameNormalizer;
 import com.ssafy.apseogage.financial.transaction.domain.RuleType;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -92,6 +93,10 @@ public class ClassificationRuleStore {
 			String counterparty, String direction,
 			String category, boolean excluded, String excludeReason, OffsetDateTime now) {
 
+		counterparty = MerchantNameNormalizer.normalize(counterparty);
+		if (counterparty == null) {
+			throw new IllegalArgumentException("A classification rule requires an identifiable merchant");
+		}
 		for (int attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt++) {
 			insertIfAbsent(businessId, storeId, actorUserId, counterparty, direction,
 					category, excluded, excludeReason, now);
