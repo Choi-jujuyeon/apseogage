@@ -56,6 +56,20 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
     const newPlanViews = ['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'];
     const readiness = useTwin(live && [...newPlanViews, 'saved', 'dash-plan', 'sim-empty'].includes(view));
     const canCreate = !live || readiness.simulationReady;
+    /* 나비효과 비율의 분모를 기본 예상에서 넣는다. 화면이 스스로 만들지 않는다 (BR-034).
+       없으면 null 을 넣어 미제공으로 떨어뜨린다 — 이전 매장의 분모가 남으면 안 된다. */
+    React.useEffect(() => {
+      prototypeWindow.setRippleBasis(readiness.data?.baseline ?? null);
+    }, [readiness.data]);
+    /* CARD-10 요청 문맥. 분모와 **같은 Twin 버전**을 쓴다 — 추천 근거 시점이 화면의 기본 예상과
+       어긋나면 "내 가게 데이터를 봤다" 는 표시가 다른 시점을 가리킨다 (BR-042).
+       셋 중 하나라도 없으면 null 이다. 빈 ID 로 /businesses//stores// 를 부르지 않는다. */
+    const recommendationContext = React.useMemo(() => {
+      const scope = readiness.scope;
+      const twinVersion = readiness.data?.twin?.twinVersion;
+      if (!scope?.businessId || !scope?.storeId || typeof twinVersion !== 'number') return null;
+      return { businessId: scope.businessId, storeId: scope.storeId, twinVersion };
+    }, [readiness.scope, readiness.data]);
     const { draft, update, rename, reset } = usePreviewDraft(prototypeWindow.SIM_MONEY);
     const { picked, amounts, pickState, spans, autos, plans, simType, keepPct, placement } = draft.input;
     const [draftDialog, setDraftDialog] = React.useState(null);
@@ -177,6 +191,7 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
       },
       'sim-pick': {
         render: () => <prototypeWindow.SimPick key={draft.sessionId} picked={picked} amounts={amounts} draftState={pickState}
+          recommendationContext={recommendationContext}
           onDraftChange={(p, a, state) => update({ picked: p, amounts: a, pickState: state })}
           onNext={p => { update({ picked: p }); setView('sim-when'); }} onBack={() => setView('sim-intro')} />
       },
@@ -198,7 +213,8 @@ import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
           {({ start, blocked, panel }) => <prototypeWindow.SimPlace key={draft.sessionId + placementBasis} picked={picked} spans={spans} plans={plans} autos={autos} amounts={amounts} type={simType} pct={keepPct} onType={setSimType}
             placement={currentPlacement} placementSource={placementSource} inputVersion={draft.revision}
             onPlacementChange={value => update({ placement: { ...value, basis: placementBasis, source: placementSource } })}
-            draftName={draft.name} onManageDraft={() => setDraftDialog('manage')}
+            draftName={draft.name} onManageDraft={() => setDraftDialog('manage')} recommendationContext={recommendationContext}
+            confirmedDirectEffects={pickState?.confirmedDirectEffects}
             onNext={start} executionBlocked={blocked} executionStatus={panel} onBack={() => setView('sim-type')} />}
         </SimulationExecution>
       },
