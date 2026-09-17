@@ -2,6 +2,7 @@ package com.ssafy.apseogage.financial.twin.infrastructure;
 
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter.CreatedVersion;
+import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -9,6 +10,10 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -32,11 +37,15 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class TwinRepository {
+	/** Maximum source names retained and written per capture enrichment roundtrip. */
+	public static final int DISPLAY_BATCH_SIZE = 256;
 
 	private final JdbcClient jdbcClient;
+	private final JdbcTemplate jdbcTemplate;
 
-	public TwinRepository(JdbcClient jdbcClient) {
+	public TwinRepository(JdbcClient jdbcClient,JdbcTemplate jdbcTemplate) {
 		this.jdbcClient = jdbcClient;
+		this.jdbcTemplate = jdbcTemplate;
 	}
 
 	/**
@@ -252,12 +261,12 @@ public class TwinRepository {
 	 * @return 복사한 행 수
 	 */
 	public int copyCashFlows(long twinVersionId, TwinScope scope, Instant asOf) {
-		return jdbcClient.sql("""
+		int copied=jdbcClient.sql("""
 				INSERT INTO financial.financial_twin_cash_flow (
 				    twin_version_id, source_cash_flow_event_id, event_type, direction, amount,
 				    flow_status, category, occurred_at, expected_at, affects_cash_balance, created_at,
 				    source_type, source_record_id, is_one_time, user_confirmed, source_known_at, reconciliation_status,
-				    classification_source, classification_confidence)
+				    classification_source, classification_confidence, source_public_id)
 				SELECT :twinVersionId, e.cash_flow_event_id, e.event_type, e.direction, e.amount,
 				       e.flow_status, e.category, e.occurred_at, e.expected_at,
 				       e.affects_cash_balance, :now, e.source_type, e.source_record_id, e.is_one_time,
@@ -269,7 +278,7 @@ public class TwinRepository {
 				            AND NOT EXISTS (SELECT 1 FROM financial.settlement_match sm WHERE sm.settlement_expectation_id=se.settlement_expectation_id
 				              AND sm.match_status <> 'UNMATCHED')) THEN 'UNMATCHED'
 				          ELSE 'UNKNOWN' END,
-				       e.classification_source, e.classification_confidence
+				       e.classification_source, e.classification_confidence, e.public_id
 				  FROM financial.cash_flow_event e
 				 WHERE e.business_id = :businessId
 				   AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
@@ -280,7 +289,36 @@ public class TwinRepository {
 				.param("storeId", scope.storeId())
 				.param("now", asOf.atOffset(ZoneOffset.UTC))
 				.update();
+		// Keyset chunks bound memory; JDBC batches bound update roundtrips. The writer's transaction
+		// and REPEATABLE_READ source snapshot still own both copy and masking atomically.
+		long afterId=0;
+		while(true) {
+			var names=jdbcClient.sql("""
+					SELECT cf.twin_cash_flow_id,e.counterparty_name
+					  FROM financial.financial_twin_cash_flow cf
+					  JOIN financial.cash_flow_event e ON e.cash_flow_event_id=cf.source_cash_flow_event_id
+					 WHERE cf.twin_version_id=:version AND cf.twin_cash_flow_id>:afterId
+					   AND e.counterparty_name IS NOT NULL
+					 ORDER BY cf.twin_cash_flow_id
+					 LIMIT :batchSize
+					""").param("version",twinVersionId).param("afterId",afterId).param("batchSize",DISPLAY_BATCH_SIZE)
+				.query((rs,n)->new FrozenDisplay(rs.getLong(1),MaskingRules.personName(rs.getString(2)))).list();
+			if(names.isEmpty())break;
+			afterId=names.getLast().id();
+			var masked=names.stream().filter(n->n.masked()!=null).toList();
+			if(!masked.isEmpty())jdbcTemplate.batchUpdate("""
+					UPDATE financial.financial_twin_cash_flow SET display_name=? WHERE twin_cash_flow_id=?
+					""",new BatchPreparedStatementSetter() {
+					@Override public void setValues(PreparedStatement ps,int index) throws SQLException {
+						ps.setString(1,masked.get(index).masked());ps.setLong(2,masked.get(index).id());
+					}
+					@Override public int getBatchSize(){return masked.size();}
+				});
+			if(names.size()<DISPLAY_BATCH_SIZE)break;
+		}
+		return copied;
 	}
+	private record FrozenDisplay(long id,String masked) {}
 
 	/** 확정 반복비의 계산값을 버전 안에 복사한다. 이후 원본을 다시 읽지 않는다. */
 	public int copyRecurringPatterns(long twinVersionId, TwinScope scope, Instant asOf) {

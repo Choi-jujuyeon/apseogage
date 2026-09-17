@@ -6,7 +6,7 @@
 
 ## 1. Envelope
 
-기본 예상·공헌이익·나비효과 정책 보완은 [계산 정책](FINANCIAL_SIMULATION_POLICY.md) 및 [API 보완안](api-spec/financial-calculation.md)을 참조한다. 이번 문서 보완에서는 Topic·Envelope·Payload를 변경하지 않는다. 예측·원가·효과의 세부 정보는 해당 버전 Snapshot에서 조회하고 `FINANCIAL_TWIN_UPDATED`는 기존 버전 참조를 유지한다. 서비스 간 Snapshot 전달 Schema가 실제로 바뀌면 별도 계약 검토·버전 이행을 거쳐야 한다. 모델 버전 변경만으로 Envelope schemaVersion을 바꾸지 않는다.
+기본 예상·공헌이익·나비효과 정책 보완은 [계산 정책](FINANCIAL_SIMULATION_POLICY.md) 및 [API 보완안](api-spec/financial-calculation.md)을 참조한다. Topic·Envelope와 기존 버전 참조를 유지하며, 2026-09-17 승인 입력 후속의 선택 계산 문맥은 아래 BE-019/020 절을 따른다. 예측·원가·효과의 세부 정보는 해당 버전 Snapshot에서 조회한다. 서비스 간 Snapshot 전달 Schema 변경은 별도 계약 검토·버전 이행을 거치며 모델 버전 변경만으로 Envelope schemaVersion을 바꾸지 않는다.
 
 모든 토픽이 같은 봉투를 쓴다. Consumer 가 토픽마다 다른 파싱을 하지 않아도 되고,
 멱등성·Replay·추적을 한 곳에서 처리할 수 있다.
@@ -162,8 +162,35 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 BE-020 통합에서는 기본 예상 생성·저장도 같은 버전 생성 트랜잭션에 포함한다. 예측에 사용한
 POS·승인 가정·정산 조건·모델 입력 변경을 기존 변경 감지에 포함하며, 승인 가정/정산 조건의
-변경 사유는 기존 허용값 `ASSUMPTION_CHANGE`로 기록한다. Payload와 Topic은 추가하지 않는다.
+변경 사유는 기존 허용값 `ASSUMPTION_CHANGE`로 기록한다. 최초 통합은 Payload와 Topic을 추가하지 않았다.
 기본 예상 저장 실패 시 버전·멱등 요청 기록·Outbox 모두 롤백하며 자동 갱신 기본 비활성은 유지한다.
+
+2026-09-17 사용자 승인 후속: Envelope schemaVersion=1, Topic, 기존 payload 세 필드는 유지한다.
+명시적 승인 저장 또는 승인 세트를 승계한 사용자 TWIN_BUILD가 같은 트랜잭션에서 schema2 입력과
+신뢰 requester/reserve를 고정하고 monthly readiness=true인 경우만 선택
+`baselineCalculation={userId,requestId,inputVersion:2}`를 붙인다. 부분 저장의 정상 Twin 이벤트에는 이 필드가 없다.
+자동 refresh·기존 문맥 없는 Job·승계 기간 만료에는 계산 문맥을 꾸며 넣지 않는다.
+계산은 별도 기본 예상 consumer group에서 처리하며 ACTIVE 자동 재평가 플래그를 켜지 않는다.
+이벤트는 입력 버전 참조이며 reserve/model/assumption의 권위 있는 값은 FIN-I01 불변 버전에서 다시 읽는다.
+기본 예상 worker는 이벤트 userId/requestId와 해당 버전의 동결 계산 문맥을 대조한다.
+일반 카드/Optimization Job은 기존 접수 Job의 권한·예약금 문맥을 유지하면서 같은 잔여 현금 입력을 사용한다.
+
+Simulation 구현은 `BaselineTwinUpdatedListener`의 별도 group `simulation-baseline-live`, processor
+`baseline-calculation`/`1.0.0`을 사용한다. 기존 Kafka consumer gate를 따르며 ACTIVE 자동 재평가
+flag와 독립이다. 기존 자동 refresh/ACTIVE 기본 비활성 설정은 바꾸지 않는다. 알 수 없는 schemaVersion,
+깨진 봉투·scope·계산 문맥은 기존 에러 핸들러의 즉시 DLT 분류를 따른다. 문맥 없는 과거 이벤트는 정상 종료한다.
+기본 예상 수신은 동일 트랜잭션에 processed_event와 `(business_id,store_id,twin_version)` UNIQUE의
+`simulation.baseline_calculation` PENDING 행을 저장하고 반환한다. Kafka poll thread에서 HTTP/Engine을 실행하지 않는다.
+같은 버전의 중복 이벤트는 성공 결과를 덮어쓰지 않고, 다른 계산 문맥의 재결합은 트랜잭션 전체를 거절한다.
+
+독립 scheduled worker는 PENDING 또는 lease 만료 RUNNING을 DB 조건부 선점한다. owner UUID·attempt·
+30초 lease로 입력 동결/결과/실패 쓰기를 fence하며, 1초 간격 polling은
+`apseogage.baseline.worker.poll-delay-ms`로 설정한다. `apseogage.baseline.worker.enabled=false`는
+worker 실행만 끄며 Kafka 접수와 영속 대기는 유지한다. Kafka consumer disabled이면 worker도 등록하지 않는다.
+Financial HTTP와 기존 Engine 실행 동안 DB 트랜잭션을 유지하지 않는다. 확보한 원본 입력 JSON·SHA256은
+같은 행에 고정하고 재시작·명시 재시도에 재사용한다. 실패는 FAILED와 정제된 코드/retryable을 저장한다.
+실패한 행은 중복 Kafka로 다시 실행하지 않으며 SIM-I07의 명시적 재시도만 허용한다. 만료된 이전 owner는
+새 실행 결과를 덮어쓸 수 없다. 새 Kafka Topic·가짜 scenario/Simulation Job·자동 계획 활성화는 만들지 않는다.
 
 사용자 승인 범위: storeId 없는 **공용 Twin은 이력만 보존**하고 가짜 매장 이벤트를 내지 않는다.
 공용 입력을 사용하는 기존 매장 Twin도 각각 변경을 감지한다. 버전 번호는 Twin마다 독립이므로

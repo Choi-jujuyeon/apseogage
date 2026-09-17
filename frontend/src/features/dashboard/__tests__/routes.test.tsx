@@ -5,6 +5,7 @@ import { App } from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/app/providers/query-client'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
+import { monthDetailHash } from '@/features/twin/monthSelection'
 
 afterEach(() => {
   cleanup()
@@ -24,6 +25,43 @@ it('/#dash-plan은 현재 적용 결과가 없을 때 예시 계획으로 대체
   expect(screen.getByRole('button', { name: '계획 수정하기' })).toBeDisabled()
   expect(screen.getByRole('button', { name: '다른 계획 만들기' })).toBeDisabled()
   expect(screen.queryByRole('img', { name: /비교 보기/ })).not.toBeInTheDocument()
+})
+
+const detailHash = monthDetailHash({
+  scope: { userId: 'usr_reload', businessId: 'biz_reload', storeId: 'str_reload' },
+  version: 18,
+  month: '2026-08',
+})
+
+it('진단 별칭 경로를 새로 마운트해도 유효한 동결 월·버전 상세 선택을 보존한다', () => {
+  window.history.replaceState(null, '', `/diagnosis${detailHash}`)
+  const app = () => (
+    <AppProviders>
+      <App />
+    </AppProviders>
+  )
+  const first = render(app())
+  expect(window.location.hash).toBe(detailHash)
+  expect(screen.getByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
+  first.unmount()
+  render(app())
+  expect(window.location.hash).toBe(detailHash)
+  expect(screen.getByText(/Twin 18/)).toBeInTheDocument()
+})
+
+it.each([
+  ['/diagnosis', '#first'],
+  ['/diagnosis#month-detail?version=18&month=2026-08', '#first'],
+  [`/diagnosis${detailHash.replace('2026-08', '2026-13')}`, '#first'],
+  [`/me${detailHash}`, '#mypage'],
+])('별칭 %s의 기본 화면과 잘못된 상세 선택 처리를 유지한다', (url, hash) => {
+  window.history.replaceState(null, '', url)
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  expect(window.location.hash).toBe(hash)
 })
 
 it('기존 디자인 컴포넌트의 명시적인 예시 비교·전망 전환을 보존한다', async () => {

@@ -150,7 +150,8 @@ class OpenApiSpecTest {
 
         String twinBase=notificationBase+"/stores/{storeId}";
         for(String[] route:new String[][]{{"/twins","post"},{"/twins/build-job","get"},
-                {"/twins/current","get"},{"/twins/{twinVersion}","get"},{"/baseline","get"}}) {
+                {"/twins/current","get"},{"/twins/{twinVersion}","get"},{"/baseline","get"},
+                {"/twins/current/assumptions","put"},{"/baseline/retry","post"}}) {
             assertThat(paths.path(twinBase+route[0]).path(route[1]).isMissingNode())
                 .as("public Twin route %s %s",route[1],route[0]).isFalse();
         }
@@ -171,7 +172,30 @@ class OpenApiSpecTest {
         assertThat(baselineProperties.path("minimumReserveAmount").path("type").toString()).contains("integer","null");
         assertThat(baselineProperties.path("monthly").toString()).contains("TwinMonthly");
         for(String field:new String[]{"dailyRisk","monthlyRisk"})
-            assertThat(baselineProperties.path(field).path("type").toString()).as("partial risk %s",field).contains("null");
+            assertThat(baselineProperties.path(field).path("anyOf").toString()).as("nullable calculated risk %s",field).contains("TwinNull","Risk");
+        assertThat(baselineProperties.path("daily").path("type").toString()).contains("array","null");
+        assertThat(baselineProperties.path("calculation").toString()).contains("TwinBaselineCalculation");
+        assertThat(schemas.path("TwinAssumptionSaveRequest").path("required").toString()).contains("userConfirmed","baselineAssumptions");
+        assertThat(schemas.path("TwinAssumptionSaveRequest").path("properties").toString()).doesNotContain("minimumReserveAmount","actorId","userId");
+        assertThat(schemas.path("TwinBaselineRetryRequest").path("required").toString()).contains("twinVersion");
+        for(String[] nullable:new String[][]{{"TwinBaselineAssumptions","taxReserveAmount","integer"},
+                {"TwinApprovedRevenue","monthlyGrowthRate","number"},{"TwinApprovedCost","amount","integer"},
+                {"TwinApprovedCost","rate","number"},{"TwinApprovedCost","replacesRecurringPatternId","string"},
+                {"TwinApprovedPayment","replacesSourceKey","string"}}) {
+            assertThat(schemas.path(nullable[0]).path("properties").path(nullable[1]).path("type").toString())
+                    .as("explicit null accepted by %s.%s",nullable[0],nullable[1]).contains(nullable[2],"null");
+        }
+        var currentDay=schemas.path("TwinApprovedRevenue").path("properties").path("currentDay");
+        assertThat(currentDay.has("$ref")).isFalse();
+        assertThat(currentDay.path("anyOf").toString()).contains("TwinCurrentDayApproval","TwinNull");
+        for(String[] strict:new String[][]{{"TwinBaselineAssumptions","schemaVersion"},
+                {"TwinApprovedRevenue","sourceScope"},{"TwinApprovedCost","driver"},
+                {"TwinCurrentDayApproval","remainingRevenue"},{"TwinApprovedPayment","amount"},
+                {"TwinApprovedReceipt","share"},{"TwinApprovalConfirmations","cashScope"}}) {
+            assertThat(schemas.path(strict[0]).path("required").toString()).contains(strict[1]);
+            assertThat(schemas.path(strict[0]).path("properties").path(strict[1]).toString()).doesNotContain("\"null\"","TwinNull");
+        }
+        assertThat(schemas.path("TwinAssumptionSaveResponse").path("properties").path("affectedScenarioIds").path("type").asText()).isEqualTo("null");
         var monthlyProperties=schemas.path("TwinMonthly").path("properties");
         for(String field:new String[]{"revenue","cost","cashIn","cashOut","netCashFlow","endingBalance"})
             assertThat(monthlyProperties.path(field).path("type").toString()).as("nullable %s",field).contains("integer","null");
