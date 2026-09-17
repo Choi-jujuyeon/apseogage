@@ -46,6 +46,11 @@ CREATE TABLE core.store (
   updated_at TIMESTAMPTZ NOT NULL,
   business_id BIGINT NOT NULL,
   public_id VARCHAR(40) NOT NULL,
+  industry VARCHAR(50) NOT NULL,
+  minimum_reserve_amount BIGINT NOT NULL,
+  inherits_industry BOOLEAN NOT NULL DEFAULT TRUE,
+  inherits_minimum_reserve BOOLEAN NOT NULL DEFAULT TRUE,
+  CONSTRAINT store_reserve_ck CHECK (minimum_reserve_amount >= 0),
   CONSTRAINT store_pk PRIMARY KEY (store_id)
 );
 
@@ -1208,6 +1213,19 @@ CREATE TABLE core.outbox_event (
   created_at TIMESTAMPTZ NOT NULL,
   CONSTRAINT outbox_event_pk PRIMARY KEY (event_id)
 );
+
+-- S15P21A308-333 / BE-002-3. Applied databases use Auth V5, not this fresh-schema DDL.
+CREATE TABLE core.store_idempotency (
+  user_id BIGINT NOT NULL REFERENCES core.app_user(user_id),
+  business_id BIGINT NOT NULL REFERENCES core.business(business_id) ON DELETE CASCADE,
+  idempotency_key UUID NOT NULL,
+  request_hash VARCHAR(64) NOT NULL,
+  store_id BIGINT NOT NULL REFERENCES core.store(store_id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT store_idempotency_pk PRIMARY KEY (user_id, business_id, idempotency_key)
+);
+CREATE INDEX fk_lookup_store_idempotency_business ON core.store_idempotency(business_id);
+CREATE INDEX fk_lookup_store_idempotency_store ON core.store_idempotency(store_id);
 
 CREATE TABLE core.processed_event (
   event_id UUID NOT NULL,

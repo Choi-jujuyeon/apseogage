@@ -179,6 +179,34 @@ afterEach(() => {
 })
 
 describe('public partial Twin', () => {
+  it('loads the selected business from the second page before showing its Twin report', async () => {
+    useSelectedBusiness.setState({ businessId: 'biz_21' })
+    route = (url) => {
+      if (url === '/api/v1/businesses')
+        return json({
+          content: Array.from({ length: 20 }, (_, index) => ({
+            businessId: `biz_${index + 1}`,
+            primaryStoreId: `str_${index + 1}`,
+            name: `가게 ${index + 1}`,
+            role: 'OWNER',
+          })),
+          page: { number: 0, size: 20, totalElements: 21, totalPages: 2, hasNext: true },
+        })
+      if (url === '/api/v1/businesses?page=1&size=20')
+        return json({
+          content: [{ businessId: 'biz_21', primaryStoreId: 'str_21', name: '선택한 가게', role: 'OWNER' }],
+          page: { number: 1, size: 20, totalElements: 21, totalPages: 2, hasNext: false },
+        })
+      if (url === '/api/v1/businesses/biz_21/stores/str_21/twins/current')
+        return json({ ...twinFixture, businessId: 'biz_21', storeId: 'str_21' })
+      if (url === '/api/v1/businesses/biz_21/stores/str_21/baseline?twinVersion=18&include=monthly')
+        return json({ ...baselineFixture, businessId: 'biz_21', storeId: 'str_21' })
+      return json({ code: 'NOT_FOUND', message: '다른 매장' }, 404)
+    }
+    mount(<TwinReport />)
+    expect(await screen.findAllByText('1,234,567원')).toHaveLength(12)
+    expect(screen.queryByText('로그인하고 분석할 가게를 선택해 주세요.')).not.toBeInTheDocument()
+  })
   it('renders partial revenue separately, unknown cash and a disabled simulation action through shared HTTP', async () => {
     mount(<TwinReport onReview={() => {}} />)
     expect(await screen.findByText('가게 분석 결과')).toBeInTheDocument()

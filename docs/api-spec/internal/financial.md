@@ -21,9 +21,10 @@
 | [`FIN-I17`](#fin-i17-분류-규칙-목록) | 분류 규칙 목록 | Gateway (`TX-03`) | `REVIEW` |
 | [`FIN-I18`](#fin-i18-분류-규칙-되돌리기) | 분류 규칙 되돌리기 | Gateway (`TX-04`) | `REVIEW` |
 | [`FIN-I19`](#fin-i19-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
+| [FIN-I20](store-onboarding.md#fin-i20--financial-매장-온보딩-상태) | 실제 매장 데이터 연결·Twin 상태 | Gateway (`STORE-01·02`) | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
 
-FIN-I20은 원격 매장 온보딩 작업에 배정돼 있어 건너뛴다. 내부 동기 버전 생성·FIN-I01과
+FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
 
 ---

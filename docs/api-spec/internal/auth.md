@@ -35,6 +35,7 @@
 | `BIZ-I02` | 사업장 조회 | `BIZ-02` | Gateway | `READY` |
 | `BIZ-I03` | 사업장 정보 수정 | `BIZ-03` | Gateway | `READY` |
 | `BIZ-I04` | 내 사업장 목록 | `BIZ-04` | Gateway | `READY` |
+| [STORE-I01·02](store-onboarding.md#store-i0102--auth-등록목록) | 매장 등록·목록 | `STORE-01·02` | Gateway | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 
 > `AUTH-I01`은 [S15P21A308-333](https://ssafy.atlassian.net/browse/S15P21A308-333)에서 확정했다.
 > `AUTH-I02`~`I08`은 [S15P21A308-331](https://ssafy.atlassian.net/browse/S15P21A308-331)에서,

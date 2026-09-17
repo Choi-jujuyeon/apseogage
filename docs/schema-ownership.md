@@ -10,7 +10,7 @@
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 80개다. BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job, 상권 근거 3개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 81개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job, 상권 근거 3개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-14 S15P21A308-239 / BE-008: Financial V5에 사용자 입금 가정과 결정 이력 2개를 추가했다. 기존 ERD의 66개에 2개를 더한 수로 상단의 오래된 64개 집계도 정정했다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 32개이고 이 ERD의 30개와 구분한다. 고정 아키텍처/소유 서비스 변경은 없다. 공유 DB 적용은 확인하지 않았다.
 
@@ -18,7 +18,7 @@
 
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
-| core | **Auth Service** | 12 |
+| core | **Auth Service** | 13 |
 | financial | Financial Service | 34 |
 | simulation | **Simulation Service** | 24 |
 | notification | Notification Service | 10 |
@@ -64,9 +64,17 @@ ERD에 이미 정의된 평가 공개 ID `eval_`를 다섯 서비스의 PublicId
 
 ## core
 
+2026-09-16 S15P21A308-333 / BE-002-3: Auth V5는 store의 `industry`,
+`minimum_reserve_amount`, 항목별 상속 표시와 `store_idempotency`를 추가한다.
+기존 매장 설정은 사업장 현재값으로 초기화하고 과거 Twin은 변경하지 않는다.
+Gateway는 Auth와 Financial 내부 HTTP 응답을 합성하며 어떤 DB도 직접 조회하지 않는다.
+Financial의 신규 FIN-I20은 자기 스키마의 실제 연결·버전 상태만 읽고 migration을 추가하지 않는다.
+위 표는 이 REVIEW DDL의 테이블 수이며 실제 적용 여부는 각 서비스 Flyway 이력으로 확인한다.
+
 | 테이블 | 컬럼 수 |
 | --- | --- |
-| `core.store` | 10 |
+| `core.store` | 14 |
+| `core.store_idempotency` | 6 |
 | `core.password_reset_token` | 8 |
 | `core.business_member` | 8 |
 | `core.user_identity` | 12 |

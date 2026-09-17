@@ -11,7 +11,7 @@ export function useTwinScope(enabled = true) {
   const businessId = useSelectedBusiness((s) => s.businessId)
   const businesses = useQuery({
     queryKey: ['twin-businesses', userId, businessId],
-    queryFn: () => businessApi.list(),
+    queryFn: ({ signal }) => businessApi.listAll(signal),
     enabled: enabled && authenticated && !!userId && !!businessId,
     retry: false,
     staleTime: 30_000,

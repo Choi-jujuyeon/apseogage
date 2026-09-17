@@ -13,7 +13,7 @@ export function PrototypeRecurringReview(props: { onBack?: () => void; onDash?: 
   const businessId = useSelectedBusiness((s) => s.businessId)
   const businesses = useQuery({
     queryKey: ['recurring-review-businesses', userId, businessId],
-    queryFn: () => businessApi.list(),
+    queryFn: ({ signal }) => businessApi.listAll(signal),
     enabled: authenticated && !!userId && !!businessId,
     retry: false,
     staleTime: 0,
