@@ -225,15 +225,26 @@ public class StoreFinancialReadTool implements ReadOnlyTool {
 	private record Basis(long versionNo, String asOf) {
 	}
 
+	/**
+	 * {@code FIN-I02} 의 월별 실적.
+	 *
+	 * <p><b>항목별 금액은 {@code Long} 이다</b> ({@code S15P21A308-447}). 계약이 "그 분류의
+	 * 거래를 한 건도 보지 못했다" 를 {@code null} 로 표현하는데, primitive {@code long} 으로
+	 * 받으면 Jackson 이 그것을 <b>0 으로 뭉갠다.</b> 그러면 분류가 없는 상태가 "매출 0원" 이
+	 * 되어 확정 수치로 실리고, AI 가 그렇게 말해도 교차검증을 통과한다.
+	 *
+	 * <p>{@code cashIn}·{@code cashOut}·{@code netCashFlow} 는 {@code direction} 기준이라
+	 * 분류와 무관하고 항상 값이 있다.
+	 */
 	private record Monthly(
 			String month,
 			long cashIn,
 			long cashOut,
 			long netCashFlow,
-			long sales,
-			long materialCost,
-			long laborCost,
-			long rent,
+			Long sales,
+			Long materialCost,
+			Long laborCost,
+			Long rent,
 			Double materialCostRatio) {
 	}
 

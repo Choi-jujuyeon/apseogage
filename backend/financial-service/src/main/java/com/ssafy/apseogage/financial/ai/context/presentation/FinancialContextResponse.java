@@ -42,7 +42,16 @@ public record FinancialContextResponse(
 	/**
 	 * 한 달의 확정 실적.
 	 *
-	 * @param materialCostRatio 재료비 비중. <b>매출 0이면 {@code null}</b> — 억지로 0을
+	 * <p><b>항목별 금액은 nullable 이다</b> (`S15P21A308-447`). 그 분류의 거래를 기간
+	 * 안에서 한 건도 보지 못하면 {@code null} 이고, 봤는데 합이 0이면 {@code 0} 이다.
+	 * 소비자는 {@code null} 인 항목을 <b>확정 수치로 싣지 않는다</b> — 분류가 없는 상태에서
+	 * 0을 내보내면 AI 가 "매출은 0원입니다" 라고 말해도 교차검증을 통과하기 때문이다.
+	 *
+	 * @param sales             분류된 매출이 없으면 {@code null}
+	 * @param materialCost      분류된 재료비가 없으면 {@code null}
+	 * @param laborCost         분류된 인건비(`PAYROLL`)가 없으면 {@code null}
+	 * @param rent              `RENT` event_type 이 없으면 {@code null}
+	 * @param materialCostRatio 재료비 비중. <b>매출이 없거나 0이면 {@code null}</b> — 억지로 0을
 	 *                          채우면 근거 없는 수치가 답변에 들어간다
 	 */
 	public record Monthly(
@@ -50,10 +59,10 @@ public record FinancialContextResponse(
 			long cashIn,
 			long cashOut,
 			long netCashFlow,
-			long sales,
-			long materialCost,
-			long laborCost,
-			long rent,
+			Long sales,
+			Long materialCost,
+			Long laborCost,
+			Long rent,
 			Double materialCostRatio) {
 	}
 
