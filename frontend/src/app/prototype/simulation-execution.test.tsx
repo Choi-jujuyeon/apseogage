@@ -80,3 +80,20 @@ it('적용하지 않은 카드는 비율이 비어 있어도 막지 않는다 (F
 
   expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled()
 })
+
+it('효과를 껐다 켜면 비율이 복원된다 (FR-SCN-020)', async () => {
+  window.scrollTo = vi.fn()
+  window.location.hash = 'sim-place'
+  const user = userEvent.setup()
+  renderPrototype()
+
+  const pct = await openRipple(user)
+  await user.clear(pct)
+  await user.type(pct, '23')
+  await user.click(screen.getByRole('button', { name: '적용 안 하기' }))
+
+  // 껐다고 입력을 버리지 않는다 — 다시 켜면 그대로여야 한다.
+  expect(await openRipple(user)).toHaveDisplayValue('23')
+  await user.click(screen.getByRole('button', { name: /시뮬레이션에 적용하기/ }))
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled()
+})
