@@ -1163,8 +1163,10 @@ GET /internal/stores/{storeId}/settlements?from&to&platform
 GET /internal/stores/{storeId}/reconciliations?status
 ```
 
-`reconciliationId` 는 미대사면 `null` 이다 — `settlement_match` 행이 없어 식별자 자체가
-없다. `side` 는 `EXPECTED` 만 나온다 (OI-068).
+`reconciliationId`는 연결 행이 없을 때만 `null`이다. 미확정 자동 연결
+(`DELAYED`·`AMOUNT_MISMATCH`)은 `UNMATCHED` 필터에 포함하며 해제용 ID는 유지한다.
+수동 확정은 기존 연결을 해제한 뒤 새로 연결한다. `side`는 `EXPECTED`만 나온다 (OI-068).
+후보의 `occurredAt`은 원본 입금 시각이며 자정으로 변환하지 않는다.
 
 `candidateMatches` 는 BE-016 의 `SettlementMatchRule` 이 고른 후보다. 조회가 판정 규칙을
 다시 만들지 않는다 — 그러면 화면의 점수와 스윕의 점수가 갈린다.
@@ -1185,6 +1187,7 @@ GET /internal/stores/{storeId}/reconciliations?status
 
 ```
 POST /internal/stores/{storeId}/reconciliations
+Idempotency-Key: <UUID>
 { "expectedEventId": "cfe_...", "depositEventId": "cfe_...", "reason": "..." }
 ```
 
@@ -1204,9 +1207,11 @@ POST /internal/stores/{storeId}/reconciliations
 | status | code |
 |---|---|
 | `201` | 연결 성공 |
+| `200` | 동일 사용자·사업장·요청 키의 동일 payload 재전송. 원래 ID와 현재 연결 상태 반환 |
+| `400` | 요청 키 누락·UUID 형식 오류 또는 reason 200자 초과 |
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `EVENT_NOT_FOUND` · 경로와 `X-Store-Id` 불일치 |
-| `409` | `ALREADY_RECONCILED` — 같은 쌍(V21) · 이미 붙은 입금(V22) · 이미 연결된 예정 |
+| `409` | `ALREADY_RECONCILED` — 같은 쌍(V21) · 이미 붙은 입금(V24) · 이미 연결된 예정 / `IDEMPOTENCY_KEY_REUSED` — 같은 키로 다른 매장·이벤트·사유 전달 |
 | `422` | `RECONCILIATION_AMOUNT_MISMATCH` — 허용 오차 초과인데 사유가 없다 |
 
 ## [FIN-I35] 대사 연결 해제

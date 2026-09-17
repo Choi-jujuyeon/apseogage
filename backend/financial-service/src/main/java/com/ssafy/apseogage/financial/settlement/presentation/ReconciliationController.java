@@ -94,7 +94,7 @@ public class ReconciliationController {
 	public record LinkRequest(
 			@NotBlank String expectedEventId,
 			@NotBlank String depositEventId,
-			String reason) {}
+			@jakarta.validation.constraints.Size(max = 200) String reason) {}
 
 	/**
 	 * 대사 수동 연결 ({@code SET-03} · {@code FIN-I34}).
@@ -106,6 +106,7 @@ public class ReconciliationController {
 	@PostMapping("/reconciliations")
 	public ResponseEntity<SettlementQueryResponses.Linked> link(
 			@PathVariable long storeId,
+			@org.springframework.web.bind.annotation.RequestHeader("Idempotency-Key") java.util.UUID key,
 			@RequestBody @jakarta.validation.Valid LinkRequest request,
 			InternalContext context,
 			HttpServletRequest httpRequest) {
@@ -113,8 +114,10 @@ public class ReconciliationController {
 		requireStore(context, storeId);
 		String requestId = (String) httpRequest.getAttribute(RequestIdFilter.ATTRIBUTE);
 
-		var linked = command.link(context.businessId(), storeId, request.expectedEventId(),
-				request.depositEventId(), request.reason(), context.userId(), requestId);
+		var result = command.linkIdempotent(context.businessId(), storeId, request.expectedEventId(),
+				request.depositEventId(), request.reason(), context.userId(), requestId, key);
+		var linked = result.linked();
+		if (result.replayed()) return ResponseEntity.ok(SettlementQueryResponses.Linked.from(linked));
 
 		return ResponseEntity
 				.created(URI.create(ApiPaths.INTERNAL + "/stores/" + storeId

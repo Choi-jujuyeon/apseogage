@@ -58,6 +58,111 @@ class ReconciliationCommandServiceTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired
+	private SettlementQueryService query;
+
+	@Autowired
+	private javax.sql.DataSource dataSource;
+
+	@Autowired
+	private SettlementMatchWriter automaticWriter;
+
+	@Autowired
+	private com.ssafy.apseogage.financial.settlement.infrastructure.SettlementQueryReader reader;
+
+	@Test
+	void staleAutomaticVerdictCannotAddSecondDepositAfterManualLink() {
+		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
+		String other = publicId(deposit(expectedOn, 97_500L));
+		var expectation = reader.findExpectation(BUSINESS, STORE, f.expectedEventId).orElseThrow();
+		var staleDeposit = reader.findDeposit(BUSINESS, STORE, other).orElseThrow();
+		var verdict = com.ssafy.apseogage.financial.settlement.domain.SettlementMatchRule
+				.decide(expectation, java.util.List.of(staleDeposit)).candidates().getFirst();
+		command.link(BUSINESS, STORE, f.expectedEventId, f.depositEventId, null, ACTOR, "manual");
+		assertThat(automaticWriter.link(expectation, verdict)).isEqualTo(SettlementMatchWriter.Result.ALREADY_PRESENT);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.settlement_match WHERE business_id=?",
+				Integer.class, BUSINESS)).isEqualTo(1);
+	}
+
+	@Test
+	void confirmedCashFlowUsesObservedStatus() {
+		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
+		command.link(BUSINESS, STORE, f.expectedEventId, f.depositEventId, null, ACTOR, "r1");
+		assertThat(query.settlements(BUSINESS, STORE, null, null, null).content().getFirst()
+				.cashFlowStatus()).isEqualTo("OBSERVED");
+	}
+
+	@Test
+	void candidatePreservesOriginalOccurrenceTime() {
+		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
+		var occurredAt = expectedOn.atTime(14, 2).atZone(KST).toOffsetDateTime();
+		jdbc.update("UPDATE financial.cash_flow_event SET occurred_at=? WHERE public_id=?", occurredAt, f.depositEventId);
+		assertThat(query.reconciliations(BUSINESS, STORE, "UNMATCHED").getFirst()
+				.candidateMatches().getFirst().occurredAt()).isEqualTo(occurredAt);
+	}
+
+	@Test
+	void provisionalLinksStayVisibleInUnmatchedFilter() {
+		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
+		command.link(BUSINESS, STORE, f.expectedEventId, f.depositEventId, null, ACTOR, "r1");
+		jdbc.update("UPDATE financial.settlement_match SET match_status='DELAYED' WHERE business_id=?", BUSINESS);
+		jdbc.update("UPDATE financial.settlement_expectation SET settlement_status='DELAYED' WHERE business_id=?", BUSINESS);
+		assertThat(query.reconciliations(BUSINESS, STORE, "UNMATCHED")).hasSize(1);
+		assertThat(query.reconciliations(BUSINESS, STORE, "MATCHED")).isEmpty();
+	}
+
+	@Test
+	void concurrentDepositsCannotShareOneExpectation() throws Exception {
+		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
+		String other = publicId(deposit(expectedOn, 97_500L));
+		try (var connection = dataSource.getConnection(); var pool = Executors.newFixedThreadPool(2)) {
+			connection.setAutoCommit(false);
+			try (var statement = connection.createStatement()) {
+				statement.execute("LOCK TABLE financial.settlement_match IN SHARE MODE");
+			}
+			var first = pool.submit(() -> tryLink(f.expectedEventId, f.depositEventId));
+			var second = pool.submit(() -> tryLink(f.expectedEventId, other));
+			try {
+				org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).until(() ->
+					jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'", Integer.class) >= 2);
+			} finally {
+				connection.commit();
+			}
+			assertThat(first.get(15, TimeUnit.SECONDS) + second.get(15, TimeUnit.SECONDS)).isEqualTo(1);
+		}
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.settlement_match WHERE business_id=?", Integer.class, BUSINESS)).isEqualTo(1);
+		assertThat(query.settlements(BUSINESS, STORE, null, null, null).summary().expectedTotal()).isEqualTo(97_500L);
+	}
+
+	private int tryLink(String expected, String actual) {
+		try {
+			command.link(BUSINESS, STORE, expected, actual, null, ACTOR, "concurrent");
+			return 1;
+		} catch (BusinessException error) {
+			assertThat(error.errorCode()).isEqualTo(ErrorCode.ALREADY_RECONCILED);
+			return 0;
+		}
+	}
+
+	@Test
+	void idempotentReplayReturnsOriginalLinkAndRejectsChangedPayload() {
+		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
+		UUID key = UUID.randomUUID();
+		var first = command.linkIdempotent(BUSINESS, STORE, f.expectedEventId, f.depositEventId, null, ACTOR, "r1", key);
+		var replay = command.linkIdempotent(BUSINESS, STORE, f.expectedEventId, f.depositEventId, null, ACTOR, "r2", key);
+		assertThat(first.replayed()).isFalse();
+		assertThat(replay.replayed()).isTrue();
+		assertThat(replay.linked()).isEqualTo(first.linked());
+		assertThat(changes.countChanges(BUSINESS, f.expectationId)).isEqualTo(1);
+		assertThatThrownBy(() -> command.linkIdempotent(BUSINESS, STORE, f.expectedEventId, f.depositEventId, "changed", ACTOR, "r3", key))
+				.isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("errorCode", ErrorCode.IDEMPOTENCY_KEY_REUSED);
+		command.unlink(BUSINESS, STORE, first.linked().reconciliationId(), ACTOR, "r4");
+		var removed = command.linkIdempotent(BUSINESS, STORE, f.expectedEventId, f.depositEventId, null, ACTOR, "r5", key);
+		assertThat(removed.replayed()).isTrue();
+		assertThat(removed.linked().status()).isEqualTo("UNMATCHED");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.settlement_match WHERE business_id=?", Integer.class, BUSINESS)).isZero();
+	}
+
 	private long posSourceId;
 	private long bankSourceId;
 	private LocalDate salesDate;
@@ -65,6 +170,7 @@ class ReconciliationCommandServiceTest {
 
 	@BeforeEach
 	void setUp() {
+		jdbc.update("DELETE FROM financial.reconciliation_request_receipt WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.settlement_match_change WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.settlement_match WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.settlement_expectation WHERE business_id = ?", BUSINESS);

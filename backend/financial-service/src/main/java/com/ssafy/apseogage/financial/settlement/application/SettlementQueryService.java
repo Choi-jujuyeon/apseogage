@@ -121,7 +121,7 @@ public class SettlementQueryService {
 				.filter(java.util.Objects::nonNull)
 				.mapToLong(Long::longValue).sum();
 		long unmatchedCount = rows.stream()
-				.filter(r -> r.actualDepositAmount() == null).count();
+				.filter(r -> !"MATCHED".equals(r.reconciliationStatus())).count();
 
 		List<Integer> lags = rows.stream()
 				.map(SettlementRow::settlementLagDays)
@@ -160,7 +160,7 @@ public class SettlementQueryService {
 		for (ReconciliationRow row : rows) {
 			result.add(new Reconciliation(
 					row.reconciliationPublicId(),
-					row.reconciliationPublicId() == null ? "UNMATCHED" : "MATCHED",
+					"MATCHED".equals(row.status()) ? "MATCHED" : "UNMATCHED",
 					row.side(),
 					row.eventPublicId(),
 					row.platform(),
@@ -183,10 +183,7 @@ public class SettlementQueryService {
 		return SettlementMatchRule.decide(expectation, deposits.findDeposits(expectation, from, to))
 				.candidates().stream()
 				.map(v -> new Candidate(v.deposit().publicId(), v.deposit().amount(),
-						v.deposit().depositedOn()
-								.atStartOfDay(com.ssafy.apseogage.financial.settlement
-										.infrastructure.SettlementEvidenceReader.ZONE)
-								.toOffsetDateTime(),
+						v.deposit().occurredAt(),
 						v.confidence(), v.settlementLagDays()))
 				.toList();
 	}

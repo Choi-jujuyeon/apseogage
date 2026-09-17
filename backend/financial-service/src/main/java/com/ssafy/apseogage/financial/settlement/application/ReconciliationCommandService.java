@@ -67,6 +67,28 @@ public class ReconciliationCommandService {
 	public record Linked(String reconciliationId, String status, long diffAmount, long lagDays,
 			boolean twinRebuildRequired) {}
 
+	public record LinkResult(Linked linked, boolean replayed) {}
+
+	@Transactional
+	public LinkResult linkIdempotent(long businessId, Long storeId, String expectedEventId,
+			String depositEventId, String reason, long actorUserId, String requestId, java.util.UUID key) {
+		if (key == null || storeId == null) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		matches.lockMutation(businessId);
+		var receipt = changes.receipt(businessId, actorUserId, key);
+		if (receipt.isPresent()) {
+			var r = receipt.get();
+			if (r.storeId() != storeId || !java.util.Objects.equals(r.expectedEventId(), expectedEventId)
+					|| !java.util.Objects.equals(r.depositEventId(), depositEventId)
+					|| !java.util.Objects.equals(r.reason(), reason))
+				throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+			return new LinkResult(new Linked(r.reconciliationId(), r.status(), r.diffAmount(), r.lagDays(), true), true);
+		}
+		var linked = link(businessId, storeId, expectedEventId, depositEventId, reason, actorUserId, requestId);
+		changes.saveReceipt(businessId, actorUserId, key, storeId, expectedEventId, depositEventId, reason,
+				linked.reconciliationId(), linked.diffAmount(), linked.lagDays(), clock.instant());
+		return new LinkResult(linked, false);
+	}
+
 	/**
 	 * 수동 연결 ({@code SET-03}).
 	 *
@@ -81,6 +103,7 @@ public class ReconciliationCommandService {
 	public Linked link(long businessId, Long storeId, String expectedEventId, String depositEventId,
 			String reason, long actorUserId, String requestId) {
 
+		matches.lockMutation(businessId);
 		Expectation expectation = expectations
 				.findExpectation(businessId, storeId, expectedEventId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
@@ -88,7 +111,7 @@ public class ReconciliationCommandService {
 		Deposit deposit = expectations.findDeposit(businessId, storeId, depositEventId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
 
-		// 빠른 실패. 정본은 V21·V24 의 유니크다 (클래스 javadoc).
+		// 같은 사업장의 자동·수동 쓰기와 직렬화된 상태에서 양쪽 중복을 확인한다.
 		if (changes.depositIsLinked(businessId, deposit.cashFlowEventId())
 				|| changes.expectationIsLinked(businessId, expectation.settlementExpectationId())) {
 			// 뒤엣것은 PARTIAL 이 된다. 판정 규칙이 없어 만들지 않는다 (OI-067).
@@ -159,6 +182,7 @@ public class ReconciliationCommandService {
 	public void unlink(long businessId, Long storeId, String reconciliationId, long actorUserId,
 			String requestId) {
 
+		matches.lockMutation(businessId);
 		MatchRow match = changes.findByPublicId(businessId, storeId, reconciliationId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.RECONCILIATION_NOT_FOUND));
 

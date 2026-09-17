@@ -27,6 +27,31 @@ public class SettlementMatchChangeRepository {
 		this.jdbc = jdbc;
 	}
 
+	public record Receipt(long storeId, String expectedEventId, String depositEventId, String reason,
+			String reconciliationId, long diffAmount, long lagDays, String status) {}
+
+	public Optional<Receipt> receipt(long businessId, long actorUserId, java.util.UUID key) {
+		return jdbc.query("""
+			SELECT r.*, COALESCE(m.match_status, 'UNMATCHED') AS current_status
+			FROM financial.reconciliation_request_receipt r
+			LEFT JOIN financial.settlement_match m ON m.business_id=r.business_id AND m.public_id=r.reconciliation_id
+			WHERE r.business_id=? AND r.actor_user_id=? AND r.idempotency_key=?
+			""", (rs, n) -> new Receipt(rs.getLong("store_id"), rs.getString("expected_event_id"),
+				rs.getString("deposit_event_id"), rs.getString("reason"), rs.getString("reconciliation_id"),
+				rs.getLong("diff_amount"), rs.getLong("lag_days"), rs.getString("current_status")), businessId, actorUserId, key)
+			.stream().findFirst();
+	}
+
+	public void saveReceipt(long businessId, long actorUserId, java.util.UUID key, long storeId,
+			String expected, String deposit, String reason, String reconciliationId, long diff, long lag, Instant at) {
+		jdbc.update("""
+			INSERT INTO financial.reconciliation_request_receipt
+			(business_id, actor_user_id, idempotency_key, store_id, expected_event_id, deposit_event_id,
+			 reason, reconciliation_id, diff_amount, lag_days, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			""", businessId, actorUserId, key, storeId, expected, deposit, reason, reconciliationId, diff, lag, at.atOffset(ZoneOffset.UTC));
+	}
+
 	/**
 	 * 해제 대상 한 건.
 	 *

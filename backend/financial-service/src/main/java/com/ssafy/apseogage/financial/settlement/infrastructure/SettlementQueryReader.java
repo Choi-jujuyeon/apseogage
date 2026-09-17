@@ -79,7 +79,8 @@ public class SettlementQueryReader {
 				       e.expected_settlement_at, e.settlement_status,
 				       d.amount AS deposit_amount, d.occurred_at AS deposited_at,
 				       m.amount_difference, m.settlement_lag_days,
-				       x.flow_status AS cash_flow_status
+				       CASE WHEN e.settlement_status = 'MATCHED' AND m.match_status = 'MATCHED'
+				            THEN d.flow_status ELSE x.flow_status END AS cash_flow_status
 				  FROM financial.settlement_expectation e
 				  JOIN financial.cash_flow_event x
 				       ON x.cash_flow_event_id = e.cash_flow_event_id
@@ -153,8 +154,8 @@ public class SettlementQueryReader {
 				 WHERE e.business_id = ?
 				   AND e.store_id IS NOT DISTINCT FROM ?
 				   AND (CAST(? AS VARCHAR) IS NULL
-				        OR (CAST(? AS VARCHAR) = 'MATCHED' AND m.settlement_match_id IS NOT NULL)
-				        OR (CAST(? AS VARCHAR) = 'UNMATCHED' AND m.settlement_match_id IS NULL))
+				        OR (CAST(? AS VARCHAR) = 'MATCHED' AND e.settlement_status = 'MATCHED')
+				        OR (CAST(? AS VARCHAR) = 'UNMATCHED' AND e.settlement_status <> 'MATCHED'))
 				 ORDER BY e.expected_settlement_at DESC, e.settlement_expectation_id DESC
 				""",
 				(rs, rowNum) -> new ReconciliationRow(
@@ -235,7 +236,9 @@ public class SettlementQueryReader {
 						rs.getLong("cash_flow_event_id"),
 						rs.getString("public_id"),
 						localDate(rs.getObject("occurred_at", OffsetDateTime.class)),
-						rs.getLong("amount")),
+						rs.getLong("amount"),
+						rs.getObject("occurred_at", OffsetDateTime.class)
+								.atZoneSameInstant(SettlementEvidenceReader.ZONE).toOffsetDateTime()),
 				businessId, storeId, eventPublicId)
 				.stream().findFirst();
 	}

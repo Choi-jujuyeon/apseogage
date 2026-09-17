@@ -48,6 +48,11 @@ public class SettlementMatchWriter {
 
 	@Transactional
 	public Result link(Expectation expectation, Verdict verdict) {
+		matches.lockMutation(expectation.businessId());
+		if (!matches.canLink(expectation.businessId(), expectation.settlementExpectationId(),
+				verdict.deposit().cashFlowEventId())) {
+			return Result.ALREADY_PRESENT;
+		}
 		Instant now = clock.instant();
 		int inserted = matches.insertIfAbsent(
 				expectation.businessId(),
@@ -80,6 +85,7 @@ public class SettlementMatchWriter {
 	/** 후보가 없거나 하나로 안 정해진 예정을 미대사로 둔다. 실패가 아니다. */
 	@Transactional
 	public boolean markUnmatched(Expectation expectation) {
+		matches.lockMutation(expectation.businessId());
 		return matches.updateStatus(expectation.businessId(),
 				expectation.settlementExpectationId(), "UNMATCHED", clock.instant()) > 0;
 	}

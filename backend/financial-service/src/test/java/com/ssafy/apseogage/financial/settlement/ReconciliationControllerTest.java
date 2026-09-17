@@ -83,6 +83,7 @@ class ReconciliationControllerTest {
 	@DisplayName("SET-03 — 헤더 매장과 경로 매장이 다르면 404 다")
 	void linkRejectsStoreMismatch() throws Exception {
 		mvc.perform(headers(post(BASE + "/reconciliations"), 43)
+						.header("Idempotency-Key", java.util.UUID.randomUUID())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"expectedEventId\":\"cfe_1\",\"depositEventId\":\"cfe_2\"}"))
 				.andExpect(status().isNotFound());
@@ -133,10 +134,11 @@ class ReconciliationControllerTest {
 	@Test
 	@DisplayName("SET-03 이 201 과 Location 을 낸다")
 	void linkReturnsCreatedWithLocation() throws Exception {
-		when(command.link(anyLong(), anyLong(), anyString(), anyString(), any(), anyLong(), any()))
-				.thenReturn(new ReconciliationCommandService.Linked("rcn_9", "MATCHED", 0L, 2L, true));
+		when(command.linkIdempotent(anyLong(), anyLong(), anyString(), anyString(), any(), anyLong(), any(), any()))
+				.thenReturn(new ReconciliationCommandService.LinkResult(new ReconciliationCommandService.Linked("rcn_9", "MATCHED", 0L, 2L, true), false));
 
 		mvc.perform(headers(post(BASE + "/reconciliations"), 42)
+						.header("Idempotency-Key", java.util.UUID.randomUUID())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"expectedEventId\":\"cfe_1\",\"depositEventId\":\"cfe_2\"}"))
 				.andExpect(status().isCreated())
@@ -151,6 +153,39 @@ class ReconciliationControllerTest {
 	void unlinkReturnsNoContent() throws Exception {
 		mvc.perform(headers(delete(BASE + "/reconciliations/rcn_9"), 42))
 				.andExpect(status().isNoContent());
+	}
+
+	@Test
+	void idempotentReplayReturnsOk() throws Exception {
+		when(command.linkIdempotent(anyLong(), anyLong(), anyString(), anyString(), any(), anyLong(), any(), any()))
+				.thenReturn(new ReconciliationCommandService.LinkResult(
+						new ReconciliationCommandService.Linked("rcn_9", "MATCHED", 0L, 2L, true), true));
+		mvc.perform(headers(post(BASE + "/reconciliations"), 42)
+				.header("Idempotency-Key", java.util.UUID.randomUUID())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"expectedEventId\":\"cfe_1\",\"depositEventId\":\"cfe_2\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.reconciliationId").value("rcn_9"));
+	}
+
+	@Test
+	void malformedKeyIsRejectedBeforeCommand() throws Exception {
+		mvc.perform(headers(post(BASE + "/reconciliations"), 42)
+				.header("Idempotency-Key", "not-a-uuid")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"expectedEventId\":\"cfe_1\",\"depositEventId\":\"cfe_2\"}"))
+				.andExpect(status().isBadRequest());
+		verifyNoInteractions(command);
+	}
+
+	@Test
+	void linkRequiresIdempotencyKey() throws Exception {
+		when(command.link(anyLong(), anyLong(), anyString(), anyString(), any(), anyLong(), any()))
+				.thenReturn(new ReconciliationCommandService.Linked("rcn_9", "MATCHED", 0L, 2L, true));
+		mvc.perform(headers(post(BASE + "/reconciliations"), 42)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"expectedEventId\":\"cfe_1\",\"depositEventId\":\"cfe_2\"}"))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test

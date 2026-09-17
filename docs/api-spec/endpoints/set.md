@@ -57,11 +57,23 @@ SET 응답도 같다. `필수` 열이 `X` 인 필드가 `null` 일 때 키를 �
 
 대상은 `SET-01` 의 `actualDepositAmount` · `actualDepositDate` · `settlementDiffAmount` ·
 `settlementLagDays` · `summary.averageLagDays`, `SET-02` 의 `reconciliationId` 다. 미대사면
-전부 `null` 이고, 0 으로 채우지 않는다 — "입금이 0원" 과 "아직 입금이 없다" 는 다르다.
+연결 행이 없는 항목은 `null`이고 0으로 채우지 않는다. 미확정 자동 연결은 ID와 관측된
+입금 값을 유지하지만 확정 대사로 표시하지 않는다. 평균은 시차가 있는 행만 집계한다.
 
 ---
 
 ## 상세 명세
+
+### 2026-09-17 리뷰 보완 — S15P21A308-270
+
+- `SET-02.status=MATCHED`는 확정 대사만 뜻한다. `DELAYED`·`AMOUNT_MISMATCH` 등 미확정 연결은 `UNMATCHED` 필터에 포함하고 `status=UNMATCHED`로 반환한다. 기존 연결을 해제할 수 있도록 `reconciliationId`는 유지한다. 미확정 연결을 바꾸거나 수동 확정하려면 `SET-04` 해제 후 `SET-03`을 호출한다. 연결이 남은 동안 후보 목록은 비어 있다.
+- `SET-01.summary.unmatchedCount`도 확정되지 않은 건수를 센다. 연결 행 존재 여부만으로 완료 처리하지 않는다.
+- `SET-03`은 필수 UUID `Idempotency-Key`를 받는다. 사업장·사용자·키 단위로 요청과 결과를 원자 저장한다. 같은 키와 같은 매장·이벤트·사유는 200으로 원래 ID를 반환하고, 다른 본문/매장은 409 `IDEMPOTENCY_KEY_REUSED`다. 해제 후 재시도해도 새 연결을 만들지 않고 원래 ID와 현재 `UNMATCHED` 상태를 반환한다. 새 연결에는 새 키가 필요하다. 사유는 최대 200자다.
+
+- 자동·수동 연결·해제는 같은 사업장 트랜잭션 잠금을 공유한다. 자동 판정은 저장 전에 기존 연결 여부를 다시 확인한다.
+- 확정 연결의 `cashFlowStatus`는 실제 입금 이벤트를 기준으로 한다. 후보 `occurredAt`은 원본 입금 시각을 보존한다.
+
+기존 REVIEW 상태를 유지한다. 공개 Gateway 연결은 이 리뷰 수정 범위에 포함하지 않는다.
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
@@ -281,7 +293,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | content | 대사 목록 | Array | O | `[{}]` |
-| reconciliationId | 대사 ID. 미대사면 null | String | X | `null` |
+| reconciliationId | 대사 ID. 연결 행이 없으면 null, 미확정 자동 연결은 해제용 ID 유지 | String | X | `null` |
 | status | 대사 상태. `MATCHED` \| `UNMATCHED` | String(ENUM) | O | `UNMATCHED` |
 | side | 미대사 방향. `EXPECTED` \| `DEPOSIT` | String(ENUM) | O | `EXPECTED` |
 | eventId | 대상 이벤트 ID | String | O | `cfe_01JE7` |
