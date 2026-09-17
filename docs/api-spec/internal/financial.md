@@ -25,6 +25,10 @@
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
 | [`FIN-I28`](#fin-i28-이벤트-감사-추적-조회) | 이벤트 감사 추적 조회 | Gateway (`TX-10`) | `REVIEW` |
 | [`FIN-I30`](#fin-i30-거래-목록-조회) | 현재 거래 목록·필터 집계 | Gateway (`TX-01`) | 2026-09-17 S15P21A308-450 사용자 승인 구현 범위 |
+| [`FIN-I31`](#fin-i31-정산-현황-조회) | 매출액·정산액·차이·시차 | Gateway (`SET-01`) | 2026-09-17 S15P21A308-270 / BE-017 · `REVIEW` |
+| [`FIN-I32`](#fin-i32-대사-결과-조회) | 대사 상태와 연결 후보 | Gateway (`SET-02`) | 같음 |
+| [`FIN-I33`](#fin-i33-대사-수동-연결) | 수동 연결 | Gateway (`SET-03`) | 같음 |
+| [`FIN-I34`](#fin-i34-대사-연결-해제) | 연결 해제 | Gateway (`SET-04`) | 같음 |
 
 ## [FIN-I30] 거래 목록 조회
 
@@ -49,7 +53,7 @@ Gateway는 FIN-I19의 숫자 matchCondition.storeId가 인증 범위와 같은�
 응답 nullable 필드는 생략하지 않는다. 새 마이그레이션·이벤트 변경은 없다.
 FIN-I28은 현재 감사 추적에 사용 중이므로 신규 목록에 재사용하지 않는다.
 
-FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. 내부 동기 버전 생성·FIN-I01과
+FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. **FIN-I29 는 비어 있다** — 450 이 FIN-I28 다음으로 FIN-I30 을 쓰면서 건너뛴 자리이고, BE-017 이 그 번호를 메우지 않고 FIN-I31 부터 이어 간다. 빈 번호를 나중에 채우면 "언제 생긴 계약인가" 가 번호 순서와 어긋난다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
 
 ---
@@ -1077,3 +1081,122 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/audit
 | `200` | 성공 |
 | `401` | 필수 문맥 헤더 없음 (fail-closed) |
 | `404` | `RESOURCE_NOT_FOUND` — 없는 이벤트 · 타 사업장 · **같은 사업장 다른 매장** · **경로와 `X-Store-Id` 불일치** |
+
+## [FIN-I31] 정산 현황 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`SET-01`](../endpoints/set.md) |
+| 요구사항 | FR-REC-002 · FR-REC-004 |
+
+```
+GET /internal/stores/{storeId}/settlements?from&to&platform
+```
+
+`businessId` 는 경로가 아니라 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2).
+응답 본문은 `SET-01` 과 같다.
+
+**경로의 `storeId` 와 `X-Store-Id` 가 다르면 `404` 다.** 조회 조건은 경로 값을 쓰므로 이
+검사가 없으면 헤더가 매장 B 인 호출자가 매장 A 경로로 물어 매장 A 의 데이터를 받는다.
+
+매장은 정확히 일치를 본다 (`IS NOT DISTINCT FROM`). 사업자 공용 정산(`store_id` 가 NULL)은
+공용 경로에서만 보인다 — `OR IS NULL` 을 쓰면 매장 화면에 공용이 섞여 합계가 매장마다
+달라진다.
+
+`feeAmount` 는 항상 `0` 이고 `platform` 은 지금 `CARD` 하나다. `settlementDiffAmount` 는
+계약 축(`실제 − 예정`)이라 저장 컬럼과 부호가 반대다. 근거는 `set.md` §6 에 있다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `400` | `INVALID_DATE_RANGE` — `from` 이 `to` 보다 뒤다 |
+| `401` | 필수 문맥 헤더 없음 (fail-closed) |
+| `404` | `RESOURCE_NOT_FOUND` — 경로와 `X-Store-Id` 불일치 |
+
+## [FIN-I32] 대사 결과 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`SET-02`](../endpoints/set.md) |
+| 요구사항 | FR-REC-003 · FR-REC-005 · FR-REC-007 |
+
+```
+GET /internal/stores/{storeId}/reconciliations?status
+```
+
+`reconciliationId` 는 미대사면 `null` 이다 — `settlement_match` 행이 없어 식별자 자체가
+없다. `side` 는 `EXPECTED` 만 나온다 (OI-068).
+
+`candidateMatches` 는 BE-016 의 `SettlementMatchRule` 이 고른 후보다. 조회가 판정 규칙을
+다시 만들지 않는다 — 그러면 화면의 점수와 스윕의 점수가 갈린다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `401` | 필수 문맥 헤더 없음 |
+| `404` | `RESOURCE_NOT_FOUND` — 경로와 `X-Store-Id` 불일치 |
+
+## [FIN-I33] 대사 수동 연결
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`SET-03`](../endpoints/set.md) |
+| 요구사항 | FR-REC-006 · FR-REC-008 |
+
+```
+POST /internal/stores/{storeId}/reconciliations
+{ "expectedEventId": "cfe_...", "depositEventId": "cfe_...", "reason": "..." }
+```
+
+허용 오차는 BE-016 의 `SettlementMatchRule` 것을 그대로 쓴다. **사람이 사유를 대면 허용
+오차를 넘어도 연결한다** — 그것이 이 계약의 존재 이유이고, 자동 매칭이
+`AMOUNT_MISMATCH` 로 남긴 것을 사람이 확정하는 경로다. 시차는 사유로 넘기지 않는다.
+
+`match_method = 'MANUAL'` 이고 `confidence` 는 `NULL` 이다 — 사람이 고른 연결이라 점수가
+없다.
+
+**확정이므로 예정 이벤트가 잔액에서 빠진다** (FR-REC-006 · BR-003). 자동 매칭의
+`MATCHED` 와 같다.
+
+`twinRebuildRequired` 는 항상 `true` 다. `TwinInputStateReader` 의 입력 지문에
+`settlement_status` 와 `settlement_match` 행이 들어가 연결을 만들면 반드시 달라진다.
+
+| status | code |
+|---|---|
+| `201` | 연결 성공 |
+| `401` | 필수 문맥 헤더 없음 |
+| `404` | `EVENT_NOT_FOUND` · 경로와 `X-Store-Id` 불일치 |
+| `409` | `ALREADY_RECONCILED` — 같은 쌍(V21) · 이미 붙은 입금(V22) · 이미 연결된 예정 |
+| `422` | `RECONCILIATION_AMOUNT_MISMATCH` — 허용 오차 초과인데 사유가 없다 |
+
+## [FIN-I34] 대사 연결 해제
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`SET-04`](../endpoints/set.md) |
+| 요구사항 | FR-REC-006 · FR-REC-008 |
+
+```
+DELETE /internal/stores/{storeId}/reconciliations/{reconciliationId}
+```
+
+`reconciliationId` 는 `rcn_` 이다.
+
+**해제하면 예정이 잔액으로 돌아온다.** 순서가 강제된다 — BE-016 의 `restoreCashBalance` 가
+`NOT EXISTS (settlement_match ...)` 를 보므로 연결을 먼저 지워야 갱신이 된다. 이력 적재 ·
+삭제 · 상태 되돌림 · 잔액 복원이 한 트랜잭션이다.
+
+`settlement_status` 는 `UNMATCHED` 로 간다. `PENDING` 은 "아직 안 봤다" 라는 뜻으로 쓰인다.
+
+없는 대사를 지목하면 `404` 다. 이미 지워진 것을 다시 지우는 것도 그렇다 — 멱등하게 `204`
+를 내면 사용자가 방금 자기가 지웠다고 읽는다.
+
+| status | code |
+|---|---|
+| `204` | 해제 성공 |
+| `401` | 필수 문맥 헤더 없음 |
+| `404` | `RECONCILIATION_NOT_FOUND` · 경로와 `X-Store-Id` 불일치 |

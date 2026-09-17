@@ -211,11 +211,13 @@ class FlywayMigrationTest {
 			// V19(BE-014 감사 추적) 는 ALTER·COMMENT 뿐이라 테이블을 더하지 않는다.
 			// V20(BE-005 계좌 개설일) 도 financial_account 에 컬럼 하나라 테이블을 더하지 않는다.
 			// V21(BE-016 대사 식별) 도 settlement_match 에 컬럼 하나와 유니크 둘이라 같다.
+			// + V22 1개(settlement_match_change — BE-017 수동 대사 이력).
+			// 위 셋과 다르다 — 그쪽은 ALTER 와 COMMENT 뿐이었고 이번엔 테이블이 실제로 늘어난다.
 			// 양쪽 병합이 각자 +1 을 쓰면 git 이 마커 없이 한쪽을 택한다 — 병합 뒤 이 숫자를 손으로 다시 센다.
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(37);
+					.isEqualTo(38);
 		}
 	}
 

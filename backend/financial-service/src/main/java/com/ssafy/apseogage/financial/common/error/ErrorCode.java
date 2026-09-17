@@ -33,6 +33,28 @@ public enum ErrorCode {
 			"요청하신 정보를 찾을 수 없습니다."),
 	ALERT_NOT_FOUND(HttpStatus.NOT_FOUND,
             "알림을 찾을 수 없습니다."),
+	/** BE-017 · {@code SET-03}. 연결할 이벤트가 없거나 이 범위 밖이다. */
+	EVENT_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"거래를 찾을 수 없습니다."),
+	/** BE-017 · {@code SET-04}. 해제할 대사 링크가 없거나 이 범위 밖이다. */
+	RECONCILIATION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"대사 내역을 찾을 수 없습니다."),
+	/**
+	 * BE-017 · {@code SET-03}. 이미 연결됐다.
+	 *
+	 * <p>같은 쌍을 두 번 연결하는 것과, 그 입금이 다른 예정에 이미 붙어 있는 것 둘 다다.
+	 * 앞은 V21 의 {@code (expectation, event)} 유니크가, 뒤는 V22 의 입금 유니크가 막는다.
+	 */
+	ALREADY_RECONCILED(HttpStatus.CONFLICT,
+			"이미 연결된 정산 건입니다."),
+	/**
+	 * BE-017 · {@code SET-03}. 허용 오차를 넘겨 연결하려는데 사유가 없다.
+	 *
+	 * <p>사유가 있으면 연결한다 — 그것이 수동 연결의 존재 이유이고, 자동 매칭이
+	 * {@code AMOUNT_MISMATCH} 로 남긴 것을 사람이 확정하는 경로다 ({@code set.md} SET-03).
+	 */
+	RECONCILIATION_AMOUNT_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY,
+			"금액 차이가 허용 범위를 넘습니다. 연결 사유를 입력해 주세요."),
 	VERSION_CONFLICT(HttpStatus.CONFLICT,
 			"다른 곳에서 먼저 변경되었습니다. 새로고침 후 다시 시도해 주세요."),
 	RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS,
