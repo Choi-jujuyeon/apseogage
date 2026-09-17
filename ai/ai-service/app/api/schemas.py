@@ -312,40 +312,95 @@ class SearchReductionMonth(Strict):
     원 단위 금액이 아니다 (`NFR-034`).
     """
 
-    month: str
-    score: int = Field(ge=0, le=100)
+    month: str = Field(
+        description="이 카드를 둘 수 있는 후보 월. YYYY-MM 형식이다.",
+        examples=["2026-11"],
+    )
+    score: int = Field(
+        ge=0,
+        le=100,
+        description=(
+            "이 월이 얼마나 유망한지. Simulation 이 계산해 0~100 으로 정규화한 값이다. "
+            "원 단위 금액을 그대로 보내지 않는다 — 외부 LLM 에 금융 원본을 넘기지 않기 위해서다 (NFR-034)."
+        ),
+        examples=[72],
+    )
 
 
 class SearchReductionCard(Strict):
-    cardId: str
-    locked: bool = False
-    months: list[SearchReductionMonth] = Field(min_length=1)
+    cardId: str = Field(
+        description="카드 공개 식별자. 응답의 reducedCards 가 같은 값을 돌려준다.",
+        examples=["card_01JG2M7XKPZ9WY2RTBCDEF"],
+    )
+    locked: bool = Field(
+        default=False,
+        description="잠긴 카드인지. true 면 이 카드의 월은 줄이지 않는다 — 사용자가 직접 확정한 일정이기 때문이다.",
+    )
+    months: list[SearchReductionMonth] = Field(
+        min_length=1,
+        description="이 카드의 후보 월과 점수. 최소 1개가 있어야 한다.",
+    )
 
 
 class SearchReductionRequest(Strict):
-    # **참고값이다.** 서버는 이 값을 쓰지 않고 `cards`로 직접 곱셈해 다시 센다
-    # (`app.reduction.combination_count`) — 라운드마다 어차피 다시 세야 하고,
-    # 받은 숫자와 실제 데이터가 어긋나면 실제 데이터가 정본이기 때문이다 (`FR-AI-010`).
-    currentN: int = Field(gt=0)
-
-    # 목표 크기. **소비자가 정한다** — AI가 정하지 않는다 (제1원칙, NFR-013).
-    targetN: int = Field(gt=0)
-
-    # 다양성 하한. 이 밑으로는 줄이지 않는다.
-    floorN: int = Field(gt=0)
-
-    operatingPolicy: Literal["KEEP_RESERVE", "MAX_REVENUE"]
-    cards: list[SearchReductionCard] = Field(min_length=1)
-
-    # 축소 라운드 상한. 계약 기본값은 3. 하드 상한도 3이다 — 이 값이 더 커도 서버가 자른다.
-    maxRounds: int = Field(default=3, ge=1, le=3)
+    currentN: int = Field(
+        gt=0,
+        description=(
+            "현재 탐색공간 크기. **참고값이다** — 서버는 이 값을 쓰지 않고 cards 로 직접 곱해 다시 센다. "
+            "받은 숫자와 실제 데이터가 어긋나면 실제 데이터가 정본이다 (FR-AI-010)."
+        ),
+        examples=[4096],
+    )
+    targetN: int = Field(
+        gt=0,
+        description=(
+            "여기까지 줄여달라는 목표 크기. **소비자(Simulation)가 정한다** — AI 가 정하지 않는다 "
+            "(제1원칙, NFR-013)."
+        ),
+        examples=[256],
+    )
+    floorN: int = Field(
+        gt=0,
+        description=(
+            "다양성 하한. 이 밑으로는 줄이지 않는다 — 너무 좁히면 남은 후보가 서로 비슷해져 "
+            "고를 것이 없어진다."
+        ),
+        examples=[64],
+    )
+    operatingPolicy: Literal["KEEP_RESERVE", "MAX_REVENUE"] = Field(
+        description="무엇을 우선할지. KEEP_RESERVE 는 여유 자금을 지키는 쪽, MAX_REVENUE 는 매출을 키우는 쪽.",
+        examples=["KEEP_RESERVE"],
+    )
+    cards: list[SearchReductionCard] = Field(
+        min_length=1,
+        description="줄일 대상 카드와 그 후보 월. 탐색공간 크기는 카드별 월 개수의 곱이다.",
+    )
+    maxRounds: int = Field(
+        default=3,
+        ge=1,
+        le=3,
+        description=(
+            "축소 라운드 상한. 기본값 3 이고 하드 상한도 3 이다 — 더 큰 값을 보내도 서버가 3 으로 자른다."
+        ),
+        examples=[3],
+    )
 
 
 class ReducedCard(Strict):
     """축소 후 남은 카드별 허용월. `months`는 원본의 부분집합이어야 한다."""
 
-    cardId: str
-    months: list[str] = Field(min_length=1)
+    cardId: str = Field(
+        description="요청에 담겨 온 것과 같은 카드 식별자.",
+        examples=["card_01JG2M7XKPZ9WY2RTBCDEF"],
+    )
+    months: list[str] = Field(
+        min_length=1,
+        description=(
+            "줄이고 남은 월. 요청에 준 months 의 부분집합이어야 하며, 서버가 그것을 검증한다 — "
+            "모델이 없던 월을 지어내면 그 라운드를 버린다."
+        ),
+        examples=[["2026-10", "2026-11"]],
+    )
 
 
 #: `PROVIDER_ERROR`는 제공자 장애(429·503·스키마 오류)로 루프가 끊겼고 **그때까지 줄인
@@ -363,8 +418,32 @@ class SearchReductionResponse(Strict):
     결정론적 함수가 채운다 — LLM이 이 값들을 직접 채우지 않는다 (`FR-AI-010`).
     """
 
-    reducedCards: list[ReducedCard] = Field(default_factory=list)
-    resultN: int
-    rounds: int
-    stopReason: StopReason
-    targetReached: bool
+    reducedCards: list[ReducedCard] = Field(
+        default_factory=list,
+        description="줄이고 남은 카드별 허용월. 이걸 그대로 Track B 탐색에 넣는다.",
+    )
+    resultN: int = Field(
+        description="줄인 뒤의 탐색공간 크기. reducedCards 로 서버가 직접 세어 채운다.",
+        examples=[192],
+    )
+    rounds: int = Field(
+        description="실제로 돈 축소 라운드 수.",
+        examples=[2],
+    )
+    stopReason: StopReason = Field(
+        description=(
+            "왜 멈췄는지. "
+            "TARGET_REACHED(목표 도달) · FLOOR_REACHED(하한 도달) · LOW_YIELD(더 줄여도 소득이 없음) · "
+            "MAX_ROUNDS(라운드 소진) · BUDGET_EXHAUSTED(20초 예산 소진) · "
+            "PROVIDER_ERROR(AI 제공자 장애로 끊겼으나 그때까지 결과는 유효). "
+            "마지막 둘을 나누는 이유는 원인이 다르기 때문이다 — 하나는 제공자, 하나는 예산 설정이다."
+        ),
+        examples=["TARGET_REACHED"],
+    )
+    targetReached: bool = Field(
+        description=(
+            "targetN 이하까지 줄였는지. false 여도 실패가 아니다 — 남은 공간으로 탐색하면 "
+            "resultState 가 BEST_IN_REDUCED 가 된다."
+        ),
+        examples=[True],
+    )
