@@ -671,7 +671,10 @@ describe('public partial Twin', () => {
         })
       if (url === '/api/v1/businesses/biz_21/stores/str_21/twins/current')
         return json({ ...twinFixture, businessId: 'biz_21', storeId: 'str_21' })
-      if (url === '/api/v1/businesses/biz_21/stores/str_21/baseline?twinVersion=18&include=monthly,daily')
+      if (
+        url ===
+        '/api/v1/businesses/biz_21/stores/str_21/baseline?twinVersion=18&include=monthly,daily'
+      )
         return json({ ...baselineFixture, businessId: 'biz_21', storeId: 'str_21' })
       return json({ code: 'NOT_FOUND', message: '다른 매장' }, 404)
     }
@@ -759,6 +762,47 @@ describe('public partial Twin', () => {
     expect(requests.some((r) => r.url.endsWith('/twins/18'))).toBe(true)
     expect(requests.some((r) => r.url.includes('baseline?twinVersion=18'))).toBe(true)
     expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
+  })
+  it('retains an uncertain rebuild reason and key after returning to analysis', async () => {
+    const previous = route
+    route = (url, init) =>
+      init?.method === 'POST'
+        ? Promise.reject(new TypeError('response lost'))
+        : url.endsWith('/twins/build-job')
+          ? json(done)
+          : previous(url, init)
+    const first = mount(<TwinAnalysis />)
+    fireEvent.click(await screen.findByRole('button', { name: '현재 자료로 새 분석 시작' }))
+    await screen.findByRole('alert')
+    first.unmount()
+    mount(<TwinAnalysis />)
+    fireEvent.click(await screen.findByRole('button', { name: '현재 자료로 새 분석 시작' }))
+    await screen.findByRole('alert')
+    const posts = requests.filter((r) => r.init?.method === 'POST')
+    expect(posts).toHaveLength(2)
+    expect(JSON.parse(String(posts[0]!.init?.body))).toEqual({ reason: 'USER_CONFIRMATION' })
+    expect(posts[1]!.init?.body).toBe(posts[0]!.init?.body)
+    expect(new Headers(posts[1]!.init?.headers).get('Idempotency-Key')).toBe(
+      new Headers(posts[0]!.init?.headers).get('Idempotency-Key'),
+    )
+  })
+  it('offers an explicit new analysis after completed work without automatically rebuilding', async () => {
+    const previous = route
+    route = (url, init) => (url.endsWith('/twins/build-job') ? json(done) : previous(url, init))
+    mount(<TwinAnalysis />)
+    const rebuild = await screen.findByRole('button', { name: '현재 자료로 새 분석 시작' })
+    expect(rebuild).toBeEnabled()
+    expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
+    fireEvent.click(rebuild)
+    await waitFor(() => expect(requests.filter((r) => r.init?.method === 'POST')).toHaveLength(1))
+    expect(JSON.parse(String(requests.find((r) => r.init?.method === 'POST')!.init?.body))).toEqual(
+      { reason: 'USER_CONFIRMATION' },
+    )
+    expect(
+      new Headers(requests.find((r) => r.init?.method === 'POST')!.init?.headers).get(
+        'Idempotency-Key',
+      ),
+    ).toMatch(/^[0-9a-f-]{36}$/)
   })
   it('a timeout is a read error and never job FAILED', async () => {
     const previous = route

@@ -14,6 +14,10 @@ import org.springframework.http.HttpStatus;
  * 스택 트레이스, 테이블명, 내부 용어를 넣지 않는다.
  */
 public enum ErrorCode {
+    EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "거래를 찾을 수 없습니다."),
+    RECONCILIATION_NOT_FOUND(HttpStatus.NOT_FOUND, "대사 내역을 찾을 수 없습니다."),
+    ALREADY_RECONCILED(HttpStatus.CONFLICT, "이미 연결된 정산 건입니다."),
+    RECONCILIATION_AMOUNT_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY, "금액 차이를 확인하고 연결 사유를 입력해 주세요."),
     SCENARIO_ALREADY_ACTIVE(HttpStatus.CONFLICT, "이미 적용 중인 계획입니다."),
     SCENARIO_NOT_SAVED(HttpStatus.UNPROCESSABLE_ENTITY, "저장한 계획만 선택할 수 있습니다."),
 

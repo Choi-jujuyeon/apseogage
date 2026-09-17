@@ -72,6 +72,13 @@ class OpenApiSpecTest {
 				.isTrue();
 
 		var schemas = spec.path("components").path("schemas");
+        var settlement = schemas.path("SettlementItem");
+        assertThat(settlement.path("required").toString()).contains("settlementId", "actualDepositAmount");
+        assertThat(settlement.path("properties").path("actualDepositAmount").path("anyOf").toString()).contains("\"null\"");
+        var setPath = spec.path("paths").path("/api/v1/businesses/{businessId}/stores/{storeId}/reconciliations");
+        assertThat(setPath.path("post").path("requestBody").toString()).contains("ReconciliationLinkRequest");
+        assertThat(setPath.path("post").path("responses").has("201")).isTrue();
+        assertThat(setPath.path("get").path("parameters").toString()).contains("status").doesNotContain("\"page\"");
 		var transaction = schemas.path("TransactionItem");
 		assertThat(transaction.path("required").toString()).contains("eventId", "sourceId", "twinVersion");
 		assertThat(transaction.path("properties").path("twinVersion").path("anyOf").toString()).contains("\"null\"");

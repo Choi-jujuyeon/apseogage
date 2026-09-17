@@ -4,6 +4,19 @@
 
 정산과 실제 입금 대사 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
+### 2026-09-17 · FE-007 (#274) 공개 연결 기준
+
+- Gateway가 인증된 사용자의 사업장·매장 권한을 확인하고 FIN-I32~35를 호출한다. 브라우저가 보낸 내부 ID 헤더는 신뢰하지 않는다.
+- SET-01/02는 현재 **전체 목록 응답**이며 서버 페이지 파라미터·`page` 객체가 없다. UI는 받은 목록을 8건씩 나눈다. SET-01 기간은 **매출일** 양끝 포함, SET-02는 전체 기간이다.
+- SET-01의 `sch_`와 SET-02의 `cfe_`는 다른 식별자다. 두 목록을 날짜·금액으로 임의 조인하지 않는다.
+- 미확정 연결의 입금액·시차도 관측값이면 표시하되 완료로 표시하지 않는다. `depositedTotal`은 연결 입금 합계이며 가용 현금이 아니다.
+- SET-03의 201 `Location`은 실제 존재하는 공개 대사 **목록 URL**이다. 개별 대사 GET은 없다. 재전송 200은 현재 상태가 `UNMATCHED`일 수도 있다.
+- 연결·해제 뒤 목록을 다시 조회하고 **새 Twin 분석 필요**를 안내한다. 보정 자체는 자동 분석·자동 재평가를 실행하지 않으며, 기존 동결 Twin 근거도 덮어쓰지 않는다.
+- SET-04는 204만 성공이다. 연결이 이미 없으면 404다. 해제 응답 유실 후 재조회에서는 변경 가능성을 안내하되 이번 요청이 삭제했다고 단정하지 않는다.
+- 현재 제공 범위: CARD 예정 건, 예정→입금 후보 대사. 독립 미대사 입금 목록·분할/합산 대사·배달 예정 행은 별도 선행 구현이 필요하며 화면에서 만들어내지 않는다.
+
+기존 `REVIEW` 상태를 유지한다. [구현 및 검증 기록](../../verification/2026-09-17-fe274-settlement.md)을 참고한다.
+
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
 | `SET-01` | 정산 현황 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/settlements` | `REVIEW` | 김민서 |
@@ -73,7 +86,7 @@ SET 응답도 같다. `필수` 열이 `X` 인 필드가 `null` 일 때 키를 �
 - 자동·수동 연결·해제는 같은 사업장 트랜잭션 잠금을 공유한다. 자동 판정은 저장 전에 기존 연결 여부를 다시 확인한다.
 - 확정 연결의 `cashFlowStatus`는 실제 입금 이벤트를 기준으로 한다. 후보 `occurredAt`은 원본 입금 시각을 보존한다.
 
-기존 REVIEW 상태를 유지한다. 공개 Gateway 연결은 이 리뷰 수정 범위에 포함하지 않는다.
+기존 REVIEW 상태를 유지한다. #270 리뷰 당시 공개 Gateway 연결은 범위 밖이었으며 #274에서 연결한다.
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
@@ -112,11 +125,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
 
 #### Query Parameter
 
-`/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/settlements?from=2026-08-01&to=2026-08-31&platform=SHINHAN_CARD`
+`/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/settlements?from=2026-08-01&to=2026-08-31&platform=CARD`
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| from / to | 조회 기간 | String | X | `2026-08-01` |
+| from / to | 매출일 조회 기간, 양끝 포함 | String | X | `2026-08-01` |
 | platform | 플랫폼 필터. `CARD` \| `DELIVERY` \| `EASY_PAY` | String | X | `CARD` |
 
 ---
@@ -138,20 +151,20 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
 | platform | 플랫폼. `settlement_expectation.payment_channel` 값이다 | String | O | `CARD` |
 | salesDate | 매출 발생일 | String | O | `2026-09-01` |
 | grossSalesAmount | 총매출(원) | number | O | 1500000 |
-| feeAmount | 수수료(원) | number | O | 33000 |
-| deductionAmount | 공제액(원) | number | O | 0 |
+| feeAmount | 수수료 별도 구분 미지원, 현재 0 | number | O | 0 |
+| deductionAmount | 수수료 포함 공제액(원) | number | O | 33000 |
 | expectedSettlementAmount | 정산 예정액 = 매출 - 수수료 - 공제 | number | O | 1467000 |
 | expectedSettlementDate | 정산 예정일 | String | O | `2026-09-03` |
 | actualDepositAmount | 실제 입금액(원) | number | X | 1320000 |
 | actualDepositDate | 실제 입금일 | String | X | `2026-09-04` |
 | settlementDiffAmount | 정산 차이 = 실제 - 예정 | number | X | -147000 |
-| settlementLagDays | 정산 시차(일) | number | X | 1 |
+| settlementLagDays | 실제 입금일 − 매출일(일) | number | X | 3 |
 | reconciliationStatus | 대사 상태. `PENDING` \| `MATCHED` \| `DELAYED` \| `AMOUNT_MISMATCH` \| `UNMATCHED` \| `PARTIAL` | String(ENUM) | O | `MATCHED` |
 | cashFlowStatus | 현금흐름 상태. 실제 입금 확인 시 OBSERVED가 잔액 기준. `EXPECTED` \| `OBSERVED` | String(ENUM) | O | `OBSERVED` |
 | summary.expectedTotal | 기간 정산 예정 합계(원) | number | O | 42350000 |
-| summary.depositedTotal | 기간 실제 입금 합계(원) | number | O | 40100000 |
+| summary.depositedTotal | 기간 정산에 연결된 입금 합계(원), 미확정 연결 포함 | number | O | 40100000 |
 | summary.unmatchedCount | 미대사 건수 | number | O | 3 |
-| summary.averageLagDays | 평균 정산 시차(일) | number | O | 2.4 |
+| summary.averageLagDays | 평균 정산 시차(일), 근거 없으면 null | number | X | 2.4 |
 
 ```json
 {
@@ -161,20 +174,19 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/settlements
       "platform": "CARD",
       "salesDate": "2026-09-01",
       "grossSalesAmount": 1500000,
-      "feeAmount": 33000,
-      "deductionAmount": 0,
+      "feeAmount": 0,
+      "deductionAmount": 33000,
       "expectedSettlementAmount": 1467000,
       "expectedSettlementDate": "2026-09-03",
       "actualDepositAmount": 1320000,
       "actualDepositDate": "2026-09-04",
       "settlementDiffAmount": -147000,
-      "settlementLagDays": 1,
+      "settlementLagDays": 3,
       "reconciliationStatus": "MATCHED",
       "cashFlowStatus": "OBSERVED"
     }
   ],
-  "page": { "number": 0, "size": 20, "totalElements": 62, "totalPages": 4 },
-  "summary": { "expectedTotal": 42350000, "depositedTotal": 40100000, "unmatchedCount": 3, "averageLagDays": 2.4 }
+  "summary": { "expectedTotal": 1467000, "depositedTotal": 1320000, "unmatchedCount": 0, "averageLagDays": 3 }
 }
 ```
 
@@ -297,7 +309,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
 | status | 대사 상태. `MATCHED` \| `UNMATCHED` | String(ENUM) | O | `UNMATCHED` |
 | side | 미대사 방향. `EXPECTED` \| `DEPOSIT` | String(ENUM) | O | `EXPECTED` |
 | eventId | 대상 이벤트 ID | String | O | `cfe_01JE7` |
-| platform | 플랫폼 | String | X | `BAEMIN` |
+| platform | 결제 채널, 현재 CARD | String | X | `CARD` |
 | amount | 금액(원) | number | O | 842000 |
 | expectedAt | 정산 예정일 | String | X | `2026-09-03` |
 | candidateMatches | 연결 후보 목록 | Array | O | `[{}]` |
@@ -305,7 +317,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
 | candidateMatches[].amount | 후보 금액(원) | number | O | 842000 |
 | candidateMatches[].occurredAt | 후보 발생 시각 | String | O | `2026-09-05T14:02:00+09:00` |
 | candidateMatches[].score | 일치 점수. 0.0~1.0 | number | O | 0.92 |
-| candidateMatches[].lagDays | 시차(일). 2~3일은 허용 범위 | number | O | 2 |
+| candidateMatches[].lagDays | 실제 입금일 − 매출일. 자동 판정의 예정일 대비 지연과 다름 | number | O | 2 |
 
 ```json
 {
@@ -322,8 +334,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
         { "eventId": "cfe_01JE9", "amount": 842000, "occurredAt": "2026-09-05T14:02:00+09:00", "score": 0.92, "lagDays": 2 }
       ]
     }
-  ],
-  "page": { "number": 0, "size": 20, "totalElements": 3, "totalPages": 1 }
+  ]
 }
 ```
 
@@ -413,7 +424,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
 | --- | --- | --- | --- | --- |
 | expectedEventId | 정산 예정 이벤트 ID | String | O | `cfe_01JE7` |
 | depositEventId | 실제 입금 이벤트 ID | String | O | `cfe_01JE9` |
-| reason | 허용 오차 초과 시 연결 사유 | String | △ (허용 오차 초과 시 O) | `배달 정산 분할 입금` |
+| reason | 허용 오차 초과 시 연결 사유, 최대 200자 | String | △ (허용 오차 초과 시 O) | `원본 정산 내역 확인` |
 
 ```json
 {
@@ -430,7 +441,7 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/reconciliations
 
 | key | 설명 | 예시 |
 | --- | --- | --- |
-| `Location` | 생성된 리소스 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
+| `Location` | 공개 대사 목록 URL (201만) | `/api/v1/businesses/biz_01JAV8/stores/str_01JAV8/reconciliations` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
 #### Body

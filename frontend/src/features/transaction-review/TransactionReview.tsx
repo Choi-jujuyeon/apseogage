@@ -66,9 +66,11 @@ const sourceTypeLabel = (value: string) =>
 export function PrototypeTransactionReview({
   onBack,
   onRecurring,
+  onSettlement,
 }: {
   onBack?: () => void
   onRecurring?: () => void
+  onSettlement?: () => void
 }) {
   const userId = useSession((s) => s.user?.userId)
   const authenticated = useSession((s) => !!s.accessToken)
@@ -92,6 +94,7 @@ export function PrototypeTransactionReview({
       scopeError={businesses.error}
       onBack={onBack}
       onRecurring={onRecurring}
+      onSettlement={onSettlement}
     />
   )
 }
@@ -102,6 +105,7 @@ type ReviewProps = {
   scopeError?: unknown
   onBack?: () => void
   onRecurring?: () => void
+  onSettlement?: () => void
 }
 export function TransactionReview(props: ReviewProps) {
   const scope = props.scope
@@ -118,6 +122,7 @@ function ScopedTransactionReview({
   scopeError,
   onBack,
   onRecurring,
+  onSettlement,
 }: ReviewProps) {
   const [filters, setFilters] = useState(defaults)
   const [selected, setSelected] = useState<{ row: Transaction; scopeKey: string } | null>(null)
@@ -142,6 +147,7 @@ function ScopedTransactionReview({
         <div className="tr-actions">
           <button onClick={onBack}>‹ 뒤로가기</button>
           <button onClick={onRecurring}>반복 후보 확인하기 ›</button>
+          {onSettlement && <button onClick={onSettlement}>정산·입금 대사 확인 ›</button>}
         </div>
       </header>
       {scopeLoading && (
