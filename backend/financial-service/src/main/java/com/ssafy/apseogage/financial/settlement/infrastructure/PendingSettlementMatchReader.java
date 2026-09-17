@@ -133,7 +133,9 @@ public class PendingSettlementMatchReader {
 						rs.getString("public_id"),
 						rs.getObject("occurred_at", OffsetDateTime.class)
 								.atZoneSameInstant(SettlementEvidenceReader.ZONE).toLocalDate(),
-						rs.getLong("amount")),
+						rs.getLong("amount"),
+						rs.getObject("occurred_at", OffsetDateTime.class)
+								.atZoneSameInstant(SettlementEvidenceReader.ZONE).toOffsetDateTime()),
 				expectation.businessId(), expectation.storeId(),
 				from.atStartOfDay(SettlementEvidenceReader.ZONE).toOffsetDateTime(),
 				to.plusDays(1).atStartOfDay(SettlementEvidenceReader.ZONE).toOffsetDateTime());

@@ -2653,3 +2653,20 @@ CREATE TABLE simulation.baseline_calculation (
 );
 CREATE INDEX baseline_calculation_pending_idx ON simulation.baseline_calculation (status, lease_expires_at, created_at)
     WHERE status IN ('PENDING','RUNNING');
+
+-- BE-017 / Financial V25. 연결 해제 뒤에도 응답 유실 재시도 근거를 보존한다.
+CREATE TABLE financial.reconciliation_request_receipt (
+    business_id BIGINT NOT NULL,
+    actor_user_id BIGINT NOT NULL,
+    idempotency_key UUID NOT NULL,
+    store_id BIGINT NOT NULL,
+    expected_event_id VARCHAR(40) NOT NULL,
+    deposit_event_id VARCHAR(40) NOT NULL,
+    reason VARCHAR(200),
+    reconciliation_id VARCHAR(40) NOT NULL,
+    diff_amount BIGINT NOT NULL,
+    lag_days BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (business_id, actor_user_id, idempotency_key)
+);
+COMMENT ON TABLE financial.reconciliation_request_receipt IS 'REVIEW; Financial 소유. SET-03 멱등 요청·결과. 연결 해제 후에도 보존하며 settlement_match FK를 두지 않음';
