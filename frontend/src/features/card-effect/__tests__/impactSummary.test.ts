@@ -90,6 +90,66 @@ describe('요청 조립 — executionMonths 는 회차 시작 월이다 (prototy
     expect(request({ basisMonths: [] }).months).toEqual([])
     expect(request({ basisMonths: basis.slice(0, 6) }).months).toEqual([])
   })
+
+  /* FE-013 — 일정 모드도 같은 파생기에서 나온다. 화면이 따로 계산하면 둘이 갈라진다 (BR-047). */
+  it('직접 고른 카드는 USER_SELECTED 로 나간다', () => {
+    expect(request().scheduleMode).toBe('USER_SELECTED')
+  })
+
+  it('맡긴 카드는 AUTO_PLACED 로 나간다 — 호출자가 여기서 차단 판단을 한다', () => {
+    expect(request({ autoPlaced: true }).scheduleMode).toBe('AUTO_PLACED')
+  })
+
+  /* 배치가 없어도 고른 회차 자체가 1년에 들어가는지는 확인한다 — 복원된 초안·조립 경계. */
+  it('배치가 없어도 12월부터 3개월짜리 회차는 막는다', () => {
+    const over = request({ runs: [], schedule: { starts: [11], len: 3 } })
+    expect(over.months).toEqual([])
+    expect(over.scheduleState).toBe('OUT_OF_RANGE')
+  })
+
+  it('배치가 없고 회차가 딱 들어가면 막지 않는다', () => {
+    const fits = request({ runs: [], schedule: { starts: [9], len: 3 } })
+    expect(fits.months).toEqual(['2026-10'])
+    expect(fits.scheduleState).toBe('READY')
+  })
+
+  it('회차 길이를 실행 월 개수와 따로 돌려준다 (FR-SCN-030)', () => {
+    const one = request({ runs: [[0, 2], [6, 8]] })
+    expect(one.months).toHaveLength(2)
+    expect(one.runDurationMonths).toBe(3)
+  })
+
+  /* FE-013 재검토 — 회차 집합과 길이의 정본은 SimWhen 이다 (BR-047). */
+  it('배치가 첫 회차만 그려도 고른 회차가 전부 나간다', () => {
+    const many = request({ runs: [[1, 1]], schedule: { starts: [1, 3, 5], len: 1 } })
+    expect(many.months).toEqual(['2026-02', '2026-04', '2026-06'])
+    expect(many.scheduleState).toBe('READY')
+  })
+
+  it('세 회차 중 하나가 1년을 넘치면 두 개만 보내지 않는다 — 통째로 막는다', () => {
+    const over = request({ runs: [[2, 4]], schedule: { starts: [0, 6, 9], len: 3 } })
+    expect(over.months).toEqual([])
+    expect(over.scheduleState).toBe('OUT_OF_RANGE')
+  })
+
+  it('시작 월을 하나도 고르지 않았으면 배치 위치를 실행 월로 보내지 않는다', () => {
+    const none = request({ runs: [[2, 2]], schedule: { starts: [], len: 1 } })
+    expect(none.months).toEqual([])
+    // 회차를 옮길 수 없어 막힌 것이 아니다 — 아직 고르지 않은 것이다.
+    expect(none.scheduleState).toBe('NO_START_MONTHS')
+  })
+
+  it('회차에 12칸 밖의 값이 섞이면 나머지만 보내지 않는다', () => {
+    const broken = request({ runs: [[1, 1]], schedule: { starts: [1, 12], len: 1 } })
+    expect(broken.months).toEqual([])
+    expect(broken.scheduleState).toBe('OUT_OF_RANGE')
+  })
+
+  it('배치 run 이 비어도 고른 기간이 1개월로 줄지 않는다', () => {
+    const empty = request({ runs: [], schedule: { starts: [1], len: 3 } })
+    expect(empty.runDurationMonths).toBe(3)
+    expect(empty.effects[0]).toMatchObject({ effectRole: 'DIRECT', durationMonths: 3 })
+  })
 })
 
 const answer = (over: Partial<CardImpactResult> = {}): CardImpactResult => ({
