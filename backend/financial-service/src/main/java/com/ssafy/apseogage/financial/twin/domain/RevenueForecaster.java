@@ -22,6 +22,15 @@ public final class RevenueForecaster {
 
 	/** Seasonal values are approved nonnegative multipliers, not percentage changes. */
 	public Forecast forecast(Instant asOf, List<SalesDay> days, Map<Integer, BigDecimal> approvedSeasonality) {
+		return forecastDaily(asOf, days, approvedSeasonality, null, List.of()).forecast();
+	}
+
+	/** The daily ledger and month totals share one model selection and one rounding pass. */
+	public DailyForecast forecastDaily(Instant asOf, List<SalesDay> days, Map<Integer, BigDecimal> approvedSeasonality,
+			BigDecimal approvedGrowth, List<LocalDate> confirmedClosedDates) {
+		if (approvedGrowth != null && (approvedGrowth.compareTo(BigDecimal.ONE.negate()) <= 0 || approvedGrowth.compareTo(BigDecimal.ONE) > 0))
+			throw new IllegalArgumentException("Invalid approved monthly growth");
+		Set<LocalDate> closed = Set.copyOf(confirmedClosedDates);
 		Objects.requireNonNull(asOf, "asOf");
 		Objects.requireNonNull(days, "days");
 		Objects.requireNonNull(approvedSeasonality, "approvedSeasonality");
@@ -51,8 +60,8 @@ public final class RevenueForecaster {
 		var fits = RevenueModels.fit(known, today);
 		if (fits.isEmpty()) {
 			limitations.add("NO_OBSERVED_OPEN_SALES_DAYS");
-			return new Forecast(List.of(), VERSION, "RECENT_LEVEL", "LOW", List.copyOf(limitations),
-					currentComplete, null, null, List.of(), "NO_TRAINING_BASIS");
+			return new DailyForecast(new Forecast(List.of(), VERSION, "RECENT_LEVEL", "LOW", List.copyOf(limitations),
+					currentComplete, null, null, List.of(), "NO_TRAINING_BASIS"), List.of());
 		}
 		if (known.values().stream().anyMatch(day -> day.open() && !day.complete()
 				&& day.date().isBefore(today) && !day.date().isBefore(today.minusDays(56)))) {
@@ -73,16 +82,30 @@ public final class RevenueForecaster {
 		} else {
 			limitations.add(reason);
 		}
-		var chosen = fits.get(selected);
+		var chosen = fits.get(approvedGrowth == null ? selected : "RECENT_LEVEL");
+		if (approvedGrowth != null) {
+			selected = "USER_APPROVED_RECENT_LEVEL";
+			reason = "USER_APPROVED_GROWTH_REPLACES_SYSTEM_TREND";
+			limitations.add("APPROVED_GROWTH_NOT_HISTORICALLY_VALIDATED");
+			limitations.add("VALIDATION_DESCRIBES_UNMODIFIED_SYSTEM_MODELS");
+		}
+		if (!closed.isEmpty()) limitations.add("USER_APPROVED_CLOSED_DATES");
 		if (!currentComplete) {
 			limitations.add("CURRENT_MONTH_ACTUALS_INCOMPLETE");
 		}
 		var months = new ArrayList<RevenueMonth>();
+		var daily = new ArrayList<RevenueDay>();
 		for (int offset = 0; offset < 12; offset++) {
 			YearMonth month = base.plusMonths(offset);
 			long actual = 0;
 			long remaining = 0;
 			for (LocalDate date = month.atDay(1); !date.isAfter(month.atEndOfMonth()); date = date.plusDays(1)) {
+				long beforeActual = actual, beforeRemaining = remaining;
+				BigDecimal factor = approvedSeasonality.getOrDefault(date.getMonthValue(), BigDecimal.ONE);
+				if (approvedGrowth != null) factor = factor.multiply(BigDecimal.ONE.add(approvedGrowth).pow(offset));
+				SalesDay current = date.equals(today) ? known.get(date) : null;
+				boolean needsPrediction = date.isAfter(today) || date.equals(today) && (current == null || current.open() && current.complete());
+				long expected = !needsPrediction || closed.contains(date) ? 0 : predicted(chosen, date, Map.of(date.getMonthValue(), factor));
 				if (date.isBefore(today)) {
 					SalesDay observed = known.get(date);
 					if (observed != null) actual = Math.addExact(actual, observed.revenue());
@@ -91,13 +114,12 @@ public final class RevenueForecaster {
 					if (observed == null) {
 						limitations.add("CURRENT_DAY_COVERAGE_UNKNOWN");
 						limitations.add("CURRENT_DAY_FULL_DAY_APPROXIMATION");
-						remaining = Math.addExact(remaining, predicted(chosen, date, approvedSeasonality));
+						remaining = Math.addExact(remaining, expected);
 					} else {
 						actual = Math.addExact(actual, observed.revenue());
 						if (observed.complete()) {
 							limitations.add("INTRADAY_PATTERN_NOT_MODELED");
 							if (observed.open()) {
-								long expected = predicted(chosen, date, approvedSeasonality);
 								remaining = Math.addExact(remaining, Math.max(0, Math.subtractExact(expected, observed.revenue())));
 							}
 						} else {
@@ -105,8 +127,9 @@ public final class RevenueForecaster {
 						}
 					}
 				} else {
-					remaining = Math.addExact(remaining, predicted(chosen, date, approvedSeasonality));
+					remaining = Math.addExact(remaining, expected);
 				}
+				daily.add(new RevenueDay(date, Math.subtractExact(actual, beforeActual), Math.subtractExact(remaining, beforeRemaining)));
 			}
 			months.add(new RevenueMonth(month, Math.addExact(actual, remaining), actual, remaining));
 		}
@@ -115,9 +138,9 @@ public final class RevenueForecaster {
 				&& completeRange(known, firstKnown, today.minusDays(1));
 		if (!sufficientHistory) limitations.add("SHORT_OR_INCOMPLETE_HISTORY");
 		String confidence = sufficientHistory && currentComplete && !validation.isEmpty()
-				&& validation.getFirst().folds().size() >= 2 && approvedSeasonality.isEmpty() ? "MEDIUM" : "LOW";
-		return new Forecast(months, VERSION, selected, confidence, List.copyOf(limitations), currentComplete,
-				chosen.from(), chosen.through(), validation, reason);
+				&& validation.getFirst().folds().size() >= 2 && approvedSeasonality.isEmpty() && approvedGrowth == null && closed.isEmpty() ? "MEDIUM" : "LOW";
+		return new DailyForecast(new Forecast(months, VERSION, selected, confidence, List.copyOf(limitations), currentComplete,
+				chosen.from(), chosen.through(), validation, reason), daily);
 	}
 
 	private static TreeMap<LocalDate, SalesDay> knownDays(Map<LocalDate, SalesDay> all, LocalDate today, Instant cutoff) {
@@ -201,6 +224,10 @@ public final class RevenueForecaster {
 	}
 	/** actualRevenue is the observed sum; consult Forecast.currentMonthComplete for coverage. */
 	public record RevenueMonth(YearMonth month, long revenue, long actualRevenue, long remainingRevenue) { }
+	public record RevenueDay(LocalDate date, long actualRevenue, long remainingRevenue) { }
+	public record DailyForecast(Forecast forecast, List<RevenueDay> days) {
+		public DailyForecast { days = List.copyOf(days); }
+	}
 	public record Forecast(List<RevenueMonth> months, String modelVersion, String model, String confidence,
 			List<String> limitations, boolean currentMonthComplete, LocalDate trainingFrom, LocalDate trainingThrough,
 			List<ModelValidation> validation, String selectionReason) {

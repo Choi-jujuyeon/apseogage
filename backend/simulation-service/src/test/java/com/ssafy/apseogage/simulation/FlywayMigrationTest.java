@@ -55,7 +55,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (26개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (27개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -70,7 +70,8 @@ class FlywayMigrationTest {
 					// V24 가 외부 상권 3개를 추가했다 — commercial_area_dataset ·
 					// commercial_area_stat · business_commercial_profile
 					// (AI-010-2, S15P21A308-392).
-					.isEqualTo(26);
+					// V25 adds the independent, version-scoped baseline calculation queue.
+					.isEqualTo(27);
 		}
 	}
 
@@ -79,7 +80,7 @@ class FlywayMigrationTest {
 	void keyTablesExist() throws Exception {
 		try (Connection c = dataSource.getConnection()) {
 			for (String t : new String[] {"scenario", "simulation_job", "job_idempotency_key",
-					"scenario_card_idempotency", "outbox_event", "processed_event"}) {
+					"scenario_card_idempotency", "outbox_event", "processed_event", "baseline_calculation"}) {
 				try (PreparedStatement ps = c.prepareStatement(
 						"SELECT 1 FROM information_schema.tables"
 								+ " WHERE table_schema = ? AND table_name = ?")) {

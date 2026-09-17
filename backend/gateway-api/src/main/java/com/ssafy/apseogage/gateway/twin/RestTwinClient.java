@@ -13,26 +13,51 @@ import org.springframework.web.client.*;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Financial FIN-I21~27 private transport with a strict, typed public projection. */
+/** Financial FIN-I21~29 private transport with a strict, typed public projection. */
 @Component
 public class RestTwinClient {
     private static final Set<ErrorCode> PUBLIC_ERRORS=EnumSet.of(ErrorCode.VALIDATION_ERROR,ErrorCode.RESOURCE_NOT_FOUND,
         ErrorCode.JOB_NOT_FOUND,ErrorCode.JOB_NOT_RETRYABLE,ErrorCode.IDEMPOTENCY_KEY_REUSED,
-        ErrorCode.TWIN_BUILD_ALREADY_RUNNING,ErrorCode.UNCONFIRMED_CANDIDATES_EXIST,ErrorCode.TWIN_NOT_READY);
+        ErrorCode.TWIN_BUILD_ALREADY_RUNNING,ErrorCode.UNCONFIRMED_CANDIDATES_EXIST,ErrorCode.TWIN_NOT_READY,
+        ErrorCode.VERSION_CONFLICT,ErrorCode.ASSUMPTION_NOT_CONFIRMED);
     public record Scope(long userId,long businessId,Long storeId,String requestId) {
         public Scope forStore(long id){return new Scope(userId,businessId,id,requestId);}
     }
     public record Reply<T>(int status,T body) {}
-    private final RestClient client; private final ObjectMapper mapper;
+    private final RestClient client; private final ObjectMapper mapper; private final BaselineRequests requests;
     public RestTwinClient(@Value("${apseogage.financial.base-url:http://financial-service:8081}") String baseUrl,ObjectMapper mapper) {
-        client=InternalRestSupport.client(baseUrl,Duration.ofSeconds(5),Duration.ofSeconds(20));this.mapper=mapper;
+        client=InternalRestSupport.client(baseUrl,Duration.ofSeconds(5),Duration.ofSeconds(20));
+        this.mapper=mapper.rebuild().enable(tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .disable(tools.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            .disable(tools.jackson.databind.MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
+        requests=new BaselineRequests(this.mapper);
     }
-    public Reply<Acceptance> accept(Scope scope,UUID key,Intake intake) {
-        var r=exchange(scope,HttpMethod.POST,"/internal/twin-builds",key,intake);
+    public Reply<Acceptance> accept(Scope scope,UUID key,Intake intake,long reserve) {
+        var payload=new LinkedHashMap<String,Object>();payload.put("reason",intake.reason());payload.put("baseDate",intake.baseDate());
+        payload.put("minimumReserveAmount",reserve);
+        var r=exchange(scope,HttpMethod.POST,"/internal/twin-builds",key,payload);
         if(r.status()!=200 && r.status()!=202)throw unavailable();
         Acceptance a=decode(r.body(),Acceptance.class);
         if(!validJobId(a.jobId()) || !"TWIN_BUILD".equals(a.type()) || !validStatus(a.status()))throw unavailable();
         return new Reply<>(r.status(),a);
+    }
+    public BaselineRequests requests(){return requests;}
+    public SavedAssumptions save(Scope scope,long version,UUID key,long reserve,BaselineRequests.Save request) {
+        var payload=new LinkedHashMap<String,Object>();payload.put("expectedVersion",version);payload.put("idempotencyKey",key);
+        payload.put("minimumReserveAmount",reserve);payload.put("userConfirmed",request.userConfirmed());
+        payload.put("baselineAssumptions",request.baselineAssumptions());payload.put("revenueTrend",request.revenueTrend());
+        payload.put("materialCostRate",request.materialCostRate());payload.put("seasonality",request.seasonality());
+        var node=exchange(scope,HttpMethod.PUT,"/internal/twin-views/current/assumptions",null,payload).body();
+        requiredWholeWon(node,"twinVersion");validateReadiness(node);
+        JsonNode calculation=object(node,"calculation");
+        if(!calculation.path("retryable").isBoolean() || !node.has("affectedScenarioIds") || !node.path("affectedScenarioIds").isNull())throw unavailable();
+        SavedAssumptions result=decode(node,SavedAssumptions.class);
+        if(result.twinVersion()==null || result.twinVersion()<=version || result.assumptions()==null
+            || !Boolean.TRUE.equals(result.rerunRequired()) || result.affectedScenarioIds()!=null
+            || result.calculation()==null || result.readiness()==null
+            || !Set.of("PENDING","NOT_REQUESTED").contains(result.calculation().status()) || result.calculation().retryable())throw unavailable();
+        if(result.readiness().monthly()!=result.calculation().status().equals("PENDING"))throw unavailable();
+        return result;
     }
     public JobEnvelope current(Scope scope) {
         return envelope(exchange(scope,HttpMethod.GET,"/internal/twin-builds/current-job",null,null).body());
@@ -59,7 +84,7 @@ public class RestTwinClient {
         validateTwinNode(node);
         Twin v=decode(node,Twin.class);
         if(!validTwin(v.twinVersion(),v.availability(),v.simulationReady()) || v.diagnostic()==null || v.confidence()==null
-            || v.dataRange()==null || v.versions()==null || v.settlementPattern()!=null || v.assumptions()!=null
+            || v.dataRange()==null || v.versions()==null || v.settlementPattern()!=null
             || v.recurringOutflows()==null || v.recurringInflows()==null || v.scheduledCashflows()==null)throw unavailable();
         if(version!=null && !version.equals(v.twinVersion()))throw unavailable();
         return v;
@@ -74,11 +99,41 @@ public class RestTwinClient {
         if(!validTwin(b.twinVersion(),b.availability(),b.simulationReady()) || b.baselineId()==null || !b.baselineId().matches("bsl_[A-Za-z0-9]+")
             || b.forecastBasis()==null || b.summary()==null || b.currentMonthBasis()==null || b.costComponents()==null
             || b.baselineOperatingExpenseMonthly()==null || b.baselineOperatingExpenseMonthly().size()!=12
-            || b.engineVersion()!=null || b.minimumReserveAmount()!=null || b.dailyRisk()!=null || b.monthlyRisk()!=null
+            || b.engineVersion()!=null || b.dailyRisk()!=null || b.monthlyRisk()!=null
             || (include==null || include.contains("monthly")) && (b.monthly()==null || b.monthly().size()!=12))throw unavailable();
         if(version!=null && !version.equals(b.twinVersion()))throw unavailable();
         for(CostComponent c:b.costComponents())if(c.componentId()==null || !c.componentId().matches("component_[1-9][0-9]*"))throw unavailable();
         return b;
+    }
+    public MonthDetail monthDetail(Scope scope,long version,String month,String direction,int page,int size) {
+        String path="/internal/twin-views/versions/"+version+"/months/"+month
+            +"?direction="+direction+"&page="+page+"&size="+size;
+        JsonNode node=exchange(scope,HttpMethod.GET,path,null,null).body();
+        requiredWholeWon(node,"twinVersion","page","size","totalElements","totalPages");
+        if(node.path("twinVersion").longValue()!=version || !month.equals(node.path("month").asText())
+            || !node.path("asOf").isTextual() || !Set.of("AVAILABLE","INCOMPLETE").contains(node.path("dataStatus").asText())
+            || node.path("page").longValue()!=page || node.path("size").longValue()!=size)throw unavailable();
+        JsonNode summary=object(node,"summary");requiredWholeWon(summary,"cashIn","cashOut","netCashFlow","transactionCount");
+        long cashIn=summary.path("cashIn").longValue(),cashOut=summary.path("cashOut").longValue();
+        if(cashIn<0 || cashOut<0 || summary.path("transactionCount").longValue()<0
+            || cashIn-cashOut!=summary.path("netCashFlow").longValue())throw unavailable();
+        long total=node.path("totalElements").longValue(),pages=node.path("totalPages").longValue();
+        if(total<0 || total>summary.path("transactionCount").longValue() || pages!=total/size+(total%size==0?0:1))throw unavailable();
+        JsonNode items=array(node,"items");if(items.size()>size || (long)(page-1)*size+items.size()>total)throw unavailable();
+        for(JsonNode item:items) {
+            if(!item.isObject() || !item.has("id") || !(item.path("id").isNull()
+                || item.path("id").isTextual() && item.path("id").asText().matches("cfe_[0-9A-HJKMNP-TV-Z]{26}"))
+                || !item.path("date").isTextual() || !item.path("date").asText().matches(month+"-[0-3][0-9]")
+                || !Set.of("IN","OUT").contains(item.path("direction").asText())
+                || !"ALL".equals(direction) && !direction.equals(item.path("direction").asText())
+                || !item.has("category") || !(item.path("category").isNull() || item.path("category").isTextual())
+                || !item.has("displayName") || !(item.path("displayName").isNull() || item.path("displayName").isTextual()
+                    && item.path("displayName").asText().length()<=255 && item.path("displayName").asText().contains("○")))throw unavailable();
+            requiredWholeWon(item,"amount");if(item.path("amount").longValue()<0)throw unavailable();
+        }
+        MonthDetail decoded=decode(node,MonthDetail.class);
+        if(decoded.summary()==null || decoded.items()==null || decoded.asOf()==null)throw unavailable();
+        return decoded;
     }
     public static Job publicJob(JobSource j) {
         if(j==null || !validJobId(j.jobId()) || !"TWIN_BUILD".equals(j.type()) || !validStatus(j.status())
@@ -117,7 +172,8 @@ public class RestTwinClient {
         for(JsonNode recurring:array(node,"recurringInflows"))validateRecurring(recurring);
         for(JsonNode scheduled:array(node,"scheduledCashflows")) {
             money(scheduled,"amount");
-            if(!scheduled.has("scheduledCashflowId") || !scheduled.path("scheduledCashflowId").isNull())throw unavailable();
+            if(!scheduled.has("scheduledCashflowId") || !(scheduled.path("scheduledCashflowId").isNull()
+                || scheduled.path("scheduledCashflowId").asText("").matches("cfe_[0-9A-HJKMNP-TV-Z]{26}")))throw unavailable();
         }
         object(node,"dataRange");object(node,"confidence");object(node,"versions");
     }
@@ -171,10 +227,17 @@ public class RestTwinClient {
     private static void requireFrozenCommon(JsonNode node) {
         if(node==null || !node.isObject() || node.has("businessId") || node.has("storeId")
             || !node.path("twinVersion").isIntegralNumber() || !node.path("twinVersion").canConvertToLong()
-            || node.path("twinVersion").longValue()<=0 || !node.path("asOf").isTextual()
+            || node.path("twinVersion").longValue()<=0 || node.path("twinVersion").longValue()>RestBaselineCalculationClient.MAX || !node.path("asOf").isTextual()
             || !node.path("baseDate").isTextual() || !node.path("limitations").isArray()
             || !"INCOMPLETE".equals(node.path("availability").asText())
             || !node.path("simulationReady").isBoolean() || node.path("simulationReady").booleanValue())throw unavailable();
+        if(node.has("readiness"))validateReadiness(node);
+    }
+    private static void validateReadiness(JsonNode node) {
+        JsonNode readiness=object(node,"readiness");
+        if(!readiness.path("monthly").isBoolean() || !readiness.path("daily").isBoolean() || !readiness.path("limitations").isArray()
+            || readiness.path("daily").booleanValue() && !readiness.path("monthly").booleanValue())throw unavailable();
+        for(JsonNode limit:readiness.path("limitations"))if(!limit.isTextual())throw unavailable();
     }
     private static JsonNode object(JsonNode parent,String field) {
         JsonNode value=parent.path(field);if(!value.isObject())throw unavailable();return value;
@@ -197,20 +260,32 @@ public class RestTwinClient {
         if(!parent.isObject())throw unavailable();
         for(String field:fields) {
             JsonNode value=parent.get(field);
-            if(value==null || !value.isIntegralNumber() || !value.canConvertToLong())throw unavailable();
+            if(value==null || !value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < -RestBaselineCalculationClient.MAX || value.longValue()>RestBaselineCalculationClient.MAX)throw unavailable();
         }
     }
     private static void money(JsonNode parent,String... fields) {
         if(!parent.isObject())throw unavailable();
         for(String field:fields) {
             JsonNode value=parent.get(field);
-            if(value==null || !(value.isNull() || value.isIntegralNumber() && value.canConvertToLong()))throw unavailable();
+            if(value==null || !(value.isNull() || value.isIntegralNumber() && value.canConvertToLong()
+                && value.longValue()>=-RestBaselineCalculationClient.MAX && value.longValue()<=RestBaselineCalculationClient.MAX))throw unavailable();
         }
     }
     private <T> T decode(JsonNode node,Class<T> type) {
         if(node==null || !node.isObject())throw unavailable();
+        if(node.has("assumptions"))assumptionMoney(node.path("assumptions"));
         try {T value=mapper.treeToValue(node,type);if(value==null)throw unavailable();return value;}
         catch(RuntimeException bad){throw unavailable();}
+    }
+    private static void assumptionMoney(JsonNode node) {
+        if(node.isObject())for(String field:node.propertyNames()) {
+            JsonNode value=node.get(field);
+            if(Set.of("amount","remainingRevenue","taxReserveAmount").contains(field) && !value.isNull()) {
+                requiredWholeWon(node,field);if(value.longValue()<0)throw unavailable();
+            }
+            assumptionMoney(value);
+        }
+        else if(node.isArray())for(JsonNode value:node)assumptionMoney(value);
     }
     private Reply<JsonNode> exchange(Scope scope,HttpMethod method,String path,UUID key,Object body) {
         try {

@@ -12,6 +12,14 @@ public final class TwinResponses {
     private TwinResponses() {}
     @Schema(types={"null"},name="TwinNull") public static final class NullValue { private NullValue(){} }
     public record Intake(String reason, LocalDate baseDate) {}
+    @Schema(name="TwinBaselineCalculation",requiredProperties={"status","retryable"})
+    public record Calculation(@Schema(allowableValues={"NOT_REQUESTED","PENDING","RUNNING","SUCCEEDED","FAILED"}) String status,boolean retryable) {}
+    @Schema(name="TwinBaselineReadiness",requiredProperties={"monthly","daily","limitations"})
+    public record Readiness(boolean monthly,boolean daily,List<String> limitations) {}
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinAssumptionSaveResponse",requiredProperties={"twinVersion","assumptions","rerunRequired","affectedScenarioIds","calculation","readiness"})
+    public record SavedAssumptions(Long twinVersion,BaselineAssumptions assumptions,Boolean rerunRequired,
+        @Schema(types={"null"}) Object affectedScenarioIds,Calculation calculation,Readiness readiness) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @Schema(name="TwinAcceptanceResponse")
     public record Acceptance(String jobId,String type,String status,String retryOfJobId) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record JobEnvelope(Long storeId, JobSource job) {}
@@ -65,8 +73,8 @@ public final class TwinResponses {
         LocalDate baseDate,String availability,Boolean simulationReady,List<String> limitations,OffsetDateTime createdAt,
         @Schema(nullable=true,types={"integer","null"}) Long currentCash,DataRange dataRange,Confidence confidence,List<Recurring> recurringOutflows,
         List<Recurring> recurringInflows,List<Scheduled> scheduledCashflows,@Schema(types={"null"}) Object settlementPattern,
-        @Schema(types={"null"}) Object assumptions,
-        Versions versions,OffsetDateTime sourceWatermark,Diagnostic diagnostic) {}
+        @Schema(implementation=Object.class,anyOf={BaselineAssumptions.class,NullValue.class}) BaselineAssumptions assumptions,
+        Versions versions,OffsetDateTime sourceWatermark,Diagnostic diagnostic,Readiness readiness,Calculation calculation) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record TrainingPeriod(LocalDate from,LocalDate through) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record DataQuality(String revenueCoverage,Boolean currentMonthComplete,
         String costCoverage,String cashCoverage) {}
@@ -101,7 +109,36 @@ public final class TwinResponses {
     @Schema(name="TwinBaselineResponse") public record Baseline(String businessId,String storeId,Long twinVersion,OffsetDateTime asOf,
         LocalDate baseDate,String availability,Boolean simulationReady,List<String> limitations,String baselineId,String baseMonth,
         ForecastBasis forecastBasis,String engineVersion,@Schema(nullable=true,types={"integer","null"}) Long minimumReserveAmount,Summary summary,
-        @Schema(types={"null"}) Object dailyRisk,@Schema(types={"null"}) Object monthlyRisk,
+        @Schema(implementation=Object.class,anyOf={DailyRisk.class,NullValue.class}) DailyRisk dailyRisk,
+        @Schema(implementation=Object.class,anyOf={MonthlyRisk.class,NullValue.class}) MonthlyRisk monthlyRisk,
         List<CostComponent> costComponents,List<OperatingExpense> baselineOperatingExpenseMonthly,
-        List<Monthly> monthly,Object daily,CurrentMonthBasis currentMonthBasis,String notice) {}
+        List<Monthly> monthly,@Schema(nullable=true,types={"array","null"}) List<Daily> daily,CurrentMonthBasis currentMonthBasis,String notice,
+        @Schema(implementation=Object.class,anyOf={BaselineAssumptions.class,NullValue.class}) BaselineAssumptions assumptions,Readiness readiness,Calculation calculation) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinRiskBasis",requiredProperties={"from","to","resolution","limitations"})
+    public record RiskBasis(String from,String to,String resolution,List<String> limitations) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinMonthlyRisk",requiredProperties={"riskBasis","minimumMonthEndBalance","minimumMonthEndBalanceMonth","firstCashGapMonth","firstReserveBreachMonth","reserveBreachMonthCount","maximumMonthEndShortfall","minimumGoalMargin","cashGapRecoveryMonth","reserveRecoveryMonth"})
+    public record MonthlyRisk(RiskBasis riskBasis,long minimumMonthEndBalance,String minimumMonthEndBalanceMonth,
+        @Schema(types={"string","null"}) String firstCashGapMonth,@Schema(types={"string","null"}) String firstReserveBreachMonth,int reserveBreachMonthCount,long maximumMonthEndShortfall,
+        @Schema(types={"null"}) Object minimumGoalMargin,@Schema(types={"string","null"}) String cashGapRecoveryMonth,@Schema(types={"string","null"}) String reserveRecoveryMonth) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinDailyRisk",requiredProperties={"riskBasis","minimumReserveAmount","firstCashGapAt","firstReserveBreachAt","minimumBalance","minimumBalanceAt","maximumShortfall","minimumReserveMargin","cashGapRecoveryAt","reserveRecoveryAt"})
+    public record DailyRisk(RiskBasis riskBasis,long minimumReserveAmount,@Schema(types={"string","null"}) String firstCashGapAt,@Schema(types={"string","null"}) String firstReserveBreachAt,
+        long minimumBalance,String minimumBalanceAt,long maximumShortfall,long minimumReserveMargin,
+        @Schema(types={"string","null"}) String cashGapRecoveryAt,@Schema(types={"string","null"}) String reserveRecoveryAt) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinDaily",requiredProperties={"date","startingBalance","cashIn","cashOut","endingBalance","confidence"})
+    public record Daily(LocalDate date,long startingBalance,long cashIn,long cashOut,long endingBalance,String confidence) {}
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    @Schema(name="TwinMonthDetailSummary",requiredProperties={"cashIn","cashOut","netCashFlow","transactionCount"})
+    public record MonthDetailSummary(long cashIn,long cashOut,long netCashFlow,long transactionCount) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinMonthDetailItem",requiredProperties={"id","date","direction","amount","category","displayName"})
+    public record MonthDetailItem(@Schema(types={"string","null"}) String id,LocalDate date,String direction,long amount,
+        @Schema(types={"string","null"}) String category,@Schema(types={"string","null"}) String displayName) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="TwinMonthDetailResponse",requiredProperties={"twinVersion","month","asOf","dataStatus","summary","page","size","totalElements","totalPages","items"})
+    public record MonthDetail(long twinVersion,String month,OffsetDateTime asOf,String dataStatus,MonthDetailSummary summary,
+        int page,int size,long totalElements,long totalPages,List<MonthDetailItem> items) {}
 }

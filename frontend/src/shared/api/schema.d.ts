@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save approved baseline assumptions (TWIN-04) */
+        put: operations["save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/notification-preferences": {
         parameters: {
             query?: never;
@@ -245,6 +262,23 @@ export interface paths {
          * @description 선택한 카드와 권한이 확인된 매장 맥락으로 예상되는 변화의 이유를 제안한다. CARD-09 가 입력 완료 후 요약이라면 이쪽은 입력 전 후보 안내다. AI 장애·타임아웃·검증 실패는 200 + status=UNAVAILABLE 이며, 직접 입력과 카드 저장 경로는 그대로 쓸 수 있다. 추천을 고르는 것만으로 카드가 생기지 않는다.
          */
         post: operations["recommend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/baseline/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry frozen baseline calculation (TWIN-08) */
+        post: operations["retryBaseline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -784,6 +818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read frozen Twin month evidence (TWIN-07) */
+        get: operations["monthDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/twins/current": {
         parameters: {
             query?: never;
@@ -1126,6 +1177,131 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Season: {
+            /** Format: int32 */
+            month?: number;
+            revenueRate?: number;
+        };
+        Trend: {
+            type?: string;
+            monthlyGrowthRate?: number;
+        };
+        TwinApprovedRevenue: {
+            /** @enum {string} */
+            sourceScope: "POS_ONLY";
+            acceptedPartialHistory: boolean;
+            monthlyGrowthRate?: number | null;
+            seasonality: {
+                [key: string]: number;
+            };
+            confirmedClosedDates: string[];
+            currentDay?: components["schemas"]["TwinCurrentDayApproval"] | components["schemas"]["TwinNull"];
+        };
+        TwinAssumptionSaveRequest: {
+            revenueTrend?: components["schemas"]["Trend"];
+            materialCostRate?: number;
+            seasonality?: components["schemas"]["Season"][];
+            userConfirmed: boolean;
+            baselineAssumptions: components["schemas"]["TwinBaselineAssumptions"];
+        };
+        TwinBaselineAssumptions: {
+            /** Format: int32 */
+            schemaVersion: number;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: date */
+            effectiveTo: string;
+            revenue: components["schemas"]["TwinApprovedRevenue"];
+            costs: components["schemas"]["TwinApprovedCost"][];
+            receipts: components["schemas"]["TwinApprovedReceipt"][];
+            otherPayments: components["schemas"]["TwinApprovedPayment"][];
+            confirmations: components["schemas"]["TwinApprovalConfirmations"];
+            /** Format: int64 */
+            taxReserveAmount?: number | null;
+        };
+        TwinCurrentDayApproval: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            remainingRevenue: number;
+        };
+        TwinNull: null;
+        TwinApprovalConfirmations: {
+            /** @enum {string} */
+            operatingCosts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            receipts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            debtPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            taxPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            otherPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            cashScope: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            reconciliation: "UNKNOWN" | "CONFIRMED" | "NONE";
+        };
+        TwinApprovedCost: {
+            id: string;
+            category: string;
+            /** @enum {string} */
+            driver: "FIXED" | "REVENUE";
+            /** Format: int64 */
+            amount?: number | null;
+            rate?: number | null;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: date */
+            effectiveTo: string;
+            replacesRecurringPatternId?: string | null;
+            /** Format: int32 */
+            paymentDay: number;
+            /** Format: int32 */
+            paymentMonthOffset: number;
+            /** @enum {string} */
+            currentMonthPayment: "UNKNOWN" | "PAID" | "PENDING";
+            /** @enum {string} */
+            cashTreatment: "SEPARATE_PAYMENT" | "WITHHELD_FROM_REVENUE";
+        };
+        TwinApprovedPayment: {
+            id: string;
+            /** @enum {string} */
+            category: "LOAN" | "TAX" | "OTHER";
+            /** Format: int64 */
+            amount: number;
+            /** Format: date */
+            dueDate: string;
+            /** @enum {string} */
+            state: "UNKNOWN" | "PAID" | "PENDING";
+            replacesSourceKey?: string | null;
+        };
+        TwinApprovedReceipt: {
+            id: string;
+            share: number;
+            /** Format: int32 */
+            delayDays: number;
+            feeRate: number;
+        };
+        TwinAssumptionSaveResponse: {
+            /** Format: int64 */
+            twinVersion: number;
+            assumptions: components["schemas"]["TwinBaselineAssumptions"];
+            rerunRequired: boolean;
+            affectedScenarioIds: null;
+            calculation: components["schemas"]["TwinBaselineCalculation"];
+            readiness: components["schemas"]["TwinBaselineReadiness"];
+        };
+        TwinBaselineCalculation: {
+            /** @enum {string} */
+            status: "NOT_REQUESTED" | "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
+            retryable: boolean;
+        };
+        TwinBaselineReadiness: {
+            monthly: boolean;
+            daily: boolean;
+            limitations: string[];
+        };
         NotificationPreferenceRequest: {
             autoReevaluationEnabled: boolean;
             inAppAlertEnabled: boolean;
@@ -1403,6 +1579,10 @@ export interface components {
             rateBasis?: string;
             sourceRefs?: components["schemas"]["CardRecommendationSourceRef"][];
             limitations?: string[];
+        };
+        TwinBaselineRetryRequest: {
+            /** Format: int64 */
+            twinVersion: number;
         };
         AiChatQuestionBasis: {
             /** Format: int64 */
@@ -2231,17 +2411,57 @@ export interface components {
             recurringInflows?: components["schemas"]["Recurring"][];
             scheduledCashflows?: components["schemas"]["Scheduled"][];
             settlementPattern?: null;
-            assumptions?: null;
+            assumptions?: components["schemas"]["TwinBaselineAssumptions"] | components["schemas"]["TwinNull"];
             versions?: components["schemas"]["Versions"];
             /** Format: date-time */
             sourceWatermark?: string;
             diagnostic?: components["schemas"]["TwinDiagnostic"];
+            readiness?: components["schemas"]["TwinBaselineReadiness"];
+            calculation?: components["schemas"]["TwinBaselineCalculation"];
         };
         Versions: {
             classificationVersion?: string;
             patternVersion?: string;
             forecastVersion?: string;
             schemaVersion?: string;
+        };
+        TwinMonthDetailItem: {
+            id: string | null;
+            /** Format: date */
+            date: string;
+            direction: string;
+            /** Format: int64 */
+            amount: number;
+            category: string | null;
+            displayName: string | null;
+        };
+        TwinMonthDetailResponse: {
+            /** Format: int64 */
+            twinVersion: number;
+            month: string;
+            /** Format: date-time */
+            asOf: string;
+            dataStatus: string;
+            summary: components["schemas"]["TwinMonthDetailSummary"];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int64 */
+            totalPages: number;
+            items: components["schemas"]["TwinMonthDetailItem"][];
+        };
+        TwinMonthDetailSummary: {
+            /** Format: int64 */
+            cashIn: number;
+            /** Format: int64 */
+            cashOut: number;
+            /** Format: int64 */
+            netCashFlow: number;
+            /** Format: int64 */
+            transactionCount: number;
         };
         TwinJobError: {
             code: string;
@@ -2271,7 +2491,6 @@ export interface components {
             finishedAt?: string;
             staleTwin?: boolean;
         };
-        TwinNull: null;
         TwinResultRef: {
             type: string;
             /** Format: int64 */
@@ -2496,19 +2715,6 @@ export interface components {
             mae?: number;
             wape?: number;
         };
-        MonthlyStatus: {
-            revenue?: string;
-            cost?: string;
-            cash?: string;
-        };
-        OperatingExpense: {
-            month?: string;
-            /** Format: int64 */
-            amount?: number | null;
-            dataStatus?: string;
-            componentIds?: string[];
-            excludedComponentIds?: string[];
-        };
         Summary: {
             /** Format: int64 */
             endingBalance?: number | null;
@@ -2538,14 +2744,78 @@ export interface components {
             /** Format: int64 */
             minimumReserveAmount?: number | null;
             summary?: components["schemas"]["Summary"];
-            dailyRisk?: null;
-            monthlyRisk?: null;
+            dailyRisk?: components["schemas"]["TwinDailyRisk"] | components["schemas"]["TwinNull"];
+            monthlyRisk?: components["schemas"]["TwinMonthlyRisk"] | components["schemas"]["TwinNull"];
             costComponents?: components["schemas"]["TwinCostComponent"][];
             baselineOperatingExpenseMonthly?: components["schemas"]["OperatingExpense"][];
             monthly?: components["schemas"]["TwinMonthly"][];
-            daily?: unknown;
+            daily?: components["schemas"]["TwinDaily"][] | null;
             currentMonthBasis?: components["schemas"]["TwinCurrentMonthBasis"];
             notice?: string;
+            assumptions?: components["schemas"]["TwinBaselineAssumptions"] | components["schemas"]["TwinNull"];
+            readiness?: components["schemas"]["TwinBaselineReadiness"];
+            calculation?: components["schemas"]["TwinBaselineCalculation"];
+        };
+        TwinDailyRisk: {
+            riskBasis: components["schemas"]["TwinRiskBasis"];
+            /** Format: int64 */
+            minimumReserveAmount: number;
+            firstCashGapAt: string | null;
+            firstReserveBreachAt: string | null;
+            /** Format: int64 */
+            minimumBalance: number;
+            minimumBalanceAt: string;
+            /** Format: int64 */
+            maximumShortfall: number;
+            /** Format: int64 */
+            minimumReserveMargin: number;
+            cashGapRecoveryAt: string | null;
+            reserveRecoveryAt: string | null;
+        };
+        TwinRiskBasis: {
+            from: string;
+            to: string;
+            resolution: string;
+            limitations: string[];
+        };
+        ValidationFold: {
+            month?: string;
+            /** Format: int64 */
+            actualRevenue?: number;
+            /** Format: int64 */
+            predictedRevenue?: number;
+            /** Format: date */
+            trainingFrom?: string;
+            /** Format: date */
+            trainingThrough?: string;
+        };
+        TwinMonthlyRisk: {
+            riskBasis: components["schemas"]["TwinRiskBasis"];
+            /** Format: int64 */
+            minimumMonthEndBalance: number;
+            minimumMonthEndBalanceMonth: string;
+            firstCashGapMonth: string | null;
+            firstReserveBreachMonth: string | null;
+            /** Format: int32 */
+            reserveBreachMonthCount: number;
+            /** Format: int64 */
+            maximumMonthEndShortfall: number;
+            minimumGoalMargin: null;
+            cashGapRecoveryMonth: string | null;
+            reserveRecoveryMonth: string | null;
+        };
+        MonthlyStatus: {
+            revenue?: string;
+            cost?: string;
+            cash?: string;
+        };
+        OperatingExpense: {
+            month?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            dataStatus?: string;
+            componentIds?: string[];
+            excludedComponentIds?: string[];
         };
         TwinCostComponent: {
             componentId?: string;
@@ -2576,6 +2846,19 @@ export interface components {
             expectedCashOut?: number | null;
             dataStatus?: string;
         };
+        TwinDaily: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            startingBalance: number;
+            /** Format: int64 */
+            cashIn: number;
+            /** Format: int64 */
+            cashOut: number;
+            /** Format: int64 */
+            endingBalance: number;
+            confidence: string;
+        };
         TwinMonthly: {
             month?: string;
             /** Format: int64 */
@@ -2593,17 +2876,6 @@ export interface components {
             dataStatus?: components["schemas"]["MonthlyStatus"];
             confidence?: string;
             assumptions?: string[];
-        };
-        ValidationFold: {
-            month?: string;
-            /** Format: int64 */
-            actualRevenue?: number;
-            /** Format: int64 */
-            predictedRevenue?: number;
-            /** Format: date */
-            trainingFrom?: string;
-            /** Format: date */
-            trainingThrough?: string;
         };
         AiQueryContextResponse: {
             /** @enum {string} */
@@ -3306,6 +3578,36 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    save: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwinAssumptionSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinAssumptionSaveResponse"];
+                };
+            };
+        };
+    };
     preferences: {
         parameters: {
             query?: never;
@@ -4192,6 +4494,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+        };
+    };
+    retryBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwinBaselineRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinBaselineCalculation"];
                 };
             };
         };
@@ -5725,6 +6054,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TwinViewResponse"];
+                };
+            };
+        };
+    };
+    monthDetail: {
+        parameters: {
+            query?: {
+                direction?: string;
+                page?: string;
+                size?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                twinVersion: string;
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinMonthDetailResponse"];
                 };
             };
         };

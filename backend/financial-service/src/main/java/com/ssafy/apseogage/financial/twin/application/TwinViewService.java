@@ -22,7 +22,8 @@ public class TwinViewService {
     public TwinViewService(JdbcClient jdbc,TwinSnapshotReader snapshots,TwinBaselineRepository baselines) {
         this.jdbc=jdbc;this.snapshots=snapshots;this.baselines=baselines;
     }
-    private record Frozen(TwinSnapshotReader.VersionHeader header,BaselineProjection projection,String publicId,Instant from,Instant to) {}
+    private record Frozen(TwinSnapshotReader.VersionHeader header,BaselineProjection projection,String publicId,Instant from,Instant to,
+            com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approved) {}
     private Frozen read(InternalContext context,Long version) {
         TwinBuildService.requireStore(context);
         if(version!=null && version<=0)throw new BusinessException(ErrorCode.VALIDATION_ERROR);
@@ -37,7 +38,7 @@ public class TwinViewService {
         return jdbc.sql("""
                 SELECT b.public_id,v.data_start_at,v.data_end_at FROM financial.financial_twin_baseline b
                 JOIN financial.financial_twin_version v USING(twin_version_id) WHERE b.twin_version_id=:id
-                """).param("id",header.twinVersionId()).query((rs,n)->new Frozen(header,projection,rs.getString(1),instant(rs.getObject(2,OffsetDateTime.class)),instant(rs.getObject(3,OffsetDateTime.class)))).single();
+                """).param("id",header.twinVersionId()).query((rs,n)->new Frozen(header,projection,rs.getString(1),instant(rs.getObject(2,OffsetDateTime.class)),instant(rs.getObject(3,OffsetDateTime.class)),baselines.approved(header.twinVersionId()).orElse(null))).single();
     }
     public Map<String,Object> twin(InternalContext context,Long version) {
         var f=read(context,version);var p=f.projection();var h=f.header();var result=common(f);
@@ -48,10 +49,10 @@ public class TwinViewService {
         var recurring=snapshots.recurringFlows(h.twinVersionId());
         result.put("recurringOutflows",recurring.stream().filter(r->r.direction().equals("OUT")).map(this::recurring).toList());
         result.put("recurringInflows",recurring.stream().filter(r->r.direction().equals("IN")).map(this::recurring).toList());
-        result.put("scheduledCashflows",snapshots.expectedFlows(h.twinVersionId()).stream().map(r->map("scheduledCashflowId",null,
+        result.put("scheduledCashflows",snapshots.expectedFlows(h.twinVersionId()).stream().map(r->map("scheduledCashflowId",r.publicId(),
                 "direction",r.direction(),"category",r.category(),"amount",r.amount(),"expectedAt",r.expectedAt(),
                 "source",r.sourceType(),"reconciliationStatus",r.reconciliationStatus())).toList());
-        result.put("settlementPattern",null);result.put("assumptions",null);
+        result.put("settlementPattern",null);result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("versions",map("classificationVersion",null,"patternVersion",null,"forecastVersion",null,"schemaVersion",null));
         result.put("sourceWatermark",h.sourceSyncedAt());result.put("diagnostic",diagnostic(p));
         return result;
@@ -66,7 +67,8 @@ public class TwinViewService {
                 "assumptionVersion",basis.assumptionVersion(),"trainingPeriod",map("from",basis.trainingPeriod().from(),"through",basis.trainingPeriod().through()),
                 "model",basis.model(),"validation",basis.validation(),"selectionReason",basis.selectionReason(),"sourceScope",basis.sourceScope(),
                 "dataQuality",basis.dataQuality(),"limitations",basis.limitations()));
-        result.put("engineVersion",null);result.put("minimumReserveAmount",null);
+        result.put("engineVersion",null);result.put("minimumReserveAmount",f.approved()==null?null:f.approved().minimumReserveAmount());
+        result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("summary",map("endingBalance",null));result.put("dailyRisk",null);result.put("monthlyRisk",null);
         result.put("costComponents",p.costComponents().stream().map(c->map("componentId",ids.get(c.componentId()),"driver",c.driver(),"category",c.category(),
                 "amount",c.amount(),"rate",c.rate(),"effectiveFrom",c.effectiveFrom(),"effectiveTo",c.effectiveTo(),"source",c.source())).toList());
@@ -100,8 +102,14 @@ public class TwinViewService {
                 "effectiveFrom",r.effectiveFrom(),"effectiveTo",r.effectiveTo(),"source","CONFIRMED_RECURRING");
     }
     private static Map<String,Object> common(Frozen f) {
-        return map("twinVersion",f.header().versionNo(),"asOf",f.header().asOf(),"baseDate",date(f.header().asOf()),
+        var result=map("twinVersion",f.header().versionNo(),"asOf",f.header().asOf(),"baseDate",date(f.header().asOf()),
                 "availability","INCOMPLETE","simulationReady",false,"limitations",limitations(f.projection()));
+        result.put("readiness",f.approved()==null?map("monthly",false,"daily",false,"limitations",limitations(f.projection())):f.approved().readiness());
+        if(f.approved()!=null) {
+            result.put("assumptionVersion",f.approved().assumptionVersion());
+            result.put("limitations",limitations(f.projection()).stream().filter(s->!s.equals("ASSUMPTIONS_UNAVAILABLE") && !s.equals("SCHEDULE_PUBLIC_IDENTIFIERS_UNAVAILABLE")).toList());
+        }
+        return result;
     }
     private static List<String> limitations(BaselineProjection p) {
         var result=new LinkedHashSet<>(p.forecastBasis().limitations());
@@ -119,7 +127,7 @@ public class TwinViewService {
                 "analyzedMonths",d.analyzedMonths().stream().map(TwinViewService::actualMonth).toList(),
                 "completedComparisonMonths",d.completedComparisonMonths().stream().map(TwinViewService::actualMonth).toList(),
                 "availability",map("actualCashFlow",p.forecastBasis().dataQuality().cashCoverage(),"currentCashBalance",d.cashBalanceCoverage(),
-                        "remainingFixedCost","INCOMPLETE","taxReserve","INCOMPLETE","availableCash","INCOMPLETE"));
+                        "remainingFixedCost",d.remainingFixedCost()==null?"INCOMPLETE":"AVAILABLE","taxReserve",d.taxReserve()==null?"INCOMPLETE":"AVAILABLE","availableCash",d.availableCash()==null?"INCOMPLETE":"AVAILABLE"));
     }
     private static Map<String,Object> actualMonth(BaselineProjection.ActualMonth m) {
         boolean known=hasCashEvidence(m);
