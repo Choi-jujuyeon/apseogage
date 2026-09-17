@@ -142,13 +142,15 @@ public class SyncJobWorker {
 		SyncJobWriteEntity job = jobs.findByPublicIdAndBusinessId(jobPublicId, businessId)
 				.orElseThrow(() -> new IllegalStateException(
 						"방금 선점한 Job 이 없다 — 조회 범위가 어긋났다: " + jobPublicId));
-		try {
-			run(job, workerId);
-		} catch (RuntimeException unexpected) {
-			// 여기까지 올라온 것은 우리 코드 버그다. lease 만료 복구에 맡기면 그 Job 이
-			// 소스의 RUNNING 자리를 lease 시간만큼 붙들고 있는다.
-			log.error("수집 중 예상치 못한 오류 jobId={}", jobPublicId, unexpected);
-			finishFailed(job, workerId, null, "INTERNAL_ERROR", "수집 처리 중 오류가 발생했습니다.");
+		try (var trace = com.ssafy.apseogage.financial.common.web.JobTraceScope.open(job.requestId(), job.publicId())) {
+			try {
+				run(job, workerId);
+			} catch (RuntimeException unexpected) {
+				// 여기까지 올라온 것은 우리 코드 버그다. lease 만료 복구에 맡기면 그 Job 이
+				// 소스의 RUNNING 자리를 lease 시간만큼 붙들고 있는다.
+				log.error("수집 중 예상치 못한 오류 jobId={}", jobPublicId, unexpected);
+				finishFailed(job, workerId, null, "INTERNAL_ERROR", "수집 처리 중 오류가 발생했습니다.");
+			}
 		}
 		return true;
 	}

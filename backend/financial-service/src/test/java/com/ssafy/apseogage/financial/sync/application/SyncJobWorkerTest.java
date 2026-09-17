@@ -57,6 +57,28 @@ class SyncJobWorkerTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+    @Test
+    void syncLogsUseDurableRequestAndRestoreCaller() {
+        String jobId = insertQueued();
+        jdbc.update("update financial.sync_job set request_id='req-sync354' where public_id=?", jobId);
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SyncJobWorker.class);
+        var captured = new java.util.ArrayList<java.util.Map<String,String>>();
+        var appender = new ch.qos.logback.core.AppenderBase<ch.qos.logback.classic.spi.ILoggingEvent>() {
+            protected void append(ch.qos.logback.classic.spi.ILoggingEvent e) {
+                captured.add(java.util.Map.copyOf(e.getMDCPropertyMap()));
+            }
+        };
+        appender.start(); logger.addAppender(appender);
+        org.slf4j.MDC.put("requestId", "unrelated");
+        try {
+            worker.tryRun(jobId, BUSINESS, "worker-A");
+            assertThat(captured).isNotEmpty().allSatisfy(m -> {
+                assertThat(m.get("requestId")).isEqualTo("req-sync354");
+                assertThat(m.get("jobId")).isEqualTo(jobId);
+            });
+            assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("unrelated");
+        } finally { logger.detachAppender(appender); org.slf4j.MDC.clear(); }
+    }
 	private long dataSourceId;
 
 	@BeforeEach
