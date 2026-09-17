@@ -9,6 +9,8 @@
 | [`SIM-I01`](#sim-i01-시뮬레이션-결과-리포트-조회) | 시뮬레이션 결과 리포트 조회 (SIM-02 내부 경로) | Gateway | `REVIEW` |
 | [`SIM-I02`](#sim-i02-일별-상세-조회) | 일별 상세 조회 (SIM-03 내부 경로) | Gateway | `REVIEW` |
 | [`SIM-I03`](#sim-i03-저장-전-카드-영향-요약) | 저장 전 카드 영향 요약 (CARD-09 내부 경로) | Gateway | `REVIEW` |
+| [`SIM-I06`](#sim-i06-동결-기본-예상-조회) | 카드 없는 기본 예상 계산 상태·결과 | Gateway | `REVIEW` · 2026-09-17 사용자 승인 구현 |
+| [`SIM-I07`](#sim-i07-동결-기본-예상-재시도) | 실패한 같은 입력 계산 재시도 | Gateway | `REVIEW` · 2026-09-17 사용자 승인 구현 |
 | [`SIM-I05`](#sim-i05-카드-나비효과-정성-추천) | 카드 나비효과 정성 추천 (CARD-10 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I01`](#card-i01-기본-카드-프리셋-조회) | 기본 카드 프리셋 조회 (CARD-01 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I02`](#card-i02-카드-추가) | 카드 추가 (CARD-02 내부 경로) | Gateway | `REVIEW` |
@@ -46,6 +48,8 @@ REVIEW 상태와 내부 쿼리 문맥 계약은 유지하며, transport 테스�
 | `SIM-I01`·`SIM-I02` · `OptimizationResultController` · `InternalSimulationJobController` | **쿼리 파라미터** | 기존 관례. 전면 통일은 별도 이슈 `[BE] 내부 호출 문맥 전달 방식 전면 통일` |
 
 ## [SIM-I01] 시뮬레이션 결과 리포트 조회
+
+SIM-I06/I07은 아래 별도 자원 계약을 따른다. 기존 SIM/Job 접수·카드 결과로 가장하지 않는다.
 
 | 항목 | 내용 |
 |---|---|
@@ -423,6 +427,66 @@ PUT /internal/businesses/{businessId}/commercial-profile
 기준 지역·업종은 `AI-11` 요청에서도 받지 않는다. 클라이언트가 실어 보낸 값을 서버가
 검증할 수 없는데 그 값이 답변의 근거(`sources[].region`)로 남기 때문이다(`BR-045`).
 
+## [SIM-I06] 동결 기본 예상 조회
+
+2026-09-17 사용자 승인 구현. 팀 공통 `REVIEW`를 `READY`로 승격한 것이 아니다.
+`GET /internal/baseline-results?storeId=42&twinVersion=18`은 `api` 프로파일에서만 제공한다.
+`X-User-Id`, `X-Business-Id`, `X-Internal-Caller`는 기존 InternalContext 필수 헤더이며
+`X-Store-Id`가 요청 storeId와 일치해야 한다. 내부 숫자 scope ID는 Gateway의 검증 대상이고 공개 ID로 복사하지 않는다.
+
+```text
+200 {
+  businessId, storeId, twinVersion,
+  status: NOT_REQUESTED|PENDING|RUNNING|SUCCEEDED|FAILED, retryable: boolean,
+  asOf: ISO instant|null, inputVersion: 2|null,
+  assumptionVersion: SHA256|null, modelVersion: string|null, engineVersion: string|null,
+  minimumReserveAmount: integer|null,
+  monthly: [{month,startingBalance,cashIn,cashOut,endingBalance,confidence}]|null,
+  monthlyRisk: <기존 MonthlyRisk 필드, 금액은 정수>|null,
+  daily: [{date,startingBalance,cashIn,cashOut,endingBalance,confidence}]|null,
+  dailyRisk: <기존 DailyRisk 필드, 금액은 정수>|null,
+  limitations: string[]
+}
+```
+
+모든 위 키는 응답에 존재하며 미제공 값은 **명시적 JSON null**이다. 미생성 행은 `NOT_REQUESTED`,
+retryable=false, 모든 계산 메타/결과 null, limitations=[]다. 이는 Simulation 행이 아직 없다는 뜻으로,
+Financial의 ready 명시 캡처와 Outbox가 먼저 존재할 수 있다. Gateway는 그 전달 대기 상태만 PENDING으로
+합성하고 제한된 polling/지연 안내를 제공한다. partial/contextless는 NOT_REQUESTED를 유지한다.
+GET은 Financial HTTP·Engine·쓰기·작업 생성을 하지 않는다.
+
+PENDING/RUNNING/FAILED는 동결 입력 확보 전이면 메타도 null이다. 입력 확보 후에는 asOf/inputVersion/
+assumptionVersion/modelVersion/reserve/limitations를 보존하되 엔진 결과는 null이다. SUCCEEDED만
+engineVersion/monthly/monthlyRisk가 존재한다. 일별 근거가 없으면 SUCCEEDED여도 daily/dailyRisk는 null이다.
+monthlyRisk.minimumGoalMargin과 발생하지 않은 위험/회복 시점도 명시적 null이며, 최소 유지 잔액 0은 확인된 0이다.
+금액은 원 정수, 잔액·차이는 음수가 가능하나 절댓값은 9,007,199,254,740,991 이하다.
+엔진 합산 후 이 한계를 넘으면 결과를 성공 처리하지 않는다. 승인자·요청자·requestId·원천 키는 결과에 노출하지 않는다.
+
+Financial schema2의 readiness와 dated futureCash를 검증하고 같은 잔여 원장을 기존 runDaily/runMonthly에
+전달한다. 관측 INCOMPLETE는 그대로 유지하며 이전 recurring/expected를 다시 합산하지 않는다.
+월말 최저를 일별 위험으로 대체하지 않는다. 기간 밖 지급/입금은 입력에 보존하고 결과 창에서 제외한다.
+일반 카드/Optimization Job은 자기 접수 actor/reserve를 유지하며, daily 미지원은 명시적 입력 오류로 거절한다.
+
+## [SIM-I07] 동결 기본 예상 재시도
+
+`POST /internal/baseline-results/retry` body는 정확히 `{storeId,twinVersion}`의 양의 정수 두 필드다.
+헤더·scope 규칙은 SIM-I06과 같고 X-Request-Id는 기존 필터로 정제/생성한다. 클라이언트가 reserve/actor를
+본문으로 바꿀 수 없다. 200은 현재 SIM-I06 응답이며 계산 완료를 뜻하지 않는다.
+
+PENDING/RUNNING/SUCCEEDED는 기존 상태를 반환한다. FAILED + retryable=true만 현재 인증 사용자로
+FIN-I01의 **같은 버전**을 읽어 원래 requester/requestId/reserve와 저장된 입력 SHA256을 대조한 뒤 PENDING으로 바꾼다.
+최초 HTTP 실패로 입력이 없던 경우에도 원래 이벤트 requester/requestId와 Financial의 동결 reserve를 고정한다.
+재시도/lease 복구에서 확보된 입력 JSON을 재사용하며 최신 Twin/Auth 설정을 조회하여 대체하지 않는다.
+일시 조회/실행/저장 장애는 retryable=true, 잘못된 입력·문맥·금액 범위는 false인 FAILED로 영속한다.
+오류 원문은 저장/반환하지 않고 고정 오류 코드만 내부 기록한다.
+
+| HTTP | code | 조건 |
+|---|---|---|
+| 400 | VALIDATION_ERROR | 비양수·비정수·잘못된 파라미터 또는 retry 본문의 추가/누락 필드 |
+| 401 | UNAUTHORIZED | 사용자/사업장/caller 필수 헤더 누락 또는 무효 |
+| 404 | RESOURCE_NOT_FOUND | 매장 헤더 누락/불일치 |
+| 409 | TWIN_NOT_READY | retry 대상 없음·immutable incomplete·비재시도 실패·동결 입력 불일치 |
+| 503 | SERVICE_UNAVAILABLE | retry 확인 중 Financial 일시 장애 |
 ---
 
 ## [SIM-I05] 카드 나비효과 정성 추천

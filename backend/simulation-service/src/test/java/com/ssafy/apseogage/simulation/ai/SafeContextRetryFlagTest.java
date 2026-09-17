@@ -37,7 +37,7 @@ class SafeContextRetryFlagTest {
 	@Test
 	@DisplayName("챗봇 답변 — 코드 없는 재생성도 재생성이다")
 	void chatContext() {
-		ChatSafeContext first = ChatSafeContext.of("질문", List.of(), List.of());
+		ChatSafeContext first = ChatSafeContext.of("질문", List.of(), List.of(), List.of(), List.of());
 
 		assertThat(first.isRetry()).isFalse();
 		assertThat(first.retryWith(List.of()).isRetry()).isTrue();

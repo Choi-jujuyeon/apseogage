@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.simulation.ai.chat.infrastructure;
 
 import com.ssafy.apseogage.simulation.ai.chat.application.AnswerPlanner;
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatIntent;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
@@ -87,11 +88,17 @@ public class AiServiceAnswerPlanner implements AnswerPlanner {
 
 		List<ToolCallRequest> calls = toRequests(body.toolCalls());
 
-		log.debug("Tool 계획 수신. 제안={} 채택={} outOfScope={}",
-				body.toolCalls() == null ? 0 : body.toolCalls().size(), calls.size(),
-				body.outOfScope());
+		// outOfScope 와 intent 를 함께 받는다. 둘 중 하나라도 범위 밖이라고 하면
+		// 범위 밖이다 — AI Service 가 아직 intent 를 보내지 않는 배포에서도
+		// 기존 거절이 유지된다 (S15P21A308-453).
+		ChatIntent intent = body.outOfScope()
+				? ChatIntent.OUT_OF_SCOPE
+				: ChatIntent.parse(body.intent());
 
-		return new Plan(calls, body.answerableWithoutTools(), body.outOfScope());
+		log.debug("Tool 계획 수신. 제안={} 채택={} intent={}",
+				body.toolCalls() == null ? 0 : body.toolCalls().size(), calls.size(), intent);
+
+		return new Plan(calls, body.answerableWithoutTools(), intent);
 	}
 
 	/**
@@ -185,7 +192,9 @@ public class AiServiceAnswerPlanner implements AnswerPlanner {
 	private record Response(
 			List<Suggestion> toolCalls,
 			boolean answerableWithoutTools,
-			boolean outOfScope) {
+			boolean outOfScope,
+			/** 답변의 종류. 모르는 값·누락은 {@code DATA} 로 떨어진다. */
+			String intent) {
 	}
 
 	private record Suggestion(String code, List<NameValue> parameters, String reason) {

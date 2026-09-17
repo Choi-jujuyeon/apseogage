@@ -68,6 +68,22 @@ public class FigureExtractor {
 	private static final Pattern KOREAN_DATE = Pattern.compile(
 			"(?:(\\d{4})\\s*년\\s*)?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일");
 
+	/**
+	 * 일(日)을 밝히지 않은 월 단위 언급.
+	 *
+	 * <p><b>이것을 뽑지 않으면 검증 구멍이 된다.</b> "2027년 3월에 예비비가 바닥납니다"
+	 * 가 날짜로 인식되지 않아 <b>대조도 거절도 되지 않고 통과</b>했다 — 확정 시점이
+	 * 2026-12-01 이어도 잡히지 않았다. 같은 거짓말을 일까지 붙여 말하면 잡혔다.
+	 *
+	 * <p>온전한 날짜를 먼저 뽑아 지운 <b>뒤에</b> 적용한다 — 그러지 않으면
+	 * "2026년 12월 1일" 의 앞부분만 잘라 먹는다.
+	 */
+	private static final Pattern KOREAN_MONTH = Pattern.compile(
+			"(?:(\\d{4})\\s*년\\s*)?(\\d{1,2})\\s*월");
+
+	/** {@code 2026-12} 처럼 쓴 월. 뒤에 일이 붙으면 온전한 날짜라 여기 걸리지 않는다. */
+	private static final Pattern ISO_MONTH = Pattern.compile("(\\d{4})-(\\d{1,2})(?!-?\\d)");
+
 	/** 건수. */
 	private static final Pattern COUNT = Pattern.compile("([+-]?[\\d,]+)\\s*건");
 
@@ -185,7 +201,7 @@ public class FigureExtractor {
 	/** 날짜 구간을 공백으로 덮은 문장을 돌려준다. 숫자 추출이 오인하지 않게 한다. */
 	private static String eraseDates(String sentence) {
 		StringBuilder rest = new StringBuilder(sentence);
-		for (Pattern pattern : new Pattern[] {ISO_DATE, KOREAN_DATE}) {
+		for (Pattern pattern : new Pattern[] {ISO_DATE, KOREAN_DATE, ISO_MONTH, KOREAN_MONTH}) {
 			Matcher m = pattern.matcher(rest.toString());
 			while (m.find()) {
 				erase(rest, m.start(), m.end());
@@ -207,12 +223,29 @@ public class FigureExtractor {
 			erase(rest, iso.start(), iso.end());
 		}
 
+		StringBuilder afterKo = new StringBuilder(rest.toString());
 		Matcher ko = KOREAN_DATE.matcher(rest.toString());
 		while (ko.find()) {
 			Integer year = ko.group(1) == null ? null : Integer.valueOf(ko.group(1));
 			add(sink, ko.group().trim(), year,
 					Integer.parseInt(ko.group(2)),
 					Integer.parseInt(ko.group(3)));
+			erase(afterKo, ko.start(), ko.end());
+		}
+
+		// 온전한 날짜를 모두 지운 뒤에 남은 월 단위 언급을 뽑는다.
+		StringBuilder afterIso = new StringBuilder(afterKo.toString());
+		Matcher isoMonth = ISO_MONTH.matcher(afterKo.toString());
+		while (isoMonth.find()) {
+			add(sink, isoMonth.group().trim(), Integer.valueOf(isoMonth.group(1)),
+					Integer.parseInt(isoMonth.group(2)), null);
+			erase(afterIso, isoMonth.start(), isoMonth.end());
+		}
+
+		Matcher koMonth = KOREAN_MONTH.matcher(afterIso.toString());
+		while (koMonth.find()) {
+			Integer year = koMonth.group(1) == null ? null : Integer.valueOf(koMonth.group(1));
+			add(sink, koMonth.group().trim(), year, Integer.parseInt(koMonth.group(2)), null);
 		}
 	}
 
@@ -223,7 +256,7 @@ public class FigureExtractor {
 	 * 실패해 "AI 응답을 판정할 수 없다"가 된다 — 그건 폐기보다 나쁘다.
 	 */
 	private static void add(
-			List<ExtractedDate> sink, String raw, Integer year, int month, int day) {
+			List<ExtractedDate> sink, String raw, Integer year, int month, Integer day) {
 
 		try {
 			sink.add(new ExtractedDate(raw, year, month, day));

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PrototypeV7App } from './PrototypeV7App'
+import { confirmMergedRipples } from './renderPrototype'
 
 // 로그인·회원가입 화면(FE-001-1)이 TanStack 뮤테이션을 쓰므로 앱과 같은 Provider 안에서 렌더한다.
 const mount = () => render(
@@ -31,6 +32,7 @@ const prototypeRoutes = [
   'sync',
   'twin',
   'twin-review',
+  'transaction-review',
   'first',
   'first-flow',
   'first-anomaly',
@@ -166,6 +168,9 @@ describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates
 
     await user.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))
     expect(screen.getByText('카드를 옮기며 1년을 맞춰보세요')).toBeInTheDocument()
+
+    // 합산된 나비효과 비율은 확인해야 적용된다 (BR-042).
+    await confirmMergedRipples(user)
 
     await user.click(screen.getByRole('button', { name: /결과 보기/ }))
     expect(screen.getByText('이 배치로 결과를 볼까요?')).toBeInTheDocument()

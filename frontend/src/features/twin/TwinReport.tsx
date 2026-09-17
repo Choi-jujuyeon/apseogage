@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { money } from './model'
+import { useState, type ReactNode } from 'react'
+import { money, twinScopeKey } from './model'
+import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
 import styles from './twin.module.css'
 
@@ -79,8 +80,8 @@ export function RevenueForecast({ state }: { state: ReturnType<typeof useTwin> }
     <details className={styles.section}>
       <summary>12개월 예상 매출과 자료 범위</summary>
       <p className={styles.note}>
-        매출 전망은 실제 입금이나 순현금흐름이 아니에요. 비용·정산·지급 일정이 부족해 현금 예상과
-        위험 판단은 아직 제공되지 않아요.
+        매출 전망은 실제 입금이나 순현금흐름이 아니에요. 현금 예상은 확인한 비용·정산·지급 조건을
+        사용하며, 관측 자료의 완전성과 계산 가능 여부는 별개예요.
       </p>
       {state.data ? (
         <div className={styles.scroll}>
@@ -109,6 +110,83 @@ export function RevenueForecast({ state }: { state: ReturnType<typeof useTwin> }
         <p className={styles.note}>자료 부족</p>
       )}
     </details>
+  )
+}
+export function TwinCalculationState({ state }: { state: ReturnType<typeof useTwin> }) {
+  const [editing, setEditing] = useState(false)
+  const calculation = state.data?.baseline.calculation
+  const pending = calculation?.status === 'PENDING' || calculation?.status === 'RUNNING'
+  return (
+    <div className={styles.section}>
+      {state.data && (
+        <>
+          <p role="status" className={styles.note}>
+            {state.calculationReconciling
+              ? '계산 결과 확인 중'
+              : pending
+                ? '계산 중'
+                : calculation?.status === 'FAILED'
+                  ? '계산을 완료하지 못했어요'
+                  : state.simulationReady
+                    ? '계산 준비 완료'
+                    : '자료·가정 확인 필요'}
+          </p>
+          <p className={styles.note}>
+            월별 입력 {state.data.baseline.readiness?.monthly ? '준비됨' : '확인 필요'} · 일별 입력{' '}
+            {state.data.baseline.readiness?.daily ? '준비됨' : '확인 필요'} · 관측 품질{' '}
+            {state.data.twin.availability}
+          </p>
+          {(state.data.baseline.readiness?.limitations ?? []).length > 0 && (
+            <details>
+              <summary>계산 제한 사유</summary>
+              {state.data.baseline.readiness!.limitations.map((reason) => (
+                <p key={reason} className={styles.note}>
+                  {reason}
+                </p>
+              ))}
+            </details>
+          )}
+          {state.delayed && (
+            <p role="status" className={styles.note}>
+              계산이 지연되고 있어요. 실패로 확정되지 않았어요.{' '}
+              <button className={styles.retry} onClick={state.refresh}>
+                계산 상태 새로고침
+              </button>
+            </p>
+          )}
+          {calculation?.status === 'FAILED' && calculation.retryable && (
+            <button
+              className={styles.button}
+              disabled={state.retrying}
+              onClick={() => void state.retryCalculation()}
+            >
+              {state.retrying ? '재시도 확인 중…' : '계산 다시 시도'}
+            </button>
+          )}
+          {state.retryError && (
+            <p role="alert" className={styles.note}>
+              {state.retryError}
+            </p>
+          )}
+          <button className={styles.button} onClick={() => setEditing(true)}>
+            가정 확인·수정
+          </button>
+        </>
+      )}
+      {editing && state.scope && state.data && (
+        <TwinAssumptionsDialog
+          key={`${twinScopeKey(state.scope)}:${state.data.twin.twinVersion}`}
+          scope={state.scope}
+          twin={state.data.twin}
+          baseline={state.data.baseline}
+          onClose={() => setEditing(false)}
+          onSaved={(version) => {
+            setEditing(false)
+            state.selectVersion(version)
+          }}
+        />
+      )}
+    </div>
   )
 }
 export function TwinReport({
@@ -197,9 +275,12 @@ export function TwinReport({
         </div>
       </div>
       <RevenueForecast state={state} />
+      <TwinCalculationState state={state} />
       <div className={styles.section}>
         <p className={styles.note}>
-          자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되면 새 시뮬레이션을 시작할 수 있어요.
+          {state.simulationReady
+            ? '확인한 가정과 계산 결과로 새 시뮬레이션을 시작할 수 있어요.'
+            : '자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되면 새 시뮬레이션을 시작할 수 있어요.'}
         </p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           {onDash && (

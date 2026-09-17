@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './designReadiness.test-fixture'
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
+import type userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { PrototypeV7App } from './PrototypeV7App'
 
@@ -21,4 +22,22 @@ export function renderPrototype(ui: ReactElement = <PrototypeV7App />) {
       {ui}
     </QueryClientProvider>,
   )
+}
+
+/**
+ * 배치 화면에서 **합산된 나비효과 비율을 확정**한다.
+ *
+ * 같은 대상에 효과가 둘 이상 걸린 쪽은 합계를 그대로 적용하지 않고 비워 둔다 (BR-042).
+ * 확정 전에는 켠 미완성 효과라 실행이 막히므로(FR-SCN-014), 결과까지 가는 테스트는
+ * 사장님이 할 일을 그대로 밟는다 — 카드를 열고 합계를 넣고 적용한다.
+ */
+export async function confirmMergedRipples(user: ReturnType<typeof userEvent.setup>) {
+  const count = screen.queryAllByTitle('눌러서 나비효과 고치기').length
+  for (let i = 0; i < count; i++) {
+    await user.click(screen.queryAllByTitle('눌러서 나비효과 고치기')[i]!)
+    for (const fill of screen.queryAllByRole('button', { name: /합계 \d+% 넣기/ })) {
+      await user.click(fill)
+    }
+    await user.click(screen.getByRole('button', { name: /시뮬레이션에 적용하기/ }))
+  }
 }

@@ -131,11 +131,15 @@ public record PublicId(String value) {
 		RECURRING_PATTERN("rp_"),
 		/** 예정 수입·지출 — financial.settlement_expectation */
 		SCHEDULE("sch_"),
+		/** 정산 예정과 실제 입금의 대사 링크 — financial.settlement_match (BE-016 · set.md SET-02~04) */
+		RECONCILIATION("rcn_"),
 		/** Import 파일 — financial.import_file */
 		IMPORT("imp_"),
 		IMPORT_VALIDATION("val_"),
 		/** Twin Snapshot — financial.financial_twin_version */
 		SNAPSHOT("snp_"),
+		/** Diagnostic snapshot — financial.diagnostic_snapshot (existing ERD diag_ULID). */
+		DIAGNOSTIC("diag_"),
 
 		/** 시나리오 — simulation.scenario */
 		SCENARIO("scn_"),

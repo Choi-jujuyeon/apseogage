@@ -1,3 +1,4 @@
+> 최신 통합 검증은 문서 마지막의 Develop 038eac77 절을 기준으로 한다. 아래 초기 검증은 당시의 이력이다.
 # 303 / FE-014 저장 결과 공개 조회 검증
 
 기준 Develop `baeced702`, 작업 `feature/fe-result-api-integration-S15P21A308-303`.
@@ -69,3 +70,43 @@ RES-01 제공자는 311 브랜치이며 위 테스트는 FE fetch 응답 대역�
 AI 설명 실패는 결과 수치를 숨기지 않았고, 미제공 관측 잔액·손익은 자료 없음으로 남았다.
 저장 폼의 계산 버전 7 안내와 빈 이름 제출 차단을 확인했다. RES-01 제공자가 별도311이라
 이303 단독 런타임에서 저장 성공이나 전체 연쇄 동작은 주장하지 않는다.
+
+## 2026-09-17 Develop 038eac77 통합 재검증
+
+기존 미커밋 구현을 보존한 뒤 사용자 승인으로 Develop `038eac77`을 로컬 병합했다.
+아래 수치는 이번 실행에서 직접 확인한 결과다. 앞선 절의 과거 수치를 재사용하지 않았다.
+306 / FE-013의 작업 폴더·브랜치는 수정하지 않았다.
+
+### 실제 HTTP·브라우저 통합
+
+별도 일반 검증 사본 `.codex-tmp/fe303311-integration-20260917`에 303/311 코드만 합성했다.
+Git 브랜치 간 병합, 306 코드 복제, 공유 DB 변경은 하지 않았다.
+PostgreSQL 17.11·Redis 7.4.11·Kafka 4.1.2와 실제 Auth·Financial·Simulation·Notification·Gateway를
+실행하고 `:financial-service:baselineE2e -PbaselineE2eHoldSeconds=1200`을 확장하여 검증했다.
+최종 BUILD SUCCESSFUL, 1건 실패/오류/skip 0. 실행 로그는 `.codex-tmp/fe303311-roundtrip.log`.
+
+- 실제 승인 입력 → Kafka → Engine 기본 예상 성공 후 FINAL을 실제 Worker로 계산.
+- SIM-02/03 공개 결과·일별 조회, 잘못된 If-Match 409, 올바른 RES-01 저장 200 확인.
+- scenarioVersion 2 유지, 별도 `snp_` 발행, SAVED 목록의 같은 Snapshot 확인.
+- RES-04 접수 202 → 실제 Outbox/Kafka/Worker 성공 → REEVALUATED 결과 조회 확인.
+- 동일 멱등 키 재요청 200·같은 Job, 최초 FINAL 내용·Snapshot 보존 확인.
+- 실제 Notification 연계 활성화 200 및 ACTIVE 목록 확인.
+- 브라우저 실제 로그인 → FINAL 결과(일별 최저 10,000원·마지막 월말 37,000원) →
+  `303·311 실제 저장 왕복` 저장 → 히스토리의 실제 계획 선택 → 같은 resultId 재조회 확인.
+- AI 서비스는 실행하지 않아 결과 설명 실패를 표시했다. 계산 결과·저장은 독립적으로 성공했고
+  샘플 설명으로 대체하지 않았다. 외부 금융기관/실제 사용자 데이터 검증은 아니다.
+
+306 공개 계산·Job 경로를 사용하지 않았다. 검증 시 초기 DRAFT/카드 입력과 QUEUED Job만
+격리 DB에 fixture로 준비했고, SUCCEEDED/Run/Result는 실제 Worker가 생성했다.
+Job 완료 감시는 검증 코드의 DB 조회다. 따라서 306 공개 계산 접수·진행/재시도 UI의
+전체 사용자 흐름 통과를 주장하지 않는다. 임시 서비스·컨테이너·Vite·브라우저는 종료했다.
+Simulation 마이그레이션 번호는 V25/V26/V27 유지, 공유 환경 배포 순서는 259 → 306 → 311.
+새 격리 DB의 V27 검증을 V26 미적용 공유 DB에 대한 배포 허가로 해석하지 않는다.
+
+초기 통합에서 Financial 부분 응답의 simulationReady=false를 그대로 읽어 재평가가 409로
+거절된 결함은 311에서 수정했다. 다음 실행은 환경이 약 57분 중단돼 시간 초과했으며
+통과로 집계하지 않았다. 마지막 재실행에서 전체 HTTP 흐름과 브라우저 왕복을 확인했다.
+303 개별 검증: FE 전체 80파일·990건, tsc -b·Vite build·oxlint 통과(기존 경고 4개).
+Gateway 결과 테스트 5건 + Simulation 결과 테스트 26건 = 31건, 실패/오류/skip 0.
+Gateway/Simulation bootJar 통과. Develop과 중복된 INVALID_DATE_RANGE 선언은 제거하고
+Develop 정의를 재사용했다. 고정 아키텍처·마이그레이션·306 구현은 수정하지 않았다.

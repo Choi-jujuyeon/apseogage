@@ -21,6 +21,7 @@ function mount(patch?: (id: string, init: RequestInit) => Promise<Response>) {
     if (url.endsWith('/auth/identities')) return Response.json({ identities: [], identityVerified: true })
     if (url.endsWith('/notification-preferences')) return Response.json({ autoReevaluationEnabled: false, inAppAlertEnabled: false })
     if (url.endsWith('/businesses')) return Response.json({ content: shops })
+    if (url.endsWith('/data-sources')) return Response.json({ sources: [] })
     const id = url.split('/').at(-1)!
     if (shops.some(shop => shop.businessId === id)) {
       if (init.method === 'PATCH') {

@@ -54,7 +54,10 @@ class AiServiceClientContractTest {
 	 * <p>여기 없는 이름을 보내면 Python 이 {@code 422} 로 거절한다.
 	 */
 	private static final List<String> NARRATIVE_FIELDS =
-			List.of("purpose", "question", "metrics", "coverage", "sources");
+			List.of("purpose", "question", "priorQuestions", "metrics", "timepoints",
+					"coverage", "sources",
+					// 대화 용도 전용 (S15P21A308-453·454).
+					"intent", "answerable", "unavailable", "suggestedQuestions");
 
 	/** {@code ToolPlanRequest} 가 허용하는 필드 전부. */
 	private static final List<String> TOOL_PLAN_FIELDS =
@@ -123,7 +126,7 @@ class AiServiceClientContractTest {
 			respond("/internal/ai/narratives", 200, OK);
 			AnswerNarrator narrator = new AiServiceAnswerNarrator(baseUrl);
 
-			narrator.narrate(ChatSafeContext.of("8월 매출 알려줘", List.of(metric()), List.of("STORE")));
+			narrator.narrate(ChatSafeContext.of("8월 매출 알려줘", List.of(), List.of(metric()), List.of(), List.of("STORE")));
 
 			assertThat(sentBody().fieldNames())
 					.toIterable()
@@ -136,7 +139,7 @@ class AiServiceClientContractTest {
 		void purposeIsChatAnswer() throws IOException {
 			respond("/internal/ai/narratives", 200, OK);
 			new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("질문", List.of(metric()), List.of("STORE")));
+					.narrate(ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE")));
 
 			assertThat(sentBody().get("purpose").asText()).isEqualTo("CHAT_ANSWER");
 		}
@@ -146,7 +149,7 @@ class AiServiceClientContractTest {
 		void metricShape() throws IOException {
 			respond("/internal/ai/narratives", 200, OK);
 			new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("질문", List.of(metric()), List.of("STORE")));
+					.narrate(ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE")));
 
 			JsonNode m = sentBody().get("metrics").get(0);
 			assertThat(m.fieldNames()).toIterable()
@@ -161,7 +164,7 @@ class AiServiceClientContractTest {
 		void sourcesWithinLiteral() throws IOException {
 			respond("/internal/ai/narratives", 200, OK);
 			new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("질문", List.of(metric()), List.of("STORE", "PLAN")));
+					.narrate(ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE", "PLAN")));
 
 			sentBody().get("sources").forEach(node ->
 					assertThat(node.asText()).isIn("PLAN", "STORE", "EXTERNAL"));
@@ -173,7 +176,7 @@ class AiServiceClientContractTest {
 			respond("/internal/ai/narratives", 200, OK);
 
 			ChatSafeContext retry = ChatSafeContext
-					.of("8월 매출 알려줘", List.of(metric()), List.of("STORE"))
+					.of("8월 매출 알려줘", List.of(), List.of(metric()), List.of(), List.of("STORE"))
 					.retryWith(List.of("SALES_2026_08"));
 
 			new AiServiceAnswerNarrator(baseUrl).narrate(retry);
@@ -190,7 +193,7 @@ class AiServiceClientContractTest {
 			respond("/internal/ai/narratives", 200, OK);
 
 			new AiServiceAnswerNarrator(baseUrl).narrate(ChatSafeContext
-					.of("질문", List.of(metric()), List.of("STORE")).retryWith(List.of()));
+					.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE")).retryWith(List.of()));
 
 			assertThat(sentBody().get("question").asText()).contains("다시 작성");
 			// retry 는 호출 상태다. 수신 측 스키마는 extra="forbid" 이므로 실으면 422 다.
@@ -221,7 +224,7 @@ class AiServiceClientContractTest {
 
 			try {
 				assertThatThrownBy(() -> new AiServiceAnswerNarrator(baseUrl).narrate(
-						ChatSafeContext.of("질문", List.of(metric()), List.of("STORE"))
+						ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE"))
 								.retryWith(List.of())))
 						.isInstanceOf(AnswerNarrator.NarrationException.class)
 						.hasRootCauseInstanceOf(SocketTimeoutException.class);
@@ -235,7 +238,7 @@ class AiServiceClientContractTest {
 		void sendsCallerHeader() {
 			respond("/internal/ai/narratives", 200, OK);
 			new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("질문", List.of(metric()), List.of("STORE")));
+					.narrate(ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE")));
 
 			assertThat(lastCaller.get()).isEqualTo("simulation");
 		}
@@ -247,7 +250,7 @@ class AiServiceClientContractTest {
 					{"code":"AI_SCHEMA_ERROR","message":"자동 정리에 실패했습니다."}""");
 
 			assertThatThrownBy(() -> new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("질문", List.of(metric()), List.of("STORE"))))
+					.narrate(ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE"))))
 					.isInstanceOf(AnswerNarrator.NarrationException.class);
 		}
 
@@ -258,7 +261,7 @@ class AiServiceClientContractTest {
 					{"code":"AI_UNAVAILABLE","message":"사용할 수 없습니다."}""");
 
 			assertThatThrownBy(() -> new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("질문", List.of(metric()), List.of("STORE"))))
+					.narrate(ChatSafeContext.of("질문", List.of(), List.of(metric()), List.of(), List.of("STORE"))))
 					.isInstanceOf(AnswerNarrator.NarrationException.class);
 		}
 
@@ -268,7 +271,7 @@ class AiServiceClientContractTest {
 			respond("/internal/ai/narratives", 500, "{\"detail\":\"내부 프롬프트가 그대로 담긴 본문\"}");
 
 			assertThatThrownBy(() -> new AiServiceAnswerNarrator(baseUrl)
-					.narrate(ChatSafeContext.of("비밀 질문", List.of(metric()), List.of("STORE"))))
+					.narrate(ChatSafeContext.of("비밀 질문", List.of(), List.of(metric()), List.of(), List.of("STORE"))))
 					.hasMessageNotContaining("내부 프롬프트")
 					.hasMessageNotContaining("비밀 질문");
 		}

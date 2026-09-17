@@ -21,6 +21,8 @@ public enum ErrorCode {
 
 	VALIDATION_ERROR(HttpStatus.BAD_REQUEST,
 			"입력값을 확인해 주세요."),
+	INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST,
+			"조회 기간을 확인해 주세요."),
 	UNAUTHORIZED(HttpStatus.UNAUTHORIZED,
 			"로그인이 필요합니다."),
 	ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,
@@ -71,6 +73,7 @@ public enum ErrorCode {
 			"데이터 준비가 끝나지 않았습니다. 잠시 후 다시 시도해 주세요."),
 	TWIN_BUILD_ALREADY_RUNNING(HttpStatus.CONFLICT, "이미 분석이 진행 중입니다."),
 	UNCONFIRMED_CANDIDATES_EXIST(HttpStatus.UNPROCESSABLE_ENTITY, "반복 거래 후보를 먼저 확인해 주세요."),
+	ASSUMPTION_NOT_CONFIRMED(HttpStatus.UNPROCESSABLE_ENTITY, "기본 예상 가정을 확인해 주세요."),
 	SCENARIO_DRAFT_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,

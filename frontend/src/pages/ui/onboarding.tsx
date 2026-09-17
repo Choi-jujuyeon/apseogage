@@ -176,7 +176,7 @@ const LFASSET = A;
         <div style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
           <H title="메일을 보냈어요" body={'계정이 있으면 재설정 링크를 ' + (requestedEmail || email) + ' 로 보냈어요. 링크는 30분 동안 쓸 수 있어요.'} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 18px', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)' }}>
-            {['메일함에서 앞서가게 메일을 열어주세요', '[비밀번호 새로 만들기] 버튼을 누르면 이 창으로 돌아와요'].map((t, k) => (
+            {['메일함에서 앞서가게 메일을 열어주세요', '메일 안 [비밀번호 새로 만들기] 링크를 누르면 새 비밀번호 화면으로 돌아와요'].map((t, k) => (
               <span key={t} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                 <span style={{
                   width: 16, height: 16, flex: '0 0 auto', marginTop: 1, borderRadius: 8,
@@ -187,8 +187,13 @@ const LFASSET = A;
               </span>
             ))}
           </div>
+          {/*
+            여기엔 "메일 확인했어요" 같은 다음 단계 버튼을 두지 않는다. 새 비밀번호 화면은
+            메일 안의 실제 링크(?token=...#reset-new)로만 들어갈 수 있고, 이 화면 자체에는
+            유효한 Token 이 없다 — 버튼으로 그냥 넘겨버리면 비밀번호를 바꿀 수 없는 채로
+            멈추는 화면이 된다 (S15P21A308-452).
+          */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Button variant="primary" size="lg" full trailing="›" onClick={() => go('new')}>메일 확인했어요</Button>
             <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
               메일이 안 보이면 스팸함을 확인해주세요. <a href="#resend" onClick={resend}>{request.isPending ? '보내는 중…' : '다시 보내기'}</a>
             </span>
@@ -453,6 +458,8 @@ const LFASSET = A;
           <FieldError text={failure?.fields.password} />
           <Input label="비밀번호 확인" type="password" autoComplete="new-password" placeholder="비밀번호를 다시 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
           <FieldError text={mismatch} />
+          {/* 재설정 화면과 같은 체크리스트 — 제출 전에 조건·일치 여부를 실시간으로 보여준다 */}
+          {pw || pw2 ? <RuleList rules={passwordRules(pw, pw2)} /> : null}
           <button type="button" onClick={() => setAgree(v => !v)} style={{
             all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
           }}>

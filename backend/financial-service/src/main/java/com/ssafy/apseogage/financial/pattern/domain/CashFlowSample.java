@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.pattern.domain;
 
 import java.time.LocalDate;
+import com.ssafy.apseogage.financial.common.text.MerchantNameNormalizer;
 import java.util.Objects;
 
 /**
@@ -54,6 +55,7 @@ public record CashFlowSample(
 		boolean excluded) {
 
 	public CashFlowSample {
+		merchantNameNormalized = MerchantNameNormalizer.normalize(merchantNameNormalized);
 		Objects.requireNonNull(direction, "direction");
 		Objects.requireNonNull(occurredOn, "occurredOn");
 		if (amount < 0L) {

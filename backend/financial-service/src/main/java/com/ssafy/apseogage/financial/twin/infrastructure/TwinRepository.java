@@ -2,6 +2,7 @@ package com.ssafy.apseogage.financial.twin.infrastructure;
 
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter.CreatedVersion;
+import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -9,6 +10,10 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -32,11 +37,15 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class TwinRepository {
+	/** Maximum source names retained and written per capture enrichment roundtrip. */
+	public static final int DISPLAY_BATCH_SIZE = 256;
 
 	private final JdbcClient jdbcClient;
+	private final JdbcTemplate jdbcTemplate;
 
-	public TwinRepository(JdbcClient jdbcClient) {
+	public TwinRepository(JdbcClient jdbcClient,JdbcTemplate jdbcTemplate) {
 		this.jdbcClient = jdbcClient;
+		this.jdbcTemplate = jdbcTemplate;
 	}
 
 	/**
@@ -229,14 +238,35 @@ public class TwinRepository {
 	 * <p>{@code is_excluded} 는 제외한다. 사용자가 분석에서 뺀 거래를 Twin 에 넣으면
 	 * 그 판단이 무시된다 (FR-DATA-013).
 	 *
+	 * <h2>감사 축도 함께 얼린다 (BE-014 · V19)</h2>
+	 * 감사 추적(TX-10)이 물어보는 축은 넷이다 — {@code source_record_id} ·
+	 * {@code classification_source} · {@code classification_confidence} ·
+	 * {@code user_confirmed}. 계산값만 얼리면 "이 버전을 만들 때 그 분류가 사용자 확정이었나
+	 * 추정이었나" 를 나중에 답할 수 없다 — {@code category} 는 얼려져 있지만 그 근거는
+	 * TX-02 로 바뀐다.
+	 *
+	 * <p><b>그중 둘은 BE-020(V17)이 이미 넣는다.</b> {@code source_record_id} 와
+	 * {@code user_confirmed} 는 위 SELECT 가 {@code e.source_record_id} ·
+	 * {@code e.user_confirmed} 로 채우고 있어 BE-014 가 다시 더하지 않는다. V19 가 더하는
+	 * 것은 {@code classification_source} · {@code classification_confidence} 둘이다.
+	 *
+	 * <p>{@code source_record_id} 가 필요한 이유는 길이 끊기지 않게 하기 위해서다.
+	 * 스냅샷에서 원본까지 가는 데 살아 있는 {@code cash_flow_event} 를 거쳐야 하면, 그 행이
+	 * 지워진 뒤(TX-09) 과거 버전의 원본을 찾을 수 없다. BE-020 이 같은 컬럼을 넣어 두어
+	 * 그 경로가 이미 열려 있다.
+	 *
+	 * <p>각 컬럼이 생기기 전 버전의 값은 NULL 이고 backfill 하지 않는다. 지금 값을 읽어
+	 * 채우면 "그 버전의 값" 이 아니라 "오늘의 값" 이 과거에 들어간다.
+	 *
 	 * @return 복사한 행 수
 	 */
 	public int copyCashFlows(long twinVersionId, TwinScope scope, Instant asOf) {
-		return jdbcClient.sql("""
+		int copied=jdbcClient.sql("""
 				INSERT INTO financial.financial_twin_cash_flow (
 				    twin_version_id, source_cash_flow_event_id, event_type, direction, amount,
 				    flow_status, category, occurred_at, expected_at, affects_cash_balance, created_at,
-				    source_type, source_record_id, is_one_time, user_confirmed, source_known_at, reconciliation_status)
+				    source_type, source_record_id, is_one_time, user_confirmed, source_known_at, reconciliation_status,
+				    classification_source, classification_confidence, source_public_id)
 				SELECT :twinVersionId, e.cash_flow_event_id, e.event_type, e.direction, e.amount,
 				       e.flow_status, e.category, e.occurred_at, e.expected_at,
 				       e.affects_cash_balance, :now, e.source_type, e.source_record_id, e.is_one_time,
@@ -247,7 +277,8 @@ public class TwinRepository {
 				          WHERE se.cash_flow_event_id=e.cash_flow_event_id AND se.settlement_status IN ('PENDING','UNMATCHED')
 				            AND NOT EXISTS (SELECT 1 FROM financial.settlement_match sm WHERE sm.settlement_expectation_id=se.settlement_expectation_id
 				              AND sm.match_status <> 'UNMATCHED')) THEN 'UNMATCHED'
-				          ELSE 'UNKNOWN' END
+				          ELSE 'UNKNOWN' END,
+				       e.classification_source, e.classification_confidence, e.public_id
 				  FROM financial.cash_flow_event e
 				 WHERE e.business_id = :businessId
 				   AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
@@ -258,7 +289,36 @@ public class TwinRepository {
 				.param("storeId", scope.storeId())
 				.param("now", asOf.atOffset(ZoneOffset.UTC))
 				.update();
+		// Keyset chunks bound memory; JDBC batches bound update roundtrips. The writer's transaction
+		// and REPEATABLE_READ source snapshot still own both copy and masking atomically.
+		long afterId=0;
+		while(true) {
+			var names=jdbcClient.sql("""
+					SELECT cf.twin_cash_flow_id,e.counterparty_name
+					  FROM financial.financial_twin_cash_flow cf
+					  JOIN financial.cash_flow_event e ON e.cash_flow_event_id=cf.source_cash_flow_event_id
+					 WHERE cf.twin_version_id=:version AND cf.twin_cash_flow_id>:afterId
+					   AND e.counterparty_name IS NOT NULL
+					 ORDER BY cf.twin_cash_flow_id
+					 LIMIT :batchSize
+					""").param("version",twinVersionId).param("afterId",afterId).param("batchSize",DISPLAY_BATCH_SIZE)
+				.query((rs,n)->new FrozenDisplay(rs.getLong(1),MaskingRules.personName(rs.getString(2)))).list();
+			if(names.isEmpty())break;
+			afterId=names.getLast().id();
+			var masked=names.stream().filter(n->n.masked()!=null).toList();
+			if(!masked.isEmpty())jdbcTemplate.batchUpdate("""
+					UPDATE financial.financial_twin_cash_flow SET display_name=? WHERE twin_cash_flow_id=?
+					""",new BatchPreparedStatementSetter() {
+					@Override public void setValues(PreparedStatement ps,int index) throws SQLException {
+						ps.setString(1,masked.get(index).masked());ps.setLong(2,masked.get(index).id());
+					}
+					@Override public int getBatchSize(){return masked.size();}
+				});
+			if(names.size()<DISPLAY_BATCH_SIZE)break;
+		}
+		return copied;
 	}
+	private record FrozenDisplay(long id,String masked) {}
 
 	/** 확정 반복비의 계산값을 버전 안에 복사한다. 이후 원본을 다시 읽지 않는다. */
 	public int copyRecurringPatterns(long twinVersionId, TwinScope scope, Instant asOf) {

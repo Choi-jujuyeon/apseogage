@@ -127,7 +127,8 @@ class DiagnosticsSummaryServiceTest {
 			assertThat(result.limitations()).hasSize(1);
 			assertThat(result.notice()).isNull();
 			assertThat(result.verification().mismatchCount()).isZero();
-			assertThat(result.verification().checkedFigures()).isEqualTo(4);
+			// 숫자 4개 + 헤드라인의 "8월" 1개. 달도 확정 수치의 기간과 대조된다.
+			assertThat(result.verification().checkedFigures()).isEqualTo(5);
 		}
 
 		@Test
