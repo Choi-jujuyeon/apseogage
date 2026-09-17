@@ -35,4 +35,7 @@ dependencies {
 
 	// LOCAL 비밀번호는 원문을 저장하지 않고 BCrypt 단방향 Hash로만 보관한다.
 	implementation 'org.springframework.security:spring-security-crypto'
+
+	// 비밀번호 재설정 링크 발송 (S15P21A308-452). SMTP 계정만 있으면 되고 별도 인프라가 없다.
+	implementation 'org.springframework.boot:spring-boot-starter-mail'
 }
