@@ -17,12 +17,21 @@ public enum ErrorCode {
     SCENARIO_ALREADY_ACTIVE(HttpStatus.CONFLICT, "이미 적용 중인 계획입니다."),
     SCENARIO_NOT_SAVED(HttpStatus.UNPROCESSABLE_ENTITY, "저장한 계획만 선택할 수 있습니다."),
 
+	INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "조회 기간을 확인해 주세요."),
+	TRANSACTION_NOT_FOUND(HttpStatus.NOT_FOUND, "거래를 찾을 수 없습니다."),
+	RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),
+	CLASSIFICATION_SCOPE_CHANGED(HttpStatus.CONFLICT, "적용 대상이 변경되었습니다. 다시 확인해 주세요."),
+	TRANSACTION_LOCKED(HttpStatus.CONFLICT, "다른 변경이 진행 중입니다. 다시 확인해 주세요."),
+	RULE_NOT_REVERTIBLE(HttpStatus.CONFLICT, "되돌릴 수 없는 규칙입니다."),
+
 	// ─────────────────────────────────────────────────────────
 	// 공통 (규약 §8.2)
 	// ─────────────────────────────────────────────────────────
 
 	VALIDATION_ERROR(HttpStatus.BAD_REQUEST,
 			"입력값을 확인해 주세요."),
+    ASSUMPTION_NOT_CONFIRMED(HttpStatus.UNPROCESSABLE_ENTITY,
+            "기본 예상에 필요한 가정을 확인해 주세요."),
 	UNAUTHORIZED(HttpStatus.UNAUTHORIZED,
 			"로그인이 필요합니다."),
 	ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,
@@ -39,6 +48,10 @@ public enum ErrorCode {
 			"본인인증을 먼저 완료해 주세요."),
 	RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"요청하신 정보를 찾을 수 없습니다."),
+	BUSINESS_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"사업장을 찾을 수 없습니다."),
+	DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"데이터 소스를 찾을 수 없습니다."),
 	ALERT_NOT_FOUND(HttpStatus.NOT_FOUND,
             "알림을 찾을 수 없습니다."),
 	VERSION_CONFLICT(HttpStatus.CONFLICT,

@@ -45,7 +45,8 @@ public class TwinBuildWorker {
         var claim=jobs.claim(queued,UUID.randomUUID(),clock.instant());if(claim.isEmpty())return;
         var job=claim.get();
         try {
-            var version=writer.create(new TwinScope(job.businessId(),job.storeId()),job.generationReason(),job.generationKey());
+            var version=writer.create(new TwinScope(job.businessId(),job.storeId()),job.generationReason(),job.generationKey(),
+                    jobs.captureContext(job.jobId()).orElse(null));
             jobs.complete(job,version.versionNo(),clock.instant());
         } catch(BusinessException failure) {
             jobs.fail(job,false,"TWIN_BUILD_INPUT_INVALID",clock.instant());

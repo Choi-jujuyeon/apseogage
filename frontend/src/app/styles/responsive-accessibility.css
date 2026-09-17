@@ -226,6 +226,13 @@
   .ripple-heading > span:first-child {
     flex-basis: 100% !important;
   }
+  .ripple-summary-heading {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ripple-summary-heading > span:first-child {
+    flex-basis: 100% !important;
+  }
   .ripple-actions {
     flex-wrap: wrap;
   }

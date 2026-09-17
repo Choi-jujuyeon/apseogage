@@ -55,6 +55,12 @@ public final class PosSaleNormalizer implements CashFlowNormalizer<PosDailySales
 		return SourceRecordType.POS_SALE;
 	}
 
+	/** 매핑 정본은 field-mapping §7.1 다 (field-mapping §0.2). */
+	@Override
+	public NormalizationRule rule() {
+		return NormalizationRule.POS_SALE;
+	}
+
 	@Override
 	public NormalizedCashFlow normalize(SourceRecordRef ref, PosDailySales sales) {
 		if (ref.recordType() != SourceRecordType.POS_SALE) {

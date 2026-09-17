@@ -4,7 +4,11 @@ import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatAnswer;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatSafeContext;
+import com.ssafy.apseogage.simulation.ai.summary.application.FigureExtractor;
+import com.ssafy.apseogage.simulation.ai.summary.domain.ExtractedFigure;
+import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.summary.application.SafetyPolicyGuard;
+import com.ssafy.apseogage.simulation.ai.summary.application.LimitationsFilter;
 import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
@@ -78,9 +82,15 @@ public class ChatAnswerService {
 
 	private final AnswerPlanner planner;
 	private final AnswerNarrator narrator;
+
+	/** 인사·능력 안내. 근거 데이터를 쓰지 않는 답변 경로다 (S15P21A308-453). */
+	private final ConversationalAnswerComposer conversational;
 	private final ToolExecutor toolExecutor;
 	private final ChatMetricAssembler assembler;
 	private final SummaryVerifier verifier;
+
+	/** 답변이 인용한 지표를 가려내는 데 쓴다. 교차검증과 같은 추출기다. */
+	private final FigureExtractor figureExtractor;
 
 	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
 	private final SafetyPolicyGuard safetyGuard;
@@ -91,7 +101,9 @@ public class ChatAnswerService {
 			ToolExecutor toolExecutor,
 			ChatMetricAssembler assembler,
 			SummaryVerifier verifier,
-			SafetyPolicyGuard safetyGuard) {
+			SafetyPolicyGuard safetyGuard,
+			ConversationalAnswerComposer conversational,
+			FigureExtractor figureExtractor) {
 
 		// Optional 로 받는다. AI Service 주소가 없으면 빈이 없고, 그때도 이 서비스는
 		// 기동해야 한다 — 조회는 되므로 UNAVAILABLE + 수치로 답할 수 있다.
@@ -101,6 +113,8 @@ public class ChatAnswerService {
 		this.assembler = assembler;
 		this.verifier = verifier;
 		this.safetyGuard = safetyGuard;
+		this.conversational = conversational;
+		this.figureExtractor = figureExtractor;
 	}
 
 	/**
@@ -134,6 +148,15 @@ public class ChatAnswerService {
 			throw new BusinessException(ErrorCode.QUESTION_OUT_OF_SCOPE);
 		}
 
+		// 1-1. 조회할 것이 없는 말(인사·능력 질문)은 여기서 갈라진다 (S15P21A308-453).
+		//
+		// 예전에는 이 분기가 없어서 "안녕" 이 Tool 을 하나도 못 고르고, 수치 0개로
+		// 아래 assembled.isEmpty() 에 걸려 "지금은 답변을 만들 수 없습니다" 로 끝났다.
+		// 버그가 아니라 이 길이 없었다.
+		if (plan.intent().conversational()) {
+			return conversational.compose(context, question, plan.intent());
+		}
+
 		// 2. Tool 실행. 검증 실패(파라미터·기준 버전)는 여기서 예외로 올라간다.
 		List<ToolResult> results = execute(context, plan, budget);
 
@@ -159,8 +182,13 @@ public class ChatAnswerService {
 		// Backend 가 판정한 한계를 마지막에 덧붙인다. AI 의 판단에 맡길 수 없는 사실이고
 		// (BR-045 백분위 불가), 상태가 VERIFIED 든 DISCARDED 든 metrics 는 화면에 남으므로
 		// 어느 경로로 끝나든 함께 나가야 한다 (Spec 설계 6).
-		return narrate(question, assembled, warnings, context, budget)
+		ChatAnswer answer = narrate(question, assembled, warnings, context, budget)
 				.plusLimitations(assembled.limitations());
+
+		// 지표별 출처와 "답변이 실제로 인용한 지표" 를 덧붙인다 (S15P21A308-454).
+		// 폐기된 답변에도 metrics 는 남으므로 출처는 그때도 정확해야 한다.
+		return answer.withEvidence(
+				assembled.sourceIdsByMetric(), cited(answer.answer(), assembled.metrics()));
 	}
 
 	/**
@@ -210,7 +238,7 @@ public class ChatAnswerService {
 				.limit(MAX_TOOL_CALLS)
 				.toList();
 
-		return new AnswerPlanner.Plan(calls, plan.answerableWithoutTools(), plan.outOfScope());
+		return new AnswerPlanner.Plan(calls, plan.answerableWithoutTools(), plan.intent());
 	}
 
 	/** 이 요청에서 실제로 부를 수 있는 Tool. */
@@ -259,8 +287,12 @@ public class ChatAnswerService {
 					assembled.metrics(), assembled.sources(), context.basis(), warnings);
 		}
 
+		// 시점도 함께 넘긴다. 검증 대상과 모델이 보는 것이 같아야 한다
+		// (S15P21A308-454) — 예전에는 검증만 시점을 알아서, 날짜를 말하면 반드시
+		// 폐기됐고 "언제 위험해?" 에 답할 수 없었다.
 		ChatSafeContext safe = ChatSafeContext.of(
-				question.content(), assembled.metrics(), sourceTypes(assembled.sources()));
+				question.content(), priorQuestions(question), assembled.metrics(),
+				assembled.timepoints(), sourceTypes(assembled.sources()));
 
 		VerificationResult lastVerification = null;
 
@@ -320,7 +352,8 @@ public class ChatAnswerService {
 				// 위반한 질문만 빼고 답변은 살린다 (Spec 설계 4).
 				return ChatAnswer.verified(
 						answerText(draft), assembled.metrics(), assembled.sources(),
-						context.basis(), warnings, draft.limitations(),
+						context.basis(), warnings,
+						LimitationsFilter.clean(draft.limitations()),
 						safetyGuard.filterFollowUps(draft.followUpQueries()));
 			}
 
@@ -328,6 +361,13 @@ public class ChatAnswerService {
 			log.info("교차검증 불일치. attempt={} checked={} mismatch={} codes={}",
 					attempt, verification.checkedFigures(), verification.mismatchCount(),
 					verification.mismatchedCodes());
+
+			if (verification.mismatchCount() == 0) {
+				// 어긋난 지표가 없다 — 모델이 인용할 수치가 없어 숫자를 쓰지 않았다.
+				// 다시 물어도 같은 답이 온다. 재생성 프롬프트는 "다음 지표가 달랐다"
+				// 인데 나열할 코드가 없어 빈 지시가 되기도 한다 (S15P21A308-451).
+				break;
+			}
 
 			safe = safe.retryWith(verification.mismatchedCodes());
 		}
@@ -338,8 +378,68 @@ public class ChatAnswerService {
 					assembled.metrics(), assembled.sources(), context.basis(), warnings);
 		}
 
+		// 불일치가 0인데 검증한 숫자도 0이면 틀린 숫자를 말한 것이 아니다 —
+		// 인용할 수치가 없어 숫자를 쓰지 않은 것이다 (S15P21A308-451).
+		// 폐기는 그대로 하되 안내 문구를 구분한다.
+		if (lastVerification.mismatchCount() == 0 && lastVerification.checkedFigures() == 0) {
+			return ChatAnswer.discardedWithoutFigures(
+					assembled.metrics(), assembled.sources(), context.basis(), warnings);
+		}
+
 		return ChatAnswer.discarded(
 				assembled.metrics(), assembled.sources(), context.basis(), warnings);
+	}
+
+
+	/**
+	 * 앞선 <b>사용자 질문</b>만 추린다 ({@code S15P21A308-454}).
+	 *
+	 * <p>도우미 답변은 넘기지 않는다 — 이전 턴의 숫자가 재인용되면 이번
+	 * {@code metrics} 에 없어 답변 전체가 폐기된다 (Spec 설계 8). 그런데 맥락을
+	 * 통째로 막았더니 "그게 몇월인데" 의 '그게' 를 풀 방법이 없었다. 질문에는
+	 * 인용할 숫자가 없으므로 질문만 넘기면 폐기 위험 없이 맥락이 산다.
+	 */
+	private static List<String> priorQuestions(ChatQuestion question) {
+		return question.history().stream()
+				.filter(turn -> turn.role() == ChatQuestion.Role.USER)
+				.map(ChatQuestion.Turn::content)
+				.filter(content -> content != null && !content.isBlank())
+				.toList();
+	}
+
+	/**
+	 * 답변 문장이 실제로 인용한 지표 ({@code S15P21A308-454}).
+	 *
+	 * <p>조회한 것을 전부 화면에 그리면 "이번 달 남는 돈 얼마야" 에 최저 잔액·
+	 * 안전마진·기말 잔액까지 카드로 뜬다. 무엇이 답이고 무엇이 곁다리인지 알 수 없다.
+	 *
+	 * <p><b>추가 LLM 호출이 없다.</b> 교차검증이 이미 문장의 숫자를 뽑으므로 같은
+	 * 추출기를 다시 쓴다. 값과 단위가 같으면 인용한 것으로 본다 —
+	 * {@code SummaryVerifier} 가 대조하는 방식과 같다.
+	 *
+	 * <p>같은 값·단위의 지표가 둘이면 둘 다 인용으로 표시된다. 문장만 보고는
+	 * 어느 쪽인지 알 수 없으므로 그것이 사실에 가깝다.
+	 */
+	private Set<String> cited(String answer, List<SummaryMetric> metrics) {
+		if (answer == null || answer.isBlank() || metrics.isEmpty()) {
+			return Set.of();
+		}
+		List<ExtractedFigure> figures = figureExtractor.extract(List.of(answer));
+		if (figures.isEmpty()) {
+			return Set.of();
+		}
+
+		Set<String> out = new LinkedHashSet<>();
+		for (SummaryMetric metric : metrics) {
+			for (ExtractedFigure figure : figures) {
+				if (figure.unit() == metric.unit()
+						&& figure.value().compareTo(metric.value()) == 0) {
+					out.add(metric.code());
+					break;
+				}
+			}
+		}
+		return Set.copyOf(out);
 	}
 
 	/** 문장을 한 덩어리로 합친다. 계약의 {@code answer} 는 문자열 하나다. */

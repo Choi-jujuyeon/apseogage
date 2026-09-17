@@ -11,6 +11,11 @@ Notion과 자동으로 연결하거나 생성하지 않으며, 개발 중 계약
 
 ## 읽는 순서
 
+2026-09-17 BE-020 승인 후속의 TWIN-04/07/08, FIN-I29/31, SIM-I06/07은
+[승인 가정·기본 예상 연결 계약](baseline-completion.md)을 함께 읽는다. 실제 Gateway 성공 본문은
+DTO 자체이며 `data` envelope가 아니다. 저장·계산 상태를 구분하고 REVIEW를 유지한다.
+실제 HTTP/Kafka·브라우저 검증 범위는 [후속 검증 기록](../reviews/2026-09-17-baseline-completion-verification.md)에 별도로 남긴다.
+
 1. [현재 상태](../CURRENT_STATE.md)에서 기준 버전과 제외 범위를 확인한다.
 2. [요구사항 정본](../requirements/README.md)에서 작업 영역의 FR·NFR·BR을 확인한다.
 3. [API 공통 규약](common.md)을 읽는다.
@@ -29,7 +34,7 @@ docs/api-spec/
 ├── TEAM_AGENT_SETUP.md        # 팀원에게 공유할 에이전트 설정 안내
 ├── templates/
 │   └── endpoint.md            # API 상세 명세 작성 템플릿
-├── endpoints/                 # 사용자용 API (128건)
+├── endpoints/                 # 사용자용 API (132건)
 │   ├── README.md              # 23개 카테고리 목차
 │   ├── auth.md
 │   ├── biz.md
@@ -66,7 +71,8 @@ v1.5에서 이관·보완한 API는 우선 `REVIEW` 상태다. 필수 항목이 
 4. API를 제거할 때는 행을 삭제하지 말고 `DEPRECATED`로 표시한 뒤 대체 API와 종료 일정을 적는다.
 5. 공통 규칙이 바뀌면 `common.md`와 영향을 받는 모든 카테고리 파일을 함께 확인한다.
 6. 명세와 구현이 충돌하면 한쪽을 조용히 맞추지 말고 Merge Request에 충돌 내용을 기록한다.
-7. 승인된 API를 추가하거나 제거하면 23개 카테고리·등록 128개·구현 검토 112개·DEPRECATED 16개라는 계획 수치와 카테고리 목차를 같은 변경에서 갱신한다.
+7. 승인된 API를 추가하거나 제거하면 23개 카테고리·등록 132개·구현 검토 116개·DEPRECATED 16개라는 계획 수치와 카테고리 목차를 같은 변경에서 갱신한다.
+   - 2026-09-17 (S15P21A308-265 / BE-014): `TX-10` 추가와 함께 수치를 다시 세었다. 직전 값 128·112 는 `endpoints/` 의 실제 등록 행(131)보다 3건 적었다 — 어느 시점에 세 건이 수치 갱신 없이 들어왔고 그 차이가 `S15P21A308-242`(BE-011) 이후에도 남아 있었다. 132 = 실제 131 + `TX-10` 1 이고 116 = 132 − DEPRECATED 16 이다.
 
 ## v1.5 핵심 결정
 

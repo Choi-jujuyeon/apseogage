@@ -7,6 +7,9 @@ import { setUnauthorizedRetry } from '@/shared/api/client'
 import { twinApi } from './api'
 import { TwinReport } from './TwinReport'
 import { TwinAnalysis } from './TwinAnalysis'
+import { TwinDiagnosticFlow } from './TwinDiagnostics'
+import { createDraft, draftPayload } from './assumptions'
+import { versionCursor } from './selection'
 import { PrototypeV7App } from '@/app/prototype/PrototypeV7App'
 
 const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
@@ -179,6 +182,473 @@ afterEach(() => {
 })
 
 describe('public partial Twin', () => {
+  it('paints the minimum reserve reference line above the opaque daily area', async () => {
+    const previous = route
+    route = (url, init) =>
+      url.includes('/baseline?')
+        ? json({
+            ...baselineFixture,
+            minimumReserveAmount: 2222,
+            daily: Array.from({ length: 30 }, (_, i) => ({
+              date: new Date(Date.UTC(2026, 8, 16 + i)).toISOString().slice(0, 10),
+              startingBalance: 9000 + i * 1000,
+              cashIn: 1000,
+              cashOut: 0,
+              endingBalance: 10000 + i * 1000,
+            })),
+          })
+        : previous(url, init)
+    mount(<TwinDiagnosticFlow />)
+    const chart = await screen.findByRole('img', { name: '향후 30일 예상 잔액과 최소 유지 잔액' })
+    const area = chart.querySelector('polygon')!
+    const reserveLine = chart.querySelector('line')!
+    expect(area.compareDocumentPosition(reserveLine) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(reserveLine.getAttribute('y1')).toBe(reserveLine.getAttribute('y2'))
+    expect(reserveLine).toHaveAttribute('stroke', '#D92D20')
+  })
+  it.each(['initial', 'poll', 'retry'] as const)(
+    'reconciles completion between the two GETs during %s without forcing readiness',
+    async (phase) => {
+      vi.useFakeTimers()
+      versionCursor(scope, 18)
+      const previous = route
+      let twinReads = 0
+      const mixedRead = phase === 'initial' ? 1 : 2
+      route = (url, init) => {
+        if (url.endsWith('/baseline/retry')) return json({ status: 'PENDING', retryable: false })
+        if (url.endsWith('/twins/18')) {
+          twinReads++
+          const status =
+            twinReads > mixedRead
+              ? 'SUCCEEDED'
+              : phase === 'retry' && twinReads === 1
+                ? 'FAILED'
+                : 'PENDING'
+          return json({
+            ...twinFixture,
+            simulationReady: status === 'SUCCEEDED',
+            calculation: { status, retryable: status === 'FAILED' },
+          })
+        }
+        if (url.includes('/baseline?')) {
+          const status =
+            twinReads >= mixedRead ? 'SUCCEEDED' : phase === 'retry' ? 'FAILED' : 'PENDING'
+          return json({
+            ...baselineFixture,
+            simulationReady: status === 'SUCCEEDED',
+            calculation: { status, retryable: status === 'FAILED' },
+          })
+        }
+        return previous(url, init)
+      }
+      try {
+        mount(<TwinReport onSimulate={() => {}} />)
+        for (let i = 0; i < 10; i++)
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1)
+          })
+        if (phase === 'poll')
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(2001)
+          })
+        if (phase === 'retry') {
+          fireEvent.click(screen.getByRole('button', { name: '계산 다시 시도' }))
+          for (let i = 0; i < 10; i++)
+            await act(async () => {
+              await vi.advanceTimersByTimeAsync(1)
+            })
+        }
+        expect(twinReads).toBe(mixedRead)
+        expect(screen.getByText('계산 결과 확인 중')).toBeInTheDocument()
+        expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '시뮬레이션 돌려보기' })).toBeDisabled()
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2001)
+        })
+        expect(screen.getByText('계산 준비 완료')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '시뮬레이션 돌려보기' })).toBeEnabled()
+        expect(twinReads).toBe(mixedRead + 1)
+        const count = requests.length
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10000)
+        })
+        expect(requests).toHaveLength(count)
+        expect(
+          requests
+            .filter((r) => r.url.includes('/baseline?'))
+            .every((r) => r.url.includes('twinVersion=18') && r.init?.cache === 'no-store'),
+        ).toBe(true)
+        expect(requests.filter((r) => r.init?.method === 'POST')).toHaveLength(
+          phase === 'retry' ? 1 : 0,
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+  it('bounds reconciliation of a persistently mixed completed pair to thirty refreshes', async () => {
+    vi.useFakeTimers()
+    versionCursor(scope, 18)
+    const previous = route
+    let twinReads = 0
+    route = (url, init) => {
+      if (url.endsWith('/twins/18')) {
+        twinReads++
+        return json({ ...twinFixture, calculation: { status: 'PENDING', retryable: false } })
+      }
+      if (url.includes('/baseline?'))
+        return json({
+          ...baselineFixture,
+          simulationReady: true,
+          calculation: { status: 'SUCCEEDED', retryable: false },
+        })
+      return previous(url, init)
+    }
+    try {
+      mount(<TwinReport />)
+      for (let i = 0; i < 10; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1)
+        })
+      for (let i = 0; i < 30; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2001)
+        })
+      expect(twinReads).toBe(31)
+      expect(screen.getByText(/계산이 지연/)).toBeInTheDocument()
+      expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
+      const count = requests.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000)
+      })
+      expect(requests).toHaveLength(count)
+      expect(requests.filter((r) => r.init?.method === 'POST')).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('refreshes a timed-out calculation at its captured version and restarts bounded polling', async () => {
+    vi.useFakeTimers()
+    const previous = route
+    let complete = false
+    route = (url, init) => {
+      const calculation = { status: complete ? 'SUCCEEDED' : 'PENDING', retryable: false }
+      if (url.includes('/baseline?'))
+        return json({ ...baselineFixture, calculation, simulationReady: complete })
+      if (url.includes('/twins/'))
+        return json({ ...twinFixture, calculation, simulationReady: complete })
+      return previous(url, init)
+    }
+    try {
+      mount(<TwinReport />)
+      for (let i = 0; i < 10; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1)
+        })
+      expect(screen.getByText('계산 중')).toBeInTheDocument()
+      for (let i = 0; i < 30; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2001)
+        })
+      expect(screen.getByText(/계산이 지연/)).toBeInTheDocument()
+      const count = requests.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000)
+      })
+      expect(requests).toHaveLength(count)
+      expect(requests.filter((r) => r.init?.method === 'POST')).toHaveLength(0)
+      complete = true
+      fireEvent.click(screen.getByRole('button', { name: '계산 상태 새로고침' }))
+      for (let i = 0; i < 10; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1)
+        })
+      expect(screen.getByText('계산 준비 완료')).toBeInTheDocument()
+      expect(requests.slice(count).some((r) => r.url.endsWith('/twins/current'))).toBe(false)
+      expect(requests.slice(count).every((r) => r.init?.cache === 'no-store')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('consumes the current same-version body after polling PENDING to SUCCEEDED', async () => {
+    vi.useFakeTimers()
+    const previous = route
+    let complete = false
+    route = (url, init) => {
+      const calculation = { status: complete ? 'SUCCEEDED' : 'PENDING', retryable: false }
+      if (url.includes('/baseline?'))
+        return json({ ...baselineFixture, calculation, simulationReady: complete })
+      if (url.includes('/twins/'))
+        return json({ ...twinFixture, calculation, simulationReady: complete })
+      return previous(url, init)
+    }
+    try {
+      mount(<TwinReport />)
+      for (let i = 0; i < 10; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1)
+        })
+      expect(screen.getByText('계산 중')).toBeInTheDocument()
+      complete = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2001)
+      })
+      expect(screen.getByText('계산 준비 완료')).toBeInTheDocument()
+      const count = requests.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000)
+      })
+      expect(requests).toHaveLength(count)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('discards retry acceptance after selection changes before fetching any result', async () => {
+    let resolve!: (value: Response) => void
+    const previous = route
+    route = (url, init) =>
+      url.endsWith('/baseline/retry')
+        ? new Promise<Response>((r) => {
+            resolve = r
+          })
+        : url.includes('/baseline?')
+          ? json({ ...baselineFixture, calculation: { status: 'FAILED', retryable: true } })
+          : previous(url, init)
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '계산 다시 시도' }))
+    const count = requests.filter((r) => r.url.includes('/baseline?')).length
+    act(() => useSelectedBusiness.setState({ businessId: 'biz_else' }))
+    await act(async () => resolve(json({ status: 'SUCCEEDED', retryable: false })))
+    expect(requests.filter((r) => r.url.includes('/baseline?'))).toHaveLength(count)
+    expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
+  })
+  it('treats minimal retry success as acceptance and fetches the same version for actual state', async () => {
+    const previous = route
+    let retried = false
+    route = (url, init) => {
+      if (url.endsWith('/baseline/retry')) {
+        retried = true
+        return json({ status: 'SUCCEEDED', retryable: false })
+      }
+      if (url.includes('/baseline?'))
+        return json({
+          ...baselineFixture,
+          calculation: { status: retried ? 'PENDING' : 'FAILED', retryable: !retried },
+        })
+      return previous(url, init)
+    }
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '계산 다시 시도' }))
+    expect(await screen.findByText('계산 중')).toBeInTheDocument()
+    expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
+    expect(
+      JSON.parse(requests.find((r) => r.url.endsWith('/baseline/retry'))!.init?.body as string),
+    ).toEqual({ twinVersion: 18 })
+    expect(requests.at(-1)!.url).toContain('baseline?twinVersion=18')
+  })
+  it.each([
+    ['0.1234567890123456789', '12.34567890123456789'],
+    ['-0.9999999999999999999', '-99.99999999999999999'],
+  ])(
+    'preserves saved rate %s through real response text, reopening, and request serialization',
+    async (savedRate, displayedRate) => {
+      const approved = draftPayload(createDraft('2026-09-16')).baselineAssumptions
+      const previous = route
+      route = (url, init) => {
+        if (init?.method === 'PUT')
+          return json({ code: 'UNAVAILABLE', message: '입력을 유지해요' }, 500)
+        if (url.endsWith('/twins/current'))
+          return new Response(
+            JSON.stringify({ ...twinFixture, assumptions: approved }).replace(
+              '"monthlyGrowthRate":null',
+              `"monthlyGrowthRate":${savedRate}`,
+            ),
+          )
+        return previous(url, init)
+      }
+      mount(<TwinReport />)
+      fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
+      expect(screen.getByLabelText('월 매출 성장률 (%)')).toHaveValue(displayedRate)
+      fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
+      fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+      await screen.findByRole('alert')
+      const original = requests.find((r) => r.init?.method === 'PUT')!
+      expect(original.init?.body).toContain(`"monthlyGrowthRate":${savedRate}`)
+      expect(original.init?.body).not.toContain('minimumReserveAmount')
+      fireEvent.change(screen.getByLabelText('월 매출 성장률 (%)'), { target: { value: '12.3' } })
+      fireEvent.change(screen.getByLabelText('대출 지급 확인'), { target: { value: 'NONE' } })
+      fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+      await waitFor(() => expect(requests.filter((r) => r.init?.method === 'PUT')).toHaveLength(2))
+      const changed = requests.filter((r) => r.init?.method === 'PUT')[1]!
+      expect(changed.init?.body).toContain('"monthlyGrowthRate":0.123')
+      expect(changed.init?.body).toContain('"debtPayments":"NONE"')
+      expect(new Headers(changed.init?.headers).get('Idempotency-Key')).not.toBe(
+        new Headers(original.init?.headers).get('Idempotency-Key'),
+      )
+    },
+  )
+  it('ignores a save success after a store switch and prevents double submission while saving', async () => {
+    let resolve!: (response: Response) => void
+    const previous = route
+    route = (url, init) =>
+      init?.method === 'PUT'
+        ? new Promise<Response>((r) => {
+            resolve = r
+          })
+        : previous(url, init)
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
+    fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+    expect(screen.getByRole('button', { name: '저장 중…' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '저장 중…' }))
+    expect(requests.filter((r) => r.init?.method === 'PUT')).toHaveLength(1)
+    act(() => useSelectedBusiness.setState({ businessId: 'biz_else' }))
+    await act(async () =>
+      resolve(
+        json({
+          twinVersion: 19,
+          assumptions: draftPayload(createDraft('2026-09-16')).baselineAssumptions,
+          rerunRequired: true,
+          affectedScenarioIds: null,
+          calculation: { status: 'PENDING', retryable: false },
+          readiness: { monthly: true, daily: true, limitations: [] },
+        }),
+      ),
+    )
+    expect(versionCursor(scope)).toBeUndefined()
+    expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
+    expect(requests.some((r) => r.url.includes('/twins/19'))).toBe(false)
+  })
+  it('retries a response-loss save with its original key and version, then selects the saved pending version', async () => {
+    let saves = 0
+    const previous = route
+    const assumptions = draftPayload(createDraft('2026-09-16')).baselineAssumptions
+    const calculation = { status: 'PENDING', retryable: false }
+    route = (url, init) => {
+      if (init?.method === 'PUT') {
+        if (++saves === 1) return Promise.reject(new TypeError('응답 연결 끊김'))
+        return json({
+          twinVersion: 19,
+          assumptions,
+          rerunRequired: true,
+          affectedScenarioIds: null,
+          calculation,
+          readiness: { monthly: true, daily: true, limitations: [] },
+        })
+      }
+      if (url.endsWith('/twins/19'))
+        return json({ ...twinFixture, twinVersion: 19, assumptions, calculation })
+      if (url.includes('/baseline?twinVersion=19'))
+        return json({ ...baselineFixture, twinVersion: 19, assumptions, calculation })
+      return previous(url, init)
+    }
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
+    fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+    expect(await screen.findByText('계산 중')).toBeInTheDocument()
+    expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
+    const puts = requests.filter((r) => r.init?.method === 'PUT')
+    expect(puts[0]!.init?.body).toBe(puts[1]!.init?.body)
+    expect(new Headers(puts[0]!.init?.headers).get('Idempotency-Key')).toBe(
+      new Headers(puts[1]!.init?.headers).get('Idempotency-Key'),
+    )
+    expect(new Headers(puts[1]!.init?.headers).get('If-Match')).toBe('18')
+    expect(versionCursor(scope)).toBe(19)
+  })
+  it('submits an existing public frozen OUT reference without deriving private identifiers', async () => {
+    const reference = 'cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG'
+    const previous = route
+    route = (url, init) =>
+      init?.method === 'PUT'
+        ? json({ code: 'CONFLICT', message: '유지' }, 409)
+        : url.endsWith('/twins/current')
+          ? json({
+              ...twinFixture,
+              scheduledCashflows: [
+                {
+                  scheduledCashflowId: reference,
+                  direction: 'OUT',
+                  amount: 2000,
+                  category: 'OTHER',
+                  expectedAt: '2026-09-25T00:00:00+09:00',
+                  reconciliationStatus: 'UNMATCHED',
+                },
+              ],
+            })
+          : previous(url, init)
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
+    fireEvent.click(screen.getByRole('button', { name: '지급 일정 추가' }))
+    fireEvent.change(screen.getByLabelText('지급 금액'), { target: { value: '2000' } })
+    fireEvent.change(screen.getByLabelText('지급 예정일'), { target: { value: '2026-09-25' } })
+    fireEvent.change(screen.getByLabelText('대체할 예정 지급'), { target: { value: reference } })
+    fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+    await screen.findByRole('alert')
+    expect(
+      JSON.parse(requests.find((r) => r.init?.method === 'PUT')!.init?.body as string)
+        .baselineAssumptions.otherPayments[0],
+    ).toMatchObject({ amount: 2000, dueDate: '2026-09-25', replacesSourceKey: reference })
+  })
+  it('opens approved assumptions with unknown groups, keeps draft and idempotent retry after errors', async () => {
+    const previous = route
+    route = (url, init) =>
+      init?.method === 'PUT'
+        ? json({ code: 'CONFLICT', message: '저장 실패' }, 409)
+        : previous(url, init)
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
+    const dialog = screen.getByRole('dialog', { name: '기본 예상 가정 확인' })
+    expect(within(dialog).getByLabelText('운영 비용 확인')).toHaveValue('UNKNOWN')
+    fireEvent.click(within(dialog).getByRole('button', { name: '운영 비용 추가' }))
+    const amount = within(dialog).getByLabelText('월 고정 금액')
+    expect(amount).toHaveValue('')
+    fireEvent.change(amount, { target: { value: '2000' } })
+    fireEvent.change(within(dialog).getByLabelText('지급일'), { target: { value: '25' } })
+    fireEvent.change(within(dialog).getByLabelText('지급 월 지연'), { target: { value: '0' } })
+    fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    await within(dialog).findByRole('alert')
+    expect(amount).toHaveValue('2000')
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    await waitFor(() => expect(requests.filter((r) => r.init?.method === 'PUT')).toHaveLength(2))
+    const saves = requests.filter((r) => r.init?.method === 'PUT')
+    expect(saves[0]!.init?.body).toBe(saves[1]!.init?.body)
+    expect(new Headers(saves[0]!.init?.headers).get('Idempotency-Key')).toBe(
+      new Headers(saves[1]!.init?.headers).get('Idempotency-Key'),
+    )
+    expect(new Headers(saves[1]!.init?.headers).get('If-Match')).toBe('18')
+    expect(JSON.parse(saves[0]!.init?.body as string)).toMatchObject({
+      userConfirmed: true,
+      baselineAssumptions: {
+        costs: [{ amount: 2000, paymentDay: 25, paymentMonthOffset: 0 }],
+        confirmations: { debtPayments: 'UNKNOWN' },
+      },
+    })
+  })
+  it('uses no-store for changing states even when the Twin version stays the same', async () => {
+    await twinApi.current(scope)
+    await twinApi.baseline(scope, 18)
+    expect(requests.every((r) => r.init?.cache === 'no-store')).toBe(true)
+  })
+  it('finds the selected store on a later business page', async () => {
+    const previous = route
+    route = (url, init) =>
+      url === '/api/v1/businesses'
+        ? json({ content: [], page: { number: 0, hasNext: true } })
+        : url === '/api/v1/businesses?page=1&size=20'
+          ? json({
+              content: [{ businessId: 'biz_1', primaryStoreId: 'str_1' }],
+              page: { number: 1, hasNext: false },
+            })
+          : previous(url, init)
+    mount(<TwinReport />)
+    expect(await screen.findAllByText('1,234,567원')).toHaveLength(12)
+  })
   it('loads the selected business from the second page before showing its Twin report', async () => {
     useSelectedBusiness.setState({ businessId: 'biz_21' })
     route = (url) => {
@@ -201,7 +671,7 @@ describe('public partial Twin', () => {
         })
       if (url === '/api/v1/businesses/biz_21/stores/str_21/twins/current')
         return json({ ...twinFixture, businessId: 'biz_21', storeId: 'str_21' })
-      if (url === '/api/v1/businesses/biz_21/stores/str_21/baseline?twinVersion=18&include=monthly')
+      if (url === '/api/v1/businesses/biz_21/stores/str_21/baseline?twinVersion=18&include=monthly,daily')
         return json({ ...baselineFixture, businessId: 'biz_21', storeId: 'str_21' })
       return json({ code: 'NOT_FOUND', message: '다른 매장' }, 404)
     }
@@ -570,6 +1040,66 @@ describe('public partial Twin', () => {
   })
 
   describe('I1 live monthly detail boundary', () => {
+    it('navigates with the clicked observed month and loaded Twin version, including after reload', async () => {
+      const previous = route
+      route = (url, init) => {
+        if (url.includes('/months/2026-08'))
+          return json({
+            twinVersion: 18,
+            month: '2026-08',
+            asOf: twinFixture.asOf,
+            dataStatus: 'INCOMPLETE',
+            summary: { cashIn: 9000, cashOut: 2000, netCashFlow: 7000, transactionCount: 1 },
+            page: 1,
+            size: 8,
+            totalElements: 1,
+            totalPages: 1,
+            items: [
+              {
+                id: null,
+                date: '2026-08-12',
+                direction: 'IN',
+                amount: 9000,
+                category: null,
+                displayName: null,
+              },
+            ],
+          })
+        if (url.endsWith('/twins/current'))
+          return json({
+            ...twinFixture,
+            diagnostic: {
+              ...twinFixture.diagnostic,
+              analyzedMonths: [
+                {
+                  month: '2026-08',
+                  cashIn: 9000,
+                  cashOut: 2000,
+                  netCashFlow: 7000,
+                  dataStatus: 'INCOMPLETE',
+                },
+                ...twinFixture.diagnostic.analyzedMonths,
+              ],
+            },
+          })
+        return previous(url, init)
+      }
+      window.history.replaceState(null, '', '/#first-flow')
+      const first = mount(<PrototypeV7App />)
+      fireEvent.click(await screen.findByRole('button', { name: /2026-08/ }))
+      fireEvent.click(screen.getByRole('button', { name: '자세히 확인하기' }))
+      expect(await screen.findByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
+      expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
+      expect(window.location.hash).toContain('version=18&month=2026-08')
+      first.unmount()
+      mount(<PrototypeV7App />)
+      expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
+      expect(
+        requests
+          .filter((r) => r.url.includes('/months/'))
+          .every((r) => r.url.includes('/twins/18/months/2026-08')),
+      ).toBe(true)
+    })
     async function openFlow(state: 'partial' | 'failure' | 'no-session') {
       if (state === 'no-session') useSession.setState({ user: null, accessToken: null })
       if (state === 'failure') {
@@ -586,14 +1116,14 @@ describe('public partial Twin', () => {
       if (state === 'no-session') await screen.findByText('로그인하고 분석할 가게를 선택해 주세요.')
     }
 
-    it.each(['partial', 'failure', 'no-session'] as const)(
+    it.each(['failure', 'no-session'] as const)(
       'disables live detail after %s without replacing it with sample rows',
       async (state) => {
         await openFlow(state)
         const detail = screen.getByRole('button', { name: '자세히 확인하기' })
         expect(detail).toBeDisabled()
         expect(
-          screen.getByText('선택한 분석 기준의 거래 상세는 아직 제공되지 않아요.'),
+          screen.getByText('선택 월의 동결된 관측 거래를 읽기 전용으로 확인해요.'),
         ).toBeInTheDocument()
         fireEvent.click(detail)
         expect(window.location.hash).toBe('#first-flow')
@@ -611,9 +1141,7 @@ describe('public partial Twin', () => {
           window.dispatchEvent(new HashChangeEvent('hashchange'))
         })
         expect(await screen.findByText('이번 달 거래 내역')).toBeInTheDocument()
-        expect(
-          screen.getByText('선택한 분석 기준의 거래 상세는 아직 제공되지 않아요.'),
-        ).toBeInTheDocument()
+        expect(screen.getByText(/진단에서 월을 다시 선택/)).toBeInTheDocument()
         expect(screen.getAllByText('자료 부족')).toHaveLength(4)
         for (const label of ['날짜', '내역', '분류', '금액'])
           expect(screen.getByText(label)).toBeInTheDocument()
@@ -625,7 +1153,8 @@ describe('public partial Twin', () => {
         expect(screen.queryByText('6,970,000원')).not.toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: /돌아가기/ }))
         expect(window.location.hash).toBe('#first-flow')
-        expect(screen.getByRole('button', { name: '자세히 확인하기' })).toBeDisabled()
+        if (state !== 'partial')
+          expect(screen.getByRole('button', { name: '자세히 확인하기' })).toBeDisabled()
       },
     )
   })

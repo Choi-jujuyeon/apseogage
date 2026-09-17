@@ -23,3 +23,16 @@ SCN-01의 SAVED/ACTIVE/ARCHIVED 목록, RES-01 저장, RES-02 활성화, RES-04 
 공유 환경 반영 순서는 448의 V25 → 306의 V26 → 311의 V27이다. 서로 다른 번호만으로 독립 배포가 안전해지는 것은 아니다. 기본 Flyway `outOfOrder=false`를 우회하지 않는다. 이 작업에서는 합성 전용 격리 DB에만 V27을 적용했다. 448·394·451과 루트의 기존 변경은 수정하지 않았다.
 
 전체 사용자 경로는 303의 SIM-02/03와 306의 SCN/DRAFT·공개 REEVALUATION JOB 조회/재시도가 함께 필요하다. 브랜치 병합·커밋·푸시는 하지 않았다. 실제 ready Financial → 재평가 Worker 완료 → 결과/히스토리 브라우저 왕복은 아직 검증하지 않았다. 검증 근거는 [검증 기록](../reviews/2026-09-17-saved-history-public-fe017-verification.md)을 따른다.
+
+## 2026-09-17 Develop 038eac77 통합 보완
+
+S15P21A308-311 / FE-017은 259 후속의 승인 기본 예상 구현을 재사용한다.
+Financial `/internal/twin-views/current`의 `simulationReady=false`는 부분 입력 응답이며,
+이를 완성된 공개 TWIN 준비 상태와 혼동하지 않는다. 선택한 현재 버전의 Financial
+baseline 월별 readiness와 Simulation의 SUCCEEDED 기본 예상 결과를 함께 검사한다.
+사업장·매장·Twin 버전·inputVersion·asOf·assumptionVersion·modelVersion·동결 최소 잔액이
+일치해야 RES-04를 접수한다. 준비 중이면 TWIN_NOT_READY, 잘못된 하류 근거는
+SERVICE_UNAVAILABLE로 막고, 기존 멱등 재접수는 최초 영수증을 그대로 사용한다.
+Financial private 응답 또는 Gateway 계약을 변경하거나 공개 Gateway를 내부에서 재호출하지 않는다.
+306 / FE-013의 초안·계산·공개 Job 경로는 다른 팀원의 범위로 보존한다.
+Simulation V27은 번호를 유지하되 공유 DB 배포 순서는 V25 → 306 V26 → V27이다.

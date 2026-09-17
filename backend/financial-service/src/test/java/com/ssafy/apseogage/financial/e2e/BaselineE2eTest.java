@@ -1,0 +1,404 @@
+package com.ssafy.apseogage.financial.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import java.net.*;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.sql.Timestamp;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.kafka.KafkaContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Breaks on missing JWT/ownership, Outbox delivery, schema2 engine composition or frozen evidence.
+ * All SQL is fixture setup/assertions on owned ephemeral resources; production services use HTTP.
+ */
+@Tag("baseline-e2e")
+class BaselineE2eTest {
+    private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
+    private static final String EMAIL = "baseline-owner@example.com";
+    private static final String PASSWORD = "Baseline!2026";
+    private static final String STORE_PUBLIC = "str_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
+    private static final String SCENARIO_PUBLIC = "scn_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    private final List<Process> children = new ArrayList<>();
+    private final Path output = Path.of(System.getProperty("baseline.e2e.output"));
+    private final Map<String,Integer> ports = new LinkedHashMap<>();
+    private JdbcTemplate jdbc;
+    private HttpHeaders lastHeaders;
+    private String token, scope, businessPublic;
+    private long business, store, user;
+
+    @Test void authenticatedApprovalFlowsThroughKafkaAndEngineAndPreservesFrozenEvidence() throws Exception {
+        Files.createDirectories(output);
+        try (var postgres = new PostgreSQLContainer<>("postgres:17.11")
+                    .withDatabaseName("baseline_e2e").withUsername("fixture").withPassword(UUID.randomUUID().toString())
+                    .withEnv("TZ", "Asia/Seoul").withCommand("postgres", "-c", "timezone=Asia/Seoul")
+                    .withInitScript("db/init-test-schema.sql");
+             var redis = new GenericContainer<>("redis:7.4.11").withExposedPorts(6379);
+             var kafka = new KafkaContainer("apache/kafka:4.1.2")) {
+            try {
+                loopbackPorts(postgres); loopbackPorts(redis); loopbackPorts(kafka);
+                postgres.start(); redis.start(); kafka.start();
+                jdbc = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+                for (String module : List.of("auth-service", "gateway-api", "financial-service", "simulation-service"))
+                    ports.put(module, freePort());
+                var generator = KeyPairGenerator.getInstance("RSA"); generator.initialize(2048);
+                var pair = generator.generateKeyPair();
+                for (String module : List.of("auth-service", "financial-service", "simulation-service", "gateway-api")) {
+                    launch(module, postgres, redis, kafka, pair);
+                    healthy(module);
+                }
+                setupIdentityAndSources();
+                System.out.println("BASELINE_E2E_STACK_HEALTHY gateway=" + base("gateway-api") + " email=" + EMAIL);
+                if (SEED_ACCEPTANCE) verifySeedPublicChain(); else verifyPublicChain();
+                int hold = Integer.parseInt(System.getProperty("baseline.e2e.holdSeconds", "0"));
+                if (hold < 0 || hold > 1800) throw new IllegalArgumentException("holdSeconds must be 0..1800");
+                if (hold > 0) {
+                    Path release = output.resolve("release-browser-hold-" + UUID.randomUUID());
+                    System.out.println("BASELINE_E2E_BROWSER_READY gateway=" + base("gateway-api") + " email=" + EMAIL
+                            + " scope=" + scope + " holdSeconds=" + hold + " release=" + release);
+                    long deadline = System.nanoTime() + Duration.ofSeconds(hold).toNanos();
+                    while (!Files.exists(release) && System.nanoTime() < deadline) TimeUnit.MILLISECONDS.sleep(500);
+                }
+            } finally {
+                Collections.reverse(children);
+                for (Process child : children) {
+                    child.destroy();
+                    if (!child.waitFor(15, TimeUnit.SECONDS)) { child.destroyForcibly(); child.waitFor(10, TimeUnit.SECONDS); }
+                }
+            }
+        }
+    }
+
+    private void launch(String module, PostgreSQLContainer<?> pg, GenericContainer<?> redis, KafkaContainer kafka, KeyPair key) throws Exception {
+        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                "-Xmx384m", "-Duser.timezone=Asia/Seoul", "-jar", System.getProperty("baseline.e2e.jar." + module),
+                "--server.address=127.0.0.1", "--server.port=" + ports.get(module),
+                "--spring.config.location=classpath:/application.yml,optional:classpath:/application-api.yml",
+                "--spring.profiles.active=" + (module.equals("financial-service") ? "api,batch" : "api"),
+                "--spring.flyway.enabled=true", "--spring.data.redis.host=" + redis.getHost(),
+                "--spring.data.redis.port=" + redis.getMappedPort(6379), "--spring.kafka.bootstrap-servers=" + kafka.getBootstrapServers(),
+                "--spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer",
+                "--spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer",
+                "--spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer",
+                "--spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer",
+                "--spring.kafka.consumer.auto-offset-reset=earliest", "--spring.kafka.consumer.enable-auto-commit=false",
+                "--spring.kafka.listener.ack-mode=record", "--apseogage.auth.base-url=" + base("auth-service"),
+                "--apseogage.financial.base-url=" + base("financial-service"), "--apseogage.simulation.base-url=" + base("simulation-service"),
+                "--apseogage.notification.base-url=http://127.0.0.1:1", "--apseogage.ai.base-url=",
+                "--apseogage.kafka.consumer.enabled=true", "--apseogage.outbox.scheduler.enabled=true",
+                "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=false",
+                "--apseogage.sync.scheduler.enabled=" + SEED_ACCEPTANCE, "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
+                "--apseogage.settlement.expectation-scheduler.enabled=false", "--apseogage.baseline.worker.enabled=true",
+                "--apseogage.auth.jwt.enabled=true", "--apseogage.gateway.jwt.enabled=true",
+                "--apseogage.integration.financial.adapter=mock", "--apseogage.integration.pos.adapter=mock",
+                "--apseogage.integration.settlement.adapter=mock"));
+        var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.resolve(module + ".log").toFile());
+        // Allowlist OS plumbing only. Never inherit provider/storage/JWT credentials or .env settings.
+        var env = builder.environment(); var inherited = new HashMap<>(env); env.clear();
+        for (String name : List.of("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH"))
+            if (inherited.containsKey(name)) env.put(name, inherited.get(name));
+        env.put("AUTH_INTERNAL_BASE_URL", base("auth-service"));
+        env.put("JWT_PUBLIC_KEY_BASE64", pem("PUBLIC KEY", key.getPublic().getEncoded()));
+        if (module.equals("auth-service")) env.put("JWT_PRIVATE_KEY_BASE64", pem("PRIVATE KEY", key.getPrivate().getEncoded()));
+        if (!module.equals("gateway-api")) {
+            env.put("SPRING_DATASOURCE_URL", pg.getJdbcUrl()); env.put("SPRING_DATASOURCE_USERNAME", pg.getUsername());
+            env.put("SPRING_DATASOURCE_PASSWORD", pg.getPassword());
+        }
+        children.add(builder.start());
+    }
+
+    private void healthy(String module) {
+        await().alias(module + " health; log=" + output.resolve(module + ".log")).atMost(Duration.ofSeconds(120))
+                .pollInterval(Duration.ofSeconds(1)).ignoreExceptions().untilAsserted(() -> {
+                    var response = http.send(HttpRequest.newBuilder(URI.create(base(module) + "/actuator/health"))
+                            .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                    assertThat(response.statusCode()).isEqualTo(200);
+                });
+    }
+
+    private void setupIdentityAndSources() throws Exception {
+        request("POST", "/api/v1/auth/signup", """
+                {"email":"baseline-owner@example.com","password":"Baseline!2026","nickname":"통합검증","termsAgreed":true}
+                """, 201, "Idempotency-Key", UUID.randomUUID().toString());
+        user = jdbc.queryForObject("select user_id from core.app_user where email=?", Long.class, EMAIL);
+        // External identity verification is fixture setup; Auth itself issues the verified JWT on login.
+        jdbc.update("""
+                insert into core.user_identity(user_id,identity_type,identity_hash,verified_at,created_at,public_id,verification_status)
+                values(?,'CI','synthetic-baseline-ci-not-a-person',now(),now(),?,'VERIFIED')
+                """, user, "iv_" + com.github.f4b6a3.ulid.UlidCreator.getUlid());
+        token = request("POST", "/api/v1/auth/login", """
+                {"email":"baseline-owner@example.com","password":"Baseline!2026"}
+                """, 200).path("accessToken").asString();
+        var created = request("POST", "/api/v1/businesses", """
+                {"name":"격리 검증 매장","industry":"CAFE","minimumReserveAmount":999,"openedOn":"2020-01-01"}
+                """, 201, "Idempotency-Key", UUID.randomUUID().toString());
+        businessPublic = created.path("businessId").asString();
+        business = jdbc.queryForObject("select business_id from core.business where public_id=?", Long.class, businessPublic);
+        user = jdbc.queryForObject("select user_id from core.app_user where email=?", Long.class, EMAIL);
+        String storePublic = STORE_PUBLIC;
+        store = jdbc.queryForObject("""
+                insert into core.store(name,status,is_primary,created_at,updated_at,business_id,public_id,
+                  industry,minimum_reserve_amount)
+                values('격리 검증 매장','ACTIVE',true,now(),now(),?,?,'CAFE',999) returning store_id
+                """, Long.class, business, storePublic);
+        scope = "/api/v1/businesses/" + businessPublic + "/stores/" + storePublic;
+        if (SEED_ACCEPTANCE) { ingestSeed(); return; }
+        long source = jdbc.queryForObject("""
+                insert into financial.data_source(business_id,store_id,source_type,connection_status,is_mock,public_id,
+                  provides_item_level_sales,provider,created_at,updated_at)
+                values(?,?,'POS','DISCONNECTED',true,?,false,'TOSS_PLACE',now(),now()) returning data_source_id
+                """, Long.class, business, store, "ds_" + com.github.f4b6a3.ulid.UlidCreator.getUlid());
+        jdbc.update("""
+                insert into financial.financial_account(business_id,store_id,data_source_id,current_balance,is_primary,verification_status,created_at,updated_at)
+                values(?,?,?,10000,false,'VERIFIED',now(),now())
+                """, business, store, source);
+        LocalDate today = LocalDate.now(KST);
+        jdbc.update("""
+                insert into financial.pos_daily_sales(sales_date,day_of_week,is_business_day,payment_method,gross_sales_amount,cancel_amount,refund_amount,
+                  net_sales_amount,order_count,created_at,updated_at,business_id,data_source_id,store_id)
+                values(?,'MONDAY',true,'CARD',1000,0,0,1000,1,now()-interval '1 day',now()-interval '1 day',?,?,?)
+                """, java.sql.Date.valueOf(today.minusDays(1)), business, source, store);
+        // 10 prior-month observed bank rows ensure actual detail pagination, with a literal 5,000 - 500 = 4,500 total.
+        LocalDate day = YearMonth.from(today).minusMonths(1).atDay(15);
+        for (int i=0;i<10;i++) jdbc.update("""
+                insert into financial.cash_flow_event(business_id,store_id,event_type,direction,amount,flow_status,occurred_at,source_type,
+                  affects_cash_balance,is_excluded,is_one_time,created_at,updated_at,classification_source,user_confirmed,review_status,public_id,category)
+                values(?,?,'BANK_TRANSACTION',?,?,'OBSERVED',?,'BANK',true,false,false,now()-interval '2 days',now()-interval '2 days',
+                  'UNCLASSIFIED',true,'NEEDS_REVIEW',?,'UNKNOWN')
+                """, business, store, i%2==0?"IN":"OUT", i%2==0?1000:100,
+                Timestamp.from(day.atTime(12,i).atZone(KST).toInstant()), "cfe_" + com.github.f4b6a3.ulid.UlidCreator.getUlid());
+    }
+
+
+    // S15P21A308-450 / TX-01~05: only source/job acceptance is a fixture because public SYNC is absent.
+    // The production scheduler, adapter, normalization and persistence perform the entire ingestion.
+    private void ingestSeed() {
+        long source = jdbc.queryForObject("""
+                insert into financial.data_source(business_id,store_id,source_type,connection_status,is_mock,public_id,
+                  provides_item_level_sales,provider,created_at,updated_at)
+                values(?,?,'BANK_ACCOUNT','CONNECTED',true,?,false,'MOCK',now(),now()) returning data_source_id
+                """, Long.class,business,store,"ds_"+com.github.f4b6a3.ulid.UlidCreator.getUlid());
+        String job="job_"+com.github.f4b6a3.ulid.UlidCreator.getUlid();
+        jdbc.update("""
+                insert into financial.sync_job(business_id,store_id,data_source_id,public_id,job_type,trigger_type,status,
+                  operation_scope,range_start_at,range_end_at,processed_count,created_count,duplicate_count,failed_count,
+                  retry_count,max_retries,requested_at,created_at,updated_at)
+                values(?,?,?,?,'INITIAL_SYNC','USER','QUEUED','SEED_ACCEPTANCE',
+                  '2025-09-01 00:00:00+09','2026-09-01 00:00:00+09',0,0,0,0,0,3,now(),now(),now())
+                """,business,store,source,job);
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(jdbc.queryForObject("select status from financial.sync_job where public_id=?",String.class,job)).isEqualTo("SUCCEEDED"));
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=?",Long.class,business)).isEqualTo(226);
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=? and counterparty_name_normalized=?",
+                Long.class,business,"합성 식자재 A")).isEqualTo(23);
+    }
+
+    private long buildSeedTwin(String reason) throws Exception {
+        var accepted=request("POST",scope+"/twins","{\"reason\":\""+reason+"\"}",202,"Idempotency-Key",UUID.randomUUID().toString());
+        String job="/api/v1/businesses/"+businessPublic+"/jobs/"+accepted.path("jobId").asString();
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET",job,null,200).path("status").asString()).isEqualTo("SUCCEEDED"));
+        return request("GET",scope+"/twins/current",null,200).path("twinVersion").asLong();
+    }
+
+    private void verifySeedPublicChain() throws Exception {
+        String owner=token; token=null;
+        request("GET",scope+"/transactions",null,401); token=owner;
+        var list=request("GET",scope+"/transactions?size=100&from=2025-09-01&to=2026-08-31",null,200);
+        assertThat(list.path("page").path("totalElements").asLong()).isEqualTo(226);
+        long beforeVersion=buildSeedTwin("INITIAL");
+        assertThat(beforeVersion).isPositive();
+        String oldPath=scope+"/twins/"+beforeVersion+"/months/2026-08";
+        var frozen=request("GET",oldPath,null,200);
+        var oldBaseline=request("GET",scope+"/baseline?twinVersion="+beforeVersion+"&include=monthly,daily",null,200);
+        String transaction=jdbc.queryForObject("select public_id from financial.cash_flow_event where business_id=? and counterparty_name_normalized=? order by occurred_at limit 1",
+                String.class,business,"합성 식자재 A");
+        var preview=request("GET",scope+"/transactions/"+transaction+"/classification-scope?applyScope=SAME_MERCHANT",null,200);
+        assertThat(preview.path("affectedTransactionCount").asLong()).isEqualTo(23);
+        var changed=request("PATCH",scope+"/transactions/"+transaction,
+                json.writeValueAsString(Map.of("excluded",true,"excludeReason","PERSONAL","applyScope","SAME_MERCHANT","scopeToken",preview.path("scopeToken").asString())),200);
+        assertThat(changed.path("affectedTransactionCount").asLong()).isEqualTo(23);
+        assertThat(request("GET",scope+"/transactions?size=100&from=2025-09-01&to=2026-08-31",null,200).path("page").path("totalElements").asLong()).isEqualTo(203);
+        long afterVersion=buildSeedTwin("CLASSIFICATION_CHANGED");
+        assertThat(afterVersion).isGreaterThan(beforeVersion);
+        var updated=request("GET",scope+"/twins/"+afterVersion+"/months/2026-08",null,200);
+        assertThat(updated.path("summary").path("cashOut").asLong()).isEqualTo(frozen.path("summary").path("cashOut").asLong()-8198400);
+        assertThat(request("GET",oldPath,null,200)).isEqualTo(frozen);
+        assertThat(request("GET",scope+"/baseline?twinVersion="+beforeVersion+"&include=monthly,daily",null,200)).isEqualTo(oldBaseline);
+        String rule=changed.path("createdRule").path("ruleId").asString();
+        var reverted=request("DELETE",scope+"/classification-rules/"+rule,null,200);
+        assertThat(reverted.path("revertedCount").asLong()).isEqualTo(23);
+        assertThat(request("GET",scope+"/transactions?size=100&from=2025-09-01&to=2026-08-31",null,200).path("page").path("totalElements").asLong()).isEqualTo(226);
+        assertThat(request("GET",scope+"/twins/"+afterVersion+"/months/2026-08",null,200)).isEqualTo(updated);
+        var again=request("GET",scope+"/transactions/"+transaction+"/classification-scope?applyScope=SAME_MERCHANT",null,200);
+        var classified=request("PATCH",scope+"/transactions/"+transaction,
+                json.writeValueAsString(Map.of("category","MATERIAL_COST","applyScope","SAME_MERCHANT","scopeToken",again.path("scopeToken").asString())),200);
+        assertThat(classified.path("affectedTransactionCount").asLong()).isEqualTo(23);
+        assertThat(request("GET",scope+"/classification-rules",null,200).path("content").size()).isPositive();
+        request("PATCH",scope+"/transactions/"+transaction,"{\"category\":\"TAX_ETC\",\"applyScope\":\"THIS_ONLY\"}",200);
+        request("PATCH",scope+"/transactions/"+transaction,
+                json.writeValueAsString(Map.of("category","MATERIAL_COST","applyScope","SAME_MERCHANT","scopeToken",again.path("scopeToken").asString())),409);
+        var selective=request("DELETE",scope+"/classification-rules/"+classified.path("createdRule").path("ruleId").asString(),null,200);
+        assertThat(selective.path("revertedCount").asLong()).isEqualTo(22);
+        assertThat(selective.path("skippedCount").asLong()).isEqualTo(1);
+        String unnamed=jdbc.queryForObject("select public_id from financial.cash_flow_event where business_id=? and counterparty_name_normalized is null order by occurred_at limit 1",String.class,business);
+        assertThat(request("GET",scope+"/transactions/"+unnamed+"/classification-scope?applyScope=SAME_MERCHANT",null,200)
+                .path("appliedScope").asString()).isEqualTo("THIS_ONLY");
+        System.out.println("SEED_PUBLIC_E2E_VERIFIED transactions=226 bulk=23 excluded=203 reverted=23 oldTwin="+beforeVersion+" newTwin="+afterVersion);
+    }
+
+    private void verifyPublicChain() throws Exception {
+        String owner = token; token = null;
+        request("GET", scope + "/twins/current", null, 401); token = owner;
+        request("GET", scope.replace(STORE_PUBLIC, "str_" + com.github.f4b6a3.ulid.UlidCreator.getUlid()) + "/twins/current", null, 404);
+        var acceptance = request("POST", scope + "/twins", "{\"reason\":\"INITIAL\"}", 202, "Idempotency-Key", UUID.randomUUID().toString());
+        String job = "/api/v1/businesses/" + businessPublic + "/jobs/" + acceptance.path("jobId").asString();
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET", job, null, 200).path("status").asString()).isEqualTo("SUCCEEDED"));
+        var partial = request("GET", scope + "/baseline?include=monthly,daily", null, 200);
+        assertThat(partial.path("simulationReady").asBoolean()).isFalse();
+        assertThat(partial.path("availability").asString()).isEqualTo("INCOMPLETE");
+        LocalDate today = OffsetDateTime.parse(partial.path("asOf").asString()).atZoneSameInstant(KST).toLocalDate();
+        YearMonth month = YearMonth.from(today);
+        String body = """
+                {"userConfirmed":true,"baselineAssumptions":{"schemaVersion":1,"effectiveFrom":"%s","effectiveTo":"%s",
+                "revenue":{"sourceScope":"POS_ONLY","acceptedPartialHistory":true,"monthlyGrowthRate":null,"seasonality":{},
+                  "confirmedClosedDates":[],"currentDay":{"date":"%s","remainingRevenue":0}},
+                "costs":[{"id":"rent","category":"RENT","driver":"FIXED","amount":2000,"rate":null,"effectiveFrom":"%s","effectiveTo":"%s",
+                  "replacesRecurringPatternId":null,"paymentDay":31,"paymentMonthOffset":0,"currentMonthPayment":"PENDING","cashTreatment":"SEPARATE_PAYMENT"}],
+                "receipts":[{"id":"cash","share":1,"delayDays":0,"feeRate":0}],"otherPayments":[],
+                "confirmations":{"operatingCosts":"CONFIRMED","receipts":"CONFIRMED","debtPayments":"NONE","taxPayments":"NONE",
+                  "otherPayments":"NONE","cashScope":"CONFIRMED","reconciliation":"CONFIRMED"},"taxReserveAmount":123}}
+                """.formatted(month.atDay(1),month.plusMonths(11).atEndOfMonth(),today,month.atDay(1),month.plusMonths(11).atEndOfMonth());
+        String key = UUID.randomUUID().toString();
+        var saved = request("PUT", scope + "/twins/current/assumptions", body, 200, "If-Match", "1", "Idempotency-Key", key);
+        assertThat(saved.path("twinVersion").asLong()).isEqualTo(2);
+        assertThat(saved.path("calculation").path("status").asString()).isEqualTo("PENDING");
+        assertThat(saved.path("readiness").path("monthly").asBoolean()).isTrue();
+        String selected = scope + "/baseline?twinVersion=2&include=monthly,daily";
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET", selected, null, 200).path("calculation").path("status").asString()).isEqualTo("SUCCEEDED"));
+        var completed = request("GET", selected, null, 200);
+        assertThat(completed.path("simulationReady").asBoolean()).isTrue();
+        assertThat(completed.path("availability").asString()).isEqualTo("INCOMPLETE");
+        assertThat(completed.path("minimumReserveAmount").asLong()).isEqualTo(999);
+        assertThat(completed.path("monthly").size()).isEqualTo(12);
+        assertThat(completed.path("daily").size()).isEqualTo(30);
+        long balance=10000;
+        for (int i=0;i<12;i++) {
+            var row=completed.path("monthly").get(i); YearMonth selectedMonth=month.plusMonths(i);
+            long expectedIn=1000L*(i==0?month.lengthOfMonth()-today.getDayOfMonth():selectedMonth.lengthOfMonth());
+            balance += expectedIn-2000;
+            assertThat(row.path("cashIn").asLong()).isEqualTo(expectedIn);
+            assertThat(row.path("cashOut").asLong()).isEqualTo(2000);
+            assertThat(row.path("endingBalance").asLong()).isEqualTo(balance);
+        }
+        assertThat(completed.path("summary").path("endingBalance").asLong()).isEqualTo(balance);
+        assertThat(jdbc.queryForObject("select count(*) from simulation.baseline_calculation where business_id=? and twin_version=2 and status='SUCCEEDED'",Long.class,business)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from financial.outbox_event where business_id=? and published_at is not null",Long.class,business)).isGreaterThanOrEqualTo(3);
+        verifyMonthDetail(month.minusMonths(1));
+        verifyOneCard(month);
+        // Later source/Auth mutations must not alter the old frozen baseline or replay response.
+        request("GET", "/api/v1/businesses/" + businessPublic, null, 200);
+        request("PATCH", "/api/v1/businesses/" + businessPublic, "{\"minimumReserveAmount\":2222}", 200,
+                "If-Match", lastHeaders.firstValue("ETag").orElseThrow());
+        jdbc.update("update financial.financial_account set current_balance=900000 where business_id=?",business);
+        assertThat(request("PUT",scope+"/twins/current/assumptions",body,200,"If-Match","1","Idempotency-Key",key)).isEqualTo(saved);
+        assertThat(request("GET",selected,null,200)).isEqualTo(completed);
+        request("PUT",scope+"/twins/current/assumptions",body,409,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
+        jdbc.update("update financial.financial_account set current_balance=10000 where business_id=?",business);
+        for (String schema : List.of("core","financial","simulation"))
+            System.out.println("BASELINE_E2E_SCHEMA " + schema + " tables=" + jdbc.queryForObject(
+                    "select count(*) from information_schema.tables where table_schema=? and table_type='BASE TABLE' and table_name not like 'flyway_schema_history%'",Long.class,schema));
+        System.out.println("BASELINE_E2E_VERIFIED version=2 asOf="+completed.path("asOf").asString()+" finalBalance="+balance);
+    }
+
+    private void verifyMonthDetail(YearMonth month) throws Exception {
+        String path=scope+"/twins/2/months/"+month;
+        var first=request("GET",path+"?size=8",null,200);
+        assertThat(first.path("summary").path("cashIn").asLong()).isEqualTo(5000);
+        assertThat(first.path("summary").path("cashOut").asLong()).isEqualTo(500);
+        assertThat(first.path("summary").path("netCashFlow").asLong()).isEqualTo(4500);
+        assertThat(first.path("summary").path("transactionCount").asLong()).isEqualTo(10);
+        assertThat(first.path("items").size()).isEqualTo(8);
+        assertThat(request("GET",path+"?size=8&page=2",null,200).path("items").size()).isEqualTo(2);
+        assertThat(request("GET",path+"?direction=OUT",null,200).path("totalElements").asLong()).isEqualTo(5);
+        jdbc.update("update financial.cash_flow_event set amount=99999,description='changed synthetic raw description' where business_id=?",business);
+        assertThat(request("GET",path+"?size=8",null,200)).isEqualTo(first);
+        jdbc.update("update financial.cash_flow_event set amount=case direction when 'IN' then 1000 else 100 end,description=null where business_id=?",business);
+    }
+
+    private void verifyOneCard(YearMonth frozenBaseMonth) throws Exception {
+        // No public SCN create exists at this base. This is explicitly fixture setup, not public creation.
+        long scenario=jdbc.queryForObject("""
+                insert into simulation.scenario(business_id,store_id,created_by_user_id,name,status,created_at,updated_at,public_id)
+                values(?,?,?,'Baseline one-card fixture','DRAFT',now(),now(),?) returning scenario_id
+                """,Long.class,business,store,user,SCENARIO_PUBLIC);
+        long version=jdbc.queryForObject("""
+                insert into simulation.scenario_version(scenario_id,base_twin_version_id,version_no,created_at,created_by_user_id)
+                values(?,2,1,now(),?) returning scenario_version_id
+                """,Long.class,scenario,user);
+        jdbc.update("update simulation.scenario set current_version_id=? where scenario_id=?",version,scenario);
+        String path=scope+"/scenarios/"+SCENARIO_PUBLIC;
+        var before=request("POST",path+"/preview","{\"inputVersion\":1,\"scenarioVersion\":1,\"twinVersion\":2}",200);
+        String execution=frozenBaseMonth.plusMonths(1).toString();
+        request("POST",path+"/cards","""
+                {"kind":"DECISION","actionType":"ADVERTISING","title":"검증 지출",
+                 "locked":false,"scheduleMode":"USER_SELECTED","runDurationMonths":1,"executionMonths":["%s"],"effects":[{
+                 "effectRole":"DIRECT","effectType":"ONE_TIME_EXPENSE","enabled":true,"inputMode":"DIRECT","value":1500,"valueUnit":"KRW",
+                 "direction":"INCREASE","valueOperation":"DELTA","scope":{"type":"STORE"},"changeCause":"COST_CHANGE","costLink":{"driver":"FIXED"},
+                 "periodAnchor":"EACH_EXECUTION","startOffsetMonths":0,"durationMonths":1,"recurrence":"NONE",
+                 "paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},"source":"USER_INPUT","confirmedByUser":true}]}
+                """.formatted(execution),201,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
+        var after=request("POST",path+"/preview","{\"inputVersion\":2,\"scenarioVersion\":2,\"twinVersion\":2}",200);
+        assertThat(after.path("resultKind").asString()).isEqualTo("PREVIEW");
+        assertThat(after.path("monthly").size()).isEqualTo(12);
+        assertThat(after.path("monthly").get(0).path("endingBalance")).isEqualTo(before.path("monthly").get(0).path("endingBalance"));
+        for(int i=1;i<12;i++) assertThat(after.path("monthly").get(i).path("endingBalance").asLong())
+                .isEqualTo(before.path("monthly").get(i).path("endingBalance").asLong()-1500);
+        assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run",Long.class)).isZero();
+    }
+
+    private JsonNode request(String method,String path,String body,int expected,String... headers) throws Exception {
+        var builder=HttpRequest.newBuilder(URI.create(base("gateway-api")+path)).timeout(Duration.ofSeconds(20));
+        if(token!=null) builder.header("Authorization","Bearer "+token);
+        if(headers.length>0) builder.headers(headers);
+        builder.header("Content-Type","application/json").method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
+        var response=http.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+        lastHeaders=response.headers();
+        // Success auth bodies contain tokens; never include them in diagnostic failures.
+        assertThat(response.statusCode()).as(method+" "+path+" response="+(path.contains("/auth/")?"[auth body withheld]":response.body())).isEqualTo(expected);
+        return json.readTree(response.body());
+    }
+    private String base(String module) { return "http://127.0.0.1:"+ports.get(module); }
+    private static void loopbackPorts(GenericContainer<?> container) {
+        container.withCreateContainerCmdModifier(command -> {
+            var bindings = new com.github.dockerjava.api.model.Ports();
+            for (var exposed : command.getExposedPorts())
+                bindings.bind(exposed, com.github.dockerjava.api.model.Ports.Binding.bindIp("127.0.0.1"));
+            command.getHostConfig().withPortBindings(bindings);
+        });
+    }
+    private static int freePort() throws Exception { try(var socket=new ServerSocket(0,0,InetAddress.getLoopbackAddress())){return socket.getLocalPort();} }
+    private static String pem(String type,byte[] der) {
+        String text="-----BEGIN "+type+"-----\n"+Base64.getEncoder().encodeToString(der)+"\n-----END "+type+"-----";
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.US_ASCII));
+    }
+}

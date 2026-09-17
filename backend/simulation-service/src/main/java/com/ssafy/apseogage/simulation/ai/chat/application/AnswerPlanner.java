@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.ai.chat.application;
 
+import com.ssafy.apseogage.simulation.ai.chat.domain.ChatIntent;
 import com.ssafy.apseogage.simulation.ai.chat.domain.ChatQuestion;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
@@ -33,16 +34,25 @@ public interface AnswerPlanner {
 	 * Tool 계획.
 	 *
 	 * @param toolCalls               제안된 호출. 서버가 이미 3개로 잘랐다
-	 * @param answerableWithoutTools  Tool 없이 답할 수 있다고 AI 가 판단했는지
-	 * @param outOfScope              서비스 범위를 벗어난 질문인지
+	 * @param answerableWithoutTools  Tool 없이 답할 수 있다고 AI 가 판단했는지.
+	 *                                <b>분기는 {@code intent} 로 한다</b> — 이 값은
+	 *                                "조회가 필요 없다" 만 말하고 무엇으로 답해야
+	 *                                하는지는 말하지 않는다 ({@code S15P21A308-453})
+	 * @param intent                  답변의 종류. {@code null} 이면 {@code DATA} 다
 	 */
 	record Plan(
 			List<ToolCallRequest> toolCalls,
 			boolean answerableWithoutTools,
-			boolean outOfScope) {
+			ChatIntent intent) {
 
 		public Plan {
 			toolCalls = List.copyOf(Objects.requireNonNullElse(toolCalls, List.of()));
+			intent = Objects.requireNonNullElse(intent, ChatIntent.DATA);
+		}
+
+		/** 서비스 범위를 벗어난 질문인지. 호출자가 {@code 422} 로 바꾼다. */
+		public boolean outOfScope() {
+			return intent == ChatIntent.OUT_OF_SCOPE;
 		}
 	}
 
