@@ -8,6 +8,7 @@
 이 문서는 **컬럼 이름 수준의 계약**이다. BE-004·BE-005·BE-007~010 은 여기 적힌 컬럼에만
 값을 넣는다. 새 테이블·새 컬럼은 별도 승인된 계약과 Migration을 따른다.
 2026-09-14 S15P21A308-240 / BE-009는 아래 §8의 사용자 승인 V6 명세 저장 확장을 적용한다.
+2026-09-16 S15P21A308-265 / BE-014는 §0.2 변환 규칙의 판과 §0.3 변환 실패 원본을 더한다.
 
 ## 0. 전역 규칙
 
@@ -30,6 +31,49 @@
 | `status` (현금흐름 상태) | `cash_flow_event.flow_status` — 값은 `OBSERVED`/`EXPECTED`/`PLANNED`/`SCENARIO` 로 동일 |
 | `confidence` | `cash_flow_event.classification_confidence` `DECIMAL(5,4)` |
 | `sourceId` | **컬럼 없음.** 내부 참조는 `cash_flow_event.source_record_id` (FK), 원문 식별자는 `source_record.external_record_id` |
+
+### 0.2 변환 규칙의 판 (BE-014 · FR-NORM-001)
+
+변환기를 지나간 이벤트는 **어느 변환기가 어느 판으로 만들었는지**를 자기 안에 가진다.
+이 문서의 §3.2 · §7.1 · §8.1 각 절이 한 변환기의 매핑 정본이고, 그 절을 고치면 판을 올린다.
+
+| 저장 위치 | `cash_flow_event.event_metadata` JSONB |
+| --- | --- |
+| `normalizerId` | 변환기 식별자. 아래 표의 값만 쓴다 |
+| `mappingVersion` | 그 매핑의 판. 1 부터 시작하는 정수 |
+
+키 이름 둘은 **이 표가 정본**이다. JSONB 는 오타를 DB 가 막지 않으므로
+`NormalizationRuleTest` 가 상수와 이 문서의 값을 함께 고정한다.
+
+| `normalizerId` | 매핑 정본 | 현재 판 | 만드는 이벤트 |
+| --- | --- | --- | --- |
+| `BANK_TRANSACTION` | §3.2 | 1 | `event_type = BANK_TRANSACTION` |
+| `POS_SALE` | §7.1 | 1 | `event_type = POS_SALE` |
+| `SETTLEMENT_EXPECTATION` | §8.1 | 1 | `event_type = SETTLEMENT` |
+
+**판을 올리는 조건.** 같은 원본에서 다른 이벤트 값이 나오게 되는 변경이면 올린다 —
+금액·방향·상태·시각·분류의 산출 규칙이 그것이다. 설명 문구를 다듬거나 주석을 고치는 것은
+올리지 않는다. 올릴 때 기존 행을 backfill 하지 않는다 — 그 행들은 실제로 옛 판으로
+만들어졌기 때문이다. 그것을 구분할 수 있게 하는 것이 이 값의 목적이다.
+
+**컬럼이 아니라 JSONB 키인 이유.** 지금 이 값을 조건으로 걸어 행을 찾는 요구가 없다.
+§7.1 의 `derivedOccurredAt` · §8.1 의 `assumptionVersion` 이 이미 같은 자리에 변환 과정의
+사실을 남기고 있다. **"판 1 로 만든 행을 다시 변환한다" 는 요구가 실제로 생기면**
+그때 `cash_flow_event` 의 정규 컬럼으로 옮긴다. 옮길 때 기존 행은 JSONB 에서 읽어 채울 수
+있으므로 지금 둘 중 하나를 고를 때 되돌릴 수 없는 것은 없다.
+
+### 0.3 변환 실패 원본 (BE-014)
+
+변환기가 원본을 거부하면 `source_record.record_status = 'FAILED'` 로 전이한다.
+거부하는 경우는 §7.1 의 "순매출이 음수인 날" 같은 것이다.
+
+**`FAILED` 는 재시도를 멈추지 않는다.** 미변환 원본을 찾는 기준은 `record_status` 가
+아니라 `cash_flow_event` 부재다 (OI-052). 스윕은 `FAILED` 행도 계속 집어가고, 다음에
+성공하면 `NORMALIZED` 로 올라간다. 이 값은 “지금까지 변환되지 않았고 그 이유가 거부였다”
+를 말할 뿐이다.
+
+사유는 지금 **로그에만** 남는다. `source_record` 에 사유 컬럼을 두는 것은 사유 형식을
+계약으로 만드는 일이라 미뤄둔다.
 
 ## 1. 공통 계층 — `source_record`
 

@@ -22,6 +22,18 @@ public interface CashFlowNormalizer<P> {
 	SourceRecordType supports();
 
 	/**
+	 * 이 변환기가 따르는 매핑 규칙과 판 (BE-014).
+	 *
+	 * <p>{@code CashFlowEventWriter} 가 이 값을 {@code event_metadata} 에 찍는다. 변환기가
+	 * 직접 넣지 않는 이유는 키 이름을 한 곳에서만 쓰기 위해서다 — JSONB 는 오타를 DB 가
+	 * 막지 않는다.
+	 *
+	 * <p>기본 구현을 두지 않는다. 새 소스를 붙이는 사람이 자기 매핑의 판을 선언하지 않고
+	 * 지나갈 수 있으면 그 이벤트만 판을 모르는 채로 쌓인다.
+	 */
+	NormalizationRule rule();
+
+	/**
 	 * 원본 1건을 이벤트 1건으로 바꾼다.
 	 *
 	 * <p>바꿀 수 없는 원본은 {@link IllegalArgumentException} 으로 거부한다. 부르는 쪽이

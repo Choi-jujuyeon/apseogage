@@ -182,15 +182,21 @@ class CashFlowNormalizationSweepTest {
 		assertThat(sweep.sweepPosSales(2)).isEqualTo(1);
 		assertThat(events(OTHER_BUSINESS)).isEqualTo(1);
 		assertThat(events(BUSINESS)).isZero();
+		// BE-014 부터 거부된 원본은 상태로 남는다. BE-013 은 여기서 RECEIVED 였다.
 		assertThat(jdbc.queryForList("SELECT record_status FROM financial.source_record"
 				+ " WHERE source_record_id IN (?, ?)", String.class, first, second))
-				.containsOnly("RECEIVED");
+				.containsOnly("FAILED");
 
 		jdbc.update("UPDATE financial.pos_daily_sales SET cancel_amount = 0, net_sales_amount = 100"
 				+ " WHERE source_record_id IN (?, ?)", first, second);
 		assertThat(sweep.sweepPosSales(2)).as("순회를 마치면 앞의 실패 원본도 다시 처리한다").isEqualTo(2);
 		assertThat(events(BUSINESS)).isEqualTo(2);
 		assertThat(sweep.sweepPosSales(2)).isZero();
+		// FAILED 가 재시도를 막지 않는다는 것이 이 줄이다. 판별은 record_status 가 아니라
+		// cash_flow_event 부재이고(OI-052) 성공하면 상태도 따라 올라간다.
+		assertThat(jdbc.queryForList("SELECT record_status FROM financial.source_record"
+				+ " WHERE source_record_id IN (?, ?)", String.class, first, second))
+				.containsOnly("NORMALIZED");
 	}
 
 	@Test

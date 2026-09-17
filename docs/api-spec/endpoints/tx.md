@@ -1,6 +1,6 @@
 # 거래·분류 API
 
-> ID 접두사: `TX` · 등록 9건 · 기준 버전: v1.5
+> ID 접두사: `TX` · 등록 10건 · 기준 버전: v1.5
 
 거래 조회와 분류 규칙 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -25,6 +25,7 @@
 | `TX-07` | 예정 현금흐름 등록 | `POST` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows` | `REVIEW` | 김민서 |
 | `TX-08` | 예정 현금흐름 수정 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
 | `TX-09` | 예정 현금흐름 삭제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
+| `TX-10` | 이벤트 감사 추적 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/audit` | `REVIEW` | 김민서 |
 
 ## 저장 계약 — CashFlowEvent 생성 규칙
 
@@ -1107,3 +1108,179 @@ MVP는 `MONTHLY`·간격 1·`LAST_CALENDAR_DAY`만 표현합니다. 다른 주�
 수집 거래를 지목한 경우도 `404`입니다. `403`으로 답하면 그 거래가 존재한다는 사실을 알려줍니다(NFR-007). 티켓의 "OBSERVED 원본 금액 변경은 차단한다"가 이 경로입니다.
 
 ---
+
+## [TX-10] 이벤트 감사 추적 조회 (2026-09-16, S15P21A308-265 / BE-014)
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-NORM-001, FR-NORM-008, FR-NORM-011 |
+| 관련 이벤트 | 없음 |
+
+정규화 이벤트 한 건에서 **원본 소스·행·거래, 변환 규칙과 판, 사용자 확인 여부, 추정 신뢰도**를 역추적합니다. 계산에 쓰이는 값이 아니라 그 값이 어디서 왜 나왔는지를 답하는 계약입니다.
+
+**`TX-01` 과 다릅니다.** `TX-01`은 목록이고 계산에 쓸 값을 냅니다. 이쪽은 단건이고 근거를 냅니다. 목록 응답에 원본 payload 위치와 변환 판까지 실으면 화면이 쓰지 않는 값이 매 행마다 나갑니다.
+
+### 1. Request
+
+```
+GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/audit
+```
+
+`transactionId` 는 `cash_flow_event.public_id` 이며 접두사는 `cfe_` 입니다.
+
+**경로의 `storeId` 는 범위 조건입니다.** 그 매장의 거래와 사업장 공용 거래(`store_id` 가 NULL — 사업자 공용 계좌, `TX-07` 예정)만 보입니다. 같은 사업장이라도 **다른 매장의 거래는 `404`** 입니다 (NFR-007). 공용 거래를 매장 지정 조회에서 빼면 매장 화면에서 공용 지출이 사라지므로 포함합니다 — `BE-018` 의 Twin 복사 규칙과 같습니다.
+
+### 2. Response — 200 OK
+
+| key | 설명 | 타입 | 필수 |
+| --- | --- | --- | --- |
+| `eventId` | 이벤트 공개 ID | String | O |
+| `eventType` | `cash_flow_event.event_type` 저장값 | String | O |
+| `flowStatus` | `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String | O |
+| `direction` | `IN` \| `OUT` | String | O |
+| `amount` | 금액(원, 절댓값) | number | O |
+| `occurredAt` / `expectedAt` | 발생·예정 시각 | String | X |
+| `createdAt` / `updatedAt` | 이벤트 행의 생성·수정 시각 | String | O |
+| `origin` | 원본 | Object | X |
+| `origin.sourceType` | `cash_flow_event.source_type` | String | O |
+| `origin.recordType` | `source_record.record_type` | String | O |
+| `origin.dataSourceId` | 연결의 공개 ID | String | X |
+| `origin.externalRecordId` | 제공자의 원문 식별자 | String | X |
+| `origin.dedupBasis` | `EXTERNAL_RECORD_ID` \| `FINGERPRINT` | String | O |
+| `origin.payloadLocation` | 원본 전문의 Object Storage 키 | String | X |
+| `origin.payloadHash` | 원본 payload 의 SHA-256 | String | X |
+| `origin.receivedAt` | 수집 시각 | String | O |
+| `origin.occurredAt` | 원본의 발생 시각 | String | X |
+| `origin.recordStatus` | `source_record.record_status` | String | O |
+| `transformation.normalizerId` | 변환기 식별자 | String | X |
+| `transformation.mappingVersion` | 매핑의 판 | number | X |
+| `transformation.derivedOccurredAt` | 발생 시각이 파생값인가 | boolean | X |
+| `classification.source` | `classification_source` 저장값 | String | O |
+| `classification.confidence` | 추정 신뢰도 `0.0~1.0` | number | X |
+| `classification.category` | 분류 | String | O |
+| `classification.userConfirmed` | 사용자 확정 여부 | boolean | O |
+| `classification.reviewStatus` | `NONE` \| `NEEDS_REVIEW` \| `REVIEWED` | String | O |
+| `classification.version` | `classification_version` | number | O |
+| `snapshots[]` | 이 이벤트가 얼려진 Twin 버전들 | Array | O |
+| `snapshots[].twinVersionId` | 버전 공개 ID | String | O |
+| `snapshots[].versionNo` | 버전 번호 | number | O |
+| `snapshots[].frozenAt` | 복사 시각 | String | O |
+| `snapshots[].amount` · `category` · `flowStatus` | 그 버전에 얼려진 값 | — | O |
+| `snapshots[].classificationSource` · `classificationConfidence` · `userConfirmed` | 그 버전 시점의 감사 축 | — | X |
+
+```json
+{
+  "eventId": "cfe_01JC1",
+  "eventType": "BANK_TRANSACTION",
+  "flowStatus": "OBSERVED",
+  "direction": "OUT",
+  "amount": 2500000,
+  "occurredAt": "2026-09-05T09:12:00+09:00",
+  "createdAt": "2026-09-05T09:20:11+09:00",
+  "updatedAt": "2026-09-05T09:20:11+09:00",
+  "origin": {
+    "sourceType": "BANK",
+    "recordType": "BANK_TRANSACTION",
+    "dataSourceId": "ds_01JAV8",
+    "externalRecordId": "txn_88213",
+    "dedupBasis": "EXTERNAL_RECORD_ID",
+    "payloadLocation": "raw/2026/09/05/txn_88213.json",
+    "payloadHash": "9f2c...",
+    "receivedAt": "2026-09-05T09:20:10+09:00",
+    "occurredAt": "2026-09-05T09:12:00+09:00",
+    "recordStatus": "NORMALIZED"
+  },
+  "transformation": {
+    "normalizerId": "BANK_TRANSACTION",
+    "mappingVersion": 1
+  },
+  "classification": {
+    "source": "UNCLASSIFIED",
+    "category": "UNKNOWN",
+    "userConfirmed": false,
+    "reviewStatus": "NEEDS_REVIEW",
+    "version": 0
+  },
+  "snapshots": [
+    {
+      "twinVersionId": "snp_01JC9",
+      "versionNo": 18,
+      "frozenAt": "2026-09-05T10:00:00+09:00",
+      "amount": 2500000,
+      "category": "UNKNOWN",
+      "flowStatus": "OBSERVED",
+      "classificationSource": "UNCLASSIFIED",
+      "userConfirmed": false
+    }
+  ]
+}
+```
+
+### 3. 변환 규칙과 판
+
+`transformation` 의 두 값은 `cash_flow_event.event_metadata` JSONB 에서 옵니다. 키 이름과 허용값의 정본은 [field-mapping §0.2](../../integration/field-mapping.md)입니다.
+
+**이 값이 없는 이벤트가 있습니다.** BE-014 이전에 변환된 행과 사용자가 직접 등록한 예정(`BE-011`)입니다. backfill 하지 않습니다.
+
+그때 `transformation` 은 **키를 유지한 `null`** 입니다 (§6). 빈 객체 `{}` 는 내지 않습니다 — `{}` 를 내면 "있는데 비어 있다"와 "없다"가 섞입니다. 이 키는 `null` 이거나 값이 다 찬 객체 둘 중 하나입니다.
+
+정규 컬럼이 아니라 JSONB 키인 이유와, 나중에 컬럼으로 옮길 조건은 field-mapping §0.2 에 있습니다.
+
+### 4. 원본 없는 이벤트
+
+`origin` 이 **키를 유지한 `null`** 입니다 (§6). 사용자가 등록한 예정 수입·지출(`TX-07`)과 시나리오 이벤트는 `source_record` 없이 만들어집니다 (V9 부분 유니크의 대상 밖).
+
+### 4.1 `null` 두 개를 구분하는 법
+
+`origin` 과 `transformation` 이 둘 다 `null` 일 수 있어 받는 쪽이 헷갈릴 수 있습니다. **키마다 `null` 의 뜻이 하나로 정해져 있고**, 둘을 함께 보면 갈립니다.
+
+| `origin` | `transformation` | 뜻 |
+| --- | --- | --- |
+| 값 있음 | 값 있음 | BE-014 이후에 변환된 수집 이벤트 |
+| 값 있음 | `null` | 변환은 거쳤는데 **판을 모른다** — BE-014 이전에 변환된 행 |
+| `null` | `null` | **변환기를 거치지 않은 이벤트** — 사용자 등록 예정(`TX-07`)·시나리오 |
+| `null` | 값 있음 | 나오지 않습니다. 변환은 원본에서 시작합니다 |
+
+`origin` 이 `null` 인 것은 언제나 "원본 행이 없다" 하나입니다 — `cash_flow_event.source_record_id` 가 NULL 이라는 사실이고 추정이 아닙니다.
+
+### 5. 얼려진 감사 축
+
+`snapshots[]` 는 최근 버전부터 **최대 20건**입니다. 버전 수에 상한이 없어서 자동 갱신이 켜지면(`apseogage.twin.refresh.enabled`, BE-019) 한 이벤트가 수백 버전에 복사될 수 있습니다. 오래된 쪽을 자르는 이유는 "최근에 무엇이 바뀌었나"가 감사 질문이기 때문입니다.
+
+`snapshots[]` 는 `financial_twin_cash_flow` 에서 옵니다. 감사 축 넷은 두 마이그레이션이 나눠 넣습니다.
+
+| 컬럼 | 추가한 곳 |
+| --- | --- |
+| `source_record_id` · `user_confirmed` | V17 (`BE-020`, S15P21A308-259) |
+| `classification_source` · `classification_confidence` | V19 (`BE-014`) |
+
+`copyCashFlows` 가 복사 시점 값을 넷 다 얼립니다.
+
+**각 컬럼이 생기기 전 버전은 그 축이 NULL 입니다.** backfill 하지 않습니다 — 그 버전들의 당시 값을 복구할 근거가 없습니다. `BE-019`(V13·V14)와 `BE-006`(V16)이 같은 방식입니다.
+
+`amount` · `category` · `flowStatus` 는 이전 버전에도 있습니다. 그쪽은 `BE-018` 이 처음부터 얼렸습니다.
+
+### 6. 변환 실패 원본
+
+이벤트가 만들어지지 않은 원본은 이 계약으로 조회할 수 없습니다. 이벤트 ID 로 찾는 계약이기 때문입니다.
+
+변환에 실패한 원본은 `source_record.record_status = 'FAILED'` 로 남습니다. **그 값은 재시도를 멈추지 않습니다** — 미변환 판별 기준이 `record_status` 가 아니라 `cash_flow_event` 부재이기 때문입니다 (`OI-052`). 자세한 것은 field-mapping §0.3.
+
+### 7. 오류
+
+| 상태 | 사유 |
+| --- | --- |
+| `404 RESOURCE_NOT_FOUND` | 없는 `transactionId` · 타 사업장 |
+
+타 사업장의 이벤트도 `404` 입니다. `403` 으로 답하면 그 거래가 존재한다는 사실을 알려줍니다 (NFR-007).
+
+### 8. 체크리스트
+
+- [ ]  응답에 내부 PK(BIGINT)가 없는가
+- [ ]  계좌번호 원문이 없는가 (NFR-006)
+- [ ]  `origin` · `transformation` 이 없는 이벤트에서 **키가 남고 값이 `null`** 인가 (§6)
+- [ ]  그 둘이 빈 객체 `{}` 로 나오지 않는가
+- [ ]  감사 축 컬럼이 생기기 전 버전의 `snapshots[]` 감사 축이 NULL 인가
+- [ ]  **같은 사업장 다른 매장의 거래가 `404`** 인가 (§1 경로의 `storeId` 가 범위 조건이다)

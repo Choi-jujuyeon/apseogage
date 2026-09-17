@@ -54,6 +54,12 @@ public final class BankTransactionNormalizer implements CashFlowNormalizer<Norma
 		return SourceRecordType.BANK_TRANSACTION;
 	}
 
+	/** 매핑 정본은 field-mapping §3.2 다 (field-mapping §0.2). */
+	@Override
+	public NormalizationRule rule() {
+		return NormalizationRule.BANK_TRANSACTION;
+	}
+
 	@Override
 	public NormalizedCashFlow normalize(SourceRecordRef ref, NormalizedTransaction tx) {
 		if (ref.recordType() != SourceRecordType.BANK_TRANSACTION) {
