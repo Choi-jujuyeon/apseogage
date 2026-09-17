@@ -111,11 +111,15 @@ Import 트랜잭션 밖에 두는 이유는 셋이다 — 이미 쌓인 원본�
 | --- | --- | --- |
 | `event_type` / `eventType` | `BANK_TRANSACTION` `POS_SALE` `SETTLEMENT` `PAYROLL` `RENT` `UTILITY` `MATERIAL` `LOAN_REPAYMENT` `TAX` `EQUIPMENT` `INTERNAL_TRANSFER` `OWNER_INJECTION` `OWNER_WITHDRAWAL` `USER_PLANNED` | `SALES` `SETTLEMENT` `EXPENSE` `TRANSFER` |
 | `source_type` / `sourceType` | `BANK` `POS` `SETTLEMENT_FILE` `LOAN` `USER` `SCENARIO` | `BANK_ACCOUNT` `POS` `CARD_SETTLEMENT` `DELIVERY_SETTLEMENT` `USER_INPUT` |
-| `classification_source` / `classificationSource` | `USER` `RULE` `AI` `UNCLASSIFIED` | `USER_INPUT` `MERCHANT_RULE` `AI_INTERPRETED` `FINANCIAL_DATA` |
+| `classification_source` / `classificationSource` | `USER` `RULE` `AI` `UNCLASSIFIED` | `USER_INPUT` `MERCHANT_RULE` `AI_INTERPRETED` `FINANCIAL_DATA` `UNCLASSIFIED` |
 
-`classification_source` 는 대응이 성립하지 않는다. **저장에 두 어휘가 섞여 있다** — TX-02 구현이 `USER_INPUT` 을 저장하고 변환은 `UNCLASSIFIED` 를 저장한다 (OI-049). 저장의 `UNCLASSIFIED` 에 해당하는
-응답값이 없는데, 계좌 원본은 변환 직후 전부 미분류다. 임의로 다른 값에 끼워 맞추지 않는다 —
-분류하지 않은 것을 분류했다고 말하는 셈이 된다. 결정 대기(OI).
+**저장에 두 어휘가 섞여 있다** — TX-02 구현이 `USER_INPUT` 을 저장하고 변환은 `UNCLASSIFIED` 를 저장한다 (OI-049).
+계좌 원본은 변환 직후 전부 미분류이므로, 응답값이 없으면 목록에 미분류 거래가 한 건만 있어도 응답을 만들 수 없다.
+
+**결정 (2026-09-17)** — 응답 어휘에 `UNCLASSIFIED` 를 더한다. 임의로 다른 값에 끼워 맞추지 않는다 —
+분류하지 않은 것을 분류했다고 말하는 셈이 된다. **TX-01 조회 변환 한 곳이 저장 어휘 두 갈래를 모두 읽는다**:
+`USER` `USER_INPUT` → `USER_INPUT` · `RULE` `MERCHANT_RULE` → `MERCHANT_RULE` · `AI` → `AI_INTERPRETED` ·
+`UNCLASSIFIED` → `UNCLASSIFIED`. 저장 어휘 자체의 통일과 `CHECK` 추가는 이 결정에 포함되지 않는다 (OI-049 후속).
 
 `flow_status` 와 `category` 는 어휘가 같아 변환이 없다.
 
@@ -156,13 +160,68 @@ POS 스윕은 실행 인스턴스별로 마지막 시도 ID와 순회 시작 시
 순회 위치는 메모리 상태로, 재기동하면 처음부터 다시 읽는다. 중복은 기존 DB 유니크로 방어하며
 별도의 영속 재시도 큐·완료 시각 보장은 추가하지 않는다.
 
-### 5. 미정
+### 5. 결정된 항목 (2026-09-17)
+
+계약 담당 박상은. 검토는 `API_WORK_ASSIGNMENT.md` §4-2 대로 소비 FE · 구현 BE · 데이터 소유가 한다.
+**상태는 `REVIEW` 를 유지한다** — 합의가 끝난 계약만 MR 에서 `READY` 로 바꾼다 (§4-5).
+
+| 항목 | 결정 | 근거 |
+| --- | --- | --- |
+| `sourceId` | `source_record.external_record_id` 를 그대로 낸다. 필수 `O` → `X` 로 내린다 | `public_id` 신설은 마이그레이션·백필·`PublicId.Prefix` 5개 복제본 갱신을 부른다. 어느 안을 골라도 항상 채워지지 않는다 — 아래 참조 (OI-050) |
+| `classificationSource` | 응답 어휘에 `UNCLASSIFIED` 를 더한다 (3절) | 계좌 원본이 변환 직후 전부 미분류라, 없으면 목록 응답 자체가 성립하지 않는다 (OI-049) |
+| `matchCondition.counterparty` (TX-05) | 필수 `O` → `X` 로 내린다 | 구현이 `MaskingRules.personName(null)` 로 `null` 을 내리고 있어 계약이 실제와 달랐다 |
+| `counterparty_name_normalized` | 최소 무손실 정규화 v1(NFKC · 앞뒤 공백 제거 · 연속 공백 축약)을 공용 유틸 한 곳에 둔다. 소급 백필은 하지 않는다 | 강한 규칙은 과결합이 `ux_classification_rule_active_merchant` 유니크 충돌로 나타나고, 되돌리려면 저장된 규칙 문자열까지 고쳐야 한다 (OI-053) |
+
+**`sourceId` 의 의미** — 제공자가 준 원본 거래 식별자이며 **우리가 발급한 공개 식별자가 아니다.**
+원본 추적 표시 전용이고 이 값으로 API 를 다시 호출하지 않는다. 공통 규약의 `{접두어}_{ULID}` 형식을
+따르지 않는 예외다 ([API 공통 규약](../common.md#5-데이터-표기-규약)). 값이 없을 수 있는 이유는 셋이다 —
+`cash_flow_event.source_record_id` 가 NULL 허용, 사용자 예정 항목·시나리오 이벤트는 원본 자체가 없음,
+파일 원본은 `external_record_id` 가 비고 `source_fingerprint` 로만 식별될 수 있음.
+**공개 식별자로의 전환은 값의 성격이 바뀌는 의미 변경이므로 별도 전환 계약에서 다룬다** (OI 신규).
+
+**`counterparty_name_normalized` 의 적용 범위** — 정규화 규칙만으로는 일괄 적용이 살아나지 않는다.
+계좌 어댑터가 `counterparty_name` 자체를 `null` 로 주기 때문이다 (FR-DATA-006 — 적요에서 상대방을 추측하지 않는다).
+**MOCK 시드는 `counterpartyName` 을 채운 새 버전(`seedVersion` 1.1.0)으로 진행한다** — 기존 1.0.0 은 보존한다.
+실 SSAFY 금융망 경로는 적요 추출 여부에 달려 있어 이 결정의 범위 밖이다.
+
+### 5-1. 미결
 
 | 항목 | 내용 |
 | --- | --- |
-| `sourceId` | TX-01 의 필수 응답 필드인데 `source_record` 에 `public_id` 컬럼이 없다. 제공자 거래 ID 를 그대로 낼지, 공개 식별자를 신설할지 미정 |
-| `classificationSource` | 미분류 상태를 담을 응답값이 없다 (3절) |
-| `counterparty_name_normalized` | 정규화 규칙이 정의돼 있지 않다. `classification_rule.merchant_name_normalized` 와 같은 문자열이 나와야 매칭되므로 사용자 규칙을 만드는 쪽이 정해야 한다. 값이 없는 동안 반복 탐지가 이 거래들을 제외하고, TX-02 의 같은 거래처 일괄 적용도 계좌 거래에서는 단건으로만 동작한다 (OI-053) |
+| `twinVersion` 의 의미 | 아래 |
+
+**`twinVersion`** (TX-01) — 계약은 "반영된 Twin 버전"이다. 조회 경로는
+`financial_twin_cash_flow`(`twin_version_id` ↔ `source_cash_flow_event_id`)로 존재한다.
+그러나 **포함 이력만으로는 현재 분류 변경의 반영 완료를 판단할 수 없다.**
+
+- 분류 변경 후 재생성 전에도 **이전 버전이 조회된다**
+- **분석 제외가 정상 반영되면 새 버전에 그 거래가 없다** — 성공과 실패가 같은 모양이 된다
+
+| 안 | 내용 |
+| --- | --- |
+| **A** | 해당 범위에서 거래가 **마지막으로 포함된 버전**(거래별 `MAX(version_no)`). **완료 여부 표시 용도로 쓰지 않는다.** 현재 변경의 반영 여부는 별도로 검증한다 |
+| **B** | **현재 변경까지 반영된 버전.** 이 의미로 가려면 분류 변경·제외를 확인할 근거를 계약에 추가해야 한다 |
+
+**안을 고르면 `필수` 열도 함께 정해진다** — A 는 아직 어느 버전에도 포함되지 않은 거래가 `null` 이므로
+`O` → `X` 로 내려야 하고(6절의 키 포함 규칙을 함께 적용한다), B 는 `O` 를 유지한다.
+지금 TX-01 응답표는 `O` 인 채로 두었다.
+
+합의 전까지 `REVIEW` 를 유지한다. 검증(분류 변경 후 재생성 전·후, 분석 제외 반영)은 인수 구현 Spec 에서 다룬다.
+
+### 6. 응답의 `null` 표기
+
+`financial-service` 와 `gateway-api` 는 둘 다 `spring.jackson.default-property-inclusion: non_null` 이다.
+그대로 두면 `null` 필드가 **키째로 빠진다** — 문서는 `null`, JSON 은 키 없음, 생성된 타입은 optional 이 되어 셋이 어긋난다.
+
+**TX 응답은 키를 항상 포함하고 값을 `null` 로 낸다.**
+
+- 응답 DTO 에 `@JsonInclude(JsonInclude.Include.ALWAYS)` 를 명시한다 (`DiagnosticsSummaryResponse` 선례).
+  `Map` 으로 조립하는 응답은 `TwinViewService.NullableFields` 선례를 쓴다
+- **Gateway 에서 DTO 를 다시 만드는 지점도 같이 해야 한다** — 통과만 시키는 것이 아니다
+- OpenAPI 는 `nullable: true` + `required` 포함으로 적어 생성 타입이 optional(`?`)이 아니라 `T | null` 이 되게 한다
+- 계약 테스트로 고정한다
+
+대상 — `sourceId` · `matchCondition.counterparty` · 그 밖에 `필수` 열이 `X` 인 응답 필드.
 
 ---
 
@@ -243,13 +302,13 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | counterparty | 거래 상대방 (마스킹 적용) | String | X | `김○○` |
 | memo | 적요 | String | X | `이체` |
 | sourceType | 출처. `BANK_ACCOUNT` \| `POS` \| `CARD_SETTLEMENT` \| `DELIVERY_SETTLEMENT` \| `USER_INPUT` | String(ENUM) | O | `BANK_ACCOUNT` |
-| sourceId | 원본 식별자 | String | O | `txn_88213` |
+| sourceId | 원본 식별자. 제공자가 준 원본 거래 ID 이며 우리가 발급한 공개 식별자가 아니다. `{접두어}_{ULID}` 형식을 따르지 않는다. **원본 이벤트가 있을 때만 값이 있다** (5절) | String | X | `"88213"` |
 | recurringPatternId | 연결된 반복 패턴 | String | X | `rp_01JC9` |
 | confidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 UNKNOWN. 0.0~1.0 | number | X | 0.91 |
-| classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` \| `FINANCIAL_DATA` | String(ENUM) | O | `MERCHANT_RULE` |
+| classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` \| `FINANCIAL_DATA` \| `UNCLASSIFIED` | String(ENUM) | O | `MERCHANT_RULE` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
 | excluded | 분석 제외 여부 | boolean | O | false |
-| twinVersion | 반영된 Twin 버전 | number | O | 18 |
+| twinVersion | 반영된 Twin 버전. **의미 미결 — 5-1절** | number | O | 18 |
 | summary.totalIn | 기간 총 유입(원) | number | O | 18420000 |
 | summary.totalOut | 기간 총 유출(원) | number | O | 15980000 |
 | summary.unclassifiedCount | 미분류 건수 | number | O | 23 |
@@ -269,7 +328,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
       "counterparty": "김○○",
       "memo": "이체",
       "sourceType": "BANK_ACCOUNT",
-      "sourceId": "txn_88213",
+      "sourceId": "88213",
       "recurringPatternId": "rp_01JC9",
       "confidence": 0.91,
       "classificationSource": "MERCHANT_RULE",
@@ -335,6 +394,8 @@ GET /stores/{storeId}/transactions
 
 - [ ]  조회 성공 → `200`
 - [ ]  from > to, 기간 24개월 초과 → `400` `INVALID_DATE_RANGE`
+- [ ]  미분류 거래가 `classificationSource: "UNCLASSIFIED"` 로 내려가는가 (계좌 원본은 변환 직후 전부 미분류다)
+- [ ]  원본이 없는 이벤트(사용자 예정·시나리오)도 `200` 이고 `sourceId` 가 **키째 빠지지 않고 `null`** 로 오는가 (6절)
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
@@ -855,7 +916,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | appliedScope | 실제 적용될 범위 | String(ENUM) | O | `SAME_MERCHANT` |
-| matchCondition.counterparty | 대상 거래처 (마스킹 규칙 적용) | String | O | `박○○` |
+| matchCondition.counterparty | 대상 거래처 (마스킹 규칙 적용). **거래처가 없으면 `null` 이고 이때 `appliedScope` 는 `THIS_ONLY` 다** | String | X | `박○○` |
 | matchCondition.direction | 방향. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
 | matchCondition.storeId | 매장 ID. 매장 경계를 넘지 않는다 | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
 | matchCondition.periodFrom | 대상 기간 시작. 전체면 `null` | String | X | `2026-03-01` |
@@ -930,6 +991,7 @@ PATCH .../transactions/{transactionId}   { "scopeToken": "..." }
 - [ ]  대상 조건(거래처·방향·매장·기간)과 건수·표본이 함께 오는가
 - [ ]  `scopeToken`이 있는가
 - [ ]  `THIS_ONLY`면 건수가 1인가
+- [ ]  거래처가 없는 거래는 `appliedScope: "THIS_ONLY"` 이고 `matchCondition.counterparty` 가 **키째 빠지지 않고 `null`** 로 오는가 (저장 계약 6절)
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
 - [ ]  급여성 거래처가 마스킹되는가
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
