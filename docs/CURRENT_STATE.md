@@ -1,5 +1,14 @@
 # 현재 개발 기준
 
+## 2026-09-17 · S15P21A308-437 / FE-022-1 Develop 통합·발행
+
+사용자 승인으로 구현을 보존하고 Develop `99178d20`을 로컬 병합했다.
+상태 문서의 437·450 이력을 함께 보존했고 제품 코드 충돌은 없었다.
+통합 후 Financial 70건, Gateway/OpenAPI 35건, FE 938건 및 타입·린트·빌드 통과.
+DS 공개 경로의 프런트 생성 타입도 갱신했다. 기존 lint 경고 4건/번들 안내 유지.
+구현·검증 문서를 작업 브랜치에 발행한다. 실제 공급자·전체 E2E·원격 CI는 미검증이며
+MR 생성·병합·Jira Done은 수행하지 않는다. 아래 미발행 기록은 이전 시점의 이력이다.
+
 ## 2026-09-17 · S15P21A308-437 / FE-022-1 발행 준비 재검증
 
 기존 DS-01·03·05 구현을 보존하고 이번에 Gateway 13건, Financial 68건, FE 800건을 통과했다.
@@ -20,6 +29,25 @@ DS-05 후 프런트 전체 **67파일·800건**, 타입 검사·빌드 통과. �
 실제 금융기관·POS 연결 검증은 아니다. DS-02·04·06~08 및 SYNC/POS 쓰기는 이번 범위에서 제외한다.
 계약 REVIEW·고정 아키텍처·DB를 변경하지 않았다. 커밋·푸시·Jira 상태 변경은 하지 않았다.
 상세는 [검증 기록](reviews/2026-09-17-mypage-datasource-integration-verification.md)을 따른다.
+
+## 2026-09-17 · S15P21A308-450 / TX-01~05 실제 거래 검토 연결
+
+- 사용자 승인으로 TX-01 종류 코드를 저장 어휘 그대로 공개하고 한글 표시한다.
+  category12와 TX-02~05 승인 정책을 유지했다. FR-NORM-001·002·008·009·010·011 / FR-DATA-013 범위다.
+- Financial 거래 목록, Gateway 공개 TX-01~05, FE `#transaction-review`를 연결했다.
+  일괄 대상 확인·변경한 축만 저장·규칙 되돌리기·페이지 이동·제외 거래 포함·범위 전환 오류 처리를 구현했다.
+  REC 화면과 고정 아키텍처는 보존했다. 이전 449의 TX-01 REVIEW 기록은 당시 이력이다.
+- 이번 검증: Financial 79건, Gateway 21건 및 OpenAPI 1건, FE 전체 803건 통과.
+  타입·린트·빌드 통과. 마지막 표시 정리 후 집중 53건도 통과했다(합산하지 않음).
+- 실제 Auth/Gateway/Financial + 일회용 PostgreSQL/Redis HTTP 70개 assertion,
+  브라우저 실제 로그인·일괄 2건 저장·규칙 되돌리기까지 확인했다.
+- 커밋 전 추가 검증: Financial **80건**, FE **803건**과 타입·린트·빌드 통과.
+  분류·제외·복원 후 새 Twin의 Snapshot·진단·부분 기본 예상 반영과 과거 버전 보존을 확인했다.
+- **Seed1.1.0 인수는 미완료**다. 최신 Develop `6dd16f22`에도 1.0.0만 있다.
+  사용자 승인에 따라 이 제한을 명시하고 구현·검증 문서를 발행한다.
+  공개 비동기 Worker 전체 E2E·Engine/AI 소비는 미검증이며 자동 실행·Jira Done·MR 변경은 하지 않는다.
+- 근거: [450 검증 기록](verification/2026-09-17-transaction-public-integration-450.md),
+  [Spec](specs/2026-09-17-transaction-public-integration-450.md).
 
 ## 2026-09-17 · 449 TX 계약 확정 및 인수 범위
 
@@ -1911,3 +1939,106 @@ OI-056~061 여섯을 등록했다. 공유 DB 에 직접 적용하거나 MR 을 �
 (`apseogage.twin.refresh.enabled`)가 BE-019 결정으로 꺼져 있다.
 
 공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은 아니다.
+
+## 2026-09-16 · S15P21A308-265 / BE-014 원본 출처·신뢰도·정규화 감사 추적
+
+브랜치 `feature/be-normalization-audit-trail-S15P21A308-265`, 기준 `origin/Develop` `f31c61ad`.
+정규화 이벤트에서 원본·변환 규칙·분류 근거를 역추적하는 경로가 생겼다. `tx.md` 에 TX-10,
+`internal/financial.md` 에 FIN-I28 을 정의했다.
+
+"변환 규칙" 을 둘로 갈랐다. 어떤 매핑을 탔는가와 그 매핑의 어느 판인가다. `field-mapping`
+§3.2·§7.1·§8.1 이 각각 한 변환기의 매핑 정본이고, 그 판을 `normalizerId`·`mappingVersion`
+두 값으로 남긴다. 저장 위치는 `cash_flow_event.event_metadata` JSONB 이며 키 이름의 정본은
+field-mapping §0.2 다. 정규 컬럼을 쓰지 않은 이유는 이 값을 조건으로 걸어 행을 찾는 요구가
+아직 없어서다 — 같은 자리에 `derivedOccurredAt`·`assumptionVersion` 이 이미 있다. 요구가
+생기면 컬럼으로 옮기고 기존 행은 JSONB 에서 읽어 채운다.
+
+찍는 것은 `CashFlowEventWriter` 한 곳이다. 변환기가 직접 넣게 하면 키 이름이 흩어지고
+새 변환기를 붙이는 사람이 빠뜨린다. `CashFlowNormalizer.rule()` 을 기본 구현 없이 뒀다.
+
+변환 실패 원본을 `source_record.record_status = 'FAILED'` 로 남긴다. BE-013 은 이 값을 쓰지
+않고 `RECEIVED` 로 뒀는데, 그 근거로 적었던 "수집 실패 쪽 의미로 쓰이고 있다" 는 코드로
+확인되지 않았다 — 서비스 전체에서 그 값을 쓰는 곳이 없었다. `FAILED` 가 재시도를 멈추지
+않는다는 것을 V19 주석·리포지터리 javadoc·field-mapping §0.3·OI-052 네 곳에 적었다.
+미변환 판별은 `record_status` 가 아니라 `cash_flow_event` 부재이고(OI-052) `markNormalized`
+조건을 `IN ('RECEIVED','FAILED')` 로 넓혔다. 사유는 로그에만 남는다.
+
+감사 축 넷(`source_record_id`·`classification_source`·`classification_confidence`·
+`user_confirmed`)을 Twin 버전에 고정하고 `copyCashFlows` 가 함께 복사한다. 계산값은 BE-018 이
+이미 얼렸지만 그 값의 근거는 얼려지지 않아, 과거 버전에서 "그때 그 분류가 사용자 확정이었나
+추정이었나" 를 답할 수 없었다. BE-019 소유 테이블이지만 그 티켓이 머지돼 더 넣을 수 없어
+사용자 승인을 받고 여기서 더했다 — BE-006 의 V16 과 같은 경로다.
+기존 버전은 NULL 이고 backfill 하지 않는다. V13·V14·V16 이 같은 방식이다.
+
+넷 중 둘은 BE-020(V17)이 이미 넣었다. 259 가 `financial_twin_cash_flow` 에
+`source_record_id`·`user_confirmed` 를 더하고 `copyCashFlows` 가 채우므로 V19 는 남은
+`classification_source`·`classification_confidence` 둘만 더하고 그 둘에는 `COMMENT` 만 붙인다.
+259 가 주석을 달지 않아 그대로 두면 다음 사람이 그 컬럼의 용도를 알 수 없다.
+
+TX-10 은 `origin`·`transformation` 을 통째로 뺄 수 있다. 각각 원본 없는 이벤트(BE-011)와
+BE-014 이전 변환 행이다. 빈 객체를 내면 "모른다" 와 "없다" 가 섞인다. 스냅샷은 최근 버전부터
+20건까지 낸다. 내부 PK 를 내지 않고 연결은 `data_source.public_id`, Twin 버전은
+`financial_twin_version.public_id` 로 나간다.
+
+완료 기준은 부분 충족이다. 이벤트 상세·원본 역추적·사용자 확인 여부·변환 규칙과 판·변환 실패
+보존은 충족이고, 재정규화 비파괴(`ON CONFLICT DO NOTHING`)와 과거 실행 입력 Snapshot 은
+이미 닫혀 있었다. **추정 신뢰도는 닫지 못한다** — 낼 자리는 만들었지만 값을 채우는 것은
+AI-007 이다. 분류 근거(`classification_evidence`)도 형태가 정해진 적이 없어 내지 않았고
+OI-064 로 등록했다.
+
+`api-spec/README.md` §7 의 계획 수치가 실제 등록 행보다 3건 적었다. TX-10 을 더하면서 다시
+세어 132·116 으로 맞추고 경위를 각주로 남겼다. `endpoints/README.md` 의 카테고리 표도 tx.md 행이
+실제와 달라 이번에 만진 행만 고쳤다.
+
+OI-064 하나를 등록하고 OI-052 에 덧붙였다. 처음에는 OI-062 였는데 S15P21A308-449 가 그 번호와
+OI-063 을 먼저 가져가 밀었다. 공유 DB 에 직접 적용하거나 MR 을 병합·배포한 것은
+아니다.
+
+## 2026-09-16 · S15P21A308-235 / BE-005 계좌 거래 증분 동기화·중복 방지
+
+브랜치 `feature/be-account-incremental-sync-S15P21A308-235`, 기준 `origin/Develop` `f31c61ad`.
+
+**착수 조사에서 상세 동작과 처리·권한·예외가 이미 구현돼 있는 것으로 나왔다.** 증분 범위
+계산(`CollectionRange.incremental`), 수집 지점 없는 소스 제외(`SyncJobIntake.resolveTargets`),
+외부 식별자 기준 멱등 저장(`source_record_external_record_uq`), OI-024 부분 수집 시
+`collection_end_at` 미전진이 전부 BE-004-2 때 들어가 있었다.
+
+**없던 것은 그것을 고정하는 테스트였다.** 기준선 1,624건 중 `CollectionRange.incremental` 을
+부르는 테스트가 0건이고, 접수의 `INCREMENTAL` 필터를 보는 테스트도, 워커가 증분 Job 을 돌린
+테스트도 없었다. `SyncType.INCREMENTAL` 을 참조하는 운영 코드가 `SyncJobIntake` 한 곳뿐이라
+그 필터가 지워져도 빌드가 통과한다. `SyncJobWorkerTest` 가 없어 "아무도 계좌 행을 만들지
+않는다" 를 로컬 구동에서야 알았던 것과 같은 자리다. `IncrementalSyncTest` 여덟 건이 그 경로를
+끝까지 실행한다.
+
+완료 기준의 "현금흐름 **합계**" 를 보는 단언도 없었다. 기존 테스트는 건수만 봤다. 건수가
+같으면 합계도 같은 것이 사실이지만 완료 기준이 둘을 따로 적고 있다.
+
+V20 이 `financial_account.opened_at DATE` 를 더해 OI-029 를 닫는다. 값은 이미 들어오고
+있었다 — `SsafyFinancialAccountAdapter` 의 `accountCreatedDate` 와 Seed fixture 가 둘 다
+`NormalizedAccount.openedAt` 을 채우는데 저장할 자리가 없어 버려졌다. 지금까지 DS-01 이
+**계좌가 아직 없던 기간을 `PROVIDER_LIMIT`("제공자가 주지 않았다")으로 표시**했고, 사용자는
+고칠 것이 없는 문제를 두고 연결을 의심하게 된다. `GapReason.NO_SOURCE_DATA` 가 그 구간을
+가져간다. `ds.md` 는 고치지 않았다 — 세 사유가 처음부터 계약에 있었고 구현이 따라간 것이다.
+
+기존 계좌 행은 NULL 이고 backfill 하지 않는다. 마이그레이션이 채울 값이 DB 안에 없고
+마이그레이션에서 제공자를 부르지 않는다. 대신 다음 수집이 `opened_at IS NULL` 인 행에만
+채운다(`recordOpenedAt`). 그래서 `NO_SOURCE_DATA` 는 해당 소스를 한 번 더 수집한 뒤부터
+나온다. 개설일을 모르는 계좌가 하나라도 섞인 소스는 이 사유를 내지 않는다 — 아는 계좌만 보고
+경계를 잡으면 모르는 계좌가 더 오래된 경우 자료가 있을 수 있는 기간을 "계좌가 없었다" 로
+단정한다.
+
+**증분 트리거는 범위 밖으로 뒀다 (OI-065).** 증분 Job 을 만드는 주체가 없다 —
+`QueuedSyncDispatchScheduler` 는 이미 `QUEUED` 인 Job 만 집어간다. 계약이 주체와 주기를
+정하지 않았고(`ds.md` DS-04 의 `nextAction` 이 유일한 규정이며 그것은 클라이언트가 건다),
+스케줄러를 만들면 주기 값이 근거 없는 임의 기본값이 되면서 제공자 호출 한도와 409 정책까지
+그 값에 딸려 온다.
+
+`sync.md` §3.1 의 upsert 와 구현의 불일치를 OI-066 로 등록했다. 계약은 "취소·정정 필드는
+최신 제공자 버전으로 갱신한다" 인데 구현은 INSERT 전용이고, 갱신할 값이 포트에도 제공자
+응답에도 없다. `source_record.record_status` 의 Reconciliation 네 값이 어디서도 쓰이지 않는
+것도 같은 자리다 — BE-014 직전의 `FAILED` 와 같은 상태다.
+
+OI-065·OI-066 을 등록하고 OI-029 를 닫았다. 처음에는 V18·OI-063·OI-064 였는데
+S15P21A308-259(V18) · S15P21A308-265(V19·OI-064) · S15P21A308-449(OI-062·063)가 그 번호를
+먼저 가져가 밀었다. 공유 DB 에 직접 적용하거나 MR 을 병합·배포한
+것은 아니다.

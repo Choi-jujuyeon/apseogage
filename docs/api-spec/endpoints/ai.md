@@ -1933,7 +1933,7 @@ GET .../simulation-results/{simulationResultId}
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
 | answer | 답변 본문. 검증 실패로 폐기되면 null | string |
-| answerStatus | 교차검증 결과. `VERIFIED` / `DISCARDED` / `UNAVAILABLE` | enum |
+| answerStatus | 교차검증 결과. `VERIFIED` / `DISCARDED` / `UNAVAILABLE`. 대화 답변은 항상 `VERIFIED`이고 `metrics`가 비어 있다 | enum |
 | metrics | 답변 숫자 요약. 숫자가 없으면 빈 배열 | array&lt;object&gt; |
 | metrics[].code / label | 안정적인 지표 코드와 표시 이름 | string |
 | metrics[].value / unit | Tool에서 검증한 값과 `KRW` / `PERCENT` / `COUNT` / `DAYS` | number / enum |
@@ -2027,6 +2027,30 @@ GET .../simulation-results/{simulationResultId}
 | **합계 예산** | **40초** |
 
 **전체** 예산을 초과하면 `503 AI_UNAVAILABLE`에 `Retry-After`를 붙여 반환한다. 부분 결과를 억지로 만들지 않는다.
+
+#### 대화 답변 — 근거 데이터를 쓰지 않는 답 (`S15P21A308-453`)
+
+`AI-11`은 답변을 두 종류로 만든다.
+
+| | **데이터 답변** | **대화 답변** |
+| --- | --- | --- |
+| 예 | "저번달 매출은?" | "안녕하세요", "뭘 도와줄 수 있어?" |
+| `metrics`·`sources` | 조회 결과 | **빈 배열** |
+| 검증 | 숫자가 `metrics`와 다르면 폐기 | **숫자·날짜가 하나라도 있으면 폐기** |
+| `answerStatus` | `VERIFIED` / `DISCARDED` / `UNAVAILABLE` | `VERIFIED` |
+
+**판정 방향이 반대다.** 대화 답변은 아무것도 조회하지 않았으므로 문장에 나타난 금액·날짜는 전부 지어낸 것이다. 그래서 숫자를 한 글자도 쓰지 않는 것이 이 종류의 정의이자 안전장치다 — 금액을 말할 수 없으면 금융 판단을 할 수 없다 (`CLAUDE.md` §7). 수치 없는 판단("안전합니다")도 같은 이유로 막는다.
+
+> [!IMPORTANT]
+> **데이터 답변의 "숫자 없는 문장은 통과시키지 않는다" 규칙은 그대로다.** 대화 답변은 그 규칙의 예외가 아니라 다른 종류의 답변이다. `VerificationResult.passed()`는 바뀌지 않았다.
+
+**새 `answerStatus` 값을 만들지 않는다.** 화면이 하는 일이 같다 — 본문을 그리고 후속 질문을 보여 준다 (`OQ-016`이 두 API의 상태값을 일부러 통일한 것과 같은 이유). `metrics`가 비어 있다는 사실로 구분할 수 있다.
+
+**"무엇을 도와줄 수 있는지"는 서버가 답한다.** 내용은 `capabilities[]`에서 나오고 LLM은 문장만 만든다. 모델에게 맡기면 없는 기능을 지어내고, 사장님은 그 말을 믿고 헛걸음한다. 쓸 수 있는 근거가 바뀌면 답도 따라 바뀐다.
+
+**분류는 `AI-I01`이 한다.** 같은 호출에 필드 하나가 늘 뿐이라 추가 비용이 없다. **애매하면 데이터 답변으로 기울인다** — 손해가 비대칭이기 때문이다. 데이터로 잘못 분류하면 지금까지의 동작과 같지만, 반대로 잘못 가면 근거 없이 판단을 말하게 된다. `"이번 달 괜찮아?"`는 대화가 아니라 데이터다.
+
+**LLM이 실패해도 답한다.** 같은 재료로 서버가 템플릿 문장을 만든다. 인사에 실패하는 챗봇은 고장 난 것으로 보인다.
 
 다만 LLM 단계만 실패·초과하고 예산이 남아 있으면 `200` + `answerStatus=UNAVAILABLE`로 **조회한 수치는 돌려준다** (`OQ-016`). 수치는 이미 손에 있으므로 버릴 이유가 없다.
 
@@ -2500,13 +2524,30 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 
 요청 본문 없음.
 
+#### `scenarioId`를 주지 않으면 — 기준 계획 자동 선택 (`S15P21A308-451`)
+
+서버가 그 사업장·매장의 **기준 계획**을 대신 고른다. 순서는 이렇다.
+
+1. `ACTIVE` 계획. `scenario_one_active_uq`가 사업장마다 하나로 강제하므로 고를 여지가 없다 — 사용자가 "지금 가고 있는 계획"으로 설정한 바로 그것이다.
+2. 없으면 가장 최근에 갱신된 `SAVED` 계획.
+3. 그것도 없으면 `scenario`는 `null`이고 계획 근거 없이 답한다. **오류가 아니다** — 지정한 계획을 못 찾는 `404`와 구분한다.
+
+`DRAFT`와 `ARCHIVED`는 고르지 않는다. 입력이 덜 찬 초안의 계산 결과를 근거로 삼을 수 없고, 사용자가 치워 둔 계획을 되살려 답할 이유도 없다.
+
+> [!IMPORTANT]
+> **왜 기본값을 두는가.** 시나리오 목록 공개 경로(`SCN-01`)가 없어 화면이 `scenarioId`를 구할 방법이 없었다. 그 결과 `PLAN_RESULT_READ`가 항상 `NO_DATA_AVAILABLE`이었고 계획 질문이 구조적으로 불가능했다.
+>
+> **화면은 고른 계획을 반드시 표시한다.** 응답의 `scenario.name`이 그 값이다. 어느 계획을 기준으로 답했는지 보이지 않으면 사용자가 다른 계획의 숫자를 자기 계획으로 읽는다. 자동 선택을 허용하는 조건이 이 표시다.
+>
+> `AI-11`은 이 기본값을 쓰지 않는다 — 화면이 `AI-14`가 돌려준 `scenario.scenarioId`를 그대로 실어 보낸다. 두 곳에서 각각 고르면 답변의 기준과 화면의 표시가 어긋날 수 있다.
+
 ### 2. Response — 200 OK
 
 | 필드 | 설명 | 타입 |
 | --- | --- | --- |
 | retention | 대화 보관 정책. 항상 `SESSION_ONLY` | enum |
 | retentionNotice | 화면이 질문 전에 표시할 안내 문구 | string |
-| scenario | 기준으로 삼은 계획 ID·이름. `scenarioId`를 주지 않았으면 null | object |
+| scenario | 기준으로 삼은 계획 ID·이름. `scenarioId`를 주지 않으면 서버가 고른 기준 계획이며, 고를 것이 없으면 null | object |
 | basis | Twin·Scenario 버전, 기준 시각, 최신 대비 오래됨 여부 | object |
 | basis.twinVersion / scenarioVersion | 확정 기준 버전 | number |
 | basis.asOf | 데이터 기준 시각 | datetime |
@@ -2527,10 +2568,11 @@ Query: `scenarioId` (선택). 계획을 기준으로 물어볼 때 그 계획의
 의미가 성립하는 유일한 읽기는 **기준 전체(Twin + Scenario)가 최신 Twin보다 오래됐는가**다.
 
 ```
-stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버전 < 최신 Twin 버전)
+stale = (기준 계획이 있고) && (그 계획이 계산에 쓴 Twin 버전 < 최신 Twin 버전)
 ```
 
-- `scenarioId`를 주지 않으면 기준이 곧 최신이므로 항상 `false`다.
+- 기준 계획은 호출자가 지정한 것이거나 서버가 자동 선택한 것이다 — 자동 선택된 계획도 오래될 수 있으므로 판정 대상에 똑같이 들어간다 (`S15P21A308-451`).
+- 계획이 하나도 없으면 기준이 곧 최신이므로 항상 `false`다.
 - 계획이 참조하는 Twin을 확인할 수 없으면(삭제 등) `false`다 — **모르는 것을 "오래됐다"로 기울이지 않는다.** 그러면 사용자가 멀쩡한 계획을 다시 계산한다.
 
 `stale=true`는 "이 계획의 숫자가 오래된 자료로 계산됐다"는 뜻이며, 화면은 `RES-04` 재평가로 유도한다.
@@ -2543,8 +2585,8 @@ stale = (scenarioId 를 지정했고) && (그 계획이 계산에 쓴 Twin 버�
 | --- | --- | --- | --- |
 | `STORE_FINANCIAL_READ` | Financial 연동됨 | `AVAILABLE` | `null` |
 | `STORE_FINANCIAL_READ` | Financial 미연동 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
-| `PLAN_RESULT_READ` | `scenarioId` 지정 + 계획 존재 | `AVAILABLE` | `null` |
-| `PLAN_RESULT_READ` | `scenarioId` 미지정 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
+| `PLAN_RESULT_READ` | 계획 지정 또는 기준 계획 자동 선택됨 | `AVAILABLE` | `null` |
+| `PLAN_RESULT_READ` | 지정도 없고 고를 계획도 없음 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
 | `COMMERCIAL_AREA_READ` | Adapter 있음 (**현재 상태**) | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
 | `COMMERCIAL_AREA_READ` | Adapter 없음 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
 

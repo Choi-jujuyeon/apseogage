@@ -59,3 +59,21 @@ DS-02·04·06~08 및 SYNC/POS 쓰기 연결은 이번 범위가 아니다. OI-03
 - MR 제목·본문 초안은 저장소 밖 `.codex-tmp/MR-S15P21A308-437.md`에 준비했다.
   DS-02·04·06~08, 직접 수집·재연결, 기타 마이페이지 설정은 이 부분 연결의 완료 범위에 포함하지 않는다.
   이 결과만으로 437 전체 Done 또는 병합 가능을 확정하지 않는다.
+
+## 2026-09-17 최신 Develop 통합 및 발행 검증
+
+사용자가 최신 Develop 로컬 병합·검증·커밋·푸시를 승인했다.
+기존 변경을 `5e6e3bc9`로 보존하고 Develop `99178d20`을 병합했다.
+충돌은 CURRENT_STATE 한 곳이며 437·450 양쪽 이력을 보존했다. 제품 코드 충돌은 없었다.
+
+- Financial DS 조회·권한·해제·자료 보존 회귀 **70건**, 실패·오류 0.
+- Gateway DataSourceGatewayTest / TransactionGatewayTest / OpenApiSpecTest **35건**, 실패·오류 0.
+- 프런트 전체 **938건**, TypeScript·oxlint·Vite build 통과.
+  최신 Develop의 기존 lint 경고 4건과 큰 번들 안내는 유지된다.
+- Gateway OpenAPI에서 프런트 생성 타입을 갱신하고 타입 검사를 다시 통과했다.
+- `git diff --cached --check` 통과. 직접 테스트 실행 결과이며 이전 수치와 합산하지 않는다.
+- 증거는 상위 작업 공간 `.codex-tmp/437-merge-backend.log`, `437-merge-fe.json`,
+  `437-merge-build.log` 및 각 모듈 JUnit XML이다. 테스트용 DB는 Testcontainers 관리 범위다.
+- 실제 공급자·브라우저 전체 E2E·원격 CI·배포는 이번에도 재실행하지 않았다.
+  DS 신규 연결·재연결·직접 수집과 나머지 마이페이지 기능은 이번 MR 범위가 아니다.
+- 커밋 훅의 로컬 grep/head 경고가 있었으나 제목의 Jira 접두사와 커밋 성공을 직접 확인했다.

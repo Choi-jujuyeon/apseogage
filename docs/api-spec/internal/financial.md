@@ -23,6 +23,31 @@
 | [`FIN-I19`](#fin-i19-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
 | [FIN-I20](store-onboarding.md#fin-i20--financial-매장-온보딩-상태) | 실제 매장 데이터 연결·Twin 상태 | Gateway (`STORE-01·02`) | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
+| [`FIN-I28`](#fin-i28-이벤트-감사-추적-조회) | 이벤트 감사 추적 조회 | Gateway (`TX-10`) | `REVIEW` |
+| [`FIN-I30`](#fin-i30-거래-목록-조회) | 현재 거래 목록·필터 집계 | Gateway (`TX-01`) | 2026-09-17 S15P21A308-450 사용자 승인 구현 범위 |
+
+## [FIN-I30] 거래 목록 조회
+
+S15P21A308-450 / FR-NORM-001·002·009·011. `GET /internal/stores/{storeId}/transactions`.
+검증된 `X-User-Id`, `X-Business-Id`, `X-Store-Id`, `X-Internal-Caller`, `X-Request-Id`를 받는다.
+경로 매장과 헤더 매장이 다르면 404이며, Financial이 사업장·매장 동시 범위로 조회한다.
+쿼리·200 응답은 [승인 TX-01](../endpoints/tx.md#tx-01-거래-목록-조회)과 동일하다.
+내부 PK 대신 `eventId` 공개 식별자를 반환하며, sourceId만 제공자 원본 식별자/null이다.
+
+- from/to는 KST 날짜 양 끝 포함, 미지정 to=오늘/from=to의 3개월 전, 최대 24개월.
+- `category`는 콤마 구분 category12. page=0, size=20(최대100).
+- 현재 매장에 귀속된 거래만 조회한다. 공용 storeId=null 행은 포함하지 않는다.
+- occurredAt 또는 expectedAt의 유효 시각 내림차순, 내부 정렬 키로 동률을 고정한다. 정렬 키는 응답하지 않는다.
+- summary는 같은 필터 전체이며 페이지 합계가 아니다. POS와 계좌 사건을 현금 잔액이나 중복 제거 매출로 해석하지 않는다.
+- `UNCLASSIFIED`는 UNKNOWN/null category 또는 UNCLASSIFIED 출처다. `CONFIRMED`는 user_confirmed다.
+- last included twinVersion은 해당 매장 Twin 포함 이력의 최대 버전/null이다. 변경 반영 완료와 다르다.
+- 날짜·원본·반복 패턴·신뢰도·Twin 이력이 없으면 키를 보존한 null을 반환한다.
+- 400 VALIDATION_ERROR/INVALID_DATE_RANGE, 404 RESOURCE_NOT_FOUND. 공개 Gateway는 하류 응답 계약 오류/타임아웃을 503으로 처리한다.
+
+FIN-I16~19는 449 승인 TX-02~05를 재사용한다. 이 작업은 분류 저장·규칙·되돌리기를 재구현하지 않는다.
+Gateway는 FIN-I19의 숫자 matchCondition.storeId가 인증 범위와 같은지 확인한 뒤 공개 storeId로 바꾼다.
+응답 nullable 필드는 생략하지 않는다. 새 마이그레이션·이벤트 변경은 없다.
+FIN-I28은 현재 감사 추적에 사용 중이므로 신규 목록에 재사용하지 않는다.
 
 FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
@@ -1020,3 +1045,35 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/classification-scope
 | `400` | `VALIDATION_ERROR` — `applyScope` 누락·미정의 |
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `TRANSACTION_NOT_FOUND` |
+
+---
+
+## [FIN-I28] 이벤트 감사 추적 조회
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 공개 계약 | [`TX-10`](../endpoints/tx.md) |
+| 요구사항 | FR-NORM-001 · FR-NORM-008 · FR-NORM-011 |
+
+```
+GET /internal/stores/{storeId}/transactions/{transactionId}/audit
+```
+
+`businessId` 는 경로가 아니라 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2).
+
+응답 본문은 `TX-10` 과 같다. 정규화 이벤트 한 건의 **원본 · 변환 규칙과 판 · 분류 근거 · 얼려진 Twin 스냅샷**을 낸다.
+
+내부 PK 를 내지 않는다. 연결은 `data_source.public_id`, Twin 버전은 `financial_twin_version.public_id` 로 나간다. 계좌번호 원문은 어느 경로로도 나가지 않는다 (`NFR-006`).
+
+`transformation` 과 `origin` 은 없을 수 있다 — 각각 BE-014 이전 변환 행과 원본 없는 이벤트(`BE-011`)다. **키를 유지하고 값을 `null` 로 낸다** (`tx.md` §6, `S15P21A308-449`). 빈 객체 `{}` 는 내지 않는다. 둘이 함께 `null` 일 때의 구분은 `tx.md` §4.1 에 있다.
+
+**경로의 `storeId` 는 범위 조건이다.** 그 매장의 이벤트와 사업장 공용 이벤트(`store_id` 가 NULL)만 낸다. 스냅샷도 요청 매장의 Twin 과 사업장 공용 Twin 만 본다 — 공용 이벤트가 여러 매장 Twin 에 복사되므로 매장을 걸지 않으면 다른 매장 Twin 의 버전 공개 ID 가 실린다.
+
+**경로의 `storeId` 와 `X-Store-Id` 가 다르면 `404` 다.** 이 서비스의 다른 매장 범위 내부 계약과 같다 (`FIN-I` 의 분류·패턴·정산 계열). 조회 조건은 경로 값을 쓰므로 이 검사가 없으면 헤더가 매장 B 인 호출자가 매장 A 경로로 물어 매장 A 의 데이터를 받는다 — 범위 조건만으로는 걸리지 않는다.
+
+| status | code |
+|---|---|
+| `200` | 성공 |
+| `401` | 필수 문맥 헤더 없음 (fail-closed) |
+| `404` | `RESOURCE_NOT_FOUND` — 없는 이벤트 · 타 사업장 · **같은 사업장 다른 매장** · **경로와 `X-Store-Id` 불일치** |

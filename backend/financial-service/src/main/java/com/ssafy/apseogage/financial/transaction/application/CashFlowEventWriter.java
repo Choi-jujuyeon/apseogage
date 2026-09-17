@@ -2,12 +2,14 @@ package com.ssafy.apseogage.financial.transaction.application;
 
 import com.ssafy.apseogage.financial.common.api.PublicId;
 import com.ssafy.apseogage.financial.transaction.domain.CashFlowNormalizer;
+import com.ssafy.apseogage.financial.transaction.domain.NormalizationRule;
 import com.ssafy.apseogage.financial.transaction.domain.NormalizedCashFlow;
 import com.ssafy.apseogage.financial.transaction.domain.SourceRecordRef;
 import com.ssafy.apseogage.financial.transaction.infrastructure.CashFlowEventRepository;
 import com.ssafy.apseogage.financial.transaction.infrastructure.SourceRecordStatusRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,12 +32,16 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <h2>실패해도 던지지 않는다</h2>
  * 한 건의 변환 실패로 수집 배치가 죽지 않는다. {@link CashFlowWriteResult#FAILED} 를
- * 돌려주고 부르는 쪽이 센다. 대신 <b>어느 원본이 실패했는지</b>를 로그에 남긴다 —
- * 실패 행은 {@code RECEIVED} 로 남아 다음에도 같은 자리에서 다시 실패하므로, 건수만
- * 세면 "매번 같은 행" 인지 "매번 다른 행" 인지 구분할 수 없다.
+ * 돌려주고 부르는 쪽이 센다. 대신 <b>어느 원본이 실패했는지</b>를 로그에 남기고 원본 행을
+ * {@code FAILED} 로 전이한다 (BE-014).
  *
  * <p>DB 오류는 잡지 않는다. 그건 이 건의 문제가 아니라 연결·스키마의 문제이고, 삼키면
  * 전부 실패하면서도 배치가 성공으로 끝난다.
+ *
+ * <h2>변환 규칙의 판을 찍는다 (BE-014 · field-mapping §0.2)</h2>
+ * {@link CashFlowNormalizer#rule()} 이 준 값을 {@code event_metadata} 에 넣는다.
+ * 변환기가 스스로 넣게 하지 않는 이유는 키 이름을 한 곳에서만 쓰기 위해서다 — JSONB 는
+ * 오타를 DB 가 막지 않고, 새 변환기를 붙이는 사람이 빠뜨릴 수도 있다.
  */
 @Component
 public class CashFlowEventWriter {
@@ -68,6 +74,8 @@ public class CashFlowEventWriter {
 	public <P> CashFlowWriteResult write(CashFlowNormalizer<P> normalizer, SourceRecordRef ref, P payload) {
 		if (records.lockMatchingSource(ref.businessId(), ref.sourceRecordId(), ref.recordType().name())
 				.isEmpty()) {
+			// 상태를 건드리지 않는다. 사업장·종류가 맞지 않는다는 것은 이 원본이 우리 것이
+			// 아니라는 뜻이고, 남의 행을 FAILED 로 찍으면 올바른 소유자의 처리를 방해한다.
 			log.warn("원본 참조가 일치하지 않는다 sourceRecordId={} businessId={} recordType={}",
 					ref.sourceRecordId(), ref.businessId(), ref.recordType());
 			return CashFlowWriteResult.FAILED;
@@ -78,20 +86,23 @@ public class CashFlowEventWriter {
 			event = normalizer.normalize(ref, payload);
 		}
 		catch (IllegalArgumentException rejected) {
-			// 어느 원본인지 남긴다. 건수만 세면 같은 행이 매번 실패하는 것을 알 수 없다.
+			// 사유는 로그에만 남는다. source_record 에 사유 컬럼을 두는 것은 사유 형식을
+			// 계약으로 만드는 일이라 미뤄 뒀다 (field-mapping §0.3).
 			log.warn("원본을 변환하지 못했다 sourceRecordId={} businessId={} recordType={} 이유={}",
 					ref.sourceRecordId(), ref.businessId(), ref.recordType(), rejected.getMessage());
+			records.markFailed(ref.businessId(), ref.sourceRecordId(), clock.instant());
 			return CashFlowWriteResult.FAILED;
 		}
 
 		String metadata;
 		try {
-			metadata = serialize(event.eventMetadata());
+			metadata = serialize(stamp(event.eventMetadata(), normalizer.rule()));
 		}
 		catch (JacksonException broken) {
 			// 부가 정보를 조용히 버리지 않는다. 버리면 잔액 대사(PoC 5번)가 근거를 잃는다.
 			log.warn("event_metadata 를 직렬화하지 못했다 sourceRecordId={} 이유={}",
 					ref.sourceRecordId(), broken.getMessage());
+			records.markFailed(ref.businessId(), ref.sourceRecordId(), clock.instant());
 			return CashFlowWriteResult.FAILED;
 		}
 
@@ -130,7 +141,29 @@ public class CashFlowEventWriter {
 		return inserted == 1 ? CashFlowWriteResult.CREATED : CashFlowWriteResult.ALREADY_PRESENT;
 	}
 
-	/** 빈 지도는 컬럼을 {@code NULL} 로 둔다 — {@code {}} 를 넣으면 "부가 정보가 있다" 로 읽힌다. */
+	/**
+	 * 변환 규칙과 판을 부가 정보에 찍는다 (BE-014 · field-mapping §0.2).
+	 *
+	 * <p>변환기가 준 지도를 고치지 않고 새 지도를 만든다 — {@code NormalizedCashFlow} 의
+	 * 컴팩트 생성자가 그 지도를 불변으로 감싸 두었고, 값 객체를 뒤에서 바꾸면 같은 입력이
+	 * 같은 출력이라는 성질(NFR-002)이 깨진다.
+	 *
+	 * <p>변환기가 같은 키를 이미 넣었다면 <b>덮어쓴다.</b> 판의 정본은 {@code rule()} 이고
+	 * 변환기 본문이 아니다.
+	 */
+	private static Map<String, Object> stamp(Map<String, Object> metadata, NormalizationRule rule) {
+		Map<String, Object> stamped = new LinkedHashMap<>(metadata);
+		stamped.put(NormalizationRule.METADATA_NORMALIZER_ID, rule.name());
+		stamped.put(NormalizationRule.METADATA_MAPPING_VERSION, rule.mappingVersion());
+		return stamped;
+	}
+
+	/**
+	 * 빈 지도는 컬럼을 {@code NULL} 로 둔다 — {@code {}} 를 넣으면 "부가 정보가 있다" 로 읽힌다.
+	 *
+	 * <p>{@link #stamp} 를 거친 뒤로는 비어 있을 수 없다. 그래도 조건을 남기는 것은 이
+	 * 메서드가 지도의 출처를 가정하지 않기 위해서다.
+	 */
 	private String serialize(Map<String, Object> metadata) {
 		if (metadata == null || metadata.isEmpty()) {
 			return null;

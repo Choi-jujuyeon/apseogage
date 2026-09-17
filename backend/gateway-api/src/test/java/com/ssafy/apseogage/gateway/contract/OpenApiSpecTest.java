@@ -72,6 +72,11 @@ class OpenApiSpecTest {
 				.isTrue();
 
 		var schemas = spec.path("components").path("schemas");
+		var transaction = schemas.path("TransactionItem");
+		assertThat(transaction.path("required").toString()).contains("eventId", "sourceId", "twinVersion");
+		assertThat(transaction.path("properties").path("twinVersion").path("anyOf").toString()).contains("\"null\"");
+		assertThat(transaction.path("properties").path("eventType").path("enum").toString()).contains("LOAN_REPAYMENT", "BANK_TRANSACTION");
+		assertThat(schemas.path("TransactionChangeRequest").path("properties").path("memo").path("maxLength").asInt()).isEqualTo(200);
 		assertThat(schemas.path("ImportValidationResponse").path("required").toString())
 				.contains("validationId", "totalRows", "expiresAt");
 		assertThat(schemas.path("ImportAcceptanceResponse").path("required").toString())

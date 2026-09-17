@@ -54,6 +54,18 @@ export interface EffectSuggestion {
 export type SourceRefType = 'PRESET' | 'STORE' | 'GENERAL'
 
 /**
+ * 출처 종류의 화면 표기.
+ *
+ * 카드 추천 패널과 나비효과 모달이 **같은 말**을 써야 한다. 화면마다 다르게 부르면
+ * "우리 가게 데이터를 봤다" 와 "일반적으로 그렇다" 의 구분이 화면마다 달라진다 (BR-042).
+ */
+export const SOURCE_LABELS: Record<SourceRefType, string> = {
+  PRESET: '프리셋 가설',
+  STORE: '내 가게 데이터',
+  GENERAL: '일반 가설',
+}
+
+/**
  * 추천의 출처 하나. **서버가 조립한다** (`BR-042`).
  *
  * <p>`referenceId` 는 `STORE` 일 때만 있고, 값은 관찰 사실 키다
