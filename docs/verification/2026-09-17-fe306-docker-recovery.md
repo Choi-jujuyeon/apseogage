@@ -94,3 +94,31 @@ Gateway11건은 직전 통과 결과가 Gradle UP-TO-DATE로 재사용되어 이
 MR 생성·병합·Jira 상태 변경은 하지 않았다. 저장형 드래그/추천/효과 편집 및 FE-014/FE-017은 기존 후속 범위다.
 
 발행 전 fetch에서 Develop bb35382e의 정산 대사4커밋 추가를 확인했다. 이번 테스트4파일과 겹치지 않으며, 이 새 Develop 조합의 병합·통합 검증은 수행하지 않았다.
+
+## 후속: Develop bb35382e 로컬 병합 충돌 해결
+
+S15P21A308-306 / FE-013에서 사용자 승인으로 Develop bb35382e를 로컬 병합했다.
+충돌은 docs/schema-ownership.md의 테이블 집계 1개 파일이었다.
+Financial reconciliation_request_receipt와 Simulation scenario_draft_receipt를 모두 보존했다.
+합쳐진 ERD의 CREATE TABLE을 직접 집계하여 core 13 / financial 37 / simulation 26 /
+notification 10, 총 86개로 정리했다. 두 서비스별 Flyway 버전 중복은 0개다.
+자동 병합된 ERD와 Financial 내부 API 문서에서도 양쪽 추가 내용을 보존했음을 확인했다.
+고정 아키텍처와 기존 migration 번호/SQL은 충돌 해결을 위해 수정하지 않았다.
+
+Docker Engine 29.8.0에서 새 조합의 관련 테스트를 실행했다.
+Simulation ScenarioStorageMigrationTest 1건 + Financial 106건 = 107건 통과,
+실패/오류/skip 0건. BUILD SUCCESSFUL, 2분 52초.
+
+```text
+:simulation-service:test --tests '*ScenarioStorageMigrationTest'
+:financial-service:test --tests '*Reconciliation*' --tests '*SettlementReviewQueryTest'
+ --tests '*FlywayMigrationTest' --tests '*RecurringPatternStorageMigrationTest'
+ --tests '*TwinVersionReferenceTest'
+```
+
+외부 로그: .codex-tmp/fe306-docker-recovery/merge-bb35382e.log.
+첫 시도는 backend 하위 폴더에서 Gradle을 실행해 프로젝트 경로 오류가 났고,
+저장소 루트에서 다시 실행한 위 결과가 최종 결과다.
+이 병합 조합에서 전체 FE·전체 서비스·HTTP E2E·브라우저 검증은 다시 실행하지 않았다.
+이전 360건/HTTP/브라우저 결과는 앞선 커밋의 검증이며 이번 107건과 구분한다.
+미해결 충돌 0개 및 git diff --cached --check 통과. 사용자 후속 요청에 따라 병합 커밋·푸시한다. 발행 전 fetch에서 Develop bb35382e와 원격 306의 변경 없음도 확인했다.

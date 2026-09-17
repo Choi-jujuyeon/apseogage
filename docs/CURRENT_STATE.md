@@ -1,4 +1,12 @@
 # 현재 개발 기준
+## 2026-09-17 · S15P21A308-306 / FE-013 Develop 정산 대사 병합 충돌 해결
+
+사용자 승인으로 Develop bb35382e를 로컬 병합하고 schema-ownership.md 집계 충돌을 해결했다.
+Financial 대사 멱등과 Simulation 초안 멱등 테이블을 모두 보존: ERD 총86개(13/37/26/10).
+서비스별 migration 번호 중복0개, Docker DB 회귀107건 통과(실패/오류/skip0).
+미해결 충돌0개. 사용자 후속 요청에 따라 검증 기록과 함께 병합 커밋·푸시한다.
+이번 조합의 전체 FE/전체 서비스/HTTP/브라우저는 재실행하지 않았다.
+[후속 검증 기록](verification/2026-09-17-fe306-docker-recovery.md).
 ## 2026-09-17 · S15P21A308-306 / FE-013 Docker 복구·실제 공개 실행 재검증
 
 Docker Desktop 통신 소켓 디렉터리를 삭제 없이 백업·재생성하여 엔진을 복구했다. DB 볼륨은 보존했다.
