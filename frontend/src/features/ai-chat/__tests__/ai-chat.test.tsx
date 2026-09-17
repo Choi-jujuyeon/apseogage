@@ -6,7 +6,7 @@ import { useSelectedBusiness } from '@/features/business'
 import '@/entities/prototype-data'
 import '@/pages'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
-import { externalEvidence } from '../PrototypeAiChat'
+import { externalEvidence, sourceLink } from '../PrototypeAiChat'
 
 let client: QueryClient
 const context = {
@@ -483,4 +483,55 @@ it('shows every figure when the answer cited none', async () => {
 
   expect(await screen.findByText('확정 순현금흐름')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /함께 조회한 수치/ })).toBeNull()
+})
+
+// ── 출처에서 원본 근거로 이동 (FE-024 완료 조건 · S15P21A308-310) ──
+
+it('routes internal sources to the screen that owns them', () => {
+  // 내부 경로는 프런트가 만든다 — 서버가 문자열로 만들면 라우팅을 바꿀 때마다
+  // 배포가 묶인다. 서버는 resourceType 만 준다.
+  const internal = (resourceType: string) =>
+    sourceLink({
+      sourceId: 'src_1',
+      type: 'PLAN',
+      label: '근거',
+      reference: { resourceType, referenceId: '', version: 1 },
+      provider: null,
+      dataset: null,
+      region: null,
+      period: null,
+      updatedAt: null,
+      retrievedAt: null,
+      freshness: null,
+      navigation: null,
+    })
+
+  expect(internal('FINANCIAL_TWIN')?.href).toBe('/diagnosis')
+  expect(internal('SIMULATION_RESULT')?.href).toBe('/scenarios/result')
+  expect(internal('SCENARIO')?.href).toBe('/scenarios/saved')
+  expect(internal('FINANCIAL_TWIN')?.external).toBe(false)
+})
+
+it('never guesses a screen for an unknown resource type', () => {
+  // 엉뚱한 화면으로 보내는 것보다 링크가 없는 편이 낫다.
+  expect(
+    sourceLink({
+      ...areaSource,
+      type: 'PLAN',
+      reference: { resourceType: 'WHAT_IS_THIS', referenceId: '', version: 1 },
+      navigation: null,
+    }),
+  ).toBeNull()
+})
+
+it('uses only the href the server built for external sources', () => {
+  // 프런트가 조립하게 두면 결국 LLM 이 준 문자열을 쓰게 된다.
+  expect(
+    sourceLink({
+      ...areaSource,
+      navigation: { kind: 'EXTERNAL', href: 'https://data.seoul.go.kr/x', label: '원본' },
+    }),
+  ).toEqual({ href: 'https://data.seoul.go.kr/x', label: '원본 자료 보기', external: true })
+
+  expect(sourceLink(areaSource)).toBeNull()
 })
