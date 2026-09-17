@@ -66,7 +66,8 @@ class SimulationStorageMigrationTest {
 		// V1 자체는 재작성하지 않는다.
 		// V25 adds baseline_calculation without rewriting earlier tables or results.
 		// V26 adds draft admission receipts; V27 adds saved snapshots and reevaluation receipts.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(26);
+		// V28 keeps the reevaluation basis unique for original jobs while allowing retries.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(27);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
