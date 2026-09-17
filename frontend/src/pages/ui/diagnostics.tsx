@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { DataSourceGroup } from '@/features/data-sources/DataSourceGroup'
 import { PrototypeAiChat } from '@/features/ai-chat'
 import { BusinessReserveEditor } from '@/features/business/BusinessReserveEditor'
 import { useAlerts, useAlertPreferences, AlertCards, AlertPreview } from '@/features/alerts'
@@ -25,7 +26,7 @@ const LFASSET = A;
  * 비활성 사유를 표시하며 저장 성공을 가장하지 않는다.
  */
 const NOT_WIRED = {
-  dataSource: '데이터 소스 연결 기능을 준비하고 있어요. 준비되면 여기서 바로 관리할 수 있어요.',
+
   alert: '유형별 설정과 임계값 편집은 아직 지원하지 않아요.',
   archive: '자료 내려받기와 기록 보기를 준비하고 있어요.',
   member: '함께 쓰는 사람 관리를 준비하고 있어요.',
@@ -1172,18 +1173,9 @@ const NOT_WIRED = {
             animation: 'lfRise .28s cubic-bezier(.22,.8,.2,1) both'
           }}>
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/*
-                FE-022 — DS-01~08 은 financial-service 의 /internal 에만 있고 Gateway 공개
-                경로가 없다. 구획은 원래 위치에 남기되 **서버가 준 적 없는 값은 지운다** —
-                매장 ID·사업자등록번호·"오늘 14:03" 은 어디서도 받지 않은 숫자다.
-              */}
-              <Head title="카드 단말기"
-                right={<span style={{ font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>미연동</span>} />
-              <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="store" label="POS" note="주문 · 결제수단 · 취소 · 영업시간을 읽어요"
-                  action="연결 끊기" disabled reason={NOT_WIRED.dataSource} />
-                <Line icon="chart" label="마지막으로 받아온 시각" note="아직 받아온 기록이 없어요"
-                  action="지금 받기" disabled />
+              <Head title="카드 단말기" />
+              <span role="group" aria-label="카드 단말기" style={{ display: 'flex', flexDirection: 'column' }}>
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="sales" renderLine={props => <Line {...props} />} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1192,7 +1184,7 @@ const NOT_WIRED = {
               <Head title="계좌" note="잔액과 입출금 내역만 읽어요. 돈을 옮기는 권한은 없어요."
                 right={<Button variant="secondary" size="sm" disabled>계좌 추가</Button>} />
               <span role="group" aria-label="계좌" style={{ display: 'flex', flexDirection: 'column' }}>
-                <Line icon="money" label="연결한 계좌가 없어요" reason={NOT_WIRED.dataSource} />
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="accounts" renderLine={props => <Line {...props} />} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>

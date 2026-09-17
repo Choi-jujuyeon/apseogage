@@ -4,6 +4,11 @@
 
 계좌 등 데이터 소스 연결 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
+2026-09-17 구현 기록: S15P21A308-437 / FE-022-1에서 DS-01·03·05의 인증된 공개 Gateway 경로와
+마이페이지 목록·상세·자료 보존 해제를 연결했다. [Spec](../../specs/2026-09-17-mypage-datasource-read-gateway-fe022-1.md)을 따른다.
+기존 Financial 서비스를 재사용하며 계약 REVIEW 상태는 유지한다. DS-02·04·06~08 및 SYNC 쓰기 경로의
+완료를 의미하지 않는다. 실제 공급자 연결과 합성 자료를 사용한 로컬 HTTP 검증은 구분한다.
+
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
 | `DS-01` | 데이터 소스 목록 조회 | `GET` | `/businesses/{businessId}/data-sources` | `REVIEW` | 김민서 |
@@ -744,7 +749,7 @@ DELETE /api/v1/businesses/{businessId}/data-sources/{dataSourceId}
 | status | 연결 상태. `DISCONNECTED` | String(ENUM) | O | `DISCONNECTED` |
 | dataRetention.keptTransactions | 보존되는 거래 건수 | number | O | 12043 |
 | dataRetention.affectedFeatures | 사용 불가해지는 기능 | Array | O | `["POS 매출 패턴"]` |
-| dataRetention.policy | 보존 정책 안내 문구 | String | O | `수집된 거래는 90일간 보존됩니다.` |
+| dataRetention.policy | 보존 정책 안내 문구. 보존 기간은 미확정이며 특정 기간을 약속하지 않음 | String | O | `이미 수집한 거래는 그대로 보존되며 신규 수집만 중단됩니다.` |
 | credentialRevoked | 저장된 연결정보 폐기 및 Access Token Cache 삭제 여부 | boolean | O | true |
 
 ```json
@@ -754,7 +759,7 @@ DELETE /api/v1/businesses/{businessId}/data-sources/{dataSourceId}
   "dataRetention": {
     "keptTransactions": 12043,
     "affectedFeatures": ["POS 매출 패턴", "정산 대사"],
-    "policy": "수집된 거래는 90일간 보존되며 신규 수집만 중단됩니다."
+    "policy": "이미 수집한 거래는 그대로 보존되며 신규 수집만 중단됩니다. 보존 기간은 별도 안내를 따릅니다."
   },
   "credentialRevoked": true
 }
