@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.ai.chat.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryCapability;
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryContext;
 import java.time.OffsetDateTime;
@@ -22,6 +23,7 @@ import java.util.List;
  * @param suggestedQuestions     {@code AVAILABLE} 인 기능만으로 만든 추천 질문
  * @param externalSourcesAvailable 외부 자료 토글을 활성화해도 되는지
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record QueryContextResponse(
 		String retention,
 		String retentionNotice,
@@ -31,6 +33,7 @@ public record QueryContextResponse(
 		List<String> suggestedQuestions,
 		boolean externalSourcesAvailable) {
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Scenario(String scenarioId, String name) {
 	}
 
@@ -38,6 +41,7 @@ public record QueryContextResponse(
 	 * @param stale 이 기준이 최신 Twin 보다 오래됐는가. 계획을 지정하지 않았으면 항상
 	 *              {@code false} 다 — 기준이 곧 최신이다 ({@code OQ-026})
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Basis(
 			long twinVersion,
 			Long scenarioVersion,
@@ -49,6 +53,7 @@ public record QueryContextResponse(
 	 * @param code       <b>공개</b> 기능 코드. 내부 Tool 목록·파라미터를 드러내지 않는다
 	 * @param reasonCode 비가용 사유. 가용하면 {@code null}
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Capability(
 			String code,
 			String sourceType,

@@ -19,6 +19,9 @@ spring:
 
 apseogage:
   twin:
+    build-recovery:
+      # Recover durable user requests only; automatic refresh remains disabled below.
+      enabled: true
     refresh:
       # BE-019 사용자 결정: 시스템 FIN-I01 인증 계약 미결로 기본 비활성.
       # 계약 확정·실제 자동 실행 검증 후에만 APSEOGAGE_TWIN_REFRESH_ENABLED=true로 활성화한다.

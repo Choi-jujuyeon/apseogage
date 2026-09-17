@@ -67,6 +67,17 @@ public class ChatMetricAssembler {
 			"상권 평균은 매출과 점포수의 기준 분기가 서로 달라 계산한 값입니다.";
 
 	/**
+	 * 항목별 금액을 낼 분류 근거가 없을 때 ({@code S15P21A308-447}).
+	 *
+	 * <p><b>구획을 조용히 지우지 않는다</b> ({@code FR-SIM-022}). 매출·재료비 항목이
+	 * 답변에서 빠진 이유가 "그 달에 매출이 없어서" 가 아니라 "거래가 분류되지 않아서"
+	 * 라는 것을 사용자가 알아야 다음 행동(분류하기)을 할 수 있다.
+	 */
+	static final String UNCLASSIFIED_ITEMS =
+			"거래가 아직 분류되지 않아 매출·재료비 같은 항목별 금액은 계산할 수 없습니다. "
+					+ "현금 유입·유출과 잔액은 분류와 무관하게 정확합니다.";
+
+	/**
 	 * 성공한 Tool 결과만 모아 확정 수치를 만든다.
 	 *
 	 * <p>실패·비가용 결과는 건너뛴다 — 그 사유는 {@code warnings} 로 따로 전달된다.
@@ -95,6 +106,9 @@ public class ChatMetricAssembler {
 			if (result.toolCode() == ToolCode.STORE_FINANCIAL_READ) {
 				storePayload = result.payload();
 				metrics.addAll(storeMetrics(result.payload()));
+				if (itemsUnclassified(result.payload())) {
+					limitations.add(UNCLASSIFIED_ITEMS);
+				}
 				sources.add(AnswerSource.store(sourceId, result.basis().twinVersion()));
 			} else if (result.toolCode() == ToolCode.SIMULATION_RESULT_READ) {
 				metrics.addAll(planMetrics(result.payload()));
@@ -288,6 +302,25 @@ public class ChatMetricAssembler {
 		// 기간은 내 가게 쪽이다. 상권 쪽 기준 기간은 sources[].period 로 따로 표시된다 (BR-045).
 		return SummaryMetric.percent("STORE_VS_AREA_AVG_RATIO",
 				"상권 평균 대비 내 가게 매출", ratio, earliest.atDay(1), latest.atEndOfMonth());
+	}
+
+	/**
+	 * 항목별 금액이 <b>분류 근거 부재로</b> 비었는가.
+	 *
+	 * <p>키는 있는데 값이 {@code null} 인 것이 그 신호다 — {@code FIN-I02} 가 "그 분류의
+	 * 거래를 한 건도 보지 못했다" 를 그렇게 표현한다. 값이 {@code 0} 이면 분류된 거래가
+	 * 있고 합이 0인 것이므로 한계가 아니다.
+	 *
+	 * <p>한 달이라도 그런 달이 있으면 알린다. 달마다 다른 문구를 만들지 않는다 —
+	 * 사용자가 할 행동은 어느 달이든 같다.
+	 */
+	private static boolean itemsUnclassified(Map<String, Object> payload) {
+		for (Map<String, Object> month : rows(payload.get("monthly"))) {
+			if (month.containsKey("sales") && month.get("sales") == null) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -26,6 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @ConditionalOnProperty(name = "apseogage.kafka.consumer.enabled", havingValue = "true",
 		matchIfMissing = true)
+@ConditionalOnProperty(name = "apseogage.reevaluation.automatic.enabled", havingValue = "true")
 public class FinancialTwinUpdatedListener {
 
 	private static final Logger log = LoggerFactory.getLogger(FinancialTwinUpdatedListener.class);

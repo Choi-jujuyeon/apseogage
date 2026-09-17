@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.simulation.ai.explanation.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.simulation.ai.explanation.domain.ResultExplanation;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryStatus;
 import java.math.BigDecimal;
@@ -26,6 +27,7 @@ import java.util.List;
  * @param limitations       해석 한계 문구
  * @param notice            비어 있는 이유. 없으면 {@code null}
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record ResultExplanationResponse(
 		String resultId,
 		SummaryStatus explanationStatus,
@@ -44,9 +46,11 @@ public record ResultExplanationResponse(
 	 * @param cardId 원인 카드의 <b>공개 ID</b>. 가정에서 온 원인이면 {@code null}
 	 * @param share  기여 비율 {@code 0.0 ~ 1.0}
 	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Cause(String cardId, String label, long impactAmount, BigDecimal share) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Basis(
 			long twinVersion,
 			Long scenarioVersion,
@@ -55,6 +59,7 @@ public record ResultExplanationResponse(
 			List<String> assumptions) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Verification(int checkedFigures, int mismatchCount) {
 	}
 

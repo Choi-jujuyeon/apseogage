@@ -5,6 +5,7 @@ import com.ssafy.apseogage.gateway.auth.web.GatewayUserContext;
 import com.ssafy.apseogage.gateway.common.error.*;
 import com.ssafy.apseogage.gateway.importfile.ImportResponses.*;
 import com.ssafy.apseogage.gateway.importfile.RestDeliveryImportClient.Scope;
+import com.ssafy.apseogage.gateway.twin.RestTwinClient;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -16,17 +17,22 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.UUID;
 import org.springframework.http.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping(value="/api/v1/businesses/{businessId}",produces=MediaType.APPLICATION_JSON_VALUE)
-@Tag(name="File Import",description="쿠팡이츠 XLSX 명세와 POS 표준 CSV 저장. Job 조회/재시도는 Financial IMPORT만 지원한다.")
+@Tag(name="File Import",description="쿠팡이츠 XLSX 명세와 POS 표준 CSV 저장. 공용 Job 조회/재시도는 Financial IMPORT와 TWIN_BUILD를 지원한다.")
 public class DeliveryImportGatewayController {
     private final GatewayUserContext context;
     private final RestDeliveryImportClient client;
+    private final RestTwinClient twinClient;
     public DeliveryImportGatewayController(GatewayUserContext context,RestDeliveryImportClient client) {
-        this.context=context;this.client=client;
+        this(context,client,null);
+    }
+    @Autowired public DeliveryImportGatewayController(GatewayUserContext context,RestDeliveryImportClient client,RestTwinClient twinClient) {
+        this.context=context;this.client=client;this.twinClient=twinClient;
     }
     @Operation(summary="파일 검증 (IMP-01)",description="DELIVERY_SETTLEMENT / COUPANG_EATS XLSX 또는 POS_STANDARD / POS_STANDARD CSV, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@Content(mediaType=MediaType.MULTIPART_FORM_DATA_VALUE,schema=@Schema(implementation=Upload.class)))
@@ -58,25 +64,46 @@ public class DeliveryImportGatewayController {
         @Parameter(hidden=true) HttpServletRequest request) {
         return client.result(storeScope(request,businessId,storeId),importId);
     }
-    @Operation(summary="Import Job 조회 (JOB-01)",description="Financial IMPORT Job만 조회한다. Simulation 등 다른 소유자의 Job 조회는 이 구현 범위에 없다.")
+    @Operation(summary="Job 조회 (JOB-01)",description="Financial IMPORT를 우선 조회하며 JOB_NOT_FOUND에서만 TWIN_BUILD를 조회한다. Simulation 등 다른 소유자는 범위 밖이다.")
+    @ApiResponse(responseCode="200",description="IMPORT 또는 TWIN_BUILD",content=@Content(schema=@Schema(oneOf={Job.class,com.ssafy.apseogage.gateway.twin.TwinResponses.Job.class})))
     @GetMapping("/jobs/{jobId}")
-    public Job job(@PathVariable String businessId,@PathVariable String jobId,@Parameter(hidden=true) HttpServletRequest request) {
+    public Object job(@PathVariable String businessId,@PathVariable String jobId,@Parameter(hidden=true) HttpServletRequest request) {
         Access access=businessAccess(request,businessId);
-        var wrapper=client.job(access.scope(),jobId);
+        RestDeliveryImportClient.PrivateJob wrapper;
+        try {
+            wrapper=client.job(access.scope(),jobId);
+        } catch(BusinessException missing) {
+            if(missing.errorCode()!=ErrorCode.JOB_NOT_FOUND || twinClient==null) throw missing;
+            var twin=twinClient.job(twinScope(access),jobId);
+            authorizeJobStore(access.business(),twin.storeId());
+            return RestTwinClient.publicJob(twin.job());
+        }
         authorizeJobStore(access.business(),wrapper.storeId());
         return client.decode(wrapper.job(),Job.class);
     }
-    @Operation(summary="Import Job 재시도 (JOB-03)",description="먼저 원본 Job 매장 권한을 확인한 뒤 같은 원본/정책으로 새 IMPORT Job을 접수한다. Financial IMPORT만 지원한다.")
-    @ApiResponses({@ApiResponse(responseCode="202",description="새 재시도 Job",content=@Content(schema=@Schema(implementation=RetryAcceptance.class))),
-        @ApiResponse(responseCode="200",description="멱등 재조회",content=@Content(schema=@Schema(implementation=RetryAcceptance.class)))})
+    @Operation(summary="Job 재시도 (JOB-03)",description="원본 Job의 실제 매장 권한을 확인하고 Financial IMPORT 또는 TWIN_BUILD의 실패 Job을 재시도한다.")
+    @ApiResponses({@ApiResponse(responseCode="202",description="새 재시도 Job",content=@Content(schema=@Schema(oneOf={RetryAcceptance.class,com.ssafy.apseogage.gateway.twin.TwinResponses.Acceptance.class}))),
+        @ApiResponse(responseCode="200",description="멱등 재조회",content=@Content(schema=@Schema(oneOf={RetryAcceptance.class,com.ssafy.apseogage.gateway.twin.TwinResponses.Acceptance.class})))})
     @PostMapping("/jobs/{jobId}/retry")
-    public ResponseEntity<RetryAcceptance> retry(@PathVariable String businessId,@PathVariable String jobId,
+    public ResponseEntity<?> retry(@PathVariable String businessId,@PathVariable String jobId,
         @RequestHeader("Idempotency-Key") UUID key,@Parameter(hidden=true) HttpServletRequest request) {
         Access access=businessAccess(request,businessId);
-        var existing=client.job(access.scope(),jobId);
+        RestDeliveryImportClient.PrivateJob existing;
+        try {
+            existing=client.job(access.scope(),jobId);
+        } catch(BusinessException missing) {
+            if(missing.errorCode()!=ErrorCode.JOB_NOT_FOUND || twinClient==null) throw missing;
+            var twin=twinClient.job(twinScope(access),jobId);
+            authorizeJobStore(access.business(),twin.storeId());
+            var reply=twinClient.retry(twinScope(access).forStore(twin.storeId()),jobId,key);
+            return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
+        }
         authorizeJobStore(access.business(),existing.storeId());
         var reply=client.retry(access.scope().forStore(existing.storeId()),jobId,key);
         return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
+    }
+    private static RestTwinClient.Scope twinScope(Access access) {
+        Scope scope=access.scope();return new RestTwinClient.Scope(scope.userId(),scope.businessId(),null,scope.requestId());
     }
     private record Access(UserPermissions.BusinessAccess business,Scope scope) {}
     private Access businessAccess(HttpServletRequest request,String id) {

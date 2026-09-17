@@ -49,6 +49,8 @@ export interface JobAdapter {
   ): Promise<{ job: JobSnapshot; retryOfJobId: string }>
 }
 export interface JobBinding {
+  /** Reconcile a server-owned latest-job cursor on mount before resuming local polling. */
+  restoreLatest?: boolean
   scope: JobScope
   adapter: JobAdapter
   jobId?: string

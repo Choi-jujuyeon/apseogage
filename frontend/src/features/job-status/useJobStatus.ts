@@ -58,11 +58,12 @@ function writeCursor(key: string, value: Cursor): boolean {
 }
 
 /** Mount keyed by scopeKey(scope) + initial jobId. No HTTP or implicit job creation. */
-export function useJobStatus({ scope, adapter, jobId }: JobBinding) {
+export function useJobStatus({ scope, adapter, jobId, restoreLatest = false }: JobBinding) {
   const client = useQueryClient()
   const key = scopeKey(scope)
   const storageKey = `apseogage:job-cursor:v1:${key}`
   const cursor = useRef<Cursor>(readCursor(storageKey, jobId))
+  const restoringLatest = useRef(restoreLatest)
   const queryKey = ['job-status', key, jobId ?? null] as const
   const retryLock = useRef(false)
   const retryController = useRef<AbortController | null>(null)
@@ -72,16 +73,20 @@ export function useJobStatus({ scope, adapter, jobId }: JobBinding) {
     queryKey,
     enabled: validScope(scope),
     queryFn: async ({ signal }) => {
-      const id = cursor.current.jobId
+      const id = restoringLatest.current ? undefined : cursor.current.jobId
       const job = id ? await adapter.read(scope, id, signal) : await adapter.restore(scope, signal)
       signal.throwIfAborted()
       if (job !== null) {
         checkedJob(job, scope, id)
-        cursor.current = { ...cursor.current, jobId: job.jobId }
+        cursor.current = { ...(cursor.current.jobId === job.jobId ? cursor.current : {}), jobId: job.jobId }
         writeCursor(storageKey, cursor.current)
       } else if (id) {
         throw new JobReadError('NOT_FOUND')
+      } else if (restoringLatest.current) {
+        cursor.current = {}
+        writeCursor(storageKey, cursor.current)
       }
+      restoringLatest.current = false
       return job
     },
     retry: false,

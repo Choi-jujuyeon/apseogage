@@ -4,6 +4,14 @@
 
 이 문서는 Financial Twin·기본 예상 영역의 기능 요구사항 정본이다. 공통 관리 규칙은 [Requirements 안내](README.md)를 따른다.
 
+2026-09-16 BE-020 공개 연결 보완: 사용자 수동 분석의 성공은 동결 Twin·기본 예상 저장 성공이다.
+비용·지급 일정·위험 결과가 부족하면 FR-TWIN-008에 따라 부분 결과와 `simulationReady=false`를
+표시한다. 누락 금액을 0이나 샘플로 채우지 않으며 신규 실행은 제한하되 알림·과거 조회는 유지한다.
+이는 전체 요구사항 완료나 자동 갱신 활성화가 아니다. [공개 부분 결과 계약](../api-spec/twin-public-partial.md),
+[구현 및 검증 범위](../reviews/2026-09-16-twin-public-partial-verification.md)를 따른다.
+FR-TWIN-022의 월별 거래 상세는 실제 동결 기준 adapter 연결 전까지 미완료다. 실제 진단의
+상세 버튼과 직접 상세 주소에는 미연결 상태를 안내하며, 기존 예시 거래로 대체하지 않는다.
+
 <!-- GENERATED_RELATED_WORK_ITEMS_START -->
 ## 관련 구현 업무
 
@@ -19,7 +27,7 @@
 | [BE-012](../요구사항%20정의서.md#work-be-012) | 반복·일회성 확인·분류 규칙·미분류 보존 API 구현 | 박상은 | Highest | FR-TWIN-021 |
 | [BE-018](../요구사항%20정의서.md#work-be-018) | Financial Twin 현금·부채·구성요소 조회 구현 | 김민서 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-017, FR-TWIN-018, FR-TWIN-019, FR-TWIN-022 |
 | [BE-019](../요구사항%20정의서.md#work-be-019) | Financial Twin 버전·기준 시점·Snapshot 관리 구현 | 박재명 | High | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012 |
-| [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 김민서 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-017, FR-TWIN-022 |
+| [BE-020](../요구사항%20정의서.md#work-be-020) | 기본 예상·최초 분석·진단 Snapshot·신뢰도 관리 구현 | 박재명 | Highest | FR-TWIN-001, FR-TWIN-002, FR-TWIN-003, FR-TWIN-004, FR-TWIN-005, FR-TWIN-006, FR-TWIN-007, FR-TWIN-008, FR-TWIN-009, FR-TWIN-010, FR-TWIN-011, FR-TWIN-012, FR-TWIN-013, FR-TWIN-017, FR-TWIN-022 |
 | [BE-021](../요구사항%20정의서.md#work-be-021) | 30일 일 단위 현금흐름 계산 엔진 구현 | 최태선 | High | FR-TWIN-006, FR-TWIN-008, FR-TWIN-020 |
 | [BE-022](../요구사항%20정의서.md#work-be-022) | 기준월 포함 향후 12개월 월 단위 시뮬레이션 구현 | 최태선 | Highest | FR-TWIN-002, FR-TWIN-005, FR-TWIN-007, FR-TWIN-008, FR-TWIN-012 |
 | [BE-023](../요구사항%20정의서.md#work-be-023) | SimulationRun·Result 버전·화면 일관성 구현 | 최태선 | Highest | FR-TWIN-014 |

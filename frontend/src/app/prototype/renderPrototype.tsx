@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import './designReadiness.test-fixture'
 import { render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { PrototypeV7App } from './PrototypeV7App'

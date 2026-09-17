@@ -3,6 +3,7 @@
 import React from 'react'
 import { useAlerts, useAlertPreferences, AlertCards, AlertPreview } from '@/features/alerts'
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
+import { TwinDiagnosticSummary, TwinDiagnosticFlow } from '@/features/twin/TwinDiagnostics'
 import { authFailure, useLogout, useSession } from '@/features/auth'
 import {
   PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
@@ -142,12 +143,12 @@ const NOT_WIRED = {
   }
 
   /* 이번 달 거래 내역 — 진단 요약에서 ‘자세히 보기’로 들어옵니다 */
-  prototypeWindow.MonthDetail = function MonthDetail({ onBack, onClassify, onGoTab }) {
+  prototypeWindow.MonthDetail = function MonthDetail({ onBack, onClassify, onGoTab, live = true }) {
     const [tab, setTab] = React.useState('전체');
     const [page, setPage] = React.useState(1);
     const PER = 8;
     const goTab = t => { setTab(t); setPage(1); };
-    const ROWS = [
+    const ROWS = live ? [] : [
       ['08.27', '카드 매출 입금', '신한카드 정산', '+412,000원', '카드 매출'],
       ['08.27', '현금 매출', '현금 주문 14건', '+96,000원', '현금 매출'],
       ['08.27', '배달앱 정산 입금', '배달의민족 정산', '+412,000원', '배달앱 정산'],
@@ -179,7 +180,7 @@ const NOT_WIRED = {
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
         <div style={{ display: 'flex', gap: 30, marginBottom: -4 }}>
           {['요약 리포트', '돈 흐름', '평소와 다른 점'].map(t => {
-            const n = t === '평소와 다른 점' ? 4 : 0;
+            const n = !live && t === '평소와 다른 점' ? 4 : 0;
             const on = t === '돈 흐름';
             return (
               <button type="button" key={t} onClick={() => onGoTab && onGoTab(t)} style={{
@@ -220,6 +221,7 @@ const NOT_WIRED = {
               돌아가기
             </button>
             <span style={{ font: '700 24px/1.35 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>이번 달 거래 내역</span>
+            {!live && <span style={{ color: 'var(--text-muted)' }}>예시 거래 · 미리보기</span>}
           </span>
         </div>
 
@@ -236,7 +238,7 @@ const NOT_WIRED = {
               borderLeft: idx ? '1px solid var(--line-soft)' : 'none'
             }}>
               <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
-              <span style={{ font: '700 22px/1.2 var(--font-num)', color: c, fontVariantNumeric: 'tabular-nums' }}>{v}</span>
+              <span style={{ font: '700 22px/1.2 var(--font-num)', color: c, fontVariantNumeric: 'tabular-nums' }}>{live ? '자료 부족' : v}</span>
             </span>
           ))}
         </div>
@@ -246,8 +248,8 @@ const NOT_WIRED = {
             {['전체', '들어온 돈', '나간 돈'].map(t => {
               const on = tab === t;
               return (
-                <button type="button" key={t} onClick={() => goTab(t)} style={{
-                  all: 'unset', cursor: 'pointer', padding: '8px 16px', borderRadius: 'var(--radius-pill)',
+                <button type="button" key={t} disabled={live} onClick={() => goTab(t)} style={{
+                  all: 'unset', cursor: live ? 'not-allowed' : 'pointer', opacity: live ? .45 : 1, padding: '8px 16px', borderRadius: 'var(--radius-pill)',
                   font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)',
                   background: on ? 'var(--ink-900)' : 'transparent',
                   border: '1px solid ' + (on ? 'var(--ink-900)' : 'var(--line-strong)'),
@@ -266,6 +268,7 @@ const NOT_WIRED = {
             <span style={{ width: 104, textAlign: 'right' }}>금액</span>
             <span style={{ width: 34 }} />
           </span>
+          {live && <p role="status" style={{ margin: 0, padding: '48px 2px', borderTop: '1px solid var(--line)', color: 'var(--text-muted)', font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)' }}>선택한 분석 기준의 거래 상세는 아직 제공되지 않아요.</p>}
           {list.map(([date, cat, name, amt, tag], k) => (
             <span key={date + name + k} style={{
               display: 'flex', alignItems: 'center', gap: 14, padding: '13px 2px',
@@ -303,17 +306,17 @@ const NOT_WIRED = {
 
           <span style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 18 }}>
             <span style={{ flex: 1, font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-              전체 {all.length}건 중 {(cur - 1) * PER + 1}–{Math.min(cur * PER, all.length)}건
+              {live ? '거래 내역 미제공' : `전체 ${all.length}건 중 ${(cur - 1) * PER + 1}–${Math.min(cur * PER, all.length)}건`}
             </span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <button type="button" onClick={() => setPage(Math.max(1, cur - 1))} style={{
+              <button type="button" disabled={live} onClick={() => setPage(Math.max(1, cur - 1))} style={{
                 all: 'unset', cursor: cur === 1 ? 'default' : 'pointer',
                 width: 28, height: 28, boxSizing: 'border-box', display: 'inline-flex',
                 alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)',
                 font: 'var(--fw-bold) 12px/1 var(--font-ui)',
                 color: cur === 1 ? 'var(--ink-300)' : 'var(--text-title)'
               }}>‹</button>
-              {Array.from({ length: pages }, (_, k) => k + 1).map(n => (
+              {Array.from({ length: live ? 0 : pages }, (_, k) => k + 1).map(n => (
                 <button type="button" key={n} onClick={() => setPage(n)} style={{
                   all: 'unset', cursor: 'pointer',
                   width: 28, height: 28, boxSizing: 'border-box', display: 'inline-flex',
@@ -324,7 +327,7 @@ const NOT_WIRED = {
                   font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-num)'
                 }}>{n}</button>
               ))}
-              <button type="button" onClick={() => setPage(Math.min(pages, cur + 1))} style={{
+              <button type="button" disabled={live} onClick={() => setPage(Math.min(pages, cur + 1))} style={{
                 all: 'unset', cursor: cur === pages ? 'default' : 'pointer',
                 width: 28, height: 28, boxSizing: 'border-box', display: 'inline-flex',
                 alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)',
@@ -396,7 +399,7 @@ const NOT_WIRED = {
     );
   };
 
-  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced }) {
+  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced, live = false }) {
     const MONTHS = ['9월', '10월', '11월', '12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월'];
     const SALES = prototypeWindow.SALES_M;
     const maxS = Math.max(...SALES);
@@ -519,6 +522,7 @@ const NOT_WIRED = {
         </div>
 
         {tab === '요약 리포트' ? (<>
+        {live ? <TwinDiagnosticSummary onFlow={() => setTab('돈 흐름')} /> : <>
 {/* 한 줄 진단 */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20, paddingBottom: 30, borderBottom: '1px solid var(--line)' }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -611,6 +615,7 @@ const NOT_WIRED = {
         </Section>
 
         
+        </>}
         {/* 이상 변화 미리보기 */}
         <Section title="평소보다 눈에 띄는 날이 있어요"
           right={<MoreLink label={(notifications.list.data?.page.totalElements ?? '—') + '건 모두 보기'} onClick={() => setTab('평소와 다른 점')} />}>
@@ -620,7 +625,7 @@ const NOT_WIRED = {
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (<>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

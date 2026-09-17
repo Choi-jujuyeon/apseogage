@@ -4,6 +4,9 @@ import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.twin.infrastructure.DebtBalanceReader;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinSnapshotReader;
+import com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository;
+import com.ssafy.apseogage.financial.twin.domain.BaselineProjection;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -13,33 +16,11 @@ import tools.jackson.databind.ObjectMapper;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * FIN-I01 확정 Twin Snapshot 조립 (BE-018).
- *
- * <h2>{@code limitations} 가 이 계약의 안전장치다</h2>
- * FIN-I01 은 숫자만 넘긴다. 받는 쪽(Simulation)은 그 숫자가 무엇을 근거로 만들어졌는지
- * 알 방법이 없고, 우리 javadoc 도 그쪽에서는 보이지 않는다. <b>0 과 빈 배열이 "없다" 인지
- * "아직 못 만든다" 인지를 구분해 주는 것은 이 배열뿐이다.</b>
- *
- * <p>{@code debt_balance} 를 NULL 로 둔 것과 같은 함정이 반복되지 않게, 값이 비거나 0 인
- * 자리마다 사유를 한 줄씩 넣는다. 형식은 계약에 정의돼 있지 않다 —
- * {@code array<string>} 이라는 타입만 있고 문구 규칙이 없어 <b>임의로 정한다.</b>
- * 사람이 읽는 문장이며 기계 판정에 쓰지 않는다(그러라면 코드를 따로 뒀을 것이다).
- *
- * <h2>{@code monthlyBaseline} 을 내지 않는다</h2>
- * OQ-031 범위를 {@code monthly[].revenue} 12칸 + {@code monthToDate} 로 좁혔는데,
- * <b>12칸을 지금 데이터로 만들 수 없다.</b> 그 12칸은 기준월 포함 <b>앞으로의</b> 12개월이라
- * (FR-TWIN-007) 실적이 아니라 전망이다. 전망을 만드는 규칙(추세·계절성)은 FR-TWIN-012 이고
- * BE-020 업무다.
- *
- * <p>대안 둘이 다 막혀 있다. 0 으로 채우면 {@code debt_balance} 0 과 같은 함정이고,
- * {@code null} 요소를 넣으면 Simulation 의 {@code MonthlyGoals.of} 가
- * {@code Objects.requireNonNull(baselineRevenue.get(i))} 에서 터진다. 그쪽 javadoc 도
- * "없거나 12칸이 아니면 목표를 만들지 않는다 — 0원·추정으로 채우지 않는다" 라고 적는다.
- *
- * <p>그래서 <b>필드를 아예 내지 않고</b> 사유를 {@code limitations} 에 적는다. 그것이
- * Simulation 이 설계한 "없으면 목표를 만들지 않는다" 경로와 정확히 맞는다.
- * {@code monthToDate} 는 실적만으로 만들 수 있어 이번에 낸다 — 그쪽은 없으면 응답 자체를
- * 거부하는 필수 입력이다.
+ * FIN-I01 확정 Twin Snapshot 조립 (BE-018/020). GET은 고정된 복사본만 읽는다.
+ * BE-020 baseline이 없으면 현재 원본으로 재생성하지 않는다. 근거 있는 매출 전망은
+ * 기준월 포함 12개월을 제공하되 알 수 없는 비용/현금은 생략하고 dataStatus를 INCOMPLETE로 둔다.
+ * 기계 판정은 dataStatus와 forecastBasis.dataQuality를 사용하며 limitations는 설명이다.
+ * 기존 반복 항목/sourceType readiness와 정확한 사업장·매장·버전 범위를 보존한다.
  */
 @Service
 public class TwinSnapshotService {
@@ -60,7 +41,7 @@ public class TwinSnapshotService {
 			"미대사 정산 수 0은 대사가 끝났다는 뜻이 아니라 정산 예정 자료가 아직 없다는 뜻입니다 (BE-015 미반영)";
 
 	static final String NO_MONTHLY_BASELINE =
-			"월별 기본 예상 매출 12칸을 제공하지 않습니다 (BE-020 미착수). 확정 실적으로는 미래 12개월을 만들 수 없어 추정값을 넣지 않았습니다";
+			"저장된 월별 기본 예상이 없습니다. 과거 버전 또는 관측 매출 근거 부족이며 현재 원본으로 채우지 않습니다";
 
 	static final String NO_RECURRING_FLOWS =
 			"반복 현금흐름이 비어 있습니다. 상대방명 정규화 규칙이 없어 반복 후보가 만들어지지 않습니다 (OI-053)";
@@ -88,10 +69,12 @@ public class TwinSnapshotService {
 			"연결된 부채 소스에 부채가 없습니다. 확인한 결과 0건이라는 뜻이며 자료가 없다는 뜻이 아닙니다";
 
 	private final TwinSnapshotReader reader;
+	private final TwinBaselineRepository baselines;
 	private final ObjectMapper json;
 
-	public TwinSnapshotService(TwinSnapshotReader reader, ObjectMapper json) {
+	public TwinSnapshotService(TwinSnapshotReader reader, TwinBaselineRepository baselines, ObjectMapper json) {
 		this.reader = reader;
+		this.baselines = baselines;
 		this.json = json;
 	}
 
@@ -112,6 +95,10 @@ public class TwinSnapshotService {
 			int unclassifiedTransactionCount,
 			int unmatchedSettlementCount,
 			TwinSnapshotReader.MonthToDate monthToDate,
+			BaselineProjection.ForecastBasis forecastBasis,
+			List<BaselineProjection.MonthlyBaseline> monthlyBaseline,
+			List<BaselineInput.CostComponent> costComponents,
+			List<BaselineProjection.OperatingExpense> baselineOperatingExpenseMonthly,
 			List<DebtBalanceReader.LoanBalance> debtSchedule) {}
 
 	/**
@@ -140,17 +127,24 @@ public class TwinSnapshotService {
 						"해당 Twin 버전의 예정 흐름 출처 복사본이 없습니다. 새 버전을 생성해야 합니다");
 			}
 			var mtd = reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf());
+			var baseline = baselines.find(header.twinVersionId()).orElse(null);
 			List<DebtBalanceReader.LoanBalance> debtSchedule = debtScheduleOf(header);
+			var limitations = new ArrayList<>(limitationsOf(header, recurring, expected, debtSchedule));
+			if (baseline == null || baseline.monthlyBaseline() == null) limitations.add(NO_MONTHLY_BASELINE);
+			if (baseline != null) limitations.addAll(baseline.forecastBasis().limitations());
 
 			return new Snapshot(
 					header.twinVersionId(), header.versionNo(), header.storeId(),
 					header.asOf(), header.sourceSyncedAt(),
 					header.confidenceLevel(), header.dataCoverageDays(),
 					header.currentCashBalance(), header.debtBalance(),
-					limitationsOf(header, recurring, expected, debtSchedule),
+					List.copyOf(limitations),
 					recurring, expected,
 					header.unclassifiedTransactionCount(), header.unmatchedSettlementCount(),
-					mtd, debtSchedule);
+					mtd, baseline == null ? null : baseline.forecastBasis(),
+					baseline == null ? null : baseline.monthlyBaseline(),
+					baseline == null ? null : baseline.costComponents(),
+					baseline == null ? null : baseline.baselineOperatingExpenseMonthly(), debtSchedule);
 		});
 	}
 
@@ -183,8 +177,6 @@ public class TwinSnapshotService {
 			// 0 이 "대사 완료" 로 읽히는 것을 막는다. debt_balance 를 NULL 로 둔 것과 같은 이유다.
 			out.add(UNMATCHED_COUNT_NOT_MEANINGFUL);
 		}
-		// 지금은 언제나 붙는다. BE-020 이 전망을 만들면 그때 조건이 생긴다.
-		out.add(NO_MONTHLY_BASELINE);
 		if (recurring.isEmpty()) {
 			out.add(NO_RECURRING_FLOWS);
 		}

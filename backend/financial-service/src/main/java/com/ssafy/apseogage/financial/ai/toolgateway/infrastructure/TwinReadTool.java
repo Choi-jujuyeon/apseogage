@@ -172,6 +172,8 @@ public class TwinReadTool implements ReadOnlyTool {
 		long cashOut = 0L;
 		long sales = 0L;
 		long materialCost = 0L;
+		boolean sawSales = false;
+		boolean sawMaterialCost = false;
 
 		for (FlowRow row : jdbcClient.sql(FLOW_SQL)
 				.param("twinVersionId", version.twinVersionId())
@@ -188,10 +190,19 @@ public class TwinReadTool implements ReadOnlyTool {
 			} else {
 				cashOut += row.total();
 			}
+			// "합이 0" 과 "분류된 근거가 없음" 을 구분한다 (S15P21A308-447).
+			//
+			// 자동 수집 경로는 분류를 하지 않는다 — 세 Normalizer 가 모두
+			// TransactionCategory.UNKNOWN 을 넣고, 실제 분류는 사용자가 직접 할 때만
+			// 붙는다. 그 상태에서 0 을 내보내면 요약 조립기가 그것을 확정 수치로 싣고,
+			// AI 가 "매출은 0원입니다" 라고 말해도 교차검증을 통과한다. 근거 없는 값이
+			// 아니라 근거 있는 틀린 값이라 기존 안전장치가 잡지 못한다.
 			if ("SALES".equals(row.category())) {
 				sales += row.total();
+				sawSales = true;
 			} else if ("MATERIAL_COST".equals(row.category())) {
 				materialCost += row.total();
+				sawMaterialCost = true;
 			}
 		}
 
@@ -201,11 +212,14 @@ public class TwinReadTool implements ReadOnlyTool {
 		payload.put("cashOut", cashOut);
 		payload.put("netCashFlow", cashIn - cashOut);
 		payload.put("currentCashBalance", version.currentCashBalance());
-		payload.put("sales", sales);
-		payload.put("materialCost", materialCost);
-		// 매출이 0이면 비율을 만들지 않는다. 0으로 나눈 값을 억지로 채우면
+		// 분류된 근거가 없으면 null 이다. 0 을 내보내면 요약이 "매출 0원" 을 확정
+		// 수치로 말하게 된다 (S15P21A308-447).
+		payload.put("sales", sawSales ? sales : null);
+		payload.put("materialCost", sawMaterialCost ? materialCost : null);
+		// 매출이 없거나 0이면 비율을 만들지 않는다. 0으로 나눈 값을 억지로 채우면
 		// 근거 없는 수치가 요약에 들어간다 (FR-AI-022).
-		payload.put("materialCostRatio", sales == 0 ? null : ratio(materialCost, sales));
+		payload.put("materialCostRatio",
+				!sawSales || sales == 0 ? null : ratio(materialCost, sales));
 		// 기준 시점과 버전을 함께 돌려준다 (FR-AI-014).
 		payload.put("twinVersion", version.versionNo());
 		payload.put("asOf", kst(version.asOfAt()));
