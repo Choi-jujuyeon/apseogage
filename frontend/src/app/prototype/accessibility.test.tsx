@@ -81,7 +81,8 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     more.focus()
     await user.keyboard('{Enter}{Enter}')
     expect(more).toHaveFocus()
-    expect(screen.getByRole('dialog')).toHaveTextContent('+17%')
+    // 비율은 직접 입력 칸이다 (FR-SCN-014). 값이 text content 가 아니라 입력값으로 보인다.
+    expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveDisplayValue('17')
   })
 
   it('배치를 방향키로 옮기고 되돌리며 잠긴 카드는 이동하지 않는다', async () => {

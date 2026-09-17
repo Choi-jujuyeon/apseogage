@@ -129,6 +129,9 @@ const LFASSET = A;
     };
     [['up', 1], ['down', -1]].forEach(([side, sign]) => {
       const c = cfg[side];
+      /* 미입력(null)은 금액을 만들 수 없다. 확정된 0 과 달리 미해결로 둬야 화면이 0 만원 대신
+         미제공을 보여준다 — 미입력과 0 은 다른 상태다 (FR-SCN-014). */
+      if (c && c.pct == null) { unresolved = true; return; }
       if (!c || !c.pct) return;
       if (c.from != null && c.to != null) {
         /* 사장님이 직접 정한 구간 */

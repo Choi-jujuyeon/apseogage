@@ -8,6 +8,7 @@ import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
+import { rippleBlockers } from '@/features/card-effect'
 import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
@@ -890,6 +891,18 @@ const LFASSET = A;
     });
     const ripOnOf = n => !!prototypeWindow.ripCfgOf(n, rip).on;
     React.useEffect(() => { if (onRipples) onRipples(rip); }, [rip]);
+    /* 켠 카드에 값·기간이 빈 효과가 있으면 실행을 막는다 (FR-SCN-014). 판정은 features 가 하고
+       화면은 모양만 옮긴다 — 같은 검증기를 카드 추천 폼도 쓴다. */
+    const ripBlockers = React.useMemo(() => rippleBlockers(Object.fromEntries(CARDS.map(n => {
+      const c = prototypeWindow.ripCfgOf(n, rip);
+      const a = prototypeWindow.ripAgg(n);
+      const sideOf = sd => {
+        const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
+        return { pct: c[sd].pct, from: r ? r[0] : null, to: r ? r[1] : null, has: a[sd].labels.length > 0 };
+      };
+      return [n, { on: !!c.on, up: sideOf('up'), down: sideOf('down') }];
+    }))), [CARDS.join(), rip, span, plans]);
+    const ripBlocked = ripBlockers.length > 0;
 
     const balance = React.useCallback(sp => {
       const out = BASE.slice();
@@ -1217,7 +1230,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', gap: 8 }}>
                 <Button variant="secondary" size="lg" full onClick={() => setConfirm(false)}>더 손보기</Button>
-                <Button variant="primary" size="lg" full disabled={executionBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
+                <Button variant="primary" size="lg" full disabled={executionBlocked || ripBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
           </PrototypeDialog>
@@ -1234,9 +1247,23 @@ const LFASSET = A;
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
             {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || ripBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
+
+        {/* 왜 막혔는지 말해 준다 — 비활성 버튼만 보이면 사장님이 무엇을 채워야 할지 알 수 없다 */}
+        {ripBlocked ? (
+          <span role="status" style={{
+            display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 14px', borderRadius: 12,
+            background: '#FFF6F5', border: '1px solid #F3C9C5', font: '400 12px/1.6 var(--font-ui)', color: '#9E1C13'
+          }}>
+            {ripBlockers.map(b => (
+              <span key={b.card + b.side}>
+                <strong>{b.card}</strong> · {b.side === 'up' ? '매출' : '지출'} 효과 — {b.message}
+              </span>
+            ))}
+          </span>
+        ) : null}
 
         {executionStatus}
         <span style={{ font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
@@ -1839,12 +1866,29 @@ const LFASSET = A;
                           display: 'flex', alignItems: 'center', gap: 8, padding: 4, borderRadius: 12,
                           background: 'var(--white)', border: '1px solid ' + edge, boxSizing: 'border-box'
                         }}>
-                          {renderBump({ lab: "−", off: c.pct <= 0, fn: () => set({ pct: Math.max(0, c.pct - 1) }) })}
+                          {renderBump({ lab: "−", off: c.pct == null || c.pct <= 0, fn: () => set({ pct: Math.max(0, c.pct - 1) }) })}
+                          {/* 비워 두면 미입력이다. 0 과 다르며, 켠 채로 두면 실행을 막는다 (FR-SCN-014). */}
                           <span style={{
-                            flex: 1, textAlign: 'center', font: 'var(--fw-bold) 18px/1 var(--font-num)',
-                            fontVariantNumeric: 'tabular-nums', color: cfg.on ? col : 'var(--ink-300)'
-                          }}>{sign > 0 ? '+' : '−'}{c.pct}%</span>
-                          {renderBump({ lab: "+", off: c.pct >= 60, fn: () => set({ pct: Math.min(60, c.pct + 1) }) })}
+                            flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            font: 'var(--fw-bold) 18px/1 var(--font-num)', fontVariantNumeric: 'tabular-nums',
+                            color: cfg.on ? col : 'var(--ink-300)'
+                          }}>
+                            <span aria-hidden="true">{sign > 0 ? '+' : '−'}</span>
+                            <input type="text" inputMode="numeric" disabled={!cfg.on} value={c.pct == null ? '' : String(c.pct)}
+                              placeholder="—" aria-label={(sign > 0 ? '매출' : '지출') + ' 효과 비율 (%)'}
+                              onChange={e => {
+                                const t = e.target.value.trim();
+                                if (t === '') { set({ pct: null }); return; }
+                                if (!/^\d{1,2}$/.test(t)) return;
+                                set({ pct: Math.min(60, Number(t)) });
+                              }}
+                              style={{
+                                width: 44, minWidth: 0, textAlign: 'center', padding: 0, border: 'none', outline: 'none',
+                                background: 'transparent', font: 'inherit', color: 'inherit'
+                              }} />
+                            <span aria-hidden="true">%</span>
+                          </span>
+                          {renderBump({ lab: "+", off: c.pct != null && c.pct >= 60, fn: () => set({ pct: c.pct == null ? 1 : Math.min(60, c.pct + 1) }) })}
                         </span>
                       </span>
 
