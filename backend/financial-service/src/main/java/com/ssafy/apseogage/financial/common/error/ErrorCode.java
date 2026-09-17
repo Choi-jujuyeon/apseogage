@@ -43,7 +43,7 @@ public enum ErrorCode {
 	 * BE-017 · {@code SET-03}. 이미 연결됐다.
 	 *
 	 * <p>같은 쌍을 두 번 연결하는 것과, 그 입금이 다른 예정에 이미 붙어 있는 것 둘 다다.
-	 * 앞은 V21 의 {@code (expectation, event)} 유니크가, 뒤는 V22 의 입금 유니크가 막는다.
+	 * 앞은 V21 의 {@code (expectation, event)} 유니크가, 뒤는 V24 의 입금 유니크가 막는다.
 	 */
 	ALREADY_RECONCILED(HttpStatus.CONFLICT,
 			"이미 연결된 정산 건입니다."),
@@ -95,6 +95,7 @@ public enum ErrorCode {
 			"데이터 준비가 끝나지 않았습니다. 잠시 후 다시 시도해 주세요."),
 	TWIN_BUILD_ALREADY_RUNNING(HttpStatus.CONFLICT, "이미 분석이 진행 중입니다."),
 	UNCONFIRMED_CANDIDATES_EXIST(HttpStatus.UNPROCESSABLE_ENTITY, "반복 거래 후보를 먼저 확인해 주세요."),
+	ASSUMPTION_NOT_CONFIRMED(HttpStatus.UNPROCESSABLE_ENTITY, "기본 예상 가정을 확인해 주세요."),
 	SCENARIO_DRAFT_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,

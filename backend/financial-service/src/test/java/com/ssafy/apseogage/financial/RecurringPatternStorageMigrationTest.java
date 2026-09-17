@@ -88,10 +88,11 @@ class RecurringPatternStorageMigrationTest {
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema='financial' AND table_name NOT LIKE 'flyway_schema_history%'"))
 				.as("기존 34개 + V14 Twin 생성 요청 + V17 baseline + V18 수동 build Job"
+						+ " + V22 승인·멱등 2개"
 						+ " (V19 감사 추적은 ALTER·COMMENT 뿐, V20 계좌 개설일과 V21 대사 식별은"
-						+ " 컬럼 하나씩이라 셋 다 테이블을 더하지 않는다."
-						+ " V22 수동 대사 이력은 테이블을 더한다 - 그래서 38 이다)")
-				.isEqualTo("38");
+						+ " 컬럼 하나씩이라 셋 다 테이블을 더하지 않는다; V23도 표시 열·인덱스만 추가."
+						+ " V22 승인 입력 2개와 V24 수동 대사 이력 1개는 테이블을 더한다)")
+				.isEqualTo("40");
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
 				.as("다른 서비스 스키마를 건드리지 않는다 (CLAUDE.md 6)")

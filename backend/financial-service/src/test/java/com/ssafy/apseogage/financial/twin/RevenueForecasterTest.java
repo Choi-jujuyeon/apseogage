@@ -282,4 +282,41 @@ class RevenueForecasterTest {
 		}
 		return days;
 	}
+
+	@Test
+	void dailyProjectionUsesSelectedModelAndAggregatesToTheSameMonthlyAmounts() {
+		var days = flat("2026-03-01", "2026-08-31", 0);
+		days.replaceAll(day -> new SalesDay(day.date(), day.date().getDayOfWeek().getValue() >= 6 ? 700 : 0, true, true, day.knownAt()));
+		var detailed = forecaster.forecastDaily(SEPTEMBER, days, Map.of(), null, List.of());
+		assertThat(detailed.forecast()).isEqualTo(forecaster.forecast(SEPTEMBER, days, Map.of()));
+		assertThat(detailed.forecast().model()).isEqualTo("WEEKDAY_MEAN");
+		assertThat(detailed.days()).filteredOn(day -> day.date().equals(LocalDate.of(2026,9,5))).singleElement()
+				.satisfies(day -> assertThat(day.remainingRevenue()).isEqualTo(700));
+		assertThat(detailed.days().stream().filter(day -> YearMonth.from(day.date()).equals(YearMonth.of(2026,9)))
+				.mapToLong(RevenueForecaster.RevenueDay::remainingRevenue).sum()).isEqualTo(5600);
+	}
+
+	@Test
+	void growthReplacesWinningTrendAndKeepsHistoricalValidationSeparate() {
+		var days = flat("2026-03-02", "2026-08-31", 0);
+		days.replaceAll(day -> new SalesDay(day.date(), 100 + 10 * (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.of(2026,3,2), day.date()) / 7), true, true, day.knownAt()));
+		var result = forecaster.forecastDaily(SEPTEMBER, days, Map.of(), new BigDecimal("0.1"), List.of());
+		// Latest 56 days average is 316.428571: daily Sep=316, Oct=348, Nov=383.
+		assertThat(result.forecast().months().get(0).revenue()).isEqualTo(9480);
+		assertThat(result.forecast().months().get(1).revenue()).isEqualTo(10788);
+		assertThat(result.forecast().months().get(2).revenue()).isEqualTo(11490);
+		assertThat(result.forecast().model()).isEqualTo("USER_APPROVED_RECENT_LEVEL");
+		assertThat(result.forecast().validation()).isNotEmpty();
+		assertThat(result.forecast().limitations()).contains("APPROVED_GROWTH_NOT_HISTORICALLY_VALIDATED");
+		assertThat(result.forecast().confidence()).isEqualTo("LOW");
+	}
+
+	@Test
+	void closedLastDayDoesNotEvaluateAnUnusedForecastForThatDate() {
+		var asOf = Instant.parse("2026-08-31T03:00:00Z");
+		var days = flat("2026-08-01", "2026-08-30", 100);
+		days.add(new SalesDay(LocalDate.of(2026,8,31), 0, true, false, asOf));
+		var result = forecaster.forecast(asOf, days, Map.of(8, BigDecimal.valueOf(Long.MAX_VALUE)));
+		assertThat(result.months().getFirst().revenue()).isEqualTo(3000);
+	}
 }

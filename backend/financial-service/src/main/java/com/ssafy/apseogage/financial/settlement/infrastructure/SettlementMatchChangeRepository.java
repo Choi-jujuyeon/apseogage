@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
  * <h2>자동 매칭은 이력을 남기지 않는다</h2>
  * 티켓 문장이 "<b>수동 연결은</b> … 변경 이력을 남긴다" 이고, 자동 연결의 기록은
  * {@code settlement_match} 행 자체다. 스윕이 60초마다 도는데 그 전부를 이력으로 쌓으면
- * 테이블이 의미 없이 커진다 (V22 주석).
+ * 테이블이 의미 없이 커진다 (V24 주석).
  */
 @Repository
 public class SettlementMatchChangeRepository {
@@ -90,7 +90,7 @@ public class SettlementMatchChangeRepository {
 	 *
 	 * @param changeKind {@code MANUAL_LINK} 또는 {@code MANUAL_UNLINK}
 	 * @param matchPublicId 지워진 뒤에도 무엇이었는지 남긴다. {@code settlement_match_id} 를
-	 *                      FK 로 걸지 않는 이유가 이것이다 (V22 주석)
+	 *                      FK 로 걸지 않는 이유가 이것이다 (V24 주석)
 	 */
 	public void record(long businessId, long settlementExpectationId, long actualCashFlowEventId,
 			String changeKind, String matchPublicId, String beforeStatus, String afterStatus,
@@ -119,7 +119,7 @@ public class SettlementMatchChangeRepository {
 	 * "모른다" 다. 자동 매칭의 점수와 섞이면 화면이 둘을 같은 것으로 정렬한다.
 	 *
 	 * <p>{@code ON CONFLICT DO NOTHING} 이라 (예정, 입금) 유니크(V21)에 걸리면 0 이다.
-	 * 입금 유니크(V22)는 부분 인덱스가 아니라 {@code DuplicateKeyException} 으로 올라온다 —
+	 * 입금 유니크(V24)는 부분 인덱스가 아니라 {@code DuplicateKeyException} 으로 올라온다 —
 	 * {@code ON CONFLICT} 절이 지목한 축이 아니기 때문이다. 부르는 쪽이 둘 다 409 로 옮긴다.
 	 */
 	public int insertManual(long businessId, long settlementExpectationId,

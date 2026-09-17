@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 정산 현황과 대사 API (BE-017 · {@code SET-01}~{@code SET-04} ·
- * 내부 {@code FIN-I31}~{@code FIN-I34}).
+ * 내부 {@code FIN-I32}~{@code FIN-I35}).
  *
  * <p>{@code /internal} 아래에 두고 범위를 헤더로 받는 것은 이 서비스의 다른 내부 API 와
  * 같다 — 범위는 헤더가 정본이다 ({@code OQ-013}). Gateway 라우팅은 아직 없다 (OI-025).
@@ -55,7 +55,7 @@ public class ReconciliationController {
 	}
 
 	/**
-	 * 정산 현황 조회 ({@code SET-01} · {@code FIN-I31}).
+	 * 정산 현황 조회 ({@code SET-01} · {@code FIN-I32}).
 	 *
 	 * @param storeId 경로의 매장. 헤더와 맞는지 보고, <b>범위 조건으로 서비스까지
 	 *                내려간다.</b> 사업장만 넘기면 매장 A 경로로 같은 사업장 매장 B 의
@@ -75,7 +75,7 @@ public class ReconciliationController {
 	}
 
 	/**
-	 * 대사 결과 조회 ({@code SET-02} · {@code FIN-I32}).
+	 * 대사 결과 조회 ({@code SET-02} · {@code FIN-I33}).
 	 *
 	 * @param status {@code MATCHED} 또는 {@code UNMATCHED}. 없으면 전체
 	 */
@@ -97,7 +97,7 @@ public class ReconciliationController {
 			String reason) {}
 
 	/**
-	 * 대사 수동 연결 ({@code SET-03} · {@code FIN-I33}).
+	 * 대사 수동 연결 ({@code SET-03} · {@code FIN-I34}).
 	 *
 	 * <p>{@code Location} 은 이 서비스에서 실제로 조회되는 경로를 낸다. 공개 경로로의 변환은
 	 * Gateway 몫이고 지금 그 주소가 없다 — {@code TransactionAuditController} 와
@@ -123,7 +123,7 @@ public class ReconciliationController {
 	}
 
 	/**
-	 * 대사 연결 해제 ({@code SET-04} · {@code FIN-I34}).
+	 * 대사 연결 해제 ({@code SET-04} · {@code FIN-I35}).
 	 *
 	 * <p>본문이 없다 ({@code 204}). 없는 대사를 지목하면 404 다 — 이미 지워진 것을 다시
 	 * 지우는 것도 그렇다. 멱등하게 204 를 내면 사용자가 방금 자기가 지웠다고 읽는다.

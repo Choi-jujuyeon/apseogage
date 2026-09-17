@@ -44,6 +44,8 @@ export function setUnauthorizedRetry(handler: (() => Promise<boolean>) | null) {
  */
 export interface AuthRetryInit extends RequestInit {
   skipAuthRetry?: boolean
+  /** Optional scoped success decoder; authentication and error handling stay shared. */
+  decodeSuccess?: (response: Response) => Promise<unknown>
 }
 
 export interface ApiErrorBody {
@@ -134,7 +136,8 @@ export async function apiFetchResponse<T>(path: string, init?: AuthRetryInit): P
     throw new ApiError(res.status, body)
   }
 
-  const data = res.status === 204 ? undefined : await res.json()
+  const data = res.status === 204 ? undefined
+    : init?.decodeSuccess ? await init.decodeSuccess(res) : await res.json()
   return { data: data as T, status: res.status, headers: res.headers }
 }
 

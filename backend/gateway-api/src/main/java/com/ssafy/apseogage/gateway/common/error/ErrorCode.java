@@ -27,6 +27,8 @@ public enum ErrorCode {
 
 	VALIDATION_ERROR(HttpStatus.BAD_REQUEST,
 			"입력값을 확인해 주세요."),
+    ASSUMPTION_NOT_CONFIRMED(HttpStatus.UNPROCESSABLE_ENTITY,
+            "기본 예상에 필요한 가정을 확인해 주세요."),
 	UNAUTHORIZED(HttpStatus.UNAUTHORIZED,
 			"로그인이 필요합니다."),
 	ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED,

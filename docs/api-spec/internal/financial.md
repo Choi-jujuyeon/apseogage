@@ -23,12 +23,14 @@
 | [`FIN-I19`](#fin-i19-분류-적용-대상-조회) | 분류 적용 대상 조회 | Gateway (`TX-05`) | `REVIEW` |
 | [FIN-I20](store-onboarding.md#fin-i20--financial-매장-온보딩-상태) | 실제 매장 데이터 연결·Twin 상태 | Gateway (`STORE-01·02`) | S15P21A308-333 / BE-002-3 사용자 승인 구현 범위 · 팀 READY 별도 |
 | [FIN-I21~27](twin-public.md) | 최초 분석 Job·동결 Twin·부분 기본 예상 | Gateway (`TWIN-01~03·05`, `JOB-01·03`) | BE-020 후속 사용자 승인 범위; 팀 READY/배포 별도 |
+| [FIN-I31](twin-public.md#2026-09-17-승인-가정-저장-사용자-승인-범위-팀-review-유지) | 승인 입력 세트·새 Twin 원자 저장 | Gateway (`TWIN-04`) | 2026-09-17 사용자 승인 범위; 팀 REVIEW 유지 |
+| [FIN-I29](twin-public.md#fin-i29-동결-월별-상세-2026-09-17-구현-팀-review-유지) | 선택 버전 동결 월별 관측 현금 근거 | Gateway (`TWIN-07`) | 2026-09-17 사용자 승인 범위; 팀 REVIEW 유지 |
 | [`FIN-I28`](#fin-i28-이벤트-감사-추적-조회) | 이벤트 감사 추적 조회 | Gateway (`TX-10`) | `REVIEW` |
 | [`FIN-I30`](#fin-i30-거래-목록-조회) | 현재 거래 목록·필터 집계 | Gateway (`TX-01`) | 2026-09-17 S15P21A308-450 사용자 승인 구현 범위 |
-| [`FIN-I31`](#fin-i31-정산-현황-조회) | 매출액·정산액·차이·시차 | Gateway (`SET-01`) | 2026-09-17 S15P21A308-270 / BE-017 · `REVIEW` |
-| [`FIN-I32`](#fin-i32-대사-결과-조회) | 대사 상태와 연결 후보 | Gateway (`SET-02`) | 같음 |
-| [`FIN-I33`](#fin-i33-대사-수동-연결) | 수동 연결 | Gateway (`SET-03`) | 같음 |
-| [`FIN-I34`](#fin-i34-대사-연결-해제) | 연결 해제 | Gateway (`SET-04`) | 같음 |
+| [`FIN-I32`](#fin-i32-정산-현황-조회) | 매출액·정산액·차이·시차 | Gateway (`SET-01`) | 2026-09-17 S15P21A308-270 / BE-017 · `REVIEW` |
+| [`FIN-I33`](#fin-i33-대사-결과-조회) | 대사 상태와 연결 후보 | Gateway (`SET-02`) | 같음 |
+| [`FIN-I34`](#fin-i34-대사-수동-연결) | 수동 연결 | Gateway (`SET-03`) | 같음 |
+| [`FIN-I35`](#fin-i35-대사-연결-해제) | 연결 해제 | Gateway (`SET-04`) | 같음 |
 
 ## [FIN-I30] 거래 목록 조회
 
@@ -53,7 +55,7 @@ Gateway는 FIN-I19의 숫자 matchCondition.storeId가 인증 범위와 같은�
 응답 nullable 필드는 생략하지 않는다. 새 마이그레이션·이벤트 변경은 없다.
 FIN-I28은 현재 감사 추적에 사용 중이므로 신규 목록에 재사용하지 않는다.
 
-FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. **FIN-I29 는 비어 있다** — 450 이 FIN-I28 다음으로 FIN-I30 을 쓰면서 건너뛴 자리이고, BE-017 이 그 번호를 메우지 않고 FIN-I31 부터 이어 간다. 빈 번호를 나중에 채우면 "언제 생긴 계약인가" 가 번호 순서와 어긋난다. 내부 동기 버전 생성·FIN-I01과
+FIN-I20은 매장 온보딩 상태 조회이며 FIN-I21~27은 최초 분석·부분 기본 예상 계약이다. **FIN-I29 는 한때 비어 있었다** — 450 이 FIN-I28 다음으로 FIN-I30 을 쓰면서 건너뛴 자리였고, BE-017 착수 시점에는 그 번호를 메우지 않기로 했다. 그 뒤 S15P21A308-259 가 FIN-I29(동결 월별 상세)와 FIN-I31(승인 가정 저장)을 채워 지금은 28~31 이 이어진다. BE-017 은 FIN-I32 부터 쓴다. 내부 동기 버전 생성·FIN-I01과
 비동기 공개 TWIN_BUILD 접수는 서로 다른 계약이다. 후속 공개 연결은 [부분 결과 계약](../twin-public-partial.md)을 따른다.
 
 ---
@@ -80,6 +82,41 @@ FIN-I01·공개 TWIN 계약의 REVIEW 상태를 READY로 변경하지 않는다.
   batch에서만 활성화한다. 명시적 생성 경로의 Outbox 저장은 유지한다.
 
 ## [FIN-I01] 확정 Twin Snapshot 조회
+
+### 2026-09-17 schema 2 승인 입력 추가
+
+기존 필드와 저장된 schema 1 응답은 유지한다. 새 승인 세트가 고정된 버전만 선택
+`approvedBaseline`을 반환한다. 저장 input_snapshot은 `{observation,approvedBaseline}`이며
+관측 원천·품질·실제 누적은 observation에 별도로 고정한다. 공개 Gateway 응답은 아래 내부 문맥을 노출하지 않는다.
+
+```text
+approvedBaseline = {
+  inputVersion: 2, assumptions: ApprovedBaselineAssumptions,
+  assumptionVersion: SHA256 canonical set hash,
+  approvedByUserId, confirmedAt,
+  userId?, requestId?, minimumReserveAmount?,
+  readiness: {monthly,daily,limitations},
+  futureCash: [{sourceKey,dueDate,direction,amount,category}]
+}
+```
+
+승인자/시각은 원 세트의 확인 문맥이고 userId/requestId/reserve는 이번 명시적 계산 문맥이다.
+자동 캡처에는 후자가 없다. 새 값으로 과거 JSON을 보충하지 않는다.
+서비스의 NON_NULL 직렬화에 따라 자동 캡처의 userId/requestId/minimumReserveAmount 키는 생략된다.
+명시적 부분/준비 입력에는 세 값이 모두 고정된다. forecastBasis.assumptionVersion은
+동일한 세트 해시이며 속성/세트 행 순서·십진수 scale·복사 버전 PK·시각이 해시를 바꾸지 않는다.
+준비 상태와 dataQuality INCOMPLETE를 구분한다. 소비자는 monthly/daily 및 필요한 신뢰 문맥을 검증해야 한다.
+futureCash는 동일 버전의 잔여 현금 입력이며 기존 recurringFlows/expectedFlows를 다시 전개해 더하지 않는다.
+schema 2의 현금 sourceKey/expectedFlows.flowId는 새 버전에 복사한 source cash_flow_event.public_id(cfe_)다.
+event_<PK>/flow_<PK>는 승인 replacement reference가 아니며, 구버전에는 없는 identity를 live 조회로 채우지 않는다.
+source-known 시각이 asOf보다 늦은 행은 관측/전망 근거에 사용하지 않는다.
+
+remainingFixedCost는 당월 지급일이 확정된 미지급 FIXED 운영비만 합산하고, taxReserve는 별도 승인
+taxReserveAmount다. 세금 지급액이나 Auth minimumReserveAmount로 바꾸지 않는다. 세 구성값이 알려져 있을 때만
+availableCash=currentCash-remainingFixedCost-taxReserve다. 기존 실제 월 집계와 관측 완전성을 유지한다.
+세트 내용 변경은 ASSUMPTION_CHANGE를 한 번 만들며 같은 입력의 refresh는 새 버전을 계속 만들지 않는다.
+준비 전 저장/기간 만료 승계/실행 소비·재시도 조건은 [승인 입력 계약](../baseline-completion.md)과
+[내부 공개 자료](twin-public.md)를 함께 따른다.
 
 | 항목 | 내용 |
 |---|---|
@@ -1082,7 +1119,7 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/audit
 | `401` | 필수 문맥 헤더 없음 (fail-closed) |
 | `404` | `RESOURCE_NOT_FOUND` — 없는 이벤트 · 타 사업장 · **같은 사업장 다른 매장** · **경로와 `X-Store-Id` 불일치** |
 
-## [FIN-I31] 정산 현황 조회
+## [FIN-I32] 정산 현황 조회
 
 | 항목 | 내용 |
 |---|---|
@@ -1114,7 +1151,7 @@ GET /internal/stores/{storeId}/settlements?from&to&platform
 | `401` | 필수 문맥 헤더 없음 (fail-closed) |
 | `404` | `RESOURCE_NOT_FOUND` — 경로와 `X-Store-Id` 불일치 |
 
-## [FIN-I32] 대사 결과 조회
+## [FIN-I33] 대사 결과 조회
 
 | 항목 | 내용 |
 |---|---|
@@ -1138,7 +1175,7 @@ GET /internal/stores/{storeId}/reconciliations?status
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `RESOURCE_NOT_FOUND` — 경로와 `X-Store-Id` 불일치 |
 
-## [FIN-I33] 대사 수동 연결
+## [FIN-I34] 대사 수동 연결
 
 | 항목 | 내용 |
 |---|---|
@@ -1172,7 +1209,7 @@ POST /internal/stores/{storeId}/reconciliations
 | `409` | `ALREADY_RECONCILED` — 같은 쌍(V21) · 이미 붙은 입금(V22) · 이미 연결된 예정 |
 | `422` | `RECONCILIATION_AMOUNT_MISMATCH` — 허용 오차 초과인데 사유가 없다 |
 
-## [FIN-I34] 대사 연결 해제
+## [FIN-I35] 대사 연결 해제
 
 | 항목 | 내용 |
 |---|---|

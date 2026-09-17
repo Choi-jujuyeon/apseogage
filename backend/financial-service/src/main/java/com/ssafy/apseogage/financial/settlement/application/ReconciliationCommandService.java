@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <h2>중복 매칭은 DB 가 막는다</h2>
  * 티켓 문장이 "동일 입금의 중복 매칭을 차단한다" 다. 조회로만 막으면 동시 요청 둘이 같은
  * 입금을 각자 다른 예정에 붙일 수 있다 — {@code SELECT} 와 {@code INSERT} 사이가 열려 있다.
- * V22 의 {@code settlement_match_deposit_uq} 가 그 자리를 막고, 여기서는 유니크 위반을
+ * V24 의 {@code settlement_match_deposit_uq} 가 그 자리를 막고, 여기서는 유니크 위반을
  * {@code 409} 로 옮긴다. 조회는 빠른 실패용이지 정본이 아니다.
  */
 @Service
@@ -88,7 +88,7 @@ public class ReconciliationCommandService {
 		Deposit deposit = expectations.findDeposit(businessId, storeId, depositEventId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
 
-		// 빠른 실패. 정본은 V21·V22 의 유니크다 (클래스 javadoc).
+		// 빠른 실패. 정본은 V21·V24 의 유니크다 (클래스 javadoc).
 		if (changes.depositIsLinked(businessId, deposit.cashFlowEventId())
 				|| changes.expectationIsLinked(businessId, expectation.settlementExpectationId())) {
 			// 뒤엣것은 PARTIAL 이 된다. 판정 규칙이 없어 만들지 않는다 (OI-067).
@@ -114,7 +114,7 @@ public class ReconciliationCommandService {
 					Math.toIntExact(settlementLagDays), difference, publicId, now);
 		}
 		catch (DuplicateKeyException alreadyLinked) {
-			// 입금 유니크(V22)다. 조회를 통과한 뒤 동시 요청이 먼저 넣었다.
+			// 입금 유니크(V24)다. 조회를 통과한 뒤 동시 요청이 먼저 넣었다.
 			throw new BusinessException(ErrorCode.ALREADY_RECONCILED);
 		}
 		if (inserted == 0) {

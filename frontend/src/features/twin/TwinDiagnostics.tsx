@@ -1,8 +1,108 @@
 import { useState, type ReactNode } from 'react'
-import { money } from './model'
+import { money, type Baseline } from './model'
 import { useTwin } from './useTwin'
-import { RevenueForecast, TwinNotice, TwinSection, TwinMoreLink } from './TwinReport'
+import {
+  RevenueForecast,
+  TwinNotice,
+  TwinSection,
+  TwinMoreLink,
+  TwinCalculationState,
+} from './TwinReport'
+import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
+
+function DailyForecast({ baseline }: { baseline: Baseline }) {
+  const rows = baseline.daily!
+  const reserve = baseline.minimumReserveAmount
+  const values = rows.map((r) => r.endingBalance)
+  const low = Math.min(...values, reserve ?? Infinity)
+  const high = Math.max(...values, reserve ?? -Infinity)
+  const padding = Math.max(1, (high - low) * 0.1)
+  const y = (value: number) => 176 - ((value - low + padding) / (high - low + 2 * padding)) * 176
+  const x = (index: number) => 6 + index * (1168 / Math.max(1, rows.length - 1))
+  const points = rows.map((r, i) => `${x(i)},${y(r.endingBalance)}`).join(' ')
+  return (
+    <div className={styles.section}>
+      <p className={styles.note}>예상 잔액 · 최소 유지 잔액 {money(reserve)}</p>
+      <svg
+        viewBox="0 0 1180 176"
+        width="100%"
+        height="176"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="향후 30일 예상 잔액과 최소 유지 잔액"
+        style={{ overflow: 'visible' }}
+      >
+        {reserve != null && (
+          <>
+            <rect
+              x="0"
+              y={y(reserve)}
+              width="1180"
+              height={Math.max(0, 176 - y(reserve))}
+              fill="#FDF1F0"
+            />
+          </>
+        )}
+        <polygon points={`6,176 ${points} 1174,176`} fill="var(--ivory-100)" />
+        {reserve != null && (
+          <line
+            x1="0"
+            x2="1180"
+            y1={y(reserve)}
+            y2={y(reserve)}
+            stroke="#D92D20"
+            strokeDasharray="5 4"
+          />
+        )}
+        <polyline points={points} fill="none" stroke="var(--ink-900)" strokeWidth="2" />
+        {rows.map((row, i) => (
+          <circle key={row.date} cx={x(i)} cy={y(row.endingBalance)} r="2.4" fill="var(--ink-900)">
+            <title>
+              {row.date}: {money(row.endingBalance)}
+            </title>
+          </circle>
+        ))}
+      </svg>
+      <p className={styles.note}>
+        {rows[0]?.date} ~ {rows.at(-1)?.date}
+      </p>
+      {baseline.dailyRisk && (
+        <p className={styles.note}>
+          일별 최저 잔액 {money(baseline.dailyRisk.minimumBalance)} (
+          {baseline.dailyRisk.minimumBalanceAt}) · 최초 목표 미달{' '}
+          {baseline.dailyRisk.firstReserveBreachAt ?? '해당 없음'} · 최초 현금 부족{' '}
+          {baseline.dailyRisk.firstCashGapAt ?? '해당 없음'}
+        </p>
+      )}
+      <details>
+        <summary>일별 상세 수치</summary>
+        <div className={styles.scroll}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>날짜</th>
+                <th>예상 유입</th>
+                <th>예상 유출</th>
+                <th>예상 잔액</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.date}>
+                  <td>{row.date}</td>
+                  <td>{money(row.cashIn)}</td>
+                  <td>{money(row.cashOut)}</td>
+                  <td>{money(row.endingBalance)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  )
+}
 
 function CashRow({ rows }: { rows: [string, number | null | undefined, string][] }) {
   return (
@@ -39,11 +139,12 @@ export function TwinDiagnosticSummary({ onFlow, summary }: { onFlow: () => void;
         </p>
         <h2>확인된 돈의 흐름을 살펴보세요.</h2>
         <p className={styles.note}>
-          현금 예상과 위험 판단은 자료 부족으로 아직 제공되지 않아요. 관측된 계좌 자료가 전체 가게
-          거래를 뜻하지는 않아요.
+          관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요. 계산 가능 여부와 관측 품질을 함께
+          확인해 주세요.
         </p>
       </div>}
       <TwinNotice state={state} />
+      <TwinCalculationState state={state} />
       <TwinSection
         title={`${twin?.baseDate?.slice(0, 7) ?? '기준월'} 1일부터 분석 시점까지 관측된 돈`}
         note={`분석 기간 ${d?.analysisStart?.slice(0, 10) ?? '확인 전'} ~ ${d?.analysisEnd?.slice(0, 10) ?? '확인 전'} · 관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요.`}
@@ -79,12 +180,13 @@ export function TwinDiagnosticSummary({ onFlow, summary }: { onFlow: () => void;
     </>
   )
 }
-export function TwinDiagnosticFlow() {
+export function TwinDiagnosticFlow({ onDetail }: { onDetail?: (cursor: MonthCursor) => void }) {
   const state = useTwin()
   const [selected, setSelected] = useState<string>()
   const d = state.data?.twin.diagnostic
   const months = d?.analyzedMonths ?? []
   const month = months.find((m) => m.month === selected) ?? months.at(-1)
+  const daily = state.data?.baseline.daily
   return (
     <>
       <TwinSection
@@ -129,30 +231,62 @@ export function TwinDiagnosticFlow() {
       />
       <TwinSection
         title="앞으로 30일, 통장에 남는 돈"
-        note="일별 예상 잔액과 위험 판단을 위한 자료가 부족해요."
+        note={
+          daily
+            ? '같은 동결 입력으로 계산한 일별 예상이에요. 하루 안의 거래 순서나 최저 잔액을 보장하지 않아요.'
+            : '일별 예상 잔액과 위험 판단을 위한 자료가 부족해요.'
+        }
       >
-        <div className={styles.emptyChart}>
-          <strong>자료 부족</strong>
-        </div>
+        {daily ? (
+          <DailyForecast baseline={state.data!.baseline} />
+        ) : (
+          <div className={styles.emptyChart}>
+            <strong>자료 부족</strong>
+          </div>
+        )}
       </TwinSection>
       <div className={styles.columns}>
         <TwinSection title="앞으로 나갈 돈">
-          <p className={styles.note}>확정 지급 일정의 완전성을 확인할 수 없어요.</p>
+          <p className={styles.note}>
+            {daily
+              ? `30일 일별 예상 유출을 위 표에서 확인할 수 있어요. 최소 유지 잔액 ${money(state.data?.baseline.minimumReserveAmount)}`
+              : '확정 지급 일정의 완전성을 확인할 수 없어요.'}
+          </p>
         </TwinSection>
         <TwinSection title="앞으로 들어올 돈">
-          <p className={styles.note}>정산·입금 일정의 완전성을 확인할 수 없어요.</p>
+          <p className={styles.note}>
+            {daily
+              ? '확인한 정산 조건을 반영한 예상 유입이며 실제 입금 확정을 뜻하지 않아요.'
+              : '정산·입금 일정의 완전성을 확인할 수 없어요.'}
+          </p>
         </TwinSection>
       </div>
       <TwinSection
         title="무엇에 쓰나요"
-        note="선택한 분석 기준의 거래 상세는 아직 제공되지 않아요."
-        right={<TwinMoreLink>자세히 확인하기</TwinMoreLink>}
+        note="선택 월의 동결된 관측 거래를 읽기 전용으로 확인해요."
+        right={
+          <TwinMoreLink
+            onClick={
+              state.scope && state.data && month?.month && onDetail
+                ? () =>
+                    onDetail({
+                      scope: state.scope!,
+                      version: state.data!.twin.twinVersion!,
+                      month: month.month!,
+                    })
+                : undefined
+            }
+          >
+            자세히 확인하기
+          </TwinMoreLink>
+        }
       >
         <div className={styles.emptyChart}>
           <strong>자료 부족</strong>
         </div>
       </TwinSection>
       <RevenueForecast state={state} />
+      <TwinCalculationState state={state} />
     </>
   )
 }

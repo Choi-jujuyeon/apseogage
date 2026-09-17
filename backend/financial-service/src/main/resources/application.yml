@@ -156,6 +156,7 @@ apseogage:
     # 12개월 Seed 픽스처 위치 (INF-003). 비워 두면 빌드가 복사한 classpath 를 읽는다.
     # 어느 쪽이든 manifest.json 의 SHA-256 검증을 통과해야 적재된다.
     seed-directory: ${SEED_DIRECTORY:}
+    seed-version: ${SEED_VERSION:1.0.0}
 
     financial:
       adapter: ${ADAPTER_FINANCIAL:mock}

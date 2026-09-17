@@ -31,8 +31,8 @@ import org.springframework.test.context.ActiveProfiles;
  * 수동 대사 연결과 해제 (BE-017 · {@code SET-03}·{@code SET-04} · FR-REC-006·008).
  *
  * <h2>왜 실제 DB 인가</h2>
- * 이 작업이 기대는 것 넷이 전부 DB 에 있다 — V21 의 (예정, 입금) 유니크, V22 의 입금 유니크,
- * V22 의 이력 테이블, BE-016 의 {@code restoreCashBalance} 가 요구하는
+ * 이 작업이 기대는 것 넷이 전부 DB 에 있다 — V21 의 (예정, 입금) 유니크, V24 의 입금 유니크,
+ * V24 의 이력 테이블, BE-016 의 {@code restoreCashBalance} 가 요구하는
  * {@code NOT EXISTS} 다. 마지막 것은 순서를 어기면 갱신이 조용히 0 이 되고 단위 테스트로는
  * 그 침묵을 볼 수 없다.
  */
@@ -164,7 +164,7 @@ class ReconciliationCommandServiceTest {
 	}
 
 	@Test
-	@DisplayName("동시 요청 둘이 같은 입금을 각자 다른 예정에 붙이지 못한다 — V22 유니크가 막는다")
+	@DisplayName("동시 요청 둘이 같은 입금을 각자 다른 예정에 붙이지 못한다 — V24 유니크가 막는다")
 	void concurrentLinksOnTheSameDepositAreBlocked() throws Exception {
 		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
 		long second = expectation(97_500L, 100_000L);

@@ -7,6 +7,9 @@ import com.ssafy.apseogage.financial.common.event.Topics;
 import com.ssafy.apseogage.financial.outbox.application.OutboxAppender;
 import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
+import com.ssafy.apseogage.financial.twin.domain.ApprovedBaselineAssumptions;
+import com.ssafy.apseogage.financial.twin.domain.TwinCaptureContext;
+import com.ssafy.apseogage.financial.twin.infrastructure.TwinAssumptionRepository;
 import com.ssafy.apseogage.financial.twin.infrastructure.CashBalanceReader;
 import com.ssafy.apseogage.financial.twin.infrastructure.DebtBalanceReader;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinCoverageReader;
@@ -67,6 +70,7 @@ public class TwinVersionWriter {
 	private final Clock clock;
 	private final TwinBaselineWriter baseline;
 	private final TwinInputStateReader inputs;
+	private final TwinAssumptionRepository assumptions;
 	private final OutboxAppender outbox;
 	private final TransactionTemplate transaction;
 	private static final Set<String> REASONS = Set.of("INITIAL_SYNC", "INCREMENTAL_SYNC",
@@ -74,7 +78,8 @@ public class TwinVersionWriter {
 
 	public TwinVersionWriter(TwinRepository twins, CashBalanceReader cash, DebtBalanceReader debt,
 			TwinCoverageReader coverage, Clock clock, TwinInputStateReader inputs,
-			OutboxAppender outbox, PlatformTransactionManager transactions, TwinBaselineWriter baseline) {
+			OutboxAppender outbox, PlatformTransactionManager transactions, TwinBaselineWriter baseline,
+			TwinAssumptionRepository assumptions) {
 		this.twins = twins;
 		this.cash = cash;
 		this.debt = debt;
@@ -82,6 +87,7 @@ public class TwinVersionWriter {
 		this.clock = clock;
 		this.baseline = baseline;
 		this.inputs = inputs;
+		this.assumptions = assumptions;
 		this.outbox = outbox;
 		this.transaction = new TransactionTemplate(transactions);
 		this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -103,6 +109,10 @@ public class TwinVersionWriter {
 	}
 
 	public CreatedVersion create(TwinScope scope, String reason, UUID key) {
+		return create(scope,reason,key,null);
+	}
+
+	public CreatedVersion create(TwinScope scope, String reason, UUID key, TwinCaptureContext context) {
 		if (!REASONS.contains(reason) || key == null) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		return retry(() -> {
 			long twinId = lockedTwin(scope);
@@ -111,9 +121,35 @@ public class TwinVersionWriter {
 				if (!prior.get().reason().equals(reason)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
 				return prior.get().version();
 			}
-			var created = capture(scope, twinId, reason, inputs.read(scope));
+			var created = capture(scope, twinId, reason, inputs.read(scope), assumptions.latest(twinId).orElse(null), context,false);
 			twins.rememberRequest(twinId, key, reason, created.twinVersionId(), clock.instant());
 			return created;
+		});
+	}
+
+	/** Replay, optimistic comparison, set selection and capture share the writer's retry transaction. */
+	public TwinAssumptionService.Saved saveAssumptions(TwinScope scope,long expectedVersion,UUID key,
+			ApprovedBaselineAssumptions selected,TwinCaptureContext context) {
+		String contentHash=assumptions.hash(selected);
+		String requestHash=TwinAssumptionRepository.digest(expectedVersion+":"+contentHash);
+		return retry(()->{
+			long twinId=lockedTwin(scope);
+			var replay=assumptions.replay(twinId,key);
+			if(replay.isPresent()) {
+				if(replay.get().actorId()!=context.userId() || !replay.get().hash().equals(requestHash))
+					throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+				return assumptions.response(replay.get(),TwinAssumptionService.Saved.class);
+			}
+			var current=twins.latest(twinId);
+			if(current.isEmpty() || current.get().version().versionNo()!=expectedVersion) throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+			var approval=new TwinAssumptionRepository.Approval(selected,contentHash,context.userId(),
+					clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+			var created=capture(scope,twinId,"ASSUMPTION_CHANGE",inputs.read(scope),approval,context,true);
+			var frozen=baseline.approved(created.twinVersionId()).orElseThrow();
+			var result=new TwinAssumptionService.Saved(created.versionNo(),selected,true,null,
+					new TwinAssumptionService.Calculation(frozen.readiness().monthly()?"PENDING":"NOT_REQUESTED",false),frozen.readiness());
+			assumptions.remember(twinId,key,context.userId(),requestHash,created.twinVersionId(),result);
+			return result;
 		});
 	}
 
@@ -127,7 +163,7 @@ public class TwinVersionWriter {
 			if (previous.isPresent() && previous.get().components() != null
 					&& state.fingerprint().equals(previous.get().fingerprint())) return Optional.empty();
 			String reason = inputs.reason(previous.map(TwinRepository.StoredVersion::components).orElse(null), state);
-			return Optional.of(capture(scope, twinId, reason, state));
+			return Optional.of(capture(scope, twinId, reason, state, assumptions.latest(twinId).orElse(null), null,false));
 		});
 	}
 
@@ -154,12 +190,16 @@ public class TwinVersionWriter {
 		}
 	}
 
-	private CreatedVersion capture(TwinScope scope, long twinId, String reason, TwinInputStateReader.State input) {
+	private CreatedVersion capture(TwinScope scope, long twinId, String reason, TwinInputStateReader.State input,
+			TwinAssumptionRepository.Approval approval,TwinCaptureContext context,boolean newlyApproved) {
 		Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
 		long versionNo = twins.nextVersionNo(twinId);
 
 		CashBalanceReader.CashBalance balance = cash.read(scope);
 		DebtBalanceReader.Debt debts = debt.read(scope);
+		if(approval!=null && debts.total()!=null && debts.total()>0
+				&& approval.assumptions().confirmations().debtPayments()==ApprovedBaselineAssumptions.Confirmation.NONE)
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		TwinCoverageReader.Coverage cov = coverage.read(scope);
 
 		ConfidenceLevel confidence = confidenceOf(cov.coverageDays());
@@ -184,12 +224,16 @@ public class TwinVersionWriter {
 		int copied = twins.copyCashFlows(twinVersionId, scope, now);
 		twins.copyRecurringPatterns(twinVersionId, scope, now);
 		twins.markRecurringSnapshotComplete(twinVersionId);
-		baseline.create(twinVersionId, scope, now, reason, balance.total(), balance.hasNoAccount());
-		twins.recordInput(twinVersionId, input, reason);
+		if(approval!=null) assumptions.insert(twinVersionId,approval);
+		baseline.create(twinVersionId, scope, now, reason, balance.total(), balance.hasNoAccount(),approval,context,newlyApproved);
+		twins.recordInput(twinVersionId, approval==null?input:inputs.withApproved(input,approval.assumptionVersion()), reason);
 		if (!scope.isShared()) {
+			var payload=new java.util.LinkedHashMap<String,Object>();
+			payload.put("storeId",scope.storeId());payload.put("twinVersion",versionNo);payload.put("changeReason",reason);
+			if(context!=null && approval!=null && baseline.approved(twinVersionId).orElseThrow().readiness().monthly())
+				payload.put("baselineCalculation",Map.of("userId",context.userId(),"requestId",context.requestId(),"inputVersion",2));
 			outbox.append("FINANCIAL_TWIN", Long.toString(twinId), Topics.FINANCIAL_TWIN_UPDATED,
-					scope.businessId(), Map.of("storeId", scope.storeId(), "twinVersion", versionNo,
-							"changeReason", reason), now);
+					scope.businessId(), payload, now);
 		}
 
 		log.info("Twin 버전 생성 businessId={} storeId={} versionNo={} 현금={} 흐름={} 신뢰={}",
