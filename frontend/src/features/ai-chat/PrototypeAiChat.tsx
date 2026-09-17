@@ -40,6 +40,42 @@ function dateTime(value: string | undefined) {
   }).format(new Date(value))
 }
 /**
+ * 출처에서 원본 근거로 가는 길 (`FE-024` 완료 조건 · `S15P21A308-310`).
+ *
+ * <p><b>내부 경로는 프런트가 만든다.</b> 계약이 그렇게 정한다 — 화면 경로는 프런트
+ * 라우팅이고, 서버가 문자열로 만들면 라우팅을 바꿀 때마다 배포가 묶인다. 서버는
+ * `reference.resourceType` 과 `referenceId` 만 준다.
+ *
+ * <p><b>외부만 예외다.</b> `navigation.href` 는 Backend 가 만든 값만 나간다 —
+ * 프런트가 조립할 근거가 없고, 조립하게 두면 결국 LLM 이 준 문자열을 쓰게 된다.
+ *
+ * @returns 이동할 곳. 만들 수 없으면 `null`
+ */
+export function sourceLink(
+  source: ChatAnswer['sources'][number],
+): { href: string; label: string; external: boolean } | null {
+  if (source.type === 'EXTERNAL') {
+    // 서버가 준 것만 쓴다. 없으면 링크를 만들지 않는다.
+    return source.navigation?.href
+      ? { href: source.navigation.href, label: '원본 자료 보기', external: true }
+      : null
+  }
+
+  switch (source.reference?.resourceType) {
+    case 'FINANCIAL_TWIN':
+      return { href: '/diagnosis', label: '내 가게 진단에서 보기', external: false }
+    case 'SIMULATION_RESULT':
+      return { href: '/scenarios/result', label: '계획 결과에서 보기', external: false }
+    case 'SCENARIO':
+      return { href: '/scenarios/saved', label: '저장한 계획에서 보기', external: false }
+    default:
+      // 모르는 자원 종류에 아무 데나 보내지 않는다. 엉뚱한 화면으로 보내는 것보다
+      // 링크가 없는 편이 낫다.
+      return null
+  }
+}
+
+/**
  * 외부 자료의 기준 지역·기간·갱신 시점 한 줄 (`BR-045` · `S15P21A308-451`).
  *
  * 계약이 표시를 조건이 아니라 **의무**로 둔다. 숫자만 보여 주면 사용자는 그것이
@@ -215,6 +251,31 @@ function MetricTable({
   )
 }
 
+/**
+ * 출처 하나의 원본 근거 링크 (`S15P21A308-310`).
+ *
+ * <p>만들 수 없으면 왜 없는지 적는다 — 아무 표시도 없으면 사용자는 링크가 빠진
+ * 것인지 원래 없는 것인지 모른다.
+ *
+ * <p>외부 링크는 새 탭으로 연다. 대화가 사라지기 때문이다 (`BR-044` — 서버에
+ * 저장하지 않으므로 화면을 벗어나면 복원할 수 없다).
+ */
+function SourceLink({ source }: { source: ChatAnswer['sources'][number] }) {
+  const link = sourceLink(source)
+  if (!link) {
+    return <div>이 출처는 이동할 원본 화면이 없습니다.</div>
+  }
+  return (
+    <a
+      href={link.href}
+      {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      style={{ color: 'var(--brand)', textDecoration: 'underline' }}
+    >
+      {link.label}
+    </a>
+  )
+}
+
 function Answer({
   response,
   context,
@@ -285,7 +346,7 @@ function Answer({
                 <span> · 기준 버전 {source.reference.version}</span>
               )}
               {externalEvidence(source) && <div>{externalEvidence(source)}</div>}
-              <div>이 출처의 원본 화면 이동은 아직 연결되지 않았습니다.</div>
+              <SourceLink source={source} />
             </div>
           ))}
         </details>
