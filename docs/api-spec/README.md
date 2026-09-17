@@ -11,6 +11,11 @@ Notion과 자동으로 연결하거나 생성하지 않으며, 개발 중 계약
 
 ## 읽는 순서
 
+2026-09-17 BE-020 승인 후속의 TWIN-04/07/08, FIN-I29/31, SIM-I06/07은
+[승인 가정·기본 예상 연결 계약](baseline-completion.md)을 함께 읽는다. 실제 Gateway 성공 본문은
+DTO 자체이며 `data` envelope가 아니다. 저장·계산 상태를 구분하고 REVIEW를 유지한다.
+실제 HTTP/Kafka·브라우저 검증 범위는 [후속 검증 기록](../reviews/2026-09-17-baseline-completion-verification.md)에 별도로 남긴다.
+
 1. [현재 상태](../CURRENT_STATE.md)에서 기준 버전과 제외 범위를 확인한다.
 2. [요구사항 정본](../requirements/README.md)에서 작업 영역의 FR·NFR·BR을 확인한다.
 3. [API 공통 규약](common.md)을 읽는다.

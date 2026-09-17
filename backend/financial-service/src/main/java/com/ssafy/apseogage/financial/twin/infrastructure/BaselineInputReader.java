@@ -16,13 +16,17 @@ public class BaselineInputReader {
     public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots) { this.jdbc = jdbc; this.snapshots = snapshots; }
 
     public BaselineInput read(long versionId, TwinScope scope, Instant asOf, long currentCash, boolean hasNoAccount) {
+        return read(versionId,scope,asOf,currentCash,hasNoAccount,false);
+    }
+
+    public BaselineInput read(long versionId, TwinScope scope, Instant asOf, long currentCash, boolean hasNoAccount,boolean approved) {
         var limitations = new LinkedHashSet<String>(List.of("POS_ALL_CHANNEL_COVERAGE_UNKNOWN", "POS_DELIVERY_OVERLAP_UNPROVEN_POS_ONLY",
                 "POS_DATE_IS_NOT_INTRADAY_COVERAGE", "OPERATING_COST_COVERAGE_UNKNOWN", "COST_PAYMENT_TERMS_UNKNOWN",
                 "CASH_RECONCILIATION_AND_COVERAGE_UNKNOWN", "DEBT_AND_TAX_SCHEDULE_UNKNOWN"));
         if (hasNoAccount) limitations.add("NO_VERIFIED_CASH_ACCOUNT");
         var pos = pos(scope, asOf);
         var days = normalize(pos, limitations);
-        var assumptions = assumptions(scope, versionId, asOf);
+        var assumptions = approved?List.<Assumption>of():assumptions(scope, versionId, asOf);
         var costs = new ArrayList<CostComponent>();
         var recurring = snapshots.recurringFlows(versionId);
         for (var row : recurring) {
@@ -45,20 +49,22 @@ public class BaselineInputReader {
                     row.rate(), row.effectiveFrom().atZone(SEOUL).toLocalDate(), row.effectiveTo().atZone(SEOUL).toLocalDate(), row.source()));
         }
         var actual = jdbc.sql("""
-                SELECT source_cash_flow_event_id,occurred_at,direction,amount,category,source_type
+                SELECT source_cash_flow_event_id,occurred_at,direction,amount,category,source_type,source_public_id
                 FROM financial.financial_twin_cash_flow WHERE twin_version_id=:id AND flow_status='OBSERVED'
                   AND affects_cash_balance=true AND occurred_at <= :asOf
+                  AND source_known_at <= :asOf
                   AND (category IS NULL OR category<>'INTERNAL_TRANSFER')
                 ORDER BY occurred_at,source_cash_flow_event_id
                 """).param("id", versionId).param("asOf", at(asOf)).query((rs,n) -> new ActualCash(
-                        "event_" + rs.getLong(1), instant(rs.getObject(2, OffsetDateTime.class)), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getString(6))).list();
+                        approved?rs.getString(7):"event_" + rs.getLong(1), instant(rs.getObject(2, OffsetDateTime.class)), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getString(6))).list();
         var expected = jdbc.sql("""
-                SELECT source_cash_flow_event_id,direction,amount,expected_at,reconciliation_status
+                SELECT source_cash_flow_event_id,direction,amount,expected_at,reconciliation_status,source_public_id
                 FROM financial.financial_twin_cash_flow WHERE twin_version_id=:id AND flow_status='EXPECTED'
-                  AND expected_at > :asOf AND amount >= 0 AND affects_cash_balance=true
+                  AND (:approved OR expected_at > :asOf) AND amount >= 0 AND affects_cash_balance=true
+                  AND source_known_at <= :asOf
                   AND (category IS NULL OR category<>'INTERNAL_TRANSFER') ORDER BY expected_at,source_cash_flow_event_id
-                """).param("id", versionId).param("asOf", at(asOf)).query((rs,n) -> new ScheduledCash(
-                        "event_" + rs.getLong(1), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
+                """).param("id", versionId).param("asOf", at(asOf)).param("approved",approved).query((rs,n) -> new ScheduledCash(
+                        approved?rs.getString(6):"event_" + rs.getLong(1), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
                         rs.getString(5) == null ? Reconciliation.UNKNOWN : Reconciliation.valueOf(rs.getString(5)))).list();
         return new BaselineInput(asOf, scope.businessId(), scope.storeId(), currentCash,
                 hasNoAccount ? Coverage.INCOMPLETE : Coverage.AVAILABLE, pos, days, costs, assumptions, settlementTerms(scope, asOf),

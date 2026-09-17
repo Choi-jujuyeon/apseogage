@@ -37,7 +37,7 @@ package com.ssafy.apseogage.financial.transaction.domain;
 public enum NormalizationRule {
 
 	/** 계좌 거래 → {@code BANK_TRANSACTION} 이벤트. */
-	BANK_TRANSACTION(1, "field-mapping §3.2"),
+	BANK_TRANSACTION(2, "field-mapping §3.2"),
 
 	/** POS 일별 매출 → {@code POS_SALE} 이벤트. */
 	POS_SALE(1, "field-mapping §7.1"),

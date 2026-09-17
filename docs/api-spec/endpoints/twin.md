@@ -1,5 +1,10 @@
 # Financial Twin API
 
+2026-09-17 승인 확장: [기본 예상 완성 계약](../baseline-completion.md#공개-gateway-저장조회재시도-task-4)을
+TWIN-04와 TWIN-02/03/05 결과 합성, TWIN-08 재시도의 현재 구현 계약으로 적용한다.
+아래 예전 가정 필드 예시는 지급/정산이 빠진 REVIEW 예시이며 신규 저장 body가 아니다.
+새 저장은 전체 baselineAssumptions가 필수이고 actor/reserve는 서버가 검증한다. 자동 실행은 비활성이다.
+
 2026-09-16 BE-020 후속 승인: [최초 분석·부분 기본 예상 공개 연결 계약](../twin-public-partial.md)을
 적용한다. TWIN-01의 영속 Job/재시도와 TWIN-02·03·05의 부분 응답을 기존 화면에 연결하는 범위다.
 아래 완전 결과 예시는 계산 준비가 끝난 경우의 목표 모양이며 미확인 비용·현금·위험값을 채우는 근거가 아니다.
@@ -20,7 +25,7 @@ TWIN-05의 `engineVersion`·위험 지표·최소 유지 잔액은 같은 Twin�
 해석하지 않는다. 자동 재평가 수신은 별도 명시적 opt-in 없이는 비활성이며 일반 Job 수신과 구분한다.
 공개 API 상태와 명세 책임자는 이 작업으로 변경하지 않는다.
 
-> ID 접두사: `TWIN` · 등록 6건 · 기준 버전: v1.5
+> ID 접두사: `TWIN` · 등록 8건 · 기준 버전: v1.5
 
 Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -32,6 +37,8 @@ Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류
 | `TWIN-04` | 장기 가정 확인·수정 | `PUT` | `/businesses/{businessId}/stores/{storeId}/twins/current/assumptions` | `REVIEW` | 김민서 |
 | `TWIN-05` | 기준 미래 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/baseline` | `REVIEW` | 김민서 |
 | `TWIN-06` | 장기 매출 자료 입력 (Stretch) | `POST` | `/businesses/{businessId}/stores/{storeId}/long-term-records` | `REVIEW` | 김민서 |
+| `TWIN-07` | 동결 월별 현금 근거 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}/months/{month}` | `REVIEW` | 김민서 |
+| `TWIN-08` | 동결 기본 예상 계산 재시도 | `POST` | `/businesses/{businessId}/stores/{storeId}/baseline/retry` | `REVIEW` | 김민서 |
 
 ## 상세 명세
 
@@ -39,7 +46,7 @@ Twin·기본 예상·장기 가정 계약을 관리한다. 공통 인증·오류
 과거 Snapshot 보존을 구현했다. [내부 계약](../internal/financial.md#be-019-버전-생성보존-구현--2026-09-16)과
 [Spec](../../specs/2026-09-16-twin-version-management-be019.md)을 참조한다.
 이전 BE-019 완료 시점에는 Gateway 공개 Twin 경로가 없었다. 이번 BE-020 후속 연결은 위 보완 계약의
-TWIN-01~03·05를 대상으로 하며 TWIN-04 장기 가정 편집은 여전히 제외한다.
+TWIN-01~03·05를 대상으로 했다. 2026-09-17 승인 확장에는 TWIN-04 가정 저장과 TWIN-08 계산 재시도가 포함된다.
 내부 201 응답을 공개 202 Job 응답으로 위장하지 않는다. 계약 REVIEW와 실제 검증/배포 상태는 별도로 관리한다.
 
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
@@ -312,7 +319,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
       "frequency": { "type": "BUSINESS_DAY" }, "source": "FINANCIAL_DATA" }
   ],
   "scheduledCashflows": [
-    { "scheduledCashflowId": "sch_01JB6", "description": "9월 원두 발주대금", "amount": 1200000, "expectedAt": "2026-09-10", "source": "USER_INPUT" }
+    { "scheduledCashflowId": "cfe_01JB6", "description": "9월 원두 발주대금", "amount": 1200000, "expectedAt": "2026-09-10", "source": "USER_INPUT" }
   ],
   "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
   "assumptions": {
@@ -545,12 +552,16 @@ GET /stores/{storeId}/twins/{twinVersion}
 
 ## [TWIN-04] 장기 가정 확인·수정
 
+현재 승인 wire는 [기본 예상 완성 계약](../baseline-completion.md)을 따른다. 아래 legacy alias는
+선택적 일치 검증에만 쓰며 baselineAssumptions 없이 보내면422 ASSUMPTION_NOT_CONFIRMED다.
+`200`은 새 Twin/가정/Outbox 원자 저장 성공이며 계산 완료가 아니다.
+
 | 항목 | 내용 |
 | --- | --- |
 | 담당 서비스 | Financial |
 | 소유 스키마 | `financial` |
 | 요구사항 | FR-TWIN-009, FR-TWIN-012, BR-009 |
-| 관련 이벤트 | 없음 |
+| 관련 이벤트 | 새 Twin과 `FINANCIAL_TWIN_UPDATED` Outbox 원자 저장. 월별 준비가 된 명시적 캡처는 선택 `baselineCalculation={userId,requestId,inputVersion:2}`를 포함하며 비동기 기본 예상 계산을 요청한다. 저장 성공은 계산 완료가 아니다. |
 
 장기 매출 · 원가 가정을 확인하고 수정합니다. 승인한 가정으로만 재실행되며, `userConfirmed`가 false인 값은 계산에 사용하지 않습니다.
 
@@ -574,7 +585,8 @@ PUT /api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
-| `If-Match` | 낙관적 락. 조회 응답의 `ETag` 값 | String | O | `"7"` |
+| `If-Match` | 낙관적 락. 조회 ETag의 양의 버전 숫자 (따옴표 제외) | String | O | `7` |
+| `Idempotency-Key` | 동일 저장 재요청 식별 UUID | String | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
 | `Content-Type` | 요청 본문 형식 | String | O | `application/json` |
 | `X-Request-Id` | 요청 추적 ID. 없으면 서버 생성 | String | X | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
@@ -582,7 +594,8 @@ PUT /api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| revenueTrend.type | 매출 추세. `GROWTH` \| `FLAT` \| `DECLINE` | String(ENUM) | O | `FLAT` |
+| baselineAssumptions | 전체 승인 세트. [필드 및 검증](../baseline-completion.md#승인-입력-세트) | Object | O | 승인 세트 |
+| revenueTrend.type | 선택적 매출 추세 alias. `GROWTH` \| `FLAT` \| `DECLINE` | String(ENUM) | X | `FLAT` |
 | revenueTrend.monthlyGrowthRate | 월 성장률 | number | △ (`GROWTH`/`DECLINE`일 때 O) | 0.02 |
 | materialCostRate | 재료비율. 0.0~1.0 | number | X | 0.22 |
 | seasonality | 월별 계절성 | Array | X | `[{}]` |
@@ -614,26 +627,17 @@ PUT /api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | twinVersion | 새로 생성된 Twin 버전 | number | O | 19 |
-| assumptions.revenueTrend | 매출 추세 가정 | Object | O | `{}` |
-| assumptions.materialCostRate | 재료비율 가정 | Object | O | `{}` |
-| assumptions.seasonality | 월별 계절성 가정 | Array | O | `[{}]` |
+| assumptions | 저장한 baselineAssumptions 전체 승인 세트 (아래 타입 표기 참조) | Object | O | [승인 세트](../baseline-completion.md#승인-입력-세트) |
 | rerunRequired | 재실행 필요 여부 | boolean | O | true |
-| affectedScenarioIds | 영향받는 시나리오 목록 | Array | O | `["scn_01JG2"]` |
+| affectedScenarioIds | 영향 계획을 열거하지 않음. 영향 없음이 아님 | null | O | null |
+| calculation | 저장 당시 PENDING 또는 NOT_REQUESTED와 retryable=false | Object | O | `{status:"PENDING",retryable:false}` |
+| readiness | monthly/daily/limitations 입력 준비 상태 | Object | O | [완성 계약](../baseline-completion.md) |
 
-```json
-{
-  "twinVersion": 19,
-  "assumptions": {
-    "revenueTrend": { "type": "FLAT", "monthlyGrowthRate": 0.0, "source": "USER_INPUT", "userConfirmed": true },
-    "materialCostRate": { "value": 0.22, "source": "USER_INPUT", "userConfirmed": true },
-    "seasonality": [
-      { "month": 1, "revenueRate": -0.2, "source": "USER_INPUT" },
-      { "month": 2, "revenueRate": -0.15, "source": "USER_INPUT" }
-    ]
-  },
-  "rerunRequired": true,
-  "affectedScenarioIds": ["scn_01JG2"]
-}
+```text
+{ twinVersion:19, assumptions:ApprovedBaselineAssumptions,
+  rerunRequired:true, affectedScenarioIds:null,
+  calculation:{status:PENDING|NOT_REQUESTED,retryable:false},
+  readiness:{monthly:boolean,daily:boolean,limitations:string[]} }
 ```
 
 ---
@@ -644,8 +648,8 @@ PUT /api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions
 | --- | --- |
 | 200 | 수정 성공 |
 | 400 | `VALIDATION_ERROR` · 비율 범위 초과 |
-| 409 | `VERSION_CONFLICT` |
-| 422 | `ASSUMPTION_NOT_CONFIRMED` · `userConfirmed=false`로 계산 요청 |
+| 409 | `VERSION_CONFLICT` 또는 같은 키·다른 요청의 `IDEMPOTENCY_KEY_REUSED` |
+| 422 | `ASSUMPTION_NOT_CONFIRMED` · 미승인 또는 baselineAssumptions 누락 |
 
 ---
 
@@ -1143,3 +1147,52 @@ POST /stores/{storeId}/long-term-records
 ## v6 나비효과 분모 제공
 
 TWIN 기본 예상/조회 응답의 `costComponents`와 월별 운영비 집계는 나비효과 rateBasis를 해결하는 기준이다. `baselineOperatingExpenseMonthly[{month,amount,componentIds,excludedComponentIds,dataStatus}]`를 제공하고 dataStatus는 AVAILABLE/INCOMPLETE이다. 운영비 구성에서 장비·대출 원금·세금 납부·이체·신규 카드 비용은 제외한다. 기준을 모르면 amount=null/INCOMPLETE이며 0으로 대체하지 않는다. 12개월의 기본 예상 매출은 보유 목표와 매출 효과의 분모다. 비용 구성·버전은 [계산 계약](../financial-calculation.md)과 [v6 제품 기준](../../PROTOTYPE_V6_ALIGNMENT.md)을 따른다.
+
+## [TWIN-07] 동결 월별 현금 근거 조회
+
+| 항목 | 내용 |
+| --- | --- |
+| Method / Path | `GET /businesses/{businessId}/stores/{storeId}/twins/{twinVersion}/months/{month}` (`/api/v1` 아래) |
+| 인증·범위 | 기존 Gateway 사용자 인증과 사업장·매장 권한. Financial FIN-I29로 신뢰 헤더 전달 |
+| 요구사항 | FR-TWIN-004·008·016·022, NFR-006·007, BR-001 |
+| 상태 | `REVIEW` — 2026-09-17 사용자 승인 범위에서 구현, 팀 READY 승격 아님 |
+
+`twinVersion`은 양의 공개 Twin 버전 번호, `month`는 `YYYY-MM`이다.
+`direction=ALL|IN|OUT`(기본 ALL), `page`는 1부터(기본 1), `size`는 1~100(기본 20)이다.
+잘못된 값은 400 VALIDATION_ERROR, 다른 범위 또는 없는 버전은 404 TWIN_VERSION_NOT_FOUND다.
+응답은 `Cache-Control: no-store`의 읽기 전용 200이고 본문은 다음과 같다.
+
+```json
+{
+  "twinVersion": 18, "month": "2026-09", "asOf": "2026-09-16T00:00:00Z",
+  "dataStatus": "INCOMPLETE",
+  "summary": {"cashIn": 3000, "cashOut": 1000, "netCashFlow": 2000, "transactionCount": 2},
+  "page": 1, "size": 20, "totalElements": 2, "totalPages": 1,
+  "items": [
+    {"id": "cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG", "date": "2026-09-15", "direction": "IN", "amount": 3000, "category": "OTHER", "displayName": "김○○"},
+    {"id": null, "date": "2026-09-14", "direction": "OUT", "amount": 1000, "category": "RENT", "displayName": null}
+  ]
+}
+```
+
+summary는 선택 월 전체이고 방향 필터는 `totalElements`와 `items`에만 적용된다. `id`와
+`displayName`은 새 버전에서 캡처한 공개 ID/마스킹 이름이며 구버전 또는 원천 누락은 `null`이다.
+현재 TX-01을 다시 조회하여 과거 거래·표시명을 보충하거나 내부 PK를 노출하지 않는다.
+`INCOMPLETE`와 0건은 해당 월 자료가 완전하다는 보증이 아니다. 읽기 전용 근거 화면에서
+분류 수정·현재 거래 링크를 제공하지 않는다. 합계·원천 cutoff·정렬은 [FIN-I29](../internal/twin-public.md#fin-i29-동결-월별-상세-2026-09-17-구현-팀-review-유지)를 따른다.
+
+## [TWIN-08] 동결 기본 예상 계산 재시도
+
+`POST /api/v1/businesses/{businessId}/stores/{storeId}/baseline/retry`
+
+인증과 사업장/매장 권한이 필수이며 body는 `{ "twinVersion": 18 }`만 허용한다.
+Gateway가 검증한 내부 scope와 버전을 SIM-I07에 보내고, 응답 scope/version을 검증한 뒤
+`200 { "status": "PENDING", "retryable": false }`처럼 현재 계산 상태만 반환한다.
+최소 유지 잔액은 최초 승인 캡처를 사용하며 클라이언트나 재시도 시점 Auth 값으로 바꾸지 않는다.
+반환 상태는 NOT_REQUESTED/PENDING/RUNNING/SUCCEEDED/FAILED이고 새 계산 성공을 보장하지 않는다.
+
+400은 body/정수/추가 필드 검증 실패, 401은 미인증, 404는 권한 없는 scope,
+409 TWIN_NOT_READY는 없는·불완전한 입력 또는 동결 불일치, 503은 하류 일시 장애다.
+FAILED만 재큐잉하며 이미 PENDING/RUNNING/SUCCEEDED면 저장된 현재 상태를 반환한다.
+호출 후 요청 당시 scope와 버전으로 TWIN-05를 조회한다. 조회는 no-store이며 GET으로 재시도하지 않는다.
+지연·폴링 중단·과거 결과와 현재 설정의 구분은 [공개 완성 계약](../baseline-completion.md#공개-gateway-저장조회재시도-task-4)을 따른다.

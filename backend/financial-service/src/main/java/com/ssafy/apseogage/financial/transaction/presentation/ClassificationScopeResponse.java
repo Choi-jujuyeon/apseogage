@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.transaction.application.ClassificationScopeQuery;
 import java.time.OffsetDateTime;
@@ -12,6 +13,7 @@ import java.util.List;
  *
  * @param scopeToken {@code TX-02} 에 그대로 돌려줄 값. 클라이언트는 내용을 해석하지 않는다
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record ClassificationScopeResponse(
 		String appliedScope,
 		MatchCondition matchCondition,
@@ -19,11 +21,13 @@ public record ClassificationScopeResponse(
 		List<Sample> sample,
 		String scopeToken) {
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record MatchCondition(
 			String counterparty, String direction, long storeId,
 			OffsetDateTime periodFrom, OffsetDateTime periodTo) {
 	}
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Sample(String transactionId, OffsetDateTime occurredAt, long amount, String category) {
 	}
 

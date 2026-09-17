@@ -96,6 +96,10 @@ final class MonthlyBaselineInputAdapter {
     }
 
     private static Map<YearMonth, Money> expenses(Map<String, Object> body, YearMonth baseMonth) {
+        return expenses(body, baseMonth, false);
+    }
+
+    static Map<YearMonth, Money> expenses(Map<String, Object> body, YearMonth baseMonth, boolean approved) {
         if (body.get("baselineOperatingExpenseMonthly") == null) return null;
         Set<String> componentIds = new HashSet<>();
         for (Object raw : array(body.get("costComponents"))) {
@@ -111,6 +115,7 @@ final class MonthlyBaselineInputAdapter {
             Map<?, ?> row = object(rows.get(i));
             require(month.toString().equals(string(row.get("month"))));
             boolean rowReady = available(row.get("dataStatus"));
+            if (approved && row.get("amount") != null) rowReady = true;
             Long amount = amount(row.get("amount"), rowReady);
             List<String> included = strings(row.get("componentIds"));
             List<String> excluded = strings(row.get("excludedComponentIds"));

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/current/assumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save approved baseline assumptions (TWIN-04) */
+        put: operations["save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/notification-preferences": {
         parameters: {
             query?: never;
@@ -245,6 +262,23 @@ export interface paths {
          * @description 선택한 카드와 권한이 확인된 매장 맥락으로 예상되는 변화의 이유를 제안한다. CARD-09 가 입력 완료 후 요약이라면 이쪽은 입력 전 후보 안내다. AI 장애·타임아웃·검증 실패는 200 + status=UNAVAILABLE 이며, 직접 입력과 카드 저장 경로는 그대로 쓸 수 있다. 추천을 고르는 것만으로 카드가 생기지 않는다.
          */
         post: operations["recommend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/baseline/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry frozen baseline calculation (TWIN-08) */
+        post: operations["retryBaseline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -629,6 +663,22 @@ export interface paths {
         patch: operations["update"];
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["change"];
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/timeline": {
         parameters: {
             query?: never;
@@ -768,6 +818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read frozen Twin month evidence (TWIN-07) */
+        get: operations["monthDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/twins/current": {
         parameters: {
             query?: never;
@@ -802,6 +869,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/simulation-results/{resultId}/explanation": {
         parameters: {
             query?: never;
@@ -826,7 +925,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -864,6 +963,22 @@ export interface paths {
         };
         /** AI-15 — 내 가게 진단 요약 */
         get: operations["diagnosticsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/classification-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["rules"];
         put?: never;
         post?: never;
         delete?: never;
@@ -926,6 +1041,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/data-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{dataSourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_1"];
+        put?: never;
+        post?: never;
+        delete: operations["disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/alerts": {
         parameters: {
             query?: never;
@@ -934,7 +1081,7 @@ export interface paths {
             cookie?: never;
         };
         /** List alerts (ALT-01) */
-        get: operations["list_2"];
+        get: operations["list_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -955,7 +1102,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_3"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -980,6 +1127,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revert"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1014,6 +1177,131 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Season: {
+            /** Format: int32 */
+            month?: number;
+            revenueRate?: number;
+        };
+        Trend: {
+            type?: string;
+            monthlyGrowthRate?: number;
+        };
+        TwinApprovedRevenue: {
+            /** @enum {string} */
+            sourceScope: "POS_ONLY";
+            acceptedPartialHistory: boolean;
+            monthlyGrowthRate?: number | null;
+            seasonality: {
+                [key: string]: number;
+            };
+            confirmedClosedDates: string[];
+            currentDay?: components["schemas"]["TwinCurrentDayApproval"] | components["schemas"]["TwinNull"];
+        };
+        TwinAssumptionSaveRequest: {
+            revenueTrend?: components["schemas"]["Trend"];
+            materialCostRate?: number;
+            seasonality?: components["schemas"]["Season"][];
+            userConfirmed: boolean;
+            baselineAssumptions: components["schemas"]["TwinBaselineAssumptions"];
+        };
+        TwinBaselineAssumptions: {
+            /** Format: int32 */
+            schemaVersion: number;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: date */
+            effectiveTo: string;
+            revenue: components["schemas"]["TwinApprovedRevenue"];
+            costs: components["schemas"]["TwinApprovedCost"][];
+            receipts: components["schemas"]["TwinApprovedReceipt"][];
+            otherPayments: components["schemas"]["TwinApprovedPayment"][];
+            confirmations: components["schemas"]["TwinApprovalConfirmations"];
+            /** Format: int64 */
+            taxReserveAmount?: number | null;
+        };
+        TwinCurrentDayApproval: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            remainingRevenue: number;
+        };
+        TwinNull: null;
+        TwinApprovalConfirmations: {
+            /** @enum {string} */
+            operatingCosts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            receipts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            debtPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            taxPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            otherPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            cashScope: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            reconciliation: "UNKNOWN" | "CONFIRMED" | "NONE";
+        };
+        TwinApprovedCost: {
+            id: string;
+            category: string;
+            /** @enum {string} */
+            driver: "FIXED" | "REVENUE";
+            /** Format: int64 */
+            amount?: number | null;
+            rate?: number | null;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: date */
+            effectiveTo: string;
+            replacesRecurringPatternId?: string | null;
+            /** Format: int32 */
+            paymentDay: number;
+            /** Format: int32 */
+            paymentMonthOffset: number;
+            /** @enum {string} */
+            currentMonthPayment: "UNKNOWN" | "PAID" | "PENDING";
+            /** @enum {string} */
+            cashTreatment: "SEPARATE_PAYMENT" | "WITHHELD_FROM_REVENUE";
+        };
+        TwinApprovedPayment: {
+            id: string;
+            /** @enum {string} */
+            category: "LOAN" | "TAX" | "OTHER";
+            /** Format: int64 */
+            amount: number;
+            /** Format: date */
+            dueDate: string;
+            /** @enum {string} */
+            state: "UNKNOWN" | "PAID" | "PENDING";
+            replacesSourceKey?: string | null;
+        };
+        TwinApprovedReceipt: {
+            id: string;
+            share: number;
+            /** Format: int32 */
+            delayDays: number;
+            feeRate: number;
+        };
+        TwinAssumptionSaveResponse: {
+            /** Format: int64 */
+            twinVersion: number;
+            assumptions: components["schemas"]["TwinBaselineAssumptions"];
+            rerunRequired: boolean;
+            affectedScenarioIds: null;
+            calculation: components["schemas"]["TwinBaselineCalculation"];
+            readiness: components["schemas"]["TwinBaselineReadiness"];
+        };
+        TwinBaselineCalculation: {
+            /** @enum {string} */
+            status: "NOT_REQUESTED" | "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
+            retryable: boolean;
+        };
+        TwinBaselineReadiness: {
+            monthly: boolean;
+            daily: boolean;
+            limitations: string[];
+        };
         NotificationPreferenceRequest: {
             autoReevaluationEnabled: boolean;
             inAppAlertEnabled: boolean;
@@ -1291,6 +1579,10 @@ export interface components {
             rateBasis?: string;
             sourceRefs?: components["schemas"]["CardRecommendationSourceRef"][];
             limitations?: string[];
+        };
+        TwinBaselineRetryRequest: {
+            /** Format: int64 */
+            twinVersion: number;
         };
         AiChatQuestionBasis: {
             /** Format: int64 */
@@ -1887,6 +2179,25 @@ export interface components {
              */
             linkedAt: string;
         };
+        TransactionChangeResult: {
+            transactionId: string;
+            category: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            /** @enum {string} */
+            classificationSource: "AI_INTERPRETED" | "FINANCIAL_DATA" | "MERCHANT_RULE" | "UNCLASSIFIED" | "USER_INPUT";
+            excluded: boolean;
+            /** @enum {string} */
+            appliedScope: "SAME_MERCHANT" | "THIS_ONLY";
+            /** Format: int64 */
+            affectedTransactionCount: number;
+            createdRule: components["schemas"]["TransactionCreatedRule"] | null;
+            memo: string | null;
+            twinRebuildRequired: boolean;
+        };
+        TransactionCreatedRule: {
+            ruleId: string;
+            counterpartyPattern: string | null;
+            revertible: boolean;
+        };
         NotificationReadRequest: {
             /** @enum {boolean} */
             read: true;
@@ -2100,17 +2411,57 @@ export interface components {
             recurringInflows?: components["schemas"]["Recurring"][];
             scheduledCashflows?: components["schemas"]["Scheduled"][];
             settlementPattern?: null;
-            assumptions?: null;
+            assumptions?: components["schemas"]["TwinBaselineAssumptions"] | components["schemas"]["TwinNull"];
             versions?: components["schemas"]["Versions"];
             /** Format: date-time */
             sourceWatermark?: string;
             diagnostic?: components["schemas"]["TwinDiagnostic"];
+            readiness?: components["schemas"]["TwinBaselineReadiness"];
+            calculation?: components["schemas"]["TwinBaselineCalculation"];
         };
         Versions: {
             classificationVersion?: string;
             patternVersion?: string;
             forecastVersion?: string;
             schemaVersion?: string;
+        };
+        TwinMonthDetailItem: {
+            id: string | null;
+            /** Format: date */
+            date: string;
+            direction: string;
+            /** Format: int64 */
+            amount: number;
+            category: string | null;
+            displayName: string | null;
+        };
+        TwinMonthDetailResponse: {
+            /** Format: int64 */
+            twinVersion: number;
+            month: string;
+            /** Format: date-time */
+            asOf: string;
+            dataStatus: string;
+            summary: components["schemas"]["TwinMonthDetailSummary"];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int64 */
+            totalPages: number;
+            items: components["schemas"]["TwinMonthDetailItem"][];
+        };
+        TwinMonthDetailSummary: {
+            /** Format: int64 */
+            cashIn: number;
+            /** Format: int64 */
+            cashOut: number;
+            /** Format: int64 */
+            netCashFlow: number;
+            /** Format: int64 */
+            transactionCount: number;
         };
         TwinJobError: {
             code: string;
@@ -2140,11 +2491,85 @@ export interface components {
             finishedAt?: string;
             staleTwin?: boolean;
         };
-        TwinNull: null;
         TwinResultRef: {
             type: string;
             /** Format: int64 */
             twinVersion: number;
+        };
+        TransactionItem: {
+            eventId: string;
+            /** @enum {string} */
+            eventType: "BANK_TRANSACTION" | "EQUIPMENT" | "INTERNAL_TRANSFER" | "LOAN_REPAYMENT" | "MATERIAL" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "POS_SALE" | "RENT" | "SETTLEMENT" | "TAX" | "USER_PLANNED" | "UTILITY";
+            /** @enum {string} */
+            direction: "IN" | "OUT";
+            /** Format: int64 */
+            amount: number;
+            /** @enum {string} */
+            status: "EXPECTED" | "OBSERVED" | "PLANNED" | "SCENARIO";
+            occurredAt: string | null;
+            expectedAt: string | null;
+            /** @enum {string} */
+            category: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
+            counterparty: string | null;
+            memo: string | null;
+            /** @enum {string} */
+            sourceType: "BANK" | "LOAN" | "POS" | "SCENARIO" | "SETTLEMENT_FILE" | "USER";
+            sourceId: string | null;
+            recurringPatternId: string | null;
+            confidence: number | null;
+            /** @enum {string} */
+            classificationSource: "AI_INTERPRETED" | "FINANCIAL_DATA" | "MERCHANT_RULE" | "UNCLASSIFIED" | "USER_INPUT";
+            needsReview: boolean;
+            excluded: boolean;
+            twinVersion: number | null;
+        };
+        TransactionPage: {
+            content: components["schemas"]["TransactionItem"][];
+            page: components["schemas"]["TransactionPageInfo"];
+            summary: components["schemas"]["TransactionSummary"];
+        };
+        TransactionPageInfo: {
+            /** Format: int32 */
+            number: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
+            hasNext: boolean;
+        };
+        TransactionSummary: {
+            /** Format: int64 */
+            totalIn: number;
+            /** Format: int64 */
+            totalOut: number;
+            /** Format: int64 */
+            unclassifiedCount: number;
+        };
+        TransactionMatch: {
+            counterparty: string | null;
+            /** @enum {string} */
+            direction: "IN" | "OUT";
+            storeId: string;
+            periodFrom: string | null;
+            periodTo: string | null;
+        };
+        TransactionScope: {
+            /** @enum {string} */
+            appliedScope: "SAME_MERCHANT" | "THIS_ONLY";
+            matchCondition: components["schemas"]["TransactionMatch"];
+            /** Format: int64 */
+            affectedTransactionCount: number;
+            sample: components["schemas"]["TransactionScopeSample"][];
+            scopeToken: string;
+        };
+        TransactionScopeSample: {
+            transactionId: string;
+            occurredAt: string | null;
+            /** Format: int64 */
+            amount: number;
+            category: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
         };
         AiExplanationBasis: {
             /** Format: int64 */
@@ -2247,6 +2672,23 @@ export interface components {
             notice: string | null;
             verification: components["schemas"]["AiVerification"];
         };
+        TransactionRule: {
+            ruleId: string;
+            counterpartyPattern: string | null;
+            category: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            excluded: boolean;
+            excludeReason: ("INTERNAL_TRANSFER" | "OTHER" | "PERSONAL") | null;
+            /** Format: int64 */
+            appliedCount: number;
+            /** @enum {string} */
+            createdBy: "MERCHANT_RULE" | "USER_INPUT";
+            createdAt: string;
+            revertible: boolean;
+        };
+        TransactionRulePage: {
+            content: components["schemas"]["TransactionRule"][];
+            page: components["schemas"]["TransactionPageInfo"];
+        };
         DataQuality: {
             revenueCoverage?: string;
             currentMonthComplete?: boolean;
@@ -2272,19 +2714,6 @@ export interface components {
             folds?: components["schemas"]["ValidationFold"][];
             mae?: number;
             wape?: number;
-        };
-        MonthlyStatus: {
-            revenue?: string;
-            cost?: string;
-            cash?: string;
-        };
-        OperatingExpense: {
-            month?: string;
-            /** Format: int64 */
-            amount?: number | null;
-            dataStatus?: string;
-            componentIds?: string[];
-            excludedComponentIds?: string[];
         };
         Summary: {
             /** Format: int64 */
@@ -2315,14 +2744,78 @@ export interface components {
             /** Format: int64 */
             minimumReserveAmount?: number | null;
             summary?: components["schemas"]["Summary"];
-            dailyRisk?: null;
-            monthlyRisk?: null;
+            dailyRisk?: components["schemas"]["TwinDailyRisk"] | components["schemas"]["TwinNull"];
+            monthlyRisk?: components["schemas"]["TwinMonthlyRisk"] | components["schemas"]["TwinNull"];
             costComponents?: components["schemas"]["TwinCostComponent"][];
             baselineOperatingExpenseMonthly?: components["schemas"]["OperatingExpense"][];
             monthly?: components["schemas"]["TwinMonthly"][];
-            daily?: unknown;
+            daily?: components["schemas"]["TwinDaily"][] | null;
             currentMonthBasis?: components["schemas"]["TwinCurrentMonthBasis"];
             notice?: string;
+            assumptions?: components["schemas"]["TwinBaselineAssumptions"] | components["schemas"]["TwinNull"];
+            readiness?: components["schemas"]["TwinBaselineReadiness"];
+            calculation?: components["schemas"]["TwinBaselineCalculation"];
+        };
+        TwinDailyRisk: {
+            riskBasis: components["schemas"]["TwinRiskBasis"];
+            /** Format: int64 */
+            minimumReserveAmount: number;
+            firstCashGapAt: string | null;
+            firstReserveBreachAt: string | null;
+            /** Format: int64 */
+            minimumBalance: number;
+            minimumBalanceAt: string;
+            /** Format: int64 */
+            maximumShortfall: number;
+            /** Format: int64 */
+            minimumReserveMargin: number;
+            cashGapRecoveryAt: string | null;
+            reserveRecoveryAt: string | null;
+        };
+        TwinRiskBasis: {
+            from: string;
+            to: string;
+            resolution: string;
+            limitations: string[];
+        };
+        ValidationFold: {
+            month?: string;
+            /** Format: int64 */
+            actualRevenue?: number;
+            /** Format: int64 */
+            predictedRevenue?: number;
+            /** Format: date */
+            trainingFrom?: string;
+            /** Format: date */
+            trainingThrough?: string;
+        };
+        TwinMonthlyRisk: {
+            riskBasis: components["schemas"]["TwinRiskBasis"];
+            /** Format: int64 */
+            minimumMonthEndBalance: number;
+            minimumMonthEndBalanceMonth: string;
+            firstCashGapMonth: string | null;
+            firstReserveBreachMonth: string | null;
+            /** Format: int32 */
+            reserveBreachMonthCount: number;
+            /** Format: int64 */
+            maximumMonthEndShortfall: number;
+            minimumGoalMargin: null;
+            cashGapRecoveryMonth: string | null;
+            reserveRecoveryMonth: string | null;
+        };
+        MonthlyStatus: {
+            revenue?: string;
+            cost?: string;
+            cash?: string;
+        };
+        OperatingExpense: {
+            month?: string;
+            /** Format: int64 */
+            amount?: number | null;
+            dataStatus?: string;
+            componentIds?: string[];
+            excludedComponentIds?: string[];
         };
         TwinCostComponent: {
             componentId?: string;
@@ -2353,6 +2846,19 @@ export interface components {
             expectedCashOut?: number | null;
             dataStatus?: string;
         };
+        TwinDaily: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            startingBalance: number;
+            /** Format: int64 */
+            cashIn: number;
+            /** Format: int64 */
+            cashOut: number;
+            /** Format: int64 */
+            endingBalance: number;
+            confidence: string;
+        };
         TwinMonthly: {
             month?: string;
             /** Format: int64 */
@@ -2370,17 +2876,6 @@ export interface components {
             dataStatus?: components["schemas"]["MonthlyStatus"];
             confidence?: string;
             assumptions?: string[];
-        };
-        ValidationFold: {
-            month?: string;
-            /** Format: int64 */
-            actualRevenue?: number;
-            /** Format: int64 */
-            predictedRevenue?: number;
-            /** Format: date */
-            trainingFrom?: string;
-            /** Format: date */
-            trainingThrough?: string;
         };
         AiQueryContextResponse: {
             /** @enum {string} */
@@ -2460,6 +2955,53 @@ export interface components {
             /** @enum {string} */
             type: "IMPORT";
             id: string;
+        };
+        Gap: {
+            from?: string;
+            to?: string;
+            reason?: string;
+        };
+        Job: {
+            jobId?: string;
+            type?: string;
+            status?: string;
+            /** Format: int64 */
+            processedCount?: number;
+            finishedAt?: string;
+        };
+        Readiness: {
+            ready?: boolean;
+            missing?: string[];
+            confidenceLevel?: string;
+            reason?: string;
+        };
+        Source: {
+            dataSourceId?: string;
+            type?: string;
+            status?: string;
+            adapterMode?: string;
+            seedVersion?: string;
+            displayName?: string;
+            accountNumberMasked?: string;
+            /** Format: int64 */
+            currentBalance?: number;
+            collectedFrom?: string;
+            collectedTo?: string;
+            collectionGaps?: components["schemas"]["Gap"][];
+            /** Format: int64 */
+            transactionCount?: number;
+            lastSucceededAt?: string;
+            error?: components["schemas"]["SourceError"];
+            recentSyncJobs?: components["schemas"]["Job"][];
+        };
+        SourceError: {
+            code?: string;
+            message?: string;
+            hint?: string;
+        };
+        SourceList: {
+            sources?: components["schemas"]["Source"][];
+            analysisReadiness?: components["schemas"]["Readiness"];
         };
         NotificationAlert: {
             alertId: string;
@@ -2593,6 +3135,26 @@ export interface components {
              * @enum {string}
              */
             reason?: "ALREADY_REGISTERED" | "INVALID_FORMAT";
+        };
+        TransactionRevertResult: {
+            ruleId: string;
+            /** Format: int64 */
+            revertedCount: number;
+            /** Format: int64 */
+            skippedCount: number;
+            twinRebuildRequired: boolean;
+        };
+        Disconnected: {
+            dataSourceId?: string;
+            status?: string;
+            dataRetention?: components["schemas"]["Retention"];
+            credentialRevoked?: boolean;
+        };
+        Retention: {
+            /** Format: int64 */
+            keptTransactions?: number;
+            affectedFeatures?: string[];
+            policy?: string;
         };
         /** @description 로그인 수단 해제 요청 (AUTH-12) */
         IdentityUnlinkRequest: {
@@ -2995,6 +3557,18 @@ export interface components {
             /** Format: date-time */
             computedAt: string;
         };
+        /** @description category 또는 excluded 중 하나 필수. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
+        TransactionChangeRequest: {
+            /** @enum {string} */
+            category?: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
+            excluded?: boolean;
+            /** @enum {string} */
+            excludeReason?: "INTERNAL_TRANSFER" | "OTHER" | "PERSONAL";
+            /** @enum {string} */
+            applyScope: "SAME_MERCHANT" | "THIS_ONLY";
+            scopeToken?: string;
+            memo?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -3004,6 +3578,36 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    save: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwinAssumptionSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinAssumptionSaveResponse"];
+                };
+            };
+        };
+    };
     preferences: {
         parameters: {
             query?: never;
@@ -3890,6 +4494,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardRecommendationResponse"];
+                };
+            };
+        };
+    };
+    retryBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwinBaselineRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinBaselineCalculation"];
                 };
             };
         };
@@ -4920,6 +5551,34 @@ export interface operations {
             };
         };
     };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionChangeResult"];
+                };
+            };
+        };
+    };
     timeline: {
         parameters: {
             query?: never;
@@ -5399,6 +6058,35 @@ export interface operations {
             };
         };
     };
+    monthDetail: {
+        parameters: {
+            query?: {
+                direction?: string;
+                page?: string;
+                size?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                twinVersion: string;
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwinMonthDetailResponse"];
+                };
+            };
+        };
+    };
     current: {
         parameters: {
             query?: never;
@@ -5445,6 +6133,66 @@ export interface operations {
             };
         };
     };
+    list_1: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                direction?: "IN" | "OUT";
+                category?: string;
+                status?: "EXPECTED" | "OBSERVED" | "PLANNED" | "SCENARIO";
+                classification?: "CONFIRMED" | "NEEDS_REVIEW" | "UNCLASSIFIED";
+                excluded?: boolean;
+                keyword?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+        };
+    };
+    preview_1: {
+        parameters: {
+            query: {
+                applyScope: "SAME_MERCHANT" | "THIS_ONLY";
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionScope"];
+                };
+            };
+        };
+    };
     explanation: {
         parameters: {
             query?: never;
@@ -5469,7 +6217,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: {
                 status?: string;
@@ -5543,6 +6291,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiDiagnosticsSummaryResponse"];
+                };
+            };
+        };
+    };
+    rules: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionRulePage"];
                 };
             };
         };
@@ -5621,7 +6395,77 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SourceList"];
+                };
+            };
+        };
+    };
+    detail_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                dataSourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Source"];
+                };
+            };
+        };
+    };
+    disconnect: {
+        parameters: {
+            query?: {
+                keepData?: boolean;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                dataSourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Disconnected"];
+                };
+            };
+        };
+    };
+    list_4: {
         parameters: {
             query?: {
                 /** @description Comma-separated INFO, WARNING, CRITICAL */
@@ -5652,7 +6496,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -5739,6 +6583,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionRevertResult"];
                 };
             };
         };

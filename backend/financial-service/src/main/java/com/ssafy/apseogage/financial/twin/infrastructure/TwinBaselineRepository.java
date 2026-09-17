@@ -28,9 +28,23 @@ public class TwinBaselineRepository {
     public Optional<BaselineProjection> find(long versionId) {
         return jdbc.sql("SELECT schema_version,forecast_snapshot::text FROM financial.financial_twin_baseline WHERE twin_version_id=:id")
                 .param("id",versionId).query((rs,n) -> {
-                    if (rs.getInt(1)!=1) throw new IllegalStateException("Unsupported baseline schema");
+                    if (rs.getInt(1)!=1 && rs.getInt(1)!=2) throw new IllegalStateException("Unsupported baseline schema");
                     return mapper.readValue(rs.getString(2),BaselineProjection.class);
                 }).optional();
+    }
+
+    public Optional<FrozenApprovedBaseline> approved(long versionId) {
+        return jdbc.sql("SELECT input_snapshot->'approvedBaseline' FROM financial.financial_twin_baseline WHERE twin_version_id=:id AND schema_version=2")
+                .param("id",versionId).query((rs,n)->mapper.readValue(rs.getString(1),FrozenApprovedBaseline.class)).optional();
+    }
+
+    public void insertApproved(long versionId,BaselineInput input,BaselineProjection projection,FrozenApprovedBaseline approved) {
+        jdbc.sql("""
+                INSERT INTO financial.financial_twin_baseline(twin_version_id,schema_version,input_snapshot,forecast_snapshot,created_at,public_id)
+                VALUES(:id,2,CAST(:input AS JSONB),CAST(:output AS JSONB),:asOf,:publicId)
+                """).param("id",versionId).param("input",mapper.writeValueAsString(Map.of("observation",input,"approvedBaseline",approved)))
+                .param("output",mapper.writeValueAsString(projection)).param("asOf",BaselineInputReader.at(input.asOf()))
+                .param("publicId",PublicId.generate(PublicId.Prefix.BASELINE).value()).update();
     }
 
     public void insert(long versionId, BaselineInput input, BaselineProjection projection) {
@@ -46,8 +60,8 @@ public class TwinBaselineRepository {
         if (scope.storeId()==null) return;
         if (!Set.of("INITIAL_REPORT","DIAGNOSIS").contains(type)) throw new IllegalArgumentException("Unsupported diagnostic type");
         var d=projection.diagnostic();
-        var availability = Map.of("currentCashBalance",d.cashBalanceCoverage().name(),"remainingFixedCost","INCOMPLETE",
-                "taxReserve","INCOMPLETE","availableCash","INCOMPLETE","actualCashFlow","INCOMPLETE");
+        var availability = Map.of("currentCashBalance",d.cashBalanceCoverage().name(),"remainingFixedCost",known(d.remainingFixedCost()),
+                "taxReserve",known(d.taxReserve()),"availableCash",known(d.availableCash()),"actualCashFlow","INCOMPLETE");
         jdbc.sql("""
                 INSERT INTO financial.diagnostic_snapshot(business_id,store_id,twin_version_id,snapshot_type,
                   analysis_start_at,analysis_end_at,transaction_count,recurring_pattern_count,unclassified_count,
@@ -55,7 +69,7 @@ public class TwinBaselineRepository {
                   cost_structure,current_cash_balance,remaining_fixed_cost,tax_reserve,available_cash,
                   confidence_level,as_of_at,created_at,public_id,availability,diagnostic_basis)
                 VALUES (:business,:store,:id,:type,:start,:end,:transactions,:recurring,:unclassified,
-                  :cashIn,:cashOut,:net,:averageIn,:averageOut,CAST(:costs AS JSONB),:cash,NULL,NULL,NULL,
+                  :cashIn,:cashOut,:net,:averageIn,:averageOut,CAST(:costs AS JSONB),:cash,:fixed,:tax,:available,
                   'LOW',:end,:end,:publicId,CAST(:availability AS JSONB),CAST(:basis AS JSONB))
                 ON CONFLICT(twin_version_id,snapshot_type) DO NOTHING
                 """).param("business",scope.businessId()).param("store",scope.storeId()).param("id",versionId).param("type",type)
@@ -64,7 +78,9 @@ public class TwinBaselineRepository {
                 .param("cashIn",d.actualCashIn()).param("cashOut",d.actualCashOut()).param("net",d.actualNetCashFlow())
                 .param("averageIn",d.monthlyAverageCashIn()).param("averageOut",d.monthlyAverageCashOut())
                 .param("costs",mapper.writeValueAsString(projection.costComponents())).param("cash",d.currentCashBalance())
+                .param("fixed",d.remainingFixedCost()).param("tax",d.taxReserve()).param("available",d.availableCash())
                 .param("publicId",PublicId.generate(PublicId.Prefix.DIAGNOSTIC).value())
                 .param("availability",mapper.writeValueAsString(availability)).param("basis",mapper.writeValueAsString(d)).update();
     }
+    private static String known(Long amount){return amount==null?"INCOMPLETE":"AVAILABLE";}
 }

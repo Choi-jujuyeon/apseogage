@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.transaction.application.TransactionClassificationChange;
 
@@ -13,6 +14,7 @@ import com.ssafy.apseogage.financial.transaction.application.TransactionClassifi
  * <p>{@code createdRule.counterpartyPattern} 은 {@code TX-05} 와 같은 마스킹({@code 박○○})이다.
  * 저장·매칭 원문은 그대로다 — 응답만 가린다.
  */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record TransactionClassificationResponse(
 		String transactionId,
 		String category,
@@ -24,6 +26,7 @@ public record TransactionClassificationResponse(
 		String memo,
 		boolean twinRebuildRequired) {
 
+	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record CreatedRule(String ruleId, String counterpartyPattern, boolean revertible) {
 	}
 

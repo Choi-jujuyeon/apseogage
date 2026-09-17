@@ -8,6 +8,7 @@ import com.ssafy.apseogage.simulation.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.simulation.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.simulation.ai.summary.domain.GeneratedSummary;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,7 +122,13 @@ public class PlanNarrationService {
 		// 실행 행동만 남는다 (FR-AI-010 전부-아니면-전무).
 		GeneratedSummary asSummary =
 				new GeneratedSummary(candidate.tradeOff(), candidate.actions(), List.of());
-		VerificationResult result = verifier.verify(asSummary, safe.metrics(), safe.timepoints());
+		// 바꿀 것·유지할 것은 Engine 이 저장한 문구를 "그대로 인용하라"고 준 것이다
+		// (BR-013). 그 안의 달("2026-12 로 조정")은 모델이 지어낸 것이 아니므로
+		// 확정 시점에 없다는 이유로 폐기하면 안 된다.
+		List<String> quoted = new ArrayList<>(plan.changes());
+		quoted.addAll(plan.kept());
+		VerificationResult result =
+				verifier.verify(asSummary, safe.metrics(), safe.timepoints(), quoted);
 
 		// passed() 가 아니라 mismatchCount 를 본다 — 의도적인 차이다.
 		//

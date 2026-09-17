@@ -26,6 +26,30 @@ dependencies {
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 }
 
+// Explicit, isolated cross-service verification. Never runs as part of ordinary unit suites.
+tasks.withType(Test).configureEach {
+	if (name != 'baselineE2e') useJUnitPlatform { excludeTags 'baseline-e2e' }
+}
+tasks.register('baselineE2e', Test) {
+	group = 'verification'
+	description = 'Owned PostgreSQL/Redis/Kafka and independent boot artifacts; no external providers'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform { includeTags 'baseline-e2e'; excludeTags 'external-write' }
+	['auth-service', 'gateway-api', 'financial-service', 'simulation-service'].each { module ->
+		def artifact = project(":${module}").tasks.named('bootJar')
+		dependsOn artifact
+		doFirst { systemProperty "baseline.e2e.jar.${module}", artifact.get().archiveFile.get().asFile.absolutePath }
+	}
+	systemProperty 'baseline.e2e.holdSeconds', providers.gradleProperty('baselineE2eHoldSeconds').getOrElse('0')
+	systemProperty 'baseline.e2e.output', layout.buildDirectory.dir('baseline-e2e').get().asFile.absolutePath
+	testLogging { showStandardStreams = true }
+	outputs.upToDateWhen { false }
+	def executed = new java.util.concurrent.atomic.AtomicInteger()
+	afterTest { descriptor, result -> executed.incrementAndGet() }
+	doLast { if (executed.get() == 0) throw new GradleException('baselineE2e executed zero tests') }
+}
+
 // ── 실호출 PoC (INF-001) ─────────────────────────────────
 //
 // 교육용 금융망에 실제로 계좌와 거래를 만드는 테스트다. 일반 `test` 에서는

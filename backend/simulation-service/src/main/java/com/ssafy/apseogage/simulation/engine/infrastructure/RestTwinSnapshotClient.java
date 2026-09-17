@@ -21,6 +21,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
 
 /**
  * FIN-I01 — {@code GET /internal/twins/{businessId}/versions/{twinVersion}} 호출.
@@ -45,6 +49,11 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	/** FIN-I01 계약이 정한 타임아웃. Snapshot 하나 읽는 데 이보다 오래 걸리면 Financial 이 아픈 것이다. */
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+	/** Parse original bytes: converting a previously decoded Double cannot restore frozen decimal identity. */
+	private static final ObjectReader BASELINE_READER = new ObjectMapper()
+			.readerFor(new TypeReference<Map<String, Object>>() {})
+			.with(DeserializationFeature.USE_LONG_FOR_INTS)
+			.with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
 	/**
 	 * OQ-040 결정 전 방침 — {@code minimumReserve} 가 0원이면 결과가 "설정하지 않음"과 "정말 0원"을
@@ -73,6 +82,14 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			throw new IllegalArgumentException("FIN-I01 requires an authenticated requesting user");
 		}
 		Map<String, Object> body = fetchBody(businessId, storeId, twinVersion, requestId, requestedByUserId);
+		if (body.containsKey("approvedBaseline")) {
+			var approved = ApprovedBaselineInputAdapter.adapt(body, businessId, storeId, twinVersion, minimumReserve);
+			if (approved.projection().daily() == null) {
+				throw new IllegalArgumentException("Approved baseline daily resolution is unavailable for this Job");
+			}
+			// A normal card/Optimization Job retains its own accepted actor and reserve.
+			return approved.projection();
+		}
 		if (body.get("monthlyBaseline") != null
 				&& (MonthlyBaselineInputAdapter.integer(body.get("businessId")) != businessId
 				|| MonthlyBaselineInputAdapter.integer(body.get("storeId")) != storeId)) {
@@ -116,19 +133,34 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	}
 
 	/** 두 조회 메서드가 공유하는 HTTP GET — 같은 오류 분류(BR-020, fail-closed)를 그대로 쓴다. */
+	public Map<String, Object> fetchBaselineBody(long businessId, long storeId, long twinVersion,
+			String requestId, long requestedByUserId) {
+		if (businessId <= 0 || storeId <= 0 || twinVersion <= 0 || requestedByUserId <= 0
+				|| requestId == null || !requestId.matches("[A-Za-z0-9_.:-]{1,100}")) {
+			throw new IllegalArgumentException("FIN-I01 requires a scoped authenticated request");
+		}
+		return fetchBody(businessId, storeId, twinVersion, requestId, requestedByUserId, true);
+	}
+
 	private Map<String, Object> fetchBody(long businessId, long storeId, long twinVersion, String requestId,
 			long requestedByUserId) {
+		return fetchBody(businessId, storeId, twinVersion, requestId, requestedByUserId, false);
+	}
+
+	private Map<String, Object> fetchBody(long businessId, long storeId, long twinVersion, String requestId,
+			long requestedByUserId, boolean frozenBaseline) {
 		Map<String, Object> body;
 		try {
-			body = restClient.get()
+			var response = restClient.get()
 					.uri("/internal/twins/{businessId}/versions/{twinVersion}", businessId, twinVersion)
 					.header("X-Business-Id", Long.toString(businessId))
 					.header("X-User-Id", Long.toString(requestedByUserId))
 					.header("X-Store-Id", Long.toString(storeId))
 					.header(RequestIdFilter.HEADER, requestId)
 					.header("X-Internal-Caller", "simulation-service")
-					.retrieve()
-					.body(new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {});
+					.retrieve();
+			body = frozenBaseline ? readBaselineBody(response.body(byte[].class))
+					: response.body(new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {});
 		} catch (HttpClientErrorException e) {
 			if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
 				// 고정한 버전이 없다. 최신으로 몰래 대체하지 않는다 (BR-020).
@@ -150,6 +182,15 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			throw new TwinUnavailableException("Twin 응답이 비어 있다", null);
 		}
 		return body;
+	}
+
+	private static Map<String, Object> readBaselineBody(byte[] json) {
+		if (json == null) return null;
+		try {
+			return BASELINE_READER.readValue(json);
+		} catch (RuntimeException malformed) {
+			throw new IllegalArgumentException("FIN-I01 frozen baseline response is malformed");
+		}
 	}
 
 	/**

@@ -1,12 +1,23 @@
 import type { components } from '@/shared/api'
+import type { ApprovedAssumptions } from './assumptions'
 
 export interface TwinScope {
   userId: string
   businessId: string
   storeId: string
 }
-export type Twin = components['schemas']['TwinViewResponse']
-export type Baseline = components['schemas']['TwinBaselineResponse']
+export type Twin = Omit<components['schemas']['TwinViewResponse'], 'assumptions'> & {
+  assumptions?: ApprovedAssumptions | null
+}
+export type Baseline = Omit<components['schemas']['TwinBaselineResponse'], 'assumptions'> & {
+  assumptions?: ApprovedAssumptions | null
+}
+export type Calculation = components['schemas']['TwinBaselineCalculation']
+export type SavedAssumptions = Omit<
+  components['schemas']['TwinAssumptionSaveResponse'],
+  'assumptions'
+> & { assumptions: ApprovedAssumptions }
+export type MonthDetail = components['schemas']['TwinMonthDetailResponse']
 export type TwinJob = components['schemas']['TwinJobResponse']
 export const twinScopeKey = (scope: TwinScope) =>
   JSON.stringify([scope.userId, scope.businessId, scope.storeId])
@@ -82,5 +93,24 @@ export function checkedBaseline(value: Baseline, scope: TwinScope, version: numb
   ])
   for (const row of value.costComponents ?? []) amounts(row, ['amount'])
   for (const row of value.baselineOperatingExpenseMonthly ?? []) amounts(row, ['amount'])
+  if (value.daily != null) {
+    if (value.daily.length !== 30) throw new Error('일별 예상 기간을 확인할 수 없어요.')
+    value.daily.forEach((row, i) => {
+      const date = new Date(`${value.baseDate}T00:00:00Z`)
+      date.setUTCDate(date.getUTCDate() + i)
+      if (row.date !== date.toISOString().slice(0, 10))
+        throw new Error('일별 예상 기간을 확인할 수 없어요.')
+      amounts(row, ['startingBalance', 'cashIn', 'cashOut', 'endingBalance'])
+    })
+  }
+  if (value.dailyRisk)
+    amounts(value.dailyRisk, [
+      'minimumReserveAmount',
+      'minimumBalance',
+      'maximumShortfall',
+      'minimumReserveMargin',
+    ])
+  if (value.monthlyRisk)
+    amounts(value.monthlyRisk, ['minimumMonthEndBalance', 'maximumMonthEndShortfall'])
   return value
 }

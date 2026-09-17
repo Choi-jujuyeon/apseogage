@@ -31,6 +31,7 @@ function stubApi({ list, detail }: { list?: unknown; detail?: unknown } = {}) {
     if (/\/businesses\/[^/]+$/.test(url)) {
       return Promise.resolve(Response.json(detail ?? {}, detail ? undefined : { status: 404 }))
     }
+    if (url.endsWith('/data-sources')) return Promise.resolve(Response.json({ sources: [] }))
     if (url.includes('/businesses')) {
       return Promise.resolve(Response.json(list ?? page([])))
     }
@@ -148,7 +149,7 @@ describe('복수 사업장 (FR-AUTH-005 · BR-033)', () => {
   })
 })
 
-describe('데이터 소스 미연동 (DS-01~08 공개 경로 없음)', () => {
+describe('데이터 소스 조회와 미지원 변경', () => {
   it('구획은 원래 위치에 남기고 지어낸 계좌·시각을 보여주지 않는다', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
@@ -171,10 +172,10 @@ describe('데이터 소스 미연동 (DS-01~08 공개 경로 없음)', () => {
     signedIn()
     at('/#mypage')
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '연결 끊기' })).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled())
     expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '계좌 추가' })).toBeDisabled()
-    expect(screen.getAllByText(/데이터 소스 연결 기능을 준비하고 있어요/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/연결 추가·재연결과 직접 수집은 아직 준비 중이에요/).length).toBeGreaterThan(0)
   })
 })
 

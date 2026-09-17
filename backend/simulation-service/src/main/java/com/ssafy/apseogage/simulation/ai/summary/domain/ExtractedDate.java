@@ -14,13 +14,21 @@ import java.util.Objects;
  * @param month 월
  * @param day   일
  */
-public record ExtractedDate(String raw, Integer year, int month, int day) {
+public record ExtractedDate(String raw, Integer year, int month, Integer day) {
 
 	public ExtractedDate {
 		Objects.requireNonNull(raw, "raw");
-		if (month < 1 || month > 12 || day < 1 || day > 31) {
-			throw new IllegalArgumentException("월·일 범위를 벗어났다");
+		if (month < 1 || month > 12) {
+			throw new IllegalArgumentException("월 범위를 벗어났다");
 		}
+		if (day != null && (day < 1 || day > 31)) {
+			throw new IllegalArgumentException("일 범위를 벗어났다");
+		}
+	}
+
+	/** 달까지만 밝힌 언급인가. */
+	public boolean monthOnly() {
+		return day == null;
 	}
 
 	/**
@@ -35,7 +43,12 @@ public record ExtractedDate(String raw, Integer year, int month, int day) {
 		if (confirmed == null) {
 			return false;
 		}
-		if (confirmed.getMonthValue() != month || confirmed.getDayOfMonth() != day) {
+		if (confirmed.getMonthValue() != month) {
+			return false;
+		}
+		// 일(日)을 밝히지 않았으면 그 달 안이면 맞다 — "2026년 12월에 부족해집니다" 는
+		// 확정 시점이 12월 어느 날이든 참이다.
+		if (day != null && confirmed.getDayOfMonth() != day.intValue()) {
 			return false;
 		}
 		return year == null || year == confirmed.getYear();
