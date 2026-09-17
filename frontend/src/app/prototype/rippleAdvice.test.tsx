@@ -1,7 +1,7 @@
 import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { renderPrototype } from './renderPrototype'
+import { confirmMergedRipples, renderPrototype } from './renderPrototype'
 
 /**
  * 나비효과 모달의 CARD-10 추천 (FE-011 MR 4).
@@ -37,6 +37,7 @@ it('매장 기준을 확인하지 못하면 매장 연결을 가리킨다 — AI
 it('추천이 없어도 비율 직접 입력과 실행 경로가 남는다 (FR-AI-013)', async () => {
   const user = userEvent.setup()
   renderPrototype()
+  await confirmMergedRipples(user)
   await openRipple(user)
 
   const pct = screen.getByLabelText('매출 효과 비율 (%)')

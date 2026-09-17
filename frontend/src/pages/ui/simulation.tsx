@@ -1845,6 +1845,7 @@ const LFASSET = A;
             {(() => {
               if (!ripModal || !CARDS.includes(ripModal)) return null;
               const name = ripModal;
+              const agg = prototypeWindow.ripAgg(name);
               const cfg = prototypeWindow.ripCfgOf(name, rip);
               const upSum = prototypeWindow.ripSideSum(span, plans, name, rip, 'up');
               const downSum = prototypeWindow.ripSideSum(span, plans, name, rip, 'down');
@@ -1859,6 +1860,7 @@ const LFASSET = A;
               const adviceNote = { font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' };
               const renderSide = ({ side, sign, col, bg, edge }) => {
                 const c = cfg[side];
+                const a = agg[side] || {};
                 const sum = side === 'up' ? upSum : downSum;
                 const set = patch => { if (cfg.on) editRip(name, side, patch); };
                 const r0 = prototypeWindow.ripRange(span, plans, name, rip, side) || [runsOf(span, name)[0][0], 11];
@@ -1940,6 +1942,22 @@ const LFASSET = A;
                           </span>
                           {renderBump({ lab: "+", off: c.pct != null && c.pct >= 60, fn: () => set({ pct: c.pct == null ? 1 : Math.min(60, c.pct + 1) }) })}
                         </span>
+
+                        {/* 합산 근거 — 무엇을 더해 그 숫자가 되는지 펼쳐 보여준다. 합계는 제안이고
+                            누르는 순간이 확인이다. 확인 전에는 비어 있어 계산에 들어가지 않는다 (BR-042). */}
+                        {a.merged ? (
+                          <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 2 }}>
+                            <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                              {a.parts.map(([t, p]) => t + ' ' + (sign > 0 ? '+' : '−') + p + '%').join(' · ')}
+                            </span>
+                            <button type="button" disabled={!cfg.on} onClick={() => set({ pct: a.suggested })} style={{
+                              all: 'unset', boxSizing: 'border-box', textAlign: 'center',
+                              cursor: cfg.on ? 'pointer' : 'default', padding: '8px 10px', borderRadius: 10,
+                              background: 'var(--white)', border: '1px solid ' + edge,
+                              font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: cfg.on ? col : 'var(--ink-300)'
+                            }}>합계 {a.suggested}% 넣기</button>
+                          </span>
+                        ) : null}
                       </span>
 
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>

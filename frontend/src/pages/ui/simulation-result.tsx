@@ -81,12 +81,19 @@ const LFASSET = A;
     const items = prototypeWindow.cardRipples(n);
     const side = sign => {
       const rows = items.filter(r => (sign > 0 ? r[1] > 0 : r[1] < 0));
-      if (!rows.length) return { pct: 0, months: 12, when: 'start', labels: [] };
+      if (!rows.length) return { pct: 0, months: 12, when: 'start', labels: [], parts: [], merged: false, suggested: null };
+      /* 같은 대상에 둘 이상이 걸리면 합쳐서 그대로 적용하지 않는다 (BR-042). 미입력으로 두고
+         근거를 펼쳐 보여준 뒤 사장님이 단일 비율을 확정한다 (FR-SCN-014). 합계는 제안일 뿐이다.
+         행이 하나면 합칠 것이 없으므로 확인받을 것도 없다 — 기본값을 그대로 쓴다. */
+      const merged = rows.length > 1;
       return {
-        pct: rows.reduce((s2, r) => s2 + r[2], 0),
+        pct: merged ? null : rows[0][2],
         months: Math.max.apply(null, rows.map(r => r[3])),
         when: rows[0][4],
-        labels: rows.map(r => r[0])
+        labels: rows.map(r => r[0]),
+        parts: rows.map(r => [r[0], r[2]]),
+        merged,
+        suggested: rows.reduce((s2, r) => s2 + r[2], 0)
       };
     };
     return { up: side(1), down: side(-1) };

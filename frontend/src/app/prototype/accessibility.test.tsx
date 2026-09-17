@@ -77,6 +77,8 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     const user = userEvent.setup()
     renderPrototype()
     await user.click(screen.getAllByTitle('눌러서 나비효과 고치기')[0]!)
+    // 합산된 비율은 확인해야 들어간다 (BR-042). 확정한 15% 에서 두 번 올린다.
+    await user.click(screen.getByRole('button', { name: '합계 15% 넣기' }))
     const more = screen.getByRole('button', { name: '매출 효과 비율 늘리기' })
     more.focus()
     await user.keyboard('{Enter}{Enter}')
