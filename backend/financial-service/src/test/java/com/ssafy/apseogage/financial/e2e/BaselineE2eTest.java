@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Tag("baseline-e2e")
 class BaselineE2eTest {
+    private static final boolean CORE_E2E = Boolean.getBoolean("baseline.e2e.core");
     private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
     private static final String EMAIL = "baseline-owner@example.com";
     private static final String PASSWORD = "Baseline!2026";
@@ -45,6 +46,8 @@ class BaselineE2eTest {
     private long business, store, user;
 
     @Test void authenticatedApprovalFlowsThroughKafkaAndEngineAndPreservesFrozenEvidence() throws Exception {
+        if (CORE_E2E && SEED_ACCEPTANCE)
+            throw new IllegalArgumentException("coreE2e and seedPublicAcceptance must run separately");
         Files.createDirectories(output);
         try (var postgres = new PostgreSQLContainer<>("postgres:17.11")
                     .withDatabaseName("baseline_e2e").withUsername("fixture").withPassword(UUID.randomUUID().toString())
@@ -56,11 +59,14 @@ class BaselineE2eTest {
                 loopbackPorts(postgres); loopbackPorts(redis); loopbackPorts(kafka);
                 postgres.start(); redis.start(); kafka.start();
                 jdbc = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
-                for (String module : List.of("auth-service", "gateway-api", "financial-service", "simulation-service"))
+                var modules = new ArrayList<>(List.of("auth-service", "financial-service", "simulation-service"));
+                if (CORE_E2E) modules.add("notification-service");
+                modules.add("gateway-api");
+                for (String module : modules)
                     ports.put(module, freePort());
                 var generator = KeyPairGenerator.getInstance("RSA"); generator.initialize(2048);
                 var pair = generator.generateKeyPair();
-                for (String module : List.of("auth-service", "financial-service", "simulation-service", "gateway-api")) {
+                for (String module : modules) {
                     launch(module, postgres, redis, kafka, pair);
                     healthy(module);
                 }
@@ -101,7 +107,7 @@ class BaselineE2eTest {
                 "--spring.kafka.consumer.auto-offset-reset=earliest", "--spring.kafka.consumer.enable-auto-commit=false",
                 "--spring.kafka.listener.ack-mode=record", "--apseogage.auth.base-url=" + base("auth-service"),
                 "--apseogage.financial.base-url=" + base("financial-service"), "--apseogage.simulation.base-url=" + base("simulation-service"),
-                "--apseogage.notification.base-url=http://127.0.0.1:1", "--apseogage.ai.base-url=",
+                "--apseogage.notification.base-url=" + (CORE_E2E ? base("notification-service") : "http://127.0.0.1:1"), "--apseogage.ai.base-url=",
                 "--apseogage.kafka.consumer.enabled=true", "--apseogage.outbox.scheduler.enabled=true",
                 "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=false",
                 "--apseogage.sync.scheduler.enabled=" + SEED_ACCEPTANCE, "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
@@ -314,7 +320,7 @@ class BaselineE2eTest {
         assertThat(jdbc.queryForObject("select count(*) from simulation.baseline_calculation where business_id=? and twin_version=2 and status='SUCCEEDED'",Long.class,business)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from financial.outbox_event where business_id=? and published_at is not null",Long.class,business)).isGreaterThanOrEqualTo(3);
         verifyMonthDetail(month.minusMonths(1));
-        verifyOneCard(month);
+        if (CORE_E2E) verifyPublicScenario(month); else verifyOneCard(month);
         // Later source/Auth mutations must not alter the old frozen baseline or replay response.
         request("GET", "/api/v1/businesses/" + businessPublic, null, 200);
         request("PATCH", "/api/v1/businesses/" + businessPublic, "{\"minimumReserveAmount\":2222}", 200,
@@ -376,6 +382,104 @@ class BaselineE2eTest {
         assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run",Long.class)).isZero();
     }
 
+    private void verifyPublicScenario(YearMonth frozenBaseMonth) throws Exception {
+        String createPath=scope+"/scenarios";
+        String createBody="{\"name\":\"공개 실행 검증\",\"baseTwinVersion\":2,\"horizonMonths\":12}";
+        String createKey=UUID.randomUUID().toString();
+        var created=request("POST",createPath,createBody,201,"Idempotency-Key",createKey);
+        assertThat(created.path("baseTwinVersion").asLong()).isEqualTo(2);
+        assertThat(request("POST",createPath,createBody,200,"Idempotency-Key",createKey)).isEqualTo(created);
+        request("POST",createPath,createBody,409,"Idempotency-Key",UUID.randomUUID().toString());
+        assertThat(request("GET",createPath+"?status=DRAFT",null,200).path("content").size()).isEqualTo(1);
+        String path=createPath+"/"+created.path("scenarioId").asString();
+        var detail=request("GET",path,null,200);
+        assertThat(detail.path("twinVersion").asLong()).isEqualTo(2);
+        assertThat(lastHeaders.firstValue("ETag")).contains("\"1\"");
+        var before=request("POST",path+"/preview","{\"inputVersion\":1,\"scenarioVersion\":1,\"twinVersion\":2}",200);
+        String execution=frozenBaseMonth.plusMonths(1).toString();
+        request("POST",path+"/cards","""
+                {"kind":"DECISION","actionType":"ADVERTISING","title":"검증 지출",
+                 "locked":false,"scheduleMode":"USER_SELECTED","runDurationMonths":1,"executionMonths":["%s"],"effects":[{
+                 "effectRole":"DIRECT","effectType":"ONE_TIME_EXPENSE","enabled":true,"inputMode":"DIRECT","value":1500,"valueUnit":"KRW",
+                 "direction":"INCREASE","valueOperation":"DELTA","scope":{"type":"STORE"},"changeCause":"COST_CHANGE","costLink":{"driver":"FIXED"},
+                 "periodAnchor":"EACH_EXECUTION","startOffsetMonths":0,"durationMonths":1,"recurrence":"NONE",
+                 "paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},"source":"USER_INPUT","confirmedByUser":true}]}
+                """.formatted(execution),201,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
+        var after=request("POST",path+"/preview","{\"inputVersion\":2,\"scenarioVersion\":2,\"twinVersion\":2}",200);
+        assertThat(after.path("resultKind").asString()).isEqualTo("PREVIEW");
+        assertThat(after.path("monthly").size()).isEqualTo(12);
+        assertThat(after.path("monthly").get(0).path("endingBalance")).isEqualTo(before.path("monthly").get(0).path("endingBalance"));
+        for(int i=1;i<12;i++) assertThat(after.path("monthly").get(i).path("endingBalance").asLong())
+                .isEqualTo(before.path("monthly").get(i).path("endingBalance").asLong()-1500);
+        assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run",Long.class)).isZero();
+        request("PATCH",path+"/timeline","""
+          {"expectedScenarioVersion":2,"operatingPolicy":{"profileType":"MAX_REVENUE","reserveRatio":null,
+           "basis":"BASELINE_REVENUE","targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"},"moves":[]}
+          """,200);
+        var latest=request("GET",path,null,200);
+        assertThat(latest.path("scenarioVersion").asLong()).isEqualTo(3);
+        assertThat(latest.path("operatingPolicy").path("profileType").asString()).isEqualTo("MAX_REVENUE");
+        String executionKey=UUID.randomUUID().toString();
+        String executionBody="{\"scenarioVersion\":3,\"twinVersion\":2,\"horizonMonths\":12}";
+        var accepted=request("POST",path+"/simulations",executionBody,202,"Idempotency-Key",executionKey);
+        String jobId=accepted.path("jobId").asString();
+        assertThat(jobId).isNotBlank();
+        assertThat(request("POST",path+"/simulations",executionBody,200,"Idempotency-Key",executionKey).path("jobId").asString()).isEqualTo(jobId);
+        String jobPath="/api/v1/businesses/"+businessPublic+"/jobs/"+jobId;
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofMillis(700)).untilAsserted(()->{
+            var job=request("GET",jobPath,null,200);
+            assertThat(job.path("status").asString()).as(job.toString()).isEqualTo("SUCCEEDED");
+        });
+        var done=request("GET",jobPath,null,200);
+        assertThat(done.path("resultRef").path("id").asString()).isNotBlank();
+        assertThat(jdbc.queryForObject("select count(*) from simulation.simulation_run",Long.class)).isEqualTo(1);
+        request("POST",path+"/simulations",executionBody.replace("\"scenarioVersion\":3","\"scenarioVersion\":4"),409,"Idempotency-Key",executionKey);
+        verifySavedRoundTrip(created.path("scenarioId").asString(), done.path("resultRef").path("id").asString(), after.path("monthly").get(11).path("endingBalance").asLong());
+        System.out.println("CORE_PUBLIC_VERIFIED draft="+created.path("scenarioId").asString()+" scenarioVersion=3 twinVersion=2 job="+jobId+" result="+done.path("resultRef").path("id").asString());
+    }
+
+    private void verifySavedRoundTrip(String scenarioId, String result, long expectedEndingBalance) throws Exception {
+        String resultPath=scope+"/simulation-results/"+result;
+        var report=request("GET",resultPath,null,200);
+        assertThat(report.path("scenarioId").asString()).isEqualTo(scenarioId);
+        assertThat(report.path("summary").path("endingBalance").asLong()).isEqualTo(expectedEndingBalance);
+        assertThat(report.path("scenarioMonthly").get(11).path("endingBalance").asLong()).isEqualTo(expectedEndingBalance);
+        assertThat(report.path("basis").path("scenarioVersion").asLong()).isEqualTo(3);
+        assertThat(request("GET",resultPath+"/daily",null,200).path("days").size()).isEqualTo(30);
+        String path=scope+"/scenarios/"+scenarioId;
+        String body=json.writeValueAsString(Map.of("name","통합 검증 저장 계획","resultId",result));
+        request("POST",path+"/save",body,409,"If-Match","\"1\"");
+        var saved=request("POST",path+"/save",body,200,"If-Match","\"3\"");
+        assertThat(saved.path("scenarioVersion").asLong()).isEqualTo(3);
+        assertThat(saved.path("snapshotId").asString()).startsWith("snp_");
+        assertThat(lastHeaders.firstValue("ETag").orElseThrow()).isEqualTo("\"3\"");
+        var history=request("GET",scope+"/scenarios?status=SAVED",null,200);
+        assertThat(history.path("content").get(0).path("snapshotId")).isEqualTo(saved.path("snapshotId"));
+        String key=UUID.randomUUID().toString();
+        String reevaluate="{\"trigger\":\"USER_REQUESTED\",\"expectedScenarioVersion\":3,\"expectedTwinVersion\":2,\"compareWithSaved\":true}";
+        var accepted=request("POST",path+"/reevaluate",reevaluate,202,"Idempotency-Key",key);
+        String latest=awaitResult(accepted.path("jobId").asString());
+        var replay=request("POST",path+"/reevaluate",reevaluate,200,"Idempotency-Key",key);
+        assertThat(replay.path("jobId")).isEqualTo(accepted.path("jobId"));
+        assertThat(request("GET",scope+"/simulation-results/"+latest,null,200).path("resultKind").asString()).isEqualTo("REEVALUATED");
+        assertThat(request("GET",resultPath,null,200)).isEqualTo(report);
+        var after=request("GET",scope+"/scenarios?status=SAVED",null,200).path("content").get(0);
+        assertThat(after.path("savedEvaluation").path("resultId").asString()).isEqualTo(result);
+        assertThat(after.path("latestReevaluation").path("resultId").asString()).isEqualTo(latest);
+        assertThat(after.path("snapshotId")).isEqualTo(saved.path("snapshotId"));
+        assertThat(request("GET",scope+"/simulation-results/"+latest,null,200).path("summary").path("endingBalance").asLong()).isEqualTo(expectedEndingBalance);
+        request("POST",path+"/activate",null,200);
+        assertThat(request("GET",scope+"/scenarios?status=ACTIVE",null,200).path("content").get(0).path("scenarioId").asString()).isEqualTo(scenarioId);
+        System.out.println("CORE_SAVED_VERIFIED scenario="+scenarioId+" final="+result+" reevaluated="+latest+" snapshot="+saved.path("snapshotId").asString()+" endingBalance="+expectedEndingBalance);
+    }
+
+    private String awaitResult(String jobId) {
+        String path="/api/v1/businesses/"+businessPublic+"/jobs/"+jobId;
+        await().atMost(Duration.ofSeconds(100)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+            assertThat(request("GET",path,null,200).path("status").asString()).isEqualTo("SUCCEEDED"));
+        try { return request("GET",path,null,200).path("resultRef").path("id").asString(); }
+        catch (Exception failure) { throw new IllegalStateException("Public Job read failed",failure); }
+    }
     private JsonNode request(String method,String path,String body,int expected,String... headers) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create(base("gateway-api")+path)).timeout(Duration.ofSeconds(20));
         if(token!=null) builder.header("Authorization","Bearer "+token);
