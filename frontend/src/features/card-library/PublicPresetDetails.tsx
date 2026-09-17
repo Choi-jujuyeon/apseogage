@@ -34,7 +34,7 @@ export function PublicPresetDetails({ preset }: { preset: PublicCardPreset }) {
         금액과 효과 값은 직접 입력해야 해요. 이 목록은 계획 저장이나 계산 결과가 아니에요.
       </span>
       <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.75 var(--font-ui)', color: 'var(--text-muted)' }}>
-        나비효과 추천과 영향 요약은 아직 연결되지 않았어요.
+        나비효과 추천에는 확인된 매장 기준 정보가 필요해요. 영향 요약은 아직 연결되지 않았어요.
       </span>
     </div>
   </div>

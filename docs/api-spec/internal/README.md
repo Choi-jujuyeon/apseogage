@@ -22,13 +22,14 @@
 | `AI-I` | AI Service | [ai.md](ai.md) |
 | `SIM-I` | Simulation | [simulation.md](simulation.md) |
 
-## 네 개 경계
+## 서비스 간 경계
 
 | 호출 | 무엇을 위해 | 상태 |
 |---|---|---|
 | Gateway → Auth | 권한 캐시 miss 채우기 (`NFR-011`) | **골격만.** 최주연 |
 | Gateway → Notification | Alert 목록·상세·단건/전체 읽음·Preference 조회/변경 | **READY 계약**. NOTI-I01~03, 6개 operation. S15P21A308-411 / BE-045, 2026-09-15 사용자 A/B/C 승인. 실제 구현·연동 검증은 별도 |
 | Simulation → Financial | Twin Snapshot·매출·정산 Safe Context | 초안 있음 |
+| Gateway → Financial | 최초 분석 Job 접수·조회·재시도, 동결 Twin·부분 기본 예상 | [FIN-I21~27](twin-public.md), BE-020 후속 사용자 승인 범위; 실제 검증/배포는 별도 |
 | 소유 서비스 → AI Service | LLM 호출 (문장 생성·구조화) | 초안 있음 |
 | Gateway → Simulation | 결과 리포트·일별 상세 조회 (SIM-02·SIM-03 프록시) | Simulation 내부 Controller 구현됨, Gateway 프록시는 **골격만**(미구현) |
 

@@ -1,0 +1,285 @@
+package com.ssafy.apseogage.financial.twin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ssafy.apseogage.financial.twin.domain.RevenueForecaster;
+import com.ssafy.apseogage.financial.twin.domain.RevenueForecaster.SalesDay;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class RevenueForecasterTest {
+
+	private final RevenueForecaster forecaster = new RevenueForecaster();
+	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+	private static final Instant SEPTEMBER = Instant.parse("2026-09-01T00:00:00Z");
+
+	@Test
+	void flatAugustSalesProduceTwelveCalendarMonthsWithExplicitUnknownCurrentDay() {
+		var forecast = forecaster.forecast(Instant.parse("2026-09-01T00:00:00Z"),
+				flat("2026-08-01", "2026-08-31", 100), Map.of());
+		assertThat(forecast.months()).hasSize(12);
+		assertThat(forecast.months().getFirst().month()).isEqualTo(YearMonth.of(2026, 9));
+		assertThat(forecast.months().getFirst().revenue()).isEqualTo(3000);
+		assertThat(forecast.months().getLast().month()).isEqualTo(YearMonth.of(2027, 8));
+		assertThat(forecast.confidence()).isEqualTo("LOW");
+		assertThat(forecast.currentMonthComplete()).isFalse();
+		assertThat(forecast.limitations()).contains("CURRENT_DAY_COVERAGE_UNKNOWN", "CURRENT_DAY_FULL_DAY_APPROXIMATION");
+	}
+
+	@Test
+	void absentHistoryIsNotTwelveZeroMonths() {
+		var result = forecaster.forecast(SEPTEMBER, List.of(), Map.of());
+		assertThat(result.months()).isEmpty();
+		assertThat(result.limitations()).contains("NO_OBSERVED_OPEN_SALES_DAYS");
+	}
+
+	@Test
+	void completeCurrentMonthCoverageDoesNotRequireForecastTrainingHistory() {
+		var today = new SalesDay(LocalDate.of(2026, 9, 1), 40, true, true, SEPTEMBER);
+		var result = forecaster.forecast(SEPTEMBER, List.of(today), Map.of());
+		assertThat(result.currentMonthComplete()).isTrue();
+		assertThat(result.months()).isEmpty();
+		assertThat(result.selectionReason()).isEqualTo("NO_TRAINING_BASIS");
+		assertThat(result.limitations()).contains("NO_OBSERVED_OPEN_SALES_DAYS")
+				.doesNotContain("CURRENT_MONTH_ACTUALS_INCOMPLETE");
+	}
+
+	@Test
+	void partialObservedSalesSupportOnlyLowRecentLevelApproximation() {
+		var incomplete = List.of(new SalesDay(LocalDate.of(2026, 8, 31), 100, false, true, SEPTEMBER));
+		var result = forecaster.forecast(SEPTEMBER, incomplete, Map.of());
+		assertThat(result.months()).hasSize(12);
+		assertThat(result.months().getFirst().revenue()).isEqualTo(3000);
+		assertThat(result.model()).isEqualTo("RECENT_LEVEL");
+		assertThat(result.confidence()).isEqualTo("LOW");
+		assertThat(result.validation()).isEmpty();
+		assertThat(result.currentMonthComplete()).isFalse();
+		assertThat(result.limitations()).contains("PARTIAL_OBSERVATION_APPROXIMATION");
+	}
+
+	@Test
+	void observedZeroCountsButClosedAndMissingDaysDoNotDiluteOpenDayAverage() {
+		var days = new ArrayList<>(flat("2026-08-30", "2026-08-30", 100));
+		days.add(new SalesDay(LocalDate.of(2026, 8, 31), 0, true, true, SEPTEMBER));
+		assertThat(forecaster.forecast(SEPTEMBER, days, Map.of()).months().getFirst().revenue()).isEqualTo(1500);
+		days.set(1, new SalesDay(LocalDate.of(2026, 8, 31), 0, true, false, SEPTEMBER));
+		assertThat(forecaster.forecast(SEPTEMBER, days, Map.of()).months().getFirst().revenue()).isEqualTo(3000);
+	}
+
+	@Test
+	void futureObservationsAndPostCutoffKnowledgeCannotAffectTrainingOrActuals() {
+		var days = new ArrayList<>(flat("2026-08-30", "2026-08-30", 100));
+		days.add(new SalesDay(LocalDate.of(2026, 8, 31), 9999, true, true, SEPTEMBER.plusSeconds(1)));
+		days.add(new SalesDay(LocalDate.of(2026, 9, 2), 9999, true, true, SEPTEMBER));
+		assertThat(forecaster.forecast(SEPTEMBER, days, Map.of()).months().getFirst().revenue()).isEqualTo(3000);
+	}
+
+	@Test
+	void currentMonthAddsActualAndOnlyRemainingRevenueIncludingCompleteTodayCorrection() {
+		var days = new ArrayList<>(flat("2026-08-01", "2026-09-14", 100));
+		var asOf = Instant.parse("2026-09-15T03:00:00Z");
+		days.add(new SalesDay(LocalDate.of(2026, 9, 15), 40, true, true, asOf));
+		var result = forecaster.forecast(asOf, days, Map.of());
+		var september = result.months().getFirst();
+		assertThat(september.actualRevenue()).isEqualTo(1440);
+		assertThat(september.remainingRevenue()).isEqualTo(1560);
+		assertThat(september.revenue()).isEqualTo(3000);
+		assertThat(result.currentMonthComplete()).isTrue();
+		assertThat(result.limitations()).contains("INTRADAY_PATTERN_NOT_MODELED");
+	}
+
+	@Test
+	void incompleteTodayPreservesObservedActualWithoutInventingRemainder() {
+		var days = new ArrayList<>(flat("2026-08-01", "2026-09-14", 100));
+		var asOf = Instant.parse("2026-09-15T03:00:00Z");
+		days.add(new SalesDay(LocalDate.of(2026, 9, 15), 40, false, true, asOf));
+		var result = forecaster.forecast(asOf, days, Map.of());
+		assertThat(result.months().getFirst().revenue()).isEqualTo(2940);
+		assertThat(result.months().getFirst().remainingRevenue()).isEqualTo(1500);
+		assertThat(result.currentMonthComplete()).isFalse();
+	}
+
+	@Test
+	void missingPastCurrentMonthDaysAreNotReclassifiedAsFutureRevenue() {
+		var result = forecaster.forecast(Instant.parse("2026-09-15T03:00:00Z"),
+				flat("2026-08-01", "2026-08-31", 100), Map.of());
+		assertThat(result.months().getFirst().revenue()).isEqualTo(1600);
+		assertThat(result.currentMonthComplete()).isFalse();
+		assertThat(result.limitations()).contains("CURRENT_MONTH_ACTUALS_INCOMPLETE");
+	}
+
+	@Test
+	void refundsRemainSignedInActualsAndHistory() {
+		var days = new ArrayList<>(flat("2026-08-30", "2026-08-30", 100));
+		days.add(new SalesDay(LocalDate.of(2026, 8, 31), -20, true, true, SEPTEMBER));
+		days.add(new SalesDay(LocalDate.of(2026, 9, 1), -10, true, true, SEPTEMBER));
+		var month = forecaster.forecast(SEPTEMBER, days, Map.of()).months().getFirst();
+		assertThat(month.actualRevenue()).isEqualTo(-10);
+		assertThat(month.remainingRevenue()).isEqualTo(1210);
+		assertThat(month.revenue()).isEqualTo(1200);
+	}
+
+	@Test
+	void leapMonthAndSeoulMonthBoundaryUseCalendarDays() {
+		var result = forecaster.forecast(Instant.parse("2028-01-31T15:00:00Z"),
+				flat("2028-01-01", "2028-01-31", 100), Map.of());
+		assertThat(result.months().getFirst().month()).isEqualTo(YearMonth.of(2028, 2));
+		assertThat(result.months().getFirst().revenue()).isEqualTo(2900);
+		assertThat(result.months().getLast().month()).isEqualTo(YearMonth.of(2029, 1));
+	}
+
+	@Test
+	void duplicateDatesAreRejectedEvenWhenOneIsNotYetKnown() {
+		var day = flat("2026-08-31", "2026-08-31", 100).getFirst();
+		assertThatThrownBy(() -> forecaster.forecast(SEPTEMBER, List.of(day, day), Map.of()))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void inputOrderCannotChangeImmutableOutput() {
+		var days = flat("2026-03-01", "2026-08-31", 100);
+		var first = forecaster.forecast(SEPTEMBER, days, Map.of());
+		Collections.reverse(days);
+		assertThat(forecaster.forecast(SEPTEMBER, days, Map.of())).isEqualTo(first);
+		assertThatThrownBy(() -> first.months().clear()).isInstanceOf(UnsupportedOperationException.class);
+		assertThatThrownBy(() -> first.limitations().clear()).isInstanceOf(UnsupportedOperationException.class);
+	}
+
+	@Test
+	void overflowIsAnErrorInsteadOfWrappedMoney() {
+		assertThatThrownBy(() -> forecaster.forecast(SEPTEMBER,
+				flat("2026-08-31", "2026-08-31", Long.MAX_VALUE), Map.of()))
+				.isInstanceOf(ArithmeticException.class);
+	}
+
+	@Test
+	void factorsAreApprovedMultipliersWithHalfUpDailyWonAndOnlyAffectForecast() {
+		var days = new ArrayList<>(flat("2026-08-01", "2026-08-31", 1));
+		days.add(new SalesDay(LocalDate.of(2026, 9, 1), 3, true, true, SEPTEMBER));
+		var result = forecaster.forecast(SEPTEMBER, days, Map.of(9, new BigDecimal("1.5")));
+		assertThat(result.months().getFirst().revenue()).isEqualTo(61);
+		assertThat(result.months().getFirst().actualRevenue()).isEqualTo(3);
+		assertThat(result.months().get(1).revenue()).isEqualTo(31);
+		assertThat(result.limitations()).contains("APPROVED_SEASONALITY_APPLIED", "SEASONALITY_NOT_HISTORICALLY_VALIDATED");
+	}
+
+	@Test
+	void invalidSeasonalFactorsAreRejected() {
+		assertThatThrownBy(() -> forecaster.forecast(SEPTEMBER, List.of(), Map.of(13, BigDecimal.ONE)))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> forecaster.forecast(SEPTEMBER, List.of(), Map.of(1, new BigDecimal("-0.1"))))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void recentWindowIsRelativeToAsOfAndExcludesOlderLevels() {
+		var days = new ArrayList<>(flat("2026-07-06", "2026-07-06", 10000));
+		days.addAll(flat("2026-07-07", "2026-08-31", 100));
+		assertThat(forecaster.forecast(SEPTEMBER, days, Map.of()).months().getFirst().revenue()).isEqualTo(3000);
+	}
+
+	@Test
+	void flatHistoryTiesChooseRecentLevelAndReportCommonFolds() {
+		var result = forecaster.forecast(SEPTEMBER, flat("2026-03-01", "2026-08-31", 100), Map.of());
+		assertThat(result.model()).isEqualTo("RECENT_LEVEL");
+		assertThat(result.validation()).hasSize(3);
+		for (var candidate : result.validation()) {
+			assertThat(candidate.folds()).hasSize(3);
+			assertThat(candidate.mae()).isEqualByComparingTo("0");
+			assertThat(candidate.wape()).isEqualByComparingTo("0");
+		}
+		assertThat(result.limitations()).contains("TWELVE_MONTH_ACCURACY_NOT_VALIDATED");
+	}
+
+	@Test
+	void weekdayCandidateWinsWhenCalendarCompositionMatters() {
+		var days = flat("2026-03-01", "2026-08-31", 0);
+		days.replaceAll(day -> new SalesDay(day.date(), day.date().getDayOfWeek().getValue() >= 6 ? 700 : 0,
+				true, true, day.knownAt()));
+		var result = forecaster.forecast(SEPTEMBER, days, Map.of());
+		assertThat(result.model()).isEqualTo("WEEKDAY_MEAN");
+		assertThat(result.months().getFirst().revenue()).isEqualTo(5600);
+	}
+
+	@Test
+	void historicalOriginsExcludeLaterAvailableTrainingEvenIfPresentInSnapshot() {
+		var days = flat("2026-03-01", "2026-08-31", 100);
+		days.replaceAll(day -> new SalesDay(day.date(), day.revenue(), true, true, SEPTEMBER));
+		var result = forecaster.forecast(SEPTEMBER, days, Map.of());
+		assertThat(result.model()).isEqualTo("RECENT_LEVEL");
+		assertThat(result.validation()).isEmpty();
+		assertThat(result.limitations()).contains("INSUFFICIENT_COMMON_VALIDATION_MONTHS");
+	}
+
+	@Test
+	void sparseLongHistoryCannotRaiseConfidenceOrValidateIncompleteMonths() {
+		var days = new ArrayList<>(flat("2026-01-01", "2026-01-01", 100));
+		days.addAll(flat("2026-08-01", "2026-08-31", 100));
+		var result = forecaster.forecast(SEPTEMBER, days, Map.of());
+		assertThat(result.confidence()).isEqualTo("LOW");
+		assertThat(result.validation()).isEmpty();
+	}
+
+	@Test
+	void zeroActualValidationDenominatorHasNoWape() {
+		var result = forecaster.forecast(SEPTEMBER, flat("2026-03-01", "2026-08-31", 0), Map.of());
+		assertThat(result.validation()).isNotEmpty();
+		assertThat(result.validation()).allSatisfy(candidate -> assertThat(candidate.wape()).isNull());
+	}
+
+	@Test
+	void dampedWeeklyTrendUsesLastFittedLevelAndDampedSlope() {
+		var days = flat("2026-03-02", "2026-08-31", 0);
+		var first = LocalDate.of(2026, 3, 2);
+		days.replaceAll(day -> new SalesDay(day.date(),
+				100 + 10 * (java.time.temporal.ChronoUnit.DAYS.between(first, day.date()) / 7),
+				true, true, day.knownAt()));
+		var result = forecaster.forecast(SEPTEMBER, days, Map.of());
+		assertThat(result.model()).isEqualTo("DAMPED_TREND");
+		// Last fitted week: 2450, slope: 70. Sep: 6*358 + 7*364 + 7*370 + 7*374 + 3*377.
+		assertThat(result.months().getFirst().revenue()).isEqualTo(11035);
+	}
+
+	@Test
+	void closedCurrentDayKeepsRefundWithoutInventingReplacementSales() {
+		var days = new ArrayList<>(flat("2026-08-01", "2026-08-31", 100));
+		days.add(new SalesDay(LocalDate.of(2026, 9, 1), -10, true, false, SEPTEMBER));
+		var month = forecaster.forecast(SEPTEMBER, days, Map.of()).months().getFirst();
+		assertThat(month.actualRevenue()).isEqualTo(-10);
+		assertThat(month.remainingRevenue()).isEqualTo(2900);
+		assertThat(month.revenue()).isEqualTo(2890);
+	}
+
+	@Test
+	void negativeMonthlyActualsStillHaveDefinedAbsoluteWapeDenominator() {
+		var result = forecaster.forecast(SEPTEMBER, flat("2026-03-01", "2026-08-31", -100), Map.of());
+		assertThat(result.validation()).hasSize(3);
+		assertThat(result.validation()).allSatisfy(candidate -> assertThat(candidate.wape()).isEqualByComparingTo("1"));
+	}
+
+	@Test
+	void oneCommonFoldCannotElectAValidatedWinner() {
+		var result = forecaster.forecast(SEPTEMBER, flat("2026-05-20", "2026-08-31", 100), Map.of());
+		assertThat(result.validation()).hasSize(3);
+		assertThat(result.validation()).allSatisfy(candidate -> assertThat(candidate.folds()).hasSize(1));
+		assertThat(result.model()).isEqualTo("RECENT_LEVEL");
+		assertThat(result.selectionReason()).isEqualTo("INSUFFICIENT_COMMON_VALIDATION_MONTHS");
+	}
+
+	private static List<SalesDay> flat(String first, String last, long revenue) {
+		var days = new ArrayList<SalesDay>();
+		for (LocalDate day = LocalDate.parse(first); !day.isAfter(LocalDate.parse(last)); day = day.plusDays(1)) {
+			days.add(new SalesDay(day, revenue, true, true, day.plusDays(1).atStartOfDay(SEOUL).toInstant()));
+		}
+		return days;
+	}
+}

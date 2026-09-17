@@ -81,6 +81,20 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 describe('기존 한 줄 진단의 AI-15 연결', () => {
+  it('두 번째 목록 페이지의 사업장 선택을 유지하고 해당 매장 진단을 읽는다', async () => {
+    useSelectedBusiness.getState().select('biz_two')
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/businesses') return Response.json({ content: [shops[0]], page: { number: 0, hasNext: true } })
+      if (url === '/api/v1/businesses?page=1&size=20') return Response.json({ content: [shops[1]], page: { number: 1, hasNext: false } })
+      if (url.includes('/biz_two/stores/str_two/diagnostics/summary')) return Response.json(summary)
+      if (url.includes('/alerts')) return Response.json({ content: [], unreadCount: 0, page: { totalElements: 0 } })
+      return Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 })
+    }))
+    show()
+    expect(await screen.findByText('서버가 확인한 진단')).toBeVisible()
+    expect(useSelectedBusiness.getState().businessId).toBe('biz_two')
+  })
   it('성공 뒤 재조회가 409면 이전 진단 문장·수치·근거를 숨기고 재시도를 제공한다', async () => {
     let unavailable = false
     stub(async () =>

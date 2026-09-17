@@ -197,7 +197,7 @@ export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG
     currentScope.current = null; setScope(null); rows.current = []; setFiles([])
     if (restoring || !authenticated || !userId) { setNotice(restoring ? '로그인 상태를 확인하는 중이에요.' : '로그인 후 등록된 매장을 확인하면 파일을 저장할 수 있어요.'); return }
     setNotice('등록된 사업장과 매장 권한을 확인하는 중이에요.')
-    void businessApi.list().then(page => {
+    void businessApi.listAll().then(page => {
       if (!alive || useSession.getState().user?.userId !== userId) return
       const recovery = readRecovery(config, userId, selected)
       const businessId = selected ?? recovery?.scope.businessId ?? (page.content.length === 1 ? page.content[0]!.businessId : null)

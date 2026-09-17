@@ -10,7 +10,8 @@
 
 - `amountEdit.ts`: 인라인 금액 편집의 순수 상태 기계. 만원 문자열 → 정수 원, 빈 값 `null`, 취소·확정 직후 blur 재저장 금지.
 - `classification.ts`: 사용자 정의 카드 분류(카테고리·일회/반복)의 순수 상태 기계. `requestId` 로 늦은 응답을 버리고, AI 가 없으면 로컬 규칙으로 초안을 만든다.
-- `api.ts`: CARD-10 어댑터 자리. `classification` 필드는 **2026-09-10 제안, 미승인**이다.
+- `recommendation.ts`: CARD-10 `suggestions` 의 순수 상태 기계. 요청 컨텍스트가 **카드·효과·`twinVersion`** 셋이라 `classification.ts`(제목만 봄)와 다르다. 고른 추천을 **값·기간이 빈** 효과 폼 초안으로 바꾼다.
+- `api.ts`: CARD-10 어댑터. `createCard10Recommender` 는 계약이 승인한 `suggestions` 를 읽고, `createCard10Classifier` 가 읽는 `classification` 필드는 **2026-09-10 제안, 미승인이며 서버가 구현하지 않았다**.
 - `model.ts`: FE 내부 모델. HTTP DTO 가 아니다.
 - `publicCatalog.ts`: CARD-01 공개 DTO·페이지 검증·로그인 사용자별 조회. nullable/미합의 Schema를
   기존 FE 프리셋 타입으로 축소하지 않는다. 공유 `apiFetch`의 `/api/v1/card-presets`만 호출한다.
@@ -23,7 +24,11 @@
 
 1. `CARD-10` 의 `classification` 제안이 승인되면 `createCard10Classifier` 를 인증·사업장 맥락에서 주입한다. 그 전에는 `unavailableClassifier` 로 로컬 규칙 경로만 탄다.
 2. 분류 제안은 **초안**이다. 사용자가 카드 목록에서 바꿀 수 있어야 하고, 값(금액·비율·기간)은 사용자 입력이다 (FR-SCN-014). 자연어 카드 생성이 아니다.
-3. 늦은 응답은 `resolveClassification` 이 `requestId` 로 버린다. 요청 취소는 `AbortSignal` 로 한다.
+3. 늦은 응답은 `resolveClassification`·`resolveRecommendation` 이 `requestId` 로 버린다. 요청 취소는 `AbortSignal` 로 한다.
+4. `suggestions` 경로는 `classification` 승인과 무관하게 쓸 수 있다 — 계약이 이미 승인한 필드다. `createCard10Recommender` 를 인증·사업장 맥락에서 주입하면 되고, 주입 전에는 `unavailableRecommender` 로 직접 입력 경로만 탄다.
+5. `UNAVAILABLE` 은 두 가지다. `UNAVAILABLE_AI` 는 매장 기준은 확인됐고 AI 만 실패한 것이라 "잠시 후 다시" 이고, `UNAVAILABLE_BASIS` 는 기준 자체를 확인하지 못한 것이라 "매장 연결을 확인하세요" 다. 화면이 둘을 같게 다루면 사용자가 무엇을 해야 할지 알 수 없다.
+6. 추천을 고르는 것만으로 `confirmedByUser` 가 되지 않는다 (CARD-10 §4). `draftFromSuggestion` 이 `false` 로 둔다.
+
 
 ## 2026-09-16 공개 CARD-01 연결
 
@@ -57,5 +62,21 @@ CARD-09 자체는 공개 구현됐고 scenarioId/Twin 없이 호출할 수 있�
    사용자 확정 효과·실행/허용 연월을 가진 편집 입력이 생기면 CARD-09를 기존 모달 요약 위치에
    연결할 수 있다. AI 응답이나 예시 그래프에서 요청값을 역으로 만들지 않는다.
 
-추가 입력 화면이나 연도 선택 폼은 이번 범위에서 만들지 않았다. CARD-05/10, 새 SCN backend,
-private service 호출도 추가하지 않았다.
+추가 입력 화면이나 연도 선택 폼은 이번 CARD-01 범위에서 만들지 않았다. CARD-05, 새 SCN backend,
+private service 호출도 추가하지 않았다. CARD-10 후속은 아래 화면 연결 범위를 따른다.
+
+## 화면 연결 (2026-09-17)
+
+`pages/ui/CardRecommendationPanel.tsx`를 `SimPick` 상세에 연결했다. 마크업은 pages에,
+입력 검증·퍼센트 변환은 `recommendationDraft.ts`에 둔다. 추천을 고르면 값·기간이 빈 폼이
+열리고, 사용자 확인 후 로컬 초안을 보관한다. 예시 모드는 기존
+`pickState.recommendationDrafts` 어댑터로 보존하고, 인증된 CARD-01 목록은 해당 화면 상태에만
+보관한다. 예시 초안을 읽거나 예시 계획의 `onDraftChange`로 실제 프리셋 선택·효과를 보내지 않는다.
+실제 API 문맥은 `SimPick.recommendationContext`에 `{businessId, storeId, twinVersion}`으로
+주입한다. 카드·매장·버전·직접 효과가 바뀌면 이전 요청과 미확정 폼을 폐기한다.
+확인된 효과 초안도 사업장·매장·Twin 버전별로 분리한다.
+
+앱 셸은 아직 preview 초안만 사용하므로 실제 매장/Twin 문맥 주입, CARD-02/03 저장과
+Simulation 입력 변환은 남아 있다. 문맥이 없으면 가짜 ID나 버전을 만들지 않고 비가용
+안내를 표시한다. 개별 비용 분모는 대상 선택이 없으므로 확인을 막고 운영비 기준을
+사용자가 명시적으로 선택하게 한다.

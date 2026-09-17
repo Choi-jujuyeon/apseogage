@@ -47,6 +47,11 @@ class TwinVersionWriterTest {
 	@BeforeEach
 	void setUp() {
 		for (long business : new long[] {BUSINESS, OTHER_BUSINESS}) {
+			for (String table : new String[] {"diagnostic_snapshot", "financial_twin_baseline"}) {
+				jdbc.update("DELETE FROM financial." + table + " WHERE twin_version_id IN"
+						+ " (SELECT v.twin_version_id FROM financial.financial_twin_version v"
+						+ " JOIN financial.financial_twin t USING(financial_twin_id) WHERE t.business_id=?)", business);
+			}
 			jdbc.update("DELETE FROM financial.financial_twin_cash_flow WHERE twin_version_id IN"
 					+ " (SELECT v.twin_version_id FROM financial.financial_twin_version v"
 					+ "  JOIN financial.financial_twin t ON t.financial_twin_id = v.financial_twin_id"

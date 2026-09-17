@@ -95,6 +95,16 @@ public enum ErrorCode {
 
 	TWIN_NOT_READY(HttpStatus.CONFLICT,
 			"데이터 준비가 끝나지 않았습니다. 잠시 후 다시 시도해 주세요."),
+	TWIN_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"아직 분석 결과가 없습니다."),
+	TWIN_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"요청한 분석 버전을 찾을 수 없습니다."),
+	BASELINE_NOT_READY(HttpStatus.NOT_FOUND,
+			"기본 예상이 아직 준비되지 않았습니다."),
+	TWIN_BUILD_ALREADY_RUNNING(HttpStatus.CONFLICT,
+			"이미 분석이 진행 중입니다."),
+	UNCONFIRMED_CANDIDATES_EXIST(HttpStatus.UNPROCESSABLE_ENTITY,
+			"반복 거래 후보를 먼저 확인해 주세요."),
 	SCENARIO_DRAFT_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
 			"저장하지 않은 시나리오가 너무 많습니다. 정리 후 다시 시도해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
@@ -152,6 +162,18 @@ public enum ErrorCode {
 			"질문에 필요한 데이터를 사용할 수 없습니다. 연결 상태를 확인해 주세요."),
 	AI_SCHEMA_ERROR(HttpStatus.BAD_GATEWAY,
 			"자동 정리에 실패했습니다. 직접 입력해 주세요."),
+	/**
+	 * CARD-10 — 외부 자료를 쓰겠다고 했는데 동의·허용 출처 계약이 아직 없다.
+	 *
+	 * <p>조용히 {@code false} 로 처리하지 않는다. 그러면 {@code true} 를 보낸 클라이언트가
+	 * 외부 자료가 반영됐다고 오해한다.
+	 *
+	 * <p><b>이 코드는 {@code useExternalContext} 전용이다.</b> AI 계층이 빈 추천이나 미지원
+	 * 유형으로 실패한 것은 {@code 200 UNAVAILABLE} 이지 {@code 422} 가 아니다 — 같은 코드로
+	 * 내보내면 화면이 "동의가 필요하다" 와 "AI 가 실패했다" 를 구분할 수 없다.
+	 */
+	EXTERNAL_CONTEXT_CONSENT_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY,
+			"외부 자료를 이용하려면 동의가 필요합니다."),
 	/** AI 가 죽어도 직접 카드 편집 경로는 유지된다. */
 	AI_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
 			"AI 기능을 일시적으로 사용할 수 없습니다. 직접 입력은 가능합니다.");

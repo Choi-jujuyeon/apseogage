@@ -132,6 +132,25 @@ it('gets a real scoped basis then posts through the authenticated public client 
   expect(fetcher.mock.calls.every(([path]) => String(path).startsWith('/api/v1/'))).toBe(true)
 })
 
+it('keeps a business from the second list page as the chat request scope', async () => {
+  useSelectedBusiness.getState().select('biz_b')
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === '/api/v1/businesses') return Response.json({ content: [
+      { businessId: 'biz_a', primaryStoreId: 'str_a', name: 'A', role: 'OWNER' },
+    ], page: { number: 0, hasNext: true } })
+    if (path === '/api/v1/businesses?page=1&size=20') return Response.json({ content: [
+      { businessId: 'biz_b', primaryStoreId: 'str_b', name: 'B', role: 'OWNER' },
+    ], page: { number: 1, hasNext: false } })
+    if (path.includes('/businesses/biz_b/stores/str_b/')) return Response.json(path.endsWith('/context') ? context : answer)
+    return Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 })
+  }))
+  render(<QueryClientProvider client={client}><prototypeWindow.AiChat /></QueryClientProvider>)
+  await ask()
+  expect(await screen.findByText(answer.answer)).toBeVisible()
+  expect(useSelectedBusiness.getState().businessId).toBe('biz_b')
+})
+
 it('keeps send disabled on missing Twin and retries context without manufacturing a version', async () => {
   let ready = false
   const { fetcher } = setup(() =>

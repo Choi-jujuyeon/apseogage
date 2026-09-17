@@ -368,3 +368,119 @@ class SearchReductionResponse(Strict):
     rounds: int
     stopReason: StopReason
     targetReached: bool
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I05 정성 추천 생성 (CARD-10)
+# ─────────────────────────────────────────────────────────────
+
+#: 이 구현이 추천할 수 있는 효과 유형.
+#:
+#: **계약의 확장 가능성과 현재 구현의 지원 범위는 다르다.** 효과 공통 계약
+#: (`docs/api-spec/card-effect.md`)은 "…등 프리셋 Schema의 유형"으로 열려 있지만,
+#: `CARD-10`의 추천은 사용자가 고르면 **효과 입력 폼으로 이어진다.** 폼을 열 수 없는
+#: 유형을 추천하면 고른 순간 막힌다.
+#:
+#: 그래서 프론트 `entities/scenario-card/model.ts` 의 `EffectType` 과 같은 집합으로
+#: 닫는다. 목록이 늘면 스키마·프론트·소비자 검증기를 함께 고치는 것이 지원 범위 확장이다.
+SupportedEffectType = Literal[
+    "ONE_TIME_EXPENSE",
+    "RECURRING_EXPENSE",
+    "ONE_TIME_INCOME",
+    "RECURRING_INCOME",
+    "REVENUE_RATE_CHANGE",
+    "EXPENSE_RATE_CHANGE",
+    "SETTLEMENT_DELAY",
+]
+
+RateBasis = Literal["BASELINE_REVENUE", "BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM"]
+
+
+class RecommendationEffect(Strict):
+    """확인된 직접 효과 하나. **뜻만 담는다.**
+
+    값·기간을 담을 필드가 없다 — `CARD-10` 의 추천은 숫자를 만들면 안 되고,
+    모델에게 인용할 수치를 주는 것 자체가 그 실패를 부른다.
+    """
+
+    effectType: SupportedEffectType
+    direction: Literal["INCREASE", "DECREASE"]
+    rateBasis: RateBasis | None = None
+
+
+class RecommendationCard(Strict):
+    """추천 대상 카드 문맥."""
+
+    #: 프리셋의 한국어 라벨. 소비자가 조회해 채운다.
+    presetLabel: str | None = None
+
+    #: 사용자 정의 카드명. 자유 텍스트라 프롬프트에서 마스킹을 거친다 (`NFR-034`).
+    customTitle: str | None = None
+
+    directEffects: list[RecommendationEffect] = Field(default_factory=list)
+
+
+class RecommendationRequest(Strict):
+    """`AI-I05` 요청.
+
+    **숫자를 담을 필드가 없다.** 금액·비율·기간·건수·날짜 어느 것도 받지 않는다 —
+    모델에게 인용할 수치를 주지 않는 것이 이 계약의 전제다 (`FR-AI-010`).
+    """
+
+    card: RecommendationCard
+
+    #: Twin 에서 뽑은 **숫자 없는 관찰 라벨.** 미연동이면 빈 배열이다.
+    twinFacts: list[str] = Field(default_factory=list)
+
+    #: AI 가 **고를 수 있는** 출처 키. 만들 수는 없다.
+    allowedSourceKeys: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _card_needs_a_name(self) -> "RecommendationRequest":
+        """프리셋 라벨과 사용자 정의 카드명 중 하나는 있어야 한다.
+
+        둘 다 없으면 모델이 무엇에 대한 추천인지 알 수 없어 일반론을 지어낸다.
+        """
+        if not self.card.presetLabel and not self.card.customTitle:
+            raise ValueError("presetLabel 또는 customTitle 중 하나는 있어야 한다")
+        return self
+
+
+class Suggestion(Strict):
+    """정성 추천 하나.
+
+    **숫자 필드가 없다.** 담을 자리가 없으면 모델이 거기 숫자를 넣을 수 없다 —
+    마스킹으로 거르는 대신 타입으로 막는다. 자유 텍스트에 섞여 들어오는 숫자는
+    소비자가 폐기한다.
+
+    `suggestionId`·`referenceId`·`label`·`asOf` 도 없다. 식별자와 출처 메타데이터를
+    모델이 만들면 없는 자료를 지어낸다 — 소비자가 채운다 (`BR-042`).
+    """
+
+    title: str
+    reason: str
+    effectType: SupportedEffectType
+    direction: Literal["INCREASE", "DECREASE"]
+    rateBasis: RateBasis | None = None
+
+    #: `allowedSourceKeys` 중 **고른** 값. 소비자가 목록 밖이면 전체를 폐기한다.
+    sourceKey: str
+
+    limitations: list[str] = Field(default_factory=list)
+
+
+class RecommendationResponse(Strict):
+    """`AI-I05` 응답. **검증되지 않은 초안이다.**
+
+    숫자 부재·지원 유형·출처 키·안전정책은 소비자가 판정한다. AI 가 자기 응답을
+    스스로 통과시킬 수 없어야 한다.
+    """
+
+    suggestions: list[Suggestion] = Field(default_factory=list)
+
+    def is_blank(self) -> bool:
+        """스키마는 지켰지만 내용이 없는가.
+
+        빈 추천을 `200` 으로 돌려주면 소비자가 정상으로 오인한다.
+        """
+        return not self.suggestions

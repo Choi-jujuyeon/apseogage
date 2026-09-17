@@ -395,10 +395,8 @@ public class SimulationJobWorker {
 			operatingPolicy = resolveOperatingPolicy(job.getScenarioVersionId());
 			MonthlyProjectionInput monthlyInput = projections.monthly();
 			if (operatingPolicy != null) {
-				// baselineRevenue 는 FIN-I01 이 아직 주지 않는다 (OQ-031) — 조달을 시도하지 않고 null 로 둔다.
-				// MonthlyGoals.of 가 이 경우를 NOT_EVALUABLE 로 이어지게 처리한다 (KEEP_RESERVE) 이거나
-				// storeReserveWish 만으로 목표를 만든다 (MAX_REVENUE).
-				List<Money> baselineRevenue = null;
+				// Frozen revenue is independent of cash readiness; unavailable revenue stays null.
+				List<Money> baselineRevenue = projections.baselineRevenue();
 				Money storeReserveWish = monthlyInput.minimumReserve();
 				monthlyGoals = MonthlyGoals.of(operatingPolicy, baselineRevenue, storeReserveWish);
 				if (monthlyGoals != null) {
@@ -447,11 +445,11 @@ public class SimulationJobWorker {
 			} else {
 				// CARD-06(autoPlace=false)·CARD-08 미리보기와 같은 계산을 쓴다 — 세 경로의 12개월
 				// 숫자가 갈라지지 않게 한 곳에서 계산한다 (BE-025-1 §핵심설계 2).
-				// baselineRevenue·baselineOperatingExpense 는 여전히 null 이다(OQ-031 미결) —
-				// 매출·비용 비례 효과는 unresolved 로 빠지고 0원으로 대체되지 않는다(BR-007).
+				// Goal and card effects use the same frozen denominators as preview and optimization.
 				OptimizationJobExecutor.PlacementEvaluation placement =
 						OptimizationJobExecutor.computePlacement(
-								placedCards, monthlyInput, operatingPolicy, null, null);
+								placedCards, monthlyInput, operatingPolicy,
+								projections.baselineRevenue(), projections.baselineOperatingExpense());
 				// planInput 은 반드시 placement 가 만든 입력이어야 한다 — CauseAttribution 이
 				// cardGroups 의 흐름이 planInput.entries() 에 실제로 있는지 검사한다.
 				planInput = placement.planInput();
@@ -524,9 +522,8 @@ public class SimulationJobWorker {
 		// simulation_result.assumption_snapshot 이 정본이다 (V2 마이그레이션 COMMENT, BE-024 리뷰 M-1) —
 		// 계산 당시 operatingPolicy 를 그대로 복사해 goalEvaluation 과 같은 트랜잭션으로 저장한다.
 		String assumptionSnapshotJson = buildAssumptionSnapshotJson(operatingPolicy);
-		// baselineRevenue 가 항상 null 이라(OQ-031 미결) BR-046 의 비율 항 자체가 계산되지 않는다 —
-		// 그래서 저장되는 effectiveReserveAmount 는 항상 사업장 설정값(minimumReserve)이다.
-		// baselineRevenue 조달 경로(OQ-031)가 생기면 실제 비교 로직으로 교체해야 한다.
+		// effectiveReserveAmount persists the daily minimumReserve, not the monthly revenue target.
+		// Monthly goal provenance and amounts are stored separately in profileEvaluationJson.
 		String reserveSource = "BUSINESS_SETTING";
 		// BE-025 §구현범위 3·4·6 — cause_contributions 는 AI-06 ResultExplanationReader 가 읽는
 		// 4키(cardId·label·impactAmount·share)와 정확히 같은 이름으로 직렬화한다.
@@ -534,7 +531,7 @@ public class SimulationJobWorker {
 		// V1 COMMENT 가 정한 네 항목. changedCardCount 만 근거가 생겼다 (BE-025-1 §구현범위 8) —
 		// 나머지 셋은 계산할 근거가 여전히 없어 0이다(값을 지어내지 않는다).
 		// 전개된 흐름이 하나도 없는 카드는 세지 않는다 (BE-025-1 REVIEW MEDIUM) — 효과가 전부
-		// unresolved 면(OQ-031 로 SALES_RATE·COST_RATE 는 항상 그렇다) 결과가 한 푼도 안 움직였는데
+		// unresolved 면 결과가 한 푼도 안 움직였는데
 		// "계획 변경량" 이 잡힌다. 근거 없는 값을 만들지 않는다(FR-TWIN-008).
 		int appliedCardCount = 0;
 		for (CauseAttribution.CardGroup group : cardGroups) {
@@ -680,11 +677,10 @@ public class SimulationJobWorker {
 
 		OptimizationJobExecutor.ExecutionResult executed;
 		try {
-			// baselineRevenue·baselineOperatingExpense 는 항상 null 이다 — FIN-I01 이 아직 월별 매출
-			// 전망을 안 준다(OQ-031). KEEP_RESERVE 는 NOT_EVALUABLE 로 이어지고(BR-007), 매출
-			// 나비효과가 있는 카드는 그 효과만 unresolved 로 빠진다(0원 대체 금지).
+			// One frozen Snapshot supplies both search and subsequent winner/candidate evaluation.
 			executed = OptimizationJobExecutor.runWithReduction(
-					storedCards, projections.monthly(), policy, null, null,
+					storedCards, projections.monthly(), policy,
+					projections.baselineRevenue(), projections.baselineOperatingExpense(),
 					input.tolerance(), ctx.deadline, clock,
 					searchSpaceReducer, optimizationNTarget, optimizationNFloor,
 					cancelSignal(ctx),
@@ -734,13 +730,14 @@ public class SimulationJobWorker {
 		Instant completedAt = clock.instant();
 		// 1등 후보의 월별 목표 평가(12칸)를 여기서 만들어 함께 저장한다(V17, 2026-09-14 결정 ⓐ).
 		// 저장하지 않으면 OPT-02 조회 시점에 이 표를 만들 재료가 없어 동기(200) 응답과 필드가
-		// 어긋난다. baselineRevenue 는 항상 null 이다(OQ-031) — 그 경우 NOT_EVALUABLE 로 저장된다.
+		// 어긋난다. 탐색과 같은 동결 분모를 사용한다.
 		GoalEvaluation topCandidateGoal = OptimizationJobExecutor.evaluateWinner(
-				storedCards, topAssignments(result, policy), projections.monthly(), policy, null, null);
-		// BE-035 §구현범위 2·3·4 — 추천안 선정·유사 후보 표시·선정 근거. baselineRevenue·
-		// baselineOperatingExpense 는 프로덕션에서 항상 null 이다(OQ-031/OQ-036).
+				storedCards, topAssignments(result, policy), projections.monthly(), policy,
+				projections.baselineRevenue(), projections.baselineOperatingExpense());
+		// BE-035 §구현범위 2·3·4 — 추천안 선정·유사 후보 표시·선정 근거.
 		List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
-				.selectForPersistence(storedCards, result, projections.monthly(), policy, null, null);
+				.selectForPersistence(storedCards, result, projections.monthly(), policy,
+						projections.baselineRevenue(), projections.baselineOperatingExpense());
 		Boolean saved;
 		String optimizationPublicId;
 		try {
@@ -890,8 +887,7 @@ public class SimulationJobWorker {
 	/**
 	 * 재현 근거 (NFR-004, Spec §구현범위 7). {@code baseDate}·{@code baseMonth}·
 	 * {@code minimumReserveAmount}·{@code twinVersionId}·{@code versionNo}·{@code scenarioVersion}·
-	 * {@code engineVersion}을 굳힌다. "가정 버전"은 현재 Twin 계약에 별도 필드가 없어 넣지 않는다 —
-	 * 없는 값을 지어내지 않는다(FR-TWIN-008).
+	 * {@code engineVersion}과 새 FIN-I01의 동결 모델·가정·asOf 근거를 굳힌다.
 	 *
 	 * <p>여기 담긴 {@code operatingPolicy}는 재현 참고용이다. 정본은
 	 * {@code simulation_result.assumption_snapshot}({@link #buildAssumptionSnapshotJson})이다
@@ -905,6 +901,7 @@ public class SimulationJobWorker {
 		snapshot.put("baseMonth", monthly.baseMonth().toString());
 		snapshot.put("minimumReserveAmount", input.minimumReserve().won());
 		snapshot.put("twinVersionId", projections.twinVersionId());
+		snapshot.put("baselineProvenance", projections.baselineProvenance());
 		snapshot.put("versionNo", job.getTwinVersionNo());
 		snapshot.put("scenarioVersion", job.getScenarioVersionNo());
 		snapshot.put("engineVersion", monthly.engineVersion());

@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.ai.summary.application;
 
+import java.util.ArrayList;
 import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.SafeContext;
@@ -37,6 +38,16 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class DiagnosticsSummaryService {
+
+	/**
+	 * 항목별 금액을 낼 분류 근거가 없을 때 ({@code S15P21A308-447}).
+	 *
+	 * <p>자동 수집 경로는 분류를 하지 않는다 — 실제 분류는 사용자가 직접 할 때만 붙는다.
+	 * 그 상태에서 0 을 내보내면 요약이 "매출 0원" 을 확정 수치로 말하게 된다.
+	 */
+	static final String UNCLASSIFIED_ITEMS =
+			"거래가 아직 분류되지 않아 매출·재료비 같은 항목별 금액은 계산할 수 없습니다. "
+					+ "현금 유입·유출과 잔액은 분류와 무관하게 정확합니다.";
 
 	private static final Logger log = LoggerFactory.getLogger(DiagnosticsSummaryService.class);
 
@@ -222,7 +233,7 @@ public class DiagnosticsSummaryService {
 					month, SummaryStatus.VERIFIED,
 					draft.headline(), draft.body(),
 					metrics, basis, coverage,
-					draft.limitations(),
+					withUnclassifiedNotice(payload, draft.limitations()),
 					null, verification);
 		}
 
@@ -265,6 +276,35 @@ public class DiagnosticsSummaryService {
 				List.of(),
 				UNAVAILABLE_NOTICE,
 				new VerificationResult(0, 0, List.of()));
+	}
+
+	/**
+	 * 항목별 금액이 분류 근거 부재로 빠졌으면 그 사실을 한계로 덧붙인다
+	 * ({@code S15P21A308-447}, {@code FR-SIM-022}).
+	 *
+	 * <p>키는 있는데 값이 {@code null} 인 것이 그 신호다 — {@code TwinReadTool} 이 "그
+	 * 분류의 거래를 한 건도 보지 못했다" 를 그렇게 표현한다. 값이 {@code 0} 이면 분류된
+	 * 거래가 있고 합이 0인 것이므로 한계가 아니다.
+	 *
+	 * <p><b>구획을 조용히 지우지 않는다.</b> 매출·재료비가 요약에서 빠진 이유가 "그 달에
+	 * 매출이 없어서" 가 아니라 "거래가 분류되지 않아서" 라는 것을 사용자가 알아야
+	 * 다음 행동(분류하기)을 할 수 있다.
+	 *
+	 * <p>AI 가 쓴 문구는 지우지 않고 <b>앞에 덧붙인다</b> — 이쪽은 사실이고 저쪽은 생성물이다.
+	 */
+	private static List<String> withUnclassifiedNotice(
+			Map<String, Object> payload, List<String> generated) {
+
+		boolean suppressed = payload.containsKey("sales") && payload.get("sales") == null;
+		if (!suppressed) {
+			return generated;
+		}
+		List<String> out = new ArrayList<>();
+		out.add(UNCLASSIFIED_ITEMS);
+		if (generated != null) {
+			generated.stream().filter(l -> !out.contains(l)).forEach(out::add);
+		}
+		return List.copyOf(out);
 	}
 
 	private static DiagnosticsSummary.Basis basisOf(Map<String, Object> payload) {

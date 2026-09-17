@@ -69,7 +69,7 @@ export function useAiChat() {
   const businessId = useSelectedBusiness((s) => s.businessId)
   const businesses = useQuery({
     queryKey: ['ai-chat-businesses', userId, businessId],
-    queryFn: () => businessApi.list(),
+    queryFn: ({ signal }) => businessApi.listAll(signal),
     enabled: authenticated && !!userId && !!businessId,
     staleTime: 0,
     gcTime: 0,

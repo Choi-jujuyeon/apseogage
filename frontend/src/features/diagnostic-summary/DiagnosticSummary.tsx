@@ -4,7 +4,7 @@ import { displayTime, loadDiagnosticSummary, metricValue } from './api'
 import { useReadScope } from './scope'
 
 /** The final prototype's existing one-line diagnosis block; no chart data comes from this API. */
-export function DiagnosticSummary() {
+export function DiagnosticSummary({ previewCharts = true }: { previewCharts?: boolean }) {
   const context = useReadScope()
   const scope = context.scope
   const query = useQuery({
@@ -142,7 +142,9 @@ export function DiagnosticSummary() {
             color: 'var(--text-muted)',
           }}
         >
-          아래 돈 흐름·매출 차트는 화면 확인용 예시이며, 이 진단의 근거가 아니에요.
+          {previewCharts
+            ? '아래 돈 흐름·매출 차트는 화면 확인용 예시이며, 이 진단의 근거가 아니에요.'
+            : '이 AI 요약은 위에 표시된 기준 월과 자료를 사용해요. 아래 관측 자료의 기간·기준과 구분해 확인해 주세요.'}
         </small>
       </div>
     </section>

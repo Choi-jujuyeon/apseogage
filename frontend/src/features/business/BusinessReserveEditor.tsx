@@ -4,7 +4,7 @@ import { ApiError, apiFetchResponse } from '@/shared/api'
 import { useSession } from '@/features/auth'
 import { DS } from '@/shared/lib/prototype-runtime'
 import type { BusinessResponse } from './api'
-import { parseReserveAmount, useSelectedBusiness } from './useBusiness'
+import { businessQueryKeys, parseReserveAmount, useSelectedBusiness } from './useBusiness'
 
 interface Props {
   businessId: string
@@ -72,7 +72,7 @@ export function BusinessReserveEditor({ businessId, onCancel, onSaved }: Props) 
       if (!currentScope()) return
       if (response.data.businessId !== businessId || !Number.isSafeInteger(response.data.minimumReserveAmount)
         || response.data.minimumReserveAmount < 0) throw new Error('INVALID_BUSINESS_RESPONSE')
-      client.setQueryData(['business', businessId], response.data)
+      client.setQueryData(businessQueryKeys.detail(userId ?? null, businessId), response.data)
       onSaved()
     } catch (error) {
       if (!currentScope() || controller.signal.aborted) return

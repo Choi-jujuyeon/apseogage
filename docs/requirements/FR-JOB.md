@@ -1,5 +1,11 @@
 # FR-JOB — 비동기 작업
 
+2026-09-16 BE-020 사용자 승인 보완: 수동 TWIN_BUILD는 Financial 전용 영속 Job과 Outbox를
+원자 접수하고, 재전달·복구·명시적 실패 재시도에 같은 Twin 생성 키를 사용한다. 성공은 Snapshot
+저장 완료이며 시뮬레이션 준비 완료와 다르다. 모르는 진행률은 null이고 조회는 작업을 만들지 않는다.
+기존 IMPORT·Simulation Job의 소유권·동작을 대체하지 않는다. 취소 기능 신규 구현은 제외하며
+[TWIN_BUILD 공개 변형](../api-spec/twin-public-partial.md#3-job-0103-twin_build-변형)을 따른다.
+
 2026-09-14 S15P21A308-240 / BE-009 사용자 승인 보완: IMPORT는 Financial의 영속 `sync_job`과
 Outbox를 같은 트랜잭션으로 접수한다. 처리 단위는 ROW, 단계는 PREPARING/SAVING/COMPLETED이며
 원본·명세·결과·Job 완료와 processed_event 저장 이후에만 성공으로 표시한다. 저장 완료는 현금흐름

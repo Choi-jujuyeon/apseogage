@@ -65,6 +65,7 @@ public class TwinVersionWriter {
 	private final DebtBalanceReader debt;
 	private final TwinCoverageReader coverage;
 	private final Clock clock;
+	private final TwinBaselineWriter baseline;
 	private final TwinInputStateReader inputs;
 	private final OutboxAppender outbox;
 	private final TransactionTemplate transaction;
@@ -73,12 +74,13 @@ public class TwinVersionWriter {
 
 	public TwinVersionWriter(TwinRepository twins, CashBalanceReader cash, DebtBalanceReader debt,
 			TwinCoverageReader coverage, Clock clock, TwinInputStateReader inputs,
-			OutboxAppender outbox, PlatformTransactionManager transactions) {
+			OutboxAppender outbox, PlatformTransactionManager transactions, TwinBaselineWriter baseline) {
 		this.twins = twins;
 		this.cash = cash;
 		this.debt = debt;
 		this.coverage = coverage;
 		this.clock = clock;
+		this.baseline = baseline;
 		this.inputs = inputs;
 		this.outbox = outbox;
 		this.transaction = new TransactionTemplate(transactions);
@@ -153,7 +155,7 @@ public class TwinVersionWriter {
 	}
 
 	private CreatedVersion capture(TwinScope scope, long twinId, String reason, TwinInputStateReader.State input) {
-		Instant now = clock.instant();
+		Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
 		long versionNo = twins.nextVersionNo(twinId);
 
 		CashBalanceReader.CashBalance balance = cash.read(scope);
@@ -182,6 +184,7 @@ public class TwinVersionWriter {
 		int copied = twins.copyCashFlows(twinVersionId, scope, now);
 		twins.copyRecurringPatterns(twinVersionId, scope, now);
 		twins.markRecurringSnapshotComplete(twinVersionId);
+		baseline.create(twinVersionId, scope, now, reason, balance.total(), balance.hasNoAccount());
 		twins.recordInput(twinVersionId, input, reason);
 		if (!scope.isShared()) {
 			outbox.append("FINANCIAL_TWIN", Long.toString(twinId), Topics.FINANCIAL_TWIN_UPDATED,

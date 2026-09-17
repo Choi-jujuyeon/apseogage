@@ -1,4 +1,5 @@
 import React from 'react'
+import './designReadiness.test-fixture'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -58,7 +59,7 @@ afterEach(() => {
   window.location.hash = ''
 })
 
-describe('PrototypeV7App', () => {
+describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates tested separately)', () => {
   it.each(['ai', 'ask'])('예전 자연어 #%s 주소는 기존 카드 선택 흐름으로 복구한다', async (route) => {
     window.location.hash = route
     const user = userEvent.setup()
@@ -85,7 +86,7 @@ describe('PrototypeV7App', () => {
       await vi.advanceTimersByTimeAsync(12000)
     })
     expect(
-      screen.getByRole('heading', { name: '가게 정보를 연결하면 분석을 시작해요' }),
+      screen.getByRole('heading', { name: '저장된 가게 자료를 분석할 준비를 해요' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(screen.queryByText(/초 남음|곧 이동합니다/)).not.toBeInTheDocument()

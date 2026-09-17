@@ -8,7 +8,7 @@ export function useReadScope() {
   const businessId = useSelectedBusiness((s) => s.businessId)
   const businesses = useQuery({
     queryKey: ['public-read-businesses', userId],
-    queryFn: () => businessApi.list(),
+    queryFn: ({ signal }) => businessApi.listAll(signal),
     enabled: !!userId,
     retry: false,
     staleTime: 30_000,
