@@ -1,6 +1,6 @@
 # 거래·분류 API
 
-> ID 접두사: `TX` · 등록 5건 · 기준 버전: v1.5
+> ID 접두사: `TX` · 등록 9건 · 기준 버전: v1.5
 
 거래 조회와 분류 규칙 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -21,6 +21,10 @@
 | `TX-03` | 분류 규칙 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/classification-rules` | `REVIEW` | 박상은 |
 | `TX-04` | 분류 규칙 되돌리기 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/classification-rules/{ruleId}` | `REVIEW` | 박상은 |
 | `TX-05` | 분류 적용 대상 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-scope` | `REVIEW` | 박상은 |
+| `TX-06` | 예정 현금흐름 목록 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows` | `REVIEW` | 김민서 |
+| `TX-07` | 예정 현금흐름 등록 | `POST` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows` | `REVIEW` | 김민서 |
+| `TX-08` | 예정 현금흐름 수정 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
+| `TX-09` | 예정 현금흐름 삭제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
 
 ## 저장 계약 — CashFlowEvent 생성 규칙
 
@@ -39,8 +43,8 @@ TX-01~04 는 조회·수정 계약이다. 이 절은 **조회 대상이 어떻�
 | POS 정산 예정 | 정산 예정 스윕 | 가정 승인 이후, 별도 주기 | 구현됨 (BE-015). 같은 POS 원본의 두 번째 이벤트다 |
 | 배달 정산 | — | — | **만들지 않는다.** [BE-009 저장 계약](../../specs/2026-09-14-delivery-statement-storage-contract-be009.md)이 금지한다 (OI-055) |
 | 카드 정산 | — | — | 원본을 만드는 코드가 없다 (OI-002) |
-| 대출 | — | — | BE-006 미착수 |
-| 사용자 예정 수입·지출 | BE-011 | — | 미구현. 원본 없이 이벤트만 만든다 |
+| 사용자 예정 수입·지출 | `TX-07` (BE-011) | 등록 요청과 같은 트랜잭션 | 구현됨 (BE-011). 원본 없이 이벤트만 만든다 |
+| 대출 | — | — | 부채는 `cash_flow_event` 가 아니라 `loan_account` 다 (BE-006 구현됨, FR-DATA-020) |
 
 **시점이 소스마다 다른 이유는 변환 입력이 어디 있느냐다.**
 
@@ -996,3 +1000,85 @@ PATCH .../transactions/{transactionId}   { "scopeToken": "..." }
 - [ ]  급여성 거래처가 마스킹되는가
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+---
+
+## [TX-06~09] 예정 현금흐름 (2026-09-16, S15P21A308-242 / BE-011)
+
+| 항목 | 내용 |
+| --- | --- |
+| 담당 서비스 | Financial |
+| 소유 스키마 | `financial` |
+| 요구사항 | FR-DATA-012 |
+| 관련 이벤트 | 없음 |
+
+계좌에 나타나지 않은 예정 수입·지출을 사용자가 직접 등록·수정·삭제합니다. 원본 행 없이 `cash_flow_event` 만 만듭니다.
+
+**분석 제외는 여기 없습니다.** `excluded`를 응답에 싣지만 바꾸지는 않습니다 — 지정은 `TX-02`가 합니다. BE-011의 티켓 문장이 "분석 제외 여부를 관리한다"를 포함하지만, `TX-02`의 요구사항 목록에 FR-DATA-013이 이미 있고 규칙 생성·되돌리기·감사 이력까지 그쪽에 구현돼 있습니다. 같은 컬럼을 두 경로가 갱신하면 그 이력이 갈립니다.
+
+**`/transactions` 아래에 두지 않습니다.** `TX-01`의 조회 대상은 수집된 원본 거래이고 이쪽은 사용자가 만든 예정입니다. 같은 경로에 두면 `transactionId` 하나로 둘을 가리키게 되고 `TX-02`의 PATCH와 `TX-08`의 PATCH가 같은 주소에서 다른 일을 합니다.
+
+`plannedId`는 `cash_flow_event.public_id`이며 접두사는 `cfe_`입니다. 같은 테이블이라 새 접두어를 만들지 않았습니다.
+
+### 저장되는 값
+
+V1 컬럼 주석의 허용값을 그대로 씁니다.
+
+| 컬럼 | 값 |
+|---|---|
+| `event_type` | `USER_PLANNED` |
+| `flow_status` | `PLANNED` |
+| `source_type` | `USER` |
+| `source_record_id` | `NULL` — 원본 행이 없습니다 (V9 부분 유니크의 대상 밖) |
+| `occurred_at` / `expected_at` | `NULL` / 예정일 0시(KST) |
+| `classification_source` | `USER_INPUT` — 아래 |
+| `is_one_time` | 반복이 없으면 `true` (FR-NORM-012 · BR-029) |
+| `affects_cash_balance` | `true` — 아래 |
+
+`classification_source`가 컬럼 주석의 `USER`가 아닙니다. 그 컬럼에는 어휘가 둘 섞여 있고(`OI-049`) 실제로 쓰이는 값은 `UNCLASSIFIED`(BE-013)와 `USER_INPUT`(TX-02)입니다. BE-019의 입력 지문도 `classification_source = 'USER_INPUT'`으로 조회하므로 `USER`로 넣으면 사용자가 등록한 예정이 Twin 변경 감지에서 빠집니다.
+
+**`affects_cash_balance = true`는 임의 기본값입니다.** 근거 문서를 찾지 못했습니다. 사용자가 등록하는 것은 앞으로 실제로 계좌를 드나들 돈이라고 봤습니다. POS 매출이 `false`인 것과 다릅니다 — POS는 매출 발생이고 현금은 나중에 정산 입금으로 따로 들어와서 둘을 다 세면 같은 돈을 두 번 셉니다(BR-001·BR-003). 사용자 예정에는 그런 짝이 없습니다. `monthToDate` 실적은 `flow_status='OBSERVED'`만 세므로 오염되지 않습니다.
+
+### 반복 규칙
+
+`cash_flow_event.recurrence_rule` JSONB에 저장합니다. 그 컬럼 주석이 "FR-DATA-012 사용자 등록 예정 수입/지출의 반복 규칙"입니다.
+
+필드 이름을 `FIN-I01`의 `recurringFlows[]`에 맞췄습니다. 나중에 사용자 예정을 반복 흐름으로 낼 때 변환이 없습니다.
+
+```json
+{
+  "frequency": "MONTHLY",
+  "interval": 1,
+  "dayOfMonth": 25,
+  "effectiveFrom": "2026-10-01",
+  "effectiveTo": null,
+  "invalidDayPolicy": "LAST_CALENDAR_DAY"
+}
+```
+
+`amount`·`direction`·`category`는 담지 않습니다. 이벤트 행의 컬럼에 이미 있고 두 곳에 두면 어느 쪽이 정본인지 모르게 됩니다.
+
+MVP는 `MONTHLY`·간격 1·`LAST_CALENDAR_DAY`만 표현합니다. 다른 주기는 월간으로 바꾸거나 조용히 제외하지 않고 `400`으로 거절합니다 — `FIN-I01`이 같은 경우에 `409 TWIN_NOT_READY`를 내는 것과 같은 판단입니다.
+
+**지금은 이 규칙이 `FIN-I01`의 `recurringFlows`로 가지 않습니다.** 그쪽은 `recurring_pattern` → `financial_twin_pattern`에서만 옵니다. 복사 경로를 만들려면 `twin/` 소유 코드를 고쳐야 해서 BE-011 범위가 아닙니다. 예정 이벤트 자체는 `financial_twin_cash_flow`로 복사돼 Twin 버전에 들어갑니다(`copyCashFlows`에 `flow_status` 필터가 없습니다).
+
+### Twin 반영
+
+등록·수정·삭제가 `TwinInputStateReader`의 입력 지문을 바꿉니다 — 그쪽 `flows` 성분에 `flow_status` 필터가 없어 `PLANNED`도 들어갑니다.
+
+**새 Twin 버전이 자동으로 만들어지지는 않습니다.** `apseogage.twin.refresh.enabled`가 api·batch 모두 `false`이고 그 스위치는 BE-019 소유입니다(시스템 FIN-I01 인증 계약 미결). BE-011은 버전을 직접 만들지 않습니다 — 예정 하나 등록할 때마다 버전이 생기면 `version_no`가 의미를 잃습니다.
+
+### 수정은 전체 교체
+
+`TX-08`은 항목 전체를 다시 받습니다. 반복을 없애려면 `recurrence`를 빼고 보냅니다. 부분 수정을 두지 않은 이유는 "반복을 없앤다"와 "이번 요청에 반복을 안 보냈다"를 구분할 표식을 계약에 새로 만들어야 하기 때문입니다.
+
+### 오류
+
+| 상태 | 사유 |
+|---|---|
+| `400 VALIDATION_ERROR` | 금액 음수 · 예정일 누락 · MVP 밖 주기 · 발생일 1~31 밖 · 설명 255자 초과 |
+| `404 RESOURCE_NOT_FOUND` | 없는 `plannedId` · 타 사업장 · **수집 거래(`OBSERVED`)를 지목** |
+
+수집 거래를 지목한 경우도 `404`입니다. `403`으로 답하면 그 거래가 존재한다는 사실을 알려줍니다(NFR-007). 티켓의 "OBSERVED 원본 금액 변경은 차단한다"가 이 경로입니다.
+
+---
