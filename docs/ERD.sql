@@ -2590,6 +2590,22 @@ COMMENT ON COLUMN simulation.commercial_area_stat.store_count IS '동종업종 �
 COMMENT ON COLUMN simulation.commercial_area_stat.store_count_base_year_quarter IS '점포수의 기준 분기. 매출과 다를 수 있어 따로 둔다 — 다르면 답변 limitations 에 남긴다';
 COMMIT;
 
+-- FE-013 / SCN-02: Simulation-owned idempotent draft creation receipt (V26).
+-- V25 is reserved by the existing BE-020-1 baseline work; do not renumber applied migrations.
+CREATE TABLE simulation.scenario_draft_receipt (
+    user_id bigint NOT NULL,
+    business_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    idempotency_key varchar(128) NOT NULL,
+    request_hash char(64) NOT NULL,
+    scenario_public_id varchar(40) NOT NULL,
+    name varchar(160) NOT NULL,
+    twin_version_no bigint NOT NULL CHECK (twin_version_no > 0),
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (user_id,business_id,store_id,idempotency_key)
+);
+COMMENT ON TABLE simulation.scenario_draft_receipt IS 'SCN-02 creation receipt; replay retains original public ID and confirmed Twin version';
+
 -- 2026-09-17 BE-020 approved completion; Financial V22 / Simulation V25 fresh DDL counterpart.
 -- REVIEW schema only. Old migration files and frozen legacy JSON are not rewritten.
 ALTER TABLE financial.financial_twin_baseline DROP CONSTRAINT financial_twin_baseline_schema_version_check;
@@ -2653,3 +2669,20 @@ CREATE TABLE simulation.baseline_calculation (
 );
 CREATE INDEX baseline_calculation_pending_idx ON simulation.baseline_calculation (status, lease_expires_at, created_at)
     WHERE status IN ('PENDING','RUNNING');
+
+-- BE-017 / Financial V25. 연결 해제 뒤에도 응답 유실 재시도 근거를 보존한다.
+CREATE TABLE financial.reconciliation_request_receipt (
+    business_id BIGINT NOT NULL,
+    actor_user_id BIGINT NOT NULL,
+    idempotency_key UUID NOT NULL,
+    store_id BIGINT NOT NULL,
+    expected_event_id VARCHAR(40) NOT NULL,
+    deposit_event_id VARCHAR(40) NOT NULL,
+    reason VARCHAR(200),
+    reconciliation_id VARCHAR(40) NOT NULL,
+    diff_amount BIGINT NOT NULL,
+    lag_days BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (business_id, actor_user_id, idempotency_key)
+);
+COMMENT ON TABLE financial.reconciliation_request_receipt IS 'REVIEW; Financial 소유. SET-03 멱등 요청·결과. 연결 해제 후에도 보존하며 settlement_match FK를 두지 않음';

@@ -83,6 +83,7 @@ public enum ErrorCode {
 			"목표로 적용한 계획은 삭제할 수 없습니다."),
 	ARCHIVED_COPY_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"보관된 계획은 복제할 수 없습니다."),
+	NO_ACTIVE_CARD(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 카드를 추가해 주세요."),
 	SIMULATION_ALREADY_RUNNING(HttpStatus.CONFLICT,
 			"이미 계산이 진행 중입니다."),
 	/** 같은 Idempotency-Key 로 다른 요청 본문이 왔다 (FR-JOB-006). 키를 새로 만들어야 한다. */

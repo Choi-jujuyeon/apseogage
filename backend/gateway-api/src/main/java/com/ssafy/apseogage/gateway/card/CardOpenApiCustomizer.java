@@ -129,7 +129,7 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
                 "modes", "monthFormat", "nonContiguousAllowed", "runDurationMonths"));
         add(api, "CardPreset", required(object("presetId", text(), "title", text(), "icon", text(),
                 "category", text("STAFF", "FACILITY", "MARKETING", "FINANCE", "OPERATION", "EXTERNAL"),
-                "kind", text("DECISION", "SHOCK"), "directInputSchema", ref("CardPresetDirectInput"),
+                "kind", text("DECISION", "SHOCK"), "actionType", nullable("string"), "directInputSchema", ref("CardPresetDirectInput"),
                 "effectSchemas", array(ref("CardPresetEffect")), "scheduleSchema", ref("CardPresetSchedule"),
                 "relatedPresetIds", strings(), "conflictPresetIds", strings()),
                 "presetId", "title", "icon", "category", "kind", "directInputSchema", "effectSchemas", "scheduleSchema", "relatedPresetIds", "conflictPresetIds"));

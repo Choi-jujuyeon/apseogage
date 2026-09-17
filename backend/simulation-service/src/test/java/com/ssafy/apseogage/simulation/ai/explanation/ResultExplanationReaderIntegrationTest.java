@@ -13,6 +13,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -360,7 +361,8 @@ class ResultExplanationReaderIntegrationTest {
 		return reader.find(BUSINESS_ID, STORE_ID, RESULT_ID).orElseThrow();
 	}
 
-	private void clean() {
+	@AfterEach
+	void clean() {
 		// 지우는 순서가 FK 순서다 (optimization_candidate → optimization_run → result → run).
 		jdbc.sql("DELETE FROM simulation.optimization_candidate").update();
 		jdbc.sql("DELETE FROM simulation.optimization_run").update();

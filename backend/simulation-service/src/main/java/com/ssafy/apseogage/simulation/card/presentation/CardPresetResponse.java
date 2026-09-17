@@ -2,6 +2,7 @@ package com.ssafy.apseogage.simulation.card.presentation;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ssafy.apseogage.simulation.card.domain.CardPreset;
+import com.ssafy.apseogage.simulation.card.domain.PresetActionType;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -20,6 +21,7 @@ public record CardPresetResponse(List<Item> content, Page page) {
 			String icon,
 			CardPreset.Category category,
 			CardPreset.Kind kind,
+			@JsonInclude(JsonInclude.Include.ALWAYS) String actionType,
 			DirectInputSchema directInputSchema,
 			List<EffectSchema> effectSchemas,
 			ScheduleSchema scheduleSchema,
@@ -27,7 +29,7 @@ public record CardPresetResponse(List<Item> content, Page page) {
 			List<String> conflictPresetIds) {
 
 		static Item from(CardPreset p) {
-			return new Item(p.presetId(), p.title(), p.icon(), p.category(), p.kind(),
+			return new Item(p.presetId(), p.title(), p.icon(), p.category(), p.kind(), PresetActionType.of(p.presetId()),
 					DirectInputSchema.from(p.directInputDefinition()),
 					Stream.concat(Stream.ofNullable(p.directInputDefinition()), p.effectDefinitions().stream())
 							.distinct().map(EffectSchema::from).toList(),

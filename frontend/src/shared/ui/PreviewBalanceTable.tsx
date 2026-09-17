@@ -4,18 +4,20 @@ export function PreviewBalanceTable({
   balances,
   targets,
   keepMode,
+  sample = true,
 }: {
   months: string[]
   balances: number[]
   targets: number[]
   keepMode: boolean
+  sample?: boolean
 }) {
   return (
     <details className="preview-balance-table">
       <summary>월별 금액 표 보기</summary>
       <div role="region" aria-label="월별 금액 표 스크롤" tabIndex={0}>
         <table>
-          <caption>예시 월별 예상 월말 잔액 · 단위 만원</caption>
+          <caption>{sample ? '예시 ' : ''}월별 예상 월말 잔액 · 단위 만원</caption>
           <thead>
             <tr>
               <th scope="col">월</th>

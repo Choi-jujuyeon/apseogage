@@ -38,6 +38,7 @@ public class SimulationJobQuery {
 	 */
 	static final int ACTIVE_LIMIT = 50;
 
+	private final com.ssafy.apseogage.simulation.run.infrastructure.SavedScenarioJobScopeReader scopeReader;
 	private final SimulationJobRepository repository;
 	private final SimulationResultRepository results;
 	private final JdbcOptimizationRunRepository optimizationRuns;
@@ -45,12 +46,22 @@ public class SimulationJobQuery {
 
 	public SimulationJobQuery(SimulationJobRepository repository, SimulationResultRepository results,
 			DataSource dataSource) {
+		this.scopeReader=new com.ssafy.apseogage.simulation.run.infrastructure.SavedScenarioJobScopeReader(dataSource);
 		this.repository = repository;
 		this.results = results;
 		this.optimizationRuns = new JdbcOptimizationRunRepository(dataSource);
 		this.backtestRuns = new JdbcBacktestRunRepository(dataSource);
 	}
 
+    public record ScopedJob(long storeId,String scenarioId,JobDetail job) {}
+    @Transactional(readOnly=true)
+    public Optional<ScopedJob> findOwned(long user,long business,String publicId){
+        return repository.findByPublicIdAndBusinessId(publicId,business)
+            .filter(job -> "SIMULATION".equals(job.getJobType())
+                ? Long.valueOf(user).equals(job.getRequestedByUserId())
+                : "REEVALUATION".equals(job.getJobType()) && scopeReader.contains(job.getScenarioPublicId(),job.getBusinessId(),job.getStoreId()))
+            .map(job -> new ScopedJob(job.getStoreId(),job.getScenarioPublicId(),toDetailWithResult(job)));
+    }
 	/** JOB-01. empty 는 미등록이거나 타 사업장이며 호출자가 404 로 바꾼다. */
 	@Transactional(readOnly = true)
 	public Optional<JobDetail> findFor(long businessId, String publicId) {

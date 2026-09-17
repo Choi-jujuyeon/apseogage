@@ -96,7 +96,13 @@ public final class SettlementMatchRule {
 	 *
 	 * @param depositedOn 실제 입금일 (KST 달력 날짜)
 	 */
-	public record Deposit(long cashFlowEventId, String publicId, LocalDate depositedOn, long amount) {}
+	public record Deposit(long cashFlowEventId, String publicId, LocalDate depositedOn, long amount,
+			java.time.OffsetDateTime occurredAt) {
+		/** 날짜만 사용하는 주기 판정 입력. 실제 조회에서는 원본 시각을 함께 전달한다. */
+		public Deposit(long cashFlowEventId, String publicId, LocalDate depositedOn, long amount) {
+			this(cashFlowEventId, publicId, depositedOn, amount, null);
+		}
+	}
 
 	/** 대사할 정산 예정 하나. */
 	public record Expectation(long settlementExpectationId, long businessId, Long storeId,

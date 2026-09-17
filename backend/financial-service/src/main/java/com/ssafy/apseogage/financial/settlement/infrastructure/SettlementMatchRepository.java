@@ -28,6 +28,27 @@ public class SettlementMatchRepository {
 		this.jdbc = jdbc;
 	}
 
+	/** 자동·수동 연결 및 해제를 같은 트랜잭션 잠금으로 직렬화한다. */
+	public void lockMutation(long businessId) {
+		jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+				Object.class, "settlement-mutation:" + businessId);
+	}
+
+	/** 스윕이 미리 계산한 후보는 잠금 획득 후 다시 확인해야 한다. */
+	public boolean canLink(long businessId, long expectationId, long depositId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (
+				    SELECT 1 FROM financial.settlement_expectation e
+				     WHERE e.business_id = ? AND e.settlement_expectation_id = ?
+				       AND e.settlement_status IN ('PENDING', 'UNMATCHED')
+				       AND NOT EXISTS (
+				           SELECT 1 FROM financial.settlement_match m
+				            WHERE m.business_id = e.business_id
+				              AND (m.settlement_expectation_id = e.settlement_expectation_id
+				                   OR m.actual_cash_flow_event_id = ?)))
+				""", Boolean.class, businessId, expectationId, depositId));
+	}
+
 	/**
 	 * 대사 링크 한 행.
 	 *
