@@ -1,12 +1,8 @@
 package com.ssafy.apseogage.simulation.ai.chat.application;
 
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryCapability;
-import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityCode;
-import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityReason;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * "무엇을 도와줄 수 있어?" 의 답 ({@code S15P21A308-453}).
@@ -20,35 +16,11 @@ import java.util.Map;
  * LLM 이 정한다.</b> 이 목록 밖의 기능을 쓰지 말라고 프롬프트가 지시한다.
  *
  * <p>가용 여부가 바뀌면 답도 따라 바뀐다. 상권 자료가 빠지면 비교를 말하지 않는다.
+ *
+ * <p>문구 자체는 {@link ChatPhrases} 가 갖고 있다 — 사용자에게 보이는 챗봇 문구를
+ * 한곳에서 읽고 고치기 위해서다 ({@code S15P21A308-455}).
  */
 public final class CapabilityPhrases {
-
-	/** 쓸 수 있을 때 무엇을 물어볼 수 있는지. */
-	private static final Map<CapabilityCode, String> AVAILABLE =
-			new EnumMap<>(CapabilityCode.class);
-
-	/** 쓸 수 없을 때 무엇이 막혔는지. 사장님이 할 수 있는 행동이 이유마다 다르다. */
-	private static final Map<CapabilityReason, String> BLOCKED =
-			new EnumMap<>(CapabilityReason.class);
-
-	static {
-		AVAILABLE.put(CapabilityCode.STORE_FINANCIAL_READ,
-				"내 가게의 매출·재료비·인건비·임대료·순현금흐름과 현재 현금 잔액");
-		AVAILABLE.put(CapabilityCode.PLAN_RESULT_READ,
-				"저장한 계획대로 갔을 때의 최저 잔액·안전마진·기말 잔액과 달별 흐름");
-		AVAILABLE.put(CapabilityCode.COMMERCIAL_AREA_READ,
-				"우리 동네 같은 업종의 점포당 평균 매출과 내 가게의 비교");
-
-		BLOCKED.put(CapabilityReason.NO_DATA_AVAILABLE, "아직 쌓인 자료가 없습니다");
-		BLOCKED.put(CapabilityReason.CAPABILITY_NOT_INTEGRATED, "아직 연동되지 않았습니다");
-		BLOCKED.put(CapabilityReason.DATA_SOURCE_DISCONNECTED,
-				"연결이 끊어져 있습니다. 연결 센터에서 다시 이어 주세요");
-		BLOCKED.put(CapabilityReason.EXTERNAL_SOURCE_CONSENT_REQUIRED,
-				"지금은 외부 자료를 쓸 수 없습니다");
-		BLOCKED.put(CapabilityReason.EXTERNAL_PROVIDER_UNAVAILABLE,
-				"제공 기관이 응답하지 않습니다");
-		BLOCKED.put(CapabilityReason.DATA_STALE, "자료가 오래됐습니다");
-	}
 
 	private CapabilityPhrases() {
 	}
@@ -62,7 +34,7 @@ public final class CapabilityPhrases {
 		List<String> out = new ArrayList<>();
 		for (QueryCapability capability : capabilities) {
 			if (capability.usable()) {
-				String phrase = AVAILABLE.get(capability.code());
+				String phrase = ChatPhrases.CAPABILITY.get(capability.code());
 				if (phrase != null) {
 					out.add(phrase);
 				}
@@ -83,8 +55,8 @@ public final class CapabilityPhrases {
 			if (capability.usable()) {
 				continue;
 			}
-			String what = AVAILABLE.get(capability.code());
-			String why = BLOCKED.get(capability.reasonCode());
+			String what = ChatPhrases.CAPABILITY.get(capability.code());
+			String why = ChatPhrases.BLOCKED.get(capability.reasonCode());
 			if (what != null && why != null) {
 				out.add(what + " — " + why);
 			}

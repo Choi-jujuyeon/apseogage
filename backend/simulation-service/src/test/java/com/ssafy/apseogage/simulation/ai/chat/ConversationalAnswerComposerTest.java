@@ -242,6 +242,27 @@ class ConversationalAnswerComposerTest {
 		}
 
 		@Test
+		@DisplayName("이미 물어본 질문은 다시 권하지 않는다 (S15P21A308-455)")
+		void doesNotRepeatWhatWasAlreadyAsked() {
+			// 인사를 다섯 번 하면 똑같은 네 개가 다섯 번 붙었다.
+			Scripted narrator = Scripted.saying("이런 것을 물어보실 수 있어요.");
+			ChatQuestion first = ChatQuestion.of(
+					"뭘 도와줄 수 있어?", null, false, List.of());
+
+			ChatAnswer answer = composer(narrator, ToolCode.STORE_FINANCIAL_READ)
+					.compose(context(), first, ChatIntent.CAPABILITY);
+
+			String repeated = answer.followUpQuestions().get(0);
+			ChatQuestion second = ChatQuestion.of(repeated, null, false,
+					List.of(new ChatQuestion.Turn(ChatQuestion.Role.USER, repeated)));
+
+			ChatAnswer again = composer(narrator, ToolCode.STORE_FINANCIAL_READ)
+					.compose(context(), second, ChatIntent.CAPABILITY);
+
+			assertThat(again.followUpQuestions()).doesNotContain(repeated);
+		}
+
+		@Test
 		@DisplayName("후속 질문은 서버가 만든 것으로 고정한다")
 		void followUpsComeFromServer() {
 			// 모델이 지어낸 질문은 조회할 수 없는 것일 수 있다.

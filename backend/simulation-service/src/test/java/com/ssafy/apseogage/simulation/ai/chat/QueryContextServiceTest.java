@@ -398,7 +398,26 @@ class QueryContextServiceTest {
 					basisReturning(14L, 14L))
 					.describe(USER_ID, BUSINESS_ID, STORE_ID, "scn_winter");
 
-			assertThat(context.suggestedQuestions().get(0)).contains("이 계획");
+			// 계획 이름을 쓴다 (S15P21A308-455). AI-14 가 계획을 자동으로 고르므로
+			// 이름이 없으면 사장님이 어느 계획을 묻는 것인지 모른다.
+			assertThat(context.suggestedQuestions().get(0)).contains("겨울 확장 계획");
+		}
+
+		@Test
+		@DisplayName("내 가게 질문이 실적이 닫힌 달을 명시한다 (S15P21A308-455)")
+		void storeQuestionsNameTheClosedMonth() {
+			// "지난달" 이 어느 달인지 모호해 모델이 엉뚱한 달로 조회했다.
+			// TWIN_AS_OF 가 속한 달은 아직 진행 중이라 그 전 달을 쓴다.
+			QueryContext context = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ),
+					resolverReturning(null),
+					basisReturning(14L, null))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+
+			String expected = java.time.YearMonth.from(TWIN_AS_OF).minusMonths(1).toString();
+			assertThat(context.suggestedQuestions()).isNotEmpty();
+			assertThat(context.suggestedQuestions()).allMatch(q -> q.contains(expected));
+			assertThat(context.suggestedQuestions()).noneMatch(q -> q.contains("지난달"));
 		}
 
 		@Test
