@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createCard09Summarizer,
+  unavailableSummarizer,
+  type CardImpactEffect,
+  type CardSummarizer,
+  type ImpactContext,
+} from './impactApi'
+import {
+  IDLE_IMPACT,
+  beginImpact,
+  impactKey,
+  invalidateImpact,
+  resolveImpact,
+  type ImpactState,
+} from './impactSummary'
+
+/**
+ * CARD-09 요약 요청의 **구동부**. 상태 전이는 `impactSummary.ts` 가, 호출은 `impactApi.ts` 가 한다.
+ *
+ * <h2>왜 자동으로 부르지 않는가</h2>
+ * 비율을 한 칸 고칠 때마다 AI 를 부르면 요청이 쏟아진다. CARD-10 칩은 카드를 열 때 한 번이지만
+ * 요약은 **입력이 끝난 뒤** 사장님이 누를 때 부른다. 대신 입력이 바뀌면 `STALE` 로 내려
+ * 화면의 문장이 지금 입력을 설명하는 것처럼 보이지 않게 한다 (FR-SCN-016).
+ */
+
+export type ImpactReason =
+  /** 부를 수 있다. */
+  | 'READY'
+  /** 인증·사업장 맥락이 없다. */
+  | 'NO_CONTEXT'
+  /** 확정한 효과가 없다 — 설명할 입력이 없으므로 부르지 않는다 (BR-035). */
+  | 'NO_EFFECTS'
+
+export interface CardImpactSource {
+  context?: ImpactContext | null
+  /** 주입용 어댑터. 주면 `context` 보다 우선한다. */
+  summarizer?: CardSummarizer
+  card: string
+  effects: readonly CardImpactEffect[]
+  /** `YYYY-MM`. 확인하지 못했으면 빈 배열이다. */
+  months: readonly string[]
+  scheduleMode?: 'USER_SELECTED' | 'AUTO_PLACED'
+}
+
+export interface UseCardImpact {
+  state: ImpactState
+  reason: ImpactReason
+  request: () => Promise<void>
+}
+
+const usableContext = (c?: ImpactContext | null): c is ImpactContext =>
+  !!c && !!c.businessId && !!c.storeId
+
+export function useCardImpact({
+  context,
+  summarizer,
+  card,
+  effects,
+  months,
+  scheduleMode = 'USER_SELECTED',
+}: CardImpactSource): UseCardImpact {
+  const businessId = context?.businessId
+  const storeId = context?.storeId
+
+  const call = useMemo(
+    () =>
+      summarizer ??
+      (usableContext(context) ? createCard09Summarizer(context) : unavailableSummarizer),
+    // 문맥은 셸이 매 렌더 새로 만들 수 있다. 객체 동일성이 아니라 값으로 비교한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [summarizer, businessId, storeId],
+  )
+
+  const [state, setState] = useState(IDLE_IMPACT)
+  const sequence = useRef(0)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  const signature = JSON.stringify([card, effects, months])
+  const key = useMemo(
+    () => impactKey(card, effects, months),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [signature],
+  )
+
+  useEffect(() => {
+    setState((s) => invalidateImpact(s, key))
+  }, [key])
+
+  const request = useCallback(async () => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const id = ++sequence.current
+    setState((s) => beginImpact(s, key, id))
+    try {
+      const result = await call({
+        title: card,
+        effects,
+        scheduleMode,
+        executionMonths: months,
+        allowedMonths: [],
+        signal: controller.signal,
+      })
+      if (!controller.signal.aborted) setState((s) => resolveImpact(s, id, result))
+    } catch {
+      if (!controller.signal.aborted) setState((s) => resolveImpact(s, id, null))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call, key, card, scheduleMode, signature])
+
+  const reason: ImpactReason = !summarizer && !usableContext(context)
+    ? 'NO_CONTEXT'
+    : effects.length === 0
+      ? 'NO_EFFECTS'
+      : 'READY'
+
+  return { state, reason, request }
+}

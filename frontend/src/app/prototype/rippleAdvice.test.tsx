@@ -55,3 +55,21 @@ it('근거를 확인하지 못했으면 근거 버전을 지어내지 않는다'
 
   expect(dialog).not.toHaveTextContent('근거 버전')
 })
+
+it('저장 전 종합 영향 자리를 모달에 둔다 (FR-SCN-022)', async () => {
+  const user = userEvent.setup()
+  renderPrototype()
+  const dialog = await openRipple(user)
+
+  expect(dialog).toHaveTextContent('저장 전 종합 영향')
+})
+
+it('문맥이 없으면 요약을 부르지 않는다 — 버튼을 내지 않는다', async () => {
+  const user = userEvent.setup()
+  renderPrototype()
+  await openRipple(user)
+
+  expect(screen.queryByRole('button', { name: '요약 보기' })).not.toBeInTheDocument()
+  // 요약이 없어도 적용은 그대로 된다 (FR-AI-013).
+  expect(screen.getByRole('button', { name: /시뮬레이션에 적용하기/ })).toBeEnabled()
+})

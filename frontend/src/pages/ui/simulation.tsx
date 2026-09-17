@@ -8,8 +8,8 @@ import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
-import { rippleBlockers } from '@/features/card-effect'
-import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, unitLabelOf } from '@/entities/scenario-card'
+import { impactEffects, rippleBlockers, useCardImpact } from '@/features/card-effect'
+import { CARD_CATEGORIES, findCardPreset, isCashOutflow, listCardPresets, recurrenceOf, unitLabelOf } from '@/entities/scenario-card'
 import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
   IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, SOURCE_LABELS, beginAmountEdit, beginClassification, cancelAmountEdit,
@@ -893,15 +893,19 @@ const LFASSET = A;
     React.useEffect(() => { if (onRipples) onRipples(rip); }, [rip]);
     /* 켠 카드에 값·기간이 빈 효과가 있으면 실행을 막는다 (FR-SCN-014). 판정은 features 가 하고
        화면은 모양만 옮긴다 — 같은 검증기를 카드 추천 폼도 쓴다. */
-    const ripBlockers = React.useMemo(() => rippleBlockers(Object.fromEntries(CARDS.map(n => {
+    /* 한 카드의 확정 입력 모양. 실행 차단 판정과 CARD-09 요약이 같은 것을 본다. */
+    const ripInputOf = React.useCallback(n => {
       const c = prototypeWindow.ripCfgOf(n, rip);
       const a = prototypeWindow.ripAgg(n);
       const sideOf = sd => {
         const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
         return { pct: c[sd].pct, from: r ? r[0] : null, to: r ? r[1] : null, has: a[sd].labels.length > 0 };
       };
-      return [n, { on: !!c.on, up: sideOf('up'), down: sideOf('down') }];
-    }))), [CARDS.join(), rip, span, plans]);
+      return { on: !!c.on, up: sideOf('up'), down: sideOf('down') };
+    }, [rip, span, plans]);
+    const ripBlockers = React.useMemo(
+      () => rippleBlockers(Object.fromEntries(CARDS.map(n => [n, ripInputOf(n)]))),
+      [CARDS.join(), ripInputOf]);
     const ripBlocked = ripBlockers.length > 0;
     /* 카드 이름 → 프리셋 ID. CARD-10 은 프리셋이면 presetId 로 근거를 잡는다 (계약 §요청). */
     const presetIdOf = React.useMemo(() => Object.fromEntries(
@@ -923,6 +927,32 @@ const LFASSET = A;
       /* 카드를 열 때 한 번만 묻는다. 같은 카드가 열려 있는 동안 request 동일성이 유지된다. */
       if (ripCard && !ripAdvice.unavailable) void askRipAdvice();
     }, [ripCard, ripAdvice.unavailable, askRipAdvice]);
+
+    /* CARD-09 요약에 보낼 확정 입력. 사장님이 넣은 금액이 있을 때만 직접 효과를 싣는다 —
+       SIM_MONEY 는 데모 상수라 요약에 넣으면 넣은 적 없는 금액을 AI 가 설명하게 된다 (BR-035). */
+    const ripImpact = React.useMemo(() => {
+      if (!ripCard) return { effects: [], months: [] };
+      const preset = presetIdOf[ripCard] ? findCardPreset(presetIdOf[ripCard]) : null;
+      const schema = preset && preset.directInputSchema;
+      const run = (prototypeWindow.simRuns(span, plans, ripCard) || [])[0];
+      const amount = amounts && amounts[ripCard];
+      const direct = schema && typeof amount === 'number' ? {
+        effectType: schema.effectType, direction: schema.direction, valueUnit: schema.valueUnit,
+        value: amount, recurrence: recurrenceOf(schema.effectType),
+        startOffsetMonths: 0, durationMonths: run ? run[1] - run[0] + 1 : 1
+      } : null;
+      /* 실행 월은 기본 예상에서 읽는다. 없으면 빈 배열 — 월을 지어내지 않는다. */
+      const all = prototypeWindow.rippleBasisMonths();
+      const months = run && all.length === 12 ? all.slice(run[0], run[1] + 1) : [];
+      return { effects: impactEffects(ripCard, ripInputOf(ripCard), direct), months };
+    }, [ripCard, ripInputOf, span, plans, amounts, presetIdOf]);
+    const ripSummary = useCardImpact({
+      context: recommendationContext,
+      card: ripCard,
+      effects: ripImpact.effects,
+      months: ripImpact.months
+    });
+    const askRipSummary = ripSummary.request;
 
     const balance = React.useCallback(sp => {
       const out = BASE.slice();
@@ -2062,6 +2092,57 @@ const LFASSET = A;
                   <span className="ripple-sides" style={{ display: 'flex', gap: 12 }}>
                     {renderSide({ side: "up", sign: 1, col: "var(--money-in)", bg: "#EDF7F2", edge: "rgba(26,107,71,.18)" })}
                     {renderSide({ side: "down", sign: -1, col: "#D92D20", bg: "#FDF0EE", edge: "rgba(217,45,32,.18)" })}
+                  </span>
+
+                  {/* 저장 전 종합 영향 — 확정 입력만 설명한다. AI 가 새 금액·날짜를 만들지 않는다 (BR-035) */}
+                  <span className="ripple-summary" style={{
+                    display: 'flex', flexDirection: 'column', gap: 8,
+                    padding: '14px 16px', borderRadius: 14, background: '#F7F8FA'
+                  }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ flex: 1, font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
+                        저장 전 종합 영향
+                      </span>
+                      {ripSummary.reason === 'READY' ? (
+                        <button type="button" disabled={ripSummary.state.status === 'REQUESTING'}
+                          onClick={() => void askRipSummary()} style={{
+                            all: 'unset', boxSizing: 'border-box', padding: '8px 12px', borderRadius: 10,
+                            cursor: ripSummary.state.status === 'REQUESTING' ? 'default' : 'pointer',
+                            background: 'var(--white)', border: '1px solid rgba(23,21,20,.12)',
+                            font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--text-body)'
+                          }}>{ripSummary.state.status === 'IDLE' ? '요약 보기' : '다시 요약'}</button>
+                      ) : null}
+                    </span>
+
+                    {/* 부를 수 없는 이유가 둘이다 — 사장님이 할 일이 다르다 */}
+                    {ripSummary.reason === 'NO_EFFECTS' ? (
+                      <span role="status" style={adviceNote}>값을 확정하면 지금 입력으로 요약을 만들어 드려요.</span>
+                    ) : null}
+                    {ripSummary.reason === 'NO_CONTEXT' ? (
+                      <span role="status" style={adviceNote}>
+                        매장 기준 정보를 확인할 수 없어요. 입력과 저장은 그대로 쓸 수 있어요.
+                      </span>
+                    ) : null}
+                    {ripSummary.state.status === 'REQUESTING' ? (
+                      <span role="status" style={adviceNote}>요약을 만들고 있어요.</span>
+                    ) : null}
+                    {ripSummary.state.status === 'UNAVAILABLE' ? (
+                      <span role="status" style={adviceNote}>
+                        지금은 요약을 만들지 못했어요. 입력과 저장은 그대로 쓸 수 있어요.
+                      </span>
+                    ) : null}
+                    {ripSummary.state.status === 'STALE' ? (
+                      <span role="status" style={adviceNote}>입력이 바뀌었어요. 아래는 이전 입력의 요약이에요.</span>
+                    ) : null}
+                    {ripSummary.state.summary ? (
+                      <span style={{
+                        font: 'var(--fw-regular) 13px/1.6 var(--font-ui)', color: 'var(--text-body)',
+                        opacity: ripSummary.state.status === 'STALE' ? .5 : 1
+                      }}>{ripSummary.state.summary}</span>
+                    ) : null}
+                    {ripSummary.state.limitations.map((t, i) => (
+                      <span key={i} style={adviceNote}>{t}</span>
+                    ))}
                   </span>
 
                   {/* 마무리 — 적용할지 말지 한 번에 고릅니다 */}

@@ -67,6 +67,11 @@ const LFASSET = A;
     return RIPPLE_BASIS;
   };
   prototypeWindow.rippleBasisReady = function () { return RIPPLE_BASIS != null; };
+  /* 실행 월 표기(YYYY-MM). 화면 라벨('9월')에는 연도가 없어 CARD-09 의 기간 가드가 대조할 수
+     없다. 기본 예상이 없으면 빈 배열이고, 월을 지어내지 않는다. */
+  prototypeWindow.rippleBasisMonths = function () {
+    return RIPPLE_BASIS ? RIPPLE_BASIS.months.map(m => m.month) : [];
+  };
   /* up 은 매출이 오르는 쪽, down 은 지출이 나가는 쪽이다. 분모가 서로 다르다. */
   const SIDE_BASIS = { up: 'BASELINE_REVENUE', down: 'BASELINE_OPERATING_EXPENSE' };
 
