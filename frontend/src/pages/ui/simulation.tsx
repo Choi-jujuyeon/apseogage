@@ -2117,7 +2117,7 @@ const LFASSET = A;
                     display: 'flex', flexDirection: 'column', gap: 8,
                     padding: '14px 16px', borderRadius: 14, background: '#F7F8FA'
                   }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="ripple-summary-heading" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ flex: 1, font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
                         저장 전 종합 영향
                       </span>
