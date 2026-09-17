@@ -14,6 +14,23 @@
 
 ## 상세 명세
 
+### 2026-09-16 S15P21A308-333 / BE-002-3 후속 구현 범위
+
+사용자는 STORE-01·02와 기존 온보딩 연결, 아래 설정 상속 및 실제 Financial 정보 합성을 승인했다.
+팀 전체 계약 상태는 REVIEW를 유지한다. [Spec](../../specs/2026-09-16-store-onboarding-be002-3.md),
+[내부 계약 STORE-I01·02 / FIN-I20](../internal/store-onboarding.md)을 함께 따른다.
+
+- Auth는 매장 업종·최소 잔액을 복사 저장하고 항목별 상속 표시를 남긴다.
+  BIZ-03 변경 시 상속 중인 항목만 함께 저장하며 과거 Twin Snapshot은 바꾸지 않는다.
+- Gateway가 Auth의 검증된 매장과 Financial의 실제 연결 수·POS 상태·최신 매장 Twin 번호를 합성한다.
+  Financial 장애는 503이며 0/false/null 성공으로 대신하지 않는다.
+- 데이터 연결 수는 같은 사업장의 공용/해당 매장 CONNECTED·PARTIAL 소스다.
+  공용 Twin은 매장 Twin으로 대체하지 않는다.
+- 온보딩은 사업장과 매장 등록이 모두 완료돼야 다음 단계로 이동한다.
+  사업장만 완료된 부분 실패는 해당 사업장에서 같은 키로 매장 등록을 재시도한다.
+- STORE-03~05는 이번 구현 범위 밖이다. STORE-01의 기존 Location은 상세 자원 주소를 유지하지만
+  그 주소의 상세 GET 구현 완료를 뜻하지 않는다.
+
 > 상태: `REVIEW` · 담당자: 최주연 · Notion 상세 계약 이관본
 
 ## [STORE-01] 매장 등록
@@ -24,7 +41,7 @@
 | 소유 스키마 | `core` |
 | 요구사항 | FR-AUTH-004, FR-AUTH-005, 기획서 §77 |
 | 관련 이벤트 | 없음 |
-| 상태 | ⚠️ **구현 전 스키마·인프라 작업 필요** |
+| 상태 | 333 후속 사용자 승인 구현 범위. Auth V5 적용 및 서비스별 검증은 검증 기록 참조 |
 
 사업장에 매장을 등록한다. **온보딩 3단계**이며, 이 API 없이는 다음 단계로 갈 수 없다.
 
@@ -234,45 +251,19 @@ POST /businesses/{bizId}/stores/{storeId}/twins                [TWIN-01]
 | `minimumReserveAmount`는 원 단위 정수 | FR-NORM-003 |
 | 응답에 내부 PK(BIGINT)를 노출하지 않는다. `str_` + ULID | 규약 §6 |
 | `openedAt`이 미래면 `status = PREPARING`으로 저장한다 | §13 상태 전이 |
-| 사업장 상속 값은 매장 레코드에 **복사 저장**한다. 조회 시 JOIN으로 계산하지 않는다 | 사업장 설정 변경이 과거 Twin 계산을 소급 변경하면 안 됨 (FR-AUTH-006) |
+| 사업장 상속 값은 매장에 **복사 저장**하고 상속 중인 항목만 BIZ-03 변경을 따른다. 과거 Twin은 보존한다 | FR-AUTH-006, 2026-09-16 사용자 승인 |
 
 ---
 
-### 7. ⚠️ 구현 전 필요한 것
+### 7. 저장 구조와 적용 경계
 
-**1. STORE에 업종·최소 유지 잔액 컬럼이 없다**
+Auth `V5__add_store_onboarding.sql`이 `industry`, `minimum_reserve_amount`,
+`inherits_industry`, `inherits_minimum_reserve`와 `core.store_idempotency`를 추가한다.
+기존 매장은 사업장 현재값으로 초기화하고 상속 표시를 남긴다. 과거 Twin 데이터는 변경하지 않는다.
 
-현재 `STORE` 컬럼은 아래가 전부다.
-
-```
-store_id / name / address / status / is_primary / opened_at
-created_at / updated_at / business_id
-```
-
-`minimum_reserve_balance`는 `BUSINESS`에만 있다. 그런데 **Twin은 매장 단위(`FINANCIAL_TWIN.store_id UNIQUE`)** 이고 안전마진은 `최저 예상 잔액 − 최소 유지 잔액`으로 계산된다 (BR-007). 기준값이 사업장 하나면 매장마다 다른 규모를 반영할 수 없다.
-
-| 안 | 내용 | 영향 |
-| --- | --- | --- |
-| **A** | `STORE`에 `business_type`, `minimum_reserve_balance` 추가. 미입력 시 `BUSINESS` 값을 복사 저장 | 마이그레이션 1개. 매장별 판정 가능 |
-| B | `BUSINESS` 값만 사용 | 멀티매장에서 매장별 안전마진 판정 불가 |
-
-**A를 권장한다.** 복사 저장으로 두는 이유는, 사업장 설정을 나중에 바꿔도 과거 Twin 계산 근거가 소급 변경되면 안 되기 때문이다 (FR-AUTH-006).
-
-sql
-
-```sql
-ALTER TABLE STORE ADD COLUMN business_type VARCHAR(50) NOT NULL;ALTER TABLE STORE ADD COLUMN minimum_reserve_balance BIGINT NOT NULL;
-```
-
-**2. 대표 매장 부분 UNIQUE 인덱스**
-
-`STORE.is_primary` 주석에 `UNIQUE(business_id) WHERE is_primary`가 적혀 있으나 DDL에 인덱스 정의가 없다. 추가한다.
-
-sql
-
-```sql
-CREATE UNIQUE INDEX uq_store_primary_per_business    ON STORE (business_id) WHERE is_primary;
-```
+공개 ID와 대표 매장 부분 UNIQUE `store_one_primary_uq`는 기존 Auth V1에 이미 있다.
+같은 인덱스를 다시 만들지 않는다. 생성 한도는 사업장 행 잠금으로 직렬화해 기존 데이터는 보존한다.
+공유 환경의 V5 적용·배포 여부는 로컬 테스트 완료와 별도로 확인한다.
 
 ---
 

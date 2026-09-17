@@ -2,6 +2,7 @@ package com.ssafy.apseogage.auth.business.infrastructure;
 
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.business.domain.BusinessMember;
+import com.ssafy.apseogage.auth.business.domain.Business;
 import com.ssafy.apseogage.auth.business.domain.MemberStatus;
 import java.util.List;
 import java.util.Optional;
@@ -11,6 +12,9 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface BusinessMemberRepository extends JpaRepository<BusinessMember, Long> {
+
+	@EntityGraph(attributePaths = "user")
+	List<BusinessMember> findByBusinessAndStatus(Business business, MemberStatus status);
 
 	/**
 	 * BIZ-04 내 사업장 목록.

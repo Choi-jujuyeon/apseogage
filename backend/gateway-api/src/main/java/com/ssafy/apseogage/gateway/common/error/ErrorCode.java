@@ -56,6 +56,8 @@ public enum ErrorCode {
 	/** 같은 Idempotency-Key 로 다른 요청 본문이 왔다 (FR-JOB-006). Simulation 판정을 그대로 전달한다. */
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
 			"같은 요청 키로 다른 내용이 접수되었습니다. 새 요청으로 다시 시도해 주세요."),
+	STORE_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
+			"사업장에 등록할 수 있는 매장 수를 초과했습니다."),
 	/** 미등록·타 사업장 Job (FR-JOB-004). 타 사업장도 403 이 아니라 404 다. */
 	JOB_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"작업을 찾을 수 없습니다."),

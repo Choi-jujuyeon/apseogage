@@ -30,8 +30,8 @@
 | 동기화 API | [sync.md](sync.md) | 1 | 1 | 0 |
 | 시스템 API | [sys.md](sys.md) | 1 | 1 | 0 |
 | Financial Twin API | [twin.md](twin.md) | 6 | 6 | 0 |
-| 거래·분류 API | [tx.md](tx.md) | 4 | 4 | 0 |
-| **합계** |  | **122** | **109** | **13** |
+| 거래·분류 API | [tx.md](tx.md) | 8 | 8 | 0 |
+| **합계** |  | **126** | **113** | **13** |
 
 ## 상태 원칙
 

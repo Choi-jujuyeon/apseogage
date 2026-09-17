@@ -58,6 +58,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 매장 목록 조회 (STORE-02) */
+        get: operations["listStores"];
+        put?: never;
+        /** 매장 등록 (STORE-01) */
+        post: operations["createStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/twins": {
         parameters: {
             query?: never;
@@ -1111,6 +1129,38 @@ export interface components {
             reason: string;
             value?: unknown;
         };
+        StoreCreateRequest: {
+            name: string;
+            address?: string;
+            /** Format: date */
+            openedAt?: string;
+            /** @enum {string} */
+            industry?: "CAFE" | "RESTAURANT" | "BAKERY" | "BAR" | "OTHER";
+            /** Format: int64 */
+            minimumReserveAmount?: number;
+        };
+        StoreCreateResponse: {
+            storeId: string;
+            businessId: string;
+            name: string;
+            address: string | null;
+            /** @enum {string} */
+            status: "PREPARING" | "ACTIVE" | "CLOSED";
+            isPrimary: boolean;
+            /** @enum {string} */
+            industry: "CAFE" | "RESTAURANT" | "BAKERY" | "BAR" | "OTHER";
+            /** Format: int64 */
+            minimumReserveAmount: number;
+            inheritedFields: string[];
+            /** Format: date */
+            openedAt: string | null;
+            /** Format: int64 */
+            twinVersion: number | null;
+            /** Format: int32 */
+            dataSourceCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
         Intake: {
             reason?: string;
             /** Format: date */
@@ -1906,6 +1956,26 @@ export interface components {
              * @example false
              */
             hasNext: boolean;
+        };
+        StoreListResponse: {
+            stores: components["schemas"]["StoreSummary"][];
+            primaryStoreId: string | null;
+            /** Format: int32 */
+            storeLimit: number;
+        };
+        StoreSummary: {
+            storeId: string;
+            name: string;
+            /** @enum {string} */
+            status: "PREPARING" | "ACTIVE" | "CLOSED";
+            isPrimary: boolean;
+            address: string | null;
+            /** Format: int64 */
+            twinVersion: number | null;
+            /** Format: int32 */
+            dataSourceCount: number;
+            posLinked: boolean;
+            onboardingComplete: boolean;
         };
         ActualMonth: {
             month?: string;
@@ -3098,6 +3168,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listStores: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 실제 매장·데이터 연결·Twin 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreListResponse"];
+                };
+            };
+            /** @description status 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 사업장 없음·접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Auth·Financial 조회 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createStore: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 멱등 재요청 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreCreateResponse"];
+                };
+            };
+            /** @description 매장 생성 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreCreateResponse"];
+                };
+            };
+            /** @description 입력 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 사업장 없음·접근 불가 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 매장 제한·멱등 키 충돌 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 영업 시작일 검증 실패 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Auth·Financial 조회 불가 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };

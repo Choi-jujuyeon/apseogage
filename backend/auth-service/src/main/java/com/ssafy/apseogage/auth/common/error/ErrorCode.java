@@ -71,6 +71,8 @@ public enum ErrorCode {
 			"이미 본인인증으로 가입한 계정이 있습니다. 그 계정으로 로그인해 주세요."),
 	IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
 			"같은 요청 키를 다른 내용에 사용할 수 없습니다."),
+	STORE_LIMIT_EXCEEDED(HttpStatus.CONFLICT,
+			"현재는 사업장당 매장을 하나만 등록할 수 있습니다."),
 	/** 실패·취소·만료 (FR-AUTH-010). 계정을 연결하지 않고 재시도 경로를 안내한다. */
 	VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"본인인증에 실패했습니다. 기존 로그인은 유지되며, 본인인증부터 다시 시도해 주세요."),

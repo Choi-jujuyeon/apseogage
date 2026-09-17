@@ -5,6 +5,7 @@ import com.ssafy.apseogage.simulation.card.application.ScenarioPreviewService;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.web.InternalContext;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -48,9 +49,18 @@ public class InternalScenarioPreviewController {
 
 	@PostMapping("/{scenarioId}/preview")
 	@Operation(summary = "CARD-08 편집기 미리보기", description = """
-			저장된 실행 월 그대로 12개월 monthly[].endingBalance 와 같은 월 목표선을 계산한다.
-			요청의 inputVersion 을 그대로 돌려주며, 요청의 scenarioVersion 이 실제 계산 버전과
-			다르면 previewStatus=STALE 이다 — 결과는 항상 현재 저장된 최신 상태로 계산한다.""")
+			카드를 편집하는 중에 결과가 어떻게 되는지 가볍게 확인한다.
+			저장된 실행 월 그대로 12개월 월말 잔액과 같은 월의 목표선을 계산해 응답만 돌려준다.
+
+			결과를 저장하지 않고 resultId 도 발급하지 않는다 (BR-016). 편집 중 미리보기가 정식 결과로
+			남으면 히스토리가 확정되지 않은 중간 상태로 가득 차고, 무엇이 사용자가 실제로 실행한
+			미래인지 구분할 수 없게 된다. 저장이 필요하면 SIM-01 로 실행한다.
+
+			요청의 inputVersion 은 손대지 않고 그대로 돌려준다 — 편집기가 늦게 도착한 응답이
+			어느 입력에 대한 것인지 가려내는 데 쓴다.
+
+			요청의 scenarioVersion 이 실제 계산 버전과 다르면 previewStatus=STALE 로 알린다.
+			그때도 계산은 막지 않는다 — 결과는 항상 현재 저장된 최신 상태로 낸다.""")
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "계산 성공 (저장하지 않는다)"),
 			@ApiResponse(responseCode = "409", description = "TWIN_NOT_READY"),
@@ -58,8 +68,10 @@ public class InternalScenarioPreviewController {
 			@ApiResponse(responseCode = "503", description = "ENGINE_UNAVAILABLE")
 	})
 	public ScenarioPreviewService.Preview preview(
+			@Parameter(description = "미리 볼 시나리오의 공개 식별자", example = "scn_01JG2M7XKPZ9WY2RTBCDEF")
 			@PathVariable String scenarioId,
 			InternalContext context,
+			@Parameter(description = "요청 추적 ID. 없으면 서버가 만든다 (NFR-024)")
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
 			@Valid @RequestBody ScenarioPreviewRequest request) {
 
