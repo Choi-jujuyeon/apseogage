@@ -1063,8 +1063,9 @@ const LFASSET = A;
       CARDS.forEach(n => {
         const c = COST[n] != null ? COST[n] : -150;
         runsOf(sp, n).forEach(([a, b]) => { for (let m = a; m <= b; m++) out[m] += c; });
+        /* 분모를 모르면 나비효과를 빼고 직접 효과만 그린다. 0 으로 메우지 않는다. */
         const d = prototypeWindow.ripDeltas(sp, plans, n, rip);
-        for (let m = 0; m < 12; m++) out[m] += d[m];
+        if (d) for (let m = 0; m < 12; m++) out[m] += d[m];
       });
       return out;
     }, [CARDS.join(), rip, COST, plans]);
@@ -1943,7 +1944,9 @@ const LFASSET = A;
                 if (!r) return '—';
                 return WHEN_MONTHS[r[0]] + ' ~ ' + WHEN_MONTHS[r[1]];
               };
-              const net = upSum + downSum;
+              const net = upSum == null || downSum == null ? null : upSum + downSum;
+              /* 분모를 모르면 금액 대신 미제공을 보여준다 (BR-034 · twin.md TWIN-05). */
+              const manWon = v => (v == null ? '—' : (v > 0 ? '+' : '') + v.toLocaleString() + '만원');
               const renderSide = ({ side, sign, col, bg, edge }) => {
                 const c = cfg[side];
                 const sum = side === 'up' ? upSum : downSum;
@@ -1988,7 +1991,7 @@ const LFASSET = A;
                       <span style={{
                         font: '700 30px/1.05 var(--font-num)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-.02em',
                         color: cfg.on ? col : 'var(--ink-300)'
-                      }}>{sum > 0 ? '+' : ''}{sum.toLocaleString()}만원</span>
+                      }}>{manWon(sum)}</span>
                       <span style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>
                         1년 합계 · {WHEN_MONTHS[cur[0]]}~{WHEN_MONTHS[cur[1]]}
                       </span>
@@ -1996,7 +1999,9 @@ const LFASSET = A;
 
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 16, borderTop: '1px solid ' + edge }}>
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                        <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>매출의 몇 %만큼</span>
+                        <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
+                          {sign > 0 ? '기본 예상 매출의 몇 %만큼' : '기본 예상 대상 운영비의 몇 %만큼'}
+                        </span>
                         <span style={{
                           display: 'flex', alignItems: 'center', gap: 8, padding: 4, borderRadius: 12,
                           background: 'var(--white)', border: '1px solid ' + edge, boxSizing: 'border-box'

@@ -2,6 +2,8 @@
 /* eslint-disable */
 import React from 'react'
 import { PrototypeResultReport } from '@/features/result-comparison'
+import { basisAmount, readRippleBasis, rippleAmount } from '@/features/card-effect'
+import { wonToManWon } from '@/shared/lib/money'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 const LFASSET = A;
 (function () {
@@ -51,14 +53,23 @@ const LFASSET = A;
     '인테리어 공사': [['손님이 더 오래 머물러요', 1, 11, 12, 'after', 1], ['공사하는 동안 장사를 못 해요', -1, 14, 1, 'start', 1],
       ['청소·관리비가 늘어요', -1, 3, 12, 'after', 1]]
   };
+  /* 프리셋이 없는 카드는 나비효과 후보를 만들지 않는다. 예전에는 SIM_EFFECT 에서
+     비율을 지어냈는데(없으면 40), FR-SCN-014 가 "AI 자동 수치 입력을 제공하지 않는다" 고
+     정했다. 사용자가 직접 입력할 때까지 비어 있는 것이 맞다. */
   prototypeWindow.cardRipples = function (n) {
-    if (RIP_TABLE[n]) return RIP_TABLE[n];
-    const eff = prototypeWindow.SIM_EFFECT[n] != null ? prototypeWindow.SIM_EFFECT[n] : 40;
-    const p = Math.max(1, Math.min(20, Math.round(Math.abs(eff) / 12)));
-    if (eff > 0) return [['매출이 올라요', 1, p + 2, 12, 'start', 1], ['따라오는 비용이 늘어요', -1, Math.max(1, Math.round(p / 2)), 12, 'start', 1],
-      ['자리를 잡으면 더 늘어요', 1, Math.max(1, Math.round(p / 2)), 6, 'after', 0]];
-    return [['매달 이만큼 빠져요', -1, p, 12, 'start', 1], ['하는 동안 손이 더 가요', -1, 1, 3, 'start', 0]];
+    return RIP_TABLE[n] || [];
   };
+  /* 나비효과 비율의 분모. 기본 예상에서 읽어 넣는다 — 화면이 직접 계산하지 않는다.
+     주입 전에는 null 이고, 그때 금액 대신 미제공을 표시한다 (BR-034 · twin.md TWIN-05). */
+  let RIPPLE_BASIS = null;
+  prototypeWindow.setRippleBasis = function (baseline) {
+    RIPPLE_BASIS = readRippleBasis(baseline);
+    return RIPPLE_BASIS;
+  };
+  prototypeWindow.rippleBasisReady = function () { return RIPPLE_BASIS != null; };
+  /* up 은 매출이 오르는 쪽, down 은 지출이 나가는 쪽이다. 분모가 서로 다르다. */
+  const SIDE_BASIS = { up: 'BASELINE_REVENUE', down: 'BASELINE_OPERATING_EXPENSE' };
+
   /* 사용자가 만질 수 있는 값 — 켜짐 / 비율 / 기간 */
   /* 표의 항목들을 오르는 쪽(+)과 나가는 쪽(-) 두 묶음으로 모읍니다 */
   prototypeWindow.ripAgg = function (n) {
@@ -103,37 +114,41 @@ const LFASSET = A;
     return [from, Math.min(11, from + c.months - 1)];
   };
   /* 달마다 얼마가 오가는지 */
+  /* 달마다 얼마가 오가는지. 분모를 모르는 달이 하나라도 있으면 **null** 을 돌려준다 —
+     0 으로 메우면 "영향이 없다" 는 다른 뜻이 되고, 샘플로 메우면 데모 숫자가 된다. */
   prototypeWindow.ripDeltas = function (spans, plans, n, rip) {
     const out = new Array(12).fill(0);
     const cfg = prototypeWindow.ripCfgOf(n, rip);
     if (!cfg.on) return out;
-    const S = prototypeWindow.SALES_M;
+    let unresolved = false;
+    /* 분모는 원 단위 정수로 오고 이 화면의 수식은 만원이다. 경계에서 한 번만 바꾼다. */
+    const add = (m, pct, sign) => {
+      const won = rippleAmount(basisAmount(RIPPLE_BASIS, m, SIDE_BASIS[sign > 0 ? 'up' : 'down']), pct);
+      if (won == null) { unresolved = true; return; }
+      out[m] += wonToManWon(won) * sign;
+    };
     [['up', 1], ['down', -1]].forEach(([side, sign]) => {
       const c = cfg[side];
       if (!c || !c.pct) return;
       if (c.from != null && c.to != null) {
         /* 사장님이 직접 정한 구간 */
-        for (let m = Math.max(0, c.from); m <= Math.min(11, c.to); m++) {
-          out[m] += Math.round(S[m] * c.pct / 100) * sign;
-        }
+        for (let m = Math.max(0, c.from); m <= Math.min(11, c.to); m++) add(m, c.pct, sign);
         return;
       }
       prototypeWindow.simRuns(spans, plans, n).forEach(([a, b]) => {
         const from = c.when === 'after' ? b + 1 : a;
-        for (let k = 0; k < c.months && from + k < 12; k++) {
-          const m = from + k;
-          out[m] += Math.round(S[m] * c.pct / 100) * sign;
-        }
+        for (let k = 0; k < c.months && from + k < 12; k++) add(from + k, c.pct, sign);
       });
     });
-    return out;
+    return unresolved ? null : out;
   };
   prototypeWindow.ripSideSum = function (spans, plans, n, rip, side) {
     const cfg = prototypeWindow.ripCfgOf(n, rip);
     const one = Object.assign({}, cfg, { on: true });
     one.up = side === 'up' ? cfg.up : { pct: 0, months: 0, when: 'start', from: null, to: null };
     one.down = side === 'down' ? cfg.down : { pct: 0, months: 0, when: 'start', from: null, to: null };
-    return prototypeWindow.ripDeltas(spans, plans, n, Object.assign({}, rip, { [n]: one })).reduce((s2, v) => s2 + v, 0);
+    const d = prototypeWindow.ripDeltas(spans, plans, n, Object.assign({}, rip, { [n]: one }));
+    return d ? d.reduce((s2, v) => s2 + v, 0) : null;
   };
 
   /* 카드가 끝난 다음 달부터 매달 남는 효과 (만원) */
