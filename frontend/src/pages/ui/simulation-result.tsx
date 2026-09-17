@@ -82,18 +82,24 @@ const LFASSET = A;
     const side = sign => {
       const rows = items.filter(r => (sign > 0 ? r[1] > 0 : r[1] < 0));
       if (!rows.length) return { pct: 0, months: 12, when: 'start', labels: [], parts: [], merged: false, suggested: null };
-      /* 같은 대상에 둘 이상이 걸리면 합쳐서 그대로 적용하지 않는다 (BR-042). 미입력으로 두고
-         근거를 펼쳐 보여준 뒤 사장님이 단일 비율을 확정한다 (FR-SCN-014). 합계는 제안일 뿐이다.
-         행이 하나면 합칠 것이 없으므로 확인받을 것도 없다 — 기본값을 그대로 쓴다. */
-      const merged = rows.length > 1;
+      /* 6번째 열이 '기본 켜짐' 이다. 꺼진 행은 기본 계산에 들어가지 않으므로 값에도 합계
+         제안에도 넣지 않는다 (FR-SCN-020) — 넣으면 확인을 받더라도 틀린 숫자를 확인시킨다.
+         목록에는 남겨 그런 효과가 있다는 것을 알리고, 원하면 직접 넣게 한다. */
+      const on = rows.filter(r => r[5]);
+      /* 기본 적용이 둘 이상 겹치면 합쳐서 그대로 쓰지 않는다 (BR-042). 미입력으로 두고 근거를
+         펼쳐 보여준 뒤 사장님이 단일 비율을 확정한다 (FR-SCN-014). 합계는 제안일 뿐이다.
+         하나면 합칠 것이 없고, 하나도 없으면 기본 상태가 '효과 없음' 이라 0 이다 —
+         null 로 두면 입력한 적 없는 효과 때문에 실행이 영구히 막힌다. */
+      const merged = on.length > 1;
+      const basis = on.length ? on : rows;
       return {
-        pct: merged ? null : rows[0][2],
-        months: Math.max.apply(null, rows.map(r => r[3])),
-        when: rows[0][4],
-        labels: rows.map(r => r[0]),
-        parts: rows.map(r => [r[0], r[2]]),
+        pct: merged ? null : (on.length === 1 ? on[0][2] : 0),
+        months: Math.max.apply(null, basis.map(r => r[3])),
+        when: basis[0][4],
+        labels: on.map(r => r[0]),
+        parts: rows.map(r => [r[0], r[2], !!r[5]]),
         merged,
-        suggested: rows.reduce((s2, r) => s2 + r[2], 0)
+        suggested: on.length ? on.reduce((s2, r) => s2 + r[2], 0) : null
       };
     };
     return { up: side(1), down: side(-1) };

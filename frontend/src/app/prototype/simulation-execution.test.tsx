@@ -25,17 +25,31 @@ it('합산된 비율은 확인 전까지 비어 있고 근거를 펼쳐 보여�
   const user = userEvent.setup()
   renderPrototype()
 
-  // 합산 대상이라 실행부터 막혀 있다 — 확인 없이 15% 가 적용되지 않는다.
+  // 지출 쪽에 기본 적용이 둘(재료비·4대보험) 겹쳐 실행부터 막혀 있다.
   expect(resultCta()).toBeDisabled()
 
-  const pct = await openRipple(user)
-  expect(pct).toHaveDisplayValue('')
+  await openRipple(user)
+  const spend = screen.getByLabelText('지출 효과 비율 (%)')
+  expect(spend).toHaveDisplayValue('')
   const dialog = screen.getByRole('dialog')
-  expect(dialog).toHaveTextContent('매출이 올라요 +12%')
-  expect(dialog).toHaveTextContent('일이 나뉘어 영업시간을 늘릴 수 있어요 +3%')
+  expect(dialog).toHaveTextContent('재료비가 같이 올라요 −4%')
+  expect(dialog).toHaveTextContent('4대 보험료가 붙어요 −2%')
 
-  await user.click(screen.getByRole('button', { name: '합계 15% 넣기' }))
-  expect(pct).toHaveDisplayValue('15')
+  await user.click(screen.getByRole('button', { name: '합계 6% 넣기' }))
+  expect(spend).toHaveDisplayValue('6')
+})
+
+it('기본 꺼짐 행은 값에도 합계에도 넣지 않고 목록에만 남긴다 (FR-SCN-020)', async () => {
+  const user = userEvent.setup()
+  renderPrototype()
+  await openRipple(user)
+
+  // 매출 쪽은 12%(기본 적용) 하나뿐이다. 3% 행은 기본 꺼짐이라 합쳐지지 않는다.
+  expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveDisplayValue('12')
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveTextContent('일이 나뉘어 영업시간을 늘릴 수 있어요 +3% (기본 미적용)')
+  // 합칠 것이 하나뿐이라 합계 버튼을 내지 않는다.
+  expect(screen.queryByRole('button', { name: /합계 15% 넣기/ })).not.toBeInTheDocument()
 })
 
 it('합산을 모두 확정하면 실행이 풀린다', async () => {
@@ -134,10 +148,23 @@ it('행이 하나인 쪽은 합산이 아니므로 기본값을 그대로 쓴다
   expect(alba.up.merged).toBe(false)
   expect(alba.up.pct).toBe(6)
 
-  // 지출 쪽은 재료비 2% 와 교육 2% 가 겹친다 — 합계는 제안으로만 둔다.
-  expect(alba.down.merged).toBe(true)
-  expect(alba.down.pct).toBeNull()
-  expect(alba.down.suggested).toBe(4)
+  // 지출 쪽은 재료비 2%(기본 적용) 와 교육 2%(기본 꺼짐) 다. 겹치는 것은 하나뿐이다.
+  expect(alba.down.merged).toBe(false)
+  expect(alba.down.pct).toBe(2)
+  expect(alba.down.parts).toEqual([['재료비가 같이 올라요', 2, true], ['교육하는 동안 손이 가요', 2, false]])
+})
+
+it('기본 꺼짐만 있는 쪽은 효과 없음(0)이고 실행을 막지 않는다', () => {
+  renderPrototype()
+  const loan = prototypeWindow.ripAgg('대출 상환')
+
+  // '갚는 동안 여윳돈이 적어요' 는 기본 꺼짐 하나뿐이다 — 3% 가 기본 적용되면 안 된다.
+  expect(loan.down.pct).toBe(0)
+  expect(loan.down.merged).toBe(false)
+  expect(loan.down.suggested).toBeNull()
+  // 기본 적용이 없으므로 차단 판정이 보는 labels 도 비어 있다.
+  expect(loan.down.labels).toEqual([])
+  expect(loan.up.pct).toBe(4)
 })
 
 it('효과가 없는 카드는 합산 대상이 아니다', () => {

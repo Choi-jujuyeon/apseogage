@@ -1945,17 +1945,21 @@ const LFASSET = A;
 
                         {/* 합산 근거 — 무엇을 더해 그 숫자가 되는지 펼쳐 보여준다. 합계는 제안이고
                             누르는 순간이 확인이다. 확인 전에는 비어 있어 계산에 들어가지 않는다 (BR-042). */}
-                        {a.merged ? (
+                        {a.parts && a.parts.length && (a.merged || a.parts.some(p => !p[2])) ? (
                           <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 2 }}>
                             <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                              {a.parts.map(([t, p]) => t + ' ' + (sign > 0 ? '+' : '−') + p + '%').join(' · ')}
+                              {a.parts.map(([t, p, base]) =>
+                                t + ' ' + (sign > 0 ? '+' : '−') + p + '%' + (base ? '' : ' (기본 미적용)')
+                              ).join(' · ')}
                             </span>
+                            {a.merged ? (
                             <button type="button" disabled={!cfg.on} onClick={() => set({ pct: a.suggested })} style={{
                               all: 'unset', boxSizing: 'border-box', textAlign: 'center',
                               cursor: cfg.on ? 'pointer' : 'default', padding: '8px 10px', borderRadius: 10,
                               background: 'var(--white)', border: '1px solid ' + edge,
                               font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: cfg.on ? col : 'var(--ink-300)'
                             }}>합계 {a.suggested}% 넣기</button>
+                            ) : null}
                           </span>
                         ) : null}
                       </span>

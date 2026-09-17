@@ -77,14 +77,13 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     const user = userEvent.setup()
     renderPrototype()
     await user.click(screen.getAllByTitle('눌러서 나비효과 고치기')[0]!)
-    // 합산된 비율은 확인해야 들어간다 (BR-042). 확정한 15% 에서 두 번 올린다.
-    await user.click(screen.getByRole('button', { name: '합계 15% 넣기' }))
+    // 매출 쪽은 기본 적용 행이 '매출이 올라요' 하나뿐이라 12% 에서 시작한다.
     const more = screen.getByRole('button', { name: '매출 효과 비율 늘리기' })
     more.focus()
     await user.keyboard('{Enter}{Enter}')
     expect(more).toHaveFocus()
     // 비율은 직접 입력 칸이다 (FR-SCN-014). 값이 text content 가 아니라 입력값으로 보인다.
-    expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveDisplayValue('17')
+    expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveDisplayValue('14')
   })
 
   it('배치를 방향키로 옮기고 되돌리며 잠긴 카드는 이동하지 않는다', async () => {
