@@ -148,19 +148,94 @@ GET 이 아닌 **쓰기 요청 자체가 0건**이다. 화면 상태는 실제�
   (`PROTOTYPE_FINAL_ALIGNMENT.md` §5).
 - **AI Eval · 골든 데이터셋.** 실행 중인 백엔드와 LLM 이 필요하다. AI 장애 시 입력·저장 경로가
   살아 있는 것만 확인했고 **AI 응답 품질과 Engine 값 교차검증은 하지 않았다** (NFR-005).
-- **타 사업장 접근 차단.** Gateway Ownership 판정이라 프런트 단독으로 완결되지 않는다.
-  대시보드의 사업장 불일치 거절은 기존 단위 테스트가 보지만 그것은 클라이언트 가드이며
-  서버 인가와 같지 않다 (NFR-007).
-- **Preview/FINAL 서버 왕복과 저장·ACTIVE·SAVED 재평가 전 구간.** `SIM-01 → JOB-01 → SIM-02`
-  실제 Job 성공과 영속 저장·활성화는 `2026-09-17-core-e2e-qa344.md` 의 백엔드 경로가 본다.
-  이번 검증은 **화면이 계약에 실을 값과 부르지 않아야 할 호출**까지다.
+- ~~**타 사업장 접근 차단.**~~ → **2026-09-18 검증했다.** 아래 §5.1 참고 (NFR-007).
+- ~~**Preview/FINAL 서버 왕복과 저장·ACTIVE·SAVED 재평가 전 구간.**~~ → **2026-09-18 검증했다.**
+  아래 §5.1 참고.
 - **CARD-02/03 서버 응답을 정본으로 삼는 경로.** 저장 성공 응답의 값·버전으로 초안을 덮는
   흐름은 실제 서버가 필요하다. 여기서는 버전이 어긋난 Preview 를 거절하는 쪽만 확인했다.
 - **역산 · 자연어 카드 생성 · "잘 모르겠어요".** 구현 대상 제외이므로 검증하지 않았다.
 
+## 5.1 서버 왕복 검증 — 2026-09-18 실행 (S15P21A308-464)
+
+§5 가 "서버가 필요해 못 했다"고 적었던 항목을 실제로 돌렸다. 기존 `baselineE2e` 하네스를 쓴다.
+
+```text
+./gradlew :financial-service:baselineE2e -PcoreE2e=true
+→ BUILD SUCCESSFUL in 3m 47s
+```
+
+독립 bootJar 5개(Auth·Gateway·Financial·Simulation·Notification)와 소유한 PostgreSQL 17.11 ·
+Redis 7.4.11 · Kafka 4.1.2 를 loopback 에만 바인딩해 띄우고 실제 HTTP 로 왕복했다.
+Develop `6995fe84` 기준. 아래 식별자는 **실제 Worker 가 만든 것**이다.
+
+### 5.1.1 서버 왕복 · Preview/FINAL — 통과
+
+| 항목 | 값 |
+| --- | --- |
+| Gateway | `http://127.0.0.1:50411` |
+| 초안 | `scn_01M2S9P9HD7ZZR958YBERN37JG` |
+| Job | `job_01M2S9PBQ0EZY13J99K0VNRCJR` |
+| FINAL | `res_01M2S9PD4WJY3J3MDJA6HDXG2B` |
+| scenarioVersion / twinVersion | 3 / 2 |
+| requestId 전파 | `req-core354` |
+
+`SIM-01 → JOB-01 → SIM-02` 가 실제 Kafka·Engine 을 거쳐 성공했다.
+
+### 5.1.2 저장 · ACTIVE · SAVED 재평가 — 통과
+
+| 항목 | 값 |
+| --- | --- |
+| Snapshot | `snp_01M2S9PEDPV8N1EWDCF11J18NC` |
+| REEVALUATED | `res_01M2S9PG3BZHPXMDSTTKHH51CR` |
+| 저장 결과 기간 말 잔액 | 331,500원 |
+| 기본 예상 기간 말 잔액 | 333,000원 |
+
+`POST /reevaluate` 가 `202` 로 접수되고 **같은 Idempotency-Key 재요청은 `200`** 으로 같은 결과를
+돌려준다(중복 실행 없음). `POST /activate` 뒤 `GET /scenarios?status=ACTIVE` 가 해당 scenarioId 를
+돌려준다. 저장 후에도 원본 결과와 Snapshot 은 불변이다.
+
+### 5.1.3 타 사업장 접근 차단 — 통과 (이번에 검사를 추가했다)
+
+**기존 검사로는 부족했다.** `BaselineE2eTest` 의 격리 검사는 둘뿐이었다 — 토큰 없이 401,
+**존재하지 않는** 랜덤 매장 404. 그 둘은 소유권을 증명하지 않는다. 없는 자원은 누구에게나 없고,
+미인증 거절은 인증 검사지 인가 검사가 아니다.
+
+그래서 `verifyCrossBusinessIsolation()` 을 더했다. **두 번째 실사용자**를 공개 API 로 가입·로그인시켜
+사업장을 만들고, 서로의 **실제로 존재하는** 자원을 요청한다.
+
+| 요청 | 기대 | 결과 |
+| --- | --- | --- |
+| 침입자 → 주인 사업장 `GET /businesses/{owner}` | 404 | 통과 |
+| 침입자 → 주인 `twins/current` | 404 | 통과 |
+| 침입자 → 주인 `transactions` | 404 | 통과 |
+| 침입자 → 주인 `scenarios?status=SAVED` | 404 | 통과 |
+| 침입자 → 주인 `PATCH /businesses/{owner}` | 404 | 통과 |
+| 주인 → 침입자 사업장 | 404 | 통과 |
+| 침입자 → 자기 사업장 | 200 | 통과 |
+| 주인 → 자기 사업장 | 200 | 통과 |
+
+`403` 이 아니라 `404` 다 — 403 은 "그 사업장은 존재한다" 를 알려주는 셈이다
+([공통 규약](../api-spec/common.md) §2 · §오류: "타 사업장 자원은 존재 여부를 노출하지 않기 위해
+403 이 아니라 404 를 우선 반환합니다").
+
+**마지막 두 줄이 중요하다.** 침입자가 못 본다는 것만 확인하면 *모든 요청이 404 인 고장* 도 통과한다.
+양쪽이 자기 자원은 200 으로 본다는 것을 함께 확인해 그 가짜 통과를 막았다.
+읽기뿐 아니라 `PATCH` 쓰기도 막는 것을 확인했다 — 읽기만 막으면 남의 계획을 바꿀 수 있다.
+
+식별자: 주인 `biz_01M2S9P1DKR7R90SPFWAGKXGG1` · 침입자 `biz_01M2S9PMRNH4TXQ1F9ZF17ZTBC`.
+
+### 5.1.4 여전히 검증하지 못한 것
+
+- **브라우저 E2E.** Playwright 가 저장소에 없다(`package.json`·`.gitlab-ci.yml` 모두). 도입은
+  의존성·CI 잡·브라우저 이미지가 붙는 별도 작업이며 이번 범위 밖이다.
+- **AI Eval · 골든 데이터셋.** 위 하네스는 AI 서비스를 띄우지 않는다. NFR-005 의 Engine 교차검증은
+  그대로 남는다.
+- 이 실행은 **로컬 Windows** 결과이며 CI Pipeline 통과와 같지 않다.
+
 ## 6. 남은 인수 조건
 
-QA-004 의 완료 기준 중 "Result·히스토리·Dashboard 버전 일관성" 은 이번 프런트 통합으로
-**부분만** 확인했다 — Preview 의 `scenarioVersion`/`twinVersion`/`inputVersion` 대조까지다.
-저장된 Result 와 히스토리·Dashboard 사이의 버전 일관성은 서버 왕복이 있는 환경에서 확인해야 한다.
+QA-004 의 완료 기준 중 "Result·히스토리·Dashboard 버전 일관성" 은 §5.1 의 서버 왕복으로
+**Result·히스토리 쪽을 확인했다** — 같은 `scenarioVersion=3`/`twinVersion=2` 로 FINAL·Snapshot·
+REEVALUATED 가 이어지고 저장 후에도 원본이 불변이다. **Dashboard 표시까지의 일관성은 브라우저에서
+봐야 하므로 남는다.**
 QA004-A 는 별도 Task 로 남아 있다. QA004-B 는 2026-09-18 에 해결했다 (S15P21A308-462).

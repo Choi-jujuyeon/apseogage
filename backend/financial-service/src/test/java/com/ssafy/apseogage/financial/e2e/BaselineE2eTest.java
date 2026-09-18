@@ -365,10 +365,71 @@ class BaselineE2eTest {
         assertThat(request("GET",selected,null,200)).isEqualTo(completed);
         request("PUT",scope+"/twins/current/assumptions",body,409,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
         jdbc.update("update financial.financial_account set current_balance=10000 where business_id=?",business);
+        verifyCrossBusinessIsolation();
         for (String schema : List.of("core","financial","simulation"))
             System.out.println("BASELINE_E2E_SCHEMA " + schema + " tables=" + jdbc.queryForObject(
                     "select count(*) from information_schema.tables where table_schema=? and table_type='BASE TABLE' and table_name not like 'flyway_schema_history%'",Long.class,schema));
         System.out.println("BASELINE_E2E_VERIFIED version=2 asOf="+completed.path("asOf").asString()+" finalBalance="+balance);
+    }
+
+    /**
+     * 다른 사용자의 **실제로 존재하는** 사업장에 접근하면 막힌다 (NFR-007 · QA-004).
+     *
+     * <h2>왜 기존 검사로 부족했는가</h2>
+     * 지금까지 격리 검사는 둘뿐이었다 — 토큰 없이 요청하면 401, **존재하지 않는** 랜덤 매장이면 404.
+     * 그 둘은 소유권을 증명하지 않는다. 없는 자원은 누구에게나 없고, 미인증 거절은 인증 검사다.
+     * 소유권 판정은 "로그인한 다른 사용자가 남의 진짜 자원을 달라고 할 때" 만 드러난다.
+     *
+     * <h2>403 이 아니라 404 다</h2>
+     * 403 을 주면 "그 사업장은 존재한다" 를 알려주는 셈이다 (공통 규약 §2).
+     * Gateway 슬라이스 테스트(`BusinessGatewayControllerTest`)가 고정한 규약을 실제 기동 환경에서 확인한다.
+     *
+     * <h2>양쪽을 다 본다</h2>
+     * 침입자가 주인 자원을 못 보는 것만 확인하면 **모든 요청이 404 인 고장**도 통과한다.
+     * 그래서 침입자가 자기 사업장은 200 으로 볼 수 있다는 것을 함께 확인한다.
+     */
+    private void verifyCrossBusinessIsolation() throws Exception {
+        String ownerToken = token;
+        String otherEmail = "baseline-intruder@example.com";
+        String otherPassword = "Intruder!2026";
+
+        request("POST", "/api/v1/auth/signup",
+                "{\"email\":\""+otherEmail+"\",\"password\":\""+otherPassword+"\",\"nickname\":\"격리검증\",\"termsAgreed\":true}",
+                201, "Idempotency-Key", UUID.randomUUID().toString());
+        long otherUser = jdbc.queryForObject("select user_id from core.app_user where email=?", Long.class, otherEmail);
+        // Fixture identity, same shape as the owner. Auth still issues the JWT on login.
+        jdbc.update("""
+                insert into core.user_identity(user_id,identity_type,identity_hash,verified_at,created_at,public_id,verification_status)
+                values(?,'CI','synthetic-intruder-ci-not-a-person',now(),now(),?,'VERIFIED')
+                """, otherUser, "iv_" + com.github.f4b6a3.ulid.UlidCreator.getUlid());
+
+        token = request("POST", "/api/v1/auth/login",
+                "{\"email\":\""+otherEmail+"\",\"password\":\""+otherPassword+"\"}", 200).path("accessToken").asString();
+        String otherBusiness = request("POST", "/api/v1/businesses", """
+                {"name":"침입자 매장","industry":"CAFE","minimumReserveAmount":1000,"openedOn":"2021-01-01"}
+                """, 201, "Idempotency-Key", UUID.randomUUID().toString()).path("businessId").asString();
+
+        // 침입자는 자기 사업장을 볼 수 있다 — 아래 404 들이 "전부 막힘" 고장이 아님을 보인다.
+        assertThat(request("GET", "/api/v1/businesses/" + otherBusiness, null, 200)
+                .path("businessId").asString()).isEqualTo(otherBusiness);
+
+        // 주인의 **진짜** 사업장·매장 자원을 침입자 토큰으로 요청한다. 전부 404 다.
+        request("GET", "/api/v1/businesses/" + businessPublic, null, 404);
+        request("GET", scope + "/twins/current", null, 404);
+        request("GET", scope + "/transactions", null, 404);
+        request("GET", scope + "/scenarios?status=SAVED", null, 404);
+        // 쓰기도 막는다. 읽기만 막으면 남의 계획을 바꿀 수 있다.
+        request("PATCH", "/api/v1/businesses/" + businessPublic, "{\"minimumReserveAmount\":1}", 404,
+                "If-Match", "\"1\"");
+
+        // 반대 방향도 같다 — 주인이라고 남의 사업장을 보지 못한다.
+        token = ownerToken;
+        request("GET", "/api/v1/businesses/" + otherBusiness, null, 404);
+        // 주인은 자기 사업장을 그대로 본다.
+        assertThat(request("GET", "/api/v1/businesses/" + businessPublic, null, 200)
+                .path("businessId").asString()).isEqualTo(businessPublic);
+
+        System.out.println("CROSS_BUSINESS_ISOLATION_VERIFIED owner=" + businessPublic + " other=" + otherBusiness);
     }
 
     private void verifyMonthDetail(YearMonth month) throws Exception {
