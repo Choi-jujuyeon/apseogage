@@ -72,6 +72,43 @@ class OpenApiSpecTest {
 				.isTrue();
 
 		var schemas = spec.path("components").path("schemas");
+        String businessBase="/api/v1/businesses/{businessId}";
+        var bankConnect=spec.path("paths").path(businessBase+"/data-sources").path("post")
+            .path("requestBody").path("content").path("application/json").path("schema");
+        var heldConnect=spec.path("paths").path(businessBase+"/held-card-connections").path("post")
+            .path("requestBody").path("content").path("application/json").path("schema");
+        String bankRef=bankConnect.path("$ref").asText(),heldRef=heldConnect.path("$ref").asText();
+        assertThat(bankRef).startsWith("#/components/schemas/");
+        assertThat(heldRef).startsWith("#/components/schemas/").isNotEqualTo(bankRef);
+        var bankProperties=spec.at(bankRef.substring(1)).path("properties");
+        assertThat(bankProperties.has("type")).isTrue();
+        assertThat(bankProperties.has("adapterMode")).isTrue();
+        assertThat(bankProperties.has("provider")).isTrue();
+        assertThat(bankProperties.has("ownershipVerificationId")).isTrue();
+        assertThat(bankProperties.has("selectionToken")).isFalse();
+        var heldProperties=spec.at(heldRef.substring(1)).path("properties");
+        assertThat(heldProperties.size()).isEqualTo(1);
+        assertThat(heldProperties.has("selectionToken")).isTrue();
+        var reconnectSchema=spec.path("paths").path(businessBase+"/data-sources/{sourceId}/held-card-reconnection").path("post")
+            .path("requestBody").path("content").path("application/json").path("schema");
+        assertThat(reconnectSchema.path("$ref").asText()).isEqualTo(heldRef);
+        for(String[] route:new String[][]{{"/held-cards","get","HeldCardCandidates"},
+                {"/held-card-connections","post","HeldCardConnection"},
+                {"/data-sources/{sourceId}/held-card-transactions","get","HeldCardTransactions"},
+                {"/data-sources/{sourceId}/held-card-bills","get","HeldCardBills"}}) {
+            var content=spec.path("paths").path(businessBase+route[0]).path(route[1])
+                .path("responses").path("200").path("content");
+            assertThat(content.isEmpty()).as("response media type for %s",route[0]).isFalse();
+            assertThat(content.elements().next().path("schema").path("$ref").asText())
+                .isEqualTo("#/components/schemas/"+route[2]);
+        }
+        for(String[] list:new String[][]{{"HeldCardCandidates","cards","HeldCardCandidate","selectionToken"},
+                {"HeldCardTransactions","items","HeldCardTransaction","transactionId"},
+                {"HeldCardBills","items","HeldCardBill","billingDate"}}) {
+            String itemRef=schemas.path(list[0]).path("properties").path(list[1]).path("items").path("$ref").asText();
+            assertThat(itemRef).isEqualTo("#/components/schemas/"+list[2]);
+            assertThat(spec.at(itemRef.substring(1)).path("properties").has(list[3])).isTrue();
+        }
         var settlement = schemas.path("SettlementItem");
         assertThat(settlement.path("required").toString()).contains("settlementId", "actualDepositAmount");
         assertThat(settlement.path("properties").path("actualDepositAmount").path("anyOf").toString()).contains("\"null\"");

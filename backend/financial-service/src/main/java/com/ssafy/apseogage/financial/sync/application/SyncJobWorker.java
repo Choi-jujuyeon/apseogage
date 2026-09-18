@@ -96,6 +96,7 @@ public class SyncJobWorker {
 	private final VerifiedSourceAccounts verifiedAccounts;
 	private final CashFlowEventWriter cashFlow;
 	private final LoanAccountCollector loanCollector;
+	private final com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector;
 	private final BankTransactionNormalizer bankNormalizer;
 	private final TransactionTemplate transaction;
 	private final ObjectMapper objectMapper;
@@ -111,7 +112,8 @@ public class SyncJobWorker {
 			BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
 			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts,
-			com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring) {
+			com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring,
+			com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector) {
 		this.jobs = jobs;
 		this.records = records;
 		this.dataSources = dataSources;
@@ -128,6 +130,7 @@ public class SyncJobWorker {
 		this.properties = properties;
 		this.clock = clock;
 		this.recurring = recurring;
+		this.heldCardCollector = heldCardCollector;
 	}
 
 	/**
@@ -173,6 +176,13 @@ public class SyncJobWorker {
 			return;
 		}
 
+		if ("HELD_CARD".equals(source.get().sourceType())) {
+			if (source.get().mock()) throw new com.ssafy.apseogage.financial.common.error.BusinessException(
+					com.ssafy.apseogage.financial.common.error.ErrorCode.EXTERNAL_PROVIDER_UNAVAILABLE);
+			heldCardCollector.collect(job.syncJobId(), workerId,
+					LocalDate.ofInstant(job.rangeStartAt(), KST), LocalDate.ofInstant(job.rangeEndAt(), KST).minusDays(1));
+			return;
+		}
 		if (!source.get().mock() && ProviderCode.SSAFY_FINANCE.name().equals(source.get().provider())) {
 			locator.requireBoundSource(job.businessId(), source.get().credentialRef());
 		}
@@ -214,6 +224,7 @@ public class SyncJobWorker {
 		Map<String, NormalizedAccount> byToken = indexByToken(provided);
 
 		List<SliceOutcome> slices = new ArrayList<>();
+		List<FinancialAccountEntity> collectedAccounts = new ArrayList<>();
 		Counts counts = new Counts();
 		LocalDate from = LocalDate.ofInstant(job.rangeStartAt(), KST);
 		LocalDate to = LocalDate.ofInstant(job.rangeEndAt(), KST).minusDays(1);
@@ -222,6 +233,7 @@ public class SyncJobWorker {
 				.findAllByBusinessIdAndDataSourceId(job.businessId(), job.dataSourceId())) {
 			// Historical rows remain for audit, but REAL sync must not read another account.
 			if (!source.get().mock() && !byToken.containsKey(ours.externalAccountId())) continue;
+			collectedAccounts.add(ours);
 
 			if (!extendLease(job, workerId)) {
 				// lease 를 잃었다. 계속하면 같은 소스를 두 워커가 수집한다.
@@ -234,7 +246,19 @@ public class SyncJobWorker {
 			publishProgress(job, workerId, slices, counts);
 		}
 
-		finish(job, workerId, new StageProgress(SyncStage.ACCOUNT_FETCH, slices), counts, from);
+		StageProgress progress = new StageProgress(SyncStage.ACCOUNT_FETCH, slices);
+		LocalDate collectedFrom = from;
+		if (progress.outcome() == CollectionOutcome.COMPLETE && collectedAccounts.size() == 1) {
+			FinancialAccountEntity ours = collectedAccounts.get(0);
+			NormalizedAccount fresh = byToken.get(ours.externalAccountId());
+			LocalDate openedAt = fresh != null && fresh.openedAt() != null
+					? fresh.openedAt() : ours.openedAt();
+			if (openedAt != null && openedAt.isAfter(from) && !openedAt.isAfter(to)) {
+				// 요청 범위는 Job 에 보존한다. 소스의 확보 시작점만 확인된 개설일로 좁힌다.
+				collectedFrom = openedAt;
+			}
+		}
+		finish(job, workerId, progress, counts, collectedFrom);
 	}
 
 	/**
@@ -256,7 +280,7 @@ public class SyncJobWorker {
 	 */
 	private static boolean collectsCashAccounts(DataSourceEntity source) {
 		return SourceKind.fromStorage(source.sourceType())
-				.filter(kind -> kind != SourceKind.LOAN)
+				.filter(kind -> kind != SourceKind.LOAN && kind != SourceKind.HELD_CARD)
 				.isPresent();
 	}
 
@@ -612,8 +636,8 @@ public class SyncJobWorker {
 	 * 표시는 마스킹 값이다 (NFR-006). {@code AccountRef.accountNumber} 는 제공자 호출을
 	 * 조립할 때만 쓰고 저장 경로에 들어가지 않는다.
 	 *
-	 * <p>이미 있는 계좌는 {@code DO NOTHING} 으로 건너뛴다 — 갱신은 잔액만이고
-	 * 그건 {@code recordBalance} 가 단조 증가 조건과 함께 한다.
+	 * <p>이미 있는 계좌의 잔액은 {@code recordBalance} 가 단조 증가 조건과 함께 갱신한다.
+	 * 소유 상태는 소비된 DS-08 증거가 현재 소스/계좌와 일치할 때만 별도로 활성화한다.
 	 *
 	 * <p>제공자 목록에서 사라진 계좌를 <b>지우지 않는다.</b> 그 계좌는 아래 순회에서
 	 * {@code accountNoLongerAvailable} 로 실패하고, {@code last_synced_at} 이 멈춰 있는 것이
@@ -624,7 +648,8 @@ public class SyncJobWorker {
 
 		Instant now = clock.instant();
 		for (NormalizedAccount account : provided) {
-			int created = transaction.execute(status -> accountCollection.insertMissing(
+			int created = transaction.execute(status -> {
+				int inserted = accountCollection.insertMissing(
 					job.businessId(), job.dataSourceId(), storeId,
 					account.account().externalAccountId(),
 					account.bankCode(), account.bankName(),
@@ -632,7 +657,13 @@ public class SyncJobWorker {
 					account.accountType() == null ? null : account.accountType().name(),
 					// 개설일은 제공자가 준 값이다 (BE-005 · V20). 주지 않으면 NULL 로 두고
 					// 그 소스는 NO_SOURCE_DATA gap 을 내지 않는다 — 지어내지 않는다.
-					account.currentBalance(), account.openedAt(), now));
+					account.currentBalance(), account.openedAt(), now);
+				accountCollection.activateFromConsumedOwnership(job.businessId(), job.dataSourceId(),
+						account.account().externalAccountId(), account.bankCode(), account.provider().name(),
+						com.ssafy.apseogage.financial.integration.domain.AccountIdentity.of(
+								account.provider(), account.bankCode(), account.account().externalAccountId()), now);
+				return inserted;
+			});
 			if (created > 0) {
 				// 계좌 식별자는 토큰이라 로그에 남아도 계좌번호가 새지 않는다.
 				log.info("계좌를 새로 등록했다 jobId={} dataSourceId={} account={}",

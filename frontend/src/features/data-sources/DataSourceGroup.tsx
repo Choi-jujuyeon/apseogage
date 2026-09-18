@@ -2,6 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSession } from '@/features/auth'
 import { dataSourceApi, type DataSource } from './api'
+import { HeldCardHistory } from '@/features/held-cards/HeldCardHistory'
 
 export const DATA_SOURCE_MUTATION_REASON = '연결 추가·재연결과 직접 수집은 아직 준비 중이에요.'
 type LineProps = {
@@ -113,6 +114,7 @@ function SourceDetail({
   return (
     <>
       {renderLine({ label: '수집 상세', note: evidence(query.data) })}
+      {query.data.type === 'HELD_CARD' && <HeldCardHistory businessId={businessId} sourceId={sourceId} />}
       {renderLine({
         label: '최근 수집 이력',
         note: query.data.recentSyncJobs?.length
@@ -173,7 +175,7 @@ export function DataSourceGroup({
   renderLine,
 }: {
   businessId: string | null
-  group: 'accounts' | 'sales'
+  group: 'accounts' | 'sales' | 'held-cards'
   renderLine: RenderLine
 }) {
   const userId = useSession((s) => s.user?.userId ?? null)
@@ -205,7 +207,7 @@ export function DataSourceGroup({
   const sources = query.data.sources.filter((source) =>
     group === 'accounts'
       ? source.type === 'BANK_ACCOUNT' || source.type === 'LOAN'
-      : source.type !== 'BANK_ACCOUNT' && source.type !== 'LOAN',
+      : group === 'held-cards' ? source.type === 'HELD_CARD' : source.type !== 'BANK_ACCOUNT' && source.type !== 'LOAN' && source.type !== 'HELD_CARD',
   )
   return (
     <>
@@ -251,7 +253,7 @@ export function DataSourceGroup({
           })
         : renderLine({
             icon: group === 'accounts' ? 'money' : 'store',
-            label: group === 'accounts' ? '연결한 계좌가 없어요' : '연결한 POS·정산 자료가 없어요',
+            label: group === 'accounts' ? '연결한 계좌가 없어요' : group === 'held-cards' ? '연결한 보유 카드가 없어요' : '연결한 POS·정산 자료가 없어요',
           })}
       {renderLine({
         label: '자료 연결 관리',

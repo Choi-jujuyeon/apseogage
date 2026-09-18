@@ -1,4 +1,4 @@
-import { cleanup, render as renderUI, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderUI, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -8,6 +8,12 @@ import { useSelectedBusiness } from '@/features/business'
 import { PrototypeV7App } from './PrototypeV7App'
 
 const render = (ui: ReactElement) => renderUI(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>{ui}</QueryClientProvider>)
+const candidate = { selectionToken: 'opaque', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }
+const status = (partial: boolean, processedCount: number, state = 'SUCCEEDED') => ({
+  jobId: 'job_1', requestedJobId: 'job_1', type: 'INITIAL_SYNC', status: state, partial,
+  acceptedAt: '2026-09-18T00:00:00Z', ...(state === 'RUNNING' ? {} : { completedAt: '2026-09-18T00:01:00Z' }), processedCount,
+  sources: [{ dataSourceId: 'ds_1', status: state, partial, processedCount, ...(partial ? { errorCode: 'PROVIDER_UNAVAILABLE' } : {}), retriable: partial }],
+})
 
 afterEach(() => {
   cleanup()
@@ -23,6 +29,281 @@ beforeEach(() => {
 })
 
 describe('연결 시연 화면의 안내와 복귀', () => {
+  it.each([0, 2])('keeps partial SYNC (%i rows) on the card step, then creates a new job only on explicit retry', async rows => {
+    useSelectedBusiness.getState().select('biz_1')
+    const keys: string[] = []
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' }) }
+      if (url.endsWith('/sync-jobs/job_1')) { reads++; return Response.json(reads === 1 ? status(true, rows) : status(false, rows)) }
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('일부')
+    expect(screen.getByRole('alert')).toHaveTextContent(`${rows}건`)
+    expect(screen.queryByText('배달 정산 파일을 올려주세요')).not.toBeInTheDocument()
+    expect(keys).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /다시 수집하기/ }))
+    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).not.toBe(keys[0])
+  })
+  it('does not treat a terminal intake replay as complete without GET status', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    let statusReads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })
+      if (url.endsWith('/sync-jobs/job_1')) { statusReads++; return Response.json(status(true, 0)) }
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('일부')
+    expect(statusReads).toBe(1)
+    expect(screen.queryByText('배달 정산 파일을 올려주세요')).not.toBeInTheDocument()
+  })
+  it('reports a failed collection and starts a new job only after the retry click', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const keys: string[] = []
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'FAILED', acceptedAt: '2026-09-18T00:00:00Z' }) }
+      if (url.endsWith('/sync-jobs/job_1')) { reads++; return Response.json(reads === 1 ? status(false, 0, 'FAILED') : status(false, 0)) }
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('실패')
+    expect(keys).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /다시 수집하기/ }))
+    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).not.toBe(keys[0])
+  })
+  it('keeps an uncertain running job receipt on the next status-check intent', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const keys: string[] = []
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'RUNNING', acceptedAt: '2026-09-18T00:00:00Z' }) }
+      if (url.endsWith('/sync-jobs/job_1')) { reads++; return Response.json(status(false, 0, reads > 21 ? 'SUCCEEDED' : 'RUNNING')) }
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(reads).toBe(1)
+      for (let i = 0; i < 20; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    } finally { vi.useRealTimers() }
+    expect(reads).toBe(21)
+    expect(await screen.findByRole('alert')).toHaveTextContent('아직 진행 중')
+    expect(keys).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+  })
+  it('live card step shows only API candidates and never sample cards', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_1')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [{ selectionToken: 'opaque', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_1', primaryStoreId: 'str_1', name: '가게', role: 'OWNER' }] })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    expect(await screen.findByRole('button', { name: /교육카드.*1234/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /신한카드.*3391/ })).not.toBeInTheDocument()
+  })
+  it('live card continues only after connect and INITIAL sync succeeds', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_1')
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      requests.push(url)
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [{ selectionToken: 'opaque', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })
+      if (url.endsWith('/sync-jobs/job_1')) return Response.json(status(false, 0))
+      if (url.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_1', primaryStoreId: 'str_1', name: '가게', role: 'OWNER' }] })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await waitFor(() => expect(requests.some(url => url.endsWith('/sync-jobs'))).toBe(true))
+    expect(screen.getByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+  })
+  it('live card load failure remains an error with retry and never displays sample cards', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline') }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('보유 카드를 불러오지 못했어요')
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /신한카드/ })).not.toBeInTheDocument()
+  })
+  it('retries the same card connection intent with the same idempotency key', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const keys: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [{ selectionToken: 'opaque', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); if (keys.length === 1) throw new TypeError('lost response'); return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' }) }
+      if (url.endsWith('/sync-jobs')) return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })
+      if (url.endsWith('/sync-jobs/job_1')) return Response.json(status(false, 0))
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await waitFor(() => expect(keys).toHaveLength(2))
+    expect(keys[0]).toBe(keys[1])
+  })
+  it('does not start sync for a delayed A connection after A to B to A selection', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_A')
+    let finishConnect!: (value: Response) => void
+    const pendingConnect = new Promise<Response>(resolve => { finishConnect = resolve })
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      requests.push(url)
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [{ selectionToken: 'token_A', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return pendingConnect
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await waitFor(() => expect(requests.some(url => url.endsWith('/held-card-connections'))).toBe(true))
+    await act(async () => { useSelectedBusiness.getState().select('biz_B') })
+    await act(async () => { useSelectedBusiness.getState().select('biz_A') })
+    await act(async () => { finishConnect(Response.json({ dataSourceId: 'ds_A', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(requests.some(url => url.endsWith('/sync-jobs'))).toBe(false)
+  })
+  it('recovers a fresh card intent when A to B to A is batched before the old connect returns', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_A')
+    let finishOld!: (response: Response) => void
+    const oldConnect = new Promise<Response>(resolve => { finishOld = resolve })
+    let candidateReads = 0
+    const syncBodies: string[] = []
+    const connectKeys: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) {
+        candidateReads++
+        const old = candidateReads === 1
+        return Response.json({ cards: [{ selectionToken: old ? 'old_token' : 'new_token', expiresAt: '2099-01-01T00:00:00Z', issuerName: old ? '이전카드' : '새카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      }
+      if (url.endsWith('/held-card-connections')) {
+        connectKeys.push(new Headers(init?.headers).get('Idempotency-Key')!)
+        return JSON.parse(String(init?.body)).selectionToken === 'old_token' ? oldConnect : Response.json({ dataSourceId: 'ds_new', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      }
+      if (url.endsWith('/sync-jobs')) { syncBodies.push(String(init?.body)); return Response.json({ jobId: 'job_new', requestId: 'req_new', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' }) }
+      if (url.endsWith('/sync-jobs/job_new')) return Response.json({ ...status(false, 0), jobId: 'job_new', requestedJobId: 'job_new' })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /이전카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await waitFor(() => expect(connectKeys).toHaveLength(1))
+    await act(async () => { useSelectedBusiness.getState().select('biz_B'); useSelectedBusiness.getState().select('biz_A') })
+    expect(await screen.findByRole('button', { name: /새카드.*1234/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /카드 없이 넘어가기/ })).toBeEnabled()
+    await act(async () => { finishOld(Response.json({ dataSourceId: 'ds_old', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
+    expect(syncBodies).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: /새카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await waitFor(() => expect(syncBodies).toHaveLength(1))
+    expect(syncBodies[0]).toBe(JSON.stringify({ syncType: 'INITIAL', dataSourceIds: ['ds_new'] }))
+    expect(connectKeys[1]).not.toBe(connectKeys[0])
+  })
+  it('invalidates the card intent for a batched authenticated-user A to B to A switch', async () => {
+    const signIn = (userId: string) => useSession.getState().signIn({ accessToken: `token_${userId}`, refreshToken: 'refresh', user: { userId, email: null, nickname: 'owner' } }, false)
+    signIn('usr_A')
+    useSelectedBusiness.getState().select('biz_A')
+    let finishOld!: (response: Response) => void
+    const oldConnect = new Promise<Response>(resolve => { finishOld = resolve })
+    let reads = 0
+    const syncBodies: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) {
+        reads++
+        return Response.json({ cards: [{ selectionToken: reads === 1 ? 'old_token' : 'new_token', expiresAt: '2099-01-01T00:00:00Z', issuerName: reads === 1 ? '이전카드' : '새카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      }
+      if (url.endsWith('/held-card-connections')) return JSON.parse(String(init?.body)).selectionToken === 'old_token' ? oldConnect : Response.json({ dataSourceId: 'ds_new', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) { syncBodies.push(String(init?.body)); return Response.json({ jobId: 'job_new', requestId: 'req_new', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' }) }
+      if (url.endsWith('/sync-jobs/job_new')) return Response.json({ ...status(false, 0), jobId: 'job_new', requestedJobId: 'job_new' })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /이전카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await act(async () => { signIn('usr_B'); signIn('usr_A') })
+    expect(await screen.findByRole('button', { name: /새카드.*1234/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /카드 없이 넘어가기/ })).toBeEnabled()
+    await act(async () => { finishOld(Response.json({ dataSourceId: 'ds_old', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
+    expect(syncBodies).toHaveLength(0)
+  })
+  it('ignores delayed sync success after business and authenticated-user scope changes', async () => {
+    useSession.getState().signIn({ accessToken: 'token_A', refreshToken: 'refresh', user: { userId: 'usr_A', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_A')
+    let finishSync!: (value: Response) => void
+    const pendingSync = new Promise<Response>(resolve => { finishSync = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [{ selectionToken: 'token_A', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_A', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      if (url.endsWith('/sync-jobs')) return pendingSync
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /카드 거래를 수집하는 중/ })).toBeDisabled())
+    await act(async () => { useSelectedBusiness.getState().select('biz_B') })
+    await act(async () => { useSession.getState().signIn({ accessToken: 'token_B', refreshToken: 'refresh', user: { userId: 'usr_B', email: null, nickname: 'other' } }, false) })
+    await act(async () => { useSelectedBusiness.getState().select('biz_A') })
+    await act(async () => { finishSync(Response.json({ jobId: 'job_A', requestId: 'req_A', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })) })
+    expect(screen.queryByText('배달 정산 파일을 올려주세요')).not.toBeInTheDocument()
+  })
   it('계좌 선택 자리는 공개 API 목록을 표시하고 예시 계좌로 대체하지 않는다', async () => {
     useSelectedBusiness.getState().select('biz_account')
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -50,13 +331,13 @@ describe('연결 시연 화면의 안내와 복귀', () => {
   })
 
   it('카드 건너뜀과 배달 건너뜀을 구별하고 분석 화면 왕복 시 선택을 보존한다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/held-cards') ? Response.json({ cards: [], provenance: 'EDUCATIONAL_PROVIDER' }) : Response.json({})))
     window.location.hash = 'connect-card'
     const user = userEvent.setup()
     render(<PrototypeV7App />)
-    await user.click(
-      await screen.findByRole('button', { name: /신한카드 \*\*\*\*3391/ }, { timeout: 2500 }),
-    )
-    await user.click(screen.getByRole('button', { name: /KB국민카드 \*\*\*\*7742/ }))
+    expect(await screen.findByText(/조회된 카드가 없어요/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /신한카드/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /카드 없이 넘어가기/ }))
     await user.click(screen.getByRole('button', { name: /배달 정산 없이 넘어가기/ }))
     expect(screen.getByText('연결할 항목을 확인해 주세요')).toBeInTheDocument()
@@ -99,6 +380,15 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.getByText(/상품별 내역은 제공하지 않아요/)).toBeInTheDocument()
     expect(screen.queryByText(/POS 연결 완료|분석 준비 완료/)).not.toBeInTheDocument()
     expect(container.querySelector('input[accept=".csv"]')).toBe(input)
+  })
+  it('asks for explicit valid fixture metadata before selecting a POS test file', async () => {
+    window.location.hash = 'connect'
+    render(<PrototypeV7App />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    await user.click(screen.getByRole('checkbox', { name: /생성한 테스트 자료/ }))
+    expect(screen.getByText(/64자리 소문자 SHA-256/)).toBeInTheDocument()
+    expect(screen.getByLabelText('자료 버전')).toBeInTheDocument()
   })
 
   it('저장 전 검증에서 알 수 없는 열과 중복 후보를 실제 행에 보여준다', async () => {

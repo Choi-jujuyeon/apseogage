@@ -125,8 +125,8 @@ public class DataSourceAssembler {
 		FinancialAccountEntity account = accounts.isEmpty() ? null : accounts.get(0);
 		LoanAccountEntity loan = loans.isEmpty() ? null : loans.get(0);
 
-		LocalDate collectedFrom = toDate(source.collectionStartAt());
-		LocalDate collectedTo = toDate(source.collectionEndAt());
+		LocalDate collectedFrom = kind.get() == SourceKind.HELD_CARD ? null : toDate(source.collectionStartAt());
+		LocalDate collectedTo = kind.get() == SourceKind.HELD_CARD ? null : toDate(source.collectionEndAt());
 
 		return Optional.of(new DataSourceView(
 				source.publicId(),

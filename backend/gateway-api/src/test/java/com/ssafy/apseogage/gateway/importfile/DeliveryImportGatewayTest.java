@@ -67,6 +67,16 @@ class DeliveryImportGatewayTest {
             .andExpect(status().isBadRequest());
         assertThat(calls).isZero();
     }
+    @Test void forwardsFixtureDeclarationAndExposesOnlySafeReturnedMetadata() throws Exception {
+        String origin="{\"kind\":\"TEST_FIXTURE\",\"datasetVersion\":\"v1\",\"manifestHash\":\""+"a".repeat(64)+"\"}";
+        response="{\"validationId\":\"val_pos\",\"importType\":\"POS_STANDARD\",\"totalRows\":1,\"validRows\":1,\"errorRows\":0,\"provenance\":"+origin.substring(0,origin.length()-1)+",\"privateField\":\"omit\"}}";
+        mvc.perform(multipart(base+store+"/validate").file(new MockMultipartFile("file","pos.csv","text/csv",new byte[]{1}))
+            .param("importType","POS_STANDARD").param("platform","POS_STANDARD").param("provenance",origin)
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.provenance.kind").value("TEST_FIXTURE"))
+            .andExpect(jsonPath("$.provenance.datasetVersion").value("v1")).andExpect(jsonPath("$.provenance.privateField").doesNotExist());
+        assertThat(body).contains("name=\"provenance\"",origin);
+    }
     @Test void inaccessibleStoreNeverReachesFinancial() throws Exception {
         mvc.perform(get(base+"/stores/str_other/imports/imp_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isNotFound());assertThat(calls).isZero();

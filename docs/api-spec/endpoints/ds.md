@@ -372,6 +372,7 @@ POST /sync-jobs
 | 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
 | 계좌 DataSource 생성과 소유 확인 ID의 일회 소비를 원자적으로 처리한다 | FR-DATA-024 · 데이터 정합성 |
+| 이후 수집은 현재 사업장/provider binding과 같은 소스·계좌 fingerprint에 정상 소비된 REAL 소유 확인만 `financial_account.VERIFIED`/활성화 시각으로 반영한다. 신규 행과 기존 UNVERIFIED 행 모두 적용하며, 제공자 목록·MOCK·미확인/다른 계좌만으로 활성화하지 않는다. 소비 뒤 연결 시한 경과는 이미 소비한 소유 증거를 만료시키지 않는다 | FR-DATA-024 · SYNC-01 · 현재 현금 입력 경계 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -992,6 +993,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications
 | Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
 | Header | `Idempotency-Key` | 중복 인증 요청 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
 | Body | `provider` | `SSAFY_FINANCE` \| `MOCK` | String(ENUM) | O | `SSAFY_FINANCE` |
+| Body | `adapterMode` | `REAL` \| `MOCK`. 현재 계좌 경로에서 `FILE`은 지원하지 않음 | String(ENUM) | O | `REAL` |
 | Body | `accountId` | `DS-06`에서 선택한 외부 계좌 식별자 | String | △ (목록에서 선택한 경우 O) | `acc_882` |
 | Body | `bankCode` | 직접 입력 계좌의 금융기관 코드 | String | △ (`accountId`가 없을 때 O) | `088` |
 | Body | `accountNumber` | 직접 입력 계좌번호 원문 | String | △ (`accountId`가 없을 때 O) | `110123456789` |
@@ -1000,11 +1002,17 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications
 ```json
 {
   "provider": "SSAFY_FINANCE",
-  "accountId": "acc_882"
+  "accountId": "acc_882",
+  "adapterMode": "REAL"
 }
 ```
 
 `accountId`와 직접 입력 필드는 동시에 보내지 않는다. 계좌 목록을 제공하지 않는 Adapter만 `bankCode + accountNumber` 직접 입력을 허용한다. 계좌번호 원문은 외부 확인 요청에 필요한 순간에만 사용한다. 애플리케이션 로그·오류 응답·분석 데이터에는 남기지 않고, 저장이 필요하면 승인된 암호화 정책과 최소 보유기간을 적용한다.
+
+2026-09-18 실호출 대조: 현재 SSAFY/MOCK 구현은 목록에서 받은 `accountId`만 사용하며
+직접 입력 경로는 미구현이다. `StartVerificationRequest`와 공개 Gateway는 `adapterMode`를
+필수로 검증한다. 해당 필드가 빠진 기존 문서 예시로는 400이 반환되어 위 표·예시를 보완했다.
+이는 직접 입력 경로의 승인·구현 완료나 계약 전체의 READY 전환을 뜻하지 않는다.
 
 ### 2. Response — 201 Created
 
@@ -1162,3 +1170,6 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 ## 2026-09-18 · S15P21A308-234 / BE-004 공개 연결
 
 DS-02·04·06·07·08 및 SYNC-01의 공개 Gateway 경로를 추가했다. Auth 권한 결과의 숫자/공개 사업장 ID를 Financial에 전달하고 사용자 입력 내부 헤더는 사용하지 않는다. [승인 설계](../../specs/2026-09-18-business-provider-credentials-be004.md)에 따라 V27의 불변 바인딩으로 사업장별 제공자 계정을 복구하며 전역 자격증명 fallback은 금지한다. 기존 REAL 소스는 과거 자료를 보존하고 새 소유 확인·DS-04 재연결 전 수집을 차단한다. MOCK은 실제 금융망 계정 생성·1원 입금의 증거가 아니다. 이번 검증 범위는 로컬 스텁이며 계약 REVIEW·공유환경 배포·실제 제공자 검증은 별도다.
+# 2026-09-18 보유 카드 연결 확장 (REVIEW)
+
+`HELD_CARD`는 보유 카드 전용 소스다. 생성/재연결은 [HC-01~05](held-card.md)를 쓰며 DS-02/04 계좌 인증 경로를 재사용하지 않는다. DS-01/03 목록에 카드 이름과 상태를 표시하고 collectionFrom/To는 UNKNOWN 의미의 null로 유지한다. 은행 분석 준비도/확보 개월 수를 올리지 않는다. DS-05는 카드의 신규 수집만 중지하고 source_record 거래·청구와 revision을 보존한다. keptTransactions는 두 종류를 포함한 실제 source_record 보존 건수다. 같은 사업장의 은행 제공자 바인딩은 삭제하지 않는다.

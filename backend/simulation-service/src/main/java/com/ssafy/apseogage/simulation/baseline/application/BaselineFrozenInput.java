@@ -34,6 +34,12 @@ final class BaselineFrozenInput {
                 .with(tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .readValue(json);
     }
+    static void attachProvenance(Map<String,Object> result,String frozenJson,ObjectMapper mapper) {
+        var body=read(frozenJson,mapper);
+        Object provenance=body.get("forecastBasis") instanceof Map<?,?> basis?basis.get("dataProvenance"):null;
+        result.put("dataProvenance",provenance==null?unknownProvenance():provenance);
+    }
+    static Map<String,Object> unknownProvenance(){return Map.of("kinds",List.of("UNKNOWN"),"testDataBased",false,"datasets",List.of());}
     private static Object canonical(Object value) {
         if(value instanceof Map<?,?> map) {
             Map<String,Object> result=new TreeMap<>();map.forEach((k,v)->result.put((String)k,canonical(v)));return result;

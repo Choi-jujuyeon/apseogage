@@ -250,3 +250,6 @@ GET /stores/{storeId}/recurring-candidates
 응답은 `jobId`(대표), `requestedJobId`(조회한 형제), `type`, `status`, `partial`, `acceptedAt`, `completedAt`, `processedCount`, `sources`다. 각 source는 `dataSourceId`, `status`, `partial`, `processedCount`, `errorCode`, `retriable`을 포함한다. 제공자 원문 오류·자격증명은 공개하지 않는다.
 
 202는 접수이며 수집 완료가 아니다. Worker는 Financial V27 사업장 바인딩과 사업장별 Redis 캐시로 자격증명을 복구한다. 바인딩 누락·불일치나 자격증명 장애에서 전역 계정으로 대체하지 않는다. 기존 REAL 소스는 새 소유 확인으로 credential_ref를 연결하기 전 수집할 수 없다. 로컬 스텁 검증과 실제 제공자/공유환경 검증을 구분한다.
+# 2026-09-18 보유 카드 수집 (REVIEW)
+
+HELD_CARD는 전용 Worker 경로로 승인 거래 최대31일·주별 청구 최대12개월씩 조회한다. 기존 Job/lease/접수 범위를 보존하며 증분도 최초 INITIAL 요청 시작일 이후를 다시 대조한다(새 기준일에서 최대36개월). 변경분만 같은 원본/revision에 저장하고 은행 정규화·현금 이벤트·자동 Twin 갱신을 실행하지 않는다. `HELD_CARD_FETCH` 단계의 실패 슬라이스와 부분 성공을 기록한다. 호출 성공은 관측 coverage 증명이 아니므로 소스 collection_start/end를 채우지 않는다. 최초 부분/성공 이후 증분 접수가 가능하며 전체 실패는 INITIAL 재요청으로 재시도한다. 연결 해제·바인딩 변경·lease 상실 이후의 응답은 쓰지 않는다. [HC 계약](held-card.md).

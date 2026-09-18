@@ -1,5 +1,10 @@
 # Internal — 파일 Import
 
+2026-09-18 사용자 승인: FIN-I11의 선택 multipart `provenance` JSON 문자열과 검증/결과의
+`provenance` 객체는 [IMP 출처 계약](../endpoints/imp.md)을 따른다. V29의 파일별 kind/version/hash를
+원본 해시와 함께 재사용 검사하며 워커 저장도 POS 중복의 TEST_FIXTURE 출처를 확인한다.
+기존 행은 UNKNOWN, 신규 기본은 USER_FILE이다. 인증 헤더·Job·이벤트 계약과 REVIEW는 유지한다.
+
 2026-09-15 추가: S15P21A308-241 / BE-010(FR-DATA-005·010·011)은 같은 FIN-I11~15를
 `POS_STANDARD/POS_STANDARD` CSV에도 사용한다. 경로·권한 헤더·Job wrapper·이벤트는 유지한다.
 [BE-010 Spec](../../specs/2026-09-15-import-validation-be010.md)의 공개 유형→DB 유형 매핑,

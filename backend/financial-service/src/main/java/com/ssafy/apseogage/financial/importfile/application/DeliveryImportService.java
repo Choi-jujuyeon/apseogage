@@ -32,7 +32,16 @@ public class DeliveryImportService {
     }
 
     public Validation validate(InternalContext context, String fileName, byte[] content, String type, String platform) {
+        return validate(context,fileName,content,type,platform,null);
+    }
+
+    public Validation validate(InternalContext context, String fileName, byte[] content, String type, String platform, String provenanceJson) {
         requireStore(context);
+        ImportProvenance provenance;
+        try {
+            provenance=provenanceJson==null?ImportProvenance.userFile():mapper.readValue(provenanceJson,ImportProvenance.class);
+            provenance.requireUploadKind();
+        } catch(RuntimeException invalid) { throw error(ErrorCode.VALIDATION_ERROR); }
         boolean isPos="POS_STANDARD".equals(type) && "POS_STANDARD".equals(platform);
         boolean isDelivery="DELIVERY_SETTLEMENT".equals(type) && "COUPANG_EATS".equals(platform);
         if ((!isPos && !isDelivery) || fileName==null || !fileName.toLowerCase(Locale.ROOT).endsWith(isPos?".csv":".xlsx")) throw error(ErrorCode.UNSUPPORTED_FILE_TYPE);
@@ -44,9 +53,10 @@ public class DeliveryImportService {
         String safeName = safeName(fileName);
         Validation reusable=repository.transaction(() -> {
             repository.lock(context.businessId());
+            if(parsed.pos()!=null)pos.requireCompatibleOrigins(context.businessId(),context.storeId(),parsed.pos(),provenance);
             var existing=repository.find("select * from financial.import_file where business_id=? and file_hash=?",context.businessId(),parsed.fileHash());
             if(existing.isEmpty()) return null;
-            Row row=existing.get(); ensureScope(context,row);
+            Row row=existing.get(); ensureScope(context,row); requireProvenance(row,provenance);
             requireReusableValidation(row);
             return row.instant("validation_expires_at").isAfter(clock.instant())?validation(row):null;
         });
@@ -55,6 +65,7 @@ public class DeliveryImportService {
         String location = storage.put(original, parsed.fileHash());
         return repository.transaction(() -> {
             repository.lock(context.businessId());
+            if(parsed.pos()!=null)pos.requireCompatibleOrigins(context.businessId(),context.storeId(),parsed.pos(),provenance);
             var existing=repository.find("select * from financial.import_file where business_id=? and file_hash=? for update", context.businessId(),parsed.fileHash());
             Instant now=clock.instant();
             String validationId=PublicId.generate(Prefix.IMPORT_VALIDATION).value();
@@ -62,7 +73,7 @@ public class DeliveryImportService {
             int errorRows=(int)metadata.errors().stream().map(RowError::rowNumber).distinct().count();
             int validRows=parsed.total()-errorRows;
             if(existing.isPresent()) {
-                Row row=existing.get(); ensureScope(context,row);
+                Row row=existing.get(); ensureScope(context,row); requireProvenance(row,provenance);
                 requireReusableValidation(row);
                 if(row.instant("validation_expires_at").isAfter(now)) return validation(row);
                 repository.update("update financial.import_file set validation_public_id=?,validation_expires_at=?,validation_result_hash=?,format_version=?,validation_errors=?::jsonb,total_row_count=?,valid_row_count=?,invalid_row_count=?,storage_location=?,updated_at=? where import_file_id=?",
@@ -75,6 +86,8 @@ public class DeliveryImportService {
                     context.businessId(),context.storeId(),isPos?"POS":"DELIVERY_SETTLEMENT",provider,PublicId.generate(Prefix.DATA_SOURCE).value(),time(now),time(now)));
             long id=repository.insert("insert into financial.import_file(file_type,original_file_name,storage_location,file_hash,total_row_count,valid_row_count,invalid_row_count,validation_errors,status,uploaded_at,created_at,updated_at,business_id,data_source_id,uploaded_by_user_id,store_id,public_id,validation_public_id,validation_expires_at,format_version,validation_result_hash) values (?,?,?,?,?,?,?,?::jsonb,'VALIDATED',?,?,?,?,?,?,?,?,?,?,?,?) returning import_file_id",
                 isPos?"POS_SALES":"DELIVERY_SETTLEMENT",safeName,location,parsed.fileHash(),parsed.total(),validRows,errorRows,mapper.writeValueAsString(metadata),time(now),time(now),time(now),context.businessId(),source,context.userId(),context.storeId(),PublicId.generate(Prefix.IMPORT).value(),validationId,time(now.plusSeconds(3600)),parsed.format(),parsed.digest());
+            repository.update("update financial.import_file set provenance_kind=?,dataset_version=?,manifest_hash=? where import_file_id=?",
+                provenance.kind(),provenance.datasetVersion(),provenance.manifestHash(),id);
             return validation(file(id));
         });
     }
@@ -149,7 +162,7 @@ public class DeliveryImportService {
         return new Result(file.text("public_id"),importType(file),status,success?summary.path("appliedRows").asInt():0,
             success?summary.path("skippedRows").asInt():0,success?summary.path("duplicatedRows").asInt():0,
             success?summary.path("createdEvents").asInt():0,"NOT_APPLIED",success?date(summary.path("periodFrom").asText(null)):null,success?date(summary.path("periodTo").asText(null)):null,file.text("original_file_name"),file.dateTime("completed_at"),
-            success?Arrays.asList(mapper.treeToValue(summary.path("warnings"),Warning[].class)):List.of());
+            success?Arrays.asList(mapper.treeToValue(summary.path("warnings"),Warning[].class)):List.of(),file.provenance());
     }
     public PrivateJob<Job> job(InternalContext context, String jobId) {
         Row job=scopedJob(context,jobId);
@@ -186,7 +199,7 @@ public class DeliveryImportService {
     private static boolean retryable(Row job) { return "FAILED".equals(job.text("status")) && job.count("retry_count")<job.count("max_retries") && "SERVICE_UNAVAILABLE".equals(job.text("error_code")); }
     private Validation validation(Row row) {
         var metadata=readMetadata(mapper,row);
-        return new Validation(row.text("validation_public_id"),importType(row),row.text("original_file_name"),row.count("total_row_count"),row.count("valid_row_count"),row.count("invalid_row_count"),metadata.columnCheck(),metadata.errors(),new DuplicateCheck(metadata.duplicatedRows(),false),row.dateTime("validation_expires_at"));
+        return new Validation(row.text("validation_public_id"),importType(row),row.text("original_file_name"),row.count("total_row_count"),row.count("valid_row_count"),row.count("invalid_row_count"),metadata.columnCheck(),metadata.errors(),new DuplicateCheck(metadata.duplicatedRows(),false),row.dateTime("validation_expires_at"),row.provenance());
     }
     public static ValidationMetadata readMetadata(ObjectMapper mapper,Row row) {
         var node=mapper.readTree(row.json("validation_errors"));
@@ -198,6 +211,10 @@ public class DeliveryImportService {
     private Row file(long id) { return repository.find("select * from financial.import_file where import_file_id=?",id).orElseThrow(BusinessException::notFound); }
     private static Acceptance acceptance(Row row, boolean replay) { return new Acceptance(row.text("public_id"),"IMPORT",row.text("status"),replay); }
     private static void ensureScope(InternalContext context,Row row) { if(!context.matchesStore(row.number("store_id"))) throw BusinessException.notFound(); }
+    private static void requireProvenance(Row row,ImportProvenance provenance) {
+        try { row.provenance().requireSame(provenance); }
+        catch(IllegalArgumentException mismatch) { throw error(ErrorCode.DUPLICATE_IMPORT); }
+    }
     private static void requireReusableValidation(Row row) {
         // Pre-BE010 files have no public validation snapshot. Preserve their original lineage.
         if(!row.empty("sync_job_id") || row.empty("validation_public_id") || row.empty("validation_expires_at")

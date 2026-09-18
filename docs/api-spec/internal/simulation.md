@@ -1,5 +1,10 @@
 # Internal — Simulation Service
 
+2026-09-18 사용자 승인 확장: SIM-I06 기본 예상 결과에 `dataProvenance`를 추가한다.
+`kinds/testDataBased/datasets`는 Financial의 해당 버전 forecastBasis에서 수신·해시 고정한
+입력의 복사본이다. 과거 결과에 없는 필드는 UNKNOWN이며 조회 시 현재 출처를 재조회하지 않는다.
+계산식·Engine·Event schema는 변경하지 않는다. [확장 계약](../baseline-completion.md#출처와-보유-카드-근거--2026-09-18).
+
 > 제공: Simulation Service (최태선 · CARD-I01~04 는 박상은) · 소비: Gateway (SIM-02·SIM-03은 `simulationresult/SimulationResultGatewayController`, CARD-01~08은 `card/CardGatewayController`)
 >
 > 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.

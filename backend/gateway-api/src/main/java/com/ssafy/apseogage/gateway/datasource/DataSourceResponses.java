@@ -47,7 +47,7 @@ public final class DataSourceResponses {
         String seed=mode.equals("MOCK") ? required(n,"seedVersion") : null;
         String masked=optional(n,"accountNumberMasked");
         if(masked!=null && (!masked.matches("[0-9* -]+") || !masked.contains("*") || masked.replaceAll("[^0-9]","").length()>8)) throw invalid();
-        return new Source(id,choice(n,"type","BANK_ACCOUNT","POS","CARD_SETTLEMENT","DELIVERY_SETTLEMENT","LOAN"),
+        return new Source(id,choice(n,"type","BANK_ACCOUNT","POS","CARD_SETTLEMENT","DELIVERY_SETTLEMENT","LOAN","HELD_CARD"),
             choice(n,"status","CONNECTING","CONNECTED","PARTIAL","FAILED","DISCONNECTED"),mode,seed,
             required(n,"displayName"),masked,nullableNumber(n,"currentBalance"),date(n,"collectedFrom"),date(n,"collectedTo"),
             array(n.path("collectionGaps"),g -> new Gap(requiredDate(g,"from"),requiredDate(g,"to"),

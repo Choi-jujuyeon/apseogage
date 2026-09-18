@@ -450,6 +450,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/held-card-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/data-sources": {
         parameters: {
             query?: never;
@@ -459,7 +475,23 @@ export interface paths {
         };
         get: operations["list_3"];
         put?: never;
-        post: operations["connect"];
+        post: operations["connect_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{sourceId}/held-card-reconnection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconnect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -475,7 +507,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["reconnect"];
+        post: operations["reconnect_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1331,6 +1363,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/held-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_6"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{sourceId}/held-card-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["transactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{sourceId}/held-card-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["bills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/data-sources/{dataSourceId}": {
         parameters: {
             query?: never;
@@ -1371,7 +1451,7 @@ export interface paths {
             cookie?: never;
         };
         /** List alerts (ALT-01) */
-        get: operations["list_6"];
+        get: operations["list_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1392,7 +1472,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_7"];
+        get: operations["list_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1532,21 +1612,9 @@ export interface components {
             remainingRevenue: number;
         };
         TwinNull: null;
-        TwinApprovalConfirmations: {
-            /** @enum {string} */
-            operatingCosts: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            receipts: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            debtPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            taxPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            otherPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            cashScope: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            reconciliation: "UNKNOWN" | "CONFIRMED" | "NONE";
+        CostOccurrence: {
+            costId?: string;
+            accrualMonth?: string;
         };
         TwinApprovedCost: {
             id: string;
@@ -1581,6 +1649,10 @@ export interface components {
             /** @enum {string} */
             state: "UNKNOWN" | "PAID" | "PENDING";
             replacesSourceKey?: string | null;
+            heldCardEvidenceKey?: string | null;
+            replacesCostOccurrence?: components["schemas"]["CostOccurrence"] | components["schemas"]["TwinNull"];
+            /** @enum {string} */
+            heldCardPaymentTreatment?: "REPLACES_COST_OCCURRENCE" | "ADDITIONAL_OBLIGATION";
         };
         TwinApprovedReceipt: {
             id: string;
@@ -1588,6 +1660,22 @@ export interface components {
             /** Format: int32 */
             delayDays: number;
             feeRate: number;
+        };
+        TwinApprovalConfirmations: {
+            /** @enum {string} */
+            operatingCosts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            receipts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            debtPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            taxPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            otherPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            cashScope: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            reconciliation: "UNKNOWN" | "CONFIRMED" | "NONE";
         };
         TwinAssumptionSaveResponse: {
             /** Format: int64 */
@@ -1851,6 +1939,8 @@ export interface components {
             importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
             /** @enum {string} */
             platform: "COUPANG_EATS" | "POS_STANDARD";
+            /** @description Optional JSON string: kind USER_FILE or TEST_FIXTURE, datasetVersion and manifestHash for fixtures */
+            provenance?: string;
         };
         ColumnCheck: {
             missingColumns: string[];
@@ -1877,6 +1967,13 @@ export interface components {
             duplicateCheck: components["schemas"]["DuplicateCheck"];
             /** Format: date-time */
             expiresAt: string;
+            provenance?: components["schemas"]["Provenance"];
+        };
+        Provenance: {
+            /** @enum {string} */
+            kind?: "USER_FILE" | "TEST_FIXTURE" | "UNKNOWN";
+            datasetVersion?: string;
+            manifestHash?: string;
         };
         RowError: {
             /** Format: int32 */
@@ -2057,6 +2154,14 @@ export interface components {
             type: "IMPORT";
             /** @enum {string} */
             status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+        };
+        HeldCardConnectRequest: {
+            selectionToken?: string;
+        };
+        HeldCardConnection: {
+            dataSourceId?: string;
+            type?: string;
+            nextAction?: string;
         };
         Connect: {
             type?: string;
@@ -3085,6 +3190,7 @@ export interface components {
             /** Format: date-time */
             processedAt: string | null;
             warnings: components["schemas"]["Warning"][];
+            provenance?: components["schemas"]["Provenance"];
         };
         Warning: {
             code: string;
@@ -3143,6 +3249,11 @@ export interface components {
             content: components["schemas"]["TransactionRule"][];
             page: components["schemas"]["TransactionPageInfo"];
         };
+        DataProvenance: {
+            kinds?: string[];
+            testDataBased?: boolean;
+            datasets?: components["schemas"]["ProvenanceDataset"][];
+        };
         DataQuality: {
             revenueCoverage?: string;
             currentMonthComplete?: boolean;
@@ -3162,12 +3273,30 @@ export interface components {
             sourceScope?: string;
             dataQuality?: components["schemas"]["DataQuality"];
             limitations?: string[];
+            dataProvenance?: components["schemas"]["DataProvenance"];
+            heldCardEvidence?: components["schemas"]["HeldCardEvidence"][];
+        };
+        HeldCardEvidence: {
+            evidenceKey?: string;
+            sourceId?: string;
+            kind?: string;
+            /** Format: int64 */
+            amount?: number;
+            /** Format: date */
+            date?: string;
+            status?: string;
+            billed?: boolean;
+            paymentStatus?: string;
         };
         ModelValidation: {
             model?: string;
             folds?: components["schemas"]["ValidationFold"][];
             mae?: number;
             wape?: number;
+        };
+        ProvenanceDataset: {
+            datasetVersion?: string;
+            manifestHash?: string;
         };
         Summary: {
             /** Format: int64 */
@@ -3410,6 +3539,21 @@ export interface components {
             type: "IMPORT";
             id: string;
         };
+        HeldCardCandidate: {
+            selectionToken?: string;
+            expiresAt?: string;
+            issuerName?: string;
+            cardName?: string;
+            numberMasked?: string;
+            /** Format: int32 */
+            withdrawalWeekday?: number;
+            connectedSourceId?: string;
+            connectionStatus?: string;
+        };
+        HeldCardCandidates: {
+            cards?: components["schemas"]["HeldCardCandidate"][];
+            provenance?: string;
+        };
         Gap: {
             from?: string;
             to?: string;
@@ -3456,6 +3600,55 @@ export interface components {
         SourceList: {
             sources?: components["schemas"]["Source"][];
             analysisReadiness?: components["schemas"]["Readiness"];
+        };
+        HeldCardTransaction: {
+            transactionId?: string;
+            date?: string;
+            time?: string;
+            merchantName?: string;
+            categoryName?: string;
+            /** Format: int64 */
+            amount?: number;
+            status?: string;
+            billed?: boolean;
+            paymentStatus?: string;
+        };
+        HeldCardTransactions: {
+            dataSourceId?: string;
+            items?: components["schemas"]["HeldCardTransaction"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            provenance?: string;
+            coverageStatus?: string;
+            analysisApplied?: boolean;
+        };
+        HeldCardBill: {
+            month?: string;
+            /** Format: int32 */
+            week?: number;
+            billingDate?: string;
+            /** Format: int64 */
+            totalAmount?: number;
+            status?: string;
+            paymentDate?: string;
+            paymentTime?: string;
+        };
+        HeldCardBills: {
+            dataSourceId?: string;
+            items?: components["schemas"]["HeldCardBill"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            provenance?: string;
+            coverageStatus?: string;
+            analysisApplied?: boolean;
         };
         NotificationAlert: {
             alertId: string;
@@ -5459,6 +5652,34 @@ export interface operations {
             };
         };
     };
+    connect: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeldCardConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardConnection"];
+                };
+            };
+        };
+    };
     list_3: {
         parameters: {
             query?: never;
@@ -5481,7 +5702,7 @@ export interface operations {
             };
         };
     };
-    connect: {
+    connect_1: {
         parameters: {
             query?: never;
             header: {
@@ -5512,6 +5733,35 @@ export interface operations {
         };
     };
     reconnect: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeldCardConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardConnection"];
+                };
+            };
+        };
+    };
+    reconnect_1: {
         parameters: {
             query?: never;
             header: {
@@ -7647,6 +7897,84 @@ export interface operations {
             };
         };
     };
+    list_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardCandidates"];
+                };
+            };
+        };
+    };
+    transactions: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardTransactions"];
+                };
+            };
+        };
+    };
+    bills: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardBills"];
+                };
+            };
+        };
+    };
     detail_1: {
         parameters: {
             query?: never;
@@ -7721,7 +8049,7 @@ export interface operations {
             };
         };
     };
-    list_6: {
+    list_7: {
         parameters: {
             query?: {
                 /** @description Comma-separated INFO, WARNING, CRITICAL */
@@ -7752,7 +8080,7 @@ export interface operations {
             };
         };
     };
-    list_7: {
+    list_8: {
         parameters: {
             query?: never;
             header?: never;

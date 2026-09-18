@@ -31,6 +31,7 @@ class BaselineE2eTest {
     private static final boolean CORE_E2E = Boolean.getBoolean("baseline.e2e.core");
     private static final boolean RECOVERY_E2E = Boolean.getBoolean("baseline.e2e.recovery");
     private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
+    private static final boolean HELD_CARD_E2E = Boolean.getBoolean("baseline.e2e.heldCard");
     private static final String EMAIL = "baseline-owner@example.com";
     private static final String PASSWORD = "Baseline!2026";
     private static final String STORE_PUBLIC = "str_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
@@ -47,8 +48,14 @@ class BaselineE2eTest {
     private HttpHeaders lastHeaders;
     private String token, scope, businessPublic;
     private long business, store, user;
+    private HeldCardLocalProvider heldCardProvider;
+    private final LocalDate heldCardAsOf = LocalDate.now(KST);
+    private GenericContainer<?> importStorage;
+    private static final String LOCAL_BUCKET = "held-card-local-imports";
 
     @Test void authenticatedApprovalFlowsThroughKafkaAndEngineAndPreservesFrozenEvidence() throws Exception {
+        if (HELD_CARD_E2E && (CORE_E2E || RECOVERY_E2E || SEED_ACCEPTANCE))
+            throw new IllegalArgumentException("heldCardE2e must run separately from other modes");
         if (CORE_E2E && SEED_ACCEPTANCE)
             throw new IllegalArgumentException("coreE2e and seedPublicAcceptance must run separately");
         if (RECOVERY_E2E && !CORE_E2E)
@@ -59,10 +66,30 @@ class BaselineE2eTest {
                     .withEnv("TZ", "Asia/Seoul").withCommand("postgres", "-c", "timezone=Asia/Seoul")
                     .withInitScript("db/init-test-schema.sql");
              var redis = new GenericContainer<>("redis:7.4.11").withExposedPorts(6379);
-             var kafka = new KafkaContainer("apache/kafka:4.1.2")) {
+             var kafka = new KafkaContainer("apache/kafka:4.1.2");
+             var provider = HELD_CARD_E2E ? new HeldCardLocalProvider(heldCardAsOf) : null;
+             var minio = HELD_CARD_E2E ? new GenericContainer<>("quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z")
+                    .withEnv("MINIO_ROOT_USER", "local-fixture-access")
+                    .withEnv("MINIO_ROOT_PASSWORD", "local-fixture-secret-only")
+                    .withCommand("server", "/data").withExposedPorts(9000)
+                    .waitingFor(org.testcontainers.containers.wait.strategy.Wait.forHttp("/minio/health/ready").forPort(9000)) : null) {
             try {
                 loopbackPorts(postgres); loopbackPorts(redis); loopbackPorts(kafka);
                 postgres.start(); redis.start(); kafka.start();
+                heldCardProvider = provider; importStorage = minio;
+                if (minio != null) {
+                    loopbackPorts(minio); minio.start();
+                    try (var s3 = software.amazon.awssdk.services.s3.S3Client.builder()
+                            .endpointOverride(URI.create(storageEndpoint())).forcePathStyle(true)
+                            .region(software.amazon.awssdk.regions.Region.AP_NORTHEAST_2)
+                            .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                                    software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create("local-fixture-access", "local-fixture-secret-only")))
+                            .httpClientBuilder(software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient.builder())
+                            .build()) {
+                        // No public policy or ACL: only the owned service credential can read originals.
+                        s3.createBucket(b -> b.bucket(LOCAL_BUCKET));
+                    }
+                }
                 jdbc = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
                 var modules = new ArrayList<>(List.of("auth-service", "financial-service", "simulation-service"));
                 if (CORE_E2E) modules.add("notification-service");
@@ -77,7 +104,8 @@ class BaselineE2eTest {
                 }
                 setupIdentityAndSources();
                 System.out.println("BASELINE_E2E_STACK_HEALTHY gateway=" + base("gateway-api") + " email=" + EMAIL);
-                if (SEED_ACCEPTANCE) verifySeedPublicChain(); else verifyPublicChain();
+                if (HELD_CARD_E2E) verifyHeldCardPublicChain();
+                else if (SEED_ACCEPTANCE) verifySeedPublicChain(); else verifyPublicChain();
                 int hold = Integer.parseInt(System.getProperty("baseline.e2e.holdSeconds", "0"));
                 if (hold < 0 || hold > 1800) throw new IllegalArgumentException("holdSeconds must be 0..1800");
                 if (hold > 0) {
@@ -115,11 +143,15 @@ class BaselineE2eTest {
                 "--apseogage.notification.base-url=" + (CORE_E2E ? base("notification-service") : "http://127.0.0.1:1"), "--apseogage.ai.base-url=",
                 "--apseogage.kafka.consumer.enabled=true", "--apseogage.outbox.scheduler.enabled=true",
                 "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=false",
-                "--apseogage.sync.scheduler.enabled=" + SEED_ACCEPTANCE, "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
+                "--apseogage.sync.scheduler.enabled=" + (SEED_ACCEPTANCE || HELD_CARD_E2E), "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
                 "--apseogage.settlement.expectation-scheduler.enabled=false", "--apseogage.baseline.worker.enabled=true",
                 "--apseogage.auth.jwt.enabled=true", "--apseogage.gateway.jwt.enabled=true",
-                "--apseogage.integration.financial.adapter=mock", "--apseogage.integration.pos.adapter=mock",
+                "--apseogage.integration.financial.adapter=" + (HELD_CARD_E2E ? "real" : "mock"), "--apseogage.integration.pos.adapter=mock",
                 "--apseogage.integration.settlement.adapter=mock"));
+        if (HELD_CARD_E2E && module.equals("financial-service")) command.addAll(List.of(
+                "--apseogage.integration.financial.ssafy.base-url=" + heldCardProvider.baseUrl(),
+                "--apseogage.integration.financial.ssafy.api-key=synthetic-app-key",
+                "--apseogage.integration.account-token-secret=local-held-card-token-secret"));
         var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.resolve(module + ".log").toFile());
         // Allowlist OS plumbing only. Never inherit provider/storage/JWT credentials or .env settings.
         var env = builder.environment(); var inherited = new HashMap<>(env); env.clear();
@@ -128,6 +160,12 @@ class BaselineE2eTest {
         env.put("AUTH_INTERNAL_BASE_URL", base("auth-service"));
         env.put("JWT_PUBLIC_KEY_BASE64", pem("PUBLIC KEY", key.getPublic().getEncoded()));
         if (module.equals("auth-service")) env.put("JWT_PRIVATE_KEY_BASE64", pem("PRIVATE KEY", key.getPrivate().getEncoded()));
+        if (HELD_CARD_E2E && module.equals("financial-service")) {
+            env.put("S3_BUCKET_NAME", LOCAL_BUCKET); env.put("S3_ENDPOINT", storageEndpoint());
+            env.put("S3_PATH_STYLE_ACCESS", "true"); env.put("AWS_REGION", "ap-northeast-2");
+            env.put("AWS_ACCESS_KEY_ID", "local-fixture-access"); env.put("AWS_SECRET_ACCESS_KEY", "local-fixture-secret-only");
+            env.put("AWS_EC2_METADATA_DISABLED", "true");
+        }
         if (!module.equals("gateway-api")) {
             env.put("SPRING_DATASOURCE_URL", pg.getJdbcUrl()); env.put("SPRING_DATASOURCE_USERNAME", pg.getUsername());
             env.put("SPRING_DATASOURCE_PASSWORD", pg.getPassword());
@@ -193,6 +231,17 @@ class BaselineE2eTest {
         businessPublic = created.path("businessId").asString();
         business = jdbc.queryForObject("select business_id from core.business where public_id=?", Long.class, businessPublic);
         user = jdbc.queryForObject("select user_id from core.app_user where email=?", Long.class, EMAIL);
+        if (HELD_CARD_E2E) {
+            var createdStore = request("POST", "/api/v1/businesses/" + businessPublic + "/stores",
+                    "{\"name\":\"로컬 카드 검증 카페\",\"openedAt\":\"2020-01-01\"}", 201,
+                    "Idempotency-Key", UUID.randomUUID().toString());
+            String publicStore = createdStore.path("storeId").asString();
+            store = jdbc.queryForObject("select store_id from core.store where public_id=?", Long.class, publicStore);
+            scope = "/api/v1/businesses/" + businessPublic + "/stores/" + publicStore;
+            // Only non-secret provider identity is a Financial fixture; no financial observations are seeded.
+            jdbc.update("insert into financial.provider_business_identity(business_id,business_public_id) values(?,?)", business, businessPublic);
+            return;
+        }
         String storePublic = STORE_PUBLIC;
         store = jdbc.queryForObject("""
                 insert into core.store(name,status,is_primary,created_at,updated_at,business_id,public_id,
@@ -227,6 +276,187 @@ class BaselineE2eTest {
                 Timestamp.from(day.atTime(12,i).atZone(KST).toInstant()), "cfe_" + com.github.f4b6a3.ulid.UlidCreator.getUlid());
     }
 
+
+    private void verifyHeldCardPublicChain() throws Exception {
+        String businessPath = "/api/v1/businesses/" + businessPublic;
+        var accounts = request("GET", businessPath + "/bank-accounts?provider=SSAFY_FINANCE", null, 200).path("accounts");
+        assertThat(accounts.size()).isEqualTo(1);
+        var verification = request("POST", businessPath + "/bank-account-verifications", json.writeValueAsString(Map.of(
+                "provider", "SSAFY_FINANCE", "adapterMode", "REAL", "accountId", accounts.get(0).path("accountId").asString())),
+                201, "Idempotency-Key", UUID.randomUUID().toString());
+        String verificationId = verification.path("verificationId").asString();
+        assertThat(request("POST", businessPath + "/bank-account-verifications/" + verificationId + "/verify",
+                "{\"verificationCode\":\"1234\"}", 200).path("status").asString()).isEqualTo("VERIFIED");
+        var bank = request("POST", businessPath + "/data-sources", json.writeValueAsString(Map.of("type", "BANK_ACCOUNT",
+                "provider", "SSAFY_FINANCE", "adapterMode", "REAL", "ownershipVerificationId", verificationId)),
+                201, "Idempotency-Key", UUID.randomUUID().toString());
+        syncSource(bank.path("dataSourceId").asString());
+        long balance = jdbc.queryForObject("select sum(current_balance) from financial.financial_account where business_id=? and verification_status='VERIFIED'", Long.class, business);
+        assertThat(balance).isEqualTo(1_000_000);
+        long cashRows = jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=?", Long.class, business);
+
+        var cards = request("GET", businessPath + "/held-cards", null, 200).path("cards");
+        assertThat(cards.size()).isEqualTo(1);
+        var connection = request("POST", businessPath + "/held-card-connections",
+                json.writeValueAsString(Map.of("selectionToken", cards.get(0).path("selectionToken").asString())),
+                200, "Idempotency-Key", UUID.randomUUID().toString());
+        String source = connection.path("dataSourceId").asString();
+        syncSource(source);
+        var history = request("GET", businessPath + "/data-sources/" + source + "/held-card-transactions", null, 200);
+        assertThat(history.path("totalElements").asLong()).isEqualTo(2);
+        var amounts = new ArrayList<Long>();
+        for (var row : history.path("items")) amounts.add(row.path("amount").asLong());
+        assertThat(amounts).containsExactlyInAnyOrder(12000L, 18000L);
+        assertThat(history.path("coverageStatus").asString()).isEqualTo("UNKNOWN");
+        assertThat(history.path("analysisApplied").asBoolean()).isFalse();
+        assertNoProviderSecrets(history.toString());
+        assertThat(request("GET", businessPath + "/data-sources/" + source + "/held-card-bills", null, 200).path("totalElements").asLong()).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from financial.held_card_transaction where data_source_id=(select data_source_id from financial.data_source where public_id=?)", Long.class, source)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=?", Long.class, business)).isEqualTo(cashRows);
+        assertThat(jdbc.queryForObject("select sum(current_balance) from financial.financial_account where business_id=?", Long.class, business)).isEqualTo(balance);
+        // Repeat the actual collection path: stable IDs must not duplicate stored card evidence.
+        syncSource(source);
+        assertThat(request("GET", businessPath + "/data-sources/" + source + "/held-card-transactions", null, 200).path("totalElements").asLong()).isEqualTo(2);
+
+        LocalDate today = heldCardAsOf;
+        var fixture = importGeneratedPos(today);
+        long initialVersion = buildSeedTwin("INITIAL");
+        var twin = request("GET", scope + "/twins/current", null, 200);
+        assertThat(twin.path("currentCash").asLong()).isEqualTo(balance);
+        var initial = request("GET", scope + "/baseline?twinVersion=" + initialVersion + "&include=monthly,daily", null, 200);
+        assertThat(initial.path("simulationReady").asBoolean()).isFalse();
+        var evidence = initial.path("forecastBasis").path("heldCardEvidence");
+        assertThat(evidence.size()).isEqualTo(2);
+        var month = YearMonth.from(today);
+        var payments = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < evidence.size(); i++) {
+            var item = evidence.get(i);
+            payments.add(Map.of("id", "held-" + i, "category", "OTHER", "amount", item.path("amount").asLong(),
+                    "dueDate", month.plusMonths(1).atDay(15).toString(), "state", "PENDING",
+                    "heldCardEvidenceKey", item.path("evidenceKey").asString(), "heldCardPaymentTreatment", "ADDITIONAL_OBLIGATION"));
+        }
+        // These are explicit test assumptions, not inferred operating costs or bank reconciliation.
+        var assumptions = new LinkedHashMap<String, Object>();
+        assumptions.put("schemaVersion", 1); assumptions.put("effectiveFrom", month.atDay(1).toString());
+        assumptions.put("effectiveTo", month.plusMonths(11).atEndOfMonth().toString());
+        assumptions.put("revenue", Map.of("sourceScope", "POS_ONLY", "acceptedPartialHistory", true, "seasonality", Map.of(),
+                "confirmedClosedDates", List.of(), "currentDay", Map.of("date", today.toString(), "remainingRevenue", 0)));
+        assumptions.put("costs", List.of()); assumptions.put("receipts", List.of(Map.of("id", "cash", "share", 1, "delayDays", 0, "feeRate", 0)));
+        assumptions.put("otherPayments", payments);
+        assumptions.put("confirmations", Map.of("operatingCosts", "NONE", "receipts", "CONFIRMED", "debtPayments", "NONE", "taxPayments", "NONE",
+                "otherPayments", "CONFIRMED", "cashScope", "CONFIRMED", "reconciliation", "CONFIRMED"));
+        assumptions.put("taxReserveAmount", 0);
+        var approved = request("PUT", scope + "/twins/current/assumptions", json.writeValueAsString(Map.of("userConfirmed", true, "baselineAssumptions", assumptions)),
+                200, "If-Match", Long.toString(initialVersion), "Idempotency-Key", UUID.randomUUID().toString());
+        long version = approved.path("twinVersion").asLong();
+        assertThat(version).isGreaterThan(initialVersion);
+        String frozenPath = scope + "/baseline?twinVersion=" + version + "&include=monthly,daily";
+        await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET", frozenPath, null, 200).path("calculation").path("status").asString()).isEqualTo("SUCCEEDED"));
+        var completed = request("GET", frozenPath, null, 200);
+        assertThat(completed.path("twinVersion").asLong()).isEqualTo(version);
+        assertThat(completed.path("simulationReady").asBoolean()).isTrue();
+        assertThat(completed.path("monthly").size()).isEqualTo(12);
+        assertThat(completed.path("forecastBasis").path("dataQuality").path("cashCoverage").asString()).isEqualTo("INCOMPLETE");
+        var provenance = completed.path("forecastBasis").path("dataProvenance");
+        assertThat(provenance.path("testDataBased").asBoolean()).isTrue();
+        assertThat(provenance.path("kinds").toString()).contains("TEST_FIXTURE", "EDUCATIONAL_PROVIDER");
+        assertThat(provenance.path("datasets").get(0).path("datasetVersion").asString()).isEqualTo("held-card-e2e-v1");
+        assertThat(provenance.path("datasets").get(0).path("manifestHash")).isEqualTo(fixture.path("provenance").path("manifestHash"));
+        for (int i = 0; i < 12; i++) {
+            var out = completed.path("monthly").get(i).path("cashOut");
+            assertThat(out.isIntegralNumber()).isTrue();
+            assertThat(out.asLong()).isEqualTo(i == 1 ? 30000 : 0);
+        }
+        assertThat(jdbc.queryForObject("select count(*) from simulation.baseline_calculation where business_id=? and twin_version=? and status='SUCCEEDED'", Long.class, business, version)).isEqualTo(1);
+        var storedResult = readStoredBaselineResult(version);
+        assertThat(storedResult.path("twinVersion").asLong()).isEqualTo(version);
+        assertThat(storedResult.path("monthly").size()).isEqualTo(12);
+        assertThat(storedResult.path("dataProvenance")).isEqualTo(provenance);
+        assertThat(storedResult.path("dataProvenance").path("testDataBased").asBoolean()).isTrue();
+        heldCardProvider.correctFirstPurchase();
+        syncSource(source);
+        assertThat(request("GET", businessPath + "/data-sources/" + source + "/held-card-transactions", null, 200).path("items").toString()).contains("13000");
+        assertThat(request("GET", frozenPath, null, 200)).isEqualTo(completed);
+        assertThat(readStoredBaselineResult(version)).isEqualTo(storedResult);
+        assertThat(jdbc.queryForObject("select sum(current_balance) from financial.financial_account where business_id=?", Long.class, business)).isEqualTo(balance);
+        for (String table : List.of("held_card_link", "held_card_transaction", "held_card_bill", "held_card_evidence_revision", "source_record")) {
+            for (String row : jdbc.queryForList("select to_jsonb(t)::text from financial." + table
+                    + " t where data_source_id=(select data_source_id from financial.data_source where public_id=?)", String.class, source))
+                assertNoProviderSecrets(row);
+        }
+        assertNoProviderSecrets(completed.toString());
+        assertNoProviderSecrets(storedResult.toString());
+        for (String module : ports.keySet()) assertNoProviderSecrets(Files.readString(output.resolve(module + ".log")));
+        System.out.println("HELD_CARD_LOCAL_E2E_VERIFIED provider=LOOPBACK_SYNTHETIC adapter=REAL importedRows=" + fixture.path("rows").asInt()
+                + " twinVersion=" + version + " months=12 cashCoverage=INCOMPLETE");
+    }
+
+    private JsonNode readStoredBaselineResult(long version) {
+        return json.readTree(jdbc.queryForObject("select result_json::text from simulation.baseline_calculation where business_id=? and store_id=? and twin_version=?",
+                String.class, business, store, version));
+    }
+    private static void assertNoProviderSecrets(String text) {
+        // Boolean assertions deliberately avoid echoing the inspected DB/log/HTTP text on failure.
+        for (String forbidden : List.of("1234567890123456", "synthetic-user-key", "\"cvc\"", "\"userKey\""))
+            assertThat(text.contains(forbidden)).as("Provider credential leaked beyond adapter boundary").isFalse();
+    }
+
+    private void syncSource(String source) throws Exception {
+        String path = "/api/v1/businesses/" + businessPublic + "/sync-jobs";
+        var accepted = request("POST", path, json.writeValueAsString(Map.of("syncType", "INITIAL", "dataSourceIds", List.of(source))),
+                202, "Idempotency-Key", UUID.randomUUID().toString());
+        String job = path + "/" + accepted.path("jobId").asString();
+        await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET", job, null, 200).path("status").asString()).isEqualTo("SUCCEEDED"));
+    }
+
+    private JsonNode importGeneratedPos(LocalDate today) throws Exception {
+        Path fixtureDir = Files.createTempDirectory(output, "pos-fixture-");
+        var builder = new ProcessBuilder("node", posGeneratorScript().toString(), "--as-of-date", today.toString(),
+                "--version", "held-card-e2e-v1", "--seed", "42", "--output-dir", fixtureDir.toString());
+        var inherited = new HashMap<>(builder.environment()); builder.environment().clear();
+        for (String name : List.of("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH"))
+            if (inherited.containsKey(name)) builder.environment().put(name, inherited.get(name));
+        builder.redirectErrorStream(true).redirectOutput(fixtureDir.resolve("generator-summary.json").toFile());
+        var generator = builder.start();
+        try {
+            assertThat(generator.waitFor(30, TimeUnit.SECONDS)).as("POS generator timeout").isTrue();
+            assertThat(generator.exitValue()).as("POS generator exit").isZero();
+        } finally { if (generator.isAlive()) generator.destroyForcibly(); }
+        var summary = json.readTree(Files.readString(fixtureDir.resolve("generator-summary.json")));
+        String boundary = "held-card-" + UUID.randomUUID();
+        String body = multipartField(boundary, "importType", "POS_STANDARD")
+                + multipartField(boundary, "platform", "POS_STANDARD")
+                + multipartField(boundary, "provenance", summary.path("provenance").toString())
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pos-fixture.csv\"\r\nContent-Type: text/csv\r\n\r\n"
+                + Files.readString(fixtureDir.resolve("pos-fixture.csv")) + "\r\n--" + boundary + "--\r\n";
+        var response = http.send(HttpRequest.newBuilder(URI.create(base("gateway-api") + scope + "/imports/validate"))
+                .timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + token)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as("POS validation HTTP status").isEqualTo(200);
+        var validation = json.readTree(response.body());
+        assertThat(validation.path("errorRows").asInt()).isZero();
+        assertThat(validation.path("validRows").asInt()).isEqualTo(summary.path("rows").asInt());
+        assertThat(validation.path("provenance")).isEqualTo(summary.path("provenance"));
+        var accepted = request("POST", scope + "/imports", json.writeValueAsString(Map.of("validationId", validation.path("validationId").asString(), "errorRowPolicy", "ABORT_ALL")),
+                202, "Idempotency-Key", UUID.randomUUID().toString());
+        String importId = awaitResult(accepted.path("jobId").asString());
+        var imported = request("GET", scope + "/imports/" + importId, null, 200);
+        assertThat(imported.path("status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(imported.path("appliedRows").asInt()).isEqualTo(summary.path("rows").asInt());
+        assertThat(imported.path("provenance")).isEqualTo(summary.path("provenance"));
+        return summary;
+    }
+    static Path posGeneratorScript() throws java.io.IOException {
+        // Node canonicalizes import.meta.url; match it when Gradle runs through a Windows junction.
+        return Path.of(System.getProperty("baseline.e2e.posGenerator")).toRealPath();
+    }
+    private static String multipartField(String boundary, String name, String value) {
+        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
+    }
+    private String storageEndpoint() { return "http://127.0.0.1:" + importStorage.getMappedPort(9000); }
 
     // S15P21A308-450 / TX-01~05: only source/job acceptance is a fixture because public SYNC is absent.
     // The production scheduler, adapter, normalization and persistence perform the entire ingestion.

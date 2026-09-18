@@ -82,9 +82,21 @@ public final class TwinResponses {
         LocalDate trainingFrom,LocalDate trainingThrough) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record ModelValidation(String model,List<ValidationFold> folds,
         BigDecimal mae,BigDecimal wape) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) public record ProvenanceDataset(String datasetVersion,String manifestHash) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) public record DataProvenance(List<String> kinds,boolean testDataBased,List<ProvenanceDataset> datasets) {
+        public static DataProvenance unknown(){return new DataProvenance(List.of("UNKNOWN"),false,List.of());}
+    }
+    @JsonIgnoreProperties(ignoreUnknown=true) public record HeldCardEvidence(String evidenceKey,String sourceId,String kind,long amount,
+        LocalDate date,String status,boolean billed,String paymentStatus) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record ForecastBasis(OffsetDateTime asOf,String baseMonth,String modelVersion,
         String assumptionVersion,TrainingPeriod trainingPeriod,String model,List<ModelValidation> validation,String selectionReason,
-        String sourceScope,DataQuality dataQuality,List<String> limitations) {}
+        String sourceScope,DataQuality dataQuality,List<String> limitations,DataProvenance dataProvenance,List<HeldCardEvidence> heldCardEvidence) {
+        public ForecastBasis(OffsetDateTime asOf,String baseMonth,String modelVersion,String assumptionVersion,TrainingPeriod trainingPeriod,String model,
+                List<ModelValidation> validation,String selectionReason,String sourceScope,DataQuality dataQuality,List<String> limitations) {
+            this(asOf,baseMonth,modelVersion,assumptionVersion,trainingPeriod,model,validation,selectionReason,sourceScope,dataQuality,limitations,DataProvenance.unknown(),List.of());
+        }
+        public ForecastBasis {dataProvenance=dataProvenance==null?DataProvenance.unknown():dataProvenance;heldCardEvidence=heldCardEvidence==null?List.of():List.copyOf(heldCardEvidence);}
+    }
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Summary(@Schema(nullable=true,types={"integer","null"}) Long endingBalance) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)

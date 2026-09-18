@@ -42,11 +42,12 @@ public class DeliveryImportGatewayController {
     public Validation validate(@PathVariable String businessId,@PathVariable String storeId,
         @Parameter(hidden=true) @RequestPart MultipartFile file,
         @Parameter(hidden=true) @RequestParam String importType,@Parameter(hidden=true) @RequestParam String platform,
+        @Parameter(hidden=true) @RequestParam(required=false) String provenance,
         @Parameter(hidden=true) HttpServletRequest request) {
         Scope scope=storeScope(request,businessId,storeId);
         if(!supportedPair(importType,platform))
             throw new BusinessException(ErrorCode.UNSUPPORTED_FILE_TYPE);
-        return client.validate(scope,file,importType,platform);
+        return client.validate(scope,file,importType,platform,provenance);
     }
     @Operation(summary="파일 Import 실행 (IMP-02)",description="영속 Job/Outbox 접수. 202 신규, 동일 키/요청 재조회는 200. Location은 실제 접수 Job이다.")
     @ApiResponses({@ApiResponse(responseCode="202",description="신규 접수",content=@Content(schema=@Schema(implementation=Acceptance.class))),

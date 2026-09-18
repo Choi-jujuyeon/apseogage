@@ -22,6 +22,9 @@ public final class ApprovedBaselineProjector {
     public ApprovedBaselineProjector(RevenueForecaster forecaster) { this.forecaster = Objects.requireNonNull(forecaster); }
 
     public ApprovedBaselineProjection project(BaselineInput input, ApprovedBaselineAssumptions assumptions) {
+        return project(input,assumptions,false);
+    }
+    public ApprovedBaselineProjection project(BaselineInput input, ApprovedBaselineAssumptions assumptions,boolean newlyApproved) {
         Objects.requireNonNull(input); Objects.requireNonNull(assumptions);
         LocalDate today = input.asOf().atZone(SEOUL).toLocalDate();
         YearMonth base = YearMonth.from(today);
@@ -49,15 +52,18 @@ public final class ApprovedBaselineProjector {
         blockers.addAll(accrualBlockers);
         var actual = uniqueActual(input.actualCash());
         var ledger = new LinkedHashMap<String, FutureCash>();
-        schedules(input, assumptions, actual, today, ledger, blockers);
+        var cardLinks=HeldCardPaymentLinks.resolve(input,assumptions,forecast.forecast(),newlyApproved,blockers);
+        schedules(input, assumptions, actual, today, ledger, blockers,cardLinks);
         receipts(forecast, assumptions, ledger, blockers);
         var monthlyCosts = new LinkedHashMap<YearMonth, CostMonth>();
         for (var month : forecast.forecast().months()) {
             money(month.revenue()); money(month.remainingRevenue());
-            monthlyCosts.put(month.month(), costs(month.month(), month.revenue(), costs, assumptions, today, ledger, blockers));
+            monthlyCosts.put(month.month(), costs(month.month(), month.revenue(), costs, assumptions, today, ledger, blockers,cardLinks));
         }
         boolean generatedCostPayment = costs.stream().anyMatch(c -> forecast.forecast().months().stream()
-                .anyMatch(m -> ledger.containsKey("cost:" + c.id() + ":" + m.month())));
+                .anyMatch(m -> ledger.containsKey("cost:" + c.id() + ":" + m.month())))
+                || assumptions.otherPayments().stream().anyMatch(p -> p.replacesCostOccurrence()!=null
+                    && cardLinks.acceptedPayments().contains(p.id()) && ledger.containsKey("payment:"+p.id()));
         boolean unexplainedOutflow = input.scheduledCash().stream().anyMatch(s -> "OUT".equals(s.direction())
                 && s.reconciliation() == Reconciliation.UNMATCHED && ledger.containsKey(s.sourceKey())
                 && assumptions.otherPayments().stream().noneMatch(p -> s.sourceKey().equals(p.replacesSourceKey())));
@@ -75,7 +81,7 @@ public final class ApprovedBaselineProjector {
         var oldBasis = observed.forecastBasis();
         var basis = new ForecastBasis(oldBasis.asOf(), oldBasis.baseMonth(), oldBasis.modelVersion(), "approved-schema-1",
                 oldBasis.trainingPeriod(), oldBasis.model(), oldBasis.validation(), oldBasis.selectionReason(), "POS_ONLY",
-                new DataQuality(input.revenueCoverage(), forecast.forecast().currentMonthComplete(), input.costCoverage(), input.cashCoverage()), List.copyOf(warnings));
+                new DataQuality(input.revenueCoverage(), forecast.forecast().currentMonthComplete(), input.costCoverage(), input.cashCoverage()), List.copyOf(warnings),input.dataProvenance(),input.heldCardEvidence());
         var monthly = new ArrayList<MonthlyBaseline>();
         var expenses = new ArrayList<OperatingExpense>();
         var profits = new ArrayList<Profitability>();
@@ -186,7 +192,7 @@ public final class ApprovedBaselineProjector {
     }
 
     private static void schedules(BaselineInput input, ApprovedBaselineAssumptions assumptions, Map<String, ActualCash> actual,
-            LocalDate today, Map<String, FutureCash> ledger, Set<String> blockers) {
+            LocalDate today, Map<String, FutureCash> ledger, Set<String> blockers,HeldCardPaymentLinks.Links cardLinks) {
         var schedules = new LinkedHashMap<String, ScheduledCash>();
         for (var row : input.scheduledCash()) {
             money(row.amount());
@@ -210,6 +216,7 @@ public final class ApprovedBaselineProjector {
             put(ledger, new FutureCash(row.sourceKey(), row.dueAt().atZone(SEOUL).toLocalDate(), row.direction(), row.amount(), "SCHEDULED"));
         }
         for (var payment : assumptions.otherPayments()) {
+            if(payment.heldCardEvidenceKey()!=null && !cardLinks.acceptedPayments().contains(payment.id())) continue;
             if (payment.state() == PaymentState.PAID) continue;
             if (payment.state() == PaymentState.UNKNOWN || payment.dueDate().isBefore(today)) {
                 blockers.add("UNRESOLVED_PAYMENT:" + payment.id()); continue;
@@ -248,7 +255,7 @@ public final class ApprovedBaselineProjector {
     }
 
     private static CostMonth costs(YearMonth month, long revenue, List<Cost> costs, ApprovedBaselineAssumptions a,
-            LocalDate today, Map<String, FutureCash> ledger, Set<String> blockers) {
+            LocalDate today, Map<String, FutureCash> ledger, Set<String> blockers,HeldCardPaymentLinks.Links cardLinks) {
         long fixed = 0, variable = 0;
         var included = new ArrayList<String>(); var excluded = new ArrayList<String>();
         boolean complete = true;
@@ -262,6 +269,7 @@ public final class ApprovedBaselineProjector {
             long amount = c.driver() == Driver.FIXED ? c.amount() : won(BigDecimal.valueOf(revenue).multiply(c.rate()));
             if (c.driver() == Driver.FIXED) fixed = add(fixed, amount); else variable = add(variable, amount);
             if (c.cashTreatment() == CashTreatment.WITHHELD_FROM_REVENUE) { withheld = withheld.add(c.rate()); continue; }
+            if(cardLinks.replacedOccurrences().contains("cost:"+c.id()+":"+month)) continue;
             YearMonth dueMonth = month.plusMonths(c.paymentMonthOffset());
             LocalDate due = dueMonth.atDay(Math.min(c.paymentDay(), dueMonth.lengthOfMonth()));
             if (month.equals(YearMonth.from(today))) {

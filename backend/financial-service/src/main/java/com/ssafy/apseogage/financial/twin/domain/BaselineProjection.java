@@ -26,8 +26,17 @@ public record BaselineProjection(ForecastBasis forecastBasis, List<MonthlyBaseli
     }
     public record ForecastBasis(Instant asOf, String baseMonth, String modelVersion, String assumptionVersion,
             TrainingPeriod trainingPeriod, String model, List<RevenueForecaster.ModelValidation> validation,
-            String selectionReason, String sourceScope, DataQuality dataQuality, List<String> limitations) {
-        public ForecastBasis { validation = List.copyOf(validation); limitations = List.copyOf(limitations); }
+            String selectionReason, String sourceScope, DataQuality dataQuality, List<String> limitations,
+            DataProvenance dataProvenance,List<HeldCardEvidence> heldCardEvidence) {
+        public ForecastBasis(Instant asOf,String baseMonth,String modelVersion,String assumptionVersion,TrainingPeriod trainingPeriod,String model,
+                List<RevenueForecaster.ModelValidation> validation,String selectionReason,String sourceScope,DataQuality dataQuality,List<String> limitations) {
+            this(asOf,baseMonth,modelVersion,assumptionVersion,trainingPeriod,model,validation,selectionReason,sourceScope,dataQuality,limitations,DataProvenance.unknown(),List.of());
+        }
+        public ForecastBasis {
+            validation = List.copyOf(validation); limitations = List.copyOf(limitations);
+            dataProvenance=dataProvenance==null?DataProvenance.unknown():dataProvenance;
+            heldCardEvidence=heldCardEvidence==null?List.of():List.copyOf(heldCardEvidence);
+        }
     }
     public record TrainingPeriod(LocalDate from, LocalDate through) {}
     public record DataQuality(Coverage revenueCoverage, boolean currentMonthComplete, Coverage costCoverage, Coverage cashCoverage) {}

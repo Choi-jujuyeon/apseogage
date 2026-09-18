@@ -21,7 +21,7 @@ public final class BaselineAssembler {
                 assumptionVersion(input),
                 new TrainingPeriod(revenue.trainingFrom(), revenue.trainingThrough()), revenue.model(), revenue.validation(),
                 revenue.selectionReason(), input.storeId() == null ? "BUSINESS_ALL_OBSERVED_POS" : "STORE_AND_SHARED_OBSERVED_POS",
-                new DataQuality(input.revenueCoverage(), revenue.currentMonthComplete(), input.costCoverage(), input.cashCoverage()), List.copyOf(limitations));
+                new DataQuality(input.revenueCoverage(), revenue.currentMonthComplete(), input.costCoverage(), input.cashCoverage()), List.copyOf(limitations),input.dataProvenance(),input.heldCardEvidence());
         var diagnostic = diagnostic(input, base);
         var months = new ArrayList<MonthlyBaseline>();
         var denominator = new ArrayList<OperatingExpense>();

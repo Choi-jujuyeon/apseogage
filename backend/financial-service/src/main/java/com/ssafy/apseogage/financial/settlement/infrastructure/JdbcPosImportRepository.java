@@ -78,6 +78,24 @@ public class JdbcPosImportRepository {
 	}
 
 	public record DailyKey(LocalDate date, String method) {}
+    /** A cross-file duplicate must retain its original lineage, particularly synthetic observations. */
+    public void requireCompatibleOrigins(long business,long store,List<ParsedRow> rows,
+            com.ssafy.apseogage.financial.importfile.domain.ImportProvenance incoming) {
+        var keys=rows.stream().map(r->key(r.value())).distinct().toList();
+        for(int start=0;start<keys.size();start+=250) {
+            var batch=keys.subList(start,Math.min(start+250,keys.size()));
+            var args=new ArrayList<Object>();args.add(business);args.add(store);
+            for(var key:batch){args.add(key.date());args.add(key.method());}
+            String tuples=String.join(",",Collections.nCopies(batch.size(),"(?,?)"));
+            var origins=jdbc.query("""
+                SELECT COALESCE(f.provenance_kind,'UNKNOWN'),f.dataset_version,f.manifest_hash
+                FROM financial.pos_daily_sales p LEFT JOIN financial.source_record s ON s.source_record_id=p.source_record_id
+                LEFT JOIN financial.import_file f ON f.import_file_id=s.import_file_id AND f.business_id=p.business_id AND f.store_id=p.store_id
+                WHERE p.business_id=? AND p.store_id=? AND (p.sales_date,p.payment_method) IN (
+                """+tuples+")",(rs,n)->new com.ssafy.apseogage.financial.importfile.domain.ImportProvenance(rs.getString(1),rs.getString(2),rs.getString(3)),args.toArray());
+            if(origins.stream().anyMatch(origin->!origin.canShareObservation(incoming)))throw conflict();
+        }
+    }
 	public record Values(long gross, long cancel, long refund, long net, int orders, boolean businessDay) {}
 	public static DailyKey key(NormalizedPosDailySales row) { return new DailyKey(row.salesDate(),row.paymentMethod().name()); }
 	public static Values values(NormalizedPosDailySales row) { return new Values(row.grossSalesAmount(),row.cancelAmount(),row.refundAmount(),row.netSalesAmount(),row.orderCount(),row.businessDay()); }

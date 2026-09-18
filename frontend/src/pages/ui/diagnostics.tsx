@@ -1178,6 +1178,10 @@ const NOT_WIRED = {
                 <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="sales" renderLine={props => <Line {...props} />} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
+              <Head title="보유 카드" note="승인·청구는 현금 출금이나 정산 매출이 아니에요." />
+              <span role="group" aria-label="보유 카드" style={{ display: 'flex', flexDirection: 'column' }}>
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="held-cards" renderLine={props => <Line {...props} />} />
+              </span>
             </span>
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

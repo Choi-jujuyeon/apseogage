@@ -12,7 +12,12 @@ public final class ImportViews {
     public record ColumnCheck(List<String> missingColumns, List<String> unknownColumns) {}
     public record DuplicateCheck(int duplicatedRows, boolean crossFileIdentityVerified) {}
     public record Validation(String validationId, String importType, String fileName, int totalRows, int validRows,
-        int errorRows, ColumnCheck columnCheck, List<RowError> errors, DuplicateCheck duplicateCheck, OffsetDateTime expiresAt) {}
+        int errorRows, ColumnCheck columnCheck, List<RowError> errors, DuplicateCheck duplicateCheck, OffsetDateTime expiresAt, ImportProvenance provenance) {
+        public Validation(String validationId,String importType,String fileName,int totalRows,int validRows,int errorRows,ColumnCheck columnCheck,List<RowError> errors,DuplicateCheck duplicateCheck,OffsetDateTime expiresAt) {
+            this(validationId,importType,fileName,totalRows,validRows,errorRows,columnCheck,errors,duplicateCheck,expiresAt,ImportProvenance.unknown());
+        }
+        public Validation { provenance=provenance==null?ImportProvenance.unknown():provenance; }
+    }
     public record Acceptance(String jobId, String type, String status, @JsonIgnore boolean replay) {}
     public record RetryAcceptance(String jobId, String retriedFromJobId, String type, String status, @JsonIgnore boolean replay) {}
     public record PrivateJob<T>(long storeId, T job) {}
@@ -20,7 +25,12 @@ public final class ImportViews {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Result(String importId, String importType, String status, int appliedRows, int skippedRows,
         int duplicatedRows, int createdEvents, String cashFlowStatus, LocalDate periodFrom, LocalDate periodTo,
-        String fileName, OffsetDateTime processedAt, List<Warning> warnings) {}
+        String fileName, OffsetDateTime processedAt, List<Warning> warnings, ImportProvenance provenance) {
+        public Result(String importId,String importType,String status,int appliedRows,int skippedRows,int duplicatedRows,int createdEvents,String cashFlowStatus,LocalDate periodFrom,LocalDate periodTo,String fileName,OffsetDateTime processedAt,List<Warning> warnings) {
+            this(importId,importType,status,appliedRows,skippedRows,duplicatedRows,createdEvents,cashFlowStatus,periodFrom,periodTo,fileName,processedAt,warnings,ImportProvenance.unknown());
+        }
+        public Result { provenance=provenance==null?ImportProvenance.unknown():provenance; }
+    }
     public record ResultRef(String type, String id) {}
     public record JobError(String code, String message) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)

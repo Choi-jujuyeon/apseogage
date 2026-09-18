@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { AssumptionDraft, CostDraft, PaymentDraft, ReceiptDraft } from './assumptions'
-import type { Twin } from './model'
+import type { Twin, FrozenHeldCardEvidence } from './model'
 import styles from './twin.module.css'
 
 export function Field({
@@ -210,11 +210,15 @@ export function PaymentFields({
   update,
   remove,
   twin,
+  evidence = [],
+  costs = [],
 }: {
   payment: PaymentDraft
   update: (p: PaymentDraft) => void
   remove: () => void
   twin: Twin
+  evidence?: FrozenHeldCardEvidence[]
+  costs?: CostDraft[]
 }) {
   return (
     <fieldset className={styles.entry}>
@@ -276,6 +280,26 @@ export function PaymentFields({
             : []),
         ]}
       />
+      <Choice label="보유 카드 근거" value={payment.heldCardEvidenceKey ?? ''}
+        onChange={heldCardEvidenceKey => update({ ...payment, heldCardEvidenceKey: heldCardEvidenceKey || null, heldCardPaymentTreatment: undefined, replacesCostOccurrence: null })}
+        options={[
+          ['', '연결 안 함'],
+          ...evidence.filter(row => row.paymentStatus === 'UNPAID' && (row.kind === 'BILL' || (!row.billed && row.status === 'APPROVED')))
+            .map(row => [row.evidenceKey, `${row.kind === 'BILL' ? '청구' : '승인'} · ${row.date} · ${row.amount.toLocaleString('ko-KR')}원`] as [string, string]),
+        ]} />
+      {payment.heldCardEvidenceKey && <>
+        <Choice label="보유 카드 처리 방식" value={payment.heldCardPaymentTreatment ?? ''}
+          onChange={value => update({ ...payment, heldCardPaymentTreatment: value === 'REPLACES_COST_OCCURRENCE' || value === 'ADDITIONAL_OBLIGATION' ? value : undefined, replacesCostOccurrence: null })}
+          options={[[ '', '처리 방식 선택' ], [ 'REPLACES_COST_OCCURRENCE', '승인한 운영 비용의 한 달 지급 대체' ], [ 'ADDITIONAL_OBLIGATION', '별도 추가 의무로 확인' ]]} />
+        {payment.heldCardPaymentTreatment === 'REPLACES_COST_OCCURRENCE' && <>
+          <Choice label="대체할 운영 비용" value={payment.replacesCostOccurrence?.costId ?? ''}
+            onChange={costId => update({ ...payment, replacesCostOccurrence: costId ? { costId, accrualMonth: payment.replacesCostOccurrence?.accrualMonth ?? '' } : null })}
+            options={[[ '', '운영 비용 선택' ], ...costs.map(cost => [cost.id, `${cost.category ?? '운영 비용'} · ${cost.amount || '금액 미입력'}원`] as [string, string])]} />
+          <Field label="운영 비용 발생 월" type="month" value={payment.replacesCostOccurrence?.accrualMonth ?? ''}
+            onChange={accrualMonth => update({ ...payment, replacesCostOccurrence: { costId: payment.replacesCostOccurrence?.costId ?? '', accrualMonth } })} />
+        </>}
+        <p>지급 예정일은 직접 확인해 입력해야 해요. 은행 출금 대사는 자동으로 확정되지 않아요.</p>
+      </>}
       <button type="button" className={styles.retry} onClick={remove}>
         지급 일정 삭제
       </button>
