@@ -39,6 +39,7 @@ export {
 	type RippleSideInput,
 } from './effectForm'
 export {
+	baselineRevenueManWon,
 	basisAmount,
 	readRippleBasis,
 	resolveRipple,

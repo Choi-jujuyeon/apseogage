@@ -25,6 +25,11 @@ interface Props {
   twinVersion?: number
   simulationReady?: boolean
   months: string[]
+  /**
+   * 기본 예상 12개월 매출(만원). 확인하지 못했으면 `null` 이며, 화면은 그때 금액을 만들지 않는다
+   * (`S15P21A308-459` · `FR-TWIN-008`).
+   */
+  revenue?: number[] | null
 }
 export function LiveScenarioEditor(props: Props) {
   return <ScopedEditor key={JSON.stringify(props.scope)} {...props} />
@@ -35,6 +40,7 @@ function ScopedEditor({
   scope,
   twinVersion,
   months: currentMonths,
+  revenue,
   simulationReady = true,
 }: Props) {
   const state = useLiveScenario(scope, twinVersion, true)
@@ -307,6 +313,8 @@ function ScopedEditor({
     content = (
       <prototypeWindow.SimType
         live
+        liveMonths={months}
+        liveRevenue={revenue ?? null}
         saving={state.busy}
         value={
           policyInput?.version === doc.scenarioVersion

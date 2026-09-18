@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+	baselineRevenueManWon,
 	basisAmount,
 	readRippleBasis,
 	resolveRipple,
@@ -165,5 +166,41 @@ describe('화면에 근거를 함께 준다', () => {
 		expect(r.basisWon).toBeNull()
 		expect(r.amountWon).toBeNull()
 		expect(r.twinVersion).toBe(18)
+	})
+})
+
+/**
+ * 유형 정하기 화면의 '그 달 예상 매출' (`S15P21A308-459`).
+ *
+ * 이 값으로 평균·가장 적은 달·가장 많은 달을 말하므로, 일부만 확인된 상태에서 셋을 계산하면
+ * 표본이 다른 값을 같은 이름으로 부르게 된다 (`FR-TWIN-008`).
+ */
+describe('기본 예상 매출을 만원으로 내준다 (FR-SCN-027 · BR-046)', () => {
+	it('12개월이 모두 확인되면 만원 배열이다', () => {
+		const manWon = baselineRevenueManWon(readRippleBasis(baseline()))
+		expect(manWon).toHaveLength(12)
+		expect(manWon!.every((v) => v === 1000)).toBe(true)
+	})
+
+	it('원 → 만원 환산을 여기서만 한다 — 반올림 기준이 roundHalfUp 이다', () => {
+		const monthly = Array.from({ length: 12 }, (_, i) => ({
+			month: `2026-${String(i + 1).padStart(2, '0')}`,
+			revenue: 12_345_000,
+			cost: 0,
+			dataStatus: { revenue: 'AVAILABLE', cost: 'AVAILABLE', cash: 'AVAILABLE' },
+		}))
+		expect(baselineRevenueManWon(readRippleBasis(baseline({ monthly } as never)))![0]).toBe(1235)
+	})
+
+	it('한 달이라도 확인되지 않으면 통째로 null 이다 — 0 으로 채우지 않는다', () => {
+		const monthly = baseline().monthly!.map((row, i) =>
+			i === 3 ? { ...row, dataStatus: { ...row.dataStatus, revenue: 'INCOMPLETE' } } : row,
+		)
+		expect(baselineRevenueManWon(readRippleBasis(baseline({ monthly } as never)))).toBeNull()
+	})
+
+	it('기준 자체가 없으면 null 이다', () => {
+		expect(baselineRevenueManWon(null)).toBeNull()
+		expect(baselineRevenueManWon(readRippleBasis(null))).toBeNull()
 	})
 })

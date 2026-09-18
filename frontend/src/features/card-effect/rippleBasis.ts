@@ -1,4 +1,5 @@
 import type { components } from '@/shared/api'
+import { WON_PER_MAN } from '@/shared/lib/money'
 
 /**
  * 나비효과 비율의 **분모**를 기본 예상에서 읽는다.
@@ -146,4 +147,27 @@ export function resolveRipple(
 		amountWon: rippleAmount(basisWon, ratePercent),
 		twinVersion: basis?.twinVersion ?? null,
 	}
+}
+
+/**
+ * 기본 예상 12개월 매출을 **화면 단위(만원)** 로 바꾼다.
+ *
+ * <h2>왜 전부 아니면 아무것도 아닌가</h2>
+ * 유형 정하기 화면은 이 값으로 평균·가장 적은 달·가장 많은 달을 말한다. 12개월 중 일부만
+ * 확인된 상태에서 그 셋을 계산하면 **표본이 다른 값을 같은 이름으로 부르게 된다**
+ * (`FR-TWIN-008`). `readRippleBasis` 가 이미 "12개월이 갖춰지지 않으면 `null`" 이라는 같은
+ * 판단을 하므로 규칙을 하나로 유지한다.
+ *
+ * <p>원 → 만원 환산은 **여기 한 곳**에서만 한다. 화면에서 다시 나누면 1만배가 어긋난다.
+ *
+ * @returns 12개월이 모두 확인됐을 때만 만원 배열. 하나라도 모르면 `null` 이며 `0` 으로 채우지 않는다
+ */
+export function baselineRevenueManWon(basis: RippleBasis | null | undefined): number[] | null {
+	if (!basis || basis.months.length !== MONTHS) return null
+	const manWon: number[] = []
+	for (const month of basis.months) {
+		if (month.revenue == null) return null
+		manWon.push(roundHalfUp(month.revenue / WON_PER_MAN))
+	}
+	return manWon
 }
