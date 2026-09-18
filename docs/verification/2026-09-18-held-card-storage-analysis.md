@@ -217,3 +217,38 @@ Task4 런타임 결함 보정은 DS-02 구현 지침에 기존 FR-DATA-024의 �
 - 위 수치는 앞선 검증과 중복되므로 총합으로 제시하지 않는다. 전체 프로젝트 테스트나 공유 배포 성공을 뜻하지 않는다.
 - 두 보정의 독립 범위 리뷰는 명세/품질 모두 통과했으며 추가 중요 지적은 없었다.
   컨트롤러가 실제 생성 문서의 계좌/카드 `$ref`와 각 속성, 최종 XML 및 `git diff --check`도 확인했다.
+
+## Develop 병합 후 발행 전 재검증 — 2026-09-19
+
+사용자가 이번 작업의 Jira 번호 생략 예외와 커밋·푸시를 승인했다. Jira 이슈는 생성하지 않았고
+가짜 번호를 사용하지 않았다. `feature/be-held-card-storage-analysis`에서 구현을 `73490a69`로
+보존한 뒤 최신 확인 Develop `f3fdce90`을 `a7fff663`으로 병합했다. 충돌은 없었으며 양쪽
+CURRENT_STATE 기록을 보존했다. 고정 아키텍처와 기존 사용자 작업은 수정하지 않았다.
+
+- JDK21/Gradle8.14.4, `--offline --no-daemon --rerun-tasks`로 관련 회귀와 서비스4개 bootJar를
+  재실행했다. **3분25초 성공**, XML 기준 Financial204·Gateway24·Simulation2·Auth20 =
+  **250건, 실패/오류/skip0**. V28/V29와 실제 PostgreSQL Testcontainers, 신규 감사 로그의
+  DB·오류 마스킹 검증을 포함한다. 전체 Backend suite는 아니다.
+- Financial 필터: `*HeldCard*`, `*CardTokensTest`, `*SsafyHeldCardAdapterTest`, `*ImportProvenanceTest`,
+  `*BaselineProvenanceTest`, `*FinancialAccountOwnershipPropagationTest`, `*SyncJobWorkerTest`,
+  `*FlywayMigrationTest`, `*RecurringPatternStorageMigrationTest`, `*PosFileImportTransactionTest`,
+  `*TwinBaselineIntegrationTest`, `*ApprovedBaselineStorageTest`.
+- Gateway 필터: `*OpenApiSpecTest`, `*HeldCardGatewayControllerTest`, `*BankAccountGatewayControllerTest`,
+  `*DeliveryImportGatewayTest`. Simulation: `*BaselineProvenanceSerializationTest`.
+  Auth: `*Audit*Test`, `*ErrorResponseMaskingTest`.
+- FE `tsc -b`, 관련7파일 Vitest **144건/실패0 (27.95초)**, Vite build **1.88초 성공**.
+  테스트 경로는 connection-flow, mypage-data-sources, held-cards, importfile, twin,
+  TwinAssumptionsDialog, assumptions이며 `--maxWorkers=2`로 실행했다. 기존500kB 번들 경고 유지.
+- Node provision/pos-fixture **17건 통과**. 새 OpenAPI로 schema.d.ts를 재생성했으며 Git 차이0.
+- 범위139파일의 명시적 경로 staging과 비밀키 패턴 확인, `git diff --check`를 수행했다.
+  실제 환경 파일·개인키·원본 금융 journal·로컬 하네스·빌드 결과는 커밋하지 않았다.
+
+교육용 제공자 준비와 로컬 합성 제공자 E2E는 구분하며 공유 환경 배포·실제 청구/출금 대사·
+원격 CI·MR 승인/병합은 이번 검증 결과에 포함하지 않는다.
+
+병합본의 `:financial-service:baselineE2e -PheldCardE2e=true --offline --no-daemon`도
+**1분57초 성공**했다. 공개 계좌 소유 확인·연결·수집→카드 연결/수집/저장 재조회→POS768행 일반
+Import→Twin2→Simulation12개월을 다시 통과했다. 카드 정정·재수집 후 동결 결과 불변과
+cashCoverage INCOMPLETE 유지도 확인했다. 출력은
+`HELD_CARD_LOCAL_E2E_VERIFIED provider=LOOPBACK_SYNTHETIC adapter=REAL importedRows=768 twinVersion=2 months=12 cashCoverage=INCOMPLETE`다.
+이번 재실행에는 별도 브라우저 hold/화면 재검증을 추가하지 않았다.
