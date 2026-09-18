@@ -65,6 +65,8 @@ class LocalAuthServiceTest {
 	private UserIdentityService userIdentityService;
 	@Mock
 	private LoginAttemptLimiter loginAttemptLimiter;
+	@Mock
+	private com.ssafy.apseogage.auth.audit.application.AuditRecorder auditRecorder;
 
 	private LocalAuthService service;
 
@@ -81,11 +83,13 @@ class LocalAuthServiceTest {
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
 				org.mockito.Mockito.mock(
 						com.ssafy.apseogage.auth.business.application.PermissionCacheWriter.class),
+				auditRecorder,
 				new SessionConfiguration.RefreshTokenTtl(RefreshToken.DEFAULT_TIME_TO_LIVE), clock);
 		service = new LocalAuthService(
 				userRepository, identityRepository, passwordEncoder, sessionService,
 				signupIdempotencyRepository, entityManager,
-				identityVerificationService, userIdentityService, loginAttemptLimiter, clock);
+				identityVerificationService, userIdentityService, loginAttemptLimiter,
+				auditRecorder, clock);
 	}
 
 	@Test
@@ -182,6 +186,54 @@ class LocalAuthServiceTest {
 
 		verify(loginAttemptLimiter).reset("owner@example.com");
 		verify(loginAttemptLimiter, never()).recordFailure(anyString());
+	}
+
+	@Test
+	@DisplayName("로그인 성공을 감사 기록에 남긴다 — 대상은 공개 사용자 ID 다")
+	void recordsSuccessfulLogin() {
+		AppUser user = AppUser.register("owner@example.com", "김사장", NOW);
+		AuthIdentity identity = AuthIdentity.local(user, "owner@example.com", "bcrypt-hash", NOW);
+		givenLoginIdentity(user, identity);
+		when(passwordEncoder.matches(RAW_PASSWORD, "bcrypt-hash")).thenReturn(true);
+
+		service.login("owner@example.com", RAW_PASSWORD);
+
+		verify(auditRecorder).record(
+				com.ssafy.apseogage.auth.audit.domain.AuditAction.LOGIN_SUCCEEDED,
+				user.publicId().value(), user.internalId());
+	}
+
+	/**
+	 * 실패야말로 남아야 한다 — 무차별 대입은 실패 기록으로만 보인다.
+	 *
+	 * <p>대상은 <b>마스킹한 이메일</b>이다. 원문을 넣으면 감사 로그 자체가 유출 대상이
+	 * 되고 (NFR-008), 시도마다 값이 달라지면 같은 계정에 대한 반복을 묶을 수 없다.
+	 */
+	@Test
+	@DisplayName("없는 이메일로 로그인 실패해도 마스킹한 대상으로 감사 기록을 남긴다")
+	void recordsFailedLoginForUnknownEmail() {
+		when(identityRepository.findUserPublicIdByProviderAndProviderUserId(
+				AuthProvider.LOCAL, "ghost@example.com")).thenReturn(Optional.empty());
+		when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
+
+		assertThatThrownBy(() -> service.login("ghost@example.com", RAW_PASSWORD))
+				.isInstanceOf(BusinessException.class);
+
+		verify(auditRecorder).record(
+				com.ssafy.apseogage.auth.audit.domain.AuditAction.LOGIN_FAILED,
+				"gho***@example.com", null);
+	}
+
+	@Test
+	@DisplayName("형식조차 아닌 값으로 시도해도 감사 기록은 남는다")
+	void recordsFailedLoginForMalformedEmail() {
+		when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
+
+		assertThatThrownBy(() -> service.login("not-an-email", RAW_PASSWORD))
+				.isInstanceOf(BusinessException.class);
+
+		verify(auditRecorder).record(
+				com.ssafy.apseogage.auth.audit.domain.AuditAction.LOGIN_FAILED, "unknown", null);
 	}
 
 	@Test
