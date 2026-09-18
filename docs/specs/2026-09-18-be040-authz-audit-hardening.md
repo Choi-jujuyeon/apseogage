@@ -167,7 +167,14 @@ MDC 에 `requestId` 는 있으나 `userId` 가 없다. 사고 추적 시 "누가
 2. G1 — D1 의 세션 무효화 시각 (Flyway · Auth · `AUTH-I01` · 권한 캐시 payload · Gateway 검증)
 3. G3 — 죽은 무스코핑 `RecurringPatternRepository.findByPublicId(String)` 삭제
 4. G4 — 공격 시나리오 테스트 (ID 추측 · 전환 경합 · IDOR · 로그아웃 후 접근)
-5. G5 — ArchUnit 규칙 2건: (a) businessId 를 받는 Gateway Controller 는 `access(...)` 를 호출한다 (b) 사업장 자원 Repository 는 스코핑 없는 `findById` 를 물려받지 않는다
+5. G5 — ArchUnit 규칙 1건: businessId 를 경로에 받는 Gateway Controller 는 `UserPermissions.access(...)` 를 호출한다
+
+   **Repository 쪽 규칙은 넣지 않는다.** 처음에는 "스코핑 없는 조회를 금지" 를 함께 세우려 했으나,
+   기계적 규칙이 *사용자가 URL 로 준 id* 와 *워커가 Kafka 메시지에서 받은 id* 를 구분하지 못한다.
+   전자만 위험한데 후자도 같이 걸린다 (`SimulationJobRepository.findByPublicId` 가 그 예다).
+   금지하려면 13개 Repository 가 `JpaRepository` 상속을 버리거나 예외 표식을 달아야 하는데,
+   §G3 조사에서 **실제로 뚫리는 곳이 없음을 확인했다.** 없는 위험에 장치를 먼저 만들지 않는다
+   (CLAUDE.md §8). 대신 죽은 무스코핑 메서드를 지우고(§4), 그 자리에 왜 두지 않는지 주석을 남긴다.
 6. G6 — 죽은 `gateway/ownership/` 정리, README 의 폐기된 키 형식 삭제
 
 **S15P21A308-357 (BE-040-2)** — 356 머지 후

@@ -13,13 +13,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface RecurringPatternRepository extends JpaRepository<RecurringPatternEntity, Long> {
 
-	/**
-	 * 공개 식별자로 찾는다.
-	 *
-	 * <p>{@code REC-02}·{@code REC-03} 이 후보를 가리키는 방법이다. 내부 PK 를 URL 에
-	 * 노출하지 않는다 (API 공통규약 §5).
-	 */
-	Optional<RecurringPatternEntity> findByPublicId(String publicId);
+	// businessId 없이 publicId 로만 찾는 메서드를 두지 않는다 (BE-040-1).
+	// 호출자가 읽은 뒤에 소유를 확인하는 순서가 되어, 아래 findByPublicIdForUpdate 의
+	// javadoc 이 막으려는 것과 같은 구멍이 난다. 조회 조건에 businessId 를 넣는다.
 
 	/**
 	 * 쓰기 전에 잠그고 찾는다 ({@code REC-02} · {@code REC-03}).

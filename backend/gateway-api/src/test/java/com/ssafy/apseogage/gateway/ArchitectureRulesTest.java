@@ -1,13 +1,22 @@
 package com.ssafy.apseogage.gateway;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 아키텍처 규칙을 <b>테스트로</b> 강제한다.
@@ -66,6 +75,53 @@ class ArchitectureRulesTest {
 						데이터가 필요하면 Internal REST · Kafka Event · Snapshot Contract 를 쓴다 (CLAUDE.md 6).""");
 
 		rule.check(classes);
+	}
+
+	// ────────────────────────────────────────────────────────────
+	// Ownership (BE-040-1 · NFR-007)
+
+	/**
+	 * 판정이 Controller 마다 복붙된 private {@code scope()} 에 흩어져 있다.
+	 * 새 Controller 가 하나 빠뜨려도 컴파일도 테스트도 통과하고, 그 경로만 조용히 열린다.
+	 * 사람이 리뷰에서 잡아야 하는 규칙을 여기로 옮긴다.
+	 */
+	@Test
+	@DisplayName("businessId 를 경로에 받는 Controller 는 Ownership 을 판정한다")
+	void businessScopedControllersMustCheckOwnership() {
+		ArchRule rule = classes()
+				.that(new DescribedPredicate<JavaClass>("businessId 를 경로에 받는 Controller") {
+					@Override
+					public boolean test(JavaClass clazz) {
+						return clazz.isAnnotatedWith(RestController.class)
+								&& classLevelPath(clazz).contains("{businessId}");
+					}
+				})
+				.should(new ArchCondition<JavaClass>(
+						"UserPermissions.access(businessId) 로 접근 권한을 확인한다") {
+					@Override
+					public void check(JavaClass clazz, ConditionEvents events) {
+						boolean checks = clazz.getMethodCallsFromSelf().stream()
+								.anyMatch(call -> "access".equals(call.getName())
+										&& call.getTargetOwner().isAssignableTo(UserPermissions.class));
+						if (!checks) {
+							events.add(SimpleConditionEvent.violated(clazz, clazz.getName()
+									+ " 가 businessId 를 받으면서 UserPermissions.access 를 부르지 않는다"));
+						}
+					}
+				})
+				.because("""
+						Gateway 가 유일한 Ownership 판정 지점이다 (NFR-011). 여기를 빠뜨리면 \
+						남의 businessId 를 URL 에 넣은 요청이 그대로 도메인 서비스로 내려간다.""");
+
+		rule.check(classes);
+	}
+
+	/** 클래스 레벨 {@code @RequestMapping} 의 경로. 없으면 빈 문자열이다. */
+	private static String classLevelPath(JavaClass clazz) {
+		if (!clazz.isAnnotatedWith(RequestMapping.class)) {
+			return "";
+		}
+		return String.join(",", clazz.getAnnotationOfType(RequestMapping.class).value());
 	}
 
 }
