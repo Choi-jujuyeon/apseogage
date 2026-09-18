@@ -96,6 +96,11 @@ GET /api/v1/businesses/{businessId}/data-sources
 | analysisReadiness.confidenceLevel | 분석 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `MEDIUM` |
 | analysisReadiness.reason | 신뢰 수준 근거 | String | O | `계좌 거래는 약 1년을 확보했고 그 이전 자료는 제공되지 않습니다. 배달 정산 자료도 없습니다.` |
 
+2026-09-18 · S15P21A308-234 / BE-004: 기존 MOCK 소스의 `seedVersion`이 없거나 공백이면
+DB 행은 보존하고 목록·분석 준비도에서 제외한다. 기존 계약 밖 소스 처리처럼
+`analysisReadiness.missing`에 `표시할 수 없는 소스 N건`을 알리고 DS-03 상세는 404로 처리한다.
+임의 버전이나 REAL로 바꾸지 않으며 한 소스의 불완전한 자료가 정상 목록 전체를 막지 않게 한다.
+
 아래 예시는 수집 기준일 2026-09-05, 하한 2023-09-05인 최대 36개월 요청의 부분 확보 결과다. `collectionGaps`는 실제로 확인한 제공 제한·실패 구간이며 정상 무거래 날짜를 누락으로 판정하지 않는다. POS 설치·소유 매칭과 보유 카드 계약 차단은 [연결 기준](../connection-flow-review.md)을 따른다.
 
 ```json
@@ -246,6 +251,7 @@ POST /api/v1/businesses/{businessId}/data-sources
 | type | 소스 유형. `BANK_ACCOUNT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
 | provider | 제공자. `SSAFY_FINANCE` \| `MOCK` | String | O | `SSAFY_FINANCE` |
+| seedVersion | 기존 요청 DTO의 합성 Seed 버전. MOCK 연결에서 누락·빈 문자열·공백이면 `400 VALIDATION_ERROR`; REAL에서는 저장하지 않음 | String | △ (`MOCK`일 때 O) | `1.1.0` |
 | ownershipVerificationId | `DS-08`에서 `VERIFIED`가 되었고 아직 만료·사용되지 않은 계좌 소유 확인 ID | String | △ (`BANK_ACCOUNT`일 때 O) | `av_01JT9K3M2Q8X` |
 | authorizationCode | 대출 제공자 인가 코드. **비밀번호·API Key 원문 전달 금지** | String | △ (`LOAN`·`REAL`일 때 O) | `AC_9f2a...` |
 

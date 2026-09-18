@@ -115,6 +115,13 @@ public class DataSourceAssembler {
 		List<LoanAccountEntity> loans = rows.loansBySource(id);
 
 		AdapterExposure adapter = AdapterExposure.of(source.mock(), providerOf(source));
+		if (adapter == AdapterExposure.MOCK
+				&& (source.seedVersion() == null || source.seedVersion().isBlank())) {
+			// DS-01/03 require a known Seed version for MOCK. Preserve the row, but
+			// report it through the existing excluded-source readiness notice.
+			log.warn("Seed 버전이 없는 MOCK 소스를 목록에서 제외한다. publicId={}", source.publicId());
+			return Optional.empty();
+		}
 		FinancialAccountEntity account = accounts.isEmpty() ? null : accounts.get(0);
 		LoanAccountEntity loan = loans.isEmpty() ? null : loans.get(0);
 
