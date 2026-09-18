@@ -23,6 +23,9 @@ public class PosFileImportSupport {
     public PosFileImportSupport(JdbcPosImportRepository repository) { this.repository=repository; }
     public record Parsed(String fileHash,String digest,StandardPosFileParser.Result rows,ColumnCheck columns) {}
     public record Evaluation(List<ParsedRow> newRows,List<RowError> errors,List<Integer> excludedRows,int duplicates) {}
+    public void requireCompatibleOrigins(long business,long store,Parsed parsed,ImportProvenance origin) {
+        repository.requireCompatibleOrigins(business,store,parsed.rows().sourceRows(),origin);
+    }
 
     public Parsed parse(long businessId,byte[] content) {
         String text;
@@ -98,6 +101,8 @@ public class PosFileImportSupport {
     public Map<String,Object> save(Row file,Parsed parsed,Set<Integer> excluded,Clock clock) {
         var scope=repository.lockFile(file.number("business_id"),file.number("store_id"),file.number("import_file_id"));
         if(!"POS_SALES".equals(scope.fileType()) || !"POS".equals(scope.sourceType()) || !"IMPORTING".equals(scope.status())) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        repository.requireCompatibleOrigins(file.number("business_id"),file.number("store_id"),
+            parsed.rows().sourceRows().stream().filter(r->!excluded.contains(r.rowNumber())).toList(),file.provenance());
         var evaluated=evaluate(file.number("business_id"),file.number("store_id"),parsed,excluded);
         if(evaluated.errors().stream().anyMatch(e -> !excluded.contains(e.rowNumber()))) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         repository.insertRows(scope,file.number("business_id"),file.number("store_id"),file.number("import_file_id"),evaluated.newRows(),OffsetDateTime.now(clock));

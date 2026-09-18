@@ -59,7 +59,9 @@ public class BaselineCalculationService {
         else if(row.inputJson()!=null) {
             var input=BaselineFrozenInput.validate(BaselineFrozenInput.read(row.inputJson(),mapper),row,mapper);
             result=BaselineResult.metadata(row,input.adapted());
+            BaselineFrozenInput.attachProvenance(result,input.json(),mapper);
         } else result=BaselineResult.empty(business,store,version);
+        result.putIfAbsent("dataProvenance",BaselineFrozenInput.unknownProvenance());
         result.put("status",row.status());result.put("retryable",row.retryable());return result;
     }
 

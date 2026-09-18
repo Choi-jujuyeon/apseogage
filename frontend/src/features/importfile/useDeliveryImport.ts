@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSession, useSessionRestore } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { ApiError } from '@/shared/api'
-import { importApi, type ImportApiConfig, type ImportScope, type ImportResult, type Validation, type Policy } from './api'
+import { importApi, type ImportApiConfig, type ImportScope, type ImportResult, type Validation, type Policy, type ImportProvenance, type ImportWithProvenance } from './api'
 
 export const SAVED_MESSAGE = '파일은 저장했어요. 현금흐름에는 아직 반영하지 않았어요.'
 export const POS_SAVED_MESSAGE = 'POS 매출 파일은 저장했어요. 외부 POS는 연결되지 않았고 현금흐름 분석에는 아직 반영하지 않았어요.'
@@ -33,8 +33,8 @@ type Status = 'selected' | 'unsupported' | 'validating' | 'choice' | 'accepting'
 export interface ImportFile {
   id: string; name: string; app: string; file?: File; status: Status; message: string
   details?: { field: string; reason: string }[]
-  validation?: Validation; validationId?: string; expiresAt?: string; policy?: Policy; key?: string; jobId?: string
-  result?: ImportResult; progress?: number | null
+  validation?: ImportWithProvenance<Validation>; validationId?: string; expiresAt?: string; policy?: Policy; key?: string; jobId?: string
+  result?: ImportWithProvenance<ImportResult>; progress?: number | null; provenance?: ImportProvenance
   retryable?: boolean; retryKey?: string
 }
 export type DeliveryFile = ImportFile
@@ -156,7 +156,7 @@ export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG
       if (!row.validationId) {
         if (!row.file) throw new Error('Select the file again')
         update(s, id, { status: 'validating', message: '파일 양식과 행을 확인하는 중이에요.', details: undefined })
-        const validation = await importApi.validate(s, row.file, signal, config)
+        const validation = await importApi.validate(s, row.file, signal, config, row.provenance)
         if (!valid(s) || signal.aborted) return
         if (!validation.validationId || validation.importType !== config.importType) throw new Error('Invalid validation')
         row = { ...row, validation, validationId: validation.validationId, expiresAt: validation.expiresAt }
@@ -218,10 +218,10 @@ export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG
   }, [userId, authenticated, restoring, selected, reload])
   const ready = !!scope && scope === currentScope.current && valid(scope)
   return { files, ready, notice, recheck: () => setReload(v => v + 1), start,
-    add(list: File[]) {
+    add(list: File[], provenance: ImportProvenance = { kind: 'USER_FILE' }) {
       const additions: ImportFile[] = list.slice(0, 3).map(file => {
         const unsupported = !config.accepts(file.name)
-        return { id: crypto.randomUUID(), name: file.name, app: config.appLabel(file.name), file, status: unsupported ? 'unsupported' : 'selected', message: unsupported ? config.unsupportedMessage : '파일 선택만 완료 · 업로드·검증 전' }
+        return { id: crypto.randomUUID(), name: file.name, app: config.appLabel(file.name), file, provenance, status: unsupported ? 'unsupported' : 'selected', message: unsupported ? config.unsupportedMessage : '파일 선택만 완료 · 업로드·검증 전' }
       })
       publish([...rows.current, ...additions])
     },

@@ -4,6 +4,13 @@ import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
 import styles from './twin.module.css'
 
+function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
+  if (!state.data) return null
+  const origin = state.data.baseline.forecastBasis?.dataProvenance
+  const label = origin?.testDataBased ? '테스트 자료 기반' : !origin || origin.kinds.includes('UNKNOWN') ? '출처 미확인 자료' : '확인된 자료 출처'
+  return <p className={styles.note}>{label}</p>
+}
+
 export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
     return (
@@ -83,6 +90,7 @@ export function RevenueForecast({ state }: { state: ReturnType<typeof useTwin> }
         매출 전망은 실제 입금이나 순현금흐름이 아니에요. 현금 예상은 확인한 비용·정산·지급 조건을
         사용하며, 관측 자료의 완전성과 계산 가능 여부는 별개예요.
       </p>
+      <FrozenProvenance state={state} />
       {state.data ? (
         <div className={styles.scroll}>
           <table className={styles.table}>
@@ -131,6 +139,7 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
                     ? '계산 준비 완료'
                     : '자료·가정 확인 필요'}
           </p>
+          <FrozenProvenance state={state} />
           <p className={styles.note}>
             월별 입력 {state.data.baseline.readiness?.monthly ? '준비됨' : '확인 필요'} · 일별 입력{' '}
             {state.data.baseline.readiness?.daily ? '준비됨' : '확인 필요'} · 관측 품질{' '}

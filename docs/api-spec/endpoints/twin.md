@@ -1,5 +1,11 @@
 # Financial Twin API
 
+2026-09-18 사용자 승인: TWIN-05 `forecastBasis.dataProvenance`와 `forecastBasis.heldCardEvidence`를
+당시 동결 결과에서 반환한다. TWIN-04의 카드 근거 연결 선택 필드는
+[출처·카드 지급 확장](../baseline-completion.md#출처와-보유-카드-근거--2026-09-18)을 따른다.
+과거 결과에 현재 Import/카드 상태를 live join하지 않으며 기존 버전의 미기록 출처는 UNKNOWN이다.
+공개 카드 이력의 내부 revision PK를 입력받지 않는다. 팀 공통 HTTP REVIEW는 유지한다.
+
 2026-09-17 승인 확장: [기본 예상 완성 계약](../baseline-completion.md#공개-gateway-저장조회재시도-task-4)을
 TWIN-04와 TWIN-02/03/05 결과 합성, TWIN-08 재시도의 현재 구현 계약으로 적용한다.
 아래 예전 가정 필드 예시는 지급/정산이 빠진 REVIEW 예시이며 신규 저장 body가 아니다.

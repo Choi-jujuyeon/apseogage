@@ -36,6 +36,10 @@ public class DeliveryImportRepository {
     public int update(String sql, Object... args) { return jdbc.update(sql, args); }
     public static Timestamp time(Instant value) { return Timestamp.from(value); }
     public record Row(Map<String,Object> values) {
+        public com.ssafy.apseogage.financial.importfile.domain.ImportProvenance provenance() {
+            return new com.ssafy.apseogage.financial.importfile.domain.ImportProvenance(
+                text("provenance_kind") == null ? "UNKNOWN" : text("provenance_kind"), text("dataset_version"), text("manifest_hash"));
+        }
         public String text(String key) { return (String) values.get(key); }
         public long number(String key) { Object value=values.get(key); return value==null ? 0 : ((Number)value).longValue(); }
         public int count(String key) { return Math.toIntExact(number(key)); }

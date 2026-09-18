@@ -210,6 +210,8 @@ public enum ErrorCode {
 	 * 사실이 새어 나간다. DS-04 에서는 소유 확인 ID 가 타 사업장·타 사용자 것일 때도
 	 * 같은 코드로 답한다.
 	 */
+	HELD_CARD_SELECTION_EXPIRED(HttpStatus.GONE, "카드 선택 시간이 만료되었습니다. 다시 조회해 주세요."),
+	HELD_CARD_SELECTION_USED(HttpStatus.CONFLICT, "이미 사용한 카드 선택입니다."),
 	DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"데이터 소스를 찾을 수 없습니다."),
 

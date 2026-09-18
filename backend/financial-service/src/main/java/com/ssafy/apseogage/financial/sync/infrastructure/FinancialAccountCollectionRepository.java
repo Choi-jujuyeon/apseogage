@@ -53,9 +53,9 @@ public interface FinancialAccountCollectionRepository
 	 * <ul>
 	 *   <li><b>계좌번호 원문</b> — 애초에 파라미터로 받지 않는다. 식별은
 	 *       {@code external_account_id}(HMAC 토큰)로 하고 표시는 마스킹 값으로 한다 (NFR-006)</li>
-	 *   <li>{@code verification_status} — {@code UNVERIFIED} 로 만들고 <b>이후 건드리지 않는다.</b>
+	 *   <li>{@code verification_status} — 목록만으로는 {@code UNVERIFIED} 로 만든다.
 	 *       소유 확인은 DS-07·DS-08 의 일이고, 제공자 목록에 있다는 것이 소유 확인은 아니다
-	 *       (FR-DATA-024 "소유 확인 전에는 계좌를 활성화하지 않는다")</li>
+	 *       (FR-DATA-024). 이미 소비된 소유 확인의 반영은 {@link #activateFromConsumedOwnership} 에서 별도로 검증한다.</li>
 	 *   <li>{@code is_primary} — 언제나 {@code false}. {@code financial_account_primary_uq} 가
 	 *       사업장당 하나만 허용하는데, 소스마다 "첫 계좌" 를 주거래로 찍으면 두 번째 소스에서
 	 *       제약 위반이 난다. 주거래 지정은 사용자·다른 경로의 일이다</li>
@@ -86,6 +86,44 @@ public interface FinancialAccountCollectionRepository
 			@Param("accountType") String accountType, @Param("currentBalance") long currentBalance,
 			@Param("openedAt") LocalDate openedAt,
 			@Param("now") Instant now);
+
+	/**
+	 * DS-08 확인을 DS-02/04에서 정상 소비한 REAL SSAFY 계좌만 활성화한다.
+	 * 목록 수집 자체는 소유 증거가 아니다. 신규/기존 UNVERIFIED 행 모두 같은 조건을 따른다.
+	 * 증거·소스·현재 provider binding을 잠가 확인~반영 사이 재연결/identity 교체를 직렬화한다.
+	 * expires_at은 연결 소비 시한이므로 현재 시각이 아닌 used_at을 비교한다.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query(nativeQuery = true, value = """
+			WITH ownership AS (
+			  SELECT v.verified_at
+			    FROM financial.account_verification v
+			    JOIN financial.data_source s ON s.data_source_id=v.data_source_id AND s.business_id=v.business_id
+			    JOIN financial.provider_business_identity b ON b.business_id=s.business_id
+			   WHERE s.business_id=:businessId AND s.data_source_id=:dataSourceId
+			     AND s.source_type='BANK_ACCOUNT' AND s.is_mock=false
+			     AND s.connection_status IN ('CONNECTED','PARTIAL','FAILED','CONNECTING')
+			     AND s.provider='SSAFY_FINANCE' AND s.provider=:provider
+			     AND s.credential_ref='ssafy-business:' || b.business_public_id
+			     AND v.provider=s.provider AND v.adapter_mode='REAL'
+			     AND v.verification_status='VERIFIED' AND v.verified_at IS NOT NULL
+			     AND v.used_at IS NOT NULL AND v.used_at < v.expires_at
+			     AND v.requested_at >= b.created_at AND v.verified_at <= v.used_at
+			     AND v.account_identity_hash=:accountIdentityHash
+			     AND v.bank_code IS NOT DISTINCT FROM :bankCode
+			   FOR SHARE OF s, v, b
+			)
+			UPDATE financial.financial_account a
+			   SET verification_status='VERIFIED', activated_at=COALESCE(a.activated_at,:now), updated_at=:now
+			 WHERE a.business_id=:businessId AND a.data_source_id=:dataSourceId
+			   AND a.external_account_id=:externalAccountId
+			   AND a.bank_code IS NOT DISTINCT FROM :bankCode
+			   AND a.verification_status='UNVERIFIED' AND EXISTS (SELECT 1 FROM ownership)
+			""")
+	int activateFromConsumedOwnership(@Param("businessId") long businessId,
+			@Param("dataSourceId") long dataSourceId, @Param("externalAccountId") String externalAccountId,
+			@Param("bankCode") String bankCode, @Param("provider") String provider,
+			@Param("accountIdentityHash") String accountIdentityHash, @Param("now") Instant now);
 
 	/**
 	 * 개설일이 비어 있는 계좌를 채운다 (BE-005 · V20 · OI-029).

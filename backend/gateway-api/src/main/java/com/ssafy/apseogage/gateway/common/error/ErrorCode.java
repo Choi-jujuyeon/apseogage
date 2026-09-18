@@ -83,6 +83,8 @@ public enum ErrorCode {
 			"요청하신 정보를 찾을 수 없습니다."),
 	BUSINESS_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"사업장을 찾을 수 없습니다."),
+	HELD_CARD_SELECTION_EXPIRED(HttpStatus.GONE, "카드 선택 시간이 만료되었습니다. 다시 조회해 주세요."),
+	HELD_CARD_SELECTION_USED(HttpStatus.CONFLICT, "이미 사용한 카드 선택입니다."),
 	DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"데이터 소스를 찾을 수 없습니다."),
 	ALERT_NOT_FOUND(HttpStatus.NOT_FOUND,

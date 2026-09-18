@@ -15,7 +15,7 @@ final class BaselineResult {
         result.put("businessId",business);result.put("storeId",store);result.put("twinVersion",version);
         result.put("status","NOT_REQUESTED");result.put("retryable",false);
         for(String key:List.of("asOf","inputVersion","assumptionVersion","modelVersion","engineVersion","minimumReserveAmount","monthly","monthlyRisk","daily","dailyRisk")) result.put(key,null);
-        result.put("limitations",List.of());return result;
+        result.put("limitations",List.of());result.put("dataProvenance",BaselineFrozenInput.unknownProvenance());return result;
     }
 
     static Map<String,Object> metadata(Row row,ApprovedBaselineInputAdapter.Adapted input) {

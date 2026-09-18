@@ -2,10 +2,12 @@ import type { components } from '@/shared/api'
 import { ExactDecimal, decimal, percent, percentageText } from './decimal'
 
 type S = components['schemas']
+export type ApprovedPayment = S['TwinApprovedPayment']
 export type ApprovedAssumptions = Omit<
   S['TwinBaselineAssumptions'],
-  'revenue' | 'costs' | 'receipts' | 'taxReserveAmount'
+  'revenue' | 'costs' | 'receipts' | 'taxReserveAmount' | 'otherPayments'
 > & {
+  otherPayments: ApprovedPayment[]
   revenue: Omit<S['TwinApprovedRevenue'], 'monthlyGrowthRate' | 'seasonality'> & {
     monthlyGrowthRate?: ExactDecimal | null
     seasonality: Record<string, ExactDecimal>
@@ -31,7 +33,7 @@ export type CostDraft = Omit<
   paymentMonthOffset: string
 }
 export type ReceiptDraft = { id: string; share: string; delayDays: string; feeRate: string }
-export type PaymentDraft = Omit<S['TwinApprovedPayment'], 'amount'> & { amount: string }
+export type PaymentDraft = Omit<ApprovedPayment, 'amount'> & { amount: string }
 export interface AssumptionDraft {
   effectiveFrom: string
   effectiveTo: string
@@ -127,6 +129,16 @@ export function draftPayload(d: AssumptionDraft): {
   userConfirmed: true
   baselineAssumptions: ApprovedAssumptions
 } {
+  for (const payment of d.payments) {
+    if (!payment.heldCardEvidenceKey) continue
+    if (!payment.heldCardPaymentTreatment) throw new Error('보유 카드 근거의 처리 방식을 명시해 주세요.')
+    if (payment.category !== 'OTHER' || payment.state !== 'PENDING' || payment.replacesSourceKey)
+      throw new Error('보유 카드 근거는 확인한 기타 미지급 일정에만 연결할 수 있어요.')
+    if (payment.heldCardPaymentTreatment === 'REPLACES_COST_OCCURRENCE' && !payment.replacesCostOccurrence)
+      throw new Error('대체할 운영 비용과 발생 월을 선택해 주세요.')
+    if (payment.heldCardPaymentTreatment === 'ADDITIONAL_OBLIGATION' && payment.replacesCostOccurrence)
+      throw new Error('추가 의무에는 운영 비용 대체 대상을 지정할 수 없어요.')
+  }
   const assumptions: ApprovedAssumptions = {
     schemaVersion: 1,
     effectiveFrom: date(d.effectiveFrom),

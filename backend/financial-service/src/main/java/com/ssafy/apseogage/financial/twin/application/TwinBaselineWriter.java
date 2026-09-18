@@ -51,7 +51,7 @@ public class TwinBaselineWriter {
                     projected=new ApprovedBaselineProjection(result,java.util.List.of(),
                             new ApprovedBaselineProjection.Readiness(false,false,java.util.List.of("APPROVAL_PERIOD_EXPIRED")));
                 } else {
-                    projected=new ApprovedBaselineProjector().project(input,approval.assumptions());
+                    projected=new ApprovedBaselineProjector().project(input,approval.assumptions(),newlyApproved);
                     result=ApprovedBaselineMetadata.apply(projected,approval);
                 }
                 var frozen=new FrozenApprovedBaseline(2,approval.assumptions(),approval.assumptionVersion(),approval.actorId(),approval.confirmedAt(),

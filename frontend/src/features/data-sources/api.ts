@@ -4,7 +4,7 @@ import { apiFetch } from '@/shared/api'
 /** DS-01/03 projection from the Financial contract; validate before showing server data. */
 const dataSourceSchema = z.object({
   dataSourceId: z.string().min(1),
-  type: z.enum(['BANK_ACCOUNT', 'POS', 'CARD_SETTLEMENT', 'DELIVERY_SETTLEMENT', 'LOAN']),
+  type: z.enum(['BANK_ACCOUNT', 'POS', 'CARD_SETTLEMENT', 'DELIVERY_SETTLEMENT', 'LOAN', 'HELD_CARD']),
   status: z.enum(['CONNECTING', 'CONNECTED', 'PARTIAL', 'FAILED', 'DISCONNECTED']),
   adapterMode: z.enum(['REAL', 'MOCK', 'FILE']),
   seedVersion: z.string().nullish(),

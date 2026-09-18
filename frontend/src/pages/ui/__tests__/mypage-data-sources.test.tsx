@@ -23,6 +23,11 @@ const source = {
   lastSucceededAt: '2026-09-01T09:00:00+09:00',
   error: { code: 'PARTIAL_DATA', message: '일부 자료 누락', hint: '제공 범위를 확인하세요' },
 }
+it('shows held cards in their own existing connection section', async () => {
+  start([{ ...source, dataSourceId: 'ds_card', type: 'HELD_CARD', displayName: '교육카드', accountNumberMasked: '****1234' }])
+  expect(await screen.findByRole('group', { name: '보유 카드' })).toBeInTheDocument()
+  expect(await within(screen.getByRole('group', { name: '보유 카드' })).findByText('교육카드')).toBeInTheDocument()
+})
 let listStatus = 200
 let detailStatus = 200
 let detailId = 'ds_1'
@@ -228,7 +233,7 @@ it('keeps FILE/POS and REAL accounts distinct and never sends mutation requests'
   ).toBeInTheDocument()
   expect(screen.queryByText(/시연용 자료/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '계좌 추가' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled()
+  expect(screen.getAllByRole('button', { name: '지금 받기' }).every(button => button.hasAttribute('disabled'))).toBe(true)
   expect(
     fetchMock.mock.calls.filter(([url]) => String(url).includes('/data-sources')).length,
   ).toBeGreaterThan(0)

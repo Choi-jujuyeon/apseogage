@@ -43,6 +43,7 @@ public class BaselineCalculationWorker {
             var frozen=BaselineFrozenInput.validate(body,row,mapper);
             if(!repository.freeze(row,frozen.json(),frozen.hash())) return;
             var result=BaselineResult.calculate(row,frozen.adapted(),mapper);
+            BaselineFrozenInput.attachProvenance(result,frozen.json(),mapper);
             repository.succeed(row,BaselineResult.json(result,mapper));
         } catch(TwinUnavailableException unavailable) {repository.fail(row,"TWIN_UNAVAILABLE",true);}
         catch(TwinNotFoundException | IllegalArgumentException | ArithmeticException invalid) {repository.fail(row,"INVALID_BASELINE_INPUT",false);}

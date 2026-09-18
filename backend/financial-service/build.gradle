@@ -29,6 +29,8 @@ dependencies {
 // Explicit, isolated cross-service verification. Never runs as part of ordinary unit suites.
 tasks.withType(Test).configureEach {
 	if (name != 'baselineE2e') useJUnitPlatform { excludeTags 'baseline-e2e' }
+	if (providers.gradleProperty('posGeneratorContract').getOrElse('false') != 'true') useJUnitPlatform { excludeTags 'local-node-contract' }
+	systemProperty 'baseline.e2e.posGenerator', rootProject.file('scripts/test-finance/pos-fixture.mjs').absolutePath
 }
 tasks.register('baselineE2e', Test) {
 	group = 'verification'
@@ -44,6 +46,7 @@ tasks.register('baselineE2e', Test) {
 	systemProperty 'baseline.e2e.core', providers.gradleProperty('coreE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.recovery', providers.gradleProperty('recoveryE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.seedAcceptance', providers.gradleProperty('seedPublicAcceptance').getOrElse('false')
+	systemProperty 'baseline.e2e.heldCard', providers.gradleProperty('heldCardE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.holdSeconds', providers.gradleProperty('baselineE2eHoldSeconds').getOrElse('0')
 	systemProperty 'baseline.e2e.output', layout.buildDirectory.dir('baseline-e2e').get().asFile.absolutePath
 	testLogging { showStandardStreams = true }

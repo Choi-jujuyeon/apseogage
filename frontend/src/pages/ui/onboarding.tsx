@@ -3,14 +3,16 @@
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
 import { BankAccounts } from '@/features/bank-connection/BankAccounts'
+import { heldCardApi } from '@/features/held-cards/api'
 import { useSelectedBusiness } from '@/features/business'
 import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
 import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
 import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
 import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from '@/features/importfile/useDeliveryImport'
+import { provenanceLabel } from '@/features/importfile/api'
 import {
   authFailure, passwordRules, socialBlockedReason, startSocialLogin, takeResetTokenFromLocation,
-  useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
+  useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup, useSession
 } from '@/features/auth'
 import {
   INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel, storeOnboardingFailure,
@@ -1127,6 +1129,8 @@ const LFASSET = A;
 
   prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false }) {
     const businessId = useSelectedBusiness(s => s.businessId);
+    const cardUserId = useSession(s => s.user?.userId ?? null);
+    const cardAccessToken = useSession(s => s.accessToken);
     const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
@@ -1139,6 +1143,10 @@ const LFASSET = A;
     const [showPosFallback, setShowPosFallback] = React.useState(false);
     const delivery = useDeliveryImport();
     const pos = useImportFiles(POS_STANDARD_IMPORT_CONFIG);
+    const [fixtureMode, setFixtureMode] = React.useState(false);
+    const [fixtureVersion, setFixtureVersion] = React.useState('');
+    const [fixtureHash, setFixtureHash] = React.useState('');
+    const fixtureValid = !fixtureMode || (!!fixtureVersion.trim() && fixtureVersion.length <= 100 && /^[a-f0-9]{64}$/.test(fixtureHash));
     const files = delivery.files;
     const deliveryReading = files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
     const posReading = pos.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
@@ -1147,33 +1155,108 @@ const LFASSET = A;
     const deliveryFileRef = React.useRef(null);
     const posFileRef = React.useRef(null);
     const [accts, setAccts] = React.useState(live ? (draft?.businessId === businessId ? draft.accts : []) : (draft?.accts || FIN_ACCOUNTS));
-    const [cards, setCards] = React.useState(draft?.cards || FIN_CARDS);
+    const [cards, setCards] = React.useState(live ? [] : (draft?.cards || FIN_CARDS));
+    const [cardError, setCardError] = React.useState('');
+    const [cardBusy, setCardBusy] = React.useState(false);
+    const [cardReload, setCardReload] = React.useState(0);
+    const cardIntent = React.useRef({ token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false });
+    const cardEpoch = React.useRef(0);
+    const cardMounted = React.useRef(false);
+    React.useEffect(() => {
+      cardMounted.current = true;
+      const invalidateCardScope = () => {
+        cardEpoch.current += 1;
+        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        setCards([]); setCardError(''); setCardBusy(false);
+        setCardReload(value => value + 1);
+      };
+      const unselect = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) invalidateCardScope(); });
+      const unauth = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || next.accessToken !== prev.accessToken) invalidateCardScope(); });
+      return () => { cardMounted.current = false; cardEpoch.current += 1; unselect(); unauth(); };
+    }, []);
     const toggleAcct = k => setAccts(v => v.map((a, i2) => (i2 === k ? Object.assign({}, a, { on: !a.on }) : a)));
-    const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : c)));
+    const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : live ? Object.assign({}, c, { on: false }) : c)));
     const takeFiles = (importer, list) => {
       const arr = Array.from(list || []).slice(0, 3);
       if (!arr.length) return;
-      importer.add(arr);
+      if (importer === pos && !fixtureValid) return;
+      importer.add(arr, importer === pos && fixtureMode ? { kind: 'TEST_FIXTURE', datasetVersion: fixtureVersion.trim(), manifestHash: fixtureHash } : { kind: 'USER_FILE' });
     };
     const picked = accts.filter(a => a.on);
     const lead = picked[0] || accts[0];
     const pickedCards = cards.filter(c => c.on);
     React.useEffect(() => { setStep(startAt); }, [initial]);
-    const previousBusiness = React.useRef(businessId);
+    const previousScope = React.useRef({ businessId, cardUserId, cardAccessToken });
     React.useEffect(() => {
-      if (live && previousBusiness.current !== businessId) { setAccts([]); setStep(3); }
-      previousBusiness.current = businessId;
-    }, [businessId, live]);
+      if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
+        setAccts([]); setCards([]); setCardError(''); setCardBusy(false);
+        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        if (previousScope.current.businessId !== businessId) setStep(3);
+      }
+      previousScope.current = { businessId, cardUserId, cardAccessToken };
+    }, [businessId, cardUserId, cardAccessToken, live]);
     /* 목록을 불러오는 단계에서는 조회 중 상태를 먼저 보여줍니다 */
     React.useEffect(() => {
       const k = CONNECT_STEPS[step] && CONNECT_STEPS[step].key;
-      if ((!live && k === 'acctpick') || k === 'cardpick') {
+      if ((!live && k === 'acctpick') || (!live && k === 'cardpick')) {
         setFetching(true);
         const id = setTimeout(() => setFetching(false), 1100);
         return () => clearTimeout(id);
       }
       setFetching(false);
-    }, [step]);
+    }, [step, live]);
+    React.useEffect(() => {
+      if (!live || !businessId || CONNECT_STEPS[step]?.key !== 'cardpick') return;
+      const controller = new AbortController();
+      setFetching(true); setCards([]); setCardError('');
+      heldCardApi.candidates(businessId, controller.signal).then(result => {
+        if (!controller.signal.aborted) setCards(result.cards.map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
+      }).catch(() => { if (!controller.signal.aborted) setCardError('보유 카드를 불러오지 못했어요. 다시 시도해 주세요.'); })
+        .finally(() => { if (!controller.signal.aborted) setFetching(false); });
+      return () => controller.abort();
+    }, [live, businessId, cardUserId, cardAccessToken, step, cardReload]);
+    const connectPickedCard = async () => {
+      const chosen = pickedCards[0];
+      if (!businessId || !chosen || cardBusy) return;
+      const epoch = cardEpoch.current;
+      const isCurrent = () => cardMounted.current && cardEpoch.current === epoch &&
+        useSelectedBusiness.getState().businessId === businessId &&
+        (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
+      if (cardIntent.current.token !== chosen.selectionToken) cardIntent.current = { token: chosen.selectionToken, connectKey: crypto.randomUUID(), syncKey: crypto.randomUUID(), sourceId: '', retrySync: false };
+      setCardBusy(true); setCardError('');
+      try {
+        const sourceId = cardIntent.current.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, cardIntent.current.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
+        if (!isCurrent()) return;
+        cardIntent.current.sourceId = sourceId;
+        if (cardIntent.current.retrySync) {
+          cardIntent.current.syncKey = crypto.randomUUID();
+          cardIntent.current.retrySync = false;
+        }
+        const accepted = await heldCardApi.sync(businessId, sourceId, cardIntent.current.syncKey);
+        if (!isCurrent()) return;
+        // Intake/replay reports only acceptance fields, even when its status is terminal.
+        let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+        if (!isCurrent()) return;
+        for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          if (!isCurrent()) return;
+          job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+          if (!isCurrent()) return;
+        }
+        if (!isCurrent()) return;
+        if (job.status === 'SUCCEEDED' && job.partial) {
+          cardIntent.current.retrySync = true;
+          throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
+        }
+        if (['FAILED', 'CANCELLED'].includes(job.status)) {
+          cardIntent.current.retrySync = true;
+          throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
+        }
+        if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
+        go();
+      } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
+      finally { if (isCurrent()) setCardBusy(false); }
+    };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => setStep(step + 1);
 
@@ -1192,6 +1275,15 @@ const LFASSET = A;
       const busy = importer.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {importer === pos ? <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label><input type="checkbox" checked={fixtureMode} onChange={e => setFixtureMode(e.target.checked)} /> 생성한 테스트 자료 파일로 선언</label>
+            {fixtureMode ? <>
+              <label>자료 버전 <input value={fixtureVersion} onChange={e => setFixtureVersion(e.target.value)} placeholder="manifest의 version" /></label>
+              <label>manifest SHA-256 <input value={fixtureHash} onChange={e => setFixtureHash(e.target.value)} placeholder="manifest의 SHA-256" /></label>
+              {!fixtureValid ? <span role="status">버전과 64자리 소문자 SHA-256을 입력해야 테스트 파일을 선택할 수 있어요.</span> : null}
+              <span>테스트 자료 기반으로 저장됩니다. 실제 매출로 표시하지 않아요.</span>
+            </> : <span>일반 사용자 파일로 저장됩니다. 파일 선택 전에 출처를 확인해 주세요.</span>}
+          </span> : null}
           <input ref={fileRef} type="file" multiple accept={accept} aria-label={inputLabel}
             onChange={e => { takeFiles(importer, e.target.files); e.target.value = ''; }}
             style={{ display: 'none' }} />
@@ -1250,6 +1342,7 @@ const LFASSET = A;
                     </span>)}
                     {f.validation ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                       정상 {f.validation.validRows}행 · 오류 {f.validation.errorRows}행 · 검증 만료 {new Date(f.validation.expiresAt).toLocaleString('ko-KR')}
+                      <span style={{ display: 'block' }}>{provenanceLabel(f.validation.provenance)}</span>
                       {f.validation.columnCheck.unknownColumns.length ? <span style={{ display: 'block' }}>
                         알 수 없는 열: {f.validation.columnCheck.unknownColumns.slice(0, 3).map(column => column.length > 40 ? column.slice(0, 39) + '…' : column).join(' · ')}{f.validation.columnCheck.unknownColumns.length > 3 ? ` 외 ${f.validation.columnCheck.unknownColumns.length - 3}개` : ''}
                       </span> : null}
@@ -1262,6 +1355,7 @@ const LFASSET = A;
                     </span> : null}
                     {f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                       저장 {f.result.appliedRows}행 · 제외 {f.result.skippedRows}행 · 중복 {f.result.duplicatedRows}행
+                      <span style={{ display: 'block' }}>{provenanceLabel(f.result.provenance)}</span>
                       {f.result.warnings.map(warning => <span key={warning.code} style={{ display: 'block' }}>{warning.message}</span>)}
                     </span> : null}
                     {f.status === 'polling' && typeof f.progress === 'number' ? <progress aria-label="파일 저장 진행" value={f.progress} max={100} /> : null}
@@ -1588,7 +1682,7 @@ const LFASSET = A;
                     font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
                   }}>
                     <span>조회된 카드 {cards.length}장 · 선택 {pickedCards.length}장</span>
-                    <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>2026.08.28 14:05 조회</span>
+                    <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>{live ? '교육용 금융망 자료' : '2026.08.28 14:05 조회'}</span>
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     {cards.map((c2, k) => (
@@ -1626,16 +1720,19 @@ const LFASSET = A;
                       카드 없이 시작해도 되고, 나중에 설정에서 켤 수 있어요.
                     </span>
                   )}
+                  {live && !cards.length && !cardError ? <span role="status">조회된 카드가 없어요. 카드 없이 계속할 수 있어요.</span> : null}
+                  {live && cardError ? <span role="alert">{cardError} {!pickedCards.length ? <button type="button" onClick={() => setCardReload(v => v + 1)}>다시 시도</button> : null}</span> : null}
                 </div>
               ) : null}
 
               {!(live && cur.acctPick) ? <Button variant="primary" size="lg" full trailing="›"
-                disabled={fetching || reading || (cur.acctPick && !picked.length)
+                disabled={fetching || cardBusy || reading || (cur.acctPick && !picked.length)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
                   if (fetching) return;
                   if (cur.acctPick && !picked.length) return;
+                  if (live && cur.cardPick && pickedCards.length) { void connectPickedCard(); return; }
                   if (cur.codeBox && pos.files.some(f => f.status !== 'saved')) {
                     pos.files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => pos.start(f.id));
                     return;
@@ -1646,6 +1743,8 @@ const LFASSET = A;
                   }
                   go();
                 }}>{fetching ? '불러오는 중…'
+                  : cardBusy ? '카드 거래를 수집하는 중…'
+                  : cur.cardPick && cardIntent.current.retrySync ? '카드 거래 다시 수집하기'
                   : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? '카드 없이 넘어가기'
                   : cur.codeBox && pos.files.length && pos.files.every(f => f.status === 'saved') ? '저장한 POS 파일 확인 · 다음'

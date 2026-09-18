@@ -35,6 +35,8 @@ class PosFileImportTransactionTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteRepository collectionJobs;
     @Autowired org.springframework.transaction.support.TransactionTemplate transaction;
+    @Autowired com.ssafy.apseogage.financial.twin.application.TwinVersionWriter twinWriter;
+    @Autowired com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository baselines;
     @MockitoBean ImportObjectStorage storage;
     @MockitoSpyBean JdbcPosImportRepository posRepository;
     private static final java.util.concurrent.atomic.AtomicLong IDS=new java.util.concurrent.atomic.AtomicLong(241000);
@@ -63,6 +65,36 @@ class PosFileImportTransactionTest {
         assertThat(count("cash_flow_event")).isZero();
         assertThat(jdbc.queryForObject("select connection_status from financial.data_source where business_id=?",String.class,context.businessId())).isEqualTo("DISCONNECTED");
         assertThat(jdbc.queryForObject("select payload_hash from financial.source_record where business_id=?",String.class,context.businessId())).isEqualTo(ImportDigest.bytes(ROW.stripTrailing().getBytes(StandardCharsets.UTF_8)));
+    }
+    @Test void fixtureOriginCannotSwitchOnReplayOrDisguiseIdenticalRowsAsUserFile() {
+        var provenance="{\"kind\":\"TEST_FIXTURE\",\"datasetVersion\":\"pos-v1\",\"manifestHash\":\""+"a".repeat(64)+"\"}";
+        var first=service.validate(context,"fixture.csv",(HEADER+ROW).getBytes(StandardCharsets.UTF_8),"POS_STANDARD","POS_STANDARD",provenance);
+        assertThat(first.provenance().kind()).isEqualTo("TEST_FIXTURE");
+        code(()->validate(HEADER+ROW),ErrorCode.DUPLICATE_IMPORT);
+        String job=accept(first,"ABORT_ALL");worker.process(event(job));
+        assertThat(service.result(context,importId(job)).provenance().datasetVersion()).isEqualTo("pos-v1");
+        code(()->validate(HEADER+"\n"+ROW),ErrorCode.DUPLICATE_IMPORT);
+        var sameOrigin=service.validate(context,"fixture-again.csv",(HEADER+"\n"+ROW).getBytes(StandardCharsets.UTF_8),"POS_STANDARD","POS_STANDARD",provenance);
+        String replay=accept(sameOrigin,"ABORT_ALL");worker.process(event(replay));
+        assertThat(service.result(context,importId(replay)).duplicatedRows()).isEqualTo(1);
+        assertThat(count("pos_daily_sales")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select sum(net_sales_amount) from financial.pos_daily_sales where business_id=?",Long.class,context.businessId())).isEqualTo(1200);
+    }
+    @Test void laterUserImportsDoNotRelabelFrozenTestBasedTwinAndNewVersionRetainsBothOrigins() {
+        var provenance="{\"kind\":\"TEST_FIXTURE\",\"datasetVersion\":\"pos-v1\",\"manifestHash\":\""+"a".repeat(64)+"\"}";
+        var first=service.validate(context,"fixture.csv",(HEADER+ROW).getBytes(StandardCharsets.UTF_8),"POS_STANDARD","POS_STANDARD",provenance);
+        var job=accept(first,"ABORT_ALL");worker.process(event(job));
+        var scope=new com.ssafy.apseogage.financial.twin.domain.TwinScope(context.businessId(),context.storeId());
+        var firstVersion=twinWriter.create(scope,"USER_CORRECTION");
+        var before=baselines.find(firstVersion.twinVersionId()).orElseThrow();
+        assertThat(before.forecastBasis().dataProvenance().kinds()).containsExactly("TEST_FIXTURE");
+        var userJob=accept(validate(HEADER+ROW.replace("2026-09-01","2026-09-02")),"ABORT_ALL");worker.process(event(userJob));
+        var secondVersion=twinWriter.create(scope,"USER_CORRECTION");
+        assertThat(secondVersion.versionNo()).isEqualTo(firstVersion.versionNo()+1);
+        assertThat(baselines.find(firstVersion.twinVersionId()).orElseThrow()).isEqualTo(before);
+        var current=baselines.find(secondVersion.twinVersionId()).orElseThrow();
+        assertThat(current.forecastBasis().dataProvenance().kinds()).containsExactly("TEST_FIXTURE","USER_FILE");
+        assertThat(current.forecastBasis().dataProvenance().testDataBased()).isTrue();
     }
     @Test void errorsPreserveRowsAndPoliciesAndReportUnknownColumns() {
         var validation=validate(HEADER.stripTrailing()+",memo\n"+ROW.stripTrailing()+",keep\n2026-09-02,CARD,2000,4,merchant,keep\n2026-09-03,CARD,2000,-1,,keep\n");

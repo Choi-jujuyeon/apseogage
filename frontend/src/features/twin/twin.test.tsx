@@ -182,6 +182,18 @@ afterEach(() => {
 })
 
 describe('public partial Twin', () => {
+  it.each([
+    [{ kinds: ['TEST_FIXTURE'], testDataBased: true, datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }] }, '테스트 자료 기반'],
+    [{ kinds: ['UNKNOWN'], testDataBased: false, datasets: [] }, '출처 미확인 자료'],
+  ])('labels persisted forecast and result without opening the assumptions dialog: %s', async (origin, label) => {
+    const previous = route
+    route = (url, init) => url.includes('/baseline?')
+      ? json({ ...baselineFixture, forecastBasis: { ...baselineFixture.forecastBasis, dataProvenance: origin } })
+      : previous(url, init)
+    mount(<TwinReport />)
+    await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(2))
+    expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
+  })
   it('paints the minimum reserve reference line above the opaque daily area', async () => {
     const previous = route
     route = (url, init) =>

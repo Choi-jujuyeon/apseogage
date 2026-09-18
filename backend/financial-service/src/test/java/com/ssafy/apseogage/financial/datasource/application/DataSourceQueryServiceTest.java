@@ -238,6 +238,25 @@ class DataSourceQueryServiceTest {
 	}
 
 	@Test
+	@DisplayName("당일 개설 계좌의 당일 수집은 37개월 HIGH 로 표시하지 않는다")
+	void newlyOpenedAccountHasOnlyOneCoveredMonth() {
+		LocalDate today = LocalDate.now();
+		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",
+				"SSAFY_FINANCE");
+		fixtures.accountOpenedAt(BUSINESS, id, "110-***-****89", "신한은행", 1_000_000L, today);
+		Instant todayAt = today.atStartOfDay(java.time.ZoneId.of("Asia/Seoul")).toInstant();
+		fixtures.collectionRange(id, todayAt, todayAt.plusSeconds(60));
+		fixtures.sourceRecords(BUSINESS, id, 3);
+
+		DataSourceListView view = service.list(BUSINESS);
+
+		assertThat(find(view, "ds_bank").collectedFrom()).isEqualTo(today);
+		assertThat(find(view, "ds_bank").transactionCount()).isEqualTo(3);
+		assertThat(view.analysisReadiness().reason()).contains("1개월").doesNotContain("37개월");
+		assertThat(view.analysisReadiness().confidenceLevel()).isEqualTo(ConfidenceLevel.LOW);
+	}
+
+	@Test
 	@DisplayName("실패 구간이 CONNECTION_FAILED gap 으로 나온다")
 	void connectionFailedGap() {
 		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "FAILED", "SSAFY_FINANCE");

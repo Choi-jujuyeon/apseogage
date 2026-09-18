@@ -15,12 +15,20 @@ public final class ImportResponses {
     public enum JobType { IMPORT }
     public enum ErrorRowPolicy { ABORT_ALL, SKIP_ERROR_ROWS }
     public enum CashFlowStatus { NOT_APPLIED, PARTIALLY_APPLIED, APPLIED }
+    public enum ProvenanceKind { USER_FILE, TEST_FIXTURE, UNKNOWN }
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record Provenance(ProvenanceKind kind,String datasetVersion,String manifestHash) {
+        public static Provenance unknown(){return new Provenance(ProvenanceKind.UNKNOWN,null,null);}
+    }
     @Schema(types={"null"},name="ImportNull")
     public static final class NullValue { private NullValue() {} }
     @Schema(name="ImportValidationRequest",requiredProperties={"file","importType","platform"})
     public record Upload(@Schema(type="string",format="binary") String file,
         @Schema(allowableValues={"DELIVERY_SETTLEMENT","POS_STANDARD"}) String importType,
-        @Schema(allowableValues={"COUPANG_EATS","POS_STANDARD"}) String platform) {}
+        @Schema(allowableValues={"COUPANG_EATS","POS_STANDARD"}) String platform,
+        @Schema(description="Optional JSON string: kind USER_FILE or TEST_FIXTURE, datasetVersion and manifestHash for fixtures") String provenance) {
+        public Upload(String file,String importType,String platform){this(file,importType,platform,null);}
+    }
     @Schema(name="ImportIntakeRequest",requiredProperties={"validationId","errorRowPolicy"})
     public record Intake(String validationId, ErrorRowPolicy errorRowPolicy) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
@@ -36,7 +44,12 @@ public final class ImportResponses {
     @Schema(name="ImportValidationResponse",requiredProperties={"validationId","importType","fileName","totalRows","validRows","errorRows","columnCheck","errors","duplicateCheck","expiresAt"})
     public record Validation(String validationId, ImportType importType, String fileName, int totalRows,
         int validRows, int errorRows, ColumnCheck columnCheck, List<RowError> errors,
-        DuplicateCheck duplicateCheck, OffsetDateTime expiresAt) {}
+        DuplicateCheck duplicateCheck, OffsetDateTime expiresAt,Provenance provenance) {
+        public Validation(String validationId,ImportType importType,String fileName,int totalRows,int validRows,int errorRows,ColumnCheck columnCheck,List<RowError> errors,DuplicateCheck duplicateCheck,OffsetDateTime expiresAt) {
+            this(validationId,importType,fileName,totalRows,validRows,errorRows,columnCheck,errors,duplicateCheck,expiresAt,Provenance.unknown());
+        }
+        public Validation { provenance=provenance==null?Provenance.unknown():provenance; }
+    }
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(name="ImportAcceptanceResponse",requiredProperties={"jobId","type","status"})
     public record Acceptance(String jobId, JobType type, Status status) {}
@@ -54,7 +67,12 @@ public final class ImportResponses {
         @Schema(nullable=true,types={"string","null"},format="date") LocalDate periodFrom,
         @Schema(nullable=true,types={"string","null"},format="date") LocalDate periodTo,
         String fileName, @Schema(nullable=true,types={"string","null"},format="date-time") OffsetDateTime processedAt,
-        List<Warning> warnings) {}
+        List<Warning> warnings,Provenance provenance) {
+        public Result(String importId,ImportType importType,Status status,int appliedRows,int skippedRows,int duplicatedRows,int createdEvents,CashFlowStatus cashFlowStatus,LocalDate periodFrom,LocalDate periodTo,String fileName,OffsetDateTime processedAt,List<Warning> warnings) {
+            this(importId,importType,status,appliedRows,skippedRows,duplicatedRows,createdEvents,cashFlowStatus,periodFrom,periodTo,fileName,processedAt,warnings,Provenance.unknown());
+        }
+        public Result { provenance=provenance==null?Provenance.unknown():provenance; }
+    }
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(requiredProperties={"type","id"})
     public record ResultRef(JobType type, String id) {}

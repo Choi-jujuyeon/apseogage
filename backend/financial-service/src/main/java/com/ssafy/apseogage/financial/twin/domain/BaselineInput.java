@@ -11,7 +11,14 @@ public record BaselineInput(Instant asOf, long businessId, Long storeId, long cu
         List<CostComponent> costComponents, List<Assumption> assumptions, List<SettlementTerms> settlementTerms,
         List<ActualCash> actualCash, List<ScheduledCash> scheduledCash, Coverage revenueCoverage,
         Coverage costCoverage, Coverage cashCoverage, List<YearMonth> completeCashMonths,
-        int recurringPatternCount, List<String> limitations) {
+        int recurringPatternCount, List<String> limitations,DataProvenance dataProvenance,List<HeldCardEvidence> heldCardEvidence) {
+    public BaselineInput(Instant asOf,long businessId,Long storeId,long currentCashBalance,Coverage cashBalanceCoverage,
+            List<PosObservation> posObservations,List<RevenueForecaster.SalesDay> salesDays,List<CostComponent> costComponents,
+            List<Assumption> assumptions,List<SettlementTerms> settlementTerms,List<ActualCash> actualCash,List<ScheduledCash> scheduledCash,
+            Coverage revenueCoverage,Coverage costCoverage,Coverage cashCoverage,List<YearMonth> completeCashMonths,int recurringPatternCount,List<String> limitations) {
+        this(asOf,businessId,storeId,currentCashBalance,cashBalanceCoverage,posObservations,salesDays,costComponents,assumptions,settlementTerms,
+            actualCash,scheduledCash,revenueCoverage,costCoverage,cashCoverage,completeCashMonths,recurringPatternCount,limitations,DataProvenance.unknown(),List.of());
+    }
     public BaselineInput {
         Objects.requireNonNull(asOf); Objects.requireNonNull(cashBalanceCoverage);
         Objects.requireNonNull(revenueCoverage); Objects.requireNonNull(costCoverage); Objects.requireNonNull(cashCoverage);
@@ -20,6 +27,8 @@ public record BaselineInput(Instant asOf, long businessId, Long storeId, long cu
         settlementTerms = List.copyOf(settlementTerms); actualCash = List.copyOf(actualCash);
         scheduledCash = List.copyOf(scheduledCash); completeCashMonths = List.copyOf(completeCashMonths);
         limitations = List.copyOf(limitations);
+        dataProvenance=dataProvenance==null?DataProvenance.unknown():dataProvenance;
+        heldCardEvidence=heldCardEvidence==null?List.of():List.copyOf(heldCardEvidence);
     }
     public enum Coverage { AVAILABLE, INCOMPLETE }
     public enum Driver { REVENUE, FIXED }

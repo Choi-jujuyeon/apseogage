@@ -29,6 +29,7 @@ export function TwinAssumptionsDialog({
   onSaved: (version: number) => void
 }) {
   const [draft, setDraft] = useState(() => createDraft(twin.baseDate!, twin.assumptions))
+  const frozenEvidence = baseline.forecastBasis?.heldCardEvidence ?? []
   const [confirmed, setConfirmed] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
@@ -194,6 +195,8 @@ export function TwinAssumptionsDialog({
               key={p.id}
               payment={p}
               twin={twin}
+              evidence={frozenEvidence}
+              costs={draft.costs}
               update={(next) =>
                 setDraft({ ...draft, payments: draft.payments.map((p, k) => (k === i ? next : p)) })
               }
@@ -355,8 +358,8 @@ export function TwinAssumptionsDialog({
           </button>
         </div>
         <p className={styles.note}>
-          시스템 전망: {baseline.forecastBasis?.model ?? '자료 부족'} · 기준 {twin.baseDate} · Twin{' '}
-          {twin.twinVersion}
+          시스템 전망: {baseline.forecastBasis?.model ?? '자료 부족'} · 기준 {twin.baseDate} · Twin {twin.twinVersion}
+          {baseline.forecastBasis?.dataProvenance?.testDataBased ? ' · 테스트 자료 기반' : baseline.forecastBasis?.dataProvenance?.kinds?.includes('UNKNOWN') ? ' · 출처 미확인 자료' : ''}
         </p>
         <p className={styles.note}>
           관측 자료가 일부만 포함될 수 있어요. 사용자 확인은 관측 완전성을 증명하지 않아요.

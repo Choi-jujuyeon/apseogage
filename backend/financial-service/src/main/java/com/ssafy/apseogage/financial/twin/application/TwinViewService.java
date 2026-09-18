@@ -66,7 +66,7 @@ public class TwinViewService {
         result.put("forecastBasis",map("asOf",basis.asOf(),"baseMonth",basis.baseMonth(),"modelVersion",basis.modelVersion(),
                 "assumptionVersion",basis.assumptionVersion(),"trainingPeriod",map("from",basis.trainingPeriod().from(),"through",basis.trainingPeriod().through()),
                 "model",basis.model(),"validation",basis.validation(),"selectionReason",basis.selectionReason(),"sourceScope",basis.sourceScope(),
-                "dataQuality",basis.dataQuality(),"limitations",basis.limitations()));
+                "dataQuality",basis.dataQuality(),"limitations",basis.limitations(),"dataProvenance",basis.dataProvenance(),"heldCardEvidence",basis.heldCardEvidence()));
         result.put("engineVersion",null);result.put("minimumReserveAmount",f.approved()==null?null:f.approved().minimumReserveAmount());
         result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("summary",map("endingBalance",null));result.put("dailyRisk",null);result.put("monthlyRisk",null);

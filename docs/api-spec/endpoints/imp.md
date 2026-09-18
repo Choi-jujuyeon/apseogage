@@ -1,5 +1,15 @@
 # Import API
 
+2026-09-18 사용자 승인 구현 확장(팀 HTTP `REVIEW` 유지): IMP-01의 선택 multipart 문자열
+`provenance`는 JSON `{kind:USER_FILE|TEST_FIXTURE,datasetVersion?,manifestHash?}`다.
+생략한 신규 업로드는 USER_FILE이며 실데이터 인증이 아니다. TEST_FIXTURE는 공백 아닌
+100자 이하 datasetVersion과 소문자 64자리 hex manifestHash가 모두 필요하다.
+다른 kind/잘못된 메타데이터는 400 VALIDATION_ERROR, 같은 파일의 출처 변경은
+409 DUPLICATE_IMPORT다. 동일 POS 관측을 TEST_FIXTURE와 다른 출처/버전으로 중복 제출하는
+경우도 409로 거절한다. 검증·결과 응답에 `provenance:{kind,datasetVersion,manifestHash}`를
+추가하며 기존 메타데이터 없는 파일은 UNKNOWN으로 보존한다. CSV 열에는 출처·행 ID를 넣지 않는다.
+동일 출처의 동일 행 재수입은 기존 중복 처리로 건수·매출을 늘리지 않는다.
+
 > 2026-09-15 · S15P21A308-241 / BE-010: [공통 검증 Spec](../../specs/2026-09-15-import-validation-be010.md)에 따라
 > 기존 경로를 `POS_STANDARD/POS_STANDARD` UTF-8 CSV까지 확장한다. 공개 POS 파일 유형은 DB의
 > `POS_SALES`로 매핑한다. 열·행 오류, 부분 저장, 파일/일별 집계 중복을 검증한다.

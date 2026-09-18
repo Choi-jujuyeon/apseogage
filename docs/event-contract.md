@@ -432,3 +432,6 @@ FR-JOB-003·004·006, NFR-003·007·020의 영속 멱등성과 기존 Job 반환
 | Job 멱등 접수 | `SimulationJobAcceptanceTest`, `SimulationJobIntakeTest` |
 | Backtest Job 전달 | `jobType=BACKTEST`를 Consumer가 수신하고 같은 `jobId`의 영속 Job을 한 번만 Worker에 전달 |
 | 레코드 전 QUEUED | 기존 `SimulationJobIntakeTest.unknownJobIdIsQueuedNotMissing`는 새 계약과 충돌. 권한 확인된 영속 접수만 QUEUED, 미등록 ID는 404로 수정 필요 |
+# 2026-09-18 보유 카드 수집 적용 범위
+
+사용자 승인 보유 카드 저장 구현은 기존 Financial SYNC 접수·Outbox·lease Worker를 재사용한다. 신규 Topic/이벤트/서비스를 만들지 않는다. HELD_CARD_FETCH는 sync_job의 진행 단계이며 도메인 이벤트가 아니다. 저장 완료만으로 Twin 갱신·Simulation 재평가를 발행하지 않는다. [HC 계약](api-spec/endpoints/held-card.md). HTTP 상태는 REVIEW이며 DB·공유 환경 인수 여부와 구분한다.
