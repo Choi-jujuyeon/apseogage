@@ -79,6 +79,8 @@ class LocalAuthServiceTest {
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		SessionService sessionService = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
+				org.mockito.Mockito.mock(
+						com.ssafy.apseogage.auth.business.application.PermissionCacheWriter.class),
 				new SessionConfiguration.RefreshTokenTtl(RefreshToken.DEFAULT_TIME_TO_LIVE), clock);
 		service = new LocalAuthService(
 				userRepository, identityRepository, passwordEncoder, sessionService,
