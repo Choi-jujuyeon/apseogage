@@ -133,3 +133,91 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     expect(lock).toHaveFocus()
   })
 })
+
+/**
+ * S15P21A308-463 — 타임라인 나비효과 띠가 **어느 카드의 효과인지** 말한다.
+ *
+ * <p>띠 안의 글자는 `+12%` 뿐이라 접근 가능한 이름이 비율만 됐다. 카드명은 `title` 에만 있었는데,
+ * 내용이 있는 버튼에서 `title` 은 이름으로 쓰이지 않는다. 가로로 밀린 타임라인에서는 색·위치라는
+ * 시각 단서도 사라지므로 보조기기 사용자는 소속 카드를 알 수 없었다.
+ */
+describe('S15P21A308-463 나비효과 띠의 접근 가능한 이름', () => {
+  /** 타임라인 안의 나비효과 띠 버튼. 배치 카드 버튼과 구분한다. */
+  const bands = () =>
+    within(screen.getByRole('region', { name: '1년 배치 스크롤' }))
+      .getAllByRole('button')
+      .filter((b) => (b.getAttribute('aria-label') ?? '').includes('나비효과'))
+
+  it('카드명·효과·기간을 이름에 담는다 — 비율만 읽히지 않는다', () => {
+    window.location.hash = 'sim-place'
+    renderPrototype()
+
+    const names = bands().map((b) => b.getAttribute('aria-label')!)
+
+    expect(names.length).toBeGreaterThan(0)
+    for (const name of names) {
+      // 카드명 + 나비효과 + (효과 …) + 기간.
+      expect(name).toMatch(/^.+ 나비효과, .*\d+월부터 \d+월까지$/)
+      // 비율만 있는 이름은 없다.
+      expect(name).not.toMatch(/^[+−]?\d+%$/)
+    }
+    expect(names).toContain('직원 채용 나비효과, 매출 12% 증가, 11월부터 8월까지')
+  })
+
+  it('효과 방향과 값이 함께 전달된다 — 두 쪽이 다 있으면 둘 다 읽힌다', () => {
+    window.location.hash = 'sim-place'
+    renderPrototype()
+
+    const both = bands()
+      .map((b) => b.getAttribute('aria-label')!)
+      .find((name) => name.includes('지출'))!
+
+    expect(both).toBe('광고비 집행 나비효과, 매출 10% 증가, 지출 3% 증가, 12월부터 5월까지')
+    // 화면의 `−3%` 는 현금 유출이라는 뜻이고 가정은 지출 증가다. 숫자는 화면과 같다.
+    expect(both).toContain('지출 3% 증가')
+  })
+
+  it('같은 화면의 여러 카드 효과가 서로 다른 이름을 갖는다', () => {
+    window.location.hash = 'sim-place'
+    renderPrototype()
+
+    const names = bands().map((b) => b.getAttribute('aria-label')!)
+
+    expect(names.length).toBeGreaterThan(1)
+    expect(new Set(names).size).toBe(names.length)
+    // 각 이름이 서로 다른 카드명으로 시작한다.
+    const cards = names.map((n) => n.split(' 나비효과,')[0])
+    expect(new Set(cards).size).toBe(cards.length)
+  })
+
+  it('보이는 값과 읽히는 값이 같다 — 0% 인 쪽은 배지도 이름도 없다', () => {
+    window.location.hash = 'sim-place'
+    renderPrototype()
+
+    // 띠를 하나도 못 찾으면 아래 검사가 공회전한다 — 이름이 없어진 것도 실패로 잡는다.
+    expect(bands().length).toBeGreaterThan(0)
+
+    for (const band of bands()) {
+      const name = band.getAttribute('aria-label')!
+      const shown = (band.textContent ?? '').match(/\d+/g) ?? []
+      // 배지에 보이는 숫자가 모두 이름 안에 있다.
+      for (const value of shown) expect(name).toContain(value)
+      // 배지가 매출만 있으면 이름에도 지출이 없다.
+      if (!band.textContent?.includes('−')) expect(name).not.toContain('지출')
+    }
+  })
+
+  it('키보드 초점과 클릭 동작이 그대로다 — 이름만 바꿨다', async () => {
+    window.location.hash = 'sim-place'
+    const user = userEvent.setup()
+    renderPrototype()
+
+    const band = bands()[0]!
+    band.focus()
+    expect(band).toHaveFocus()
+
+    // 누르면 그 카드의 나비효과 창이 열린다.
+    await user.click(band)
+    expect(await screen.findByText(/따라오는 일/)).toBeInTheDocument()
+  })
+})

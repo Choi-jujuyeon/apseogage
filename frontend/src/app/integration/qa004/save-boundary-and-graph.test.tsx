@@ -231,27 +231,27 @@ describe('인수 ⑦ 타임라인 가로 스크롤에서도 버튼·금액·카�
   })
 
   /**
-   * **회귀 감시 / 발견한 결함 QA004-A.**
+   * **QA004-A — S15P21A308-463 에서 해결했다.**
    *
-   * 나비효과 띠 버튼은 카드명을 `title` 에만 담고 내용은 `+12%` 뿐이다. 접근 가능한 이름은
-   * 내용이 이기므로 보조기기에는 **비율만** 읽힌다 — 가로로 밀린 타임라인에서는 색·위치로
-   * 카드를 잇는 시각 단서가 사라지므로 어느 카드의 효과인지 알 수 없다.
-   *
-   * <p>여기서는 **현재 동작을 고정**한다. 제품 코드 수정은 QA-004 범위 밖이며 검증 문서
-   * §발견한 결함에 기록해 별도 이슈로 넘긴다.
+   * 예전에는 띠 버튼의 내용이 `+12%` 뿐이고 카드명이 `title` 에만 있어 보조기기에 비율만
+   * 읽혔다. 이제 이름에 카드명·효과·기간이 함께 들어간다. 자세한 검증은
+   * `src/app/prototype/accessibility.test.tsx` 의 463 절이 본다.
    */
-  it('나비효과 띠 버튼은 비율만 읽힌다 — 카드명이 title 에만 있다 (QA004-A)', () => {
+  it('나비효과 띠 버튼이 어느 카드의 효과인지 말한다 (QA004-A)', () => {
     window.location.hash = 'sim-place'
     renderApp()
 
     const timeline = screen.getByRole('region', { name: '1년 배치 스크롤' })
-    const band = within(timeline).getAllByRole('button', { name: /^[+−]\d+%/ })
+    const band = within(timeline)
+      .getAllByRole('button')
+      .filter((b) => (b.getAttribute('aria-label') ?? '').includes('나비효과'))
 
     expect(band.length).toBeGreaterThan(0)
     for (const button of band) {
-      expect(button.getAttribute('aria-label')).toBeNull()
-      // 카드명은 tooltip 에만 있다. 보조기기는 내용이 있으면 title 을 읽지 않는다.
-      expect(button.getAttribute('title')).toMatch(/나비효과 · \d+월~\d+월$/)
+      const name = button.getAttribute('aria-label')!
+      expect(name).toMatch(/^.+ 나비효과, .*\d+월부터 \d+월까지$/)
+      // 비율만 읽히던 예전 이름으로 돌아가지 않는다.
+      expect(name).not.toMatch(/^[+−]?\d+%/)
     }
   })
 
