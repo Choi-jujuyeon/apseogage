@@ -211,6 +211,11 @@ public class GlobalExceptionHandler {
 				|| lower.contains("secret")
 				|| lower.contains("token")
 				|| lower.contains("account")
+				// BE-040-2 — 거부된 값이라도 개인정보다 (NFR-008).
+				|| lower.contains("email")
+				|| lower.contains("phone")
+				|| lower.contains("mobile")
+				|| lower.contains("contact")
 				|| lower.contains("ci");
 		return sensitive ? "***" : value;
 	}
