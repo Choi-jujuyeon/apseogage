@@ -67,6 +67,7 @@ class DataSourceControllerTest {
 	void setUp() {
 		fixtures = new ControllerFixtures(jdbc);
 		fixtures.clean();
+		jdbc.update("INSERT INTO financial.provider_business_identity(business_id,business_public_id,created_at) VALUES (?, ?, '2000-01-01T00:00:00Z') ON CONFLICT (business_id) DO UPDATE SET created_at = EXCLUDED.created_at", BUSINESS, "biz_00000000000000000000091001");
 	}
 
 	// ── 누출 검사 ────────────────────────────────────────────────
@@ -455,6 +456,7 @@ class DataSourceControllerTest {
 		headers.add(InternalContextResolver.USER_ID, String.valueOf(USER));
 		headers.add(InternalContextResolver.BUSINESS_ID, String.valueOf(BUSINESS));
 		headers.add(InternalContextResolver.CALLER, "gateway");
+        headers.add("X-Business-Public-Id", "biz_00000000000000000000091001");
 		headers.add(RequestIdFilter.HEADER, REQUEST_ID);
 		return headers;
 	}

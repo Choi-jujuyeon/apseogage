@@ -15,7 +15,7 @@
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 89개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개와 BE-017 대사 멱등 요청 1개·FE-005 예정 등록 멱등 요청 1개·FE-013 초안 생성 멱등 요청 1개·FE-017 저장 Snapshot/재평가 접수 2개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 90개다. Auth 매장 멱등, BE-019 요청 키와 BE-020 baseline·수동 최초 분석 Job·승인 세트/멱등 요청 2개·Simulation 기본 예상 계산 1개, 상권 근거 3개와 BE-017 대사 멱등 요청 1개·FE-005 예정 등록 멱등 요청 1개·FE-013 초안 생성 멱등 요청 1개·FE-017 저장 Snapshot/재평가 접수 2개 테이블을 포함한다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-17 BE-017 리뷰 보완: Financial V25에 `reconciliation_request_receipt`를 추가한다.
 > 사업장·사용자·키 범위로 SET-03 요청과 결과를 같은 트랜잭션에 기록한다.
@@ -29,7 +29,7 @@
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
-| financial | Financial Service | 38 |
+| financial | Financial Service | 39 |
 | simulation | **Simulation Service** | 28 |
 | notification | Notification Service | 10 |
 
@@ -145,6 +145,7 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.twin_approved_assumption` | 5 |
 | `financial.twin_assumption_request` | 6 |
 | `financial.data_source` | 24 |
+| `financial.provider_business_identity` | 3 |
 | `financial.financial_twin_version` | 19 |
 | `financial.account_verification` | 25 |
 | `financial.pos_link_session` | 18 |
@@ -259,3 +260,9 @@ FR-JOB-005의 새 재시도 Job은 입력·Twin·scenario 버전을 보존하며
 기존 Job/결과/이력 삭제나 타 서비스 스키마 변경은 없다. V27 다음에 V28을 적용하며,
 기존 DB index 교체에는 PostgreSQL 잠금이 필요하므로 공유환경 배포 시 적용 창을 확인한다.
 이번 격리 테스트의 적용이 공유/운영 DB 적용을 뜻하지 않는다.
+
+## 2026-09-18 · 234 / BE-004 제공자 사업장 식별자
+
+Financial V27은 provider_business_identity 1개 테이블을 추가한다. ERD 기준 Financial 39개·전체 90개이며 앞선 날짜의 수치는 당시 기록이다. Gateway가 검증한 숫자 ID·공개 ID·생성 시각만 저장한다. 공개 ID는 유일하고 매핑 재지정은 금지한다. core FK/조회·Auth 권한 사본·새 서비스/DB 계정은 없다.
+
+SSAFY userKey는 Financial 소유 Redis에 사업장 공개 ID별로 1시간 캐시하며 DB에 저장하지 않는다. 기존 REAL 소스·인증은 V27에서 재확인을 요구하고 과거 거래는 보존한다. data_source.credential_ref에는 비밀값 대신 `ssafy-business:{businessPublicId}`를 저장한다. 공유/운영 DB 적용과 실제 제공자 계정 생성 확인은 별도다.

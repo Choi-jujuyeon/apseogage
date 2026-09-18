@@ -60,12 +60,14 @@ public class BankAccountVerificationController {
 	private static final String BASE_PATH = ApiPaths.INTERNAL + "/bank-account-verifications";
 
 	private final AccountVerificationStartService startService;
+    private final ProviderIdentityContext providerIdentity;
 	private final AccountVerificationConfirmService confirmService;
 
-	public BankAccountVerificationController(AccountVerificationStartService startService,
+	public BankAccountVerificationController(ProviderIdentityContext providerIdentity, AccountVerificationStartService startService,
 			AccountVerificationConfirmService confirmService) {
 
 		this.startService = startService;
+        this.providerIdentity = providerIdentity;
 		this.confirmService = confirmService;
 	}
 
@@ -85,10 +87,11 @@ public class BankAccountVerificationController {
 	 * 다르다 — 그쪽은 실제로 GET 해 보고, 여기는 경로 모양만 확인한다.
 	 */
 	@PostMapping(BASE_PATH)
-	public ResponseEntity<VerificationStartResponse> start(InternalContext context,
+	public ResponseEntity<VerificationStartResponse> start(InternalContext context, @RequestHeader(value="X-Business-Public-Id",required=false) String publicBusinessId,
 			@RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
 			@Valid @RequestBody StartVerificationRequest request) {
 
+		providerIdentity.bind(context, publicBusinessId, request.provider() == com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE);
 		rejectFileAdapter(request.adapterMode());
 
 		VerificationStartView view = startService.start(
@@ -116,10 +119,11 @@ public class BankAccountVerificationController {
 	 * "잘못된 요청" 이므로 DB 까지 가기 전에 막는다.
 	 */
 	@PostMapping(BASE_PATH + "/{verificationId}/verify")
-	public VerificationConfirmResponse verify(InternalContext context,
+	public VerificationConfirmResponse verify(InternalContext context, @RequestHeader(value="X-Business-Public-Id",required=false) String publicBusinessId,
 			@PathVariable String verificationId,
 			@Valid @RequestBody VerifyRequest request) {
 
+		providerIdentity.bind(context, publicBusinessId, false);
 		VerificationConfirmView view = confirmService.confirm(
 				new AccountVerificationConfirmService.ConfirmCommand(
 						context.businessId(),

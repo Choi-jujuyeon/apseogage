@@ -11,7 +11,7 @@ import tools.jackson.databind.*;
 
 @Component
 public class RestDataSourceClient {
-    public record Scope(long userId,long businessId,String requestId) {}
+    public record Scope(long userId,long businessId,String businessPublicId,String requestId) {}
     private final RestClient client;
     private final ObjectMapper mapper;
     public RestDataSourceClient(@Value("${apseogage.financial.base-url}") String baseUrl,ObjectMapper mapper) {
@@ -29,7 +29,7 @@ public class RestDataSourceClient {
         try {
             var response=client.delete().uri("/internal/data-sources/"+id+"?keepData="+keepData)
                 .header("X-Internal-Caller","gateway-api").header("X-User-Id",Long.toString(scope.userId()))
-                .header("X-Business-Id",Long.toString(scope.businessId())).header("X-Request-Id",scope.requestId())
+                .header("X-Business-Id",Long.toString(scope.businessId())).header("X-Business-Public-Id",scope.businessPublicId()).header("X-Request-Id",scope.requestId())
                 .retrieve().toEntity(String.class);
             if(response.getStatusCode().value()!=200 || response.getBody()==null) throw unavailable();
             return DataSourceResponses.disconnected(mapper.readTree(response.getBody()),id);
@@ -42,7 +42,7 @@ public class RestDataSourceClient {
         try {
             var response=client.get().uri(path).header("X-Internal-Caller","gateway-api")
                 .header("X-User-Id",Long.toString(scope.userId())).header("X-Business-Id",Long.toString(scope.businessId()))
-                .header("X-Request-Id",scope.requestId()).retrieve().toEntity(String.class);
+                .header("X-Business-Public-Id",scope.businessPublicId()).header("X-Request-Id",scope.requestId()).retrieve().toEntity(String.class);
             if(response.getStatusCode().value()!=200 || response.getBody()==null) throw unavailable();
             return mapper.readTree(response.getBody());
         } catch(HttpClientErrorException e) {

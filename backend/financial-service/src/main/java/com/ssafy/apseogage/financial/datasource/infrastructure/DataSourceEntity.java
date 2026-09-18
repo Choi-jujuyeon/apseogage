@@ -162,6 +162,10 @@ public class DataSourceEntity {
 		this.updatedAt = now;
 	}
 
+	/** Non-secret identity reference proving connection under the business-scoped provider account. */
+	public void bindProviderIdentity(String reference) { this.credentialRef = reference; }
+	public String credentialRef() { return credentialRef; }
+
 	/** DS-05 연결 해제. 수집 이력과 거래는 그대로 둔다. */
 	public void markDisconnected(Instant now) {
 		this.connectionStatus = "DISCONNECTED";
