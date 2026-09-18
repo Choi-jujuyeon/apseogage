@@ -1,4 +1,13 @@
-# 2026-09-18 최신 — S15P21A308-234 / BE-004 사업장별 금융망 자격증명 (OI-033)
+# 2026-09-18 최신 — S15P21A308-234 / BE-004 CI 마이그레이션 회귀 수정
+
+Develop `7cdf19e9`의 GitLab 파이프라인 #204722/backend #571594에서 Financial 1,967건 중
+반복 거래 마이그레이션 테스트 1건이 실패한 것을 실제 로그로 확인했다.
+V27 사업장별 금융망 식별자 테이블 추가 후 남은 기대값 42개를 43개로 정정하고 설명·테스트 이름을 갱신했다.
+Docker PostgreSQL로 수정 전 동일 실패를 재현했고, 수정 후 관련 59건과 Financial 전체 1,967건이 통과했다.
+별도 `fix/be-business-credentials-ci-S15P21A308-234` 브랜치에서 사용자 요청으로 수정·검증 문서를 함께 커밋·푸시한다. 원격 CI 결과는 별도 확인이 필요하다.
+운영 코드·SQL·CI 설정은 변경하지 않았다. [실패 원인과 이번 검증 기록](verification/2026-09-18-be234-ci-migration-regression.md).
+
+# 2026-09-18 이전 — S15P21A308-234 / BE-004 사업장별 금융망 자격증명 (OI-033)
 
 Develop `db944abb` 기반 `feature/be-business-credentials-S15P21A308-234`에서 사용자 승인 설계를 구현했다.
 Gateway는 Auth 권한으로 확인한 공개/내부 사업장 ID를 전달하고 Financial V27은 비밀 없는 제공자 식별 바인딩을 보존한다.
