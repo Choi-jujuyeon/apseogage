@@ -23,6 +23,13 @@ export const recurringReviewApi: ReviewApi = {
           !c ||
           !categories.includes(c.suggestedCategory) ||
           (c.confirmedCategory != null && !categories.includes(c.confirmedCategory)) ||
+          (c.classificationSource != null &&
+            !['USER_INPUT', 'MERCHANT_RULE', 'AI_INTERPRETED'].includes(c.classificationSource)) ||
+          (c.categoryConfidence != null &&
+            (typeof c.categoryConfidence !== 'number' ||
+              !Number.isFinite(c.categoryConfidence) ||
+              c.categoryConfidence < 0 ||
+              c.categoryConfidence > 1)) ||
           !Number.isSafeInteger(c.averageAmount) ||
           (c.confirmedAmount != null && !Number.isSafeInteger(c.confirmedAmount)) ||
           !Array.isArray(c.evidenceTransactions) ||

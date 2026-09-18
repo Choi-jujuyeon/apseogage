@@ -13,6 +13,24 @@ import type { Candidate, CandidatePage, Decision, ReviewBinding, SaveResult, Sta
 import './review.css'
 import { failureMessage } from './failure'
 
+function aiSuggestionLabel(candidate: Candidate): string {
+  if (
+    candidate.status !== 'DETECTED' ||
+    candidate.confirmedCategory != null ||
+    candidate.classificationSource !== 'AI_INTERPRETED'
+  )
+    return ''
+  const confidence = candidate.categoryConfidence
+  const score =
+    typeof confidence === 'number' &&
+    Number.isFinite(confidence) &&
+    confidence >= 0 &&
+    confidence <= 1
+      ? ` · 분류 신뢰도 ${Math.round(confidence * 100)}%`
+      : ''
+  return `AI 제안${score} · 사용자 확인 필요 · `
+}
+
 export function RecurringReview({
   binding,
   onBack,
@@ -235,6 +253,7 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
                 </p>
               )}
               <p>
+                {aiSuggestionLabel(candidate)}
                 {candidate.categoryReason ?? '분류 근거가 제공되지 않았습니다.'} {candidate.note}
               </p>
               <details>

@@ -31,6 +31,7 @@
 | [`FIN-I33`](#fin-i33-대사-결과-조회) | 대사 상태와 연결 후보 | Gateway (`SET-02`) | 같음 |
 | [`FIN-I34`](#fin-i34-대사-수동-연결) | 수동 연결 | Gateway (`SET-03`) | 같음 |
 | [`FIN-I35`](#fin-i35-대사-연결-해제) | 연결 해제 | Gateway (`SET-04`) | 같음 |
+| [`FIN-I36`](#fin-i36-ai-반복-후보-분류-실행) | AI 반복 후보 분류 실행 | Gateway / 내부 작업 (`AI-007`) | **구현됨** |
 
 ## [FIN-I30] 거래 목록 조회
 
@@ -1272,3 +1273,38 @@ S15P21A308-234 사용자 승인 범위이며 팀 REVIEW/공유환경 배포는 �
 Financial은 SSAFY 계좌 조회·인증 시작·신규 연결의 공개 ID를 필수 검증하고 확인·재연결에 전달된 ID도 검사한다. provider_business_identity에 숫자 ID↔공개 ID를 영속 보존하며 재지정을 금지한다. Auth 권한·사업장 상세 복제나 core 조회는 없다. `{businessPublicId}@apseogage.local`로 회원 조회→없으면 생성→경합 시 재조회를 수행한다. userKey는 `financial:ssafy:userkey:v1:{businessPublicId}` Redis 캐시(1시간)에만 저장하고 DB·응답·로그에 기록하지 않는다. Worker는 영속 바인딩으로 캐시 만료 후 복구한다. 전역 USER_ID/USER_KEY는 PoC용이며 런타임 fallback이 아니다.
 
 V27은 기존 REAL 인증의 미소비 PENDING/VERIFIED를 EXPIRED로 바꾸고 기존 미해제 REAL 소스를 FAILED로 보존한다. 새 소유 확인 전 credential_ref 없는 소스의 수집을 막는다. 과거 거래를 다른 사업장으로 이전하지 않는다. 실제 금융망 호출·공유 DB 적용은 로컬 스텁 검증으로 확인한 것이 아니다.
+---
+
+## [FIN-I36] AI 반복 후보 분류 실행
+
+Rule이 `UNCLASSIFIED`로 남긴 사용자 미확정 반복 후보 하나를 AI-I06으로 보강한다.
+
+| 항목 | 값 |
+|---|---|
+| Method / Path | `POST /internal/stores/{storeId}/recurring-candidates/{candidateId}/ai-classification` |
+| 인증 범위 | `X-Business-Id`, `X-Store-Id` (`InternalContext`) |
+| 요청 Body | 없음 |
+| 성공 | `200 OK` |
+
+```json
+{
+  "candidateId": "rp_01...",
+  "suggestedCategory": "SUBSCRIPTION",
+  "classificationSource": "AI_INTERPRETED",
+  "categoryConfidence": 0.78,
+  "categoryReason": "매월 반복되는 이용료 성격입니다.",
+  "needsReview": true
+}
+```
+
+- `confirmedCategory`와 후보 상태는 변경하지 않는다. 따라서 `DETECTED`인 AI 제안은 사용자 확인 전 기준 현금흐름에 반영되지 않는다.
+- 신뢰도 `0.60` 미만은 `UNCLASSIFIED`로 저장한다.
+- 저장 정밀도 변환이 신뢰도를 올려 `0.60`·`0.85` 임계값을 넘기지 않게 한다. 숫자가 아닌 AI 신뢰도를 자동 변환하지 않는다.
+- 호출 전과 저장 직전에 상태를 다시 확인해 사용자 확정 또는 Rule 분류를 덮어쓰지 않는다.
+- 의미 있는 허용 키워드·지원 분류 대안이 없으면 AI를 호출하지 않고 `200`으로 기존 미분류 상태를 반환한다. `200`이 언제나 새 AI 제안 저장을 뜻하지는 않는다.
+- 원본 근거 거래의 사용자 결정·제외·일회성 여부도 검사한다. 호출 중 후보 또는 근거가 바뀌면 오래된 AI 결과를 저장하지 않는다.
+- `PAYEE_COUNT_UNCERTAIN`·`MIXED_AMOUNTS` 등 기존의 더 강한 검토 경고를 보존한다.
+- AI 장애 시 기존 후보는 그대로 남고 `AI_UNAVAILABLE`을 반환한다. 후보 목록과 `REC-02` 수동 확인 경로는 영향받지 않는다.
+- 없는 후보·다른 사업장/매장 후보는 `404 CANDIDATE_NOT_FOUND`, 이미 처리한 Rule 후보는 `409 CANDIDATE_ALREADY_PROCESSED`, 미분류가 아닌 Rule 후보는 `400 VALIDATION_ERROR`다. 이미 AI 제안이 저장된 후보는 재호출 없이 현재 값을 반환한다. 잘못된 AI 응답은 `AI_SCHEMA_ERROR`로 처리한다.
+- 운영 자동 경로는 성공한 계좌 수집 뒤 같은 Financial 애플리케이션 서비스를 호출한다. 후보·근거 저장을 먼저 커밋하고 최대 5개 AI 처리를 시도하며, 실패/미처리 대상은 이후 수집에서 재검토한다. 완료된 수집 상태를 AI 결과로 변경하지 않는다.
+- 구현 Spec: `docs/specs/2026-09-18-ai-transaction-classification.md`.

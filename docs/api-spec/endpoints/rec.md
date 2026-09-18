@@ -95,8 +95,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
 | confirmedCategory | 사용자 확정 분류. `REC-02`에서 설정. 없으면 `null`. `suggestedCategory`는 탐지값 그대로 남는다 | String(ENUM) | X | `LEASE` |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
-| categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
-| categoryReason | 분류 근거. Rule·AI 모두 채운다. **`PAYROLL`이면 규칙 낱말을 담지 않은 고정 문구로 내린다** — 낱말이 사람 이름일 수 있어, 상대방만 가리면 이 필드로 샌다 | String | △ (`USER_INPUT`이 아니면 O) | `급여성 반복 규칙과 일치합니다.` |
+| categoryConfidence | 분류 신뢰도. 0.0~1.0. Rule은 0.85 이상 자동 제안, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. **AI는 점수와 무관하게 사용자 확인이 필요**하며 탐지 신뢰도와 구분한다 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
+| categoryReason | 분류 근거. Rule·AI 모두 채운다. **Rule/사용자 규칙의 `PAYROLL`은 규칙 낱말을 숨긴 고정 문구**로 표시한다. 비식별 특징만으로 생성한 AI 근거는 출처와 함께 표시하며 Rule 근거로 바꾸지 않는다 | String | △ (`USER_INPUT`이 아니면 O) | `급여성 반복 규칙과 일치합니다.` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
 | reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` \| `MIXED_AMOUNTS` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
 | alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열. **사용자가 확인·수정·제외한 뒤에는 빈 배열** | Array | O | `["RENT","UTILITY"]` |
@@ -251,6 +251,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `classificationSource`는 `USER_INPUT` > `MERCHANT_RULE` > `AI_INTERPRETED` 우선순위를 그대로 반영한다. 사용자 확정이 있으면 Rule·AI 판정으로 덮지 않는다 | FR-NORM-008, BR-004 |
 | 반복성 판정(`detectionConfidence`)은 결정론이다. 같은 입력이면 같은 후보·같은 값이 나온다 | FR-NORM-004 |
 | 분류 신뢰도·근거는 금액·주기와 분리한다. AI는 `suggestedCategory`만 제안하고 `averageAmount`·`frequency`를 만들지 않는다 | FR-NORM-011, BR-043 |
+| AI 제안은 `classificationSource = AI_INTERPRETED`와 `categoryConfidence`를 기존 근거 영역에 표시한다. 높은 점수도 사용자 확정 또는 검증된 정확도를 뜻하지 않는다. 미확인 AI 제안은 `DETECTED`·`needsReview=true`로 남는다 | FR-NORM-011 |
+| AI 분류 이후에도 `PAYEE_COUNT_UNCERTAIN`·`MIXED_AMOUNTS` 등 더 강한 기존 검토 사유를 보존한다. AI의 분류 점수가 금액/수취인 불확실성을 해소하지 않는다 | FR-NORM-007, FR-NORM-013 |
 | 정산 입금을 반복 유입 후보로 만들지 않는다. `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 세게 된다 | FR-REC-001, FR-REC-006 |
 | 후보는 **유출(`direction = OUT`) 반복만** 만든다. `FR-NORM-005`가 제시하는 6개(임대료·급여·대출/리스·공과금·구독·식자재)가 전부 유출이고, 반복 유입 탐지를 요구하는 요구사항이 없다. `recurring_pattern.direction` 컬럼은 유지하므로 요구사항이 생기면 확장할 수 있다 | FR-NORM-005, CLAUDE.md §8 |
 | `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |

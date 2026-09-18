@@ -38,6 +38,57 @@ public class RecurringPatternEvidenceReader {
 		this.jdbc = jdbc;
 	}
 
+	/** Scope and current eligibility are rechecked even if old links are inconsistent. */
+	public List<String> classificationDescriptions(long patternId, long businessId, Long storeId) {
+		return jdbc.query("""
+			SELECT c.description FROM financial.recurring_pattern_event e
+			JOIN financial.cash_flow_event c ON c.cash_flow_event_id=e.cash_flow_event_id
+			WHERE e.recurring_pattern_id=? AND c.business_id=?
+			AND c.store_id IS NOT DISTINCT FROM CAST(? AS bigint)
+			AND c.direction='OUT' AND c.flow_status='OBSERVED'
+			AND c.affects_cash_balance AND NOT c.is_excluded AND NOT c.is_one_time
+			AND c.description IS NOT NULL ORDER BY c.cash_flow_event_id
+			""", (rs, n) -> rs.getString(1), patternId, businessId, storeId);
+	}
+
+	public record ClassificationState(List<String> revisions, boolean blocked) {}
+
+	/** Lock order matches TX-02: rule first, then evidence. Call inside the short apply transaction. */
+	public ClassificationState classificationState(RecurringPatternEntity pattern) {
+		var rules = jdbc.query("""
+			SELECT classification_rule_id FROM financial.classification_rule
+			WHERE business_id=? AND (store_id IS NULL OR store_id=CAST(? AS bigint))
+			AND rule_status='ACTIVE' AND (direction IS NULL OR direction='OUT')
+			AND rule_type <> 'MERCHANT_RULE'
+			AND (merchant_name_normalized IS NULL OR merchant_name_normalized=?
+			     OR (rule_type='MERCHANT' AND position(merchant_name_normalized in CAST(? AS text))>0))
+			ORDER BY classification_rule_id FOR SHARE
+			""", (rs, n) -> rs.getLong(1), pattern.getBusinessId(), pattern.getStoreId(),
+			pattern.getMerchantNameNormalized(), pattern.getMerchantNameNormalized());
+		var rows = jdbc.query("""
+			SELECT c.cash_flow_event_id, c.business_id, c.store_id, c.classification_version,
+			       c.category, c.classification_source, c.user_confirmed, c.is_excluded, c.is_one_time,
+			       c.flow_status, c.direction, c.affects_cash_balance, c.updated_at,
+			       md5(coalesce(c.description,'')) AS description_hash
+			FROM financial.recurring_pattern_event e
+			JOIN financial.cash_flow_event c ON c.cash_flow_event_id=e.cash_flow_event_id
+			WHERE e.recurring_pattern_id=? ORDER BY c.cash_flow_event_id FOR SHARE OF c
+			""", (rs, n) -> {
+			boolean blocked = rs.getLong("business_id") != pattern.getBusinessId()
+					|| !java.util.Objects.equals(rs.getObject("store_id"), pattern.getStoreId())
+					|| rs.getBoolean("user_confirmed") || "USER_INPUT".equals(rs.getString("classification_source"))
+					|| rs.getBoolean("is_excluded") || rs.getBoolean("is_one_time")
+					|| !"OBSERVED".equals(rs.getString("flow_status")) || !"OUT".equals(rs.getString("direction"))
+					|| !rs.getBoolean("affects_cash_balance");
+			String revision = rs.getLong("cash_flow_event_id") + ":" + rs.getLong("classification_version")
+					+ ":" + rs.getString("category") + ":" + rs.getString("updated_at")
+					+ ":" + rs.getString("description_hash") + ":" + blocked;
+			return new ClassificationState(List.of(revision), blocked);
+		}, pattern.getRecurringPatternId());
+		return new ClassificationState(rows.stream().flatMap(r -> r.revisions().stream()).toList(),
+				!rules.isEmpty() || rows.stream().anyMatch(ClassificationState::blocked));
+	}
+
 	/**
 	 * 근거 거래 한 건. {@code occurredAt} 은 {@code cash_flow_event.occurred_at} 이 비어 있으면
 	 * {@code null} 이다 — 탐지는 발생일이 있는 거래만 쓰지만 컬럼은 {@code NULL} 허용이다.

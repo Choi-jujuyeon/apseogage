@@ -122,7 +122,7 @@ public record RecurringCandidateResponse(
 	}
 
 	/**
-	 * 분류 근거. <b>급여 후보는 저장된 문장을 쓰지 않는다.</b>
+	 * 분류 근거. <b>AI 이외의 출처로 추정한 급여 후보는 일반 문장으로 가린다.</b>
 	 *
 	 * <h2>왜 가리는가</h2>
 	 * {@code CategoryClassifier} 는 규칙이 걸리면 근거에 <b>규칙 낱말을 그대로 넣는다</b> —
@@ -141,9 +141,9 @@ public record RecurringCandidateResponse(
 	 * 표시용 문자열을 파싱해서 민감한 부분을 찾아내려 한 것이 잘못이었다. 낱말이 무엇이든
 	 * 안전하려면 <b>그 문장을 쓰지 않는 것</b>이 유일하게 확실하다.
 	 *
-	 * <p>{@code PAYROLL} 근거는 <b>항상</b> 낱말을 품는다 — 여러 규칙이 엇갈린 경우는
-	 * {@code UNCLASSIFIED} 를 내므로 {@code PAYROLL} 로 올 수 없고, 남는 경로는 낱말을
-	 * 인용하는 분기뿐이다. 그래서 조건 없이 갈아치운다.
+	 * <p>Rule의 {@code PAYROLL} 근거는 규칙 낱말을 인용할 수 있으므로 일반 문장으로
+	 * 바꾼다. {@code AI_INTERPRETED} 근거는 허용 목록의 비식별 특징만으로 생성하므로
+	 * 저장된 설명을 유지한다. 이를 Rule 일치 문장으로 바꾸면 AI 제안의 실제 근거가 왜곡된다.
 	 *
 	 * <p><b>내장 사전으로 잡힌 급여도 함께 일반 문장이 된다.</b> 낱말이 사람 이름인지
 	 * 엔진이 알 수 없으므로 개인정보 쪽으로 기운다. 어떤 규칙이 걸렸는지는 {@code TX-03}
@@ -153,7 +153,8 @@ public record RecurringCandidateResponse(
 	 * 가리는 것은 화면으로 나가는 값이다.
 	 */
 	private static String categoryReasonOf(RecurringPatternEntity p) {
-		if (p.effectiveCategory() == RecurringCategory.PAYROLL) {
+		if (p.effectiveCategory() == RecurringCategory.PAYROLL
+				&& p.getCategorySource() != ClassificationSource.AI_INTERPRETED) {
 			return PAYROLL_REASON;
 		}
 		return p.getCategoryReason();

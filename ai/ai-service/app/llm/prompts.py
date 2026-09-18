@@ -1193,3 +1193,45 @@ def _recommendation_effect_line(effect: dict[str, Any]) -> str:
         parts.append(f"기준 분모는 {basis}")
     parts.append("늘어남" if effect.get("direction") == "INCREASE" else "줄어듦")
     return ", ".join(parts)
+# ─────────────────────────────────────────────────────────────
+# AI-I06 거래 분류 제안
+# ─────────────────────────────────────────────────────────────
+
+TRANSACTION_CLASSIFICATION_SYSTEM = """당신은 반복 거래 후보의 의미를 분류하는 조언자입니다.
+
+절대 규칙:
+1. category는 allowedCategories 중 하나 또는 UNCLASSIFIED만 반환하십시오.
+2. 근거가 부족하거나 서로 충돌하면 UNCLASSIFIED를 반환하십시오.
+3. OTHER를 자동 분류 결과로 반환하지 마십시오.
+4. confidence는 0과 1 사이이며, 근거가 약할수록 낮춰야 합니다.
+5. reason은 사용자가 읽을 수 있는 한 문장이고 500자 이내여야 합니다.
+6. 금액·날짜·계좌·사용자·사업장을 추정하거나 새로 만들지 마십시오.
+7. 이 결과는 제안이며 사용자 확인 전 확정값이 아닙니다."""
+
+TRANSACTION_CLASSIFICATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["category", "confidence", "reason"],
+    "properties": {
+        "category": {"type": "string"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+    },
+}
+
+
+def transaction_classification_user_message(payload: dict[str, Any]) -> str:
+    """이미 비식별화된 특징만 전달한다. 그래도 자유 문자열은 마지막으로 redact한다."""
+    merchant = redact(payload.get("merchantDescriptor")) or "없음"
+    keywords = [redact(v) or "" for v in payload.get("memoKeywords") or []]
+    lines = [
+        f"방향: {payload.get('direction', '')}",
+        f"주기: {payload.get('frequency', '')}",
+        f"관측 횟수 구간: {payload.get('occurrenceCountBand', '')}",
+        f"금액 패턴: {payload.get('amountPattern', '')}",
+        f"비식별 거래처 설명: {merchant}",
+        f"비식별 적요 키워드: {', '.join(keywords) if keywords else '없음'}",
+        f"Rule 대안: {', '.join(payload.get('alternativeCategories') or []) or '없음'}",
+        f"허용 카테고리: {', '.join(payload.get('allowedCategories') or [])}",
+    ]
+    return "\n".join(lines)

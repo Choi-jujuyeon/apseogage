@@ -1,4 +1,4 @@
-"""`AI-I01`~`AI-I03` 요청·응답 모델 (`docs/api-spec/internal/ai.md`).
+"""`AI-I01`~`AI-I06` 요청·응답 모델 (`docs/api-spec/internal/ai.md`).
 
 **`SafeContext` 밖의 것을 받을 필드를 두지 않는다** (`NFR-034`, `FR-AI-019`).
 원문 거래·계좌번호·거래 상대방 실명을 담을 자리가 없으면 실수로 받을 수도 없다.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MetricUnit = Literal["KRW", "PERCENT", "COUNT", "DAYS"]
 
@@ -357,6 +357,69 @@ class ErrorResponse(Strict):
 
     code: str
     message: str
+
+
+# ─────────────────────────────────────────────────────────────
+# AI-I06 거래 분류 제안
+# ─────────────────────────────────────────────────────────────
+
+RecurringCategory = Literal[
+    "RENT", "PAYROLL", "LOAN", "LEASE", "UTILITY", "SUBSCRIPTION", "SUPPLY",
+    "OTHER", "UNCLASSIFIED",
+]
+
+
+CLASSIFICATION_SAFE_KEYWORDS = frozenset({
+    "임대", "월세", "관리비", "급여", "임금", "월급", "인건비", "대출", "원리금", "상환",
+    "리스", "렌탈", "전기요금", "수도", "가스", "통신", "인터넷", "구독", "정기결제",
+    "멤버십", "월 이용료", "이용료", "식자재", "발주", "원재료", "도매",
+})
+
+
+class TransactionClassificationRequest(Strict):
+    """Financial이 만든 비식별 Safe Context. 원문 거래를 담을 필드가 없다."""
+
+    direction: Literal["IN", "OUT"]
+    frequency: Literal["WEEKLY", "MONTHLY", "BUSINESS_DAY", "IRREGULAR"]
+    occurrenceCountBand: Literal["TWO", "THREE_OR_MORE", "MANY"]
+    amountPattern: Literal["STABLE", "VARIABLE", "MIXED", "UNKNOWN"]
+    merchantDescriptor: str = Field(default="", max_length=100)
+    memoKeywords: list[str] = Field(default_factory=list, max_length=8)
+    alternativeCategories: list[RecurringCategory] = Field(default_factory=list, max_length=8)
+    allowedCategories: list[RecurringCategory] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _allowed_categories_are_supported(self) -> "TransactionClassificationRequest":
+        forbidden = {"OTHER", "UNCLASSIFIED"}
+        if forbidden.intersection(self.allowedCategories):
+            raise ValueError("allowedCategories에는 자동 분류 가능한 값만 허용한다")
+        if len(set(self.allowedCategories)) != len(self.allowedCategories):
+            raise ValueError("allowedCategories는 중복될 수 없다")
+        if forbidden.intersection(self.alternativeCategories) or \
+                len(set(self.alternativeCategories)) != len(self.alternativeCategories):
+            raise ValueError("alternativeCategories에는 중복 없는 분류 후보만 허용한다")
+        if self.merchantDescriptor or any(v not in CLASSIFICATION_SAFE_KEYWORDS for v in self.memoKeywords):
+            raise ValueError("분류 요청은 허용된 일반 용어만 사용할 수 있다")
+        if any(len(keyword) > 40 for keyword in self.memoKeywords):
+            raise ValueError("memoKeywords 항목은 40자를 넘을 수 없다")
+        if not self.merchantDescriptor.strip() and not any(v.strip() for v in self.memoKeywords) \
+                and not self.alternativeCategories:
+            raise ValueError("분류할 의미 특징이 하나 이상 필요하다")
+        return self
+
+
+class TransactionClassificationResponse(Strict):
+    category: RecurringCategory
+    confidence: float = Field(strict=True, ge=0.0, le=1.0)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_is_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("reason은 공백일 수 없다")
+        return value
 
 
 # ─────────────────────────────────────────────────────────────
