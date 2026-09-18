@@ -963,6 +963,20 @@ const LFASSET = A;
       return Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: stamped }) });
     });
     const ripOnOf = n => !live && !!prototypeWindow.ripCfgOf(n, rip).on;
+    /**
+     * 타임라인 나비효과 띠의 이름 (S15P21A308-463).
+     *
+     * 띠 안에는 `+12%` 같은 숫자만 보이므로 이름에 **카드명·효과·기간**을 함께 담는다.
+     * 0% 인 쪽은 배지도 없으므로 이름에도 넣지 않는다 — 보이는 값과 읽히는 값을 맞춘다.
+     * 매출은 유입, 지출은 유출이라 화면에서 부호가 갈리지만 둘 다 `증가` 가정이다.
+     */
+    const ripBandLabel = (n, cfg, from, to) => {
+      const parts = [];
+      if (cfg.up.pct > 0) parts.push('매출 ' + cfg.up.pct + '% 증가');
+      if (cfg.down.pct > 0) parts.push('지출 ' + cfg.down.pct + '% 증가');
+      parts.push(WHEN_MONTHS[from] + '부터 ' + WHEN_MONTHS[to] + '까지');
+      return n + ' 나비효과, ' + parts.join(', ');
+    };
     React.useEffect(() => { if (onRipples) onRipples(rip); }, [rip]);
     /* 켠 카드에 값·기간이 빈 효과가 있으면 실행을 막는다 (FR-SCN-014). 판정은 features 가 하고
        화면은 모양만 옮긴다 — 같은 검증기를 카드 추천 폼도 쓴다. */
@@ -1878,7 +1892,16 @@ const LFASSET = A;
                           }}>
                           <button type="button"
                             onClick={e => { e.stopPropagation(); setSel(n); if (!live) setRipModal(n); }}
-                            title={n + ' 나비효과 · ' + WHEN_MONTHS[from] + '~' + WHEN_MONTHS[to]} style={{ all: 'unset',
+                            /* 이름에 카드명·효과·기간을 모두 담는다 (S15P21A308-463).
+                               띠 안의 글자는 `+12%` 뿐이라 접근 가능한 이름이 비율만 됐다 —
+                               카드명은 title 에만 있었고, 내용이 있는 버튼에서 title 은 이름으로
+                               쓰이지 않는다. 가로로 밀린 타임라인에서는 색·위치 단서도 없어
+                               어느 카드의 효과인지 알 수 없었다.
+                               aria-label 은 안쪽 글자를 덮으므로 **값을 이름에 포함**해야
+                               보이는 정보가 사라지지 않는다. down 은 화면에 `−` 로 보이지만
+                               계약상 지출 증가다 (EXPENSE_RATE_CHANGE · INCREASE). */
+                            aria-label={ripBandLabel(n, cfg, from, to)}
+                            title={ripBandLabel(n, cfg, from, to)} style={{ all: 'unset',
                             cursor: 'pointer', flex: '0 0 auto', height: 20, borderRadius: 6, boxSizing: 'border-box',
                             display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 8px',
                             background: '#FAE100', border: '1.5px solid #C9B400'
