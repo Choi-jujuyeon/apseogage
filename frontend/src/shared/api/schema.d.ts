@@ -425,7 +425,7 @@ export interface paths {
         put?: never;
         /**
          * Job 재시도 (JOB-03)
-         * @description 원본 Job의 실제 매장 권한을 확인하고 Financial IMPORT 또는 TWIN_BUILD의 실패 Job을 재시도한다.
+         * @description 원본 Job의 실제 소유·매장 권한을 확인하고 Financial IMPORT·TWIN_BUILD 또는 Simulation 실패 Job을 재시도한다.
          */
         post: operations["retry"];
         delete?: never;
@@ -1224,7 +1224,7 @@ export interface paths {
         };
         /**
          * Job 조회 (JOB-01)
-         * @description Financial IMPORT를 우선 조회하며 JOB_NOT_FOUND에서만 TWIN_BUILD를 조회한다. Simulation 등 다른 소유자는 범위 밖이다.
+         * @description Financial IMPORT/TWIN_BUILD와 Simulation Job의 소유·매장 권한을 확인한다. Financial 일시 장애는 Simulation 조회를 차단하지 않는다.
          */
         get: operations["job"];
         put?: never;
