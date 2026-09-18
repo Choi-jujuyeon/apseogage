@@ -941,17 +941,24 @@ const LFASSET = A;
     /* 나비효과 — 항목마다 비율(%)과 기간(달)을 사장님이 정합니다 */
     const [rip, setRip] = React.useState(() => restoredPlacement.rip);
     React.useEffect(() => { onPlacementChange?.({ span, locks, rip }); }, [span, locks, rip]);
+    /* 지문이 담는 기준 실행 월. 찍는 곳과 대조하는 곳이 **같은 값**을 봐야 확정이 살아남는다 —
+       두 곳에서 따로 세면 확정이 영영 맞지 않는다 (S15P21A308-462). */
+    const ripAnchorOf = n => {
+      const first = (prototypeWindow.simRuns(span, plans, n) || [])[0];
+      return first ? first[0] : 0;
+    };
     const editRip = (n, side, patch) => setRip(v => {
       const cur = prototypeWindow.ripCfgOf(n, v);
       if (side === 'on') return Object.assign({}, v, { [n]: Object.assign({}, cur, patch) });
       const nextSide = Object.assign({}, cur[side], patch);
-      /* 값·기간을 만진 순간이 확정이다. 그때의 값과 **해결된 적용 구간**을 지문으로 남겨
-         이후 비율이나 배치가 바뀌면 확정이 저절로 풀린다 (BR-035 · FR-AI-004).
-         프리셋이 자동으로 채운 값은 이 지문이 없어 CARD-09 로 나가지 않는다. */
+      /* 값·기간을 만진 순간이 확정이다. 그때의 값과 **해결된 적용 구간·기준 실행 월**을 지문으로
+         남겨 이후 비율이나 배치가 바뀌면 확정이 저절로 풀린다 (BR-035 · FR-AI-004).
+         프리셋이 자동으로 채운 값은 이 지문이 없어 CARD-09 로 나가지 않는다.
+         기준 월까지 담는 이유는 effectForm.ts 의 rippleFingerprint 주석에 있다. */
       const probe = Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: nextSide }) });
       const r = prototypeWindow.ripRange(span, plans, n, probe, side);
       const stamped = Object.assign({}, nextSide, {
-        confirmedAt: rippleFingerprint(nextSide.pct, r ? r[0] : null, r ? r[1] : null)
+        confirmedAt: rippleFingerprint(ripAnchorOf(n), nextSide.pct, r ? r[0] : null, r ? r[1] : null)
       });
       return Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: stamped }) });
     });
@@ -963,21 +970,23 @@ const LFASSET = A;
     const ripInputOf = React.useCallback(n => {
       const c = prototypeWindow.ripCfgOf(n, rip);
       const a = prototypeWindow.ripAgg(n);
+      /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
+         features 가 절대 월을 상대 월로 옮기게 한다. 확정 지문도 같은 값을 본다. */
+      const anchorMonth = ripAnchorOf(n);
       const sideOf = sd => {
         const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
         const from = r ? r[0] : null, to = r ? r[1] : null;
         const mark = c[sd].confirmedAt;
         return {
           pct: c[sd].pct, from, to, has: a[sd].labels.length > 0,
-          /* 지문이 지금 값·구간과 같을 때만 확정이다. 저장된 옛 초안에는 지문이 없어 미확정으로
-             떨어진다 — 안전한 쪽이다. */
-          confirmed: isRippleConfirmed(mark, c[sd].pct, from, to)
+          /* 지문이 지금 값·구간·기준 실행 월과 같을 때만 확정이다. 저장된 옛 초안에는 지문이
+             없어 미확정으로 떨어진다 — 안전한 쪽이다.
+             카드를 옮기면 구간이 절대 월로 고정돼 있어도 기준 월이 달라져 확정이 풀린다.
+             사장님이 바뀐 기간을 다시 확인할 때까지 계약에 싣지 않는다 (S15P21A308-462). */
+          confirmed: isRippleConfirmed(mark, anchorMonth, c[sd].pct, from, to)
         };
       };
-      /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
-         features 가 절대 월을 상대 월로 옮기게 한다. */
-      const first = (prototypeWindow.simRuns(span, plans, n) || [])[0];
-      return { on: !!c.on, anchorMonth: first ? first[0] : 0, up: sideOf('up'), down: sideOf('down') };
+      return { on: !!c.on, anchorMonth, up: sideOf('up'), down: sideOf('down') };
     }, [rip, span, plans]);
     const ripBlockers = React.useMemo(
       () => rippleBlockers(Object.fromEntries(CARDS.map(n => [n, ripInputOf(n)]))),

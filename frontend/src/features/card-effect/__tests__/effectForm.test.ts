@@ -142,24 +142,45 @@ describe('오프셋은 첫 실행 월 기준 상대 월이다 (card-effect.md §
 })
 
 describe('확정 지문 (BR-035 · FR-AI-004)', () => {
-  it('값과 적용 구간을 함께 담는다 — 배치가 바뀌면 달라진다', () => {
-    expect(rippleFingerprint(10, 2, 7)).toBe(rippleFingerprint(10, 2, 7))
-    expect(rippleFingerprint(10, 2, 7)).not.toBe(rippleFingerprint(10, 3, 8))
-    expect(rippleFingerprint(10, 2, 7)).not.toBe(rippleFingerprint(12, 2, 7))
+  it('기준 실행 월·값·적용 구간을 함께 담는다 — 하나만 달라도 다른 지문이다', () => {
+    expect(rippleFingerprint(1, 10, 2, 7)).toBe(rippleFingerprint(1, 10, 2, 7))
+    expect(rippleFingerprint(1, 10, 2, 7)).not.toBe(rippleFingerprint(1, 10, 3, 8))
+    expect(rippleFingerprint(1, 10, 2, 7)).not.toBe(rippleFingerprint(1, 12, 2, 7))
+    // 구간이 같아도 기준 실행 월이 다르면 다른 지문이다 (S15P21A308-462).
+    expect(rippleFingerprint(1, 10, 2, 7)).not.toBe(rippleFingerprint(2, 10, 2, 7))
   })
 
-  it('지문이 지금 값·구간과 같을 때만 확정이다', () => {
-    const mark = rippleFingerprint(10, 2, 7)
-    expect(isRippleConfirmed(mark, 10, 2, 7)).toBe(true)
+  it('지문이 지금 값·구간·기준 월과 같을 때만 확정이다', () => {
+    const mark = rippleFingerprint(1, 10, 2, 7)
+    expect(isRippleConfirmed(mark, 1, 10, 2, 7)).toBe(true)
     // 비율을 고치면 풀린다.
-    expect(isRippleConfirmed(mark, 12, 2, 7)).toBe(false)
+    expect(isRippleConfirmed(mark, 1, 12, 2, 7)).toBe(false)
     // 카드를 옮겨 적용 구간이 달라져도 풀린다.
-    expect(isRippleConfirmed(mark, 10, 3, 8)).toBe(false)
+    expect(isRippleConfirmed(mark, 1, 10, 3, 8)).toBe(false)
+  })
+
+  /**
+   * `S15P21A308-462` — 사장님이 시작·종료 달을 직접 고르면 구간이 절대 월에 고정된다.
+   * 그 뒤 카드를 옮기면 구간은 그대로여도 계약의 상대 월이 달라지므로 확정을 풀어야 한다.
+   */
+  it('구간을 고정한 채 카드만 옮기면 확정이 풀린다 — 상대 월이 조용히 바뀌지 않는다', () => {
+    const mark = rippleFingerprint(1, 10, 2, 7)
+
+    // 기준 실행 월만 1 → 2 로 움직였다. 구간(2~7)은 사장님이 고른 그대로다.
+    expect(isRippleConfirmed(mark, 2, 10, 2, 7)).toBe(false)
+  })
+
+  it('되돌리기로 카드가 제자리에 오면 확정이 되살아난다 — 이동 이력과 무관하게 결정적이다', () => {
+    const mark = rippleFingerprint(1, 10, 2, 7)
+
+    expect(isRippleConfirmed(mark, 2, 10, 2, 7)).toBe(false)
+    // 되돌린 뒤. 값 비교라 몇 번 오갔는지는 영향이 없다.
+    expect(isRippleConfirmed(mark, 1, 10, 2, 7)).toBe(true)
   })
 
   it('지문이 없는 저장된 옛 초안은 미확정이다 — 안전한 쪽으로 떨어진다', () => {
-    expect(isRippleConfirmed(undefined, 10, 2, 7)).toBe(false)
-    expect(isRippleConfirmed(null, 10, 2, 7)).toBe(false)
-    expect(isRippleConfirmed('', 10, 2, 7)).toBe(false)
+    expect(isRippleConfirmed(undefined, 1, 10, 2, 7)).toBe(false)
+    expect(isRippleConfirmed(null, 1, 10, 2, 7)).toBe(false)
+    expect(isRippleConfirmed('', 1, 10, 2, 7)).toBe(false)
   })
 })
