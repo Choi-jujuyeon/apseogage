@@ -35,7 +35,7 @@ public class DataSourceGatewayController {
         // Business-scoped requests do not require a primary store or store mappings.
         if(userId<=0 || access.internalBusinessId()==null || access.internalBusinessId()<=0)
             throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
-        return new RestDataSourceClient.Scope(userId,access.internalBusinessId(),GatewayUserContext.requestId(request));
+        return new RestDataSourceClient.Scope(userId,access.internalBusinessId(),access.businessId(),GatewayUserContext.requestId(request));
     }
     @DeleteMapping("/{dataSourceId}")
     public DataSourceResponses.Disconnected disconnect(@PathVariable String businessId,@PathVariable String dataSourceId,

@@ -59,6 +59,7 @@ class DataSourceReconnectAndDisconnectTest {
 	void setUp() {
 		fixtures = new ApplicationFixtures(jdbc);
 		fixtures.clean();
+		jdbc.update("INSERT INTO financial.provider_business_identity(business_id,business_public_id,created_at) VALUES (?, ?, '2000-01-01T00:00:00Z') ON CONFLICT (business_id) DO UPDATE SET created_at = EXCLUDED.created_at", BUSINESS, "biz_00000000000000000000008001");
 	}
 
 	// ── 완료 기준 ────────────────────────────────────────────────

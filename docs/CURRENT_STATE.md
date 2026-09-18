@@ -1,4 +1,21 @@
-# 2026-09-18 최신 — S15P21A308-250 / FE-005 예정 수입·지출 관리
+# 2026-09-18 최신 — S15P21A308-234 / BE-004 사업장별 금융망 자격증명 (OI-033)
+
+Develop `db944abb` 기반 `feature/be-business-credentials-S15P21A308-234`에서 사용자 승인 설계를 구현했다.
+Gateway는 Auth 권한으로 확인한 공개/내부 사업장 ID를 전달하고 Financial V27은 비밀 없는 제공자 식별 바인딩을 보존한다.
+사업장별 SSAFY 회원 조회·생성과 Redis userKey 캐시를 사용하며, 캐시 소실 후 Worker도 같은 계정으로 복구한다.
+운영 전역 userKey fallback을 제거했다. 과거 REAL 연결은 이력을 보존하고 재인증을 요구한다.
+DS-02/04/06/07/08·SYNC 공개 경로와 기존 온보딩 계좌 선택·소유 확인·재연결·수집 상태 확인을 연결했다.
+수집 Job 상태는 별도 공개 `/businesses/{businessId}/sync-jobs/{jobId}`다. 공통 JOB-01 소유권 fallback은 바꾸지 않았다.
+REAL 수집은 소유 확인한 계좌로 제한하고, Redis 실패 시 실제 입금 없는 PENDING이 남는 경로를 수정했다.
+Docker 복구 후 Financial 관련 470건 및 추가 로컬 HTTP 검증 2건이 통과했다(서로 중복 포함).
+Gateway 전체 555건 후 최종 관련 22건, FE 전체 1,150건·타입·변경 파일 lint·build도 통과했다.
+실제 SSAFY 계정/1원 입금·배포 인수·원격 CI·전체 브라우저 통합은 별도다.
+사용자 커밋·푸시 요청으로 검증 문서와 생성 API 타입을 함께 발행 대상으로 정리했다.
+발행 전 Develop `ce5efa93`의 추가 6개 커밋은 직접 겹치지 않으며, 로컬 병합은 하지 않았다.
+OpenAPI 재생성·타입 검사를 통과했고 전체 lint는 기존 경고 4개/오류 0이다.
+[검증 결과와 제한](verification/2026-09-18-be234-business-provider-credentials.md). 아래는 이전 시점 이력이다.
+
+# 2026-09-18 이전 — S15P21A308-250 / FE-005 예정 수입·지출 관리
 
 Develop `09b1cc2c` 기반 별도 worktree에서 기존 거래 확인 안에 예정 등록·조회·수정·삭제 확인과
 TX-02 단건 제외·복원을 연결했다. TX-06~09 공개 Gateway를 추가하고 SCH-01~04는 대체 이력으로 남겼다.

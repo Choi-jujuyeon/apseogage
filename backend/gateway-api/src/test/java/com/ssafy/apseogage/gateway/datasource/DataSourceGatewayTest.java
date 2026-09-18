@@ -62,7 +62,7 @@ class DataSourceGatewayTest {
         return get(url).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own");
     }
     @Test void listProjectsOnlyPublicFieldsAndUsesVerifiedBusinessWithoutStore() throws Exception {
-        var result=mvc.perform(request(BASE).header("X-Business-Id","999").header("X-Store-Id","999"))
+        var result=mvc.perform(request(BASE).header("X-Business-Id","999").header("X-Business-Public-Id","biz_spoof").header("X-Store-Id","999"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.sources[0].currentBalance").value(1234))
             .andExpect(jsonPath("$.sources[0].internalId").doesNotExist())
             .andExpect(jsonPath("$.sources[0].accountNumber").doesNotExist())
@@ -70,6 +70,7 @@ class DataSourceGatewayTest {
         assertThat(path).isEqualTo("/internal/data-sources");
         assertThat(headers.get("X-business-id")).containsExactly("31");
         assertThat(headers.get("X-user-id")).containsExactly("7");
+        assertThat(headers.get("X-business-public-id")).containsExactly("biz_own");
         assertThat(headers.get("X-store-id")).isNull();
         assertThat(headers.get("X-internal-caller")).containsExactly("gateway-api");
         assertThat(headers.get("X-request-id")).containsExactly(result.getResponse().getHeader("X-Request-Id"));
@@ -107,6 +108,10 @@ class DataSourceGatewayTest {
         when(permissions.of(eq("usr_own"),any())).thenReturn(new UserPermissions("usr_own",7L,List.of(
             new UserPermissions.BusinessAccess("biz_own","name","OWNER",null,List.of(),0))));
         mvc.perform(request(BASE)).andExpect(status().isServiceUnavailable()); assertThat(calls).isZero();
+    }
+    @Test void queuedSyncCanBeRecoveredFromSourceDetail() throws Exception {
+        response=SOURCE.replace("\"error\":null", "\"recentSyncJobs\":[{\"jobId\":\"job_01JAV8Q3M7XKPZ9WY2RTBCDEF0\",\"type\":\"INITIAL_SYNC\",\"status\":\"QUEUED\",\"processedCount\":0,\"finishedAt\":null}],\"error\":null");
+        mvc.perform(request(BASE+"/"+ID)).andExpect(status().isOk()).andExpect(jsonPath("$.recentSyncJobs[0].status").value("QUEUED"));
     }
     @Test void invalidIdNeverReachesFinancial() throws Exception {
         mvc.perform(request(BASE+"/12")).andExpect(status().isBadRequest()); assertThat(calls).isZero();

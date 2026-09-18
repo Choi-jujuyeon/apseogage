@@ -71,6 +71,7 @@ class DataSourceConnectRollbackTest {
 	void setUp() {
 		fixtures = new ApplicationFixtures(jdbc);
 		fixtures.clean();
+		jdbc.update("INSERT INTO financial.provider_business_identity(business_id,business_public_id,created_at) VALUES (?, ?, '2000-01-01T00:00:00Z') ON CONFLICT (business_id) DO UPDATE SET created_at = EXCLUDED.created_at", BUSINESS, "biz_00000000000000000000007001");
 		failingSave.disarm();
 		fixtures.verification(BUSINESS, USER, VERIFICATION_ID, "SSAFY_FINANCE", HASH,
 				Instant.parse("2026-12-31T00:00:00Z"));
@@ -252,10 +253,10 @@ class DataSourceConnectRollbackTest {
 				DataSourceRepository real,
 				AccountVerificationRepository verifications,
 				java.time.Clock clock,
-				FailingSave failingSave) {
+				FailingSave failingSave, com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings) {
 
 			DataSourceRepository stub = new DelegatingDataSourceRepository(real, failingSave);
-			return new DataSourceCreator(stub, verifications, clock);
+			return new DataSourceCreator(stub, verifications, clock, bindings);
 		}
 	}
 

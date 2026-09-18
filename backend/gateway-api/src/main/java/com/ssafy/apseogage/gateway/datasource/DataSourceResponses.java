@@ -58,7 +58,7 @@ public final class DataSourceResponses {
     private static Job job(JsonNode n) {
         object(n); String id=required(n,"jobId"); if(!id.matches("job_[A-Za-z0-9]{26}")) throw invalid();
         return new Job(id,choice(n,"type","INITIAL_SYNC","INCREMENTAL_SYNC"),
-            choice(n,"status","RUNNING","SUCCEEDED","FAILED"),count(n,"processedCount"),timestamp(n,"finishedAt"));
+            choice(n,"status","QUEUED","RUNNING","SUCCEEDED","FAILED","CANCELLED"),count(n,"processedCount"),timestamp(n,"finishedAt"));
     }
     private static SourceError error(JsonNode n) {
         if(n==null || n.isNull() || n.isMissingNode()) return null;

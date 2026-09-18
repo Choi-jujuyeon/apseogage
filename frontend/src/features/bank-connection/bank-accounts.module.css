@@ -1,0 +1,12 @@
+.root { display: flex; flex-direction: column; gap: 10px; }
+.caption { font: var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui); color: var(--text-muted); }
+.row { display: flex; align-items: center; gap: 12px; padding: 20px 2px; border-top: 1px solid var(--line); }
+.row input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--ink-900); }
+.name { flex: 1; min-width: 0; font: var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui); color: var(--text-title); }
+.balance { font: var(--fw-bold) 14px/1 var(--font-num); color: var(--text-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.primary, .secondary { box-sizing: border-box; width: 100%; padding: 16px; cursor: pointer; font: var(--fw-bold) 14px/1.5 var(--font-ui); border: 1px solid var(--ink-900); }
+.primary { background: var(--ink-900); color: var(--white); }
+.secondary { background: var(--white); color: var(--text-body); }
+.primary:disabled, .secondary:disabled { opacity: .45; cursor: not-allowed; }
+.code { display: flex; flex-direction: column; gap: 8px; font: var(--fw-regular) 14px/1.5 var(--font-ui); }
+.code input, .code select { min-width: 0; max-width: 100%; padding: 12px; border: 1px solid var(--line-strong); background: var(--white); color: var(--text-title); }

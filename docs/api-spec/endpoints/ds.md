@@ -7,7 +7,7 @@
 2026-09-17 구현 기록: S15P21A308-437 / FE-022-1에서 DS-01·03·05의 인증된 공개 Gateway 경로와
 마이페이지 목록·상세·자료 보존 해제를 연결했다. [Spec](../../specs/2026-09-17-mypage-datasource-read-gateway-fe022-1.md)을 따른다.
 기존 Financial 서비스를 재사용하며 계약 REVIEW 상태는 유지한다. DS-02·04·06~08 및 SYNC 쓰기 경로의
-완료를 의미하지 않는다. 실제 공급자 연결과 합성 자료를 사용한 로컬 HTTP 검증은 구분한다.
+완료를 의미하지 않았던 당시 기록이다. 실제 공급자 연결과 합성 자료를 사용한 로컬 HTTP 검증은 구분한다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
@@ -1152,3 +1152,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 - [ ] 성공 전에는 DS-02가 계좌 DataSource를 생성하거나 DS-04가 기존 계좌 DataSource를 갱신하지 못한다.
 - [ ] 검증 ID는 같은 `businessId`·사용자·계좌에만 사용하고 연결 후 재사용을 막는다.
 - [ ] 만료·횟수 초과·성공 상태 전이를 원자적으로 처리한다.
+
+## 2026-09-18 · S15P21A308-234 / BE-004 공개 연결
+
+DS-02·04·06·07·08 및 SYNC-01의 공개 Gateway 경로를 추가했다. Auth 권한 결과의 숫자/공개 사업장 ID를 Financial에 전달하고 사용자 입력 내부 헤더는 사용하지 않는다. [승인 설계](../../specs/2026-09-18-business-provider-credentials-be004.md)에 따라 V27의 불변 바인딩으로 사업장별 제공자 계정을 복구하며 전역 자격증명 fallback은 금지한다. 기존 REAL 소스는 과거 자료를 보존하고 새 소유 확인·DS-04 재연결 전 수집을 차단한다. MOCK은 실제 금융망 계정 생성·1원 입금의 증거가 아니다. 이번 검증 범위는 로컬 스텁이며 계약 REVIEW·공유환경 배포·실제 제공자 검증은 별도다.

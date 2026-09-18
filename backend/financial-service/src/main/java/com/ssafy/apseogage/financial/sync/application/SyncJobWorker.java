@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.sync.application;
 
 import com.ssafy.apseogage.financial.datasource.application.ProviderAccountLocator;
+import com.ssafy.apseogage.financial.datasource.application.VerifiedSourceAccounts;
 import com.ssafy.apseogage.financial.datasource.domain.SourceKind;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.DataSourceRepository;
@@ -92,6 +93,7 @@ public class SyncJobWorker {
 	private final DataSourceCollectionRepository dataSourceCollection;
 	private final FinancialAccountCollectionRepository accountCollection;
 	private final ProviderAccountLocator locator;
+	private final VerifiedSourceAccounts verifiedAccounts;
 	private final CashFlowEventWriter cashFlow;
 	private final LoanAccountCollector loanCollector;
 	private final BankTransactionNormalizer bankNormalizer;
@@ -107,7 +109,7 @@ public class SyncJobWorker {
 			CashFlowEventWriter cashFlow, LoanAccountCollector loanCollector,
 			BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
-			SyncWorkerProperties properties, Clock clock) {
+			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts) {
 		this.jobs = jobs;
 		this.records = records;
 		this.dataSources = dataSources;
@@ -115,6 +117,7 @@ public class SyncJobWorker {
 		this.dataSourceCollection = dataSourceCollection;
 		this.accountCollection = accountCollection;
 		this.locator = locator;
+		this.verifiedAccounts = verifiedAccounts;
 		this.cashFlow = cashFlow;
 		this.loanCollector = loanCollector;
 		this.bankNormalizer = bankNormalizer;
@@ -145,6 +148,10 @@ public class SyncJobWorker {
 		try (var trace = com.ssafy.apseogage.financial.common.web.JobTraceScope.open(job.requestId(), job.publicId())) {
 			try {
 				run(job, workerId);
+			} catch (com.ssafy.apseogage.financial.common.error.BusinessException expected) {
+				finishFailed(job, workerId, null, expected.errorCode().name(), expected.getMessage());
+			} catch (IntegrationException expected) {
+				handleTotalFailure(job, workerId, SliceFailure.of(expected.type()), null);
 			} catch (RuntimeException unexpected) {
 				// 여기까지 올라온 것은 우리 코드 버그다. lease 만료 복구에 맡기면 그 Job 이
 				// 소스의 RUNNING 자리를 lease 시간만큼 붙들고 있는다.
@@ -161,6 +168,10 @@ public class SyncJobWorker {
 			// 접수와 실행 사이에 소스가 사라졌다. 되살릴 근거가 없다.
 			finishFailed(job, workerId, null, "DATA_SOURCE_NOT_FOUND", "데이터 소스를 찾을 수 없습니다.");
 			return;
+		}
+
+		if (!source.get().mock() && ProviderCode.SSAFY_FINANCE.name().equals(source.get().provider())) {
+			locator.requireBoundSource(job.businessId(), source.get().credentialRef());
 		}
 
 		if (isLoan(source.get())) {
@@ -194,6 +205,7 @@ public class SyncJobWorker {
 
 		// 제공자가 준 계좌 중 우리에게 없는 것을 만든다. 이게 없으면 아래 순회가 0회 돌고
 		// 수집이 영원히 0건이다 — DS-02 는 계좌 행을 만들지 않는다.
+		provided = verifiedAccounts.select(source.get(), provided);
 		createMissingAccounts(job, source.get().storeId(), provided);
 
 		Map<String, NormalizedAccount> byToken = indexByToken(provided);
@@ -205,6 +217,8 @@ public class SyncJobWorker {
 
 		for (FinancialAccountEntity ours : accounts
 				.findAllByBusinessIdAndDataSourceId(job.businessId(), job.dataSourceId())) {
+			// Historical rows remain for audit, but REAL sync must not read another account.
+			if (!source.get().mock() && !byToken.containsKey(ours.externalAccountId())) continue;
 
 			if (!extendLease(job, workerId)) {
 				// lease 를 잃었다. 계속하면 같은 소스를 두 워커가 수집한다.

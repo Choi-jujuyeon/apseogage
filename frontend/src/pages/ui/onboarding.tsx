@@ -2,6 +2,8 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import { BankAccounts } from '@/features/bank-connection/BankAccounts'
+import { useSelectedBusiness } from '@/features/business'
 import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
 import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
 import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
@@ -1115,10 +1117,13 @@ const LFASSET = A;
   };
 
   prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false }) {
+    const businessId = useSelectedBusiness(s => s.businessId);
     const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
-    const cur = CONNECT_STEPS[step];
+    const baseStep = CONNECT_STEPS[step];
+    const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
+      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' } : baseStep;
     const [fetching, setFetching] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
@@ -1132,7 +1137,7 @@ const LFASSET = A;
     const [copyNotice, setCopyNotice] = React.useState('');
     const deliveryFileRef = React.useRef(null);
     const posFileRef = React.useRef(null);
-    const [accts, setAccts] = React.useState(draft?.accts || FIN_ACCOUNTS);
+    const [accts, setAccts] = React.useState(live ? (draft?.businessId === businessId ? draft.accts : []) : (draft?.accts || FIN_ACCOUNTS));
     const [cards, setCards] = React.useState(draft?.cards || FIN_CARDS);
     const toggleAcct = k => setAccts(v => v.map((a, i2) => (i2 === k ? Object.assign({}, a, { on: !a.on }) : a)));
     const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : c)));
@@ -1145,10 +1150,15 @@ const LFASSET = A;
     const lead = picked[0] || accts[0];
     const pickedCards = cards.filter(c => c.on);
     React.useEffect(() => { setStep(startAt); }, [initial]);
+    const previousBusiness = React.useRef(businessId);
+    React.useEffect(() => {
+      if (live && previousBusiness.current !== businessId) { setAccts([]); setStep(3); }
+      previousBusiness.current = businessId;
+    }, [businessId, live]);
     /* 목록을 불러오는 단계에서는 조회 중 상태를 먼저 보여줍니다 */
     React.useEffect(() => {
       const k = CONNECT_STEPS[step] && CONNECT_STEPS[step].key;
-      if (k === 'acctpick' || k === 'cardpick') {
+      if ((!live && k === 'acctpick') || k === 'cardpick') {
         setFetching(true);
         const id = setTimeout(() => setFetching(false), 1100);
         return () => clearTimeout(id);
@@ -1373,7 +1383,7 @@ const LFASSET = A;
           overflowY: 'auto'
         }}>
         <div style={{ position: 'relative', width: 560, flex: '0 0 auto', margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>POS·계좌·카드는 시연 화면이에요. POS 표준 CSV와 배달 정산 파일만 로그인해 선택한 매장에 실제 저장해요. 파일 저장은 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.</p>
+        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{live ? '계좌는 사업장 금융망 계정에서 조회하고 소유 확인 후 연결해요. POS·카드는 시연 화면이며, 표준 파일 저장과 계좌 수집은 분석 완료를 뜻하지 않아요.' : 'POS·계좌·카드는 시연 화면이에요. POS 표준 CSV와 배달 정산 파일만 로그인해 선택한 매장에 실제 저장해요. 파일 저장은 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.'}</p>
         {hold ? (
           <span style={{
             position: 'absolute', inset: -20, zIndex: 30,
@@ -1509,8 +1519,12 @@ const LFASSET = A;
               ) : null}
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
-              {cur.acctPick && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
-              {cur.acctPick && !fetching ? (
+              {cur.acctPick && live ? <BankAccounts onDone={connected => {
+                setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
+                go();
+              }} /> : null}
+              {cur.acctPick && !live && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
+              {cur.acctPick && !live && !fetching ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <span style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1606,7 +1620,7 @@ const LFASSET = A;
                 </div>
               ) : null}
 
-              <Button variant="primary" size="lg" full trailing="›"
+              {!(live && cur.acctPick) ? <Button variant="primary" size="lg" full trailing="›"
                 disabled={fetching || reading || (cur.acctPick && !picked.length)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
@@ -1630,7 +1644,7 @@ const LFASSET = A;
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
-                  : cur.cta}</Button>
+                  : cur.cta}</Button> : null}
               {step > 0 ? (
                 <span style={{
                   display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2,
@@ -1656,7 +1670,7 @@ const LFASSET = A;
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
                 <span style={{ font: 'var(--fw-regular) 15px/1.75 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.
+                  {live ? '계좌의 실제 수집 결과를 확인해 주세요. 제공되지 않은 기간은 채우지 않으며 분석은 다음 단계에서 시작해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
                 </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1664,7 +1678,7 @@ const LFASSET = A;
                   pos.files.length
                     ? ['POS 표준 CSV ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '), pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 외부 POS 미연결 · 현금흐름 분석 미반영' : '저장 결과 확인 필요']
                     : ['토스 POS 연결 안내', '시연', '실제 외부 POS 연결 상태는 확인하지 않았어요', false],
-                  ['계좌 ' + picked.length + '개', lead.bank + ' ' + lead.no + ' 외 ' + Math.max(0, picked.length - 1) + '개', '잔액 · 거래내역'],
+                  ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + ' 외 ' + Math.max(0, picked.length - 1) + '개', live ? (picked.length ? '수집 완료 · 부족 기간은 분석에서 확인' : '이 화면에서 확인한 연결 결과 없음') : '잔액 · 거래내역'],
                   pickedCards.length
                     ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''), '결제 내역 · 주차별 청구서']
                     : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
@@ -1689,7 +1703,7 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</Button>
+              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</Button>
               <Button variant="secondary" full onClick={() => setStep(0)}>연결 대상 수정</Button>
             </div>
           )}

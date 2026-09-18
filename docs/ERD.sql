@@ -2732,3 +2732,12 @@ CREATE TABLE financial.planned_cash_flow_receipt (
     PRIMARY KEY (business_id, store_id, actor_user_id, idempotency_key)
 );
 COMMENT ON TABLE financial.planned_cash_flow_receipt IS 'REVIEW; Financial 소유. TX-07 요청 키·최초 응답을 원장과 같은 트랜잭션에 기록. 항목 수정·삭제 뒤에도 보존하며 cash_flow_event FK 없음';
+
+-- BE-004 / Financial V27. Provider identity only; no Auth replica or secrets.
+CREATE TABLE financial.provider_business_identity (
+    business_id BIGINT PRIMARY KEY CHECK (business_id > 0),
+    business_public_id VARCHAR(40) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT provider_business_public_id_ck CHECK (business_public_id ~ '^biz_[0-9A-HJKMNP-TV-Z]{26}$')
+);
+COMMENT ON TABLE financial.provider_business_identity IS 'REVIEW; Gateway 검증 사업장 식별자. 제공자 계정 복구용이며 userKey·Auth 권한 사본 없음';

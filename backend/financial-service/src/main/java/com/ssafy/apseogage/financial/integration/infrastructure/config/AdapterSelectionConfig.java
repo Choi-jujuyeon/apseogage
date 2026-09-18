@@ -17,7 +17,7 @@ import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyFinan
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyFinancialAccountAdapter;
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyHeaderFactory;
 import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyMemberClient;
-import com.ssafy.apseogage.financial.integration.infrastructure.ssafy.SsafyUserKeyProvider;
+
 import com.ssafy.apseogage.financial.integration.infrastructure.tossplace.TossPlacePosAdapter;
 import java.nio.file.Path;
 import org.slf4j.Logger;
@@ -89,26 +89,26 @@ public class AdapterSelectionConfig {
 		// 기동을 멈춘다 — 평문 저장으로 떨어지지 않는다 (NFR-006).
 		requireFilled("ACCOUNT_TOKEN_SECRET", properties.accountTokenSecret());
 
-		// userKey 는 발급받아 보관하는 값이 아니라 apiKey + userId 로 계정 API(§2.2)에서
-		// 얻는 값이다. 그래서 둘 중 하나만 있으면 된다 — 이미 얻어 둔 키, 또는 얻을 수단.
-		if (ssafy.userKey().isBlank() && ssafy.userId().isBlank()) {
-			throw new IllegalStateException(
-					"SSAFY_FINANCE_USER_KEY 와 SSAFY_FINANCE_USER_ID 가 모두 비어 있다. "
-							+ "userKey 는 apiKey + userId 로 계정 API(§2.2)에서 얻는 값이므로 "
-							+ "둘 중 하나는 있어야 한다 — 이미 얻어 둔 userKey 를 넣거나, "
-							+ "발급받을 userId(이메일)를 넣는다");
-		}
-
-		SsafyUserKeyProvider userKeyProvider = new SsafyUserKeyProvider(ssafy,
-				new SsafyMemberClient(ssafy, objectMapper));
+		// Runtime calls must carry the business-scoped key. PoC defaults are not runtime identity.
 		SsafyHeaderFactory headerFactory = new SsafyHeaderFactory(ssafy,
-				new InstitutionTransactionUniqueNoGenerator(clock), clock, userKeyProvider);
+				new InstitutionTransactionUniqueNoGenerator(clock), clock, () -> {
+					throw new com.ssafy.apseogage.financial.integration.domain.IntegrationException(
+						com.ssafy.apseogage.financial.integration.domain.IntegrationErrorType.CREDENTIAL_INVALID,
+						com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE, null,
+						"사업장 금융 자격증명이 필요합니다.");
+				});
 		return new SsafyFinancialAccountAdapter(new SsafyFinanceClient(ssafy, headerFactory, objectMapper),
 				new AccountTokens(properties.accountTokenSecret()));
 	}
 
 	// ────────────────────────────────────────────────────────────
 	// ADAPTER_POS
+
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.financial.adapter", havingValue = "real")
+	SsafyMemberClient ssafyMemberClient(IntegrationProperties properties, ObjectMapper mapper) {
+		return new SsafyMemberClient(properties.financial().ssafy(), mapper);
+	}
 
 	@Bean
 	@ConditionalOnProperty(name = "apseogage.integration.pos.adapter", havingValue = "mock", matchIfMissing = true)

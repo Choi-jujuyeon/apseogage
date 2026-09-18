@@ -67,6 +67,10 @@ public class ProviderAccountLocator {
 		return credentials.resolve(businessId, provider);
 	}
 
+	public void requireBoundSource(long businessId, String reference) {
+		credentials.requireBoundSource(businessId, reference);
+	}
+
 	/**
 	 * 연결 가능한 계좌 전부.
 	 *
