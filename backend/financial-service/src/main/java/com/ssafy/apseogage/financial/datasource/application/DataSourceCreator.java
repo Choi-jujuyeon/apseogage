@@ -60,6 +60,10 @@ public class DataSourceCreator {
 	 */
 	@Transactional
 	public ConnectResult create(ConnectCommand command) {
+		if (command.adapterMode() == AdapterExposure.MOCK
+				&& (command.seedVersion() == null || command.seedVersion().isBlank())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "MOCK 연결에는 Seed 버전이 필요합니다.");
+		}
 		SourceKind kind = command.kind();
 		if (!kind.connectableViaDs02()) {
 			// 존재하지 않는 유형이 아니라 이 API 가 받지 않는 유형이다. 404 가 아니다.

@@ -167,6 +167,29 @@ class DataSourceQueryServiceTest {
 	// ── DS-01 세부 ──────────────────────────────────────────────
 
 	@Test
+	@DisplayName("Seed 버전 없는 기존 MOCK은 보존하고 목록·준비도에서 제외한다")
+	void legacyMockWithoutSeedIsPreservedAndReported() {
+		long id = fixtures.dataSourceWithSeed(BUSINESS, "ds_legacy", "BANK_ACCOUNT", "CONNECTED",
+				"MOCK", true, null);
+		fixtures.account(BUSINESS, id, "110-***-****89", "테스트은행", 1000L);
+		fixtures.dataSourceWithSeed(OTHER_BUSINESS, "ds_other", "BANK_ACCOUNT", "CONNECTED",
+				"MOCK", true, "1.1.0");
+
+		DataSourceListView view = service.list(BUSINESS);
+		assertThat(view.sources()).isEmpty();
+		assertThat(view.analysisReadiness().ready()).isFalse();
+		assertThat(view.analysisReadiness().missing()).contains("표시할 수 없는 소스 1건");
+		assertThatThrownBy(() -> service.detail(BUSINESS, "ds_legacy"))
+				.isInstanceOfSatisfying(BusinessException.class,
+						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DATA_SOURCE_NOT_FOUND));
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.data_source WHERE data_source_id = ?",
+				Long.class, id)).isEqualTo(1L);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_account WHERE data_source_id = ?",
+				Long.class, id)).isEqualTo(1L);
+		assertThat(service.list(OTHER_BUSINESS).sources()).hasSize(1);
+	}
+
+	@Test
 	@DisplayName("소스가 0건이면 200 빈 배열이다 — 404 가 아니다")
 	void emptyBusinessIsNotFoundError() {
 		DataSourceListView view = service.list(BUSINESS);
