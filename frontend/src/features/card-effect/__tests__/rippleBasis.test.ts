@@ -182,14 +182,14 @@ describe('기본 예상 매출을 만원으로 내준다 (FR-SCN-027 · BR-046)'
 		expect(manWon!.every((v) => v === 1000)).toBe(true)
 	})
 
-	it('원 → 만원 환산을 여기서만 한다 — 반올림 기준이 roundHalfUp 이다', () => {
+	it('원 → 만원 환산 시 중간 반올림하지 않는다', () => {
 		const monthly = Array.from({ length: 12 }, (_, i) => ({
 			month: `2026-${String(i + 1).padStart(2, '0')}`,
 			revenue: 12_345_000,
 			cost: 0,
 			dataStatus: { revenue: 'AVAILABLE', cost: 'AVAILABLE', cash: 'AVAILABLE' },
 		}))
-		expect(baselineRevenueManWon(readRippleBasis(baseline({ monthly } as never)))![0]).toBe(1235)
+		expect(baselineRevenueManWon(readRippleBasis(baseline({ monthly } as never)))![0]).toBe(1234.5)
 	})
 
 	it('한 달이라도 확인되지 않으면 통째로 null 이다 — 0 으로 채우지 않는다', () => {

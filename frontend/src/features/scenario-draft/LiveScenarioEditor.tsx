@@ -3,6 +3,8 @@ import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
 import { useRef, useState } from 'react'
 import { twinApi } from '@/features/twin/api'
+import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
+import type { Baseline } from '@/features/twin/model'
 import { TwinPlanGate } from '@/features/twin/TwinPlanEntry'
 import { PlanDialog } from '@/features/simulation-history/PlanDialog'
 import { useQuery } from '@tanstack/react-query'
@@ -26,10 +28,10 @@ interface Props {
   simulationReady?: boolean
   months: string[]
   /**
-   * 기본 예상 12개월 매출(만원). 확인하지 못했으면 `null` 이며, 화면은 그때 금액을 만들지 않는다
+   * 현재 Twin의 기본 예상. 초안이 다른 Twin을 참조하면 동결 기준을 별도로 조회한다.
    * (`S15P21A308-459` · `FR-TWIN-008`).
    */
-  revenue?: number[] | null
+  baseline?: Baseline | null
 }
 export function LiveScenarioEditor(props: Props) {
   return <ScopedEditor key={JSON.stringify(props.scope)} {...props} />
@@ -40,7 +42,7 @@ function ScopedEditor({
   scope,
   twinVersion,
   months: currentMonths,
-  revenue,
+  baseline,
   simulationReady = true,
 }: Props) {
   const state = useLiveScenario(scope, twinVersion, true)
@@ -63,6 +65,12 @@ function ScopedEditor({
         ? []
         : (frozen.data?.monthly?.map((row) => row.month!) ?? [])
       : currentMonths
+  const selectedBaseline = doc?.twinVersion === twinVersion
+    ? baseline
+    : frozen.isError ? null : frozen.data
+  const matchedBaseline = selectedBaseline?.twinVersion === doc?.twinVersion
+    ? selectedBaseline : null
+  const revenue = baselineRevenueManWon(readRippleBasis(matchedBaseline))
   const [input, setInput] = useState<{ picked: string[]; amounts: Record<string, number> } | null>(
     null,
   )
@@ -315,6 +323,7 @@ function ScopedEditor({
         live
         liveMonths={months}
         liveRevenue={revenue ?? null}
+        liveReserve={matchedBaseline?.minimumReserveAmount == null ? null : matchedBaseline.minimumReserveAmount / 10000}
         saving={state.busy}
         value={
           policyInput?.version === doc.scenarioVersion

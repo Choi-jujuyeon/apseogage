@@ -2307,7 +2307,7 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange, live = false, saving = false, liveMonths, liveRevenue }) {
+  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange, live = false, saving = false, liveMonths, liveRevenue, liveReserve }) {
     /* 유형은 둘 — 매출의 일부를 지키기 / 1년 매출을 가장 크게 */
     /* S15P21A308-459 — 라이브에서는 기본 예상 매출을 쓴다. 확인하지 못했으면 빈 배열이고,
        그때는 금액을 만들지 않는다 — 빈 배열의 평균은 NaN, 최소·최대는 ±Infinity 다
@@ -2318,9 +2318,12 @@ const LFASSET = A;
     const [pct, setPct] = React.useState(pct0 || 30);
     React.useEffect(() => { onDraftChange?.(sel, pct); }, [sel, pct]);
     const avgSales = hasSales ? SALES.reduce((s2, v) => s2 + v, 0) / SALES.length : null;
-    const avgTgt = hasSales ? Math.round(avgSales * pct / 100) : null;
-    const loTgt = hasSales ? Math.round(Math.min.apply(null, SALES) * pct / 100) : null;
-    const hiTgt = hasSales ? Math.round(Math.max.apply(null, SALES) * pct / 100) : null;
+    const reserve = live ? liveReserve : 0;
+    const hasTargets = hasSales && Number.isFinite(reserve) && reserve >= 0;
+    const targets = hasTargets ? SALES.map(v => Math.max(reserve, Math.round(v * 10000 * pct / 100) / 10000)) : [];
+    const avgTgt = hasTargets ? Math.round(targets.reduce((sum, v) => sum + v, 0) / targets.length) : null;
+    const loTgt = hasTargets ? Math.round(Math.min(...targets)) : null;
+    const hiTgt = hasTargets ? Math.round(Math.max(...targets)) : null;
     /* 금액을 모르면 '—' 다. 0 으로 대체하지 않는다 (BR-034 와 같은 규칙). */
     const manWon = v => (v == null ? '—' : v.toLocaleString() + '만원');
     /* 막대 아래 월 표기. 라이브는 기준 월(YYYY-MM), 프로토타입은 '9월' — 둘 다 숫자만 남긴다. */
@@ -2333,10 +2336,10 @@ const LFASSET = A;
       {
         key: 'KEEP_RESERVE',
         rule: live ? '달마다 매출의 일부는 남겨두기' : '달마다 매출의 일부는 남겨두기',
-        body: hasSales
+        body: hasTargets
           ? '달마다 매출이 다르니 남길 금액도 달라져요. 매출이 적은 달에는 ' + manWon(loTgt) +
             ', 많은 달에는 ' + manWon(hiTgt) + '을 남기게 돼요.'
-          : '기본 예상 매출을 아직 확인하지 못해 남길 금액을 보여드릴 수 없어요. 고른 비율은 그대로 저장돼요.',
+          : '기본 예상 매출 또는 최소 유지 잔액을 아직 확인하지 못해 남길 금액을 보여드릴 수 없어요. 고른 비율은 그대로 저장돼요.',
         fit: '정산이 늦거나 매출이 들쭉날쭉하면 이 유형이 맞아요.',
         note: '다 남기지 못할 수도 있어요. 그때는 가장 가깝게 남기는 배치를 보여드려요.'
       },
@@ -2418,13 +2421,13 @@ const LFASSET = A;
                       <span style={{ flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 7 }}>
                         <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
                           <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-num)', color: 'var(--text-title)' }}>
-                            {hasSales ? <>평균 {manWon(avgTgt)}</> : '자료 부족'}
+                            {hasTargets ? <>평균 {manWon(avgTgt)}</> : '자료 부족'}
                           </span>
                           <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
                             달마다 남길 돈
                           </span>
                         </span>
-                        <button type="button"  disabled={!hasSales} aria-label="이 금액은 어떻게 나왔나요?" title="이 금액은 어떻게 나왔나요?"
+                        <button type="button"  disabled={!hasTargets} aria-label="이 금액은 어떻게 나왔나요?" title="이 금액은 어떻게 나왔나요?"
                           onClick={e => { e.stopPropagation(); setWhy(true); }}
                           style={{ all: 'unset',
                             cursor: 'pointer', boxSizing: 'border-box', flex: '0 0 auto',
@@ -2438,15 +2441,16 @@ const LFASSET = A;
                     {/* 막대 하나가 그 달 예상 매출 — 아래 칠한 부분이 지킬 몫입니다 */}
                     {/* 자료가 없으면 막대·월 라벨·범례가 가리킬 대상이 없다. 빈 칸 대신 사유를 둔다
                         (FR-TWIN-008 · 화면 계약 공통 인수 기준 2). */}
-                    {hasSales ? (
+                    {hasTargets ? (
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                       <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3, height: 58, alignItems: 'flex-end' }}>
                         {SALES.map((v, k) => {
-                          const full = (v / Math.max.apply(null, SALES)) * 58;
+                          const scale = Math.max(1, ...SALES, ...targets);
+                          const full = (v / scale) * 58;
                           return (
                             <span key={k} style={{ position: 'relative', height: full, background: 'var(--ink-200)' }}>
                               <span style={{
-                                position: 'absolute', left: 0, right: 0, bottom: 0, height: (pct / 100) * full,
+                                position: 'absolute', left: 0, right: 0, bottom: 0, height: targets[k] / scale * 58,
                                 background: on ? 'var(--brand)' : 'var(--ink-300)', transition: 'height .2s'
                               }} />
                             </span>
@@ -2474,7 +2478,7 @@ const LFASSET = A;
                         minHeight: 58, display: 'flex', alignItems: 'center', justifyContent: 'center',
                         textAlign: 'center', textWrap: 'pretty',
                         font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)'
-                      }}>기본 예상 매출을 확인하면 달마다 남길 돈을 그래프로 보여드려요.</span>
+                      }}>기본 예상 매출과 최소 유지 잔액을 확인하면 달마다 남길 돈을 그래프로 보여드려요.</span>
                     )}
                   </span>
                 ) : (
@@ -2496,7 +2500,7 @@ const LFASSET = A;
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                       <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3, height: 58, alignItems: 'flex-end' }}>
                         {SALES.map((v, k) => {
-                          const base = (v / Math.max.apply(null, SALES)) * 44;
+                          const base = (v / Math.max(1, ...SALES)) * 44;
                           return (
                             <span key={k} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
                               <span style={{ height: (k / 11) * 14, background: on ? 'var(--brand)' : 'var(--ink-300)' }} />
@@ -2566,12 +2570,13 @@ const LFASSET = A;
                 }}>×</button>
               </span>
               <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-body)', textWrap: 'pretty' }}>
-지난 1년 매출을 보고 앞으로 1년 매출을 예상했어요. 그 예상 매출의 {pct}%가 그 달에 남겨둘 돈이에요.
+선택한 분석의 기본 예상 매출 {pct}%와 최소 유지 잔액 중 큰 금액을 그 달의 보유 목표로 사용해요.
               </span>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 16px', background: 'var(--ivory-100)' }}>
                 {[['예상 매출 평균', manWon(avgSales == null ? null : Math.round(avgSales))],
                   ['남겨둘 비율', pct + '%'],
-                  ['달마다 남길 돈', hasSales ? manWon(loTgt) + ' ~ ' + manWon(hiTgt) : '—']].map(([k, v]) => (
+                  ['최소 유지 잔액', manWon(reserve)],
+                  ['달마다 남길 돈', hasTargets ? manWon(loTgt) + ' ~ ' + manWon(hiTgt) : '—']].map(([k, v]) => (
                   <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                     <span style={{ flex: 1, font: 'var(--fw-regular) var(--fs-xs)/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
                     <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-num)', fontVariantNumeric: 'tabular-nums', color: 'var(--text-title)' }}>{v}</span>

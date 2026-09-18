@@ -24,7 +24,7 @@ afterEach(cleanup)
 
 const renderType = (props: Record<string, unknown> = {}) =>
   render(
-    <prototypeWindow.SimType live value="KEEP_RESERVE" pct={30} liveMonths={MONTHS} {...props} />,
+    <prototypeWindow.SimType live value="KEEP_RESERVE" pct={30} liveMonths={MONTHS} liveReserve={0} {...props} />,
   )
 
 /** 지키기형 카드. 최고 매출형 카드에도 같은 문구가 있어 범위를 좁힌다. */
@@ -84,14 +84,14 @@ describe('기본 예상을 확인하지 못했을 때 숫자를 만들지 않는
   it('금액 대신 사유를 문장으로 말한다', () => {
     renderType({ liveRevenue: null })
     expect(
-      within(keepCard()).getByText(/기본 예상 매출을 아직 확인하지 못해/),
+      within(keepCard()).getByText(/기본 예상 매출 또는 최소 유지 잔액을 아직 확인하지 못해/),
     ).toBeInTheDocument()
   })
 
   it('빈 차트 자리에 사유를 둔다 — 범례만 남기지 않는다', () => {
     const { container } = renderType({ liveRevenue: null })
     expect(
-      within(keepCard()).getByText(/기본 예상 매출을 확인하면 달마다 남길 돈을 그래프로/),
+      within(keepCard()).getByText(/기본 예상 매출과 최소 유지 잔액을 확인하면 달마다 남길 돈을 그래프로/),
     ).toBeInTheDocument()
     // 가리킬 대상이 없는 범례는 지운다.
     expect(within(keepCard()).queryByText('남겨둘 돈')).not.toBeInTheDocument()
@@ -129,4 +129,20 @@ describe('프로토타입 경로는 원본 그대로다', () => {
     expect(within(keepCard()).getByText('평균 387만원')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '이 금액은 어떻게 나왔나요?' })).toBeEnabled()
   })
+})
+
+it('최소 유지 잔액과 매출 비율 중 큰 금액을 월별 목표로 표시한다', () => {
+  renderType({ liveRevenue: Array(12).fill(1000), liveReserve: 500 })
+  expect(within(keepCard()).getByText('평균 500만원')).toBeInTheDocument()
+})
+
+it('최소 유지 잔액을 모르면 0으로 대체하지 않는다', () => {
+  renderType({ liveRevenue: REVENUE, liveReserve: null })
+  expect(within(keepCard()).getByText('자료 부족')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '이 금액은 어떻게 나왔나요?' })).toBeDisabled()
+})
+
+it('각 월에 최소 잔액을 적용한 뒤 평균을 계산한다', () => {
+  renderType({ liveRevenue: [...Array(6).fill(100), ...Array(6).fill(1000)], liveReserve: 200 })
+  expect(within(keepCard()).getByText('평균 250만원')).toBeInTheDocument()
 })

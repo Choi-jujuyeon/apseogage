@@ -2,7 +2,6 @@
 /* eslint-disable */
 import React from 'react'
 import { LiveScenarioEditor } from '@/features/scenario-draft/LiveScenarioEditor'
-import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import '@/entities/prototype-data'
 import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
@@ -69,9 +68,6 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
        없으면 null 을 넣어 미제공으로 떨어뜨린다 — 이전 매장의 분모가 남으면 안 된다. */
     /* 유형 정하기 화면의 '그 달 예상 매출' 도 같은 기준에서 나온다. 12개월이 다 확인되지
        않으면 null 이고, 화면은 그때 금액 대신 미제공을 보여준다 (S15P21A308-459). */
-    const liveRevenue = React.useMemo(
-      () => baselineRevenueManWon(readRippleBasis(readiness.data?.baseline ?? null)),
-      [readiness.data]);
     React.useEffect(() => {
       prototypeWindow.setRippleBasis(readiness.data?.baseline ?? null);
     }, [readiness.data]);
@@ -288,7 +284,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     };
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} revenue={liveRevenue} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} baseline={readiness.data?.baseline} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}

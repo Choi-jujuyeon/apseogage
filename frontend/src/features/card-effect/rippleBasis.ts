@@ -55,7 +55,7 @@ function usableAmount(amount: number | null | undefined, dataStatus?: string | n
  * @returns 12개월이 갖춰지지 않았으면 `null`. 부분 배열로 계산을 시작하면
  *          뒤쪽 달이 조용히 0 으로 빠진다.
  */
-export function readRippleBasis(baseline: Baseline | undefined | null): RippleBasis | null {
+export function readRippleBasis(baseline: Pick<Baseline, 'twinVersion' | 'monthly' | 'baselineOperatingExpenseMonthly' | 'costComponents'> | undefined | null): RippleBasis | null {
 	if (!baseline || typeof baseline.twinVersion !== 'number') return null
 	const monthly = baseline.monthly
 	if (!Array.isArray(monthly) || monthly.length !== MONTHS) return null
@@ -167,7 +167,7 @@ export function baselineRevenueManWon(basis: RippleBasis | null | undefined): nu
 	const manWon: number[] = []
 	for (const month of basis.months) {
 		if (month.revenue == null) return null
-		manWon.push(roundHalfUp(month.revenue / WON_PER_MAN))
+		manWon.push(month.revenue / WON_PER_MAN)
 	}
 	return manWon
 }
