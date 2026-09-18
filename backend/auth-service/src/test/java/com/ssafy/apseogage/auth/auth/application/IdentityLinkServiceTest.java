@@ -79,6 +79,8 @@ class IdentityLinkServiceTest {
 	private PasswordEncoder passwordEncoder;
 	@Mock
 	private com.ssafy.apseogage.auth.business.application.PermissionCacheWriter permissionCache;
+	@Mock
+	private com.ssafy.apseogage.auth.audit.application.AuditRecorder auditRecorder;
 
 	private AppUser caller;
 	private AppUser target;
@@ -91,7 +93,7 @@ class IdentityLinkServiceTest {
 		service = new IdentityLinkService(
 				appUserRepository, authIdentityRepository, userIdentityRepository,
 				businessRepository, pendingStore, sessionService, passwordEncoder,
-				permissionCache, Clock.fixed(NOW, ZoneOffset.UTC));
+				permissionCache, auditRecorder, Clock.fixed(NOW, ZoneOffset.UTC));
 
 		when(appUserRepository.findByIdForUpdate(CALLER_ID)).thenReturn(Optional.of(caller));
 		when(appUserRepository.findByIdForUpdate(TARGET_ID)).thenReturn(Optional.of(target));

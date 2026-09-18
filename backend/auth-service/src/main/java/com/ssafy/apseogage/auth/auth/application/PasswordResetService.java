@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.auth.auth.application;
 
+import com.ssafy.apseogage.auth.audit.application.AuditRecorder;
+import com.ssafy.apseogage.auth.audit.domain.AuditAction;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
@@ -38,6 +40,7 @@ public class PasswordResetService {
 	private final PasswordResetTokenRepository tokenRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final SessionService sessionService;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 
 	public PasswordResetService(
@@ -46,12 +49,14 @@ public class PasswordResetService {
 			PasswordResetTokenRepository tokenRepository,
 			PasswordEncoder passwordEncoder,
 			SessionService sessionService,
+			AuditRecorder auditRecorder,
 			Clock clock) {
 		this.identityRepository = identityRepository;
 		this.userRepository = userRepository;
 		this.tokenRepository = tokenRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.sessionService = sessionService;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 	}
 
@@ -143,6 +148,10 @@ public class PasswordResetService {
 		// AUTH-14 §5: 비밀번호가 바뀌면 기존 로그인 세션을 남겨둘 수 없다.
 		// 같은 트랜잭션이라 비밀번호 변경과 함께 커밋된다.
 		sessionService.closeAll(user);
+
+		// 자격증명이 바뀐 시점이다 — 사고 추적에서 가장 먼저 찾는 기록이다 (BE-040-2).
+		auditRecorder.record(
+				AuditAction.PASSWORD_RESET_CONFIRMED, user.publicId().value(), user.internalId());
 
 		// 아직 하지 않은 것: 같은 항목의 "Redis 세션·인가 Cache 제거".
 		// Redis 는 S15P21A308-230 이 들어와야 한다. 그때까지는 이미 발급된 Access Token 이
