@@ -99,12 +99,12 @@ class RecurringDetectionPipelineTest {
         String id = patterns.findAll().getFirst().getPublicId();
         event(77, 42L, "상대방A", "월 이용료", 9, 5, 300000);
         pipeline.afterCollection(77, 42L);
-        assertThat(patterns.findByPublicId(id).orElseThrow().getOccurrenceCount()).isEqualTo(4);
+        assertThat(patterns.findByPublicIdAndBusinessId(id, 77).orElseThrow().getOccurrenceCount()).isEqualTo(4);
         assertThat(query.list(77, 42, null, 0, 20).getContent().getFirst().evidence()).hasSize(4);
         decision.apply(77, 42, id, PatternStatus.MODIFIED, RecurringCategory.RENT, 123L, null, null);
         event(77, 42L, "상대방A", "월 이용료", 9, 6, 400000);
         pipeline.afterCollection(77, 42L);
-        var row = patterns.findByPublicId(id).orElseThrow();
+        var row = patterns.findByPublicIdAndBusinessId(id, 77).orElseThrow();
         assertThat(row.getConfirmedCategory()).isEqualTo(RecurringCategory.RENT);
         assertThat(row.getConfirmedAmount()).isEqualTo(123);
         assertThat(row.getOccurrenceCount()).isEqualTo(4);

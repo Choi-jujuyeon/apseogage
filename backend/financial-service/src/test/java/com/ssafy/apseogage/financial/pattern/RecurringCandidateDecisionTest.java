@@ -111,7 +111,7 @@ class RecurringCandidateDecisionTest {
 			jdbc.update("UPDATE financial.recurring_pattern SET suggested_category='LEASE'"
 					+ " WHERE public_id='rp_A'");
 
-			RecurringPatternEntity after = patterns.findByPublicId("rp_A").orElseThrow();
+			RecurringPatternEntity after = patterns.findByPublicIdAndBusinessId("rp_A", BUSINESS_ID).orElseThrow();
 			assertThat(after.getConfirmedCategory()).isEqualTo(RecurringCategory.RENT);
 			assertThat(after.effectiveCategory())
 					.as("화면에 보이는 것은 사용자가 확정한 분류다")
@@ -154,7 +154,7 @@ class RecurringCandidateDecisionTest {
 			assertThat(after.getPatternStatus()).isEqualTo(PatternStatus.EXCLUDED);
 			assertThat(after.getSuggestedCategory()).isEqualTo(RecurringCategory.RENT);
 			assertThat(after.getOccurrenceCount()).as("근거 수도 남는다").isEqualTo(3);
-			assertThat(patterns.findByPublicId("rp_A")).as("행을 삭제하지 않는다").isPresent();
+			assertThat(patterns.findByPublicIdAndBusinessId("rp_A", BUSINESS_ID)).as("행을 삭제하지 않는다").isPresent();
 		}
 
 		@Test
@@ -210,7 +210,7 @@ class RecurringCandidateDecisionTest {
 			save("rp_A", STORE_ID);
 			apply("rp_A", PatternStatus.MODIFIED, RecurringCategory.LEASE, 743_200L, "리스료", null);
 
-			RecurringPatternEntity after = patterns.findByPublicId("rp_A").orElseThrow();
+			RecurringPatternEntity after = patterns.findByPublicIdAndBusinessId("rp_A", BUSINESS_ID).orElseThrow();
 			assertThat(after.getEndsAt()).as("보내지 않았으므로 그대로 비어 있다").isNull();
 			assertThat(after.getLabel()).isEqualTo("리스료");
 		}
@@ -259,7 +259,8 @@ class RecurringCandidateDecisionTest {
 			assertThatThrownBy(() -> apply("rp_THEIRS", PatternStatus.CONFIRMED, null, null, null, null))
 					.isInstanceOfSatisfying(BusinessException.class,
 							e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.CANDIDATE_NOT_FOUND));
-			assertThat(patterns.findByPublicId("rp_THEIRS").orElseThrow().getPatternStatus())
+			assertThat(patterns.findByPublicIdAndBusinessId("rp_THEIRS", BUSINESS_ID + 1)
+					.orElseThrow().getPatternStatus())
 					.as("남의 행이 바뀌지 않았다")
 					.isEqualTo(PatternStatus.DETECTED);
 		}
@@ -282,7 +283,7 @@ class RecurringCandidateDecisionTest {
 			assertThatThrownBy(() -> apply("rp_A", PatternStatus.MODIFIED, null, 743_200L, null, null))
 					.isInstanceOfSatisfying(BusinessException.class,
 							e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
-			assertThat(patterns.findByPublicId("rp_A").orElseThrow().getPatternStatus())
+			assertThat(patterns.findByPublicIdAndBusinessId("rp_A", BUSINESS_ID).orElseThrow().getPatternStatus())
 					.as("거절됐으면 아무것도 바뀌지 않는다")
 					.isEqualTo(PatternStatus.DETECTED);
 		}

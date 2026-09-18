@@ -91,7 +91,7 @@ class RecurringPatternStorageTest {
 			patterns.saveAndFlush(
 					RecurringPatternEntity.detected(publicId, candidate, judgement, review, null, NOW));
 
-			RecurringPatternEntity found = patterns.findByPublicId(publicId).orElseThrow();
+			RecurringPatternEntity found = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow();
 
 			assertThat(found.getRecurringPatternId()).isNotNull();
 			assertThat(found.getBusinessId()).isEqualTo(BUSINESS_ID);
@@ -148,7 +148,7 @@ class RecurringPatternStorageTest {
 			DetectedCandidate candidate = candidate(310_000L, 1_000L);
 
 			String publicId = save(candidate, judgement);
-			RecurringPatternEntity found = patterns.findByPublicId(publicId).orElseThrow();
+			RecurringPatternEntity found = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow();
 
 			assertThat(found.getSuggestedCategory())
 					.as("""
@@ -169,7 +169,7 @@ class RecurringPatternStorageTest {
 
 			String publicId = save(mixed, rentJudgement());
 
-			RecurringPatternEntity found = patterns.findByPublicId(publicId).orElseThrow();
+			RecurringPatternEntity found = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow();
 			assertThat(found.isNeedsReview()).isTrue();
 			assertThat(found.getReviewReason()).isEqualTo(ReviewReason.MIXED_AMOUNTS);
 		}
@@ -184,7 +184,7 @@ class RecurringPatternStorageTest {
 
 			String publicId = save(candidate(743_200L, 1_000L), judgement);
 
-			assertThat(patterns.findByPublicId(publicId).orElseThrow().alternativeCategories())
+			assertThat(patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow().alternativeCategories())
 					.containsExactly(RecurringCategory.RENT, RecurringCategory.UTILITY);
 		}
 
@@ -202,7 +202,8 @@ class RecurringPatternStorageTest {
 					member, payroll, CandidateReview.of(member, payroll), 6, NOW);
 			patterns.saveAndFlush(entity);
 
-			assertThat(patterns.findByPublicId(entity.getPublicId()).orElseThrow().getPayeeCount())
+			assertThat(patterns.findByPublicIdAndBusinessId(entity.getPublicId(), BUSINESS_ID)
+					.orElseThrow().getPayeeCount())
 					.isEqualTo(6);
 		}
 
@@ -230,7 +231,7 @@ class RecurringPatternStorageTest {
 
 			String publicId = save(weekly, rentJudgement());
 
-			assertThat(patterns.findByPublicId(publicId).orElseThrow().getExpectedDay()).isNull();
+			assertThat(patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow().getExpectedDay()).isNull();
 		}
 	}
 
@@ -248,7 +249,7 @@ class RecurringPatternStorageTest {
 
 			String publicId = save(candidate(2_500_000L, 1_000L), judgement);
 
-			String stored = patterns.findByPublicId(publicId).orElseThrow().getCategoryReason();
+			String stored = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow().getCategoryReason();
 			assertThat(stored).hasSize(500);
 			assertThat(stored)
 					.as("말줄임표 없이 자르면 문장이 원래 그렇게 끝난 줄 안다")
@@ -265,7 +266,7 @@ class RecurringPatternStorageTest {
 
 			String publicId = save(candidate(2_500_000L, 1_000L), judgement);
 
-			assertThat(patterns.findByPublicId(publicId).orElseThrow().getCategoryReason())
+			assertThat(patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow().getCategoryReason())
 					.isEqualTo(exact);
 		}
 	}
@@ -348,7 +349,7 @@ class RecurringPatternStorageTest {
 
 			DetectedCandidate candidate = candidate(2_500_000L, 1_000L);
 			String publicId = save(candidate, rentJudgement());
-			long patternId = patterns.findByPublicId(publicId).orElseThrow()
+			long patternId = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow()
 					.getRecurringPatternId();
 
 			evidence.saveAll(RecurringPatternEventEntity.linkAll(
@@ -368,7 +369,7 @@ class RecurringPatternStorageTest {
 
 			DetectedCandidate candidate = candidate(2_500_000L, 1_000L);
 			String publicId = save(candidate, rentJudgement());
-			RecurringPatternEntity stored = patterns.findByPublicId(publicId).orElseThrow();
+			RecurringPatternEntity stored = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow();
 
 			evidence.saveAll(RecurringPatternEventEntity.linkAll(
 					stored.getRecurringPatternId(), candidate.evidenceEventIds(), NOW));

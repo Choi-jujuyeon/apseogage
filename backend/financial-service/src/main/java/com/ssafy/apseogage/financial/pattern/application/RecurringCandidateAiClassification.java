@@ -71,8 +71,8 @@ public class RecurringCandidateAiClassification {
 	}
 
 	private RecurringPatternEntity findVisible(long businessId, Long storeId, String candidateId) {
-		return patterns.findByPublicId(candidateId)
-				.filter(row -> row.getBusinessId() == businessId && visibleFromStore(row, storeId))
+		return patterns.findByPublicIdAndBusinessId(candidateId, businessId)
+				.filter(row -> visibleFromStore(row, storeId))
 				.orElseThrow(() -> new BusinessException(ErrorCode.CANDIDATE_NOT_FOUND));
 	}
 
