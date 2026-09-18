@@ -10,6 +10,9 @@
 
 ## 새 작업을 시작할 때
 
+시연·운영 준비는 [QA-008 시연 운영 안내](operations/QA008_DEMO_RUNBOOK.md)와
+[배포 리허설 기록 양식](operations/QA008_REHEARSAL_RECORD.md)을 사용한다. 문서 준비와 실제 배포 인수는 구분한다.
+
 다음 순서로 필요한 범위까지만 읽는다.
 
 1. [현재 개발 기준](CURRENT_STATE.md)에서 적용 버전, 확정 결정, 폐기 기능과 문서 상태를 확인한다.
