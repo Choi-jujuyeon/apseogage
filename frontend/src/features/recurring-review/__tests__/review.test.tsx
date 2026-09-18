@@ -47,6 +47,76 @@ function deferred<T>() {
 }
 
 describe('반복 후보 확인', () => {
+  it('미확정 AI 후보에만 분류 신뢰도와 사용자 확인 필요를 근거 옆에 표시한다', async () => {
+    const service = api()
+    const aiCandidate: Candidate & { detectionConfidence: number } = {
+      ...candidate,
+      classificationSource: 'AI_INTERPRETED',
+      categoryConfidence: 0.78,
+      detectionConfidence: 0.94,
+      categoryReason: '비식별 거래 특징과 일치합니다.',
+    }
+    vi.mocked(service.list).mockResolvedValue(page([aiCandidate]))
+    render(<RecurringReview binding={{ scope, api: service }} />)
+    expect(
+      await screen.findByText(/AI 제안 · 분류 신뢰도 78% · 사용자 확인 필요/),
+    ).toHaveTextContent('비식별 거래 특징과 일치합니다.')
+    expect(screen.queryByText(/분류 신뢰도 94%/)).not.toBeInTheDocument()
+  })
+  it.each([
+    [0, 'AI 제안 · 분류 신뢰도 0% · 사용자 확인 필요'],
+    [null, 'AI 제안 · 사용자 확인 필요'],
+    [undefined, 'AI 제안 · 사용자 확인 필요'],
+    [Number.NaN, 'AI 제안 · 사용자 확인 필요'],
+    [1.5, 'AI 제안 · 사용자 확인 필요'],
+  ])('AI 분류 신뢰도 %s를 허위 점수 없이 표시한다', async (confidence, message) => {
+    const service = api()
+    vi.mocked(service.list).mockResolvedValue(
+      page([
+        { ...candidate, classificationSource: 'AI_INTERPRETED', categoryConfidence: confidence },
+      ]),
+    )
+    render(<RecurringReview binding={{ scope, api: service }} />)
+    expect(await screen.findByText(new RegExp(message))).toBeInTheDocument()
+    expect(screen.queryByText(/분류 신뢰도 (?:NaN|150|undefined|null)%/)).not.toBeInTheDocument()
+  })
+  it.each([
+    ['MERCHANT_RULE', 'DETECTED', null],
+    ['USER_INPUT', 'DETECTED', null],
+    ['AI_INTERPRETED', 'CONFIRMED', 'RENT'],
+    ['AI_INTERPRETED', 'DETECTED', 'RENT'],
+  ] as const)(
+    '%s 출처의 %s 후보를 미확정 AI 제안으로 표시하지 않는다',
+    async (source, status, confirmedCategory) => {
+      const service = api()
+      vi.mocked(service.list).mockResolvedValue(
+        page([
+          {
+            ...candidate,
+            status,
+            classificationSource: source,
+            confirmedCategory,
+            categoryConfidence: 0.78,
+            categoryReason: '분류 근거입니다.',
+          },
+        ]),
+      )
+      render(<RecurringReview binding={{ scope, api: service }} />)
+      expect(await screen.findByText('분류 근거입니다.')).toBeInTheDocument()
+      expect(screen.queryByText(/AI 제안|분류 신뢰도|사용자 확인 필요/)).not.toBeInTheDocument()
+    },
+  )
+  it('금액 변동은 서로 다른 거래의 혼합으로 단정하지 않는다', async () => {
+    const service = api()
+    vi.mocked(service.list).mockResolvedValue(
+      page([{ ...candidate, reviewReason: 'MIXED_AMOUNTS' }]),
+    )
+    render(<RecurringReview binding={{ scope, api: service }} />)
+    expect(
+      await screen.findByText('검토 필요: 금액 변동이 커 확인이 필요합니다.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/서로 다른 금액이 섞여/)).not.toBeInTheDocument()
+  })
   it('문맥이 없으면 조회하지 않고 미연결을 알린다', () => {
     render(<RecurringReview />)
     expect(screen.getByRole('status')).toHaveTextContent(

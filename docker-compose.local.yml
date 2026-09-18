@@ -382,6 +382,7 @@ services:
     environment:
       <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,batch
+      AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       FINANCIAL_PORT: 8085
     ports:

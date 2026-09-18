@@ -73,3 +73,63 @@ it('표현할 수 없는 금액을 반올림해서 화면에 내리지 않는다
   )
   await expect(api.list(scope, 0, '', new AbortController().signal)).rejects.toThrow('응답 형식')
 })
+const responseCandidate = {
+  candidateId: 'rp_1',
+  status: 'DETECTED',
+  suggestedCategory: 'RENT',
+  averageAmount: 12000,
+  needsReview: true,
+  frequency: { type: 'MONTHLY' },
+  occurrenceCount: 3,
+  evidenceTransactions: [],
+}
+it('서버의 0·null·누락 분류 신뢰도를 각각 그대로 보존한다', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json({
+        content: [
+          {
+            ...responseCandidate,
+            candidateId: 'rp_1',
+            classificationSource: 'AI_INTERPRETED',
+            categoryConfidence: 0,
+          },
+          {
+            ...responseCandidate,
+            candidateId: 'rp_2',
+            classificationSource: 'USER_INPUT',
+            categoryConfidence: null,
+          },
+          { ...responseCandidate, candidateId: 'rp_3' },
+        ],
+        page: { totalPages: 1 },
+      }),
+    ),
+  )
+  const rows = (await api.list(scope, 0, '', new AbortController().signal)).content
+  expect(rows[0]?.classificationSource).toBe('AI_INTERPRETED')
+  expect(rows[0]?.categoryConfidence).toBe(0)
+  expect(rows[1]?.categoryConfidence).toBeNull()
+  expect(rows[2]).not.toHaveProperty('categoryConfidence')
+})
+it.each([
+  { classificationSource: 'AI_INTERPRETED', categoryConfidence: -0.1 },
+  { classificationSource: 'AI_INTERPRETED', categoryConfidence: 1.1 },
+  { classificationSource: 'AI_INTERPRETED', categoryConfidence: '0.78' },
+  { classificationSource: 'UNKNOWN', categoryConfidence: 0.78 },
+])(
+  '유효하지 않은 분류 메타데이터 $classificationSource/$categoryConfidence를 거부한다',
+  async (metadata) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          content: [{ ...responseCandidate, ...metadata }],
+          page: { totalPages: 1 },
+        }),
+      ),
+    )
+    await expect(api.list(scope, 0, '', new AbortController().signal)).rejects.toThrow('응답 형식')
+  },
+)

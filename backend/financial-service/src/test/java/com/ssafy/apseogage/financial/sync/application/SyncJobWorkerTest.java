@@ -37,7 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>MOCK 어댑터를 그대로 쓴다 — 별도 스텁을 끼우면 "우리 코드가 제공자 응답을 어떻게 다루는가"
  * 가 아니라 스텁 동작을 보게 된다.
  */
-@SpringBootTest
+@SpringBootTest(properties = "apseogage.integration.seed-version=1.1.0")
 @ActiveProfiles("test")
 @Import({PostgresTestSupport.class, RedisTestSupport.class})
 class SyncJobWorkerTest {
@@ -56,6 +56,43 @@ class SyncJobWorkerTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+	private com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort port;
+	@org.springframework.test.context.bean.override.mockito.MockitoBean
+	private com.ssafy.apseogage.financial.pattern.application.TransactionClassificationGateway classificationGateway;
+	@Autowired private com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery recurringQuery;
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void collectionNormalizationDetectionAiAndRecReadAreConnected(boolean aiFails) {
+		org.mockito.Mockito.doAnswer(call -> {
+			var original = (com.ssafy.apseogage.financial.integration.domain.TransactionSlice) call.callRealMethod();
+			var rows = original.transactionsAllowingPartial().stream().map(tx -> {
+				if (!tx.externalRecordId().contains("rent")) return tx;
+				return new com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction(
+						tx.businessId(), tx.provider(), tx.externalAccountId(), tx.externalRecordId(), tx.occurredAt(),
+						tx.direction(), tx.amount(), tx.balanceAfter(), "월 이용료", "합성 분류 대상", tx.metadata());
+			}).toList();
+			return com.ssafy.apseogage.financial.integration.domain.TransactionSlice.complete(rows, original.window());
+		}).when(port).fetchTransactions(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+		String jobId = insertQueued();
+		org.mockito.Mockito.when(classificationGateway.suggest(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+			assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+			assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+			if (aiFails) throw new IllegalStateException("provider unavailable");
+			return new com.ssafy.apseogage.financial.pattern.application.TransactionClassificationGateway.Suggestion(
+					com.ssafy.apseogage.financial.pattern.domain.RecurringCategory.SUBSCRIPTION, 7800, "월 이용료 성격입니다.");
+		});
+		worker.tryRun(jobId, BUSINESS, "worker-A");
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		var row = recurringQuery.list(BUSINESS, STORE, null, 0, 100).getContent().stream()
+				.filter(view -> "합성 분류 대상".equals(view.pattern().getMerchantNameNormalized())).findFirst().orElseThrow();
+		assertThat(row.evidence()).hasSizeGreaterThanOrEqualTo(3);
+		assertThat(row.pattern().getCategorySource().name()).isEqualTo(aiFails ? "MERCHANT_RULE" : "AI_INTERPRETED");
+		org.mockito.Mockito.verify(classificationGateway, org.mockito.Mockito.atLeastOnce()).suggest(org.mockito.ArgumentMatchers.any());
+	}
 
     @Test
     void syncLogsUseDurableRequestAndRestoreCaller() {
@@ -83,6 +120,8 @@ class SyncJobWorkerTest {
 
 	@BeforeEach
 	void setUp() {
+		jdbc.update("DELETE FROM financial.recurring_pattern_event WHERE recurring_pattern_id IN (SELECT recurring_pattern_id FROM financial.recurring_pattern WHERE business_id=?)", BUSINESS);
+		jdbc.update("DELETE FROM financial.recurring_pattern WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.sync_job WHERE business_id = ?", BUSINESS);
@@ -103,6 +142,12 @@ class SyncJobWorkerTest {
 		// 이게 이번에 고친 것이다. DS-02 는 계좌 행을 만들지 않으므로 수집이 만들어야 한다.
 		assertThat(count("financial_account")).as("제공자가 준 계좌가 저장됐다").isPositive();
 		assertThat(count("source_record")).as("거래 원본이 쌓였다").isPositive();
+		assertThat(count("recurring_pattern")).as("수집 이후 반복 탐지와 저장이 실행됐다").isPositive();
+		assertThat(jdbc.queryForObject("""
+			SELECT count(*) FROM financial.recurring_pattern_event e
+			JOIN financial.recurring_pattern p ON p.recurring_pattern_id=e.recurring_pattern_id
+			WHERE p.business_id=?
+			""", Integer.class, BUSINESS)).isPositive();
 
 		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
 		assertThat(jdbc.queryForObject("SELECT processed_count FROM financial.sync_job"
@@ -218,6 +263,7 @@ class SyncJobWorkerTest {
 		int records = count("source_record");
 
 		// BE-004-2 가 적재한 원본들의 상태를 그대로 만든다 — 원본은 있고 이벤트는 없다.
+		jdbc.update("DELETE FROM financial.recurring_pattern_event WHERE recurring_pattern_id IN (SELECT recurring_pattern_id FROM financial.recurring_pattern WHERE business_id=?)", BUSINESS);
 		jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", BUSINESS);
 		jdbc.update("UPDATE financial.source_record SET record_status = 'RECEIVED'"
 				+ " WHERE business_id = ?", BUSINESS);
