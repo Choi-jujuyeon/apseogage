@@ -573,9 +573,12 @@ DRAFT ──저장──> SAVED ──활성 선택──> ACTIVE ──새 활�
 |---|---|---|
 | `X-User-Id` | O | 판정된 사용자 ID (내부 숫자 ID) |
 | `X-Business-Id` | 사업장 범위 호출에 O | 판정된 사업장 ID |
+| `X-Business-Public-Id` | Gateway→Financial 금융 계좌 연결 경로에 O | Auth 권한 결과의 공개 사업장 ID; 사용자 헤더를 복사하지 않음 |
 | `X-Store-Id` | 매장 범위 호출에 O | 판정된 매장 ID |
 | `X-Request-Id` | O | 요청 추적 ID. **호출 체인 전체에서 같은 값을 쓴다** |
 | `X-Internal-Caller` | O | 호출한 서비스 이름 (`gateway` / `simulation` / `financial` / `notification`) |
+
+2026-09-18 BE-004 승인: Gateway는 DS 및 수집 Job 경로에 검증된 숫자·공개 사업장 ID를 전달한다. Financial은 SSAFY 계좌 조회·인증 시작·신규 연결에서 공개 ID를 필수 검증하고, 확인·재연결에서도 전달된 바인딩의 충돌을 거절한다. MOCK 내부 호출의 기존 선택적 헤더 계약은 유지한다. 수집 Worker는 영속 바인딩을 사용한다. 이 바인딩은 제공자 계정 식별용이며 Auth 권한 사본이 아니다.
 
 **JWT를 그대로 전달하지 않는다.** Gateway가 로컬 검증(RS256 공개키)을 하는 이점이 사라지고 인증이 이중화된다.
 

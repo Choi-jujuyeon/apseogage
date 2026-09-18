@@ -39,13 +39,16 @@ public class DataSourceCreator {
 	private final DataSourceRepository dataSources;
 	private final AccountVerificationRepository verifications;
 	private final Clock clock;
+	private final com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings;
 
 	public DataSourceCreator(DataSourceRepository dataSources,
-			AccountVerificationRepository verifications, Clock clock) {
+			AccountVerificationRepository verifications, Clock clock,
+			com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings) {
 
 		this.dataSources = dataSources;
 		this.verifications = verifications;
 		this.clock = clock;
+		this.bindings = bindings;
 	}
 
 	/**
@@ -86,6 +89,12 @@ public class DataSourceCreator {
 				now));
 
 		if (verification != null) {
+			if (command.provider() == com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE) {
+				var identity = bindings.require(command.businessId());
+				if (verification.requestedAt().isBefore(identity.createdAt()))
+					throw new BusinessException(ErrorCode.BANK_ACCOUNT_NOT_VERIFIED);
+				saved.bindProviderIdentity(identity.credentialRef());
+			}
 			// 조건부 UPDATE 하나로 소비한다. 0 이면 조회~소비 사이에 다른 요청이 먼저
 			// 가져간 것이므로 이 트랜잭션 전체를 되돌린다.
 			int consumed = verifications.consume(command.businessId(), command.userId(),

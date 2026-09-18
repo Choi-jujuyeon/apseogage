@@ -66,16 +66,18 @@ public class DataSourceController {
 	private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
 	private final DataSourceQueryService queryService;
+    private final ProviderIdentityContext providerIdentity;
 	private final DataSourceConnectService connectService;
 	private final DataSourceReconnectService reconnectService;
 	private final DataSourceDisconnectService disconnectService;
 
-	public DataSourceController(DataSourceQueryService queryService,
+	public DataSourceController(ProviderIdentityContext providerIdentity, DataSourceQueryService queryService,
 			DataSourceConnectService connectService,
 			DataSourceReconnectService reconnectService,
 			DataSourceDisconnectService disconnectService) {
 
 		this.queryService = queryService;
+        this.providerIdentity = providerIdentity;
 		this.connectService = connectService;
 		this.reconnectService = reconnectService;
 		this.disconnectService = disconnectService;
@@ -116,10 +118,11 @@ public class DataSourceController {
 	 * <p>Initial Sync 를 시작하지 않는다. {@code nextAction} 이 그 안내다.
 	 */
 	@PostMapping("/data-sources")
-	public ResponseEntity<ConnectResponse> connect(InternalContext context,
+	public ResponseEntity<ConnectResponse> connect(InternalContext context, @RequestHeader(value="X-Business-Public-Id",required=false) String publicBusinessId,
 			@RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
 			@Valid @RequestBody ConnectRequest request) {
 
+		providerIdentity.bind(context, publicBusinessId, request.provider() == ProviderCode.SSAFY_FINANCE);
 		rejectFileAdapter(request.adapterMode());
 
 		DataSourceConnectService.ConnectResult result =
@@ -149,11 +152,12 @@ public class DataSourceController {
 	// ── DS-04 ───────────────────────────────────────────────────
 
 	@PostMapping("/data-sources/{dataSourceId}/reconnect")
-	public ReconnectResponse reconnect(InternalContext context,
+	public ReconnectResponse reconnect(InternalContext context, @RequestHeader(value="X-Business-Public-Id",required=false) String publicBusinessId,
 			@PathVariable String dataSourceId,
 			@RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
 			@RequestBody(required = false) ReconnectRequest request) {
 
+		providerIdentity.bind(context, publicBusinessId, false);
 		ReconnectRequest body = request == null
 				? new ReconnectRequest(null, null, null)
 				: request;
@@ -207,9 +211,10 @@ public class DataSourceController {
 	 * {@code 400 VALIDATION_ERROR} 로 처리된다 — 공통 핸들러가 이미 다룬다.
 	 */
 	@GetMapping("/bank-accounts")
-	public ConnectableAccountsResponse connectableAccounts(InternalContext context,
+	public ConnectableAccountsResponse connectableAccounts(InternalContext context, @RequestHeader(value="X-Business-Public-Id",required=false) String publicBusinessId,
 			@RequestParam ProviderCode provider) {
 
+		providerIdentity.bind(context, publicBusinessId, provider == ProviderCode.SSAFY_FINANCE);
 		List<com.ssafy.apseogage.financial.datasource.application.ConnectableAccountView> accounts =
 				queryService.connectableAccounts(context.businessId(), provider);
 		return ConnectableAccountsResponse.of(accounts);

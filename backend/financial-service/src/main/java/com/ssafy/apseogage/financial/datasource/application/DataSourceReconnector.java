@@ -49,16 +49,19 @@ public class DataSourceReconnector {
 	private final FinancialAccountRepository accounts;
 	private final LoanAccountRepository loans;
 	private final Clock clock;
+	private final com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings;
 
 	public DataSourceReconnector(DataSourceRepository dataSources,
 			AccountVerificationRepository verifications, FinancialAccountRepository accounts,
-			LoanAccountRepository loans, Clock clock) {
+			LoanAccountRepository loans, Clock clock,
+			com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings) {
 
 		this.dataSources = dataSources;
 		this.verifications = verifications;
 		this.accounts = accounts;
 		this.loans = loans;
 		this.clock = clock;
+		this.bindings = bindings;
 	}
 
 	@Transactional
@@ -83,6 +86,14 @@ public class DataSourceReconnector {
 		DataSourceEntity source = found.orElseThrow();
 
 		if (context.kind().requiresOwnershipVerification()) {
+			if (ProviderCode.SSAFY_FINANCE.name().equals(source.provider()) && !source.mock()) {
+				var identity = bindings.require(command.businessId());
+				var verification = verifications.findByBusinessIdAndRequestedByUserIdAndPublicId(
+					command.businessId(), command.userId(), command.ownershipVerificationId()).orElseThrow();
+				if (verification.requestedAt().isBefore(identity.createdAt()))
+					throw new BusinessException(ErrorCode.BANK_ACCOUNT_NOT_VERIFIED);
+				source.bindProviderIdentity(identity.credentialRef());
+			}
 			int consumed = verifications.consume(command.businessId(), command.userId(),
 					command.ownershipVerificationId(), source.dataSourceId(), now);
 			if (consumed != 1) {

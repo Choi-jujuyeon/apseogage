@@ -1252,3 +1252,23 @@ DELETE /internal/stores/{storeId}/reconciliations/{reconciliationId}
 | `204` | 해제 성공 |
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `RECONCILIATION_NOT_FOUND` · 경로와 `X-Store-Id` 불일치 |
+
+## BE-004 계좌 연결·수집 내부 계약 (2026-09-18)
+
+S15P21A308-234 사용자 승인 범위이며 팀 REVIEW/공유환경 배포는 별도다. 공개 접두사는 `/api/v1/businesses/{businessId}`다.
+
+| 공개 계약 | Financial 내부 경로 |
+| --- | --- |
+| DS-06 | `GET /internal/bank-accounts?provider=SSAFY_FINANCE` (또는 MOCK) |
+| DS-07 | `POST /internal/bank-account-verifications` |
+| DS-08 | `POST /internal/bank-account-verifications/{verificationId}/verify` |
+| DS-02 | `POST /internal/data-sources` |
+| DS-04 | `POST /internal/data-sources/{dataSourceId}/reconnect` |
+| SYNC-01 | `POST /internal/sync-jobs` |
+| 수집 전용 상태 GET | `GET /internal/sync-jobs/{jobId}` (일반 JOB-01과 별도) |
+
+헤더는 §13.2의 X-User-Id, X-Business-Id, X-Business-Public-Id, X-Request-Id, X-Internal-Caller: gateway-api다. 매장 문맥이 있으면 검증된 X-Store-Id를 추가한다. DS-07·02·04·SYNC-01은 Idempotency-Key UUID를 전달한다. 본문은 [DS](../endpoints/ds.md)와 [SYNC](../endpoints/sync.md)를 따른다. Gateway는 허용 응답 필드·안전한 오류 코드만 공개하고 Location을 다시 구성한다.
+
+Financial은 SSAFY 계좌 조회·인증 시작·신규 연결의 공개 ID를 필수 검증하고 확인·재연결에 전달된 ID도 검사한다. provider_business_identity에 숫자 ID↔공개 ID를 영속 보존하며 재지정을 금지한다. Auth 권한·사업장 상세 복제나 core 조회는 없다. `{businessPublicId}@apseogage.local`로 회원 조회→없으면 생성→경합 시 재조회를 수행한다. userKey는 `financial:ssafy:userkey:v1:{businessPublicId}` Redis 캐시(1시간)에만 저장하고 DB·응답·로그에 기록하지 않는다. Worker는 영속 바인딩으로 캐시 만료 후 복구한다. 전역 USER_ID/USER_KEY는 PoC용이며 런타임 fallback이 아니다.
+
+V27은 기존 REAL 인증의 미소비 PENDING/VERIFIED를 EXPIRED로 바꾸고 기존 미해제 REAL 소스를 FAILED로 보존한다. 새 소유 확인 전 credential_ref 없는 소스의 수집을 막는다. 과거 거래를 다른 사업장으로 이전하지 않는다. 실제 금융망 호출·공유 DB 적용은 로컬 스텁 검증으로 확인한 것이 아니다.

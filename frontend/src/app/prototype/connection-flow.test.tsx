@@ -23,11 +23,26 @@ beforeEach(() => {
 })
 
 describe('연결 시연 화면의 안내와 복귀', () => {
+  it('계좌 선택 자리는 공개 API 목록을 표시하고 예시 계좌로 대체하지 않는다', async () => {
+    useSelectedBusiness.getState().select('biz_account')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/data-sources')) return new Response(JSON.stringify({ sources: [] }), { status: 200 })
+      if (url.endsWith('/bank-accounts?provider=SSAFY_FINANCE')) return new Response(JSON.stringify({ accounts: [
+        { accountId: 'opaque-account', bankName: '실제조회은행', accountNumberMasked: '110-***-89', accountType: 'CHECKING', balance: 1234, connected: false },
+      ] }), { status: 200 })
+      throw new Error(url)
+    }))
+    window.location.hash = 'connect-bank'
+    render(<PrototypeV7App />)
+    expect(await screen.findByRole('checkbox', { name: /실제조회은행/ })).toBeInTheDocument()
+    expect(screen.queryByText(/8,320,000|24,000,000|2026.08.28 14:04/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /1원 인증 시작/ })).toBeDisabled()
+  })
   it('금융 기술 정보 대신 조회 목적과 최대 3년 수집을 안내한다', () => {
     window.location.hash = 'connect-fin'
     render(<PrototypeV7App />)
     expect(
-      screen.getByText(/POS·계좌·카드는 시연 화면이에요/),
+      screen.getByText(/POS·카드는 시연 화면이며/),
     ).toBeInTheDocument()
     expect(screen.getByText('가게에서 쓰는 계좌와 카드를 골라볼까요?')).toBeInTheDocument()
     expect(screen.getByText(/최대 3년/)).toBeInTheDocument()
