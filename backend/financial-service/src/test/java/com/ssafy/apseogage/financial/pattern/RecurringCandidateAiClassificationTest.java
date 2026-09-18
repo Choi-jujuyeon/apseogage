@@ -73,7 +73,8 @@ class RecurringCandidateAiClassificationTest {
 
 	@Test void sendsOnlyAllowlistedKeywordsFromScopedEvidence() {
 		saveUnclassified("rp_KEYWORDS");
-		long id = patterns.findByPublicId("rp_KEYWORDS").orElseThrow().getRecurringPatternId();
+		long id = patterns.findByPublicIdAndBusinessId("rp_KEYWORDS", BUSINESS_ID)
+				.orElseThrow().getRecurringPatternId();
 		jdbc.update("""
 			INSERT INTO financial.cash_flow_event
 			(business_id, store_id, public_id, event_type, direction, amount, flow_status,
@@ -160,7 +161,7 @@ class RecurringCandidateAiClassificationTest {
 			} else {
 				classification.classify(BUSINESS_ID, STORE_ID, "rp_BOUNDARY");
 			}
-			var persisted = patterns.findByPublicId("rp_BOUNDARY").orElseThrow();
+			var persisted = patterns.findByPublicIdAndBusinessId("rp_BOUNDARY", BUSINESS_ID).orElseThrow();
 			assertThat(persisted.getSuggestedCategory()).isEqualTo(expectedCategory);
 			assertThat(persisted.getReviewReason()).isEqualTo(expectedReview);
 			assertThat(persisted.getCategorySource()).isEqualTo(rejected
@@ -197,7 +198,7 @@ class RecurringCandidateAiClassificationTest {
 		assertThatThrownBy(() -> classification.classify(BUSINESS_ID, STORE_ID, "rp_RACE"))
 				.isInstanceOfSatisfying(BusinessException.class,
 						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.CANDIDATE_ALREADY_PROCESSED));
-		RecurringPatternEntity stored = patterns.findByPublicId("rp_RACE").orElseThrow();
+		RecurringPatternEntity stored = patterns.findByPublicIdAndBusinessId("rp_RACE", BUSINESS_ID).orElseThrow();
 		assertThat(stored.getConfirmedCategory()).isEqualTo(RecurringCategory.LEASE);
 		assertThat(stored.getCategorySource()).isEqualTo(ClassificationSource.MERCHANT_RULE);
 	}

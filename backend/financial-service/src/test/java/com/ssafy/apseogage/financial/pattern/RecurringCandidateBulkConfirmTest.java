@@ -137,7 +137,7 @@ class RecurringCandidateBulkConfirmTest {
 					List.of("rp_THEIRS", "rp_OTHER_STORE"));
 
 			assertThat(result.failedCount()).isEqualTo(2);
-			assertThat(statusOf("rp_THEIRS")).isEqualTo(PatternStatus.DETECTED);
+			assertThat(statusOf("rp_THEIRS", BUSINESS_ID + 1)).isEqualTo(PatternStatus.DETECTED);
 			assertThat(statusOf("rp_OTHER_STORE")).isEqualTo(PatternStatus.DETECTED);
 		}
 
@@ -321,11 +321,15 @@ class RecurringCandidateBulkConfirmTest {
 	// ────────────────────────────────────────────────────────────
 
 	private PatternStatus statusOf(String publicId) {
-		return patterns.findByPublicId(publicId).orElseThrow().getPatternStatus();
+		return statusOf(publicId, BUSINESS_ID);
+	}
+
+	private PatternStatus statusOf(String publicId, long businessId) {
+		return patterns.findByPublicIdAndBusinessId(publicId, businessId).orElseThrow().getPatternStatus();
 	}
 
 	private void markProcessed(String publicId) {
-		RecurringPatternEntity row = patterns.findByPublicId(publicId).orElseThrow();
+		RecurringPatternEntity row = patterns.findByPublicIdAndBusinessId(publicId, BUSINESS_ID).orElseThrow();
 		row.applyDecision(PatternStatus.CONFIRMED, null, null, null, null, DETECTED_AT);
 		patterns.saveAndFlush(row);
 	}
