@@ -51,6 +51,8 @@ class PasswordResetServiceTest {
 	private PasswordEncoder passwordEncoder;
 	@Mock
 	private SessionService sessionService;
+	@Mock
+	private com.ssafy.apseogage.auth.audit.application.AuditRecorder auditRecorder;
 
 	private PasswordResetService service;
 	private AppUser user;
@@ -64,6 +66,7 @@ class PasswordResetServiceTest {
 				tokenRepository,
 				passwordEncoder,
 				sessionService,
+				auditRecorder,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 		user = AppUser.register(EMAIL, "김사장", NOW);
 		identity = AuthIdentity.local(user, EMAIL, "old-bcrypt-hash", NOW);
@@ -307,7 +310,7 @@ class PasswordResetServiceTest {
 		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
 		PasswordResetService lockAwareService = new PasswordResetService(
 				identityRepository, userRepository, tokenRepository, passwordEncoder,
-				sessionService, mutableClock);
+				sessionService, auditRecorder, mutableClock);
 		when(tokenRepository.findUserPublicIdByTokenHash(secret.hash()))
 				.thenReturn(Optional.of(user.publicId().value()));
 		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
