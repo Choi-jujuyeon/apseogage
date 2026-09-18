@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.auth.auth.application;
 
+import com.ssafy.apseogage.auth.audit.application.AuditRecorder;
+import com.ssafy.apseogage.auth.audit.domain.AuditAction;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
@@ -44,6 +46,7 @@ public class SessionService {
 	private final UserIdentityRepository userIdentityRepository;
 	private final JwtProvider jwtProvider;
 	private final PermissionCacheWriter permissionCache;
+	private final AuditRecorder auditRecorder;
 	private final RefreshTokenTtl refreshTokenTtl;
 	private final Clock clock;
 
@@ -54,6 +57,7 @@ public class SessionService {
 			UserIdentityRepository userIdentityRepository,
 			JwtProvider jwtProvider,
 			PermissionCacheWriter permissionCache,
+			AuditRecorder auditRecorder,
 			RefreshTokenTtl refreshTokenTtl,
 			Clock clock) {
 		this.refreshTokenRepository = refreshTokenRepository;
@@ -62,6 +66,7 @@ public class SessionService {
 		this.userIdentityRepository = userIdentityRepository;
 		this.jwtProvider = jwtProvider;
 		this.permissionCache = permissionCache;
+		this.auditRecorder = auditRecorder;
 		this.refreshTokenTtl = refreshTokenTtl;
 		this.clock = clock;
 	}
@@ -155,6 +160,7 @@ public class SessionService {
 		user.invalidateSessions(now);
 		userRepository.save(user);
 		permissionCache.evict(userPublicId.orElseThrow());
+		auditRecorder.record(AuditAction.LOGOUT, user.publicId().value(), user.internalId());
 	}
 
 	/**

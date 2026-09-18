@@ -54,6 +54,8 @@ class SessionServiceTest {
 	private UserIdentityRepository userIdentityRepository;
 	@Mock
 	private PermissionCacheWriter permissionCache;
+	@Mock
+	private com.ssafy.apseogage.auth.audit.application.AuditRecorder auditRecorder;
 
 	private SessionService service;
 	private JwtProvider jwtProvider;
@@ -69,7 +71,7 @@ class SessionServiceTest {
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		service = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
-				permissionCache, new SessionConfiguration.RefreshTokenTtl(TTL), clock);
+				permissionCache, auditRecorder, new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
 	}
 
@@ -225,7 +227,7 @@ class SessionServiceTest {
 		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
 		SessionService lockAwareService = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
-				permissionCache, new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
+				permissionCache, auditRecorder, new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
 				.thenReturn(Optional.of(user.publicId().value()));
 		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
