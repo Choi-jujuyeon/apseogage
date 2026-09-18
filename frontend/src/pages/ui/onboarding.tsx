@@ -505,18 +505,27 @@ const LFASSET = A;
           <FieldError text={verifyFailure} />
 
           {/* 이미 그 사람 계정이 있다 — 새로 만들지 않고 로그인·재설정으로 보낸다 (FR-AUTH-009) */}
-          {existing ? (
-            <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0 2px' }}>
-              <span role="alert" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-body)' }}>
-                이미 <b style={{ color: 'var(--text-title)' }}>{existing.maskedEmail || '이메일 미등록'}</b> 계정으로 가입하셨어요.
-                {' '}새로 만들지 않고 그 계정으로 들어가시면 돼요.
+          {existing ? (() => {
+            // 계약상 providers 는 배열이지만 스키마 생성기가 단일 값으로 뽑을 때가 있다 — 방어적으로 배열화.
+            const providers = ([] as string[]).concat(existing.providers ?? []);
+            const hasLocal = !!existing.maskedEmail || providers.includes('LOCAL');
+            const socialLabel = providers.filter(p => p !== 'LOCAL').map(p => PROVIDER_LABELS[p] || p).join(', ');
+            return (
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0 2px' }}>
+                <span role="alert" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-body)' }}>
+                  {hasLocal
+                    ? <>이미 <b style={{ color: 'var(--text-title)' }}>{existing.maskedEmail}</b> 계정으로 가입하셨어요. 새로 만들지 않고 그 계정으로 들어가시면 돼요.</>
+                    : <>이미 {socialLabel ? <b style={{ color: 'var(--text-title)' }}>{socialLabel}</b> : '다른 방법'}으로 가입한 계정이 있어요. 비밀번호가 없는 로그인 방식이라, 새로 만들지 않고 그 방법으로 로그인해주세요.</>}
+                </span>
+                <span style={{ display: 'flex', gap: 8 }}>
+                  <Button type="button" variant="secondary" size="md" full onClick={() => onLogin && onLogin()}>로그인하기</Button>
+                  {hasLocal ? (
+                    <Button type="button" variant="primary" size="md" full onClick={() => onReset && onReset()}>비밀번호 재설정</Button>
+                  ) : null}
+                </span>
               </span>
-              <span style={{ display: 'flex', gap: 8 }}>
-                <Button type="button" variant="secondary" size="md" full onClick={() => onLogin && onLogin()}>로그인하기</Button>
-                <Button type="button" variant="primary" size="md" full onClick={() => onReset && onReset()}>비밀번호 재설정</Button>
-              </span>
-            </span>
-          ) : null}
+            );
+          })() : null}
 
           {/* AUTH-16 이 후보를 못 잡았는데 AUTH-02 가 409 CI_ALREADY_REGISTERED 면(사이에 가입됨) 안내를 숨기지 않는다 */}
           <FieldError text={alreadyRegistered
