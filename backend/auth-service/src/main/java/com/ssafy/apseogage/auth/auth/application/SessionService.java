@@ -14,6 +14,7 @@ import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration.RefreshTokenTtl;
 import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
+import com.ssafy.apseogage.auth.business.application.PermissionCacheWriter;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.time.Clock;
@@ -42,6 +43,7 @@ public class SessionService {
 	private final AuthIdentityRepository identityRepository;
 	private final UserIdentityRepository userIdentityRepository;
 	private final JwtProvider jwtProvider;
+	private final PermissionCacheWriter permissionCache;
 	private final RefreshTokenTtl refreshTokenTtl;
 	private final Clock clock;
 
@@ -51,6 +53,7 @@ public class SessionService {
 			AuthIdentityRepository identityRepository,
 			UserIdentityRepository userIdentityRepository,
 			JwtProvider jwtProvider,
+			PermissionCacheWriter permissionCache,
 			RefreshTokenTtl refreshTokenTtl,
 			Clock clock) {
 		this.refreshTokenRepository = refreshTokenRepository;
@@ -58,6 +61,7 @@ public class SessionService {
 		this.identityRepository = identityRepository;
 		this.userIdentityRepository = userIdentityRepository;
 		this.jwtProvider = jwtProvider;
+		this.permissionCache = permissionCache;
 		this.refreshTokenTtl = refreshTokenTtl;
 		this.clock = clock;
 	}
@@ -128,6 +132,9 @@ public class SessionService {
 	 *
 	 * <p>모르는 Token 이 와도 조용히 성공으로 둔다. 로그아웃은 여러 번 눌려도 같은 결과여야
 	 * 하고, "그런 세션 없음"을 알려주면 남의 Token 값을 확인해 주는 셈이 된다.
+	 *
+	 * <p><b>권한 캐시도 지운다</b> (CLAUDE.md §5 — 로그아웃 시 즉시 삭제). Gateway 는 매
+	 * 요청 이 캐시를 읽으므로, 남겨두면 로그아웃 뒤의 권한 변화가 TTL 만큼 늦게 보인다.
 	 */
 	@Transactional
 	public void close(String rawRefreshToken) {
@@ -136,12 +143,18 @@ public class SessionService {
 		if (userPublicId.isEmpty()) {
 			return;
 		}
-		lockUser(userPublicId.orElseThrow());
+		AppUser user = lockUser(userPublicId.orElseThrow());
+		Instant now = clock.instant();
 		refreshTokenRepository.findByTokenHash(tokenHash)
 				.ifPresent(token -> {
-					token.revoke(clock.instant());
+					token.revoke(now);
 					refreshTokenRepository.save(token);
 				});
+		// Refresh Token 만 끊으면 이미 나간 Access Token 이 만료(30분)까지 살아 있다.
+		// 이 시각을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
+		user.invalidateSessions(now);
+		userRepository.save(user);
+		permissionCache.evict(userPublicId.orElseThrow());
 	}
 
 	/**
@@ -155,7 +168,12 @@ public class SessionService {
 	@Transactional
 	public int closeAll(AppUser user) {
 		AppUser lockedUser = lockUser(user.publicId().value());
-		return revokeAllLive(lockedUser, clock.instant());
+		Instant now = clock.instant();
+		int closed = revokeAllLive(lockedUser, now);
+		lockedUser.invalidateSessions(now);
+		userRepository.save(lockedUser);
+		permissionCache.evict(lockedUser.publicId().value());
+		return closed;
 	}
 
 	/** 잠금을 이미 잡은 사용자의 살아 있는 세션을 전부 끊는다. {@link #closeAll} 과 재사용 감지가 함께 쓴다. */

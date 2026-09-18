@@ -18,6 +18,7 @@ import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
+import com.ssafy.apseogage.auth.business.application.PermissionCacheWriter;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.security.KeyPairGenerator;
@@ -51,6 +52,8 @@ class SessionServiceTest {
 	private AuthIdentityRepository identityRepository;
 	@Mock
 	private UserIdentityRepository userIdentityRepository;
+	@Mock
+	private PermissionCacheWriter permissionCache;
 
 	private SessionService service;
 	private JwtProvider jwtProvider;
@@ -66,7 +69,7 @@ class SessionServiceTest {
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		service = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
-				new SessionConfiguration.RefreshTokenTtl(TTL), clock);
+				permissionCache, new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
 	}
 
@@ -222,7 +225,7 @@ class SessionServiceTest {
 		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
 		SessionService lockAwareService = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
-				new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
+				permissionCache, new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
 				.thenReturn(Optional.of(user.publicId().value()));
 		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
@@ -275,6 +278,28 @@ class SessionServiceTest {
 	}
 
 	@Test
+	@DisplayName("로그아웃은 Gateway 권한 캐시도 즉시 지운다 — TTL 을 기다리지 않는다 (NFR-007)")
+	void closeEvictsPermissionCache() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW);
+
+		service.close(secret.raw());
+
+		verify(permissionCache).evict(user.publicId().value());
+	}
+
+	@Test
+	@DisplayName("모르는 Token 이면 지울 캐시도 없다 — 남의 공개 ID 를 추측해 캐시를 비우지 못한다")
+	void closeDoesNotEvictForUnknownToken() {
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
+				.thenReturn(Optional.empty());
+
+		service.close("already-gone");
+
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
 	@DisplayName("전체 폐기는 살아 있는 세션만 끊고 그 수를 돌려준다")
 	void closeAllRevokesLiveSessions() {
 		RefreshToken first = RefreshToken.issue(user, "hash-1", NOW, TTL);
@@ -290,6 +315,8 @@ class SessionServiceTest {
 		assertThat(first.revokedAt()).isEqualTo(NOW);
 		assertThat(second.revokedAt()).isEqualTo(NOW);
 		verify(refreshTokenRepository).saveAll(List.of(first, second));
+		// 비밀번호 재설정(AUTH-14)이 이 경로를 쓴다 — 자격증명이 바뀌었는데 캐시가 남으면 안 된다.
+		verify(permissionCache).evict(user.publicId().value());
 	}
 
 	private RefreshToken givenStoredToken(SecretToken secret, Instant issuedAt) {

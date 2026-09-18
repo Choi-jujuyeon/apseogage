@@ -58,6 +58,14 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	public static final String IDENTITY_VERIFIED_ATTRIBUTE = "apseogage.identityVerified";
 
 	/**
+	 * Access Token 의 {@code iat}. 값 타입은 {@link java.time.Instant} 다.
+	 *
+	 * <p>{@code GatewayUserContext} 가 Auth 의 {@code sessionsInvalidatedAt} 과 비교해
+	 * 로그아웃 뒤에도 살아 있는 토큰을 거절한다 (FR-AUTH-003).
+	 */
+	public static final String ISSUED_AT_ATTRIBUTE = "apseogage.tokenIssuedAt";
+
+	/**
 	 * 본인인증 전에도 열어두는 경로 (FR-AUTH-001 인수조건 "미인증 사용자는 사업 데이터에 접근할 수 없다").
 	 *
 	 * <p>나열이 아니라 <b>반전</b>이다 — 기본은 막고 이 접두어만 연다. 본인인증 자체(AUTH-08~10),
@@ -136,6 +144,7 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 		}
 		request.setAttribute(USER_ID_ATTRIBUTE, token.userId());
 		request.setAttribute(IDENTITY_VERIFIED_ATTRIBUTE, token.identityVerified());
+		request.setAttribute(ISSUED_AT_ATTRIBUTE, token.issuedAt());
 
 		// 로그인은 했지만 본인인증 전이다. 사업 데이터는 막고 /auth/** 는 연다 — 그 아래가 인증하러 가는 길이다.
 		// 클라이언트는 이 403 에 재발급 1회를 시도한다 (방금 인증 마친 토큰·배포 전 토큰은 그것으로 풀린다).

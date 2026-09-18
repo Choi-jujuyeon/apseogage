@@ -9,6 +9,7 @@ import com.ssafy.apseogage.auth.auth.domain.UserStatus;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
+import com.ssafy.apseogage.auth.business.application.PermissionCacheWriter;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
@@ -54,6 +55,7 @@ public class IdentityLinkService {
 	private final PendingVerificationStore pendingStore;
 	private final SessionService sessionService;
 	private final PasswordEncoder passwordEncoder;
+	private final PermissionCacheWriter permissionCache;
 	private final Clock clock;
 
 	public IdentityLinkService(
@@ -64,6 +66,7 @@ public class IdentityLinkService {
 			PendingVerificationStore pendingStore,
 			SessionService sessionService,
 			PasswordEncoder passwordEncoder,
+			PermissionCacheWriter permissionCache,
 			Clock clock) {
 		this.appUserRepository = appUserRepository;
 		this.authIdentityRepository = authIdentityRepository;
@@ -72,6 +75,7 @@ public class IdentityLinkService {
 		this.pendingStore = pendingStore;
 		this.sessionService = sessionService;
 		this.passwordEncoder = passwordEncoder;
+		this.permissionCache = permissionCache;
 		this.clock = clock;
 	}
 
@@ -199,6 +203,12 @@ public class IdentityLinkService {
 			pendingStore.delete(consumedVerification);
 		}
 		Instant now = clock.instant();
+		// CLAUDE.md §5 — 제공자 연결 해제는 즉시 무효화 대상이다. TTL 을 기다리면 그만큼
+		// Gateway 가 해제 이전 권한으로 판정한다 (NFR-007).
+		// 해제 전에 나간 Access Token 도 함께 끊는다 (FR-AUTH-003).
+		user.invalidateSessions(now);
+		appUserRepository.save(user);
+		permissionCache.evict(user.publicId().value());
 		log.info("로그인 수단 해제 requestId={} user={} provider={}",
 				requestId, user.publicId(), identity.provider());
 

@@ -40,6 +40,10 @@ public class AppUser {
 	@Column(name = "public_id", nullable = false, unique = true, length = PublicId.MAX_LENGTH)
 	private String publicId;
 
+	/** FR-AUTH-003. 이 시각 이전에 발급된 Access Token 은 Gateway 가 거절한다 (V6). */
+	@Column(name = "sessions_invalidated_at")
+	private Instant sessionsInvalidatedAt;
+
 	protected AppUser() {
 		// JPA
 	}
@@ -105,5 +109,32 @@ public class AppUser {
 
 	public UserStatus status() {
 		return status;
+	}
+
+	/**
+	 * 이 시각 이전에 발급된 Access Token 은 더 이상 유효하지 않다 (FR-AUTH-003).
+	 *
+	 * <p>한 번도 무효화한 적이 없으면 {@code null} 이다.
+	 */
+	public Instant sessionsInvalidatedAt() {
+		return sessionsInvalidatedAt;
+	}
+
+	/**
+	 * 지금까지 발급된 Access Token 을 전부 무효화한다.
+	 *
+	 * <p><b>기기를 구분하지 않는다.</b> Access Token 에 기기·세션 식별자가 없어서
+	 * 구분할 수단이 없다 (기기별 세션은 {@code core.refresh_token} 에 컬럼이 필요해
+	 * 별도 작업이다). 한 기기에서 로그아웃하면 다른 기기의 Access Token 도 함께
+	 * 끊기지만, 그쪽은 살아 있는 Refresh Token 으로 조용히 재발급받는다 — 끊기는
+	 * 쪽으로 틀리는 편이 안전하다.
+	 *
+	 * <p>같은 초에 두 번 불려도 문제없다. 비교가 "이전에 발급된 것"이라 같은 값이면
+	 * 결과가 같다.
+	 */
+	public void invalidateSessions(Instant now) {
+		Objects.requireNonNull(now, "now");
+		this.sessionsInvalidatedAt = now;
+		this.updatedAt = now;
 	}
 }

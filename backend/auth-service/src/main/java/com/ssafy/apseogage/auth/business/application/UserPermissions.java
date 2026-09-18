@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.auth.business.application;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -20,7 +21,8 @@ import java.util.List;
  * Gateway 는 어느 쪽이든 통과시키지 않는다.
  */
 public record UserPermissions(
-		String userId, Long internalUserId, List<BusinessAccess> businesses) {
+		String userId, Long internalUserId, Instant sessionsInvalidatedAt,
+		List<BusinessAccess> businesses) {
 
 	public UserPermissions {
 		businesses = List.copyOf(businesses);
