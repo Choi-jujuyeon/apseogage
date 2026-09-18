@@ -137,8 +137,18 @@ describe('인수 ③ 10월·1월 시작 · 회차 2개월', () => {
  * 화면은 절대 월(`from`/`to`)로 고르고 `rippleFormInput` 이 `anchorMonth` 를 빼서 옮긴다.
  */
 describe('인수 ③ FIRST_EXECUTION 1개월 뒤 · 3개월 나비효과', () => {
-  /** 10월 시작 카드에 11월~1월(절대 index 2~4) 지출 나비효과를 확정한 상태. */
-  const rippleAt = (anchorMonth: number, from: number, to: number): RippleCardInput => ({
+  /**
+   * 10월 시작 카드에 11월~1월(절대 index 2~4) 지출 나비효과를 확정한 상태.
+   *
+   * @param mark 확정 시점에 찍힌 지문. 기본값은 지금 상태에서 방금 확정한 것이다.
+   *             카드를 옮긴 뒤를 흉내 내려면 **확정 당시의 기준 월**로 찍은 지문을 넘긴다.
+   */
+  const rippleAt = (
+    anchorMonth: number,
+    from: number,
+    to: number,
+    mark: string = rippleFingerprint(anchorMonth, 10, from, to),
+  ): RippleCardInput => ({
     on: true,
     anchorMonth,
     up: { has: false, pct: null, from: null, to: null, confirmed: false },
@@ -147,8 +157,10 @@ describe('인수 ③ FIRST_EXECUTION 1개월 뒤 · 3개월 나비효과', () =>
       pct: 10,
       from,
       to,
-      confirmed: true,
-      confirmedAt: rippleFingerprint(10, from, to),
+      /* 화면(`simulation.tsx` `ripInputOf`)과 같이 **지문에서 확정을 계산한다.**
+         하드코딩하면 배치 이동이 확정을 푸는 경로를 지나치게 된다. */
+      confirmed: isRippleConfirmed(mark, anchorMonth, 10, from, to),
+      confirmedAt: mark,
     },
   } as unknown as RippleCardInput)
 
@@ -205,60 +217,62 @@ describe('인수 ③ FIRST_EXECUTION 1개월 뒤 · 3개월 나비효과', () =>
   })
 
   /**
-   * **회귀 감시** — 화면이 절대 구간을 고정해 둔 채 카드만 옮기면 계약의 상대 월이 달라진다.
+   * `S15P21A308-462` 로 고친 동작. 예전에는 구간을 고정한 채 카드만 옮기면 확정이 살아남아
+   * `startOffsetMonths` 가 1 → 0 으로 조용히 바뀐 채 계약에 실렸다.
    *
-   * 이 테스트는 "그때 offset 이 0 이 된다" 는 **현재 동작을 고정**한다. 인수 기준이 요구하는
-   * "함께 이동" 은 화면이 구간을 같이 옮겨 줄 때만 성립하므로, 이 값이 바뀌면 화면 쪽 계약
-   * 조립이 달라진 것이다 — 검증 문서 §미해결에 함께 적는다.
+   * <p>이제 지문이 기준 실행 월까지 담으므로 확정이 풀리고 **효과가 아예 나가지 않는다.**
+   * 사장님이 바뀐 기간을 다시 확인해야 실린다 (선택안 B).
    */
-  it('구간을 고정한 채 카드만 옮기면 offset 이 줄어든다 — 현재 동작을 고정한다', () => {
-    const pinned = butterflyOf(rippleAt(OCT + 1, OCT + 1, OCT + 3))!
+  it('구간을 고정한 채 카드만 옮기면 효과를 싣지 않는다 — 바뀐 상대 월을 확정으로 보내지 않는다', () => {
+    // 10월 시작일 때 11~1월로 확정했다. 그 뒤 카드가 11월 시작으로 옮겨졌다.
+    const confirmedAtOctober = rippleFingerprint(OCT, 10, OCT + 1, OCT + 3)
+    const moved = rippleAt(OCT + 1, OCT + 1, OCT + 3, confirmedAtOctober)
 
-    expect(pinned.startOffsetMonths).toBe(0)
-    expect(pinned.durationMonths).toBe(3)
+    expect(butterflyOf(moved)).toBeUndefined()
+  })
+
+  it('옮긴 자리에서 다시 확인하면 그 자리의 상대 월로 실린다', () => {
+    // 사장님이 11월 시작 카드에서 11~1월 구간을 다시 확인했다.
+    const reconfirmed = butterflyOf(rippleAt(OCT + 1, OCT + 1, OCT + 3))!
+
+    expect(reconfirmed.startOffsetMonths).toBe(0)
+    expect(reconfirmed.durationMonths).toBe(3)
+  })
+
+  it('되돌리기로 카드가 제자리에 오면 확정이 되살아난다 (완료 기준 6)', () => {
+    const confirmedAtOctober = rippleFingerprint(OCT, 10, OCT + 1, OCT + 3)
+
+    // 옮긴 동안에는 빠진다.
+    expect(butterflyOf(rippleAt(OCT + 1, OCT + 1, OCT + 3, confirmedAtOctober))).toBeUndefined()
+    // 되돌린 뒤에는 원래 상대 월로 그대로 실린다 — 몇 번 오갔는지는 영향이 없다.
+    const restored = butterflyOf(rippleAt(OCT, OCT + 1, OCT + 3, confirmedAtOctober))!
+    expect(restored.startOffsetMonths).toBe(1)
+    expect(restored.durationMonths).toBe(3)
   })
 
   /**
-   * 확정 지문(`confirmedAt`)은 **확정 시점에 해결된 구간**을 담는다. 그래서 배치 이동이
-   * 구간을 바꾸면 확정이 저절로 풀리고 효과가 나가지 않는다 (`simulation.tsx` `editRip`).
-   *
-   * <p>구간을 고정(`from`/`to`)해 두면 카드를 옮겨도 구간이 그대로라 **지문이 계속 맞는다** —
-   * 확정이 풀리지 않은 채 `anchorMonth` 만 움직여 상대 월이 조용히 바뀐다.
-   * 두 갈래를 함께 고정해 둔다 (검증 문서 QA004-B).
+   * 확정 지문(`confirmedAt`)은 확정 시점의 **기준 실행 월과 해결된 구간**을 함께 담는다.
+   * 두 갈래 모두에서 배치 이동이 확정을 푼다 — 완료 기준 7(각각 검증).
    */
-  it('구간이 배치를 따라 움직이면 확정이 풀린다 — 옛 확정을 새 구간에 쓰지 않는다', () => {
-    const mark = rippleFingerprint(10, OCT + 1, OCT + 3)
+  it('프리셋 구간: 배치를 따라 구간이 움직여 확정이 풀린다', () => {
+    const mark = rippleFingerprint(OCT, 10, OCT + 1, OCT + 3)
 
-    // 배치가 움직여 구간이 12~2월로 다시 해결됐다.
-    expect(isRippleConfirmed(mark, 10, OCT + 2, OCT + 4)).toBe(false)
-    // 같은 구간이면 확정이 유지된다.
-    expect(isRippleConfirmed(mark, 10, OCT + 1, OCT + 3)).toBe(true)
+    // 배치가 움직여 구간이 12~2월로 다시 해결됐다 — 기준 월과 구간이 모두 달라진다.
+    expect(isRippleConfirmed(mark, OCT + 1, 10, OCT + 2, OCT + 4)).toBe(false)
+    // 그대로면 확정이 유지된다.
+    expect(isRippleConfirmed(mark, OCT, 10, OCT + 1, OCT + 3)).toBe(true)
   })
 
-  it('구간을 고정해 두면 카드를 옮겨도 확정이 유지된다 — 그래서 offset 만 바뀐다 (QA004-B)', () => {
-    const mark = rippleFingerprint(10, OCT + 1, OCT + 3)
+  it('직접 지정 구간: 구간이 그대로여도 기준 월이 달라져 확정이 풀린다 (QA004-B)', () => {
+    const mark = rippleFingerprint(OCT, 10, OCT + 1, OCT + 3)
 
-    // 카드는 한 달 뒤로 갔지만 고정한 구간은 그대로다 — 지문이 여전히 맞는다.
-    expect(isRippleConfirmed(mark, 10, OCT + 1, OCT + 3)).toBe(true)
-    // 그 상태에서 계약에 실리는 상대 월은 1 이 아니라 0 이다.
-    expect(butterflyOf(rippleAt(OCT + 1, OCT + 1, OCT + 3))!.startOffsetMonths).toBe(0)
+    // 카드는 한 달 뒤로 갔고 고정한 구간은 그대로다. 예전에는 여기서 확정이 살아남았다.
+    expect(isRippleConfirmed(mark, OCT + 1, 10, OCT + 1, OCT + 3)).toBe(false)
   })
 
   it('확정 지문이 구간과 어긋나면 효과를 싣지 않는다 — 옛 확정을 새 구간에 재사용하지 않는다', () => {
-    const stale = {
-      on: true,
-      anchorMonth: OCT,
-      up: { has: false, pct: null, from: null, to: null, confirmed: false },
-      down: {
-        has: true,
-        pct: 10,
-        from: OCT + 1,
-        to: OCT + 3,
-        // 다른 구간에서 찍은 지문이다.
-        confirmed: false,
-        confirmedAt: rippleFingerprint(10, OCT, OCT + 2),
-      },
-    } as unknown as RippleCardInput
+    // 다른 구간에서 찍은 지문이다.
+    const stale = rippleAt(OCT, OCT + 1, OCT + 3, rippleFingerprint(OCT, 10, OCT, OCT + 2))
 
     expect(butterflyOf(stale)).toBeUndefined()
   })
