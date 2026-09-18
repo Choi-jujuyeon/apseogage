@@ -688,6 +688,135 @@ class TestStructures:
 
 
 # ─────────────────────────────────────────────────────────────
+# AI-I06 거래 분류 제안
+# ─────────────────────────────────────────────────────────────
+
+CLASSIFICATION_REQUEST = {
+    "direction": "OUT",
+    "frequency": "MONTHLY",
+    "occurrenceCountBand": "THREE_OR_MORE",
+    "amountPattern": "STABLE",
+    "merchantDescriptor": "",
+    "memoKeywords": ["월 이용료"],
+    "alternativeCategories": ["SUBSCRIPTION", "UTILITY"],
+    "allowedCategories": ["RENT", "PAYROLL", "LOAN", "LEASE", "UTILITY", "SUBSCRIPTION", "SUPPLY"],
+}
+
+
+class TestTransactionClassifications:
+    def test_returns_structured_suggestion(self):
+        fake = use(FakeLlm({
+            "category": "SUBSCRIPTION",
+            "confidence": 0.78,
+            "reason": "매월 반복되는 이용료 성격의 지출입니다.",
+        }))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 200
+        assert res.json()["category"] == "SUBSCRIPTION"
+        assert fake.last_temperature == 0.0
+        assert "사용자 확인 전 확정값이 아닙니다" in fake.last_system
+        assert "월 이용료" in fake.last_user
+
+    @pytest.mark.parametrize("category", ["OTHER", "TAX", "RENTAL"])
+    def test_rejects_unsupported_category(self, category):
+        use(FakeLlm({"category": category, "confidence": 0.9, "reason": "근거"}))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 422
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    def test_unclassified_must_have_low_confidence(self):
+        use(FakeLlm({"category": "UNCLASSIFIED", "confidence": 0.8, "reason": "근거가 충돌합니다."}))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 422
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    @pytest.mark.parametrize("confidence", [-0.1, 1.1])
+    def test_rejects_out_of_range_confidence(self, confidence):
+        use(FakeLlm({"category": "SUBSCRIPTION", "confidence": confidence, "reason": "근거"}))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 422
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    @pytest.mark.parametrize("confidence", [True, False, "0.9", "0"])
+    def test_rejects_coerced_confidence_types(self, confidence):
+        use(FakeLlm({"category": "SUBSCRIPTION", "confidence": confidence, "reason": "근거"}))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 422
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    @pytest.mark.parametrize("confidence", [0, 1, 0.59999, 0.60, 0.60001, 0.84999, 0.85, 0.85001])
+    def test_accepts_numeric_confidence_without_changing_policy_boundaries(self, confidence):
+        use(FakeLlm({"category": "SUBSCRIPTION", "confidence": confidence, "reason": "근거"}))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 200
+        assert res.json()["confidence"] == confidence
+
+    @pytest.mark.parametrize("reason", ["", " ", "x" * 501])
+    def test_rejects_invalid_reason(self, reason):
+        use(FakeLlm({"category": "SUBSCRIPTION", "confidence": 0.7, "reason": reason}))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 422
+        assert res.json()["code"] == "AI_SCHEMA_ERROR"
+
+    def test_request_has_no_raw_transaction_fields(self):
+        use(FakeLlm({"category": "UNCLASSIFIED", "confidence": 0.0, "reason": "근거가 부족합니다."}))
+        res = client.post(
+            "/internal/ai/transaction-classifications",
+            json={**CLASSIFICATION_REQUEST, "accountNumber": "SYNTHETIC_PRIVATE_SENTINEL"},
+        )
+
+        assert res.status_code == 400
+        assert res.json() == {"code": "VALIDATION_ERROR", "message": "요청 형식이 올바르지 않습니다."}
+        assert "SYNTHETIC_PRIVATE_SENTINEL" not in res.text
+
+    def test_rejects_context_without_semantic_evidence(self):
+        use(FakeLlm({"category": "UNCLASSIFIED", "confidence": 0.0, "reason": "근거가 부족합니다."}))
+        body = {
+            **CLASSIFICATION_REQUEST,
+            "merchantDescriptor": " ",
+            "memoKeywords": [],
+            "alternativeCategories": [],
+        }
+        res = client.post("/internal/ai/transaction-classifications", json=body)
+
+        assert res.status_code == 400
+        assert res.json()["code"] == "VALIDATION_ERROR"
+
+    def test_redacts_free_text_before_prompt(self):
+        fake = use(FakeLlm({"category": "UNCLASSIFIED", "confidence": 0.0, "reason": "근거가 부족합니다."}))
+        body = {**CLASSIFICATION_REQUEST, "memoKeywords": ["계좌 110-123-456789 월 이용료"]}
+        res = client.post("/internal/ai/transaction-classifications", json=body)
+
+        assert res.status_code == 400
+
+    @pytest.mark.parametrize("descriptor", ["정기 지출", "김개인 상점", "정기 서비스 사업자"])
+    def test_rejects_non_allowlisted_descriptor(self, descriptor):
+        fake = use(FakeLlm({"category": "RENT", "confidence": 0.8, "reason": "근거"}))
+        body = {**CLASSIFICATION_REQUEST, "merchantDescriptor": descriptor,
+                "memoKeywords": [], "alternativeCategories": []}
+        assert client.post("/internal/ai/transaction-classifications", json=body).status_code == 400
+
+    @pytest.mark.parametrize("alternatives", [["OTHER"], ["UNCLASSIFIED"], ["RENT", "RENT"]])
+    def test_rejects_unusable_alternatives(self, alternatives):
+        body = {**CLASSIFICATION_REQUEST, "alternativeCategories": alternatives}
+        assert client.post("/internal/ai/transaction-classifications", json=body).status_code == 400
+
+    def test_provider_failure_keeps_fallback_error(self):
+        use(FakeLlm(error=LlmUnavailable("x")))
+        res = client.post("/internal/ai/transaction-classifications", json=CLASSIFICATION_REQUEST)
+
+        assert res.status_code == 503
+        assert res.json()["code"] == "AI_UNAVAILABLE"
+
+
+# ─────────────────────────────────────────────────────────────
 # GMS 클라이언트 — 실제 HTTP 규약
 # ─────────────────────────────────────────────────────────────
 

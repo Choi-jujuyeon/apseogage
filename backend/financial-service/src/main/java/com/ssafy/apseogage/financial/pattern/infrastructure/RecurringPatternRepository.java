@@ -70,6 +70,21 @@ public interface RecurringPatternRepository extends JpaRepository<RecurringPatte
 			@Param("merchantNameNormalized") String merchantNameNormalized,
 			@Param("frequency") Frequency frequency);
 
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			SELECT p FROM RecurringPatternEntity p
+			 WHERE p.businessId = :businessId
+			   AND (:storeId IS NULL AND p.storeId IS NULL OR p.storeId = :storeId)
+			   AND p.direction = :direction
+			   AND p.merchantNameNormalized = :merchantNameNormalized
+			   AND p.frequency = :frequency
+			""")
+	Optional<RecurringPatternEntity> findByCandidateKeyForUpdate(
+			@Param("businessId") long businessId, @Param("storeId") Long storeId,
+			@Param("direction") Direction direction,
+			@Param("merchantNameNormalized") String merchantNameNormalized,
+			@Param("frequency") Frequency frequency);
+
 	/**
 	 * {@code REC-01} 목록 — 필터 → <b>DB 정렬</b> → 페이지 (FR-NORM-013).
 	 *

@@ -101,6 +101,7 @@ public class SyncJobWorker {
 	private final ObjectMapper objectMapper;
 	private final SyncWorkerProperties properties;
 	private final Clock clock;
+	private final com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring;
 
 	public SyncJobWorker(SyncJobWriteRepository jobs, SourceRecordRepository records,
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
@@ -109,7 +110,8 @@ public class SyncJobWorker {
 			CashFlowEventWriter cashFlow, LoanAccountCollector loanCollector,
 			BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
-			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts) {
+			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts,
+			com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring) {
 		this.jobs = jobs;
 		this.records = records;
 		this.dataSources = dataSources;
@@ -125,6 +127,7 @@ public class SyncJobWorker {
 		this.objectMapper = objectMapper;
 		this.properties = properties;
 		this.clock = clock;
+		this.recurring = recurring;
 	}
 
 	/**
@@ -526,6 +529,12 @@ public class SyncJobWorker {
 		if (updated == 0) {
 			// 졌다 — lease 가 만료돼 복구됐거나 다른 워커가 이어받았다. 예외가 아니다.
 			log.info("완료 기록이 거부됐다 — 이미 자격을 잃은 워커다 jobId={}", job.publicId());
+		}
+		if (updated > 0 && counts.normalized + counts.normalizedAlready > 0) {
+			try { recurring.afterCollection(job.businessId(), job.storeId()); }
+			catch (RuntimeException failed) {
+				log.warn("recurring.detection.skipped code=DETECTION_FAILED");
+			}
 		}
 	}
 
