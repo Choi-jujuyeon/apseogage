@@ -54,8 +54,8 @@ public class PermissionService {
 	public UserPermissions permissionsOf(String userPublicId) {
 		UserPermissions permissions = userRepository.findByPublicId(userPublicId)
 				.map(user -> new UserPermissions(
-						userPublicId, user.internalId(), accessesOf(user)))
-				.orElseGet(() -> new UserPermissions(userPublicId, null, List.of()));
+						userPublicId, user.internalId(), user.sessionsInvalidatedAt(), accessesOf(user)))
+				.orElseGet(() -> new UserPermissions(userPublicId, null, null, List.of()));
 		cacheWriter.put(permissions);
 		return permissions;
 	}

@@ -6,6 +6,7 @@ import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import com.ssafy.apseogage.gateway.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,6 +36,12 @@ public class GatewayUserContext {
 
 	/**
 	 * 권한을 확인하지 못하면 {@link PermissionLookup} 이 fail-closed 로 막는다.
+	 *
+	 * <p><b>로그아웃된 Access Token 을 여기서 끊는다</b> (FR-AUTH-003). Access Token 은
+	 * 무상태 JWT 라 서명만으로는 로그아웃을 알 수 없다. Auth 가 권한과 함께 보내는
+	 * {@code sessionsInvalidatedAt} 과 토큰의 {@code iat} 를 비교한다 — 폐기 목록을 따로
+	 * 두지 않아 <b>Redis 왕복이 늘지 않는다.</b> 이 메서드가 모든 인증 경로의 관문이라
+	 * 사업장 API 든 {@code /auth/**} 든 같은 판정을 받는다.
 	 */
 	public UserPermissions permissions(HttpServletRequest request) {
 		Object userId = request.getAttribute(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE);
@@ -42,7 +49,33 @@ public class GatewayUserContext {
 			// 인증 필터를 지났다면 반드시 있다. 없으면 배선이 깨진 것이므로 통과시키지 않는다.
 			throw new BusinessException(ErrorCode.UNAUTHORIZED);
 		}
-		return permissionLookup.of(userId.toString(), requestId(request));
+		UserPermissions permissions = permissionLookup.of(userId.toString(), requestId(request));
+		requireIssuedAfterInvalidation(request, permissions);
+		return permissions;
+	}
+
+	/**
+	 * 만료가 아니라 폐기지만 {@code ACCESS_TOKEN_EXPIRED} 로 답한다.
+	 *
+	 * <p>클라이언트가 해야 할 일이 같기 때문이다 — 재발급 1회 (공통규약 §8.2). 정말
+	 * 로그아웃한 사용자는 Refresh Token 도 끊겨 있어 재발급이 실패하고 로그인으로 간다.
+	 * 다른 기기에서 로그아웃당한 사용자는 재발급이 성공해 그대로 이어 쓴다.
+	 * 새 코드를 만들면 프론트가 같은 처리를 하는 분기를 하나 더 갖게 된다.
+	 */
+	private static void requireIssuedAfterInvalidation(
+			HttpServletRequest request, UserPermissions permissions) {
+		if (permissions.sessionsInvalidatedAt() == null) {
+			// 무효화한 적이 없는 사용자다. 비교할 기준이 없으니 iat 도 필요 없다.
+			return;
+		}
+		Object issuedAt = request.getAttribute(GatewayAuthenticationFilter.ISSUED_AT_ATTRIBUTE);
+		// 여기까지 왔으면 끊어야 할 토큰이 있다는 뜻이다. 발급 시각을 모르면 통과시키지 않는다.
+		if (!(issuedAt instanceof Instant iat)) {
+			throw new BusinessException(ErrorCode.UNAUTHORIZED);
+		}
+		if (!permissions.issuedTokenStillValid(iat)) {
+			throw new BusinessException(ErrorCode.ACCESS_TOKEN_EXPIRED);
+		}
 	}
 
 	/**

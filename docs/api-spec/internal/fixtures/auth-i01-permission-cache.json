@@ -1,6 +1,7 @@
 {
   "userId": "usr_01JAV7K3M2Q8XZPWY4RTBCDEFG",
   "internalUserId": 42,
+  "sessionsInvalidatedAt": null,
   "businesses": [
     {
       "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",

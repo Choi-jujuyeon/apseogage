@@ -143,12 +143,17 @@ public class SessionService {
 		if (userPublicId.isEmpty()) {
 			return;
 		}
-		lockUser(userPublicId.orElseThrow());
+		AppUser user = lockUser(userPublicId.orElseThrow());
+		Instant now = clock.instant();
 		refreshTokenRepository.findByTokenHash(tokenHash)
 				.ifPresent(token -> {
-					token.revoke(clock.instant());
+					token.revoke(now);
 					refreshTokenRepository.save(token);
 				});
+		// Refresh Token 만 끊으면 이미 나간 Access Token 이 만료(30분)까지 살아 있다.
+		// 이 시각을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
+		user.invalidateSessions(now);
+		userRepository.save(user);
 		permissionCache.evict(userPublicId.orElseThrow());
 	}
 
@@ -163,7 +168,10 @@ public class SessionService {
 	@Transactional
 	public int closeAll(AppUser user) {
 		AppUser lockedUser = lockUser(user.publicId().value());
-		int closed = revokeAllLive(lockedUser, clock.instant());
+		Instant now = clock.instant();
+		int closed = revokeAllLive(lockedUser, now);
+		lockedUser.invalidateSessions(now);
+		userRepository.save(lockedUser);
 		permissionCache.evict(lockedUser.publicId().value());
 		return closed;
 	}

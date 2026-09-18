@@ -295,6 +295,7 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
 {
   "userId": "usr_01JAV7K3M2Q8XZPWY4RTBCDEFG",
   "internalUserId": 42,
+  "sessionsInvalidatedAt": "2026-09-18T09:12:03+09:00",
   "businesses": [
     {
       "businessId": "biz_01JAV8Q3M7XKPZ9WY2RTBCDEF",
@@ -314,6 +315,7 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
 |---|---|---|
 | `userId` | string | 요청한 `usr_` 공개 ID |
 | `internalUserId` | number 또는 null | Gateway가 `X-User-Id`에 쓸 **내부 숫자 ID** (§13.2). 모르는 사용자면 `null` |
+| `sessionsInvalidatedAt` | string(offset) 또는 null | 이 시각 **이전에 발급된 Access Token을 Gateway가 거절한다** (FR-AUTH-003 · BE-040-1). 로그아웃·비밀번호 재설정·로그인 수단 해제가 올린다. 한 번도 없었으면 `null`. Access Token은 무상태 JWT라 폐기 목록 없이 이 값과 `iat` 비교로 판정한다 — 권한 캐시에 같이 실려 오므로 Redis 왕복이 늘지 않는다 |
 | `businesses[].businessId` / `name` | string | 접근 가능한 사업장 |
 | `businesses[].role` | string | `OWNER` / `MANAGER` / `MEMBER` |
 | `businesses[].primaryStoreId` | string 또는 null | 대표 매장. 미등록이면 `null` |
