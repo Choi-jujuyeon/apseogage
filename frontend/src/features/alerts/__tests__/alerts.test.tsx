@@ -230,6 +230,9 @@ it('another user never receives cached alerts for the same business', async () =
     signIn('usr_b')
   })
   expect(result.current.list.data?.content).not.toEqual([alert])
+  expect(useSelectedBusiness.getState().businessId).toBeNull()
+  // Re-establish the business only after the new account's membership has been checked.
+  act(() => useSelectedBusiness.getState().select('biz_a'))
   await waitFor(() => expect(result.current.list.data?.unreadCount).toBe(0))
 })
 

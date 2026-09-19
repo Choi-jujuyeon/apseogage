@@ -1,7 +1,8 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api'
 import { authFailure, useSession } from '@/features/auth'
+import { getSessionGeneration } from '@/features/auth/session'
 import {
   identityApi,
   type IdentitiesResponse,
@@ -15,7 +16,19 @@ const KEY = ['auth', 'identities']
 
 /** AUTH-11 연결된 로그인 수단 조회 (FR-AUTH-011). */
 export function useIdentities() {
-  return useQuery({ queryKey: KEY, queryFn: () => identityApi.list() })
+  const userId = useSession(s => s.user?.userId ?? null)
+  const queryClient = useQueryClient()
+  useEffect(() => useSession.subscribe((state, previous) => {
+    if (state.user?.userId !== previous.user?.userId) {
+      void queryClient.cancelQueries({ queryKey: KEY })
+      queryClient.removeQueries({ queryKey: KEY })
+    }
+  }), [queryClient])
+  return useQuery({
+    queryKey: [...KEY, userId],
+    queryFn: ({ signal }) => identityApi.list(signal),
+    enabled: userId !== null,
+  })
 }
 
 export interface UnlinkInput {
@@ -133,23 +146,27 @@ export function useLinkIdentity() {
   return useMutation({
     mutationFn: async (input: LinkInput): Promise<IdentityLinkResponse> => {
       key.current ??= crypto.randomUUID()
+      const source = useSession.getState()
+      const generation = getSessionGeneration()
       try {
         const linked = await identityApi.link({ ...input, consent: true }, key.current)
         key.current = null
+        if (!source.user || getSessionGeneration() !== generation) {
+          throw new Error('로그인 계정이 변경되었습니다. 다시 확인해 주세요.')
+        }
+        // AUTH-10 provides only the target userId; never attach the source profile to it.
+        signIn({
+          accessToken: linked.accessToken,
+          refreshToken: linked.refreshToken,
+          user: { userId: linked.userId, email: null, nickname: '' },
+        }, source.keep)
         return linked
       } catch (error) {
         if (error instanceof ApiError && error.status < 500) key.current = null
         throw error
       }
     },
-    onSuccess: (linked) => {
-      // AUTH-10 응답에는 user 객체가 없다. 기존 세션 사용자 정보를 그대로 두고 토큰만 바꾼다.
-      const current = useSession.getState().user
-      if (current) {
-        signIn({ accessToken: linked.accessToken, refreshToken: linked.refreshToken, user: current }, true)
-      }
-      queryClient.invalidateQueries({ queryKey: KEY })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })
 }
 
