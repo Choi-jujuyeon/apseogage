@@ -879,7 +879,7 @@ describe('public partial Twin', () => {
   it('keeps the live dashboard from presenting a sample ACTIVE plan', async () => {
     window.history.replaceState(null, '', '/#dash-plan')
     mount(<PrototypeV7App />)
-    expect(await screen.findByText('현재 적용 계획의 결과를 확인할 수 없어요.')).toBeInTheDocument()
+    expect(await screen.findByText('현재 적용 계획을 불러오지 못했어요.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '다른 계획 만들기' })).toBeDisabled()
     expect(
       screen.queryByText('앞으로 1년, 돈이 모자라는 달 없이 버틸 수 있어요.'),
