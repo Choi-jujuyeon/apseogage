@@ -62,6 +62,28 @@ class SimulationJobRoutingTest {
         mvc.perform(get("/api/v1/businesses/biz_own/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isNotFound());
     }
+    @Test void cancelRequiresAuthenticationAndVerifiedStore()throws Exception{
+        mvc.perform(post("/api/v1/businesses/biz_own/jobs/job_one/cancel")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/businesses/biz_other/jobs/job_one/cancel")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isNotFound());
+        verifyNoInteractions(simulations);
+        ownedSimulation(99);
+        mvc.perform(post("/api/v1/businesses/biz_own/jobs/job_one/cancel")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isNotFound());
+        verify(simulations,never()).cancel(any(),any());
+    }
+    @Test void cancelUsesOwnedScopeAndIgnoresForgedClientBodyAndHeaders()throws Exception{
+        ownedSimulation(42);
+        when(simulations.cancel(any(),eq("job_one"))).thenReturn(new RestScenarioSimulationClient.Reply(202,
+            JsonMapper.builder().build().createObjectNode().put("jobId","job_one").put("status","RUNNING")));
+        mvc.perform(post("/api/v1/businesses/biz_own/jobs/job_one/cancel")
+            .contentType("application/json").content("{\"businessId\":999,\"storeId\":999}")
+            .header("X-User-Id","999").header("X-Store-Id","999").header("X-Business-Id","999")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("RUNNING"));
+        verify(simulations).cancel(argThat(s->s.userId()==7L && s.businessId()==77L && s.storeId()==42L),eq("job_one"));
+        verifyNoInteractions(imports,twins);
+    }
     private void ownedSimulation(long store){
         var body=JsonMapper.builder().build().createObjectNode().put("jobId","job_one").put("scenarioVersion",3).put("twinVersion",14);
         when(simulations.job(any(),eq("job_one"))).thenReturn(new RestScenarioSimulationClient.ScopedJob(store,"scn_one",body));

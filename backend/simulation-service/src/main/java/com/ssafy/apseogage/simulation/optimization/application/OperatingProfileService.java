@@ -20,6 +20,7 @@ import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.Res
 import com.ssafy.apseogage.simulation.optimization.domain.CardEffectExpander;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import com.ssafy.apseogage.simulation.optimization.domain.OptimizationResultState;
+import com.ssafy.apseogage.simulation.optimization.domain.PlacementSchedule;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand;
@@ -316,13 +317,10 @@ public class OperatingProfileService {
 							"시간 안에 조건을 만족하는 배치를 찾지 못했습니다. 허용 월이나 카드 수를 줄여 주세요.");
 		}
 
-		Map<String, Integer> runDurationByCard = new LinkedHashMap<>();
-		for (CardSnapshot card : cards) {
-			runDurationByCard.put(card.cardId(), card.runDurationMonths() == null ? 1 : card.runDurationMonths());
-		}
+		Map<String, CardSnapshot> cardsById = cards.stream().collect(java.util.stream.Collectors.toMap(CardSnapshot::cardId, c -> c));
 		List<Placement> placements = winningAssignments.stream()
-				.map(a -> new Placement(a.cardId(), List.of(a.month()),
-						runDurationByCard.getOrDefault(a.cardId(), 1),
+				.map(a -> new Placement(a.cardId(), PlacementSchedule.at(cardsById.get(a.cardId()), a.month()),
+						cardsById.get(a.cardId()).runDurationMonths() == null ? 1 : cardsById.get(a.cardId()).runDurationMonths(),
 						keepReserve
 								? "목표 미달 합계·미달 월 수·현금 여유 순으로 최상위(KEEP_RESERVE)"
 								: "계획 매출·운영손익·현금 여유 순으로 최상위(MAX_REVENUE)"))
@@ -364,7 +362,8 @@ public class OperatingProfileService {
 					jobPublicId, command.businessId(), command.storeId(), command.scenarioId(),
 					command.expectedScenarioVersion(), version.versionId(), command.expectedTwinVersion(),
 					SimulationEngine.ENGINE_VERSION, null, JobType.OPTIMIZATION.operationScope(), null,
-					JobType.OPTIMIZATION.name(), null, "USER_REQUESTED", startedAt, startedAt,
+					JobType.OPTIMIZATION.name(), tools.jackson.databind.json.JsonMapper.builder().build()
+							.writeValueAsString(optimizationInput(command)), "USER_REQUESTED", startedAt, startedAt,
 					command.requestedByUserId());
 			jobs.save(job);
 			int claimed = jobs.claimForRun(jobPublicId, TRACK_A_WORKER_ID, startedAt.plusSeconds(60), startedAt);
@@ -398,9 +397,7 @@ public class OperatingProfileService {
 
 	/** Track B — 접수만 하고 즉시 반환한다. 실제 축소·탐색·저장은 {@code SimulationJobWorker}가 한다. */
 	private AcceptedJob acceptTrackB(Command command, JdbcScenarioVersionRepository.Version version) {
-		Map<String, Object> input = Map.of(
-				"minimumReserve", 0L,
-				"tolerance", DEFAULT_TOLERANCE);
+		Map<String, Object> input = optimizationInput(command);
 		IntakeResult result = intake.accept(new IntakeCommand(
 				command.businessId(), command.storeId(), command.scenarioId(), JobType.OPTIMIZATION,
 				command.expectedScenarioVersion(), command.expectedTwinVersion(), input,
@@ -409,6 +406,12 @@ public class OperatingProfileService {
 				null, command.requestedByUserId()));
 		return new AcceptedJob(result.jobId(), result.type(),
 				result.status() == JobStatus.QUEUED ? "QUEUED" : result.status().name(), result.reused());
+	}
+
+	private static Map<String, Object> optimizationInput(Command command) {
+		return Map.of("minimumReserve", 0L, "tolerance", DEFAULT_TOLERANCE,
+				"operatingPolicy", tools.jackson.databind.json.JsonMapper.builder().build()
+						.readValue(command.policy().toJson(), Map.class), "placementScheduleVersion", 1);
 	}
 
 	/** 1등 후보의 배정. 후보가 없으면 {@code null} — 호출자가 422 로 옮긴다. */

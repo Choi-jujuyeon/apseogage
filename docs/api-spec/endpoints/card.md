@@ -868,7 +868,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 | `N` ≤ `N_TARGET` | `200 OK` + 결과 | 그 자리에서 **전수 탐색**. AI를 호출하지 않는다 |
 | `N` > `N_TARGET` | `202 Accepted` + `jobId` | Job 접수. Worker가 AI로 탐색공간을 줄인 뒤 축소 공간을 전수 탐색한다 |
 
-`202` 경로는 `jobType=OPTIMIZATION`이며 접수·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. 완료 후 결과는 [OPT-02](opt.md)로 조회하며, **`200`과 `OPT-02`의 응답 필드 집합은 동일하다** — 프론트는 응답 코드로만 분기한다.
+`202` 경로는 `jobType=OPTIMIZATION`이며 접수·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. 완료 후 결과는 [OPT-02](opt.md)로 조회하며, **동기 `200`은 Preview 객체, OPT-02는 후보 목록 객체다** (2026-09-19 FE-010 사용자 승인 정정). 프론트는 `jobId` 존재로 재사용 `200`도 Job으로 구분하고, 동기 `optimizationId` 또는 완료 Job의 `resultRef`로 OPT-02를 조회해 후보별 승인 자료를 얻는다.
 
 폐기된 [OPT-01](opt.md)이 담당하던 접수 경로를 이 API가 승계했다. `N_TARGET`은 벤치마크 전 미정이다.
 
@@ -1059,6 +1059,12 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 - [ ] `searchEvidence`의 `generatedCandidates`·`evaluatedCandidates`·`rejectedByConstraint`가 응답에 있다(FR-OPT-002).
 
 ---
+
+### 2026-09-19 FE-010 승인 흐름 보완
+
+추천 조회는 초안을 변경하지 않는다. OPT-02의 `plans[].approval`에 고정된 `source`·`operatingPolicy`·`moves`를 사용자가 확인한 뒤 CARD-07로 제출한다. `expectedScenarioVersion`은 해당 source의 scenarioVersion이다. 현재 초안/Twin과 충돌하면 409이며 새 값을 추정하여 재제출하지 않는다.
+
+AUTO_PLACED의 허용 월은 사용자 명시 선택이다. 반복 회차의 전체 executionMonths·회차 간격·기간을 계산과 승인에서 동일하게 사용한다. 기존 결과 중 요청 정책/전체 회차 계산 근거가 보존되지 않은 결과는 approval이 없으며 표시만 가능하다.
 
 ## [CARD-07] 타임라인 실행 월 편집
 

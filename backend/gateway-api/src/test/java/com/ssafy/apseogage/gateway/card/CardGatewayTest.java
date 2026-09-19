@@ -105,6 +105,69 @@ class CardGatewayTest {
 	}
 
 	@Test
+	void optimizationUsesVerifiedQueryAndHeadersAndPreservesApproval() throws Exception {
+		response = """
+				{"optimizationId":"opt_1","plans":[{"approval":{"source":{"scenarioVersion":3,"twinVersion":14},
+				"operatingPolicy":{"profileType":"KEEP_RESERVE"},"moves":[{"cardId":"card_9",
+				"executionMonths":["2026-10","2026-12"],"runDurationMonths":1}]}}]}
+				""";
+		String requestId = mvc.perform(get("/api/v1/businesses/biz_own/stores/str_own/optimizations/opt_1")
+				.param("businessId", "999").param("storeId", "999")
+				.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own")
+				.header("X-User-Id", "999").header("X-Business-Id", "999").header("X-Store-Id", "999")
+				.header("X-Internal-Caller", "evil").header("X-Request-Id", "invalid value"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.plans[0].approval.moves[0].executionMonths[1]").value("2026-12"))
+				.andReturn().getResponse().getHeader("X-Request-Id");
+		assertThat(method).isEqualTo("GET");
+		assertThat(path).isEqualTo("/internal/optimizations/opt_1");
+		assertThat(query).isEqualTo("businessId=31&storeId=41");
+		assertThat(headers.get("X-user-id")).containsExactly("7");
+		assertThat(headers.get("X-business-id")).containsExactly("31");
+		assertThat(headers.get("X-store-id")).containsExactly("41");
+		assertThat(headers.get("X-internal-caller")).containsExactly("gateway-api");
+		assertThat(headers.get("X-request-id")).containsExactly(requestId);
+		assertThat(body).isEmpty();
+	}
+
+	@Test
+	void optimizationRejectsAnonymousForeignScopeAndMalformedIdBeforeCalling() throws Exception {
+		String route = "/api/v1/businesses/biz_own/stores/str_own/optimizations/opt_1";
+		mvc.perform(get(route)).andExpect(status().isUnauthorized());
+		for (String inaccessible : List.of(route.replace("biz_own", "biz_other"), route.replace("str_own", "str_other"))) {
+			mvc.perform(get(inaccessible).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+					.andExpect(status().isNotFound());
+		}
+		mvc.perform(get(route.replace("opt_1", "invalid-id"))
+				.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+		assertThat(calls).isZero();
+	}
+
+	@Test
+	void optimizationNotFoundIsPublicButInternalMessagesAreNot() throws Exception {
+		statusCode = 404;
+		response = "{\"code\":\"OPTIMIZATION_NOT_FOUND\",\"message\":\"private scope information\"}";
+		mvc.perform(get("/api/v1/businesses/biz_own/stores/str_own/optimizations/opt_1")
+				.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("OPTIMIZATION_NOT_FOUND"))
+				.andExpect(jsonPath("$.message").value(ErrorCode.OPTIMIZATION_NOT_FOUND.message()));
+	}
+
+	@Test
+	void infeasibleOptimizationRemainsSuccessfulAndUpstreamFailureIsUnavailable() throws Exception {
+		String route = "/api/v1/businesses/biz_own/stores/str_own/optimizations/opt_1";
+		response = "{\"feasible\":false,\"resultState\":\"INFEASIBLE\",\"plans\":[],\"conflicts\":[{\"reason\":\"CASH_GAP\"}]}";
+		mvc.perform(get(route).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.feasible").value(false))
+				.andExpect(jsonPath("$.plans").isEmpty()).andExpect(jsonPath("$.conflicts[0].reason").value("CASH_GAP"));
+		statusCode = 500;
+		response = "private upstream failure";
+		mvc.perform(get(route).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+	}
+
+	@Test
 	@DisplayName("위조한 내부 문맥 헤더는 나가는 헤더에 닿지 않는다 — 판정값 7·31·41 만 나간다")
 	void timelineUsesVerifiedScopeAndIgnoresForgedInternalHeaders() throws Exception {
 		String returnedRequestId = mvc.perform(patch(BASE + "/timeline").contentType(MediaType.APPLICATION_JSON)

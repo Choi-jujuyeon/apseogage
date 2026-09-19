@@ -1,3 +1,5 @@
+> 2026-09-19 S15P21A308-300 / FE-010: Optimization Job의 기존 input_snapshot에 요청 operatingPolicy와 placementScheduleVersion=1을 보존한다. Kafka topic/envelope/payload/schemaVersion은 변경하지 않는다. Worker는 요청한 고정 정책과 전체 반복 회차로 평가하고 결과의 승인 자료도 같은 입력에서 읽는다. 반복 회차 누락 보정으로 ENGINE_VERSION은 1.1.1이며 과거 결과는 재작성하지 않는다.
+
 # Event Contract
 
 > Kafka 를 통한 서비스 간 통신 규약. 아키텍처 v53 · NFR-017 · NFR-018 · NFR-020 · 기획서 §49.

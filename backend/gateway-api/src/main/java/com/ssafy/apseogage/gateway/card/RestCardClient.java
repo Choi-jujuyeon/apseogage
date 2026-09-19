@@ -44,6 +44,7 @@ public class RestCardClient {
 	private static final EnumSet<ErrorCode> PUBLIC_CARD_ERRORS = EnumSet.of(
 			ErrorCode.VALIDATION_ERROR,
 			ErrorCode.RESOURCE_NOT_FOUND,
+			ErrorCode.OPTIMIZATION_NOT_FOUND,
 			ErrorCode.VERSION_CONFLICT,
 			ErrorCode.IDEMPOTENCY_KEY_REUSED,
 			ErrorCode.CARD_LOCKED,
@@ -124,6 +125,15 @@ public class RestCardClient {
 			}
 		}
 		return exchange(computeClient, scoped(scope), HttpMethod.POST, "/internal/operating-profiles", null, key, internal);
+	}
+
+	public Reply optimization(Scope scope, String optimizationId) {
+		if (optimizationId == null || !optimizationId.matches("opt_[A-Za-z0-9]+")) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		return exchange(client, scoped(scope), HttpMethod.GET,
+				"/internal/optimizations/" + optimizationId + "?businessId=" + scope.businessId()
+						+ "&storeId=" + scope.storeId(), null, null, null);
 	}
 
 	public Reply timeline(Scope scope, String scenarioId, JsonNode body) {

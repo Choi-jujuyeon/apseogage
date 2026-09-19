@@ -686,7 +686,9 @@ public class SimulationJobWorker {
 		OperatingPolicy policy;
 		List<CardSnapshot> storedCards;
 		try {
-			policy = resolveOperatingPolicy(job.getScenarioVersionId());
+			var requestedPolicy = readInput(job.getInput()).get("operatingPolicy");
+			policy = requestedPolicy == null ? resolveOperatingPolicy(job.getScenarioVersionId())
+					: objectMapper.convertValue(requestedPolicy, OperatingPolicy.class);
 			if (policy == null) {
 				throw new IllegalArgumentException(
 						"운영 유형 정책이 설정되지 않았다 — CARD-06/07 승인이 먼저 필요하다");

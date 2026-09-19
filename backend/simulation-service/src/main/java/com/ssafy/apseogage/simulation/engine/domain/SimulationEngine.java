@@ -41,7 +41,9 @@ public final class SimulationEngine {
 	 * <b>이미 평가된 basis 의 재평가 접수가 막혀</b> 기존 SAVED·ACTIVE 시나리오가 Twin 이
 	 * 갱신될 때까지 영구히 카드 미반영 값으로 남는다.
 	 */
-	public static final String ENGINE_VERSION = "1.1.0";
+	// 1.1.1 (FE-010): optimization expands the entire frozen repeated execution pattern.
+	// The same scenario/Twin previously lost every occurrence after the first in candidate evaluation.
+	public static final String ENGINE_VERSION = "1.1.1";
 
 	/**
 	 * 기간 전체의 현금흐름을 계산한다.

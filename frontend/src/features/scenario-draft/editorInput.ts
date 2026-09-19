@@ -55,7 +55,7 @@ export function cardCreateInput(preset: PublicCardPreset, amountMan: number | un
   }
 }
 export type DatedPlans = Record<string, { starts: number[]; len: number }>
-export function timelineInput(draft: EditorScenario, months: string[], plans: DatedPlans) {
+export function timelineInput(draft: EditorScenario, months: string[], plans: DatedPlans, autos: Record<string, boolean> = {}, allowed: Record<string, number[]> = {}) {
   if (!months.length || months.some((m) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))
     throw new Error('기준 연월을 확인해 주세요.')
   const moves = Object.entries(plans).map(([cardId, p]) => {
@@ -73,11 +73,14 @@ export function timelineInput(draft: EditorScenario, months: string[], plans: Da
         if (occupied.has(i)) throw new Error('같은 카드의 실행 기간이 겹쳐요.')
         occupied.add(i)
       }
+    const allowedStarts = allowed[cardId] ?? []
+    if (autos[cardId] && (!allowedStarts.length || allowedStarts.some(i=>!Number.isInteger(i)||i<0||i+p.len>months.length) || p.starts.some(i=>!allowedStarts.includes(i))))
+      throw Error('허용 월에 현재 회차 시작 달을 포함해 주세요.')
     return {
       cardId,
-      scheduleMode: 'USER_SELECTED',
+      scheduleMode: autos[cardId] ? 'AUTO_PLACED' : 'USER_SELECTED',
       executionMonths: p.starts.map((i) => months[i]!),
-      allowedMonths: [],
+      allowedMonths: autos[cardId] ? [...new Set(allowedStarts)].sort((a,b)=>a-b).map(i=>months[i]!) : [],
       runDurationMonths: p.len,
     }
   })

@@ -1,3 +1,4 @@
+import { useRecommendations } from './useRecommendations'
 import { storedEffectBands } from '@/features/card-effect/storedEffects'
 import { LiveCardEffects } from '@/features/card-effect/LiveCardEffects'
 import { SimulationExecution } from '@/features/job-status/SimulationExecution'
@@ -80,7 +81,7 @@ function ScopedEditor({
   const [input, setInput] = useState<{ picked: string[]; amounts: Record<string, number> } | null>(
     null,
   )
-  const [scheduleInput, setScheduleInput] = useState<{ version: number; plans: DatedPlans } | null>(
+  const [scheduleInput, setScheduleInput] = useState<{ version: number; plans: DatedPlans; autos: Record<string,boolean>; allowed: Record<string,number[]> } | null>(
     null,
   )
   const [policyInput, setPolicyInput] = useState<{
@@ -224,11 +225,11 @@ function ScopedEditor({
       setInputError(error instanceof Error ? error.message : '입력값을 확인해 주세요.')
     }
   }
-  const saveMonths = async (nextPlans: DatedPlans) => {
+  const saveMonths = async (nextPlans: DatedPlans, autos: Record<string,boolean>, allowed: Record<string,number[]>) => {
     if (!doc) return
     setInputError(null)
     try {
-      timelineInput(doc, months, nextPlans)
+      timelineInput(doc, months, nextPlans, autos, allowed)
       const ok = await state.save(async (initial, signal) => {
         let latest = initial
         // Confirm each direct effect's duration together with the explicit schedule choice.
@@ -254,7 +255,7 @@ function ScopedEditor({
         return scenarioEditorApi.timeline(
           scope,
           latest.scenarioId,
-          timelineInput(latest, months, nextPlans),
+          timelineInput(latest, months, nextPlans, autos, allowed),
           signal,
         )
       })
@@ -329,12 +330,14 @@ function ScopedEditor({
         saving={state.busy}
         picked={activeCards.map((c) => c.cardId)}
         plans={plans}
-        onDraftChange={(_sp: unknown, _auto: unknown, pl: DatedPlans) =>
-          setScheduleInput({ version: doc.scenarioVersion, plans: pl })
+        autos={scheduleInput?.version === doc.scenarioVersion ? scheduleInput.autos : Object.fromEntries(activeCards.map(c=>[c.cardId,c.scheduleMode==='AUTO_PLACED']))}
+        allowedMonths={scheduleInput?.version === doc.scenarioVersion ? scheduleInput.allowed : Object.fromEntries(activeCards.map(c=>[c.cardId,c.allowedMonths.map(m=>months.indexOf(m)).filter(i=>i>=0)]))}
+        onDraftChange={(_sp: unknown, auto: Record<string,boolean>, pl: DatedPlans, allowed: Record<string,number[]>) =>
+          setScheduleInput({ version: doc.scenarioVersion, plans: pl, autos:auto, allowed })
         }
         liveMonths={months}
         cardLabels={labels}
-        onNext={(_sp: unknown, _auto: unknown, pl: DatedPlans) => saveMonths(pl)}
+        onNext={(_sp: unknown, auto: Record<string,boolean>, pl: DatedPlans, allowed: Record<string,number[]>) => saveMonths(pl,auto,allowed)}
         onBack={() => onGo('sim-pick')}
       />
     )
@@ -498,6 +501,7 @@ function LivePlacement({
         draft.twinVersion,
       ),
   })
+  const recommendations = useRecommendations(scope, draft)
   const binding = createSimulationBinding(scope, draft)
   return (
     <SimulationExecution
@@ -533,6 +537,31 @@ function LivePlacement({
             </div>
             {panel}
             {result}
+            {recommendations.busy && <div role="status">{recommendations.message}{recommendations.cancel && <button onClick={() => void recommendations.cancel?.()}>추천 계산 취소</button>}</div>}
+            {recommendations.error && <p role="alert">{recommendations.error}</p>}
+            {recommendations.result && <PlanDialog open busy={state.busy} onClose={recommendations.close} title="추천 배치 확인" description="확인 후 반영하기를 눌러야 현재 계획이 바뀌어요.">
+              <p>{recommendations.result.resultState === 'INFEASIBLE' ? '현금 부족 없이 실행할 수 있는 배치를 찾지 못했어요. 카드 금액·허용 월·고정 조건을 확인해 주세요.' : recommendations.result.resultState === 'OPTIMAL' ? '허용 범위 전체를 확인한 추천이에요.' : recommendations.result.resultState === 'BEST_IN_REDUCED' ? '탐색 범위를 줄여 찾은 안이에요. 전체 최적을 보장하지 않아요.' : '제한 시간까지 확인한 안이에요. 살펴보지 못한 배치가 있어요.'}</p>
+              {recommendations.result.conflicts?.map((conflict,i)=><p key={i}>{conflict.reason}</p>)}
+              {recommendations.chosen && <>
+                <strong>{recommendations.chosen.title ?? '선택한 유형의 추천'}</strong>
+                <p>{recommendations.chosen.selectionReason}</p>
+                {recommendations.chosen.duplicateAcrossProfiles && <p>두 유형이 같은 배치를 추천했어요.</p>}
+                {recommendations.chosen.tradeOff && <p>{recommendations.chosen.tradeOff}</p>}
+                <ul>{recommendations.chosen.approval?.moves.map(move=><li key={move.cardId}>{draft.cards.find(c=>c.cardId===move.cardId)?.title ?? move.cardId}: {move.executionMonths.join(', ')} · 회차당 {move.runDurationMonths}개월</li>)}</ul>
+                {recommendations.chosen.actions?.map((text,i)=><p key={i}>{text}</p>)}
+              </>}
+              {recommendations.result.feasible && !recommendations.chosen?.approval && <p>이 결과에는 선택한 유형의 승인 정보가 없어요. 현재 초안에서 다시 추천을 확인해 주세요.</p>}
+              {state.error && <p role="alert">{state.error}</p>}
+              <button disabled={state.busy} onClick={recommendations.close}>현재 배치 유지</button>
+              {recommendations.result.feasible && recommendations.chosen?.approval && <button disabled={state.busy || !!state.error} onClick={async()=>{
+                const approval=recommendations.chosen!.approval!
+                const ok=await state.save((current,signal)=>{
+                  if(current.scenarioVersion!==approval.source.scenarioVersion || current.twinVersion!==approval.source.twinVersion)throw Error('추천 기준이 바뀌었어요.')
+                  return scenarioEditorApi.timeline(scope,current.scenarioId,{...approval,expectedScenarioVersion:approval.source.scenarioVersion},signal)
+                })
+                if(ok){recommendations.close();setPendingPlacement(null)}
+              }}>이 추천 반영하기</button>}
+            </PlanDialog>}
           </>
         )
         if (!preview || !scheduleReady)
@@ -570,7 +599,8 @@ function LivePlacement({
             plans={plans}
             spans={spans}
             live={{
-              busy: state.busy || query.isFetching,
+              busy: state.busy || query.isFetching || recommendations.busy,
+              onRecommend: recommendations.request,
               error: state.error,
               onSchedule,
               editedLayout: pendingPlacement ? {
@@ -609,7 +639,7 @@ function LivePlacement({
             onNext={start}
             executionStatus={<>{status}{placementError && <p role="alert">{placementError}</p>}</>}
             executionBlocked={
-              blocked || state.busy || !!state.error || query.isFetching || !simulationReady || cards.some((card) => card.status !== 'READY')
+              blocked || state.busy || recommendations.busy || !!state.error || query.isFetching || !simulationReady || cards.some((card) => card.status !== 'READY')
             }
           />
         )

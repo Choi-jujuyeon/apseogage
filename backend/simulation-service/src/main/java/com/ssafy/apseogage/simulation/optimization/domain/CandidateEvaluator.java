@@ -35,7 +35,7 @@ public final class CandidateEvaluator {
 	 * @param effects 이 카드의 효과 목록
 	 * @param executionMonths 이 후보에서 이 카드가 실제로 실행되는 회차 시작 월(들). 잠금·
 	 *     {@code USER_SELECTED} 카드는 저장된 값 그대로, {@code AUTO_PLACED} 카드는 이 후보가
-	 *     배정한 월 하나다
+	 *     배정한 첫 월을 기준으로 원본 회차 간격을 보존한 전체 월이다
 	 */
 	public record ResolvedCard(
 			String cardId, String title, List<CardEffectSnapshot> effects, List<YearMonth> executionMonths) {

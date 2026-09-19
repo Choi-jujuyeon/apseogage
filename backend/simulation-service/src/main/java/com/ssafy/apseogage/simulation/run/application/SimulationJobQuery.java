@@ -57,7 +57,7 @@ public class SimulationJobQuery {
     @Transactional(readOnly=true)
     public Optional<ScopedJob> findOwned(long user,long business,String publicId){
         return repository.findByPublicIdAndBusinessId(publicId,business)
-            .filter(job -> "SIMULATION".equals(job.getJobType())
+            .filter(job -> ("SIMULATION".equals(job.getJobType()) || "OPTIMIZATION".equals(job.getJobType()))
                 ? Long.valueOf(user).equals(job.getRequestedByUserId())
                 : "REEVALUATION".equals(job.getJobType()) && scopeReader.contains(job.getScenarioPublicId(),job.getBusinessId(),job.getStoreId()))
             .map(job -> new ScopedJob(job.getStoreId(),job.getScenarioPublicId(),toDetailWithResult(job)));

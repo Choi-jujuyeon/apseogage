@@ -179,6 +179,10 @@ public class JdbcOptimizationRunRepository {
 	 * 타 사업장 값은 {@code empty} 를 반환하고 호출자가 404 로 옮긴다(NFR-007).
 	 */
 	public Optional<PersistedRun> findByPublicId(long businessId, String publicId) {
+		return findByPublicId(businessId, null, publicId);
+	}
+
+	public Optional<PersistedRun> findByPublicId(long businessId, Long storeId, String publicId) {
 		PersistedRun run;
 		try {
 			run = jdbc.queryForObject(
@@ -187,12 +191,13 @@ public class JdbcOptimizationRunRepository {
 					       r.scenario_version_id, r.result_state, r.feasible, r.generated_candidates,
 					       r.evaluated_candidates, r.rejected_by_constraint, r.search_complete,
 					       r.conflicts::text AS conflicts, r.minimum_relaxations::text AS minimum_relaxations,
-					       r.goal_evaluation::text AS goal_evaluation
+					       r.goal_evaluation::text AS goal_evaluation, r.engine_version, j.input::text AS frozen_input
 					FROM simulation.optimization_run r
 					JOIN simulation.simulation_job j ON j.simulation_job_id = r.simulation_job_id
 					WHERE r.public_id = :publicId AND j.business_id = :businessId
-					""",
-					new MapSqlParameterSource().addValue("publicId", publicId).addValue("businessId", businessId),
+					""" + (storeId == null ? "" : " AND j.store_id = :storeId"),
+					new MapSqlParameterSource().addValue("publicId", publicId).addValue("businessId", businessId)
+							.addValue("storeId", storeId),
 					(rs, rowNum) -> new PersistedRun(
 							rs.getString("public_id"),
 							rs.getString("scenario_public_id"),
@@ -208,7 +213,8 @@ public class JdbcOptimizationRunRepository {
 							List.of(),
 							readConflicts(rs.getString("conflicts")),
 							readRelaxations(rs.getString("minimum_relaxations")),
-							readGoalEvaluation(rs.getString("goal_evaluation"))));
+							readGoalEvaluation(rs.getString("goal_evaluation")), rs.getString("engine_version"),
+							rs.getString("frozen_input")));
 		} catch (EmptyResultDataAccessException notFound) {
 			return Optional.empty();
 		}
@@ -375,12 +381,12 @@ public class JdbcOptimizationRunRepository {
 			List<PersistedCandidate> candidates,
 			List<Conflict> conflicts,
 			List<MinimumRelaxation> minimumRelaxations,
-			Map<String, Object> goalEvaluation) {
+			Map<String, Object> goalEvaluation, String engineVersion, String frozenInput) {
 
 		PersistedRun withCandidates(List<PersistedCandidate> candidates) {
 			return new PersistedRun(optimizationId, scenarioId, scenarioVersion, twinVersion, scenarioVersionId,
 					resultState, feasible, generatedCandidates, evaluatedCandidates, rejectedByConstraint,
-					searchComplete, candidates, conflicts, minimumRelaxations, goalEvaluation);
+					searchComplete, candidates, conflicts, minimumRelaxations, goalEvaluation, engineVersion, frozenInput);
 		}
 	}
 

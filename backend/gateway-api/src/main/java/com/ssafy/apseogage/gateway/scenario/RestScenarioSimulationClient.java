@@ -13,7 +13,7 @@ public class RestScenarioSimulationClient {
     private final RestClient client;private final ObjectMapper mapper;
     private static final Set<ErrorCode> ERRORS=Set.of(ErrorCode.VALIDATION_ERROR,ErrorCode.RESOURCE_NOT_FOUND,ErrorCode.JOB_NOT_FOUND,
         ErrorCode.JOB_NOT_RETRYABLE,ErrorCode.VERSION_CONFLICT,ErrorCode.TWIN_NOT_READY,ErrorCode.IDEMPOTENCY_KEY_REUSED,ErrorCode.INCOMPLETE_CARD_EXISTS,
-        ErrorCode.INVALID_EXECUTION_MONTHS,ErrorCode.NO_ACTIVE_CARD,ErrorCode.SIMULATION_ALREADY_RUNNING);
+        ErrorCode.INVALID_EXECUTION_MONTHS,ErrorCode.NO_ACTIVE_CARD,ErrorCode.SIMULATION_ALREADY_RUNNING,ErrorCode.JOB_ALREADY_FINISHED);
     public RestScenarioSimulationClient(@Value("${apseogage.simulation.base-url}") String url,ObjectMapper m){mapper=m;client=InternalRestSupport.client(url,Duration.ofSeconds(3),Duration.ofSeconds(20));}
     public Reply replay(Scope s,String scenario,String key,long version,long twin){
         var r=exchange(s,HttpMethod.POST,"/internal/scenarios/"+segment(scenario,"scn_")+"/simulation-replays",key,
@@ -47,6 +47,14 @@ public class RestScenarioSimulationClient {
         }
         return new ScopedJob(number(n,"storeId"),scenario,out);
     }
+    public Reply cancel(Scope scope,String id){
+        if(scope.storeId()==null || scope.storeId()<=0)throw unavailable();
+        var reply=exchange(scope,HttpMethod.POST,"/internal/simulation-jobs/"+segment(id,"job_")+"/cancel",null,
+                Map.of("businessId",scope.businessId()));
+        if((reply.status()!=200 && reply.status()!=202) || !id.equals(reply.body().path("jobId").asText())
+                || !(reply.status()==200?"CANCELLED":"RUNNING").equals(reply.body().path("status").asText()))throw unavailable();
+        return new Reply(reply.status(),pick(reply.body(),"jobId","status","cancelRequestedAt","cancelledAt"));
+    }
     private Reply exchange(Scope s,HttpMethod method,String path,String key,Object body){
         try{var req=client.method(method).uri(path).contentType(MediaType.APPLICATION_JSON)
             .header("X-User-Id",Long.toString(s.userId())).header("X-Business-Id",Long.toString(s.businessId()))
@@ -56,7 +64,7 @@ public class RestScenarioSimulationClient {
             return new Reply(r.getStatusCode().value(),(ObjectNode)n);
         }catch(HttpClientErrorException e){throw InternalRestSupport.mapped(e,mapper,ERRORS);}catch(BusinessException e){throw e;}catch(RuntimeException e){throw unavailable();}
     }
-    private void identity(JsonNode n){if(!Set.of("SIMULATION","REEVALUATION").contains(n.path("type").asText()) || !Set.of("QUEUED","RUNNING","SUCCEEDED","FAILED","CANCELLED").contains(n.path("status").asText()))throw unavailable();segment(n.path("jobId").asText(),"job_");number(n,"scenarioVersion");number(n,"twinVersion");}
+    private void identity(JsonNode n){if(!Set.of("SIMULATION","REEVALUATION","OPTIMIZATION").contains(n.path("type").asText()) || !Set.of("QUEUED","RUNNING","SUCCEEDED","FAILED","CANCELLED").contains(n.path("status").asText()))throw unavailable();segment(n.path("jobId").asText(),"job_");number(n,"scenarioVersion");number(n,"twinVersion");}
     private ObjectNode pick(JsonNode n,String... fields){if(!n.isObject())throw unavailable();var out=mapper.createObjectNode();for(var f:fields){var v=n.has(f)?n.get(f):mapper.nullNode();if(v.isObject() || v.isArray())throw unavailable();out.set(f,v);}return out;}
     private void nested(ObjectNode out,JsonNode n,String field,String... keys){var v=n.path(field);out.set(field,v.isNull() || v.isMissingNode()?mapper.nullNode():pick(v,keys));}
     private static long number(JsonNode n,String field){var v=n.path(field);if(!v.isIntegralNumber() || !v.canConvertToLong() || v.longValue()<=0)throw unavailable();return v.longValue();}
