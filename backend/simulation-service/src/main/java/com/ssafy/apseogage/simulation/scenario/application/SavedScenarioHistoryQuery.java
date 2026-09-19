@@ -28,7 +28,7 @@ public class SavedScenarioHistoryQuery {
     }
     private Map<String,Object> project(ScenarioStorageService.Scope scope,ScenarioSnapshot snapshot,boolean evaluations,boolean cards) {
         Evaluation saved=snapshot.evaluations().stream().filter(e->"SAVED_SNAPSHOT".equals(e.evaluationType())).findFirst().orElse(null);
-        Evaluation latest=snapshot.evaluations().stream().filter(e->"LATEST_REEVALUATION".equals(e.evaluationType())).findFirst().orElse(null);
+        Evaluation latest=snapshot.evaluations().stream().filter(e->e.current()&&"LATEST_REEVALUATION".equals(e.evaluationType())).findFirst().orElse(null);
         var result=new LinkedHashMap<String,Object>();
         result.put("scenarioId",snapshot.scenarioId());result.put("name",snapshot.name());result.put("status",snapshot.status());
         result.put("scenarioVersion",snapshot.input().versionNo());result.put("active","ACTIVE".equals(snapshot.status()));result.put("updatedAt",snapshot.updatedAt());
