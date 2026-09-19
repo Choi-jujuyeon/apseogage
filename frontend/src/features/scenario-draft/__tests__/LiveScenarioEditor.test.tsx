@@ -398,3 +398,62 @@ it('resumes separate stored cards from the same preset with names and amounts ac
     writes.every((w) => w.body.effects[0].value === 2800000 && w.body.status !== 'INACTIVE'),
   ).toBe(true)
 })
+
+it('persists every execution occurrence and reloads the matching preview version', async () => {
+  let version = 1
+  let card = {cardId:'card_move',title:'광고 이동',kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-11','2027-02'],allowedMonths:[],runDurationMonths:1,effects:[]}
+  const writes: any[] = []
+  const previews: number[] = []
+  vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input)
+    if(init?.method==='PATCH') {
+      expect(new Headers(init.headers).get('If-Match')).toBe('"1"')
+      const body=JSON.parse(String(init.body)); writes.push(body); card={...card,...body}; version++
+      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+    }
+    if(url.includes('/preview')) {
+      const body=JSON.parse(String(init?.body)); previews.push(body.scenarioVersion)
+      return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:100000,netCashFlow:0}))})
+    }
+    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
+    return Response.json({...empty,cards:[card],scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+  }))
+  open('sim-place')
+  const first=await screen.findByRole('button',{name:/광고 이동 배치 1회차/})
+  first.focus(); await userEvent.keyboard('{ArrowRight}')
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  await waitFor(()=>expect(previews).toContain(2))
+  expect(writes[0]).toMatchObject({executionMonths:['2026-12','2027-03'],locked:false})
+  expect(await screen.findByRole('button',{name:/광고 이동 배치 1회차/})).toHaveAccessibleName(/2026-12/)
+  expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeDisabled()
+})
+
+it('keeps the unsaved second placement after a partial save and explicit reload', async () => {
+  let version=1
+  let fail=true
+  const cards=[1,2].map(i=>({cardId:'partial_'+i,title:'광고 '+i,kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-11'],allowedMonths:[],runDurationMonths:1,effects:[]}))
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input)
+    if(init?.method==='PATCH') {
+      const index=url.endsWith('partial_1')?0:1
+      if(index===1&&fail)return Response.json({code:'TEMPORARY_FAILURE'},{status:503})
+      expect(new Headers(init.headers).get('If-Match')).toBe('"'+version+'"')
+      cards[index]={...cards[index]!,...JSON.parse(String(init.body))};version++
+      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+    }
+    if(url.includes('/preview'))return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:100000,netCashFlow:0}))})
+    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
+    return Response.json({...empty,cards,scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+  }))
+  open('sim-place')
+  for(const i of [1,2]){const target=await screen.findByRole('button',{name:new RegExp('광고 '+i+' 배치 1회차')});target.focus();await userEvent.keyboard('{ArrowRight}')}
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  await screen.findByText(/일부 카드가 먼저 저장/)
+  fail=false
+  await userEvent.click(screen.getByRole('button',{name:'저장된 초안 다시 확인'}))
+  await waitFor(()=>expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeEnabled())
+  expect(screen.getByRole('button',{name:/광고 2 배치 1회차/})).toHaveAccessibleName(/2026-12/)
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  await waitFor(()=>expect(cards[1]!.executionMonths).toEqual(['2026-12']))
+  expect(version).toBe(3)
+})

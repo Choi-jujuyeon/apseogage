@@ -1,6 +1,7 @@
 import { SimulationExecution } from '@/features/job-status/SimulationExecution'
 import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
+import { placementChanges, type PlacementLayout } from './livePlacementInput'
 import { useRef, useState } from 'react'
 import { twinApi } from '@/features/twin/api'
 import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
@@ -352,6 +353,8 @@ function ScopedEditor({
         simulationReady={simulationReady}
         scope={scope}
         draft={doc}
+        state={state}
+        onSchedule={() => onGo('sim-when')}
         onBack={() => onGo('sim-type')}
       />
     )
@@ -423,16 +426,21 @@ function ScopedEditor({
   )
 }
 function LivePlacement({
+  state, onSchedule,
   scope,
   draft,
   onBack,
   simulationReady,
 }: {
+  state: ReturnType<typeof useLiveScenario>
+  onSchedule: () => void
   scope: TwinScope
   simulationReady: boolean
   draft: EditorScenario
   onBack: () => void
 }) {
+  const [pendingPlacement, setPendingPlacement] = useState<{layout: PlacementLayout; cardIds: string[]} | null>(null)
+  const [placementError, setPlacementError] = useState<string | null>(null)
   const query = useQuery({
     enabled: simulationReady,
     queryKey: [
@@ -531,6 +539,29 @@ function LivePlacement({
             plans={plans}
             spans={spans}
             live={{
+              busy: state.busy || query.isFetching,
+              error: state.error,
+              onSchedule,
+              editedLayout: pendingPlacement ? {
+                span: {...spans, ...Object.fromEntries(pendingPlacement.cardIds.filter(id => spans[id]).map(id => [id,pendingPlacement.layout.span[id]]))},
+                locks: {...Object.fromEntries(cards.map(card => [card.cardId,card.locked])), ...Object.fromEntries(pendingPlacement.cardIds.filter(id => spans[id]).map(id => [id,pendingPlacement.layout.locks[id]]))},
+              } : null,
+              onSave: async (layout: PlacementLayout) => {
+                setPlacementError(null)
+                try {
+                  const commands = placementChanges(draft, months, layout)
+                  setPendingPlacement({layout,cardIds:commands.map(command => command.cardId)})
+                  const saved = await state.save(async (initial, signal) => {
+                    let latest = initial
+                    for (const command of commands) {
+                      await scenarioEditorApi.patchCard(scope, latest.scenarioId, command.cardId, latest.etag, command.body, signal)
+                      latest = await scenarioEditorApi.detail(scope, latest.scenarioId, signal)
+                    }
+                  })
+                  if (saved) setPendingPlacement(null)
+                  else setPlacementError('일부 카드가 먼저 저장됐을 수 있어요. 초안을 다시 확인해도 나머지 배치 입력은 유지돼요.')
+                } catch (error) { setPlacementError(error instanceof Error ? error.message : '배치를 확인해 주세요.') }
+              },
               monthly: preview.monthly,
               goals: preview.goalEvaluation?.monthly,
               labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
@@ -543,9 +574,9 @@ function LivePlacement({
             draftName={draft.name}
             onBack={onBack}
             onNext={start}
-            executionStatus={status}
+            executionStatus={<>{status}{placementError && <p role="alert">{placementError}</p>}</>}
             executionBlocked={
-              blocked || !simulationReady || cards.some((card) => card.status !== 'READY')
+              blocked || state.busy || !!state.error || query.isFetching || !simulationReady || cards.some((card) => card.status !== 'READY')
             }
           />
         )
