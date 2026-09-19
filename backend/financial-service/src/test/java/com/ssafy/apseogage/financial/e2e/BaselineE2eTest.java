@@ -936,6 +936,38 @@ class BaselineE2eTest {
         assertThat(preview.path("scenarioVersion").asLong()).isEqualTo(6);
         assertThat(preview.path("monthly").size()).isEqualTo(12);
         System.out.println("LIVE_CARD_EDIT_VERIFIED placement=all-occurrences unlock=atomic effectId=preserved toggle=persisted staleWrite=409 previewVersion=6");
+        verifyCustomCard(path, base);
+    }
+    /** 302 / FE-012: same payload as direct card form, then existing schedule/effects. */
+    private void verifyCustomCard(String path, YearMonth base) throws Exception {
+        String body = """
+                {"kind":"DECISION","actionType":"CUSTOM","title":"직접 만든 광고","locked":false,
+                 "scheduleMode":"USER_SELECTED","runDurationMonths":null,"executionMonths":[],"allowedMonths":[],"effects":[{
+                 "effectRole":"DIRECT","effectType":"ONE_TIME_EXPENSE","enabled":true,"inputMode":"DIRECT","value":15000,"valueUnit":"KRW",
+                 "direction":"INCREASE","valueOperation":"DELTA","rateBasis":null,"scope":{"type":"STORE","referenceKey":null},
+                 "changeCause":"USER_ESTIMATE","costLink":null,"periodAnchor":"EACH_EXECUTION","startOffsetMonths":0,"durationMonths":null,
+                 "recurrence":"NONE","paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},"source":"USER_INPUT","confirmedByUser":true}]}
+                """;
+        String key=UUID.randomUUID().toString();
+        var added=request("POST",path+"/cards",body,201,"If-Match","6","Idempotency-Key",key);
+        String id=added.path("cardId").asString();
+        assertThat(id).isNotBlank();
+        assertThat(request("POST",path+"/cards",body,200,"If-Match","6","Idempotency-Key",key).path("cardId").asString()).isEqualTo(id);
+        var detail=request("GET",path,null,200);
+        assertThat(detail.path("cards").size()).isEqualTo(2);
+        var custom=detail.path("cards").get(1);
+        assertThat(custom.path("cardId").asString()).isEqualTo(id);
+        assertThat(custom.path("actionType").asString()).isEqualTo("CUSTOM");
+        assertThat(custom.path("status").asString()).isEqualTo("INCOMPLETE");
+        assertThat(custom.path("effects").get(0).path("value").asLong()).isEqualTo(15000);
+        var effect=(tools.jackson.databind.node.ObjectNode)custom.path("effects").get(0).deepCopy();
+        effect.put("durationMonths",1);
+        request("PATCH",path+"/cards/"+id,"{\"effects\":["+effect+"]}",200,"If-Match","7");
+        request("PATCH",path+"/cards/"+id,json.writeValueAsString(Map.of("scheduleMode","USER_SELECTED",
+                "executionMonths",List.of(base.plusMonths(1).toString()),"allowedMonths",List.of(),"runDurationMonths",1)),200,"If-Match","8");
+        var preview=request("POST",path+"/preview","{\"inputVersion\":9,\"scenarioVersion\":9,\"twinVersion\":2}",200);
+        assertThat(preview.path("previewStatus").asString()).isEqualTo("READY");
+        System.out.println("CUSTOM_CARD_VERIFIED create=201 retry=200 restored=15000 schedule=confirmed previewVersion=9");
     }
     private void verifySavedRoundTrip(String scenarioId, String result, long expectedEndingBalance) throws Exception {
         String resultPath=scope+"/simulation-results/"+result;

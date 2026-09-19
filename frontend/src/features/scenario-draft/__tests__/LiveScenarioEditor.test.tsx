@@ -97,6 +97,45 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   }
   return renderPrototype(<Harness />)
 }
+it('creates, restores and continues with a custom card through the public API', async () => {
+  let document: any = structuredClone(empty)
+  const requests: RequestInit[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/card-presets')) return Response.json({content:[], page:{number:0,size:100,totalElements:0,totalPages:0}})
+    if (url.includes('?status=DRAFT')) return Response.json({content:[{scenarioId:'scn_1'}],page:{totalElements:1,totalPages:1}})
+    if (url.endsWith('/cards') && init?.method === 'POST') {
+      requests.push(init)
+      const body = JSON.parse(String(init.body))
+      document = {...empty, scenarioVersion:2, cards:[{...body, cardId:'custom_1',status:'INCOMPLETE',missingFields:['executionMonths'],effects:body.effects.map((e: object)=>({...e,effectId:'effect_custom'}))}]}
+      return Response.json({cardId:'custom_1',scenarioVersion:2},{headers:{ETag:'"2"'}})
+    }
+    return Response.json(document,{headers:{ETag:'"2"'}})
+  }))
+  const first = open()
+  await screen.findByText('카드 고르기')
+  await userEvent.click(await screen.findByRole('button',{name:/직접 입력/}))
+  const name = screen.getByPlaceholderText('무엇을 하실 건가요? (예: 커피 트럭 운영)')
+  expect(name).toBeEnabled()
+  await userEvent.type(name,'새 광고')
+  await userEvent.selectOptions(screen.getByLabelText('적용 방식'),'ONE_TIME_EXPENSE')
+  await userEvent.type(screen.getByLabelText('직접 카드 금액 (만원)'),'0.0003')
+  await userEvent.click(screen.getByRole('button',{name:/^전체/}))
+  await userEvent.click(screen.getByRole('button',{name:/직접 입력/}))
+  expect(screen.getByLabelText('카드 이름')).toHaveValue('새 광고')
+  await userEvent.click(screen.getByRole('button',{name:'카드 만들기'}))
+  await screen.findByRole('button',{name:'새 광고',expanded:false})
+  expect(requests).toHaveLength(1)
+  expect(JSON.parse(String(requests[0]!.body))).toMatchObject({actionType:'CUSTOM',effects:[{value:3}]})
+  first.unmount()
+  open()
+  await userEvent.click(await screen.findByRole('button',{name:/직접 입력/}))
+  await screen.findByRole('button',{name:'새 광고',expanded:false})
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('0.0003')
+  await userEvent.click(screen.getByRole('button',{name:/1장으로 시작/}))
+  await screen.findByRole('button',{name:'2026-10 시작'})
+  expect(requests).toHaveLength(1)
+})
 it('resumes live cards and saves confirmed amount before showing dated schedule; no preview money defaults', async () => {
   let document: unknown = empty
   const requests: RequestInit[] = []
