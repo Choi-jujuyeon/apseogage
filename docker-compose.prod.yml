@@ -229,6 +229,7 @@ services:
       # x-jvm-env 의 docker,prod 에 api 를 더한다. 나중 프로파일이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,prod,api
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
+      AUTOMATIC_REEVALUATION_SERVICE_TOKEN: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:-}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
       # 주지 않으면 진단 요약이 UNAVAILABLE + 수치로 동작한다 (OQ-016).
       AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
@@ -253,6 +254,7 @@ services:
     environment:
       <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,prod,batch
+      APSEOGAGE_TWIN_REFRESH_ENABLED: ${APSEOGAGE_TWIN_REFRESH_ENABLED:-false}
       AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
       FINANCIAL_DB_PASSWORD: ${FINANCIAL_DB_PASSWORD:?FINANCIAL_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
@@ -283,6 +285,8 @@ services:
       <<: *jvm-env
       # api 를 **마지막에** 둔다. worker 프로파일이 뒤에 오면 그쪽 설정이 이긴다.
       SPRING_PROFILES_ACTIVE: docker,prod,worker,api
+      AUTOMATIC_REEVALUATION_ENABLED: ${AUTOMATIC_REEVALUATION_ENABLED:-false}
+      AUTOMATIC_REEVALUATION_SERVICE_TOKEN: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:-}
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
       # 챗봇의 금융 질문이 FIN-I02 로 간다.
@@ -329,6 +333,9 @@ services:
       <<: *jvm-env
       # worker 만. api 를 주지 않는다 → REST 를 담당하지 않는다.
       SPRING_PROFILES_ACTIVE: docker,prod,worker
+      AUTOMATIC_REEVALUATION_ENABLED: ${AUTOMATIC_REEVALUATION_ENABLED:-false}
+      AUTOMATIC_REEVALUATION_SERVICE_TOKEN: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:-}
+      FINANCIAL_INTERNAL_BASE_URL: ${FINANCIAL_INTERNAL_BASE_URL:-http://financial-service:8081}
       SIMULATION_DB_PASSWORD: ${SIMULATION_DB_PASSWORD:?SIMULATION_DB_PASSWORD 가 필요합니다 (.env 또는 배포 환경에서 주입)}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 가 필요합니다 (Redis 가 --requirepass 로 뜬다)}
       # 마이그레이션은 Server A 만 한다. 프로파일 순서에 의존하지 않도록 여기서 못박는다.

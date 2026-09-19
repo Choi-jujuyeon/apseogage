@@ -30,6 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
 class BaselineE2eTest {
     private static final boolean CORE_E2E = Boolean.getBoolean("baseline.e2e.core");
     private static final boolean RECOVERY_E2E = Boolean.getBoolean("baseline.e2e.recovery");
+    private static final boolean AUTOMATIC_E2E = Boolean.getBoolean("baseline.e2e.automatic");
+    private final String systemReadToken = UUID.randomUUID().toString() + UUID.randomUUID();
+    private String approvedAssumptionsBody;
     private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
     private static final boolean HELD_CARD_E2E = Boolean.getBoolean("baseline.e2e.heldCard");
     private static final String EMAIL = "baseline-owner@example.com";
@@ -60,6 +63,8 @@ class BaselineE2eTest {
             throw new IllegalArgumentException("coreE2e and seedPublicAcceptance must run separately");
         if (RECOVERY_E2E && !CORE_E2E)
             throw new IllegalArgumentException("recoveryE2e requires coreE2e");
+        if (AUTOMATIC_E2E && (!CORE_E2E || RECOVERY_E2E))
+            throw new IllegalArgumentException("automaticE2e requires coreE2e without recoveryE2e");
         Files.createDirectories(output);
         try (var postgres = new PostgreSQLContainer<>("postgres:17.11")
                     .withDatabaseName("baseline_e2e").withUsername("fixture").withPassword(UUID.randomUUID().toString())
@@ -142,7 +147,7 @@ class BaselineE2eTest {
                 "--apseogage.financial.base-url=" + base("financial-service"), "--apseogage.simulation.base-url=" + base("simulation-service"),
                 "--apseogage.notification.base-url=" + (CORE_E2E ? base("notification-service") : "http://127.0.0.1:1"), "--apseogage.ai.base-url=",
                 "--apseogage.kafka.consumer.enabled=true", "--apseogage.outbox.scheduler.enabled=true",
-                "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=false",
+                "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=" + AUTOMATIC_E2E,
                 "--apseogage.sync.scheduler.enabled=" + (SEED_ACCEPTANCE || HELD_CARD_E2E), "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
                 "--apseogage.settlement.expectation-scheduler.enabled=false", "--apseogage.baseline.worker.enabled=true",
                 "--apseogage.auth.jwt.enabled=true", "--apseogage.gateway.jwt.enabled=true",
@@ -158,6 +163,8 @@ class BaselineE2eTest {
         for (String name : List.of("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH"))
             if (inherited.containsKey(name)) env.put(name, inherited.get(name));
         env.put("AUTH_INTERNAL_BASE_URL", base("auth-service"));
+        if (AUTOMATIC_E2E && Set.of("financial-service", "simulation-service").contains(module))
+            env.put("AUTOMATIC_REEVALUATION_SERVICE_TOKEN", systemReadToken);
         env.put("JWT_PUBLIC_KEY_BASE64", pem("PUBLIC KEY", key.getPublic().getEncoded()));
         if (module.equals("auth-service")) env.put("JWT_PRIVATE_KEY_BASE64", pem("PRIVATE KEY", key.getPrivate().getEncoded()));
         if (HELD_CARD_E2E && module.equals("financial-service")) {
@@ -576,6 +583,7 @@ class BaselineE2eTest {
             body = json.writeValueAsString(approval);
         }
         String key = UUID.randomUUID().toString();
+        approvedAssumptionsBody = body;
         var saved = request("PUT", scope + "/twins/current/assumptions", body, 200, "If-Match", "1", "Idempotency-Key", key);
         assertThat(saved.path("twinVersion").asLong()).isEqualTo(2);
         assertThat(saved.path("calculation").path("status").asString()).isEqualTo("PENDING");
@@ -1021,6 +1029,52 @@ class BaselineE2eTest {
         assertThat(activeReport.path("scenarioMonthly").size()).isEqualTo(12);
         System.out.println("ACTIVE_DASHBOARD_PUBLIC_VERIFIED scenario="+scenarioId+" result="+latest+" months=12 cards="+active.path("cardTimeline").size());
         System.out.println("CORE_SAVED_VERIFIED scenario="+scenarioId+" final="+result+" reevaluated="+latest+" snapshot="+saved.path("snapshotId").asString()+" endingBalance="+expectedEndingBalance);
+        if (AUTOMATIC_E2E) verifyAutomaticReevaluation(scenarioId, resultPath, report);
+    }
+
+    private void verifyAutomaticReevaluation(String scenarioId, String savedResultPath, JsonNode savedReport) throws Exception {
+        String businessPath = "/api/v1/businesses/" + businessPublic;
+        request("PUT", businessPath + "/notification-preferences",
+                "{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"pushEnabled\":false}", 200);
+        var approval = (tools.jackson.databind.node.ObjectNode) json.readTree(approvedAssumptionsBody);
+        // Explicit test approval changes frozen rent enough to create a meaningful risk change.
+        ((tools.jackson.databind.node.ObjectNode) approval.path("baselineAssumptions").path("costs").get(0)).put("amount", 200000);
+        // Wrong but well-formed service credential must fail closed, then recover through JOB-03.
+        launchers.get("simulation-service").environment().put("AUTOMATIC_REEVALUATION_SERVICE_TOKEN", UUID.randomUUID().toString());
+        restartOwned("simulation-service", false);
+        var next = request("PUT", scope + "/twins/current/assumptions", json.writeValueAsString(approval),
+                200, "If-Match", "2", "Idempotency-Key", UUID.randomUUID().toString());
+        long twin = next.path("twinVersion").asLong();
+        assertThat(twin).isEqualTo(3);
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofMillis(500)).untilAsserted(() ->
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.simulation_job WHERE business_id=? AND store_id=? "
+                        + "AND scenario_public_id=? AND trigger_type='TWIN_UPDATED' AND twin_version_no=?", Long.class,
+                        business, store, scenarioId, twin)).isEqualTo(1));
+        String autoJob = jdbc.queryForObject("SELECT public_id FROM simulation.simulation_job WHERE business_id=? "
+                + "AND scenario_public_id=? AND trigger_type='TWIN_UPDATED' AND twin_version_no=?", String.class, business, scenarioId, twin);
+        String jobs = businessPath + "/jobs/";
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofMillis(500)).untilAsserted(() ->
+                assertThat(request("GET", jobs + autoJob, null, 200).path("status").asString()).isEqualTo("FAILED"));
+        var failed = request("GET", jobs + autoJob, null, 200);
+        assertThat(failed.path("error").path("code").asString()).isEqualTo("TWIN_SERVICE_UNAVAILABLE");
+        assertThat(failed.path("error").path("retryable").asBoolean()).isTrue();
+        assertThat(request("GET", savedResultPath, null, 200)).isEqualTo(savedReport);
+        launchers.get("simulation-service").environment().put("AUTOMATIC_REEVALUATION_SERVICE_TOKEN", systemReadToken);
+        restartOwned("simulation-service", false);
+        String retryKey = UUID.randomUUID().toString();
+        String retryJob = request("POST", jobs + autoJob + "/retry", "{}", 202, "Idempotency-Key", retryKey).path("jobId").asString();
+        assertThat(request("POST", jobs + autoJob + "/retry", "{}", 200, "Idempotency-Key", retryKey).path("jobId").asString()).isEqualTo(retryJob);
+        String result = awaitResult(retryJob);
+        assertThat(jdbc.queryForObject("SELECT requested_by_user_id FROM simulation.simulation_job WHERE public_id=?", Long.class, autoJob)).isNull();
+        assertThat(jdbc.queryForObject("SELECT requested_by_user_id FROM simulation.simulation_job WHERE public_id=?", Long.class, retryJob)).isNull();
+        var automatic = request("GET", scope + "/simulation-results/" + result, null, 200);
+        assertThat(automatic.path("resultKind").asString()).isEqualTo("REEVALUATED");
+        assertThat(automatic.path("basis").path("twinVersion").asLong()).isEqualTo(twin);
+        assertThat(request("GET", savedResultPath, null, 200)).isEqualTo(savedReport);
+        await().atMost(Duration.ofSeconds(45)).pollInterval(Duration.ofMillis(500)).untilAsserted(() ->
+                assertThat(request("GET", businessPath + "/alerts?type=SCENARIO_RISK_CHANGED", null, 200)
+                        .path("content").size()).isEqualTo(1));
+        System.out.println("AUTOMATIC_REEVALUATION_VERIFIED job=" + autoJob + " retry=" + retryJob + " result=" + result + " twin=" + twin + " actor=SYSTEM alerts=1 savedPreserved=true credentialFailureRecovered=true");
     }
 
     private String verifyFailureRecovery(String scenarioPath, String resultPath, JsonNode original, long expectedEndingBalance) throws Exception {

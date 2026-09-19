@@ -70,4 +70,45 @@ class RestTwinSnapshotClientUserContextTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void systemCredentialUsesDedicatedScopedRouteWithoutActor() throws Exception {
+        AtomicReference<Headers> headers = new AtomicReference<>();
+        AtomicReference<String> path = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            headers.set(exchange.getRequestHeaders());
+            path.set(exchange.getRequestURI().getPath());
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String token = "synthetic-system-token-0123456789-ab";
+            var client = new RestTwinSnapshotClient("http://127.0.0.1:" + server.getAddress().getPort(), token);
+            assertThatThrownBy(() -> client.fetchSystemProjectionInputs(77, 42, 18, Money.ZERO, "req-system"))
+                    .isInstanceOf(TwinSnapshotPort.TwinNotFoundException.class);
+            assertThat(path.get()).isEqualTo("/internal/system/twins/77/stores/42/versions/18");
+            assertThat(headers.get().getFirst("Authorization")).isEqualTo("Bearer " + token);
+            assertThat(headers.get().getFirst("X-User-Id")).isNull();
+            assertThat(headers.get().getFirst("X-Request-Id")).isEqualTo("req-system");
+            assertThat(headers.get().getFirst("X-Internal-Caller")).isEqualTo("simulation-service");
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void missingOrWeakSystemCredentialAndInvalidScopeFailBeforeHttp() {
+        for (String token : new String[] {"", "short"}) {
+            var client = new RestTwinSnapshotClient("http://127.0.0.1:1", token);
+            assertThatThrownBy(() -> client.fetchSystemProjectionInputs(77,42,18,Money.ZERO,"req"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        var client = new RestTwinSnapshotClient("http://127.0.0.1:1", "synthetic-system-token-0123456789-ab");
+        for (long[] scope : new long[][] {{0,42,18},{77,0,18},{77,42,-1}})
+            assertThatThrownBy(() -> client.fetchSystemProjectionInputs(scope[0],scope[1],scope[2],Money.ZERO,"req"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        for (String id : new String[] {null,"bad id","a".repeat(65)})
+            assertThatThrownBy(() -> client.fetchSystemProjectionInputs(77,42,18,Money.ZERO,id))
+                    .isInstanceOf(IllegalArgumentException.class);
+    }
 }

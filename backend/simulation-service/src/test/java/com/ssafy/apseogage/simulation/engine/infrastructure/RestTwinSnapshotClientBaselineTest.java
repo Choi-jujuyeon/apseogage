@@ -35,11 +35,15 @@ class RestTwinSnapshotClientBaselineTest {
     }
 
     private static ProjectionInputs fetch(Map<String, Object> body) throws Exception {
+        return fetch(body, false);
+    }
+
+    private static ProjectionInputs fetch(Map<String, Object> body, boolean system) throws Exception {
         var requests = new AtomicInteger();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/internal/twins/77/versions/18", exchange -> {
+        server.createContext(system ? "/internal/system/twins/77/stores/42/versions/18" : "/internal/twins/77/versions/18", exchange -> {
             requests.incrementAndGet();
-            assertThat(exchange.getRequestHeaders().getFirst("X-User-Id")).isEqualTo("7");
+            assertThat(exchange.getRequestHeaders().getFirst("X-User-Id")).isEqualTo(system ? null : "7");
             byte[] json = new ObjectMapper().writeValueAsBytes(body);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, json.length);
@@ -48,12 +52,25 @@ class RestTwinSnapshotClientBaselineTest {
         });
         server.start();
         try {
-            return new RestTwinSnapshotClient("http://127.0.0.1:" + server.getAddress().getPort())
-                    .fetchProjectionInputs(77, 42, 18, Money.of(5), "frozen-baseline", 7L);
+            var client = new RestTwinSnapshotClient("http://127.0.0.1:" + server.getAddress().getPort(),
+                    "synthetic-system-token-0123456789-ab");
+            return system ? client.fetchSystemProjectionInputs(77,42,18,Money.of(5),"frozen-baseline")
+                    : client.fetchProjectionInputs(77,42,18,Money.of(5),"frozen-baseline",7L);
         } finally {
             server.stop(0);
             assertThat(requests).hasValue(1);
         }
+    }
+
+    @Test
+    void systemProjectionRetainsFrozenInputsAndRejectsIncompleteCash() throws Exception {
+        var result = fetch(body(), true);
+        assertThat(result.baselineRevenue()).hasSize(12).containsOnly(Money.of(1000));
+        assertThat(result.baselineOperatingExpense()).hasSize(12).containsValue(Money.of(200));
+        assertThat(result.twinVersionId()).isEqualTo(4417);
+        var incomplete = body();
+        object(row(incomplete, "monthlyBaseline", 4), "dataStatus").put("cash", "INCOMPLETE");
+        assertThatThrownBy(() -> fetch(incomplete, true)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

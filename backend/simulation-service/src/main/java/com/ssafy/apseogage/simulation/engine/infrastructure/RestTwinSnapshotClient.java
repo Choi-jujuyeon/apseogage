@@ -62,9 +62,17 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	private static final String RESERVE_NOT_SET_NOTICE = "최소 유지 잔액이 설정되지 않아 위반 판정을 하지 못했습니다";
 
 	private final RestClient restClient;
+	private final String serviceToken;
 
+	public RestTwinSnapshotClient(String financialBaseUrl) {
+		this(financialBaseUrl, "");
+	}
+
+	@org.springframework.beans.factory.annotation.Autowired
 	public RestTwinSnapshotClient(
-			@Value("${apseogage.financial.base-url}") String financialBaseUrl) {
+			@Value("${apseogage.financial.base-url}") String financialBaseUrl,
+			@Value("${apseogage.automatic-reevaluation.service-token:}") String serviceToken) {
+		this.serviceToken = serviceToken;
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		factory.setConnectTimeout(TIMEOUT);
 		factory.setReadTimeout(TIMEOUT);
@@ -82,6 +90,23 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 			throw new IllegalArgumentException("FIN-I01 requires an authenticated requesting user");
 		}
 		Map<String, Object> body = fetchBody(businessId, storeId, twinVersion, requestId, requestedByUserId);
+		return normalize(body, businessId, storeId, twinVersion, minimumReserve);
+	}
+
+	@Override
+	public ProjectionInputs fetchSystemProjectionInputs(long businessId, long storeId, long twinVersion,
+			Money minimumReserve, String requestId) {
+		if (serviceToken == null || serviceToken.length() < 32 || serviceToken.isBlank()
+				|| businessId <= 0 || storeId <= 0 || twinVersion <= 0
+				|| requestId == null || !requestId.matches("[A-Za-z0-9_-]{1,64}")) {
+			throw new IllegalArgumentException("System Twin snapshot requires a configured scoped service request");
+		}
+		return normalize(fetchBody(businessId, storeId, twinVersion, requestId, null, false),
+				businessId, storeId, twinVersion, minimumReserve);
+	}
+
+	private ProjectionInputs normalize(Map<String, Object> body, long businessId, long storeId,
+			long twinVersion, Money minimumReserve) {
 		if (body.containsKey("approvedBaseline")) {
 			var approved = ApprovedBaselineInputAdapter.adapt(body, businessId, storeId, twinVersion, minimumReserve);
 			if (approved.projection().daily() == null) {
@@ -148,14 +173,23 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 	}
 
 	private Map<String, Object> fetchBody(long businessId, long storeId, long twinVersion, String requestId,
-			long requestedByUserId, boolean frozenBaseline) {
+			Long requestedByUserId, boolean frozenBaseline) {
 		Map<String, Object> body;
 		try {
-			var response = restClient.get()
-					.uri("/internal/twins/{businessId}/versions/{twinVersion}", businessId, twinVersion)
-					.header("X-Business-Id", Long.toString(businessId))
-					.header("X-User-Id", Long.toString(requestedByUserId))
-					.header("X-Store-Id", Long.toString(storeId))
+			RestClient.RequestHeadersSpec<?> request;
+			if (requestedByUserId == null) {
+				request = restClient.get()
+						.uri("/internal/system/twins/{businessId}/stores/{storeId}/versions/{twinVersion}",
+								businessId, storeId, twinVersion)
+						.header("Authorization", "Bearer " + serviceToken);
+			} else {
+				request = restClient.get()
+						.uri("/internal/twins/{businessId}/versions/{twinVersion}", businessId, twinVersion)
+						.header("X-Business-Id", Long.toString(businessId))
+						.header("X-User-Id", Long.toString(requestedByUserId))
+						.header("X-Store-Id", Long.toString(storeId));
+			}
+			var response = request
 					.header(RequestIdFilter.HEADER, requestId)
 					.header("X-Internal-Caller", "simulation-service")
 					.retrieve();

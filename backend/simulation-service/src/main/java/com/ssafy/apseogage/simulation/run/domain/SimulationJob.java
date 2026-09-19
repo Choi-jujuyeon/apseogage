@@ -319,6 +319,11 @@ public class SimulationJob {
 				requestHash, original.jobType, original.input, requestedAt, now);
 		job.retryOfJobId = original.publicId;
 		job.requestedByUserId = original.requestedByUserId;
+		// Retry keeps the admitted execution authority; actorless automatic work must not become a user Job.
+		if ("REEVALUATION".equals(original.jobType) && "TWIN_UPDATED".equals(original.triggerType)
+				&& original.requestedByUserId == null) {
+			job.triggerType = original.triggerType;
+		}
 		return job;
 	}
 
