@@ -1,6 +1,7 @@
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderPrototype } from '@/app/prototype/renderPrototype'
+import userEvent from '@testing-library/user-event'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 const monthly = Array.from({ length: 12 }, (_, i) => ({
   month: `${2026 + Math.floor((8 + i) / 12)}-${String(((8 + i) % 12) + 1).padStart(2, '0')}`,
@@ -8,6 +9,21 @@ const monthly = Array.from({ length: 12 }, (_, i) => ({
   netCashFlow: 10000,
 }))
 afterEach(cleanup)
+it('allows live movement and undo but requires saving before calculation', async () => {
+  const save = vi.fn()
+  renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[1,2]}}
+    plans={{card_live:{starts:[1,5],len:2}}} live={{monthly,goals:monthly.map(m=>({month:m.month,targetBalance:0})),labels:{card_live:'광고'},locks:{},onSave:save}}
+    onNext={vi.fn()} />)
+  const first = screen.getByRole('button', {name:/광고 배치 1회차/})
+  first.focus()
+  await userEvent.keyboard('{ArrowRight}')
+  expect(screen.getByRole('button',{name:/결과 보기/})).toBeDisabled()
+  expect(screen.getByText(/변경 미반영/)).toBeVisible()
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({span:{card_live:[2,3]}}))
+  await userEvent.click(screen.getByRole('button',{name:'되돌리기'}))
+  expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeDisabled()
+})
 it('retains original placement controls with actual money/months and disables unavailable edits', () => {
   renderPrototype(
     <prototypeWindow.SimPlace

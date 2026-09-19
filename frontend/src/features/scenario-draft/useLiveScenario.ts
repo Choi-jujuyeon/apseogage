@@ -32,6 +32,8 @@ export function useLiveScenario(
     enabled: active && !!scope,
     retry: false,
     staleTime: 0,
+    // A background focus refresh must not remount an editor with unsaved input.
+    refetchOnWindowFocus: false,
   })
   useEffect(
     () => () => {
