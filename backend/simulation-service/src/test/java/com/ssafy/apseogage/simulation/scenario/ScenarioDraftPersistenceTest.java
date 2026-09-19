@@ -15,6 +15,7 @@ import org.springframework.context.annotation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.*;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
 
@@ -93,5 +94,67 @@ class ScenarioDraftPersistenceTest {
     @Test void legacyOwnDraftCanBeReadWithoutCreationReceipt(){
         var legacy=storage.create(OWN,"legacy",new ScenarioStorageService.DraftBasis(77,42,88));
         assertThat(workspace.read(OWN,legacy.scenarioId()).twinVersion()).isEqualTo(14);
+    }
+    @Test void simultaneousCreateAndCopyLeaveExactlyOneDraft() throws Exception {
+        var source=storage.create(OWN,"saved",new ScenarioStorageService.DraftBasis(77,42,88));
+        jdbc.update("UPDATE simulation.scenario SET status='SAVED' WHERE public_id=?",source.scenarioId());
+        var gate=new CountDownLatch(1);var executor=Executors.newFixedThreadPool(2);
+        try {
+            var create=executor.submit(()->{gate.await();try{create(OWN,UUID.randomUUID().toString());return true;}catch(com.ssafy.apseogage.simulation.common.error.BusinessException e){return false;}});
+            var copy=executor.submit(()->{gate.await();try{workspace.copy(OWN,source.scenarioId(),"copy",false);return true;}catch(com.ssafy.apseogage.simulation.common.error.BusinessException e){return false;}});
+            gate.countDown();
+            assertThat(List.of(create.get(20,TimeUnit.SECONDS),copy.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(true,false);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario WHERE status='DRAFT' AND deleted_at IS NULL",Long.class)).isEqualTo(1);
+        } finally {executor.shutdownNow();}
+    }
+    @Test void savedDeleteIsSoftActiveDeleteFailsAndForeignDeleteIsHidden() {
+        var saved=storage.create(OWN,"saved",new ScenarioStorageService.DraftBasis(77,42,88));
+        jdbc.update("UPDATE simulation.scenario SET status='SAVED' WHERE public_id=?",saved.scenarioId());
+        workspace.discard(OWN,saved.scenarioId());
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM simulation.scenario WHERE public_id=?",Boolean.class,saved.scenarioId())).isTrue();
+
+        var active=storage.create(OWN,"active",new ScenarioStorageService.DraftBasis(77,42,88));
+        jdbc.update("UPDATE simulation.scenario SET status='ACTIVE' WHERE public_id=?",active.scenarioId());
+        assertThatThrownBy(()->workspace.discard(OWN,active.scenarioId())).isInstanceOfSatisfying(
+            com.ssafy.apseogage.simulation.common.error.BusinessException.class,
+            e->assertThat(e.errorCode().name()).isEqualTo("ACTIVE_SCENARIO_NOT_DELETABLE"));
+        assertThatThrownBy(()->workspace.discard(OTHER,active.scenarioId())).isInstanceOfSatisfying(
+            com.ssafy.apseogage.simulation.common.error.BusinessException.class,
+            e->assertThat(e.errorCode().name()).isEqualTo("RESOURCE_NOT_FOUND"));
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM simulation.scenario WHERE public_id=?",Boolean.class,active.scenarioId())).isTrue();
+    }
+    @Test void conditionalDeleteWaitingForCardMutationReportsVersionConflictNotFalse404() throws Exception {
+        var draft=storage.create(OWN,"draft",new ScenarioStorageService.DraftBasis(77,42,88));
+        var source=context.getBean(DataSource.class);
+        var cards=new com.ssafy.apseogage.simulation.card.application.CardStorageService(
+            new JdbcCardSnapshotRepository(source),new JdbcScenarioVersionRepository(source),
+            new com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardIdempotencyRepository(source),context.getBean(Clock.class));
+        var tx=new TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        var mutated=new CountDownLatch(1);var release=new CountDownLatch(1);var deletePid=new CompletableFuture<Integer>();
+        var executor=Executors.newFixedThreadPool(2);
+        try {
+            var writer=executor.submit(()->tx.executeWithoutResult(ignored->{
+                cards.applyTimeline(new com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope(7,77,42),
+                    draft.scenarioId(),1,List.of(),null);
+                mutated.countDown();
+                try{if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("delete did not wait for lock");}
+                catch(InterruptedException e){Thread.currentThread().interrupt();throw new RuntimeException(e);}
+            }));
+            assertThat(mutated.await(10,TimeUnit.SECONDS)).isTrue();
+            var deletion=executor.submit(()->tx.execute(ignored->{
+                deletePid.complete(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class));
+                workspace.discard(OWN,draft.scenarioId(),1L);return "deleted";
+            }));
+            int pid=deletePid.get(10,TimeUnit.SECONDS);boolean waiting=false;
+            for(int i=0;i<100 && !waiting;i++){
+                waiting="Lock".equals(jdbc.queryForObject("SELECT wait_event_type FROM pg_stat_activity WHERE pid=?",String.class,pid));
+                if(!waiting)Thread.sleep(25);
+            }
+            assertThat(waiting).as("conditional delete must overlap the held scenario lock").isTrue();
+            release.countDown();writer.get(10,TimeUnit.SECONDS);
+            assertThatThrownBy(()->deletion.get(10,TimeUnit.SECONDS)).hasRootCauseInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class)
+                .rootCause().extracting(e->((com.ssafy.apseogage.simulation.common.error.BusinessException)e).errorCode().name()).isEqualTo("VERSION_CONFLICT");
+            assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM simulation.scenario WHERE public_id=?",Boolean.class,draft.scenarioId())).isTrue();
+        } finally {release.countDown();executor.shutdownNow();}
     }
 }
