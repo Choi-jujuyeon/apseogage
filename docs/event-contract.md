@@ -67,6 +67,12 @@ RUNNING과 사용자 실행은 보존한다. 접수 실패를 정상 처리로 �
 `requestId`는 이벤트 UUID 문자열을 사용한다. 내부 시스템 Snapshot 조회 계약은
 [FIN-I01 시스템 읽기](api-spec/internal/financial.md)를 따른다. 자동 활성화 기본값은 false다.
 
+테스트 사업장 한정 활성화 후속은 명시적 내부 사업장 ID 허용 목록과 별도
+`simulation-twin-canary-*` consumer group을 요구한다. 목록 밖 이벤트는 도메인 멱등 claim 전에
+제외하여 기존 운영 그룹의 처리 가능성을 보존한다. 목록 변경 시 새 시험 그룹을 사용하며 Kafka
+보관 기간 밖 이벤트의 복구를 보장하지 않는다. 일반 Job·기본 예상 그룹은 그대로다.
+[설정·운영 인수·중단 절차](verification/2026-09-19-be041-canary.md)를 따른다.
+
 아키텍처 v53 기준 **6개**다. 작업 큐와 도메인 이벤트를 구분한다 — 이 구분이
 `TRANSACTION_CLASSIFICATION_CORRECTED` 를 거부한 논거와 토픽 2개를 추가한 논거를 함께 설명한다.
 
