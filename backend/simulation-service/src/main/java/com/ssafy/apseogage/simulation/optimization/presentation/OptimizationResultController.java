@@ -1,6 +1,9 @@
 package com.ssafy.apseogage.simulation.optimization.presentation;
 
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
+import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
+import com.ssafy.apseogage.simulation.optimization.application.PlacementApproval;
+import tools.jackson.databind.json.JsonMapper;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
@@ -84,15 +87,21 @@ public class OptimizationResultController {
 					example = "opt_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
 			@PathVariable String optimizationId,
 			@Parameter(description = "권한 경계. 저장 계층이 조건에 다시 넣는다 (NFR-007)", example = "77")
-			@RequestParam long businessId) {
+			@RequestParam long businessId,
+			@RequestParam(required = false) Long storeId) {
 		String publicId = PublicId.parse(PublicId.Prefix.OPTIMIZATION_RUN, optimizationId).value();
-		PersistedRun run = runs.findByPublicId(businessId, publicId)
+		PersistedRun run = runs.findByPublicId(businessId, storeId, publicId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.OPTIMIZATION_NOT_FOUND));
 		Map<String, CardSnapshot> cardsById = new LinkedHashMap<>();
 		for (CardSnapshot card : cards.findAll(run.scenarioVersionId())) {
 			cardsById.put(card.cardId(), card);
 		}
 		return Response.of(run, cardsById);
+	}
+
+	/** Compatibility for existing internal Java consumers; the public Gateway always supplies storeId. */
+	public Response find(String optimizationId, long businessId) {
+		return find(optimizationId, businessId, null);
 	}
 
 	/**
@@ -163,7 +172,7 @@ public class OptimizationResultController {
 					run.resultState(), run.feasible(), run.generatedCandidates(), run.evaluatedCandidates(),
 					run.rejectedByConstraint(), 0,
 					run.candidates().stream().map(CandidateDto::of).toList(),
-					PlanDto.of(run.candidates(), cardsById),
+					PlanDto.of(run.candidates(), cardsById, run),
 					run.conflicts(), run.minimumRelaxations(),
 					// 저장해 둔 1등 후보의 월별 목표 평가를 그대로 내린다(V17) — 조회 시점에 다시
 					// 계산하지 않으므로 CARD-06 200 응답의 goalEvaluation 과 항상 같은 값이다.
@@ -236,9 +245,15 @@ public class OptimizationResultController {
 			String tradeOff,
 
 			@Schema(description = "이 안을 실행하려면 해야 할 일. 탐색 시점에 저장된 값이며 없으면 빈 배열이다")
-			List<String> actions) {
+			List<String> actions,
+			@Schema(description = "고정된 계산 입력의 CARD-07 승인 자료. 원본 자료가 부족한 과거 결과는 null")
+			PlacementApproval approval) {
 
 		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById) {
+			return of(candidates, cardsById, null);
+		}
+
+		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById, PersistedRun run) {
 			List<PlanDto> plans = new ArrayList<>();
 			for (PersistedCandidate c : candidates) {
 				if (!c.selected()) {
@@ -257,17 +272,35 @@ public class OptimizationResultController {
 				String title = "KEEP_RESERVE".equals(c.perspective()) ? "지키기형 추천" : "최고 매출형 추천";
 				// tradeOff·actions 는 탐색 완료 시점에 저장된 값이다(AI-005, V21). 여기서 만들지
 				// 않는다 — 조회마다 다른 문장이 나오면 감수할 점을 믿을 수 없다.
+				PlacementApproval approval = approval(run, c, cardsById);
 				plans.add(new PlanDto(
 						c.candidateId(), c.perspective(), duplicateAcrossProfiles, c.selectionReason(), c.rankNo(),
-						title, buildChanges(c, cardsById), buildKept(c, cardsById),
-						c.resultPublicId(), buildMetrics(c), c.tradeOff(), c.actions()));
+						title, buildChanges(c, cardsById, approval), buildKept(c, cardsById),
+						c.resultPublicId(), buildMetrics(c), c.tradeOff(), c.actions(), approval));
 			}
 			return plans;
 		}
 
+		private static PlacementApproval approval(PersistedRun run, PersistedCandidate candidate,
+				Map<String, CardSnapshot> cards) {
+			if (run == null || run.frozenInput() == null) return null;
+			var mapper = JsonMapper.builder().build();
+			var input = mapper.readTree(run.frozenInput());
+			// Older searches did not preserve the requested policy and evaluated only one occurrence.
+			if (input.path("placementScheduleVersion").asInt() != 1 || !input.hasNonNull("operatingPolicy")) return null;
+			OperatingPolicy policy = mapper.treeToValue(input.get("operatingPolicy"), OperatingPolicy.class);
+			if (!candidate.perspective().equals(policy.profileType().name())) {
+				if (!"MAX_REVENUE".equals(candidate.perspective())) return null;
+				policy = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, null,
+						policy.basis(), policy.targetMetric(), policy.policyVersion());
+			}
+			return PlacementApproval.of(run.scenarioVersion(), run.twinVersion(), run.engineVersion(),
+					policy, candidate.modifiedConditions(), cards);
+		}
+
 		/** 자동 배치 카드만 대상이다 — {@code modifiedConditions}가 그 카드들의 배정만 담는다. */
 		private static List<Map<String, Object>> buildChanges(
-				PersistedCandidate c, Map<String, CardSnapshot> cardsById) {
+				PersistedCandidate c, Map<String, CardSnapshot> cardsById, PlacementApproval approval) {
 			List<Map<String, Object>> changes = new ArrayList<>();
 			for (Map.Entry<String, String> e : c.modifiedConditions().entrySet()) {
 				CardSnapshot card = cardsById.get(e.getKey());
@@ -279,7 +312,8 @@ public class OptimizationResultController {
 				Map<String, Object> change = new LinkedHashMap<>();
 				change.put("field", "executionMonths");
 				change.put("from", from);
-				change.put("to", List.of(e.getValue()));
+				change.put("to", approval == null ? List.of(e.getValue()) : approval.moves().stream()
+						.filter(move -> move.cardId().equals(e.getKey())).findFirst().orElseThrow().executionMonths());
 				change.put("label", PlanChangeLabels.change(title, e.getValue()));
 				changes.add(change);
 			}

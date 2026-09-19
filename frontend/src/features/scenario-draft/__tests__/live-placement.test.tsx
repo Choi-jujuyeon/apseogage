@@ -63,3 +63,14 @@ it('combined 300/301 prevents effect-save from discarding an unsaved placement',
   expect(edit).not.toHaveBeenCalled()
   expect(screen.getByRole('button',{name:/^동시 광고2026/})).toBeDisabled()
 })
+
+it('requests the selected live recommendation without changing or saving placement', async () => {
+ const recommend=vi.fn(),save=vi.fn()
+ renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[1,1]}} plans={{card_live:{starts:[1],len:1}}}
+ live={{monthly,labels:{card_live:'광고'},locks:{},onSave:save,onRecommend:recommend}} />)
+ await userEvent.click(screen.getByRole('button',{name:/1년 매출이 가장 많아지게/}))
+ expect(recommend).toHaveBeenCalledWith('MAX_REVENUE')
+ expect(save).not.toHaveBeenCalled()
+ const card=screen.getByRole('button',{name:/광고 배치 1회차/});card.focus();await userEvent.keyboard('{ArrowRight}')
+ expect(screen.getByRole('button',{name:/1년 매출이 가장 많아지게/})).toBeDisabled()
+})

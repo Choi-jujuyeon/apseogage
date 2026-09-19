@@ -78,7 +78,18 @@ public final class AutoPlacementSearch {
 			Money storeReserveWish,
 			BigDecimal tolerance,
 			boolean reduced,
-			BooleanSupplier timeBudgetExceeded) {
+			BooleanSupplier timeBudgetExceeded,
+			Map<String, com.ssafy.apseogage.simulation.card.domain.CardSnapshot> scheduleCards) {
+
+		public Input(List<ResolvedCard> fixedCards, Map<String, List<YearMonth>> rankedMonthsByCard,
+				Map<String, List<com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot>> effectsByCard,
+				MonthlyProjectionInput baselineInput, YearMonth latestCoveredMonth, OperatingPolicy policy,
+				List<Money> baselineRevenue, Map<YearMonth, Money> baselineOperatingExpense,
+				Money storeReserveWish, BigDecimal tolerance, boolean reduced, BooleanSupplier timeBudgetExceeded) {
+			this(fixedCards, rankedMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,
+					baselineRevenue, baselineOperatingExpense, storeReserveWish, tolerance, reduced,
+					timeBudgetExceeded, Map.of());
+		}
 
 		public Input {
 			Objects.requireNonNull(policy, "policy");
@@ -179,8 +190,11 @@ public final class AutoPlacementSearch {
 		List<KeepReserveCandidate> keepReserveCandidates = new ArrayList<>();
 		List<MaxRevenueCandidate> maxRevenueCandidates = new ArrayList<>();
 
-		for (Map<String, YearMonth> assignment : RankSumEnumerator.enumerate(input.rankedMonthsByCard())
-				.toList()) {
+		// A repeated pattern may have no start that keeps every occurrence within allowed months.
+		// It is a normal infeasible search, not a malformed single-month enumerator request.
+		List<Map<String, YearMonth>> combinations = input.rankedMonthsByCard().values().stream().anyMatch(List::isEmpty)
+				? List.of() : RankSumEnumerator.enumerate(input.rankedMonthsByCard()).toList();
+		for (Map<String, YearMonth> assignment : combinations) {
 			if (input.timeBudgetExceeded().getAsBoolean()) {
 				searchComplete = false;
 				break;
@@ -192,7 +206,10 @@ public final class AutoPlacementSearch {
 				// title=null — 이 조합의 AUTO_PLACED 배정은 conflicts 생성 대상이 아니다
 				// (그건 input.fixedCards()만 쓴다). CandidateEvaluator도 title을 쓰지 않는다.
 				cards.add(new ResolvedCard(
-						e.getKey(), null, input.effectsByCard().get(e.getKey()), List.of(e.getValue())));
+						e.getKey(), null, input.effectsByCard().get(e.getKey()),
+						input.scheduleCards().containsKey(e.getKey())
+								? PlacementSchedule.at(input.scheduleCards().get(e.getKey()), e.getValue())
+								: List.of(e.getValue())));
 			}
 
 			CandidateEvaluator.CandidateResult result = CandidateEvaluator.evaluate(

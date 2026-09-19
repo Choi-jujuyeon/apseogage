@@ -93,6 +93,33 @@ class CardOpenApiContractTest {
                 "goalEvaluation", "searchEvidence", "scenarioVersion");
     }
 
+    @Test void optimizationDescribesScopedLookupAndSnapshotApprovalWithoutInventingSuccessFields() {
+        var operation = spec.path("paths").path("/api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}").path("get");
+        assertThat(operation.toString()).doesNotContain("JsonNode", "X-User-Id", "X-Business-Id", "X-Store-Id", "X-Internal-Caller");
+        for (String code : new String[]{"200", "400", "401", "404", "503"}) {
+            assertThat(operation.path("responses").has(code)).as(code).isTrue();
+        }
+        assertThat(operation.path("responses").path("404").path("description").asText()).contains("OPTIMIZATION_NOT_FOUND");
+        var result = resolve(operation.path("responses").path("200").path("content").path("application/json").path("schema"));
+        assertThat(result.path("properties").toString()).contains("feasible", "resultState", "evaluatedCandidates", "plans", "conflicts");
+        var plan = resolve(result.path("properties").path("plans").path("items"));
+        var approval = resolve(plan.path("properties").path("approval").path("anyOf").get(0));
+        assertThat(approval.path("required").toString()).contains("source", "operatingPolicy", "moves");
+        var move = resolve(approval.path("properties").path("moves").path("items"));
+        assertThat(move.path("properties").toString()).contains("executionMonths", "allowedMonths", "runDurationMonths", "scheduleMode");
+        assertThat(plan.path("properties").path("tradeOff").toString()).contains("null");
+        assertThat(result.path("properties").has("placements")).isFalse();
+    }
+
+    @Test void simulationCancellationDocumentsPendingAndConfirmedResponses() {
+        var operation=spec.path("paths").path("/api/v1/businesses/{businessId}/jobs/{jobId}/cancel").path("post");
+        for(String code:new String[]{"200","202","400","401","404","409","503"})
+            assertThat(operation.path("responses").has(code)).as(code).isTrue();
+        var body=resolve(operation.path("responses").path("202").path("content").path("application/json").path("schema"));
+        assertThat(body.path("properties").toString()).contains("jobId","cancelRequestedAt","cancelledAt").doesNotContain("JsonNode");
+        assertThat(operation.path("responses").path("409").path("description").asText()).isEqualTo("JOB_ALREADY_FINISHED");
+    }
+
     @Test void timelineAndPreviewDescribeVersionAndBalanceFields() {
         assertThat(request("/timeline", "patch").path("required").toString()).contains("moves", "expectedScenarioVersion");
         assertThat(request("/preview", "post").path("required").toString()).contains("inputVersion").doesNotContain("scenarioVersion", "twinVersion");

@@ -1,5 +1,10 @@
 # 비동기 Job API
 
+2026-09-19 S15P21A308-300 / FE-010 후속: 공개 JOB-01이 소유자·사업장·매장 검증 후
+Simulation OPTIMIZATION Job도 반환한다. 성공 참조는 `resultRef={type:"OPTIMIZATION_RUN",id:"opt_..."}`이다.
+공개 JOB-04는 동일한 소유 검증 후 기존 Simulation 취소 계약을 중계한다. QUEUED는 200/CANCELLED,
+RUNNING은 202/RUNNING 접수이며 JOB-01로 확정 상태를 확인한다. Financial Job 취소로 확대하지 않는다.
+
 2026-09-16 BE-020 후속 사용자 승인: JOB-01/03에 Financial `twin_build_job`의 TWIN_BUILD를
 추가한다. 기존 IMPORT 분기는 유지하며, Simulation 전체 Job 연결 완료를 뜻하지 않는다.
 TWIN 성공의 `resultRef={type:"TWIN",twinVersion:18}`은 공개 버전 번호로 조회한다.

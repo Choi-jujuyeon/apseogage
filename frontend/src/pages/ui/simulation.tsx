@@ -596,7 +596,7 @@ const LFASSET = A;
   /* 3. 기간 정하기 — 고른 카드를 언제 할지 */
   const WHEN_MONTHS = prototypeWindow.SIM_MONTHS;
 
-  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
+  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, allowedMonths = {}, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
     const WHEN_MONTHS = liveMonths || prototypeWindow.SIM_MONTHS;
     const label = n => cardLabels[n] || n;
     const CARDS = picked && picked.length ? picked : liveMonths ? [] : ['직원 채용', '광고비 집행', '커피머신 구매'];
@@ -608,6 +608,7 @@ const LFASSET = A;
         return [n, sp ? { starts: [sp[0]], len: Math.max(1, sp[1] - sp[0] + 1) } : { starts: liveMonths ? [] : [2 + (k % 6)], len: 1 }];
       })));
     const [auto, setAuto] = React.useState(() => Object.fromEntries(CARDS.filter(n => autos && Object.hasOwn(autos, n)).map(n => [n, autos[n]])));
+    const [allowed, setAllowed] = React.useState(() => Object.fromEntries(CARDS.map(n=>[n,allowedMonths[n]?.length ? allowedMonths[n] : [...plan[n].starts]])));
     const maxLen = p => 12 - (p.starts.length ? Math.max.apply(null, p.starts) : 0);
     const endOf = (m, len) => Math.min(11, m + len - 1);
     const toggleStart = (n, m) => setPlan(s2 => {
@@ -620,7 +621,8 @@ const LFASSET = A;
       const p = s2[n];
       return { ...s2, [n]: { ...p, len: Math.max(1, Math.min(maxLen(p), p.len + d)) } };
     });
-    const toggleAuto = n => setAuto(a => ({ ...a, [n]: !a[n] }));
+    const toggleAuto = n => {setAllowed(a=>({...a,[n]:[...new Set([...(a[n]??[]),...plan[n].starts])]}));setAuto(a => ({ ...a, [n]: !a[n] }));};
+    const toggleAllowed = (n,m) => setAllowed(a=>({...a,[n]:a[n]?.includes(m)?a[n].filter(i=>i!==m):[...(a[n]??[]),m].sort((x,y)=>x-y)}));
     const fixed = CARDS.filter(n => !auto[n] && plan[n].starts.length);
     const overlappingCards = fixed.filter(n => executionSchedule({
       startIndexes: plan[n].starts, runDurationMonths: plan[n].len, basisMonths: []
@@ -630,23 +632,24 @@ const LFASSET = A;
       if (!p.starts.length) return [n, [2, 2]];
       return [n, [p.starts[0], endOf(p.starts[p.starts.length - 1], p.len)]];
     }));
-    React.useEffect(() => { onDraftChange?.(span, auto, plan); }, [plan, auto]);
+    React.useEffect(() => { onDraftChange?.(span, auto, plan, allowed); }, [plan, auto, allowed]);
 
     /* 시작 달 — 여러 달을 골라 같은 기간으로 반복할 수 있습니다 */
     const renderStartRail = ({ n, disabled }) => {
       const p = plan[n];
+      const choosingAllowed = !!liveMonths && !!auto[n];
       const covered = mk => p.starts.some(st => mk >= st && mk <= endOf(st, p.len));
       return (
         <span style={{ display: 'flex', flexDirection: 'column', gap: 4, opacity: disabled ? 0.35 : 1 }}>
           <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2 }}>
             {WHEN_MONTHS.map((m, mk) => {
-              const si = p.starts.indexOf(mk);
+              const si = (choosingAllowed ? allowed[n] : p.starts).indexOf(mk);
               const isStart = si > -1;
               const inRange = covered(mk);
               const tooLate = mk + p.len > 12;
               const SHADES = ['#171514', '#4A4441', '#7C746F', '#ADA49D'];
               return (
-                <button type="button" key={m} disabled={disabled || (tooLate && !isStart)} onClick={() => toggleStart(n, mk)} aria-label={m + ' 시작'} style={{
+                <button type="button" key={m} disabled={disabled || (tooLate && !isStart) || (choosingAllowed && p.starts.includes(mk))} onClick={() => choosingAllowed ? toggleAllowed(n,mk) : toggleStart(n, mk)} aria-label={m + (choosingAllowed ? ' 허용 월' : ' 시작')} aria-pressed={isStart} style={{
                   all: 'unset', cursor: disabled || (tooLate && !isStart) ? 'default' : 'pointer', boxSizing: 'border-box',
                   height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: isStart ? SHADES[si % SHADES.length] : inRange ? 'var(--ink-200, #E4E0D8)' : 'var(--ivory-100)',
@@ -700,7 +703,7 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={saving || (liveMonths && CARDS.some(n => !plan[n].starts.length || auto[n]))} onClick={() => onNext && onNext(span, auto, plan)}>카드 배치하러 가기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={saving || (liveMonths && CARDS.some(n => !plan[n].starts.length || (auto[n] && !allowed[n]?.length)))} onClick={() => onNext && onNext(span, auto, plan, allowed)}>카드 배치하러 가기</Button>
           </span>
         </div>
 
@@ -811,10 +814,10 @@ const LFASSET = A;
                   width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line-soft)',
                   position: 'relative'
                 }}>
-                  <span style={{ display: 'block', opacity: off ? 0.32 : 1, pointerEvents: off ? 'none' : 'auto' }}>
-                    {renderStartRail({ n: n, disabled: off })}
+                  <span style={{ display: 'block', opacity: off && !liveMonths ? 0.32 : 1, pointerEvents: off && !liveMonths ? 'none' : 'auto' }}>
+                    {renderStartRail({ n: n, disabled: (off && !liveMonths) || saving })}
                   </span>
-                  {off ? (
+                  {off && !liveMonths ? (
                     <span style={{
                       position: 'absolute', left: 16, right: 0, top: '50%', transform: 'translateY(-50%)',
                       display: 'flex', alignItems: 'center', gap: 7, pointerEvents: 'none'
@@ -836,7 +839,7 @@ const LFASSET = A;
                   width: 150, flex: '0 0 auto', display: 'flex', justifyContent: 'flex-start',
                   paddingLeft: 16, borderLeft: '1px solid var(--line-soft)'
                 }}>
-                  <button type="button" disabled={!!liveMonths} title={liveMonths ? "자동 배치는 아직 연결되지 않았어요. 시작 연월을 직접 선택해 주세요." : undefined} onClick={() => toggleAuto(n)} style={{
+                  <button type="button" disabled={saving || (!!liveMonths && !plan[n].starts.length)} title={liveMonths ? "먼저 회차 시작 달을 정한 뒤 맡기세요. 왼쪽에서 허용 월을 선택하며 기존 회차 간격은 유지해요." : undefined} aria-pressed={off} onClick={() => toggleAuto(n)} style={{
                     all: 'unset', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7
                   }}>
                     <span style={{
@@ -849,7 +852,7 @@ const LFASSET = A;
                     <span style={{
                       font: 'var(--fw-' + (off ? 'bold' : 'regular') + ') var(--fs-xs)/1.4 var(--font-ui)',
                       color: off ? 'var(--text-title)' : 'var(--text-muted)', whiteSpace: 'nowrap'
-                    }}>알아서 정해주세요</span>
+                    }}>{off && liveMonths ? '허용 월에서 추천' : '알아서 정해주세요'}</span>
                   </button>
                 </span>
               </span>
@@ -1142,7 +1145,7 @@ const LFASSET = A;
         (c, st) => Math.max(0, -Math.min.apply(null, c)) * 5000 - c.reduce((s2, v) => s2 + v, 0) + st * 40]
     ];
     const RECS = React.useMemo(() => {
-      if (live) return REC_DEFS.map(([key]) => ({key, why:'추천 배치 준비 중', span: initial()}));
+      if (live) return REC_DEFS.map(([key,why]) => ({key, why:live.onRecommend ? why : '추천 배치 준비 중', span: initial()}));
       const base = initial();
       const WID = Object.fromEntries(CARDS.map(n => [n, prototypeWindow.simRunLen(base, plans, n) - 1]));
       /* 고정한 카드는 지금 자리를 그대로 지킵니다 */
@@ -1671,7 +1674,7 @@ const LFASSET = A;
                   }}>방금 다시 계산했어요</span>
                 ) : (
                   <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {live ? '추천 배치는 아직 준비 중이에요' : '배치를 고치면 바로 다시 계산해요'}
+                    {live ? (live.onRecommend ? '허용한 시작 달 안에서 추천을 확인하고 반영해요' : '추천 배치는 아직 준비 중이에요') : '배치를 고치면 바로 다시 계산해요'}
                   </span>
                 )}
               </span>
@@ -1712,7 +1715,7 @@ const LFASSET = A;
               {RECS.map((r, i) => {
                 const on = recPick === i;
                 return (
-                  <button type="button" key={r.key} disabled={!!live} title={live ? LIVE_REASON : undefined} onClick={() => setRecLoad({ i: i, label: r.label })}
+                  <button type="button" key={r.key} disabled={!!live && (!live.onRecommend || live.busy || live.error || liveDirty)} title={live ? (liveDirty ? '먼저 지금 배치를 저장해 주세요.' : undefined) : undefined} onClick={() => live?.onRecommend ? live.onRecommend(r.key) : setRecLoad({ i: i, label: r.label })}
                     onMouseDown={e => { e.currentTarget.style.transform = 'translateY(2px)'; }}
                     onMouseUp={e => { e.currentTarget.style.transform = 'none'; }}
                     onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
@@ -1735,7 +1738,7 @@ const LFASSET = A;
                       background: on ? 'rgba(255,255,255,.16)' : '#F4F5F7',
                       color: on ? 'var(--white)' : 'var(--text-body)',
                       font: 'var(--fw-bold) 11px/1 var(--font-ui)'
-                    }}>{on ? '적용 중' : '적용'}</span>
+                    }}>{live?.onRecommend ? '추천 확인' : on ? '적용 중' : '적용'}</span>
                   </button>
                 );
               })}

@@ -28,6 +28,41 @@ import org.junit.jupiter.api.Test;
 
 /** {@link OptimizationJobExecutor} — CardSnapshot -&gt; AutoPlacementSearch 조립 (BE-033 Spec §구현범위 1). */
 class OptimizationJobExecutorTest {
+	@Test
+	void fullRunDurationMustFitTheFrozenHorizon() {
+		var card = autoPlacedCard("duration", 1_000_000L, BASE_MONTH.plusMonths(11)).toBuilder()
+				.runDurationMonths(2).build();
+		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
+	}
+	@Test
+	void noFullRepeatedScheduleWithinAllowedMonthsIsInfeasible() {
+		var card = autoPlacedCard("repeat", 1_000_000L, YearMonth.of(2026, 10)).toBuilder()
+				.executionMonths(List.of(
+						new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 9), "AUTO_PLACED", true, null, null, 0, null),
+						new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 11), "AUTO_PLACED", true, null, null, 1, null)))
+				.build();
+		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
+		assertThat(result.rankedCandidates()).isEmpty();
+	}
+	@Test
+	void repeatedExecutionsAreEvaluatedTogetherAndStayWithinAllowedMonths() {
+		var card = autoPlacedCard("repeat", 1_000_000L,
+				YearMonth.of(2026, 10), YearMonth.of(2026, 12)).toBuilder()
+				.executionMonths(List.of(
+						new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 9), "AUTO_PLACED", true, null, null, 0, null),
+						new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 11), "AUTO_PLACED", true, null, null, 1, null)))
+				.build();
+		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+		assertThat(result.rankedCandidates()).hasSize(1);
+		assertThat(result.rankedCandidates().get(0).minimumCashBuffer()).isEqualTo(Money.of(8_000_000L));
+		assertThat(result.rankedCandidates().get(0).assignments()).containsExactly(
+				new PlacementAssignment("repeat", YearMonth.of(2026, 10)));
+	}
 
 	private static final LocalDate BASE = LocalDate.of(2026, 9, 1);
 	private static final YearMonth BASE_MONTH = YearMonth.of(2026, 9);

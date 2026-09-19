@@ -44,6 +44,7 @@ class OperatingProfileServiceTrackBTest {
 	@Autowired private JdbcTemplate jdbc;
 	@Autowired private StubTwinSnapshotPort twins;
 	@Autowired private SimulationJobRepository jobs;
+	@Autowired private com.ssafy.apseogage.simulation.run.application.SimulationJobQuery query;
 
 	@BeforeEach
 	void reset() {
@@ -127,5 +128,11 @@ class OperatingProfileServiceTrackBTest {
 		assertThat(job.getStatus()).isEqualTo(JobStatus.QUEUED);
 		assertThat(job.getJobType()).isEqualTo("OPTIMIZATION");
 		assertThat(job.getRequestedByUserId()).isEqualTo(953L);
+		assertThat(query.findOwned(953L, BUSINESS_ID, accepted.jobId())).isPresent();
+		assertThat(query.findOwned(954L, BUSINESS_ID, accepted.jobId())).isEmpty();
+		assertThat(query.findOwned(953L, BUSINESS_ID + 1, accepted.jobId())).isEmpty();
+		var input = tools.jackson.databind.json.JsonMapper.builder().build().readTree(job.getInput());
+		assertThat(input.at("/operatingPolicy/profileType").asText()).isEqualTo("KEEP_RESERVE");
+		assertThat(input.at("/operatingPolicy/reserveRatio").decimalValue()).isEqualByComparingTo("0.10");
 	}
 }

@@ -466,6 +466,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/jobs/{jobId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job 취소 (JOB-04)
+         * @description Simulation 계열 Job의 사용자 소유·사업장·매장 권한 확인 후 취소한다. RUNNING은 202 접수이며 JOB-01로 실제 중단을 확인한다.
+         */
+        post: operations["cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/held-card-connections": {
         parameters: {
             query?: never;
@@ -1264,6 +1284,26 @@ export interface paths {
             cookie?: never;
         };
         get: operations["list_5"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * OPT-02 탐색 결과 조회
+         * @description 인증된 사업장·매장 범위의 저장된 추천안을 조회한다. 유효 후보가 없어도 200 결과다.
+         */
+        get: operations["optimization"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4225,6 +4265,90 @@ export interface components {
             /** Format: date-time */
             computedAt: string;
         };
+        SimulationJobCancellation: {
+            jobId: string;
+            /** @enum {string} */
+            status: "RUNNING" | "CANCELLED";
+            /** Format: date-time */
+            cancelRequestedAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+        };
+        /** @description Snapshot-based CARD-07 approval payload. Includes full execution rounds; never reconstruct moves from modifiedConditions. */
+        CardOptimizationApproval: {
+            source: components["schemas"]["CardSource"];
+            operatingPolicy: components["schemas"]["CardOperatingPolicy"];
+            moves: components["schemas"]["CardTimelineMove"][];
+        };
+        CardOptimizationCandidate: {
+            candidateId: string;
+            /** Format: int64 */
+            rank: number;
+            selected: boolean;
+            modifiedConditions: {
+                [key: string]: string;
+            };
+        };
+        /** @description Selected candidate. Approval may be absent/null for historical results without sufficient persisted snapshot metadata; such plans cannot be approved. */
+        CardOptimizationPlan: {
+            planId: string;
+            /** @enum {string} */
+            perspective: "KEEP_RESERVE" | "MAX_REVENUE";
+            duplicateAcrossProfiles: boolean;
+            selectionReason?: string | null;
+            /** Format: int64 */
+            rank: number;
+            title: string;
+            changes: {
+                field: string;
+                from: string[];
+                to: string[];
+                label: string;
+            }[];
+            kept: {
+                cardId: string;
+                label: string;
+            }[];
+            simulationResultId?: string | null;
+            metrics: {
+                [key: string]: unknown;
+            };
+            tradeOff?: string | null;
+            actions: string[];
+            approval?: components["schemas"]["CardOptimizationApproval"] | components["schemas"]["CardNull"];
+        };
+        CardOptimizationResult: {
+            optimizationId: string;
+            scenarioId: string;
+            /** Format: int64 */
+            scenarioVersion: number;
+            /** Format: int64 */
+            twinVersion: number;
+            /** @enum {string} */
+            resultState: "OPTIMAL" | "BEST_IN_REDUCED" | "BEST_SO_FAR" | "INFEASIBLE";
+            feasible: boolean;
+            /** Format: int64 */
+            generatedCandidates: number;
+            /** Format: int64 */
+            evaluatedCandidates: number;
+            /** Format: int64 */
+            rejectedByConstraint: number;
+            /** Format: int64 */
+            retryCount: number;
+            candidates: components["schemas"]["CardOptimizationCandidate"][];
+            plans: components["schemas"]["CardOptimizationPlan"][];
+            conflicts: {
+                constraints: string[];
+                reason: string;
+            }[];
+            minimumRelaxations: {
+                constraint: string;
+                suggestedValue: string;
+                expectedEffect: string;
+            }[];
+            goalEvaluation?: components["schemas"]["CardGoalEvaluation"] | components["schemas"]["CardNull"];
+            notice: string;
+        };
         ReconciliationLinkRequest: {
             expectedEventId: string;
             depositEventId: string;
@@ -5698,6 +5822,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportRetryResponse"] | components["schemas"]["TwinAcceptanceResponse"];
+                };
+            };
+        };
+    };
+    cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Simulation Job cancelled */
+            200: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJobCancellation"];
+                };
+            };
+            /** @description Cancellation requested; poll JOB-01 until confirmed */
+            202: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJobCancellation"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description JOB_NOT_FOUND or RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description JOB_ALREADY_FINISHED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -7796,6 +8011,76 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    optimization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                optimizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted search result; INFEASIBLE is a normal result (REVIEW) */
+            200: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardOptimizationResult"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description OPTIMIZATION_NOT_FOUND or RESOURCE_NOT_FOUND (inaccessible scope) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

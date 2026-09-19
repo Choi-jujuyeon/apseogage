@@ -29,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("baseline-e2e")
 class BaselineE2eTest {
     private static final boolean CORE_E2E = Boolean.getBoolean("baseline.e2e.core");
+    private static final boolean RECOMMENDATION_E2E = Boolean.getBoolean("baseline.e2e.recommendation");
     private static final boolean RECOVERY_E2E = Boolean.getBoolean("baseline.e2e.recovery");
     private static final boolean AUTOMATIC_E2E = Boolean.getBoolean("baseline.e2e.automatic");
     private final String systemReadToken = UUID.randomUUID().toString() + UUID.randomUUID();
@@ -65,6 +66,8 @@ class BaselineE2eTest {
             throw new IllegalArgumentException("recoveryE2e requires coreE2e");
         if (AUTOMATIC_E2E && (!CORE_E2E || RECOVERY_E2E))
             throw new IllegalArgumentException("automaticE2e requires coreE2e without recoveryE2e");
+        if (RECOMMENDATION_E2E && (!CORE_E2E || RECOVERY_E2E || AUTOMATIC_E2E))
+            throw new IllegalArgumentException("recommendationE2e requires coreE2e without recoveryE2e/automaticE2e");
         Files.createDirectories(output);
         try (var postgres = new PostgreSQLContainer<>("postgres:17.11")
                     .withDatabaseName("baseline_e2e").withUsername("fixture").withPassword(UUID.randomUUID().toString())
@@ -157,6 +160,8 @@ class BaselineE2eTest {
                 "--apseogage.integration.financial.ssafy.base-url=" + heldCardProvider.baseUrl(),
                 "--apseogage.integration.financial.ssafy.api-key=synthetic-app-key",
                 "--apseogage.integration.account-token-secret=local-held-card-token-secret"));
+        if (RECOMMENDATION_E2E && module.equals("simulation-service"))
+            command.add("--apseogage.optimization.n-target=4");
         var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.resolve(module + ".log").toFile());
         // Allowlist OS plumbing only. Never inherit provider/storage/JWT credentials or .env settings.
         var env = builder.environment(); var inherited = new HashMap<>(env); env.clear();
@@ -945,6 +950,136 @@ class BaselineE2eTest {
         assertThat(preview.path("monthly").size()).isEqualTo(12);
         System.out.println("LIVE_CARD_EDIT_VERIFIED placement=all-occurrences unlock=atomic effectId=preserved toggle=persisted staleWrite=409 previewVersion=6");
         verifyCustomCard(path, base);
+        if (RECOMMENDATION_E2E) {
+            // This owned editing draft has completed its assertions; free the single-draft slot publicly.
+            request("DELETE",path,null,204,"If-Match","\"9\"");
+            verifyRecommendationPlacement(base);
+        }
+    }
+
+    /** FE-010: actual authenticated CARD-06 -> JOB-01/OPT-02 -> CARD-07, with frozen repeated rounds. */
+    private void verifyRecommendationPlacement(YearMonth base) throws Exception {
+        var created = request("POST", scope+"/scenarios", "{\"name\":\"추천 배치 인수\",\"baseTwinVersion\":2,\"horizonMonths\":12}",
+                201, "Idempotency-Key", UUID.randomUUID().toString());
+        String path = scope+"/scenarios/"+created.path("scenarioId").asString();
+        var added = request("POST", path+"/cards", """
+                {"kind":"DECISION","actionType":"ADVERTISING","title":"반복 추천 광고","locked":false,
+                 "scheduleMode":"AUTO_PLACED","runDurationMonths":1,"executionMonths":["%s","%s"],
+                 "allowedMonths":["%s","%s","%s","%s"],"effects":[{
+                 "effectRole":"DIRECT","effectType":"RECURRING_EXPENSE","enabled":true,"inputMode":"DIRECT","value":100,"valueUnit":"KRW",
+                 "direction":"INCREASE","valueOperation":"DELTA","scope":{"type":"STORE"},"changeCause":"COST_CHANGE","costLink":{"driver":"FIXED"},
+                 "periodAnchor":"EACH_EXECUTION","startOffsetMonths":0,"durationMonths":1,"recurrence":"MONTHLY",
+                 "paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},"source":"USER_INPUT","confirmedByUser":true}]}
+                """.formatted(base.plusMonths(1),base.plusMonths(4),base.plusMonths(1),base.plusMonths(2),base.plusMonths(4),base.plusMonths(5)),
+                201,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
+        String cardId = added.path("cardId").asString();
+        request("PATCH",path+"/timeline","""
+                {"expectedScenarioVersion":2,"operatingPolicy":{"profileType":"MAX_REVENUE","reserveRatio":null,
+                 "basis":"BASELINE_REVENUE","targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"},"moves":[]}
+                """,200);
+        var before = request("GET",path,null,200);
+        var policy = json.readTree("""
+                {"profileType":"KEEP_RESERVE","reserveRatio":0.3,"basis":"BASELINE_REVENUE",
+                 "targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}
+                """);
+        var synchronous = request("POST",path+"/operating-profile", recommendationRequest(3, policy),200);
+        assertThat(synchronous.path("operatingPolicy")).isEqualTo(policy);
+        assertThat(synchronous.path("placements").get(0).path("executionMonths").size()).isEqualTo(2);
+        String syncId = synchronous.path("optimizationId").asString();
+        assertThat(syncId).startsWith("opt_");
+        var syncResult = request("GET",scope+"/optimizations/"+syncId,null,200);
+        assertThat(syncResult.path("feasible").asBoolean()).isTrue();
+        assertThat(request("GET",path,null,200)).isEqualTo(before);
+        var syncApproval = recommendationApproval(syncResult, policy, cardId, 3);
+        assertThat(syncApproval.path("source")).isEqualTo(synchronous.path("source"));
+        approveRecommendation(path, syncApproval, 3, cardId);
+
+        // Expand only the permitted months. 12 > the owned test process's N_TARGET=4 forces the Job path.
+        List<String> horizon = java.util.stream.IntStream.range(0,12).mapToObj(i -> base.plusMonths(i).toString()).toList();
+        var approved = request("GET",path,null,200);
+        request("PATCH",path+"/cards/"+cardId,json.writeValueAsString(Map.of("scheduleMode","AUTO_PLACED",
+                "allowedMonths",horizon,"executionMonths",approved.path("cards").get(0).path("executionMonths"),"runDurationMonths",1)),
+                200,"If-Match","4");
+        var asyncBefore = request("GET",path,null,200);
+        var asyncPolicy = (tools.jackson.databind.node.ObjectNode) policy.deepCopy();
+        asyncPolicy.put("reserveRatio",0.4);
+        String key = UUID.randomUUID().toString();
+        String requestBody = recommendationRequest(5, asyncPolicy);
+        var accepted = request("POST",path+"/operating-profile",requestBody,202,"Idempotency-Key",key);
+        String jobId = accepted.path("jobId").asString();
+        assertThat(lastHeaders.firstValue("Location").orElseThrow()).endsWith("/jobs/"+jobId);
+        assertThat(request("POST",path+"/operating-profile",requestBody,200,"Idempotency-Key",key).path("jobId").asString()).isEqualTo(jobId);
+        String asyncId = awaitResult(jobId);
+        assertThat(request("GET","/api/v1/businesses/"+businessPublic+"/jobs/"+jobId,null,200)
+                .path("resultRef").path("type").asString()).isEqualTo("OPTIMIZATION_RUN");
+        var asyncResult = request("GET",scope+"/optimizations/"+asyncId,null,200);
+        assertThat(asyncResult.path("feasible").asBoolean()).isTrue();
+        assertThat(asyncResult.path("evaluatedCandidates").asInt()).isPositive();
+        assertThat(request("GET",path,null,200)).isEqualTo(asyncBefore);
+        assertThat(request("GET",scope+"/optimizations/"+syncId,null,200)).isEqualTo(syncResult);
+        var asyncApproval = recommendationApproval(asyncResult, asyncPolicy, cardId, 5);
+        request("GET",scope.replace(STORE_PUBLIC,"str_wrong")+"/optimizations/"+asyncId,null,404);
+        approveRecommendation(path, asyncApproval, 5, cardId);
+        var preview = request("POST",path+"/preview","{\"inputVersion\":6,\"scenarioVersion\":6,\"twinVersion\":2}",200);
+        assertThat(preview.path("previewStatus").asString()).isEqualTo("READY");
+        assertThat(preview.path("monthly").size()).isEqualTo(12);
+        String jobsPath="/api/v1/businesses/"+businessPublic+"/jobs/";
+        request("POST",jobsPath+jobId+"/cancel","{}",409);
+        // Pause only this owned service's dispatch so cancellation cannot race a tiny candidate search.
+        restartOwned("simulation-service",true);
+        var cancellationDraft=request("GET",path,null,200);
+        var queued=request("POST",path+"/operating-profile",recommendationRequest(6,asyncPolicy),202,
+                "Idempotency-Key",UUID.randomUUID().toString());
+        String cancelledId=queued.path("jobId").asString();
+        assertThat(request("GET",jobsPath+cancelledId,null,200).path("status").asString()).isEqualTo("QUEUED");
+        assertThat(request("POST",jobsPath+cancelledId+"/cancel","{}",200).path("status").asString()).isEqualTo("CANCELLED");
+        request("POST",jobsPath+cancelledId+"/cancel","{}",200);
+        var cancelled=request("GET",jobsPath+cancelledId,null,200);
+        assertThat(cancelled.path("status").asString()).isEqualTo("CANCELLED");
+        assertThat(cancelled.path("resultRef").isNull()).isTrue();
+        assertThat(request("GET",path,null,200)).isEqualTo(cancellationDraft);
+        restartOwned("simulation-service",false);
+        System.out.println("RECOMMENDATION_PUBLIC_VERIFIED sync="+syncId+" async="+asyncId+" job="+jobId
+                +" rounds=2 requestedPolicy=preserved approval=explicit wrongStore=404 previewVersion=6 queuedCancel=200 finishedCancel=409");
+    }
+
+    private String recommendationRequest(long version, JsonNode policy) throws Exception {
+        return json.writeValueAsString(Map.of("operatingPolicy",policy,"autoPlace",true,
+                "expectedScenarioVersion",version,"expectedTwinVersion",2));
+    }
+
+    private JsonNode recommendationApproval(JsonNode result, JsonNode policy, String cardId, long version) {
+        JsonNode selected = null;
+        for (JsonNode plan : result.path("plans")) {
+            if ("KEEP_RESERVE".equals(plan.path("perspective").asString())) selected = plan;
+        }
+        assertThat(selected).as("KEEP_RESERVE selected plan").isNotNull();
+        var approval = selected.path("approval");
+        assertThat(approval.path("operatingPolicy")).isEqualTo(policy);
+        assertThat(approval.path("source").path("scenarioVersion").asLong()).isEqualTo(version);
+        assertThat(approval.path("source").path("twinVersion").asLong()).isEqualTo(2);
+        var move = approval.path("moves").get(0);
+        assertThat(move.path("cardId").asString()).isEqualTo(cardId);
+        assertThat(move.path("executionMonths").size()).isEqualTo(2);
+        assertThat(move.path("runDurationMonths").asInt()).isEqualTo(1);
+        assertThat(java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.parse(move.path("executionMonths").get(0).asString()),
+                YearMonth.parse(move.path("executionMonths").get(1).asString()))).isEqualTo(3);
+        return approval;
+    }
+
+    private void approveRecommendation(String path, JsonNode approval, long version, String cardId) throws Exception {
+        var body = (tools.jackson.databind.node.ObjectNode) approval.deepCopy();
+        body.put("expectedScenarioVersion",version);
+        request("PATCH",path+"/timeline",json.writeValueAsString(body),200);
+        var detail = request("GET",path,null,200);
+        assertThat(detail.path("scenarioVersion").asLong()).isEqualTo(version+1);
+        assertThat(detail.path("operatingPolicy")).isEqualTo(approval.path("operatingPolicy"));
+        var saved = detail.path("cards").get(0);
+        var move = approval.path("moves").get(0);
+        assertThat(saved.path("cardId").asString()).isEqualTo(cardId);
+        for (String field : List.of("executionMonths","allowedMonths","runDurationMonths","scheduleMode"))
+            assertThat(saved.path(field)).as(field).isEqualTo(move.path(field));
+        request("PATCH",path+"/timeline",json.writeValueAsString(body),409);
     }
     /** 302 / FE-012: same payload as direct card form, then existing schedule/effects. */
     private void verifyCustomCard(String path, YearMonth base) throws Exception {
@@ -1136,7 +1271,7 @@ class BaselineE2eTest {
         lastHeaders=response.headers();
         // Success auth bodies contain tokens; never include them in diagnostic failures.
         assertThat(response.statusCode()).as(method+" "+path+" response="+(path.contains("/auth/")?"[auth body withheld]":response.body())).isEqualTo(expected);
-        return json.readTree(response.body());
+        return response.statusCode()==204 ? json.nullNode() : json.readTree(response.body());
     }
     private String base(String module) { return "http://127.0.0.1:"+ports.get(module); }
     private static void loopbackPorts(GenericContainer<?> container) {

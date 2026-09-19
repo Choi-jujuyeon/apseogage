@@ -111,6 +111,8 @@ public enum ErrorCode {
 	/** 미등록·타 사업장 Job (FR-JOB-004). 타 사업장도 403 이 아니라 404 다. */
 	JOB_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"작업을 찾을 수 없습니다."),
+	OPTIMIZATION_NOT_FOUND(HttpStatus.NOT_FOUND,
+			"탐색 결과를 찾을 수 없습니다."),
 	/** 사용자 재시도는 FAILED + retryable=true 에서만 허용된다 (FR-JOB-005). */
 	JOB_NOT_RETRYABLE(HttpStatus.CONFLICT,
 			"다시 시도할 수 없는 작업입니다."),
