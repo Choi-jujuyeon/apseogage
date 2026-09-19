@@ -93,7 +93,7 @@ public class SummaryVerifier {
 
 		for (ExtractedFigure figure : figures) {
 			Map<BigDecimal, String> byValue = allowed.get(figure.unit());
-			if (byValue == null) {
+			if (!figure.valid() || byValue == null) {
 				// 그 단위의 확정 수치가 아예 없다. 근거 없는 숫자다.
 				mismatches++;
 				continue;
@@ -257,7 +257,7 @@ public class SummaryVerifier {
 		List<String> codes = new ArrayList<>();
 		for (ExtractedFigure figure : figures) {
 			Map<BigDecimal, String> byValue = allowed.get(figure.unit());
-			if (byValue == null || byValue.get(normalize(figure.value())) == null) {
+			if (!figure.valid() || byValue == null || byValue.get(normalize(figure.value())) == null) {
 				if (byValue != null) {
 					byValue.values().stream().filter(c -> !codes.contains(c)).forEach(codes::add);
 				}
