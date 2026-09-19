@@ -29,11 +29,15 @@ class RecurringDetectionPipelineTest {
     @Autowired RecurringCandidateDecision decision;
     @Autowired RecurringPatternRepository patterns;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.ssafy.apseogage.financial.transaction.application.TransactionClassificationChange change;
+    @Autowired RecurringCandidateBulkConfirm bulk;
     @MockitoBean TransactionClassificationGateway gateway;
 
     @BeforeEach void clean() {
         jdbc.update("DELETE FROM financial.recurring_pattern_event");
         patterns.deleteAll();
+        jdbc.update("UPDATE financial.cash_flow_event SET owning_change_id=NULL");
+        jdbc.update("DELETE FROM financial.transaction_classification_change");
         jdbc.update("DELETE FROM financial.cash_flow_event");
         jdbc.update("DELETE FROM financial.classification_rule");
         reset(gateway);
@@ -42,6 +46,11 @@ class RecurringDetectionPipelineTest {
             assertThat(patterns.count()).isPositive();
             return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION, 7800, "월 이용료 성격의 지출입니다.");
         });
+    }
+
+    @AfterEach void clearTransactionAuditFixtures() {
+        jdbc.update("UPDATE financial.cash_flow_event SET owning_change_id=NULL");
+        jdbc.update("DELETE FROM financial.transaction_classification_change");
     }
 
     void events(long business, Long store, String merchant, String description, int day) {
@@ -73,6 +82,42 @@ class RecurringDetectionPipelineTest {
         assertThat(patterns.count()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.recurring_pattern_event", Integer.class)).isEqualTo(3);
         verify(gateway, times(1)).suggest(any());
+    }
+
+    @Test void evidenceChangeDuringAiAndLaterDetectionRemainsForIndividualReview() {
+        events(77,42L,"상대방A","월 이용료",5);
+        String eventId = jdbc.queryForList("SELECT public_id FROM financial.cash_flow_event ORDER BY cash_flow_event_id",String.class).getFirst();
+        doAnswer(call -> {
+            markOneTime(eventId,true);
+            return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION,7800,"오래된 근거");
+        }).when(gateway).suggest(any());
+        pipeline.afterCollection(77,42L);
+        String candidateId = patterns.findAll().getFirst().getPublicId();
+        assertThat(patterns.findAll().getFirst().getReviewReason()).isEqualTo(ReviewReason.EVIDENCE_CHANGED);
+        assertThat(patterns.findAll().getFirst().getConfirmedCategory()).isNull();
+        markOneTime(eventId,false);
+        reset(gateway);
+        event(77,42L,"상대방A","월 이용료",9,5,900000);
+        pipeline.afterCollection(77,42L);
+        var row = patterns.findAll().getFirst();
+        assertThat(row.getReviewReason()).isEqualTo(ReviewReason.EVIDENCE_CHANGED);
+        assertThat(row.getOccurrenceCount()).isEqualTo(3);
+        assertThat(row.getCategorySource()).isEqualTo(ClassificationSource.MERCHANT_RULE);
+        assertThatThrownBy(() -> ai.classify(77,42L,candidateId))
+            .isInstanceOf(com.ssafy.apseogage.financial.common.error.BusinessException.class);
+        verifyNoInteractions(gateway);
+        var result = bulk.apply(77,42,"changed-evidence-key",PatternStatus.CONFIRMED,List.of(candidateId));
+        assertThat(result.failedCount()).isEqualTo(1);
+        assertThat(patterns.findAll().getFirst().getPatternStatus()).isEqualTo(PatternStatus.DETECTED);
+        decision.apply(77,42,candidateId,PatternStatus.MODIFIED,RecurringCategory.SUPPLY,500L,null,null);
+        assertThat(patterns.findAll().getFirst().getPatternStatus()).isEqualTo(PatternStatus.MODIFIED);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.recurring_pattern_evidence_change",Integer.class)).isGreaterThanOrEqualTo(2);
+    }
+
+    private void markOneTime(String eventId, boolean value) {
+        change.apply(77,42,1,"evidence-test",eventId,
+            com.ssafy.apseogage.financial.transaction.domain.ApplyScope.THIS_ONLY,
+            new com.ssafy.apseogage.financial.transaction.infrastructure.TransactionClassificationWriter.Decision(null,null,null,null,value),null);
     }
 
     @Test void scopesDetectionAndRejectsNonEvidence() {

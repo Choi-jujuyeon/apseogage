@@ -39,16 +39,17 @@ public class TransactionOpenApiCustomizer implements OpenApiCustomizer {
         enumeration(schemas,"TransactionRule","createdBy",Set.of("USER_INPUT","MERCHANT_RULE"));
         var list=api.getPaths().get(BASE+"/transactions").getGet();
         list.setParameters(pathsOnly(list.getParameters()));
-        for(String key:List.of("from","to","direction","category","status","classification","excluded","keyword","page","size"))list.addParametersItem(query(key));
+        for(String key:List.of("eventId","from","to","direction","category","status","classification","excluded","keyword","page","size"))list.addParametersItem(query(key));
         var rules=api.getPaths().get(BASE+"/classification-rules").getGet();
         rules.setParameters(pathsOnly(rules.getParameters()));for(String key:List.of("page","size"))rules.addParametersItem(query(key));
         var scope=api.getPaths().get(BASE+"/transactions/{transactionId}/classification-scope").getGet();
         scope.setParameters(pathsOnly(scope.getParameters()));scope.addParametersItem(new Parameter().in("query").name("applyScope").required(true).schema(strings(TransactionContract.SCOPES)));
         Schema request=new ObjectSchema().additionalProperties(false).required(List.of("applyScope"));
         request.addProperty("category",strings(TransactionContract.CATEGORIES)).addProperty("excluded",new BooleanSchema())
+            .addProperty("oneTime",new Schema().anyOf(List.of(new BooleanSchema(),new Schema().types(Set.of("null")))))
             .addProperty("excludeReason",strings(TransactionContract.REASONS)).addProperty("applyScope",strings(TransactionContract.SCOPES))
             .addProperty("scopeToken",new StringSchema().maxLength(256)).addProperty("memo",new StringSchema().maxLength(200));
-        request.setDescription("category 또는 excluded 중 하나 필수. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수.");
+        request.setDescription("category, excluded, oneTime 중 하나 필수. oneTime null/생략은 기존 값 유지, true/false는 THIS_ONLY만 허용. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수.");
         schemas.put("TransactionChangeRequest",request);
         api.getPaths().get(BASE+"/transactions/{transactionId}").getPatch().setRequestBody(new RequestBody().required(true)
             .content(new Content().addMediaType("application/json",new MediaType().schema(new Schema().$ref("#/components/schemas/TransactionChangeRequest")))));
@@ -58,6 +59,7 @@ public class TransactionOpenApiCustomizer implements OpenApiCustomizer {
     private static void enumeration(Map<String,Schema> schemas,String name,String field,Set<String> values){Schema schema=schemas.get(name);if(schema==null)return;Schema p=(Schema)schema.getProperties().get(field);if(p==null)return;if(p.getAnyOf()!=null)p=(Schema)p.getAnyOf().get(0);p.setEnum(values.stream().sorted().toList());}
     private static Parameter query(String key){
         Schema value=switch(key){
+            case "eventId" -> new StringSchema().pattern("^cfe_[A-Za-z0-9]{1,64}$").description("정확한 거래 조회. from/to가 모두 없으면 기본 날짜 제한을 적용하지 않는다.");
             case "page" -> new IntegerSchema().minimum(java.math.BigDecimal.ZERO)._default(0);
             case "size" -> new IntegerSchema().minimum(java.math.BigDecimal.ONE).maximum(java.math.BigDecimal.valueOf(100))._default(20);
             case "from","to" -> new StringSchema().format("date");

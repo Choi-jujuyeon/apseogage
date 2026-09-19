@@ -95,6 +95,51 @@ class TransactionClassificationHttpBoundaryTest {
 	}
 
 	// ─────────────────────────────────────────────────────────
+	@Test
+	void oneTimeAloneIsAuditedAndRepeatedRequestIsNoOp() throws Exception {
+		String json = "{\"oneTime\":true,\"applyScope\":\"THIS_ONLY\"}";
+		mvc.perform(classify("cfe_a", json)).andExpect(status().isOk());
+		assertThat(jdbc.sql("SELECT is_one_time FROM financial.cash_flow_event WHERE public_id='cfe_a'").query(Boolean.class).single()).isTrue();
+		assertThat(jdbc.sql("SELECT is_one_time FROM financial.cash_flow_event WHERE public_id='cfe_b'").query(Boolean.class).single()).isFalse();
+		mvc.perform(classify("cfe_a", json)).andExpect(status().isOk());
+		assertThat(changeCount()).isEqualTo(1);
+		assertThat(jdbc.sql("SELECT before_is_one_time FROM financial.transaction_classification_change").query(Boolean.class).single()).isFalse();
+		assertThat(jdbc.sql("SELECT after_is_one_time FROM financial.transaction_classification_change").query(Boolean.class).single()).isTrue();
+		mvc.perform(classify("cfe_a", "{\"category\":\"PAYROLL\",\"oneTime\":null,\"applyScope\":\"THIS_ONLY\"}"))
+				.andExpect(status().isOk());
+		assertThat(jdbc.sql("SELECT is_one_time FROM financial.cash_flow_event WHERE public_id='cfe_a'").query(Boolean.class).single()).isTrue();
+	}
+
+	@Test
+	void oneTimeCannotBeBulkOrAppliedToIncome() throws Exception {
+		mvc.perform(classify("cfe_a", "{\"category\":\"PAYROLL\",\"oneTime\":false,\"applyScope\":\"SAME_MERCHANT\",\"scopeToken\":\""+token("cfe_a")+"\"}"))
+				.andExpect(status().isBadRequest());
+		jdbc.sql("UPDATE financial.cash_flow_event SET direction='IN' WHERE public_id='cfe_a'").update();
+		mvc.perform(classify("cfe_a", "{\"oneTime\":true,\"applyScope\":\"THIS_ONLY\"}"))
+				.andExpect(status().isBadRequest());
+		assertThat(changeCount()).isZero();
+	}
+
+	@Test
+	void oneTimeDecisionInvalidatesPreviewAndSurvivesRuleUndo() throws Exception {
+		String preview = token("cfe_a");
+		mvc.perform(classify("cfe_a", "{\"oneTime\":true,\"applyScope\":\"THIS_ONLY\"}"))
+				.andExpect(status().isOk());
+		mvc.perform(classify("cfe_a", "{\"category\":\"PAYROLL\",\"applyScope\":\"SAME_MERCHANT\",\"scopeToken\":\""+preview+"\"}"))
+				.andExpect(status().isConflict());
+		mvc.perform(classify("cfe_a", "{\"category\":\"PAYROLL\",\"applyScope\":\"SAME_MERCHANT\",\"scopeToken\":\""+token("cfe_a")+"\"}"))
+				.andExpect(status().isOk());
+		String ruleId = jdbc.sql("SELECT public_id FROM financial.classification_rule").query(String.class).single();
+		mvc.perform(classify("cfe_a", "{\"oneTime\":false,\"applyScope\":\"THIS_ONLY\"}"))
+				.andExpect(status().isOk());
+		mvc.perform(delete(REVERT, STORE_ID, ruleId)
+				.header(InternalContextResolver.USER_ID,ACTOR).header(InternalContextResolver.BUSINESS_ID,BUSINESS_ID)
+				.header(InternalContextResolver.STORE_ID,STORE_ID).header(InternalContextResolver.CALLER,"gateway"))
+				.andExpect(status().isOk());
+		assertThat(jdbc.sql("SELECT is_one_time FROM financial.cash_flow_event WHERE public_id='cfe_a'").query(Boolean.class).single()).isFalse();
+		assertThat(categoryOf("cfe_a")).isEqualTo("PAYROLL");
+		assertThat(categoryOf("cfe_b")).isNull();
+	}
 
 	@Nested
 	@DisplayName("③ 제외하지 않는데 제외 사유가 오면 400 — 500 이 아니다")

@@ -9,6 +9,7 @@ import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEntity;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternRepository;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEvidenceReader;
+import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringEvidenceChange;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -30,19 +31,22 @@ public class RecurringCandidateAiClassification {
 	private final TransactionTemplate transactions;
 	private final Clock clock;
 	private final RecurringPatternEvidenceReader evidence;
+	private final RecurringEvidenceChange evidenceChange;
 
 	public RecurringCandidateAiClassification(RecurringPatternRepository patterns,
 			ObjectProvider<TransactionClassificationGateway> gateway,
-			TransactionTemplate transactions, Clock clock, RecurringPatternEvidenceReader evidence) {
+			TransactionTemplate transactions, Clock clock, RecurringPatternEvidenceReader evidence, RecurringEvidenceChange evidenceChange) {
 		this.patterns = patterns;
 		this.gateway = gateway;
 		this.transactions = transactions;
 		this.clock = clock;
 		this.evidence = evidence;
+		this.evidenceChange = evidenceChange;
 	}
 
 	public RecurringPatternEntity classify(long businessId, Long storeId, String candidateId) {
 		RecurringPatternEntity snapshot = findVisible(businessId, storeId, candidateId);
+		if (snapshot.isEvidenceChanged()) throw new BusinessException(ErrorCode.CANDIDATE_ALREADY_PROCESSED);
 		if (snapshot.getCategorySource() == ClassificationSource.AI_INTERPRETED) return snapshot;
 		ensureEligible(snapshot);
 		Instant revision = snapshot.getUpdatedAt();
@@ -57,6 +61,7 @@ public class RecurringCandidateAiClassification {
 		validate(suggestion);
 
 		return transactions.execute(status -> {
+			evidenceChange.lockBusiness(businessId);
 			var currentEvidence = evidence.classificationState(snapshot);
 			RecurringPatternEntity current = patterns.findByPublicIdForUpdate(candidateId, businessId)
 					.filter(row -> visibleFromStore(row, storeId))
@@ -77,7 +82,7 @@ public class RecurringCandidateAiClassification {
 	}
 
 	private static void ensureEligible(RecurringPatternEntity row) {
-		if (row.isProcessed() || row.getConfirmedCategory() != null)
+		if (row.isProcessed() || row.isEvidenceChanged() || row.getConfirmedCategory() != null)
 			throw new BusinessException(ErrorCode.CANDIDATE_ALREADY_PROCESSED);
 		if (row.getCategorySource() != ClassificationSource.MERCHANT_RULE
 				|| row.effectiveCategory() != RecurringCategory.UNCLASSIFIED)
