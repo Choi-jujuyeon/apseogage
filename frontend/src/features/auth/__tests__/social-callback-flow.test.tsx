@@ -96,8 +96,12 @@ describe('카카오 로그인 → PortOne 본인인증', () => {
     atCallback('?code=AC_1&state=st-1')
     await screen.findByText('본인인증을 해주세요')
 
-    const identitiesCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/identities')!
-    expect(new Headers(identitiesCall[1].headers).get('Authorization')).toBe('Bearer social-access')
+    // 제목 렌더링과 AUTH-11 query 실행은 별개다. 요청과 헤더를 함께 기다린다.
+    await waitFor(() => {
+      const identitiesCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/identities')
+      expect(identitiesCall).toBeDefined()
+      expect(new Headers(identitiesCall?.[1]?.headers).get('Authorization')).toBe('Bearer social-access')
+    })
   })
 
   it('이미 본인인증한 계정은 묻지 않고 사업장 등록으로 통과한다', async () => {

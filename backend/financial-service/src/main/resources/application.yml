@@ -129,6 +129,8 @@ springdoc:
 # 같은 위치에 블록을 더해 충돌했다 — YAML 은 같은 키를 두 번 쓸 수 없고,
 # 두 번 쓰면 뒤 블록이 앞 블록을 조용히 덮는다.
 apseogage:
+  automatic-reevaluation:
+    service-token: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:}
   # ── AI Service 연동 ──────────────────────────────────────────
   #
   # 비어 있으면 AiServiceSummaryGenerator 빈을 만들지 않는다.

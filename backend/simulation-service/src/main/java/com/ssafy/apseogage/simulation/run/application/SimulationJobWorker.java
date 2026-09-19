@@ -373,8 +373,13 @@ public class SimulationJobWorker {
 		// 않는다 (Spec §예외상황 "Engine 이 두 축 중 하나만 반환하면 Job 을 FAILED 로 끝낸다").
 		ProjectionInputs projections;
 		try {
-			projections = twins.fetchProjectionInputs(job.getBusinessId(), job.getStoreId(),
-					job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc(), job.getRequestedByUserId());
+			boolean systemReevaluation = "REEVALUATION".equals(job.getJobType())
+					&& "TWIN_UPDATED".equals(job.getTriggerType()) && job.getRequestedByUserId() == null;
+			projections = systemReevaluation
+					? twins.fetchSystemProjectionInputs(job.getBusinessId(), job.getStoreId(),
+							job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc())
+					: twins.fetchProjectionInputs(job.getBusinessId(), job.getStoreId(),
+							job.getTwinVersionNo(), input.minimumReserve(), requestIdFromMdc(), job.getRequestedByUserId());
 		} catch (TwinNotFoundException e) {
 			throw new Failure(JobFailure.SNAPSHOT_NOT_FOUND, e);
 		} catch (TwinUnavailableException e) {

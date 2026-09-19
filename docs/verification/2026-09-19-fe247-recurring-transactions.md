@@ -70,3 +70,19 @@ loopback Financial stub을 사용하므로 Nginx→Gateway→Financial 전체 E2
 추가분은 #302 사용자 카드와 #419 인증 CI 변경이며 Financial migration은 여전히 V30까지다.
 이번 검증은 `e3c080c5` 기반 작업본에 대한 결과다. 원격 갱신·병합을 실행하지 않았으며,
 발행 단계에서 최신 Develop 재확인과 상태/프로토타입 문서 통합 검증이 필요하다.
+
+## 승인된 발행·최신 Develop 통합
+
+사용자가 커밋·푸시 및 최신 Develop 병합·충돌 정리·재검증을 승인했다.
+구현과 검증 문서를 `f2c093d1`에 보존한 뒤 새로 조회한 Develop `d047a4ea`를 통합한다.
+상태·프로토타입 문서 2곳의 추가 기록 충돌을 양쪽 모두 보존해 해결했다.
+내부 Financial 명세는 자동 병합됐고 #289 시스템 인증 계약과 #247 거래 계약이 함께 남는다.
+Financial V31 중복이나 소스 코드 충돌은 없었다. 자동 실행 설정·고정 아키텍처는 변경하지 않는다.
+
+- 프런트 전체: `vitest run --reporter=json` 결과 119개 파일·1,380건 통과, 실패·pending 0.
+- `tsc -b`, `oxlint`, `vite build` 재실행 성공. 기존 경고만 유지한다.
+- 서버 명령: `:financial-service:test :gateway-api:test :simulation-service:test :financial-service:bootJar :gateway-api:bootJar :simulation-service:bootJar`.
+- 서버 결과: 9분 16초 성공. Financial 2,162건·Simulation 1,917건 재실행, Gateway 582건은 변경 없는 성공 결과 재사용. 합계 4,661건 실패·오류·skip 0. 세 bootJar 성공.
+- 기존 테스트의 deprecated API 및 JVM 클래스 공유 경고는 유지되며 새로운 실패는 없다.
+- 푸시 직전 fetch에서 Develop `d047a4ea` 유지 확인. 병합한 내용과 동일하다.
+- 실제 원격 MR 생성·병합·배포·금융망 호출은 이번 발행 범위가 아니다.

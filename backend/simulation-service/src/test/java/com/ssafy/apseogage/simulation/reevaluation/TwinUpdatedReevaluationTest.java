@@ -156,6 +156,75 @@ class TwinUpdatedReevaluationTest {
 				.stream().map(id -> jobs.findByPublicId(id).orElseThrow()).toList();
 	}
 
+	@Test
+	void failedAdmissionRollsBackClaimAndCancellationAndCanBeRedelivered() {
+		twinUpdated(UUID.randomUUID(), 17L);
+		var event = UUID.randomUUID();
+		jdbc.execute("ALTER TABLE simulation.simulation_job ADD CONSTRAINT be041_fault CHECK (twin_version_no <> 18)");
+		try {
+			assertThatThrownBy(() -> twinUpdated(event, 18L)).isInstanceOf(RuntimeException.class);
+			assertThat(processed.count()).isEqualTo(1);
+			assertThat(autoJobs()).singleElement().satisfies(job ->
+					assertThat(job.getStatus()).isEqualTo(JobStatus.QUEUED));
+		} finally {
+			jdbc.execute("ALTER TABLE simulation.simulation_job DROP CONSTRAINT be041_fault");
+		}
+		twinUpdated(event, 18L);
+		assertThat(autoJobs().stream().filter(job -> job.getStatus() == JobStatus.QUEUED))
+				.singleElement().satisfies(job -> assertThat(job.getTwinVersionNo()).isEqualTo(18L));
+		assertThat(processed.count()).isEqualTo(2);
+	}
+
+	@Test
+	void delayedOlderEventDoesNotCreateObsoleteQueuedWork() {
+		twinUpdated(UUID.randomUUID(), 19L);
+		twinUpdated(UUID.randomUUID(), 18L);
+		assertThat(autoJobs()).singleElement().satisfies(job ->
+				assertThat(job.getTwinVersionNo()).isEqualTo(19L));
+	}
+
+	@Test
+	void anotherStoresQueuedVersionIsNeverComparedOrCancelled() {
+		twinUpdated(UUID.randomUUID(), 17L);
+		String foreign = autoJobs().get(0).getPublicId();
+		jdbc.update("UPDATE simulation.simulation_job SET store_id=? WHERE public_id=?", STORE_ID + 1, foreign);
+		twinUpdated(UUID.randomUUID(), 18L);
+		assertThat(jobs.findByPublicId(foreign).orElseThrow().getStatus()).isEqualTo(JobStatus.QUEUED);
+	}
+
+	@Test
+	void switchingActivePlanDoesNotResetTheStoresLatestTwin() {
+		twinUpdated(UUID.randomUUID(), 20L);
+		deactivatePlan();
+		long scenario = jdbc.queryForObject("""
+				INSERT INTO simulation.scenario(business_id,created_by_user_id,name,status,created_at,updated_at,store_id,public_id)
+				VALUES (?,7,'second-active','ACTIVE',now(),now(),?,?) RETURNING scenario_id
+				""", Long.class, BUSINESS_ID, STORE_ID, "scn_" + UUID.randomUUID().toString().replace("-", ""));
+		try {
+			long version = jdbc.queryForObject("""
+					INSERT INTO simulation.scenario_version(scenario_id,base_twin_version_id,version_no,created_at,created_by_user_id,effective_reserve_amount)
+					VALUES (?,1,3,now(),7,?) RETURNING scenario_version_id
+					""", Long.class, scenario, RESERVE);
+			jdbc.update("UPDATE simulation.scenario SET current_version_id=? WHERE scenario_id=?", version, scenario);
+			twinUpdated(UUID.randomUUID(), 19L);
+			assertThat(autoJobs()).singleElement().satisfies(job -> assertThat(job.getTwinVersionNo()).isEqualTo(20L));
+		} finally {
+			jdbc.update("UPDATE simulation.scenario SET status='SAVED' WHERE scenario_id=?", scenario);
+		}
+	}
+
+	@Test
+	void fractionalAndNonPositiveVersionsAreRejectedBeforeClaim() {
+		for (Number invalid : List.of(0L, -1L, new java.math.BigDecimal("18.5"))) {
+			var data = payload(18L, "USER_CORRECTION");
+			data.put("twinVersion", invalid);
+			assertThatThrownBy(() -> reevaluation.onTwinUpdated(
+					envelope(UUID.randomUUID(), EventEnvelope.CURRENT_SCHEMA_VERSION), data))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
+		assertThat(processed.count()).isZero();
+	}
+
 	// ─────────────────────────────────────────────────────────
 
 	@Test

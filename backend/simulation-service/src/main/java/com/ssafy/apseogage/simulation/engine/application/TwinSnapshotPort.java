@@ -24,6 +24,13 @@ import java.util.Map;
  */
 public interface TwinSnapshotPort {
 
+	/** Dedicated service identity; implementations must explicitly opt in. */
+	default ProjectionInputs fetchSystemProjectionInputs(long businessId, long storeId, long twinVersion,
+			Money minimumReserve, String requestId) {
+		throw new IllegalArgumentException("System Twin snapshot reads are not configured");
+	}
+
+
 	/**
 	 * 30일 일별·기준월 포함 12개월 월별 두 축의 입력을 <b>한 번의 조회</b>로 만든다
 	 * (BE-023, Spec 2026-09-10-simulation-result-persistence §구현범위 1).

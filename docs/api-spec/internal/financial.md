@@ -157,7 +157,20 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 
 사용자 실행 Job은 인증된 요청자를 접수 시 `requested_by_user_id`에 고정하고 worker의
 FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자를 유지한다. 사용자 맥락이
-없는 구 Job·자동 재평가에 임의 사용자 ID를 넣지 않는다. 시스템 실행 권한 계약은 별도 확정이 필요하다.
+없는 구 Job에 임의 사용자 ID를 넣지 않는다.
+
+#### 시스템 자동 재평가 읽기 — S15P21A308-289 / BE-041 (2026-09-19 승인)
+
+자동 Consumer가 영속 접수한 `REEVALUATION / TWIN_UPDATED` Job은 사용자 대신 Simulation의
+시스템 자격증명으로 같은 고정 Snapshot을 조회한다. 사용자 FIN-I01 헤더 요구사항은 유지한다.
+
+- `GET /internal/system/twins/{businessId}/stores/{storeId}/versions/{twinVersion}`
+- `Authorization: Bearer <AUTOMATIC_REEVALUATION_SERVICE_TOKEN>` (별도 무작위 32자 이상 비밀값),
+  `X-Internal-Caller: simulation-service`, `X-Request-Id: [A-Za-z0-9_-]{1,64}` 필수.
+- 설정 누락/짧은 토큰/인증 불일치는 401, 양수 범위 밖 입력은 400, 범위 내 Snapshot 없음은 404.
+- 경로의 사업장·매장·버전으로 정확히 조회한다. 사용자 ID·공용 매장·latest·생성/수정 권한은 제공하지 않는다.
+- 응답은 FIN-I01과 동일하다. 불완전한 가정은 그대로 유지한다. 공개 Gateway 경로는 없다.
+- 운영 활성화와 토큰 주입은 별도 배포 절차다. 기존 문서 전체의 REVIEW를 READY로 변경하지 않는다.
 
 ### 2. Response — 200 OK
 

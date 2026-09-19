@@ -1,6 +1,8 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { CustomCardForm } from '@/features/card-library/CustomCardForm'
+import { customAmountDisplay } from '@/features/scenario-draft/customCardInput'
 import { useSession } from '@/features/auth'
 import { CardRecommendationPanel } from './CardRecommendationPanel'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
@@ -190,7 +192,7 @@ const LFASSET = A;
     const catalog = usePublicCardCatalog(userId);
     return <SimPickContent {...props} publicCatalog={catalog} />;
   }
-  function SimPickContent({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, publicCatalog, existingCards = [], recommendationContext = null, recommender, persistenceEnabled = false, saving = false }) {
+  function SimPickContent({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, publicCatalog, existingCards = [], recommendationContext = null, recommender, persistenceEnabled = false, saving = false, onCreateCustom }) {
     const connected = !!publicCatalog;
     const publicPresets = publicCatalog?.isSuccess ? publicCatalog.data : [];
     const publicById = Object.fromEntries(publicPresets.map(p => [p.presetId, p]));
@@ -226,7 +228,7 @@ const LFASSET = A;
     React.useEffect(() => { if (!connected || persistenceEnabled) onDraftChange?.(sel, moneyValues, { mine, chainEdit, recommendationDrafts, confirmedDirectEffects }); }, [sel, moneyValues, mine, chainEdit, recommendationDrafts, confirmedDirectEffects, connected]);
     const MAX = Infinity;
 
-    const MINE_CAT = ['직접 입력', 'pencil', mine];
+    const MINE_CAT = ['직접 입력', 'pencil', connected ? storedCards.filter(card => !card.presetId).map(card => [card.cardId, (customAmountDisplay(card)?.unit || '') + ' —', '', 'pencil']) : mine];
     const meta = Object.fromEntries([...PICK_CATS, MINE_CAT].flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3], preset: connected ? publicById[it[5]] : it[5] ? findCardPreset(it[5]) : null }])));
     /* 화면 계약·Jira 구현 범위의 "전체/6개 카테고리" — 전체 탭은 모든 프리셋을 한 목록으로 */
     const ALL_CATS = [['전체', 'chart', PICK_CATS.flatMap(c => c[2])], ...PICK_CATS, MINE_CAT];
@@ -245,7 +247,7 @@ const LFASSET = A;
       return (schema ? schema.required && schema.valueUnit === 'KRW' : true) && moneyValues[n] == null;
     };
     const missingAmount = sel.filter(needsAmount);
-    const unsupportedPreset = id => { const p = (meta[id] || {}).preset; return !p?.actionType || p.directInputSchema.valueUnit !== 'KRW' || p.directInputSchema.amountBasis === 'UNRESOLVED'; };
+    const unsupportedPreset = id => { if(customAmountDisplay(storedById[id])) return false; const p = (meta[id] || {}).preset; return !p?.actionType || p.directInputSchema.valueUnit !== 'KRW' || p.directInputSchema.amountBasis === 'UNRESOLVED'; };
     const unsupportedSelection = persistenceEnabled && sel.some(unsupportedPreset);
 
     const searching = q.trim().length > 0;
@@ -394,15 +396,19 @@ const LFASSET = A;
                 : cat + ' ' + items.length + '개'}
             </span>
 
-            {cat === '직접 입력' && !searching ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 20, border: '1px solid var(--line-strong)' }}>
+            {(
+              <div style={{ display: cat === '직접 입력' && !searching ? 'flex' : 'none', flexDirection: 'column', gap: 12, padding: 20, border: '1px solid var(--line-strong)' }}>
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>카드 직접 만들기</span>
                   <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {connected ? '직접 카드 저장과 효과 입력은 아직 연결되지 않았어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
+                    {connected && !onCreateCustom ? '계획을 시작하면 직접 만든 카드를 저장할 수 있어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
                   </span>
                 </span>
-                <span style={{ display: 'flex', gap: 8 }}>
+                {connected && onCreateCustom ? <CustomCardForm busy={saving} onCreate={onCreateCustom} onAdded={card => {
+                  const effect = card.effects.find(effect => effect.effectRole === 'DIRECT' && effect.valueUnit === 'KRW');
+                  setSel(values => values.includes(card.cardId) ? values : [...values,card.cardId]);
+                  if(effect?.value != null) setMoneyValues(values => ({...values,[card.cardId]:(customAmountDisplay(card)?.outflow ? -1 : 1)*effect.value/10000}));
+                }} /> : <span style={{ display: 'flex', gap: 8 }}>
                   <input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter') addMine(); }}
                     disabled={connected || !!making}
@@ -415,7 +421,7 @@ const LFASSET = A;
                   <Button variant="primary" size="lg" disabled={connected || !draft.name.trim() || !!making} onClick={addMine}>
                     카드 만들기
                   </Button>
-                </span>
+                </span>}
 
                 {making ? (
                   <span style={{
@@ -438,7 +444,7 @@ const LFASSET = A;
                   </span>
                 ) : null}
               </div>
-            ) : null}
+            )}
 
             <div style={{
               display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))',
@@ -482,7 +488,7 @@ const LFASSET = A;
                         const money = moneyValues[name];
                         const m = meta[name] || {};
                         const schema = m.preset ? m.preset.directInputSchema : { valueUnit: 'KRW', min: 0, max: 1000000000000 };
-                        const publicDisplay = connected && m.preset ? publicPresetDisplay(m.preset) : null;
+                        const publicDisplay = connected ? (m.preset ? publicPresetDisplay(m.preset) : customAmountDisplay(storedById[name])) : null;
                         const editable = connected ? !!publicDisplay?.editable : schema.valueUnit === 'KRW';
                         const outflow = publicDisplay ? publicDisplay.outflow : m.preset ? isCashOutflow(schema) : true;
                         const unit = publicDisplay ? publicDisplay.unit : m.preset ? unitLabelOf(m.preset) : cost.split(' ')[0];

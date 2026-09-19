@@ -5,6 +5,7 @@ import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
 import { placementChanges, type PlacementLayout } from './livePlacementInput'
 import { useRef, useState } from 'react'
+import { parseManWonInput } from '@/shared/lib/money'
 import { twinApi } from '@/features/twin/api'
 import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import type { Baseline } from '@/features/twin/model'
@@ -15,6 +16,8 @@ import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
 import type { TwinScope } from '@/features/twin/model'
 import { useLiveScenario } from './useLiveScenario'
+import type { customCardInput } from './customCardInput'
+import type { EditorCard } from './scenarioEditorApi'
 import { scenarioEditorApi, type EditorScenario } from './scenarioEditorApi'
 import {
   cardCreateInput,
@@ -129,6 +132,18 @@ function ScopedEditor({
   const start = async () => {
     if (simulationReady && (await state.begin())) onGo('sim-pick')
   }
+  const createCustom = async (body: ReturnType<typeof customCardInput>, key: string) => {
+    let created: EditorCard | null = null
+    const ok = await state.save(async (initial, signal) => {
+      const response = await scenarioEditorApi.addCard(scope, initial.scenarioId, initial.etag, body, key, signal)
+      const cardId = (response.data as {cardId?: string})?.cardId
+      if (!cardId) throw Error('저장된 카드 식별자를 확인하지 못했어요.')
+      const latest = await scenarioEditorApi.detail(scope, initial.scenarioId, signal)
+      created = latest.cards.find(card => card.cardId === cardId) ?? null
+      if (!created) throw Error('저장된 카드를 확인하지 못했어요.')
+    })
+    return ok ? created : null
+  }
   const saveCards = async (
     selection: string[],
     values: Record<string, number>,
@@ -163,8 +178,9 @@ function ScopedEditor({
               signal,
             )
           } else if (command.existing) {
-            const value = command.value == null ? NaN : Math.abs(command.value) * 10000
-            if (!Number.isSafeInteger(value)) throw Error('금액을 확인해 주세요.')
+            const parsed = parseManWonInput(command.value == null ? '' : String(Math.abs(command.value)))
+            if (parsed.status !== 'OK') throw Error('금액을 확인해 주세요.')
+            const value = parsed.won
             await scenarioEditorApi.patchCard(
               scope,
               latest.scenarioId,
@@ -287,6 +303,7 @@ function ScopedEditor({
       <prototypeWindow.SimPick
         key={doc.scenarioId}
         persistenceEnabled
+        onCreateCustom={createCustom}
         existingCards={doc.cards}
         saving={state.busy}
         picked={picked}
