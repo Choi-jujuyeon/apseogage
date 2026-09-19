@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { confirmMergedRipples, renderPrototype } from './renderPrototype'
@@ -38,16 +38,19 @@ it('추천이 없어도 비율 직접 입력과 실행 경로가 남는다 (FR-A
   const user = userEvent.setup()
   renderPrototype()
   await confirmMergedRipples(user)
-  await openRipple(user)
+  const dialog = within(await openRipple(user))
 
-  const pct = screen.getByLabelText('매출 효과 비율 (%)')
+  const pct = dialog.getByLabelText('매출 효과 비율 (%)')
   await user.clear(pct)
   await user.type(pct, '9')
   expect(pct).toHaveDisplayValue('9')
 
-  await user.click(screen.getByRole('button', { name: /시뮬레이션에 적용하기/ }))
+  await user.click(dialog.getByRole('button', { name: /시뮬레이션에 적용하기/ }))
   expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled()
-})
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+// CI Job 585249: 여러 카드 확정 → 직접 입력 → 적용까지 15,391ms에 중단됐다.
+// 이 다단계 사용자 흐름만 여유를 둔다. 전역 test/waitFor 제한과 모든 assertion은 유지한다.
+}, 30_000)
 
 it('근거를 확인하지 못했으면 근거 버전을 지어내지 않는다', async () => {
   const user = userEvent.setup()
