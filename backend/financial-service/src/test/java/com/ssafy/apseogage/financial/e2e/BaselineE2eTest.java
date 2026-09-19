@@ -926,6 +926,21 @@ class BaselineE2eTest {
         assertThat(request("GET",scope+"/simulation-results/"+latest,null,200).path("summary").path("endingBalance").asLong()).isEqualTo(expectedEndingBalance);
         request("POST",path+"/activate",null,200);
         assertThat(request("GET",scope+"/scenarios?status=ACTIVE",null,200).path("content").get(0).path("scenarioId").asString()).isEqualTo(scenarioId);
+        var activePage=request("GET",scope+"/scenarios?status=ACTIVE&includeEvaluationSummary=true&includeCardTimeline=true&page=0&size=20",null,200);
+        assertThat(activePage.path("page").path("totalElements").asInt()).isEqualTo(1);
+        var active=activePage.path("content").get(0);
+        var activeReport=request("GET",scope+"/simulation-results/"+active.path("latestReevaluation").path("resultId").asString(),null,200);
+        assertThat(activeReport.path("scenarioId")).isEqualTo(active.path("scenarioId"));
+        assertThat(activeReport.path("basis").path("scenarioVersion")).isEqualTo(active.path("scenarioVersion"));
+        assertThat(activeReport.path("basis").path("twinVersion")).isEqualTo(active.path("latestReevaluation").path("twinVersion"));
+        assertThat(activeReport.path("monthlyRisk").path("minimumMonthEndBalance")).isEqualTo(active.path("latestReevaluation").path("minimumMonthEndBalance"));
+        var reportGap=activeReport.path("monthlyRisk").path("firstCashGapMonth");
+        var summaryGap=active.path("latestReevaluation").path("firstCashGapMonth");
+        assertThat(reportGap.isMissingNode() || reportGap.isNull() ? null : reportGap.asString())
+                .isEqualTo(summaryGap.isNull() ? null : summaryGap.asString());
+        assertThat(active.path("cardTimeline").size()).isPositive();
+        assertThat(activeReport.path("scenarioMonthly").size()).isEqualTo(12);
+        System.out.println("ACTIVE_DASHBOARD_PUBLIC_VERIFIED scenario="+scenarioId+" result="+latest+" months=12 cards="+active.path("cardTimeline").size());
         System.out.println("CORE_SAVED_VERIFIED scenario="+scenarioId+" final="+result+" reevaluated="+latest+" snapshot="+saved.path("snapshotId").asString()+" endingBalance="+expectedEndingBalance);
     }
 

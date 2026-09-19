@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { formatWon, formatWonDelta } from '@/shared/lib/money'
 import { formatManWon } from './format'
 import { createChartMonths, monthLabel } from './model'
-import type { DashboardSnapshot } from './model'
+import type { CashFlowChartData } from './model'
 
 type Props = {
-  data: DashboardSnapshot
+  data: CashFlowChartData
   selectedMonth?: string | null
   onSelectMonth?: (month: string) => void
 }

@@ -1,0 +1,138 @@
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { AppProviders } from '@/app/providers'
+import { queryClient } from '@/app/providers/query-client'
+import { useSession } from '@/features/auth'
+import { useSelectedBusiness } from '@/features/business'
+import { ActivePlanDashboard } from '../ActivePlanDashboard'
+import { page, report } from './active-plan.fixture'
+
+beforeEach(() => {
+  useSession
+    .getState()
+    .signIn(
+      {
+        accessToken: 'test-token',
+        refreshToken: 'test-refresh',
+        user: { userId: 'usr_test', email: null, nickname: '사장님' },
+      },
+      false,
+    )
+  useSelectedBusiness.getState().select('biz_real')
+})
+afterEach(() => {
+  cleanup()
+  queryClient.clear()
+  useSession.getState().clear()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+function stub(
+  read: (url: string) => Promise<Response> = async (url) =>
+    Response.json(url.includes('/scenarios?') ? page() : report()),
+) {
+  const fetcher = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/businesses'))
+      return Promise.resolve(
+        Response.json({
+          content: [
+            {
+              businessId: 'biz_real',
+              primaryStoreId: 'str_real',
+              name: '실제 가게',
+              role: 'OWNER',
+            },
+            {
+              businessId: 'biz_other',
+              primaryStoreId: 'str_other',
+              name: '다른 가게',
+              role: 'OWNER',
+            },
+          ],
+        }),
+      )
+    return read(url)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  return fetcher
+}
+const show = (onHistory = vi.fn()) =>
+  render(
+    <AppProviders>
+      <ActivePlanDashboard onHistory={onHistory} />
+    </AppProviders>,
+  )
+it('renders the actual plan, month-end risk, timeline and stale notice without fake money/completion', async () => {
+  stub()
+  const history = vi.fn()
+  show(history)
+  expect(await screen.findByText('실제 운영 계획')).toBeVisible()
+  expect(screen.getByText(/새 자료가 있어요/)).toBeVisible()
+  expect(screen.getByText('직원 채용')).toBeVisible()
+  expect(screen.getByText('카드별 금액 미제공')).toBeVisible()
+  expect(screen.getByText(/월중 자금 부족/)).toBeVisible()
+  expect(screen.queryByText('실행 완료')).not.toBeInTheDocument()
+  expect(screen.getByRole('img', { name: /비교 보기/ })).toBeVisible()
+  await userEvent.click(screen.getByText('상세 수치와 데이터 기준'))
+  expect(screen.getByText('기준월 순현금흐름')).toBeVisible()
+  expect(screen.getByText('기준월 다음 3개월 누적 순현금')).toBeVisible()
+  expect(screen.getByText('미제공')).toBeVisible()
+  expect(screen.queryByText('이번 달 순현금흐름')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '저장 계획 보기' }))
+  expect(history).toHaveBeenCalledOnce()
+})
+it('distinguishes an empty active plan from failure', async () => {
+  stub(async () => Response.json(page([])))
+  show()
+  expect(await screen.findByText('현재 적용한 계획이 없어요.')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+it('retries errors and never shows old data when a refetch loses access', async () => {
+  let fail = true
+  stub(async (url) =>
+    fail
+      ? Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+      : Response.json(url.includes('/scenarios?') ? page() : report()),
+  )
+  show()
+  expect(await screen.findByRole('alert')).toBeVisible()
+  fail = false
+  await userEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
+  expect(await screen.findByText('실제 운영 계획')).toBeVisible()
+  fail = true
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['active-plan-dashboard'] })
+  })
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByText('실제 운영 계획')).not.toBeInTheDocument()
+})
+it('clears the previous business immediately and ignores its late response', async () => {
+  let finish!: (value: Response) => void
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  const fetcher = stub(async (url) =>
+    url.includes('biz_other') ? Response.json(page([])) : pending,
+  )
+  show()
+  await waitFor(() =>
+    expect(fetcher.mock.calls.some((call) => String(call[0]).includes('/scenarios?'))).toBe(true),
+  )
+  act(() => useSelectedBusiness.getState().select('biz_other'))
+  expect(await screen.findByText('현재 적용한 계획이 없어요.')).toBeVisible()
+  await act(async () => {
+    finish(Response.json(page()))
+    await pending
+  })
+  expect(screen.queryByText('실제 운영 계획')).not.toBeInTheDocument()
+})
+it('does not retain another session plan after logout', async () => {
+  stub()
+  show()
+  expect(await screen.findByText('실제 운영 계획')).toBeVisible()
+  act(() => useSession.getState().clear())
+  expect(await screen.findByText('로그인한 뒤 확인해 주세요.')).toBeVisible()
+  expect(screen.queryByText('실제 운영 계획')).not.toBeInTheDocument()
+})
