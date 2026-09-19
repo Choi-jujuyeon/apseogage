@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { DataSourceGroup } from '@/features/data-sources/DataSourceGroup'
 import { PrototypeAiChat } from '@/features/ai-chat'
 import { BusinessReserveEditor } from '@/features/business/BusinessReserveEditor'
@@ -945,6 +946,10 @@ const NOT_WIRED = {
   prototypeWindow.AiChat = PrototypeAiChat;
 
   prototypeWindow.MyPage = function MyPage({ onBack, onAlerts, onLogout, onAddBusiness }) {
+    const connectionCache = useQueryClient();
+    const [connection, setConnection] = React.useState(null);
+    const [connectionNotice, setConnectionNotice] = React.useState('');
+    const sessionToken = useSession(s => s.accessToken);
     const notificationSettings = useAlertPreferences();
     const changeConsent = (field) => {
       const saved = notificationSettings.query.data;
@@ -970,6 +975,22 @@ const NOT_WIRED = {
     const selectedId = useSelectedBusiness(s => s.businessId);
     const selectShop = useSelectedBusiness(s => s.select);
     const current = (shops || []).find(b => b.businessId === selectedId) || null;
+    const manageConnection = (stage, sourceId) => {
+      if (current && !businesses.isError && sessionToken) setConnection({ stage, sourceId, businessId: selectedId, userId: me?.userId, token: sessionToken });
+    };
+    const closeConnection = (notice) => {
+      setConnection(null);
+      setConnectionNotice(typeof notice === 'string' ? notice : '');
+      void connectionCache.invalidateQueries({ queryKey: ['data-sources', me?.userId, selectedId] });
+      void connectionCache.invalidateQueries({ queryKey: ['data-source', me?.userId, selectedId] });
+    };
+    React.useEffect(() => { setConnection(null); setConnectionNotice(''); }, [selectedId, me?.userId, sessionToken]);
+    React.useEffect(() => {
+      const clear = () => { setConnection(null); setConnectionNotice(''); };
+      const business = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) clear(); });
+      const session = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || !next.accessToken) clear(); });
+      return () => { business(); session(); };
+    }, []);
     /* 업종·최소 유지 잔액은 목록에 없다 — 선택한 사업장만 BIZ-02 로 읽는다 */
     const detail = useBusinessDetail(current ? selectedId : null);
     const industry = (INDUSTRY_LABELS.find(i => i.value === detail.data?.industry) || {}).label || null;
@@ -1086,7 +1107,9 @@ const NOT_WIRED = {
     );
 
     return (
-      <prototypeWindow.Page gap={26} bodyStyle={{ paddingTop: 26 }} header={<>
+      connection && current && !businesses.isError && connection.businessId === selectedId && connection.userId === me?.userId && connection.token === sessionToken
+      ? <prototypeWindow.ConnectScreen live stage={connection.stage} manage={{ sourceId: connection.sourceId, onClose: closeConnection }} onNext={closeConnection} />
+      : <prototypeWindow.Page gap={26} bodyStyle={{ paddingTop: 26 }} header={<>
         <prototypeWindow.Wordmark size={26} />
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onBack} style={{
@@ -1180,15 +1203,16 @@ const NOT_WIRED = {
               </span>
               <Head title="보유 카드" note="승인·청구는 현금 출금이나 정산 매출이 아니에요." />
               <span role="group" aria-label="보유 카드" style={{ display: 'flex', flexDirection: 'column' }}>
-                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="held-cards" renderLine={props => <Line {...props} />} />
+                {connectionNotice ? <span role="status">{connectionNotice}</span> : null}
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="held-cards" renderLine={props => <Line {...props} />} onManage={manageConnection} />
               </span>
             </span>
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="계좌" note="잔액과 입출금 내역만 읽어요. 돈을 옮기는 권한은 없어요."
-                right={<Button variant="secondary" size="sm" disabled>계좌 추가</Button>} />
+                right={<Button variant="secondary" size="sm" disabled={!current || businesses.isError || !sessionToken} onClick={() => manageConnection('bank')}>계좌 추가</Button>} />
               <span role="group" aria-label="계좌" style={{ display: 'flex', flexDirection: 'column' }}>
-                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="accounts" renderLine={props => <Line {...props} />} />
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="accounts" renderLine={props => <Line {...props} />} onManage={manageConnection} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>

@@ -82,8 +82,9 @@ describe('카카오 로그인 → PortOne 본인인증', () => {
     expect(screen.queryByRole('button', { name: '나중에 할게요' })).not.toBeInTheDocument()
 
     // AUTH-04 로 세션을 먼저 열고, 그 토큰으로 AUTH-11 을 읽는다.
-    const urls = fetchMock.mock.calls.map(([url]) => url as string)
-    expect(urls).toEqual(['/api/v1/auth/social/login', '/api/v1/auth/identities'])
+    // 화면 제목은 query effect보다 먼저 나타날 수 있으므로 실제 요청까지 기다린다.
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url as string))
+      .toEqual(['/api/v1/auth/social/login', '/api/v1/auth/identities']))
     expect(useSession.getState().accessToken).toBe('social-access')
     expect(window.location.hash).toBe('#verify')
   })

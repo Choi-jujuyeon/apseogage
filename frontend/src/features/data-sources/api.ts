@@ -4,7 +4,14 @@ import { apiFetch } from '@/shared/api'
 /** DS-01/03 projection from the Financial contract; validate before showing server data. */
 const dataSourceSchema = z.object({
   dataSourceId: z.string().min(1),
-  type: z.enum(['BANK_ACCOUNT', 'POS', 'CARD_SETTLEMENT', 'DELIVERY_SETTLEMENT', 'LOAN', 'HELD_CARD']),
+  type: z.enum([
+    'BANK_ACCOUNT',
+    'POS',
+    'CARD_SETTLEMENT',
+    'DELIVERY_SETTLEMENT',
+    'LOAN',
+    'HELD_CARD',
+  ]),
   status: z.enum(['CONNECTING', 'CONNECTED', 'PARTIAL', 'FAILED', 'DISCONNECTED']),
   adapterMode: z.enum(['REAL', 'MOCK', 'FILE']),
   seedVersion: z.string().nullish(),
@@ -32,6 +39,24 @@ const dataSourceSchema = z.object({
 export type DataSource = z.infer<typeof dataSourceSchema>
 const listSchema = z.object({ sources: z.array(dataSourceSchema) })
 export const dataSourceApi = {
+  sync: async (
+    businessId: string,
+    sourceId: string,
+    syncType: 'INITIAL' | 'INCREMENTAL',
+    key: string,
+  ) =>
+    z
+      .object({
+        jobId: z.string().min(1),
+        status: z.enum(['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']),
+      })
+      .parse(
+        await apiFetch<unknown>(`/businesses/${encodeURIComponent(businessId)}/sync-jobs`, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': key },
+          body: JSON.stringify({ syncType, dataSourceIds: [sourceId] }),
+        }),
+      ),
   disconnect: async (businessId: string, sourceId: string) => {
     const result = z
       .object({
