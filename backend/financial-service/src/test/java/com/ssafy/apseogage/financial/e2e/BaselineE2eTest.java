@@ -29,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("baseline-e2e")
 class BaselineE2eTest {
     private static final boolean CORE_E2E = Boolean.getBoolean("baseline.e2e.core");
+    private static final boolean ANOMALY_E2E = Boolean.getBoolean("baseline.e2e.anomaly");
     private static final boolean RECOMMENDATION_E2E = Boolean.getBoolean("baseline.e2e.recommendation");
     private static final boolean RECOVERY_E2E = Boolean.getBoolean("baseline.e2e.recovery");
     private static final boolean AUTOMATIC_E2E = Boolean.getBoolean("baseline.e2e.automatic");
@@ -58,6 +59,7 @@ class BaselineE2eTest {
     private static final String LOCAL_BUCKET = "held-card-local-imports";
 
     @Test void authenticatedApprovalFlowsThroughKafkaAndEngineAndPreservesFrozenEvidence() throws Exception {
+        if (ANOMALY_E2E && !CORE_E2E) throw new IllegalArgumentException("anomalyE2e requires coreE2e");
         if (HELD_CARD_E2E && (CORE_E2E || RECOVERY_E2E || SEED_ACCEPTANCE))
             throw new IllegalArgumentException("heldCardE2e must run separately from other modes");
         if (CORE_E2E && SEED_ACCEPTANCE)
@@ -900,8 +902,51 @@ class BaselineE2eTest {
         assertThat(Files.readAllLines(output.resolve("simulation-service.log"))).anySatisfy(line ->
                 assertThat(line).contains("req-core354", "jobId="+jobId, "실행 시작"));
         verifyLiveCardEditing(frozenBaseMonth);
+        if (ANOMALY_E2E) verifyAnomalyAlerts();
         System.out.println("CORE_TRACE_VERIFIED requestId=req-core354 job="+jobId);
         System.out.println("CORE_PUBLIC_VERIFIED draft="+created.path("scenarioId").asString()+" scenarioVersion=3 twinVersion=2 job="+jobId+" result="+done.path("resultRef").path("id").asString());
+    }
+
+    /** 290/BE-045: real source -> public Twin Job -> Outbox/Kafka -> public receipt. */
+    private void verifyAnomalyAlerts() throws Exception {
+        String businessPath = "/api/v1/businesses/" + businessPublic;
+        request("PUT", businessPath + "/notification-preferences",
+                "{\"autoReevaluationEnabled\":false,\"inAppAlertEnabled\":true,\"pushEnabled\":false}", 200);
+        LocalDate day = LocalDate.now(KST).minusDays(1);
+        String cause = null;
+        for (int i = 0; i <= 10; i++) {
+            String id = "cfe_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
+            if (i == 0) cause = id;
+            jdbc.update("""
+              INSERT INTO financial.cash_flow_event(business_id,store_id,event_type,direction,amount,flow_status,occurred_at,
+                category,source_type,affects_cash_balance,is_excluded,is_one_time,classification_source,user_confirmed,
+                review_status,public_id,created_at,updated_at)
+              VALUES(?,?,'BANK_TRANSACTION','OUT',?,'OBSERVED',?,'OTHER','BANK',true,false,false,'USER',true,'CONFIRMED',?,now(),now())
+              """, business, store, i == 0 ? 100000 : 30000, day.minusDays(i).atStartOfDay(KST).toOffsetDateTime(), id);
+        }
+        long version = buildSeedTwin("CLASSIFICATION_CHANGED");
+        String sourceId = cause;
+        String listPath = businessPath + "/alerts?type=LARGE_EXPENSE";
+        await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofMillis(700)).untilAsserted(() ->
+                assertThat(request("GET", listPath, null, 200).path("content").size()).isEqualTo(1));
+        var list = request("GET", listPath, null, 200);
+        String alertId = list.path("content").get(0).path("alertId").asString();
+        var detail = request("GET", businessPath + "/alerts/" + alertId, null, 200);
+        assertThat(detail.path("causeEventIds").toString()).contains(sourceId);
+        assertThat(detail.path("currentValue").path("amount").asLong()).isEqualTo(100000);
+        assertThat(detail.path("previousValue").path("amount").asLong()).isEqualTo(30000);
+        assertThat(detail.path("twinVersion").asLong()).isEqualTo(version);
+        assertThat(detail.path("detector").path("sampleCount").asInt()).isGreaterThanOrEqualTo(10);
+        buildSeedTwin("CLASSIFICATION_CHANGED");
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                """
+                SELECT count(*) FROM financial.outbox_event o
+                WHERE o.business_id=? AND o.event_type='ANOMALY_DETECTED'
+                  AND NOT EXISTS(SELECT 1 FROM notification.processed_event p WHERE p.event_id=o.event_id AND p.processing_mode='LIVE')
+                """,
+                Long.class, business)).isZero());
+        assertThat(request("GET", listPath, null, 200).path("content").size()).isEqualTo(1);
+        System.out.println("ANOMALY_PUBLIC_VERIFIED type=LARGE_EXPENSE twin="+version+" evidence=30000:100000 autoConsent=false receipt=1");
     }
 
     /** 300/FE-010 and 301/FE-011 public persistence, optimistic locking and preview contract. */

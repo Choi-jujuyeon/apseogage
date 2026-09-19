@@ -117,7 +117,7 @@ class ConsumerIntegrationTest {
 	private static EventEnvelope anomaly(UUID eventId, int schemaVersion) {
 		return new EventEnvelope(eventId, Topics.ANOMALY_DETECTED, schemaVersion,
 				Instant.parse("2026-03-02T00:00:00Z"), BUSINESS_ID,
-				Map.of("storeId", 42, "severity", "WARNING"));
+				com.ssafy.apseogage.notification.alert.AnomalyPostingTest.payload(tools.jackson.databind.json.JsonMapper.builder().build(),"G",42));
 	}
 
 	@Test

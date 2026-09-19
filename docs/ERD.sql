@@ -1173,6 +1173,9 @@ CREATE TABLE financial.anomaly_detection (
   anomaly_detection_policy_id BIGINT NULL,
   twin_version_id BIGINT NULL,
   store_id BIGINT NULL,
+  public_id VARCHAR(40) NULL,
+  scope_key VARCHAR(160) NULL,
+  payload_snapshot JSONB NULL,
   CONSTRAINT anomaly_detection_pk PRIMARY KEY (anomaly_detection_id)
 );
 
@@ -2188,16 +2191,16 @@ COMMENT ON COLUMN financial.cash_flow_event.event_metadata IS 'FR-DATA-006 POS �
 COMMENT ON COLUMN financial.cash_flow_event.review_status IS 'NONE / NEEDS_REVIEW / REVIEWED - 기획서 §71 reviewStatus. FR-NORM-009 미분류 보존';
 COMMENT ON COLUMN financial.cash_flow_event.store_id IS '논리 FK -> core.STORE. 매장 귀속 현금흐름은 store_id. 대출 원리금·세금처럼 사업자 공용 항목은 NULL';
 COMMENT ON COLUMN financial.cash_flow_event.public_id IS 'API 공개 식별자 (cfe_ULID). 내부 PK 는 노출하지 않는다';
-COMMENT ON TABLE financial.anomaly_detection_policy IS 'REVIEW; 소유 서비스 스키마: financial';
-COMMENT ON COLUMN financial.anomaly_detection_policy.alert_type IS 'SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / SCENARIO_SAFETY_MARGIN_DROPPED / SCENARIO_NEW_CASH_GAP';
+COMMENT ON TABLE financial.anomaly_detection_policy IS 'Financial 소유 탐지 운영 정책; anomaly-1.0 승인 범위, 사용자 편집 API 없음';
+COMMENT ON COLUMN financial.anomaly_detection_policy.alert_type IS 'anomaly-1.0: SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / LARGE_EXPENSE / FORECAST_DEVIATION; 기존 시나리오 정책 값은 보존';
 COMMENT ON COLUMN financial.anomaly_detection_policy.detector_version IS '기획서 §24 detectorVersion';
 COMMENT ON COLUMN financial.anomaly_detection_policy.baseline_window IS '기획서 §24 baselineWindow. 예 RECENT_4W_SAME_WEEKDAY';
 COMMENT ON COLUMN financial.anomaly_detection_policy.minimum_samples IS '기획서 §24 minimumSamples';
-COMMENT ON COLUMN financial.anomaly_detection_policy.warning_threshold IS 'FR-ALERT-010 기본 임계값을 운영 설정으로 관리. 초기값 매출 -15%, 재료비 비중 +3%p, 정산 지연 +1일, 고정비 +5%, 활성 계획 잔여 현금 -30%';
-COMMENT ON COLUMN financial.anomaly_detection_policy.threshold_unit IS 'PERCENT / PERCENT_POINT / DAY / AMOUNT - 지표마다 단위가 다르다';
-COMMENT ON COLUMN financial.anomaly_detection_policy.exception_rule IS '기획서 §24 exceptionRule. 예 휴무일·공휴일·비정상 영업일 제외';
-COMMENT ON COLUMN financial.anomaly_detection_policy.cooldown_hours IS 'FR-ALERT-005 기본 24시간 Cooldown. FR-ALERT-008 사용자별 편집 가능';
-COMMENT ON COLUMN financial.anomaly_detection_policy.is_user_edited IS 'FR-ALERT-008 사용자 편집 여부. 변경 이력은 AUDIT_LOG(action=THRESHOLD_CHANGED)';
+COMMENT ON COLUMN financial.anomaly_detection_policy.warning_threshold IS 'anomaly-1.0: 매출 -0.15, 비중 차이 0.03, 지연 1, 대사 차이 0, 고정비 0.05, 큰 지출 중앙값 배수 3, 예측 하방 편차 크기 0.30. 큰 지출 10만원 하한 병행';
+COMMENT ON COLUMN financial.anomaly_detection_policy.threshold_unit IS 'anomaly-1.0: RATIO / DAYS / KRW; RATIO 의미는 유형별 상대율·비중 차이·배수로 구분';
+COMMENT ON COLUMN financial.anomaly_detection_policy.exception_rule IS '기존 정책 메타데이터. anomaly-1.0 실제 제외 설명은 동결 payload_snapshot.detector.exceptionRule에도 보존';
+COMMENT ON COLUMN financial.anomaly_detection_policy.cooldown_hours IS '기본값 24; 실제 수신 Cooldown은 Notification의 user/business/store/type/scopeKey 게시 이력으로 24시간 적용. 사용자 편집 미지원';
+COMMENT ON COLUMN financial.anomaly_detection_policy.is_user_edited IS '기존 사용자 편집 표시. anomaly-1.0 기본 false; 운영 변경은 anomaly_policy_history 트리거로 기록';
 COMMENT ON COLUMN financial.anomaly_detection_policy.business_id IS '논리 FK -> core.BUSINESS';
 COMMENT ON COLUMN financial.anomaly_detection_policy.store_id IS '논리 FK -> core.STORE. NULL 이면 사업자 기본 정책, store_id 가 있으면 매장별 오버라이드';
 COMMENT ON TABLE financial.annual_financial_input IS 'REVIEW; 소유 서비스 스키마: financial';
@@ -2223,15 +2226,15 @@ COMMENT ON COLUMN core.app_user.email IS '소셜 제공자 또는 로컬 가입 
 COMMENT ON COLUMN core.app_user.public_id IS 'API 공개 식별자 (usr_ULID). 내부 PK 는 노출하지 않는다';
 COMMENT ON COLUMN core.app_user.sessions_invalidated_at IS '세션 무효화 이력 시각. Access 허용 판정은 session_version 사용';
 COMMENT ON COLUMN core.app_user.session_version IS 'BE-040: 모든 세션 무효화 시 증가. JWT sv 및 AUTH-I17과 비교, 0 이상';
-COMMENT ON TABLE financial.anomaly_detection IS 'REVIEW; 소유 서비스 스키마: financial';
+COMMENT ON TABLE financial.anomaly_detection IS 'Financial 소유 탐지 기록; anomaly-1.0 동결 payload와 Outbox를 Twin 트랜잭션에서 저장';
 COMMENT ON COLUMN financial.anomaly_detection.severity IS 'INFO / WARNING / CRITICAL';
 COMMENT ON COLUMN financial.anomaly_detection.detector_version IS '재현성. 프로토타입 같은 조건이면 언제든 같은 결과가 나와요';
-COMMENT ON COLUMN financial.anomaly_detection.baseline_value IS '프로토타입 기준 평균 145만원';
-COMMENT ON COLUMN financial.anomaly_detection.current_value IS '프로토타입 이번 월요일 112만원';
-COMMENT ON COLUMN financial.anomaly_detection.change_rate IS '프로토타입 변화율 -22.8 퍼센트';
+COMMENT ON COLUMN financial.anomaly_detection.baseline_value IS '기존 nullable 금액 열. 신규 동결 금액·비율·일수의 정본은 payload_snapshot이며 누락을 0으로 채우지 않음';
+COMMENT ON COLUMN financial.anomaly_detection.current_value IS '기존 nullable 금액 열. 신규 현재 값은 payload_snapshot의 단위와 함께 보존';
+COMMENT ON COLUMN financial.anomaly_detection.change_rate IS '기존 nullable 변화율 열. 신규 원천의 changeRate는 payload_snapshot에 보존';
 COMMENT ON COLUMN financial.anomaly_detection.threshold_applied IS '판정에 사용한 임계값';
-COMMENT ON COLUMN financial.anomaly_detection.sample_count IS '프로토타입 최소 표본 3회';
-COMMENT ON COLUMN financial.anomaly_detection.baseline_window IS '프로토타입 기준 구간 최근 4주 동일 요일';
+COMMENT ON COLUMN financial.anomaly_detection.sample_count IS '실제 유효 표본 수; 최소 표본은 적용 정책 및 payload_snapshot.detector에 보존';
+COMMENT ON COLUMN financial.anomaly_detection.baseline_window IS '탐지 유형별 적용 비교 기간 식별자';
 COMMENT ON COLUMN financial.anomaly_detection.cash_impact_amount IS 'FR-TWIN-021 이상 변화의 현금 영향. BR-043 Rule·분석 결과로 계산하고 AI 설명과 구분한다';
 COMMENT ON COLUMN financial.anomaly_detection.is_persistent IS 'FR-TWIN-021 지속성 여부. 일시적 변동과 구분한다';
 COMMENT ON COLUMN financial.anomaly_detection.handling_status IS 'DETECTED / ACKNOWLEDGED / NORMAL / APPLIED_TO_SCENARIO - 요구사항 §9.1 이상 변화 처리. FR-TWIN-021 정상 처리 이력은 보존된다';
@@ -2859,3 +2862,35 @@ ALTER TABLE financial.recurring_pattern ADD CONSTRAINT recurring_pattern_review_
   CHECK(needs_review = (review_reason IS NOT NULL));
 COMMENT ON COLUMN financial.recurring_pattern.review_reason IS
   'EVIDENCE_CHANGED requires explicit review after a linked transaction one-time change; no automatic AI/detection confirmation.';
+
+-- Financial V32 / S15P21A308-290 approved anomaly persistence.
+CREATE UNIQUE INDEX anomaly_public_id_uq ON financial.anomaly_detection(public_id) WHERE public_id IS NOT NULL;
+CREATE UNIQUE INDEX anomaly_version_subject_uq ON financial.anomaly_detection(twin_version_id,alert_type,scope_key,detector_version)
+ WHERE scope_key IS NOT NULL;
+CREATE UNIQUE INDEX anomaly_managed_policy_uq ON financial.anomaly_detection_policy(business_id,store_id,alert_type,detector_version)
+ WHERE detector_version='anomaly-1.0' AND store_id IS NOT NULL;
+CREATE TABLE financial.anomaly_policy_history (
+ history_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ policy_id BIGINT NOT NULL,
+ before_value JSONB,
+ after_value JSONB NOT NULL,
+ changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+ operator_id TEXT NOT NULL DEFAULT current_user
+);
+CREATE FUNCTION financial.audit_anomaly_policy() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  INSERT INTO financial.anomaly_policy_history(policy_id,after_value) VALUES(NEW.anomaly_detection_policy_id,to_jsonb(NEW));
+ ELSIF to_jsonb(OLD) IS DISTINCT FROM to_jsonb(NEW) THEN
+  INSERT INTO financial.anomaly_policy_history(policy_id,before_value,after_value)
+   VALUES(NEW.anomaly_detection_policy_id,to_jsonb(OLD),to_jsonb(NEW));
+ END IF;
+ RETURN NEW;
+END; $$;
+CREATE TRIGGER anomaly_policy_audit AFTER INSERT OR UPDATE ON financial.anomaly_detection_policy
+ FOR EACH ROW EXECUTE FUNCTION financial.audit_anomaly_policy();
+
+COMMENT ON COLUMN financial.anomaly_detection.public_id IS 'ano_ + ULID; 외부 이벤트의 anomalyId';
+COMMENT ON COLUMN financial.anomaly_detection.scope_key IS '매장 내 안정적 비식별 규칙 대상; 유형/버전/정책과 함께 유일';
+COMMENT ON COLUMN financial.anomaly_detection.payload_snapshot IS 'ANOMALY_DETECTED schemaVersion 1의 원천 수치·단위·표본·적용 규칙 동결 본문';
+COMMENT ON TABLE financial.anomaly_policy_history IS 'Financial 탐지 정책 INSERT/UPDATE의 전후 JSON 및 DB operator 기록; 다른 서비스가 직접 조회하지 않음';
