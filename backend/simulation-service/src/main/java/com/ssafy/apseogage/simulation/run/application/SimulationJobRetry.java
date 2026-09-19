@@ -79,16 +79,10 @@ public class SimulationJobRetry {
 		String requestHash = retryHash(original);
 
 		// 같은 키로 이미 만들어진 재시도 Job 이 있으면 그것으로 수렴한다 (중복 클릭).
-		var existing = repository.findByBusinessIdAndOperationScopeAndIdempotencyKey(
-				businessId, original.getOperationScope(), idempotencyKey);
+		var existing = intake.findExistingRetry(
+				businessId, original.getOperationScope(), idempotencyKey, requestHash);
 		if (existing.isPresent()) {
-			if (!requestHash.equals(existing.get().getRequestHash())) {
-				throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
-			}
-			SimulationJob reused = existing.get();
-			return new IntakeResult(reused.getPublicId(), reused.getJobType(),
-					reused.getStatus(), reused.getScenarioVersionNo(),
-					reused.getTwinVersionNo(), reused.getRequestedAt(), true, null);
+			return existing.get();
 		}
 
 		// 멱등 판정 뒤에 상태를 본다 — 같은 키 재요청이 "이미 재시도됐다" 로 409 가 되면 안 된다.

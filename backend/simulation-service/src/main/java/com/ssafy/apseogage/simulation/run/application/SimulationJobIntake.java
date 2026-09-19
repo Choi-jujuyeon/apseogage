@@ -287,6 +287,13 @@ public class SimulationJobIntake {
 				.flatMap(mapping -> repository.findById(mapping.getCanonicalJobId()));
 	}
 
+	/** Retry aliases survive the canonical job's completion; older retries only stored their first key. */
+	Optional<IntakeResult> findExistingRetry(long businessId, String scope, String key, String requestHash) {
+		return findByKey(businessId, scope, key)
+				.or(() -> repository.findByBusinessIdAndOperationScopeAndIdempotencyKey(businessId, scope, key))
+				.map(existing -> asExisting(existing, requestHash));
+	}
+
 	/**
 	 * 카드 실행 조건을 검사하고, 위반이 있으면 Job 을 만들지 않고 거부한다(BE-034 §구현범위 1,
 	 * FR-SCN-023, 요구사항 정의서 #work-be-034). {@code baseMonth}는 이 접수 시각의 달로
@@ -451,9 +458,9 @@ public class SimulationJobIntake {
 	 */
 	IntakeResult resolveExisting(long businessId, String operationScope,
 			String idempotencyKey, String requestHash) {
-		Optional<SimulationJob> byKey = findByKey(businessId, operationScope, idempotencyKey);
+		Optional<IntakeResult> byKey = findExistingRetry(businessId, operationScope, idempotencyKey, requestHash);
 		if (byKey.isPresent()) {
-			return asExisting(byKey.get(), requestHash);
+			return byKey.get();
 		}
 
 		SimulationJob winner = repository
