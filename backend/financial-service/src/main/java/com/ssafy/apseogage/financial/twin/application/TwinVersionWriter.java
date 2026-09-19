@@ -72,6 +72,7 @@ public class TwinVersionWriter {
 	private final TwinInputStateReader inputs;
 	private final TwinAssumptionRepository assumptions;
 	private final OutboxAppender outbox;
+	private final com.ssafy.apseogage.financial.anomaly.application.AnomalyDetectionService anomalies;
 	private final TransactionTemplate transaction;
 	private static final Set<String> REASONS = Set.of("INITIAL_SYNC", "INCREMENTAL_SYNC",
 			"RECONCILIATION", "USER_CORRECTION", "ASSUMPTION_CHANGE");
@@ -79,7 +80,8 @@ public class TwinVersionWriter {
 	public TwinVersionWriter(TwinRepository twins, CashBalanceReader cash, DebtBalanceReader debt,
 			TwinCoverageReader coverage, Clock clock, TwinInputStateReader inputs,
 			OutboxAppender outbox, PlatformTransactionManager transactions, TwinBaselineWriter baseline,
-			TwinAssumptionRepository assumptions) {
+			TwinAssumptionRepository assumptions, com.ssafy.apseogage.financial.anomaly.application.AnomalyDetectionService anomalies) {
+		this.anomalies = anomalies;
 		this.twins = twins;
 		this.cash = cash;
 		this.debt = debt;
@@ -228,6 +230,7 @@ public class TwinVersionWriter {
 		if(approval!=null) assumptions.insert(twinVersionId,approval);
 		baseline.create(twinVersionId, scope, now, reason, balance.total(), balance.hasNoAccount(),approval,context,newlyApproved);
 		twins.recordInput(twinVersionId, approval==null?input:inputs.withApproved(input,approval.assumptionVersion()), reason);
+		anomalies.capture(scope, twinVersionId, versionNo, now);
 		if (!scope.isShared()) {
 			var payload=new java.util.LinkedHashMap<String,Object>();
 			payload.put("storeId",scope.storeId());payload.put("twinVersion",versionNo);payload.put("changeReason",reason);

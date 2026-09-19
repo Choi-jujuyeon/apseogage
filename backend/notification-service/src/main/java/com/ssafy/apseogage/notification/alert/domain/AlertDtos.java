@@ -27,7 +27,13 @@ public final class AlertDtos {
     public record DetailSnapshot(Metrics previousValue,Metrics currentValue,
         @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal changeRate,List<String> causeEventIds,
         RelatedRef relatedRef,Object detector,List<Evidence> evidence,Long twinVersion,
-        List<RiskPolicy.Change> changes,AppliedRule appliedRule) {}
+        List<RiskPolicy.Change> changes,AppliedRule appliedRule,
+        Amount anomalyPreviousValue,Amount anomalyCurrentValue,String scopeKey) {
+        public DetailSnapshot(Metrics previousValue,Metrics currentValue,BigDecimal changeRate,List<String> causeEventIds,
+            RelatedRef relatedRef,Object detector,List<Evidence> evidence,Long twinVersion,List<RiskPolicy.Change> changes,AppliedRule appliedRule) {
+            this(previousValue,currentValue,changeRate,causeEventIds,relatedRef,detector,evidence,twinVersion,changes,appliedRule,null,null,null);
+        }
+    }
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Alert(String alertId,String type,String severity,String title,String body,
         @JsonInclude(JsonInclude.Include.NON_NULL) Amount previousValue,

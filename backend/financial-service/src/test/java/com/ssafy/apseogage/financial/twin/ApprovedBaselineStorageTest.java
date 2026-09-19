@@ -21,6 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 @Import({PostgresTestSupport.class,RedisTestSupport.class})
 class ApprovedBaselineStorageTest {
+    @Autowired com.ssafy.apseogage.financial.anomaly.application.AnomalyDetectionService anomalies;
     @Autowired TwinVersionWriter writer;
     @Autowired TwinAssumptionService service;
     @Autowired TwinBaselineRepository baselines;
@@ -126,7 +127,7 @@ class ApprovedBaselineStorageTest {
     @Test void nextMonthInheritanceBecomesPartialWithoutExtendingApprovalButNewSaveRejectsExpiredPeriod() {
         var s=scope();seed(s);writer.create(s,"INITIAL_SYNC");service.save(s,7,1,UUID.randomUUID(),100,ready(),"approve");
         var next=Clock.fixed(clock.instant().atZone(ZoneId.of("Asia/Seoul")).plusMonths(1).toInstant(),ZoneOffset.UTC);
-        var nextWriter=new TwinVersionWriter(twinRepository,cashReader,debtReader,coverageReader,next,inputReader,outbox,transactions,baselineWriter,approvalRepository);
+        var nextWriter=new TwinVersionWriter(twinRepository,cashReader,debtReader,coverageReader,next,inputReader,outbox,transactions,baselineWriter,approvalRepository,anomalies);
         var inherited=nextWriter.create(s,"USER_CORRECTION",UUID.randomUUID(),new TwinCaptureContext(9,"later",999));
         var frozen=snapshots.find(s.businessId(),s.storeId(),inherited.versionNo()).orElseThrow();
         assertThat(frozen.approvedBaseline().readiness().monthly()).isFalse();
@@ -183,7 +184,7 @@ class ApprovedBaselineStorageTest {
         var selected=new ApprovedBaselineAssumptions(1,a.effectiveFrom(),a.effectiveTo(),a.revenue(),List.of(overdue),a.receipts(),List.of(),a.confirmations(),123L);
         var monthEnd=Clock.fixed(a.effectiveFrom().withDayOfMonth(YearMonth.from(a.effectiveFrom()).lengthOfMonth())
                 .atTime(12,0).atZone(ZoneId.of("Asia/Seoul")).toInstant(),ZoneOffset.UTC);
-        var monthEndWriter=new TwinVersionWriter(twinRepository,cashReader,debtReader,coverageReader,monthEnd,inputReader,outbox,transactions,baselineWriter,approvalRepository);
+        var monthEndWriter=new TwinVersionWriter(twinRepository,cashReader,debtReader,coverageReader,monthEnd,inputReader,outbox,transactions,baselineWriter,approvalRepository,anomalies);
         var saved=new TwinAssumptionService(monthEndWriter).save(s,7,1,UUID.randomUUID(),999,selected,"overdue");
         assertThat(saved.readiness().monthly()).isFalse();
         var snapshot=snapshots.find(s.businessId(),s.storeId(),saved.twinVersion()).orElseThrow();
@@ -217,7 +218,7 @@ class ApprovedBaselineStorageTest {
         record PaymentCase(String name,PaymentState state,int day,int offset,int startMonth,boolean partial,Long fixed) {}
         var a=ready();var base=YearMonth.from(a.effectiveFrom());
         var endClock=Clock.fixed(base.atEndOfMonth().atTime(12,0).atZone(ZoneId.of("Asia/Seoul")).toInstant(),ZoneOffset.UTC);
-        var endWriter=new TwinVersionWriter(twinRepository,cashReader,debtReader,coverageReader,endClock,inputReader,outbox,transactions,baselineWriter,approvalRepository);
+        var endWriter=new TwinVersionWriter(twinRepository,cashReader,debtReader,coverageReader,endClock,inputReader,outbox,transactions,baselineWriter,approvalRepository,anomalies);
         var cases=List.of(new PaymentCase("month-end",PaymentState.PENDING,31,0,0,false,2000L),
                 new PaymentCase("paid",PaymentState.PAID,31,0,0,false,0L),
                 new PaymentCase("unknown",PaymentState.UNKNOWN,31,0,0,false,null),
