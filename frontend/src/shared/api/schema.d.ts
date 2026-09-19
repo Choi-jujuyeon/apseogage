@@ -1760,6 +1760,18 @@ export interface components {
              * @enum {boolean}
              */
             pushEnabled: false;
+            /** @description Partial alert type patch; omitted keys retain their saved values. Omission preserves all settings. */
+            typeSettings?: {
+                SALES_DROP?: boolean;
+                MATERIAL_COST_RATIO_SPIKE?: boolean;
+                SETTLEMENT_AMOUNT_MISMATCH?: boolean;
+                SETTLEMENT_DELAY?: boolean;
+                RECURRING_COST_CHANGED?: boolean;
+                SCENARIO_SAFETY_MARGIN_DROPPED?: boolean;
+                LARGE_EXPENSE?: boolean;
+                FORECAST_DEVIATION?: boolean;
+                SCENARIO_RISK_CHANGED?: boolean;
+            };
         };
         NotificationPreferenceUpdate: {
             autoReevaluationEnabled: boolean;
@@ -1771,6 +1783,18 @@ export interface components {
             updatedAt: string | null;
             /** @enum {string} */
             appliedFrom: "NEXT_DETECTION";
+            /** @description All nine saved alert types. May be omitted by an older service during a rolling upgrade. */
+            typeSettings?: {
+                SALES_DROP: boolean;
+                MATERIAL_COST_RATIO_SPIKE: boolean;
+                SETTLEMENT_AMOUNT_MISMATCH: boolean;
+                SETTLEMENT_DELAY: boolean;
+                RECURRING_COST_CHANGED: boolean;
+                SCENARIO_SAFETY_MARGIN_DROPPED: boolean;
+                LARGE_EXPENSE: boolean;
+                FORECAST_DEVIATION: boolean;
+                SCENARIO_RISK_CHANGED: boolean;
+            };
         };
         NotificationThresholds: {
             salesDropWarning: number;
@@ -3563,6 +3587,18 @@ export interface components {
             thresholds: components["schemas"]["NotificationThresholds"];
             /** Format: date-time */
             updatedAt: string | null;
+            /** @description All nine saved alert types. May be omitted by an older service during a rolling upgrade. */
+            typeSettings?: {
+                SALES_DROP: boolean;
+                MATERIAL_COST_RATIO_SPIKE: boolean;
+                SETTLEMENT_AMOUNT_MISMATCH: boolean;
+                SETTLEMENT_DELAY: boolean;
+                RECURRING_COST_CHANGED: boolean;
+                SCENARIO_SAFETY_MARGIN_DROPPED: boolean;
+                LARGE_EXPENSE: boolean;
+                FORECAST_DEVIATION: boolean;
+                SCENARIO_RISK_CHANGED: boolean;
+            };
         };
         /** @description Financial IMPORT Job only. Other Job owners are not routed by this implementation. */
         ImportJobResponse: {

@@ -181,7 +181,7 @@ describe('데이터 소스 조회와 미지원 변경', () => {
 })
 
 describe('알림 동의 조회 실패와 미지원 기능', () => {
-  it('유형별 토글은 비활성이고 미지원 사유가 읽힌다 (FR-ALERT-007)', async () => {
+  it('설정을 받지 못한 유형별 토글은 비활성이다 (FR-ALERT-007)', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
     at('/#mypage')
@@ -189,8 +189,7 @@ describe('알림 동의 조회 실패와 미지원 기능', () => {
 
     const toggle = await screen.findByRole('switch', { name: '현금이 부족해질 것 같을 때' })
     expect(toggle).toBeDisabled()
-    // 알림 유형 구획과 쿨다운 줄 양쪽에 사유가 붙는다
-    expect(screen.getAllByText(/유형별.*설정.*지원하지 않아요/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/유형 선택은 전체 수신 동의/)).toBeInTheDocument()
   })
 
   it('조회에 실패하면 누른다고 켜지지 않는다 — 가짜 저장 성공을 만들지 않는다', async () => {
@@ -239,5 +238,9 @@ describe('계정 탭의 남은 데모 숫자', () => {
     expect(screen.queryByText('3,182건')).not.toBeInTheDocument()
     expect(screen.queryByText('박OO')).not.toBeInTheDocument()
     expect(screen.queryByText(/2025\.09\.01/)).not.toBeInTheDocument()
+    expect(screen.queryByText('자료 내려받기')).not.toBeInTheDocument()
+    expect(screen.queryByText('들어온 기록')).not.toBeInTheDocument()
+    expect(screen.queryByText('사람 초대')).not.toBeInTheDocument()
+    expect(screen.queryByText('함께 쓰는 사람 초대')).not.toBeInTheDocument()
   })
 })

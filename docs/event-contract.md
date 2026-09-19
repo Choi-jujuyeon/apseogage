@@ -453,3 +453,6 @@ FR-JOB-003·004·006, NFR-003·007·020의 영속 멱등성과 기존 Job 반환
 # 2026-09-18 보유 카드 수집 적용 범위
 
 사용자 승인 보유 카드 저장 구현은 기존 Financial SYNC 접수·Outbox·lease Worker를 재사용한다. 신규 Topic/이벤트/서비스를 만들지 않는다. HELD_CARD_FETCH는 sync_job의 진행 단계이며 도메인 이벤트가 아니다. 저장 완료만으로 Twin 갱신·Simulation 재평가를 발행하지 않는다. [HC 계약](api-spec/endpoints/held-card.md). HTTP 상태는 REVIEW이며 DB·공유 환경 인수 여부와 구분한다.
+
+### 2026-09-19 · 437 / FE-022-1 수신 유형 선택
+이벤트 봉투·Topic·schemaVersion은 변경하지 않는다. Notification은 SCENARIO_RISK_CHANGED 소비 시 사용자·사업장별 전체 동의와 type_settings를 동일 행 잠금으로 다시 확인한다. 유형이 꺼져 있으면 새 receipt를 생성하지 않으며 처리된 원천과 기존 이력은 보존한다. Simulation의 자동 계산 자체를 중단하지 않는다.

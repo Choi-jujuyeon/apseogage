@@ -186,6 +186,14 @@ class OpenApiSpecTest {
         assertThat(schemas.path("NotificationPreferenceRequest").path("additionalProperties").asBoolean(true)).isFalse();
         assertThat(schemas.path("NotificationPreferenceUpdate").path("required").toString()).contains("appliedFrom","updatedAt");
         for(String name:new String[]{"NotificationPreferenceRequest","NotificationPreferences","NotificationPreferenceUpdate"}) {
+            var settings=schemas.path(name).path("properties").path("typeSettings");
+            assertThat(settings.path("type").asText()).isEqualTo("object");
+            assertThat(settings.path("additionalProperties").asBoolean(true)).isFalse();
+            assertThat(settings.path("properties").size()).isEqualTo(9);
+            for(var type:com.ssafy.apseogage.gateway.notification.NotificationResponses.AlertType.values())
+                assertThat(settings.path("properties").path(type.name()).path("type").asText()).isEqualTo("boolean");
+            assertThat(schemas.path(name).path("required").toString()).doesNotContain("typeSettings");
+            assertThat(settings.path("required").size()).isEqualTo(name.equals("NotificationPreferenceRequest")?0:9);
             var allowed=schemas.path(name).path("properties").path("pushEnabled").path("enum");
             assertThat(allowed.get(0).isBoolean()).as("Boolean enums must never generate string literal types").isTrue();
             assertThat(allowed.get(0).booleanValue()).isFalse();

@@ -52,7 +52,7 @@ public class RiskAlertPosting {
         Long alert=null;
         // Same row locks as preference PUT; consent is rechecked after waiting for a withdrawal.
         for(var recipient:repository.lockConsents(event.businessId())) {
-            if(!recipient.auto() || !recipient.inApp()) continue;
+            if(!recipient.auto() || !recipient.inApp() || !recipient.typeSettings().get("SCENARIO_RISK_CHANGED")) continue;
             Instant now=clock.instant();
             Instant last=repository.lastPosted(recipient.userId(),event.businessId(),"SCENARIO_RISK_CHANGED",source.scenarioId());
             if(last!=null && now.isBefore(last.plus(Duration.ofMinutes(policy.thresholds().cooldownMinutes())))) continue;

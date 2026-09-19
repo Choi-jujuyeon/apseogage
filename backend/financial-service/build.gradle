@@ -45,6 +45,7 @@ tasks.register('baselineE2e', Test) {
 	}
 	systemProperty 'baseline.e2e.core', providers.gradleProperty('coreE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.recommendation', providers.gradleProperty('recommendationE2e').getOrElse('false')
+	systemProperty 'baseline.e2e.alertTypes', providers.gradleProperty('alertTypesE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.recovery', providers.gradleProperty('recoveryE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.automatic', providers.gradleProperty('automaticE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.seedAcceptance', providers.gradleProperty('seedPublicAcceptance').getOrElse('false')

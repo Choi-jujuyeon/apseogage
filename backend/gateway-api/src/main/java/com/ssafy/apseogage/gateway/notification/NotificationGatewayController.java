@@ -81,10 +81,21 @@ public class NotificationGatewayController {
     @PutMapping(value="/notification-preferences",consumes=MediaType.APPLICATION_JSON_VALUE)
     public PreferenceUpdate updatePreferences(@PathVariable String businessId,@Parameter(hidden=true) @RequestBody JsonNode body,
         @Parameter(hidden=true) HttpServletRequest request) {
-        Scope scope=scope(request,businessId);query(request,Set.of());body(body,Set.of("autoReevaluationEnabled","inAppAlertEnabled","pushEnabled"));
+        Scope scope=scope(request,businessId);query(request,Set.of());body(body,Set.of("autoReevaluationEnabled","inAppAlertEnabled","pushEnabled","typeSettings"));
         boolean auto=bool(body,"autoReevaluationEnabled"),inApp=bool(body,"inAppAlertEnabled");
         if(body.has("pushEnabled") && bool(body,"pushEnabled")) throw invalid();
-        return client.updatePreferences(scope,new PreferenceRequest(auto,inApp,false));
+        Map<AlertType,Boolean> types=null;
+        if(body.has("typeSettings")) {
+            JsonNode settings=body.get("typeSettings");
+            if(!settings.isObject()) throw invalid();
+            types=new LinkedHashMap<>();
+            for(String key:settings.propertyNames()) {
+                AlertType type;
+                try { type=AlertType.valueOf(key); } catch(IllegalArgumentException ex) { throw invalid(); }
+                types.put(type,bool(settings,key));
+            }
+        }
+        return client.updatePreferences(scope,new PreferenceRequest(auto,inApp,false,types));
     }
     private Scope scope(HttpServletRequest request,String businessId) {
         var permissions=context.permissions(request);long userId=GatewayUserContext.requireInternalUserId(permissions);

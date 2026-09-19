@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.notification.alert.infrastructure;
 
 import com.ssafy.apseogage.notification.alert.domain.AlertDtos.*;
+import com.ssafy.apseogage.notification.alert.domain.AlertTypes;
 import com.ssafy.apseogage.notification.common.error.BusinessException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,7 +21,7 @@ public class AlertRepository {
         this.jdbc=jdbc;
         this.json=json.rebuild().changeDefaultPropertyInclusion(v->com.fasterxml.jackson.annotation.JsonInclude.Value.construct(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS,com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)).build();
     }
-    public record Consent(long userId,boolean auto,boolean inApp,Instant updatedAt) {}
+    public record Consent(long userId,boolean auto,boolean inApp,Instant updatedAt,Map<String,Boolean> typeSettings) {}
     public record Row(long id,String publicId,String type,String severity,String title,String body,
         String dedup,boolean read,Instant createdAt,DetailSnapshot snapshot) {
         private Amount amount(Metrics metrics) { return metrics.minimumMonthEndBalance()==null?null:new Amount("최저 월말 잔액",metrics.minimumMonthEndBalance()); }
@@ -38,10 +39,11 @@ public class AlertRepository {
     }
     public Consent consent(long user,long business) {
         var rows=jdbc.query("SELECT * FROM notification.notification_preference WHERE user_id=? AND business_id=?",this::consentRow,user,business);
-        return rows.isEmpty()?new Consent(user,false,false,null):rows.getFirst();
+        return rows.isEmpty()?new Consent(user,false,false,null,AlertTypes.effective(Map.of())):rows.getFirst();
     }
     private Consent consentRow(ResultSet rs,int row) throws SQLException {
-        return new Consent(rs.getLong("user_id"),rs.getBoolean("auto_reevaluation_enabled"),rs.getBoolean("in_app_notification_enabled"),rs.getTimestamp("updated_at").toInstant());
+        Map<String,Boolean> overrides=json.readValue(rs.getString("type_settings"),new tools.jackson.core.type.TypeReference<Map<String,Boolean>>() {});
+        return new Consent(rs.getLong("user_id"),rs.getBoolean("auto_reevaluation_enabled"),rs.getBoolean("in_app_notification_enabled"),rs.getTimestamp("updated_at").toInstant(),AlertTypes.effective(overrides));
     }
     public record LockedConsent(Consent consent,boolean created) {}
     public LockedConsent lockOrCreateConsent(long user,long business,Instant now) {
@@ -51,9 +53,9 @@ public class AlertRepository {
             """,user,business,Timestamp.from(now),Timestamp.from(now))==1;
         return new LockedConsent(jdbc.queryForObject("SELECT * FROM notification.notification_preference WHERE user_id=? AND business_id=? FOR UPDATE",this::consentRow,user,business),created);
     }
-    public void updateConsent(long user,long business,boolean auto,boolean inApp,Instant now) {
-        jdbc.update("UPDATE notification.notification_preference SET auto_reevaluation_enabled=?,in_app_notification_enabled=?,push_notification_enabled=false,updated_at=? WHERE user_id=? AND business_id=?",
-            auto,inApp,Timestamp.from(now),user,business);
+    public void updateConsent(long user,long business,boolean auto,boolean inApp,Map<String,Boolean> types,Instant now) {
+        jdbc.update("UPDATE notification.notification_preference SET auto_reevaluation_enabled=?,in_app_notification_enabled=?,push_notification_enabled=false,type_settings=?::jsonb,updated_at=? WHERE user_id=? AND business_id=?",
+            auto,inApp,json.writeValueAsString(types),Timestamp.from(now),user,business);
     }
     /** Includes false rows: FOR UPDATE rechecks consent after a concurrent withdrawal commits. */
     public List<Consent> lockConsents(long business) {

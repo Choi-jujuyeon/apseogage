@@ -143,6 +143,44 @@ class PostingConsistencyTest {
         assertThatThrownBy(()->jdbc.update("DELETE FROM notification.notification_policy_history WHERE version=?",version)).isInstanceOf(org.springframework.dao.DataAccessException.class);
         assertThatThrownBy(()->jdbc.update("UPDATE notification.notification_history SET action='MUTATED'")).isInstanceOf(org.springframework.dao.DataAccessException.class);
     }
+    @Test void typeWithdrawalHoldingPreferenceLockPreventsWaitingEventFromPosting() throws Exception {
+        operations.updatePreferences(7,31,true,true);
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()) {
+            var locked=new CountDownLatch(1); var release=new CountDownLatch(1);
+            var withdraw=executor.submit(()->new TransactionTemplate(txManager).execute(s->{
+                operations.updatePreferences(7,31,true,true,Map.of("SCENARIO_RISK_CHANGED",false)); locked.countDown();
+                try { if(!release.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("timeout"); } catch(InterruptedException e) { throw new RuntimeException(e); }
+                return true;
+            }));
+            assertThat(locked.await(5,TimeUnit.SECONDS)).isTrue();
+            var posting=executor.submit(()->processor.process(event(1)));
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).until(()->
+                jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%notification.notification_preference%'",Long.class)>0);
+            release.countDown(); withdraw.get(10,TimeUnit.SECONDS); posting.get(10,TimeUnit.SECONDS);
+        }
+        assertThat(receipts()).isZero();
+        operations.updatePreferences(7,31,true,true,Map.of("SCENARIO_RISK_CHANGED",true));
+        processor.process(event(1)); assertThat(receipts()).isZero();
+        processor.process(event(2)); assertThat(receipts()).isEqualTo(1);
+    }
+    @Test void concurrentIndependentTypePatchesAreMergedUnderTheConsentLock() throws Exception {
+        operations.updatePreferences(7,31,true,true);
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()) {
+            var gate=new CountDownLatch(1);
+            var a=executor.submit(()->{gate.await(); operations.updatePreferences(7,31,true,true,Map.of("SALES_DROP",false)); return true;});
+            var b=executor.submit(()->{gate.await(); operations.updatePreferences(7,31,true,true,Map.of("SCENARIO_RISK_CHANGED",false)); return true;});
+            gate.countDown(); a.get(10,TimeUnit.SECONDS); b.get(10,TimeUnit.SECONDS);
+        }
+        assertThat(operations.preferences(7,31).typeSettings()).containsEntry("SALES_DROP",false).containsEntry("SCENARIO_RISK_CHANGED",false);
+    }
+    @Test void databaseRejectsInvalidTypeSettingsAndLegacyRowsDefaultEnabled() {
+        operations.updatePreferences(7,31,true,true);
+        for(String invalid:List.of("null","[]","{\"UNKNOWN\":true}","{\"SALES_DROP\":null}","{\"SALES_DROP\":\"false\"}","{\"SALES_DROP\":0}"))
+            assertThatThrownBy(()->jdbc.update("UPDATE notification.notification_preference SET type_settings=?::jsonb WHERE user_id=7 AND business_id=31",invalid))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        jdbc.update("UPDATE notification.notification_preference SET type_settings='{}'::jsonb WHERE user_id=7 AND business_id=31");
+        processor.process(event(1)); assertThat(receipts()).isEqualTo(1);
+    }
     @Test void legacyUserConsentNeverAppliesToAnyBusiness() {
         jdbc.update("INSERT INTO notification.notification_preference(user_id,auto_reevaluation_enabled,in_app_notification_enabled,push_notification_enabled,created_at,updated_at) VALUES(7,true,true,false,?,?)",java.sql.Timestamp.from(NOW),java.sql.Timestamp.from(NOW));
         assertThat(operations.preferences(7,31).inAppAlertEnabled()).isFalse();

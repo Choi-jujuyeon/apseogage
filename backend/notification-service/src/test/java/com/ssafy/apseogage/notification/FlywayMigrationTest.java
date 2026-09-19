@@ -54,6 +54,9 @@ class FlywayMigrationTest {
 			assertThat(rs.next()).as("V2 receipt migration must run").isTrue();
 			assertThat(rs.getString("version")).isEqualTo("2");
 			assertThat(rs.getBoolean("success")).isTrue();
+			assertThat(rs.next()).as("V3 type settings migration must run").isTrue();
+			assertThat(rs.getString("version")).isEqualTo("3");
+			assertThat(rs.getBoolean("success")).isTrue();
 		}
 	}
 
