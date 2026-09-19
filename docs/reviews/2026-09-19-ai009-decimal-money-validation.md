@@ -55,3 +55,18 @@ Jira #298의 실제 업무 범위도 조회해 확인했으며 기존 Done 상�
 
 실제 LLM 호출, 배포 환경 E2E는 이번 검증 범위가 아니다.
 지표의 의미 연결·날짜·비율 문법 전체에 대한 새 보장은 하지 않는다.
+
+## 기존 MR 충돌 해결 후 검증
+
+사용자 요청에 따라 Develop `ea6d0428`을 동일 작업 브랜치에 병합했다.
+`docs/CURRENT_STATE.md`의 양쪽 추가 기록을 보존했고, 양쪽 기능 코드는 변경하지 않았다.
+위의 '최신 Develop 통합 미실행'은 최초 푸시 당시 상태다.
+
+```text
+gradle --offline --no-daemon --continue :financial-service:test --tests '*ai.summary.*' --tests '*TwinVersionWriterTest' --tests '*ReconciliationCommandServiceTest' :simulation-service:test --tests '*ai.*'
+```
+
+병합 후 Financial 226건 실행·Simulation 730건 캐시 재사용으로 총 956건,
+실패·오류·skip 0이며 1분 8초에 명령이 성공했다.
+47개 공통 코드 정합·공백 오류·충돌 표시 제거도 확인했다.
+병합 후 전체 백엔드 테스트는 다시 실행하지 않았으며 기존 MR 브랜치만 갱신한다.
