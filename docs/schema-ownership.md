@@ -1,5 +1,11 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
+2026-09-19 S15P21A308-247 사용자 승인: Financial V31은 기존 거래 변경 이력에 일회성 전후 값과
+`recurring_pattern_evidence_change` 감사 Snapshot을 추가한다. 재확인 사유 `EVIDENCE_CHANGED`를
+지원한다. 과거 감사의 미기록 값은 NULL로 보존한다. ERD에는 기존 V8 이력 테이블의 누락도 함께
+보완해 Financial 표가 45→47개다(새 migration 테이블은 1개). 서비스·DB 계정·이벤트 소유권은
+변경하지 않는다. 로컬 테스트와 공유/운영 DB 적용 여부는 구분한다.
+
 2026-09-18 사용자 승인 V29: Financial import_file의 출처 kind/datasetVersion/manifestHash와
 held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이블 수·소유권·Event는
 변경하지 않는다. 새 Twin에 복사한 출처/카드 근거를 Simulation에 기존 내부 Snapshot으로 전달하며
@@ -20,7 +26,7 @@ held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 96개다. 기존90개에 Financial 보유 카드 선택·연결·거래·청구·근거 revision·요청 영수증6개를 추가했다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 98개다. 기존96개에 Financial의 누락된 V8 거래 변경 이력과 V31 반복 근거 변경 이력 2개를 반영했다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-17 BE-017 리뷰 보완: Financial V25에 `reconciliation_request_receipt`를 추가한다.
 > 사업장·사용자·키 범위로 SET-03 요청과 결과를 같은 트랜잭션에 기록한다.
@@ -34,7 +40,7 @@ held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
-| financial | Financial Service | 45 |
+| financial | Financial Service | 47 |
 | simulation | **Simulation Service** | 28 |
 | notification | Notification Service | 10 |
 

@@ -6,6 +6,7 @@ import com.ssafy.apseogage.financial.pattern.domain.PatternStatus;
 import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEntity;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternRepository;
+import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringEvidenceChange;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,10 +33,12 @@ public class RecurringCandidateDecision {
 
 	private final RecurringPatternRepository patterns;
 	private final Clock clock;
+	private final RecurringEvidenceChange evidence;
 
-	public RecurringCandidateDecision(RecurringPatternRepository patterns, Clock clock) {
+	public RecurringCandidateDecision(RecurringPatternRepository patterns, Clock clock, RecurringEvidenceChange evidence) {
 		this.patterns = patterns;
 		this.clock = clock;
+		this.evidence = evidence;
 	}
 
 	/**
@@ -72,12 +75,16 @@ public class RecurringCandidateDecision {
 
 		// 잠그고 읽는다. 더블클릭이면 진 쪽이 기다렸다가 갱신된 상태를 보고 409 를 만든다.
 		// 사업장은 쿼리가 거른다 — 남의 행을 잠그지 않는다.
+		evidence.lockBusiness(businessId);
 		RecurringPatternEntity pattern = patterns.findByPublicIdForUpdate(candidateId, businessId)
 				.filter(row -> visibleFromStore(row, storeId))
 				.orElseThrow(() -> new BusinessException(ErrorCode.CANDIDATE_NOT_FOUND));
 
 		if (pattern.isProcessed()) {
 			throw new BusinessException(ErrorCode.CANDIDATE_ALREADY_PROCESSED);
+		}
+		if (decision != PatternStatus.EXCLUDED && pattern.isEvidenceChanged() && !evidence.hasEligibleEvidence(pattern, storeId)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "반복 근거 거래가 없습니다. 일회성 지출을 복원하거나 후보를 제외해 주세요.");
 		}
 
 		pattern.applyDecision(decision, category, amount, label, endsAt, Instant.now(clock));

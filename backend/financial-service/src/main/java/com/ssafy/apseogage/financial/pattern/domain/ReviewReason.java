@@ -11,6 +11,8 @@ package com.ssafy.apseogage.financial.pattern.domain;
  * 사유를 저장하지 않으면 화면이 "왜 확인해야 하는지" 를 말할 수 없다.
  */
 public enum ReviewReason {
+	/** A linked transaction's one-time decision changed; explicit re-review is required. */
+	EVIDENCE_CHANGED,
 
 	/** 분류 신뢰도가 자동 적용 임계값 미만이다. */
 	LOW_CONFIDENCE,

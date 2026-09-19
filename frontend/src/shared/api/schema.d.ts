@@ -2750,6 +2750,7 @@ export interface components {
             createdRule: components["schemas"]["TransactionCreatedRule"] | null;
             memo: string | null;
             twinRebuildRequired: boolean;
+            oneTime: boolean;
         };
         TransactionCreatedRule: {
             ruleId: string;
@@ -3080,6 +3081,7 @@ export interface components {
             needsReview: boolean;
             excluded: boolean;
             twinVersion: number | null;
+            oneTime: boolean;
         };
         TransactionPage: {
             content: components["schemas"]["TransactionItem"][];
@@ -4425,11 +4427,12 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        /** @description category 또는 excluded 중 하나 필수. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
+        /** @description category, excluded, oneTime 중 하나 필수. oneTime null/생략은 기존 값 유지, true/false는 THIS_ONLY만 허용. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
         TransactionChangeRequest: {
             /** @enum {string} */
             category?: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
             excluded?: boolean;
+            oneTime?: boolean | null;
             /** @enum {string} */
             excludeReason?: "INTERNAL_TRANSFER" | "OTHER" | "PERSONAL";
             /** @enum {string} */
@@ -7771,6 +7774,7 @@ export interface operations {
     list_4: {
         parameters: {
             query?: {
+                eventId?: string;
                 from?: string;
                 to?: string;
                 direction?: "IN" | "OUT";

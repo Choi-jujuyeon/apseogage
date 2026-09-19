@@ -42,6 +42,8 @@ S15P21A308-450 / FR-NORM-001·002·009·011. `GET /internal/stores/{storeId}/tra
 내부 PK 대신 `eventId` 공개 식별자를 반환하며, sourceId만 제공자 원본 식별자/null이다.
 
 - from/to는 KST 날짜 양 끝 포함, 미지정 to=오늘/from=to의 3개월 전, 최대 24개월.
+- 2026-09-19 247 승인: `eventId` 정확 조회에서 from/to를 생략하면 기본 기간을 적용하지 않는다.
+  사업장·매장 격리와 다른 필터는 유지한다. 거래 응답의 `oneTime`은 저장된 일회성 여부다.
 - `category`는 콤마 구분 category12. page=0, size=20(최대100).
 - 현재 매장에 귀속된 거래만 조회한다. 공용 storeId=null 행은 포함하지 않는다.
 - occurredAt 또는 expectedAt의 유효 시각 내림차순, 내부 정렬 키로 동률을 고정한다. 정렬 키는 응답하지 않는다.
@@ -1004,6 +1006,11 @@ PATCH /internal/stores/{storeId}/transactions/{transactionId}
 `businessId` 는 경로가 아니라 `X-Business-Id` 헤더에서 온다 (`common.md` §13.2).
 
 요청·응답 본문은 `TX-02` 와 같다. `applyScope = SAME_MERCHANT` 이면 `scopeToken` 이 필수이고, 확인 시점과 대상이 달라졌으면 **아무것도 바꾸지 않고** `409 CLASSIFICATION_SCOPE_CHANGED` 를 낸다.
+
+2026-09-19 247 승인 확장: 선택적 `oneTime`은 `THIS_ONLY`에서만 허용하고 생략 시 보존한다.
+단독 변경을 허용하며 실제 값 변경과 연결 후보 재확인 전환·이력을 하나의 트랜잭션으로 저장한다.
+Gateway뿐 아니라 Financial에서도 범위·입력 조건을 검증한다. 재확인 후보는 새 Twin의 반복
+입력에 들어가지 않으며 기존 Snapshot·다른 거래·자동 재평가 설정은 보존한다.
 
 | status | code |
 |---|---|

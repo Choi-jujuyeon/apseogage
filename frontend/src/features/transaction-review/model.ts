@@ -29,6 +29,7 @@ export const categoryLabels: Record<TransactionCategory, string> = {
 }
 export type Scope = { businessId: string; storeId: string; contextKey: string }
 export type ListFilters = {
+  eventId?: string
   from?: string
   to?: string
   direction?: 'IN' | 'OUT'
@@ -59,6 +60,7 @@ export type Transaction = {
   needsReview: boolean
   excluded: boolean
   twinVersion: number | null
+  oneTime: boolean
 }
 export type TransactionPage = {
   content: Transaction[]
@@ -96,6 +98,7 @@ export type UpdateInput = {
   applyScope: 'THIS_ONLY' | 'SAME_MERCHANT'
   scopeToken?: string
   memo?: string
+  oneTime?: boolean
 }
 export type UpdateResult = {
   transactionId: string
@@ -107,6 +110,7 @@ export type UpdateResult = {
   createdRule: { ruleId: string; counterpartyPattern: string | null; revertible: boolean } | null
   memo: string | null
   twinRebuildRequired: boolean
+  oneTime: boolean
 }
 export type ClassificationRule = {
   ruleId: string

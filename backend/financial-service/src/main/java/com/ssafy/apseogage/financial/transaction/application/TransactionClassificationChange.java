@@ -2,6 +2,7 @@ package com.ssafy.apseogage.financial.transaction.application;
 
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringEvidenceChange;
 import com.ssafy.apseogage.financial.transaction.domain.ApplyScope;
 import com.ssafy.apseogage.financial.transaction.domain.ChangeKind;
 import com.ssafy.apseogage.financial.transaction.domain.ScopeToken;
@@ -52,24 +53,26 @@ public class TransactionClassificationChange {
 			int affectedTransactionCount,
 			ClassificationRuleStore.Rule createdRule,
 			String memo,
-			boolean twinRebuildRequired) {
+			boolean twinRebuildRequired, boolean oneTime) {
 	}
 
 	private final ClassificationScopeReader scope;
 	private final ClassificationRuleStore rules;
 	private final TransactionClassificationWriter writer;
 	private final Clock clock;
+	private final RecurringEvidenceChange evidence;
 
 	public TransactionClassificationChange(
 			ClassificationScopeReader scope,
 			ClassificationRuleStore rules,
 			TransactionClassificationWriter writer,
-			Clock clock) {
+			Clock clock, RecurringEvidenceChange evidence) {
 
 		this.scope = scope;
 		this.rules = rules;
 		this.writer = writer;
 		this.clock = clock;
+		this.evidence = evidence;
 	}
 
 	@Transactional
@@ -77,6 +80,10 @@ public class TransactionClassificationChange {
 			String transactionPublicId, ApplyScope requested, Decision decision, String scopeToken) {
 
 		OffsetDateTime now = OffsetDateTime.now(clock);
+		if (decision.oneTime() != null && requested != ApplyScope.THIS_ONLY) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "일회성 여부는 이번 거래에만 적용할 수 있습니다.");
+		}
+		if (decision.oneTime() != null) evidence.lockBusiness(businessId);
 
 		var base = scope.findBase(businessId, storeId, transactionPublicId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.TRANSACTION_NOT_FOUND));
@@ -113,6 +120,9 @@ public class TransactionClassificationChange {
 		// ② 잠근다. 삽입은 막지 못한다 — ③ 이 잡는다.
 		List<ClassificationScopeReader.Target> targets =
 				scope.findTargets(businessId, storeId, base, effective, true);
+		if (Boolean.TRUE.equals(decision.oneTime()) && !evidence.isObservedExpenditure(base.cashFlowEventId())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "발생한 현금 지출만 일회성으로 확인할 수 있습니다.");
+		}
 
 		// ③ 잠근 뒤에 검증한다. 기준은 effective 가 아니라 **요청** 범위다 — 확인한 일괄 대상이
 		//    기준 거래의 거래처 소실로 THIS_ONLY 로 줄어들었어도 사용자가 확인한 것은 일괄이었다.
@@ -180,6 +190,9 @@ public class TransactionClassificationChange {
 			}
 			// 개별 수정이면 null 이라 규칙 소유가 끊긴다. 값이 같아도 이 해제는 일어난다.
 			writer.applyTo(id, next, nextOwner, now);
+			if (current.oneTime() != next.oneTime()) {
+				evidence.invalidate(businessId, storeId, id, changeId, now);
+			}
 			changed++;
 		}
 
@@ -203,6 +216,6 @@ public class TransactionClassificationChange {
 				retiringRule ? null : rule,
 				appliedState.memo(),
 				// 신호일 뿐이다. Twin 반영 완료를 뜻하지 않는다 (BE-019 · BE-020).
-				changed > 0);
+				changed > 0, appliedState.oneTime());
 	}
 }

@@ -18,7 +18,7 @@ public final class TransactionResponses {
     public record Item(String eventId, String eventType, String direction, long amount, String status,
         String occurredAt, String expectedAt, String category, String counterparty, String memo,
         String sourceType, String sourceId, String recurringPatternId, BigDecimal confidence,
-        String classificationSource, boolean needsReview, boolean excluded, Long twinVersion) { }
+        String classificationSource, boolean needsReview, boolean excluded, Long twinVersion, boolean oneTime) { }
     @Schema(name="TransactionRulePage")
     public record RulePage(List<Rule> content, PageInfo page) { }
     @JsonInclude(JsonInclude.Include.ALWAYS) @Schema(name="TransactionRule")
@@ -26,7 +26,7 @@ public final class TransactionResponses {
         String excludeReason, long appliedCount, String createdBy, String createdAt, boolean revertible) { }
     @JsonInclude(JsonInclude.Include.ALWAYS) @Schema(name="TransactionChangeResult")
     public record Change(String transactionId, String category, String classificationSource, boolean excluded,
-        String appliedScope, long affectedTransactionCount, CreatedRule createdRule, String memo, boolean twinRebuildRequired) { }
+        String appliedScope, long affectedTransactionCount, CreatedRule createdRule, String memo, boolean twinRebuildRequired, boolean oneTime) { }
     @JsonInclude(JsonInclude.Include.ALWAYS) @Schema(name="TransactionCreatedRule")
     public record CreatedRule(String ruleId, String counterpartyPattern, boolean revertible) { }
     @Schema(name="TransactionScope")

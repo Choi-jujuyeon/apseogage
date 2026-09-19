@@ -5,8 +5,9 @@ import jakarta.validation.constraints.Size;
 /**
  * {@code TX-02} 요청.
  *
- * <p>{@code category} 와 {@code excluded} 는 <b>다른 축</b>이다. 제외한 거래도 분류를 가질 수
- * 있고 분류를 고쳤다고 제외가 풀리지 않는다 — 그래서 둘 중 최소 하나만 필수다.
+ * <p>{@code category}, {@code excluded}, {@code oneTime} 은 독립적인 결정이다.
+ * 세 값 중 하나 이상이 필요하고 null/생략은 기존 값을 유지한다.
+ * {@code oneTime} true/false는 {@code THIS_ONLY} 에서만 허용하며 분석 제외와 다르다.
  *
  * <p>거래 목록을 받지 않는다. {@code SAME_MERCHANT} 의 대상은 서버가 정한다
  * (Spec §핵심 설계 1).
@@ -21,5 +22,10 @@ public record TransactionClassificationRequest(
 		String excludeReason,
 		String applyScope,
 		String scopeToken,
-		@Size(max = 200, message = "메모는 200자까지 입력할 수 있어요.") String memo) {
+		@Size(max = 200, message = "메모는 200자까지 입력할 수 있어요.") String memo,
+		Boolean oneTime) {
+	public TransactionClassificationRequest(String category, Boolean excluded, String excludeReason,
+			String applyScope, String scopeToken, String memo) {
+		this(category, excluded, excludeReason, applyScope, scopeToken, memo, null);
+	}
 }

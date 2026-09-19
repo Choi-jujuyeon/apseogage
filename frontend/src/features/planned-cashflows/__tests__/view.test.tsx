@@ -57,6 +57,7 @@ function network(planned: unknown[] = [row]) {
         createdRule: null,
         memo: null,
         twinRebuildRequired: true,
+        oneTime: true,
       })
     return Response.json(transactionList)
   })
@@ -113,6 +114,7 @@ it('refetches visible transaction rows on return after planned exclusion and hid
     needsReview: false,
     excluded: false,
     twinVersion: null,
+    oneTime: true,
   }
   let transactionReads = 0
   let resolveReadback: ((response: Response) => void) | undefined
