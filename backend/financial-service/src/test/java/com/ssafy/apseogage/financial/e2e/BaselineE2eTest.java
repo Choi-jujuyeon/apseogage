@@ -50,6 +50,7 @@ class BaselineE2eTest {
     private final Path output = Path.of(System.getProperty("baseline.e2e.output"));
     private final Map<String,Integer> ports = new LinkedHashMap<>();
     private JdbcTemplate jdbc;
+    private String kafkaBootstrapServers;
     private HttpHeaders lastHeaders;
     private String token, scope, businessPublic;
     private long business, store, user;
@@ -86,6 +87,7 @@ class BaselineE2eTest {
             try {
                 loopbackPorts(postgres); loopbackPorts(redis); loopbackPorts(kafka);
                 postgres.start(); redis.start(); kafka.start();
+                kafkaBootstrapServers = kafka.getBootstrapServers();
                 heldCardProvider = provider; importStorage = minio;
                 if (minio != null) {
                     loopbackPorts(minio); minio.start();
@@ -902,6 +904,8 @@ class BaselineE2eTest {
         assertThat(Files.readAllLines(output.resolve("simulation-service.log"))).anySatisfy(line ->
                 assertThat(line).contains("req-core354", "jobId="+jobId, "실행 시작"));
         verifyLiveCardEditing(frozenBaseMonth);
+        if (Boolean.getBoolean("baseline.e2e.alertTypes")) verifyAlertTypePreferences(created.path("scenarioId").asString(), done.path("resultRef").path("id").asString());
+
         if (ANOMALY_E2E) verifyAnomalyAlerts();
         System.out.println("CORE_TRACE_VERIFIED requestId=req-core354 job="+jobId);
         System.out.println("CORE_PUBLIC_VERIFIED draft="+created.path("scenarioId").asString()+" scenarioVersion=3 twinVersion=2 job="+jobId+" result="+done.path("resultRef").path("id").asString());
@@ -1000,6 +1004,44 @@ class BaselineE2eTest {
             request("DELETE",path,null,204,"If-Match","\"9\"");
             verifyRecommendationPlacement(base);
         }
+    }
+
+    /** FE-022-1: public settings control real Notification consumption of owned synthetic risk events. */
+    private void verifyAlertTypePreferences(String scenarioId, String resultId) throws Exception {
+        String path="/api/v1/businesses/"+businessPublic+"/notification-preferences";
+        var initial=request("GET",path,null,200);
+        assertThat(initial.path("typeSettings").size()).isEqualTo(9);
+        request("PUT",path,"{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":{\"SCENARIO_RISK_CHANGED\":false}}",200);
+        request("PUT",path,"{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true}",200);
+        assertThat(request("GET",path,null,200).path("typeSettings").path("SCENARIO_RISK_CHANGED").asBoolean()).isFalse();
+        emitPreferenceRisk(scenarioId,resultId,101);
+        String alerts="/api/v1/businesses/"+businessPublic+"/alerts?type=SCENARIO_RISK_CHANGED";
+        assertThat(request("GET",alerts,null,200).path("unreadCount").asLong()).isZero();
+        request("PUT",path,"{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":{\"SCENARIO_RISK_CHANGED\":true}}",200);
+        emitPreferenceRisk(scenarioId,resultId,102);
+        assertThat(request("GET",alerts,null,200).path("unreadCount").asLong()).isEqualTo(1);
+        request("PUT",path,"{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":{\"SCENARIO_RISK_CHANGED\":false}}",200);
+        assertThat(request("GET",alerts,null,200).path("unreadCount").asLong()).isEqualTo(1);
+        request("PUT",path,"{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":{\"UNKNOWN\":true}}",400);
+        System.out.println("ALERT_TYPES_PUBLIC_VERIFIED partialPatch=preserved disabled=noReceipt enabled=newReceipt history=preserved invalid=400");
+    }
+    private void emitPreferenceRisk(String scenarioId,String resultId,long version) throws Exception {
+        String id=UUID.randomUUID().toString();
+        var event=json.createObjectNode();
+        event.put("eventId",id).put("eventType","SCENARIO_RISK_CHANGED").put("schemaVersion",1).put("occurredAt",Instant.now().toString()).put("businessId",business);
+        var payload=event.putObject("payload");
+        payload.put("storeId",store).put("scenarioId",scenarioId).put("scenarioVersion",3).put("twinVersion",version).put("previousResultId",resultId).put("currentResultId",resultId).put("dedupKey","SCENARIO_RISK:"+scenarioId+":twin"+version);
+        payload.putObject("verdict").put("before","SAFE").put("after","CASH_GAP");
+        payload.putObject("minimumMonthEndBalance").put("before",10000).put("after",-2000).put("delta",-12000);
+        payload.putObject("cashGap").putNull("before").put("after","2027-01").put("change","APPEARED");
+        Properties config=new Properties();
+        config.put("bootstrap.servers",kafkaBootstrapServers);
+        config.put("key.serializer","org.apache.kafka.common.serialization.StringSerializer");
+        config.put("value.serializer","org.apache.kafka.common.serialization.StringSerializer");
+        try(var producer=new org.apache.kafka.clients.producer.KafkaProducer<String,String>(config)) {
+            producer.send(new org.apache.kafka.clients.producer.ProducerRecord<>("SCENARIO_RISK_CHANGED",Long.toString(business),json.writeValueAsString(event))).get(15,TimeUnit.SECONDS);
+        }
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(()->assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.alert_source_event WHERE business_id=? AND dedup_key=?",Long.class,business,"SCENARIO_RISK:"+scenarioId+":twin"+version)).isEqualTo(1));
     }
 
     /** FE-010: actual authenticated CARD-06 -> JOB-01/OPT-02 -> CARD-07, with frozen repeated rounds. */

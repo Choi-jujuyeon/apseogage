@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.notification.alert.application;
 
 import com.ssafy.apseogage.notification.alert.domain.AlertDtos.*;
+import com.ssafy.apseogage.notification.alert.domain.AlertTypes;
 import com.ssafy.apseogage.notification.alert.infrastructure.AlertRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -21,19 +22,26 @@ public class AlertOperations {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Preferences preferences(long user,long business) {
         var consent=repository.consent(user,business);
-        return new Preferences(consent.auto(),consent.inApp(),false,repository.policy().thresholds(),consent.updatedAt(),null);
+        return new Preferences(consent.auto(),consent.inApp(),false,repository.policy().thresholds(),consent.updatedAt(),consent.typeSettings(),null);
     }
     @Transactional
     public Preferences updatePreferences(long user,long business,boolean auto,boolean inApp) {
+        return updatePreferences(user,business,auto,inApp,Map.of());
+    }
+    @Transactional
+    public Preferences updatePreferences(long user,long business,boolean auto,boolean inApp,Map<String,Boolean> typePatch) {
+        AlertTypes.validate(typePatch);
         var locked=repository.lockOrCreateConsent(user,business,clock.instant());
         var consent=locked.consent();
-        if(locked.created() || consent.auto()!=auto || consent.inApp()!=inApp) {
+        var types=new java.util.HashMap<>(consent.typeSettings());
+        types.putAll(typePatch);
+        if(locked.created() || consent.auto()!=auto || consent.inApp()!=inApp || !types.equals(consent.typeSettings())) {
             Instant now=clock.instant();
-            repository.updateConsent(user,business,auto,inApp,now);
-            repository.audit("PREFERENCE_CHANGED",business,user,null,Map.of("autoReevaluationEnabled",auto,"inAppAlertEnabled",inApp),now);
+            repository.updateConsent(user,business,auto,inApp,types,now);
+            repository.audit("PREFERENCE_CHANGED",business,user,null,Map.of("autoReevaluationEnabled",auto,"inAppAlertEnabled",inApp,"typeSettings",types),now);
         }
         var current=repository.consent(user,business);
-        return new Preferences(current.auto(),current.inApp(),false,repository.policy().thresholds(),current.updatedAt(),"NEXT_DETECTION");
+        return new Preferences(current.auto(),current.inApp(),false,repository.policy().thresholds(),current.updatedAt(),current.typeSettings(),"NEXT_DETECTION");
     }
     @Transactional
     public ReadResult read(long user,long business,String id) {

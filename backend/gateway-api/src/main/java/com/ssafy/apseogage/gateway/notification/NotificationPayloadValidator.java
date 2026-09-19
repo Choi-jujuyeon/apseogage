@@ -32,6 +32,12 @@ final class NotificationPayloadValidator {
             count(n,"updatedCount",Integer.MAX_VALUE);count(n,"unreadCount",Long.MAX_VALUE);
         } else if(type==Preferences.class || type==PreferenceUpdate.class) {
             bool(n,"autoReevaluationEnabled");bool(n,"inAppAlertEnabled");require(!bool(n,"pushEnabled"));
+            // Older Notification versions may omit this additive field during a rolling upgrade.
+            if(n.has("typeSettings")) {
+                JsonNode settings=n.get("typeSettings");object(settings);
+                require(settings.size()==AlertType.values().length);
+                for(AlertType alertType:AlertType.values()) bool(settings,alertType.name());
+            }
             JsonNode updated=field(n,"updatedAt");if(!updated.isNull()) timestamp(updated);
             JsonNode t=field(n,"thresholds");object(t);
             for(String key:Set.of("salesDropWarning","materialCostRatioRiseWarning","recurringCostRiseWarning","scenarioCashDropWarning")) number(field(t,key));

@@ -2,6 +2,7 @@ package com.ssafy.apseogage.notification.alert.presentation;
 
 import com.ssafy.apseogage.notification.alert.application.AlertOperations;
 import com.ssafy.apseogage.notification.alert.domain.AlertDtos.*;
+import com.ssafy.apseogage.notification.alert.domain.AlertTypes;
 import com.ssafy.apseogage.notification.alert.infrastructure.AlertRepository.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.OffsetDateTime;
@@ -13,7 +14,7 @@ import tools.jackson.databind.JsonNode;
 @RequestMapping("/internal")
 public class InternalAlertController {
     private final AlertOperations service;
-    private static final Set<String> TYPES=Set.of("SALES_DROP","MATERIAL_COST_RATIO_SPIKE","SETTLEMENT_AMOUNT_MISMATCH","SETTLEMENT_DELAY","RECURRING_COST_CHANGED","SCENARIO_SAFETY_MARGIN_DROPPED","LARGE_EXPENSE","FORECAST_DEVIATION","SCENARIO_RISK_CHANGED");
+    private static final Set<String> TYPES=AlertTypes.CODES;
     public InternalAlertController(AlertOperations service) { this.service=service; }
     private long user(HttpServletRequest r) { return (Long)r.getAttribute(InternalAlertContextFilter.USER); }
     private long business(HttpServletRequest r) { return (Long)r.getAttribute(InternalAlertContextFilter.BUSINESS); }
@@ -46,10 +47,15 @@ public class InternalAlertController {
     public Preferences preferences(HttpServletRequest r) { query(r,Set.of()); return service.preferences(user(r),business(r)); }
     @PutMapping("/notification-preferences")
     public Preferences preferences(@RequestBody JsonNode body,HttpServletRequest r) {
-        query(r,Set.of()); body(body,Set.of("autoReevaluationEnabled","inAppAlertEnabled","pushEnabled"));
+        query(r,Set.of()); body(body,Set.of("autoReevaluationEnabled","inAppAlertEnabled","pushEnabled","typeSettings"));
         boolean auto=bool(body,"autoReevaluationEnabled"),inApp=bool(body,"inAppAlertEnabled");
         if(body.has("pushEnabled") && bool(body,"pushEnabled")) throw invalid();
-        return service.updatePreferences(user(r),business(r),auto,inApp);
+        Map<String,Boolean> types=new LinkedHashMap<>();
+        if(body.has("typeSettings")) {
+            JsonNode settings=body.get("typeSettings"); body(settings,TYPES);
+            for(String key:settings.propertyNames()) types.put(key,bool(settings,key));
+        }
+        return service.updatePreferences(user(r),business(r),auto,inApp,types);
     }
     private static void id(String id) { if(!id.matches("alt_[0-9A-HJKMNP-TV-Z]{26}")) throw invalid(); }
     private static void query(HttpServletRequest r,Set<String> allowed) { r.getParameterMap().forEach((k,v)->{ if(!allowed.contains(k)||v.length!=1) throw invalid(); }); }

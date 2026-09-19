@@ -373,8 +373,8 @@ it('does not fetch preferences or create consent before a business is selected',
   expect(calls).toEqual([])
 })
 
-it('MyPage saves only the selected consent field, keeps failure visible and unsupported controls disabled', async () => {
-  let saved = { ...preferences }
+it('MyPage saves consent and type selection without exposing removed controls', async () => {
+  let saved = { ...preferences, typeSettings: { SCENARIO_RISK_CHANGED: true, SALES_DROP: true } }
   let fail = false
   const writes: unknown[] = []
   vi.stubGlobal(
@@ -432,8 +432,12 @@ it('MyPage saves only the selected consent field, keeps failure visible and unsu
     { autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false },
   ])
   expect(screen.getByRole('switch', { name: '모바일 Push' })).toBeDisabled()
-  expect(screen.getByRole('switch', { name: '현금이 부족해질 것 같을 때' })).toBeDisabled()
-  expect(screen.getByText(/24시간 동안/)).toBeInTheDocument()
+  await act(async () => {
+    screen.getByRole('switch', { name: '계획의 위험이 커졌을 때' }).click()
+  })
+  await waitFor(() => expect(screen.getByRole('switch', { name: '계획의 위험이 커졌을 때' })).toHaveAttribute('aria-checked', 'false'))
+  expect(writes[1]).toEqual({ autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false, typeSettings: { SCENARIO_RISK_CHANGED: false } })
+  expect(screen.queryByText('같은 알림 다시 안 보내기')).not.toBeInTheDocument()
   fail = true
   await act(async () => {
     screen.getByRole('switch', { name: '활성 계획 재평가 알림' }).click()

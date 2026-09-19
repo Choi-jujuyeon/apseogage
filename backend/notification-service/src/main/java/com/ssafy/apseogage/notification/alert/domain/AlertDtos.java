@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** Explicit response records: no persistence identity or internal context is serialized. */
 public final class AlertDtos {
@@ -14,7 +15,7 @@ public final class AlertDtos {
         BigDecimal recurringCostRiseWarning,BigDecimal scenarioCashDropWarning,int cooldownMinutes) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Preferences(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,boolean pushEnabled,
-        Thresholds thresholds,Instant updatedAt,
+        Thresholds thresholds,Instant updatedAt,Map<String,Boolean> typeSettings,
         @JsonInclude(JsonInclude.Include.NON_NULL) String appliedFrom) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record RelatedRef(String type,String id,Boolean available) {}

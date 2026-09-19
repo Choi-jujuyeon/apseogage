@@ -1081,6 +1081,17 @@ POST /devices
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
+## 2026-09-19 · 437 / FE-022-1 유형 선택 확장 (사용자 승인)
+
+ALT-05·06 / NOTI-I03에 `typeSettings`를 추가한다. 사용자·사업장별 설정이며 Notification만 저장한다.
+- GET/PUT 응답: 기존 9종 알림 코드 각각의 boolean 값을 가진 객체. 미설정 유형은 true, 전체 auto/inApp 동의 기본값은 기존 false다.
+- PUT 요청: 선택적 부분 객체. 생략 또는 `{}`는 기존 유형 선택을 보존한다. 전달한 유형만 같은 동의 행 잠금 안에서 갱신한다. null·문자열·숫자 값·미등록 코드는 400. 동일한 유효 설정 재전송은 updatedAt/감사 이력을 늘리지 않는다.
+- 코드: SALES_DROP, MATERIAL_COST_RATIO_SPIKE, SETTLEMENT_AMOUNT_MISMATCH, SETTLEMENT_DELAY, RECURRING_COST_CHANGED, SCENARIO_SAFETY_MARGIN_DROPPED, LARGE_EXPENSE, FORECAST_DEVIATION, SCENARIO_RISK_CHANGED.
+- `SCENARIO_RISK_CHANGED` 수신에는 기존 autoReevaluationEnabled·inAppAlertEnabled와 해당 유형의 true가 모두 필요하다. 실제 원천 판정·공통 임계값·쿨다운은 유지한다.
+- 과거 수신 이력 보존. 꺼진 동안 처리된 원천은 다시 켜도 소급 발송하지 않는다.
+- `thresholds` 사용자 편집은 이번 승인 범위에서 제외한다. 기존 읽기 전용 운영값 반환은 호환성을 위해 유지한다.
+- Gateway는 이전 Notification 응답에 typeSettings가 없으면 값을 만들지 않는다. 프론트도 누락된 유형 설정을 켜진 상태로 추정하지 않는다. 타입 설정을 쓰려면 Notification V3·서버를 먼저 반영한다.
+
 
 ## 2026-09-19 · BE-045 이상 탐지 상세 보완 (ALT-01/02, NOTI-I01/02)
 
@@ -1115,7 +1126,7 @@ version은 `anomaly-1.0`이다. condition.value는 숫자이고 유형의 단위
 Gateway는 각 enum·단위 조합·JSON 토큰을 검사하며 잘못된 내부 응답을 성공으로 강제 변환하지 않는다.
 
 수신 범위는 사용자+사업장 동의이며 이상 알림은 inApp만 필요하다. autoReevaluation은 기존 위험 알림
-조건으로 유지한다. 이번 작업은 ALT-05/06에 유형 설정 입력을 추가하지 않는다. 별도 미병합 437의
+조건으로 유지한다. 437의 ALT-05/06 유형 설정과 Notification V3를 함께 적용하며
 `type_settings` 컬럼이 존재하면 해당 키의 명시적 false를 존중하며 컬럼/키 부재는 기존 동의를 유지한다.
 잘못된 설정 값은 수신하지 않는다. Cooldown은 사용자/사업장/매장/유형/scopeKey별 24시간이다.
 자세한 원천 계약은 Event Contract의 BE-045 ANOMALY_DETECTED 절을 따른다. 이는 계약·로컬 구현

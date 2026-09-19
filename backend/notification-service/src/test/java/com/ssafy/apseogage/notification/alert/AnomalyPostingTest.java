@@ -81,28 +81,23 @@ public class AnomalyPostingTest {
         processor.process(event("N",3),ProcessedEvent.Mode.REPLAY,"1.0.0");
         assertThat(receipts()).isEqualTo(3);
     }
-    @Test void suppressionIsDurableAndOptionalTypeSettingsAreHonored() {
+    @Test void suppressionIsDurableAndTypeSettingsAreHonored() {
         operations.updatePreferences(7,31,false,false); processor.process(event("G",1));
         operations.updatePreferences(7,31,false,true); processor.process(event("G",1)); assertThat(receipts()).isZero();
-        jdbc.execute("ALTER TABLE notification.notification_preference ADD COLUMN IF NOT EXISTS type_settings jsonb");
-        try {
-            jdbc.update("UPDATE notification.notification_preference SET type_settings='{\"SALES_DROP\":false}'::jsonb");
-            processor.process(event("H",1)); assertThat(receipts()).isZero();
-            jdbc.update("UPDATE notification.notification_preference SET type_settings='{\"SALES_DROP\":true}'::jsonb");
-            processor.process(event("J",1)); assertThat(receipts()).isEqualTo(1);
-        } finally { jdbc.execute("ALTER TABLE notification.notification_preference DROP COLUMN type_settings"); }
+        operations.updatePreferences(7,31,false,true,Map.of("SALES_DROP",false));
+        processor.process(event("H",1)); assertThat(receipts()).isZero();
+        operations.updatePreferences(7,31,false,true,Map.of("SALES_DROP",true));
+        processor.process(event("J",1)); assertThat(receipts()).isEqualTo(1);
     }
-    @Test void optional437EmptyAndPartialMapsPreserveLegacyEnabledTypes() {
-        operations.updatePreferences(7,31,false,true);
-        jdbc.execute("ALTER TABLE notification.notification_preference ADD COLUMN IF NOT EXISTS type_settings jsonb");
-        try {
-            jdbc.update("UPDATE notification.notification_preference SET type_settings='{}'::jsonb");
-            processor.process(event("G",1));assertThat(receipts()).isEqualTo(1);
-            jdbc.update("UPDATE notification.notification_preference SET type_settings='{\"MATERIAL_COST_RATIO_SPIKE\":false}'::jsonb");
-            processor.process(event("H",2));assertThat(receipts()).isEqualTo(2);
-            jdbc.update("UPDATE notification.notification_preference SET type_settings='{\"SALES_DROP\":\"true\"}'::jsonb");
-            processor.process(event("J",3));assertThat(receipts()).isEqualTo(2);
-        } finally {jdbc.execute("ALTER TABLE notification.notification_preference DROP COLUMN type_settings");}
+    @Test void emptyAndPartialMapsPreserveLegacyEnabledTypes() {
+        operations.updatePreferences(7,31,false,true,Map.of());
+        processor.process(event("G",1)); assertThat(receipts()).isEqualTo(1);
+        operations.updatePreferences(7,31,false,true,Map.of("MATERIAL_COST_RATIO_SPIKE",false));
+        processor.process(event("H",2)); assertThat(receipts()).isEqualTo(2);
+        assertThatThrownBy(()->jdbc.update("UPDATE notification.notification_preference SET type_settings='{\"SALES_DROP\":\"true\"}'::jsonb"))
+            .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(operations.preferences(7,31).typeSettings()).containsEntry("MATERIAL_COST_RATIO_SPIKE",false);
+        processor.process(event("J",3)); assertThat(receipts()).isEqualTo(3);
     }
     @Test void allSevenTypesKeepTypedEvidenceIncludingNullableAndEmptySources() {
         operations.updatePreferences(7,31,false,true);

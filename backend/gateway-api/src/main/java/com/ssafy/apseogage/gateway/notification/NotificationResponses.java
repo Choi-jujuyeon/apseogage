@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 /** Wire DTOs owned by Gateway. No persistence or service implementation types cross this boundary. */
 public final class NotificationResponses {
@@ -26,7 +27,9 @@ public final class NotificationResponses {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ReadAllRequest(@Schema(type="string",format="date-time") String before) {}
     @Schema(name="NotificationPreferenceRequest",requiredProperties={"autoReevaluationEnabled","inAppAlertEnabled"},additionalProperties=Schema.AdditionalPropertiesValue.FALSE)
-    public record PreferenceRequest(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"},defaultValue="false") boolean pushEnabled) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PreferenceRequest(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"},defaultValue="false") boolean pushEnabled,
+        Map<AlertType,Boolean> typeSettings) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(name="NotificationAmount",requiredProperties={"label","amount"})
     public record Amount(String label,long amount) {}
@@ -96,10 +99,17 @@ public final class NotificationResponses {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="NotificationPreferences",requiredProperties={"autoReevaluationEnabled","inAppAlertEnabled","pushEnabled","thresholds","updatedAt"})
     public record Preferences(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"}) boolean pushEnabled,
-        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt) {}
+        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Map<AlertType,Boolean> typeSettings) {
+        public Preferences(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,boolean pushEnabled,
+            Thresholds thresholds,OffsetDateTime updatedAt) {
+            this(autoReevaluationEnabled,inAppAlertEnabled,pushEnabled,thresholds,updatedAt,null);
+        }
+    }
     @JsonIgnoreProperties(ignoreUnknown=true)
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="NotificationPreferenceUpdate",requiredProperties={"autoReevaluationEnabled","inAppAlertEnabled","pushEnabled","thresholds","updatedAt","appliedFrom"})
     public record PreferenceUpdate(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"}) boolean pushEnabled,
-        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt,AppliedFrom appliedFrom) {}
+        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt,AppliedFrom appliedFrom,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Map<AlertType,Boolean> typeSettings) {}
 }

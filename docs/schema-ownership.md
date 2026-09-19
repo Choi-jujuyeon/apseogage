@@ -252,7 +252,7 @@ ERD 85개/Simulation 26개는 검토용 파일 기준이며 공유 DB 적용을 
 | --- | --- |
 | `notification.alert` | 23 |
 | `notification.alert_impact` | 10 |
-| `notification.notification_preference` | 8 |
+| `notification.notification_preference` | 9 |
 | `notification.outbox_event` | 13 |
 | `notification.processed_event` | 7 |
 | `notification.alert_recipient` | 5 |
