@@ -109,6 +109,30 @@ class SimulationJobLifecycleTest {
 	@Nested
 	@DisplayName("FR-JOB-005 — 사용자 재시도 (§JOB-03)")
 	class Retry {
+		@Test
+		void mergedRetryKeyStillReplaysAfterCanonicalJobCompletes() {
+			String original = accepted("alias-original");
+			claimedBy(original, "w1", T.plusSeconds(60));
+			failedRetryable(original, "w1", 1);
+			var first = retry.retry(BUSINESS_ID, original, "retry-k1", "req-k1");
+			assertThat(retry.retry(BUSINESS_ID, original, "retry-k2", "req-k2").jobId())
+					.isEqualTo(first.jobId());
+			claimedBy(first.jobId(), "w2", T.plusSeconds(60));
+			tx.executeWithoutResult(s -> jobs.completeSuccess(first.jobId(), "w2", 1, T));
+
+			var replay = retry.retry(BUSINESS_ID, original, "retry-k2", "req-replay");
+			assertThat(replay.jobId()).isEqualTo(first.jobId());
+			assertThat(replay.status()).isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(replay.reused()).isTrue();
+			assertThat(jobs.count()).isEqualTo(2);
+			assertThat(outbox.count()).isEqualTo(2);
+			String other = accepted("other-original");
+			claimedBy(other, "w3", T.plusSeconds(60));
+			failedRetryable(other, "w3", 1);
+			assertThatThrownBy(() -> retry.retry(BUSINESS_ID, other, "retry-k2", "req-conflict"))
+					.isInstanceOfSatisfying(BusinessException.class,
+							e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+		}
 
         @Test
         void reevaluationRetryPreservesBasisAndBecomesReusableWithoutDuplicateResults() {

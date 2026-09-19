@@ -1,6 +1,7 @@
 import { create } from 'zustand'
-import { ApiError, setAccessTokenProvider, setUnauthorizedRetry } from '@/shared/api'
+import { ApiError, setAccessTokenProvider, setSessionGenerationProvider, setUnauthorizedRetry } from '@/shared/api'
 import { authApi } from './api'
+import { claimRefreshToken, withRefreshLock } from './refresh-coordination'
 
 export interface SessionUser {
   userId: string
@@ -107,6 +108,7 @@ function forget() {
  */
 // 같은 사용자로 다시 로그인해도 이전 비동기 요청과는 다른 세션이다.
 let sessionGeneration = 0
+export const getSessionGeneration = () => sessionGeneration
 
 export const useSession = create<SessionState>((set) => ({
   accessToken: null,
@@ -148,7 +150,7 @@ let inFlight: { generation: number; promise: Promise<boolean> } | null = null
 export function refreshSession(): Promise<boolean> {
   const generation = sessionGeneration
   if (inFlight?.generation === generation) return inFlight.promise
-  const promise = runRefresh(generation).finally(() => {
+  const promise = withRefreshLock(() => runRefresh(generation)).finally(() => {
     // 이전 세션의 완료가 새 세션의 진행 중 요청을 지우면 중복 rotation이 발생한다.
     if (inFlight?.promise === promise) inFlight = null
   })
@@ -157,29 +159,35 @@ export function refreshSession(): Promise<boolean> {
 }
 
 async function runRefresh(generation: number): Promise<boolean> {
+  if (generation !== sessionGeneration) return false
   const state = useSession.getState()
   // 저장분을 **먼저** 본다. "로그인 상태 유지"는 localStorage 라 탭끼리 공유되는데, 다른 탭이
   // 먼저 rotation 하면 이 탭의 메모리 값은 이미 소비된 토큰이다. 그걸로 재발급하면 서버가
   // 탈취(재사용)로 보고 이 사용자의 세션을 전부 끊는다 (Spec 2026-09-14 §3-A). 저장분은
   // 매 signIn 마다 갱신되므로 항상 가장 최신 값이다. 저장분이 없을 때만 메모리로 간다.
   const stored = readPersisted()
+  if (state.keep && !stored) return false
+  if (state.user && stored && state.user.userId !== stored.session.user.userId) return false
   const refreshToken = stored?.session.refreshToken ?? state.refreshToken
   const user = stored?.session.user ?? state.user
   const keep = stored != null ? stored.keep : state.keep
   if (refreshToken == null || user == null) return false
 
+  if (!(await claimRefreshToken(refreshToken)) || generation !== sessionGeneration) return false
+
   try {
     const issued = await authApi.refresh(refreshToken)
     if (generation !== sessionGeneration) return false
+    if (stored && readPersisted()?.session.refreshToken !== refreshToken) return false
     // Rotation 이라 새 refreshToken 을 반드시 저장한다. AUTH-05 응답에는 user 가 없으므로
     // 들고 있던 값을 그대로 쓴다 (Spec 2026-09-14 §핵심 설계 3).
-    useSession.getState().signIn(
-      { accessToken: issued.accessToken, refreshToken: issued.refreshToken, user },
-      keep,
-    )
+    // Rotation stays inside the same login boundary; only signIn/clear advance its generation.
+    persist({ refreshToken: issued.refreshToken, user }, keep)
+    useSession.setState({ accessToken: issued.accessToken, refreshToken: issued.refreshToken, user, keep })
     return true
   } catch (error) {
     if (generation !== sessionGeneration) return false
+    if (stored && readPersisted()?.session.refreshToken !== refreshToken) return false
     // 만료·폐기된 토큰이다. 다시 로그인하는 수밖에 없으니 저장분까지 지운다.
     if (error instanceof ApiError && error.status === 401) {
       useSession.getState().clear()
@@ -206,3 +214,4 @@ export function restoreSession(): Promise<boolean> {
  * 재발급 요청 자신은 `skipAuthRetry` 라 여기로 돌아오지 않는다.
  */
 setUnauthorizedRetry(refreshSession)
+setSessionGenerationProvider(getSessionGeneration)

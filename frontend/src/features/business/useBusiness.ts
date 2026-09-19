@@ -65,14 +65,14 @@ export const useSelectedBusiness = create<{
 }))
 
 /**
- * 로그아웃하면 선택도 지운다.
+ * 로그아웃·계정 연결 등 사용자 주체가 바뀌면 선택도 지운다.
  *
  * 목록 대조가 이미 남의 businessId 를 걸러내지만, 그건 **목록이 도착한 뒤**다. B 계정으로
  * 로그인한 직후 목록을 기다리는 동안 A 의 businessId 가 메모리에 남아 있으면 그 사이에
  * 읽는 화면이 생긴다. 창을 여기서 닫는다 (BR-033).
  */
 useSession.subscribe((state, previous) => {
-  if (previous.user !== null && state.user === null) useSelectedBusiness.getState().clear()
+  if (previous.user !== null && state.user?.userId !== previous.user.userId) useSelectedBusiness.getState().clear()
 })
 
 /**

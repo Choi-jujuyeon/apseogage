@@ -3824,20 +3824,20 @@ export interface components {
         };
         NotificationChange: {
             /** @enum {string} */
-            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP";
+            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP" | "SALES_AMOUNT" | "MATERIAL_COST_RATIO" | "SETTLEMENT_AMOUNT" | "SETTLEMENT_DELAY_DAYS" | "RECURRING_COST" | "EXPENSE_AMOUNT" | "NET_CASHFLOW";
             before: string | number | null;
             after: string | number | null;
             /** @enum {string} */
-            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO";
+            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO" | "DAYS";
         };
         NotificationCondition: {
             /** @enum {string} */
-            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP";
+            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP" | "SALES_AMOUNT" | "MATERIAL_COST_RATIO" | "SETTLEMENT_AMOUNT" | "SETTLEMENT_DELAY_DAYS" | "RECURRING_COST" | "EXPENSE_AMOUNT" | "NET_CASHFLOW";
             /** @enum {string} */
-            operator: "CHANGED_TO" | "APPEARED" | "MOVED_EARLIER" | "RELATIVE_DROP_AT_LEAST";
+            operator: "CHANGED_TO" | "APPEARED" | "MOVED_EARLIER" | "RELATIVE_DROP_AT_LEAST" | "GREATER_THAN_OR_EQUAL" | "LESS_THAN_OR_EQUAL" | "NOT_EQUAL";
             value: string | number;
             /** @enum {string} */
-            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO";
+            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO" | "DAYS";
         };
         NotificationDetector: {
             name: string;
@@ -3846,6 +3846,9 @@ export interface components {
             /** Format: int32 */
             minimumSamples?: number;
             threshold?: components["schemas"]["NotificationDetectorThreshold"];
+            /** Format: int32 */
+            sampleCount?: number;
+            exceptionRule?: string[];
         };
         NotificationDetectorThreshold: {
             warning?: number;

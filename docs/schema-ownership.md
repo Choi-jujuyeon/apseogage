@@ -1,5 +1,13 @@
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
+2026-09-19 S15P21A308-290 사용자 승인: Financial V32는 anomaly_detection에 public_id/scope_key/
+payload_snapshot 3개 열과 유일 인덱스를 추가하고 anomaly_policy_history 및 운영 정책 감사 트리거를
+추가한다. 기존 처리 상태 DETECTED를 유지하며 Notification 수신 상태와 혼합하지 않는다.
+Financial 정책·탐지·Outbox와 Notification 동의·수신·Cooldown·읽음의 소유권은 분리한다.
+Notification은 기존 V2 테이블/JSON snapshot을 재사용하며 새 migration이나 cross-schema SQL/FK가 없다.
+437 유형 설정은 별도 미병합 작업으로, 해당 컬럼이 존재할 때 JSON 행 투영으로 선택적으로 읽는다.
+ERD의 Financial은 48개, 전체99개다. 문서 반영은 공유/운영 DB 적용 증거가 아니다.
+
 2026-09-19 S15P21A308-247 사용자 승인: Financial V31은 기존 거래 변경 이력에 일회성 전후 값과
 `recurring_pattern_evidence_change` 감사 Snapshot을 추가한다. 재확인 사유 `EVIDENCE_CHANGED`를
 지원한다. 과거 감사의 미기록 값은 NULL로 보존한다. ERD에는 기존 V8 이력 테이블의 누락도 함께
@@ -26,7 +34,7 @@ held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 98개다. 기존96개에 Financial의 누락된 V8 거래 변경 이력과 V31 반복 근거 변경 이력 2개를 반영했다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 99개다. 기존98개에 Financial V32의 anomaly_policy_history 1개를 반영했다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-17 BE-017 리뷰 보완: Financial V25에 `reconciliation_request_receipt`를 추가한다.
 > 사업장·사용자·키 범위로 SET-03 요청과 결과를 같은 트랜잭션에 기록한다.
@@ -40,7 +48,7 @@ held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
-| financial | Financial Service | 47 |
+| financial | Financial Service | 48 |
 | simulation | **Simulation Service** | 28 |
 | notification | Notification Service | 10 |
 
@@ -195,7 +203,8 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.cash_flow_event` | 28 |
 | `financial.anomaly_detection_policy` | 16 |
 | `financial.annual_financial_input` | 11 |
-| `financial.anomaly_detection` | 22 |
+| `financial.anomaly_detection` | 25 |
+| `financial.anomaly_policy_history` | 6 |
 | `financial.outbox_event` | 13 |
 | `financial.processed_event` | 7 |
 

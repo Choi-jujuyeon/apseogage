@@ -44,6 +44,7 @@ tasks.register('baselineE2e', Test) {
 		doFirst { systemProperty "baseline.e2e.jar.${module}", artifact.get().archiveFile.get().asFile.absolutePath }
 	}
 	systemProperty 'baseline.e2e.core', providers.gradleProperty('coreE2e').getOrElse('false')
+	systemProperty 'baseline.e2e.anomaly', providers.gradleProperty('anomalyE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.recommendation', providers.gradleProperty('recommendationE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.alertTypes', providers.gradleProperty('alertTypesE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.recovery', providers.gradleProperty('recoveryE2e').getOrElse('false')

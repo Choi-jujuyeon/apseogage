@@ -297,6 +297,56 @@ Job 완료 직전 장애로 다시 실행되더라도 버전을 새로 만들지
 완료 이벤트와 Job 성공이 현금 입력 완전성이나 위험 결과 생성까지 보장하지 않는다.
 [공개 부분 결과](api-spec/twin-public-partial.md)와 [설계](specs/2026-09-16-twin-public-partial-be020.md)를 따른다.
 
+### BE-045 `ANOMALY_DETECTED` — 2026-09-19 사용자 승인
+
+기존 토픽과 Envelope `schemaVersion=1`을 사용한다. Financial은 정상 Twin 트랜잭션에서
+탐지·동결 근거·Outbox를 원자적으로 저장한다. Notification은 원천 수치를 재계산하지 않는다.
+7종 탐지 기준과 보류 조건은 [FR-ALERT 승인 정책](requirements/FR-ALERT.md#2026-09-19--s15p21a308-290--fr-alert-003-승인-탐지-계약)을 따른다.
+
+| payload 필드 | schemaVersion 1 계약 |
+| --- | --- |
+| anomalyId | `ano_` + ULID 26자 |
+| storeId, twinVersion | 양의 64비트 정수. businessId는 Envelope의 양의 정수 |
+| alertType | SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / LARGE_EXPENSE / FORECAST_DEVIATION |
+| severity | WARNING |
+| dedupKey | `ANOMALY:` + anomalyId |
+| scopeKey | 1~160자 안정적 비식별 규칙 대상 키, `[A-Za-z0-9:_./-]+` |
+| title, body | 공백 아닌 문자열, 각각 최대 200/1000자 |
+| previousValue, currentValue | `{label,amount}` 또는 null. amount는 KRW 정수만; 비율·일수에는 null |
+| changeRate | 숫자 또는 null. 미제공은 0으로 추정하지 않음 |
+| causeEventIds | 실제 `cfe_` 공개 ID의 중복 없는 배열. 원천 연결이 없으면 `[]` |
+| relatedRef | 이번 이상 탐지 원천은 null. 가짜 거래/시나리오 ID를 만들지 않음 |
+| detector | `{detectorVersion:"anomaly-1.0",baselineWindow,minimumSamples,sampleCount,exceptionRule:[]}`. 표본 수는 0 이상 정수이며 sampleCount >= minimumSamples |
+| evidence | `{label,amount}` 배열, amount는 KRW 정수. 금액 근거가 없으면 `[]` |
+| changes | `{metric,unit,before,after}`의 비어 있지 않은 배열. 아래 유형별 숫자·단위 보존 |
+| appliedRule | `{version:"anomaly-1.0",conditions:[{metric,operator,value,unit}]}`. 비어 있지 않은 실제 적용 조건 |
+
+Producer의 NON_NULL 직렬화로 nullable 필드는 생략될 수 있다. 생략과 null은 동일한 미제공 의미다.
+그 외 필드는 필수이며 scalar 강제 변환을 허용하지 않는다. 잘못된 ID·범위·유형·단위·표본은
+처리 기록 및 수신 저장과 함께 롤백하며 기존 재시도/DLT 정책을 따른다.
+
+| alertType | changes.metric / unit | 초기 appliedRule 조건 |
+| --- | --- | --- |
+| SALES_DROP | SALES_AMOUNT / KRW | LESS_THAN_OR_EQUAL, -0.15, RATIO |
+| MATERIAL_COST_RATIO_SPIKE | MATERIAL_COST_RATIO / RATIO | GREATER_THAN_OR_EQUAL, 0.03, RATIO (%p 차이) |
+| SETTLEMENT_AMOUNT_MISMATCH | SETTLEMENT_AMOUNT / KRW | NOT_EQUAL, 0, KRW (기존 대사 불일치) |
+| SETTLEMENT_DELAY | SETTLEMENT_DELAY_DAYS / DAYS | GREATER_THAN_OR_EQUAL, 1, DAYS |
+| RECURRING_COST_CHANGED | RECURRING_COST / KRW | GREATER_THAN_OR_EQUAL, 0.05, RATIO |
+| LARGE_EXPENSE | EXPENSE_AMOUNT / KRW | GREATER_THAN_OR_EQUAL, 3, RATIO (중앙값 배수) 및 100000, KRW |
+| FORECAST_DEVIATION | NET_CASHFLOW / KRW | LESS_THAN_OR_EQUAL, -0.30, RATIO |
+
+`changes`의 KRW/DAYS는 정수, RATIO는 숫자이며 before/after의 null은 미제공이다.
+정책의 비교 의미는 유형별로 고정한다. RATIO라는 이유로 증가율·비중 차이·중앙값 배수를 섞지 않는다.
+금액형 유형의 appliedRule에는 상대 조건 RATIO를 사용할 수 있으며 원 수치는 changes에 보존한다.
+
+Financial V32는 `(twin_version_id,alert_type,scope_key,detector_version)` 유일성과 public_id 유일성을
+보장한다. Notification은 eventId 멱등성에 더해 `(business_id,dedup_key)`를 원자적으로 claim한다.
+미동의/Cooldown 억제도 claim을 유지한다. 개인 수신 전 동의 행 잠금으로 철회·동시 수신을 직렬화하며
+`user/business/store/type/scopeKey`별 마지막 실제 게시 후 24시간을 확인한다. 정확히 24시간이면 허용한다.
+인앱 동의는 필요하지만 autoReevaluation 동의는 필요하지 않다. 437 유형 설정이 존재하면 명시적 false를
+적용하고, 컬럼/키 부재는 기존 동의를 유지한다. REPLAY는 실제 수신을 만들지 않는다.
+기존 `SCENARIO_RISK_CHANGED` 소비 계약과 자동 재평가 동의 조건은 유지한다.
+
 ## 3. Producer 책임 — Transactional Outbox (NFR-020)
 
 **도메인 코드가 `KafkaTemplate` 을 직접 부르지 않는다.**

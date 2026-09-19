@@ -1,3 +1,4 @@
+import { useSession } from '@/features/auth'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -6,6 +7,7 @@ import type { IdentityItem } from '../api'
 import { unlinkBlockedReason, useIdentities, useUnlinkIdentity, verificationLabel } from '../useIdentity'
 
 afterEach(() => {
+  useSession.getState().clear()
   vi.unstubAllGlobals()
 })
 
@@ -50,6 +52,7 @@ describe('verificationLabel', () => {
 
 describe('useIdentities', () => {
   it('AUTH-11 을 부르고 목록과 인증 여부를 준다', async () => {
+    useSession.getState().signIn({ accessToken: 'a', refreshToken: 'r', user: { userId: 'A', email: null, nickname: 'A' } }, false)
     const fetchMock = vi.fn().mockResolvedValue(Response.json({
       identities: [item('LOCAL'), item('KAKAO')], identityVerified: true,
     }))
