@@ -1068,23 +1068,46 @@ public class SimulationJobWorker {
 	 */
 	private void saveReevaluationEvaluation(SavedBaseline baseline, SimulationJob job, SimulationRun run,
 			SimulationResult savedResult, long usedTwinVersionId, MonthlyProjection monthly, Instant completedAt) {
+		// Same lock and order as ScenarioLifecycleService: serialize activation/deactivation and
+		// current-pointer promotion across both workers, then read the committed scenario state.
+		jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended('simulation.scenario.lifecycle:' || CAST(? AS text),0))",
+				(rs, row) -> true, job.getBusinessId());
+		var scenario = jdbc.queryForMap("SELECT status,current_version_id FROM simulation.scenario WHERE scenario_id=? FOR UPDATE",
+				baseline.scenarioId());
+		boolean supersededVersion = scenario.get("current_version_id") != null
+				&& !scenario.get("current_version_id").equals(job.getScenarioVersionId());
+		record CurrentBasis(long twinId, long twinVersion, long scenarioVersion) {}
+		var current = jdbc.query("""
+				 SELECT e.twin_version_id,j.twin_version_no,j.scenario_version_no FROM simulation.scenario_evaluation e
+				 JOIN simulation.simulation_run r ON r.simulation_run_id=e.simulation_run_id
+				 JOIN simulation.simulation_job j ON j.simulation_job_id=r.simulation_job_id
+				 WHERE e.scenario_id=? AND e.is_current
+				 ORDER BY e.evaluated_at DESC,e.scenario_evaluation_id DESC LIMIT 1
+				""", (rs, row) -> new CurrentBasis(rs.getLong("twin_version_id"),
+						rs.getLong("twin_version_no"), rs.getLong("scenario_version_no")), baseline.scenarioId())
+				.stream().findFirst().orElse(null);
+		boolean staleResult = current != null && current.twinVersion() > job.getTwinVersionNo();
+		boolean newerCurrent = current != null && (current.scenarioVersion() > job.getScenarioVersionNo()
+				|| current.scenarioVersion() == job.getScenarioVersionNo() && staleResult);
+		boolean promote = (!isTwinUpdated(job) || "ACTIVE".equals(scenario.get("status")))
+				&& !supersededVersion && !newerCurrent;
 		// BE-041 §구현범위 9 — 위험도 변화의 "이전" 은 지금 is_current 인 평가 행이다.
 		// **아래 is_current=false UPDATE 보다 먼저** 읽어야 한다 — 뒤로 가면 비교 대상이 사라진다.
 		// 저장 당시(SAVED_SNAPSHOT) 대비로 잡지 않는 이유: Twin 이 갱신될 때마다 같은 변화가
 		// 계속 "새 변화" 로 잡혀 같은 알림이 반복된다.
-		ScenarioRiskChange.Metrics previousRisk = isTwinUpdated(job)
+		ScenarioRiskChange.Metrics previousRisk = promote && isTwinUpdated(job)
 				? currentEvaluationRisk(baseline.scenarioId()) : null;
 
 		// 저장 당시보다 더 최신(또는 다른) Twin 으로 돌았으면 저장 당시 행을 stale 로 표시한다
 		// (§핵심설계 4, 테스트 기준 19).
 		boolean staleBaseline = baseline.twinVersionId() != usedTwinVersionId;
-		jdbc.update("UPDATE simulation.scenario_evaluation SET is_stale = ? WHERE scenario_evaluation_id = ?",
-				staleBaseline, baseline.evaluationId());
-		// is_current 는 "지금 최신 평가가 어느 행인가" 를 가리키는 파생 플래그다 — 새 재평가 행이
-		// 그 자리를 넘겨받는다. 결과 포인터는 건드리지 않는다(JdbcScenarioLifecycleRepository.save()
-		// 와 같은 패턴).
-		jdbc.update("UPDATE simulation.scenario_evaluation SET is_current = false WHERE scenario_id = ? AND is_current",
-				baseline.scenarioId());
+		if (promote) {
+			jdbc.update("UPDATE simulation.scenario_evaluation SET is_stale = ? WHERE scenario_evaluation_id = ?",
+					staleBaseline, baseline.evaluationId());
+			// Only eligible completions replace the pointer; historical completions preserve it.
+			jdbc.update("UPDATE simulation.scenario_evaluation SET is_current = false WHERE scenario_id = ? AND is_current",
+					baseline.scenarioId());
+		}
 
 		MonthlyRisk risk = monthly.risk();
 		Long minimumMonthEndBalanceDelta = baseline.minimumMonthEndBalance() == null
@@ -1113,13 +1136,13 @@ public class SimulationJobWorker {
 				  (scenario_id, scenario_version_id, simulation_run_id, simulation_result_id, twin_version_id,
 				   evaluation_type, trigger_type, is_current, evaluated_at, created_at, public_id, is_stale,
 				   latest_twin_version_id, previous_evaluation_id, delta_summary)
-				VALUES (?, ?, ?, ?, ?, 'LATEST_REEVALUATION', ?, true, ?, ?, ?, false, ?, ?, ?::jsonb)
+				VALUES (?, ?, ?, ?, ?, 'LATEST_REEVALUATION', ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
 				""",
 				baseline.scenarioId(), job.getScenarioVersionId(), run.getSimulationRunId(),
-				savedResult.getSimulationResultId(), usedTwinVersionId, evaluationTriggerType,
+				savedResult.getSimulationResultId(), usedTwinVersionId, evaluationTriggerType, promote,
 				evaluatedAt, evaluatedAt,
-				PublicId.generate(PublicId.Prefix.SCENARIO_EVALUATION).value(),
-				usedTwinVersionId, baseline.evaluationId(), deltaSummaryJson);
+				PublicId.generate(PublicId.Prefix.SCENARIO_EVALUATION).value(), staleResult,
+				staleResult ? current.twinId() : usedTwinVersionId, baseline.evaluationId(), deltaSummaryJson);
 
 		// BE-041 §구현범위 8~9 — 같은 트랜잭션에서 Outbox 에 적재한다. 저장은 됐는데 이벤트가
 		// 없는 창을 만들지 않는다. 세 지표가 전부 같으면 Publisher 가 발행하지 않는다.
