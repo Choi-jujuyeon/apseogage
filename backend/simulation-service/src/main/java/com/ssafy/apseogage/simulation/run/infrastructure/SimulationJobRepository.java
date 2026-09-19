@@ -296,13 +296,13 @@ public interface SimulationJobRepository extends JpaRepository<SimulationJob, Lo
 			UPDATE SimulationJob j
 			   SET j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.CANCELLED,
 			       j.cancelRequestedAt = :now, j.cancelledAt = :now, j.updatedAt = :now
-			 WHERE j.businessId = :businessId
+			 WHERE j.businessId = :businessId AND j.storeId = :storeId
 			   AND j.jobType = 'REEVALUATION'
 			   AND j.triggerType = 'TWIN_UPDATED'
 			   AND j.status = com.ssafy.apseogage.simulation.run.domain.JobStatus.QUEUED
 			   AND j.twinVersionNo < :twinVersionNo
 			""")
-	int cancelSupersededAutoReevaluations(@Param("businessId") long businessId,
+	int cancelSupersededAutoReevaluations(@Param("businessId") long businessId, @Param("storeId") long storeId,
 			@Param("twinVersionNo") long twinVersionNo, @Param("now") Instant now);
 
 	/** RUNNING 취소 요청 기록. 이미 요청됐으면 0 — 반복 요청도 202 로 답하면 된다. */

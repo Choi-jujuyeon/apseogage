@@ -45,6 +45,7 @@ tasks.register('baselineE2e', Test) {
 	}
 	systemProperty 'baseline.e2e.core', providers.gradleProperty('coreE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.recovery', providers.gradleProperty('recoveryE2e').getOrElse('false')
+	systemProperty 'baseline.e2e.automatic', providers.gradleProperty('automaticE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.seedAcceptance', providers.gradleProperty('seedPublicAcceptance').getOrElse('false')
 	systemProperty 'baseline.e2e.heldCard', providers.gradleProperty('heldCardE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.holdSeconds', providers.gradleProperty('baselineE2eHoldSeconds').getOrElse('0')

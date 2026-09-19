@@ -20,8 +20,8 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>파싱해서 안쪽으로 넘길 뿐 업무 판단을 하지 않는다 — {@code SimulationJobListener} 와 같은 모양이다.
  *
- * <p>발행측은 <b>Financial {@code batch} 프로파일</b>이다 ({@code docs/event-contract.md} §2).
- * {@code api} 가 발행하면 같은 현실 변화가 두 경로로 전파돼 BR-019 가 깨진다.
+ * <p>Financial records Twin changes in its Outbox; its batch publisher delivers them.
+ * Automatic admission is opt-in and requires a dedicated system read credential.
  */
 @Component
 @ConditionalOnProperty(name = "apseogage.kafka.consumer.enabled", havingValue = "true",
@@ -34,7 +34,11 @@ public class FinancialTwinUpdatedListener {
 	private final TwinUpdatedReevaluation reevaluation;
 	private final ObjectMapper objectMapper;
 
-	public FinancialTwinUpdatedListener(TwinUpdatedReevaluation reevaluation, ObjectMapper objectMapper) {
+	public FinancialTwinUpdatedListener(TwinUpdatedReevaluation reevaluation, ObjectMapper objectMapper,
+			@org.springframework.beans.factory.annotation.Value("${apseogage.automatic-reevaluation.service-token:}") String token) {
+		if (token == null || token.length() < 32 || token.isBlank()) {
+			throw new IllegalStateException("Automatic reevaluation requires a dedicated service credential");
+		}
 		this.reevaluation = reevaluation;
 		this.objectMapper = objectMapper;
 	}

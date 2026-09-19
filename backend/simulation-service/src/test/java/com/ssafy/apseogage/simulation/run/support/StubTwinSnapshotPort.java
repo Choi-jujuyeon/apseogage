@@ -78,6 +78,12 @@ public class StubTwinSnapshotPort implements TwinSnapshotPort {
 	}
 
 	@Override
+	public ProjectionInputs fetchSystemProjectionInputs(long businessId, long storeId, long twinVersion,
+			Money minimumReserve, String requestId) {
+		return fetchProjectionInputs(businessId, storeId, twinVersion, minimumReserve, requestId, null);
+	}
+
+	@Override
 	public ProjectionInputs fetchProjectionInputs(
 			long businessId, long storeId, long twinVersion, Money minimumReserve, String requestId,
 			Long requestedByUserId) {

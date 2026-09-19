@@ -57,6 +57,16 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 
 ## 2. Topic
 
+### 2026-09-19 BE-041 자동 재평가 접수 복구
+
+S15P21A308-289: `FINANCIAL_TWIN_UPDATED`의 봉투·payload는 그대로 유지한다.
+Simulation은 사업장 단위 접수를 직렬화하고 멱등 기록, 같은 매장의 구 QUEUED 자동 Job 취소,
+새 Job/Outbox 접수를 하나의 트랜잭션으로 커밋한다. 실패하면 멱등 기록도 롤백하여 재전달을 허용한다.
+이미 더 새 버전이 접수된 매장에는 ACTIVE 계획을 바꾸어도 늦은 과거 버전으로 새 Job을 만들지 않는다.
+RUNNING과 사용자 실행은 보존한다. 접수 실패를 정상 처리로 삼키지 않고 기존 Retry/DLT로 보낸다.
+`requestId`는 이벤트 UUID 문자열을 사용한다. 내부 시스템 Snapshot 조회 계약은
+[FIN-I01 시스템 읽기](api-spec/internal/financial.md)를 따른다. 자동 활성화 기본값은 false다.
+
 아키텍처 v53 기준 **6개**다. 작업 큐와 도메인 이벤트를 구분한다 — 이 구분이
 `TRANSACTION_CLASSIFICATION_CORRECTED` 를 거부한 논거와 토픽 2개를 추가한 논거를 함께 설명한다.
 

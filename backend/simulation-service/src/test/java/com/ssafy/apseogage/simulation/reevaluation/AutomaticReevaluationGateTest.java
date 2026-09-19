@@ -19,6 +19,7 @@ class AutomaticReevaluationGateTest {
     void automaticReevaluationNeedsExplicitOptInAndSharedConsumerGate(
             String automatic, String consumer, boolean automaticPresent, boolean jobPresent) {
         var context = new ApplicationContextRunner()
+                .withPropertyValues("apseogage.automatic-reevaluation.service-token=synthetic-system-token-0123456789-ab")
                 .withBean(TwinUpdatedReevaluation.class, () -> mock(TwinUpdatedReevaluation.class))
                 .withBean(SimulationJobExecutor.class, () -> mock(SimulationJobExecutor.class))
                 .withBean(ObjectMapper.class, ObjectMapper::new)
@@ -29,5 +30,14 @@ class AutomaticReevaluationGateTest {
             assertThat(result.getBeansOfType(FinancialTwinUpdatedListener.class)).hasSize(automaticPresent ? 1 : 0);
             assertThat(result.getBeansOfType(SimulationJobListener.class)).hasSize(jobPresent ? 1 : 0);
         });
+    }
+    @org.junit.jupiter.api.Test
+    void explicitOptInWithoutSystemCredentialFailsStartup() {
+        new ApplicationContextRunner()
+                .withPropertyValues("apseogage.reevaluation.automatic.enabled=true")
+                .withBean(TwinUpdatedReevaluation.class, () -> mock(TwinUpdatedReevaluation.class))
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withUserConfiguration(FinancialTwinUpdatedListener.class)
+                .run(context -> assertThat(context).hasFailed());
     }
 }

@@ -89,6 +89,8 @@ spring:
           time_zone: Asia/Seoul
 
 apseogage:
+  automatic-reevaluation:
+    service-token: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:}
   # Automatic Twin-triggered reevaluation requires separate opt-in and an authenticated actor contract.
   reevaluation:
     automatic:

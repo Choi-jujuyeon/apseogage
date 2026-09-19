@@ -28,9 +28,33 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 class SimulationJobWorkerUserContextTest {
+    @org.junit.jupiter.api.Test
+    void explicitRetryOfUserOpenedWorkKeepsExistingUserRequestedPriority() {
+        var now = Instant.now();
+        var original = SimulationJob.queued("job_original",77,42,"scn_test",7L,17L,18,
+                "v1","key","REEVALUATION","hash","REEVALUATION","{}","USER_OPENED",now,now,953L);
+        var retry = SimulationJob.retryOf(original,"job_retry","retry-key","retry-hash",now,now);
+        assertThat(retry.getTriggerType()).isEqualTo("USER_REQUESTED");
+        assertThat(retry.getRequestedByUserId()).isEqualTo(953L);
+    }
+    @org.junit.jupiter.api.Test
+    void automaticRetryPreservesPersistedSystemAuthorityAndPinnedInput() {
+        var now = Instant.now();
+        var original = SimulationJob.queued("job_original",77,42,"scn_test",7L,17L,18,
+                "v1","key","REEVALUATION","hash","REEVALUATION","{}","TWIN_UPDATED",now,now,null);
+        var retry = SimulationJob.retryOf(original,"job_retry","retry-key","retry-hash",now,now);
+        assertThat(retry.getTriggerType()).isEqualTo("TWIN_UPDATED");
+        assertThat(retry.getRequestedByUserId()).isNull();
+        assertThat(retry.getTwinVersionNo()).isEqualTo(18L);
+        assertThat(retry.getScenarioVersionNo()).isEqualTo(7L);
+        assertThat(retry.getRetryOfJobId()).isEqualTo("job_original");
+    }
     private SimulationJobRepository dispatch(String type, Long actor, String baseUrl) {
+        return dispatch(type, actor, baseUrl, "USER_REQUESTED");
+    }
+    private SimulationJobRepository dispatch(String type, Long actor, String baseUrl, String trigger) {
         var job = SimulationJob.queued("job_user", 77, 42, "scn_test", 7L, 17L, 18,
-                "v1", "key", type, "hash", type, "{}", "USER_REQUESTED", Instant.now(), Instant.now(), actor);
+                "v1", "key", type, "hash", type, "{\"system\":true}", trigger, Instant.now(), Instant.now(), actor);
         var jobs = mock(SimulationJobRepository.class);
         when(jobs.claimForRun(anyString(), anyString(), any(), any())).thenReturn(1);
         when(jobs.findByPublicId("job_user")).thenReturn(Optional.of(job));
@@ -44,8 +68,15 @@ class SimulationJobWorkerUserContextTest {
         // Legacy jobs may have no intake trace; the JDBC dependency itself is still required.
         var jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(anyString(), eq("job_user"), eq(77L))).thenReturn(List.of());
+        if ("REEVALUATION".equals(type)) {
+            when(jdbc.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class), eq(17L)))
+                    .thenAnswer(call -> {
+                        var row = mock(java.sql.ResultSet.class);
+                        return List.of(((org.springframework.jdbc.core.RowMapper<?>) call.getArgument(1)).mapRow(row, 0));
+                    });
+        }
         var worker = new SimulationJobWorker(jobs, null, null, null,
-                new RestTwinSnapshotClient(baseUrl), null, tx, new ObjectMapper(), Clock.systemUTC(),
+                new RestTwinSnapshotClient(baseUrl, "synthetic-system-token-0123456789-ab"), null, tx, new ObjectMapper(), Clock.systemUTC(),
                 new JobWorkerProperties(null, null, 3, null, null, null, 1), Runnable::run,
                 heartbeat, new SimpleMeterRegistry(), "test-worker", jdbc, 50, Optional.empty(), 200, 20, null,
                 Optional.empty());
@@ -80,5 +111,44 @@ class SimulationJobWorkerUserContextTest {
         var jobs = dispatch(type, null, "http://127.0.0.1:1");
         verify(jobs).completeFailure(eq("job_user"), eq("test-worker"), eq(0), eq("INVALID_JOB_INPUT"),
                 anyString(), eq(false), any());
+    }
+
+    @org.junit.jupiter.api.Test
+    void onlyPersistedAutomaticReevaluationWithoutActorUsesSystemRoute() throws Exception {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<String> user = new AtomicReference<>();
+        AtomicReference<String> auth = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            path.set(exchange.getRequestURI().getPath());
+            user.set(exchange.getRequestHeaders().getFirst("X-User-Id"));
+            auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            dispatch("REEVALUATION", null, url, "TWIN_UPDATED");
+            assertThat(path.get()).isEqualTo("/internal/system/twins/77/stores/42/versions/18");
+            assertThat(user.get()).isNull();
+            assertThat(auth.get()).startsWith("Bearer ");
+            dispatch("REEVALUATION", 953L, url, "TWIN_UPDATED");
+            assertThat(path.get()).isEqualTo("/internal/twins/77/versions/18");
+            assertThat(user.get()).isEqualTo("953");
+            assertThat(auth.get()).isNull();
+            for (String type : List.of("SIMULATION", "OPTIMIZATION", "REEVALUATION")) {
+                path.set(null);
+                var jobs = dispatch(type, null, url, "USER_REQUESTED");
+                assertThat(path.get()).isNull();
+                verify(jobs).completeFailure(eq("job_user"), eq("test-worker"), eq(0), eq("INVALID_JOB_INPUT"),
+                        anyString(), eq(false), any());
+            }
+            for (String type : List.of("SIMULATION", "OPTIMIZATION")) {
+                path.set(null);
+                dispatch(type, null, url, "TWIN_UPDATED");
+                assertThat(path.get()).isNull();
+            }
+        } finally { server.stop(0); }
     }
 }
