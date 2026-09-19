@@ -85,9 +85,12 @@ public class AnomalyEvidenceReader {
             AND (category IS NULL OR category IN ('UNKNOWN','UNCLASSIFIED') OR classification_source='UNCLASSIFIED' OR NOT user_confirmed))
           """,Boolean.class,scope.businessId(),scope.storeId(),from,through));
     }
+    private record Forecast(String snapshot,boolean monthlyReady) {}
     private Long forecast(TwinScope scope,YearMonth month) {
         var snapshots=jdbc.query("""
-          SELECT b.forecast_snapshot::text FROM financial.financial_twin_baseline b
+          SELECT b.forecast_snapshot::text,
+            b.input_snapshot #> '{approvedBaseline,readiness,monthly}' = 'true'::jsonb
+          FROM financial.financial_twin_baseline b
           JOIN financial.financial_twin_version v USING(twin_version_id) JOIN financial.financial_twin t USING(financial_twin_id)
           WHERE t.business_id=? AND t.store_id=? AND v.as_of_at<? AND b.schema_version=2
           AND NOT EXISTS(SELECT 1 FROM financial.financial_twin_cash_flow f
@@ -97,12 +100,15 @@ public class AnomalyEvidenceReader {
             LEFT JOIN financial.recurring_pattern r ON r.recurring_pattern_id=p.source_recurring_pattern_id
             WHERE p.twin_version_id=v.twin_version_id AND (r.store_id IS NULL OR r.store_id<>t.store_id))
           ORDER BY v.as_of_at DESC,v.version_no DESC LIMIT 1
-          """,(r,n)->r.getString(1),scope.businessId(),scope.storeId(),month.atDay(1).atStartOfDay(KST).toOffsetDateTime());
-        if(snapshots.isEmpty())return null;
-        var projection=json.readValue(snapshots.getFirst(),BaselineProjection.class);
+          """,(r,n)->new Forecast(r.getString(1),r.getBoolean(2)),scope.businessId(),scope.storeId(),month.atDay(1).atStartOfDay(KST).toOffsetDateTime());
+        // Observation coverage is not forecast readiness. Approved calculations can have
+        // incomplete historical cash coverage; actual-month completeness is checked separately.
+        // Do not fall back to an older forecast when the last eligible snapshot is not ready.
+        if(snapshots.isEmpty() || !snapshots.getFirst().monthlyReady())return null;
+        var projection=json.readValue(snapshots.getFirst().snapshot(),BaselineProjection.class);
         if(projection.monthlyBaseline()==null)return null;
-        return projection.monthlyBaseline().stream().filter(m->month.toString().equals(m.month()) && m.cashIn()!=null && m.cashOut()!=null
-          && m.dataStatus().cash()==BaselineInput.Coverage.AVAILABLE).map(m->Math.subtractExact(m.cashIn(),m.cashOut())).findFirst().orElse(null);
+        return projection.monthlyBaseline().stream().filter(m->month.toString().equals(m.month()) && m.cashIn()!=null && m.cashOut()!=null)
+          .map(m->Math.subtractExact(m.cashIn(),m.cashOut())).findFirst().orElse(null);
     }
     public static OffsetDateTime at(Instant instant){return instant.atOffset(ZoneOffset.UTC);}
 }

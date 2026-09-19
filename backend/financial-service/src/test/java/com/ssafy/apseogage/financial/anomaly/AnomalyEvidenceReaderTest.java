@@ -73,7 +73,12 @@ class AnomalyEvidenceReaderTest {
         var projection=new BaselineProjection(basis,months,List.of(),costs,List.of(),null);
         jdbc.update("UPDATE financial.financial_twin_version SET as_of_at=? WHERE twin_version_id=?",
                 AnomalyEvidenceReader.at(capturedAt),version);
-        jdbc.update("UPDATE financial.financial_twin_baseline SET schema_version=2,forecast_snapshot=?::jsonb WHERE twin_version_id=?",
+        jdbc.update("""
+                UPDATE financial.financial_twin_baseline SET schema_version=2,forecast_snapshot=?::jsonb,
+                  input_snapshot=jsonb_build_object('observation',input_snapshot,
+                    'approvedBaseline',jsonb_build_object('readiness',jsonb_build_object('monthly',true)))
+                WHERE twin_version_id=?
+                """,
                 json.writeValueAsString(projection),version);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=? AND source_public_id=?",
                 Long.class,version,eventId)).isEqualTo(1);
