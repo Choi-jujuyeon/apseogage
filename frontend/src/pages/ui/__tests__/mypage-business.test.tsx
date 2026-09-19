@@ -172,8 +172,12 @@ describe('데이터 소스 조회와 미지원 변경', () => {
     signedIn()
     at('/#mypage')
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled())
-    expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled()
+    // POS·정산과 보유 카드는 별도 구획이다. 같은 이름의 버튼을 구획별로 검증한다.
+    for (const name of ['카드 단말기', '보유 카드']) {
+      const group = within(screen.getByRole('group', { name }))
+      expect(await group.findByRole('button', { name: '지금 받기' })).toBeDisabled()
+      expect(group.getByText(/연결 추가·재연결과 직접 수집은 아직 준비 중이에요/)).toBeInTheDocument()
+    }
     expect(screen.getByRole('button', { name: '계좌 추가' })).toBeDisabled()
     expect(screen.getAllByText(/연결 추가·재연결과 직접 수집은 아직 준비 중이에요/).length).toBeGreaterThan(0)
   })
