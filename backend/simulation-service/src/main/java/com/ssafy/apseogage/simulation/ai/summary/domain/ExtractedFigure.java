@@ -12,8 +12,18 @@ import java.util.Objects;
  * @param raw   문장에 있던 원래 표기. 오류 진단용이며 로그에 남기지 않는다 (Spec 설계 7)
  * @param value 정규화한 값
  * @param unit  추정 단위
+ * @param valid 전체 표기가 유효한지. false이면 value와 관계없이 검증 실패로 처리한다
  */
-public record ExtractedFigure(String raw, BigDecimal value, MetricUnit unit) {
+public record ExtractedFigure(String raw, BigDecimal value, MetricUnit unit, boolean valid) {
+
+	public ExtractedFigure(String raw, BigDecimal value, MetricUnit unit) {
+		this(raw, value, unit, true);
+	}
+
+	/** 파싱 불가 표기도 검증 대상으로 남긴다. 0은 자리표시자이며 값 비교에 사용하지 않는다. */
+	public static ExtractedFigure invalidMoney(String raw) {
+		return new ExtractedFigure(raw, BigDecimal.ZERO, MetricUnit.KRW, false);
+	}
 
 	public ExtractedFigure {
 		Objects.requireNonNull(raw, "raw");
