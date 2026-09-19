@@ -275,7 +275,12 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /이전카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    await act(async () => { signIn('usr_B'); signIn('usr_A') })
+    await act(async () => {
+      signIn('usr_B'); signIn('usr_A')
+      expect(useSelectedBusiness.getState().businessId).toBeNull()
+      // Restore validated membership in this same batched transition.
+      useSelectedBusiness.getState().select('biz_A')
+    })
     expect(await screen.findByRole('button', { name: /새카드.*1234/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /카드 없이 넘어가기/ })).toBeEnabled()
     await act(async () => { finishOld(Response.json({ dataSourceId: 'ds_old', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })

@@ -29,7 +29,7 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
 
 export const identityApi = {
   /** AUTH-11. 해제된 수단은 목록에서 사라지므로 돌아오는 항목은 모두 `ACTIVE` 다. */
-  list: () => apiFetch<IdentitiesResponse>('/auth/identities'),
+  list: (signal?: AbortSignal) => apiFetch<IdentitiesResponse>('/auth/identities', { signal }),
 
   /**
    * AUTH-12. `DELETE` 지만 재인증 본문이 있다 — 재인증 없이는 `401 REAUTH_REQUIRED` 다.

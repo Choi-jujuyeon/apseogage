@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { webcrypto } from 'node:crypto'
+import { waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from '@/shared/api'
 import { SESSION_STORAGE_KEY, refreshSession, restoreSession, useSession } from '../session'
@@ -29,6 +32,8 @@ function unauthorized(code: string) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto)
+  vi.stubGlobal('navigator', { locks: { request: (_name: string, callback: () => Promise<boolean>) => callback() } })
   localStorage.clear()
   sessionStorage.clear()
   useSession.getState().clear()
@@ -55,6 +60,7 @@ describe('재발급 중 로그인 세션 전환', () => {
       const pending = pendingResponse()
       vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise))
       const refresh = refreshSession()
+      await waitFor(() => expect(fetch).toHaveBeenCalled())
       useSession.getState().clear()
       if (transition !== 'logout') {
         signIn(transition === 'other-user-login' ? { ...USER, userId: 'usr_2' } : USER, 'next')
@@ -75,6 +81,7 @@ describe('재발급 중 로그인 세션 전환', () => {
     const pending = pendingResponse()
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise))
     const refresh = refreshSession()
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
     signIn({ ...USER, userId: 'usr_2' }, 'next')
     pending.resolve(unauthorized('REFRESH_TOKEN_INVALID'))
 
@@ -90,11 +97,13 @@ describe('재발급 중 로그인 세션 전환', () => {
     const fetchMock = vi.fn().mockReturnValueOnce(old.promise).mockReturnValue(next.promise)
     vi.stubGlobal('fetch', fetchMock)
     const oldRefresh = refreshSession()
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
     signIn({ ...USER, userId: 'usr_2' }, 'next')
     const newRefresh = refreshSession()
     old.resolve(issued('late'))
     await oldRefresh
     const concurrentRefresh = refreshSession()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     next.resolve(issued('next-rotated'))
 
     expect(newRefresh).not.toBe(oldRefresh)
