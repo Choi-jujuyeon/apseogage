@@ -60,6 +60,36 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   }
   return renderPrototype(<Harness />)
 }
+it('saves installment payment terms with ETag and restores them after reopening', async () => {
+  let version = 1
+  let card = {cardId:'c_expense',title:'추가 지출',kind:'DECISION',actionType:'ADVERTISING',status:'INCOMPLETE',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-10'],allowedMonths:[],runDurationMonths:1,effects:[{effectId:'e_expense',effectRole:'BUTTERFLY',effectType:'ONE_TIME_EXPENSE',enabled:true,inputMode:'DIRECT',value:120000,valueUnit:'KRW',direction:'INCREASE',rateBasis:null,periodAnchor:'FIRST_EXECUTION',startOffsetMonths:0,durationMonths:1,recurrence:'NONE',confirmedByUser:false,paymentTerms:null}]}
+  const writes: Record<string,unknown>[] = []
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input)
+    if(url.includes('/preview'))return Response.json({code:'INCOMPLETE_CARD_EXISTS'},{status:422})
+    if(init?.method==='PATCH') {
+      expect(new Headers(init.headers).get('If-Match')).toBe('"1"')
+      const body=JSON.parse(String(init.body));writes.push(body);card={...card,...body};version++
+      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+    }
+    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
+    return Response.json({...empty,cards:[card],scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+  }))
+  const user=userEvent.setup()
+  open('sim-place')
+  await user.click(await screen.findByRole('button',{name:'추가 지출 효과 편집'}))
+  await user.selectOptions(screen.getByLabelText('결제 방식'),'INSTALLMENT')
+  await user.type(screen.getByLabelText('납부 기간 (개월)'),'3')
+  await user.type(screen.getByLabelText('첫 달 납부 비율 (%)'),'20')
+  await user.click(screen.getByLabelText('값·방향·기준·기간 확인'))
+  await user.click(screen.getByRole('button',{name:'계획에 적용'}))
+  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(writes).toEqual([{effects:[expect.objectContaining({effectId:'e_expense',value:120000,paymentTerms:{mode:'INSTALLMENT',installmentMonths:3,upfrontRate:0.2}})]}])
+  await user.click(screen.getByRole('button',{name:'추가 지출 효과 편집'}))
+  expect(screen.getByLabelText('결제 방식')).toHaveValue('INSTALLMENT')
+  expect(screen.getByLabelText('납부 기간 (개월)')).toHaveValue('3')
+  expect(screen.getByLabelText('첫 달 납부 비율 (%)')).toHaveValue('20')
+})
 it('saves and restores live butterfly effects through CARD-03 even when preview is unavailable', async () => {
   let version=1
   let card={cardId:'c_effect',title:'광고 효과',kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-10'],allowedMonths:[],runDurationMonths:1,effects:[{effectId:'e_saved',effectRole:'BUTTERFLY',effectType:'REVENUE_RATE_CHANGE',enabled:true,inputMode:'DIRECT',value:0.1,valueUnit:'RATE',direction:'INCREASE',rateBasis:'BASELINE_REVENUE',periodAnchor:'FIRST_EXECUTION',startOffsetMonths:0,durationMonths:2,confirmedByUser:true}]}

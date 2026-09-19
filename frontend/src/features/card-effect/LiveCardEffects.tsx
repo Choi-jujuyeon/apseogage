@@ -8,6 +8,7 @@ import { useCardImpact } from './useCardImpact'
 import type { CardImpactEffect } from './impactApi'
 import {
   editableEffect,
+  isAmountExpense,
   effectInputs,
   storedEffects,
   type StoredEffectInput,
@@ -84,10 +85,20 @@ export function LiveCardEffects({
         rateBasis: typeof effect.rateBasis === 'string' ? effect.rateBasis : null,
       })),
   })
+  // CARD-09 cannot carry payment terms; never describe an installment plan as a lump sum.
+  const hasInstallment = confirmed.some(
+    (effect) =>
+      effect.enabled &&
+      isAmountExpense(effect) &&
+      typeof effect.paymentTerms === 'object' &&
+      effect.paymentTerms !== null &&
+      'mode' in effect.paymentTerms &&
+      effect.paymentTerms.mode === 'INSTALLMENT',
+  )
   const impact = useCardImpact({
     context: scope,
     card: card.title,
-    effects: confirmed
+    effects: (hasInstallment ? [] : confirmed)
       .filter((effect) => effect.enabled && effect.confirmedByUser)
       .map(
         (effect) =>
@@ -227,20 +238,13 @@ export function LiveCardEffects({
               <div key={suggestion.suggestionId}>
                 <button
                   style={button}
-                  disabled={
-                    busy ||
-                    suggestion.effectType === 'SETTLEMENT_DELAY' ||
-                    suggestion.effectType.endsWith('_EXPENSE')
-                  }
+                  disabled={busy || suggestion.effectType === 'SETTLEMENT_DELAY'}
                   onClick={() => add(suggestion)}
                 >
                   {suggestion.title} 추가
                 </button>
-                {(suggestion.effectType === 'SETTLEMENT_DELAY' ||
-                  suggestion.effectType.endsWith('_EXPENSE')) && (
-                  <small>
-                    입금 지연·금액형 지출의 결제 설정은 이 편집기에서 아직 지원하지 않아요.
-                  </small>
+                {suggestion.effectType === 'SETTLEMENT_DELAY' && (
+                  <small>입금 지연은 서버 저장·계산 지원 전까지 추가할 수 없어요.</small>
                 )}
                 <p>{suggestion.reason}</p>
                 <small>
@@ -272,6 +276,16 @@ export function LiveCardEffects({
           {advice.state.limitations.map((text, index) => (
             <small key={index}>{text}</small>
           ))}
+          <button style={button} disabled={busy} onClick={() => add(undefined, 'ONE_TIME_EXPENSE')}>
+            일회성 지출 직접 추가
+          </button>
+          <button
+            style={button}
+            disabled={busy}
+            onClick={() => add(undefined, 'RECURRING_EXPENSE')}
+          >
+            반복 지출 직접 추가
+          </button>
         </section>
         <div className="ripple-sides" style={{ display: 'flex', gap: 12 }}>
           {[true, false].map((positive) => (
@@ -392,6 +406,63 @@ export function LiveCardEffects({
                                 </select>
                               </label>
                             )}
+                            {isAmountExpense(effect) && (
+                              <>
+                                <label style={field}>
+                                  결제 방식
+                                  <select
+                                    value={inputs[index]!.paymentMode}
+                                    onChange={(event) =>
+                                      edit(index, { paymentMode: event.target.value })
+                                    }
+                                  >
+                                    <option value="">선택해 주세요</option>
+                                    <option value="LUMP_SUM">
+                                      {effect.effectType === 'RECURRING_EXPENSE'
+                                        ? '매월 일시불'
+                                        : '일시불'}
+                                    </option>
+                                    {effect.effectType === 'ONE_TIME_EXPENSE' && (
+                                      <option value="INSTALLMENT">분할 납부</option>
+                                    )}
+                                  </select>
+                                </label>
+                                {inputs[index]!.paymentMode === 'INSTALLMENT' && (
+                                  <>
+                                    <label style={field}>
+                                      납부 기간 (개월)
+                                      <input
+                                        inputMode="numeric"
+                                        value={inputs[index]!.installmentMonths}
+                                        onChange={(event) =>
+                                          edit(index, { installmentMonths: event.target.value })
+                                        }
+                                      />
+                                    </label>
+                                    <label style={field}>
+                                      첫 달 납부 비율 (%)
+                                      <input
+                                        inputMode="decimal"
+                                        value={inputs[index]!.upfrontPercent}
+                                        onChange={(event) =>
+                                          edit(index, { upfrontPercent: event.target.value })
+                                        }
+                                      />
+                                    </label>
+                                    <small style={{ gridColumn: '1 / -1' }}>
+                                      총금액 중 첫 달 비율만 먼저 내고 나머지를 다음 달부터 남은
+                                      납부 기간에 나눠 내요. 0%는 첫 달 납부 없음이에요.
+                                    </small>
+                                  </>
+                                )}
+                                <small style={{ gridColumn: '1 / -1' }}>
+                                  {effect.effectType === 'RECURRING_EXPENSE'
+                                    ? '입력한 금액은 적용 기간 동안 매월 발생하는 금액이에요.'
+                                    : '입력한 금액은 한 번 발생하는 총금액이에요. 적용 기간을 늘려도 매월 반복하지 않아요.'}{' '}
+                                  결제 조건도 확인한 뒤 아래 확인 항목을 선택해 주세요.
+                                </small>
+                              </>
+                            )}
                             <label style={field}>
                               첫 실행 후 시작 (개월)
                               <input
@@ -435,6 +506,12 @@ export function LiveCardEffects({
           className="ripple-summary"
           style={{ padding: '14px 16px', borderRadius: 14, background: '#F7F8FA' }}
         >
+          {hasInstallment && (
+            <p role="status">
+              분할 납부 일정은 현재 AI 요약에 전달할 수 없어요. 저장 후 시뮬레이션 결과에서 확인해
+              주세요.
+            </p>
+          )}
           <button
             style={button}
             disabled={busy || impact.reason !== 'READY' || impact.state.status === 'REQUESTING'}
@@ -453,7 +530,16 @@ export function LiveCardEffects({
             <small key={index}>{text}</small>
           ))}
         </section>
-        {error && <div role="alert">{error}{onReload && <button style={button} disabled={busy} onClick={onReload}>입력 버리고 최신 초안 확인</button>}</div>}
+        {error && (
+          <div role="alert">
+            {error}
+            {onReload && (
+              <button style={button} disabled={busy} onClick={onReload}>
+                입력 버리고 최신 초안 확인
+              </button>
+            )}
+          </div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <button style={button} disabled={busy} onClick={close}>
             취소

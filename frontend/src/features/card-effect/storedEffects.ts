@@ -5,20 +5,81 @@ import {
 } from '@/features/card-library/recommendationDraft'
 import type { EffectSuggestion } from '@/features/card-library/recommendation'
 
-export type StoredEffectInput = RecommendationFormInput & { enabled: boolean }
+export type StoredEffectInput = RecommendationFormInput & {
+  enabled: boolean
+  paymentMode: string
+  installmentMonths: string
+  upfrontPercent: string
+}
+export const isAmountExpense = (effect: EditorEffect) =>
+  effect.valueUnit === 'KRW' &&
+  ['ONE_TIME_EXPENSE', 'RECURRING_EXPENSE'].includes(effect.effectType)
+
+function paymentFields(effect: EditorEffect) {
+  const terms = effect.paymentTerms
+  const saved = terms && typeof terms === 'object' ? (terms as Record<string, unknown>) : {}
+  return {
+    paymentMode: typeof saved.mode === 'string' ? saved.mode : '',
+    installmentMonths:
+      typeof saved.installmentMonths === 'number' ? String(saved.installmentMonths) : '',
+    upfrontPercent:
+      typeof saved.upfrontRate === 'number'
+        ? String(Number((saved.upfrontRate * 100).toFixed(10)))
+        : '',
+  }
+}
 export function storedEffectBands(card: EditorCard, months: string[]) {
-  const first = Math.min(...card.executionMonths.map(month => months.indexOf(month)))
+  const first = Math.min(...card.executionMonths.map((month) => months.indexOf(month)))
   if (!Number.isFinite(first) || first < 0) return []
   return card.effects.flatMap((effect, index) => {
-    if (effect.effectRole !== 'BUTTERFLY' || !effect.enabled || !effect.confirmedByUser ||
-      effect.periodAnchor !== 'FIRST_EXECUTION' || effect.value == null ||
-      typeof effect.startOffsetMonths !== 'number' || typeof effect.durationMonths !== 'number') return []
-    const from = first + effect.startOffsetMonths, to = from + effect.durationMonths - 1
+    if (
+      effect.effectRole !== 'BUTTERFLY' ||
+      !effect.enabled ||
+      !effect.confirmedByUser ||
+      effect.periodAnchor !== 'FIRST_EXECUTION' ||
+      effect.value == null ||
+      typeof effect.startOffsetMonths !== 'number' ||
+      typeof effect.durationMonths !== 'number'
+    )
+      return []
+    let from = first + effect.startOffsetMonths,
+      to = from + effect.durationMonths - 1
+    const oneTimeExpense = isAmountExpense(effect) && effect.effectType === 'ONE_TIME_EXPENSE'
+    if (oneTimeExpense) {
+      const payment = paymentFields(effect)
+      if (payment.paymentMode === 'LUMP_SUM') to = from
+      else if (payment.paymentMode === 'INSTALLMENT') {
+        const count = Number(payment.installmentMonths)
+        const upfront = Number(payment.upfrontPercent)
+        if (
+          !Number.isSafeInteger(count) ||
+          count < 2 ||
+          payment.upfrontPercent === '' ||
+          upfront < 0 ||
+          upfront >= 100
+        )
+          return []
+        to = from + count - 1
+        if (upfront === 0) from += 1
+      } else return []
+    }
     if (from < 0 || to < from || to >= months.length) return []
-    const value = effect.valueUnit === 'RATE' ? Number((effect.value * 100).toFixed(4)) + '%' : effect.value.toLocaleString('ko-KR') + (effect.valueUnit === 'KRW' ? '원' : '일')
-    const type = effect.effectType.includes('EXPENSE') ? '지출' : effect.effectType === 'SETTLEMENT_DELAY' ? '입금 지연' : '매출'
-    const label = type + ' ' + value + (effect.direction === 'DECREASE' ? ' 감소' : ' 증가')
-    return [{id: effect.effectId ?? String(index), from, to, label}]
+    const value =
+      effect.valueUnit === 'RATE'
+        ? Number((effect.value * 100).toFixed(4)) + '%'
+        : effect.value.toLocaleString('ko-KR') + (effect.valueUnit === 'KRW' ? '원' : '일')
+    const type = effect.effectType.includes('EXPENSE')
+      ? '지출'
+      : effect.effectType === 'SETTLEMENT_DELAY'
+        ? '입금 지연'
+        : '매출'
+    const label =
+      type +
+      ' ' +
+      (oneTimeExpense ? '총 ' : '') +
+      value +
+      (effect.direction === 'DECREASE' ? ' 감소' : ' 증가')
+    return [{ id: effect.effectId ?? String(index), from, to, label }]
   })
 }
 const types = [
@@ -42,6 +103,7 @@ export function editableEffect(effect: EditorEffect) {
 }
 export function effectInputs(effects: EditorEffect[]): StoredEffectInput[] {
   return effects.map((effect) => ({
+    ...paymentFields(effect),
     enabled: effect.enabled,
     value:
       effect.value == null
@@ -99,6 +161,34 @@ export function storedEffects(
     if (value.valueUnit === 'RATE' && value.value > 0.6)
       throw Error('비율은 0~60%로 입력해 주세요.')
     const { suggestionId: _id, ...fields } = value
-    return { ...original, ...fields, enabled: true }
+    if (!isAmountExpense(effect)) return { ...original, ...fields, enabled: true }
+    if (!['LUMP_SUM', 'INSTALLMENT'].includes(input.paymentMode))
+      throw Error('결제 방식을 선택해 주세요.')
+    if (input.paymentMode === 'LUMP_SUM')
+      return {
+        ...original,
+        ...fields,
+        enabled: true,
+        paymentTerms: { mode: 'LUMP_SUM', installmentMonths: 1, upfrontRate: 0 },
+      }
+    if (effect.effectType !== 'ONE_TIME_EXPENSE')
+      throw Error('반복 지출은 매월 일시불로 납부해 주세요.')
+    const count = Number(input.installmentMonths)
+    if (
+      !/^\d+$/.test(input.installmentMonths.trim()) ||
+      !Number.isSafeInteger(count) ||
+      count < 2 ||
+      first + value.startOffsetMonths + count > months.length
+    )
+      throw Error('납부 기간은 2개월 이상이며 예상 기간 안에 있어야 해요.')
+    const upfront = Number(input.upfrontPercent)
+    if (!/^\d+(?:\.\d{1,4})?$/.test(input.upfrontPercent.trim()) || upfront < 0 || upfront >= 100)
+      throw Error('첫 달 납부 비율은 0% 이상 100% 미만, 소수점 네 자리까지 입력해 주세요.')
+    return {
+      ...original,
+      ...fields,
+      enabled: true,
+      paymentTerms: { mode: 'INSTALLMENT', installmentMonths: count, upfrontRate: upfront / 100 },
+    }
   })
 }
