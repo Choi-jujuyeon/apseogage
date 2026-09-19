@@ -121,7 +121,7 @@ public class TwinVersionWriter {
 				if (!prior.get().reason().equals(reason)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
 				return prior.get().version();
 			}
-			var created = capture(scope, twinId, reason, inputs.read(scope), assumptions.latest(twinId).orElse(null), context,false);
+			var created = capture(scope, twinId, reason, inputs.read(scope, clock.instant()), assumptions.latest(twinId).orElse(null), context,false);
 			twins.rememberRequest(twinId, key, reason, created.twinVersionId(), clock.instant());
 			return created;
 		});
@@ -144,7 +144,7 @@ public class TwinVersionWriter {
 			if(current.isEmpty() || current.get().version().versionNo()!=expectedVersion) throw new BusinessException(ErrorCode.VERSION_CONFLICT);
 			var approval=new TwinAssumptionRepository.Approval(selected,contentHash,context.userId(),
 					clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
-			var created=capture(scope,twinId,"ASSUMPTION_CHANGE",inputs.read(scope),approval,context,true);
+			var created=capture(scope,twinId,"ASSUMPTION_CHANGE",inputs.read(scope, clock.instant()),approval,context,true);
 			var frozen=baseline.approved(created.twinVersionId()).orElseThrow();
 			var result=new TwinAssumptionService.Saved(created.versionNo(),selected,true,null,
 					new TwinAssumptionService.Calculation(frozen.readiness().monthly()?"PENDING":"NOT_REQUESTED",false),frozen.readiness());
@@ -158,7 +158,7 @@ public class TwinVersionWriter {
 		return retry(() -> {
 			if (twins.syncRunning(scope.businessId())) return Optional.empty();
 			long twinId = lockedTwin(scope);
-			var state = inputs.read(scope);
+			var state = inputs.read(scope, clock.instant());
 			var previous = twins.latest(twinId);
 			if (previous.isPresent() && previous.get().components() != null
 					&& state.fingerprint().equals(previous.get().fingerprint())) return Optional.empty();
@@ -192,7 +192,8 @@ public class TwinVersionWriter {
 
 	private CreatedVersion capture(TwinScope scope, long twinId, String reason, TwinInputStateReader.State input,
 			TwinAssumptionRepository.Approval approval,TwinCaptureContext context,boolean newlyApproved) {
-		Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+		// Use the same evidence cutoff for input fingerprint and the frozen baseline.
+		Instant now = input.asOf();
 		long versionNo = twins.nextVersionNo(twinId);
 
 		CashBalanceReader.CashBalance balance = cash.read(scope);
