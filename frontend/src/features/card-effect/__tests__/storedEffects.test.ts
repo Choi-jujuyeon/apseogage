@@ -25,6 +25,100 @@ const card = {
   ],
 } as unknown as EditorCard
 const months = ['2026-10', '2026-11', '2026-12']
+const expenseCard = (type = 'ONE_TIME_EXPENSE'): EditorCard => ({
+  ...card,
+  effects: [
+    {
+      ...card.effects[0]!,
+      effectType: type,
+      valueUnit: 'KRW',
+      value: 120000,
+      rateBasis: null,
+      durationMonths: 1,
+      paymentTerms: null,
+    },
+  ],
+})
+it('shows one-time payment spans rather than the configured effect duration', () => {
+  for (const [mode, duration, upfrontRate, from, to] of [
+    ['LUMP_SUM', 3, 0, 0, 0],
+    ['INSTALLMENT', 1, 0.2, 0, 2],
+    ['INSTALLMENT', 1, 0, 1, 2],
+  ] as const) {
+    const expense = expenseCard()
+    expense.effects[0] = {
+      ...expense.effects[0]!,
+      durationMonths: duration,
+      paymentTerms: { mode, installmentMonths: mode === 'INSTALLMENT' ? 3 : 1, upfrontRate },
+    }
+    expect(storedEffectBands(expense, months)).toEqual([
+      expect.objectContaining({ from, to, label: '지출 총 120,000원 증가' }),
+    ])
+  }
+})
+it('requires explicit payment selection for active cash expenses', () => {
+  const expense = expenseCard()
+  expect(() => storedEffects(expense, effectInputs(expense.effects), months)).toThrow(/결제/)
+})
+it('persists and restores installment fields without losing effect metadata', () => {
+  const expense = expenseCard()
+  const result = storedEffects(
+    expense,
+    [
+      {
+        ...effectInputs(expense.effects)[0]!,
+        paymentMode: 'INSTALLMENT',
+        installmentMonths: '3',
+        upfrontPercent: '20',
+      },
+    ],
+    months,
+  )
+  expect(result[0]).toMatchObject({
+    effectId: 'e1',
+    value: 120000,
+    paymentTerms: { mode: 'INSTALLMENT', installmentMonths: 3, upfrontRate: 0.2 },
+  })
+  expect(effectInputs(result)[0]).toMatchObject({
+    paymentMode: 'INSTALLMENT',
+    installmentMonths: '3',
+    upfrontPercent: '20',
+  })
+})
+it('rejects invalid installments, recurring installments and out-of-horizon payments', () => {
+  const expense = expenseCard()
+  const valid = {
+    ...effectInputs(expense.effects)[0]!,
+    paymentMode: 'INSTALLMENT',
+    installmentMonths: '3',
+    upfrontPercent: '0',
+  }
+  for (const patch of [
+    { installmentMonths: '' },
+    { installmentMonths: '1' },
+    { installmentMonths: '4' },
+    { upfrontPercent: '' },
+    { upfrontPercent: '100' },
+    { upfrontPercent: '-1' },
+    { upfrontPercent: '1.00001' },
+  ]) {
+    expect(() => storedEffects(expense, [{ ...valid, ...patch }], months)).toThrow()
+  }
+  expect(() => storedEffects(expenseCard('RECURRING_EXPENSE'), [valid], months)).toThrow()
+})
+it('writes canonical lump sum terms and leaves disabled expense inputs untouched', () => {
+  const expense = expenseCard('RECURRING_EXPENSE')
+  expect(
+    storedEffects(
+      expense,
+      [{ ...effectInputs(expense.effects)[0]!, paymentMode: 'LUMP_SUM' }],
+      months,
+    )[0],
+  ).toMatchObject({ paymentTerms: { mode: 'LUMP_SUM', installmentMonths: 1, upfrontRate: 0 } })
+  expect(
+    storedEffects(expense, [{ ...effectInputs(expense.effects)[0]!, enabled: false }], months)[0],
+  ).toMatchObject({ paymentTerms: null, enabled: false })
+})
 it('round trips IDs, period, denominator and zero without dropping other metadata', () => {
   const inputs = effectInputs(card.effects)
   inputs[0] = { ...inputs[0]!, value: '0', confirmed: true }
@@ -48,6 +142,10 @@ it('keeps disabled values and IDs rather than deleting the effect', () => {
 })
 
 it('shows confirmed zero-rate periods but omits disabled effects', () => {
-  expect(storedEffectBands({...card,effects:[{...card.effects[0]!,value:0}]},months)).toEqual([expect.objectContaining({from:0,to:1,label:'지출 0% 증가'})])
-  expect(storedEffectBands({...card,effects:[{...card.effects[0]!,enabled:false}]},months)).toEqual([])
+  expect(
+    storedEffectBands({ ...card, effects: [{ ...card.effects[0]!, value: 0 }] }, months),
+  ).toEqual([expect.objectContaining({ from: 0, to: 1, label: '지출 0% 증가' })])
+  expect(
+    storedEffectBands({ ...card, effects: [{ ...card.effects[0]!, enabled: false }] }, months),
+  ).toEqual([])
 })
