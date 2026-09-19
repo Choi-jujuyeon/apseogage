@@ -24,6 +24,13 @@ export function setAccessTokenProvider(provider: () => string | null) {
   accessTokenProvider = provider
 }
 
+// 로그인·로그아웃 경계만 비교한다. 같은 로그인의 토큰 rotation은 재시도를 허용한다.
+let sessionGenerationProvider: () => number = () => 0
+
+export function setSessionGenerationProvider(provider: () => number) {
+  sessionGenerationProvider = provider
+}
+
 /**
  * 401 을 만났을 때 부를 복구 시도. 인증 세션(`features/auth`)이 기동 시 등록한다.
  *
@@ -103,6 +110,7 @@ function recoverableByRefresh(status: number, body: unknown): boolean {
 }
 
 export async function apiFetchResponse<T>(path: string, init?: AuthRetryInit): Promise<ApiResponse<T>> {
+  const requestGeneration = sessionGenerationProvider()
   let res = await send(path, init)
   // 오류 본문은 한 번만 읽을 수 있다. 재시도 판정과 오류 변환이 같은 값을 쓴다.
   let raw: unknown = res.ok ? null : await res.json().catch(() => null)
@@ -110,8 +118,9 @@ export async function apiFetchResponse<T>(path: string, init?: AuthRetryInit): P
   // 세션이 만료됐거나 claim 이 낡았을 뿐일 수 있다. 복구되면 **한 번만** 다시 보낸다.
   // 호출자가 직접 Authorization 을 넘긴 요청은 그 토큰을 쓰겠다는 뜻이라 건드리지 않는다.
   if (!res.ok && recoverableByRefresh(res.status, raw) && unauthorizedRetry && !init?.skipAuthRetry
-    && !new Headers(init?.headers).has('Authorization')) {
-    if (await unauthorizedRetry()) {
+    && !new Headers(init?.headers).has('Authorization')
+    && requestGeneration === sessionGenerationProvider()) {
+    if (await unauthorizedRetry() && requestGeneration === sessionGenerationProvider()) {
       res = await send(path, init)
       raw = res.ok ? null : await res.json().catch(() => null)
     }

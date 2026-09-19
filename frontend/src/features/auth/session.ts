@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { ApiError, setAccessTokenProvider, setUnauthorizedRetry } from '@/shared/api'
+import { ApiError, setAccessTokenProvider, setSessionGenerationProvider, setUnauthorizedRetry } from '@/shared/api'
 import { authApi } from './api'
 import { claimRefreshToken, withRefreshLock } from './refresh-coordination'
 
@@ -214,3 +214,4 @@ export function restoreSession(): Promise<boolean> {
  * 재발급 요청 자신은 `skipAuthRetry` 라 여기로 돌아오지 않는다.
  */
 setUnauthorizedRetry(refreshSession)
+setSessionGenerationProvider(getSessionGeneration)
