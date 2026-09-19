@@ -32,3 +32,12 @@ CURRENT_STATE.md의 양쪽 기록을 보존했으며 코드·DB 충돌은 없었
 ACTIVE_DASHBOARD_PUBLIC_VERIFIED와 LIVE_CARD_EDIT_VERIFIED를 같은 실행에서 확인했다.
 300 브랜치의 서버 운영 코드는 해당 통합본과 동일하며, 추가 카드 편집 테스트는 301에 포함된다.
 원격 MR 생성/병합·배포는 수행하지 않는다.
+
+## 2026-09-19 · 300 병합 후 301 MR 충돌 해결
+
+사용자의 충돌 해결·커밋·푸시 요청으로 Develop a02af16d(300 배치 저장 및 419 CI 보완 포함)를 통합했다.
+CURRENT_STATE.md와 PROTOTYPE_FINAL_ALIGNMENT.md의 양쪽 기록을 모두 보존했다. 코드 충돌 없음.
+관련 프런트 34 files / 370 tests, 타입 검사·린트·빌드 통과.
+추가한 미저장 배치→효과 편집 차단 회귀와 rippleAdvice CI 회귀는 별도 2 files / 8 tests 통과(앞선 테스트와 일부 중복).
+서버 운영 코드·Docker E2E 파일은 이전 검증본과 동일해 Docker를 이번에 재실행하지 않았다.
+기존 브라우저 픽셀 검증 제한과 lint/bundle 경고는 유지한다. MR 생성·원격 병합·배포는 수행하지 않는다.

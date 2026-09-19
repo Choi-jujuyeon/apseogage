@@ -893,9 +893,11 @@ const LFASSET = A;
     /* 회차 사이의 빈 달에는 그 카드가 돌지 않습니다 */
     const inRun = (n, m) => runsOf(SPAN, n).some(([ra, rb]) => m >= ra && m <= rb);
     const initial = () => spans || Object.fromEntries(CARDS.map((n, k) => [n, [2 + (k % 6), 3 + (k % 6)]]));
-    const [restoredPlacement] = React.useState(() => live ? {span: initial(), locks: live.locks ?? {}, rip: {}} : reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
+    const [restoredPlacement] = React.useState(() => live ? {span: live.editedLayout?.span ?? initial(), locks: live.editedLayout?.locks ?? live.locks ?? {}, rip: {}} : reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
     const [layout, dispatchLayout] = React.useReducer(layoutHistory, null, () => createLayoutHistory({ span: restoredPlacement.span, locks: restoredPlacement.locks }));
     const { span, locks } = layout.present;
+    const liveEditable = !!live?.onSave && !live.busy && !live.error;
+    const liveDirty = !!live && CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]);
     const { past, future, memos: saves, activeMemoId: vAct } = layout;
     const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
     const [drag, setDrag] = React.useState(null);
@@ -933,13 +935,14 @@ const LFASSET = A;
     const undo = () => dispatchLayout({ type: 'undo' });
     const redo = () => dispatchLayout({ type: 'redo' });
     const move = (n, to) => {
-      if (live || locks[n]) return;
+      if ((live && !liveEditable) || locks[n]) return;
       setNote(null);
       const [a, b] = span[n], w = b - a;
-      const na = Math.max(0, Math.min(11 - w, to));
+      const starts = plans?.[n]?.starts ?? [a]; const spread = live ? Math.max(...starts) - Math.min(...starts) : 0;
+      const na = Math.max(0, Math.min(11 - w - spread, to));
       setSpan({ ...span, [n]: [na, na + w] });
     };
-    const toggleLock = n => !live && dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
+    const toggleLock = n => (!live || liveEditable) && dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
 
     /* 나비효과 — 항목마다 비율(%)과 기간(달)을 사장님이 정합니다 */
     const [rip, setRip] = React.useState(() => restoredPlacement.rip);
@@ -1391,7 +1394,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', gap: 8 }}>
                 <Button variant="secondary" size="lg" full onClick={() => setConfirm(false)}>더 손보기</Button>
-                <Button variant="primary" size="lg" full disabled={executionBlocked || ripBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
+                <Button variant="primary" size="lg" full disabled={executionBlocked || ripBlocked || liveDirty || !!live?.busy || !!live?.error} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
           </PrototypeDialog>
@@ -1406,9 +1409,10 @@ const LFASSET = A;
             </span>
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
+            {live?.onSchedule && <Button variant="secondary" size="sm" disabled={liveDirty || !!live.busy} onClick={live.onSchedule}>실행 월·기간</Button>}
             {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
-            <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || ripBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
+            <Button variant="secondary" size="lg" icon="‹" disabled={liveDirty || !!live?.busy} onClick={onBack}>이전</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || ripBlocked || liveDirty || !!live?.busy || !!live?.error} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
 
@@ -1428,7 +1432,7 @@ const LFASSET = A;
 
         {executionStatus}
         <span style={{ font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-          {draftName && <><strong>{draftName}</strong> · </>}{live ? LIVE_REASON : '화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.'}
+          {draftName && <><strong>{draftName}</strong> · </>}{live ? (live.onSave ? (liveDirty ? '저장 전 결과 · 변경 미반영. 지금 배치를 저장한 뒤 새 미리보기를 확인해 주세요.' : '저장된 계획의 배치예요. 배치 메모와 서버 저장은 달라요.') : LIVE_REASON) : '화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.'}
         </span>
         {/* 달마다 통장에 남는 돈 — 화면 위쪽 메인 자리 */}
         <div style={{
@@ -1595,7 +1599,7 @@ const LFASSET = A;
                       color: ripOnOf(n) ? 'var(--text-title)' : 'var(--ink-300)'
                     }}>{prototypeWindow.lineIcon('butterfly', 15)}</span>
                     <button type="button"  onClick={e => { e.stopPropagation(); toggleLock(n); }}
-                      disabled={!!live} aria-pressed={lock} aria-label={label(n) + (lock ? ' 고정 해제' : ' 고정')} title={lock ? '고정 해제' : '이 카드 고정'} style={{ all: 'unset',
+                      disabled={!!live && !liveEditable} aria-pressed={lock} aria-label={label(n) + (lock ? ' 고정 해제' : ' 고정')} title={lock ? '고정 해제' : '이 카드 고정'} style={{ all: 'unset',
                         cursor: 'pointer', flex: '0 0 auto', width: 28, height: 28, borderRadius: 999,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         background: lock ? 'var(--brand)' : '#F4F5F7',
@@ -1667,17 +1671,17 @@ const LFASSET = A;
               </span>
 
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '0 0 auto' }}>
-                <button type="button" onClick={undo} disabled={!!live || !past.length} title="이전 배치로 되돌리기" style={{
+                <button type="button" onClick={undo} disabled={(!!live && !liveEditable) || !past.length} title="이전 배치로 되돌리기" style={{
                   all: 'unset', cursor: past.length ? 'pointer' : 'default', whiteSpace: 'nowrap',
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: past.length ? 'var(--text-body)' : 'var(--ink-300)'
                 }}>되돌리기</button>
                 <span aria-hidden="true" style={{ width: 1, height: 10, background: 'var(--line)' }} />
-                <button type="button" onClick={redo} disabled={!!live || !future.length} title="되돌린 배치 다시 하기" style={{
+                <button type="button" onClick={redo} disabled={(!!live && !liveEditable) || !future.length} title="되돌린 배치 다시 하기" style={{
                   all: 'unset', cursor: future.length ? 'pointer' : 'default', whiteSpace: 'nowrap',
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: future.length ? 'var(--text-body)' : 'var(--ink-300)'
                 }}>다시 실행</button>
 
-                <button type="button" onClick={save} disabled={!!live} title={live ? LIVE_REASON : "현재 화면에서만 쓸 배치 메모를 남겨요"}
+                <button type="button" onClick={() => live?.onSave ? live.onSave({span,locks}) : save()} disabled={!!live && (!liveEditable || !liveDirty)} title={live ? "편집한 배치를 서버 초안에 저장해요." : "현재 화면에서만 쓸 배치 메모를 남겨요"}
                   onMouseDown={e => { e.currentTarget.style.transform = 'translateY(3px)'; e.currentTarget.style.boxShadow = '0 1px 0 var(--brand-deep)'; }}
                   onMouseUp={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
                   onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
@@ -1779,7 +1783,7 @@ const LFASSET = A;
               <span style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 14 }}>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>1년 배치</span>
                 <span id="placement-keyboard-help" style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {live ? '저장된 일정이에요. 이전 단계에서 시작 달과 기간을 바꿀 수 있어요.' : '카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.'}
+                  {live && !liveEditable ? '저장된 일정이에요. 이전 단계에서 시작 달과 기간을 바꿀 수 있어요.' : '카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.'}
                 </span>
               </span>
 
@@ -1830,7 +1834,7 @@ const LFASSET = A;
                       const lock = !!locks[n];
                       const SHADES = ['#171514', '#3E4450', '#6B717C', '#A4AAB4'];
                       return runsOf(span, n).map(([a, b], ri) => (
-                        <button type="button" disabled={!!live} title={live ? LIVE_REASON : undefined} data-placement-card={ri === 0 ? n : undefined} aria-label={label(n) + ' 배치 ' + (ri + 1) + '회차 · ' + WHEN_MONTHS[a] + '–' + WHEN_MONTHS[b] + (lock ? ' · 고정' : '')} aria-describedby="placement-keyboard-help" onKeyDown={e => {
+                        <button type="button" disabled={!!live && !liveEditable} title={live && !liveEditable ? LIVE_REASON : undefined} data-placement-card={ri === 0 ? n : undefined} aria-label={label(n) + ' 배치 ' + (ri + 1) + '회차 · ' + WHEN_MONTHS[a] + '–' + WHEN_MONTHS[b] + (lock ? ' · 고정' : '')} aria-describedby="placement-keyboard-help" onKeyDown={e => {
                           if (ri !== 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
                           e.preventDefault();
                           keyboardTarget.current = null;
@@ -1841,7 +1845,7 @@ const LFASSET = A;
                           keyboardTarget.current = n;
                           setOpenLanes(true);
                           move(n, next);
-                        }} key={n + '-' + ri} draggable={!live && !lock && ri === 0}
+                        }} key={n + '-' + ri} draggable={(!live || liveEditable) && !lock && ri === 0}
                           onDragStart={e => { try { e.dataTransfer.setData('text/plain', n); e.dataTransfer.effectAllowed = 'move'; } catch (err) {} setDrag(n); }}
                           onDragEnd={() => setDrag(null)}
                           onDragOver={e => { if (drag) e.preventDefault(); }}

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './designReadiness.test-fixture'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import type userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { PrototypeV7App } from './PrototypeV7App'
@@ -35,9 +35,12 @@ export async function confirmMergedRipples(user: ReturnType<typeof userEvent.set
   const count = screen.queryAllByTitle('눌러서 나비효과 고치기').length
   for (let i = 0; i < count; i++) {
     await user.click(screen.queryAllByTitle('눌러서 나비효과 고치기')[i]!)
-    for (const fill of screen.queryAllByRole('button', { name: /합계 \d+% 넣기/ })) {
+    // 열린 모달의 버튼만 찾는다. 배경의 전체 타임라인까지 매번 역할·스타일을
+    // 계산할 필요가 없으며, 사용자도 모달 밖의 버튼을 조작하지 않는다.
+    const dialog = within(screen.getByRole('dialog'))
+    for (const fill of dialog.queryAllByRole('button', { name: /합계 \d+% 넣기/ })) {
       await user.click(fill)
     }
-    await user.click(screen.getByRole('button', { name: /시뮬레이션에 적용하기/ }))
+    await user.click(dialog.getByRole('button', { name: /시뮬레이션에 적용하기/ }))
   }
 }
