@@ -105,16 +105,21 @@ function forget() {
  * accessToken 은 **메모리에만** 둔다 — 30분 무상태 JWT 라 저장소에 있으면 XSS 한 번에 바로 쓸 수 있다.
  * 새로고침 뒤 복원은 저장된 refreshToken 으로 {@link restoreSession} 이 한다.
  */
+// 같은 사용자로 다시 로그인해도 이전 비동기 요청과는 다른 세션이다.
+let sessionGeneration = 0
+
 export const useSession = create<SessionState>((set) => ({
   accessToken: null,
   refreshToken: null,
   user: null,
   keep: false,
   signIn: (tokens, keep) => {
+    sessionGeneration += 1
     persist({ refreshToken: tokens.refreshToken, user: tokens.user }, keep)
     set({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, user: tokens.user, keep })
   },
   clear: () => {
+    sessionGeneration += 1
     forget()
     set({ accessToken: null, refreshToken: null, user: null, keep: false })
   },
@@ -133,7 +138,7 @@ setAccessTokenProvider(() => useSession.getState().accessToken)
  * 여러 개 동시에 쏘다 만료를 만나면 그 요청들이 각자 재발급을 부르는데, 그러면 **첫 성공이
  * 나머지의 토큰을 죽여** 정상 사용자가 로그아웃된다. 그래서 하나만 돌리고 결과를 나눠 쓴다.
  */
-let inFlight: Promise<boolean> | null = null
+let inFlight: { generation: number; promise: Promise<boolean> } | null = null
 
 /**
  * 저장된 refreshToken 으로 Access Token 을 다시 받는다.
@@ -141,13 +146,17 @@ let inFlight: Promise<boolean> | null = null
  * @returns 세션이 쓸 수 있는 상태가 됐는가. `false` 면 호출자는 재시도하지 않는다.
  */
 export function refreshSession(): Promise<boolean> {
-  inFlight ??= runRefresh().finally(() => {
-    inFlight = null
+  const generation = sessionGeneration
+  if (inFlight?.generation === generation) return inFlight.promise
+  const promise = runRefresh(generation).finally(() => {
+    // 이전 세션의 완료가 새 세션의 진행 중 요청을 지우면 중복 rotation이 발생한다.
+    if (inFlight?.promise === promise) inFlight = null
   })
-  return inFlight
+  inFlight = { generation, promise }
+  return promise
 }
 
-async function runRefresh(): Promise<boolean> {
+async function runRefresh(generation: number): Promise<boolean> {
   const state = useSession.getState()
   // 저장분을 **먼저** 본다. "로그인 상태 유지"는 localStorage 라 탭끼리 공유되는데, 다른 탭이
   // 먼저 rotation 하면 이 탭의 메모리 값은 이미 소비된 토큰이다. 그걸로 재발급하면 서버가
@@ -161,6 +170,7 @@ async function runRefresh(): Promise<boolean> {
 
   try {
     const issued = await authApi.refresh(refreshToken)
+    if (generation !== sessionGeneration) return false
     // Rotation 이라 새 refreshToken 을 반드시 저장한다. AUTH-05 응답에는 user 가 없으므로
     // 들고 있던 값을 그대로 쓴다 (Spec 2026-09-14 §핵심 설계 3).
     useSession.getState().signIn(
@@ -169,6 +179,7 @@ async function runRefresh(): Promise<boolean> {
     )
     return true
   } catch (error) {
+    if (generation !== sessionGeneration) return false
     // 만료·폐기된 토큰이다. 다시 로그인하는 수밖에 없으니 저장분까지 지운다.
     if (error instanceof ApiError && error.status === 401) {
       useSession.getState().clear()
