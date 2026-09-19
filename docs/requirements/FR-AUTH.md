@@ -10,6 +10,12 @@
 따르고, 과거 Twin은 보존한다. [Spec](../specs/2026-09-16-store-onboarding-be002-3.md).
 기존 333의 완료된 사업장 권한 구현과 요구사항 ID는 유지한다.
 
+2026-09-19 BE-040 승인 후속은 FR-AUTH-003의 무효화를 사용자 세션 버전으로 검증한다.
+Refresh 재사용 감지 후에는 같은 초에 발급한 Access도 거절하고, 직후 정상 재로그인은 허용한다.
+Gateway는 Redis 권한 캐시와 별도로 매 보호 요청에서 Auth의 현재 버전을 확인한다.
+확인 장애는 접근 허용 대신 503이며, 커밋 전에 이미 인증을 통과한 진행 중 요청의 취소까지
+보장하지는 않는다. [승인 설계·배포 순서](../specs/2026-09-19-session-version-revocation.md).
+
 <!-- GENERATED_RELATED_WORK_ITEMS_START -->
 ## 관련 구현 업무
 

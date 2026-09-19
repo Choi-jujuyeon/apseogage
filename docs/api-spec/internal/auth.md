@@ -31,6 +31,7 @@
 | `AUTH-I11` | 본인인증 결과 검증 | `AUTH-09` | Gateway | `READY` |
 | `AUTH-I15` | 가입 전 본인인증 시작 | `AUTH-15` | Gateway | `READY` |
 | `AUTH-I16` | 가입 전 본인인증 검증 | `AUTH-16` | Gateway | `READY` |
+| `AUTH-I17` | 사용자 세션 버전 조회 (캐시 금지) | 보호 API 공통 인증 | Gateway | `REVIEW` · 사용자 승인 설계 |
 | `BIZ-I01` | 사업장 생성 | `BIZ-01` | Gateway | `READY` |
 | `BIZ-I02` | 사업장 조회 | `BIZ-02` | Gateway | `READY` |
 | `BIZ-I03` | 사업장 정보 수정 | `BIZ-03` | Gateway | `READY` |
@@ -45,6 +46,37 @@
 > `AUTH-I15`·`AUTH-I16`은 [S15P21A308-251](https://ssafy.atlassian.net/browse/S15P21A308-251)에서 구현했다.
 
 ---
+
+## [AUTH-I17] 사용자 세션 상태 조회
+
+> `REVIEW` · 2026-09-19 사용자 승인 설계 · S15P21A308-319 / FR-AUTH-003.
+> 팀 계약 READY·공유 배포 인수는 별도이며, 구현 여부만으로 상태를 승격하지 않는다.
+> [설계와 전환 조건](../../specs/2026-09-19-session-version-revocation.md)
+
+`GET /internal/auth/users/{userId}/session-state` — Auth 소유 `core.app_user`를 직접 읽는다.
+Gateway는 모든 보호 API 요청에서 JWT 검증 후 호출하며, 사업장 권한 조회와 독립적이다.
+`X-Internal-Caller: gateway`와 유효한 `X-Request-Id`가 필수다. `userId`는 검증한 JWT `sub`의
+`usr_` 공개 ID이며, 사용자·사업장 문맥 헤더나 Bearer Token을 전달하지 않는다.
+
+```json
+{"userId":"usr_01JAV7K3M2Q8XZPWY4RTBCDEFG","active":true,"sessionVersion":1}
+```
+
+| 필드 | 타입 | 규칙 |
+| --- | --- | --- |
+| `userId` | string | 요청한 공개 사용자 ID와 정확히 일치 |
+| `active` | boolean | 활성 사용자 여부 |
+| `sessionVersion` | integer 또는 null | 0 이상 BIGINT 범위. 존재하는 사용자의 현재 버전, 미등록 사용자는 null |
+
+미등록 사용자는 `200`과 요청한 `userId`, `active:false`, `sessionVersion:null`을 반환한다.
+응답은 `Cache-Control: no-store`이며 Auth/Gateway 어느 쪽도 결과를 Redis 등에 캐시하지 않는다.
+Gateway의 조회 제한 시간은 1초다. 응답 없음·필수 필드 누락·잘못된 타입·다른 사용자 ID·
+활성 사용자의 null 버전·통신 장애는 공개 `503 SERVICE_UNAVAILABLE`로 처리한다.
+정상 응답의 비활성 사용자 또는 JWT `sv`와 버전 불일치는 `401 ACCESS_TOKEN_EXPIRED`다.
+
+Auth 마이그레이션·이 API·`sv` 발급을 먼저 배포하고 Gateway 검사를 뒤이어 배포한다.
+기존 사업장 권한 캐시는 유지하지만 세션 검사 실패의 대체 근거로 사용하지 않는다.
+세션 무효화 커밋 후 검사하는 요청부터 차단하며, 이미 인증을 통과한 요청을 강제 취소하지 않는다.
 
 ## [AUTH-I15] · [AUTH-I16] 가입 전 본인인증
 
@@ -315,7 +347,7 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
 |---|---|---|
 | `userId` | string | 요청한 `usr_` 공개 ID |
 | `internalUserId` | number 또는 null | Gateway가 `X-User-Id`에 쓸 **내부 숫자 ID** (§13.2). 모르는 사용자면 `null` |
-| `sessionsInvalidatedAt` | string(offset) 또는 null | 이 시각 **이전에 발급된 Access Token을 Gateway가 거절한다** (FR-AUTH-003 · BE-040-1). 로그아웃·비밀번호 재설정·로그인 수단 해제가 올린다. 한 번도 없었으면 `null`. Access Token은 무상태 JWT라 폐기 목록 없이 이 값과 `iat` 비교로 판정한다 — 권한 캐시에 같이 실려 오므로 Redis 왕복이 늘지 않는다 |
+| `sessionsInvalidatedAt` | string(offset) 또는 null | 로그아웃·비밀번호 재설정·로그인 수단 해제·Refresh 재사용 시 기록하는 무효화 시각. 호환·이력 필드이며, 세션 버전 적용 후 Access 허용 여부는 캐시된 이 시각이 아니라 AUTH-I17의 현재 버전으로 판정한다 |
 | `businesses[].businessId` / `name` | string | 접근 가능한 사업장 |
 | `businesses[].role` | string | `OWNER` / `MANAGER` / `MEMBER` |
 | `businesses[].primaryStoreId` | string 또는 null | 대표 매장. 미등록이면 `null` |
@@ -329,8 +361,8 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
 
 2026-09-19 BE-040: Refresh Token 재사용 감지도 `sessionsInvalidatedAt`을 갱신한다.
 Refresh 폐기·사용자 시각은 재사용 오류에도 커밋되며, 이 경로의 캐시 삭제는 커밋 후 실행한다.
-Gateway의 현재 비교는 초 단위 `iat`와 무효화 시각의 초 절삭값을 사용해 같은 초를 허용한다.
-이 시간 경계 강화는 별도 정책 확인 대상이다. Redis 삭제 실패 시 기존 TTL 제한은 유지한다.
+초 단위 `iat` 비교의 같은 초 허용과 캐시 삭제 실패 경계는 AUTH-I17의 사용자 승인
+세션 버전 설계로 대체한다. 사업장 권한 캐시의 TTL·무효화 규칙 자체를 대체하지는 않는다.
 
 ### 확정한 결정
 
@@ -339,7 +371,7 @@ Gateway의 현재 비교는 초 단위 `iat`와 무효화 시각의 초 절삭�
 | 항목 | 확정 |
 |---|---|
 | 응답 형태 | **사용자 전체 권한을 한 번에.** 단건이 아니다 — 용도가 캐시 채우기다 |
-| TTL·무효화 | **TTL 5분**(`PERMISSION_CACHE_TTL_SECONDS`) **+ Auth가 권한 변경 커밋 직후 직접 삭제.** Auth는 Kafka Producer를 가질 수 없으므로(CLAUDE.md §5) 유일 writer가 직접 지우는 것이 유일한 즉시 무효화 수단이다 |
+| TTL·무효화 | **사업장 권한 캐시 TTL 5분**(`PERMISSION_CACHE_TTL_SECONDS`) **+ Auth가 권한 변경 커밋 직후 직접 삭제.** Auth가 유일 writer다. Access 세션 폐기는 캐시에 의존하지 않는 AUTH-I17의 버전 검사로 별도 확인한다 |
 | `X-User-Id` | **받지 않는다.** `userId`를 경로에 담는다 |
 | `minimumReserveAmount` | **이 응답에 포함한다.** 사업장당 정수 하나이고 Gateway가 이미 그 사업장 권한을 확인하는 지점이라 왕복이 늘지 않는다 |
 

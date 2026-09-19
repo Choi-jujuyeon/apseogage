@@ -1,3 +1,13 @@
+# 2026-09-19 승인 후속 — BE-040 세션 버전 기반 무효화
+
+Develop `7a9abfee`를 별도 인증 작업 브랜치에 병합했다. 이전 시각 비교의 같은 초 허용과
+Redis 캐시 삭제 실패 경계를 `session_version`·JWT `sv`·AUTH-I17 매 요청 조회로 대체하는
+사용자 승인 구현을 완료했다. Auth 선배포 후 Gateway 전환이 필요하며 실제 배포하지 않는다.
+Auth 446건·Gateway 574건과 양쪽 빌드, 프런트 인증 73건·전체 1,292건·타입·빌드는 통과했다.
+구현 독립 리뷰는 중요 지적 없이 통과했다. 전체 backend 명령과 문서 포함 최종 리뷰는 진행 중이다.
+[설계](specs/2026-09-19-session-version-revocation.md) · [검증](verification/2026-09-19-session-version-revocation.md).
+아래의 같은 초·TTL 한계는 선행 커밋 `81baa617` 당시 기록이다.
+
 # 2026-09-19 로컬 보완 — BE-040 Refresh 재사용 시 Access 무효화
 
 Develop `ee8ece24` 기준, Refresh 재사용 감지의 전체 토큰 폐기에 사용자 무효화 시각 저장과

@@ -1,5 +1,8 @@
 # BE-040 Refresh Token 재사용 후 Access Token 차단 보완
 
+> 아래는 `81baa617`의 당시 검증 기록이다. 같은 초·캐시 경계의 승인 후속은
+> [세션 버전 검증 기록](2026-09-19-session-version-revocation.md)을 따른다.
+
 ## 범위와 상태
 
 기준 Develop `ee8ece24`, 별도 `refresh-token-reuse` worktree에서 수정했다.

@@ -66,7 +66,7 @@
 > - `AUTH-05`는 `refreshToken` 누락 시 `400 VALIDATION_ERROR`다 (표에 없던 것을 추가).
 > - 당시 `AUTH-07`의 Access Token 무효화는 미구현이었다. 이후 BE-040 보강으로 사용자
 >   `sessionsInvalidatedAt`과 Gateway 발급 시각 비교·권한 캐시 삭제가 추가됐다. 현재 Refresh 재사용
->   처리와 남은 시간 경계는 아래 AUTH-05 및 AUTH-I01을 따른다.
+>   처리와 세션 버전 후속은 아래 AUTH-05 및 내부 AUTH-I17을 따른다.
 >
 > **2026-09-13 — 프론트가 `AUTH-11`·`12`를 마이페이지에서 소비한다**
 > ([S15P21A308-251](https://ssafy.atlassian.net/browse/S15P21A308-251) ·
@@ -675,10 +675,14 @@ GET /users/me
 2026-09-19 BE-040 보완: 이미 rotation으로 소비된 Refresh Token을 다시 보내면 기존과 같은
 `401 REFRESH_TOKEN_INVALID`를 반환하되 해당 사용자의 살아 있는 Refresh Token 전부와
 `sessionsInvalidatedAt`을 같은 트랜잭션에서 폐기/갱신한다. 이 오류에서는 변경을 롤백하지 않는다.
-DB 커밋 후 Auth가 권한 캐시를 삭제하며 Gateway는 AUTH-I01의 무효화 시각보다 이전에 발급된
-Access Token을 `401 ACCESS_TOKEN_EXPIRED`로 거절한다. 정상 rotation·단순 만료·로그아웃으로만
+같은 트랜잭션에서 `session_version`도 증가시킨다. DB 커밋 후 Auth가 권한 캐시를 삭제하며
+Gateway는 매 보호 요청의 AUTH-I17 조회 결과와 JWT `sv`가 다른 Access Token을
+`401 ACCESS_TOKEN_EXPIRED`로 거절한다. 정상 rotation·단순 만료·로그아웃으로만
 폐기된 토큰은 재사용 감지로 간주하지 않는다. 원문 토큰·탈취 감지 여부를 응답에 추가하지 않는다.
-Gateway의 기존 같은 초 허용 정책과 Redis 삭제 실패 시 TTL 지연은 이 수정만으로 제거되지 않는다.
+세션 버전 검사는 발급 시각의 초 절삭이나 Redis 권한 캐시에 의존하지 않는다. 따라서 같은 초의
+구형 토큰도 거절하며, 직후 재로그인은 현재 버전으로 발급한다. Auth 조회 실패는 503으로 닫힌다.
+사업장 권한 캐시의 모든 경합을 해결하는 변경은 아니다. Auth 선배포 등 전환 조건은
+[공통 인증 규약](../common.md#2-인증--권한)과 [승인 설계](../../specs/2026-09-19-session-version-revocation.md)를 따른다.
 
 ---
 
@@ -951,7 +955,10 @@ GET /users/me
 | 요구사항 | FR-AUTH-003, NFR-008 |
 | 관련 이벤트 | 없음 |
 
-현재 세션을 종료하고 리프레시 토큰을 폐기합니다. Access Token(Redis Cache)과 Refresh Token(영속 저장소)을 모두 무효화해야 완전한 로그아웃이므로 `refreshToken`을 필수로 받습니다.
+현재 세션을 종료하고 리프레시 토큰을 폐기합니다. `refreshToken`은 필수입니다.
+BE-040 세션 버전 설계에서는 사용자 `session_version` 증가로 기존 Access Token들을 무효화하고,
+Gateway가 매 보호 요청마다 AUTH-I17로 확인합니다. Access Token 자체를 Redis에 저장하거나
+Redis 삭제 성공만으로 로그아웃을 보장하는 방식이 아닙니다. 공개 요청·응답 형식은 유지합니다.
 
 ---
 

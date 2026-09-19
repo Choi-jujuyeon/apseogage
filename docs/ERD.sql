@@ -1144,6 +1144,9 @@ CREATE TABLE core.app_user (
   display_name VARCHAR(100) NULL,
   email VARCHAR(255) NULL,
   public_id VARCHAR(40) NOT NULL,
+  sessions_invalidated_at TIMESTAMPTZ NULL,
+  session_version BIGINT NOT NULL DEFAULT 0,
+  CONSTRAINT app_user_session_version_nonnegative CHECK (session_version >= 0),
   CONSTRAINT app_user_pk PRIMARY KEY (user_id)
 );
 
@@ -2218,6 +2221,8 @@ COMMENT ON COLUMN core.app_user.status IS 'ACTIVE / SUSPENDED / WITHDRAWN';
 COMMENT ON COLUMN core.app_user.display_name IS '프로토타입 마이페이지 계정 정보';
 COMMENT ON COLUMN core.app_user.email IS '소셜 제공자 또는 로컬 가입 이메일. 화면·로그 노출 시 마스킹 (NFR-006)';
 COMMENT ON COLUMN core.app_user.public_id IS 'API 공개 식별자 (usr_ULID). 내부 PK 는 노출하지 않는다';
+COMMENT ON COLUMN core.app_user.sessions_invalidated_at IS '세션 무효화 이력 시각. Access 허용 판정은 session_version 사용';
+COMMENT ON COLUMN core.app_user.session_version IS 'BE-040: 모든 세션 무효화 시 증가. JWT sv 및 AUTH-I17과 비교, 0 이상';
 COMMENT ON TABLE financial.anomaly_detection IS 'REVIEW; 소유 서비스 스키마: financial';
 COMMENT ON COLUMN financial.anomaly_detection.severity IS 'INFO / WARNING / CRITICAL';
 COMMENT ON COLUMN financial.anomaly_detection.detector_version IS '재현성. 프로토타입 같은 조건이면 언제든 같은 결과가 나와요';
