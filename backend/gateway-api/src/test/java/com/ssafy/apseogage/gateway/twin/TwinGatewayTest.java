@@ -308,6 +308,21 @@ class TwinGatewayTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
         }
     }
+    @Test void plannedOccurrenceAllowsPublicParentAndRealCalendarDateOnly() throws Exception {
+        statusCode=200;
+        String parent="cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG";
+        for(String reference:List.of(parent,parent+":2028-02-29")) {
+            response=twinFixture().replace("\"scheduledCashflowId\":null","\"scheduledCashflowId\":\""+reference+"\"");
+            mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scheduledCashflows[0].scheduledCashflowId").value(reference));
+        }
+        for(String reference:List.of(parent+":2027-02-29",parent+":2028-13-01",parent+":2028-1-01",
+                "987:2028-02-29",parent+":2028-02-29:extra")) {
+            response=twinFixture().replace("\"scheduledCashflowId\":null","\"scheduledCashflowId\":\""+reference+"\"");
+            mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isServiceUnavailable());
+        }
+    }
     @Test void validationFoldRevenueRequiresPresentWholeWonNumbers() throws Exception {
         statusCode=200;
         String valid=baselineFixture().replace("\"validation\":[]", "\"validation\":[{\"model\":\"SEASONAL\",\"folds\":[{\"month\":\"2026-08\",\"actualRevenue\":3000,\"predictedRevenue\":3200,\"trainingFrom\":\"2026-06-01\",\"trainingThrough\":\"2026-07-31\"}],\"mae\":200,\"wape\":0.1}]");

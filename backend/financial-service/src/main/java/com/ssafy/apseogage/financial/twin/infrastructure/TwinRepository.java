@@ -266,7 +266,7 @@ public class TwinRepository {
 				    twin_version_id, source_cash_flow_event_id, event_type, direction, amount,
 				    flow_status, category, occurred_at, expected_at, affects_cash_balance, created_at,
 				    source_type, source_record_id, is_one_time, user_confirmed, source_known_at, reconciliation_status,
-				    classification_source, classification_confidence, source_public_id)
+				    classification_source, classification_confidence, source_public_id, planned_schedule)
 				SELECT :twinVersionId, e.cash_flow_event_id, e.event_type, e.direction, e.amount,
 				       e.flow_status, e.category, e.occurred_at, e.expected_at,
 				       e.affects_cash_balance, :now, e.source_type, e.source_record_id, e.is_one_time,
@@ -278,7 +278,9 @@ public class TwinRepository {
 				            AND NOT EXISTS (SELECT 1 FROM financial.settlement_match sm WHERE sm.settlement_expectation_id=se.settlement_expectation_id
 				              AND sm.match_status <> 'UNMATCHED')) THEN 'UNMATCHED'
 				          ELSE 'UNKNOWN' END,
-				       e.classification_source, e.classification_confidence, e.public_id
+				       e.classification_source, e.classification_confidence, e.public_id,
+				       CASE WHEN e.flow_status='PLANNED' AND e.source_type='USER'
+				            THEN jsonb_build_object('recurrence', e.recurrence_rule) END
 				  FROM financial.cash_flow_event e
 				 WHERE e.business_id = :businessId
 				   AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)

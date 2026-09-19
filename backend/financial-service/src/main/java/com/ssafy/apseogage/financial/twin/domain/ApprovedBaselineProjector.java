@@ -210,7 +210,7 @@ public final class ApprovedBaselineProjector {
         for (var row : schedules.values()) {
             if (replacements.containsKey(row.sourceKey()) || row.reconciliation() == Reconciliation.MATCHED) continue;
             if (actual.containsKey(row.sourceKey())) { blockers.add("ACTUAL_SCHEDULE_RECONCILIATION_CONFLICT"); continue; }
-            if (row.reconciliation() == Reconciliation.UNKNOWN || !row.dueAt().isAfter(input.asOf())) {
+            if (row.reconciliation() == Reconciliation.UNKNOWN || !row.pendingAt(input.asOf())) {
                 blockers.add("UNRESOLVED_SCHEDULE:" + row.sourceKey()); continue;
             }
             put(ledger, new FutureCash(row.sourceKey(), row.dueAt().atZone(SEOUL).toLocalDate(), row.direction(), row.amount(), "SCHEDULED"));

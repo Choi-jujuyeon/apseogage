@@ -108,6 +108,12 @@ approvedBaseline = {
 동일한 세트 해시이며 속성/세트 행 순서·십진수 scale·복사 버전 PK·시각이 해시를 바꾸지 않는다.
 준비 상태와 dataQuality INCOMPLETE를 구분한다. 소비자는 monthly/daily 및 필요한 신뢰 문맥을 검증해야 한다.
 futureCash는 동일 버전의 잔여 현금 입력이며 기존 recurringFlows/expectedFlows를 다시 전개해 더하지 않는다.
+
+2026-09-19 S15P21A308-250 / FE-005·FR-DATA-012: 새 Twin은 사용자 PLANNED 단건·월간 규칙도
+동결하여 futureCash에 포함한다. 단건 sourceKey는 cfe_, 월간은 `cfe_:YYYY-MM-DD`이며 서로 다른
+예정의 동일 금액/날짜는 별도 흐름이다. 새 공개 응답 필드는 없다. KST 날짜 단위 당일 예정도
+잔여 현금이며 과거 단건·미확인 중복 지급은 기존 readiness 차단을 유지한다. 예정은 매출/비용
+실적을 생성하지 않는다. schema 1/2 과거 Snapshot과 planned_schedule NULL은 소급 보정하지 않는다.
 schema 2의 현금 sourceKey/expectedFlows.flowId는 새 버전에 복사한 source cash_flow_event.public_id(cfe_)다.
 event_<PK>/flow_<PK>는 승인 replacement reference가 아니며, 구버전에는 없는 identity를 live 조회로 채우지 않는다.
 source-known 시각이 asOf보다 늦은 행은 관측/전망 근거에 사용하지 않는다.

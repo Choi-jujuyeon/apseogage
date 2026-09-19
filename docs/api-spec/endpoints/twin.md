@@ -308,6 +308,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 | versions | 재현성 버전 묶음 | Object | O | `{}` |
 | sourceWatermark | 수집 기준 시각 | String | O | `2026-09-04T23:59:59+09:00` |
 
+2026-09-19 S15P21A308-250: 새 Twin의 사용자 예정도 동일 배열에 포함한다. 단건 식별자는
+`cfe_`, 월간 회차는 `cfe_:YYYY-MM-DD`이며 가정 확인의 기존 지급 대체 선택에 그대로 사용한다.
+`source=USER`, `reconciliationStatus=UNMATCHED`는 사용자 예정의 아직 실적으로 확정되지 않은
+상태다. 당일 날짜는 아직 예정인 현금으로 포함한다. 과거 Twin은 변경하지 않는다.
+
 ```json
 {
   "twinVersion": 18,

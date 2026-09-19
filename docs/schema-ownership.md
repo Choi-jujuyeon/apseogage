@@ -167,7 +167,7 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.account_verification` | 25 |
 | `financial.pos_link_session` | 18 |
 | `financial.sync_job` | 33 |
-| `financial.financial_twin_cash_flow` | 20 |
+| `financial.financial_twin_cash_flow` | 23 |
 | `financial.recurring_pattern_event` | 4 |
 | `financial.settlement_match` | 12 |
 | `financial.source_record` | 16 |

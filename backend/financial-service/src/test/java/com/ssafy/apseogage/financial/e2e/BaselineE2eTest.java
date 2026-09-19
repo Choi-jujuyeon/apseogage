@@ -548,6 +548,9 @@ class BaselineE2eTest {
         assertThat(partial.path("availability").asString()).isEqualTo("INCOMPLETE");
         LocalDate today = OffsetDateTime.parse(partial.path("asOf").asString()).atZoneSameInstant(KST).toLocalDate();
         YearMonth month = YearMonth.from(today);
+        // Default baseline acceptance exercises TX-07 and its frozen schema-2 engine input.
+        // The other modes retain their original financial fixtures and expected balances.
+        List<String> plannedIds = CORE_E2E ? List.of() : createPlannedCashForBaseline(today);
         String body = """
                 {"userConfirmed":true,"baselineAssumptions":{"schemaVersion":1,"effectiveFrom":"%s","effectiveTo":"%s",
                 "revenue":{"sourceScope":"POS_ONLY","acceptedPartialHistory":true,"monthlyGrowthRate":null,"seasonality":{},
@@ -558,6 +561,20 @@ class BaselineE2eTest {
                 "confirmations":{"operatingCosts":"CONFIRMED","receipts":"CONFIRMED","debtPayments":"NONE","taxPayments":"NONE",
                   "otherPayments":"NONE","cashScope":"CONFIRMED","reconciliation":"CONFIRMED"},"taxReserveAmount":123}}
                 """.formatted(month.atDay(1),month.plusMonths(11).atEndOfMonth(),today,month.atDay(1),month.plusMonths(11).atEndOfMonth());
+        if (!CORE_E2E) {
+            var approval = (tools.jackson.databind.node.ObjectNode) json.readTree(body);
+            var assumptions = (tools.jackson.databind.node.ObjectNode) approval.path("baselineAssumptions");
+            var payments = assumptions.putArray("otherPayments");
+            for (int i = 0; i < 2; i++) {
+                String date = month.plusMonths(i).atEndOfMonth().toString();
+                var payment = payments.addObject();
+                payment.put("id", "planned-out-" + i).put("category", "OTHER").put("amount", 400)
+                        .put("dueDate", date).put("state", "PENDING")
+                        .put("replacesSourceKey", plannedIds.get(2) + ":" + date);
+            }
+            ((tools.jackson.databind.node.ObjectNode) assumptions.path("confirmations")).put("otherPayments", "CONFIRMED");
+            body = json.writeValueAsString(approval);
+        }
         String key = UUID.randomUUID().toString();
         var saved = request("PUT", scope + "/twins/current/assumptions", body, 200, "If-Match", "1", "Idempotency-Key", key);
         assertThat(saved.path("twinVersion").asLong()).isEqualTo(2);
@@ -573,13 +590,26 @@ class BaselineE2eTest {
         assertThat(completed.path("monthly").size()).isEqualTo(12);
         assertThat(completed.path("daily").size()).isEqualTo(30);
         long balance=10000;
+        var storedResult = CORE_E2E ? null : readStoredBaselineResult(2);
+        if (!CORE_E2E) {
+            verifyFrozenPlannedCash(plannedIds, today);
+            verifyPublicPlannedCash(plannedIds, today);
+        }
         for (int i=0;i<12;i++) {
             var row=completed.path("monthly").get(i); YearMonth selectedMonth=month.plusMonths(i);
             long expectedIn=1000L*(i==0?month.lengthOfMonth()-today.getDayOfMonth():selectedMonth.lengthOfMonth());
-            balance += expectedIn-2000;
+            if (!CORE_E2E) expectedIn += (i == 0 ? 701 : 0) + (i < 3 ? 1300 : 0);
+            long expectedOut = 2000 + (!CORE_E2E && i < 2 ? 400 : 0);
+            balance += expectedIn-expectedOut;
             assertThat(row.path("cashIn").asLong()).isEqualTo(expectedIn);
-            assertThat(row.path("cashOut").asLong()).isEqualTo(2000);
+            assertThat(row.path("cashOut").asLong()).isEqualTo(expectedOut);
             assertThat(row.path("endingBalance").asLong()).isEqualTo(balance);
+            if (!CORE_E2E) {
+                var executedMonth = storedResult.path("monthly").get(i);
+                assertThat(executedMonth.path("cashIn").asLong()).isEqualTo(expectedIn);
+                assertThat(executedMonth.path("cashOut").asLong()).isEqualTo(expectedOut);
+                assertThat(executedMonth.path("endingBalance").asLong()).isEqualTo(balance);
+            }
         }
         assertThat(completed.path("summary").path("endingBalance").asLong()).isEqualTo(balance);
         assertThat(jdbc.queryForObject("select count(*) from simulation.baseline_calculation where business_id=? and twin_version=2 and status='SUCCEEDED'",Long.class,business)).isEqualTo(1);
@@ -591,6 +621,12 @@ class BaselineE2eTest {
         request("PATCH", "/api/v1/businesses/" + businessPublic, "{\"minimumReserveAmount\":2222}", 200,
                 "If-Match", lastHeaders.firstValue("ETag").orElseThrow());
         jdbc.update("update financial.financial_account set current_balance=900000 where business_id=?",business);
+        if (!CORE_E2E) {
+            request("PATCH", scope + "/planned-cashflows/" + plannedIds.getFirst(),
+                    "{\"direction\":\"IN\",\"amount\":9999,\"plannedAt\":\"" + today + "\"}", 200);
+            verifyFrozenPlannedCash(plannedIds, today);
+            assertThat(readStoredBaselineResult(2)).isEqualTo(storedResult);
+        }
         assertThat(request("PUT",scope+"/twins/current/assumptions",body,200,"If-Match","1","Idempotency-Key",key)).isEqualTo(saved);
         assertThat(request("GET",selected,null,200)).isEqualTo(completed);
         request("PUT",scope+"/twins/current/assumptions",body,409,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
@@ -600,6 +636,93 @@ class BaselineE2eTest {
             System.out.println("BASELINE_E2E_SCHEMA " + schema + " tables=" + jdbc.queryForObject(
                     "select count(*) from information_schema.tables where table_schema=? and table_type='BASE TABLE' and table_name not like 'flyway_schema_history%'",Long.class,schema));
         System.out.println("BASELINE_E2E_VERIFIED version=2 asOf="+completed.path("asOf").asString()+" finalBalance="+balance);
+    }
+
+    private List<String> createPlannedCashForBaseline(LocalDate today) throws Exception {
+        YearMonth month = YearMonth.from(today);
+        String path = scope + "/planned-cashflows";
+        String single = json.writeValueAsString(Map.of("direction", "IN", "amount", 701,
+                "plannedAt", today.toString(), "description", "FE-005 single planned receipt"));
+        String monthly = json.writeValueAsString(Map.of("direction", "IN", "amount", 1300,
+                "plannedAt", month.atEndOfMonth().toString(), "description", "FE-005 monthly planned receipt",
+                "recurrence", Map.of("frequency", "MONTHLY", "interval", 1, "dayOfMonth", 31,
+                        "effectiveFrom", today.toString(), "effectiveTo", month.plusMonths(2).atEndOfMonth().toString(),
+                        "invalidDayPolicy", "LAST_CALENDAR_DAY")));
+        String monthlyOut = json.writeValueAsString(Map.of("direction", "OUT", "amount", 400,
+                "plannedAt", month.atEndOfMonth().toString(), "description", "FE-005 replaced monthly payment",
+                "recurrence", Map.of("frequency", "MONTHLY", "interval", 1, "dayOfMonth", 31,
+                        "effectiveFrom", today.toString(), "effectiveTo", month.plusMonths(1).atEndOfMonth().toString(),
+                        "invalidDayPolicy", "LAST_CALENDAR_DAY")));
+        var ids = new ArrayList<String>();
+        for (String body : List.of(single, monthly, monthlyOut)) {
+            String key = UUID.randomUUID().toString();
+            var created = request("POST", path, body, 201, "Idempotency-Key", key);
+            String id = created.path("plannedId").asString();
+            assertThat(id).startsWith("cfe_");
+            assertThat(created.path("flowStatus").asString()).isEqualTo("PLANNED");
+            // TX-07 replays retain the create status and the exact same public event.
+            assertThat(request("POST", path, body, 201, "Idempotency-Key", key)).isEqualTo(created);
+            assertThat(request("GET", path + "/" + id, null, 200)).isEqualTo(created);
+            ids.add(id);
+        }
+        assertThat(ids).doesNotHaveDuplicates();
+        assertThat(request("GET", path, null, 200).size()).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=? and store_id=? and flow_status='PLANNED'",
+                Long.class, business, store)).isEqualTo(3);
+        return List.copyOf(ids);
+    }
+
+    private void verifyFrozenPlannedCash(List<String> ids, LocalDate today) {
+        var futureCash = json.readTree(jdbc.queryForObject("""
+                select b.input_snapshot #> '{approvedBaseline,futureCash}'
+                from financial.financial_twin_baseline b
+                join financial.financial_twin_version v on v.twin_version_id=b.twin_version_id
+                join financial.financial_twin t on t.financial_twin_id=v.financial_twin_id
+                where t.business_id=? and t.store_id=? and v.version_no=2 and b.schema_version=2
+                """, String.class, business, store));
+        var expected = new LinkedHashMap<String, Long>();
+        expected.put(ids.getFirst(), 701L);
+        for (int i = 0; i < 3; i++)
+            expected.put(ids.get(1) + ":" + YearMonth.from(today).plusMonths(i).atEndOfMonth(), 1300L);
+        for (int i = 0; i < 2; i++)
+            expected.put(ids.get(2) + ":" + YearMonth.from(today).plusMonths(i).atEndOfMonth(), 400L);
+        var actual = new LinkedHashMap<String, Long>();
+        for (var cash : futureCash) {
+            String sourceKey = cash.path("sourceKey").asString();
+            if (!sourceKey.startsWith("cfe_")) continue;
+            assertThat(actual).doesNotContainKey(sourceKey);
+            assertThat(cash.path("direction").asString()).isEqualTo(sourceKey.startsWith(ids.get(2) + ":") ? "OUT" : "IN");
+            String dueDate = sourceKey.equals(ids.getFirst()) ? today.toString() : sourceKey.substring(sourceKey.indexOf(':') + 1);
+            assertThat(cash.path("dueDate").asString()).isEqualTo(dueDate);
+            actual.put(sourceKey, cash.path("amount").asLong());
+        }
+        assertThat(actual).containsExactlyInAnyOrderEntriesOf(expected);
+        System.out.println("PLANNED_CASH_E2E_FROZEN_VERIFIED twinVersion=2 single=701 monthlyIn=1300 monthlyOut=400 occurrences=6 net=3801");
+    }
+
+    private void verifyPublicPlannedCash(List<String> ids, LocalDate today) throws Exception {
+        var expected = new LinkedHashMap<String, Long>();
+        expected.put(ids.getFirst(), 701L);
+        for (int i = 0; i < 3; i++)
+            expected.put(ids.get(1) + ":" + YearMonth.from(today).plusMonths(i).atEndOfMonth(), 1300L);
+        for (int i = 0; i < 2; i++)
+            expected.put(ids.get(2) + ":" + YearMonth.from(today).plusMonths(i).atEndOfMonth(), 400L);
+        for (String version : List.of("current", "2")) {
+            var twin = request("GET", scope + "/twins/" + version, null, 200);
+            assertThat(twin.path("twinVersion").asLong()).isEqualTo(2);
+            var actual = new LinkedHashMap<String, Long>();
+            for (var cash : twin.path("scheduledCashflows")) {
+                String id = cash.path("scheduledCashflowId").asString();
+                assertThat(actual).doesNotContainKey(id);
+                String date = id.equals(ids.getFirst()) ? today.toString() : id.substring(id.indexOf(':') + 1);
+                // AssumptionFields displays the ISO date prefix directly in its payment picker.
+                assertThat(cash.path("expectedAt").asString().substring(0, 10)).isEqualTo(date);
+                assertThat(OffsetDateTime.parse(cash.path("expectedAt").asString()).atZoneSameInstant(KST).toLocalDate().toString()).isEqualTo(date);
+                assertThat(cash.path("direction").asString()).isEqualTo(id.startsWith(ids.get(2) + ":") ? "OUT" : "IN");
+                actual.put(id, cash.path("amount").asLong());
+            }
+            assertThat(actual).containsExactlyInAnyOrderEntriesOf(expected);
+        }
     }
 
     /**
