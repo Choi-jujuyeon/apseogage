@@ -1,5 +1,22 @@
 # Internal — Simulation Service
 
+## 2026-09-19 · 311 저장 계획 관리 연결
+
+- `POST /internal/scenarios/{scenarioId}/copy`: 공개 SCN-06의 name/useLatestTwin을 받는다.
+  생략/false만 지원하고 true는 400이다. 기존 생성과 같은 사용자·사업장·매장 잠금으로
+  초안 한 개 제한을 검사한 뒤 저장 계층의 깊은 복사를 실행한다. 201/Location과
+  새 ID·원본 ID·DRAFT·초기 버전·카드·evaluation:null을 반환한다.
+- 기존 `DELETE /internal/scenarios/{scenarioId}`는 소유한 SAVED/ARCHIVED도 삭제 표시한다.
+  ACTIVE는 기존 409 ACTIVE_SCENARIO_NOT_DELETABLE을 유지한다. 선택 `If-Match`를 받으면
+  초안 교체로 처리한다. 같은 행 잠금 안에서 DRAFT 상태와 현재 버전을 모두 대조하며,
+  버전 불일치 또는 저장 등 상태 변경은 409 VERSION_CONFLICT다. 일반 SAVED/ARCHIVED 삭제는
+  헤더 없이 호출한다. 버전 증가 없이 저장된 계획도 초안 교체에 의해 삭제되지 않는다.
+- Gateway가 Auth에서 확인한 `X-User-Id`, `X-Business-Id`, `X-Store-Id`,
+  `X-Request-Id`, `X-Internal-Caller: gateway-api`를 사용한다. 요청 본문의 범위를 신뢰하지 않는다.
+  공개 응답은 허용한 필드만 투영한다. DB 스키마/이벤트/Job 생성은 추가하지 않는다.
+- 이름 변경 및 SAVED 상세 전체 조회 확장이 아니라 복제→기존 DRAFT 상세/편집기 연결이다.
+  REVIEW를 유지하며 실제 배포 인수는 별도다.
+
 2026-09-18 사용자 승인 확장: SIM-I06 기본 예상 결과에 `dataProvenance`를 추가한다.
 `kinds/testDataBased/datasets`는 Financial의 해당 버전 forecastBasis에서 수신·해시 고정한
 입력의 복사본이다. 과거 결과에 없는 필드는 UNKNOWN이며 조회 시 현재 출처를 재조회하지 않는다.

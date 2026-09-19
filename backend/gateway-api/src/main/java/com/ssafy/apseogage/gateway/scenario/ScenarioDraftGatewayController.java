@@ -4,6 +4,7 @@ import com.ssafy.apseogage.gateway.auth.web.GatewayUserContext;
 import com.ssafy.apseogage.gateway.common.error.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;import java.util.UUID;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.JsonNode;
@@ -31,8 +32,17 @@ public class ScenarioDraftGatewayController {
         var r=client.read(scope(businessId,storeId,request),scenarioId);return ResponseEntity.ok().eTag(r.etag()).body(r.body());
     }
     @DeleteMapping("/{scenarioId}")
-    public ResponseEntity<Void> discard(@PathVariable String businessId,@PathVariable String storeId,@PathVariable String scenarioId,HttpServletRequest request){
-        client.discard(scope(businessId,storeId,request),scenarioId);return ResponseEntity.noContent().build();
+    public ResponseEntity<Void> discard(@PathVariable String businessId,@PathVariable String storeId,@PathVariable String scenarioId,
+        @RequestHeader(value="If-Match",required=false) String ifMatch,HttpServletRequest request){
+        validateVersion(ifMatch);client.discard(scope(businessId,storeId,request),scenarioId,ifMatch);return ResponseEntity.noContent().build();
+    }
+    @PostMapping("/{scenarioId}/copy")
+    @ApiResponse(responseCode="201",description="Scenario copied to a new draft")
+    public ResponseEntity<JsonNode> copy(@PathVariable String businessId,@PathVariable String storeId,@PathVariable String scenarioId,
+        @RequestBody RestScenarioDraftClient.CopyRequest body,HttpServletRequest request){
+        var reply=client.copy(scope(businessId,storeId,request),scenarioId,body);
+        return ResponseEntity.created(URI.create("/api/v1/businesses/"+businessId+"/stores/"+storeId+"/scenarios/"+
+            reply.body().path("scenarioId").asText())).eTag(reply.etag()).body(reply.body());
     }
     private RestScenarioDraftClient.Scope scope(String business,String store,HttpServletRequest r){
         var p=context.permissions(r);long user=GatewayUserContext.requireInternalUserId(p);
@@ -40,5 +50,8 @@ public class ScenarioDraftGatewayController {
         if(user<=0 || b.internalBusinessId()==null || b.internalBusinessId()<=0)throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
         Long s=b.internalStoreIds().get(store);if(!b.storeIds().contains(store) || s==null || s<=0)throw BusinessException.notFound();
         return new RestScenarioDraftClient.Scope(user,b.internalBusinessId(),s,GatewayUserContext.requestId(r));
+    }
+    private static void validateVersion(String etag){
+        if(etag!=null && !etag.matches("\"[1-9][0-9]*\""))throw new BusinessException(ErrorCode.VALIDATION_ERROR);
     }
 }

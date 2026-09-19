@@ -39,6 +39,7 @@ class ScenarioLifecycleServiceTest {
     static JdbcTemplate jdbc;
     static ScenarioStorageService storage;
     static ScenarioLifecycleService lifecycle;
+    static ScenarioDraftWorkspace workspace;
 
     @TestConfiguration @EnableTransactionManagement
     static class Config {
@@ -52,6 +53,14 @@ class ScenarioLifecycleServiceTest {
             return new ScenarioStorageService(scenarios,versions,cards,clock);
         }
         @Bean JdbcScenarioLifecycleRepository lifecycleRepository(DataSource source) { return new JdbcScenarioLifecycleRepository(source); }
+        @Bean JdbcDraftAdmissionRepository draftAdmissionRepository(DataSource source) { return new JdbcDraftAdmissionRepository(source); }
+        @Bean DraftTwinPort draftTwins() { return new DraftTwinPort() {
+            public Basis resolve(Scope scope,Long version) { return null; }
+            public Basis reference(Scope scope,long versionId) { return null; }
+        }; }
+        @Bean ScenarioDraftWorkspace workspace(JdbcDraftAdmissionRepository repository,ScenarioStorageService storage,DraftTwinPort twins) {
+            return new ScenarioDraftWorkspace(repository,storage,twins);
+        }
         @Bean ScenarioLifecycleService lifecycle(JdbcScenarioLifecycleRepository lifecycle,JdbcScenarioVersionRepository versions,ScenarioStorageService storage,Clock clock) {
             return new ScenarioLifecycleService(lifecycle,versions,storage,clock);
         }
@@ -65,6 +74,7 @@ class ScenarioLifecycleServiceTest {
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         storage = context.getBean(ScenarioStorageService.class);
         lifecycle = context.getBean(ScenarioLifecycleService.class);
+        workspace = context.getBean(ScenarioDraftWorkspace.class);
     }
     @AfterAll static void close() { if(context != null) context.close(); }
     @BeforeEach void fixture() throws Exception {
@@ -317,6 +327,42 @@ class ScenarioLifecycleServiceTest {
         assertThat(storage.read(SCOPE,"scn_storage").status()).isEqualTo("DRAFT");
         assertThat(storage.read(SCOPE,"scn_storage").input().versionNo()).isEqualTo(2);
         assertThat(count("scenario_evaluation")).isZero();
+    }
+
+    @Test void conditionalDraftReplacementWaitingForSavePreservesNewSavedPlanAndEvaluation() throws Exception {
+        var tx=new TransactionTemplate(context.getBean(DataSourceTransactionManager.class));
+        var saved=new CountDownLatch(1);var release=new CountDownLatch(1);var deletePid=new CompletableFuture<Integer>();
+        try(var pool=Executors.newFixedThreadPool(2)) {
+            var saving=pool.submit(()->tx.executeWithoutResult(ignored->{
+                lifecycle.save(SCOPE,"scn_storage",1,"Saved while replacing","res_storage");
+                saved.countDown();
+                try { if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("conditional delete did not wait"); }
+                catch(InterruptedException ex){Thread.currentThread().interrupt();throw new RuntimeException(ex);}
+            }));
+            assertThat(saved.await(10,TimeUnit.SECONDS)).isTrue();
+            var deleting=pool.submit(()->tx.execute(ignored->{
+                deletePid.complete(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class));
+                workspace.discard(SCOPE,"scn_storage",1L);return "deleted";
+            }));
+            int pid=deletePid.get(10,TimeUnit.SECONDS);boolean waiting=false;
+            for(int i=0;i<100 && !waiting;i++){
+                jdbc.execute("SELECT pg_stat_clear_snapshot()");
+                waiting="Lock".equals(jdbc.queryForObject("SELECT wait_event_type FROM pg_stat_activity WHERE pid=?",String.class,pid));
+                if(!waiting)Thread.sleep(25);
+            }
+            assertThat(waiting).as("conditional replacement must wait for save's scenario row lock").isTrue();
+            release.countDown();saving.get(10,TimeUnit.SECONDS);
+            assertThatThrownBy(()->deleting.get(10,TimeUnit.SECONDS))
+                .hasRootCauseInstanceOf(BusinessException.class).rootCause()
+                .extracting(ex->((BusinessException)ex).errorCode().name()).isEqualTo("VERSION_CONFLICT");
+        } finally {release.countDown();}
+        var preserved=storage.read(SCOPE,"scn_storage");
+        assertThat(preserved.status()).isEqualTo("SAVED");
+        assertThat(preserved.name()).isEqualTo("Saved while replacing");
+        assertThat(preserved.evaluations()).singleElement().satisfies(evaluation->{
+            assertThat(evaluation.resultId()).isEqualTo("res_storage");
+            assertThat(evaluation.evaluationType()).isEqualTo("SAVED_SNAPSHOT");
+        });
     }
 
     @Test void concurrentActivationOfDifferentStoresSerializesWithoutUniqueViolation() throws Exception {

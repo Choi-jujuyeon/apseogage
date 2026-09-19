@@ -8,6 +8,8 @@ import {
 } from './model'
 import {
   confirmManagementChange,
+  ManagementCancelled,
+  ManagementPreflightError,
   isRejectedManagementRequest,
   managementError,
   managementReason,
@@ -126,7 +128,7 @@ export function PlanManagement({
     if (!error && !receipt && !editor) setAction(null)
     if (refreshed) apply(refreshed, '최신 계획 목록을 확인했어요.')
   }
-  const target = (p: HistoryPlan): EditorTarget => ({
+  const target = (p: Pick<HistoryPlan, 'scenarioId' | 'scenarioVersion'>): EditorTarget => ({
     businessId: snapshot.businessId,
     storeId: snapshot.storeId,
     userId: connection!.userId,
@@ -157,7 +159,12 @@ export function PlanManagement({
         signal,
       })
       if (signal.aborted) return
-      const confirmed = confirmManagementChange(next, snapshot, plan, accepted)
+      const copied =
+        accepted.action === 'copy' && binding?.readCopy
+          ? await binding.readCopy(accepted.value, signal)
+          : undefined
+      if (signal.aborted) return
+      const confirmed = confirmManagementChange(next, snapshot, plan, accepted, copied)
       if (accepted.action === 'copy') {
         setRefreshed(undefined)
         apply(next, '복제본을 작성 중인 초안으로 만들었어요. 원래 계획과 저장 결과는 그대로예요.')
@@ -258,6 +265,11 @@ export function PlanManagement({
         await readback(accepted, abort.signal)
       }
     } catch (failure) {
+      if (failure instanceof ManagementCancelled) return
+      if (failure instanceof ManagementPreflightError) {
+        setError(failure.message)
+        return
+      }
       if (!abort.signal.aborted) {
         setUncertain(!isRejectedManagementRequest(failure))
         setError(managementError(failure))
