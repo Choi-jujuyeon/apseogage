@@ -34,7 +34,7 @@ public class TwinInputStateReader {
                 SELECT e.cash_flow_event_id AS id, e.event_type, e.direction, e.amount, e.flow_status,
                        e.category, e.occurred_at AT TIME ZONE 'UTC' AS occurred_at,
                        e.expected_at AT TIME ZONE 'UTC' AS expected_at, e.affects_cash_balance, e.source_type,
-                       e.classification_source, e.source_record_id, e.is_one_time, e.user_confirmed
+                       e.classification_source, e.source_record_id, e.is_one_time, e.user_confirmed, e.recurrence_rule
                 FROM financial.cash_flow_event e WHERE e.is_excluded = FALSE
                 """, "e", "e.cash_flow_event_id");
         String corrections = rows(scope, """

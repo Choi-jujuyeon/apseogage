@@ -2799,3 +2799,8 @@ CREATE TABLE financial.held_card_request_receipt (
  data_source_id BIGINT NOT NULL REFERENCES financial.data_source(data_source_id), created_at TIMESTAMPTZ NOT NULL,
  PRIMARY KEY(user_id,business_id,operation,idempotency_key)
 );
+
+-- 2026-09-19 S15P21A308-250 / FE-005 / FR-DATA-012, Financial Flyway V30.
+ALTER TABLE financial.financial_twin_cash_flow ADD COLUMN planned_schedule JSONB;
+COMMENT ON COLUMN financial.financial_twin_cash_flow.planned_schedule IS
+  'Frozen USER PLANNED schedule: recurrence null for single, object for monthly. NULL is legacy uncaptured; never backfill from current ledger.';
