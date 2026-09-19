@@ -4,7 +4,10 @@ Develop `7a9abfee`를 별도 인증 작업 브랜치에 병합했다. 이전 시
 Redis 캐시 삭제 실패 경계를 `session_version`·JWT `sv`·AUTH-I17 매 요청 조회로 대체하는
 사용자 승인 구현을 완료했다. Auth 선배포 후 Gateway 전환이 필요하며 실제 배포하지 않는다.
 Auth 446건·Gateway 574건과 양쪽 빌드, 프런트 인증 73건·전체 1,292건·타입·빌드는 통과했다.
-구현 독립 리뷰는 중요 지적 없이 통과했다. 전체 backend 명령과 문서 포함 최종 리뷰는 진행 중이다.
+구현 독립 리뷰는 중요 지적 없이 통과했다. 전체 backend 명령은 성공했고 결과 XML 5,065건 모두
+실패·오류·skip 0이다 (변경 없는 모듈의 UP-TO-DATE/FROM-CACHE 포함). 문서 포함 최종 리뷰도
+Critical/Important 지적 없이 통과해 로컬 코드 기준 일반 MR 제출 가능으로 판정했다.
+원격 CI·팀 승인·공유 배포 인수는 별도이며, MR 생성·병합·배포는 수행하지 않는다.
 [설계](specs/2026-09-19-session-version-revocation.md) · [검증](verification/2026-09-19-session-version-revocation.md).
 아래의 같은 초·TTL 한계는 선행 커밋 `81baa617` 당시 기록이다.
 

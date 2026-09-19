@@ -69,7 +69,7 @@ Gradle=C:/Users/SSAFY/.gradle/wrapper/dists/gradle-8.14.4-bin/92wwslzcyst3phie3o
 
 - [x] AUTH-I17, JWT sv 및 폐기/재발급 정책을 기존 editable API/ERD/current-state에 반영.
 - [x] 공개 OpenAPI 생성 후 프런트 schema drift 검사와 세션 재발급 회귀 실행.
-- [ ] Task1 독립 리뷰와 전체 브랜치 리뷰에서 중요 지적 해결.
-- [ ] 검증 문서를 실제 결과로 갱신. 고정 아키텍처/Event/ENGINE_VERSION 유지.
+- [x] Task1 독립 리뷰와 전체 브랜치 리뷰에서 중요 지적 해결.
+- [x] 검증 문서를 실제 결과로 갱신. 고정 아키텍처/Event/ENGINE_VERSION 유지.
 - [ ] 최신 원격 재확인 후 작업 브랜치만 push. 원격 SHA 일치 확인.
 - [ ] Draft 이유가 해소됐는지 증거로 판정하고 MR 제목·본문 MD 전달. MR 생성/병합/배포 없음.

@@ -61,7 +61,15 @@ gradle :auth-service:test :gateway-api:test :auth-service:bootJar :gateway-api:b
 
 구현 `e04fd074` 독립 리뷰는 Spec 준수·품질 승인, Critical/Important 0건이다.
 기존/의도된 경고 로그 정리가 Minor로 남아 있으며 기능 차단 사유로 판단하지 않았다.
-나머지 서비스를 포함한 전체 backend 명령과 문서 포함 최종 리뷰는 진행 중이다.
+전체 backend `gradle test --offline --no-daemon`도 7분 50초, exit 0으로 성공했다.
+XML 집계는 Auth 446 / Gateway 574 / Financial 2,103 / Simulation 1,869 / Notification 73,
+총 **5,065건, 실패·오류·skip 0**이다. 이 명령에서 Financial 테스트를 직접 실행했고,
+변경 없는 Simulation·Notification 테스트는 FROM-CACHE, Auth·Gateway는 위 전체 실행 이후
+변경이 없어 UP-TO-DATE였다. 모든 테스트를 이 마지막 명령에서 새로 실행했다는 뜻은 아니다.
+문서 포함 전체 브랜치 `7a9abfee..29502d1a`의 독립 최종 리뷰도 Critical/Important 0건,
+추가 조치가 필요한 Minor 0건으로 코드 기준 병합 가능 판정이었다. 기존 경고 출력은 문서에
+명시되어 있고 차단 사유가 아니다. Draft 원인이었던 같은 초·Redis 폐기 경계는 로컬 검증상
+해소됐다. 원격 필수 CI·팀 승인·배포 인수까지 확인한 판정은 아니다.
 
 ## 배포·보장 경계
 
