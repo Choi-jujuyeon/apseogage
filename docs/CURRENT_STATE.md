@@ -1,3 +1,23 @@
+# 2026-09-19 승인 후속 — BE-040 세션 버전 기반 무효화
+
+Develop `7a9abfee`를 별도 인증 작업 브랜치에 병합했다. 이전 시각 비교의 같은 초 허용과
+Redis 캐시 삭제 실패 경계를 `session_version`·JWT `sv`·AUTH-I17 매 요청 조회로 대체하는
+사용자 승인 구현을 완료했다. Auth 선배포 후 Gateway 전환이 필요하며 실제 배포하지 않는다.
+Auth 446건·Gateway 574건과 양쪽 빌드, 프런트 인증 73건·전체 1,292건·타입·빌드는 통과했다.
+구현 독립 리뷰는 중요 지적 없이 통과했다. 전체 backend 명령은 성공했고 결과 XML 5,065건 모두
+실패·오류·skip 0이다 (변경 없는 모듈의 UP-TO-DATE/FROM-CACHE 포함). 문서 포함 최종 리뷰도
+Critical/Important 지적 없이 통과해 로컬 코드 기준 일반 MR 제출 가능으로 판정했다.
+원격 CI·팀 승인·공유 배포 인수는 별도이며, MR 생성·병합·배포는 수행하지 않는다.
+[설계](specs/2026-09-19-session-version-revocation.md) · [검증](verification/2026-09-19-session-version-revocation.md).
+아래의 같은 초·TTL 한계는 선행 커밋 `81baa617` 당시 기록이다.
+
+# 2026-09-19 로컬 보완 — BE-040 Refresh 재사용 시 Access 무효화
+
+Develop `ee8ece24` 기준, Refresh 재사용 감지의 전체 토큰 폐기에 사용자 무효화 시각 저장과
+커밋 후 권한 캐시 삭제를 추가했다. 실제 DB/Redis·동시성·Gateway 관련45건과 Auth 빌드를
+확인했다. 기존 같은 초 허용 및 Redis 삭제 장애의 TTL 경계는 남아 있어 전체 보안 완료로
+집계하지 않는다. 사용자 승인으로 별도 수정 브랜치에 발행하며 배포는 하지 않는다. [재현·검증·남은 정책](verification/2026-09-19-refresh-token-reuse.md).
+
 # 2026-09-19 최신 로컬 작업 — S15P21A308-434 / FR-AUTH-003 세션 재발급 경합 수정
 
 Develop `ee8ece24` 기반으로 로그인·로그아웃마다 세션 세대를 구분한다. 이전 세대의 늦은

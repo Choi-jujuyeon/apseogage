@@ -92,8 +92,8 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 | 항목 | 내용 |
 | --- | --- |
 | 방식 | `Authorization: Bearer {accessToken}` (JWT) |
-| Access Token | 30분 · Redis TTL Cache |
-| Refresh Token | 14일 · 암호화 영속 저장 |
+| Access Token | 30분 · RS256 JWT. 세션 유효성은 Auth DB의 현재 버전 조회, 사업장 권한만 Redis TTL Cache |
+| Refresh Token | 14일 · 원문 대신 해시 영속 저장 |
 | 로그인 수단 | 토스 소셜 · 카카오 소셜 · 서비스 자체 이메일/비밀번호 (3종) |
 | 계정 연결 | PortOne V2 본인인증의 **서버 검증** 결과와 CI 일치 + 사용자 동의 |
 
@@ -113,6 +113,19 @@ PREPARING ──개업──> ACTIVE ──폐업──> CLOSED     (역방향 �
 - CI는 어떤 응답에도 포함하지 않습니다. 본인인증 완료 여부만 노출합니다.
 
 **토큰 만료 처리 흐름**
+
+2026-09-19 BE-040 사용자 승인 설계: Access JWT의 `sv`는 0 이상 정수인 사용자 세션 버전이다.
+Gateway는 서명·만료 검증 후 **모든 보호 API 요청마다** private AUTH-I17을 호출해 활성 사용자와
+현재 버전 일치를 확인한다. Redis 권한 캐시가 남아 있어도 세션 버전 검사를 생략하지 않는다.
+로그아웃·전체 세션 종료·Refresh 재사용·로그인 수단 해제 시 버전을 증가시키고, 발급과 무효화는
+같은 사용자 행 잠금으로 직렬화한다. 같은 초의 기존 토큰은 거절하며 무효화 후 재로그인한 토큰은 허용한다.
+
+- `sv` 누락(구형 토큰)·버전 불일치·비활성 사용자: `401 ACCESS_TOKEN_EXPIRED`.
+- `sv` 문자열·소수·음수·범위 초과: `401 UNAUTHORIZED`.
+- Auth 조회 장애·잘못된 응답: `503 SERVICE_UNAVAILABLE`. 캐시로 우회 허용하지 않는다.
+- 무효화 커밋 이후 수행되는 검사부터 적용한다. 이미 인증을 통과한 진행 중 요청을 취소하는 것은 아니다.
+- 배포 순서: Auth DB 마이그레이션·AUTH-I17·새 토큰 발급 → Gateway 검사. 구형 Access는 아래
+  기존 1회 재발급 흐름으로 전환한다. 자세한 계약은 [내부 인증 API](internal/auth.md)를 따른다.
 
 ```
 ① 요청 → 401 ACCESS_TOKEN_EXPIRED
@@ -632,7 +645,7 @@ Gateway → Auth의 권한 캐시 채우기처럼 **사용자 문맥 자체가 �
 
 | 호출 | 상한 | 근거 |
 |---|---|---|
-| Gateway → Auth (권한) | 1초 | 모든 요청 경로에 있다 |
+| Gateway → Auth (권한·세션 상태) | 각 조회 1초 | AUTH-I17은 매 보호 요청, AUTH-I01은 권한 캐시 miss 시 추가 조회 |
 | Gateway → Notification (ALT-01~06) | 2초 | 알림 영역의 전체 호출 예산. GET 재시도 최대 1회를 포함 (`NOTI-I01~03`, S15P21A308-411 / BE-045) |
 | Simulation → Financial (Twin) | 3초 | `AI-11` 40초 예산 안의 조회 단계 |
 | 소유 서비스 → AI Service | 20초 | `AI-11`·`AI-15`의 LLM 단계 |
@@ -643,7 +656,7 @@ Nginx `proxy_read_timeout 60s`가 전체 상한이다. **서버가 Nginx보다 �
 
 | 경계 | 처리 |
 |---|---|
-| Gateway → Auth | **fail-closed.** `5xx`. Redis·Auth 동시 장애 시 요청을 통과시키지 않는다 (CLAUDE.md §5) |
+| Gateway → Auth | **fail-closed.** AUTH-I17 장애는 `503 SERVICE_UNAVAILABLE`. Redis 권한 캐시가 정상이어도 세션 확인을 건너뛰지 않는다 |
 | Gateway → Notification | `503 SERVICE_UNAVAILABLE`. 프론트는 알림 영역의 오류·재시도와 나머지 렌더링을 분리. 빈 목록 `200`/읽음 성공으로 대체 금지 ([내부 계약](internal/notification.md)) |
 | Simulation → Financial | 해당 조회 기능만 `UNAVAILABLE`. 나머지 답변은 계속 만든다 |
 | → AI Service | `200` + `UNAVAILABLE`. **AI 장애가 화면을 막지 않는다** (`FR-AI-013`, `OQ-016`) |

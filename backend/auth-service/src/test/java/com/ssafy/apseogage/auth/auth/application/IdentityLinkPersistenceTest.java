@@ -74,11 +74,17 @@ class IdentityLinkPersistenceTest {
 		AuthenticatedSession newcomerSession = socialLogin(kakao);
 		long newcomer = internalId(newcomerSession);
 		String iv = verify(newcomer, ci);
+		sessionService.closeAll(user(existing));
 
 		IdentityLinkResult result =
 				identityLinkService.link(newcomer, iv, existingPublicId, true, REQUEST_ID);
 
 		assertThat(result.userId()).isEqualTo(existingPublicId);
+		assertThat(user(existing).sessionVersion()).isEqualTo(1L);
+		assertThat(user(newcomer).sessionVersion()).isEqualTo(1L);
+		String payload = new String(java.util.Base64.getUrlDecoder().decode(result.accessToken().split("\\.")[1]),
+				java.nio.charset.StandardCharsets.UTF_8);
+		assertThat(payload).contains("\"sv\":1");
 		assertThat(result.linkedProvider()).isEqualTo("KAKAO");
 		assertThat(result.identities()).extracting(LinkedIdentities.Item::provider)
 				.containsExactly("LOCAL", "KAKAO");
@@ -128,6 +134,7 @@ class IdentityLinkPersistenceTest {
 				existing, kakaoId, new Reauth("PASSWORD", PASSWORD, null), REQUEST_ID);
 
 		assertThat(unlinked.remainingIdentities()).isEqualTo(1);
+		assertThat(user(existing).sessionVersion()).isEqualTo(1L);
 		assertThat(socialLogin(kakao).userId().value()).isNotEqualTo(existingPublicId);
 	}
 

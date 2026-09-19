@@ -96,11 +96,17 @@ Financial의 신규 FIN-I20은 자기 스키마의 실제 연결·버전 상태�
 | `core.audit_log` | 10 |
 | `core.business` | 12 |
 | `core.auth_identity` | 13 |
-| `core.app_user` | 7 |
+| `core.app_user` | 9 |
 | `core.outbox_event` | 13 |
 | `core.processed_event` | 7 |
 | `core.refresh_token` | 8 |
 | `core.signup_idempotency` | 5 |
+
+2026-09-19 BE-040 사용자 승인 후속: `app_user.sessions_invalidated_at`(기존 Auth V6의 이력 시각)과
+`session_version`(0 이상, 기본값 0)을 REVIEW DDL에 반영했다. Auth가 버전 증가·발급을 같은
+사용자 잠금으로 직렬화하며, Gateway는 DB 계정 없이 AUTH-I17로 현재 세션 상태를 매번 읽는다.
+사업장 권한 Redis 캐시는 유지하되 세션 허용 근거로 대체하지 않는다. 실제 적용은 Auth Flyway
+이력으로 확인하고 Auth 선배포 후 Gateway를 전환한다. [승인 설계](specs/2026-09-19-session-version-revocation.md).
 
 ## financial
 

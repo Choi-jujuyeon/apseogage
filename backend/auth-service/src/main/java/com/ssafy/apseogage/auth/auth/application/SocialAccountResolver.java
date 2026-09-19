@@ -49,7 +49,15 @@ public class SocialAccountResolver {
 	@Transactional
 	public Optional<AuthenticatedSession> openExisting(
 			AuthProvider provider, String providerUserId) {
+		// Lock the user before loading/mutating its identity. In particular, do not flush
+		// recordLogin while waiting for a concurrent unlink that already owns the user lock.
+		var userPublicId = identityRepository.findUserPublicIdByProviderAndProviderUserId(provider, providerUserId);
+		if (userPublicId.isEmpty()
+				|| userRepository.findByPublicIdForUpdate(userPublicId.orElseThrow()).isEmpty()) {
+			return Optional.empty();
+		}
 		return identityRepository.findByProviderAndProviderUserId(provider, providerUserId)
+				.filter(identity -> identity.user().publicId().value().equals(userPublicId.orElseThrow()))
 				.map(identity -> {
 					identity.recordLogin(clock.instant());
 					return sessionService.open(identity.user());

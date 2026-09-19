@@ -86,7 +86,9 @@ class GatewayJwtConfigurationTest {
 		return new ApplicationContextRunner()
 				.withUserConfiguration(ClockConfig.class, GatewayJwtConfiguration.class)
 				// 필터가 401 본문을 규약 §8.1 형식으로 직렬화하는 데 쓴다.
-				.withBean(ObjectMapper.class, ObjectMapper::new);
+				.withBean(ObjectMapper.class, ObjectMapper::new)
+				.withBean(com.ssafy.apseogage.gateway.auth.application.AuthServiceClient.class,
+						() -> org.mockito.Mockito.mock(com.ssafy.apseogage.gateway.auth.application.AuthServiceClient.class));
 	}
 
 	private static String publicKey(KeyPair pair) {

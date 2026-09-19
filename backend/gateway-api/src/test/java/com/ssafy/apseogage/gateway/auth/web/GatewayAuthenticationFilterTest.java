@@ -213,7 +213,7 @@ class GatewayAuthenticationFilterTest {
 	void rejectsForgedToken() throws Exception {
 		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
 		generator.initialize(2048);
-		String forged = Jwts.builder()
+		String forged = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.issuedAt(Date.from(NOW))
 				.expiration(Date.from(NOW.plus(TTL)))
@@ -314,12 +314,31 @@ class GatewayAuthenticationFilterTest {
 		return doFilter(request, new MockHttpServletResponse(), now);
 	}
 
+	@Test
+	void unavailableSessionStateMustNotReachProtectedHandler() throws Exception {
+		var request = request("GET", "/api/v1/auth/identities");
+		String jwt = Jwts.builder().subject(userId.value()).claim("sv", 0).claim("iv", true)
+				.issuedAt(Date.from(NOW)).expiration(Date.from(NOW.plusSeconds(1800)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256).compact();
+		request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + jwt);
+		var response = new MockHttpServletResponse();
+		var filter = new GatewayAuthenticationFilter(new GatewayJwtVerifier(keyPair.getPublic(), Clock.fixed(NOW, ZoneOffset.UTC)),
+				MAPPER, Clock.fixed(NOW, ZoneOffset.UTC), org.mockito.Mockito.mock(com.ssafy.apseogage.gateway.auth.application.AuthServiceClient.class));
+		var chain = new MockFilterChain();
+		filter.doFilter(request, response, chain);
+		assertError(response, ErrorCode.SERVICE_UNAVAILABLE);
+		assertThat(chain.getRequest()).isNull();
+	}
+
 	private static MockFilterChain doFilter(MockHttpServletRequest request,
 			MockHttpServletResponse response, Instant now) throws Exception {
 
 		Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+		var client = org.mockito.Mockito.mock(com.ssafy.apseogage.gateway.auth.application.AuthServiceClient.class);
+		org.mockito.Mockito.when(client.sessionState(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+				.thenAnswer(invocation -> new com.ssafy.apseogage.gateway.auth.application.UserSessionState(invocation.getArgument(0), true, 0L));
 		var filter = new GatewayAuthenticationFilter(
-				new GatewayJwtVerifier(keyPair.getPublic(), clock), MAPPER, clock);
+				new GatewayJwtVerifier(keyPair.getPublic(), clock), MAPPER, clock, client);
 
 		MockFilterChain chain = new MockFilterChain();
 		filter.doFilter(request, response, chain);
@@ -335,7 +354,7 @@ class GatewayAuthenticationFilterTest {
 	 * @param identityVerified {@code null} 이면 claim 을 넣지 않는다 — 이 기능 배포 전 Auth 가 발급한 토큰 모양
 	 */
 	private static String token(Instant issuedAt, Duration ttl, String subject, Boolean identityVerified) {
-		var builder = Jwts.builder()
+		var builder = Jwts.builder().claim("sv", 0)
 				.subject(subject)
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plus(ttl)));

@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.gateway.auth.infrastructure;
 
 import tools.jackson.databind.ObjectMapper;
+import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
 import com.ssafy.apseogage.gateway.auth.web.GatewayAuthenticationFilter;
 import com.ssafy.apseogage.gateway.common.web.RequestIdFilter;
 import java.nio.charset.StandardCharsets;
@@ -53,10 +54,10 @@ public class GatewayJwtConfiguration {
 	 */
 	@Bean
 	public FilterRegistrationBean<GatewayAuthenticationFilter> gatewayAuthenticationFilter(
-			GatewayJwtVerifier verifier, ObjectMapper objectMapper, Clock clock) {
+			GatewayJwtVerifier verifier, ObjectMapper objectMapper, Clock clock, AuthServiceClient authServiceClient) {
 
 		var registration = new FilterRegistrationBean<>(
-				new GatewayAuthenticationFilter(verifier, objectMapper, clock));
+				new GatewayAuthenticationFilter(verifier, objectMapper, clock, authServiceClient));
 		registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
 		return registration;
 	}

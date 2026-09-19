@@ -6,6 +6,8 @@ import org.springframework.http.MediaType;
 
 public interface AuthServiceClient {
 
+	UserSessionState sessionState(String userPublicId, String requestId);
+
 	AuthResponse signup(UUID idempotencyKey, String requestId, String body);
 
 	/**

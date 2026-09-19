@@ -34,6 +34,20 @@ class GatewayJwtVerifierTest {
 	}
 
 	@Test
+	void legacyTokenRequestsRefreshAndMalformedVersionsAreUnauthorized() {
+		for (Object version : new Object[] {"1", -1L, 1.5, new java.math.BigInteger("9223372036854775808"), true}) {
+			String token = Jwts.builder().subject(userId.value())
+					.issuedAt(Date.from(ISSUED_AT)).expiration(Date.from(ISSUED_AT.plus(TTL)))
+					.claim("sv", version).signWith(keyPair.getPrivate(), Jwts.SIG.RS256).compact();
+			assertError(() -> verifierAt(ISSUED_AT).verify(token), ErrorCode.UNAUTHORIZED);
+		}
+		String legacy = Jwts.builder().subject(userId.value())
+				.issuedAt(Date.from(ISSUED_AT)).expiration(Date.from(ISSUED_AT.plus(TTL)))
+				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256).compact();
+		assertError(() -> verifierAt(ISSUED_AT).verify(legacy), ErrorCode.ACCESS_TOKEN_EXPIRED);
+	}
+
+	@Test
 	void verifiesAuthIssuedRs256Token() {
 		String token = tokenAt(ISSUED_AT, TTL, userId.value());
 
@@ -54,7 +68,7 @@ class GatewayJwtVerifierTest {
 		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
 		generator.initialize(2048);
 		KeyPair foreign = generator.generateKeyPair();
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.issuedAt(Date.from(ISSUED_AT))
 				.expiration(Date.from(ISSUED_AT.plus(TTL)))
@@ -66,7 +80,7 @@ class GatewayJwtVerifierTest {
 
 	@Test
 	void rejectsDifferentAlgorithm() {
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.issuedAt(Date.from(ISSUED_AT))
 				.expiration(Date.from(ISSUED_AT.plus(TTL)))
@@ -78,7 +92,7 @@ class GatewayJwtVerifierTest {
 
 	@Test
 	void rejectsMissingIssuedAt() {
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.expiration(Date.from(ISSUED_AT.plus(TTL)))
 				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
@@ -89,7 +103,7 @@ class GatewayJwtVerifierTest {
 
 	@Test
 	void rejectsMissingExpiration() {
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.issuedAt(Date.from(ISSUED_AT))
 				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
@@ -100,7 +114,7 @@ class GatewayJwtVerifierTest {
 
 	@Test
 	void rejectsMissingSubject() {
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.issuedAt(Date.from(ISSUED_AT))
 				.expiration(Date.from(ISSUED_AT.plus(TTL)))
 				.signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
@@ -126,7 +140,7 @@ class GatewayJwtVerifierTest {
 
 	@Test
 	void readsIdentityVerifiedClaim() {
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.issuedAt(Date.from(ISSUED_AT))
 				.expiration(Date.from(ISSUED_AT.plus(TTL)))
@@ -149,7 +163,7 @@ class GatewayJwtVerifierTest {
 
 	@Test
 	void treatsNonBooleanIdentityVerifiedClaimAsFalse() {
-		String token = Jwts.builder()
+		String token = Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.issuedAt(Date.from(ISSUED_AT))
 				.expiration(Date.from(ISSUED_AT.plus(TTL)))
@@ -167,7 +181,7 @@ class GatewayJwtVerifierTest {
 	}
 
 	private static String tokenAt(Instant issuedAt, Duration ttl, String subject) {
-		return Jwts.builder()
+		return Jwts.builder().claim("sv", 0)
 				.subject(subject)
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plus(ttl)))

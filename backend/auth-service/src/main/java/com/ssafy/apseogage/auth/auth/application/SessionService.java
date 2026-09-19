@@ -24,13 +24,15 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 로그인 세션의 수명 관리 (FR-AUTH-003 · AUTH-03 · AUTH-05 · AUTH-07).
  *
  * <p>세션 = Access Token(30분, 무상태 JWT) + Refresh Token(14일, DB 저장) 한 쌍이다.
- * Access Token 은 서명만으로 검증되므로 서버가 목록을 갖지 않는다. 대신
- * <b>Refresh Token 이 세션의 기준</b>이고, 그것을 끊으면 30분 안에 접근이 멈춘다.
+ * Access Token 목록은 저장하지 않는다. 세션 폐기는 사용자 버전을 증가시키며,
+ * Gateway가 매 보호 요청에서 Auth의 최신 DB 버전과 JWT sv를 대조한다.
  *
  * <p>Refresh Token 원문은 저장하지 않고 Hash 만 남긴다 (NFR-008). DB 가 새어도
  * 남의 세션을 이어받을 수는 없다.
@@ -74,6 +76,7 @@ public class SessionService {
 	/** 인증에 성공한 사용자의 새 세션을 연다 (AUTH-02·03·04). */
 	@Transactional
 	public AuthenticatedSession open(AppUser user) {
+		user = lockUser(user.publicId().value());
 		if (user.status() != UserStatus.ACTIVE) {
 			throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
 		}
@@ -110,6 +113,9 @@ public class SessionService {
 			// 뜻이고 그중 하나는 탈취자다. 누가 먼저 썼는지 모르므로 이 사용자의 세션을 전부 끊는다.
 			// 예외는 noRollbackFor 라 끊은 것이 커밋된다. 사용자 잠금은 이미 위에서 잡았다.
 			revokeAllLive(user, now);
+			user.invalidateSessions(now);
+			userRepository.save(user);
+			evictPermissionsAfterCommit(user.publicId().value());
 			throw new RefreshTokenReusedException();
 		}
 		if (token.isConsumed()) {
@@ -156,7 +162,7 @@ public class SessionService {
 					refreshTokenRepository.save(token);
 				});
 		// Refresh Token 만 끊으면 이미 나간 Access Token 이 만료(30분)까지 살아 있다.
-		// 이 시각을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
+		// 버전을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
 		user.invalidateSessions(now);
 		userRepository.save(user);
 		permissionCache.evict(userPublicId.orElseThrow());
@@ -189,6 +195,20 @@ public class SessionService {
 		live.forEach(token -> token.revoke(now));
 		refreshTokenRepository.saveAll(live);
 		return live.size();
+	}
+
+	/** DB가 새 폐기 시각을 제공할 수 있을 때 캐시를 지워 커밋 전 stale 재충전을 피한다. */
+	private void evictPermissionsAfterCommit(String userPublicId) {
+		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+			permissionCache.evict(userPublicId);
+			return;
+		}
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			@Override
+			public void afterCommit() {
+				permissionCache.evict(userPublicId);
+			}
+		});
 	}
 
 	/**
@@ -224,7 +244,7 @@ public class SessionService {
 
 	private AuthenticatedSession session(AppUser user, String rawRefreshToken) {
 		return new AuthenticatedSession(
-				jwtProvider.createAccessToken(user.publicId(), identityVerified(user)),
+				jwtProvider.createAccessToken(user.publicId(), identityVerified(user), user.sessionVersion()),
 				rawRefreshToken,
 				jwtProvider.accessTtl(),
 				user.publicId(),

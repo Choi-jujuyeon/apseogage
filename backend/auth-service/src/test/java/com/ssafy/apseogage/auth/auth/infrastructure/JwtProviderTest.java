@@ -68,7 +68,7 @@ class JwtProviderTest {
 	void roundTrip() {
 		JwtProvider provider = providerAt(ISSUED_AT);
 
-		String token = provider.createAccessToken(userId, true);
+		String token = provider.createAccessToken(userId, true, 0);
 
 		assertThat(provider.parseUserId(token)).isEqualTo(userId);
 	}
@@ -78,8 +78,8 @@ class JwtProviderTest {
 	void carriesIdentityVerifiedClaim() {
 		JwtProvider provider = providerAt(ISSUED_AT);
 
-		Object verified = claimOf(provider.createAccessToken(userId, true));
-		Object unverified = claimOf(provider.createAccessToken(userId, false));
+		Object verified = claimOf(provider.createAccessToken(userId, true, 0));
+		Object unverified = claimOf(provider.createAccessToken(userId, false, 0));
 
 		assertThat(verified).isEqualTo(Boolean.TRUE);
 		assertThat(unverified).isEqualTo(Boolean.FALSE);
@@ -98,7 +98,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("Token 은 header.payload.signature 세 부분이다")
 	void hasThreeParts() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		assertThat(token.split("\\.")).hasSize(3);
 	}
@@ -106,7 +106,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("Token 은 RS256과 필수 Claim을 정확히 담는다")
 	void containsExpectedAlgorithmAndClaims() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		Jws<Claims> parsed = Jwts.parser()
 				.verifyWith(keyPair.getPublic())
@@ -127,7 +127,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("만료 1초 전이면 아직 유효하다")
 	void validJustBeforeExpiry() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		JwtProvider justBefore = providerAt(ISSUED_AT.plus(ACCESS_TTL).minusSeconds(1));
 
@@ -137,7 +137,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("30분이 지나면 ACCESS_TOKEN_EXPIRED 로 거절한다")
 	void rejectsExpired() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		JwtProvider later = providerAt(ISSUED_AT.plus(ACCESS_TTL).plusSeconds(1));
 
@@ -152,7 +152,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("만료 시각과 같아지는 순간부터 ACCESS_TOKEN_EXPIRED로 거절한다")
 	void rejectsAtExactExpiry() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		JwtProvider atExpiry = providerAt(ISSUED_AT.plus(ACCESS_TTL));
 
@@ -168,7 +168,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("본문을 한 글자라도 바꾸면 거절한다")
 	void rejectsTamperedPayload() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		String[] parts = token.split("\\.");
 		String tampered = parts[0] + "." + flipLastChar(parts[1]) + "." + parts[2];
@@ -189,7 +189,7 @@ class JwtProviderTest {
 		// 공격자가 제 개인키로 그럴듯한 Token 을 만든다
 		String forged = new JwtProvider(
 				attacker.getPrivate(), attacker.getPublic(), ACCESS_TTL, Clock.fixed(ISSUED_AT, KST))
-				.createAccessToken(userId, true);
+				.createAccessToken(userId, true, 0);
 
 		// 우리 공개키로는 서명이 맞지 않는다
 		assertThatThrownBy(() -> providerAt(ISSUED_AT).parseUserId(forged))
@@ -255,7 +255,7 @@ class JwtProviderTest {
 	@Test
 	@DisplayName("본문은 암호화가 아니라 누구나 읽을 수 있다 — 그래서 개인정보를 넣지 않는다")
 	void payloadIsReadableByAnyone() {
-		String token = providerAt(ISSUED_AT).createAccessToken(userId, true);
+		String token = providerAt(ISSUED_AT).createAccessToken(userId, true, 0);
 
 		// 키 없이, 그냥 Base64 디코드만으로 본문이 열린다
 		String payload = new String(

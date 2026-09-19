@@ -40,9 +40,16 @@ public class AppUser {
 	@Column(name = "public_id", nullable = false, unique = true, length = PublicId.MAX_LENGTH)
 	private String publicId;
 
-	/** FR-AUTH-003. 이 시각 이전에 발급된 Access Token 은 Gateway 가 거절한다 (V6). */
+	/** V6 감사·기존 권한 응답 호환 정보. Gateway의 폐기 판정은 sessionVersion을 쓴다. */
 	@Column(name = "sessions_invalidated_at")
 	private Instant sessionsInvalidatedAt;
+
+	@Column(name = "session_version", nullable = false)
+	private long sessionVersion;
+
+	public long sessionVersion() {
+		return sessionVersion;
+	}
 
 	protected AppUser() {
 		// JPA
@@ -112,7 +119,7 @@ public class AppUser {
 	}
 
 	/**
-	 * 이 시각 이전에 발급된 Access Token 은 더 이상 유효하지 않다 (FR-AUTH-003).
+	 * 마지막 세션 무효화 시각 (감사·기존 권한 응답 호환용).
 	 *
 	 * <p>한 번도 무효화한 적이 없으면 {@code null} 이다.
 	 */
@@ -129,12 +136,12 @@ public class AppUser {
 	 * 끊기지만, 그쪽은 살아 있는 Refresh Token 으로 조용히 재발급받는다 — 끊기는
 	 * 쪽으로 틀리는 편이 안전하다.
 	 *
-	 * <p>같은 초에 두 번 불려도 문제없다. 비교가 "이전에 발급된 것"이라 같은 값이면
-	 * 결과가 같다.
+	 * <p>같은 초에 두 번 불려도 버전은 두 번 증가한다. 호출자는 사용자 행 잠금을 소유해야 한다.
 	 */
 	public void invalidateSessions(Instant now) {
 		Objects.requireNonNull(now, "now");
 		this.sessionsInvalidatedAt = now;
+		this.sessionVersion = Math.incrementExact(sessionVersion);
 		this.updatedAt = now;
 	}
 }
