@@ -1077,11 +1077,14 @@ PATCH .../transactions/{transactionId}   { "scopeToken": "..." }
 ### 저장과 계산 반영의 구분 — 2026-09-18 확인
 
 등록·수정·삭제 성공은 현재 원장 저장 성공이다. 새 분석 완료를 의미하지 않는다.
-`TwinRepository.copyCashFlows`는 제외되지 않은 PLANNED를 복사하지만 반복 JSON을 동결하지 않는다.
-`BaselineInputReader`와 `TwinSnapshotReader.expectedFlows`는 EXPECTED만 예정 계산 입력으로 읽으며,
-`recurringFlows`는 별도 반복 패턴 Snapshot을 읽는다. **따라서 현재 사용자 예정은 단건·월간 모두
-12개월 계산에 반영되지 않는다.** 새 분석 버튼을 누르는 것만으로 이 누락이 해결된다고 안내하지 않는다.
-FE-005 화면은 저장 관리와 이 계산 미연동 한계를 명시한다. 계산 입력·반복 전개 보완은 별도 작업이다.
+2026-09-19 S15P21A308-250 / FE-005 후속 승인: `TwinRepository.copyCashFlows`는 제외되지 않은
+사용자 PLANNED의 반복 규칙을 V30 `planned_schedule`에 동결한다. 단건은 cfe_ ID, 매월은
+`cfe_:YYYY-MM-DD` 회차별 키로 승인 기본 예상의 잔여 현금 입력에 들어간다. 기존 recurringFlows와
+expectedFlows에 중복으로 넣지 않으며 FIN-I01 schema 2의 futureCash로 Simulation에 전달한다.
+FE-005는 저장 후 새 분석 생성·가정 확인 필요, 과거 결과 보존, 중복 지출 확인을 안내한다.
+동일 금액/날짜의 별도 예정은 병합하지 않는다. 기존 비용 지급과 관계가 확인되지 않은 예정 지출은
+`CASH_OUTFLOW_RELATION_UNCONFIRMED`로 계산 준비를 보류한다. 기존 가정의 `replacesSourceKey`로
+명시적으로 대체한 회차는 한 번만 센다. 예정 수입/지출 자체를 매출/발생 비용으로 추론하지 않는다.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -1115,7 +1118,7 @@ V1 컬럼 주석의 허용값을 그대로 씁니다.
 
 `classification_source`가 컬럼 주석의 `USER`가 아닙니다. 그 컬럼에는 어휘가 둘 섞여 있고(`OI-049`) 실제로 쓰이는 값은 `UNCLASSIFIED`(BE-013)와 `USER_INPUT`(TX-02)입니다. BE-019의 입력 지문도 `classification_source = 'USER_INPUT'`으로 조회하므로 `USER`로 넣으면 사용자가 등록한 예정이 Twin 변경 감지에서 빠집니다.
 
-**`affects_cash_balance = true`는 임의 기본값입니다.** 근거 문서를 찾지 못했습니다. 사용자가 등록하는 것은 앞으로 실제로 계좌를 드나들 돈이라고 봤습니다. POS 매출이 `false`인 것과 다릅니다 — POS는 매출 발생이고 현금은 나중에 정산 입금으로 따로 들어와서 둘을 다 세면 같은 돈을 두 번 셉니다(BR-001·BR-003). 사용자 예정에는 그런 짝이 없습니다. `monthToDate` 실적은 `flow_status='OBSERVED'`만 세므로 오염되지 않습니다.
+**2026-09-19 후속 승인 범위의 `affects_cash_balance = true`**: 사용자 예정은 앞으로 들어오거나 나갈 현금의 명시적 계획이다. POS 매출 발생과 달리 매출/비용 실적으로 추론하지 않는다. 기존 비용 지급과 중복 관계가 미확인일 때의 차단 및 명시적 대체 규칙을 따른다. `monthToDate` 실적은 `flow_status='OBSERVED'`만 세므로 오염되지 않는다.
 
 ### 반복 규칙
 
@@ -1138,17 +1141,20 @@ V1 컬럼 주석의 허용값을 그대로 씁니다.
 
 MVP는 `MONTHLY`·간격 1·`LAST_CALENDAR_DAY`만 표현합니다. 다른 주기는 월간으로 바꾸거나 조용히 제외하지 않고 `400`으로 거절합니다 — `FIN-I01`이 같은 경우에 `409 TWIN_NOT_READY`를 내는 것과 같은 판단입니다.
 
-**지금은 이 규칙이 `FIN-I01`의 `recurringFlows`로 가지 않습니다.** 그쪽은 `recurring_pattern` → `financial_twin_pattern`에서만 옵니다. 복사 경로를 만들려면 `twin/` 소유 코드를 고쳐야 해서 BE-011 범위가 아닙니다. 예정 이벤트 자체는 `financial_twin_cash_flow`로 복사돼 Twin 버전에 들어갑니다(`copyCashFlows`에 `flow_status` 필터가 없습니다).
+**이 규칙은 `FIN-I01.recurringFlows`에 중복 전송하지 않는다.** V30부터 Twin 원장에 규칙을 동결하고
+기준월부터 12개월 내 회차를 `futureCash`에 전개한다. 시작은 effectiveFrom(없으면 plannedAt),
+종료는 effectiveTo 포함이며 없는 일자는 그 달 말일이다. KST 당일은 날짜 정밀도의 미래 계획으로
+포함하고 지난 월간 회차는 이월하지 않는다. 과거 단건은 미해결 예정으로 계산을 보류한다.
+과거 Twin의 planned_schedule NULL은 미수집이므로 현재 원장으로 채우거나 소급 계산하지 않는다.
 
 ### Twin 반영
 
 등록·삭제 및 금액·날짜·분류 변경은 `TwinInputStateReader`의 입력 지문을 바꿉니다 — 그쪽 `flows` 성분에 `flow_status` 필터가 없어 `PLANNED`도 들어갑니다.
-다만 `recurrence_rule`은 현재 지문 대상이 아니므로 반복 규칙만 바꾼 경우에는 변화 감지가 보장되지 않습니다.
-이것과 계산 미연동을 혼동하지 않습니다(상단 2026-09-18 확인 참고).
+2026-09-19부터 `recurrence_rule`도 지문 대상이므로 반복 규칙만 변경한 경우도 새 입력으로 감지한다.
 
 **새 Twin 버전이 자동으로 만들어지지는 않습니다.** `apseogage.twin.refresh.enabled` 기본 비활성은 유지합니다.
 기존 TWIN-01의 사용자 명시 재생성 경로는 별도로 존재하지만, 예정 CRUD는 이를 자동 호출하지 않습니다.
-재생성은 원장 복사와 계산 입력의 구분을 해소하지 않으므로 예정 계산 미연동 안내를 유지합니다.
+재생성은 새 원장/규칙을 동결한다. 승인 가정과 지급 관계까지 준비되어야 계산 결과를 사용할 수 있다.
 
 ### 수정은 전체 교체
 

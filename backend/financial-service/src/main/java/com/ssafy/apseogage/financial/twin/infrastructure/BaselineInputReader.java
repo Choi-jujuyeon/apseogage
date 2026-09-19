@@ -13,7 +13,10 @@ public class BaselineInputReader {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final JdbcClient jdbc;
     private final TwinSnapshotReader snapshots;
-    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots) { this.jdbc = jdbc; this.snapshots = snapshots; }
+    private final PlannedCashSnapshotReader planned;
+    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots, PlannedCashSnapshotReader planned) {
+        this.jdbc = jdbc; this.snapshots = snapshots; this.planned = planned;
+    }
 
     public BaselineInput read(long versionId, TwinScope scope, Instant asOf, long currentCash, boolean hasNoAccount) {
         return read(versionId,scope,asOf,currentCash,hasNoAccount,false);
@@ -70,9 +73,11 @@ public class BaselineInputReader {
                 """).param("id", versionId).param("asOf", at(asOf)).param("approved",approved).query((rs,n) -> new ScheduledCash(
                         approved?rs.getString(6):"event_" + rs.getLong(1), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
                         rs.getString(5) == null ? Reconciliation.UNKNOWN : Reconciliation.valueOf(rs.getString(5)))).list();
+        var scheduled = new ArrayList<>(expected);
+        scheduled.addAll(planned.read(versionId, asOf));
         return new BaselineInput(asOf, scope.businessId(), scope.storeId(), currentCash,
                 hasNoAccount ? Coverage.INCOMPLETE : Coverage.AVAILABLE, pos, days, costs, assumptions, settlementTerms(scope, asOf),
-                actual, expected, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE, List.of(), recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
+                actual, scheduled, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE, List.of(), recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
     }
 
     private List<com.ssafy.apseogage.financial.importfile.domain.ImportProvenance> origins(List<PosObservation> pos,List<RevenueForecaster.SalesDay> days) {
@@ -93,7 +98,7 @@ public class BaselineInputReader {
         return result;
     }
 
-    private List<HeldCardEvidence> heldCards(TwinScope scope,Instant asOf) {
+    List<HeldCardEvidence> heldCards(TwinScope scope,Instant asOf) {
         return jdbc.sql("""
             SELECT r.evidence_public_id,d.public_id,s.record_type,
               COALESCE(r.projection->>'amount',r.projection->>'totalAmount')::bigint amount,

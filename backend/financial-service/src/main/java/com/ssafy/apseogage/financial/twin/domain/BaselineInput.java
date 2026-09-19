@@ -51,8 +51,13 @@ public record BaselineInput(Instant asOf, long businessId, Long storeId, long cu
             String status, BigDecimal deductionRate, Integer lagDays, Instant decidedAt, Long decidedBy) {}
     public record ActualCash(String sourceKey, Instant occurredAt, String direction, long amount, String category, String sourceType) {}
     /** A net amount and a resolved due instant; UNKNOWN reconciliation is never executable. */
-    public record ScheduledCash(String sourceKey, String direction, long amount, Instant dueAt, Reconciliation reconciliation) {
+    public record ScheduledCash(String sourceKey, String direction, long amount, Instant dueAt, Reconciliation reconciliation,
+            Boolean userPlanned) {
+        public ScheduledCash(String sourceKey, String direction, long amount, Instant dueAt, Reconciliation reconciliation) {
+            this(sourceKey, direction, amount, dueAt, reconciliation, false);
+        }
         public ScheduledCash {
+            userPlanned = Boolean.TRUE.equals(userPlanned);
             Objects.requireNonNull(sourceKey); Objects.requireNonNull(dueAt); Objects.requireNonNull(reconciliation);
             if (amount < 0 || !("IN".equals(direction) || "OUT".equals(direction))) throw new IllegalArgumentException("Invalid scheduled cash");
         }
@@ -61,6 +66,11 @@ public record BaselineInput(Instant asOf, long businessId, Long storeId, long cu
                 throw new IllegalArgumentException("Invalid settlement terms");
             return new ScheduledCash(key, "IN", BigDecimal.valueOf(gross).multiply(BigDecimal.ONE.subtract(deduction))
                     .setScale(0, RoundingMode.HALF_UP).longValueExact(), at, state);
+        }
+        /** User dates have day precision; provider schedules retain their exact instant cutoff. */
+        public boolean pendingAt(Instant asOf) {
+            return userPlanned ? !dueAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+                    .isBefore(asOf.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()) : dueAt.isAfter(asOf);
         }
     }
 }

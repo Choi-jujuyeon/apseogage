@@ -7,6 +7,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
+import java.time.Instant;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.ObjectMapper;
@@ -16,15 +19,27 @@ import tools.jackson.databind.ObjectMapper;
 public class TwinInputStateReader {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
+    private final DebtBalanceReader debt;
+    private final BaselineInputReader baseline;
+    private final Clock clock;
 
-    public TwinInputStateReader(JdbcClient jdbc, ObjectMapper json) {
+    public TwinInputStateReader(JdbcClient jdbc, ObjectMapper json, DebtBalanceReader debt,
+            BaselineInputReader baseline, Clock clock) {
         this.jdbc = jdbc;
         this.json = json;
+        this.debt = debt;
+        this.baseline = baseline;
+        this.clock = clock;
     }
 
-    public record State(String fingerprint, String components, String accounts) {}
+    public record State(String fingerprint, String components, String accounts, Instant asOf) {}
 
     public State read(TwinScope scope) {
+        return read(scope, clock.instant());
+    }
+
+    public State read(TwinScope scope, Instant capturedAt) {
+        Instant asOf = capturedAt.truncatedTo(ChronoUnit.MICROS);
         // 행 순서와 timestamp 표현을 고정한다. 계좌번호·거래 상대방·설명 원문은 읽지 않는다.
         String accounts = rows(scope, """
                 SELECT a.financial_account_id AS id, a.current_balance AS amount
@@ -34,7 +49,7 @@ public class TwinInputStateReader {
                 SELECT e.cash_flow_event_id AS id, e.event_type, e.direction, e.amount, e.flow_status,
                        e.category, e.occurred_at AT TIME ZONE 'UTC' AS occurred_at,
                        e.expected_at AT TIME ZONE 'UTC' AS expected_at, e.affects_cash_balance, e.source_type,
-                       e.classification_source, e.source_record_id, e.is_one_time, e.user_confirmed
+                       e.classification_source, e.source_record_id, e.is_one_time, e.user_confirmed, e.recurrence_rule
                 FROM financial.cash_flow_event e WHERE e.is_excluded = FALSE
                 """, "e", "e.cash_flow_event_id");
         String corrections = rows(scope, """
@@ -58,6 +73,10 @@ public class TwinInputStateReader {
                 FROM financial.settlement_expectation s WHERE TRUE
                 """, "s", "s.settlement_expectation_id");
         Map<String, String> components = new TreeMap<>();
+        // Reuse capture projections: loan ownership is business-wide; held-card evidence is store-scoped.
+        // Observation timestamps never enter the hash, but revision-bound public references do.
+        components.put("debt", hash(json.writeValueAsString(debt.read(scope))));
+        components.put("heldCards", hash(json.writeValueAsString(baseline.heldCards(scope, asOf))));
         components.put("accounts", hash(accounts));
         components.put("flows", hash(flows));
         components.put("corrections", hash(corrections));
@@ -98,7 +117,7 @@ public class TwinInputStateReader {
         components.put("baselineModel", hash("baseline-input-v1/" + new com.ssafy.apseogage.financial.twin.domain.RevenueForecaster()
                 .forecast(java.time.Instant.EPOCH,java.util.List.of(),Map.of()).modelVersion()));
         String encoded = json.writeValueAsString(components);
-        return new State(hash(encoded), encoded, accounts);
+        return new State(hash(encoded), encoded, accounts, asOf);
     }
 
     public State withApproved(State state,String contentHash) {
@@ -106,7 +125,7 @@ public class TwinInputStateReader {
         json.readTree(state.components()).properties().forEach(e->components.put(e.getKey(),e.getValue().asString()));
         components.put("baselineAssumptions",contentHash);
         String encoded=json.writeValueAsString(components);
-        return new State(hash(encoded),encoded,state.accounts());
+        return new State(hash(encoded),encoded,state.accounts(),state.asOf());
     }
 
     public String reason(String previousComponents, State current) {

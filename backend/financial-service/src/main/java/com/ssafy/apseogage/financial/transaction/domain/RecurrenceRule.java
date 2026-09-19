@@ -23,10 +23,9 @@ import java.util.Objects;
  * {@code "MONTHLY".equals(frequency) && intervalValue == 1} 을 검사한다 — 그 검사를
  * 통과할 수 있는 형태로 저장해야 나중에 그대로 쓸 수 있다.
  *
- * <h2>지금은 Twin 의 recurringFlows 로 가지 않는다</h2>
- * FIN-I01 의 {@code recurringFlows} 는 {@code recurring_pattern} → {@code financial_twin_pattern}
- * 에서만 온다. 이 규칙이 그 경로로 흘러가려면 복사 코드를 고쳐야 하고, 그것은 {@code twin/}
- * 소유라 이 티켓 범위가 아니다. <b>여기서는 형태만 맞춰 둔다.</b>
+ * <h2>Twin은 사용자 예정 규칙을 별도로 동결한다</h2>
+ * FE-005 후속 구현은 planned_schedule에 이 규칙을 복사하고 승인 기본 예상의 futureCash로
+ * 전개한다. FIN-I01 recurringFlows에 중복으로 싣지 않는다.
  *
  * <p>예정 이벤트 자체는 {@code financial_twin_cash_flow} 로 복사돼 Twin 버전에 들어간다
  * ({@code copyCashFlows} 에 {@code flow_status} 필터가 없다).
