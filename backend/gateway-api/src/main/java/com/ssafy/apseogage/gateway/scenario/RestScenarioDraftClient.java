@@ -14,10 +14,12 @@ import tools.jackson.databind.node.*;
 public class RestScenarioDraftClient {
     public record Scope(long userId,long businessId,long storeId,String requestId){}
     public record CreateRequest(String name,Integer horizonMonths,Long baseTwinVersion){}
+    public record CopyRequest(String name,boolean useLatestTwin){}
     public record Reply(int status,String etag,JsonNode body){}
     private final RestClient client;private final ObjectMapper mapper;
     private static final Set<ErrorCode> ERRORS=Set.of(ErrorCode.VALIDATION_ERROR,ErrorCode.RESOURCE_NOT_FOUND,ErrorCode.VERSION_CONFLICT,
-        ErrorCode.IDEMPOTENCY_KEY_REUSED,ErrorCode.TWIN_NOT_READY,ErrorCode.SCENARIO_DRAFT_LIMIT_EXCEEDED);
+        ErrorCode.IDEMPOTENCY_KEY_REUSED,ErrorCode.TWIN_NOT_READY,ErrorCode.SCENARIO_DRAFT_LIMIT_EXCEEDED,
+        ErrorCode.ACTIVE_SCENARIO_NOT_DELETABLE,ErrorCode.ARCHIVED_COPY_NOT_ALLOWED);
     public RestScenarioDraftClient(@Value("${apseogage.simulation.base-url}") String url,ObjectMapper mapper){
         client=InternalRestSupport.client(url,Duration.ofSeconds(5),Duration.ofSeconds(20));this.mapper=mapper;
     }
@@ -44,7 +46,13 @@ public class RestScenarioDraftClient {
             || !r.body().path("twinVersion").isIntegralNumber() || r.body().path("twinVersion").longValue()<=0)throw unavailable();
         var out=pick(r.body(),"scenarioId","name","status","scenarioVersion","twinVersion","horizonMonths");
         var policy=r.body().path("operatingPolicy");out.set("operatingPolicy",policy.isNull() || policy.isMissingNode()?mapper.nullNode():pick(policy,"profileType","reserveRatio","basis","targetMetric","policyVersion"));
-        var cards=out.putArray("cards");for(var c:r.body().path("cards")){
+        projectCards(out,r.body().path("cards"));
+        out.set("evaluation",pick(r.body().path("evaluation"),"saved","latest","stale","lastReevaluatedAt"));
+        return new Reply(200,r.etag(),out);
+    }
+    private void projectCards(ObjectNode out,JsonNode source){
+        if(!source.isArray())throw unavailable();
+        var cards=out.putArray("cards");for(var c:source){
             var card=pick(c,"cardId","presetId","kind","actionType","title","status","locked","scheduleMode","executionMonths","allowedMonths","runDurationMonths","missingFields","scenarioVersion");
             if(!c.path("effects").isArray())throw unavailable();var effects=card.putArray("effects");
             for(var e:c.path("effects")){
@@ -54,15 +62,25 @@ public class RestScenarioDraftClient {
             }
             cards.add(card);
         }
-        out.set("evaluation",pick(r.body().path("evaluation"),"saved","latest","stale","lastReevaluatedAt"));
-        return new Reply(200,r.etag(),out);
     }
-    public void discard(Scope s,String id){if(exchange(s,HttpMethod.DELETE,"/internal/scenarios/"+segment(id),null,null).status()!=204)throw unavailable();}
+    public void discard(Scope s,String id,String ifMatch){if(exchange(s,HttpMethod.DELETE,"/internal/scenarios/"+segment(id),null,null,ifMatch).status()!=204)throw unavailable();}
+    public Reply copy(Scope s,String id,CopyRequest body){
+        var r=exchange(s,HttpMethod.POST,"/internal/scenarios/"+segment(id)+"/copy",null,body);
+        if(r.status()!=201)throw unavailable();verify(r);
+        if(!id.equals(r.body().path("sourceScenarioId").asText()) || r.body().path("scenarioVersion").longValue()!=1
+            || !r.body().path("cards").isArray() || !r.body().has("evaluation") || !r.body().path("evaluation").isNull())throw unavailable();
+        var out=pick(r.body(),"scenarioId","status","sourceScenarioId","scenarioVersion","evaluation");
+        projectCards(out,r.body().path("cards"));
+        return new Reply(201,r.etag(),out);
+    }
     private Reply exchange(Scope s,HttpMethod method,String path,String key,Object body){
+        return exchange(s,method,path,key,body,null);
+    }
+    private Reply exchange(Scope s,HttpMethod method,String path,String key,Object body,String ifMatch){
         try{
             var request=client.method(method).uri(path).header("X-User-Id",Long.toString(s.userId())).header("X-Business-Id",Long.toString(s.businessId()))
                 .header("X-Store-Id",Long.toString(s.storeId())).header("X-Request-Id",s.requestId()).header("X-Internal-Caller","gateway-api");
-            if(key!=null)request.header("Idempotency-Key",key);if(body!=null)request.body(body);
+            if(key!=null)request.header("Idempotency-Key",key);if(ifMatch!=null)request.header("If-Match",ifMatch);if(body!=null)request.body(body);
             var r=request.retrieve().toEntity(String.class);JsonNode n=r.getBody()==null?mapper.nullNode():mapper.readTree(r.getBody());
             return new Reply(r.getStatusCode().value(),r.getHeaders().getETag(),n);
         }catch(HttpClientErrorException e){throw InternalRestSupport.mapped(e,mapper,ERRORS);}

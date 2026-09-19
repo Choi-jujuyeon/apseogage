@@ -33,8 +33,29 @@ public class ScenarioDraftWorkspace {
     }
     @Transactional
     public void discard(Scope scope,String id){
+        discard(scope,id,null);
+    }
+    @Transactional
+    public void discard(Scope scope,String id,Long expectedVersion){
         repository.lock(scope);
-        repository.requireOwnedDraft(scope,id,true);
+        var owned=repository.requireOwnedScenario(scope,id,true);
+        if(expectedVersion!=null && (expectedVersion!=owned.versionNo() || !"DRAFT".equals(owned.status())))
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
         storage.delete(scope,id);
+    }
+    @Transactional
+    public ScenarioSnapshot copy(Scope scope,String id,String name,boolean useLatestTwin){
+        validateCopy(name,useLatestTwin);
+        repository.lock(scope);
+        repository.requireOwnedScenario(scope,id,true);
+        if(repository.hasDraft(scope))throw new BusinessException(ErrorCode.SCENARIO_DRAFT_LIMIT_EXCEEDED);
+        return storage.copy(scope,id,name);
+    }
+    private static void validateCopy(String name,boolean useLatestTwin){
+        if(useLatestTwin)throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        if(name!=null){
+            var clean=name.strip();
+            if(clean.isEmpty() || clean.codePointCount(0,clean.length())>40)throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
     }
 }

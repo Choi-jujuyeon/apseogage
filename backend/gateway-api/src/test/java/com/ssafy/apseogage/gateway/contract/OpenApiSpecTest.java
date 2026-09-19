@@ -151,6 +151,10 @@ class OpenApiSpecTest {
 
         String notificationBase="/api/v1/businesses/{businessId}";
         var paths=spec.path("paths");
+        var scenarioCopy=paths.path("/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/copy").path("post");
+        assertThat(scenarioCopy.isMissingNode()).isFalse();
+        assertThat(scenarioCopy.path("responses").has("201")).isTrue();
+        assertThat(scenarioCopy.path("responses").has("200")).isFalse();
         for(String[] route:new String[][]{{"/alerts","get"},{"/alerts/{alertId}","get"},{"/alerts/{alertId}","patch"},
             {"/alerts/read-all","post"},{"/notification-preferences","get"},{"/notification-preferences","put"}}) {
             var operation=paths.path(notificationBase+route[0]).path(route[1]);

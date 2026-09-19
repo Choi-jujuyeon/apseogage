@@ -230,6 +230,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/cards": {
         parameters: {
             query?: never;
@@ -1885,6 +1901,10 @@ export interface components {
             /** Format: int64 */
             expectedTwinVersion?: number;
             compareWithSaved?: boolean;
+        };
+        CopyRequest: {
+            name?: string;
+            useLatestTwin?: boolean;
         };
         ReconciliationLinked: {
             reconciliationId: string;
@@ -5078,6 +5098,36 @@ export interface operations {
             };
         };
     };
+    copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Scenario copied to a new draft */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     addCard: {
         parameters: {
             query?: never;
@@ -7700,7 +7750,9 @@ export interface operations {
     discard: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "If-Match"?: string;
+            };
             path: {
                 businessId: string;
                 storeId: string;

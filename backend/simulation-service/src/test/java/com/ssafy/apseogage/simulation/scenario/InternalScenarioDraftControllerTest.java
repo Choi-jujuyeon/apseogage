@@ -38,9 +38,30 @@ class InternalScenarioDraftControllerTest {
             .andExpect(jsonPath("$.createdByUserId").doesNotExist()).andExpect(jsonPath("$.baseTwinVersionId").doesNotExist());
     }
     @Test void discardIs204AndDoesNotInventIfMatchRequirement() throws Exception {
-        mvc.perform(scope(delete("/internal/scenarios/scn_one"))).andExpect(status().isNoContent());verify(workspace).discard(any(),eq("scn_one"));
+        mvc.perform(scope(delete("/internal/scenarios/scn_one"))).andExpect(status().isNoContent());verify(workspace).discard(any(),eq("scn_one"),isNull());
+    }
+    @Test void discardPassesOptionalIfMatchVersion() throws Exception {
+        mvc.perform(scope(delete("/internal/scenarios/scn_one")).header("If-Match","\"3\""))
+            .andExpect(status().isNoContent());
+        verify(workspace).discard(any(),eq("scn_one"),eq(3L));
     }
     @Test void onlyExplicitDraftListingIsAvailableInThisSlice() throws Exception {
         mvc.perform(scope(get("/internal/scenarios")).param("status","SAVED")).andExpect(status().isBadRequest());verifyNoInteractions(workspace);
+    }
+    @Test void copyReturnsOnlyTheDraftReceipt() throws Exception {
+        var input=new ScenarioSnapshot.VersionInput(1,88,"copy",12,null,null,null,null,null,null,null,null,OffsetDateTime.now(),7);
+        var copied=ScenarioSnapshot.builder().scenarioId("scn_copy").sourceScenarioId("scn_source").name("copy").status("DRAFT").input(input).build();
+        when(workspace.copy(any(),eq("scn_source"),eq("copy"),eq(false))).thenReturn(copied);
+        mvc.perform(scope(post("/internal/scenarios/scn_source/copy")).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"copy\",\"useLatestTwin\":false}"))
+            .andExpect(status().isCreated()).andExpect(header().string("Location","/internal/scenarios/scn_copy"))
+            .andExpect(header().string("ETag","\"1\"")).andExpect(jsonPath("$.sourceScenarioId").value("scn_source"))
+            .andExpect(jsonPath("$.evaluation").isEmpty()).andExpect(jsonPath("$.input").doesNotExist());
+    }
+    @Test void latestTwinCopyIsRejectedBeforeWorkspaceMutation() throws Exception {
+        mvc.perform(scope(post("/internal/scenarios/scn_source/copy")).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"copy\",\"useLatestTwin\":true}"))
+            .andExpect(status().isBadRequest());
+        verify(workspace,never()).copy(any(),any(),any(),anyBoolean());
     }
 }

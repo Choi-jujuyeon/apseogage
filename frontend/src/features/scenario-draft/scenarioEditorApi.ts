@@ -81,6 +81,14 @@ const detailSchema = z
     scenarioVersion: z.number().int().positive(),
     twinVersion: z.number().int().positive(),
     horizonMonths: z.literal(12),
+    evaluation: z
+      .object({
+        saved: z.null(),
+        latest: z.null(),
+        stale: z.literal(false),
+        lastReevaluatedAt: z.null(),
+      })
+      .optional(),
     cards: z.array(cardSchema),
     operatingPolicy: z
       .object({
@@ -106,6 +114,7 @@ export interface EditorScenario {
   operatingPolicy: OperatingPolicy | null
   cards: EditorCard[]
   etag: string
+  evaluation?: { saved: null; latest: null; stale: false; lastReevaluatedAt: null }
 }
 const base = (s: DraftScope) =>
   `/businesses/${encodeURIComponent(s.businessId)}/stores/${encodeURIComponent(s.storeId)}/scenarios`
@@ -157,9 +166,10 @@ export const scenarioEditorApi = {
     if (!reply.data.scenarioId) throw new Error('Missing created scenario')
     return reply.data.scenarioId
   },
-  discard: (scope: DraftScope, scenarioId: string, signal: AbortSignal) =>
+  discard: (scope: DraftScope, scenarioId: string, signal: AbortSignal, ifMatch?: string) =>
     apiFetch<void>(`${base(scope)}/${encodeURIComponent(scenarioId)}`, {
       method: 'DELETE',
+      ...(ifMatch ? { headers: { 'If-Match': ifMatch } } : {}),
       signal,
     }),
   addCard: (
