@@ -41,6 +41,17 @@ import org.junit.jupiter.api.Test;
  */
 class CardImpactSummaryServiceTest {
 
+	@Test
+	void decimalSuffixMismatchDiscardsCardNarrative() {
+		var direct = new CardEffectInput("DIRECT", "ONE_TIME_EXPENSE", true, "DIRECT",
+				BigDecimal.valueOf(50_000), "KRW", "INCREASE", "DELTA", null, "NONE", 0, 1);
+		var request = new CardImpactInput("장비 구매", List.of(direct), "USER_SELECTED",
+				List.of(OCTOBER), List.of());
+		var result = service(FakeNarrator.returning(draft("지출은 1.5만원입니다."))).summarize(request);
+		assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+		assertThat(result.summary()).isNull();
+	}
+
 	private static final YearMonth OCTOBER = YearMonth.of(2026, 10);
 
 	/** 호출 횟수를 세는 가짜 생성기. 재생성을 하지 않는다는 것도 확인해야 한다. */

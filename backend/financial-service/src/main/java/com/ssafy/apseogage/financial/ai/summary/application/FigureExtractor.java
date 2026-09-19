@@ -38,8 +38,13 @@ public class FigureExtractor {
 	 * <p>그룹: 1=부호, 2=억 자리, 3=만 자리, 4=원 자리. 2~4 가 모두 없으면 금액이 아니다
 	 * (그냥 "원" 이라는 글자다).
 	 */
+	// 후보 전체를 먼저 소비한다. 잘못된 표기의 뒷부분만 재검색해 정상 값으로 읽지 않는다.
+	private static final Pattern MONEY_CANDIDATE = Pattern.compile(
+			"(?:[+\\-−\\d]|\\.(?=\\d))[\\d.,+\\-−\\s억만]*원");
+	private static final String DECIMAL = "(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?";
 	private static final Pattern MONEY = Pattern.compile(
-			"([+-]?)\\s*(?:([\\d,]+)\\s*억\\s*)?(?:([\\d,]+)\\s*만\\s*)?(?:([\\d,]+(?:\\.\\d+)?)\\s*)?원");
+			"([+\\-−]?)\\s*(?:(" + DECIMAL + ")\\s*억\\s*)?"
+					+ "(?:(" + DECIMAL + ")\\s*만\\s*)?(?:(" + DECIMAL + ")\\s*)?원");
 
 	/**
 	 * 백분율. 퍼센트포인트({@code %p})도 같은 패턴으로 잡는다.
@@ -121,15 +126,19 @@ public class FigureExtractor {
 
 	/** 금액을 뽑는다. 억·만·원 자리를 합산한다. */
 	private static String collectMoney(String sentence, List<ExtractedFigure> sink) {
-		Matcher m = MONEY.matcher(sentence);
+		Matcher candidate = MONEY_CANDIDATE.matcher(sentence);
 		StringBuilder rest = new StringBuilder(sentence);
-		while (m.find()) {
-			BigDecimal value = parseAmount(m.group(1), m.group(2), m.group(3), m.group(4));
+		while (candidate.find()) {
+			String raw = candidate.group().trim();
+			Matcher m = MONEY.matcher(raw);
+			BigDecimal value = m.matches()
+					? parseAmount(m.group(1), m.group(2), m.group(3), m.group(4)) : null;
 			if (value != null) {
-				sink.add(new ExtractedFigure(m.group().trim(), value, MetricUnit.KRW));
-				erase(rest, m.start(), m.end());
+				sink.add(new ExtractedFigure(raw, value, MetricUnit.KRW));
+			} else {
+				sink.add(ExtractedFigure.invalidMoney(raw));
 			}
-			// value 가 null 이면 금액이 아니다 (그냥 "원" 글자). 구간을 지우지 않는다.
+			erase(rest, candidate.start(), candidate.end());
 		}
 		return rest.toString();
 	}
@@ -154,7 +163,7 @@ public class FigureExtractor {
 			if (won != null) {
 				total = total.add(digits(won));
 			}
-			return "-".equals(sign) ? total.negate() : total;
+			return "-".equals(sign) || "−".equals(sign) ? total.negate() : total;
 		} catch (NumberFormatException e) {
 			return null;
 		}
