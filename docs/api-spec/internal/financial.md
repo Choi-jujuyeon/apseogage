@@ -189,7 +189,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 | expectedFlows[].sourceType | 계산 가능한 비식별 출처 유형 | enum |
 | expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상, `MATCHED` 제외. `UNKNOWN`·누락·미지원 상태는 미준비이며 미지급으로 간주하지 않음 | enum |
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
-| unmatchedSettlementCount | 미대사 정산 수 | number |
+| unmatchedSettlementCount | Twin 생성 시점의 미확정 정산 수. `MATCHED` 제외, `PENDING`·`UNMATCHED`·`DELAYED`·`AMOUNT_MISMATCH` 포함. 과거 버전은 보존 | number |
 
 **반복비 버전 고정과 준비 상태 (2026-09-16 / BE-018 리뷰 보완)**
 
@@ -433,7 +433,7 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 > `cashIn`·`cashOut`·`netCashFlow`는 `direction` 기준이라 분류와 무관하며 항상 값이 있다. 소비자는 항목이 `null`이면 그 사유를 사용자에게 표시한다 (`FR-SIM-022`).
 | currentCashBalance | 현재 현금 잔액 | number |
 | coverage.unclassifiedTransactionCount | 미분류 거래 수 | number |
-| coverage.unmatchedSettlementCount | 미대사 정산 수 | number |
+| coverage.unmatchedSettlementCount | 요청 Twin 버전에 고정된 미확정 정산 수 (`MATCHED` 제외) | number |
 
 ```json
 {

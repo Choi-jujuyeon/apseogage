@@ -13,10 +13,9 @@ import org.springframework.stereotype.Component;
  * 들어와 "구간은 9월까지인데 건수는 10월치를 센" 버전이 만들어진다.
  *
  * <h2>{@code unmatched_settlement_count} 가 0 인 것의 뜻</h2>
- * {@code settlement_expectation} 을 센다. 그런데 그 테이블을 채우는 코드는 BE-015 이고
- * 아직 Develop 에 없다. 머지 전까지 이 값은 항상 0 이며, 그 0 은 <b>"대사가 끝났다" 가
- * 아니라 "아직 정산 예정이 없다"</b> 는 뜻이다. 컬럼이 NOT NULL 이라 값을 비울 수 없어
- * 사유를 여기 남긴다.
+ * {@code settlement_expectation} 중 확정된 MATCHED만 제외한다 (SET-01·02).
+ * PENDING·UNMATCHED·DELAYED·AMOUNT_MISMATCH는 모두 미확정이다.
+ * 0은 해당 범위에 미확정 정산이 없다는 뜻이며, 정산 원자료가 모두 확보됐다는 뜻은 아니다.
  */
 @Component
 public class TwinCoverageReader {
@@ -53,7 +52,7 @@ public class TwinCoverageReader {
 			  (SELECT COUNT(*) FROM financial.settlement_expectation s
 			    WHERE s.business_id = :businessId
 			      AND (CAST(:storeId AS BIGINT) IS NULL OR s.store_id = :storeId OR s.store_id IS NULL)
-			      AND s.settlement_status = 'PENDING')                         AS unmatched,
+			      AND s.settlement_status <> 'MATCHED')                        AS unmatched,
 			  (SELECT MAX(d.last_success_at) FROM financial.data_source d
 			    WHERE d.business_id = :businessId
 			      AND (CAST(:storeId AS BIGINT) IS NULL OR d.store_id = :storeId OR d.store_id IS NULL)) AS source_synced_at
