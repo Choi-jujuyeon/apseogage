@@ -98,7 +98,7 @@ public class BaselineInputReader {
         return result;
     }
 
-    private List<HeldCardEvidence> heldCards(TwinScope scope,Instant asOf) {
+    List<HeldCardEvidence> heldCards(TwinScope scope,Instant asOf) {
         return jdbc.sql("""
             SELECT r.evidence_public_id,d.public_id,s.record_type,
               COALESCE(r.projection->>'amount',r.projection->>'totalAmount')::bigint amount,
