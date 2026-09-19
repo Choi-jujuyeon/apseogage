@@ -132,7 +132,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
       onAlerts: () => setView('first-anomaly'),
       onMypage: () => setView('mypage'),
       nav: NAV_OF[view],
-      onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? SUB_HOME.run : 'aichat'),
+      onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? (live ? 'dash-plan' : SUB_HOME.run) : 'aichat'),
       subnav: isSim ? [['시뮬레이션 돌려보기', 'run'], ['결과 분석', 'result'], ['시뮬레이션 히스토리', 'saved']] : null,
       subValue: isSim ? SIM_SUB[view] : null,
       onSub: k => setView(SUB_HOME[k])
@@ -202,7 +202,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} />
       },
       'dash-plan': {
-        render: () => live ? <TwinPlanDashboard onCreate={requestNew} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={readiness.simulationReady} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.

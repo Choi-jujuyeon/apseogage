@@ -7,7 +7,7 @@
 - Docker Postgres/Redis/Kafka 및 실제 Gateway/Auth/Financial/Simulation/Notification 실행. `:financial-service:baselineE2e -PcoreE2e=true` 최종 성공. 합성 자료 검증이며 배포·외부 금융망·브라우저 E2E는 아니다.
 - 독립 코드 리뷰에서 부분 저장 실패의 입력 소실을 발견해 보완하고 UI 회귀 테스트 통과, 재리뷰 중요 지적 없음.
 - 브라우저 도구 초기화 `failed to write kernel assets` 오류로 픽셀 비교·실제 마우스 드래그 인수는 미실시. 키보드 이동은 DOM 이벤트 통합 검증.
-- 커밋·푸시·MR·Jira 상태 변경 없음. 다른 작업 폴더와 기존 untracked ai.zip 보존.
+- 최초 구현 검증 시점에는 커밋·푸시·MR·Jira 상태 변경 없음. 이후 발행 준비는 아래 기록 참고. 다른 작업 폴더와 기존 untracked ai.zip 보존.
 
 300/301은 각각 독립 브랜치이며 실제 Git 병합은 하지 않았다. 임시 복사본에서 두 공유 편집 파일의
 3-way 조합을 확인했다. 최신 Develop이 바뀌면 발행 전에 다시 비교해야 한다.
@@ -19,3 +19,15 @@
 추가로 미저장 배치에서 효과 편집이 열리지 않는 조합 전용 검사 포함 3 tests 통과.
 이 결과는 현재 두 변경 사이의 조합 검증이며 이후 원격 Develop 변경과의 무충돌을 보장하지 않는다.
 CURRENT_STATE의 두 작업 기록은 실제 통합 시 모두 보존해야 한다.
+
+## 2026-09-19 발행 전 Develop 통합
+
+사용자 승인으로 Develop 9609d63e(271 대시보드 병합 포함)를 로컬 병합했다.
+CURRENT_STATE.md의 양쪽 기록을 보존했으며 코드·DB 충돌은 없었다.
+통합 후 dashboard/twin/scenario-draft/card-effect/draftWorkspace 관련 프런트 364건,
+타입 검사·린트·빌드 통과. 기존 lint 4개 및 bundle 크기 경고는 유지된다.
+구현 시 전체 테스트 수와 이번 통합 후 집중 검증 수를 구분한다.
+통합된 301 작업 폴더에서 실제 Docker 공개 HTTP E2E도 재실행해 통과했다.
+ACTIVE_DASHBOARD_PUBLIC_VERIFIED와 LIVE_CARD_EDIT_VERIFIED를 같은 실행에서 확인했다.
+300 브랜치의 서버 운영 코드는 해당 통합본과 동일하며, 추가 카드 편집 테스트는 301에 포함된다.
+원격 MR 생성/병합·배포는 수행하지 않는다.

@@ -99,7 +99,11 @@ export function validateDashboard(
     throw new Error('계획 일정의 결과·기간·금액 불일치')
 }
 
-export function createChartMonths(data: DashboardSnapshot) {
+export type CashFlowChartData = Pick<DashboardSnapshot, 'result' | 'historicalMonthly' | 'forecastMonthly'> & {
+  summary: Pick<DashboardSnapshot['summary'], 'lowestNetCashFlowMonth'>
+}
+
+export function createChartMonths(data: Pick<DashboardSnapshot, 'historicalMonthly' | 'forecastMonthly'>) {
   const actual = new Map(data.historicalMonthly.map((m) => [m.month, m.netCashFlow]))
   return data.forecastMonthly.map((m) => {
     const actualMonth = monthAt(m.month, -12)
