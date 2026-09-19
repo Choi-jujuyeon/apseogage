@@ -54,8 +54,9 @@ public class TransactionGatewayController {
     private static void identifier(String v,String prefix){if(v==null||!v.matches(prefix+"[A-Za-z0-9]{1,64}"))bad();}
     private static void allowed(String v,Set<String> values){if(v==null||!values.contains(v))bad();}
     private static void validateQuery(Map<String,String> q,boolean list){
-        var keys=list?Set.of("from","to","direction","category","status","classification","excluded","keyword","page","size"):Set.of("page","size");
+        var keys=list?Set.of("eventId","from","to","direction","category","status","classification","excluded","keyword","page","size"):Set.of("page","size");
         if(!keys.containsAll(q.keySet()))bad();
+        if(q.containsKey("eventId"))identifier(q.get("eventId"),"cfe_");
         try{int page=Integer.parseInt(q.getOrDefault("page","0")),size=Integer.parseInt(q.getOrDefault("size","20"));if(page<0||size<1||size>100)bad();}catch(NumberFormatException e){bad();}
         for(String key:java.util.List.of("from","to"))if(q.containsKey(key))try{LocalDate.parse(q.get(key));}catch(RuntimeException e){throw new BusinessException(ErrorCode.INVALID_DATE_RANGE);}
         if(q.containsKey("direction"))allowed(q.get("direction"),TransactionContract.DIRECTIONS);
@@ -67,10 +68,12 @@ public class TransactionGatewayController {
     }
     private static String optionalText(JsonNode body,String key){var n=body.get(key);if(n==null||n.isNull())return null;if(!n.isTextual())bad();return n.asText();}
     private static void validateBody(JsonNode b){
-        if(!b.isObject()||!Set.of("category","excluded","excludeReason","applyScope","scopeToken","memo").containsAll(b.propertyNames()))bad();
+        if(!b.isObject()||!Set.of("category","excluded","oneTime","excludeReason","applyScope","scopeToken","memo").containsAll(b.propertyNames()))bad();
         String category=optionalText(b,"category"),reason=optionalText(b,"excludeReason"),scope=optionalText(b,"applyScope"),token=optionalText(b,"scopeToken"),memo=optionalText(b,"memo");
         var excluded=b.get("excluded");boolean hasExcluded=excluded!=null&&!excluded.isNull();
-        if(hasExcluded&&!excluded.isBoolean())bad();if(category==null&&!hasExcluded)bad();
+        var oneTime=b.get("oneTime");boolean hasOneTime=oneTime!=null&&!oneTime.isNull();
+        if(hasOneTime&&(!oneTime.isBoolean()||!"THIS_ONLY".equals(scope)))bad();
+        if(hasExcluded&&!excluded.isBoolean())bad();if(category==null&&!hasExcluded&&!hasOneTime)bad();
         if(category!=null)allowed(category,TransactionContract.CATEGORIES);allowed(scope,TransactionContract.SCOPES);
         if(hasExcluded&&excluded.booleanValue())allowed(reason,TransactionContract.REASONS);else if(reason!=null)bad();
         if("SAME_MERCHANT".equals(scope)&&(token==null||token.isBlank()))bad();

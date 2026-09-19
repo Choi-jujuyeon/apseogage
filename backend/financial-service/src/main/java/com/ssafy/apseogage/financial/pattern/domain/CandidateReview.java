@@ -42,6 +42,7 @@ public record CandidateReview(boolean needsReview, ReviewReason reason) {
 	 * {@code CandidateReviewTest} 가 두 집합이 같은지 검사한다.
 	 */
 	private static final ReviewReason[] PRIORITY = {
+			ReviewReason.EVIDENCE_CHANGED,
 			ReviewReason.PAYEE_COUNT_UNCERTAIN,
 			ReviewReason.MIXED_AMOUNTS,
 			ReviewReason.UNCLASSIFIED,

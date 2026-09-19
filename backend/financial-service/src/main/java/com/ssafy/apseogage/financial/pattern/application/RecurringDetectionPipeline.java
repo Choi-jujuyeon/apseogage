@@ -74,7 +74,7 @@ public class RecurringDetectionPipeline {
             boolean changed;
             if (existing.isPresent()) {
                 row = existing.get();
-                if (row.isProcessed() || row.getConfirmedCategory() != null) continue;
+                if (row.isProcessed() || row.isEvidenceChanged() || row.getConfirmedCategory() != null) continue;
                 var oldEvidence = links.findByRecurringPatternIdOrderByCashFlowEventIdAsc(row.getRecurringPatternId())
                         .stream().map(RecurringPatternEventEntity::getCashFlowEventId).toList();
                 changed = !new HashSet<>(oldEvidence).equals(new HashSet<>(candidate.evidenceEventIds()))

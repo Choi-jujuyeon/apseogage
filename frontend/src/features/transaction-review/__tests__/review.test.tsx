@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -24,6 +24,7 @@ const row = {
   needsReview: true,
   excluded: false,
   twinVersion: null,
+  oneTime: false,
 }
 const list = (event = row) => ({
   content: [event],
@@ -46,6 +47,13 @@ const rules = (revertible = false) => ({
   ],
   page: { number: 0, size: 20, totalElements: 1, totalPages: 1 },
 })
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
 function mount(scopeValue = scope) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -116,6 +124,7 @@ it('sends only the category axis for a same-merchant classification after the se
         createdRule: null,
         memo: null,
         twinRebuildRequired: false,
+        oneTime: false,
       })
     return Response.json(list())
   })
@@ -139,6 +148,188 @@ it('sends only the category axis for a same-merchant classification after the se
     applyScope: 'SAME_MERCHANT',
     scopeToken: 'scope_1',
   })
+})
+
+it('guards same-tick preview clicks with one in-flight request', async () => {
+  const preview = deferred<Response>()
+  let previews = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('classification-rules')) return Response.json(rules())
+      if (url.includes('classification-scope')) {
+        previews += 1
+        return preview.promise
+      }
+      return Response.json(list())
+    }),
+  )
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  const button = screen.getByRole('button', { name: '같은 거래처 대상 확인' })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(previews).toBe(1)
+  preview.resolve(
+    Response.json({
+      appliedScope: 'SAME_MERCHANT',
+      matchCondition: {
+        counterparty: '박○○',
+        direction: 'OUT',
+        storeId: 'str_1',
+        periodFrom: null,
+        periodTo: null,
+      },
+      affectedTransactionCount: 2,
+      sample: [],
+      scopeToken: 'scope_1',
+    }),
+  )
+  expect(await screen.findByText('2건에 적용')).toBeInTheDocument()
+})
+
+it('clears an old scope token and blocks merchant save while a replacement preview is pending', async () => {
+  const replacement = deferred<Response>()
+  let previews = 0
+  let patches = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('classification-rules')) return Response.json(rules())
+      if (url.includes('classification-scope')) {
+        previews += 1
+        if (previews === 2) return replacement.promise
+        return Response.json({
+          appliedScope: 'SAME_MERCHANT',
+          matchCondition: {
+            counterparty: '박○○',
+            direction: 'OUT',
+            storeId: 'str_1',
+            periodFrom: null,
+            periodTo: null,
+          },
+          affectedTransactionCount: 2,
+          sample: [],
+          scopeToken: 'old-token',
+        })
+      }
+      if (init?.method === 'PATCH') {
+        patches += 1
+        return Response.json(
+          { code: 'CLASSIFICATION_SCOPE_CHANGED', message: '범위 변경', requestId: 'r' },
+          { status: 409 },
+        )
+      }
+      return Response.json(list())
+    }),
+  )
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(screen.getByRole('button', { name: /인건비/ }))
+  await userEvent.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
+  expect(await screen.findByText('2건에 적용')).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
+  const save = screen.getByRole('button', { name: '모두 변경' })
+  expect(save).toBeDisabled()
+  fireEvent.click(save)
+  expect(patches).toBe(0)
+
+  replacement.resolve(
+    Response.json({
+      appliedScope: 'SAME_MERCHANT',
+      matchCondition: {
+        counterparty: '박○○',
+        direction: 'OUT',
+        storeId: 'str_1',
+        periodFrom: null,
+        periodTo: null,
+      },
+      affectedTransactionCount: 3,
+      sample: [],
+      scopeToken: 'new-token',
+    }),
+  )
+  expect(await screen.findByText('3건에 적용')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '모두 변경' })).toBeEnabled()
+})
+
+it('guards duplicate one-time saves, locks close, and never enables merchant propagation', async () => {
+  const saving = deferred<Response>()
+  let patches = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        patches += 1
+        return saving.promise
+      }
+      return Response.json(String(input).includes('classification-rules') ? rules() : list())
+    }),
+  )
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: /일회성 지출/ }))
+  expect(screen.getByRole('button', { name: '모두 변경' })).toBeDisabled()
+  const save = screen.getByRole('button', { name: '이번 거래만 변경' })
+  fireEvent.click(save)
+  fireEvent.click(save)
+  expect(patches).toBe(1)
+  expect(screen.getByRole('button', { name: '닫기' })).toBeDisabled()
+  saving.resolve(
+    Response.json({
+      transactionId: 'cfe_1',
+      category: 'UNKNOWN',
+      classificationSource: 'USER_INPUT',
+      excluded: false,
+      appliedScope: 'THIS_ONLY',
+      affectedTransactionCount: 1,
+      createdRule: null,
+      memo: '급여',
+      twinRebuildRequired: true,
+      oneTime: true,
+    }),
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+it('discards a late save result after the active store changes', async () => {
+  const saving = deferred<Response>()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') return saving.promise
+      return Response.json(String(input).includes('classification-rules') ? rules() : list())
+    }),
+  )
+  const view = mount()
+  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(screen.getByRole('button', { name: /인건비/ }))
+  await userEvent.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
+  view.rerender(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TransactionReview scope={{ ...scope, storeId: 'str_2' }} />
+    </QueryClientProvider>,
+  )
+  saving.resolve(
+    Response.json({
+      transactionId: 'cfe_1',
+      category: 'PAYROLL',
+      classificationSource: 'USER_INPUT',
+      excluded: false,
+      appliedScope: 'THIS_ONLY',
+      affectedTransactionCount: 1,
+      createdRule: null,
+      memo: '급여',
+      twinRebuildRequired: false,
+      oneTime: false,
+    }),
+  )
+  await waitFor(() => expect(screen.queryByText(/1건을 저장했습니다/)).not.toBeInTheDocument())
 })
 
 it('keeps inputs and requires a renewed preview after scope-change conflict without resubmitting', async () => {

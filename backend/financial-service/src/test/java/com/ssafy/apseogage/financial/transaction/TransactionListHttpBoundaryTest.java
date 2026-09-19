@@ -67,6 +67,20 @@ class TransactionListHttpBoundaryTest {
 	}
 
 	@Test
+	void exactEventLookupIgnoresDefaultWindowButKeepsScopeAndExplicitDates() throws Exception {
+		insertEvent("cfe_old", STORE_ID, "BANK_TRANSACTION", "BANK", "OUT", 100L,
+				"UNKNOWN", "NONE", false, null, null, OffsetDateTime.parse("2020-01-01T09:00:00+09:00"));
+		insertEvent("cfe_foreign", OTHER_STORE_ID, "BANK_TRANSACTION", "BANK", "OUT", 100L,
+				"UNKNOWN", "NONE", false, null, null, OffsetDateTime.parse("2020-01-01T09:00:00+09:00"));
+		var exact = body(mvc.perform(request().param("eventId", "cfe_old")).andExpect(status().isOk()).andReturn());
+		assertThat(exact.at("/content/0/eventId").asText()).isEqualTo("cfe_old");
+		assertThat(exact.at("/content/0/oneTime").isBoolean()).isTrue();
+		assertThat(body(mvc.perform(request().param("eventId", "cfe_foreign")).andExpect(status().isOk()).andReturn()).path("content")).isEmpty();
+		assertThat(body(mvc.perform(request().param("eventId", "cfe_old").param("from", "2026-06-01").param("to", "2026-06-30"))
+				.andExpect(status().isOk()).andReturn()).path("content")).isEmpty();
+	}
+
+	@Test
 	@DisplayName("TX-01 filters the scoped full result before paging, preserves nullable keys, and exposes stored event/source enums")
 	void filtersBeforePagingAndPreservesNullableContract() throws Exception {
 		insertEvent("cfe_first", STORE_ID, "LOAN_REPAYMENT", "LOAN", "OUT", 700L,

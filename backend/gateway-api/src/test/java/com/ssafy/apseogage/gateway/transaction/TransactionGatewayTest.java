@@ -57,6 +57,27 @@ class TransactionGatewayTest {
     }
     @AfterEach void stop(){server.stop(0);}
     MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder request){return request.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own");}
+    @Test void exactEventQueryAndOneTimeDecisionReachFinancial() throws Exception {
+        mvc.perform(auth(get(BASE+"/transactions").param("eventId",EVENT).param("excluded","true")))
+            .andExpect(status().isOk());
+        assertThat(query).contains("eventId="+EVENT);
+        payload="""
+            {"transactionId":"%s","category":null,"classificationSource":"USER_INPUT","excluded":false,
+            "oneTime":true,"appliedScope":"THIS_ONLY","affectedTransactionCount":1,"createdRule":null,
+            "memo":null,"twinRebuildRequired":true}
+            """.formatted(EVENT);
+        mvc.perform(auth(patch(BASE+"/transactions/"+EVENT).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"oneTime\":true,\"applyScope\":\"THIS_ONLY\"}")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.oneTime").value(true));
+        assertThat(requestBody).contains("\"oneTime\":true");
+    }
+    @Test void oneTimeFalseCannotBeAppliedToMerchantAndMalformedFlagIsRejected() throws Exception {
+        for(String value:List.of("true","false","\"true\"","1"))
+            mvc.perform(auth(patch(BASE+"/transactions/"+EVENT).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"category\":\"PAYROLL\",\"oneTime\":"+value+",\"applyScope\":\"SAME_MERCHANT\",\"scopeToken\":\"abc\"}")))
+                .andExpect(status().isBadRequest());
+        assertThat(calls).isZero();
+    }
     @Test void listUsesVerifiedHeadersAndEncodedQueries() throws Exception {
         mvc.perform(auth(get(BASE+"/transactions").param("keyword","가게 & 금액").header("X-User-Id","999").header("X-Business-Id","999").header("Authorization","secret")))
             .andExpect(status().isOk()).andExpect(jsonPath("$.summary.totalIn").value(0));
@@ -89,7 +110,7 @@ class TransactionGatewayTest {
         mvc.perform(auth(get(BASE+"/transactions/"+EVENT+"/classification-scope").param("applyScope","SAME_MERCHANT"))).andExpect(status().isServiceUnavailable());
     }
     @Test void changeKeepsNullableKeysAndActualCount() throws Exception {
-        payload="{\"transactionId\":\""+EVENT+"\",\"category\":\"PAYROLL\",\"classificationSource\":\"USER_INPUT\",\"excluded\":false,\"appliedScope\":\"THIS_ONLY\",\"affectedTransactionCount\":0,\"createdRule\":null,\"memo\":null,\"twinRebuildRequired\":true}";
+        payload="{\"transactionId\":\""+EVENT+"\",\"category\":\"PAYROLL\",\"classificationSource\":\"USER_INPUT\",\"excluded\":false,\"oneTime\":false,\"appliedScope\":\"THIS_ONLY\",\"affectedTransactionCount\":0,\"createdRule\":null,\"memo\":null,\"twinRebuildRequired\":true}";
         var r=mvc.perform(auth(patch(BASE+"/transactions/"+EVENT).contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"PAYROLL\",\"applyScope\":\"THIS_ONLY\"}")))
             .andExpect(status().isOk()).andExpect(jsonPath("$.affectedTransactionCount").value(0)).andReturn();
         assertThat(method).isEqualTo("PATCH"); assertThat(r.getResponse().getContentAsString()).contains("\"createdRule\":null","\"memo\":null");
@@ -118,7 +139,7 @@ class TransactionGatewayTest {
             {"content":[{"eventId":"cfe_abc","eventType":"LOAN_REPAYMENT","direction":"OUT","amount":1200,
             "status":"PLANNED","occurredAt":null,"expectedAt":"2026-09-18T00:00:00+09:00","category":"FINANCE_COST",
             "counterparty":null,"memo":null,"sourceType":"LOAN","sourceId":null,"recurringPatternId":null,"confidence":null,
-            "classificationSource":"UNCLASSIFIED","needsReview":true,"excluded":false,"twinVersion":null,"businessId":31}],
+            "classificationSource":"UNCLASSIFIED","needsReview":true,"excluded":false,"oneTime":false,"twinVersion":null,"businessId":31}],
             "page":{"number":0,"size":20,"totalElements":1,"totalPages":1,"hasNext":false},
             "summary":{"totalIn":0,"totalOut":1200,"unclassifiedCount":1}}
             """;

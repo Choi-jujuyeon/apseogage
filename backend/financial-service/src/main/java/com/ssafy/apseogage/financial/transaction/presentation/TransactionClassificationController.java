@@ -94,6 +94,9 @@ public class TransactionClassificationController {
 		requireStore(context, storeId);
 		ApplyScope scope = parseScope(request.applyScope());
 		validate(request);
+		if (request.oneTime() != null && scope != ApplyScope.THIS_ONLY) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "일회성 여부는 이번 거래에만 적용할 수 있습니다.");
+		}
 
 		// 확인 없이 일괄 적용을 허용하지 않는다 (FR-NORM-010).
 		if (scope.isBulk() && (request.scopeToken() == null || request.scopeToken().isBlank())) {
@@ -103,7 +106,7 @@ public class TransactionClassificationController {
 
 		return TransactionClassificationResponse.from(change.apply(
 				context.businessId(), storeId, context.userId(), requestId, transactionId, scope,
-				new Decision(request.category(), request.excluded(), request.excludeReason(), request.memo()),
+				new Decision(request.category(), request.excluded(), request.excludeReason(), request.memo(), request.oneTime()),
 				request.scopeToken()));
 	}
 
@@ -159,7 +162,7 @@ public class TransactionClassificationController {
 	private void validate(TransactionClassificationRequest request) {
 		boolean excluding = Boolean.TRUE.equals(request.excluded());
 
-		if (request.category() == null && request.excluded() == null) {
+		if (request.category() == null && request.excluded() == null && request.oneTime() == null) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"분류를 고르거나 분석에서 제외해 주세요.");
 		}

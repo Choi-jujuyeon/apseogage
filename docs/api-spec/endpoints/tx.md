@@ -4,6 +4,10 @@
 
 거래 조회와 분류 규칙 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
+> 2026-09-19 S15P21A308-247 사용자 승인 보완: TX-01의 정확한 근거 거래 조회와
+> TX-02의 선택 거래 일회성 여부를 연결한다. [승인 Spec](../../specs/2026-09-19-recurring-transaction-actions-fe006.md).
+> 기존 상태를 일괄 승격하지 않으며 구현·런타임 검증 결과는 별도 기록한다.
+
 > **`TransactionCategory` 의 정본은 `financial.cash_flow_event.category` 컬럼 주석**(`V1__init_financial.sql`)이며 출처는 기획서 §21이다. `docs/ERD.sql` 도 같다.
 >
 > 12개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
@@ -317,6 +321,11 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | classification | 분류 확정 상태. `UNCLASSIFIED` \| `NEEDS_REVIEW` \| `CONFIRMED` | String(ENUM) | 전체 | X | `UNCLASSIFIED` |
 | excluded | 분석 제외 거래 포함 | boolean | false | X | false |
 | keyword | 적요·상대방 검색 | String | - | X | `김○○` |
+| eventId | 근거 거래의 공개 ID로 정확 조회. 사업장·매장 격리는 동일. from/to 생략 시 이 모드에 한해 기본 기간 제한 없음 | String | - | X | `cfe_01JC1` |
+
+근거 거래 편집은 `eventId`와 `excluded=true`, `page=0`, `size=1`로 현재 원장을 다시 읽는다.
+반복 후보의 금액·분류를 거래 수정의 현재 값으로 대신 사용하지 않는다. 다른 범위의 ID는 결과가
+없으며 ID 형식이 잘못되면 400이다. 일반 목록 조회의 기본 기간·필터는 유지한다.
 
 ---
 
@@ -350,6 +359,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` \| `FINANCIAL_DATA` \| `UNCLASSIFIED` | String(ENUM) | O | `MERCHANT_RULE` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
 | excluded | 분석 제외 여부 | boolean | O | false |
+| oneTime | 선택 거래의 일회성 여부. 과거 거래의 현금 효과·분석 제외와 별개 | boolean | O | false |
 | twinVersion | 요청 사업장·매장 범위에서 해당 거래가 마지막으로 포함된 Twin 버전 번호. 포함 이력이 없으면 키를 유지한 채 `null`. 현재 변경 반영 여부가 아님 (5-1절) | number | X | 18 |
 | summary.totalIn | 기간 총 유입(원) | number | O | 18420000 |
 | summary.totalOut | 기간 총 유출(원) | number | O | 15980000 |
@@ -376,6 +386,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
       "classificationSource": "MERCHANT_RULE",
       "needsReview": false,
       "excluded": false,
+      "oneTime": false,
       "twinVersion": 18
     }
   ],
@@ -491,8 +502,9 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
-| category | 변경할 분류. TransactionCategory | String(ENUM) | △ (category·excluded 중 최소 하나 필수) | `PAYROLL` |
-| excluded | 분석 제외 지정 | boolean | △ (category·excluded 중 최소 하나 필수) | false |
+| category | 변경할 분류. TransactionCategory | String(ENUM) | △ (category·excluded·oneTime 중 최소 하나 필수) | `PAYROLL` |
+| excluded | 분석 제외 지정 | boolean | △ (category·excluded·oneTime 중 최소 하나 필수) | false |
+| oneTime | 선택 거래 일회성 여부. null·생략 시 보존. true/false 변경은 THIS_ONLY만 허용 | boolean 또는 null | △ (category·excluded·oneTime의 유효한 결정 중 최소 하나 필수) | true |
 | excludeReason | 제외 사유. `PERSONAL` \| `INTERNAL_TRANSFER` \| `OTHER` | String(ENUM) | △ (`excluded=true`일 때 O) | `PERSONAL` |
 | applyScope | 적용 범위. `THIS_ONLY` \| `SAME_MERCHANT` | String(ENUM) | O | `SAME_MERCHANT` |
 | scopeToken | `TX-05`가 내려준 값을 그대로 돌려준다. 서버가 대상이 그대로인지 확인한다 | String | △ (`applyScope=SAME_MERCHANT`일 때 O) | `c1f2...` |
@@ -509,6 +521,23 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 ```
 
 `scopeToken`은 **상태 비교 토큰**이며 일회용이 아니다. 클라이언트는 내용을 해석하지 않고 그대로 전달한다.
+
+#### 선택 거래 일회성 확인 — 247 승인
+
+```json
+{ "applyScope": "THIS_ONLY", "oneTime": true }
+```
+
+일회성 확인은 실제 발생한 현금 유출 지출에 적용한다. 유입·예정 거래를 반복 지출로 해석하지 않는다.
+`oneTime=false`는 일회성 지정을 해제하지만 연결된 반복 후보를 자동 확정하지 않는다.
+`SAME_MERCHANT`에 `oneTime=true/false`를 넣으면 400이며, 일부 필드만 적용하지 않는다.
+`oneTime=null`만 보낸 요청은 변경할 결정이 없으므로 400이다.
+과거 거래 삭제·분석 제외·반복 후보 제외는 서로 다른 동작이다.
+
+일회성 값이 바뀌면 연결된 제외 상태가 아닌 후보는 `DETECTED / EVIDENCE_CHANGED`로 재검토한다.
+과거 확정 정보와 근거·변경 이력은 보존하지만, 재확인 전에는 새 반복 기준선에 복사하지 않는다.
+자동 탐지·AI가 이 상태를 해소하지 않으며 유효한 반복 근거가 없는 후보는 재확정할 수 없다.
+저장 성공 뒤 현재 거래와 후보를 재조회한다. 과거 Twin은 변경하지 않고 자동 재분석도 실행하지 않는다.
 
 ---
 
@@ -528,6 +557,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
 | category | 변경된 분류. TransactionCategory | String(ENUM) | O | `PAYROLL` |
 | classificationSource | 분류 출처. `USER_INPUT` | String(ENUM) | O | `USER_INPUT` |
 | excluded | 제외 여부. 제외해도 감사 이력은 보존 | boolean | O | false |
+| oneTime | 실제 저장된 선택 거래의 일회성 여부 | boolean | O | false |
 | appliedScope | 실제 적용 범위. `THIS_ONLY` \| `SAME_MERCHANT` | String(ENUM) | O | `SAME_MERCHANT` |
 | affectedTransactionCount | 함께 변경된 거래 수 | number | O | 14 |
 | createdRule.ruleId | 생성·갱신된 분류 규칙 ID | String | X | `rule_01JC7` |
@@ -544,6 +574,7 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transaction
   "category": "PAYROLL",
   "classificationSource": "USER_INPUT",
   "excluded": false,
+  "oneTime": false,
   "appliedScope": "SAME_MERCHANT",
   "affectedTransactionCount": 14,
   "createdRule": { "ruleId": "rule_01JC7", "counterpartyPattern": "박○○", "revertible": true },
@@ -634,7 +665,10 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 - [ ]  건수가 같아도 대상이 교체되면 `409`인가
 - [ ]  바꿀 것이 없던 요청은 같은 `scopeToken`으로 다시 성공하는가 (`affectedTransactionCount: 0`)
 - [ ]  `excludeReason` 누락 → `400` `VALIDATION_ERROR`
-- [ ]  `category`·`excluded` 둘 다 없으면 → `400`, 아무 거래도 확정되지 않는가
+- [ ]  `category`·`excluded`·`oneTime` 모두 없으면 → `400`, 아무 거래도 확정되지 않는가
+- [ ]  일회성만 변경해도 성공하고, 같은 거래처의 다른 거래와 과거 Twin은 보존되는가
+- [ ]  일회성 변경 이후 규칙 되돌리기가 사용자의 후속 결정을 덮어쓰지 않는가
+- [ ]  일회성 변경에 연결된 후보가 재확인 전 새 반복 기준선에서 제외되는가
 - [ ]  정의되지 않은 분류·제외 사유 → `400`
 - [ ]  `excluded=false`(또는 생략)인데 `excludeReason`이 있으면 → `400`, **500이 아닌가** (규칙 INSERT의 CHECK에 닿기 전에 API가 막는가)
 - [ ]  규칙 INSERT와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋돼도 → 500이 아니라 재확보 후 계속, 대상이 바뀌었으면 `409`

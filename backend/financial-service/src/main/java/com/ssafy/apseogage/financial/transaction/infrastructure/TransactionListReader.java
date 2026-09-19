@@ -13,12 +13,18 @@ public class TransactionListReader {
 
 	public record Filter(long businessId, long storeId, OffsetDateTime from, OffsetDateTime until,
 			String direction, List<String> categories, String status, String classification,
-			boolean includeExcluded, String keyword) { }
+			boolean includeExcluded, String keyword, String eventId) {
+		public Filter(long businessId, long storeId, OffsetDateTime from, OffsetDateTime until,
+				String direction, List<String> categories, String status, String classification,
+				boolean includeExcluded, String keyword) {
+			this(businessId, storeId, from, until, direction, categories, status, classification, includeExcluded, keyword, null);
+		}
+	}
 	public record Row(String eventId, String eventType, String direction, long amount, String status,
 			OffsetDateTime occurredAt, OffsetDateTime expectedAt, String category, String counterparty,
 			String memo, String sourceType, String sourceId, String recurringPatternId,
 			BigDecimal confidence, String classificationSource, boolean needsReview, boolean excluded,
-			Long twinVersion) { }
+			Long twinVersion, boolean oneTime) { }
 	public record Summary(long totalIn, long totalOut, long unclassifiedCount, long totalCount) { }
 
 	private final JdbcClient jdbc;
@@ -38,7 +44,7 @@ public class TransactionListReader {
 				            AND rp.business_id = e.business_id AND rp.store_id = e.store_id
 				          ORDER BY rpe.recurring_pattern_event_id DESC LIMIT 1) recurring_pattern_id,
 				        e.classification_confidence, e.classification_source,
-				        e.review_status = 'NEEDS_REVIEW' needs_review, e.is_excluded,
+				        e.review_status = 'NEEDS_REVIEW' needs_review, e.is_excluded, e.is_one_time,
 				        (SELECT max(v.version_no)
 				           FROM financial.financial_twin_cash_flow tf
 				           JOIN financial.financial_twin_version v ON v.twin_version_id = tf.twin_version_id
@@ -59,7 +65,7 @@ public class TransactionListReader {
 				rs.getString("counterparty_name"), rs.getString("memo"), rs.getString("source_type"),
 				rs.getString("source_id"), rs.getString("recurring_pattern_id"), rs.getBigDecimal("classification_confidence"),
 				rs.getString("classification_source"), rs.getBoolean("needs_review"), rs.getBoolean("is_excluded"),
-				(Long) rs.getObject("twin_version"))).list();
+				(Long) rs.getObject("twin_version"), rs.getBoolean("is_one_time"))).list();
 	}
 
 	public Summary summary(Filter filter) {
@@ -77,8 +83,10 @@ public class TransactionListReader {
 
 	private String where(Filter f) {
 		List<String> clauses = new ArrayList<>(List.of(
-				"e.business_id = :businessId", "e.store_id = :storeId",
-				"coalesce(e.occurred_at, e.expected_at) >= :from", "coalesce(e.occurred_at, e.expected_at) < :until"));
+				"e.business_id = :businessId", "e.store_id = :storeId"));
+		if (f.from() != null) clauses.add("coalesce(e.occurred_at, e.expected_at) >= :from");
+		if (f.until() != null) clauses.add("coalesce(e.occurred_at, e.expected_at) < :until");
+		if (f.eventId() != null) clauses.add("e.public_id = :eventId");
 		if (!f.includeExcluded()) clauses.add("e.is_excluded = false");
 		if (f.direction() != null) clauses.add("e.direction = :direction");
 		if (!f.categories().isEmpty()) clauses.add("(e.category IN (:categories) OR ('UNKNOWN' IN (:categories) AND e.category IS NULL))");
@@ -91,8 +99,10 @@ public class TransactionListReader {
 	}
 
 	private Bound bind(String sql, Filter f) {
-		JdbcClient.StatementSpec spec = jdbc.sql(sql).param("businessId", f.businessId()).param("storeId", f.storeId())
-				.param("from", f.from()).param("until", f.until());
+		JdbcClient.StatementSpec spec = jdbc.sql(sql).param("businessId", f.businessId()).param("storeId", f.storeId());
+		if (f.from() != null) spec = spec.param("from", f.from());
+		if (f.until() != null) spec = spec.param("until", f.until());
+		if (f.eventId() != null) spec = spec.param("eventId", f.eventId());
 		if (f.direction() != null) spec = spec.param("direction", f.direction());
 		if (!f.categories().isEmpty()) spec = spec.param("categories", f.categories());
 		if (f.status() != null) spec = spec.param("status", f.status());

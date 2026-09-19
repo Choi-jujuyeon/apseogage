@@ -320,7 +320,7 @@ public class RecurringPatternEntity {
 		this.patternStatus = decision;
 		if (category != null) {
 			this.confirmedCategory = category;
-		} else if (decision == PatternStatus.CONFIRMED) {
+		} else if (decision == PatternStatus.CONFIRMED && confirmedCategory == null) {
 			// "제시된 내용 그대로 확정" 도 사용자의 결정이다. 추정값을 확정값으로 옮겨
 			// 적어야 그 결정이 데이터에 남는다 (FR-NORM-008, BR-004).
 			//
@@ -394,13 +394,17 @@ public class RecurringPatternEntity {
 		return patternStatus != PatternStatus.DETECTED;
 	}
 
+	public boolean isEvidenceChanged() {
+		return reviewReason == ReviewReason.EVIDENCE_CHANGED;
+	}
+
 	/** Rule 미분류 후보에 AI 제안을 기록한다. 사용자 확정 컬럼은 절대 쓰지 않는다. */
 	public void applyAiSuggestion(RecurringCategory category, int confidenceBasisPoints,
 			String reason, Instant now) {
 		Objects.requireNonNull(category, "category");
 		Objects.requireNonNull(reason, "reason");
 		Objects.requireNonNull(now, "now");
-		if (isProcessed() || confirmedCategory != null
+		if (isProcessed() || isEvidenceChanged() || confirmedCategory != null
 				|| categorySource != ClassificationSource.MERCHANT_RULE
 				|| effectiveCategory() != RecurringCategory.UNCLASSIFIED) {
 			throw new IllegalStateException("AI가 덮어쓸 수 없는 후보다: " + publicId);
@@ -432,7 +436,7 @@ public class RecurringPatternEntity {
 	/** Refresh only an unanswered candidate, advancing the existing timestamp as a revision boundary. */
 	public void refreshDetection(DetectedCandidate candidate, CategoryJudgement judgement,
 			CandidateReview review, Integer payees, Instant now) {
-		if (isProcessed() || confirmedCategory != null) throw new IllegalStateException("사용자 결정은 갱신하지 않는다");
+		if (isProcessed() || isEvidenceChanged() || confirmedCategory != null) throw new IllegalStateException("사용자 결정은 갱신하지 않는다");
 		var fresh = detected(publicId, candidate, judgement, review, payees, now);
 		averageAmount = fresh.averageAmount;
 		amountVariance = fresh.amountVariance;

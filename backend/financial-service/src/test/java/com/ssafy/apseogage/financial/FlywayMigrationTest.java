@@ -193,7 +193,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (49개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (50개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -220,7 +220,7 @@ class FlywayMigrationTest {
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(49); // V28: held-card selection/link/transaction/bill/revision/receipt.
+					.isEqualTo(50); // V28: six held-card tables; V31: recurring evidence change audit.
 		}
 	}
 
@@ -228,7 +228,8 @@ class FlywayMigrationTest {
 	@DisplayName("핵심 테이블이 존재한다")
 	void keyTablesExist() throws Exception {
 		try (Connection c = dataSource.getConnection()) {
-			for (String t : new String[] {"pos_link_session", "financial_twin", "outbox_event", "cash_flow_event"}) {
+			for (String t : new String[] {"pos_link_session", "financial_twin", "outbox_event", "cash_flow_event",
+					"recurring_pattern_evidence_change"}) {
 				try (PreparedStatement ps = c.prepareStatement(
 						"SELECT 1 FROM information_schema.tables"
 								+ " WHERE table_schema = ? AND table_name = ?")) {
@@ -239,6 +240,27 @@ class FlywayMigrationTest {
 					}
 				}
 			}
+		}
+	}
+
+	@Test
+	void oneTimeAuditDoesNotInventHistoricalDefaults() throws Exception {
+		try (Connection c = dataSource.getConnection(); Statement st = c.createStatement();
+				ResultSet rs = st.executeQuery("""
+					SELECT column_name,is_nullable,column_default,data_type
+					FROM information_schema.columns WHERE table_schema='financial'
+					AND table_name='transaction_classification_change'
+					AND column_name IN ('before_is_one_time','after_is_one_time')
+					ORDER BY column_name
+					""")) {
+			int columns = 0;
+			while (rs.next()) {
+				assertThat(rs.getString("is_nullable")).isEqualTo("YES");
+				assertThat(rs.getString("column_default")).isNull();
+				assertThat(rs.getString("data_type")).isEqualTo("boolean");
+				columns++;
+			}
+			assertThat(columns).isEqualTo(2);
 		}
 	}
 
