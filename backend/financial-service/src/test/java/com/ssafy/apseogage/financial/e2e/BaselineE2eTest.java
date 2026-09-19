@@ -886,10 +886,57 @@ class BaselineE2eTest {
         verifySavedRoundTrip(created.path("scenarioId").asString(), done.path("resultRef").path("id").asString(), after.path("monthly").get(11).path("endingBalance").asLong());
         assertThat(Files.readAllLines(output.resolve("simulation-service.log"))).anySatisfy(line ->
                 assertThat(line).contains("req-core354", "jobId="+jobId, "실행 시작"));
+        verifyLiveCardEditing(frozenBaseMonth);
         System.out.println("CORE_TRACE_VERIFIED requestId=req-core354 job="+jobId);
         System.out.println("CORE_PUBLIC_VERIFIED draft="+created.path("scenarioId").asString()+" scenarioVersion=3 twinVersion=2 job="+jobId+" result="+done.path("resultRef").path("id").asString());
     }
 
+    /** 300/FE-010 and 301/FE-011 public persistence, optimistic locking and preview contract. */
+    private void verifyLiveCardEditing(YearMonth base) throws Exception {
+        var created = request("POST", scope+"/scenarios", "{\"name\":\"편집 인수\",\"baseTwinVersion\":2,\"horizonMonths\":12}",
+                201, "Idempotency-Key", UUID.randomUUID().toString());
+        String path = scope+"/scenarios/"+created.path("scenarioId").asString();
+        request("POST", path+"/cards", """
+                {"kind":"DECISION","actionType":"ADVERTISING","title":"편집 광고","locked":false,
+                 "scheduleMode":"USER_SELECTED","runDurationMonths":1,"executionMonths":["%s","%s"],"effects":[{
+                 "effectRole":"DIRECT","effectType":"RECURRING_EXPENSE","enabled":true,"inputMode":"DIRECT","value":1500,"valueUnit":"KRW",
+                 "direction":"INCREASE","valueOperation":"DELTA","scope":{"type":"STORE"},"changeCause":"COST_CHANGE","costLink":{"driver":"FIXED"},
+                 "periodAnchor":"EACH_EXECUTION","startOffsetMonths":0,"durationMonths":1,"recurrence":"MONTHLY","paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},"source":"USER_INPUT","confirmedByUser":true}]}
+                """.formatted(base.plusMonths(1),base.plusMonths(4)),201,"If-Match","1","Idempotency-Key",UUID.randomUUID().toString());
+        var original = request("GET",path,null,200).path("cards").get(0);
+        String cardPath = path+"/cards/"+original.path("cardId").asString();
+        String direct = original.path("effects").get(0).toString();
+        String effect = """
+                {"effectRole":"BUTTERFLY","effectType":"REVENUE_RATE_CHANGE","enabled":true,"inputMode":"DIRECT","value":0.1,"valueUnit":"RATE",
+                 "direction":"INCREASE","valueOperation":"DELTA","scope":{"type":"STORE"},"changeCause":"USER_ESTIMATE",
+                 "rateBasis":"BASELINE_REVENUE","periodAnchor":"FIRST_EXECUTION","startOffsetMonths":0,"durationMonths":2,
+                 "recurrence":"NONE","source":"USER_INPUT","confirmedByUser":true}
+                """;
+        request("PATCH",cardPath,"{\"effects\":["+direct+","+effect+"]}",200,"If-Match","2");
+        var saved = request("GET",path,null,200).path("cards").get(0);
+        assertThat(saved.path("effects").get(0)).isEqualTo(original.path("effects").get(0));
+        assertThat(saved.path("effects").get(1).path("value").asDouble()).isEqualTo(0.1);
+        assertThat(saved.path("effects").get(1).path("durationMonths").asInt()).isEqualTo(2);
+        request("POST",path+"/preview","{\"inputVersion\":3,\"scenarioVersion\":3,\"twinVersion\":2}",200);
+        String savedEffect = saved.path("effects").get(1).toString();
+        request("PATCH",cardPath,"{\"effects\":["+direct+","+savedEffect.replace("\"enabled\":true","\"enabled\":false")+"]}",200,"If-Match","3");
+        request("PATCH",cardPath,"{\"locked\":true}",409,"If-Match","3");
+        var disabled = request("GET",path,null,200).path("cards").get(0).path("effects").get(1);
+        assertThat(disabled.path("enabled").asBoolean()).isFalse();
+        assertThat(disabled.path("effectId")).isEqualTo(saved.path("effects").get(1).path("effectId"));
+        request("PATCH",cardPath,json.writeValueAsString(Map.of("locked",true,"scheduleMode","USER_SELECTED",
+                "executionMonths",List.of(base.plusMonths(2).toString(),base.plusMonths(5).toString()),"allowedMonths",List.of(),"runDurationMonths",1)),200,"If-Match","4");
+        var moved = request("GET",path,null,200).path("cards").get(0);
+        assertThat(moved.path("locked").asBoolean()).isTrue();
+        assertThat(moved.path("executionMonths").get(1).asString()).isEqualTo(base.plusMonths(5).toString());
+        request("PATCH",cardPath,json.writeValueAsString(Map.of("locked",false,"scheduleMode","USER_SELECTED",
+                "executionMonths",List.of(base.plusMonths(3).toString(),base.plusMonths(6).toString()),"allowedMonths",List.of(),"runDurationMonths",1)),200,"If-Match","5");
+        var preview=request("POST",path+"/preview","{\"inputVersion\":6,\"scenarioVersion\":6,\"twinVersion\":2}",200);
+        assertThat(preview.path("previewStatus").asString()).isEqualTo("READY");
+        assertThat(preview.path("scenarioVersion").asLong()).isEqualTo(6);
+        assertThat(preview.path("monthly").size()).isEqualTo(12);
+        System.out.println("LIVE_CARD_EDIT_VERIFIED placement=all-occurrences unlock=atomic effectId=preserved toggle=persisted staleWrite=409 previewVersion=6");
+    }
     private void verifySavedRoundTrip(String scenarioId, String result, long expectedEndingBalance) throws Exception {
         String resultPath=scope+"/simulation-results/"+result;
         var report=request("GET",resultPath,null,200);

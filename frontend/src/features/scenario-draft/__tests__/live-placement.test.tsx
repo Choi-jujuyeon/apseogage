@@ -51,3 +51,15 @@ it('retains original placement controls with actual money/months and disables un
   expect(screen.queryByText(/화면 확인용 예시예요/)).not.toBeInTheDocument()
   expect(screen.getByText(/일정 변경은 이전 단계/)).toBeInTheDocument()
 })
+
+it('combined 300/301 prevents effect-save from discarding an unsaved placement', async () => {
+  const edit=vi.fn()
+  renderPrototype(<prototypeWindow.SimPlace picked={['combined']} spans={{combined:[1,1]}} plans={{combined:{starts:[1],len:1}}}
+    live={{monthly,labels:{combined:'동시 광고'},locks:{},onSave:vi.fn(),onEditEffects:edit}} onNext={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button',{name:/^동시 광고2026/}))
+  expect(edit).toHaveBeenCalled();edit.mockClear()
+  const target=screen.getByRole('button',{name:/동시 광고 배치 1회차/});target.focus();await userEvent.keyboard('{ArrowRight}')
+  await userEvent.click(screen.getByRole('button',{name:/^동시 광고2026/}))
+  expect(edit).not.toHaveBeenCalled()
+  expect(screen.getByRole('button',{name:/^동시 광고2026/})).toBeDisabled()
+})

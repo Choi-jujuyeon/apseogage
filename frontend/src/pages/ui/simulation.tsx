@@ -913,6 +913,9 @@ const LFASSET = A;
     const [busy, setBusy] = React.useState(false);
     const [tip, setTip] = React.useState(null);
     const [ripOpen, setRipOpen] = React.useState(0);
+    const liveEffectsBlocked = !!live && (live.busy || live.error || CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]));
+    const editLiveEffects = n => { if (!liveEffectsBlocked) live?.onEditEffects?.(n); };
+
     const [ripModal, setRipModal] = React.useState(null);
     const [hover, setHover] = React.useState(null);
     const [confirm, setConfirm] = React.useState(false);
@@ -965,7 +968,7 @@ const LFASSET = A;
       });
       return Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: stamped }) });
     });
-    const ripOnOf = n => !live && !!prototypeWindow.ripCfgOf(n, rip).on;
+    const ripOnOf = n => live ? !!live.effectBands?.[n]?.length : !!prototypeWindow.ripCfgOf(n, rip).on;
     /**
      * 타임라인 나비효과 띠의 이름 (S15P21A308-463).
      *
@@ -1575,21 +1578,21 @@ const LFASSET = A;
                 const [a] = span[n];
                 const runs = runsOf(span, n), reps = runs.length, runLen = prototypeWindow.simRunLen(span, plans, n);
                 return (
-                  <div className="placement-card" onClick={() => { setSel(n); if (!live) setRipModal(n); }}  key={n}   style={{
+                  <div className="placement-card" onClick={() => { setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}  key={n}   style={{
                     all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
                     display: 'flex', alignItems: 'center', gap: 10, padding: '12px 12px', borderRadius: 12,
                     background: on ? '#F4F5F7' : 'transparent',
                     boxShadow: on ? 'inset 0 0 0 1.5px var(--ink-900)' : 'inset 0 0 0 1px var(--line-soft)',
                     transition: 'background .14s, box-shadow .14s'
                   }}>
-                    <button type="button" disabled={!!live} title={live ? LIVE_REASON : "눌러서 나비효과 고치기"} onClick={() => { setSel(n); if (!live) setRipModal(n); }} style={{ all: 'unset', cursor: 'pointer',  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <button type="button" disabled={!!live && (!live.onEditEffects || liveEffectsBlocked)} title={live && !live.onEditEffects ? LIVE_REASON : "눌러서 나비효과 고치기"} onClick={() => { setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }} style={{ all: 'unset', cursor: 'pointer',  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{label(n)}</span>
                       <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-num)', color: 'var(--text-muted)' }}>
                         {reps > 1 ? runLen + '달씩 ' + reps + '회 · ' + WHEN_MONTHS[a] + ' 시작'
                           : WHEN_MONTHS[a] + '–' + WHEN_MONTHS[runs[0][1]] + ' · ' + runLen + '개월'}
                       </span>
                     </button>
-                    <span aria-label={live ? '효과 편집 준비 중' : '나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} title={live ? LIVE_REASON : '나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} style={{
+                    <span aria-label={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} title={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} style={{
                       flex: '0 0 auto', width: 28, height: 28, borderRadius: 999, boxSizing: 'border-box',
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                       background: ripOnOf(n) ? '#FAE100' : '#F4F5F7',
@@ -1802,7 +1805,8 @@ const LFASSET = A;
               }}>
                 {laneShown.map((lane, li) => {
                   const ripList = lane.filter(n => ripOnOf(n));
-                  const laneH = Math.max(62, 36 + ripList.length * 24);
+                  const liveBands = live ? lane.flatMap(n => (live.effectBands?.[n] ?? []).map(band => ({...band,card:n}))) : [];
+                  const laneH = Math.max(62, 36 + (live ? liveBands.length : ripList.length) * 24);
                   return (
                   <span key={li}
                     onDragOver={e => { if (drag) e.preventDefault(); }}
@@ -1845,7 +1849,7 @@ const LFASSET = A;
                           onDragStart={e => { try { e.dataTransfer.setData('text/plain', n); e.dataTransfer.effectAllowed = 'move'; } catch (err) {} setDrag(n); }}
                           onDragEnd={() => setDrag(null)}
                           onDragOver={e => { if (drag) e.preventDefault(); }}
-                          onClick={() => { setSel(n); setRipOpen(0); if (!live) setRipModal(n); }}
+                          onClick={() => { setSel(n); setRipOpen(0); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}
                           style={{ all: 'unset',
                             position: 'absolute', top: 0, height: 30, zIndex: on ? 4 : 1,
                             left: 'calc(' + (a / 12) * 100 + '% + 2px)',
@@ -1866,9 +1870,12 @@ const LFASSET = A;
                         </button>
                       ));
                     })}
-                    {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
+                    {liveBands.map((band,index) => <button type="button" key={band.card+':'+band.id}
+                      disabled={liveEffectsBlocked} onClick={() => editLiveEffects(band.card)}
+                      aria-label={label(band.card)+' 나비효과, '+band.label+', '+WHEN_MONTHS[band.from]+'부터 '+WHEN_MONTHS[band.to]+'까지'}
+                      style={{position:'absolute',top:36+index*24,left:'calc('+(band.from/12)*100+'% + 3px)',width:'calc('+((band.to-band.from+1)/12)*100+'% - 6px)',height:20,background:'#FAE100',border:'1.5px solid #C9B400',borderRadius:6,font:'var(--fw-bold) 11px/1 var(--font-num)',color:'#4A3E00',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{band.label}</button>)}                    {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
                     {lane.map(n => {
-                      if (!ripOnOf(n)) return null;
+                      if (live || !ripOnOf(n)) return null;
                       const cfg = prototypeWindow.ripCfgOf(n, rip);
                       const rs = ['up', 'down']
                         .filter(sd => cfg[sd].pct > 0)
@@ -1895,7 +1902,7 @@ const LFASSET = A;
                             transition: 'left .28s cubic-bezier(.2,.8,.2,1), width .28s cubic-bezier(.2,.8,.2,1), opacity .16s'
                           }}>
                           <button type="button"
-                            onClick={e => { e.stopPropagation(); setSel(n); if (!live) setRipModal(n); }}
+                            onClick={e => { e.stopPropagation(); setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}
                             /* 이름에 카드명·효과·기간을 모두 담는다 (S15P21A308-463).
                                띠 안의 글자는 `+12%` 뿐이라 접근 가능한 이름이 비율만 됐다 —
                                카드명은 title 에만 있었고, 내용이 있는 버튼에서 title 은 이름으로

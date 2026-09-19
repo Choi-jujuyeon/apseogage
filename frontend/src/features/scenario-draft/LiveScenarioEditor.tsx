@@ -1,3 +1,5 @@
+import { storedEffectBands } from '@/features/card-effect/storedEffects'
+import { LiveCardEffects } from '@/features/card-effect/LiveCardEffects'
 import { SimulationExecution } from '@/features/job-status/SimulationExecution'
 import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
@@ -83,6 +85,7 @@ function ScopedEditor({
     type: string
     percent: number
   } | null>(null)
+  const [effectEditor, setEffectEditor] = useState<{card: EditorScenario["cards"][number]; etag: string; scenarioId: string; twinVersion: number} | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [inputError, setInputError] = useState<string | null>(null)
   const addKeys = useRef(new Map<string, string>())
@@ -350,6 +353,7 @@ function ScopedEditor({
   else
     content = (
       <LivePlacement
+        onEditEffects={id => {const card=doc.cards.find(card => card.cardId===id); if(card)setEffectEditor({card,etag:doc.etag,scenarioId:doc.scenarioId,twinVersion:doc.twinVersion})}}
         simulationReady={simulationReady}
         scope={scope}
         draft={doc}
@@ -386,7 +390,14 @@ function ScopedEditor({
         </div>
       )}
       {content}
-      {(state.error || inputError) && (
+      {effectEditor && <LiveCardEffects
+        key={effectEditor.card.cardId}
+        card={effectEditor.card}
+        months={months} scope={scope} twinVersion={effectEditor.twinVersion} busy={state.busy}
+        onClose={() => setEffectEditor(null)}
+        onReload={() => {setEffectEditor(null); void state.retry()}}
+        onSave={effects => state.save((_latest, signal) => scenarioEditorApi.patchCard(scope, effectEditor.scenarioId, effectEditor.card.cardId, effectEditor.etag, {effects}, signal))}
+      />}      {(state.error || inputError) && (
         <div role="alert">
           {inputError || state.error}
           <button
@@ -429,6 +440,7 @@ function LivePlacement({
   state, onSchedule,
   scope,
   draft,
+  onEditEffects,
   onBack,
   simulationReady,
 }: {
@@ -436,6 +448,7 @@ function LivePlacement({
   onSchedule: () => void
   scope: TwinScope
   simulationReady: boolean
+  onEditEffects: (cardId: string) => void
   draft: EditorScenario
   onBack: () => void
 }) {
@@ -511,6 +524,7 @@ function LivePlacement({
               <prototypeWindow.SimStepBar at={3} />
               <prototypeWindow.DS.Button onClick={onBack}>이전</prototypeWindow.DS.Button>
               {status}
+              {cards.map(card => <button key={card.cardId} onClick={() => onEditEffects(card.cardId)}>{card.title} 효과 편집</button>)}
               <prototypeWindow.DS.Button disabled>이 배치로 계산하기</prototypeWindow.DS.Button>
             </div>
           )
@@ -565,6 +579,8 @@ function LivePlacement({
               monthly: preview.monthly,
               goals: preview.goalEvaluation?.monthly,
               labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
+              onEditEffects,
+              effectBands: Object.fromEntries(cards.map(card => [card.cardId,storedEffectBands(card, months)])),
               locks: Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
             }}
             type={
