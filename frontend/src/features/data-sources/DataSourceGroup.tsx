@@ -1,10 +1,14 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSession } from '@/features/auth'
+import { useSelectedBusiness } from '@/features/business'
 import { dataSourceApi, type DataSource } from './api'
 import { HeldCardHistory } from '@/features/held-cards/HeldCardHistory'
+import { SourceSync } from './SourceSync'
 
-export const DATA_SOURCE_MUTATION_REASON = '연결 추가·재연결과 직접 수집은 아직 준비 중이에요.'
+export const DATA_SOURCE_MUTATION_REASON =
+  '파일 자료는 연결 화면에서 새 파일을 올려 주세요. 이 화면의 직접 수집은 실제 계좌·보유 카드만 지원해요.'
+type Manage = (stage: 'bank' | 'card', sourceId?: string) => void
 type LineProps = {
   icon?: string
   label: string
@@ -74,14 +78,17 @@ function SourceDetail({
   sourceId,
   userId,
   renderLine,
+  onManage,
 }: {
   businessId: string
   sourceId: string
   userId: string
   renderLine: RenderLine
+  onManage?: Manage
 }) {
   const cache = useQueryClient()
   const [confirming, setConfirming] = useState(false)
+  const [collecting, setCollecting] = useState(false)
   const disconnect = useMutation({
     mutationFn: () => dataSourceApi.disconnect(businessId, sourceId),
     onSuccess: async () => {
@@ -114,7 +121,39 @@ function SourceDetail({
   return (
     <>
       {renderLine({ label: '수집 상세', note: evidence(query.data) })}
-      {query.data.type === 'HELD_CARD' && <HeldCardHistory businessId={businessId} sourceId={sourceId} />}
+      {(query.data.adapterMode !== 'REAL' ||
+        !['BANK_ACCOUNT', 'HELD_CARD'].includes(query.data.type)) &&
+        renderLine({
+          label: '직접 수집 안내',
+          note: '이 화면의 직접 수집은 실제 계좌·보유 카드만 지원해요. 파일은 연결 화면에서 다시 올려 주세요.',
+        })}
+      {query.data.adapterMode === 'REAL' &&
+        ['BANK_ACCOUNT', 'HELD_CARD'].includes(query.data.type) && (
+          <>
+            {query.data.status === 'DISCONNECTED' ||
+            (query.data.type === 'BANK_ACCOUNT' && query.data.status === 'FAILED')
+              ? renderLine({
+                  label: '기존 자료를 보존하고 다시 연결',
+                  action: '다시 연결',
+                  disabled: !onManage || disconnect.isPending,
+                  onAction: () =>
+                    onManage?.(query.data.type === 'BANK_ACCOUNT' ? 'bank' : 'card', sourceId),
+                })
+              : query.data.status !== 'CONNECTING' && (
+                  <SourceSync
+                    businessId={businessId}
+                    userId={userId}
+                    source={query.data}
+                    disabled={confirming || disconnect.isPending}
+                    onBusy={setCollecting}
+                    renderLine={renderLine}
+                  />
+                )}
+          </>
+        )}
+      {query.data.type === 'HELD_CARD' && (
+        <HeldCardHistory businessId={businessId} sourceId={sourceId} />
+      )}
       {renderLine({
         label: '최근 수집 이력',
         note: query.data.recentSyncJobs?.length
@@ -141,7 +180,7 @@ function SourceDetail({
         renderLine({
           label: '자료 연결 관리',
           action: '연결 해제',
-          disabled: disconnect.isPending,
+          disabled: disconnect.isPending || collecting,
           onAction: () => {
             disconnect.reset()
             setConfirming(true)
@@ -173,16 +212,30 @@ export function DataSourceGroup({
   businessId,
   group,
   renderLine,
+  onManage,
 }: {
   businessId: string | null
   group: 'accounts' | 'sales' | 'held-cards'
   renderLine: RenderLine
+  onManage?: Manage
 }) {
   const userId = useSession((s) => s.user?.userId ?? null)
   const token = useSession((s) => s.accessToken)
   const enabled = !!userId && !!token && !!businessId
   const scope = `${userId}:${businessId}`
   const [expanded, setExpanded] = useState<{ scope: string; sourceId: string } | null>(null)
+  useEffect(() => {
+    const business = useSelectedBusiness.subscribe((next, prev) => {
+      if (next.businessId !== prev.businessId) setExpanded(null)
+    })
+    const session = useSession.subscribe((next, prev) => {
+      if (next.user?.userId !== prev.user?.userId || !next.accessToken) setExpanded(null)
+    })
+    return () => {
+      business()
+      session()
+    }
+  }, [])
   const query = useQuery({
     queryKey: ['data-sources', userId, businessId],
     queryFn: ({ signal }) => dataSourceApi.list(businessId!, signal),
@@ -207,7 +260,9 @@ export function DataSourceGroup({
   const sources = query.data.sources.filter((source) =>
     group === 'accounts'
       ? source.type === 'BANK_ACCOUNT' || source.type === 'LOAN'
-      : group === 'held-cards' ? source.type === 'HELD_CARD' : source.type !== 'BANK_ACCOUNT' && source.type !== 'LOAN' && source.type !== 'HELD_CARD',
+      : group === 'held-cards'
+        ? source.type === 'HELD_CARD'
+        : source.type !== 'BANK_ACCOUNT' && source.type !== 'LOAN' && source.type !== 'HELD_CARD',
   )
   return (
     <>
@@ -246,6 +301,7 @@ export function DataSourceGroup({
                     businessId={businessId!}
                     sourceId={source.dataSourceId}
                     renderLine={renderLine}
+                    onManage={onManage}
                   />
                 )}
               </Fragment>
@@ -253,14 +309,27 @@ export function DataSourceGroup({
           })
         : renderLine({
             icon: group === 'accounts' ? 'money' : 'store',
-            label: group === 'accounts' ? '연결한 계좌가 없어요' : group === 'held-cards' ? '연결한 보유 카드가 없어요' : '연결한 POS·정산 자료가 없어요',
+            label:
+              group === 'accounts'
+                ? '연결한 계좌가 없어요'
+                : group === 'held-cards'
+                  ? '연결한 보유 카드가 없어요'
+                  : '연결한 POS·정산 자료가 없어요',
           })}
-      {renderLine({
-        label: '자료 연결 관리',
-        action: group === 'accounts' ? undefined : '지금 받기',
-        disabled: true,
-        reason: DATA_SOURCE_MUTATION_REASON,
-      })}
+      {group === 'held-cards' && onManage
+        ? renderLine({
+            label: '자료 연결 관리',
+            action: '카드 추가',
+            onAction: () => onManage('card'),
+          })
+        : group === 'sales'
+          ? renderLine({
+              label: '자료 연결 관리',
+              action: '지금 받기',
+              disabled: true,
+              reason: DATA_SOURCE_MUTATION_REASON,
+            })
+          : null}
     </>
   )
 }

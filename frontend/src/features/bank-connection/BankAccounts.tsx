@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api'
 import { useSelectedBusiness } from '@/features/business'
+import { useSession } from '@/features/auth'
 import styles from './bank-accounts.module.css'
 
 const accountSchema = z.object({ accountId: z.string().min(1), bankName: z.string(), accountNumberMasked: z.string().includes('*'), accountType: z.string().nullable().optional(), balance: z.number().int(), connected: z.boolean() })
@@ -9,25 +10,34 @@ const pendingSchema = z.object({ verificationId: z.string().regex(/^av_[A-Za-z0-
 const verifiedSchema = z.object({ verificationId: z.string(), status: z.literal('VERIFIED'), usableUntil: z.string() })
 const connectedSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), status: z.literal('CONNECTED'), nextAction: z.literal('START_INITIAL_SYNC') })
 const acceptanceSchema = z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.enum(['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']) })
-const jobSchema = acceptanceSchema.extend({ requestedJobId: z.string(), partial: z.boolean(), processedCount: z.number().int().nonnegative() })
+const jobSchema = acceptanceSchema.extend({ requestedJobId: z.string(), partial: z.boolean(), processedCount: z.number().int().nonnegative(), sources: z.array(z.object({ dataSourceId: z.string(), status: acceptanceSchema.shape.status, partial: z.boolean(), processedCount: z.number().int().nonnegative() })) })
 const sourceSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), type: z.string(), adapterMode: z.string(), status: z.string(), displayName: z.string().optional(), accountNumberMasked: z.string().nullable().optional(), collectedTo: z.string().nullable().optional() })
 type Source = z.infer<typeof sourceSchema>
 type Account = z.infer<typeof accountSchema>
 type Pending = z.infer<typeof pendingSchema>
 type Job = z.infer<typeof jobSchema>
 export type ConnectedBankAccount = Account & { dataSourceId: string; partial: boolean; processedCount: number }
-interface Props { onDone: (accounts: ConnectedBankAccount[]) => void }
+interface Props { onDone: (accounts: ConnectedBankAccount[]) => void; reconnectSourceId?: string }
 type Receipts = { start: string; connect: string; sync: string; reconnectId: string | null; syncType: 'INITIAL' | 'INCREMENTAL' | null }
 const newReceipts = (): Receipts => ({ start: '', connect: '', sync: '', reconnectId: null, syncType: null })
 type Flow = { businessId: string; selected: string[]; pending: Pending | null; verified: boolean; sourceId: string | null; jobId: string | null; completed: ConnectedBankAccount[]; locked: boolean; keys: Receipts; explicitSourceId: string | null }
 // Memory only: remount/retry must reuse uncertain operation receipts. Never persist codes or credentials.
-let savedFlow: Flow | undefined
+let savedFlow: (Flow & { scope: string }) | undefined
 useSelectedBusiness.subscribe((state, previous) => { if (state.businessId !== previous.businessId) savedFlow = undefined })
+useSession.subscribe((state, previous) => { if (state.user?.userId !== previous.user?.userId || !state.accessToken) savedFlow = undefined })
 
 /** Keyed business scope drops verification state and ignores late responses on a business switch. */
 export function BankAccounts(props: Props) {
   const businessId = useSelectedBusiness(s => s.businessId)
-  return businessId ? <ScopedBankAccounts key={businessId} businessId={businessId} {...props} />
+  const userId = useSession(s => s.user?.userId)
+  const [generation, setGeneration] = useState(0)
+  useEffect(() => {
+    const business = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) setGeneration(v => v + 1) })
+    const session = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || (!!next.accessToken !== !!prev.accessToken)) setGeneration(v => v + 1) })
+    return () => { business(); session() }
+  }, [])
+  const scope = `${userId}:${businessId}:${props.reconnectSourceId ?? 'add'}:${generation}`
+  return businessId ? <ScopedBankAccounts key={scope} scope={scope} businessId={businessId} {...props} />
     : <p role="status">계좌를 연결할 사업장을 먼저 선택해 주세요.</p>
 }
 
@@ -47,8 +57,8 @@ function failure(error: unknown): string {
     + (remaining && /^\d{1,2}$/.test(remaining) ? ` 남은 횟수 ${remaining}회.` : '')
 }
 
-function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string }) {
-  const initial = savedFlow?.businessId === businessId ? savedFlow : undefined
+function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
+  const initial = savedFlow?.scope === scope ? savedFlow : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
   const [sources, setSources] = useState<Source[]>([])
   const [explicitSourceId, setExplicitSourceId] = useState<string | null>(initial?.explicitSourceId ?? null)
@@ -73,15 +83,21 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
   const active = accounts.find(a => selected.includes(a.accountId) && !completed.some(c => c.accountId === a.accountId))
   const allDone = selected.length > 0 && completed.length === selected.length
   const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && s.accountNumberMasked === active.accountNumberMasked) : []
-  const existing = explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
+  const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL')
+    : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
   const needsReconnect = existing && ['FAILED', 'DISCONNECTED'].includes(existing.status)
   const canResume = existing && ['CONNECTED', 'PARTIAL'].includes(existing.status)
-  const ambiguous = active?.connected && !existing
+  const ambiguous = ((active?.connected || !!reconnectSourceId) && !existing) || (!!reconnectSourceId && !needsReconnect && !canResume)
   useEffect(() => {
-    savedFlow = { businessId, selected, pending, verified, sourceId, jobId, completed, locked, keys: keys.current, explicitSourceId }
-  }, [businessId, selected, pending, verified, sourceId, jobId, completed, locked, explicitSourceId])
+    savedFlow = { scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, keys: keys.current, explicitSourceId }
+  }, [scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, explicitSourceId])
 
-  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  useEffect(() => {
+    alive.current = true
+    const business = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) alive.current = false })
+    const session = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || (!!next.accessToken !== !!prev.accessToken)) alive.current = false })
+    return () => { alive.current = false; business(); session() }
+  }, [])
   const run = useCallback(async (action: () => Promise<void>) => {
     if (inFlight.current) return
     inFlight.current = true; setBusy(true); setError('')
@@ -90,8 +106,8 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
         setError(failure(e))
         if (e instanceof ApiError && keys.current.reconnectId && keys.current.connect
           && ['BANK_ACCOUNT_NOT_VERIFIED', 'DATA_SOURCE_NOT_RECONNECTABLE', 'DATA_SOURCE_NOT_FOUND'].includes(e.body.code)) {
-          setCorrectingTarget(true)
-          setError('확인한 계좌와 기존 연결이 일치하지 않거나 재연결할 수 없어요. 다른 기존 연결을 선택해 주세요.')
+          setCorrectingTarget(!reconnectSourceId)
+          setError(reconnectSourceId ? '선택한 기존 연결과 계좌가 일치하지 않아요. 마이페이지로 돌아가 연결 대상을 다시 확인해 주세요.' : '확인한 계좌와 기존 연결이 일치하지 않거나 재연결할 수 없어요. 다른 기존 연결을 선택해 주세요.')
         }
         if (e instanceof ApiError && e.body.code === 'BANK_ACCOUNT_VERIFICATION_FAILED') {
           const remaining = e.body.details?.find(d => d.field === 'attemptsRemaining')?.reason
@@ -100,7 +116,7 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
         setRestartable(e instanceof ApiError && ['BANK_ACCOUNT_VERIFICATION_EXPIRED', 'BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED'].includes(e.body.code))
       }
     } finally { inFlight.current = false; if (alive.current) setBusy(false) }
-  }, [])
+  }, [reconnectSourceId])
   const load = useCallback(async () => {
     await run(async () => {
       const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=SSAFY_FINANCE`), apiFetch(`${root}/data-sources`)])
@@ -116,7 +132,7 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
   }
   function start() {
     if (!active || ambiguous) return
-    if (!keys.current.start) keys.current.reconnectId = needsReconnect ? existing.dataSourceId : null
+    if (!keys.current.start) keys.current.reconnectId = reconnectSourceId ?? (needsReconnect ? existing.dataSourceId : null)
     setLocked(true)
     void run(async () => {
       const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
@@ -138,6 +154,7 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
         ? await post(`/data-sources/${keys.current.reconnectId}/reconnect`, { adapterMode: 'REAL', ownershipVerificationId: pending.verificationId }, 'connect')
         : await post('/data-sources', { type: 'BANK_ACCOUNT', adapterMode: 'REAL', provider: 'SSAFY_FINANCE', ownershipVerificationId: pending.verificationId }, 'connect')
       const result = (keys.current.reconnectId ? connectedSchema.extend({ nextAction: z.literal('START_INCREMENTAL_SYNC') }) : connectedSchema).parse(raw)
+      if (keys.current.reconnectId && result.dataSourceId !== keys.current.reconnectId) throw new Error('Unexpected reconnect source')
       if (alive.current) setSourceId(result.dataSourceId)
     })
   }
@@ -164,8 +181,11 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
   const poll = useCallback(async () => {
     if (!jobId) return
     await run(async () => {
-      const result = jobSchema.parse(await apiFetch(`${root}/sync-jobs/${jobId}`))
-      if (result.requestedJobId !== jobId) throw new Error('Unexpected job')
+      const aggregate = jobSchema.parse(await apiFetch(`${root}/sync-jobs/${jobId}`))
+      const matches = aggregate.sources.filter(s => s.dataSourceId === sourceId)
+      const own = matches[0]
+      if (aggregate.requestedJobId !== jobId || matches.length !== 1 || !own) throw new Error('Unexpected job')
+      const result = { ...aggregate, status: own.status, partial: own.partial, processedCount: own.processedCount }
       if (!alive.current) return
       setJob(result)
       if (result.status === 'SUCCEEDED' && active && sourceId) {
@@ -195,14 +215,16 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
     {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
     {accounts.map(a => <label key={a.accountId} className={styles.row}>
       <input type="checkbox" aria-label={`${a.bankName} ${a.accountNumberMasked}`} checked={selected.includes(a.accountId)} disabled={busy || locked}
-        onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : [...old, a.accountId]) }} />
+        onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : reconnectSourceId ? [a.accountId] : [...old, a.accountId]) }} />
       <span className={styles.name}>{a.bankName} {a.accountNumberMasked}{a.connected ? ' · 이미 등록됨' : ''}</span>
       <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
     </label>)}
     {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>계좌 다시 조회</button> : null}
     {active ? <span className={styles.caption}>확인할 계좌: {active.bankName} {active.accountNumberMasked}</span> : null}
     {error ? <p role="alert">{error}</p> : null}
-    {active?.connected && (candidates.length !== 1 || correctingTarget) ? <label className={styles.code}>이어갈 기존 계좌 연결
+    {reconnectSourceId && loaded && !existing ? <p role="alert">재연결할 기존 계좌를 확인할 수 없어요. 마이페이지에서 다시 확인해 주세요.</p> : null}
+    {reconnectSourceId && existing && !needsReconnect && !canResume ? <p role="status">아직 연결 처리 중이거나 재연결할 수 없는 상태예요. 마이페이지에서 상태를 다시 확인해 주세요.</p> : null}
+    {!reconnectSourceId && active?.connected && (candidates.length !== 1 || correctingTarget) ? <label className={styles.code}>이어갈 기존 계좌 연결
       <span className={styles.caption}>계좌번호가 없거나 같은 끝자리의 연결이 여러 개예요. 기존 연결을 직접 선택해 주세요. 실패·해제된 연결은 소유 확인 후 재연결해요.</span>
       <select aria-label="이어갈 기존 계좌 연결" value={explicitSourceId ?? ''} disabled={busy || (locked && !correctingTarget)} onChange={e => {
         setExplicitSourceId(e.target.value || null)
@@ -237,6 +259,6 @@ function ScopedBankAccounts({ businessId, onDone }: Props & { businessId: string
       }}>계좌 연결 상태 다시 확인</button> : null}
     </> : null}
     {completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>)}
-    {allDone ? <button className={styles.primary} onClick={() => onDone(completed)}>연결한 계좌로 계속하기</button> : null}
+    {allDone ? <button className={styles.primary} onClick={() => { savedFlow = undefined; onDone(completed) }}>연결한 계좌로 계속하기</button> : null}
   </div>
 }

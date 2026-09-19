@@ -1127,7 +1127,7 @@ const LFASSET = A;
     input: '서비스 코드 입력 화면 캡처'
   };
 
-  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false }) {
+  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false, manage }) {
     const businessId = useSelectedBusiness(s => s.businessId);
     const cardUserId = useSession(s => s.user?.userId ?? null);
     const cardAccessToken = useSession(s => s.accessToken);
@@ -1210,7 +1210,7 @@ const LFASSET = A;
       const controller = new AbortController();
       setFetching(true); setCards([]); setCardError('');
       heldCardApi.candidates(businessId, controller.signal).then(result => {
-        if (!controller.signal.aborted) setCards(result.cards.map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
+        if (!controller.signal.aborted) setCards(result.cards.filter(c => !manage?.sourceId || c.connectedSourceId === manage.sourceId).map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
       }).catch(() => { if (!controller.signal.aborted) setCardError('보유 카드를 불러오지 못했어요. 다시 시도해 주세요.'); })
         .finally(() => { if (!controller.signal.aborted) setFetching(false); });
       return () => controller.abort();
@@ -1228,6 +1228,11 @@ const LFASSET = A;
         const sourceId = cardIntent.current.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, cardIntent.current.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
         if (!isCurrent()) return;
         cardIntent.current.sourceId = sourceId;
+        if (manage) {
+          if (manage.sourceId && sourceId !== manage.sourceId) throw new Error('선택한 카드와 연결 결과가 달라요. 다시 확인해 주세요.');
+          manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
+          return;
+        }
         if (cardIntent.current.retrySync) {
           cardIntent.current.syncKey = crypto.randomUUID();
           cardIntent.current.retrySync = false;
@@ -1258,7 +1263,7 @@ const LFASSET = A;
       finally { if (isCurrent()) setCardBusy(false); }
     };
     const allDone = step >= CONNECT_STEPS.length;
-    const go = () => setStep(step + 1);
+    const go = () => manage ? manage.onClose() : setStep(step + 1);
 
     /* 시연용 예시. 실제 앱의 서비스 코드나 연결 확인 결과가 아니다. */
     const code = 'ASG-4821-K9';
@@ -1439,7 +1444,7 @@ const LFASSET = A;
         }}>
           <span style={{ width: 560, pointerEvents: 'auto' }}>
             <div style={{ display: 'flex', gap: 12 }}>
-              {[['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]].map(([name, g, from, to], gi) => {
+              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
                 const skipped = g === '배달' && step >= to && !files.length;
@@ -1622,7 +1627,7 @@ const LFASSET = A;
               ) : null}
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
-              {cur.acctPick && live ? <BankAccounts onDone={connected => {
+              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 go();
               }} /> : null}
@@ -1720,13 +1725,13 @@ const LFASSET = A;
                       카드 없이 시작해도 되고, 나중에 설정에서 켤 수 있어요.
                     </span>
                   )}
-                  {live && !cards.length && !cardError ? <span role="status">조회된 카드가 없어요. 카드 없이 계속할 수 있어요.</span> : null}
+                  {live && !cards.length && !cardError ? <span role="status">{manage?.sourceId ? '재연결할 카드를 찾지 못했어요. 다시 조회하거나 마이페이지에서 대상을 확인해 주세요.' : '조회된 카드가 없어요. 카드 없이 계속할 수 있어요.'}{manage?.sourceId ? <button type="button" onClick={() => setCardReload(v => v + 1)}>카드 다시 조회</button> : null}</span> : null}
                   {live && cardError ? <span role="alert">{cardError} {!pickedCards.length ? <button type="button" onClick={() => setCardReload(v => v + 1)}>다시 시도</button> : null}</span> : null}
                 </div>
               ) : null}
 
               {!(live && cur.acctPick) ? <Button variant="primary" size="lg" full trailing="›"
-                disabled={fetching || cardBusy || reading || (cur.acctPick && !picked.length)
+                disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
@@ -1743,17 +1748,17 @@ const LFASSET = A;
                   }
                   go();
                 }}>{fetching ? '불러오는 중…'
-                  : cardBusy ? '카드 거래를 수집하는 중…'
+                  : cardBusy ? (manage ? '카드 연결을 확인하는 중…' : '카드 거래를 수집하는 중…')
                   : cur.cardPick && cardIntent.current.retrySync ? '카드 거래 다시 수집하기'
                   : reading ? '파일을 확인하고 저장하는 중…'
-                  : cur.cardPick && !pickedCards.length ? '카드 없이 넘어가기'
+                  : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
                   : cur.codeBox && pos.files.length && pos.files.every(f => f.status === 'saved') ? '저장한 POS 파일 확인 · 다음'
                   : cur.codeBox && pos.files.length ? 'POS 파일 확인하고 저장하기'
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
                   : cur.cta}</Button> : null}
-              {step > 0 ? (
+              {!manage && step > 0 ? (
                 <span style={{
                   display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2,
                   font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)'
@@ -1766,7 +1771,8 @@ const LFASSET = A;
                   {CONNECT_STEPS.slice(0, step).map(st => st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
                 </span>
               ) : null}
-              {step > 0 ? (
+              {manage ? <Button variant="secondary" full onClick={manage.onClose}>마이페이지로 돌아가기</Button> : null}
+              {!manage && step > 0 ? (
                 <button type="button" onClick={() => setStep(step - 1)} style={{
                   all: 'unset', cursor: 'pointer', alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 5,
                   font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'

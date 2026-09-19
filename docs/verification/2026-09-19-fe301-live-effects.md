@@ -41,3 +41,10 @@ CURRENT_STATE.md와 PROTOTYPE_FINAL_ALIGNMENT.md의 양쪽 기록을 모두 보�
 추가한 미저장 배치→효과 편집 차단 회귀와 rippleAdvice CI 회귀는 별도 2 files / 8 tests 통과(앞선 테스트와 일부 중복).
 서버 운영 코드·Docker E2E 파일은 이전 검증본과 동일해 Docker를 이번에 재실행하지 않았다.
 기존 브라우저 픽셀 검증 제한과 lint/bundle 경고는 유지한다. MR 생성·원격 병합·배포는 수행하지 않는다.
+
+## 2026-09-19 · 437 병합 후 재충돌 해결
+
+Develop 7e01b1ce를 로컬 통합했다. 충돌은 CURRENT_STATE.md 한 곳이며 양쪽 작업 기록을 보존했다. 코드 충돌 없음.
+vitest run 대상으로 scenario-draft, card-effect, bank-connection, data-sources, social-callback-flow, mypage-business, mypage-data-sources, draftWorkspace를 실행해 28 files / 304 tests 통과.
+tsc -b, oxlint, vite build 통과. 기존 4개 경고에 Develop의 SourceSync refs 경고가 추가돼 린트 경고 5개이며 번들 크기 경고도 유지된다.
+서버·Docker E2E 변경이 없어 이번에 Docker 검증은 재실행하지 않았다. 실제 AI·배포·브라우저 픽셀·원격 CI는 이번 검증 범위가 아니다.
