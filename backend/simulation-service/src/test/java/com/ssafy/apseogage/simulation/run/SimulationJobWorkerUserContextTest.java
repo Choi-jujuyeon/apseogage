@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.ssafy.apseogage.simulation.engine.infrastructure.RestTwinSnapshotClient;
+import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
 import com.ssafy.apseogage.simulation.run.application.JobWorkerProperties;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobWorker;
 import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
@@ -54,7 +55,7 @@ class SimulationJobWorkerUserContextTest {
     }
     private SimulationJobRepository dispatch(String type, Long actor, String baseUrl, String trigger) {
         var job = SimulationJob.queued("job_user", 77, 42, "scn_test", 7L, 17L, 18,
-                "v1", "key", type, "hash", type, "{\"system\":true}", trigger, Instant.now(), Instant.now(), actor);
+                SimulationEngine.ENGINE_VERSION, "key", type, "hash", type, "{\"system\":true}", trigger, Instant.now(), Instant.now(), actor);
         var jobs = mock(SimulationJobRepository.class);
         when(jobs.claimForRun(anyString(), anyString(), any(), any())).thenReturn(1);
         when(jobs.findByPublicId("job_user")).thenReturn(Optional.of(job));
