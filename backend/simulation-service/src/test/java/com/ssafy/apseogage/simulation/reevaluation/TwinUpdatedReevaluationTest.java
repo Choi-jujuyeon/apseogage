@@ -157,6 +157,30 @@ class TwinUpdatedReevaluationTest {
 	}
 
 	@Test
+	void canaryExclusionDoesNotClaimEventAndLaterAdmissionRemainsIdempotent() {
+		var event = new EventEnvelope(UUID.randomUUID(), Topics.FINANCIAL_TWIN_UPDATED,
+				EventEnvelope.CURRENT_SCHEMA_VERSION, Instant.parse("2026-09-19T00:00:00Z"),
+				BUSINESS_ID, payload(TWIN_VERSION, "SETTLEMENT_MATCHED"));
+		var record = new org.apache.kafka.clients.consumer.ConsumerRecord<>(Topics.FINANCIAL_TWIN_UPDATED,
+				0, 0L, Long.toString(BUSINESS_ID), objectMapper.writeValueAsString(event));
+		var excluded = new com.ssafy.apseogage.simulation.reevaluation.presentation.FinancialTwinUpdatedListener(
+				reevaluation, objectMapper, "synthetic-system-token-0123456789-ab",
+				Long.toString(BUSINESS_ID + 1), "simulation-twin-canary-before");
+		excluded.onMessage(record);
+		assertThat(processed.count()).isZero();
+		assertThat(autoJobs()).isEmpty();
+		assertThat(outbox.count()).isZero();
+		var admitted = new com.ssafy.apseogage.simulation.reevaluation.presentation.FinancialTwinUpdatedListener(
+				reevaluation, objectMapper, "synthetic-system-token-0123456789-ab",
+				Long.toString(BUSINESS_ID), "simulation-twin-canary-expanded");
+		admitted.onMessage(record);
+		admitted.onMessage(record);
+		assertThat(processed.count()).isEqualTo(1);
+		assertThat(autoJobs()).hasSize(1);
+		assertThat(outbox.count()).isEqualTo(1);
+	}
+
+	@Test
 	void failedAdmissionRollsBackClaimAndCancellationAndCanBeRedelivered() {
 		twinUpdated(UUID.randomUUID(), 17L);
 		var event = UUID.randomUUID();

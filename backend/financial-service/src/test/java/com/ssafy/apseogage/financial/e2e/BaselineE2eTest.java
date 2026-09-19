@@ -150,7 +150,7 @@ class BaselineE2eTest {
                 "--apseogage.financial.base-url=" + base("financial-service"), "--apseogage.simulation.base-url=" + base("simulation-service"),
                 "--apseogage.notification.base-url=" + (CORE_E2E ? base("notification-service") : "http://127.0.0.1:1"), "--apseogage.ai.base-url=",
                 "--apseogage.kafka.consumer.enabled=true", "--apseogage.outbox.scheduler.enabled=true",
-                "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=" + AUTOMATIC_E2E,
+                "--apseogage.twin.refresh.enabled=false", "--apseogage.reevaluation.automatic.enabled=false",
                 "--apseogage.sync.scheduler.enabled=" + (SEED_ACCEPTANCE || HELD_CARD_E2E), "--apseogage.integration.seed-version=" + (SEED_ACCEPTANCE ? "1.1.0" : "1.0.0"), "--apseogage.transaction.normalization-scheduler.enabled=false",
                 "--apseogage.settlement.expectation-scheduler.enabled=false", "--apseogage.baseline.worker.enabled=true",
                 "--apseogage.auth.jwt.enabled=true", "--apseogage.gateway.jwt.enabled=true",
@@ -1168,6 +1168,12 @@ class BaselineE2eTest {
     }
 
     private void verifyAutomaticReevaluation(String scenarioId, String savedResultPath, JsonNode savedReport) throws Exception {
+        // Enable only after the fixture business is known; never assume its sequence ID.
+        var simulation = launchers.get("simulation-service");
+        int gate = simulation.command().indexOf("--apseogage.reevaluation.automatic.enabled=false");
+        simulation.command().set(gate, "--apseogage.reevaluation.automatic.enabled=true");
+        simulation.environment().put("AUTOMATIC_REEVALUATION_ALLOWED_BUSINESS_IDS", Long.toString(business));
+        simulation.environment().put("AUTOMATIC_REEVALUATION_CONSUMER_GROUP_ID", "simulation-twin-canary-e2e-v1");
         String businessPath = "/api/v1/businesses/" + businessPublic;
         request("PUT", businessPath + "/notification-preferences",
                 "{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"pushEnabled\":false}", 200);

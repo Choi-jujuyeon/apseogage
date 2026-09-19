@@ -66,3 +66,11 @@ CARD·OPT·JOB 공개 계약, Event 입력 동결 설명, Spec/계획, 프로토
 관련 프론트 25개 파일·209개 테스트, TypeScript·lint·Vite build 통과. 기존 경고 유지.
 Docker 추천 공개 HTTP E2E 재실행 성공(3분 14초). Financial V31 포함 50개 테이블 적용 상태에서 추천 동기/비동기·전체 회차·정책 보존·명시 승인·Preview·취소·격리와 기존 핵심 실행 경로 통과.
 기존 Simulation 전체 1,922건·Gateway 43건 결과는 병합 전 검증이며 이번에 전체를 반복 실행하지 않았다.
+
+## 재충돌 해결 — Develop c7170b0d
+
+300 / FE-010 충돌 해결 요청에 따라 289 / BE-041 시험 사업장 허용 목록 변경을 통합했다.
+충돌은 CURRENT_STATE만 발생해 양쪽 기록을 유지했다. E2E와 이벤트 문서는 양쪽 변경이 자동 병합된 것을 확인했다.
+이번 실행: AutomaticReevaluationGateTest·TwinUpdatedReevaluationTest·OperatingProfileServiceTest·OperatingProfileServiceTrackBTest·OptimizationJobExecutorTest 총 85건, 실패·오류 0.
+동일 Gradle 실행에서 실제 Docker 추천 공개 HTTP E2E 통과(전체 명령 2분54초). 전체 회차·정책·명시 승인·타 매장404·대기취소200·완료취소409 및 기존 핵심 경로 확인.
+프론트는 이번 병합에서 바뀌지 않아 이전 209개·타입·lint·build 결과를 재실행 결과로 보고하지 않는다. 운영 설정은 배포하지 않았다.
