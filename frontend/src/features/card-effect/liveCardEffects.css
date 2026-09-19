@@ -1,0 +1,4 @@
+.live-ripple-effects { color: var(--text-body); font: var(--fw-regular) 12px/1.5 var(--font-ui); }
+.live-ripple-effects input:not([type=checkbox]), .live-ripple-effects select { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: var(--text-title); font: inherit; }
+.live-ripple-effects button:disabled { cursor: default; opacity: .5; }
+@media (max-width: 640px) { .live-ripple-effects .ripple-sides { flex-direction: column; } }
