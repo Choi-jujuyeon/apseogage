@@ -327,6 +327,11 @@ Gateway가 Ownership을 판정할 때 쓴다. **Redis 캐시 → miss면 이 호
 **모르는 사용자도 빈 `businesses`로 `200`이다.** `404`로 답하면 존재하는 사용자 ID를
 찾는 수단이 된다. Gateway는 어느 쪽이든 통과시키지 않는다.
 
+2026-09-19 BE-040: Refresh Token 재사용 감지도 `sessionsInvalidatedAt`을 갱신한다.
+Refresh 폐기·사용자 시각은 재사용 오류에도 커밋되며, 이 경로의 캐시 삭제는 커밋 후 실행한다.
+Gateway의 현재 비교는 초 단위 `iat`와 무효화 시각의 초 절삭값을 사용해 같은 초를 허용한다.
+이 시간 경계 강화는 별도 정책 확인 대상이다. Redis 삭제 실패 시 기존 TTL 제한은 유지한다.
+
 ### 확정한 결정
 
 골격 단계에서 열려 있던 네 가지다. 근거는 [Spec](../../specs/2026-09-11-business-authz-and-permission-cache.md) §핵심 설계에 있다.

@@ -64,8 +64,9 @@
 > - `AUTH-05` 응답에 `user.*`가 없다. 재발급은 토큰 4필드(`accessToken`·`refreshToken`·`tokenType`·`expiresIn`)만 준다.
 >   사용자 정보는 `AUTH-06`으로 조회한다.
 > - `AUTH-05`는 `refreshToken` 누락 시 `400 VALIDATION_ERROR`다 (표에 없던 것을 추가).
-> - `AUTH-07`의 "Access Token(Redis Cache) 무효화"는 아직 없다. Access Token은 무상태 JWT라 만료(30분)까지
->   유효하고 Refresh Token만 폐기된다 (`S15P21A308-230` 이후 하드닝).
+> - 당시 `AUTH-07`의 Access Token 무효화는 미구현이었다. 이후 BE-040 보강으로 사용자
+>   `sessionsInvalidatedAt`과 Gateway 발급 시각 비교·권한 캐시 삭제가 추가됐다. 현재 Refresh 재사용
+>   처리와 남은 시간 경계는 아래 AUTH-05 및 AUTH-I01을 따른다.
 >
 > **2026-09-13 — 프론트가 `AUTH-11`·`12`를 마이페이지에서 소비한다**
 > ([S15P21A308-251](https://ssafy.atlassian.net/browse/S15P21A308-251) ·
@@ -670,6 +671,14 @@ GET /users/me
 | 관련 이벤트 | 없음 |
 
 리프레시 토큰으로 액세스 토큰을 재발급합니다.
+
+2026-09-19 BE-040 보완: 이미 rotation으로 소비된 Refresh Token을 다시 보내면 기존과 같은
+`401 REFRESH_TOKEN_INVALID`를 반환하되 해당 사용자의 살아 있는 Refresh Token 전부와
+`sessionsInvalidatedAt`을 같은 트랜잭션에서 폐기/갱신한다. 이 오류에서는 변경을 롤백하지 않는다.
+DB 커밋 후 Auth가 권한 캐시를 삭제하며 Gateway는 AUTH-I01의 무효화 시각보다 이전에 발급된
+Access Token을 `401 ACCESS_TOKEN_EXPIRED`로 거절한다. 정상 rotation·단순 만료·로그아웃으로만
+폐기된 토큰은 재사용 감지로 간주하지 않는다. 원문 토큰·탈취 감지 여부를 응답에 추가하지 않는다.
+Gateway의 기존 같은 초 허용 정책과 Redis 삭제 실패 시 TTL 지연은 이 수정만으로 제거되지 않는다.
 
 ---
 

@@ -1,11 +1,14 @@
 package com.ssafy.apseogage.auth.business.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ssafy.apseogage.auth.PostgresTestSupport;
 import com.ssafy.apseogage.auth.RedisTestSupport;
 import com.ssafy.apseogage.auth.auth.application.AuthenticatedSession;
 import com.ssafy.apseogage.auth.auth.application.LocalAuthService;
+import com.ssafy.apseogage.auth.auth.application.SessionService;
+import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.business.domain.MemberRole;
 import java.nio.charset.StandardCharsets;
@@ -50,9 +53,48 @@ class PermissionCacheTest {
 	@Autowired
 	private LocalAuthService localAuthService;
 	@Autowired
+	private SessionService sessionService;
+	@Autowired
 	private AppUserRepository userRepository;
 	@Autowired
 	private StringRedisTemplate redis;
+	@Autowired
+	private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+	@Test
+	@DisplayName("재사용 감지 캐시 삭제는 무효화 시각이 DB에 커밋된 뒤 실행한다")
+	void refreshReuseEvictsOnlyAfterInvalidationCommit() {
+		AuthenticatedSession first = localAuthService.signup(
+				"reuse-commit-" + UUID.randomUUID() + "@example.com", "Example!2026", "김사장", true);
+		sessionService.rotate(first.refreshToken());
+		String key = KEY_PREFIX + first.userId().value();
+		permissionService.permissionsOf(first.userId().value());
+
+		new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			assertThatThrownBy(() -> sessionService.rotate(first.refreshToken())).isInstanceOf(BusinessException.class);
+			// 커밋 전 삭제하면 concurrent cache miss가 아직 유효한 DB 값으로 캐시를 다시 채울 수 있다.
+			assertThat(redis.hasKey(key)).as("커밋 전에는 삭제하지 않는다").isTrue();
+		});
+		assertThat(redis.hasKey(key)).as("커밋 후 기존 캐시는 남지 않는다").isFalse();
+	}
+
+	@Test
+	@DisplayName("Refresh 재사용 오류 응답 후에도 Access 무효화 시각은 커밋되고 기존 Redis 권한은 제거된다")
+	void refreshReuseCommitsInvalidationAndEvictsCachedPermissions() {
+		String email = "reuse-" + UUID.randomUUID() + "@example.com";
+		AuthenticatedSession first = localAuthService.signup(email, "Example!2026", "김사장", true);
+		AuthenticatedSession rotated = sessionService.rotate(first.refreshToken());
+		String userId = first.userId().value();
+		assertThat(permissionService.permissionsOf(userId).sessionsInvalidatedAt()).isNull();
+		assertThat(redis.hasKey(KEY_PREFIX + userId)).isTrue();
+
+		assertThatThrownBy(() -> sessionService.rotate(first.refreshToken())).isInstanceOf(BusinessException.class);
+
+		assertThat(userRepository.findByPublicId(userId).orElseThrow().sessionsInvalidatedAt()).isNotNull();
+		assertThat(redis.hasKey(KEY_PREFIX + userId)).isFalse();
+		assertThat(permissionService.permissionsOf(userId).sessionsInvalidatedAt()).isNotNull();
+		assertThatThrownBy(() -> sessionService.rotate(rotated.refreshToken())).isInstanceOf(BusinessException.class);
+	}
 
 	@Test
 	@DisplayName("권한 조회가 사업장·역할·최소 유지 잔액을 함께 준다")

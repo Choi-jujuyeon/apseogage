@@ -125,6 +125,8 @@ class SessionServiceTest {
 		assertThat(stored.usedAt()).isEqualTo(NOW);
 		assertThat(rotated.refreshToken()).isNotEqualTo(secret.raw());
 		assertThat(rotated.accessToken()).isNotBlank();
+		assertThat(user.sessionsInvalidatedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
 
 		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
 		verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(captor.capture());
@@ -148,8 +150,26 @@ class SessionServiceTest {
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
 		assertThat(otherLive.revokedAt()).as("다른 세션도 끊는다").isEqualTo(NOW);
+		assertThat(user.sessionsInvalidatedAt()).as("기존 Access Token도 무효화한다").isNotNull();
+		verify(userRepository).save(user);
+		verify(permissionCache).evict(user.publicId().value());
 		verify(refreshTokenRepository).saveAll(java.util.List.of(otherLive));
 		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("살아 있는 Refresh Token이 없어도 재사용 감지는 기존 Access Token과 권한 캐시를 무효화한다")
+	void reuseInvalidatesAccessEvenWhenNoRefreshTokenRemains() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		stored.markUsed(NOW);
+		when(refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user))
+				.thenReturn(List.of());
+
+		assertThatThrownBy(() -> service.rotate(secret.raw())).isInstanceOf(RefreshTokenReusedException.class);
+		assertThat(user.sessionsInvalidatedAt()).isNotNull();
+		verify(userRepository).save(user);
+		verify(permissionCache).evict(user.publicId().value());
 	}
 
 	@Test
@@ -192,6 +212,8 @@ class SessionServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
+		assertThat(user.sessionsInvalidatedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
 	}
 
 	@Test
@@ -204,6 +226,8 @@ class SessionServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_EXPIRED);
+		assertThat(user.sessionsInvalidatedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
 	}
 
 	@Test
