@@ -338,6 +338,12 @@ public class SimulationJobWorker {
 	/** @return 최종 outcome 라벨 */
 	private String run(Execution ctx, Instant startedAt) {
 		SimulationJob job = ctx.job;
+		String supportedVersion = "BACKTEST".equals(job.getJobType())
+				? BacktestExecutor.VERSION : SimulationEngine.ENGINE_VERSION;
+		if (!supportedVersion.equals(job.getEngineVersion())) {
+			throw new Failure(JobFailure.UNSUPPORTED_ENGINE_VERSION,
+					new IllegalArgumentException("Pinned job engine version is unavailable"));
+		}
 		boolean isReevaluation = "REEVALUATION".equals(job.getJobType());
 
 		// ── PREPARING ─────────────────────────────────────────
