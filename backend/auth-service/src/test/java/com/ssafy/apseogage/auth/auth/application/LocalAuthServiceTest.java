@@ -97,7 +97,11 @@ class LocalAuthServiceTest {
 	void signupStoresOnlyPasswordHash() {
 		when(identityRepository.existsByProviderAndProviderUserId(
 				AuthProvider.LOCAL, "owner@example.com")).thenReturn(false);
-		when(userRepository.save(any(AppUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
+		when(userRepository.save(any(AppUser.class))).thenAnswer(invocation -> {
+			AppUser saved = invocation.getArgument(0);
+			when(userRepository.findByPublicIdForUpdate(saved.publicId().value())).thenReturn(Optional.of(saved));
+			return saved;
+		});
 		when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn("bcrypt-hash");
 
 		AuthenticatedSession result = service.signup(

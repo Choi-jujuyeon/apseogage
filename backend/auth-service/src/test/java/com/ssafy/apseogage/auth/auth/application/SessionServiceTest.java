@@ -73,6 +73,22 @@ class SessionServiceTest {
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
 				permissionCache, auditRecorder, new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
+		org.mockito.Mockito.lenient().when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
+	}
+
+	@Test
+	void sameSecondReplayAndRepeatedInvalidationAdvanceIssuedVersion() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW);
+		AuthenticatedSession opened = service.open(user);
+		AuthenticatedSession rotated = service.rotate(secret.raw());
+		assertThat(payloadOf(opened.accessToken())).contains("\"sv\":0");
+		assertThat(payloadOf(rotated.accessToken())).contains("\"sv\":0");
+		assertThatThrownBy(() -> service.rotate(secret.raw())).isInstanceOf(RefreshTokenReusedException.class);
+		assertThat(payloadOf(service.open(user).accessToken())).contains("\"sv\":1");
+		service.closeAll(user);
+		assertThat(payloadOf(service.open(user).accessToken())).contains("\"sv\":2");
 	}
 
 	@Test

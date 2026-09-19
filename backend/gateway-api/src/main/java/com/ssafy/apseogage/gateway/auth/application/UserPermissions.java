@@ -1,7 +1,5 @@
 package com.ssafy.apseogage.gateway.auth.application;
 
-import static java.time.temporal.ChronoUnit.SECONDS;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +17,7 @@ import java.util.Optional;
  *
  * @param internalUserId 내부 헤더 {@code X-User-Id} 에 쓸 숫자 ID (공통규약 §13.2).
  *     모르는 사용자면 {@code null}
- * @param sessionsInvalidatedAt 이 시각 이전에 발급된 Access Token 은 거절한다 (FR-AUTH-003).
+ * @param sessionsInvalidatedAt 과거 캐시 계약과의 호환·감사 정보이며 세션 폐기 판정에는 쓰지 않는다.
  *     로그아웃·비밀번호 재설정·연결 해제가 올린다. 한 번도 없었으면 {@code null}
  */
 public record UserPermissions(
@@ -33,18 +31,6 @@ public record UserPermissions(
 
 	public UserPermissions {
 		businesses = businesses == null ? List.of() : List.copyOf(businesses);
-	}
-
-	/**
-	 * 그 시점에 발급된 Access Token 이 아직 유효한가 (FR-AUTH-003).
-	 *
-	 * <p>무효화한 적이 없으면 언제 발급됐든 유효하다.
-	 *
-	 * <p><b>같은 초는 유효로 본다.</b> {@code iat} 는 초 단위로 잘려 저장되므로, 무효화와
-	 * 같은 초에 발급된 토큰을 거절하면 로그아웃 직후 재로그인한 사용자가 튕긴다.
-	 */
-	public boolean issuedTokenStillValid(Instant issuedAt) {
-		return sessionsInvalidatedAt == null || !issuedAt.isBefore(sessionsInvalidatedAt.truncatedTo(SECONDS));
 	}
 
 	/** 그 사업장에 접근할 수 있으면 권한을, 아니면 비어 있다. */

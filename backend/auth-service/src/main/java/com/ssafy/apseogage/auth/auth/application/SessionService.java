@@ -31,8 +31,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * 로그인 세션의 수명 관리 (FR-AUTH-003 · AUTH-03 · AUTH-05 · AUTH-07).
  *
  * <p>세션 = Access Token(30분, 무상태 JWT) + Refresh Token(14일, DB 저장) 한 쌍이다.
- * Access Token 목록은 저장하지 않는다. 전체 세션 폐기 시 사용자 무효화 시각을 저장하고
- * 권한 캐시를 제거하여 Gateway가 기존 Access Token도 거절하도록 한다.
+ * Access Token 목록은 저장하지 않는다. 세션 폐기는 사용자 버전을 증가시키며,
+ * Gateway가 매 보호 요청에서 Auth의 최신 DB 버전과 JWT sv를 대조한다.
  *
  * <p>Refresh Token 원문은 저장하지 않고 Hash 만 남긴다 (NFR-008). DB 가 새어도
  * 남의 세션을 이어받을 수는 없다.
@@ -76,6 +76,7 @@ public class SessionService {
 	/** 인증에 성공한 사용자의 새 세션을 연다 (AUTH-02·03·04). */
 	@Transactional
 	public AuthenticatedSession open(AppUser user) {
+		user = lockUser(user.publicId().value());
 		if (user.status() != UserStatus.ACTIVE) {
 			throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
 		}
@@ -161,7 +162,7 @@ public class SessionService {
 					refreshTokenRepository.save(token);
 				});
 		// Refresh Token 만 끊으면 이미 나간 Access Token 이 만료(30분)까지 살아 있다.
-		// 이 시각을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
+		// 버전을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
 		user.invalidateSessions(now);
 		userRepository.save(user);
 		permissionCache.evict(userPublicId.orElseThrow());
@@ -243,7 +244,7 @@ public class SessionService {
 
 	private AuthenticatedSession session(AppUser user, String rawRefreshToken) {
 		return new AuthenticatedSession(
-				jwtProvider.createAccessToken(user.publicId(), identityVerified(user)),
+				jwtProvider.createAccessToken(user.publicId(), identityVerified(user), user.sessionVersion()),
 				rawRefreshToken,
 				jwtProvider.accessTtl(),
 				user.publicId(),

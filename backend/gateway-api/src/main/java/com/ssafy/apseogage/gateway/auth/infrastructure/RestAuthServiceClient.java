@@ -1,6 +1,8 @@
 package com.ssafy.apseogage.gateway.auth.infrastructure;
 
 import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
+import com.ssafy.apseogage.gateway.auth.application.UserSessionState;
+import tools.jackson.databind.JsonNode;
 import com.ssafy.apseogage.gateway.auth.application.UserPermissions;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
@@ -129,6 +131,35 @@ public class RestAuthServiceClient implements AuthServiceClient {
 		} catch (RestClientException e) {
 			// 확인하지 못한 권한으로 요청을 통과시키지 않는다 (fail-closed).
 			log.warn("Auth 권한 조회 실패 userId={}", userPublicId, e);
+			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+		}
+	}
+
+	@Override
+	public UserSessionState sessionState(String userPublicId, String requestId) {
+		try {
+			JsonNode body = permissionClient.get()
+					.uri("/internal/auth/users/{userId}/session-state", userPublicId)
+					.accept(MediaType.APPLICATION_JSON)
+					.header("X-Request-Id", requestId)
+					.header("X-Internal-Caller", INTERNAL_CALLER)
+					.retrieve().body(JsonNode.class);
+			// Inspect wire types before binding: Jackson Long/Boolean coercion would accept
+			// malformed decimals, strings, or a missing primitive boolean.
+			if (body == null || !body.isObject() || !body.path("userId").isString()
+					|| !userPublicId.equals(body.path("userId").stringValue())
+					|| !body.path("active").isBoolean() || !body.has("sessionVersion")) {
+				throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+			}
+			JsonNode version = body.get("sessionVersion");
+			boolean active = body.get("active").booleanValue();
+			if ((!version.isNull() && (!version.isIntegralNumber() || !version.canConvertToLong()
+					|| version.longValue() < 0)) || (active && version.isNull())) {
+				throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+			}
+			return new UserSessionState(userPublicId, active, version.isNull() ? null : version.longValue());
+		} catch (RestClientException e) {
+			log.warn("Auth session state lookup failed userId={}", userPublicId, e);
 			throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
 		}
 	}
