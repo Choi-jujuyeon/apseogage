@@ -170,7 +170,6 @@ describe('/#business', () => {
     const user = userEvent.setup()
     at('/#business')
     await fillNew(user)
-    await user.type(screen.getByLabelText('개업일 (선택)'), '2099-01-01')
     await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('영업 시작 전 매장은 아직 데이터 연결을 진행할 수 없어요')
@@ -200,7 +199,6 @@ describe('/#business', () => {
     const user = userEvent.setup()
     at('/#business')
     await fillNew(user)
-    await user.type(screen.getByLabelText('개업일 (선택)'), '2020-03-02')
     await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
@@ -212,7 +210,7 @@ describe('/#business', () => {
       '/api/v1/businesses', '/api/v1/businesses/biz_09/stores', '/api/v1/businesses/biz_09/stores',
     ])
     expect(posts[1]![1].body).toBe(posts[2]![1].body)
-    expect(JSON.parse(posts[1]![1].body as string)).toEqual({ name: '로컬카페 역삼점', openedAt: '2020-03-02' })
+    expect(JSON.parse(posts[1]![1].body as string)).toEqual({ name: '로컬카페 역삼점' })
     expect(new Headers(posts[1]![1].headers).get('Idempotency-Key'))
       .toBe(new Headers(posts[2]![1].headers).get('Idempotency-Key'))
   })
@@ -255,7 +253,7 @@ describe('/#business', () => {
     await waitFor(() => expect(window.location.hash).toBe('#guide'))
     const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
     expect(posts.map(([url]) => url)).toEqual(['/api/v1/businesses/biz_02/stores'])
-    expect(JSON.parse(posts[0]![1].body as string)).toEqual({ name: '로컬카페 역삼점', openedAt: '2020-03-02' })
+    expect(JSON.parse(posts[0]![1].body as string)).toEqual({ name: '로컬카페 역삼점' })
     expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', null])
       ?.content[1]?.primaryStoreId).toBe('str_09')
   })

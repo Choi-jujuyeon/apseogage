@@ -564,7 +564,6 @@ const LFASSET = A;
     const [name, setName] = React.useState(attempt?.storeInput.name ?? '');
     const [industry, setIndustry] = React.useState(attempt?.input.industry ?? 'CAFE');
     const [reserve, setReserve] = React.useState(attempt ? formatReserveAmount(String(attempt.input.minimumReserveAmount)) : '');
-    const [opened, setOpened] = React.useState(attempt?.storeInput.openedAt ?? '');
     const [reserveError, setReserveError] = React.useState('');
     const failure = register.error ? storeOnboardingFailure(register.error) : null;
     const selectionFailure = pick.error ? storeOnboardingFailure(pick.error) : null;
@@ -577,7 +576,6 @@ const LFASSET = A;
       setName(restored?.storeInput.name ?? '');
       setIndustry(restored?.input.industry ?? 'CAFE');
       setReserve(restored ? formatReserveAmount(String(restored.input.minimumReserveAmount)) : '');
-      setOpened(restored?.storeInput.openedAt ?? '');
       setReserveError('');
       setForceNew(false);
     }, [onboarding.restoredAttempt, onboarding.userId]);
@@ -590,7 +588,6 @@ const LFASSET = A;
         setName(business.name);
         setIndustry(business.industry);
         setReserve(formatReserveAmount(String(business.minimumReserveAmount)));
-        setOpened(business.openedOn ?? '');
       } });
     };
 
@@ -650,7 +647,6 @@ const LFASSET = A;
       }
       setReserveError('');
       const body = { name, industry, minimumReserveAmount };
-      if (opened) body.openedOn = opened;
       setForceNew(true);
       register.mutate(body, { onSuccess: () => onNext && onNext() });
     };
@@ -690,8 +686,6 @@ const LFASSET = A;
             onChange={e => setReserve(e.target.value)}
             onBlur={e => setReserve(formatReserveAmount(e.target.value))} />
           <FieldError text={reserveError || failure?.fields.minimumReserveAmount} />
-          <Input label="개업일 (선택)" type="date" value={opened} disabled={locked} onChange={e => setOpened(e.target.value)} />
-          <FieldError text={failure?.fields.openedOn || failure?.fields.openedAt} />
           <FieldError text={failure?.message} />
           <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={pending}>
             {pending ? '등록하는 중…' : '등록하고 계속하기'}
