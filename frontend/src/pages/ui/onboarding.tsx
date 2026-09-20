@@ -1364,7 +1364,7 @@ const LFASSET = A;
     },
     {
       key: 'verify', group: 'POS', q: '연결된 매장을 확인해주세요',
-      help: '안녕하세요! 사장님 아래 가게 정보가 맞는지 확인해주세요.',
+      help: '사장님 안녕하세요! 아래 가게 정보가 맞는지 확인해주세요.',
       detect: [
         ['매장명', prototypeWindow.SHOP.name],
         ['사업자등록번호', prototypeWindow.SHOP.biz],
@@ -1376,7 +1376,7 @@ const LFASSET = A;
     {
       key: 'finlink', group: '계좌', q: '가게에서 쓰는 계좌와 카드를 골라볼까요?',
       finUser: true,
-      help: '잔액과 거래 내역으로 가게의 돈 흐름을 정리해요. 연결할 때는 금융기관이 요구하는 본인 확인을 거칩니다.',
+      help: '거래 내역으로 가게의 돈 흐름을 정리하고, 앞으로의 계획을 계산할 때 이 자료를 씁니다.',
       cta: '계좌 선택 미리보기', done: '조회 안내 확인'
     },
     {
