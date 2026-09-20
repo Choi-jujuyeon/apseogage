@@ -16,7 +16,7 @@ import {
 } from '@/features/auth'
 import {
   INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel, storeOnboardingFailure,
-  useBusinesses, useBusinessOnboarding
+  useBusinesses, useBusinessOnboarding, useRestoreSelectedBusiness
 } from '@/features/business'
 import {
   PROVIDER_LABELS, useIdentities, useIdentityVerification, useLinkIdentity,
@@ -1407,6 +1407,12 @@ const LFASSET = A;
   };
 
   prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false, manage }) {
+    /*
+      이 화면을 새로고침으로 바로 열면 메모리의 선택 사업장이 없다. 목록과 대조해 다시
+      확정한다 — 진단 화면이 쓰는 것과 같은 훅이다. 목록이 오기 전에는 아무것도 확정하지
+      않으므로(BR-033) 검증 안 된 businessId 로 조회가 나가지 않는다.
+    */
+    useRestoreSelectedBusiness(useBusinesses().data?.content);
     const businessId = useSelectedBusiness(s => s.businessId);
     const cardUserId = useSession(s => s.user?.userId ?? null);
     const cardAccessToken = useSession(s => s.accessToken);
