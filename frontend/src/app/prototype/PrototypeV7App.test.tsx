@@ -115,7 +115,7 @@ describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates
 
     await user.click(screen.getByRole('link', { name: '회원가입' }))
 
-    expect(screen.getByText('회원가입', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByText('회원가입', { selector: 'span' })).toBeInTheDocument()
     // 약관 동의는 사용자가 눌러야 한다 (FE-001-1). 프로토타입의 기본 켜짐은 데모 값이었다.
     expect(screen.getByRole('button', { name: /가입하고 시작하기/ })).toBeDisabled()
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))

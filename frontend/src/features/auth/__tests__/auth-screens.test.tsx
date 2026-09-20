@@ -71,7 +71,7 @@ describe('/#login', () => {
 
     await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
-    await user.click(screen.getByRole('button', { name: /로그인 ›/ }))
+    await user.click(screen.getByRole('button', { name: /^로그인$/ }))
 
     await waitFor(() => expect(window.location.hash).toBe('#verify-login'))
     const { url, body } = sentBody(fetchMock)
@@ -91,7 +91,7 @@ describe('/#login', () => {
     await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.click(screen.getByText('로그인 상태 유지'))
-    await user.dblClick(screen.getByRole('button', { name: /로그인 ›/ }))
+    await user.dblClick(screen.getByRole('button', { name: /^로그인$/ }))
 
     expect(screen.getByRole('button', { name: /로그인 중/ })).toBeDisabled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -109,7 +109,7 @@ describe('/#login', () => {
 
     await user.type(screen.getByLabelText('이메일'), 'owner@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'wrong')
-    await user.click(screen.getByRole('button', { name: /로그인 ›/ }))
+    await user.click(screen.getByRole('button', { name: /^로그인$/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('이메일 또는 비밀번호가 올바르지 않습니다.')
     expect(window.location.hash).toBe('#login')
