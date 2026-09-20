@@ -140,19 +140,15 @@ describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates
     expect(screen.queryByRole('button', { name: /연결 시작하기/ })).not.toBeInTheDocument()
   })
 
-  it('POS 연결 안내의 원본 이미지 슬롯 3개를 구현체와 함께 표시한다', () => {
+  it('POS 연결 순서를 세 단계로 알려주고, 넣을 이미지가 없는 캡처 자리는 두지 않는다', () => {
     window.location.hash = 'connect'
     mount()
 
-    const slots = [...document.querySelectorAll('image-slot')]
-
-    expect(customElements.get('image-slot')).toBeDefined()
-    expect(slots).toHaveLength(3)
-    expect(slots.map((slot) => slot.shadowRoot?.textContent)).toEqual([
-      expect.stringContaining('토스 POS 설정 화면 캡처 (기타설정 → 서비스 연동)'),
-      expect.stringContaining('서비스 연동 화면 캡처 ([서비스 코드로 연결] 버튼)'),
-      expect.stringContaining('서비스 코드 입력 화면 캡처'),
-    ])
+    expect(screen.getByText('설정 → 기타설정 → 서비스 연동')).toBeInTheDocument()
+    expect(screen.getByText('[서비스 코드로 연결] 누르기')).toBeInTheDocument()
+    expect(screen.getByText('실제 코드 입력 후 매장 확인')).toBeInTheDocument()
+    // 빈 상자 셋이 화면 높이의 3분의 1을 먹고 스크롤을 만들었다 (S15P21A308-466).
+    expect(document.querySelectorAll('image-slot')).toHaveLength(0)
   })
 
   it('카드 선택부터 배치 확정 후 명시적인 결과 예시 보기까지 이어진다', async () => {

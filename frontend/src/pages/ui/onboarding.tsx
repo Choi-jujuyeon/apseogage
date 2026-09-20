@@ -1399,13 +1399,6 @@ const LFASSET = A;
     }
   ];
 
-  /* 실제 POS 캡처를 받는 자리 — 주연님이 이미지를 끌어다 넣으면 저장됩니다 */
-  const POS_SHOT_HINT = {
-    menu: '토스 POS 설정 화면 캡처 (기타설정 → 서비스 연동)',
-    connect: '서비스 연동 화면 캡처 ([서비스 코드로 연결] 버튼)',
-    input: '서비스 코드 입력 화면 캡처'
-  };
-
   prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false, manage }) {
     /*
       이 화면을 새로고침으로 바로 열면 메모리의 선택 사업장이 없다. 목록과 대조해 다시
@@ -1572,7 +1565,7 @@ const LFASSET = A;
               <label>manifest SHA-256 <input value={fixtureHash} onChange={e => setFixtureHash(e.target.value)} placeholder="manifest의 SHA-256" /></label>
               {!fixtureValid ? <span role="status">버전과 64자리 소문자 SHA-256을 입력해야 테스트 파일을 선택할 수 있어요.</span> : null}
               <span>테스트 자료 기반으로 저장됩니다. 실제 매출로 표시하지 않아요.</span>
-            </> : <span>일반 사용자 파일로 저장됩니다. 파일 선택 전에 출처를 확인해 주세요.</span>}
+            </> : null}
           </span> : null}
           <input ref={fileRef} type="file" multiple accept={accept} aria-label={inputLabel}
             onChange={e => { takeFiles(importer, e.target.files); e.target.value = ''; }}
@@ -1772,7 +1765,9 @@ const LFASSET = A;
         <span style={{
           position: 'absolute', left: 0, right: 0, bottom: 0,
           top: 'calc(var(--topbar-h) + 72px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 48px 96px', boxSizing: 'border-box',
+          // 위아래를 같게 둔다. 아래만 96px 이면 내용이 화면에 들어가도 그 차이만큼 넘쳐
+          // 스크롤바가 생긴다 — 밑에 아무것도 없는데 스크롤이 도는 이유였다.
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 48px', boxSizing: 'border-box',
           overflowY: 'auto'
         }}>
         <div style={{ position: 'relative', width: 560, flex: '0 0 auto', margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -1797,15 +1792,18 @@ const LFASSET = A;
             }}>결정 대기</span>
           </span>
         ) : null}
-          {/* 지금 답할 한 가지 */}
+          {/*
+            지금 답할 한 가지. 단계 화면은 면을 두르지 않는다 — 한 번에 한 가지만 묻는 자리라
+            테두리가 감쌀 "다른 것" 이 없고, 화면마다 빈 테를 하나 더 그리는 꼴이 된다.
+          */}
           {!allDone ? (
             <div key={cur.key} style={{
-              display: 'flex', flexDirection: 'column', gap: 14,
+              display: 'flex', flexDirection: 'column', gap: 16,
               animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both'
             }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ margin: '2px 0 0', font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
-                <span style={{ marginTop: 2, font: 'var(--fw-regular) 15px/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
+                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
+                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
               </div>
 
               {cur.codeBox ? (
@@ -1828,40 +1826,47 @@ const LFASSET = A;
                   </div>
                   <span style={{ font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>예시 코드예요. 실제 POS에 입력하지 마세요.</span>
                   {copyNotice ? <span role="status">{copyNotice}</span> : null}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                  {/*
+                    캡처 자리를 두지 않는다. 넣을 이미지가 없어 빈 상자 셋이 화면 높이의 3분의 1을
+                    먹고, 그만큼 스크롤이 생겼다. 순서는 글자로도 충분히 전해진다.
+                  */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {[
-                      ['설정 → 기타설정 → 서비스 연동', 'menu'],
-                      ['[서비스 코드로 연결] 누르기', 'connect'],
-                      ['실제 코드 입력 후 매장 확인', 'input']
-                    ].map(([t, kind], k) => (
-                      <div key={t} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <div style={{
-                          aspectRatio: '4 / 3', background: 'var(--ivory-100)', border: '1px solid var(--line)',
-                          borderRadius: 'var(--radius-md)', overflow: 'hidden', position: 'relative'
-                        }}>
-                          <image-slot id={'pos-shot-' + kind} shape="rect" fit="contain"
-                            placeholder={POS_SHOT_HINT[kind]}></image-slot>
-                        </div>
-                        <span style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
-                          <span style={{
-                            width: 17, height: 17, flex: '0 0 auto', marginTop: 1, borderRadius: 9, background: 'var(--ink-900)',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            font: 'var(--fw-bold) 10px/1 var(--font-num)', color: 'var(--white)'
-                          }}>{k + 1}</span>
-                          <span style={{ font: 'var(--fw-regular) 13px/1.5 var(--font-ui)', color: 'var(--text-body)' }}>{t}</span>
-                        </span>
-                      </div>
+                      '설정 → 기타설정 → 서비스 연동',
+                      '[서비스 코드로 연결] 누르기',
+                      '실제 코드 입력 후 매장 확인'
+                    ].map((t, k) => (
+                      <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <span style={{
+                          width: 19, height: 19, flex: '0 0 auto', borderRadius: 10, background: 'var(--ink-900)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          font: 'var(--fw-bold) 11px/1 var(--font-num)', color: 'var(--white)'
+                        }}>{k + 1}</span>
+                        <span style={{ font: 'var(--fw-regular) 14px/1.5 var(--font-ui)', color: 'var(--text-body)' }}>{t}</span>
+                      </span>
                     ))}
                   </div>
-                  <Button variant="secondary" full onClick={() => setShowPosFallback(v => !v)}>POS 표준 CSV 파일로 가져오기</Button>
+                  <button type="button" style={authQuiet(false)} onClick={() => setShowPosFallback(true)}>POS 표준 CSV 파일로 가져오기</button>
+                  {/*
+                    모달로 띄운다. 이 화면 안에서 펼치면 코드 안내·캡처·업로드가 한 화면에 쌓여
+                    스크롤이 길어지고, 지금 할 일이 무엇인지 흐려진다.
+                  */}
                   {showPosFallback || pos.files.length ? (
-                    <span style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <span style={{ font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                        storeCode 열은 비워 주세요. 로그인해 선택한 매장으로만 저장하며, 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.
+                    <DS.Modal width={520} title="POS 표준 CSV 파일로 가져오기" onClose={() => setShowPosFallback(false)}>
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                        {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop })}
+                        <span style={{
+                          display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 16px',
+                          borderRadius: 12, background: 'var(--surface-sunken)',
+                          font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)'
+                        }}>
+                          <span>필수 열: 영업일자·결제수단·총매출금액·주문건수</span>
+                          <span>storeCode 열은 비워 주세요. 지금 고른 매장으로 저장돼요.</span>
+                          <span>상품별 내역은 제공하지 않아요.</span>
+                          <span>파일 저장은 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.</span>
+                        </span>
                       </span>
-                      <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>필수 열: 영업일자·결제수단·총매출금액·주문건수 · 상품별 내역은 제공하지 않아요.</span>
-                      {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop })}
-                    </span>
+                    </DS.Modal>
                   ) : null}
                 </div>
               ) : null}
@@ -2014,7 +2019,10 @@ const LFASSET = A;
                 </div>
               ) : null}
 
-              {!(live && cur.acctPick) ? <Button variant="primary" size="lg" full trailing="›"
+              {!(live && cur.acctPick) ? <button type="button"
+                style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
+                  || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
+                  || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))))}
                 disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
@@ -2041,7 +2049,7 @@ const LFASSET = A;
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
-                  : cur.cta}</Button> : null}
+                  : cur.cta}</button> : null}
               {!manage && step > 0 ? (
                 <span style={{
                   display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2,
@@ -2055,19 +2063,16 @@ const LFASSET = A;
                   {CONNECT_STEPS.slice(0, step).map(st => st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
                 </span>
               ) : null}
-              {manage ? <Button variant="secondary" full onClick={manage.onClose}>마이페이지로 돌아가기</Button> : null}
+              {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
               {!manage && step > 0 ? (
-                <button type="button" onClick={() => setStep(step - 1)} style={{
-                  all: 'unset', cursor: 'pointer', alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 5,
-                  font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
-                }}><span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)' }}>‹</span> 이전 단계</button>
+                <AuthBackLink onClick={() => setStep(step - 1)}>‹ 이전 단계</AuthBackLink>
               ) : null}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
-                <span style={{ font: 'var(--fw-regular) 15px/1.75 var(--font-ui)', color: 'var(--text-muted)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18, animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
+                <span style={{ font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
+                <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)' }}>
                   {live ? '계좌의 실제 수집 결과를 확인해 주세요. 제공되지 않은 기간은 채우지 않으며 분석은 다음 단계에서 시작해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
                 </span>
               </div>
@@ -2101,8 +2106,8 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</Button>
-              <Button variant="secondary" full onClick={() => setStep(0)}>연결 대상 수정</Button>
+              <button type="button" style={authPrimary(false)} onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</button>
+              <AuthBackLink onClick={() => setStep(0)}>연결 대상 수정</AuthBackLink>
             </div>
           )}
 
