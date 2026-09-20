@@ -78,8 +78,8 @@ const LFASSET = A;
    * **버튼만 눌러서 다음 화면으로 가지 않는다** — 그러면 로그인하지 않은 사람이 앱에
    * 들어온다 (FR-AUTH-001 인수조건).
    *
-   * 설정이 없는 제공자는 자리를 남긴 채 비활성이다. 토스를 코드로 특별 취급하지 않는다 —
-   * 규격이 확보돼 `.env` 가 채워지면 이 컴포넌트는 그대로 두고 켜진다.
+   * 설정이 없는 제공자는 자리를 남긴 채 비활성이다. 제공자를 코드로 특별 취급하지 않는다 —
+   * `.env` 가 채워지면 이 컴포넌트는 그대로 두고 켜진다.
    */
   prototypeWindow.SocialAuth = function SocialAuth({ notice }) {
     const [failure, setFailure] = React.useState(notice || null);
@@ -90,10 +90,9 @@ const LFASSET = A;
       display: 'flex', alignItems: 'center', justifyContent: 'center'
     };
     const MARK = {
-      TOSS: { src: 'mark-toss.png', size: 34, label: '토스 인증서로 계속하기', title: '토스 인증서',
-        style: { background: 'var(--white)', border: '1px solid var(--line)' } },
       KAKAO: { src: 'mark-kakao.png', size: 56, label: '카카오톡 인증으로 계속하기', title: '카카오톡 인증', style: {} }
     };
+    const PROVIDERS = ['KAKAO'];
     const go = provider => {
       setFailure(null);
       setLeaving(provider);
@@ -104,7 +103,7 @@ const LFASSET = A;
     return (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <span style={{ display: 'flex', gap: 14, justifyContent: 'center' }}>
-          {['TOSS', 'KAKAO'].map(provider => {
+          {PROVIDERS.map(provider => {
             const mark = MARK[provider];
             const blocked = socialBlockedReason(provider);
             const busy = leaving === provider;
@@ -118,9 +117,9 @@ const LFASSET = A;
             );
           })}
         </span>
-        {['TOSS', 'KAKAO'].some(p => socialBlockedReason(p)) ? (
+        {PROVIDERS.some(p => socialBlockedReason(p)) ? (
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            {['TOSS', 'KAKAO'].map(p => socialBlockedReason(p)).filter(Boolean).join(' ')}
+            {PROVIDERS.map(p => socialBlockedReason(p)).filter(Boolean).join(' ')}
           </span>
         ) : null}
         <FieldError text={failure} />

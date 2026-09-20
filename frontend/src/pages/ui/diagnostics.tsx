@@ -1287,7 +1287,7 @@ const ALERT_TYPE_OPTIONS = [
                   제공자를 골라 붙이는 게 아니라 CI 가 같은 계정을 합치는 것이다. 시작점은
                   아래 '본인인증' 하나이고, 합칠 대상은 서버가 CI 로 찾는다 (FR-AUTH-009).
                 */}
-                {identities.isSuccess ? ['KAKAO', 'TOSS'].filter(p => !identityList.some(i => i.provider === p)).map(p => (
+                {identities.isSuccess ? ['KAKAO'].filter(p => !identityList.some(i => i.provider === p)).map(p => (
                   <span key={p} style={{ opacity: 0.55 }}>
                     <Line icon="people" label={PROVIDER_LABELS[p]}
                       note="이 방법으로 만든 계정이 따로 있다면, 본인인증으로 합칠 수 있어요." />
