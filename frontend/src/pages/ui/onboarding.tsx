@@ -1128,9 +1128,39 @@ const LFASSET = A;
     }
   ];
 
-  prototypeWindow.ConnectIntro = function ConnectIntro({ onNext, onSkip }) {
+  /*
+   * 연결 안내 + 가게 정하기. 왼쪽 배너가 무엇을 해주는 서비스인지 계속 돌려 보여주고,
+   * 오른쪽에서 바로 가게를 고르거나 등록한다. 설명만 있는 단계를 따로 두지 않는다 —
+   * 읽을 것과 할 것이 한 화면에 있어야 멈추지 않는다.
+   */
+  prototypeWindow.ConnectIntro = function ConnectIntro({ onNext }) {
     const [i, setI] = React.useState(0);
-    const CARD = 420, GAP = 32, VIEW = 940;
+    const CARD = 300, GAP = 20, VIEW = 340;
+    /*
+      첫 진입 연출. 검은 화면은 **처음부터 떠 있다** — 들어온 뒤에 띄우면 화면이 한 번
+      번쩍인다. 설명 세 장을 0.8초 간격으로 넘긴 뒤 왼쪽 자리로 줄어들며 걷힌다.
+      전부 합쳐 2.95초, 누르면 그 자리에서 끝난다.
+    */
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const HERO_STEP_MS = 800, HERO_EXIT_MS = 550;
+    const [hero, setHero] = React.useState(!reduceMotion);
+    const [heroStep, setHeroStep] = React.useState(0);
+    const [heroExit, setHeroExit] = React.useState(false);
+    React.useEffect(() => {
+      if (!hero || heroExit) return undefined;
+      if (heroStep < GUIDE_CARDS.length - 1) {
+        const t = setTimeout(() => setHeroStep(v => v + 1), HERO_STEP_MS);
+        return () => clearTimeout(t);
+      }
+      const t = setTimeout(() => setHeroExit(true), HERO_STEP_MS);
+      return () => clearTimeout(t);
+    }, [hero, heroStep, heroExit]);
+    React.useEffect(() => {
+      if (!heroExit) return undefined;
+      const t = setTimeout(() => setHero(false), HERO_EXIT_MS);
+      return () => clearTimeout(t);
+    }, [heroExit]);
     React.useEffect(() => {
       const t = setInterval(() => setI(v => (v + 1) % GUIDE_CARDS.length), 4200);
       return () => clearInterval(t);
@@ -1139,21 +1169,25 @@ const LFASSET = A;
 
     return (
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
-        <div style={{ width: VIEW, display: 'flex', flexDirection: 'column', gap: 24, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{
+          width: VIEW, display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center',
+          transition: 'width .6s cubic-bezier(.22,.8,.2,1), gap .6s cubic-bezier(.22,.8,.2,1)'
+        }}>
 
           {/* 설명할 카드가 가운데로 들어옵니다 */}
-          <div style={{ width: VIEW, overflow: 'hidden' }}>
+          <div style={{ width: VIEW, overflow: 'hidden', transition: 'width .6s cubic-bezier(.22,.8,.2,1)' }}>
             <div style={{
               display: 'flex', gap: GAP, alignItems: 'center',
               transform: 'translateX(' + shift + 'px)',
-              transition: 'transform .58s cubic-bezier(.22,.8,.2,1)'
+              transition: 'transform .58s cubic-bezier(.22,.8,.2,1), gap .6s cubic-bezier(.22,.8,.2,1)'
             }}>
               {GUIDE_CARDS.map((c, k) => {
                 const on = k === i;
                 return (
                   <button type="button" key={c.art} onClick={() => setI(k)} style={{
-                    all: 'unset', cursor: 'pointer', width: CARD, flex: '0 0 auto',
-                    height: 288, boxSizing: 'border-box', position: 'relative',
+                    all: 'unset', cursor: 'pointer', width: CARD, flex: '0 0 auto', transition: 'width .6s cubic-bezier(.22,.8,.2,1), height .6s cubic-bezier(.22,.8,.2,1), opacity .58s, transform .58s, background .4s, border-color .4s',
+                    height: 200, boxSizing: 'border-box', position: 'relative',
                     background: on ? 'var(--white)' : 'var(--ivory-100)',
                     border: '1px solid ' + (on ? 'var(--ink-900)' : 'var(--line)'),
                     borderRadius: 'var(--radius-md)', overflow: 'hidden',
@@ -1181,11 +1215,18 @@ const LFASSET = A;
 
           {/* 가운데 카드의 제목과 설명 */}
           <div key={i} style={{
-            width: 560, minHeight: 96, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', textAlign: 'center',
+            width: 320, minHeight: 120,
+            display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', textAlign: 'center',
             animation: 'lfRise .5s cubic-bezier(.22,.8,.2,1) both'
           }}>
-            <span style={{ font: '700 26px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{GUIDE_CARDS[i].title}</span>
-            <span style={{ font: '400 16px/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{GUIDE_CARDS[i].body}</span>
+            <span style={{
+              font: '700 19px/1.4 var(--font-ui)',
+              color: 'var(--text-title)', letterSpacing: '-.01em'
+            }}>{GUIDE_CARDS[i].title}</span>
+            <span style={{
+              font: '400 14px/1.7 var(--font-ui)',
+              color: 'var(--text-muted)', textWrap: 'pretty'
+            }}>{GUIDE_CARDS[i].body}</span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -1198,14 +1239,44 @@ const LFASSET = A;
             ))}
           </div>
 
-          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
-            <Button variant="primary" size="lg" full trailing="›" onClick={onNext}>연결 시작하기</Button>
-            <button type="button" onClick={onSkip || onNext} style={{
-              all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
-              font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)'
-            }}>설명 건너뛰기 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)' }}>›</span></button>
-          </div>
         </div>
+        {/* 설명 오른쪽에서 가게를 정한다. 다 정하면 자료 연결로 넘어간다 */}
+        <prototypeWindow.BusinessOnboard embedded onNext={onNext} />
+        </div>
+        {/* 덮는 일은 인라인으로 박는다 — 클래스에 맡기면 스타일시트 적용 순서에 따라 흐름에 끼어든다 */}
+        {hero ? (
+          <div className="biz-intro-scrim" data-exit={heroExit ? 'true' : 'false'} onClick={() => setHero(false)}
+            style={{
+              position: 'fixed', inset: 0, zIndex: 200,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: 'rgba(23, 21, 20, .82)'
+            }}>
+            <div className="biz-intro-hero" data-exit={heroExit ? 'true' : 'false'}
+              style={{ width: 560, display: 'flex', flexDirection: 'column', gap: 20, alignItems: 'center', textAlign: 'center' }}>
+              <span key={heroStep} className="biz-intro-card"
+                style={{ display: 'flex', flexDirection: 'column', gap: 20, alignItems: 'center' }}>
+                <span style={{ width: 560, height: 330, overflow: 'hidden', borderRadius: 'var(--radius-md)', display: 'flex' }}>
+                  {GUIDE_ART[GUIDE_CARDS[heroStep].art]}
+                </span>
+                <span style={{ font: '700 29px/1.4 var(--font-ui)', color: 'var(--white)', letterSpacing: '-.01em' }}>
+                  {GUIDE_CARDS[heroStep].title}
+                </span>
+                <span style={{ font: '400 17px/1.7 var(--font-ui)', color: 'var(--ink-200)', textWrap: 'pretty' }}>
+                  {GUIDE_CARDS[heroStep].body}
+                </span>
+              </span>
+              <span aria-hidden="true" style={{ display: 'flex', gap: 7, paddingTop: 2 }}>
+                {GUIDE_CARDS.map((g, k) => (
+                  <span key={g.art} style={{
+                    height: 4, width: k === heroStep ? 26 : 10,
+                    background: k === heroStep ? 'var(--white)' : 'rgba(255,255,255,.34)',
+                    transition: 'width .34s cubic-bezier(.22,.8,.2,1), background .3s'
+                  }} />
+                ))}
+              </span>
+            </div>
+          </div>
+        ) : null}
       </prototypeWindow.Page>
     );
   };
