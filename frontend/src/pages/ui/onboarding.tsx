@@ -546,20 +546,112 @@ const LFASSET = A;
   };
 
   /*
+   * 업종 고르기 (BIZ-01). 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다.
+   *
+   * 브라우저 기본 `<select>` 의 펼친 목록은 OS 가 그린다. 파란 하이라이트와 각진 테두리가
+   * 이 서비스의 어떤 면과도 맞지 않고 CSS 로 고칠 수도 없다. 그래서 목록만 직접 그린다.
+   * 접근성은 listbox/option 역할과 Esc·바깥 클릭 닫기로 맞춘다.
+   */
+  function IndustryPicker({ value, disabled, onChange }) {
+    const [open, setOpen] = React.useState(false);
+    const box = React.useRef(null);
+    const chosen = INDUSTRY_LABELS.find(o => o.value === value);
+
+    React.useEffect(() => {
+      if (!open) return undefined;
+      const away = e => { if (!box.current?.contains(e.target)) setOpen(false); };
+      const esc = e => { if (e.key === 'Escape') setOpen(false); };
+      document.addEventListener('mousedown', away);
+      document.addEventListener('keydown', esc);
+      return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+    }, [open]);
+
+    React.useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+
+    return (
+      <span ref={box} style={{ display: 'flex', flexDirection: 'column', gap: 6, position: 'relative' }}>
+        <label id="biz-industry-label" htmlFor="biz-industry"
+          style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>업종</label>
+        <button type="button" id="biz-industry" disabled={disabled}
+          role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-labelledby="biz-industry-label biz-industry"
+          onClick={() => setOpen(v => !v)}
+          style={{
+            all: 'unset', boxSizing: 'border-box', width: '100%',
+            display: 'flex', alignItems: 'center', gap: 7, padding: '9px 2px',
+            borderBottom: '1px solid ' + (open ? 'var(--brand)' : 'var(--line-strong)'),
+            cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? .5 : 1,
+            transition: 'border-color var(--dur) var(--ease)'
+          }}>
+          <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
+            {chosen?.label}
+          </span>
+          <span aria-hidden="true" style={{
+            font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: open ? 'var(--brand)' : 'var(--ink-300)',
+            display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none',
+            transition: 'transform .2s var(--ease, ease)'
+          }}>▾</span>
+        </button>
+        {/*
+          목록을 띄우지 않고 흐름 안에 둔다. 모달은 overflow:auto 라, 띄우면 목록이 잘리고
+          모달에 스크롤바가 생긴다. 5종뿐이라 아래가 밀려도 금방 끝난다.
+        */}
+        {open ? (
+          <div role="listbox" aria-labelledby="biz-industry-label" style={{
+            marginTop: 6, padding: 5, background: 'var(--surface-sunken)', borderRadius: 12,
+            display: 'flex', flexDirection: 'column', gap: 2,
+            animation: 'lf-rise var(--dur) var(--ease)'
+          }}>
+            {INDUSTRY_LABELS.map(o => {
+              const picked = o.value === value;
+              return (
+                <button type="button" key={o.value} role="option" aria-selected={picked}
+                  onClick={() => { onChange(o.value); setOpen(false); }}
+                  style={{
+                    all: 'unset', boxSizing: 'border-box', cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderRadius: 8,
+                    font: (picked ? '700' : '400') + ' 15px/1.3 var(--font-ui)',
+                    color: picked ? 'var(--brand)' : 'var(--text-title)',
+                    background: picked ? 'var(--white)' : 'transparent'
+                  }}>
+                  <span style={{ flex: 1 }}>{o.label}</span>
+                  {picked ? <span aria-hidden="true" style={{ font: '700 12px/1 var(--font-ui)' }}>✓</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </span>
+    );
+  }
+
+  /*
    * FE-001-3 — 사업장 등록·선택 (BIZ-01·04).
    *
    * 원본 v7 에는 없던 화면이다. 로그인 뒤 곧바로 '연결 안내'로 갔는데, 연결할 가게가 없으면
    * 그 뒤가 성립하지 않는다. 새 마크업을 만들지 않고 SignupScreen 의 폼(너비 420 · Input ·
    * FieldError · Button lg full)과 ResetPassword 의 stage 구조를 그대로 가져다 쓴다.
    */
-  prototypeWindow.BusinessOnboard = function BusinessOnboard({ onNext }) {
+  prototypeWindow.BusinessOnboard = function BusinessOnboard({ onNext, embedded = false }) {
     const list = useBusinesses();
     const onboarding = useBusinessOnboarding();
     const { register, pick, attempt, existingBusiness } = onboarding;
     const items = list.data?.content ?? [];
-    /* 목록이 비면 등록부터다. 사용자가 '새 가게 등록'을 누르면 그때부터는 선택을 강요하지 않는다 */
-    const [forceNew, setForceNew] = React.useState(false);
-    const stage = forceNew || attempt || existingBusiness || (list.isSuccess && items.length === 0) ? 'new' : 'pick';
+    /*
+      한 장의 카드다 — 등록한 가게 목록이 본문이고, 그 아래 '＋ 새 가게 등록하기' 줄을 누르면
+      입력란이 모달로 뜬다. 카드 안에서 펼치면 목록이 아래로 밀려 화면이 길어진다.
+      등록은 목록에 줄을 더할 뿐 화면을 넘기지 않는다.
+      다음 단계로 가는 문은 맨 아래 '이 가게로 계속하기' 하나뿐이다.
+
+      단 '이어하기'(사업장은 만들었고 매장 생성만 남은 상태)에서는 고르기를 잠근다. 그 상태에서
+      다른 가게를 고르면 진행 중이던 등록이 사라진다.
+    */
+    const resuming = !!attempt || !!existingBusiness;
+    const [selectedId, setSelectedId] = React.useState(null);
+    /* 고를 것이 없거나 등록을 이어받았으면 닫아 둘 이유가 없다 */
+    const [formOpen, setFormOpen] = React.useState(false);
+    const [dismissed, setDismissed] = React.useState(false);
+    const open = formOpen || (!dismissed && (resuming || (list.isSuccess && !items.length)));
+    const closeForm = () => { setFormOpen(false); setDismissed(true); };
 
     const [name, setName] = React.useState(attempt?.storeInput.name ?? '');
     const [industry, setIndustry] = React.useState(attempt?.input.industry ?? 'CAFE');
@@ -577,11 +669,11 @@ const LFASSET = A;
       setIndustry(restored?.input.industry ?? 'CAFE');
       setReserve(restored ? formatReserveAmount(String(restored.input.minimumReserveAmount)) : '');
       setReserveError('');
-      setForceNew(false);
     }, [onboarding.restoredAttempt, onboarding.userId]);
 
-    const chooseBusiness = businessId => {
-      if (pending) return;
+    /* 고른 가게로 다음 단계까지 간다. 매장이 아직 없으면 그 값을 왼쪽 폼에 채워 이어 등록한다. */
+    const continueWith = businessId => {
+      if (pending || !businessId) return;
       pick.mutate(businessId, { onSuccess: result => {
         if (result.ready) { onNext && onNext(); return; }
         const business = result.business;
@@ -598,44 +690,94 @@ const LFASSET = A;
       </span>
     );
 
-    if (stage === 'pick') {
-      /* 목록을 기다리는 동안 등록 폼을 먼저 그렸다가 바꾸면 화면이 튄다 — 자리만 잡아 둔다 */
-      return (
-        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-          <H title="어느 가게부터 보실까요?" body={list.isPending ? '가게 목록을 불러오는 중이에요.' : pick.isPending ? '등록된 매장을 확인하는 중이에요.' : '고른 가게를 기준으로 매출과 잔액을 계산해요. 나중에 바꿀 수 있어요.'} />
-          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {items.map(b => (
-              <button type="button" key={b.businessId} disabled={pending}
-                onClick={() => chooseBusiness(b.businessId)}
+    /*
+      이 화면만 카드형이다 — 목록과 그 아래 펼쳐지는 입력란을 한 면에 담아야 읽힌다.
+      전역 토큰(각진 모서리·그림자 없음)은 건드리지 않는다. 다른 화면이 같이 변한다.
+    */
+    const card = {
+      boxSizing: 'border-box', width: 460, display: 'flex', flexDirection: 'column',
+      padding: '32px 28px 28px', background: 'var(--white)',
+      border: '1px solid var(--line)', borderRadius: 18
+    };
+    /* 카드 제목. 아래 여백을 넉넉히 둬 본문과 뚜렷이 떨어뜨린다 */
+    const ColumnLabel = ({ children, note }) => (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 24 }}>
+        <span style={{ font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{children}</span>
+        {note ? <span style={{ font: '400 13px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
+      </span>
+    );
+
+    /*
+      이 화면의 버튼 위계 — 다음 단계로 가는 문은 '이 가게로 계속하기' 하나뿐이다.
+      '등록하기'는 목록에 줄을 더하는 일이라 같은 무게로 그리지 않는다.
+    */
+    const primaryAction = disabled => ({
+      all: 'unset', boxSizing: 'border-box', width: '100%', height: 54,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+      borderRadius: 12, cursor: disabled ? 'not-allowed' : 'pointer',
+      font: '700 16px/1 var(--font-ui)',
+      background: disabled ? 'var(--ink-200)' : 'var(--brand)',
+      color: disabled ? 'var(--ink-300)' : 'var(--white)',
+      transition: 'background var(--dur) var(--ease)'
+    });
+
+    const businessList = (
+      <>
+        {list.isPending || pick.isPending ? (
+          <span style={{ paddingBottom: 12, textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+            {list.isPending ? '가게 목록을 불러오는 중이에요.' : '등록된 매장을 확인하는 중이에요.'}
+          </span>
+        ) : null}
+        <div role="radiogroup" aria-label="등록한 가게" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {items.map(b => {
+            const chosen = selectedId === b.businessId;
+            return (
+              <button type="button" key={b.businessId} disabled={pending || resuming}
+                role="radio" aria-checked={chosen}
+                onClick={() => setSelectedId(b.businessId)}
                 style={{
-                  all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%',
-                  display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px',
-                  background: 'var(--white)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)',
-                  transition: 'border-color var(--dur) var(--ease)'
+                  all: 'unset', cursor: pending || resuming ? 'not-allowed' : 'pointer',
+                  boxSizing: 'border-box', width: '100%', opacity: resuming ? .5 : 1,
+                  display: 'flex', alignItems: 'center', gap: 12, padding: '17px 18px',
+                  borderRadius: 12,
+                  background: chosen ? 'var(--brand-bg)' : 'var(--surface-sunken)',
+                  boxShadow: chosen ? 'inset 0 0 0 1.5px var(--brand)' : 'none',
+                  transition: 'background var(--dur) var(--ease)'
                 }}>
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
-                  <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{b.name}</span>
-                  <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{roleLabel(b.role)}</span>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
+                  <span style={{ font: '700 16px/1.35 var(--font-ui)', color: 'var(--text-title)' }}>{b.name}</span>
+                  <span style={{ font: '400 13px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{roleLabel(b.role)}</span>
                 </span>
-                <span style={{ font: 'var(--fw-bold) var(--fs-body)/1 var(--font-ui)', color: 'var(--text-muted)' }}>›</span>
+                <span aria-hidden="true" style={{
+                  width: 20, height: 20, flex: '0 0 auto', borderRadius: '50%',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  font: '700 11px/1 var(--font-ui)',
+                  background: chosen ? 'var(--brand)' : 'transparent',
+                  boxShadow: chosen ? 'none' : 'inset 0 0 0 1.5px var(--line-strong)',
+                  color: 'var(--white)'
+                }}>{chosen ? '✓' : ''}</span>
               </button>
-            ))}
-            {list.isError ? (
-              <>
-                <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
-                <Button onClick={() => list.refetch()} disabled={list.isFetching}>다시 불러오기</Button>
-              </>
-            ) : null}
-            <FieldError text={selectionFailure?.message} />
-            <button type="button" disabled={pending || list.isPending || list.isError}
-              onClick={() => { onboarding.resetSelection(); setForceNew(true); }} style={{
-              all: 'unset', cursor: 'pointer', alignSelf: 'center', paddingTop: 6,
-              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
-            }}>새 가게를 등록할게요</button>
-          </div>
-        </prototypeWindow.Page>
-      );
-    }
+            );
+          })}
+        </div>
+        {list.isSuccess && !items.length ? (
+          <span style={{
+            padding: '34px 16px', textAlign: 'center', borderRadius: 12,
+            background: 'var(--surface-sunken)',
+            font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)'
+          }}>
+            아직 등록한 가게가 없어요.<br />왼쪽에서 등록하면 여기에 보여요.
+          </span>
+        ) : null}
+        {list.isError ? (
+          <>
+            <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
+            <Button onClick={() => list.refetch()} disabled={list.isFetching}>다시 불러오기</Button>
+          </>
+        ) : null}
+        <FieldError text={selectionFailure?.message} />
+      </>
+    );
 
     const submit = e => {
       e.preventDefault();
@@ -647,37 +789,51 @@ const LFASSET = A;
       }
       setReserveError('');
       const body = { name, industry, minimumReserveAmount };
-      setForceNew(true);
-      register.mutate(body, { onSuccess: () => onNext && onNext() });
+      /*
+        등록은 여기서 끝난다 — 화면을 넘기지 않고 오른쪽 목록에 더한다. 방금 만든 가게를 다시
+        찾아 누르게 하지 않으려고 골라 둔 상태로 두고, 폼은 비워 같은 값으로 또 누르는 것을 막는다.
+      */
+      register.mutate(body, { onSuccess: store => {
+        setSelectedId(store?.businessId ?? null);
+        setName('');
+        setIndustry('CAFE');
+        setReserve('');
+        closeForm();
+      } });
     };
 
-    return (
-      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-        <H title="가게를 등록해 주세요" />
-        <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+    /* 연결 안내(ConnectIntro) 오른쪽에 끼울 때는 Page 를 겹쳐 그리지 않는다 */
+    const body = (
+      <>
+        <div style={card}>
+          <ColumnLabel note="고른 가게로 다음 단계를 진행해요.">등록한 가게</ColumnLabel>
+          {businessList}
+          {/* 목록 아래 한 줄. 누르면 입력란이 모달로 뜬다 */}
+          <button type="button" aria-expanded={open} aria-haspopup="dialog"
+            onClick={() => { setDismissed(false); setFormOpen(true); }}
+            style={{
+              all: 'unset', boxSizing: 'border-box', width: '100%', marginTop: 8,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+              padding: '16px 18px', borderRadius: 12, cursor: 'pointer',
+              boxShadow: 'inset 0 0 0 1.5px var(--line-strong)',
+              font: '700 15px/1 var(--font-ui)', color: 'var(--text-body)'
+            }}>
+            <span aria-hidden="true" style={{ font: '400 17px/1 var(--font-ui)' }}>＋</span>
+            새 가게 등록하기
+          </button>
+          <span style={{ height: 22 }} />
+          <button type="button" disabled={!selectedId || pending || resuming}
+            onClick={() => continueWith(selectedId)}
+            style={primaryAction(!selectedId || pending || resuming)}>
+            {pick.isPending ? '확인하는 중…' : '이 가게로 계속하기'}
+          </button>
+        </div>
+        {open ? (
+          <DS.Modal width={440} title="새 가게 등록하기" onClose={closeForm}>
+        <form onSubmit={submit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '4px 0 6px' }}>
           <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} disabled={locked} onChange={e => setName(e.target.value)} />
           <FieldError text={failure?.fields.name} />
-          {/*
-            업종은 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다.
-            DS.Select 는 테두리 박스라 이 폼의 밑줄 입력들과 어긋난다. 공용 컴포넌트를 바꾸면
-            그것을 쓰는 다른 화면이 같이 변하므로, 여기서만 Input 과 같은 모양으로 그린다.
-          */}
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label htmlFor="biz-industry" style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>업종</label>
-            <span style={{
-              display: 'flex', alignItems: 'center', gap: 7,
-              borderBottom: '1px solid var(--line-strong)', padding: '9px 2px'
-            }}>
-              <select id="biz-industry" value={industry} disabled={locked || inherited} onChange={e => setIndustry(e.target.value)}
-                style={{
-                  all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer',
-                  font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)'
-                }}>
-                {INDUSTRY_LABELS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <span aria-hidden="true" style={{ font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: 'var(--ink-300)' }}>▾</span>
-            </span>
-          </span>
+          <IndustryPicker value={industry} disabled={locked || inherited} onChange={setIndustry} />
           <FieldError text={failure?.fields.industry} />
           <Input label="최소 유지 희망 잔액" inputMode="numeric" placeholder="3,000,000"
             trailing={<span style={{ font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)' }}>원</span>}
@@ -687,16 +843,19 @@ const LFASSET = A;
             onBlur={e => setReserve(formatReserveAmount(e.target.value))} />
           <FieldError text={reserveError || failure?.fields.minimumReserveAmount} />
           <FieldError text={failure?.message} />
-          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={pending}>
-            {pending ? '등록하는 중…' : '등록하고 계속하기'}
-          </Button>
-          {items.length && !attempt ? (
-            <button type="button" disabled={pending} onClick={() => { onboarding.resetSelection(); setForceNew(false); }} style={{
-              all: 'unset', cursor: 'pointer', alignSelf: 'center',
-              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
-            }}>이미 등록한 가게 고르기</button>
-          ) : null}
+          <button type="submit" disabled={pending} style={primaryAction(pending)}>
+            {register.isPending ? '등록하는 중…' : '등록하기'}
+          </button>
         </form>
+          </DS.Modal>
+        ) : null}
+      </>
+    );
+
+    if (embedded) return body;
+    return (
+      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+        {body}
       </prototypeWindow.Page>
     );
   };
