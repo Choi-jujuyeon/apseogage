@@ -371,7 +371,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
   it('기존 POS 패널 안에서 표준 CSV fallback을 제공하고 외부 연결이나 분석 준비로 표시하지 않는다', async () => {
     window.location.hash = 'connect'
     const user = userEvent.setup()
-    const { container } = render(<PrototypeV7App />)
+    render(<PrototypeV7App />)
     await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
     const input = screen.getByLabelText('POS 표준 CSV 파일 선택')
     await user.upload(input, new File(['salesDate,amount'], 'pos.csv', { type: 'text/csv' }))
@@ -381,7 +381,8 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.getByText(/필수 열: 영업일자·결제수단·총매출금액·주문건수/)).toBeInTheDocument()
     expect(screen.getByText(/상품별 내역은 제공하지 않아요/)).toBeInTheDocument()
     expect(screen.queryByText(/POS 연결 완료|분석 준비 완료/)).not.toBeInTheDocument()
-    expect(container.querySelector('input[accept=".csv"]')).toBe(input)
+    // 모달은 body 로 나간다 — 컨테이너가 아니라 문서에서 찾는다.
+    expect(document.querySelector("input[accept=\".csv\"]")).toBe(input)
   })
   it('asks for explicit valid fixture metadata before selecting a POS test file', async () => {
     window.location.hash = 'connect'

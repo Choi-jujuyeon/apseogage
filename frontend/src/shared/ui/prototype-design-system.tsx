@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 component behavior; typed at the module boundary.
 /* eslint-disable */
 import React from 'react'
+import { createPortal } from 'react-dom'
 const LFASSET = (name: string) => `/assets/images/${name}`
 const NS: Record<string, any> = {};
 (function(){
@@ -809,9 +810,14 @@ NS.Topbar=Topbar;NS.KpiChip=KpiChip;
 
 function Modal({ open = true, icon, title, onClose, toolbar, footer, width = 680, children }) {
   if (!open) return null;
-  return (
+  /*
+    body 로 내보낸다. 조상에 transform 이 걸려 있으면 (화면 전환 애니메이션이 fill-mode both 로
+    남긴다) fixed 의 기준이 그 조상이 되어, 모달이 화면 일부 안에 갇히고 뒤도 거기까지만
+    어두워진다. 어느 화면에서 부르든 같게 덮으려면 문서 최상위에 붙이는 수밖에 없다.
+  */
+  return createPortal(
     <div style={{
-      position: 'absolute', inset: 0, background: 'var(--scrim)', zIndex: 100,
+      position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 100,
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
     }} onClick={onClose}>
       <div
@@ -837,7 +843,8 @@ function Modal({ open = true, icon, title, onClose, toolbar, footer, width = 680
           <footer style={{ padding: '12px 18px 16px', borderTop: '1px solid var(--line-soft)', display: 'flex', justifyContent: 'center', gap: '8px' }}>{footer}</footer>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
