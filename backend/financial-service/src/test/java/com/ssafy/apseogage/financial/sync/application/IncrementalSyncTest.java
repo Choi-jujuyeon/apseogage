@@ -188,6 +188,23 @@ class IncrementalSyncTest {
 	}
 
 	@Test
+	@DisplayName("오늘까지 수집한 직후에도 증분이 접수된다 (S15P21A308-472)")
+	void incrementalIsAcceptedRightAfterCollectingThroughToday() {
+		// 최초 수집이 끝나면 collection_end_at 은 "오늘 + 1일 0시" 다 — 구간 끝을 exclusive 로
+		// 담기 때문이다. 그 값을 그대로 날짜로 읽으면 내일이 되어 증분이 400 으로 막혔다.
+		worker.tryRun(insertInitialJob(), BUSINESS, "worker-A");
+
+		LocalDate today = LocalDate.now(KST);
+		assertThat(collectionEndDate()).as("확보한 마지막 날은 오늘이다 — 내일이 아니다").isEqualTo(today);
+
+		String jobId = accept(SyncType.INCREMENTAL).jobIds().get(0);
+
+		assertThat(rangeStartDateOf(jobId))
+				.as("겹치는 하루를 포함해 오늘부터 다시 묻는다")
+				.isEqualTo(today);
+	}
+
+	@Test
 	@DisplayName("증분이 끝나면 수집 지점이 전진한다 — 다음 증분이 같은 구간을 다시 보지 않는다")
 	void incrementalAdvancesTheWatermark() {
 		worker.tryRun(insertInitialJob(), BUSINESS, "worker-A");
@@ -266,16 +283,24 @@ class IncrementalSyncTest {
 				Long.class, publicId);
 	}
 
-	private void setCollectionEndAt(LocalDate date) {
+	/**
+	 * 수집이 끝났을 때 운영이 실제로 넣는 값으로 맞춘다 — 구간 끝은 <b>exclusive</b> 다
+	 * ({@code SyncJobWriteEntity.endOfDay()} = 그 날 + 1일 0시).
+	 *
+	 * <p>예전에는 여기서 {@code date.atStartOfDay} 를 넣었다. 운영이 쓰지 않는 값이라
+	 * 하루가 밀리는 버그가 테스트를 그대로 통과했다 (S15P21A308-472).
+	 */
+	private void setCollectionEndAt(LocalDate lastCollectedDate) {
 		jdbc.update("UPDATE financial.data_source SET collection_end_at = ? WHERE data_source_id = ?",
-				date.atStartOfDay(KST).toOffsetDateTime(), dataSourceId);
+				lastCollectedDate.plusDays(1).atStartOfDay(KST).toOffsetDateTime(), dataSourceId);
 	}
 
+	/** 저장은 exclusive 다. 운영이 읽는 것과 같은 규칙으로 "확보한 마지막 날" 을 본다. */
 	private LocalDate collectionEndDate() {
 		Instant value = jdbc.queryForObject(
 				"SELECT collection_end_at FROM financial.data_source WHERE data_source_id = ?",
 				Instant.class, dataSourceId);
-		return value == null ? null : LocalDate.ofInstant(value, KST);
+		return CollectionRange.lastCollectedDate(value, KST);
 	}
 
 	private LocalDate rangeStartDateOf(String jobId) {

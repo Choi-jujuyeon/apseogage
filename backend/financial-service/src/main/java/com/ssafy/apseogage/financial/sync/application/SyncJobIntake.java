@@ -244,8 +244,9 @@ public class SyncJobIntake {
 		if (type == SyncType.INITIAL) {
 			return CollectionRange.initial(baseDate);
 		}
+		// 저장된 끝은 exclusive 다. 그대로 날짜로 바꾸면 하루 미래를 가리킨다 (S15P21A308-472).
 		return CollectionRange.incremental(
-				LocalDate.ofInstant(source.collectionEndAt(), KST), baseDate);
+				CollectionRange.lastCollectedDate(source.collectionEndAt(), KST), baseDate);
 	}
 
 	/**
