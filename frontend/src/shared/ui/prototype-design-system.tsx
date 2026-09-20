@@ -269,17 +269,13 @@ function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id:
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', ...wrapStyle }}>
       {label ? (
-        <label htmlFor={id} style={{
-          font: `var(--fw-bold) ${size === 'lg' ? '14px' : 'var(--fs-sm)'}/1.3 var(--font-ui)`,
-          color: 'var(--text-body)'
-        }}>{label}</label>
+        <label htmlFor={id} style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>{label}</label>
       ) : null}
       <div style={{
         display: 'flex', alignItems: 'center', gap: '7px',
         background: 'transparent', borderRadius: 0,
         borderBottom: `1px solid ${focus ? 'var(--ink-900)' : 'var(--line-strong)'}`,
-        /* lg 는 로그인·가입·재설정처럼 입력만 있는 화면용이다 — 손이 닿는 면을 넓게 준다 */
-        padding: size === 'sm' ? '5px 2px' : size === 'lg' ? '13px 2px' : '9px 2px',
+        padding: size === 'sm' ? '5px 2px' : '9px 2px',
         transition: 'border-color var(--dur) var(--ease)'
       }}>
         {icon ? <span style={{ display: 'flex', color: 'var(--ink-300)' }}>{icon}</span> : null}
@@ -290,7 +286,7 @@ function Input({ label, hint, icon, trailing, size = 'md', style, wrapStyle, id:
           onBlur={e => { setFocus(false); onBlur && onBlur(e); }}
           style={{
             all: 'unset', flex: 1, minWidth: 0,
-            font: `var(--fw-regular) ${size === 'sm' ? 'var(--fs-sm)' : size === 'lg' ? '17px' : 'var(--fs-body)'}/1.4 var(--font-ui)`,
+            font: `var(--fw-regular) ${size === 'sm' ? 'var(--fs-sm)' : 'var(--fs-body)'}/1.4 var(--font-ui)`,
             color: 'var(--text-title)', ...style
           }}
           {...rest}

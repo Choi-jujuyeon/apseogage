@@ -55,8 +55,8 @@ const LFASSET = A;
    * 같은 앱으로 읽히지 않는다. 가게 온보딩 카드와도 같은 값이다.
    */
   const AUTH_CARD = {
-    boxSizing: 'border-box', width: 420, display: 'flex', flexDirection: 'column', gap: 14,
-    padding: '32px 28px 28px', background: 'var(--white)',
+    boxSizing: 'border-box', width: 420, display: 'flex', flexDirection: 'column', gap: 12,
+    padding: '28px 26px 24px', background: 'var(--white)',
     border: '1px solid var(--line)', borderRadius: 18
   };
   /** 화면의 주 동작. 한 화면에 하나뿐이다 */
@@ -80,7 +80,7 @@ const LFASSET = A;
     transition: 'opacity var(--dur) var(--ease)'
   });
   const AuthTitle = ({ children, note }) => (
-    <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 10 }}>
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingBottom: 4 }}>
       <span style={{ font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{children}</span>
       {note ? <span style={{ font: '400 13px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
     </span>
@@ -256,9 +256,9 @@ const LFASSET = A;
         <form onSubmit={submitNew} noValidate style={AUTH_CARD}>
           <H title="새 비밀번호를 정해주세요" body="앞으로 이 비밀번호로 로그인해요." />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <Input size="lg" label="새 비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
+            <Input label="새 비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
             <FieldError text={confirmFailure?.fields.newPassword} />
-            <Input size="lg" label="새 비밀번호 확인" type="password" autoComplete="new-password" placeholder="한 번 더 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
+            <Input label="새 비밀번호 확인" type="password" autoComplete="new-password" placeholder="한 번 더 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
             <FieldError text={mismatch} />
             <RuleList rules={passwordRules(pw, pw2)} />
           </div>
@@ -283,7 +283,7 @@ const LFASSET = A;
       <form onSubmit={submitRequest} noValidate style={AUTH_CARD}>
         {/* 메일 발송 여부로 문구가 갈리지 않게 쓴다 — 링크를 보낼 때도, 바로 넘어갈 때도 맞는 말이다 */}
         <H title="비밀번호를 잊으셨나요?" body="가입할 때 쓴 이메일을 알려주세요." />
-        <Input size="lg" label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
+        <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
         <FieldError text={requestFailure?.fields.email || requestFailure?.message} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <button type="submit" disabled={request.isPending} style={authPrimary(request.isPending)}>
@@ -426,9 +426,9 @@ const LFASSET = A;
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader hideLogo={hideLogo} />}>
         <form onSubmit={submit} noValidate style={AUTH_CARD}>
           <AuthTitle>로그인</AuthTitle>
-          <Input size="lg" label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
+          <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
           <FieldError text={failure?.fields.email} />
-          <Input size="lg" label="비밀번호" type="password" autoComplete="current-password" placeholder="비밀번호를 입력해주세요" value={pw} onChange={e => setPw(e.target.value)} />
+          <Input label="비밀번호" type="password" autoComplete="current-password" placeholder="비밀번호를 입력해주세요" value={pw} onChange={e => setPw(e.target.value)} />
           <FieldError text={failure?.fields.password} />
           <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button type="button" onClick={() => setKeep(v => !v)} style={{
@@ -448,7 +448,7 @@ const LFASSET = A;
             {login.isPending ? '로그인 중…' : '로그인'}
           </button>
           {/* 간편 로그인은 아래에, 주 동작보다 조용하게 */}
-          <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0 4px' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 2px' }}>
             <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
             <span style={{ font: '400 12px/1 var(--font-ui)', color: 'var(--text-muted)' }}>간편 로그인</span>
             <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
@@ -467,10 +467,8 @@ const LFASSET = A;
     const [email, setEmail] = React.useState('');
     const [nickname, setNickname] = React.useState('');
     const [pw, setPw] = React.useState('');
-    const [pw2, setPw2] = React.useState('');
     /* 동의는 사용자가 눌러야 한다 — 프로토타입의 기본 켜짐은 데모 값이다 */
     const [agree, setAgree] = React.useState(false);
-    const [mismatch, setMismatch] = React.useState('');
     /* FE-001-1 — AUTH-01 중복 확인은 blur 시 힌트, AUTH-02 가입은 서버 판정 */
     const availability = useEmailAvailability();
     const signup = useSignup();
@@ -491,8 +489,6 @@ const LFASSET = A;
       e.preventDefault();
       /* 인증을 마치지 않았거나 이미 가입된 사람이면 보내지 않는다 */
       if (signup.isPending || !agree || !verified || existing) return;
-      if (pw !== pw2) { setMismatch('두 번 입력한 비밀번호가 달라요.'); return; }
-      setMismatch('');
       signup.mutate({
         email, password: pw, nickname, termsAgreed: agree,
         identityVerificationId: verified.identityVerificationId,
@@ -502,19 +498,21 @@ const LFASSET = A;
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
         <form onSubmit={submit} noValidate style={AUTH_CARD}>
           <AuthTitle>회원가입</AuthTitle>
-          <Input size="lg" label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} onBlur={checkEmail} hint={availabilityHint} />
+          <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} onBlur={checkEmail} hint={availabilityHint} />
           <FieldError text={failure?.fields.email} />
           {/* 계약(AUTH-02)이 요구하는 표시 이름. 원본 화면에 없어 같은 Input 으로 추가했다 */}
-          <Input size="lg" label="표시 이름" autoComplete="nickname" placeholder="가게에서 불리는 이름 (1~20자)" value={nickname} onChange={e => setNickname(e.target.value)} />
+          <Input label="표시 이름" autoComplete="nickname" placeholder="가게에서 불리는 이름 (1~20자)" value={nickname} onChange={e => setNickname(e.target.value)} />
           <FieldError text={failure?.fields.nickname} />
-          <Input size="lg" label="비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
+          {/*
+            확인 칸을 두지 않는다. 눈 아이콘으로 입력한 값을 그대로 볼 수 있어 오타를 그 자리에서
+            잡을 수 있고, 같은 값을 두 번 받는 칸이 가입 화면을 한 칸 더 길게 만든다.
+            비밀번호를 잊었을 때의 안전망은 재설정 흐름이 맡는다 (AUTH-06).
+          */}
+          <Input label="비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
           <FieldError text={failure?.fields.password} />
-          <Input size="lg" label="비밀번호 확인" type="password" autoComplete="new-password" placeholder="비밀번호를 다시 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
-          <FieldError text={mismatch} />
-          {/* 재설정 화면과 같은 체크리스트 — 제출 전에 조건·일치 여부를 실시간으로 보여준다 */}
-          {pw || pw2 ? <RuleList rules={passwordRules(pw, pw2)} /> : null}
+          {pw ? <RuleList rules={passwordRules(pw)} /> : null}
           <button type="button" onClick={() => setAgree(v => !v)} style={{
-            all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
+            all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0'
           }}>
             <span style={{
               width: 16, height: 16, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -530,8 +528,8 @@ const LFASSET = A;
             같은 사람이 방법을 바꿔 들어올 때 계정이 둘로 갈라지지 않는다.
             서버도 이 값이 있을 때만 CI 행을 만든다.
           */}
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
-            <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>본인 인증</span>
+          {/* 버튼이 "휴대폰 본인인증" 이라고 말한다 — 그 위에 같은 말을 라벨로 또 쓰지 않는다 */}
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {verified && !existing ? (
               <span style={{
                 display: 'flex', alignItems: 'center', gap: 7, padding: '11px 2px',
@@ -587,7 +585,7 @@ const LFASSET = A;
             {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}
           </button>
           {/* 간편 가입은 아래에, 주 동작보다 조용하게 */}
-          <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0 4px' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 2px' }}>
             <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
             <span style={{ font: '400 12px/1 var(--font-ui)', color: 'var(--text-muted)' }}>간편 가입</span>
             <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />

@@ -144,7 +144,6 @@ describe('/#signup', () => {
     expect(await screen.findByText('사용할 수 있는 이메일이에요.')).toBeInTheDocument()
     await user.type(screen.getByLabelText('표시 이름'), '김사장')
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
-    await user.type(screen.getByLabelText('비밀번호 확인'), 'Example!2026')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     // 동의만으로는 아직 열리지 않는다 — 본인인증이 가입의 선행 조건이다.
     expect(submit).toBeDisabled()
@@ -209,7 +208,6 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('이메일'), 'new@example.com')
     await user.type(screen.getByLabelText('표시 이름'), '스물한글자가넘는아주아주긴표시이름입니다요')
     await user.type(screen.getByLabelText('비밀번호'), 'aaaaaaaa')
-    await user.type(screen.getByLabelText('비밀번호 확인'), 'aaaaaaaa')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
     await screen.findByText('본인인증을 마쳤어요')
@@ -223,9 +221,9 @@ describe('/#signup', () => {
     expect(screen.queryByText('입력값을 확인해 주세요.')).not.toBeInTheDocument()
   })
 
-  it('비밀번호 확인이 다르면 가입 요청을 보내지 않고, 409 는 이메일 아래에 표시한다', async () => {
-    const fetchMock = stubFetch(
-      // 이메일 blur 의 중복 확인(AUTH-01)은 정상 호출이다. 가입(AUTH-02)만 막혀야 한다.
+  it('409 는 이메일 아래에 표시한다', async () => {
+    stubFetch(
+      // 이메일 blur 의 중복 확인(AUTH-01)은 정상 호출이다.
       Response.json({ email: 'dup@example.com', available: false, reason: 'ALREADY_REGISTERED' }),
       ...signupVerified(),
       Response.json({ code: 'EMAIL_ALREADY_EXISTS', message: '이미 가입된 이메일입니다. 로그인하거나 계정을 연결해 주세요.', requestId: 'r' }, { status: 409 }),
@@ -237,18 +235,9 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('이메일'), 'dup@example.com')
     await user.type(screen.getByLabelText('표시 이름'), '김사장')
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
-    await user.type(screen.getByLabelText('비밀번호 확인'), 'Different!2026')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
     await screen.findByText('본인인증을 마쳤어요')
-    await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
-
-    expect(await screen.findByText('두 번 입력한 비밀번호가 달라요.')).toBeInTheDocument()
-    // 가입(AUTH-02)은 나가지 않았다 — 앞의 셋은 중복 확인·인증 시작·인증 검증이다.
-    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/v1/auth/signup')
-
-    await user.clear(screen.getByLabelText('비밀번호 확인'))
-    await user.type(screen.getByLabelText('비밀번호 확인'), 'Example!2026')
     await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
 
     const duplicate = await screen.findByText(/이미 가입된 이메일입니다/)
