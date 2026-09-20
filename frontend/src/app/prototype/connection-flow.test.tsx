@@ -327,9 +327,6 @@ describe('연결 시연 화면의 안내와 복귀', () => {
   it('금융 기술 정보 대신 조회 목적과 최대 3년 수집을 안내한다', () => {
     window.location.hash = 'connect-fin'
     render(<PrototypeV7App />)
-    expect(
-      screen.getByText(/POS·카드는 시연 화면이며/),
-    ).toBeInTheDocument()
     expect(screen.getByText('가게에서 쓰는 계좌와 카드를 골라볼까요?')).toBeInTheDocument()
     expect(screen.getByText(/최대 3년/)).toBeInTheDocument()
     expect(screen.queryByText(/기관코드|사용자 인증키|발급 대기/)).not.toBeInTheDocument()

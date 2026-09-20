@@ -1484,7 +1484,6 @@ const LFASSET = A;
           overflowY: 'auto'
         }}>
         <div style={{ position: 'relative', width: 560, flex: '0 0 auto', margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{live ? '계좌는 사업장 금융망 계정에서 조회하고 소유 확인 후 연결해요. POS·카드는 시연 화면이며, 표준 파일 저장과 계좌 수집은 분석 완료를 뜻하지 않아요.' : 'POS·계좌·카드는 시연 화면이에요. POS 표준 CSV와 배달 정산 파일만 로그인해 선택한 매장에 실제 저장해요. 파일 저장은 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.'}</p>
         {hold ? (
           <span style={{
             position: 'absolute', inset: -20, zIndex: 30,
