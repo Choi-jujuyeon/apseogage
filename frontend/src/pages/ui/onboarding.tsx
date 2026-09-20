@@ -594,7 +594,7 @@ const LFASSET = A;
     const H = ({ title, body }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center' }}>
         <span style={{ font: '700 24px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{title}</span>
-        <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span>
+        {body ? <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span> : null}
       </span>
     );
 
@@ -653,7 +653,7 @@ const LFASSET = A;
 
     return (
       <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-        <H title="가게를 등록해 주세요" body="이 정보로 잔액이 언제 얼마나 비는지 계산해요." />
+        <H title="가게를 등록해 주세요" />
         <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} disabled={locked} onChange={e => setName(e.target.value)} />
           <FieldError text={failure?.fields.name} />
