@@ -136,12 +136,12 @@ export function useBusinessOnboarding() {
           current = {
             input, businessKey: crypto.randomUUID(), businessId: existingBusiness?.businessId ?? null,
             storeKey: crypto.randomUUID(),
-            storeInput: { name: input.name, ...(input.openedOn ? { openedAt: input.openedOn } : {}) },
+            storeInput: { name: input.name },
           }
           save(current)
         } else if (current.storeRejected) {
           current = { ...current, storeKey: crypto.randomUUID(), storeRejected: false,
-            storeInput: { name: input.name, ...(input.openedOn ? { openedAt: input.openedOn } : {}) } }
+            storeInput: { name: input.name } }
           save(current)
         }
         if (!current.businessId) {

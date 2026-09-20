@@ -18,8 +18,7 @@ import { ApiError } from '@/shared/api'
  */
 
 const KAKAO = SOCIAL_PROVIDERS.KAKAO
-const TOSS = SOCIAL_PROVIDERS.TOSS
-const original = { kakao: { ...KAKAO }, toss: { ...TOSS } }
+const original = { kakao: { ...KAKAO } }
 
 function configureKakao() {
   KAKAO.authorizeUri = 'https://kauth.kakao.com/oauth/authorize'
@@ -27,22 +26,20 @@ function configureKakao() {
   KAKAO.redirectUri = 'http://localhost:5173/oauth/callback'
 }
 
-/** 토스는 규격 미확보 상태를 그대로 재현한다 */
-function clearToss() {
-  TOSS.authorizeUri = ''
-  TOSS.clientId = ''
-  TOSS.redirectUri = ''
+/** 설정이 비어 있는 제공자 상태 */
+function clearKakao() {
+  KAKAO.authorizeUri = ''
+  KAKAO.clientId = ''
+  KAKAO.redirectUri = ''
 }
 
 beforeEach(() => {
   sessionStorage.clear()
   configureKakao()
-  clearToss()
 })
 
 afterEach(() => {
   Object.assign(KAKAO, original.kakao)
-  Object.assign(TOSS, original.toss)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -50,19 +47,23 @@ afterEach(() => {
 describe('제공자 활성 판정', () => {
   it('설정이 갖춰진 제공자만 시작할 수 있다', () => {
     expect(socialEnabled('KAKAO')).toBe(true)
-    expect(socialEnabled('TOSS')).toBe(false)
+    clearKakao()
+    expect(socialEnabled('KAKAO')).toBe(false)
   })
 
-  it('설정이 빈 제공자는 사유와 함께 막힌다 — 토스를 코드로 특별 취급하지 않는다', () => {
+  // S15P21A308-436. 설정이 비면 버튼이 조용히 죽는 게 아니라 사유를 말해야 한다.
+  it('설정이 빈 제공자는 사유와 함께 막힌다', () => {
     expect(socialBlockedReason('KAKAO')).toBeNull()
-    expect(socialBlockedReason('TOSS')).toBe('토스 로그인은 준비 중이에요.')
+    clearKakao()
+    expect(socialBlockedReason('KAKAO')).toBe('카카오 로그인은 준비 중이에요.')
   })
 
   it('설정을 채우면 같은 코드가 그 제공자를 켠다', () => {
-    TOSS.authorizeUri = 'https://example.test/authorize'
-    TOSS.clientId = 'toss-client-id'
-    TOSS.redirectUri = 'http://localhost:5173/oauth/callback'
-    expect(socialBlockedReason('TOSS')).toBeNull()
+    clearKakao()
+    KAKAO.authorizeUri = 'https://example.test/authorize'
+    KAKAO.clientId = 'kakao-client-id'
+    KAKAO.redirectUri = 'http://localhost:5173/oauth/callback'
+    expect(socialBlockedReason('KAKAO')).toBeNull()
   })
 
   // S15P21A308-436. 오리진을 빌드 변수로 박으면 배포 이미지에서 빈 값이 구워져
@@ -101,7 +102,8 @@ describe('로그인 시작', () => {
     const assign = vi.fn()
     vi.stubGlobal('location', { ...window.location, assign })
 
-    expect(startSocialLogin('TOSS')).toBe('토스 로그인은 준비 중이에요.')
+    clearKakao()
+    expect(startSocialLogin('KAKAO')).toBe('카카오 로그인은 준비 중이에요.')
 
     expect(assign).not.toHaveBeenCalled()
   })

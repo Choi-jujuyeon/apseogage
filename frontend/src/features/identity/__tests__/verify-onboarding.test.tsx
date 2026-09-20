@@ -104,7 +104,7 @@ describe('/#verify 가입 직후 본인인증', () => {
     await clickVerify(user)
     await screen.findByRole('dialog', { name: '본인인증을 마쳤어요' })
     await user.click(screen.getByRole('button', { name: /계속하기/ }))
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
   })
 
   it('같은 사람의 계정을 찾으면 동의 전에는 합치기가 눌리지 않는다 (FR-AUTH-009)', async () => {
@@ -131,7 +131,7 @@ describe('/#verify 가입 직후 본인인증', () => {
     await user.click(screen.getByText(/두 계정을 하나로 합치는 데 동의해요/))
     await user.click(screen.getByRole('button', { name: /계정 합치고 계속하기/ }))
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
     expect(useSession.getState().accessToken).toBe('new-access')
     const [url, init] = fetchMock.mock.calls[3]!
     expect(url).toBe('/api/v1/auth/identities/link')
@@ -149,7 +149,7 @@ describe('/#verify 가입 직후 본인인증', () => {
     await screen.findByRole('dialog', { name: '같은 분이 만든 계정을 찾았어요' })
     await user.click(screen.getByRole('button', { name: '합치지 않고 따로 쓸게요' }))
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
     const urls = fetchMock.mock.calls.map(([url]) => url as string)
     expect(urls).not.toContain('/api/v1/auth/identities/link')
     expect(useSession.getState().accessToken).toBe('old-access')
@@ -224,7 +224,7 @@ describe('/#verify-login 로그인 후 확인', () => {
     const fetchMock = stubFetch(me(true))
     at('/#verify-login')
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
     // 인증 시작(AUTH-08)은 나가지 않았다.
     const urls = fetchMock.mock.calls.map(([url]) => url as string)
     expect(urls).not.toContain('/api/v1/auth/identity-verifications')

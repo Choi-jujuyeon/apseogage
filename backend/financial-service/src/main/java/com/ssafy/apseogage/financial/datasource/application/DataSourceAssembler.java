@@ -126,7 +126,8 @@ public class DataSourceAssembler {
 		LoanAccountEntity loan = loans.isEmpty() ? null : loans.get(0);
 
 		LocalDate collectedFrom = kind.get() == SourceKind.HELD_CARD ? null : toDate(source.collectionStartAt());
-		LocalDate collectedTo = kind.get() == SourceKind.HELD_CARD ? null : toDate(source.collectionEndAt());
+		// 끝은 exclusive 로 저장된다 — 그대로 보이면 "내일까지 수집됨" 이 된다 (S15P21A308-472).
+		LocalDate collectedTo = kind.get() == SourceKind.HELD_CARD ? null : lastCollectedDate(source.collectionEndAt());
 
 		return Optional.of(new DataSourceView(
 				source.publicId(),
@@ -266,7 +267,7 @@ public class DataSourceAssembler {
 		}
 		for (SyncJobEntity job : failedJobs) {
 			LocalDate from = toDate(job.rangeStartAt());
-			LocalDate to = toDate(job.rangeEndAt());
+			LocalDate to = lastCollectedDate(job.rangeEndAt());
 			// 구간을 모르는 실패는 기간으로 표현할 수 없다. 임의로 채우지 않는다 (BR-045).
 			if (from != null && to != null && !to.isBefore(from)) {
 				gaps.add(CollectionGap.connectionFailed(from, to));
@@ -312,5 +313,10 @@ public class DataSourceAssembler {
 
 	private static LocalDate toDate(java.time.Instant instant) {
 		return instant == null ? null : instant.atZone(KST).toLocalDate();
+	}
+
+	/** 구간 끝 전용. 저장은 exclusive 이고 화면이 읽는 것은 "확보한 마지막 날" 이다. */
+	private static LocalDate lastCollectedDate(java.time.Instant instant) {
+		return CollectionRange.lastCollectedDate(instant, KST);
 	}
 }

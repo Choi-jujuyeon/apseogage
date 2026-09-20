@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/App'
@@ -59,10 +59,23 @@ const registered = () => Response.json({
   content: [{ businessId: 'biz_09', name: '로컬카페 역삼점', role: 'OWNER', primaryStoreId: 'str_09' }],
   page: { number: 0, size: 20, totalElements: 1, totalPages: 1, hasNext: false },
 })
+/** 업종은 직접 그린 목록이다 — 눌러서 펼치고 고른다. */
+async function pickIndustry(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(screen.getByRole('combobox', { name: /업종/ }))
+  await user.click(screen.getByRole('option', { name: label }))
+}
+
+/** 목록이 있으면 입력란은 닫혀 있다 — 사용자가 하듯 먼저 연다. */
+async function openForm(user: ReturnType<typeof userEvent.setup>) {
+  const toggle = await screen.findByRole('button', { name: /새 가게 등록하기/ })
+  if (toggle.getAttribute('aria-expanded') === 'false') await user.click(toggle)
+}
+
 async function fillNew(user: ReturnType<typeof userEvent.setup>) {
+  await openForm(user)
   await screen.findByLabelText('가게 이름')
   await user.type(screen.getByLabelText('가게 이름'), '로컬카페 역삼점')
-  await user.selectOptions(screen.getByLabelText('업종'), 'BAKERY')
+  await pickIndustry(user, '베이커리')
   await user.type(screen.getByLabelText('최소 유지 희망 잔액'), '3,000,000')
 }
 
@@ -91,17 +104,18 @@ describe('/#business', () => {
     expect(screen.getByLabelText('최소 유지 희망 잔액')).toHaveValue('')
   })
 
-  it('사업장이 없으면 등록 폼부터 보여준다', async () => {
+  it('사업장이 없으면 등록 폼과 빈 목록을 함께 보여준다', async () => {
     stubFetch(empty())
     at('/#business')
 
-    await waitFor(() => expect(screen.getByText('가게를 등록해 주세요')).toBeInTheDocument())
-    expect(screen.getByLabelText('가게 이름')).toBeInTheDocument()
-    expect(screen.getByLabelText('업종')).toBeInTheDocument()
+    // 고를 가게가 없으면 입력 모달을 처음부터 띄운다.
+    expect(await screen.findByLabelText('가게 이름')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /업종/ })).toBeInTheDocument()
     expect(screen.getByLabelText('최소 유지 희망 잔액')).toBeInTheDocument()
+    expect(screen.getByText(/아직 등록한 가게가 없어요/)).toBeInTheDocument()
   })
 
-  it('사업장이 있으면 고르는 화면이고, 고르면 연결 안내로 간다', async () => {
+  it('가게를 고르는 것만으로는 넘어가지 않고 계속하기를 눌러야 자료 연결로 간다', async () => {
     stubFetch(twoBusinesses(), stores('str_02'), twoBusinesses())
     const user = userEvent.setup()
     at('/#business')
@@ -110,14 +124,21 @@ describe('/#business', () => {
     // 역할이 그대로 보인다 — 남의 가게를 고르는 실수를 자리에서 막는다.
     expect(screen.getByText('사장님')).toBeInTheDocument()
     expect(screen.getByText('관리자')).toBeInTheDocument()
+    // 고르기 전에는 다음으로 갈 수 없다.
+    expect(screen.getByRole('button', { name: /이 가게로 계속하기/ })).toBeDisabled()
 
-    await user.click(screen.getByRole('button', { name: /로컬카페 선릉점/ }))
+    await user.click(screen.getByRole('radio', { name: /로컬카페 선릉점/ }))
+    // 고르기만으로는 서버를 부르지 않는다 — 목록 조회 1회뿐이다.
+    expect(window.location.hash).toBe('#business')
+    expect(useSelectedBusiness.getState().businessId).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /이 가게로 계속하기/ }))
 
     expect(useSelectedBusiness.getState().businessId).toBe('biz_02')
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await waitFor(() => expect(window.location.hash).toBe('#connect'))
   })
 
-  it('등록에 성공하면 BIZ-01 본문이 계약대로 나가고 연결 안내로 간다', async () => {
+  it('등록에 성공하면 BIZ-01 본문이 계약대로 나가고 화면을 넘기지 않은 채 목록에 더한다', async () => {
     const fetchMock = stubFetch(empty(), Response.json(createdBusiness, { status: 201 }),
       Response.json(createdStore, { status: 201 }), registered())
     const user = userEvent.setup()
@@ -125,11 +146,15 @@ describe('/#business', () => {
 
     await waitFor(() => expect(screen.getByLabelText('가게 이름')).toBeInTheDocument())
     await user.type(screen.getByLabelText('가게 이름'), '로컬카페 역삼점')
-    await user.selectOptions(screen.getByLabelText('업종'), 'BAKERY')
+    await pickIndustry(user, '베이커리')
     await user.type(screen.getByLabelText('최소 유지 희망 잔액'), '3,000,000')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
 
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    // 등록은 목록에 더할 뿐이다. 다음 단계는 '이 가게로 계속하기'가 연다.
+    expect(await screen.findByRole('radio', { name: /로컬카페 역삼점/ })).toBeChecked()
+    expect(window.location.hash).toBe('#business')
+    // 성공하면 입력 모달은 닫힌다.
+    expect(screen.queryByRole('button', { name: /^등록하기$/ })).not.toBeInTheDocument()
     const [url, init] = fetchMock.mock.calls[1]!
     expect(url).toBe('/api/v1/businesses')
     // 금액은 원 단위 정수다 — 화면의 구분자는 값에 섞이지 않는다.
@@ -145,7 +170,7 @@ describe('/#business', () => {
       ?.content[0]?.primaryStoreId).toBe('str_09')
   })
 
-  it('BIZ 성공 뒤 STORE 요청이 끝나기 전에는 다음 화면으로 이동하지 않는다', async () => {
+  it('BIZ 성공 뒤 STORE 요청이 끝나기 전에는 등록을 끝난 것으로 보지 않는다', async () => {
     let finishStore!: (response: Response) => void
     const pendingStore = new Promise<Response>(resolve => { finishStore = resolve })
     const fetchMock = vi.fn().mockResolvedValueOnce(empty())
@@ -155,13 +180,15 @@ describe('/#business', () => {
     const user = userEvent.setup()
     at('/#business')
     await fillNew(user)
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     expect(window.location.hash).toBe('#business')
     expect(screen.getByRole('button', { name: /등록하는 중/ })).toBeDisabled()
     finishStore(Response.json(createdStore, { status: 201 }))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^등록하기$/ })).not.toBeInTheDocument())
+    expect(await screen.findByRole('radio', { name: /로컬카페 역삼점/ })).toBeChecked()
+    expect(window.location.hash).toBe('#business')
   })
 
   it('미래 개업 매장은 등록되어도 영업 시작 안내를 보여주고 데이터 연결로 이동하지 않는다', async () => {
@@ -170,8 +197,7 @@ describe('/#business', () => {
     const user = userEvent.setup()
     at('/#business')
     await fillNew(user)
-    await user.type(screen.getByLabelText('개업일 (선택)'), '2099-01-01')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('영업 시작 전 매장은 아직 데이터 연결을 진행할 수 없어요')
     expect(window.location.hash).toBe('#business')
@@ -187,7 +213,8 @@ describe('/#business', () => {
     }), twoBusinesses())
     const user = userEvent.setup()
     at('/#business')
-    await user.click(await screen.findByRole('button', { name: /로컬카페 선릉점/ }))
+    await user.click(await screen.findByRole('radio', { name: /로컬카페 선릉점/ }))
+    await user.click(screen.getByRole('button', { name: /이 가게로 계속하기/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('영업 시작 전 매장은 아직 데이터 연결을 진행할 수 없어요')
     expect(window.location.hash).toBe('#business')
@@ -200,19 +227,18 @@ describe('/#business', () => {
     const user = userEvent.setup()
     at('/#business')
     await fillNew(user)
-    await user.type(screen.getByLabelText('개업일 (선택)'), '2020-03-02')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(window.location.hash).toBe('#business')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^등록하기$/ })).not.toBeInTheDocument())
     const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
     expect(posts.map(([url]) => url)).toEqual([
       '/api/v1/businesses', '/api/v1/businesses/biz_09/stores', '/api/v1/businesses/biz_09/stores',
     ])
     expect(posts[1]![1].body).toBe(posts[2]![1].body)
-    expect(JSON.parse(posts[1]![1].body as string)).toEqual({ name: '로컬카페 역삼점', openedAt: '2020-03-02' })
+    expect(JSON.parse(posts[1]![1].body as string)).toEqual({ name: '로컬카페 역삼점' })
     expect(new Headers(posts[1]![1].headers).get('Idempotency-Key'))
       .toBe(new Headers(posts[2]![1].headers).get('Idempotency-Key'))
   })
@@ -223,15 +249,15 @@ describe('/#business', () => {
     const user = userEvent.setup()
     const first = at('/#business')
     await fillNew(user)
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
     await screen.findByRole('alert')
     first.unmount()
     queryClient.clear()
     at('/#business')
 
     expect(await screen.findByLabelText('가게 이름')).toHaveValue('로컬카페 역삼점')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^등록하기$/ })).not.toBeInTheDocument())
     const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
     expect(posts.map(([url]) => url)).toEqual([
       '/api/v1/businesses', '/api/v1/businesses/biz_09/stores', '/api/v1/businesses/biz_09/stores',
@@ -245,17 +271,18 @@ describe('/#business', () => {
       Response.json({ ...createdStore, businessId: 'biz_02' }), twoBusinesses())
     const user = userEvent.setup()
     at('/#business')
-    await user.click(await screen.findByRole('button', { name: /로컬카페 선릉점/ }))
+    await user.click(await screen.findByRole('radio', { name: /로컬카페 선릉점/ }))
+    await user.click(screen.getByRole('button', { name: /이 가게로 계속하기/ }))
 
     expect(await screen.findByLabelText('가게 이름')).toHaveValue('로컬카페 역삼점')
-    expect(screen.getByLabelText('업종')).toHaveValue('BAKERY')
+    expect(screen.getByRole('combobox', { name: /업종/ })).toHaveTextContent('베이커리')
     expect(screen.getByLabelText('최소 유지 희망 잔액')).toHaveValue('3,000,000')
     expect(window.location.hash).toBe('#business')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^등록하기$/ })).not.toBeInTheDocument())
     const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
     expect(posts.map(([url]) => url)).toEqual(['/api/v1/businesses/biz_02/stores'])
-    expect(JSON.parse(posts[0]![1].body as string)).toEqual({ name: '로컬카페 역삼점', openedAt: '2020-03-02' })
+    expect(JSON.parse(posts[0]![1].body as string)).toEqual({ name: '로컬카페 역삼점' })
     expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', null])
       ?.content[1]?.primaryStoreId).toBe('str_09')
   })
@@ -266,15 +293,15 @@ describe('/#business', () => {
     const user = userEvent.setup()
     const first = at('/#business')
     await fillNew(user)
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
     await screen.findByRole('alert')
     first.unmount()
     queryClient.clear()
     at('/#business')
 
     expect(await screen.findByLabelText('가게 이름')).toHaveValue('로컬카페 역삼점')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^등록하기$/ })).not.toBeInTheDocument())
     const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
     expect(posts.map(([url]) => url)).toEqual([
       '/api/v1/businesses', '/api/v1/businesses', '/api/v1/businesses/biz_09/stores',
@@ -288,12 +315,15 @@ describe('/#business', () => {
     const fetchMock = stubFetch(twoBusinesses(), new TypeError('Failed to fetch'), stores('str_02'), twoBusinesses())
     const user = userEvent.setup()
     at('/#business')
-    await user.click(await screen.findByRole('button', { name: /로컬카페 선릉점/ }))
+    await user.click(await screen.findByRole('radio', { name: /로컬카페 선릉점/ }))
+    await user.click(screen.getByRole('button', { name: /이 가게로 계속하기/ }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(window.location.hash).toBe('#business')
-    expect(screen.queryByLabelText('가게 이름')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /로컬카페 선릉점/ }))
-    await waitFor(() => expect(window.location.hash).toBe('#guide'))
+    // 실패했다고 목록을 치우지 않는다 — 같은 가게를 그 자리에서 다시 고를 수 있어야 한다.
+    expect(screen.getByRole('radiogroup', { name: '등록한 가게' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /로컬카페 선릉점/ })).toBeChecked()
+    await user.click(screen.getByRole('button', { name: /이 가게로 계속하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#connect'))
     expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')).toHaveLength(0)
   })
 
@@ -305,7 +335,7 @@ describe('/#business', () => {
     await waitFor(() => expect(screen.getByLabelText('가게 이름')).toBeInTheDocument())
     await user.type(screen.getByLabelText('가게 이름'), '로컬카페 역삼점')
     await user.type(screen.getByLabelText('최소 유지 희망 잔액'), '삼백만')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('숫자로 적어주세요')
     // 목록 조회 한 번뿐 — 생성 요청은 나가지 않았다.
@@ -324,23 +354,36 @@ describe('/#business', () => {
     await waitFor(() => expect(screen.getByLabelText('가게 이름')).toBeInTheDocument())
     await user.type(screen.getByLabelText('가게 이름'), 'x')
     await user.type(screen.getByLabelText('최소 유지 희망 잔액'), '3000000')
-    await user.click(screen.getByRole('button', { name: /등록하고 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: /^등록하기$/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('1~50자로 적어주세요.')
     expect(window.location.hash).toBe('#business')
     expect(useSelectedBusiness.getState().businessId).toBeNull()
   })
 
-  it('목록이 있어도 새 가게 등록으로 넘어갈 수 있다', async () => {
+  it('목록이 있으면 입력란은 접혀 있고 새 가게 등록하기를 눌러야 펼쳐진다', async () => {
     stubFetch(twoBusinesses())
     const user = userEvent.setup()
     at('/#business')
 
-    await waitFor(() => expect(screen.getByText('로컬카페 역삼점')).toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: '새 가게를 등록할게요' }))
+    await screen.findByRole('radio', { name: /로컬카페 역삼점/ })
+    const list = within(screen.getByRole('radiogroup', { name: '등록한 가게' }))
+    expect(list.getByRole('radio', { name: /로컬카페 역삼점/ })).toBeInTheDocument()
 
-    expect(screen.getByText('가게를 등록해 주세요')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '이미 등록한 가게 고르기' }))
-    expect(screen.getByText('로컬카페 역삼점')).toBeInTheDocument()
+    const toggle = screen.getByRole('button', { name: /새 가게 등록하기/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('가게 이름')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^등록하기$/ })).toBeInTheDocument()
+  })
+
+  it('고를 가게가 없으면 입력란을 처음부터 펼쳐 둔다', async () => {
+    stubFetch(empty())
+    at('/#business')
+
+    // 목록 응답이 비어 있다는 것을 안 뒤에 펼친다.
+    await waitFor(() => expect(screen.getByRole('button', { name: /새 가게 등록하기/ }))
+      .toHaveAttribute('aria-expanded', 'true'))
   })
 })

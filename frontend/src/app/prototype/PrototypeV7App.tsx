@@ -156,11 +156,11 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     /* FE-023 — 이메일 가입은 폼 안에서 본인인증을 마친다 (AUTH-15·16). 소셜 첫 로그인은 #verify 다 —
        그 버튼 연결은 FE-001-2 다 */
-    if (view === 'signup') return <prototypeWindow.SignupScreen socialNotice={socialNotice} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
-    if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
-    /* FE-001-3 — 연결할 가게를 먼저 정한다. 가게가 없으면 그 뒤 '연결 안내'가 성립하지 않는다 */
-    if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;
-    if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
+    if (view === 'signup') return <prototypeWindow.SignupScreen socialNotice={socialNotice} onNext={() => setView('guide')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('guide')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    /* 무엇을 해주는 서비스인지 먼저 보여주고(guide), 그다음 가게를 정하고(business), 자료를 연결한다(connect) */
+    if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('connect')} />;
+    if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
       live={live} stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;

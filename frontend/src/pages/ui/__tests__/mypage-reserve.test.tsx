@@ -139,6 +139,7 @@ describe('437 / FE-022-1 최소 유지 잔액 실제 연결', () => {
     const add = screen.getByRole('button', { name: '가게 추가' })
     expect(add).toBeEnabled()
     await userEvent.click(add)
-    expect(await screen.findByRole('button', { name: '새 가게를 등록할게요' })).toBeInTheDocument()
+    // 등록할 가게가 이미 있으면 입력란은 모달로 열린다 — 그 문이 있는지만 본다.
+    expect(await screen.findByRole('button', { name: /새 가게 등록하기/ })).toBeInTheDocument()
   })
 })

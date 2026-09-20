@@ -110,7 +110,7 @@ describe('카카오 로그인 → PortOne 본인인증', () => {
 
     atCallback('?code=AC_1&state=st-1')
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
   })
 
   it('AUTH-04 요청 본문이 계약대로 나간다', async () => {

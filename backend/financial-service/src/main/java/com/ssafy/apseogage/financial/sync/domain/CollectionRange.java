@@ -1,6 +1,8 @@
 package com.ssafy.apseogage.financial.sync.domain;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Objects;
 
 /**
@@ -58,6 +60,28 @@ public record CollectionRange(LocalDate from, LocalDate to) {
 	public static CollectionRange initial(LocalDate baseDate) {
 		Objects.requireNonNull(baseDate, "baseDate");
 		return new CollectionRange(baseDate.minusMonths(MAX_MONTHS), baseDate);
+	}
+
+	/**
+	 * 저장된 구간 끝에서 <b>확보한 마지막 날</b>을 얻는다 (S15P21A308-472).
+	 *
+	 * <p>{@code sync_job.range_end_at} 과 {@code data_source.collection_end_at} 은 구간 끝을
+	 * <b>exclusive</b> 로 담는다 — {@code SyncJobWriteEntity.endOfDay()} 가 "그 날 + 1일 0시" 를
+	 * 넣는다. 반면 이 레코드의 {@code to} 와 화면의 {@code collectedTo} 는 <b>inclusive</b> 인
+	 * "마지막 날" 이다. 두 뜻이 다른데 값을 그대로 옮기면 하루가 밀린다.
+	 *
+	 * <p>밀린 하루는 조용히 끝나지 않는다. 증분 수집이 {@link #incremental} 의 미래 지점 방어에
+	 * 걸려 {@code 400} 이 되고, 수집이 성공할 때마다 끝이 다시 하루 앞서므로 <b>영구히 반복</b>된다.
+	 *
+	 * <p>1나노를 빼서 경계를 되돌린다. 대출처럼 끝이 하루 중 시각인 값({@code recordLoanCollection}
+	 * 은 {@code now} 를 넣는다)에서는 날짜가 바뀌지 않는다 — 이 환원은 경계에만 작용한다.
+	 *
+	 * @param collectionEndAt 저장된 구간 끝. {@code null} 이면 {@code null}
+	 * @param zone 날짜를 세는 기준 시간대
+	 */
+	public static LocalDate lastCollectedDate(Instant collectionEndAt, ZoneId zone) {
+		Objects.requireNonNull(zone, "zone");
+		return collectionEndAt == null ? null : collectionEndAt.minusNanos(1).atZone(zone).toLocalDate();
 	}
 
 	/**
