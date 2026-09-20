@@ -237,3 +237,22 @@ it('allows correcting an explicitly wrong source after a definitive rejection wi
   expect(new Headers(reconnects[0]![1].headers).get('Idempotency-Key')).not.toBe(new Headers(reconnects[1]![1].headers).get('Idempotency-Key'))
   expect(JSON.parse(reconnects[1]![1].body).ownershipVerificationId).toBe(av)
 })
+
+it('등록된 계좌 수집 상태 확인은 수집까지 바로 잇는다 — "다시 시도" 화면을 거치지 않는다', async () => {
+  const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked, collectedTo: '2026-09-20' }
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+    // 돌고 있는 Job 이 없다 — 예전에는 여기서 멈추고 사용자가 버튼을 한 번 더 눌러야 했다.
+    if (url.endsWith('/' + ds)) return ok({ ...source, recentSyncJobs: [] })
+    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' })
+    return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 4, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 4 }] })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
+
+  await screen.findByRole('button', { name: '연결한 계좌로 계속하기' })
+  expect(screen.queryByRole('button', { name: /수집 다시 시도/ })).not.toBeInTheDocument()
+  expect(screen.queryByText(/아직 가져오지 못했어요/)).not.toBeInTheDocument()
+})
