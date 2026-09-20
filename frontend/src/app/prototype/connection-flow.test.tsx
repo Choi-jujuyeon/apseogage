@@ -322,7 +322,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     render(<PrototypeV7App />)
     expect(await screen.findByRole('checkbox', { name: /실제조회은행/ })).toBeInTheDocument()
     expect(screen.queryByText(/8,320,000|24,000,000|2026.08.28 14:04/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /1원 인증 시작/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /계좌 확인 시작/ })).toBeDisabled()
   })
   it('금융 기술 정보 대신 조회 목적과 최대 3년 수집을 안내한다', () => {
     window.location.hash = 'connect-fin'

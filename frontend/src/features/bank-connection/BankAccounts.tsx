@@ -139,32 +139,51 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       if (alive.current) { setPending(result); setRestartable(false) }
     })
   }
+  /**
+   * 소유 확인을 마치면 연결과 수집은 사용자가 거절할 이유가 없는 동작이다. 버튼을 세 번 더
+   * 누르게 하지 않고 한 번에 잇는다. 멱등키가 동작별로 있어 이어 불러도 중복 요청이 아니다.
+   *
+   * 중간에 실패하면 이어가지 않는다 — 아래 버튼이 다시 나타나 사용자가 판단한다.
+   */
+  async function connectVerified(verificationId: string) {
+    const raw = keys.current.reconnectId
+      ? await post(`/data-sources/${keys.current.reconnectId}/reconnect`, { adapterMode: 'REAL', ownershipVerificationId: verificationId }, 'connect')
+      : await post('/data-sources', { type: 'BANK_ACCOUNT', adapterMode: 'REAL', provider: 'SSAFY_FINANCE', ownershipVerificationId: verificationId }, 'connect')
+    const result = (keys.current.reconnectId ? connectedSchema.extend({ nextAction: z.literal('START_INCREMENTAL_SYNC') }) : connectedSchema).parse(raw)
+    if (keys.current.reconnectId && result.dataSourceId !== keys.current.reconnectId) throw new Error('Unexpected reconnect source')
+    if (!alive.current) return null
+    setSourceId(result.dataSourceId)
+    return result.dataSourceId
+  }
+  async function startSync(dataSourceId: string) {
+    keys.current.syncType ??= existing?.collectedTo ? 'INCREMENTAL' : 'INITIAL'
+    const result = acceptanceSchema.parse(await post('/sync-jobs', { syncType: keys.current.syncType, dataSourceIds: [dataSourceId] }, 'sync'))
+    if (alive.current) setJobId(result.jobId)
+  }
   function verify() {
     if (!pending || !code.trim()) return
+    const verification = pending
     void run(async () => {
-      const result = verifiedSchema.parse(await post(`/bank-account-verifications/${pending.verificationId}/verify`, { verificationCode: code.trim() }))
-      if (result.verificationId !== pending.verificationId) throw new Error('Unexpected verification')
-      if (alive.current) { setVerified(true); setCode('') }
+      const result = verifiedSchema.parse(await post(`/bank-account-verifications/${verification.verificationId}/verify`, { verificationCode: code.trim() }))
+      if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
+      if (!alive.current) return
+      setVerified(true); setCode('')
+      const dataSourceId = await connectVerified(verification.verificationId)
+      if (dataSourceId) await startSync(dataSourceId)
     })
   }
   function connect() {
     if (!pending || !verified) return
+    const verificationId = pending.verificationId
     void run(async () => {
-      const raw = keys.current.reconnectId
-        ? await post(`/data-sources/${keys.current.reconnectId}/reconnect`, { adapterMode: 'REAL', ownershipVerificationId: pending.verificationId }, 'connect')
-        : await post('/data-sources', { type: 'BANK_ACCOUNT', adapterMode: 'REAL', provider: 'SSAFY_FINANCE', ownershipVerificationId: pending.verificationId }, 'connect')
-      const result = (keys.current.reconnectId ? connectedSchema.extend({ nextAction: z.literal('START_INCREMENTAL_SYNC') }) : connectedSchema).parse(raw)
-      if (keys.current.reconnectId && result.dataSourceId !== keys.current.reconnectId) throw new Error('Unexpected reconnect source')
-      if (alive.current) setSourceId(result.dataSourceId)
+      const dataSourceId = await connectVerified(verificationId)
+      if (dataSourceId) await startSync(dataSourceId)
     })
   }
   function sync() {
     if (!sourceId) return
-    void run(async () => {
-      keys.current.syncType ??= existing?.collectedTo ? 'INCREMENTAL' : 'INITIAL'
-      const result = acceptanceSchema.parse(await post('/sync-jobs', { syncType: keys.current.syncType, dataSourceIds: [sourceId] }, 'sync'))
-      if (alive.current) setJobId(result.jobId)
-    })
+    const dataSourceId = sourceId
+    void run(async () => { await startSync(dataSourceId) })
   }
   function resume() {
     if (!existing) return
@@ -219,8 +238,9 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       <span className={styles.name}>{a.bankName} {a.accountNumberMasked}{a.connected ? ' · 이미 등록됨' : ''}</span>
       <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
     </label>)}
-    {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>계좌 다시 조회</button> : null}
-    {active ? <span className={styles.caption}>확인할 계좌: {active.bankName} {active.accountNumberMasked}</span> : null}
+    {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>
+      <span aria-hidden="true">↻</span> 실시간 계좌 정보 받아오기
+    </button> : null}
     {error ? <p role="alert">{error}</p> : null}
     {reconnectSourceId && loaded && !existing ? <p role="alert">재연결할 기존 계좌를 확인할 수 없어요. 마이페이지에서 다시 확인해 주세요.</p> : null}
     {reconnectSourceId && existing && !needsReconnect && !canResume ? <p role="status">아직 연결 처리 중이거나 재연결할 수 없는 상태예요. 마이페이지에서 상태를 다시 확인해 주세요.</p> : null}
@@ -240,14 +260,13 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     {restartable ? <button className={styles.secondary} disabled={busy} onClick={restart}>계좌 소유 확인 다시 시작</button> : null}
     {!pending && !sourceId && !jobId && !allDone && canResume ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
     {!pending && !sourceId && !jobId && !allDone && !canResume ? <>
-      <p className={styles.caption}>선택한 계좌마다 1원을 입금해 소유자를 확인해요. 은행 거래내역에서 인증번호를 확인해 주세요.</p>
-      <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '선택한 계좌 1원 인증 시작'}</button>
+      <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
     </> : null}
     {pending && !verified ? <>
       <p>{pending.challengeHint}</p>
       <span className={styles.caption}>확인 기한 {new Date(pending.expiresAt).toLocaleString('ko-KR')} · 남은 횟수 {pending.attemptsRemaining}회</span>
       <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
-      <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '확인 중…' : '인증번호 확인'}</button>
+      <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>
     </> : null}
     {verified && !sourceId ? <button className={styles.primary} disabled={busy || restartable || correctingTarget} onClick={connect}>{busy ? '연결 중…' : '확인한 계좌 연결'}</button> : null}
     {sourceId && !jobId ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 시작'}</button> : null}
