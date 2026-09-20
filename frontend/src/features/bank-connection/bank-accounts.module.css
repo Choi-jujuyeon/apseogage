@@ -31,3 +31,6 @@
 
 .code { display: flex; flex-direction: column; gap: 8px; font: var(--fw-regular) 14px/1.5 var(--font-ui); }
 .code input, .code select { min-width: 0; max-width: 100%; padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--white); color: var(--text-title); }
+
+/* 수집만 남은 상태에서 "무엇을 가져오는지" 한 줄 */
+.summary { margin: 0; padding: 18px 16px; border-radius: 12px; background: var(--surface-sunken); font: var(--fw-regular) 14px/1.6 var(--font-ui); color: var(--text-body); }

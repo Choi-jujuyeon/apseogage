@@ -194,7 +194,9 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       if (!alive.current) return
       setSourceId(existing.dataSourceId)
       const running = detail.recentSyncJobs.find(j => ['QUEUED', 'RUNNING'].includes(j.status))
-      if (running) setJobId(running.jobId)
+      if (running) { setJobId(running.jobId); return }
+      // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
+      await startSync(existing.dataSourceId)
     })
   }
   const poll = useCallback(async () => {
@@ -228,11 +230,21 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     keys.current = newReceipts()
   }
 
+  /*
+    수집은 연결에 이어 자동으로 시작한다. 여기서 버튼이 보이는 것은 그 자동 시작이 **실패한**
+    경우뿐이다 — 그때만 무엇을 가져올지 한 줄로 알리고 다시 시도할 자리를 준다.
+    잠긴 체크박스 목록을 다시 그리면 "또 고르라는 건가" 로 읽히므로 목록은 감춘다.
+  */
+  const readyToCollect = !!sourceId && !jobId
+  const chosenNames = accounts.filter(a => selected.includes(a.accountId))
+    .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
+
   return <div className={styles.root}>
-    <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>
+    {readyToCollect ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
     {!loaded && busy ? <p role="status">사업장 계좌를 불러오는 중…</p> : null}
     {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
-    {accounts.map(a => <label key={a.accountId} className={styles.row}>
+    {readyToCollect ? <p className={styles.summary}>{chosenNames || '연결한 계좌'}의 거래내역을 아직 가져오지 못했어요.</p> : null}
+    {readyToCollect ? null : accounts.map(a => <label key={a.accountId} className={styles.row}>
       <input type="checkbox" aria-label={`${a.bankName} ${a.accountNumberMasked}`} checked={selected.includes(a.accountId)} disabled={busy || locked}
         onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : reconnectSourceId ? [a.accountId] : [...old, a.accountId]) }} />
       <span className={styles.name}>{a.bankName} {a.accountNumberMasked}{a.connected ? ' · 이미 등록됨' : ''}</span>
@@ -269,7 +281,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>
     </> : null}
     {verified && !sourceId ? <button className={styles.primary} disabled={busy || restartable || correctingTarget} onClick={connect}>{busy ? '연결 중…' : '확인한 계좌 연결'}</button> : null}
-    {sourceId && !jobId ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 시작'}</button> : null}
+    {readyToCollect ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 다시 시도'}</button> : null}
     {jobId ? <>
       <p role="status">{job?.status === 'FAILED' || job?.status === 'CANCELLED' ? '수집을 마치지 못했어요. 연결된 자료는 보존돼요. 마이페이지에서 연결 상태를 확인해 주세요.' : '거래내역 수집 중… 완료 상태를 확인하고 있어요.'}</p>
       <button className={styles.secondary} disabled={busy} onClick={() => void poll()}>수집 상태 다시 확인</button>
