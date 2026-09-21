@@ -6,7 +6,7 @@
 #
 # 사용:
 #   bash infra/deploy.sh              # HEAD 의 short SHA 를 배포
-#   bash infra/deploy.sh 601b345      # 특정 태그 배포 (수동 롤백에도 쓴다)
+#   bash infra/deploy.sh 601b345      # 보관된 태그만 재사용 (빌드 없음, 수동 롤백)
 #
 # 수동 롤백은 이 스크립트로 한다. `IMAGE_TAG=x docker compose up -d` 로 직접 하면
 # .env 는 그대로 남아 다음 `up -d` 가 옛 태그로 되돌린다 — 실제로 검증 중에 재현됐다.
@@ -99,7 +99,24 @@ fail() { echo "[$(date '+%H:%M:%S')] ERROR: $*" >&2; }
 
 # ── 배포할 버전 결정 ────────────────────────────────────────
 TARGET="${1:-$(git rev-parse --short HEAD)}"
+if [ "$#" -gt 1 ] || [[ ! "$TARGET" =~ ^[0-9a-f]{7,40}$ ]]; then
+    fail "사용법: bash infra/deploy.sh [보관된 Commit SHA]"
+    exit 1
+fi
+REUSE_IMAGES=false
+if [ "$#" -eq 1 ]; then REUSE_IMAGES=true; fi
 PREVIOUS="$(cat "$CURRENT_FILE" 2>/dev/null || echo "")"
+
+RELEASE_IMAGES=(gateway-api auth-service financial-service simulation-service notification-service ai-service frontend)
+images_available() {
+    local tag="$1" name
+    for name in "${RELEASE_IMAGES[@]}"; do
+        if ! docker image inspect "$REGISTRY_PREFIX/$name:$tag" >/dev/null 2>&1; then
+            fail "보관 이미지가 없다: $REGISTRY_PREFIX/$name:$tag — 환경과 컨테이너를 변경하지 않는다."
+            return 1
+        fi
+    done
+}
 
 log "배포 대상 : $TARGET"
 log "이전 버전 : ${PREVIOUS:-(없음 — 첫 배포)}"
@@ -191,13 +208,22 @@ check_health() {
 # 멱등하므로 확신이 없으면 그냥 돌린다. 이미 있으면 건너뛴다.
 start_version() {
     local tag="$1"
-    sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env
-    $COMPOSE up -d --remove-orphans
+    images_available "$tag" || return 1
+    if [ ! -f .env ]; then fail ".env 파일이 없다."; return 1; fi
+    if grep -q '^IMAGE_TAG=' .env; then
+        sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env || return 1
+    else
+        printf '\nIMAGE_TAG=%s\n' "$tag" >> .env || return 1
+    fi
+    IMAGE_TAG="$tag" $COMPOSE up -d --remove-orphans
 }
 
 # ── 1. 빌드 ─────────────────────────────────────────────────
-log "===== 빌드 ====="
-if ! bash infra/build-images.sh "$TARGET"; then
+log "===== 이미지 준비 ====="
+if $REUSE_IMAGES; then
+    images_available "$TARGET" || exit 1
+    log "보관 이미지 재사용 ($TARGET) — 빌드 없음"
+elif ! bash infra/build-images.sh "$TARGET"; then
     fail "빌드 실패. 배포하지 않는다 — 실행 중인 ${PREVIOUS:-현재} 버전은 그대로 유지된다."
     exit 1
 fi
