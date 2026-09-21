@@ -412,5 +412,6 @@ describe('Sync status connected display', () => {
 it.each(['QUEUED', 'FAILED', 'CANCELLED'] as const)('does not render %s as completed progress', (status) => {
   render(<SyncView state={{job: snapshot({status, steps: []})} as never} />)
   expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow', '100')
+  expect(screen.getByRole('progressbar').querySelectorAll('[data-lit]')).toHaveLength(0)
   expect(screen.queryByText('100%')).not.toBeInTheDocument()
 })
