@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SyncStatus } from '../SyncStatus'
+import { SyncStatus, SyncView } from '../SyncStatus'
 import type { JobAdapter, JobBinding, JobSnapshot } from '../model'
 import { checkedJob, JobReadError } from '../model'
 
@@ -407,4 +407,10 @@ describe('Sync status connected display', () => {
       '다시 분석 요청이 전달됐는지 확인하지 못했어요',
     )
   })
+})
+
+it.each(['QUEUED', 'FAILED', 'CANCELLED'] as const)('does not render %s as completed progress', (status) => {
+  render(<SyncView state={{job: snapshot({status, steps: []})} as never} />)
+  expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow', '100')
+  expect(screen.queryByText('100%')).not.toBeInTheDocument()
 })

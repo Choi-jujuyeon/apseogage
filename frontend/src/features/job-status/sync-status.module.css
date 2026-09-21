@@ -40,16 +40,10 @@
   font: 700 13px/1.5 var(--font-ui);
   color: var(--text-body);
 }
-/*
-  진행바. 연결 화면의 3D 장면과 같은 결로 맞춘다 — 눕힌 면 위에 막대가 놓이고,
-  채워지는 부분에 빛이 흐른다. 3px 선으로는 무엇이 얼마나 찼는지 읽히지 않았다.
-*/
 .track {
   position: relative;
-  /* 두꺼우면 덩어리로 보이고 3px 이면 선으로 보인다. 6px 에 둥근 끝이 가장 읽힌다. */
-  height: 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--brand) 12%, var(--surface-sunken));
+  height: 3px;
+  background: var(--line);
   overflow: hidden;
 }
 .progress p,
@@ -137,24 +131,9 @@
 .indeterminate {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
-  /* 어두운 잉크를 섞으면 탁해진다. 브랜드색 안에서 밝기만 옮긴다. */
-  background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 55%, var(--white)), var(--brand));
-  box-shadow: 0 0 10px -2px color-mix(in srgb, var(--brand) 60%, transparent);
-  transition: width .3s ease-out;
+  background: var(--ink-900);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
-/* 채워진 부분 위로 빛이 흘러간다 — 멈춰 있지 않다는 신호다. */
-.fill::after,
-.indeterminate::after,
-.done::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / .38) 50%, transparent 80%);
-  animation: jobSheen 1.5s linear infinite;
-}
-@keyframes jobSheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .indeterminate {
   width: 40%;
   animation: jobSweep 1.6s ease-in-out infinite;
@@ -223,75 +202,4 @@
   .stepHeading strong {
     flex-basis: 100%;
   }
-}
-
-/*
-  이미 끝난 분석의 막대. 가득 찬 채로 가만히 있으면 방금 무엇이 끝났는지 읽히지 않아,
-  들어올 때 한 번 훑고 채워진다. 반복하지 않는다 — 진행 중인 것으로 오해하지 않게.
-*/
-.done {
-  position: absolute; inset: 0; transform-origin: 0 50%;
-  background: linear-gradient(90deg, var(--ink-900), var(--brand));
-  animation: jobFillOnce .62s cubic-bezier(.22, .85, .25, 1) both;
-}
-@keyframes jobFillOnce { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { .done { animation: none; } }
-
-/*
-  끝난 막대는 빛이 한 번만 흐르고 멈춘다. 계속 흐르면 아직 돌고 있는 것으로 읽힌다.
-  움직임을 줄이라고 한 사람에게는 채워진 상태만 남긴다.
-*/
-.done::after { animation: jobSheen 1s linear 1 both; }
-@media (prefers-reduced-motion: reduce) {
-  .fill::after, .indeterminate::after, .done::after { animation: none; opacity: 0; }
-}
-/*
-  조각으로 만든 진행 막대.
-
-  한 덩어리 막대는 어디에나 있어 이 화면이 무엇을 하는지 말해 주지 않았다. 조각 24개를
-  세우고 앞에서부터 켜면 진행이 눈에 보이고, 파도가 지나가 멈춰 있지 않다는 것이 읽힌다.
-  살짝 눕혀 앞 단계의 3D 장면과 결을 맞춘다.
-
-  WebGL 없이 CSS 로 갈 수 있는 끝이다. Spline 수준은 런타임을 들여야 한다.
-*/
-.meter {
-  position: relative;
-  display: flex; flex-direction: column; align-items: center; gap: 12px;
-  padding: 8px 0 2px;
-  perspective: 620px;
-}
-.segs {
-  display: flex; align-items: flex-end; justify-content: center; gap: 5px;
-  height: 46px; width: 100%;
-  transform-style: preserve-3d; transform: rotateX(22deg);
-  animation: segsIn .8s cubic-bezier(.18, 1.25, .3, 1) both;
-}
-.seg {
-  flex: 1 1 0; max-width: 13px; height: 14px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--brand) 14%, var(--surface-sunken));
-  transform-origin: 50% 100%;
-  animation: segWave 2.2s ease-in-out infinite;
-  animation-delay: calc(var(--i) * -.085s);
-}
-/* 진행만큼 앞에서부터 불이 들어온다. 늦게 켜질수록 조금씩 밀려 한 줄로 번진다. */
-.seg[data-lit] {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 55%, var(--white)), var(--brand));
-  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--brand) 75%, transparent);
-  animation: segWave 2.2s ease-in-out infinite, segLight .52s cubic-bezier(.2, 1.5, .3, 1) both;
-  animation-delay: calc(var(--i) * -.085s), calc(var(--i) * .04s);
-}
-.meterValue {
-  font: var(--fw-bold) 20px/1 var(--font-num); color: var(--text-title);
-  animation: valueIn .45s ease-out .55s both;
-}
-
-@keyframes segsIn { from { opacity: 0; transform: rotateX(22deg) translateY(14px) scale(.9); } }
-@keyframes segWave { 0%, 100% { height: 14px; } 50% { height: 34px; } }
-@keyframes segLight { from { transform: scaleY(.25); opacity: .4; } }
-@keyframes valueIn { from { opacity: 0; transform: translateY(8px) scale(.92); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .segs, .seg, .seg[data-lit], .meterValue { animation: none; }
-  .segs { transform: none; }
 }

@@ -831,7 +831,7 @@ describe('public partial Twin', () => {
       window.history.replaceState(null, '', `/#${view}`)
       mount(<PrototypeV7App />)
       expect(
-        await screen.findByRole('heading', { name: '시뮬레이션을 준비하고 있어요' }),
+        await screen.findByText(/자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되어야/),
       ).toBeInTheDocument()
       await waitFor(() => expect(requests.some((r) => r.url.includes('/baseline?'))).toBe(true))
       expect(
