@@ -1534,6 +1534,7 @@ const LFASSET = A;
           throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
         }
         if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
+        setCardCollected(job.processedCount);
         go();
       } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
       finally { if (isCurrent()) setCardBusy(false); }
@@ -1542,6 +1543,35 @@ const LFASSET = A;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
     /* 닫은 경고는 같은 문구로 다시 세우지 않는다. 문구가 바뀌면 그것은 새 소식이다. */
     const [dismissedNotice, setDismissedNotice] = React.useState('');
+    /* 카드 수집이 끝났을 때 실제로 몇 건을 받았는지. 마지막 확인 화면이 이것을 쓴다. */
+    const [cardCollected, setCardCollected] = React.useState(null);
+
+    /*
+      마지막 확인 화면의 네 줄. 전부 앞 단계에서 실제로 한 일에서 나온다 —
+      고른 계좌·카드, 저장한 파일, 수집한 건수. 고정 문구로 채우지 않는다.
+      한 것이 없으면 "안 함" 으로 적고 연결한 것으로 세지 않는다.
+    */
+    const collectedRows = live ? picked.reduce((sum, a) => sum + (a.processedCount || 0), 0) : 0;
+    const partialAcct = live && picked.some(a => a.partial);
+    const summaryRows = [
+      pos.files.length
+        ? ['POS 매출 ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '),
+           pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 현금흐름 분석 미반영' : '저장 결과 확인 필요', true]
+        : ['POS 매출 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
+      picked.length
+        ? ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + (picked.length > 1 ? ' 외 ' + (picked.length - 1) + '개' : ''),
+           live ? collectedRows.toLocaleString('ko-KR') + '건 수집' + (partialAcct ? ' · 일부 기간만 확보' : '') : '잔액 · 거래내역', true]
+        : ['계좌 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
+      pickedCards.length
+        ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''),
+           live && cardCollected !== null ? cardCollected.toLocaleString('ko-KR') + '건 수집' : '결제 내역 · 주차별 청구서', true]
+        : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
+      files.length
+        ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '),
+           files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요', true]
+        : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
+    ];
+    const connectedCount = summaryRows.filter(row => row[3]).length;
 
     /* 시연용 예시. 실제 앱의 서비스 코드나 연결 확인 결과가 아니다. */
     const code = 'ASG-4821-K9';
@@ -2081,20 +2111,13 @@ const LFASSET = A;
                 <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)' }}>
                   {live ? '계좌의 실제 수집 결과를 확인해 주세요. 제공되지 않은 기간은 채우지 않으며 분석은 다음 단계에서 시작해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
                 </span>
+                {/* 무엇을 했는지 한 줄로 먼저 말한다 — 네 줄을 다 읽어야 알 수 있으면 요약이 아니다. */}
+                <span style={{ font: 'var(--fw-bold) 14px/1.6 var(--font-ui)', color: 'var(--text-title)' }}>
+                  4개 중 {connectedCount}개 연결{connectedCount < 4 ? ' · 건너뜀 ' + (4 - connectedCount) + '개' : ''}
+                </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {[
-                  pos.files.length
-                    ? ['POS 표준 CSV ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '), pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 외부 POS 미연결 · 현금흐름 분석 미반영' : '저장 결과 확인 필요']
-                    : ['토스 POS 연결 안내', '시연', '실제 외부 POS 연결 상태는 확인하지 않았어요', false],
-                  ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + ' 외 ' + Math.max(0, picked.length - 1) + '개', live ? (picked.length ? '수집 완료 · 부족 기간은 분석에서 확인' : '이 화면에서 확인한 연결 결과 없음') : '잔액 · 거래내역'],
-                  pickedCards.length
-                    ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''), '결제 내역 · 주차별 청구서']
-                    : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
-                  files.length
-                    ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '), files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요']
-                    : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
-                ].map(([t, v, note, included = true]) => (
+                {summaryRows.map(([t, v, note, included]) => (
                   <div key={t} style={{
                     display: 'flex', alignItems: 'center', gap: 12, padding: '15px 17px',
                     border: '1px solid var(--line)', borderRadius: 'var(--radius-md)'

@@ -972,10 +972,12 @@ describe('public partial Twin', () => {
     ).toBeInTheDocument()
     expect(requests.some((r) => r.url.endsWith('/jobs/job_old'))).toBe(false)
   })
-  it('keeps six unknown steps and no intake when no authenticated scope exists', () => {
+  // 저장된 자료 분석에는 단계별 상태가 없다. 없는 것을 "확인 전" 여섯 줄로 세우지 않는다.
+  it('로그인 전에는 단계 목록을 세우지 않고 접수도 하지 않는다', () => {
     useSession.setState({ user: null, accessToken: null })
     mount(<TwinAnalysis />)
-    expect(screen.getAllByRole('listitem')).toHaveLength(6)
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.getByText(/로그인하고 분석할 가게를 선택해 주세요/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '분석 시작' })).not.toBeInTheDocument()
     expect(requests).toHaveLength(0)
   })
