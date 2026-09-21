@@ -4119,17 +4119,17 @@ export interface components {
                 totalPages: number;
             };
         };
-        /** @description KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio. */
+        /** @description KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio. basis/targetMetric/policyVersion must all be V6 (BASELINE_REVENUE/MONTH_END_CASH_BALANCE/V6_20260908 — legacy, month-end cumulative balance) or all V7 (BASELINE_NET_CASHFLOW/MONTH_NET_CASHFLOW/V7_20260921 — current, monthly net cashflow reserve). New saves use V7. */
         CardOperatingPolicy: {
             /** @enum {string} */
             profileType: "KEEP_RESERVE" | "MAX_REVENUE";
             reserveRatio?: number | null;
             /** @enum {string} */
-            basis: "BASELINE_REVENUE";
+            basis: "BASELINE_REVENUE" | "BASELINE_NET_CASHFLOW";
             /** @enum {string} */
-            targetMetric: "MONTH_END_CASH_BALANCE";
+            targetMetric: "MONTH_END_CASH_BALANCE" | "MONTH_NET_CASHFLOW";
             /** @enum {string} */
-            policyVersion: "V6_20260908";
+            policyVersion: "V6_20260908" | "V7_20260921";
         };
         CardSource: {
             /** Format: int64 */
