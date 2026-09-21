@@ -167,7 +167,10 @@ export function SyncView({
             />
           </div>
         ) : (
-          <div className={styles.track} />
+          /* 끝난 뒤에도 한 번은 채워 보인다 — 빈 막대만 남으면 무엇이 끝난 것인지 읽히지 않는다. */
+          <div className={styles.track}>
+            <span className={styles.done} />
+          </div>
         )}
         {running && (
           <p>

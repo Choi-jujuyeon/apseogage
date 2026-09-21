@@ -202,3 +202,15 @@
     flex-basis: 100%;
   }
 }
+
+/*
+  이미 끝난 분석의 막대. 가득 찬 채로 가만히 있으면 방금 무엇이 끝났는지 읽히지 않아,
+  들어올 때 한 번 훑고 채워진다. 반복하지 않는다 — 진행 중인 것으로 오해하지 않게.
+*/
+.done {
+  position: absolute; inset: 0; transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--ink-900), var(--brand));
+  animation: jobFillOnce .62s cubic-bezier(.22, .85, .25, 1) both;
+}
+@keyframes jobFillOnce { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .done { animation: none; } }
