@@ -195,6 +195,30 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
   expect(JSON.parse(fetcher.mock.calls.find(c => (c[0] as string).endsWith('/sync-jobs'))![1].body).syncType).toBe('INCREMENTAL')
 })
 
+it('re-verifies a connected account only when the dev switch is on, and never reconnects', async () => {
+  localStorage.setItem('ag.alwaysVerifyAccount', '1')
+  try {
+    fetcher.mockImplementation(async (url: string) => {
+      if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+      const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked }
+      if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+      if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+      return ok({})
+    })
+    render(<BankAccounts onDone={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+    // 스위치가 켜지면 "수집 상태 확인" 이 아니라 소유 확인으로 간다.
+    expect(screen.queryByRole('button', { name: '등록된 계좌 수집 상태 확인' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+    expect(await screen.findByLabelText('인증번호')).toBeInTheDocument()
+    // 확인은 하되 연결을 새로 만들거나 덮어쓰지는 않는다 — 그랬다면 409 가 난다.
+    const posted = fetcher.mock.calls.filter(c => c[1]?.method === 'POST').map(c => String(c[0]))
+    expect(posted.some(u => u.endsWith('/bank-account-verifications'))).toBe(true)
+    expect(posted.some(u => u.endsWith('/data-sources') || u.endsWith('/reconnect'))).toBe(false)
+  } finally { localStorage.removeItem('ag.alwaysVerifyAccount') }
+})
+
+// 스위치가 꺼진 평소 동작. 돈을 또 움직이지 않는다는 보장이라 반드시 지킨다.
 it('resumes an accepted existing job without another ownership deposit or sync intake', async () => {
   fetcher.mockImplementation(async (url: string) => {
     if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })

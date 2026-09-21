@@ -23,6 +23,7 @@ afterEach(() => {
   useSelectedBusiness.getState().clear()
   sessionStorage.clear()
   window.location.hash = ''
+  localStorage.removeItem('ag.alwaysVerifyAccount')
 })
 beforeEach(() => {
   window.scrollTo = vi.fn()
@@ -428,6 +429,47 @@ describe('연결 시연 화면의 안내와 복귀', () => {
 
     // 오류를 보여주고 다시 시도할 자리를 준다. 조용히 멈추지 않는다.
     expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('스위치를 켜면 이미 연결된 계좌도 1원 인증을 거치되 연결을 다시 만들지는 않는다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    localStorage.setItem('ag.alwaysVerifyAccount', '1')
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://x').pathname
+      if (init?.method === 'POST') calls.push(path)
+      if (url.includes('/bank-accounts')) return Response.json({
+        accounts: [{ accountId: 'a1', bankName: '한국은행', accountNumberMasked: '0013****2095', accountType: 'CHECKING', balance: 1000012, connected: true }],
+      })
+      if (url.endsWith('/data-sources')) return Response.json({
+        sources: [{ dataSourceId: 'ds_01M2DQHG9VVM5YTAMW9M05N2NX', type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: '0013****2095', collectedTo: '2026-09-01' }],
+      })
+      if (path.endsWith('/bank-account-verifications')) return Response.json({
+        verificationId: 'av_01M2DQHG9VVM5YTAMW9M05N2NX', status: 'PENDING', challengeHint: '거래내역을 확인해 주세요',
+        challengeCode: '1234', attemptsRemaining: 5, expiresAt: '2099-01-01T00:00:00Z',
+      })
+      if (path.includes('/bank-account-verifications/') && path.endsWith('/verify')) return Response.json({
+        verificationId: 'av_01M2DQHG9VVM5YTAMW9M05N2NX', status: 'VERIFIED', usableUntil: '2099-01-01T00:00:00Z',
+      })
+      if (path.includes('/data-sources/ds_')) return Response.json({
+        dataSourceId: 'ds_01M2DQHG9VVM5YTAMW9M05N2NX', type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED',
+        accountNumberMasked: '0013****2095', collectedTo: '2026-09-01', recentSyncJobs: [],
+      })
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [], provenance: 'EDUCATIONAL_PROVIDER' })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-bank'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(await screen.findByRole('checkbox', { name: /0013\*\*\*\*2095/ }))
+    await user.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+
+    // 이미 연결된 계좌인데도 인증번호 입력이 뜬다.
+    expect(await screen.findByLabelText('인증번호')).toBeInTheDocument()
+    expect(calls.some(p => p.endsWith('/bank-account-verifications'))).toBe(true)
+    // 연결을 새로 만들거나 덮어쓰지 않는다 — 그랬다면 409 가 난다.
+    expect(calls.some(p => p.endsWith('/data-sources') || p.endsWith('/reconnect'))).toBe(false)
   })
 
   it('계좌를 여러 개 고르면 지금 확인하는 계좌를 밝힌다', async () => {

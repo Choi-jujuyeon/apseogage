@@ -80,6 +80,25 @@ export function Waiting({ label, onLeave }: { label: string; onLeave?: () => voi
   )
 }
 
+/**
+ * 개발·시연에서만 켜는 스위치. 이미 연결된 계좌도 소유 확인을 다시 거치게 한다.
+ *
+ * <p>평소에는 다시 수집할 때 1원을 또 보내지 않는다 — 돈을 움직이는 일을 사용자가
+ * 요청하지 않았는데 반복하지 않기 위한 보장이다. 그런데 소유 확인 화면을 확인하려면
+ * 연결이 없는 계좌가 필요해, 이미 연결을 끝낸 뒤에는 그 화면을 다시 볼 수 없다.
+ *
+ * <p>이 스위치는 검사를 <b>빼는</b> 것이 아니라 <b>더 거는</b> 쪽이다. 켜져 있어도
+ * 확인을 통과해야만 진행되고, 연결을 새로 만들거나 덮어쓰지 않는다. 켜면 확인할 때마다
+ * 실제로 1원이 나간다.
+ *
+ * <p>켜기: 브라우저 콘솔에서 {@code localStorage.setItem('ag.alwaysVerifyAccount', '1')}
+ * 끄기: {@code localStorage.removeItem('ag.alwaysVerifyAccount')}
+ */
+function alwaysVerifyAccount(): boolean {
+  // 저장소를 막아 둔 브라우저나 비공개 창에서는 읽기가 던진다. 그때는 꺼진 것으로 본다.
+  try { return localStorage.getItem('ag.alwaysVerifyAccount') === '1' } catch { return false }
+}
+
 /** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
 const SLOW_MS = 10_000
 
@@ -116,6 +135,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
   const needsReconnect = existing && ['FAILED', 'DISCONNECTED'].includes(existing.status)
   const canResume = existing && ['CONNECTED', 'PARTIAL'].includes(existing.status)
+  // 스위치가 켜지면 이미 연결된 계좌도 곧장 수집으로 가지 않고 소유 확인을 먼저 거친다.
+  const reverify = !!canResume && alwaysVerifyAccount()
   const ambiguous = ((active?.connected || !!reconnectSourceId) && !existing) || (!!reconnectSourceId && !needsReconnect && !canResume)
   useEffect(() => {
     savedFlow = { scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, keys: keys.current, explicitSourceId }
@@ -198,6 +219,12 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
       if (!alive.current) return
       setVerified(true); setCode('')
+      /*
+        이미 살아 있는 연결이면 소유만 다시 확인하고 수집으로 넘어간다.
+        DS-02 는 ALREADY_CONNECTED, DS-04 는 NOT_RECONNECTABLE 로 거절하므로
+        여기서 연결을 부르면 인증까지 마친 사용자가 마지막에 오류를 본다.
+      */
+      if (canResume && existing) { await resumeExisting(existing); return }
       const dataSourceId = await connectVerified(verification.verificationId)
       if (dataSourceId) await startSync(dataSourceId)
     })
@@ -215,19 +242,27 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     const dataSourceId = sourceId
     void run(async () => { await startSync(dataSourceId) })
   }
+  /**
+   * 이미 살아 있는 연결의 수집을 잇는다. 연결을 새로 만들거나 덮어쓰지 않는다.
+   *
+   * <p>`run` 밖에 두는 이유는 소유 확인을 마친 뒤에도 이어서 불러야 하기 때문이다.
+   * `run` 은 중복 실행을 막으므로 그 안에서 또 `run` 을 부르면 조용히 무시된다.
+   */
+  async function resumeExisting(source: Source) {
+    const detail = sourceSchema.extend({ recentSyncJobs: z.array(z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.string() })) }).parse(await apiFetch(`${root}/data-sources/${source.dataSourceId}`))
+    if (detail.dataSourceId !== source.dataSourceId) throw new Error('Unexpected source')
+    if (!alive.current) return
+    setSourceId(source.dataSourceId)
+    const running = detail.recentSyncJobs.find(j => ['QUEUED', 'RUNNING'].includes(j.status))
+    if (running) { setJobId(running.jobId); return }
+    // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
+    await startSync(source.dataSourceId)
+  }
   function resume() {
     if (!existing) return
+    const source = existing
     setLocked(true)
-    void run(async () => {
-      const detail = sourceSchema.extend({ recentSyncJobs: z.array(z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.string() })) }).parse(await apiFetch(`${root}/data-sources/${existing.dataSourceId}`))
-      if (detail.dataSourceId !== existing.dataSourceId) throw new Error('Unexpected source')
-      if (!alive.current) return
-      setSourceId(existing.dataSourceId)
-      const running = detail.recentSyncJobs.find(j => ['QUEUED', 'RUNNING'].includes(j.status))
-      if (running) { setJobId(running.jobId); return }
-      // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
-      await startSync(existing.dataSourceId)
-    })
+    void run(() => resumeExisting(source))
   }
   const poll = useCallback(async () => {
     if (!jobId) return
@@ -317,7 +352,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     if (!completed.length || !active || pending || sourceId || jobId || busy || error || ambiguous) return
     if (autoStarted.current.has(active.accountId)) return
     autoStarted.current.add(active.accountId)
-    if (canResume) resume()
+    // 스위치가 켜졌으면 이미 연결된 계좌도 확인부터 — 확인을 마치면 verify 가 수집으로 잇는다.
+    if (canResume && !reverify) resume()
     else start()
   })
 
@@ -370,11 +406,15 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
         {selected.length}개 중 {completed.length + 1}번째 · {active.bankName} {active.accountNumberMasked}
       </p>
     ) : null}
-    {/* 이미 소유를 확인한 계좌에는 1원을 다시 보내지 않는다. 버튼 문구가 그것을 말한다. */}
-    {!pending && !sourceId && !jobId && !allDone && canResume ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
-    {!pending && !sourceId && !jobId && !allDone && !canResume ? <>
+    {/*
+      이미 연결된 계좌든 아니든 같은 버튼이다. 소유 확인은 언제나 거치고, 확인을 마친 뒤
+      연결을 새로 만들지 수집만 이을지는 verify 가 정한다 — 사용자가 고를 일이 아니다.
+    */}
+    {!pending && !sourceId && !jobId && !allDone && canResume && !reverify
+      ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
+    {!pending && !sourceId && !jobId && !allDone && (!canResume || reverify) ? (
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
-    </> : null}
+    ) : null}
     {pending && !verified ? <>
       {/* 코드를 채워 뒀는데 "찾아서 입력하세요" 라고 하면 무엇을 하라는 건지 어긋난다. */}
       <p>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 인증번호를 넣어 뒀어요. 그대로 확인하시면 돼요.' : pending.challengeHint}</p>
