@@ -296,6 +296,9 @@ public final class OptimizationJobExecutor {
 		}
 		List<ResolvedCard> resolved = new ArrayList<>();
 		for (CardSnapshot card : cards) {
+			if (!card.eligibleForOptimization()) {
+				continue;
+			}
 			boolean autoPlaced = "AUTO_PLACED".equals(card.scheduleMode()) && !card.locked();
 			if (autoPlaced) {
 				YearMonth month = byCard.get(card.cardId());
@@ -472,6 +475,9 @@ public final class OptimizationJobExecutor {
 		Map<String, Map<YearMonth, CardMonthScore>> scoresByCard = new LinkedHashMap<>();
 
 		for (CardSnapshot card : cards) {
+			if (!card.eligibleForOptimization()) {
+				continue;
+			}
 			boolean autoPlaced = "AUTO_PLACED".equals(card.scheduleMode()) && !card.locked();
 			if (!autoPlaced) {
 				List<YearMonth> months = card.executionMonths().stream()

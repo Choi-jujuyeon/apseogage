@@ -43,7 +43,9 @@ public final class SimulationEngine {
 	 */
 	// 1.1.1 (FE-010): optimization expands the entire frozen repeated execution pattern.
 	// The same scenario/Twin previously lost every occurrence after the first in candidate evaluation.
-	public static final String ENGINE_VERSION = "1.1.1";
+	// 1.1.2 (BE-033): retain current-month scenario costs at the snapshot boundary,
+	// and exclude inactive cards consistently from optimization inputs.
+	public static final String ENGINE_VERSION = "1.1.2";
 
 	/**
 	 * 기간 전체의 현금흐름을 계산한다.
@@ -200,7 +202,7 @@ public final class SimulationEngine {
 	public DailyLedger runDaily(DailyLedgerInput input) {
 		Objects.requireNonNull(input, "input");
 
-		List<CashflowEntry> all = new ArrayList<>(input.entries());
+		List<CashflowEntry> all = normalizeCurrentMonthScenarioDates(input.entries(), input.baseDate(), input.balanceAsOf());
 		all.sort(DailyLedger.EVENT_ORDER);
 
 		PlanningPeriod period = new PlanningPeriod(input.baseDate(), PlanningPeriod.DEFAULT_DAILY_DAYS, 0);
@@ -302,6 +304,23 @@ public final class SimulationEngine {
 				riskBasis);
 	}
 
+	/** Month-only card effects are hypothetical, so they are not already in the snapshot balance. */
+	private List<CashflowEntry> normalizeCurrentMonthScenarioDates(
+			List<CashflowEntry> entries, LocalDate baseDate, LocalDate balanceAsOf) {
+		LocalDate monthStart = YearMonth.from(baseDate).atDay(1);
+		List<CashflowEntry> normalized = new ArrayList<>(entries.size());
+		for (CashflowEntry entry : entries) {
+			if (entry.origin() == CashflowEntry.Origin.SCENARIO && entry.date().equals(monthStart)
+					&& entry.date().isBefore(balanceAsOf)) {
+				normalized.add(new CashflowEntry(balanceAsOf, entry.amount(), entry.origin(),
+						entry.eventId(), entry.sourceType(), entry.label()));
+			} else {
+				normalized.add(entry);
+			}
+		}
+		return normalized;
+	}
+
 	/**
 	 * 기준월 포함 12개월 월별 원장 계산 (BE-022, Spec 2026-09-10-monthly-projection-engine).
 	 *
@@ -336,7 +355,7 @@ public final class SimulationEngine {
 	public MonthlyProjection runMonthly(MonthlyProjectionInput input) {
 		Objects.requireNonNull(input, "input");
 
-		List<CashflowEntry> all = new ArrayList<>(input.entries());
+		List<CashflowEntry> all = normalizeCurrentMonthScenarioDates(input.entries(), input.baseDate(), input.balanceAsOf());
 		all.sort(DailyLedger.EVENT_ORDER);
 
 		YearMonth baseMonth = input.baseMonth();

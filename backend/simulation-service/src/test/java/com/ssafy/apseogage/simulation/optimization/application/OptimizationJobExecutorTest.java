@@ -29,6 +29,59 @@ import org.junit.jupiter.api.Test;
 /** {@link OptimizationJobExecutor} — CardSnapshot -&gt; AutoPlacementSearch 조립 (BE-033 Spec §구현범위 1). */
 class OptimizationJobExecutorTest {
 	@Test
+	void inactiveCardsCannotChangeSearchWinnerOrReductionSpace() {
+		var active = autoPlacedCard("active", 1_000_000L, BASE_MONTH, BASE_MONTH.plusMonths(1));
+		var inactiveFixed = fixedCard("inactive-fixed", 20_000_000L, BASE_MONTH).toBuilder().enabled(false).build();
+		var inactiveAuto = autoPlacedCard("inactive-auto", 20_000_000L, BASE_MONTH,
+				BASE_MONTH.plusMonths(1), BASE_MONTH.plusMonths(2)).toBuilder().enabled(false).build();
+		var cards = List.of(active, inactiveFixed, inactiveAuto);
+		var reducer = new RecordingReducer(SearchSpaceReducer.Reduction.notApplied());
+		var result = OptimizationJobExecutor.runWithReduction(cards, baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
+				reducer, 2, 1, null, null).result();
+		assertThat(reducer.called).isFalse();
+		assertThat(result.generatedCandidates()).isEqualTo(2);
+		assertThat(result.rankedCandidates()).hasSize(2);
+		assertThat(result.rankedCandidates().getFirst().minimumCashBuffer()).isEqualTo(Money.of(9_000_000L));
+		var winner = OptimizationJobExecutor.evaluateWinner(cards,
+				List.of(new PlacementAssignment("active", BASE_MONTH)), baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null);
+		assertThat(winner.monthly().getFirst().endingBalance()).isEqualTo(Money.of(9_000_000L));
+	}
+
+	@Test
+	void currentMonthCostIsRejectedWhenMidMonthBalanceCannotCoverIt() {
+		LocalDate midMonth = BASE.withDayOfMonth(20);
+		var baseline = new MonthlyProjectionInput(1L, 1L, midMonth, midMonth,
+				Money.of(10_000_000L), Money.of(10_000_000L), Money.ZERO, Money.ZERO,
+				Money.ZERO, null, BASE_MONTH.plusMonths(11).atEndOfMonth(), "HIGH", List.of(), List.of());
+		var result = OptimizationJobExecutor.run(List.of(autoPlacedCard("cost", 12_000_000L, BASE_MONTH)),
+				baseline, keepReserve(), flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
+		assertThat(result.rankedCandidates()).isEmpty();
+	}
+
+	@Test
+	void trackBOnlyReceivesActiveCardMonthsAndScores() {
+		var active = autoPlacedCard("active", 1_000_000L, BASE_MONTH, BASE_MONTH.plusMonths(1));
+		var inactive = autoPlacedCard("inactive", 1_000_000L, BASE_MONTH).toBuilder().enabled(false).build();
+		var received = new ArrayList<SearchSpaceReducer.ReductionRequest>();
+		SearchSpaceReducer reducer = (request, listener) -> {
+			received.add(request);
+			return SearchSpaceReducer.Reduction.notApplied();
+		};
+		var result = OptimizationJobExecutor.runWithReduction(List.of(active, inactive), baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
+				reducer, 1, 1, null, null).result();
+		assertThat(received).singleElement().satisfies(request -> {
+			assertThat(request.rankedMonthsByCard()).containsOnlyKeys("active");
+			assertThat(request.scoresByCard()).containsOnlyKeys("active");
+		});
+		assertThat(result.rankedCandidates()).allSatisfy(candidate ->
+				assertThat(candidate.minimumCashBuffer()).isEqualTo(Money.of(9_000_000L)));
+	}
+
+	@Test
 	void fullRunDurationMustFitTheFrozenHorizon() {
 		var card = autoPlacedCard("duration", 1_000_000L, BASE_MONTH.plusMonths(11)).toBuilder()
 				.runDurationMonths(2).build();

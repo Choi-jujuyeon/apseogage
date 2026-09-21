@@ -60,6 +60,62 @@ class OperatingProfileServiceTest {
 	@Autowired private tools.jackson.databind.ObjectMapper mapper;
 
 	@Test
+	void onlyInactiveAutoCardsProvideNoSearchableVariable() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		cards.insert(version, frozenRateCard().toBuilder().enabled(false).status("INACTIVE").build(),
+				java.time.OffsetDateTime.now());
+		assertThatThrownBy(() -> service.evaluate(command(id, true, 1)))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.NO_SEARCHABLE_VARIABLE);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void inactiveCardsAreExcludedFromPolicyEvaluationAndSynchronousSearch(boolean autoPlace) {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		cards.insert(version, lockedCard("inactive", YearMonth.of(2026, 4)).toBuilder()
+				.enabled(false).status("INACTIVE").effects(List.of(expense(20_000_000))).build(), java.time.OffsetDateTime.now());
+		var body = service.evaluate(command(id, autoPlace, 1)).body();
+		assertThat(body.goalEvaluation().monthly().getLast().endingBalance().won()).isEqualTo(1_060_000);
+		assertThat(body.placements()).extracting(OperatingProfileService.Placement::cardId).containsExactly("card_frozen");
+	}
+
+	@Test
+	void inactiveCostIsExcludedFromAsynchronousSearchAndFinalSimulation() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		cards.insert(version, lockedCard("inactive", YearMonth.of(2026, 4)).toBuilder()
+				.enabled(false).status("INACTIVE").effects(List.of(expense(20_000_000))).build(), java.time.OffsetDateTime.now());
+		for (var type : List.of(com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
+				com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.SIMULATION)) {
+			var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+					BUSINESS_ID, STORE_ID, id, type, 1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+					UUID.randomUUID().toString(), "inactive-card", null, 7L));
+			worker.dispatch(job.jobId());
+			assertThat(jdbc.queryForObject("SELECT status FROM simulation.simulation_job WHERE public_id = ?",
+					String.class, job.jobId())).isEqualTo("SUCCEEDED");
+		}
+		String optimizationJson = jdbc.queryForObject("SELECT goal_evaluation::text FROM simulation.optimization_run", String.class);
+		assertThat(optimizationJson).as("inactive cost must not make the active placement infeasible").isNotNull();
+		var optimization = mapper.readTree(optimizationJson);
+		assertThat(optimization.at("/monthly/11/endingBalance").asLong()).isEqualTo(1_060_000);
+		assertThat(jdbc.queryForList("SELECT profile_evaluation::text FROM simulation.simulation_result", String.class))
+				.isNotEmpty().allSatisfy(json -> assertThat(mapper.readTree(json).at("/monthly/11/endingBalance").asLong())
+						.isEqualTo(1_060_000));
+	}
+
+	@Test
 	void lookupRejectsWrongStoreAndPreservesFullApprovalScheduleFromFrozenVersion() {
 		twins.entries(List.of());
 		twins.completeBaseline();

@@ -174,7 +174,8 @@ public class OperatingProfileService {
 		// 된다. 사용자가 빈 입력란 대신 금액·기간을 고치러 가게 만드는 잘못된 안내다.
 		intake.rejectIfInvalidCardInputs(version.versionId());
 
-		List<CardSnapshot> cards = new JdbcCardSnapshotRepository(dataSource).findAll(version.versionId());
+		List<CardSnapshot> cards = new JdbcCardSnapshotRepository(dataSource).findAll(version.versionId())
+				.stream().filter(CardSnapshot::eligibleForOptimization).toList();
 
 		if (!command.autoPlace()) {
 			return new Outcome(evaluateWithoutSearch(command, version, cards), null);
