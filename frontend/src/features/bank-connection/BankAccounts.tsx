@@ -63,7 +63,7 @@ function failure(error: unknown): string {
  * 기다리는 동안은 화면 하나만 남긴다. 진행 중인데 아래에 누를 것이 같이 보이면 무엇을
  * 기다리는 중인지, 눌러도 되는지가 흐려진다. 조상 transform 에 갇히지 않게 body 로 내보낸다.
  */
-function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
+export function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>

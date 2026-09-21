@@ -2,7 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
-import { BankAccounts } from '@/features/bank-connection/BankAccounts'
+import { BankAccounts, Waiting } from '@/features/bank-connection/BankAccounts'
 import { heldCardApi } from '@/features/held-cards/api'
 import { useSelectedBusiness } from '@/features/business'
 import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
@@ -1984,8 +1984,8 @@ const LFASSET = A;
               animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both'
             }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
-                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.acctPick && cardBusy ? "계좌와 카드를 가져오고 있어요" : cur.q}</span>
-                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.acctPick && cardBusy ? "고른 계좌의 소유 확인을 마쳤어요. 카드까지 이어서 가져오는 중이에요." : cur.help}</span>
+                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
+                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
               </div>
 
               {cur.codeBox ? (
@@ -2164,12 +2164,13 @@ const LFASSET = A;
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
               {/*
-                계좌가 끝나고 카드를 잇는 동안은 계좌 목록을 치운다. 그대로 두면 방금 끝낸
-                고르기 화면이 한 번 더 뜬 것처럼 보인다 — 다음 단계로 넘어가는 것은
-                카드까지 끝난 뒤이므로, 그 사이를 기다림으로 채운다.
+                계좌가 끝나고 카드를 잇는 동안도 BankAccounts 와 같은 기다림 화면을 쓴다.
+                계좌 확인 · 거래내역 · 카드는 사용자가 한 번 누른 일의 세 구간이므로,
+                생김새가 다른 로딩을 세 번 보여주면 세 가지 일이 일어난 것처럼 읽힌다.
+                덮개는 그대로 두고 문구만 바뀐다.
               */}
-              {cur.acctPick && live && cardBusy ? skeleton('카드 정보를 함께 가져오는 중', 3) : null}
-              {cur.acctPick && live && !cardBusy ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
+              {cur.acctPick && live && cardBusy ? <Waiting label="카드 정보를 가져오고 있어요" /> : null}
+              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 /*
                   계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
