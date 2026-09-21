@@ -1473,14 +1473,14 @@ const LFASSET = A;
     const [cardError, setCardError] = React.useState('');
     const [cardBusy, setCardBusy] = React.useState(false);
     const [cardReload, setCardReload] = React.useState(0);
-    const cardIntent = React.useRef({ token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false });
+    const cardIntent = React.useRef({});
     const cardEpoch = React.useRef(0);
     const cardMounted = React.useRef(false);
     React.useEffect(() => {
       cardMounted.current = true;
       const invalidateCardScope = () => {
         cardEpoch.current += 1;
-        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        cardIntent.current = {};
         setCards([]); setCardError(''); setCardBusy(false);
         setCardReload(value => value + 1);
       };
@@ -1504,7 +1504,7 @@ const LFASSET = A;
     React.useEffect(() => {
       if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
         setAccts([]); setCards([]); setCardError(''); setCardBusy(false); setConsented(false);
-        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        cardIntent.current = {};
         if (previousScope.current.businessId !== businessId) setStep(4);
       }
       previousScope.current = { businessId, cardUserId, cardAccessToken };
@@ -1520,7 +1520,10 @@ const LFASSET = A;
       setFetching(false);
     }, [step, live]);
     React.useEffect(() => {
-      if (!live || !businessId || CONNECT_STEPS[step]?.key !== 'cardpick') return;
+      // 온보딩에서는 계좌 단계에서 카드 후보도 함께 불러온다 — "한 번에 불러오기".
+      // manage(마이페이지 카드 연결)는 예전대로 카드 단계에서만 부른다.
+      const stepKey = CONNECT_STEPS[step]?.key;
+      if (!live || !businessId || !(stepKey === 'cardpick' || (!manage && stepKey === 'acctpick'))) return;
       const controller = new AbortController();
       setFetching(true); setCards([]); setCardError('');
       heldCardApi.candidates(businessId, controller.signal).then(result => {
@@ -1529,53 +1532,102 @@ const LFASSET = A;
         .finally(() => { if (!controller.signal.aborted) setFetching(false); });
       return () => controller.abort();
     }, [live, businessId, cardUserId, cardAccessToken, step, cardReload]);
+    /*
+      카드 한 장을 연결하고 거래를 수집한다. 성공하면 수집 건수를, manage 모드면 null 을 준다.
+      실패는 그대로 throw 한다 — 부른 쪽이 한 장짜리인지 여러 장짜리인지에 따라 다르게 다룬다.
+
+      멱등키는 카드마다 따로다. 여러 장을 이어 연결할 때 한 벌을 돌려쓰면 두 번째 카드가
+      첫 번째 카드의 키로 요청돼 같은 요청으로 취급된다.
+    */
+    const connectOneCard = async (chosen, isCurrent) => {
+      const intent = (cardIntent.current[chosen.selectionToken] ??= {
+        connectKey: crypto.randomUUID(), syncKey: crypto.randomUUID(), sourceId: '', retrySync: false,
+      });
+      const sourceId = intent.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, intent.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
+      if (!isCurrent()) return null;
+      intent.sourceId = sourceId;
+      if (manage) {
+        if (manage.sourceId && sourceId !== manage.sourceId) throw new Error('선택한 카드와 연결 결과가 달라요. 다시 확인해 주세요.');
+        manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
+        return null;
+      }
+      if (intent.retrySync) {
+        intent.syncKey = crypto.randomUUID();
+        intent.retrySync = false;
+      }
+      const accepted = await heldCardApi.sync(businessId, sourceId, intent.syncKey);
+      if (!isCurrent()) return null;
+      // Intake/replay reports only acceptance fields, even when its status is terminal.
+      let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+      if (!isCurrent()) return null;
+      for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!isCurrent()) return null;
+        job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+        if (!isCurrent()) return null;
+      }
+      if (!isCurrent()) return null;
+      if (job.status === 'SUCCEEDED' && job.partial) {
+        intent.retrySync = true;
+        throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
+      }
+      if (['FAILED', 'CANCELLED'].includes(job.status)) {
+        intent.retrySync = true;
+        throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
+      }
+      if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
+      return job.processedCount;
+    };
+    /** 사업장·계정이 그대로인 동안만 결과를 반영한다. 늦게 온 응답이 새 화면을 덮지 않게. */
+    const scopeGuard = () => {
+      const epoch = cardEpoch.current;
+      return () => cardMounted.current && cardEpoch.current === epoch &&
+        useSelectedBusiness.getState().businessId === businessId &&
+        (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
+    };
     const connectPickedCard = async () => {
       const chosen = pickedCards[0];
       if (!businessId || !chosen || cardBusy) return;
-      const epoch = cardEpoch.current;
-      const isCurrent = () => cardMounted.current && cardEpoch.current === epoch &&
-        useSelectedBusiness.getState().businessId === businessId &&
-        (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
-      if (cardIntent.current.token !== chosen.selectionToken) cardIntent.current = { token: chosen.selectionToken, connectKey: crypto.randomUUID(), syncKey: crypto.randomUUID(), sourceId: '', retrySync: false };
+      const isCurrent = scopeGuard();
       setCardBusy(true); setCardError('');
       try {
-        const sourceId = cardIntent.current.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, cardIntent.current.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
-        if (!isCurrent()) return;
-        cardIntent.current.sourceId = sourceId;
-        if (manage) {
-          if (manage.sourceId && sourceId !== manage.sourceId) throw new Error('선택한 카드와 연결 결과가 달라요. 다시 확인해 주세요.');
-          manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
-          return;
-        }
-        if (cardIntent.current.retrySync) {
-          cardIntent.current.syncKey = crypto.randomUUID();
-          cardIntent.current.retrySync = false;
-        }
-        const accepted = await heldCardApi.sync(businessId, sourceId, cardIntent.current.syncKey);
-        if (!isCurrent()) return;
-        // Intake/replay reports only acceptance fields, even when its status is terminal.
-        let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
-        if (!isCurrent()) return;
-        for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
-          await new Promise(resolve => setTimeout(resolve, 1000));
-          if (!isCurrent()) return;
-          job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
-          if (!isCurrent()) return;
-        }
-        if (!isCurrent()) return;
-        if (job.status === 'SUCCEEDED' && job.partial) {
-          cardIntent.current.retrySync = true;
-          throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
-        }
-        if (['FAILED', 'CANCELLED'].includes(job.status)) {
-          cardIntent.current.retrySync = true;
-          throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
-        }
-        if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
-        setCardCollected(job.processedCount);
+        const collected = await connectOneCard(chosen, isCurrent);
+        if (collected === null || !isCurrent()) return;
+        setCardCollected(collected);
         go();
       } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
       finally { if (isCurrent()) setCardBusy(false); }
+    };
+    /*
+      계좌 소유 확인을 마친 뒤 조회된 카드를 전부 잇는다. 고르는 단계를 따로 두지 않으므로
+      이 한 번의 기다림 안에서 끝난다. 한 장이 실패해도 나머지는 계속 잇고, 실패는 모아서
+      알린다 — 일부만 된 것을 "완료"로 적지 않는다 (FR-DATA-014).
+    */
+    const connectAllCards = async () => {
+      const isCurrent = scopeGuard();
+      if (!businessId || !cards.length) return true;
+      setCardBusy(true); setCardError('');
+      try {
+        let collected = 0;
+        const failed = [];
+        for (const card of cards) {
+          try {
+            const rows = await connectOneCard(card, isCurrent);
+            if (rows === null || !isCurrent()) return false;
+            collected += rows;
+          } catch (error) {
+            failed.push(`${card.issuer ?? card.issuerName} ${card.no ?? card.numberMasked}`);
+            if (!isCurrent()) return false;
+          }
+        }
+        if (!isCurrent()) return false;
+        setCardCollected(collected);
+        if (failed.length) {
+          setCardError(`카드 ${failed.length}장을 수집하지 못했어요 (${failed.join(' · ')}). 마이페이지에서 다시 수집해 주세요.`);
+          return false;
+        }
+        return true;
+      } finally { if (isCurrent()) setCardBusy(false); }
     };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
@@ -2101,7 +2153,12 @@ const LFASSET = A;
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
               {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
-                go();
+                /*
+                  계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
+                  카드 고르기 단계는 건너뛴다 — 여기서 이미 전부 이었다.
+                  실패가 있으면 건너뛰지 않고 카드 단계에 세워 사용자가 다시 수집하게 한다.
+                */
+                void connectAllCards().then(ok => setStep(ok ? step + 2 : step + 1));
               }} /> : null}
               {cur.acctPick && !live && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
               {cur.acctPick && !live && !fetching ? (
@@ -2212,7 +2269,7 @@ const LFASSET = A;
                   go();
                 }}>{fetching ? '불러오는 중…'
                   : cardBusy ? (manage ? '카드 연결을 확인하는 중…' : '카드 거래를 수집하는 중…')
-                  : cur.cardPick && cardIntent.current.retrySync ? '카드 거래 다시 수집하기'
+                  : cur.cardPick && Object.values(cardIntent.current).some(i => i.retrySync) ? '카드 거래 다시 수집하기'
                   : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
                   : cur.codeBox && pos.files.length && pos.files.every(f => f.status === 'saved') ? '저장한 POS 파일 확인 · 다음'

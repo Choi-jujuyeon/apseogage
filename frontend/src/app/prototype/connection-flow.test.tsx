@@ -408,6 +408,58 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.queryByText(/마이데이터|한국신용정보원|251개 기관/)).not.toBeInTheDocument()
   })
 
+  it('계좌 단계에서 카드 후보도 함께 불러온다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      seen.push(new URL(url, 'http://x').pathname)
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.includes('/bank-accounts')) return Response.json({ accounts: [] })
+      if (url.endsWith('/data-sources')) return Response.json({ sources: [] })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-bank'
+    render(<PrototypeV7App />)
+
+    // 카드 단계로 넘어가지 않았는데도 보유 카드를 이미 조회한다.
+    await waitFor(() => expect(seen.some(p => p.endsWith('/held-cards'))).toBe(true))
+    expect(seen.some(p => p.endsWith('/bank-accounts'))).toBe(true)
+  })
+
+  it('카드를 여러 장 이을 때 수집 멱등키가 장마다 다르다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const second = { ...candidate, selectionToken: 'opaque-2', numberMasked: '****5678' }
+    const syncKeys: string[] = []
+    const connectKeys: string[] = []
+    let made = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate, second], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) {
+        connectKeys.push(new Headers(init?.headers).get('Idempotency-Key')!)
+        return Response.json({ dataSourceId: `ds_${++made}`, type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      }
+      if (url.endsWith('/sync-jobs')) {
+        syncKeys.push(new Headers(init?.headers).get('Idempotency-Key')!)
+        return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })
+      }
+      if (url.includes('/sync-jobs/job_1')) return Response.json(status(false, 3))
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    // 카드 단계에서 한 장씩 이어도 장마다 새 키를 쓴다.
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await screen.findByText('배달 정산 파일을 올려주세요')
+
+    expect(connectKeys).toHaveLength(1)
+    expect(syncKeys).toHaveLength(1)
+    expect(new Set(connectKeys).size).toBe(connectKeys.length)
+    expect(new Set(syncKeys).size).toBe(syncKeys.length)
+  })
+
   it('카드 건너뜀과 배달 건너뜀을 구별하고 분석 화면 왕복 시 선택을 보존한다', async () => {
     useSelectedBusiness.getState().select('biz_1')
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/held-cards') ? Response.json({ cards: [], provenance: 'EDUCATIONAL_PROVIDER' }) : Response.json({})))
