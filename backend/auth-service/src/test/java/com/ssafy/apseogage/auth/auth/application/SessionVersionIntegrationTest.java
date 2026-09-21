@@ -85,6 +85,25 @@ class SessionVersionIntegrationTest {
         assertThat(version(auth.login(email, "Example!2026"))).isEqualTo(2L);
     }
 
+    @Test void repeatedLogoutThroughAuthHttpPreservesNewLoginAccessAndRefresh() throws Exception {
+        String email = "logout-replay-" + UUID.randomUUID() + "@example.com";
+        AuthenticatedSession first = auth.signup(email, "Example!2026", "owner", true);
+        var client = new RestAuthServiceClient("http://localhost:" + port);
+        String body = "{\"refreshToken\":\"" + first.refreshToken() + "\"}";
+        assertThat(client.logout("logout-first", body).status().value()).isEqualTo(204);
+        assertGateway(first, 401);
+        AuthenticatedSession next = auth.login(email, "Example!2026");
+        assertThat(version(next)).isEqualTo(1L);
+        assertGateway(next, 200);
+
+        assertThat(client.logout("logout-replay", body).status().value()).isEqualTo(204);
+
+        assertThat(states.current(next.userId().value()).sessionVersion()).isEqualTo(1L);
+        assertGateway(next, 200);
+        AuthenticatedSession rotated = sessions.rotate(next.refreshToken());
+        assertGateway(rotated, 200);
+    }
+
     @Test void existingSocialLoginIssuesTheCurrentVersion() throws Exception {
         String providerId = "social-" + UUID.randomUUID();
         var first = social.createAndOpen(com.ssafy.apseogage.auth.auth.domain.AuthProvider.KAKAO,

@@ -156,11 +156,14 @@ public class SessionService {
 		}
 		AppUser user = lockUser(userPublicId.orElseThrow());
 		Instant now = clock.instant();
-		refreshTokenRepository.findByTokenHash(tokenHash)
-				.ifPresent(token -> {
-					token.revoke(now);
-					refreshTokenRepository.save(token);
-				});
+		RefreshToken token = refreshTokenRepository.findByTokenHash(tokenHash).orElse(null);
+		// 잠금 대기 중 다른 요청이 폐기·회전했을 수 있다. 끝난 세션의 재요청은
+		// 이후 로그인한 Access Token의 버전·캐시·감사 기록을 변경하지 않는다.
+		if (token == null || token.isConsumed() || token.isExpired(now)) {
+			return;
+		}
+		token.revoke(now);
+		refreshTokenRepository.save(token);
 		// Refresh Token 만 끊으면 이미 나간 Access Token 이 만료(30분)까지 살아 있다.
 		// 버전을 올려야 Gateway 가 그 토큰을 거절한다 (FR-AUTH-003).
 		user.invalidateSessions(now);
