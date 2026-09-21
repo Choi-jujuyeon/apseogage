@@ -12,6 +12,11 @@ const scope = { businessId: 'sample-business', storeId: 'sample-store' }
 const fresh = () => ({ ...structuredClone(demoHistory), ...scope })
 
 describe('FE-015 history', () => {
+  it('does not call incomplete saved history an empty history', async () => {
+    render(<HistoryScreen {...scope} load={async () => ({ ...fresh(), plans: [], unavailablePlans: 1 })} />)
+    expect(await screen.findByText(/저장 근거를 확인할 수 없는 계획 1개/)).toBeInTheDocument()
+    expect(screen.queryByText('아직 저장한 계획이 없어요')).not.toBeInTheDocument()
+  })
   it('presents the active plan as a status badge, not a disabled change action', async () => {
     render(<HistoryScreen {...scope} load={async () => fresh()} />)
     const detail = await screen.findByRole('region', { name: '선택한 계획' })

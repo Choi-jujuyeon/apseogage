@@ -384,6 +384,28 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     // 모달은 body 로 나간다 — 컨테이너가 아니라 문서에서 찾는다.
     expect(document.querySelector("input[accept=\".csv\"]")).toBe(input)
   })
+  it('can close and reopen the POS modal without losing a selected file', async () => {
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    await user.upload(screen.getByLabelText('POS 표준 CSV 파일 선택'), new File(['rows'], 'qa.csv', { type: 'text/csv' }))
+    await user.click(screen.getByRole('button', { name: '닫기' }))
+    expect(screen.queryByRole('heading', { name: 'POS 표준 CSV 파일로 가져오기' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    expect(screen.getByText('qa.csv')).toBeInTheDocument()
+  })
+
+  it('does not present the sample merchant as connected in live mode', async () => {
+    window.location.hash = 'connect-toss'
+    render(<PrototypeV7App />)
+    expect(screen.queryByText('망원동 커피클럽')).not.toBeInTheDocument()
+    expect(screen.getByText('외부 POS는 아직 연결되지 않았어요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '이 매장으로 시작하기' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '계좌 연결로 계속하기' }))
+    expect(screen.queryByText(/망원동 커피클럽/)).not.toBeInTheDocument()
+  })
+
   it('asks for explicit valid fixture metadata before selecting a POS test file', async () => {
     window.location.hash = 'connect'
     render(<PrototypeV7App />)

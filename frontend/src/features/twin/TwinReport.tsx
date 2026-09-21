@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { ApiError } from '@/shared/api'
 import { money, twinScopeKey } from './model'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
@@ -12,6 +13,14 @@ function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
 }
 
 export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
+  if (state.error instanceof ApiError && state.error.status === 404 && state.error.body.code === 'TWIN_NOT_FOUND')
+    return (
+      <div role="status" className={styles.note}>
+        아직 생성된 분석 자료가 없어요. 자료 연결 후 분석을 시작해 주세요.{' '}
+        <a className={styles.retry} href="#connect">자료 연결·분석 준비하기</a>{' '}
+        <button className={styles.retry} onClick={state.refresh}>다시 불러오기</button>
+      </div>
+    )
   if (state.error)
     return (
       <div role="alert" className={styles.note}>

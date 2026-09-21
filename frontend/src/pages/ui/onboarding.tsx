@@ -1412,7 +1412,8 @@ const LFASSET = A;
     const [step, setStep] = React.useState(startAt);
     const baseStep = CONNECT_STEPS[step];
     const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
-      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' } : baseStep;
+      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' }
+      : live && baseStep?.detect ? { ...baseStep, q: '외부 POS는 아직 연결되지 않았어요', help: '현재는 연결 방법 안내만 제공해요. POS 표준 CSV를 저장하거나 계좌 연결로 계속할 수 있어요.', detect: null, cta: '계좌 연결로 계속하기', done: 'POS 미연결' } : baseStep;
     const [fetching, setFetching] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
@@ -1723,7 +1724,8 @@ const LFASSET = A;
               {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
-                const skipped = g === '배달' && step >= to && !files.length;
+                const skipped = (g === '배달' && step >= to && !files.length)
+                  || (live && g === 'POS' && step >= to);
                 const state = skipped ? 'todo' : step >= to ? 'done' : step >= from ? 'active' : 'todo';
                 return (
                   <div key={g} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -1849,7 +1851,7 @@ const LFASSET = A;
                     모달로 띄운다. 이 화면 안에서 펼치면 코드 안내·캡처·업로드가 한 화면에 쌓여
                     스크롤이 길어지고, 지금 할 일이 무엇인지 흐려진다.
                   */}
-                  {showPosFallback || pos.files.length ? (
+                  {showPosFallback ? (
                     <DS.Modal width={520} title="POS 표준 CSV 파일로 가져오기" onClose={() => setShowPosFallback(false)}>
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                         {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop })}
@@ -2029,6 +2031,7 @@ const LFASSET = A;
                   if (cur.acctPick && !picked.length) return;
                   if (live && cur.cardPick && pickedCards.length) { void connectPickedCard(); return; }
                   if (cur.codeBox && pos.files.some(f => f.status !== 'saved')) {
+                    setShowPosFallback(true);
                     pos.files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => pos.start(f.id));
                     return;
                   }
@@ -2058,7 +2061,7 @@ const LFASSET = A;
                     color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     font: 'var(--fw-bold) 9px/1 var(--font-ui)'
                   }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
+                  {CONNECT_STEPS.slice(0, step).map(st => live && st.detect ? '외부 POS 미연결' : st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
                 </span>
               ) : null}
               {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
