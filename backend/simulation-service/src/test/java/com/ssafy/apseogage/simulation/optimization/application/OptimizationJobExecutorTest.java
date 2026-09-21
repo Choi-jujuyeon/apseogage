@@ -411,6 +411,37 @@ class OptimizationJobExecutorTest {
 		return new PlacementAssignment("card_a", YearMonth.of(2026, month));
 	}
 
+	/**
+	 * 선정 근거는 화면에 그대로 나간다(OPT-02 {@code plans[].selectionReason}). 숫자를 V7 로
+	 * 계산해 놓고 문장만 "월말 목표"라고 하면, 통장에 2억이 있는 사장님이 "월말에 뭐가
+	 * 부족하다는 거냐"고 읽는다 — 실제로는 통장이 아니라 그 달 현금 흐름 이야기다
+	 * (2026-09-21 E2E 배치2 에서 발견).
+	 */
+	@Test
+	@DisplayName("선정 근거 문구가 정책 기준을 따라간다 — V7 은 '월 순현금 유보 목표', V6 는 '월말 목표'")
+	void selectionReasonNamesTheGoalBasisOfThePolicy() {
+		List<CardSnapshot> cards =
+				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10)));
+		KeepReserveCandidate candidate = new KeepReserveCandidate(
+				"c1", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(10)));
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 1, 1, 0, List.of(candidate), List.of(), true, List.of());
+
+		String v7Reason = OptimizationJobExecutor.selectForPersistence(
+				cards, result, baselineInput(), keepReserveV7(), flatRevenue(10_000_000L), null)
+				.getFirst().selectionReason();
+		String v6Reason = OptimizationJobExecutor.selectForPersistence(
+				cards, result, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null)
+				.getFirst().selectionReason();
+
+		assertThat(v7Reason)
+				.as("V7 은 월말 잔액이 아니라 그 달 순현금이 목표선에 못 미친 것이다")
+				.contains("월 순현금 유보 목표 미달").doesNotContain("월말 목표");
+		assertThat(v6Reason)
+				.as("V6 저장분은 옛 문구를 그대로 유지한다 — 그때의 기준이 실제로 월말 잔액이었다")
+				.contains("월말 목표 미달");
+	}
+
 	@Test
 	@DisplayName("같은 관점 안에서 순위 기준 튜플이 상위 후보와 같으면 is_duplicate=true이고 "
 			+ "GoalEvaluation을 계산하지 않는다")

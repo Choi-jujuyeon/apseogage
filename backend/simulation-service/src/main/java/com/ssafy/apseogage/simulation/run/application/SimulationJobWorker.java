@@ -709,11 +709,16 @@ public class SimulationJobWorker {
 
 		OptimizationJobExecutor.ExecutionResult executed;
 		try {
+			// 탐색에는 Job 마감이 아니라 "저장 유예를 뺀" 마감을 준다. 마감을 그대로 주면
+			// 탐색이 BEST_SO_FAR 를 들고 돌아온 순간 이미 마감이라, 바로 아래 checkpoint 가
+			// JOB_EXECUTION_TIMEOUT 으로 Job 을 죽이고 부분 결과가 통째로 버려진다
+			// (JobWorkerProperties#searchBudgetFor 주석 참조).
+			Instant searchDeadline = ctx.deadline.minus(props.optimizationPersistenceMargin());
 			// One frozen Snapshot supplies both search and subsequent winner/candidate evaluation.
 			executed = OptimizationJobExecutor.runWithReduction(
 					storedCards, projections.monthly(), policy,
 					projections.baselineRevenue(), projections.baselineOperatingExpense(),
-					input.tolerance(), ctx.deadline, clock,
+					input.tolerance(), searchDeadline, clock,
 					optimizationNMax, optimizationNFloor,
 					cancelSignal(ctx),
 					// 탐색이 시작될 때 PREPARING → CALCULATING 으로 넘긴다. 축소를 탔는지는

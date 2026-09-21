@@ -428,7 +428,8 @@ public final class OptimizationJobExecutor {
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
 			Map<YearMonth, Money> baselineOperatingExpense) {
-		List<AutoPlacementSearch.PersistableCandidate> keepReserveRows = buildKeepReserveRows(result.rankedCandidates());
+		List<AutoPlacementSearch.PersistableCandidate> keepReserveRows =
+				buildKeepReserveRows(result.rankedCandidates(), policy);
 		List<AutoPlacementSearch.PersistableCandidate> maxRevenueRows = buildMaxRevenueRows(result.rankedMaxRevenueCandidates());
 		mergeDuplicateAcrossProfiles(keepReserveRows, maxRevenueRows);
 
@@ -461,7 +462,16 @@ public final class OptimizationJobExecutor {
 				.toList();
 	}
 
-	private static List<AutoPlacementSearch.PersistableCandidate> buildKeepReserveRows(List<KeepReserveCandidate> ranked) {
+	/**
+	 * @param policy 같은 숫자라도 <b>무엇에 미달했는지</b>가 정책마다 다르다 — 문구를 거기에 맞춘다.
+	 *     V6 는 월말 누적 잔액이 목표선에 못 미친 것이고, V7 은 그 달 순현금이 못 미친 것이다.
+	 *     V7 인데 "월말 목표"라고 쓰면 통장에 2억이 있는 사장님이 "뭐가 부족하다는 거냐"고 읽는다
+	 *     (2026-09-21 E2E 배치2 에서 실제로 그 문장이 나왔다).
+	 */
+	private static List<AutoPlacementSearch.PersistableCandidate> buildKeepReserveRows(
+			List<KeepReserveCandidate> ranked, OperatingPolicy policy) {
+		boolean netCashflowGoal = policy != null && policy.isNetCashflowGoal();
+		String goalPhrase = netCashflowGoal ? "월 순현금 유보 목표" : "월말 목표";
 		List<AutoPlacementSearch.PersistableCandidate> rows = new ArrayList<>();
 		Object lastTuple = null;
 		for (int i = 0; i < ranked.size(); i++) {
@@ -473,8 +483,9 @@ public final class OptimizationJobExecutor {
 			boolean selected = rankNo == 1;
 			String reason = isDuplicate
 					? "상위 후보와 지표가 같아 중복"
-					: String.format("%s현금 부족 없이 월말 목표 미달이 가장 작음 (미달 %d개월, 합계 %d원)",
-							selected ? "" : rankNo + "순위 대안 — ", c.shortfallMonthCount(), c.shortfallTotal().won());
+					: String.format("%s현금 부족 없이 %s 미달이 가장 작음 (미달 %d개월, 합계 %d원)",
+							selected ? "" : rankNo + "순위 대안 — ", goalPhrase,
+							c.shortfallMonthCount(), c.shortfallTotal().won());
 			rows.add(new AutoPlacementSearch.PersistableCandidate(
 					c.candidateId(), "KEEP_RESERVE", rankNo, isDuplicate, selected, false, reason,
 					c.assignments(), null));
