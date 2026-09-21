@@ -234,7 +234,8 @@ function HistoryContent({
         <div className="sh-empty-icon" aria-hidden="true">
           ▤
         </div>
-        <h1>아직 저장한 계획이 없어요</h1>
+        <h1>{data.unavailablePlans ? '저장한 계획의 근거 확인이 필요해요' : '아직 저장한 계획이 없어요'}</h1>
+        {!!data.unavailablePlans && <p role="alert">저장 근거를 확인할 수 없는 계획 {data.unavailablePlans}개가 있어요. 기존 자료는 보존되어 있지만 결과 조회·목표 변경·재평가는 할 수 없어요.</p>}
         <p>
           카드를 배치하고 시뮬레이션을 돌린 뒤,
           <br />
@@ -278,6 +279,7 @@ function HistoryContent({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
+      {!!data.unavailablePlans && <p role="alert">저장 근거를 확인할 수 없는 계획 {data.unavailablePlans}개가 있어요. 해당 계획의 결과 조회·목표 변경·재평가는 할 수 없어요. 확인된 계획만 아래에 표시해요.</p>}
       {current && (
         <section className="sh-detail" aria-label="선택한 계획">
           <header className="sh-detail-heading">

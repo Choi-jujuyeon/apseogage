@@ -1024,9 +1024,9 @@ describe('public partial Twin', () => {
         : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
-    expect(await screen.findByText(/분석 자료를 불러오지 못했어요/)).toHaveAttribute(
+    expect(await screen.findByText(/아직 생성된 분석 자료가 없어요/)).toHaveAttribute(
       'role',
-      'alert',
+      'status',
     )
     fireEvent.click(screen.getByRole('button', { name: '평소와 다른 점' }))
     expect(await screen.findByText('새로 확인할 변화 알림이 0건 있어요.')).toBeInTheDocument()
