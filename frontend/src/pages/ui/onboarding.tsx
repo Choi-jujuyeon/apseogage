@@ -1531,12 +1531,44 @@ const LFASSET = A;
           throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
         }
         if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
+        setCardCollected(job.processedCount);
         go();
       } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
       finally { if (isCurrent()) setCardBusy(false); }
     };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
+    /* 닫은 경고는 같은 문구로 다시 세우지 않는다. 문구가 바뀌면 그것은 새 소식이다. */
+    const [dismissedNotice, setDismissedNotice] = React.useState('');
+    /* 카드 수집이 끝났을 때 실제로 몇 건을 받았는지. 마지막 확인 화면이 이것을 쓴다. */
+    const [cardCollected, setCardCollected] = React.useState(null);
+
+    /*
+      마지막 확인 화면의 네 줄. 전부 앞 단계에서 실제로 한 일에서 나온다 —
+      고른 계좌·카드, 저장한 파일, 수집한 건수. 고정 문구로 채우지 않는다.
+      한 것이 없으면 "안 함" 으로 적고 연결한 것으로 세지 않는다.
+    */
+    const collectedRows = live ? picked.reduce((sum, a) => sum + (a.processedCount || 0), 0) : 0;
+    const partialAcct = live && picked.some(a => a.partial);
+    const summaryRows = [
+      pos.files.length
+        ? ['POS 매출 ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '),
+           pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 현금흐름 분석 미반영' : '저장 결과 확인 필요', true]
+        : ['POS 매출 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
+      picked.length
+        ? ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + (picked.length > 1 ? ' 외 ' + (picked.length - 1) + '개' : ''),
+           live ? collectedRows.toLocaleString('ko-KR') + '건 수집' + (partialAcct ? ' · 일부 기간만 확보' : '') : '잔액 · 거래내역', true]
+        : ['계좌 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
+      pickedCards.length
+        ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''),
+           live && cardCollected !== null ? cardCollected.toLocaleString('ko-KR') + '건 수집' : '결제 내역 · 주차별 청구서', true]
+        : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
+      files.length
+        ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '),
+           files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요', true]
+        : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
+    ];
+    const connectedCount = summaryRows.filter(row => row[3]).length;
 
     /* 시연용 예시. 실제 앱의 서비스 코드나 연결 확인 결과가 아니다. */
     const code = 'ASG-4821-K9';
@@ -1551,6 +1583,12 @@ const LFASSET = A;
 
     const importUpload = ({ importer, inputLabel, accept, hint, empty, fileRef, drop, setDrop }) => {
       const busy = importer.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
+      /*
+        파일을 저장할 수 없는 상태는 회색 한 줄로 흘려보내면 못 보고 계속 올리려 한다.
+        막는 조건일 때만 모달로 세운다. 닫으면 같은 문구로는 다시 뜨지 않는다.
+      */
+      const blocked = !importer.ready && !!importer.notice;
+      const warn = blocked && dismissedNotice !== importer.notice;
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {importer === pos ? <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1594,10 +1632,23 @@ const LFASSET = A;
             <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
           </button>
           <span role="status" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            {importer.notice}
-            {!importer.ready ? <button type="button" onClick={importer.recheck} style={{ marginLeft: 8 }}>매장 다시 확인</button> : null}
+            {blocked ? null : importer.notice}
             {importer.files.some(f => f.jobId || f.key) ? <span style={{ display: 'block' }}>목록에서 해제해도 이미 접수된 저장은 취소되지 않아요.</span> : null}
           </span>
+          {warn ? (
+            <DS.Modal width={420} title="아직 파일을 저장할 수 없어요" onClose={() => setDismissedNotice(importer.notice)}
+              icon={<span aria-hidden="true" style={{
+                width: 22, height: 22, flex: '0 0 auto', borderRadius: 11, background: 'var(--warn-text)',
+                color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                font: 'var(--fw-bold) 13px/1 var(--font-ui)'
+              }}>!</span>}
+              footer={<button type="button" style={authPrimary(false)}
+                onClick={() => { setDismissedNotice(importer.notice); importer.recheck(); }}>매장 다시 확인</button>}>
+              <span role="alert" style={{ display: 'block', font: 'var(--fw-regular) 14px/1.7 var(--font-ui)', color: 'var(--text-body)' }}>
+                {importer.notice}
+              </span>
+            </DS.Modal>
+          ) : null}
           {importer.files.length ? (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {importer.files.map((f, k) => (
@@ -1975,33 +2026,20 @@ const LFASSET = A;
                     <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>{live ? '교육용 금융망 자료' : '2026.08.28 14:05 조회'}</span>
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {/* 계좌 고르기와 같은 줄 모양이다 — 같은 일을 하는 자리가 다르게 생기면 다시 배워야 한다. */}
                     {cards.map((c2, k) => (
-                      <button type="button" key={c2.issuer + c2.no} onClick={() => toggleCard(k)} style={{
-                        all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
+                      <label key={c2.issuer + c2.no} style={{
+                        cursor: 'pointer', boxSizing: 'border-box',
                         display: 'flex', alignItems: 'center', gap: 12, padding: '20px 2px',
-                        borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)'),
-                        opacity: c2.on ? 1 : 0.45, transition: 'opacity .16s'
+                        borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)')
                       }}>
-                        <span style={{
-                          width: 34, height: 22, flex: '0 0 auto', borderRadius: 3,
-                          border: '1px solid ' + (c2.on ? 'var(--ink-900)' : 'var(--line-strong)'),
-                          background: c2.on ? 'var(--ink-900)' : 'var(--white)',
-                          display: 'flex', alignItems: 'flex-end', padding: 3, boxSizing: 'border-box'
-                        }}>
-                          <span style={{ width: 10, height: 6, borderRadius: 1, background: c2.on ? 'var(--white)' : 'var(--line-strong)' }} />
-                        </span>
+                        <input type="checkbox" aria-label={c2.issuer + ' ' + c2.no} checked={c2.on}
+                          onChange={() => toggleCard(k)}
+                          style={{ width: 18, height: 18, flexShrink: 0, accentColor: 'var(--brand)' }} />
                         <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>
                           {c2.issuer} {c2.no}
                         </span>
-                        <span style={{
-                          width: 38, height: 22, flex: '0 0 auto', borderRadius: 'var(--radius-pill)',
-                          background: c2.on ? 'var(--decision-dot)' : 'var(--line)',
-                          display: 'flex', alignItems: 'center', padding: 2, boxSizing: 'border-box',
-                          justifyContent: c2.on ? 'flex-end' : 'flex-start', transition: 'background .16s'
-                        }}>
-                          <span style={{ width: 18, height: 18, borderRadius: 9, background: 'var(--white)' }} />
-                        </span>
-                      </button>
+                      </label>
                     ))}
                     <span style={{ borderTop: '1px solid var(--line)' }} />
                   </div>
@@ -2072,20 +2110,13 @@ const LFASSET = A;
                 <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)' }}>
                   {live ? '계좌의 실제 수집 결과를 확인해 주세요. 제공되지 않은 기간은 채우지 않으며 분석은 다음 단계에서 시작해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
                 </span>
+                {/* 무엇을 했는지 한 줄로 먼저 말한다 — 네 줄을 다 읽어야 알 수 있으면 요약이 아니다. */}
+                <span style={{ font: 'var(--fw-bold) 14px/1.6 var(--font-ui)', color: 'var(--text-title)' }}>
+                  4개 중 {connectedCount}개 연결{connectedCount < 4 ? ' · 건너뜀 ' + (4 - connectedCount) + '개' : ''}
+                </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {[
-                  pos.files.length
-                    ? ['POS 표준 CSV ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '), pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 외부 POS 미연결 · 현금흐름 분석 미반영' : '저장 결과 확인 필요']
-                    : ['토스 POS 연결 안내', '시연', '실제 외부 POS 연결 상태는 확인하지 않았어요', false],
-                  ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + ' 외 ' + Math.max(0, picked.length - 1) + '개', live ? (picked.length ? '수집 완료 · 부족 기간은 분석에서 확인' : '이 화면에서 확인한 연결 결과 없음') : '잔액 · 거래내역'],
-                  pickedCards.length
-                    ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''), '결제 내역 · 주차별 청구서']
-                    : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
-                  files.length
-                    ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '), files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요']
-                    : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
-                ].map(([t, v, note, included = true]) => (
+                {summaryRows.map(([t, v, note, included]) => (
                   <div key={t} style={{
                     display: 'flex', alignItems: 'center', gap: 12, padding: '15px 17px',
                     border: '1px solid var(--line)', borderRadius: 'var(--radius-md)'

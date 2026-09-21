@@ -43,7 +43,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('일부')
     expect(screen.getByRole('alert')).toHaveTextContent(`${rows}건`)
@@ -67,7 +67,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('일부')
     expect(statusReads).toBe(1)
@@ -87,7 +87,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('실패')
     expect(keys).toHaveLength(1)
@@ -110,7 +110,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     vi.useFakeTimers()
     try {
       fireEvent.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
@@ -136,7 +136,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     }))
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
-    expect(await screen.findByRole('button', { name: /교육카드.*1234/ })).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: /교육카드.*1234/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /신한카드.*3391/ })).not.toBeInTheDocument()
   })
   it('live card continues only after connect and INITIAL sync succeeds', async () => {
@@ -155,7 +155,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await waitFor(() => expect(requests.some(url => url.endsWith('/sync-jobs'))).toBe(true))
     expect(screen.getByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
@@ -182,7 +182,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
@@ -204,7 +204,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await waitFor(() => expect(requests.some(url => url.endsWith('/held-card-connections'))).toBe(true))
     await act(async () => { useSelectedBusiness.getState().select('biz_B') })
@@ -238,15 +238,15 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /이전카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /이전카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await waitFor(() => expect(connectKeys).toHaveLength(1))
     await act(async () => { useSelectedBusiness.getState().select('biz_B'); useSelectedBusiness.getState().select('biz_A') })
-    expect(await screen.findByRole('button', { name: /새카드.*1234/ })).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: /새카드.*1234/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /카드 없이 넘어가기/ })).toBeEnabled()
     await act(async () => { finishOld(Response.json({ dataSourceId: 'ds_old', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
     expect(syncBodies).toHaveLength(0)
-    await user.click(screen.getByRole('button', { name: /새카드.*1234/ }))
+    await user.click(screen.getByRole('checkbox', { name: /새카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await waitFor(() => expect(syncBodies).toHaveLength(1))
     expect(syncBodies[0]).toBe(JSON.stringify({ syncType: 'INITIAL', dataSourceIds: ['ds_new'] }))
@@ -273,7 +273,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /이전카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /이전카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await act(async () => {
       signIn('usr_B'); signIn('usr_A')
@@ -281,7 +281,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
       // Restore validated membership in this same batched transition.
       useSelectedBusiness.getState().select('biz_A')
     })
-    expect(await screen.findByRole('button', { name: /새카드.*1234/ })).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: /새카드.*1234/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /카드 없이 넘어가기/ })).toBeEnabled()
     await act(async () => { finishOld(Response.json({ dataSourceId: 'ds_old', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
     expect(syncBodies).toHaveLength(0)
@@ -300,7 +300,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     window.location.hash = 'connect-card'
     render(<PrototypeV7App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /교육카드.*1234/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await waitFor(() => expect(screen.getByRole('button', { name: /카드 거래를 수집하는 중/ })).toBeDisabled())
     await act(async () => { useSelectedBusiness.getState().select('biz_B') })
@@ -461,4 +461,18 @@ describe('연결 시연 화면의 안내와 복귀', () => {
       ),
     ).toBeInTheDocument()
   })
+})
+
+it('파일을 저장할 수 없는 상태는 회색 한 줄이 아니라 경고 모달로 세운다', async () => {
+  window.location.hash = 'connect-delivery'
+  const user = userEvent.setup()
+  render(<PrototypeV7App />)
+
+  expect(await screen.findByRole('heading', { name: '아직 파일을 저장할 수 없어요' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(/매장/)
+  expect(screen.getByRole('button', { name: '매장 다시 확인' })).toBeEnabled()
+
+  // 닫으면 같은 문구로는 다시 세우지 않는다.
+  await user.click(screen.getByRole('button', { name: '닫기' }))
+  expect(screen.queryByRole('heading', { name: '아직 파일을 저장할 수 없어요' })).not.toBeInTheDocument()
 })

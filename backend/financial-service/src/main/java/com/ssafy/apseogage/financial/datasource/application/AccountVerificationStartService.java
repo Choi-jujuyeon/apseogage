@@ -10,14 +10,20 @@ import com.ssafy.apseogage.financial.datasource.domain.VerificationPolicy;
 import com.ssafy.apseogage.financial.datasource.domain.VerificationState;
 import com.ssafy.apseogage.financial.datasource.infrastructure.AccountVerificationEntity;
 import com.ssafy.apseogage.financial.datasource.infrastructure.AccountVerificationRepository;
+import com.ssafy.apseogage.financial.integration.domain.Direction;
 import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction;
 import com.ssafy.apseogage.financial.integration.domain.OwnershipAuthText;
 import com.ssafy.apseogage.financial.integration.domain.OwnershipVerification;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +58,17 @@ public class AccountVerificationStartService {
 
 	/** 멱등 키 네임스페이스. DS-02({@code ds-connect})·DS-04 와 섞이지 않게 한다. */
 	static final String OPERATION = "av-start";
+
+	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+	/**
+	 * 1원 입금이 거래내역에 나타나기를 기다리는 한도.
+	 *
+	 * <p>ponytail: 짧은 폴링이다. 입금 반영이 이보다 늦으면 코드 없이 응답하고 사용자가
+	 * 직접 입력한다 — 응답을 더 붙잡느니 빈칸이 낫다.
+	 */
+	private static final int CODE_LOOKUP_ATTEMPTS = 3;
+	private static final Duration CODE_LOOKUP_INTERVAL = Duration.ofMillis(700);
 
 	private final ProviderAccountLocator locator;
 	private final AccountVerificationRepository verifications;
@@ -117,7 +134,7 @@ public class AccountVerificationStartService {
 					account.accountIdentityHash(), now);
 			if (restorable.isPresent()) {
 				// 계약: 같은 범위의 유효한 PENDING 은 새 1원 인증을 만들지 않는다.
-				return view(restorable.get(), command.provider(), account, false);
+				return view(restorable.get(), command.provider(), account, false, null);
 			}
 
 			// Redis/member lookup can fail without any deposit. Resolve before committing PENDING.
@@ -129,7 +146,8 @@ public class AccountVerificationStartService {
 
 			// 시작을 하나 더 썼다. 캐시를 버려 다음 판정이 DB 를 다시 세게 한다.
 			quota.invalidate(command.businessId());
-			return view(saved, command.provider(), account, true);
+			return view(saved, command.provider(), account, true,
+					readChallengeCode(port, command, credential, account));
 		}
 		finally {
 			startLock.release(command.businessId(), account.accountIdentityHash(), lockToken);
@@ -164,6 +182,67 @@ public class AccountVerificationStartService {
 		}
 	}
 
+	/**
+	 * 방금 보낸 1원의 적요에서 인증 코드를 읽는다.
+	 *
+	 * <p>SSAFY 명세가 가리키는 바로 그 경로다 — {@code checkAuthCode}(ACCOUNT_AUTH_02) 설명에
+	 * "계좌거래내역조회에서 인증코드를 확인할 수 있습니다" 라고 적혀 있다.
+	 * {@code openAccountAuth} 응답에는 코드가 없고 {@code transactionUniqueNo} 뿐이다.
+	 *
+	 * <p><b>이 값은 소유를 증명하지 않는다.</b> 우리가 읽어서 채워 주는 순간, 사용자만 할 수
+	 * 있는 일이 아니게 된다. 단계를 남길지 없앨지는 S15P21A308-471 에서 정한다.
+	 *
+	 * <p>무엇이 잘못돼도 시작을 실패시키지 않는다. 1원은 이미 나갔고, 코드가 없으면
+	 * 사용자가 거래내역을 직접 보고 입력하면 된다 — 그것이 원래 절차다.
+	 *
+	 * <p>코드는 로그에 남기지 않는다.
+	 */
+	private String readChallengeCode(FinancialAccountPort port, StartCommand command,
+			ProviderCredential credential, ResolvedProviderAccount account) {
+
+		LocalDate today = LocalDate.ofInstant(clock.instant(), KST);
+		for (int attempt = 1; attempt <= CODE_LOOKUP_ATTEMPTS; attempt++) {
+			try {
+				// 잘린 슬라이스라도 쓴다. 찾으려는 것은 방금 들어온 1원 한 건뿐이다.
+				String found = port
+						.fetchTransactions(command.businessId(), credential, account.account(),
+								today.minusDays(1), today)
+						.transactionsAllowingPartial().stream()
+						.filter(t -> t.direction() == Direction.IN && t.amount() == 1L)
+						.filter(t -> t.description() != null && t.description().startsWith(authText.value()))
+						.max(Comparator.comparing(NormalizedTransaction::occurredAt))
+						.map(t -> lastToken(t.description()))
+						.filter(code -> code.matches("\\d{4}"))
+						.orElse(null);
+				if (found != null) {
+					return found;
+				}
+			}
+			catch (RuntimeException e) {
+				log.info("인증 코드를 읽지 못했다. 사용자가 직접 입력한다. businessId={} why={}",
+						command.businessId(), e.getClass().getSimpleName());
+				return null;
+			}
+			if (attempt < CODE_LOOKUP_ATTEMPTS) {
+				try {
+					Thread.sleep(CODE_LOOKUP_INTERVAL.toMillis());
+				}
+				catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					return null;
+				}
+			}
+		}
+		log.info("인증 코드가 아직 거래내역에 없다. businessId={}", command.businessId());
+		return null;
+	}
+
+	/** {@code "앞서가게 1234"} 의 마지막 조각. 구분자가 없으면 문자열 전체다. */
+	private static String lastToken(String summary) {
+		String[] parts = summary.trim().split("\\s+");
+		return parts[parts.length - 1];
+	}
+
 	/** 사업장 시작 상한. 제공자를 부르기 <b>전에</b> 판정한다. */
 	private void requireStartAllowed(long businessId, Instant now) {
 		AttemptQuota current = quota.read(businessId, now);
@@ -190,11 +269,11 @@ public class AccountVerificationStartService {
 
 		ResolvedProviderAccount account = locator.byIdentityHash(
 				command.businessId(), command.provider(), found.accountIdentityHash());
-		return view(found, command.provider(), account, false);
+		return view(found, command.provider(), account, false, null);
 	}
 
 	private VerificationStartView view(AccountVerificationEntity entity, ProviderCode provider,
-			ResolvedProviderAccount account, boolean created) {
+			ResolvedProviderAccount account, boolean created, String challengeCode) {
 
 		return new VerificationStartView(
 				entity.publicId(),
@@ -206,7 +285,8 @@ public class AccountVerificationStartService {
 				entity.attemptsRemaining(),
 				entity.expiresAt(),
 				entity.createdAt(),
-				created);
+				created,
+				challengeCode);
 	}
 
 	/**

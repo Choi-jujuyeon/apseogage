@@ -88,15 +88,22 @@ export function SyncView({
   const running = job?.status === 'RUNNING' && !state?.readError
   const count = running ? job.count : null
   const percent = progressPercent(count)
+  /*
+    저장된 자료 분석(manual)에는 단계별 상태가 없다 — 서버가 주지 않는다. 예전에는 여섯 줄을
+    "확인 전" 으로 세워 뒀는데, 끝나도 그대로라 읽는 사람에게 아무것도 알려주지 않았다.
+    수집 화면에서는 단계 상태가 실제로 내려오므로 그때의 예고 목록은 그대로 둔다.
+  */
   const steps: JobStep[] =
     job?.steps ??
-    pendingSteps.map(([title, caption], i) => ({
-      id: String(i),
-      title: manual ? ['주문·결제 자료', '계좌 거래 자료', '카드 결제 자료', '거래 대사', '거래 분류', '반복 흐름'][i]! : title!,
-      caption: manual ? '이미 저장된 자료를 사용해요. 개별 수집 단계 상태는 제공되지 않아요.' : caption!,
-      status: null,
-      count: null,
-    }))
+    (manual
+      ? []
+      : pendingSteps.map(([title, caption], i) => ({
+          id: String(i),
+          title: title!,
+          caption: caption!,
+          status: null,
+          count: null,
+        })))
   const readyResult =
     job?.status === 'SUCCEEDED' &&
     !state?.readError &&
@@ -209,6 +216,7 @@ export function SyncView({
           <p>분석을 시작한 뒤 새 자료가 들어왔어요. 이번 분석은 시작할 때의 자료를 사용해요.</p>
         )}
       </div>
+      {steps.length === 0 ? null : (
       <ol className={styles.steps}>
         {steps.map((step) => (
           <li
@@ -245,6 +253,7 @@ export function SyncView({
           </li>
         ))}
       </ol>
+      )}
       {state?.readError === 'NETWORK' && (
         <button
           type="button"

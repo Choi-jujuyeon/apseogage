@@ -283,7 +283,7 @@ it('reconnects only the chosen held card and returns to MyPage before explicit c
   const group = within(await screen.findByRole('group', { name: '보유 카드' }))
   await userEvent.click(await group.findByRole('button', { name: '자세히 보기' }))
   await userEvent.click(await group.findByRole('button', { name: '다시 연결' }))
-  await userEvent.click(await screen.findByRole('button', { name: /선택카드.*1234/ }))
+  await userEvent.click(await screen.findByRole('checkbox', { name: /선택카드.*1234/ }))
   expect(screen.queryByRole('button', { name: /다른카드.*5678/ })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
   await screen.findByText('교육카드')
