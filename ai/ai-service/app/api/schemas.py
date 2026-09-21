@@ -684,3 +684,37 @@ class RecommendationResponse(Strict):
         빈 추천을 `200` 으로 돌려주면 소비자가 정상으로 오인한다.
         """
         return not self.suggestions
+
+
+GeneralCategory = Literal[
+    "SALES", "MATERIAL_COST", "PAYROLL", "FIXED_OPEX", "VARIABLE_OPEX", "FACILITY",
+    "FINANCE_COST", "TAX_ETC", "INTERNAL_TRANSFER", "OWNER_INJECTION", "OWNER_WITHDRAWAL", "UNKNOWN",
+]
+GENERAL_CLASSIFICATION_KEYWORDS = CLASSIFICATION_SAFE_KEYWORDS | frozenset({
+    "매출", "카드매출", "광고비", "수수료", "이자", "세금", "부가세", "장비", "기계",
+    "내부이체", "사업주입금", "사업주출금",
+})
+
+
+class GeneralClassificationRequest(Strict):
+    direction: Literal["IN", "OUT"]
+    memoKeywords: list[str] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def safe_keywords_only(self) -> "GeneralClassificationRequest":
+        if any(k not in GENERAL_CLASSIFICATION_KEYWORDS for k in self.memoKeywords):
+            raise ValueError("허용된 비식별 용어만 사용할 수 있습니다")
+        return self
+
+
+class GeneralClassificationResponse(Strict):
+    category: GeneralCategory
+    confidence: float = Field(strict=True, ge=0.0, le=1.0)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("분류 근거가 필요합니다")
+        return value.strip()
