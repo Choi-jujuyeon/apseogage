@@ -279,3 +279,28 @@ it('계좌를 여러 개 고르면 하나가 끝나는 대로 다음 계좌로 �
   expect(screen.queryByRole('button', { name: /계좌 확인 시작/ })).not.toBeInTheDocument()
   expect(done).not.toHaveBeenCalled()
 })
+
+it('수집이 오래 걸리면 기다리는 화면에 나가는 문이 열린다', async () => {
+  vi.useFakeTimers()
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked }
+    if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+    if (url.endsWith('/' + ds)) return ok({ ...source, recentSyncJobs: [{ jobId: job, status: 'RUNNING' }] })
+    return ok({ jobId: job, requestedJobId: job, status: 'RUNNING', partial: false, processedCount: 0, sources: [{ dataSourceId: ds, status: 'RUNNING', partial: false, processedCount: 0 }] })
+  })
+  const done = vi.fn()
+  try {
+    render(<BankAccounts onDone={done} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    fireEvent.click(screen.getByRole('checkbox', { name: /사업장은행/ }))
+    fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByText('거래내역을 가져오고 있어요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '나중에 확인할게요' })).not.toBeInTheDocument()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    fireEvent.click(screen.getByRole('button', { name: '나중에 확인할게요' }))
+    expect(done).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})

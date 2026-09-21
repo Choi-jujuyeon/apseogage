@@ -62,17 +62,25 @@ function failure(error: unknown): string {
  * 기다리는 동안은 화면 하나만 남긴다. 진행 중인데 아래에 누를 것이 같이 보이면 무엇을
  * 기다리는 중인지, 눌러도 되는지가 흐려진다. 조상 transform 에 갇히지 않게 body 로 내보낸다.
  */
-function Waiting({ label }: { label: string }) {
+function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>
         <span className={styles.spinner} aria-hidden="true" />
         <span className={styles.waitLabel}>{label}</span>
+        {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
+        {onLeave ? <>
+          <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>
+          <button type="button" className={styles.secondary} onClick={onLeave}>나중에 확인할게요</button>
+        </> : null}
       </div>
     </div>,
     document.body,
   )
 }
+
+/** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
+const SLOW_MS = 10_000
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
@@ -259,12 +267,20 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   // 부분 수집은 "어느 기간이 비었는지" 를 여기서만 말한다. 그때만 확인 화면을 남긴다.
   const partialNotice = allDone && completed.some(a => a.partial)
   const handedOff = useRef(false)
-  useEffect(() => {
-    if (!allDone || partialNotice || handedOff.current) return
+  const handOff = useCallback(() => {
+    if (handedOff.current) return
     handedOff.current = true
     savedFlow = undefined
     onDone(completed)
-  }, [allDone, partialNotice, completed, onDone])
+  }, [completed, onDone])
+  useEffect(() => { if (allDone && !partialNotice) handOff() }, [allDone, partialNotice, handOff])
+
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!collecting) { setSlow(false); return }
+    const timer = window.setTimeout(() => { if (alive.current) setSlow(true) }, SLOW_MS)
+    return () => window.clearTimeout(timer)
+  }, [collecting])
 
   /*
     여러 계좌를 골랐으면 하나가 끝나는 대로 다음 계좌로 잇는다. 사용자는 계좌를 고를 때
@@ -333,7 +349,9 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       }}>계좌 연결 상태 다시 확인</button>
     </> : null}
     {partialNotice ? completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>) : null}
-    {partialNotice ? <button className={styles.primary} onClick={() => { savedFlow = undefined; onDone(completed) }}>연결한 계좌로 계속하기</button> : null}
-    {waiting ? <Waiting label={collecting ? '거래내역을 가져오고 있어요' : '계좌 정보를 확인하고 있어요'} /> : null}
+    {partialNotice ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
+    {waiting ? <Waiting
+      label={collecting ? '거래내역을 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
+      onLeave={slow && collecting ? handOff : undefined} /> : null}
   </div>
 }
