@@ -1560,8 +1560,13 @@ const LFASSET = A;
       // Intake/replay reports only acceptance fields, even when its status is terminal.
       let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
       if (!isCurrent()) return null;
+      /*
+        고정 1초로 두면 서버가 200ms 에 끝내도 1초를 기다린다. 처음엔 촘촘히 묻고
+        길어지면 간격을 늘린다 — 20번을 다 써도 총 대기는 예전과 비슷하게 유지된다.
+      */
+      const CARD_POLL_MS = [250, 400, 700, 1_200, 2_000];
       for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise(resolve => setTimeout(resolve, CARD_POLL_MS[Math.min(i, CARD_POLL_MS.length - 1)]));
         if (!isCurrent()) return null;
         job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
         if (!isCurrent()) return null;

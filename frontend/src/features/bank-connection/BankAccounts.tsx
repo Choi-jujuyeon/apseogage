@@ -193,6 +193,14 @@ function Collapsible({ when, label, children }: { when: boolean; label: string; 
   return <details className={styles.picked}><summary>{label}</summary>{children}</details>
 }
 
+/*
+  수집 상태를 묻는 간격. 고정 2초로 두면 서버가 200ms 에 끝내도 2초를 기다린다 —
+  기다림의 대부분이 실제 수집이 아니라 다음 질문을 기다리는 시간이 된다.
+  그래서 처음엔 촘촘히 묻고, 길어지면 간격을 늘려 서버를 덜 두드린다.
+*/
+const POLL_MS = [250, 400, 700, 1_200, 2_000]
+const pollDelay = (tries: number) => POLL_MS[Math.min(tries, POLL_MS.length - 1)]!
+
 /** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
 const SLOW_MS = 10_000
 
@@ -384,7 +392,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   }, [jobId, root, active, sourceId, run, explicitSourceId])
   useEffect(() => {
     if (!jobId || job?.status === 'FAILED' || job?.status === 'CANCELLED') return
-    const timer = window.setTimeout(() => { void poll() }, job ? 2000 : 0)
+    const timer = window.setTimeout(() => { polls.current += 1; void poll() }, job ? pollDelay(polls.current) : 0)
     return () => window.clearTimeout(timer)
   }, [jobId, job, poll])
   function restart() {
@@ -430,6 +438,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     이미 한 번 동의했으므로 중간에 같은 버튼을 다시 두지 않는다. 계좌당 한 번만 자동으로
     시작하므로, 실패하면 다시 버튼이 보이고 그때는 사용자가 판단한다.
   */
+  const polls = useRef(0)
   const autoStarted = useRef(new Set<string>())
   useEffect(() => {
     // 끝났으면 남은 계좌로 넘어가지 않는다 — 넘어가면 1원이 한 번 더 나간다.

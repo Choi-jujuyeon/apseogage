@@ -117,7 +117,8 @@ describe('연결 시연 화면의 안내와 복귀', () => {
       fireEvent.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
       await act(async () => { await vi.advanceTimersByTimeAsync(0) })
       expect(reads).toBe(1)
-      for (let i = 0; i < 20; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      // 간격이 250ms 에서 2초까지 늘어난다. 20번을 다 쓰기에 넉넉한 만큼 흘린다.
+      for (let i = 0; i < 20; i++) await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
     } finally { vi.useRealTimers() }
     expect(reads).toBe(21)
     expect(await screen.findByRole('alert')).toHaveTextContent('아직 진행 중')
