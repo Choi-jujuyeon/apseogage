@@ -1452,8 +1452,6 @@ const LFASSET = A;
     /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
     const [consented, setConsented] = React.useState(false);
     const [consentOpen, setConsentOpen] = React.useState(false);
-    /* 계좌 인증 뒤 자동으로 이은 카드 장수. 고르는 단계가 없으므로 pickedCards 로는 셀 수 없다. */
-    const [autoCards, setAutoCards] = React.useState(0);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
@@ -2223,7 +2221,7 @@ const LFASSET = A;
 
               {/* 배달앱 정산 — 파일 업로드 */}
               {cur.upload ? (
-                importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '배달앱을 쓰지 않으면 올리지 않고 넘어가도 돼요.', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
+                importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
               ) : null}
 
               {/* CREDIT_CARD_07 — 내 카드 목록 */}
@@ -2297,19 +2295,10 @@ const LFASSET = A;
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
                   : cur.cta}</button> : null}
-              {!manage && step > 0 ? (
-                <span style={{
-                  display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2,
-                  font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)'
-                }}>
-                  <span style={{
-                    width: 15, height: 15, flex: '0 0 auto', borderRadius: 8, background: 'var(--decision-dot)',
-                    color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    font: 'var(--fw-bold) 9px/1 var(--font-ui)'
-                  }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => live && st.detect ? '외부 POS 미연결' : st.key === 'cardpick' ? (autoCards ? `카드 ${autoCards}장 연결` : pickedCards.length ? st.done : '카드 건너뜀') : st.done).join(' · ')}
-                </span>
-              ) : null}
+              {/*
+                지나온 단계를 한 줄로 늘어놓던 자리. 걸음마다 길어져 마지막에는 여섯 토막이
+                됐는데, 상단 진행바가 이미 어디까지 왔는지 보여준다. 같은 말을 두 번 하지 않는다.
+              */}
               {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
               {!manage && step > 0 ? (
                 <AuthBackLink onClick={() => setStep(step - 1)}>‹ 이전 단계</AuthBackLink>

@@ -411,26 +411,6 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.queryByText(/마이데이터|한국신용정보원|251개 기관/)).not.toBeInTheDocument()
   })
 
-  it('카드를 자동으로 이었으면 이력에 건너뜀이라 적지 않는다', async () => {
-    useSelectedBusiness.getState().select('biz_1')
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
-      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
-      if (url.endsWith('/sync-jobs')) return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })
-      if (url.includes('/sync-jobs/job_1')) return Response.json(status(false, 5))
-      return Response.json({})
-    }))
-    window.location.hash = 'connect-card'
-    const user = userEvent.setup()
-    render(<PrototypeV7App />)
-
-    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
-    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    await screen.findByText('배달 정산 파일을 올려주세요')
-
-    expect(screen.queryByText(/카드 건너뜀/)).not.toBeInTheDocument()
-  })
-
   it('계좌 단계에서 카드 후보도 함께 불러온다', async () => {
     useSelectedBusiness.getState().select('biz_1')
     const seen: string[] = []

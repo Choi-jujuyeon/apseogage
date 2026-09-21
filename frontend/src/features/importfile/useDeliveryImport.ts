@@ -19,7 +19,12 @@ export const DELIVERY_IMPORT_CONFIG: ImportFileConfig = {
   accepts: name => /\.xlsx$/i.test(name) && !/배민|배달의민족|baemin|요기요|yogiyo/i.test(name),
   appLabel: name => /배민|배달의민족|baemin/i.test(name) ? '배달의민족' : /요기요|yogiyo/i.test(name) ? '요기요' : '쿠팡이츠',
   unsupportedMessage: '현재 쿠팡이츠 XLSX 양식만 저장할 수 있어요. 이 파일은 지원하지 않아요.',
-  scopeNotice: name => `${name} · 쿠팡이츠 XLSX 명세를 저장해요. 현금흐름에는 반영하지 않아요.`,
+  /*
+    저장할 수 있는 상태에서는 아무 말도 하지 않는다. 무엇을 저장하는지는 단계 설명이,
+    현금흐름 미반영은 저장 후 문구(SAVED_MESSAGE)가 이미 말한다 (FR-DATA-009).
+    저장할 수 없을 때의 notice 는 그대로라 경고 모달은 계속 뜬다.
+  */
+  scopeNotice: () => '',
   savedMessage: SAVED_MESSAGE,
 }
 export const POS_STANDARD_IMPORT_CONFIG: ImportFileConfig = {
