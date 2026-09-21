@@ -465,7 +465,6 @@ const LFASSET = A;
   /* SCR-01b 회원가입 */
   prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin, onReset, socialNotice }) {
     const [email, setEmail] = React.useState('');
-    const [nickname, setNickname] = React.useState('');
     const [pw, setPw] = React.useState('');
     /* 동의는 사용자가 눌러야 한다 — 프로토타입의 기본 켜짐은 데모 값이다 */
     const [agree, setAgree] = React.useState(false);
@@ -490,7 +489,7 @@ const LFASSET = A;
       /* 인증을 마치지 않았거나 이미 가입된 사람이면 보내지 않는다 */
       if (signup.isPending || !agree || !verified || existing) return;
       signup.mutate({
-        email, password: pw, nickname, termsAgreed: agree,
+        email, password: pw, nickname: '사장님', termsAgreed: agree,
         identityVerificationId: verified.identityVerificationId,
       }, { onSuccess: () => onNext && onNext() });
     };
@@ -500,9 +499,6 @@ const LFASSET = A;
           <AuthTitle>회원가입</AuthTitle>
           <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} onBlur={checkEmail} hint={availabilityHint} />
           <FieldError text={failure?.fields.email} />
-          {/* 계약(AUTH-02)이 요구하는 표시 이름. 원본 화면에 없어 같은 Input 으로 추가했다 */}
-          <Input label="표시 이름" autoComplete="nickname" placeholder="가게에서 불리는 이름 (1~20자)" value={nickname} onChange={e => setNickname(e.target.value)} />
-          <FieldError text={failure?.fields.nickname} />
           {/*
             확인 칸을 두지 않는다. 눈 아이콘으로 입력한 값을 그대로 볼 수 있어 오타를 그 자리에서
             잡을 수 있고, 같은 값을 두 번 받는 칸이 가입 화면을 한 칸 더 길게 만든다.
@@ -579,7 +575,7 @@ const LFASSET = A;
           {/* AUTH-16 이 후보를 못 잡았는데 AUTH-02 가 409 CI_ALREADY_REGISTERED 면(사이에 가입됨) 안내를 숨기지 않는다 */}
           <FieldError text={alreadyRegistered
             ? (existing ? null : '이 휴대폰으로 이미 가입된 계정이 있어요. 로그인하거나 비밀번호를 재설정해 주세요.')
-            : (failure?.message || failure?.fields.termsAgreed)} />
+            : (failure?.message || failure?.fields.termsAgreed || failure?.fields.nickname)} />
           <button type="submit" disabled={!agree || !verified || !!existing || signup.isPending}
             style={authPrimary(!agree || !verified || !!existing || signup.isPending)}>
             {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}

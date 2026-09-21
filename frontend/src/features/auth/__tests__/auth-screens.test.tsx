@@ -142,7 +142,7 @@ describe('/#signup', () => {
     await user.type(screen.getByLabelText('이메일'), 'new@example.com')
     await user.tab() // blur → AUTH-01
     expect(await screen.findByText('사용할 수 있는 이메일이에요.')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('표시 이름'), '김사장')
+    expect(screen.queryByLabelText('표시 이름')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     // 동의만으로는 아직 열리지 않는다 — 본인인증이 가입의 선행 조건이다.
@@ -158,7 +158,7 @@ describe('/#signup', () => {
     expect(url).toBe('/api/v1/auth/signup')
     expect(new Headers(init.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
     expect(body).toEqual({
-      email: 'new@example.com', password: 'Example!2026', nickname: '김사장', termsAgreed: true,
+      email: 'new@example.com', password: 'Example!2026', nickname: '사장님', termsAgreed: true,
       identityVerificationId: 'iv_01',
     })
     // 가입 직후는 항상 "유지" 다 — 온보딩이 이어진다.
@@ -206,7 +206,7 @@ describe('/#signup', () => {
     at('/#signup')
 
     await user.type(screen.getByLabelText('이메일'), 'new@example.com')
-    await user.type(screen.getByLabelText('표시 이름'), '스물한글자가넘는아주아주긴표시이름입니다요')
+    expect(screen.queryByLabelText('표시 이름')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('비밀번호'), 'aaaaaaaa')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
@@ -214,8 +214,8 @@ describe('/#signup', () => {
     await user.click(screen.getByRole('button', { name: /가입하고 시작하기/ }))
 
     const nicknameError = await screen.findByText('표시 이름은 1~20자여야 합니다.')
-    // 표시 이름 입력(래퍼 div)의 바로 다음 형제가 그 오류다.
-    expect(screen.getByLabelText('표시 이름').closest('div')!.parentElement!.nextElementSibling).toBe(nicknameError)
+    // 숨겨진 기본값에 대한 서버 오류도 폼에 남긴다.
+    expect(nicknameError).toBeVisible()
     expect(screen.getByLabelText('비밀번호').closest('div')!.parentElement!.nextElementSibling)
       .toHaveTextContent('영문·숫자·특수문자 중 2종 이상')
     expect(screen.queryByText('입력값을 확인해 주세요.')).not.toBeInTheDocument()
@@ -233,7 +233,7 @@ describe('/#signup', () => {
     at('/#signup')
 
     await user.type(screen.getByLabelText('이메일'), 'dup@example.com')
-    await user.type(screen.getByLabelText('표시 이름'), '김사장')
+    expect(screen.queryByLabelText('표시 이름')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('비밀번호'), 'Example!2026')
     await user.click(screen.getByText(/서비스 이용약관과 개인정보 처리방침에 동의해요/))
     await user.click(screen.getByRole('button', { name: '휴대폰 본인인증' }))
