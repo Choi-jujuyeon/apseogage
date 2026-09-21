@@ -42,8 +42,11 @@
 }
 .track {
   position: relative;
-  height: 3px;
-  background: var(--line);
+  /* 3px 은 선에 가까워 무엇이 얼마나 찼는지 읽히지 않는다. */
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
 .progress p,
@@ -131,7 +134,9 @@
 .indeterminate {
   position: absolute;
   inset: 0;
-  background: var(--ink-900);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ink-900), var(--brand));
+  transition: width .3s ease-out;
 }
 .indeterminate {
   width: 40%;

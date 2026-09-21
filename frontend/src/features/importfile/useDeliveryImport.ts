@@ -187,7 +187,16 @@ export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG
       update(s, id, { status: 'polling', message: '파일을 저장하는 중이에요.', jobId: accepted.jobId })
       await watch(s, id, accepted.jobId, signal)
     } catch (error) {
-      if (!signal.aborted) update(s, id, { status: 'error', message: message(error), details: details(error) })
+      if (signal.aborted) return
+      /*
+        같은 파일을 다시 올린 것은 실패가 아니라 이미 끝난 일이다. 그 행은 전에 저장돼
+        있으므로(FR-DATA-011), 막다른 오류로 세우면 다음 단계로 갈 길이 없어진다.
+      */
+      if (error instanceof ApiError && error.body.code === 'DUPLICATE_IMPORT') {
+        update(s, id, { status: 'saved', message: '이미 올린 파일이에요. 먼저 저장한 내용을 그대로 씁니다.' })
+        return
+      }
+      update(s, id, { status: 'error', message: message(error), details: details(error) })
     } finally { if (controllers.current.get(id) === controller) controllers.current.delete(id) }
   }
   useEffect(() => {

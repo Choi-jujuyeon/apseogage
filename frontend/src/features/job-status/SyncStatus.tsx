@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import styles from './sync-status.module.css'
 import {
   progressPercent,
@@ -111,6 +112,19 @@ export function SyncView({
     job.result.id.trim()
       ? job.result
       : null
+  /*
+    이미 끝난 분석은 누를 것을 묻지 않고 결과로 보낸다. 진행바가 한 번 차는 동안만
+    머무르는데, 그 사이에 무엇이 끝났는지가 읽힌다. 한 번만 보낸다 — 다시 돌아왔을 때
+    또 튕겨 나가면 이 화면을 아예 볼 수 없다.
+  */
+  const moved = useRef(false)
+  useEffect(() => {
+    if (moved.current || !readyResult || !onDone) return
+    moved.current = true
+    const timer = window.setTimeout(() => onDone(readyResult), 780)
+    return () => window.clearTimeout(timer)
+  }, [readyResult, onDone])
+
   const title = state?.readError
     ? '분석 상태를 확인해 주세요'
     : job
