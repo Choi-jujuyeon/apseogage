@@ -360,7 +360,14 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     </label> : null}
     {ambiguous ? <p role="status">기존 연결을 선택하면 다시 확인하거나 진행 중 수집을 이어갈 수 있어요.</p> : null}
     {restartable ? <button className={styles.secondary} disabled={busy} onClick={restart}>계좌 소유 확인 다시 시작</button> : null}
-    {!pending && !sourceId && !jobId && !allDone && canResume ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
+    {/*
+      이미 소유를 확인한 계좌에는 1원을 다시 보내지 않는다. 목록에서는 다른 계좌와 같아
+      보이므로, 고른 뒤 여기서 왜 확인 절차가 없는지 한 줄로 말한다.
+    */}
+    {!pending && !sourceId && !jobId && !allDone && canResume ? <>
+      <p role="status">이 계좌는 소유 확인을 이미 마쳤어요. 인증 없이 거래내역만 다시 가져와요.</p>
+      <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button>
+    </> : null}
     {!pending && !sourceId && !jobId && !allDone && !canResume ? <>
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
     </> : null}

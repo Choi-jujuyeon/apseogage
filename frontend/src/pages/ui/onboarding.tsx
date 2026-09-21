@@ -1984,8 +1984,8 @@ const LFASSET = A;
               animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both'
             }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
-                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
-                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
+                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.acctPick && cardBusy ? "계좌와 카드를 가져오고 있어요" : cur.q}</span>
+                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.acctPick && cardBusy ? "고른 계좌의 소유 확인을 마쳤어요. 카드까지 이어서 가져오는 중이에요." : cur.help}</span>
               </div>
 
               {cur.codeBox ? (
