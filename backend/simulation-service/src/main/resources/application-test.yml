@@ -30,6 +30,9 @@ apseogage:
     lease-duration: 1s
     simulation-timeout: 5s
     optimization-timeout: 5s
+    # 마감(5s)보다 짧아야 한다 — 운영 기본값 10s 를 그대로 쓰면 탐색 예산이 음수가 되어
+    # 컨텍스트 로딩이 실패한다. 테스트는 마감 자체가 짧으므로 유예도 함께 줄인다.
+    optimization-persistence-margin: 1s
     backtest-timeout: 5s
   financial:
     # 테스트는 TwinSnapshotPort 스텁을 쓴다. 실제로 붙는 주소가 아니다.
