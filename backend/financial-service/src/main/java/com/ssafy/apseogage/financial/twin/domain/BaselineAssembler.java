@@ -92,8 +92,11 @@ public final class BaselineAssembler {
         for (int i = 11; i >= 0; i--) analyzed.add(actualMonth(input, base.minusMonths(i)));
         for (int i = 12; i >= 1; i--) completed.add(actualMonth(input, base.minusMonths(i)));
         long sumIn = 0, sumOut = 0; int count = 0, transactions = 0, unclassified = 0;
-        for (var month : analyzed) {
-            if (!month.month().equals(base.toString()) && month.dataStatus() == Coverage.AVAILABLE) {
+        // 평균은 completed(= base-12 .. base-1) 로 낸다. analyzed 는 끝이 이번 달이라
+        // 거기서 이번 달을 빼면 11개월만 남는다. 12개월 평균이 필요하므로 완결된 12칸을 쓴다.
+        // analyzed 는 화면의 "분석 기간" 표시용으로 그대로 둔다 (계약이 둘을 구분한다).
+        for (var month : completed) {
+            if (month.dataStatus() == Coverage.AVAILABLE) {
                 sumIn = Math.addExact(sumIn, month.cashIn()); sumOut = Math.addExact(sumOut, month.cashOut()); count++;
             }
         }
@@ -101,7 +104,11 @@ public final class BaselineAssembler {
         for (var row : input.actualCash()) {
             if (row.occurredAt().isBefore(start) || row.occurredAt().isAfter(input.asOf())) continue;
             transactions = Math.incrementExact(transactions);
-            if (row.category() == null || "UNCLASSIFIED".equals(row.category())) unclassified = Math.incrementExact(unclassified);
+            // 저장되는 미분류 값은 'UNKNOWN' 이다. 'UNCLASSIFIED' 만 보면 한 건도 세지 않아
+            // 미분류가 225건인데 화면이 "확인할 거래 0건" 을 띄운다 (2026-09-21 운영 실측).
+            // TransactionListReader · AnomalyEvidenceReader 와 같은 기준을 쓴다.
+            if (row.category() == null || "UNKNOWN".equals(row.category())
+                    || "UNCLASSIFIED".equals(row.category())) unclassified = Math.incrementExact(unclassified);
         }
         var current = analyzed.getLast();
         return new Diagnostic(start, input.asOf(), transactions, input.recurringPatternCount(), unclassified,
