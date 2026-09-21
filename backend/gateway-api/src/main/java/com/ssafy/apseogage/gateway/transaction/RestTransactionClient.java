@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 public class RestTransactionClient {
     public record Scope(long userId,long businessId,long storeId,String publicStoreId,String requestId) { }
     private static final Set<ErrorCode> ERRORS=Set.of(ErrorCode.VALIDATION_ERROR,ErrorCode.INVALID_DATE_RANGE,
-        ErrorCode.TRANSACTION_NOT_FOUND,ErrorCode.RULE_NOT_FOUND,ErrorCode.CLASSIFICATION_SCOPE_CHANGED,
+        ErrorCode.AI_SCHEMA_ERROR,ErrorCode.AI_UNAVAILABLE,ErrorCode.AI_RATE_LIMITED,ErrorCode.TRANSACTION_NOT_FOUND,ErrorCode.RULE_NOT_FOUND,ErrorCode.CLASSIFICATION_SCOPE_CHANGED,
         ErrorCode.TRANSACTION_LOCKED,ErrorCode.RULE_NOT_REVERTIBLE,ErrorCode.RESOURCE_NOT_FOUND);
     private final RestClient client;
     private final ObjectMapper mapper;
@@ -39,6 +39,9 @@ public class RestTransactionClient {
     public TransactionResponses.ClassificationScope preview(Scope s,String id,String applyScope){return TransactionContract.scope(exchange(s,HttpMethod.GET,"/transactions/"+id+"/classification-scope",Map.of("applyScope",applyScope),null),s.storeId(),s.publicStoreId());}
     public TransactionResponses.Change change(Scope s,String id,JsonNode body){return TransactionContract.change(exchange(s,HttpMethod.PATCH,"/transactions/"+id,Map.of(),body),id);}
     public TransactionResponses.Revert revert(Scope s,String id){return TransactionContract.revert(exchange(s,HttpMethod.DELETE,"/classification-rules/"+id,Map.of(),null),id);}
+    public TransactionResponses.Proposal suggest(Scope s, String id) {
+        return TransactionContract.proposal(exchange(s, HttpMethod.POST, "/transactions/" + id + "/classification-suggestion", Map.of(), null), id);
+    }
     private JsonNode exchange(Scope s,HttpMethod method,String path,Map<String,String> query,JsonNode body){
         try{
             var builder=UriComponentsBuilder.fromUriString(baseUrl).path("/internal/stores/"+s.storeId()+path);
@@ -55,7 +58,7 @@ public class RestTransactionClient {
             if(response.getStatusCode().value()!=200||response.getBody()==null||response.getHeaders().getContentType()==null
                 ||!MediaType.APPLICATION_JSON.isCompatibleWith(response.getHeaders().getContentType()))throw TransactionContract.invalid();
             return mapper.readTree(response.getBody());
-        }catch(HttpClientErrorException e){
+        }catch(org.springframework.web.client.HttpStatusCodeException e){
             try{var code=ErrorCode.valueOf(mapper.readTree(e.getResponseBodyAsString()).path("code").asText());
                 if(ERRORS.contains(code)&&code.status().value()==e.getStatusCode().value())throw new BusinessException(code);
             }catch(BusinessException known){throw known;}catch(RuntimeException ignored){ }

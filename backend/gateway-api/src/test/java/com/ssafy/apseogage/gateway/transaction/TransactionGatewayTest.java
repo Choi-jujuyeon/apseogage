@@ -55,6 +55,31 @@ class TransactionGatewayTest {
             new RestPlannedCashFlowClient("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build(),Duration.ofSeconds(2),Duration.ofSeconds(2))))
             .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
+    @Test void suggestionIsScopedAndDoesNotExposePrivateIdentifiers() throws Exception {
+        payload = """
+            {"transactionId":"%s","category":"SALES","confidence":1,"source":"MERCHANT_RULE",
+             "reason":"POS source","needsConfirmation":true}
+            """.formatted(EVENT);
+        mvc.perform(auth(post(BASE + "/transactions/" + EVENT + "/classification-suggestion")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.category").value("SALES"));
+        assertThat(path).isEqualTo("/internal/stores/41/transactions/" + EVENT + "/classification-suggestion");
+        assertThat(method).isEqualTo("POST");
+        assertThat(requestBody).isEmpty();
+        mvc.perform(auth(post(BASE.replace("biz_own", "biz_other") + "/transactions/" + EVENT + "/classification-suggestion")))
+            .andExpect(status().isNotFound());
+        assertThat(calls).isEqualTo(1);
+    }
+    @Test void rejectsWrongEventSuggestionAndPreservesAiFailure() throws Exception {
+        payload = """
+            {"transactionId":"cfe_wrong","category":"SALES","confidence":1,"source":"MERCHANT_RULE",
+             "reason":"POS source","needsConfirmation":true}
+            """;
+        mvc.perform(auth(post(BASE + "/transactions/" + EVENT + "/classification-suggestion")))
+            .andExpect(status().isServiceUnavailable());
+        httpStatus = 503; payload = "{\"code\":\"AI_UNAVAILABLE\"}";
+        mvc.perform(auth(post(BASE + "/transactions/" + EVENT + "/classification-suggestion")))
+            .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AI_UNAVAILABLE"));
+    }
     @AfterEach void stop(){server.stop(0);}
     MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder request){return request.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own");}
     @Test void exactEventQueryAndOneTimeDecisionReachFinancial() throws Exception {

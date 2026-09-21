@@ -70,13 +70,13 @@ class PosSaleNormalizerTest {
 	}
 
 	@Test
-	@DisplayName("변환은 분류하지 않는다 — POS 매출이라도 UNKNOWN 으로 둔다")
-	void leavesClassificationAlone() {
+	@DisplayName("POS 출처로 매출 분류하되 사용자 확인과 현금 여부는 별개다")
+	void classifiesKnownPosSource() {
 		NormalizedCashFlow event = normalizer.normalize(ref(), sales(100L, 0L, 0L, 100L));
 
-		// SALES 가 자명해 보여도 여기서 찍으면 사용자 확정 우선(BR-004)의 경계가 흐려진다.
-		assertThat(event.category()).isEqualTo(TransactionCategory.UNKNOWN);
-		assertThat(event.classificationSource()).isEqualTo(ClassificationSource.UNCLASSIFIED);
+		// 신규 삽입만 분류하며 기존 거래를 덮어쓰지 않는다.
+		assertThat(event.category()).isEqualTo(TransactionCategory.SALES);
+		assertThat(event.classificationSource()).isEqualTo(ClassificationSource.RULE);
 		assertThat(event.reviewStatus()).isEqualTo(ReviewStatus.NEEDS_REVIEW);
 		assertThat(event.counterpartyNameNormalized()).as("집계에 상대방 개념이 없다 (OI-053)").isNull();
 		assertThat(event.counterpartyName()).isNull();

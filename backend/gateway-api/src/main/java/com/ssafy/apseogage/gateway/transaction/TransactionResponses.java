@@ -7,6 +7,9 @@ import java.util.List;
 
 /** TX-01~05 public projections. Internal identifiers and unknown fields never leave the Gateway. */
 public final class TransactionResponses {
+    public record Proposal(String transactionId, String category, java.math.BigDecimal confidence, String source,
+        String reason, boolean needsConfirmation) {}
+
     private TransactionResponses() { }
     @Schema(name="TransactionPageInfo")
     public record PageInfo(int number, int size, long totalElements, int totalPages, boolean hasNext) { }

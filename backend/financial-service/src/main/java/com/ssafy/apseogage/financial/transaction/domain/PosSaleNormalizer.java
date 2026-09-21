@@ -32,11 +32,10 @@ import java.util.Map;
  *           그렇다고 비우면 완료 기준("날짜가 존재한다")을 못 지키고 월별 집계에도 못 들어간다.
  *           <b>파생값이라는 사실을 {@code event_metadata.derivedOccurredAt} 으로 남긴다</b> —
  *           남기지 않으면 실제 발생 시각과 구분할 수 없다</td></tr>
- *   <tr><td>{@code category}</td><td>{@code UNKNOWN}</td>
- *       <td>POS 매출이 {@code SALES} 인 것은 자명하지만, 변환이 분류를 시작하면 사용자
- *           확정 우선(BR-004)의 경계가 흐려진다. 분류는 규칙과 BE-012 가 한다</td></tr>
+ *   <tr><td>{@code category}</td><td>{@code SALES}</td>
+ *       <td>320 후속 승인: POS 출처가 매출임을 보장한다. 신규 INSERT만 적용하므로 사용자 변경은 유지한다.</td></tr>
  *   <tr><td>{@code review_status}</td><td>{@code NEEDS_REVIEW}</td>
- *       <td>계좌 경로와 같다. 미분류를 확인 화면이 우선 노출한다 (FR-NORM-013)</td></tr>
+ *       <td>출처 규칙과 사용자 확인은 별개다.</td></tr>
  * </table>
  *
  * <h2>같은 날 여러 건이 나온다</h2>
@@ -84,7 +83,7 @@ public final class PosSaleNormalizer implements CashFlowNormalizer<PosDailySales
 				FlowStatus.OBSERVED,
 				midnight(sales.salesDate()),
 				null,
-				TransactionCategory.UNKNOWN,
+				TransactionCategory.SALES,
 				description(sales),
 				CashFlowSourceType.POS,
 				// BR-001 — 매출 발생 정보이며 계좌 현금 유입이 아니다.
@@ -93,8 +92,8 @@ public final class PosSaleNormalizer implements CashFlowNormalizer<PosDailySales
 				false,
 				null,
 				null,
-				ClassificationSource.UNCLASSIFIED,
-				null,
+				ClassificationSource.RULE,
+				java.math.BigDecimal.ONE,
 				metadata(sales),
 				false,
 				ReviewStatus.NEEDS_REVIEW);

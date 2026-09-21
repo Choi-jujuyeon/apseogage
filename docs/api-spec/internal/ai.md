@@ -692,3 +692,15 @@ POST /internal/ai/recommendations
 - 금융상품 권유 — 소비자 (`SafetyPolicyGuard`)
 
 하나라도 어긋나면 소비자가 **응답 전체를 폐기**한다. 부분 수정하지 않는다.
+
+
+### AI-I06 일반 거래 확장 — 2026-09-21 / 320·AI-007 사용자 승인
+
+기존 반복 후보 `/transaction-classifications` 계약은 그대로 유지한다.
+`POST /internal/ai/transaction-classifications/general` (Financial → AI Service), 재시도 없음/10초 제한.
+요청 `{"direction":"OUT","memoKeywords":["월세","식자재"]}`. direction=IN/OUT, memoKeywords=1..8개 고정 일반 용어.
+기존 허용 어휘에 매출·카드매출·광고비·수수료·이자·세금·부가세·장비·기계·내부이체·사업주입금·사업주출금을 추가한다.
+원문 적요·거래처·계좌·금액·식별자·반복 횟수는 전달하지 않는다. 허용 외 필드/어휘·빈 근거는 400.
+응답 category는 TX 12종, confidence는 JSON 숫자 0..1, reason은 1..500자 한국어 근거.
+UNKNOWN confidence는 0.60 미만. 모델 스키마/범위 위반은 422 AI_SCHEMA_ERROR, 실패·제한은 기존 AI 오류 계약.
+Financial이 방향·신뢰도를 다시 검증한다. AI는 분류 확정·원장/잔액 계산을 하지 않는다.
