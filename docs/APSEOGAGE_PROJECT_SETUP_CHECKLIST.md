@@ -177,7 +177,7 @@
   - [x] `TOSS_CLIENT_ID` / `TOSS_CLIENT_SECRET`
   - [x] `PORTONE_API_SECRET` / `PORTONE_STORE_ID` / `PORTONE_CHANNEL_KEY`
   - [x] `CI_HASH_SECRET` (CI Keyed Hash용)
-  - [x] `AWS_REGION` / `S3_BUCKET_NAME` (+ 로컬 개발용 Access Key, EC2는 IAM Role)
+  - [x] `AWS_REGION` / `S3_BUCKET_NAME` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (로컬·운영 모두 MinIO. IAM Role 아님 — `docs/specs/2026-09-21-prod-object-storage-minio.md`)
   - [x] `LLM_API_KEY` / `LLM_MODEL`
   - [x] `SPRING_PROFILES_ACTIVE`
   - [x] 서비스별 PORT
@@ -566,8 +566,12 @@ Phase 마다 즉흥적으로 정하면 Phase 5쯤에 구조가 갈리고 그때�
 - [ ] `ImportFile` Metadata
 - [ ] File Hash
 - [ ] Duplicate Import 방지
-- [ ] **로컬은 MinIO** — `S3_ENDPOINT` + `S3_PATH_STYLE_ACCESS=true`
-- [ ] 운영은 실제 S3 + IAM Role (Access Key 미사용)
+- [ ] **로컬·운영 모두 MinIO** — `S3_ENDPOINT` + `S3_PATH_STYLE_ACCESS=true`
+- [ ] ~~운영은 실제 S3 + IAM Role (Access Key 미사용)~~ — **실행 불가로 폐기.**
+      배포 대상이 SSAFY 소유 인스턴스(역할 `AmazonLightsailInstanceRole`)라
+      계정 콘솔 접근 수단이 없어 버킷 생성도 Role 부착도 할 수 없다.
+      운영에도 MinIO 를 띄우되 Host Port 를 열지 않는다 (2026-09-21 결정 —
+      `docs/specs/2026-09-21-prod-object-storage-minio.md`)
 
 ## 개발용 데이터
 - [ ] `infra/seed/` 로컬 시드 데이터 (화면 확인용)
