@@ -465,7 +465,12 @@ async def general_transaction_classifications(
         system=("일반 거래의 분류 제안만 한다. 입력은 허용된 일반 용어와 방향이며 원문이 아니다. "
                 "반복 주기나 거래처, 금액을 추측하지 않는다. 임대/공과금/구독은 FIXED_OPEX, "
                 "식자재는 MATERIAL_COST, 광고/수수료는 VARIABLE_OPEX, 이자는 FINANCE_COST다. "
-                "대출/상환만으로 원금과 이자를 구분할 수 없으면 UNKNOWN. "
+                "고정비는 FIXED_OPEX, 설비/인테리어는 FACILITY다. 정산/카드정산/배달정산은 IN이면 SALES다. "
+                # 순서가 중요하다. 아래 세 줄을 "대출/상환만이면 UNKNOWN" 보다 뒤에 두면
+                # 모델이 앞 문장을 먼저 적용해 이자·원금이 있어도 UNKNOWN 을 낸다 (2026-09-21 실측).
+                "용어에 원금이 있으면 부채 원금 상환이므로 반드시 DEBT_PRINCIPAL이다. UNKNOWN이 아니다. "
+                "IN이면서 이자가 오면 이자 수익이라 FINANCE_INCOME이고, OUT이면서 이자가 오면 FINANCE_COST다. "
+                "원금도 이자도 없이 대출/상환만 있을 때에 한해 UNKNOWN. "
                 "IN 입금을 지출 항목으로 분류하거나 금액만으로 사업주입금/매출로 추측하지 않는다. "
                 "UNKNOWN의 confidence는 0.60 미만이어야 한다. 이유는 한국어로 주어진 용어만 인용한다. "
                 "이는 사용자 확인 전 확정 분류가 아니다."),

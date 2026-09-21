@@ -108,6 +108,44 @@ class BulkClassificationQueryTest {
 		assertThat(reader.unclassified(BUSINESS, STORE, 2)).hasSize(2);
 	}
 
+	@Test void excludesOnlyOneWonOwnershipDepositsThatCarryTheAuthText() {
+		deposit("tx-auth", 1, "앞서가게 2610");
+		deposit("tx-one-won-other", 1, "기타 입금");
+		deposit("tx-real", 3750800, "앞서가게 정산");
+
+		int excluded = reader.excludeOwnershipVerificationDeposits(BUSINESS, STORE, "앞서가게", OffsetDateTime.now());
+
+		assertThat(excluded).isEqualTo(1);
+		assertThat(isExcluded("tx-auth")).isTrue();
+		assertThat(isExcluded("tx-one-won-other")).isFalse();
+		assertThat(isExcluded("tx-real")).isFalse();
+	}
+
+	@Test void excludedDepositsDropOutOfTheClassificationQueue() {
+		deposit("tx-auth", 1, "앞서가게 2610");
+		reader.excludeOwnershipVerificationDeposits(BUSINESS, STORE, "앞서가게", OffsetDateTime.now());
+
+		assertThat(reader.unclassified(BUSINESS, STORE, 300)).doesNotContain("tx-auth");
+	}
+
+	private boolean isExcluded(String publicId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT is_excluded FROM financial.cash_flow_event WHERE business_id=? AND public_id=?",
+				Boolean.class, BUSINESS, publicId));
+	}
+
+	private void deposit(String publicId, long amount, String description) {
+		jdbc.update("""
+				INSERT INTO financial.cash_flow_event
+				  (business_id, store_id, event_type, direction, amount, flow_status, category,
+				   source_type, affects_cash_balance, is_excluded, occurred_at, created_at, updated_at,
+				   classification_source, user_confirmed, review_status, public_id, is_one_time, description)
+				VALUES (?, ?, 'BANK_TRANSACTION', 'IN', ?, 'OBSERVED', 'UNKNOWN',
+				        'BANK_TRANSACTION', TRUE, FALSE, now(), now(), now(),
+				        'UNCLASSIFIED', FALSE, 'NEEDS_REVIEW', ?, FALSE, ?)
+				""", BUSINESS, STORE, amount, publicId, description);
+	}
+
 	private void event(String publicId, String category, String source, boolean confirmed) {
 		jdbc.update("""
 				INSERT INTO financial.cash_flow_event

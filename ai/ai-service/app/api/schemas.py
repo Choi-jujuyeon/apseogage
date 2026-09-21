@@ -688,11 +688,16 @@ class RecommendationResponse(Strict):
 
 GeneralCategory = Literal[
     "SALES", "MATERIAL_COST", "PAYROLL", "FIXED_OPEX", "VARIABLE_OPEX", "FACILITY",
-    "FINANCE_COST", "TAX_ETC", "INTERNAL_TRANSFER", "OWNER_INJECTION", "OWNER_WITHDRAWAL", "UNKNOWN",
+    "FINANCE_COST", "DEBT_PRINCIPAL", "FINANCE_INCOME",
+    "TAX_ETC", "INTERNAL_TRANSFER", "OWNER_INJECTION", "OWNER_WITHDRAWAL", "UNKNOWN",
 ]
 GENERAL_CLASSIFICATION_KEYWORDS = CLASSIFICATION_SAFE_KEYWORDS | frozenset({
     "매출", "카드매출", "광고비", "수수료", "이자", "세금", "부가세", "장비", "기계",
     "내부이체", "사업주입금", "사업주출금",
+    # 2026-09-21 실측 추가. 운영 적요에 쓰이는데 목록에 없어 AI 호출조차 못 하던 말들이다
+    # (카드정산 입금 51건 · 배달정산 입금 23건 · 공과금 12 · 고정비 12 · 대출원금 12).
+    # 전부 일반 회계 용어이고 거래처 실명이 아니라 Safe Context 원칙을 깨지 않는다.
+    "정산", "카드정산", "배달정산", "공과금", "고정비", "원금", "설비", "인테리어",
 })
 
 

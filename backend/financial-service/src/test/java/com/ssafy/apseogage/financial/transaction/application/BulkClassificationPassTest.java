@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import com.ssafy.apseogage.financial.integration.domain.OwnershipAuthText;
 import com.ssafy.apseogage.financial.transaction.infrastructure.GeneralClassificationReader;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -34,7 +35,8 @@ class BulkClassificationPassTest {
 
 	final GeneralClassificationReader reader = mock(GeneralClassificationReader.class);
 	final GeneralClassificationService service = mock(GeneralClassificationService.class);
-	final BulkClassificationPass pass = new BulkClassificationPass(reader, service, CLOCK, 300);
+	static final OwnershipAuthText AUTH = OwnershipAuthText.of("앞서가게");
+	final BulkClassificationPass pass = new BulkClassificationPass(reader, service, AUTH, CLOCK, 300);
 
 	private static GeneralClassificationReader.Evidence evidence(String id, boolean confirmed, long version) {
 		return new GeneralClassificationReader.Evidence(id, "BANK_TRANSACTION", "BANK", "OUT",
@@ -112,12 +114,24 @@ class BulkClassificationPassTest {
 
 	/** 상한은 조회 단계에서 적용한다 — 초과분으로 LLM 을 부르지 않는다. */
 	@Test void appliesTheLimitAtQueryTimeSoExcessNeverReachesTheModel() {
-		var limited = new BulkClassificationPass(reader, service, CLOCK, 2);
+		var limited = new BulkClassificationPass(reader, service, AUTH, CLOCK, 2);
 		when(reader.unclassified(BUSINESS, STORE, 2)).thenReturn(List.of("tx-1", "tx-2"));
 		when(service.suggest(anyLong(), anyLong(), anyString())).thenReturn(proposal("x", "UNKNOWN", "UNCLASSIFIED", "0"));
 
 		assertThat(limited.run(BUSINESS, STORE).attempted()).isEqualTo(2);
 		verify(reader).unclassified(BUSINESS, STORE, 2);
+	}
+
+	/** 소유확인 1원 입금은 분류를 시도하기 전에 제외한다 — LLM 을 부르지 않는다. */
+	@Test void excludesOwnershipVerificationDepositsBeforeClassifying() {
+		when(reader.excludeOwnershipVerificationDeposits(eq(BUSINESS), eq(STORE), eq("앞서가게"), any()))
+				.thenReturn(13);
+		when(reader.unclassified(BUSINESS, STORE, 300)).thenReturn(List.of());
+
+		var result = pass.run(BUSINESS, STORE);
+
+		assertThat(result.excluded()).isEqualTo(13);
+		verify(service, never()).suggest(anyLong(), anyLong(), anyString());
 	}
 
 	@Test void doesNothingWhenThereIsNoUnclassifiedTransaction() {

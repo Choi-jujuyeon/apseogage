@@ -10,7 +10,7 @@
 
 > **`TransactionCategory` 의 정본은 `financial.cash_flow_event.category` 컬럼 주석**(`V1__init_financial.sql`)이며 출처는 기획서 §21이다. `docs/ERD.sql` 도 같다.
 >
-> 12개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
+> 14개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `DEBT_PRINCIPAL` · `FINANCE_INCOME` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
 >
 > **`RENT` 은 분류가 아니라 `event_type` 이다.** 축을 섞으면 항상 0인 필드가 생긴다.
 >
@@ -317,7 +317,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | --- | --- | --- | --- | --- | --- |
 | from / to | 조회 기간 (최대 24개월) | String | 최근 3개월 | X | `2026-08-01` |
 | direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | 전체 | X | `OUT` |
-| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
+| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `DEBT_PRINCIPAL` \| `FINANCE_INCOME` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
 | status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | 전체 | X | `OBSERVED` |
 | classification | 분류 확정 상태. `UNCLASSIFIED` \| `NEEDS_REVIEW` \| `CONFIRMED` | String(ENUM) | 전체 | X | `UNCLASSIFIED` |
 | excluded | 분석 제외 거래 포함 | boolean | false | X | false |
@@ -352,7 +352,8 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | expectedAt | 예정일 (예정 건만) | String | X | `null` |
 | category | 분류. TransactionCategory | String(ENUM) | O | `FIXED_OPEX` |
 | counterparty | 거래 상대방 (마스킹 적용) | String | X | `김○○` |
-| memo | 적요 | String | X | `이체` |
+| memo | 사용자 메모 | String | X | `이체` |
+| description | 제공자 거래 적요. **마스킹하지 않는다** — 2026-09-21 결정. 계좌 거래의 절반이 `counterparty`·`memo` 가 모두 비어 화면이 금액만 보여주고 있었다. 적요에는 값이 있다 (`대출원금 상환`). 실계좌는 입금자 이름이 올 수 있어 실서비스 전 재검토 대상이다 (NFR-027) | String | X | `대출원금 상환` |
 | sourceType | 출처. `BANK` \| `POS` \| `SETTLEMENT_FILE` \| `LOAN` \| `USER` \| `SCENARIO` | String(ENUM) | O | `BANK` |
 | sourceId | 원본 식별자. 제공자가 준 원본 거래 ID 이며 우리가 발급한 공개 식별자가 아니다. `{접두어}_{ULID}` 형식을 따르지 않는다. **원본 이벤트가 있을 때만 값이 있다** (5절) | String | X | `"88213"` |
 | recurringPatternId | 연결된 반복 패턴 | String | X | `rp_01JC9` |
@@ -380,6 +381,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
       "category": "FIXED_OPEX",
       "counterparty": "김○○",
       "memo": "이체",
+      "description": "대출원금 상환",
       "sourceType": "BANK",
       "sourceId": "88213",
       "recurringPatternId": "rp_01JC9",

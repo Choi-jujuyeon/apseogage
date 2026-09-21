@@ -51,6 +51,7 @@ const transactionPage = z.object({
       category,
       counterparty: z.string().nullable(),
       memo: z.string().nullable(),
+      description: z.string().nullable(),
       sourceType: z.string(),
       sourceId: z.string().nullable(),
       recurringPatternId: z.string().nullable(),

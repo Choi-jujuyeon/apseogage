@@ -256,7 +256,7 @@ function ScopedTransactionReview({
                   list.data.content.map((row) => (
                     <article className="tr-row" key={row.eventId}>
                       <div>
-                        <strong>{row.counterparty ?? row.memo ?? '거래처 정보 없음'}</strong>
+                        <strong>{row.counterparty ?? row.description ?? row.memo ?? '거래처 정보 없음'}</strong>
                         <p>
                           {transactionTime(row.occurredAt ?? row.expectedAt)} ·{' '}
                           {sourceTypeLabel(row.sourceType)} · {eventTypeLabel(row.eventType)}

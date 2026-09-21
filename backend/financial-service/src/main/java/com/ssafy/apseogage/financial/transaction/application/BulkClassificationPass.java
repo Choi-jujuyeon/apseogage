@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.application;
 
+import com.ssafy.apseogage.financial.integration.domain.OwnershipAuthText;
 import com.ssafy.apseogage.financial.transaction.infrastructure.GeneralClassificationReader;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -32,6 +33,7 @@ public class BulkClassificationPass {
 
 	private final GeneralClassificationReader reader;
 	private final GeneralClassificationService service;
+	private final OwnershipAuthText authText;
 	private final Clock clock;
 
 	/**
@@ -43,14 +45,16 @@ public class BulkClassificationPass {
 	private final int limit;
 
 	public BulkClassificationPass(GeneralClassificationReader reader, GeneralClassificationService service,
-			Clock clock, @Value("${apseogage.classification.bulk-limit:300}") int limit) {
+			OwnershipAuthText authText, Clock clock,
+			@Value("${apseogage.classification.bulk-limit:300}") int limit) {
 		this.reader = reader;
 		this.service = service;
+		this.authText = authText;
 		this.clock = clock;
 		this.limit = limit;
 	}
 
-	public record Result(int attempted, int classified, int leftUnclassified, int skipped) {}
+	public record Result(int attempted, int classified, int leftUnclassified, int skipped, int excluded) {}
 
 	/**
 	 * 수집이 끝난 뒤 한 번 호출한다.
@@ -62,6 +66,10 @@ public class BulkClassificationPass {
 	 * 미분류로 남을 뿐 원장이 깨지지 않는다.
 	 */
 	public Result run(long businessId, long storeId) {
+		// 분류를 시도하기 전에 뺀다. 소유확인 1원 입금은 분류 대상이 아니라 시스템 거래다.
+		int excluded = reader.excludeOwnershipVerificationDeposits(
+				businessId, storeId, authText.value(), OffsetDateTime.now(clock));
+
 		var targets = reader.unclassified(businessId, storeId, limit);
 		int classified = 0, left = 0, skipped = 0;
 
@@ -89,8 +97,8 @@ public class BulkClassificationPass {
 			if (updated > 0) classified++; else skipped++;
 		}
 
-		log.info("bulk.classification businessId={} storeId={} attempted={} classified={} left={} skipped={}",
-				businessId, storeId, targets.size(), classified, left, skipped);
-		return new Result(targets.size(), classified, left, skipped);
+		log.info("bulk.classification businessId={} storeId={} attempted={} classified={} left={} skipped={} excluded={}",
+				businessId, storeId, targets.size(), classified, left, skipped, excluded);
+		return new Result(targets.size(), classified, left, skipped, excluded);
 	}
 }

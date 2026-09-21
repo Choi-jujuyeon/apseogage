@@ -212,8 +212,8 @@ export function ClassifyDialog({
             <div className="tr-merchant">
               <span aria-hidden="true">{row.direction === 'OUT' ? '↗' : '↙'}</span>
               <div>
-                <strong>{row.counterparty ?? '거래처 정보 없음'}</strong>
-                <small>{row.memo ?? '선택한 거래'}</small>
+                <strong>{row.counterparty ?? row.description ?? '거래처 정보 없음'}</strong>
+                <small>{row.memo ?? (row.counterparty ? row.description : null) ?? '선택한 거래'}</small>
               </div>
               <div className="tr-merchant-amount">
                 <small>선택한 거래</small>
