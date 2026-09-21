@@ -1697,7 +1697,11 @@ const LFASSET = A;
           <input ref={fileRef} type="file" multiple accept={accept} aria-label={inputLabel}
             onChange={e => { takeFiles(importer, e.target.files); e.target.value = ''; }}
             style={{ display: 'none' }} />
-          <button type="button"
+          {/*
+            파일을 올리면 이 자리에 그 파일이 들어간다. 빈 드롭 박스를 위에 두고 목록을
+            아래에 따로 쌓으면, 방금 무엇을 올렸는지가 안내 문구 사이에 묻힌다.
+          */}
+          {importer.files.length ? null : <button type="button"
             onClick={() => fileRef.current && fileRef.current.click()}
             onDragOver={e => { e.preventDefault(); setDrop(true); }}
             onDragLeave={() => setDrop(false)}
@@ -1723,8 +1727,9 @@ const LFASSET = A;
                 파일을 끌어다 놓거나 눌러서 선택
               </span>
             )}
-            <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
-          </button>
+          </button>}
+          {/* 어떤 파일을 받는지는 파일을 올린 뒤에도 알아야 한다 — 상자 밖에 둔다. */}
+          <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
           <span role="status" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             {blocked ? null : importer.notice}
             {importer.files.some(f => f.jobId || f.key) ? <span style={{ display: 'block' }}>목록에서 해제해도 이미 접수된 저장은 취소되지 않아요.</span> : null}
@@ -1744,7 +1749,16 @@ const LFASSET = A;
             </DS.Modal>
           ) : null}
           {importer.files.length ? (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div
+              onDragOver={e => { e.preventDefault(); setDrop(true); }}
+              onDragLeave={() => setDrop(false)}
+              onDrop={e => { e.preventDefault(); setDrop(false); takeFiles(importer, e.dataTransfer.files); }}
+              style={{
+                display: 'flex', flexDirection: 'column', padding: '4px 16px',
+                border: '1px dashed ' + (drop ? 'var(--ink-900)' : 'var(--line-strong)'),
+                background: drop ? 'var(--ivory-100)' : 'transparent',
+                transition: 'border-color .16s, background .16s'
+              }}>
               {importer.files.map((f, k) => (
                 <span key={f.id} style={{
                   display: 'flex', alignItems: 'center', gap: 12, padding: '18px 2px',
@@ -1763,7 +1777,8 @@ const LFASSET = A;
                     {f.details?.map((detail, i) => <span role="alert" key={`${detail.field}-${i}`} style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--danger-text)' }}>
                       {detail.field}: {detail.reason}
                     </span>)}
-                    {f.validation ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                    {/* 저장이 끝나면 검증 상세는 지난 이야기다. 결과 한 줄만 남긴다. */}
+                    {f.validation && !f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                       정상 {f.validation.validRows}행 · 오류 {f.validation.errorRows}행 · 검증 만료 {new Date(f.validation.expiresAt).toLocaleString('ko-KR')}
                       <span style={{ display: 'block' }}>{provenanceLabel(f.validation.provenance)}</span>
                       {f.validation.columnCheck.unknownColumns.length ? <span style={{ display: 'block' }}>
@@ -1777,9 +1792,13 @@ const LFASSET = A;
                       {f.validation.errors.slice(0, 3).map((error, i) => <span key={i} style={{ display: 'block' }}>{error.rowNumber}행 · {error.column}: {error.reason}</span>)}
                     </span> : null}
                     {f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                      저장 {f.result.appliedRows}행 · 제외 {f.result.skippedRows}행 · 중복 {f.result.duplicatedRows}행
-                      <span style={{ display: 'block' }}>{provenanceLabel(f.result.provenance)}</span>
-                      {f.result.warnings.map(warning => <span key={warning.code} style={{ display: 'block' }}>{warning.message}</span>)}
+                      {/* 0 은 말할 것이 없다. 제외·중복이 생긴 경우에만 적는다. */}
+                      저장 {f.result.appliedRows}행
+                      {f.result.skippedRows ? ` · 제외 ${f.result.skippedRows}행` : ''}
+                      {f.result.duplicatedRows ? ` · 중복 ${f.result.duplicatedRows}행` : ''}
+                      {' · '}{provenanceLabel(f.result.provenance)}
+                      {/* 파일 줄이 이미 말한 것은 다시 적지 않는다. */}
+                      {f.result.warnings.filter(w => w.message !== f.message).map(warning => <span key={warning.code} style={{ display: 'block' }}>{warning.message}</span>)}
                     </span> : null}
                     {f.status === 'polling' && typeof f.progress === 'number' ? <progress aria-label="파일 저장 진행" value={f.progress} max={100} /> : null}
                     {f.status === 'choice' ? <span style={{ display: 'flex', gap: 8 }}>
@@ -1796,7 +1815,11 @@ const LFASSET = A;
                   }}>해제</button>
                 </span>
               ))}
-              <span style={{ borderTop: '1px solid var(--line)' }} />
+              <button type="button" onClick={() => fileRef.current && fileRef.current.click()} style={{
+                all: 'unset', cursor: 'pointer', alignSelf: 'center', padding: '12px 2px',
+                font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)',
+                textDecoration: 'underline'
+              }}>파일 더 올리기</button>
             </div>
           ) : <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{empty}</span>}
         </div>
