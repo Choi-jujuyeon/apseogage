@@ -390,7 +390,9 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     render(<PrototypeV7App />)
     await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
     await user.upload(screen.getByLabelText('POS 표준 CSV 파일 선택'), new File(['rows'], 'qa.csv', { type: 'text/csv' }))
-    await user.click(screen.getByRole('button', { name: '닫기' }))
+    // 파일을 고르면 저장 불가 경고 모달이 위에 겹친다 — '닫기'가 둘이므로 POS 모달 것만 집는다.
+    const posHeader = screen.getByRole('heading', { name: 'POS 표준 CSV 파일로 가져오기' }).closest('header')!
+    await user.click(within(posHeader).getByRole('button', { name: '닫기' }))
     expect(screen.queryByRole('heading', { name: 'POS 표준 CSV 파일로 가져오기' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
     expect(screen.getByText('qa.csv')).toBeInTheDocument()

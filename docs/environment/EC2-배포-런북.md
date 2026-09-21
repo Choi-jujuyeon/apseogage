@@ -4,7 +4,7 @@
 > 접속 키: `privateDocs/J15A308T.pem` — **저장소에 커밋하지 않는다** (`.gitignore` 25·36행)
 >
 > 이 문서는 SSAFY 공용 가이드가 아니라 **앞서가게 전용 절차서**다.
-> 컨테이너 11개(+ 확장 시 12개)·`.env` 값·스키마 초기화까지 이 프로젝트 기준으로 채워져 있다.
+> 컨테이너 12개(+ 확장 시 13개)·`.env` 값·스키마 초기화까지 이 프로젝트 기준으로 채워져 있다.
 
 ## 이 문서가 만드는 상태
 
@@ -114,25 +114,25 @@ docker run --rm hello-world
 free -h
 ```
 
-`docker-compose.prod.yml` 의 `mem_limit` 합계는 상시 **약 5.4GB / 11 컨테이너** 다.
+`docker-compose.prod.yml` 의 `mem_limit` 합계는 상시 **약 5.8GB / 12 컨테이너** 다.
 
 ```
 nginx 128m + gateway 512m + auth 512m + financial 512m + financial-batch 512m
 + simulation 512m + notification 512m + ai 384m
-+ postgres 768m + redis 192m + kafka 896m = 5,440m
++ postgres 768m + redis 192m + kafka 896m + minio 384m = 5,824m
 ```
 
-`--profile scale` 로 Simulation Server B(512m)를 켜면 **약 5.9GB / 12 컨테이너** 가 된다.
+`--profile scale` 로 Simulation Server B(512m)를 켜면 **약 6.3GB / 13 컨테이너** 가 된다.
 
 ```
-5,440m + simulation-b 512m = 5,952m
+5,824m + simulation-b 512m = 6,336m
 ```
 
 - **8GB 미만이면 컨테이너가 `exit 137`(OOM Killer)로 죽는다.** t3.medium(4GB)에서는 기동조차 안 된다
-- 8GB 라면 앱 5.4GB + OS 약 0.5GB → 여유 **2.1GB**. Jenkins(약 1GB)를 얹으면 1.1GB 만 남는다.
+- 8GB 라면 앱 5.8GB + OS 약 0.5GB → 여유 **1.7GB**. Jenkins(약 1GB)를 얹으면 0.7GB 만 남는다.
   거기서 `build-images.sh` 가 **JDK 빌드 컨테이너를 7회** 돌리므로 8GB 에서는 배포 중 OOM 이 사실상 확정이다
-- **16GB 를 쓴다.** 상시 5.4GB + Jenkins 1GB + OS 0.5GB → 여유 약 9GB.
-  Server B 를 켜도 8.5GB 가 남는다
+- **16GB 를 쓴다.** 상시 5.8GB + Jenkins 1GB + OS 0.5GB → 여유 약 8.6GB.
+  Server B 를 켜도 8.1GB 가 남는다
 
 스왑이 없으면 최소한의 완충을 만들어 둔다.
 
@@ -183,6 +183,8 @@ chmod 600 .env
 | `KAFKA_CLUSTER_ID` | 아래 명령으로 생성 | **한 번 정하면 바꾸지 않는다** |
 | `JWT_PRIVATE_KEY_BASE64` / `JWT_PUBLIC_KEY_BASE64` | 아래 명령으로 생성 | **RS256 비대칭키.** `JWT_SECRET`(대칭키)은 폐지. 개인키는 auth-service 만, Gateway 는 공개키만 받는다 |
 | `CI_HASH_SECRET` | 생성 | |
+| `S3_BUCKET_NAME` | `apseogage-import` | Import 원본 버킷. **비우면 업로드가 항상 503 이다** |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | 생성 | MinIO root 자격증명. 운영도 실제 S3 가 아니라 MinIO 다 (`docs/specs/2026-09-21-prod-object-storage-minio.md`). **비우면 compose 가 기동을 거부한다** |
 | `REGISTRY` | `apseogage` | **Registry 주소가 아니다.** 이미지 이름 접두사 (OQ-008) |
 | `IMAGE_TAG` | 배포할 Commit SHA | `git rev-parse --short HEAD`. `latest` 금지 |
 
@@ -241,7 +243,10 @@ docker run --rm apache/kafka:4.1.2 /opt/kafka/bin/kafka-storage.sh random-uuid
 
 ## 3-2. Phase 4 전까지 비워둬도 되는 값
 
-`KAKAO_*` · `TOSS_*` · `PORTONE_*` · `LLM_API_KEY` · `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
+`KAKAO_*` · `TOSS_*` · `PORTONE_*` · `LLM_API_KEY`
+
+> `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` 는 **더 이상 비워둘 수 없다.**
+> MinIO root 자격증명으로 쓰이므로 비우면 compose 가 기동을 거부한다 (3-1 참조).
 
 `ADAPTER_*` 는 `mock` 으로 두면 외부 연동 없이 기동된다.
 
@@ -511,7 +516,7 @@ bash infra/deploy.sh <이전sha>
 Jenkins 는 그래도 빨간불이다 — 배포 자체는 실패했기 때문이다.
 
 ```
-빌드 → up -d → Health 판정 (컨테이너 11개 이상 + Gateway 집계)
+빌드 → up -d → Health 판정 (컨테이너 12개 이상 + Gateway 집계)
     성공 → CURRENT_VERSION 기록, exit 0
     실패 → FAILED_VERSION 기록 → 이전 버전으로 기동 → Health 재확인 → exit 1
 ```

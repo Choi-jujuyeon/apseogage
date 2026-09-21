@@ -289,7 +289,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
 | plans[].planId | Plan ID | String | O | `pln_1` |
 | plans[].perspective | 관점. `KEEP_RESERVE` \| `MAX_REVENUE`. **운영 유형 enum과 같은 값이다** (2026-09-14 OQ-043 — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종을 대체) | String(ENUM) | O | `KEEP_RESERVE` |
 | plans[].duplicateAcrossProfiles | 두 운영 유형의 1등이 같은 배치라 하나로 합쳤는지. `true`면 화면에 "두 유형 추천이 같습니다"를 표시한다 (`FR-OPT-008`) | boolean | O | false |
-| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035) | String | O | `현금 부족 없이 월말 목표 미달이 가장 작음` |
+| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035). 지키기형 문구는 정책 기준을 따라간다 — `V7_20260921`은 `월 순현금 유보 목표`, `V6_20260908`은 `월말 목표` | String | O | `현금 부족 없이 월 순현금 유보 목표 미달이 가장 작음 (미달 1개월, 합계 408000원)` |
 | plans[].rank | 해당 관점 안에서의 순위. 추천안은 항상 1 | number | O | 1 |
 | plans[].title | 표시명 | String | O | `안정성 우선` |
 | plans[].changes | 변경 내역 | Array | O | `[{}]` |
