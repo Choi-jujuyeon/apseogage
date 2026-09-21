@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api'
 import { useSelectedBusiness } from '@/features/business'
@@ -55,6 +56,22 @@ function failure(error: unknown): string {
   const remaining = error.body.details?.find(d => d.field === 'attemptsRemaining')?.reason
   return (messages[error.body.code] ?? '요청을 처리하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.')
     + (remaining && /^\d{1,2}$/.test(remaining) ? ` 남은 횟수 ${remaining}회.` : '')
+}
+
+/**
+ * 기다리는 동안은 화면 하나만 남긴다. 진행 중인데 아래에 누를 것이 같이 보이면 무엇을
+ * 기다리는 중인지, 눌러도 되는지가 흐려진다. 조상 transform 에 갇히지 않게 body 로 내보낸다.
+ */
+function Waiting({ label }: { label: string }) {
+  return createPortal(
+    <div className={styles.waitScrim} role="status" aria-live="polite">
+      <div className={styles.waitCard}>
+        <span className={styles.spinner} aria-hidden="true" />
+        <span className={styles.waitLabel}>{label}</span>
+      </div>
+    </div>,
+    document.body,
+  )
 }
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
@@ -236,6 +253,33 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     잠긴 체크박스 목록을 다시 그리면 "또 고르라는 건가" 로 읽히므로 목록은 감춘다.
   */
   const readyToCollect = !!sourceId && !jobId
+  const collecting = !!jobId && job?.status !== 'FAILED' && job?.status !== 'CANCELLED'
+  // 처음 목록을 불러오는 중에는 덮지 않는다 — 그때는 아래 한 줄로 충분하다.
+  const waiting = loaded && (busy || collecting)
+  // 부분 수집은 "어느 기간이 비었는지" 를 여기서만 말한다. 그때만 확인 화면을 남긴다.
+  const partialNotice = allDone && completed.some(a => a.partial)
+  const handedOff = useRef(false)
+  useEffect(() => {
+    if (!allDone || partialNotice || handedOff.current) return
+    handedOff.current = true
+    savedFlow = undefined
+    onDone(completed)
+  }, [allDone, partialNotice, completed, onDone])
+
+  /*
+    여러 계좌를 골랐으면 하나가 끝나는 대로 다음 계좌로 잇는다. 사용자는 계좌를 고를 때
+    이미 한 번 동의했으므로 중간에 같은 버튼을 다시 두지 않는다. 계좌당 한 번만 자동으로
+    시작하므로, 실패하면 다시 버튼이 보이고 그때는 사용자가 판단한다.
+  */
+  const autoStarted = useRef(new Set<string>())
+  useEffect(() => {
+    if (!completed.length || !active || pending || sourceId || jobId || busy || error || ambiguous) return
+    if (autoStarted.current.has(active.accountId)) return
+    autoStarted.current.add(active.accountId)
+    if (canResume) resume()
+    else start()
+  })
+
   const chosenNames = accounts.filter(a => selected.includes(a.accountId))
     .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
 
@@ -282,14 +326,14 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     </> : null}
     {verified && !sourceId ? <button className={styles.primary} disabled={busy || restartable || correctingTarget} onClick={connect}>{busy ? '연결 중…' : '확인한 계좌 연결'}</button> : null}
     {readyToCollect ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 다시 시도'}</button> : null}
-    {jobId ? <>
-      <p role="status">{job?.status === 'FAILED' || job?.status === 'CANCELLED' ? '수집을 마치지 못했어요. 연결된 자료는 보존돼요. 마이페이지에서 연결 상태를 확인해 주세요.' : '거래내역 수집 중… 완료 상태를 확인하고 있어요.'}</p>
-      <button className={styles.secondary} disabled={busy} onClick={() => void poll()}>수집 상태 다시 확인</button>
-      {job?.status === 'FAILED' || job?.status === 'CANCELLED' ? <button className={styles.secondary} disabled={busy} onClick={() => {
+    {jobId && !collecting ? <>
+      <p role="status">수집을 마치지 못했어요. 연결된 자료는 보존돼요. 마이페이지에서 연결 상태를 확인해 주세요.</p>
+      <button className={styles.secondary} disabled={busy} onClick={() => {
         setJobId(null); setJob(null); setSourceId(null); setPending(null); setVerified(false); setLocked(false); keys.current = newReceipts(); void load()
-      }}>계좌 연결 상태 다시 확인</button> : null}
+      }}>계좌 연결 상태 다시 확인</button>
     </> : null}
-    {completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>)}
-    {allDone ? <button className={styles.primary} onClick={() => { savedFlow = undefined; onDone(completed) }}>연결한 계좌로 계속하기</button> : null}
+    {partialNotice ? completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>) : null}
+    {partialNotice ? <button className={styles.primary} onClick={() => { savedFlow = undefined; onDone(completed) }}>연결한 계좌로 계속하기</button> : null}
+    {waiting ? <Waiting label={collecting ? '거래내역을 가져오고 있어요' : '계좌 정보를 확인하고 있어요'} /> : null}
   </div>
 }
