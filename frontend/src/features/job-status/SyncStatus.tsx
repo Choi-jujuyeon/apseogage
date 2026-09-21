@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { CSSProperties } from 'react'
 import styles from './sync-status.module.css'
 import {
   progressPercent,
@@ -138,9 +139,7 @@ export function SyncView({
     <section className={styles.panel} aria-label="데이터 분석">
       <header className={styles.header}>
         <h1>{title}</h1>
-        <p>
-          {manual ? '이미 저장된 자료로 분석을 만들어요. 외부 계좌·POS 연결이나 새 자료 수집을 뜻하지 않아요.' : '과거 자료가 있으면 최대 3년까지 불러와 분석해요. 실제 수집 기간은 연결한 곳에서 제공하는 범위에 따라 달라요.'}
-        </p>
+        {/* 부제는 두지 않는다 — 제목과 진행 표시가 이미 상태를 말한다. */}
       </header>
       <div className={styles.progress}>
         <div className={styles.progressLabel} role="status">
@@ -163,28 +162,39 @@ export function SyncView({
             </span>
           )}
         </div>
-        {running ? (
-          <div
-            className={styles.track}
-            role="progressbar"
-            aria-label={`${job.currentStepLabel || '현재 단계'} 진행률`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent ?? undefined}
-            aria-valuetext={
-              percent === null ? '처리할 자료 수를 확인하고 있어요' : `현재 단계 ${percent}%`
-            }
-          >
-            <span
-              className={percent === null ? styles.indeterminate : styles.fill}
-              style={percent === null ? undefined : { width: `${percent}%` }}
-            />
-          </div>
-        ) : (
-          /* 끝난 뒤에도 한 번은 채워 보인다 — 빈 막대만 남으면 무엇이 끝난 것인지 읽히지 않는다. */
-          <div className={styles.track}>
-            <span className={styles.done} />
-          </div>
+        {/*
+          막대 대신 링이다. 가로 막대는 어디에나 있어 이 화면이 무엇을 하는지 말해 주지 않고,
+          폭이 화면 너비에 끌려다녀 진행이 읽히지도 않는다. 링은 한 덩어리로 보이고
+          기울여 두면 앞 단계의 3D 장면과 결이 맞는다.
+        */}
+        {/*
+          Job 이 없으면 진행도 완료도 아니다. 빈 링만 두고 progressbar 로 알리지 않는다 —
+          연결 전에 가짜 진행이나 자동 완료를 보여주지 않기 위해서다.
+        */}
+        {!job ? <div className={styles.ring} aria-hidden="true"><span className={styles.ringCore} /></div> : (
+        <div
+          className={styles.ring}
+          data-running={running || undefined}
+          role="progressbar"
+          aria-label={running ? `${job.currentStepLabel || '현재 단계'} 진행률` : '분석 진행률'}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={running ? percent ?? undefined : 100}
+          aria-valuetext={
+            !running
+              ? '분석을 마쳤어요'
+              : percent === null
+                ? '처리할 자료 수를 확인하고 있어요'
+                : `현재 단계 ${percent}%`
+          }
+          style={{ '--p': running ? percent ?? 0 : 100 } as CSSProperties}
+        >
+          <span className={styles.ringCore}>
+            <strong className={styles.ringValue}>
+              {!running ? '완료' : percent === null ? '준비' : `${percent}%`}
+            </strong>
+          </span>
+        </div>
         )}
         {running && (
           <p>
@@ -321,9 +331,6 @@ export function SyncView({
             {previewConfirmed ? '연결 대상 수정' : '연결 화면으로 가기'}
           </button>
         )}
-      <p className={styles.privacy}>
-        거래 원본은 앞서가게 안에만 보관하고, AI에게는 계좌번호 없이 요약만 전달해요.
-      </p>
     </section>
   )
 }
