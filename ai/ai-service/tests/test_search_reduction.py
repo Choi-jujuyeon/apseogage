@@ -138,6 +138,14 @@ def final_event(frames: list[tuple[str, dict]]) -> tuple[str, dict]:
 
 
 class TestSuccessFlow:
+    def test_malformed_output_finishes_with_contract_error(self):
+        use(SequencedLlm([{"reducedCards": [None]}] * 6))
+        frames = post(base_request())
+        event, body = final_event(frames)
+        assert event == "error"
+        assert body["code"] == "AI_SCHEMA_ERROR"
+        assert [data["round"] for name, data in frames if name == "round_completed"] == [1, 2, 3]
+
     def test_reaches_target_in_one_round(self):
         """currentN=6*5*2=60... 목표를 600 으로 낮게 잡을 필요는 없다.
 
