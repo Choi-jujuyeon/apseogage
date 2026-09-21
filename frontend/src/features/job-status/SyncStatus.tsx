@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
+
+const SEGMENTS = Array.from({ length: 24 }, (_, i) => i)
 import styles from './sync-status.module.css'
 import {
   progressPercent,
@@ -142,59 +144,80 @@ export function SyncView({
             : '가게 정보를 연결하면 분석을 시작해요'
   return (
     <section className={styles.panel} aria-label="데이터 분석">
-      <header className={styles.header}>
-        <h1>{title}</h1>
-      </header>
+      {!completed && (
+        <header className={styles.header}>
+          <h1>{title}</h1>
+        </header>
+      )}
       <div className={styles.progress}>
-        <div className={styles.progressLabel} role="status">
-          <strong>
-            {state?.readError
-              ? '상태 확인 필요'
-              : job
-                ? statusText[job.status]
-                : state?.loading
-                  ? '기존 작업 확인 중'
-                  : state
-                    ? '진행 중인 분석 없음'
-                    : previewConfirmed
-                      ? '분석 과정 예시'
-                      : '연결 준비 중'}
-          </strong>
-          <span>
-            {shownPercent === null
-              ? running
-                ? '처리할 자료 수를 확인하고 있어요'
-                : ''
-              : completed
-                ? '100%'
-                : `현재 단계 ${shownPercent}%`}
-          </span>
-        </div>
-        <div
-          className={styles.track}
-          role={job ? 'progressbar' : undefined}
-          aria-label={running ? `${job.currentStepLabel || '현재 단계'} 진행률` : '분석 진행률'}
-          aria-valuemin={job ? 0 : undefined}
-          aria-valuemax={job ? 100 : undefined}
-          aria-valuenow={shownPercent ?? undefined}
-          aria-valuetext={
-            state?.readError
-              ? '상태 확인 필요'
-              : shownPercent !== null
-                ? `${shownPercent}%`
-                : running
+        {!completed && (
+          <div className={styles.progressLabel} role="status">
+            <strong>
+              {state?.readError
+                ? '상태 확인 필요'
+                : job
+                  ? statusText[job.status]
+                  : state?.loading
+                    ? '기존 작업 확인 중'
+                    : state
+                      ? '진행 중인 분석 없음'
+                      : previewConfirmed
+                        ? '분석 과정 예시'
+                        : '연결 준비 중'}
+            </strong>
+            <span>
+              {shownPercent === null
+                ? running
                   ? '처리할 자료 수를 확인하고 있어요'
-                  : job
-                    ? statusText[job.status]
-                    : undefined
-          }
-        >
-          {shownPercent !== null ? (
-            <span className={styles.fill} style={{ width: `${shownPercent}%` }} />
-          ) : running ? (
-            <span className={styles.indeterminate} />
-          ) : null}
-        </div>
+                  : ''
+                : completed
+                  ? '100%'
+                  : `현재 단계 ${shownPercent}%`}
+            </span>
+          </div>
+        )}
+        {!job ? (
+          <div className={styles.meter} aria-hidden="true" />
+        ) : (
+          <div
+            className={styles.meter}
+            data-running={running || undefined}
+            role="progressbar"
+            aria-label={running ? `${job.currentStepLabel || '현재 단계'} 진행률` : '분석 진행률'}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={shownPercent ?? undefined}
+            aria-valuetext={
+              state?.readError
+                ? '상태 확인 필요'
+                : shownPercent !== null
+                  ? `${shownPercent}%`
+                  : running
+                    ? '처리할 자료 수를 확인하고 있어요'
+                    : statusText[job.status]
+            }
+          >
+            <span className={styles.segs} aria-hidden="true">
+              {SEGMENTS.map((i) => (
+                <span
+                  key={i}
+                  className={styles.seg}
+                  data-lit={(i / SEGMENTS.length) * 100 < (shownPercent ?? 0) || undefined}
+                  style={{ '--i': i } as CSSProperties}
+                />
+              ))}
+            </span>
+            <strong className={styles.meterValue}>
+              {state?.readError
+                ? '확인 필요'
+                : shownPercent !== null
+                  ? `${shownPercent}%`
+                  : running
+                    ? '준비 중'
+                    : statusText[job.status]}
+            </strong>
+          </div>
+        )}
         {running && (
           <p>
             {job.currentStepLabel || '현재 단계 확인 중'}

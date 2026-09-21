@@ -81,7 +81,7 @@ function MonthContent({
         </h1>
         {cursor && (
           <p className={styles.note}>
-            Twin {cursor.version} · {data?.asOf ?? '기준 시점 확인 중'} · 읽기 전용 동결 근거
+            분석 당시 자료 · {data?.asOf?.slice(0, 10) ?? '분석 날짜 확인 중'}
           </p>
         )}
         <button
@@ -113,7 +113,7 @@ function MonthContent({
         <p className={styles.note}>
           {data.dataStatus === 'INCOMPLETE'
             ? '불완전한 관측 자료예요. 전체 거래의 완전성을 뜻하지 않아요.'
-            : '동결된 관측 자료 기준이에요.'}{' '}
+            : '분석 당시 확인한 자료예요.'}{' '}
           합계는 필터와 관계없이 선택 월 전체를 나타내요.
         </p>
       )}
@@ -156,7 +156,7 @@ function MonthContent({
                 <span role="cell">
                   <strong>{row.displayName ?? '표시명 미제공'}</strong>
                   <small className={styles.note}>
-                    {row.id ? '동결 관측 거래' : '구버전 거래 식별자 미제공'}
+                    분석 당시 거래
                   </small>
                 </span>
                 <span role="cell">{row.category ?? '분류 미제공'}</span>
@@ -176,7 +176,7 @@ function MonthContent({
         </div>
         {!allowed && !pendingScope && (
           <p role="status" className={styles.detailMessage}>
-            진단에서 월을 다시 선택해 주세요. 선택한 가게와 동결 버전·월이 필요해요.
+            진단에서 월을 다시 선택해 주세요. 해당 가게의 분석 자료로 거래를 확인할 수 있어요.
           </p>
         )}
         {(pendingScope || (allowed && query.isPending)) && (
@@ -193,7 +193,7 @@ function MonthContent({
           </p>
         )}
         {data?.items.length === 0 && (
-          <p className={styles.detailMessage}>선택 조건의 동결 거래가 없어요.</p>
+          <p className={styles.detailMessage}>분석 당시 자료에 선택 조건의 거래가 없어요.</p>
         )}
         <div className={styles.detailPaging}>
           <span className={styles.note}>

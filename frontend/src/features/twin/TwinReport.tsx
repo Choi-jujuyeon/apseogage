@@ -4,6 +4,8 @@ import { money, twinScopeKey } from './model'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
 import styles from './twin.module.css'
+import { DiagnosticCostChart } from './DiagnosticCostChart'
+import { categoryLabels } from '@/features/transaction-review/model'
 
 function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
   if (!state.data) return null
@@ -221,6 +223,7 @@ export function TwinReport({
 }) {
   const state = useTwin()
   const d = state.data?.twin.diagnostic
+  const largest = d?.monthlyAverageCashOutByCategory?.[0]
   return (
     <div className={styles.report}>
       <header className={styles.section}>
@@ -234,12 +237,12 @@ export function TwinReport({
         {[
           ['월평균 들어오는 돈', d?.monthlyAverageCashIn, 'var(--money-in)'],
           ['월평균 나가는 돈', d?.monthlyAverageCashOut, 'var(--money-out)'],
-          ['월평균 남는 돈', null, 'var(--text-title)'],
+          ['월평균 남는 돈', d && d.monthlyAverageNetCashFlow === undefined ? '집계 미제공' : d?.monthlyAverageNetCashFlow, 'var(--text-title)'],
         ].map(([label, value, color]) => (
           <div key={String(label)} className={styles.metric}>
             <span className={styles.note}>{label}</span>
             <strong style={{ color: String(color) }}>
-              {money(value as number | null | undefined)}
+              {typeof value === 'string' ? value : money(value as number | null | undefined)}
             </strong>
           </div>
         ))}
@@ -247,17 +250,21 @@ export function TwinReport({
       <div className={styles.columns}>
         <TwinSection
           title="돈은 어디에 쓰이나요"
-          note="비용 분류별 집계 자료가 아직 제공되지 않았어요."
+          note={d?.monthlyAverageCashOutByCategory != null && d.monthlyAverageCashOut != null
+            ? `나가는 돈 ${money(d.monthlyAverageCashOut)}을 카테고리로 나눈 월평균이에요.`
+            : '완료된 달의 지출 분류별 집계예요.'}
         >
-          <div className={styles.emptyChart}>
-            <strong>자료 부족</strong>
-            <p className={styles.note}>지출 비중과 가장 큰 지출을 확인할 수 없어요.</p>
-          </div>
+          <DiagnosticCostChart diagnostic={d} />
         </TwinSection>
         <div className={styles.section} style={{ gap: 18 }}>
           <div>
             {[
-              ['가장 큰 지출', '자료 부족', '비용 분류별 집계 미제공'],
+              ['가장 큰 지출', largest ? `${categoryLabels[largest.category]} ${money(largest.monthlyAverage)}`
+                : d?.monthlyAverageCashOutByCategory?.length === 0 && d.monthlyAverageCashOut === 0 ? '없음'
+                : d?.monthlyAverageCashOutByCategory === null ? '자료 부족' : '집계 미제공',
+                largest && d?.monthlyAverageCashIn != null && d.monthlyAverageCashIn > 0
+                  ? `관측 유입의 ${(largest.monthlyAverage / d.monthlyAverageCashIn * 100).toFixed(1)}%`
+                  : '완료된 달의 월평균 기준'],
               [
                 '반복으로 잡힌 항목',
                 d?.recurringPatternCount == null ? '자료 부족' : `${d.recurringPatternCount}개`,

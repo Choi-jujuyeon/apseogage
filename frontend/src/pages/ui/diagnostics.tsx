@@ -417,6 +417,7 @@ const ALERT_TYPE_OPTIONS = [
     /* 달마다 저장된 실적 — 그래프를 누르면 돈 흐름 탭에서 이 값을 봅니다 */
     const SPEND = [820, 866, 940, 1010, 798, 774, 812, 866, 903, 962, 946, 1030];
     const [focusM, setFocusM] = React.useState(11);
+    const [liveMonth, setLiveMonth] = React.useState(undefined);
     /* 고른 달에 맞춰 아래 내용도 함께 바뀝니다 */
     const NOW_M = 11;
     const isNow = focusM === NOW_M;
@@ -531,7 +532,7 @@ const ALERT_TYPE_OPTIONS = [
         </div>
 
         {tab === '요약 리포트' ? (<>
-        {live ? <TwinDiagnosticSummary onFlow={() => setTab('돈 흐름')} summary={<DiagnosticSummary previewCharts={false} />} /> : <>
+        {live ? <TwinDiagnosticSummary onFlow={month => { setLiveMonth(month); setTab('돈 흐름'); }} summary={<DiagnosticSummary previewCharts={false} />} /> : <>
 {/* 한 줄 진단 */}
         <DiagnosticSummary />
 
@@ -620,7 +621,7 @@ const ALERT_TYPE_OPTIONS = [
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow onDetail={onDetail} /> : <>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow initialMonth={liveMonth} onDetail={onDetail} /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
