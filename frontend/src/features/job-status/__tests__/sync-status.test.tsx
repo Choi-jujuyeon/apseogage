@@ -300,8 +300,9 @@ describe('Sync status connected display', () => {
       },
       { onDone },
     )
+    // 확인된 TWIN 참조가 있으면 누를 것 없이 결과로 보낸다.
     await tick()
-    fireEvent.click(screen.getByRole('button', { name: '분석 결과 보기' }))
+    await tick(1000)
     expect(onDone).toHaveBeenCalledWith({ kind: 'TWIN', id: 'twin-a' })
   })
   it.each([null, { kind: 'SIMULATION_RESULT', id: 'result-a' }, { kind: 'TWIN', id: '' }])(

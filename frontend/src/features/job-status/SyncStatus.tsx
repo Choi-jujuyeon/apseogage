@@ -294,7 +294,8 @@ export function SyncView({
           {state?.retrying && <p role="status">재시도 요청을 확인하고 있어요.</p>}
         </div>
       )}
-      {job?.status === 'SUCCEEDED' && !state?.readError && (
+      {/* 자동으로 넘어가는 중이면 누를 것을 두지 않는다 — 스스로 가는 화면에 버튼은 방해다. */}
+      {job?.status === 'SUCCEEDED' && !state?.readError && !(readyResult && onDone) && (
         <div className={styles.actions}>
           <button
             type="button"

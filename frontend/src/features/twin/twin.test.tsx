@@ -766,7 +766,6 @@ describe('public partial Twin', () => {
     route = (url, init) => (url.endsWith('/twins/build-job') ? json(done) : previous(url, init))
     const onDone = vi.fn()
     mount(<TwinAnalysis onDone={onDone} />)
-    fireEvent.click(await screen.findByRole('button', { name: '분석 결과 보기' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(18))
     cleanup()
     mount(<TwinReport />)
@@ -1085,8 +1084,10 @@ describe('public partial Twin', () => {
       throw new Error('denied')
     })
     try {
-      const first = mount(<TwinAnalysis onDone={() => {}} />)
-      fireEvent.click(await screen.findByRole('button', { name: '분석 결과 보기' }))
+      // 끝난 분석은 스스로 결과로 넘어간다. 그 이동을 기다린 뒤에 화면을 내린다.
+      const moved = vi.fn()
+      const first = mount(<TwinAnalysis onDone={moved} />)
+      await waitFor(() => expect(moved).toHaveBeenCalledWith(18), { timeout: 3000 })
       first.unmount()
       mount(<TwinReport />)
       await screen.findAllByText('1,234,567원')
