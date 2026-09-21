@@ -1,3 +1,10 @@
+# 2026-09-21 로컬 후속 — S15P21A308-320 / AI-007 일반 거래 분류
+
+FR-NORM-008·009·011·013 사용자 승인 후 일반 거래 분류 제안을 기존 분류 모달에 연결했다.
+신규 POS는 출처 규칙으로 SALES 분류하고, 일반 계좌/기존 POS는 TX-11 → Gateway → Financial → 필요 시 AI-I06 general로 근거·신뢰도를 확인한 뒤 TX-02로 확정한다. 근거 부족은 UNKNOWN, 사용자 결정 우선, 제안 자체는 원장·Twin을 변경하지 않는다.
+관련 테스트 242개·타입·변경 영역 린트·FE/두 BE 빌드 통과. 실제 Docker DB/Financial HTTP와 AI 대역 검증을 구분했다. 기존 운영 미분류 자료 일괄 변경·배포는 하지 않았다. 사용자 요청으로 구현과 검증 문서를 함께 커밋·푸시한다.
+[Spec](specs/2026-09-21-general-transaction-classification-320.md) · [검증/미검증 범위](verification/2026-09-21-ai320-general-classification.md).
+
 # 2026-09-21 최신 — S15P21A308-474 (BE-047) / 지키기형 목표를 월 순현금 유보로 전환
 
 Develop 기준. 지키기형(KEEP_RESERVE) 목표를 "월말 누적 잔액 ≥ 매출×비율"(V6)에서 "그 달

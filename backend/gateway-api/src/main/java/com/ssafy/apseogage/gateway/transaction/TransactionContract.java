@@ -34,5 +34,17 @@ final class TransactionContract {
     static RulePage rules(JsonNode n){var p=page(field(n,"page"));return new RulePage(array(n,"content",p.size(),v->new Rule(id(v,"ruleId","rule_",false),text(v,"counterpartyPattern",true),code(v,"category",CATEGORIES,true),bool(v,"excluded"),code(v,"excludeReason",REASONS,true),number(v,"appliedCount"),code(v,"createdBy",Set.of("USER_INPUT","MERCHANT_RULE"),false),date(v,"createdAt",false),bool(v,"revertible"))),p);}
     static Change change(JsonNode n,String requested){String actual=id(n,"transactionId","cfe_",false);if(!actual.equals(requested))throw invalid();var r=field(n,"createdRule");return new Change(actual,code(n,"category",CATEGORIES,true),code(n,"classificationSource",CLASSIFICATIONS,false),bool(n,"excluded"),code(n,"appliedScope",SCOPES,false),number(n,"affectedTransactionCount"),r.isNull()?null:new CreatedRule(id(r,"ruleId","rule_",false),text(r,"counterpartyPattern",true),bool(r,"revertible")),text(n,"memo",true),bool(n,"twinRebuildRequired"),bool(n,"oneTime"));}
     static ClassificationScope scope(JsonNode n,long privateStore,String publicStore){var m=field(n,"matchCondition");if(number(m,"storeId")!=privateStore)throw invalid();String token=text(n,"scopeToken",false);if(token.isBlank())throw invalid();return new ClassificationScope(code(n,"appliedScope",SCOPES,false),new Match(text(m,"counterparty",true),code(m,"direction",DIRECTIONS,false),publicStore,date(m,"periodFrom",true),date(m,"periodTo",true)),number(n,"affectedTransactionCount"),array(n,"sample",100,v->new Sample(id(v,"transactionId","cfe_",false),date(v,"occurredAt",true),number(v,"amount"),code(v,"category",CATEGORIES,true))),token);}
+    static Proposal proposal(JsonNode n, String requested) {
+        String actual = id(n, "transactionId", "cfe_", false);
+        var confidence = field(n, "confidence");
+        String reason = text(n, "reason", false);
+        if (!actual.equals(requested) || !confidence.isNumber() || confidence.decimalValue().signum() < 0
+            || confidence.decimalValue().compareTo(java.math.BigDecimal.ONE) > 0 || reason.isBlank()
+            || reason.length() > 500 || !bool(n, "needsConfirmation")) throw invalid();
+        String category = code(n, "category", CATEGORIES, false);
+        String source = code(n, "source", Set.of("MERCHANT_RULE", "AI_INTERPRETED", "UNCLASSIFIED", "USER_INPUT"), false);
+        if (source.equals("AI_INTERPRETED") && (category.equals("UNKNOWN") || confidence.decimalValue().compareTo(new java.math.BigDecimal("0.60")) < 0)) throw invalid();
+        return new Proposal(actual, category, confidence.decimalValue(), source, reason, true);
+    }
     static Revert revert(JsonNode n,String requested){String id=id(n,"ruleId","rule_",false);if(!id.equals(requested))throw invalid();return new Revert(id,number(n,"revertedCount"),number(n,"skippedCount"),bool(n,"twinRebuildRequired"));}
 }

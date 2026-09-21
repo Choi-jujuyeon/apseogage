@@ -1338,3 +1338,12 @@ Rule이 `UNCLASSIFIED`로 남긴 사용자 미확정 반복 후보 하나를 AI-
 - 없는 후보·다른 사업장/매장 후보는 `404 CANDIDATE_NOT_FOUND`, 이미 처리한 Rule 후보는 `409 CANDIDATE_ALREADY_PROCESSED`, 미분류가 아닌 Rule 후보는 `400 VALIDATION_ERROR`다. 이미 AI 제안이 저장된 후보는 재호출 없이 현재 값을 반환한다. 잘못된 AI 응답은 `AI_SCHEMA_ERROR`로 처리한다.
 - 운영 자동 경로는 성공한 계좌 수집 뒤 같은 Financial 애플리케이션 서비스를 호출한다. 후보·근거 저장을 먼저 커밋하고 최대 5개 AI 처리를 시도하며, 실패/미처리 대상은 이후 수집에서 재검토한다. 완료된 수집 상태를 AI 결과로 변경하지 않는다.
 - 구현 Spec: `docs/specs/2026-09-18-ai-transaction-classification.md`.
+
+
+## [FIN-I37] 일반 거래 분류 제안 — 2026-09-21 사용자 승인
+
+`POST /internal/stores/{storeId}/transactions/{transactionId}/classification-suggestion`
+Gateway → Financial. X-User-Id/X-Business-Id/X-Store-Id/X-Internal-Caller/X-Request-Id를 전달한다.
+경로/헤더 매장 일치와 DB 사업장·매장 조건을 모두 검증한다. 본문 없음, 응답·오류는 [TX-11](../endpoints/tx.md#tx-11-일반-거래-분류-제안--2026-09-21-승인).
+Financial은 사용자 결정·출처/일반 용어 규칙을 먼저 확인하고 필요할 때만 AI-I06 일반 경로를 한 번 호출한다.
+분류 제안은 영속화하지 않는다. AI 호출 전후 원장 근거가 다르면 409. 확정은 기존 FIN-I16.

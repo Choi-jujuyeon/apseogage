@@ -77,7 +77,54 @@ public class BaselineInputReader {
         scheduled.addAll(planned.read(versionId, asOf));
         return new BaselineInput(asOf, scope.businessId(), scope.storeId(), currentCash,
                 hasNoAccount ? Coverage.INCOMPLETE : Coverage.AVAILABLE, pos, days, costs, assumptions, settlementTerms(scope, asOf),
-                actual, scheduled, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE, List.of(), recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
+                actual, scheduled, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE,
+                completeCashMonths(scope, asOf), recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
+    }
+
+    /**
+     * 월평균에 쓸 수 있는 달 — 수집 구간이 그 달을 <b>통째로</b> 덮은 달만 돌려준다.
+     *
+     * <p>거래가 있다는 사실로 판정하지 않는다. {@code BaselineInput} 이 요구하는 대로
+     * 출처가 진술한 수집 구간({@code collection_start_at}/{@code collection_end_at})만 본다.
+     * 그래서 조용한 달은 "누락" 이 아니라 "실제로 적었다" 로 남는다.
+     *
+     * <p>덮지 않은 달을 넣으면 평균이 실제보다 낮아진다 — 9월 9일부터 수집한 달을 한 달치로
+     * 세면 8일치 매출이 빠진 채 분모만 1이 는다. 이 서비스는 "언제 돈이 부족한가" 를 계산하므로
+     * 버는 돈이 낮게 잡히면 위험을 과장한다.
+     *
+     * <p>구간을 병합하지 않는다. 한 소스가 그 달을 통째로 덮어야 한다. 반쪽씩 가진 두 소스를
+     * 합쳐 인정하는 쪽이 이론상 더 많은 달을 살리지만, 보수적으로 빼는 것은 남은 달의 평균을
+     * 왜곡하지 않는다.
+     */
+    private List<YearMonth> completeCashMonths(TwinScope scope, Instant asOf) {
+        var windows = jdbc.sql("""
+                SELECT collection_start_at, collection_end_at
+                  FROM financial.data_source
+                 WHERE business_id = :businessId
+                   AND store_id IS NOT DISTINCT FROM CAST(:storeId AS BIGINT)
+                   AND source_type = 'BANK_ACCOUNT'
+                   AND connection_status IN ('CONNECTED','PARTIAL')
+                   AND collection_start_at IS NOT NULL AND collection_end_at IS NOT NULL
+                """).param("businessId", scope.businessId()).param("storeId", scope.storeId())
+                .query((rs, n) -> new Instant[] { instant(rs.getObject(1, OffsetDateTime.class)),
+                        instant(rs.getObject(2, OffsetDateTime.class)) }).list();
+        if (windows.isEmpty()) return List.of();
+
+        var base = YearMonth.from(asOf.atZone(SEOUL));
+        var complete = new ArrayList<YearMonth>();
+        // base-12 .. base-1 — BaselineAssembler 가 평균에 쓰는 completed 창과 같은 범위다.
+        // base(이번 달)는 아직 끝나지 않아 후보가 아니다.
+        for (int i = 12; i >= 1; i--) {
+            var month = base.minusMonths(i);
+            Instant from = month.atDay(1).atStartOfDay(SEOUL).toInstant();
+            Instant to = month.plusMonths(1).atDay(1).atStartOfDay(SEOUL).toInstant();
+            // 아직 끝나지 않은 달은 애초에 후보가 아니다 (i>=1 이라 base 는 제외돼 있다).
+            if (to.isAfter(asOf)) continue;
+            for (var window : windows) {
+                if (!window[0].isAfter(from) && !window[1].isBefore(to)) { complete.add(month); break; }
+            }
+        }
+        return List.copyOf(complete);
     }
 
     private List<com.ssafy.apseogage.financial.importfile.domain.ImportProvenance> origins(List<PosObservation> pos,List<RevenueForecaster.SalesDay> days) {

@@ -127,6 +127,41 @@ class BaselineAssemblerTest {
         assertThat(d.completedComparisonMonths().getLast().month()).isEqualTo("2026-08");
     }
 
+    @Test void averagesTwelveFinishedMonthsIncludingTheOneBeforeTheAnalysisWindow() {
+        // base 는 2026-09. analyzed 는 2025-10..2026-09 라 2025-09 를 담지 못한다.
+        // 평균은 completed(2025-09..2026-08) 를 쓰므로 2025-09 도 분모에 들어가야 한다.
+        var input = new BaselineInput(AS_OF,1,2L,0,Coverage.AVAILABLE,List.of(),List.of(),List.of(),List.of(),List.of(),
+                List.of(new ActualCash("sep25",Instant.parse("2025-09-02T00:00:00Z"),"IN",100,"SALES","BANK"),
+                    new ActualCash("aug26",Instant.parse("2026-08-02T00:00:00Z"),"IN",300,"SALES","BANK")),
+                List.of(),Coverage.INCOMPLETE,Coverage.INCOMPLETE,Coverage.INCOMPLETE,
+                List.of(YearMonth.of(2025,9),YearMonth.of(2026,8)),0,List.of());
+        var d=assembler.assemble(input,forecast()).diagnostic();
+        assertThat(d.eligibleMonthCount()).isEqualTo(2);
+        assertThat(d.monthlyAverageCashIn()).isEqualTo(200);
+    }
+
+    @Test void currentUnfinishedMonthNeverEntersTheAverage() {
+        // 이번 달(2026-09)이 완전하다고 들어와도 평균 창(completed)에 없으므로 분모에 못 들어간다.
+        var input = new BaselineInput(AS_OF,1,2L,0,Coverage.AVAILABLE,List.of(),List.of(),List.of(),List.of(),List.of(),
+                List.of(new ActualCash("sep26",Instant.parse("2026-09-02T00:00:00Z"),"IN",900,"SALES","BANK")),
+                List.of(),Coverage.INCOMPLETE,Coverage.INCOMPLETE,Coverage.INCOMPLETE,
+                List.of(YearMonth.of(2026,9)),0,List.of());
+        var d=assembler.assemble(input,forecast()).diagnostic();
+        assertThat(d.eligibleMonthCount()).isZero();
+        assertThat(d.monthlyAverageCashIn()).isNull();
+    }
+
+    @Test void countsStoredUnknownCategoryAsUnclassified() {
+        // 저장되는 미분류 값은 'UNKNOWN' 이다. 이것을 놓치면 화면이 "확인할 거래 0건" 을 띄운다.
+        var input = new BaselineInput(AS_OF,1,2L,0,Coverage.AVAILABLE,List.of(),List.of(),List.of(),List.of(),List.of(),
+                List.of(new ActualCash("a",Instant.parse("2026-08-02T00:00:00Z"),"IN",100,"UNKNOWN","BANK"),
+                    new ActualCash("b",Instant.parse("2026-08-03T00:00:00Z"),"IN",100,"UNCLASSIFIED","BANK"),
+                    new ActualCash("c",Instant.parse("2026-08-04T00:00:00Z"),"IN",100,null,"BANK"),
+                    new ActualCash("d",Instant.parse("2026-08-05T00:00:00Z"),"IN",100,"RENT","BANK")),
+                List.of(),Coverage.INCOMPLETE,Coverage.INCOMPLETE,Coverage.INCOMPLETE,List.of(),0,List.of());
+        assertThat(assembler.assemble(input,forecast()).diagnostic().unclassifiedCount()).isEqualTo(3);
+    }
+
     static CostComponent cost(String id, Driver driver, String category, Long amount, BigDecimal rate) {
         return new CostComponent(id, driver, category, amount, rate, FROM, null, "USER_APPROVED");
     }
