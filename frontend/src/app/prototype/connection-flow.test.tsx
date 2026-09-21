@@ -411,6 +411,25 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.queryByText(/마이데이터|한국신용정보원|251개 기관/)).not.toBeInTheDocument()
   })
 
+  it('카드 연결이 터져도 계좌 화면에서 멈추지 않는다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      // 연결 자체가 깨진 응답을 준다 — 예전에는 여기서 체인이 끊겨 화면이 그대로 섰다.
+      if (url.endsWith('/held-card-connections')) return Response.json({ unexpected: true })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+
+    // 오류를 보여주고 다시 시도할 자리를 준다. 조용히 멈추지 않는다.
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
   it('계좌 단계에서 카드 후보도 함께 불러온다', async () => {
     useSelectedBusiness.getState().select('biz_1')
     const seen: string[] = []

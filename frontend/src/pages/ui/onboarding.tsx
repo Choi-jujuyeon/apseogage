@@ -1596,7 +1596,7 @@ const LFASSET = A;
         setCardCollected(collected);
         go();
       } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
-      finally { if (isCurrent()) setCardBusy(false); }
+      finally { if (cardMounted.current) setCardBusy(false); }
     };
     /*
       계좌 소유 확인을 마친 뒤 조회된 카드를 전부 잇는다. 고르는 단계를 따로 두지 않으므로
@@ -1628,7 +1628,7 @@ const LFASSET = A;
           return false;
         }
         return true;
-      } finally { if (isCurrent()) setCardBusy(false); }
+      } finally { if (cardMounted.current) setCardBusy(false); }
     };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
@@ -2175,7 +2175,17 @@ const LFASSET = A;
                   카드 고르기 단계는 건너뛴다 — 여기서 이미 전부 이었다.
                   실패가 있으면 건너뛰지 않고 카드 단계에 세워 사용자가 다시 수집하게 한다.
                 */
-                void connectAllCards().then(ok => setStep(ok ? step + 2 : step + 1));
+                /*
+                  catch 가 없으면 카드 쪽에서 무엇이든 터졌을 때 체인이 끊기고 화면이 그대로
+                  멈춘다 — 덮개도 버튼도 오류도 없이. 어떤 경우에도 다음 단계로는 세운다.
+                  카드 단계에 세우면 그 화면이 오류와 다시 시도 자리를 갖고 있다.
+                */
+                void connectAllCards()
+                  .then(ok => setStep(ok ? step + 2 : step + 1))
+                  .catch(error => {
+                    setCardError(error instanceof Error ? error.message : '카드를 잇지 못했어요. 다시 시도해 주세요.');
+                    setStep(step + 1);
+                  });
               }} /> : null}
               {cur.acctPick && !live && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
               {cur.acctPick && !live && !fetching ? (
