@@ -1452,6 +1452,8 @@ const LFASSET = A;
     /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
     const [consented, setConsented] = React.useState(false);
     const [consentOpen, setConsentOpen] = React.useState(false);
+    /* 계좌 인증 뒤 자동으로 이은 카드 장수. 고르는 단계가 없으므로 pickedCards 로는 셀 수 없다. */
+    const [autoCards, setAutoCards] = React.useState(0);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
@@ -1622,6 +1624,7 @@ const LFASSET = A;
         }
         if (!isCurrent()) return false;
         setCardCollected(collected);
+        setAutoCards(cards.length - failed.length);
         if (failed.length) {
           setCardError(`카드 ${failed.length}장을 수집하지 못했어요 (${failed.join(' · ')}). 마이페이지에서 다시 수집해 주세요.`);
           return false;
@@ -2160,7 +2163,13 @@ const LFASSET = A;
               ) : null}
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
-              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
+              {/*
+                계좌가 끝나고 카드를 잇는 동안은 계좌 목록을 치운다. 그대로 두면 방금 끝낸
+                고르기 화면이 한 번 더 뜬 것처럼 보인다 — 다음 단계로 넘어가는 것은
+                카드까지 끝난 뒤이므로, 그 사이를 기다림으로 채운다.
+              */}
+              {cur.acctPick && live && cardBusy ? skeleton('카드 정보를 함께 가져오는 중', 3) : null}
+              {cur.acctPick && live && !cardBusy ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 /*
                   계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
@@ -2297,7 +2306,7 @@ const LFASSET = A;
                     color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     font: 'var(--fw-bold) 9px/1 var(--font-ui)'
                   }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => live && st.detect ? '외부 POS 미연결' : st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
+                  {CONNECT_STEPS.slice(0, step).map(st => live && st.detect ? '외부 POS 미연결' : st.key === 'cardpick' ? (autoCards ? `카드 ${autoCards}장 연결` : pickedCards.length ? st.done : '카드 건너뜀') : st.done).join(' · ')}
                 </span>
               ) : null}
               {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
