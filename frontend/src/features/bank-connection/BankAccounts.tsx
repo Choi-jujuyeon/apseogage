@@ -54,6 +54,8 @@ function failure(error: unknown): string {
     DATA_SOURCE_ALREADY_CONNECTED: '이미 등록된 계좌예요. 마이페이지에서 기존 연결 상태를 확인해 주세요.',
     EXTERNAL_PROVIDER_UNAVAILABLE: '금융기관에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
     SYNC_ALREADY_RUNNING: '이미 수집 중인 작업이 있어요. 완료 후 다시 시도해 주세요.',
+    // 시작 자체가 1원 입금을 만들어 사업장 단위로 횟수를 센다. 연결 문제가 아니다.
+    RATE_LIMITED: '소유 확인을 너무 여러 번 시작했어요. 잠시 후 다시 시도해 주세요.',
   }
   const remaining = error.body.details?.find(d => d.field === 'attemptsRemaining')?.reason
   return (messages[error.body.code] ?? '요청을 처리하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.')
@@ -72,25 +74,37 @@ const PHASES = [
 ] as const
 export type WaitPhase = (typeof PHASES)[number]['key']
 
+/*
+  기다리는 동안 도는 설명. 시간을 못 줄이면 그 시간에 무엇을 얻게 되는지라도 말한다.
+  전부 이 서비스가 실제로 하는 일이다 — 지금 모으는 자료가 어디에 쓰이는지를 잇는다.
+*/
+const TIPS = [
+  '가게에 들어오고 나간 돈을 월별로 정리해요.',
+  '앞으로 1년, 언제 얼마가 부족해지는지 미리 봐요.',
+  '가격을 올리거나 사람을 더 쓰면 어떻게 되는지 숫자로 비교해요.',
+  '숫자는 계산으로 판정하고, AI 는 그 결과를 설명만 해요.',
+]
+
+/** 설명 한 줄이 머무는 시간. 읽기엔 넉넉하고 지루하기엔 짧다. */
+const TIP_MS = 3_600
+
 /** 궤도를 도는 여섯 점. 각도만 다르고 나머지는 CSS 가 정한다. */
 const ORBIT = [0, 60, 120, 180, 240, 300]
+/** 월별 정리를 보여주는 막대 다섯. 높이와 시작점이 다르다. */
+const BARS = [{ h: '52%', d: '0s' }, { h: '78%', d: '.12s' }, { h: '40%', d: '.24s' }, { h: '92%', d: '.36s' }, { h: '64%', d: '.48s' }]
 
-/** 가운데 겹쳐 떠 있는 통장 세 장. 깊이와 흔들림 시작점이 다르다. */
-const SHEETS = [
-  { z: '-14px', y: '10px', band: 'var(--line-strong)', delay: '0s' },
-  { z: '0px', y: '0px', band: 'var(--ink-900)', delay: '.4s' },
-  { z: '14px', y: '-10px', band: 'var(--brand)', delay: '.8s' },
-]
+/** 두 기둥 비교 — 왼쪽은 지금, 오른쪽은 바꿨을 때. */
+const TOWERS = [{ h: '46%', d: '0s', fill: 'var(--line-strong)' }, { h: '84%', d: '.3s', fill: 'var(--brand)' }]
 
-/** 위에서 굴러떨어지는 자료 네 장. */
-const CHIPS = [
-  { x: '-62px', band: 'var(--brand)', delay: '0s' },
-  { x: '54px', band: 'var(--ink-900)', delay: '.6s' },
-  { x: '-18px', band: 'var(--line-strong)', delay: '1.2s' },
-  { x: '30px', band: 'var(--brand)', delay: '1.8s' },
-]
+/** 카드로 흘러드는 숫자들. */
+const NUMS = [{ t: '+1,240', x: '-52px', d: '0s' }, { t: '-860', x: '46px', d: '.5s' }, { t: '+3,100', x: '-14px', d: '1s' }]
 
 export function Waiting({ label, phase, onLeave }: { label: string; phase?: WaitPhase; onLeave?: () => void }) {
+  const [tip, setTip] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTip(v => (v + 1) % TIPS.length), TIP_MS)
+    return () => window.clearInterval(timer)
+  }, [])
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>
@@ -101,9 +115,29 @@ export function Waiting({ label, phase, onLeave }: { label: string; phase?: Wait
             <span className={styles.orbit}>
               {ORBIT.map(at => <span key={at} className={styles.orbitDot} style={{ '--dot-at': `${at}deg` } as React.CSSProperties} />)}
             </span>
-            <span className={styles.stack}>
-              {SHEETS.map(s => <span key={s.delay} className={styles.sheet} style={{ '--sheet-z': s.z, '--sheet-y': s.y, '--sheet-band': s.band, '--sheet-delay': s.delay } as React.CSSProperties} />)}
-              {CHIPS.map(c => <span key={c.delay} className={styles.chip} style={{ '--chip-x': c.x, '--chip-band': c.band, '--chip-delay': c.delay } as React.CSSProperties} />)}
+            {/* 설명이 바뀌면 카루셀이 그 면으로 돌아간다. */}
+            <span className={styles.deck} style={{ '--face': tip } as React.CSSProperties}>
+              <span className={styles.face} style={{ '--face-at': '0deg' } as React.CSSProperties}>
+                {BARS.map(b => <span key={b.d} className={styles.bar} style={{ '--bar-h': b.h, '--bar-delay': b.d } as React.CSSProperties} />)}
+              </span>
+              <span className={styles.face} style={{ '--face-at': '90deg' } as React.CSSProperties}>
+                <span className={styles.line}>
+                  <svg viewBox="0 0 100 60" preserveAspectRatio="none">
+                    <line className={styles.lineFloor} x1="0" y1="42" x2="100" y2="42" />
+                    <path className={styles.linePath} d="M2 14 L26 22 L50 30 L74 44 L98 54" />
+                    <circle className={styles.lineDot} cx="74" cy="44" r="3.5" />
+                  </svg>
+                </span>
+              </span>
+              <span className={styles.face} style={{ '--face-at': '180deg' } as React.CSSProperties}>
+                {TOWERS.map(t => <span key={t.d} className={styles.tower} style={{ '--tower-h': t.h, '--tower-delay': t.d, background: t.fill } as React.CSSProperties} />)}
+              </span>
+              <span className={styles.face} style={{ '--face-at': '270deg' } as React.CSSProperties}>
+                <span className={styles.flow}>
+                  {NUMS.map(n => <span key={n.d} className={styles.num} style={{ '--num-x': n.x, '--num-delay': n.d } as React.CSSProperties}>{n.t}</span>)}
+                  <span className={styles.note} />
+                </span>
+              </span>
             </span>
           </span>
         </span>
@@ -116,6 +150,8 @@ export function Waiting({ label, phase, onLeave }: { label: string; phase?: Wait
             })}
           </span>
         ) : null}
+        {/* 문구가 바뀔 때마다 새로 읽히도록 key 를 준다. 모션은 CSS 가 맡는다. */}
+        <span key={tip} className={styles.tip}>{TIPS[tip]}</span>
         {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
         {onLeave ? <>
           <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>

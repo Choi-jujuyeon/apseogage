@@ -94,100 +94,108 @@
 /* 네 자리를 한 자씩 또박또박. 자동으로 찍히는 것이 보이는 자리다. */
 .verify .code input {
   font: var(--fw-bold) 22px/1.2 var(--font-num); letter-spacing: .38em; text-align: center; padding: 14px 12px;
-}
 /*
-  기다리는 동안 무엇을 하는 중인지 보여주는 자리.
+  기다리는 동안의 장면.
 
-  스피너 하나만 돌면 얼마나 남았는지도 무엇을 하는지도 알 수 없어 실제보다 길게 느껴진다.
-  그래서 장면을 하나 만든다 — 자료가 궤도를 돌며 통장으로 모이고, 세 구간 중 지금 어디인지
-  아래에 남는다. 3D 엔진은 쓰지 않는다. perspective 와 preserve-3d 로 전부 된다.
+  시간을 줄일 수 없으면 그 시간에 무엇을 얻게 되는지를 보여준다. 설명 네 줄을 글로만 돌리면
+  읽히지 않으므로, 네 면을 가진 3D 카루셀로 만들어 설명이 바뀔 때마다 한 면씩 돌아간다.
+  각 면에는 그 문장이 말하는 것이 그대로 움직인다 — 막대가 서고, 선이 바닥을 뚫고,
+  두 기둥이 갈리고, 숫자가 카드로 흘러든다.
+
+  3D 엔진은 쓰지 않는다. perspective 와 preserve-3d 로 전부 된다.
 */
-.stage { width: 208px; height: 168px; perspective: 900px; display: flex; align-items: center; justify-content: center; }
-/* 장면 전체가 아주 느리게 좌우로 흔들린다 — 고정된 그림이 아니라는 인상만 준다. */
-.scene { position: relative; width: 168px; height: 118px; transform-style: preserve-3d; animation: waitSway 9s ease-in-out infinite; }
+.stage { width: 232px; height: 172px; perspective: 780px; display: flex; align-items: center; justify-content: center; }
+.scene { position: relative; width: 168px; height: 128px; transform-style: preserve-3d; animation: waitSway 9s ease-in-out infinite; }
 
-/* 바닥에 깔린 빛무리. 회전하는 conic 이라 가장자리가 계속 흐른다. */
+/* 바닥 빛무리. 회전하는 conic 이라 가장자리가 계속 흐른다. */
 .halo {
-  position: absolute; left: 50%; top: 50%; width: 176px; height: 176px; margin: -88px 0 0 -88px;
-  border-radius: 50%; transform: rotateX(74deg) translateZ(-16px);
-  background: conic-gradient(from 0deg,
-    transparent 0deg,
-    color-mix(in srgb, var(--brand) 45%, transparent) 70deg,
-    transparent 150deg,
-    color-mix(in srgb, var(--ink-900) 30%, transparent) 250deg,
-    transparent 340deg);
-  filter: blur(9px); opacity: .55;
-  animation: waitOrbit 5.5s linear infinite;
+  position: absolute; left: 50%; top: 50%; width: 196px; height: 196px; margin: -98px 0 0 -98px;
+  border-radius: 50%; transform: rotateX(76deg) translateZ(-30px);
+  background: conic-gradient(from 0deg, transparent 0deg,
+    color-mix(in srgb, var(--brand) 50%, transparent) 70deg, transparent 150deg,
+    color-mix(in srgb, var(--ink-900) 32%, transparent) 250deg, transparent 340deg);
+  filter: blur(10px); opacity: .6; animation: waitOrbit 5.5s linear infinite;
 }
-
-/* 궤도. 여섯 점이 각기 다른 각도로 붙어 함께 돈다. */
+/* 궤도를 도는 점들. 장면 뒤에서 계속 흐른다. */
 .orbit {
   position: absolute; left: 50%; top: 50%; width: 0; height: 0;
-  transform-style: preserve-3d; transform: rotateX(72deg);
-  animation: waitOrbit 4.2s linear infinite;
+  transform-style: preserve-3d; transform: rotateX(74deg); animation: waitOrbit 4.2s linear infinite;
 }
 .orbitDot {
-  position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%;
+  position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
   background: var(--brand); box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 70%, transparent);
-  transform: rotateY(var(--dot-at)) translateZ(82px);
+  transform: rotateY(var(--dot-at)) translateZ(92px);
 }
-.orbitDot:nth-child(even) { background: var(--ink-900); box-shadow: none; opacity: .55; }
+.orbitDot:nth-child(even) { background: var(--ink-900); box-shadow: none; opacity: .5; }
 
-/* 가운데 통장 — 카드 세 장이 겹쳐 떠 있다. */
-.stack { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
-.sheet {
-  position: absolute; width: 104px; height: 66px; margin: -33px 0 0 -52px;
-  border-radius: 11px; border: 1.5px solid var(--line); background: var(--white);
-  box-shadow: 0 16px 26px -20px rgb(0 0 0 / .65);
-  transform: rotateX(56deg) translateZ(var(--sheet-z)) translateY(var(--sheet-y));
-  animation: waitFloat 3.4s ease-in-out var(--sheet-delay) infinite;
+/* 네 면을 가진 카루셀. 설명이 바뀌면 한 면씩 돌아간다. */
+.deck {
+  position: absolute; left: 50%; top: 50%; width: 144px; height: 96px; margin: -48px 0 0 -72px;
+  transform-style: preserve-3d;
+  transform: rotateY(calc(var(--face) * -90deg));
+  transition: transform .9s cubic-bezier(.22, .9, .2, 1);
 }
-.sheet::before {
-  content: ''; position: absolute; left: 12px; top: 13px; width: 30px; height: 6px;
-  border-radius: 3px; background: var(--sheet-band, var(--line-strong));
-}
-.sheet::after {
-  content: ''; position: absolute; left: 12px; right: 12px; bottom: 13px; height: 5px;
-  border-radius: 3px; background: var(--line-soft);
+.face {
+  position: absolute; inset: 0; border-radius: 13px;
+  border: 1.5px solid var(--line); background: var(--white);
+  box-shadow: 0 18px 30px -22px rgb(0 0 0 / .7);
+  transform: rotateY(var(--face-at)) translateZ(72px);
+  display: flex; align-items: flex-end; justify-content: center; gap: 7px; padding: 14px;
+  overflow: hidden; backface-visibility: hidden;
 }
 
-/* 위에서 굴러떨어져 통장으로 빨려 들어가는 자료. */
-.chip {
-  position: absolute; left: 50%; top: 50%; width: 46px; height: 29px; margin: -14.5px 0 0 -23px;
-  border-radius: 6px; border: 1.5px solid var(--ink-900); background: var(--white);
-  box-shadow: 0 10px 20px -14px rgb(0 0 0 / .7);
-  animation: waitDrop 2.4s cubic-bezier(.3, .05, .25, 1) var(--chip-delay) infinite both;
-}
-.chip::before {
-  content: ''; position: absolute; left: 6px; top: 7px; width: 18px; height: 4px;
-  border-radius: 2px; background: var(--chip-band);
+/* ① 월별로 정리 — 막대가 차례로 선다. */
+.bar { width: 14px; border-radius: 3px 3px 0 0; background: var(--ink-900); transform-origin: 50% 100%; animation: waitBar 2.2s ease-in-out var(--bar-delay) infinite; }
+@keyframes waitBar { 0%, 100% { height: 14%; opacity: .45; } 45% { height: var(--bar-h); opacity: 1; } }
+
+/* ② 부족해지는 시점 — 선이 내려와 바닥선을 뚫는다. */
+.line { position: absolute; inset: 14px; }
+.line svg { width: 100%; height: 100%; overflow: visible; }
+.linePath { fill: none; stroke: var(--ink-900); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 150; animation: waitDraw 2.6s ease-in-out infinite; }
+.lineFloor { stroke: var(--brand); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .8; }
+.lineDot { fill: var(--brand); animation: waitBlink 2.6s ease-in-out infinite; }
+@keyframes waitDraw { 0% { stroke-dashoffset: 150; } 55%, 100% { stroke-dashoffset: 0; } }
+@keyframes waitBlink { 0%, 55% { opacity: 0; r: 2; } 70% { opacity: 1; r: 5; } 100% { opacity: 1; r: 3.5; } }
+
+/* ③ 비교 — 두 기둥이 서로 다르게 자란다. */
+.tower { width: 26px; border-radius: 4px 4px 0 0; transform-origin: 50% 100%; animation: waitTower 2.4s cubic-bezier(.3,.7,.3,1) var(--tower-delay) infinite; }
+@keyframes waitTower { 0%, 100% { height: 18%; } 50% { height: var(--tower-h); } }
+
+/* ④ 계산이 판정하고 AI 는 설명만 — 숫자가 카드로 흘러든다. */
+.flow { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.num { position: absolute; font: var(--fw-bold) 13px/1 var(--font-num); color: var(--ink-900); animation: waitFlow 2.4s ease-in var(--num-delay) infinite both; }
+.note { width: 58px; height: 34px; border-radius: 7px; border: 1.5px solid var(--brand); background: color-mix(in srgb, var(--brand) 10%, var(--white)); }
+@keyframes waitFlow {
+  0%   { opacity: 0; transform: translate3d(var(--num-x), -38px, 40px) scale(1.15); }
+  25%  { opacity: 1; }
+  70%, 100% { opacity: 0; transform: translate3d(0, 0, 0) scale(.6); }
 }
 
-@keyframes waitSway { 0%, 100% { transform: rotateY(-9deg); } 50% { transform: rotateY(9deg); } }
-@keyframes waitOrbit { to { transform: rotateX(72deg) rotateY(360deg); } }
-@keyframes waitFloat {
-  0%, 100% { transform: rotateX(56deg) translateZ(var(--sheet-z)) translateY(var(--sheet-y)); }
-  50%      { transform: rotateX(56deg) translateZ(calc(var(--sheet-z) + 7px)) translateY(var(--sheet-y)); }
+@keyframes waitSway { 0%, 100% { transform: rotateY(-7deg); } 50% { transform: rotateY(7deg); } }
+@keyframes waitOrbit { to { transform: rotateX(74deg) rotateY(360deg); } }
+
+/* 설명 문구. 면이 돌 때 아래에서 올라오며 바뀐다. */
+.tip {
+  max-width: 264px; min-height: 34px;
+  font: var(--fw-regular) 13px/1.6 var(--font-ui); color: var(--text-muted);
+  text-align: center; word-break: keep-all;
+  animation: waitTip .5s ease-out both;
 }
-@keyframes waitDrop {
-  0%   { opacity: 0; transform: translate3d(var(--chip-x), -104px, 170px) rotate3d(1, .4, .2, -68deg) scale(1.1); }
-  16%  { opacity: 1; }
-  58%  { opacity: 1; transform: translate3d(0, -6px, 26px) rotate3d(1, 0, 0, 56deg) scale(1); }
-  74%, 100% { opacity: 0; transform: translate3d(0, 0, 10px) rotate3d(1, 0, 0, 56deg) scale(.72); }
-}
+@keyframes waitTip { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* 세 구간 중 지금 어디인지. 끝난 것·지금 것·남은 것을 구분한다. */
 .phases { display: flex; align-items: center; gap: 6px; }
-.phase {
-  font: var(--fw-regular) 11px/1.4 var(--font-ui); color: var(--text-muted);
-  padding: 4px 9px; border-radius: 999px; background: var(--surface-sunken);
-}
+.phase { font: var(--fw-regular) 11px/1.4 var(--font-ui); color: var(--text-muted); padding: 4px 9px; border-radius: 999px; background: var(--surface-sunken); }
 .phaseNow { font-weight: var(--fw-bold); color: var(--white); background: var(--ink-900); }
 .phaseDone { color: var(--text-body); }
 .phaseDone::before { content: '✓ '; }
 
 /* 움직임을 줄이라고 한 사람에게는 멈춘 장면만 보여준다. */
 @media (prefers-reduced-motion: reduce) {
-  .scene, .halo, .orbit, .sheet, .chip { animation: none; }
-  .chip { opacity: 1; transform: translate3d(0, -6px, 26px) rotate3d(1, 0, 0, 56deg); }
+  .scene, .halo, .orbit, .bar, .linePath, .lineDot, .tower, .num, .tip { animation: none; }
+  .deck { transition: none; }
+  .bar { height: var(--bar-h); }
+  .tower { height: var(--tower-h); }
+  .linePath { stroke-dashoffset: 0; }
+  .num { opacity: 1; transform: none; }
 }

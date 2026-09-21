@@ -196,6 +196,34 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
 })
 
 
+it('횟수 초과를 연결 문제로 말하지 않는다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ code: 'RATE_LIMITED', message: '요청이 많습니다.', details: [] }, 429)
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+
+  // 1원 입금을 만드는 시작에는 사업장 단위 횟수 상한이 있다. 연결을 확인하라고 하면 또 누른다.
+  expect(await screen.findByText(/소유 확인을 너무 여러 번 시작했어요/)).toBeInTheDocument()
+  expect(screen.queryByText(/연결 상태를 확인하고/)).not.toBeInTheDocument()
+})
+
+it('기다리는 동안 서비스 설명이 돈다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return new Promise<Response>(() => {})
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  expect(await screen.findByText('가게에 들어오고 나간 돈을 월별로 정리해요.')).toBeInTheDocument()
+
+})
+
 it('기다리는 동안 세 구간 중 지금 어디인지 보여준다', async () => {
   fetcher.mockImplementation(async (url: string) => {
     if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
