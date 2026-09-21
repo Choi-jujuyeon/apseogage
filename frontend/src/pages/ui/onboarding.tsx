@@ -1977,33 +1977,20 @@ const LFASSET = A;
                     <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>{live ? '교육용 금융망 자료' : '2026.08.28 14:05 조회'}</span>
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {/* 계좌 고르기와 같은 줄 모양이다 — 같은 일을 하는 자리가 다르게 생기면 다시 배워야 한다. */}
                     {cards.map((c2, k) => (
-                      <button type="button" key={c2.issuer + c2.no} onClick={() => toggleCard(k)} style={{
-                        all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
+                      <label key={c2.issuer + c2.no} style={{
+                        cursor: 'pointer', boxSizing: 'border-box',
                         display: 'flex', alignItems: 'center', gap: 12, padding: '20px 2px',
-                        borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)'),
-                        opacity: c2.on ? 1 : 0.45, transition: 'opacity .16s'
+                        borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)')
                       }}>
-                        <span style={{
-                          width: 34, height: 22, flex: '0 0 auto', borderRadius: 3,
-                          border: '1px solid ' + (c2.on ? 'var(--ink-900)' : 'var(--line-strong)'),
-                          background: c2.on ? 'var(--ink-900)' : 'var(--white)',
-                          display: 'flex', alignItems: 'flex-end', padding: 3, boxSizing: 'border-box'
-                        }}>
-                          <span style={{ width: 10, height: 6, borderRadius: 1, background: c2.on ? 'var(--white)' : 'var(--line-strong)' }} />
-                        </span>
+                        <input type="checkbox" aria-label={c2.issuer + ' ' + c2.no} checked={c2.on}
+                          onChange={() => toggleCard(k)}
+                          style={{ width: 18, height: 18, flexShrink: 0, accentColor: 'var(--brand)' }} />
                         <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>
                           {c2.issuer} {c2.no}
                         </span>
-                        <span style={{
-                          width: 38, height: 22, flex: '0 0 auto', borderRadius: 'var(--radius-pill)',
-                          background: c2.on ? 'var(--decision-dot)' : 'var(--line)',
-                          display: 'flex', alignItems: 'center', padding: 2, boxSizing: 'border-box',
-                          justifyContent: c2.on ? 'flex-end' : 'flex-start', transition: 'background .16s'
-                        }}>
-                          <span style={{ width: 18, height: 18, borderRadius: 9, background: 'var(--white)' }} />
-                        </span>
-                      </button>
+                      </label>
                     ))}
                     <span style={{ borderTop: '1px solid var(--line)' }} />
                   </div>
