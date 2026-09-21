@@ -62,18 +62,18 @@ public class OperatingProfileController {
 	}
 
 	@Operation(summary = "CARD-06 — 운영 유형 적용·자동 배치", description = """
-			N(허용 실행 월 기반 탐색공간) 이 N_TARGET 이하면 그 자리에서 전수 탐색해 200 을 반환하고,
-			크면 OPTIMIZATION Job 으로 접수해 202+jobId 를 반환한다. AI는 202 경로에서만(AI-003 축소) 관여하며
-			숫자 판정은 항상 Backend 가 결정론적으로 한다.""")
+			autoPlace=true 는 탐색공간 크기와 무관하게 OPTIMIZATION Job 으로 접수해 202+jobId 를 반환한다
+			— jobId 가 있어야 취소(JOB-04)가 가능하기 때문이다. autoPlace=false 는 탐색 없이 현재 배치만
+			평가하므로 200 이다. 숫자 판정은 항상 Backend 가 결정론적으로 한다.""")
 	@ApiResponses({
-			@ApiResponse(responseCode = "200", description = "N ≤ N_TARGET — 동기 전수 탐색 결과"),
-			@ApiResponse(responseCode = "202", description = "N > N_TARGET — Job 접수, Location 헤더로 JOB-01 상태 조회"),
-			@ApiResponse(responseCode = "422", description = "NO_SEARCHABLE_VARIABLE·NO_VALID_PLACEMENT")
+			@ApiResponse(responseCode = "200", description = "autoPlace=false — 탐색 없이 현재 배치 평가 결과"),
+			@ApiResponse(responseCode = "202", description = "autoPlace=true — Job 접수, Location 헤더로 JOB-01 상태 조회"),
+			@ApiResponse(responseCode = "422", description = "NO_SEARCHABLE_VARIABLE")
 	})
 	@PostMapping
 	public ResponseEntity<Object> evaluate(
 			InternalContext context,
-			@Parameter(description = "중복 접수 방지 키. 202(Track B) 접수에만 쓰인다. 없으면 서버가 만든다", example = "key-001")
+			@Parameter(description = "중복 접수 방지 키. 202(autoPlace=true) 접수에만 쓰인다. 없으면 서버가 만든다", example = "key-001")
 			@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
 			@Parameter(description = "요청 추적 ID. 없으면 서버가 만든다 (NFR-024)")
 			@RequestHeader(value = "X-Request-Id", required = false) String requestId,
@@ -227,17 +227,26 @@ public class OperatingProfileController {
 			@Schema(description = "대상 월 (YYYY-MM)", example = "2026-11")
 			String month,
 
-			@Schema(description = "카드 효과를 빼고 본 기본 예상 매출 (원). 없으면 null", example = "32000000")
+			@Schema(description = "V6 목표선 분모 — 카드 효과를 빼고 본 기본 예상 매출 (원). "
+					+ "V7 정책이거나 없으면 null", example = "32000000")
 			Long baselineRevenue,
 
-			@Schema(description = "사장님이 남겨두고 싶어 한 여유 자금 (원)", example = "5000000")
+			@Schema(description = "V7 목표선 분모 — 자동 배치 카드를 뺀 그 달 기준 순현금흐름 (원, 음수 가능). "
+					+ "V6 정책이거나 없으면 null", example = "6000000")
+			Long baselineNetCashflow,
+
+			@Schema(description = "사장님이 남겨두고 싶어 한 여유 자금 (원). V7 유보 목표에는 섞이지 않는다", example = "5000000")
 			long storeReserveWish,
 
-			@Schema(description = "그 달에 도달해야 하는 목표 잔액 (원)", example = "8000000")
+			@Schema(description = "그 달에 도달해야 하는 유보 목표 (원). V6: 잔액 기준. V7: 순현금흐름 기준(음수 가능)",
+					example = "8000000")
 			long targetBalance,
 
 			@Schema(description = "실제로 계산된 월말 잔액 (원)", example = "6800000")
 			long endingBalance,
+
+			@Schema(description = "계획 반영 후 그 달 순현금흐름 (원, 음수 가능). V7 의 미달 판정 대상", example = "1800000")
+			long netCashflow,
 
 			@Schema(description = "목표에 못 미친 금액 (원). 달성했으면 0", example = "1200000")
 			long shortfall) {
@@ -245,8 +254,9 @@ public class OperatingProfileController {
 		static MonthlyGoalDto of(GoalEvaluation.MonthlyGoal g) {
 			return new MonthlyGoalDto(g.month().toString(),
 					g.baselineRevenue() == null ? null : g.baselineRevenue().won(),
+					g.baselineNetCashflow() == null ? null : g.baselineNetCashflow().won(),
 					g.storeReserveWish().won(), g.targetBalance().won(), g.endingBalance().won(),
-					g.shortfall().won());
+					g.netCashflow().won(), g.shortfall().won());
 		}
 	}
 }

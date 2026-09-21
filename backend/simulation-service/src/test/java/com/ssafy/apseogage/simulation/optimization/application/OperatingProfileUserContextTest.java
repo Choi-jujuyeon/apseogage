@@ -12,33 +12,26 @@ import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.infrastructure.RestTwinSnapshotClient;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
-import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import com.sun.net.httpserver.HttpServer;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.transaction.support.TransactionTemplate;
 
 class OperatingProfileUserContextTest {
     private final JdbcScenarioVersionRepository versions = mock(JdbcScenarioVersionRepository.class);
     private final SimulationJobIntake intake = mock(SimulationJobIntake.class);
 
-    private OperatingProfileService service(TwinSnapshotPort twins, long threshold) {
+    private OperatingProfileService service(TwinSnapshotPort twins) {
         when(versions.current(77L, 42L, "scn_test", false))
                 .thenReturn(new JdbcScenarioVersionRepository.Version(1, 17, 7, "DRAFT"));
-        return new OperatingProfileService(versions, mock(DataSource.class), twins,
-                mock(SimulationJobRepository.class), intake, mock(TransactionTemplate.class),
-                Clock.systemUTC(), threshold, 1_000_000, 10);
+        return new OperatingProfileService(versions, mock(DataSource.class), twins, intake);
     }
 
     private OperatingProfileService.Command command(boolean autoPlace) {
@@ -53,9 +46,14 @@ class OperatingProfileUserContextTest {
                 .allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2026, 10), null))).build());
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void synchronousEvaluationAndSearchCarryActorToFinancialHttp(boolean autoPlace) throws Exception {
+    /**
+     * {@code autoPlace=true} 는 Twin 을 이 스레드에서 읽지 않는다 — 접수만 하고 202 를 돌려주므로
+     * Financial 호출 자체가 없다. 그 경로의 actor 전달은
+     * {@link #asynchronousOptimizationRetainsActorInAcceptedJobCommand} 가 접수 커맨드로 검증한다.
+     * 여기서는 실제로 HTTP 를 타는 {@code autoPlace=false} 만 본다.
+     */
+    @Test
+    void synchronousEvaluationCarriesActorToFinancialHttp() throws Exception {
         AtomicReference<String> user = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -66,8 +64,8 @@ class OperatingProfileUserContextTest {
         server.start();
         try (var ignored = mockConstruction(JdbcCardSnapshotRepository.class,
                 (repository, context) -> when(repository.findAll(17L)).thenReturn(cards()))) {
-            var service = service(new RestTwinSnapshotClient("http://127.0.0.1:" + server.getAddress().getPort()), 200);
-            assertThatThrownBy(() -> service.evaluate(command(autoPlace)))
+            var service = service(new RestTwinSnapshotClient("http://127.0.0.1:" + server.getAddress().getPort()));
+            assertThatThrownBy(() -> service.evaluate(command(false)))
                     .isInstanceOf(TwinSnapshotPort.TwinNotFoundException.class);
             assertThat(user.get()).isEqualTo("953");
         } finally {
@@ -81,7 +79,7 @@ class OperatingProfileUserContextTest {
                 JobStatus.QUEUED, 7L, 18, Instant.now(), false, null));
         try (var ignored = mockConstruction(JdbcCardSnapshotRepository.class,
                 (repository, context) -> when(repository.findAll(17L)).thenReturn(cards()))) {
-            var result = service(mock(TwinSnapshotPort.class), 0).evaluate(command(true));
+            var result = service(mock(TwinSnapshotPort.class)).evaluate(command(true));
             assertThat(result.accepted().jobId()).isEqualTo("job_opt");
             var accepted = ArgumentCaptor.forClass(SimulationJobIntake.IntakeCommand.class);
             verify(intake).accept(accepted.capture());

@@ -142,8 +142,7 @@ class SimulationJobWorkerTimelineRowsTest {
 				"test-worker",
 				mock(JdbcTemplate.class),
 				50,
-				Optional.empty(),
-				200L,
+				1_000_000L,
 				20L,
 				mock(ScenarioRiskChangePublisher.class),
 				// AI-005(Develop) — 추천안 설명 포트. 이 테스트는 순수 행 조립만 보므로 비워 둔다.

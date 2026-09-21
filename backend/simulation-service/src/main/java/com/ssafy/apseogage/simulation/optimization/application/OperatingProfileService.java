@@ -2,106 +2,70 @@ package com.ssafy.apseogage.simulation.optimization.application;
 
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
-import com.ssafy.apseogage.simulation.common.api.PublicId;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
-import com.ssafy.apseogage.simulation.common.error.ErrorResponse;
 import com.ssafy.apseogage.simulation.engine.application.TwinSnapshotPort;
-import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
 import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
-import com.ssafy.apseogage.simulation.engine.domain.MonthlyGoals;
-import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjection;
-import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
-import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
 import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.ResolvedCard;
-import com.ssafy.apseogage.simulation.optimization.domain.CardEffectExpander;
-import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import com.ssafy.apseogage.simulation.optimization.domain.OptimizationResultState;
-import com.ssafy.apseogage.simulation.optimization.domain.PlacementSchedule;
-import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeResult;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
-import com.ssafy.apseogage.simulation.run.domain.SimulationJob;
-import com.ssafy.apseogage.simulation.run.infrastructure.SimulationJobRepository;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.Instant;
 import java.time.YearMonth;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * CARD-06 (운영 유형 적용·자동 배치) 실행 — 동기(Track A) / 비동기(Track B) 하이브리드
- * (BE-033 Spec 2026-09-14-be033-auto-placement-candidate-search §구현범위 1).
+ * CARD-06 (운영 유형 적용·자동 배치) 실행
+ * (BE-033 Spec 2026-09-14-be033-auto-placement-candidate-search,
+ * Spec 2026-09-18-optimization-search-capacity §4).
  *
- * <p>{@code N}(탐색공간 크기)을 카드 스냅샷만으로 값싸게 계산해 경로를 정한다 —
- * 이 계산은 Twin 조회·Engine 실행이 필요 없다({@link AutoPlacementSearch#searchSpaceSize}).
+ * <p><b>{@code autoPlace=true} 는 조합 수와 무관하게 비동기 Job 이다.</b> 예전에는
+ * {@code N <= n-target}(200) 이면 이 요청 스레드가 직접 전수 탐색해 {@code 200} 을 돌려주는
+ * 동기 경로(Track A)가 있었다. 그 경로는 응답 전에 {@code jobId} 가 없어 취소 버튼을 달 수
+ * 없었고(FR-JOB-008 미충족), 그러면서도 {@code simulation_job} 을 최대 60초 {@code RUNNING} 으로
+ * 붙잡아 같은 사업장의 다른 Job 을 워커가 선점하지 못하게 했다. Track A 도 어차피
+ * {@code simulation_job} 행을 만들고 있었으므로 그 {@code jobId} 를 사용자에게 돌려주는 쪽으로
+ * 통일했다.
  *
- * <p>Track A 는 {@link OptimizationJobExecutor}·{@link AutoPlacementSearch}(전수 탐색이 이미 있는 것)를
- * 그대로 재사용하고, {@code simulation_job}을 <b>이 요청 스레드가 스스로 워커 역할을 맡아</b>
- * QUEUED→RUNNING→SUCCEEDED로 전이시킨 뒤 {@code optimization_run}·{@code optimization_candidate}를
- * 저장한다 — Track B(Worker)와 같은 감사 기록 모양을 남기기 위해서다(Spec §구현범위 8). 새 상태
- * 전이 경로를 만들지 않고 {@link SimulationJobRepository}의 기존 조건부 UPDATE를 그대로 쓴다.
+ * <p>{@code autoPlace=false}(탐색 없이 현재 배치만 평가)는 그대로 동기 {@code 200} 이다 —
+ * Twin 조회 한 번과 12개월 투영 한 번이라 Job 으로 뺄 이유가 없다.
  *
- * <p>Track B는 {@link SimulationJobIntake#accept}를 그대로 호출한다 — 접수·멱등성·Outbox는
- * 이미 완성된 계약이라 이 클래스가 새로 만들지 않는다.
+ * <p>접수는 {@link SimulationJobIntake#accept}를 그대로 호출한다 — 멱등성·Outbox 는 이미
+ * 완성된 계약이라 이 클래스가 새로 만들지 않는다.
  */
 @Service
 public class OperatingProfileService {
 
 	/** BE-033 Spec §5 확정값(2026-09-14, 사용자 결정). */
 	private static final BigDecimal DEFAULT_TOLERANCE = new BigDecimal("0.05");
-	/** BE-033 Spec §메모리 K=20 확정(2026-09-14, 사용자 결정) — {@link JdbcOptimizationRunRepository#save}의 topK. */
-	private static final int CANDIDATE_STORAGE_LIMIT = 20;
-	private static final String TRACK_A_WORKER_ID = "card-06-sync";
 
 	private final JdbcScenarioVersionRepository versions;
 	private final DataSource dataSource;
 	private final TwinSnapshotPort twins;
-	private final SimulationJobRepository jobs;
 	private final SimulationJobIntake intake;
-	private final TransactionTemplate tx;
-	private final Clock clock;
-	private final long nTarget;
-	private final long nHardLimit;
-	private final long syncTimeoutSeconds;
 
 	public OperatingProfileService(
 			JdbcScenarioVersionRepository versions,
 			DataSource dataSource,
 			TwinSnapshotPort twins,
-			SimulationJobRepository jobs,
-			SimulationJobIntake intake,
-			TransactionTemplate tx,
-			Clock clock,
-			@Value("${apseogage.optimization.n-target:200}") long nTarget,
-			@Value("${apseogage.optimization.n-hard-limit:1000000}") long nHardLimit,
-			@Value("${apseogage.optimization.sync-timeout-seconds:10}") long syncTimeoutSeconds) {
+			SimulationJobIntake intake) {
 		this.versions = versions;
 		this.dataSource = dataSource;
 		this.twins = twins;
-		this.jobs = jobs;
 		this.intake = intake;
-		this.tx = tx;
-		this.clock = clock;
-		this.nTarget = nTarget;
-		this.nHardLimit = nHardLimit;
-		this.syncTimeoutSeconds = syncTimeoutSeconds;
 	}
 
 	/**
@@ -113,7 +77,8 @@ public class OperatingProfileService {
 	 * @param autoPlace {@code false}면 탐색 없이 현재 배치 그대로 평가만 한다
 	 * @param expectedScenarioVersion 낙관적 잠금 기준 버전
 	 * @param expectedTwinVersion 이 요청이 고정할 Twin 버전 — 서버가 "최신"을 해석하지 않는다(BR-020)
-	 * @param idempotencyKey Track B(202) 접수에만 쓰인다. Track A는 매번 새로 계산한다(멱등 저장 없음)
+	 * @param idempotencyKey {@code autoPlace=true}(202 접수)에만 쓰인다. {@code autoPlace=false}는
+	 *     저장 없이 계산만 하므로 재요청을 합칠 대상이 없다
 	 */
 	public record Command(
 			long businessId, long storeId, String scenarioId, OperatingPolicy policy, boolean autoPlace,
@@ -126,7 +91,7 @@ public class OperatingProfileService {
 		}
 	}
 
-	/** 응답 판별 — Track A(동기)는 {@code body}, Track B(비동기)는 {@code accepted}만 채운다. */
+	/** 응답 판별 — {@code autoPlace=false}(동기)는 {@code body}, {@code autoPlace=true}(비동기)는 {@code accepted}만 채운다. */
 	public record Outcome(SyncBody body, AcceptedJob accepted) {
 
 		public boolean isAsync() {
@@ -185,54 +150,18 @@ public class OperatingProfileService {
 		if (searchSpace.isEmpty()) {
 			throw new BusinessException(ErrorCode.NO_SEARCHABLE_VARIABLE);
 		}
-		long n = searchSpaceSizeWithinLimit(searchSpace);
-
-		if (n <= nTarget) {
-			return new Outcome(runTrackA(command, version, cards), null);
-		}
+		// 조합 수와 무관하게 Job 으로 접수한다(Spec 2026-09-18-optimization-search-capacity §4·§5).
+		// 예전에는 N<=n-target(200) 이면 이 요청 스레드가 직접 탐색해 200 을 돌려줬는데, 그 경로는
+		// 응답 전에 jobId 가 없어 취소 버튼을 달 수 없었다(FR-JOB-008 미충족). 그러면서도 Job 을
+		// 최대 60초 RUNNING 으로 붙잡아 같은 사업장의 다른 Job 을 막았다. 어차피 Track A 도
+		// simulation_job 행을 만들고 있었으므로, 그 jobId 를 사용자에게 돌려주는 쪽으로 통일한다.
+		//
+		// 크기로 거부하지 않는다. 한동안 "long 오버플로(셀 수 없는 입력)" 하나만 422 로 남겨
+		// 뒀는데, 그 근거는 "축소기에 넘길 currentN 을 만들 수 없다"였다. 축소기가 정확한 N 대신
+		// AutoPlacementSearch.exceeds(목표를 넘었나)만 보게 바뀌면서 그 근거가 사라졌다 —
+		// 그리고 하필 그 오버플로 구간이 최대 부하(카드 20장 × 12개월 = 12²⁰)라, 남겨 두면
+		// 축소가 가장 필요한 요청을 접수에서 막는 꼴이었다(FR-OPT-003, OQ-058 과 같은 함정).
 		return new Outcome(null, acceptTrackB(command, version));
-	}
-
-	/**
-	 * 탐색공간 크기를 구하되 <b>상한을 넘으면 접수 자체를 거부한다</b>(422
-	 * {@code SEARCH_SPACE_TOO_LARGE}, card.md CARD-06 §3, FR-OPT-003).
-	 *
-	 * <p>여기 상한은 {@code N_TARGET}(Track A/B 분기선)이 아니라 <b>AI-003 축소를 시도할 가치조차
-	 * 없는 크기</b>의 방어선이다. 이게 없으면 카드 20장 × 허용월 12개 같은 입력이
-	 * {@code Math.multiplyExact} 오버플로로 {@code 500}이 되거나, 끝나지 않을 Job이 접수된다.
-	 *
-	 * <p>계약의 {@code SEARCH_SPACE_TOO_LARGE}는 원래 "축소 <b>후에도</b> 상한 초과"를 가리킨다
-	 * (Track B Worker 시점). 같은 코드를 접수 시점 방어선으로도 쓰되 {@code details}의 사유로
-	 * 둘을 구분한다 — 계약 문구 자체는 바꾸지 않는다(명세 책임자 합의 사항).
-	 */
-	private long searchSpaceSizeWithinLimit(Map<String, List<YearMonth>> searchSpace) {
-		long n;
-		try {
-			n = AutoPlacementSearch.searchSpaceSize(searchSpace);
-		} catch (ArithmeticException overflow) {
-			// long 으로도 셀 수 없다 — 상한 비교조차 의미가 없으므로 곧바로 거부한다.
-			throw tooLarge(searchSpace, null);
-		}
-		if (n > nHardLimit) {
-			throw tooLarge(searchSpace, n);
-		}
-		return n;
-	}
-
-	/** {@code details}에 조합 수와 "허용월이 가장 많은 카드"를 담는다 — 무엇을 줄여야 하는지 알려준다. */
-	private BusinessException tooLarge(Map<String, List<YearMonth>> searchSpace, Long n) {
-		List<ErrorResponse.FieldError> details = new ArrayList<>();
-		details.add(new ErrorResponse.FieldError("searchSpace.combinations",
-				n == null ? "OVERFLOW" : String.valueOf(n), String.valueOf(nHardLimit)));
-		searchSpace.entrySet().stream()
-				.sorted(Map.Entry.<String, List<YearMonth>>comparingByValue(
-								Comparator.comparingInt(List::size)).reversed()
-						.thenComparing(Map.Entry.comparingByKey()))
-				.limit(3)
-				.forEach(e -> details.add(new ErrorResponse.FieldError(
-						"cards[" + e.getKey() + "].allowedMonths", "REDUCE_ALLOWED_MONTHS",
-						String.valueOf(e.getValue().size()))));
-		return new BusinessException(ErrorCode.SEARCH_SPACE_TOO_LARGE, details);
 	}
 
 	/** {@code autoPlace=false} — 탐색 없이 현재 저장된 실행 월 그대로 평가한다(card.md CARD-06 §1). */
@@ -253,9 +182,12 @@ public class OperatingProfileService {
 		}
 
 		// Use the version's frozen denominators; incomplete denominators stay unavailable.
+		// V7 분모는 순수 Twin — 탐색이 없어 "결정 중인 카드"와 "기준"을 나눌 이유가 없다(BE-047).
+		List<Money> baselineNetCashflow =
+				OptimizationJobExecutor.computeBaselineNetCashflow(projections.monthly());
 		GoalEvaluation goalEvaluation = OptimizationJobExecutor.evaluatePlacement(
 				resolved, projections.monthly(), command.policy(),
-				projections.baselineRevenue(), projections.baselineOperatingExpense());
+				projections.baselineRevenue(), baselineNetCashflow, projections.baselineOperatingExpense());
 
 		List<Placement> placements = cards.stream()
 				.filter(c -> "AUTO_PLACED".equals(c.scheduleMode()))
@@ -275,127 +207,6 @@ public class OperatingProfileService {
 				placements, goalEvaluation, evidence, version.versionNo(), null);
 	}
 
-	/** {@code N <= N_TARGET} — 그 자리에서 전수 탐색한다(card.md CARD-06 §2). */
-	private SyncBody runTrackA(Command command, JdbcScenarioVersionRepository.Version version, List<CardSnapshot> cards) {
-		TwinSnapshotPort.ProjectionInputs projections = twins.fetchProjectionInputs(
-				command.businessId(), command.storeId(), command.expectedTwinVersion(), Money.ZERO,
-				command.requestId(), command.requestedByUserId());
-
-		// 비동기(Job)의 60초와 다른 값이다 — 여기는 사장님이 화면 앞에서 기다리는 경로이고,
-		// 취소 버튼을 달 수 없다(응답이 오기 전에는 클라이언트에 jobId 가 없다). "취소하지 못한 채
-		// 묶여 있는 시간"을 짧게 유지하는 것이 이 값의 목적이다(2026-09-14 사용자 결정).
-		// 애초에 이 경로는 N<=nTarget 만 오므로 이 예산으로 충분하다 — 넘치면 비동기로 가라는 신호다.
-		Instant deadline = clock.instant().plusSeconds(syncTimeoutSeconds);
-		AutoPlacementSearch.Result result;
-		try {
-			result = OptimizationJobExecutor.run(
-					cards, projections.monthly(), command.policy(),
-					projections.baselineRevenue(), projections.baselineOperatingExpense(),
-					DEFAULT_TOLERANCE, deadline, clock);
-		} catch (OptimizationJobExecutor.NoSearchableVariableException e) {
-			throw new BusinessException(ErrorCode.NO_SEARCHABLE_VARIABLE);
-		}
-
-		boolean keepReserve = command.policy().profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE;
-		List<PlacementAssignment> winningAssignments = keepReserve
-				? firstAssignments(result.rankedCandidates(), c -> c.assignments())
-				: firstAssignments(result.rankedMaxRevenueCandidates(), c -> c.assignments());
-
-		// 후보가 없으면 null 이다. 그래도 저장은 먼저 한다 — 422 로 끝나는 실행도 감사 기록은 남는다.
-		// Winner evaluation uses the identical Snapshot values supplied to search.
-		GoalEvaluation goalEvaluation = OptimizationJobExecutor.evaluateWinner(
-				cards, winningAssignments, projections.monthly(), command.policy(),
-				projections.baselineRevenue(), projections.baselineOperatingExpense());
-
-		String publicId = persistTrackA(command, version, projections, cards, result, goalEvaluation);
-
-		if (winningAssignments == null) {
-			// 동기 경로는 422 다(card.md CARD-06 §3). 원인이 둘이라 문구를 나눈다: 전수 탐색을
-			// 끝내고도 없었으면 "불가능", 예산이 모자라 못 봤으면 "시간 안에 못 찾음"이다.
-			throw result.searchComplete()
-					? new BusinessException(ErrorCode.NO_VALID_PLACEMENT)
-					: new BusinessException(ErrorCode.NO_VALID_PLACEMENT,
-							"시간 안에 조건을 만족하는 배치를 찾지 못했습니다. 허용 월이나 카드 수를 줄여 주세요.");
-		}
-
-		Map<String, CardSnapshot> cardsById = cards.stream().collect(java.util.stream.Collectors.toMap(CardSnapshot::cardId, c -> c));
-		List<Placement> placements = winningAssignments.stream()
-				.map(a -> new Placement(a.cardId(), PlacementSchedule.at(cardsById.get(a.cardId()), a.month()),
-						cardsById.get(a.cardId()).runDurationMonths() == null ? 1 : cardsById.get(a.cardId()).runDurationMonths(),
-						keepReserve
-								? "목표 미달 합계·미달 월 수·현금 여유 순으로 최상위(KEEP_RESERVE)"
-								: "계획 매출·운영손익·현금 여유 순으로 최상위(MAX_REVENUE)"))
-				.toList();
-
-		SearchEvidence evidence = new SearchEvidence(
-				result.generatedCandidates(), result.evaluatedCandidates(), result.rejectedByConstraint(), 0,
-				result.searchComplete(), command.policy().profileType().name(), result.resultState().name(), 0);
-
-		return new SyncBody("PREVIEW", command.policy(),
-				new Source(version.versionNo(), command.expectedTwinVersion(), SimulationEngine.ENGINE_VERSION,
-						command.policy().policyVersion()),
-				placements, goalEvaluation, evidence, version.versionNo(), publicId);
-	}
-
-	/**
-	 * Track A 감사 저장 — 이 요청 스레드가 스스로 워커 역할을 맡아 {@code simulation_job}을
-	 * QUEUED→RUNNING→SUCCEEDED 로 전이시킨다({@link SimulationJobRepository}의 기존 조건부 UPDATE
-	 * 그대로 재사용, 새 전이 경로 없음). Track B(Worker)와 같은 모양의 감사 기록을 남기기 위해서다
-	 * (Spec §구현범위 8, §핵심설계 트랜잭션 경계 — "Track A: 한 @Transactional로 commit한 뒤 200").
-	 *
-	 * <p><b>선점 실패는 정상 경합이다.</b> {@code claimForRun}에는 "사업장당 RUNNING 하나"
-	 * (INF-004) 조건이 들어 있어, 같은 사업장에서 다른 계산이 실행 중이면 0을 돌려준다 — 있을 수
-	 * 없는 상태가 아니라 <b>흔한 상태</b>다. {@code 500}이 아니라 {@code 409}로 알린다. 이때 던지는
-	 * 예외가 이 트랜잭션을 롤백해 방금 만든 {@code QUEUED} Job 행도 함께 사라진다 — 남겨 두면
-	 * Worker가 나중에 주워 같은 탐색을 한 번 더 돌린다.
-	 *
-	 * <p><b>알려진 한계</b>: 이 메서드가 Job을 {@code RUNNING}으로 잡고 있는 동안(동기 탐색 최대
-	 * 60초) 같은 사업장의 다른 Job은 워커가 선점하지 못한다. 동기 예산 축소(NFR-013은 10초 목표)와
-	 * 함께 다룰 후속 과제다 — 이번 수정 범위가 아니다.
-	 */
-	private String persistTrackA(Command command, JdbcScenarioVersionRepository.Version version,
-			TwinSnapshotPort.ProjectionInputs projections, List<CardSnapshot> cards,
-			AutoPlacementSearch.Result result, GoalEvaluation goalEvaluation) {
-		Instant startedAt = clock.instant();
-		return tx.execute(status -> {
-			String jobPublicId = PublicId.generate(PublicId.Prefix.JOB).value();
-			SimulationJob job = SimulationJob.queued(
-					jobPublicId, command.businessId(), command.storeId(), command.scenarioId(),
-					command.expectedScenarioVersion(), version.versionId(), command.expectedTwinVersion(),
-					SimulationEngine.ENGINE_VERSION, null, JobType.OPTIMIZATION.operationScope(), null,
-					JobType.OPTIMIZATION.name(), tools.jackson.databind.json.JsonMapper.builder().build()
-							.writeValueAsString(optimizationInput(command)), "USER_REQUESTED", startedAt, startedAt,
-					command.requestedByUserId());
-			jobs.save(job);
-			int claimed = jobs.claimForRun(jobPublicId, TRACK_A_WORKER_ID, startedAt.plusSeconds(60), startedAt);
-			if (claimed == 0) {
-				// 같은 사업장에 RUNNING Job 이 있다(INF-004 "사업장당 하나"). 코드는 계약이 정한
-				// OPTIMIZATION_ALREADY_RUNNING 을 쓰되, 실행 중인 것이 탐색이 아닐 수도 있으므로
-				// 문구는 사실대로 적는다.
-				throw new BusinessException(ErrorCode.OPTIMIZATION_ALREADY_RUNNING,
-						"이 매장에서 다른 계산이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.");
-			}
-
-			Instant completedAt = clock.instant();
-			// Candidate persistence reevaluates each selected placement using the same frozen inputs.
-			// This synchronous work remains part of Track A's response latency.
-			List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
-					.selectForPersistence(cards, result, projections.monthly(), command.policy(),
-							projections.baselineRevenue(), projections.baselineOperatingExpense());
-			String optimizationPublicId = new JdbcOptimizationRunRepository(dataSource).save(
-					job.getSimulationJobId(), version.versionId(), projections.twinVersionId(),
-					SimulationEngine.ENGINE_VERSION, result, startedAt, completedAt, CANDIDATE_STORAGE_LIMIT,
-					0, // Track A(동기)는 AI-003을 호출하지 않는다 — N<=nTarget이 보장돼 있다
-					goalEvaluation, persistable, projections.monthly().baseMonth());
-
-			int completed = jobs.completeSuccess(jobPublicId, TRACK_A_WORKER_ID, 1, completedAt);
-			if (completed == 0) {
-				throw new IllegalStateException("Track A 감사 Job 완료 확정 실패 — 있을 수 없는 경합");
-			}
-			return optimizationPublicId;
-		});
-	}
-
 	/** Track B — 접수만 하고 즉시 반환한다. 실제 축소·탐색·저장은 {@code SimulationJobWorker}가 한다. */
 	private AcceptedJob acceptTrackB(Command command, JdbcScenarioVersionRepository.Version version) {
 		Map<String, Object> input = optimizationInput(command);
@@ -413,12 +224,6 @@ public class OperatingProfileService {
 		return Map.of("minimumReserve", 0L, "tolerance", DEFAULT_TOLERANCE,
 				"operatingPolicy", tools.jackson.databind.json.JsonMapper.builder().build()
 						.readValue(command.policy().toJson(), Map.class), "placementScheduleVersion", 1);
-	}
-
-	/** 1등 후보의 배정. 후보가 없으면 {@code null} — 호출자가 422 로 옮긴다. */
-	private static <T> List<PlacementAssignment> firstAssignments(
-			List<T> ranked, java.util.function.Function<T, List<PlacementAssignment>> assignments) {
-		return ranked.isEmpty() ? null : assignments.apply(ranked.get(0));
 	}
 
 	/** {@code AUTO_PLACED} 카드의 허용월 — N 계산 전용이라 순위(rank)는 필요 없다. */

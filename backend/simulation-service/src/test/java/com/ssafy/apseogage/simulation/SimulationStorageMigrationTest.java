@@ -8,6 +8,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -32,6 +33,12 @@ class SimulationStorageMigrationTest {
 			 "targetMetric":"MONTH_END_CASH_BALANCE","policyVersion":"V6_20260908"}
 			""";
 	private static final String MAX = KEEP.replace("KEEP_RESERVE", "MAX_REVENUE").replace("0.30", "null");
+
+	// BE-047, Spec 2026-09-21-keep-reserve-net-cashflow-goal — V29 는 이 조합을 OR 로 추가했다.
+	private static final String KEEP_V7 = """
+			{"profileType":"KEEP_RESERVE","reserveRatio":0.30,"basis":"BASELINE_NET_CASHFLOW",
+			 "targetMetric":"MONTH_NET_CASHFLOW","policyVersion":"V7_20260921"}
+			""";
 
 	@BeforeEach
 	void seedExistingV1() throws Exception {
@@ -67,7 +74,9 @@ class SimulationStorageMigrationTest {
 		// V25 adds baseline_calculation without rewriting earlier tables or results.
 		// V26 adds draft admission receipts; V27 adds saved snapshots and reevaluation receipts.
 		// V28 keeps the reevaluation basis unique for original jobs while allowing retries.
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(27);
+		// V29 widens operating_policy_ck to accept V7 (BASELINE_NET_CASHFLOW/MONTH_NET_CASHFLOW/
+		// V7_20260921) alongside V6 without rewriting existing V6 rows (BE-047).
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(28);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -159,6 +168,36 @@ class SimulationStorageMigrationTest {
 		flyway("latest").migrate();
 		assertCheckViolation("UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1",
 				KEEP.replace("0.30", ratio));
+	}
+
+	@Test
+	@DisplayName("V29 — V7 리터럴 조합은 저장되고 왕복된다 (BE-047)")
+	void acceptsV7PolicyAndRoundTrips() throws Exception {
+		flyway("latest").migrate();
+		updatePolicy(KEEP_V7);
+		assertThat(scalar("SELECT operating_policy->>'basis' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("BASELINE_NET_CASHFLOW");
+		assertThat(scalar("SELECT operating_policy->>'targetMetric' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("MONTH_NET_CASHFLOW");
+		assertThat(scalar("SELECT operating_policy->>'policyVersion' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("V7_20260921");
+	}
+
+	@Test
+	@DisplayName("V29 — 기존 V6 시나리오는 그대로 읽힌다 (마이그레이션이 다시 쓰지 않는다)")
+	void v6PolicyStillAcceptedAfterV29() throws Exception {
+		flyway("latest").migrate();
+		updatePolicy(KEEP);
+		assertThat(scalar("SELECT operating_policy->>'policyVersion' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("V6_20260908");
+	}
+
+	@Test
+	@DisplayName("V29 — 버전을 섞은 조합(V7 policyVersion + V6 basis/targetMetric)은 거부한다")
+	void rejectsMixedV6V7Literals() {
+		flyway("latest").migrate();
+		String mixed = KEEP.replace("V6_20260908", "V7_20260921"); // basis/targetMetric 는 V6 그대로
+		assertCheckViolation("UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1", mixed);
 	}
 
 	@Test

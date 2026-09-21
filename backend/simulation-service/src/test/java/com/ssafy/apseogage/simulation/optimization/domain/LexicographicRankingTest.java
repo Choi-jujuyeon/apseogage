@@ -44,14 +44,19 @@ class LexicographicRankingTest {
 
 		var ranked = LexicographicRanking.rankKeepReserve(List.of(best, withinBand), new BigDecimal("0.05"));
 
-		// 둘 다 밴드 안이어야 하고, 2단계(월 수)로 비교되어 within-band(1개월)가 이긴다.
+		// 둘 다 밴드 안이어야 하고, 2단계(최저 현금 여유)로 비교되어 within-band(-5,000)가 이긴다.
 		assertThat(ranked.get(0).candidateId()).isEqualTo("within-band");
 	}
 
+	/**
+	 * <b>2026-09-21 — 2·3단계 순서가 바뀌었다(FR-SCN-031, BE-047).</b> 유보 목표가 순현금흐름
+	 * 기준이 되면서 통장 잔액이 1단계 기준에서 빠졌다 — 미달 합계가 같을 때 잔액을 2단계로 올려
+	 * "현금이 더 두둑하게 남는 배치"가 이기게 한다. 미달 월 수는 그다음(3단계)이다.
+	 */
 	@Test
-	@DisplayName("허용오차 밴드 안에서는 미달 월 수가 적은 후보가 이긴다 (미달 합계가 더 커도)")
-	void toleranceBandPrefersFewerShortfallMonthsWithinBand() {
-		// best=500,000. 5% 밴드 = 525,000. 520,000 은 밴드 안 -> 2단계(월 수)로 비교.
+	@DisplayName("허용오차 밴드 안에서는 최저 현금 여유가 큰 후보가 이긴다 (미달 월 수가 더 많아도)")
+	void toleranceBandPrefersHigherCashBufferWithinBand() {
+		// best=500,000. 5% 밴드 = 525,000. 520,000 은 밴드 안 -> 2단계(최저 현금 여유)로 비교.
 		var candidates = List.of(
 				new KeepReserveCandidate("best-but-many-months", Money.of(500_000L), 5, Money.of(-10_000L),
 						assignments("c1", 9)),
@@ -60,7 +65,23 @@ class LexicographicRankingTest {
 
 		var ranked = LexicographicRanking.rankKeepReserve(candidates, new BigDecimal("0.05"));
 
-		assertThat(ranked.get(0).candidateId()).isEqualTo("slightly-worse-fewer-months");
+		assertThat(ranked.get(0).candidateId())
+				.as("현금 여유(-10,000)가 (-50,000)보다 커서 미달 월 수(5개월)가 더 많아도 이긴다")
+				.isEqualTo("best-but-many-months");
+	}
+
+	@Test
+	@DisplayName("허용오차 밴드 안에서 최저 현금 여유가 같으면 미달 월 수가 적은 후보가 이긴다 (3단계)")
+	void toleranceBandFallsBackToShortfallMonthCountWhenBufferTies() {
+		var candidates = List.of(
+				new KeepReserveCandidate("same-buffer-more-months", Money.of(500_000L), 5, Money.of(-10_000L),
+						assignments("c1", 9)),
+				new KeepReserveCandidate("same-buffer-fewer-months", Money.of(520_000L), 1, Money.of(-10_000L),
+						assignments("c1", 3)));
+
+		var ranked = LexicographicRanking.rankKeepReserve(candidates, new BigDecimal("0.05"));
+
+		assertThat(ranked.get(0).candidateId()).isEqualTo("same-buffer-fewer-months");
 	}
 
 	@Test

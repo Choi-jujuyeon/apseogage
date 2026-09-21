@@ -78,7 +78,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -101,7 +101,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(locked), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -124,7 +124,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(500_000L), baselineFlows), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -142,7 +142,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(100_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -165,7 +165,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(equipment, staff), ranked, effects, baselineInput(Money.of(100_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -185,7 +185,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, false, () -> true); // 첫 확인부터 예산 소진
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -208,7 +208,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				BigDecimal.ZERO, true, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -237,7 +237,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				maxRevenue(), null, null, Money.ZERO, BigDecimal.ZERO, false, () -> false);
+				maxRevenue(), null, null, null, Money.ZERO, BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
 
@@ -255,7 +255,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				maxRevenue(), flatRevenue(10_000_000L), flatExpense(3_000_000L), Money.ZERO,
+				maxRevenue(), flatRevenue(10_000_000L), null, flatExpense(3_000_000L), Money.ZERO,
 				BigDecimal.ZERO, false, () -> false);
 
 		AutoPlacementSearch.Result result = AutoPlacementSearch.run(input);
@@ -277,7 +277,7 @@ class AutoPlacementSearchTest {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				List.of(), ranked, effects, baselineInput(Money.of(10_000_000L)), LATEST_COVERED,
-				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L),
+				keepReserve(), flatRevenue(10_000_000L), null, null, Money.of(1_000_000L),
 				new BigDecimal("0.05"), false, () -> false);
 
 		AutoPlacementSearch.Result first = AutoPlacementSearch.run(input);

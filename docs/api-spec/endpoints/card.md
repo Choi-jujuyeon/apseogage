@@ -408,8 +408,8 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 > 시나리오당 카드 **개수** 상한을 정한 요구사항이 `docs/requirements/**`·`요구사항 정의서.md`·`기획서.md`
 > 어디에도 없고, `FR-SCN-007`은 "여러 카드를 선택"이라고만 하며 상한을 두지 않는다. 저장 계층
 > (`CardStorageService.add`)도 개수를 세지 않는다. `FR-OPT-002`·`FR-OPT-003`·`NFR-013`이 정하는 상한은
-> **카드 개수가 아니라 탐색공간·후보 수**이고, 그쪽은 이미 `CARD-06`의 `422 SEARCH_SPACE_TOO_LARGE`가
-> 담당한다(`OperatingProfileService`가 실제로 던진다). 개수 상한이 필요해지면 요구사항을 먼저 정하고
+> **카드 개수가 아니라 탐색공간·후보 수**이고, 그쪽은 `CARD-06`이 담당한다 — 접수에서 거부하는 것이
+> 아니라 **탐색공간을 줄여서** 지킨다(2026-09-21). 개수 상한이 필요해지면 요구사항을 먼저 정하고
 > 이 표에 다시 넣는다 — 계약이 구현을 앞서 만들지 않는다.
 
 ### 4. 프런트 처리
@@ -861,20 +861,22 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 지키기형/최고 매출형 정책에 따른 배치 후보와 월별 현금 보유 목표를 계산한다. 후보 조회는 PREVIEW이고 카드·정책·ScenarioVersion을 저장하지 않는다. 두 안 비교가 필요하면 같은 기준 버전으로 유형별로 호출한다. 사용자가 한 안을 선택하면 CARD-07로 승인한다.
 
-비활성 카드(`enabled=false`, CARD-03 `INACTIVE`)는 `autoPlace=false` 정책 평가, 탐색공간 `N`, 동기/비동기 후보 평가와 Track B 축소 입력에서 제외한다(FR-SCN-009). 카드 효과·일정 저장값은 보존한다. 기준월 카드의 현금 반영일은 [공통 계산 정책 §2](../../FINANCIAL_SIMULATION_POLICY.md#2-범위와-용어)를 따른다.
+**2026-09-21 결정(Spec `2026-09-18-optimization-search-capacity`) — 분기는 `N`이 아니라 `autoPlace`다.**
 
-**2026-09-14 결정(BE-033, 팀 확인 대기) — 동기/비동기 하이브리드.** 이 API는 탐색공간 `N`(= 잠기지 않은 카드별 허용 시작 월 수의 곱)에 따라 두 가지로 응답한다.
+비활성 카드(`enabled=false`, CARD-03 `INACTIVE`)는 `autoPlace=false` 정책 평가, 탐색공간 `N`, 동기/비동기 후보 평가와 축소 입력에서 제외한다(FR-SCN-009). 카드 효과·일정 저장값은 보존한다. 기준월 카드의 현금 반영일은 [공통 계산 정책 §2](../../FINANCIAL_SIMULATION_POLICY.md#2-범위와-용어)를 따른다.
 
 | 조건 | 응답 | 처리 |
 | --- | --- | --- |
-| `N` ≤ `N_TARGET` | `200 OK` + 결과 | 그 자리에서 **전수 탐색**. AI를 호출하지 않는다 |
-| `N` > `N_TARGET` | `202 Accepted` + `jobId` | Job 접수. Worker가 AI로 탐색공간을 줄인 뒤 축소 공간을 전수 탐색한다 |
+| `autoPlace=false` | `200 OK` + 결과 | 탐색 없이 **현재 배치 그대로** 평가. Twin 조회 1회 + 12개월 투영 1회 |
+| `autoPlace=true` | `202 Accepted` + `jobId` | **탐색공간 `N`과 무관하게** Job 접수. Worker가 필요하면 줄인 뒤 전수 탐색한다 |
 
 `202` 경로는 `jobType=OPTIMIZATION`이며 접수·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. 완료 후 결과는 [OPT-02](opt.md)로 조회하며, **동기 `200`은 Preview 객체, OPT-02는 후보 목록 객체다** (2026-09-19 FE-010 사용자 승인 정정). 프론트는 `jobId` 존재로 재사용 `200`도 Job으로 구분하고, 동기 `optimizationId` 또는 완료 Job의 `resultRef`로 OPT-02를 조회해 후보별 승인 자료를 얻는다.
 
-폐기된 [OPT-01](opt.md)이 담당하던 접수 경로를 이 API가 승계했다. `N_TARGET`은 벤치마크 전 미정이다.
+> **이전 계약(2026-09-14 BE-033)에서 바뀐 것.** 예전에는 `N ≤ N_TARGET`(200)이면 요청 스레드가 그 자리에서 전수 탐색해 동기 `200`을 돌려줬다. 그 경로는 응답 전에 `jobId`가 없어 **취소 버튼을 달 수 없었고**(`FR-JOB-008` 미충족), 그러면서도 `simulation_job`을 최대 60초 `RUNNING`으로 붙잡아 같은 사업장의 다른 Job을 막았다. Track A도 어차피 `simulation_job` 행을 만들고 있었으므로 **그 `jobId`를 사용자에게 돌려주는 쪽으로 통일**했다. `N_TARGET`·`sync-timeout-seconds` 설정은 제거됐다.
 
-**2026-09-14 담당 이관 · 2026-09-14 루프 소유권 확정(OQ-045)**: `202` 경로의 축소는 **AI-003**(`S15P21A308-293`, 같은 담당자)이 맡는다. Backend는 [`AI-I04`](../internal/ai.md)(`POST /internal/ai/search-reductions`)를 **1회** 호출해 목표 `N`과 (카드 × 월) 정규화 점수를 넘기고, **LangGraph 라운드 루프는 그 단일 호출 안에서 AI가 직접 돈다** — 최종 축소안만 돌아온다. Backend는 돌아온 결과를 재검증(부분집합·잠금·`N` 일치)한 뒤 실제 계산·순위를 결정론적으로 수행하며, 검증 실패·장애·타임아웃이면 **fail-closed로 축소를 버리고 Track A 전수 탐색으로 강등**한다. 아래 처리 규칙의 API 동작 자체는 바뀌지 않는다.
+폐기된 [OPT-01](opt.md)이 담당하던 접수 경로를 이 API가 승계했다.
+
+**2026-09-21 — 축소 주체가 AI에서 Backend로 바뀐다.** 예전에는 `202` 경로의 축소를 [`AI-I04`](../internal/ai.md)(`POST /internal/ai/search-reductions`)에 맡겼다. 실측(2026-09-18, gpt-4o-mini)에서 **1.5조 조합이 2라운드 18.2초에 20%만 줄어 목표에 도달하지 못했고, 같은 입력 재실행 편차가 약 1만 배**였다. 조합 수는 카드별 후보 수의 곱인데 모델이 곱셈 결과를 틀리는 것이 원인이다. 축소는 "어느 달을 남기면 조합 수가 목표 이하가 되는가"라는 **숫자 판정**이므로 제1원칙상 Backend의 일이다 — 쌍별 충돌표와 결정론적 슬롯 제거로 대체했다. `AI-I04` 계약 자체는 남기되 **Simulation이 호출하지 않는다.** API 요청·응답 형태는 바뀌지 않는다.
 
 ### 1. Request
 
@@ -902,7 +904,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 }
 ```
 
-### 2. Response — 202 Accepted (`N` > `N_TARGET`)
+### 2. Response — 202 Accepted (`autoPlace=true`)
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
@@ -916,24 +918,26 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 같은 `Idempotency-Key` 재요청, 또는 키가 달라도 `(businessId, operationScope=OPTIMIZATION, requestHash)`가 같은 `QUEUED`·`RUNNING` Job이 있으면 새 Job을 만들지 않고 `200 reused=true`로 기존 Job을 반환한다([상세 계약](../simulation-job-contract.md)).
 
-### 2-1. Response — 200 OK (`N` ≤ `N_TARGET`)
+### 2-1. Response — 200 OK (`autoPlace=false`)
+
+탐색을 하지 않으므로 감사용 `optimization_run`을 만들지 않는다 — 응답의 `optimizationId`는 `null`이다.
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | resultKind | PREVIEW | 최종 저장 결과 아님 |
 | operatingPolicy | object | 요청 정책의 확인된 Snapshot |
 | source | object | scenarioVersion/twinVersion/engineVersion/policyVersion. 승인 시 재검증 |
-| placements | array | 카드 ID·회차 시작 월·길이·근거. 위임·허용 조건만 변경 |
+| placements | array | 카드 ID·회차 시작 월·길이·근거. **현재 저장된 실행 월 그대로**이며 이 경로는 배치를 바꾸지 않는다 |
 | goalEvaluation | object | 월별 목표·잔액·미달과 연매출/운영손익. [GoalEvaluation](../prototype-v6.md) 참조 |
 | searchEvidence | object | 탐색 근거. 부분 탐색을 전역 최적이라고 표시하지 않음 |
-| searchEvidence.generatedCandidates | integer | 생성 후보 수 (FR-OPT-002) |
-| searchEvidence.evaluatedCandidates | integer | 실제 평가 후보 수 (FR-OPT-002) |
-| searchEvidence.rejectedByConstraint | integer | Cash Gap 등 하드 제약으로 제거된 수 |
-| searchEvidence.retryCount | integer | AI 축소 라운드 재시도 횟수(AI-003 소유, `FR-OPT-003`). `200` 경로는 항상 0. **`FR-OPT-009`(제한 재탐색)는 MVP 제외라 이 필드가 세지 않는다** (2026-09-14 OQ-044) |
-| searchEvidence.searchComplete | boolean | 대상 공간을 끝까지 봤는지 |
+| searchEvidence.generatedCandidates | integer | 생성 후보 수 (FR-OPT-002). 이 경로는 항상 `1`(현재 배치 하나) |
+| searchEvidence.evaluatedCandidates | integer | 실제 평가 후보 수 (FR-OPT-002). 이 경로는 항상 `1` |
+| searchEvidence.rejectedByConstraint | integer | Cash Gap 등 하드 제약으로 제거된 수. 이 경로는 항상 `0` — 거를 후보가 없다 |
+| searchEvidence.retryCount | integer | 축소 재시도 횟수(`FR-OPT-003`). 이 경로는 항상 0. **`FR-OPT-009`(제한 재탐색)는 MVP 제외라 이 필드가 세지 않는다** (2026-09-14 OQ-044) |
+| searchEvidence.searchComplete | boolean | 대상 공간을 끝까지 봤는지. 이 경로는 항상 `true` |
 | searchEvidence.selectionBasis | String(ENUM) | `KEEP_RESERVE` \| `MAX_REVENUE` |
-| searchEvidence.resultState | String(ENUM) | `OPTIMAL` \| `BEST_IN_REDUCED` \| `BEST_SO_FAR` \| `INFEASIBLE`. 아래 표 참조 |
-| searchEvidence.reductionRounds | integer | AI 축소 라운드 수(0~3). `200` 경로는 0 |
+| searchEvidence.resultState | String(ENUM) | `OPTIMAL` \| `BEST_IN_REDUCED` \| `BEST_SO_FAR` \| `INFEASIBLE`. 아래 표 참조. 이 경로는 항상 `OPTIMAL` |
+| searchEvidence.reductionRounds | integer | 탐색공간 축소 횟수. 이 경로는 항상 0 |
 | scenarioVersion | integer | 원본 버전, 조회로 증가하지 않음 |
 
 ```json
@@ -959,7 +963,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
         "2026-11"
       ],
       "runDurationMonths": 1,
-      "reason": "현금 부족 없이 월말 목표 미달이 가장 작은 평가 후보"
+      "reason": "탐색 없이 현재 배치를 그대로 평가함(autoPlace=false)"
     }
   ],
   "goalEvaluation": {
@@ -986,16 +990,17 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
     ]
   },
   "searchEvidence": {
-    "generatedCandidates": 36,
-    "evaluatedCandidates": 36,
-    "rejectedByConstraint": 12,
+    "generatedCandidates": 1,
+    "evaluatedCandidates": 1,
+    "rejectedByConstraint": 0,
     "retryCount": 0,
     "searchComplete": true,
     "selectionBasis": "KEEP_RESERVE",
     "resultState": "OPTIMAL",
     "reductionRounds": 0
   },
-  "scenarioVersion": 3
+  "scenarioVersion": 3,
+  "optimizationId": null
 }
 ```
 
@@ -1013,48 +1018,61 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 | 422 | INVALID_EXECUTION_MONTHS | 실행 월 중복·형식 오류·회차 겹침, `AUTO_PLACED` 카드의 허용 월 밖 배치 (BE-034) |
 | 422 | CARD_LOCKED | 잠긴 카드를 이동하려 함 |
 | 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
-| 422 | NO_VALID_PLACEMENT | Cash Gap(월말 잔액 < 0원)으로 유효 후보 없음. **희망 잔액 미달만으로는 반환하지 않는다** (FR-OPT-010) |
-| 422 | SEARCH_SPACE_TOO_LARGE | 축소 후에도 `N`이 상한을 넘어 탐색을 시작할 수 없음. `details`에 조합 수와 축소 권장 변수 (FR-OPT-003) |
 | 422 | NO_SEARCHABLE_VARIABLE | 모든 카드가 잠겨 탐색 변수 없음 |
 | 503 | SIMULATION_INTAKE_UNAVAILABLE | `202` 경로에서 접수 commit을 확인하지 못함. `jobId`를 반환하지 않는다 |
 
-`202`로 접수한 탐색이 **유효 후보 0건으로 끝나는 것은 실패가 아니다.** Job은 `SUCCEEDED`이고 결과가 `resultState=INFEASIBLE` + `conflicts`·`minimumRelaxations`를 담는다 (FR-OPT-010). 프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다. 동기 `200` 경로에서만 `422 NO_VALID_PLACEMENT`를 쓴다.
+**2026-09-21 — 이 표에서 세 개가 빠졌다.**
+
+| 빠진 것 | 왜 |
+| --- | --- |
+| `422 NO_VALID_PLACEMENT` | `autoPlace=true`가 전부 `202`가 되면서 **던질 자리가 없다.** 유효 후보 0건은 실패가 아니라 Job 결과다 — Job은 `SUCCEEDED`이고 `resultState=INFEASIBLE` + `conflicts`·`minimumRelaxations`를 담는다(`FR-OPT-010`). 프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다 |
+| `422 SEARCH_SPACE_TOO_LARGE` | **상한 자체를 없앴다.** `FR-OPT-003`은 "상한을 넘으면 범위 축소를 적용하라"이지 거절하라가 아니다. 줄여도 목표에 못 미치면 그대로 전수 탐색하고, 예산이 다하면 좋은 조합부터 본 만큼으로 `BEST_SO_FAR`를 낸다.<br>한동안 "조합 수를 셀 수 없음"(`long` 오버플로)만 남겨 뒀는데 그것도 2026-09-21 에 뺐다 — **하필 그 구간이 최대 부하 그 자체**였기 때문이다. 카드 20장 × 12개월이면 `12²⁰ ≈ 38해`로 `long` 한계의 416배라, 남겨 두면 축소가 가장 필요한 요청을 접수에서 막는다. 서버는 이제 정확한 조합 수를 세지 않고 "상한을 넘었나"만 본다 |
+| `409 OPTIMIZATION_ALREADY_RUNNING` | 요청 스레드가 Job을 직접 선점하지 않으므로 **선점 실패라는 사건이 없다.** 같은 사업장에 `RUNNING` Job이 있어도 거절하지 않고 `202 QUEUED`로 받는다 — "사업장당 `RUNNING` 하나"(INF-004)는 워커의 선점 조건이 계속 지키며, 사용자에게는 거절 대신 대기이고 `jobId`가 있으니 취소도 된다 |
 
 #### 결과 상태
 
 | resultState | 의미 | 사용자에게 |
 | --- | --- | --- |
 | `OPTIMAL` | 전체 탐색공간을 전수 탐색해 끝냄 | 최적안이라고 말해도 된다 |
-| `BEST_IN_REDUCED` | AI가 줄인 공간 안에서의 최적 | **최적이라고 부르지 않는다.** "탐색 범위를 줄여 찾은 안"으로 표기 (FR-AI-009) |
+| `BEST_IN_REDUCED` | 줄인 공간 안에서의 최적 | **최적이라고 부르지 않는다.** "탐색 범위를 줄여 찾은 안"으로 표기 (FR-AI-009) |
 | `BEST_SO_FAR` | 60초 예산 소진. 그때까지 본 것 중 최선 | 남은 공간이 있음을 표시 |
 | `INFEASIBLE` | 하드 제약을 만족하는 후보 0건 | 충돌 조건과 최소 완화 조건을 표시 (FR-OPT-010) |
 
 ### 4. 처리 규칙
 
-- 지키기형은 월별 목표 미달 합계·미달 월 수·현금 여유 순, 최고 매출형은 12개월 계획 매출·운영손익·현금 여유 순으로 평가한다. **사전식(lexicographic)이며 가중합이 아니다.**
+- 지키기형은 **유보 목표 미달 합계 → 12개월 최저 월말 잔액 → 미달 월 수** 순, 최고 매출형은 12개월 계획 매출·운영손익·현금 여유 순으로 평가한다. **사전식(lexicographic)이며 가중합이 아니다** (`FR-SCN-031`).
+- **2026-09-21 — 지키기형 목표가 "월말 누적 잔액"에서 "그 달 순현금 유보"로 바뀌었다** (`FR-SCN-027`, `policyVersion=V7_20260921`). `targetBalance`는 이제 **그 달 기준 순현금흐름 × 비율**이고 비교 대상은 **월말 잔액이 아니라 그 달 순현금흐름**이다. 계산식과 음수 달 처리는 [prototype-v6 §3-1](../prototype-v6.md)에 있다. `V6_20260908`으로 저장된 시나리오는 옛 규칙 그대로 계산한다.
+- **순위 2순위가 "최저 월말 잔액"인 이유.** 유보 목표가 흐름 기준으로 바뀌면서 *통장에 얼마가 있는지*가 1순위에서 빠졌다 — 그대로 두면 통장 100만인 가게와 2억인 가게가 같은 점수를 받는다. 미달 합계가 같을 때 **현금이 더 두둑하게 남는 배치**가 앞서도록 잔액을 2순위로 올린다.
 - **1단계 기준에만 허용오차 밴딩을 적용한다(2026-09-14, BE-033).** 전체 1등 값 `best`를 기준으로 밴드(`best × (1 ± 허용오차)`)를 만들고, 밴드 안의 후보만 남겨 2단계 기준으로 정렬한다. **후보끼리 짝지어 "오차 이내면 같다"고 비교하지 않는다** — 추이성이 깨져 정렬 결과가 입력 순서에 따라 달라진다. 허용오차 기본값은 벤치마크 전 미정이며 BR-040의 평가 순서를 바꾸지 않는 **동점 판정 규칙**이다.
 - 최종 동점은 실행 월 오름차순 → 카드 ID 오름차순으로 깬다. 같은 입력은 항상 같은 결과를 낸다.
 - 목표만 못 맞추면 200 / goalEvaluation.status=TARGET_SHORTFALL로 가장 가까운 유효 후보와 미달 금액을 보여준다. 현금 음수(Cash Gap) 후보는 제외한다.
 - 일별 자료가 없는 구간은 MONTHLY/MIXED와 한계를 표시한다. 날짜별 안전을 확정하지 않는다.
 - 금액·나비효과 비율·기간을 추천을 위해 임의 변경하지 않는다. 잠금·직접 선택 월·허용 월·회차 간격/길이를 유지한다.
-- 사용자 희망 잔액(storeReserveWish)과 명시 Hard Constraint는 별개다. 이 API(CARD-06 기본 흐름)에서 명시 Hard Constraint는 월말 잔액 < 0원(Cash Gap) 고정 규칙이며, 희망 잔액 미달은 하드 제약 위반이 아니라 TARGET_SHORTFALL이다. 월 순현금흐름이 음수인 것만으로 후보를 제거하지 않는다. 희망 잔액을 하드 제약으로 승격하는 기능은 **MVP 범위 밖이다 (2026-09-14 확정, OQ-042 `RESOLVED`).** OQ-041이 지정했던 [OPT-01](opt.md)의 `goal=KEEP_MINIMUM_RESERVE`가 `DEPRECATED`가 되었고 대체 입력 필드를 신설하지 않는다. **Hard Constraint는 Cash Gap 하나로 고정**한다. `docs/open-questions.md` OQ-042 참조.
-- 계산량은 `N_TARGET`으로 제한한다. `N`이 그보다 크면 **동기로 처리하지 않고 `202`로 접수**해 AI 축소 루프를 거친다(위 §2). **`N_TARGET`·`N_floor`·라운드 상한은 Backend가 정한다** — AI가 정하지 않는다(제1원칙, `NFR-013`). AI는 어느 월을 남길지만 정하고 **실제 계산·순위는 Backend가 결정론적으로 수행한다** (FR-OPT-004, FR-AI-010).
-- AI 축소 루프의 **종료 조건은 4가지**다 — ① 목표 `N` 도달 ② 다양성 하한(`N_floor`) 도달 ③ 직전 대비 축소율이 하한 미만 ④ **최대 3회 또는 AI 예산(12초) 소진.** 하나라도 걸리면 즉시 전수 탐색으로 넘어간다. 예산 소진 시에는 그때까지 줄인 결과를 쓴다 — 안 줄인 것보다 낫다. AI 장애·무응답이면 축소 없이 Track A 전수 탐색으로 진행한다 (FR-AI-013). 라운드 수는 `optimization_run.retry_no`·`reduction_rounds`에 기록한다.
-- 전체 실행 예산은 60초다. 초과 시 `resultState=BEST_SO_FAR`로 반환하며 부분 결과임을 표시한다. NFR-013(1,000 후보 10초)은 `200` 동기 경로의 목표다.
+- 사용자 희망 잔액(storeReserveWish)과 명시 Hard Constraint는 별개다. 이 API(CARD-06 기본 흐름)에서 명시 Hard Constraint는 월말 잔액 < 0원(Cash Gap) 고정 규칙이며, 희망 잔액 미달은 하드 제약 위반이 아니라 TARGET_SHORTFALL이다. **월 순현금흐름이 음수인 것만으로 후보를 제거하지 않는다** — V7 에서 유보 목표 미달은 순위에서 밀릴 뿐이고 제외는 Cash Gap 뿐이다(`FR-SCN-028`). **V7 에서 희망 잔액은 유보 목표(흐름)에 섞지 않는다** — 단위가 달라 `max` 로 묶으면 "희망 잔액 1,000만"이 "매달 순현금 1,000만 이상"이 돼 버린다. 희망 잔액을 하드 제약으로 승격하는 기능은 **MVP 범위 밖이다 (2026-09-14 확정, OQ-042 `RESOLVED`).** OQ-041이 지정했던 [OPT-01](opt.md)의 `goal=KEEP_MINIMUM_RESERVE`가 `DEPRECATED`가 되었고 대체 입력 필드를 신설하지 않는다. **Hard Constraint는 Cash Gap 하나로 고정**한다. `docs/open-questions.md` OQ-042 참조.
+- 계산량은 `n-max`(완전탐색이 감당하는 최대 조합 수)로 제한한다. `N`이 그보다 크면 **`n-max` 이하가 될 때까지 탐색공간을 줄인 뒤** 전수 탐색한다. **`n-max`·`n-floor`는 Backend가 정한다**(제1원칙, `NFR-013`). `n-max = 1,000,000`은 2026-09-18 실측값이다 — 카드 15장·카드당 효과 2개 기준으로 40초에 1,021,670개, 60초에 2,584,124개를 평가했다.
+- **줄여도 `n-max`에 못 미치면 거절하지 않는다.** 그대로 전수 탐색하고, 예산이 다하면 `resultState=BEST_SO_FAR`를 낸다. 열거가 랭크합 순서로 돌기 때문에 중간에 끊겨도 "각 카드 최선안에서 k칸 이내로 양보한 조합은 전부 봤다"가 성립한다 (`FR-OPT-003`, `FR-AI-013`).
+- **축소는 Backend가 결정론적으로 한다 (2026-09-21).** ① 후보 월을 두 등급으로 나눈다 — 계산 기간 안에 효과가 온전히 들어가고 Cash Gap이 없으면 A등급, 기간 밖으로 삐져나가거나 Cash Gap이 있으면 B등급이다. **A등급이 하나라도 있을 때만 B등급을 뺀다** — 하나도 없으면 B등급을 그대로 두고 덜 나쁜 순으로 줄 세운다(기간을 넘치는 달을 무조건 막지 않는다). ② 같은 달에 놓인 두 카드가 서로에게 주는 미달 증가를 미리 재 둔다(쌍별 충돌표). ③ `N`이 목표를 넘는 동안 **"그 달 혼잡에 기여하는 정도 − 차선 달로 밀려날 때 늘어나는 미달"이 가장 큰 (카드, 달) 슬롯을 하나씩 뺀다.** 카드당 마지막 1개는 빼지 않는다 — 놓을 데는 남겨 둔다. 모든 값이 원 단위라 임의 가중치가 없다. 같은 입력은 항상 같은 축소 결과를 낸다.
+- **축소 단계의 진행률은 내보내지 않는다 (2026-09-21).** `JOB-01`의 `phase`는 `PREPARING → CALCULATING`으로 바로 넘어간다 — Backend 축소가 1초 미만이라 진행률 바가 뜰 시간이 없다. 진행 정보는 `CALCULATING` 단계의 `unit=CANDIDATE`(실제 평가 후보 수)만 쓴다. `searchEvidence.reductionRounds`는 **화면용이 아니라 감사값**이며, 뺀 (카드, 달) 슬롯 수를 담는다 — 예전 "AI 라운드 수 0~3" 범위 가정은 더 이상 성립하지 않는다.
+- 전체 실행 예산은 60초다. 초과 시 `resultState=BEST_SO_FAR`로 반환하며 부분 결과임을 표시한다. NFR-013(1,000 후보 10초)은 **계산 완료 시간**이지 HTTP 응답 시간이 아니다.
 - CARD-07 승인 시 원본 source와 현재 버전을 검증한다. 변경되었다면 409이고 입력/정책을 부분 저장하지 않는다.
 
 ### 5. 검증 항목
 
 - [ ] 유형만 바꾸고 배치/입력이 같으면 매출·비용·현금 계산값이 같다.
-- [ ] KEEP_RESERVE의 월별 목표가 baselineRevenue와 reserveRatio로 복원된다.
+- [ ] KEEP_RESERVE의 월별 목표가 `baselineNetCashflow`와 `reserveRatio`로 복원된다(V7). `V6_20260908` 저장분은 `baselineRevenue` 기준으로 복원된다.
+- [ ] 기준 순현금이 음수인 달은 목표가 그 값 그대로다 — 카드를 안 놓으면 `shortfall=0`, 놓으면 지출액만큼 미달.
+- [ ] 미달 합계가 같은 두 후보는 **최저 월말 잔액이 큰 쪽**이 앞선다(`FR-SCN-031`).
 - [ ] MAX_REVENUE 순위가 잔액 합계가 아니라 계획 매출 합계를 사용한다.
 - [ ] 목표 미달 후보와 하드 제약 실패를 구분한다.
 - [ ] 취소하면 정책/카드/버전이 바뀌지 않고 승인 시 최신 source를 검증한다.
-- [ ] `N` ≤ `N_TARGET` → `200` + `resultState=OPTIMAL`, `reductionRounds=0`, AI 미호출.
-- [ ] `N` > `N_TARGET` → `202` + `jobId`, `Location` 헤더 존재.
+- [ ] `autoPlace=false` → `200` + `resultState=OPTIMAL`, `generatedCandidates=1`, `optimizationId=null`.
+- [ ] `autoPlace=true` → **탐색공간이 2든 298만이든** `202` + `jobId`, `Location` 헤더 존재.
 - [ ] 같은 `Idempotency-Key` 재요청 → 자원이 1개. 다른 키·같은 요청 해시 → `200 reused=true`.
-- [ ] 축소 후에도 상한 초과 → `422 SEARCH_SPACE_TOO_LARGE`, `details`에 조합 수와 축소 권장 변수.
-- [ ] 하드 제약 만족 후보 0건 → `202` 경로는 `SUCCEEDED` + `resultState=INFEASIBLE`, `200` 경로는 `422 NO_VALID_PLACEMENT`.
+- [ ] 같은 사업장에 `RUNNING` Job이 있어도 `409`가 아니라 `202 QUEUED`로 받는다.
+- [ ] 카드 20장 × 허용월 12개(`12²⁰`, `long`으로 셀 수 없는 크기)도 **거부 없이 접수**되고 축소를 거쳐 계산된다.
+- [ ] 하드 제약 만족 후보 0건 → Job은 `SUCCEEDED` + `resultState=INFEASIBLE`. `422`가 아니다.
+- [ ] 축소가 목표에 못 미쳐도 Job이 실패하지 않는다 → `BEST_SO_FAR` 또는 완주.
+- [ ] 계산 기간을 넘치는 달밖에 없는 카드가 후보에서 사라지지 않는다.
 - [ ] 같은 입력을 두 번 호출하면 `placements`와 순위가 완전히 동일하다(결정론).
 - [ ] 허용오차 밴딩이 전체 1등 기준으로 동작하며, 후보 입력 순서를 섞어도 1등이 바뀌지 않는다.
 - [ ] 60초 초과 → `resultState=BEST_SO_FAR`, `searchComplete=false`.

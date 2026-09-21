@@ -15,9 +15,14 @@ import java.util.Objects;
  * <p>가중합이 아니다. 1단계 기준에서 승부가 나면 2·3단계를 보지 않는다(BR-040, FR-OPT-007).
  *
  * <pre>
- * KEEP_RESERVE  : 목표 미달 합계(작을수록 좋음) -&gt; 미달 월 수(작을수록 좋음) -&gt; 최저 현금 여유(클수록 좋음)
+ * KEEP_RESERVE  : 목표 미달 합계(작을수록 좋음) -&gt; 최저 현금 여유(클수록 좋음) -&gt; 미달 월 수(작을수록 좋음)
  * MAX_REVENUE   : 12개월 계획 매출 합계(클수록 좋음) -&gt; 운영손익(클수록 좋음) -&gt; 현금 여유(클수록 좋음)
  * </pre>
+ *
+ * <p><b>2026-09-21 — KEEP_RESERVE 의 2·3단계 순서를 바꿨다</b>(FR-SCN-031, BE-047). 유보 목표가
+ * 월 순현금흐름 기준(V7)이 되면서 통장 잔액이 1단계 기준에서 빠졌다 — 그대로 두면 통장 100만인
+ * 가게와 2억인 가게가 같은 점수를 받는다. 미달 합계가 같을 때 <b>현금이 더 두둑하게 남는 배치</b>가
+ * 앞서도록 최저 현금 여유를 2단계로 올렸다.
  *
  * <p><b>1단계 기준에만</b> 허용오차 밴딩을 적용한다. 전체 최고값(best)을 고정 기준으로 밴드를
  * 만들고, 밴드 안의 후보만 2단계 기준으로 재정렬한다. <b>후보끼리 짝지어 "오차 이내면 같다"고
@@ -80,7 +85,7 @@ public final class LexicographicRanking {
 		}
 	}
 
-	/** {@code KEEP_RESERVE} 순위. 밴드 안: 미달 월 수 asc -&gt; 최저 여유 desc. 밴드 밖: 미달 합계 asc. */
+	/** {@code KEEP_RESERVE} 순위. 밴드 안: 최저 여유 desc -&gt; 미달 월 수 asc. 밴드 밖: 미달 합계 asc. */
 	public static List<KeepReserveCandidate> rankKeepReserve(
 			List<KeepReserveCandidate> candidates, BigDecimal tolerance) {
 		Objects.requireNonNull(candidates, "candidates");
@@ -105,8 +110,8 @@ public final class LexicographicRanking {
 			(candidate.shortfallTotal().compareTo(bandLimit) <= 0 ? inBand : outOfBand).add(candidate);
 		}
 
-		inBand.sort(Comparator.comparingInt(KeepReserveCandidate::shortfallMonthCount)
-				.thenComparing(Comparator.comparing(KeepReserveCandidate::minimumCashBuffer).reversed())
+		inBand.sort(Comparator.comparing(KeepReserveCandidate::minimumCashBuffer).reversed()
+				.thenComparingInt(KeepReserveCandidate::shortfallMonthCount)
 				.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments())));
 		outOfBand.sort(Comparator.comparing(KeepReserveCandidate::shortfallTotal)
 				.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments())));

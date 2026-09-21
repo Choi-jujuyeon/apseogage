@@ -38,7 +38,7 @@
 | [FR-NORM.md](FR-NORM.md) | 정규화·거래 분석 | 13 |
 | [FR-REC.md](FR-REC.md) | POS·정산·입금 대사 | 8 |
 | [FR-TWIN.md](FR-TWIN.md) | Financial Twin·기본 예상 | 22 |
-| [FR-SCN.md](FR-SCN.md) | 시나리오 입력·편집 | 27 |
+| [FR-SCN.md](FR-SCN.md) | 시나리오 입력·편집 | 28 |
 | [FR-JOB.md](FR-JOB.md) | 비동기 작업 | 9 |
 | [FR-SIM.md](FR-SIM.md) | Simulation Engine | 22 |
 | [FR-OPT.md](FR-OPT.md) | Optimization·제약 검증 | 12 |
@@ -48,7 +48,7 @@
 | [FR-BT.md](FR-BT.md) | 계산 검증·백테스트 | 8 |
 | [NFR.md](NFR.md) | 비기능 요구사항 | 35 |
 | [BR.md](BR.md) | 업무 규칙 | 48 |
-| **합계** | FR·NFR·BR | **292** |
+| **합계** | FR·NFR·BR | **293** |
 
 ## 우선순위
 

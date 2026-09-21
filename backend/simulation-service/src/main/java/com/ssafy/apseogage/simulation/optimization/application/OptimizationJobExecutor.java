@@ -21,6 +21,7 @@ import com.ssafy.apseogage.simulation.optimization.domain.CardMonthScorer;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.KeepReserveCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.MaxRevenueCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
+import com.ssafy.apseogage.simulation.optimization.domain.SearchSpaceTrimmer;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -83,38 +84,42 @@ public final class OptimizationJobExecutor {
 			BigDecimal tolerance,
 			Instant deadline,
 			Clock clock) {
+		// 축소기 없는 경로 — 상한 판정 대상이 아니다(호출자가 크기를 이미 안다).
 		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense, tolerance,
-				deadline, clock, null, 0, 0, null, null).result();
+				deadline, clock, Long.MAX_VALUE, 0, null, null).result();
 	}
 
 	/**
 	 * @param result Track A와 같은 {@link AutoPlacementSearch.Result}
-	 * @param reductionRounds AI-003이 실제로 줄인 라운드 수. {@code reducer==null}이거나
-	 *     {@code N<=nTarget}이거나 축소가 재검증에 실패했으면(fail-closed) 0이다
+	 * @param reductionRounds 축소가 뺀 (카드, 월) 슬롯 수. 줄일 필요가 없었으면 0이다.
+	 *     <b>화면 진행률이 아니라 감사값</b>이다(2026-09-21 결정)
 	 */
 	public record ExecutionResult(AutoPlacementSearch.Result result, int reductionRounds) {
 	}
 
 	/**
-	 * {@link #run}과 같지만 AI-003 Track B 축소를 끼워 넣는다(Spec
-	 * 2026-09-14-ai003-track-b-search-reduction §구현범위 10). {@code Worker}의 비동기(202)
-	 * 경로만 쓴다 — Track A(동기 200)는 {@code N<=nTarget}이 보장돼 있어 호출할 이유가 없다.
+	 * {@link #run}과 같지만 탐색공간 축소를 끼워 넣는다(Spec
+	 * 2026-09-18-optimization-search-capacity §6). {@code Worker}의 비동기(202) 경로만 쓴다.
 	 *
-	 * @param reducer {@code null}이면 축소를 시도하지 않는다({@code apseogage.ai.base-url}
-	 *     미설정 — FR-AI-013)
-	 * @param nTarget 이 값보다 커야 축소를 시도한다. Backend가 정한다(제1원칙)
-	 * @param nFloor 다양성 하한. {@code reducer}에게 그대로 전달한다
+	 * <p><b>축소는 Backend 가 결정론적으로 한다</b>({@link SearchSpaceTrimmer}) — AI 를 부르지
+	 * 않는다. 예전에는 {@link SearchSpaceReducer}(AI-I04)를 주입받아 맡겼는데, 실측에서 목표
+	 * 도달에 실패하고 같은 입력에 1만 배 편차가 나서 2026-09-21 에 걷어냈다. 계약과 구현체
+	 * ({@code AiServiceSearchSpaceReducer})는 되살릴 수 있도록 남겨 뒀지만 연결돼 있지 않다.
+	 *
+	 * @param nMax 완전탐색이 감당하는 최대 조합 수. 이 값보다 크면 축소를 시도한다. 축소가
+	 *     목표에 못 미쳐도 거절하지 않는다 — 그대로 탐색하고 BEST_SO_FAR 로 끝낸다
+	 * @param nFloor 다양성 하한. 이 밑으로는 줄이지 않는다
 	 * @param cancelled 사용자가 취소를 눌렀는지. 후보마다 확인하므로 <b>호출자가 비용을 통제해야
 	 *     한다</b>(DB 조회라면 주기를 제한할 것). {@code null}이면 취소를 확인하지 않는다.
 	 *     취소가 잡히면 예산 소진과 같은 경로로 탐색을 끊는다 — 부분 결과는 호출자가
 	 *     {@code searchComplete=false}로 보고 폐기한다(FR-JOB-008)
-	 * @param progressListener 축소 구간의 <b>단계 경계와 라운드 진행</b>을 알린다(AI-012).
-	 *     호출자(Worker)가 {@code JOB-01}의 {@code phase}를 채우는 데 쓴다.
-	 *     축소를 타면 {@code onReductionStarted} → {@code onRoundCompleted}* →
-	 *     {@code onSearchStarted} 순서로, <b>축소를 건너뛰거나 리듀서가 없어도
-	 *     {@code onSearchStarted}는 반드시 온다</b> — 그래야 단계가 준비 상태에 멈추지 않는다.
-	 *     {@code null}이면 아무 알림도 받지 않는다
-	 *     ({@link SearchSpaceReducer.RoundProgressListener#NO_OP}와 동치)
+	 * @param onSearchStarted 전수 탐색에 들어가는 순간 한 번 불린다. 호출자(Worker)가
+	 *     {@code JOB-01}의 {@code phase}를 {@code PREPARING → CALCULATING} 으로 넘기는 데 쓴다.
+	 *     <b>축소를 탔든 안 탔든 반드시 온다</b> — 그래야 단계가 준비 상태에 멈추지 않는다.
+	 *     예전에는 {@code SearchSpaceReducer.RoundProgressListener} 를 받아 축소 라운드 진행률
+	 *     ({@code phase=REDUCING x/3}, AI-012)도 함께 날랐는데, 2026-09-21 에 그 진행률을
+	 *     없앴다 — Backend 축소가 1초 미만이라 진행률 바가 뜰 시간이 없다. 남은 신호가 하나뿐이라
+	 *     {@code Runnable} 로 좁혔다. {@code null}이면 아무 알림도 받지 않는다
 	 */
 	public static ExecutionResult runWithReduction(
 			List<CardSnapshot> cards,
@@ -125,13 +130,12 @@ public final class OptimizationJobExecutor {
 			BigDecimal tolerance,
 			Instant deadline,
 			Clock clock,
-			SearchSpaceReducer reducer,
-			long nTarget,
+			long nMax,
 			long nFloor,
 			BooleanSupplier cancelled,
-			SearchSpaceReducer.RoundProgressListener progressListener) {
+			Runnable onSearchStarted) {
 		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense, tolerance,
-				deadline, clock, reducer, nTarget, nFloor, cancelled, progressListener);
+				deadline, clock, nMax, nFloor, cancelled, onSearchStarted);
 	}
 
 	/**
@@ -159,8 +163,17 @@ public final class OptimizationJobExecutor {
 		if (winningAssignments == null || winningAssignments.isEmpty()) {
 			return null;
 		}
+		// V7 분모는 이 메서드가 독립적으로 다시 잰다 — cards 에 scheduleMode·locked 정보가 있어
+		// 탐색 때와 같은 fixedCards 분리를 재현할 수 있다(순수 함수라 결과가 갈리지 않는다).
+		// computePlacement 는 이 정보를 잃은 ResolvedCard 만 받으므로 스스로 만들 수 없다.
+		YearMonth latestCoveredMonth = baselineInput.baseMonth().plusMonths(11);
+		List<Money> baselineNetCashflow = policy != null && policy.isNetCashflowGoal()
+				? computeBaselineNetCashflow(splitFixedCards(cards), baselineInput, latestCoveredMonth,
+						CandidateEvaluator.toMonthMap(baselineInput.baseMonth(), baselineRevenue),
+						baselineOperatingExpense)
+				: null;
 		return evaluatePlacement(resolvePlacedCards(cards, winningAssignments), baselineInput, policy,
-				baselineRevenue, baselineOperatingExpense);
+				baselineRevenue, baselineNetCashflow, baselineOperatingExpense);
 	}
 
 	/**
@@ -179,9 +192,10 @@ public final class OptimizationJobExecutor {
 			MonthlyProjectionInput baselineInput,
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
+			List<Money> baselineNetCashflow,
 			Map<YearMonth, Money> baselineOperatingExpense) {
 		try {
-			return computePlacement(placedCards, baselineInput, policy, baselineRevenue,
+			return computePlacement(placedCards, baselineInput, policy, baselineRevenue, baselineNetCashflow,
 					baselineOperatingExpense).goalEvaluation();
 		} catch (RuntimeException e) {
 			log.warn("월별 목표 평가를 만들지 못했다 — 표 없이 결과만 남긴다. class={} message={}",
@@ -229,6 +243,7 @@ public final class OptimizationJobExecutor {
 			MonthlyProjectionInput baselineInput,
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
+			List<Money> baselineNetCashflow,
 			Map<YearMonth, Money> baselineOperatingExpense) {
 		YearMonth latestCoveredMonth = baselineInput.baseMonth().plusMonths(11);
 		Map<YearMonth, Money> baselineRevenueByMonth =
@@ -261,7 +276,7 @@ public final class OptimizationJobExecutor {
 		// 규칙이다. CARD-06 은 정책이 항상 있지만 CARD-08 미리보기는 운영 유형을 아직 안 고른
 		// 편집 중에도 잔액 12칸을 그려야 한다(BE-044).
 		MonthlyGoals goals = policy == null
-				? null : MonthlyGoals.of(policy, baselineRevenue, baselineInput.minimumReserve());
+				? null : MonthlyGoals.of(policy, baselineRevenue, baselineNetCashflow, baselineInput.minimumReserve());
 		MonthlyProjectionInput trial = new MonthlyProjectionInput(
 				baselineInput.storeId(), baselineInput.twinVersion(), baselineInput.baseDate(),
 				baselineInput.balanceAsOf(), baselineInput.openingBalance(), baselineInput.monthStartBalance(),
@@ -314,6 +329,73 @@ public final class OptimizationJobExecutor {
 			}
 		}
 		return resolved;
+	}
+
+	/**
+	 * 잠금·{@code USER_SELECTED} 카드만 골라 {@link ResolvedCard} 로 바꾼다 — {@link #runInternal}의
+	 * 카드 분류 판정과 같다(BR-041). {@link #computeBaselineNetCashflow}의 "기준"을 만드는 데 쓴다
+	 * (BE-047) — {@code AUTO_PLACED} 카드(잠기지 않은)는 뺀다. 그게 이 기준과 비교될 결정이라
+	 * 포함하면 자기 자신과 비교하는 꼴이 된다.
+	 */
+	private static List<ResolvedCard> splitFixedCards(List<CardSnapshot> cards) {
+		List<ResolvedCard> fixed = new ArrayList<>();
+		for (CardSnapshot card : cards) {
+			boolean autoPlaced = "AUTO_PLACED".equals(card.scheduleMode()) && !card.locked();
+			if (autoPlaced) {
+				continue;
+			}
+			List<YearMonth> months = card.executionMonths().stream()
+					.map(CardSnapshot.ExecutionMonth::month).distinct().sorted().toList();
+			if (!months.isEmpty()) {
+				fixed.add(new ResolvedCard(card.cardId(), card.title(), card.effects(), months));
+			}
+		}
+		return fixed;
+	}
+
+	/**
+	 * V7 유보 목표의 분모 — 순수 Twin 현금흐름에 {@code fixedCards}(잠금·{@code USER_SELECTED})의
+	 * 효과를 더해 12개월 순현금흐름을 낸다(BE-047, Spec 2026-09-21-keep-reserve-net-cashflow-goal
+	 * §2). {@code AUTO_PLACED} 카드는 포함하지 않는다.
+	 *
+	 * <p>{@code fixedCards} 가 비어 있으면 결과는 순수 Twin 자체와 같다 — {@code autoPlace=false}·
+	 * CARD-08 미리보기·SIM-01 최종 실행처럼 "결정 중인 것"이 없는 경로는 이 방식으로 부른다
+	 * ({@link #computeBaselineNetCashflow(MonthlyProjectionInput)}). 그 경로들은 전부 카드가
+	 * 아직 "기준"과 "결정"으로 나뉘지 않는다 — 나누면 목표가 자기 자신과 비교하는 꼴이 된다
+	 * (2026-09-21 실측 — 통장 2억일 때처럼 미달이 전부 0이 되어 순위가 무의미해지는 것과 다른
+	 * 문제이지만 같은 원인, "목표가 자기 배치를 참조"에서 나온다).
+	 *
+	 * <p>엔진을 한 번 더 돌린다({@code new SimulationEngine().runMonthly}) — 탐색당 1회(축소
+	 * 진입 전, {@link #runInternal})뿐이라 후보 수만 개를 재는 나머지 계산에 비하면 무시할 비용이다.
+	 */
+	public static List<Money> computeBaselineNetCashflow(
+			List<ResolvedCard> fixedCards,
+			MonthlyProjectionInput baselineInput,
+			YearMonth latestCoveredMonth,
+			Map<YearMonth, Money> baselineRevenueByMonth,
+			Map<YearMonth, Money> baselineOperatingExpense) {
+		List<CashflowEntry> merged = new ArrayList<>(baselineInput.entries());
+		for (ResolvedCard card : fixedCards) {
+			CardEffectExpander.Result expansion = CardEffectExpander.expand(
+					card.effects(), card.executionMonths(), latestCoveredMonth, baselineRevenueByMonth,
+					baselineOperatingExpense);
+			merged.addAll(expansion.entries());
+		}
+		MonthlyProjectionInput withFixed = new MonthlyProjectionInput(
+				baselineInput.storeId(), baselineInput.twinVersion(), baselineInput.baseDate(),
+				baselineInput.balanceAsOf(), baselineInput.openingBalance(), baselineInput.monthStartBalance(),
+				baselineInput.actualCashIn(), baselineInput.actualCashOut(), baselineInput.minimumReserve(),
+				null, baselineInput.coverageThrough(), baselineInput.confidenceLevel(),
+				baselineInput.limitations(), merged);
+		return new SimulationEngine().runMonthly(withFixed).months().stream()
+				.map(MonthlyProjection.Month::netCashFlow)
+				.toList();
+	}
+
+	/** {@code fixedCards} 가 없는(=순수 Twin) 편의 오버로드 — 결정 중인 것이 없는 경로가 쓴다. */
+	public static List<Money> computeBaselineNetCashflow(MonthlyProjectionInput baselineInput) {
+		return computeBaselineNetCashflow(List.of(), baselineInput,
+				baselineInput.baseMonth().plusMonths(11), null, null);
 	}
 
 	// ── BE-035 §구현범위 1~4 — 추천안 선정·유사 후보 표시·선정 근거 ─────────────────
@@ -456,11 +538,10 @@ public final class OptimizationJobExecutor {
 			BigDecimal tolerance,
 			Instant deadline,
 			Clock clock,
-			SearchSpaceReducer reducer,
-			long nTarget,
+			long nMax,
 			long nFloor,
 			BooleanSupplier cancelled,
-			SearchSpaceReducer.RoundProgressListener progressListener) {
+			Runnable onSearchStarted) {
 		Objects.requireNonNull(cards, "cards");
 		Objects.requireNonNull(baselineInput, "baselineInput");
 
@@ -468,11 +549,21 @@ public final class OptimizationJobExecutor {
 		Money storeReserveWish = baselineInput.minimumReserve();
 		Map<YearMonth, Money> baselineRevenueByMonth =
 				CandidateEvaluator.toMonthMap(baselineInput.baseMonth(), baselineRevenue);
+		// V7 분모 — 잠금·USER_SELECTED 카드까지 반영하고 AUTO_PLACED 는 뺀다(BE-047). V6 이면
+		// MonthlyGoals.of 가 이 값을 쓰지 않으므로 엔진을 헛돌리지 않게 계산 자체를 건너뛴다.
+		List<Money> baselineNetCashflow = policy.isNetCashflowGoal()
+				? computeBaselineNetCashflow(splitFixedCards(cards), baselineInput, latestCoveredMonth,
+						baselineRevenueByMonth, baselineOperatingExpense)
+				: null;
 
 		List<ResolvedCard> fixedCards = new ArrayList<>();
 		Map<String, List<YearMonth>> rankedMonthsByCard = new LinkedHashMap<>();
 		Map<String, List<CardEffectSnapshot>> effectsByCard = new LinkedHashMap<>();
 		Map<String, Map<YearMonth, CardMonthScore>> scoresByCard = new LinkedHashMap<>();
+		// 축소기(SearchSpaceTrimmer)가 쓸 재료. 전개는 rankMonths 가 이미 한 번 했으므로
+		// 버리지 않고 들고 간다 — 쌍별 충돌표가 두 카드 것을 합쳐 다시 재야 한다.
+		Map<String, Map<YearMonth, List<CashflowEntry>>> entriesByCardMonth = new LinkedHashMap<>();
+		Map<String, Set<YearMonth>> unresolvedMonthsByCard = new LinkedHashMap<>();
 
 		for (CardSnapshot card : cards) {
 			if (!card.eligibleForOptimization()) {
@@ -506,41 +597,61 @@ public final class OptimizationJobExecutor {
 									(card.runDurationMonths() == null ? 1 : card.runDurationMonths()) - 1L).isAfter(latestCoveredMonth)))
 					.toList();
 			RankedCard ranked = rankMonths(card, allowed, baselineInput, latestCoveredMonth,
-					policy, baselineRevenueByMonth, baselineRevenue, baselineOperatingExpense, storeReserveWish);
+					policy, baselineRevenueByMonth, baselineRevenue, baselineNetCashflow,
+					baselineOperatingExpense, storeReserveWish);
 			rankedMonthsByCard.put(card.cardId(), ranked.months());
 			effectsByCard.put(card.cardId(), card.effects());
 			scoresByCard.put(card.cardId(), ranked.scores());
+			entriesByCardMonth.put(card.cardId(), ranked.entries());
+			unresolvedMonthsByCard.put(card.cardId(), ranked.unresolvedMonths());
 		}
 
 		if (rankedMonthsByCard.isEmpty()) {
 			throw new NoSearchableVariableException();
 		}
 
+		// 축소는 Backend 가 결정론적으로 한다 — AI 를 부르지 않는다
+		// (Spec 2026-09-18-optimization-search-capacity §6, 2026-09-21 확정).
+		//
+		// 예전에는 SearchSpaceReducer(AI-I04)에게 맡겼는데, 2026-09-18 실측에서 1.5조 조합이
+		// 2라운드 18.2초에 20% 만 줄어 목표에 닿지 못했고 같은 입력 재실행 편차가 약 1만 배였다.
+		// 조합 수는 카드별 후보 수의 곱인데 모델이 곱셈을 틀린다. 축소는 "어느 달을 남기면
+		// 조합 수가 목표 이하가 되는가"라는 숫자 판정이라 제1원칙상 Backend 의 일이다.
+		//
+		// 진행률(phase=REDUCING x/3, AI-012)은 내보내지 않는다 — Backend 축소가 1초 미만이라
+		// 진행률 바가 뜰 시간이 없다. 리듀서가 없을 때와 같은 흐름이라 새 분기가 아니다.
 		Map<String, List<YearMonth>> effectiveMonthsByCard = rankedMonthsByCard;
 		boolean reduced = false;
 		int reductionRounds = 0;
-		SearchSpaceReducer.RoundProgressListener listener =
-				progressListener != null ? progressListener : SearchSpaceReducer.RoundProgressListener.NO_OP;
-		if (reducer != null) {
-			long n = AutoPlacementSearch.searchSpaceSize(rankedMonthsByCard);
-			if (n > nTarget) {
-				SearchSpaceReducer.Reduction reduction = reducer.reduce(new SearchSpaceReducer.ReductionRequest(
-						policy.profileType(), rankedMonthsByCard, scoresByCard, nTarget, nFloor), listener);
-				if (reduction.applied()) {
-					effectiveMonthsByCard = reduction.reducedMonthsByCard();
-					reduced = true;
-					reductionRounds = reduction.rounds();
-				}
+		// exceeds 를 쓴다 — searchSpaceSize 는 최대 부하(카드 20장 × 12개월 = 12²⁰)에서
+		// long 을 넘어 터진다. "줄여야 하나"를 묻다가 터지면 정작 줄여야 할 입력이 축소기에
+		// 닿지 못한다 — OQ-058 이 접수 시점에서 지적한 것과 같은 모양의 함정이다.
+		if (AutoPlacementSearch.exceeds(rankedMonthsByCard, nMax)) {
+			SearchSpaceTrimmer.Result trimmed = SearchSpaceTrimmer.trim(new SearchSpaceTrimmer.Input(
+					rankedMonthsByCard, scoresByCard, unresolvedMonthsByCard, entriesByCardMonth,
+					baselineInput, policy, baselineRevenue, baselineNetCashflow, storeReserveWish, nMax, nFloor));
+			if (trimmed.removedSlots() > 0) {
+				effectiveMonthsByCard = trimmed.monthsByCard();
+				reduced = true;
+				reductionRounds = trimmed.removedSlots();
 			}
 		}
-		// 축소를 탔든(REDUCING) 건너뛰었든 여기서부터 전수 탐색이다 — 호출자가 단계를
-		// CALCULATING 으로 되돌린다(AI-012, REVIEW HIGH-1 정정). 이 신호가 없으면 축소가
-		// 끝난 뒤에도 phase 가 REDUCING 3/3 에 멈춰 진행률이 100% 인 채로 탐색이 돈다.
-		listener.onSearchStarted();
+		// 축소가 목표에 못 미쳐도 거절하지 않는다(trimmed.reachedTarget()=false) — 그대로 전수
+		// 탐색하고, 예산이 모자라면 좋은 조합부터 본 만큼으로 BEST_SO_FAR 를 낸다. 열거기가
+		// 랭크합 순서로 돌기 때문에 중간에 끊겨도 "각 카드 최선안에서 k칸 이내로 양보한 조합은
+		// 전부 봤다"가 성립한다.
+		// 예전에는 여기서 SEARCH_SPACE_TOO_LARGE 로 Job 을 실패시켰는데, 그 상한은 원래
+		// OutOfMemoryError 를 막으려던 것이고 메모리는 이제 상수다(열거 스트리밍 + 후보 힙).
+		// 막을 이유가 사라진 자리에서 거절만 남으면 FR-AI-013(AI 장애에도 경로 유지)을 깬다.
+		// 축소를 탔든 건너뛰었든 여기서부터 전수 탐색이다 — 호출자가 단계를 CALCULATING 으로
+		// 넘긴다. 이 신호가 없으면 phase 가 PREPARING 에 멈춘 채로 탐색이 돈다.
+		if (onSearchStarted != null) {
+			onSearchStarted.run();
+		}
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				fixedCards, effectiveMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,
-				baselineRevenue, baselineOperatingExpense, storeReserveWish, tolerance, reduced,
+				baselineRevenue, baselineNetCashflow, baselineOperatingExpense, storeReserveWish, tolerance, reduced,
 				// 예산 소진과 취소를 같은 신호로 합친다 — 탐색은 "더 볼지 말지"만 알면 되고,
 				// 왜 멈췄는지는 호출자가 searchComplete=false 와 Job 상태로 구분한다(FR-JOB-008).
 				() -> !clock.instant().isBefore(deadline)
@@ -550,8 +661,19 @@ public final class OptimizationJobExecutor {
 		return new ExecutionResult(AutoPlacementSearch.run(input), reductionRounds);
 	}
 
-	/** {@link #rankMonths}의 결과 — 열거 순서와, AI-003 Track B로 보낼 (월, 점수)를 함께 낸다. */
-	private record RankedCard(List<YearMonth> months, Map<YearMonth, CardMonthScore> scores) {
+	/**
+	 * {@link #rankMonths}의 결과 — 열거 순서와 (월, 점수), 그리고 축소기가 쓸 재료를 함께 낸다.
+	 *
+	 * @param entries (월 → 그 달에 단독 배치했을 때의 전개 결과). 쌍별 충돌표가 두 카드 것을
+	 *     합쳐 다시 재는 데 쓴다 — 여기서 버리면 {@link CardEffectExpander#expand}를 또 돌려야 한다
+	 * @param unresolvedMonths 전개가 온전하지 않은 월. 효과가 계산 기간 밖으로 나가거나
+	 *     ({@code SALES_RATE}/{@code COST_RATE}의) 분모가 없는 경우다. 축소기의 등급 판정에 쓴다
+	 */
+	private record RankedCard(
+			List<YearMonth> months,
+			Map<YearMonth, CardMonthScore> scores,
+			Map<YearMonth, List<CashflowEntry>> entries,
+			Set<YearMonth> unresolvedMonths) {
 	}
 
 	/**
@@ -566,10 +688,12 @@ public final class OptimizationJobExecutor {
 			OperatingPolicy policy,
 			Map<YearMonth, Money> baselineRevenueByMonth,
 			List<Money> baselineRevenueList,
+			List<Money> baselineNetCashflow,
 			Map<YearMonth, Money> baselineOperatingExpense,
 			Money storeReserveWish) {
 
-		record Scored(YearMonth month, boolean resolved, boolean hardConstraintSatisfied, CardMonthScore score) {
+		record Scored(YearMonth month, boolean resolved, boolean hardConstraintSatisfied, CardMonthScore score,
+				List<CashflowEntry> entries) {
 		}
 
 		List<Scored> scored = new ArrayList<>(allowed.size());
@@ -577,12 +701,16 @@ public final class OptimizationJobExecutor {
 			CardEffectExpander.Result expansion = CardEffectExpander.expand(
 					card.effects(), PlacementSchedule.at(card, month), latestCoveredMonth, baselineRevenueByMonth, baselineOperatingExpense);
 			if (!expansion.fullyResolved()) {
-				scored.add(new Scored(month, false, false, null));
+				// 전개된 것만 들고 간다. 이 부분 결과로 점수를 매기지는 않는다 — 기간 밖으로
+				// 나간 지출을 빼고 세면 "그 달이 제일 싸다"는 거짓말이 된다. 축소기는 이 월을
+				// B등급으로 내리고, 대안이 없을 때만 부분 결과로 충돌을 잰다.
+				scored.add(new Scored(month, false, false, null, expansion.entries()));
 				continue;
 			}
 			CardMonthScore score = CardMonthScorer.score(
-					baselineInput, expansion.entries(), policy, baselineRevenueList, storeReserveWish);
-			scored.add(new Scored(month, true, !score.hasCashGap(), score));
+					baselineInput, expansion.entries(), policy, baselineRevenueList, baselineNetCashflow,
+					storeReserveWish);
+			scored.add(new Scored(month, true, !score.hasCashGap(), score, expansion.entries()));
 		}
 
 		scored.sort(Comparator
@@ -594,12 +722,18 @@ public final class OptimizationJobExecutor {
 				.thenComparing(Scored::month)); // 결정론적 동점 처리
 
 		Map<YearMonth, CardMonthScore> scores = new LinkedHashMap<>();
+		Map<YearMonth, List<CashflowEntry>> entries = new LinkedHashMap<>();
+		Set<YearMonth> unresolvedMonths = new LinkedHashSet<>();
 		for (Scored s : scored) {
 			// 전개 불가 월은 점수가 없다 — 정규화(CardMonthScoreNormalizer)에서 평가 불가로
 			// 최하위 취급되도록 evaluable=false로 채운다. 0원 미달로 가장하지 않는다(BR-007).
 			scores.put(s.month(), s.score() != null ? s.score() : new CardMonthScore(null, 0, Money.ZERO, false, false));
+			entries.put(s.month(), s.entries());
+			if (!s.resolved()) {
+				unresolvedMonths.add(s.month());
+			}
 		}
 
-		return new RankedCard(scored.stream().map(Scored::month).toList(), scores);
+		return new RankedCard(scored.stream().map(Scored::month).toList(), scores, entries, unresolvedMonths);
 	}
 }

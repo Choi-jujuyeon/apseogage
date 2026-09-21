@@ -36,8 +36,11 @@ public final class CardMonthScorer {
 	 * @param candidateEntries 이 카드를 이 후보월에 배치했을 때의 전개 결과
 	 *     ({@link CardEffectExpander.Result#entries()})
 	 * @param policy 운영 유형 정책
-	 * @param baselineRevenue {@code KEEP_RESERVE} 목표선의 분모. 없으면 {@code null} —
+	 * @param baselineRevenue V6 {@code KEEP_RESERVE} 목표선의 분모. 없으면 {@code null} —
 	 *     {@link MonthlyGoals#of}가 이미 그 경우 목표를 만들지 않는다(BR-007)
+	 * @param baselineNetCashflow V7 {@code KEEP_RESERVE} 목표선의 분모(음수 가능). 없으면
+	 *     {@code null}. 어느 카드가 "기준"에 포함되는지는 호출자가 정한다 — 탐색 랭킹은 잠금·
+	 *     {@code USER_SELECTED} 카드까지 반영하고 자동 배치 대상은 뺀다(BE-047)
 	 * @param storeReserveWish 사업장 희망 잔액(BR-046)
 	 * @return 이 배치의 단독 점수. {@code evaluable=false}면 목표 평가가 불가능했다는 뜻이다
 	 */
@@ -46,6 +49,7 @@ public final class CardMonthScorer {
 			List<CashflowEntry> candidateEntries,
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
+			List<Money> baselineNetCashflow,
 			Money storeReserveWish) {
 		Objects.requireNonNull(baselineInput, "baselineInput");
 		Objects.requireNonNull(candidateEntries, "candidateEntries");
@@ -60,7 +64,7 @@ public final class CardMonthScorer {
 		// projection.risk() 는 목표를 모른 채(null) 계산되고, 뒤이어 GoalEvaluation.evaluate 가
 		// 같은 목표로 다시 계산한 값과 어긋나 GoalEvaluation 의 자체 정합성 검증
 		// ("minimumGoalMargin 이 monthly[] 재계산 값과 다르다")이 예외를 던진다.
-		MonthlyGoals goals = MonthlyGoals.of(policy, baselineRevenue, storeReserveWish);
+		MonthlyGoals goals = MonthlyGoals.of(policy, baselineRevenue, baselineNetCashflow, storeReserveWish);
 
 		MonthlyProjectionInput trial = new MonthlyProjectionInput(
 				baselineInput.storeId(),
