@@ -56,6 +56,8 @@ export type Transaction = {
   category: TransactionCategory
   counterparty: string | null
   memo: string | null
+  /** 제공자 거래 적요. counterparty 가 비어도 이 값은 대부분 있다 (TX-01). */
+  description?: string | null
   sourceType: string
   sourceId: string | null
   recurringPatternId: string | null
