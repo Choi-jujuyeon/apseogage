@@ -72,11 +72,22 @@ const PHASES = [
 ] as const
 export type WaitPhase = (typeof PHASES)[number]['key']
 
-/** 통장으로 빨려 들어가는 자료 세 장. 각기 다른 깊이와 지연으로 떨어진다. */
+/** 궤도를 도는 여섯 점. 각도만 다르고 나머지는 CSS 가 정한다. */
+const ORBIT = [0, 60, 120, 180, 240, 300]
+
+/** 가운데 겹쳐 떠 있는 통장 세 장. 깊이와 흔들림 시작점이 다르다. */
+const SHEETS = [
+  { z: '-14px', y: '10px', band: 'var(--line-strong)', delay: '0s' },
+  { z: '0px', y: '0px', band: 'var(--ink-900)', delay: '.4s' },
+  { z: '14px', y: '-10px', band: 'var(--brand)', delay: '.8s' },
+]
+
+/** 위에서 굴러떨어지는 자료 네 장. */
 const CHIPS = [
-  { x: '-46px', r: '-16deg', band: 'var(--ink-900)', delay: '0s' },
-  { x: '38px', r: '13deg', band: 'var(--brand)', delay: '.45s' },
-  { x: '-8px', r: '6deg', band: 'var(--line-strong)', delay: '.9s' },
+  { x: '-62px', band: 'var(--brand)', delay: '0s' },
+  { x: '54px', band: 'var(--ink-900)', delay: '.6s' },
+  { x: '-18px', band: 'var(--line-strong)', delay: '1.2s' },
+  { x: '30px', band: 'var(--brand)', delay: '1.8s' },
 ]
 
 export function Waiting({ label, phase, onLeave }: { label: string; phase?: WaitPhase; onLeave?: () => void }) {
@@ -85,10 +96,15 @@ export function Waiting({ label, phase, onLeave }: { label: string; phase?: Wait
       <div className={styles.waitCard}>
         {/* 모션은 장식이라 읽어 주지 않는다 — 무엇을 하는지는 아래 문구가 말한다. */}
         <span className={styles.stage} aria-hidden="true">
-          <span className={styles.vault}>
-            {CHIPS.map(c => (
-              <span key={c.delay} className={styles.chip} style={{ '--chip-x': c.x, '--chip-r': c.r, '--chip-band': c.band, '--chip-delay': c.delay } as React.CSSProperties} />
-            ))}
+          <span className={styles.scene}>
+            <span className={styles.halo} />
+            <span className={styles.orbit}>
+              {ORBIT.map(at => <span key={at} className={styles.orbitDot} style={{ '--dot-at': `${at}deg` } as React.CSSProperties} />)}
+            </span>
+            <span className={styles.stack}>
+              {SHEETS.map(s => <span key={s.delay} className={styles.sheet} style={{ '--sheet-z': s.z, '--sheet-y': s.y, '--sheet-band': s.band, '--sheet-delay': s.delay } as React.CSSProperties} />)}
+              {CHIPS.map(c => <span key={c.delay} className={styles.chip} style={{ '--chip-x': c.x, '--chip-band': c.band, '--chip-delay': c.delay } as React.CSSProperties} />)}
+            </span>
           </span>
         </span>
         <span className={styles.waitLabel}>{label}</span>
