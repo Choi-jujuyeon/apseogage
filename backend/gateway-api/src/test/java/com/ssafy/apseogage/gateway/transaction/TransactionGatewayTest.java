@@ -163,7 +163,7 @@ class TransactionGatewayTest {
         payload="""
             {"content":[{"eventId":"cfe_abc","eventType":"LOAN_REPAYMENT","direction":"OUT","amount":1200,
             "status":"PLANNED","occurredAt":null,"expectedAt":"2026-09-18T00:00:00+09:00","category":"FINANCE_COST",
-            "counterparty":null,"memo":null,"sourceType":"LOAN","sourceId":null,"recurringPatternId":null,"confidence":null,
+            "counterparty":null,"memo":null,"description":null,"sourceType":"LOAN","sourceId":null,"recurringPatternId":null,"confidence":null,
             "classificationSource":"UNCLASSIFIED","needsReview":true,"excluded":false,"oneTime":false,"twinVersion":null,"businessId":31}],
             "page":{"number":0,"size":20,"totalElements":1,"totalPages":1,"hasNext":false},
             "summary":{"totalIn":0,"totalOut":1200,"unclassifiedCount":1}}
