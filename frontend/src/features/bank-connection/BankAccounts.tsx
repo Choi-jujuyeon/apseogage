@@ -360,6 +360,16 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     </label> : null}
     {ambiguous ? <p role="status">기존 연결을 선택하면 다시 확인하거나 진행 중 수집을 이어갈 수 있어요.</p> : null}
     {restartable ? <button className={styles.secondary} disabled={busy} onClick={restart}>계좌 소유 확인 다시 시작</button> : null}
+    {/*
+      여러 개를 고르면 목록 순서대로 한 번에 하나씩 확인한다. 어느 계좌를 확인하는 중인지
+      말하지 않으면, 1원이 어디로 갔는지 모른 채 거래내역에서 코드를 찾게 된다.
+      하나만 골랐을 때는 말할 것이 없으므로 적지 않는다.
+    */}
+    {active && selected.length > 1 && !allDone && !readyToCollect ? (
+      <p className={styles.summary} role="status">
+        {selected.length}개 중 {completed.length + 1}번째 · {active.bankName} {active.accountNumberMasked}
+      </p>
+    ) : null}
     {/* 이미 소유를 확인한 계좌에는 1원을 다시 보내지 않는다. 버튼 문구가 그것을 말한다. */}
     {!pending && !sourceId && !jobId && !allDone && canResume ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
     {!pending && !sourceId && !jobId && !allDone && !canResume ? <>

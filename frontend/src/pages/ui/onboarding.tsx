@@ -2244,7 +2244,7 @@ const LFASSET = A;
                     font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
                   }}>
                     <span>조회된 카드 {cards.length}장 · 선택 {pickedCards.length}장</span>
-                    <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>{live ? '교육용 금융망 자료' : '2026.08.28 14:05 조회'}</span>
+                    {live ? null : <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>2026.08.28 14:05 조회</span>}
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     {/* 계좌 고르기와 같은 줄 모양이다 — 같은 일을 하는 자리가 다르게 생기면 다시 배워야 한다. */}
@@ -2264,11 +2264,6 @@ const LFASSET = A;
                     ))}
                     <span style={{ borderTop: '1px solid var(--line)' }} />
                   </div>
-                  {pickedCards.length ? null : (
-                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--warn-text)' }}>
-                      카드 없이 시작해도 되고, 나중에 설정에서 켤 수 있어요.
-                    </span>
-                  )}
                   {live && !cards.length && !cardError ? <span role="status">{manage?.sourceId ? '재연결할 카드를 찾지 못했어요. 다시 조회하거나 마이페이지에서 대상을 확인해 주세요.' : '조회된 카드가 없어요. 카드 없이 계속할 수 있어요.'}{manage?.sourceId ? <button type="button" onClick={() => setCardReload(v => v + 1)}>카드 다시 조회</button> : null}</span> : null}
                   {live && cardError ? <span role="alert">{cardError} {!pickedCards.length ? <button type="button" onClick={() => setCardReload(v => v + 1)}>다시 시도</button> : null}</span> : null}
                 </div>
