@@ -61,6 +61,159 @@ class OperatingProfileServiceTest {
 	@Autowired private com.ssafy.apseogage.simulation.card.application.ScenarioPreviewService preview;
 	@Autowired private tools.jackson.databind.ObjectMapper mapper;
 
+	@Test
+	void onlyInactiveAutoCardsProvideNoSearchableVariable() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		cards.insert(version, frozenRateCard().toBuilder().enabled(false).status("INACTIVE").build(),
+				java.time.OffsetDateTime.now());
+		assertThatThrownBy(() -> service.evaluate(command(id, true, 1)))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.NO_SEARCHABLE_VARIABLE);
+	}
+
+	@Test
+	void inactiveCardsAreExcludedFromPolicyEvaluationSync() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		cards.insert(version, lockedCard("inactive", YearMonth.of(2026, 4)).toBuilder()
+				.enabled(false).status("INACTIVE").effects(List.of(expense(20_000_000))).build(), java.time.OffsetDateTime.now());
+		var body = service.evaluate(command(id, false, 1)).body();
+		assertThat(body.goalEvaluation().monthly().getLast().endingBalance().won()).isEqualTo(1_060_000);
+		assertThat(body.placements()).extracting(OperatingProfileService.Placement::cardId).containsExactly("card_frozen");
+	}
+
+	/**
+	 * {@code autoPlace=true} 쪽의 동등 검증 — Track A 가 사라져 동기 {@code body} 가 없으므로
+	 * Worker 를 태워 {@code optimization_run} 을 직접 조회한다({@code inactiveCardsAreExcludedFromPolicyEvaluationSync}
+	 * 와 같은 고정값 1,060,000 을 확인한다).
+	 */
+	@Test
+	void inactiveCardsAreExcludedFromAsynchronousSearch() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		cards.insert(version, lockedCard("inactive", YearMonth.of(2026, 4)).toBuilder()
+				.enabled(false).status("INACTIVE").effects(List.of(expense(20_000_000))).build(), java.time.OffsetDateTime.now());
+		var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+				BUSINESS_ID, STORE_ID, id, com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
+				1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+				UUID.randomUUID().toString(), "inactive-async", null, 7L));
+		worker.dispatch(job.jobId());
+		var goal = mapper.readTree(jdbc.queryForObject(
+				"SELECT goal_evaluation::text FROM simulation.optimization_run WHERE scenario_version_id = ?",
+				String.class, version));
+		assertThat(goal.at("/monthly/11/endingBalance").asLong()).isEqualTo(1_060_000);
+	}
+
+	@Test
+	void inactiveCostIsExcludedFromAsynchronousSearchAndFinalSimulation() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version);
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		cards.insert(version, lockedCard("inactive", YearMonth.of(2026, 4)).toBuilder()
+				.enabled(false).status("INACTIVE").effects(List.of(expense(20_000_000))).build(), java.time.OffsetDateTime.now());
+		for (var type : List.of(com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
+				com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.SIMULATION)) {
+			var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+					BUSINESS_ID, STORE_ID, id, type, 1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+					UUID.randomUUID().toString(), "inactive-card", null, 7L));
+			worker.dispatch(job.jobId());
+			assertThat(jdbc.queryForObject("SELECT status FROM simulation.simulation_job WHERE public_id = ?",
+					String.class, job.jobId())).isEqualTo("SUCCEEDED");
+		}
+		String optimizationJson = jdbc.queryForObject("SELECT goal_evaluation::text FROM simulation.optimization_run", String.class);
+		assertThat(optimizationJson).as("inactive cost must not make the active placement infeasible").isNotNull();
+		var optimization = mapper.readTree(optimizationJson);
+		assertThat(optimization.at("/monthly/11/endingBalance").asLong()).isEqualTo(1_060_000);
+		assertThat(jdbc.queryForList("SELECT profile_evaluation::text FROM simulation.simulation_result", String.class))
+				.isNotEmpty().allSatisfy(json -> assertThat(mapper.readTree(json).at("/monthly/11/endingBalance").asLong())
+						.isEqualTo(1_060_000));
+	}
+
+	/**
+	 * Track A 가 사라져 {@code body.optimizationId()} 를 동기로 받지 못한다 — Worker 를 태운 뒤
+	 * {@code optimization_run.public_id} 를 직접 조회해 같은 조회 계약을 검증한다.
+	 */
+	@Test
+	void lookupRejectsWrongStoreAndPreservesFullApprovalScheduleFromFrozenVersion() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		var repeated = autoPlacedCard("card_repeat", month(1), month(3), month(5)).toBuilder()
+				.executionMonths(List.of(
+						new CardSnapshot.ExecutionMonth(month(1), "AUTO_PLACED", true, null, null, 0, null),
+						new CardSnapshot.ExecutionMonth(month(3), "AUTO_PLACED", true, null, null, 1, null)))
+				.runDurationMonths(2).build();
+		cards.insert(version, repeated, java.time.OffsetDateTime.now());
+		cards.insert(version, lockedCard("card_pinned", month(1)), java.time.OffsetDateTime.now());
+		var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+				BUSINESS_ID, STORE_ID, id, com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
+				1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+				UUID.randomUUID().toString(), "repeat-lookup", null, 7L));
+		worker.dispatch(job.jobId());
+		String optimizationId = jdbc.queryForObject(
+				"SELECT public_id FROM simulation.optimization_run WHERE scenario_version_id = ?", String.class, version);
+		var controller = new com.ssafy.apseogage.simulation.optimization.presentation.OptimizationResultController(dataSource);
+		assertThatThrownBy(() -> controller.find(optimizationId, BUSINESS_ID, STORE_ID + 1))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException)e).errorCode()).isEqualTo(ErrorCode.OPTIMIZATION_NOT_FOUND);
+		// A later current version must never replace the source version's policy/card schedule.
+		var versions = new com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository(dataSource);
+		var previous = versions.current(BUSINESS_ID, STORE_ID, id, false);
+		var later = versions.copy(previous, 7L, java.time.OffsetDateTime.now(),
+				new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, null,
+						"BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908").toJson());
+		jdbc.update("UPDATE simulation.scenario SET current_version_id = ? WHERE public_id = ?", later.versionId(), id);
+		var result = controller.find(optimizationId, BUSINESS_ID, STORE_ID);
+		var approval = result.plans().getFirst().approval();
+		assertThat(approval).isNotNull();
+		assertThat(approval.source().scenarioVersion()).isEqualTo(1);
+		assertThat(approval.operatingPolicy().reserveRatio()).isEqualByComparingTo("0.10");
+		assertThat(approval.moves()).extracting(PlacementApproval.Move::cardId).containsExactly("card_repeat");
+		assertThat(result.plans().getFirst().kept()).anySatisfy(kept -> assertThat(kept.get("cardId")).isEqualTo("card_pinned"));
+		var move = approval.moves().getFirst();
+		assertThat(move.executionMonths()).hasSize(2);
+		assertThat(java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.parse(move.executionMonths().get(0)),
+				YearMonth.parse(move.executionMonths().get(1)))).isEqualTo(2);
+		assertThat(move.allowedMonths()).containsExactly(month(1).toString(), month(3).toString(), month(5).toString());
+		assertThat(move.runDurationMonths()).isEqualTo(2);
+		assertThat(result.plans().getFirst().changes().getFirst().get("to")).isEqualTo(move.executionMonths());
+		jdbc.update("UPDATE simulation.simulation_job SET input = '{}'::jsonb");
+		assertThat(controller.find(optimizationId, BUSINESS_ID, STORE_ID).plans())
+				.allSatisfy(plan -> assertThat(plan.approval()).isNull());
+	}
+
+	@Test
+	void asynchronousSearchUsesRequestedPolicyInsteadOfSavedScenarioPolicy() {
+		twins.entries(List.of());
+		twins.completeBaseline();
+		String id = "scn_" + UUID.randomUUID();
+		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version); // saved ratio 10%, requested ratio 30%
+		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
+		var requested = new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE, new BigDecimal("0.30"),
+				"BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
+		var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
+				BUSINESS_ID, STORE_ID, id, com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
+				1L, 18L, Map.of("minimumReserve", 0, "operatingPolicy", mapper.readValue(requested.toJson(), Map.class),
+						"placementScheduleVersion", 1), UUID.randomUUID().toString(), "requested-policy", null, 7L));
+		worker.dispatch(job.jobId());
+		var goal = mapper.readTree(jdbc.queryForObject("SELECT goal_evaluation::text FROM simulation.optimization_run", String.class));
+		assertThat(goal.at("/monthly/0/targetBalance").asLong()).isEqualTo(600_000);
+	}
+
 	/**
 	 * 예전에는 {@code autoPlace} 두 값을 한 테스트로 돌렸다 — {@code true} 도 동기 {@code 200} 이라
 	 * 같은 {@code body} 를 검사할 수 있었기 때문이다. 이제 {@code true} 는 조합 수와 무관하게

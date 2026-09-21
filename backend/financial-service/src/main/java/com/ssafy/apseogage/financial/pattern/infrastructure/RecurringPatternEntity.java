@@ -320,7 +320,7 @@ public class RecurringPatternEntity {
 		this.patternStatus = decision;
 		if (category != null) {
 			this.confirmedCategory = category;
-		} else if (decision == PatternStatus.CONFIRMED) {
+		} else if (decision == PatternStatus.CONFIRMED && confirmedCategory == null) {
 			// "제시된 내용 그대로 확정" 도 사용자의 결정이다. 추정값을 확정값으로 옮겨
 			// 적어야 그 결정이 데이터에 남는다 (FR-NORM-008, BR-004).
 			//
@@ -392,6 +392,72 @@ public class RecurringPatternEntity {
 	/** 사용자가 이미 답한 후보인가. {@code DETECTED} 만 아직 답하지 않은 상태다. */
 	public boolean isProcessed() {
 		return patternStatus != PatternStatus.DETECTED;
+	}
+
+	public boolean isEvidenceChanged() {
+		return reviewReason == ReviewReason.EVIDENCE_CHANGED;
+	}
+
+	/** Rule 미분류 후보에 AI 제안을 기록한다. 사용자 확정 컬럼은 절대 쓰지 않는다. */
+	public void applyAiSuggestion(RecurringCategory category, int confidenceBasisPoints,
+			String reason, Instant now) {
+		Objects.requireNonNull(category, "category");
+		Objects.requireNonNull(reason, "reason");
+		Objects.requireNonNull(now, "now");
+		if (isProcessed() || isEvidenceChanged() || confirmedCategory != null
+				|| categorySource != ClassificationSource.MERCHANT_RULE
+				|| effectiveCategory() != RecurringCategory.UNCLASSIFIED) {
+			throw new IllegalStateException("AI가 덮어쓸 수 없는 후보다: " + publicId);
+		}
+		if (category == RecurringCategory.OTHER || confidenceBasisPoints < 0
+				|| confidenceBasisPoints > 10_000) {
+			throw new IllegalArgumentException("AI 분류 결과가 허용 범위를 벗어났다");
+		}
+
+		boolean belowThreshold = confidenceBasisPoints < CategoryJudgement.UNCLASSIFIED_THRESHOLD;
+		this.suggestedCategory = belowThreshold ? RecurringCategory.UNCLASSIFIED : category;
+		this.categorySource = ClassificationSource.AI_INTERPRETED;
+		this.categoryConfidence = BigDecimal.valueOf(confidenceBasisPoints, 4);
+		this.categoryReason = fitReason(reason.strip());
+		this.needsReview = true;
+		ReviewReason aiReason = belowThreshold || category == RecurringCategory.UNCLASSIFIED
+				|| confidenceBasisPoints >= CategoryJudgement.AUTO_APPLY_THRESHOLD
+				? ReviewReason.UNCLASSIFIED
+				: ReviewReason.LOW_CONFIDENCE;
+		this.reviewReason = CandidateReview.strongest(
+				reviewReason == ReviewReason.MIXED_AMOUNTS || reviewReason == ReviewReason.PAYEE_COUNT_UNCERTAIN
+						? reviewReason : null,
+				payeeCount != null ? ReviewReason.PAYEE_COUNT_UNCERTAIN : null,
+				amountVariance != null && DetectedCandidate.amountsLookMixed(amountVariance, averageAmount)
+						? ReviewReason.MIXED_AMOUNTS : null, aiReason).reason();
+		this.updatedAt = now;
+	}
+
+	/** Refresh only an unanswered candidate, advancing the existing timestamp as a revision boundary. */
+	public void refreshDetection(DetectedCandidate candidate, CategoryJudgement judgement,
+			CandidateReview review, Integer payees, Instant now) {
+		if (isProcessed() || isEvidenceChanged() || confirmedCategory != null) throw new IllegalStateException("사용자 결정은 갱신하지 않는다");
+		var fresh = detected(publicId, candidate, judgement, review, payees, now);
+		averageAmount = fresh.averageAmount;
+		amountVariance = fresh.amountVariance;
+		expectedDay = fresh.expectedDay;
+		occurrenceCount = fresh.occurrenceCount;
+		lastOccurredOn = fresh.lastOccurredOn;
+		confidence = fresh.confidence;
+		payeeCount = fresh.payeeCount;
+		suggestedCategory = fresh.suggestedCategory;
+		categorySource = fresh.categorySource;
+		categoryConfidence = fresh.categoryConfidence;
+		categoryReason = fresh.categoryReason;
+		alternativeCategories = fresh.alternativeCategories;
+		needsReview = fresh.needsReview;
+		reviewReason = fresh.reviewReason;
+		updatedAt = now.isAfter(updatedAt) ? now : updatedAt.plusNanos(1000);
+	}
+
+	/** Existing timestamp also records the bounded automatic attempt order; no AI result is assumed. */
+	public void recordAiAttempt(Instant now) {
+		updatedAt = now.isAfter(updatedAt) ? now : updatedAt.plusNanos(1000);
 	}
 
 	/**

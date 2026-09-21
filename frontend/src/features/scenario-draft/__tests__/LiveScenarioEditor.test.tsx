@@ -97,6 +97,45 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   }
   return renderPrototype(<Harness />)
 }
+it('creates, restores and continues with a custom card through the public API', async () => {
+  let document: any = structuredClone(empty)
+  const requests: RequestInit[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/card-presets')) return Response.json({content:[], page:{number:0,size:100,totalElements:0,totalPages:0}})
+    if (url.includes('?status=DRAFT')) return Response.json({content:[{scenarioId:'scn_1'}],page:{totalElements:1,totalPages:1}})
+    if (url.endsWith('/cards') && init?.method === 'POST') {
+      requests.push(init)
+      const body = JSON.parse(String(init.body))
+      document = {...empty, scenarioVersion:2, cards:[{...body, cardId:'custom_1',status:'INCOMPLETE',missingFields:['executionMonths'],effects:body.effects.map((e: object)=>({...e,effectId:'effect_custom'}))}]}
+      return Response.json({cardId:'custom_1',scenarioVersion:2},{headers:{ETag:'"2"'}})
+    }
+    return Response.json(document,{headers:{ETag:'"2"'}})
+  }))
+  const first = open()
+  await screen.findByText('카드 고르기')
+  await userEvent.click(await screen.findByRole('button',{name:/직접 입력/}))
+  const name = screen.getByPlaceholderText('무엇을 하실 건가요? (예: 커피 트럭 운영)')
+  expect(name).toBeEnabled()
+  await userEvent.type(name,'새 광고')
+  await userEvent.selectOptions(screen.getByLabelText('적용 방식'),'ONE_TIME_EXPENSE')
+  await userEvent.type(screen.getByLabelText('직접 카드 금액 (만원)'),'0.0003')
+  await userEvent.click(screen.getByRole('button',{name:/^전체/}))
+  await userEvent.click(screen.getByRole('button',{name:/직접 입력/}))
+  expect(screen.getByLabelText('카드 이름')).toHaveValue('새 광고')
+  await userEvent.click(screen.getByRole('button',{name:'카드 만들기'}))
+  await screen.findByRole('button',{name:'새 광고',expanded:false})
+  expect(requests).toHaveLength(1)
+  expect(JSON.parse(String(requests[0]!.body))).toMatchObject({actionType:'CUSTOM',effects:[{value:3}]})
+  first.unmount()
+  open()
+  await userEvent.click(await screen.findByRole('button',{name:/직접 입력/}))
+  await screen.findByRole('button',{name:'새 광고',expanded:false})
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('0.0003')
+  await userEvent.click(screen.getByRole('button',{name:/1장으로 시작/}))
+  await screen.findByRole('button',{name:'2026-10 시작'})
+  expect(requests).toHaveLength(1)
+})
 it('resumes live cards and saves confirmed amount before showing dated schedule; no preview money defaults', async () => {
   let document: unknown = empty
   const requests: RequestInit[] = []
@@ -397,4 +436,63 @@ it('resumes separate stored cards from the same preset with names and amounts ac
   expect(
     writes.every((w) => w.body.effects[0].value === 2800000 && w.body.status !== 'INACTIVE'),
   ).toBe(true)
+})
+
+it('persists every execution occurrence and reloads the matching preview version', async () => {
+  let version = 1
+  let card = {cardId:'card_move',title:'광고 이동',kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-11','2027-02'],allowedMonths:[],runDurationMonths:1,effects:[]}
+  const writes: any[] = []
+  const previews: number[] = []
+  vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input)
+    if(init?.method==='PATCH') {
+      expect(new Headers(init.headers).get('If-Match')).toBe('"1"')
+      const body=JSON.parse(String(init.body)); writes.push(body); card={...card,...body}; version++
+      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+    }
+    if(url.includes('/preview')) {
+      const body=JSON.parse(String(init?.body)); previews.push(body.scenarioVersion)
+      return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:100000,netCashFlow:0}))})
+    }
+    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
+    return Response.json({...empty,cards:[card],scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+  }))
+  open('sim-place')
+  const first=await screen.findByRole('button',{name:/광고 이동 배치 1회차/})
+  first.focus(); await userEvent.keyboard('{ArrowRight}')
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  await waitFor(()=>expect(previews).toContain(2))
+  expect(writes[0]).toMatchObject({executionMonths:['2026-12','2027-03'],locked:false})
+  expect(await screen.findByRole('button',{name:/광고 이동 배치 1회차/})).toHaveAccessibleName(/2026-12/)
+  expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeDisabled()
+})
+
+it('keeps the unsaved second placement after a partial save and explicit reload', async () => {
+  let version=1
+  let fail=true
+  const cards=[1,2].map(i=>({cardId:'partial_'+i,title:'광고 '+i,kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-11'],allowedMonths:[],runDurationMonths:1,effects:[]}))
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input)
+    if(init?.method==='PATCH') {
+      const index=url.endsWith('partial_1')?0:1
+      if(index===1&&fail)return Response.json({code:'TEMPORARY_FAILURE'},{status:503})
+      expect(new Headers(init.headers).get('If-Match')).toBe('"'+version+'"')
+      cards[index]={...cards[index]!,...JSON.parse(String(init.body))};version++
+      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+    }
+    if(url.includes('/preview'))return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:100000,netCashFlow:0}))})
+    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
+    return Response.json({...empty,cards,scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+  }))
+  open('sim-place')
+  for(const i of [1,2]){const target=await screen.findByRole('button',{name:new RegExp('광고 '+i+' 배치 1회차')});target.focus();await userEvent.keyboard('{ArrowRight}')}
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  await screen.findByText(/일부 카드가 먼저 저장/)
+  fail=false
+  await userEvent.click(screen.getByRole('button',{name:'저장된 초안 다시 확인'}))
+  await waitFor(()=>expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeEnabled())
+  expect(screen.getByRole('button',{name:/광고 2 배치 1회차/})).toHaveAccessibleName(/2026-12/)
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  await waitFor(()=>expect(cards[1]!.executionMonths).toEqual(['2026-12']))
+  expect(version).toBe(3)
 })

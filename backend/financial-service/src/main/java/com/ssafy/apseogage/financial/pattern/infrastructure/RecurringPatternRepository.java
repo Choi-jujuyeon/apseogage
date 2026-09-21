@@ -14,12 +14,13 @@ import org.springframework.data.repository.query.Param;
 public interface RecurringPatternRepository extends JpaRepository<RecurringPatternEntity, Long> {
 
 	/**
-	 * 공개 식별자로 찾는다.
+	 * 공개 식별자로 찾는다 ({@code REC-02}·{@code REC-03} 이 후보를 가리키는 방법).
 	 *
-	 * <p>{@code REC-02}·{@code REC-03} 이 후보를 가리키는 방법이다. 내부 PK 를 URL 에
-	 * 노출하지 않는다 (API 공통규약 §5).
+	 * <p><b>{@code businessId} 없이 {@code publicId} 로만 찾는 메서드는 두지 않는다</b>
+	 * (BE-040-1). 읽은 뒤에 소유를 확인하는 순서가 되면 아래 {@code findByPublicIdForUpdate}
+	 * 의 javadoc 이 막으려는 것과 같은 구멍이 난다. 잠금이 필요 없는 조회는 이것을 쓴다.
 	 */
-	Optional<RecurringPatternEntity> findByPublicId(String publicId);
+	Optional<RecurringPatternEntity> findByPublicIdAndBusinessId(String publicId, long businessId);
 
 	/**
 	 * 쓰기 전에 잠그고 찾는다 ({@code REC-02} · {@code REC-03}).
@@ -66,6 +67,21 @@ public interface RecurringPatternRepository extends JpaRepository<RecurringPatte
 	Optional<RecurringPatternEntity> findByCandidateKey(
 			@Param("businessId") long businessId,
 			@Param("storeId") Long storeId,
+			@Param("direction") Direction direction,
+			@Param("merchantNameNormalized") String merchantNameNormalized,
+			@Param("frequency") Frequency frequency);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			SELECT p FROM RecurringPatternEntity p
+			 WHERE p.businessId = :businessId
+			   AND (:storeId IS NULL AND p.storeId IS NULL OR p.storeId = :storeId)
+			   AND p.direction = :direction
+			   AND p.merchantNameNormalized = :merchantNameNormalized
+			   AND p.frequency = :frequency
+			""")
+	Optional<RecurringPatternEntity> findByCandidateKeyForUpdate(
+			@Param("businessId") long businessId, @Param("storeId") Long storeId,
 			@Param("direction") Direction direction,
 			@Param("merchantNameNormalized") String merchantNameNormalized,
 			@Param("frequency") Frequency frequency);

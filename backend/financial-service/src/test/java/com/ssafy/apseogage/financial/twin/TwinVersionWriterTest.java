@@ -9,11 +9,16 @@ import com.ssafy.apseogage.financial.common.api.PublicId;
 import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
+import com.ssafy.apseogage.financial.twin.infrastructure.TwinCoverageReader;
+import com.ssafy.apseogage.financial.settlement.application.SettlementMatchWriter;
+import com.ssafy.apseogage.financial.settlement.domain.SettlementMatchRule.Expectation;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -42,6 +47,9 @@ class TwinVersionWriterTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired private TwinCoverageReader coverage;
+	@Autowired private SettlementMatchWriter matches;
+
 	private long dataSourceId;
 
 	@BeforeEach
@@ -59,6 +67,7 @@ class TwinVersionWriterTest {
 			jdbc.update("DELETE FROM financial.financial_twin_version WHERE financial_twin_id IN"
 					+ " (SELECT financial_twin_id FROM financial.financial_twin WHERE business_id = ?)", business);
 			jdbc.update("DELETE FROM financial.financial_twin WHERE business_id = ?", business);
+			jdbc.update("DELETE FROM financial.settlement_expectation WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.financial_account WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.data_source WHERE business_id = ?", business);
@@ -198,6 +207,67 @@ class TwinVersionWriterTest {
 		assertThatThrownBy(() -> TwinScope.shared(0L))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("businessId");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"PENDING,1", "UNMATCHED,1", "DELAYED,1", "AMOUNT_MISMATCH,1", "MATCHED,0"})
+	void freezesAllUnconfirmedSettlementStatuses(String status, int expected) {
+		insertSettlement(BUSINESS, STORE, status);
+		var created = writer.create(new TwinScope(BUSINESS, STORE), "RECONCILIATION");
+		assertThat(unmatchedCount(created.twinVersionId())).isEqualTo(expected);
+	}
+
+	@Test
+	void unmatchedSettlementCountRespectsBusinessAndExistingSharedStoreScope() {
+		insertSettlement(BUSINESS, STORE, "UNMATCHED");
+		insertSettlement(BUSINESS, null, "DELAYED");
+		insertSettlement(BUSINESS, STORE + 1, "AMOUNT_MISMATCH");
+		insertSettlement(OTHER_BUSINESS, STORE, "PENDING");
+		assertThat(coverage.read(new TwinScope(BUSINESS, STORE)).unmatchedSettlementCount()).isEqualTo(2);
+		assertThat(coverage.read(TwinScope.shared(BUSINESS)).unmatchedSettlementCount()).isEqualTo(3);
+	}
+
+	@Test
+	void unsuccessfulMatchingPreservesCountAndExistingVersion() {
+		var expectation = insertSettlement(BUSINESS, STORE, "PENDING");
+		var scope = new TwinScope(BUSINESS, STORE);
+		var pending = writer.create(scope, "RECONCILIATION");
+		assertThat(matches.markUnmatched(expectation)).isTrue();
+		var unmatched = writer.create(scope, "RECONCILIATION");
+		assertThat(unmatchedCount(unmatched.twinVersionId())).isEqualTo(1);
+		jdbc.update("UPDATE financial.settlement_expectation SET settlement_status='MATCHED'"
+				+ " WHERE settlement_expectation_id=?", expectation.settlementExpectationId());
+		var confirmed = writer.create(scope, "RECONCILIATION");
+		assertThat(unmatchedCount(confirmed.twinVersionId())).isZero();
+		assertThat(unmatchedCount(pending.twinVersionId())).isEqualTo(1);
+		assertThat(unmatchedCount(unmatched.twinVersionId())).isEqualTo(1);
+	}
+
+	private int unmatchedCount(long versionId) {
+		return jdbc.queryForObject("SELECT unmatched_settlement_count FROM financial.financial_twin_version"
+				+ " WHERE twin_version_id=?", Integer.class, versionId);
+	}
+
+	private Expectation insertSettlement(long business, Long store, String status) {
+		String eventPublicId = PublicId.generate(PublicId.Prefix.CASH_FLOW_EVENT).value();
+		long eventId = jdbc.queryForObject("""
+			INSERT INTO financial.cash_flow_event
+			(business_id,store_id,event_type,direction,amount,flow_status,expected_at,source_type,
+			 affects_cash_balance,is_excluded,is_one_time,classification_source,user_confirmed,
+			 review_status,public_id,created_at,updated_at)
+			VALUES (?,?,'SETTLEMENT','IN',97500,'EXPECTED',now(),'POS',true,false,false,
+			 'UNCLASSIFIED',false,'NEEDS_REVIEW',?,now(),now()) RETURNING cash_flow_event_id
+			""", Long.class, business, store, eventPublicId);
+		long id = jdbc.queryForObject("""
+			INSERT INTO financial.settlement_expectation
+			(business_id,store_id,cash_flow_event_id,payment_channel,sales_date,gross_amount,
+			 deduction_amount,expected_net_amount,expected_settlement_at,settlement_status,
+			 public_id,created_at,updated_at)
+			VALUES (?,?,?,'CARD',current_date,100000,2500,97500,now(),?,?,now(),now())
+			RETURNING settlement_expectation_id
+			""", Long.class, business, store, eventId, status,
+			PublicId.generate(PublicId.Prefix.SCHEDULE).value());
+		return new Expectation(id,business,store,eventId,LocalDate.now(),LocalDate.now(),100000,97500);
 	}
 
 	// ── fixtures ────────────────────────────────────────────────

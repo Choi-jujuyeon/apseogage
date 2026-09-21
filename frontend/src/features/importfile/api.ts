@@ -9,15 +9,24 @@ export type ImportResult = GeneratedResult
 export type Policy = Schemas['ImportIntakeRequest']['errorRowPolicy']
 export interface ImportScope { userId: string; businessId: string; storeId: string }
 export interface ImportApiConfig { importType: ImportType; platform: ImportPlatform }
+export type ImportProvenance = { kind: 'USER_FILE' } | { kind: 'TEST_FIXTURE'; datasetVersion: string; manifestHash: string }
+export type ImportWithProvenance<T> = T & { provenance?: { kind: 'USER_FILE' | 'TEST_FIXTURE' | 'UNKNOWN'; datasetVersion: string | null; manifestHash: string | null } }
+export function provenanceLabel(value?: ImportWithProvenance<unknown>['provenance']): string {
+  if (value?.kind === 'TEST_FIXTURE') return `테스트 자료 기반 · ${value.datasetVersion ?? '버전 미제공'}`
+  if (value?.kind === 'USER_FILE') return '사용자 파일 자료'
+  return '출처 미확인 자료'
+}
 export const DEFAULT_IMPORT_API_CONFIG: ImportApiConfig = { importType: 'DELIVERY_SETTLEMENT', platform: 'COUPANG_EATS' }
 const base = (s: ImportScope) => `/businesses/${encodeURIComponent(s.businessId)}/stores/${encodeURIComponent(s.storeId)}/imports`
 export const importApi = {
-  validate(s: ImportScope, file: File, signal: AbortSignal, config: ImportApiConfig = DEFAULT_IMPORT_API_CONFIG) {
+  validate(s: ImportScope, file: File, signal: AbortSignal, config: ImportApiConfig = DEFAULT_IMPORT_API_CONFIG, provenance: ImportProvenance = { kind: 'USER_FILE' }) {
+    if (provenance.kind === 'TEST_FIXTURE' && (!provenance.datasetVersion.trim() || provenance.datasetVersion.length > 100 || !/^[a-f0-9]{64}$/.test(provenance.manifestHash))) throw new Error('테스트 자료 버전과 manifest SHA-256을 확인해 주세요.')
     const body = new FormData()
     body.append('file', file)
     body.append('importType', config.importType)
     body.append('platform', config.platform)
-    return apiFetch<Validation>(`${base(s)}/validate`, { method: 'POST', body, signal })
+    body.append('provenance', JSON.stringify(provenance))
+    return apiFetch<ImportWithProvenance<Validation>>(`${base(s)}/validate`, { method: 'POST', body, signal })
   },
   accept(s: ImportScope, validationId: string, errorRowPolicy: Policy, key: string, signal: AbortSignal) {
     return apiFetch<Schemas['ImportAcceptanceResponse']>(base(s), { method: 'POST', body: JSON.stringify({ validationId, errorRowPolicy }), headers: { 'Idempotency-Key': key }, signal })
@@ -29,6 +38,6 @@ export const importApi = {
     return apiFetch<Schemas['ImportRetryResponse']>(`/businesses/${encodeURIComponent(s.businessId)}/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', headers: { 'Idempotency-Key': key }, signal })
   },
   result(s: ImportScope, id: string, signal: AbortSignal) {
-    return apiFetch<ImportResult>(`${base(s)}/${encodeURIComponent(id)}`, { signal })
+    return apiFetch<ImportWithProvenance<ImportResult>>(`${base(s)}/${encodeURIComponent(id)}`, { signal })
   },
 }

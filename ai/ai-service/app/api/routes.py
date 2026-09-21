@@ -1,4 +1,4 @@
-"""`AI-I01`~`AI-I03` 엔드포인트 (`docs/api-spec/internal/ai.md`).
+"""`AI-I01`~`AI-I06` 엔드포인트 (`docs/api-spec/internal/ai.md`).
 
 **모두 `/internal` 아래에 둔다.** AI Service 는 외부 진입점이 아니다 —
 소유 서비스(Simulation·Financial)만 부른다. Nginx 는 이 경로를 외부로
@@ -230,6 +230,49 @@ async def structures(
 
     log.debug("구조화 완료. target=%s", request.target)
     return schemas.StructureResponse(**data)
+
+
+@router.post(
+    "/transaction-classifications",
+    response_model=schemas.TransactionClassificationResponse,
+    summary="[AI-I06] 거래 분류 제안",
+)
+async def transaction_classifications(
+    request: schemas.TransactionClassificationRequest,
+    client: StructuredLlm = Depends(llm),
+):
+    """비식별 특징으로 반복 거래의 분류를 제안한다.
+
+    응답은 어디까지나 제안이다. Financial이 신뢰도 임계값과 사용자 확정 우선순위를
+    검증하고, 사용자 확인 전에는 확정 현금흐름에 반영하지 않는다.
+    """
+    payload = request.model_dump()
+    data, error = await _call(
+        client,
+        system=prompts.TRANSACTION_CLASSIFICATION_SYSTEM,
+        user=prompts.transaction_classification_user_message(payload),
+        name="transaction_classification",
+        schema=prompts.TRANSACTION_CLASSIFICATION_SCHEMA,
+        temperature=0.0,
+        timeout=10.0,
+    )
+    if error is not None:
+        return error
+
+    result = schemas.TransactionClassificationResponse(**data)
+    if result.category == "OTHER" or (
+        result.category != "UNCLASSIFIED"
+        and result.category not in request.allowedCategories
+    ):
+        log.warning("거래 분류가 허용 범위를 벗어났다")
+        return _error(422, "AI_SCHEMA_ERROR", "거래 분류 결과를 사용할 수 없습니다.")
+
+    if result.category == "UNCLASSIFIED" and result.confidence >= 0.60:
+        log.warning("미분류 응답의 신뢰도가 정책과 모순된다")
+        return _error(422, "AI_SCHEMA_ERROR", "거래 분류 결과를 사용할 수 없습니다.")
+
+    log.debug("거래 분류 제안 완료. category=%s", result.category)
+    return result
 
 
 #: AI 예산. 이 안에서 그래프가 끝나야 한다 (`AI-I04`).

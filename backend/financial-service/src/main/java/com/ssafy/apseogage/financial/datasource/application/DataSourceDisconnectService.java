@@ -43,6 +43,7 @@ public class DataSourceDisconnectService {
 	private static final Map<SourceKind, List<String>> AFFECTED_FEATURES =
 			new EnumMap<>(Map.of(
 					SourceKind.BANK_ACCOUNT, List.of("현금 잔액 추적", "입출금 기반 반복 탐지"),
+					SourceKind.HELD_CARD, List.of("보유 카드 거래·청구 신규 수집"),
 					SourceKind.LOAN, List.of("부채 상환 계획", "이자 부담 분석"),
 					SourceKind.POS, List.of("POS 매출 패턴", "요일·시간대 매출 분석"),
 					SourceKind.CARD_SETTLEMENT, List.of("카드 정산 예정 입금", "정산 대사"),

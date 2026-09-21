@@ -31,6 +31,7 @@
 | [`FIN-I33`](#fin-i33-대사-결과-조회) | 대사 상태와 연결 후보 | Gateway (`SET-02`) | 같음 |
 | [`FIN-I34`](#fin-i34-대사-수동-연결) | 수동 연결 | Gateway (`SET-03`) | 같음 |
 | [`FIN-I35`](#fin-i35-대사-연결-해제) | 연결 해제 | Gateway (`SET-04`) | 같음 |
+| [`FIN-I36`](#fin-i36-ai-반복-후보-분류-실행) | AI 반복 후보 분류 실행 | Gateway / 내부 작업 (`AI-007`) | **구현됨** |
 
 ## [FIN-I30] 거래 목록 조회
 
@@ -41,6 +42,8 @@ S15P21A308-450 / FR-NORM-001·002·009·011. `GET /internal/stores/{storeId}/tra
 내부 PK 대신 `eventId` 공개 식별자를 반환하며, sourceId만 제공자 원본 식별자/null이다.
 
 - from/to는 KST 날짜 양 끝 포함, 미지정 to=오늘/from=to의 3개월 전, 최대 24개월.
+- 2026-09-19 247 승인: `eventId` 정확 조회에서 from/to를 생략하면 기본 기간을 적용하지 않는다.
+  사업장·매장 격리와 다른 필터는 유지한다. 거래 응답의 `oneTime`은 저장된 일회성 여부다.
 - `category`는 콤마 구분 category12. page=0, size=20(최대100).
 - 현재 매장에 귀속된 거래만 조회한다. 공용 storeId=null 행은 포함하지 않는다.
 - occurredAt 또는 expectedAt의 유효 시각 내림차순, 내부 정렬 키로 동률을 고정한다. 정렬 키는 응답하지 않는다.
@@ -107,6 +110,12 @@ approvedBaseline = {
 동일한 세트 해시이며 속성/세트 행 순서·십진수 scale·복사 버전 PK·시각이 해시를 바꾸지 않는다.
 준비 상태와 dataQuality INCOMPLETE를 구분한다. 소비자는 monthly/daily 및 필요한 신뢰 문맥을 검증해야 한다.
 futureCash는 동일 버전의 잔여 현금 입력이며 기존 recurringFlows/expectedFlows를 다시 전개해 더하지 않는다.
+
+2026-09-19 S15P21A308-250 / FE-005·FR-DATA-012: 새 Twin은 사용자 PLANNED 단건·월간 규칙도
+동결하여 futureCash에 포함한다. 단건 sourceKey는 cfe_, 월간은 `cfe_:YYYY-MM-DD`이며 서로 다른
+예정의 동일 금액/날짜는 별도 흐름이다. 새 공개 응답 필드는 없다. KST 날짜 단위 당일 예정도
+잔여 현금이며 과거 단건·미확인 중복 지급은 기존 readiness 차단을 유지한다. 예정은 매출/비용
+실적을 생성하지 않는다. schema 1/2 과거 Snapshot과 planned_schedule NULL은 소급 보정하지 않는다.
 schema 2의 현금 sourceKey/expectedFlows.flowId는 새 버전에 복사한 source cash_flow_event.public_id(cfe_)다.
 event_<PK>/flow_<PK>는 승인 replacement reference가 아니며, 구버전에는 없는 identity를 live 조회로 채우지 않는다.
 source-known 시각이 asOf보다 늦은 행은 관측/전망 근거에 사용하지 않는다.
@@ -148,7 +157,20 @@ Job은 접수 시 고정한 숫자 `twinVersion`만 전달한다. `latest`는 �
 
 사용자 실행 Job은 인증된 요청자를 접수 시 `requested_by_user_id`에 고정하고 worker의
 FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자를 유지한다. 사용자 맥락이
-없는 구 Job·자동 재평가에 임의 사용자 ID를 넣지 않는다. 시스템 실행 권한 계약은 별도 확정이 필요하다.
+없는 구 Job에 임의 사용자 ID를 넣지 않는다.
+
+#### 시스템 자동 재평가 읽기 — S15P21A308-289 / BE-041 (2026-09-19 승인)
+
+자동 Consumer가 영속 접수한 `REEVALUATION / TWIN_UPDATED` Job은 사용자 대신 Simulation의
+시스템 자격증명으로 같은 고정 Snapshot을 조회한다. 사용자 FIN-I01 헤더 요구사항은 유지한다.
+
+- `GET /internal/system/twins/{businessId}/stores/{storeId}/versions/{twinVersion}`
+- `Authorization: Bearer <AUTOMATIC_REEVALUATION_SERVICE_TOKEN>` (별도 무작위 32자 이상 비밀값),
+  `X-Internal-Caller: simulation-service`, `X-Request-Id: [A-Za-z0-9_-]{1,64}` 필수.
+- 설정 누락/짧은 토큰/인증 불일치는 401, 양수 범위 밖 입력은 400, 범위 내 Snapshot 없음은 404.
+- 경로의 사업장·매장·버전으로 정확히 조회한다. 사용자 ID·공용 매장·latest·생성/수정 권한은 제공하지 않는다.
+- 응답은 FIN-I01과 동일하다. 불완전한 가정은 그대로 유지한다. 공개 Gateway 경로는 없다.
+- 운영 활성화와 토큰 주입은 별도 배포 절차다. 기존 문서 전체의 REVIEW를 READY로 변경하지 않는다.
 
 ### 2. Response — 200 OK
 
@@ -188,7 +210,7 @@ FIN-I01 호출까지 `X-User-Id`로 전달한다. 재시도도 원래 요청자�
 | expectedFlows[].sourceType | 계산 가능한 비식별 출처 유형 | enum |
 | expectedFlows[].reconciliationStatus | `UNMATCHED`만 계산 대상, `MATCHED` 제외. `UNKNOWN`·누락·미지원 상태는 미준비이며 미지급으로 간주하지 않음 | enum |
 | unclassifiedTransactionCount | 미분류 거래 수 | number |
-| unmatchedSettlementCount | 미대사 정산 수 | number |
+| unmatchedSettlementCount | Twin 생성 시점의 미확정 정산 수. `MATCHED` 제외, `PENDING`·`UNMATCHED`·`DELAYED`·`AMOUNT_MISMATCH` 포함. 과거 버전은 보존 | number |
 
 **반복비 버전 고정과 준비 상태 (2026-09-16 / BE-018 리뷰 보완)**
 
@@ -279,6 +301,10 @@ V14의 고정 `source_type`과 V17의 고정 `reconciliation_status`만 예정 �
 `debtBalance`는 `debtSchedule[].outstandingBalance`의 합이다. 둘은 **같은 조회 결과 하나**(`DebtBalanceReader.Debt`)에서 같은 트랜잭션에 쓰이므로 어긋날 수 없다. 현금에서 FR-DATA-019가 요구한 것과 같은 구조다.
 
 `rateType`·`remainingMonths`·`prepaymentFeeRate`는 **내지 않는다.** `NormalizedLoanAccount`에 필드 자체가 없어 제공자가 주지 않는다.
+
+현재 대출 수집은 성공한 전체 목록에 포함된 행만 새 Twin의 부채 합계·debtSchedule에 고정한다.
+정상 0건은 0원이며 누락 대출의 원본 행과 과거 동결 Snapshot은 보존한다. 수집 실패나 오래된 응답은
+마지막 성공 목록을 변경하지 않는다. 공개·내부 응답 필드는 추가하지 않는다.
 
 **원금·이자 분리를 내지 않는다.** 상환 방식별 상각 규칙이 계약에 없고 `repaymentType`이 enum이 아닌 자유 문자열(대출은 `null`, 마이너스통장은 제공자 원문, Seed는 `"원리금균등"`)이라 방식별로 나눌 근거가 없다. 반올림 규칙도 정해진 것이 없다 — Seed 골든의 `calculation-notes.md`에 있는 식은 INF-003의 모델이지 제품 규칙이 아니다. **12개월 전개의 소유자는 `monthlyBaseline`을 만드는 BE-020**이다 (`OQ-031`로 Financial 소유 확정). 다만 현재 구현은 상환 방식·지급 일정 완전성이 없는 값을 임의 전개하지 않는다. 부채 조건 제공과 12개월 현금 예상 완성은 다르다.
 
@@ -432,7 +458,7 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 > `cashIn`·`cashOut`·`netCashFlow`는 `direction` 기준이라 분류와 무관하며 항상 값이 있다. 소비자는 항목이 `null`이면 그 사유를 사용자에게 표시한다 (`FR-SIM-022`).
 | currentCashBalance | 현재 현금 잔액 | number |
 | coverage.unclassifiedTransactionCount | 미분류 거래 수 | number |
-| coverage.unmatchedSettlementCount | 미대사 정산 수 | number |
+| coverage.unmatchedSettlementCount | 요청 Twin 버전에 고정된 미확정 정산 수 (`MATCHED` 제외) | number |
 
 ```json
 {
@@ -985,6 +1011,11 @@ PATCH /internal/stores/{storeId}/transactions/{transactionId}
 
 요청·응답 본문은 `TX-02` 와 같다. `applyScope = SAME_MERCHANT` 이면 `scopeToken` 이 필수이고, 확인 시점과 대상이 달라졌으면 **아무것도 바꾸지 않고** `409 CLASSIFICATION_SCOPE_CHANGED` 를 낸다.
 
+2026-09-19 247 승인 확장: 선택적 `oneTime`은 `THIS_ONLY`에서만 허용하고 생략 시 보존한다.
+단독 변경을 허용하며 실제 값 변경과 연결 후보 재확인 전환·이력을 하나의 트랜잭션으로 저장한다.
+Gateway뿐 아니라 Financial에서도 범위·입력 조건을 검증한다. 재확인 후보는 새 Twin의 반복
+입력에 들어가지 않으며 기존 Snapshot·다른 거래·자동 재평가 설정은 보존한다.
+
 | status | code |
 |---|---|
 | `200` | 성공 |
@@ -1252,3 +1283,58 @@ DELETE /internal/stores/{storeId}/reconciliations/{reconciliationId}
 | `204` | 해제 성공 |
 | `401` | 필수 문맥 헤더 없음 |
 | `404` | `RECONCILIATION_NOT_FOUND` · 경로와 `X-Store-Id` 불일치 |
+
+## BE-004 계좌 연결·수집 내부 계약 (2026-09-18)
+
+S15P21A308-234 사용자 승인 범위이며 팀 REVIEW/공유환경 배포는 별도다. 공개 접두사는 `/api/v1/businesses/{businessId}`다.
+
+| 공개 계약 | Financial 내부 경로 |
+| --- | --- |
+| DS-06 | `GET /internal/bank-accounts?provider=SSAFY_FINANCE` (또는 MOCK) |
+| DS-07 | `POST /internal/bank-account-verifications` |
+| DS-08 | `POST /internal/bank-account-verifications/{verificationId}/verify` |
+| DS-02 | `POST /internal/data-sources` |
+| DS-04 | `POST /internal/data-sources/{dataSourceId}/reconnect` |
+| SYNC-01 | `POST /internal/sync-jobs` |
+| 수집 전용 상태 GET | `GET /internal/sync-jobs/{jobId}` (일반 JOB-01과 별도) |
+
+헤더는 §13.2의 X-User-Id, X-Business-Id, X-Business-Public-Id, X-Request-Id, X-Internal-Caller: gateway-api다. 매장 문맥이 있으면 검증된 X-Store-Id를 추가한다. DS-07·02·04·SYNC-01은 Idempotency-Key UUID를 전달한다. 본문은 [DS](../endpoints/ds.md)와 [SYNC](../endpoints/sync.md)를 따른다. Gateway는 허용 응답 필드·안전한 오류 코드만 공개하고 Location을 다시 구성한다.
+
+Financial은 SSAFY 계좌 조회·인증 시작·신규 연결의 공개 ID를 필수 검증하고 확인·재연결에 전달된 ID도 검사한다. provider_business_identity에 숫자 ID↔공개 ID를 영속 보존하며 재지정을 금지한다. Auth 권한·사업장 상세 복제나 core 조회는 없다. `{businessPublicId}@apseogage.local`로 회원 조회→없으면 생성→경합 시 재조회를 수행한다. userKey는 `financial:ssafy:userkey:v1:{businessPublicId}` Redis 캐시(1시간)에만 저장하고 DB·응답·로그에 기록하지 않는다. Worker는 영속 바인딩으로 캐시 만료 후 복구한다. 전역 USER_ID/USER_KEY는 PoC용이며 런타임 fallback이 아니다.
+
+V27은 기존 REAL 인증의 미소비 PENDING/VERIFIED를 EXPIRED로 바꾸고 기존 미해제 REAL 소스를 FAILED로 보존한다. 새 소유 확인 전 credential_ref 없는 소스의 수집을 막는다. 과거 거래를 다른 사업장으로 이전하지 않는다. 실제 금융망 호출·공유 DB 적용은 로컬 스텁 검증으로 확인한 것이 아니다.
+---
+
+## [FIN-I36] AI 반복 후보 분류 실행
+
+Rule이 `UNCLASSIFIED`로 남긴 사용자 미확정 반복 후보 하나를 AI-I06으로 보강한다.
+
+| 항목 | 값 |
+|---|---|
+| Method / Path | `POST /internal/stores/{storeId}/recurring-candidates/{candidateId}/ai-classification` |
+| 인증 범위 | `X-Business-Id`, `X-Store-Id` (`InternalContext`) |
+| 요청 Body | 없음 |
+| 성공 | `200 OK` |
+
+```json
+{
+  "candidateId": "rp_01...",
+  "suggestedCategory": "SUBSCRIPTION",
+  "classificationSource": "AI_INTERPRETED",
+  "categoryConfidence": 0.78,
+  "categoryReason": "매월 반복되는 이용료 성격입니다.",
+  "needsReview": true
+}
+```
+
+- `confirmedCategory`와 후보 상태는 변경하지 않는다. 따라서 `DETECTED`인 AI 제안은 사용자 확인 전 기준 현금흐름에 반영되지 않는다.
+- 신뢰도 `0.60` 미만은 `UNCLASSIFIED`로 저장한다.
+- 저장 정밀도 변환이 신뢰도를 올려 `0.60`·`0.85` 임계값을 넘기지 않게 한다. 숫자가 아닌 AI 신뢰도를 자동 변환하지 않는다.
+- 호출 전과 저장 직전에 상태를 다시 확인해 사용자 확정 또는 Rule 분류를 덮어쓰지 않는다.
+- 의미 있는 허용 키워드·지원 분류 대안이 없으면 AI를 호출하지 않고 `200`으로 기존 미분류 상태를 반환한다. `200`이 언제나 새 AI 제안 저장을 뜻하지는 않는다.
+- 원본 근거 거래의 사용자 결정·제외·일회성 여부도 검사한다. 호출 중 후보 또는 근거가 바뀌면 오래된 AI 결과를 저장하지 않는다.
+- `PAYEE_COUNT_UNCERTAIN`·`MIXED_AMOUNTS` 등 기존의 더 강한 검토 경고를 보존한다.
+- AI 장애 시 기존 후보는 그대로 남고 `AI_UNAVAILABLE`을 반환한다. 후보 목록과 `REC-02` 수동 확인 경로는 영향받지 않는다.
+- 없는 후보·다른 사업장/매장 후보는 `404 CANDIDATE_NOT_FOUND`, 이미 처리한 Rule 후보는 `409 CANDIDATE_ALREADY_PROCESSED`, 미분류가 아닌 Rule 후보는 `400 VALIDATION_ERROR`다. 이미 AI 제안이 저장된 후보는 재호출 없이 현재 값을 반환한다. 잘못된 AI 응답은 `AI_SCHEMA_ERROR`로 처리한다.
+- 운영 자동 경로는 성공한 계좌 수집 뒤 같은 Financial 애플리케이션 서비스를 호출한다. 후보·근거 저장을 먼저 커밋하고 최대 5개 AI 처리를 시도하며, 실패/미처리 대상은 이후 수집에서 재검토한다. 완료된 수집 상태를 AI 결과로 변경하지 않는다.
+- 구현 Spec: `docs/specs/2026-09-18-ai-transaction-classification.md`.

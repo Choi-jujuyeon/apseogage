@@ -190,7 +190,8 @@ public class SyncJobIntake {
 		List<DataSourceEntity> targets = candidates.stream()
 				.filter(SyncJobIntake::collectable)
 				.filter(source -> command.syncType() != SyncType.INCREMENTAL
-						|| source.collectionEndAt() != null)
+						|| source.collectionEndAt() != null
+						|| ("HELD_CARD".equals(source.sourceType()) && source.lastSuccessAt() != null))
 				// 대표 Job 선정이 결정론적이어야 한다 — 요청 배열 순서에 기대지 않는다.
 				.sorted(Comparator.comparingLong(DataSourceEntity::dataSourceId))
 				.toList();
@@ -228,7 +229,13 @@ public class SyncJobIntake {
 	 * (Watermark + Overlap Window). 겹치는 하루는 {@code source_record} 유니크가 흡수하고,
 	 * 그 대신 제공자가 나중에 추가·정정한 그 날의 거래를 놓치지 않는다.
 	 */
-	private static CollectionRange rangeFor(SyncType type, DataSourceEntity source, LocalDate baseDate) {
+	private CollectionRange rangeFor(SyncType type, DataSourceEntity source, LocalDate baseDate) {
+		if ("HELD_CARD".equals(source.sourceType()) && type == SyncType.INCREMENTAL) {
+			Instant original = jobs.firstRequestedStart(source.businessId(), source.dataSourceId());
+			LocalDate floor = baseDate.minusMonths(CollectionRange.MAX_MONTHS);
+			LocalDate from = original == null ? floor : LocalDate.ofInstant(original, KST);
+			return new CollectionRange(from.isBefore(floor) ? floor : from, baseDate);
+		}
 		if (isLoan(source)) {
 			// 부채는 시점 조회다. 구간이 없어 NULL 이고 컬럼도 NULL 을 허용한다 (BE-006).
 			// 36개월을 넣으면 DS-01 이 "그 구간의 부채 자료를 확보했다" 로 읽는다.
@@ -237,8 +244,9 @@ public class SyncJobIntake {
 		if (type == SyncType.INITIAL) {
 			return CollectionRange.initial(baseDate);
 		}
+		// 저장된 끝은 exclusive 다. 그대로 날짜로 바꾸면 하루 미래를 가리킨다 (S15P21A308-472).
 		return CollectionRange.incremental(
-				LocalDate.ofInstant(source.collectionEndAt(), KST), baseDate);
+				CollectionRange.lastCollectedDate(source.collectionEndAt(), KST), baseDate);
 	}
 
 	/**

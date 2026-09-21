@@ -59,6 +59,7 @@ class DataSourceReconnectAndDisconnectTest {
 	void setUp() {
 		fixtures = new ApplicationFixtures(jdbc);
 		fixtures.clean();
+		jdbc.update("INSERT INTO financial.provider_business_identity(business_id,business_public_id,created_at) VALUES (?, ?, '2000-01-01T00:00:00Z') ON CONFLICT (business_id) DO UPDATE SET created_at = EXCLUDED.created_at", BUSINESS, "biz_00000000000000000000008001");
 	}
 
 	// ── 완료 기준 ────────────────────────────────────────────────
@@ -311,6 +312,21 @@ class DataSourceReconnectAndDisconnectTest {
 
 	// ── fixture ─────────────────────────────────────────────────
 
+	@Test
+	void sameKeyCannotReconnectAnotherSource() {
+		long id = failedAccountSource("ds_bank");
+		failedAccountSource("ds_other");
+		fixtures.consumedVerification(BUSINESS, USER, "av_old", "SSAFY_FINANCE", HASH, id);
+		fixtures.verification(BUSINESS, USER, "av_new", "SSAFY_FINANCE", HASH, FUTURE);
+		String key = UUID.randomUUID().toString();
+		var first = new ReconnectCommand(BUSINESS, USER, "ds_bank", "av_new", false, null, null, key);
+		reconnectService.reconnect(first);
+		assertThatThrownBy(() -> reconnectService.reconnect(new ReconnectCommand(
+				BUSINESS, USER, "ds_other", "av_new", false, null, null, key)))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+		assertThat(fixtures.statusOf("ds_other")).isEqualTo("FAILED");
+	}
 	private long failedAccountSource(String publicId) {
 		return fixtures.dataSource(BUSINESS, publicId, "BANK_ACCOUNT", "FAILED", "SSAFY_FINANCE");
 	}

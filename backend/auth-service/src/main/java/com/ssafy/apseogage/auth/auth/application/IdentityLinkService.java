@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.auth.auth.application;
 
+import com.ssafy.apseogage.auth.audit.application.AuditRecorder;
+import com.ssafy.apseogage.auth.audit.domain.AuditAction;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
@@ -9,6 +11,7 @@ import com.ssafy.apseogage.auth.auth.domain.UserStatus;
 import com.ssafy.apseogage.auth.auth.infrastructure.AppUserRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.AuthIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
+import com.ssafy.apseogage.auth.business.application.PermissionCacheWriter;
 import com.ssafy.apseogage.auth.business.infrastructure.BusinessRepository;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
@@ -54,6 +57,8 @@ public class IdentityLinkService {
 	private final PendingVerificationStore pendingStore;
 	private final SessionService sessionService;
 	private final PasswordEncoder passwordEncoder;
+	private final PermissionCacheWriter permissionCache;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 
 	public IdentityLinkService(
@@ -64,6 +69,8 @@ public class IdentityLinkService {
 			PendingVerificationStore pendingStore,
 			SessionService sessionService,
 			PasswordEncoder passwordEncoder,
+			PermissionCacheWriter permissionCache,
+			AuditRecorder auditRecorder,
 			Clock clock) {
 		this.appUserRepository = appUserRepository;
 		this.authIdentityRepository = authIdentityRepository;
@@ -72,6 +79,8 @@ public class IdentityLinkService {
 		this.pendingStore = pendingStore;
 		this.sessionService = sessionService;
 		this.passwordEncoder = passwordEncoder;
+		this.permissionCache = permissionCache;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 	}
 
@@ -144,6 +153,9 @@ public class IdentityLinkService {
 		pendingStore.delete(identityVerificationId);
 
 		AuthProvider linkedProvider = moving.get(0).provider();
+		// 계정이 합쳐지는 시점이다 — 누가 어느 계정으로 옮겼는지 남는다 (BE-040-2).
+		auditRecorder.record(
+				AuditAction.IDENTITY_LINKED, target.publicId().value(), caller.internalId());
 		log.info("계정 연결 requestId={} from={} to={} provider={}",
 				requestId, caller.publicId(), target.publicId(), linkedProvider);
 
@@ -199,6 +211,13 @@ public class IdentityLinkService {
 			pendingStore.delete(consumedVerification);
 		}
 		Instant now = clock.instant();
+		// CLAUDE.md §5 — 제공자 연결 해제는 즉시 무효화 대상이다. TTL 을 기다리면 그만큼
+		// Gateway 가 해제 이전 권한으로 판정한다 (NFR-007).
+		// 해제 전에 나간 Access Token 도 함께 끊는다 (FR-AUTH-003).
+		user.invalidateSessions(now);
+		appUserRepository.save(user);
+		permissionCache.evict(user.publicId().value());
+		auditRecorder.record(AuditAction.IDENTITY_UNLINKED, authIdentityId, user.internalId());
 		log.info("로그인 수단 해제 requestId={} user={} provider={}",
 				requestId, user.publicId(), identity.provider());
 

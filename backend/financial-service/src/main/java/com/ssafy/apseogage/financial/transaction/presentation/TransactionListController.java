@@ -39,17 +39,20 @@ public class TransactionListController {
 			@RequestParam(required = false) String status, @RequestParam(required = false) String classification,
 			@RequestParam(defaultValue = "false") boolean excluded, @RequestParam(required = false) String keyword,
 			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+			@RequestParam(required = false) String eventId,
 			InternalContext context) {
 		if (!context.matchesStore(storeId)) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
 		if (page < 0 || size <= 0 || (direction != null && !DIRECTIONS.contains(direction))
 				|| (status != null && !STATUSES.contains(status))
 				|| (classification != null && !CLASSIFICATIONS.contains(classification))
-				|| (keyword != null && keyword.length() > 100)) {
+				|| (keyword != null && keyword.length() > 100)
+				|| (eventId != null && !eventId.matches("cfe_[A-Za-z0-9]{1,64}"))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "조회 조건을 확인해 주세요.");
 		}
 		LocalDate today = LocalDate.now(KST);
 		LocalDate effectiveTo = to == null ? today : to;
 		LocalDate effectiveFrom = from == null ? effectiveTo.minusMonths(3) : from;
+		boolean exactWithoutDates = eventId != null && from == null && to == null;
 		if (effectiveFrom.isAfter(effectiveTo) || effectiveFrom.plusMonths(24).isBefore(effectiveTo)) {
 			throw new BusinessException(ErrorCode.INVALID_DATE_RANGE);
 		}
@@ -60,9 +63,9 @@ public class TransactionListController {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "분류를 확인해 주세요.");
 		}
 		var filter = new TransactionListReader.Filter(context.businessId(), storeId,
-				ZonedDateTime.of(effectiveFrom.atStartOfDay(), KST).toOffsetDateTime(),
-				ZonedDateTime.of(effectiveTo.plusDays(1).atStartOfDay(), KST).toOffsetDateTime(), direction, categories,
-				status, classification, excluded, keyword == null || keyword.isBlank() ? null : keyword.trim());
+				exactWithoutDates ? null : ZonedDateTime.of(effectiveFrom.atStartOfDay(), KST).toOffsetDateTime(),
+				exactWithoutDates ? null : ZonedDateTime.of(effectiveTo.plusDays(1).atStartOfDay(), KST).toOffsetDateTime(), direction, categories,
+				status, classification, excluded, keyword == null || keyword.isBlank() ? null : keyword.trim(), eventId);
 		return TransactionListResponse.from(service.list(filter, page, effectiveSize), page, effectiveSize);
 	}
 }

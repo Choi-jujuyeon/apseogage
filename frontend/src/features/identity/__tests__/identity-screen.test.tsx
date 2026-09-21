@@ -1,6 +1,7 @@
+import { useSession } from '@/features/auth'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/app/providers/query-client'
@@ -54,7 +55,10 @@ const kakao = { authIdentityId: 'aid_kakao', provider: 'KAKAO', maskedIdentifier
 const linked = (verified = true) => Response.json({ identities: [local, kakao], identityVerified: verified })
 const onlyLocal = () => Response.json({ identities: [local], identityVerified: true })
 
+beforeEach(() => useSession.getState().signIn({ accessToken: 'a', refreshToken: 'r', user: { userId: 'A', email: null, nickname: 'A' } }, false))
+
 afterEach(() => {
+  useSession.getState().clear()
   cleanup()
   vi.unstubAllGlobals()
   queryClient.clear()
@@ -82,10 +86,10 @@ describe('/#mypage 로그인 수단', () => {
   })
 
   it('연결 안 된 제공자에 가짜 연결 버튼을 두지 않는다 — 합치기는 본인인증이 시작점이다', async () => {
-    stubFetch(linked())
+    stubFetch(onlyLocal())
     at('/#mypage')
 
-    await waitFor(() => expect(section().getByText('토스')).toBeInTheDocument())
+    await waitFor(() => expect(section().getByText('카카오')).toBeInTheDocument())
     // AUTH-10 은 제공자를 골라 붙이는 게 아니라 CI 가 같은 계정을 합치는 것이다.
     expect(section().queryByRole('button', { name: '연결' })).not.toBeInTheDocument()
     expect(section().getByRole('button', { name: '본인인증' })).toBeInTheDocument()

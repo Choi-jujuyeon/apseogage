@@ -21,9 +21,17 @@ public class PasswordResetResponseTiming {
 	}
 
 	void pad(long startedAt) {
-		long remaining = minimumNanos - (System.nanoTime() - startedAt);
-		if (remaining > 0) {
-			LockSupport.parkNanos(remaining);
+		boolean interrupted = false;
+		try {
+			long remaining;
+			while ((remaining = minimumNanos - (System.nanoTime() - startedAt)) > 0) {
+				// park may return early (permit, interruption or spurious wakeup).
+				LockSupport.parkNanos(remaining);
+				// Clear while waiting to avoid spinning, then restore for the caller.
+				interrupted |= Thread.interrupted();
+			}
+		} finally {
+			if (interrupted) Thread.currentThread().interrupt();
 		}
 	}
 }

@@ -274,6 +274,7 @@ class ArchitectureRulesTest {
 	 * (꺼 둔 카드 / 실행 월 없는 카드) 플래그를 직접 본다.
 	 *
 	 * <p>계산 경로가 새로 생기면 {@code CardSnapshot.executableInCalculation()} 을 부른다.
+	 * 월을 배정하는 추천 경로는 {@code CardSnapshot.eligibleForOptimization()}을 사용한다.
 	 */
 	@Test
 	@DisplayName("카드를 계산에 넣을지는 CardSnapshot 이 판정한다 — 계산 경로가 enabled 로 따로 거르지 않는다")
@@ -287,7 +288,7 @@ class ArchitectureRulesTest {
 						카드를 계산에 넣을지 판정하는 규칙이 두 곳에 복사되면 갈린다. \
 						실제로 갈라져 편집기 미리보기와 최종 실행 결과의 숫자가 달랐다 \
 						(꺼 둔 카드가 미리보기에만 반영됨). \
-						CardSnapshot.executableInCalculation() 을 쓴다 — 기준이 바뀌면 그 한 곳만 고친다. \
+						CardSnapshot의 executableInCalculation()/eligibleForOptimization() 을 쓴다 — 기준은 도메인에서 고친다. \
 						SimulationJobWorker 는 제외 사유를 사용자에게 구분해 알리려고 예외로 둔다.""");
 
 		rule.check(classes);

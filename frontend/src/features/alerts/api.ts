@@ -9,7 +9,7 @@ export type AlertPreferences = Schemas['NotificationPreferences']
 export type PreferenceInput = Pick<
   AlertPreferences,
   'autoReevaluationEnabled' | 'inAppAlertEnabled'
->
+> & { typeSettings?: Partial<NonNullable<AlertPreferences['typeSettings']>> }
 export type AlertFilters = { read?: boolean; severity?: string; type?: string; page?: number }
 const base = (businessId: string) => `/businesses/${encodeURIComponent(businessId)}`
 export const alertsApi = {

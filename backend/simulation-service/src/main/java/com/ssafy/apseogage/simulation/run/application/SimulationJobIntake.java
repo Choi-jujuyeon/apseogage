@@ -150,6 +150,8 @@ public class SimulationJobIntake {
 			return transaction.execute(status ->
 					tryAccept(command, jobType, canonicalInput, requestHash, beforeNewAdmission));
 		} catch (DataIntegrityViolationException race) {
+			// Caller-owned BE-041 transaction must roll back claim/cancellation before Kafka retries.
+			if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) throw race;
 			// 같은 키가 동시에 들어왔거나(job_idempotency_key_uq),
 			// 키는 다른데 같은 계산이 동시에 들어왔다(simulation_job_active_request_uq).
 			// 어느 쪽이든 이긴 쪽이 commit 됐으므로 새 트랜잭션에서 다시 해석한다.
@@ -283,6 +285,13 @@ public class SimulationJobIntake {
 		return keys.findByBusinessIdAndOperationScopeAndIdempotencyKey(
 						businessId, operationScope, key)
 				.flatMap(mapping -> repository.findById(mapping.getCanonicalJobId()));
+	}
+
+	/** Retry aliases survive the canonical job's completion; older retries only stored their first key. */
+	Optional<IntakeResult> findExistingRetry(long businessId, String scope, String key, String requestHash) {
+		return findByKey(businessId, scope, key)
+				.or(() -> repository.findByBusinessIdAndOperationScopeAndIdempotencyKey(businessId, scope, key))
+				.map(existing -> asExisting(existing, requestHash));
 	}
 
 	/**
@@ -449,9 +458,9 @@ public class SimulationJobIntake {
 	 */
 	IntakeResult resolveExisting(long businessId, String operationScope,
 			String idempotencyKey, String requestHash) {
-		Optional<SimulationJob> byKey = findByKey(businessId, operationScope, idempotencyKey);
+		Optional<IntakeResult> byKey = findExistingRetry(businessId, operationScope, idempotencyKey, requestHash);
 		if (byKey.isPresent()) {
-			return asExisting(byKey.get(), requestHash);
+			return byKey.get();
 		}
 
 		SimulationJob winner = repository

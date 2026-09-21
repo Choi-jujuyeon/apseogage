@@ -80,9 +80,59 @@ class AlertOperationsTest {
             .andExpect(jsonPath("$.autoReevaluationEnabled").value(false))
             .andExpect(jsonPath("$.inAppAlertEnabled").value(false))
             .andExpect(jsonPath("$.pushEnabled").value(false))
+            .andExpect(jsonPath("$.typeSettings.*",org.hamcrest.Matchers.hasSize(9)))
+            .andExpect(jsonPath("$.typeSettings.*",org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(true))))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("\"updatedAt\":null")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("\"salesDropCritical\":null")));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.notification_preference",Long.class)).isZero();
+    }
+    void types(long user,long business,String settings) throws Exception {
+        mvc.perform(context(put(PREF),user,business).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":"+settings+"}"))
+            .andExpect(status().isOk());
+    }
+    @Test void typePatchIsScopedAndOmissionEmptyAndIdenticalPatchesPreserveTimeAndAudit() throws Exception {
+        types(7,31,"{\"SCENARIO_RISK_CHANGED\":false}");
+        types(7,31,"{\"SALES_DROP\":false}");
+        String first=mvc.perform(context(get(PREF),7,31)).andExpect(jsonPath("$.typeSettings.SCENARIO_RISK_CHANGED").value(false))
+            .andExpect(jsonPath("$.typeSettings.SALES_DROP").value(false)).andReturn().getResponse().getContentAsString();
+        long audits=jdbc.queryForObject("SELECT count(*) FROM notification.notification_history WHERE action='PREFERENCE_CHANGED'",Long.class);
+        consent(7,31,true); types(7,31,"{}"); types(7,31,"{\"SCENARIO_RISK_CHANGED\":false}");
+        mvc.perform(context(get(PREF),7,31)).andExpect(content().json(first));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.notification_history WHERE action='PREFERENCE_CHANGED'",Long.class)).isEqualTo(audits);
+        mvc.perform(context(get(PREF),8,31)).andExpect(jsonPath("$.typeSettings.SCENARIO_RISK_CHANGED").value(true));
+        mvc.perform(context(get(PREF),7,32)).andExpect(jsonPath("$.typeSettings.SCENARIO_RISK_CHANGED").value(true));
+    }
+    @Test void disabledTypeSuppressesOnlyItsRecipientAndReenableNeverBackfills() throws Exception {
+        types(7,31,"{\"SCENARIO_RISK_CHANGED\":false}"); consent(8,31,true); consent(7,32,true);
+        processor.process(risk(1));
+        mvc.perform(context(get(ALERTS),7,31)).andExpect(jsonPath("$.unreadCount").value(0));
+        mvc.perform(context(get(ALERTS),8,31)).andExpect(jsonPath("$.unreadCount").value(1));
+        mvc.perform(context(get(ALERTS),7,32)).andExpect(jsonPath("$.unreadCount").value(0));
+        types(7,31,"{\"SCENARIO_RISK_CHANGED\":true}"); processor.process(risk(1));
+        mvc.perform(context(get(ALERTS),7,31)).andExpect(jsonPath("$.unreadCount").value(0));
+        processor.process(risk(2));
+        mvc.perform(context(get(ALERTS),7,31)).andExpect(jsonPath("$.unreadCount").value(1));
+        types(7,31,"{\"SCENARIO_RISK_CHANGED\":false}");
+        mvc.perform(context(get(ALERTS),7,31)).andExpect(jsonPath("$.unreadCount").value(1));
+    }
+    @Test void invalidTypeMapsAreRejectedWithoutWriting() throws Exception {
+        for(String settings:new String[]{"null","[]","true","{\"UNKNOWN\":true}","{\"SALES_DROP\":null}","{\"SALES_DROP\":\"false\"}","{\"SALES_DROP\":0}"}) {
+            mvc.perform(context(put(PREF),7,31).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":"+settings+"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.notification_preference",Long.class)).isZero();
+    }
+    @Test void enabledTypeCannotOverrideEitherGlobalConsent() throws Exception {
+        for(String flags:new String[]{"false,true","true,false"}) {
+            String[] values=flags.split(",");
+            mvc.perform(context(put(PREF),7,31).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"autoReevaluationEnabled\":"+values[0]+",\"inAppAlertEnabled\":"+values[1]+",\"typeSettings\":{\"SCENARIO_RISK_CHANGED\":true}}"))
+                .andExpect(status().isOk());
+            processor.process(risk(flags.startsWith("false")?1:2));
+        }
+        mvc.perform(context(get(ALERTS),7,31)).andExpect(jsonPath("$.unreadCount").value(0));
     }
     @Test void preferencesArePerBusinessAndUserAndRepeatedPutDoesNotChangeTime() throws Exception {
         consent(7,31,true);

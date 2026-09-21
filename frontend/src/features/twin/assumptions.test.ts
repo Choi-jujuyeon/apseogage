@@ -4,6 +4,13 @@ import { decodeTwinResponse, decimal, percent, percentageText, stringifyExact } 
 import { createDraft, draftPayload, type ApprovedAssumptions } from './assumptions'
 
 describe('approved decimal transport', () => {
+  it('requires explicit treatment and occurrence when frozen held-card evidence replaces a cost', () => {
+    const draft = createDraft('2026-09-16')
+    draft.payments = [{ id: 'pay_1', category: 'OTHER', amount: '30000', dueDate: '2026-09-20', state: 'PENDING', heldCardEvidenceKey: 'hce_abc' }]
+    expect(() => draftPayload(draft)).toThrow(/처리 방식/)
+    draft.payments[0]!.heldCardPaymentTreatment = 'REPLACES_COST_OCCURRENCE'
+    expect(() => draftPayload(draft)).toThrow(/운영 비용/)
+  })
   it('generated approval contract accepts explicit null without weakening required fields', () => {
     type Schemas = components['schemas']
     expectTypeOf<Schemas['TwinBaselineAssumptions']['taxReserveAmount']>().toEqualTypeOf<

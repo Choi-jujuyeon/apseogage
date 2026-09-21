@@ -115,11 +115,19 @@ public class DataSourceAssembler {
 		List<LoanAccountEntity> loans = rows.loansBySource(id);
 
 		AdapterExposure adapter = AdapterExposure.of(source.mock(), providerOf(source));
+		if (adapter == AdapterExposure.MOCK
+				&& (source.seedVersion() == null || source.seedVersion().isBlank())) {
+			// DS-01/03 require a known Seed version for MOCK. Preserve the row, but
+			// report it through the existing excluded-source readiness notice.
+			log.warn("Seed 버전이 없는 MOCK 소스를 목록에서 제외한다. publicId={}", source.publicId());
+			return Optional.empty();
+		}
 		FinancialAccountEntity account = accounts.isEmpty() ? null : accounts.get(0);
 		LoanAccountEntity loan = loans.isEmpty() ? null : loans.get(0);
 
-		LocalDate collectedFrom = toDate(source.collectionStartAt());
-		LocalDate collectedTo = toDate(source.collectionEndAt());
+		LocalDate collectedFrom = kind.get() == SourceKind.HELD_CARD ? null : toDate(source.collectionStartAt());
+		// 끝은 exclusive 로 저장된다 — 그대로 보이면 "내일까지 수집됨" 이 된다 (S15P21A308-472).
+		LocalDate collectedTo = kind.get() == SourceKind.HELD_CARD ? null : lastCollectedDate(source.collectionEndAt());
 
 		return Optional.of(new DataSourceView(
 				source.publicId(),
@@ -259,7 +267,7 @@ public class DataSourceAssembler {
 		}
 		for (SyncJobEntity job : failedJobs) {
 			LocalDate from = toDate(job.rangeStartAt());
-			LocalDate to = toDate(job.rangeEndAt());
+			LocalDate to = lastCollectedDate(job.rangeEndAt());
 			// 구간을 모르는 실패는 기간으로 표현할 수 없다. 임의로 채우지 않는다 (BR-045).
 			if (from != null && to != null && !to.isBefore(from)) {
 				gaps.add(CollectionGap.connectionFailed(from, to));
@@ -305,5 +313,10 @@ public class DataSourceAssembler {
 
 	private static LocalDate toDate(java.time.Instant instant) {
 		return instant == null ? null : instant.atZone(KST).toLocalDate();
+	}
+
+	/** 구간 끝 전용. 저장은 exclusive 이고 화면이 읽는 것은 "확보한 마지막 날" 이다. */
+	private static LocalDate lastCollectedDate(java.time.Instant instant) {
+		return CollectionRange.lastCollectedDate(instant, KST);
 	}
 }

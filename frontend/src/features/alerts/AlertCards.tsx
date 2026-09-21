@@ -4,6 +4,7 @@ import type { Alert, AlertDetail } from './api'
 import {
   alertDate,
   metricLabel,
+  ruleValue,
   percent,
   severityLabel,
   sourceValue,
@@ -85,15 +86,18 @@ function SourceDetail({ data }: { data: AlertDetail }) {
       {data.appliedRule.conditions.map((condition, index) => (
         <span key={index} style={muted}>
           {metricLabel(condition.metric)} ·{' '}
-          {condition.operator === 'RELATIVE_DROP_AT_LEAST'
+          {condition.operator === 'NOT_EQUAL' && condition.metric === 'SETTLEMENT_AMOUNT'
+            ? '예정액과 입금액이 다름'
+            : condition.operator === 'RELATIVE_DROP_AT_LEAST'
             ? `${Math.round(Number(condition.value) * 1000) / 10}% 이상 감소`
-            : `${{ CHANGED_TO: '판정 변경', APPEARED: '새로 발생', MOVED_EARLIER: '더 이른 달로 변경' }[condition.operator]} ${sourceValue(condition.value, condition.unit)}`}
+            : `${{ CHANGED_TO: '판정 변경', APPEARED: '새로 발생', MOVED_EARLIER: '더 이른 달로 변경', GREATER_THAN_OR_EQUAL: '이상', LESS_THAN_OR_EQUAL: '이하', NOT_EQUAL: '일치하지 않음' }[condition.operator]} ${ruleValue(condition.metric, condition.value, condition.unit)}`}
         </span>
       ))}
       {data.detector ? (
         <span style={muted}>
           {data.detector.name} · {data.detector.version}
           {data.detector.baselineWindow ? ` · ${data.detector.baselineWindow}` : ''}
+          {data.detector.sampleCount != null ? ` · 표본 ${data.detector.sampleCount}` : ''}
           {data.detector.minimumSamples != null
             ? ` · 최소 표본 ${data.detector.minimumSamples}`
             : ''}

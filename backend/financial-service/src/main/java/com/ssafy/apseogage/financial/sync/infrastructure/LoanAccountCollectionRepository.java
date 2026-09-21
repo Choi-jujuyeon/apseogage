@@ -37,6 +37,28 @@ import org.springframework.data.repository.query.Param;
  */
 public interface LoanAccountCollectionRepository extends Repository<LoanAccountEntity, Long> {
 
+	/** Serialize whole-list publication, including empty lists and previously unseen stale IDs. */
+	@Modifying(clearAutomatically = true)
+	@Query(nativeQuery = true, value = """
+			UPDATE financial.data_source
+			   SET loan_snapshot_fetched_at = :fetchedAt
+			 WHERE business_id = :businessId AND data_source_id = :dataSourceId
+			   AND source_type = 'LOAN' AND connection_status <> 'DISCONNECTED'
+			   AND (loan_snapshot_fetched_at IS NULL OR loan_snapshot_fetched_at < :fetchedAt)
+			""")
+	int claimSnapshot(@Param("businessId") long businessId, @Param("dataSourceId") long dataSourceId,
+			@Param("fetchedAt") Instant fetchedAt);
+
+	/** Preserve historical values and identifiers while excluding absent loans from current totals. */
+	@Modifying(clearAutomatically = true)
+	@Query(nativeQuery = true, value = """
+			UPDATE financial.loan_account SET is_current = false, updated_at = :now
+			 WHERE business_id = :businessId AND data_source_id = :dataSourceId AND is_current
+			   AND (last_synced_at IS NULL OR last_synced_at < :fetchedAt)
+			""")
+	int deactivateMissing(@Param("businessId") long businessId, @Param("dataSourceId") long dataSourceId,
+			@Param("fetchedAt") Instant fetchedAt, @Param("now") Instant now);
+
 	/**
 	 * 부채 계정 한 건을 넣거나 갱신한다.
 	 *
@@ -80,6 +102,7 @@ public interface LoanAccountCollectionRepository extends Repository<LoanAccountE
 			    next_repayment_at   = EXCLUDED.next_repayment_at,
 			    repayment_type      = EXCLUDED.repayment_type,
 			    maturity_at         = EXCLUDED.maturity_at,
+			    is_current          = true,
 			    last_synced_at      = EXCLUDED.last_synced_at,
 			    updated_at          = EXCLUDED.updated_at
 			  WHERE loan_account.last_synced_at IS NULL

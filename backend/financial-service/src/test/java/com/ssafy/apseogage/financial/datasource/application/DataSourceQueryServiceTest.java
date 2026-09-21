@@ -167,6 +167,29 @@ class DataSourceQueryServiceTest {
 	// ── DS-01 세부 ──────────────────────────────────────────────
 
 	@Test
+	@DisplayName("Seed 버전 없는 기존 MOCK은 보존하고 목록·준비도에서 제외한다")
+	void legacyMockWithoutSeedIsPreservedAndReported() {
+		long id = fixtures.dataSourceWithSeed(BUSINESS, "ds_legacy", "BANK_ACCOUNT", "CONNECTED",
+				"MOCK", true, null);
+		fixtures.account(BUSINESS, id, "110-***-****89", "테스트은행", 1000L);
+		fixtures.dataSourceWithSeed(OTHER_BUSINESS, "ds_other", "BANK_ACCOUNT", "CONNECTED",
+				"MOCK", true, "1.1.0");
+
+		DataSourceListView view = service.list(BUSINESS);
+		assertThat(view.sources()).isEmpty();
+		assertThat(view.analysisReadiness().ready()).isFalse();
+		assertThat(view.analysisReadiness().missing()).contains("표시할 수 없는 소스 1건");
+		assertThatThrownBy(() -> service.detail(BUSINESS, "ds_legacy"))
+				.isInstanceOfSatisfying(BusinessException.class,
+						error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DATA_SOURCE_NOT_FOUND));
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.data_source WHERE data_source_id = ?",
+				Long.class, id)).isEqualTo(1L);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_account WHERE data_source_id = ?",
+				Long.class, id)).isEqualTo(1L);
+		assertThat(service.list(OTHER_BUSINESS).sources()).hasSize(1);
+	}
+
+	@Test
 	@DisplayName("소스가 0건이면 200 빈 배열이다 — 404 가 아니다")
 	void emptyBusinessIsNotFoundError() {
 		DataSourceListView view = service.list(BUSINESS);
@@ -212,6 +235,25 @@ class DataSourceQueryServiceTest {
 
 		assertThat(find(service.list(BUSINESS), "ds_bank").collectionGaps())
 				.anySatisfy(gap -> assertThat(gap.reason()).isEqualTo(GapReason.PROVIDER_LIMIT));
+	}
+
+	@Test
+	@DisplayName("당일 개설 계좌의 당일 수집은 37개월 HIGH 로 표시하지 않는다")
+	void newlyOpenedAccountHasOnlyOneCoveredMonth() {
+		LocalDate today = LocalDate.now();
+		long id = fixtures.dataSource(BUSINESS, "ds_bank", "BANK_ACCOUNT", "CONNECTED",
+				"SSAFY_FINANCE");
+		fixtures.accountOpenedAt(BUSINESS, id, "110-***-****89", "신한은행", 1_000_000L, today);
+		Instant todayAt = today.atStartOfDay(java.time.ZoneId.of("Asia/Seoul")).toInstant();
+		fixtures.collectionRange(id, todayAt, todayAt.plusSeconds(60));
+		fixtures.sourceRecords(BUSINESS, id, 3);
+
+		DataSourceListView view = service.list(BUSINESS);
+
+		assertThat(find(view, "ds_bank").collectedFrom()).isEqualTo(today);
+		assertThat(find(view, "ds_bank").transactionCount()).isEqualTo(3);
+		assertThat(view.analysisReadiness().reason()).contains("1개월").doesNotContain("37개월");
+		assertThat(view.analysisReadiness().confidenceLevel()).isEqualTo(ConfidenceLevel.LOW);
 	}
 
 	@Test

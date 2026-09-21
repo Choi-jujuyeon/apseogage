@@ -19,12 +19,13 @@ public class InternalDeliveryImportController {
     private final DeliveryImportService service;
     public InternalDeliveryImportController(DeliveryImportService service) { this.service=service; }
     @PostMapping(value="/imports/validate",consumes="multipart/form-data")
-    public Validation validate(InternalContext context,@RequestParam MultipartFile file,@RequestParam String importType,@RequestParam String platform) {
+    public Validation validate(InternalContext context,@RequestParam MultipartFile file,@RequestParam String importType,@RequestParam String platform,
+            @RequestParam(required=false) String provenance) {
         DeliveryImportService.requireStore(context);
         if(file.getSize()>ImportObjectStorage.MAX_BYTES) throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
         try(var input=file.getInputStream()) {
             byte[] bytes=input.readNBytes(ImportObjectStorage.MAX_BYTES+1);
-            return service.validate(context,file.getOriginalFilename(),bytes,importType,platform);
+            return service.validate(context,file.getOriginalFilename(),bytes,importType,platform,provenance);
         } catch(IOException e) { throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE); }
     }
     public record Intake(@NotBlank String validationId,@NotBlank String errorRowPolicy) {}

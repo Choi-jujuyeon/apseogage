@@ -62,6 +62,11 @@ public record CardSnapshot(
         return enabled && !distinctExecutionMonths().isEmpty();
     }
 
+    /** Optimization may assign a month to an active delegated card before it has a saved execution month. */
+    public boolean eligibleForOptimization() {
+        return executableInCalculation() || (enabled && !locked && "AUTO_PLACED".equals(scheduleMode));
+    }
+
     public record ExecutionMonth(YearMonth month, String selectionSource, boolean confirmed,
             OffsetDateTime confirmedAt, String placementReason, int displayOrder, OffsetDateTime createdAt) {}
     public record AllowedMonth(YearMonth month, OffsetDateTime createdAt) {}

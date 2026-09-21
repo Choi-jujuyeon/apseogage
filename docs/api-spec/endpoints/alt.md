@@ -275,16 +275,18 @@ ALT-01의 단건 구조에 아래 필드가 추가됩니다. 재평가 원천에
 | --- | --- | --- | --- | --- |
 | detector | 원천 통계 탐지기. 재평가는 null | Object 또는 null | O | null |
 | detector.name | 탐지기 이름 | String | O | `SALES_DROP` |
-| detector.version | 탐지기 버전 | String | O | `sales-drop-v1` |
+| detector.version | 탐지기 버전 | String | O | `anomaly-1.0` |
 | detector.baselineWindow | 비교 기준 구간 | String | X | `최근 4주 동일 요일` |
 | detector.minimumSamples | 최소 표본 수 | number | X | 3 |
+| detector.sampleCount | 실제 표본 수 | number | X | 4 |
+| detector.exceptionRule | 적용된 제외/보류 규칙 설명 | String[] | X | [] |
 | detector.threshold.warning | WARNING 임계값 | number | X | -0.15 |
 | detector.threshold.critical | CRITICAL 임계값 | number | X | -0.25 |
 | evidence | 근거 데이터 | Array | O | `[{}]` |
 | evidence[].label | 항목명 | String | O | `최근 4주 월요일 평균` |
 | evidence[].amount | 금액(원) | number | O | 1450000 |
 | twinVersion | 원천 Twin 버전. 미제공 null | number 또는 null | O | 19 |
-| changes | 판정·잔액·Cash Gap 변화 스냅샷. 내부 DTO 보완 절 참조 | Array | O | [] |
+| changes | 판정·잔액·Cash Gap·이상 지표 변화 스냅샷. 아래 보완 절 참조 | Array | O | [] |
 | appliedRule | 생성 당시 적용 버전·조건 스냅샷 | Object | O | {} |
 
 ```json
@@ -1078,3 +1080,54 @@ POST /devices
 - [ ]  `Location` 헤더가 있는가
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+## 2026-09-19 · 437 / FE-022-1 유형 선택 확장 (사용자 승인)
+
+ALT-05·06 / NOTI-I03에 `typeSettings`를 추가한다. 사용자·사업장별 설정이며 Notification만 저장한다.
+- GET/PUT 응답: 기존 9종 알림 코드 각각의 boolean 값을 가진 객체. 미설정 유형은 true, 전체 auto/inApp 동의 기본값은 기존 false다.
+- PUT 요청: 선택적 부분 객체. 생략 또는 `{}`는 기존 유형 선택을 보존한다. 전달한 유형만 같은 동의 행 잠금 안에서 갱신한다. null·문자열·숫자 값·미등록 코드는 400. 동일한 유효 설정 재전송은 updatedAt/감사 이력을 늘리지 않는다.
+- 코드: SALES_DROP, MATERIAL_COST_RATIO_SPIKE, SETTLEMENT_AMOUNT_MISMATCH, SETTLEMENT_DELAY, RECURRING_COST_CHANGED, SCENARIO_SAFETY_MARGIN_DROPPED, LARGE_EXPENSE, FORECAST_DEVIATION, SCENARIO_RISK_CHANGED.
+- `SCENARIO_RISK_CHANGED` 수신에는 기존 autoReevaluationEnabled·inAppAlertEnabled와 해당 유형의 true가 모두 필요하다. 실제 원천 판정·공통 임계값·쿨다운은 유지한다.
+- 과거 수신 이력 보존. 꺼진 동안 처리된 원천은 다시 켜도 소급 발송하지 않는다.
+- `thresholds` 사용자 편집은 이번 승인 범위에서 제외한다. 기존 읽기 전용 운영값 반환은 호환성을 위해 유지한다.
+- Gateway는 이전 Notification 응답에 typeSettings가 없으면 값을 만들지 않는다. 프론트도 누락된 유형 설정을 켜진 상태로 추정하지 않는다. 타입 설정을 쓰려면 Notification V3·서버를 먼저 반영한다.
+
+
+## 2026-09-19 · BE-045 이상 탐지 상세 보완 (ALT-01/02, NOTI-I01/02)
+
+승인된 `ANOMALY_DETECTED` 원천을 기존 목록·상세·읽음 API로 제공한다. 새 공개 경로는 없다.
+기존 재평가 응답과 저장 스냅샷은 유지한다. 7개 이상 유형의 severity는 WARNING이며,
+`dedupKey=ANOMALY:ano_<ULID>`, 관련 공개 상세가 없는 현재 원천의 relatedRef는 null이다.
+`previousValue/currentValue`는 원래 label과 KRW 정수를 유지하며 미제공 시 응답에서 생략한다.
+비율·일수를 금액 DTO에 넣거나 임의의 거래·시나리오 ID로 연결하지 않는다.
+
+| 추가 changes.metric | unit | before / after |
+| --- | --- | --- |
+| SALES_AMOUNT | KRW | 정수 또는 null |
+| MATERIAL_COST_RATIO | RATIO | 숫자 또는 null |
+| SETTLEMENT_AMOUNT | KRW | 정수 또는 null |
+| SETTLEMENT_DELAY_DAYS | DAYS | 0 이상 정수 또는 null |
+| RECURRING_COST | KRW | 정수 또는 null |
+| EXPENSE_AMOUNT | KRW | 정수 또는 null |
+| NET_CASHFLOW | KRW | 정수 또는 null |
+
+기존 VERDICT/VERDICT, MINIMUM_MONTH_END_BALANCE/KRW, CASH_GAP/MONTH는 그대로 지원한다.
+추가 appliedRule operator는 `GREATER_THAN_OR_EQUAL / LESS_THAN_OR_EQUAL / NOT_EQUAL`이며
+version은 `anomaly-1.0`이다. condition.value는 숫자이고 유형의 단위를 사용한다.
+금액형 metric의 상대 조건에는 RATIO도 허용한다. MATERIAL_COST_RATIO의 0.03 조건은 비중 차이
+3%p, EXPENSE_AMOUNT의 3 RATIO 조건은 중앙값 3배다. 화면도 %p/배/일/원으로 구분한다.
+탐지 당시 적용한 조건을 보존하며 현재 운영 설정으로 과거 응답을 다시 계산하지 않는다.
+
+`detector.name=alertType`, `detector.version=detectorVersion`으로 매핑한다.
+기존 baselineWindow/minimumSamples에 `sampleCount`(0 이상 정수), `exceptionRule`(문자열 배열)을
+선택 필드로 추가한다. 신규 원천은 모두 제공하고, 기존 스냅샷의 부재 값을 꾸며 넣지 않는다.
+현재 신규 원천의 detector.threshold는 미제공이며 실제 조건은 appliedRule에 포함된다.
+`evidence[].amount`는 계속 원 단위 정수이고, 실제 원인 ID가 없으면 causeEventIds는 빈 배열이다.
+Gateway는 각 enum·단위 조합·JSON 토큰을 검사하며 잘못된 내부 응답을 성공으로 강제 변환하지 않는다.
+
+수신 범위는 사용자+사업장 동의이며 이상 알림은 inApp만 필요하다. autoReevaluation은 기존 위험 알림
+조건으로 유지한다. 437의 ALT-05/06 유형 설정과 Notification V3를 함께 적용하며
+`type_settings` 컬럼이 존재하면 해당 키의 명시적 false를 존중하며 컬럼/키 부재는 기존 동의를 유지한다.
+잘못된 설정 값은 수신하지 않는다. Cooldown은 사용자/사업장/매장/유형/scopeKey별 24시간이다.
+자세한 원천 계약은 Event Contract의 BE-045 ANOMALY_DETECTED 절을 따른다. 이는 계약·로컬 구현
+범위이며 공유 배포·브라우저 픽셀 인수 완료를 뜻하지 않는다.

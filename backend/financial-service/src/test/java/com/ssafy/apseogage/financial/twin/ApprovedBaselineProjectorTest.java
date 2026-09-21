@@ -272,6 +272,37 @@ class ApprovedBaselineProjectorTest {
         assertThat(f.project().projection().monthlyBaseline().getFirst().remainingCashOut()).isEqualTo(2300);
     }
 
+    @Test void userPlannedTodayAddsCashButDoesNotInventSalesOrAccrualCosts() {
+        var f=new Fixture();var before=f.project();
+        f.schedules=List.of(new ScheduledCash("cfe_planned","IN",1234,f.today.atStartOfDay(SEOUL).toInstant(),Reconciliation.UNMATCHED,true));
+        var after=f.project();
+        assertThat(after.readiness().monthly()).isTrue();
+        assertThat(after.projection().monthlyBaseline().getFirst().remainingCashIn())
+                .isEqualTo(before.projection().monthlyBaseline().getFirst().remainingCashIn()+1234);
+        assertThat(after.projection().monthlyBaseline().getFirst().revenue()).isEqualTo(before.projection().monthlyBaseline().getFirst().revenue());
+        assertThat(after.projection().monthlyBaseline().getFirst().cost()).isEqualTo(before.projection().monthlyBaseline().getFirst().cost());
+    }
+    @Test void plannedOutflowNeedsCostRelationButExplicitReplacementIsCountedOnce() {
+        var f=new Fixture();String key="cfe_monthly:"+f.today;
+        f.schedules=List.of(new ScheduledCash(key,"OUT",500,f.today.atStartOfDay(SEOUL).toInstant(),Reconciliation.UNMATCHED,true));
+        assertThat(f.project().readiness().limitations()).contains("CASH_OUTFLOW_RELATION_UNCONFIRMED");
+        f.payments=List.of(new Payment("confirmed",PaymentCategory.OTHER,500,f.today,PaymentState.PENDING,key));
+        f.confirmations=new Confirmations(Confirmation.CONFIRMED,Confirmation.CONFIRMED,Confirmation.NONE,
+                Confirmation.NONE,Confirmation.CONFIRMED,Confirmation.CONFIRMED,Confirmation.CONFIRMED);
+        var result=f.project();
+        assertThat(result.readiness().monthly()).isTrue();
+        assertThat(result.futureCash().stream().filter(r->r.sourceKey().equals(key))).hasSize(1);
+        assertThat(result.futureCash().stream().filter(r->r.sourceKey().equals(key)).findFirst().orElseThrow().amount()).isEqualTo(500);
+    }
+    @Test void overdueSinglePlanRemainsBlockedAndDuplicateExactKeysCannotConflict() {
+        var f=new Fixture();
+        f.schedules=List.of(new ScheduledCash("cfe_past","IN",500,f.asOf().minusSeconds(86400),Reconciliation.UNMATCHED,true));
+        assertThat(f.project().readiness().limitations()).contains("UNRESOLVED_SCHEDULE:cfe_past");
+        f.schedules=List.of(new ScheduledCash("cfe_dup","IN",500,f.asOf(),Reconciliation.UNMATCHED,true),
+                new ScheduledCash("cfe_dup","IN",600,f.asOf(),Reconciliation.UNMATCHED,true));
+        assertThatThrownBy(f::project).isInstanceOf(IllegalArgumentException.class);
+    }
+
     private final class Fixture {
         LocalDate today = LocalDate.of(2026,10,1);
         long daily = 1000;

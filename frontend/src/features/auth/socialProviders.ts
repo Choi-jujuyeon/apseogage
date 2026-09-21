@@ -6,11 +6,12 @@
  * 토큰을 바꾸는 것은 Auth 서비스이고 프론트는 인가 코드만 넘긴다 (CLAUDE.md §9).
  *
  * **제공자를 코드로 특별 취급하지 않는다.** 필수 값이 하나라도 비면 그 버튼은 비활성이다.
- * 토스는 OAuth 규격이 아직 확보되지 않아 지금 비어 있고(`application.yml` 의
- * `apseogage.social.providers.TOSS` 도 같은 상태다), 값이 채워지면 **코드 변경 없이** 켜진다.
+ *
+ * 토스는 OAuth 규격을 확보하지 못해 화면에서 내렸다 (S15P21A308-466). 규격이 생기면
+ * 여기에 제공자를 다시 추가한다 — 백엔드 계약(`LOCAL|TOSS|KAKAO`)은 그대로 두었다.
  */
 
-export type SocialProvider = 'KAKAO' | 'TOSS'
+export type SocialProvider = 'KAKAO'
 
 export interface SocialProviderConfig {
   /** 사용자를 보낼 제공자 인증 페이지 */
@@ -44,18 +45,10 @@ export const SOCIAL_PROVIDERS: Record<SocialProvider, SocialProviderConfig> = {
     clientId: env.VITE_KAKAO_CLIENT_ID || '',
     redirectUri: env.VITE_KAKAO_REDIRECT_URI || defaultRedirectUri,
   },
-  TOSS: {
-    // 토스 규격을 아직 확인하지 못했다. 확인하지 못한 URL 을 기본값으로 박으면 그 값이
-    // 사실인 것처럼 남는다 — 값을 아는 사람이 `.env` 로 채운다.
-    authorizeUri: env.VITE_TOSS_AUTHORIZE_URI || '',
-    clientId: env.VITE_TOSS_CLIENT_ID || '',
-    redirectUri: env.VITE_TOSS_REDIRECT_URI || defaultRedirectUri,
-  },
 }
 
 export const PROVIDER_LABELS: Record<SocialProvider, string> = {
   KAKAO: '카카오',
-  TOSS: '토스',
 }
 
 /** 이 제공자로 로그인을 시작할 수 있는가. 하나라도 비면 버튼은 비활성이다. */

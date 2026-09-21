@@ -1,4 +1,11 @@
 # 시나리오 API
+
+> 2026-09-19 · 311 후속: 기존 히스토리 관리 창에 SCN-06 복제/복제 편집과 SCN-05 삭제를 연결한다.
+> SAVED/ACTIVE 원본의 Twin·입력·결과는 보존하고 새 DRAFT를 연다. 사용자·사업장·매장별
+> DRAFT 한 개 제한은 SCN-02 생성과 같은 잠금으로 검사한다. 교체 확인 후 SCN-03에서 받은
+> ETag를 SCN-05의 선택적 `If-Match`로 전달하여 확인 중 바뀐 초안 삭제를 거절한다.
+> 아래 2026-09-10의 If-Match 미추가 메모는 당시 상태이며 이 후속으로 대체한다.
+> [이번 범위](../../specs/2026-09-19-saved-plan-management-fe311.md). REVIEW 유지, 배포 인수는 별도다.
 > 2026-09-17 S15P21A308-306 / FE-013 후속: SCN-01(DRAFT)/02/03/05 공개 Gateway adapter와
 > 저장형 편집기를 구현했다. DRAFT 제한은 사용자·사업장·매장별 1개이며 생성 멱등 영수증은 V26이다.
 > 생성 readiness는 Financial 동결 baseline과 Simulation의 동일 근거 SUCCEEDED 결과를 함께 검증한다.
@@ -578,6 +585,13 @@ PATCH /stores/{storeId}/scenarios/{scenarioId}
 
 시나리오를 삭제합니다. 활성(ACTIVE) 시나리오는 삭제할 수 없습니다.
 
+2026-09-19: 자기 사용자·사업장·매장 범위의 DRAFT/SAVED/ARCHIVED를 삭제 표시한다.
+과거 버전·결과 행을 물리 삭제하지 않는다. 선택 헤더 `If-Match: "7"`를 보내면 잠금 안에서
+초안 교체 요청으로 처리하며 **DRAFT 상태와 현재 버전 모두** 대조한다. 버전이 다르거나
+다른 탭에서 이미 SAVED 등으로 전환했다면 `409 VERSION_CONFLICT`로 거절하고 계획·평가를 보존한다.
+초안 교체 시에는 확인한 SCN-03 응답의 ETag를 보낸다. 일반 SAVED/ARCHIVED 삭제는
+헤더 없이 호출하는 기존 계약을 유지한다.
+
 ---
 
 ### 1. Request
@@ -622,7 +636,8 @@ DELETE /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}
 | status | response content |
 | --- | --- |
 | 204 | 삭제 성공 |
-| 404 | `SCENARIO_NOT_FOUND` |
+| 404 | `RESOURCE_NOT_FOUND` · 대상 없음 또는 다른 소유 범위 |
+| 409 | `VERSION_CONFLICT` · If-Match를 보낸 초안 교체에서 버전 불일치 또는 더 이상 DRAFT가 아님 |
 | 409 | `ACTIVE_SCENARIO_NOT_DELETABLE` · 활성 시나리오 삭제 시도 |
 
 ---
@@ -633,7 +648,7 @@ DELETE /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}
 {
   "timestamp": "2026-09-05T10:23:11+09:00",
   "status": 404,
-  "code": "SCENARIO_NOT_FOUND",
+  "code": "RESOURCE_NOT_FOUND",
   "message": "시나리오를 찾을 수 없습니다.",
   "details": [],
   "requestId": "9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11"
@@ -685,6 +700,15 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}
 
 저장 또는 활성 계획의 카드·효과·실행 월·운영 유형을 새 DRAFT로 복제한다. 결과와 평가 이력은 복제하지 않는다.
 
+2026-09-19 구현 범위: `useLatestTwin`은 생략/false만 지원한다. true는 `400 VALIDATION_ERROR`로
+거절하며 묵시적으로 원본 Twin을 쓰지 않는다. 다른 DRAFT가 있으면 `409 SCENARIO_DRAFT_LIMIT_EXCEEDED`.
+기존 초안 교체는 프런트 확인→조건부 삭제→복제 순서다. 두 요청은 단일 트랜잭션이 아니므로
+삭제 후 복제 실패 시 기존 초안이 복구됐다고 표시하지 않는다. 복제 POST 응답이 유실되면
+자동 재전송하지 않으며 시뮬레이션 편집기의 현재 초안을 조회해 확인한다.
+
+복제 확인은 SAVED/ACTIVE 목록에 DRAFT가 나타날 것으로 가정하지 않는다. 원본 목록 재조회와
+새 SCN-03 전체 상세(효과·일정·정책·ETag·평가 없음)를 별도로 확인한 뒤 기존 편집기를 연다.
+
 ### 1. Request
 
 `POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/copy`
@@ -694,7 +718,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}
 | 필드 | 설명 | 타입 | 필수 |
 | --- | --- | --- | --- |
 | name | 복제본 이름 | string | X |
-| useLatestTwin | 최신 Twin으로 초안 기준을 바꿀지 | boolean | X(기본 false) |
+| useLatestTwin | 현재 구현은 원본 Twin 보존(false)만 지원. true는 400 거절 | boolean | X(기본 false) |
 
 ```json
 {
@@ -756,6 +780,7 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
 | 422 | ARCHIVED_COPY_NOT_ALLOWED | 정책상 복제할 수 없는 보관 계획 |
+| 409 | SCENARIO_DRAFT_LIMIT_EXCEEDED | 같은 사용자·사업장·매장에 기존 DRAFT가 있음 |
 
 ### 4. 프런트 처리
 

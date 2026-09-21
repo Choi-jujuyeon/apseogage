@@ -2,7 +2,6 @@ package com.ssafy.apseogage.financial.sync.application;
 
 import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
 import com.ssafy.apseogage.financial.integration.domain.NormalizedLoanAccount;
-import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
 import com.ssafy.apseogage.financial.sync.infrastructure.LoanAccountCollectionRepository;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -72,37 +71,33 @@ public class LoanAccountCollector {
 	}
 
 	/**
-	 * 부채 목록을 받아 적재한다.
-	 *
-	 * @param fetchedAt 제공자에게 <b>물어본</b> 시각. 반영한 시각이 아니다 — 늦게 도착한
-	 *     옛 조회를 거르려면 값의 나이가 기준이어야 한다
-	 * @throws com.ssafy.apseogage.financial.integration.domain.IntegrationException
-	 *     목록 조회 자체가 실패했을 때. 호출자가 Job 실패로 처리한다
+	 * 이미 성공적으로 조회한 전체 목록을 한 트랜잭션으로 반영한다.
+	 * 외부 조회는 호출자가 트랜잭션 밖에서 수행한다. fetchedAt은 조회 시작 시각이다.
+	 * 워커가 연 트랜잭션에 참여하여 실행 자격 확인과 함께 커밋된다.
 	 */
-	public Result collect(long businessId, long dataSourceId, FinancialAccountPort port,
-			ProviderCredential credential, Instant fetchedAt, Instant now) {
-
-		List<NormalizedLoanAccount> provided = port.fetchLoanAccounts(businessId, credential);
-
-		int upserted = 0;
-		for (NormalizedLoanAccount loan : provided) {
-			upserted += transaction.execute(status -> loans.upsert(
-					businessId, dataSourceId,
-					loan.externalLoanId(), loan.productName(), loan.outstandingBalance(),
-					loan.interestRate(), loan.repaymentAmount(), loan.repaymentDay(),
-					atStartOfDay(loan.nextRepaymentAt()), loan.repaymentType(),
-					atStartOfDay(loan.maturityAt()), fetchedAt, now));
-		}
-
-		Result result = Result.of(provided.size(), upserted);
+	public Result collect(long businessId, long dataSourceId, List<NormalizedLoanAccount> provided,
+			Instant fetchedAt, Instant now) {
+		Result result = transaction.execute(status -> {
+			if (loans.claimSnapshot(businessId, dataSourceId, fetchedAt) == 0) {
+				return Result.of(provided.size(), 0);
+			}
+			int upserted = 0;
+			for (NormalizedLoanAccount loan : provided) {
+				upserted += loans.upsert(businessId, dataSourceId,
+						loan.externalLoanId(), loan.productName(), loan.outstandingBalance(),
+						loan.interestRate(), loan.repaymentAmount(), loan.repaymentDay(),
+						atStartOfDay(loan.nextRepaymentAt()), loan.repaymentType(),
+						atStartOfDay(loan.maturityAt()), fetchedAt, now);
+			}
+			loans.deactivateMissing(businessId, dataSourceId, fetchedAt, now);
+			return Result.of(provided.size(), upserted);
+		});
 		if (result.fetched() == 0) {
-			// 실패가 아니다. 이 로그가 없으면 "안 돌았다" 와 구분이 안 된다.
 			log.info("부채 목록이 비어 있다 — 물어봤고 없다 businessId={} dataSourceId={}",
 					businessId, dataSourceId);
 		} else {
 			log.info("부채 수집 businessId={} dataSourceId={} 받음={} 반영={} 변화없음={}",
-					businessId, dataSourceId, result.fetched(), result.upserted(),
-					result.unchanged());
+					businessId, dataSourceId, result.fetched(), result.upserted(), result.unchanged());
 		}
 		return result;
 	}

@@ -207,9 +207,16 @@ public class GlobalExceptionHandler {
 	}
 
 	/**
-	 * 민감한 필드의 값은 응답에 담지 않는다.
+	 * 민감한 필드의 값은 응답에 담지 않는다 (NFR-008).
 	 *
 	 * <p>검증 실패 응답에 사용자가 보낸 값을 그대로 돌려주면 비밀번호가 로그·화면에 남는다.
+	 *
+	 * <p><b>이메일·연락처도 가린다</b> (BE-040-2). 거부된 값이라도 개인정보다 — 오류 응답은
+	 * <i>무엇이 틀렸는지</i> 알려주는 자리지 보낸 값을 되읽어 주는 자리가 아니다.
+	 *
+	 * <p>목록에 없어서 새는 쪽이 목록이 넓어서 과잉 마스킹되는 쪽보다 나쁘다. 실제로
+	 * {@code ci} 는 {@code precision} 같은 무관한 이름도 걸지만 그대로 둔다 — 좁히다가
+	 * 진짜 CI 필드를 놓치면 그것이 유출이다.
 	 */
 	private static Object masked(String field, Object value) {
 		if (field == null || value == null) {
@@ -220,6 +227,10 @@ public class GlobalExceptionHandler {
 				|| lower.contains("secret")
 				|| lower.contains("token")
 				|| lower.contains("account")
+				|| lower.contains("email")
+				|| lower.contains("phone")
+				|| lower.contains("mobile")
+				|| lower.contains("contact")
 				|| lower.contains("ci");
 		return sensitive ? "***" : value;
 	}

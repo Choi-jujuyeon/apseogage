@@ -45,6 +45,19 @@ import org.junit.jupiter.api.Test;
  */
 class DiagnosticsSummaryServiceTest {
 
+	@Test
+	void decimalSuffixMismatchDiscardsTextButKeepsMetrics() {
+		var data = payload();
+		data.put("netCashFlow", 50_000L);
+		DiagnosticsSummary result = service(data, ctx -> new GeneratedSummary(
+				"순현금흐름은 1.5만원입니다.", List.of(), List.of())).summarize(CONTEXT, MONTH);
+		assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+		assertThat(result.headline()).isNull();
+		assertThat(result.body()).isNull();
+		assertThat(result.metrics()).anySatisfy(metric ->
+				assertThat(metric.value()).isEqualByComparingTo("50000"));
+	}
+
 	private static final YearMonth MONTH = YearMonth.of(2026, 8);
 
 	private static final AiRequestContext CONTEXT = new AiRequestContext(

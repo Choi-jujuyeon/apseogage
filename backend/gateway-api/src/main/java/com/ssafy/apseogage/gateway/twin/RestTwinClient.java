@@ -173,9 +173,15 @@ public class RestTwinClient {
         for(JsonNode scheduled:array(node,"scheduledCashflows")) {
             money(scheduled,"amount");
             if(!scheduled.has("scheduledCashflowId") || !(scheduled.path("scheduledCashflowId").isNull()
-                || scheduled.path("scheduledCashflowId").asText("").matches("cfe_[0-9A-HJKMNP-TV-Z]{26}")))throw unavailable();
+                || validScheduledReference(scheduled.path("scheduledCashflowId").asText(""))))throw unavailable();
         }
         object(node,"dataRange");object(node,"confidence");object(node,"versions");
+    }
+    private static boolean validScheduledReference(String reference) {
+        if(reference.matches("cfe_[0-9A-HJKMNP-TV-Z]{26}"))return true;
+        if(!reference.matches("cfe_[0-9A-HJKMNP-TV-Z]{26}:[0-9]{4}-[0-9]{2}-[0-9]{2}"))return false;
+        try {java.time.LocalDate.parse(reference.substring(31));return true;}
+        catch(java.time.DateTimeException invalid){return false;}
     }
     private static void validateBaselineNode(JsonNode node,String include) {
         requireFrozenCommon(node);

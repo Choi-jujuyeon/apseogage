@@ -1,0 +1,258 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useSelectedBusiness } from '@/features/business'
+import { BankAccounts } from './BankAccounts'
+import { useSession } from '@/features/auth'
+
+const account = { accountId: 'opaque-account', bankName: '사업장은행', accountNumberMasked: '110-***-89', accountType: 'CHECKING', balance: 1234, connected: false }
+const av = 'av_01JAV8Q3M7XKPZ9WY2RTBCDEF0'
+const ds = 'ds_01JAV8Q3M7XKPZ9WY2RTBCDEF0'
+const job = 'job_01JAV8Q3M7XKPZ9WY2RTBCDEF0'
+const fetcher = vi.fn()
+const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+beforeEach(() => { useSelectedBusiness.getState().select('biz_one'); vi.stubGlobal('fetch', fetcher); fetcher.mockReset() })
+afterEach(() => { vi.unstubAllGlobals(); useSelectedBusiness.getState().clear() })
+
+it('pins a requested reconnect target even when the provider account is not marked connected', async () => {
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [{ dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'DISCONNECTED', accountNumberMasked: account.accountNumberMasked }] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INCREMENTAL_SYNC' })
+  })
+  render(<BankAccounts reconnectSourceId={ds} onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => (url as string).endsWith(`/data-sources/${ds}/reconnect`) && (init as RequestInit)?.method === "POST")).toBe(true))
+  expect(fetcher.mock.calls.some(([url, init]) => url.endsWith('/data-sources') && init?.method === 'POST')).toBe(false)
+})
+
+it('does not turn a missing reconnect target into a new account connection', async () => {
+  fetcher.mockImplementation(async (url: string) => url.includes('/bank-accounts?') ? ok({ accounts: [account] }) : ok({ sources: [] }))
+  render(<BankAccounts reconnectSourceId={ds} onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  expect(screen.getByRole('button', { name: /계좌 확인 시작/ })).toBeDisabled()
+  expect(screen.getByText(/재연결할 기존 계좌를 확인할 수 없어요/)).toBeInTheDocument()
+})
+
+it('does not create a new connection when the pinned reconnect target is CONNECTING', async () => {
+  fetcher.mockImplementation(async (url: string) => url.includes('/bank-accounts?') ? ok({ accounts: [account] }) : ok({ sources: [{ dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTING' }] }))
+  render(<BankAccounts reconnectSourceId={ds} onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  expect(screen.getByRole('button', { name: /계좌 확인 시작/ })).toBeDisabled()
+})
+
+it('drops bank verification state when the authenticated user changes', async () => {
+  const signIn = (userId: string) => useSession.getState().signIn({ accessToken: userId, refreshToken: 'refresh', user: { userId, nickname: '사장', email: null } }, false)
+  signIn('first')
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await screen.findByLabelText('인증번호')
+  act(() => signIn('second'))
+  await waitFor(() => expect(screen.queryByLabelText('인증번호')).not.toBeInTheDocument())
+  act(() => useSession.getState().clear())
+})
+
+it('discards a late verification receipt after a batched business A to B to A switch', async () => {
+  let resolve!: (value: Response) => void
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return new Promise<Response>(r => { resolve = r })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await waitFor(() => expect(resolve).toBeTypeOf('function'))
+  act(() => { useSelectedBusiness.getState().select('biz_two'); useSelectedBusiness.getState().select('biz_one') })
+  await act(async () => resolve(ok({ verificationId: av, status: 'PENDING', challengeHint: 'old receipt', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' })))
+  expect(screen.queryByLabelText('인증번호')).not.toBeInTheDocument()
+  expect(await screen.findByRole('checkbox', { name: /사업장은행/ })).not.toBeChecked()
+})
+
+it('resumes a grouped bank job using only the selected account result', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    const existing = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked }
+    if (url.endsWith('/data-sources')) return ok({ sources: [existing] })
+    if (url.endsWith(`/data-sources/${ds}`)) return ok({ ...existing, recentSyncJobs: [{ jobId: job, status: 'RUNNING' }] })
+    return ok({ jobId: job, requestedJobId: job, status: 'RUNNING', partial: true, processedCount: 103, sources: [
+      { dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 3 },
+      { dataSourceId: 'ds_other', status: 'RUNNING', partial: true, processedCount: 100 },
+    ] })
+  })
+  const done = vi.fn(); render(<BankAccounts onDone={done} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
+  await screen.findByText(/3건 수집 완료/)
+  fireEvent.click(screen.getByRole('button', { name: '연결한 계좌로 계속하기' }))
+  expect(done.mock.calls[0]![0][0]).toMatchObject({ dataSourceId: ds, partial: false, processedCount: 3 })
+})
+
+it('uses the public account → ownership → connect → sync flow and never continues on mere acceptance', async () => {
+  let finished = false
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [] })
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 숫자 4자리를 입력해 주세요.', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/data-sources')) return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201)
+    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, type: 'INITIAL_SYNC', status: 'QUEUED' }, 202)
+    return ok({ jobId: job, requestedJobId: job, status: finished ? 'SUCCEEDED' : 'RUNNING', partial: true, processedCount: 3, sources: [{ dataSourceId: ds, status: finished ? 'SUCCEEDED' : 'RUNNING', partial: true, processedCount: 3 }] })
+  })
+  const next = vi.fn()
+  render(<BankAccounts onDone={next} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  await screen.findByText(/수집 중/)
+  expect(next).not.toHaveBeenCalled()
+  finished = true
+  fireEvent.click(screen.getByRole('button', { name: '수집 상태 다시 확인' }))
+  await screen.findByText(/일부 기간만/)
+  fireEvent.click(screen.getByRole('button', { name: '연결한 계좌로 계속하기' }))
+  expect(next).toHaveBeenCalledOnce()
+  const urls = fetcher.mock.calls.map(call => call[0] as string)
+  expect(urls.every(url => url.startsWith('/api/v1/businesses/biz_one/'))).toBe(true)
+  expect(JSON.parse(fetcher.mock.calls.find(call => (call[0] as string).endsWith('/data-sources') && call[1]?.method === 'POST')![1].body)).toMatchObject({ ownershipVerificationId: av, adapterMode: 'REAL', provider: 'SSAFY_FINANCE' })
+})
+
+it('keeps the same key after an uncertain start failure and does not substitute sample accounts', async () => {
+  fetcher.mockResolvedValueOnce(ok({ accounts: [account] })).mockResolvedValueOnce(ok({ sources: [] })).mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce(ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 200))
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await screen.findByLabelText('인증번호')
+  expect(new Headers(fetcher.mock.calls[2]![1].headers).get('Idempotency-Key')).toBe(new Headers(fetcher.mock.calls[3]![1].headers).get('Idempotency-Key'))
+})
+
+it('shows lookup failure and retry without demo fallback', async () => {
+  fetcher.mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(ok({ sources: [] })).mockResolvedValueOnce(ok({ accounts: [] })).mockResolvedValueOnce(ok({ sources: [] }))
+  render(<BankAccounts onDone={vi.fn()} />)
+  await screen.findByRole('alert')
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /실시간 계좌 정보 받아오기/ }))
+  await screen.findByText('연결 가능한 계좌가 없어요.')
+})
+
+it('discards pending account responses when the selected business changes', async () => {
+  let resolve!: (r: Response) => void
+  fetcher.mockImplementationOnce(() => new Promise<Response>(r => { resolve = r })).mockResolvedValueOnce(ok({ sources: [] })).mockResolvedValueOnce(ok({ accounts: [] })).mockResolvedValueOnce(ok({ sources: [] }))
+  render(<BankAccounts onDone={vi.fn()} />)
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+  act(() => useSelectedBusiness.getState().select('biz_two'))
+  await screen.findByText('연결 가능한 계좌가 없어요.')
+  await act(async () => resolve(ok({ accounts: [account] })))
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(fetcher.mock.calls[2]![0]).toContain('/biz_two/')
+})
+
+it('explicitly selects an unmasked legacy source, reverifies, and retries the same reconnect after response loss and remount', async () => {
+  let reconnected = false
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [{ dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: reconnected ? 'CONNECTED' : 'FAILED', accountNumberMasked: null, collectedTo: '2026-09-17' }] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/reconnect')) {
+      if (!reconnected) { reconnected = true; throw new TypeError('response lost') }
+      return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INCREMENTAL_SYNC' })
+    }
+    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' }, 202)
+    return ok({ jobId: job, requestedJobId: job, status: 'RUNNING', partial: false, processedCount: 0, sources: [{ dataSourceId: ds, status: 'RUNNING', partial: false, processedCount: 0 }] })
+  })
+  const first = render(<BankAccounts onDone={vi.fn()} />)
+  const checkbox = await screen.findByRole('checkbox', { name: /사업장은행/ })
+  expect(checkbox).toBeEnabled()
+  fireEvent.click(checkbox)
+  expect(screen.getByRole('button', { name: /계좌 확인 시작/ })).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('이어갈 기존 계좌 연결'), { target: { value: ds } })
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  await screen.findByRole('alert')
+  first.unmount()
+  render(<BankAccounts onDone={vi.fn()} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: '확인한 계좌 연결' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: '확인한 계좌 연결' }))
+  await screen.findByText(/수집 중/)
+  const reconnects = fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/reconnect'))
+  expect(reconnects).toHaveLength(2)
+  expect(new Headers(reconnects[0]![1].headers).get('Idempotency-Key')).toBe(new Headers(reconnects[1]![1].headers).get('Idempotency-Key'))
+  expect(fetcher.mock.calls.some(c => (c[0] as string).endsWith('/data-sources') && c[1]?.method === 'POST')).toBe(false)
+  expect(JSON.parse(fetcher.mock.calls.find(c => (c[0] as string).endsWith('/sync-jobs'))![1].body).syncType).toBe('INCREMENTAL')
+})
+
+it('resumes an accepted existing job without another ownership deposit or sync intake', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked }
+    if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+    if (url.endsWith('/' + ds)) return ok({ ...source, recentSyncJobs: [{ jobId: job, status: 'QUEUED' }] })
+    return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 4, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 4 }] })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
+  await screen.findByRole('button', { name: '연결한 계좌로 계속하기' })
+  expect(fetcher.mock.calls.some(c => c[1]?.method === 'POST')).toBe(false)
+})
+
+it('allows correcting an explicitly wrong source after a definitive rejection without another deposit', async () => {
+  const other = 'ds_01JAV8Q3M7XKPZ9WY2RTBCDEF1'
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [ds, other].map(dataSourceId => ({ dataSourceId, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'FAILED', accountNumberMasked: null })) })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith(`/${ds}/reconnect`)) return ok({ code: 'BANK_ACCOUNT_NOT_VERIFIED', message: 'wrong source', requestId: 'req' }, 422)
+    return ok({ dataSourceId: other, status: 'CONNECTED', nextAction: 'START_INCREMENTAL_SYNC' })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.change(screen.getByLabelText('이어갈 기존 계좌 연결'), { target: { value: ds } })
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  await screen.findByRole('alert')
+  expect(screen.getByLabelText('이어갈 기존 계좌 연결')).toBeEnabled()
+  fireEvent.change(screen.getByLabelText('이어갈 기존 계좌 연결'), { target: { value: other } })
+  fireEvent.click(screen.getByRole('button', { name: '확인한 계좌 연결' }))
+  await waitFor(() => expect(fetcher.mock.calls.filter(c => (c[0] as string).endsWith("/reconnect"))).toHaveLength(2))
+  expect(fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/bank-account-verifications'))).toHaveLength(1)
+  const reconnects = fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/reconnect'))
+  expect(new Headers(reconnects[0]![1].headers).get('Idempotency-Key')).not.toBe(new Headers(reconnects[1]![1].headers).get('Idempotency-Key'))
+  expect(JSON.parse(reconnects[1]![1].body).ownershipVerificationId).toBe(av)
+})
+
+it('등록된 계좌 수집 상태 확인은 수집까지 바로 잇는다 — "다시 시도" 화면을 거치지 않는다', async () => {
+  const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked, collectedTo: '2026-09-20' }
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+    // 돌고 있는 Job 이 없다 — 예전에는 여기서 멈추고 사용자가 버튼을 한 번 더 눌러야 했다.
+    if (url.endsWith('/' + ds)) return ok({ ...source, recentSyncJobs: [] })
+    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' })
+    return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 4, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 4 }] })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
+
+  await screen.findByRole('button', { name: '연결한 계좌로 계속하기' })
+  expect(screen.queryByRole('button', { name: /수집 다시 시도/ })).not.toBeInTheDocument()
+  expect(screen.queryByText(/아직 가져오지 못했어요/)).not.toBeInTheDocument()
+})

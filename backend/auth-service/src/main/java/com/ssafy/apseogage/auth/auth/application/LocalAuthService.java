@@ -1,5 +1,7 @@
 package com.ssafy.apseogage.auth.auth.application;
 
+import com.ssafy.apseogage.auth.audit.application.AuditRecorder;
+import com.ssafy.apseogage.auth.audit.domain.AuditAction;
 import com.ssafy.apseogage.auth.auth.domain.AppUser;
 import com.ssafy.apseogage.auth.auth.domain.AuthIdentity;
 import com.ssafy.apseogage.auth.auth.domain.AuthProvider;
@@ -39,6 +41,7 @@ public class LocalAuthService {
 	private final IdentityVerificationService identityVerificationService;
 	private final UserIdentityService userIdentityService;
 	private final LoginAttemptLimiter loginAttemptLimiter;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
@@ -52,6 +55,7 @@ public class LocalAuthService {
 			IdentityVerificationService identityVerificationService,
 			UserIdentityService userIdentityService,
 			LoginAttemptLimiter loginAttemptLimiter,
+			AuditRecorder auditRecorder,
 			Clock clock) {
 		this.userRepository = userRepository;
 		this.identityRepository = identityRepository;
@@ -62,6 +66,7 @@ public class LocalAuthService {
 		this.identityVerificationService = identityVerificationService;
 		this.userIdentityService = userIdentityService;
 		this.loginAttemptLimiter = loginAttemptLimiter;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 		// 없는 이메일도 실제 Hash 비교를 한 번 수행해 계정 열거용 시간 차이를 줄인다.
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-never-used-2026!");
@@ -220,16 +225,37 @@ public class LocalAuthService {
 		boolean passwordMatches = passwordEncoder.matches(password == null ? "" : password, hashToCheck);
 		if (identity == null || !passwordMatches || !identity.isUsableLocalIdentity()) {
 			loginAttemptLimiter.recordFailure(normalizedEmail);
+			// 실패한 시도야말로 남아야 한다 — 무차별 대입은 실패 기록으로만 보인다.
+			// 별도 트랜잭션이라 아래 예외로 롤백돼도 기록은 남는다 (AuditRecorder).
+			auditRecorder.record(AuditAction.LOGIN_FAILED,
+					loginTarget(normalizedEmail), user == null ? null : user.internalId());
 			throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
 		}
 
 		loginAttemptLimiter.reset(normalizedEmail);
 		identity.recordLogin(clock.instant());
+		auditRecorder.record(
+				AuditAction.LOGIN_SUCCEEDED, user.publicId().value(), user.internalId());
 		return authenticated(user);
 	}
 
 	private AuthenticatedSession authenticated(AppUser user) {
 		return sessionService.open(user);
+	}
+
+	/**
+	 * 실패한 로그인 시도의 감사 대상 (BE-040-2).
+	 *
+	 * <p>성공과 달리 사용자를 특정하지 못할 수 있어 <b>마스킹한 로그인 식별자</b>를 쓴다 —
+	 * 같은 대상에 반복된 실패를 묶어 보려면 시도마다 같은 값이어야 한다. 원문을 넣지
+	 * 않는 이유는 감사 로그 자체가 유출 대상이 되지 않게 하기 위해서다 (NFR-008).
+	 *
+	 * <p>형식이 틀려 정규화조차 안 되는 값은 가릴 로컬부도 없다. 그런 시도도 있었다는
+	 * 사실은 남겨야 하므로 고정 문자열로 센다.
+	 */
+	private static String loginTarget(String normalizedEmail) {
+		String masked = EmailAddress.mask(normalizedEmail);
+		return masked == null ? "unknown" : masked;
 	}
 
 	private static String requireNickname(String nickname) {

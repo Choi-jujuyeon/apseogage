@@ -12,6 +12,27 @@ import {
 import type { Candidate, CandidatePage, Decision, ReviewBinding, SaveResult, Status } from './model'
 import './review.css'
 import { failureMessage } from './failure'
+import { transactionReviewApi } from '@/features/transaction-review/api'
+import { ClassifyDialog } from '@/features/transaction-review/ClassifyDialog'
+import type { Transaction } from '@/features/transaction-review/model'
+
+function aiSuggestionLabel(candidate: Candidate): string {
+  if (
+    candidate.status !== 'DETECTED' ||
+    candidate.confirmedCategory != null ||
+    candidate.classificationSource !== 'AI_INTERPRETED'
+  )
+    return ''
+  const confidence = candidate.categoryConfidence
+  const score =
+    typeof confidence === 'number' &&
+    Number.isFinite(confidence) &&
+    confidence >= 0 &&
+    confidence <= 1
+      ? ` · 분류 신뢰도 ${Math.round(confidence * 100)}%`
+      : ''
+  return `AI 제안${score} · 사용자 확인 필요 · `
+}
 
 export function RecurringReview({
   binding,
@@ -51,6 +72,8 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
   const [status, setStatus] = useState<Status | ''>('DETECTED')
   const [selected, setSelected] = useState<string[]>([])
   const [editing, setEditing] = useState<Candidate | null>(null)
+  const [evidenceEditing, setEvidenceEditing] = useState<Transaction | null>(null)
+  const [evidenceLoading, setEvidenceLoading] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -60,10 +83,16 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
   const pending = useRef(false)
   const saved = useRef(false)
   const bulkAttempt = useRef<{ signature: string; key: string } | null>(null)
+  const evidencePending = useRef(false)
+  const evidenceRequest = useRef(0)
+  const evidenceAbort = useRef<AbortController | null>(null)
   useEffect(() => {
     active.current = true
     return () => {
       active.current = false
+      evidenceRequest.current += 1
+      evidencePending.current = false
+      evidenceAbort.current?.abort()
     }
   }, [])
   useEffect(() => {
@@ -75,6 +104,8 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
         if (current) {
           setData(result)
           saved.current = false
+          if (page > 0 && page >= result.page.totalPages)
+            setPage(Math.max(0, result.page.totalPages - 1))
         }
       })
       .catch((err) => {
@@ -131,6 +162,16 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
   function bulk(target: 'CONFIRMED' | 'EXCLUDED') {
     const ids = [...selected].sort()
     if (!ids.length || ids.length > 100) return
+    if (
+      target === 'CONFIRMED' &&
+      data?.content.some(
+        (candidate) =>
+          ids.includes(candidate.candidateId) && candidate.reviewReason === 'EVIDENCE_CHANGED',
+      )
+    ) {
+      setNotice('근거가 변경된 후보는 개별 근거를 다시 확인한 뒤 처리해 주세요.')
+      return
+    }
     const signature = JSON.stringify([ids, target])
     if (bulkAttempt.current?.signature !== signature)
       bulkAttempt.current = { signature, key: crypto.randomUUID() }
@@ -146,6 +187,69 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
       (r) => (r as SaveResult & { message: string }).message,
     )
   }
+  function editEvidence(eventId: string) {
+    if (evidencePending.current) return
+    evidencePending.current = true
+    const request = ++evidenceRequest.current
+    const abort = new AbortController()
+    evidenceAbort.current?.abort()
+    evidenceAbort.current = abort
+    setEditing(null)
+    setEvidenceEditing(null)
+    setEvidenceLoading(eventId)
+    setError('')
+    void transactionReviewApi
+      .exact(scope, eventId, abort.signal)
+      .then((transaction) => {
+        if (active.current && request === evidenceRequest.current)
+          setEvidenceEditing(transaction)
+      })
+      .catch((err) => {
+        if (active.current && request === evidenceRequest.current && !abort.signal.aborted)
+          setError(failureMessage(err))
+      })
+      .finally(() => {
+        if (request === evidenceRequest.current) {
+          evidencePending.current = false
+          if (active.current) setEvidenceLoading(null)
+        }
+      })
+  }
+  function editCandidate(candidate: Candidate) {
+    if (evidencePending.current || evidenceEditing) return
+    setEditing(candidate)
+  }
+  function refreshAfterTransactionSave(message: string) {
+    setEditing(null)
+    setEvidenceEditing(null)
+    setNotice(message)
+    saved.current = true
+    resetList()
+    setAttempt((value) => value + 1)
+  }
+  async function reconcileUncertainTransaction(eventId: string) {
+    setEvidenceEditing(null)
+    setNotice(
+      '저장 응답을 확인하지 못해 자동 재전송하지 않았습니다. 거래 상태와 후보 목록을 다시 확인합니다.',
+    )
+    resetList()
+    setAttempt((value) => value + 1)
+    try {
+      await transactionReviewApi.exact(scope, eventId)
+      if (active.current)
+        setNotice(
+          '저장 응답은 불확실하지만 실제 거래 상태를 다시 확인했습니다. 후보 목록을 확인해 주세요.',
+        )
+    } catch (err) {
+      if (active.current)
+        setError(`저장 응답 이후 실제 거래를 다시 확인하지 못했습니다. ${failureMessage(err)}`)
+    }
+  }
+  const selectedHasEvidenceChanged =
+    data?.content.some(
+      (candidate) =>
+        selected.includes(candidate.candidateId) && candidate.reviewReason === 'EVIDENCE_CHANGED',
+    ) ?? false
   return (
     <>
       <p className="rr-notice">
@@ -189,7 +293,10 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
         <>
           <div className="rr-actions">
             <span>{selected.length}건 선택</span>
-            <button disabled={busy || !selected.length} onClick={() => bulk('CONFIRMED')}>
+            <button
+              disabled={busy || !selected.length || selectedHasEvidenceChanged}
+              onClick={() => bulk('CONFIRMED')}
+            >
               선택 후보 확인
             </button>
             <button disabled={busy || !selected.length} onClick={() => bulk('EXCLUDED')}>
@@ -222,8 +329,13 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
                   {(candidate.confirmedAmount ?? candidate.averageAmount).toLocaleString('ko-KR')}원
                 </b>
                 <button
-                  disabled={busy || candidate.status !== 'DETECTED'}
-                  onClick={() => setEditing(candidate)}
+                  disabled={
+                    busy ||
+                    evidenceLoading != null ||
+                    evidenceEditing != null ||
+                    candidate.status !== 'DETECTED'
+                  }
+                  onClick={() => editCandidate(candidate)}
                 >
                   확인·수정
                 </button>
@@ -235,6 +347,7 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
                 </p>
               )}
               <p>
+                {aiSuggestionLabel(candidate)}
                 {candidate.categoryReason ?? '분류 근거가 제공되지 않았습니다.'} {candidate.note}
               </p>
               <details>
@@ -245,9 +358,20 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
                 </p>
                 {candidate.evidenceTransactions.map((t) => (
                   <p key={t.transactionId}>
-                    {t.occurredAt} · {t.amount.toLocaleString('ko-KR')}원
+                    {t.occurredAt} · {t.amount.toLocaleString('ko-KR')}원{' '}
+                    <button
+                      type="button"
+                      disabled={busy || evidenceLoading != null}
+                      aria-label={`근거 거래 수정 ${t.occurredAt} ${t.amount.toLocaleString('ko-KR')}원`}
+                      onClick={() => editEvidence(t.transactionId)}
+                    >
+                      {evidenceLoading === t.transactionId ? '거래 확인 중' : '근거 거래 수정'}
+                    </button>
                   </p>
                 ))}
+                {!candidate.evidenceTransactions.length && (
+                  <p>수정할 수 있는 근거 거래가 없습니다.</p>
+                )}
               </details>
             </article>
           ))}
@@ -289,6 +413,17 @@ function Connected({ binding: { scope, api } }: { binding: ReviewBinding }) {
               () => '후보 결정을 저장했습니다.',
             )
           }
+          onEditEvidence={editEvidence}
+        />
+      )}
+      {evidenceEditing && (
+        <ClassifyDialog
+          key={`${scope.contextKey}:${scope.businessId}:${scope.storeId}:${evidenceEditing.eventId}`}
+          scope={scope}
+          row={evidenceEditing}
+          onClose={() => setEvidenceEditing(null)}
+          onUncertain={reconcileUncertainTransaction}
+          onSaved={refreshAfterTransactionSave}
         />
       )}
     </>
@@ -300,12 +435,14 @@ function CandidateDialog({
   error,
   onClose,
   onSave,
+  onEditEvidence,
 }: {
   candidate: Candidate
   busy: boolean
   error: string
   onClose: () => void
   onSave: (d: Decision) => void
+  onEditEvidence: (eventId: string) => void
 }) {
   const opener = useRef(
     document.activeElement instanceof HTMLElement ? document.activeElement : null,
@@ -348,6 +485,25 @@ function CandidateDialog({
             ×
           </Dialog.Close>
           <p>{candidate.counterparty ?? '거래처 정보 없음'}</p>
+          {candidate.evidenceTransactions.length ? (
+            <div>
+              <p>근거 거래</p>
+              {candidate.evidenceTransactions.map((transaction) => (
+                <button
+                  type="button"
+                  key={transaction.transactionId}
+                  disabled={busy}
+                  aria-label={`근거 거래 수정 ${transaction.occurredAt} ${transaction.amount.toLocaleString('ko-KR')}원`}
+                  onClick={() => onEditEvidence(transaction.transactionId)}
+                >
+                  근거 거래 수정 · {transaction.occurredAt} ·{' '}
+                  {transaction.amount.toLocaleString('ko-KR')}원
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>수정할 수 있는 근거 거래가 없습니다.</p>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -398,7 +554,7 @@ function CandidateDialog({
               </div>
             </fieldset>
           </form>
-          <p>이번 거래만 변경·같은 거래처 모두 변경·일회성 확정은 아직 연결되지 않았습니다.</p>
+          <p>반복 후보 결정과 근거 거래 수정은 서로 별도로 저장됩니다.</p>
           {busy && <p role="status">저장 중입니다.</p>}
         </Dialog.Content>
       </Dialog.Portal>

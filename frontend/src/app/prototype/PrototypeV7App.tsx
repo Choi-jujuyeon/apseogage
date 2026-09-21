@@ -66,6 +66,8 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     const canCreate = !live || readiness.simulationReady;
     /* 나비효과 비율의 분모를 기본 예상에서 넣는다. 화면이 스스로 만들지 않는다 (BR-034).
        없으면 null 을 넣어 미제공으로 떨어뜨린다 — 이전 매장의 분모가 남으면 안 된다. */
+    /* 유형 정하기 화면의 '그 달 예상 매출' 도 같은 기준에서 나온다. 12개월이 다 확인되지
+       않으면 null 이고, 화면은 그때 금액 대신 미제공을 보여준다 (S15P21A308-459). */
     React.useEffect(() => {
       prototypeWindow.setRippleBasis(readiness.data?.baseline ?? null);
     }, [readiness.data]);
@@ -130,7 +132,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
       onAlerts: () => setView('first-anomaly'),
       onMypage: () => setView('mypage'),
       nav: NAV_OF[view],
-      onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? SUB_HOME.run : 'aichat'),
+      onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? (live ? 'dash-plan' : SUB_HOME.run) : 'aichat'),
       subnav: isSim ? [['시뮬레이션 돌려보기', 'run'], ['결과 분석', 'result'], ['시뮬레이션 히스토리', 'saved']] : null,
       subValue: isSim ? SIM_SUB[view] : null,
       onSub: k => setView(SUB_HOME[k])
@@ -154,11 +156,11 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     if (view === 'reset-new') return <prototypeWindow.ResetScreen stage="new" onStage={k => setView('reset-' + k)} onClose={() => setView('login')} />;
     /* FE-023 — 이메일 가입은 폼 안에서 본인인증을 마친다 (AUTH-15·16). 소셜 첫 로그인은 #verify 다 —
        그 버튼 연결은 FE-001-2 다 */
-    if (view === 'signup') return <prototypeWindow.SignupScreen socialNotice={socialNotice} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
-    if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('business')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
-    /* FE-001-3 — 연결할 가게를 먼저 정한다. 가게가 없으면 그 뒤 '연결 안내'가 성립하지 않는다 */
-    if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('guide')} />;
-    if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} onSkip={() => setView('connect')} />;
+    if (view === 'signup') return <prototypeWindow.SignupScreen socialNotice={socialNotice} onNext={() => setView('guide')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    if (view === 'verify' || view === 'verify-login') return <prototypeWindow.VerifyScreen returning={view === 'verify-login'} onNext={() => setView('guide')} onLogin={() => setView('login')} onReset={() => setView('reset')} />;
+    /* 무엇을 해주는 서비스인지 먼저 보여주고(guide), 그다음 가게를 정하고(business), 자료를 연결한다(connect) */
+    if (view === 'business') return <prototypeWindow.BusinessOnboard onNext={() => setView('connect')} />;
+    if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
       live={live} stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
@@ -200,7 +202,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} />
       },
       'dash-plan': {
-        render: () => live ? <TwinPlanDashboard onCreate={requestNew} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={readiness.simulationReady} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.
@@ -282,7 +284,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     };
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} baseline={readiness.data?.baseline} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}

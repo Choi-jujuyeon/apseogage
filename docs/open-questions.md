@@ -2268,7 +2268,7 @@ manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 �
 
 ## OQ-057 — 유형·배치 화면의 월말 보유 목표가 아직 하드코딩 샘플 매출로 돈다
 
-**상태**: `OPEN` (2026-09-17 제기, `FE-013` / `S15P21A308-306` — 박상은). 두 화면이 서로 다른 담당이라 **후속 이슈 하나로 함께** 처리할 대상이다.
+**상태**: `부분 RESOLVED` (2026-09-17 제기 · 2026-09-18 유형 화면 해결, `S15P21A308-459` — 박상은). **`diagnostics` 의 `FirstDashboard` 만 남았고 담당이 다르다** — 아래 §진행 참조.
 
 **관련 요구사항**: `FR-SCN-027`(지키기형은 **기본 예상 월매출** × 확인한 비율을 월말 현금 보유 목표로 사용한다), `BR-046`(월말 보유 목표 = max(사업장 최소 유지 희망 잔액, **기본 예상 해당 월 매출** × 확인한 비율)), `docs/FRONTEND_PROTOTYPE_CONTRACT.md` 공통 인수 기준 2·3.
 
@@ -2293,6 +2293,29 @@ manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 �
 3. **`BR-046` 의 `최소 유지 희망 잔액` 항.** 지금 두 화면 어디에도 없다. 목표가 `max(희망 잔액, 매출×비율)` 이므로 실제 연결 시 함께 들어와야 한다.
 
 **추천**: `SimType` · `SimPlace` · (가능하면 `diagnostics`) 의 `SALES_M` 읽기를 **한 후속 이슈**에서 제거한다. 301 이 만든 `readRippleBasis` 를 그대로 쓰고 새 주입 경로를 만들지 않는다.
+
+## 진행 (2026-09-18)
+
+**`SimPlace` — 해결.** `S15P21A308-306` 후속 작업(`fe-scenario-execution-integration`)이
+`live={{ monthly, goals }}` 로 실제 목표선에 연결했다. `TGT` 가 `goals[].targetBalance` 에서 나온다.
+
+**`SimType` — 해결** (`S15P21A308-459`). 같은 작업이 라이브 경로에서 `SALES_M` 을 끊었지만
+(`live ? [] : SALES_M`) 실제 매출을 잇지는 않아 **설명 없는 빈 차트에 범례만 남아 있었다.**
+이번에 `readRippleBasis` 에 `baselineRevenueManWon()` 을 더해 기본 예상 매출을 읽고,
+`PrototypeV7App → LiveScenarioEditor → SimType` 으로 내려보냈다. 12개월이 다 확인되지 않으면
+`null` 이고 화면은 금액 대신 사유를 표시한다. **새 주입 경로를 만들지 않았다.**
+
+> 이 OQ 가 "두 화면을 함께 고쳐야 한다" 고 한 이유는 한쪽만 실데이터가 되면 금액이 어긋나기
+> 때문이었다. `SimPlace` 가 먼저 연결되면서 그 전제가 사라져 유형 화면만 따로 고쳤다.
+
+**남은 것 — `diagnostics.tsx:407` `FirstDashboard`.** `live` 여부와 무관하게 `SALES_M` 과
+하드코딩 `SPEND` 를 쓴다. 같은 파일의 `MonthDetail` 은 `live` 가드가 있어 `자료 부족` 을
+표시하는데 `FirstDashboard` 에는 없다. `PrototypeV7App` 이 `#first` · `#first-flow` ·
+`#first-anomaly` 에 모두 `live={live}` 를 넘기므로 연결된 계정에서도 고정 숫자가 보인다.
+**FE-005 / FE-008 소유이며 별건으로 넘긴다.**
+
+**관련 Spec**: `docs/specs/2026-09-18-simtype-baseline-revenue-459.md` ·
+`docs/verification/2026-09-18-simtype-baseline-revenue-459.md`
 
 **반영해야 할 곳(결정 시)**: `frontend/src/pages/ui/simulation.tsx`(`SimType`·`SimPlace`), `frontend/src/pages/ui/simulation-result.tsx`(`SALES_M` 정의), `frontend/src/pages/ui/diagnostics.tsx`, `docs/FRONTEND_PROTOTYPE_CONTRACT.md` FE-010·FE-013 행.
 

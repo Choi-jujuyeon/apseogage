@@ -42,7 +42,7 @@ class OperatingProfileUserContextTest {
     }
 
     private List<CardSnapshot> cards() {
-        return List.of(CardSnapshot.builder().cardId("card_test").scheduleMode("AUTO_PLACED").locked(false)
+        return List.of(CardSnapshot.builder().cardId("card_test").scheduleMode("AUTO_PLACED").locked(false).enabled(true)
                 .allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2026, 10), null))).build());
     }
 

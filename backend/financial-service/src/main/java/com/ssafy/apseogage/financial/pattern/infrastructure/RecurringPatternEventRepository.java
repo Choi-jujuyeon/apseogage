@@ -16,4 +16,6 @@ public interface RecurringPatternEventRepository
 	 */
 	List<RecurringPatternEventEntity> findByRecurringPatternIdOrderByCashFlowEventIdAsc(
 			long recurringPatternId);
+
+	void deleteByRecurringPatternId(long recurringPatternId);
 }

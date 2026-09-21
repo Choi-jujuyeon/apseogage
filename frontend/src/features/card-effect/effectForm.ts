@@ -52,24 +52,40 @@ export interface RippleSideInput {
  *
  * <p>`pct` 만으로 만들면 카드를 타임라인에서 옮겨 적용 구간이 달라져도 지문이 그대로라
  * 확정이 살아남는다. 그래서 해결된 구간까지 넣는다.
+ *
+ * <h2>왜 기준 실행 월까지 넣는가 (`S15P21A308-462`)</h2>
+ * 구간만으로는 **사장님이 시작·종료 달을 직접 고른 경우**를 놓친다. 그때 `from`·`to` 는
+ * 달력상의 절대 월에 고정되므로 카드를 옮겨도 그대로다 — 지문이 계속 맞아 확정이 살아남는다.
+ * 그런데 계약의 `startOffsetMonths` 는 `from − 기준 실행 월`이라 카드가 움직인 만큼 **조용히
+ * 달라진다**. 화면은 사장님이 고른 달을 그리는데 계약은 다른 상대 기간을 말하게 된다.
+ *
+ * <p>그래서 지문에 기준 실행 월을 함께 담는다. 카드를 옮기면 구간이 그대로여도 지문이 어긋나
+ * 확정이 풀리고, 사장님이 바뀐 기간을 다시 확인할 때까지 효과가 계약에 실리지 않는다.
+ * 새 상태를 만들지 않고 **이미 있던 자동 해제 장치의 구멍을 막는** 것이다 (선택안 B).
+ * 되돌리기로 카드가 원래 자리에 오면 지문이 다시 맞아 확정이 되살아난다 — 값 비교라
+ * 이동 이력과 무관하게 결정적이다.
+ *
+ * @param anchorMonth 기준 실행 월 index (첫 회차 시작). 확인하지 못했으면 `null`
  */
 export const rippleFingerprint = (
+	anchorMonth: number | null,
 	pct: number | null,
 	from: number | null,
 	to: number | null,
-): string => JSON.stringify([pct, from, to])
+): string => JSON.stringify([anchorMonth, pct, from, to])
 
 /**
- * 저장된 지문이 지금 값·구간과 같은가.
+ * 저장된 지문이 지금 값·구간·기준 실행 월과 같은가.
  *
  * @param mark 확정 시점에 저장한 지문. 저장된 옛 초안에는 없으며 그때는 미확정이다
  */
 export const isRippleConfirmed = (
 	mark: string | null | undefined,
+	anchorMonth: number | null,
 	pct: number | null,
 	from: number | null,
 	to: number | null,
-): boolean => !!mark && mark === rippleFingerprint(pct, from, to)
+): boolean => !!mark && mark === rippleFingerprint(anchorMonth, pct, from, to)
 
 export interface RippleCardInput {
 	on: boolean

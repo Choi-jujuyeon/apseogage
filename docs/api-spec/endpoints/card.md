@@ -863,12 +863,14 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 **2026-09-21 결정(Spec `2026-09-18-optimization-search-capacity`) — 분기는 `N`이 아니라 `autoPlace`다.**
 
+비활성 카드(`enabled=false`, CARD-03 `INACTIVE`)는 `autoPlace=false` 정책 평가, 탐색공간 `N`, 동기/비동기 후보 평가와 축소 입력에서 제외한다(FR-SCN-009). 카드 효과·일정 저장값은 보존한다. 기준월 카드의 현금 반영일은 [공통 계산 정책 §2](../../FINANCIAL_SIMULATION_POLICY.md#2-범위와-용어)를 따른다.
+
 | 조건 | 응답 | 처리 |
 | --- | --- | --- |
 | `autoPlace=false` | `200 OK` + 결과 | 탐색 없이 **현재 배치 그대로** 평가. Twin 조회 1회 + 12개월 투영 1회 |
 | `autoPlace=true` | `202 Accepted` + `jobId` | **탐색공간 `N`과 무관하게** Job 접수. Worker가 필요하면 줄인 뒤 전수 탐색한다 |
 
-`202` 경로는 `jobType=OPTIMIZATION`이며 접수·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. 완료 후 결과는 [OPT-02](opt.md)로 조회하며, **`200`과 `OPT-02`의 응답 필드 집합은 동일하다** — 프론트는 응답 코드로만 분기한다.
+`202` 경로는 `jobType=OPTIMIZATION`이며 접수·멱등성·진행 정보(`unit=CANDIDATE`)·취소는 [Simulation Job 상세 계약](../simulation-job-contract.md)을 따른다. 완료 후 결과는 [OPT-02](opt.md)로 조회하며, **동기 `200`은 Preview 객체, OPT-02는 후보 목록 객체다** (2026-09-19 FE-010 사용자 승인 정정). 프론트는 `jobId` 존재로 재사용 `200`도 Job으로 구분하고, 동기 `optimizationId` 또는 완료 Job의 `resultRef`로 OPT-02를 조회해 후보별 승인 자료를 얻는다.
 
 > **이전 계약(2026-09-14 BE-033)에서 바뀐 것.** 예전에는 `N ≤ N_TARGET`(200)이면 요청 스레드가 그 자리에서 전수 탐색해 동기 `200`을 돌려줬다. 그 경로는 응답 전에 `jobId`가 없어 **취소 버튼을 달 수 없었고**(`FR-JOB-008` 미충족), 그러면서도 `simulation_job`을 최대 60초 `RUNNING`으로 붙잡아 같은 사업장의 다른 Job을 막았다. Track A도 어차피 `simulation_job` 행을 만들고 있었으므로 **그 `jobId`를 사용자에게 돌려주는 쪽으로 통일**했다. `N_TARGET`·`sync-timeout-seconds` 설정은 제거됐다.
 
@@ -1077,6 +1079,12 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 - [ ] `searchEvidence`의 `generatedCandidates`·`evaluatedCandidates`·`rejectedByConstraint`가 응답에 있다(FR-OPT-002).
 
 ---
+
+### 2026-09-19 FE-010 승인 흐름 보완
+
+추천 조회는 초안을 변경하지 않는다. OPT-02의 `plans[].approval`에 고정된 `source`·`operatingPolicy`·`moves`를 사용자가 확인한 뒤 CARD-07로 제출한다. `expectedScenarioVersion`은 해당 source의 scenarioVersion이다. 현재 초안/Twin과 충돌하면 409이며 새 값을 추정하여 재제출하지 않는다.
+
+AUTO_PLACED의 허용 월은 사용자 명시 선택이다. 반복 회차의 전체 executionMonths·회차 간격·기간을 계산과 승인에서 동일하게 사용한다. 기존 결과 중 요청 정책/전체 회차 계산 근거가 보존되지 않은 결과는 approval이 없으며 표시만 가능하다.
 
 ## [CARD-07] 타임라인 실행 월 편집
 

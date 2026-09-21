@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '@/shared/api'
 import { scenarioEditorApi, type EditorScenario } from './scenarioEditorApi'
 import type { DraftScope } from './scenarioDraftStore'
 
@@ -32,6 +33,8 @@ export function useLiveScenario(
     enabled: active && !!scope,
     retry: false,
     staleTime: 0,
+    // A background focus refresh must not remount an editor with unsaved input.
+    refetchOnWindowFocus: false,
   })
   useEffect(
     () => () => {
@@ -99,7 +102,21 @@ export function useLiveScenario(
     discard: async (confirmed: boolean) => {
       if (!confirmed || !draft || !scope) return false
       return execute(async (signal) => {
-        await scenarioEditorApi.discard(scope, draft.scenarioId, signal)
+        try {
+          await scenarioEditorApi.discard(scope, draft.scenarioId, signal, draft.etag)
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.body.code === 'VERSION_CONFLICT' &&
+            current.current === identity &&
+            !signal.aborted
+          ) {
+            // Re-read the draft; a saved plan in another tab must never be retried as a deletion.
+            await query.refetch()
+          }
+          throw error
+        }
         if (current.current === identity) creation.current = null
         return null
       })

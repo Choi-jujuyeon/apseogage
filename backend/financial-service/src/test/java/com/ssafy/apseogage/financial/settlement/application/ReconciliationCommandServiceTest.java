@@ -68,6 +68,9 @@ class ReconciliationCommandServiceTest {
 	private SettlementMatchWriter automaticWriter;
 
 	@Autowired
+	private com.ssafy.apseogage.financial.twin.infrastructure.TwinCoverageReader coverage;
+
+	@Autowired
 	private com.ssafy.apseogage.financial.settlement.infrastructure.SettlementQueryReader reader;
 
 	@Test
@@ -348,12 +351,15 @@ class ReconciliationCommandServiceTest {
 		Fixture f = fixture(97_500L, 100_000L, expectedOn, 97_500L);
 		var linked = command.link(BUSINESS, STORE, f.expectedEventId, f.depositEventId,
 				null, ACTOR, "r1");
+		var scope = new com.ssafy.apseogage.financial.twin.domain.TwinScope(BUSINESS, STORE);
+		assertThat(coverage.read(scope).unmatchedSettlementCount()).isZero();
 
 		command.unlink(BUSINESS, STORE, linked.reconciliationId(), ACTOR, "r2");
 
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.settlement_match"
 				+ " WHERE business_id = ?", Integer.class, BUSINESS)).isZero();
 		assertThat(status(f.expectationId)).isEqualTo("UNMATCHED");
+		assertThat(coverage.read(scope).unmatchedSettlementCount()).isEqualTo(1);
 	}
 
 	@Test

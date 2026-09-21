@@ -1,6 +1,7 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { DataSourceGroup } from '@/features/data-sources/DataSourceGroup'
 import { PrototypeAiChat } from '@/features/ai-chat'
 import { BusinessReserveEditor } from '@/features/business/BusinessReserveEditor'
@@ -25,12 +26,17 @@ const LFASSET = A;
  * `docs/FRONTEND_PROTOTYPE_CONTRACT.md` §10 — 구획은 원래 위치에 남기고, 미연동 버튼은
  * 비활성 사유를 표시하며 저장 성공을 가장하지 않는다.
  */
-const NOT_WIRED = {
-
-  alert: '유형별 설정과 임계값 편집은 아직 지원하지 않아요.',
-  archive: '자료 내려받기와 기록 보기를 준비하고 있어요.',
-  member: '함께 쓰는 사람 관리를 준비하고 있어요.',
-};
+const ALERT_TYPE_OPTIONS = [
+  ['SCENARIO_RISK_CHANGED', '계획의 위험이 커졌을 때'],
+  ['SCENARIO_SAFETY_MARGIN_DROPPED', '현금이 부족해질 것 같을 때'],
+  ['SALES_DROP', '매출이 평소보다 줄었을 때'],
+  ['MATERIAL_COST_RATIO_SPIKE', '원재료비 비중이 늘었을 때'],
+  ['SETTLEMENT_DELAY', '정산금이 늦게 들어올 때'],
+  ['SETTLEMENT_AMOUNT_MISMATCH', '정산 금액이 맞지 않을 때'],
+  ['RECURRING_COST_CHANGED', '반복 지출이 달라졌을 때'],
+  ['LARGE_EXPENSE', '큰 지출이 갑자기 생길 때'],
+  ['FORECAST_DEVIATION', '예상과 다른 흐름이 생겼을 때'],
+];
 (function () {
   const { Panel, Button, Badge, StatCard, LineChart, InsightItem, TipBox, Input, IconButton, Tabs } = prototypeWindow.DS;
   const A = n => LFASSET(n);
@@ -945,11 +951,20 @@ const NOT_WIRED = {
   prototypeWindow.AiChat = PrototypeAiChat;
 
   prototypeWindow.MyPage = function MyPage({ onBack, onAlerts, onLogout, onAddBusiness }) {
+    const connectionCache = useQueryClient();
+    const [connection, setConnection] = React.useState(null);
+    const [connectionNotice, setConnectionNotice] = React.useState('');
+    const sessionToken = useSession(s => s.accessToken);
     const notificationSettings = useAlertPreferences();
     const changeConsent = (field) => {
       const saved = notificationSettings.query.data;
       if (!saved || notificationSettings.save.isPending) return;
       notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: saved.inAppAlertEnabled, [field]: !saved[field] });
+    };
+    const changeType = (type) => {
+      const saved = notificationSettings.query.data;
+      if (typeof saved?.typeSettings?.[type] !== 'boolean' || notificationSettings.save.isPending) return;
+      notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: saved.inAppAlertEnabled, typeSettings: { [type]: !saved.typeSettings[type] } });
     };
     const [tab, setTab] = React.useState('연결');
     /* AUTH-07 — 서버 응답과 무관하게 메모리 세션을 지우고 로그인 화면으로 보낸다 */
@@ -970,6 +985,22 @@ const NOT_WIRED = {
     const selectedId = useSelectedBusiness(s => s.businessId);
     const selectShop = useSelectedBusiness(s => s.select);
     const current = (shops || []).find(b => b.businessId === selectedId) || null;
+    const manageConnection = (stage, sourceId) => {
+      if (current && !businesses.isError && sessionToken) setConnection({ stage, sourceId, businessId: selectedId, userId: me?.userId, token: sessionToken });
+    };
+    const closeConnection = (notice) => {
+      setConnection(null);
+      setConnectionNotice(typeof notice === 'string' ? notice : '');
+      void connectionCache.invalidateQueries({ queryKey: ['data-sources', me?.userId, selectedId] });
+      void connectionCache.invalidateQueries({ queryKey: ['data-source', me?.userId, selectedId] });
+    };
+    React.useEffect(() => { setConnection(null); setConnectionNotice(''); }, [selectedId, me?.userId, sessionToken]);
+    React.useEffect(() => {
+      const clear = () => { setConnection(null); setConnectionNotice(''); };
+      const business = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) clear(); });
+      const session = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || !next.accessToken) clear(); });
+      return () => { business(); session(); };
+    }, []);
     /* 업종·최소 유지 잔액은 목록에 없다 — 선택한 사업장만 BIZ-02 로 읽는다 */
     const detail = useBusinessDetail(current ? selectedId : null);
     const industry = (INDUSTRY_LABELS.find(i => i.value === detail.data?.industry) || {}).label || null;
@@ -1017,7 +1048,7 @@ const NOT_WIRED = {
       </span>
     );
 
-    /** MVP 우선순위가 Medium 인 줄에 붙인다 (FR-ALERT-008·009) */
+    /** MVP 우선순위가 Medium 인 채널에 붙인다 (FR-ALERT-009) */
     const MediumBadge = () => (
       <span style={{
         flex: '0 0 auto', padding: '2px 6px', border: '1px solid var(--line-strong)',
@@ -1061,7 +1092,12 @@ const NOT_WIRED = {
     );
 
     /* 승인된 두 수신 동의만 서버 응답으로 표시한다. */
-    const Toggle = ({ label, note, reason, badge, field }) => (
+    const Toggle = ({ label, note, reason, badge, field, type }) => {
+      const saved = notificationSettings.query.data;
+      const supported = !!field || typeof saved?.typeSettings?.[type] === 'boolean';
+      const checked = field ? !!saved?.[field] : saved?.typeSettings?.[type] === true;
+      const enabled = supported && notificationSettings.query.isSuccess && !notificationSettings.query.isError && !notificationSettings.save.isPending;
+      return (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -1070,11 +1106,11 @@ const NOT_WIRED = {
           </span>
           {badge ? <MediumBadge /> : null}
           {/* 상태를 단정하지 않는다 — 비활성 토글이 "꺼짐"으로 읽히면 알림이 꺼진 줄 안다 */}
-          <button type="button" role="switch" aria-checked={field ? !!notificationSettings.query.data?.[field] : false} aria-label={label} disabled={!field || !notificationSettings.query.isSuccess || notificationSettings.query.isError || notificationSettings.save.isPending} onClick={() => field && changeConsent(field)} style={{
-            all: 'unset', cursor: field && notificationSettings.query.isSuccess ? 'pointer' : 'not-allowed', flex: '0 0 auto', opacity: field && notificationSettings.query.isSuccess ? 1 : 0.45,
+          <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={!enabled} onClick={() => field ? changeConsent(field) : changeType(type)} style={{
+            all: 'unset', cursor: enabled ? 'pointer' : 'not-allowed', flex: '0 0 auto', opacity: enabled ? 1 : 0.45,
             width: 42, height: 24, borderRadius: 12, boxSizing: 'border-box', padding: 3,
-            background: field && notificationSettings.query.data?.[field] ? 'var(--brand)' : 'var(--line-strong)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: field && notificationSettings.query.data?.[field] ? 'flex-end' : 'flex-start'
+            background: checked ? 'var(--brand)' : 'var(--line-strong)',
+            display: 'inline-flex', alignItems: 'center', justifyContent: checked ? 'flex-end' : 'flex-start'
           }}>
             <span style={{ width: 18, height: 18, borderRadius: 9, background: 'var(--white)' }} />
           </button>
@@ -1084,9 +1120,12 @@ const NOT_WIRED = {
         ) : null}
       </span>
     );
+    };
 
     return (
-      <prototypeWindow.Page gap={26} bodyStyle={{ paddingTop: 26 }} header={<>
+      connection && current && !businesses.isError && connection.businessId === selectedId && connection.userId === me?.userId && connection.token === sessionToken
+      ? <prototypeWindow.ConnectScreen live stage={connection.stage} manage={{ sourceId: connection.sourceId, onClose: closeConnection }} onNext={closeConnection} />
+      : <prototypeWindow.Page gap={26} bodyStyle={{ paddingTop: 26 }} header={<>
         <prototypeWindow.Wordmark size={26} />
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onBack} style={{
@@ -1178,13 +1217,18 @@ const NOT_WIRED = {
                 <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="sales" renderLine={props => <Line {...props} />} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
+              <Head title="보유 카드" note="승인·청구는 현금 출금이나 정산 매출이 아니에요." />
+              <span role="group" aria-label="보유 카드" style={{ display: 'flex', flexDirection: 'column' }}>
+                {connectionNotice ? <span role="status">{connectionNotice}</span> : null}
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="held-cards" renderLine={props => <Line {...props} />} onManage={manageConnection} />
+              </span>
             </span>
 
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <Head title="계좌" note="잔액과 입출금 내역만 읽어요. 돈을 옮기는 권한은 없어요."
-                right={<Button variant="secondary" size="sm" disabled>계좌 추가</Button>} />
+                right={<Button variant="secondary" size="sm" disabled={!current || businesses.isError || !sessionToken} onClick={() => manageConnection('bank')}>계좌 추가</Button>} />
               <span role="group" aria-label="계좌" style={{ display: 'flex', flexDirection: 'column' }}>
-                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="accounts" renderLine={props => <Line {...props} />} />
+                <DataSourceGroup businessId={current && !businesses.isError ? selectedId : null} group="accounts" renderLine={props => <Line {...props} />} onManage={manageConnection} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1243,7 +1287,7 @@ const NOT_WIRED = {
                   제공자를 골라 붙이는 게 아니라 CI 가 같은 계정을 합치는 것이다. 시작점은
                   아래 '본인인증' 하나이고, 합칠 대상은 서버가 CI 로 찾는다 (FR-AUTH-009).
                 */}
-                {identities.isSuccess ? ['KAKAO', 'TOSS'].filter(p => !identityList.some(i => i.provider === p)).map(p => (
+                {identities.isSuccess ? ['KAKAO'].filter(p => !identityList.some(i => i.provider === p)).map(p => (
                   <span key={p} style={{ opacity: 0.55 }}>
                     <Line icon="people" label={PROVIDER_LABELS[p]}
                       note="이 방법으로 만든 계정이 따로 있다면, 본인인증으로 합칠 수 있어요." />
@@ -1348,12 +1392,9 @@ const NOT_WIRED = {
                 <span role={notificationSettings.query.isError || notificationSettings.save.isError ? 'alert' : 'status'} style={{ padding: '0 2px 4px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                   {!notificationSettings.enabled ? '로그인 후 가게를 선택해 주세요.' : notificationSettings.query.isPending ? '알림 설정을 불러오는 중이에요.' : notificationSettings.query.isError ? '알림 설정을 불러오지 못했어요.' : notificationSettings.save.isPending ? '알림 설정을 저장하는 중이에요.' : notificationSettings.save.isError ? '알림 설정을 저장하지 못했어요. 다시 눌러 주세요.' : notificationSettings.save.isSuccess ? '저장했어요. 다음 탐지부터 적용돼요.' : '두 수신 설정을 모두 켜면 새 재평가 알림을 받을 수 있어요.'}
                   {notificationSettings.query.isError && <button type="button" onClick={() => notificationSettings.query.refetch()}>다시 시도</button>}
-                  <br />유형별 알림 설정은 아직 지원하지 않아요.
+                  <br />유형 선택은 전체 수신 동의가 켜져 있을 때 적용돼요. 탐지 자료가 있는 유형만 알림이 생성돼요.
                 </span>
-                <Toggle label="현금이 부족해질 것 같을 때" note="지키고 싶은 잔액보다 내려갈 때" />
-                <Toggle label="매출이 평소와 크게 다를 때" note="4주 평균에서 크게 벌어질 때" />
-                <Toggle label="정산금이 늦게 들어올 때" note="예정일보다 지날 때" />
-                <Toggle label="큰 지출이 갑자기 생길 때" note="평소 지출보다 훨씬 클 때" />
+                {ALERT_TYPE_OPTIONS.map(([type,label]) => <Toggle key={type} type={type} label={label} />)}
                 <Toggle label="활성 계획 재평가 알림" note="재평가로 위험이 커졌을 때 받는 알림 · 자동 계산 중단 설정은 아니에요" field="autoReevaluationEnabled" />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
@@ -1363,7 +1404,7 @@ const NOT_WIRED = {
               <Head title="어떻게 받을까요" />
               {/*
                 앱 알림만 Highest 다 (FR-ALERT-002~007). 모바일 Push 는 Medium(FR-ALERT-009),
-                임계값·쿨다운 편집도 Medium(FR-ALERT-008) 이다.
+                사용자 임계값·쿨다운 편집은 437 승인 범위에서 제외했다.
                 카카오 알림톡·이메일은 **대응하는 Requirement 가 없다** — OQ-013. 구획은
                 남기되 채널 값(전화번호·메일 주소)은 출처가 없으므로 표시하지 않는다.
               */}
@@ -1372,8 +1413,6 @@ const NOT_WIRED = {
                 <Toggle label="모바일 Push" note="휴대폰 알림으로 받기" reason="모바일 Push는 아직 지원하지 않아요." badge />
                 <Toggle label="카카오 알림톡" note="아직 지원하지 않는 알림 채널이에요" badge />
                 <Toggle label="이메일" note="아직 지원하지 않는 알림 채널이에요" badge />
-                <Line label="같은 알림 다시 안 보내기" note={notificationSettings.query.data ? `같은 종류는 ${notificationSettings.query.data.thresholds.cooldownMinutes / 60}시간 동안 다시 알리지 않아요` : '알림 간격을 아직 불러오지 못했어요'}
-                  action="바꾸기" disabled badge reason={NOT_WIRED.alert} />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>
@@ -1388,10 +1427,7 @@ const NOT_WIRED = {
               <span style={{ display: 'flex', flexDirection: 'column' }}>
                 {/* 거래 건수·기간·마지막 로그인은 어느 계약도 주지 않는다 — 숫자를 지어내지 않는다 */}
                 <Line icon="chart" label="쌓인 거래" note="아직 받아온 거래가 없어요" />
-                <Line icon="box" label="자료 내려받기" note="엑셀 파일로 받을 수 있어요"
-                  action="내려받기" disabled reason={NOT_WIRED.archive} />
                 <Line icon="lock" label="AI에게 보내는 자료" note="계좌번호 없이 요약만 보내요" value="요약만" tone="ok" />
-                <Line icon="lock" label="들어온 기록" action="보기" disabled />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
               <span style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
@@ -1426,12 +1462,10 @@ const NOT_WIRED = {
               </span>
 
               <span style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 14 }}>
-                <Head title="함께 쓰는 사람" note="가게 자료를 함께 볼 사람을 초대할 수 있어요."
-                  right={<Button variant="secondary" size="sm" disabled>사람 초대</Button>} />
+                <Head title="내 권한" />
                 {/* 멤버 목록 계약이 없다 — 로그인한 본인만 자기 역할로 보여준다 */}
                 <span style={{ display: 'flex', flexDirection: 'column' }}>
                   <Line icon="people" label={ownerName} note={current ? roleLabel(current.role) : null} value="나" />
-                  <Line icon="people" label="함께 쓰는 사람 초대" reason={NOT_WIRED.member} />
                   <span style={{ borderTop: '1px solid var(--line)' }} />
                 </span>
               </span>

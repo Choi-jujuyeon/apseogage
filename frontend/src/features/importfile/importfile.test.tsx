@@ -3,10 +3,25 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useSession } from '@/features/auth/session'
 import { useSelectedBusiness } from '@/features/business'
 import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from './useDeliveryImport'
+import { importApi, provenanceLabel } from './api'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); useSession.getState().clear(); useSelectedBusiness.getState().clear(); sessionStorage.clear() })
 const validation = { validationId: 'val_real', importType: 'DELIVERY_SETTLEMENT', fileName: 'generic.xlsx', totalRows: 2, validRows: 2, errorRows: 0, columnCheck: { missingColumns: [], unknownColumns: [] }, errors: [], duplicateCheck: { duplicatedRows: 0, crossFileIdentityVerified: false }, expiresAt: '2099-01-01T00:00:00Z' }
 const saved = { importId: 'imp_real', importType: 'DELIVERY_SETTLEMENT', status: 'SUCCEEDED', appliedRows: 2, skippedRows: 0, duplicatedRows: 0, createdEvents: 0, cashFlowStatus: 'NOT_APPLIED', periodFrom: null, periodTo: null, fileName: 'generic.xlsx', processedAt: '2026-09-14T10:00:00Z', warnings: [] }
+it('sends explicit fixture provenance and rejects an invalid manifest hash before upload', async () => {
+  const calls: RequestInit[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => { calls.push(init); return Response.json({ ...validation, provenance: { kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) } }) }))
+  const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
+  expect(() => importApi.validate(scope, new File(['x'], 'pos.csv'), new AbortController().signal, POS_STANDARD_IMPORT_CONFIG, { kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'bad' })).toThrow(/SHA-256/)
+  expect(calls).toHaveLength(0)
+  await importApi.validate(scope, new File(['x'], 'pos.csv'), new AbortController().signal, POS_STANDARD_IMPORT_CONFIG, { kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) })
+  expect((calls[0]!.body as FormData).get('provenance')).toBe(JSON.stringify({ kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }))
+})
+it('labels frozen fixture data as test-based and legacy origin as unknown', () => {
+  expect(provenanceLabel({ kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) })).toBe('테스트 자료 기반 · pos-v1')
+  expect(provenanceLabel({ kind: 'UNKNOWN', datasetVersion: null, manifestHash: null })).toBe('출처 미확인 자료')
+  expect(provenanceLabel(undefined)).toBe('출처 미확인 자료')
+})
 function login() { useSession.getState().signIn({ accessToken: 'test-token', refreshToken: 'test-refresh', user: { userId: 'usr_real', email: null, nickname: 'test' } }, false); useSelectedBusiness.getState().select('biz_real') }
 it('enables import for a selected business from the second list page', async () => {
   login()
@@ -45,6 +60,14 @@ it('keeps structured missing-column details so the import row can explain the co
   expect(result.current.files[0]!.status).toBe('error')
   expect(result.current.files[0]!.message).toBe('파일에 필요한 항목이 없어요.')
   expect(result.current.files[0]!.details).toEqual([{ field: 'salesDate', reason: '필수 열이 없어요.' }])
+})
+it('freezes explicit fixture declaration with the selected POS file before validation', async () => {
+  login(); const requests = server({ pos: true }); const { result } = renderHook(() => useImportFiles(POS_STANDARD_IMPORT_CONFIG))
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'pos.csv')], { kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }))
+  await act(() => result.current.start(result.current.files[0]!.id))
+  const upload = requests.find(r => r.path.endsWith('/validate'))!
+  expect((upload.init!.body as FormData).get('provenance')).toBe(JSON.stringify({ kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }))
 })
 it('sends actual File multipart under current public scope and confirms IMP-03 before success', async () => {
   login(); const requests = server(); const { result } = renderHook(() => useDeliveryImport())

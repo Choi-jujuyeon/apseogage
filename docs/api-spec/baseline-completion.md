@@ -1,5 +1,45 @@
 # BE-020 승인 가정과 기본 예상 연결 계약
 
+## 출처와 보유 카드 근거 — 2026-09-18
+
+사용자 승인 구현 범위이며 HTTP REVIEW는 유지한다. 새 동결 관측 input과 forecastBasis에 다음을 저장한다.
+
+```typescript
+dataProvenance: {
+  kinds: Array<'USER_FILE'|'TEST_FIXTURE'|'EDUCATIONAL_PROVIDER'|'UNKNOWN'>;
+  testDataBased: boolean;
+  datasets: Array<{datasetVersion:string;manifestHash:string}>;
+}
+heldCardEvidence: Array<{
+  evidenceKey:string; sourceId:string; kind:'TRANSACTION'|'BILL'; amount:number;
+  date:string; status:string; billed:boolean; paymentStatus:string;
+}>
+```
+
+evidenceKey는 V29가 발급한 무작위 revision 참조이고 sourceId는 공개 dataSourceId다.
+내부 PK·제공자 거래 ID·카드번호는 이 투영에 없다. 해당 사업장/매장의 기준시점 이전 최신 revision을
+새 Twin에 복사한다. 비취소 미지급 근거는 HELD_CARD_RECONCILIATION_UNCONFIRMED 경고를 남기며
+그 자체로 준비도를 바꾸거나 현금행/지급일을 생성하지 않는다. POS 출처는 사용한 관측의
+source_record.import_file_id를 따라 범위·제외·기준시점 조건을 적용한다. 합성 또는 교육용 근거를
+포함하면 testDataBased=true다. 기존 JSON에서 필드가 없으면 UNKNOWN/빈 근거다.
+schema2의 observation+approvedBaseline 및 기존 schema1 읽기를 유지한다. Simulation은 전체
+동결 body 해시에 출처를 포함하고 저장 결과 dataProvenance도 그 body에서만 복사한다.
+
+기존 otherPayments 원소에 선택 필드 heldCardEvidenceKey,
+replacesCostOccurrence:{costId,accrualMonth:'YYYY-MM'},
+heldCardPaymentTreatment:REPLACES_COST_OCCURRENCE|ADDITIONAL_OBLIGATION을 추가한다(생략=null).
+카드 연결은 OTHER/PENDING, 같은 범위의 동결 근거, 동일 금액, 사용자가 정한 지급일이 필요하다.
+replacesSourceKey와 동시 사용은 거절한다. 근거 하나와 비용 월 하나를 중복 연결할 수 없고,
+같은 카드 소스의 BILL/TRANSACTION 혼합도 거절한다. 서로 다른 카드의 근거 형태는 독립적이다.
+거래는 승인·미청구·미결제여야 한다. 청구/취소/기지급 거래로 별도 미청구 의무를 만들지 않는다.
+
+REPLACES_COST_OCCURRENCE는 해당 월에 활성인 SEPARATE_PAYMENT 비용 전액과 금액이 같아야 한다.
+그 한 현금행만 제외하고 발생 비용/다른 월은 유지한다. 명시한 지급일은 대상 비용의 UNKNOWN/지난
+기본 지급일만 해결하며 다른 확인 조건은 유지한다. 기지급·원천공제·누락·다른 금액 대상은 신규
+승인에서 400, 승계 승인에서는 UNRESOLVED_HELD_CARD_PAYMENT로 남고 카드 현금행을 더하지 않는다.
+ADDITIONAL_OBLIGATION은 승인 운영비 지급액 밖의 별도 의무라는 명시 확인이다. 기본 선택하지 않는다.
+은행 대사 완료를 추론하지 않으며 기존 현금 범위/대사/운영비 확인은 계속 필요하다.
+
 상태: 2026-09-17 사용자 승인 설계의 구현 계약. 팀 공통 API의 REVIEW를 READY로 승격하지 않는다.
 근거: [승인 Spec](../specs/2026-09-17-baseline-completion-be020.md),
 [구현 계획](../specs/2026-09-17-baseline-completion-be020-plan.md), FR-TWIN-003~009·012·019·020·022.

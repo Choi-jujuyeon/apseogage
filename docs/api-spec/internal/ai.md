@@ -16,6 +16,7 @@
 | [`AI-I03`](#ai-i03-구조화-변환) | 자연어 → 구조화 | Simulation (`AI-08` 탐색 전략) | `REVIEW` |
 | [`AI-I04`](#ai-i04-탐색공간-축소) | 탐색공간 축소 (Track B) | Simulation (`CARD-06` `202` 경로 / AI-003) | `REVIEW` |
 | [`AI-I05`](#ai-i05-정성-추천-생성) | 정성 추천 생성 (숫자 없음) | Simulation (`CARD-10`) | `REVIEW` |
+| [`AI-I06`](#ai-i06-거래-분류-제안) | 반복 거래 분류 제안 | Financial (`AI-007`) | `REVIEW` |
 
 ---
 
@@ -265,9 +266,16 @@ Engine 근거가 없으면 만들 수 없다 (아래 §3 "예측값을 만들지
 
 AI Service가 알아야 할 것은 아니지만, **왜 위 규칙이 강제인지**를 이해하는 데 필요하다.
 
-소비자는 문장에서 금액·비율·건수·일수를 추출해 `metrics`와 대조한다. 표기 변형(`1,240,000원` = `124만원` = `1억 2000만원`)은 정규화하지만 **값은 관용하지 않는다** — 1원 차이도 폐기다. 불일치가 하나라도 있으면 **문장 전체를 버리고 수치만 표시**한다. 부분 수정하지 않는다 (`FR-AI-010`).
+소비자는 문장에서 금액·비율·건수·일수를 추출해 `metrics`와 대조한다. 표기 변형(`1,240,000원` = `124만원`, `1억 2000만원` = `120,000,000원`)은 정규화하지만 **값은 관용하지 않는다** — 1원 차이도 폐기다. 불일치가 하나라도 있으면 **문장 전체를 버리고 수치만 표시**한다. 부분 수정하지 않는다 (`FR-AI-010`).
 
-구현: `financial-service`의 `SummaryVerifier` (`S15P21A308-409`).
+금액의 소수점과 전체 부호를 보존한다. `1.5만원`은 `15,000원`,
+`-1.5억원`은 `-150,000,000원`이다. `1.2.5만원`·`1,,500원` 등
+파싱 불가 금액은 뒷부분만 읽거나 무시하지 않고 불일치로 센다.
+정상 금액이 같은 문장에 있어도 이 규칙을 적용한다. 이는 소비 서비스 내부 검증 보강이며
+HTTP 요청·응답 필드의 변경은 없다.
+
+구현: Financial·Simulation의 `FigureExtractor`·`SummaryVerifier`
+(`S15P21A308-409`, 소수·부호 보강 `S15P21A308-298`).
 
 ### 5. 오류
 
@@ -332,6 +340,90 @@ POST /internal/ai/structures
 ### 3. 오류
 
 `AI-I01`과 같다.
+
+---
+
+## [AI-I06] 거래 분류 제안
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `REVIEW` |
+| 소비 | Financial (`AI-007`) |
+| 타임아웃 | 10초 |
+| 근거 | `FR-NORM-009`·`FR-NORM-011`, `NFR-034`, `BR-004` |
+
+Rule이 분류하지 못한 반복 거래 후보의 카테고리·신뢰도·근거를 제안한다. 응답은 확정값이 아니며 Financial이 허용 카테고리와 신뢰도 정책을 다시 검증한다. 사용자 확인 전에는 Financial Twin의 확정 현금흐름에 반영하지 않는다.
+
+### 1. Request
+
+```
+POST /internal/ai/transaction-classifications
+```
+
+| 필드 | 필수 | 설명 |
+|---|---|---|
+| direction | O | `IN` / `OUT` |
+| frequency | O | `WEEKLY` / `MONTHLY` / `BUSINESS_DAY` / `IRREGULAR` |
+| occurrenceCountBand | O | `TWO` / `THREE_OR_MORE` / `MANY` |
+| amountPattern | O | `STABLE` / `VARIABLE` / `MIXED` / `UNKNOWN` |
+| merchantDescriptor | | Financial은 빈 문자열을 전달한다. 원문 상호·수취인 이름이나 임의의 마스킹 문자열을 보내지 않는다 |
+| memoKeywords | | 근거 거래 적요에서 허용 목록과 일치한 일반 분류 용어만 전달한다. 최대 8개, 항목당 40자. 원문·자유 텍스트를 전달하지 않는다 |
+| alternativeCategories | | Rule이 찾았지만 채택하지 않은 후보 |
+| allowedCategories | O | Financial이 허용한 자동 분류 카테고리. `OTHER`·`UNCLASSIFIED` 제외 |
+
+요청 모델에는 계좌번호, 원문 거래, 원문 적요, 개별 금액·시각·잔액, 원본 식별자, 사용자·사업장 식별자 필드가 없다.
+Financial에서 허용 용어만 추출하고 AI Service에서도 허용하지 않은 텍스트를 거절한다.
+의미 있는 허용 용어와 지원 분류 대안이 모두 없으면 호출하지 않는다. 단순히 `정기 지출`이나
+반복 주기·금액 패턴이 있다는 이유만으로 분류를 추측하지 않는다. 미분류·수동 확인 상태를 유지한다.
+
+현재 허용 용어는 `임대`, `월세`, `관리비`, `급여`, `임금`, `월급`, `인건비`, `대출`, `원리금`,
+`상환`, `리스`, `렌탈`, `전기요금`, `수도`, `가스`, `통신`, `인터넷`, `구독`, `정기결제`,
+`멤버십`, `월 이용료`, `이용료`, `식자재`, `발주`, `원재료`, `도매`다.
+문자·숫자에 붙어 있는 부분 문자열은 추출하지 않는다. 원문에 포함된 이름을 용어로 잘못
+잘라 보내는 것을 줄이는 보수적 추출이며, 새로운 표현은 자동 추측하지 않고 목록 검토 후 추가한다.
+
+```json
+{
+  "direction": "OUT",
+  "frequency": "MONTHLY",
+  "occurrenceCountBand": "THREE_OR_MORE",
+  "amountPattern": "STABLE",
+  "merchantDescriptor": "",
+  "memoKeywords": ["월 이용료"],
+  "alternativeCategories": ["SUBSCRIPTION", "UTILITY"],
+  "allowedCategories": ["RENT", "PAYROLL", "LOAN", "LEASE", "UTILITY", "SUBSCRIPTION", "SUPPLY"]
+}
+```
+
+### 2. Response — 200 OK
+
+| 필드 | 설명 |
+|---|---|
+| category | `allowedCategories` 중 하나 또는 `UNCLASSIFIED`. `OTHER` 금지 |
+| confidence | 0.0~1.0의 JSON 숫자. boolean·숫자 문자열 변환 금지 |
+| reason | 사용자 표시용 근거. 공백이 아닌 최대 500자 문장 |
+
+```json
+{
+  "category": "SUBSCRIPTION",
+  "confidence": 0.78,
+  "reason": "매월 반복되는 이용료 성격의 지출입니다."
+}
+```
+
+`UNCLASSIFIED`는 신뢰도 0.60 미만일 때만 유효하다. 지원하지 않는 카테고리, `OTHER`, 범위 밖 신뢰도, 빈 근거, 500자 초과 근거는 `422 AI_SCHEMA_ERROR`로 거절한다.
+Financial은 저장 정밀도로 변환할 때 값을 올려 임계값을 넘기지 않는다. `0.59999`는 미분류로 유지하고 `0.84999`는 낮은 신뢰도 검토 대상으로 남긴다.
+
+### 3. 오류
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 요청 형식 오류·허용 카테고리 오류 |
+| `422` | `AI_SCHEMA_ERROR` | 구조화 출력 또는 분류 정책 검증 실패 |
+| `429` | `AI_RATE_LIMITED` | LLM 제공자 제한 |
+| `503` | `AI_UNAVAILABLE` | LLM 장애·타임아웃 |
+
+Financial은 오류를 후보 조회 실패로 전파하지 않고 기존 `UNCLASSIFIED`와 수동 확인 흐름을 유지한다.
 
 ---
 
@@ -420,6 +512,12 @@ POST /internal/ai/search-reductions
 `AI-I01`과 같다. 소비자는 모든 오류를 **축소 없이 Track A 전수 탐색**으로 흡수한다 (`OQ-016`).
 
 **한 라운드도 줄이지 못했으면 `422 AI_SCHEMA_ERROR`다.** 모델이 응답은 했지만 매 라운드 검증(부분집합·잠금·카드 집합)에 걸려 축소량이 0인 경우가 여기 해당한다. `200`에 `resultN == currentN`을 실어 보내면 소비자가 "줄였는데 그대로"와 "못 줄였다"를 구분할 수 없다 — 동작은 어차피 Track A 강등으로 같지만, **실패가 성공으로 위장되면 지표에서 원인이 사라진다.** 제공자 오류(429·503)가 원인이면 그 코드를 그대로 돌려준다 — `422`로 덮지 않는다.
+
+2026-09-21 S15P21A308-293 / AI-003 보완: 제공자의 구조화 출력 설정과 별개로 각 제안의
+목록·객체·문자열 ID·문자열 월 배열 및 중복 ID/월을 로컬에서 검사한다. 비정상 후보는
+그 후보만 제외하며 정상인 다른 후보의 처리를 중단하지 않는다. 두 후보 모두 무효이면
+직전 상태를 유지하고 기존 라운드 상한을 따른다. 현재 AI-012 SSE 경로는 스트림 개시 후
+무축소 실패를 HTTP 상태 변경 대신 `error` 이벤트의 `AI_SCHEMA_ERROR`로 전달한다.
 
 ---
 

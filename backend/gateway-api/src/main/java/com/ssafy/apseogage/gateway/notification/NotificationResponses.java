@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 /** Wire DTOs owned by Gateway. No persistence or service implementation types cross this boundary. */
 public final class NotificationResponses {
@@ -14,9 +15,9 @@ public final class NotificationResponses {
         RECURRING_COST_CHANGED, SCENARIO_SAFETY_MARGIN_DROPPED, LARGE_EXPENSE, FORECAST_DEVIATION, SCENARIO_RISK_CHANGED }
     public enum Severity { INFO, WARNING, CRITICAL }
     public enum ReferenceType { SCENARIO, SIMULATION_RESULT, TRANSACTION }
-    public enum Metric { VERDICT, MINIMUM_MONTH_END_BALANCE, CASH_GAP }
-    public enum Unit { VERDICT, KRW, MONTH, RATIO }
-    public enum Operator { CHANGED_TO, APPEARED, MOVED_EARLIER, RELATIVE_DROP_AT_LEAST }
+    public enum Metric { VERDICT, MINIMUM_MONTH_END_BALANCE, CASH_GAP, SALES_AMOUNT, MATERIAL_COST_RATIO, SETTLEMENT_AMOUNT, SETTLEMENT_DELAY_DAYS, RECURRING_COST, EXPENSE_AMOUNT, NET_CASHFLOW }
+    public enum Unit { VERDICT, KRW, MONTH, RATIO, DAYS }
+    public enum Operator { CHANGED_TO, APPEARED, MOVED_EARLIER, RELATIVE_DROP_AT_LEAST, GREATER_THAN_OR_EQUAL, LESS_THAN_OR_EQUAL, NOT_EQUAL }
     public enum AppliedFrom { NEXT_DETECTION }
     @Schema(types={"null"},name="NotificationNull")
     public static final class NullValue { private NullValue() {} }
@@ -26,7 +27,9 @@ public final class NotificationResponses {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ReadAllRequest(@Schema(type="string",format="date-time") String before) {}
     @Schema(name="NotificationPreferenceRequest",requiredProperties={"autoReevaluationEnabled","inAppAlertEnabled"},additionalProperties=Schema.AdditionalPropertiesValue.FALSE)
-    public record PreferenceRequest(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"},defaultValue="false") boolean pushEnabled) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PreferenceRequest(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"},defaultValue="false") boolean pushEnabled,
+        Map<AlertType,Boolean> typeSettings) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(name="NotificationAmount",requiredProperties={"label","amount"})
     public record Amount(String label,long amount) {}
@@ -57,12 +60,12 @@ public final class NotificationResponses {
     @JsonIgnoreProperties(ignoreUnknown=true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="NotificationDetector",requiredProperties={"name","version"})
-    public record Detector(String name,String version,String baselineWindow,Integer minimumSamples,DetectorThreshold threshold) {}
+    public record Detector(String name,String version,String baselineWindow,Integer minimumSamples,DetectorThreshold threshold,Integer sampleCount,List<String> exceptionRule) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="NotificationChange",requiredProperties={"metric","before","after","unit"})
-    public record Change(Metric metric,@Schema(types={"string","integer","null"}) Object before,
-        @Schema(types={"string","integer","null"}) Object after,Unit unit) {}
+    public record Change(Metric metric,@Schema(types={"string","number","null"}) Object before,
+        @Schema(types={"string","number","null"}) Object after,Unit unit) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(name="NotificationCondition",requiredProperties={"metric","operator","value","unit"})
     public record Condition(Metric metric,Operator operator,@Schema(types={"string","number"}) Object value,Unit unit) {}
@@ -96,10 +99,17 @@ public final class NotificationResponses {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="NotificationPreferences",requiredProperties={"autoReevaluationEnabled","inAppAlertEnabled","pushEnabled","thresholds","updatedAt"})
     public record Preferences(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"}) boolean pushEnabled,
-        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt) {}
+        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Map<AlertType,Boolean> typeSettings) {
+        public Preferences(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,boolean pushEnabled,
+            Thresholds thresholds,OffsetDateTime updatedAt) {
+            this(autoReevaluationEnabled,inAppAlertEnabled,pushEnabled,thresholds,updatedAt,null);
+        }
+    }
     @JsonIgnoreProperties(ignoreUnknown=true)
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="NotificationPreferenceUpdate",requiredProperties={"autoReevaluationEnabled","inAppAlertEnabled","pushEnabled","thresholds","updatedAt","appliedFrom"})
     public record PreferenceUpdate(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,@Schema(allowableValues={"false"}) boolean pushEnabled,
-        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt,AppliedFrom appliedFrom) {}
+        Thresholds thresholds,@Schema(types={"string","null"},format="date-time") OffsetDateTime updatedAt,AppliedFrom appliedFrom,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Map<AlertType,Boolean> typeSettings) {}
 }

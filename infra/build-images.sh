@@ -8,7 +8,7 @@
 #
 # 사용:
 #   bash infra/build-images.sh                 # HEAD 의 short SHA 로 태깅
-#   bash infra/build-images.sh 601b345         # 태그를 직접 지정
+#   bash infra/build-images.sh 601b345         # HEAD와 같은 커밋의 SHA만 지정 가능
 #
 # 빌드 후:
 #   IMAGE_TAG=<sha> docker compose -f docker-compose.prod.yml up -d
@@ -21,17 +21,28 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(pwd)"
 
-REGISTRY="${REGISTRY:-apseogage}"
-TAG="${1:-$(git rev-parse --short HEAD 2>/dev/null || echo "")}"
-
-if [ -z "$TAG" ]; then
-    echo "태그를 결정할 수 없다. git 저장소가 아니면 인자로 넘긴다: bash $0 <tag>" >&2
+# Direct builds and deploy-triggered builds share the host/Jenkins mounted lock.
+# Use a separate descriptor/file from deploy.sh so its child does not deadlock.
+if ! command -v flock >/dev/null 2>&1; then
+    echo "ERROR: 불변 이미지 게시에는 flock이 필요하다." >&2
+    exit 1
+fi
+mkdir -p /home/ubuntu/.apseogage
+exec 201>/home/ubuntu/.apseogage/image-build.lock
+if ! flock -n 201; then
+    echo "ERROR: 다른 이미지 빌드가 진행 중이다. 태그를 변경하지 않는다." >&2
     exit 1
 fi
 
-# 커밋되지 않은 변경이 있으면 태그가 실제 커밋 내용과 달라진다.
-if git rev-parse --git-dir >/dev/null 2>&1 && ! git diff-index --quiet HEAD -- 2>/dev/null; then
-    echo "경고: 커밋되지 않은 변경이 있다. 태그 '$TAG' 가 커밋 내용과 일치하지 않는다." >&2
+REGISTRY="${REGISTRY:-apseogage}"
+TAG="${1:-$(git rev-parse --short HEAD 2>/dev/null || echo "")}"
+
+if [[ ! "$TAG" =~ ^[0-9a-f]{7,40}$ ]] ||
+   ! HEAD_SHA=$(git rev-parse --verify HEAD 2>/dev/null) ||
+   ! TARGET_SHA=$(git rev-parse --verify "${TAG}^{commit}" 2>/dev/null) ||
+   [ "$HEAD_SHA" != "$TARGET_SHA" ]; then
+    echo "ERROR: 빌드 태그는 현재 HEAD의 SHA여야 한다. 과거 이미지는 deploy.sh <sha>로 재사용한다." >&2
+    exit 1
 fi
 
 echo "Registry(접두사) : $REGISTRY"
@@ -51,6 +62,28 @@ BUILDS=(
     "ai-service:ai/ai-service/Dockerfile:ai/ai-service"
     "frontend:frontend/Dockerfile:frontend"
 )
+
+# Commit tags are immutable. Reuse a complete release; never fill a partial set
+# with a fresh build (which may have different dependencies or build arguments).
+existing=0
+for entry in "${BUILDS[@]}"; do
+    name="${entry%%:*}"
+    if docker image inspect "$REGISTRY/$name:$TAG" >/dev/null 2>&1; then
+        existing=$((existing + 1))
+    fi
+done
+if [ "$existing" -eq "${#BUILDS[@]}" ]; then
+    echo "기존 $TAG 이미지 전부 재사용 — 빌드·태그 덮어쓰기 없음"
+    exit 0
+fi
+if [ "$existing" -gt 0 ]; then
+    echo "ERROR: $TAG 이미지 일부만 존재한다. 보관 태그를 덮어쓰지 않는다." >&2
+    exit 1
+fi
+if ! git diff-index --quiet HEAD -- || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+    echo "ERROR: 커밋되지 않은 소스를 Commit SHA로 빌드할 수 없다." >&2
+    exit 1
+fi
 
 # 임시 태그로 전부 빌드한 뒤 마지막에 한꺼번에 최종 태그를 붙인다.
 #

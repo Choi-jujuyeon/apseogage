@@ -62,7 +62,7 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
         setNotice(
           action.kind === 'delete'
             ? '삭제했습니다. 예정 목록을 다시 조회합니다.'
-            : '분석 제외 상태를 저장했습니다. 예정 목록을 다시 조회합니다. 단건·매월 모두 12개월 예상 계산에는 반영되지 않습니다.',
+            : '분석 제외 상태를 저장했습니다. 예정 목록을 다시 조회합니다. 변경 사항은 새 분석을 만들고 가정을 확인한 뒤 반영됩니다.',
         )
         reload()
       }
@@ -98,8 +98,9 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
         </div>
       </header>
       <p className="tr-notice pc-warning">
-        저장된 예정 항목은 단건·매월 모두 12개월 예상 계산에 반영되지 않습니다. 저장은 분석 완료를
-        뜻하지 않습니다.
+        단건·매월 예정은 새 분석을 만들고 가정을 확인한 뒤 12개월 예상 계산에 반영됩니다. 저장은
+        분석 완료를 뜻하지 않습니다. 과거 분석 결과는 유지되며, 기존 비용과 중복되는 예정 지출은
+        확인이 필요합니다.
       </p>
       {notice && (
         <p
@@ -159,7 +160,7 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
           onSaved={() => {
             setEditing(null)
             setNotice(
-              '저장했습니다. 예정 목록을 다시 조회합니다. 단건·매월 모두 12개월 예상 계산에는 반영되지 않습니다.',
+              '저장했습니다. 예정 목록을 다시 조회합니다. 새 분석을 만들고 가정을 확인해 주세요. 저장은 분석 완료를 뜻하지 않습니다.',
             )
             reload()
           }}
@@ -306,7 +307,8 @@ function EditDialog({
           </header>
           <div className="tr-dialog-body">
             <p id="pc-edit-help" className="tr-help">
-              입력한 항목은 원장에 저장되지만 현재 예상 계산에는 반영되지 않습니다.
+              입력한 항목은 원장에 저장됩니다. 새 분석을 만들고 가정을 확인해야 예상 계산에
+              반영되며, 과거 분석 결과는 유지됩니다.
             </p>
             <div className="pc-fields">
               <label>

@@ -15,6 +15,7 @@ import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
 import com.ssafy.apseogage.financial.integration.domain.OwnershipAuthText;
 import com.ssafy.apseogage.financial.integration.domain.OwnershipVerification;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -119,10 +120,12 @@ public class AccountVerificationStartService {
 				return view(restorable.get(), command.provider(), account, false);
 			}
 
+			// Redis/member lookup can fail without any deposit. Resolve before committing PENDING.
+			ProviderCredential credential = locator.credentialFor(command.businessId(), command.provider());
 			AccountVerificationEntity saved = writer.start(command.businessId(), command.storeId(),
 					command.userId(), command.provider().name(), command.adapterMode(), account, now);
 
-			callProvider(command, port, account, saved, now);
+			callProvider(command, port, credential, account, saved, now);
 
 			// 시작을 하나 더 썼다. 캐시를 버려 다음 판정이 DB 를 다시 세게 한다.
 			quota.invalidate(command.businessId());
@@ -139,15 +142,14 @@ public class AccountVerificationStartService {
 	 * <p>실패하면 방금 만든 행을 닫는다. 닫지 않으면 복원 후보로 남아서, 사용자가 다시
 	 * 시도할 때 "이미 진행 중" 으로 그 행을 돌려받고 <b>오지 않을 입금을 기다린다.</b>
 	 */
-	private void callProvider(StartCommand command, FinancialAccountPort port,
+	private void callProvider(StartCommand command, FinancialAccountPort port, ProviderCredential credential,
 			ResolvedProviderAccount account, AccountVerificationEntity saved, Instant now) {
 
 		try {
-			// 자격증명은 언제나 locator 를 거친다 — OI-033 이 해소되면 resolver 구현
-			// 하나만 갈아끼우면 되도록 (ArchitectureRulesTest 가 강제한다).
+			// PENDING 기록 전에 확보한 사업장 자격증명을 사용한다.
 			OwnershipVerification started = port.startOwnershipVerification(
 					command.businessId(),
-					locator.credentialFor(command.businessId(), command.provider()),
+					credential,
 					account.account(),
 					authText.value());
 

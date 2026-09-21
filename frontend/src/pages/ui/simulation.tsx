@@ -1,6 +1,8 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
 import React from 'react'
+import { CustomCardForm } from '@/features/card-library/CustomCardForm'
+import { customAmountDisplay } from '@/features/scenario-draft/customCardInput'
 import { useSession } from '@/features/auth'
 import { CardRecommendationPanel } from './CardRecommendationPanel'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
@@ -190,7 +192,7 @@ const LFASSET = A;
     const catalog = usePublicCardCatalog(userId);
     return <SimPickContent {...props} publicCatalog={catalog} />;
   }
-  function SimPickContent({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, publicCatalog, existingCards = [], recommendationContext = null, recommender, persistenceEnabled = false, saving = false }) {
+  function SimPickContent({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, publicCatalog, existingCards = [], recommendationContext = null, recommender, persistenceEnabled = false, saving = false, onCreateCustom }) {
     const connected = !!publicCatalog;
     const publicPresets = publicCatalog?.isSuccess ? publicCatalog.data : [];
     const publicById = Object.fromEntries(publicPresets.map(p => [p.presetId, p]));
@@ -226,7 +228,7 @@ const LFASSET = A;
     React.useEffect(() => { if (!connected || persistenceEnabled) onDraftChange?.(sel, moneyValues, { mine, chainEdit, recommendationDrafts, confirmedDirectEffects }); }, [sel, moneyValues, mine, chainEdit, recommendationDrafts, confirmedDirectEffects, connected]);
     const MAX = Infinity;
 
-    const MINE_CAT = ['직접 입력', 'pencil', mine];
+    const MINE_CAT = ['직접 입력', 'pencil', connected ? storedCards.filter(card => !card.presetId).map(card => [card.cardId, (customAmountDisplay(card)?.unit || '') + ' —', '', 'pencil']) : mine];
     const meta = Object.fromEntries([...PICK_CATS, MINE_CAT].flatMap(([g, , items]) => items.map(it => [it[0], { g: it[4] || g, cost: it[1], eff: it[2], icon: it[3], preset: connected ? publicById[it[5]] : it[5] ? findCardPreset(it[5]) : null }])));
     /* 화면 계약·Jira 구현 범위의 "전체/6개 카테고리" — 전체 탭은 모든 프리셋을 한 목록으로 */
     const ALL_CATS = [['전체', 'chart', PICK_CATS.flatMap(c => c[2])], ...PICK_CATS, MINE_CAT];
@@ -245,7 +247,7 @@ const LFASSET = A;
       return (schema ? schema.required && schema.valueUnit === 'KRW' : true) && moneyValues[n] == null;
     };
     const missingAmount = sel.filter(needsAmount);
-    const unsupportedPreset = id => { const p = (meta[id] || {}).preset; return !p?.actionType || p.directInputSchema.valueUnit !== 'KRW' || p.directInputSchema.amountBasis === 'UNRESOLVED'; };
+    const unsupportedPreset = id => { if(customAmountDisplay(storedById[id])) return false; const p = (meta[id] || {}).preset; return !p?.actionType || p.directInputSchema.valueUnit !== 'KRW' || p.directInputSchema.amountBasis === 'UNRESOLVED'; };
     const unsupportedSelection = persistenceEnabled && sel.some(unsupportedPreset);
 
     const searching = q.trim().length > 0;
@@ -394,15 +396,19 @@ const LFASSET = A;
                 : cat + ' ' + items.length + '개'}
             </span>
 
-            {cat === '직접 입력' && !searching ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 20, border: '1px solid var(--line-strong)' }}>
+            {(
+              <div style={{ display: cat === '직접 입력' && !searching ? 'flex' : 'none', flexDirection: 'column', gap: 12, padding: 20, border: '1px solid var(--line-strong)' }}>
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>카드 직접 만들기</span>
                   <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {connected ? '직접 카드 저장과 효과 입력은 아직 연결되지 않았어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
+                    {connected && !onCreateCustom ? '계획을 시작하면 직접 만든 카드를 저장할 수 있어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
                   </span>
                 </span>
-                <span style={{ display: 'flex', gap: 8 }}>
+                {connected && onCreateCustom ? <CustomCardForm busy={saving} onCreate={onCreateCustom} onAdded={card => {
+                  const effect = card.effects.find(effect => effect.effectRole === 'DIRECT' && effect.valueUnit === 'KRW');
+                  setSel(values => values.includes(card.cardId) ? values : [...values,card.cardId]);
+                  if(effect?.value != null) setMoneyValues(values => ({...values,[card.cardId]:(customAmountDisplay(card)?.outflow ? -1 : 1)*effect.value/10000}));
+                }} /> : <span style={{ display: 'flex', gap: 8 }}>
                   <input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter') addMine(); }}
                     disabled={connected || !!making}
@@ -415,7 +421,7 @@ const LFASSET = A;
                   <Button variant="primary" size="lg" disabled={connected || !draft.name.trim() || !!making} onClick={addMine}>
                     카드 만들기
                   </Button>
-                </span>
+                </span>}
 
                 {making ? (
                   <span style={{
@@ -438,7 +444,7 @@ const LFASSET = A;
                   </span>
                 ) : null}
               </div>
-            ) : null}
+            )}
 
             <div style={{
               display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))',
@@ -482,7 +488,7 @@ const LFASSET = A;
                         const money = moneyValues[name];
                         const m = meta[name] || {};
                         const schema = m.preset ? m.preset.directInputSchema : { valueUnit: 'KRW', min: 0, max: 1000000000000 };
-                        const publicDisplay = connected && m.preset ? publicPresetDisplay(m.preset) : null;
+                        const publicDisplay = connected ? (m.preset ? publicPresetDisplay(m.preset) : customAmountDisplay(storedById[name])) : null;
                         const editable = connected ? !!publicDisplay?.editable : schema.valueUnit === 'KRW';
                         const outflow = publicDisplay ? publicDisplay.outflow : m.preset ? isCashOutflow(schema) : true;
                         const unit = publicDisplay ? publicDisplay.unit : m.preset ? unitLabelOf(m.preset) : cost.split(' ')[0];
@@ -590,7 +596,7 @@ const LFASSET = A;
   /* 3. 기간 정하기 — 고른 카드를 언제 할지 */
   const WHEN_MONTHS = prototypeWindow.SIM_MONTHS;
 
-  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
+  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, allowedMonths = {}, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
     const WHEN_MONTHS = liveMonths || prototypeWindow.SIM_MONTHS;
     const label = n => cardLabels[n] || n;
     const CARDS = picked && picked.length ? picked : liveMonths ? [] : ['직원 채용', '광고비 집행', '커피머신 구매'];
@@ -602,6 +608,7 @@ const LFASSET = A;
         return [n, sp ? { starts: [sp[0]], len: Math.max(1, sp[1] - sp[0] + 1) } : { starts: liveMonths ? [] : [2 + (k % 6)], len: 1 }];
       })));
     const [auto, setAuto] = React.useState(() => Object.fromEntries(CARDS.filter(n => autos && Object.hasOwn(autos, n)).map(n => [n, autos[n]])));
+    const [allowed, setAllowed] = React.useState(() => Object.fromEntries(CARDS.map(n=>[n,allowedMonths[n]?.length ? allowedMonths[n] : [...plan[n].starts]])));
     const maxLen = p => 12 - (p.starts.length ? Math.max.apply(null, p.starts) : 0);
     const endOf = (m, len) => Math.min(11, m + len - 1);
     const toggleStart = (n, m) => setPlan(s2 => {
@@ -614,7 +621,8 @@ const LFASSET = A;
       const p = s2[n];
       return { ...s2, [n]: { ...p, len: Math.max(1, Math.min(maxLen(p), p.len + d)) } };
     });
-    const toggleAuto = n => setAuto(a => ({ ...a, [n]: !a[n] }));
+    const toggleAuto = n => {setAllowed(a=>({...a,[n]:[...new Set([...(a[n]??[]),...plan[n].starts])]}));setAuto(a => ({ ...a, [n]: !a[n] }));};
+    const toggleAllowed = (n,m) => setAllowed(a=>({...a,[n]:a[n]?.includes(m)?a[n].filter(i=>i!==m):[...(a[n]??[]),m].sort((x,y)=>x-y)}));
     const fixed = CARDS.filter(n => !auto[n] && plan[n].starts.length);
     const overlappingCards = fixed.filter(n => executionSchedule({
       startIndexes: plan[n].starts, runDurationMonths: plan[n].len, basisMonths: []
@@ -624,23 +632,24 @@ const LFASSET = A;
       if (!p.starts.length) return [n, [2, 2]];
       return [n, [p.starts[0], endOf(p.starts[p.starts.length - 1], p.len)]];
     }));
-    React.useEffect(() => { onDraftChange?.(span, auto, plan); }, [plan, auto]);
+    React.useEffect(() => { onDraftChange?.(span, auto, plan, allowed); }, [plan, auto, allowed]);
 
     /* 시작 달 — 여러 달을 골라 같은 기간으로 반복할 수 있습니다 */
     const renderStartRail = ({ n, disabled }) => {
       const p = plan[n];
+      const choosingAllowed = !!liveMonths && !!auto[n];
       const covered = mk => p.starts.some(st => mk >= st && mk <= endOf(st, p.len));
       return (
         <span style={{ display: 'flex', flexDirection: 'column', gap: 4, opacity: disabled ? 0.35 : 1 }}>
           <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2 }}>
             {WHEN_MONTHS.map((m, mk) => {
-              const si = p.starts.indexOf(mk);
+              const si = (choosingAllowed ? allowed[n] : p.starts).indexOf(mk);
               const isStart = si > -1;
               const inRange = covered(mk);
               const tooLate = mk + p.len > 12;
               const SHADES = ['#171514', '#4A4441', '#7C746F', '#ADA49D'];
               return (
-                <button type="button" key={m} disabled={disabled || (tooLate && !isStart)} onClick={() => toggleStart(n, mk)} aria-label={m + ' 시작'} style={{
+                <button type="button" key={m} disabled={disabled || (tooLate && !isStart) || (choosingAllowed && p.starts.includes(mk))} onClick={() => choosingAllowed ? toggleAllowed(n,mk) : toggleStart(n, mk)} aria-label={m + (choosingAllowed ? ' 허용 월' : ' 시작')} aria-pressed={isStart} style={{
                   all: 'unset', cursor: disabled || (tooLate && !isStart) ? 'default' : 'pointer', boxSizing: 'border-box',
                   height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: isStart ? SHADES[si % SHADES.length] : inRange ? 'var(--ink-200, #E4E0D8)' : 'var(--ivory-100)',
@@ -694,7 +703,7 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={saving || (liveMonths && CARDS.some(n => !plan[n].starts.length || auto[n]))} onClick={() => onNext && onNext(span, auto, plan)}>카드 배치하러 가기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={saving || (liveMonths && CARDS.some(n => !plan[n].starts.length || (auto[n] && !allowed[n]?.length)))} onClick={() => onNext && onNext(span, auto, plan, allowed)}>카드 배치하러 가기</Button>
           </span>
         </div>
 
@@ -805,10 +814,10 @@ const LFASSET = A;
                   width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line-soft)',
                   position: 'relative'
                 }}>
-                  <span style={{ display: 'block', opacity: off ? 0.32 : 1, pointerEvents: off ? 'none' : 'auto' }}>
-                    {renderStartRail({ n: n, disabled: off })}
+                  <span style={{ display: 'block', opacity: off && !liveMonths ? 0.32 : 1, pointerEvents: off && !liveMonths ? 'none' : 'auto' }}>
+                    {renderStartRail({ n: n, disabled: (off && !liveMonths) || saving })}
                   </span>
-                  {off ? (
+                  {off && !liveMonths ? (
                     <span style={{
                       position: 'absolute', left: 16, right: 0, top: '50%', transform: 'translateY(-50%)',
                       display: 'flex', alignItems: 'center', gap: 7, pointerEvents: 'none'
@@ -830,7 +839,7 @@ const LFASSET = A;
                   width: 150, flex: '0 0 auto', display: 'flex', justifyContent: 'flex-start',
                   paddingLeft: 16, borderLeft: '1px solid var(--line-soft)'
                 }}>
-                  <button type="button" disabled={!!liveMonths} title={liveMonths ? "자동 배치는 아직 연결되지 않았어요. 시작 연월을 직접 선택해 주세요." : undefined} onClick={() => toggleAuto(n)} style={{
+                  <button type="button" disabled={saving || (!!liveMonths && !plan[n].starts.length)} title={liveMonths ? "먼저 회차 시작 달을 정한 뒤 맡기세요. 왼쪽에서 허용 월을 선택하며 기존 회차 간격은 유지해요." : undefined} aria-pressed={off} onClick={() => toggleAuto(n)} style={{
                     all: 'unset', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7
                   }}>
                     <span style={{
@@ -843,7 +852,7 @@ const LFASSET = A;
                     <span style={{
                       font: 'var(--fw-' + (off ? 'bold' : 'regular') + ') var(--fs-xs)/1.4 var(--font-ui)',
                       color: off ? 'var(--text-title)' : 'var(--text-muted)', whiteSpace: 'nowrap'
-                    }}>알아서 정해주세요</span>
+                    }}>{off && liveMonths ? '허용 월에서 추천' : '알아서 정해주세요'}</span>
                   </button>
                 </span>
               </span>
@@ -893,9 +902,11 @@ const LFASSET = A;
     /* 회차 사이의 빈 달에는 그 카드가 돌지 않습니다 */
     const inRun = (n, m) => runsOf(SPAN, n).some(([ra, rb]) => m >= ra && m <= rb);
     const initial = () => spans || Object.fromEntries(CARDS.map((n, k) => [n, [2 + (k % 6), 3 + (k % 6)]]));
-    const [restoredPlacement] = React.useState(() => live ? {span: initial(), locks: live.locks ?? {}, rip: {}} : reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
+    const [restoredPlacement] = React.useState(() => live ? {span: live.editedLayout?.span ?? initial(), locks: live.editedLayout?.locks ?? live.locks ?? {}, rip: {}} : reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
     const [layout, dispatchLayout] = React.useReducer(layoutHistory, null, () => createLayoutHistory({ span: restoredPlacement.span, locks: restoredPlacement.locks }));
     const { span, locks } = layout.present;
+    const liveEditable = !!live?.onSave && !live.busy && !live.error;
+    const liveDirty = !!live && CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]);
     const { past, future, memos: saves, activeMemoId: vAct } = layout;
     const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
     const [drag, setDrag] = React.useState(null);
@@ -911,6 +922,9 @@ const LFASSET = A;
     const [busy, setBusy] = React.useState(false);
     const [tip, setTip] = React.useState(null);
     const [ripOpen, setRipOpen] = React.useState(0);
+    const liveEffectsBlocked = !!live && (live.busy || live.error || CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]));
+    const editLiveEffects = n => { if (!liveEffectsBlocked) live?.onEditEffects?.(n); };
+
     const [ripModal, setRipModal] = React.useState(null);
     const [hover, setHover] = React.useState(null);
     const [confirm, setConfirm] = React.useState(false);
@@ -930,32 +944,54 @@ const LFASSET = A;
     const undo = () => dispatchLayout({ type: 'undo' });
     const redo = () => dispatchLayout({ type: 'redo' });
     const move = (n, to) => {
-      if (live || locks[n]) return;
+      if ((live && !liveEditable) || locks[n]) return;
       setNote(null);
       const [a, b] = span[n], w = b - a;
-      const na = Math.max(0, Math.min(11 - w, to));
+      const starts = plans?.[n]?.starts ?? [a]; const spread = live ? Math.max(...starts) - Math.min(...starts) : 0;
+      const na = Math.max(0, Math.min(11 - w - spread, to));
       setSpan({ ...span, [n]: [na, na + w] });
     };
-    const toggleLock = n => !live && dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
+    const toggleLock = n => (!live || liveEditable) && dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
 
     /* 나비효과 — 항목마다 비율(%)과 기간(달)을 사장님이 정합니다 */
     const [rip, setRip] = React.useState(() => restoredPlacement.rip);
     React.useEffect(() => { onPlacementChange?.({ span, locks, rip }); }, [span, locks, rip]);
+    /* 지문이 담는 기준 실행 월. 찍는 곳과 대조하는 곳이 **같은 값**을 봐야 확정이 살아남는다 —
+       두 곳에서 따로 세면 확정이 영영 맞지 않는다 (S15P21A308-462). */
+    const ripAnchorOf = n => {
+      const first = (prototypeWindow.simRuns(span, plans, n) || [])[0];
+      return first ? first[0] : 0;
+    };
     const editRip = (n, side, patch) => setRip(v => {
       const cur = prototypeWindow.ripCfgOf(n, v);
       if (side === 'on') return Object.assign({}, v, { [n]: Object.assign({}, cur, patch) });
       const nextSide = Object.assign({}, cur[side], patch);
-      /* 값·기간을 만진 순간이 확정이다. 그때의 값과 **해결된 적용 구간**을 지문으로 남겨
-         이후 비율이나 배치가 바뀌면 확정이 저절로 풀린다 (BR-035 · FR-AI-004).
-         프리셋이 자동으로 채운 값은 이 지문이 없어 CARD-09 로 나가지 않는다. */
+      /* 값·기간을 만진 순간이 확정이다. 그때의 값과 **해결된 적용 구간·기준 실행 월**을 지문으로
+         남겨 이후 비율이나 배치가 바뀌면 확정이 저절로 풀린다 (BR-035 · FR-AI-004).
+         프리셋이 자동으로 채운 값은 이 지문이 없어 CARD-09 로 나가지 않는다.
+         기준 월까지 담는 이유는 effectForm.ts 의 rippleFingerprint 주석에 있다. */
       const probe = Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: nextSide }) });
       const r = prototypeWindow.ripRange(span, plans, n, probe, side);
       const stamped = Object.assign({}, nextSide, {
-        confirmedAt: rippleFingerprint(nextSide.pct, r ? r[0] : null, r ? r[1] : null)
+        confirmedAt: rippleFingerprint(ripAnchorOf(n), nextSide.pct, r ? r[0] : null, r ? r[1] : null)
       });
       return Object.assign({}, v, { [n]: Object.assign({}, cur, { [side]: stamped }) });
     });
-    const ripOnOf = n => !live && !!prototypeWindow.ripCfgOf(n, rip).on;
+    const ripOnOf = n => live ? !!live.effectBands?.[n]?.length : !!prototypeWindow.ripCfgOf(n, rip).on;
+    /**
+     * 타임라인 나비효과 띠의 이름 (S15P21A308-463).
+     *
+     * 띠 안에는 `+12%` 같은 숫자만 보이므로 이름에 **카드명·효과·기간**을 함께 담는다.
+     * 0% 인 쪽은 배지도 없으므로 이름에도 넣지 않는다 — 보이는 값과 읽히는 값을 맞춘다.
+     * 매출은 유입, 지출은 유출이라 화면에서 부호가 갈리지만 둘 다 `증가` 가정이다.
+     */
+    const ripBandLabel = (n, cfg, from, to) => {
+      const parts = [];
+      if (cfg.up.pct > 0) parts.push('매출 ' + cfg.up.pct + '% 증가');
+      if (cfg.down.pct > 0) parts.push('지출 ' + cfg.down.pct + '% 증가');
+      parts.push(WHEN_MONTHS[from] + '부터 ' + WHEN_MONTHS[to] + '까지');
+      return n + ' 나비효과, ' + parts.join(', ');
+    };
     React.useEffect(() => { if (onRipples) onRipples(rip); }, [rip]);
     /* 켠 카드에 값·기간이 빈 효과가 있으면 실행을 막는다 (FR-SCN-014). 판정은 features 가 하고
        화면은 모양만 옮긴다 — 같은 검증기를 카드 추천 폼도 쓴다. */
@@ -963,21 +999,23 @@ const LFASSET = A;
     const ripInputOf = React.useCallback(n => {
       const c = prototypeWindow.ripCfgOf(n, rip);
       const a = prototypeWindow.ripAgg(n);
+      /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
+         features 가 절대 월을 상대 월로 옮기게 한다. 확정 지문도 같은 값을 본다. */
+      const anchorMonth = ripAnchorOf(n);
       const sideOf = sd => {
         const r = prototypeWindow.ripRange(span, plans, n, rip, sd);
         const from = r ? r[0] : null, to = r ? r[1] : null;
         const mark = c[sd].confirmedAt;
         return {
           pct: c[sd].pct, from, to, has: a[sd].labels.length > 0,
-          /* 지문이 지금 값·구간과 같을 때만 확정이다. 저장된 옛 초안에는 지문이 없어 미확정으로
-             떨어진다 — 안전한 쪽이다. */
-          confirmed: isRippleConfirmed(mark, c[sd].pct, from, to)
+          /* 지문이 지금 값·구간·기준 실행 월과 같을 때만 확정이다. 저장된 옛 초안에는 지문이
+             없어 미확정으로 떨어진다 — 안전한 쪽이다.
+             카드를 옮기면 구간이 절대 월로 고정돼 있어도 기준 월이 달라져 확정이 풀린다.
+             사장님이 바뀐 기간을 다시 확인할 때까지 계약에 싣지 않는다 (S15P21A308-462). */
+          confirmed: isRippleConfirmed(mark, anchorMonth, c[sd].pct, from, to)
         };
       };
-      /* 계약의 startOffsetMonths 는 기준 실행 월부터 센다. 첫 회차 시작 월을 넘겨
-         features 가 절대 월을 상대 월로 옮기게 한다. */
-      const first = (prototypeWindow.simRuns(span, plans, n) || [])[0];
-      return { on: !!c.on, anchorMonth: first ? first[0] : 0, up: sideOf('up'), down: sideOf('down') };
+      return { on: !!c.on, anchorMonth, up: sideOf('up'), down: sideOf('down') };
     }, [rip, span, plans]);
     const ripBlockers = React.useMemo(
       () => rippleBlockers(Object.fromEntries(CARDS.map(n => [n, ripInputOf(n)]))),
@@ -1107,7 +1145,7 @@ const LFASSET = A;
         (c, st) => Math.max(0, -Math.min.apply(null, c)) * 5000 - c.reduce((s2, v) => s2 + v, 0) + st * 40]
     ];
     const RECS = React.useMemo(() => {
-      if (live) return REC_DEFS.map(([key]) => ({key, why:'추천 배치 준비 중', span: initial()}));
+      if (live) return REC_DEFS.map(([key,why]) => ({key, why:live.onRecommend ? why : '추천 배치 준비 중', span: initial()}));
       const base = initial();
       const WID = Object.fromEntries(CARDS.map(n => [n, prototypeWindow.simRunLen(base, plans, n) - 1]));
       /* 고정한 카드는 지금 자리를 그대로 지킵니다 */
@@ -1365,7 +1403,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', gap: 8 }}>
                 <Button variant="secondary" size="lg" full onClick={() => setConfirm(false)}>더 손보기</Button>
-                <Button variant="primary" size="lg" full disabled={executionBlocked || ripBlocked} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
+                <Button variant="primary" size="lg" full disabled={executionBlocked || ripBlocked || liveDirty || !!live?.busy || !!live?.error} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
           </PrototypeDialog>
@@ -1380,9 +1418,10 @@ const LFASSET = A;
             </span>
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
+            {live?.onSchedule && <Button variant="secondary" size="sm" disabled={liveDirty || !!live.busy} onClick={live.onSchedule}>실행 월·기간</Button>}
             {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
-            <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || ripBlocked} onClick={() => setConfirm(true)}>결과 보기</Button>
+            <Button variant="secondary" size="lg" icon="‹" disabled={liveDirty || !!live?.busy} onClick={onBack}>이전</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || ripBlocked || liveDirty || !!live?.busy || !!live?.error} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
 
@@ -1402,7 +1441,7 @@ const LFASSET = A;
 
         {executionStatus}
         <span style={{ font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-          {draftName && <><strong>{draftName}</strong> · </>}{live ? LIVE_REASON : '화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.'}
+          {draftName && <><strong>{draftName}</strong> · </>}{live ? (live.onSave ? (liveDirty ? '저장 전 결과 · 변경 미반영. 지금 배치를 저장한 뒤 새 미리보기를 확인해 주세요.' : '저장된 계획의 배치예요. 배치 메모와 서버 저장은 달라요.') : LIVE_REASON) : '화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.'}
         </span>
         {/* 달마다 통장에 남는 돈 — 화면 위쪽 메인 자리 */}
         <div style={{
@@ -1548,28 +1587,28 @@ const LFASSET = A;
                 const [a] = span[n];
                 const runs = runsOf(span, n), reps = runs.length, runLen = prototypeWindow.simRunLen(span, plans, n);
                 return (
-                  <div className="placement-card" onClick={() => { setSel(n); if (!live) setRipModal(n); }}  key={n}   style={{
+                  <div className="placement-card" onClick={() => { setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}  key={n}   style={{
                     all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
                     display: 'flex', alignItems: 'center', gap: 10, padding: '12px 12px', borderRadius: 12,
                     background: on ? '#F4F5F7' : 'transparent',
                     boxShadow: on ? 'inset 0 0 0 1.5px var(--ink-900)' : 'inset 0 0 0 1px var(--line-soft)',
                     transition: 'background .14s, box-shadow .14s'
                   }}>
-                    <button type="button" disabled={!!live} title={live ? LIVE_REASON : "눌러서 나비효과 고치기"} onClick={() => { setSel(n); if (!live) setRipModal(n); }} style={{ all: 'unset', cursor: 'pointer',  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <button type="button" disabled={!!live && (!live.onEditEffects || liveEffectsBlocked)} title={live && !live.onEditEffects ? LIVE_REASON : "눌러서 나비효과 고치기"} onClick={() => { setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }} style={{ all: 'unset', cursor: 'pointer',  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{label(n)}</span>
                       <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-num)', color: 'var(--text-muted)' }}>
                         {reps > 1 ? runLen + '달씩 ' + reps + '회 · ' + WHEN_MONTHS[a] + ' 시작'
                           : WHEN_MONTHS[a] + '–' + WHEN_MONTHS[runs[0][1]] + ' · ' + runLen + '개월'}
                       </span>
                     </button>
-                    <span aria-label={live ? '효과 편집 준비 중' : '나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} title={live ? LIVE_REASON : '나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} style={{
+                    <span aria-label={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} title={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} style={{
                       flex: '0 0 auto', width: 28, height: 28, borderRadius: 999, boxSizing: 'border-box',
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                       background: ripOnOf(n) ? '#FAE100' : '#F4F5F7',
                       color: ripOnOf(n) ? 'var(--text-title)' : 'var(--ink-300)'
                     }}>{prototypeWindow.lineIcon('butterfly', 15)}</span>
                     <button type="button"  onClick={e => { e.stopPropagation(); toggleLock(n); }}
-                      disabled={!!live} aria-pressed={lock} aria-label={label(n) + (lock ? ' 고정 해제' : ' 고정')} title={lock ? '고정 해제' : '이 카드 고정'} style={{ all: 'unset',
+                      disabled={!!live && !liveEditable} aria-pressed={lock} aria-label={label(n) + (lock ? ' 고정 해제' : ' 고정')} title={lock ? '고정 해제' : '이 카드 고정'} style={{ all: 'unset',
                         cursor: 'pointer', flex: '0 0 auto', width: 28, height: 28, borderRadius: 999,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         background: lock ? 'var(--brand)' : '#F4F5F7',
@@ -1635,23 +1674,23 @@ const LFASSET = A;
                   }}>방금 다시 계산했어요</span>
                 ) : (
                   <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {live ? '추천 배치는 아직 준비 중이에요' : '배치를 고치면 바로 다시 계산해요'}
+                    {live ? (live.onRecommend ? '허용한 시작 달 안에서 추천을 확인하고 반영해요' : '추천 배치는 아직 준비 중이에요') : '배치를 고치면 바로 다시 계산해요'}
                   </span>
                 )}
               </span>
 
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '0 0 auto' }}>
-                <button type="button" onClick={undo} disabled={!!live || !past.length} title="이전 배치로 되돌리기" style={{
+                <button type="button" onClick={undo} disabled={(!!live && !liveEditable) || !past.length} title="이전 배치로 되돌리기" style={{
                   all: 'unset', cursor: past.length ? 'pointer' : 'default', whiteSpace: 'nowrap',
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: past.length ? 'var(--text-body)' : 'var(--ink-300)'
                 }}>되돌리기</button>
                 <span aria-hidden="true" style={{ width: 1, height: 10, background: 'var(--line)' }} />
-                <button type="button" onClick={redo} disabled={!!live || !future.length} title="되돌린 배치 다시 하기" style={{
+                <button type="button" onClick={redo} disabled={(!!live && !liveEditable) || !future.length} title="되돌린 배치 다시 하기" style={{
                   all: 'unset', cursor: future.length ? 'pointer' : 'default', whiteSpace: 'nowrap',
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: future.length ? 'var(--text-body)' : 'var(--ink-300)'
                 }}>다시 실행</button>
 
-                <button type="button" onClick={save} disabled={!!live} title={live ? LIVE_REASON : "현재 화면에서만 쓸 배치 메모를 남겨요"}
+                <button type="button" onClick={() => live?.onSave ? live.onSave({span,locks}) : save()} disabled={!!live && (!liveEditable || !liveDirty)} title={live ? "편집한 배치를 서버 초안에 저장해요." : "현재 화면에서만 쓸 배치 메모를 남겨요"}
                   onMouseDown={e => { e.currentTarget.style.transform = 'translateY(3px)'; e.currentTarget.style.boxShadow = '0 1px 0 var(--brand-deep)'; }}
                   onMouseUp={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
                   onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
@@ -1676,7 +1715,7 @@ const LFASSET = A;
               {RECS.map((r, i) => {
                 const on = recPick === i;
                 return (
-                  <button type="button" key={r.key} disabled={!!live} title={live ? LIVE_REASON : undefined} onClick={() => setRecLoad({ i: i, label: r.label })}
+                  <button type="button" key={r.key} disabled={!!live && (!live.onRecommend || live.busy || live.error || liveDirty)} title={live ? (liveDirty ? '먼저 지금 배치를 저장해 주세요.' : undefined) : undefined} onClick={() => live?.onRecommend ? live.onRecommend(r.key) : setRecLoad({ i: i, label: r.label })}
                     onMouseDown={e => { e.currentTarget.style.transform = 'translateY(2px)'; }}
                     onMouseUp={e => { e.currentTarget.style.transform = 'none'; }}
                     onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
@@ -1699,7 +1738,7 @@ const LFASSET = A;
                       background: on ? 'rgba(255,255,255,.16)' : '#F4F5F7',
                       color: on ? 'var(--white)' : 'var(--text-body)',
                       font: 'var(--fw-bold) 11px/1 var(--font-ui)'
-                    }}>{on ? '적용 중' : '적용'}</span>
+                    }}>{live?.onRecommend ? '추천 확인' : on ? '적용 중' : '적용'}</span>
                   </button>
                 );
               })}
@@ -1753,7 +1792,7 @@ const LFASSET = A;
               <span style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 14 }}>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>1년 배치</span>
                 <span id="placement-keyboard-help" style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {live ? '저장된 일정이에요. 이전 단계에서 시작 달과 기간을 바꿀 수 있어요.' : '카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.'}
+                  {live && !liveEditable ? '저장된 일정이에요. 이전 단계에서 시작 달과 기간을 바꿀 수 있어요.' : '카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.'}
                 </span>
               </span>
 
@@ -1775,7 +1814,8 @@ const LFASSET = A;
               }}>
                 {laneShown.map((lane, li) => {
                   const ripList = lane.filter(n => ripOnOf(n));
-                  const laneH = Math.max(62, 36 + ripList.length * 24);
+                  const liveBands = live ? lane.flatMap(n => (live.effectBands?.[n] ?? []).map(band => ({...band,card:n}))) : [];
+                  const laneH = Math.max(62, 36 + (live ? liveBands.length : ripList.length) * 24);
                   return (
                   <span key={li}
                     onDragOver={e => { if (drag) e.preventDefault(); }}
@@ -1803,7 +1843,7 @@ const LFASSET = A;
                       const lock = !!locks[n];
                       const SHADES = ['#171514', '#3E4450', '#6B717C', '#A4AAB4'];
                       return runsOf(span, n).map(([a, b], ri) => (
-                        <button type="button" disabled={!!live} title={live ? LIVE_REASON : undefined} data-placement-card={ri === 0 ? n : undefined} aria-label={label(n) + ' 배치 ' + (ri + 1) + '회차 · ' + WHEN_MONTHS[a] + '–' + WHEN_MONTHS[b] + (lock ? ' · 고정' : '')} aria-describedby="placement-keyboard-help" onKeyDown={e => {
+                        <button type="button" disabled={!!live && !liveEditable} title={live && !liveEditable ? LIVE_REASON : undefined} data-placement-card={ri === 0 ? n : undefined} aria-label={label(n) + ' 배치 ' + (ri + 1) + '회차 · ' + WHEN_MONTHS[a] + '–' + WHEN_MONTHS[b] + (lock ? ' · 고정' : '')} aria-describedby="placement-keyboard-help" onKeyDown={e => {
                           if (ri !== 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
                           e.preventDefault();
                           keyboardTarget.current = null;
@@ -1814,11 +1854,11 @@ const LFASSET = A;
                           keyboardTarget.current = n;
                           setOpenLanes(true);
                           move(n, next);
-                        }} key={n + '-' + ri} draggable={!live && !lock && ri === 0}
+                        }} key={n + '-' + ri} draggable={(!live || liveEditable) && !lock && ri === 0}
                           onDragStart={e => { try { e.dataTransfer.setData('text/plain', n); e.dataTransfer.effectAllowed = 'move'; } catch (err) {} setDrag(n); }}
                           onDragEnd={() => setDrag(null)}
                           onDragOver={e => { if (drag) e.preventDefault(); }}
-                          onClick={() => { setSel(n); setRipOpen(0); if (!live) setRipModal(n); }}
+                          onClick={() => { setSel(n); setRipOpen(0); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}
                           style={{ all: 'unset',
                             position: 'absolute', top: 0, height: 30, zIndex: on ? 4 : 1,
                             left: 'calc(' + (a / 12) * 100 + '% + 2px)',
@@ -1839,9 +1879,12 @@ const LFASSET = A;
                         </button>
                       ));
                     })}
-                    {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
+                    {liveBands.map((band,index) => <button type="button" key={band.card+':'+band.id}
+                      disabled={liveEffectsBlocked} onClick={() => editLiveEffects(band.card)}
+                      aria-label={label(band.card)+' 나비효과, '+band.label+', '+WHEN_MONTHS[band.from]+'부터 '+WHEN_MONTHS[band.to]+'까지'}
+                      style={{position:'absolute',top:36+index*24,left:'calc('+(band.from/12)*100+'% + 3px)',width:'calc('+((band.to-band.from+1)/12)*100+'% - 6px)',height:20,background:'#FAE100',border:'1.5px solid #C9B400',borderRadius:6,font:'var(--fw-bold) 11px/1 var(--font-num)',color:'#4A3E00',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{band.label}</button>)}                    {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
                     {lane.map(n => {
-                      if (!ripOnOf(n)) return null;
+                      if (live || !ripOnOf(n)) return null;
                       const cfg = prototypeWindow.ripCfgOf(n, rip);
                       const rs = ['up', 'down']
                         .filter(sd => cfg[sd].pct > 0)
@@ -1868,8 +1911,17 @@ const LFASSET = A;
                             transition: 'left .28s cubic-bezier(.2,.8,.2,1), width .28s cubic-bezier(.2,.8,.2,1), opacity .16s'
                           }}>
                           <button type="button"
-                            onClick={e => { e.stopPropagation(); setSel(n); if (!live) setRipModal(n); }}
-                            title={n + ' 나비효과 · ' + WHEN_MONTHS[from] + '~' + WHEN_MONTHS[to]} style={{ all: 'unset',
+                            onClick={e => { e.stopPropagation(); setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}
+                            /* 이름에 카드명·효과·기간을 모두 담는다 (S15P21A308-463).
+                               띠 안의 글자는 `+12%` 뿐이라 접근 가능한 이름이 비율만 됐다 —
+                               카드명은 title 에만 있었고, 내용이 있는 버튼에서 title 은 이름으로
+                               쓰이지 않는다. 가로로 밀린 타임라인에서는 색·위치 단서도 없어
+                               어느 카드의 효과인지 알 수 없었다.
+                               aria-label 은 안쪽 글자를 덮으므로 **값을 이름에 포함**해야
+                               보이는 정보가 사라지지 않는다. down 은 화면에 `−` 로 보이지만
+                               계약상 지출 증가다 (EXPENSE_RATE_CHANGE · INCREASE). */
+                            aria-label={ripBandLabel(n, cfg, from, to)}
+                            title={ripBandLabel(n, cfg, from, to)} style={{ all: 'unset',
                             cursor: 'pointer', flex: '0 0 auto', height: 20, borderRadius: 6, boxSizing: 'border-box',
                             display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 8px',
                             background: '#FAE100', border: '1.5px solid #C9B400'
@@ -2307,15 +2359,28 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange, live = false, saving = false }) {
+  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange, live = false, saving = false, liveMonths, liveRevenue, liveReserve }) {
     /* 유형은 둘 — 매출의 일부를 지키기 / 1년 매출을 가장 크게 */
-    const SALES = live ? [] : prototypeWindow.SALES_M;
+    /* S15P21A308-459 — 라이브에서는 기본 예상 매출을 쓴다. 확인하지 못했으면 빈 배열이고,
+       그때는 금액을 만들지 않는다 — 빈 배열의 평균은 NaN, 최소·최대는 ±Infinity 다
+       (FR-SCN-027 · BR-046 · FR-TWIN-008). */
+    const SALES = live ? (liveRevenue || []) : prototypeWindow.SALES_M;
+    const hasSales = SALES.length > 0;
     const [sel, setSel] = React.useState(value === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE');
     const [pct, setPct] = React.useState(pct0 || 30);
     React.useEffect(() => { onDraftChange?.(sel, pct); }, [sel, pct]);
-    const avgTgt = Math.round(SALES.reduce((s2, v) => s2 + v, 0) / SALES.length * pct / 100);
-    const loTgt = Math.round(Math.min.apply(null, SALES) * pct / 100);
-    const hiTgt = Math.round(Math.max.apply(null, SALES) * pct / 100);
+    const avgSales = hasSales ? SALES.reduce((s2, v) => s2 + v, 0) / SALES.length : null;
+    const reserve = live ? liveReserve : 0;
+    const hasTargets = hasSales && Number.isFinite(reserve) && reserve >= 0;
+    const targets = hasTargets ? SALES.map(v => Math.max(reserve, Math.round(v * 10000 * pct / 100) / 10000)) : [];
+    const avgTgt = hasTargets ? Math.round(targets.reduce((sum, v) => sum + v, 0) / targets.length) : null;
+    const loTgt = hasTargets ? Math.round(Math.min(...targets)) : null;
+    const hiTgt = hasTargets ? Math.round(Math.max(...targets)) : null;
+    /* 금액을 모르면 '—' 다. 0 으로 대체하지 않는다 (BR-034 와 같은 규칙). */
+    const manWon = v => (v == null ? '—' : v.toLocaleString() + '만원');
+    /* 막대 아래 월 표기. 라이브는 기준 월(YYYY-MM), 프로토타입은 '9월' — 둘 다 숫자만 남긴다. */
+    const CHART_MONTHS = (live ? (liveMonths || []) : prototypeWindow.SIM_MONTHS)
+      .map(m => String(m).replace('월', '').replace(/^\d{4}-0?/, ''));
     const bump = d => setPct(v => Math.max(RESERVE_PERCENT_MIN, Math.min(RESERVE_PERCENT_MAX, v + d)));
     const [why, setWhy] = React.useState(false);
 
@@ -2323,8 +2388,10 @@ const LFASSET = A;
       {
         key: 'KEEP_RESERVE',
         rule: live ? '달마다 매출의 일부는 남겨두기' : '달마다 매출의 일부는 남겨두기',
-        body: live ? '계획 적용 전 예상 매출의 선택한 비율을 월말에 남기는 것을 목표로 계산해요. 실제 금액은 미리보기에서 확인해 주세요.' : '달마다 매출이 다르니 남길 금액도 달라져요. 매출이 적은 달에는 ' + loTgt.toLocaleString() +
-          '만원, 많은 달에는 ' + hiTgt.toLocaleString() + '만원을 남기게 돼요.',
+        body: hasTargets
+          ? '달마다 매출이 다르니 남길 금액도 달라져요. 매출이 적은 달에는 ' + manWon(loTgt) +
+            ', 많은 달에는 ' + manWon(hiTgt) + '을 남기게 돼요.'
+          : '기본 예상 매출 또는 최소 유지 잔액을 아직 확인하지 못해 남길 금액을 보여드릴 수 없어요. 고른 비율은 그대로 저장돼요.',
         fit: '정산이 늦거나 매출이 들쭉날쭉하면 이 유형이 맞아요.',
         note: '다 남기지 못할 수도 있어요. 그때는 가장 가깝게 남기는 배치를 보여드려요.'
       },
@@ -2406,13 +2473,13 @@ const LFASSET = A;
                       <span style={{ flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 7 }}>
                         <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
                           <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-num)', color: 'var(--text-title)' }}>
-                            {live ? '계산 후 표시' : <>평균 {avgTgt.toLocaleString()}만원</>}
+                            {hasTargets ? <>평균 {manWon(avgTgt)}</> : '자료 부족'}
                           </span>
                           <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
                             달마다 남길 돈
                           </span>
                         </span>
-                        <button type="button"  disabled={live} aria-label="이 금액은 어떻게 나왔나요?" title="이 금액은 어떻게 나왔나요?"
+                        <button type="button"  disabled={!hasTargets} aria-label="이 금액은 어떻게 나왔나요?" title="이 금액은 어떻게 나왔나요?"
                           onClick={e => { e.stopPropagation(); setWhy(true); }}
                           style={{ all: 'unset',
                             cursor: 'pointer', boxSizing: 'border-box', flex: '0 0 auto',
@@ -2424,14 +2491,18 @@ const LFASSET = A;
                       </span>
                     </span>
                     {/* 막대 하나가 그 달 예상 매출 — 아래 칠한 부분이 지킬 몫입니다 */}
+                    {/* 자료가 없으면 막대·월 라벨·범례가 가리킬 대상이 없다. 빈 칸 대신 사유를 둔다
+                        (FR-TWIN-008 · 화면 계약 공통 인수 기준 2). */}
+                    {hasTargets ? (
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                       <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3, height: 58, alignItems: 'flex-end' }}>
                         {SALES.map((v, k) => {
-                          const full = (v / Math.max.apply(null, SALES)) * 58;
+                          const scale = Math.max(1, ...SALES, ...targets);
+                          const full = (v / scale) * 58;
                           return (
                             <span key={k} style={{ position: 'relative', height: full, background: 'var(--ink-200)' }}>
                               <span style={{
-                                position: 'absolute', left: 0, right: 0, bottom: 0, height: (pct / 100) * full,
+                                position: 'absolute', left: 0, right: 0, bottom: 0, height: targets[k] / scale * 58,
                                 background: on ? 'var(--brand)' : 'var(--ink-300)', transition: 'height .2s'
                               }} />
                             </span>
@@ -2439,9 +2510,9 @@ const LFASSET = A;
                         })}
                       </span>
                       <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3 }}>
-                        {(live ? [] : prototypeWindow.SIM_MONTHS).map(m => (
-                          <span key={m} style={{ textAlign: 'center', font: 'var(--fw-regular) 8px/1 var(--font-num)', color: 'var(--text-muted)' }}>
-                            {m.replace('월', '')}
+                        {CHART_MONTHS.map((m, k) => (
+                          <span key={k} style={{ textAlign: 'center', font: 'var(--fw-regular) 8px/1 var(--font-num)', color: 'var(--text-muted)' }}>
+                            {m}
                           </span>
                         ))}
                       </span>
@@ -2454,6 +2525,13 @@ const LFASSET = A;
                         ))}
                       </span>
                     </span>
+                    ) : (
+                      <span role="status" style={{
+                        minHeight: 58, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        textAlign: 'center', textWrap: 'pretty',
+                        font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)'
+                      }}>기본 예상 매출과 최소 유지 잔액을 확인하면 달마다 남길 돈을 그래프로 보여드려요.</span>
+                    )}
                   </span>
                 ) : (
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '18px 18px 16px', background: 'var(--ivory-100)' }}>
@@ -2470,10 +2548,11 @@ const LFASSET = A;
                         <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>남길 돈은 정하지 않아요</span>
                       </span>
                     </span>
+                    {hasSales ? (
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                       <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3, height: 58, alignItems: 'flex-end' }}>
                         {SALES.map((v, k) => {
-                          const base = (v / Math.max.apply(null, SALES)) * 44;
+                          const base = (v / Math.max(1, ...SALES)) * 44;
                           return (
                             <span key={k} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
                               <span style={{ height: (k / 11) * 14, background: on ? 'var(--brand)' : 'var(--ink-300)' }} />
@@ -2483,9 +2562,9 @@ const LFASSET = A;
                         })}
                       </span>
                       <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3 }}>
-                        {prototypeWindow.SIM_MONTHS.map(m => (
-                          <span key={m} style={{ textAlign: 'center', font: 'var(--fw-regular) 8px/1 var(--font-num)', color: 'var(--text-muted)' }}>
-                            {m.replace('월', '')}
+                        {CHART_MONTHS.map((m, k) => (
+                          <span key={k} style={{ textAlign: 'center', font: 'var(--fw-regular) 8px/1 var(--font-num)', color: 'var(--text-muted)' }}>
+                            {m}
                           </span>
                         ))}
                       </span>
@@ -2498,6 +2577,13 @@ const LFASSET = A;
                         ))}
                       </span>
                     </span>
+                    ) : (
+                      <span role="status" style={{
+                        minHeight: 58, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        textAlign: 'center', textWrap: 'pretty',
+                        font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)'
+                      }}>기본 예상 매출을 확인하면 달마다 매출 흐름을 그래프로 보여드려요.</span>
+                    )}
                   </span>
                 )}
 
@@ -2536,12 +2622,13 @@ const LFASSET = A;
                 }}>×</button>
               </span>
               <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-body)', textWrap: 'pretty' }}>
-지난 1년 매출을 보고 앞으로 1년 매출을 예상했어요. 그 예상 매출의 {pct}%가 그 달에 남겨둘 돈이에요.
+선택한 분석의 기본 예상 매출 {pct}%와 최소 유지 잔액 중 큰 금액을 그 달의 보유 목표로 사용해요.
               </span>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 16px', background: 'var(--ivory-100)' }}>
-                {[['예상 매출 평균', Math.round(SALES.reduce((s2, v) => s2 + v, 0) / SALES.length).toLocaleString() + '만원'],
+                {[['예상 매출 평균', manWon(avgSales == null ? null : Math.round(avgSales))],
                   ['남겨둘 비율', pct + '%'],
-                  ['달마다 남길 돈', loTgt.toLocaleString() + ' ~ ' + hiTgt.toLocaleString() + '만원']].map(([k, v]) => (
+                  ['최소 유지 잔액', manWon(reserve)],
+                  ['달마다 남길 돈', hasTargets ? manWon(loTgt) + ' ~ ' + manWon(hiTgt) : '—']].map(([k, v]) => (
                   <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                     <span style={{ flex: 1, font: 'var(--fw-regular) var(--fs-xs)/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
                     <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-num)', fontVariantNumeric: 'tabular-nums', color: 'var(--text-title)' }}>{v}</span>

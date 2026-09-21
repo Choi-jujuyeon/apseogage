@@ -114,6 +114,14 @@ public class CardGatewayController {
 		return response.body(reply.body());
 	}
 
+	@GetMapping("/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}")
+	@Operation(summary = "OPT-02 탐색 결과 조회", description = "인증된 사업장·매장 범위의 저장된 추천안을 조회한다. 유효 후보가 없어도 200 결과다.")
+	public ResponseEntity<JsonNode> optimization(@PathVariable String businessId, @PathVariable String storeId,
+			@PathVariable String optimizationId, HttpServletRequest request) {
+		Reply reply = client.optimization(scope(request, businessId, storeId), optimizationId);
+		return ResponseEntity.status(reply.status()).body(reply.body());
+	}
+
 	@PatchMapping(value = SCENARIO + "/timeline", consumes = MediaType.APPLICATION_JSON_VALUE)
 	@Operation(summary = "CARD-07 타임라인 실행 월 편집", description = "여러 카드의 실행 월·운영 유형을 한 트랜잭션으로 승인 저장한다.")
 	public ResponseEntity<JsonNode> timeline(@PathVariable String businessId, @PathVariable String storeId,

@@ -87,6 +87,8 @@ class ContextHeaderSpoofingTest {
 	@BeforeEach
 	void setUp() {
 		client = mock(AuthServiceClient.class);
+		when(client.sessionState(eq(userId.value()), any())).thenReturn(
+				new com.ssafy.apseogage.gateway.auth.application.UserSessionState(userId.value(), true, 0L));
 		permissionLookup = mock(PermissionLookup.class);
 		mvc = MockMvcBuilders
 				.standaloneSetup(new BusinessGatewayController(
@@ -96,7 +98,7 @@ class ContextHeaderSpoofingTest {
 						new RequestIdFilter(),
 						new GatewayAuthenticationFilter(
 								new GatewayJwtVerifier(keyPair.getPublic(), CLOCK),
-								new ObjectMapper(), CLOCK))
+								new ObjectMapper(), CLOCK, client))
 				.build();
 	}
 
@@ -182,7 +184,7 @@ class ContextHeaderSpoofingTest {
 
 	/** 본인인증을 마친 정상 토큰이다 — 여기서 보려는 것은 문맥 헤더지 인증 단계가 아니다. */
 	private static String token() {
-		return Jwts.builder()
+		return Jwts.builder().claim("sv", 0)
 				.subject(userId.value())
 				.claim("iv", true)
 				.issuedAt(Date.from(NOW))

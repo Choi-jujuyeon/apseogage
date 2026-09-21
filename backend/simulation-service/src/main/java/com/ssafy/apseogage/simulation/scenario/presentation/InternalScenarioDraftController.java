@@ -28,6 +28,10 @@ public class InternalScenarioDraftController {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Detail(String scenarioId,String name,String status,long scenarioVersion,long twinVersion,
         int horizonMonths,JsonNode operatingPolicy,List<CardResponse> cards,Evaluation evaluation) {}
+    public record CopyRequest(String name,boolean useLatestTwin) {}
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record CopyReceipt(String scenarioId,String status,String sourceScenarioId,long scenarioVersion,
+        List<CardResponse> cards,Object evaluation) {}
     private final ScenarioDraftAdmission admission;private final ScenarioDraftWorkspace workspace;private final ObjectMapper mapper;
     public InternalScenarioDraftController(ScenarioDraftAdmission a,ScenarioDraftWorkspace w,ObjectMapper m){admission=a;workspace=w;mapper=m;}
     @PostMapping
@@ -59,6 +63,24 @@ public class InternalScenarioDraftController {
             s.cards().stream().map(c->CardResponse.from(cards,c.cardId())).toList(),new Evaluation(null,null,false,null)));
     }
     @DeleteMapping("/{scenarioId}")
-    public ResponseEntity<Void> delete(InternalContext context,@PathVariable String scenarioId){workspace.discard(scope(context),scenarioId);return ResponseEntity.noContent().build();}
+    public ResponseEntity<Void> delete(InternalContext context,@PathVariable String scenarioId,
+        @RequestHeader(value="If-Match",required=false) String ifMatch){
+        workspace.discard(scope(context),scenarioId,version(ifMatch));return ResponseEntity.noContent().build();
+    }
+    @PostMapping("/{scenarioId}/copy")
+    public ResponseEntity<CopyReceipt> copy(InternalContext context,@PathVariable String scenarioId,@RequestBody CopyRequest request){
+        if(request.useLatestTwin())throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        var copied=workspace.copy(scope(context),scenarioId,request.name(),request.useLatestTwin());
+        var missing=new HashMap<String,List<String>>();for(var card:copied.cards())missing.put(card.cardId(),CardInputValidator.missingFields(card));
+        var cards=new CardStorageService.Snapshot(copied.input().versionNo(),copied.cards(),missing);
+        var receipt=new CopyReceipt(copied.scenarioId(),"DRAFT",scenarioId,copied.input().versionNo(),
+            copied.cards().stream().map(c->CardResponse.from(cards,c.cardId())).toList(),null);
+        return ResponseEntity.created(URI.create("/internal/scenarios/"+copied.scenarioId())).eTag("\""+copied.input().versionNo()+"\"").body(receipt);
+    }
     private static Scope scope(InternalContext c){if(!c.hasStore())throw BusinessException.notFound();return new Scope(c.userId(),c.businessId(),c.storeId());}
+    private static Long version(String etag){
+        if(etag==null)return null;
+        if(!etag.matches("\"[1-9][0-9]*\""))throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        try{return Long.valueOf(etag.substring(1,etag.length()-1));}catch(NumberFormatException e){throw new BusinessException(ErrorCode.VALIDATION_ERROR);}
+    }
 }

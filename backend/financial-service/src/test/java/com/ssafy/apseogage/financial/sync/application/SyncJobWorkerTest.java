@@ -14,6 +14,7 @@ import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteEntity;
 import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>MOCK 어댑터를 그대로 쓴다 — 별도 스텁을 끼우면 "우리 코드가 제공자 응답을 어떻게 다루는가"
  * 가 아니라 스텁 동작을 보게 된다.
  */
-@SpringBootTest
+@SpringBootTest(properties = "apseogage.integration.seed-version=1.1.0")
 @ActiveProfiles("test")
 @Import({PostgresTestSupport.class, RedisTestSupport.class})
 class SyncJobWorkerTest {
@@ -56,6 +57,44 @@ class SyncJobWorkerTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+	@Autowired private com.ssafy.apseogage.financial.datasource.infrastructure.BusinessCredentialCache credentialCache;
+
+	@org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+	private com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort port;
+	@org.springframework.test.context.bean.override.mockito.MockitoBean
+	private com.ssafy.apseogage.financial.pattern.application.TransactionClassificationGateway classificationGateway;
+	@Autowired private com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery recurringQuery;
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void collectionNormalizationDetectionAiAndRecReadAreConnected(boolean aiFails) {
+		org.mockito.Mockito.doAnswer(call -> {
+			var original = (com.ssafy.apseogage.financial.integration.domain.TransactionSlice) call.callRealMethod();
+			var rows = original.transactionsAllowingPartial().stream().map(tx -> {
+				if (!tx.externalRecordId().contains("rent")) return tx;
+				return new com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction(
+						tx.businessId(), tx.provider(), tx.externalAccountId(), tx.externalRecordId(), tx.occurredAt(),
+						tx.direction(), tx.amount(), tx.balanceAfter(), "월 이용료", "합성 분류 대상", tx.metadata());
+			}).toList();
+			return com.ssafy.apseogage.financial.integration.domain.TransactionSlice.complete(rows, original.window());
+		}).when(port).fetchTransactions(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+		String jobId = insertQueued();
+		org.mockito.Mockito.when(classificationGateway.suggest(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+			assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+			assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+			if (aiFails) throw new IllegalStateException("provider unavailable");
+			return new com.ssafy.apseogage.financial.pattern.application.TransactionClassificationGateway.Suggestion(
+					com.ssafy.apseogage.financial.pattern.domain.RecurringCategory.SUBSCRIPTION, 7800, "월 이용료 성격입니다.");
+		});
+		worker.tryRun(jobId, BUSINESS, "worker-A");
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		var row = recurringQuery.list(BUSINESS, STORE, null, 0, 100).getContent().stream()
+				.filter(view -> "합성 분류 대상".equals(view.pattern().getMerchantNameNormalized())).findFirst().orElseThrow();
+		assertThat(row.evidence()).hasSizeGreaterThanOrEqualTo(3);
+		assertThat(row.pattern().getCategorySource().name()).isEqualTo(aiFails ? "MERCHANT_RULE" : "AI_INTERPRETED");
+		org.mockito.Mockito.verify(classificationGateway, org.mockito.Mockito.atLeastOnce()).suggest(org.mockito.ArgumentMatchers.any());
+	}
 
     @Test
     void syncLogsUseDurableRequestAndRestoreCaller() {
@@ -83,6 +122,10 @@ class SyncJobWorkerTest {
 
 	@BeforeEach
 	void setUp() {
+		jdbc.update("DELETE FROM financial.account_verification WHERE business_id = ?", BUSINESS);
+		jdbc.update("DELETE FROM financial.provider_business_identity WHERE business_id = ?", BUSINESS);
+		jdbc.update("DELETE FROM financial.recurring_pattern_event WHERE recurring_pattern_id IN (SELECT recurring_pattern_id FROM financial.recurring_pattern WHERE business_id=?)", BUSINESS);
+		jdbc.update("DELETE FROM financial.recurring_pattern WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.source_record WHERE business_id = ?", BUSINESS);
 		jdbc.update("DELETE FROM financial.sync_job WHERE business_id = ?", BUSINESS);
@@ -103,6 +146,12 @@ class SyncJobWorkerTest {
 		// 이게 이번에 고친 것이다. DS-02 는 계좌 행을 만들지 않으므로 수집이 만들어야 한다.
 		assertThat(count("financial_account")).as("제공자가 준 계좌가 저장됐다").isPositive();
 		assertThat(count("source_record")).as("거래 원본이 쌓였다").isPositive();
+		assertThat(count("recurring_pattern")).as("수집 이후 반복 탐지와 저장이 실행됐다").isPositive();
+		assertThat(jdbc.queryForObject("""
+			SELECT count(*) FROM financial.recurring_pattern_event e
+			JOIN financial.recurring_pattern p ON p.recurring_pattern_id=e.recurring_pattern_id
+			WHERE p.business_id=?
+			""", Integer.class, BUSINESS)).isPositive();
 
 		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
 		assertThat(jdbc.queryForObject("SELECT processed_count FROM financial.sync_job"
@@ -156,6 +205,169 @@ class SyncJobWorkerTest {
 				+ " WHERE business_id = ? AND last_synced_at IS NOT NULL", Integer.class, BUSINESS))
 				.as("잔액 갱신 시각이 찍힌다 — 멈춰 있으면 갱신 안 된 계좌를 판별할 수 있다")
 				.isPositive();
+	}
+
+	@Test
+	@DisplayName("오늘 개설한 단일 계좌의 완료 수집은 요청한 36개월이 아닌 개설일부터 기록한다")
+	void newlyOpenedAccountDoesNotClaimRequestedHistory() {
+		String jobId = insertQueued();
+		LocalDate requestedFrom = jdbc.queryForObject("SELECT range_start_at FROM financial.sync_job WHERE public_id = ?",
+				Instant.class, jobId).atZone(ZoneId.of("Asia/Seoul")).toLocalDate();
+		LocalDate openedAt = requestedFrom.plusMonths(36);
+		org.mockito.Mockito.doAnswer(call -> {
+			var original = (List<com.ssafy.apseogage.financial.integration.domain.NormalizedAccount>) call.callRealMethod();
+			var account = original.get(0);
+			return List.of(new com.ssafy.apseogage.financial.integration.domain.NormalizedAccount(
+					account.businessId(), account.provider(), account.account(), account.bankCode(),
+					account.bankName(), account.accountType(), account.currentBalance(), openedAt,
+					account.lastTransactionAt(), account.currency()));
+		}).when(port).fetchAccounts(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+		org.mockito.Mockito.doAnswer(call -> {
+			var original = (com.ssafy.apseogage.financial.integration.domain.TransactionSlice) call.callRealMethod();
+			var rows = original.transactionsAllowingPartial().stream().limit(3).map(tx ->
+					new com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction(
+							tx.businessId(), tx.provider(), tx.externalAccountId(), tx.externalRecordId(),
+							openedAt.atStartOfDay().atOffset(java.time.ZoneOffset.ofHours(9)), tx.direction(),
+							tx.amount(), tx.balanceAfter(), tx.description(), tx.counterpartyName(), tx.metadata()))
+					.toList();
+			return com.ssafy.apseogage.financial.integration.domain.TransactionSlice.complete(rows,
+					new com.ssafy.apseogage.financial.integration.domain.CollectionWindow(
+							requestedFrom, openedAt, openedAt, openedAt, rows.size()));
+		}).when(port).fetchTransactions(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+		assertThat(worker.tryRun(jobId, BUSINESS, "worker-A")).isTrue();
+
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		assertThat(count("source_record")).isEqualTo(3);
+		assertThat(jdbc.queryForObject("SELECT range_start_at FROM financial.sync_job WHERE public_id = ?",
+				Instant.class, jobId).atZone(ZoneId.of("Asia/Seoul")).toLocalDate()).isEqualTo(requestedFrom);
+		assertThat(jdbc.queryForObject("SELECT collection_start_at FROM financial.data_source WHERE data_source_id = ?",
+				Instant.class, dataSourceId).atZone(ZoneId.of("Asia/Seoul")).toLocalDate()).isEqualTo(openedAt);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false,CONNECTED", "true,CONNECTED", "false,FAILED", "true,CONNECTING"})
+	void consumedRealOwnershipActivatesOnlySelectedAccount(boolean alreadyCollected, String sourceStatus) {
+		org.mockito.Mockito.doReturn(com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE).when(port).provider();
+		String businessPublicId = "biz_01K00000000000000000000000";
+		credentialCache.put(businessPublicId, com.ssafy.apseogage.financial.integration.domain.SecretText.of("synthetic-local-only"));
+		String token = "synthetic-owned-account";
+		jdbc.update("INSERT INTO financial.provider_business_identity VALUES (?, ?, now() - interval '1 hour')",
+				BUSINESS, businessPublicId);
+		jdbc.update("UPDATE financial.data_source SET provider='SSAFY_FINANCE', is_mock=false, seed_version=null, credential_ref=? WHERE data_source_id=?",
+				"ssafy-business:" + businessPublicId, dataSourceId);
+		jdbc.update("UPDATE financial.data_source SET connection_status=? WHERE data_source_id=?", sourceStatus, dataSourceId);
+		String identity = com.ssafy.apseogage.financial.integration.domain.AccountIdentity.of(
+				com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE, "004", token);
+		jdbc.update("""
+			INSERT INTO financial.account_verification
+			(business_id,data_source_id,public_id,requested_by_user_id,bank_code,account_number_masked,
+			verification_method,verification_status,attempt_count,max_attempts,requested_at,expires_at,
+			verified_at,used_at,created_at,updated_at,account_identity_hash,provider,adapter_mode)
+			VALUES (?,? ,?,1,'004','***1234','ONE_WON','VERIFIED',1,3,now(),now()+interval '1 hour',
+			now(),now(),now(),now(),?,'SSAFY_FINANCE','REAL')
+			""", BUSINESS, dataSourceId, PublicId.generate(PublicId.Prefix.ACCOUNT_VERIFICATION).value(), identity);
+		if (alreadyCollected) insertUnverifiedAccount(token);
+		insertUnverifiedAccount("unselected-legacy-token");
+		var selected = new com.ssafy.apseogage.financial.integration.domain.NormalizedAccount(
+				BUSINESS, com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE,
+				new com.ssafy.apseogage.financial.integration.domain.AccountRef(token, "***1234",
+						com.ssafy.apseogage.financial.integration.domain.SecretText.of("synthetic")),
+				"004", "test bank", com.ssafy.apseogage.financial.integration.domain.AccountType.CHECKING,
+				1000000, LocalDate.now(), null, "KRW");
+		org.mockito.Mockito.doReturn(List.of(selected)).when(port).fetchAccounts(
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+		org.mockito.Mockito.doReturn(com.ssafy.apseogage.financial.integration.domain.TransactionSlice.complete(
+				List.of(), com.ssafy.apseogage.financial.integration.domain.CollectionWindow.empty(LocalDate.now(), LocalDate.now())))
+				.when(port).fetchTransactions(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+						org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+		String jobId = insertQueued();
+		assertThat(worker.tryRun(jobId, BUSINESS, "worker-ownership")).isTrue();
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		assertThat(jdbc.queryForObject("SELECT verification_status FROM financial.financial_account WHERE data_source_id=? AND external_account_id=?",
+				String.class, dataSourceId, token)).isEqualTo("VERIFIED");
+		assertThat(jdbc.queryForObject("SELECT activated_at IS NOT NULL FROM financial.financial_account WHERE data_source_id=? AND external_account_id=?",
+				Boolean.class, dataSourceId, token)).isTrue();
+		assertThat(jdbc.queryForObject("SELECT verification_status FROM financial.financial_account WHERE data_source_id=? AND external_account_id='unselected-legacy-token'",
+				String.class, dataSourceId)).isEqualTo("UNVERIFIED");
+	}
+
+	private void insertUnverifiedAccount(String token) {
+		jdbc.update("""
+			INSERT INTO financial.financial_account
+			(business_id,data_source_id,external_account_id,bank_code,account_number_masked,
+			current_balance,is_primary,verification_status,created_at,updated_at)
+			VALUES (?,? ,?,'004','***1234',0,false,'UNVERIFIED',now(),now())
+			""", BUSINESS, dataSourceId, token);
+	}
+
+	@Test
+	@DisplayName("요청 시작보다 오래된 단일 계좌는 요청 범위만 기록한다")
+	void olderSingleAccountKeepsRequestedBoundary() {
+		String jobId = insertQueued();
+		LocalDate requestedFrom = requestedFrom(jobId);
+		stubSingleAccountOpening(requestedFrom.minusYears(1));
+
+		assertThat(worker.tryRun(jobId, BUSINESS, "worker-A")).isTrue();
+
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		assertThat(collectionStart()).isEqualTo(requestedFrom);
+	}
+
+	@Test
+	@DisplayName("개설일 미확인 단일 계좌는 기존 체크포인트 정책을 바꾸지 않는다")
+	void unknownOpeningDateKeepsExistingBoundaryPolicy() {
+		String jobId = insertQueued();
+		LocalDate requestedFrom = requestedFrom(jobId);
+		stubSingleAccountOpening(null);
+
+		assertThat(worker.tryRun(jobId, BUSINESS, "worker-A")).isTrue();
+
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		assertThat(collectionStart()).isEqualTo(requestedFrom);
+	}
+
+	@Test
+	@DisplayName("개설일 미확인 계좌가 섞인 다중 계좌는 단일 계좌 보정을 적용하지 않는다")
+	void mixedOpeningDatesKeepExistingBoundaryPolicy() {
+		String jobId = insertQueued();
+		LocalDate requestedFrom = requestedFrom(jobId);
+		org.mockito.Mockito.doAnswer(call -> {
+			var original = (List<com.ssafy.apseogage.financial.integration.domain.NormalizedAccount>) call.callRealMethod();
+			return List.of(withOpening(original.get(0), requestedFrom.plusMonths(36)),
+					withOpening(original.get(1), null));
+		}).when(port).fetchAccounts(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+		assertThat(worker.tryRun(jobId, BUSINESS, "worker-A")).isTrue();
+
+		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+		assertThat(collectionStart()).isEqualTo(requestedFrom);
+	}
+
+	private void stubSingleAccountOpening(LocalDate openedAt) {
+		org.mockito.Mockito.doAnswer(call -> {
+			var original = (List<com.ssafy.apseogage.financial.integration.domain.NormalizedAccount>) call.callRealMethod();
+			return List.of(withOpening(original.get(0), openedAt));
+		}).when(port).fetchAccounts(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+	}
+
+	private static com.ssafy.apseogage.financial.integration.domain.NormalizedAccount withOpening(
+			com.ssafy.apseogage.financial.integration.domain.NormalizedAccount account, LocalDate openedAt) {
+		return new com.ssafy.apseogage.financial.integration.domain.NormalizedAccount(
+				account.businessId(), account.provider(), account.account(), account.bankCode(),
+				account.bankName(), account.accountType(), account.currentBalance(), openedAt,
+				account.lastTransactionAt(), account.currency());
+	}
+
+	private LocalDate requestedFrom(String jobId) {
+		return jdbc.queryForObject("SELECT range_start_at FROM financial.sync_job WHERE public_id = ?",
+				Instant.class, jobId).atZone(ZoneId.of("Asia/Seoul")).toLocalDate();
+	}
+
+	private LocalDate collectionStart() {
+		return jdbc.queryForObject("SELECT collection_start_at FROM financial.data_source WHERE data_source_id = ?",
+				Instant.class, dataSourceId).atZone(ZoneId.of("Asia/Seoul")).toLocalDate();
 	}
 
 	@Test
@@ -218,6 +430,7 @@ class SyncJobWorkerTest {
 		int records = count("source_record");
 
 		// BE-004-2 가 적재한 원본들의 상태를 그대로 만든다 — 원본은 있고 이벤트는 없다.
+		jdbc.update("DELETE FROM financial.recurring_pattern_event WHERE recurring_pattern_id IN (SELECT recurring_pattern_id FROM financial.recurring_pattern WHERE business_id=?)", BUSINESS);
 		jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", BUSINESS);
 		jdbc.update("UPDATE financial.source_record SET record_status = 'RECEIVED'"
 				+ " WHERE business_id = ?", BUSINESS);

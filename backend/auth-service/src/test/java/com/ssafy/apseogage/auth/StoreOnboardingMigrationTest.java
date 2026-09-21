@@ -25,7 +25,9 @@ class StoreOnboardingMigrationTest {
             statement.executeUpdate("insert into core.business(business_id,owner_user_id,name,business_type,minimum_reserve_balance,status,created_at,updated_at,is_primary,verification_status,public_id) values(81,71,'Legacy','BAKERY',2345678,'ACTIVE',now(),now(),true,'UNVERIFIED','biz_legacy')");
             statement.executeUpdate("insert into core.store(store_id,name,address,status,is_primary,opened_at,created_at,updated_at,business_id,public_id) values(91,'Original','Seoul','ACTIVE',true,'2024-02-03 00:00:00+09','2024-03-04 00:00:00+09','2024-03-04 00:00:00+09',81,'str_legacy')");
         }
-        assertThat(configuration().load().migrate().migrationsExecuted).isEqualTo(1);
+        // 이 테스트가 보는 것은 V4→V5 하나다. target 을 고정하지 않으면 V6 이후가 생길 때마다
+        // 이 숫자를 따라 고쳐야 하고, 그러다 보면 무엇을 검증하던 테스트인지 흐려진다.
+        assertThat(configuration().target("5").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(checksums()).containsAllEntriesOf(before);
         try (var connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
              var statement = connection.createStatement();

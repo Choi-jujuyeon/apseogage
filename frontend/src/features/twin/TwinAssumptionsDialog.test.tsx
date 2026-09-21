@@ -2,22 +2,49 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
+import { PaymentFields } from './AssumptionFields'
+import type { PaymentDraft } from './assumptions'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
-function dialog(onClose = vi.fn()) {
+function dialog(onClose = vi.fn(), basis?: unknown) {
   return render(
     <TwinAssumptionsDialog
       scope={{ userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }}
       twin={{ baseDate: '2026-09-16', twinVersion: 18 }}
-      baseline={{ minimumReserveAmount: 3000 }}
+      baseline={{ minimumReserveAmount: 3000, forecastBasis: basis } as never}
       onClose={onClose}
       onSaved={vi.fn()}
     />,
   )
 }
+it('offers only frozen opaque held-card evidence with explicit treatment and cost occurrence', async () => {
+  dialog(vi.fn(), { heldCardEvidence: [{ evidenceKey: 'hce_revision_1', sourceId: 'ds_1', kind: 'TRANSACTION', amount: 30000, date: '2026-09-12', status: 'APPROVED', billed: false, paymentStatus: 'UNPAID' }], dataProvenance: { kinds: ['TEST_FIXTURE'], testDataBased: true, datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }] } })
+  expect(screen.getByText(/테스트 자료 기반/)).toBeInTheDocument()
+  expect(screen.getByText(/Twin 18 · 테스트 자료 기반/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '지급 일정 추가' }))
+  expect(screen.getByLabelText('보유 카드 근거')).toHaveTextContent('30,000원')
+  await userEvent.selectOptions(screen.getByLabelText('보유 카드 근거'), 'hce_revision_1')
+  expect(screen.getByLabelText('보유 카드 처리 방식')).toHaveValue('')
+})
+it('clears treatment as an omitted optional field before reselecting frozen evidence', async () => {
+  const update = vi.fn()
+  const payment: PaymentDraft = { id: 'pay_1', category: 'OTHER', amount: '30000', dueDate: '2026-09-20', state: 'PENDING', heldCardEvidenceKey: 'hce_old', heldCardPaymentTreatment: 'ADDITIONAL_OBLIGATION' }
+  const evidence = [
+    { evidenceKey: 'hce_old', sourceId: 'ds_1', kind: 'TRANSACTION' as const, amount: 30000, date: '2026-09-12', status: 'APPROVED', billed: false, paymentStatus: 'UNPAID' },
+    { evidenceKey: 'hce_new', sourceId: 'ds_2', kind: 'TRANSACTION' as const, amount: 30000, date: '2026-09-13', status: 'APPROVED', billed: false, paymentStatus: 'UNPAID' },
+  ]
+  const view = render(<PaymentFields payment={payment} update={update} remove={vi.fn()} twin={{} as never} evidence={evidence} />)
+  await userEvent.selectOptions(screen.getByLabelText('보유 카드 근거'), '')
+  expect(update).toHaveBeenCalledOnce()
+  expect(update.mock.calls[0]![0].heldCardPaymentTreatment).toBeUndefined()
+  view.rerender(<PaymentFields payment={update.mock.calls[0]![0]} update={update} remove={vi.fn()} twin={{} as never} evidence={evidence} />)
+  await userEvent.selectOptions(screen.getByLabelText('보유 카드 근거'), 'hce_new')
+  expect(update.mock.calls[1]![0].heldCardPaymentTreatment).toBeUndefined()
+  expect(update.mock.calls[1]![0].heldCardEvidenceKey).toBe('hce_new')
+})
 it('shows unsupported decimal precision visibly and never sends a silently rounded value', async () => {
   const fetcher = vi.fn()
   vi.stubGlobal('fetch', fetcher)

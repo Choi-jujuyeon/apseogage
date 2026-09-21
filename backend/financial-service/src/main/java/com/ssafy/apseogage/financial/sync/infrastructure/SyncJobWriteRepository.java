@@ -30,6 +30,8 @@ import org.springframework.data.repository.query.Param;
  * ({@code BeanDefinitionOverrideException}). 패키지가 다른 것으로는 해결되지 않는다.
  */
 public interface SyncJobWriteRepository extends Repository<SyncJobWriteEntity, Long> {
+	@Query("select min(j.rangeStartAt) from SyncJobWriteEntity j where j.businessId=:businessId and j.dataSourceId=:sourceId and j.jobType='INITIAL_SYNC'")
+	Instant firstRequestedStart(@Param("businessId") long businessId, @Param("sourceId") long sourceId);
 
 	/**
 	 * 접수 행 저장. {@code businessId} 를 따로 받지 않는 이유는 엔티티가 들고 있기 때문이다

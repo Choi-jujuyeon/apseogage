@@ -44,8 +44,8 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
   it('현재 적용 결과를 확인하지 못하면 계획 수정으로 새 초안을 만들지 않는다', () => {
     window.location.hash = 'dash-plan'
     renderPrototype()
-    expect(screen.getByRole('button', { name: '계획 수정하기' })).toBeDisabled()
-    expect(screen.getByText('현재 적용 계획의 결과를 확인할 수 없어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '계획 수정하기' })).not.toBeInTheDocument()
+    expect(screen.getByText('로그인한 뒤 확인해 주세요.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.location.hash).toBe('#dash-plan')
   })

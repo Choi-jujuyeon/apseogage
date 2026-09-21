@@ -1,3 +1,5 @@
+> 2026-09-19 S15P21A308-300 / FE-010: Optimization Job의 기존 input_snapshot에 요청 operatingPolicy와 placementScheduleVersion=1을 보존한다. Kafka topic/envelope/payload/schemaVersion은 변경하지 않는다. Worker는 요청한 고정 정책과 전체 반복 회차로 평가하고 결과의 승인 자료도 같은 입력에서 읽는다. 반복 회차 누락 보정으로 ENGINE_VERSION은 1.1.1이며 과거 결과는 재작성하지 않는다.
+
 # Event Contract
 
 > Kafka 를 통한 서비스 간 통신 규약. 아키텍처 v53 · NFR-017 · NFR-018 · NFR-020 · 기획서 §49.
@@ -56,6 +58,22 @@ Consumer 는 자기가 아는 최대 `schemaVersion` 을 넘는 이벤트를 **�
 ---
 
 ## 2. Topic
+
+### 2026-09-19 BE-041 자동 재평가 접수 복구
+
+S15P21A308-289: `FINANCIAL_TWIN_UPDATED`의 봉투·payload는 그대로 유지한다.
+Simulation은 사업장 단위 접수를 직렬화하고 멱등 기록, 같은 매장의 구 QUEUED 자동 Job 취소,
+새 Job/Outbox 접수를 하나의 트랜잭션으로 커밋한다. 실패하면 멱등 기록도 롤백하여 재전달을 허용한다.
+이미 더 새 버전이 접수된 매장에는 ACTIVE 계획을 바꾸어도 늦은 과거 버전으로 새 Job을 만들지 않는다.
+RUNNING과 사용자 실행은 보존한다. 접수 실패를 정상 처리로 삼키지 않고 기존 Retry/DLT로 보낸다.
+`requestId`는 이벤트 UUID 문자열을 사용한다. 내부 시스템 Snapshot 조회 계약은
+[FIN-I01 시스템 읽기](api-spec/internal/financial.md)를 따른다. 자동 활성화 기본값은 false다.
+
+테스트 사업장 한정 활성화 후속은 명시적 내부 사업장 ID 허용 목록과 별도
+`simulation-twin-canary-*` consumer group을 요구한다. 목록 밖 이벤트는 도메인 멱등 claim 전에
+제외하여 기존 운영 그룹의 처리 가능성을 보존한다. 목록 변경 시 새 시험 그룹을 사용하며 Kafka
+보관 기간 밖 이벤트의 복구를 보장하지 않는다. 일반 Job·기본 예상 그룹은 그대로다.
+[설정·운영 인수·중단 절차](verification/2026-09-19-be041-canary.md)를 따른다.
 
 아키텍처 v53 기준 **6개**다. 작업 큐와 도메인 이벤트를 구분한다 — 이 구분이
 `TRANSACTION_CLASSIFICATION_CORRECTED` 를 거부한 논거와 토픽 2개를 추가한 논거를 함께 설명한다.
@@ -279,6 +297,56 @@ Job 완료 직전 장애로 다시 실행되더라도 버전을 새로 만들지
 완료 이벤트와 Job 성공이 현금 입력 완전성이나 위험 결과 생성까지 보장하지 않는다.
 [공개 부분 결과](api-spec/twin-public-partial.md)와 [설계](specs/2026-09-16-twin-public-partial-be020.md)를 따른다.
 
+### BE-045 `ANOMALY_DETECTED` — 2026-09-19 사용자 승인
+
+기존 토픽과 Envelope `schemaVersion=1`을 사용한다. Financial은 정상 Twin 트랜잭션에서
+탐지·동결 근거·Outbox를 원자적으로 저장한다. Notification은 원천 수치를 재계산하지 않는다.
+7종 탐지 기준과 보류 조건은 [FR-ALERT 승인 정책](requirements/FR-ALERT.md#2026-09-19--s15p21a308-290--fr-alert-003-승인-탐지-계약)을 따른다.
+
+| payload 필드 | schemaVersion 1 계약 |
+| --- | --- |
+| anomalyId | `ano_` + ULID 26자 |
+| storeId, twinVersion | 양의 64비트 정수. businessId는 Envelope의 양의 정수 |
+| alertType | SALES_DROP / MATERIAL_COST_RATIO_SPIKE / SETTLEMENT_AMOUNT_MISMATCH / SETTLEMENT_DELAY / RECURRING_COST_CHANGED / LARGE_EXPENSE / FORECAST_DEVIATION |
+| severity | WARNING |
+| dedupKey | `ANOMALY:` + anomalyId |
+| scopeKey | 1~160자 안정적 비식별 규칙 대상 키, `[A-Za-z0-9:_./-]+` |
+| title, body | 공백 아닌 문자열, 각각 최대 200/1000자 |
+| previousValue, currentValue | `{label,amount}` 또는 null. amount는 KRW 정수만; 비율·일수에는 null |
+| changeRate | 숫자 또는 null. 미제공은 0으로 추정하지 않음 |
+| causeEventIds | 실제 `cfe_` 공개 ID의 중복 없는 배열. 원천 연결이 없으면 `[]` |
+| relatedRef | 이번 이상 탐지 원천은 null. 가짜 거래/시나리오 ID를 만들지 않음 |
+| detector | `{detectorVersion:"anomaly-1.0",baselineWindow,minimumSamples,sampleCount,exceptionRule:[]}`. 표본 수는 0 이상 정수이며 sampleCount >= minimumSamples |
+| evidence | `{label,amount}` 배열, amount는 KRW 정수. 금액 근거가 없으면 `[]` |
+| changes | `{metric,unit,before,after}`의 비어 있지 않은 배열. 아래 유형별 숫자·단위 보존 |
+| appliedRule | `{version:"anomaly-1.0",conditions:[{metric,operator,value,unit}]}`. 비어 있지 않은 실제 적용 조건 |
+
+Producer의 NON_NULL 직렬화로 nullable 필드는 생략될 수 있다. 생략과 null은 동일한 미제공 의미다.
+그 외 필드는 필수이며 scalar 강제 변환을 허용하지 않는다. 잘못된 ID·범위·유형·단위·표본은
+처리 기록 및 수신 저장과 함께 롤백하며 기존 재시도/DLT 정책을 따른다.
+
+| alertType | changes.metric / unit | 초기 appliedRule 조건 |
+| --- | --- | --- |
+| SALES_DROP | SALES_AMOUNT / KRW | LESS_THAN_OR_EQUAL, -0.15, RATIO |
+| MATERIAL_COST_RATIO_SPIKE | MATERIAL_COST_RATIO / RATIO | GREATER_THAN_OR_EQUAL, 0.03, RATIO (%p 차이) |
+| SETTLEMENT_AMOUNT_MISMATCH | SETTLEMENT_AMOUNT / KRW | NOT_EQUAL, 0, KRW (기존 대사 불일치) |
+| SETTLEMENT_DELAY | SETTLEMENT_DELAY_DAYS / DAYS | GREATER_THAN_OR_EQUAL, 1, DAYS |
+| RECURRING_COST_CHANGED | RECURRING_COST / KRW | GREATER_THAN_OR_EQUAL, 0.05, RATIO |
+| LARGE_EXPENSE | EXPENSE_AMOUNT / KRW | GREATER_THAN_OR_EQUAL, 3, RATIO (중앙값 배수) 및 100000, KRW |
+| FORECAST_DEVIATION | NET_CASHFLOW / KRW | LESS_THAN_OR_EQUAL, -0.30, RATIO |
+
+`changes`의 KRW/DAYS는 정수, RATIO는 숫자이며 before/after의 null은 미제공이다.
+정책의 비교 의미는 유형별로 고정한다. RATIO라는 이유로 증가율·비중 차이·중앙값 배수를 섞지 않는다.
+금액형 유형의 appliedRule에는 상대 조건 RATIO를 사용할 수 있으며 원 수치는 changes에 보존한다.
+
+Financial V32는 `(twin_version_id,alert_type,scope_key,detector_version)` 유일성과 public_id 유일성을
+보장한다. Notification은 eventId 멱등성에 더해 `(business_id,dedup_key)`를 원자적으로 claim한다.
+미동의/Cooldown 억제도 claim을 유지한다. 개인 수신 전 동의 행 잠금으로 철회·동시 수신을 직렬화하며
+`user/business/store/type/scopeKey`별 마지막 실제 게시 후 24시간을 확인한다. 정확히 24시간이면 허용한다.
+인앱 동의는 필요하지만 autoReevaluation 동의는 필요하지 않다. 437 유형 설정이 존재하면 명시적 false를
+적용하고, 컬럼/키 부재는 기존 동의를 유지한다. REPLAY는 실제 수신을 만들지 않는다.
+기존 `SCENARIO_RISK_CHANGED` 소비 계약과 자동 재평가 동의 조건은 유지한다.
+
 ## 3. Producer 책임 — Transactional Outbox (NFR-020)
 
 **도메인 코드가 `KafkaTemplate` 을 직접 부르지 않는다.**
@@ -432,3 +500,9 @@ FR-JOB-003·004·006, NFR-003·007·020의 영속 멱등성과 기존 Job 반환
 | Job 멱등 접수 | `SimulationJobAcceptanceTest`, `SimulationJobIntakeTest` |
 | Backtest Job 전달 | `jobType=BACKTEST`를 Consumer가 수신하고 같은 `jobId`의 영속 Job을 한 번만 Worker에 전달 |
 | 레코드 전 QUEUED | 기존 `SimulationJobIntakeTest.unknownJobIdIsQueuedNotMissing`는 새 계약과 충돌. 권한 확인된 영속 접수만 QUEUED, 미등록 ID는 404로 수정 필요 |
+# 2026-09-18 보유 카드 수집 적용 범위
+
+사용자 승인 보유 카드 저장 구현은 기존 Financial SYNC 접수·Outbox·lease Worker를 재사용한다. 신규 Topic/이벤트/서비스를 만들지 않는다. HELD_CARD_FETCH는 sync_job의 진행 단계이며 도메인 이벤트가 아니다. 저장 완료만으로 Twin 갱신·Simulation 재평가를 발행하지 않는다. [HC 계약](api-spec/endpoints/held-card.md). HTTP 상태는 REVIEW이며 DB·공유 환경 인수 여부와 구분한다.
+
+### 2026-09-19 · 437 / FE-022-1 수신 유형 선택
+이벤트 봉투·Topic·schemaVersion은 변경하지 않는다. Notification은 SCENARIO_RISK_CHANGED 소비 시 사용자·사업장별 전체 동의와 type_settings를 동일 행 잠금으로 다시 확인한다. 유형이 꺼져 있으면 새 receipt를 생성하지 않으며 처리된 원천과 기존 이력은 보존한다. Simulation의 자동 계산 자체를 중단하지 않는다.

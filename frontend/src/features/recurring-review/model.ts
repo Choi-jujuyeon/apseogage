@@ -25,8 +25,9 @@ export type Status = 'DETECTED' | 'CONFIRMED' | 'MODIFIED' | 'EXCLUDED'
 export const reviewReasonLabels: Record<string, string> = {
   UNCLASSIFIED: '아직 분류되지 않았습니다.',
   LOW_CONFIDENCE: '분류가 확실하지 않습니다.',
-  MIXED_AMOUNTS: '서로 다른 금액이 섞여 있습니다.',
+  MIXED_AMOUNTS: '금액 변동이 커 확인이 필요합니다.',
   PAYEE_COUNT_UNCERTAIN: '급여성 수취인 수를 확인해 주세요.',
+  EVIDENCE_CHANGED: '이전 확정값과 근거는 과거 기록입니다. 최신 근거를 다시 확인해 주세요.',
 }
 export const statusLabels: Record<Status, string> = {
   DETECTED: '확인 필요',
@@ -50,6 +51,8 @@ export interface Candidate {
   status: Status
   suggestedCategory: Category
   confirmedCategory?: Category | null
+  classificationSource?: 'USER_INPUT' | 'MERCHANT_RULE' | 'AI_INTERPRETED' | null
+  categoryConfidence?: number | null
   averageAmount: number
   confirmedAmount?: number | null
   label?: string | null

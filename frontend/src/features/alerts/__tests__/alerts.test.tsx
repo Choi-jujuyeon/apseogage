@@ -230,6 +230,9 @@ it('another user never receives cached alerts for the same business', async () =
     signIn('usr_b')
   })
   expect(result.current.list.data?.content).not.toEqual([alert])
+  expect(useSelectedBusiness.getState().businessId).toBeNull()
+  // Re-establish the business only after the new account's membership has been checked.
+  act(() => useSelectedBusiness.getState().select('biz_a'))
   await waitFor(() => expect(result.current.list.data?.unreadCount).toBe(0))
 })
 
@@ -370,8 +373,8 @@ it('does not fetch preferences or create consent before a business is selected',
   expect(calls).toEqual([])
 })
 
-it('MyPage saves only the selected consent field, keeps failure visible and unsupported controls disabled', async () => {
-  let saved = { ...preferences }
+it('MyPage saves consent and type selection without exposing removed controls', async () => {
+  let saved = { ...preferences, typeSettings: { SCENARIO_RISK_CHANGED: true, SALES_DROP: true } }
   let fail = false
   const writes: unknown[] = []
   vi.stubGlobal(
@@ -429,8 +432,12 @@ it('MyPage saves only the selected consent field, keeps failure visible and unsu
     { autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false },
   ])
   expect(screen.getByRole('switch', { name: '모바일 Push' })).toBeDisabled()
-  expect(screen.getByRole('switch', { name: '현금이 부족해질 것 같을 때' })).toBeDisabled()
-  expect(screen.getByText(/24시간 동안/)).toBeInTheDocument()
+  await act(async () => {
+    screen.getByRole('switch', { name: '계획의 위험이 커졌을 때' }).click()
+  })
+  await waitFor(() => expect(screen.getByRole('switch', { name: '계획의 위험이 커졌을 때' })).toHaveAttribute('aria-checked', 'false'))
+  expect(writes[1]).toEqual({ autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false, typeSettings: { SCENARIO_RISK_CHANGED: false } })
+  expect(screen.queryByText('같은 알림 다시 안 보내기')).not.toBeInTheDocument()
   fail = true
   await act(async () => {
     screen.getByRole('switch', { name: '활성 계획 재평가 알림' }).click()
@@ -615,4 +622,63 @@ it('diagnosis cards return to a valid page after refreshed result metadata shrin
   })
   expect(await screen.findByRole('button', { name: '페이지 알림 1' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '페이지 알림 21' })).not.toBeInTheDocument()
+})
+
+it('displays anomaly ratios, delay days and detector samples through the existing detail panel', async () => {
+  const anomaly = {
+    ...detail,
+    type: 'MATERIAL_COST_RATIO_SPIKE',
+    title: '재료비 비중 상승',
+    relatedRef: null,
+    detector: {
+      name: 'MATERIAL_COST_RATIO_SPIKE',
+      version: 'anomaly-1.0',
+      sampleCount: 2,
+      minimumSamples: 2,
+    },
+    changes: [
+      { metric: 'MATERIAL_COST_RATIO', before: 0.3, after: 0.34, unit: 'RATIO' },
+      { metric: 'SETTLEMENT_DELAY_DAYS', before: 0, after: 2, unit: 'DAYS' },
+    ],
+    appliedRule: {
+      version: 'anomaly-1.0',
+      conditions: [
+        {
+          metric: 'MATERIAL_COST_RATIO',
+          operator: 'GREATER_THAN_OR_EQUAL',
+          value: 0.03,
+          unit: 'RATIO',
+        },
+        { metric: 'EXPENSE_AMOUNT', operator: 'GREATER_THAN_OR_EQUAL', value: 3, unit: 'RATIO' },
+        { metric: 'SETTLEMENT_AMOUNT', operator: 'NOT_EQUAL', value: 0, unit: 'KRW' },
+      ],
+    },
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string, init?: RequestInit) =>
+      Promise.resolve(
+        Response.json(
+          init?.method === 'PATCH'
+            ? { alertId: alert.alertId, read: true, unreadCount: 0 }
+            : path.includes('/alerts/alt_real')
+              ? anomaly
+              : page(),
+        ),
+      ),
+    ),
+  )
+  const Dashboard = prototypeWindow.FirstDashboard
+  render(<Dashboard tab="평소와 다른 점" />, { wrapper })
+  const open = await screen.findByRole('button', { name: alert.title })
+  await act(async () => {
+    open.click()
+  })
+  expect(await screen.findByText('+30% → +34%')).toBeInTheDocument()
+  expect(screen.getByText('0일 → 2일')).toBeInTheDocument()
+  expect(screen.getByText(/표본 2/)).toBeInTheDocument()
+  expect(screen.getByText(/이상 \+3%p/)).toBeInTheDocument()
+  expect(screen.getByText(/이상 3배/)).toBeInTheDocument()
+  expect(screen.getByText(/예정액과 입금액이 다름/)).toBeInTheDocument()
+  expect(screen.getByText('연결된 대상이 없어요.')).toBeInTheDocument()
 })

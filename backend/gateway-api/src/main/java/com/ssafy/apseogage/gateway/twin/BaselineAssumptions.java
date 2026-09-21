@@ -19,6 +19,8 @@ public record BaselineAssumptions(Integer schemaVersion, LocalDate effectiveFrom
     public enum Confirmation { UNKNOWN, CONFIRMED, NONE }
     public enum CashTreatment { SEPARATE_PAYMENT, WITHHELD_FROM_REVENUE }
     public enum PaymentCategory { LOAN, TAX, OTHER }
+    public enum HeldCardPaymentTreatment { REPLACES_COST_OCCURRENCE, ADDITIONAL_OBLIGATION }
+    public record CostOccurrence(String costId,@Schema(type="string",pattern="^[0-9]{4}-[0-9]{2}$") java.time.YearMonth accrualMonth) {}
     @Schema(name="TwinApprovedRevenue",requiredProperties={"sourceScope","acceptedPartialHistory","seasonality","confirmedClosedDates"},additionalProperties=Schema.AdditionalPropertiesValue.FALSE)
     public record Revenue(SourceScope sourceScope, Boolean acceptedPartialHistory, @Schema(types={"number","null"}) BigDecimal monthlyGrowthRate,
         Map<Integer,BigDecimal> seasonality, List<LocalDate> confirmedClosedDates,
@@ -34,7 +36,14 @@ public record BaselineAssumptions(Integer schemaVersion, LocalDate effectiveFrom
     public record Receipt(String id,BigDecimal share,Integer delayDays,BigDecimal feeRate) {}
     @Schema(name="TwinApprovedPayment",requiredProperties={"id","category","amount","dueDate","state"},additionalProperties=Schema.AdditionalPropertiesValue.FALSE)
     public record Payment(String id,PaymentCategory category,Long amount,LocalDate dueDate,State state,
-        @Schema(types={"string","null"}) String replacesSourceKey) {}
+        @Schema(types={"string","null"}) String replacesSourceKey,
+        @Schema(types={"string","null"}) String heldCardEvidenceKey,
+        @Schema(implementation=Object.class,anyOf={CostOccurrence.class,TwinResponses.NullValue.class}) CostOccurrence replacesCostOccurrence,
+        HeldCardPaymentTreatment heldCardPaymentTreatment) {
+        public Payment(String id,PaymentCategory category,Long amount,LocalDate dueDate,State state,String replacesSourceKey) {
+            this(id,category,amount,dueDate,state,replacesSourceKey,null,null,null);
+        }
+    }
     @Schema(name="TwinApprovalConfirmations",requiredProperties={"operatingCosts","receipts","debtPayments","taxPayments","otherPayments","cashScope","reconciliation"},additionalProperties=Schema.AdditionalPropertiesValue.FALSE)
     public record Confirmations(Confirmation operatingCosts,Confirmation receipts,Confirmation debtPayments,
         Confirmation taxPayments,Confirmation otherPayments,Confirmation cashScope,Confirmation reconciliation) {}

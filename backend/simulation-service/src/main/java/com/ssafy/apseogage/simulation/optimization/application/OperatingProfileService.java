@@ -139,7 +139,8 @@ public class OperatingProfileService {
 		// 된다. 사용자가 빈 입력란 대신 금액·기간을 고치러 가게 만드는 잘못된 안내다.
 		intake.rejectIfInvalidCardInputs(version.versionId());
 
-		List<CardSnapshot> cards = new JdbcCardSnapshotRepository(dataSource).findAll(version.versionId());
+		List<CardSnapshot> cards = new JdbcCardSnapshotRepository(dataSource).findAll(version.versionId())
+				.stream().filter(CardSnapshot::eligibleForOptimization).toList();
 
 		if (!command.autoPlace()) {
 			return new Outcome(evaluateWithoutSearch(command, version, cards), null);
@@ -206,12 +207,9 @@ public class OperatingProfileService {
 				placements, goalEvaluation, evidence, version.versionNo(), null);
 	}
 
-
 	/** Track B — 접수만 하고 즉시 반환한다. 실제 축소·탐색·저장은 {@code SimulationJobWorker}가 한다. */
 	private AcceptedJob acceptTrackB(Command command, JdbcScenarioVersionRepository.Version version) {
-		Map<String, Object> input = Map.of(
-				"minimumReserve", 0L,
-				"tolerance", DEFAULT_TOLERANCE);
+		Map<String, Object> input = optimizationInput(command);
 		IntakeResult result = intake.accept(new IntakeCommand(
 				command.businessId(), command.storeId(), command.scenarioId(), JobType.OPTIMIZATION,
 				command.expectedScenarioVersion(), command.expectedTwinVersion(), input,
@@ -220,6 +218,12 @@ public class OperatingProfileService {
 				null, command.requestedByUserId()));
 		return new AcceptedJob(result.jobId(), result.type(),
 				result.status() == JobStatus.QUEUED ? "QUEUED" : result.status().name(), result.reused());
+	}
+
+	private static Map<String, Object> optimizationInput(Command command) {
+		return Map.of("minimumReserve", 0L, "tolerance", DEFAULT_TOLERANCE,
+				"operatingPolicy", tools.jackson.databind.json.JsonMapper.builder().build()
+						.readValue(command.policy().toJson(), Map.class), "placementScheduleVersion", 1);
 	}
 
 	/** {@code AUTO_PLACED} 카드의 허용월 — N 계산 전용이라 순위(rank)는 필요 없다. */

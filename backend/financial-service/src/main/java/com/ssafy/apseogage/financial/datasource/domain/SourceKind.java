@@ -27,6 +27,7 @@ public enum SourceKind {
 
 	/** 사업용 계좌. 연결에 소유 확인(DS-07·08)이 선행한다. */
 	BANK_ACCOUNT("사업용 계좌"),
+	HELD_CARD("보유 카드"),
 
 	/** 대출·마이너스통장. 연결에 제공자 인가 코드가 필요하다 (REAL 일 때). */
 	LOAN("대출"),

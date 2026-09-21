@@ -73,13 +73,7 @@ POST /api/v1/businesses/{businessId}/sync-jobs
 | `Location` | Job 상태 조회 URL | `/api/v1/businesses/biz_01JAV8.../...` |
 | `X-Request-Id` | 요청 추적 ID | `9f1c3a5e-2b41-4c8a-9a77-0d2f7f5f0c11` |
 
-> **구현 현황 (2026-09-14)** — `Location` 이 가리키는 이 공개 경로는 `JOB-01` 이고
-> **아직 어디에도 구현돼 있지 않다.** Gateway 프록시도 없다 (open-issues `OI-025`).
->
-> 그래서 Financial 내부 구현은 `Location` 에 **이 서비스에서 실제로 조회되는 경로**
-> (`/internal/sync-jobs/{jobId}`)를 낸다. 공개 경로로의 변환은 Gateway 몫이다 —
-> 헤더만 계약대로 적고 그 주소가 `404` 인 것은 계약을 지킨 것이 아니다.
-> `DS-02` 도 같은 규칙을 따르고, 그쪽 테스트는 `Location` 을 실제로 GET 해본다.
+> **2026-09-18 BE-004 업데이트:** 2026-09-14에는 내부 경로만 구현되어 있었으나 이제 Gateway가 접수와 수집 상태 조회를 공개한다. Financial의 `/internal/sync-jobs/{jobId}` Location을 Gateway가 `/api/v1/businesses/{businessId}/sync-jobs/{jobId}`로 다시 구성한다. 이 수집 전용 GET은 일반 `/jobs/{jobId}`의 JOB-01과 별도 계약이다.
 
 #### Body
 
@@ -248,3 +242,14 @@ GET /stores/{storeId}/recurring-candidates
 - [ ]  같은 MOCK Seed 버전을 두 번 적재 → 거래·POS·정산 건수와 월 합계 및 Twin 입력 합계 불변
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
+
+## 수집 전용 상태 조회 — BE-004
+
+`GET /api/v1/businesses/{businessId}/sync-jobs/{jobId}` → `GET /internal/sync-jobs/{jobId}`. Bearer 인증과 Auth 사업장 권한 판정 후 조회한다. 없는 Job과 타 사업장 Job은 `404 JOB_NOT_FOUND`다. 일반 JOB-01과 혼용하지 않는다.
+
+응답은 `jobId`(대표), `requestedJobId`(조회한 형제), `type`, `status`, `partial`, `acceptedAt`, `completedAt`, `processedCount`, `sources`다. 각 source는 `dataSourceId`, `status`, `partial`, `processedCount`, `errorCode`, `retriable`을 포함한다. 제공자 원문 오류·자격증명은 공개하지 않는다.
+
+202는 접수이며 수집 완료가 아니다. Worker는 Financial V27 사업장 바인딩과 사업장별 Redis 캐시로 자격증명을 복구한다. 바인딩 누락·불일치나 자격증명 장애에서 전역 계정으로 대체하지 않는다. 기존 REAL 소스는 새 소유 확인으로 credential_ref를 연결하기 전 수집할 수 없다. 로컬 스텁 검증과 실제 제공자/공유환경 검증을 구분한다.
+# 2026-09-18 보유 카드 수집 (REVIEW)
+
+HELD_CARD는 전용 Worker 경로로 승인 거래 최대31일·주별 청구 최대12개월씩 조회한다. 기존 Job/lease/접수 범위를 보존하며 증분도 최초 INITIAL 요청 시작일 이후를 다시 대조한다(새 기준일에서 최대36개월). 변경분만 같은 원본/revision에 저장하고 은행 정규화·현금 이벤트·자동 Twin 갱신을 실행하지 않는다. `HELD_CARD_FETCH` 단계의 실패 슬라이스와 부분 성공을 기록한다. 호출 성공은 관측 coverage 증명이 아니므로 소스 collection_start/end를 채우지 않는다. 최초 부분/성공 이후 증분 접수가 가능하며 전체 실패는 INITIAL 재요청으로 재시도한다. 연결 해제·바인딩 변경·lease 상실 이후의 응답은 쓰지 않는다. [HC 계약](held-card.md).

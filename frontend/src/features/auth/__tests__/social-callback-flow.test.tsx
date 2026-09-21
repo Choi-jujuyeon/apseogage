@@ -82,8 +82,9 @@ describe('카카오 로그인 → PortOne 본인인증', () => {
     expect(screen.queryByRole('button', { name: '나중에 할게요' })).not.toBeInTheDocument()
 
     // AUTH-04 로 세션을 먼저 열고, 그 토큰으로 AUTH-11 을 읽는다.
-    const urls = fetchMock.mock.calls.map(([url]) => url as string)
-    expect(urls).toEqual(['/api/v1/auth/social/login', '/api/v1/auth/identities'])
+    // 화면 제목은 query effect보다 먼저 나타날 수 있으므로 실제 요청까지 기다린다.
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url as string))
+      .toEqual(['/api/v1/auth/social/login', '/api/v1/auth/identities']))
     expect(useSession.getState().accessToken).toBe('social-access')
     expect(window.location.hash).toBe('#verify')
   })
@@ -95,8 +96,12 @@ describe('카카오 로그인 → PortOne 본인인증', () => {
     atCallback('?code=AC_1&state=st-1')
     await screen.findByText('본인인증을 해주세요')
 
-    const identitiesCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/identities')!
-    expect(new Headers(identitiesCall[1].headers).get('Authorization')).toBe('Bearer social-access')
+    // 제목 렌더링과 AUTH-11 query 실행은 별개다. 요청과 헤더를 함께 기다린다.
+    await waitFor(() => {
+      const identitiesCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/identities')
+      expect(identitiesCall).toBeDefined()
+      expect(new Headers(identitiesCall?.[1]?.headers).get('Authorization')).toBe('Bearer social-access')
+    })
   })
 
   it('이미 본인인증한 계정은 묻지 않고 사업장 등록으로 통과한다', async () => {
@@ -105,7 +110,7 @@ describe('카카오 로그인 → PortOne 본인인증', () => {
 
     atCallback('?code=AC_1&state=st-1')
 
-    await waitFor(() => expect(window.location.hash).toBe('#business'))
+    await waitFor(() => expect(window.location.hash).toBe('#guide'))
   })
 
   it('AUTH-04 요청 본문이 계약대로 나간다', async () => {

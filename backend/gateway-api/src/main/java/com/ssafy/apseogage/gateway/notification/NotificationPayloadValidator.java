@@ -32,6 +32,12 @@ final class NotificationPayloadValidator {
             count(n,"updatedCount",Integer.MAX_VALUE);count(n,"unreadCount",Long.MAX_VALUE);
         } else if(type==Preferences.class || type==PreferenceUpdate.class) {
             bool(n,"autoReevaluationEnabled");bool(n,"inAppAlertEnabled");require(!bool(n,"pushEnabled"));
+            // Older Notification versions may omit this additive field during a rolling upgrade.
+            if(n.has("typeSettings")) {
+                JsonNode settings=n.get("typeSettings");object(settings);
+                require(settings.size()==AlertType.values().length);
+                for(AlertType alertType:AlertType.values()) bool(settings,alertType.name());
+            }
             JsonNode updated=field(n,"updatedAt");if(!updated.isNull()) timestamp(updated);
             JsonNode t=field(n,"thresholds");object(t);
             for(String key:Set.of("salesDropWarning","materialCostRatioRiseWarning","recurringCostRiseWarning","scenarioCashDropWarning")) number(field(t,key));
@@ -57,18 +63,22 @@ final class NotificationPayloadValidator {
     private static void detector(JsonNode n) {
         object(n);text(n,"name");text(n,"version");if(n.has("baselineWindow"))text(n,"baselineWindow");
         if(n.has("minimumSamples"))count(n,"minimumSamples",Integer.MAX_VALUE);
+        if(n.has("sampleCount"))count(n,"sampleCount",Integer.MAX_VALUE);
+        if(n.has("exceptionRule")) {array(n.get("exceptionRule"));for(JsonNode item:n.get("exceptionRule"))string(item);}
         if(n.has("threshold")) { JsonNode t=n.get("threshold");object(t);for(String key:Set.of("warning","critical"))if(t.has(key))number(t.get(key)); }
     }
     private static void change(JsonNode n) {
         object(n);Metric metric=enumeration(n,"metric",Metric.class);String unit=text(n,"unit");
-        require(unit.equals(switch(metric){case VERDICT->"VERDICT";case MINIMUM_MONTH_END_BALANCE->"KRW";case CASH_GAP->"MONTH";}));
+        require(unit.equals(switch(metric){case VERDICT->"VERDICT";case MINIMUM_MONTH_END_BALANCE,SALES_AMOUNT,SETTLEMENT_AMOUNT,RECURRING_COST,EXPENSE_AMOUNT,NET_CASHFLOW->"KRW";case MATERIAL_COST_RATIO->"RATIO";case SETTLEMENT_DELAY_DAYS->"DAYS";case CASH_GAP->"MONTH";}));
         metricValue(metric,field(n,"before"));metricValue(metric,field(n,"after"));
     }
     private static void metricValue(Metric metric,JsonNode value) {
         if(value.isNull()) { require(metric!=Metric.VERDICT);return; }
         switch(metric) {
             case VERDICT -> require(Set.of("SAFE","RESERVE_BREACH","CASH_GAP").contains(string(value)));
-            case MINIMUM_MONTH_END_BALANCE -> integer(value);
+            case MINIMUM_MONTH_END_BALANCE,SALES_AMOUNT,SETTLEMENT_AMOUNT,RECURRING_COST,EXPENSE_AMOUNT,NET_CASHFLOW -> integer(value);
+            case MATERIAL_COST_RATIO -> number(value);
+            case SETTLEMENT_DELAY_DAYS -> require(integer(value)>=0);
             case CASH_GAP -> month(value);
         }
     }
@@ -76,6 +86,12 @@ final class NotificationPayloadValidator {
         object(n);Metric metric=enumeration(n,"metric",Metric.class);Operator operator=enumeration(n,"operator",Operator.class);
         String unit=text(n,"unit");JsonNode value=field(n,"value");
         switch(operator) {
+            case GREATER_THAN_OR_EQUAL,LESS_THAN_OR_EQUAL,NOT_EQUAL -> {
+                require(!Set.of(Metric.VERDICT,Metric.CASH_GAP,Metric.MINIMUM_MONTH_END_BALANCE).contains(metric));
+                if(metric==Metric.MATERIAL_COST_RATIO) {require(unit.equals("RATIO"));number(value);}
+                else if(metric==Metric.SETTLEMENT_DELAY_DAYS) {require(unit.equals("DAYS"));require(integer(value)>=0);}
+                else {require(unit.equals("KRW")||unit.equals("RATIO"));if(unit.equals("KRW"))integer(value);else number(value);}
+            }
             case CHANGED_TO -> { require(metric==Metric.VERDICT && unit.equals("VERDICT"));require(!value.isNull());metricValue(metric,value); }
             case APPEARED,MOVED_EARLIER -> { require(metric==Metric.CASH_GAP && unit.equals("MONTH"));month(value); }
             case RELATIVE_DROP_AT_LEAST -> { require(metric==Metric.MINIMUM_MONTH_END_BALANCE && unit.equals("RATIO"));number(value);require(value.decimalValue().signum()>0); }

@@ -89,10 +89,14 @@ spring:
           time_zone: Asia/Seoul
 
 apseogage:
+  automatic-reevaluation:
+    service-token: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:}
   # Automatic Twin-triggered reevaluation requires separate opt-in and an authenticated actor contract.
   reevaluation:
     automatic:
       enabled: ${AUTOMATIC_REEVALUATION_ENABLED:false}
+      allowed-business-ids: ${AUTOMATIC_REEVALUATION_ALLOWED_BUSINESS_IDS:}
+      consumer-group-id: ${AUTOMATIC_REEVALUATION_CONSUMER_GROUP_ID:}
   # Worker 실행 (Spec 2026-09-09-inf-004, 계약 §INF-004 Lease·Timeout·취소).
   # 승인된 초기값이다. 성능 측정 후 환경변수로 조정한다 — 코드 상수로 박지 않는다.
   job:

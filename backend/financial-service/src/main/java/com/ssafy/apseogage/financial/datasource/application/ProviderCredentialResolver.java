@@ -12,5 +12,10 @@ import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
  */
 public interface ProviderCredentialResolver {
 
+	default void requireBoundSource(long businessId, String reference) {
+		throw new com.ssafy.apseogage.financial.common.error.BusinessException(
+			com.ssafy.apseogage.financial.common.error.ErrorCode.EXTERNAL_AUTH_FAILED);
+	}
+
 	ProviderCredential resolve(long businessId, ProviderCode provider);
 }

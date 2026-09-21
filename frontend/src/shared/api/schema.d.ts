@@ -75,6 +75,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/sync-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores": {
         parameters: {
             query?: never;
@@ -208,6 +224,22 @@ export interface paths {
          * @description N ≤ N_TARGET 이면 200 + 결과, 아니면 202 + jobId (Location 은 Job 상태 조회). Idempotency-Key 는 202 경로에서만 쓰이며 선택이다.
          */
         post: operations["operatingProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -425,9 +457,125 @@ export interface paths {
         put?: never;
         /**
          * Job 재시도 (JOB-03)
-         * @description 원본 Job의 실제 매장 권한을 확인하고 Financial IMPORT 또는 TWIN_BUILD의 실패 Job을 재시도한다.
+         * @description 원본 Job의 실제 소유·매장 권한을 확인하고 Financial IMPORT·TWIN_BUILD 또는 Simulation 실패 Job을 재시도한다.
          */
         post: operations["retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/jobs/{jobId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job 취소 (JOB-04)
+         * @description Simulation 계열 Job의 사용자 소유·사업장·매장 권한 확인 후 취소한다. RUNNING은 202 접수이며 JOB-01로 실제 중단을 확인한다.
+         */
+        post: operations["cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/held-card-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_3"];
+        put?: never;
+        post: operations["connect_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{sourceId}/held-card-reconnection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconnect_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/bank-account-verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -545,7 +693,7 @@ export interface paths {
          *
          *     같은 `Idempotency-Key` 로 다시 요청하면 새 건을 만들지 않고 `200` 으로 기존 것을 준다.
          */
-        post: operations["start"];
+        post: operations["start_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -571,7 +719,7 @@ export interface paths {
          *
          *     성공한 건은 회원가입(AUTH-02)의 `identityVerificationId` 로 한 번만 쓸 수 있다.
          */
-        post: operations["verify"];
+        post: operations["verify_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -683,7 +831,7 @@ export interface paths {
          *     같은 `Idempotency-Key` 로 다시 요청하면 새 자원을 만들지 않고 `200` 으로 기존 것을
          *     돌려준다. 최초 발급은 `201` 이다. 같은 키에 다른 `purpose` 는 `409` 다.
          */
-        post: operations["start_1"];
+        post: operations["start_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -711,7 +859,7 @@ export interface paths {
          *     연결 가능한 계정이 없어도 `200` 이다. 이미 검증된 식별자를 다시 부르면 PortOne 을 다시
          *     묻지 않고 저장된 결과를 준다.
          */
-        post: operations["verify_1"];
+        post: operations["verify_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -929,6 +1077,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/sync-jobs/{jobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}": {
         parameters: {
             query?: never;
@@ -1004,7 +1168,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_3"];
+        get: operations["list_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1119,7 +1283,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_4"];
+        get: operations["list_5"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * OPT-02 탐색 결과 조회
+         * @description 인증된 사업장·매장 범위의 저장된 추천안을 조회한다. 유효 후보가 없어도 200 결과다.
+         */
+        get: operations["optimization"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1224,9 +1408,9 @@ export interface paths {
         };
         /**
          * Job 조회 (JOB-01)
-         * @description Financial IMPORT를 우선 조회하며 JOB_NOT_FOUND에서만 TWIN_BUILD를 조회한다. Simulation 등 다른 소유자는 범위 밖이다.
+         * @description Financial IMPORT/TWIN_BUILD와 Simulation Job의 소유·매장 권한을 확인한다. Financial 일시 장애는 Simulation 조회를 차단하지 않는다.
          */
-        get: operations["job"];
+        get: operations["job_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1235,14 +1419,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/businesses/{businessId}/data-sources": {
+    "/api/v1/businesses/{businessId}/held-cards": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["list_5"];
+        get: operations["list_6"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{sourceId}/held-card-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["transactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/data-sources/{sourceId}/held-card-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["bills"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1267,6 +1483,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/bank-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["accounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/alerts": {
         parameters: {
             query?: never;
@@ -1275,7 +1507,7 @@ export interface paths {
             cookie?: never;
         };
         /** List alerts (ALT-01) */
-        get: operations["list_6"];
+        get: operations["list_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1296,7 +1528,7 @@ export interface paths {
          * @description 마이페이지용. 현재 계정의 로그인 수단과 해제 가능 여부(`removable` — 마지막 1개는 false),
          *     본인인증 완료 여부(`identityVerified`)를 준다. CI 원문·비밀번호는 없다.
          */
-        get: operations["list_7"];
+        get: operations["list_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1436,21 +1668,9 @@ export interface components {
             remainingRevenue: number;
         };
         TwinNull: null;
-        TwinApprovalConfirmations: {
-            /** @enum {string} */
-            operatingCosts: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            receipts: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            debtPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            taxPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            otherPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            cashScope: "UNKNOWN" | "CONFIRMED" | "NONE";
-            /** @enum {string} */
-            reconciliation: "UNKNOWN" | "CONFIRMED" | "NONE";
+        CostOccurrence: {
+            costId?: string;
+            accrualMonth?: string;
         };
         TwinApprovedCost: {
             id: string;
@@ -1485,6 +1705,10 @@ export interface components {
             /** @enum {string} */
             state: "UNKNOWN" | "PAID" | "PENDING";
             replacesSourceKey?: string | null;
+            heldCardEvidenceKey?: string | null;
+            replacesCostOccurrence?: components["schemas"]["CostOccurrence"] | components["schemas"]["TwinNull"];
+            /** @enum {string} */
+            heldCardPaymentTreatment?: "REPLACES_COST_OCCURRENCE" | "ADDITIONAL_OBLIGATION";
         };
         TwinApprovedReceipt: {
             id: string;
@@ -1492,6 +1716,22 @@ export interface components {
             /** Format: int32 */
             delayDays: number;
             feeRate: number;
+        };
+        TwinApprovalConfirmations: {
+            /** @enum {string} */
+            operatingCosts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            receipts: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            debtPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            taxPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            otherPayments: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            cashScope: "UNKNOWN" | "CONFIRMED" | "NONE";
+            /** @enum {string} */
+            reconciliation: "UNKNOWN" | "CONFIRMED" | "NONE";
         };
         TwinAssumptionSaveResponse: {
             /** Format: int64 */
@@ -1520,6 +1760,18 @@ export interface components {
              * @enum {boolean}
              */
             pushEnabled: false;
+            /** @description Partial alert type patch; omitted keys retain their saved values. Omission preserves all settings. */
+            typeSettings?: {
+                SALES_DROP?: boolean;
+                MATERIAL_COST_RATIO_SPIKE?: boolean;
+                SETTLEMENT_AMOUNT_MISMATCH?: boolean;
+                SETTLEMENT_DELAY?: boolean;
+                RECURRING_COST_CHANGED?: boolean;
+                SCENARIO_SAFETY_MARGIN_DROPPED?: boolean;
+                LARGE_EXPENSE?: boolean;
+                FORECAST_DEVIATION?: boolean;
+                SCENARIO_RISK_CHANGED?: boolean;
+            };
         };
         NotificationPreferenceUpdate: {
             autoReevaluationEnabled: boolean;
@@ -1531,6 +1783,18 @@ export interface components {
             updatedAt: string | null;
             /** @enum {string} */
             appliedFrom: "NEXT_DETECTION";
+            /** @description All nine saved alert types. May be omitted by an older service during a rolling upgrade. */
+            typeSettings?: {
+                SALES_DROP: boolean;
+                MATERIAL_COST_RATIO_SPIKE: boolean;
+                SETTLEMENT_AMOUNT_MISMATCH: boolean;
+                SETTLEMENT_DELAY: boolean;
+                RECURRING_COST_CHANGED: boolean;
+                SCENARIO_SAFETY_MARGIN_DROPPED: boolean;
+                LARGE_EXPENSE: boolean;
+                FORECAST_DEVIATION: boolean;
+                SCENARIO_RISK_CHANGED: boolean;
+            };
         };
         NotificationThresholds: {
             salesDropWarning: number;
@@ -1627,6 +1891,10 @@ export interface components {
             reason: string;
             value?: unknown;
         };
+        Sync: {
+            syncType?: string;
+            dataSourceIds?: string[];
+        };
         StoreCreateRequest: {
             name: string;
             address?: string;
@@ -1698,6 +1966,10 @@ export interface components {
             expectedTwinVersion?: number;
             compareWithSaved?: boolean;
         };
+        CopyRequest: {
+            name?: string;
+            useLatestTwin?: boolean;
+        };
         ReconciliationLinked: {
             reconciliationId: string;
             /** @enum {string} */
@@ -1751,6 +2023,8 @@ export interface components {
             importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
             /** @enum {string} */
             platform: "COUPANG_EATS" | "POS_STANDARD";
+            /** @description Optional JSON string: kind USER_FILE or TEST_FIXTURE, datasetVersion and manifestHash for fixtures */
+            provenance?: string;
         };
         ColumnCheck: {
             missingColumns: string[];
@@ -1777,6 +2051,13 @@ export interface components {
             duplicateCheck: components["schemas"]["DuplicateCheck"];
             /** Format: date-time */
             expiresAt: string;
+            provenance?: components["schemas"]["Provenance"];
+        };
+        Provenance: {
+            /** @enum {string} */
+            kind?: "USER_FILE" | "TEST_FIXTURE" | "UNKNOWN";
+            datasetVersion?: string;
+            manifestHash?: string;
         };
         RowError: {
             /** Format: int32 */
@@ -1957,6 +2238,35 @@ export interface components {
             type: "IMPORT";
             /** @enum {string} */
             status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+        };
+        HeldCardConnectRequest: {
+            selectionToken?: string;
+        };
+        HeldCardConnection: {
+            dataSourceId?: string;
+            type?: string;
+            nextAction?: string;
+        };
+        Connect: {
+            type?: string;
+            adapterMode?: string;
+            provider?: string;
+            ownershipVerificationId?: string;
+            authorizationCode?: string;
+            seedVersion?: string;
+        };
+        Reconnect: {
+            ownershipVerificationId?: string;
+            authorizationCode?: string;
+            adapterMode?: string;
+        };
+        Start: {
+            provider?: string;
+            accountId?: string;
+            adapterMode?: string;
+        };
+        Verify: {
+            verificationCode?: string;
         };
         NotificationReadAllRequest: {
             /** Format: date-time */
@@ -2464,6 +2774,7 @@ export interface components {
             createdRule: components["schemas"]["TransactionCreatedRule"] | null;
             memo: string | null;
             twinRebuildRequired: boolean;
+            oneTime: boolean;
         };
         TransactionCreatedRule: {
             ruleId: string;
@@ -2794,6 +3105,7 @@ export interface components {
             needsReview: boolean;
             excluded: boolean;
             twinVersion: number | null;
+            oneTime: boolean;
         };
         TransactionPage: {
             content: components["schemas"]["TransactionItem"][];
@@ -2964,6 +3276,7 @@ export interface components {
             /** Format: date-time */
             processedAt: string | null;
             warnings: components["schemas"]["Warning"][];
+            provenance?: components["schemas"]["Provenance"];
         };
         Warning: {
             code: string;
@@ -3022,6 +3335,11 @@ export interface components {
             content: components["schemas"]["TransactionRule"][];
             page: components["schemas"]["TransactionPageInfo"];
         };
+        DataProvenance: {
+            kinds?: string[];
+            testDataBased?: boolean;
+            datasets?: components["schemas"]["ProvenanceDataset"][];
+        };
         DataQuality: {
             revenueCoverage?: string;
             currentMonthComplete?: boolean;
@@ -3041,12 +3359,30 @@ export interface components {
             sourceScope?: string;
             dataQuality?: components["schemas"]["DataQuality"];
             limitations?: string[];
+            dataProvenance?: components["schemas"]["DataProvenance"];
+            heldCardEvidence?: components["schemas"]["HeldCardEvidence"][];
+        };
+        HeldCardEvidence: {
+            evidenceKey?: string;
+            sourceId?: string;
+            kind?: string;
+            /** Format: int64 */
+            amount?: number;
+            /** Format: date */
+            date?: string;
+            status?: string;
+            billed?: boolean;
+            paymentStatus?: string;
         };
         ModelValidation: {
             model?: string;
             folds?: components["schemas"]["ValidationFold"][];
             mae?: number;
             wape?: number;
+        };
+        ProvenanceDataset: {
+            datasetVersion?: string;
+            manifestHash?: string;
         };
         Summary: {
             /** Format: int64 */
@@ -3251,6 +3587,18 @@ export interface components {
             thresholds: components["schemas"]["NotificationThresholds"];
             /** Format: date-time */
             updatedAt: string | null;
+            /** @description All nine saved alert types. May be omitted by an older service during a rolling upgrade. */
+            typeSettings?: {
+                SALES_DROP: boolean;
+                MATERIAL_COST_RATIO_SPIKE: boolean;
+                SETTLEMENT_AMOUNT_MISMATCH: boolean;
+                SETTLEMENT_DELAY: boolean;
+                RECURRING_COST_CHANGED: boolean;
+                SCENARIO_SAFETY_MARGIN_DROPPED: boolean;
+                LARGE_EXPENSE: boolean;
+                FORECAST_DEVIATION: boolean;
+                SCENARIO_RISK_CHANGED: boolean;
+            };
         };
         /** @description Financial IMPORT Job only. Other Job owners are not routed by this implementation. */
         ImportJobResponse: {
@@ -3288,6 +3636,21 @@ export interface components {
             /** @enum {string} */
             type: "IMPORT";
             id: string;
+        };
+        HeldCardCandidate: {
+            selectionToken?: string;
+            expiresAt?: string;
+            issuerName?: string;
+            cardName?: string;
+            numberMasked?: string;
+            /** Format: int32 */
+            withdrawalWeekday?: number;
+            connectedSourceId?: string;
+            connectionStatus?: string;
+        };
+        HeldCardCandidates: {
+            cards?: components["schemas"]["HeldCardCandidate"][];
+            provenance?: string;
         };
         Gap: {
             from?: string;
@@ -3335,6 +3698,55 @@ export interface components {
         SourceList: {
             sources?: components["schemas"]["Source"][];
             analysisReadiness?: components["schemas"]["Readiness"];
+        };
+        HeldCardTransaction: {
+            transactionId?: string;
+            date?: string;
+            time?: string;
+            merchantName?: string;
+            categoryName?: string;
+            /** Format: int64 */
+            amount?: number;
+            status?: string;
+            billed?: boolean;
+            paymentStatus?: string;
+        };
+        HeldCardTransactions: {
+            dataSourceId?: string;
+            items?: components["schemas"]["HeldCardTransaction"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            provenance?: string;
+            coverageStatus?: string;
+            analysisApplied?: boolean;
+        };
+        HeldCardBill: {
+            month?: string;
+            /** Format: int32 */
+            week?: number;
+            billingDate?: string;
+            /** Format: int64 */
+            totalAmount?: number;
+            status?: string;
+            paymentDate?: string;
+            paymentTime?: string;
+        };
+        HeldCardBills: {
+            dataSourceId?: string;
+            items?: components["schemas"]["HeldCardBill"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            provenance?: string;
+            coverageStatus?: string;
+            analysisApplied?: boolean;
         };
         NotificationAlert: {
             alertId: string;
@@ -3412,20 +3824,20 @@ export interface components {
         };
         NotificationChange: {
             /** @enum {string} */
-            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP";
+            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP" | "SALES_AMOUNT" | "MATERIAL_COST_RATIO" | "SETTLEMENT_AMOUNT" | "SETTLEMENT_DELAY_DAYS" | "RECURRING_COST" | "EXPENSE_AMOUNT" | "NET_CASHFLOW";
             before: string | number | null;
             after: string | number | null;
             /** @enum {string} */
-            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO";
+            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO" | "DAYS";
         };
         NotificationCondition: {
             /** @enum {string} */
-            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP";
+            metric: "VERDICT" | "MINIMUM_MONTH_END_BALANCE" | "CASH_GAP" | "SALES_AMOUNT" | "MATERIAL_COST_RATIO" | "SETTLEMENT_AMOUNT" | "SETTLEMENT_DELAY_DAYS" | "RECURRING_COST" | "EXPENSE_AMOUNT" | "NET_CASHFLOW";
             /** @enum {string} */
-            operator: "CHANGED_TO" | "APPEARED" | "MOVED_EARLIER" | "RELATIVE_DROP_AT_LEAST";
+            operator: "CHANGED_TO" | "APPEARED" | "MOVED_EARLIER" | "RELATIVE_DROP_AT_LEAST" | "GREATER_THAN_OR_EQUAL" | "LESS_THAN_OR_EQUAL" | "NOT_EQUAL";
             value: string | number;
             /** @enum {string} */
-            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO";
+            unit: "VERDICT" | "KRW" | "MONTH" | "RATIO" | "DAYS";
         };
         NotificationDetector: {
             name: string;
@@ -3434,6 +3846,9 @@ export interface components {
             /** Format: int32 */
             minimumSamples?: number;
             threshold?: components["schemas"]["NotificationDetectorThreshold"];
+            /** Format: int32 */
+            sampleCount?: number;
+            exceptionRule?: string[];
         };
         NotificationDetectorThreshold: {
             warning?: number;
@@ -3891,6 +4306,90 @@ export interface components {
             /** Format: date-time */
             computedAt: string;
         };
+        SimulationJobCancellation: {
+            jobId: string;
+            /** @enum {string} */
+            status: "RUNNING" | "CANCELLED";
+            /** Format: date-time */
+            cancelRequestedAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+        };
+        /** @description Snapshot-based CARD-07 approval payload. Includes full execution rounds; never reconstruct moves from modifiedConditions. */
+        CardOptimizationApproval: {
+            source: components["schemas"]["CardSource"];
+            operatingPolicy: components["schemas"]["CardOperatingPolicy"];
+            moves: components["schemas"]["CardTimelineMove"][];
+        };
+        CardOptimizationCandidate: {
+            candidateId: string;
+            /** Format: int64 */
+            rank: number;
+            selected: boolean;
+            modifiedConditions: {
+                [key: string]: string;
+            };
+        };
+        /** @description Selected candidate. Approval may be absent/null for historical results without sufficient persisted snapshot metadata; such plans cannot be approved. */
+        CardOptimizationPlan: {
+            planId: string;
+            /** @enum {string} */
+            perspective: "KEEP_RESERVE" | "MAX_REVENUE";
+            duplicateAcrossProfiles: boolean;
+            selectionReason?: string | null;
+            /** Format: int64 */
+            rank: number;
+            title: string;
+            changes: {
+                field: string;
+                from: string[];
+                to: string[];
+                label: string;
+            }[];
+            kept: {
+                cardId: string;
+                label: string;
+            }[];
+            simulationResultId?: string | null;
+            metrics: {
+                [key: string]: unknown;
+            };
+            tradeOff?: string | null;
+            actions: string[];
+            approval?: components["schemas"]["CardOptimizationApproval"] | components["schemas"]["CardNull"];
+        };
+        CardOptimizationResult: {
+            optimizationId: string;
+            scenarioId: string;
+            /** Format: int64 */
+            scenarioVersion: number;
+            /** Format: int64 */
+            twinVersion: number;
+            /** @enum {string} */
+            resultState: "OPTIMAL" | "BEST_IN_REDUCED" | "BEST_SO_FAR" | "INFEASIBLE";
+            feasible: boolean;
+            /** Format: int64 */
+            generatedCandidates: number;
+            /** Format: int64 */
+            evaluatedCandidates: number;
+            /** Format: int64 */
+            rejectedByConstraint: number;
+            /** Format: int64 */
+            retryCount: number;
+            candidates: components["schemas"]["CardOptimizationCandidate"][];
+            plans: components["schemas"]["CardOptimizationPlan"][];
+            conflicts: {
+                constraints: string[];
+                reason: string;
+            }[];
+            minimumRelaxations: {
+                constraint: string;
+                suggestedValue: string;
+                expectedEffect: string;
+            }[];
+            goalEvaluation?: components["schemas"]["CardGoalEvaluation"] | components["schemas"]["CardNull"];
+            notice: string;
+        };
         ReconciliationLinkRequest: {
             expectedEventId: string;
             depositEventId: string;
@@ -3967,11 +4466,12 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        /** @description category 또는 excluded 중 하나 필수. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
+        /** @description category, excluded, oneTime 중 하나 필수. oneTime null/생략은 기존 값 유지, true/false는 THIS_ONLY만 허용. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
         TransactionChangeRequest: {
             /** @enum {string} */
             category?: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
             excluded?: boolean;
+            oneTime?: boolean | null;
             /** @enum {string} */
             excludeReason?: "INTERNAL_TRANSFER" | "OTHER" | "PERSONAL";
             /** @enum {string} */
@@ -4184,6 +4684,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sync: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Sync"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -4730,6 +5260,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                scenarioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Scenario copied to a new draft */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -5308,6 +5868,296 @@ export interface operations {
             };
         };
     };
+    cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Simulation Job cancelled */
+            200: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJobCancellation"];
+                };
+            };
+            /** @description Cancellation requested; poll JOB-01 until confirmed */
+            202: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJobCancellation"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description JOB_NOT_FOUND or RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description JOB_ALREADY_FINISHED */
+            409: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    connect: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeldCardConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardConnection"];
+                };
+            };
+        };
+    };
+    list_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SourceList"];
+                };
+            };
+        };
+    };
+    connect_1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Connect"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    reconnect: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeldCardConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardConnection"];
+                };
+            };
+        };
+    };
+    reconnect_1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                dataSourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Reconnect"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Start"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                verificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Verify"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     readAll: {
         parameters: {
             query?: never;
@@ -5511,7 +6361,7 @@ export interface operations {
             };
         };
     };
-    start: {
+    start_1: {
         parameters: {
             query?: never;
             header: {
@@ -5582,7 +6432,7 @@ export interface operations {
             };
         };
     };
-    verify: {
+    verify_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -5884,7 +6734,7 @@ export interface operations {
             };
         };
     };
-    start_1: {
+    start_2: {
         parameters: {
             query?: never;
             header: {
@@ -5968,7 +6818,7 @@ export interface operations {
             };
         };
     };
-    verify_1: {
+    verify_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -6836,6 +7686,31 @@ export interface operations {
             };
         };
     };
+    job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     version: {
         parameters: {
             query?: never;
@@ -6935,9 +7810,10 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: {
+                eventId?: string;
                 from?: string;
                 to?: string;
                 direction?: "IN" | "OUT";
@@ -7132,7 +8008,9 @@ export interface operations {
     discard: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "If-Match"?: string;
+            };
             path: {
                 businessId: string;
                 storeId: string;
@@ -7151,7 +8029,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: {
                 status?: string;
@@ -7176,6 +8054,76 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    optimization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                optimizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted search result; INFEASIBLE is a normal result (REVIEW) */
+            200: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardOptimizationResult"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description OPTIMIZATION_NOT_FOUND or RESOURCE_NOT_FOUND (inaccessible scope) */
+            404: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE (including internal upstream 5xx) */
+            503: {
+                headers: {
+                    /** @description Request trace ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -7306,7 +8254,7 @@ export interface operations {
             };
         };
     };
-    job: {
+    job_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -7329,7 +8277,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -7346,7 +8294,63 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["SourceList"];
+                    "*/*": components["schemas"]["HeldCardCandidates"];
+                };
+            };
+        };
+    };
+    transactions: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardTransactions"];
+                };
+            };
+        };
+    };
+    bills: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HeldCardBills"];
                 };
             };
         };
@@ -7399,7 +8403,33 @@ export interface operations {
             };
         };
     };
-    list_6: {
+    accounts: {
+        parameters: {
+            query: {
+                provider: string;
+            };
+            header?: never;
+            path: {
+                businessId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    list_7: {
         parameters: {
             query?: {
                 /** @description Comma-separated INFO, WARNING, CRITICAL */
@@ -7430,7 +8460,7 @@ export interface operations {
             };
         };
     };
-    list_7: {
+    list_8: {
         parameters: {
             query?: never;
             header?: never;

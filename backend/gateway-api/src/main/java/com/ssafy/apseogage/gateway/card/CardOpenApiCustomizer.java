@@ -59,6 +59,20 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
                 "202", response("Job accepted", "CardAcceptedJob").addHeaderObject("Location", header("Public Job status URL")));
         errors(profile, true);
 
+        Operation optimization = api.getPaths().get("/api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimizationId}").getGet();
+        responses(optimization, "200", response("Persisted search result; INFEASIBLE is a normal result (REVIEW)", "CardOptimizationResult"));
+        errors(optimization, false);
+        optimization.getResponses().addApiResponse("404", response("OPTIMIZATION_NOT_FOUND or RESOURCE_NOT_FOUND (inaccessible scope)", "ErrorResponse"));
+        optimization.getParameters().stream().filter(p -> "optimizationId".equals(p.getName()))
+                .forEach(p -> p.setSchema(text().pattern("^opt_[A-Za-z0-9]+$")));
+
+        Operation cancel = api.getPaths().get("/api/v1/businesses/{businessId}/jobs/{jobId}/cancel").getPost();
+        responses(cancel, "200", response("Simulation Job cancelled", "SimulationJobCancellation"),
+                "202", response("Cancellation requested; poll JOB-01 until confirmed", "SimulationJobCancellation"));
+        errors(cancel, false);
+        cancel.getResponses().addApiResponse("404", response("JOB_NOT_FOUND or RESOURCE_NOT_FOUND", "ErrorResponse"));
+        cancel.getResponses().addApiResponse("409", response("JOB_ALREADY_FINISHED", "ErrorResponse"));
+
         Operation timeline = api.getPaths().get(BASE + "/timeline").getPatch();
         request(timeline, "CardTimelineRequest");
         responses(timeline, "200", response("Approved schedule; no calculation", "CardTimelineResponse"));
@@ -111,6 +125,41 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
                 "executionMonths", "allowedMonths", "missingFields", "scenarioVersion"));
         presetSchemas(api);
         calculationSchemas(api);
+        optimizationSchemas(api);
+    }
+
+    private static void optimizationSchemas(OpenAPI api) {
+        add(api, "SimulationJobCancellation", required(object("jobId", text(), "status", text("RUNNING", "CANCELLED"),
+                "cancelRequestedAt", nullable("string").format("date-time"), "cancelledAt", nullable("string").format("date-time")),
+                "jobId", "status", "cancelRequestedAt", "cancelledAt"));
+        add(api, "CardOptimizationApproval", required(object("source", ref("CardSource"),
+                "operatingPolicy", ref("CardOperatingPolicy"), "moves", array(ref("CardTimelineMove"))),
+                "source", "operatingPolicy", "moves")
+                .description("Snapshot-based CARD-07 approval payload. Includes full execution rounds; never reconstruct moves from modifiedConditions."));
+        add(api, "CardOptimizationCandidate", required(object("candidateId", text(), "rank", integer(),
+                "selected", type("boolean"), "modifiedConditions", type("object").additionalProperties(month())),
+                "candidateId", "rank", "selected", "modifiedConditions"));
+        add(api, "CardOptimizationPlan", required(object("planId", text(), "perspective", text("KEEP_RESERVE", "MAX_REVENUE"),
+                "duplicateAcrossProfiles", type("boolean"), "selectionReason", nullable("string"), "rank", integer(),
+                "title", text(), "changes", array(required(object("field", text(), "from", months(), "to", months(), "label", text()),
+                        "field", "from", "to", "label")),
+                "kept", array(required(object("cardId", text(), "label", text()), "cardId", "label")),
+                "simulationResultId", nullable("string"), "metrics", type("object").additionalProperties(true),
+                "tradeOff", nullable("string"), "actions", strings(), "approval", nullableRef("CardOptimizationApproval")),
+                "planId", "perspective", "duplicateAcrossProfiles", "rank", "title", "changes", "kept", "metrics", "actions")
+                .description("Selected candidate. Approval may be absent/null for historical results without sufficient persisted snapshot metadata; such plans cannot be approved."));
+        add(api, "CardOptimizationResult", required(object("optimizationId", text(), "scenarioId", text(),
+                "scenarioVersion", integer(), "twinVersion", integer(),
+                "resultState", text("OPTIMAL", "BEST_IN_REDUCED", "BEST_SO_FAR", "INFEASIBLE"), "feasible", type("boolean"),
+                "generatedCandidates", integer(), "evaluatedCandidates", integer(), "rejectedByConstraint", integer(),
+                "retryCount", integer(), "candidates", array(ref("CardOptimizationCandidate")), "plans", array(ref("CardOptimizationPlan")),
+                "conflicts", array(required(object("constraints", strings(), "reason", text()), "constraints", "reason")),
+                "minimumRelaxations", array(required(object("constraint", text(), "suggestedValue", text(), "expectedEffect", text()),
+                        "constraint", "suggestedValue", "expectedEffect")),
+                "goalEvaluation", nullableRef("CardGoalEvaluation"), "notice", text()),
+                "optimizationId", "scenarioId", "scenarioVersion", "twinVersion", "resultState", "feasible",
+                "generatedCandidates", "evaluatedCandidates", "rejectedByConstraint", "retryCount", "candidates", "plans",
+                "conflicts", "minimumRelaxations", "notice"));
     }
 
     private static void presetSchemas(OpenAPI api) {

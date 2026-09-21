@@ -47,6 +47,11 @@ public record ApprovedBaselineAssumptions(int schemaVersion, LocalDate effective
     public enum PaymentState { UNKNOWN, PAID, PENDING }
     public enum CashTreatment { SEPARATE_PAYMENT, WITHHELD_FROM_REVENUE }
     public enum PaymentCategory { LOAN, TAX, OTHER }
+    public enum HeldCardPaymentTreatment { REPLACES_COST_OCCURRENCE, ADDITIONAL_OBLIGATION }
+    public record CostOccurrence(String costId,YearMonth accrualMonth) {
+        public CostOccurrence { identifier(costId); Objects.requireNonNull(accrualMonth); }
+        public String cashKey(){return "cost:"+costId+":"+accrualMonth;}
+    }
 
     public record Revenue(SourceScope sourceScope, boolean acceptedPartialHistory, BigDecimal monthlyGrowthRate,
             Map<Integer, BigDecimal> seasonality, List<LocalDate> confirmedClosedDates, CurrentDay currentDay) {
@@ -87,10 +92,21 @@ public record ApprovedBaselineAssumptions(int schemaVersion, LocalDate effective
         public ReceiptTerm { identifier(id); fraction(share); fraction(feeRate); require(delayDays >= 0 && delayDays <= 366, "Invalid receipt delay"); }
     }
     public record Payment(String id, PaymentCategory category, long amount, LocalDate dueDate,
-            PaymentState state, String replacesSourceKey) {
+            PaymentState state, String replacesSourceKey,String heldCardEvidenceKey,CostOccurrence replacesCostOccurrence,
+            HeldCardPaymentTreatment heldCardPaymentTreatment) {
+        public Payment(String id,PaymentCategory category,long amount,LocalDate dueDate,PaymentState state,String replacesSourceKey) {
+            this(id,category,amount,dueDate,state,replacesSourceKey,null,null,null);
+        }
         public Payment {
             identifier(id); Objects.requireNonNull(category); money(amount); Objects.requireNonNull(dueDate); Objects.requireNonNull(state);
             if (replacesSourceKey != null) identifier(replacesSourceKey);
+            if(heldCardEvidenceKey==null) require(replacesCostOccurrence==null && heldCardPaymentTreatment==null,"Card linkage requires evidence");
+            else {
+                identifier(heldCardEvidenceKey);
+                require(category==PaymentCategory.OTHER && state==PaymentState.PENDING && replacesSourceKey==null,"Card linkage requires pending OTHER without cash source replacement");
+                require(heldCardPaymentTreatment!=null,"Explicit card payment treatment required");
+                require((heldCardPaymentTreatment==HeldCardPaymentTreatment.REPLACES_COST_OCCURRENCE)==(replacesCostOccurrence!=null),"Cost replacement and additional obligation are exclusive");
+            }
         }
     }
     public record Confirmations(Confirmation operatingCosts, Confirmation receipts, Confirmation debtPayments,

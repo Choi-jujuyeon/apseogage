@@ -67,6 +67,15 @@ class GatewayAuthenticationWiringTest {
 	@Autowired
 	private MockMvc mockMvc;
 
+	@org.springframework.test.context.bean.override.mockito.MockitoBean
+	private com.ssafy.apseogage.gateway.auth.application.AuthServiceClient client;
+
+	@org.junit.jupiter.api.BeforeEach
+	void sessionState() {
+		org.mockito.Mockito.when(client.sessionState(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+				.thenAnswer(invocation -> new com.ssafy.apseogage.gateway.auth.application.UserSessionState(invocation.getArgument(0), true, 0L));
+	}
+
 	@Test
 	@DisplayName("Public 엔드포인트는 필터가 켜져도 그대로 응답한다")
 	void publicEndpointStaysReachable() throws Exception {
@@ -114,7 +123,7 @@ class GatewayAuthenticationWiringTest {
 	}
 
 	private static String token(Instant issuedAt, Instant expiration) {
-		return Jwts.builder()
+		return Jwts.builder().claim("sv", 0)
 				.subject(PublicId.generate(PublicId.Prefix.USER).value())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(expiration))

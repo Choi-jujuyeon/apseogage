@@ -43,6 +43,7 @@ class CandidateReviewTest {
 		@DisplayName("답할 수 있는 질문이 구체적인 순서다")
 		void ordersByHowAnswerableTheQuestionIs() {
 			assertThat(CandidateReview.priority()).containsExactly(
+					ReviewReason.EVIDENCE_CHANGED,
 					ReviewReason.PAYEE_COUNT_UNCERTAIN,
 					ReviewReason.MIXED_AMOUNTS,
 					ReviewReason.UNCLASSIFIED,
@@ -96,10 +97,10 @@ class CandidateReviewTest {
 		}
 
 		@Test
-		@DisplayName("넷 다 해당해도 하나만 나온다")
+		@DisplayName("모든 사유가 해당하면 근거 변경 재검토가 우선한다")
 		void picksOneWhenEverythingApplies() {
 			assertThat(CandidateReview.strongest(ReviewReason.values()))
-					.isEqualTo(new CandidateReview(true, ReviewReason.PAYEE_COUNT_UNCERTAIN));
+					.isEqualTo(new CandidateReview(true, ReviewReason.EVIDENCE_CHANGED));
 		}
 
 		@Test

@@ -136,6 +136,49 @@ class NotificationGatewayTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.appliedFrom").value("NEXT_DETECTION"));
         assertThat(method).isEqualTo("PUT");assertThat(body).isEqualTo("{\"autoReevaluationEnabled\":false,\"inAppAlertEnabled\":false,\"pushEnabled\":false}");
     }
+    @Test void preferencesForwardPartialTypePatchAndReturnAllSavedTypes() throws Exception {
+        var mapper=JsonMapper.builder().build();
+        var saved=new LinkedHashMap<String,Boolean>();
+        for(var type:NotificationResponses.AlertType.values()) saved.put(type.name(),type!=NotificationResponses.AlertType.LARGE_EXPENSE);
+        response=PREF.strip().replaceFirst("}$",",\"typeSettings\":"+mapper.writeValueAsString(saved)+"}");
+        mvc.perform(auth(get(BASE+"/notification-preferences"))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.typeSettings.LARGE_EXPENSE").value(false))
+            .andExpect(jsonPath("$.typeSettings.SALES_DROP").value(true))
+            .andExpect(jsonPath("$.typeSettings.length()").value(9));
+        response=response.replaceFirst("}$",",\"appliedFrom\":\"NEXT_DETECTION\"}");
+        mvc.perform(auth(put(BASE+"/notification-preferences")).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"autoReevaluationEnabled\":false,\"inAppAlertEnabled\":false,\"typeSettings\":{\"LARGE_EXPENSE\":false}}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.typeSettings.LARGE_EXPENSE").value(false));
+        assertThat(mapper.readTree(body).path("typeSettings").toString()).isEqualTo("{\"LARGE_EXPENSE\":false}");
+    }
+    @Test void emptyTypePatchIsForwardedAndLegacyResponsesDoNotInventTypes() throws Exception {
+        response=PREF.strip().replaceFirst("}$",",\"appliedFrom\":\"NEXT_DETECTION\"}");
+        var result=mvc.perform(auth(put(BASE+"/notification-preferences")).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":{}}"))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(body).contains("\"typeSettings\":{}");assertThat(result).doesNotContain("typeSettings");
+    }
+    @ParameterizedTest @ValueSource(strings={"null","[]","true","{\"UNKNOWN\":true}","{\"SALES_DROP\":null}","{\"SALES_DROP\":\"true\"}","{\"SALES_DROP\":1}"})
+    void invalidTypePatchesNeverReachNotification(String types) throws Exception {
+        mvc.perform(auth(put(BASE+"/notification-preferences")).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true,\"typeSettings\":"+types+"}"))
+            .andExpect(status().isBadRequest());assertThat(calls).isZero();
+    }
+    @ParameterizedTest @ValueSource(strings={"null","[]","{}","{\"SALES_DROP\":true}","unknown","coercion","nullValue"})
+    void malformedUpstreamTypeSettingsFailClosedForBothResponses(String fault) throws Exception {
+        var types=JsonMapper.builder().build().createObjectNode();
+        for(var type:NotificationResponses.AlertType.values()) types.put(type.name(),true);
+        if(fault.equals("unknown")) types.put("UNKNOWN",true);
+        if(fault.equals("coercion")) types.put("SALES_DROP","true");
+        if(fault.equals("nullValue")) types.putNull("SALES_DROP");
+        String raw=Set.of("unknown","coercion","nullValue").contains(fault)?types.toString():fault;
+        response=PREF.strip().replaceFirst("}$",",\"typeSettings\":"+raw+"}");
+        mvc.perform(auth(get(BASE+"/notification-preferences"))).andExpect(status().isServiceUnavailable());
+        response=response.replaceFirst("}$",",\"appliedFrom\":\"NEXT_DETECTION\"}");
+        mvc.perform(auth(put(BASE+"/notification-preferences")).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"autoReevaluationEnabled\":true,\"inAppAlertEnabled\":true}"))
+            .andExpect(status().isServiceUnavailable());
+    }
     @Test void unauthenticatedAndOtherBusinessNeverReachNotification() throws Exception {
         mvc.perform(get(BASE+"/alerts")).andExpect(status().isUnauthorized());
         mvc.perform(auth(get("/api/v1/businesses/biz_other/alerts"))).andExpect(status().isNotFound());

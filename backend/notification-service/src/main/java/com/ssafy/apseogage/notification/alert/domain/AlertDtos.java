@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** Explicit response records: no persistence identity or internal context is serialized. */
 public final class AlertDtos {
@@ -14,7 +15,7 @@ public final class AlertDtos {
         BigDecimal recurringCostRiseWarning,BigDecimal scenarioCashDropWarning,int cooldownMinutes) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Preferences(boolean autoReevaluationEnabled,boolean inAppAlertEnabled,boolean pushEnabled,
-        Thresholds thresholds,Instant updatedAt,
+        Thresholds thresholds,Instant updatedAt,Map<String,Boolean> typeSettings,
         @JsonInclude(JsonInclude.Include.NON_NULL) String appliedFrom) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record RelatedRef(String type,String id,Boolean available) {}
@@ -27,7 +28,13 @@ public final class AlertDtos {
     public record DetailSnapshot(Metrics previousValue,Metrics currentValue,
         @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal changeRate,List<String> causeEventIds,
         RelatedRef relatedRef,Object detector,List<Evidence> evidence,Long twinVersion,
-        List<RiskPolicy.Change> changes,AppliedRule appliedRule) {}
+        List<RiskPolicy.Change> changes,AppliedRule appliedRule,
+        Amount anomalyPreviousValue,Amount anomalyCurrentValue,String scopeKey) {
+        public DetailSnapshot(Metrics previousValue,Metrics currentValue,BigDecimal changeRate,List<String> causeEventIds,
+            RelatedRef relatedRef,Object detector,List<Evidence> evidence,Long twinVersion,List<RiskPolicy.Change> changes,AppliedRule appliedRule) {
+            this(previousValue,currentValue,changeRate,causeEventIds,relatedRef,detector,evidence,twinVersion,changes,appliedRule,null,null,null);
+        }
+    }
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Alert(String alertId,String type,String severity,String title,String body,
         @JsonInclude(JsonInclude.Include.NON_NULL) Amount previousValue,

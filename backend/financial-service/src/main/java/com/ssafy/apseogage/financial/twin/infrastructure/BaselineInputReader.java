@@ -13,7 +13,10 @@ public class BaselineInputReader {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final JdbcClient jdbc;
     private final TwinSnapshotReader snapshots;
-    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots) { this.jdbc = jdbc; this.snapshots = snapshots; }
+    private final PlannedCashSnapshotReader planned;
+    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots, PlannedCashSnapshotReader planned) {
+        this.jdbc = jdbc; this.snapshots = snapshots; this.planned = planned;
+    }
 
     public BaselineInput read(long versionId, TwinScope scope, Instant asOf, long currentCash, boolean hasNoAccount) {
         return read(versionId,scope,asOf,currentCash,hasNoAccount,false);
@@ -26,6 +29,10 @@ public class BaselineInputReader {
         if (hasNoAccount) limitations.add("NO_VERIFIED_CASH_ACCOUNT");
         var pos = pos(scope, asOf);
         var days = normalize(pos, limitations);
+        var heldCards=heldCards(scope,asOf);
+        if(heldCards.stream().anyMatch(HeldCardEvidence::unpaid)) limitations.add("HELD_CARD_RECONCILIATION_UNCONFIRMED");
+        var origins=origins(pos,days);
+        if(!heldCards.isEmpty()) origins.add(new com.ssafy.apseogage.financial.importfile.domain.ImportProvenance("EDUCATIONAL_PROVIDER",null,null));
         var assumptions = approved?List.<Assumption>of():assumptions(scope, versionId, asOf);
         var costs = new ArrayList<CostComponent>();
         var recurring = snapshots.recurringFlows(versionId);
@@ -66,9 +73,49 @@ public class BaselineInputReader {
                 """).param("id", versionId).param("asOf", at(asOf)).param("approved",approved).query((rs,n) -> new ScheduledCash(
                         approved?rs.getString(6):"event_" + rs.getLong(1), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
                         rs.getString(5) == null ? Reconciliation.UNKNOWN : Reconciliation.valueOf(rs.getString(5)))).list();
+        var scheduled = new ArrayList<>(expected);
+        scheduled.addAll(planned.read(versionId, asOf));
         return new BaselineInput(asOf, scope.businessId(), scope.storeId(), currentCash,
                 hasNoAccount ? Coverage.INCOMPLETE : Coverage.AVAILABLE, pos, days, costs, assumptions, settlementTerms(scope, asOf),
-                actual, expected, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE, List.of(), recurring.size(), List.copyOf(limitations));
+                actual, scheduled, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE, List.of(), recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
+    }
+
+    private List<com.ssafy.apseogage.financial.importfile.domain.ImportProvenance> origins(List<PosObservation> pos,List<RevenueForecaster.SalesDay> days) {
+        var result=new ArrayList<com.ssafy.apseogage.financial.importfile.domain.ImportProvenance>();
+        var usedDates=days.stream().map(RevenueForecaster.SalesDay::date).collect(java.util.stream.Collectors.toSet());
+        var groups=pos.stream().collect(java.util.stream.Collectors.groupingBy(r->r.storeId()+":"+r.date()+":"+r.paymentMethod()));
+        var used=groups.values().stream().filter(g->{var r=g.getFirst();return !r.excluded() && usedDates.contains(r.date())
+            && g.stream().allMatch(x->x.revenue()==r.revenue() && x.open()==r.open() && x.excluded()==r.excluded() && x.oneTime()==r.oneTime());})
+            .flatMap(Collection::stream).toList();
+        if(used.stream().anyMatch(p->p.sourceRecordId()==null)) result.add(com.ssafy.apseogage.financial.importfile.domain.ImportProvenance.unknown());
+        var ids=used.stream().map(PosObservation::sourceRecordId).filter(Objects::nonNull).distinct().toList();
+        if(!ids.isEmpty()) result.addAll(jdbc.sql("""
+            SELECT COALESCE(f.provenance_kind,'UNKNOWN'),f.dataset_version,f.manifest_hash
+            FROM financial.source_record s LEFT JOIN financial.import_file f ON f.import_file_id=s.import_file_id
+              AND f.business_id=s.business_id AND f.store_id=s.store_id
+            WHERE s.source_record_id IN (:ids)
+            """).param("ids",ids).query((rs,n)->new com.ssafy.apseogage.financial.importfile.domain.ImportProvenance(rs.getString(1),rs.getString(2),rs.getString(3))).list());
+        return result;
+    }
+
+    List<HeldCardEvidence> heldCards(TwinScope scope,Instant asOf) {
+        return jdbc.sql("""
+            SELECT r.evidence_public_id,d.public_id,s.record_type,
+              COALESCE(r.projection->>'amount',r.projection->>'totalAmount')::bigint amount,
+              COALESCE(r.projection->>'date',r.projection->>'billingDate')::date evidence_date,
+              r.projection->>'status' status,COALESCE((r.projection->>'billed')::boolean,false) billed,
+              COALESCE(r.projection->>'paymentStatus',r.projection->>'status') payment_status
+            FROM financial.source_record s JOIN financial.data_source d ON d.data_source_id=s.data_source_id
+            JOIN LATERAL (SELECT * FROM financial.held_card_evidence_revision h
+              WHERE h.source_record_id=s.source_record_id AND h.data_source_id=s.data_source_id AND h.observed_at<=:asOf
+              ORDER BY h.observed_at DESC,h.revision_id DESC LIMIT 1) r ON true
+            WHERE s.business_id=:business AND d.business_id=:business AND s.store_id=d.store_id
+              AND (CAST(:store AS BIGINT) IS NULL OR s.store_id=:store)
+              AND s.record_type IN ('HELD_CARD_TRANSACTION','HELD_CARD_BILL')
+            ORDER BY r.evidence_public_id
+            """).param("business",scope.businessId()).param("store",scope.storeId()).param("asOf",at(asOf))
+            .query((rs,n)->new HeldCardEvidence(rs.getString(1),rs.getString(2),"HELD_CARD_BILL".equals(rs.getString(3))?"BILL":"TRANSACTION",
+                rs.getLong(4),rs.getObject(5,LocalDate.class),rs.getString(6),rs.getBoolean(7),rs.getString(8))).list();
     }
 
     private List<PosObservation> pos(TwinScope scope, Instant asOf) {

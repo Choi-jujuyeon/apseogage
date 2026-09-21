@@ -42,11 +42,12 @@ public class DeliveryImportGatewayController {
     public Validation validate(@PathVariable String businessId,@PathVariable String storeId,
         @Parameter(hidden=true) @RequestPart MultipartFile file,
         @Parameter(hidden=true) @RequestParam String importType,@Parameter(hidden=true) @RequestParam String platform,
+        @Parameter(hidden=true) @RequestParam(required=false) String provenance,
         @Parameter(hidden=true) HttpServletRequest request) {
         Scope scope=storeScope(request,businessId,storeId);
         if(!supportedPair(importType,platform))
             throw new BusinessException(ErrorCode.UNSUPPORTED_FILE_TYPE);
-        return client.validate(scope,file,importType,platform);
+        return client.validate(scope,file,importType,platform,provenance);
     }
     @Operation(summary="파일 Import 실행 (IMP-02)",description="영속 Job/Outbox 접수. 202 신규, 동일 키/요청 재조회는 200. Location은 실제 접수 Job이다.")
     @ApiResponses({@ApiResponse(responseCode="202",description="신규 접수",content=@Content(schema=@Schema(implementation=Acceptance.class))),
@@ -119,6 +120,17 @@ public class DeliveryImportGatewayController {
         authorizeJobStore(access.business(),existing.storeId());
         var reply=client.retry(access.scope().forStore(existing.storeId()),jobId,key);
         return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
+    }
+    @Operation(summary="Job 취소 (JOB-04)",description="Simulation 계열 Job의 사용자 소유·사업장·매장 권한 확인 후 취소한다. RUNNING은 202 접수이며 JOB-01로 실제 중단을 확인한다.")
+    @PostMapping("/jobs/{jobId}/cancel")
+    public ResponseEntity<?> cancel(@PathVariable String businessId,@PathVariable String jobId,
+            @Parameter(hidden=true) HttpServletRequest request) {
+        Access access=businessAccess(request,businessId);
+        if(simulationClient==null)throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+        var owned=simulationClient.job(simulationScope(access,null),jobId);
+        authorizeJobStore(access.business(),owned.storeId());
+        var reply=simulationClient.cancel(simulationScope(access,owned.storeId()),jobId);
+        return ResponseEntity.status(reply.status()).body(reply.body());
     }
     private static boolean canLookUpSimulation(BusinessException failure) {
         return failure.errorCode()==ErrorCode.JOB_NOT_FOUND || failure.errorCode()==ErrorCode.SERVICE_UNAVAILABLE;

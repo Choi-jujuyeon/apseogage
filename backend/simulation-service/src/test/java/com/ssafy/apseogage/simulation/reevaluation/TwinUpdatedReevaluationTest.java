@@ -76,9 +76,13 @@ class TwinUpdatedReevaluationTest {
 	@Autowired OutboxEventRepository outbox;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired ObjectMapper objectMapper;
+	@Autowired StubTwinSnapshotPort twins;
+	@Autowired org.springframework.transaction.support.TransactionTemplate tx;
+	@Autowired com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioLifecycleRepository lifecycle;
 
 	@BeforeEach
 	void reset() {
+		twins.reset();
 		cleanRunsAndResults();
 		jobs.deleteAll();
 		processed.deleteAll();
@@ -154,6 +158,99 @@ class TwinUpdatedReevaluationTest {
 				"SELECT public_id FROM simulation.simulation_job WHERE business_id = ? AND trigger_type = 'TWIN_UPDATED'",
 				String.class, BUSINESS_ID)
 				.stream().map(id -> jobs.findByPublicId(id).orElseThrow()).toList();
+	}
+
+	@Test
+	void canaryExclusionDoesNotClaimEventAndLaterAdmissionRemainsIdempotent() {
+		var event = new EventEnvelope(UUID.randomUUID(), Topics.FINANCIAL_TWIN_UPDATED,
+				EventEnvelope.CURRENT_SCHEMA_VERSION, Instant.parse("2026-09-19T00:00:00Z"),
+				BUSINESS_ID, payload(TWIN_VERSION, "SETTLEMENT_MATCHED"));
+		var record = new org.apache.kafka.clients.consumer.ConsumerRecord<>(Topics.FINANCIAL_TWIN_UPDATED,
+				0, 0L, Long.toString(BUSINESS_ID), objectMapper.writeValueAsString(event));
+		var excluded = new com.ssafy.apseogage.simulation.reevaluation.presentation.FinancialTwinUpdatedListener(
+				reevaluation, objectMapper, "synthetic-system-token-0123456789-ab",
+				Long.toString(BUSINESS_ID + 1), "simulation-twin-canary-before");
+		excluded.onMessage(record);
+		assertThat(processed.count()).isZero();
+		assertThat(autoJobs()).isEmpty();
+		assertThat(outbox.count()).isZero();
+		var admitted = new com.ssafy.apseogage.simulation.reevaluation.presentation.FinancialTwinUpdatedListener(
+				reevaluation, objectMapper, "synthetic-system-token-0123456789-ab",
+				Long.toString(BUSINESS_ID), "simulation-twin-canary-expanded");
+		admitted.onMessage(record);
+		admitted.onMessage(record);
+		assertThat(processed.count()).isEqualTo(1);
+		assertThat(autoJobs()).hasSize(1);
+		assertThat(outbox.count()).isEqualTo(1);
+	}
+
+	@Test
+	void failedAdmissionRollsBackClaimAndCancellationAndCanBeRedelivered() {
+		twinUpdated(UUID.randomUUID(), 17L);
+		var event = UUID.randomUUID();
+		jdbc.execute("ALTER TABLE simulation.simulation_job ADD CONSTRAINT be041_fault CHECK (twin_version_no <> 18)");
+		try {
+			assertThatThrownBy(() -> twinUpdated(event, 18L)).isInstanceOf(RuntimeException.class);
+			assertThat(processed.count()).isEqualTo(1);
+			assertThat(autoJobs()).singleElement().satisfies(job ->
+					assertThat(job.getStatus()).isEqualTo(JobStatus.QUEUED));
+		} finally {
+			jdbc.execute("ALTER TABLE simulation.simulation_job DROP CONSTRAINT be041_fault");
+		}
+		twinUpdated(event, 18L);
+		assertThat(autoJobs().stream().filter(job -> job.getStatus() == JobStatus.QUEUED))
+				.singleElement().satisfies(job -> assertThat(job.getTwinVersionNo()).isEqualTo(18L));
+		assertThat(processed.count()).isEqualTo(2);
+	}
+
+	@Test
+	void delayedOlderEventDoesNotCreateObsoleteQueuedWork() {
+		twinUpdated(UUID.randomUUID(), 19L);
+		twinUpdated(UUID.randomUUID(), 18L);
+		assertThat(autoJobs()).singleElement().satisfies(job ->
+				assertThat(job.getTwinVersionNo()).isEqualTo(19L));
+	}
+
+	@Test
+	void anotherStoresQueuedVersionIsNeverComparedOrCancelled() {
+		twinUpdated(UUID.randomUUID(), 17L);
+		String foreign = autoJobs().get(0).getPublicId();
+		jdbc.update("UPDATE simulation.simulation_job SET store_id=? WHERE public_id=?", STORE_ID + 1, foreign);
+		twinUpdated(UUID.randomUUID(), 18L);
+		assertThat(jobs.findByPublicId(foreign).orElseThrow().getStatus()).isEqualTo(JobStatus.QUEUED);
+	}
+
+	@Test
+	void switchingActivePlanDoesNotResetTheStoresLatestTwin() {
+		twinUpdated(UUID.randomUUID(), 20L);
+		deactivatePlan();
+		long scenario = jdbc.queryForObject("""
+				INSERT INTO simulation.scenario(business_id,created_by_user_id,name,status,created_at,updated_at,store_id,public_id)
+				VALUES (?,7,'second-active','ACTIVE',now(),now(),?,?) RETURNING scenario_id
+				""", Long.class, BUSINESS_ID, STORE_ID, "scn_" + UUID.randomUUID().toString().replace("-", ""));
+		try {
+			long version = jdbc.queryForObject("""
+					INSERT INTO simulation.scenario_version(scenario_id,base_twin_version_id,version_no,created_at,created_by_user_id,effective_reserve_amount)
+					VALUES (?,1,3,now(),7,?) RETURNING scenario_version_id
+					""", Long.class, scenario, RESERVE);
+			jdbc.update("UPDATE simulation.scenario SET current_version_id=? WHERE scenario_id=?", version, scenario);
+			twinUpdated(UUID.randomUUID(), 19L);
+			assertThat(autoJobs()).singleElement().satisfies(job -> assertThat(job.getTwinVersionNo()).isEqualTo(20L));
+		} finally {
+			jdbc.update("UPDATE simulation.scenario SET status='SAVED' WHERE scenario_id=?", scenario);
+		}
+	}
+
+	@Test
+	void fractionalAndNonPositiveVersionsAreRejectedBeforeClaim() {
+		for (Number invalid : List.of(0L, -1L, new java.math.BigDecimal("18.5"))) {
+			var data = payload(18L, "USER_CORRECTION");
+			data.put("twinVersion", invalid);
+			assertThatThrownBy(() -> reevaluation.onTwinUpdated(
+					envelope(UUID.randomUUID(), EventEnvelope.CURRENT_SCHEMA_VERSION), data))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
+		assertThat(processed.count()).isZero();
 	}
 
 	// ─────────────────────────────────────────────────────────
@@ -371,6 +468,114 @@ class TwinUpdatedReevaluationTest {
 	@Nested
 	@DisplayName("SCENARIO_RISK_CHANGED 발행 (FR-ALERT-002, OQ-048)")
 	class RiskChangePublication {
+		@Test
+		void completionWaitsForLifecycleTransactionAndReadsCommittedDeactivation() throws Exception {
+			baseline();
+			twinUpdated(UUID.randomUUID(), TWIN_VERSION);
+			String jobId = autoJobs().getFirst().getPublicId();
+			var locked = new java.util.concurrent.CountDownLatch(1);
+			var release = new java.util.concurrent.CountDownLatch(1);
+			try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+				var deactivating = pool.submit(() -> tx.executeWithoutResult(s -> {
+					lifecycle.lockBusiness(BUSINESS_ID);
+					lifecycle.releaseActive(BUSINESS_ID, java.time.OffsetDateTime.now());
+					locked.countDown();
+					try {
+						if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("worker did not wait");
+					} catch (InterruptedException e) { throw new RuntimeException(e); }
+				}));
+				assertThat(locked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+				var completing = pool.submit(() -> worker.dispatch(jobId));
+				try {
+					boolean waiting = false;
+					for (int i = 0; i < 100 && !waiting && !completing.isDone(); i++) {
+						waiting = Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted)", Boolean.class));
+						if (!waiting) Thread.sleep(25);
+					}
+					assertThat(waiting).as("completion must acquire the lifecycle transaction lock before reading state").isTrue();
+				} finally { release.countDown(); }
+				deactivating.get(10, java.util.concurrent.TimeUnit.SECONDS);
+				completing.get(10, java.util.concurrent.TimeUnit.SECONDS);
+			}
+			assertThat(jobs.findByPublicId(jobId).orElseThrow().getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(jdbc.queryForObject("SELECT evaluation_type FROM simulation.scenario_evaluation WHERE is_current", String.class)).isEqualTo("SAVED_SNAPSHOT");
+			assertThat(riskEvents()).isEmpty();
+		}
+
+		@Test
+		void completionForSupersededScenarioVersionKeepsOnlyHistory() {
+			baseline();
+			twinUpdated(UUID.randomUUID(), TWIN_VERSION);
+			String jobId = autoJobs().getFirst().getPublicId();
+			Long previousVersion = jdbc.queryForObject("SELECT current_version_id FROM simulation.scenario WHERE public_id=?", Long.class, SCENARIO_ID);
+			twins.onFetch(version -> {
+				Long nextVersion = jdbc.queryForObject("""
+					INSERT INTO simulation.scenario_version (scenario_id,base_twin_version_id,version_no,created_at,created_by_user_id)
+					SELECT scenario_id,1,version_no+1,now(),7 FROM simulation.scenario_version WHERE scenario_version_id=?
+					RETURNING scenario_version_id
+					""", Long.class, previousVersion);
+				jdbc.update("UPDATE simulation.scenario SET current_version_id=? WHERE public_id=?", nextVersion, SCENARIO_ID);
+			});
+			try {
+				worker.dispatch(jobId);
+				assertThat(jobs.findByPublicId(jobId).orElseThrow().getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+				assertThat(jdbc.queryForObject("SELECT evaluation_type FROM simulation.scenario_evaluation WHERE is_current", String.class)).isEqualTo("SAVED_SNAPSHOT");
+				assertThat(riskEvents()).isEmpty();
+			} finally {
+				jdbc.update("UPDATE simulation.scenario SET current_version_id=? WHERE public_id=?", previousVersion, SCENARIO_ID);
+				jdbc.update("DELETE FROM simulation.scenario_version WHERE scenario_id=(SELECT scenario_id FROM simulation.scenario WHERE public_id=?) AND version_no>?", SCENARIO_ID, VERSION_NO);
+			}
+		}
+
+		@Test
+		void automaticCompletionAfterDeactivationKeepsOnlyHistory() {
+			baseline();
+			var previous = jdbc.queryForMap("SELECT scenario_evaluation_id,is_stale FROM simulation.scenario_evaluation WHERE is_current");
+			twinUpdated(UUID.randomUUID(), TWIN_VERSION);
+			SimulationJob auto = autoJobs().getFirst();
+			twins.onFetch(version -> {
+				assertThat(jobs.findByPublicId(auto.getPublicId()).orElseThrow().getStatus()).isEqualTo(JobStatus.RUNNING);
+				deactivatePlan();
+			});
+			worker.dispatch(auto.getPublicId());
+			assertThat(jobs.findByPublicId(auto.getPublicId()).orElseThrow().getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(results.findByJobId(auto.getSimulationJobId())).isPresent();
+			assertThat(jdbc.queryForMap("SELECT scenario_evaluation_id,is_stale FROM simulation.scenario_evaluation WHERE is_current"))
+					.isEqualTo(previous);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM simulation.scenario_evaluation WHERE evaluation_type='LATEST_REEVALUATION' AND NOT is_current", Integer.class)).isEqualTo(1);
+			assertThat(riskEvents()).isEmpty();
+		}
+
+		@Test
+		void olderTwinCompletionCannotReplaceNewerCurrentEvaluation() {
+			baseline();
+			twinUpdated(UUID.randomUUID(), 19L);
+			worker.dispatch(autoJobs().getFirst().getPublicId());
+			Long current = jdbc.queryForObject("SELECT scenario_evaluation_id FROM simulation.scenario_evaluation WHERE is_current", Long.class);
+			int eventCount = riskEvents().size();
+			String olderId = intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+					JobType.REEVALUATION, VERSION_NO, 18L, Map.of("minimumReserve", RESERVE),
+					"late-old-twin", "req-late", "TWIN_UPDATED")).jobId();
+			SimulationJob older = jobs.findByPublicId(olderId).orElseThrow();
+			worker.dispatch(older.getPublicId());
+			assertThat(jobs.findByPublicId(older.getPublicId()).orElseThrow().getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(jdbc.queryForObject("SELECT scenario_evaluation_id FROM simulation.scenario_evaluation WHERE is_current", Long.class)).isEqualTo(current);
+			assertThat(jdbc.queryForObject("SELECT e.is_stale FROM simulation.scenario_evaluation e JOIN simulation.simulation_run r USING(simulation_run_id) WHERE r.simulation_job_id=?", Boolean.class, older.getSimulationJobId())).isTrue();
+			assertThat(riskEvents()).hasSize(eventCount);
+		}
+
+		@Test
+		void manualSavedReevaluationStillPromotesResult() {
+			baseline();
+			deactivatePlan();
+			String id = intake.accept(new IntakeCommand(BUSINESS_ID, STORE_ID, SCENARIO_ID,
+					JobType.REEVALUATION, VERSION_NO, TWIN_VERSION, Map.of("minimumReserve", RESERVE),
+					"manual-saved", "req-manual", "USER_REQUESTED")).jobId();
+			worker.dispatch(id);
+			assertThat(jobs.findByPublicId(id).orElseThrow().getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+			assertThat(jdbc.queryForObject("SELECT evaluation_type FROM simulation.scenario_evaluation WHERE is_current", String.class)).isEqualTo("LATEST_REEVALUATION");
+			assertThat(riskEvents()).isEmpty();
+		}
 
 		/** BE-039 가 요구하는 비교 기준. 저장 당시 평가 행이 없으면 재평가 자체가 거부된다. */
 		private long insertSavedSnapshot(String baselineJobId) {

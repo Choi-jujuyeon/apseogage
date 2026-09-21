@@ -21,7 +21,7 @@ public final class BaselineAssembler {
                 assumptionVersion(input),
                 new TrainingPeriod(revenue.trainingFrom(), revenue.trainingThrough()), revenue.model(), revenue.validation(),
                 revenue.selectionReason(), input.storeId() == null ? "BUSINESS_ALL_OBSERVED_POS" : "STORE_AND_SHARED_OBSERVED_POS",
-                new DataQuality(input.revenueCoverage(), revenue.currentMonthComplete(), input.costCoverage(), input.cashCoverage()), List.copyOf(limitations));
+                new DataQuality(input.revenueCoverage(), revenue.currentMonthComplete(), input.costCoverage(), input.cashCoverage()), List.copyOf(limitations),input.dataProvenance(),input.heldCardEvidence());
         var diagnostic = diagnostic(input, base);
         var months = new ArrayList<MonthlyBaseline>();
         var denominator = new ArrayList<OperatingExpense>();
@@ -33,7 +33,7 @@ public final class BaselineAssembler {
         }
         boolean cashComplete = input.cashCoverage() == Coverage.AVAILABLE && input.cashBalanceCoverage() == Coverage.AVAILABLE
                 && cash.values().stream().noneMatch(c -> c.reconciliation() == Reconciliation.UNKNOWN
-                        || c.reconciliation() == Reconciliation.UNMATCHED && c.amount() > 0 && !c.dueAt().isAfter(input.asOf()));
+                        || c.reconciliation() == Reconciliation.UNMATCHED && c.amount() > 0 && !c.pendingAt(input.asOf()));
         Long balance = cashComplete ? input.currentCashBalance() : null;
         for (var sale : revenue.months()) {
             YearMonth month = sale.month();
@@ -63,7 +63,7 @@ public final class BaselineAssembler {
             Long cost = costsComplete ? Math.addExact(variable, fixed) : null;
             long remainingIn = 0, remainingOut = 0;
             for (var flow : cash.values()) {
-                if (flow.reconciliation() != Reconciliation.UNMATCHED || !flow.dueAt().isAfter(input.asOf())
+                if (flow.reconciliation() != Reconciliation.UNMATCHED || !flow.pendingAt(input.asOf())
                         || !YearMonth.from(flow.dueAt().atZone(SEOUL)).equals(month)) continue;
                 if ("IN".equals(flow.direction())) remainingIn = Math.addExact(remainingIn, flow.amount());
                 else remainingOut = Math.addExact(remainingOut, flow.amount());

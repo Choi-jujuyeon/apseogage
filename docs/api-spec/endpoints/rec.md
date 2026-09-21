@@ -95,10 +95,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates
 | suggestedCategory | 시스템 추정 분류. `RENT` \| `PAYROLL` \| `LOAN` \| `LEASE` \| `UTILITY` \| `SUBSCRIPTION` \| `SUPPLY` \| `OTHER` \| `UNCLASSIFIED` | String(ENUM) | O | `RENT` |
 | confirmedCategory | 사용자 확정 분류. `REC-02`에서 설정. 없으면 `null`. `suggestedCategory`는 탐지값 그대로 남는다 | String(ENUM) | X | `LEASE` |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` | String(ENUM) | O | `MERCHANT_RULE` |
-| categoryConfidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. 0.0~1.0 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
-| categoryReason | 분류 근거. Rule·AI 모두 채운다. **`PAYROLL`이면 규칙 낱말을 담지 않은 고정 문구로 내린다** — 낱말이 사람 이름일 수 있어, 상대방만 가리면 이 필드로 샌다 | String | △ (`USER_INPUT`이 아니면 O) | `급여성 반복 규칙과 일치합니다.` |
+| categoryConfidence | 분류 신뢰도. 0.0~1.0. Rule은 0.85 이상 자동 제안, 0.60~0.85 검토 필요, 0.60 미만 `UNCLASSIFIED`. **AI는 점수와 무관하게 사용자 확인이 필요**하며 탐지 신뢰도와 구분한다 | number | △ (`USER_INPUT`이 아니면 O) | 0.88 |
+| categoryReason | 분류 근거. Rule·AI 모두 채운다. **Rule/사용자 규칙의 `PAYROLL`은 규칙 낱말을 숨긴 고정 문구**로 표시한다. 비식별 특징만으로 생성한 AI 근거는 출처와 함께 표시하며 Rule 근거로 바꾸지 않는다 | String | △ (`USER_INPUT`이 아니면 O) | `급여성 반복 규칙과 일치합니다.` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
-| reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` \| `MIXED_AMOUNTS` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
+| reviewReason | 검토 사유. `LOW_CONFIDENCE` \| `PAYEE_COUNT_UNCERTAIN` \| `UNCLASSIFIED` \| `MIXED_AMOUNTS` \| `EVIDENCE_CHANGED` | String(ENUM) | △ (`needsReview`가 참이면 O) | `UNCLASSIFIED` |
 | alternativeCategories | **규칙이 걸렸으나 채택하지 않은 분류.** 화면 선택지가 아니다 — 아래 구현 규칙 참조. 없으면 빈 배열. **사용자가 확인·수정·제외한 뒤에는 빈 배열** | Array | O | `["RENT","UTILITY"]` |
 | frequency.type | 반복 주기. `MONTHLY` \| `WEEKLY` \| `BUSINESS_DAY` | String(ENUM) | O | `MONTHLY` |
 | frequency.dayOfMonth | 반복 일자. 1~31 | number | X | 5 |
@@ -251,6 +251,8 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | `classificationSource`는 `USER_INPUT` > `MERCHANT_RULE` > `AI_INTERPRETED` 우선순위를 그대로 반영한다. 사용자 확정이 있으면 Rule·AI 판정으로 덮지 않는다 | FR-NORM-008, BR-004 |
 | 반복성 판정(`detectionConfidence`)은 결정론이다. 같은 입력이면 같은 후보·같은 값이 나온다 | FR-NORM-004 |
 | 분류 신뢰도·근거는 금액·주기와 분리한다. AI는 `suggestedCategory`만 제안하고 `averageAmount`·`frequency`를 만들지 않는다 | FR-NORM-011, BR-043 |
+| AI 제안은 `classificationSource = AI_INTERPRETED`와 `categoryConfidence`를 기존 근거 영역에 표시한다. 높은 점수도 사용자 확정 또는 검증된 정확도를 뜻하지 않는다. 미확인 AI 제안은 `DETECTED`·`needsReview=true`로 남는다 | FR-NORM-011 |
+| AI 분류 이후에도 `PAYEE_COUNT_UNCERTAIN`·`MIXED_AMOUNTS` 등 더 강한 기존 검토 사유를 보존한다. AI의 분류 점수가 금액/수취인 불확실성을 해소하지 않는다 | FR-NORM-007, FR-NORM-013 |
 | 정산 입금을 반복 유입 후보로 만들지 않는다. `settlement_expectation` → `cash_flow_event(EXPECTED)` 경로와 같은 돈을 두 번 세게 된다 | FR-REC-001, FR-REC-006 |
 | 후보는 **유출(`direction = OUT`) 반복만** 만든다. `FR-NORM-005`가 제시하는 6개(임대료·급여·대출/리스·공과금·구독·식자재)가 전부 유출이고, 반복 유입 탐지를 요구하는 요구사항이 없다. `recurring_pattern.direction` 컬럼은 유지하므로 요구사항이 생기면 확장할 수 있다 | FR-NORM-005, CLAUDE.md §8 |
 | `RecurringCategory`와 Twin의 enum은 **같은 집합이 아니다.** `TWIN-02`의 `recurringInflows`에는 `CARD_SETTLEMENT`가 대사 경로의 정당한 값으로 남아 있다 | TWIN-02 |
@@ -306,6 +308,14 @@ POST /stores/{storeId}/recurring-candidates/bulk-confirm
 | 관련 이벤트 | 없음 |
 
 탐지 후보를 확인 · 수정 · 제외합니다. 사용자의 결정이 Twin 생성에 반영됩니다.
+
+**2026-09-19 S15P21A308-247 승인 보완:** 근거 거래의 일회성 여부는 TX-02에서 변경한다.
+REC-02 `EXCLUDED`로 거래를 일회성 처리한 것처럼 표시하지 않는다. 일회성 여부가 실제 바뀐
+거래에 연결된 제외 상태가 아닌 후보는 `DETECTED`, `needsReview=true`,
+`reviewReason=EVIDENCE_CHANGED`가 된다. 기존 금액·분류·근거는 이전 판단 정보이며
+자동으로 최신 사실이 된 것이 아니다. 현재 유효 근거를 확인하고 단건으로 다시 결정해야 한다.
+유효한 근거가 없으면 확인·수정 확정을 거절하고 후보 제외 또는 거래 재확인을 안내한다.
+기존 Twin은 불변이며 재확정 전 후보는 새 반복 기준선에 복사하지 않는다.
 
 ---
 
@@ -394,6 +404,11 @@ PATCH /api/v1/businesses/{businessId}/stores/{storeId}/recurring-candidates/{can
 | 404 | `CANDIDATE_NOT_FOUND` |
 | 409 | `CANDIDATE_ALREADY_PROCESSED` |
 
+247 후속: `EVIDENCE_CHANGED` 후보의 단건 재확정 시 유효 근거가 없으면
+`400 VALIDATION_ERROR`다. `REC-03`에서는 재확인 후보의 확인 요청을 항목별 실패로 반환한다.
+재확인 후보에 대한 AI 분류 요청은 `409 CANDIDATE_ALREADY_PROCESSED`로 막아
+사용자 재확인을 자동 분류 성공으로 대체하지 않는다.
+
 ---
 
 #### 에러 응답 예시
@@ -465,6 +480,9 @@ POST /stores/{storeId}/twins
 | 관련 이벤트 | 없음 |
 
 여러 후보를 한 번에 확정하거나 제외합니다. 자동 탐지 확인 화면의 일괄 적용 버튼에 사용합니다.
+
+`EVIDENCE_CHANGED` 후보의 일괄 확인은 성공으로 처리하지 않는다. 해당 후보는 실패 항목으로
+반환하고 단건 근거 재확인을 안내한다. 일괄 제외는 허용하며 과거 거래는 삭제하지 않는다.
 
 ---
 

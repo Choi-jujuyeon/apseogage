@@ -1,3 +1,8 @@
+> 2026-09-21 S15P21A308-233 사용자 승인 결함 수정: DS-02·04는 연결 변경/소유 확인 소비와
+> 최초 응답 receipt를 같은 Financial DB 트랜잭션에 저장한다. 같은 사업장·operation·키의
+> 동일 요청은 Redis 장애에도 최초 마스킹 응답을 재생하며, 다른 본문·사용자·대상은
+> `409 IDEMPOTENCY_KEY_REUSED`다. 새 요청의 Redis 선점 실패는 여전히 503이다.
+> 기존 Redis-only 키는 본문 동일성 검증이 불가능하여 409로 거절한다. V33 배포는 별도다.
 # 데이터 소스 API
 
 > ID 접두사: `DS` · 등록 8건 · 기준 버전: v1.5
@@ -7,7 +12,7 @@
 2026-09-17 구현 기록: S15P21A308-437 / FE-022-1에서 DS-01·03·05의 인증된 공개 Gateway 경로와
 마이페이지 목록·상세·자료 보존 해제를 연결했다. [Spec](../../specs/2026-09-17-mypage-datasource-read-gateway-fe022-1.md)을 따른다.
 기존 Financial 서비스를 재사용하며 계약 REVIEW 상태는 유지한다. DS-02·04·06~08 및 SYNC 쓰기 경로의
-완료를 의미하지 않는다. 실제 공급자 연결과 합성 자료를 사용한 로컬 HTTP 검증은 구분한다.
+완료를 의미하지 않았던 당시 기록이다. 실제 공급자 연결과 합성 자료를 사용한 로컬 HTTP 검증은 구분한다.
 
 | ID | API 이름 | Method | Path | 상태 | 담당자 |
 | --- | --- | --- | --- | --- | --- |
@@ -95,6 +100,11 @@ GET /api/v1/businesses/{businessId}/data-sources
 | analysisReadiness.missing | 누락 데이터 안내 | Array | O | `["배달 정산 자료"]` |
 | analysisReadiness.confidenceLevel | 분석 신뢰 수준. `HIGH` \| `MEDIUM` \| `LOW` | String(ENUM) | O | `MEDIUM` |
 | analysisReadiness.reason | 신뢰 수준 근거 | String | O | `계좌 거래는 약 1년을 확보했고 그 이전 자료는 제공되지 않습니다. 배달 정산 자료도 없습니다.` |
+
+2026-09-18 · S15P21A308-234 / BE-004: 기존 MOCK 소스의 `seedVersion`이 없거나 공백이면
+DB 행은 보존하고 목록·분석 준비도에서 제외한다. 기존 계약 밖 소스 처리처럼
+`analysisReadiness.missing`에 `표시할 수 없는 소스 N건`을 알리고 DS-03 상세는 404로 처리한다.
+임의 버전이나 REAL로 바꾸지 않으며 한 소스의 불완전한 자료가 정상 목록 전체를 막지 않게 한다.
 
 아래 예시는 수집 기준일 2026-09-05, 하한 2023-09-05인 최대 36개월 요청의 부분 확보 결과다. `collectionGaps`는 실제로 확인한 제공 제한·실패 구간이며 정상 무거래 날짜를 누락으로 판정하지 않는다. POS 설치·소유 매칭과 보유 카드 계약 차단은 [연결 기준](../connection-flow-review.md)을 따른다.
 
@@ -246,6 +256,7 @@ POST /api/v1/businesses/{businessId}/data-sources
 | type | 소스 유형. `BANK_ACCOUNT` \| `LOAN` | String(ENUM) | O | `BANK_ACCOUNT` |
 | adapterMode | 연동 방식. `REAL` \| `MOCK` | String(ENUM) | O | `REAL` |
 | provider | 제공자. `SSAFY_FINANCE` \| `MOCK` | String | O | `SSAFY_FINANCE` |
+| seedVersion | 기존 요청 DTO의 합성 Seed 버전. MOCK 연결에서 누락·빈 문자열·공백이면 `400 VALIDATION_ERROR`; REAL에서는 저장하지 않음 | String | △ (`MOCK`일 때 O) | `1.1.0` |
 | ownershipVerificationId | `DS-08`에서 `VERIFIED`가 되었고 아직 만료·사용되지 않은 계좌 소유 확인 ID | String | △ (`BANK_ACCOUNT`일 때 O) | `av_01JT9K3M2Q8X` |
 | authorizationCode | 대출 제공자 인가 코드. **비밀번호·API Key 원문 전달 금지** | String | △ (`LOAN`·`REAL`일 때 O) | `AC_9f2a...` |
 
@@ -306,11 +317,11 @@ POST /api/v1/businesses/{businessId}/data-sources
 
 ---
 
-### 3. Response — 200 OK (중복 요청)
+### 3. Response — 201 Created (동일 요청 재생)
 
 동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
-Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
+S15P21A308-233 결함 수정은 기존 Controller의 `201` 동작을 유지하며 최초 성공 결과를 재생한다. 마스킹 계좌번호·생성 시각도 최초 값이다. 현재 연결 상태는 `DS-03`으로 조회한다. 이 정렬은 공개 DTO를 추가하거나 REVIEW를 READY로 승격하지 않는다.
 
 ---
 
@@ -319,6 +330,8 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | status | response content |
 | --- | --- |
 | 201 | 연결 성공 · `Location` 헤더 포함 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키의 다른 본문·사용자·대상 또는 비교 근거 없는 이전 Redis-only 키 |
+| 503 | `SERVICE_UNAVAILABLE` · 신규 요청의 Redis 선점 불가. 완료 DB receipt 재생에는 Redis가 필요하지 않음 |
 | 400 | `VALIDATION_ERROR` · 미지원 provider |
 | 401 | `EXTERNAL_AUTH_FAILED` · 인가 코드 만료 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` · 이미 연결에 사용한 검증 ID |
@@ -366,6 +379,7 @@ POST /sync-jobs
 | 동일 `Idempotency-Key` 재요청은 새 자원을 만들지 않는다 | [API 공통 규약](../common.md#9-비동기-처리-202--job-폴링) |
 | 계좌번호는 마스킹. CI·Token·Secret은 응답과 로그 어디에도 남기지 않는다 | [API 공통 규약](../common.md#2-인증--권한) |
 | 계좌 DataSource 생성과 소유 확인 ID의 일회 소비를 원자적으로 처리한다 | FR-DATA-024 · 데이터 정합성 |
+| 이후 수집은 현재 사업장/provider binding과 같은 소스·계좌 fingerprint에 정상 소비된 REAL 소유 확인만 `financial_account.VERIFIED`/활성화 시각으로 반영한다. 신규 행과 기존 UNVERIFIED 행 모두 적용하며, 제공자 목록·MOCK·미확인/다른 계좌만으로 활성화하지 않는다. 소비 뒤 연결 시한 경과는 이미 소비한 소유 증거를 만료시키지 않는다 | FR-DATA-024 · SYNC-01 · 현재 현금 입력 경계 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -618,6 +632,8 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 | status | response content |
 | --- | --- |
 | 200 | 재연결 완료 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키의 다른 본문·사용자·대상 또는 비교 근거 없는 이전 Redis-only 키 |
+| 503 | `SERVICE_UNAVAILABLE` · 신규 요청의 Redis 선점 불가. 완료 DB receipt 재생에는 Redis가 필요하지 않음 |
 | 401 | `EXTERNAL_AUTH_FAILED` |
 | 404 | `DATA_SOURCE_NOT_FOUND` · 소스 또는 소유 확인 ID가 없거나 타 사업장·사용자 자원 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` · 소유 확인 ID 재사용 / `DATA_SOURCE_NOT_RECONNECTABLE` · 상태·유형·adapterMode·provider·외부 자원 불일치 / `POS_RECONNECT_REQUIRES_CONFIRMATION` · POS는 새 사업장 확인 흐름 필요 |
@@ -986,6 +1002,7 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications
 | Header | `Authorization` | 액세스 토큰 | String | O | `Bearer eyJhbGciOi...` |
 | Header | `Idempotency-Key` | 중복 인증 요청 방지 키 | String(UUID) | O | `4e2b8c1a-7f3d-4b21-9c8e-1a2b3c4d5e6f` |
 | Body | `provider` | `SSAFY_FINANCE` \| `MOCK` | String(ENUM) | O | `SSAFY_FINANCE` |
+| Body | `adapterMode` | `REAL` \| `MOCK`. 현재 계좌 경로에서 `FILE`은 지원하지 않음 | String(ENUM) | O | `REAL` |
 | Body | `accountId` | `DS-06`에서 선택한 외부 계좌 식별자 | String | △ (목록에서 선택한 경우 O) | `acc_882` |
 | Body | `bankCode` | 직접 입력 계좌의 금융기관 코드 | String | △ (`accountId`가 없을 때 O) | `088` |
 | Body | `accountNumber` | 직접 입력 계좌번호 원문 | String | △ (`accountId`가 없을 때 O) | `110123456789` |
@@ -994,11 +1011,17 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications
 ```json
 {
   "provider": "SSAFY_FINANCE",
-  "accountId": "acc_882"
+  "accountId": "acc_882",
+  "adapterMode": "REAL"
 }
 ```
 
 `accountId`와 직접 입력 필드는 동시에 보내지 않는다. 계좌 목록을 제공하지 않는 Adapter만 `bankCode + accountNumber` 직접 입력을 허용한다. 계좌번호 원문은 외부 확인 요청에 필요한 순간에만 사용한다. 애플리케이션 로그·오류 응답·분석 데이터에는 남기지 않고, 저장이 필요하면 승인된 암호화 정책과 최소 보유기간을 적용한다.
+
+2026-09-18 실호출 대조: 현재 SSAFY/MOCK 구현은 목록에서 받은 `accountId`만 사용하며
+직접 입력 경로는 미구현이다. `StartVerificationRequest`와 공개 Gateway는 `adapterMode`를
+필수로 검증한다. 해당 필드가 빠진 기존 문서 예시로는 400이 반환되어 위 표·예시를 보완했다.
+이는 직접 입력 경로의 승인·구현 완료나 계약 전체의 READY 전환을 뜻하지 않는다.
 
 ### 2. Response — 201 Created
 
@@ -1152,3 +1175,10 @@ POST /api/v1/businesses/{businessId}/bank-account-verifications/{verificationId}
 - [ ] 성공 전에는 DS-02가 계좌 DataSource를 생성하거나 DS-04가 기존 계좌 DataSource를 갱신하지 못한다.
 - [ ] 검증 ID는 같은 `businessId`·사용자·계좌에만 사용하고 연결 후 재사용을 막는다.
 - [ ] 만료·횟수 초과·성공 상태 전이를 원자적으로 처리한다.
+
+## 2026-09-18 · S15P21A308-234 / BE-004 공개 연결
+
+DS-02·04·06·07·08 및 SYNC-01의 공개 Gateway 경로를 추가했다. Auth 권한 결과의 숫자/공개 사업장 ID를 Financial에 전달하고 사용자 입력 내부 헤더는 사용하지 않는다. [승인 설계](../../specs/2026-09-18-business-provider-credentials-be004.md)에 따라 V27의 불변 바인딩으로 사업장별 제공자 계정을 복구하며 전역 자격증명 fallback은 금지한다. 기존 REAL 소스는 과거 자료를 보존하고 새 소유 확인·DS-04 재연결 전 수집을 차단한다. MOCK은 실제 금융망 계정 생성·1원 입금의 증거가 아니다. 이번 검증 범위는 로컬 스텁이며 계약 REVIEW·공유환경 배포·실제 제공자 검증은 별도다.
+# 2026-09-18 보유 카드 연결 확장 (REVIEW)
+
+`HELD_CARD`는 보유 카드 전용 소스다. 생성/재연결은 [HC-01~05](held-card.md)를 쓰며 DS-02/04 계좌 인증 경로를 재사용하지 않는다. DS-01/03 목록에 카드 이름과 상태를 표시하고 collectionFrom/To는 UNKNOWN 의미의 null로 유지한다. 은행 분석 준비도/확보 개월 수를 올리지 않는다. DS-05는 카드의 신규 수집만 중지하고 source_record 거래·청구와 revision을 보존한다. keptTransactions는 두 종류를 포함한 실제 source_record 보존 건수다. 같은 사업장의 은행 제공자 바인딩은 삭제하지 않는다.

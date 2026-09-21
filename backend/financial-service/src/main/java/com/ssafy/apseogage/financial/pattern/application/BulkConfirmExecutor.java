@@ -9,6 +9,7 @@ import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringBulkConfirm
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringBulkConfirmRepository;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEntity;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternRepository;
+import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringEvidenceChange;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -35,17 +36,19 @@ public class BulkConfirmExecutor {
 	private final RecurringBulkConfirmRepository confirms;
 	private final RecurringBulkConfirmItemRepository items;
 	private final Clock clock;
+	private final RecurringEvidenceChange evidence;
 
 	public BulkConfirmExecutor(
 			RecurringPatternRepository patterns,
 			RecurringBulkConfirmRepository confirms,
 			RecurringBulkConfirmItemRepository items,
-			Clock clock) {
+			Clock clock, RecurringEvidenceChange evidence) {
 
 		this.patterns = patterns;
 		this.confirms = confirms;
 		this.items = items;
 		this.clock = clock;
+		this.evidence = evidence;
 	}
 
 	/**
@@ -71,6 +74,7 @@ public class BulkConfirmExecutor {
 		}
 
 		Instant now = Instant.now(clock);
+		evidence.lockBusiness(businessId);
 		RecurringBulkConfirmEntity accepted = confirms.saveAndFlush(
 				RecurringBulkConfirmEntity.accept(businessId, storeId, idempotencyKey, hash, now));
 
@@ -125,6 +129,10 @@ public class BulkConfirmExecutor {
 		}
 
 		// 일괄에는 분류·금액·명칭이 없다. 상태만 바꾼다.
+		if (decision == PatternStatus.CONFIRMED && pattern.isEvidenceChanged()) {
+			return RecurringBulkConfirmItemEntity.failed(bulkConfirmId, candidateId,
+					"근거 거래가 변경되었습니다. 후보별로 다시 확인해 주세요.");
+		}
 		pattern.applyDecision(decision, null, null, null, null, now);
 		return RecurringBulkConfirmItemEntity.succeeded(bulkConfirmId, candidateId);
 	}

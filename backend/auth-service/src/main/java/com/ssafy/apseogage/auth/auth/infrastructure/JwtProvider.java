@@ -76,7 +76,10 @@ public class JwtProvider {
 	 * @param identityVerified {@code core.user_identity} 에 이 사용자의 CI 행이 있는가.
 	 *                         AUTH-11 의 {@code identityVerified} 와 같은 기준이다
 	 */
-	public String createAccessToken(PublicId userId, boolean identityVerified) {
+	public String createAccessToken(PublicId userId, boolean identityVerified, long sessionVersion) {
+		if (sessionVersion < 0) {
+			throw new IllegalArgumentException("sessionVersion must be nonnegative");
+		}
 		Objects.requireNonNull(userId, "userId");
 		if (!userId.hasPrefix(PublicId.Prefix.USER)) {
 			throw new IllegalArgumentException("userId must have usr_ prefix");
@@ -87,6 +90,7 @@ public class JwtProvider {
 				.issuedAt(Date.from(now))
 				.expiration(Date.from(now.plus(accessTtl)))
 				.claim(IDENTITY_VERIFIED_CLAIM, identityVerified)
+				.claim("sv", sessionVersion)
 				.signWith(privateKey, Jwts.SIG.RS256)
 				.compact();
 	}

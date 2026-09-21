@@ -19,8 +19,9 @@ public class TwinViewService {
     private final JdbcClient jdbc;
     private final TwinSnapshotReader snapshots;
     private final TwinBaselineRepository baselines;
-    public TwinViewService(JdbcClient jdbc,TwinSnapshotReader snapshots,TwinBaselineRepository baselines) {
-        this.jdbc=jdbc;this.snapshots=snapshots;this.baselines=baselines;
+    private final PlannedCashSnapshotReader planned;
+    public TwinViewService(JdbcClient jdbc,TwinSnapshotReader snapshots,TwinBaselineRepository baselines,PlannedCashSnapshotReader planned) {
+        this.jdbc=jdbc;this.snapshots=snapshots;this.baselines=baselines;this.planned=planned;
     }
     private record Frozen(TwinSnapshotReader.VersionHeader header,BaselineProjection projection,String publicId,Instant from,Instant to,
             com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approved) {}
@@ -49,9 +50,13 @@ public class TwinViewService {
         var recurring=snapshots.recurringFlows(h.twinVersionId());
         result.put("recurringOutflows",recurring.stream().filter(r->r.direction().equals("OUT")).map(this::recurring).toList());
         result.put("recurringInflows",recurring.stream().filter(r->r.direction().equals("IN")).map(this::recurring).toList());
-        result.put("scheduledCashflows",snapshots.expectedFlows(h.twinVersionId()).stream().map(r->map("scheduledCashflowId",r.publicId(),
+        var scheduled=new ArrayList<>(snapshots.expectedFlows(h.twinVersionId()).stream().map(r->map("scheduledCashflowId",r.publicId(),
                 "direction",r.direction(),"category",r.category(),"amount",r.amount(),"expectedAt",r.expectedAt(),
                 "source",r.sourceType(),"reconciliationStatus",r.reconciliationStatus())).toList());
+        scheduled.addAll(planned.details(h.twinVersionId(),h.asOf()).stream().map(pf->{var r=pf.cash();return map(
+                "scheduledCashflowId",r.sourceKey(),"direction",r.direction(),"category",pf.category(),"amount",r.amount(),
+                "expectedAt",r.dueAt(),"source","USER","reconciliationStatus",r.reconciliation().name());}).toList());
+        result.put("scheduledCashflows",scheduled);
         result.put("settlementPattern",null);result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("versions",map("classificationVersion",null,"patternVersion",null,"forecastVersion",null,"schemaVersion",null));
         result.put("sourceWatermark",h.sourceSyncedAt());result.put("diagnostic",diagnostic(p));
@@ -66,7 +71,7 @@ public class TwinViewService {
         result.put("forecastBasis",map("asOf",basis.asOf(),"baseMonth",basis.baseMonth(),"modelVersion",basis.modelVersion(),
                 "assumptionVersion",basis.assumptionVersion(),"trainingPeriod",map("from",basis.trainingPeriod().from(),"through",basis.trainingPeriod().through()),
                 "model",basis.model(),"validation",basis.validation(),"selectionReason",basis.selectionReason(),"sourceScope",basis.sourceScope(),
-                "dataQuality",basis.dataQuality(),"limitations",basis.limitations()));
+                "dataQuality",basis.dataQuality(),"limitations",basis.limitations(),"dataProvenance",basis.dataProvenance(),"heldCardEvidence",basis.heldCardEvidence()));
         result.put("engineVersion",null);result.put("minimumReserveAmount",f.approved()==null?null:f.approved().minimumReserveAmount());
         result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("summary",map("endingBalance",null));result.put("dailyRisk",null);result.put("monthlyRisk",null);

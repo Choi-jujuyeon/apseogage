@@ -1,6 +1,9 @@
 import { ApiError } from '@/shared/api/client'
 import { validateHistory, type HistoryPlan, type HistorySnapshot, type Scope } from './model'
 
+export class ManagementCancelled extends Error {}
+export class ManagementPreflightError extends Error {}
+
 /** Internal FE boundary. Never send HistoryPlan projections as SCN HTTP payloads. */
 export interface EditorTarget extends Scope {
   userId: string
@@ -18,8 +21,14 @@ export interface CopyReceipt {
   status: 'DRAFT'
   scenarioVersion: string
 }
+/** Full SCN-03 projection without an invented saved timestamp/result for a DRAFT. */
+export type CopiedDraft = Pick<
+  HistoryPlan,
+  'scenarioId' | 'name' | 'status' | 'scenarioVersion' | 'cards'
+>
 export interface ManagementBinding extends EditorTarget {
   status: HistoryPlan['status']
+  readCopy?: (receipt: CopyReceipt, signal: AbortSignal) => Promise<CopiedDraft>
   /** SCN-03 response ETag; never manufacture it from a displayed version. */
   ifMatch?: string
   rename?: (input: { name: string; ifMatch: string; signal: AbortSignal }) => Promise<RenameReceipt>
@@ -109,7 +118,8 @@ export function confirmManagementChange(
   before: HistorySnapshot,
   plan: HistoryPlan,
   receipt: ChangeReceipt,
-): HistoryPlan | undefined {
+  copiedDetail?: CopiedDraft,
+): CopiedDraft | undefined {
   validateHistory(next, before)
   if (next.isSample) throw new Error('Sample readback')
   const original = next.plans.find((p) => p.scenarioId === plan.scenarioId)
@@ -133,7 +143,8 @@ export function confirmManagementChange(
     return original
   }
   const r = receipt.value
-  const created = next.plans.find((p) => p.scenarioId === r.scenarioId)
+  const listed = next.plans.find((p) => p.scenarioId === r.scenarioId)
+  const created = copiedDetail ?? listed
   const oldCardIds = new Set(before.plans.flatMap((p) => p.cards.map((c) => c.cardId)))
   if (
     r.sourceScenarioId !== plan.scenarioId ||
@@ -143,20 +154,23 @@ export function confirmManagementChange(
     !original ||
     !same(savedSource(original), savedSource(plan)) ||
     !created ||
+    created.scenarioId !== r.scenarioId ||
     created.status !== 'DRAFT' ||
     created.name !== receipt.name ||
     created.scenarioVersion !== r.scenarioVersion ||
-    created.saved !== null ||
-    created.latest !== null ||
-    created.baseMonth !== plan.baseMonth ||
-    created.policyLabel !== plan.policyLabel ||
+    (!copiedDetail &&
+      (!listed ||
+        listed.saved !== null ||
+        listed.latest !== null ||
+        listed.baseMonth !== plan.baseMonth ||
+        listed.policyLabel !== plan.policyLabel)) ||
     created.cards.length !== plan.cards.length ||
     created.cards.some((c) => oldCardIds.has(c.cardId))
   )
     throw new Error('Copy not confirmed')
   // Compare visible card values without depending on server ordering. Full effects/constraints
   // still require SCN-03 validation in the real editor adapter.
-  const cardValues = (p: HistoryPlan) =>
+  const cardValues = (p: CopiedDraft) =>
     p.cards.map((c) => JSON.stringify([c.title, c.amount, [...c.executionMonths].sort()])).sort()
   if (!same(cardValues(created), cardValues(plan))) throw new Error('Copied cards mismatch')
   return created
@@ -177,6 +191,8 @@ export function managementError(error: unknown) {
       return '목표 계획으로 적용되어 삭제할 수 없어요. 최신 목록을 확인해 주세요.'
     if (error.body.code === 'ARCHIVED_COPY_NOT_ALLOWED')
       return '보관된 계획은 복제할 수 없어요. 최신 목록을 확인해 주세요.'
+    if (error.body.code === 'SCENARIO_DRAFT_LIMIT_EXCEEDED')
+      return '작성 중인 초안이 이미 있어요. 시뮬레이션 돌려보기에서 초안을 확인해 주세요.'
   }
   return '처리 결과를 확인하지 못했어요. 중복 요청을 피하려면 목록에서 변경 여부를 먼저 확인해 주세요.'
 }

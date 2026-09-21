@@ -31,11 +31,14 @@ public class TransactionClassificationWriter {
 			String excludeReason,
 			String memo,
 			String classificationSource,
-			boolean userConfirmed) {
+			boolean userConfirmed, boolean oneTime) {
 	}
 
 	/** 적용할 결정. {@code null} 은 "바꾸지 않는다" 다. */
-	public record Decision(String category, Boolean excluded, String excludeReason, String memo) {
+	public record Decision(String category, Boolean excluded, String excludeReason, String memo, Boolean oneTime) {
+		public Decision(String category, Boolean excluded, String excludeReason, String memo) {
+			this(category, excluded, excludeReason, memo, null);
+		}
 
 		public State applyTo(State current) {
 			boolean nextExcluded = excluded != null ? excluded : current.excluded();
@@ -46,7 +49,7 @@ public class TransactionClassificationWriter {
 					nextExcluded ? (excluded != null ? excludeReason : current.excludeReason()) : null,
 					memo != null ? memo : current.memo(),
 					"USER_INPUT",
-					true);
+					true, oneTime != null ? oneTime : current.oneTime());
 		}
 	}
 
@@ -68,7 +71,7 @@ public class TransactionClassificationWriter {
 		}
 		return jdbc.sql("""
 						SELECT cash_flow_event_id, category, is_excluded, exclude_reason, memo,
-						       classification_source, user_confirmed, owning_change_id
+						       classification_source, user_confirmed, owning_change_id, is_one_time
 						  FROM financial.cash_flow_event
 						 WHERE cash_flow_event_id IN (:ids)
 						 ORDER BY cash_flow_event_id
@@ -82,7 +85,7 @@ public class TransactionClassificationWriter {
 								rs.getString("exclude_reason"),
 								rs.getString("memo"),
 								rs.getString("classification_source"),
-								rs.getBoolean("user_confirmed")),
+								rs.getBoolean("user_confirmed"), rs.getBoolean("is_one_time")),
 						(Long) rs.getObject("owning_change_id")))
 				.list();
 	}
@@ -122,6 +125,7 @@ public class TransactionClassificationWriter {
 						       memo = :memo,
 						       classification_source = :source,
 						       user_confirmed = :confirmed,
+						       is_one_time = :oneTime,
 						       owning_change_id = :owning,
 						       classification_version = classification_version + 1,
 						       updated_at = :now
@@ -134,6 +138,7 @@ public class TransactionClassificationWriter {
 				.param("memo", next.memo())
 				.param("source", next.classificationSource())
 				.param("confirmed", next.userConfirmed())
+				.param("oneTime", next.oneTime())
 				.param("owning", owningChangeId)
 				.param("now", now)
 				.update();
@@ -150,12 +155,12 @@ public class TransactionClassificationWriter {
 						   before_classification_source, before_user_confirmed,
 						   after_category, after_is_excluded, after_exclude_reason, after_memo,
 						   after_classification_source, after_user_confirmed,
-						   actor_user_id, request_id, changed_at)
+						   before_is_one_time, after_is_one_time, actor_user_id, request_id, changed_at)
 						VALUES
 						  (:eventId, :ruleId, :kind,
 						   :bCategory, :bExcluded, :bReason, :bMemo, :bSource, :bConfirmed,
 						   :aCategory, :aExcluded, :aReason, :aMemo, :aSource, :aConfirmed,
-						   :actor, :requestId, :now)
+						   :bOneTime, :aOneTime, :actor, :requestId, :now)
 						RETURNING transaction_classification_change_id
 						""")
 				.param("eventId", eventId).param("ruleId", ruleId).param("kind", kind.name())
@@ -165,6 +170,7 @@ public class TransactionClassificationWriter {
 				.param("aCategory", after.category()).param("aExcluded", after.excluded())
 				.param("aReason", after.excludeReason()).param("aMemo", after.memo())
 				.param("aSource", after.classificationSource()).param("aConfirmed", after.userConfirmed())
+				.param("bOneTime", before.oneTime()).param("aOneTime", after.oneTime())
 				.param("actor", actorUserId).param("requestId", requestId).param("now", now)
 				.query(Long.class).single();
 	}
@@ -243,7 +249,7 @@ public class TransactionClassificationWriter {
 	public List<StateOf> ownedStates(long ruleId) {
 		return jdbc.sql("""
 						SELECT e.cash_flow_event_id, e.category, e.is_excluded, e.exclude_reason,
-						       e.memo, e.classification_source, e.user_confirmed, e.owning_change_id
+						       e.memo, e.classification_source, e.user_confirmed, e.owning_change_id, e.is_one_time
 						  FROM financial.cash_flow_event e
 						  JOIN financial.transaction_classification_change c
 						    ON c.transaction_classification_change_id = e.owning_change_id
@@ -260,7 +266,7 @@ public class TransactionClassificationWriter {
 								rs.getString("exclude_reason"),
 								rs.getString("memo"),
 								rs.getString("classification_source"),
-								rs.getBoolean("user_confirmed")),
+								rs.getBoolean("user_confirmed"), rs.getBoolean("is_one_time")),
 						(Long) rs.getObject("owning_change_id")))
 				.list();
 	}

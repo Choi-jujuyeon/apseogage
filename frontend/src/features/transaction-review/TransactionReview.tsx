@@ -1,20 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api/client'
 import { useSession } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { transactionReviewApi } from './api'
+import { ClassifyDialog } from './ClassifyDialog'
 import { PlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
-import { categoryLabels, transactionCategories } from './model'
-import type {
-  ClassificationRule,
-  ClassificationScope,
-  ListFilters,
-  Scope,
-  Transaction,
-  UpdateInput,
-} from './model'
+import { categoryLabels } from './model'
+import type { ClassificationRule, ListFilters, Scope, Transaction } from './model'
 import './transaction-review.css'
 
 const transactionTime = (value: string | null) =>
@@ -129,8 +122,16 @@ function ScopedTransactionReview({
   const [selected, setSelected] = useState<{ row: Transaction; scopeKey: string } | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const [readbackError, setReadbackError] = useState<string | null>(null)
   const [showPlanned, setShowPlanned] = useState(false)
   const scopeKey = scope ? `${scope.contextKey}:${scope.businessId}:${scope.storeId}` : null
+  const viewActive = useRef(true)
+  useEffect(() => {
+    viewActive.current = true
+    return () => {
+      viewActive.current = false
+    }
+  }, [])
   const list = useQuery({
     queryKey: ['transaction-review-list', scopeKey, filters, refresh],
     queryFn: ({ signal }) => transactionReviewApi.list(scope as Scope, filters, signal),
@@ -240,6 +241,7 @@ function ScopedTransactionReview({
               {savedNotice}
             </p>
           )}
+          {readbackError && <p role="alert" className="tr-notice">{readbackError}</p>}
           {list.data && (
             <>
               <div className="tr-summary">
@@ -300,7 +302,20 @@ function ScopedTransactionReview({
               scope={scope}
               row={selected.row}
               onClose={() => setSelected(null)}
-              onReadback={reload}
+              onUncertain={(eventId) => {
+                setSelected(null)
+                setSavedNotice(
+                  '응답을 확인하지 못했습니다. 자동 재전송하지 않고 거래와 목록을 다시 확인합니다.',
+                )
+                setReadbackError(null)
+                reload()
+                void transactionReviewApi.exact(scope, eventId).catch((error) => {
+                  if (viewActive.current)
+                    setReadbackError(
+                      `저장 응답 이후 거래를 다시 확인하지 못했습니다. ${message(error)}`,
+                    )
+                })
+              }}
               onSaved={(notice) => {
                 setSelected(null)
                 setSavedNotice(notice)
@@ -319,240 +334,6 @@ function ScopedTransactionReview({
         </>
       )}
     </section>
-  )
-}
-
-function ClassifyDialog({
-  scope,
-  row,
-  onClose,
-  onReadback,
-  onSaved,
-}: {
-  scope: Scope
-  row: Transaction
-  onClose: () => void
-  onReadback: () => void
-  onSaved: (notice: string) => void
-}) {
-  const [category, setCategory] = useState(row.category)
-  const [excluded, setExcluded] = useState(row.excluded)
-  const [reason, setReason] = useState<'PERSONAL' | 'INTERNAL_TRANSFER' | 'OTHER'>('PERSONAL')
-  const [memo, setMemo] = useState(row.memo ?? '')
-  const [categoryChanged, setCategoryChanged] = useState(false)
-  const [excludedChanged, setExcludedChanged] = useState(false)
-  const [memoChanged, setMemoChanged] = useState(false)
-  const [preview, setPreview] = useState<ClassificationScope | null>(null)
-  const [scopeError, setScopeError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-  const active = useRef(true)
-  useEffect(() => {
-    active.current = true
-    return () => {
-      active.current = false
-    }
-  }, [])
-  const previewMerchant = () => {
-    setScopeError(null)
-    void transactionReviewApi
-      .scope(scope, row.eventId)
-      .then((result) => {
-        if (active.current) setPreview(result)
-      })
-      .catch((e) => {
-        if (active.current) setScopeError(message(e))
-      })
-  }
-  const save = async (applyScope: 'THIS_ONLY' | 'SAME_MERCHANT') => {
-    if (!categoryChanged && !excludedChanged && !memoChanged) {
-      setNotice('변경할 내용을 선택해 주세요.')
-      return
-    }
-    if (excludedChanged && excluded && !reason) {
-      setNotice('분석 제외 사유를 선택해 주세요.')
-      return
-    }
-    if (
-      applyScope === 'SAME_MERCHANT' &&
-      ((!categoryChanged && !excludedChanged) ||
-        !preview ||
-        preview.appliedScope !== 'SAME_MERCHANT')
-    ) {
-      setNotice('모두 변경하려면 분류 또는 분석 제외를 선택하고 대상을 확인해 주세요.')
-      return
-    }
-    setSaving(true)
-    setNotice(null)
-    const input: UpdateInput = {
-      applyScope,
-      ...(categoryChanged || (applyScope === 'THIS_ONLY' && memoChanged) ? { category } : {}),
-      ...(excludedChanged ? { excluded, ...(excluded ? { excludeReason: reason } : {}) } : {}),
-      ...(memoChanged ? { memo } : {}),
-      ...(applyScope === 'SAME_MERCHANT' && preview ? { scopeToken: preview.scopeToken } : {}),
-    }
-    try {
-      const result = await transactionReviewApi.update(scope, row.eventId, input)
-      if (active.current)
-        onSaved(
-          `${result.affectedTransactionCount}건을 저장했습니다.${result.twinRebuildRequired ? ' 분석 갱신이 필요합니다.' : ''}`,
-        )
-    } catch (e) {
-      if (!active.current) return
-      if (
-        e instanceof ApiError &&
-        e.status === 409 &&
-        e.body.code === 'CLASSIFICATION_SCOPE_CHANGED'
-      ) {
-        setPreview(null)
-        setNotice('적용 대상이 변경되었습니다. 대상을 다시 확인한 뒤 저장해 주세요.')
-      } else if (e instanceof ApiError && e.status < 500) {
-        setNotice(e.body.message)
-      } else {
-        onReadback()
-        setNotice(
-          '응답을 확인하지 못했습니다. 자동으로 다시 저장하지 않았습니다. 목록을 다시 조회해 저장 상태를 확인해 주세요.',
-        )
-      }
-    } finally {
-      if (active.current) setSaving(false)
-    }
-  }
-  return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="tr-overlay" />
-        <Dialog.Content className="tr-dialog" aria-describedby="tr-classify-help">
-          <header className="tr-dialog-header">
-            <Dialog.Title>거래 내역을 확인하고 분류해주세요</Dialog.Title>
-            <Dialog.Close aria-label="닫기">✕</Dialog.Close>
-          </header>
-          <div className="tr-dialog-body">
-            <p id="tr-classify-help" className="tr-help">
-              정확한 분류는 더 정확한 분석과 미래 계획에 도움이 됩니다.
-            </p>
-            <strong>다음 거래처를 어떻게 분류할까요?</strong>
-            <div className="tr-merchant">
-              <span aria-hidden="true">{row.direction === 'OUT' ? '↗' : '↙'}</span>
-              <div>
-                <strong>{row.counterparty ?? '거래처 정보 없음'}</strong>
-                <small>{row.memo ?? '선택한 거래'}</small>
-              </div>
-              <div className="tr-merchant-amount">
-                <small>선택한 거래</small>
-                <strong className={row.direction === 'OUT' ? 'tr-out' : 'tr-in'}>
-                  {row.direction === 'OUT' ? '-' : '+'}
-                  {row.amount.toLocaleString('ko-KR')}원
-                </strong>
-                <small>
-                  {(row.occurredAt ?? row.expectedAt)?.slice(0, 10) ?? '날짜 정보 없음'}
-                </small>
-              </div>
-            </div>
-            <span className="tr-help">
-              {row.direction === 'OUT' ? '나가는 돈 분류' : '들어오는 돈 분류'}
-            </span>
-            <div className="tr-category-options" role="group" aria-label="분류">
-              {transactionCategories.map((value) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-pressed={category === value}
-                  onClick={() => {
-                    setCategory(value)
-                    setCategoryChanged(true)
-                  }}
-                >
-                  <span aria-hidden="true">{category === value ? '✓' : '○'}</span>
-                  {categoryLabels[value]}
-                </button>
-              ))}
-            </div>
-            <label className="tr-check">
-              <input
-                type="checkbox"
-                checked={excluded}
-                onChange={(e) => {
-                  setExcluded(e.target.checked)
-                  setExcludedChanged(true)
-                }}
-              />{' '}
-              분석에서 제외
-            </label>
-            {excluded && (
-              <label>
-                제외 사유{' '}
-                <select
-                  value={reason}
-                  onChange={(e) => {
-                    setReason(e.target.value as typeof reason)
-                    setExcludedChanged(true)
-                  }}
-                >
-                  <option value="PERSONAL">개인 거래</option>
-                  <option value="INTERNAL_TRANSFER">내부 이체</option>
-                  <option value="OTHER">기타</option>
-                </select>
-              </label>
-            )}
-            <label>
-              메모 · 직접 입력{' '}
-              <input
-                maxLength={200}
-                value={memo}
-                placeholder="예: 배달 수수료, 세무 기장료"
-                onChange={(e) => {
-                  setMemo(e.target.value)
-                  setMemoChanged(true)
-                }}
-              />
-            </label>
-            <div className="tr-scope">
-              <button disabled={saving} onClick={previewMerchant}>
-                같은 거래처 대상 확인
-              </button>
-              {scopeError && <p role="alert">{scopeError}</p>}
-              {preview && (
-                <div>
-                  <p>
-                    <strong>
-                      {preview.appliedScope === 'SAME_MERCHANT'
-                        ? `${preview.affectedTransactionCount}건에 적용`
-                        : '이번 거래에만 적용'}
-                    </strong>{' '}
-                    · {preview.matchCondition.counterparty ?? '거래처 정보 없음'} ·{' '}
-                    {preview.matchCondition.direction === 'IN' ? '유입' : '유출'} ·{' '}
-                    {transactionTime(preview.matchCondition.periodFrom)} ~{' '}
-                    {transactionTime(preview.matchCondition.periodTo)}
-                  </p>
-                  <ul>
-                    {preview.sample.map((item) => (
-                      <li key={item.transactionId}>
-                        {transactionTime(item.occurredAt)} · {item.amount.toLocaleString('ko-KR')}원
-                        · {item.category ? categoryLabels[item.category] : '미분류'}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-            {notice && <p role={notice.includes('저장') ? 'status' : 'alert'}>{notice}</p>}
-          </div>
-          <footer className="tr-dialog-actions">
-            <button disabled={saving} onClick={() => void save('THIS_ONLY')}>
-              이번 거래만 변경
-            </button>
-            <button
-              className="tr-primary"
-              disabled={saving || preview?.appliedScope !== 'SAME_MERCHANT'}
-              onClick={() => void save('SAME_MERCHANT')}
-            >
-              모두 변경
-            </button>
-          </footer>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   )
 }
 

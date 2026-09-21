@@ -3464,7 +3464,7 @@ http://scripts.sil.org/OFL
   --shadow-lift: 0 6px 18px rgba(23, 21, 20, .14);
   --shadow-modal: 0 16px 48px rgba(23, 21, 20, .18);
   --shadow-btn: none;
-  --scrim: rgba(23, 21, 20, .42);
+  --scrim: rgba(23, 21, 20, .62);
 }
 
 
@@ -3477,3 +3477,14 @@ http://scripts.sil.org/OFL
   a { color: var(--text-link); text-decoration: none; }
   a:hover { color: var(--ink-900); text-decoration: none; }
   img { image-rendering: pixelated; }
+
+
+/* 온보딩 첫 진입 — 검은 화면은 처음부터 떠 있다. 뜨는 연출을 넣으면 로그인 직후
+   화면이 한 번 번쩍인다. 설명 세 장을 빠르게 넘긴 뒤 왼쪽 자리로 줄어들며 걷힌다. */
+.biz-intro-scrim[data-exit='true'] { animation: bizIntroScrimOut .55s cubic-bezier(.22, .8, .2, 1) forwards; }
+.biz-intro-hero[data-exit='true'] { animation: bizIntroHeroOut .55s cubic-bezier(.22, .8, .2, 1) forwards; }
+@keyframes bizIntroScrimOut { to { opacity: 0; } }
+@keyframes bizIntroHeroOut { to { opacity: 0; transform: translateX(-26vw) scale(.42); } }
+/* 한 장에서 다음 장으로 */
+@keyframes bizIntroSlide { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+.biz-intro-card { animation: bizIntroSlide .42s cubic-bezier(.22, .8, .2, 1) both; }

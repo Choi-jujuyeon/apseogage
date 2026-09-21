@@ -48,7 +48,7 @@ public record SourceDisplayName(String value) {
 		return new SourceDisplayName(switch (kind) {
 			case BANK_ACCOUNT -> bankAccountName(naming, kind);
 			case LOAN -> firstNonBlank(naming.loanProductName(), kind.label());
-			case POS, CARD_SETTLEMENT, DELIVERY_SETTLEMENT ->
+			case POS, CARD_SETTLEMENT, DELIVERY_SETTLEMENT, HELD_CARD ->
 					firstNonBlank(naming.externalMerchantName(), kind.label());
 		});
 	}

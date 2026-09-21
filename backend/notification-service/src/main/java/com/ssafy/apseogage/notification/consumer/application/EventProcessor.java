@@ -42,12 +42,14 @@ public class EventProcessor {
 	private static final int MAX_SCHEMA_VERSION = EventEnvelope.CURRENT_SCHEMA_VERSION;
 
 	private final IdempotencyGuard guard;
+	private final com.ssafy.apseogage.notification.alert.application.AnomalyAlertPosting anomalyAlerts;
 	private final com.ssafy.apseogage.notification.alert.application.RiskAlertPosting riskAlerts;
 
 	/** 실제 업무 처리 건수. 통합 테스트에서 "몇 번 처리됐는가" 를 보는 데 쓴다. */
 	private final AtomicInteger handledCount = new AtomicInteger();
 
-	public EventProcessor(IdempotencyGuard guard, com.ssafy.apseogage.notification.alert.application.RiskAlertPosting riskAlerts) {
+	public EventProcessor(IdempotencyGuard guard, com.ssafy.apseogage.notification.alert.application.RiskAlertPosting riskAlerts, com.ssafy.apseogage.notification.alert.application.AnomalyAlertPosting anomalyAlerts) {
+		this.anomalyAlerts = anomalyAlerts;
 		this.guard = guard;
 		this.riskAlerts = riskAlerts;
 	}
@@ -76,8 +78,8 @@ public class EventProcessor {
 	/**
 	 * 업무 처리.
 	 *
-	 * <p>SCENARIO_RISK_CHANGED persists approved in-app receipts. ANOMALY_DETECTED retains
-	 * transport-count behavior until its detailed producer contract is available.
+	 * <p>SCENARIO_RISK_CHANGED persists approved in-app receipts. ANOMALY_DETECTED
+	 * validates the approved anomaly contract and persists its immutable evidence.
 	 *
 	 * <p><b>여기서 금액·날짜를 계산하지 않는다.</b> 이벤트에 실려온 값을 그대로 쓴다
 	 * (CLAUDE.md §5 Notification).
@@ -91,6 +93,7 @@ public class EventProcessor {
 		if ("SCENARIO_RISK_CHANGED".equals(envelope.eventType())) {
 			riskAlerts.post(envelope);
 		}
+		if ("ANOMALY_DETECTED".equals(envelope.eventType())) anomalyAlerts.post(envelope);
 		handledCount.incrementAndGet();
 	}
 

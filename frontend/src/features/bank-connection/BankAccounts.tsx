@@ -1,0 +1,295 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { z } from 'zod'
+import { ApiError, apiFetch } from '@/shared/api'
+import { useSelectedBusiness } from '@/features/business'
+import { useSession } from '@/features/auth'
+import styles from './bank-accounts.module.css'
+
+const accountSchema = z.object({ accountId: z.string().min(1), bankName: z.string(), accountNumberMasked: z.string().includes('*'), accountType: z.string().nullable().optional(), balance: z.number().int(), connected: z.boolean() })
+const pendingSchema = z.object({ verificationId: z.string().regex(/^av_[A-Za-z0-9]{26}$/), status: z.literal('PENDING'), challengeHint: z.string(), attemptsRemaining: z.number().int().nonnegative(), expiresAt: z.string() })
+const verifiedSchema = z.object({ verificationId: z.string(), status: z.literal('VERIFIED'), usableUntil: z.string() })
+const connectedSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), status: z.literal('CONNECTED'), nextAction: z.literal('START_INITIAL_SYNC') })
+const acceptanceSchema = z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.enum(['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']) })
+const jobSchema = acceptanceSchema.extend({ requestedJobId: z.string(), partial: z.boolean(), processedCount: z.number().int().nonnegative(), sources: z.array(z.object({ dataSourceId: z.string(), status: acceptanceSchema.shape.status, partial: z.boolean(), processedCount: z.number().int().nonnegative() })) })
+const sourceSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), type: z.string(), adapterMode: z.string(), status: z.string(), displayName: z.string().optional(), accountNumberMasked: z.string().nullable().optional(), collectedTo: z.string().nullable().optional() })
+type Source = z.infer<typeof sourceSchema>
+type Account = z.infer<typeof accountSchema>
+type Pending = z.infer<typeof pendingSchema>
+type Job = z.infer<typeof jobSchema>
+export type ConnectedBankAccount = Account & { dataSourceId: string; partial: boolean; processedCount: number }
+interface Props { onDone: (accounts: ConnectedBankAccount[]) => void; reconnectSourceId?: string }
+type Receipts = { start: string; connect: string; sync: string; reconnectId: string | null; syncType: 'INITIAL' | 'INCREMENTAL' | null }
+const newReceipts = (): Receipts => ({ start: '', connect: '', sync: '', reconnectId: null, syncType: null })
+type Flow = { businessId: string; selected: string[]; pending: Pending | null; verified: boolean; sourceId: string | null; jobId: string | null; completed: ConnectedBankAccount[]; locked: boolean; keys: Receipts; explicitSourceId: string | null }
+// Memory only: remount/retry must reuse uncertain operation receipts. Never persist codes or credentials.
+let savedFlow: (Flow & { scope: string }) | undefined
+useSelectedBusiness.subscribe((state, previous) => { if (state.businessId !== previous.businessId) savedFlow = undefined })
+useSession.subscribe((state, previous) => { if (state.user?.userId !== previous.user?.userId || !state.accessToken) savedFlow = undefined })
+
+/** Keyed business scope drops verification state and ignores late responses on a business switch. */
+export function BankAccounts(props: Props) {
+  const businessId = useSelectedBusiness(s => s.businessId)
+  const userId = useSession(s => s.user?.userId)
+  const [generation, setGeneration] = useState(0)
+  useEffect(() => {
+    const business = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) setGeneration(v => v + 1) })
+    const session = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || (!!next.accessToken !== !!prev.accessToken)) setGeneration(v => v + 1) })
+    return () => { business(); session() }
+  }, [])
+  const scope = `${userId}:${businessId}:${props.reconnectSourceId ?? 'add'}:${generation}`
+  return businessId ? <ScopedBankAccounts key={scope} scope={scope} businessId={businessId} {...props} />
+    : <p role="status">계좌를 연결할 사업장을 먼저 선택해 주세요.</p>
+}
+
+function failure(error: unknown): string {
+  if (!(error instanceof ApiError)) return '응답을 확인하지 못했어요. 같은 요청으로 다시 시도해 주세요.'
+  const messages: Record<string, string> = {
+    BANK_ACCOUNT_VERIFICATION_EXPIRED: '확인 시간이 만료됐어요. 계좌 소유 확인을 다시 시작해 주세요.',
+    BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED: '허용된 인증 횟수를 모두 사용했어요. 계좌 소유 확인을 다시 시작해 주세요.',
+    BANK_ACCOUNT_NO_LONGER_AVAILABLE: '제공자에서 이 계좌를 찾을 수 없어요. 계좌 목록을 다시 확인해 주세요.',
+    BANK_ACCOUNT_VERIFICATION_FAILED: '인증번호가 일치하지 않아요. 입금 내역을 확인해 주세요.',
+    DATA_SOURCE_ALREADY_CONNECTED: '이미 등록된 계좌예요. 마이페이지에서 기존 연결 상태를 확인해 주세요.',
+    EXTERNAL_PROVIDER_UNAVAILABLE: '금융기관에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+    SYNC_ALREADY_RUNNING: '이미 수집 중인 작업이 있어요. 완료 후 다시 시도해 주세요.',
+  }
+  const remaining = error.body.details?.find(d => d.field === 'attemptsRemaining')?.reason
+  return (messages[error.body.code] ?? '요청을 처리하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.')
+    + (remaining && /^\d{1,2}$/.test(remaining) ? ` 남은 횟수 ${remaining}회.` : '')
+}
+
+function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
+  const initial = savedFlow?.scope === scope ? savedFlow : undefined
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [sources, setSources] = useState<Source[]>([])
+  const [explicitSourceId, setExplicitSourceId] = useState<string | null>(initial?.explicitSourceId ?? null)
+  const [selected, setSelected] = useState<string[]>(initial?.selected ?? [])
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [restartable, setRestartable] = useState(false)
+  const [correctingTarget, setCorrectingTarget] = useState(false)
+  const [pending, setPending] = useState<Pending | null>(initial?.pending ?? null)
+  const [verified, setVerified] = useState(initial?.verified ?? false)
+  const [code, setCode] = useState('')
+  const [sourceId, setSourceId] = useState<string | null>(initial?.sourceId ?? null)
+  const [jobId, setJobId] = useState<string | null>(initial?.jobId ?? null)
+  const [job, setJob] = useState<Job | null>(null)
+  const [completed, setCompleted] = useState<ConnectedBankAccount[]>(initial?.completed ?? [])
+  const alive = useRef(true)
+  const inFlight = useRef(false)
+  const keys = useRef(initial?.keys ?? newReceipts())
+  const [locked, setLocked] = useState(initial?.locked ?? false)
+  const root = `/businesses/${encodeURIComponent(businessId)}`
+  const active = accounts.find(a => selected.includes(a.accountId) && !completed.some(c => c.accountId === a.accountId))
+  const allDone = selected.length > 0 && completed.length === selected.length
+  const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && s.accountNumberMasked === active.accountNumberMasked) : []
+  const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL')
+    : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
+  const needsReconnect = existing && ['FAILED', 'DISCONNECTED'].includes(existing.status)
+  const canResume = existing && ['CONNECTED', 'PARTIAL'].includes(existing.status)
+  const ambiguous = ((active?.connected || !!reconnectSourceId) && !existing) || (!!reconnectSourceId && !needsReconnect && !canResume)
+  useEffect(() => {
+    savedFlow = { scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, keys: keys.current, explicitSourceId }
+  }, [scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, explicitSourceId])
+
+  useEffect(() => {
+    alive.current = true
+    const business = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) alive.current = false })
+    const session = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || (!!next.accessToken !== !!prev.accessToken)) alive.current = false })
+    return () => { alive.current = false; business(); session() }
+  }, [])
+  const run = useCallback(async (action: () => Promise<void>) => {
+    if (inFlight.current) return
+    inFlight.current = true; setBusy(true); setError('')
+    try { await action() } catch (e) {
+      if (alive.current) {
+        setError(failure(e))
+        if (e instanceof ApiError && keys.current.reconnectId && keys.current.connect
+          && ['BANK_ACCOUNT_NOT_VERIFIED', 'DATA_SOURCE_NOT_RECONNECTABLE', 'DATA_SOURCE_NOT_FOUND'].includes(e.body.code)) {
+          setCorrectingTarget(!reconnectSourceId)
+          setError(reconnectSourceId ? '선택한 기존 연결과 계좌가 일치하지 않아요. 마이페이지로 돌아가 연결 대상을 다시 확인해 주세요.' : '확인한 계좌와 기존 연결이 일치하지 않거나 재연결할 수 없어요. 다른 기존 연결을 선택해 주세요.')
+        }
+        if (e instanceof ApiError && e.body.code === 'BANK_ACCOUNT_VERIFICATION_FAILED') {
+          const remaining = e.body.details?.find(d => d.field === 'attemptsRemaining')?.reason
+          if (remaining && /^\d{1,2}$/.test(remaining)) setPending(old => old ? { ...old, attemptsRemaining: Number(remaining) } : old)
+        }
+        setRestartable(e instanceof ApiError && ['BANK_ACCOUNT_VERIFICATION_EXPIRED', 'BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED'].includes(e.body.code))
+      }
+    } finally { inFlight.current = false; if (alive.current) setBusy(false) }
+  }, [reconnectSourceId])
+  const load = useCallback(async () => {
+    await run(async () => {
+      const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=SSAFY_FINANCE`), apiFetch(`${root}/data-sources`)])
+      const result = z.object({ accounts: z.array(accountSchema) }).parse(rawAccounts)
+      const stored = z.object({ sources: z.array(sourceSchema) }).parse(rawSources)
+      if (alive.current) { setAccounts(result.accounts); setSources(stored.sources); setLoaded(true) }
+    })
+  }, [root, run])
+  useEffect(() => { void load() }, [load])
+  async function post(path: string, body: unknown, operation?: 'start' | 'connect' | 'sync') {
+    if (operation && !keys.current[operation]) keys.current[operation] = crypto.randomUUID()
+    return apiFetch(root + path, { method: 'POST', body: JSON.stringify(body), headers: operation ? { 'Idempotency-Key': keys.current[operation] } : undefined })
+  }
+  function start() {
+    if (!active || ambiguous) return
+    if (!keys.current.start) keys.current.reconnectId = reconnectSourceId ?? (needsReconnect ? existing.dataSourceId : null)
+    setLocked(true)
+    void run(async () => {
+      const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
+      if (alive.current) { setPending(result); setRestartable(false) }
+    })
+  }
+  /**
+   * 소유 확인을 마치면 연결과 수집은 사용자가 거절할 이유가 없는 동작이다. 버튼을 세 번 더
+   * 누르게 하지 않고 한 번에 잇는다. 멱등키가 동작별로 있어 이어 불러도 중복 요청이 아니다.
+   *
+   * 중간에 실패하면 이어가지 않는다 — 아래 버튼이 다시 나타나 사용자가 판단한다.
+   */
+  async function connectVerified(verificationId: string) {
+    const raw = keys.current.reconnectId
+      ? await post(`/data-sources/${keys.current.reconnectId}/reconnect`, { adapterMode: 'REAL', ownershipVerificationId: verificationId }, 'connect')
+      : await post('/data-sources', { type: 'BANK_ACCOUNT', adapterMode: 'REAL', provider: 'SSAFY_FINANCE', ownershipVerificationId: verificationId }, 'connect')
+    const result = (keys.current.reconnectId ? connectedSchema.extend({ nextAction: z.literal('START_INCREMENTAL_SYNC') }) : connectedSchema).parse(raw)
+    if (keys.current.reconnectId && result.dataSourceId !== keys.current.reconnectId) throw new Error('Unexpected reconnect source')
+    if (!alive.current) return null
+    setSourceId(result.dataSourceId)
+    return result.dataSourceId
+  }
+  async function startSync(dataSourceId: string) {
+    keys.current.syncType ??= existing?.collectedTo ? 'INCREMENTAL' : 'INITIAL'
+    const result = acceptanceSchema.parse(await post('/sync-jobs', { syncType: keys.current.syncType, dataSourceIds: [dataSourceId] }, 'sync'))
+    if (alive.current) setJobId(result.jobId)
+  }
+  function verify() {
+    if (!pending || !code.trim()) return
+    const verification = pending
+    void run(async () => {
+      const result = verifiedSchema.parse(await post(`/bank-account-verifications/${verification.verificationId}/verify`, { verificationCode: code.trim() }))
+      if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
+      if (!alive.current) return
+      setVerified(true); setCode('')
+      const dataSourceId = await connectVerified(verification.verificationId)
+      if (dataSourceId) await startSync(dataSourceId)
+    })
+  }
+  function connect() {
+    if (!pending || !verified) return
+    const verificationId = pending.verificationId
+    void run(async () => {
+      const dataSourceId = await connectVerified(verificationId)
+      if (dataSourceId) await startSync(dataSourceId)
+    })
+  }
+  function sync() {
+    if (!sourceId) return
+    const dataSourceId = sourceId
+    void run(async () => { await startSync(dataSourceId) })
+  }
+  function resume() {
+    if (!existing) return
+    setLocked(true)
+    void run(async () => {
+      const detail = sourceSchema.extend({ recentSyncJobs: z.array(z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.string() })) }).parse(await apiFetch(`${root}/data-sources/${existing.dataSourceId}`))
+      if (detail.dataSourceId !== existing.dataSourceId) throw new Error('Unexpected source')
+      if (!alive.current) return
+      setSourceId(existing.dataSourceId)
+      const running = detail.recentSyncJobs.find(j => ['QUEUED', 'RUNNING'].includes(j.status))
+      if (running) { setJobId(running.jobId); return }
+      // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
+      await startSync(existing.dataSourceId)
+    })
+  }
+  const poll = useCallback(async () => {
+    if (!jobId) return
+    await run(async () => {
+      const aggregate = jobSchema.parse(await apiFetch(`${root}/sync-jobs/${jobId}`))
+      const matches = aggregate.sources.filter(s => s.dataSourceId === sourceId)
+      const own = matches[0]
+      if (aggregate.requestedJobId !== jobId || matches.length !== 1 || !own) throw new Error('Unexpected job')
+      const result = { ...aggregate, status: own.status, partial: own.partial, processedCount: own.processedCount }
+      if (!alive.current) return
+      setJob(result)
+      if (result.status === 'SUCCEEDED' && active && sourceId) {
+        const confirmed = explicitSourceId ? sourceSchema.parse(await apiFetch(`${root}/data-sources/${sourceId}`)) : null
+        if (!alive.current) return
+        if (confirmed && confirmed.dataSourceId !== sourceId) throw new Error('Unexpected source')
+        setCompleted(old => [...old, { ...active, ...(confirmed ? { bankName: confirmed.displayName ?? '선택한 기존 연결', accountNumberMasked: confirmed.accountNumberMasked ?? '계좌번호 미제공' } : {}), dataSourceId: sourceId, partial: result.partial, processedCount: result.processedCount }])
+        setPending(null); setVerified(false); setSourceId(null); setJobId(null)
+        setExplicitSourceId(null)
+        keys.current = newReceipts()
+      }
+    })
+  }, [jobId, root, active, sourceId, run, explicitSourceId])
+  useEffect(() => {
+    if (!jobId || job?.status === 'FAILED' || job?.status === 'CANCELLED') return
+    const timer = window.setTimeout(() => { void poll() }, job ? 2000 : 0)
+    return () => window.clearTimeout(timer)
+  }, [jobId, job, poll])
+  function restart() {
+    setPending(null); setVerified(false); setCode(''); setError(''); setRestartable(false)
+    keys.current = newReceipts()
+  }
+
+  /*
+    수집은 연결에 이어 자동으로 시작한다. 여기서 버튼이 보이는 것은 그 자동 시작이 **실패한**
+    경우뿐이다 — 그때만 무엇을 가져올지 한 줄로 알리고 다시 시도할 자리를 준다.
+    잠긴 체크박스 목록을 다시 그리면 "또 고르라는 건가" 로 읽히므로 목록은 감춘다.
+  */
+  const readyToCollect = !!sourceId && !jobId
+  const chosenNames = accounts.filter(a => selected.includes(a.accountId))
+    .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
+
+  return <div className={styles.root}>
+    {readyToCollect ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
+    {!loaded && busy ? <p role="status">사업장 계좌를 불러오는 중…</p> : null}
+    {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
+    {readyToCollect ? <p className={styles.summary}>{chosenNames || '연결한 계좌'}의 거래내역을 아직 가져오지 못했어요.</p> : null}
+    {readyToCollect ? null : accounts.map(a => <label key={a.accountId} className={styles.row}>
+      <input type="checkbox" aria-label={`${a.bankName} ${a.accountNumberMasked}`} checked={selected.includes(a.accountId)} disabled={busy || locked}
+        onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : reconnectSourceId ? [a.accountId] : [...old, a.accountId]) }} />
+      <span className={styles.name}>{a.bankName} {a.accountNumberMasked}{a.connected ? ' · 이미 등록됨' : ''}</span>
+      <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
+    </label>)}
+    {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>
+      <span aria-hidden="true">↻</span> 실시간 계좌 정보 받아오기
+    </button> : null}
+    {error ? <p role="alert">{error}</p> : null}
+    {reconnectSourceId && loaded && !existing ? <p role="alert">재연결할 기존 계좌를 확인할 수 없어요. 마이페이지에서 다시 확인해 주세요.</p> : null}
+    {reconnectSourceId && existing && !needsReconnect && !canResume ? <p role="status">아직 연결 처리 중이거나 재연결할 수 없는 상태예요. 마이페이지에서 상태를 다시 확인해 주세요.</p> : null}
+    {!reconnectSourceId && active?.connected && (candidates.length !== 1 || correctingTarget) ? <label className={styles.code}>이어갈 기존 계좌 연결
+      <span className={styles.caption}>계좌번호가 없거나 같은 끝자리의 연결이 여러 개예요. 기존 연결을 직접 선택해 주세요. 실패·해제된 연결은 소유 확인 후 재연결해요.</span>
+      <select aria-label="이어갈 기존 계좌 연결" value={explicitSourceId ?? ''} disabled={busy || (locked && !correctingTarget)} onChange={e => {
+        setExplicitSourceId(e.target.value || null)
+        if (correctingTarget && e.target.value) {
+          keys.current.connect = ''; keys.current.reconnectId = e.target.value; setCorrectingTarget(false); setError('')
+        }
+      }}>
+        <option value="">기존 연결 선택</option>
+        {sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && (!correctingTarget || ['FAILED', 'DISCONNECTED'].includes(s.status))).map(s => <option key={s.dataSourceId} value={s.dataSourceId}>{s.displayName ?? '계좌'} · {s.accountNumberMasked ?? '계좌번호 미제공'} · {({ FAILED: '재확인 필요', DISCONNECTED: '연결 해제', CONNECTED: '연결됨', PARTIAL: '일부 수집' } as Record<string, string>)[s.status] ?? '상태 확인 필요'} · {s.dataSourceId}</option>)}
+      </select>
+    </label> : null}
+    {ambiguous ? <p role="status">기존 연결을 선택하면 다시 확인하거나 진행 중 수집을 이어갈 수 있어요.</p> : null}
+    {restartable ? <button className={styles.secondary} disabled={busy} onClick={restart}>계좌 소유 확인 다시 시작</button> : null}
+    {!pending && !sourceId && !jobId && !allDone && canResume ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
+    {!pending && !sourceId && !jobId && !allDone && !canResume ? <>
+      <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
+    </> : null}
+    {pending && !verified ? <>
+      <p>{pending.challengeHint}</p>
+      <span className={styles.caption}>확인 기한 {new Date(pending.expiresAt).toLocaleString('ko-KR')} · 남은 횟수 {pending.attemptsRemaining}회</span>
+      <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
+      <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>
+    </> : null}
+    {verified && !sourceId ? <button className={styles.primary} disabled={busy || restartable || correctingTarget} onClick={connect}>{busy ? '연결 중…' : '확인한 계좌 연결'}</button> : null}
+    {readyToCollect ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 다시 시도'}</button> : null}
+    {jobId ? <>
+      <p role="status">{job?.status === 'FAILED' || job?.status === 'CANCELLED' ? '수집을 마치지 못했어요. 연결된 자료는 보존돼요. 마이페이지에서 연결 상태를 확인해 주세요.' : '거래내역 수집 중… 완료 상태를 확인하고 있어요.'}</p>
+      <button className={styles.secondary} disabled={busy} onClick={() => void poll()}>수집 상태 다시 확인</button>
+      {job?.status === 'FAILED' || job?.status === 'CANCELLED' ? <button className={styles.secondary} disabled={busy} onClick={() => {
+        setJobId(null); setJob(null); setSourceId(null); setPending(null); setVerified(false); setLocked(false); keys.current = newReceipts(); void load()
+      }}>계좌 연결 상태 다시 확인</button> : null}
+    </> : null}
+    {completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>)}
+    {allDone ? <button className={styles.primary} onClick={() => { savedFlow = undefined; onDone(completed) }}>연결한 계좌로 계속하기</button> : null}
+  </div>
+}

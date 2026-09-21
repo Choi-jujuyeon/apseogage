@@ -23,6 +23,11 @@ const source = {
   lastSucceededAt: '2026-09-01T09:00:00+09:00',
   error: { code: 'PARTIAL_DATA', message: '일부 자료 누락', hint: '제공 범위를 확인하세요' },
 }
+it('shows held cards in their own existing connection section', async () => {
+  start([{ ...source, dataSourceId: 'ds_card', type: 'HELD_CARD', displayName: '교육카드', accountNumberMasked: '****1234' }])
+  expect(await screen.findByRole('group', { name: '보유 카드' })).toBeInTheDocument()
+  expect(await within(screen.getByRole('group', { name: '보유 카드' })).findByText('교육카드')).toBeInTheDocument()
+})
 let listStatus = 200
 let detailStatus = 200
 let detailId = 'ds_1'
@@ -221,17 +226,89 @@ it('keeps FILE/POS and REAL accounts distinct and never sends mutation requests'
   ])
   await waitFor(() => expect(screen.getByText('업로드 매출')).toBeInTheDocument())
   expect(
-    within(screen.getByRole('group', { name: '카드 단말기' })).getByText(/파일 자료/),
+    within(screen.getByRole('group', { name: '카드 단말기' })).getByText(/^파일 자료마지막/),
   ).toBeInTheDocument()
   expect(
     within(screen.getByRole('group', { name: '계좌' })).getByText(/실제 연결/),
   ).toBeInTheDocument()
   expect(screen.queryByText(/시연용 자료/)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '계좌 추가' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '계좌 추가' })).toBeEnabled()
+  expect(screen.getAllByRole('button', { name: '지금 받기' }).every(button => button.hasAttribute('disabled'))).toBe(true)
   expect(
     fetchMock.mock.calls.filter(([url]) => String(url).includes('/data-sources')).length,
   ).toBeGreaterThan(0)
+})
+
+it('opens the existing bank picker from MyPage and returns without starting analysis', async () => {
+  const request = start()
+  await screen.findByText('사업용 계좌')
+  await userEvent.click(screen.getByRole('button', { name: '계좌 추가' }))
+  expect(await screen.findByText('불러온 계좌 중에서 골라주세요')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '마이페이지로 돌아가기' }))
+  expect(await screen.findByText('사업용 계좌')).toBeInTheDocument()
+  expect(request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+})
+
+it('opens held-card selection and drops that screen on business change', async () => {
+  start()
+  await screen.findByText('사업용 계좌')
+  await userEvent.click(screen.getByRole('button', { name: '카드 추가' }))
+  expect(await screen.findByText('가게에서 쓰는 카드도 골라주세요')).toBeInTheDocument()
+  act(() => useSelectedBusiness.getState().select('biz_2'))
+  await waitFor(() => expect(screen.queryByText('가게에서 쓰는 카드도 골라주세요')).not.toBeInTheDocument())
+  expect(await screen.findByText('연결한 계좌가 없어요')).toBeInTheDocument()
+})
+
+it('closes connection management even on a batched business A to B to A switch', async () => {
+  start(); await screen.findByText('사업용 계좌')
+  await userEvent.click(screen.getByRole('button', { name: '카드 추가' }))
+  await screen.findByText('가게에서 쓰는 카드도 골라주세요')
+  act(() => { useSelectedBusiness.getState().select('biz_2'); useSelectedBusiness.getState().select('biz_1') })
+  await waitFor(() => expect(screen.queryByText('가게에서 쓰는 카드도 골라주세요')).not.toBeInTheDocument())
+})
+
+it('reconnects only the chosen held card and returns to MyPage before explicit collection', async () => {
+  const card = { ...source, type: 'HELD_CARD', adapterMode: 'REAL', status: 'DISCONNECTED', displayName: '교육카드' }
+  const request = start([card])
+  const original = request.getMockImplementation()!
+  request.mockImplementation(async (url, init = {}) => {
+    if (String(url).endsWith('/data-sources/ds_1')) return Response.json({ ...card, recentSyncJobs: [] })
+    if (String(url).endsWith('/held-cards')) return Response.json({ provenance: 'EDUCATIONAL_PROVIDER', cards: [
+      { selectionToken: 'pick1', expiresAt: '2099-01-01T00:00:00Z', issuerName: '선택카드', cardName: '업무카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: 'ds_1', connectionStatus: 'DISCONNECTED' },
+      { selectionToken: 'pick2', expiresAt: '2099-01-01T00:00:00Z', issuerName: '다른카드', cardName: '개인카드', numberMasked: '****5678', withdrawalWeekday: 2, connectedSourceId: 'ds_other', connectionStatus: 'DISCONNECTED' },
+    ] })
+    if (String(url).endsWith('/held-card-reconnection')) { card.status = 'CONNECTED'; return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' }) }
+    return original(url, init)
+  })
+  const group = within(await screen.findByRole('group', { name: '보유 카드' }))
+  await userEvent.click(await group.findByRole('button', { name: '자세히 보기' }))
+  await userEvent.click(await group.findByRole('button', { name: '다시 연결' }))
+  await userEvent.click(await screen.findByRole('button', { name: /선택카드.*1234/ }))
+  expect(screen.queryByRole('button', { name: /다른카드.*5678/ })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+  await screen.findByText('교육카드')
+  const posts = request.mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(posts).toHaveLength(1)
+  expect(String(posts[0]![0])).toContain('/data-sources/ds_1/held-card-reconnection')
+  expect(JSON.parse(posts[0]![1]!.body as string)).toEqual({ selectionToken: 'pick1' })
+  expect(await screen.findByText(/연결한 카드의 자세히 보기에서/)).toBeInTheDocument()
+})
+
+it('does not offer a skip or successful continuation when the reconnect card is missing', async () => {
+  const card = { ...source, type: 'HELD_CARD', adapterMode: 'REAL', status: 'DISCONNECTED', displayName: '교육카드' }
+  const request = start([card]); const original = request.getMockImplementation()!
+  request.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/data-sources/ds_1')) return Response.json({ ...card, recentSyncJobs: [] })
+    if (String(url).endsWith('/held-cards')) return Response.json({ provenance: 'EDUCATIONAL_PROVIDER', cards: [] })
+    return original(url, init)
+  })
+  const group = within(await screen.findByRole('group', { name: '보유 카드' }))
+  await userEvent.click(await group.findByRole('button', { name: '자세히 보기' }))
+  await userEvent.click(await group.findByRole('button', { name: '다시 연결' }))
+  expect(await screen.findByText(/재연결할 카드를 찾지 못했어요/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /카드 없이 넘어가기/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '마이페이지로 돌아가기' })).toBeEnabled()
+  expect(request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
 })
 it('isolates a new login from cached data even with the same selected business', async () => {
   start()

@@ -2,6 +2,7 @@ package com.ssafy.apseogage.simulation.optimization.application;
 
 import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
+import com.ssafy.apseogage.simulation.optimization.domain.PlacementSchedule;
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
 import com.ssafy.apseogage.simulation.engine.domain.CauseAttribution;
 import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
@@ -310,11 +311,14 @@ public final class OptimizationJobExecutor {
 		}
 		List<ResolvedCard> resolved = new ArrayList<>();
 		for (CardSnapshot card : cards) {
+			if (!card.eligibleForOptimization()) {
+				continue;
+			}
 			boolean autoPlaced = "AUTO_PLACED".equals(card.scheduleMode()) && !card.locked();
 			if (autoPlaced) {
 				YearMonth month = byCard.get(card.cardId());
 				if (month != null) {
-					resolved.add(new ResolvedCard(card.cardId(), card.title(), card.effects(), List.of(month)));
+					resolved.add(new ResolvedCard(card.cardId(), card.title(), card.effects(), PlacementSchedule.at(card, month)));
 				}
 				continue;
 			}
@@ -562,6 +566,9 @@ public final class OptimizationJobExecutor {
 		Map<String, Set<YearMonth>> unresolvedMonthsByCard = new LinkedHashMap<>();
 
 		for (CardSnapshot card : cards) {
+			if (!card.eligibleForOptimization()) {
+				continue;
+			}
 			boolean autoPlaced = "AUTO_PLACED".equals(card.scheduleMode()) && !card.locked();
 			if (!autoPlaced) {
 				List<YearMonth> months = card.executionMonths().stream()
@@ -584,7 +591,12 @@ public final class OptimizationJobExecutor {
 			if (allowed.isEmpty()) {
 				continue; // AUTO_PLACED 인데 허용월이 없다 — 이 카드는 탐색 변수에서 제외한다
 			}
-			RankedCard ranked = rankMonths(card.effects(), allowed, baselineInput, latestCoveredMonth,
+			allowed = allowed.stream().filter(month -> PlacementSchedule.allowed(card, month))
+					.filter(month -> PlacementSchedule.at(card, month).stream().allMatch(start ->
+							!start.isBefore(baselineInput.baseMonth()) && !start.plusMonths(
+									(card.runDurationMonths() == null ? 1 : card.runDurationMonths()) - 1L).isAfter(latestCoveredMonth)))
+					.toList();
+			RankedCard ranked = rankMonths(card, allowed, baselineInput, latestCoveredMonth,
 					policy, baselineRevenueByMonth, baselineRevenue, baselineNetCashflow,
 					baselineOperatingExpense, storeReserveWish);
 			rankedMonthsByCard.put(card.cardId(), ranked.months());
@@ -643,7 +655,8 @@ public final class OptimizationJobExecutor {
 				// 예산 소진과 취소를 같은 신호로 합친다 — 탐색은 "더 볼지 말지"만 알면 되고,
 				// 왜 멈췄는지는 호출자가 searchComplete=false 와 Job 상태로 구분한다(FR-JOB-008).
 				() -> !clock.instant().isBefore(deadline)
-						|| (cancelled != null && cancelled.getAsBoolean()));
+						|| (cancelled != null && cancelled.getAsBoolean()),
+				cards.stream().collect(java.util.stream.Collectors.toMap(CardSnapshot::cardId, c -> c)));
 
 		return new ExecutionResult(AutoPlacementSearch.run(input), reductionRounds);
 	}
@@ -668,7 +681,7 @@ public final class OptimizationJobExecutor {
 	 * 전개 자체가 안 되는 월(분모 부재 등)은 맨 뒤로 보낸다 — 열거는 되지만 우선순위가 없다는 뜻.
 	 */
 	private static RankedCard rankMonths(
-			List<CardEffectSnapshot> effects,
+			CardSnapshot card,
 			List<YearMonth> allowed,
 			MonthlyProjectionInput baselineInput,
 			YearMonth latestCoveredMonth,
@@ -686,7 +699,7 @@ public final class OptimizationJobExecutor {
 		List<Scored> scored = new ArrayList<>(allowed.size());
 		for (YearMonth month : allowed) {
 			CardEffectExpander.Result expansion = CardEffectExpander.expand(
-					effects, List.of(month), latestCoveredMonth, baselineRevenueByMonth, baselineOperatingExpense);
+					card.effects(), PlacementSchedule.at(card, month), latestCoveredMonth, baselineRevenueByMonth, baselineOperatingExpense);
 			if (!expansion.fullyResolved()) {
 				// 전개된 것만 들고 간다. 이 부분 결과로 점수를 매기지는 않는다 — 기간 밖으로
 				// 나간 지출을 빼고 세면 "그 달이 제일 싸다"는 거짓말이 된다. 축소기는 이 월을

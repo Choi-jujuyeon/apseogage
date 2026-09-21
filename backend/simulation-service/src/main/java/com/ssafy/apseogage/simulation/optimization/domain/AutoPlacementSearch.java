@@ -85,7 +85,18 @@ public final class AutoPlacementSearch {
 			Money storeReserveWish,
 			BigDecimal tolerance,
 			boolean reduced,
-			BooleanSupplier timeBudgetExceeded) {
+			BooleanSupplier timeBudgetExceeded,
+			Map<String, com.ssafy.apseogage.simulation.card.domain.CardSnapshot> scheduleCards) {
+
+		public Input(List<ResolvedCard> fixedCards, Map<String, List<YearMonth>> rankedMonthsByCard,
+				Map<String, List<com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot>> effectsByCard,
+				MonthlyProjectionInput baselineInput, YearMonth latestCoveredMonth, OperatingPolicy policy,
+				List<Money> baselineRevenue, Map<YearMonth, Money> baselineOperatingExpense,
+				Money storeReserveWish, BigDecimal tolerance, boolean reduced, BooleanSupplier timeBudgetExceeded) {
+			this(fixedCards, rankedMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,
+					baselineRevenue, baselineOperatingExpense, storeReserveWish, tolerance, reduced,
+					timeBudgetExceeded, Map.of());
+		}
 
 		public Input {
 			Objects.requireNonNull(policy, "policy");
@@ -227,66 +238,75 @@ public final class AutoPlacementSearch {
 		PriorityQueue<MaxRevenueCandidate> maxRevenueHeap =
 				new PriorityQueue<>(MAX_REVENUE_WORST_FIRST);
 
-		RankSumEnumerator.forEach(input.rankedMonthsByCard(), assignment -> {
-			if (input.timeBudgetExceeded().getAsBoolean()) {
-				tally.searchComplete = false;
-				return false; // 예산 소진·취소 — 열거를 즉시 멈춘다
-			}
-			tally.generated++;
+		// A repeated pattern may have no start that keeps every occurrence within allowed months.
+		// That is a normal infeasible search, not a malformed enumerator request — RankSumEnumerator
+		// throws on an empty per-card month list, so this case must never reach it.
+		boolean anyCardHasNoAllowedMonth = input.rankedMonthsByCard().values().stream().anyMatch(List::isEmpty);
+		if (!anyCardHasNoAllowedMonth) {
+			RankSumEnumerator.forEach(input.rankedMonthsByCard(), assignment -> {
+				if (input.timeBudgetExceeded().getAsBoolean()) {
+					tally.searchComplete = false;
+					return false; // 예산 소진·취소 — 열거를 즉시 멈춘다
+				}
+				tally.generated++;
 
-			List<ResolvedCard> cards = new ArrayList<>(input.fixedCards());
-			for (Map.Entry<String, YearMonth> e : assignment.entrySet()) {
-				// title=null — 이 조합의 AUTO_PLACED 배정은 conflicts 생성 대상이 아니다
-				// (그건 input.fixedCards()만 쓴다). CandidateEvaluator도 title을 쓰지 않는다.
-				cards.add(new ResolvedCard(
-						e.getKey(), null, input.effectsByCard().get(e.getKey()), List.of(e.getValue())));
-			}
+				List<ResolvedCard> cards = new ArrayList<>(input.fixedCards());
+				for (Map.Entry<String, YearMonth> e : assignment.entrySet()) {
+					// title=null — 이 조합의 AUTO_PLACED 배정은 conflicts 생성 대상이 아니다
+					// (그건 input.fixedCards()만 쓴다). CandidateEvaluator도 title을 쓰지 않는다.
+					cards.add(new ResolvedCard(
+							e.getKey(), null, input.effectsByCard().get(e.getKey()),
+							input.scheduleCards().containsKey(e.getKey())
+									? PlacementSchedule.at(input.scheduleCards().get(e.getKey()), e.getValue())
+									: List.of(e.getValue())));
+				}
 
-			CandidateEvaluator.CandidateResult result = CandidateEvaluator.evaluate(
-					cards, input.baselineInput(), input.latestCoveredMonth(), input.policy(),
-					input.baselineRevenue(), input.baselineNetCashflow(), input.baselineOperatingExpense(),
-					input.storeReserveWish());
+				CandidateEvaluator.CandidateResult result = CandidateEvaluator.evaluate(
+						cards, input.baselineInput(), input.latestCoveredMonth(), input.policy(),
+						input.baselineRevenue(), input.baselineNetCashflow(), input.baselineOperatingExpense(),
+						input.storeReserveWish());
 
-			if (!result.expansionResolved()) {
-				return true; // 계산 불가 — 생성 수엔 잡히지만 평가·순위 대상은 아니다
-			}
-			tally.evaluated++;
-			if (!result.hardConstraintSatisfied()) {
-				tally.rejected++;
+				if (!result.expansionResolved()) {
+					return true; // 계산 불가 — 생성 수엔 잡히지만 평가·순위 대상은 아니다
+				}
+				tally.evaluated++;
+				if (!result.hardConstraintSatisfied()) {
+					tally.rejected++;
+					return true;
+				}
+
+				List<PlacementAssignment> placements = assignment.entrySet().stream()
+						.map(e -> new PlacementAssignment(e.getKey(), e.getValue()))
+						.toList();
+				String id = assignmentKey(assignment);
+
+				// BE-035 §구현범위 1 — 한 번의 탐색에서 두 관점을 모두 수집한다. 두 축은 서로 다른
+				// 전제조건을 갖는다: KEEP_RESERVE 는 실행 정책이 실제로 KEEP_RESERVE 여야 한다 —
+				// 목표선 비율(reserveRatio)은 그 정책에만 저장되어 있어(OperatingPolicy, MAX_REVENUE
+				// 는 reserveRatio 가 null 이다) 대체할 값이 없다. 반대로 MAX_REVENUE 축은 정책과
+				// 무관하게 계산되므로(PlannedRevenueCalculator 는 policy 를 받지 않는다) 실행 정책이
+				// KEEP_RESERVE 여도 baselineRevenue·baselineOperatingExpense 만 있으면 함께 수집한다.
+				if (keepReserve && result.goalEvaluable()) {
+					keepReserveHeap.add(new KeepReserveCandidate(
+							id, result.shortfallTotal(), result.shortfallMonthCount(), result.minimumCashBuffer(),
+							placements));
+					if (keepReserveHeap.size() > CANDIDATE_BUFFER_LIMIT) {
+						keepReserveHeap.poll();
+						tally.candidatesDropped = true;
+					}
+				}
+				if (result.revenueResolved()) {
+					maxRevenueHeap.add(new MaxRevenueCandidate(
+							id, result.plannedRevenueTotal(), result.plannedOperatingResult(),
+							result.minimumCashBuffer(), placements));
+					if (maxRevenueHeap.size() > CANDIDATE_BUFFER_LIMIT) {
+						maxRevenueHeap.poll();
+						tally.candidatesDropped = true;
+					}
+				}
 				return true;
-			}
-
-			List<PlacementAssignment> placements = assignment.entrySet().stream()
-					.map(e -> new PlacementAssignment(e.getKey(), e.getValue()))
-					.toList();
-			String id = assignmentKey(assignment);
-
-			// BE-035 §구현범위 1 — 한 번의 탐색에서 두 관점을 모두 수집한다. 두 축은 서로 다른
-			// 전제조건을 갖는다: KEEP_RESERVE 는 실행 정책이 실제로 KEEP_RESERVE 여야 한다 —
-			// 목표선 비율(reserveRatio)은 그 정책에만 저장되어 있어(OperatingPolicy, MAX_REVENUE
-			// 는 reserveRatio 가 null 이다) 대체할 값이 없다. 반대로 MAX_REVENUE 축은 정책과
-			// 무관하게 계산되므로(PlannedRevenueCalculator 는 policy 를 받지 않는다) 실행 정책이
-			// KEEP_RESERVE 여도 baselineRevenue·baselineOperatingExpense 만 있으면 함께 수집한다.
-			if (keepReserve && result.goalEvaluable()) {
-				keepReserveHeap.add(new KeepReserveCandidate(
-						id, result.shortfallTotal(), result.shortfallMonthCount(), result.minimumCashBuffer(),
-						placements));
-				if (keepReserveHeap.size() > CANDIDATE_BUFFER_LIMIT) {
-					keepReserveHeap.poll();
-					tally.candidatesDropped = true;
-				}
-			}
-			if (result.revenueResolved()) {
-				maxRevenueHeap.add(new MaxRevenueCandidate(
-						id, result.plannedRevenueTotal(), result.plannedOperatingResult(),
-						result.minimumCashBuffer(), placements));
-				if (maxRevenueHeap.size() > CANDIDATE_BUFFER_LIMIT) {
-					maxRevenueHeap.poll();
-					tally.candidatesDropped = true;
-				}
-			}
-			return true;
-		});
+			});
+		}
 
 		List<KeepReserveCandidate> keepReserveCandidates = new ArrayList<>(keepReserveHeap);
 		List<MaxRevenueCandidate> maxRevenueCandidates = new ArrayList<>(maxRevenueHeap);

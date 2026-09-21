@@ -439,6 +439,13 @@ git pull
 bash infra/build-images.sh          # HEAD 의 short SHA 로 태깅
 ```
 
+2026-09-21 S15P21A308-317 / INF-007: 빌드는 깨끗한 현재 HEAD의 SHA만 허용한다.
+같은 SHA의 7개 이미지가 이미 있으면 재사용하고, 일부만 있으면 덮어쓰지 않고 중단한다.
+코드·의존성·빌드 인자를 바꿔 다시 만들 때는 새 커밋을 사용한다. 이전 SHA를 인자로
+주어 현재 소스를 옛 버전으로 태깅하는 것은 금지한다.
+직접 빌드도 `/home/ubuntu/.apseogage/image-build.lock`을 공유해 동시에 태그를 게시하지 않는다.
+Jenkins/SSH의 기존 공유 상태 디렉터리 권한을 사용하며 `flock`이 없거나 잠금 중이면 중단한다.
+
 7개(edge / auth / financial / scenario / notification / ai / frontend)를 임시 태그로 빌드한 뒤
 **전부 성공했을 때만** 최종 SHA 태그를 붙인다. 일부만 성공한 상태로 배포되면 옛 이미지와
 새 이미지가 섞이기 때문이다.
@@ -469,9 +476,14 @@ watch -n 5 'docker compose -f docker-compose.prod.yml ps'
 # 보관 중인 태그 확인
 docker images --format '{{.Repository}}:{{.Tag}}' | grep apseogage/gateway-api
 
-# 이전 SHA 로 되돌린다
+# 이전 SHA의 보관 이미지만 선택한다. 빌드·태그 변경 없음.
 bash infra/deploy.sh <이전sha>
 ```
+
+인자가 없는 `deploy.sh`는 현재 HEAD 이미지를 준비한 뒤 배포한다. SHA 인자가 있으면
+이미지 7개 존재 여부를 먼저 확인하고, 하나라도 없으면 `.env`·컨테이너를 변경하지 않는다.
+이 경로는 현재 Compose/DB와 호환되는 이미지 롤백용이다. 서비스 구성·DB 이력이 달라지는
+복구는 §3-4의 백업 Compose·환경·DB 복구 절차를 따른다. 이미지 롤백은 DB downgrade가 아니다.
 
 > ### ⚠ `IMAGE_TAG=x docker compose up -d` 로 직접 하지 않는다
 >

@@ -1,5 +1,6 @@
 package com.ssafy.apseogage.gateway.auth.application;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,9 +17,17 @@ import java.util.Optional;
  *
  * @param internalUserId 내부 헤더 {@code X-User-Id} 에 쓸 숫자 ID (공통규약 §13.2).
  *     모르는 사용자면 {@code null}
+ * @param sessionsInvalidatedAt 과거 캐시 계약과의 호환·감사 정보이며 세션 폐기 판정에는 쓰지 않는다.
+ *     로그아웃·비밀번호 재설정·연결 해제가 올린다. 한 번도 없었으면 {@code null}
  */
 public record UserPermissions(
-		String userId, Long internalUserId, List<BusinessAccess> businesses) {
+		String userId, Long internalUserId, Instant sessionsInvalidatedAt,
+		List<BusinessAccess> businesses) {
+
+	/** 세션 무효화 이력이 없는 사용자. Auth 가 이 필드를 보내기 전 형식과도 호환된다. */
+	public UserPermissions(String userId, Long internalUserId, List<BusinessAccess> businesses) {
+		this(userId, internalUserId, null, businesses);
+	}
 
 	public UserPermissions {
 		businesses = businesses == null ? List.of() : List.copyOf(businesses);

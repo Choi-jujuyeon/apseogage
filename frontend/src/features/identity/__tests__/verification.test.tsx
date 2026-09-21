@@ -220,7 +220,7 @@ describe('/#mypage 본인인증', () => {
 
     await waitFor(() => expect(section().getByText('카카오')).toBeInTheDocument())
     expect(section().queryByRole('button', { name: '연결' })).not.toBeInTheDocument()
-    // 카카오·토스 두 줄 모두 같은 안내를 단다.
-    expect(section().getAllByText(/본인인증으로 합칠 수 있어요/)).toHaveLength(2)
+    // 연결 안 된 제공자 줄에는 같은 안내를 단다.
+    expect(section().getAllByText(/본인인증으로 합칠 수 있어요/)).toHaveLength(1)
   })
 })

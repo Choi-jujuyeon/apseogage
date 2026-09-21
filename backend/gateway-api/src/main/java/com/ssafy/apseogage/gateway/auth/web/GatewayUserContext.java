@@ -33,16 +33,15 @@ public class GatewayUserContext {
 		return requireInternalUserId(permissions(request));
 	}
 
-	/**
-	 * 권한을 확인하지 못하면 {@link PermissionLookup} 이 fail-closed 로 막는다.
-	 */
+	/** Session revocation is checked by the common authentication filter before permission lookup. */
 	public UserPermissions permissions(HttpServletRequest request) {
 		Object userId = request.getAttribute(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE);
 		if (userId == null) {
 			// 인증 필터를 지났다면 반드시 있다. 없으면 배선이 깨진 것이므로 통과시키지 않는다.
 			throw new BusinessException(ErrorCode.UNAUTHORIZED);
 		}
-		return permissionLookup.of(userId.toString(), requestId(request));
+		UserPermissions permissions = permissionLookup.of(userId.toString(), requestId(request));
+		return permissions;
 	}
 
 	/**

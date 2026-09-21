@@ -1,7 +1,14 @@
 package com.ssafy.apseogage.financial.sync.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedLoanAccount;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.twin.infrastructure.DebtBalanceReader;
+import com.ssafy.apseogage.financial.twin.domain.TwinScope;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import com.ssafy.apseogage.financial.PostgresTestSupport;
 import com.ssafy.apseogage.financial.RedisTestSupport;
 import com.ssafy.apseogage.financial.common.api.PublicId;
@@ -53,6 +60,114 @@ class LoanAccountCollectionTest {
 	private JdbcTemplate jdbc;
 
 	private long loanSourceId;
+
+	@MockitoSpyBean(name = "mockFinancialAccountPort")
+	private FinancialAccountPort provider;
+
+	@Test
+	void workerLosingItsAttemptDuringFetchCannotPublishLoanSnapshot() {
+		String job = insertQueued();
+		org.mockito.Mockito.doAnswer(invocation -> {
+			jdbc.update("UPDATE financial.sync_job SET worker_id='worker-new', attempt_no=attempt_no+1 WHERE public_id=?", job);
+			return List.of(loan("late-loan", 9_000_000));
+		}).when(provider).fetchLoanAccounts(org.mockito.ArgumentMatchers.eq(BUSINESS), org.mockito.ArgumentMatchers.any());
+
+		worker.tryRun(job, BUSINESS, "worker-old");
+
+		assertThat(currentDebt()).isZero();
+		assertThat(count("loan_account")).isZero();
+		assertThat(jdbc.queryForObject("SELECT last_success_at FROM financial.data_source WHERE data_source_id=?",
+				Instant.class, loanSourceId)).isNull();
+	}
+
+	@Test
+	void secondRowWriteFailureRollsBackWholeSnapshot() {
+		Instant first = Instant.parse("2026-09-21T00:00:00Z");
+		collect(List.of(loan("loan-A", 1_000_000)), first);
+		assertThatThrownBy(() -> collect(List.of(loan("loan-A", 500_000), loan("x".repeat(256), 1)),
+				first.plusSeconds(1))).isInstanceOf(RuntimeException.class);
+		assertThat(currentDebt()).isEqualTo(1_000_000L);
+		assertThat(count("loan_account")).isEqualTo(1);
+	}
+
+	@Autowired private LoanAccountCollector collector;
+	@Autowired private DebtBalanceReader debt;
+
+	@Test
+	void successfulEmptySnapshotRemovesCurrentDebtButPreservesHistory() {
+		Instant first = Instant.parse("2026-09-21T00:00:00Z");
+		collect(List.of(loan("loan-A", 1_000_000)), first);
+		assertThat(currentDebt()).isEqualTo(1_000_000L);
+
+		collect(List.of(), first.plusSeconds(1));
+
+		assertThat(currentDebt()).isZero();
+		assertThat(count("loan_account")).isEqualTo(1);
+	}
+
+	@Test
+	void missingLoanIsExcludedAndLaterReappearingLoanKeepsItsHistoryRow() {
+		Instant first = Instant.parse("2026-09-21T00:00:00Z");
+		collect(List.of(loan("loan-A", 1_000_000), loan("loan-B", 2_000_000)), first);
+		collect(List.of(loan("loan-B", 1_500_000)), first.plusSeconds(1));
+		assertThat(currentDebt()).isEqualTo(1_500_000L);
+		collect(List.of(loan("loan-A", 500_000)), first.plusSeconds(2));
+		assertThat(currentDebt()).isEqualTo(500_000L);
+		assertThat(count("loan_account")).isEqualTo(2);
+	}
+
+	@Test
+	void staleEmptyAndStaleNonemptySnapshotsCannotReplaceNewerMembership() {
+		Instant first = Instant.parse("2026-09-21T00:00:00Z");
+		collect(List.of(loan("loan-A", 1_000_000)), first.plusSeconds(2));
+		collect(List.of(), first.plusSeconds(1));
+		assertThat(currentDebt()).isEqualTo(1_000_000L);
+		collect(List.of(), first.plusSeconds(3));
+		collect(List.of(loan("loan-new-stale", 9_000_000)), first);
+		assertThat(currentDebt()).isZero();
+		assertThat(count("loan_account")).isEqualTo(1);
+	}
+
+	@Test
+	void emptySnapshotDoesNotRemoveAnotherSourcesDebt() {
+		Instant first = Instant.parse("2026-09-21T00:00:00Z");
+		collect(List.of(loan("loan-A", 1_000_000)), first);
+		loanSourceId = insertLoanSource();
+		collect(List.of(loan("loan-B", 2_000_000)), first);
+
+		collect(List.of(), first.plusSeconds(1));
+
+		assertThat(currentDebt()).isEqualTo(1_000_000L);
+		assertThat(count("loan_account")).isEqualTo(2);
+	}
+
+	@Test
+	void failedProviderSnapshotPreservesCurrentDebt() {
+		Instant first = Instant.parse("2026-09-21T00:00:00Z");
+		collect(List.of(loan("loan-A", 1_000_000)), first);
+		org.mockito.Mockito.doThrow(new IllegalStateException("partial provider failure"))
+				.when(provider).fetchLoanAccounts(org.mockito.ArgumentMatchers.eq(BUSINESS), org.mockito.ArgumentMatchers.any());
+		String job = insertQueued();
+		worker.tryRun(job, BUSINESS, "worker-failed");
+		assertThat(currentDebt()).isEqualTo(1_000_000L);
+		assertThat(jdbc.queryForObject("SELECT status FROM financial.sync_job WHERE public_id=?", String.class, job))
+				.isEqualTo("FAILED");
+	}
+
+	private long currentDebt() {
+		return debt.read(TwinScope.shared(BUSINESS)).total();
+	}
+
+	private void collect(List<NormalizedLoanAccount> provided,
+			Instant fetchedAt) {
+		collector.collect(BUSINESS, loanSourceId, provided, fetchedAt, fetchedAt);
+	}
+
+	private NormalizedLoanAccount loan(String id, long amount) {
+		return new NormalizedLoanAccount(BUSINESS,
+				ProviderCode.MOCK, id, id, amount,
+				null, null, null, null, null, null);
+	}
 
 	@BeforeEach
 	void setUp() {

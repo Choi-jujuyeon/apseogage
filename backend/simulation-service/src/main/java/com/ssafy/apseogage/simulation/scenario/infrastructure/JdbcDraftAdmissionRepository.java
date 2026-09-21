@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcDraftAdmissionRepository {
     public record Entry(String requestHash,Created created) {}
+    public record OwnedScenario(long versionNo,String status) {}
     private final NamedParameterJdbcTemplate jdbc;
     public JdbcDraftAdmissionRepository(DataSource source) { jdbc=new NamedParameterJdbcTemplate(source); }
     private Map<String,Object> params(Scope s) {
@@ -54,6 +55,24 @@ public class JdbcDraftAdmissionRepository {
         var p=params(scope);p.put("id",id);
         var rows=jdbc.query("SELECT s.scenario_id "+OWN_DRAFT+" AND s.public_id=:id"+(lock?" FOR UPDATE OF s":""),p,(rs,n)->rs.getLong(1));
         if(rows.isEmpty())throw com.ssafy.apseogage.simulation.common.error.BusinessException.notFound();
+    }
+    public OwnedScenario requireOwnedScenario(Scope scope,String id,boolean lock) {
+        var p=params(scope);p.put("id",id);
+        record Pointer(long scenarioId,long versionId,String status) {}
+        // Lock the mutable pointer first, then resolve its version in a fresh statement snapshot.
+        // A joined FOR UPDATE can retain the pre-wait version id and lose that join after another editor commits.
+        var pointer=jdbc.query("""
+            SELECT s.scenario_id,s.current_version_id,s.status FROM simulation.scenario s
+            WHERE s.created_by_user_id=:user AND s.business_id=:business AND s.store_id=:store
+              AND s.public_id=:id AND s.deleted_at IS NULL
+            """+(lock?" FOR UPDATE OF s":""),p,(rs,n)->new Pointer(rs.getLong("scenario_id"),rs.getLong("current_version_id"),rs.getString("status")))
+            .stream().findFirst().orElseThrow(com.ssafy.apseogage.simulation.common.error.BusinessException::notFound);
+        long version=jdbc.query("""
+            SELECT version_no FROM simulation.scenario_version
+            WHERE scenario_id=:scenario AND scenario_version_id=:version
+            """,Map.of("scenario",pointer.scenarioId(),"version",pointer.versionId()),(rs,n)->rs.getLong("version_no"))
+            .stream().findFirst().orElseThrow(com.ssafy.apseogage.simulation.common.error.BusinessException::notFound);
+        return new OwnedScenario(version,pointer.status());
     }
     public com.ssafy.apseogage.simulation.scenario.application.ScenarioStorageService.Page drafts(Scope scope,int page,int size) {
         var p=params(scope);p.put("size",size);p.put("offset",(long)page*size);

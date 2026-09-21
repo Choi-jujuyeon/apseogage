@@ -2,6 +2,8 @@ package com.ssafy.apseogage.gateway.auth.web;
 
 import tools.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.gateway.auth.infrastructure.GatewayJwtVerifier;
+import com.ssafy.apseogage.gateway.auth.application.AuthServiceClient;
+import com.ssafy.apseogage.gateway.auth.application.SessionStateValidator;
 import com.ssafy.apseogage.gateway.common.api.ApiPaths;
 import com.ssafy.apseogage.gateway.common.api.PublicId;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
@@ -57,6 +59,9 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	/** 본인인증(PortOne CI) 여부. 값 타입은 {@link Boolean} 이다. 토큰 claim 그대로다. */
 	public static final String IDENTITY_VERIFIED_ATTRIBUTE = "apseogage.identityVerified";
 
+	/** Verified JWT issuance time, retained for request diagnostics. Revocation uses sv. */
+	public static final String ISSUED_AT_ATTRIBUTE = "apseogage.tokenIssuedAt";
+
 	/**
 	 * 본인인증 전에도 열어두는 경로 (FR-AUTH-001 인수조건 "미인증 사용자는 사업 데이터에 접근할 수 없다").
 	 *
@@ -103,12 +108,14 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 	private final GatewayJwtVerifier verifier;
 	private final ObjectMapper objectMapper;
 	private final Clock clock;
+	private final AuthServiceClient authServiceClient;
 
 	public GatewayAuthenticationFilter(
-			GatewayJwtVerifier verifier, ObjectMapper objectMapper, Clock clock) {
+			GatewayJwtVerifier verifier, ObjectMapper objectMapper, Clock clock, AuthServiceClient authServiceClient) {
 		this.verifier = Objects.requireNonNull(verifier, "verifier");
 		this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
 		this.clock = Objects.requireNonNull(clock, "clock");
+		this.authServiceClient = Objects.requireNonNull(authServiceClient, "authServiceClient");
 	}
 
 	/** {@code /actuator/**}, {@code /v3/api-docs}, Swagger UI 는 공개 API 가 아니다. */
@@ -129,6 +136,8 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 		GatewayJwtVerifier.VerifiedToken token;
 		try {
 			token = verifier.verify(bearerToken(request));
+			SessionStateValidator.requireCurrent(authServiceClient.sessionState(token.userId().value(),
+					GatewayUserContext.requestId(request)), token.userId().value(), token.sessionVersion());
 		} catch (BusinessException e) {
 			// 필터는 @RestControllerAdvice 보다 바깥이라 여기서 직접 규약 §8.1 형식으로 쓴다.
 			writeError(request, response, e.errorCode());
@@ -136,6 +145,7 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
 		}
 		request.setAttribute(USER_ID_ATTRIBUTE, token.userId());
 		request.setAttribute(IDENTITY_VERIFIED_ATTRIBUTE, token.identityVerified());
+		request.setAttribute(ISSUED_AT_ATTRIBUTE, token.issuedAt());
 
 		// 로그인은 했지만 본인인증 전이다. 사업 데이터는 막고 /auth/** 는 연다 — 그 아래가 인증하러 가는 길이다.
 		// 클라이언트는 이 403 에 재발급 1회를 시도한다 (방금 인증 마친 토큰·배포 전 토큰은 그것으로 풀린다).

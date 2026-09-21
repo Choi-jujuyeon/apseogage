@@ -24,7 +24,8 @@ public record TransactionClassificationResponse(
 		int affectedTransactionCount,
 		CreatedRule createdRule,
 		String memo,
-		boolean twinRebuildRequired) {
+		boolean twinRebuildRequired,
+		boolean oneTime) {
 
 	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record CreatedRule(String ruleId, String counterpartyPattern, boolean revertible) {
@@ -43,6 +44,6 @@ public record TransactionClassificationResponse(
 						MaskingRules.personName(r.createdRule().counterparty()),
 						r.createdRule().revertible()),
 				r.memo(),
-				r.twinRebuildRequired());
+				r.twinRebuildRequired(), r.oneTime());
 	}
 }

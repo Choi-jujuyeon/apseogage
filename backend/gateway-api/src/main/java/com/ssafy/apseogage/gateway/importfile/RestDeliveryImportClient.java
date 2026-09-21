@@ -41,6 +41,9 @@ public class RestDeliveryImportClient {
         client=RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();this.mapper=mapper;
     }
     public ImportResponses.Validation validate(Scope scope,MultipartFile file,String type,String platform) {
+        return validate(scope,file,type,platform,null);
+    }
+    public ImportResponses.Validation validate(Scope scope,MultipartFile file,String type,String platform,String provenance) {
         if(file.getSize()>MAX_BYTES) throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
         byte[] bytes;
         try(var input=file.getInputStream()) { bytes=input.readNBytes(MAX_BYTES+1); }
@@ -52,6 +55,7 @@ public class RestDeliveryImportClient {
         String safeName=filename.replace('\r','_').replace('\n','_').replace('"','_');
         form.add("file",new ByteArrayResource(bytes){@Override public String getFilename(){return safeName;}});
         form.add("importType",type);form.add("platform",platform);
+        if(provenance!=null) form.add("provenance",provenance);
         return decode(exchange(scope,HttpMethod.POST,"/internal/imports/validate",null,form,MediaType.MULTIPART_FORM_DATA).body(),ImportResponses.Validation.class);
     }
     public Reply<ImportResponses.Acceptance> accept(Scope scope,UUID key,ImportResponses.Intake body) {

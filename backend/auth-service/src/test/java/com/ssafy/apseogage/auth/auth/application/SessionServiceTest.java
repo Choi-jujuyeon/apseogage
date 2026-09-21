@@ -18,6 +18,7 @@ import com.ssafy.apseogage.auth.auth.infrastructure.UserIdentityRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.JwtProvider;
 import com.ssafy.apseogage.auth.auth.infrastructure.RefreshTokenRepository;
 import com.ssafy.apseogage.auth.auth.infrastructure.SessionConfiguration;
+import com.ssafy.apseogage.auth.business.application.PermissionCacheWriter;
 import com.ssafy.apseogage.auth.common.error.BusinessException;
 import com.ssafy.apseogage.auth.common.error.ErrorCode;
 import java.security.KeyPairGenerator;
@@ -51,6 +52,10 @@ class SessionServiceTest {
 	private AuthIdentityRepository identityRepository;
 	@Mock
 	private UserIdentityRepository userIdentityRepository;
+	@Mock
+	private PermissionCacheWriter permissionCache;
+	@Mock
+	private com.ssafy.apseogage.auth.audit.application.AuditRecorder auditRecorder;
 
 	private SessionService service;
 	private JwtProvider jwtProvider;
@@ -66,8 +71,24 @@ class SessionServiceTest {
 				keyPair.getPrivate(), keyPair.getPublic(), Duration.ofMinutes(30), clock);
 		service = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
-				new SessionConfiguration.RefreshTokenTtl(TTL), clock);
+				permissionCache, auditRecorder, new SessionConfiguration.RefreshTokenTtl(TTL), clock);
 		user = AppUser.register("owner@example.com", "김사장", NOW);
+		org.mockito.Mockito.lenient().when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
+				.thenReturn(Optional.of(user));
+	}
+
+	@Test
+	void sameSecondReplayAndRepeatedInvalidationAdvanceIssuedVersion() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW);
+		AuthenticatedSession opened = service.open(user);
+		AuthenticatedSession rotated = service.rotate(secret.raw());
+		assertThat(payloadOf(opened.accessToken())).contains("\"sv\":0");
+		assertThat(payloadOf(rotated.accessToken())).contains("\"sv\":0");
+		assertThatThrownBy(() -> service.rotate(secret.raw())).isInstanceOf(RefreshTokenReusedException.class);
+		assertThat(payloadOf(service.open(user).accessToken())).contains("\"sv\":1");
+		service.closeAll(user);
+		assertThat(payloadOf(service.open(user).accessToken())).contains("\"sv\":2");
 	}
 
 	@Test
@@ -120,6 +141,8 @@ class SessionServiceTest {
 		assertThat(stored.usedAt()).isEqualTo(NOW);
 		assertThat(rotated.refreshToken()).isNotEqualTo(secret.raw());
 		assertThat(rotated.accessToken()).isNotBlank();
+		assertThat(user.sessionsInvalidatedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
 
 		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
 		verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(captor.capture());
@@ -143,8 +166,26 @@ class SessionServiceTest {
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
 		assertThat(otherLive.revokedAt()).as("다른 세션도 끊는다").isEqualTo(NOW);
+		assertThat(user.sessionsInvalidatedAt()).as("기존 Access Token도 무효화한다").isNotNull();
+		verify(userRepository).save(user);
+		verify(permissionCache).evict(user.publicId().value());
 		verify(refreshTokenRepository).saveAll(java.util.List.of(otherLive));
 		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("살아 있는 Refresh Token이 없어도 재사용 감지는 기존 Access Token과 권한 캐시를 무효화한다")
+	void reuseInvalidatesAccessEvenWhenNoRefreshTokenRemains() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		stored.markUsed(NOW);
+		when(refreshTokenRepository.findByUserAndUsedAtIsNullAndRevokedAtIsNull(user))
+				.thenReturn(List.of());
+
+		assertThatThrownBy(() -> service.rotate(secret.raw())).isInstanceOf(RefreshTokenReusedException.class);
+		assertThat(user.sessionsInvalidatedAt()).isNotNull();
+		verify(userRepository).save(user);
+		verify(permissionCache).evict(user.publicId().value());
 	}
 
 	@Test
@@ -187,6 +228,8 @@ class SessionServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
+		assertThat(user.sessionsInvalidatedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
 	}
 
 	@Test
@@ -199,6 +242,8 @@ class SessionServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.extracting(error -> ((BusinessException) error).errorCode())
 				.isEqualTo(ErrorCode.REFRESH_TOKEN_EXPIRED);
+		assertThat(user.sessionsInvalidatedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
 	}
 
 	@Test
@@ -222,7 +267,7 @@ class SessionServiceTest {
 		MutableClock mutableClock = new MutableClock(expiresAt.minusSeconds(1));
 		SessionService lockAwareService = new SessionService(
 				refreshTokenRepository, userRepository, identityRepository, userIdentityRepository, jwtProvider,
-				new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
+				permissionCache, auditRecorder, new SessionConfiguration.RefreshTokenTtl(TTL), mutableClock);
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(secret.hash()))
 				.thenReturn(Optional.of(user.publicId().value()));
 		when(userRepository.findByPublicIdForUpdate(user.publicId().value()))
@@ -264,6 +309,63 @@ class SessionServiceTest {
 	}
 
 	@Test
+	void repeatedLogoutDoesNotInvalidateNewLogin() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW);
+		service.close(secret.raw());
+		AuthenticatedSession newLogin = service.open(user);
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isEqualTo(1);
+		assertThat(payloadOf(newLogin.accessToken())).contains("\"sv\":1");
+		verify(permissionCache).evict(user.publicId().value());
+	}
+
+	@Test
+	void logoutOfRotatedTokenDoesNotInvalidateCurrentSession() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		AuthenticatedSession rotated = service.rotate(secret.raw());
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isZero();
+		assertThat(stored.revokedAt()).isNull();
+		assertThat(payloadOf(rotated.accessToken())).contains("\"sv\":0");
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
+	void logoutOfExpiredTokenDoesNotInvalidateCurrentSession() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW.minus(TTL));
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isZero();
+		assertThat(stored.revokedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
+	void logoutRechecksTokenStateAfterWaitingForUserLock() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value())).thenAnswer(invocation -> {
+			stored.revoke(NOW);
+			user.invalidateSessions(NOW);
+			return Optional.of(user);
+		});
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isEqualTo(1);
+		verify(refreshTokenRepository, never()).save(any());
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
 	@DisplayName("모르는 Token으로 로그아웃해도 조용히 성공한다")
 	void closeIsIdempotentForUnknownToken() {
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
@@ -272,6 +374,28 @@ class SessionServiceTest {
 		service.close("already-gone");
 
 		verify(refreshTokenRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("로그아웃은 Gateway 권한 캐시도 즉시 지운다 — TTL 을 기다리지 않는다 (NFR-007)")
+	void closeEvictsPermissionCache() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW);
+
+		service.close(secret.raw());
+
+		verify(permissionCache).evict(user.publicId().value());
+	}
+
+	@Test
+	@DisplayName("모르는 Token 이면 지울 캐시도 없다 — 남의 공개 ID 를 추측해 캐시를 비우지 못한다")
+	void closeDoesNotEvictForUnknownToken() {
+		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))
+				.thenReturn(Optional.empty());
+
+		service.close("already-gone");
+
+		verify(permissionCache, never()).evict(anyString());
 	}
 
 	@Test
@@ -290,6 +414,8 @@ class SessionServiceTest {
 		assertThat(first.revokedAt()).isEqualTo(NOW);
 		assertThat(second.revokedAt()).isEqualTo(NOW);
 		verify(refreshTokenRepository).saveAll(List.of(first, second));
+		// 비밀번호 재설정(AUTH-14)이 이 경로를 쓴다 — 자격증명이 바뀌었는데 캐시가 남으면 안 된다.
+		verify(permissionCache).evict(user.publicId().value());
 	}
 
 	private RefreshToken givenStoredToken(SecretToken secret, Instant issuedAt) {

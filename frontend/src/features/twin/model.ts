@@ -9,8 +9,11 @@ export interface TwinScope {
 export type Twin = Omit<components['schemas']['TwinViewResponse'], 'assumptions'> & {
   assumptions?: ApprovedAssumptions | null
 }
-export type Baseline = Omit<components['schemas']['TwinBaselineResponse'], 'assumptions'> & {
+export type FrozenHeldCardEvidence = { evidenceKey: string; sourceId: string; kind: 'TRANSACTION' | 'BILL'; amount: number; date: string; status: string; billed: boolean; paymentStatus: string }
+export type FrozenDataProvenance = { kinds: string[]; testDataBased: boolean; datasets: { datasetVersion: string; manifestHash: string }[] }
+export type Baseline = Omit<components['schemas']['TwinBaselineResponse'], 'assumptions' | 'forecastBasis'> & {
   assumptions?: ApprovedAssumptions | null
+  forecastBasis?: (components['schemas']['ForecastBasis'] & { dataProvenance?: FrozenDataProvenance; heldCardEvidence?: FrozenHeldCardEvidence[] }) | null
 }
 export type Calculation = components['schemas']['TwinBaselineCalculation']
 export type SavedAssumptions = Omit<

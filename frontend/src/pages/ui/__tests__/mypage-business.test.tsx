@@ -167,20 +167,21 @@ describe('데이터 소스 조회와 미지원 변경', () => {
     expect(screen.queryByText(/123-45-00000/)).not.toBeInTheDocument()
   })
 
-  it('연결 관련 버튼은 비활성이고 사유가 읽힌다', async () => {
+  it('파일 직접 수집은 비활성이고 실제 계좌·카드 추가는 활성이다', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
     at('/#mypage')
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled())
-    expect(screen.getByRole('button', { name: '지금 받기' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '계좌 추가' })).toBeDisabled()
-    expect(screen.getAllByText(/연결 추가·재연결과 직접 수집은 아직 준비 중이에요/).length).toBeGreaterThan(0)
+    const sales = within(screen.getByRole('group', { name: '카드 단말기' }))
+    expect(await sales.findByRole('button', { name: '지금 받기' })).toBeDisabled()
+    expect(sales.getByText(/직접 수집은 실제 계좌·보유 카드만 지원/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '계좌 추가' })).toBeEnabled()
+    expect(await within(screen.getByRole('group', { name: '보유 카드' })).findByRole('button', { name: '카드 추가' })).toBeEnabled()
   })
 })
 
 describe('알림 동의 조회 실패와 미지원 기능', () => {
-  it('유형별 토글은 비활성이고 미지원 사유가 읽힌다 (FR-ALERT-007)', async () => {
+  it('설정을 받지 못한 유형별 토글은 비활성이다 (FR-ALERT-007)', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
     at('/#mypage')
@@ -188,8 +189,7 @@ describe('알림 동의 조회 실패와 미지원 기능', () => {
 
     const toggle = await screen.findByRole('switch', { name: '현금이 부족해질 것 같을 때' })
     expect(toggle).toBeDisabled()
-    // 알림 유형 구획과 쿨다운 줄 양쪽에 사유가 붙는다
-    expect(screen.getAllByText(/유형별.*설정.*지원하지 않아요/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/유형 선택은 전체 수신 동의/)).toBeInTheDocument()
   })
 
   it('조회에 실패하면 누른다고 켜지지 않는다 — 가짜 저장 성공을 만들지 않는다', async () => {
@@ -238,5 +238,9 @@ describe('계정 탭의 남은 데모 숫자', () => {
     expect(screen.queryByText('3,182건')).not.toBeInTheDocument()
     expect(screen.queryByText('박OO')).not.toBeInTheDocument()
     expect(screen.queryByText(/2025\.09\.01/)).not.toBeInTheDocument()
+    expect(screen.queryByText('자료 내려받기')).not.toBeInTheDocument()
+    expect(screen.queryByText('들어온 기록')).not.toBeInTheDocument()
+    expect(screen.queryByText('사람 초대')).not.toBeInTheDocument()
+    expect(screen.queryByText('함께 쓰는 사람 초대')).not.toBeInTheDocument()
   })
 })

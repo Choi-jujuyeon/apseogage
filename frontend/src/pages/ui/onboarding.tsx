@@ -2,17 +2,21 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
+import { BankAccounts } from '@/features/bank-connection/BankAccounts'
+import { heldCardApi } from '@/features/held-cards/api'
+import { useSelectedBusiness } from '@/features/business'
 import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
 import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
 import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
 import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from '@/features/importfile/useDeliveryImport'
+import { provenanceLabel } from '@/features/importfile/api'
 import {
   authFailure, passwordRules, socialBlockedReason, startSocialLogin, takeResetTokenFromLocation,
-  useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup
+  useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup, useSession
 } from '@/features/auth'
 import {
   INDUSTRY_LABELS, formatReserveAmount, parseReserveAmount, roleLabel, storeOnboardingFailure,
-  useBusinesses, useBusinessOnboarding
+  useBusinesses, useBusinessOnboarding, useRestoreSelectedBusiness
 } from '@/features/business'
 import {
   PROVIDER_LABELS, useIdentities, useIdentityVerification, useLinkIdentity,
@@ -46,6 +50,49 @@ const LFASSET = A;
     </div>
   );
 
+  /*
+   * 로그인·가입·비밀번호 재설정이 같은 면과 같은 버튼 위계를 쓴다. 화면마다 다르게 그리면
+   * 같은 앱으로 읽히지 않는다. 가게 온보딩 카드와도 같은 값이다.
+   */
+  const AUTH_CARD = {
+    boxSizing: 'border-box', width: 420, display: 'flex', flexDirection: 'column', gap: 12,
+    padding: '28px 26px 24px', background: 'var(--white)',
+    border: '1px solid var(--line)', borderRadius: 18
+  };
+  /** 화면의 주 동작. 한 화면에 하나뿐이다 */
+  const authPrimary = disabled => ({
+    all: 'unset', boxSizing: 'border-box', width: '100%', height: 54,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    borderRadius: 12, font: '700 16px/1 var(--font-ui)',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    background: disabled ? 'var(--ink-200)' : 'var(--brand)',
+    color: disabled ? 'var(--ink-300)' : 'var(--white)',
+    transition: 'background var(--dur) var(--ease)'
+  });
+  /** 곁다리 동작. 색면을 두 개 두지 않는다 */
+  const authQuiet = disabled => ({
+    all: 'unset', boxSizing: 'border-box', width: '100%', height: 48,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderRadius: 12, background: 'var(--white)',
+    boxShadow: 'inset 0 0 0 1px var(--line-strong)',
+    color: disabled ? 'var(--ink-300)' : 'var(--text-body)', font: '400 14px/1 var(--font-ui)',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    transition: 'opacity var(--dur) var(--ease)'
+  });
+  const AuthTitle = ({ children, note }) => (
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingBottom: 4 }}>
+      <span style={{ font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{children}</span>
+      {note ? <span style={{ font: '400 13px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
+    </span>
+  );
+  /** 카드 아래 한 줄짜리 되돌아가기 */
+  const AuthBackLink = ({ onClick, children }) => (
+    <button type="button" onClick={onClick} style={{
+      all: 'unset', cursor: 'pointer', alignSelf: 'center', paddingTop: 4,
+      font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
+    }}>{children}</button>
+  );
+
   prototypeWindow.OnboardSteps = function OnboardSteps({ step = 0 }) {
     const items = ['가게 연결', '거래 확인', '완료'];
     return (
@@ -74,22 +121,20 @@ const LFASSET = A;
    * **버튼만 눌러서 다음 화면으로 가지 않는다** — 그러면 로그인하지 않은 사람이 앱에
    * 들어온다 (FR-AUTH-001 인수조건).
    *
-   * 설정이 없는 제공자는 자리를 남긴 채 비활성이다. 토스를 코드로 특별 취급하지 않는다 —
-   * 규격이 확보돼 `.env` 가 채워지면 이 컴포넌트는 그대로 두고 켜진다.
+   * 설정이 없는 제공자는 자리를 남긴 채 비활성이다. 제공자를 코드로 특별 취급하지 않는다 —
+   * `.env` 가 채워지면 이 컴포넌트는 그대로 두고 켜진다.
    */
   prototypeWindow.SocialAuth = function SocialAuth({ notice }) {
     const [failure, setFailure] = React.useState(notice || null);
     const [leaving, setLeaving] = React.useState(null);
-    const tile = {
-      all: 'unset', cursor: 'pointer', width: 56, height: 56, flex: '0 0 auto',
-      borderRadius: 16, overflow: 'hidden', boxSizing: 'border-box',
-      display: 'flex', alignItems: 'center', justifyContent: 'center'
-    };
+    /*
+      주 동작(로그인·가입)과 같은 무게로 그리지 않는다. 꽉 찬 색면이 둘이면 어디를 눌러야
+      하는지 흐려진다. 테두리만 두른 조용한 줄로 두고, 제공자는 로고 색으로만 알린다.
+    */
     const MARK = {
-      TOSS: { src: 'mark-toss.png', size: 34, label: '토스 인증서로 계속하기', title: '토스 인증서',
-        style: { background: 'var(--white)', border: '1px solid var(--line)' } },
-      KAKAO: { src: 'mark-kakao.png', size: 56, label: '카카오톡 인증으로 계속하기', title: '카카오톡 인증', style: {} }
+      KAKAO: { src: 'mark-kakao.png', label: '카카오로 시작하기' }
     };
+    const PROVIDERS = ['KAKAO'];
     const go = provider => {
       setFailure(null);
       setLeaving(provider);
@@ -98,25 +143,35 @@ const LFASSET = A;
       if (blocked) { setLeaving(null); setFailure(blocked); }
     };
     return (
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ display: 'flex', gap: 14, justifyContent: 'center' }}>
-          {['TOSS', 'KAKAO'].map(provider => {
-            const mark = MARK[provider];
-            const blocked = socialBlockedReason(provider);
-            const busy = leaving === provider;
-            return (
-              <button key={provider} type="button" onClick={() => go(provider)}
-                disabled={!!blocked || !!leaving} title={blocked || mark.title}
-                aria-label={blocked ? `${mark.title} — ${blocked}` : mark.label}
-                style={{ ...tile, ...mark.style, cursor: blocked ? 'not-allowed' : 'pointer', opacity: blocked ? .4 : busy ? .6 : 1 }}>
-                <img src={A(mark.src)} width={mark.size} height={mark.size} alt="" />
-              </button>
-            );
-          })}
-        </span>
-        {['TOSS', 'KAKAO'].some(p => socialBlockedReason(p)) ? (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {PROVIDERS.map(provider => {
+          const mark = MARK[provider];
+          const blocked = socialBlockedReason(provider);
+          const busy = leaving === provider;
+          return (
+            <button key={provider} type="button" onClick={() => go(provider)}
+              disabled={!!blocked || !!leaving} title={blocked || mark.label}
+              aria-label={blocked ? `${mark.label} — ${blocked}` : mark.label}
+              style={{
+                all: 'unset', boxSizing: 'border-box', width: '100%', height: 48,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                borderRadius: 12, background: 'var(--white)',
+                boxShadow: 'inset 0 0 0 1px var(--line-strong)',
+                color: 'var(--text-body)', font: '400 14px/1 var(--font-ui)',
+                cursor: blocked ? 'not-allowed' : 'pointer',
+                opacity: blocked ? .45 : busy ? .6 : 1,
+                transition: 'opacity var(--dur) var(--ease)'
+              }}>
+              {/* 전역 img 규칙이 pixelated 라 로고가 계단처럼 깨진다. 이 로고만 되돌린다 */}
+              <img src={A(mark.src)} width={18} height={18} alt=""
+                style={{ imageRendering: 'auto', display: 'block', borderRadius: 4 }} />
+              {busy ? '이동하는 중…' : mark.label}
+            </button>
+          );
+        })}
+        {PROVIDERS.some(p => socialBlockedReason(p)) ? (
           <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            {['TOSS', 'KAKAO'].map(p => socialBlockedReason(p)).filter(Boolean).join(' ')}
+            {PROVIDERS.map(p => socialBlockedReason(p)).filter(Boolean).join(' ')}
           </span>
         ) : null}
         <FieldError text={failure} />
@@ -158,22 +213,14 @@ const LFASSET = A;
       confirm.mutate({ token, newPassword: pw }, { onSuccess: () => onClose && onClose() });
     };
 
-    const H = ({ title, body }) => (
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <span style={{ font: '700 24px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{title}</span>
-        <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span>
-      </span>
-    );
+    const H = ({ title, body }) => <AuthTitle note={body}>{title}</AuthTitle>;
     const Back = ({ label = '로그인으로 돌아가기' }) => (
-      <button type="button" onClick={onClose} style={{
-        all: 'unset', cursor: 'pointer', alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 5,
-        font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
-      }}><span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)' }}>‹</span> {label}</button>
+      <AuthBackLink onClick={onClose}>‹ {label}</AuthBackLink>
     );
 
     if (stage === 'sent') {
       return (
-        <div style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <div style={AUTH_CARD}>
           <H title="메일을 보냈어요" body={'계정이 있으면 재설정 링크를 ' + (requestedEmail || email) + ' 로 보냈어요. 링크는 30분 동안 쓸 수 있어요.'} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 18px', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)' }}>
             {['메일함에서 앞서가게 메일을 열어주세요', '메일 안 [비밀번호 새로 만들기] 링크를 누르면 새 비밀번호 화면으로 돌아와요'].map((t, k) => (
@@ -206,7 +253,7 @@ const LFASSET = A;
 
     if (stage === 'new') {
       return (
-        <form onSubmit={submitNew} noValidate style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <form onSubmit={submitNew} noValidate style={AUTH_CARD}>
           <H title="새 비밀번호를 정해주세요" body="앞으로 이 비밀번호로 로그인해요." />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <Input label="새 비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
@@ -216,9 +263,9 @@ const LFASSET = A;
             <RuleList rules={passwordRules(pw, pw2)} />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Button type="submit" variant="primary" size="lg" full trailing="›" disabled={confirm.isPending || !token}>
+            <button type="submit" disabled={confirm.isPending || !token} style={authPrimary(confirm.isPending || !token)}>
               {confirm.isPending ? '바꾸는 중…' : '비밀번호 바꾸고 로그인'}
-            </Button>
+            </button>
             {!token ? (
               <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
                 메일의 [비밀번호 새로 만들기] 링크로 들어오면 바꿀 수 있어요.
@@ -233,15 +280,15 @@ const LFASSET = A;
     }
 
     return (
-      <form onSubmit={submitRequest} noValidate style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <form onSubmit={submitRequest} noValidate style={AUTH_CARD}>
         {/* 메일 발송 여부로 문구가 갈리지 않게 쓴다 — 링크를 보낼 때도, 바로 넘어갈 때도 맞는 말이다 */}
         <H title="비밀번호를 잊으셨나요?" body="가입할 때 쓴 이메일을 알려주세요." />
         <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
         <FieldError text={requestFailure?.fields.email || requestFailure?.message} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Button type="submit" variant="primary" size="lg" full trailing="›" disabled={request.isPending}>
+          <button type="submit" disabled={request.isPending} style={authPrimary(request.isPending)}>
             {request.isPending ? '확인 중…' : '비밀번호 재설정하기'}
-          </Button>
+          </button>
           <Back />
         </div>
       </form>
@@ -376,9 +423,9 @@ const LFASSET = A;
       login.mutate({ email, password: pw, keep }, { onSuccess: () => onNext && onNext() });
     };
     return (
-      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader hideLogo={hideLogo} />}>
-        <p style={{ margin: 0, font: 'var(--fw-bold) var(--fs-h2)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>로그인</p>
-        <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader hideLogo={hideLogo} />}>
+        <form onSubmit={submit} noValidate style={AUTH_CARD}>
+          <AuthTitle>로그인</AuthTitle>
           <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} />
           <FieldError text={failure?.fields.email} />
           <Input label="비밀번호" type="password" autoComplete="current-password" placeholder="비밀번호를 입력해주세요" value={pw} onChange={e => setPw(e.target.value)} />
@@ -397,11 +444,17 @@ const LFASSET = A;
             <a href="#reset" onClick={e => { e.preventDefault(); onReset && onReset(); }} style={{ font: 'var(--fw-regular) var(--fs-sm)/1.5 var(--font-ui)' }}>비밀번호 찾기</a>
           </span>
           <FieldError text={failure?.message} />
-          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={login.isPending}>
+          <button type="submit" disabled={login.isPending} style={authPrimary(login.isPending)}>
             {login.isPending ? '로그인 중…' : '로그인'}
-          </Button>
-          <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth notice={socialNotice} /></span>
-          <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+          </button>
+          {/* 간편 로그인은 아래에, 주 동작보다 조용하게 */}
+          <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 2px' }}>
+            <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+            <span style={{ font: '400 12px/1 var(--font-ui)', color: 'var(--text-muted)' }}>간편 로그인</span>
+            <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+          </span>
+          <prototypeWindow.SocialAuth notice={socialNotice} />
+          <span style={{ textAlign: 'center', paddingTop: 8, font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             계정이 없으신가요? <a href="#signup" onClick={e => { e.preventDefault(); onSignup && onSignup(); }}>회원가입</a>
           </span>
         </form>
@@ -412,12 +465,9 @@ const LFASSET = A;
   /* SCR-01b 회원가입 */
   prototypeWindow.SignupScreen = function SignupScreen({ onNext, onLogin, onReset, socialNotice }) {
     const [email, setEmail] = React.useState('');
-    const [nickname, setNickname] = React.useState('');
     const [pw, setPw] = React.useState('');
-    const [pw2, setPw2] = React.useState('');
     /* 동의는 사용자가 눌러야 한다 — 프로토타입의 기본 켜짐은 데모 값이다 */
     const [agree, setAgree] = React.useState(false);
-    const [mismatch, setMismatch] = React.useState('');
     /* FE-001-1 — AUTH-01 중복 확인은 blur 시 힌트, AUTH-02 가입은 서버 판정 */
     const availability = useEmailAvailability();
     const signup = useSignup();
@@ -438,30 +488,27 @@ const LFASSET = A;
       e.preventDefault();
       /* 인증을 마치지 않았거나 이미 가입된 사람이면 보내지 않는다 */
       if (signup.isPending || !agree || !verified || existing) return;
-      if (pw !== pw2) { setMismatch('두 번 입력한 비밀번호가 달라요.'); return; }
-      setMismatch('');
       signup.mutate({
-        email, password: pw, nickname, termsAgreed: agree,
+        email, password: pw, nickname: '사장님', termsAgreed: agree,
         identityVerificationId: verified.identityVerificationId,
       }, { onSuccess: () => onNext && onNext() });
     };
     return (
-      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-        <p style={{ margin: 0, font: 'var(--fw-bold) var(--fs-h2)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>회원가입</p>
-        <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
+        <form onSubmit={submit} noValidate style={AUTH_CARD}>
+          <AuthTitle>회원가입</AuthTitle>
           <Input label="이메일" type="email" autoComplete="email" placeholder="example@apseogage.kr" value={email} onChange={e => setEmail(e.target.value)} onBlur={checkEmail} hint={availabilityHint} />
           <FieldError text={failure?.fields.email} />
-          {/* 계약(AUTH-02)이 요구하는 표시 이름. 원본 화면에 없어 같은 Input 으로 추가했다 */}
-          <Input label="표시 이름" autoComplete="nickname" placeholder="가게에서 불리는 이름 (1~20자)" value={nickname} onChange={e => setNickname(e.target.value)} />
-          <FieldError text={failure?.fields.nickname} />
+          {/*
+            확인 칸을 두지 않는다. 눈 아이콘으로 입력한 값을 그대로 볼 수 있어 오타를 그 자리에서
+            잡을 수 있고, 같은 값을 두 번 받는 칸이 가입 화면을 한 칸 더 길게 만든다.
+            비밀번호를 잊었을 때의 안전망은 재설정 흐름이 맡는다 (AUTH-06).
+          */}
           <Input label="비밀번호" type="password" autoComplete="new-password" placeholder="8자 이상, 영문·숫자·특수문자 중 2종" value={pw} onChange={e => setPw(e.target.value)} />
           <FieldError text={failure?.fields.password} />
-          <Input label="비밀번호 확인" type="password" autoComplete="new-password" placeholder="비밀번호를 다시 입력해주세요" value={pw2} onChange={e => setPw2(e.target.value)} />
-          <FieldError text={mismatch} />
-          {/* 재설정 화면과 같은 체크리스트 — 제출 전에 조건·일치 여부를 실시간으로 보여준다 */}
-          {pw || pw2 ? <RuleList rules={passwordRules(pw, pw2)} /> : null}
+          {pw ? <RuleList rules={passwordRules(pw)} /> : null}
           <button type="button" onClick={() => setAgree(v => !v)} style={{
-            all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0'
+            all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0'
           }}>
             <span style={{
               width: 16, height: 16, flex: '0 0 auto', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -477,8 +524,8 @@ const LFASSET = A;
             같은 사람이 방법을 바꿔 들어올 때 계정이 둘로 갈라지지 않는다.
             서버도 이 값이 있을 때만 CI 행을 만든다.
           */}
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
-            <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>본인 인증</span>
+          {/* 버튼이 "휴대폰 본인인증" 이라고 말한다 — 그 위에 같은 말을 라벨로 또 쓰지 않는다 */}
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {verified && !existing ? (
               <span style={{
                 display: 'flex', alignItems: 'center', gap: 7, padding: '11px 2px',
@@ -494,38 +541,53 @@ const LFASSET = A;
                 </span>
               </span>
             ) : (
-              <Button type="button" variant="secondary" size="lg" full disabled={verify.isPending}
+              <button type="button" disabled={verify.isPending} style={authQuiet(verify.isPending)}
                 onClick={() => { verify.reset(); setVerified(null); verify.mutate(undefined, { onSuccess: setVerified }); }}>
                 {verify.isPending ? '인증하는 중…' : '휴대폰 본인인증'}
-              </Button>
+              </button>
             )}
           </span>
           <FieldError text={verifyFailure} />
 
           {/* 이미 그 사람 계정이 있다 — 새로 만들지 않고 로그인·재설정으로 보낸다 (FR-AUTH-009) */}
-          {existing ? (
-            <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0 2px' }}>
-              <span role="alert" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-body)' }}>
-                이미 <b style={{ color: 'var(--text-title)' }}>{existing.maskedEmail || '이메일 미등록'}</b> 계정으로 가입하셨어요.
-                {' '}새로 만들지 않고 그 계정으로 들어가시면 돼요.
+          {existing ? (() => {
+            // 계약상 providers 는 배열이지만 스키마 생성기가 단일 값으로 뽑을 때가 있다 — 방어적으로 배열화.
+            const providers = ([] as string[]).concat(existing.providers ?? []);
+            const hasLocal = !!existing.maskedEmail || providers.includes('LOCAL');
+            const socialLabel = providers.filter(p => p !== 'LOCAL').map(p => PROVIDER_LABELS[p] || p).join(', ');
+            return (
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0 2px' }}>
+                <span role="alert" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-body)' }}>
+                  {hasLocal
+                    ? <>이미 <b style={{ color: 'var(--text-title)' }}>{existing.maskedEmail}</b> 계정으로 가입하셨어요. 새로 만들지 않고 그 계정으로 들어가시면 돼요.</>
+                    : <>이미 {socialLabel ? <b style={{ color: 'var(--text-title)' }}>{socialLabel}</b> : '다른 방법'}으로 가입한 계정이 있어요. 비밀번호가 없는 로그인 방식이라, 새로 만들지 않고 그 방법으로 로그인해주세요.</>}
+                </span>
+                <span style={{ display: 'flex', gap: 8 }}>
+                  <Button type="button" variant="secondary" size="md" full onClick={() => onLogin && onLogin()}>로그인하기</Button>
+                  {hasLocal ? (
+                    <Button type="button" variant="primary" size="md" full onClick={() => onReset && onReset()}>비밀번호 재설정</Button>
+                  ) : null}
+                </span>
               </span>
-              <span style={{ display: 'flex', gap: 8 }}>
-                <Button type="button" variant="secondary" size="md" full onClick={() => onLogin && onLogin()}>로그인하기</Button>
-                <Button type="button" variant="primary" size="md" full onClick={() => onReset && onReset()}>비밀번호 재설정</Button>
-              </span>
-            </span>
-          ) : null}
+            );
+          })() : null}
 
           {/* AUTH-16 이 후보를 못 잡았는데 AUTH-02 가 409 CI_ALREADY_REGISTERED 면(사이에 가입됨) 안내를 숨기지 않는다 */}
           <FieldError text={alreadyRegistered
             ? (existing ? null : '이 휴대폰으로 이미 가입된 계정이 있어요. 로그인하거나 비밀번호를 재설정해 주세요.')
-            : (failure?.message || failure?.fields.termsAgreed)} />
-          <Button type="submit" variant="primary" size="lg" trailing="›" full
-            disabled={!agree || !verified || !!existing || signup.isPending}>
+            : (failure?.message || failure?.fields.termsAgreed || failure?.fields.nickname)} />
+          <button type="submit" disabled={!agree || !verified || !!existing || signup.isPending}
+            style={authPrimary(!agree || !verified || !!existing || signup.isPending)}>
             {signup.isPending ? '가입하는 중…' : '가입하고 시작하기'}
-          </Button>
-          <span style={{ paddingTop: 6 }}><prototypeWindow.SocialAuth notice={socialNotice} /></span>
-          <span style={{ textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+          </button>
+          {/* 간편 가입은 아래에, 주 동작보다 조용하게 */}
+          <span style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 2px' }}>
+            <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+            <span style={{ font: '400 12px/1 var(--font-ui)', color: 'var(--text-muted)' }}>간편 가입</span>
+            <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+          </span>
+          <prototypeWindow.SocialAuth notice={socialNotice} />
+          <span style={{ textAlign: 'center', paddingTop: 8, font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             이미 계정이 있으신가요? <a href="#login" onClick={e => { e.preventDefault(); onLogin && onLogin(); }}>로그인</a>
           </span>
         </form>
@@ -534,25 +596,116 @@ const LFASSET = A;
   };
 
   /*
+   * 업종 고르기 (BIZ-01). 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다.
+   *
+   * 브라우저 기본 `<select>` 의 펼친 목록은 OS 가 그린다. 파란 하이라이트와 각진 테두리가
+   * 이 서비스의 어떤 면과도 맞지 않고 CSS 로 고칠 수도 없다. 그래서 목록만 직접 그린다.
+   * 접근성은 listbox/option 역할과 Esc·바깥 클릭 닫기로 맞춘다.
+   */
+  function IndustryPicker({ value, disabled, onChange }) {
+    const [open, setOpen] = React.useState(false);
+    const box = React.useRef(null);
+    const chosen = INDUSTRY_LABELS.find(o => o.value === value);
+
+    React.useEffect(() => {
+      if (!open) return undefined;
+      const away = e => { if (!box.current?.contains(e.target)) setOpen(false); };
+      const esc = e => { if (e.key === 'Escape') setOpen(false); };
+      document.addEventListener('mousedown', away);
+      document.addEventListener('keydown', esc);
+      return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+    }, [open]);
+
+    React.useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+
+    return (
+      <span ref={box} style={{ display: 'flex', flexDirection: 'column', gap: 6, position: 'relative' }}>
+        <label id="biz-industry-label" htmlFor="biz-industry"
+          style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>업종</label>
+        <button type="button" id="biz-industry" disabled={disabled}
+          role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-labelledby="biz-industry-label biz-industry"
+          onClick={() => setOpen(v => !v)}
+          style={{
+            all: 'unset', boxSizing: 'border-box', width: '100%',
+            display: 'flex', alignItems: 'center', gap: 7, padding: '9px 2px',
+            borderBottom: '1px solid ' + (open ? 'var(--brand)' : 'var(--line-strong)'),
+            cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? .5 : 1,
+            transition: 'border-color var(--dur) var(--ease)'
+          }}>
+          <span style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
+            {chosen?.label}
+          </span>
+          <span aria-hidden="true" style={{
+            font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: open ? 'var(--brand)' : 'var(--ink-300)',
+            display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none',
+            transition: 'transform .2s var(--ease, ease)'
+          }}>▾</span>
+        </button>
+        {/*
+          목록을 띄우지 않고 흐름 안에 둔다. 모달은 overflow:auto 라, 띄우면 목록이 잘리고
+          모달에 스크롤바가 생긴다. 5종뿐이라 아래가 밀려도 금방 끝난다.
+        */}
+        {open ? (
+          <div role="listbox" aria-labelledby="biz-industry-label" style={{
+            marginTop: 6, padding: 5, background: 'var(--surface-sunken)', borderRadius: 12,
+            display: 'flex', flexDirection: 'column', gap: 2,
+            animation: 'lf-rise var(--dur) var(--ease)'
+          }}>
+            {INDUSTRY_LABELS.map(o => {
+              const picked = o.value === value;
+              return (
+                <button type="button" key={o.value} role="option" aria-selected={picked}
+                  onClick={() => { onChange(o.value); setOpen(false); }}
+                  style={{
+                    all: 'unset', boxSizing: 'border-box', cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderRadius: 8,
+                    font: (picked ? '700' : '400') + ' 15px/1.3 var(--font-ui)',
+                    color: picked ? 'var(--brand)' : 'var(--text-title)',
+                    background: picked ? 'var(--white)' : 'transparent'
+                  }}>
+                  <span style={{ flex: 1 }}>{o.label}</span>
+                  {picked ? <span aria-hidden="true" style={{ font: '700 12px/1 var(--font-ui)' }}>✓</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </span>
+    );
+  }
+
+  /*
    * FE-001-3 — 사업장 등록·선택 (BIZ-01·04).
    *
    * 원본 v7 에는 없던 화면이다. 로그인 뒤 곧바로 '연결 안내'로 갔는데, 연결할 가게가 없으면
    * 그 뒤가 성립하지 않는다. 새 마크업을 만들지 않고 SignupScreen 의 폼(너비 420 · Input ·
    * FieldError · Button lg full)과 ResetPassword 의 stage 구조를 그대로 가져다 쓴다.
    */
-  prototypeWindow.BusinessOnboard = function BusinessOnboard({ onNext }) {
+  prototypeWindow.BusinessOnboard = function BusinessOnboard({ onNext, embedded = false }) {
     const list = useBusinesses();
     const onboarding = useBusinessOnboarding();
     const { register, pick, attempt, existingBusiness } = onboarding;
     const items = list.data?.content ?? [];
-    /* 목록이 비면 등록부터다. 사용자가 '새 가게 등록'을 누르면 그때부터는 선택을 강요하지 않는다 */
-    const [forceNew, setForceNew] = React.useState(false);
-    const stage = forceNew || attempt || existingBusiness || (list.isSuccess && items.length === 0) ? 'new' : 'pick';
+    /*
+      한 장의 카드다 — 등록한 가게 목록이 본문이고, 그 아래 '＋ 새 가게 등록하기' 줄을 누르면
+      입력란이 모달로 뜬다. 카드 안에서 펼치면 목록이 아래로 밀려 화면이 길어진다.
+      등록은 목록에 줄을 더할 뿐 화면을 넘기지 않는다.
+      다음 단계로 가는 문은 맨 아래 '이 가게로 계속하기' 하나뿐이다.
+
+      단 '이어하기'(사업장은 만들었고 매장 생성만 남은 상태)에서는 고르기를 잠근다. 그 상태에서
+      다른 가게를 고르면 진행 중이던 등록이 사라진다.
+    */
+    const resuming = !!attempt || !!existingBusiness;
+    const [selectedId, setSelectedId] = React.useState(null);
+    /* 고를 것이 없거나 등록을 이어받았으면 닫아 둘 이유가 없다 */
+    const [formOpen, setFormOpen] = React.useState(false);
+    const [dismissed, setDismissed] = React.useState(false);
+    const open = formOpen || (!dismissed && (resuming || (list.isSuccess && !items.length)));
+    const closeForm = () => { setFormOpen(false); setDismissed(true); };
 
     const [name, setName] = React.useState(attempt?.storeInput.name ?? '');
     const [industry, setIndustry] = React.useState(attempt?.input.industry ?? 'CAFE');
     const [reserve, setReserve] = React.useState(attempt ? formatReserveAmount(String(attempt.input.minimumReserveAmount)) : '');
-    const [opened, setOpened] = React.useState(attempt?.storeInput.openedAt ?? '');
     const [reserveError, setReserveError] = React.useState('');
     const failure = register.error ? storeOnboardingFailure(register.error) : null;
     const selectionFailure = pick.error ? storeOnboardingFailure(pick.error) : null;
@@ -565,68 +718,116 @@ const LFASSET = A;
       setName(restored?.storeInput.name ?? '');
       setIndustry(restored?.input.industry ?? 'CAFE');
       setReserve(restored ? formatReserveAmount(String(restored.input.minimumReserveAmount)) : '');
-      setOpened(restored?.storeInput.openedAt ?? '');
       setReserveError('');
-      setForceNew(false);
     }, [onboarding.restoredAttempt, onboarding.userId]);
 
-    const chooseBusiness = businessId => {
-      if (pending) return;
+    /* 고른 가게로 다음 단계까지 간다. 매장이 아직 없으면 그 값을 왼쪽 폼에 채워 이어 등록한다. */
+    const continueWith = businessId => {
+      if (pending || !businessId) return;
       pick.mutate(businessId, { onSuccess: result => {
         if (result.ready) { onNext && onNext(); return; }
         const business = result.business;
         setName(business.name);
         setIndustry(business.industry);
         setReserve(formatReserveAmount(String(business.minimumReserveAmount)));
-        setOpened(business.openedOn ?? '');
       } });
     };
 
     const H = ({ title, body }) => (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'center' }}>
         <span style={{ font: '700 24px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{title}</span>
-        <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span>
+        {body ? <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{body}</span> : null}
       </span>
     );
 
-    if (stage === 'pick') {
-      /* 목록을 기다리는 동안 등록 폼을 먼저 그렸다가 바꾸면 화면이 튄다 — 자리만 잡아 둔다 */
-      return (
-        <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-          <H title="어느 가게부터 보실까요?" body={list.isPending ? '가게 목록을 불러오는 중이에요.' : pick.isPending ? '등록된 매장을 확인하는 중이에요.' : '고른 가게를 기준으로 매출과 잔액을 계산해요. 나중에 바꿀 수 있어요.'} />
-          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {items.map(b => (
-              <button type="button" key={b.businessId} disabled={pending}
-                onClick={() => chooseBusiness(b.businessId)}
+    /*
+      이 화면만 카드형이다 — 목록과 그 아래 펼쳐지는 입력란을 한 면에 담아야 읽힌다.
+      전역 토큰(각진 모서리·그림자 없음)은 건드리지 않는다. 다른 화면이 같이 변한다.
+    */
+    const card = {
+      boxSizing: 'border-box', width: 460, display: 'flex', flexDirection: 'column',
+      padding: '32px 28px 28px', background: 'var(--white)',
+      border: '1px solid var(--line)', borderRadius: 18
+    };
+    /* 카드 제목. 아래 여백을 넉넉히 둬 본문과 뚜렷이 떨어뜨린다 */
+    const ColumnLabel = ({ children, note }) => (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 24 }}>
+        <span style={{ font: '700 21px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{children}</span>
+        {note ? <span style={{ font: '400 13px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{note}</span> : null}
+      </span>
+    );
+
+    /*
+      이 화면의 버튼 위계 — 다음 단계로 가는 문은 '이 가게로 계속하기' 하나뿐이다.
+      '등록하기'는 목록에 줄을 더하는 일이라 같은 무게로 그리지 않는다.
+    */
+    const primaryAction = disabled => ({
+      all: 'unset', boxSizing: 'border-box', width: '100%', height: 54,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+      borderRadius: 12, cursor: disabled ? 'not-allowed' : 'pointer',
+      font: '700 16px/1 var(--font-ui)',
+      background: disabled ? 'var(--ink-200)' : 'var(--brand)',
+      color: disabled ? 'var(--ink-300)' : 'var(--white)',
+      transition: 'background var(--dur) var(--ease)'
+    });
+
+    const businessList = (
+      <>
+        {list.isPending || pick.isPending ? (
+          <span style={{ paddingBottom: 12, textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+            {list.isPending ? '가게 목록을 불러오는 중이에요.' : '등록된 매장을 확인하는 중이에요.'}
+          </span>
+        ) : null}
+        <div role="radiogroup" aria-label="등록한 가게" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {items.map(b => {
+            const chosen = selectedId === b.businessId;
+            return (
+              <button type="button" key={b.businessId} disabled={pending || resuming}
+                role="radio" aria-checked={chosen}
+                onClick={() => setSelectedId(b.businessId)}
                 style={{
-                  all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%',
-                  display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px',
-                  background: 'var(--white)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)',
-                  transition: 'border-color var(--dur) var(--ease)'
+                  all: 'unset', cursor: pending || resuming ? 'not-allowed' : 'pointer',
+                  boxSizing: 'border-box', width: '100%', opacity: resuming ? .5 : 1,
+                  display: 'flex', alignItems: 'center', gap: 12, padding: '17px 18px',
+                  borderRadius: 12,
+                  background: chosen ? 'var(--brand-bg)' : 'var(--surface-sunken)',
+                  boxShadow: chosen ? 'inset 0 0 0 1.5px var(--brand)' : 'none',
+                  transition: 'background var(--dur) var(--ease)'
                 }}>
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
-                  <span style={{ font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{b.name}</span>
-                  <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{roleLabel(b.role)}</span>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
+                  <span style={{ font: '700 16px/1.35 var(--font-ui)', color: 'var(--text-title)' }}>{b.name}</span>
+                  <span style={{ font: '400 13px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{roleLabel(b.role)}</span>
                 </span>
-                <span style={{ font: 'var(--fw-bold) var(--fs-body)/1 var(--font-ui)', color: 'var(--text-muted)' }}>›</span>
+                <span aria-hidden="true" style={{
+                  width: 20, height: 20, flex: '0 0 auto', borderRadius: '50%',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  font: '700 11px/1 var(--font-ui)',
+                  background: chosen ? 'var(--brand)' : 'transparent',
+                  boxShadow: chosen ? 'none' : 'inset 0 0 0 1.5px var(--line-strong)',
+                  color: 'var(--white)'
+                }}>{chosen ? '✓' : ''}</span>
               </button>
-            ))}
-            {list.isError ? (
-              <>
-                <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
-                <Button onClick={() => list.refetch()} disabled={list.isFetching}>다시 불러오기</Button>
-              </>
-            ) : null}
-            <FieldError text={selectionFailure?.message} />
-            <button type="button" disabled={pending || list.isPending || list.isError}
-              onClick={() => { onboarding.resetSelection(); setForceNew(true); }} style={{
-              all: 'unset', cursor: 'pointer', alignSelf: 'center', paddingTop: 6,
-              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
-            }}>새 가게를 등록할게요</button>
-          </div>
-        </prototypeWindow.Page>
-      );
-    }
+            );
+          })}
+        </div>
+        {list.isSuccess && !items.length ? (
+          <span style={{
+            padding: '34px 16px', textAlign: 'center', borderRadius: 12,
+            background: 'var(--surface-sunken)',
+            font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)'
+          }}>
+            아직 등록한 가게가 없어요.<br />왼쪽에서 등록하면 여기에 보여요.
+          </span>
+        ) : null}
+        {list.isError ? (
+          <>
+            <FieldError text="가게 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." />
+            <Button onClick={() => list.refetch()} disabled={list.isFetching}>다시 불러오기</Button>
+          </>
+        ) : null}
+        <FieldError text={selectionFailure?.message} />
+      </>
+    );
 
     const submit = e => {
       e.preventDefault();
@@ -638,38 +839,51 @@ const LFASSET = A;
       }
       setReserveError('');
       const body = { name, industry, minimumReserveAmount };
-      if (opened) body.openedOn = opened;
-      setForceNew(true);
-      register.mutate(body, { onSuccess: () => onNext && onNext() });
+      /*
+        등록은 여기서 끝난다 — 화면을 넘기지 않고 오른쪽 목록에 더한다. 방금 만든 가게를 다시
+        찾아 누르게 하지 않으려고 골라 둔 상태로 두고, 폼은 비워 같은 값으로 또 누르는 것을 막는다.
+      */
+      register.mutate(body, { onSuccess: store => {
+        setSelectedId(store?.businessId ?? null);
+        setName('');
+        setIndustry('CAFE');
+        setReserve('');
+        closeForm();
+      } });
     };
 
-    return (
-      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
-        <H title="가게를 등록해 주세요" body="이 정보로 잔액이 언제 얼마나 비는지 계산해요." />
-        <form onSubmit={submit} noValidate style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14 }}>
+    /* 연결 안내(ConnectIntro) 오른쪽에 끼울 때는 Page 를 겹쳐 그리지 않는다 */
+    const body = (
+      <>
+        <div style={card}>
+          <ColumnLabel note="고른 가게로 다음 단계를 진행해요.">등록한 가게</ColumnLabel>
+          {businessList}
+          {/* 목록 아래 한 줄. 누르면 입력란이 모달로 뜬다 */}
+          <button type="button" aria-expanded={open} aria-haspopup="dialog"
+            onClick={() => { setDismissed(false); setFormOpen(true); }}
+            style={{
+              all: 'unset', boxSizing: 'border-box', width: '100%', marginTop: 8,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+              padding: '16px 18px', borderRadius: 12, cursor: 'pointer',
+              boxShadow: 'inset 0 0 0 1.5px var(--line-strong)',
+              font: '700 15px/1 var(--font-ui)', color: 'var(--text-body)'
+            }}>
+            <span aria-hidden="true" style={{ font: '400 17px/1 var(--font-ui)' }}>＋</span>
+            새 가게 등록하기
+          </button>
+          <span style={{ height: 22 }} />
+          <button type="button" disabled={!selectedId || pending || resuming}
+            onClick={() => continueWith(selectedId)}
+            style={primaryAction(!selectedId || pending || resuming)}>
+            {pick.isPending ? '확인하는 중…' : '이 가게로 계속하기'}
+          </button>
+        </div>
+        {open ? (
+          <DS.Modal width={440} title="새 가게 등록하기" onClose={closeForm}>
+        <form onSubmit={submit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '4px 0 6px' }}>
           <Input label="가게 이름" placeholder="로컬카페 역삼점" value={name} disabled={locked} onChange={e => setName(e.target.value)} />
           <FieldError text={failure?.fields.name} />
-          {/*
-            업종은 계약의 ENUM 5종이 전부다 — 자유 입력을 받지 않는다.
-            DS.Select 는 테두리 박스라 이 폼의 밑줄 입력들과 어긋난다. 공용 컴포넌트를 바꾸면
-            그것을 쓰는 다른 화면이 같이 변하므로, 여기서만 Input 과 같은 모양으로 그린다.
-          */}
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label htmlFor="biz-industry" style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-body)' }}>업종</label>
-            <span style={{
-              display: 'flex', alignItems: 'center', gap: 7,
-              borderBottom: '1px solid var(--line-strong)', padding: '9px 2px'
-            }}>
-              <select id="biz-industry" value={industry} disabled={locked || inherited} onChange={e => setIndustry(e.target.value)}
-                style={{
-                  all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer',
-                  font: 'var(--fw-regular) var(--fs-body)/1.4 var(--font-ui)', color: 'var(--text-title)'
-                }}>
-                {INDUSTRY_LABELS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <span aria-hidden="true" style={{ font: 'var(--fw-bold) 10px/1 var(--font-ui)', color: 'var(--ink-300)' }}>▾</span>
-            </span>
-          </span>
+          <IndustryPicker value={industry} disabled={locked || inherited} onChange={setIndustry} />
           <FieldError text={failure?.fields.industry} />
           <Input label="최소 유지 희망 잔액" inputMode="numeric" placeholder="3,000,000"
             trailing={<span style={{ font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)' }}>원</span>}
@@ -678,19 +892,20 @@ const LFASSET = A;
             onChange={e => setReserve(e.target.value)}
             onBlur={e => setReserve(formatReserveAmount(e.target.value))} />
           <FieldError text={reserveError || failure?.fields.minimumReserveAmount} />
-          <Input label="개업일 (선택)" type="date" value={opened} disabled={locked} onChange={e => setOpened(e.target.value)} />
-          <FieldError text={failure?.fields.openedOn || failure?.fields.openedAt} />
           <FieldError text={failure?.message} />
-          <Button type="submit" variant="primary" size="lg" trailing="›" full disabled={pending}>
-            {pending ? '등록하는 중…' : '등록하고 계속하기'}
-          </Button>
-          {items.length && !attempt ? (
-            <button type="button" disabled={pending} onClick={() => { onboarding.resetSelection(); setForceNew(false); }} style={{
-              all: 'unset', cursor: 'pointer', alignSelf: 'center',
-              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
-            }}>이미 등록한 가게 고르기</button>
-          ) : null}
+          <button type="submit" disabled={pending} style={primaryAction(pending)}>
+            {register.isPending ? '등록하는 중…' : '등록하기'}
+          </button>
         </form>
+          </DS.Modal>
+        ) : null}
+      </>
+    );
+
+    if (embedded) return body;
+    return (
+      <prototypeWindow.Page align="center" justify="center" gap={26} header={<prototypeWindow.OnboardHeader />}>
+        {body}
       </prototypeWindow.Page>
     );
   };
@@ -963,9 +1178,39 @@ const LFASSET = A;
     }
   ];
 
-  prototypeWindow.ConnectIntro = function ConnectIntro({ onNext, onSkip }) {
+  /*
+   * 연결 안내 + 가게 정하기. 왼쪽 배너가 무엇을 해주는 서비스인지 계속 돌려 보여주고,
+   * 오른쪽에서 바로 가게를 고르거나 등록한다. 설명만 있는 단계를 따로 두지 않는다 —
+   * 읽을 것과 할 것이 한 화면에 있어야 멈추지 않는다.
+   */
+  prototypeWindow.ConnectIntro = function ConnectIntro({ onNext }) {
     const [i, setI] = React.useState(0);
-    const CARD = 420, GAP = 32, VIEW = 940;
+    const CARD = 300, GAP = 20, VIEW = 340;
+    /*
+      첫 진입 연출. 검은 화면은 **처음부터 떠 있다** — 들어온 뒤에 띄우면 화면이 한 번
+      번쩍인다. 설명 세 장을 0.8초 간격으로 넘긴 뒤 왼쪽 자리로 줄어들며 걷힌다.
+      전부 합쳐 2.95초, 누르면 그 자리에서 끝난다.
+    */
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const HERO_STEP_MS = 800, HERO_EXIT_MS = 550;
+    const [hero, setHero] = React.useState(!reduceMotion);
+    const [heroStep, setHeroStep] = React.useState(0);
+    const [heroExit, setHeroExit] = React.useState(false);
+    React.useEffect(() => {
+      if (!hero || heroExit) return undefined;
+      if (heroStep < GUIDE_CARDS.length - 1) {
+        const t = setTimeout(() => setHeroStep(v => v + 1), HERO_STEP_MS);
+        return () => clearTimeout(t);
+      }
+      const t = setTimeout(() => setHeroExit(true), HERO_STEP_MS);
+      return () => clearTimeout(t);
+    }, [hero, heroStep, heroExit]);
+    React.useEffect(() => {
+      if (!heroExit) return undefined;
+      const t = setTimeout(() => setHero(false), HERO_EXIT_MS);
+      return () => clearTimeout(t);
+    }, [heroExit]);
     React.useEffect(() => {
       const t = setInterval(() => setI(v => (v + 1) % GUIDE_CARDS.length), 4200);
       return () => clearInterval(t);
@@ -974,21 +1219,25 @@ const LFASSET = A;
 
     return (
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
-        <div style={{ width: VIEW, display: 'flex', flexDirection: 'column', gap: 24, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{
+          width: VIEW, display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center',
+          transition: 'width .6s cubic-bezier(.22,.8,.2,1), gap .6s cubic-bezier(.22,.8,.2,1)'
+        }}>
 
           {/* 설명할 카드가 가운데로 들어옵니다 */}
-          <div style={{ width: VIEW, overflow: 'hidden' }}>
+          <div style={{ width: VIEW, overflow: 'hidden', transition: 'width .6s cubic-bezier(.22,.8,.2,1)' }}>
             <div style={{
               display: 'flex', gap: GAP, alignItems: 'center',
               transform: 'translateX(' + shift + 'px)',
-              transition: 'transform .58s cubic-bezier(.22,.8,.2,1)'
+              transition: 'transform .58s cubic-bezier(.22,.8,.2,1), gap .6s cubic-bezier(.22,.8,.2,1)'
             }}>
               {GUIDE_CARDS.map((c, k) => {
                 const on = k === i;
                 return (
                   <button type="button" key={c.art} onClick={() => setI(k)} style={{
-                    all: 'unset', cursor: 'pointer', width: CARD, flex: '0 0 auto',
-                    height: 288, boxSizing: 'border-box', position: 'relative',
+                    all: 'unset', cursor: 'pointer', width: CARD, flex: '0 0 auto', transition: 'width .6s cubic-bezier(.22,.8,.2,1), height .6s cubic-bezier(.22,.8,.2,1), opacity .58s, transform .58s, background .4s, border-color .4s',
+                    height: 200, boxSizing: 'border-box', position: 'relative',
                     background: on ? 'var(--white)' : 'var(--ivory-100)',
                     border: '1px solid ' + (on ? 'var(--ink-900)' : 'var(--line)'),
                     borderRadius: 'var(--radius-md)', overflow: 'hidden',
@@ -1016,11 +1265,18 @@ const LFASSET = A;
 
           {/* 가운데 카드의 제목과 설명 */}
           <div key={i} style={{
-            width: 560, minHeight: 96, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', textAlign: 'center',
+            width: 320, minHeight: 120,
+            display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', textAlign: 'center',
             animation: 'lfRise .5s cubic-bezier(.22,.8,.2,1) both'
           }}>
-            <span style={{ font: '700 26px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>{GUIDE_CARDS[i].title}</span>
-            <span style={{ font: '400 16px/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{GUIDE_CARDS[i].body}</span>
+            <span style={{
+              font: '700 19px/1.4 var(--font-ui)',
+              color: 'var(--text-title)', letterSpacing: '-.01em'
+            }}>{GUIDE_CARDS[i].title}</span>
+            <span style={{
+              font: '400 14px/1.7 var(--font-ui)',
+              color: 'var(--text-muted)', textWrap: 'pretty'
+            }}>{GUIDE_CARDS[i].body}</span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -1033,14 +1289,44 @@ const LFASSET = A;
             ))}
           </div>
 
-          <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
-            <Button variant="primary" size="lg" full trailing="›" onClick={onNext}>연결 시작하기</Button>
-            <button type="button" onClick={onSkip || onNext} style={{
-              all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
-              font: 'var(--fw-regular) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-muted)'
-            }}>설명 건너뛰기 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)' }}>›</span></button>
-          </div>
         </div>
+        {/* 설명 오른쪽에서 가게를 정한다. 다 정하면 자료 연결로 넘어간다 */}
+        <prototypeWindow.BusinessOnboard embedded onNext={onNext} />
+        </div>
+        {/* 덮는 일은 인라인으로 박는다 — 클래스에 맡기면 스타일시트 적용 순서에 따라 흐름에 끼어든다 */}
+        {hero ? (
+          <div className="biz-intro-scrim" data-exit={heroExit ? 'true' : 'false'} onClick={() => setHero(false)}
+            style={{
+              position: 'fixed', inset: 0, zIndex: 200,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: 'rgba(23, 21, 20, .82)'
+            }}>
+            <div className="biz-intro-hero" data-exit={heroExit ? 'true' : 'false'}
+              style={{ width: 560, display: 'flex', flexDirection: 'column', gap: 20, alignItems: 'center', textAlign: 'center' }}>
+              <span key={heroStep} className="biz-intro-card"
+                style={{ display: 'flex', flexDirection: 'column', gap: 20, alignItems: 'center' }}>
+                <span style={{ width: 560, height: 330, overflow: 'hidden', borderRadius: 'var(--radius-md)', display: 'flex' }}>
+                  {GUIDE_ART[GUIDE_CARDS[heroStep].art]}
+                </span>
+                <span style={{ font: '700 29px/1.4 var(--font-ui)', color: 'var(--white)', letterSpacing: '-.01em' }}>
+                  {GUIDE_CARDS[heroStep].title}
+                </span>
+                <span style={{ font: '400 17px/1.7 var(--font-ui)', color: 'var(--ink-200)', textWrap: 'pretty' }}>
+                  {GUIDE_CARDS[heroStep].body}
+                </span>
+              </span>
+              <span aria-hidden="true" style={{ display: 'flex', gap: 7, paddingTop: 2 }}>
+                {GUIDE_CARDS.map((g, k) => (
+                  <span key={g.art} style={{
+                    height: 4, width: k === heroStep ? 26 : 10,
+                    background: k === heroStep ? 'var(--white)' : 'rgba(255,255,255,.34)',
+                    transition: 'width .34s cubic-bezier(.22,.8,.2,1), background .3s'
+                  }} />
+                ))}
+              </span>
+            </div>
+          </div>
+        ) : null}
       </prototypeWindow.Page>
     );
   };
@@ -1072,7 +1358,7 @@ const LFASSET = A;
     },
     {
       key: 'verify', group: 'POS', q: '연결된 매장을 확인해주세요',
-      help: '안녕하세요! 사장님 아래 가게 정보가 맞는지 확인해주세요.',
+      help: '사장님 안녕하세요! 아래 가게 정보가 맞는지 확인해주세요.',
       detect: [
         ['매장명', prototypeWindow.SHOP.name],
         ['사업자등록번호', prototypeWindow.SHOP.biz],
@@ -1084,7 +1370,7 @@ const LFASSET = A;
     {
       key: 'finlink', group: '계좌', q: '가게에서 쓰는 계좌와 카드를 골라볼까요?',
       finUser: true,
-      help: '잔액과 거래 내역으로 가게의 돈 흐름을 정리해요. 연결할 때는 금융기관이 요구하는 본인 확인을 거칩니다.',
+      help: '거래 내역으로 가게의 돈 흐름을 정리하고, 앞으로의 계획을 계산할 때 이 자료를 씁니다.',
       cta: '계좌 선택 미리보기', done: '조회 안내 확인'
     },
     {
@@ -1107,24 +1393,33 @@ const LFASSET = A;
     }
   ];
 
-  /* 실제 POS 캡처를 받는 자리 — 주연님이 이미지를 끌어다 넣으면 저장됩니다 */
-  const POS_SHOT_HINT = {
-    menu: '토스 POS 설정 화면 캡처 (기타설정 → 서비스 연동)',
-    connect: '서비스 연동 화면 캡처 ([서비스 코드로 연결] 버튼)',
-    input: '서비스 코드 입력 화면 캡처'
-  };
-
-  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false }) {
+  prototypeWindow.ConnectScreen = function ConnectScreen({ onNext, stage: initial = 'idle', hold, draft, live = false, manage }) {
+    /*
+      이 화면을 새로고침으로 바로 열면 메모리의 선택 사업장이 없다. 목록과 대조해 다시
+      확정한다 — 진단 화면이 쓰는 것과 같은 훅이다. 목록이 오기 전에는 아무것도 확정하지
+      않으므로(BR-033) 검증 안 된 businessId 로 조회가 나가지 않는다.
+    */
+    useRestoreSelectedBusiness(useBusinesses().data?.content);
+    const businessId = useSelectedBusiness(s => s.businessId);
+    const cardUserId = useSession(s => s.user?.userId ?? null);
+    const cardAccessToken = useSession(s => s.accessToken);
     const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
-    const cur = CONNECT_STEPS[step];
+    const baseStep = CONNECT_STEPS[step];
+    const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
+      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' }
+      : live && baseStep?.detect ? { ...baseStep, q: '외부 POS는 아직 연결되지 않았어요', help: '현재는 연결 방법 안내만 제공해요. POS 표준 CSV를 저장하거나 계좌 연결로 계속할 수 있어요.', detect: null, cta: '계좌 연결로 계속하기', done: 'POS 미연결' } : baseStep;
     const [fetching, setFetching] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
     const delivery = useDeliveryImport();
     const pos = useImportFiles(POS_STANDARD_IMPORT_CONFIG);
+    const [fixtureMode, setFixtureMode] = React.useState(false);
+    const [fixtureVersion, setFixtureVersion] = React.useState('');
+    const [fixtureHash, setFixtureHash] = React.useState('');
+    const fixtureValid = !fixtureMode || (!!fixtureVersion.trim() && fixtureVersion.length <= 100 && /^[a-f0-9]{64}$/.test(fixtureHash));
     const files = delivery.files;
     const deliveryReading = files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
     const posReading = pos.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
@@ -1132,31 +1427,116 @@ const LFASSET = A;
     const [copyNotice, setCopyNotice] = React.useState('');
     const deliveryFileRef = React.useRef(null);
     const posFileRef = React.useRef(null);
-    const [accts, setAccts] = React.useState(draft?.accts || FIN_ACCOUNTS);
-    const [cards, setCards] = React.useState(draft?.cards || FIN_CARDS);
+    const [accts, setAccts] = React.useState(live ? (draft?.businessId === businessId ? draft.accts : []) : (draft?.accts || FIN_ACCOUNTS));
+    const [cards, setCards] = React.useState(live ? [] : (draft?.cards || FIN_CARDS));
+    const [cardError, setCardError] = React.useState('');
+    const [cardBusy, setCardBusy] = React.useState(false);
+    const [cardReload, setCardReload] = React.useState(0);
+    const cardIntent = React.useRef({ token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false });
+    const cardEpoch = React.useRef(0);
+    const cardMounted = React.useRef(false);
+    React.useEffect(() => {
+      cardMounted.current = true;
+      const invalidateCardScope = () => {
+        cardEpoch.current += 1;
+        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        setCards([]); setCardError(''); setCardBusy(false);
+        setCardReload(value => value + 1);
+      };
+      const unselect = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) invalidateCardScope(); });
+      const unauth = useSession.subscribe((next, prev) => { if (next.user?.userId !== prev.user?.userId || next.accessToken !== prev.accessToken) invalidateCardScope(); });
+      return () => { cardMounted.current = false; cardEpoch.current += 1; unselect(); unauth(); };
+    }, []);
     const toggleAcct = k => setAccts(v => v.map((a, i2) => (i2 === k ? Object.assign({}, a, { on: !a.on }) : a)));
-    const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : c)));
+    const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : live ? Object.assign({}, c, { on: false }) : c)));
     const takeFiles = (importer, list) => {
       const arr = Array.from(list || []).slice(0, 3);
       if (!arr.length) return;
-      importer.add(arr);
+      if (importer === pos && !fixtureValid) return;
+      importer.add(arr, importer === pos && fixtureMode ? { kind: 'TEST_FIXTURE', datasetVersion: fixtureVersion.trim(), manifestHash: fixtureHash } : { kind: 'USER_FILE' });
     };
     const picked = accts.filter(a => a.on);
     const lead = picked[0] || accts[0];
     const pickedCards = cards.filter(c => c.on);
     React.useEffect(() => { setStep(startAt); }, [initial]);
+    const previousScope = React.useRef({ businessId, cardUserId, cardAccessToken });
+    React.useEffect(() => {
+      if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
+        setAccts([]); setCards([]); setCardError(''); setCardBusy(false);
+        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        if (previousScope.current.businessId !== businessId) setStep(3);
+      }
+      previousScope.current = { businessId, cardUserId, cardAccessToken };
+    }, [businessId, cardUserId, cardAccessToken, live]);
     /* 목록을 불러오는 단계에서는 조회 중 상태를 먼저 보여줍니다 */
     React.useEffect(() => {
       const k = CONNECT_STEPS[step] && CONNECT_STEPS[step].key;
-      if (k === 'acctpick' || k === 'cardpick') {
+      if ((!live && k === 'acctpick') || (!live && k === 'cardpick')) {
         setFetching(true);
         const id = setTimeout(() => setFetching(false), 1100);
         return () => clearTimeout(id);
       }
       setFetching(false);
-    }, [step]);
+    }, [step, live]);
+    React.useEffect(() => {
+      if (!live || !businessId || CONNECT_STEPS[step]?.key !== 'cardpick') return;
+      const controller = new AbortController();
+      setFetching(true); setCards([]); setCardError('');
+      heldCardApi.candidates(businessId, controller.signal).then(result => {
+        if (!controller.signal.aborted) setCards(result.cards.filter(c => !manage?.sourceId || c.connectedSourceId === manage.sourceId).map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
+      }).catch(() => { if (!controller.signal.aborted) setCardError('보유 카드를 불러오지 못했어요. 다시 시도해 주세요.'); })
+        .finally(() => { if (!controller.signal.aborted) setFetching(false); });
+      return () => controller.abort();
+    }, [live, businessId, cardUserId, cardAccessToken, step, cardReload]);
+    const connectPickedCard = async () => {
+      const chosen = pickedCards[0];
+      if (!businessId || !chosen || cardBusy) return;
+      const epoch = cardEpoch.current;
+      const isCurrent = () => cardMounted.current && cardEpoch.current === epoch &&
+        useSelectedBusiness.getState().businessId === businessId &&
+        (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
+      if (cardIntent.current.token !== chosen.selectionToken) cardIntent.current = { token: chosen.selectionToken, connectKey: crypto.randomUUID(), syncKey: crypto.randomUUID(), sourceId: '', retrySync: false };
+      setCardBusy(true); setCardError('');
+      try {
+        const sourceId = cardIntent.current.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, cardIntent.current.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
+        if (!isCurrent()) return;
+        cardIntent.current.sourceId = sourceId;
+        if (manage) {
+          if (manage.sourceId && sourceId !== manage.sourceId) throw new Error('선택한 카드와 연결 결과가 달라요. 다시 확인해 주세요.');
+          manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
+          return;
+        }
+        if (cardIntent.current.retrySync) {
+          cardIntent.current.syncKey = crypto.randomUUID();
+          cardIntent.current.retrySync = false;
+        }
+        const accepted = await heldCardApi.sync(businessId, sourceId, cardIntent.current.syncKey);
+        if (!isCurrent()) return;
+        // Intake/replay reports only acceptance fields, even when its status is terminal.
+        let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+        if (!isCurrent()) return;
+        for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          if (!isCurrent()) return;
+          job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+          if (!isCurrent()) return;
+        }
+        if (!isCurrent()) return;
+        if (job.status === 'SUCCEEDED' && job.partial) {
+          cardIntent.current.retrySync = true;
+          throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
+        }
+        if (['FAILED', 'CANCELLED'].includes(job.status)) {
+          cardIntent.current.retrySync = true;
+          throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
+        }
+        if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
+        go();
+      } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
+      finally { if (isCurrent()) setCardBusy(false); }
+    };
     const allDone = step >= CONNECT_STEPS.length;
-    const go = () => setStep(step + 1);
+    const go = () => manage ? manage.onClose() : setStep(step + 1);
 
     /* 시연용 예시. 실제 앱의 서비스 코드나 연결 확인 결과가 아니다. */
     const code = 'ASG-4821-K9';
@@ -1173,6 +1553,15 @@ const LFASSET = A;
       const busy = importer.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {importer === pos ? <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label><input type="checkbox" checked={fixtureMode} onChange={e => setFixtureMode(e.target.checked)} /> 생성한 테스트 자료 파일로 선언</label>
+            {fixtureMode ? <>
+              <label>자료 버전 <input value={fixtureVersion} onChange={e => setFixtureVersion(e.target.value)} placeholder="manifest의 version" /></label>
+              <label>manifest SHA-256 <input value={fixtureHash} onChange={e => setFixtureHash(e.target.value)} placeholder="manifest의 SHA-256" /></label>
+              {!fixtureValid ? <span role="status">버전과 64자리 소문자 SHA-256을 입력해야 테스트 파일을 선택할 수 있어요.</span> : null}
+              <span>테스트 자료 기반으로 저장됩니다. 실제 매출로 표시하지 않아요.</span>
+            </> : null}
+          </span> : null}
           <input ref={fileRef} type="file" multiple accept={accept} aria-label={inputLabel}
             onChange={e => { takeFiles(importer, e.target.files); e.target.value = ''; }}
             style={{ display: 'none' }} />
@@ -1231,6 +1620,7 @@ const LFASSET = A;
                     </span>)}
                     {f.validation ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                       정상 {f.validation.validRows}행 · 오류 {f.validation.errorRows}행 · 검증 만료 {new Date(f.validation.expiresAt).toLocaleString('ko-KR')}
+                      <span style={{ display: 'block' }}>{provenanceLabel(f.validation.provenance)}</span>
                       {f.validation.columnCheck.unknownColumns.length ? <span style={{ display: 'block' }}>
                         알 수 없는 열: {f.validation.columnCheck.unknownColumns.slice(0, 3).map(column => column.length > 40 ? column.slice(0, 39) + '…' : column).join(' · ')}{f.validation.columnCheck.unknownColumns.length > 3 ? ` 외 ${f.validation.columnCheck.unknownColumns.length - 3}개` : ''}
                       </span> : null}
@@ -1243,6 +1633,7 @@ const LFASSET = A;
                     </span> : null}
                     {f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                       저장 {f.result.appliedRows}행 · 제외 {f.result.skippedRows}행 · 중복 {f.result.duplicatedRows}행
+                      <span style={{ display: 'block' }}>{provenanceLabel(f.result.provenance)}</span>
                       {f.result.warnings.map(warning => <span key={warning.code} style={{ display: 'block' }}>{warning.message}</span>)}
                     </span> : null}
                     {f.status === 'polling' && typeof f.progress === 'number' ? <progress aria-label="파일 저장 진행" value={f.progress} max={100} /> : null}
@@ -1326,10 +1717,11 @@ const LFASSET = A;
         }}>
           <span style={{ width: 560, pointerEvents: 'auto' }}>
             <div style={{ display: 'flex', gap: 12 }}>
-              {[['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]].map(([name, g, from, to], gi) => {
+              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
-                const skipped = g === '배달' && step >= to && !files.length;
+                const skipped = (g === '배달' && step >= to && !files.length)
+                  || (live && g === 'POS' && step >= to);
                 const state = skipped ? 'todo' : step >= to ? 'done' : step >= from ? 'active' : 'todo';
                 return (
                   <div key={g} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -1369,11 +1761,12 @@ const LFASSET = A;
         <span style={{
           position: 'absolute', left: 0, right: 0, bottom: 0,
           top: 'calc(var(--topbar-h) + 72px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 48px 96px', boxSizing: 'border-box',
+          // 위아래를 같게 둔다. 아래만 96px 이면 내용이 화면에 들어가도 그 차이만큼 넘쳐
+          // 스크롤바가 생긴다 — 밑에 아무것도 없는데 스크롤이 도는 이유였다.
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 48px', boxSizing: 'border-box',
           overflowY: 'auto'
         }}>
         <div style={{ position: 'relative', width: 560, flex: '0 0 auto', margin: 'auto 0', display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <p style={{ margin: 0, font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>POS·계좌·카드는 시연 화면이에요. POS 표준 CSV와 배달 정산 파일만 로그인해 선택한 매장에 실제 저장해요. 파일 저장은 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.</p>
         {hold ? (
           <span style={{
             position: 'absolute', inset: -20, zIndex: 30,
@@ -1395,15 +1788,18 @@ const LFASSET = A;
             }}>결정 대기</span>
           </span>
         ) : null}
-          {/* 지금 답할 한 가지 */}
+          {/*
+            지금 답할 한 가지. 단계 화면은 면을 두르지 않는다 — 한 번에 한 가지만 묻는 자리라
+            테두리가 감쌀 "다른 것" 이 없고, 화면마다 빈 테를 하나 더 그리는 꼴이 된다.
+          */}
           {!allDone ? (
             <div key={cur.key} style={{
-              display: 'flex', flexDirection: 'column', gap: 14,
+              display: 'flex', flexDirection: 'column', gap: 16,
               animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both'
             }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ margin: '2px 0 0', font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
-                <span style={{ marginTop: 2, font: 'var(--fw-regular) 15px/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
+                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
+                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
               </div>
 
               {cur.codeBox ? (
@@ -1426,40 +1822,47 @@ const LFASSET = A;
                   </div>
                   <span style={{ font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>예시 코드예요. 실제 POS에 입력하지 마세요.</span>
                   {copyNotice ? <span role="status">{copyNotice}</span> : null}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                  {/*
+                    캡처 자리를 두지 않는다. 넣을 이미지가 없어 빈 상자 셋이 화면 높이의 3분의 1을
+                    먹고, 그만큼 스크롤이 생겼다. 순서는 글자로도 충분히 전해진다.
+                  */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {[
-                      ['설정 → 기타설정 → 서비스 연동', 'menu'],
-                      ['[서비스 코드로 연결] 누르기', 'connect'],
-                      ['실제 코드 입력 후 매장 확인', 'input']
-                    ].map(([t, kind], k) => (
-                      <div key={t} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <div style={{
-                          aspectRatio: '4 / 3', background: 'var(--ivory-100)', border: '1px solid var(--line)',
-                          borderRadius: 'var(--radius-md)', overflow: 'hidden', position: 'relative'
-                        }}>
-                          <image-slot id={'pos-shot-' + kind} shape="rect" fit="contain"
-                            placeholder={POS_SHOT_HINT[kind]}></image-slot>
-                        </div>
-                        <span style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
-                          <span style={{
-                            width: 17, height: 17, flex: '0 0 auto', marginTop: 1, borderRadius: 9, background: 'var(--ink-900)',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            font: 'var(--fw-bold) 10px/1 var(--font-num)', color: 'var(--white)'
-                          }}>{k + 1}</span>
-                          <span style={{ font: 'var(--fw-regular) 13px/1.5 var(--font-ui)', color: 'var(--text-body)' }}>{t}</span>
-                        </span>
-                      </div>
+                      '설정 → 기타설정 → 서비스 연동',
+                      '[서비스 코드로 연결] 누르기',
+                      '실제 코드 입력 후 매장 확인'
+                    ].map((t, k) => (
+                      <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <span style={{
+                          width: 19, height: 19, flex: '0 0 auto', borderRadius: 10, background: 'var(--ink-900)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          font: 'var(--fw-bold) 11px/1 var(--font-num)', color: 'var(--white)'
+                        }}>{k + 1}</span>
+                        <span style={{ font: 'var(--fw-regular) 14px/1.5 var(--font-ui)', color: 'var(--text-body)' }}>{t}</span>
+                      </span>
                     ))}
                   </div>
-                  <Button variant="secondary" full onClick={() => setShowPosFallback(v => !v)}>POS 표준 CSV 파일로 가져오기</Button>
-                  {showPosFallback || pos.files.length ? (
-                    <span style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <span style={{ font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-                        storeCode 열은 비워 주세요. 로그인해 선택한 매장으로만 저장하며, 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.
+                  <button type="button" style={authQuiet(false)} onClick={() => setShowPosFallback(true)}>POS 표준 CSV 파일로 가져오기</button>
+                  {/*
+                    모달로 띄운다. 이 화면 안에서 펼치면 코드 안내·캡처·업로드가 한 화면에 쌓여
+                    스크롤이 길어지고, 지금 할 일이 무엇인지 흐려진다.
+                  */}
+                  {showPosFallback ? (
+                    <DS.Modal width={520} title="POS 표준 CSV 파일로 가져오기" onClose={() => setShowPosFallback(false)}>
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                        {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop })}
+                        <span style={{
+                          display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 16px',
+                          borderRadius: 12, background: 'var(--surface-sunken)',
+                          font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)'
+                        }}>
+                          <span>필수 열: 영업일자·결제수단·총매출금액·주문건수</span>
+                          <span>storeCode 열은 비워 주세요. 지금 고른 매장으로 저장돼요.</span>
+                          <span>상품별 내역은 제공하지 않아요.</span>
+                          <span>파일 저장은 외부 POS 연결과 현금흐름 분석 완료를 뜻하지 않아요.</span>
+                        </span>
                       </span>
-                      <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>필수 열: 영업일자·결제수단·총매출금액·주문건수 · 상품별 내역은 제공하지 않아요.</span>
-                      {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop })}
-                    </span>
+                    </DS.Modal>
                   ) : null}
                 </div>
               ) : null}
@@ -1509,8 +1912,12 @@ const LFASSET = A;
               ) : null}
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
-              {cur.acctPick && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
-              {cur.acctPick && !fetching ? (
+              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
+                setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
+                go();
+              }} /> : null}
+              {cur.acctPick && !live && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
+              {cur.acctPick && !live && !fetching ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <span style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1565,7 +1972,7 @@ const LFASSET = A;
                     font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
                   }}>
                     <span>조회된 카드 {cards.length}장 · 선택 {pickedCards.length}장</span>
-                    <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>2026.08.28 14:05 조회</span>
+                    <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>{live ? '교육용 금융망 자료' : '2026.08.28 14:05 조회'}</span>
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     {cards.map((c2, k) => (
@@ -1603,17 +2010,24 @@ const LFASSET = A;
                       카드 없이 시작해도 되고, 나중에 설정에서 켤 수 있어요.
                     </span>
                   )}
+                  {live && !cards.length && !cardError ? <span role="status">{manage?.sourceId ? '재연결할 카드를 찾지 못했어요. 다시 조회하거나 마이페이지에서 대상을 확인해 주세요.' : '조회된 카드가 없어요. 카드 없이 계속할 수 있어요.'}{manage?.sourceId ? <button type="button" onClick={() => setCardReload(v => v + 1)}>카드 다시 조회</button> : null}</span> : null}
+                  {live && cardError ? <span role="alert">{cardError} {!pickedCards.length ? <button type="button" onClick={() => setCardReload(v => v + 1)}>다시 시도</button> : null}</span> : null}
                 </div>
               ) : null}
 
-              <Button variant="primary" size="lg" full trailing="›"
-                disabled={fetching || reading || (cur.acctPick && !picked.length)
+              {!(live && cur.acctPick) ? <button type="button"
+                style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
+                  || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
+                  || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))))}
+                disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
                   if (fetching) return;
                   if (cur.acctPick && !picked.length) return;
+                  if (live && cur.cardPick && pickedCards.length) { void connectPickedCard(); return; }
                   if (cur.codeBox && pos.files.some(f => f.status !== 'saved')) {
+                    setShowPosFallback(true);
                     pos.files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => pos.start(f.id));
                     return;
                   }
@@ -1623,15 +2037,17 @@ const LFASSET = A;
                   }
                   go();
                 }}>{fetching ? '불러오는 중…'
+                  : cardBusy ? (manage ? '카드 연결을 확인하는 중…' : '카드 거래를 수집하는 중…')
+                  : cur.cardPick && cardIntent.current.retrySync ? '카드 거래 다시 수집하기'
                   : reading ? '파일을 확인하고 저장하는 중…'
-                  : cur.cardPick && !pickedCards.length ? '카드 없이 넘어가기'
+                  : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
                   : cur.codeBox && pos.files.length && pos.files.every(f => f.status === 'saved') ? '저장한 POS 파일 확인 · 다음'
                   : cur.codeBox && pos.files.length ? 'POS 파일 확인하고 저장하기'
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
-                  : cur.cta}</Button>
-              {step > 0 ? (
+                  : cur.cta}</button> : null}
+              {!manage && step > 0 ? (
                 <span style={{
                   display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2,
                   font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)'
@@ -1641,22 +2057,20 @@ const LFASSET = A;
                     color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     font: 'var(--fw-bold) 9px/1 var(--font-ui)'
                   }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
+                  {CONNECT_STEPS.slice(0, step).map(st => live && st.detect ? '외부 POS 미연결' : st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
                 </span>
               ) : null}
-              {step > 0 ? (
-                <button type="button" onClick={() => setStep(step - 1)} style={{
-                  all: 'unset', cursor: 'pointer', alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 5,
-                  font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
-                }}><span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)' }}>‹</span> 이전 단계</button>
+              {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
+              {!manage && step > 0 ? (
+                <AuthBackLink onClick={() => setStep(step - 1)}>‹ 이전 단계</AuthBackLink>
               ) : null}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ font: '700 30px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
-                <span style={{ font: 'var(--fw-regular) 15px/1.75 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18, animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
+                <span style={{ font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
+                <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)' }}>
+                  {live ? '계좌의 실제 수집 결과를 확인해 주세요. 제공되지 않은 기간은 채우지 않으며 분석은 다음 단계에서 시작해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
                 </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1664,7 +2078,7 @@ const LFASSET = A;
                   pos.files.length
                     ? ['POS 표준 CSV ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '), pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 외부 POS 미연결 · 현금흐름 분석 미반영' : '저장 결과 확인 필요']
                     : ['토스 POS 연결 안내', '시연', '실제 외부 POS 연결 상태는 확인하지 않았어요', false],
-                  ['계좌 ' + picked.length + '개', lead.bank + ' ' + lead.no + ' 외 ' + Math.max(0, picked.length - 1) + '개', '잔액 · 거래내역'],
+                  ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + ' 외 ' + Math.max(0, picked.length - 1) + '개', live ? (picked.length ? '수집 완료 · 부족 기간은 분석에서 확인' : '이 화면에서 확인한 연결 결과 없음') : '잔액 · 거래내역'],
                   pickedCards.length
                     ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''), '결제 내역 · 주차별 청구서']
                     : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
@@ -1689,8 +2103,8 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <Button variant="primary" size="lg" full trailing="›" onClick={() => onNext({ accts, cards, files })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</Button>
-              <Button variant="secondary" full onClick={() => setStep(0)}>연결 대상 수정</Button>
+              <button type="button" style={authPrimary(false)} onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</button>
+              <AuthBackLink onClick={() => setStep(0)}>연결 대상 수정</AuthBackLink>
             </div>
           )}
 

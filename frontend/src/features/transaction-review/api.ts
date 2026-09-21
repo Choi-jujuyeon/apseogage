@@ -9,6 +9,7 @@ import type {
   RulePage,
   Scope,
   TransactionPage,
+  Transaction,
   UpdateInput,
   UpdateResult,
 } from './model'
@@ -49,6 +50,7 @@ const transactionPage = z.object({
       needsReview: z.boolean(),
       excluded: z.boolean(),
       twinVersion: z.number().int().nullable(),
+      oneTime: z.boolean(),
     }),
   ),
   page,
@@ -94,6 +96,7 @@ const updateResponse = z.object({
     .nullable(),
   memo: z.string().nullable(),
   twinRebuildRequired: z.boolean(),
+  oneTime: z.boolean(),
 })
 const rulePage = z.object({
   content: z.array(
@@ -130,6 +133,22 @@ function listPath(scope: Scope, filters: ListFilters) {
 export const transactionReviewApi = {
   async list(scope: Scope, filters: ListFilters, signal?: AbortSignal): Promise<TransactionPage> {
     return transactionPage.parse(await apiFetch(listPath(scope, filters), { signal }))
+  },
+  async exact(scope: Scope, eventId: string, signal?: AbortSignal): Promise<Transaction> {
+    const result = transactionPage.parse(
+      await apiFetch(listPath(scope, { eventId, excluded: true, page: 0, size: 1 }), { signal }),
+    )
+    if (
+      result.content.length !== 1 ||
+      result.content[0]?.eventId !== eventId ||
+      result.page.number !== 0 ||
+      result.page.size !== 1 ||
+      result.page.totalElements !== 1 ||
+      result.page.totalPages !== 1 ||
+      result.page.hasNext
+    )
+      throw new Error('근거 거래를 정확히 확인할 수 없습니다. 목록을 새로고침해 주세요.')
+    return result.content[0]
   },
   async scope(scope: Scope, eventId: string, signal?: AbortSignal): Promise<ClassificationScope> {
     return scopeResponse.parse(

@@ -432,7 +432,7 @@ public class ChatAnswerService {
 		Set<String> out = new LinkedHashSet<>();
 		for (SummaryMetric metric : metrics) {
 			for (ExtractedFigure figure : figures) {
-				if (figure.unit() == metric.unit()
+				if (figure.valid() && figure.unit() == metric.unit()
 						&& figure.value().compareTo(metric.value()) == 0) {
 					out.add(metric.code());
 					break;

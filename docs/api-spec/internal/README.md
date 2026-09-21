@@ -26,7 +26,7 @@
 
 | 호출 | 무엇을 위해 | 상태 |
 |---|---|---|
-| Gateway → Auth | 권한 캐시 miss 채우기 (`NFR-011`) | **골격만.** 최주연 |
+| Gateway → Auth | 권한 캐시 miss 채우기 (`NFR-011`) 및 매 보호 요청의 세션 버전 확인 | AUTH-I01 READY. AUTH-I17은 BE-040 사용자 승인 설계, 팀 READY·배포 별도. [현재 계약](auth.md) |
 | Gateway → Notification | Alert 목록·상세·단건/전체 읽음·Preference 조회/변경 | **READY 계약**. NOTI-I01~03, 6개 operation. S15P21A308-411 / BE-045, 2026-09-15 사용자 A/B/C 승인. 실제 구현·연동 검증은 별도 |
 | Simulation → Financial | Twin Snapshot·매출·정산 Safe Context | 초안 있음 |
 | Gateway → Financial | 최초 분석 Job 접수·조회·재시도, 동결 Twin·부분 기본 예상 | [FIN-I21~27](twin-public.md), BE-020 후속 사용자 승인 범위; 실제 검증/배포는 별도 |

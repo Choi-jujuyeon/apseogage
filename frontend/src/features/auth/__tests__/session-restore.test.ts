@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { webcrypto } from 'node:crypto'
+import { waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from '@/shared/api'
 import { SESSION_STORAGE_KEY, refreshSession, restoreSession, useSession } from '../session'
@@ -29,12 +32,90 @@ function unauthorized(code: string) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto)
+  vi.stubGlobal('navigator', { locks: { request: (_name: string, callback: () => Promise<boolean>) => callback() } })
   localStorage.clear()
   sessionStorage.clear()
   useSession.getState().clear()
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('재발급 중 로그인 세션 전환', () => {
+  function signIn(user = USER, suffix = 'old') {
+    useSession.getState().signIn({
+      accessToken: `access-${suffix}`, refreshToken: `refresh-${suffix}`, user,
+    }, true)
+  }
+
+  function pendingResponse() {
+    let resolve!: (response: Response) => void
+    const promise = new Promise<Response>((done) => { resolve = done })
+    return { promise, resolve }
+  }
+
+  it.each(['logout', 'same-user-login', 'other-user-login'] as const)(
+    '%s 이후 이전 재발급 성공이 세션과 저장소를 바꾸지 않는다', async (transition) => {
+      signIn()
+      const pending = pendingResponse()
+      vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise))
+      const refresh = refreshSession()
+      await waitFor(() => expect(fetch).toHaveBeenCalled())
+      useSession.getState().clear()
+      if (transition !== 'logout') {
+        signIn(transition === 'other-user-login' ? { ...USER, userId: 'usr_2' } : USER, 'next')
+      }
+      const expectedState = useSession.getState()
+      const expectedStorage = localStorage.getItem(SESSION_STORAGE_KEY)
+
+      pending.resolve(issued('late'))
+
+      await expect(refresh).resolves.toBe(false)
+      expect(useSession.getState()).toEqual(expectedState)
+      expect(localStorage.getItem(SESSION_STORAGE_KEY)).toBe(expectedStorage)
+    },
+  )
+
+  it('이전 재발급의 401이 새 로그인 세션을 지우지 않는다', async () => {
+    signIn()
+    const pending = pendingResponse()
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise))
+    const refresh = refreshSession()
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    signIn({ ...USER, userId: 'usr_2' }, 'next')
+    pending.resolve(unauthorized('REFRESH_TOKEN_INVALID'))
+
+    await expect(refresh).resolves.toBe(false)
+    expect(useSession.getState().accessToken).toBe('access-next')
+    expect(JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY)!).refreshToken).toBe('refresh-next')
+  })
+
+  it('새 세션은 이전 재발급을 공유하지 않고 이전 완료도 새 single-flight를 해제하지 않는다', async () => {
+    signIn()
+    const old = pendingResponse()
+    const next = pendingResponse()
+    const fetchMock = vi.fn().mockReturnValueOnce(old.promise).mockReturnValue(next.promise)
+    vi.stubGlobal('fetch', fetchMock)
+    const oldRefresh = refreshSession()
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    signIn({ ...USER, userId: 'usr_2' }, 'next')
+    const newRefresh = refreshSession()
+    old.resolve(issued('late'))
+    await oldRefresh
+    const concurrentRefresh = refreshSession()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    next.resolve(issued('next-rotated'))
+
+    expect(newRefresh).not.toBe(oldRefresh)
+    expect(concurrentRefresh).toBe(newRefresh)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ refreshToken: 'refresh-next' })
+    await expect(newRefresh).resolves.toBe(true)
+    await concurrentRefresh
+    expect(useSession.getState().user?.userId).toBe('usr_2')
+    expect(useSession.getState().accessToken).toBe('access-next-rotated')
+  })
+})
 
 describe('기동 시 세션 복원', () => {
   it('저장분이 있으면 AUTH-05 를 한 번 불러 세션을 되살린다', async () => {

@@ -78,6 +78,7 @@ class SimulationJobWorkerTest {
 	private static final String SCENARIO_ID_OTHER_BUSINESS = "scn_other_business_fixture_0002";
 
 	@Autowired SimulationJobIntake intake;
+	@Autowired com.ssafy.apseogage.simulation.run.application.SimulationJobRetry retry;
 	@Autowired SimulationJobWorker worker;
 	@Autowired SimulationJobQuery query;
 	@Autowired SimulationJobCancel cancel;
@@ -140,6 +141,21 @@ class SimulationJobWorkerTest {
 
 	private SimulationJob job(String id) {
 		return jobs.findByPublicId(id).orElseThrow();
+	}
+
+	@Test
+	void retryWithUnavailablePinnedEngineFailsBeforeFetchingOrCalculating() {
+		String original = accepted("old-engine");
+		jdbc.update("UPDATE simulation.simulation_job SET status='FAILED', retryable=true, engine_version='retired' WHERE public_id=?", original);
+		String retryId = retry.retry(BUSINESS_ID, original, "old-engine-retry", "req-retry").jobId();
+		assertThat(job(retryId).getEngineVersion()).isEqualTo("retired");
+		worker.dispatch(retryId);
+		assertThat(job(retryId).getStatus()).isEqualTo(JobStatus.FAILED);
+		assertThat(job(retryId).getErrorCode()).isEqualTo("UNSUPPORTED_ENGINE_VERSION");
+		assertThat(job(retryId).isRetryable()).isFalse();
+		assertThat(twins.fetchCount()).isZero();
+		assertThat(runs.count()).isZero();
+		assertThat(results.count()).isZero();
 	}
 
     @Test

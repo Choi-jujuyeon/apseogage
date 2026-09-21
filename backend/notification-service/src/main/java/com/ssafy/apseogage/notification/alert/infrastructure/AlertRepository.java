@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.notification.alert.infrastructure;
 
 import com.ssafy.apseogage.notification.alert.domain.AlertDtos.*;
+import com.ssafy.apseogage.notification.alert.domain.AlertTypes;
 import com.ssafy.apseogage.notification.common.error.BusinessException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,12 +21,12 @@ public class AlertRepository {
         this.jdbc=jdbc;
         this.json=json.rebuild().changeDefaultPropertyInclusion(v->com.fasterxml.jackson.annotation.JsonInclude.Value.construct(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS,com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)).build();
     }
-    public record Consent(long userId,boolean auto,boolean inApp,Instant updatedAt) {}
+    public record Consent(long userId,boolean auto,boolean inApp,Instant updatedAt,Map<String,Boolean> typeSettings) {}
     public record Row(long id,String publicId,String type,String severity,String title,String body,
         String dedup,boolean read,Instant createdAt,DetailSnapshot snapshot) {
-        private Amount amount(Metrics metrics) { return metrics.minimumMonthEndBalance()==null?null:new Amount("최저 월말 잔액",metrics.minimumMonthEndBalance()); }
-        public Alert alert() { return new Alert(publicId,type,severity,title,body,amount(snapshot.previousValue()),amount(snapshot.currentValue()),snapshot.changeRate(),snapshot.causeEventIds(),snapshot.relatedRef(),dedup,read,createdAt); }
-        public Detail detail() { return new Detail(publicId,type,severity,title,body,amount(snapshot.previousValue()),amount(snapshot.currentValue()),snapshot.changeRate(),snapshot.causeEventIds(),snapshot.relatedRef(),dedup,read,createdAt,snapshot.detector(),snapshot.evidence(),snapshot.twinVersion(),snapshot.changes(),snapshot.appliedRule()); }
+        private Amount amount(Metrics metrics) { return metrics==null||metrics.minimumMonthEndBalance()==null?null:new Amount("최저 월말 잔액",metrics.minimumMonthEndBalance()); }
+        public Alert alert() { return new Alert(publicId,type,severity,title,body,snapshot.scopeKey()==null?amount(snapshot.previousValue()):snapshot.anomalyPreviousValue(),snapshot.scopeKey()==null?amount(snapshot.currentValue()):snapshot.anomalyCurrentValue(),snapshot.changeRate(),snapshot.causeEventIds(),snapshot.relatedRef(),dedup,read,createdAt); }
+        public Detail detail() { return new Detail(publicId,type,severity,title,body,snapshot.scopeKey()==null?amount(snapshot.previousValue()):snapshot.anomalyPreviousValue(),snapshot.scopeKey()==null?amount(snapshot.currentValue()):snapshot.anomalyCurrentValue(),snapshot.changeRate(),snapshot.causeEventIds(),snapshot.relatedRef(),dedup,read,createdAt,snapshot.detector(),snapshot.evidence(),snapshot.twinVersion(),snapshot.changes(),snapshot.appliedRule()); }
     }
     public Policy policy() {
         return jdbc.queryForObject("SELECT version,thresholds::text FROM notification.notification_policy WHERE policy_id=1",
@@ -38,10 +39,11 @@ public class AlertRepository {
     }
     public Consent consent(long user,long business) {
         var rows=jdbc.query("SELECT * FROM notification.notification_preference WHERE user_id=? AND business_id=?",this::consentRow,user,business);
-        return rows.isEmpty()?new Consent(user,false,false,null):rows.getFirst();
+        return rows.isEmpty()?new Consent(user,false,false,null,AlertTypes.effective(Map.of())):rows.getFirst();
     }
     private Consent consentRow(ResultSet rs,int row) throws SQLException {
-        return new Consent(rs.getLong("user_id"),rs.getBoolean("auto_reevaluation_enabled"),rs.getBoolean("in_app_notification_enabled"),rs.getTimestamp("updated_at").toInstant());
+        Map<String,Boolean> overrides=json.readValue(rs.getString("type_settings"),new tools.jackson.core.type.TypeReference<Map<String,Boolean>>() {});
+        return new Consent(rs.getLong("user_id"),rs.getBoolean("auto_reevaluation_enabled"),rs.getBoolean("in_app_notification_enabled"),rs.getTimestamp("updated_at").toInstant(),AlertTypes.effective(overrides));
     }
     public record LockedConsent(Consent consent,boolean created) {}
     public LockedConsent lockOrCreateConsent(long user,long business,Instant now) {
@@ -51,9 +53,9 @@ public class AlertRepository {
             """,user,business,Timestamp.from(now),Timestamp.from(now))==1;
         return new LockedConsent(jdbc.queryForObject("SELECT * FROM notification.notification_preference WHERE user_id=? AND business_id=? FOR UPDATE",this::consentRow,user,business),created);
     }
-    public void updateConsent(long user,long business,boolean auto,boolean inApp,Instant now) {
-        jdbc.update("UPDATE notification.notification_preference SET auto_reevaluation_enabled=?,in_app_notification_enabled=?,push_notification_enabled=false,updated_at=? WHERE user_id=? AND business_id=?",
-            auto,inApp,Timestamp.from(now),user,business);
+    public void updateConsent(long user,long business,boolean auto,boolean inApp,Map<String,Boolean> types,Instant now) {
+        jdbc.update("UPDATE notification.notification_preference SET auto_reevaluation_enabled=?,in_app_notification_enabled=?,push_notification_enabled=false,type_settings=?::jsonb,updated_at=? WHERE user_id=? AND business_id=?",
+            auto,inApp,json.writeValueAsString(types),Timestamp.from(now),user,business);
     }
     /** Includes false rows: FOR UPDATE rechecks consent after a concurrent withdrawal commits. */
     public List<Consent> lockConsents(long business) {
@@ -79,6 +81,29 @@ public class AlertRepository {
               previous_value,current_value,dedup_key,target_type,target_id,public_id,detail_snapshot,scenario_public_id)
             VALUES(?,'SCENARIO_RISK_CHANGED',?,'활성 계획의 위험도가 높아졌어요','재평가 결과의 변화와 적용 기준을 확인해 주세요.',?,false,?,?::jsonb,?::jsonb,?,'SIMULATION_RESULT',?,?,?::jsonb,?) RETURNING alert_id
             """,Long.class,business,severity,eventId.toString(),Timestamp.from(now),json.writeValueAsString(detail.previousValue()),json.writeValueAsString(detail.currentValue()),dedup,detail.relatedRef().id(),publicId,json.writeValueAsString(detail),scenario);
+    }
+    /** JSON row projection works both before and after the optional type-settings migration. */
+    public boolean typeEnabled(long user,long business,String type) {
+        String settings=jdbc.queryForObject("SELECT (to_jsonb(p)->'type_settings')::text FROM notification.notification_preference p WHERE user_id=? AND business_id=?",String.class,user,business);
+        if(settings==null) return true;
+        var map=json.readTree(settings);
+        if(!map.isObject()) return false;
+        var value=map.get(type);
+        return value==null || (value.isBoolean() && value.booleanValue());
+    }
+    public Instant lastAnomalyPosted(long user,long business,long store,String type,String scope) {
+        return jdbc.queryForObject("""
+            SELECT max(r.posted_at) FROM notification.alert_recipient r JOIN notification.alert a USING(alert_id)
+            WHERE r.user_id=? AND a.business_id=? AND a.store_id=? AND a.alert_type=? AND a.detail_snapshot->>'scopeKey'=?
+            """,(rs,n)->rs.getTimestamp(1)==null?null:rs.getTimestamp(1).toInstant(),user,business,store,type,scope);
+    }
+    public long createAnomaly(long business,long store,String type,String title,String body,String dedup,UUID eventId,DetailSnapshot detail,Instant now) {
+        return jdbc.queryForObject("""
+            INSERT INTO notification.alert(business_id,store_id,alert_type,severity,title,message,source_event_id,is_read,created_at,
+              previous_value,current_value,dedup_key,public_id,detail_snapshot)
+            VALUES(?,?,?,'WARNING',?,?,?,false,?,?::jsonb,?::jsonb,?,?,?::jsonb) RETURNING alert_id
+            """,Long.class,business,store,type,title,body,eventId.toString(),Timestamp.from(now),json.writeValueAsString(detail.anomalyPreviousValue()),
+            json.writeValueAsString(detail.anomalyCurrentValue()),dedup,com.ssafy.apseogage.notification.common.api.PublicId.generate(com.ssafy.apseogage.notification.common.api.PublicId.Prefix.ALERT).value(),json.writeValueAsString(detail));
     }
     public void receipt(long alert,long user,Instant now) {
         jdbc.update("INSERT INTO notification.alert_recipient(alert_id,user_id,posted_at) VALUES(?,?,?)",alert,user,Timestamp.from(now));

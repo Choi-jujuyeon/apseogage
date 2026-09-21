@@ -36,4 +36,40 @@ class ScenarioDraftGatewayTest {
         mvc.perform(post(BASE).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own").header("Idempotency-Key",UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"plan\"}"))
             .andExpect(status().isServiceUnavailable());
     }
+    @Test void copyReturnsCreatedReceiptAndProjectsPrivateFields()throws Exception{
+        body="{\"scenarioId\":\"scn_copy\",\"status\":\"DRAFT\",\"sourceScenarioId\":\"scn_source\",\"scenarioVersion\":1,\"cards\":[{\"cardId\":\"card_copy\",\"title\":\"card\",\"effects\":[],\"internalId\":91}],\"evaluation\":null,\"createdByUserId\":7}";
+        mvc.perform(post(BASE+"/scn_source/copy").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"copy\",\"useLatestTwin\":false}"))
+            .andExpect(status().isCreated()).andExpect(header().string("Location",BASE+"/scn_copy"))
+            .andExpect(header().string("ETag","\"1\"")).andExpect(jsonPath("$.sourceScenarioId").value("scn_source"))
+            .andExpect(jsonPath("$.scenarioId").value("scn_copy")).andExpect(jsonPath("$.evaluation").isEmpty())
+            .andExpect(jsonPath("$.createdByUserId").doesNotExist()).andExpect(jsonPath("$.cards[0].internalId").doesNotExist());
+        assertThat(path).isEqualTo("/internal/scenarios/scn_source/copy");
+        assertThat(requestBody).isEqualTo("{\"name\":\"copy\",\"useLatestTwin\":false}");
+    }
+    @Test void foreignCopyScopeNeverCallsSimulation()throws Exception{
+        mvc.perform(post(BASE.replace("str_own","str_other")+"/scn_source/copy")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"copy\",\"useLatestTwin\":false}"))
+            .andExpect(status().isNotFound());
+        assertThat(calls).isZero();
+    }
+    @Test void deleteForwardsValidatedOptionalIfMatch()throws Exception{
+        status=204;body="";etag=null;
+        mvc.perform(delete(BASE+"/scn_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")
+            .header("If-Match","\"3\""))
+            .andExpect(status().isNoContent());
+        assertThat(headers.get("If-match")).containsExactly("\"3\"");
+    }
+    @Test void malformedDeleteIfMatchDoesNotCallSimulation()throws Exception{
+        mvc.perform(delete(BASE+"/scn_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")
+            .header("If-Match","3"))
+            .andExpect(status().isBadRequest());
+        assertThat(calls).isZero();
+    }
+    @Test void activeDeleteConflictIsPropagatedAs409()throws Exception{
+        status=409;etag=null;body="{\"code\":\"ACTIVE_SCENARIO_NOT_DELETABLE\",\"message\":\"active\"}";
+        mvc.perform(delete(BASE+"/scn_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACTIVE_SCENARIO_NOT_DELETABLE"));
+    }
 }

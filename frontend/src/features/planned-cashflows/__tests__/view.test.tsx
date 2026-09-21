@@ -57,6 +57,7 @@ function network(planned: unknown[] = [row]) {
         createdRule: null,
         memo: null,
         twinRebuildRequired: true,
+        oneTime: true,
       })
     return Response.json(transactionList)
   })
@@ -81,8 +82,11 @@ it('enters planned management, shows honest calculation warning and empty/list/r
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: '예정 수입·지출 관리' }))
   expect(
-    screen.getByText(/단건·매월 모두 12개월 예상 계산에 반영되지 않습니다/),
+    screen.getByText(/단건·매월 예정은 새 분석을 만들고 가정을 확인한 뒤 12개월 예상 계산에 반영/),
   ).toBeInTheDocument()
+  expect(screen.getByText(/저장은 분석 완료를 뜻하지 않습니다/)).toBeInTheDocument()
+  expect(screen.getByText(/과거 분석 결과는 유지/)).toBeInTheDocument()
+  expect(screen.getByText(/기존 비용과 중복되는 예정 지출은 확인이 필요/)).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: '다시 시도' }))
   expect(await screen.findByText(/등록된 예정 수입·지출이 없습니다/)).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: /거래 확인으로 돌아가기/ }))
@@ -110,6 +114,7 @@ it('refetches visible transaction rows on return after planned exclusion and hid
     needsReview: false,
     excluded: false,
     twinVersion: null,
+    oneTime: true,
   }
   let transactionReads = 0
   let resolveReadback: ((response: Response) => void) | undefined
@@ -140,7 +145,8 @@ it('refetches visible transaction rows on return after planned exclusion and hid
   await user.click(
     within(screen.getByRole('alertdialog')).getByRole('button', { name: '제외 확인' }),
   )
-  await screen.findByText(/분석 제외 상태를 저장했습니다/)
+  const exclusionNotice = await screen.findByText(/분석 제외 상태를 저장했습니다/)
+  expect(exclusionNotice).toHaveTextContent(/새 분석을 만들고 가정을 확인/)
   await user.click(screen.getByRole('button', { name: /거래 확인으로 돌아가기/ }))
   await waitFor(() => expect(transactionReads).toBe(2))
   expect(screen.queryByText('확인용 예정')).not.toBeInTheDocument()
@@ -172,13 +178,16 @@ it('preserves a failed create draft and reuses its UUID only for identical norma
   await user.click(screen.getByRole('button', { name: '예정 수입·지출 관리' }))
   await user.click(screen.getByRole('button', { name: '예정 등록' }))
   const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveAccessibleDescription(/새 분석을 만들고 가정을 확인/)
   await user.type(within(dialog).getByLabelText('금액 (원)'), '120000')
   await user.type(within(dialog).getByLabelText('예정일'), '2026-10-25')
   await user.click(within(dialog).getByRole('button', { name: '저장' }))
   expect(await within(dialog).findByText(/자동 재시도하지 않았습니다/)).toBeInTheDocument()
   expect(within(dialog).getByLabelText('금액 (원)')).toHaveValue(120000)
   await user.click(within(dialog).getByRole('button', { name: '저장' }))
-  expect(await screen.findByText(/저장했습니다/)).toBeInTheDocument()
+  const saveNotice = await screen.findByText(/저장했습니다/)
+  expect(saveNotice).toHaveTextContent(/새 분석을 만들고 가정을 확인/)
+  expect(saveNotice).toHaveTextContent(/저장은 분석 완료를 뜻하지 않습니다/)
   expect(reads).toBeGreaterThan(1)
   const posts = spy.mock.calls.filter(([, init]) => init?.method === 'POST')
   const keys = posts.map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))

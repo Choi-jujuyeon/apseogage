@@ -77,6 +77,10 @@ class IdentityLinkServiceTest {
 	private SessionService sessionService;
 	@Mock
 	private PasswordEncoder passwordEncoder;
+	@Mock
+	private com.ssafy.apseogage.auth.business.application.PermissionCacheWriter permissionCache;
+	@Mock
+	private com.ssafy.apseogage.auth.audit.application.AuditRecorder auditRecorder;
 
 	private AppUser caller;
 	private AppUser target;
@@ -89,7 +93,7 @@ class IdentityLinkServiceTest {
 		service = new IdentityLinkService(
 				appUserRepository, authIdentityRepository, userIdentityRepository,
 				businessRepository, pendingStore, sessionService, passwordEncoder,
-				Clock.fixed(NOW, ZoneOffset.UTC));
+				permissionCache, auditRecorder, Clock.fixed(NOW, ZoneOffset.UTC));
 
 		when(appUserRepository.findByIdForUpdate(CALLER_ID)).thenReturn(Optional.of(caller));
 		when(appUserRepository.findByIdForUpdate(TARGET_ID)).thenReturn(Optional.of(target));
@@ -354,6 +358,8 @@ class IdentityLinkServiceTest {
 		assertThat(result.status()).isEqualTo("UNLINKED");
 		assertThat(result.remainingIdentities()).isEqualTo(1);
 		verify(authIdentityRepository).delete(kakao);
+		// CLAUDE.md §5 — 연결 해제는 즉시 무효화 대상이다. TTL 만큼 해제 이전 권한이 남으면 NFR-007 위반.
+		verify(permissionCache).evict(caller.publicId().value());
 	}
 
 	@Test

@@ -15,7 +15,7 @@ public record TransactionListResponse(List<Row> content, PageResponse.PageInfo p
 	public record Row(String eventId, String eventType, String direction, long amount, String status,
 			OffsetDateTime occurredAt, OffsetDateTime expectedAt, String category, String counterparty,
 			String memo, String sourceType, String sourceId, String recurringPatternId, BigDecimal confidence,
-			String classificationSource, boolean needsReview, boolean excluded, Long twinVersion) { }
+			String classificationSource, boolean needsReview, boolean excluded, Long twinVersion, boolean oneTime) { }
 	public record Summary(long totalIn, long totalOut, long unclassifiedCount) { }
 
 	public static TransactionListResponse from(TransactionListService.Result result, int page, int size) {
@@ -29,7 +29,7 @@ public record TransactionListResponse(List<Row> content, PageResponse.PageInfo p
 		return new Row(value.eventId(), value.eventType(), value.direction(), value.amount(), value.status(),
 				value.occurredAt(), value.expectedAt(), value.category() == null ? "UNKNOWN" : value.category(), MaskingRules.personName(value.counterparty()),
 				value.memo(), value.sourceType(), value.sourceId(), value.recurringPatternId(), value.confidence(),
-				classificationSource(value.classificationSource()), value.needsReview(), value.excluded(), value.twinVersion());
+				classificationSource(value.classificationSource()), value.needsReview(), value.excluded(), value.twinVersion(), value.oneTime());
 	}
 
 	private static String classificationSource(String stored) {

@@ -5,9 +5,12 @@ import { useReadScope } from '@/features/diagnostic-summary/scope'
 import { HistoryScreen } from './HistoryScreen'
 import { loadPublicHistory } from './public-history-api'
 import type { HistoryLoader } from './model'
+import { usePublicManagement } from './usePublicManagement'
 export function PublicHistory({ onNew }: { onNew?: () => void }) {
   const context = useReadScope()
   const scope = context.scope
+  const onEdit = useCallback(() => window.location.assign('/#sim-pick'), [])
+  const { management, replacementDialog } = usePublicManagement(scope ?? undefined, onEdit)
   const userId = scope?.userId,
     businessId = scope?.businessId,
     storeId = scope?.storeId
@@ -31,29 +34,33 @@ export function PublicHistory({ onNew }: { onNew?: () => void }) {
       </div>
     )
   return (
-    <HistoryScreen
-      key={JSON.stringify(context.key)}
-      businessId={scope.businessId}
-      storeId={scope.storeId}
-      load={load}
-      activate={({ scenarioId }) => activatePublicPlan(scope, scenarioId)}
-      reevaluationView={(plan, onReload) => (
-        <PublicReevaluation
-          key={JSON.stringify([
-            scope.userId,
-            plan.scenarioId,
-            plan.scenarioVersion,
-            plan.saved?.resultId,
-          ])}
-          scope={scope}
-          plan={plan}
-          onReload={onReload}
-        />
-      )}
-      onNew={onNew}
-      onOpenResult={(resultId) =>
-        window.location.assign(`/scenarios/result?resultId=${encodeURIComponent(resultId)}`)
-      }
-    />
+    <>
+      <HistoryScreen
+        key={JSON.stringify(context.key)}
+        businessId={scope.businessId}
+        storeId={scope.storeId}
+        load={load}
+        management={management}
+        activate={({ scenarioId }) => activatePublicPlan(scope, scenarioId)}
+        reevaluationView={(plan, onReload) => (
+          <PublicReevaluation
+            key={JSON.stringify([
+              scope.userId,
+              plan.scenarioId,
+              plan.scenarioVersion,
+              plan.saved?.resultId,
+            ])}
+            scope={scope}
+            plan={plan}
+            onReload={onReload}
+          />
+        )}
+        onNew={onNew}
+        onOpenResult={(resultId) =>
+          window.location.assign(`/scenarios/result?resultId=${encodeURIComponent(resultId)}`)
+        }
+      />
+      {replacementDialog}
+    </>
   )
 }

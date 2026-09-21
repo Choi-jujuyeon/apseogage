@@ -25,9 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <b>동작하지 않았다</b> — 같은 클래스 안에서 부르면 프록시를 거치지 않아 트랜잭션이
  * 열리지 않고, 조건부 UPDATE 가 {@code No active transaction} 으로 실패했다.
  *
- * <p>그래서 경계를 별도 빈으로 꺼냈다. 이렇게 두면 트랜잭션이 <b>어디서 시작하는지</b>가
- * 타입으로 드러나고, 멱등 키 처리(Redis)는 그 밖에 남는다 — Redis 는 트랜잭션에
- * 참여하지 않으므로 안에 두면 롤백돼도 키가 살아남는다.
+ * <p>DataSourceReceipts가 연 트랜잭션에 참여하므로 연결·검증 소비·최초 응답 receipt가 함께 커밋된다.
  *
  * <h2>순서가 DDL 로 강제된다</h2>
  * {@code account_verification_consumption_ck} 가 소비 시점에 {@code data_source_id} 를
@@ -39,13 +37,16 @@ public class DataSourceCreator {
 	private final DataSourceRepository dataSources;
 	private final AccountVerificationRepository verifications;
 	private final Clock clock;
+	private final com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings;
 
 	public DataSourceCreator(DataSourceRepository dataSources,
-			AccountVerificationRepository verifications, Clock clock) {
+			AccountVerificationRepository verifications, Clock clock,
+			com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings) {
 
 		this.dataSources = dataSources;
 		this.verifications = verifications;
 		this.clock = clock;
+		this.bindings = bindings;
 	}
 
 	/**
@@ -57,6 +58,10 @@ public class DataSourceCreator {
 	 */
 	@Transactional
 	public ConnectResult create(ConnectCommand command) {
+		if (command.adapterMode() == AdapterExposure.MOCK
+				&& (command.seedVersion() == null || command.seedVersion().isBlank())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "MOCK 연결에는 Seed 버전이 필요합니다.");
+		}
 		SourceKind kind = command.kind();
 		if (!kind.connectableViaDs02()) {
 			// 존재하지 않는 유형이 아니라 이 API 가 받지 않는 유형이다. 404 가 아니다.
@@ -86,6 +91,12 @@ public class DataSourceCreator {
 				now));
 
 		if (verification != null) {
+			if (command.provider() == com.ssafy.apseogage.financial.integration.domain.ProviderCode.SSAFY_FINANCE) {
+				var identity = bindings.require(command.businessId());
+				if (verification.requestedAt().isBefore(identity.createdAt()))
+					throw new BusinessException(ErrorCode.BANK_ACCOUNT_NOT_VERIFIED);
+				saved.bindProviderIdentity(identity.credentialRef());
+			}
 			// 조건부 UPDATE 하나로 소비한다. 0 이면 조회~소비 사이에 다른 요청이 먼저
 			// 가져간 것이므로 이 트랜잭션 전체를 되돌린다.
 			int consumed = verifications.consume(command.businessId(), command.userId(),

@@ -55,11 +55,13 @@ public class AccountVerificationConfirmService {
 	private final VerificationPolicy policy;
 	private final OwnershipAuthText authText;
 	private final Clock clock;
+	private final com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings;
 
 	public AccountVerificationConfirmService(ProviderAccountLocator locator,
 			AccountVerificationRepository verifications, VerificationAttemptRecorder recorder,
 			VerificationQuotaReader quota, VerificationPolicy policy,
-			OwnershipAuthText authText, Clock clock) {
+			OwnershipAuthText authText, Clock clock,
+			com.ssafy.apseogage.financial.datasource.infrastructure.ProviderBusinessBinding bindings) {
 
 		this.locator = locator;
 		this.verifications = verifications;
@@ -68,6 +70,7 @@ public class AccountVerificationConfirmService {
 		this.policy = policy;
 		this.authText = authText;
 		this.clock = clock;
+		this.bindings = bindings;
 	}
 
 	public VerificationConfirmView confirm(ConfirmCommand command) {
@@ -90,6 +93,10 @@ public class AccountVerificationConfirmService {
 		// provider 는 요청이 아니라 <b>검증행에 저장된 값</b>을 쓴다. 요청에서 받으면
 		// 클라이언트가 다른 provider 를 보내 엉뚱한 Adapter 로 조회하게 만들 수 있다.
 		ProviderCode provider = ProviderCode.valueOf(verification.provider());
+		if (provider == ProviderCode.SSAFY_FINANCE && verification.requestedAt().isBefore(
+				bindings.require(command.businessId()).createdAt())) {
+			throw new BusinessException(ErrorCode.BANK_ACCOUNT_VERIFICATION_EXPIRED);
+		}
 
 		if (outcome instanceof VerificationDecision.Outcome.Replay) {
 			// 이미 성공한 검증의 재요청. 시도를 차감하지 않고 checkAuthCode 도 부르지 않는다.
@@ -126,7 +133,11 @@ public class AccountVerificationConfirmService {
 		catch (IntegrationException e) {
 			// 제공자가 만료·기록없음으로 거절했다. 시도는 이미 세어져 있다 — 되돌리지 않는다.
 			closeIfExhausted(command, now);
-			throw VerificationExceptionTranslator.translate(e);
+			BusinessException translated = VerificationExceptionTranslator.translate(e);
+			if (translated.errorCode() == ErrorCode.BANK_ACCOUNT_VERIFICATION_FAILED) {
+				throw mismatch(command, now);
+			}
+			throw translated;
 		}
 
 		if (!result.verified()) {
@@ -157,7 +168,9 @@ public class AccountVerificationConfirmService {
 				.orElse(0);
 
 		return new BusinessException(ErrorCode.BANK_ACCOUNT_VERIFICATION_FAILED,
-				"인증번호가 일치하지 않습니다. %d회 더 시도할 수 있습니다.".formatted(remaining));
+				"인증번호가 일치하지 않습니다. %d회 더 시도할 수 있습니다.".formatted(remaining),
+				java.util.List.of(com.ssafy.apseogage.financial.common.error.ErrorResponse.FieldError.of(
+						"attemptsRemaining", Integer.toString(remaining))));
 	}
 
 	/** 상한을 다 썼으면 행을 닫는다. 남아 있으면 아무것도 하지 않는다 (UPDATE 가 조건부다). */
