@@ -195,6 +195,35 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
   expect(JSON.parse(fetcher.mock.calls.find(c => (c[0] as string).endsWith('/sync-jobs'))![1].body).syncType).toBe('INCREMENTAL')
 })
 
+it('stops after the first account when the demo switch is on', async () => {
+  localStorage.setItem('ag.firstAccountOnly', '1')
+  try {
+    const second = { ...account, accountId: 'opaque-two', accountNumberMasked: '220-***-11' }
+    let starts = 0
+    fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/bank-accounts?')) return ok({ accounts: [account, second] })
+      // 목록 조회와 연결 생성이 같은 경로다. 메서드로 가르지 않으면 연결 응답이 목록으로 온다.
+      if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [] })
+      if (url.endsWith('/bank-account-verifications')) { starts++; return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: '1234', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201) }
+      if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+      if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' })
+      if (url.includes('/sync-jobs/')) return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 7, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 7 }] })
+      return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201)
+    })
+    const done = vi.fn(); render(<BankAccounts onDone={done} />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: /110-\*\*\*-89/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /220-\*\*\*-11/ }))
+    fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+    fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+    fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+
+    // 첫 계좌 하나만 넘기고 끝낸다. 두 번째 계좌로 1원이 또 나가지 않는다.
+    await waitFor(() => expect(done).toHaveBeenCalled())
+    expect(done.mock.calls[0]![0]).toHaveLength(1)
+    expect(starts).toBe(1)
+  } finally { localStorage.removeItem('ag.firstAccountOnly') }
+})
+
 it('fills the code on focus when the server read it from the deposit', async () => {
   fetcher.mockImplementation(async (url: string) => {
     if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })

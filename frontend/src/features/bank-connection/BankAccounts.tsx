@@ -82,6 +82,23 @@ export function Waiting({ label, onLeave }: { label: string; onLeave?: () => voi
 }
 
 /**
+ * 시연용 스위치. 계좌를 여럿 골랐어도 <b>첫 계좌 하나만</b> 확인·수집하고 다음 단계로 간다.
+ *
+ * <p>소유 확인은 계좌 하나에 하나씩 묶인다 — 인증 한 건은 한 번만 소비되고
+ * ({@code BANK_ACCOUNT_VERIFICATION_ALREADY_USED}), 확인하지 않은 계좌는 연결되지 않는다
+ * ({@code BANK_ACCOUNT_NOT_VERIFIED}, FR-DATA-024). 그래서 두 계좌를 연결하려면 인증도 두 번이고,
+ * 시연에서는 그 시간을 감당하기 어렵다.
+ *
+ * <p>이 스위치는 <b>연결하는 계좌 수를 줄일 뿐</b> 확인 절차를 건너뛰지 않는다.
+ * 고르고도 연결되지 않은 계좌는 그대로 남으므로, 나중에 다시 연결하면 된다.
+ *
+ * <p>켜기: {@code localStorage.setItem('ag.firstAccountOnly', '1')}
+ */
+function firstAccountOnly(): boolean {
+  try { return localStorage.getItem('ag.firstAccountOnly') === '1' } catch { return false }
+}
+
+/**
  * 개발·시연에서만 켜는 스위치. 이미 연결된 계좌도 소유 확인을 다시 거치게 한다.
  *
  * <p>평소에는 다시 수집할 때 1원을 또 보내지 않는다 — 돈을 움직이는 일을 사용자가
@@ -139,7 +156,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   const [locked, setLocked] = useState(initial?.locked ?? false)
   const root = `/businesses/${encodeURIComponent(businessId)}`
   const active = accounts.find(a => selected.includes(a.accountId) && !completed.some(c => c.accountId === a.accountId))
-  const allDone = selected.length > 0 && completed.length === selected.length
+  // 시연 스위치가 켜지면 첫 계좌 하나로 끝낸다. 나머지는 연결하지 않고 그대로 둔다.
+  const allDone = selected.length > 0 && completed.length === (firstAccountOnly() ? 1 : selected.length)
   const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && s.accountNumberMasked === active.accountNumberMasked) : []
   const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL')
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
@@ -345,6 +363,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   */
   const autoStarted = useRef(new Set<string>())
   useEffect(() => {
+    // 끝났으면 남은 계좌로 넘어가지 않는다 — 넘어가면 1원이 한 번 더 나간다.
+    if (allDone) return
     if (!completed.length || !active || pending || sourceId || jobId || busy || error || ambiguous) return
     if (autoStarted.current.has(active.accountId)) return
     autoStarted.current.add(active.accountId)
