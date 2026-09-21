@@ -115,12 +115,16 @@ public class ScenarioPreviewService {
 			// 기준 미래 = 카드 0장. 계획과 같은 메서드·같은 Twin Snapshot 으로 만든다 —
 			// 두 축이 다른 Snapshot 을 보면 diffFromBaseline 이 의미를 잃는다 (CLAUDE.md §6).
 			// Both evaluations share the same frozen revenue and operating-expense denominators.
+			// 두 계산 다 "카드가 아직 결정 중"인 맥락이 아니다(하나는 카드 0장, 하나는 전부 확정) —
+			// V7 분모는 순수 Twin(BE-047, 잠금/자동 구분 없음).
+			List<Money> baselineNetCashflow =
+					OptimizationJobExecutor.computeBaselineNetCashflow(projections.monthly());
 			baseline = OptimizationJobExecutor.computePlacement(
 					List.of(), projections.monthly(), policy,
-					projections.baselineRevenue(), projections.baselineOperatingExpense());
+					projections.baselineRevenue(), baselineNetCashflow, projections.baselineOperatingExpense());
 			plan = OptimizationJobExecutor.computePlacement(
 					resolve(stored), projections.monthly(), policy,
-					projections.baselineRevenue(), projections.baselineOperatingExpense());
+					projections.baselineRevenue(), baselineNetCashflow, projections.baselineOperatingExpense());
 		} catch (RuntimeException engineFailure) {
 			// 12개월 배열이 이 응답의 본문이다 — 만들지 못했으면 돌려줄 것이 없다.
 			log.warn("미리보기 계산 실패 scenarioVersionId={} twinVersion={} class={} message={}",
@@ -247,9 +251,11 @@ public class ScenarioPreviewService {
 			Map<String, Object> m = new LinkedHashMap<>();
 			m.put("month", row.month().toString());
 			m.put("baselineRevenue", row.baselineRevenue() == null ? null : row.baselineRevenue().won());
+			m.put("baselineNetCashflow", row.baselineNetCashflow() == null ? null : row.baselineNetCashflow().won());
 			m.put("storeReserveWish", row.storeReserveWish().won());
 			m.put("targetBalance", row.targetBalance().won());
 			m.put("endingBalance", row.endingBalance().won());
+			m.put("netCashflow", row.netCashflow().won());
 			m.put("shortfall", row.shortfall().won());
 			monthly.add(m);
 		}

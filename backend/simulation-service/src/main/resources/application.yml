@@ -147,21 +147,18 @@ apseogage:
     # 자료를 오래됐다고 볼 기준. 서울시 자료는 분기 갱신인데 공개가 2~3분기 지연되므로
     # 1~2 로 잡으면 정상 자료가 항상 STALE 이 되어 경고가 의미를 잃는다.
     stale-after-quarters: ${COMMERCIAL_AREA_STALE_AFTER_QUARTERS:3}
-  # CARD-06 Track A/B 분기·AI-003 축소(AI-I04) 파라미터. n-target은 BE-033부터 이미 쓰던 값이고
-  # n-floor는 AI-003이 새로 쓴다(Spec 2026-09-14-ai003-track-b-search-reduction) — 다양성 하한,
-  # 이 밑으로는 줄이지 않는다. 벤치마크 전 값이라 코드 상수로 박지 않고 환경변수로 둔다.
+  # 자동 배치 탐색 용량 (Spec 2026-09-18-optimization-search-capacity §3).
+  # n-max 하나가 축소 여부를 가른다 — 접수 상한·목표치로 나눠 둘 이유가 없다.
+  #   N <= n-max            → AI 를 부르지 않고 바로 완전탐색
+  #   N >  n-max            → AI(AI-I04)에게 "n-max 이하로 줄여라"
+  #   축소 후에도 > n-max   → 거절하지 않는다. 그대로 전수 탐색하고 예산이 다하면 BEST_SO_FAR
+  # 2026-09-18 실측(카드 15장 / 카드당 효과 2개): 40초 1,021,670 개 · 60초 2,584,124 개 평가.
+  # Job 예산이 60초이므로 100만은 약 25~40초에 완주한다. 효과가 무거우면 처리량이 떨어지므로
+  # 무게별 재측정 뒤 조정한다. 벤치마크 전 값이 아니라 실측값이다.
   optimization:
-    n-target: ${OPTIMIZATION_N_TARGET:200}
+    n-max: ${OPTIMIZATION_N_MAX:1000000}
+    # 다양성 하한 — 이 밑으로는 줄이지 않는다(AI-003).
     n-floor: ${OPTIMIZATION_N_FLOOR:20}
-    # 접수 자체를 거부하는 방어선 (422 SEARCH_SPACE_TOO_LARGE, BE-033). n-target 과 역할이 다르다 —
-    # 이건 "AI 축소를 시도할 가치조차 없는 크기"다. 없으면 카드 20장 × 허용월 12개 같은 입력이
-    # long 오버플로로 500 이 되거나 끝나지 않을 Job 이 접수된다.
-    n-hard-limit: ${OPTIMIZATION_N_HARD_LIMIT:1000000}
-    # 동기(CARD-06 200) 경로 전용 예산. Job 의 optimization-timeout(60s)과 일부러 다르다 —
-    # 이쪽은 사용자가 화면 앞에서 기다리고 **취소 버튼을 달 수 없는** 경로다(응답 전에는
-    # 클라이언트에 jobId 가 없다). 60초를 쓰는 쪽은 취소 가능한 비동기 경로뿐이다
-    # (2026-09-14 사용자 결정). 실측 후 조정한다.
-    sync-timeout-seconds: ${OPTIMIZATION_SYNC_TIMEOUT_SECONDS:10}
 
 server:
   port: ${SIMULATION_PORT:8082}

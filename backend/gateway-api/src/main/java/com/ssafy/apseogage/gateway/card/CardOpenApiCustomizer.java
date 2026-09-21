@@ -140,10 +140,14 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
 
     private static void calculationSchemas(OpenAPI api) {
         add(api, "CardOperatingPolicy", required(object("profileType", text("KEEP_RESERVE", "MAX_REVENUE"),
-                "reserveRatio", nullable("number"), "basis", text("BASELINE_REVENUE"),
-                "targetMetric", text("MONTH_END_CASH_BALANCE"), "policyVersion", text("V6_20260908")),
+                "reserveRatio", nullable("number"), "basis", text("BASELINE_REVENUE", "BASELINE_NET_CASHFLOW"),
+                "targetMetric", text("MONTH_END_CASH_BALANCE", "MONTH_NET_CASHFLOW"),
+                "policyVersion", text("V6_20260908", "V7_20260921")),
                 "profileType", "basis", "targetMetric", "policyVersion")
-                .description("KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio."));
+                .description("KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio. "
+                        + "basis/targetMetric/policyVersion must all be V6 (BASELINE_REVENUE/MONTH_END_CASH_BALANCE/"
+                        + "V6_20260908 — legacy, month-end cumulative balance) or all V7 (BASELINE_NET_CASHFLOW/"
+                        + "MONTH_NET_CASHFLOW/V7_20260921 — current, monthly net cashflow reserve). New saves use V7."));
         add(api, "CardSource", required(object("scenarioVersion", integer(), "twinVersion", integer(),
                 "engineVersion", text(), "policyVersion", text()), "scenarioVersion", "twinVersion", "engineVersion", "policyVersion"));
         add(api, "CardOperatingProfileRequest", required(object("operatingPolicy", ref("CardOperatingPolicy"),

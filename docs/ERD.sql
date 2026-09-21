@@ -1439,14 +1439,25 @@ ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_
 -- S15P21A308-224: V2 storage mapping; existing V1 migration remains unchanged.
 ALTER TABLE simulation.scenario_card ADD CONSTRAINT scenario_card_run_duration_ck CHECK (run_duration_months BETWEEN 1 AND 12);
 ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_period_anchor_ck CHECK (period_anchor IN ('FIRST_EXECUTION', 'EACH_EXECUTION'));
+-- S15P21A308-474 / BE-047 (V29): 지키기형 목표를 월말 누적 잔액(V6)에서 월 순현금 유보(V7)로
+-- 전환하며 리터럴 조합을 하나 더 허용했다. 옛 V6 저장분은 그대로 읽혀야 해서 지우지 않고 OR 로
+-- 추가한다 — 세 리터럴(basis·targetMetric·policyVersion)은 항상 같은 버전 것이어야 한다.
 ALTER TABLE simulation.scenario_version
   ADD CONSTRAINT scenario_version_operating_policy_ck CHECK (
     operating_policy IS NULL OR COALESCE(
       jsonb_typeof(operating_policy) = 'object'
       AND operating_policy ?& ARRAY['profileType', 'reserveRatio', 'basis', 'targetMetric', 'policyVersion']
-      AND operating_policy->>'basis' = 'BASELINE_REVENUE'
-      AND operating_policy->>'targetMetric' = 'MONTH_END_CASH_BALANCE'
-      AND operating_policy->>'policyVersion' = 'V6_20260908'
+      AND (
+        (
+          operating_policy->>'basis' = 'BASELINE_REVENUE'
+          AND operating_policy->>'targetMetric' = 'MONTH_END_CASH_BALANCE'
+          AND operating_policy->>'policyVersion' = 'V6_20260908'
+        ) OR (
+          operating_policy->>'basis' = 'BASELINE_NET_CASHFLOW'
+          AND operating_policy->>'targetMetric' = 'MONTH_NET_CASHFLOW'
+          AND operating_policy->>'policyVersion' = 'V7_20260921'
+        )
+      )
       AND CASE
         WHEN operating_policy->>'profileType' = 'KEEP_RESERVE'
           AND jsonb_typeof(operating_policy->'reserveRatio') = 'number'

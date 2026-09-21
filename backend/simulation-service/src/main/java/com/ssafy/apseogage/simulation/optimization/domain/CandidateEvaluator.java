@@ -108,7 +108,9 @@ public final class CandidateEvaluator {
 	 * @param baselineInput 카드 효과가 전혀 없는 순수 Twin 12개월 입력
 	 * @param latestCoveredMonth 평가 기간의 마지막 달(기준월+11)
 	 * @param policy 운영 유형 정책
-	 * @param baselineRevenue {@code SALES_RATE} 효과·{@code KEEP_RESERVE} 목표선의 분모. 없으면
+	 * @param baselineRevenue {@code SALES_RATE} 효과·V6 {@code KEEP_RESERVE} 목표선의 분모.
+	 *     없으면 {@code null}
+	 * @param baselineNetCashflow V7 {@code KEEP_RESERVE} 목표선의 분모(음수 가능). 없으면
 	 *     {@code null}
 	 * @param baselineOperatingExpense {@code COST_RATE} 효과의 분모. 없으면 {@code null}
 	 * @param storeReserveWish 사업장 희망 잔액
@@ -119,6 +121,7 @@ public final class CandidateEvaluator {
 			YearMonth latestCoveredMonth,
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
+			List<Money> baselineNetCashflow,
 			Map<YearMonth, Money> baselineOperatingExpense,
 			Money storeReserveWish) {
 		Objects.requireNonNull(cards, "cards");
@@ -136,8 +139,8 @@ public final class CandidateEvaluator {
 			allEntries.addAll(expansion.entries());
 		}
 
-		CardMonthScore score =
-				CardMonthScorer.score(baselineInput, allEntries, policy, baselineRevenue, storeReserveWish);
+		CardMonthScore score = CardMonthScorer.score(
+				baselineInput, allEntries, policy, baselineRevenue, baselineNetCashflow, storeReserveWish);
 
 		PlannedRevenueCalculator.Result revenue = PlannedRevenueCalculator.compute(
 				cards, baselineInput.baseMonth(), baselineRevenueByMonth, baselineOperatingExpense);

@@ -442,9 +442,11 @@ public class JdbcOptimizationRunRepository {
 			Map<String, Object> m = new LinkedHashMap<>();
 			m.put("month", row.month().toString());
 			m.put("baselineRevenue", row.baselineRevenue() == null ? null : row.baselineRevenue().won());
+			m.put("baselineNetCashflow", row.baselineNetCashflow() == null ? null : row.baselineNetCashflow().won());
 			m.put("storeReserveWish", row.storeReserveWish().won());
 			m.put("targetBalance", row.targetBalance().won());
 			m.put("endingBalance", row.endingBalance().won());
+			m.put("netCashflow", row.netCashflow().won());
 			m.put("shortfall", row.shortfall().won());
 			monthly.add(m);
 		}

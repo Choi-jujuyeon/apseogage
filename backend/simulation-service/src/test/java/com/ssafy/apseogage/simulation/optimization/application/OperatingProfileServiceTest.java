@@ -29,16 +29,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * {@link OperatingProfileService} — CARD-06 Track A(동기)/autoPlace=false 경로와 오류 분기
- * (BE-033 Spec 2026-09-14-be033-auto-placement-candidate-search).
+ * {@link OperatingProfileService} — CARD-06 접수(202)/autoPlace=false(200) 경로와 오류 분기
+ * (BE-033 Spec 2026-09-14-be033-auto-placement-candidate-search,
+ * Spec 2026-09-18-optimization-search-capacity §4).
  *
- * <p>Track B(비동기 접수)는 {@code n-target}을 낮게 override 해야 해 별도 클래스
- * ({@link OperatingProfileServiceTrackBTest})로 분리한다 — 여기서는 기본값(200)을 그대로 쓴다.
+ * <p>예전에는 {@code n-target} 을 0으로 낮춰야 비동기 접수를 볼 수 있어 별도 컨텍스트
+ * ({@code OperatingProfileServiceTrackBTest})가 필요했다. 이제 {@code autoPlace=true} 는 조합 수와
+ * 무관하게 접수라 그 property 자체가 없어졌고, 두 경로를 이 클래스에서 같이 본다.
  *
  * <p>{@link StubTwinSnapshotPort}의 기본 fixture 는 3월 25일 -300,000 반복 + 3월 20일 -1,000,000
- * 1회성 지출이 있어 <b>기준선 자체에 이미 Cash Gap 이 있다</b>(1개월차 종료 잔액이 음수). Track A 는
+ * 1회성 지출이 있어 <b>기준선 자체에 이미 Cash Gap 이 있다</b>(1개월차 종료 잔액이 음수). 탐색은
  * Cash Gap 을 Hard Constraint 로 쓰므로, 이 기본값을 그대로 쓰면 모든 후보가 무효가 되어
- * {@code NO_VALID_PLACEMENT}(§테스트 5) 검증에 정확히 맞는다. 나머지 성공 경로 테스트는
+ * {@code INFEASIBLE} 검증에 정확히 맞는다. 나머지 성공 경로 테스트는
  * {@code twins.entries(List.of())}로 흐름을 비워 Cash Gap 이 없는 평평한 기준선을 만든다.
  */
 @SpringBootTest
@@ -59,20 +61,25 @@ class OperatingProfileServiceTest {
 	@Autowired private com.ssafy.apseogage.simulation.card.application.ScenarioPreviewService preview;
 	@Autowired private tools.jackson.databind.ObjectMapper mapper;
 
-	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-	void frozenBaselineReachesBothSynchronousPathsAndPersistedCandidates(boolean autoPlace) {
+	/**
+	 * 예전에는 {@code autoPlace} 두 값을 한 테스트로 돌렸다 — {@code true} 도 동기 {@code 200} 이라
+	 * 같은 {@code body} 를 검사할 수 있었기 때문이다. 이제 {@code true} 는 조합 수와 무관하게
+	 * {@code 202} 접수라 {@code body} 가 없다. 그쪽 동등 검증은
+	 * {@link #frozenBaselineReachesAsynchronousSearchWinnerAndPersistedCandidates} 가 Worker 를
+	 * 태워서 한다 — 같은 고정 분모로 같은 {@code 1,060,000} 을 확인한다.
+	 */
+	@Test
+	void frozenBaselineReachesSynchronousEvaluationWithCompleteDenominators() {
 		twins.entries(List.of());
 		twins.completeBaseline();
 		String id = "scn_" + UUID.randomUUID();
 		long version = seedScenarioVersion(id);
 		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
-		var body = service.evaluate(command(id, autoPlace, 1)).body();
+		var body = service.evaluate(command(id, false, 1)).body();
 		assertThat(body.goalEvaluation().monthly()).hasSize(12);
 		assertThat(body.goalEvaluation().monthly().getFirst().baselineRevenue().won()).isEqualTo(2_000_000);
 		assertThat(body.goalEvaluation().monthly().getFirst().targetBalance().won()).isEqualTo(200_000);
 		assertThat(body.goalEvaluation().monthly().getLast().endingBalance().won()).isEqualTo(1_060_000);
-		if (autoPlace) assertFrozenOptimizationPersistence(version);
 	}
 
 	@Test
@@ -262,10 +269,11 @@ class OperatingProfileServiceTest {
 				.build();
 	}
 
+	/** {@code requestedByUserId} 는 시나리오를 만든 7번 — 접수된 Job 행까지 actor 가 살아 있는지 본다. */
 	private OperatingProfileService.Command command(String scenarioId, boolean autoPlace, long expectedScenarioVersion) {
 		return new OperatingProfileService.Command(BUSINESS_ID, STORE_ID, scenarioId, keepReserve(), autoPlace,
 				expectedScenarioVersion, StubTwinSnapshotPort.TWIN_VERSION_ID, UUID.randomUUID().toString(),
-				UUID.randomUUID().toString());
+				UUID.randomUUID().toString(), 7L);
 	}
 
 	@Test
@@ -291,63 +299,66 @@ class OperatingProfileServiceTest {
 	}
 
 	/**
-	 * N ≤ N_TARGET 이면 Track A(동기)로 전수 탐색한다 — 그런데 <b>KEEP_RESERVE 는 오늘 이 경로에서
-	 * 항상 무효 판정이 난다.</b> {@code OperatingProfileService.runTrackA}가 {@code baselineRevenue}를
-	 * 항상 {@code null}로 넘기기 때문에(OQ-031, Worker의 Track B와 동일 — 아직 FIN-I01이 월별 매출
-	 * 전망을 주지 않는다) {@code MonthlyGoals.of}가 {@code null}을 반환하고, 모든 후보가
-	 * {@code goalEvaluable=false}로 순위에서 제외돼(BR-007, 0원 추정 금지) 결과가 무조건
-	 * {@code INFEASIBLE}이 된다 — Cash Gap 유무와 무관하다.
-	 *
-	 * <p>그래서 이 테스트는 "성공 응답"이 아니라 <b>Cash Gap 이 없는데도 무효인 경우</b>를 검증한다
-	 * — {@code rejectedByConstraint=0}(하드 제약 위반은 0건)인데 여전히 {@code NO_VALID_PLACEMENT}인
-	 * 것으로, Cash Gap 이 원인인 {@link #noValidPlacementWhenBaselineHasCashGap}과 원인이 다름을
-	 * 구분해서 보여준다. Track A의 성공 응답 조립(승리 후보 병합·GoalEvaluation 재구성·
-	 * {@code optimization_run} feasible=true 저장)은 FIN-I01이 {@code baselineRevenue}를 주기
-	 * 전까지는 실제 운영 조건에서 도달할 수 없는 코드 경로라 이 테스트 스위트로 검증할 수 없다 —
-	 * {@link com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutorTest}가
-	 * baselineRevenue 를 직접 주입해 그 경로(도메인 계산 자체)를 이미 검증한다.
+	 * {@code autoPlace=true} 는 <b>조합 수와 무관하게</b> 비동기다. 예전에는 {@code N <= n-target}
+	 * (200)이면 이 요청 스레드가 직접 전수 탐색해 {@code 200} 을 돌려주는 동기 경로(Track A)가
+	 * 있었다 — 응답 전에 {@code jobId} 가 없어 취소 버튼을 달 수 없었고(FR-JOB-008), 그러면서도
+	 * {@code simulation_job} 을 최대 60초 {@code RUNNING} 으로 붙잡아 같은 사업장의 다른 Job 을
+	 * 워커가 선점하지 못하게 했다. 이 테스트가 그 경로가 사라졌음을 고정한다 — 가장 작은
+	 * 탐색공간(카드 1장 × 허용월 2개 = 2)에서도 {@code 202} 여야 한다.
 	 */
 	@Test
-	@DisplayName("N ≤ N_TARGET — Track A(동기)로 전수 탐색한다. baselineRevenue 가 없어(OQ-031) "
-			+ "Cash Gap 이 없어도 NO_VALID_PLACEMENT 다")
-	void smallSearchSpaceRunsSynchronouslyButInfeasibleWithoutBaselineRevenue() {
+	@DisplayName("탐색공간이 아무리 작아도 autoPlace=true 는 202 접수다 — 동기 전수 탐색 경로는 없다")
+	void smallSearchSpaceIsStillAcceptedAsJob() {
 		twins.entries(List.of());
 		String scenarioId = "scn_" + UUID.randomUUID();
 		long versionId = seedScenarioVersion(scenarioId);
 		cards.insert(versionId, autoPlacedCard("card_a", month(1), month(2)),
 				java.time.OffsetDateTime.now());
 
-		assertThatThrownBy(() -> service.evaluate(command(scenarioId, true, 1)))
-				.isInstanceOf(BusinessException.class)
-				.extracting(e -> ((BusinessException) e).errorCode())
-				.isEqualTo(ErrorCode.NO_VALID_PLACEMENT);
+		OperatingProfileService.Outcome outcome = service.evaluate(command(scenarioId, true, 1));
 
-		Long runCount = jdbc.queryForObject(
+		assertThat(outcome.isAsync()).isTrue();
+		assertThat(outcome.body()).isNull();
+		assertThat(outcome.accepted().jobId()).isNotBlank();
+		assertThat(outcome.accepted().type()).isEqualTo("OPTIMIZATION");
+		assertThat(outcome.accepted().status()).isEqualTo("QUEUED");
+		Map<String, Object> job = jdbc.queryForMap(
+				"SELECT status, job_type, requested_by_user_id FROM simulation.simulation_job WHERE public_id = ?",
+				outcome.accepted().jobId());
+		assertThat(job.get("status")).isEqualTo("QUEUED");
+		assertThat(job.get("job_type")).isEqualTo("OPTIMIZATION");
+		assertThat(job.get("requested_by_user_id"))
+				.as("Worker 가 Financial 을 부를 때 쓸 actor — 접수 시점에 Job 행에 남아야 한다")
+				.isEqualTo(7L);
+
+		Long runRows = jdbc.queryForObject(
 				"SELECT COUNT(*) FROM simulation.optimization_run r "
 						+ "JOIN simulation.simulation_job j ON j.simulation_job_id = r.simulation_job_id "
 						+ "WHERE j.scenario_version_id = ?",
 				Long.class, versionId);
-		assertThat(runCount).as("N ≤ N_TARGET 이었으므로 Track A(동기)가 실행돼 감사 행을 남긴다").isEqualTo(1L);
-		Map<String, Object> run = jdbc.queryForMap(
-				"SELECT * FROM simulation.optimization_run r "
-						+ "JOIN simulation.simulation_job j ON j.simulation_job_id = r.simulation_job_id "
-						+ "WHERE j.scenario_version_id = ?",
-				versionId);
-		assertThat(run.get("generated_candidates")).isEqualTo(2);
-		assertThat(run.get("rejected_by_constraint"))
-				.as("Cash Gap 위반은 0건 — 무효 사유가 하드 제약이 아니라 goalEvaluable=false(OQ-031)임을 구분한다")
-				.isEqualTo(0);
+		assertThat(runRows)
+				.as("접수만 했으므로 탐색 감사 행은 아직 없다 — Worker 가 dispatch 될 때 생긴다")
+				.isZero();
 	}
 
+	/**
+	 * "사업장당 RUNNING 하나"(INF-004)는 이제 <b>접수가 아니라 선점</b>에서 지켜진다.
+	 *
+	 * <p>Track A 시절에는 요청 스레드가 {@code claimForRun} 을 직접 불러 선점에 실패하면
+	 * {@code 409 OPTIMIZATION_ALREADY_RUNNING} 을 던졌다. 이제 CARD-06 은 접수만 하고 끝나므로,
+	 * 다른 계산이 실행 중이어도 요청은 {@code QUEUED} 로 받아 둔다 — 워커의
+	 * {@code claimForRun}({@code NOT EXISTS RUNNING})이 앞의 것이 끝날 때까지 집어가지 않을 뿐이다.
+	 * 사용자 입장에서는 거절 대신 대기이고, {@code jobId} 가 있으니 취소도 된다.
+	 */
 	@Test
-	@DisplayName("같은 사업장에 RUNNING Job 이 있으면 500 이 아니라 409 OPTIMIZATION_ALREADY_RUNNING 이다")
-	void concurrentRunningJobIsRejectedWithConflict() {
+	@DisplayName("같은 사업장에 RUNNING Job 이 있어도 409 가 아니라 202 QUEUED 로 받아 둔다")
+	void concurrentRunningJobDoesNotBlockIntake() {
 		twins.entries(List.of());
 		String scenarioId = "scn_" + UUID.randomUUID();
 		long versionId = seedScenarioVersion(scenarioId);
 		cards.insert(versionId, autoPlacedCard("card_a", month(1), month(2)),
 				java.time.OffsetDateTime.now());
-		// 같은 사업장의 다른 계산이 이미 실행 중 — INF-004 "사업장당 RUNNING 하나" 규칙에 걸린다.
+		// 같은 사업장의 다른 계산이 이미 실행 중 — 예전에는 여기서 409 가 났다.
 		jdbc.update("""
 				INSERT INTO simulation.simulation_job
 				  (business_id, store_id, scenario_version_id, job_type, trigger_type, status,
@@ -360,21 +371,20 @@ class OperatingProfileServiceTest {
 				""", BUSINESS_ID, STORE_ID, versionId, "job_" + UUID.randomUUID().toString().substring(0, 30),
 				scenarioId);
 
-		assertThatThrownBy(() -> service.evaluate(command(scenarioId, true, 1)))
-				.isInstanceOf(BusinessException.class)
-				.extracting(e -> ((BusinessException) e).errorCode())
-				.isEqualTo(ErrorCode.OPTIMIZATION_ALREADY_RUNNING);
+		OperatingProfileService.Outcome outcome = service.evaluate(command(scenarioId, true, 1));
 
-		Long auditRows = jdbc.queryForObject(
-				"SELECT COUNT(*) FROM simulation.simulation_job WHERE job_type = 'OPTIMIZATION'", Long.class);
-		assertThat(auditRows)
-				.as("선점 실패는 트랜잭션을 롤백한다 — QUEUED 로 남으면 Worker 가 같은 탐색을 또 돌린다")
-				.isZero();
+		assertThat(outcome.accepted().status()).isEqualTo("QUEUED");
+		Long queuedOptimizations = jdbc.queryForObject(
+				"SELECT COUNT(*) FROM simulation.simulation_job WHERE job_type = 'OPTIMIZATION' AND status = 'QUEUED'",
+				Long.class);
+		assertThat(queuedOptimizations)
+				.as("대기열에 남아야 앞의 Job 이 끝난 뒤 워커가 집어간다 — 롤백하면 요청이 사라진다")
+				.isEqualTo(1L);
 	}
 
 	@Test
-	@DisplayName("N 이 하드 상한을 넘으면 접수하지 않고 422 SEARCH_SPACE_TOO_LARGE 다 (details 에 조합 수)")
-	void searchSpaceOverHardLimitIsRejected() {
+	@DisplayName("N 이 하드 상한을 넘어도 접수를 거부하지 않는다 — 줄이는 것이 Track B 의 일이다 (FR-OPT-003)")
+	void searchSpaceOverHardLimitIsStillAcceptedForReduction() {
 		twins.entries(List.of());
 		String scenarioId = "scn_" + UUID.randomUUID();
 		long versionId = seedScenarioVersion(scenarioId);
@@ -387,20 +397,17 @@ class OperatingProfileServiceTest {
 			cards.insert(versionId, autoPlacedCard("card_" + c, twelveMonths), java.time.OffsetDateTime.now());
 		}
 
-		BusinessException thrown = (BusinessException) org.assertj.core.api.Assertions
-				.catchThrowable(() -> service.evaluate(command(scenarioId, true, 1)));
+		OperatingProfileService.Outcome outcome = service.evaluate(command(scenarioId, true, 1));
 
-		assertThat(thrown).isNotNull();
-		assertThat(thrown.errorCode()).isEqualTo(ErrorCode.SEARCH_SPACE_TOO_LARGE);
-		assertThat(thrown.details()).isNotEmpty();
-		assertThat(thrown.details().get(0).field()).isEqualTo("searchSpace.combinations");
-		assertThat(thrown.details().get(0).reason()).isEqualTo("2985984");
-		assertThat(thrown.details())
-				.as("무엇을 줄여야 하는지 — 허용월이 많은 카드를 함께 알려준다")
-				.anyMatch(d -> d.field().endsWith(".allowedMonths"));
+		assertThat(outcome.accepted())
+				.as("FR-OPT-003 은 상한 초과 시 '범위 축소를 적용'하라고 한다 — 거절하라고 하지 않았다")
+				.isNotNull();
+		assertThat(outcome.accepted().type()).isEqualTo("OPTIMIZATION");
 
 		Long jobRows = jdbc.queryForObject("SELECT COUNT(*) FROM simulation.simulation_job", Long.class);
-		assertThat(jobRows).as("상한 초과는 Job 을 만들지 않는다 — Track B 접수도 하지 않는다").isZero();
+		assertThat(jobRows)
+				.as("접수돼야 Worker 가 AI 축소(AI-011)를 태울 수 있다. 접수에서 막으면 축소기가 영원히 안 불린다")
+				.isEqualTo(1L);
 	}
 
 	@Test
@@ -430,25 +437,38 @@ class OperatingProfileServiceTest {
 				.isEqualTo(ErrorCode.VERSION_CONFLICT);
 	}
 
+	/**
+	 * <b>기준선 자체에 Cash Gap 이 있으면 유효 후보가 0건이다 — 그런데 그것은 실패가 아니다.</b>
+	 *
+	 * <p>예전에는 이 조건이 동기 경로에서 {@code 422 NO_VALID_PLACEMENT} 였다. Track A 가 사라지면서
+	 * CARD-06 은 {@code 202} 로 접수만 하므로, 후보가 0건이라는 사실은 HTTP 응답이 아니라 Job 결과로
+	 * 나온다 — FR-OPT-010 대로 Job 은 {@code SUCCEEDED} 이고
+	 * {@code optimization_run.result_state} 가 {@code INFEASIBLE} 이다. Job 을 실패시키면 프론트가
+	 * 의미 없는 재시도 버튼을 띄운다({@code JobFailure} 주석).
+	 */
 	@Test
-	@DisplayName("기준선 자체에 Cash Gap 이 있으면(Hard Constraint 위반) NO_VALID_PLACEMENT — 감사 기록은 남는다")
-	void noValidPlacementWhenBaselineHasCashGap() {
+	@DisplayName("기준선 자체에 Cash Gap 이면 Job 은 SUCCEEDED 이고 결과가 INFEASIBLE 이다 (FR-OPT-010)")
+	void baselineCashGapEndsAsInfeasibleResultNotJobFailure() {
 		// StubTwinSnapshotPort 기본 fixture — 반복 지출로 1개월차부터 이미 Cash Gap 이다(§클래스 주석).
 		String scenarioId = "scn_" + UUID.randomUUID();
 		long versionId = seedScenarioVersion(scenarioId);
+		setFrozenPolicy(versionId);
 		cards.insert(versionId, autoPlacedCard("card_a", month(1), month(2)),
 				java.time.OffsetDateTime.now());
 
-		assertThatThrownBy(() -> service.evaluate(command(scenarioId, true, 1)))
-				.isInstanceOf(BusinessException.class)
-				.extracting(e -> ((BusinessException) e).errorCode())
-				.isEqualTo(ErrorCode.NO_VALID_PLACEMENT);
+		OperatingProfileService.Outcome outcome = service.evaluate(command(scenarioId, true, 1));
+		worker.dispatch(outcome.accepted().jobId());
 
-		Long runCount = jdbc.queryForObject(
-				"SELECT COUNT(*) FROM simulation.optimization_run r "
+		assertThat(jdbc.queryForObject(
+				"SELECT status FROM simulation.simulation_job WHERE public_id = ?", String.class,
+				outcome.accepted().jobId()))
+				.as("유효 후보 0건은 장애가 아니라 사업 결과다 — FAILED 로 만들면 재시도 버튼이 붙는다")
+				.isEqualTo("SUCCEEDED");
+		assertThat(jdbc.queryForObject(
+				"SELECT r.result_state FROM simulation.optimization_run r "
 						+ "JOIN simulation.simulation_job j ON j.simulation_job_id = r.simulation_job_id "
 						+ "WHERE j.scenario_version_id = ?",
-				Long.class, versionId);
-		assertThat(runCount).as("Track A 는 422 여도 감사 행을 남긴다(Spec §구현범위 8)").isEqualTo(1L);
+				String.class, versionId))
+				.isEqualTo("INFEASIBLE");
 	}
 }

@@ -334,7 +334,7 @@ class SimulationJobWorkerCardEffectsTest {
 				BUSINESS_ID, STORE_ID, 18L, Money.of(500_000L), "req-card-8");
 		var placed = CandidateEvaluator.ResolvedCard.executableFrom(cardSnapshots.findAll(scenario.versionId()));
 		var direct = OptimizationJobExecutor.computePlacement(
-				placed, projections.monthly(), null, null, null);
+				placed, projections.monthly(), null, null, null, null);
 
 		List<SimulationTimeline> stored = monthlyRows(
 				runs.findBySimulationJobId(job(jobId).getSimulationJobId()).orElseThrow()

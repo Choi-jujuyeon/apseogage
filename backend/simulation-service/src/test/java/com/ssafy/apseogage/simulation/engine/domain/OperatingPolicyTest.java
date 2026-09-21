@@ -96,6 +96,70 @@ class OperatingPolicyTest {
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 
+	// --- BE-047, Spec 2026-09-21-keep-reserve-net-cashflow-goal — V7 순현금 유보 리터럴 ---
+
+	@Test
+	@DisplayName("V7 리터럴 조합(BASELINE_NET_CASHFLOW/MONTH_NET_CASHFLOW/V7_20260921)은 생성된다")
+	void v7LiteralComboIsValid() {
+		OperatingPolicy policy = new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V7_20260921");
+		assertThat(policy.isNetCashflowGoal()).isTrue();
+	}
+
+	@Test
+	@DisplayName("V6 리터럴 조합은 isNetCashflowGoal=false 다")
+	void v6ComboIsNotNetCashflowGoal() {
+		OperatingPolicy policy = new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
+		assertThat(policy.isNetCashflowGoal()).isFalse();
+	}
+
+	/**
+	 * <b>두 버전의 리터럴을 섞을 수 없다.</b> 섞이면 이미 저장된 V6 시나리오가 새 규칙으로
+	 * 재해석될 길이 열린다 — basis·targetMetric·policyVersion 은 항상 같은 버전 것이어야 한다.
+	 */
+	@Test
+	@DisplayName("V7 policyVersion 인데 V6 basis/targetMetric 이면 거부한다 (버전 혼용 금지)")
+	void mixedV7VersionWithV6BasisRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V7_20260921"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("V6 policyVersion 인데 V7 basis/targetMetric 이면 거부한다 (버전 혼용 금지)")
+	void mixedV6VersionWithV7BasisRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V6_20260908"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("basis 만 V7 이고 targetMetric·policyVersion 은 V6 이면 거부한다 (반쪽 혼용)")
+	void partiallyMixedComboRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_END_CASH_BALANCE", "V6_20260908"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("V7 도 reserveRatio 0.10~0.70 범위를 그대로 지킨다")
+	void v7StillEnforcesRatioRange() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.09"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V7_20260921"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("toJson() 은 V7 리터럴도 그대로 담는다")
+	void toJsonContainsV7Literals() {
+		OperatingPolicy policy = new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V7_20260921");
+		assertThat(policy.toJson()).isEqualTo(
+				"{\"profileType\":\"KEEP_RESERVE\",\"reserveRatio\":0.30,\"basis\":\"BASELINE_NET_CASHFLOW\","
+						+ "\"targetMetric\":\"MONTH_NET_CASHFLOW\",\"policyVersion\":\"V7_20260921\"}");
+	}
+
 	// --- toJson() 왕복 확인 ---
 
 	@Test

@@ -112,6 +112,11 @@ class OptimizationJobExecutorTest {
 				"BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
 	}
 
+	private static OperatingPolicy keepReserveV7() {
+		return new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE, new BigDecimal("0.10"),
+				"BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V7_20260921");
+	}
+
 	private static List<Money> flatRevenue(long won) {
 		return Collections.nCopies(12, Money.of(won));
 	}
@@ -157,6 +162,55 @@ class OptimizationJobExecutorTest {
 				.isInstanceOf(OptimizationJobExecutor.NoSearchableVariableException.class);
 	}
 
+	// ── V7 — BE-047, Spec 2026-09-21-keep-reserve-net-cashflow-goal ──────────
+
+	@Test
+	@DisplayName("V7 — baselineRevenue 없이도(OQ-031) KEEP_RESERVE 후보가 순위를 낸다")
+	void v7RanksWithoutBaselineRevenue() {
+		List<CardSnapshot> cards =
+				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
+
+		var result = OptimizationJobExecutor.run(
+				cards, baselineInput(), keepReserveV7(), null, null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+
+		assertThat(result.resultState()).isEqualTo(OptimizationResultState.OPTIMAL);
+		assertThat(result.rankedCandidates())
+				.as("V6 이었다면 baselineRevenue=null 로 모든 후보가 goalEvaluable=false 였다(OQ-031) — "
+						+ "V7 은 순현금흐름을 스스로 재서 이 의존에서 풀린다")
+				.isNotEmpty();
+	}
+
+	/**
+	 * <b>기준 순현금은 잠금 카드까지 반영하고 자동 배치 카드 자신은 뺀다</b>(BE-047 결정 ①).
+	 * 잠금 카드가 이미 9월을 붐비게 만들어 뒀으므로, 같은 자동 배치 카드를 9월에 더 얹는 배치보다
+	 * 깨끗한 10월에 놓는 배치가 더 낫거나 같아야 한다 — 잠금 카드 때문에 자동 배치 카드가
+	 * 부당하게 감점되지 않는다는 뜻이다.
+	 */
+	@Test
+	@DisplayName("V7 — 기준 순현금이 잠금 카드 효과를 반영해 이미 붐비는 달을 더 나쁘게 본다")
+	void v7BaselineReflectsLockedCardBurden() {
+		List<CardSnapshot> cards = List.of(
+				fixedCard("card_locked", 8_000_000L, YearMonth.of(2026, 9)),
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 9), YearMonth.of(2026, 10)));
+
+		var result = OptimizationJobExecutor.run(
+				cards, baselineInput(), keepReserveV7(), null, null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+
+		var byMonth = new java.util.HashMap<YearMonth, KeepReserveCandidate>();
+		for (KeepReserveCandidate c : result.rankedCandidates()) {
+			byMonth.put(c.assignments().get(0).month(), c);
+		}
+		KeepReserveCandidate placedInSeptember = byMonth.get(YearMonth.of(2026, 9));
+		KeepReserveCandidate placedInOctober = byMonth.get(YearMonth.of(2026, 10));
+		assertThat(placedInSeptember).isNotNull();
+		assertThat(placedInOctober).isNotNull();
+		assertThat(placedInOctober.shortfallTotal().won())
+				.as("잠금 카드로 이미 붐빈 9월에 몰아넣기보다 깨끗한 기준의 10월이 낫거나 같아야 한다")
+				.isLessThanOrEqualTo(placedInSeptember.shortfallTotal().won());
+	}
+
 	@Test
 	@DisplayName("같은 입력을 두 번 실행하면 완전히 같은 결과가 나온다 (결정론, NFR-002)")
 	void isDeterministic() {
@@ -174,11 +228,11 @@ class OptimizationJobExecutorTest {
 		assertThat(first).isEqualTo(second);
 	}
 
-	// ── AI-003 Track B 축소 연동 (Spec 2026-09-14-ai003-track-b-search-reduction §구현범위 10) ──
+	// ── 탐색공간 축소 연동 (Spec 2026-09-18-optimization-search-capacity §6) ──
 
 	@Test
-	@DisplayName("reducer가 null이면 축소를 시도하지 않고 Track A와 같은 결과를 낸다(회귀 없음)")
-	void runWithReductionMatchesPlainRunWhenReducerIsNull() {
+	@DisplayName("N <= nMax 면 줄이지 않고 run() 과 같은 결과를 낸다(회귀 없음)")
+	void runWithReductionMatchesPlainRunWhenUnderTarget() {
 		List<CardSnapshot> cards = List.of(
 				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
 
@@ -187,115 +241,97 @@ class OptimizationJobExecutorTest {
 				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
 		var withReduction = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, null, 200, 20, null, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 200, 20, null, null);
 
 		assertThat(withReduction.result()).isEqualTo(plain);
 		assertThat(withReduction.reductionRounds()).isZero();
 	}
 
-	// ── AI-012 단계 전이 (Spec 2026-09-15-ai012-reduction-progress-streaming §구현범위 7, REVIEW HIGH-1) ──
-
-	@Test
-	@DisplayName("축소를 타면 REDUCING 신호 뒤에 탐색 시작 신호가 온다 — 축소 단계에 머물지 않는다")
-	void emitsReductionSignalsThenSearchSignal() {
+	/**
+	 * 이 신호가 빠지면 호출자가 {@code phase}를 {@code CALCULATING}으로 넘기지 못해 전수 탐색
+	 * 내내 {@code PREPARING}이 떠 있는다. 축소를 탔는지는 {@code N}을 아는 이쪽만 알기 때문에
+	 * 신호를 여기서 낸다(REVIEW HIGH-1 정정).
+	 *
+	 * <p>축소 라운드 진행률({@code phase=REDUCING x/3}, AI-012)은 2026-09-21 에 없앴다 — Backend
+	 * 축소가 1초 미만이라 진행률 바가 뜰 시간이 없다. 그래서 신호가 이것 하나뿐이다.
+	 */
+	@org.junit.jupiter.params.ParameterizedTest(name = "nMax={0}")
+	@org.junit.jupiter.params.provider.ValueSource(longs = {1L, 1_000_000L})
+	@DisplayName("탐색 시작 신호는 축소를 타든 안 타든 정확히 한 번 온다")
+	void alwaysEmitsSearchStartedOnce(long nMax) {
 		List<CardSnapshot> cards = List.of(
 				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11),
 						YearMonth.of(2026, 12)));
-		var reduced = new SearchSpaceReducer.Reduction(
-				Map.of("card_a", List.of(YearMonth.of(2026, 10))), 1, true);
-		var listener = new RecordingListener();
+		List<String> signals = new ArrayList<>();
 
 		OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, new RecordingReducer(reduced), 1, 1, null,
-				listener);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, nMax, 1, null, () -> signals.add("search"));
 
-		// 마지막이 반드시 "search" 다 — 이게 빠지면 호출자가 phase 를 CALCULATING 으로
-		// 되돌리지 못해 전수 탐색 내내 REDUCING 3/3 (진행률 100%)이 떠 있는다.
-		assertThat(listener.signals).containsExactly("started:3", "round:1/3", "search");
+		assertThat(signals).containsExactly("search");
 	}
 
 	@Test
-	@DisplayName("reducer가 없으면 REDUCING 없이 탐색 시작 신호만 온다")
-	void emitsOnlySearchSignalWhenReducerIsNull() {
-		List<CardSnapshot> cards = List.of(
-				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
-		var listener = new RecordingListener();
-
-		OptimizationJobExecutor.runWithReduction(
-				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, null, 200, 20, null, listener);
-
-		assertThat(listener.signals).containsExactly("search");
-	}
-
-	@Test
-	@DisplayName("N<=nTarget이라 축소를 건너뛰어도 탐색 시작 신호는 온다 — 단계가 준비에 멈추지 않는다")
-	void emitsSearchSignalEvenWhenReductionIsSkipped() {
-		List<CardSnapshot> cards = List.of(
-				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
-		var listener = new RecordingListener();
-
-		OptimizationJobExecutor.runWithReduction(
-				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
-				new RecordingReducer(SearchSpaceReducer.Reduction.notApplied()), 200, 20, null, listener);
-
-		assertThat(listener.signals).containsExactly("search");
-	}
-
-	@Test
-	@DisplayName("N<=nTarget이면 reducer가 있어도 부르지 않는다 — 줄일 필요가 없다")
-	void doesNotCallReducerWhenAlreadyUnderTarget() {
-		List<CardSnapshot> cards = List.of(
-				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
-		var reducer = new RecordingReducer(SearchSpaceReducer.Reduction.notApplied());
-
-		var result = OptimizationJobExecutor.runWithReduction(
-				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 200, 20, null, null);
-
-		assertThat(reducer.called).isFalse();
-		assertThat(result.reductionRounds()).isZero();
-	}
-
-	@Test
-	@DisplayName("축소가 적용되면 BEST_IN_REDUCED이고 reductionRounds가 전달된다(FR-AI-009)")
-	void appliesReductionAndMarksBestInReduced() {
+	@DisplayName("N > nMax 면 Backend 가 줄이고 BEST_IN_REDUCED 다. reductionRounds 는 뺀 슬롯 수다")
+	void trimsAndMarksBestInReduced() {
+		// 카드 1장 × 허용월 3개 = 3. nMax=1 로 낮춰 축소를 강제한다 — 2칸을 빼야 1이 된다.
 		List<CardSnapshot> cards = List.of(
 				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11),
 						YearMonth.of(2026, 12)));
-		// N=3인데 nTarget=1로 낮춰 reducer를 강제로 타게 한다. reducer는 2026-10만 남긴다.
-		var reduced = new SearchSpaceReducer.Reduction(
-				Map.of("card_a", List.of(YearMonth.of(2026, 10))), 2, true);
-		var reducer = new RecordingReducer(reduced);
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 1, 1, null, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 1, 1, null, null);
 
-		assertThat(reducer.called).isTrue();
 		assertThat(result.reductionRounds()).isEqualTo(2);
 		assertThat(result.result().resultState()).isEqualTo(OptimizationResultState.BEST_IN_REDUCED);
-		assertThat(result.result().generatedCandidates()).isEqualTo(1); // 축소된 공간(1개월)만 열거
+		assertThat(result.result().generatedCandidates())
+				.as("축소된 공간(허용월 1개)만 열거한다")
+				.isEqualTo(1);
 	}
 
+	/**
+	 * <b>줄이지 못해도 Job 을 실패시키지 않는다</b>(FR-OPT-003, FR-AI-013). 예전에는 여기서
+	 * {@code SEARCH_SPACE_TOO_LARGE} 로 끊었는데, 그 상한은 원래 OOM 을 막으려던 것이고
+	 * 메모리는 이제 상수다.
+	 */
 	@Test
-	@DisplayName("reducer가 적용을 거부하면(fail-closed) 원본 공간을 그대로 전수 탐색한다")
-	void fallsBackToTrackAWhenReducerDoesNotApply() {
+	@DisplayName("더 뺄 슬롯이 없으면 거절하지 않고 원본 공간을 그대로 전수 탐색한다")
+	void keepsSearchingWhenNothingLeftToTrim() {
+		// 카드마다 허용월이 1개뿐이라 뺄 수 있는 슬롯이 없다. nMax=0 이라 목표에는 영원히 못 닿는다.
 		List<CardSnapshot> cards = List.of(
-				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11),
-						YearMonth.of(2026, 12)));
-		var reducer = new RecordingReducer(SearchSpaceReducer.Reduction.notApplied());
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10)),
+				autoPlacedCard("card_b", 500_000L, YearMonth.of(2026, 11)));
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, reducer, 1, 1, null, null);
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 0, 0, null, null);
 
-		assertThat(reducer.called).isTrue();
 		assertThat(result.reductionRounds()).isZero();
-		assertThat(result.result().resultState()).isEqualTo(OptimizationResultState.OPTIMAL);
-		assertThat(result.result().generatedCandidates()).isEqualTo(3); // 원본 공간 그대로
+		assertThat(result.result().resultState())
+				.as("원본을 그대로 다 봤으므로 축소 공간의 최선이 아니라 진짜 최적이다")
+				.isEqualTo(OptimizationResultState.OPTIMAL);
+		assertThat(result.result().generatedCandidates()).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("같은 입력을 두 번 줄이면 완전히 같은 공간이 나온다 (NFR-002)")
+	void trimmingIsDeterministic() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11),
+						YearMonth.of(2026, 12)),
+				autoPlacedCard("card_b", 900_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11),
+						YearMonth.of(2026, 12)));
+
+		var first = OptimizationJobExecutor.runWithReduction(
+				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 2, 1, null, null);
+		var second = OptimizationJobExecutor.runWithReduction(
+				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
+				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 2, 1, null, null);
+
+		assertThat(second.reductionRounds()).isEqualTo(first.reductionRounds());
+		assertThat(second.result()).isEqualTo(first.result());
 	}
 
 	// ── BE-035 §구현범위 2·3·4: selectForPersistence — 추천안 선정·유사 후보 표시·선정 근거 ──
@@ -416,43 +452,4 @@ class OptimizationJobExecutorTest {
 		return map;
 	}
 
-	/** 호출 여부·인자를 기록하고 미리 정한 {@link SearchSpaceReducer.Reduction}을 돌려준다. */
-	private static final class RecordingReducer implements SearchSpaceReducer {
-		private final Reduction toReturn;
-		boolean called;
-
-		RecordingReducer(Reduction toReturn) {
-			this.toReturn = toReturn;
-		}
-
-		@Override
-		public Reduction reduce(ReductionRequest request, RoundProgressListener progressListener) {
-			called = true;
-			// 실제 어댑터(AiServiceSearchSpaceReducer)와 같은 순서로 알린다 — 시작 신호를
-			// 내는 것은 라운드 상한을 아는 리듀서 쪽 책임이다(AI-012).
-			progressListener.onReductionStarted(3);
-			progressListener.onRoundCompleted(1, 3, 2);
-			return toReturn;
-		}
-	}
-
-	/** 리스너가 받은 신호를 순서대로 기록한다(AI-012 단계 전이 회귀). */
-	private static final class RecordingListener implements SearchSpaceReducer.RoundProgressListener {
-		final List<String> signals = new ArrayList<>();
-
-		@Override
-		public void onReductionStarted(int totalRounds) {
-			signals.add("started:" + totalRounds);
-		}
-
-		@Override
-		public void onRoundCompleted(int round, int totalRounds, long remainingN) {
-			signals.add("round:" + round + "/" + totalRounds);
-		}
-
-		@Override
-		public void onSearchStarted() {
-			signals.add("search");
-		}
-	}
 }

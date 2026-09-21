@@ -1,4 +1,51 @@
-# 2026-09-18 최신 — S15P21A308-250 / FE-005 예정 수입·지출 관리
+# 2026-09-21 최신 — S15P21A308-474 (BE-047) / 지키기형 목표를 월 순현금 유보로 전환
+
+Develop 기준. 지키기형(KEEP_RESERVE) 목표를 "월말 누적 잔액 ≥ 매출×비율"(V6)에서 "그 달
+순현금흐름 ≥ 그 달 기준 순현금×비율"(V7)로 바꿨다. 통장이 넉넉하면 목표가 자동 달성돼 순위가
+무의미해지는 문제(2026-09-21 실측 — 카드 20장·통장 2억에서 후보 786,432개가 전부 "미달 0원"
+동점, 탐색공간 축소기가 카드 13장을 한 달에 몰아넣음)를 해소한다. 기준 순현금은 음수 달에
+비율을 곱하지 않는다(곱하면 "적자를 더 내도 된다"로 부호가 뒤집힌다) — 적자 유지는 달성, 악화는
+미달이다. 기준은 잠금·`USER_SELECTED` 카드까지 반영하고 자동 배치 대상은 뺀다. 순위 2·3단계를
+맞바꿔(미달액 → 최저 잔액 → 미달 월수) 흐름 기준으로 옮기며 1순위에서 빠진 보유 현금을 2순위로
+되살렸다. `policyVersion`으로 V6/V7 을 가르며 기존 V6 저장분은 옛 규칙 그대로 계산된다 —
+DB CHECK(V29)도 두 리터럴 조합을 OR 로 받는다. `SimulationEngine`·`MonthlyProjectionInput`
+코어는 건드리지 않았다(`GoalEvaluation.minimumGoalMargin` 을 독립 재계산으로 우회).
+
+덤으로 OQ-031(월별 매출 전망 미구현) 의존이 풀린다 — 순현금은 Twin 에서 엔진이 직접 계산하므로
+Financial 의 `baselineRevenue` 없이도 KEEP_RESERVE 가 동작한다. 이전에는 그 값이 없어 모든
+후보가 `goalEvaluable=false` → 항상 `INFEASIBLE` 이었다.
+
+simulation-service 1,904건 통과(실패 0, skip 2 = 수동 측정 도구), 새 테스트 24개 포함.
+FE-013 화면 문구("월말 보유 목표" 등)는 반영하지 않았다 — 박상은 담당, 별도 협의 필요.
+골든 데이터셋은 V6 그대로 두고 V7 전용은 아직 작성하지 않았다.
+
+[요구사항](requirements/FR-SCN.md) FR-SCN-027/028/031 · [API 명세](api-spec/prototype-v6.md) §2·§3·§3-1 ·
+[Spec](specs/2026-09-21-keep-reserve-net-cashflow-goal.md). 아래는 이전 시점 이력이다.
+
+# 2026-09-21 이전 — (Jira 미발급) / 자동 배치 탐색 용량 실측·경로 단일화
+
+Develop 기준. CARD-06 자동 배치의 임계값을 처음으로 실측하고 경로를 하나로 합쳤다.
+열거를 스트리밍(`RankSumEnumerator.forEach`)으로, 후보 보관을 경계 힙(10,000개)으로 바꿔
+메모리를 상수화했다 — 26만 조합에서 OOM 으로 죽던 것이 40초 1,021,670개 · 60초 2,584,124개
+평가로 바뀌었다. `n-target`·`n-hard-limit`·`sync-timeout-seconds` 세 설정을 `n-max` 하나로 합쳤다.
+`autoPlace=true` 는 조합 수와 무관하게 `202 + jobId` 접수로 통일해 모든 탐색이 취소 가능해졌다
+(`FR-JOB-008`) — 동기 경로(Track A) 코드를 전부 제거했다. 탐색공간 상한 거절도 접수·축소 후
+양쪽에서 제거했다(`FR-OPT-003` 은 축소를 적용하라이지 거절하라가 아니다) — `OQ-058` 을 닫았다.
+계약에서 `409 OPTIMIZATION_ALREADY_RUNNING`·`422 NO_VALID_PLACEMENT`·상한 초과
+`422 SEARCH_SPACE_TOO_LARGE` 세 개가 CARD-06 에서 사라졌다. simulation-service 1,865건 통과
+(실패 0, skip 1 = 비활성화한 처리량 벤치마크).
+
+**AI-I04(`POST /internal/ai/search-reductions`) 축소 호출을 끊었다.** 2026-09-18 실측에서
+1.5조 조합이 2라운드 18.2초에 20%만 줄어 목표에 도달하지 못했고 같은 입력 재실행 편차가 약
+1만 배였다 — 조합 수가 곱인데 모델이 곱셈을 틀린다. 대신 `SearchSpaceTrimmer`(쌍별 충돌표 +
+결정론적 슬롯 제거)가 Backend 에서 줄인다. `SearchSpaceReducer` 포트와
+`AiServiceSearchSpaceReducer` 구현체·단위 테스트는 되살릴 수 있도록 남겨 뒀지만
+**아무도 주입받지 않는다** — `OptimizationJobExecutor`·`SimulationJobWorker` 에서 의존성을
+걷어냈다. 버그가 아니라 의도이며 양쪽 주석에 이유를 남겼다.
+
+[설계](specs/2026-09-18-optimization-search-capacity.md). 아래는 이전 시점 이력이다.
+
+# 2026-09-18 이전 — S15P21A308-250 / FE-005 예정 수입·지출 관리
 
 Develop `09b1cc2c` 기반 별도 worktree에서 기존 거래 확인 안에 예정 등록·조회·수정·삭제 확인과
 TX-02 단건 제외·복원을 연결했다. TX-06~09 공개 Gateway를 추가하고 SCH-01~04는 대체 이력으로 남겼다.

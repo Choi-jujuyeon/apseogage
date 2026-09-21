@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -44,6 +45,9 @@ import java.util.function.BooleanSupplier;
  */
 public final class AutoPlacementSearch {
 
+	private static final org.slf4j.Logger log =
+			org.slf4j.LoggerFactory.getLogger(AutoPlacementSearch.class);
+
 	private AutoPlacementSearch() {
 	}
 
@@ -56,7 +60,9 @@ public final class AutoPlacementSearch {
 	 * @param baselineInput 카드 효과가 없는 순수 Twin 12개월 입력
 	 * @param latestCoveredMonth 평가 기간의 마지막 달(기준월+11)
 	 * @param policy 운영 유형 정책
-	 * @param baselineRevenue 목표선·매출 나비효과의 분모. 없으면 {@code null}
+	 * @param baselineRevenue V6 목표선·매출 나비효과의 분모. 없으면 {@code null}
+	 * @param baselineNetCashflow V7 목표선의 분모(음수 가능). 없으면 {@code null}. 잠금·
+	 *     {@code USER_SELECTED} 카드까지 반영하고 {@code AUTO_PLACED} 카드는 뺀 값이다(BE-047)
 	 * @param baselineOperatingExpense 지출 나비효과의 분모. 없으면 {@code null}
 	 * @param storeReserveWish 사업장 희망 잔액
 	 * @param tolerance 1단계 순위 기준의 허용오차. 벤치마크 전 값은 호출자가 정한다
@@ -74,6 +80,7 @@ public final class AutoPlacementSearch {
 			YearMonth latestCoveredMonth,
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
+			List<Money> baselineNetCashflow,
 			Map<YearMonth, Money> baselineOperatingExpense,
 			Money storeReserveWish,
 			BigDecimal tolerance,
@@ -168,24 +175,64 @@ public final class AutoPlacementSearch {
 		}
 	}
 
+	/**
+	 * 순위 후보를 들고 있을 최대 개수. 넘으면 밴드 기준(KEEP_RESERVE=미달 금액, MAX_REVENUE=계획
+	 * 매출)으로 가장 나쁜 것부터 버린다.
+	 *
+	 * <p><b>왜 잘라도 되나.</b> 최종 순위의 허용오차 밴드는 전체 1등에서 tolerance 이내다
+	 * ({@link LexicographicRanking}) — 즉 밴드는 항상 "밴드 기준으로 가장 좋은 쪽" 끝에 붙어 있다.
+	 * 그 기준으로 상위 N개를 들고 있으면 밴드 전체가 그 안에 들어온다. 밴드 밖 후보는 밴드 기준
+	 * 하나로만 줄 세우므로 상위 N개 안에서 이미 순서가 정해진다.
+	 *
+	 * <p><b>왜 잘라야 하나.</b> 2026-09-18 실측 — 카드 12장 × 허용월 4개를 60초 돌리면 유효 후보가
+	 * 74만 개를 넘어 두 목록에 쌓이다 {@code OutOfMemoryError} 로 죽었다. 40초에 74.6만 개를
+	 * 평가하므로 이 한계는 실제로 닿는다.
+	 *
+	 * <p>밴드 안에 이 수를 넘는 후보가 몰리면 일부가 잘려 순위가 달라질 수 있다 — 그때는
+	 * 경고 로그를 남긴다(조용히 넘어가지 않는다).
+	 */
+	static final int CANDIDATE_BUFFER_LIMIT = 10_000;
+
+	/** 버림 대상(= 가장 나쁜 것)이 머리에 오는 순서. 동점은 candidateId 로 갈라 결정론을 지킨다(NFR-002). */
+	private static final Comparator<KeepReserveCandidate> KEEP_RESERVE_WORST_FIRST =
+			Comparator.comparing(KeepReserveCandidate::shortfallTotal)
+					.thenComparing(KeepReserveCandidate::candidateId)
+					.reversed();
+
+	private static final Comparator<MaxRevenueCandidate> MAX_REVENUE_WORST_FIRST =
+			Comparator.comparing(MaxRevenueCandidate::plannedRevenueTotal)
+					.thenComparing(Comparator.comparing(MaxRevenueCandidate::candidateId).reversed());
+
+	/** 람다가 갱신할 카운터. 지역 변수는 effectively final 이라 담을 수 없다. */
+	private static final class Tally {
+		private int generated;
+		private int evaluated;
+		private int rejected;
+		private boolean searchComplete = true;
+		private boolean candidatesDropped;
+	}
+
 	public static Result run(Input input) {
 		Objects.requireNonNull(input, "input");
 		boolean keepReserve = input.policy().profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE;
 
-		int generated = 0;
-		int evaluated = 0;
-		int rejected = 0;
-		boolean searchComplete = true;
-		List<KeepReserveCandidate> keepReserveCandidates = new ArrayList<>();
-		List<MaxRevenueCandidate> maxRevenueCandidates = new ArrayList<>();
+		// 조합을 모아두지 않는다. 열거기가 하나씩 밀어주고 여기서 바로 평가한 뒤 버린다 —
+		// 살아 있는 조합은 항상 하나다. 예전에는 조합 전체를 List 로 모았고, 2026-09-18 실측에서
+		// 카드 6장 × 허용월 8개(26만 조합)가 예산 검사에 닿기도 전에 OutOfMemoryError 로 죽었다.
+		// 카운터·수집 목록은 람다가 잡을 수 있도록 홀더에 모은다.
+		Tally tally = new Tally();
+		// 유효 후보를 전부 들고 있지 않는다 — 밴드 기준 상위 CANDIDATE_BUFFER_LIMIT 개만 유지한다.
+		PriorityQueue<KeepReserveCandidate> keepReserveHeap =
+				new PriorityQueue<>(KEEP_RESERVE_WORST_FIRST);
+		PriorityQueue<MaxRevenueCandidate> maxRevenueHeap =
+				new PriorityQueue<>(MAX_REVENUE_WORST_FIRST);
 
-		for (Map<String, YearMonth> assignment : RankSumEnumerator.enumerate(input.rankedMonthsByCard())
-				.toList()) {
+		RankSumEnumerator.forEach(input.rankedMonthsByCard(), assignment -> {
 			if (input.timeBudgetExceeded().getAsBoolean()) {
-				searchComplete = false;
-				break;
+				tally.searchComplete = false;
+				return false; // 예산 소진·취소 — 열거를 즉시 멈춘다
 			}
-			generated++;
+			tally.generated++;
 
 			List<ResolvedCard> cards = new ArrayList<>(input.fixedCards());
 			for (Map.Entry<String, YearMonth> e : assignment.entrySet()) {
@@ -197,15 +244,16 @@ public final class AutoPlacementSearch {
 
 			CandidateEvaluator.CandidateResult result = CandidateEvaluator.evaluate(
 					cards, input.baselineInput(), input.latestCoveredMonth(), input.policy(),
-					input.baselineRevenue(), input.baselineOperatingExpense(), input.storeReserveWish());
+					input.baselineRevenue(), input.baselineNetCashflow(), input.baselineOperatingExpense(),
+					input.storeReserveWish());
 
 			if (!result.expansionResolved()) {
-				continue; // 계산 불가 — 생성 수엔 잡히지만 평가·순위 대상은 아니다
+				return true; // 계산 불가 — 생성 수엔 잡히지만 평가·순위 대상은 아니다
 			}
-			evaluated++;
+			tally.evaluated++;
 			if (!result.hardConstraintSatisfied()) {
-				rejected++;
-				continue;
+				tally.rejected++;
+				return true;
 			}
 
 			List<PlacementAssignment> placements = assignment.entrySet().stream()
@@ -220,16 +268,38 @@ public final class AutoPlacementSearch {
 			// 무관하게 계산되므로(PlannedRevenueCalculator 는 policy 를 받지 않는다) 실행 정책이
 			// KEEP_RESERVE 여도 baselineRevenue·baselineOperatingExpense 만 있으면 함께 수집한다.
 			if (keepReserve && result.goalEvaluable()) {
-				keepReserveCandidates.add(new KeepReserveCandidate(
+				keepReserveHeap.add(new KeepReserveCandidate(
 						id, result.shortfallTotal(), result.shortfallMonthCount(), result.minimumCashBuffer(),
 						placements));
+				if (keepReserveHeap.size() > CANDIDATE_BUFFER_LIMIT) {
+					keepReserveHeap.poll();
+					tally.candidatesDropped = true;
+				}
 			}
 			if (result.revenueResolved()) {
-				maxRevenueCandidates.add(new MaxRevenueCandidate(
+				maxRevenueHeap.add(new MaxRevenueCandidate(
 						id, result.plannedRevenueTotal(), result.plannedOperatingResult(),
 						result.minimumCashBuffer(), placements));
+				if (maxRevenueHeap.size() > CANDIDATE_BUFFER_LIMIT) {
+					maxRevenueHeap.poll();
+					tally.candidatesDropped = true;
+				}
 			}
+			return true;
+		});
+
+		List<KeepReserveCandidate> keepReserveCandidates = new ArrayList<>(keepReserveHeap);
+		List<MaxRevenueCandidate> maxRevenueCandidates = new ArrayList<>(maxRevenueHeap);
+		if (tally.candidatesDropped) {
+			log.warn("유효 후보가 버퍼({})를 넘어 밴드 기준 하위를 버렸다 — 허용오차 밴드에 이 수를 넘는 "
+					+ "후보가 몰렸다면 순위가 달라질 수 있다. keepReserve={} maxRevenue={}",
+					CANDIDATE_BUFFER_LIMIT, keepReserveCandidates.size(), maxRevenueCandidates.size());
 		}
+
+		int generated = tally.generated;
+		int evaluated = tally.evaluated;
+		int rejected = tally.rejected;
+		boolean searchComplete = tally.searchComplete;
 
 		boolean feasible = keepReserve ? !keepReserveCandidates.isEmpty() : !maxRevenueCandidates.isEmpty();
 		if (!feasible) {
@@ -290,7 +360,18 @@ public final class AutoPlacementSearch {
 				.orElse("");
 	}
 
-	/** 탐색공간 크기 {@code N = Π(카드별 허용월 수)}(FR-OPT-002/003). 잠긴 카드는 이 맵에 넣지 않는다. */
+	/**
+	 * 탐색공간 크기 {@code N = Π(카드별 허용월 수)}(FR-OPT-002/003). 잠긴 카드는 이 맵에 넣지 않는다.
+	 *
+	 * <p><b>큰 입력에서는 셀 수 없다.</b> 카드 18장이 각각 12개월이면 {@code 12¹⁸} 이라 이미
+	 * {@code long} 을 넘고, 최대 부하인 20장이면 {@code 12²⁰ ≈ 38해} 로 한계의 416배다 —
+	 * {@code ArithmeticException} 을 던진다. 조용히 음수로 감기면 "100만 이하네"로 오판해 38해
+	 * 개를 전수 탐색하려 들기 때문에 일부러 터뜨린다.
+	 *
+	 * <p>그래서 <b>"상한을 넘었나"를 묻고 싶을 뿐이라면 이 메서드를 쓰지 않는다</b> —
+	 * {@link #exceeds}가 그 질문에 오버플로 없이 답한다. 이 메서드는 실제 크기를 기록·표시해야
+	 * 하는 곳(감사 로그 등)에만 쓴다.
+	 */
 	public static long searchSpaceSize(Map<String, List<YearMonth>> rankedMonthsByCard) {
 		long n = 1;
 		for (List<YearMonth> months : rankedMonthsByCard.values()) {
@@ -299,8 +380,31 @@ public final class AutoPlacementSearch {
 		return n;
 	}
 
-	/** {@code N ≤ nTarget}이면 동기(Track A), 아니면 비동기(Track B) 접수 대상이다(CARD-06 §2). */
-	public static boolean fitsSynchronousTrack(long n, long nTarget) {
-		return n <= nTarget;
+	/**
+	 * {@code N > limit} 인가. <b>정확한 {@code N} 을 만들지 않으므로 오버플로가 없다.</b>
+	 *
+	 * <p>곱하다가 상한을 넘는 순간 멈춘다. 카드 20장 × 12개월이라도 {@code limit} 이 100만이면
+	 * 여섯 번째 카드에서 2,985,984 가 되어 결론이 나고, 나머지 14장은 곱하지 않는다 — 중간값이
+	 * 300만을 넘지 않으니 {@code long} 한계 근처에도 가지 않는다.
+	 *
+	 * <p>곱하기 전에 {@code n > limit / k} 로 미리 판정하는 것이 핵심이다. 먼저 곱하고 비교하면
+	 * 그 곱에서 넘칠 수 있다. 정수 나눗셈이라 보수적으로 동작한다 — {@code limit=100, k=3} 이면
+	 * {@code limit/k=33} 이고, {@code n=34} 는 {@code 34×3=102 > 100} 이라 맞게 걸러진다.
+	 *
+	 * @param limit 넘었는지 볼 기준({@code n-max}). 음수를 넣지 않는다
+	 */
+	public static boolean exceeds(Map<String, List<YearMonth>> rankedMonthsByCard, long limit) {
+		long n = 1;
+		for (List<YearMonth> months : rankedMonthsByCard.values()) {
+			int k = months.size();
+			if (k == 0) {
+				return false; // 놓을 데가 없는 카드가 있으면 조합은 0이다 — 어떤 상한도 넘지 않는다
+			}
+			if (n > limit / k) {
+				return true;
+			}
+			n *= k;
+		}
+		return n > limit;
 	}
 }
