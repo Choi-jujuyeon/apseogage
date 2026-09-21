@@ -138,7 +138,7 @@ public class DataSourceController {
 								: parseVerification(request.ownershipVerificationId()),
 						request.hasAuthorizationCode(),
 						request.seedVersion(),
-						idempotencyKey));
+						idempotencyKey), request.authorizationCode());
 
 		return ResponseEntity
 				.created(URI.create(ApiPaths.INTERNAL + "/data-sources/" + result.dataSourceId()))
@@ -177,7 +177,7 @@ public class DataSourceController {
 						// LOAN REAL 실연동이 없어(D-2) 교환 결과가 없다 — 그 경로는 BE-006 이
 						// 붙일 때 여기 값을 채운다.
 						null,
-						idempotencyKey));
+						idempotencyKey), body.authorizationCode());
 
 		return ReconnectResponse.of(result,
 				SourceDisplayName.of(result.type(), SourceNaming.empty()).value());

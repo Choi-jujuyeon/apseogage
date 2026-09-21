@@ -2903,3 +2903,15 @@ COMMENT ON COLUMN financial.anomaly_detection.public_id IS 'ano_ + ULID; 외부 
 COMMENT ON COLUMN financial.anomaly_detection.scope_key IS '매장 내 안정적 비식별 규칙 대상; 유형/버전/정책과 함께 유일';
 COMMENT ON COLUMN financial.anomaly_detection.payload_snapshot IS 'ANOMALY_DETECTED schemaVersion 1의 원천 수치·단위·표본·적용 규칙 동결 본문';
 COMMENT ON TABLE financial.anomaly_policy_history IS 'Financial 탐지 정책 INSERT/UPDATE의 전후 JSON 및 DB operator 기록; 다른 서비스가 직접 조회하지 않음';
+
+-- 2026-09-21 S15P21A308-233, REVIEW mirror of Financial V33.
+CREATE TABLE financial.data_source_request_receipt (
+    business_id BIGINT NOT NULL,
+    operation VARCHAR(30) NOT NULL,
+    idempotency_key VARCHAR(255) NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    data_source_public_id VARCHAR(255) NOT NULL REFERENCES financial.data_source(public_id),
+    response_json JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (business_id, operation, idempotency_key)
+);

@@ -16,7 +16,7 @@ import jakarta.validation.constraints.NotNull;
  * <h2>{@code authorizationCode} 를 보관하지 않는다</h2>
  * 계약이 <b>"비밀번호·API Key 원문 전달 금지"</b> 를 명시한다. 이 값은 대출 제공자와
  * 교환하는 순간에만 쓰고, {@link #hasAuthorizationCode()} 로 <b>존재 여부만</b> 아래
- * 계층에 넘긴다 — 값 자체가 command·로그·응답에 흘러가지 않게 한다 (NFR-008).
+ * 계층의 command에 넘긴다. 원문은 메모리에서 전체 요청 fingerprint를 계산할 때만 사용하며 저장·로그·응답에 남기지 않는다 (NFR-008).
  *
  * @param type {@code BANK_ACCOUNT} 또는 {@code LOAN}. 그 외는 아래 계층이 {@code 400} 으로 막는다
  * @param adapterMode {@code REAL} 또는 {@code MOCK}. {@code FILE} 은 이 API 가 받지 않는다

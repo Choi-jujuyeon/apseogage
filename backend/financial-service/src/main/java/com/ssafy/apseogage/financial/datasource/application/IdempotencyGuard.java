@@ -11,9 +11,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * DS-02·DS-04 의 {@code Idempotency-Key} 처리 (D-5).
+ * DS-02·DS-04 신규 요청의 Redis 선점과 결과 캐시 (D-5).
+ * 완료 응답의 정본은 {@link DataSourceReceipts}의 DB receipt이며 캐시 장애에도 재생한다.
  *
- * <h2>Redis 가 죽으면 요청을 거부한다 (Q-4 = 가, 확정)</h2>
+ * <h2>Redis 가 죽으면 신규 요청을 거부한다 (Q-4 = 가, 확정)</h2>
  * <b>통과시키지 않는다.</b> 계좌 경로는 {@code account_verification.used_at} 이 중복
  * 생성을 구조적으로 막지만, <b>{@code DS-02} + {@code LOAN} 에는 그 방어가 없다.</b>
  * {@code data_source_pos_identity_uq} 는 POS 전용이고

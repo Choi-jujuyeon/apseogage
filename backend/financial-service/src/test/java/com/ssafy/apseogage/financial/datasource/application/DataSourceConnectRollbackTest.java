@@ -148,7 +148,7 @@ class DataSourceConnectRollbackTest {
 		DataSourceConnectService.ConnectResult first = service.connect(command(key));
 		DataSourceConnectService.ConnectResult second = service.connect(command(key));
 
-		assertThat(second.dataSourceId()).isEqualTo(first.dataSourceId());
+		assertThat(second).isEqualTo(first);
 		assertThat(fixtures.countDataSources(BUSINESS)).isEqualTo(1);
 	}
 
@@ -189,6 +189,16 @@ class DataSourceConnectRollbackTest {
 				.isEqualTo(ErrorCode.DATA_SOURCE_NOT_FOUND);
 	}
 
+	@Test
+	void sameKeyWithChangedVerificationIsRejected() {
+		String key = UUID.randomUUID().toString();
+		service.connect(command(key));
+		assertThatThrownBy(() -> service.connect(new ConnectCommand(BUSINESS, USER, null,
+				SourceKind.BANK_ACCOUNT, AdapterExposure.REAL, ProviderCode.SSAFY_FINANCE,
+				"av_other", false, null, key)))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+	}
 	private static ConnectCommand command(String idempotencyKey) {
 		return new ConnectCommand(BUSINESS, USER, null, SourceKind.BANK_ACCOUNT,
 				AdapterExposure.REAL, ProviderCode.SSAFY_FINANCE, VERIFICATION_ID,
