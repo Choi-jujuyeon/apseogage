@@ -346,9 +346,51 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     await user.click(next)
     expect(screen.getByText('자료를 가져오기 전에 동의가 필요해요')).toBeInTheDocument()
 
+    // 동의는 모달 안에서만 할 수 있다.
     await user.click(screen.getByRole('button', { name: /개인정보 수집·이용 동의/ }))
+    await user.click(await screen.findByRole('button', { name: '필수 동의하기' }))
     await user.click(screen.getByRole('button', { name: '동의하고 계속하기' }))
     expect(screen.queryByText('자료를 가져오기 전에 동의가 필요해요')).not.toBeInTheDocument()
+  })
+
+  it('동의문 모달을 닫기만 하면 동의로 치지 않는다', async () => {
+    window.location.hash = 'connect-fin'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: '한 번에 불러오기' }))
+    await user.click(screen.getByRole('button', { name: /개인정보 수집·이용 동의/ }))
+
+    await user.click(await screen.findByRole('button', { name: '닫기' }))
+    expect(screen.queryByRole('heading', { name: '개인정보 수집·이용 동의' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '동의하고 계속하기' })).toBeDisabled()
+  })
+
+  it('동의문이 길면 끝까지 내려야 동의 버튼이 나온다', async () => {
+    window.location.hash = 'connect-fin'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: '한 번에 불러오기' }))
+    await user.click(screen.getByRole('button', { name: /개인정보 수집·이용 동의/ }))
+
+    const scroller = (await screen.findByText('수집하는 항목')).closest('section')!.parentElement!
+    // jsdom 은 레이아웃을 계산하지 않는다. 스크롤이 생긴 상태를 직접 만든다.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 300 })
+    scroller.scrollTo = vi.fn(({ top }: ScrollToOptions) => {
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: top })
+      fireEvent.scroll(scroller)
+    }) as never
+    fireEvent.scroll(scroller)
+
+    expect(screen.getByRole('button', { name: '아래로 내리기' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '필수 동의하기' })).not.toBeInTheDocument()
+
+    // 한 화면씩 내려간다. 바닥에 닿으면 동의 버튼으로 바뀐다.
+    await user.click(screen.getByRole('button', { name: '아래로 내리기' }))
+    expect(scroller.scrollTop).toBe(300)
+    await user.click(screen.getByRole('button', { name: '아래로 내리기' }))
+    await user.click(screen.getByRole('button', { name: '아래로 내리기' }))
+    expect(await screen.findByRole('button', { name: '필수 동의하기' })).toBeInTheDocument()
   })
 
   it('동의문은 교육용 금융망 출처와 조회 전용 범위를 밝힌다', async () => {
@@ -356,9 +398,12 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const user = userEvent.setup()
     render(<PrototypeV7App />)
     await user.click(screen.getByRole('button', { name: '한 번에 불러오기' }))
+    await user.click(screen.getByRole('button', { name: /개인정보 수집·이용 동의/ }))
 
-    expect(screen.getByText('SSAFY 금융망 (교육용)')).toBeInTheDocument()
-    expect(screen.getByText('조회 전용 · 송금·출금 권한 없음')).toBeInTheDocument()
+    // 요약표에도 같은 출처가 있으므로, 모달에만 있는 문장으로 확인한다.
+    expect(await screen.findByText(/실제 금융기관이 아니며/)).toBeInTheDocument()
+    expect(screen.getByText(/앞서가게는 송금·출금·결제 권한을 갖지 않으며/)).toBeInTheDocument()
+    expect(screen.getByText(/동의하지 않을 수 있습니다/)).toBeInTheDocument()
     // 마이데이터 사업자 문구를 빌려 쓰지 않는다 — 우리가 하지 않는 일이다.
     expect(screen.queryByText(/마이데이터|한국신용정보원|251개 기관/)).not.toBeInTheDocument()
   })

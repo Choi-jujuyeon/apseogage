@@ -1349,6 +1349,39 @@ const LFASSET = A;
     { issuer: '삼성카드', name: 'taptap O', no: '****1088', acct: '카카오뱅크 ****7702', day: '금요일', on: false }
   ];
 
+  /*
+    동의문 전문. 실제 마이데이터 사업자가 아니라 SSAFY 교육용 금융망에서 가져오므로,
+    보내는 곳·항목·목적·기간을 우리가 실제로 하는 것으로만 적는다.
+    다른 서비스의 동의문 문구를 옮겨 적지 않는다 — 하지 않는 일을 했다고 적는 것이 된다.
+  */
+  const CONSENT_SECTIONS = [
+    ['정보를 보내는 곳', [
+      'SSAFY 금융망 (교육용). 실제 금융기관이 아니며, 교육용으로 만들어진 계좌와 카드의 자료를 줍니다.',
+    ]],
+    ['정보를 받는 곳', ['앞서가게']],
+    ['수집·이용 목적', [
+      '가게에 들어오고 나가는 돈을 월별로 정리하고, 앞으로의 현금흐름과 사업 계획을 계산하는 데 씁니다.',
+      '광고나 마케팅에는 쓰지 않습니다.',
+    ]],
+    ['수집하는 항목', [
+      '계좌 — 계좌 목록, 예금주명, 잔액, 입출금 내역(일시·금액·적요·거래 상대)',
+      '카드 — 보유 카드 목록, 카드 이용내역(일시·금액·가맹점), 결제 예정 금액과 출금일',
+      '계좌번호와 카드번호는 가린 형태로만 화면과 기록에 남깁니다.',
+    ]],
+    ['보유·이용 기간', [
+      '연결을 해제하거나 회원을 탈퇴하면 수집한 자료를 지웁니다.',
+      '연결이 유지되는 동안에는 과거 분석을 다시 볼 수 있도록 보관합니다.',
+    ]],
+    ['이용 범위', [
+      '조회만 합니다. 앞서가게는 송금·출금·결제 권한을 갖지 않으며, 그런 기능을 제공하지 않습니다.',
+      'AI 설명을 만들 때도 계좌번호나 거래 원문을 외부로 보내지 않습니다.',
+    ]],
+    ['동의하지 않을 권리', [
+      '동의하지 않을 수 있습니다. 다만 동의하지 않으면 계좌와 카드를 불러올 수 없어, 현금흐름 분석과 계획 계산을 이용할 수 없습니다.',
+      '동의한 뒤에도 마이페이지에서 언제든 연결을 해제할 수 있습니다.',
+    ]],
+  ];
+
   const CONNECT_STEPS = [
     {
       key: 'code', group: 'POS', q: '토스 POS 연결 방법을 확인해 보세요',
@@ -1418,6 +1451,7 @@ const LFASSET = A;
     const [fetching, setFetching] = React.useState(false);
     /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
     const [consented, setConsented] = React.useState(false);
+    const [consentOpen, setConsentOpen] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
@@ -1745,6 +1779,45 @@ const LFASSET = A;
       </div>
     );
 
+    /*
+      동의문 모달. 끝까지 읽기 전에는 동의 버튼을 주지 않는다 — 한 번에 내려주는 버튼이
+      그 읽기를 대신한다. 내용이 짧아 스크롤이 없으면 처음부터 바닥이므로 바로 동의할 수 있다.
+      닫기 버튼은 DS.Modal 이 이미 갖고 있다. 여기서 또 만들지 않는다.
+    */
+    const ConsentModal = ({ onAgree, onClose }) => {
+      const bodyRef = React.useRef(null);
+      const [atBottom, setAtBottom] = React.useState(false);
+      const check = React.useCallback(() => {
+        const el = bodyRef.current;
+        if (el) setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+      }, []);
+      React.useEffect(check, [check]);
+      return (
+        <DS.Modal width={520} title="개인정보 수집·이용 동의" onClose={onClose} footer={
+          atBottom
+            ? <button type="button" style={authPrimary(false)} onClick={onAgree}>필수 동의하기</button>
+            : <button type="button" style={authPrimary(false)} onClick={() => {
+                const el = bodyRef.current;
+                if (el) el.scrollTo({ top: el.scrollTop + el.clientHeight, behavior: 'smooth' });
+              }}>아래로 내리기</button>
+        }>
+          <div ref={bodyRef} onScroll={check} style={{
+            maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 18,
+            font: 'var(--fw-regular) 13px/1.7 var(--font-ui)', color: 'var(--text-body)'
+          }}>
+            {CONSENT_SECTIONS.map(([title, rows]) => (
+              <section key={title} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <h3 style={{ margin: 0, font: 'var(--fw-bold) 14px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>{title}</h3>
+                {rows.map(row => (
+                  <p key={row} style={{ margin: 0, wordBreak: 'keep-all' }}>{row}</p>
+                ))}
+              </section>
+            ))}
+          </div>
+        </DS.Modal>
+      );
+    };
+
     const checkBox = on => (
       <span style={{
         width: 18, height: 18, flex: '0 0 auto', borderRadius: 3,
@@ -1997,15 +2070,18 @@ const LFASSET = A;
                       </span>
                     ))}
                   </div>
-                  <button type="button" onClick={() => setConsented(v => !v)} aria-pressed={consented} style={{
+                  <button type="button" onClick={() => consented ? setConsented(false) : setConsentOpen(true)} aria-pressed={consented} style={{
                     all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
                     display: 'flex', alignItems: 'center', gap: 12, padding: '18px 2px',
                     borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)',
                     opacity: consented ? 1 : 0.55, transition: 'opacity .16s'
                   }}>
                     {checkBox(consented)}
-                    <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>
+                    <span style={{ flex: 1, font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>
                       [필수] 개인정보 수집·이용 동의
+                    </span>
+                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>
+                      {consented ? '동의함' : '전문 보기 ›'}
                     </span>
                   </button>
                   {consented ? null : (
@@ -2013,6 +2089,12 @@ const LFASSET = A;
                       동의해야 계좌와 카드를 불러올 수 있어요.
                     </span>
                   )}
+                  {consentOpen ? (
+                    <ConsentModal
+                      onAgree={() => { setConsented(true); setConsentOpen(false); }}
+                      onClose={() => setConsentOpen(false)}
+                    />
+                  ) : null}
                 </div>
               ) : null}
 
