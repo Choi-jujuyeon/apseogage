@@ -95,3 +95,30 @@ it('does not reuse one user held-card history for another authenticated user', a
   expect(fetcher).toHaveBeenCalledTimes(4)
   useSession.getState().clear()
 })
+
+/**
+ * 서버가 null 필드를 통째로 빼고 보낸다 (default-property-inclusion: non_null).
+ * 키를 필수로 보면 200 으로 잘 받은 카드 목록이 "불러오지 못했어요" 가 된다 (S15P21A308-473).
+ */
+it('아직 연결되지 않은 카드처럼 null 필드가 빠진 응답도 읽는다', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    cards: [{
+      selectionToken: 'u3iEXPN5susOoMdEOnTCdMbZbgtyoKIwsUI18', expiresAt: '2026-09-21T02:13:22Z',
+      issuerName: 'KB국민카드', cardName: 'SSAFY 스마일카드', numberMasked: '************5987', withdrawalWeekday: 2,
+    }],
+    provenance: 'EDUCATIONAL_PROVIDER',
+  })))
+  const result = await heldCardApi.candidates('biz_1', new AbortController().signal)
+  expect(result.cards).toHaveLength(1)
+  expect(result.cards[0]?.connectedSourceId ?? null).toBeNull()
+})
+
+it('청구·거래 내역도 null 필드가 빠진 응답을 읽는다', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    dataSourceId: 'ds_1', page: 0, size: 20, totalElements: 1,
+    provenance: 'EDUCATIONAL_PROVIDER', coverageStatus: 'UNKNOWN', analysisApplied: false,
+    items: [{ transactionId: 'tx_1', date: '2026-09-20', time: '120000', amount: 1200, status: 'APPROVED', billed: false, paymentStatus: 'UNBILLED' }],
+  })))
+  const page = await heldCardApi.transactions('biz_1', 'ds_1', new AbortController().signal)
+  expect(page.items[0]?.merchantName ?? null).toBeNull()
+})

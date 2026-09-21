@@ -166,20 +166,12 @@ export function projectJob(job: TwinJob, scope: JobScope): JobSnapshot {
     failureReason: job.status === 'FAILED' ? 'UNAVAILABLE' : null,
     result:
       job.status === 'SUCCEEDED' ? { kind: 'TWIN', id: String(job.resultRef!.twinVersion) } : null,
-    steps: [
-      '주문·결제 자료',
-      '계좌 거래 자료',
-      '카드 결제 자료',
-      '거래 대사',
-      '거래 분류',
-      '반복 흐름',
-    ].map((title, i) => ({
-      id: String(i),
-      title,
-      caption: '이번 분석은 이미 저장된 자료를 사용해요. 개별 수집 단계 상태는 제공되지 않아요.',
-      status: null,
-      count: null,
-    })),
+    /*
+      단계별 상태가 없다. TWIN_BUILD Job 이 주는 것은 stage 와 progressPercent 뿐이다
+      (TwinBuildController). 예전에는 여기서 여섯 줄을 지어내고 status 를 null 로 박았는데,
+      그러면 분석이 끝난 뒤에도 여섯 줄이 영영 "확인 전" 으로 남아 무엇도 알려주지 않는다.
+    */
+    steps: [],
   }
 }
 export const twinJobAdapter: JobAdapter = {

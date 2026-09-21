@@ -34,3 +34,26 @@
 
 /* 수집만 남은 상태에서 "무엇을 가져오는지" 한 줄 */
 .summary { margin: 0; padding: 18px 16px; border-radius: 12px; background: var(--surface-sunken); font: var(--fw-regular) 14px/1.6 var(--font-ui); color: var(--text-body); }
+
+/* 기다리는 동안 덮는 화면 — 누를 것을 같이 보여주지 않는다. */
+.waitScrim {
+  position: fixed; inset: 0; z-index: 100; padding: 24px;
+  background: var(--scrim);
+  display: flex; align-items: center; justify-content: center;
+}
+.waitCard {
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+  min-width: 240px; padding: 36px 44px;
+  background: var(--white); border-radius: var(--radius-xl); box-shadow: var(--shadow-modal);
+  animation: waitRise var(--dur) var(--ease);
+}
+.spinner {
+  width: 32px; height: 32px; border-radius: 50%;
+  border: 3px solid var(--line); border-top-color: var(--brand);
+  animation: waitSpin .7s linear infinite;
+}
+.waitLabel { font: var(--fw-bold) 15px/1.5 var(--font-ui); color: var(--text-title); text-align: center; }
+
+/* 전역 키프레임을 모듈에서 부르면 이름이 해시로 바뀌어 가리킬 것이 없어진다 — 여기서 정의한다. */
+@keyframes waitSpin { to { transform: rotate(360deg); } }
+@keyframes waitRise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
