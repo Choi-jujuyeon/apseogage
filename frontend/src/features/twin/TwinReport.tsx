@@ -134,9 +134,12 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
   const calculation = state.data?.baseline.calculation
   const pending = calculation?.status === 'PENDING' || calculation?.status === 'RUNNING'
   return (
-    <div className={styles.section}>
+    <div className={styles.calculationTools}>
       {state.data && (
         <>
+          <FrozenProvenance state={state} />
+          <details className={styles.calculationDetails}>
+            <summary>계산 상태·자료 범위</summary>
           <p role="status" className={styles.note}>
             {state.calculationReconciling
               ? '계산 결과 확인 중'
@@ -148,7 +151,6 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
                     ? '계산 준비 완료'
                     : '자료·가정 확인 필요'}
           </p>
-          <FrozenProvenance state={state} />
           <p className={styles.note}>
             월별 입력 {state.data.baseline.readiness?.monthly ? '준비됨' : '확인 필요'} · 일별 입력{' '}
             {state.data.baseline.readiness?.daily ? '준비됨' : '확인 필요'} · 관측 품질{' '}
@@ -164,6 +166,7 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
               ))}
             </details>
           )}
+          </details>
           {state.delayed && (
             <p role="status" className={styles.note}>
               계산이 지연되고 있어요. 실패로 확정되지 않았어요.{' '}

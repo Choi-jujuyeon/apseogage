@@ -484,3 +484,9 @@
     font-size: 20px;
   }
 }
+
+/* Existing report layout stays primary; operational detail is opt-in. */
+.calculationTools { display: flex; align-items: flex-start; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.calculationDetails { color: var(--text-muted); font: var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui); }
+.calculationDetails > summary { cursor: pointer; padding: 10px 0; }
+.calculationTools:empty { display: none; }
