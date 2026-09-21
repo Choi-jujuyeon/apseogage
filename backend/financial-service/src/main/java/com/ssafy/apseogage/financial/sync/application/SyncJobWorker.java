@@ -11,6 +11,7 @@ import com.ssafy.apseogage.financial.integration.domain.AccountRef;
 import com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort;
 import com.ssafy.apseogage.financial.integration.domain.IntegrationException;
 import com.ssafy.apseogage.financial.integration.domain.NormalizedAccount;
+import com.ssafy.apseogage.financial.integration.domain.NormalizedLoanAccount;
 import com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
@@ -320,21 +321,28 @@ public class SyncJobWorker {
 		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
 
 		Instant fetchedAt = clock.instant();
-		LoanAccountCollector.Result result;
+		List<NormalizedLoanAccount> provided;
 		try {
-			result = loanCollector.collect(job.businessId(), job.dataSourceId(), port, credential,
-					fetchedAt, fetchedAt);
+			provided = port.fetchLoanAccounts(job.businessId(), credential);
 		} catch (IntegrationException e) {
 			handleTotalFailure(job, workerId, SliceFailure.of(e.type()), null);
 			return;
 		}
 
 		Instant now = clock.instant();
-		String json = serializeLoan(result);
 		int updated = transaction.execute(status -> {
+			// Lock/check the current attempt before publishing any snapshot rows.
+			if (jobs.heartbeat(job.publicId(), workerId, job.attemptNo(),
+					now.plus(properties.leaseDuration()), now) == 0) return 0;
+			LoanAccountCollector.Result result = loanCollector.collect(
+					job.businessId(), job.dataSourceId(), provided, fetchedAt, now);
+			String json = serializeLoan(result);
 			int completed = jobs.completeSuccess(job.publicId(), workerId, job.attemptNo(), json,
 					result.fetched(), result.upserted(), result.unchanged(), 0, now);
-			if (completed == 0) return 0;
+			if (completed == 0) {
+				status.setRollbackOnly();
+				return 0;
+			}
 			dataSourceCollection.recordLoanCollection(job.businessId(), job.dataSourceId(), now);
 			return completed;
 		});

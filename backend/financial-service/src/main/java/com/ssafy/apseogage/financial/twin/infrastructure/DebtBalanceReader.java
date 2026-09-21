@@ -78,6 +78,7 @@ public class DebtBalanceReader {
 			  FROM financial.loan_account l
 			  JOIN financial.data_source d ON d.data_source_id = l.data_source_id
 			 WHERE l.business_id = :businessId
+			   AND l.is_current
 			   AND d.connection_status <> 'DISCONNECTED'
 			 ORDER BY l.loan_account_id
 			""";

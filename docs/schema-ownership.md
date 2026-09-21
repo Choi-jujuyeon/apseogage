@@ -173,7 +173,7 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.twin_build_job` | 27 |
 | `financial.twin_approved_assumption` | 5 |
 | `financial.twin_assumption_request` | 6 |
-| `financial.data_source` | 24 |
+| `financial.data_source` | 25 |
 | `financial.provider_business_identity` | 3 |
 | `financial.held_card_selection` | 10 |
 | `financial.held_card_link` | 15 |
@@ -196,7 +196,7 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.diagnostic_snapshot` | 27 |
 | `financial.financial_account` | 17 |
 | `financial.recurring_pattern` | 15 |
-| `financial.loan_account` | 19 |
+| `financial.loan_account` | 20 |
 | `financial.import_file` | 26 |
 | `financial.delivery_statement_row` | 14 |
 | `financial.external_credential` | 15 |
@@ -306,3 +306,6 @@ SSAFY userKey는 Financial 소유 Redis에 사업장 공개 ID별로 1시간 캐
 ## 2026-09-18 · 보유 카드 저장 (REVIEW)
 
 Financial V28은 held_card_selection/link/transaction/bill/evidence_revision/request_receipt 여섯 테이블을 추가한다. 현재 ERD 집계는 Financial45개·전체96개다. 전체 Financial migration의 CREATE TABLE 누적은49개(히스토리 제외)이며 ERD와 기존 차이를 합치지 않는다. FK는 financial 안에서만 참조한다. 원문 PAN/CVC/userKey는 저장하지 않으며 후보 원문은 SHA256으로만 저장한다. source_record의 namespaced 외부 키는 원본 식별이고 revision의 projection_hash는 허용된 투영 필드의 SHA256이다. 제공자 원문 해시가 아니다. 실제 PostgreSQL migration 검증은 Docker Desktop 시작 실패로 보류되었고 공유 DB에 적용하지 않았다.
+
+2026-09-21 BE-006 V34: Financial 소유 data_source.loan_snapshot_fetched_at과 loan_account.is_current로
+성공 전체 목록의 현재성을 관리한다. 누락 대출 이력·과거 Twin은 보존하며 테이블·소유권·FK는 바뀌지 않는다.

@@ -302,6 +302,10 @@ V14의 고정 `source_type`과 V17의 고정 `reconciliation_status`만 예정 �
 
 `rateType`·`remainingMonths`·`prepaymentFeeRate`는 **내지 않는다.** `NormalizedLoanAccount`에 필드 자체가 없어 제공자가 주지 않는다.
 
+현재 대출 수집은 성공한 전체 목록에 포함된 행만 새 Twin의 부채 합계·debtSchedule에 고정한다.
+정상 0건은 0원이며 누락 대출의 원본 행과 과거 동결 Snapshot은 보존한다. 수집 실패나 오래된 응답은
+마지막 성공 목록을 변경하지 않는다. 공개·내부 응답 필드는 추가하지 않는다.
+
 **원금·이자 분리를 내지 않는다.** 상환 방식별 상각 규칙이 계약에 없고 `repaymentType`이 enum이 아닌 자유 문자열(대출은 `null`, 마이너스통장은 제공자 원문, Seed는 `"원리금균등"`)이라 방식별로 나눌 근거가 없다. 반올림 규칙도 정해진 것이 없다 — Seed 골든의 `calculation-notes.md`에 있는 식은 INF-003의 모델이지 제품 규칙이 아니다. **12개월 전개의 소유자는 `monthlyBaseline`을 만드는 BE-020**이다 (`OQ-031`로 Financial 소유 확정). 다만 현재 구현은 상환 방식·지급 일정 완전성이 없는 값을 임의 전개하지 않는다. 부채 조건 제공과 12개월 현금 예상 완성은 다르다.
 
 **버전에 고정된다.** `financial_twin_version.debt_snapshot`(V16)을 읽고 현재 `loan_account`를 다시 읽지 않는다 (FR-TWIN-004). V14의 `account_balance_snapshot`이 현금의 구성 내역을 얼리는 것과 대칭이다.
