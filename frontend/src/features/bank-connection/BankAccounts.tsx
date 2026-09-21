@@ -64,12 +64,42 @@ function failure(error: unknown): string {
  * 기다리는 동안은 화면 하나만 남긴다. 진행 중인데 아래에 누를 것이 같이 보이면 무엇을
  * 기다리는 중인지, 눌러도 되는지가 흐려진다. 조상 transform 에 갇히지 않게 body 로 내보낸다.
  */
-export function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
+/** 기다림의 세 구간. 사용자가 한 번 누른 일이 여기까지 이어진다. */
+const PHASES = [
+  { key: 'account', label: '계좌 확인' },
+  { key: 'sync', label: '거래내역' },
+  { key: 'card', label: '카드' },
+] as const
+export type WaitPhase = (typeof PHASES)[number]['key']
+
+/** 통장으로 빨려 들어가는 자료 세 장. 각기 다른 깊이와 지연으로 떨어진다. */
+const CHIPS = [
+  { x: '-46px', r: '-16deg', band: 'var(--ink-900)', delay: '0s' },
+  { x: '38px', r: '13deg', band: 'var(--brand)', delay: '.45s' },
+  { x: '-8px', r: '6deg', band: 'var(--line-strong)', delay: '.9s' },
+]
+
+export function Waiting({ label, phase, onLeave }: { label: string; phase?: WaitPhase; onLeave?: () => void }) {
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>
-        <span className={styles.spinner} aria-hidden="true" />
+        {/* 모션은 장식이라 읽어 주지 않는다 — 무엇을 하는지는 아래 문구가 말한다. */}
+        <span className={styles.stage} aria-hidden="true">
+          <span className={styles.vault}>
+            {CHIPS.map(c => (
+              <span key={c.delay} className={styles.chip} style={{ '--chip-x': c.x, '--chip-r': c.r, '--chip-band': c.band, '--chip-delay': c.delay } as React.CSSProperties} />
+            ))}
+          </span>
+        </span>
         <span className={styles.waitLabel}>{label}</span>
+        {phase ? (
+          <span className={styles.phases}>
+            {PHASES.map((p, i) => {
+              const now = PHASES.findIndex(x => x.key === phase)
+              return <span key={p.key} className={[styles.phase, i === now ? styles.phaseNow : '', i < now ? styles.phaseDone : ''].filter(Boolean).join(' ')}>{p.label}</span>
+            })}
+          </span>
+        ) : null}
         {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
         {onLeave ? <>
           <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>
@@ -447,6 +477,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     {partialNotice ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
     {waiting ? <Waiting
       label={collecting ? '거래내역을 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
+      phase={collecting ? 'sync' : 'account'}
       onLeave={slow && collecting ? handOff : undefined} /> : null}
   </div>
 }

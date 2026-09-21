@@ -196,6 +196,23 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
 })
 
 
+it('기다리는 동안 세 구간 중 지금 어디인지 보여준다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return new Promise<Response>(() => {})   // 확인이 끝나지 않게 붙들어 둔다
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+
+  // 스피너만 도는 대신 어느 구간인지 읽을 수 있어야 한다.
+  expect(await screen.findByText('계좌 정보를 확인하고 있어요')).toBeInTheDocument()
+  expect(screen.getByText('계좌 확인')).toBeInTheDocument()
+  expect(screen.getByText('거래내역')).toBeInTheDocument()
+  expect(screen.getByText('카드')).toBeInTheDocument()
+})
+
 it('fills the code on focus when the server read it from the deposit', async () => {
   fetcher.mockImplementation(async (url: string) => {
     if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })

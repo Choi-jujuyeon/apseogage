@@ -2168,7 +2168,7 @@ const LFASSET = A;
                 마이페이지(manage)는 이미 모달 안이라 덮개를 겹치지 않는다.
               */}
               {live && cardBusy && !manage && (cur.acctPick || cur.cardPick)
-                ? <Waiting label="카드 거래를 가져오고 있어요" /> : null}
+                ? <Waiting label="카드 거래를 가져오고 있어요" phase="card" /> : null}
               {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 /*
