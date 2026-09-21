@@ -59,6 +59,7 @@ it('retains one create key through uncertain retry and requires confirmed discar
         return Response.json({ scenarioId: 'scn_1' })
       }
       if (init?.method === 'DELETE') {
+        expect(new Headers(init.headers).get('If-Match')).toBe('"1"')
         deleted = true
         return new Response(null, { status: 204 })
       }
@@ -86,4 +87,45 @@ it('retains one create key through uncertain retry and requires confirmed discar
     await result.current.discard(true)
   })
   expect(deleted).toBe(true)
+})
+
+it('preserves a plan saved by another tab and reloads the draft after discard conflicts', async () => {
+  let savedInOtherTab = false
+  let deleted = false
+  let creates = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        creates++
+        throw Error('must not create after conflict')
+      }
+      if (init?.method === 'DELETE') {
+        if (new Headers(init.headers).get('If-Match') !== '"1"') {
+          deleted = true
+          return new Response(null, { status: 204 })
+        }
+        return Response.json(
+          { code: 'VERSION_CONFLICT', message: 'changed', requestId: 'req_1' },
+          { status: 409 },
+        )
+      }
+      return String(input).includes('?')
+        ? Response.json({
+            content: savedInOtherTab ? [] : [{ scenarioId: 'scn_1' }],
+            page: { totalElements: savedInOtherTab ? 0 : 1, totalPages: savedInOtherTab ? 0 : 1 },
+          })
+        : Response.json(draft, { headers: { ETag: '"1"' } })
+    }),
+  )
+  const { result } = renderHook(() => useLiveScenario(scope, 3, true), { wrapper: wrapper() })
+  await waitFor(() => expect(result.current.draft?.scenarioId).toBe('scn_1'))
+  savedInOtherTab = true
+  await act(async () => {
+    expect(await result.current.discard(true)).toBe(false)
+  })
+  await waitFor(() => expect(result.current.draft).toBeUndefined())
+  expect(deleted).toBe(false)
+  expect(creates).toBe(0)
+  expect(result.current.error).toBeTruthy()
 })
