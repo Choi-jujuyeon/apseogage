@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render as renderUI, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderUI, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -396,24 +396,64 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.getByText('qa.csv')).toBeInTheDocument()
   })
 
-  it('does not present the sample merchant as connected in live mode', async () => {
-    window.location.hash = 'connect-toss'
+  /*
+    POS 단계는 한 칸이다. 확인할 것은 "고른 매장을 연결된 것처럼 보여주지 않는다" 와
+    "이 버튼은 저장이 아니라 계좌 단계로 넘어간다" 두 가지다.
+  */
+  it('does not present the sample merchant as connected, and the step button only moves on', async () => {
+    window.location.hash = 'connect'
     render(<PrototypeV7App />)
     expect(screen.queryByText('망원동 커피클럽')).not.toBeInTheDocument()
-    expect(screen.getByText('외부 POS는 아직 연결되지 않았어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '이 매장으로 시작하기' })).not.toBeInTheDocument()
+    expect(screen.queryByText('연결된 매장을 확인해주세요')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '계좌 연결로 계속하기' }))
+    expect(screen.getByText('가게에서 쓰는 계좌와 카드를 골라볼까요?')).toBeInTheDocument()
     expect(screen.queryByText(/망원동 커피클럽/)).not.toBeInTheDocument()
   })
 
-  it('asks for explicit valid fixture metadata before selecting a POS test file', async () => {
+  it('POS 단계는 한 칸이고 테스트 자료 선언 입력을 요구하지 않는다', async () => {
     window.location.hash = 'connect'
-    render(<PrototypeV7App />)
     const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    const posGroup = screen.getByText('POS 연결').parentElement!
+    expect(within(posGroup).getByText('0/1')).toBeInTheDocument()
+    expect(screen.queryByText('카드 단말기')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
-    await user.click(screen.getByRole('checkbox', { name: /생성한 테스트 자료/ }))
-    expect(screen.getByText(/64자리 소문자 SHA-256/)).toBeInTheDocument()
-    expect(screen.getByLabelText('자료 버전')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /생성한 테스트 자료/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/64자리 소문자 SHA-256/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('자료 버전')).not.toBeInTheDocument()
+  })
+
+  /*
+    막힌 이유를 모달 위에 모달로 세우면 뒤엣것이 가려지고 닫기가 두 개가 된다.
+    모달 안에서는 같은 문구가 경고 줄로 남아 있어야 저장 버튼이 왜 회색인지 읽힌다.
+  */
+  it('모달 안에서는 저장 불가 사유를 모달로 겹치지 않고 그 자리에 세운다', async () => {
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    expect(screen.getAllByRole('button', { name: '닫기' })).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: '아직 파일을 저장할 수 없어요' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/로그인|매장/)
+    expect(screen.getByRole('button', { name: '매장 다시 확인' })).toBeInTheDocument()
+  })
+
+  it('고른 파일은 점선 상자 안에 들어가고 바꾸기·삭제로 고칠 수 있다', async () => {
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
+    const input = screen.getByLabelText('POS 표준 CSV 파일 선택')
+    await user.upload(input, new File(['rows'], 'pos.csv', { type: 'text/csv' }))
+    const row = await screen.findByText('pos.csv')
+    // 안내 문구와 같은 상자에 들어 있어야 한다 — 상자 밖 별도 목록이 아니다.
+    const box = screen.getByText('POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB').closest('div')!.parentElement!
+    expect(box).toContainElement(row)
+    expect(screen.getByRole('button', { name: 'pos.csv 파일 바꾸기' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'pos.csv 삭제' }))
+    expect(screen.queryByText('pos.csv')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '올린 파일 저장하기' })).not.toBeInTheDocument()
   })
 
   it('저장 전 검증에서 알 수 없는 열과 중복 후보를 실제 행에 보여준다', async () => {
@@ -435,7 +475,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     render(<PrototypeV7App />)
     await user.click(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' }))
     await user.upload(screen.getByLabelText('POS 표준 CSV 파일 선택'), new File(['rows'], 'pos.csv', { type: 'text/csv' }))
-    const submit = screen.getByRole('button', { name: /POS 파일 확인하고 저장하기/ })
+    const submit = screen.getByRole('button', { name: /올린 파일 저장하기/ })
     await waitFor(() => expect(submit).toBeEnabled())
     await user.click(submit)
     expect(await screen.findByText('알 수 없는 열: memo · manager')).toBeInTheDocument()
