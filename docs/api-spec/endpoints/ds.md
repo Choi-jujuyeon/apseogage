@@ -1,3 +1,8 @@
+> 2026-09-21 S15P21A308-233 사용자 승인 결함 수정: DS-02·04는 연결 변경/소유 확인 소비와
+> 최초 응답 receipt를 같은 Financial DB 트랜잭션에 저장한다. 같은 사업장·operation·키의
+> 동일 요청은 Redis 장애에도 최초 마스킹 응답을 재생하며, 다른 본문·사용자·대상은
+> `409 IDEMPOTENCY_KEY_REUSED`다. 새 요청의 Redis 선점 실패는 여전히 503이다.
+> 기존 Redis-only 키는 본문 동일성 검증이 불가능하여 409로 거절한다. V33 배포는 별도다.
 # 데이터 소스 API
 
 > ID 접두사: `DS` · 등록 8건 · 기준 버전: v1.5
@@ -312,11 +317,11 @@ POST /api/v1/businesses/{businessId}/data-sources
 
 ---
 
-### 3. Response — 200 OK (중복 요청)
+### 3. Response — 201 Created (동일 요청 재생)
 
 동일 `Idempotency-Key`로 다시 요청하면 **새 자원을 만들지 않고 기존 것을 반환**한다 ([API 공통 규약](../common.md#9-비동기-처리-202--job-폴링)).
 
-Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 상태다.
+S15P21A308-233 결함 수정은 기존 Controller의 `201` 동작을 유지하며 최초 성공 결과를 재생한다. 마스킹 계좌번호·생성 시각도 최초 값이다. 현재 연결 상태는 `DS-03`으로 조회한다. 이 정렬은 공개 DTO를 추가하거나 REVIEW를 READY로 승격하지 않는다.
 
 ---
 
@@ -325,6 +330,8 @@ Body 구조는 `201 Created`과 같다. 상태 값만 조회 시점의 실제 �
 | status | response content |
 | --- | --- |
 | 201 | 연결 성공 · `Location` 헤더 포함 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키의 다른 본문·사용자·대상 또는 비교 근거 없는 이전 Redis-only 키 |
+| 503 | `SERVICE_UNAVAILABLE` · 신규 요청의 Redis 선점 불가. 완료 DB receipt 재생에는 Redis가 필요하지 않음 |
 | 400 | `VALIDATION_ERROR` · 미지원 provider |
 | 401 | `EXTERNAL_AUTH_FAILED` · 인가 코드 만료 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` · 이미 연결에 사용한 검증 ID |
@@ -625,6 +632,8 @@ POST /api/v1/businesses/{businessId}/data-sources/{dataSourceId}/reconnect
 | status | response content |
 | --- | --- |
 | 200 | 재연결 완료 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` · 같은 키의 다른 본문·사용자·대상 또는 비교 근거 없는 이전 Redis-only 키 |
+| 503 | `SERVICE_UNAVAILABLE` · 신규 요청의 Redis 선점 불가. 완료 DB receipt 재생에는 Redis가 필요하지 않음 |
 | 401 | `EXTERNAL_AUTH_FAILED` |
 | 404 | `DATA_SOURCE_NOT_FOUND` · 소스 또는 소유 확인 ID가 없거나 타 사업장·사용자 자원 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` · 소유 확인 ID 재사용 / `DATA_SOURCE_NOT_RECONNECTABLE` · 상태·유형·adapterMode·provider·외부 자원 불일치 / `POS_RECONNECT_REQUIRES_CONFIRMATION` · POS는 새 사업장 확인 흐름 필요 |

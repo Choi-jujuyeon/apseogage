@@ -1,3 +1,7 @@
+2026-09-21 S15P21A308-233: Financial V33 `data_source_request_receipt`는 사업장/operation/키,
+전체 요청 fingerprint와 마스킹된 최초 응답을 저장한다. Financial만 읽고 쓰며 원문 credential은
+저장하지 않는다. 연결 변경/소유 확인 소비와 원자적이다. ERD에 1개 테이블을 추가하여
+Financial 49개, 전체 100개다. 실제 Flyway V33 적용 테이블은 52개로 REVIEW ERD 집계와 구분한다. 이전 날짜별 집계는 당시 기록이며 운영 DB 적용 증거는 아니다.
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
 2026-09-19 S15P21A308-290 사용자 승인: Financial V32는 anomaly_detection에 public_id/scope_key/
@@ -34,7 +38,7 @@ held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이
 > 아래 ERD 집계에 새 테이블 1개를 포함한다. Financial 실제 migration은 V3의 반복 확인 저장 2개를 포함해 33개다. 공유/운영 DB 적용은 별도다.
 > 소유 서비스·프로파일·DB 계정·고정 아키텍처에는 변경이 없다.
 
-[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 99개다. 기존98개에 Financial V32의 anomaly_policy_history 1개를 반영했다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
+[검토용 ERD](ERD.sql)의 스키마별 CREATE TABLE 기준 물리 테이블은 100개다. 기존99개에 Financial V33의 data_source_request_receipt 1개를 반영했다. OUTBOX_EVENT·PROCESSED_EVENT는 네 소유 서비스에 각각 배치한다. 이 수는 아래 ERD 배분이며 서비스별 Flyway 적용 테이블 수와 구분한다.
 
 > 2026-09-17 BE-017 리뷰 보완: Financial V25에 `reconciliation_request_receipt`를 추가한다.
 > 사업장·사용자·키 범위로 SET-03 요청과 결과를 같은 트랜잭션에 기록한다.
@@ -48,7 +52,7 @@ held_card_evidence_revision의 opaque evidence_public_id를 추가한다. 테이
 | 스키마 | 소유 서비스 | 물리 테이블 |
 | --- | --- | --- |
 | core | **Auth Service** | 13 |
-| financial | Financial Service | 48 |
+| financial | Financial Service | 49 |
 | simulation | **Simulation Service** | 28 |
 | notification | Notification Service | 10 |
 

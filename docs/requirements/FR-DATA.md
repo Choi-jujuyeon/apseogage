@@ -1,3 +1,8 @@
+> 2026-09-21 S15P21A308-233 사용자 승인 결함 수정: DS-02·04는 연결 변경/소유 확인 소비와
+> 최초 응답 receipt를 같은 Financial DB 트랜잭션에 저장한다. 같은 사업장·operation·키의
+> 동일 요청은 Redis 장애에도 최초 마스킹 응답을 재생하며, 다른 본문·사용자·대상은
+> `409 IDEMPOTENCY_KEY_REUSED`다. 새 요청의 Redis 선점 실패는 여전히 503이다.
+> 기존 Redis-only 키는 본문 동일성 검증이 불가능하여 409로 거절한다. V33 배포는 별도다.
 # FR-DATA — 데이터 연결·수집
 
 > 2026-09-18 사용자 승인 후속: 보유 카드 연결·저장은 [상세 설계](../specs/2026-09-18-held-card-storage-analysis-design.md)와 [HC-01~05 REVIEW](../api-spec/endpoints/held-card.md)를 따른다. 기존 카드 매출 정산과 별개이며 승인/청구는 현금 유출로 합산하지 않는다. 요청36개월·관측 UNKNOWN·분석 미반영을 구분한다. 신규 Requirement ID를 만들지 않으며 이전 연결 기준의 카드 계약 차단은 이 승인 범위에서 구체화되었다.
