@@ -327,9 +327,40 @@ describe('연결 시연 화면의 안내와 복귀', () => {
   it('금융 기술 정보 대신 조회 목적과 최대 3년 수집을 안내한다', () => {
     window.location.hash = 'connect-fin'
     render(<PrototypeV7App />)
-    expect(screen.getByText('가게에서 쓰는 계좌와 카드를 골라볼까요?')).toBeInTheDocument()
+    expect(screen.getByText('계좌와 카드를 한 번에 불러올게요')).toBeInTheDocument()
     expect(screen.getByText(/최대 3년/)).toBeInTheDocument()
     expect(screen.queryByText(/기관코드|사용자 인증키|발급 대기/)).not.toBeInTheDocument()
+  })
+
+  it('동의하기 전에는 다음으로 넘어가지 않고, 동의해야 계좌 단계로 간다', async () => {
+    window.location.hash = 'connect-fin'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    await user.click(screen.getByRole('button', { name: '한 번에 불러오기' }))
+    expect(screen.getByText('자료를 가져오기 전에 동의가 필요해요')).toBeInTheDocument()
+
+    // 동의 전: 버튼이 잠겨 있고 눌러도 단계가 그대로다.
+    const next = screen.getByRole('button', { name: '동의하고 계속하기' })
+    expect(next).toBeDisabled()
+    await user.click(next)
+    expect(screen.getByText('자료를 가져오기 전에 동의가 필요해요')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /개인정보 수집·이용 동의/ }))
+    await user.click(screen.getByRole('button', { name: '동의하고 계속하기' }))
+    expect(screen.queryByText('자료를 가져오기 전에 동의가 필요해요')).not.toBeInTheDocument()
+  })
+
+  it('동의문은 교육용 금융망 출처와 조회 전용 범위를 밝힌다', async () => {
+    window.location.hash = 'connect-fin'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(screen.getByRole('button', { name: '한 번에 불러오기' }))
+
+    expect(screen.getByText('SSAFY 금융망 (교육용)')).toBeInTheDocument()
+    expect(screen.getByText('조회 전용 · 송금·출금 권한 없음')).toBeInTheDocument()
+    // 마이데이터 사업자 문구를 빌려 쓰지 않는다 — 우리가 하지 않는 일이다.
+    expect(screen.queryByText(/마이데이터|한국신용정보원|251개 기관/)).not.toBeInTheDocument()
   })
 
   it('카드 건너뜀과 배달 건너뜀을 구별하고 분석 화면 왕복 시 선택을 보존한다', async () => {

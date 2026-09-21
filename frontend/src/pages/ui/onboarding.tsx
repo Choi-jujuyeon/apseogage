@@ -1368,10 +1368,16 @@ const LFASSET = A;
       cta: '이 매장으로 시작하기', done: prototypeWindow.SHOP.name
     },
     {
-      key: 'finlink', group: '계좌', q: '가게에서 쓰는 계좌와 카드를 골라볼까요?',
+      key: 'finlink', group: '계좌', q: '계좌와 카드를 한 번에 불러올게요',
       finUser: true,
-      help: '거래 내역으로 가게의 돈 흐름을 정리하고, 앞으로의 계획을 계산할 때 이 자료를 씁니다.',
-      cta: '계좌 선택 미리보기', done: '조회 안내 확인'
+      help: '따로 고르지 않아도 돼요. 가게 이름으로 된 계좌와 카드를 함께 찾아옵니다.',
+      cta: '한 번에 불러오기', done: '불러오기 안내 확인'
+    },
+    {
+      key: 'consent', group: '계좌', q: '자료를 가져오기 전에 동의가 필요해요',
+      consent: true,
+      help: '아래 항목에 동의해야 계좌와 카드 내역을 불러올 수 있어요.',
+      cta: '동의하고 계속하기', done: '개인정보 동의'
     },
     {
       key: 'acctpick', group: '계좌', q: '불러온 계좌 중에서 골라주세요',
@@ -1403,14 +1409,15 @@ const LFASSET = A;
     const businessId = useSelectedBusiness(s => s.businessId);
     const cardUserId = useSession(s => s.user?.userId ?? null);
     const cardAccessToken = useSession(s => s.accessToken);
-    const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
+    const STAGE_AT = { toss: 1, fin: 2, bank: 4, card: 5, delivery: 6 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
     const baseStep = CONNECT_STEPS[step];
     const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
-      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' }
       : live && baseStep?.detect ? { ...baseStep, q: '외부 POS는 아직 연결되지 않았어요', help: '현재는 연결 방법 안내만 제공해요. POS 표준 CSV를 저장하거나 계좌 연결로 계속할 수 있어요.', detect: null, cta: '계좌 연결로 계속하기', done: 'POS 미연결' } : baseStep;
     const [fetching, setFetching] = React.useState(false);
+    /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
+    const [consented, setConsented] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
@@ -1462,9 +1469,9 @@ const LFASSET = A;
     const previousScope = React.useRef({ businessId, cardUserId, cardAccessToken });
     React.useEffect(() => {
       if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
-        setAccts([]); setCards([]); setCardError(''); setCardBusy(false);
+        setAccts([]); setCards([]); setCardError(''); setCardBusy(false); setConsented(false);
         cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
-        if (previousScope.current.businessId !== businessId) setStep(3);
+        if (previousScope.current.businessId !== businessId) setStep(4);
       }
       previousScope.current = { businessId, cardUserId, cardAccessToken };
     }, [businessId, cardUserId, cardAccessToken, live]);
@@ -1768,7 +1775,7 @@ const LFASSET = A;
         }}>
           <span style={{ width: 560, pointerEvents: 'auto' }}>
             <div style={{ display: 'flex', gap: 12 }}>
-              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
+              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 6], ['배달 정산', '배달', 6, 7]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
                 const skipped = (g === '배달' && step >= to && !files.length)
@@ -1962,6 +1969,53 @@ const LFASSET = A;
                 </div>
               ) : null}
 
+              {/*
+                개인정보 수집·이용 동의. 실제 마이데이터가 아니라 SSAFY 교육용 금융망에서
+                가져오므로, 보내는 곳·항목·목적을 우리가 실제로 하는 것으로만 적는다.
+                동의 기록은 서버에 남기지 않는다 — 화면 게이트다.
+              */}
+              {cur.consent ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{
+                    display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px',
+                    border: '1.5px solid var(--ink-900)'
+                  }}>
+                    {[
+                      ['정보를 보내는 곳', 'SSAFY 금융망 (교육용)'],
+                      ['정보를 받는 곳', '앞서가게'],
+                      ['가져오는 항목', '계좌 잔액·입출금 내역 · 보유 카드 목록·이용내역'],
+                      ['쓰는 목적', '가게 현금흐름 정리와 앞으로의 계획 계산'],
+                      ['보유 기간', '연결을 해제하면 지웁니다'],
+                      ['이용 범위', '조회 전용 · 송금·출금 권한 없음'],
+                    ].map(([k, v]) => (
+                      <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                        <span style={{ width: 96, flex: '0 0 auto', font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
+                        <span style={{
+                          flex: 1, minWidth: 0, font: 'var(--fw-bold) 14px/1.5 var(--font-num)',
+                          color: 'var(--text-title)', wordBreak: 'keep-all'
+                        }}>{v}</span>
+                      </span>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setConsented(v => !v)} aria-pressed={consented} style={{
+                    all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
+                    display: 'flex', alignItems: 'center', gap: 12, padding: '18px 2px',
+                    borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)',
+                    opacity: consented ? 1 : 0.55, transition: 'opacity .16s'
+                  }}>
+                    {checkBox(consented)}
+                    <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>
+                      [필수] 개인정보 수집·이용 동의
+                    </span>
+                  </button>
+                  {consented ? null : (
+                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--warn-text)' }}>
+                      동의해야 계좌와 카드를 불러올 수 있어요.
+                    </span>
+                  )}
+                </div>
+              ) : null}
+
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
               {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
@@ -2054,15 +2108,15 @@ const LFASSET = A;
               ) : null}
 
               {!(live && cur.acctPick) ? <button type="button"
-                style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
+                style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length) || (cur.consent && !consented)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))))}
-                disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
+                disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length) || (cur.consent && !consented)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
                   || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
                   if (fetching) return;
-                  if (cur.acctPick && !picked.length) return;
+                  if ((cur.acctPick && !picked.length) || (cur.consent && !consented)) return;
                   if (live && cur.cardPick && pickedCards.length) { void connectPickedCard(); return; }
                   if (cur.codeBox && pos.files.some(f => f.status !== 'saved')) {
                     setShowPosFallback(true);
