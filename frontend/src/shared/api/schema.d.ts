@@ -126,6 +126,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["suggest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios": {
         parameters: {
             query?: never;
@@ -1937,6 +1953,14 @@ export interface components {
             type?: string;
             status?: string;
             retryOfJobId?: string;
+        };
+        Proposal: {
+            transactionId?: string;
+            category?: string;
+            confidence?: number;
+            source?: string;
+            reason?: string;
+            needsConfirmation?: boolean;
         };
         CreateRequest: {
             name?: string;
@@ -4894,6 +4918,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TwinAcceptanceResponse"];
+                };
+            };
+        };
+    };
+    suggest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
                 };
             };
         };
