@@ -332,7 +332,12 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     {readyToCollect ? null : accounts.map(a => <label key={a.accountId} className={styles.row}>
       <input type="checkbox" aria-label={`${a.bankName} ${a.accountNumberMasked}`} checked={selected.includes(a.accountId)} disabled={busy || locked}
         onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : reconnectSourceId ? [a.accountId] : [...old, a.accountId]) }} />
-      <span className={styles.name}>{a.bankName} {a.accountNumberMasked}{a.connected ? ' · 이미 등록됨' : ''}</span>
+      {/*
+        이미 연결된 계좌라도 목록에서는 다른 계좌와 똑같이 보인다. 고를 수 있는 목록에서
+        절반이 "이미 등록됨" 을 달고 있으면 못 고르는 것으로 읽힌다. 실제로는 고를 수 있고,
+        고른 뒤 버튼이 "등록된 계좌 수집 상태 확인" 으로 바뀌어 무엇을 하는지 그때 말한다.
+      */}
+      <span className={styles.name}>{a.bankName} {a.accountNumberMasked}</span>
       <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
     </label>)}
     {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>
