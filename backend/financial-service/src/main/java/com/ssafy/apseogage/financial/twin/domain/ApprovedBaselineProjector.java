@@ -99,7 +99,9 @@ public final class ApprovedBaselineProjector {
             long actualIn = month.equals(base) ? observed.diagnostic().actualCashIn() : 0;
             long actualOut = month.equals(base) ? observed.diagnostic().actualCashOut() : 0;
             var status = new DataStatus(input.revenueCoverage(), input.costCoverage(), input.cashCoverage());
-            monthly.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, ready ? add(actualIn, remainingIn) : null,
+            // 승인 경로도 같은 정의를 쓴다 — 예상 매출 − 예상 비용. 비용을 모르면 null 이다.
+            Long netCashFlow = cost == null ? null : sub(sale.revenue(), cost);
+            monthly.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, netCashFlow, ready ? add(actualIn, remainingIn) : null,
                     ready ? add(actualOut, remainingOut) : null, ready ? remainingIn : null, ready ? remainingOut : null,
                     status, input.revenueCoverage() == Coverage.INCOMPLETE ? "LOW" : forecast.forecast().confidence(), amounts.included()));
             expenses.add(new OperatingExpense(month.toString(), cost, input.costCoverage(), amounts.included(), amounts.excluded()));
@@ -288,6 +290,7 @@ public final class ApprovedBaselineProjector {
     private static void put(Map<String, FutureCash> rows, FutureCash row) { require(rows.putIfAbsent(row.sourceKey(), row) == null, "Duplicate forecast cash source"); }
     private static long won(BigDecimal value) { return money(value.setScale(0, RoundingMode.HALF_UP).longValueExact()); }
     private static long add(long first, long second) { return money(Math.addExact(first, second)); }
+    private static long sub(long first, long second) { return money(Math.subtractExact(first, second)); }
     private static long signed(long value) { require(value >= -MAX_SAFE_AMOUNT && value <= MAX_SAFE_AMOUNT, "Signed result exceeds safe integer range"); return value; }
     private record Allocation(ReceiptTerm term, long floor, BigDecimal remainder) { }
     private record CostMonth(long variable, long fixed, boolean complete, List<String> included, List<String> excluded) { }

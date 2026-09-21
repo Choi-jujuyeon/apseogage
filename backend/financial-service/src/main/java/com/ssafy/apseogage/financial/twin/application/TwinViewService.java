@@ -82,7 +82,7 @@ public class TwinViewService {
         for(int i=0;i<12;i++) {
             String month=base.plusMonths(i).toString();var m=p.monthlyBaseline()==null?null:p.monthlyBaseline().get(i);
             rows.add(map("month",month,"revenue",m==null?null:m.revenue(),"cost",m==null?null:m.cost(),"cashIn",m==null?null:m.cashIn(),
-                    "cashOut",m==null?null:m.cashOut(),"netCashFlow",null,"endingBalance",null,"dataStatus",m==null?
+                    "cashOut",m==null?null:m.cashOut(),"netCashFlow",m==null?null:m.netCashFlow(),"endingBalance",null,"dataStatus",m==null?
                     map("revenue","INCOMPLETE","cost","INCOMPLETE","cash","INCOMPLETE"):m.dataStatus(),
                     "confidence",m==null?"LOW":m.confidence(),"assumptions",m==null?List.of():references(m.assumptions(),ids)));
             var expense=p.baselineOperatingExpenseMonthly().stream().filter(e->e.month().equals(month)).findFirst().orElse(null);

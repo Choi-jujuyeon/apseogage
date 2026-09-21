@@ -41,7 +41,11 @@ public record BaselineProjection(ForecastBasis forecastBasis, List<MonthlyBaseli
     public record TrainingPeriod(LocalDate from, LocalDate through) {}
     public record DataQuality(Coverage revenueCoverage, boolean currentMonthComplete, Coverage costCoverage, Coverage cashCoverage) {}
     public record DataStatus(Coverage revenue, Coverage cost, Coverage cash) {}
-    public record MonthlyBaseline(String month, Long revenue, Long cost, Long cashIn, Long cashOut,
+    /**
+     * {@code netCashFlow} 는 예상 매출 − 예상 비용이다. 둘 중 하나라도 모르면 {@code null}.
+     * 월말 잔액({@code endingCash})과 다른 축이다 — 이쪽은 그 달의 들고남이다.
+     */
+    public record MonthlyBaseline(String month, Long revenue, Long cost, Long netCashFlow, Long cashIn, Long cashOut,
             Long remainingCashIn, Long remainingCashOut, DataStatus dataStatus, String confidence, List<String> assumptions) {
         public MonthlyBaseline { assumptions = List.copyOf(assumptions); }
     }

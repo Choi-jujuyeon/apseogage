@@ -1,7 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.domain;
 
 import java.util.*;
-import java.util.regex.Pattern;
 
 /** 320/AI-007: fixed vocabulary only. Never send merchant identities or raw text to AI. */
 public final class GeneralClassificationPolicy {
@@ -23,11 +22,24 @@ public final class GeneralClassificationPolicy {
         java.util.stream.Stream.of("대출", "원리금", "상환", "원금", "이용료", "발주", "도매", "매출", "카드매출",
             "정산", "카드정산", "배달정산", "내부이체", "사업주입금", "사업주출금"))
         .distinct().sorted().toList();
+    /**
+     * 적요·메모에서 허용 어휘를 뽑는다. <b>단어 경계를 보지 않는다.</b>
+     *
+     * <p>영어식 경계로 보면 한국어 적요를 거의 못 잡는다 — 조사·접미사가 붙어 나오기
+     * 때문이다. 임대료의 임대, 현금매출의 매출, 예금이자의 이자가 전부 불일치였다
+     * (2026-09-21 운영 실측 — 이 한 가지로 미분류 67건).
+     *
+     * <p>영어라면 rent 와 rental 을 구분해야 하지만, 한국어 적요에서 임대료 는
+     * 임대 의 다른 말이 아니라 바로 그것이다.
+     *
+     * <p>오탐이 나도 확정되지 않는다 — 규칙은 후보를 좁힐 뿐이고 AI 도
+     * user_confirmed=false 로 제안만 남긴다 (FR-NORM-008). 거꾸로 지금은 미탐이 67건이다.
+     */
     public static List<String> keywords(String description, String memo) {
-        return WORDS.stream().filter(word -> {
-            var token = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(word) + "(?![\\p{L}\\p{N}])");
-            return description != null && token.matcher(description).find() || memo != null && token.matcher(memo).find();
-        }).limit(8).toList();
+        return WORDS.stream()
+            .filter(word -> description != null && description.contains(word)
+                    || memo != null && memo.contains(word))
+            .limit(8).toList();
     }
     public static String rule(String event, String source, String direction, List<String> words) {
         if ("POS_SALE".equals(event) && "POS".equals(source) && "IN".equals(direction)) return "SALES";
