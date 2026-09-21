@@ -42,11 +42,14 @@
   align-items: center;
   gap: 10px;
 }
-.tr-crosslinks {
+.tr-rules-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin-top: calc(var(--space-6) * -1 + var(--space-2));
+  align-items: center;
+  gap: var(--space-3);
+}
+.tr-rules-head h3 {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ── 버튼 ────────────────────────────────────────────── */

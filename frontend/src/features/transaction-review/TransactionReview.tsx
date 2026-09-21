@@ -110,12 +110,10 @@ export function PrototypeTransactionReview({
   onBack,
   onDashboard,
   onRecurring,
-  onSettlement,
 }: {
   onBack?: () => void
   onDashboard?: () => void
   onRecurring?: () => void
-  onSettlement?: () => void
 }) {
   const userId = useSession((s) => s.user?.userId)
   const authenticated = useSession((s) => !!s.accessToken)
@@ -140,7 +138,6 @@ export function PrototypeTransactionReview({
       onBack={onBack}
       onDashboard={onDashboard}
       onRecurring={onRecurring}
-      onSettlement={onSettlement}
     />
   )
 }
@@ -152,7 +149,6 @@ type ReviewProps = {
   onBack?: () => void
   onDashboard?: () => void
   onRecurring?: () => void
-  onSettlement?: () => void
 }
 export function TransactionReview(props: ReviewProps) {
   const scope = props.scope
@@ -170,7 +166,6 @@ function ScopedTransactionReview({
   onBack,
   onDashboard,
   onRecurring,
-  onSettlement,
 }: ReviewProps) {
   const [filters, setFilters] = useState(defaults)
   const [selected, setSelected] = useState<{ row: Transaction; scopeKey: string } | null>(null)
@@ -222,6 +217,11 @@ function ScopedTransactionReview({
           <button type="button" className="tr-btn" onClick={onBack}>
             ‹ 뒤로가기
           </button>
+          {scope && (
+            <button type="button" className="tr-btn" onClick={() => setShowPlanned(true)}>
+              예정 수입·지출 관리
+            </button>
+          )}
           {onDashboard && (
             <button type="button" className="tr-btn tr-btn-primary" onClick={onDashboard}>
               대시보드로 가기 ›
@@ -229,21 +229,6 @@ function ScopedTransactionReview({
           )}
         </div>
       </header>
-      <nav className="tr-crosslinks" aria-label="이어서 확인하기">
-        <button type="button" className="tr-link" onClick={onRecurring}>
-          반복 후보 확인하기 ›
-        </button>
-        {scope && (
-          <button type="button" className="tr-link" onClick={() => setShowPlanned(true)}>
-            예정 수입·지출 관리
-          </button>
-        )}
-        {onSettlement && (
-          <button type="button" className="tr-link" onClick={onSettlement}>
-            정산·입금 대사 확인 ›
-          </button>
-        )}
-      </nav>
       {scopeLoading && (
         <p role="status" className="tr-notice">
           선택한 가게의 매장 정보를 확인하고 있습니다.
@@ -524,6 +509,7 @@ function ScopedTransactionReview({
           <Rules
             scope={scope}
             refresh={refresh}
+            onRecurring={onRecurring}
             onChanged={() => {
               setSavedNotice(null)
               reload()
@@ -538,10 +524,12 @@ function ScopedTransactionReview({
 function Rules({
   scope,
   refresh,
+  onRecurring,
   onChanged,
 }: {
   scope: Scope
   refresh: number
+  onRecurring?: () => void
   onChanged: () => void
 }) {
   const [notice, setNotice] = useState<string | null>(null)
@@ -593,7 +581,14 @@ function Rules({
   const totalPages = rules.data ? Math.max(1, rules.data.page.totalPages) : 1
   return (
     <section className="tr-rules">
-      <h3>분류 규칙</h3>
+      <div className="tr-rules-head">
+        <h3>분류 규칙</h3>
+        {onRecurring && (
+          <button type="button" className="tr-btn tr-btn-primary" onClick={onRecurring}>
+            반복 후보 확인하기 ›
+          </button>
+        )}
+      </div>
       <p className="tr-help">
         같은 거래처 전체를 바꿀 때 규칙이 만들어져요. 되돌리면 그 뒤에 직접 고친 거래는 그대로
         둡니다.

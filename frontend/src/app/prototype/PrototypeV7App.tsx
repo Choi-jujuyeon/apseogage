@@ -180,7 +180,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
       },
       'transaction-review': {
         account: false,
-        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onDashboard={() => setView('first')} onRecurring={() => setView('twin-review')} onSettlement={() => setView('settlement-review')} />
+        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onDashboard={() => setView('first')} onRecurring={() => setView('twin-review')} />
       },
       'settlement-review': {
         nav: 'diagnose',
