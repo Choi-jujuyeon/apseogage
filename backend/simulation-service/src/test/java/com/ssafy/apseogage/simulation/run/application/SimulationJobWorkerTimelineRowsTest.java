@@ -135,7 +135,7 @@ class SimulationJobWorkerTimelineRowsTest {
 				mock(TransactionTemplate.class),
 				new ObjectMapper(),
 				Clock.fixed(NOW, java.time.ZoneOffset.UTC),
-				new JobWorkerProperties(null, null, 0, null, null, null, 0),
+				new JobWorkerProperties(null, null, 0, null, null, null, null, 0),
 				mock(Executor.class),
 				mock(ScheduledExecutorService.class),
 				mock(MeterRegistry.class),
