@@ -2162,12 +2162,13 @@ const LFASSET = A;
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
               {/*
-                계좌가 끝나고 카드를 잇는 동안도 BankAccounts 와 같은 기다림 화면을 쓴다.
-                계좌 확인 · 거래내역 · 카드는 사용자가 한 번 누른 일의 세 구간이므로,
-                생김새가 다른 로딩을 세 번 보여주면 세 가지 일이 일어난 것처럼 읽힌다.
-                덮개는 그대로 두고 문구만 바뀐다.
+                카드를 잇는 동안도 BankAccounts 와 같은 덮개를 쓴다. 자동으로 잇든(계좌 단계)
+                직접 고르든(카드 단계) 기다리는 일은 같다 — 한쪽은 덮개, 한쪽은 회색 버튼이면
+                다른 일처럼 보인다. 덮개는 그대로 두고 문구만 바뀐다.
+                마이페이지(manage)는 이미 모달 안이라 덮개를 겹치지 않는다.
               */}
-              {cur.acctPick && live && cardBusy ? <Waiting label="카드 정보를 가져오고 있어요" /> : null}
+              {live && cardBusy && !manage && (cur.acctPick || cur.cardPick)
+                ? <Waiting label="카드 거래를 가져오고 있어요" /> : null}
               {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 /*
