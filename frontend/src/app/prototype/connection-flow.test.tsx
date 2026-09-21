@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render as renderUI, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderUI, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -482,6 +482,10 @@ describe('연결 시연 화면의 안내와 복귀', () => {
       if (url.includes('/bank-accounts')) return Response.json({ accounts })
       if (url.endsWith('/data-sources')) return Response.json({ sources: [] })
       if (url.endsWith('/held-cards')) return Response.json({ cards: [], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (new URL(url, 'http://x').pathname.endsWith('/bank-account-verifications')) return Response.json({
+        verificationId: 'av_01M2DQHG9VVM5YTAMW9M05N2NX', status: 'PENDING', challengeHint: '거래내역을 확인해 주세요',
+        attemptsRemaining: 5, expiresAt: '2099-01-01T00:00:00Z',
+      })
       return Response.json({})
     }))
     window.location.hash = 'connect-bank'
@@ -489,11 +493,19 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     render(<PrototypeV7App />)
 
     await user.click(await screen.findByRole('checkbox', { name: /0012\*\*\*\*5222/ }))
-    // 하나만 골랐을 때는 밝힐 것이 없다.
+    await user.click(screen.getByRole('checkbox', { name: /0013\*\*\*\*2095/ }))
+    // 고르는 동안은 아직 확인 중인 계좌가 없다.
     expect(screen.queryByText(/2개 중 1번째/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('checkbox', { name: /0013\*\*\*\*2095/ }))
-    expect(await screen.findByText(/2개 중 1번째 · 한국은행 0012\*\*\*\*5222/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+
+    // 확인에 들어가면 목록은 접히고, 1원을 받은 계좌를 짚어 준다.
+    expect(await screen.findByLabelText('인증번호')).toBeInTheDocument()
+    // 접힌 목록에도 같은 계좌가 있으므로 확인 카드 안으로 좁힌다.
+    const card = within(screen.getByText('계좌 주인인지 확인할게요').closest('section')!)
+    expect(card.getByText('한국은행 0012****5222')).toBeInTheDocument()
+    expect(card.getByText('2개 중 1번째')).toBeInTheDocument()
+    expect(screen.getByText('선택한 계좌 2개')).toBeInTheDocument()
   })
 
   it('계좌 단계에서 카드 후보도 함께 불러온다', async () => {

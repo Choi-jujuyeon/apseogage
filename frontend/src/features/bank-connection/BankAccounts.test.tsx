@@ -195,6 +195,23 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
   expect(JSON.parse(fetcher.mock.calls.find(c => (c[0] as string).endsWith('/sync-jobs'))![1].body).syncType).toBe('INCREMENTAL')
 })
 
+it('fills the code on focus when the server read it from the deposit', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: '1234', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    return ok({})
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  const input = await screen.findByLabelText('인증번호')
+  // 한 글자씩 찍히는 중이라도 누르면 곧바로 다 채워진다.
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.focus(input)
+  await waitFor(() => expect(input).toHaveValue('1234'))
+})
+
 it('re-verifies a connected account only when the dev switch is on, and never reconnects', async () => {
   localStorage.setItem('ag.alwaysVerifyAccount', '1')
   try {
@@ -339,9 +356,10 @@ it('서버가 적요에서 읽어 준 인증번호를 자동으로 채운다 (S1
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
 
-  // 한 글자씩 찍힌다 — 마지막에 온전한 코드가 남는지를 본다.
+  // 묻기 전에는 비워 둔다. 칸을 눌러야 API 로 받은 값이 들어간다.
   const input = await screen.findByLabelText('인증번호')
   expect(input).toHaveValue('')
+  fireEvent.focus(input)
   await waitFor(() => expect(input).toHaveValue('4821'))
   expect(screen.getByRole('button', { name: '확인하고 연결하기' })).toBeEnabled()
   // 채워 뒀는데 "찾아서 입력하세요" 라고 말하지 않는다.

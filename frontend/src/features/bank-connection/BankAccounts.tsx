@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api'
@@ -99,11 +100,20 @@ function alwaysVerifyAccount(): boolean {
   try { return localStorage.getItem('ag.alwaysVerifyAccount') === '1' } catch { return false }
 }
 
+/**
+ * 고르는 동안은 목록 그대로, 확인에 들어가면 한 줄로 접는다.
+ *
+ * <p>여닫는 상태를 따로 들고 있지 않는다 — `details` 가 그 일을 한다.
+ * 접혔을 때도 목록은 DOM 에 남아 있어, 펼쳐 무엇을 골랐는지 다시 볼 수 있다.
+ */
+function Collapsible({ when, label, children }: { when: boolean; label: string; children: ReactNode }) {
+  if (!when) return <>{children}</>
+  return <details className={styles.picked}><summary>{label}</summary>{children}</details>
+}
+
 /** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
 const SLOW_MS = 10_000
 
-/** 자동으로 채운 인증번호를 한 글자씩 찍는 간격. */
-const TYPE_MS = 170
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
@@ -186,7 +196,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     setLocked(true)
     void run(async () => {
       const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
-      // 코드가 딸려 오면 아래 효과가 한 글자씩 찍는다. 없으면 사용자가 거래내역을 보고 입력한다.
+      // 코드가 딸려 오면 입력칸을 누를 때 채운다. 없으면 사용자가 거래내역을 보고 입력한다.
       if (alive.current) { setPending(result); setCode(''); setRestartable(false) }
     })
   }
@@ -316,24 +326,10 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   useEffect(() => { if (allDone && !partialNotice) handOff() }, [allDone, partialNotice, handOff])
 
   /*
-    서버가 읽어 준 코드는 한 글자씩 찍는다. 값이 한순간에 나타나면 사용자는 무엇이 채워졌는지
-    보지 못하고, 자기가 입력한 것인지 서버가 넣은 것인지도 구분하지 못한다.
-    verificationId 로 한 번만 친다 — 다시 그리더라도 처음부터 되감지 않는다.
+    서버가 읽어 준 코드는 사용자가 입력칸을 누를 때 채운다 (아래 onFocus).
+    묻지도 않았는데 칸이 차 있으면 자기가 넣은 것인지 서버가 넣은 것인지 구분하지 못한다.
+    누르는 것이 "채워 달라" 는 뜻이 된다.
   */
-  const typedFor = useRef('')
-  useEffect(() => {
-    const code = pending?.challengeCode
-    if (!pending || !code) { typedFor.current = ''; return }
-    if (typedFor.current === pending.verificationId) return
-    typedFor.current = pending.verificationId
-    let shown = 0
-    const timer = window.setInterval(() => {
-      shown += 1
-      if (alive.current) setCode(code.slice(0, shown))
-      if (shown >= code.length) window.clearInterval(timer)
-    }, TYPE_MS)
-    return () => window.clearInterval(timer)
-  }, [pending])
 
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -361,11 +357,11 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
 
   return <div className={styles.root}>
-    {readyToCollect ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
+    {readyToCollect || locked ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
     {!loaded && busy ? <p role="status">사업장 계좌를 불러오는 중…</p> : null}
     {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
     {readyToCollect ? <p className={styles.summary}>{chosenNames || '연결한 계좌'}의 거래내역을 아직 가져오지 못했어요.</p> : null}
-    {readyToCollect ? null : accounts.map(a => <label key={a.accountId} className={styles.row}>
+    {readyToCollect ? null : <Collapsible when={locked} label={`선택한 계좌 ${selected.length}개`}>{accounts.map(a => <label key={a.accountId} className={styles.row}>
       <input type="checkbox" aria-label={`${a.bankName} ${a.accountNumberMasked}`} checked={selected.includes(a.accountId)} disabled={busy || locked}
         onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : reconnectSourceId ? [a.accountId] : [...old, a.accountId]) }} />
       {/*
@@ -375,7 +371,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       */}
       <span className={styles.name}>{a.bankName} {a.accountNumberMasked}</span>
       <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
-    </label>)}
+    </label>)}</Collapsible>}
     {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>
       <span aria-hidden="true">↻</span> 실시간 계좌 정보 받아오기
     </button> : null}
@@ -397,16 +393,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     {ambiguous ? <p role="status">기존 연결을 선택하면 다시 확인하거나 진행 중 수집을 이어갈 수 있어요.</p> : null}
     {restartable ? <button className={styles.secondary} disabled={busy} onClick={restart}>계좌 소유 확인 다시 시작</button> : null}
     {/*
-      여러 개를 고르면 목록 순서대로 한 번에 하나씩 확인한다. 어느 계좌를 확인하는 중인지
-      말하지 않으면, 1원이 어디로 갔는지 모른 채 거래내역에서 코드를 찾게 된다.
-      하나만 골랐을 때는 말할 것이 없으므로 적지 않는다.
-    */}
-    {active && selected.length > 1 && !allDone && !readyToCollect ? (
-      <p className={styles.summary} role="status">
-        {selected.length}개 중 {completed.length + 1}번째 · {active.bankName} {active.accountNumberMasked}
-      </p>
-    ) : null}
-    {/*
       이미 연결된 계좌든 아니든 같은 버튼이다. 소유 확인은 언제나 거치고, 확인을 마친 뒤
       연결을 새로 만들지 수집만 이을지는 verify 가 정한다 — 사용자가 고를 일이 아니다.
     */}
@@ -415,13 +401,33 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     {!pending && !sourceId && !jobId && !allDone && (!canResume || reverify) ? (
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
     ) : null}
-    {pending && !verified ? <>
+    {/*
+      소유 확인은 한 덩어리로 묶는다. 안내·기한·입력칸이 낱개로 흩어져 있으면 무엇을
+      해야 하는 화면인지가 목록에 묻힌다. 제목을 여기 두는 것은 단계 제목이
+      "계좌를 골라주세요" 인 채로 인증을 요구하면 어긋나기 때문이다.
+    */}
+    {pending && !verified ? <section className={styles.verify}>
+      <h3 className={styles.verifyTitle}>계좌 주인인지 확인할게요</h3>
+      {/* 1원이 어느 계좌로 갔는지 알아야 그 계좌의 거래내역에서 코드를 찾는다. */}
+      {active ? (
+        <p className={styles.target}>
+          <span className={styles.targetName}>{active.bankName} {active.accountNumberMasked}</span>
+          {selected.length > 1 ? <span className={styles.targetStep}>{selected.length}개 중 {completed.length + 1}번째</span> : null}
+        </p>
+      ) : null}
       {/* 코드를 채워 뒀는데 "찾아서 입력하세요" 라고 하면 무엇을 하라는 건지 어긋난다. */}
-      <p>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 인증번호를 넣어 뒀어요. 그대로 확인하시면 돼요.' : pending.challengeHint}</p>
+      <p className={styles.verifyHelp}>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 뒀어요. 아래 칸을 누르면 인증번호를 채워 드려요.' : pending.challengeHint}</p>
+      {/*
+        서버가 1원 적요에서 코드를 읽어 줬으면 칸을 누를 때 곧바로 채운다. 한 글자씩 찍는
+        효과를 놓쳤거나 지우고 다시 누른 경우를 위한 자리다. 코드가 없으면 채울 것이 없다 —
+        인증번호를 만들어 넣지 않는다.
+      */}
+      <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" maxLength={4} value={code}
+        onFocus={() => { if (pending.challengeCode && code !== pending.challengeCode) setCode(pending.challengeCode) }}
+        onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
       <span className={styles.caption}>확인 기한 {new Date(pending.expiresAt).toLocaleString('ko-KR')} · 남은 횟수 {pending.attemptsRemaining}회</span>
-      <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
       <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>
-    </> : null}
+    </section> : null}
     {verified && !sourceId ? <button className={styles.primary} disabled={busy || restartable || correctingTarget} onClick={connect}>{busy ? '연결 중…' : '확인한 계좌 연결'}</button> : null}
     {readyToCollect ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 다시 시도'}</button> : null}
     {jobId && !collecting ? <>
