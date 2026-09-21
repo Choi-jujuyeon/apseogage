@@ -49,7 +49,7 @@
 | `normalizerId` | 매핑 정본 | 현재 판 | 만드는 이벤트 |
 | --- | --- | --- | --- |
 | `BANK_TRANSACTION` | §3.2 | 2 | `event_type = BANK_TRANSACTION` |
-| `POS_SALE` | §7.1 | 1 | `event_type = POS_SALE` |
+| `POS_SALE` | §7.1 | 2 | `event_type = POS_SALE` |
 | `SETTLEMENT_EXPECTATION` | §8.1 | 1 | `event_type = SETTLEMENT` |
 
 **판을 올리는 조건.** 같은 원본에서 다른 이벤트 값이 나오게 되는 변경이면 올린다 —
@@ -392,7 +392,7 @@ Toss Place API 경로(`ASSUMED`)의 매핑은 아래와 같다. 실제 호출로
 | — | `affects_cash_balance = false` | **BR-001** — 매출 발생 정보이며 계좌 현금 유입이 아니다. 현금이 되는 것은 정산 입금이고 그것은 계좌 거래로 따로 들어온다 |
 | — | `expected_at = NULL` | 예정이 아니다 |
 | — | `store_id` | `source_record.store_id`. POS 원본은 매장이 확정돼 있다 |
-| — | `category = UNKNOWN` · `classification_source = UNCLASSIFIED` | 변환은 분류하지 않는다. `SALES` 가 자명해 보여도 여기서 찍으면 사용자 확정 우선(BR-004)의 경계가 흐려진다 |
+| — | `category = SALES` · `classification_source = RULE` · `classification_confidence = 1` | 2026-09-21 / 320 승인: 신규 POS 출처 분류. user_confirmed=false, NEEDS_REVIEW 유지. insert-only로 기존 사용자 변경 보존 |
 | — | `counterparty_name`, `counterparty_name_normalized` | 둘 다 NULL. POS 집계에 상대방 개념이 없으므로 계좌용 정규화 규칙을 적용하지 않는다 |
 
 `flow_status = OBSERVED` 와 `affects_cash_balance = false` 가 같이 붙는 것이 요점이다.

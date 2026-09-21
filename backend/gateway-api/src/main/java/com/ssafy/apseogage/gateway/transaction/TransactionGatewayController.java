@@ -32,6 +32,13 @@ public class TransactionGatewayController {
         @PathVariable String transactionId,@RequestParam String applyScope,HttpServletRequest request){
         var s=scope(request,businessId,storeId);identifier(transactionId,"cfe_");allowed(applyScope,TransactionContract.SCOPES);return client.preview(s,transactionId,applyScope);
     }
+    @PostMapping("/transactions/{transactionId}/classification-suggestion")
+    public TransactionResponses.Proposal suggest(@PathVariable String businessId, @PathVariable String storeId,
+        @PathVariable String transactionId, HttpServletRequest request) {
+        var s = scope(request, businessId, storeId);
+        identifier(transactionId, "cfe_");
+        return client.suggest(s, transactionId);
+    }
     @PatchMapping(value="/transactions/{transactionId}",consumes=MediaType.APPLICATION_JSON_VALUE)
     public TransactionResponses.Change change(@PathVariable String businessId,@PathVariable String storeId,
         @PathVariable String transactionId,@RequestBody JsonNode body,HttpServletRequest request){

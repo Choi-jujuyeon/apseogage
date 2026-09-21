@@ -82,11 +82,14 @@ HEALTH_INTERVAL=10
 # 평시 기동 컨테이너 수 **하한**.
 #
 # nginx · gateway-api · auth-service · financial-service · financial-batch
-# · simulation-service · ai-service · notification-service · postgres · redis · kafka = 11
+# · simulation-service · ai-service · notification-service · postgres · redis · kafka
+# · minio = 12
+#
+# minio-init 은 버킷을 만들고 종료하므로 '(healthy)' 집계에 잡히지 않는다 — 세지 않는다.
 #
 # `-eq` 가 아니라 `-ge` 로 비교한다. Simulation Server B 는 `--profile scale` 로만 떠서
-# 평시 11 / 확장 12 다. 어느 쪽으로 상수를 고정해도 나머지 상태에서 정상 배포가 롤백된다.
-EXPECTED_CONTAINERS=11
+# 평시 12 / 확장 13 이다. 어느 쪽으로 상수를 고정해도 나머지 상태에서 정상 배포가 롤백된다.
+EXPECTED_CONTAINERS=12
 
 # 이미지 이름 접두사. Registry 주소가 아니다 (OQ-008).
 # .env 의 REGISTRY 와 같은 값이어야 한다 — 접두사를 바꾸면 롤백 검사가 어긋난다.

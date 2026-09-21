@@ -104,6 +104,7 @@ public class SyncJobWorker {
 	private final SyncWorkerProperties properties;
 	private final Clock clock;
 	private final com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring;
+	private final com.ssafy.apseogage.financial.transaction.application.BulkClassificationPass bulkClassification;
 
 	public SyncJobWorker(SyncJobWriteRepository jobs, SourceRecordRepository records,
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
@@ -114,7 +115,8 @@ public class SyncJobWorker {
 			TransactionTemplate transaction, ObjectMapper objectMapper,
 			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts,
 			com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring,
-			com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector) {
+			com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector,
+			com.ssafy.apseogage.financial.transaction.application.BulkClassificationPass bulkClassification) {
 		this.jobs = jobs;
 		this.records = records;
 		this.dataSources = dataSources;
@@ -132,6 +134,7 @@ public class SyncJobWorker {
 		this.clock = clock;
 		this.recurring = recurring;
 		this.heldCardCollector = heldCardCollector;
+		this.bulkClassification = bulkClassification;
 	}
 
 	/**
@@ -566,6 +569,13 @@ public class SyncJobWorker {
 			try { recurring.afterCollection(job.businessId(), job.storeId()); }
 			catch (RuntimeException failed) {
 				log.warn("recurring.detection.skipped code=DETECTION_FAILED");
+			}
+			// 분류를 먼저 시도하고 못 한 것만 미분류로 남긴다 (FR-NORM-009, FR-NORM-013).
+			// 반복 탐지와 같은 이유로 실패를 삼킨다 — 분류는 보조 기능이고, 실패하면
+			// 전부 미분류로 남을 뿐이라 동기화를 실패시킬 근거가 아니다.
+			try { bulkClassification.run(job.businessId(), job.storeId()); }
+			catch (RuntimeException failed) {
+				log.warn("bulk.classification.skipped code=CLASSIFICATION_FAILED");
 			}
 		}
 	}

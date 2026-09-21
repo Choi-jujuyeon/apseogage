@@ -15,6 +15,15 @@ import type {
 } from './model'
 
 const category = z.enum(transactionCategories)
+const proposalResponse = z.object({
+  transactionId: z.string(),
+  category,
+  confidence: z.number().min(0).max(1),
+  source: z.enum(['MERCHANT_RULE', 'AI_INTERPRETED', 'UNCLASSIFIED', 'USER_INPUT']),
+  reason: z.string().min(1).max(500),
+  needsConfirmation: z.literal(true),
+})
+export type ClassificationProposal = z.infer<typeof proposalResponse>
 const page = z.object({
   number: z.number().int(),
   size: z.number().int(),
@@ -42,6 +51,9 @@ const transactionPage = z.object({
       category,
       counterparty: z.string().nullable(),
       memo: z.string().nullable(),
+      // 게이트웨이가 존재를 강제하므로 클라이언트까지 필수로 둘 이유가 없다.
+      // 롤링 배포 중 옛 응답이 오면 목록 전체가 파싱 실패로 죽는다.
+      description: z.string().nullable().optional(),
       sourceType: z.string(),
       sourceId: z.string().nullable(),
       recurringPatternId: z.string().nullable(),
@@ -157,6 +169,17 @@ export const transactionReviewApi = {
         { signal },
       ),
     )
+  },
+  async suggest(scope: Scope, eventId: string): Promise<ClassificationProposal> {
+    const result = proposalResponse.parse(
+      await apiFetch(
+        `${base(scope)}/transactions/${encodeURIComponent(eventId)}/classification-suggestion`,
+        { method: 'POST', skipAuthRetry: true },
+      ),
+    )
+    if (result.transactionId !== eventId)
+      throw new Error('선택한 거래의 제안이 아닙니다. 다시 확인해 주세요.')
+    return result
   },
   async update(scope: Scope, eventId: string, input: UpdateInput): Promise<UpdateResult> {
     return updateResponse.parse(

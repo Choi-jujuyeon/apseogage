@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ApiError } from '@/shared/api/client'
 import { transactionReviewApi } from './api'
+import type { ClassificationProposal } from './api'
 import { categoryLabels, transactionCategories } from './model'
 import type { ClassificationScope, Scope, Transaction, UpdateInput } from './model'
 import './transaction-review.css'
@@ -39,6 +40,11 @@ export function ClassifyDialog({
   onUncertain: (eventId: string) => void | Promise<void>
   onSaved: (notice: string) => void
 }) {
+  const [proposal, setProposal] = useState<ClassificationProposal | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
+  const [suggestionError, setSuggestionError] = useState<string | null>(null)
+  const suggestionPending = useRef(false)
+  const suggestionEpoch = useRef(0)
   const [category, setCategory] = useState(row.category)
   const [excluded, setExcluded] = useState(row.excluded)
   const [reason, setReason] = useState<'PERSONAL' | 'INTERNAL_TRANSFER' | 'OTHER'>('PERSONAL')
@@ -63,12 +69,34 @@ export function ClassifyDialog({
     active.current = true
     return () => {
       active.current = false
+      suggestionEpoch.current += 1
       previewEpoch.current += 1
       saveEpoch.current += 1
       previewPending.current = false
       savePending.current = false
     }
   }, [])
+
+  const suggest = async () => {
+    if (suggestionPending.current || savePending.current) return
+    suggestionPending.current = true
+    const request = ++suggestionEpoch.current
+    setSuggesting(true)
+    setProposal(null)
+    setSuggestionError(null)
+    try {
+      const result = await transactionReviewApi.suggest(scope, row.eventId)
+      if (active.current && request === suggestionEpoch.current) setProposal(result)
+    } catch (error) {
+      if (active.current && request === suggestionEpoch.current)
+        setSuggestionError(errorMessage(error))
+    } finally {
+      if (request === suggestionEpoch.current) {
+        suggestionPending.current = false
+        if (active.current) setSuggesting(false)
+      }
+    }
+  }
 
   const previewMerchant = async () => {
     if (previewPending.current || savePending.current) return
@@ -113,6 +141,10 @@ export function ClassifyDialog({
       setNotice('모두 변경하려면 분류 또는 분석 제외를 선택하고 대상을 확인해 주세요.')
       return
     }
+    suggestionEpoch.current += 1
+    suggestionPending.current = false
+    setSuggesting(false)
+    setProposal(null)
     savePending.current = true
     const request = ++saveEpoch.current
     setSaving(true)
@@ -180,8 +212,8 @@ export function ClassifyDialog({
             <div className="tr-merchant">
               <span aria-hidden="true">{row.direction === 'OUT' ? '↗' : '↙'}</span>
               <div>
-                <strong>{row.counterparty ?? '거래처 정보 없음'}</strong>
-                <small>{row.memo ?? '선택한 거래'}</small>
+                <strong>{row.counterparty ?? row.description ?? '거래처 정보 없음'}</strong>
+                <small>{row.memo ?? (row.counterparty ? row.description : null) ?? '선택한 거래'}</small>
               </div>
               <div className="tr-merchant-amount">
                 <small>선택한 거래</small>
@@ -189,9 +221,50 @@ export function ClassifyDialog({
                   {row.direction === 'OUT' ? '-' : '+'}
                   {row.amount.toLocaleString('ko-KR')}원
                 </strong>
-                <small>{(row.occurredAt ?? row.expectedAt)?.slice(0, 10) ?? '날짜 정보 없음'}</small>
+                <small>
+                  {(row.occurredAt ?? row.expectedAt)?.slice(0, 10) ?? '날짜 정보 없음'}
+                </small>
               </div>
             </div>
+            {row.status === 'OBSERVED' &&
+              !row.excluded &&
+              ['BANK_TRANSACTION', 'POS_SALE'].includes(row.eventType) && (
+                <section className="tr-scope" aria-label="분류 제안">
+                  <button disabled={saving || suggesting} onClick={() => void suggest()}>
+                    {suggesting ? '분류 제안 확인 중' : '분류 제안 확인'}
+                  </button>
+                  {suggestionError && <p role="alert">{suggestionError}</p>}
+                  {proposal && (
+                    <div role="status">
+                      <strong>{categoryLabels[proposal.category]}</strong>
+                      {proposal.category !== 'UNKNOWN' && (
+                        <p>
+                          {proposal.source === 'AI_INTERPRETED'
+                            ? 'AI 제안'
+                            : proposal.source === 'USER_INPUT'
+                              ? '사용자 확정'
+                              : '규칙 제안'}
+                          {' · '}신뢰도 {Math.floor(proposal.confidence * 100)}%
+                          {proposal.confidence < 0.85 && ' · 낮은 신뢰도, 확인 필요'}
+                        </p>
+                      )}
+                      <p>{proposal.reason}</p>
+                      <p className="tr-help">제안 선택 후 변경 버튼을 눌러야 저장됩니다.</p>
+                      {proposal.category !== 'UNKNOWN' && (
+                        <button
+                          disabled={saving}
+                          onClick={() => {
+                            setCategory(proposal.category)
+                            setCategoryChanged(true)
+                          }}
+                        >
+                          제안 분류 선택
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
             <span className="tr-help">
               {row.direction === 'OUT' ? '나가는 돈 분류' : '들어오는 돈 분류'}
             </span>
@@ -254,12 +327,14 @@ export function ClassifyDialog({
             )}
             {row.status === 'OBSERVED' && row.direction === 'OUT' && (
               <p className="tr-help">
-                과거 현금 거래는 그대로 두고 반복 여부에만 반영합니다. 분석 제외나 반복 후보 제외와는
-                다릅니다.
+                과거 현금 거래는 그대로 두고 반복 여부에만 반영합니다. 분석 제외나 반복 후보
+                제외와는 다릅니다.
               </p>
             )}
             {oneTimeChanged && (
-              <p className="tr-help">일회성 여부는 같은 거래처 전체 변경과 함께 저장할 수 없습니다.</p>
+              <p className="tr-help">
+                일회성 여부는 같은 거래처 전체 변경과 함께 저장할 수 없습니다.
+              </p>
             )}
             <label>
               메모 · 직접 입력{' '}
@@ -295,8 +370,8 @@ export function ClassifyDialog({
                   <ul>
                     {preview.sample.map((item) => (
                       <li key={item.transactionId}>
-                        {transactionTime(item.occurredAt)} · {item.amount.toLocaleString('ko-KR')}원 ·{' '}
-                        {item.category ? categoryLabels[item.category] : '미분류'}
+                        {transactionTime(item.occurredAt)} · {item.amount.toLocaleString('ko-KR')}원
+                        · {item.category ? categoryLabels[item.category] : '미분류'}
                       </li>
                     ))}
                   </ul>

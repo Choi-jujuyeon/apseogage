@@ -103,7 +103,7 @@ Client는 202 이후 JOB-01로 실제 취소 완료를 확인한다. 타 사업�
 
 ### Lease·Timeout·취소
 
-- 기본값은 heartbeat 10초, lease 30초, 전체 실행 시도 최대 3회다. Simulation·재평가 timeout은 60초, Optimization은 30초다. Backtest timeout은 별도 환경설정으로 분리하고 9→3 기준 실측 전 다른 작업의 값을 재사용하지 않는다.
+- 기본값은 heartbeat 10초, lease 30초, 전체 실행 시도 최대 3회다. Simulation·재평가 timeout은 60초, Optimization은 **70초(탐색 60초 + 저장 유예 10초)**다 — 탐색이 Job 마감까지 다 쓰면 부분 결과(`BEST_SO_FAR`)를 저장할 시간이 남지 않아 Job 이 타임아웃으로 죽는다(2026-09-21). Backtest timeout은 별도 환경설정으로 분리하고 9→3 기준 실측 전 다른 작업의 값을 재사용하지 않는다.
 - workerId, executionAttempt, leaseExpiresAt을 저장하고 DB 시간을 기준으로 갱신한다. 결과·진행률·heartbeat는 현재 executionAttempt와 일치할 때만 저장한다.
 - Twin 조회·입력 검증 전후, Simulation 기간 사이, Optimization 후보 또는 후보 묶음 사이, 결과 저장 직전에 취소를 확인한다. 실행 중에는 최대 1초 간격으로 확인하며 부분 결과를 공개하지 않는다.
 - Result 저장과 SUCCEEDED 전이는 같은 트랜잭션이다. 취소·완료·더 최신 결과 적용은 조건부 갱신으로 중재한다.
