@@ -304,3 +304,33 @@ it('수집이 오래 걸리면 기다리는 화면에 나가는 문이 열린다
     expect(done).toHaveBeenCalledOnce()
   } finally { vi.useRealTimers() }
 })
+
+it('서버가 적요에서 읽어 준 인증번호를 자동으로 채운다 (S15P21A308-473)', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: '4821', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+
+  expect(await screen.findByLabelText('인증번호')).toHaveValue('4821')
+  expect(screen.getByRole('button', { name: '확인하고 연결하기' })).toBeEnabled()
+  // 채워 뒀는데 "찾아서 입력하세요" 라고 말하지 않는다.
+  expect(screen.queryByText('입금자명 확인')).not.toBeInTheDocument()
+})
+
+it('인증번호를 못 받으면 빈칸으로 두고 직접 입력하게 한다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: null, attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+
+  expect(await screen.findByLabelText('인증번호')).toHaveValue('')
+  expect(screen.getByText('입금자명 확인')).toBeInTheDocument()
+})

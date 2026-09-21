@@ -7,7 +7,8 @@ import { useSession } from '@/features/auth'
 import styles from './bank-accounts.module.css'
 
 const accountSchema = z.object({ accountId: z.string().min(1), bankName: z.string(), accountNumberMasked: z.string().includes('*'), accountType: z.string().nullable().optional(), balance: z.number().int(), connected: z.boolean() })
-const pendingSchema = z.object({ verificationId: z.string().regex(/^av_[A-Za-z0-9]{26}$/), status: z.literal('PENDING'), challengeHint: z.string(), attemptsRemaining: z.number().int().nonnegative(), expiresAt: z.string() })
+// challengeCode: 새로 보낸 1원의 적요에서 백엔드가 읽어 준 값. 복원이거나 아직 안 떴으면 없다.
+const pendingSchema = z.object({ verificationId: z.string().regex(/^av_[A-Za-z0-9]{26}$/), status: z.literal('PENDING'), challengeHint: z.string(), challengeCode: z.string().regex(/^\d{4}$/).nullish(), attemptsRemaining: z.number().int().nonnegative(), expiresAt: z.string() })
 const verifiedSchema = z.object({ verificationId: z.string(), status: z.literal('VERIFIED'), usableUntil: z.string() })
 const connectedSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), status: z.literal('CONNECTED'), nextAction: z.literal('START_INITIAL_SYNC') })
 const acceptanceSchema = z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.enum(['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']) })
@@ -161,7 +162,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     setLocked(true)
     void run(async () => {
       const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
-      if (alive.current) { setPending(result); setRestartable(false) }
+      // 서버가 적요에서 읽어 준 코드가 있으면 채워 둔다. 없으면 사용자가 거래내역을 보고 입력한다.
+      if (alive.current) { setPending(result); setCode(result.challengeCode ?? ''); setRestartable(false) }
     })
   }
   /**
@@ -335,7 +337,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
     </> : null}
     {pending && !verified ? <>
-      <p>{pending.challengeHint}</p>
+      {/* 코드를 채워 뒀는데 "찾아서 입력하세요" 라고 하면 무엇을 하라는 건지 어긋난다. */}
+      <p>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 인증번호를 넣어 뒀어요. 그대로 확인하시면 돼요.' : pending.challengeHint}</p>
       <span className={styles.caption}>확인 기한 {new Date(pending.expiresAt).toLocaleString('ko-KR')} · 남은 횟수 {pending.attemptsRemaining}회</span>
       <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
       <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>
