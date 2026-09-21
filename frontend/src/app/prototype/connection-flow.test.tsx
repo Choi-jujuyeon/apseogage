@@ -440,3 +440,17 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     ).toBeInTheDocument()
   })
 })
+
+it('파일을 저장할 수 없는 상태는 회색 한 줄이 아니라 경고 모달로 세운다', async () => {
+  window.location.hash = 'connect-delivery'
+  const user = userEvent.setup()
+  render(<PrototypeV7App />)
+
+  expect(await screen.findByRole('heading', { name: '아직 파일을 저장할 수 없어요' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(/매장/)
+  expect(screen.getByRole('button', { name: '매장 다시 확인' })).toBeEnabled()
+
+  // 닫으면 같은 문구로는 다시 세우지 않는다.
+  await user.click(screen.getByRole('button', { name: '닫기' }))
+  expect(screen.queryByRole('heading', { name: '아직 파일을 저장할 수 없어요' })).not.toBeInTheDocument()
+})

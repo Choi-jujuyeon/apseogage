@@ -1540,6 +1540,8 @@ const LFASSET = A;
     };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
+    /* 닫은 경고는 같은 문구로 다시 세우지 않는다. 문구가 바뀌면 그것은 새 소식이다. */
+    const [dismissedNotice, setDismissedNotice] = React.useState('');
 
     /* 시연용 예시. 실제 앱의 서비스 코드나 연결 확인 결과가 아니다. */
     const code = 'ASG-4821-K9';
@@ -1554,6 +1556,12 @@ const LFASSET = A;
 
     const importUpload = ({ importer, inputLabel, accept, hint, empty, fileRef, drop, setDrop }) => {
       const busy = importer.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
+      /*
+        파일을 저장할 수 없는 상태는 회색 한 줄로 흘려보내면 못 보고 계속 올리려 한다.
+        막는 조건일 때만 모달로 세운다. 닫으면 같은 문구로는 다시 뜨지 않는다.
+      */
+      const blocked = !importer.ready && !!importer.notice;
+      const warn = blocked && dismissedNotice !== importer.notice;
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {importer === pos ? <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1597,10 +1605,23 @@ const LFASSET = A;
             <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
           </button>
           <span role="status" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            {importer.notice}
-            {!importer.ready ? <button type="button" onClick={importer.recheck} style={{ marginLeft: 8 }}>매장 다시 확인</button> : null}
+            {blocked ? null : importer.notice}
             {importer.files.some(f => f.jobId || f.key) ? <span style={{ display: 'block' }}>목록에서 해제해도 이미 접수된 저장은 취소되지 않아요.</span> : null}
           </span>
+          {warn ? (
+            <DS.Modal width={420} title="아직 파일을 저장할 수 없어요" onClose={() => setDismissedNotice(importer.notice)}
+              icon={<span aria-hidden="true" style={{
+                width: 22, height: 22, flex: '0 0 auto', borderRadius: 11, background: 'var(--warn-text)',
+                color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                font: 'var(--fw-bold) 13px/1 var(--font-ui)'
+              }}>!</span>}
+              footer={<button type="button" style={authPrimary(false)}
+                onClick={() => { setDismissedNotice(importer.notice); importer.recheck(); }}>매장 다시 확인</button>}>
+              <span role="alert" style={{ display: 'block', font: 'var(--fw-regular) 14px/1.7 var(--font-ui)', color: 'var(--text-body)' }}>
+                {importer.notice}
+              </span>
+            </DS.Modal>
+          ) : null}
           {importer.files.length ? (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {importer.files.map((f, k) => (
