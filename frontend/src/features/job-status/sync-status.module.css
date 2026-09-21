@@ -245,91 +245,53 @@
 @media (prefers-reduced-motion: reduce) {
   .fill::after, .indeterminate::after, .done::after { animation: none; opacity: 0; }
 }
-
 /*
-  진행 링. 가로 막대를 대신한다 — 막대는 어디에나 있고 폭이 화면 너비를 따라다녀
-  얼마나 왔는지가 읽히지 않는다. 링은 한 덩어리로 보이고, 살짝 눕히면
-  연결 화면의 3D 장면과 결이 맞는다.
+  조각으로 만든 진행 막대.
+
+  한 덩어리 막대는 어디에나 있어 이 화면이 무엇을 하는지 말해 주지 않았다. 조각 24개를
+  세우고 앞에서부터 켜면 진행이 눈에 보이고, 파도가 지나가 멈춰 있지 않다는 것이 읽힌다.
+  살짝 눕혀 앞 단계의 3D 장면과 결을 맞춘다.
+
+  WebGL 없이 CSS 로 갈 수 있는 끝이다. Spline 수준은 런타임을 들여야 한다.
 */
-.ring {
-  --p: 0;
+.meter {
   position: relative;
-  width: 148px; height: 148px; margin: 4px auto 0;
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  transform: perspective(620px) rotateX(16deg);
-  background: conic-gradient(from -90deg,
-    color-mix(in srgb, var(--brand) 55%, var(--white)) 0%,
-    var(--brand) calc(var(--p) * 1%),
-    color-mix(in srgb, var(--brand) 12%, var(--surface-sunken)) calc(var(--p) * 1%));
-  transition: background .45s ease-out;
-  filter: drop-shadow(0 10px 18px color-mix(in srgb, var(--brand) 26%, transparent));
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 8px 0 2px;
+  perspective: 620px;
 }
-/* 도는 빛무리 — 아직 돌고 있다는 신호. 끝나면 멈춘다. */
-.ring::before {
-  content: ''; position: absolute; inset: -14px; border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 0deg,
-    color-mix(in srgb, var(--brand) 40%, transparent) 60deg, transparent 150deg);
-  filter: blur(11px); opacity: 0;
+.segs {
+  display: flex; align-items: flex-end; justify-content: center; gap: 5px;
+  height: 46px; width: 100%;
+  transform-style: preserve-3d; transform: rotateX(22deg);
+  animation: segsIn .8s cubic-bezier(.18, 1.25, .3, 1) both;
 }
-.ring[data-running]::before { opacity: .85; animation: ringHalo 3.4s linear infinite; }
-.ringCore {
-  position: relative;
-  width: 112px; height: 112px; border-radius: 50%;
-  background: var(--white);
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: inset 0 2px 6px rgb(0 0 0 / .06);
+.seg {
+  flex: 1 1 0; max-width: 13px; height: 14px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--brand) 14%, var(--surface-sunken));
+  transform-origin: 50% 100%;
+  animation: segWave 2.2s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -.085s);
 }
-.ringValue { font: var(--fw-bold) 22px/1 var(--font-num); color: var(--text-title); }
-@keyframes ringHalo { to { transform: rotate(360deg); } }
+/* 진행만큼 앞에서부터 불이 들어온다. 늦게 켜질수록 조금씩 밀려 한 줄로 번진다. */
+.seg[data-lit] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 55%, var(--white)), var(--brand));
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--brand) 75%, transparent);
+  animation: segWave 2.2s ease-in-out infinite, segLight .52s cubic-bezier(.2, 1.5, .3, 1) both;
+  animation-delay: calc(var(--i) * -.085s), calc(var(--i) * .04s);
+}
+.meterValue {
+  font: var(--fw-bold) 20px/1 var(--font-num); color: var(--text-title);
+  animation: valueIn .45s ease-out .55s both;
+}
+
+@keyframes segsIn { from { opacity: 0; transform: rotateX(22deg) translateY(14px) scale(.9); } }
+@keyframes segWave { 0%, 100% { height: 14px; } 50% { height: 34px; } }
+@keyframes segLight { from { transform: scaleY(.25); opacity: .4; } }
+@keyframes valueIn { from { opacity: 0; transform: translateY(8px) scale(.92); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring { transform: none; transition: none; }
-  .ring[data-running]::before { animation: none; }
-}
-
-/*
-  링을 살아 움직이게 하는 부분.
-
-  --p 를 등록해야 conic-gradient 의 각도를 애니메이션할 수 있다. 등록하지 않으면
-  브라우저가 이 값을 문자열로 보고 중간값을 만들지 못해, 0 에서 100 으로 툭 건너뛴다.
-*/
-@property --p { syntax: '<number>'; inherits: false; initial-value: 0; }
-
-/* 들어올 때 옆으로 누운 채 돌아 세워진다. */
-.ring { animation: ringIn .7s cubic-bezier(.22, .9, .22, 1) both; transform-style: preserve-3d; }
-@keyframes ringIn {
-  from { opacity: 0; transform: perspective(620px) rotateX(16deg) rotateY(-72deg) scale(.86); }
-  to   { opacity: 1; transform: perspective(620px) rotateX(16deg) rotateY(0deg) scale(1); }
-}
-/* 값이 0 에서 목표까지 훑고 올라간다 — 애니메이션이 인라인 --p 를 이긴다. */
-.ring { animation: ringIn .7s cubic-bezier(.22, .9, .22, 1) both, ringSweep 1.25s cubic-bezier(.3, .8, .25, 1) .18s both; }
-@keyframes ringSweep { from { --p: 0; } }
-
-/* 링을 둘러싸고 도는 불꽃. 깊이를 줘 평면 원이 아니게 만든다. */
-.ringOrbit {
-  position: absolute; left: 50%; top: 50%; width: 0; height: 0;
-  transform-style: preserve-3d; transform: rotateX(68deg);
-  animation: ringSpin 3.6s linear infinite;
-}
-.ringSpark {
-  position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%;
-  background: var(--brand);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--brand) 80%, transparent);
-  transform: rotateY(var(--at)) translateZ(86px);
-}
-.ringSpark:nth-child(even) { background: color-mix(in srgb, var(--brand) 45%, var(--white)); }
-@keyframes ringSpin { to { transform: rotateX(68deg) rotateY(360deg); } }
-
-/* 가운데 숫자는 한 박자 늦게 올라온다. */
-.ringValue { animation: ringValueIn .5s ease-out .5s both; }
-@keyframes ringValueIn { from { opacity: 0; transform: translateY(6px) scale(.9); } }
-
-/* 다 차면 한 번 부풀었다 가라앉는다 — 끝났다는 신호. */
-.ring:not([data-running]) { animation: ringIn .7s cubic-bezier(.22,.9,.22,1) both, ringSweep 1.25s cubic-bezier(.3,.8,.25,1) .18s both, ringPop .45s ease-out 1.4s both; }
-@keyframes ringPop { 0% { filter: drop-shadow(0 10px 18px color-mix(in srgb, var(--brand) 26%, transparent)); } 45% { filter: drop-shadow(0 12px 30px color-mix(in srgb, var(--brand) 62%, transparent)); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .ring, .ring:not([data-running]), .ringOrbit, .ringValue { animation: none; }
-  .ring { --p: 100; }
+  .segs, .seg, .seg[data-lit], .meterValue { animation: none; }
+  .segs { transform: none; }
 }

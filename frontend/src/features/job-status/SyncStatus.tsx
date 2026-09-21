@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
+
+/** 원통을 이루는 조각 수. 24면 이음매가 보이지 않으면서 회전이 읽힌다. */
+const SEGMENTS = Array.from({ length: 24 }, (_, i) => i)
 import styles from './sync-status.module.css'
 import {
   progressPercent,
@@ -137,11 +140,22 @@ export function SyncView({
           : manual ? '저장된 가게 자료를 분석할 준비를 해요' : '가게 정보를 연결하면 분석을 시작해요'
   return (
     <section className={styles.panel} aria-label="데이터 분석">
+      {/*
+        끝난 화면은 2초 뒤 스스로 결과로 넘어간다. 그 사이에 제목까지 세우면 읽기도 전에
+        사라져 깜빡임만 남는다. 막대와 100% 로 충분하다.
+      */}
+      {job?.status === 'SUCCEEDED' && !state?.readError ? null : (
       <header className={styles.header}>
         <h1>{title}</h1>
         {/* 부제는 두지 않는다 — 제목과 진행 표시가 이미 상태를 말한다. */}
       </header>
+      )}
       <div className={styles.progress}>
+        {/*
+          끝난 뒤에는 상태 라벨을 두지 않는다 — 제목이 "마쳤어요" 라 하고 막대가 100% 라
+          적는데 옆에 "완료" 를 또 붙이면 같은 말이 세 번이다.
+        */}
+        {job?.status === 'SUCCEEDED' && !state?.readError ? null : (
         <div className={styles.progressLabel} role="status">
           <strong>
             {state?.readError
@@ -162,18 +176,15 @@ export function SyncView({
             </span>
           )}
         </div>
+        )}
         {/*
-          막대 대신 링이다. 가로 막대는 어디에나 있어 이 화면이 무엇을 하는지 말해 주지 않고,
-          폭이 화면 너비에 끌려다녀 진행이 읽히지도 않는다. 링은 한 덩어리로 보이고
-          기울여 두면 앞 단계의 3D 장면과 결이 맞는다.
+          조각 24개를 세워 만든 막대. 한 덩어리 막대는 어디에나 있어 이 화면이 무엇을
+          하는지 말해 주지 않는다. 조각이 앞에서부터 켜지고 파도가 지나가면 진행이 보인다.
+          살짝 눕혀 두면 앞 단계의 3D 장면과 결이 맞는다.
         */}
-        {/*
-          Job 이 없으면 진행도 완료도 아니다. 빈 링만 두고 progressbar 로 알리지 않는다 —
-          연결 전에 가짜 진행이나 자동 완료를 보여주지 않기 위해서다.
-        */}
-        {!job ? <div className={styles.ring} aria-hidden="true"><span className={styles.ringCore} /></div> : (
+        {!job ? <div className={styles.meter} aria-hidden="true" /> : (
         <div
-          className={styles.ring}
+          className={styles.meter}
           data-running={running || undefined}
           role="progressbar"
           aria-label={running ? `${job.currentStepLabel || '현재 단계'} 진행률` : '분석 진행률'}
@@ -182,23 +193,25 @@ export function SyncView({
           aria-valuenow={running ? percent ?? undefined : 100}
           aria-valuetext={
             !running
-              ? '분석을 마쳤어요'
+              ? '100%'
               : percent === null
                 ? '처리할 자료 수를 확인하고 있어요'
                 : `현재 단계 ${percent}%`
           }
-          style={{ '--p': running ? percent ?? 0 : 100 } as CSSProperties}
         >
-            <span className={styles.ringOrbit} aria-hidden="true">
-              {[0, 72, 144, 216, 288].map(at => (
-                <span key={at} className={styles.ringSpark} style={{ '--at': `${at}deg` } as CSSProperties} />
-              ))}
-            </span>
-          <span className={styles.ringCore}>
-            <strong className={styles.ringValue}>
-              {!running ? '완료' : percent === null ? '준비' : `${percent}%`}
-            </strong>
+          <span className={styles.segs} aria-hidden="true">
+            {SEGMENTS.map(i => (
+              <span
+                key={i}
+                className={styles.seg}
+                data-lit={i / SEGMENTS.length * 100 < (running ? percent ?? 0 : 100) || undefined}
+                style={{ '--i': i } as CSSProperties}
+              />
+            ))}
           </span>
+          <strong className={styles.meterValue}>
+            {!running ? '100%' : percent === null ? '준비 중' : `${percent}%`}
+          </strong>
         </div>
         )}
         {running && (
