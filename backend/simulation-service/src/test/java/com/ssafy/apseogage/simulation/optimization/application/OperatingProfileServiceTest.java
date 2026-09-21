@@ -99,6 +99,7 @@ class OperatingProfileServiceTest {
 		twins.completeBaseline();
 		String id = "scn_" + UUID.randomUUID();
 		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version);
 		cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
 		cards.insert(version, lockedCard("inactive", YearMonth.of(2026, 4)).toBuilder()
 				.enabled(false).status("INACTIVE").effects(List.of(expense(20_000_000))).build(), java.time.OffsetDateTime.now());
@@ -151,6 +152,7 @@ class OperatingProfileServiceTest {
 		twins.completeBaseline();
 		String id = "scn_" + UUID.randomUUID();
 		long version = seedScenarioVersion(id);
+		setFrozenPolicy(version);
 		var repeated = autoPlacedCard("card_repeat", month(1), month(3), month(5)).toBuilder()
 				.executionMonths(List.of(
 						new CardSnapshot.ExecutionMonth(month(1), "AUTO_PLACED", true, null, null, 0, null),
@@ -158,9 +160,12 @@ class OperatingProfileServiceTest {
 				.runDurationMonths(2).build();
 		cards.insert(version, repeated, java.time.OffsetDateTime.now());
 		cards.insert(version, lockedCard("card_pinned", month(1)), java.time.OffsetDateTime.now());
+		// approval 재구성은 simulation_job.input 의 operatingPolicy·placementScheduleVersion 을
+		// 읽는다(FE-010) — 운영 경로(OperatingProfileService.optimizationInput)와 같은 모양으로 줘야 한다.
 		var job = intake.accept(new com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.IntakeCommand(
 				BUSINESS_ID, STORE_ID, id, com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType.OPTIMIZATION,
-				1L, 18L, Map.of("horizonMonths", 12, "minimumReserve", 100_000),
+				1L, 18L, Map.of("minimumReserve", 0, "operatingPolicy", mapper.readValue(keepReserve().toJson(), Map.class),
+						"placementScheduleVersion", 1),
 				UUID.randomUUID().toString(), "repeat-lookup", null, 7L));
 		worker.dispatch(job.jobId());
 		String optimizationId = jdbc.queryForObject(

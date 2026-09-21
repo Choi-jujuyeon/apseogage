@@ -88,14 +88,16 @@ public final class AutoPlacementSearch {
 			BooleanSupplier timeBudgetExceeded,
 			Map<String, com.ssafy.apseogage.simulation.card.domain.CardSnapshot> scheduleCards) {
 
+		/** {@code scheduleCards} 없이 부르는 자리(반복 배치 일정이 없는 기존 호출) 용 편의 생성자. */
 		public Input(List<ResolvedCard> fixedCards, Map<String, List<YearMonth>> rankedMonthsByCard,
 				Map<String, List<com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot>> effectsByCard,
 				MonthlyProjectionInput baselineInput, YearMonth latestCoveredMonth, OperatingPolicy policy,
-				List<Money> baselineRevenue, Map<YearMonth, Money> baselineOperatingExpense,
+				List<Money> baselineRevenue, List<Money> baselineNetCashflow,
+				Map<YearMonth, Money> baselineOperatingExpense,
 				Money storeReserveWish, BigDecimal tolerance, boolean reduced, BooleanSupplier timeBudgetExceeded) {
 			this(fixedCards, rankedMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,
-					baselineRevenue, baselineOperatingExpense, storeReserveWish, tolerance, reduced,
-					timeBudgetExceeded, Map.of());
+					baselineRevenue, baselineNetCashflow, baselineOperatingExpense, storeReserveWish, tolerance,
+					reduced, timeBudgetExceeded, Map.of());
 		}
 
 		public Input {

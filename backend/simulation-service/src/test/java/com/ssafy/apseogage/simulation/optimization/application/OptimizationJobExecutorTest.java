@@ -28,6 +28,11 @@ import org.junit.jupiter.api.Test;
 
 /** {@link OptimizationJobExecutor} — CardSnapshot -&gt; AutoPlacementSearch 조립 (BE-033 Spec §구현범위 1). */
 class OptimizationJobExecutorTest {
+	/**
+	 * 축소가 이제 외부 플러그인(AI-003 리듀서)이 아니라 {@code OptimizationJobExecutor} 내부
+	 * 결정론적 단계라 가로챌 지점이 없다 — 그래서 리듀서 목(mock) 없이 결과만으로 비활성 카드
+	 * 배제를 확인한다(2b9aea21 원래 의도, Backend 축소 이관에 맞춰 단순화).
+	 */
 	@Test
 	void inactiveCardsCannotChangeSearchWinnerOrReductionSpace() {
 		var active = autoPlacedCard("active", 1_000_000L, BASE_MONTH, BASE_MONTH.plusMonths(1));
@@ -35,11 +40,9 @@ class OptimizationJobExecutorTest {
 		var inactiveAuto = autoPlacedCard("inactive-auto", 20_000_000L, BASE_MONTH,
 				BASE_MONTH.plusMonths(1), BASE_MONTH.plusMonths(2)).toBuilder().enabled(false).build();
 		var cards = List.of(active, inactiveFixed, inactiveAuto);
-		var reducer = new RecordingReducer(SearchSpaceReducer.Reduction.notApplied());
 		var result = OptimizationJobExecutor.runWithReduction(cards, baselineInput(), keepReserve(),
 				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
-				reducer, 2, 1, null, null).result();
-		assertThat(reducer.called).isFalse();
+				2, 1, null, null).result();
 		assertThat(result.generatedCandidates()).isEqualTo(2);
 		assertThat(result.rankedCandidates()).hasSize(2);
 		assertThat(result.rankedCandidates().getFirst().minimumCashBuffer()).isEqualTo(Money.of(9_000_000L));
@@ -59,26 +62,6 @@ class OptimizationJobExecutorTest {
 				baseline, keepReserve(), flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
 		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
 		assertThat(result.rankedCandidates()).isEmpty();
-	}
-
-	@Test
-	void trackBOnlyReceivesActiveCardMonthsAndScores() {
-		var active = autoPlacedCard("active", 1_000_000L, BASE_MONTH, BASE_MONTH.plusMonths(1));
-		var inactive = autoPlacedCard("inactive", 1_000_000L, BASE_MONTH).toBuilder().enabled(false).build();
-		var received = new ArrayList<SearchSpaceReducer.ReductionRequest>();
-		SearchSpaceReducer reducer = (request, listener) -> {
-			received.add(request);
-			return SearchSpaceReducer.Reduction.notApplied();
-		};
-		var result = OptimizationJobExecutor.runWithReduction(List.of(active, inactive), baselineInput(), keepReserve(),
-				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
-				reducer, 1, 1, null, null).result();
-		assertThat(received).singleElement().satisfies(request -> {
-			assertThat(request.rankedMonthsByCard()).containsOnlyKeys("active");
-			assertThat(request.scoresByCard()).containsOnlyKeys("active");
-		});
-		assertThat(result.rankedCandidates()).allSatisfy(candidate ->
-				assertThat(candidate.minimumCashBuffer()).isEqualTo(Money.of(9_000_000L)));
 	}
 
 	@Test
