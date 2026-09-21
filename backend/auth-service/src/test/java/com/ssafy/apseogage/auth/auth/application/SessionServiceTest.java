@@ -309,6 +309,63 @@ class SessionServiceTest {
 	}
 
 	@Test
+	void repeatedLogoutDoesNotInvalidateNewLogin() {
+		SecretToken secret = SecretToken.generate();
+		givenStoredToken(secret, NOW);
+		service.close(secret.raw());
+		AuthenticatedSession newLogin = service.open(user);
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isEqualTo(1);
+		assertThat(payloadOf(newLogin.accessToken())).contains("\"sv\":1");
+		verify(permissionCache).evict(user.publicId().value());
+	}
+
+	@Test
+	void logoutOfRotatedTokenDoesNotInvalidateCurrentSession() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		AuthenticatedSession rotated = service.rotate(secret.raw());
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isZero();
+		assertThat(stored.revokedAt()).isNull();
+		assertThat(payloadOf(rotated.accessToken())).contains("\"sv\":0");
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
+	void logoutOfExpiredTokenDoesNotInvalidateCurrentSession() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW.minus(TTL));
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isZero();
+		assertThat(stored.revokedAt()).isNull();
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
+	void logoutRechecksTokenStateAfterWaitingForUserLock() {
+		SecretToken secret = SecretToken.generate();
+		RefreshToken stored = givenStoredToken(secret, NOW);
+		when(userRepository.findByPublicIdForUpdate(user.publicId().value())).thenAnswer(invocation -> {
+			stored.revoke(NOW);
+			user.invalidateSessions(NOW);
+			return Optional.of(user);
+		});
+
+		service.close(secret.raw());
+
+		assertThat(user.sessionVersion()).isEqualTo(1);
+		verify(refreshTokenRepository, never()).save(any());
+		verify(permissionCache, never()).evict(anyString());
+	}
+
+	@Test
 	@DisplayName("모르는 Token으로 로그아웃해도 조용히 성공한다")
 	void closeIsIdempotentForUnknownToken() {
 		when(refreshTokenRepository.findUserPublicIdByTokenHash(anyString()))

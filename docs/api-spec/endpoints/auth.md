@@ -964,6 +964,10 @@ GET /users/me
 BE-040 세션 버전 설계에서는 사용자 `session_version` 증가로 기존 Access Token들을 무효화하고,
 Gateway가 매 보호 요청마다 AUTH-I17로 확인합니다. Access Token 자체를 Redis에 저장하거나
 Redis 삭제 성공만으로 로그아웃을 보장하는 방식이 아닙니다. 공개 요청·응답 형식은 유지합니다.
+사용자 잠금 후 미소비·미폐기·미만료 Refresh Token을 처음 폐기할 때만 버전 증가·캐시 삭제·
+로그아웃 감사 기록을 수행합니다. 이미 폐기·회전·만료됐거나 없는 Refresh Token은 상태 변경 없는
+204이며, 이후 정상 로그인한 Access/Refresh Token을 무효화하지 않습니다.
+공개 경로의 유효 Access Token 인증은 여전히 필요합니다.
 
 ---
 
