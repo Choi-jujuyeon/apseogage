@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { ApiError, apiFetch } from '@/shared/api'
@@ -53,6 +54,8 @@ function failure(error: unknown): string {
     DATA_SOURCE_ALREADY_CONNECTED: '이미 등록된 계좌예요. 마이페이지에서 기존 연결 상태를 확인해 주세요.',
     EXTERNAL_PROVIDER_UNAVAILABLE: '금융기관에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
     SYNC_ALREADY_RUNNING: '이미 수집 중인 작업이 있어요. 완료 후 다시 시도해 주세요.',
+    // 시작 자체가 1원 입금을 만들어 사업장 단위로 횟수를 센다. 연결 문제가 아니다.
+    RATE_LIMITED: '소유 확인을 너무 여러 번 시작했어요. 잠시 후 다시 시도해 주세요.',
   }
   const remaining = error.body.details?.find(d => d.field === 'attemptsRemaining')?.reason
   return (messages[error.body.code] ?? '요청을 처리하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.')
@@ -63,12 +66,92 @@ function failure(error: unknown): string {
  * 기다리는 동안은 화면 하나만 남긴다. 진행 중인데 아래에 누를 것이 같이 보이면 무엇을
  * 기다리는 중인지, 눌러도 되는지가 흐려진다. 조상 transform 에 갇히지 않게 body 로 내보낸다.
  */
-function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
+/** 기다림의 세 구간. 사용자가 한 번 누른 일이 여기까지 이어진다. */
+const PHASES = [
+  { key: 'account', label: '계좌 확인' },
+  { key: 'sync', label: '거래내역' },
+  { key: 'card', label: '카드' },
+] as const
+export type WaitPhase = (typeof PHASES)[number]['key']
+
+/*
+  기다리는 동안 도는 설명. 시간을 못 줄이면 그 시간에 무엇을 얻게 되는지라도 말한다.
+  전부 이 서비스가 실제로 하는 일이다 — 지금 모으는 자료가 어디에 쓰이는지를 잇는다.
+*/
+const TIPS = [
+  '가게에 들어오고 나간 돈을 월별로 정리해요.',
+  '앞으로 1년, 언제 얼마가 부족해지는지 미리 봐요.',
+  '가격을 올리거나 사람을 더 쓰면 어떻게 되는지 숫자로 비교해요.',
+  '숫자는 계산으로 판정하고, AI 는 그 결과를 설명만 해요.',
+]
+
+/** 설명 한 줄이 머무는 시간. 읽기엔 넉넉하고 지루하기엔 짧다. */
+const TIP_MS = 3_600
+
+/** 궤도를 도는 여섯 점. 각도만 다르고 나머지는 CSS 가 정한다. */
+const ORBIT = [0, 60, 120, 180, 240, 300]
+/** 월별 정리를 보여주는 막대 다섯. 높이와 시작점이 다르다. */
+const BARS = [{ h: '52%', d: '0s' }, { h: '78%', d: '.12s' }, { h: '40%', d: '.24s' }, { h: '92%', d: '.36s' }, { h: '64%', d: '.48s' }]
+
+/** 두 기둥 비교 — 왼쪽은 지금, 오른쪽은 바꿨을 때. */
+const TOWERS = [{ h: '46%', d: '0s', fill: 'var(--line-strong)' }, { h: '84%', d: '.3s', fill: 'var(--brand)' }]
+
+/** 카드로 흘러드는 숫자들. */
+const NUMS = [{ t: '+1,240', x: '-52px', d: '0s' }, { t: '-860', x: '46px', d: '.5s' }, { t: '+3,100', x: '-14px', d: '1s' }]
+
+export function Waiting({ label, phase, onLeave }: { label: string; phase?: WaitPhase; onLeave?: () => void }) {
+  const [tip, setTip] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTip(v => (v + 1) % TIPS.length), TIP_MS)
+    return () => window.clearInterval(timer)
+  }, [])
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>
-        <span className={styles.spinner} aria-hidden="true" />
+        {/* 모션은 장식이라 읽어 주지 않는다 — 무엇을 하는지는 아래 문구가 말한다. */}
+        <span className={styles.stage} aria-hidden="true">
+          <span className={styles.scene}>
+            <span className={styles.halo} />
+            <span className={styles.orbit}>
+              {ORBIT.map(at => <span key={at} className={styles.orbitDot} style={{ '--dot-at': `${at}deg` } as React.CSSProperties} />)}
+            </span>
+            {/* 설명이 바뀌면 카루셀이 그 면으로 돌아간다. */}
+            <span className={styles.deck} style={{ '--face': tip } as React.CSSProperties}>
+              <span className={styles.face} style={{ '--face-at': '0deg' } as React.CSSProperties}>
+                {BARS.map(b => <span key={b.d} className={styles.bar} style={{ '--bar-h': b.h, '--bar-delay': b.d } as React.CSSProperties} />)}
+              </span>
+              <span className={styles.face} style={{ '--face-at': '90deg' } as React.CSSProperties}>
+                <span className={styles.line}>
+                  <svg viewBox="0 0 100 60" preserveAspectRatio="none">
+                    <line className={styles.lineFloor} x1="0" y1="42" x2="100" y2="42" />
+                    <path className={styles.linePath} d="M2 14 L26 22 L50 30 L74 44 L98 54" />
+                    <circle className={styles.lineDot} cx="74" cy="44" r="3.5" />
+                  </svg>
+                </span>
+              </span>
+              <span className={styles.face} style={{ '--face-at': '180deg' } as React.CSSProperties}>
+                {TOWERS.map(t => <span key={t.d} className={styles.tower} style={{ '--tower-h': t.h, '--tower-delay': t.d, background: t.fill } as React.CSSProperties} />)}
+              </span>
+              <span className={styles.face} style={{ '--face-at': '270deg' } as React.CSSProperties}>
+                <span className={styles.flow}>
+                  {NUMS.map(n => <span key={n.d} className={styles.num} style={{ '--num-x': n.x, '--num-delay': n.d } as React.CSSProperties}>{n.t}</span>)}
+                  <span className={styles.note} />
+                </span>
+              </span>
+            </span>
+          </span>
+        </span>
         <span className={styles.waitLabel}>{label}</span>
+        {phase ? (
+          <span className={styles.phases}>
+            {PHASES.map((p, i) => {
+              const now = PHASES.findIndex(x => x.key === phase)
+              return <span key={p.key} className={[styles.phase, i === now ? styles.phaseNow : '', i < now ? styles.phaseDone : ''].filter(Boolean).join(' ')}>{p.label}</span>
+            })}
+          </span>
+        ) : null}
+        {/* 문구가 바뀔 때마다 새로 읽히도록 key 를 준다. 모션은 CSS 가 맡는다. */}
+        <span key={tip} className={styles.tip}>{TIPS[tip]}</span>
         {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
         {onLeave ? <>
           <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>
@@ -80,11 +163,47 @@ function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
   )
 }
 
+/**
+ * 개발·시연에서만 켜는 스위치. 이미 연결된 계좌도 소유 확인을 다시 거치게 한다.
+ *
+ * <p>평소에는 다시 수집할 때 1원을 또 보내지 않는다 — 돈을 움직이는 일을 사용자가
+ * 요청하지 않았는데 반복하지 않기 위한 보장이다. 그런데 소유 확인 화면을 확인하려면
+ * 연결이 없는 계좌가 필요해, 이미 연결을 끝낸 뒤에는 그 화면을 다시 볼 수 없다.
+ *
+ * <p>이 스위치는 검사를 <b>빼는</b> 것이 아니라 <b>더 거는</b> 쪽이다. 켜져 있어도
+ * 확인을 통과해야만 진행되고, 연결을 새로 만들거나 덮어쓰지 않는다. 켜면 확인할 때마다
+ * 실제로 1원이 나간다.
+ *
+ * <p>켜기: 브라우저 콘솔에서 {@code localStorage.setItem('ag.alwaysVerifyAccount', '1')}
+ * 끄기: {@code localStorage.removeItem('ag.alwaysVerifyAccount')}
+ */
+function alwaysVerifyAccount(): boolean {
+  // 저장소를 막아 둔 브라우저나 비공개 창에서는 읽기가 던진다. 그때는 꺼진 것으로 본다.
+  try { return localStorage.getItem('ag.alwaysVerifyAccount') === '1' } catch { return false }
+}
+
+/**
+ * 고르는 동안은 목록 그대로, 확인에 들어가면 한 줄로 접는다.
+ *
+ * <p>여닫는 상태를 따로 들고 있지 않는다 — `details` 가 그 일을 한다.
+ * 접혔을 때도 목록은 DOM 에 남아 있어, 펼쳐 무엇을 골랐는지 다시 볼 수 있다.
+ */
+function Collapsible({ when, label, children }: { when: boolean; label: string; children: ReactNode }) {
+  if (!when) return <>{children}</>
+  return <details className={styles.picked}><summary>{label}</summary>{children}</details>
+}
+
+/*
+  수집 상태를 묻는 간격. 고정 2초로 두면 서버가 200ms 에 끝내도 2초를 기다린다 —
+  기다림의 대부분이 실제 수집이 아니라 다음 질문을 기다리는 시간이 된다.
+  그래서 처음엔 촘촘히 묻고, 길어지면 간격을 늘려 서버를 덜 두드린다.
+*/
+const POLL_MS = [250, 400, 700, 1_200, 2_000]
+const pollDelay = (tries: number) => POLL_MS[Math.min(tries, POLL_MS.length - 1)]!
+
 /** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
 const SLOW_MS = 10_000
 
-/** 자동으로 채운 인증번호를 한 글자씩 찍는 간격. */
-const TYPE_MS = 170
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
@@ -110,12 +229,19 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   const [locked, setLocked] = useState(initial?.locked ?? false)
   const root = `/businesses/${encodeURIComponent(businessId)}`
   const active = accounts.find(a => selected.includes(a.accountId) && !completed.some(c => c.accountId === a.accountId))
-  const allDone = selected.length > 0 && completed.length === selected.length
+  /*
+    고른 계좌 중 하나만 소유를 확인하고 연결한 뒤 다음 단계로 간다.
+    확인은 계좌마다 1원이 나가고 인증도 계좌마다 따로라(FR-DATA-024), 여러 개를 이어 확인하면
+    연결 한 번에 1원이 계좌 수만큼 나간다. 나머지 계좌는 연결하지 않고 그대로 둔다.
+  */
+  const allDone = completed.length > 0
   const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && s.accountNumberMasked === active.accountNumberMasked) : []
   const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL')
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
   const needsReconnect = existing && ['FAILED', 'DISCONNECTED'].includes(existing.status)
   const canResume = existing && ['CONNECTED', 'PARTIAL'].includes(existing.status)
+  // 스위치가 켜지면 이미 연결된 계좌도 곧장 수집으로 가지 않고 소유 확인을 먼저 거친다.
+  const reverify = !!canResume && alwaysVerifyAccount()
   const ambiguous = ((active?.connected || !!reconnectSourceId) && !existing) || (!!reconnectSourceId && !needsReconnect && !canResume)
   useEffect(() => {
     savedFlow = { scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, keys: keys.current, explicitSourceId }
@@ -165,7 +291,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     setLocked(true)
     void run(async () => {
       const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
-      // 코드가 딸려 오면 아래 효과가 한 글자씩 찍는다. 없으면 사용자가 거래내역을 보고 입력한다.
+      // 코드가 딸려 오면 입력칸을 누를 때 채운다. 없으면 사용자가 거래내역을 보고 입력한다.
       if (alive.current) { setPending(result); setCode(''); setRestartable(false) }
     })
   }
@@ -198,6 +324,12 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
       if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
       if (!alive.current) return
       setVerified(true); setCode('')
+      /*
+        이미 살아 있는 연결이면 소유만 다시 확인하고 수집으로 넘어간다.
+        DS-02 는 ALREADY_CONNECTED, DS-04 는 NOT_RECONNECTABLE 로 거절하므로
+        여기서 연결을 부르면 인증까지 마친 사용자가 마지막에 오류를 본다.
+      */
+      if (canResume && existing) { await resumeExisting(existing); return }
       const dataSourceId = await connectVerified(verification.verificationId)
       if (dataSourceId) await startSync(dataSourceId)
     })
@@ -215,19 +347,27 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     const dataSourceId = sourceId
     void run(async () => { await startSync(dataSourceId) })
   }
+  /**
+   * 이미 살아 있는 연결의 수집을 잇는다. 연결을 새로 만들거나 덮어쓰지 않는다.
+   *
+   * <p>`run` 밖에 두는 이유는 소유 확인을 마친 뒤에도 이어서 불러야 하기 때문이다.
+   * `run` 은 중복 실행을 막으므로 그 안에서 또 `run` 을 부르면 조용히 무시된다.
+   */
+  async function resumeExisting(source: Source) {
+    const detail = sourceSchema.extend({ recentSyncJobs: z.array(z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.string() })) }).parse(await apiFetch(`${root}/data-sources/${source.dataSourceId}`))
+    if (detail.dataSourceId !== source.dataSourceId) throw new Error('Unexpected source')
+    if (!alive.current) return
+    setSourceId(source.dataSourceId)
+    const running = detail.recentSyncJobs.find(j => ['QUEUED', 'RUNNING'].includes(j.status))
+    if (running) { setJobId(running.jobId); return }
+    // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
+    await startSync(source.dataSourceId)
+  }
   function resume() {
     if (!existing) return
+    const source = existing
     setLocked(true)
-    void run(async () => {
-      const detail = sourceSchema.extend({ recentSyncJobs: z.array(z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.string() })) }).parse(await apiFetch(`${root}/data-sources/${existing.dataSourceId}`))
-      if (detail.dataSourceId !== existing.dataSourceId) throw new Error('Unexpected source')
-      if (!alive.current) return
-      setSourceId(existing.dataSourceId)
-      const running = detail.recentSyncJobs.find(j => ['QUEUED', 'RUNNING'].includes(j.status))
-      if (running) { setJobId(running.jobId); return }
-      // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
-      await startSync(existing.dataSourceId)
-    })
+    void run(() => resumeExisting(source))
   }
   const poll = useCallback(async () => {
     if (!jobId) return
@@ -252,7 +392,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   }, [jobId, root, active, sourceId, run, explicitSourceId])
   useEffect(() => {
     if (!jobId || job?.status === 'FAILED' || job?.status === 'CANCELLED') return
-    const timer = window.setTimeout(() => { void poll() }, job ? 2000 : 0)
+    const timer = window.setTimeout(() => { polls.current += 1; void poll() }, job ? pollDelay(polls.current) : 0)
     return () => window.clearTimeout(timer)
   }, [jobId, job, poll])
   function restart() {
@@ -281,24 +421,10 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
   useEffect(() => { if (allDone && !partialNotice) handOff() }, [allDone, partialNotice, handOff])
 
   /*
-    서버가 읽어 준 코드는 한 글자씩 찍는다. 값이 한순간에 나타나면 사용자는 무엇이 채워졌는지
-    보지 못하고, 자기가 입력한 것인지 서버가 넣은 것인지도 구분하지 못한다.
-    verificationId 로 한 번만 친다 — 다시 그리더라도 처음부터 되감지 않는다.
+    서버가 읽어 준 코드는 사용자가 입력칸을 누를 때 채운다 (아래 onFocus).
+    묻지도 않았는데 칸이 차 있으면 자기가 넣은 것인지 서버가 넣은 것인지 구분하지 못한다.
+    누르는 것이 "채워 달라" 는 뜻이 된다.
   */
-  const typedFor = useRef('')
-  useEffect(() => {
-    const code = pending?.challengeCode
-    if (!pending || !code) { typedFor.current = ''; return }
-    if (typedFor.current === pending.verificationId) return
-    typedFor.current = pending.verificationId
-    let shown = 0
-    const timer = window.setInterval(() => {
-      shown += 1
-      if (alive.current) setCode(code.slice(0, shown))
-      if (shown >= code.length) window.clearInterval(timer)
-    }, TYPE_MS)
-    return () => window.clearInterval(timer)
-  }, [pending])
 
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -312,12 +438,16 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     이미 한 번 동의했으므로 중간에 같은 버튼을 다시 두지 않는다. 계좌당 한 번만 자동으로
     시작하므로, 실패하면 다시 버튼이 보이고 그때는 사용자가 판단한다.
   */
+  const polls = useRef(0)
   const autoStarted = useRef(new Set<string>())
   useEffect(() => {
+    // 끝났으면 남은 계좌로 넘어가지 않는다 — 넘어가면 1원이 한 번 더 나간다.
+    if (allDone) return
     if (!completed.length || !active || pending || sourceId || jobId || busy || error || ambiguous) return
     if (autoStarted.current.has(active.accountId)) return
     autoStarted.current.add(active.accountId)
-    if (canResume) resume()
+    // 스위치가 켜졌으면 이미 연결된 계좌도 확인부터 — 확인을 마치면 verify 가 수집으로 잇는다.
+    if (canResume && !reverify) resume()
     else start()
   })
 
@@ -325,16 +455,21 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
 
   return <div className={styles.root}>
-    {readyToCollect ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
+    {readyToCollect || locked ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
     {!loaded && busy ? <p role="status">사업장 계좌를 불러오는 중…</p> : null}
     {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
     {readyToCollect ? <p className={styles.summary}>{chosenNames || '연결한 계좌'}의 거래내역을 아직 가져오지 못했어요.</p> : null}
-    {readyToCollect ? null : accounts.map(a => <label key={a.accountId} className={styles.row}>
+    {readyToCollect ? null : <Collapsible when={locked} label={`선택한 계좌 ${selected.length}개`}>{accounts.map(a => <label key={a.accountId} className={styles.row}>
       <input type="checkbox" aria-label={`${a.bankName} ${a.accountNumberMasked}`} checked={selected.includes(a.accountId)} disabled={busy || locked}
         onChange={() => { setExplicitSourceId(null); setSelected(old => old.includes(a.accountId) ? old.filter(id => id !== a.accountId) : reconnectSourceId ? [a.accountId] : [...old, a.accountId]) }} />
-      <span className={styles.name}>{a.bankName} {a.accountNumberMasked}{a.connected ? ' · 이미 등록됨' : ''}</span>
+      {/*
+        이미 연결된 계좌라도 목록에서는 다른 계좌와 똑같이 보인다. 고를 수 있는 목록에서
+        절반이 "이미 등록됨" 을 달고 있으면 못 고르는 것으로 읽힌다. 실제로는 고를 수 있고,
+        고른 뒤 버튼이 "등록된 계좌 수집 상태 확인" 으로 바뀌어 무엇을 하는지 그때 말한다.
+      */}
+      <span className={styles.name}>{a.bankName} {a.accountNumberMasked}</span>
       <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
-    </label>)}
+    </label>)}</Collapsible>}
     {!locked ? <button className={styles.secondary} disabled={busy} onClick={() => void load()}>
       <span aria-hidden="true">↻</span> 실시간 계좌 정보 받아오기
     </button> : null}
@@ -355,17 +490,42 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     </label> : null}
     {ambiguous ? <p role="status">기존 연결을 선택하면 다시 확인하거나 진행 중 수집을 이어갈 수 있어요.</p> : null}
     {restartable ? <button className={styles.secondary} disabled={busy} onClick={restart}>계좌 소유 확인 다시 시작</button> : null}
-    {!pending && !sourceId && !jobId && !allDone && canResume ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
-    {!pending && !sourceId && !jobId && !allDone && !canResume ? <>
+    {/*
+      이미 연결된 계좌든 아니든 같은 버튼이다. 소유 확인은 언제나 거치고, 확인을 마친 뒤
+      연결을 새로 만들지 수집만 이을지는 verify 가 정한다 — 사용자가 고를 일이 아니다.
+    */}
+    {!pending && !sourceId && !jobId && !allDone && canResume && !reverify
+      ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
+    {!pending && !sourceId && !jobId && !allDone && (!canResume || reverify) ? (
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
-    </> : null}
-    {pending && !verified ? <>
+    ) : null}
+    {/*
+      소유 확인은 한 덩어리로 묶는다. 안내·기한·입력칸이 낱개로 흩어져 있으면 무엇을
+      해야 하는 화면인지가 목록에 묻힌다. 제목을 여기 두는 것은 단계 제목이
+      "계좌를 골라주세요" 인 채로 인증을 요구하면 어긋나기 때문이다.
+    */}
+    {pending && !verified ? <section className={styles.verify}>
+      <h3 className={styles.verifyTitle}>계좌 주인인지 확인할게요</h3>
+      {/* 1원이 어느 계좌로 갔는지 알아야 그 계좌의 거래내역에서 코드를 찾는다. */}
+      {active ? (
+        <p className={styles.target}>
+          <span className={styles.targetName}>{active.bankName} {active.accountNumberMasked}</span>
+          {selected.length > 1 ? <span className={styles.targetStep}>고른 {selected.length}개 중 이 계좌만</span> : null}
+        </p>
+      ) : null}
       {/* 코드를 채워 뒀는데 "찾아서 입력하세요" 라고 하면 무엇을 하라는 건지 어긋난다. */}
-      <p>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 인증번호를 넣어 뒀어요. 그대로 확인하시면 돼요.' : pending.challengeHint}</p>
+      <p className={styles.verifyHelp}>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 뒀어요. 아래 칸을 누르면 인증번호를 채워 드려요.' : pending.challengeHint}</p>
+      {/*
+        서버가 1원 적요에서 코드를 읽어 줬으면 칸을 누를 때 곧바로 채운다. 한 글자씩 찍는
+        효과를 놓쳤거나 지우고 다시 누른 경우를 위한 자리다. 코드가 없으면 채울 것이 없다 —
+        인증번호를 만들어 넣지 않는다.
+      */}
+      <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" maxLength={4} value={code}
+        onFocus={() => { if (pending.challengeCode && code !== pending.challengeCode) setCode(pending.challengeCode) }}
+        onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
       <span className={styles.caption}>확인 기한 {new Date(pending.expiresAt).toLocaleString('ko-KR')} · 남은 횟수 {pending.attemptsRemaining}회</span>
-      <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
       <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>
-    </> : null}
+    </section> : null}
     {verified && !sourceId ? <button className={styles.primary} disabled={busy || restartable || correctingTarget} onClick={connect}>{busy ? '연결 중…' : '확인한 계좌 연결'}</button> : null}
     {readyToCollect ? <button className={styles.primary} disabled={busy} onClick={sync}>{busy ? '접수 중…' : '거래내역 수집 다시 시도'}</button> : null}
     {jobId && !collecting ? <>
@@ -378,6 +538,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     {partialNotice ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
     {waiting ? <Waiting
       label={collecting ? '거래내역을 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
+      phase={collecting ? 'sync' : 'account'}
       onLeave={slow && collecting ? handOff : undefined} /> : null}
   </div>
 }

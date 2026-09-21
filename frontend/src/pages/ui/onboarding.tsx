@@ -2,7 +2,7 @@
 /* eslint-disable */
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
-import { BankAccounts } from '@/features/bank-connection/BankAccounts'
+import { BankAccounts, Waiting } from '@/features/bank-connection/BankAccounts'
 import { heldCardApi } from '@/features/held-cards/api'
 import { useSelectedBusiness } from '@/features/business'
 import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
@@ -1349,6 +1349,39 @@ const LFASSET = A;
     { issuer: '삼성카드', name: 'taptap O', no: '****1088', acct: '카카오뱅크 ****7702', day: '금요일', on: false }
   ];
 
+  /*
+    동의문 전문. 실제 마이데이터 사업자가 아니라 SSAFY 교육용 금융망에서 가져오므로,
+    보내는 곳·항목·목적·기간을 우리가 실제로 하는 것으로만 적는다.
+    다른 서비스의 동의문 문구를 옮겨 적지 않는다 — 하지 않는 일을 했다고 적는 것이 된다.
+  */
+  const CONSENT_SECTIONS = [
+    ['정보를 보내는 곳', [
+      'SSAFY 금융망 (교육용). 실제 금융기관이 아니며, 교육용으로 만들어진 계좌와 카드의 자료를 줍니다.',
+    ]],
+    ['정보를 받는 곳', ['앞서가게']],
+    ['수집·이용 목적', [
+      '가게에 들어오고 나가는 돈을 월별로 정리하고, 앞으로의 현금흐름과 사업 계획을 계산하는 데 씁니다.',
+      '광고나 마케팅에는 쓰지 않습니다.',
+    ]],
+    ['수집하는 항목', [
+      '계좌 — 계좌 목록, 예금주명, 잔액, 입출금 내역(일시·금액·적요·거래 상대)',
+      '카드 — 보유 카드 목록, 카드 이용내역(일시·금액·가맹점), 결제 예정 금액과 출금일',
+      '계좌번호와 카드번호는 가린 형태로만 화면과 기록에 남깁니다.',
+    ]],
+    ['보유·이용 기간', [
+      '연결을 해제하거나 회원을 탈퇴하면 수집한 자료를 지웁니다.',
+      '연결이 유지되는 동안에는 과거 분석을 다시 볼 수 있도록 보관합니다.',
+    ]],
+    ['이용 범위', [
+      '조회만 합니다. 앞서가게는 송금·출금·결제 권한을 갖지 않으며, 그런 기능을 제공하지 않습니다.',
+      'AI 설명을 만들 때도 계좌번호나 거래 원문을 외부로 보내지 않습니다.',
+    ]],
+    ['동의하지 않을 권리', [
+      '동의하지 않을 수 있습니다. 다만 동의하지 않으면 계좌와 카드를 불러올 수 없어, 현금흐름 분석과 계획 계산을 이용할 수 없습니다.',
+      '동의한 뒤에도 마이페이지에서 언제든 연결을 해제할 수 있습니다.',
+    ]],
+  ];
+
   const CONNECT_STEPS = [
     {
       key: 'code', group: 'POS', q: '토스 POS 연결 방법을 확인해 보세요',
@@ -1358,10 +1391,16 @@ const LFASSET = A;
       cta: '계좌 연결로 계속하기', done: 'POS 연결 방법 확인'
     },
     {
-      key: 'finlink', group: '계좌', q: '가게에서 쓰는 계좌와 카드를 골라볼까요?',
+      key: 'finlink', group: '계좌', q: '계좌와 카드를 한 번에 불러올게요',
       finUser: true,
-      help: '거래 내역으로 가게의 돈 흐름을 정리하고, 앞으로의 계획을 계산할 때 이 자료를 씁니다.',
-      cta: '계좌 선택 미리보기', done: '조회 안내 확인'
+      help: '따로 고르지 않아도 돼요. 가게 이름으로 된 계좌와 카드를 함께 찾아옵니다.',
+      cta: '한 번에 불러오기', done: '불러오기 안내 확인'
+    },
+    {
+      key: 'consent', group: '계좌', q: '자료를 가져오기 전에 동의가 필요해요',
+      consent: true,
+      help: '아래 항목에 동의해야 계좌와 카드 내역을 불러올 수 있어요.',
+      cta: '동의하고 계속하기', done: '개인정보 동의'
     },
     {
       key: 'acctpick', group: '계좌', q: '불러온 계좌 중에서 골라주세요',
@@ -1393,13 +1432,16 @@ const LFASSET = A;
     const businessId = useSelectedBusiness(s => s.businessId);
     const cardUserId = useSession(s => s.user?.userId ?? null);
     const cardAccessToken = useSession(s => s.accessToken);
-    const STAGE_AT = { fin: 1, bank: 2, card: 3, delivery: 4 };
+    const STAGE_AT = { fin: 1, bank: 3, card: 4, delivery: 5 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
     const baseStep = CONNECT_STEPS[step];
     const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
-      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' } : baseStep;
+      : baseStep;
     const [fetching, setFetching] = React.useState(false);
+    /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
+    const [consented, setConsented] = React.useState(false);
+    const [consentOpen, setConsentOpen] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
@@ -1418,14 +1460,14 @@ const LFASSET = A;
     const [cardError, setCardError] = React.useState('');
     const [cardBusy, setCardBusy] = React.useState(false);
     const [cardReload, setCardReload] = React.useState(0);
-    const cardIntent = React.useRef({ token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false });
+    const cardIntent = React.useRef({});
     const cardEpoch = React.useRef(0);
     const cardMounted = React.useRef(false);
     React.useEffect(() => {
       cardMounted.current = true;
       const invalidateCardScope = () => {
         cardEpoch.current += 1;
-        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        cardIntent.current = {};
         setCards([]); setCardError(''); setCardBusy(false);
         setCardReload(value => value + 1);
       };
@@ -1447,8 +1489,8 @@ const LFASSET = A;
     const previousScope = React.useRef({ businessId, cardUserId, cardAccessToken });
     React.useEffect(() => {
       if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
-        setAccts([]); setCards([]); setCardError(''); setCardBusy(false);
-        cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
+        setAccts([]); setCards([]); setCardError(''); setCardBusy(false); setConsented(false);
+        cardIntent.current = {};
         if (previousScope.current.businessId !== businessId) setStep(STAGE_AT.bank);
       }
       previousScope.current = { businessId, cardUserId, cardAccessToken };
@@ -1464,7 +1506,10 @@ const LFASSET = A;
       setFetching(false);
     }, [step, live]);
     React.useEffect(() => {
-      if (!live || !businessId || CONNECT_STEPS[step]?.key !== 'cardpick') return;
+      // 온보딩에서는 계좌 단계에서 카드 후보도 함께 불러온다 — "한 번에 불러오기".
+      // manage(마이페이지 카드 연결)는 예전대로 카드 단계에서만 부른다.
+      const stepKey = CONNECT_STEPS[step]?.key;
+      if (!live || !businessId || !(stepKey === 'cardpick' || (!manage && stepKey === 'acctpick'))) return;
       const controller = new AbortController();
       setFetching(true); setCards([]); setCardError('');
       heldCardApi.candidates(businessId, controller.signal).then(result => {
@@ -1473,53 +1518,108 @@ const LFASSET = A;
         .finally(() => { if (!controller.signal.aborted) setFetching(false); });
       return () => controller.abort();
     }, [live, businessId, cardUserId, cardAccessToken, step, cardReload]);
+    /*
+      카드 한 장을 연결하고 거래를 수집한다. 성공하면 수집 건수를, manage 모드면 null 을 준다.
+      실패는 그대로 throw 한다 — 부른 쪽이 한 장짜리인지 여러 장짜리인지에 따라 다르게 다룬다.
+
+      멱등키는 카드마다 따로다. 여러 장을 이어 연결할 때 한 벌을 돌려쓰면 두 번째 카드가
+      첫 번째 카드의 키로 요청돼 같은 요청으로 취급된다.
+    */
+    const connectOneCard = async (chosen, isCurrent) => {
+      const intent = (cardIntent.current[chosen.selectionToken] ??= {
+        connectKey: crypto.randomUUID(), syncKey: crypto.randomUUID(), sourceId: '', retrySync: false,
+      });
+      const sourceId = intent.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, intent.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
+      if (!isCurrent()) return null;
+      intent.sourceId = sourceId;
+      if (manage) {
+        if (manage.sourceId && sourceId !== manage.sourceId) throw new Error('선택한 카드와 연결 결과가 달라요. 다시 확인해 주세요.');
+        manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
+        return null;
+      }
+      if (intent.retrySync) {
+        intent.syncKey = crypto.randomUUID();
+        intent.retrySync = false;
+      }
+      const accepted = await heldCardApi.sync(businessId, sourceId, intent.syncKey);
+      if (!isCurrent()) return null;
+      // Intake/replay reports only acceptance fields, even when its status is terminal.
+      let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+      if (!isCurrent()) return null;
+      /*
+        고정 1초로 두면 서버가 200ms 에 끝내도 1초를 기다린다. 처음엔 촘촘히 묻고
+        길어지면 간격을 늘린다 — 20번을 다 써도 총 대기는 예전과 비슷하게 유지된다.
+      */
+      const CARD_POLL_MS = [250, 400, 700, 1_200, 2_000];
+      for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
+        await new Promise(resolve => setTimeout(resolve, CARD_POLL_MS[Math.min(i, CARD_POLL_MS.length - 1)]));
+        if (!isCurrent()) return null;
+        job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
+        if (!isCurrent()) return null;
+      }
+      if (!isCurrent()) return null;
+      if (job.status === 'SUCCEEDED' && job.partial) {
+        intent.retrySync = true;
+        throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
+      }
+      if (['FAILED', 'CANCELLED'].includes(job.status)) {
+        intent.retrySync = true;
+        throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
+      }
+      if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
+      return job.processedCount;
+    };
+    /** 사업장·계정이 그대로인 동안만 결과를 반영한다. 늦게 온 응답이 새 화면을 덮지 않게. */
+    const scopeGuard = () => {
+      const epoch = cardEpoch.current;
+      return () => cardMounted.current && cardEpoch.current === epoch &&
+        useSelectedBusiness.getState().businessId === businessId &&
+        (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
+    };
     const connectPickedCard = async () => {
       const chosen = pickedCards[0];
       if (!businessId || !chosen || cardBusy) return;
-      const epoch = cardEpoch.current;
-      const isCurrent = () => cardMounted.current && cardEpoch.current === epoch &&
-        useSelectedBusiness.getState().businessId === businessId &&
-        (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
-      if (cardIntent.current.token !== chosen.selectionToken) cardIntent.current = { token: chosen.selectionToken, connectKey: crypto.randomUUID(), syncKey: crypto.randomUUID(), sourceId: '', retrySync: false };
+      const isCurrent = scopeGuard();
       setCardBusy(true); setCardError('');
       try {
-        const sourceId = cardIntent.current.sourceId || (await heldCardApi.connect(businessId, chosen.selectionToken, cardIntent.current.connectKey, chosen.connectionStatus === 'DISCONNECTED' ? chosen.connectedSourceId : undefined)).dataSourceId;
-        if (!isCurrent()) return;
-        cardIntent.current.sourceId = sourceId;
-        if (manage) {
-          if (manage.sourceId && sourceId !== manage.sourceId) throw new Error('선택한 카드와 연결 결과가 달라요. 다시 확인해 주세요.');
-          manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
-          return;
-        }
-        if (cardIntent.current.retrySync) {
-          cardIntent.current.syncKey = crypto.randomUUID();
-          cardIntent.current.retrySync = false;
-        }
-        const accepted = await heldCardApi.sync(businessId, sourceId, cardIntent.current.syncKey);
-        if (!isCurrent()) return;
-        // Intake/replay reports only acceptance fields, even when its status is terminal.
-        let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
-        if (!isCurrent()) return;
-        for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
-          await new Promise(resolve => setTimeout(resolve, 1000));
-          if (!isCurrent()) return;
-          job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
-          if (!isCurrent()) return;
-        }
-        if (!isCurrent()) return;
-        if (job.status === 'SUCCEEDED' && job.partial) {
-          cardIntent.current.retrySync = true;
-          throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
-        }
-        if (['FAILED', 'CANCELLED'].includes(job.status)) {
-          cardIntent.current.retrySync = true;
-          throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
-        }
-        if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
-        setCardCollected(job.processedCount);
+        const collected = await connectOneCard(chosen, isCurrent);
+        if (collected === null || !isCurrent()) return;
+        setCardCollected(collected);
         go();
       } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
-      finally { if (isCurrent()) setCardBusy(false); }
+      finally { if (cardMounted.current) setCardBusy(false); }
+    };
+    /*
+      계좌 소유 확인을 마친 뒤 조회된 카드를 전부 잇는다. 고르는 단계를 따로 두지 않으므로
+      이 한 번의 기다림 안에서 끝난다. 한 장이 실패해도 나머지는 계속 잇고, 실패는 모아서
+      알린다 — 일부만 된 것을 "완료"로 적지 않는다 (FR-DATA-014).
+    */
+    const connectAllCards = async () => {
+      const isCurrent = scopeGuard();
+      if (!businessId || !cards.length) return true;
+      setCardBusy(true); setCardError('');
+      try {
+        let collected = 0;
+        const failed = [];
+        for (const card of cards) {
+          try {
+            const rows = await connectOneCard(card, isCurrent);
+            if (rows === null || !isCurrent()) return false;
+            collected += rows;
+          } catch (error) {
+            failed.push(`${card.issuer ?? card.issuerName} ${card.no ?? card.numberMasked}`);
+            if (!isCurrent()) return false;
+          }
+        }
+        if (!isCurrent()) return false;
+        setCardCollected(collected);
+        setAutoCards(cards.length - failed.length);
+        if (failed.length) {
+          setCardError(`카드 ${failed.length}장을 수집하지 못했어요 (${failed.join(' · ')}). 마이페이지에서 다시 수집해 주세요.`);
+          return false;
+        }
+        return true;
+      } finally { if (cardMounted.current) setCardBusy(false); }
     };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
@@ -1755,6 +1855,45 @@ const LFASSET = A;
       </div>
     );
 
+    /*
+      동의문 모달. 끝까지 읽기 전에는 동의 버튼을 주지 않는다 — 한 번에 내려주는 버튼이
+      그 읽기를 대신한다. 내용이 짧아 스크롤이 없으면 처음부터 바닥이므로 바로 동의할 수 있다.
+      닫기 버튼은 DS.Modal 이 이미 갖고 있다. 여기서 또 만들지 않는다.
+    */
+    const ConsentModal = ({ onAgree, onClose }) => {
+      const bodyRef = React.useRef(null);
+      const [atBottom, setAtBottom] = React.useState(false);
+      const check = React.useCallback(() => {
+        const el = bodyRef.current;
+        if (el) setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+      }, []);
+      React.useEffect(check, [check]);
+      return (
+        <DS.Modal width={520} title="개인정보 수집·이용 동의" onClose={onClose} footer={
+          atBottom
+            ? <button type="button" style={authPrimary(false)} onClick={onAgree}>필수 동의하기</button>
+            : <button type="button" style={authPrimary(false)} onClick={() => {
+                const el = bodyRef.current;
+                if (el) el.scrollTo({ top: el.scrollTop + el.clientHeight, behavior: 'smooth' });
+              }}>아래로 내리기</button>
+        }>
+          <div ref={bodyRef} onScroll={check} style={{
+            maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 18,
+            font: 'var(--fw-regular) 13px/1.7 var(--font-ui)', color: 'var(--text-body)'
+          }}>
+            {CONSENT_SECTIONS.map(([title, rows]) => (
+              <section key={title} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <h3 style={{ margin: 0, font: 'var(--fw-bold) 14px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>{title}</h3>
+                {rows.map(row => (
+                  <p key={row} style={{ margin: 0, wordBreak: 'keep-all' }}>{row}</p>
+                ))}
+              </section>
+            ))}
+          </div>
+        </DS.Modal>
+      );
+    };
+
     const checkBox = on => (
       <span style={{
         width: 18, height: 18, flex: '0 0 auto', borderRadius: 3,
@@ -1785,7 +1924,7 @@ const LFASSET = A;
         }}>
           <span style={{ width: 560, pointerEvents: 'auto' }}>
             <div style={{ display: 'flex', gap: 12 }}>
-              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['POS 연결', 'POS', 0, 1], ['카드·계좌 연결', '금융망', 1, 4], ['배달 정산', '배달', 4, 5]]).map(([name, g, from, to], gi) => {
+              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['POS 연결', 'POS', 0, 1], ['카드·계좌 연결', '금융망', 1, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
                 const skipped = (g === '배달' && step >= to && !files.length)
@@ -1953,12 +2092,46 @@ const LFASSET = A;
 
               {/* MEMBER_01 — 이메일로 사용자 인증키 발급 */}
               {cur.finUser ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span className="ag-gather" role="img" aria-label="흩어져 있던 계좌와 카드가 한 벌로 모이는 모습">
+                    <span className="ag-gather-stage" aria-hidden="true">
+                      {[
+                        { x: '-136px', y: '-58px', z: '-180px', r: '-21deg', rest: '-15px', band: 'var(--ink-900)', delay: '0s' },
+                        { x: '150px', y: '-24px', z: '-150px', r: '17deg', rest: '0px', band: 'var(--line-strong)', delay: '.18s' },
+                        { x: '-34px', y: '104px', z: '-210px', r: '9deg', rest: '15px', band: 'var(--decision-dot)', delay: '.36s' },
+                      ].map(c => (
+                        <span key={c.x + c.y} className="ag-gather-card" style={{
+                          '--ag-x': c.x, '--ag-y': c.y, '--ag-z': c.z, '--ag-r': c.r,
+                          '--ag-rest': c.rest, '--ag-band': c.band, '--ag-delay': c.delay,
+                        }} />
+                      ))}
+                    </span>
+                  </span>
+                  <span style={{
+                    alignSelf: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
+                  }}>조회 전용 · 송금·출금 권한 없음</span>
+                </div>
+              ) : null}
+
+              {/*
+                개인정보 수집·이용 동의. 실제 마이데이터가 아니라 SSAFY 교육용 금융망에서
+                가져오므로, 보내는 곳·항목·목적을 우리가 실제로 하는 것으로만 적는다.
+                동의 기록은 서버에 남기지 않는다 — 화면 게이트다.
+              */}
+              {cur.consent ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{
                     display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px',
                     border: '1.5px solid var(--ink-900)'
                   }}>
-                    {[['가져오는 정보', '선택한 계좌의 잔액·입출금 내역'], ['조회 기간', '자료가 있으면 최대 3년까지'], ['이용 범위', '조회 전용 · 송금·출금 권한 없음']].map(([k, v]) => (
+                    {[
+                      ['정보를 보내는 곳', 'SSAFY 금융망 (교육용)'],
+                      ['정보를 받는 곳', '앞서가게'],
+                      ['가져오는 항목', '계좌 잔액·입출금 내역 · 보유 카드 목록·이용내역'],
+                      ['쓰는 목적', '가게 현금흐름 정리와 앞으로의 계획 계산'],
+                      ['보유 기간', '연결을 해제하면 지웁니다'],
+                      ['이용 범위', '조회 전용 · 송금·출금 권한 없음'],
+                    ].map(([k, v]) => (
                       <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                         <span style={{ width: 96, flex: '0 0 auto', font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
                         <span style={{
@@ -1968,13 +2141,61 @@ const LFASSET = A;
                       </span>
                     ))}
                   </div>
+                  <button type="button" onClick={() => consented ? setConsented(false) : setConsentOpen(true)} aria-pressed={consented} style={{
+                    all: 'unset', cursor: 'pointer', boxSizing: 'border-box',
+                    display: 'flex', alignItems: 'center', gap: 12, padding: '18px 2px',
+                    borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)',
+                    opacity: consented ? 1 : 0.55, transition: 'opacity .16s'
+                  }}>
+                    {checkBox(consented)}
+                    <span style={{ flex: 1, font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>
+                      [필수] 개인정보 수집·이용 동의
+                    </span>
+                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.3 var(--font-ui)', color: 'var(--text-muted)' }}>
+                      {consented ? '동의함' : '전문 보기 ›'}
+                    </span>
+                  </button>
+                  {consented ? null : (
+                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--warn-text)' }}>
+                      동의해야 계좌와 카드를 불러올 수 있어요.
+                    </span>
+                  )}
+                  {consentOpen ? (
+                    <ConsentModal
+                      onAgree={() => { setConsented(true); setConsentOpen(false); }}
+                      onClose={() => setConsentOpen(false)}
+                    />
+                  ) : null}
                 </div>
               ) : null}
 
               {/* DEMAND_DEPOSIT_04 — 불러온 계좌 목록에서 고르기 */}
+              {/*
+                카드를 잇는 동안도 BankAccounts 와 같은 덮개를 쓴다. 자동으로 잇든(계좌 단계)
+                직접 고르든(카드 단계) 기다리는 일은 같다 — 한쪽은 덮개, 한쪽은 회색 버튼이면
+                다른 일처럼 보인다. 덮개는 그대로 두고 문구만 바뀐다.
+                마이페이지(manage)는 이미 모달 안이라 덮개를 겹치지 않는다.
+              */}
+              {live && cardBusy && !manage && (cur.acctPick || cur.cardPick)
+                ? <Waiting label="카드 거래를 가져오고 있어요" phase="card" /> : null}
               {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
-                go();
+                /*
+                  계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
+                  카드 고르기 단계는 건너뛴다 — 여기서 이미 전부 이었다.
+                  실패가 있으면 건너뛰지 않고 카드 단계에 세워 사용자가 다시 수집하게 한다.
+                */
+                /*
+                  catch 가 없으면 카드 쪽에서 무엇이든 터졌을 때 체인이 끊기고 화면이 그대로
+                  멈춘다 — 덮개도 버튼도 오류도 없이. 어떤 경우에도 다음 단계로는 세운다.
+                  카드 단계에 세우면 그 화면이 오류와 다시 시도 자리를 갖고 있다.
+                */
+                void connectAllCards()
+                  .then(ok => setStep(ok ? step + 2 : step + 1))
+                  .catch(error => {
+                    setCardError(error instanceof Error ? error.message : '카드를 잇지 못했어요. 다시 시도해 주세요.');
+                    setStep(step + 1);
+                  });
               }} /> : null}
               {cur.acctPick && !live && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
               {cur.acctPick && !live && !fetching ? (
@@ -2020,7 +2241,7 @@ const LFASSET = A;
 
               {/* 배달앱 정산 — 파일 업로드 */}
               {cur.upload ? (
-                importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '배달앱을 쓰지 않으면 올리지 않고 넘어가도 돼요.', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
+                importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
               ) : null}
 
               {/* CREDIT_CARD_07 — 내 카드 목록 */}
@@ -2032,7 +2253,7 @@ const LFASSET = A;
                     font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
                   }}>
                     <span>조회된 카드 {cards.length}장 · 선택 {pickedCards.length}장</span>
-                    <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>{live ? '교육용 금융망 자료' : '2026.08.28 14:05 조회'}</span>
+                    {live ? null : <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-ui)' }}>2026.08.28 14:05 조회</span>}
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     {/* 계좌 고르기와 같은 줄 모양이다 — 같은 일을 하는 자리가 다르게 생기면 다시 배워야 한다. */}
@@ -2052,24 +2273,19 @@ const LFASSET = A;
                     ))}
                     <span style={{ borderTop: '1px solid var(--line)' }} />
                   </div>
-                  {pickedCards.length ? null : (
-                    <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--warn-text)' }}>
-                      카드 없이 시작해도 되고, 나중에 설정에서 켤 수 있어요.
-                    </span>
-                  )}
                   {live && !cards.length && !cardError ? <span role="status">{manage?.sourceId ? '재연결할 카드를 찾지 못했어요. 다시 조회하거나 마이페이지에서 대상을 확인해 주세요.' : '조회된 카드가 없어요. 카드 없이 계속할 수 있어요.'}{manage?.sourceId ? <button type="button" onClick={() => setCardReload(v => v + 1)}>카드 다시 조회</button> : null}</span> : null}
                   {live && cardError ? <span role="alert">{cardError} {!pickedCards.length ? <button type="button" onClick={() => setCardReload(v => v + 1)}>다시 시도</button> : null}</span> : null}
                 </div>
               ) : null}
 
               {!(live && cur.acctPick) ? <button type="button"
-                style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
+                style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length) || (cur.consent && !consented)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))))}
-                disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
+                disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length) || (cur.consent && !consented)
                   || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
                   if (fetching) return;
-                  if (cur.acctPick && !picked.length) return;
+                  if ((cur.acctPick && !picked.length) || (cur.consent && !consented)) return;
                   if (live && cur.cardPick && pickedCards.length) { void connectPickedCard(); return; }
                   if (cur.upload && files.some(f => f.status !== 'saved')) {
                     files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => delivery.start(f.id));
@@ -2078,26 +2294,17 @@ const LFASSET = A;
                   go();
                 }}>{fetching ? '불러오는 중…'
                   : cardBusy ? (manage ? '카드 연결을 확인하는 중…' : '카드 거래를 수집하는 중…')
-                  : cur.cardPick && cardIntent.current.retrySync ? '카드 거래 다시 수집하기'
+                  : cur.cardPick && Object.values(cardIntent.current).some(i => i.retrySync) ? '카드 거래 다시 수집하기'
                   : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
                   : cur.cta}</button> : null}
-              {!manage && step > 0 ? (
-                <span style={{
-                  display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2,
-                  font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-muted)'
-                }}>
-                  <span style={{
-                    width: 15, height: 15, flex: '0 0 auto', borderRadius: 8, background: 'var(--decision-dot)',
-                    color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    font: 'var(--fw-bold) 9px/1 var(--font-ui)'
-                  }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => live && st.codeBox ? '외부 POS 미연결' : st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
-                </span>
-              ) : null}
+              {/*
+                지나온 단계를 한 줄로 늘어놓던 자리. 걸음마다 길어져 마지막에는 여섯 토막이
+                됐는데, 상단 진행바가 이미 어디까지 왔는지 보여준다. 같은 말을 두 번 하지 않는다.
+              */}
               {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
               {!manage && step > 0 ? (
                 <AuthBackLink onClick={() => setStep(step - 1)}>‹ 이전 단계</AuthBackLink>

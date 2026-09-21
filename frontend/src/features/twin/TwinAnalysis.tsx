@@ -105,7 +105,8 @@ function ConnectedAnalysis({
           onDone?.(version)
         }}
       />
-      {(!state.job || state.job.status === 'SUCCEEDED') && (
+      {/* 끝난 분석은 바로 결과로 넘어간다. 그 길목에 버튼을 세우지 않는다. */}
+      {(!state.job || (state.job.status === 'SUCCEEDED' && !onDone)) && (
         <div className={styles.panel}>
           <button
             className={styles.button}

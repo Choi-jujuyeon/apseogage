@@ -1,3 +1,8 @@
+import { useEffect, useRef } from 'react'
+import type { CSSProperties } from 'react'
+
+/** 원통을 이루는 조각 수. 24면 이음매가 보이지 않으면서 회전이 읽힌다. */
+const SEGMENTS = Array.from({ length: 24 }, (_, i) => i)
 import styles from './sync-status.module.css'
 import {
   progressPercent,
@@ -111,6 +116,19 @@ export function SyncView({
     job.result.id.trim()
       ? job.result
       : null
+  /*
+    이미 끝난 분석은 누를 것을 묻지 않고 결과로 보낸다. 진행바가 한 번 차는 동안만
+    머무르는데, 그 사이에 무엇이 끝났는지가 읽힌다. 한 번만 보낸다 — 다시 돌아왔을 때
+    또 튕겨 나가면 이 화면을 아예 볼 수 없다.
+  */
+  const moved = useRef(false)
+  useEffect(() => {
+    if (moved.current || !readyResult || !onDone) return
+    moved.current = true
+    const timer = window.setTimeout(() => onDone(readyResult), 2_000)
+    return () => window.clearTimeout(timer)
+  }, [readyResult, onDone])
+
   const title = state?.readError
     ? '분석 상태를 확인해 주세요'
     : job
@@ -122,13 +140,22 @@ export function SyncView({
           : manual ? '저장된 가게 자료를 분석할 준비를 해요' : '가게 정보를 연결하면 분석을 시작해요'
   return (
     <section className={styles.panel} aria-label="데이터 분석">
+      {/*
+        끝난 화면은 2초 뒤 스스로 결과로 넘어간다. 그 사이에 제목까지 세우면 읽기도 전에
+        사라져 깜빡임만 남는다. 막대와 100% 로 충분하다.
+      */}
+      {job?.status === 'SUCCEEDED' && !state?.readError ? null : (
       <header className={styles.header}>
         <h1>{title}</h1>
-        <p>
-          {manual ? '이미 저장된 자료로 분석을 만들어요. 외부 계좌·POS 연결이나 새 자료 수집을 뜻하지 않아요.' : '과거 자료가 있으면 최대 3년까지 불러와 분석해요. 실제 수집 기간은 연결한 곳에서 제공하는 범위에 따라 달라요.'}
-        </p>
+        {/* 부제는 두지 않는다 — 제목과 진행 표시가 이미 상태를 말한다. */}
       </header>
+      )}
       <div className={styles.progress}>
+        {/*
+          끝난 뒤에는 상태 라벨을 두지 않는다 — 제목이 "마쳤어요" 라 하고 막대가 100% 라
+          적는데 옆에 "완료" 를 또 붙이면 같은 말이 세 번이다.
+        */}
+        {job?.status === 'SUCCEEDED' && !state?.readError ? null : (
         <div className={styles.progressLabel} role="status">
           <strong>
             {state?.readError
@@ -149,25 +176,43 @@ export function SyncView({
             </span>
           )}
         </div>
-        {running ? (
-          <div
-            className={styles.track}
-            role="progressbar"
-            aria-label={`${job.currentStepLabel || '현재 단계'} 진행률`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent ?? undefined}
-            aria-valuetext={
-              percent === null ? '처리할 자료 수를 확인하고 있어요' : `현재 단계 ${percent}%`
-            }
-          >
-            <span
-              className={percent === null ? styles.indeterminate : styles.fill}
-              style={percent === null ? undefined : { width: `${percent}%` }}
-            />
-          </div>
-        ) : (
-          <div className={styles.track} />
+        )}
+        {/*
+          조각 24개를 세워 만든 막대. 한 덩어리 막대는 어디에나 있어 이 화면이 무엇을
+          하는지 말해 주지 않는다. 조각이 앞에서부터 켜지고 파도가 지나가면 진행이 보인다.
+          살짝 눕혀 두면 앞 단계의 3D 장면과 결이 맞는다.
+        */}
+        {!job ? <div className={styles.meter} aria-hidden="true" /> : (
+        <div
+          className={styles.meter}
+          data-running={running || undefined}
+          role="progressbar"
+          aria-label={running ? `${job.currentStepLabel || '현재 단계'} 진행률` : '분석 진행률'}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={running ? percent ?? undefined : 100}
+          aria-valuetext={
+            !running
+              ? '100%'
+              : percent === null
+                ? '처리할 자료 수를 확인하고 있어요'
+                : `현재 단계 ${percent}%`
+          }
+        >
+          <span className={styles.segs} aria-hidden="true">
+            {SEGMENTS.map(i => (
+              <span
+                key={i}
+                className={styles.seg}
+                data-lit={i / SEGMENTS.length * 100 < (running ? percent ?? 0 : 100) || undefined}
+                style={{ '--i': i } as CSSProperties}
+              />
+            ))}
+          </span>
+          <strong className={styles.meterValue}>
+            {!running ? '100%' : percent === null ? '준비 중' : `${percent}%`}
+          </strong>
+        </div>
         )}
         {running && (
           <p>
@@ -277,7 +322,8 @@ export function SyncView({
           {state?.retrying && <p role="status">재시도 요청을 확인하고 있어요.</p>}
         </div>
       )}
-      {job?.status === 'SUCCEEDED' && !state?.readError && (
+      {/* 자동으로 넘어가는 중이면 누를 것을 두지 않는다 — 스스로 가는 화면에 버튼은 방해다. */}
+      {job?.status === 'SUCCEEDED' && !state?.readError && !(readyResult && onDone) && (
         <div className={styles.actions}>
           <button
             type="button"
@@ -303,9 +349,6 @@ export function SyncView({
             {previewConfirmed ? '연결 대상 수정' : '연결 화면으로 가기'}
           </button>
         )}
-      <p className={styles.privacy}>
-        거래 원본은 앞서가게 안에만 보관하고, AI에게는 계좌번호 없이 요약만 전달해요.
-      </p>
     </section>
   )
 }
