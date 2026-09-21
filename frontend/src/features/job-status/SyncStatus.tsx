@@ -122,7 +122,7 @@ export function SyncView({
   useEffect(() => {
     if (moved.current || !readyResult || !onDone) return
     moved.current = true
-    const timer = window.setTimeout(() => onDone(readyResult), 780)
+    const timer = window.setTimeout(() => onDone(readyResult), 2_000)
     return () => window.clearTimeout(timer)
   }, [readyResult, onDone])
 
@@ -189,6 +189,11 @@ export function SyncView({
           }
           style={{ '--p': running ? percent ?? 0 : 100 } as CSSProperties}
         >
+            <span className={styles.ringOrbit} aria-hidden="true">
+              {[0, 72, 144, 216, 288].map(at => (
+                <span key={at} className={styles.ringSpark} style={{ '--at': `${at}deg` } as CSSProperties} />
+              ))}
+            </span>
           <span className={styles.ringCore}>
             <strong className={styles.ringValue}>
               {!running ? '완료' : percent === null ? '준비' : `${percent}%`}
