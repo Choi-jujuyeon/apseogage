@@ -2074,23 +2074,32 @@ const LFASSET = A;
                 </div>
               ) : null}
 
-              {/* MEMBER_01 — 이메일로 사용자 인증키 발급 */}
+              {/*
+                MEMBER_01 — 이메일로 사용자 인증키 발급.
+                설명표를 3D 모션으로 바꿨다. "한 번에 불러온다"는 말은 글보다 움직임이 빠르다.
+
+                단 한 줄은 남긴다 — 조회 전용이고 송금 권한이 없다는 표시는 FR-DATA-024 의
+                인수 조건이라 그림으로 대신할 수 없다.
+              */}
               {cur.finUser ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{
-                    display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px',
-                    border: '1.5px solid var(--ink-900)'
-                  }}>
-                    {[['가져오는 정보', '선택한 계좌의 잔액·입출금 내역'], ['조회 기간', '자료가 있으면 최대 3년까지'], ['이용 범위', '조회 전용 · 송금·출금 권한 없음']].map(([k, v]) => (
-                      <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                        <span style={{ width: 96, flex: '0 0 auto', font: 'var(--fw-regular) 12px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
-                        <span style={{
-                          flex: 1, minWidth: 0, font: 'var(--fw-bold) 14px/1.5 var(--font-num)',
-                          color: 'var(--text-title)', wordBreak: 'keep-all'
-                        }}>{v}</span>
-                      </span>
-                    ))}
-                  </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span className="ag-gather" role="img" aria-label="흩어져 있던 계좌와 카드가 한 벌로 모이는 모습">
+                    <span className="ag-gather-stage" aria-hidden="true">
+                      {[
+                        { x: '-136px', y: '-58px', z: '-180px', r: '-21deg', rest: '-15px', band: 'var(--ink-900)', delay: '0s' },
+                        { x: '150px', y: '-24px', z: '-150px', r: '17deg', rest: '0px', band: 'var(--line-strong)', delay: '.18s' },
+                        { x: '-34px', y: '104px', z: '-210px', r: '9deg', rest: '15px', band: 'var(--decision-dot)', delay: '.36s' },
+                      ].map(c => (
+                        <span key={c.x + c.y} className="ag-gather-card" style={{
+                          '--ag-x': c.x, '--ag-y': c.y, '--ag-z': c.z, '--ag-r': c.r,
+                          '--ag-rest': c.rest, '--ag-band': c.band, '--ag-delay': c.delay,
+                        }} />
+                      ))}
+                    </span>
+                  </span>
+                  <span style={{
+                    alignSelf: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)'
+                  }}>조회 전용 · 송금·출금 권한 없음</span>
                 </div>
               ) : null}
 

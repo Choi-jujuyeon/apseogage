@@ -324,11 +324,14 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(screen.queryByText(/8,320,000|24,000,000|2026.08.28 14:04/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /계좌 확인 시작/ })).toBeDisabled()
   })
-  it('금융 기술 정보 대신 조회 목적과 최대 3년 수집을 안내한다', () => {
+  it('금융 기술 정보 대신 모으는 모습과 조회 전용 범위를 보여준다', () => {
     window.location.hash = 'connect-fin'
     render(<PrototypeV7App />)
     expect(screen.getByText('계좌와 카드를 한 번에 불러올게요')).toBeInTheDocument()
-    expect(screen.getByText(/최대 3년/)).toBeInTheDocument()
+    // 설명표를 대신하는 모션. 그림이므로 대체 텍스트로만 읽힌다.
+    expect(screen.getByRole('img', { name: /계좌와 카드가 한 벌로 모이는/ })).toBeInTheDocument()
+    // FR-DATA-024 — 조회만 하고 송금 권한이 없다는 표시는 그림으로 대신할 수 없다.
+    expect(screen.getByText('조회 전용 · 송금·출금 권한 없음')).toBeInTheDocument()
     expect(screen.queryByText(/기관코드|사용자 인증키|발급 대기/)).not.toBeInTheDocument()
   })
 
