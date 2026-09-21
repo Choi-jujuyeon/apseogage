@@ -472,7 +472,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(calls.some(p => p.endsWith('/data-sources') || p.endsWith('/reconnect'))).toBe(false)
   })
 
-  it('계좌를 여러 개 고르면 지금 확인하는 계좌를 밝힌다', async () => {
+  it('계좌를 여러 개 골라도 확인하는 계좌는 하나임을 밝힌다', async () => {
     useSelectedBusiness.getState().select('biz_1')
     const accounts = [
       { accountId: 'a1', bankName: '한국은행', accountNumberMasked: '0012****5222', accountType: 'CHECKING', balance: 990001, connected: false },
@@ -504,7 +504,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     // 접힌 목록에도 같은 계좌가 있으므로 확인 카드 안으로 좁힌다.
     const card = within(screen.getByText('계좌 주인인지 확인할게요').closest('section')!)
     expect(card.getByText('한국은행 0012****5222')).toBeInTheDocument()
-    expect(card.getByText('2개 중 1번째')).toBeInTheDocument()
+    expect(card.getByText('고른 2개 중 이 계좌만')).toBeInTheDocument()
     expect(screen.getByText('선택한 계좌 2개')).toBeInTheDocument()
   })
 
