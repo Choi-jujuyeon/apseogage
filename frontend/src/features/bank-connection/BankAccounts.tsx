@@ -83,6 +83,9 @@ function Waiting({ label, onLeave }: { label: string; onLeave?: () => void }) {
 /** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
 const SLOW_MS = 10_000
 
+/** 자동으로 채운 인증번호를 한 글자씩 찍는 간격. */
+const TYPE_MS = 170
+
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -162,8 +165,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     setLocked(true)
     void run(async () => {
       const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
-      // 서버가 적요에서 읽어 준 코드가 있으면 채워 둔다. 없으면 사용자가 거래내역을 보고 입력한다.
-      if (alive.current) { setPending(result); setCode(result.challengeCode ?? ''); setRestartable(false) }
+      // 코드가 딸려 오면 아래 효과가 한 글자씩 찍는다. 없으면 사용자가 거래내역을 보고 입력한다.
+      if (alive.current) { setPending(result); setCode(''); setRestartable(false) }
     })
   }
   /**
@@ -276,6 +279,26 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     onDone(completed)
   }, [completed, onDone])
   useEffect(() => { if (allDone && !partialNotice) handOff() }, [allDone, partialNotice, handOff])
+
+  /*
+    서버가 읽어 준 코드는 한 글자씩 찍는다. 값이 한순간에 나타나면 사용자는 무엇이 채워졌는지
+    보지 못하고, 자기가 입력한 것인지 서버가 넣은 것인지도 구분하지 못한다.
+    verificationId 로 한 번만 친다 — 다시 그리더라도 처음부터 되감지 않는다.
+  */
+  const typedFor = useRef('')
+  useEffect(() => {
+    const code = pending?.challengeCode
+    if (!pending || !code) { typedFor.current = ''; return }
+    if (typedFor.current === pending.verificationId) return
+    typedFor.current = pending.verificationId
+    let shown = 0
+    const timer = window.setInterval(() => {
+      shown += 1
+      if (alive.current) setCode(code.slice(0, shown))
+      if (shown >= code.length) window.clearInterval(timer)
+    }, TYPE_MS)
+    return () => window.clearInterval(timer)
+  }, [pending])
 
   const [slow, setSlow] = useState(false)
   useEffect(() => {

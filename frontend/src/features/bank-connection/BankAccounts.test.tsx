@@ -315,7 +315,10 @@ it('서버가 적요에서 읽어 준 인증번호를 자동으로 채운다 (S1
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
 
-  expect(await screen.findByLabelText('인증번호')).toHaveValue('4821')
+  // 한 글자씩 찍힌다 — 마지막에 온전한 코드가 남는지를 본다.
+  const input = await screen.findByLabelText('인증번호')
+  expect(input).toHaveValue('')
+  await waitFor(() => expect(input).toHaveValue('4821'))
   expect(screen.getByRole('button', { name: '확인하고 연결하기' })).toBeEnabled()
   // 채워 뒀는데 "찾아서 입력하세요" 라고 말하지 않는다.
   expect(screen.queryByText('입금자명 확인')).not.toBeInTheDocument()
