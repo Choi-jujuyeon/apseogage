@@ -3,7 +3,13 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { ApiError } from '@/shared/api/client'
 import { transactionReviewApi } from './api'
 import { categoryLabels, transactionCategories } from './model'
-import type { ClassificationScope, Scope, Transaction, UpdateInput } from './model'
+import type {
+  ClassificationScope,
+  Scope,
+  Transaction,
+  TransactionCategory,
+  UpdateInput,
+} from './model'
 import './transaction-review.css'
 
 const transactionTime = (value: string | null) =>
@@ -26,6 +32,40 @@ const errorMessage = (error: unknown) =>
       ? error.message
       : '거래 정보를 다시 확인해 주세요.'
 
+/* 프로토타입 v7 의 픽셀 아이콘. public/assets/images 에 있는 것만 쓴다 —
+   없는 파일을 가리켜 깨진 이미지를 내보내지 않는다. */
+const categoryIcon: Record<TransactionCategory, string> = {
+  SALES: 'revenue',
+  MATERIAL_COST: 'machine',
+  PAYROLL: 'hire',
+  FIXED_OPEX: 'loan',
+  VARIABLE_OPEX: 'shock',
+  FACILITY: 'machine',
+  FINANCE_COST: 'loan',
+  TAX_ETC: 'shock',
+  INTERNAL_TRANSFER: 'settlement',
+  OWNER_INJECTION: 'settlement',
+  OWNER_WITHDRAWAL: 'ads',
+  UNKNOWN: 'shock',
+}
+const PxIcon = ({ name, size = 14 }: { name: string; size?: number }) => (
+  <img
+    className="tr-px"
+    src={`/assets/images/icon-${name}.png`}
+    width={size}
+    height={size}
+    alt=""
+  />
+)
+
+/* 프로토타입은 방향에 맞는 분류만 먼저 보여준다 — '나가는 돈 분류' 아래에 매출이 있으면
+   고르라는 말이 안 된다. 나머지 분류는 '다른 분류'로 펼쳐서 그대로 고를 수 있다.
+   무엇 하나 빼지 않는다 — 빼면 그 분류로 고칠 길이 사라진다 (S15P21A308-482). */
+const primaryCategories: Record<'IN' | 'OUT', TransactionCategory[]> = {
+  OUT: ['MATERIAL_COST', 'PAYROLL', 'FIXED_OPEX', 'FINANCE_COST', 'VARIABLE_OPEX'],
+  IN: ['SALES', 'OWNER_INJECTION', 'TAX_ETC', 'INTERNAL_TRANSFER'],
+}
+
 export function ClassifyDialog({
   scope,
   row,
@@ -47,6 +87,7 @@ export function ClassifyDialog({
   const [categoryChanged, setCategoryChanged] = useState(false)
   const [excludedChanged, setExcludedChanged] = useState(false)
   const [memoChanged, setMemoChanged] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [preview, setPreview] = useState<ClassificationScope | null>(null)
   const [scopeError, setScopeError] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -58,6 +99,13 @@ export function ClassifyDialog({
   const previewEpoch = useRef(0)
   const saveEpoch = useRef(0)
   const oneTimeChanged = oneTime !== row.oneTime
+  const isOut = row.direction === 'OUT'
+  /* 지금 붙어 있는 분류는 방향과 안 맞더라도, 미분류라도 늘 보여준다 — 무엇이 골라져
+     있는지는 펼치지 않아도 보여야 한다. */
+  const primary = primaryCategories[row.direction].includes(category)
+    ? primaryCategories[row.direction]
+    : [...primaryCategories[row.direction], category]
+  const shown = showAll ? transactionCategories : primary
 
   useEffect(() => {
     active.current = true
@@ -156,12 +204,22 @@ export function ClassifyDialog({
     }
   }
 
+  const merchantBlocked =
+    saving || previewing || oneTimeChanged || preview?.appliedScope !== 'SAME_MERCHANT'
+  const merchantReason = oneTimeChanged
+    ? '일회성 여부는 이번 거래에만 저장할 수 있습니다.'
+    : preview?.appliedScope !== 'SAME_MERCHANT'
+      ? '같은 거래처 대상 확인을 먼저 눌러 주세요.'
+      : undefined
+
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !saving && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="tr-overlay" />
+        {/* prototype-dialog-overlay 는 앱 공통 규칙(포커스 링 · 모션 줄이기 · 좁은 화면 여백)이
+            걸리는 자리다. 이 모달만 빠져 있으면 다른 모달과 다르게 동작한다. */}
+        <Dialog.Overlay className="tr-overlay prototype-dialog-overlay" />
         <Dialog.Content
-          className="tr-dialog"
+          className="tr-dialog prototype-dialog-content"
           aria-describedby="tr-classify-help"
           onEscapeKeyDown={(event) => saving && event.preventDefault()}
           onPointerDownOutside={(event) => saving && event.preventDefault()}
@@ -176,27 +234,31 @@ export function ClassifyDialog({
             <p id="tr-classify-help" className="tr-help">
               정확한 분류는 더 정확한 분석과 미래 계획에 도움이 됩니다.
             </p>
-            <strong>다음 거래처를 어떻게 분류할까요?</strong>
+            <h3>다음 거래처를 어떻게 분류할까요?</h3>
             <div className="tr-merchant">
-              <span aria-hidden="true">{row.direction === 'OUT' ? '↗' : '↙'}</span>
+              <PxIcon name={isOut ? 'loan' : 'settlement'} size={22} />
               <div>
                 <strong>{row.counterparty ?? '거래처 정보 없음'}</strong>
-                <small>{row.memo ?? '선택한 거래'}</small>
+                <small>
+                  {transactionTime(row.occurredAt ?? row.expectedAt)} ·{' '}
+                  {categoryLabels[row.category]}
+                  {row.excluded ? ' · 분석 제외' : ''}
+                </small>
+                {/* 지금 고치는 것이 어느 거래인지는 메모로 갈린다 — 반복 후보에서 열 때는
+                    후보가 아니라 근거 거래를 보고 있다는 표시가 된다 (RECUR-04). */}
+                {row.memo && <small>{row.memo}</small>}
               </div>
               <div className="tr-merchant-amount">
                 <small>선택한 거래</small>
-                <strong className={row.direction === 'OUT' ? 'tr-out' : 'tr-in'}>
-                  {row.direction === 'OUT' ? '-' : '+'}
+                <strong className={isOut ? 'tr-out' : 'tr-in'}>
+                  {isOut ? '-' : '+'}
                   {row.amount.toLocaleString('ko-KR')}원
                 </strong>
-                <small>{(row.occurredAt ?? row.expectedAt)?.slice(0, 10) ?? '날짜 정보 없음'}</small>
               </div>
             </div>
-            <span className="tr-help">
-              {row.direction === 'OUT' ? '나가는 돈 분류' : '들어오는 돈 분류'}
-            </span>
+            <span className="tr-label">{isOut ? '나가는 돈 분류' : '들어오는 돈 분류'}</span>
             <div className="tr-category-options" role="group" aria-label="분류">
-              {transactionCategories.map((value) => (
+              {shown.map((value) => (
                 <button
                   type="button"
                   key={value}
@@ -207,10 +269,22 @@ export function ClassifyDialog({
                     setCategoryChanged(true)
                   }}
                 >
-                  <span aria-hidden="true">{category === value ? '✓' : '○'}</span>
+                  <PxIcon name={categoryIcon[value]} />
                   {categoryLabels[value]}
                 </button>
               ))}
+              {!showAll && (
+                <button
+                  type="button"
+                  className="tr-category-more"
+                  disabled={saving}
+                  aria-expanded={false}
+                  onClick={() => setShowAll(true)}
+                >
+                  <span aria-hidden="true">＋</span>
+                  다른 분류
+                </button>
+              )}
             </div>
             <label className="tr-check">
               <input
@@ -254,12 +328,14 @@ export function ClassifyDialog({
             )}
             {row.status === 'OBSERVED' && row.direction === 'OUT' && (
               <p className="tr-help">
-                과거 현금 거래는 그대로 두고 반복 여부에만 반영합니다. 분석 제외나 반복 후보 제외와는
-                다릅니다.
+                과거 현금 거래는 그대로 두고 반복 여부에만 반영합니다. 분석 제외나 반복 후보
+                제외와는 다릅니다.
               </p>
             )}
             {oneTimeChanged && (
-              <p className="tr-help">일회성 여부는 같은 거래처 전체 변경과 함께 저장할 수 없습니다.</p>
+              <p className="tr-help">
+                일회성 여부는 같은 거래처 전체 변경과 함께 저장할 수 없습니다.
+              </p>
             )}
             <label>
               메모 · 직접 입력{' '}
@@ -275,13 +351,31 @@ export function ClassifyDialog({
               />
             </label>
             <div className="tr-scope">
-              <button disabled={saving || previewing} onClick={() => void previewMerchant()}>
-                {previewing ? '대상 확인 중' : '같은 거래처 대상 확인'}
-              </button>
-              {scopeError && <p role="alert">{scopeError}</p>}
+              <div className="tr-scope-head">
+                <h3>모두 변경할 대상</h3>
+                <button
+                  type="button"
+                  className="tr-btn tr-btn-sm"
+                  disabled={saving || previewing}
+                  onClick={() => void previewMerchant()}
+                >
+                  {previewing ? '대상 확인 중' : '같은 거래처 대상 확인'}
+                </button>
+              </div>
+              {!preview && !scopeError && (
+                <p className="tr-help">
+                  같은 거래처 거래에 한 번에 적용하려면 먼저 대상을 확인해 주세요. 확인한 시점의
+                  대상에만 저장됩니다.
+                </p>
+              )}
+              {scopeError && (
+                <p role="alert" className="tr-alert">
+                  {scopeError}
+                </p>
+              )}
               {preview && (
-                <div>
-                  <p>
+                <>
+                  <p className="tr-scope-summary">
                     <strong>
                       {preview.appliedScope === 'SAME_MERCHANT'
                         ? `${preview.affectedTransactionCount}건에 적용`
@@ -295,25 +389,32 @@ export function ClassifyDialog({
                   <ul>
                     {preview.sample.map((item) => (
                       <li key={item.transactionId}>
-                        {transactionTime(item.occurredAt)} · {item.amount.toLocaleString('ko-KR')}원 ·{' '}
-                        {item.category ? categoryLabels[item.category] : '미분류'}
+                        {transactionTime(item.occurredAt)} · {item.amount.toLocaleString('ko-KR')}원
+                        · {item.category ? categoryLabels[item.category] : '미분류'}
                       </li>
                     ))}
                   </ul>
-                </div>
+                </>
               )}
             </div>
-            {notice && <p role={notice.includes('저장') ? 'status' : 'alert'}>{notice}</p>}
+            {notice && (
+              <p
+                role={notice.includes('저장') ? 'status' : 'alert'}
+                className={notice.includes('저장') ? 'tr-help' : 'tr-alert'}
+              >
+                {notice}
+              </p>
+            )}
           </div>
           <footer className="tr-dialog-actions">
-            <button disabled={saving} onClick={() => void save('THIS_ONLY')}>
+            <button type="button" disabled={saving} onClick={() => void save('THIS_ONLY')}>
               이번 거래만 변경
             </button>
             <button
+              type="button"
               className="tr-primary"
-              disabled={
-                saving || previewing || oneTimeChanged || preview?.appliedScope !== 'SAME_MERCHANT'
-              }
+              disabled={merchantBlocked}
+              title={merchantReason}
               onClick={() => void save('SAME_MERCHANT')}
             >
               모두 변경

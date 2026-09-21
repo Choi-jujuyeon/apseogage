@@ -75,7 +75,7 @@ it('clears the open classification dialog when the active store scope changes', 
     ),
   )
   const view = mount()
-  await userEvent.setup().click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.setup().click(await screen.findByRole('button', { name: '분류하기' }))
   expect(screen.getByRole('dialog')).toBeInTheDocument()
   view.rerender(
     <QueryClientProvider
@@ -131,7 +131,7 @@ it('sends only the category axis for a same-merchant classification after the se
   vi.stubGlobal('fetch', fetcher)
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: '수정' }))
+  await user.click(await screen.findByRole('button', { name: '분류하기' }))
   await user.click(screen.getByRole('button', { name: /인건비/ }))
   await user.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
   await user.click(await screen.findByRole('button', { name: '모두 변경' }))
@@ -166,7 +166,7 @@ it('guards same-tick preview clicks with one in-flight request', async () => {
     }),
   )
   mount()
-  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
   const button = screen.getByRole('button', { name: '같은 거래처 대상 확인' })
   fireEvent.click(button)
   fireEvent.click(button)
@@ -226,7 +226,7 @@ it('clears an old scope token and blocks merchant save while a replacement previ
     }),
   )
   mount()
-  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
   await userEvent.click(screen.getByRole('button', { name: /인건비/ }))
   await userEvent.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
   expect(await screen.findByText('2건에 적용')).toBeInTheDocument()
@@ -270,7 +270,7 @@ it('guards duplicate one-time saves, locks close, and never enables merchant pro
     }),
   )
   mount()
-  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
   await userEvent.click(screen.getByRole('checkbox', { name: /일회성 지출/ }))
   expect(screen.getByRole('button', { name: '모두 변경' })).toBeDisabled()
   const save = screen.getByRole('button', { name: '이번 거래만 변경' })
@@ -305,7 +305,7 @@ it('discards a late save result after the active store changes', async () => {
     }),
   )
   const view = mount()
-  await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+  await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
   await userEvent.click(screen.getByRole('button', { name: /인건비/ }))
   await userEvent.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
   view.rerender(
@@ -368,7 +368,7 @@ it('keeps inputs and requires a renewed preview after scope-change conflict with
   )
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: '수정' }))
+  await user.click(await screen.findByRole('button', { name: '분류하기' }))
   await user.click(screen.getByRole('button', { name: /인건비/ }))
   await user.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
   await user.click(await screen.findByRole('button', { name: '모두 변경' }))
@@ -392,7 +392,7 @@ it('reads the list again after an uncertain write without claiming the merchant 
   vi.stubGlobal('fetch', fetcher)
   mount()
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: '수정' }))
+  await user.click(await screen.findByRole('button', { name: '분류하기' }))
   await user.clear(screen.getByRole('textbox'))
   await user.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
   expect(await screen.findByText(/응답을 확인하지 못했습니다/)).toBeInTheDocument()
