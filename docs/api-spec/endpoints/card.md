@@ -861,6 +861,8 @@ DELETE /stores/{storeId}/scenarios/{scenarioId}/cards/{cardId}
 
 지키기형/최고 매출형 정책에 따른 배치 후보와 월별 현금 보유 목표를 계산한다. 후보 조회는 PREVIEW이고 카드·정책·ScenarioVersion을 저장하지 않는다. 두 안 비교가 필요하면 같은 기준 버전으로 유형별로 호출한다. 사용자가 한 안을 선택하면 CARD-07로 승인한다.
 
+비활성 카드(`enabled=false`, CARD-03 `INACTIVE`)는 `autoPlace=false` 정책 평가, 탐색공간 `N`, 동기/비동기 후보 평가와 Track B 축소 입력에서 제외한다(FR-SCN-009). 카드 효과·일정 저장값은 보존한다. 기준월 카드의 현금 반영일은 [공통 계산 정책 §2](../../FINANCIAL_SIMULATION_POLICY.md#2-범위와-용어)를 따른다.
+
 **2026-09-14 결정(BE-033, 팀 확인 대기) — 동기/비동기 하이브리드.** 이 API는 탐색공간 `N`(= 잠기지 않은 카드별 허용 시작 월 수의 곱)에 따라 두 가지로 응답한다.
 
 | 조건 | 응답 | 처리 |
