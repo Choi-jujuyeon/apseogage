@@ -31,7 +31,6 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     ['business', '가게 등록 · 선택'],
     ['guide', '연결 안내'],
     ['connect', '가게 연결 · 시작'],
-    ['connect-toss', '가게 연결 · 설치 확인'],
     ['connect-fin', '가게 연결 · 금융망 계정'],
     ['connect-bank', '가게 연결 · 계좌 고르기'],
     ['connect-card', '가게 연결 · 카드 고르기'],

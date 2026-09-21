@@ -23,7 +23,6 @@ const prototypeRoutes = [
   'reset-new',
   'guide',
   'connect',
-  'connect-toss',
   'connect-fin',
   'connect-bank',
   'connect-card',

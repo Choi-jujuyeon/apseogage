@@ -1354,18 +1354,8 @@ const LFASSET = A;
       key: 'code', group: 'POS', q: '토스 POS 연결 방법을 확인해 보세요',
       help: '실제 연결에서는 앞서가게가 안내한 서비스 코드를 매장 POS의 설정 → 기타설정 → 서비스 연동 → [서비스 코드로 연결]에 입력해요. 아래 코드는 화면을 살펴보기 위한 예시예요.',
       codeBox: true,
-      cta: '입력 방법 확인 · 다음', done: 'POS 연결 방법 확인'
-    },
-    {
-      key: 'verify', group: 'POS', q: '연결된 매장을 확인해주세요',
-      help: '사장님 안녕하세요! 아래 가게 정보가 맞는지 확인해주세요.',
-      detect: [
-        ['매장명', prototypeWindow.SHOP.name],
-        ['사업자등록번호', prototypeWindow.SHOP.biz],
-        ['사업주명', prototypeWindow.SHOP.owner],
-        ['주소', prototypeWindow.SHOP.addr]
-      ],
-      cta: '이 매장으로 시작하기', done: prototypeWindow.SHOP.name
+      /* 파일 저장은 모달이 맡는다. 이 버튼은 다음 단계로 넘기는 일만 한다. */
+      cta: '계좌 연결로 계속하기', done: 'POS 연결 방법 확인'
     },
     {
       key: 'finlink', group: '계좌', q: '가게에서 쓰는 계좌와 카드를 골라볼까요?',
@@ -1403,27 +1393,23 @@ const LFASSET = A;
     const businessId = useSelectedBusiness(s => s.businessId);
     const cardUserId = useSession(s => s.user?.userId ?? null);
     const cardAccessToken = useSession(s => s.accessToken);
-    const STAGE_AT = { toss: 1, fin: 2, bank: 3, card: 4, delivery: 5 };
+    const STAGE_AT = { fin: 1, bank: 2, card: 3, delivery: 4 };
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
     const baseStep = CONNECT_STEPS[step];
     const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
-      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' }
-      : live && baseStep?.detect ? { ...baseStep, q: '외부 POS는 아직 연결되지 않았어요', help: '현재는 연결 방법 안내만 제공해요. POS 표준 CSV를 저장하거나 계좌 연결로 계속할 수 있어요.', detect: null, cta: '계좌 연결로 계속하기', done: 'POS 미연결' } : baseStep;
+      : live && baseStep?.finUser ? { ...baseStep, cta: '계좌 조회하기' } : baseStep;
     const [fetching, setFetching] = React.useState(false);
     const [deliveryDrop, setDeliveryDrop] = React.useState(false);
     const [posDrop, setPosDrop] = React.useState(false);
     const [showPosFallback, setShowPosFallback] = React.useState(false);
     const delivery = useDeliveryImport();
     const pos = useImportFiles(POS_STANDARD_IMPORT_CONFIG);
-    const [fixtureMode, setFixtureMode] = React.useState(false);
-    const [fixtureVersion, setFixtureVersion] = React.useState('');
-    const [fixtureHash, setFixtureHash] = React.useState('');
-    const fixtureValid = !fixtureMode || (!!fixtureVersion.trim() && fixtureVersion.length <= 100 && /^[a-f0-9]{64}$/.test(fixtureHash));
     const files = delivery.files;
     const deliveryReading = files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
     const posReading = pos.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
-    const reading = cur?.upload ? deliveryReading : cur?.codeBox ? posReading : false;
+    /* POS 저장은 모달 안에서 끝난다. 페이지의 주 버튼은 그 진행 상태를 가져가지 않는다. */
+    const reading = cur?.upload ? deliveryReading : false;
     const [copyNotice, setCopyNotice] = React.useState('');
     const deliveryFileRef = React.useRef(null);
     const posFileRef = React.useRef(null);
@@ -1452,8 +1438,7 @@ const LFASSET = A;
     const takeFiles = (importer, list) => {
       const arr = Array.from(list || []).slice(0, 3);
       if (!arr.length) return;
-      if (importer === pos && !fixtureValid) return;
-      importer.add(arr, importer === pos && fixtureMode ? { kind: 'TEST_FIXTURE', datasetVersion: fixtureVersion.trim(), manifestHash: fixtureHash } : { kind: 'USER_FILE' });
+      importer.add(arr, { kind: 'USER_FILE' });
     };
     const picked = accts.filter(a => a.on);
     const lead = picked[0] || accts[0];
@@ -1464,7 +1449,7 @@ const LFASSET = A;
       if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
         setAccts([]); setCards([]); setCardError(''); setCardBusy(false);
         cardIntent.current = { token: '', connectKey: '', syncKey: '', sourceId: '', retrySync: false };
-        if (previousScope.current.businessId !== businessId) setStep(3);
+        if (previousScope.current.businessId !== businessId) setStep(STAGE_AT.bank);
       }
       previousScope.current = { businessId, cardUserId, cardAccessToken };
     }, [businessId, cardUserId, cardAccessToken, live]);
@@ -1581,60 +1566,146 @@ const LFASSET = A;
       }
     };
 
-    const importUpload = ({ importer, inputLabel, accept, hint, empty, fileRef, drop, setDrop }) => {
+    /* 상자 안에 들어가는 파일 줄. 저장 전에는 바꾸기·삭제로 고칠 수 있다. */
+    const importFileRows = ({ importer, fileRef }) => !importer.files.length ? null : (
+      <div style={{ display: 'flex', flexDirection: 'column', padding: '0 16px 14px' }}>
+        {importer.files.map((f, k) => (
+          <span key={f.id} style={{
+            display: 'flex', alignItems: 'center', gap: 12, padding: '14px 2px',
+            borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)')
+          }}>
+            <span style={{
+              flex: '0 0 auto', padding: '4px 8px', border: '1px solid var(--line)', whiteSpace: 'nowrap',
+              font: 'var(--fw-bold) 10px/1.4 var(--font-ui)', color: 'var(--text-body)'
+            }}>{f.app}</span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={{
+                font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+              }}>{f.name}</span>
+              <span style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{f.message}</span>
+              {f.details?.map((detail, i) => <span role="alert" key={`${detail.field}-${i}`} style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--danger-text)' }}>
+                {detail.field}: {detail.reason}
+              </span>)}
+              {f.validation ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                정상 {f.validation.validRows}행 · 오류 {f.validation.errorRows}행 · 검증 만료 {new Date(f.validation.expiresAt).toLocaleString('ko-KR')}
+                <span style={{ display: 'block' }}>{provenanceLabel(f.validation.provenance)}</span>
+                {f.validation.columnCheck.unknownColumns.length ? <span style={{ display: 'block' }}>
+                  알 수 없는 열: {f.validation.columnCheck.unknownColumns.slice(0, 3).map(column => column.length > 40 ? column.slice(0, 39) + '…' : column).join(' · ')}{f.validation.columnCheck.unknownColumns.length > 3 ? ` 외 ${f.validation.columnCheck.unknownColumns.length - 3}개` : ''}
+                </span> : null}
+                {f.validation.duplicateCheck.duplicatedRows > 0 ? <span style={{ display: 'block' }}>
+                  {f.validation.duplicateCheck.crossFileIdentityVerified
+                    ? `정상 ${f.validation.validRows}행에는 확인된 중복 ${f.validation.duplicateCheck.duplicatedRows}행이 포함돼요. 저장할 때 제외해요.`
+                    : `정상 ${f.validation.validRows}행에는 중복 후보 ${f.validation.duplicateCheck.duplicatedRows}행이 포함돼요. 저장할 때 제외될 수 있어요.`}
+                </span> : null}
+                {f.validation.errors.slice(0, 3).map((error, i) => <span key={i} style={{ display: 'block' }}>{error.rowNumber}행 · {error.column}: {error.reason}</span>)}
+              </span> : null}
+              {f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                저장 {f.result.appliedRows}행 · 제외 {f.result.skippedRows}행 · 중복 {f.result.duplicatedRows}행
+                <span style={{ display: 'block' }}>{provenanceLabel(f.result.provenance)}</span>
+                {f.result.warnings.map(warning => <span key={warning.code} style={{ display: 'block' }}>{warning.message}</span>)}
+              </span> : null}
+              {f.status === 'polling' && typeof f.progress === 'number' ? <progress aria-label="파일 저장 진행" value={f.progress} max={100} /> : null}
+              {f.status === 'choice' ? <span style={{ display: 'flex', gap: 8 }}>
+                <button type="button" disabled={!importer.ready} onClick={() => importer.start(f.id, f.validation?.errorRows ? 'SKIP_ERROR_ROWS' : 'CONFIRM_REVIEW')}>
+                  {f.validation?.errorRows ? '오류 행 제외하고 저장' : '안내 확인 후 저장'}
+                </button>
+                <button type="button" onClick={() => importer.start(f.id, 'ABORT_ALL')}>전체 저장 중단</button>
+              </span> : null}
+              {f.status === 'error' ? <button type="button" disabled={!importer.ready} onClick={() => importer.start(f.id)}>{f.retryKey ? '재접수 결과 확인' : f.retryable ? '같은 파일 저장 재시도' : '다시 확인'}</button> : null}
+            </span>
+            <span style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+              {/* 접수한 뒤에는 서버에 남은 것을 화면에서 바꿀 수 없다. 저장 전에만 연다. */}
+              {f.jobId || f.key ? null : (
+                <button type="button" aria-label={f.name + ' 파일 바꾸기'}
+                  onClick={() => { importer.remove(f.id); if (fileRef.current) fileRef.current.click(); }} style={{
+                    all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) 11px/1 var(--font-ui)',
+                    color: 'var(--text-muted)', textDecoration: 'underline'
+                  }}>바꾸기</button>
+              )}
+              <button type="button" aria-label={f.name + ' 삭제'} onClick={() => importer.remove(f.id)} style={{
+                all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) 11px/1 var(--font-ui)',
+                color: 'var(--text-muted)', textDecoration: 'underline'
+              }}>삭제</button>
+            </span>
+          </span>
+        ))}
+      </div>
+    );
+
+    const importUpload = ({ importer, inputLabel, accept, hint, empty, fileRef, drop, setDrop, inModal }) => {
       const busy = importer.files.some(f => ['validating', 'accepting', 'polling'].includes(f.status));
       /*
         파일을 저장할 수 없는 상태는 회색 한 줄로 흘려보내면 못 보고 계속 올리려 한다.
-        막는 조건일 때만 모달로 세운다. 닫으면 같은 문구로는 다시 뜨지 않는다.
+        페이지 위에서는 모달로 세운다 — 닫으면 같은 문구로는 다시 뜨지 않는다.
+        이미 모달 안이면 모달을 또 세우지 않는다. 둘이 겹쳐 뒤엣것이 보이지 않고
+        닫기 버튼이 두 개가 된다. 그 자리에서는 같은 문구를 경고 줄로 세워 둔다.
       */
       const blocked = !importer.ready && !!importer.notice;
-      const warn = blocked && dismissedNotice !== importer.notice;
+      const warn = blocked && !inModal && dismissedNotice !== importer.notice;
+      const fileRows = importFileRows({ importer, fileRef });
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {importer === pos ? <span style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label><input type="checkbox" checked={fixtureMode} onChange={e => setFixtureMode(e.target.checked)} /> 생성한 테스트 자료 파일로 선언</label>
-            {fixtureMode ? <>
-              <label>자료 버전 <input value={fixtureVersion} onChange={e => setFixtureVersion(e.target.value)} placeholder="manifest의 version" /></label>
-              <label>manifest SHA-256 <input value={fixtureHash} onChange={e => setFixtureHash(e.target.value)} placeholder="manifest의 SHA-256" /></label>
-              {!fixtureValid ? <span role="status">버전과 64자리 소문자 SHA-256을 입력해야 테스트 파일을 선택할 수 있어요.</span> : null}
-              <span>테스트 자료 기반으로 저장됩니다. 실제 매출로 표시하지 않아요.</span>
-            </> : null}
-          </span> : null}
           <input ref={fileRef} type="file" multiple accept={accept} aria-label={inputLabel}
             onChange={e => { takeFiles(importer, e.target.files); e.target.value = ''; }}
             style={{ display: 'none' }} />
-          <button type="button"
-            onClick={() => fileRef.current && fileRef.current.click()}
+          {/*
+            고른 파일은 상자 밖이 아니라 점선 안에 쌓는다 — 상자 하나가 "이 화면에서 올린 것"이다.
+            바깥은 div 여야 한다. button 안에 button 을 넣으면 바꾸기·삭제가 눌리지 않는다.
+          */}
+          <div
             onDragOver={e => { e.preventDefault(); setDrop(true); }}
             onDragLeave={() => setDrop(false)}
             onDrop={e => { e.preventDefault(); setDrop(false); takeFiles(importer, e.dataTransfer.files); }}
             style={{
-              all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7,
-              padding: '30px 20px', textAlign: 'center',
+              boxSizing: 'border-box', width: '100%', display: 'flex', flexDirection: 'column',
               border: '1px dashed ' + (drop ? 'var(--ink-900)' : 'var(--line-strong)'),
               background: drop ? 'var(--ivory-100)' : 'transparent',
               transition: 'border-color .16s, background .16s'
             }}>
-            {busy ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, font: 'var(--fw-bold) 15px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
-                <span style={{
-                  width: 14, height: 14, borderRadius: 7, border: '1.5px solid var(--line-strong)',
-                  borderTopColor: 'var(--ink-900)', animation: 'lfSpin .7s linear infinite'
-                }} />
-                파일을 읽는 중
-              </span>
-            ) : (
-              <span style={{ font: 'var(--fw-bold) 15px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
-                파일을 끌어다 놓거나 눌러서 선택
-              </span>
-            )}
-            <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
-          </button>
+            <button type="button"
+              onClick={() => fileRef.current && fileRef.current.click()}
+              style={{
+                all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%',
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7,
+                padding: '30px 20px', textAlign: 'center'
+              }}>
+              {busy ? (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, font: 'var(--fw-bold) 15px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
+                  <span style={{
+                    width: 14, height: 14, borderRadius: 7, border: '1.5px solid var(--line-strong)',
+                    borderTopColor: 'var(--ink-900)', animation: 'lfSpin .7s linear infinite'
+                  }} />
+                  파일을 읽는 중
+                </span>
+              ) : (
+                <span style={{ font: 'var(--fw-bold) 15px/1.4 var(--font-ui)', color: 'var(--text-title)' }}>
+                  파일을 끌어다 놓거나 눌러서 선택
+                </span>
+              )}
+              <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
+            </button>
+            {fileRows}
+          </div>
           <span role="status" style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             {blocked ? null : importer.notice}
-            {importer.files.some(f => f.jobId || f.key) ? <span style={{ display: 'block' }}>목록에서 해제해도 이미 접수된 저장은 취소되지 않아요.</span> : null}
+            {importer.files.some(f => f.jobId || f.key) ? <span style={{ display: 'block' }}>목록에서 삭제해도 이미 접수된 저장은 취소되지 않아요.</span> : null}
           </span>
+          {blocked && inModal ? (
+            <span style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
+              padding: '14px 16px', borderRadius: 12,
+              background: 'var(--warn-bg)', border: '1px solid var(--warn-line)'
+            }}>
+              <span role="alert" style={{ font: 'var(--fw-regular) 13px/1.6 var(--font-ui)', color: 'var(--warn-text)' }}>
+                {importer.notice}
+              </span>
+              <button type="button" onClick={() => importer.recheck()} style={{
+                all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) 12px/1 var(--font-ui)',
+                color: 'var(--warn-text)', textDecoration: 'underline'
+              }}>매장 다시 확인</button>
+            </span>
+          ) : null}
           {warn ? (
             <DS.Modal width={420} title="아직 파일을 저장할 수 없어요" onClose={() => setDismissedNotice(importer.notice)}
               icon={<span aria-hidden="true" style={{
@@ -1649,62 +1720,8 @@ const LFASSET = A;
               </span>
             </DS.Modal>
           ) : null}
-          {importer.files.length ? (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {importer.files.map((f, k) => (
-                <span key={f.id} style={{
-                  display: 'flex', alignItems: 'center', gap: 12, padding: '18px 2px',
-                  borderTop: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)')
-                }}>
-                  <span style={{
-                    flex: '0 0 auto', padding: '4px 8px', border: '1px solid var(--line)', whiteSpace: 'nowrap',
-                    font: 'var(--fw-bold) 10px/1.4 var(--font-ui)', color: 'var(--text-body)'
-                  }}>{f.app}</span>
-                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <span style={{
-                      font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)',
-                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                    }}>{f.name}</span>
-                    <span style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>{f.message}</span>
-                    {f.details?.map((detail, i) => <span role="alert" key={`${detail.field}-${i}`} style={{ font: 'var(--fw-regular) 11px/1.4 var(--font-ui)', color: 'var(--danger-text)' }}>
-                      {detail.field}: {detail.reason}
-                    </span>)}
-                    {f.validation ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                      정상 {f.validation.validRows}행 · 오류 {f.validation.errorRows}행 · 검증 만료 {new Date(f.validation.expiresAt).toLocaleString('ko-KR')}
-                      <span style={{ display: 'block' }}>{provenanceLabel(f.validation.provenance)}</span>
-                      {f.validation.columnCheck.unknownColumns.length ? <span style={{ display: 'block' }}>
-                        알 수 없는 열: {f.validation.columnCheck.unknownColumns.slice(0, 3).map(column => column.length > 40 ? column.slice(0, 39) + '…' : column).join(' · ')}{f.validation.columnCheck.unknownColumns.length > 3 ? ` 외 ${f.validation.columnCheck.unknownColumns.length - 3}개` : ''}
-                      </span> : null}
-                      {f.validation.duplicateCheck.duplicatedRows > 0 ? <span style={{ display: 'block' }}>
-                        {f.validation.duplicateCheck.crossFileIdentityVerified
-                          ? `정상 ${f.validation.validRows}행에는 확인된 중복 ${f.validation.duplicateCheck.duplicatedRows}행이 포함돼요. 저장할 때 제외해요.`
-                          : `정상 ${f.validation.validRows}행에는 중복 후보 ${f.validation.duplicateCheck.duplicatedRows}행이 포함돼요. 저장할 때 제외될 수 있어요.`}
-                      </span> : null}
-                      {f.validation.errors.slice(0, 3).map((error, i) => <span key={i} style={{ display: 'block' }}>{error.rowNumber}행 · {error.column}: {error.reason}</span>)}
-                    </span> : null}
-                    {f.result ? <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                      저장 {f.result.appliedRows}행 · 제외 {f.result.skippedRows}행 · 중복 {f.result.duplicatedRows}행
-                      <span style={{ display: 'block' }}>{provenanceLabel(f.result.provenance)}</span>
-                      {f.result.warnings.map(warning => <span key={warning.code} style={{ display: 'block' }}>{warning.message}</span>)}
-                    </span> : null}
-                    {f.status === 'polling' && typeof f.progress === 'number' ? <progress aria-label="파일 저장 진행" value={f.progress} max={100} /> : null}
-                    {f.status === 'choice' ? <span style={{ display: 'flex', gap: 8 }}>
-                      <button type="button" disabled={!importer.ready} onClick={() => importer.start(f.id, f.validation?.errorRows ? 'SKIP_ERROR_ROWS' : 'CONFIRM_REVIEW')}>
-                        {f.validation?.errorRows ? '오류 행 제외하고 저장' : '안내 확인 후 저장'}
-                      </button>
-                      <button type="button" onClick={() => importer.start(f.id, 'ABORT_ALL')}>전체 저장 중단</button>
-                    </span> : null}
-                    {f.status === 'error' ? <button type="button" disabled={!importer.ready} onClick={() => importer.start(f.id)}>{f.retryKey ? '재접수 결과 확인' : f.retryable ? '같은 파일 저장 재시도' : '다시 확인'}</button> : null}
-                  </span>
-                  <button type="button" aria-label={f.name + ' 해제'} onClick={() => importer.remove(f.id)} style={{
-                    all: 'unset', cursor: 'pointer', font: 'var(--fw-regular) 11px/1 var(--font-ui)',
-                    color: 'var(--text-muted)', textDecoration: 'underline'
-                  }}>해제</button>
-                </span>
-              ))}
-              <span style={{ borderTop: '1px solid var(--line)' }} />
-            </div>
-          ) : <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{empty}</span>}
+          {importer.files.length ? null
+            : <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{empty}</span>}
         </div>
       );
     };
@@ -1768,7 +1785,7 @@ const LFASSET = A;
         }}>
           <span style={{ width: 560, pointerEvents: 'auto' }}>
             <div style={{ display: 'flex', gap: 12 }}>
-              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['카드 단말기', 'POS', 0, 2], ['카드·계좌 연결', '금융망', 2, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
+              {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['POS 연결', 'POS', 0, 1], ['카드·계좌 연결', '금융망', 1, 4], ['배달 정산', '배달', 4, 5]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
                 const skipped = (g === '배달' && step >= to && !files.length)
@@ -1901,7 +1918,23 @@ const LFASSET = A;
                   {showPosFallback ? (
                     <DS.Modal width={520} title="POS 표준 CSV 파일로 가져오기" onClose={() => setShowPosFallback(false)}>
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                        {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop })}
+                        {importUpload({ importer: pos, inputLabel: 'POS 표준 CSV 파일 선택', accept: '.csv', hint: 'POS 표준 CSV만 지원 · UTF-8 · 최대 20 MiB', empty: '파일을 올리지 않아도 기존 POS 연결 방법을 계속 확인할 수 있어요.', fileRef: posFileRef, drop: posDrop, setDrop: setPosDrop, inModal: true })}
+                        {/*
+                          저장은 여기서 끝낸다. 페이지의 주 버튼은 다음 단계로 넘기는 일만 하므로,
+                          올린 파일을 실제로 보내는 동작에는 이 화면 안에 제 버튼이 있어야 한다.
+                        */}
+                        {pos.files.length ? (
+                          <button type="button"
+                            style={authPrimary(!pos.ready || posReading || pos.files.every(f => f.status === 'saved')
+                              || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))}
+                            disabled={!pos.ready || posReading || pos.files.every(f => f.status === 'saved')
+                              || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))}
+                            onClick={() => pos.files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => pos.start(f.id))}>
+                            {posReading ? '파일을 확인하고 저장하는 중…'
+                              : pos.files.every(f => f.status === 'saved') ? '저장 완료'
+                              : '올린 파일 저장하기'}
+                          </button>
+                        ) : null}
                         <span style={{
                           display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 16px',
                           borderRadius: 12, background: 'var(--surface-sunken)',
@@ -1915,30 +1948,6 @@ const LFASSET = A;
                       </span>
                     </DS.Modal>
                   ) : null}
-                </div>
-              ) : null}
-
-              {cur.detect ? (
-                <div style={{
-                  background: 'var(--white)', border: '1px solid var(--line)',
-                  padding: '22px 24px 20px', display: 'flex', flexDirection: 'column', gap: 2
-                }}>
-                  <span style={{
-                    alignSelf: 'center', font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)',
-                    letterSpacing: '.22em', paddingBottom: 14
-                  }}>토스 POS</span>
-                  <span style={{ borderTop: '1px dashed var(--line-strong)', marginBottom: 12 }} />
-                  {cur.detect.map(([k, v]) => (
-                    <div key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '6px 0' }}>
-                      <span style={{ font: 'var(--fw-regular) 13px/1.5 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{k}</span>
-                      <span style={{ flex: 1, borderBottom: '1px dotted var(--line)', transform: 'translateY(-3px)' }} />
-                      <span style={{ font: 'var(--fw-bold) 14px/1.5 var(--font-num)', color: 'var(--text-title)', textAlign: 'right' }}>{v}</span>
-                    </div>
-                  ))}
-                  <span style={{ borderTop: '1px dashed var(--line-strong)', margin: '12px 0 0' }} />
-                  <span style={{
-                    alignSelf: 'center', paddingTop: 12, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)'
-                  }}>2026.08.28 14:03 조회</span>
                 </div>
               ) : null}
 
@@ -2055,20 +2064,13 @@ const LFASSET = A;
 
               {!(live && cur.acctPick) ? <button type="button"
                 style={authPrimary(fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
-                  || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
-                  || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))))}
+                  || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status)))))}
                 disabled={fetching || cardBusy || reading || (manage && cur.cardPick && !pickedCards.length) || (cur.acctPick && !picked.length)
-                  || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))
-                  || (cur.codeBox && pos.files.length > 0 && (!pos.ready || pos.files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
+                  || (cur.upload && files.length > 0 && (!delivery.ready || files.some(f => ['unsupported', 'choice', 'aborted'].includes(f.status))))}
                 onClick={() => {
                   if (fetching) return;
                   if (cur.acctPick && !picked.length) return;
                   if (live && cur.cardPick && pickedCards.length) { void connectPickedCard(); return; }
-                  if (cur.codeBox && pos.files.some(f => f.status !== 'saved')) {
-                    setShowPosFallback(true);
-                    pos.files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => pos.start(f.id));
-                    return;
-                  }
                   if (cur.upload && files.some(f => f.status !== 'saved')) {
                     files.filter(f => ['selected', 'error'].includes(f.status)).forEach(f => delivery.start(f.id));
                     return;
@@ -2079,8 +2081,6 @@ const LFASSET = A;
                   : cur.cardPick && cardIntent.current.retrySync ? '카드 거래 다시 수집하기'
                   : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
-                  : cur.codeBox && pos.files.length && pos.files.every(f => f.status === 'saved') ? '저장한 POS 파일 확인 · 다음'
-                  : cur.codeBox && pos.files.length ? 'POS 파일 확인하고 저장하기'
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
@@ -2095,7 +2095,7 @@ const LFASSET = A;
                     color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     font: 'var(--fw-bold) 9px/1 var(--font-ui)'
                   }}>✓</span>
-                  {CONNECT_STEPS.slice(0, step).map(st => live && st.detect ? '외부 POS 미연결' : st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
+                  {CONNECT_STEPS.slice(0, step).map(st => live && st.codeBox ? '외부 POS 미연결' : st.key === 'cardpick' && !pickedCards.length ? '카드 건너뜀' : st.done).join(' · ')}
                 </span>
               ) : null}
               {manage ? <button type="button" style={authQuiet(false)} onClick={manage.onClose}>마이페이지로 돌아가기</button> : null}
