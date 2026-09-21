@@ -94,6 +94,8 @@
 /* 네 자리를 한 자씩 또박또박. 자동으로 찍히는 것이 보이는 자리다. */
 .verify .code input {
   font: var(--fw-bold) 22px/1.2 var(--font-num); letter-spacing: .38em; text-align: center; padding: 14px 12px;
+}
+
 /*
   기다리는 동안의 장면.
 
