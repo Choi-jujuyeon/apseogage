@@ -1,5 +1,8 @@
 package com.ssafy.apseogage.financial.transaction.infrastructure;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -24,5 +27,59 @@ public class GeneralClassificationReader {
                 rs.getString("classification_source"), rs.getBoolean("user_confirmed"),
                 rs.getString("description"), rs.getString("memo"), rs.getLong("classification_version"), rs.getString("updated")))
             .optional();
+    }
+
+    /**
+     * 최초 동기화 일괄 분류 대상 — 아직 아무도 분류하지 않은 거래의 공개 ID.
+     *
+     * <p>이미 채워진 것(사용자 확정·규칙·AI 제안)은 제외한다. 그래서 같은 Job 이 다시 돌아도
+     * 같은 거래로 LLM 을 두 번 부르지 않는다.
+     *
+     * <p>{@code limit} 은 한 Job 이 처리할 상한이다. 상한을 넘긴 나머지는 미분류로 남는다 —
+     * 분류를 못 한 것이지 숨긴 것이 아니다 (FR-NORM-009).
+     */
+    public List<String> unclassified(long businessId, long storeId, int limit) {
+        return jdbc.sql("""
+            SELECT public_id
+              FROM financial.cash_flow_event
+             WHERE business_id = :business AND store_id = :store
+               AND flow_status = 'OBSERVED' AND event_type IN ('BANK_TRANSACTION', 'POS_SALE')
+               AND is_excluded = false
+               AND user_confirmed = false
+               AND (category IS NULL OR category = 'UNKNOWN')
+               AND (classification_source IS NULL OR classification_source = 'UNCLASSIFIED')
+             ORDER BY cash_flow_event_id
+             LIMIT :limit
+            """).param("business", businessId).param("store", storeId).param("limit", limit)
+            .query(String.class).list();
+    }
+
+    /**
+     * 제안을 원장에 반영한다. <b>{@code user_confirmed} 를 건드리지 않는다.</b>
+     *
+     * <p>미확인 AI 추정이 확정 현금흐름에 들어가면 FR-NORM-011 위반이다. 분류값만 채우고
+     * 확인 상태는 그대로 두어, 사용자가 확인 화면에서 판단할 수 있게 남긴다.
+     *
+     * <p>{@code WHERE} 의 세 조건이 경합 방어다 — 읽은 뒤 저장 전에 사용자가 직접 분류했거나
+     * 다른 경로가 먼저 채웠으면 0행이 갱신되고, 호출자는 그 건을 건너뛴다.
+     *
+     * @return 갱신된 행 수. 경합으로 밀렸으면 0
+     */
+    public int applyProposal(long businessId, long storeId, String id, String category,
+            String source, BigDecimal confidence, long expectedVersion, OffsetDateTime now) {
+        return jdbc.sql("""
+            UPDATE financial.cash_flow_event
+               SET category = :category,
+                   classification_source = :source,
+                   classification_confidence = :confidence,
+                   classification_version = classification_version + 1,
+                   updated_at = :now
+             WHERE business_id = :business AND store_id = :store AND public_id = :id
+               AND user_confirmed = false
+               AND classification_version = :version
+            """).param("business", businessId).param("store", storeId).param("id", id)
+            .param("category", category).param("source", source).param("confidence", confidence)
+            .param("version", expectedVersion).param("now", now)
+            .update();
     }
 }

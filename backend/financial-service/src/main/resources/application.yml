@@ -131,6 +131,13 @@ springdoc:
 apseogage:
   automatic-reevaluation:
     service-token: ${AUTOMATIC_REEVALUATION_SERVICE_TOKEN:}
+  classification:
+    # 최초 동기화 1회 일괄 분류의 건수 상한.
+    #
+    # 건당 LLM 왕복이 약 1초다 (2026-09-21 운영 실측). 상한이 없으면 대량 계정에서
+    # 이 루프가 Job lease 를 넘겨 워커가 회수된다. 넘긴 건은 미분류로 남는다 —
+    # 분류하지 못한 것이지 숨긴 것이 아니다 (FR-NORM-009).
+    bulk-limit: ${CLASSIFICATION_BULK_LIMIT:300}
   # ── AI Service 연동 ──────────────────────────────────────────
   #
   # 비어 있으면 AiServiceSummaryGenerator 빈을 만들지 않는다.
