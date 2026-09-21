@@ -44,7 +44,7 @@ def combination_count(cards: list[dict[str, Any]]) -> int:
     return n
 
 
-def validate_round(original: list[dict[str, Any]], proposal: list[dict[str, Any]]) -> bool:
+def validate_round(original: list[dict[str, Any]], proposal: Any) -> bool:
     """LLM 제안 한 라운드가 유효한지 3항목으로 검증한다.
 
     ① 남긴 월이 원본 허용월의 부분집합인가 ② 잠긴 카드를 건드리지 않았는가
@@ -52,6 +52,22 @@ def validate_round(original: list[dict[str, Any]], proposal: list[dict[str, Any]
 
     하나라도 어기면 `False` — 호출자는 이 라운드 제안을 버리고 직전 상태를 유지한다.
     """
+    # Provider schema enforcement is not a trust boundary. Validate before indexing
+    # or building sets so one malformed candidate cannot break its valid peer.
+    if not isinstance(proposal, list):
+        return False
+    seen: set[str] = set()
+    for card in proposal:
+        if not isinstance(card, dict) or set(card) != {"cardId", "months"}:
+            return False
+        card_id, months = card["cardId"], card["months"]
+        if not isinstance(card_id, str) or not card_id or card_id in seen:
+            return False
+        if not isinstance(months, list) or any(not isinstance(m, str) for m in months):
+            return False
+        if len(set(months)) != len(months):
+            return False
+        seen.add(card_id)
     original_by_id = {c["cardId"]: c for c in original}
     proposal_by_id = {c["cardId"]: c for c in proposal}
 

@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from app import reduction_graph
+from app import reduction, reduction_graph
 from app.llm.client import LlmUnavailable
 
 
@@ -154,6 +154,44 @@ class TestCallShape:
 
 
 class TestResilience:
+    @pytest.mark.parametrize("bad", [
+        None, "invalid", [None],
+        TARGET_PROPOSAL["reducedCards"] + [TARGET_PROPOSAL["reducedCards"][0]],
+        [reduce_to("card_a", ["2026-10", "2026-10"]), *TARGET_PROPOSAL["reducedCards"][1:]],
+        [{"cardId": "card_a", "months": "2026-10"}, *TARGET_PROPOSAL["reducedCards"][1:]],
+        [{"cardId": "card_a", "months": [{"month": "2026-10"}]}, *TARGET_PROPOSAL["reducedCards"][1:]],
+    ])
+    def test_invalid_structure_is_rejected_not_coerced(self, bad):
+        assert reduction.validate_round(base_cards(), bad) is False
+
+    @pytest.mark.parametrize("bad", [
+        [None], [1], {"cardId": "card_a"},
+        [{"cardId": [], "months": []}],
+        [{"cardId": "card_a", "months": [None]}],
+        [{"cardId": "card_a", "months": [{"month": "2026-10"}]}],
+        TARGET_PROPOSAL["reducedCards"] + [TARGET_PROPOSAL["reducedCards"][0]],
+    ])
+    @pytest.mark.parametrize("bad_side", [0, 1])
+    @pytest.mark.asyncio
+    async def test_malformed_candidate_does_not_break_valid_peer(self, bad, bad_side):
+        responses = [TARGET_PROPOSAL, TARGET_PROPOSAL]
+        responses[bad_side] = {"reducedCards": bad}
+        state = await _run(RecordingClient(responses), target_n=40)
+        assert state["n"] == 32
+        assert state["rounds"] == 1
+        assert state["stop"] == "TARGET_REACHED"
+
+    @pytest.mark.asyncio
+    async def test_both_malformed_candidates_finish_stream_with_original_cards(self):
+        client = RecordingClient([{"reducedCards": [None]}, {"reducedCards": "invalid"}])
+        states = [state async for state in reduction_graph.stream(
+            client, cards=base_cards(), target_n=40, floor_n=1, max_rounds=1,
+            operating_policy="KEEP_RESERVE", budget_seconds=20,
+        )]
+        assert states[-1]["n"] == 60
+        assert states[-1]["cards"] == base_cards()
+        assert states[-1]["rounds"] == 1
+
     @pytest.mark.asyncio
     async def test_one_side_failure_still_uses_the_other(self):
         """한쪽만 예외를 던져도 나머지 안으로 라운드를 완성한다."""
