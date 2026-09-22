@@ -569,7 +569,7 @@ function Rules({
   return (
     <section className="tr-rules">
       <div className="tr-rules-head">
-        <h3>반복 지출</h3>
+        <h3>반복 거래</h3>
         {onRecurring && (
           <button type="button" className="tr-btn tr-btn-primary" onClick={onRecurring}>
             반복 후보 확인하기 ›
