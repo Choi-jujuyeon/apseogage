@@ -100,6 +100,11 @@ public final class BaselineAssembler {
         return new BaselineProjection(basis, months.isEmpty() ? null : months, input.costComponents(), denominator, profitability, diagnostic);
     }
 
+    /** Observed diagnostics only; does not recalculate forecasts or approved assumptions. */
+    public Diagnostic diagnostic(BaselineInput input) {
+        return diagnostic(input, YearMonth.from(input.asOf().atZone(SEOUL)));
+    }
+
     private Diagnostic diagnostic(BaselineInput input, YearMonth base) {
         var analyzed = new ArrayList<ActualMonth>();
         var completed = new ArrayList<ActualMonth>();
@@ -109,25 +114,52 @@ public final class BaselineAssembler {
         // 평균은 completed(= base-12 .. base-1) 로 낸다. analyzed 는 끝이 이번 달이라
         // 거기서 이번 달을 빼면 11개월만 남는다. 12개월 평균이 필요하므로 완결된 12칸을 쓴다.
         // analyzed 는 화면의 "분석 기간" 표시용으로 그대로 둔다 (계약이 둘을 구분한다).
+        var eligible = new HashSet<YearMonth>();
         for (var month : completed) {
             if (month.dataStatus() == Coverage.AVAILABLE) {
                 sumIn = Math.addExact(sumIn, month.cashIn()); sumOut = Math.addExact(sumOut, month.cashOut()); count++;
+                eligible.add(YearMonth.parse(month.month()));
             }
         }
         Instant start = base.minusMonths(11).atDay(1).atStartOfDay(SEOUL).toInstant();
+        // 분류별 집계는 월평균 유출과 **같은 완결 월 창**을 쓴다. 그래서 각 분류의 월평균을 더하면
+        // monthlyAverageCashOut 이 된다 (원 단위 반올림 오차 제외). 창이 다르면 화면이 "나가는 돈을
+        // 카테고리로 나눈 것" 이라고 말할 수 없다. transactionCount 의 분석 기간 창과 구분한다.
+        var outByCategory = new LinkedHashMap<String, long[]>();
         for (var row : input.actualCash()) {
-            if (row.occurredAt().isBefore(start) || row.occurredAt().isAfter(input.asOf())) continue;
-            transactions = Math.incrementExact(transactions);
+            boolean inAnalysis = !row.occurredAt().isBefore(start) && !row.occurredAt().isAfter(input.asOf());
             // 저장되는 미분류 값은 'UNKNOWN' 이다. 'UNCLASSIFIED' 만 보면 한 건도 세지 않아
             // 미분류가 225건인데 화면이 "확인할 거래 0건" 을 띄운다 (2026-09-21 운영 실측).
             // TransactionListReader · AnomalyEvidenceReader 와 같은 기준을 쓴다.
-            if (row.category() == null || "UNKNOWN".equals(row.category())
-                    || "UNCLASSIFIED".equals(row.category())) unclassified = Math.incrementExact(unclassified);
+            boolean unknown = row.category() == null || "UNKNOWN".equals(row.category())
+                    || "UNCLASSIFIED".equals(row.category());
+            if (inAnalysis) {
+                transactions = Math.incrementExact(transactions);
+                if (unknown) unclassified = Math.incrementExact(unclassified);
+            }
+            if ("IN".equals(row.direction()) || row.occurredAt().isAfter(input.asOf())
+                    || !eligible.contains(YearMonth.from(row.occurredAt().atZone(SEOUL)))) continue;
+            // 미분류를 다른 분류에 섞지 않는다. 한 칸으로 모아 그대로 낸다 — 빼면 분모가 조용히 줄어
+            // 남은 분류의 비중이 부풀려진다.
+            var slot = outByCategory.computeIfAbsent(unknown ? "UNKNOWN" : row.category(), key -> new long[2]);
+            slot[0] = Math.addExact(slot[0], row.amount()); slot[1] = Math.incrementExact(slot[1]);
         }
+        // 금액 내림차순, 같으면 이름 순. FE 가 정렬하지 않으며 같은 Twin 버전에서 순서가 흔들리지 않는다.
+        final int months = count;
+        var byCategory = months == 0 ? null : outByCategory.entrySet().stream()
+                .map(e -> new CategoryAmount(e.getKey(),
+                        won(BigDecimal.valueOf(e.getValue()[0]).divide(BigDecimal.valueOf(months), 24, RoundingMode.HALF_UP)),
+                        (int) e.getValue()[1]))
+                .sorted(Comparator.comparingLong(CategoryAmount::monthlyAverage).reversed()
+                        .thenComparing(CategoryAmount::category))
+                .toList();
         var current = analyzed.getLast();
         return new Diagnostic(start, input.asOf(), transactions, input.recurringPatternCount(), unclassified,
                 current.cashIn(), current.cashOut(), current.netCashFlow(), count == 0 ? null : won(BigDecimal.valueOf(sumIn).divide(BigDecimal.valueOf(count), 24, RoundingMode.HALF_UP)),
-                count == 0 ? null : won(BigDecimal.valueOf(sumOut).divide(BigDecimal.valueOf(count), 24, RoundingMode.HALF_UP)), count,
+                count == 0 ? null : won(BigDecimal.valueOf(sumOut).divide(BigDecimal.valueOf(count), 24, RoundingMode.HALF_UP)),
+                // 두 평균을 각각 반올림한 뒤 빼면 참값과 1원 어긋난다. 합계 차이를 한 번만 반올림한다.
+                count == 0 ? null : won(BigDecimal.valueOf(Math.subtractExact(sumIn, sumOut)).divide(BigDecimal.valueOf(count), 24, RoundingMode.HALF_UP)),
+                count, byCategory,
                 input.currentCashBalance(), input.cashBalanceCoverage(), null, null, null, analyzed, completed);
     }
 

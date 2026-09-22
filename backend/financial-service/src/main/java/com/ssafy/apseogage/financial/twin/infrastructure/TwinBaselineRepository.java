@@ -26,10 +26,10 @@ public class TwinBaselineRepository {
     }
 
     public Optional<BaselineProjection> find(long versionId) {
-        return jdbc.sql("SELECT schema_version,forecast_snapshot::text FROM financial.financial_twin_baseline WHERE twin_version_id=:id")
+        return jdbc.sql("SELECT schema_version,forecast_snapshot::text,input_snapshot::text FROM financial.financial_twin_baseline WHERE twin_version_id=:id")
                 .param("id",versionId).query((rs,n) -> {
                     if (rs.getInt(1)!=1 && rs.getInt(1)!=2) throw new IllegalStateException("Unsupported baseline schema");
-                    return mapper.readValue(rs.getString(2),BaselineProjection.class);
+                    return new FrozenDiagnosticReader(mapper).read(rs.getString(2),rs.getString(3),rs.getInt(1));
                 }).optional();
     }
 

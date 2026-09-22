@@ -356,6 +356,38 @@ it('aborts pending work when leaving the screen and never restores the old conve
   expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
 })
 
+it('keeps plan suggestions out of the sales category', async () => {
+  const sales = '2026-08 매출은 얼마야?'
+  const { fetcher } = setup((path) => Response.json(path.endsWith('/context')
+    ? { ...context, suggestedQuestions: ['「겨울 확장 계획」에서 가장 위험한 달은 언제야?', sales, '2026-08 재료비 비중은 어때?'] }
+    : answer))
+  const tile = await screen.findByRole('button', { name: /매출과 남는 돈/ })
+  await waitFor(() => expect(tile).toHaveTextContent(sales))
+  fireEvent.click(tile)
+  await screen.findByText(answer.answer)
+  const request = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(JSON.parse(String(request[1]?.body)).content).toBe(sales)
+})
+
+it('shows unavailable categories as information instead of inert buttons', async () => {
+  setup()
+  await screen.findByText(context.suggestedQuestions[0]!)
+  expect(screen.queryByRole('button', { name: /정산과 입금/ })).not.toBeInTheDocument()
+  expect(screen.getByText('정산과 입금')).toBeInTheDocument()
+  expect(screen.getByText('정산·입금에 대한 추천 질문이 아직 제공되지 않습니다.')).toBeInTheDocument()
+})
+
+it('explains unsupported questions without claiming a transaction was requested', async () => {
+  setup((path) => path.endsWith('/context')
+    ? Response.json(context)
+    : Response.json({ code: 'QUESTION_OUT_OF_SCOPE', message: '지원 범위 밖' }, { status: 422 }))
+  await ask('엽떡 레시피 알려줘')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('가게 매출·비용, 저장한 계획, 조회 가능한 상권 자료')
+  expect(alert).not.toHaveTextContent('거래 실행이나 계획 변경')
+  expect(screen.queryByRole('button', { name: '질문 다시 보내기' })).not.toBeInTheDocument()
+})
+
 it('does not submit during Korean IME composition', async () => {
   const { fetcher } = setup()
   await screen.findByText(context.suggestedQuestions[0]!)

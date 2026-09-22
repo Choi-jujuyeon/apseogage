@@ -2,11 +2,25 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useTwin } from './useTwin'
 import { TwinDiagnosticFlow, TwinDiagnosticSummary } from './TwinDiagnostics'
+import { TwinReport } from './TwinReport'
+import { DiagnosticCostChart } from './DiagnosticCostChart'
 vi.mock('./useTwin', () => ({ useTwin: vi.fn() }))
 vi.mock('@/features/diagnostic-summary/DiagnosticSummary', () => ({
   DiagnosticSummary: ({ month }: { month?: string }) => <div>월별 설명 {month}</div>,
 }))
 afterEach(cleanup)
+it('does not claim completed months are absent when only legacy category evidence is missing', () => {
+  render(<DiagnosticCostChart diagnostic={{ monthlyAverageCashOut: 500, monthlyAverageCashOutByCategory: null }} />)
+  expect(screen.getByText('저장된 분석에서 비용 분류의 집계 근거를 확인할 수 없어요.')).toBeVisible()
+  expect(screen.queryByText('비용 구성을 계산할 완료 월이 없어요.')).not.toBeInTheDocument()
+})
+it('removes the assumptions toolbar from the store analysis result too', () => {
+  state()
+  render(<TwinReport onReview={vi.fn()} />)
+  expect(screen.getByRole('heading', { name: '가게 분석 결과' })).toBeVisible()
+  expect(screen.queryByText(/가정 확인·수정|계산 상태·자료 범위|확인된 자료 출처/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '거래 확인하러 가기' })).toBeEnabled()
+})
 function state() {
   vi.mocked(useTwin).mockReturnValue({
     data: {

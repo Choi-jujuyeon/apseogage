@@ -8,7 +8,11 @@ export function DiagnosticCostChart({ diagnostic: d }: { diagnostic?: TwinDiagno
     return (
       <div className={styles.emptyChart}>
         <p className={styles.note}>
-          {rows === null ? '비용 구성을 계산할 완료 월이 없어요.' : '분류별 집계 미제공'}
+          {rows === null
+            ? d?.monthlyAverageCashOut != null
+              ? '저장된 분석에서 비용 분류의 집계 근거를 확인할 수 없어요.'
+              : '비용 구성을 계산할 완료 월이 없어요.'
+            : '분류별 집계 미제공'}
         </p>
       </div>
     )

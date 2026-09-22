@@ -415,7 +415,8 @@ export function PrototypeAiChat() {
           {
             title: '매출과 남는 돈',
             icon: 'money',
-            question: suggestions.find((q) => !/재료비|지출|비용|정산|입금/.test(q)),
+            question: suggestions.find((q) =>
+              /매출|순현금흐름|남는 돈/.test(q) && !/계획|「|재료비|지출|비용|정산|입금/.test(q)),
             note: '현재 질의 범위에서 추천된 질문이 없습니다.',
           },
           {
@@ -428,7 +429,7 @@ export function PrototypeAiChat() {
             title: '정산과 입금',
             icon: 'store',
             question: suggestions.find((q) => /정산|입금/.test(q)),
-            note: '현재 질의 범위에서 추천된 질문이 없습니다.',
+            note: '정산·입금에 대한 추천 질문이 아직 제공되지 않습니다.',
           },
           {
             title: '내가 세운 계획',
@@ -560,15 +561,19 @@ export function PrototypeAiChat() {
               animation: 'lfRise .26s cubic-bezier(.22,.8,.2,1) both',
             }}
           >
-            {categories.map((category) => (
-              <button
+            {categories.map((category) => {
+              const Category = category.question ? 'button' : 'div'
+              return (
+              <Category
                 key={category.title}
-                type="button"
-                disabled={disabled || !category.question}
-                onClick={() => category.question && ask(category.question)}
+                {...(category.question ? {
+                  type: 'button' as const,
+                  disabled,
+                  onClick: () => ask(category.question!),
+                } : {})}
                 style={{
                   all: 'unset',
-                  cursor: !disabled && category.question ? 'pointer' : 'not-allowed',
+                  cursor: category.question ? (disabled ? 'not-allowed' : 'pointer') : 'default',
                   boxSizing: 'border-box',
                   display: 'flex',
                   flexDirection: 'column',
@@ -576,7 +581,6 @@ export function PrototypeAiChat() {
                   padding: '15px 14px 13px',
                   background: 'var(--white)',
                   border: '1px solid var(--line)',
-                  opacity: !category.question ? 0.7 : 1,
                 }}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -596,8 +600,9 @@ export function PrototypeAiChat() {
                 <span style={{ ...small, lineHeight: 1.5, textWrap: 'pretty' }}>
                   {category.question ?? category.note}
                 </span>
-              </button>
-            ))}
+              </Category>
+              )
+            })}
           </div>
           {chat.loading && (
             <span role="status" style={small}>

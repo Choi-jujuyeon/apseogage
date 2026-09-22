@@ -298,7 +298,6 @@ export function TwinReport({
           </div>
         </div>
       </div>
-      <TwinCalculationState state={state} />
       </>}
     </div>
   )

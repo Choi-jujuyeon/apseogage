@@ -146,7 +146,10 @@ public class TwinViewService {
         return map("analysisStart",d.analysisStart(),"analysisEnd",d.analysisEnd(),"transactionCount",d.transactionCount(),
                 "recurringPatternCount",d.recurringPatternCount(),"unclassifiedCount",d.unclassifiedCount(),
                 "actualCashIn",known?current.cashIn():null,"actualCashOut",known?current.cashOut():null,"actualNetCashFlow",known?current.netCashFlow():null,
-                "monthlyAverageCashIn",d.monthlyAverageCashIn(),"monthlyAverageCashOut",d.monthlyAverageCashOut(),"eligibleMonthCount",d.eligibleMonthCount(),
+                "monthlyAverageCashIn",d.monthlyAverageCashIn(),"monthlyAverageCashOut",d.monthlyAverageCashOut(),
+                "monthlyAverageNetCashFlow",d.monthlyAverageNetCashFlow(),"eligibleMonthCount",d.eligibleMonthCount(),
+                "monthlyAverageCashOutByCategory",d.monthlyAverageCashOutByCategory()==null?null:d.monthlyAverageCashOutByCategory().stream()
+                        .map(c->map("category",c.category(),"monthlyAverage",c.monthlyAverage(),"transactionCount",c.transactionCount())).toList(),
                 "currentCashBalance",d.cashBalanceCoverage()==Coverage.AVAILABLE?d.currentCashBalance():null,"cashBalanceCoverage",d.cashBalanceCoverage(),
                 "remainingFixedCost",d.remainingFixedCost(),"taxReserve",d.taxReserve(),"availableCash",d.availableCash(),
                 "analyzedMonths",d.analyzedMonths().stream().map(TwinViewService::actualMonth).toList(),
