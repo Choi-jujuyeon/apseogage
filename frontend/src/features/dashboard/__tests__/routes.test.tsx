@@ -5,7 +5,7 @@ import { App } from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/app/providers/query-client'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
-import { monthDetailHash } from '@/features/twin/monthSelection'
+import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 
 afterEach(() => {
   cleanup()
@@ -60,7 +60,12 @@ it('진단 별칭 경로를 새로 마운트해도 유효한 동결 월·버전 
   first.unmount()
   render(app())
   expect(window.location.hash).toBe(detailHash)
-  expect(screen.getByText(/Twin 18/)).toBeInTheDocument()
+  expect(readMonthCursor(window.location.hash)).toEqual({
+    scope: { userId: 'usr_reload', businessId: 'biz_reload', storeId: 'str_reload' },
+    version: 18,
+    month: '2026-08',
+  })
+  expect(screen.getByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
 })
 
 it.each([
