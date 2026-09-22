@@ -33,11 +33,14 @@ const transactionList = {
 /* 매장이 바뀌면 화면을 새로 세운다 — 거래 확인 화면이 진입로였을 때 걸어 주던
    key 와 같은 역할이다. 늦게 온 응답이 다음 매장 화면에 남지 않는다. */
 const key = (s: typeof scope) => `${s.contextKey}:${s.businessId}:${s.storeId}`
-function mount(onBack: () => void = () => {}) {
+function mount(
+  onBack: () => void = () => {},
+  extra: { onRebuild?: () => void; startNew?: boolean } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <PlannedCashFlows key={key(scope)} scope={scope} onBack={onBack} />
+      <PlannedCashFlows key={key(scope)} scope={scope} onBack={onBack} {...extra} />
     </QueryClientProvider>,
   )
 }
@@ -92,7 +95,7 @@ it('enters planned management, shows honest calculation warning and empty/list/r
   expect(screen.getByText(/기존 비용과 중복되는 예정 지출은 확인이 필요/)).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: '다시 시도' }))
   expect(await screen.findByText(/등록된 예정 수입·지출이 없습니다/)).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: /거래 확인으로 돌아가기/ }))
+  await user.click(screen.getByRole('button', { name: /돌아가기/ }))
   expect(onBack).toHaveBeenCalled()
 })
 
@@ -108,7 +111,7 @@ it('confirms a planned exclusion and keeps saying a new analysis is still needed
   )
   const exclusionNotice = await screen.findByText(/분석 제외 상태를 저장했습니다/)
   expect(exclusionNotice).toHaveTextContent(/새 분석을 만들고 가정을 확인/)
-  await user.click(screen.getByRole('button', { name: /거래 확인으로 돌아가기/ }))
+  await user.click(screen.getByRole('button', { name: /돌아가기/ }))
   expect(onBack).toHaveBeenCalled()
 })
 
@@ -132,7 +135,7 @@ it('preserves a failed create draft and reuses its UUID only for identical norma
   vi.stubGlobal('fetch', spy)
   mount()
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: '예정 등록' }))
+  await user.click(screen.getByRole('button', { name: '＋ 예정 추가' }))
   const dialog = screen.getByRole('dialog')
   expect(dialog).toHaveAccessibleDescription(/새 분석을 만들고 가정을 확인/)
   await user.type(within(dialog).getByLabelText('금액 (원)'), '120000')
@@ -288,7 +291,7 @@ it('does not surface a late write result after user and store scope switch', asy
   )
   const view = mount()
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: '예정 등록' }))
+  await user.click(screen.getByRole('button', { name: '＋ 예정 추가' }))
   await user.type(screen.getByLabelText('금액 (원)'), '100')
   await user.type(screen.getByLabelText('예정일'), '2026-10-25')
   await user.click(screen.getByRole('button', { name: '저장' }))
@@ -326,7 +329,7 @@ it('does not double-submit while pending and changes create UUID after editing a
   vi.stubGlobal('fetch', spy)
   mount()
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: '예정 등록' }))
+  await user.click(screen.getByRole('button', { name: '＋ 예정 추가' }))
   await user.type(screen.getByLabelText('금액 (원)'), '100')
   await user.type(screen.getByLabelText('예정일'), '2026-10-25')
   await user.dblClick(screen.getByRole('button', { name: '저장' }))
@@ -344,4 +347,46 @@ it('does not double-submit while pending and changes create UUID after editing a
     .map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))
   expect(keys).toHaveLength(2)
   expect(keys[1]).not.toBe(keys[0])
+})
+
+/* 대시보드 `앞으로 나갈 돈`의 '＋ 예정 추가'로 들어오는 길. 빠진 지출을 발견한
+   자리에서 바로 적게 한다 — 목록을 먼저 보여주면 한 번 더 누르게 된다. */
+it('opens the registration dialog on entry from the dashboard', async () => {
+  vi.stubGlobal('fetch', network([]))
+  mount(() => {}, { startNew: true })
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByLabelText('금액 (원)')).toHaveValue(null)
+  expect(dialog).toHaveAccessibleDescription(/새 분석을 만들고 가정을 확인/)
+})
+
+it('offers the new analysis after a write lands and withdraws it when the next one fails', async () => {
+  let deletes = 0
+  const fetcher = network()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'DELETE')
+        return ++deletes === 1
+          ? new Response(null, { status: 204 })
+          : Response.json({ code: 'TEMP', message: '잠시 후', requestId: 'r' }, { status: 503 })
+      return fetcher(url, init)
+    }),
+  )
+  const onRebuild = vi.fn()
+  mount(() => {}, { onRebuild })
+  const user = userEvent.setup()
+  const remove = async () => {
+    await user.click(await screen.findByRole('button', { name: '삭제' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: '삭제 확인' }),
+    )
+  }
+  await remove()
+  await screen.findByText(/삭제했습니다/)
+  await user.click(screen.getByRole('button', { name: '새 분석 확인하기' }))
+  expect(onRebuild).toHaveBeenCalled()
+  /* 실패한 요청 뒤까지 권하면 없던 변경을 다시 계산하라는 말이 된다. */
+  await remove()
+  await screen.findByText(/목록을 다시 조회해 현재 상태를 확인/)
+  expect(screen.queryByRole('button', { name: '새 분석 확인하기' })).not.toBeInTheDocument()
 })

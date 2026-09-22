@@ -298,6 +298,16 @@ describe('public partial Twin', () => {
       }
     },
   )
+  /* 앞으로 나갈 돈을 보다가 빠진 지출을 발견하는 흐름이라, 예정 등록은 그 구획에서
+     연다. 손잡이가 없으면 대시보드에서 예정 관리로 갈 길이 없다 (S15P21A308-485). */
+  it('opens planned cash flow registration from the upcoming outflow section', async () => {
+    const onPlanned = vi.fn()
+    mount(<TwinDiagnosticFlow onPlanned={onPlanned} />)
+    const add = await screen.findByRole('button', { name: /예정 추가/ })
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    expect(onPlanned).toHaveBeenCalled()
+  })
   it('bounds reconciliation of a persistently mixed completed pair to thirty refreshes', async () => {
     vi.useFakeTimers()
     versionCursor(scope, 18)

@@ -17,6 +17,7 @@ import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
 import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 import { PrototypeSettlementReview } from '@/features/settlement-review/SettlementReview'
+import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -41,6 +42,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     ['twin-review', '거래 확인'],
     ['transaction-review', '거래 분류 확인'],
     ['settlement-review', '정산·입금 대사'],
+    ['planned', '예정 수입·지출 관리'],
     ['first', '첫 대시보드'],
     ['first-flow', '내 가게 진단 · 돈 흐름'],
     ['first-anomaly', '내 가게 진단 · 평소와 다른 점'],
@@ -115,7 +117,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     const go = onGo;
     const NAV_OF = {
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
-      'month-detail': 'diagnose', 'settlement-review': 'diagnose', anomaly: 'diagnose',
+      'month-detail': 'diagnose', 'settlement-review': 'diagnose', anomaly: 'diagnose', planned: 'diagnose',
       'sim-intro': 'sim', 'sim-pick': 'sim', 'sim-when': 'sim', 'sim-type': 'sim', 'sim-place': 'sim', 'sim-result': 'sim',
       saved: 'sim', 'dash-plan': 'sim', 'sim-empty': 'sim', aichat: 'ai'
     };
@@ -181,6 +183,10 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         account: false,
         render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onDashboard={() => setView('first')} onRecurring={() => setView('twin-review')} />
       },
+      planned: {
+        nav: 'diagnose',
+        render: () => <PrototypePlannedCashFlows startNew={/[?&]new/.test(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onRebuild={() => setView('sync')} />
+      },
       'settlement-review': {
         nav: 'diagnose',
         render: () => <PrototypeSettlementReview enabled={live} onBack={() => setView('first-flow')} onRebuild={() => setView('sync')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} />
@@ -190,15 +196,15 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         render: () => live ? <TwinMonthDetail cursor={readMonthCursor(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onSettlement={() => setView('settlement-review')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} /> : <prototypeWindow.MonthDetail live={false} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
-        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} />
+        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'first-flow': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={openMonth} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'first-anomaly': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'dash-plan': {
         render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={readiness.simulationReady} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
@@ -292,7 +298,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     }
 
     /* 목록에 없는 주소로 들어오면 첫 대시보드로 */
-    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} /></prototypeWindow.Shell>;
+    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} onPlanned={() => setView('planned?new')} /></prototypeWindow.Shell>;
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
@@ -308,7 +314,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     };
     const [route, setView] = React.useState(fromHash);
     const view = route.split('?')[0];
-    const responsive = ['twin', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'twin-review', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'twin-review', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {

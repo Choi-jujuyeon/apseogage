@@ -184,9 +184,13 @@ export function TwinDiagnosticSummary({
 export function TwinDiagnosticFlow({
   onDetail,
   initialMonth,
+  onPlanned,
 }: {
   onDetail?: (cursor: MonthCursor) => void
   initialMonth?: string
+  /* 계좌에 아직 없는 확정 지출을 넣는 자리. 앞으로 나갈 돈을 보다가
+     빠진 것을 발견하는 흐름이라 이 구획에 둔다 (S15P21A308-485). */
+  onPlanned?: () => void
 }) {
   const state = useTwin()
   const [selected, setSelected] = useState<string | undefined>(initialMonth)
@@ -257,7 +261,10 @@ export function TwinDiagnosticFlow({
         )}
       </TwinSection>
       <div className={styles.columns}>
-        <TwinSection title="앞으로 나갈 돈">
+        <TwinSection
+          title="앞으로 나갈 돈"
+          right={<TwinMoreLink onClick={onPlanned}>＋ 예정 추가</TwinMoreLink>}
+        >
           <p className={styles.note}>
             {daily
               ? `30일 일별 예상 유출을 위 표에서 확인할 수 있어요. 최소 유지 잔액 ${money(state.data?.baseline.minimumReserveAmount)}`
