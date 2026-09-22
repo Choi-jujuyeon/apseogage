@@ -387,9 +387,19 @@ class SyncJobWorkerTest {
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("BANK_TRANSACTION");
 		assertThat(jdbc.queryForList("SELECT flow_status FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("OBSERVED");
+		/*
+		  FR-NORM-009 는 "분류하지 **못한** 거래를 미분류로 보존" 이지 "변환이 분류하지 않는다" 가
+		  아니다. 최초 동기화가 규칙으로 먼저 분류하는 것은 의도된 동작이다
+		  (docs/specs/2026-09-21-initial-bulk-classification.md). 지켜야 할 보증은
+		  "규칙이 닿지 않은 것을 임의로 채우지 않는다" 이므로 그쪽을 고정한다.
+		*/
 		assertThat(jdbc.queryForList("SELECT classification_source FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS))
-				.as("변환은 분류하지 않는다 (FR-NORM-009)").containsOnly("UNCLASSIFIED");
+				.as("규칙이 닿지 않은 거래는 미분류로 남는다 (FR-NORM-009)")
+				.containsOnly("UNCLASSIFIED", "MERCHANT_RULE").contains("UNCLASSIFIED");
+		assertThat(jdbc.queryForList("SELECT category FROM financial.cash_flow_event"
+				+ " WHERE business_id = ? AND classification_source = 'UNCLASSIFIED'", String.class, BUSINESS))
+				.as("미분류를 임의 분류로 채우지 않는다 (FR-NORM-009)").containsOnly("UNKNOWN");
 	}
 
 	@Test
