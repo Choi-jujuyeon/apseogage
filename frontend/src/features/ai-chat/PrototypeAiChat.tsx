@@ -473,24 +473,6 @@ export function PrototypeAiChat() {
               : undefined,
             note: externalNotice,
           },
-          {
-            title: '경쟁 현황',
-            icon: 'people',
-            question: undefined,
-            note: '경쟁 점포별 자료는 제공되지 않습니다.',
-          },
-          {
-            title: '배달과 온라인',
-            icon: 'megaphone',
-            question: undefined,
-            note: '배달·SNS 상권 자료는 연결되지 않았습니다.',
-          },
-          {
-            title: '유동인구와 행사',
-            icon: 'bolt',
-            question: undefined,
-            note: '유동인구·행사 자료는 연결되지 않았습니다.',
-          },
         ]
   const disabled = !chat.ready || chat.pending
   return (

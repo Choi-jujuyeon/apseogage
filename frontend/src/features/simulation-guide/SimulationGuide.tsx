@@ -138,7 +138,7 @@ export function SimulationGuide({
   const current = steps[step]!
   return (
     <section
-      className={'sim-guide sim-guide-carousel' + (review ? ' sim-guide-review' : '')}
+      className={'sim-guide' + (review ? ' sim-guide-review' : '')}
       aria-label="시뮬레이션 사용 가이드"
       aria-roledescription="캐러셀"
       onMouseEnter={() => setHovered(true)}
@@ -150,9 +150,9 @@ export function SimulationGuide({
     >
       <header className="sim-guide-header">
         <div>
-          <span className="sim-guide-eyebrow">YOUR NEXT MOVE</span>
+          <span className="sim-guide-eyebrow">SIMULATION GUIDE</span>
           <h2>생각하던 계획, 먼저 돌려보세요.</h2>
-          <p>작은 선택이 우리 가게의 내일을 어떻게 바꿀까요?</p>
+          <p>다섯 단계로 우리 가게의 다음 선택을 준비해요.</p>
         </div>
         {review && (
           <button
@@ -186,18 +186,21 @@ export function SimulationGuide({
         </div>
       </div>
       <footer className="sim-guide-footer">
-        <nav className="sim-guide-dots" aria-label="안내 선택">
-          {steps.map((item, index) => (
-            <button
-              key={item.label}
-              type="button"
-              aria-label={item.label}
-              aria-pressed={index === step}
-              onClick={() => setStep(index)}
-            >
-              <span />
-            </button>
-          ))}
+        <nav className="sim-guide-paging" aria-label="안내 선택">
+          <button
+            type="button"
+            aria-label="이전 안내"
+            onClick={() => setStep((v) => (v + steps.length - 1) % steps.length)}
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            aria-label="다음 안내"
+            onClick={() => setStep((v) => (v + 1) % steps.length)}
+          >
+            →
+          </button>
           <button
             type="button"
             className="sim-guide-pause"
@@ -208,7 +211,7 @@ export function SimulationGuide({
           </button>
         </nav>
         <button type="button" className="sim-guide-start" onClick={review ? onClose : onStart}>
-          {review ? '편집으로 돌아가기' : '카드 고르러 가기'} <span>↗</span>
+          {review ? '편집으로 돌아가기' : '카드 고르러 가기'} <span>›</span>
         </button>
       </footer>
     </section>

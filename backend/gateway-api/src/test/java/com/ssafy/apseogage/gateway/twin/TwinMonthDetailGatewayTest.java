@@ -70,4 +70,24 @@ class TwinMonthDetailGatewayTest {
                 .andExpect(status().isServiceUnavailable());
         }
     }
+
+    @Test void originalFrozenCounterpartyNamesReachMonthlyCashflowConsumers() throws Exception {
+        response=response.replace("김○○","김철수").replace("\"size\":20","\"size\":100");
+        mvc.perform(get(base+"?direction=ALL&page=1&size=100")
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].displayName").value("김철수"))
+            .andExpect(jsonPath("$.items[1].displayName").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.summary.netCashFlow").value(2000))
+            .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test void malformedCounterpartyNamesStillFailClosed() throws Exception {
+        String valid=response;
+        for(String bad:List.of("123", "\""+"가".repeat(256)+"\"")) {
+            response=valid.replace("\"김○○\"",bad);
+            mvc.perform(get(base).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isServiceUnavailable());
+        }
+    }
 }
