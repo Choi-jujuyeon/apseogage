@@ -1,7 +1,7 @@
 .sim-guide {
   word-break: keep-all;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1450px;
   margin: auto;
   color: var(--text-title, #171514);
   font-family: var(--font-ui, sans-serif);
@@ -381,35 +381,9 @@
   }
 }
 
-.sim-guide-carousel {
-  max-width: none;
-  padding: 16px 0 24px;
-}
-.sim-guide-carousel .sim-guide-header {
-  padding: 12px 0 30px;
-}
-.sim-guide-carousel .sim-guide-header h2 {
-  font-size: clamp(26px, 2.7vw, 40px);
-}
 .sim-guide-viewport {
   overflow: hidden;
-  border: 1px solid #e9e4dc;
-  border-radius: 22px;
-  background: #faf8f4;
-}
-.sim-guide-carousel .sim-guide-body {
-  min-height: 420px;
-  padding: 40px 5%;
-  gap: 5%;
-}
-.sim-guide-carousel .sim-guide-art {
-  border-radius: 16px;
-  min-height: 340px;
-  background: #efeae1;
-}
-.sim-guide-carousel .sim-guide-copy h3 {
-  font-size: clamp(28px, 3vw, 42px);
-  line-height: 1.35;
+  border-top: 1px solid var(--line, #dedbd5);
 }
 .sim-guide-slide {
   animation: simGuideSweep 0.65s cubic-bezier(0.22, 0.8, 0.2, 1) both;
@@ -424,64 +398,8 @@
     transform: translateX(0);
   }
 }
-.sim-guide-carousel .sim-guide-footer {
-  padding-top: 24px;
-  border-top: 0;
-}
-.sim-guide-dots {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
-.sim-guide-dots button {
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  min-width: 30px;
-  height: 40px;
-  padding: 4px;
-}
-.sim-guide-dots button span {
-  width: 7px;
-  height: 7px;
-  border-radius: 10px;
-  background: #d2cdc4;
-  transition:
-    width 0.25s,
-    background 0.25s;
-}
-.sim-guide-dots button[aria-pressed='true'] span {
-  width: 30px;
-  background: var(--brand, #c94d35);
-}
-.sim-guide-dots .sim-guide-pause {
-  margin-left: 10px;
-  color: #696258;
-  font-size: 15px;
-}
-.sim-guide-carousel .sim-guide-start {
-  border-radius: 10px;
-  min-width: 225px;
-}
-@media (max-width: 760px) {
-  .sim-guide-carousel .sim-guide-body {
-    padding: 26px 22px;
-    gap: 28px;
-    min-height: 0;
-  }
-  .sim-guide-carousel .sim-guide-art {
-    min-height: 260px;
-  }
-  .sim-guide-carousel .sim-guide-header {
-    padding-bottom: 20px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .sim-guide-slide {
     animation: none;
-  }
-  .sim-guide-dots button span {
-    transition: none;
   }
 }

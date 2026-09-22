@@ -401,14 +401,36 @@ it('sends a settlement question without a server suggestion', async () => {
   )
 })
 
-it('explains unavailable category clicks without inventing data', async () => {
+it.each([
+  ['상권 진단', '우리 동네 같은 업종 상권은 어때?'],
+  ['동네 평균과 비교', '우리 가게 매출이 같은 동네 같은 업종 평균보다 높아?'],
+])('sends the supported %s topic and omits unsupported topics', async (title, question) => {
   const { fetcher } = setup()
   await screen.findByText(context.suggestedQuestions[0]!)
   fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권' }))
-  fireEvent.click(screen.getByRole('button', { name: /경쟁 현황/ }))
-  expect(screen.getByRole('status')).toHaveTextContent('경쟁 점포별 자료는 제공되지 않습니다.')
-  expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+  for (const unsupported of ['경쟁 현황', '배달과 온라인', '유동인구와 행사']) {
+    expect(screen.queryByText(unsupported)).not.toBeInTheDocument()
+  }
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }))
+  await screen.findByText(answer.answer)
+  const post = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(JSON.parse(String(post[1]?.body))).toMatchObject({
+    content: question,
+    allowExternalSources: true,
+  })
 })
+
+it.each(['상권 진단', '동네 평균과 비교'])(
+  'explains unavailable external data for %s without sending a question',
+  async (title) => {
+    const { fetcher } = setup(() => Response.json({ ...context, externalSourcesAvailable: false }))
+    await screen.findByText(context.suggestedQuestions[0]!)
+    fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권' }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }))
+    expect(screen.getByRole('status')).toHaveTextContent(/상권/)
+    expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+  },
+)
 
 it('renders successive questions and answers in order in an unrestricted transcript', async () => {
   let index = 0

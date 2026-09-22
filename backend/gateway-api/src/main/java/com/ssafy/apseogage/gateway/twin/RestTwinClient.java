@@ -128,7 +128,7 @@ public class RestTwinClient {
                 || !"ALL".equals(direction) && !direction.equals(item.path("direction").asText())
                 || !item.has("category") || !(item.path("category").isNull() || item.path("category").isTextual())
                 || !item.has("displayName") || !(item.path("displayName").isNull() || item.path("displayName").isTextual()
-                    && item.path("displayName").asText().length()<=255 && item.path("displayName").asText().contains("○")))throw unavailable();
+                    && item.path("displayName").asText().length()<=255))throw unavailable();
             requiredWholeWon(item,"amount");if(item.path("amount").longValue()<0)throw unavailable();
         }
         MonthDetail decoded=decode(node,MonthDetail.class);
