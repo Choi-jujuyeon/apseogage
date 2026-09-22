@@ -2,15 +2,14 @@ package com.ssafy.apseogage.financial.datasource.application;
 
 import com.ssafy.apseogage.financial.integration.domain.HeldCardPort;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** Business-scoped entry point for held-card provider reads, available in real mode only. */
+/** Business-scoped reads using the explicitly configured real or synthetic adapter. */
 @Service
-@ConditionalOnProperty(name = "apseogage.integration.financial.adapter", havingValue = "real")
 public class HeldCardQueryService {
 
     private final HeldCardPort port;
@@ -23,7 +22,23 @@ public class HeldCardQueryService {
 
     public List<HeldCardPort.Card> list(long businessId) {
         requireBusiness(businessId);
-        return port.list(businessId, credentials.resolve(businessId, ProviderCode.SSAFY_FINANCE));
+        return port.list(businessId, credential(businessId));
+    }
+
+    public HeldCardPort.SeedOrigin seedFixture() {
+        return port.seedOrigin();
+    }
+
+    /** Resolve the persisted version, never reinterpret an old source using current settings. */
+    public HeldCardQueryService forSource(com.ssafy.apseogage.financial.heldcard.domain.HeldCardSourceIdentity identity) {
+        if (identity.mock() != (seedFixture()!=null)) throw new IllegalStateException("Held-card adapter mode changed");
+        if (!identity.mock()) return this;
+        return new HeldCardQueryService(port.forSeed(identity.seedVersion(), identity.manifestHash()), credentials);
+    }
+
+    private ProviderCredential credential(long businessId) {
+        return seedFixture() == null ? credentials.resolve(businessId, ProviderCode.SSAFY_FINANCE)
+                : ProviderCredential.none();
     }
 
     public HeldCardPort.TransactionPage transactions(long businessId, String cardId,
@@ -34,7 +49,7 @@ public class HeldCardQueryService {
                 || java.time.temporal.ChronoUnit.DAYS.between(from, to) >= 31) {
             throw new IllegalArgumentException("transaction range must contain at most 31 days");
         }
-        return port.transactions(businessId, credentials.resolve(businessId, ProviderCode.SSAFY_FINANCE),
+        return port.transactions(businessId, credential(businessId),
                 cardId, from, to);
     }
 
@@ -46,7 +61,7 @@ public class HeldCardQueryService {
                 || java.time.temporal.ChronoUnit.MONTHS.between(from, to) >= 12) {
             throw new IllegalArgumentException("billing range must contain at most 12 months");
         }
-        return port.bills(businessId, credentials.resolve(businessId, ProviderCode.SSAFY_FINANCE),
+        return port.bills(businessId, credential(businessId),
                 cardId, from, to);
     }
 

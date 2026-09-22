@@ -54,6 +54,69 @@ class HeldCardConnectionTest {
     }
 
     String candidate() { return selections.list(scope).cards().getFirst().selectionToken(); }
+
+    @Test void seedSelectionRejectsChangedVersionButCompletedReceiptReplaysOriginalSource() {
+        var seed = com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromClasspath("2.0.0");
+        var adapter = spy(new com.ssafy.apseogage.financial.integration.infrastructure.mock.MockHeldCardAdapter(
+                new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedDatasets(seed)));
+        var query = new HeldCardQueryService(adapter, mock(ProviderCredentialResolver.class));
+        var repository = new HeldCardConnectionRepository(jdbc, bindings, query);
+        var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var selections = new HeldCardSelectionService(query, repository, tx, clock);
+        var connections = new HeldCardConnectionService(query, repository, tx, clock);
+        String first = selections.list(scope).cards().getFirst().selectionToken();
+        String second = selections.list(scope).cards().getFirst().selectionToken();
+        var connected = connections.connect(scope, first, "seed-replay", null);
+        doReturn(new HeldCardPort.SeedOrigin("2.1.0", "a".repeat(64), seed.periodStart(), seed.periodEnd())).when(adapter).seedOrigin();
+        assertThatThrownBy(() -> connections.connect(scope, second, "seed-changed", null)).isInstanceOf(BusinessException.class);
+        assertThat(connections.connect(scope, first, "seed-replay", null)).isEqualTo(connected);
+        var writer = new com.ssafy.apseogage.financial.heldcard.application.HeldCardEvidenceWriter(jdbc, tx, new tools.jackson.databind.ObjectMapper(), clock);
+        long source = jdbc.queryForObject("select data_source_id from financial.data_source where public_id=?", Long.class, connected.dataSourceId());
+        var fence = writer.capture(job(source), "held-worker");
+        jdbc.update("update financial.data_source set connection_status='DISCONNECTED' where data_source_id=?", source);
+        assertThatThrownBy(() -> writer.transactions(fence, List.of(purchase("blocked", 1, "APPROVED"))))
+                .isInstanceOf(com.ssafy.apseogage.financial.heldcard.application.HeldCardEvidenceWriter.StaleCollection.class);
+    }
+
+    @Test void seedConnectAndCollectWithoutProviderIdentityRetainsProvenanceAndNoCash() {
+        jdbc.update("delete from financial.provider_business_identity where business_id=710");
+        var seed = com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromClasspath("2.0.0");
+        var credentials = mock(ProviderCredentialResolver.class);
+        var query = new HeldCardQueryService(new com.ssafy.apseogage.financial.integration.infrastructure.mock.MockHeldCardAdapter(
+                new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedDatasets(seed)), credentials);
+        var repository = new HeldCardConnectionRepository(jdbc, bindings, query);
+        var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var selectionService = new HeldCardSelectionService(query, repository, tx, clock);
+        var connectionService = new HeldCardConnectionService(query, repository, tx, clock);
+        var candidates = selectionService.list(scope);
+        assertThat(candidates.provenance()).isEqualTo("TEST_FIXTURE");
+        assertThat(candidates.datasetVersion()).isEqualTo("2.0.0");
+        assertThat(candidates.manifestHash()).isEqualTo(seed.heldCards().manifestHash());
+        var connected = connectionService.connect(scope, candidates.cards().getFirst().selectionToken(), "seed-connect", null);
+        long source = jdbc.queryForObject("select data_source_id from financial.data_source where public_id=?", Long.class, connected.dataSourceId());
+        assertThat(jdbc.queryForObject("select is_mock from financial.data_source where data_source_id=?", Boolean.class, source)).isTrue();
+        assertThat(jdbc.queryForObject("select seed_version from financial.data_source where data_source_id=?", String.class, source)).isEqualTo("2.0.0");
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var writer = new com.ssafy.apseogage.financial.heldcard.application.HeldCardEvidenceWriter(jdbc, tx, mapper, clock);
+        var collector = new com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector(query, writer, mapper,
+                new com.ssafy.apseogage.financial.sync.application.SyncWorkerProperties(null,null,null));
+        collector.collect(job(source), "held-worker", seed.periodStart(), seed.periodEnd());
+        var expected = seed.heldCards().transactions().stream().filter(t -> t.cardRef().equals("materials")).count();
+        assertThat(jdbc.queryForObject("select count(*) from financial.held_card_transaction where data_source_id=?", Long.class, source)).isEqualTo(expected);
+        long revisions = jdbc.queryForObject("select count(*) from financial.held_card_evidence_revision where data_source_id=?", Long.class, source);
+        collector.collect(job(source), "held-worker", seed.periodStart().minusMonths(12), seed.periodEnd());
+        assertThat(jdbc.queryForObject("select count(*) from financial.held_card_evidence_revision where data_source_id=?", Long.class, source)).isEqualTo(revisions);
+        assertThat(jdbc.queryForObject("select connection_status from financial.data_source where data_source_id=?", String.class, source)).isEqualTo("PARTIAL");
+        var stored = new com.ssafy.apseogage.financial.heldcard.application.HeldCardStoredQueryService(jdbc, mapper);
+        var firstPage = stored.transactions(scope,connected.dataSourceId(),LocalDate.of(2024,9,1),LocalDate.of(2024,9,30),0,2);
+        assertThat(firstPage.provenance()).isEqualTo("TEST_FIXTURE");
+        assertThat(firstPage.datasetVersion()).isEqualTo("2.0.0");
+        assertThat(firstPage.manifestHash()).isEqualTo(seed.heldCards().manifestHash());
+        assertThat(firstPage.items()).hasSize(2);
+        assertThat(firstPage.coverageStatus()).isEqualTo("UNKNOWN");
+        assertThat(jdbc.queryForObject("select count(*) from financial.cash_flow_event where business_id=710", Long.class)).isZero();
+        verifyNoInteractions(credentials);
+    }
     @Test void duplicateCandidatesReuseOneSourceAndNoCash() {
         var a = connections.connect(scope, candidate(), "key-a", null);
         var b = connections.connect(scope, candidate(), "key-b", null);

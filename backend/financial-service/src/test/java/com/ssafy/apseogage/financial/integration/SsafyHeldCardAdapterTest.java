@@ -233,7 +233,7 @@ class SsafyHeldCardAdapterTest {
     }
 
     @Test
-    void onlyRealModeExposesHeldCardPortAndQueryService() {
+    void explicitAdapterModeExposesExactlyOneHeldCardPortAndQueryService() {
         ApplicationContextRunner runner = new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(
                         PropertyPlaceholderAutoConfiguration.class, JacksonAutoConfiguration.class))
@@ -243,8 +243,10 @@ class SsafyHeldCardAdapterTest {
                         () -> org.mockito.Mockito.mock(ProviderCredentialResolver.class));
         runner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBeansOfType(HeldCardPort.class)).isEmpty();
-            assertThat(context.getBeansOfType(HeldCardQueryService.class)).isEmpty();
+            assertThat(context).hasSingleBean(HeldCardPort.class);
+            assertThat(context.getBean(HeldCardPort.class)).isInstanceOf(
+                    com.ssafy.apseogage.financial.integration.infrastructure.mock.MockHeldCardAdapter.class);
+            assertThat(context).hasSingleBean(HeldCardQueryService.class);
         });
         runner.withPropertyValues(
                 "apseogage.integration.financial.adapter=real",
@@ -254,6 +256,7 @@ class SsafyHeldCardAdapterTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(HeldCardPort.class);
+                    assertThat(context.getBean(HeldCardPort.class)).isInstanceOf(SsafyHeldCardAdapter.class);
                     assertThat(context).hasSingleBean(HeldCardQueryService.class);
                 });
     }

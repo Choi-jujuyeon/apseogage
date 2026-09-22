@@ -3408,6 +3408,9 @@ export interface components {
             status?: string;
             billed?: boolean;
             paymentStatus?: string;
+            provenance?: string;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         ModelValidation: {
             model?: string;
@@ -3686,6 +3689,8 @@ export interface components {
         HeldCardCandidates: {
             cards?: components["schemas"]["HeldCardCandidate"][];
             provenance?: string;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         Gap: {
             from?: string;
@@ -3758,6 +3763,8 @@ export interface components {
             provenance?: string;
             coverageStatus?: string;
             analysisApplied?: boolean;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         HeldCardBill: {
             month?: string;
@@ -3782,6 +3789,8 @@ export interface components {
             provenance?: string;
             coverageStatus?: string;
             analysisApplied?: boolean;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         NotificationAlert: {
             alertId: string;
