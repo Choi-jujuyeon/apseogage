@@ -98,7 +98,10 @@ class TwinBuildHttpTest {
         var body=json.readTree(before.body());var next=body.path("monthly").get(1);
         int days=java.time.YearMonth.parse(next.path("month").asString()).lengthOfMonth();
         assertThat(next.path("revenue").asLong()).isEqualTo(100L*days);
-        assertThat(next.path("cashIn").isNull()).isTrue();assertThat(next.path("cost").isNull()).isTrue();
+        assertThat(next.path("cashIn").isNull()).isTrue();
+        assertThat(next.path("cost").asLong()).isEqualTo(30L * days);
+        assertThat(next.path("netCashFlow").asLong()).isEqualTo(70L * days);
+        assertThat(next.path("dataStatus").path("cost").asString()).isEqualTo("INCOMPLETE");
         assertThat(body.path("costComponents").get(0).path("componentId").asString()).isEqualTo("component_1");
         assertThat(before.body()).doesNotContain("assumption_","twinVersionId","sourceId","createdBy");
         jdbc.update("UPDATE financial.pos_daily_sales SET net_sales_amount=99999 WHERE business_id=?",scope);

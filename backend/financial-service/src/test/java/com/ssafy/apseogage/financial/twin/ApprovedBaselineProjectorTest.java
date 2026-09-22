@@ -76,6 +76,18 @@ class ApprovedBaselineProjectorTest {
         assertThat(f.project().futureCash()).isEqualTo(first.futureCash());
     }
 
+    @Test void approvedCostsAboveRevenuePreserveNegativeNetCashFlow() {
+        var f = new Fixture();
+        f.daily = 1;
+        var result = f.project();
+        var november = result.projection().monthlyBaseline().get(1);
+        assertThat(november.revenue()).isEqualTo(30L);
+        assertThat(november.cost()).isEqualTo(2_009L);
+        assertThat(november.netCashFlow()).isEqualTo(-1_979L);
+        assertThat(result.projection().profitabilityMonthly().get(1).operatingResult()).isEqualTo(-1_979L);
+        assertThat(result.readiness().monthly()).isTrue();
+    }
+
     @Test void shiftedClampedLeapDateAndOutsideHorizonRowsArePreserved() {
         var f = new Fixture();
         f.today = LocalDate.of(2028, 1, 1);

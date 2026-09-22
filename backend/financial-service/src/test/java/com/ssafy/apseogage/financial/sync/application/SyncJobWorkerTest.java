@@ -389,7 +389,14 @@ class SyncJobWorkerTest {
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("OBSERVED");
 		assertThat(jdbc.queryForList("SELECT classification_source FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS))
-				.as("변환은 분류하지 않는다 (FR-NORM-009)").containsOnly("UNCLASSIFIED");
+				.as("최초 수집 후 규칙 제안을 저장하고 근거 부족 거래는 미분류로 보존한다 (FR-NORM-009)")
+				.containsOnly("UNCLASSIFIED", "MERCHANT_RULE").contains("UNCLASSIFIED", "MERCHANT_RULE");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event"
+				+ " WHERE business_id = ? AND (user_confirmed OR review_status <> 'NEEDS_REVIEW')",
+				Integer.class, BUSINESS)).as("일괄 제안은 사용자 확인을 대신하지 않는다 (FR-NORM-011)").isZero();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event"
+				+ " WHERE business_id = ? AND classification_source = 'UNCLASSIFIED' AND category <> 'UNKNOWN'",
+				Integer.class, BUSINESS)).isZero();
 	}
 
 	@Test

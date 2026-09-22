@@ -205,7 +205,12 @@ class TwinBaselineIntegrationTest {
         var frozen=repository.find(next.twinVersionId()).orElseThrow();
         assertThat(frozen.costComponents()).hasSize(1);
         assertThat(frozen.costComponents().getFirst().rate()).isEqualByComparingTo(".35");
-        assertThat(frozen.monthlyBaseline().getFirst().cost()).isNull();
+        var month = frozen.monthlyBaseline().getFirst();
+        assertThat(month.cost()).isEqualTo(java.math.BigDecimal.valueOf(month.revenue())
+                .multiply(new java.math.BigDecimal(".35")).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact());
+        assertThat(month.netCashFlow()).isEqualTo(month.revenue() - month.cost());
+        assertThat(month.dataStatus().cost()).isEqualTo(com.ssafy.apseogage.financial.twin.domain.BaselineInput.Coverage.INCOMPLETE);
+        assertThat(frozen.profitabilityMonthly().getFirst().operatingResult()).isNull();
         jdbc.update("UPDATE financial.financial_twin_assumption SET rate_value=.99 WHERE twin_version_id=?",prior.twinVersionId());
         assertThat(repository.find(next.twinVersionId()).orElseThrow()).isEqualTo(frozen);
         var changed=writer.create(new TwinScope(BUSINESS,STORE),"ASSUMPTION_CHANGE");

@@ -18,6 +18,8 @@ class GeneralClassificationPolicyTest {
     @Test void neverSendsRawDescriptionOrIdentity() {
         assertThat(GeneralClassificationPolicy.keywords("홍길동 123-456 월세", "010-9999-9999")).containsExactly("월세");
         assertThat(GeneralClassificationPolicy.keywords("홍길동1234", null)).isEmpty();
-        assertThat(GeneralClassificationPolicy.keywords("월세환불", null)).isEmpty();
+        assertThat(GeneralClassificationPolicy.keywords("월세환불", null)).containsExactly("월세");
+        assertThat(GeneralClassificationPolicy.rule("BANK_TRANSACTION", "BANK", "IN",
+                GeneralClassificationPolicy.keywords("월세환불", null))).isNull();
     }
 }
