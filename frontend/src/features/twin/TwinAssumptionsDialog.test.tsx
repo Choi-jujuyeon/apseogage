@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -10,11 +10,48 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+it('keeps details collapsed and confirms absent payments only on explicit action', async () => {
+  dialog()
+  for (const name of ['운영비', '매출 입금', '추가 지급']) {
+    expect(screen.getByRole('heading', { name })).toBeVisible()
+  }
+  expect(screen.getByLabelText('현금 범위 확인')).toBeVisible()
+  expect(screen.getByLabelText('당일 남은 매출 (원)')).toBeVisible()
+  expect(screen.getByLabelText('대출 지급 확인')).toHaveValue('UNKNOWN')
+  expect(screen.getByLabelText('월 매출 성장률 (%)').closest('details')).not.toHaveAttribute('open')
+  await userEvent.click(screen.getByRole('button', { name: '추가 지급 없음' }))
+  for (const label of ['대출 지급 확인', '세금 지급 확인', '기타 지급 확인']) {
+    expect(screen.getByLabelText(label)).toHaveValue('NONE')
+  }
+  expect(screen.getByLabelText('현금 범위 확인')).toHaveValue('UNKNOWN')
+  expect(
+    screen.getByLabelText('불완전한 POS 과거 자료를 매출 전망에 사용하는 데 동의해요'),
+  ).not.toBeChecked()
+})
+it('exposes an unresolved payment even after operating costs are confirmed', async () => {
+  dialog()
+  await userEvent.click(screen.getByText('운영비 상세 수정'))
+  await userEvent.click(screen.getByRole('button', { name: '운영 비용 추가' }))
+  fireEvent.change(screen.getByLabelText('월 고정 금액'), { target: { value: '250000' } })
+  fireEvent.change(screen.getByLabelText('지급일'), { target: { value: '10' } })
+  await userEvent.selectOptions(screen.getByLabelText('운영 비용 확인'), 'CONFIRMED')
+  const card = within(screen.getByRole('region', { name: '운영비' }))
+  expect(card.getByText('확인 필요')).toBeVisible()
+  expect(card.getByText(/매월 10일 · 이번 달 지급 확인 필요/)).toBeVisible()
+  await userEvent.click(card.getByText('지급 상태 1건 확인'))
+  expect(screen.getByLabelText('기준월 지급 상태')).not.toBeVisible()
+  await userEvent.click(card.getByText('지급 상태 1건 확인'))
+  await userEvent.selectOptions(screen.getByLabelText('기준월 지급 상태'), 'PAID')
+  expect(card.getByText('확인됨')).toBeVisible()
+  expect(card.getByText(/매월 10일 · 이번 달 지급 완료/)).toBeVisible()
+})
 // 폼이 관측된 정산에서 조건을 역산해 제안하므로 REC-01 조회를 쓴다 (Spec 2026-09-22 §A).
 // 실제 앱은 AppProviders 가 항상 감싼다. 조회가 실패해도 폼은 열려야 한다 — 그 상태로 검증한다.
 function dialog(onClose = vi.fn(), basis?: unknown) {
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <TwinAssumptionsDialog
         scope={{ userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }}
         twin={{ baseDate: '2026-09-16', twinVersion: 18 }}
@@ -26,26 +63,88 @@ function dialog(onClose = vi.fn(), basis?: unknown) {
   )
 }
 it('offers only frozen opaque held-card evidence with explicit treatment and cost occurrence', async () => {
-  dialog(vi.fn(), { heldCardEvidence: [{ evidenceKey: 'hce_revision_1', sourceId: 'ds_1', kind: 'TRANSACTION', amount: 30000, date: '2026-09-12', status: 'APPROVED', billed: false, paymentStatus: 'UNPAID' }], dataProvenance: { kinds: ['TEST_FIXTURE'], testDataBased: true, datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }] } })
+  dialog(vi.fn(), {
+    heldCardEvidence: [
+      {
+        evidenceKey: 'hce_revision_1',
+        sourceId: 'ds_1',
+        kind: 'TRANSACTION',
+        amount: 30000,
+        date: '2026-09-12',
+        status: 'APPROVED',
+        billed: false,
+        paymentStatus: 'UNPAID',
+      },
+    ],
+    dataProvenance: {
+      kinds: ['TEST_FIXTURE'],
+      testDataBased: true,
+      datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }],
+    },
+  })
   expect(screen.getByText(/테스트 자료 기반/)).toBeInTheDocument()
-  expect(screen.getByText(/Twin 18 · 테스트 자료 기반/)).toBeInTheDocument()
+  expect(screen.queryByText(/Twin 18/)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByText('추가 지급 상세 수정'))
   await userEvent.click(screen.getByRole('button', { name: '지급 일정 추가' }))
   expect(screen.getByLabelText('보유 카드 근거')).toHaveTextContent('30,000원')
+  expect(screen.queryByRole('button', { name: '추가 지급 없음' })).not.toBeInTheDocument()
   await userEvent.selectOptions(screen.getByLabelText('보유 카드 근거'), 'hce_revision_1')
   expect(screen.getByLabelText('보유 카드 처리 방식')).toHaveValue('')
 })
 it('clears treatment as an omitted optional field before reselecting frozen evidence', async () => {
   const update = vi.fn()
-  const payment: PaymentDraft = { id: 'pay_1', category: 'OTHER', amount: '30000', dueDate: '2026-09-20', state: 'PENDING', heldCardEvidenceKey: 'hce_old', heldCardPaymentTreatment: 'ADDITIONAL_OBLIGATION' }
+  const payment: PaymentDraft = {
+    id: 'pay_1',
+    category: 'OTHER',
+    amount: '30000',
+    dueDate: '2026-09-20',
+    state: 'PENDING',
+    heldCardEvidenceKey: 'hce_old',
+    heldCardPaymentTreatment: 'ADDITIONAL_OBLIGATION',
+  }
   const evidence = [
-    { evidenceKey: 'hce_old', sourceId: 'ds_1', kind: 'TRANSACTION' as const, amount: 30000, date: '2026-09-12', status: 'APPROVED', billed: false, paymentStatus: 'UNPAID' },
-    { evidenceKey: 'hce_new', sourceId: 'ds_2', kind: 'TRANSACTION' as const, amount: 30000, date: '2026-09-13', status: 'APPROVED', billed: false, paymentStatus: 'UNPAID' },
+    {
+      evidenceKey: 'hce_old',
+      sourceId: 'ds_1',
+      kind: 'TRANSACTION' as const,
+      amount: 30000,
+      date: '2026-09-12',
+      status: 'APPROVED',
+      billed: false,
+      paymentStatus: 'UNPAID',
+    },
+    {
+      evidenceKey: 'hce_new',
+      sourceId: 'ds_2',
+      kind: 'TRANSACTION' as const,
+      amount: 30000,
+      date: '2026-09-13',
+      status: 'APPROVED',
+      billed: false,
+      paymentStatus: 'UNPAID',
+    },
   ]
-  const view = render(<PaymentFields payment={payment} update={update} remove={vi.fn()} twin={{} as never} evidence={evidence} />)
+  const view = render(
+    <PaymentFields
+      payment={payment}
+      update={update}
+      remove={vi.fn()}
+      twin={{} as never}
+      evidence={evidence}
+    />,
+  )
   await userEvent.selectOptions(screen.getByLabelText('보유 카드 근거'), '')
   expect(update).toHaveBeenCalledOnce()
   expect(update.mock.calls[0]![0].heldCardPaymentTreatment).toBeUndefined()
-  view.rerender(<PaymentFields payment={update.mock.calls[0]![0]} update={update} remove={vi.fn()} twin={{} as never} evidence={evidence} />)
+  view.rerender(
+    <PaymentFields
+      payment={update.mock.calls[0]![0]}
+      update={update}
+      remove={vi.fn()}
+      twin={{} as never}
+      evidence={evidence}
+    />,
+  )
   await userEvent.selectOptions(screen.getByLabelText('보유 카드 근거'), 'hce_new')
   expect(update.mock.calls[1]![0].heldCardPaymentTreatment).toBeUndefined()
   expect(update.mock.calls[1]![0].heldCardEvidenceKey).toBe('hce_new')
@@ -54,11 +153,12 @@ it('shows unsupported decimal precision visibly and never sends a silently round
   const fetcher = vi.fn()
   vi.stubGlobal('fetch', fetcher)
   dialog()
+  await userEvent.click(screen.getByText('매출 전망·기간 상세 설정'))
   fireEvent.change(screen.getByLabelText('월 매출 성장률 (%)'), {
     target: { value: '12.123456789012345678901234567890123456789' },
   })
   fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
-  fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
+  fireEvent.click(screen.getByRole('button', { name: '이 조건으로 시작하기' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('정밀도')
   expect(screen.getByLabelText('월 매출 성장률 (%)')).toHaveValue(
     '12.123456789012345678901234567890123456789',
