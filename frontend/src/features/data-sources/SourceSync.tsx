@@ -123,7 +123,7 @@ export function SourceSync({
     const receipt = receipts.get(scope) ?? {
       key: crypto.randomUUID(),
       type:
-        source.collectedTo || (source.type === 'HELD_CARD' && source.lastSucceededAt)
+        source.adapterMode !== 'MOCK' && (source.collectedTo || (source.type === 'HELD_CARD' && source.lastSucceededAt))
           ? 'INCREMENTAL'
           : 'INITIAL',
     }
@@ -153,6 +153,7 @@ export function SourceSync({
     scope,
     source.collectedTo,
     source.type,
+    source.adapterMode,
     source.lastSucceededAt,
     source.dataSourceId,
     businessId,

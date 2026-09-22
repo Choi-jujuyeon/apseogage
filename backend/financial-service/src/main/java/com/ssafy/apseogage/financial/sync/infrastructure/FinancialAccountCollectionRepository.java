@@ -88,7 +88,7 @@ public interface FinancialAccountCollectionRepository
 			@Param("now") Instant now);
 
 	/**
-	 * DS-08 확인을 DS-02/04에서 정상 소비한 REAL SSAFY 계좌만 활성화한다.
+	 * DS-08 확인을 DS-02/04에서 정상 소비한 REAL SSAFY 또는 명시적 카페 Seed(2.0.0/2.1.YYYYMMDD) 계좌를 활성화한다.
 	 * 목록 수집 자체는 소유 증거가 아니다. 신규/기존 UNVERIFIED 행 모두 같은 조건을 따른다.
 	 * 증거·소스·현재 provider binding을 잠가 확인~반영 사이 재연결/identity 교체를 직렬화한다.
 	 * expires_at은 연결 소비 시한이므로 현재 시각이 아닌 used_at을 비교한다.
@@ -112,13 +112,29 @@ public interface FinancialAccountCollectionRepository
 			     AND v.account_identity_hash=:accountIdentityHash
 			     AND v.bank_code IS NOT DISTINCT FROM :bankCode
 			   FOR SHARE OF s, v, b
+			), seed_ownership AS (
+			  SELECT v.verified_at
+			    FROM financial.account_verification v
+			    JOIN financial.data_source s ON s.data_source_id=v.data_source_id AND s.business_id=v.business_id
+			   WHERE s.business_id=:businessId AND s.data_source_id=:dataSourceId
+			     AND s.source_type='BANK_ACCOUNT' AND s.is_mock=true
+			     AND s.connection_status IN ('CONNECTED','PARTIAL','FAILED','CONNECTING')
+			     AND s.provider='MOCK' AND s.provider=:provider
+			     AND (s.seed_version='2.0.0' OR s.seed_version ~ '^2[.]1[.][0-9]{8}$') AND s.credential_ref IS NULL
+			     AND v.provider=s.provider AND v.adapter_mode='MOCK'
+			     AND v.verification_status='VERIFIED' AND v.verified_at IS NOT NULL
+			     AND v.used_at IS NOT NULL AND v.used_at < v.expires_at AND v.verified_at <= v.used_at
+			     AND v.account_identity_hash=:accountIdentityHash
+			     AND v.bank_code IS NOT DISTINCT FROM :bankCode
+			   FOR SHARE OF s, v
 			)
 			UPDATE financial.financial_account a
 			   SET verification_status='VERIFIED', activated_at=COALESCE(a.activated_at,:now), updated_at=:now
 			 WHERE a.business_id=:businessId AND a.data_source_id=:dataSourceId
 			   AND a.external_account_id=:externalAccountId
 			   AND a.bank_code IS NOT DISTINCT FROM :bankCode
-			   AND a.verification_status='UNVERIFIED' AND EXISTS (SELECT 1 FROM ownership)
+			   AND a.verification_status='UNVERIFIED'
+			   AND (EXISTS (SELECT 1 FROM ownership) OR EXISTS (SELECT 1 FROM seed_ownership))
 			""")
 	int activateFromConsumedOwnership(@Param("businessId") long businessId,
 			@Param("dataSourceId") long dataSourceId, @Param("externalAccountId") String externalAccountId,

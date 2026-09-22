@@ -3,7 +3,7 @@
 import React from 'react'
 import { SyncStatus } from '@/features/job-status'
 import { BankAccounts, Waiting } from '@/features/bank-connection/BankAccounts'
-import { heldCardApi } from '@/features/held-cards/api'
+import { heldCardApi, seedPartialNotice } from '@/features/held-cards/api'
 import { useSelectedBusiness } from '@/features/business'
 import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
 import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
@@ -1459,6 +1459,9 @@ const LFASSET = A;
     const [cards, setCards] = React.useState(live ? [] : (draft?.cards || FIN_CARDS));
     const [cardError, setCardError] = React.useState('');
     const [cardBusy, setCardBusy] = React.useState(false);
+    const [cardOrigin, setCardOrigin] = React.useState('');
+    const [seedCards, setSeedCards] = React.useState(false);
+    const [cardPartial, setCardPartial] = React.useState('');
     const [cardReload, setCardReload] = React.useState(0);
     const cardIntent = React.useRef({});
     const cardEpoch = React.useRef(0);
@@ -1468,7 +1471,7 @@ const LFASSET = A;
       const invalidateCardScope = () => {
         cardEpoch.current += 1;
         cardIntent.current = {};
-        setCards([]); setCardError(''); setCardBusy(false);
+        setCards([]); setCardError(''); setCardBusy(false); setSeedCards(false); setCardPartial('');
         setCardReload(value => value + 1);
       };
       const unselect = useSelectedBusiness.subscribe((next, prev) => { if (next.businessId !== prev.businessId) invalidateCardScope(); });
@@ -1511,9 +1514,13 @@ const LFASSET = A;
       const stepKey = CONNECT_STEPS[step]?.key;
       if (!live || !businessId || !(stepKey === 'cardpick' || (!manage && stepKey === 'acctpick'))) return;
       const controller = new AbortController();
-      setFetching(true); setCards([]); setCardError('');
+      setFetching(true); setCards([]); setCardError(''); setCardOrigin(''); setSeedCards(false);
       heldCardApi.candidates(businessId, controller.signal).then(result => {
-        if (!controller.signal.aborted) setCards(result.cards.filter(c => !manage?.sourceId || c.connectedSourceId === manage.sourceId).map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
+        if (!controller.signal.aborted) {
+          setCardOrigin(result.provenance === 'TEST_FIXTURE' ? `테스트 자료 기반 · 버전 ${result.datasetVersion}` : '교육용 금융망 자료');
+          setSeedCards(result.provenance === 'TEST_FIXTURE');
+          setCards(result.cards.filter(c => !manage?.sourceId || c.connectedSourceId === manage.sourceId).map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
+        }
       }).catch(() => { if (!controller.signal.aborted) setCardError('보유 카드를 불러오지 못했어요. 다시 시도해 주세요.'); })
         .finally(() => { if (!controller.signal.aborted) setFetching(false); });
       return () => controller.abort();
@@ -2216,9 +2223,12 @@ const LFASSET = A;
               ) : null}
 
               {/* CREDIT_CARD_07 — 내 카드 목록 */}
+              {live && cur.acctPick && cardOrigin ? <p>{cardOrigin}</p> : null}
+              {live && cardPartial ? <p role="status">{cardPartial}</p> : null}
               {cur.cardPick && fetching ? skeleton('보유 카드를 불러오는 중', 3) : null}
               {cur.cardPick && !fetching ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {live && cardOrigin ? <span>{cardOrigin}</span> : null}
                   <span style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                     font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'

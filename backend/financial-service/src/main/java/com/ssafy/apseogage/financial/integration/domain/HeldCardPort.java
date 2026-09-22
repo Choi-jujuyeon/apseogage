@@ -8,6 +8,15 @@ import java.util.List;
 /** Read-only held-card evidence. No provider secret or raw card number leaves this port. */
 public interface HeldCardPort {
 
+    /** Null for external providers; immutable synthetic origin for an explicitly selected dataset. */
+    default SeedOrigin seedOrigin() { return null; }
+
+    default HeldCardPort forSeed(String version, String manifestHash) {
+        throw new IllegalStateException("External provider cannot resolve synthetic data");
+    }
+
+    record SeedOrigin(String seedVersion, String manifestHash, LocalDate periodStart, LocalDate periodEnd) {}
+
     List<Card> list(long businessId, ProviderCredential credential);
 
     TransactionPage transactions(long businessId, ProviderCredential credential,

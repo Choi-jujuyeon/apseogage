@@ -31,6 +31,15 @@ class HeldCardGatewayControllerTest {
             .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
     @AfterEach void stop(){server.stop(0);}
+    @Test void syntheticOriginSurvivesPublicBoundaryOnlyWithCompleteMetadata() throws Exception {
+        response="{\"cards\":[],\"provenance\":\"TEST_FIXTURE\",\"datasetVersion\":\"2.0.0\",\"manifestHash\":\""+"a".repeat(64)+"\",\"userKey\":\"must-not-leak\"}";
+        mvc.perform(get("/api/v1/businesses/biz_own/held-cards").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.datasetVersion").value("2.0.0"))
+            .andExpect(jsonPath("$.manifestHash").value("a".repeat(64))).andExpect(jsonPath("$.userKey").doesNotExist());
+        response="{\"cards\":[],\"provenance\":\"TEST_FIXTURE\",\"datasetVersion\":\"2.0.0\"}";
+        mvc.perform(get("/api/v1/businesses/biz_own/held-cards").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isServiceUnavailable());
+    }
     @Test void verifiedSelectedStoreAndAllowlistedResponse() throws Exception {
         mvc.perform(get("/api/v1/businesses/biz_own/held-cards").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own").header("X-Store-Id","sto_second").header("X-Business-Id","999"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.provenance").value("EDUCATIONAL_PROVIDER")).andExpect(jsonPath("$.userKey").doesNotExist());

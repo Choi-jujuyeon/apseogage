@@ -11,7 +11,30 @@ const job = 'job_01JAV8Q3M7XKPZ9WY2RTBCDEF0'
 const fetcher = vi.fn()
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 beforeEach(() => { useSelectedBusiness.getState().select('biz_one'); vi.stubGlobal('fetch', fetcher); fetcher.mockReset() })
-afterEach(() => { vi.unstubAllGlobals(); useSelectedBusiness.getState().clear() })
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); useSelectedBusiness.getState().clear() })
+
+it('uses explicitly enabled synthetic bank mode without a REAL fallback', async () => {
+  vi.stubEnv('VITE_BANK_SEED_VERSION', '2.0.0')
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '시연용 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/data-sources')) return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' })
+    return ok({ jobId: job, status: 'QUEUED' })
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith('/bank-accounts?provider=MOCK'))).toBe(true)
+  expect(screen.getByText(/합성 시연 계좌/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => url.endsWith('/data-sources') && init?.method === 'POST')).toBe(true))
+  const body = JSON.parse(fetcher.mock.calls.find(([url, init]) => url.endsWith('/data-sources') && init?.method === 'POST')![1].body)
+  expect(body).toMatchObject({ adapterMode: 'MOCK', provider: 'MOCK', seedVersion: '2.0.0' })
+  expect(fetcher.mock.calls.some(([url, init]) => url.includes('SSAFY_FINANCE') || init?.body?.includes('REAL'))).toBe(false)
+})
 
 it('pins a requested reconnect target even when the provider account is not marked connected', async () => {
   fetcher.mockImplementation(async (url: string, init?: RequestInit) => {

@@ -70,8 +70,9 @@ class GeneralClassificationHttpTest {
     @Test void unknownAndUserDecisionArePreserved() throws Exception {
         when(ai.suggest(eq("IN"), anyList())).thenReturn(new GeneralClassificationGateway.Suggestion("UNKNOWN", BigDecimal.ZERO, "근거 부족"));
         assertThat(json.readTree(request("cfe_93200unknown",93200,93201).body()).path("category").asText()).isEqualTo("UNKNOWN");
+        verify(ai).suggest("IN", java.util.List.of("인증 1234"));
         assertThat(json.readTree(request("cfe_93200confirmed",93200,93201).body()).path("category").asText()).isEqualTo("PAYROLL");
-        verifyNoInteractions(ai);
+        verifyNoMoreInteractions(ai);
     }
     @Test void foreignBusinessAndHeaderStoreAreNotFound() throws Exception {
         assertThat(request("cfe_93200pos",93299,93201).statusCode()).isEqualTo(404);

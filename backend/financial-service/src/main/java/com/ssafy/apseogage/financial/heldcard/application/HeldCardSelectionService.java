@@ -27,6 +27,10 @@ public class HeldCardSelectionService {
     public HeldCardSelectionService(HeldCardQueryService query,HeldCardConnectionRepository repository,TransactionTemplate tx,Clock clock) {
         this.query=query;this.repository=repository;this.tx=tx;this.clock=clock;
     }
+    public boolean requiresProviderIdentity() {
+        requireProvider(query);
+        return query.seedFixture() == null;
+    }
     public Candidates list(InternalContext c) {
         HeldCardConnectionRepository.requireStore(c);
         requireProvider(query);
@@ -39,7 +43,7 @@ public class HeldCardSelectionService {
             return new Candidates(cards.stream().map(card->{
                 byte[] bytes=new byte[32];random.nextBytes(bytes);
                 return repository.issue(c,card,Base64.getUrlEncoder().withoutPadding().encodeToString(bytes),clock.instant(),identity);
-            }).toList());
+            }).toList(),identity.provenance(),identity.seedVersion(),identity.manifestHash());
         });
     }
     static void requireProvider(HeldCardQueryService query) {

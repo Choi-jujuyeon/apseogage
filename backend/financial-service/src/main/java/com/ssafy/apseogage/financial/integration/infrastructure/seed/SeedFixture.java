@@ -32,7 +32,18 @@ public record SeedFixture(
 		List<PosRow> posRows,
 		List<Settlement> settlements,
 		List<BankTransaction> bankTransactions,
-		List<PlannedExpense> plannedExpenses) {
+		List<PlannedExpense> plannedExpenses,
+		SeedHeldCardData heldCards) {
+
+	public SeedFixture(String seedVersion, int inputSchemaVersion, String storeCode,
+			LocalDate periodStart, LocalDate periodEnd, String baseMonth, Calendar calendar,
+			List<CashAccount> cashAccounts, List<LoanAccount> loanAccounts, List<PosRow> posRows,
+			List<Settlement> settlements, List<BankTransaction> bankTransactions,
+			List<PlannedExpense> plannedExpenses) {
+		this(seedVersion, inputSchemaVersion, storeCode, periodStart, periodEnd, baseMonth,
+				calendar, cashAccounts, loanAccounts, posRows, settlements, bankTransactions,
+				plannedExpenses, SeedHeldCardData.empty());
+	}
 
 	public SeedFixture {
 		cashAccounts = List.copyOf(cashAccounts);
@@ -125,7 +136,14 @@ public record SeedFixture(
 			LocalDate maturityAt,
 			int repaymentDay,
 			long repaymentAmount,
-			String repaymentType) {
+			String repaymentType,
+			LocalDate nextRepaymentAt) {
+		public LoanAccount(String externalLoanId, String productName, long openingOutstanding,
+				BigDecimal interestRate, LocalDate maturityAt, int repaymentDay, long repaymentAmount,
+				String repaymentType) {
+			this(externalLoanId, productName, openingOutstanding, interestRate, maturityAt,
+					repaymentDay, repaymentAmount, repaymentType, null);
+		}
 	}
 
 	public record PosRow(

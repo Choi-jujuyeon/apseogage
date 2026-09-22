@@ -94,7 +94,16 @@ public final class TwinResponses {
         public static DataProvenance unknown(){return new DataProvenance(List.of("UNKNOWN"),false,List.of());}
     }
     @JsonIgnoreProperties(ignoreUnknown=true) public record HeldCardEvidence(String evidenceKey,String sourceId,String kind,long amount,
-        LocalDate date,String status,boolean billed,String paymentStatus) {}
+        LocalDate date,String status,boolean billed,String paymentStatus,String provenance,
+        @Schema(nullable=true) String datasetVersion,@Schema(nullable=true) String manifestHash) {
+        public HeldCardEvidence {
+            if(provenance==null) provenance="EDUCATIONAL_PROVIDER";
+            boolean fixture="TEST_FIXTURE".equals(provenance) && datasetVersion!=null && !datasetVersion.isBlank()
+                && manifestHash!=null && manifestHash.matches("[a-f0-9]{64}");
+            boolean real="EDUCATIONAL_PROVIDER".equals(provenance) && datasetVersion==null && manifestHash==null;
+            if(!fixture && !real) throw new IllegalArgumentException("Invalid held-card evidence provenance");
+        }
+    }
     @JsonIgnoreProperties(ignoreUnknown=true) public record ForecastBasis(OffsetDateTime asOf,String baseMonth,String modelVersion,
         String assumptionVersion,TrainingPeriod trainingPeriod,String model,List<ModelValidation> validation,String selectionReason,
         String sourceScope,DataQuality dataQuality,List<String> limitations,DataProvenance dataProvenance,List<HeldCardEvidence> heldCardEvidence) {

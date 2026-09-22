@@ -3,6 +3,7 @@ package com.ssafy.apseogage.financial.integration.infrastructure.seed;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.apseogage.financial.integration.domain.SecretText;
+import com.ssafy.apseogage.financial.integration.domain.HeldCardPort;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -12,6 +13,8 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -68,10 +71,10 @@ public final class SeedFixtureLoader {
 					"Seed 버전이 다르다: 기대 " + expectedVersion + ", manifest " + seedVersion);
 		}
 		int schemaVersion = manifest.path("inputSchemaVersion").asInt(-1);
-		if (schemaVersion != SUPPORTED_INPUT_SCHEMA_VERSION) {
+		if (schemaVersion != 1 && schemaVersion != 2) {
 			throw new IllegalStateException(
 					"지원하지 않는 inputSchemaVersion 이다: " + schemaVersion
-							+ " (이 코드는 " + SUPPORTED_INPUT_SCHEMA_VERSION + " 만 읽는다)");
+							+ " (지원 버전: 1, 2)");
 		}
 
 		verifyHashes(source, manifest);
@@ -96,7 +99,9 @@ public final class SeedFixtureLoader {
 				readPosRows(pos),
 				readSettlements(settlements),
 				readTransactions(transactions),
-				readPlannedExpenses(planned));
+				readPlannedExpenses(planned),
+				schemaVersion == 2 ? readHeldCards(source) : new SeedHeldCardData(
+						sha256(source.read("manifest.json")), List.of(), List.of(), List.of()));
 	}
 
 	/**
@@ -121,6 +126,15 @@ public final class SeedFixtureLoader {
 		}
 
 		List<String> missing = new ArrayList<>();
+		// Require the files that the runtime actually consumes, not only self-declared requirements.
+		List<String> requiredPaths = new ArrayList<>(List.of("calendar.json", "raw/accounts.json",
+				"raw/pos-sales.json", "raw/settlements.json", "raw/bank-transactions.json", "raw/planned-expenses.json"));
+		if (manifest.path("inputSchemaVersion").asInt() == 2) {
+			requiredPaths.addAll(List.of("raw/held-cards.json", "raw/held-card-transactions.json", "raw/held-card-bills.json"));
+		}
+		for (String path : requiredPaths) {
+			if (!inputs.containsKey(path)) missing.add(path);
+		}
 		for (JsonNode required : manifest.path("requiredInputs")) {
 			if (!inputs.containsKey(required.asText())) {
 				missing.add(required.asText());
@@ -183,7 +197,8 @@ public final class SeedFixtureLoader {
 					date(a.path("maturityAt")),
 					a.path("repaymentDay").asInt(),
 					a.path("repaymentAmount").asLong(),
-					a.path("repaymentType").asText()));
+					a.path("repaymentType").asText(),
+					a.hasNonNull("nextRepaymentAt") ? date(a.path("nextRepaymentAt")) : null));
 		}
 		return rows;
 	}
@@ -261,6 +276,34 @@ public final class SeedFixtureLoader {
 
 	private static LocalDate date(JsonNode node) {
 		return LocalDate.parse(node.asText());
+	}
+
+	private static SeedHeldCardData readHeldCards(Source source) {
+		List<SeedHeldCardData.Card> cards = new ArrayList<>();
+		for (JsonNode r : readJson(source, "raw/held-cards.json").path("cards")) {
+			cards.add(new SeedHeldCardData.Card(r.path("cardRef").asText(), r.path("issuerCode").asText(),
+					r.path("issuerName").asText(), r.path("name").asText(), r.path("numberMasked").asText(),
+					r.path("productId").asText(), r.path("withdrawalAccountRef").asText(), r.path("withdrawalWeekday").asInt()));
+		}
+		List<SeedHeldCardData.Transaction> transactions = new ArrayList<>();
+		for (JsonNode r : readJson(source, "raw/held-card-transactions.json").path("transactions")) {
+			transactions.add(new SeedHeldCardData.Transaction(r.path("cardRef").asText(),
+					new HeldCardPort.Transaction(r.path("providerTransactionId").asText(), r.path("categoryId").asText(),
+						r.path("categoryName").asText(), r.path("merchantId").asText(), r.path("merchantName").asText(),
+						date(r.path("date")), LocalTime.parse(r.path("time").asText()), r.path("amount").asLong(),
+						r.path("status").asText(), r.path("billed").asBoolean(), r.path("paymentStatus").asText())));
+		}
+		List<SeedHeldCardData.Bill> bills = new ArrayList<>();
+		for (JsonNode r : readJson(source, "raw/held-card-bills.json").path("bills")) {
+			bills.add(new SeedHeldCardData.Bill(r.path("cardRef").asText(), YearMonth.parse(r.path("month").asText()),
+					r.path("week").asInt(), date(r.path("billingDate")), r.path("totalAmount").asLong(), r.path("status").asText(),
+					r.path("paymentDate").isNull() ? null : date(r.path("paymentDate")),
+					r.path("paymentTime").isNull() ? null : LocalTime.parse(r.path("paymentTime").asText())));
+		}
+        var coverage = readJson(source, "raw/held-cards.json");
+        LocalDate from = coverage.hasNonNull("periodStart") ? date(coverage.path("periodStart")) : null;
+        LocalDate to = coverage.hasNonNull("periodEnd") ? date(coverage.path("periodEnd")) : null;
+        return new SeedHeldCardData(sha256(source.read("manifest.json")), cards, transactions, bills, from, to);
 	}
 
 	private static JsonNode readJson(Source source, String path) {

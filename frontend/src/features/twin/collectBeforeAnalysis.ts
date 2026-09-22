@@ -36,7 +36,7 @@ export async function collectBeforeAnalysis(
         ? JSON.parse(saved)
         : {
             key: crypto.randomUUID(),
-            type: source.lastSucceededAt || source.collectedTo ? 'INCREMENTAL' : 'INITIAL',
+            type: source.adapterMode === 'MOCK' && source.seedVersion ? 'INITIAL' : source.lastSucceededAt || source.collectedTo ? 'INCREMENTAL' : 'INITIAL',
           }
     if (receipt.done) continue
     progress(source.displayName + ' 거래를 가져오고 있어요')

@@ -1,6 +1,7 @@
 package com.ssafy.apseogage.financial.heldcard.application;
 
 import com.ssafy.apseogage.financial.heldcard.domain.HeldCardHash;
+import com.ssafy.apseogage.financial.heldcard.domain.HeldCardSourceIdentity;
 import com.ssafy.apseogage.financial.heldcard.presentation.HeldCardResponses;
 import com.ssafy.apseogage.financial.integration.domain.HeldCardPort;
 import java.sql.Timestamp;
@@ -22,25 +23,43 @@ public class HeldCardEvidenceWriter {
         this.jdbc=jdbc;this.tx=tx;this.mapper=mapper;this.clock=clock;
     }
     public record Fence(long job,long business,long source,Long store,String worker,int attempt,
-        Instant connectedAt,String bindingPublicId,Instant bindingCreatedAt,String cardToken) {}
+        Instant connectedAt,String bindingPublicId,Instant bindingCreatedAt,String cardToken,
+        String provider,boolean mock,String seedVersion,String manifestHash) {
+        public Fence(long job,long business,long source,Long store,String worker,int attempt,
+                Instant connectedAt,String bindingPublicId,Instant bindingCreatedAt,String cardToken) {
+            this(job,business,source,store,worker,attempt,connectedAt,bindingPublicId,bindingCreatedAt,cardToken,
+                    "SSAFY_FINANCE",false,null,null);
+        }
+        public HeldCardSourceIdentity identity() {
+            return new HeldCardSourceIdentity(provider,mock,seedVersion,manifestHash,bindingPublicId,bindingCreatedAt);
+        }
+    }
     public static final class StaleCollection extends RuntimeException {
         public StaleCollection() { super("Held-card collection authority is no longer active"); }
     }
     public Fence capture(long job,String worker) { return read(job,worker,false); }
     private Fence read(long job,String worker,boolean lock) {
+        if(lock) jdbc.query("select business_id from financial.provider_business_identity where business_id=(select business_id from financial.sync_job where sync_job_id=?) for share",rs->{},job);
         var rows=jdbc.query("""
             select j.sync_job_id,j.business_id,j.data_source_id,j.store_id,j.worker_id,j.attempt_no,
-                   d.connected_at,l.binding_public_id,l.binding_created_at,l.card_token
+                   d.connected_at,l.binding_public_id,l.binding_created_at,l.card_token,
+                   d.provider,d.is_mock,d.seed_version,l.manifest_hash
             from financial.sync_job j join financial.data_source d using(data_source_id)
             join financial.held_card_link l using(data_source_id)
-            join financial.provider_business_identity b on b.business_id=d.business_id
+            left join financial.provider_business_identity b on b.business_id=d.business_id
             where j.sync_job_id=? and j.worker_id=? and j.status='RUNNING' and j.lease_expires_at>?
-              and d.connection_status<>'DISCONNECTED' and d.source_type='HELD_CARD' and not d.is_mock
+              and d.connection_status<>'DISCONNECTED' and d.source_type='HELD_CARD'
               and j.business_id=d.business_id and l.business_id=d.business_id
-              and b.business_public_id=l.binding_public_id and b.created_at=l.binding_created_at
-              and d.credential_ref='ssafy-business:'||b.business_public_id
-            """+(lock?" for update of d,j,l for share of b":""),
-            (rs,n)->new Fence(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getObject(4,Long.class),rs.getString(5),rs.getInt(6),rs.getTimestamp(7).toInstant(),rs.getString(8),rs.getTimestamp(9).toInstant(),rs.getString(10)),job,worker,Timestamp.from(clock.instant()));
+              and j.store_id is not distinct from d.store_id and d.provider=l.provider
+              and ((not d.is_mock and d.provider='SSAFY_FINANCE' and l.provenance='EDUCATIONAL_PROVIDER'
+                and d.seed_version is null and l.dataset_version is null and l.manifest_hash is null
+                and b.business_public_id=l.binding_public_id and b.created_at=l.binding_created_at
+                and d.credential_ref='ssafy-business:'||b.business_public_id)
+              or (d.is_mock and d.provider='MOCK' and l.provenance='TEST_FIXTURE'
+                and d.seed_version=l.dataset_version and l.manifest_hash ~ '^[0-9a-f]{64}$'
+                and l.binding_public_id is null and l.binding_created_at is null and d.credential_ref is null))
+            """+(lock?" for update of d,j,l":""),
+            (rs,n)->new Fence(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getObject(4,Long.class),rs.getString(5),rs.getInt(6),rs.getTimestamp(7).toInstant(),rs.getString(8),rs.getTimestamp(9)==null?null:rs.getTimestamp(9).toInstant(),rs.getString(10),rs.getString(11),rs.getBoolean(12),rs.getString(13),rs.getString(14)),job,worker,Timestamp.from(clock.instant()));
         if(rows.isEmpty()) throw new StaleCollection();
         return rows.getFirst();
     }

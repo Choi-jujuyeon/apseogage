@@ -206,6 +206,10 @@ const SLOW_MS = 10_000
 
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingCards = false, deferCollection = false, scope }: Props & { businessId: string; scope: string }) {
+  // Build-time opt-in for an isolated synthetic environment. Never retry REAL as MOCK.
+  const seedVersion = import.meta.env.VITE_BANK_SEED_VERSION || undefined
+  const adapterMode = seedVersion ? 'MOCK' : 'REAL'
+  const provider = seedVersion ? 'MOCK' : 'SSAFY_FINANCE'
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
   const [sources, setSources] = useState<Source[]>([])
@@ -235,8 +239,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     연결 한 번에 1원이 계좌 수만큼 나간다. 나머지 계좌는 연결하지 않고 그대로 둔다.
   */
   const allDone = completed.length > 0
-  const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && s.accountNumberMasked === active.accountNumberMasked) : []
-  const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL')
+  const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode && s.accountNumberMasked === active.accountNumberMasked) : []
+  const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode)
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
   const needsReconnect = existing && ['FAILED', 'DISCONNECTED'].includes(existing.status)
   const canResume = existing && ['CONNECTED', 'PARTIAL'].includes(existing.status)
@@ -274,12 +278,12 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   }, [reconnectSourceId])
   const load = useCallback(async () => {
     await run(async () => {
-      const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=SSAFY_FINANCE`), apiFetch(`${root}/data-sources`)])
+      const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=${provider}`), apiFetch(`${root}/data-sources`)])
       const result = z.object({ accounts: z.array(accountSchema) }).parse(rawAccounts)
       const stored = z.object({ sources: z.array(sourceSchema) }).parse(rawSources)
       if (alive.current) { setAccounts(result.accounts); setSources(stored.sources); setLoaded(true) }
     })
-  }, [root, run])
+  }, [root, run, provider])
   useEffect(() => { void load() }, [load])
   async function post(path: string, body: unknown, operation?: 'start' | 'connect' | 'sync') {
     if (operation && !keys.current[operation]) keys.current[operation] = crypto.randomUUID()
@@ -290,7 +294,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     if (!keys.current.start) keys.current.reconnectId = reconnectSourceId ?? (needsReconnect ? existing.dataSourceId : null)
     setLocked(true)
     void run(async () => {
-      const result = pendingSchema.parse(await post('/bank-account-verifications', { provider: 'SSAFY_FINANCE', adapterMode: 'REAL', accountId: active.accountId }, 'start'))
+      const result = pendingSchema.parse(await post('/bank-account-verifications', { provider, adapterMode, accountId: active.accountId }, 'start'))
       // 코드가 딸려 오면 입력칸을 누를 때 채운다. 없으면 사용자가 거래내역을 보고 입력한다.
       if (alive.current) { setPending(result); setCode(''); setRestartable(false) }
     })
@@ -303,8 +307,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
    */
   async function connectVerified(verificationId: string) {
     const raw = keys.current.reconnectId
-      ? await post(`/data-sources/${keys.current.reconnectId}/reconnect`, { adapterMode: 'REAL', ownershipVerificationId: verificationId }, 'connect')
-      : await post('/data-sources', { type: 'BANK_ACCOUNT', adapterMode: 'REAL', provider: 'SSAFY_FINANCE', ownershipVerificationId: verificationId }, 'connect')
+      ? await post(`/data-sources/${keys.current.reconnectId}/reconnect`, { adapterMode, ownershipVerificationId: verificationId }, 'connect')
+      : await post('/data-sources', { type: 'BANK_ACCOUNT', adapterMode, provider, seedVersion, ownershipVerificationId: verificationId }, 'connect')
     const result = (keys.current.reconnectId ? connectedSchema.extend({ nextAction: z.literal('START_INCREMENTAL_SYNC') }) : connectedSchema).parse(raw)
     if (keys.current.reconnectId && result.dataSourceId !== keys.current.reconnectId) throw new Error('Unexpected reconnect source')
     if (!alive.current) return null
@@ -318,7 +322,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       keys.current = newReceipts()
       return
     }
-    keys.current.syncType ??= existing?.collectedTo ? 'INCREMENTAL' : 'INITIAL'
+    keys.current.syncType ??= !seedVersion && existing?.collectedTo ? 'INCREMENTAL' : 'INITIAL'
     const result = acceptanceSchema.parse(await post('/sync-jobs', { syncType: keys.current.syncType, dataSourceIds: [dataSourceId] }, 'sync'))
     if (alive.current) setJobId(result.jobId)
   }
@@ -462,6 +466,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
 
   return <div className={styles.root}>
+    {seedVersion ? <p role="note">합성 시연 계좌 · Seed {seedVersion} · 실제 금융기관 연결이 아니에요. 시연 인증번호는 1234예요.</p> : null}
     {readyToCollect || locked ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
     {!loaded && busy ? <p role="status">사업장 계좌를 불러오는 중…</p> : null}
     {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
@@ -492,7 +497,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
         }
       }}>
         <option value="">기존 연결 선택</option>
-        {sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === 'REAL' && (!correctingTarget || ['FAILED', 'DISCONNECTED'].includes(s.status))).map(s => <option key={s.dataSourceId} value={s.dataSourceId}>{s.displayName ?? '계좌'} · {s.accountNumberMasked ?? '계좌번호 미제공'} · {({ FAILED: '재확인 필요', DISCONNECTED: '연결 해제', CONNECTED: '연결됨', PARTIAL: '일부 수집' } as Record<string, string>)[s.status] ?? '상태 확인 필요'} · {s.dataSourceId}</option>)}
+        {sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode && (!correctingTarget || ['FAILED', 'DISCONNECTED'].includes(s.status))).map(s => <option key={s.dataSourceId} value={s.dataSourceId}>{s.displayName ?? '계좌'} · {s.accountNumberMasked ?? '계좌번호 미제공'} · {({ FAILED: '재확인 필요', DISCONNECTED: '연결 해제', CONNECTED: '연결됨', PARTIAL: '일부 수집' } as Record<string, string>)[s.status] ?? '상태 확인 필요'} · {s.dataSourceId}</option>)}
       </select>
     </label> : null}
     {ambiguous ? <p role="status">기존 연결을 선택하면 다시 확인하거나 진행 중 수집을 이어갈 수 있어요.</p> : null}
