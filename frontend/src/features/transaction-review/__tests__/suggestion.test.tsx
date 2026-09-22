@@ -48,9 +48,8 @@ it('requires a category choice for an unclassified transaction', () => {
   expect(screen.getByText('적용할 분류를 선택해 주세요.')).toBeInTheDocument()
   expect(transactionReviewApi.update).not.toHaveBeenCalled()
 })
-it('does not group transactions that have no merchant identity', () => {
+it('allows a scope lookup without treating the missing display name as a batch decision', () => {
   mount()
-  expect(screen.getByRole('button', { name: '모두 변경' })).toBeDisabled()
-  expect(screen.getByText(/거래처 정보가 없어/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '모두 변경' })).toBeEnabled()
   expect(transactionReviewApi.update).not.toHaveBeenCalled()
 })

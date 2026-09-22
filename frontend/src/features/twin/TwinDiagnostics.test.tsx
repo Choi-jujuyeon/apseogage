@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useTwin } from './useTwin'
 import { TwinDiagnosticFlow, TwinDiagnosticSummary } from './TwinDiagnostics'
 import { TwinReport } from './TwinReport'
@@ -51,7 +52,7 @@ it('uses the observed period total instead of the current month in the annual re
 })
 it('keeps monthly explanations with the selected money-flow month and removes the forecast toolbar', () => {
   state()
-  render(<TwinDiagnosticFlow />)
+  render(<QueryClientProvider client={new QueryClient()}><TwinDiagnosticFlow /></QueryClientProvider>)
   expect(screen.getByText('월별 설명 2026-09')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '2026-08 선택' }))
   expect(screen.getByText('월별 설명 2026-08')).toBeVisible()

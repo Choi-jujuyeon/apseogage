@@ -84,7 +84,7 @@ class ApprovedBaselineStorageTest {
         var key=UUID.randomUUID().toString();
         var job=builds.accept(c,new TwinBuildService.Request("NEW_DATA",null,222L),key,"build-first").job();
         builds.accept(c,new TwinBuildService.Request("NEW_DATA",null,999L),key,"build-retry");
-        var worker=new TwinBuildWorker(jobs,writer,json,clock);
+        var worker=new TwinBuildWorker(jobs,writer,json,clock,org.mockito.Mockito.mock(com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline.class),org.mockito.Mockito.mock(com.ssafy.apseogage.financial.transaction.application.BulkClassificationPass.class));
         worker.process(new com.ssafy.apseogage.financial.common.event.EventEnvelope(job.eventId(),"FINANCIAL_SYNC_REQUESTED",1,
                 job.createdAt(),s.businessId(),Map.of("jobId",job.jobId(),"jobType","TWIN_BUILD","storeId",s.storeId())));
         var frozen=snapshots.find(s.businessId(),s.storeId(),3).orElseThrow().approvedBaseline();

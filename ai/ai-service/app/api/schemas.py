@@ -377,13 +377,13 @@ CLASSIFICATION_SAFE_KEYWORDS = frozenset({
 
 
 class TransactionClassificationRequest(Strict):
-    """Financial이 만든 비식별 Safe Context. 원문 거래를 담을 필드가 없다."""
+    """Financial의 범위 검증을 거친 거래처·적요 분류 근거."""
 
     direction: Literal["IN", "OUT"]
     frequency: Literal["WEEKLY", "MONTHLY", "BUSINESS_DAY", "IRREGULAR"]
     occurrenceCountBand: Literal["TWO", "THREE_OR_MORE", "MANY"]
     amountPattern: Literal["STABLE", "VARIABLE", "MIXED", "UNKNOWN"]
-    merchantDescriptor: str = Field(default="", max_length=100)
+    merchantDescriptor: str = Field(default="", max_length=500)
     memoKeywords: list[str] = Field(default_factory=list, max_length=8)
     alternativeCategories: list[RecurringCategory] = Field(default_factory=list, max_length=8)
     allowedCategories: list[RecurringCategory] = Field(min_length=1, max_length=8)
@@ -398,10 +398,8 @@ class TransactionClassificationRequest(Strict):
         if forbidden.intersection(self.alternativeCategories) or \
                 len(set(self.alternativeCategories)) != len(self.alternativeCategories):
             raise ValueError("alternativeCategories에는 중복 없는 분류 후보만 허용한다")
-        if self.merchantDescriptor or any(v not in CLASSIFICATION_SAFE_KEYWORDS for v in self.memoKeywords):
-            raise ValueError("분류 요청은 허용된 일반 용어만 사용할 수 있다")
-        if any(len(keyword) > 40 for keyword in self.memoKeywords):
-            raise ValueError("memoKeywords 항목은 40자를 넘을 수 없다")
+        if any(len(keyword) > 500 for keyword in self.memoKeywords):
+            raise ValueError("memoKeywords 항목은 500자를 넘을 수 없다")
         if not self.merchantDescriptor.strip() and not any(v.strip() for v in self.memoKeywords) \
                 and not self.alternativeCategories:
             raise ValueError("분류할 의미 특징이 하나 이상 필요하다")
@@ -706,9 +704,9 @@ class GeneralClassificationRequest(Strict):
     memoKeywords: list[str] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
-    def safe_keywords_only(self) -> "GeneralClassificationRequest":
-        if any(k not in GENERAL_CLASSIFICATION_KEYWORDS for k in self.memoKeywords):
-            raise ValueError("허용된 비식별 용어만 사용할 수 있습니다")
+    def bounded_evidence(self) -> "GeneralClassificationRequest":
+        if any(not k.strip() or len(k) > 500 for k in self.memoKeywords):
+            raise ValueError("거래 근거는 비어 있지 않은 500자 이내 문자열이어야 합니다")
         return self
 
 

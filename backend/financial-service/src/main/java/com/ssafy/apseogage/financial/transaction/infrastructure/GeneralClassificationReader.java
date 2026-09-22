@@ -10,13 +10,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class GeneralClassificationReader {
     public record Evidence(String id, String eventType, String sourceType, String direction, String category,
-        String source, boolean confirmed, String description, String memo, long version, String updatedAt) {}
+        String source, boolean confirmed, String description, String memo, long version, String updatedAt, String merchant) {
+        public Evidence(String id, String eventType, String sourceType, String direction, String category,
+                String source, boolean confirmed, String description, String memo, long version, String updatedAt) {
+            this(id, eventType, sourceType, direction, category, source, confirmed, description, memo, version, updatedAt, null);
+        }
+    }
     private final JdbcClient jdbc;
     public GeneralClassificationReader(JdbcClient jdbc) { this.jdbc = jdbc; }
     public Optional<Evidence> find(long businessId, long storeId, String id) {
         return jdbc.sql("""
             SELECT public_id, event_type, source_type, direction, category, classification_source,
-                   user_confirmed, description, memo, classification_version, updated_at::text updated
+                   user_confirmed, counterparty_name, description, memo, classification_version, updated_at::text updated
               FROM financial.cash_flow_event
              WHERE business_id = :business AND store_id = :store AND public_id = :id
                AND flow_status = 'OBSERVED' AND event_type IN ('BANK_TRANSACTION', 'POS_SALE')
@@ -25,12 +30,12 @@ public class GeneralClassificationReader {
             .query((rs, n) -> new Evidence(rs.getString("public_id"), rs.getString("event_type"),
                 rs.getString("source_type"), rs.getString("direction"), rs.getString("category"),
                 rs.getString("classification_source"), rs.getBoolean("user_confirmed"),
-                rs.getString("description"), rs.getString("memo"), rs.getLong("classification_version"), rs.getString("updated")))
+                rs.getString("description"), rs.getString("memo"), rs.getLong("classification_version"), rs.getString("updated"), rs.getString("counterparty_name")))
             .optional();
     }
 
     /**
-     * 최초 동기화 일괄 분류 대상 — 아직 아무도 분류하지 않은 거래의 공개 ID.
+     * 사용자 분석 요청의 일괄 분류 대상 — 아직 아무도 분류하지 않은 거래의 공개 ID.
      *
      * <p>이미 채워진 것(사용자 확정·규칙·AI 제안)은 제외한다. 그래서 같은 Job 이 다시 돌아도
      * 같은 거래로 LLM 을 두 번 부르지 않는다.
@@ -113,5 +118,12 @@ public class GeneralClassificationReader {
             .param("category", category).param("source", source).param("confidence", confidence)
             .param("version", expectedVersion).param("now", now)
             .update();
+    }
+    /** Hold the current Job row until this short write commits; no AI call is in this transaction. */
+    @org.springframework.transaction.annotation.Transactional
+    public int applyProposal(long businessId, long storeId, String id, String category,
+            String source, BigDecimal confidence, long expectedVersion, OffsetDateTime now, Runnable checkpoint) {
+        checkpoint.run();
+        return applyProposal(businessId, storeId, id, category, source, confidence, expectedVersion, now);
     }
 }

@@ -281,6 +281,45 @@
   color: var(--text-muted);
   transition: transform var(--dur) var(--ease);
 }
+.tr-group-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+}
+.tr-group-title strong {
+  overflow-wrap: anywhere;
+}
+.tr-cost-category {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  box-sizing: border-box;
+  border: 1px solid #e6e2da;
+  border-radius: 7px;
+  background: #f5f3ee;
+  color: #625c50;
+  text-align: center;
+  font: var(--fw-bold) 12px/1.2 var(--font-ui);
+  white-space: nowrap;
+}
+.tr-cost-category[data-category='PAYROLL'] {
+  color: #66558b;
+  background: #f3eff9;
+  border-color: #e6def2;
+}
+.tr-cost-category[data-category='MATERIAL_COST'] {
+  color: #427359;
+  background: #eef6f0;
+  border-color: #dcebdd;
+}
+.tr-cost-category[data-category='DEBT_PRINCIPAL'] {
+  color: #4d6882;
+  background: #eef3f8;
+  border-color: #dde6ef;
+}
 .tr-group-head[aria-expanded='true'] .tr-chevron {
   transform: rotate(180deg);
 }
@@ -728,4 +767,15 @@
   .tr-filter input {
     width: 100%;
   }
+}
+@media (max-width: 600px) {
+  .tr-column-out .tr-group-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12px;
+    column-gap: 12px;
+    row-gap: 8px;
+  }
+  .tr-column-out .tr-group-copy { grid-column: 1; grid-row: 1; }
+  .tr-column-out .tr-money { grid-column: 1; grid-row: 2; }
+  .tr-column-out .tr-chevron { grid-column: 2; grid-row: 1 / 3; }
 }

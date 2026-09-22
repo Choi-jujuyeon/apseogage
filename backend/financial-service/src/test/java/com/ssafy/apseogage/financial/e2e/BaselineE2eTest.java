@@ -480,6 +480,9 @@ class BaselineE2eTest {
                 201, "Idempotency-Key", UUID.randomUUID().toString());
         syncSource(loan.path("dataSourceId").asString());
         assertThat(jdbc.queryForObject("select count(*) from financial.loan_account where business_id=?", Long.class, business)).isEqualTo(1);
+        // Collection only stores/normalizes. The user's first analysis runs detection/classification.
+        assertThat(request("GET", scope + "/recurring-candidates?status=DETECTED", null, 200).path("content").isEmpty()).isTrue();
+        buildSeedTwin("INITIAL");
         // This isolated acceptance case uses explicit costs below instead of inferred recurring amounts.
         // Exercise the user's public exclusion path, never rewrite needs_review/readiness in SQL.
         int reviewed = 0;
@@ -493,7 +496,7 @@ class BaselineE2eTest {
         }
         assertThat(reviewed).as("real normalization/detection produces reviewable candidates").isPositive();
         assertThat(request("GET", scope + "/recurring-candidates?status=DETECTED", null, 200).path("content").isEmpty()).isTrue();
-        long before = buildSeedTwin("INITIAL");
+        long before = buildSeedTwin("USER_CONFIRMATION");
         assertThat(request("GET", scope + "/twins/current", null, 200).path("currentCash").asLong()).isEqualTo(balance);
         // Public Twin view intentionally omits debtSchedule; verify the frozen Financial snapshot.
         assertThat(jdbc.queryForObject("select debt_balance from financial.financial_twin_version v join financial.financial_twin t using(financial_twin_id) where t.business_id=? and t.store_id=? and v.version_no=?",

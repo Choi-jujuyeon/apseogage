@@ -9,7 +9,13 @@ export interface TwinScope {
 }
 export type DiagnosticCategory = { category: TransactionCategory; monthlyAverage: number; transactionCount: number }
 // Additive 481 response fields; absence remains compatible with older servers/snapshots.
-export type TwinDiagnostic = Omit<components['schemas']['TwinDiagnostic'], 'monthlyAverageNetCashFlow' | 'monthlyAverageCashOutByCategory'> & {
+// 생성 타입(schema.d.ts)도 같은 필드를 선택 필드로 선언하므로 Omit 으로 걷어내고
+// category 를 TransactionCategory 로 좁힌 프론트 타입으로 덮어쓴다. 교차(&)로 두면
+// 요소 필드가 undefined 가능으로 넓어져 typecheck 가 깨진다.
+export type TwinDiagnostic = Omit<
+  components['schemas']['TwinDiagnostic'],
+  'monthlyAverageNetCashFlow' | 'monthlyAverageCashOutByCategory'
+> & {
   monthlyAverageNetCashFlow?: number | null
   monthlyAverageCashOutByCategory?: DiagnosticCategory[] | null
 }

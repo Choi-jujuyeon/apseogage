@@ -264,7 +264,6 @@ function ScopedTransactionReview({
           거래를 불러오는 중입니다.
         </p>
       )
-    if (result.data?.content.length === 0) return <p className="tr-notice">해당 거래가 없습니다.</p>
     return null
   }
   return (
@@ -272,7 +271,7 @@ function ScopedTransactionReview({
       <header className="tr-head">
         <div className="tr-head-copy">
           <h2>분류한 거래 확인하기</h2>
-          <p>AI가 같은 성격끼리 분류했어요. 틀린 게 있으면 지금 고쳐주세요.</p>
+          <p>연결한 계좌·카드의 거래내역을 가져왔어요. 분류를 확인하고 수정해 주세요.</p>
         </div>
         <div className="tr-actions">
           <button type="button" className="tr-btn" onClick={onBack}>
@@ -407,9 +406,16 @@ function ScopedTransactionReview({
                               onClick={() => setOpenGroup(expanded ? null : direction + group.key)}
                             >
                               <span className="tr-group-copy">
-                                <strong>{group.label}</strong>
+                                <span className="tr-group-title">
+                                  <strong>{group.label}</strong>
+                                  {direction === 'OUT' && (
+                                    <span className="tr-cost-category" data-category={group.category} aria-label={`비용 성격: ${categoryLabels[group.category]}`}>
+                                      {categoryLabels[group.category]}
+                                    </span>
+                                  )}
+                                </span>
                                 <small>
-                                  {categoryLabels[group.category]} · 이 목록 {group.rows.length}건 ·{' '}
+                                  {direction === 'IN' ? `${categoryLabels[group.category]} · ` : ''}이 목록 {group.rows.length}건 ·{' '}
                                   {sourceTypeLabel(group.sourceType)}
                                 </small>
                               </span>
@@ -478,9 +484,10 @@ function ScopedTransactionReview({
                     )
                 })
               }}
-              onSaved={(notice) => {
+              onSaved={() => {
                 setSelected(null)
-                setSavedNotice(notice)
+                setSavedNotice(null)
+                setReadbackError(null)
                 reload()
               }}
             />

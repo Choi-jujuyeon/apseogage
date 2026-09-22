@@ -65,10 +65,26 @@ class RecurringCandidateAiClassificationTest {
 	@Test void noSemanticEvidenceSkipsAi() {
 		save("rp_EMPTY", new CategoryJudgement(RecurringCategory.UNCLASSIFIED,
 				ClassificationSource.MERCHANT_RULE, 0, "미분류", true,
-				ReviewReason.UNCLASSIFIED, List.of(), null));
+				ReviewReason.UNCLASSIFIED, List.of(), null), "");
 		assertThat(classification.classify(BUSINESS_ID, STORE_ID, "rp_EMPTY").getCategorySource())
 				.isEqualTo(ClassificationSource.MERCHANT_RULE);
 		verifyNoInteractions(gateway);
+	}
+
+	@Test void merchantOnlyEvidenceCanReceiveAiSuggestion() {
+		save("rp_MERCHANT", new CategoryJudgement(RecurringCategory.UNCLASSIFIED,
+				ClassificationSource.MERCHANT_RULE, 0, "미분류", true,
+				ReviewReason.UNCLASSIFIED, List.of(), null));
+		when(gateway.suggest(any())).thenAnswer(invocation -> {
+			TransactionClassificationGateway.Context context = invocation.getArgument(0);
+			assertThat(context.merchantDescriptor()).isEqualTo("비식별 상호");
+			assertThat(context.alternatives()).isEmpty();
+			assertThat(context.memoKeywords()).isEmpty();
+			return new TransactionClassificationGateway.Suggestion(
+					RecurringCategory.SUBSCRIPTION, 7800, "상호 근거");
+		});
+		assertThat(classification.classify(BUSINESS_ID, STORE_ID, "rp_MERCHANT").getCategorySource())
+				.isEqualTo(ClassificationSource.AI_INTERPRETED);
 	}
 
 	@Test void sendsOnlyAllowlistedKeywordsFromScopedEvidence() {
@@ -89,13 +105,26 @@ class RecurringCandidateAiClassificationTest {
 			""", id);
 		when(gateway.suggest(any())).thenAnswer(invocation -> {
 			String context = invocation.getArgument(0).toString();
-			assertThat(context).contains("월 이용료").doesNotContain("김개인", "110-123", "비식별 상호");
+			assertThat(context).contains("월 이용료", "김개인", "비식별 상호");
 			return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION, 7800, "이용료 근거");
 		});
 		assertThat(classification.classify(BUSINESS_ID, STORE_ID, "rp_KEYWORDS").getCategorySource())
 				.isEqualTo(ClassificationSource.AI_INTERPRETED);
 	}
 
+    @Test void expiredAnalysisLeaseCannotSaveLateAiResult() {
+        saveUnclassified("rp_EXPIRED");
+        var alive=new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(gateway.suggest(any())).thenAnswer(call -> {
+            alive.set(false);
+            return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION,7800,"이용료 근거");
+        });
+        assertThatThrownBy(() -> classification.classify(BUSINESS_ID,STORE_ID,"rp_EXPIRED",() -> {
+            if(!alive.get())throw new IllegalStateException("lease lost");
+        })).hasMessage("lease lost");
+        assertThat(patterns.findByPublicIdAndBusinessId("rp_EXPIRED",BUSINESS_ID).orElseThrow().getCategorySource())
+                .isEqualTo(ClassificationSource.MERCHANT_RULE);
+    }
 	@Test void staleAiResultDoesNotOverwriteRefreshedCandidate() {
 		saveUnclassified("rp_STALE");
 		when(gateway.suggest(any())).thenAnswer(invocation -> {
@@ -226,8 +255,12 @@ class RecurringCandidateAiClassificationTest {
 	}
 
 	private void save(String publicId, CategoryJudgement judgement) {
+		save(publicId, judgement, "비식별 상호");
+	}
+
+	private void save(String publicId, CategoryJudgement judgement, String merchant) {
 		DetectedCandidate candidate = new DetectedCandidate(
-				new CandidateKey(new MerchantGroup(BUSINESS_ID, STORE_ID, Direction.OUT, "비식별 상호"), Frequency.MONTHLY),
+				new CandidateKey(new MerchantGroup(BUSINESS_ID, STORE_ID, Direction.OUT, merchant), Frequency.MONTHLY),
 				new Periodicity(Frequency.MONTHLY, 30, 5, 9_500), 100_000L, 1_000L, 3,
 				LocalDate.of(2026, 6, 5), LocalDate.of(2026, 8, 5), LocalDate.of(2026, 9, 5),
 				9_200, List.of(1L, 2L, 3L));

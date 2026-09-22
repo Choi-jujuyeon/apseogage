@@ -160,12 +160,12 @@ class TransactionClassificationReviewRound3Test {
 	}
 
 	@Nested
-	@DisplayName("③ 응답의 거래처는 TX-05 와 같이 마스킹된다")
+	@DisplayName("③ 응답의 거래처는 TX-05 와 같이 원문을 유지한다")
 	class Masking {
 
 		@Test
 		@DisplayName("홍길동 → TX-02 createdRule 과 TX-03 목록 모두 홍○○, DB 원문은 그대로")
-		void counterpartyIsMaskedInBothResponses() {
+		void counterpartyIsPreservedInBothResponses() {
 			insert("cfe_h", "홍길동");
 			insert("cfe_i", "홍길동");
 
@@ -174,9 +174,9 @@ class TransactionClassificationReviewRound3Test {
 					"req", context());
 			PageResponse<ClassificationRuleResponse> listed = controller.rules(STORE_ID, 0, 20, context());
 
-			assertThat(applied.createdRule().counterpartyPattern()).isEqualTo("홍○○");
+			assertThat(applied.createdRule().counterpartyPattern()).isEqualTo("홍길동");
 			assertThat(listed.content()).hasSize(1);
-			assertThat(listed.content().get(0).counterpartyPattern()).isEqualTo("홍○○");
+			assertThat(listed.content().get(0).counterpartyPattern()).isEqualTo("홍길동");
 			assertThat(jdbc.sql("SELECT merchant_name_normalized FROM financial.classification_rule")
 					.query(String.class).single()).as("저장·매칭 원문은 가리지 않는다").isEqualTo("홍길동");
 		}

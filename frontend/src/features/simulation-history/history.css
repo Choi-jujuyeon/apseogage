@@ -816,6 +816,82 @@
   background: var(--ivory-100);
 }
 
-.sh-season-filters { display: flex; gap: 10px; flex-wrap: wrap; }
-.sh-season-filters button { padding: 7px 14px; border-radius: var(--radius-pill); border: 1px solid var(--line); background: transparent; color: var(--text-muted); font: var(--fw-bold) var(--fs-xs)/1 var(--font-ui); cursor: pointer; }
-.sh-season-filters button[aria-pressed=true] { background: var(--ink-900); border-color: var(--ink-900); color: var(--white); }
+.sh-season-filters {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sh-season-filters button {
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-muted);
+  font: var(--fw-bold) var(--fs-xs)/1 var(--font-ui);
+  cursor: pointer;
+}
+.sh-season-filters button[aria-pressed='true'] {
+  background: var(--ink-900);
+  border-color: var(--ink-900);
+  color: var(--white);
+}
+
+/* Read-only examples live beside, never inside, the store's saved history. */
+.sh-examples {
+  margin-top: 40px;
+  padding: 24px 28px;
+  border: 1px solid var(--line, #e4e1dc);
+  border-radius: 12px;
+  background: #fff;
+}
+.sh-examples > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 700;
+}
+.sh-examples > summary::-webkit-details-marker {
+  display: none;
+}
+.sh-example-kicker {
+  padding: 5px 9px;
+  border-radius: 6px;
+  color: var(--accent, #cb5138);
+  background: #faf0eb;
+  font-size: 12px;
+}
+.sh-example-toggle {
+  margin-left: auto;
+  transition: transform 0.2s ease;
+}
+.sh-examples[open] .sh-example-toggle {
+  transform: rotate(180deg);
+}
+.sh-example-note {
+  color: var(--ink-500, #77746f);
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 14px 0 24px;
+}
+.sh-examples .sh-history {
+  padding: 0;
+}
+.sh-examples .sh-detail {
+  margin-bottom: 28px;
+}
+.sh-examples .sh-list {
+  margin-top: 0;
+}
+@media (max-width: 640px) {
+  .sh-examples {
+    margin-top: 24px;
+    padding: 18px 14px;
+  }
+  .sh-examples > summary {
+    font-size: 16px;
+    gap: 8px;
+  }
+}

@@ -115,6 +115,8 @@ function Bubble({
     <div
       style={{
         display: 'flex',
+        flexShrink: 0,
+        width: '100%',
         gap: 10,
         alignItems: 'flex-start',
         justifyContent: mine ? 'flex-end' : 'flex-start',
@@ -191,51 +193,48 @@ function MetricTable({
         }}
       >
         {shown.map((metric, index) => (
-
-            <div
-              key={`${metric.code}-${index}`}
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 12,
-                padding: '11px 14px',
-                borderTop: index ? '1px solid var(--line-soft)' : 'none',
-              }}
-            >
-              <div
-                style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}
-              >
-                <span
-                  style={{
-                    font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {metric.label}
-                </span>
-                <span style={small}>
-                  {metric.period?.from && metric.period?.to
-                    ? `${metric.period.from} ~ ${metric.period.to}`
-                    : '기준 기간 미제공'}
-                </span>
-                <span style={small}>
-                  {metric.sourceIds
-                    ?.map((id) => sources.find((source) => source.sourceId === id)?.label)
-                    .filter(Boolean)
-                    .join(' · ') || '근거 출처 미제공'}
-                </span>
-              </div>
+          <div
+            key={`${metric.code}-${index}`}
+            style={{
+              display: 'flex',
+              alignItems: 'baseline',
+              gap: 12,
+              padding: '11px 14px',
+              borderTop: index ? '1px solid var(--line-soft)' : 'none',
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
               <span
                 style={{
-                  font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-num)',
-                  fontVariantNumeric: 'tabular-nums',
-                  whiteSpace: 'nowrap',
-                  color: metric.value < 0 ? '#D92D20' : 'var(--text-title)',
+                  font: 'var(--fw-regular) var(--fs-xs)/1.4 var(--font-ui)',
+                  color: 'var(--text-muted)',
                 }}
               >
-                {metricValue(metric)}
+                {metric.label}
+              </span>
+              <span style={small}>
+                {metric.period?.from && metric.period?.to
+                  ? `${metric.period.from} ~ ${metric.period.to}`
+                  : '기준 기간 미제공'}
+              </span>
+              <span style={small}>
+                {metric.sourceIds
+                  ?.map((id) => sources.find((source) => source.sourceId === id)?.label)
+                  .filter(Boolean)
+                  .join(' · ') || '근거 출처 미제공'}
               </span>
             </div>
+            <span
+              style={{
+                font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-num)',
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                color: metric.value < 0 ? '#D92D20' : 'var(--text-title)',
+              }}
+            >
+              {metricValue(metric)}
+            </span>
+          </div>
         ))}
       </div>
       {hidden > 0 && !expanded && (
@@ -318,9 +317,7 @@ function Answer({
           조회한 것을 모두 그리면 "이번 달 남는 돈 얼마야" 에 최저 잔액·안전마진까지
           카드로 떠서 무엇이 답이고 무엇이 곁다리인지 알 수 없다.
           인용 표시가 하나도 없으면(폐기된 답변 등) 예전처럼 전부 보인다. */}
-      {response.metrics?.length > 0 && (
-        <MetricTable metrics={response.metrics} sources={sources} />
-      )}
+      {response.metrics?.length > 0 && <MetricTable metrics={response.metrics} sources={sources} />}
       <span style={small}>
         질문 기준 · {dateTime(context.basis.asOf)}
         {/* 계획은 사용자가 지목하지 않아도 AI-14 가 기준 계획을 고른다. 어느 계획인지
@@ -397,16 +394,27 @@ export function PrototypeAiChat() {
   const [page, setPage] = useState(0)
   const [inputScope, setInputScope] = useState(chat.scopeId)
   const feedRef = useRef<HTMLDivElement>(null)
+  const [categoryNotice, setCategoryNotice] = useState<string | null>(null)
+  const scrollToQuestion = useRef(false)
   if (inputScope !== chat.scopeId) {
     setInputScope(chat.scopeId)
     setText('')
     setPage(0)
+    setCategoryNotice(null)
   }
   useEffect(() => {
-    if (feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight
-  }, [chat.messages.length, chat.pending, chat.failure])
+    // Answers never pull readers away from earlier turns in the page transcript.
+    if (scrollToQuestion.current) {
+      feedRef.current?.lastElementChild?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+      scrollToQuestion.current = false
+    }
+  }, [chat.messages.length])
   const ask = (question: string) => {
-    if (chat.send(question)) setText('')
+    if (chat.send(question)) {
+      scrollToQuestion.current = true
+      setText('')
+      setCategoryNotice(null)
+    }
   }
   const suggestions = chat.context?.suggestedQuestions ?? []
   const categories =
@@ -415,20 +423,28 @@ export function PrototypeAiChat() {
           {
             title: '매출과 남는 돈',
             icon: 'money',
-            question: suggestions.find((q) =>
-              /매출|순현금흐름|남는 돈/.test(q) && !/계획|「|재료비|지출|비용|정산|입금/.test(q)),
+            question:
+              suggestions.find(
+                (q) =>
+                  /매출|순현금흐름|남는 돈/.test(q) &&
+                  !/계획|「|재료비|지출|비용|정산|입금/.test(q),
+              ) ?? '최근 매출과 남는 돈은 얼마야?',
             note: '현재 질의 범위에서 추천된 질문이 없습니다.',
           },
           {
             title: '지출 구조',
             icon: 'box',
-            question: suggestions.find((q) => /재료비|지출|비용/.test(q)),
+            question:
+              suggestions.find((q) => /재료비|지출|비용/.test(q)) ??
+              '최근 지출에서 가장 큰 비용은 뭐야?',
             note: '현재 질의 범위에서 추천된 질문이 없습니다.',
           },
           {
             title: '정산과 입금',
             icon: 'store',
-            question: suggestions.find((q) => /정산|입금/.test(q)),
+            question:
+              suggestions.find((q) => /정산|입금/.test(q)) ??
+              '확인할 수 있는 정산과 입금 내역을 알려줘.',
             note: '정산·입금에 대한 추천 질문이 아직 제공되지 않습니다.',
           },
           {
@@ -436,9 +452,7 @@ export function PrototypeAiChat() {
             icon: 'bolt',
             // AI-14 가 기준 계획을 골라 주므로 이제 물어볼 수 있다 (S15P21A308-451).
             // 계획이 하나도 없으면 scenario 가 null 이고, 그때는 예전처럼 비활성이다.
-            question: chat.context?.scenario
-              ? '지금 저장해둔 계획대로 가면 안전해?'
-              : undefined,
+            question: chat.context?.scenario ? '지금 저장해둔 계획대로 가면 안전해?' : undefined,
             note: planNotice,
           },
         ]
@@ -492,13 +506,12 @@ export function PrototypeAiChat() {
     >
       <div
         ref={feedRef}
+        role="log"
         aria-label="AI 대화"
+        aria-relevant="additions"
         style={{
-          flex: 1,
+          flex: '0 0 auto',
           minHeight: 0,
-          maxHeight: 500,
-          overflowY: 'auto',
-          overflowX: 'hidden',
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
@@ -527,7 +540,10 @@ export function PrototypeAiChat() {
                 key={title}
                 type="button"
                 aria-pressed={page === index}
-                onClick={() => setPage(index)}
+                onClick={() => {
+                  setPage(index)
+                  setCategoryNotice(null)
+                }}
                 style={{
                   all: 'unset',
                   cursor: 'pointer',
@@ -562,48 +578,64 @@ export function PrototypeAiChat() {
             }}
           >
             {categories.map((category) => {
-              const Category = category.question ? 'button' : 'div'
               return (
-              <Category
-                key={category.title}
-                {...(category.question ? {
-                  type: 'button' as const,
-                  disabled,
-                  onClick: () => ask(category.question!),
-                } : {})}
-                style={{
-                  all: 'unset',
-                  cursor: category.question ? (disabled ? 'not-allowed' : 'pointer') : 'default',
-                  boxSizing: 'border-box',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: '15px 14px 13px',
-                  background: 'var(--white)',
-                  border: '1px solid var(--line)',
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ display: 'inline-flex', flex: '0 0 auto', color: 'var(--brand)' }}>
-                    {prototypeWindow.lineIcon(category.icon, 17)}
+                <button
+                  key={category.title}
+                  type="button"
+                  disabled={!!category.question && disabled}
+                  onClick={() => {
+                    if (category.question) ask(category.question)
+                    else setCategoryNotice(category.note)
+                  }}
+                  style={{
+                    all: 'unset',
+                    cursor: category.question && disabled ? 'not-allowed' : 'pointer',
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    padding: '15px 14px 13px',
+                    background: 'var(--white)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{ display: 'inline-flex', flex: '0 0 auto', color: 'var(--brand)' }}
+                    >
+                      {prototypeWindow.lineIcon(category.icon, 17)}
+                    </span>
+                    <span
+                      style={{
+                        font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)',
+                        color: 'var(--text-title)',
+                        textWrap: 'pretty',
+                      }}
+                    >
+                      {category.title}
+                    </span>
                   </span>
-                  <span
-                    style={{
-                      font: 'var(--fw-bold) var(--fs-sm)/1.35 var(--font-ui)',
-                      color: 'var(--text-title)',
-                      textWrap: 'pretty',
-                    }}
-                  >
-                    {category.title}
+                  <span style={{ ...small, lineHeight: 1.5, textWrap: 'pretty' }}>
+                    {category.question ?? category.note}
                   </span>
-                </span>
-                <span style={{ ...small, lineHeight: 1.5, textWrap: 'pretty' }}>
-                  {category.question ?? category.note}
-                </span>
-              </Category>
+                </button>
               )
             })}
           </div>
+          {categoryNotice && (
+            <p
+              role="status"
+              style={{
+                ...body,
+                margin: 0,
+                padding: '12px 14px',
+                background: 'var(--white)',
+                borderLeft: '3px solid var(--brand)',
+              }}
+            >
+              {categoryNotice}
+            </p>
+          )}
           {chat.loading && (
             <span role="status" style={small}>
               질문에 사용할 가게 자료를 확인하고 있습니다.
@@ -685,7 +717,11 @@ export function PrototypeAiChat() {
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) ask(text)
             }}
-            placeholder={chat.notice ? '가게 자료를 확인한 뒤 질문할 수 있어요.' : '예: 이번 달 남는 돈이 얼마야?'}
+            placeholder={
+              chat.notice
+                ? '가게 자료를 확인한 뒤 질문할 수 있어요.'
+                : '예: 이번 달 남는 돈이 얼마야?'
+            }
             title={chat.notice ?? undefined}
             aria-description={chat.notice ?? undefined}
             style={{

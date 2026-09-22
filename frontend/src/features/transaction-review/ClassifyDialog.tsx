@@ -164,10 +164,8 @@ export function ClassifyDialog({
     }
   }
 
-  const merchantBlocked = saving || previewing || !row.counterparty?.trim()
-  const merchantReason = !row.counterparty?.trim()
-    ? '거래처 정보가 없어 이번 거래만 변경할 수 있습니다.'
-    : undefined
+  // 표시명 유무와 서버의 거래처 식별 근거는 다르다. TX-05가 실제 적용 범위를 정한다.
+  const merchantBlocked = saving || previewing
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !saving && onClose()}>
@@ -234,7 +232,6 @@ export function ClassifyDialog({
                 </button>
               ))}
             </div>
-            {merchantReason && <p className="tr-help">{merchantReason}</p>}
             {scopeError && (
               <p role="alert" className="tr-alert">
                 {scopeError}
@@ -248,7 +245,7 @@ export function ClassifyDialog({
                     ' ' +
                     preview.affectedTransactionCount +
                     '건에 적용합니다. 아래 버튼으로 확정해 주세요.'
-                  : '같은 거래처로 확인된 다른 거래가 없습니다. 이번 거래만 변경해 주세요.'}
+                  : '같은 거래처로 묶을 근거가 없어 선택한 1건에만 적용합니다.'}
               </p>
             )}
             {notice && (
@@ -268,10 +265,9 @@ export function ClassifyDialog({
               type="button"
               className="tr-primary"
               disabled={merchantBlocked}
-              title={merchantReason}
               onClick={() =>
-                void (preview?.appliedScope === 'SAME_MERCHANT'
-                  ? save('SAME_MERCHANT')
+                void (preview
+                  ? save(preview.appliedScope)
                   : previewMerchant())
               }
             >
@@ -279,6 +275,8 @@ export function ClassifyDialog({
                 ? '대상 확인 중'
                 : preview?.appliedScope === 'SAME_MERCHANT'
                   ? preview.affectedTransactionCount + '건 모두 변경'
+                  : preview?.appliedScope === 'THIS_ONLY'
+                    ? '선택한 1건 변경'
                   : '모두 변경'}
             </button>
           </footer>

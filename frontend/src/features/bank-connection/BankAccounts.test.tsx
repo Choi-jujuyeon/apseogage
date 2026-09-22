@@ -243,8 +243,24 @@ it('기다리는 동안 서비스 설명이 돈다', async () => {
   render(<BankAccounts onDone={vi.fn()} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
-  expect(await screen.findByText('가게에 들어오고 나간 돈을 월별로 정리해요.')).toBeInTheDocument()
+  expect(await screen.findByText('연결한 금융기관에서 거래내역을 가져와 저장해요.')).toBeInTheDocument()
 
+})
+
+it('keeps a single progress surface when account collection hands over to cards', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return new Promise<Response>(() => {})
+  })
+  const onDone = vi.fn()
+  const view = render(<BankAccounts onDone={onDone} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  const surface = (await screen.findByText('계좌 정보를 확인하고 있어요')).closest('[role="status"]')
+  view.rerender(<BankAccounts onDone={onDone} collectingCards />)
+  expect(screen.getByText('카드 거래를 가져오고 있어요').closest('[role="status"]')).toBe(surface)
+  expect(screen.queryByText('계좌 정보를 확인하고 있어요')).not.toBeInTheDocument()
 })
 
 it('기다리는 동안 세 구간 중 지금 어디인지 보여준다', async () => {
@@ -406,7 +422,7 @@ it('수집이 오래 걸리면 기다리는 화면에 나가는 문이 열린다
     fireEvent.click(screen.getByRole('checkbox', { name: /사업장은행/ }))
     fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(screen.getByText('거래내역을 가져오고 있어요')).toBeInTheDocument()
+    expect(screen.getByText('계좌 거래를 가져오고 있어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '나중에 확인할게요' })).not.toBeInTheDocument()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })

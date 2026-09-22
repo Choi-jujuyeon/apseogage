@@ -92,16 +92,17 @@ export const twinApi = {
     direction: 'ALL' | 'IN' | 'OUT',
     page: number,
     signal?: AbortSignal,
+    size = 8,
   ) => {
     const data = await apiFetch<MonthDetail>(
-      `${storePath(s)}/twins/${v}/months/${month}?direction=${direction}&page=${page}&size=8`,
+      `${storePath(s)}/twins/${v}/months/${month}?direction=${direction}&page=${page}&size=${size}`,
       { signal, cache: 'no-store' },
     )
     if (
       data.twinVersion !== v ||
       data.month !== month ||
       data.page !== page ||
-      data.size !== 8 ||
+      data.size !== size ||
       !data.summary ||
       !Array.isArray(data.items)
     )

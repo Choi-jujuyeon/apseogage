@@ -85,4 +85,51 @@ class CardInputValidatorTest {
         var rate=CardStorageServiceTest.butterfly().toBuilder().enabled(true).recurrence("WEEKLY").build();
         assertThatThrownBy(() -> CardInputValidator.prepare(card(rate))).isInstanceOf(BusinessException.class);
     }
+
+    /**
+     * 매월 나가는 지출에는 지급 조건을 요구하지 않는다 (Spec 2026-09-22-card-input-and-preview §A).
+     *
+     * 프론트는 반복 지출에 paymentTerms 를 실어 보내지 않는데 백엔드가 요구해,
+     * 그런 카드가 담긴 시나리오는 미리보기가 전부 422 INCOMPLETE_CARD_EXISTS 였다.
+     * 반복 지출에는 일시불/할부 구분 자체가 없다 — 아래 :30 이 이미 INSTALLMENT 를 막는다.
+     */
+    static CardEffectSnapshot recurringOutflow() {
+        return CardStorageServiceTest.direct().toBuilder()
+                .effectType("RECURRING").recurrence("MONTHLY").paymentTerms(null).build();
+    }
+
+    @Test void monthlyOutflowNeedsNoPaymentTerms() {
+        assertThat(CardInputValidator.missingFields(card(recurringOutflow())))
+                .doesNotContain("effects[0].paymentTerms");
+    }
+
+    /** 편집 화면은 반복 지출에도 LUMP_SUM 을 실어 보낸다 (storedEffects.ts:167). 받아야 한다. */
+    @Test void monthlyOutflowStillAcceptsLumpSum() {
+        var effect=recurringOutflow().toBuilder()
+                .paymentTerms("{\"mode\":\"LUMP_SUM\",\"installmentMonths\":1,\"upfrontRate\":0}").build();
+        assertThat(CardInputValidator.missingFields(card(effect)))
+                .doesNotContain("effects[0].paymentTerms");
+    }
+
+    /** 일회 지출의 규칙은 그대로다. 요구를 푼 것은 반복 지출뿐이다. */
+    @Test void oneTimeOutflowStillRequiresPaymentTerms() {
+        var effect=CardStorageServiceTest.direct().toBuilder().paymentTerms(null).build();
+        assertThat(CardInputValidator.missingFields(card(effect)))
+                .contains("effects[0].paymentTerms");
+    }
+
+    /** 반복 지출에 할부는 여전히 불가다. 요구를 푼 것이 검증을 푼 것은 아니다. */
+    @Test void monthlyOutflowStillRejectsInstallment() {
+        var effect=recurringOutflow().toBuilder()
+                .paymentTerms("{\"mode\":\"INSTALLMENT\",\"installmentMonths\":3,\"upfrontRate\":0}").build();
+        // missingFields 는 예외를 잡아 누락 항목으로 기록한다 (CardInputValidator:116).
+        assertThat(CardInputValidator.missingFields(card(effect))).contains("effects[0].paymentTerms");
+    }
+
+    /** 금액 지출이 아닌 효과가 지급 조건을 들고 있으면 계약 위반이다 (기존 규칙 유지). */
+    @Test void nonAmountEffectStillRejectsPaymentTerms() {
+        var effect=CardStorageServiceTest.butterfly().toBuilder().enabled(true)
+                .paymentTerms("{\"mode\":\"LUMP_SUM\",\"installmentMonths\":1,\"upfrontRate\":0}").build();
+        assertThat(CardInputValidator.missingFields(card(effect))).contains("effects[0].paymentTerms");
+    }
 }

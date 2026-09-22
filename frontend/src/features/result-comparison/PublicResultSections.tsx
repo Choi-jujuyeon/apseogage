@@ -1,7 +1,8 @@
 import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { formatWon } from '@/shared/lib/money'
-import { monthAt } from '@/features/dashboard/model'
+import { monthAt, monthLabel } from '@/features/dashboard/model'
+import { formatManWon } from '@/features/dashboard/format'
 import type { ReadScope } from '@/features/diagnostic-summary/api'
 import { Chapter, EditButton } from './ReportSections'
 import { ComparisonChart } from './ComparisonChart'
@@ -24,9 +25,16 @@ export function ResultFinancialSections({
 }) {
   const [selectedMonth, setSelectedMonth] = useState('')
   const [showBaseline, setShowBaseline] = useState(false)
+  const [showTable, setShowTable] = useState(false)
+  const [showMonthDetails, setShowMonthDetails] = useState(false)
   const chosen =
-    report?.scenarioMonthly.find((m) => m.month === selectedMonth) ?? report?.scenarioMonthly[0]
+    report?.scenarioMonthly.find(
+      (m) => m.month === (selectedMonth || report.monthlyRisk.minimumMonthEndBalanceMonth),
+    ) ?? report?.scenarioMonthly[0]
   const baseline = report?.baselineMonthly.find((m) => m.month === chosen?.month)
+  const actual = report?.historicalActualMonthly.find(
+    (m) => m.month === monthAt(chosen!.month, -12),
+  )?.netCashFlow
   const goalLabels = {
     MET: '목표를 충족했어요.',
     TARGET_SHORTFALL: '월말 보유 목표에 미달하는 달이 있어요.',
@@ -58,7 +66,7 @@ export function ResultFinancialSections({
           <EditButton />
         </div>
         <h1>{report?.verdict.reason ?? '계산 결과를 확인해요'}</h1>
-        <p className="rc-pending">
+        <p>
           {report
             ? `기준월 ${report.basis.baseMonth} · ${report.resultKind === 'REEVALUATED' ? '재평가 결과' : '최종 결과'}`
             : '저장된 계산 결과를 확인하고 있어요.'}
@@ -75,7 +83,12 @@ export function ResultFinancialSections({
         )}
       </header>
       <section className="rc-section" aria-label="잔액과 운영 유형">
-        <Chapter number="01" title="시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요" />
+        <Chapter
+          number="01"
+          title="시뮬레이션 예측 · 통장은 이렇게 흘러갈 것 같아요"
+          note="확정된 미래가 아니라, 고른 카드를 그대로 실행했을 때의 예측값이에요. 실제와 다를 수 있어요."
+          right={<span className="rc-prediction-tag">예측값</span>}
+        />
         <div className="rc-scenes-grid">
           <section className="rc-cash-scenes" aria-label="잔액 세 장면">
             {['마지막으로 확인한 통장 잔액', '가장 빠듯할 때 남을 돈', '1년 뒤 통장에 남을 돈'].map(
@@ -86,9 +99,13 @@ export function ResultFinancialSections({
                       →
                     </span>
                   )}
-                  <div className="rc-cash-card">
+                  <div
+                    className={`rc-cash-card${i === 1 && report?.verdict.level !== 'SAFE' ? ' rc-cash-low' : ''}`}
+                  >
                     <span>{label}</span>
-                    <strong>{values[i] == null ? '자료 없음' : formatWon(values[i]!)}</strong>
+                    <strong title={values[i] == null ? undefined : formatWon(values[i]!)}>
+                      {values[i] == null ? '자료 없음' : formatManWon(values[i]!)}
+                    </strong>
                     <p>{notes[i]}</p>
                   </div>
                 </Fragment>
@@ -147,17 +164,53 @@ export function ResultFinancialSections({
         )}
       </section>
       <section className="rc-comparison" aria-label="월별 비교">
-        <Chapter number="02" title="작년과 겹쳐 보기" />
-        {report && report.baselineMonthly.length === 12 && (
-          <label className="rc-baseline-toggle">
-            <input
-              type="checkbox"
-              checked={showBaseline}
-              onChange={(e) => setShowBaseline(e.target.checked)}
-            />{' '}
-            기본 예상도 보기
-          </label>
-        )}
+        <Chapter
+          number="02"
+          title="작년과 겹쳐 보기"
+          note="붉은 선은 계획대로 할 때, 회색 선은 작년 기록이에요. 한 달간 들어온 돈에서 나간 돈을 뺀 금액(순현금흐름)을 비교해요."
+          right={
+            report && (
+              <button
+                className="rc-outline"
+                type="button"
+                aria-expanded={showTable}
+                aria-controls="public-comparison-table"
+                onClick={() => setShowTable((value) => !value)}
+              >
+                {showTable ? '표 접기' : '달마다 숫자로 보기'}
+              </button>
+            )
+          }
+        />
+        <div className="rc-toolbar rc-toolbar-compact">
+          <div className="rc-legends">
+            <span className="rc-legend">
+              <i className="rc-line-plan" />
+              <b>이 계획대로 할 때 · 예측</b>
+            </span>
+            <span className="rc-legend">
+              <i className="rc-line-actual" />
+              <span>작년 같은 달 · 실제 기록</span>
+            </span>
+            {showBaseline && (
+              <span className="rc-legend">
+                <i className="rc-line-baseline" />
+                <span>계획을 안 할 때 · 예측</span>
+              </span>
+            )}
+          </div>
+          {report && report.baselineMonthly.length === 12 && (
+            <label className="rc-check">
+              <input
+                type="checkbox"
+                checked={showBaseline}
+                onChange={(e) => setShowBaseline(e.target.checked)}
+              />{' '}
+              기본 예상도 보기
+            </label>
+          )}
+          <span className="rc-unit">단위: 만원</span>
+        </div>
         {report && report.baselineMonthly.length === 12 ? (
           <ComparisonChart
             selectedMonth={chosen!.month}
@@ -191,26 +244,124 @@ export function ResultFinancialSections({
         )}
         {report && (
           <>
-            <p className="rc-pending">
-              붉은 선은 계획의 순현금흐름이에요. {showBaseline && '점선은 기본 예상이에요.'}{' '}
-              {report.historicalActualMonthly.length === 0
-                ? '작년 실제 자료는 아직 제공되지 않았어요.'
-                : ''}
-            </p>
-            <section aria-label="선택 월 비교">
-              <h3>{chosen!.month} · 순현금흐름</h3>
-              <p>
-                계획 {formatWon(chosen!.netCashFlow)} · 기본 예상{' '}
-                {baseline ? formatWon(baseline.netCashFlow) : '자료 없음'}
-              </p>
-              <p>계획 월말 잔액 {formatWon(chosen!.endingBalance)}</p>
-              <p>
-                {chosen!.revenue != null && chosen!.operatingExpense != null
-                  ? `매출 ${formatWon(chosen!.revenue)} · 운영비 ${formatWon(chosen!.operatingExpense)}`
-                  : '매출·운영비 손익 자료는 제공되지 않았어요.'}{' '}
-                순현금흐름과 손익은 다른 지표예요.
-              </p>
+            {report.historicalActualMonthly.length === 0 && (
+              <p className="rc-chart-note">작년 실제 자료는 아직 제공되지 않았어요.</p>
+            )}
+            <section className="rc-month-detail" aria-label="선택 월 비교" aria-live="polite">
+              <div className="rc-month-summary">
+                <div className="rc-selected-heading">
+                  <h3 aria-label={monthLabel(chosen!.month)}>{Number(chosen!.month.slice(5))}월</h3>
+                  <span>순현금흐름</span>
+                </div>
+                <dl className="rc-month-totals">
+                  <div>
+                    <dt>작년 같은 달 · 실제</dt>
+                    <dd className="rc-context-money">
+                      {actual == null ? '자료 없음' : formatManWon(actual)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>이 계획대로 할 때 · 예측</dt>
+                    <dd className="rc-plan-money">{formatManWon(chosen!.netCashFlow)}</dd>
+                  </div>
+                  <div>
+                    <dt>계획을 안 할 때 · 예측</dt>
+                    <dd className="rc-context-money">
+                      {baseline ? formatManWon(baseline.netCashFlow) : '자료 없음'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>계획으로 달라지는 돈</dt>
+                    <dd
+                      className={
+                        baseline && chosen!.netCashFlow < baseline.netCashFlow
+                          ? 'df-negative'
+                          : 'df-positive'
+                      }
+                    >
+                      {baseline
+                        ? formatManWon(chosen!.netCashFlow - baseline.netCashFlow, true)
+                        : '자료 없음'}
+                    </dd>
+                  </div>
+                </dl>
+                <button
+                  type="button"
+                  className="rc-month-toggle"
+                  aria-label="이달 입출금 자세히 보기"
+                  aria-expanded={showMonthDetails}
+                  aria-controls="public-selected-month-flow"
+                  onClick={() => setShowMonthDetails((value) => !value)}
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="m5 7.5 5 5 5-5" />
+                  </svg>
+                </button>
+              </div>
+              {showMonthDetails && (
+                <div className="rc-month-expanded" id="public-selected-month-flow">
+                  <p>
+                    계획 순현금흐름 {formatWon(chosen!.netCashFlow)} · 기본 예상{' '}
+                    {baseline ? formatWon(baseline.netCashFlow) : '자료 없음'}
+                  </p>
+                  <p>계획 월말 잔액 {formatWon(chosen!.endingBalance)}</p>
+                  <p>
+                    {chosen!.revenue != null && chosen!.operatingExpense != null
+                      ? `매출 ${formatWon(chosen!.revenue)} · 운영비 ${formatWon(chosen!.operatingExpense)}`
+                      : '매출·운영비 손익 자료는 제공되지 않았어요.'}{' '}
+                    순현금흐름과 손익은 다른 지표예요.
+                  </p>
+                </div>
+              )}
             </section>
+            {showTable && (
+              <div className="rc-chart-scroll" id="public-comparison-table">
+                <table className="rc-live-table" aria-label="월별 비교 수치">
+                  <thead>
+                    <tr>
+                      <th scope="col">달</th>
+                      <th scope="col">작년 같은 달 · 실제</th>
+                      <th scope="col">이 계획대로 할 때 · 예측</th>
+                      <th scope="col">계획을 안 할 때 · 예측</th>
+                      <th scope="col">계획으로 달라지는 돈</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.scenarioMonthly.map((month) => {
+                      const base = report.baselineMonthly.find((item) => item.month === month.month)
+                      const past = report.historicalActualMonthly.find(
+                        (item) => item.month === monthAt(month.month, -12),
+                      )?.netCashFlow
+                      return (
+                        <tr
+                          key={month.month}
+                          className={chosen!.month === month.month ? 'is-selected' : undefined}
+                        >
+                          <th scope="row">
+                            <button
+                              type="button"
+                              aria-label={`${monthLabel(month.month)} 선택`}
+                              aria-pressed={chosen!.month === month.month}
+                              onClick={() => setSelectedMonth(month.month)}
+                            >
+                              {Number(month.month.slice(5))}월
+                            </button>
+                          </th>
+                          <td>{past == null ? '자료 없음' : formatManWon(past)}</td>
+                          <td>{formatManWon(month.netCashFlow)}</td>
+                          <td>{base ? formatManWon(base.netCashFlow) : '자료 없음'}</td>
+                          <td>
+                            {base
+                              ? formatManWon(month.netCashFlow - base.netCashFlow, true)
+                              : '자료 없음'}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </>
         )}
       </section>

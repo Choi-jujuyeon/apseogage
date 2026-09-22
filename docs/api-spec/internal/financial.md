@@ -1111,7 +1111,7 @@ GET /internal/stores/{storeId}/transactions/{transactionId}/classification-scope
 
 `scopeToken` 은 대상 ID 집합과 각 대상의 상태를 담은 **다이제스트**다. 서명이 아니며 **만료를 검증하지 않는다** — 상태가 같으면 오래된 토큰도 유효하고, 달라졌으면 `FIN-I16` 이 `409` 를 낸다. 자세한 근거는 Spec §핵심 설계 3.
 
-급여성 거래처의 `counterparty` 는 마스킹한다 (`NFR-006`).
+2026-09-22 사용자 승인으로 `counterparty`는 거래처 원문을 표시한다. 사업장 접근 제어와 계좌번호 마스킹은 유지한다.
 
 | status | code |
 |---|---|

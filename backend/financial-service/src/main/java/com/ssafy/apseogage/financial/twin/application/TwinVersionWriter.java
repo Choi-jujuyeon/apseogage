@@ -115,8 +115,20 @@ public class TwinVersionWriter {
 	}
 
 	public CreatedVersion create(TwinScope scope, String reason, UUID key, TwinCaptureContext context) {
+        return create(scope, reason, key, context, () -> {});
+    }
+
+    /** Recovery after capture committed must not classify a newer live ledger for this frozen generation. */
+    public Optional<CreatedVersion> existing(TwinScope scope, String reason, UUID key) {
+        return twins.findTwinId(scope).flatMap(id -> twins.requested(id, key)).map(prior -> {
+            if (!prior.reason().equals(reason)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+            return prior.version();
+        });
+    }
+    public CreatedVersion create(TwinScope scope, String reason, UUID key, TwinCaptureContext context, Runnable checkpoint) {
 		if (!REASONS.contains(reason) || key == null) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		return retry(() -> {
+            checkpoint.run();
 			long twinId = lockedTwin(scope);
 			var prior = twins.requested(twinId, key);
 			if (prior.isPresent()) {

@@ -38,7 +38,7 @@ function deferred<T>() {
 }
 const complete = () =>
   job({ status: 'SUCCEEDED', result: { kind: 'SIMULATION_RESULT', id: 'result-1' } })
-function setup(patch: Partial<SimulationRunBinding> = {}, onOpenResult?: (resultId: string) => void) {
+function setup(patch: Partial<SimulationRunBinding> = {}, onOpenResult?: (resultId: string) => void, fullScreen = false) {
   const binding: SimulationRunBinding = {
     scope,
     scenarioVersion: '7',
@@ -70,7 +70,7 @@ function setup(patch: Partial<SimulationRunBinding> = {}, onOpenResult?: (result
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (b: SimulationRunBinding) => (
     <QueryClientProvider client={client}>
-      <SimulationExecution binding={b} onOpenResult={onOpenResult}>
+      <SimulationExecution binding={b} onOpenResult={onOpenResult} fullScreen={fullScreen}>
         {({ start, blocked, panel, result }) => (
           <>
             {result || (
@@ -349,7 +349,59 @@ it('성공한 실제 결과 ID만 결과 경로로 전달한다', async () => {
  const open = vi.fn()
  const x = setup({adapter: {restore: async()=>complete(), read: async()=>complete(), retry: vi.fn()}}, open)
  await tick()
- fireEvent.click(screen.getByRole('button', {name: '계산 결과 보기'}))
+ expect(screen.queryByRole('button', {name: '계산 결과 보기'})).not.toBeInTheDocument()
  expect(open).toHaveBeenCalledWith('result-1')
  expect(x.binding.loadResult).not.toHaveBeenCalled()
+})
+
+it('결과 보기 한 번으로 전용 로딩 후 결과로 자동 이동한다', async () => {
+  const pending = deferred<{job: JobSnapshot; scenarioVersion: string; twinVersion: string}>()
+  const open = vi.fn()
+  const x = setup({submit: vi.fn(() => pending.promise)}, open, true)
+  await tick()
+  fireEvent.click(screen.getByRole('button', {name:'실행'}))
+  expect(screen.queryByRole('button', {name:'실행'})).not.toBeInTheDocument()
+  expect(screen.getByText('계산을 접수하고 있어요')).toBeVisible()
+  expect(screen.queryByText(/연결한 금융기관/)).not.toBeInTheDocument()
+  pending.resolve({job:complete(),scenarioVersion:'7',twinVersion:'18'})
+  await tick()
+  expect(open).toHaveBeenCalledExactlyOnceWith('result-1')
+  expect(screen.queryByRole('button',{name:'계산 결과 보기'})).not.toBeInTheDocument()
+  x.change({...x.binding})
+  await tick()
+  expect(open).toHaveBeenCalledTimes(1)
+})
+
+it('결과에서 배치로 돌아오면 자동 이동을 반복하지 않고 기존 결과를 다시 열 수 있다', async () => {
+  const open = vi.fn()
+  const adapter = {restore: async()=>complete(),read: async()=>complete(),retry:vi.fn()}
+  const first = setup({adapter},open,true)
+  await tick()
+  expect(open).toHaveBeenCalledTimes(1)
+  first.unmount(); first.client.clear()
+  const next = setup({adapter},open,true)
+  await tick()
+  expect(open).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button',{name:'실행'}))
+  expect(open).toHaveBeenCalledTimes(2)
+  expect(next.binding.submit).not.toHaveBeenCalled()
+})
+
+it('열람 기록 저장 용량이 부족해도 뒤로 가기 이력으로 자동 이동 반복을 막는다', async () => {
+  const original = Storage.prototype.setItem
+  vi.spyOn(Storage.prototype,'setItem').mockImplementation(function(this: Storage,key,value){
+    if(key.endsWith(':opened-result')) throw new Error('quota')
+    return original.call(this,key,value)
+  })
+  const open=vi.fn()
+  const adapter={restore:async()=>complete(),read:async()=>complete(),retry:vi.fn()}
+  const first=setup({adapter},open,true)
+  await tick()
+  expect(open).toHaveBeenCalledTimes(1)
+  first.unmount();first.client.clear()
+  setup({adapter},open,true)
+  await tick()
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button',{name:'실행'})).toBeEnabled()
+  window.history.replaceState(null,'')
 })

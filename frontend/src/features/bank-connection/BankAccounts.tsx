@@ -20,7 +20,7 @@ type Account = z.infer<typeof accountSchema>
 type Pending = z.infer<typeof pendingSchema>
 type Job = z.infer<typeof jobSchema>
 export type ConnectedBankAccount = Account & { dataSourceId: string; partial: boolean; processedCount: number }
-interface Props { onDone: (accounts: ConnectedBankAccount[]) => void; reconnectSourceId?: string }
+interface Props { onDone: (accounts: ConnectedBankAccount[]) => void; reconnectSourceId?: string; collectingCards?: boolean }
 type Receipts = { start: string; connect: string; sync: string; reconnectId: string | null; syncType: 'INITIAL' | 'INCREMENTAL' | null }
 const newReceipts = (): Receipts => ({ start: '', connect: '', sync: '', reconnectId: null, syncType: null })
 type Flow = { businessId: string; selected: string[]; pending: Pending | null; verified: boolean; sourceId: string | null; jobId: string | null; completed: ConnectedBankAccount[]; locked: boolean; keys: Receipts; explicitSourceId: string | null }
@@ -79,10 +79,10 @@ export type WaitPhase = (typeof PHASES)[number]['key']
   전부 이 서비스가 실제로 하는 일이다 — 지금 모으는 자료가 어디에 쓰이는지를 잇는다.
 */
 const TIPS = [
-  '가게에 들어오고 나간 돈을 월별로 정리해요.',
-  '앞으로 1년, 언제 얼마가 부족해지는지 미리 봐요.',
-  '가격을 올리거나 사람을 더 쓰면 어떻게 되는지 숫자로 비교해요.',
-  '숫자는 계산으로 판정하고, AI 는 그 결과를 설명만 해요.',
+  '연결한 금융기관에서 거래내역을 가져와 저장해요.',
+  '계좌 내역을 받은 다음 카드 내역을 이어서 가져와요.',
+  '가져온 거래는 마지막 단계에서 한 번에 확인할 수 있어요.',
+  'AI 분류와 분석은 마지막 분석하기를 누르면 시작해요.',
 ]
 
 /** 설명 한 줄이 머무는 시간. 읽기엔 넉넉하고 지루하기엔 짧다. */
@@ -99,12 +99,12 @@ const TOWERS = [{ h: '46%', d: '0s', fill: 'var(--line-strong)' }, { h: '84%', d
 /** 카드로 흘러드는 숫자들. */
 const NUMS = [{ t: '+1,240', x: '-52px', d: '0s' }, { t: '-860', x: '46px', d: '.5s' }, { t: '+3,100', x: '-14px', d: '1s' }]
 
-export function Waiting({ label, phase, onLeave }: { label: string; phase?: WaitPhase; onLeave?: () => void }) {
+export function Waiting({ label, phase, onLeave, tips = TIPS }: { label: string; phase?: WaitPhase; onLeave?: () => void; tips?: readonly string[] }) {
   const [tip, setTip] = useState(0)
   useEffect(() => {
-    const timer = window.setInterval(() => setTip(v => (v + 1) % TIPS.length), TIP_MS)
+    const timer = window.setInterval(() => setTip(v => (v + 1) % tips.length), TIP_MS)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [tips.length])
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>
@@ -151,7 +151,7 @@ export function Waiting({ label, phase, onLeave }: { label: string; phase?: Wait
           </span>
         ) : null}
         {/* 문구가 바뀔 때마다 새로 읽히도록 key 를 준다. 모션은 CSS 가 맡는다. */}
-        <span key={tip} className={styles.tip}>{TIPS[tip]}</span>
+        <span key={tip} className={styles.tip}>{tips[tip]}</span>
         {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
         {onLeave ? <>
           <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>
@@ -205,7 +205,7 @@ const pollDelay = (tries: number) => POLL_MS[Math.min(tries, POLL_MS.length - 1)
 const SLOW_MS = 10_000
 
 
-function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Props & { businessId: string; scope: string }) {
+function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingCards = false, scope }: Props & { businessId: string; scope: string }) {
   // Build-time opt-in for an isolated synthetic environment. Never retry REAL as MOCK.
   const seedVersion = import.meta.env.VITE_BANK_SEED_VERSION || undefined
   const adapterMode = seedVersion ? 'MOCK' : 'REAL'
@@ -541,9 +541,9 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, scope }: Pr
     </> : null}
     {partialNotice ? completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>) : null}
     {partialNotice ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
-    {waiting ? <Waiting
-      label={collecting ? '거래내역을 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
-      phase={collecting ? 'sync' : 'account'}
-      onLeave={slow && collecting ? handOff : undefined} /> : null}
+    {waiting || collectingCards ? <Waiting
+      label={collectingCards ? '카드 거래를 가져오고 있어요' : collecting ? '계좌 거래를 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
+      phase={collectingCards ? 'card' : collecting ? 'sync' : 'account'}
+      onLeave={!collectingCards && slow && collecting ? handOff : undefined} /> : null}
   </div>
 }

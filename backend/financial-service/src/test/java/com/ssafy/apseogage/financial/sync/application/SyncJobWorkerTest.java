@@ -63,39 +63,15 @@ class SyncJobWorkerTest {
 	private com.ssafy.apseogage.financial.integration.domain.FinancialAccountPort port;
 	@org.springframework.test.context.bean.override.mockito.MockitoBean
 	private com.ssafy.apseogage.financial.pattern.application.TransactionClassificationGateway classificationGateway;
-	@Autowired private com.ssafy.apseogage.financial.pattern.application.RecurringCandidateQuery recurringQuery;
 
-	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-	void collectionNormalizationDetectionAiAndRecReadAreConnected(boolean aiFails) {
-		org.mockito.Mockito.doAnswer(call -> {
-			var original = (com.ssafy.apseogage.financial.integration.domain.TransactionSlice) call.callRealMethod();
-			var rows = original.transactionsAllowingPartial().stream().map(tx -> {
-				if (!tx.externalRecordId().contains("rent")) return tx;
-				return new com.ssafy.apseogage.financial.integration.domain.NormalizedTransaction(
-						tx.businessId(), tx.provider(), tx.externalAccountId(), tx.externalRecordId(), tx.occurredAt(),
-						tx.direction(), tx.amount(), tx.balanceAfter(), "월 이용료", "합성 분류 대상", tx.metadata());
-			}).toList();
-			return com.ssafy.apseogage.financial.integration.domain.TransactionSlice.complete(rows, original.window());
-		}).when(port).fetchTransactions(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-		String jobId = insertQueued();
-		org.mockito.Mockito.when(classificationGateway.suggest(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
-			assertThat(status(jobId)).isEqualTo("SUCCEEDED");
-			assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-			if (aiFails) throw new IllegalStateException("provider unavailable");
-			return new com.ssafy.apseogage.financial.pattern.application.TransactionClassificationGateway.Suggestion(
-					com.ssafy.apseogage.financial.pattern.domain.RecurringCategory.SUBSCRIPTION, 7800, "월 이용료 성격입니다.");
-		});
-		worker.tryRun(jobId, BUSINESS, "worker-A");
-		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
-		var row = recurringQuery.list(BUSINESS, STORE, null, 0, 100).getContent().stream()
-				.filter(view -> "합성 분류 대상".equals(view.pattern().getMerchantNameNormalized())).findFirst().orElseThrow();
-		assertThat(row.evidence()).hasSizeGreaterThanOrEqualTo(3);
-		assertThat(row.pattern().getCategorySource().name()).isEqualTo(aiFails ? "MERCHANT_RULE" : "AI_INTERPRETED");
-		org.mockito.Mockito.verify(classificationGateway, org.mockito.Mockito.atLeastOnce()).suggest(org.mockito.ArgumentMatchers.any());
-	}
-
+    @Test void collectionNeverCallsAiOrCreatesRecurringCandidates() {
+        String jobId = insertQueued();
+        worker.tryRun(jobId, BUSINESS, "worker-A");
+        assertThat(status(jobId)).isEqualTo("SUCCEEDED");
+        assertThat(count("cash_flow_event")).isPositive();
+        assertThat(count("recurring_pattern")).isZero();
+        org.mockito.Mockito.verifyNoInteractions(classificationGateway);
+    }
     @Test
     void syncLogsUseDurableRequestAndRestoreCaller() {
         String jobId = insertQueued();
@@ -146,12 +122,12 @@ class SyncJobWorkerTest {
 		// 이게 이번에 고친 것이다. DS-02 는 계좌 행을 만들지 않으므로 수집이 만들어야 한다.
 		assertThat(count("financial_account")).as("제공자가 준 계좌가 저장됐다").isPositive();
 		assertThat(count("source_record")).as("거래 원본이 쌓였다").isPositive();
-		assertThat(count("recurring_pattern")).as("수집 이후 반복 탐지와 저장이 실행됐다").isPositive();
+		assertThat(count("recurring_pattern")).as("반복 탐지는 분석 요청에서만 실행한다").isZero();
 		assertThat(jdbc.queryForObject("""
 			SELECT count(*) FROM financial.recurring_pattern_event e
 			JOIN financial.recurring_pattern p ON p.recurring_pattern_id=e.recurring_pattern_id
 			WHERE p.business_id=?
-			""", Integer.class, BUSINESS)).isPositive();
+			""", Integer.class, BUSINESS)).isZero();
 
 		assertThat(status(jobId)).isEqualTo("SUCCEEDED");
 		assertThat(jdbc.queryForObject("SELECT processed_count FROM financial.sync_job"
@@ -388,15 +364,16 @@ class SyncJobWorkerTest {
 		assertThat(jdbc.queryForList("SELECT flow_status FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("OBSERVED");
 		/*
-		  FR-NORM-009 는 "분류하지 **못한** 거래를 미분류로 보존" 이지 "변환이 분류하지 않는다" 가
-		  아니다. 최초 동기화가 규칙으로 먼저 분류하는 것은 의도된 동작이다
-		  (docs/specs/2026-09-21-initial-bulk-classification.md). 지켜야 할 보증은
-		  "규칙이 닿지 않은 것을 임의로 채우지 않는다" 이므로 그쪽을 고정한다.
+		  수집은 정규화까지만 한다. 규칙·AI 분류와 반복 후보 탐지는 사용자가 분석하기를 눌렀을 때
+		  TWIN_BUILD 에서 실행한다 (FR-NORM.md "2026-09-22 사용자 승인 — 수집과 분석 단계 분리",
+		  e5ddaed9). 그래서 수집 직후의 이벤트는 전부 미분류여야 하고, 여기서 MERCHANT_RULE 이
+		  나오면 수집이 다시 분류를 시작했다는 뜻이다. FR-NORM-009 의 보증 "규칙이 닿지 않은 것을
+		  임의로 채우지 않는다" 는 아래 category = UNKNOWN 단언이 지킨다.
 		*/
 		assertThat(jdbc.queryForList("SELECT classification_source FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS))
-				.as("규칙이 닿지 않은 거래는 미분류로 남는다 (FR-NORM-009)")
-				.containsOnly("UNCLASSIFIED", "MERCHANT_RULE").contains("UNCLASSIFIED");
+				.as("수집은 분류하지 않는다 — 분류는 분석 요청(TWIN_BUILD)에서만 (FR-NORM-009)")
+				.containsOnly("UNCLASSIFIED");
 		assertThat(jdbc.queryForList("SELECT category FROM financial.cash_flow_event"
 				+ " WHERE business_id = ? AND classification_source = 'UNCLASSIFIED'", String.class, BUSINESS))
 				.as("미분류를 임의 분류로 채우지 않는다 (FR-NORM-009)").containsOnly("UNKNOWN");

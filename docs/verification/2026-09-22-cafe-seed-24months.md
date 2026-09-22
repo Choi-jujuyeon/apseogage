@@ -60,3 +60,6 @@
 - `%LOCALAPPDATA%/Docker/run.cafe-seed-backup-20260922`
 - `%LOCALAPPDATA%/Docker/run.cafe-seed-backup-20260922-retry`
 - `%LOCALAPPDATA%/docker-secrets-engine.cafe-seed-backup-20260922`
+## 후속 검증 — !288 병합본
+
+최신 Develop `4704acdd` 통합 후 프런트 전체 1,577개 테스트가 통과했다. 위 병합 전 프런트 실패 기록과 구별한다. 최신 공개 수집·분석·알림 결과는 [병합 호환 검증](2026-09-22-cafe-seed-merge288.md)을 따른다.

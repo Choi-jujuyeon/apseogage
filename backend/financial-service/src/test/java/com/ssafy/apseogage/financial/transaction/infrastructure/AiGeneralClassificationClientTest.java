@@ -25,10 +25,10 @@ class AiGeneralClassificationClientTest {
     @AfterEach void stop() { server.stop(0); }
     @Test void safeHttpContractPreservesDecimalThreshold() {
         response="{\"category\":\"MATERIAL_COST\",\"confidence\":0.5999999999999999999,\"reason\":\"uncertain\"}";
-        var result=client.suggest("OUT",List.of("월세","식자재"));
+        var result=client.suggest("OUT",List.of("합동커피상사","9월 생두 납품"));
         assertThat(result.confidence()).isLessThan(new BigDecimal("0.60"));
         assertThat(path).isEqualTo("/internal/ai/transaction-classifications/general");
-        assertThat(body).contains("direction", "memoKeywords").doesNotContain("merchant", "amount", "businessId", "frequency");
+        assertThat(body).contains("direction", "memoKeywords", "합동커피상사", "9월 생두 납품").doesNotContain("merchant", "amount", "businessId", "frequency");
         assertThat(requestId).isNotBlank();
     }
     @Test void stringConfidenceIsInvalidNotCoerced() {

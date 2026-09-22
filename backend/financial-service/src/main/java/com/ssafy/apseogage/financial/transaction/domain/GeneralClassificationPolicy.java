@@ -2,7 +2,7 @@ package com.ssafy.apseogage.financial.transaction.domain;
 
 import java.util.*;
 
-/** 320/AI-007: fixed vocabulary only. Never send merchant identities or raw text to AI. */
+/** 320/AI-007: Fixed vocabulary for deterministic rules. AI receives original evidence separately. */
 public final class GeneralClassificationPolicy {
     private GeneralClassificationPolicy() {}
     private static final Map<String, String> EXPENSE = Map.ofEntries(

@@ -27,7 +27,7 @@ python infra/seed/tools/generate_cafe_anomaly.py --as-of 2026-09-22 --output bui
 1. 별도 시연 사업장·매장에서 두 계좌를 소유 확인·연결·수집한다. 두 카드도 연결·수집한다. 카드 관측기간이 2026-08-31에 끝나는지 확인한다.
 2. 기존 시연 절차로 `pos-import.csv`를 가져온다. `provenance.datasetVersion`에는 날짜별 버전, `manifestHash`에는 **해당 출력 manifest 파일**의 SHA-256을 넣는다. 행 수는 2,920에 추가 날짜×4를 더한 값이며 기존 2,920 고정 검사를 재사용하지 않는다. 대출 연결에도 동일 버전을 사용한다.
 3. `PUT /api/v1/businesses/{businessId}/notification-preferences`에서 `inAppAlertEnabled=true`를 명시적으로 설정한다. 자동 재평가는 계속 false, 푸시도 false로 유지해도 된다.
-4. 거래 내역에서 최근 28일의 `시연 소모품`을 검색한다. 위 합성 원장의 11건인지 확인한 다음 각각 기존 거래 수정으로 `VARIABLE_OPEX`(변동 운영비), 분석 제외 false를 확인한다. API는 `PATCH .../stores/{storeId}/transactions/{id}`에 `applyScope=THIS_ONLY`를 사용한다. 전체 거래를 일괄 확정하지 않는다.
+4. 최초 ‘분석하기’가 끝나면 반복 후보를 검토한다. 거래 내역에서 최근 28일의 `시연 소모품`을 검색한다. 위 합성 원장의 11건인지 확인한 다음 각각 기존 거래 수정으로 `VARIABLE_OPEX`(변동 운영비), 분석 제외 false를 확인한다. API는 `PATCH .../stores/{storeId}/transactions/{id}`에 `applyScope=THIS_ONLY`를 사용한다. 전체 거래를 일괄 확정하지 않는다.
 5. `POST .../stores/{storeId}/twins`에 `reason=CLASSIFICATION_CHANGED`와 새 멱등 키로 새 분석을 요청하고 작업 완료를 기다린다. 기존 가정 확인·12개월 계산 절차는 그대로 사용할 수 있다.
 6. 기존 이상변화 목록/상세에서 확인한다. API는 `GET /api/v1/businesses/{businessId}/alerts?type=LARGE_EXPENSE`와 `/alerts/{alertId}`다. 평소 중앙값 30,000원, 이번 330,000원, 원인 거래·Twin 버전이 일치해야 한다. 전날 영업일이면 `SALES_DROP`도 확인한다.
 7. 같은 자료로 새 Twin을 한 번 더 만들어도 24시간 쿨다운 동안 큰 지출 알림이 중복되지 않아야 한다. 알림 삭제나 쿨다운 완화로 시연을 반복하지 않는다.

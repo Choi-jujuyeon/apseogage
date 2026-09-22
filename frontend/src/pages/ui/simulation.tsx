@@ -333,7 +333,7 @@ const LFASSET = A;
                     {connected && !onCreateCustom ? '계획을 시작하면 직접 만든 카드를 저장할 수 있어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
                   </span>
                 </span>
-                {connected && onCreateCustom ? <CustomCardForm busy={saving} onCreate={onCreateCustom} onAdded={card => {
+                {connected && onCreateCustom ? <CustomCardForm busy={saving} classifier={classifier} onCreate={onCreateCustom} onAdded={card => {
                   const effect = card.effects.find(effect => effect.effectRole === 'DIRECT' && effect.valueUnit === 'KRW');
                   setSel(values => values.includes(card.cardId) ? values : [...values,card.cardId]);
                   if(effect?.value != null) setMoneyValues(values => ({...values,[card.cardId]:(customAmountDisplay(card)?.outflow ? -1 : 1)*effect.value/10000}));
@@ -717,7 +717,11 @@ const LFASSET = A;
           }}>
             <span style={{ flex: 1, paddingLeft: 10 }}>카드</span>
             <span style={{ width: 148, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>몇 달 할까요</span>
-            <span style={{ width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>시작 달 · 여러 번 고를 수 있어요</span>
+            {/* 이 칸은 카드마다 뜻이 바뀐다 — 맡기면 '실행 회차' 가 아니라 '허용 월' 을 고른다
+                (아래 choosingAllowed). 머리글은 표 전체에 하나뿐이라 두 뜻을 같이 적는다.
+                뜻이 바뀌는 것을 말해주지 않아 3개월짜리를 두 달에 걸쳐 고르고 "겹친다" 로 막힌
+                사례가 있었다 — Spec docs/specs/2026-09-22-card-input-and-preview.md §B */}
+            <span style={{ width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>시작 달 · 맡기면 허용 월이 돼요</span>
             <span style={{ width: 150, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>시작 달 맡기기</span>
           </span>
           {CARDS.map((n, k) => {

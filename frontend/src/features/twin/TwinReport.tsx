@@ -70,7 +70,7 @@ export function TwinSection({
   children,
   right,
 }: {
-  title: string
+  title?: string
   note?: string
   children: ReactNode
   right?: ReactNode
@@ -79,7 +79,7 @@ export function TwinSection({
     <section className={styles.section}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <h2 className={styles.title}>{title}</h2>
+          {title && <h2 className={styles.title}>{title}</h2>}
           {note && <p className={styles.note}>{note}</p>}
         </div>
         {right}

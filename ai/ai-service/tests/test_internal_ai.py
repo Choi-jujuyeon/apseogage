@@ -794,14 +794,17 @@ class TestTransactionClassifications:
         body = {**CLASSIFICATION_REQUEST, "memoKeywords": ["계좌 110-123-456789 월 이용료"]}
         res = client.post("/internal/ai/transaction-classifications", json=body)
 
-        assert res.status_code == 400
+        assert res.status_code == 200
+        assert "110-123-456789" not in fake.last_user
+        assert "월 이용료" in fake.last_user
 
     @pytest.mark.parametrize("descriptor", ["정기 지출", "김개인 상점", "정기 서비스 사업자"])
-    def test_rejects_non_allowlisted_descriptor(self, descriptor):
+    def test_preserves_merchant_descriptor(self, descriptor):
         fake = use(FakeLlm({"category": "RENT", "confidence": 0.8, "reason": "근거"}))
         body = {**CLASSIFICATION_REQUEST, "merchantDescriptor": descriptor,
                 "memoKeywords": [], "alternativeCategories": []}
-        assert client.post("/internal/ai/transaction-classifications", json=body).status_code == 400
+        assert client.post("/internal/ai/transaction-classifications", json=body).status_code == 200
+        assert descriptor in fake.last_user
 
     @pytest.mark.parametrize("alternatives", [["OTHER"], ["UNCLASSIFIED"], ["RENT", "RENT"]])
     def test_rejects_unusable_alternatives(self, alternatives):

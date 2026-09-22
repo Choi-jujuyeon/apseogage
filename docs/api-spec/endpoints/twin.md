@@ -150,7 +150,7 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- |
 | 202 | 접수 성공 |
 | 409 | `TWIN_BUILD_ALREADY_RUNNING` |
-| 422 | `UNCONFIRMED_CANDIDATES_EXIST` · 미확인 반복 후보 존재. `details`에 후보 수 |
+| 후보 확인 | 미확인 반복 후보는 접수를 막지 않고 확정 현금흐름에서 제외한다. |
 
 ---
 
@@ -224,7 +224,7 @@ Job과 Outbox를 commit한 뒤 202를 반환하며, 중복·복구·실패 재�
 
 - [ ]  접수 성공 → `202`
 - [ ]  이미 데이터를 준비하고 있습니다. → `409` `TWIN_BUILD_ALREADY_RUNNING`
-- [ ]  미확인 반복 후보 존재. `details`에 후보 수 → `422` `UNCONFIRMED_CANDIDATES_EXIST`
+- [ ] 미확인 반복 후보가 있어도 분석을 접수하며 자동 확정하지 않는다.
 - [ ]  `Location` 헤더가 있는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
@@ -1231,3 +1231,6 @@ Gateway가 검증한 내부 scope와 버전을 SIM-I07에 보내고, 응답 scop
 FAILED만 재큐잉하며 이미 PENDING/RUNNING/SUCCEEDED면 저장된 현재 상태를 반환한다.
 호출 후 요청 당시 scope와 버전으로 TWIN-05를 조회한다. 조회는 no-store이며 GET으로 재시도하지 않는다.
 지연·폴링 중단·과거 결과와 현재 설정의 구분은 [공개 완성 계약](../baseline-completion.md#공개-gateway-저장조회재시도-task-4)을 따른다.
+
+
+2026-09-22 사용자 승인: TWIN_BUILD worker는 명시적 분석 요청에서 반복 후보 탐지와 일반 거래 분류를 수행한 뒤 분석 버전을 생성한다. 수집 Job은 AI 처리를 실행하지 않는다. 미확인 후보만으로 접수/재시도를 차단하지 않는다.
