@@ -441,3 +441,27 @@ it('인증번호를 못 받으면 빈칸으로 두고 직접 입력하게 한다
   expect(await screen.findByLabelText('인증번호')).toHaveValue('')
   expect(screen.getByText('입금자명 확인')).toBeInTheDocument()
 })
+
+it('defers onboarding collection until final analysis after verifying and connecting', async () => {
+  const finished = false
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [] })
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 숫자 4자리를 입력해 주세요.', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/data-sources')) return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201)
+    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, type: 'INITIAL_SYNC', status: 'QUEUED' }, 202)
+    return ok({ jobId: job, requestedJobId: job, status: finished ? 'SUCCEEDED' : 'RUNNING', partial: true, processedCount: 3, sources: [{ dataSourceId: ds, status: finished ? 'SUCCEEDED' : 'RUNNING', partial: true, processedCount: 3 }] })
+  })
+  const next = vi.fn()
+  render(<BankAccounts deferCollection onDone={next} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  await waitFor(() => expect(next).toHaveBeenCalledOnce())
+  expect(fetcher.mock.calls.some(([url])=>String(url).includes('/sync-jobs'))).toBe(false)
+  const urls = fetcher.mock.calls.map(call => call[0] as string)
+  expect(urls.every(url => url.startsWith('/api/v1/businesses/biz_one/'))).toBe(true)
+  expect(JSON.parse(fetcher.mock.calls.find(call => (call[0] as string).endsWith('/data-sources') && call[1]?.method === 'POST')![1].body)).toMatchObject({ ownershipVerificationId: av, adapterMode: 'REAL', provider: 'SSAFY_FINANCE' })
+})

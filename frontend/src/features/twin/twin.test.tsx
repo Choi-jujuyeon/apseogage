@@ -1536,3 +1536,22 @@ describe('낡은 Twin 버전 복구', () => {
     expect(amount).toHaveValue('2000')
   })
 })
+
+it('waits for final collection before submitting the analysis job', async () => {
+  const previous=route
+  let release!: (r:Response)=>void
+  const source={dataSourceId:'ds_final',type:'BANK_ACCOUNT',status:'CONNECTED',adapterMode:'REAL',displayName:'은행',collectionGaps:[],transactionCount:0,recentSyncJobs:[]}
+  route=(url,init)=>{
+    if(url.endsWith('/data-sources')) return json({sources:[source]})
+    if(url.endsWith('/data-sources/ds_final'))return json(source)
+    if(url.endsWith('/sync-jobs'))return json({jobId:'job_collect',status:'QUEUED'})
+    if(url.endsWith('/sync-jobs/job_collect'))return new Promise<Response>(resolve=>{release=resolve})
+    return previous(url,init)
+  }
+  mount(<TwinAnalysis startFor={{userId:scope.userId,businessId:scope.businessId,collectionRequestId:'final-click'}} />)
+  await waitFor(()=>expect(release).toBeTypeOf('function'))
+  expect(requests.filter(r=>r.init?.method==='POST').map(r=>r.url)).toEqual([expect.stringContaining('/sync-jobs')])
+  await act(async()=>release(json({jobId:'job_collect',requestedJobId:'job_collect',type:'INITIAL_SYNC',status:'SUCCEEDED',partial:false,processedCount:1,acceptedAt:'2026-09-22T00:00:00Z',sources:[{dataSourceId:'ds_final',status:'SUCCEEDED',partial:false,processedCount:1,retriable:false}]})))
+  await waitFor(()=>expect(requests.filter(r=>r.init?.method==='POST')).toHaveLength(2))
+  expect(requests.filter(r=>r.init?.method==='POST')[1]?.url).not.toContain('/sync-jobs')
+})

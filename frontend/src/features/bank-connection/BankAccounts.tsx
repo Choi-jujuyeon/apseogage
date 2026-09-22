@@ -20,7 +20,7 @@ type Account = z.infer<typeof accountSchema>
 type Pending = z.infer<typeof pendingSchema>
 type Job = z.infer<typeof jobSchema>
 export type ConnectedBankAccount = Account & { dataSourceId: string; partial: boolean; processedCount: number }
-interface Props { onDone: (accounts: ConnectedBankAccount[]) => void; reconnectSourceId?: string; collectingCards?: boolean }
+interface Props { onDone: (accounts: ConnectedBankAccount[]) => void; reconnectSourceId?: string; collectingCards?: boolean; deferCollection?: boolean }
 type Receipts = { start: string; connect: string; sync: string; reconnectId: string | null; syncType: 'INITIAL' | 'INCREMENTAL' | null }
 const newReceipts = (): Receipts => ({ start: '', connect: '', sync: '', reconnectId: null, syncType: null })
 type Flow = { businessId: string; selected: string[]; pending: Pending | null; verified: boolean; sourceId: string | null; jobId: string | null; completed: ConnectedBankAccount[]; locked: boolean; keys: Receipts; explicitSourceId: string | null }
@@ -205,7 +205,7 @@ const pollDelay = (tries: number) => POLL_MS[Math.min(tries, POLL_MS.length - 1)
 const SLOW_MS = 10_000
 
 
-function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingCards = false, scope }: Props & { businessId: string; scope: string }) {
+function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingCards = false, deferCollection = false, scope }: Props & { businessId: string; scope: string }) {
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
   const [sources, setSources] = useState<Source[]>([])
@@ -312,6 +312,12 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     return result.dataSourceId
   }
   async function startSync(dataSourceId: string) {
+    if (deferCollection && active) {
+      setCompleted(old => [...old.filter(a => a.accountId !== active.accountId), { ...active, dataSourceId, partial: false, processedCount: 0 }])
+      setPending(null); setVerified(false); setSourceId(null); setJobId(null); setExplicitSourceId(null)
+      keys.current = newReceipts()
+      return
+    }
     keys.current.syncType ??= existing?.collectedTo ? 'INCREMENTAL' : 'INITIAL'
     const result = acceptanceSchema.parse(await post('/sync-jobs', { syncType: keys.current.syncType, dataSourceIds: [dataSourceId] }, 'sync'))
     if (alive.current) setJobId(result.jobId)
@@ -354,6 +360,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
    * `run` 은 중복 실행을 막으므로 그 안에서 또 `run` 을 부르면 조용히 무시된다.
    */
   async function resumeExisting(source: Source) {
+    if (deferCollection) { await startSync(source.dataSourceId); return }
     const detail = sourceSchema.extend({ recentSyncJobs: z.array(z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.string() })) }).parse(await apiFetch(`${root}/data-sources/${source.dataSourceId}`))
     if (detail.dataSourceId !== source.dataSourceId) throw new Error('Unexpected source')
     if (!alive.current) return
@@ -495,7 +502,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       연결을 새로 만들지 수집만 이을지는 verify 가 정한다 — 사용자가 고를 일이 아니다.
     */}
     {!pending && !sourceId && !jobId && !allDone && canResume && !reverify
-      ? <button className={styles.primary} disabled={busy} onClick={resume}>등록된 계좌 수집 상태 확인</button> : null}
+      ? <button className={styles.primary} disabled={busy} onClick={resume}>{deferCollection ? '등록된 계좌 연결 확인' : '등록된 계좌 수집 상태 확인'}</button> : null}
     {!pending && !sourceId && !jobId && !allDone && (!canResume || reverify) ? (
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
     ) : null}
@@ -537,8 +544,9 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     {partialNotice ? completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>) : null}
     {partialNotice ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
     {waiting || collectingCards ? <Waiting
-      label={collectingCards ? '카드 거래를 가져오고 있어요' : collecting ? '계좌 거래를 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
-      phase={collectingCards ? 'card' : collecting ? 'sync' : 'account'}
+      label={collectingCards ? (deferCollection ? '카드 연결을 확인하고 있어요' : '카드 거래를 가져오고 있어요') : collecting ? '계좌 거래를 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
+      phase={deferCollection ? undefined : collectingCards ? 'card' : collecting ? 'sync' : 'account'}
+      tips={deferCollection ? ['계좌와 카드의 연결을 확인하고 있어요.', '거래 수집과 AI 분류는 마지막 분석하기에서 시작해요.'] : undefined}
       onLeave={!collectingCards && slow && collecting ? handOff : undefined} /> : null}
   </div>
 }
