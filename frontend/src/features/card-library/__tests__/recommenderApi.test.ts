@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createCard10Recommender } from '../api'
+import { createCard10Classifier, createCard10Recommender } from '../api'
 
 /**
  * CARD-10 추천 어댑터의 HTTP 경계.
@@ -46,6 +46,32 @@ afterEach(() => {
 })
 
 describe('서버가 준 것을 버리지 않는다', () => {
+  it('승인된 suggestions에서 직접 카드의 효과 유형을 분류한다', async () => {
+    const body = {
+      ...suggestionBody,
+      suggestions: [{ ...suggestionBody.suggestions[0], effectType: 'ONE_TIME_EXPENSE' }],
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+    const result = await createCard10Classifier(context)({
+      title: '커피머신 교체',
+      signal: new AbortController().signal,
+    })
+
+    expect(result).toMatchObject({ category: 'FACILITY', effectType: 'ONE_TIME_EXPENSE' })
+  })
+
+  it('수치 비율 제안은 금액 적용 방식으로 오인하지 않는다', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(suggestionBody)))
+
+    const result = await createCard10Classifier(context)({
+      title: '광고 집행',
+      signal: new AbortController().signal,
+    })
+
+    expect(result).toMatchObject({ category: 'MARKETING', effectType: 'RECURRING_EXPENSE' })
+  })
+
   it('출처를 그대로 옮긴다 — 화면이 매장 근거와 일반 가설을 구분한다 (BR-042)', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(suggestionBody)))
 

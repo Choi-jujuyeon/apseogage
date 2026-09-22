@@ -24,3 +24,6 @@
 
 ## 커밋·푸시 인계
 사용자 승인으로 구현과 검증 문서를 함께 발행한다. 커밋 직전 관련 3개 파일 23개 테스트 재실행 통과. 원격 fetch 성공, Develop 77402c4d 대비 0 ahead/12 behind. LiveScenarioEditor 및 twin 테스트 경로가 겹쳐 자동 병합하지 않았다. 병합 전 최신 Develop 통합·재검증 필요. 배포·원격 CI 미확인.
+
+## Develop 충돌 해결
+사용자 승인으로 origin/Develop 77402c4d를 병합했다. LiveScenarioEditor.test.tsx의 두 충돌에서 최신 카드 생성→분류→저장 흐름과 추천 응답 fixture를 반영하고, 요청된 사용법/새 계획 버튼 제거 및 입력 보존 테스트를 유지했다. 자동 병합된 편집기·진단 타입 변경도 확인했다. 관련 38개 테스트 파일/370개 테스트, tsc -b, Vite build, diff check 통과. 서버 코드는 Develop에서 그대로 병합했으며 서버 테스트와 원격 CI는 이번에 실행하지 않았다.

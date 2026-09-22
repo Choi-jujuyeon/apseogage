@@ -364,15 +364,16 @@ class SyncJobWorkerTest {
 		assertThat(jdbc.queryForList("SELECT flow_status FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS)).containsOnly("OBSERVED");
 		/*
-		  FR-NORM-009 는 "분류하지 **못한** 거래를 미분류로 보존" 이지 "변환이 분류하지 않는다" 가
-		  아니다. 최초 동기화가 규칙으로 먼저 분류하는 것은 의도된 동작이다
-		  (docs/specs/2026-09-21-initial-bulk-classification.md). 지켜야 할 보증은
-		  "규칙이 닿지 않은 것을 임의로 채우지 않는다" 이므로 그쪽을 고정한다.
+		  수집은 정규화까지만 한다. 규칙·AI 분류와 반복 후보 탐지는 사용자가 분석하기를 눌렀을 때
+		  TWIN_BUILD 에서 실행한다 (FR-NORM.md "2026-09-22 사용자 승인 — 수집과 분석 단계 분리",
+		  e5ddaed9). 그래서 수집 직후의 이벤트는 전부 미분류여야 하고, 여기서 MERCHANT_RULE 이
+		  나오면 수집이 다시 분류를 시작했다는 뜻이다. FR-NORM-009 의 보증 "규칙이 닿지 않은 것을
+		  임의로 채우지 않는다" 는 아래 category = UNKNOWN 단언이 지킨다.
 		*/
 		assertThat(jdbc.queryForList("SELECT classification_source FROM financial.cash_flow_event"
 				+ " WHERE business_id = ?", String.class, BUSINESS))
-				.as("규칙이 닿지 않은 거래는 미분류로 남는다 (FR-NORM-009)")
-				.containsOnly("UNCLASSIFIED", "MERCHANT_RULE").contains("UNCLASSIFIED");
+				.as("수집은 분류하지 않는다 — 분류는 분석 요청(TWIN_BUILD)에서만 (FR-NORM-009)")
+				.containsOnly("UNCLASSIFIED");
 		assertThat(jdbc.queryForList("SELECT category FROM financial.cash_flow_event"
 				+ " WHERE business_id = ? AND classification_source = 'UNCLASSIFIED'", String.class, BUSINESS))
 				.as("미분류를 임의 분류로 채우지 않는다 (FR-NORM-009)").containsOnly("UNKNOWN");
