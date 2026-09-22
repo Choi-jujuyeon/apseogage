@@ -1305,7 +1305,7 @@ describe('낡은 Twin 버전 복구', () => {
     clearVersionCursor(scope)
     mount(<TwinReport />)
 
-    await screen.findByRole('button', { name: '가정 확인·수정' })
+    await screen.findByText('가게 분석 결과')
     expect(screen.queryByText(/기준으로 보고 있어요/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '최신 기준으로 보기' })).not.toBeInTheDocument()
   })
@@ -1323,11 +1323,11 @@ describe('낡은 Twin 버전 복구', () => {
   it('저장이 VERSION_CONFLICT 면 고정을 놓고 최신 기준으로 다시 불러온다', async () => {
     pinTo(18)
     conflict('VERSION_CONFLICT')
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('최신 기준으로 다시 불러왔어요')
     expect(versionCursor(scope)).toBeUndefined()
@@ -1338,11 +1338,11 @@ describe('낡은 Twin 버전 복구', () => {
   it('VERSION_CONFLICT 뒤에 저장을 자동으로 다시 보내지 않는다', async () => {
     pinTo(18)
     conflict('VERSION_CONFLICT')
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
     await within(dialog).findByRole('alert')
     await waitFor(() => expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(true))
 
@@ -1352,14 +1352,14 @@ describe('낡은 Twin 버전 복구', () => {
   it('VERSION_CONFLICT 뒤에도 입력값이 남아 있다', async () => {
     pinTo(18)
     conflict('VERSION_CONFLICT')
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     const dialog = await openDialog()
     fireEvent.click(within(dialog).getByRole('button', { name: '운영 비용 추가' }))
     const amount = within(dialog).getByLabelText('월 고정 금액')
     fireEvent.change(amount, { target: { value: '2000' } })
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
     await within(dialog).findByRole('alert')
 
     expect(amount).toHaveValue('2000')

@@ -17,6 +17,7 @@ import { SimulationGuide } from '@/features/simulation-guide/SimulationGuide'
 import { useQuery } from '@tanstack/react-query'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
+import { createCard10Classifier } from '@/features/card-library'
 import type { TwinScope } from '@/features/twin/model'
 import { useLiveScenario } from './useLiveScenario'
 import type { customCardInput } from './customCardInput'
@@ -310,6 +311,8 @@ function ScopedEditor({
         onCreateCustom={createCustom}
         existingCards={doc.cards}
         saving={state.busy}
+        recommendationContext={{ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion }}
+        classifier={createCard10Classifier({ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion })}
         picked={picked}
         amounts={amounts}
         onDraftChange={(p: string[], a: Record<string, number>) =>
