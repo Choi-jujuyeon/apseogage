@@ -5,7 +5,6 @@ import { useSession } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { transactionReviewApi } from './api'
 import { ClassifyDialog } from './ClassifyDialog'
-import { PlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
 import { categoryLabels } from './model'
 import type { ClassificationRule, ListFilters, Scope, Transaction } from './model'
 import './transaction-review.css'
@@ -176,7 +175,6 @@ function ScopedTransactionReview({
   const [refresh, setRefresh] = useState(0)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [readbackError, setReadbackError] = useState<string | null>(null)
-  const [showPlanned, setShowPlanned] = useState(false)
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const scopeKey = scope ? `${scope.contextKey}:${scope.businessId}:${scope.storeId}` : null
   const viewActive = useRef(true)
@@ -195,16 +193,6 @@ function ScopedTransactionReview({
   })
   const reload = () => setRefresh((n) => n + 1)
   const open = (row: Transaction) => setSelected({ row, scopeKey: scopeKey as string })
-  if (scope && showPlanned)
-    return (
-      <PlannedCashFlows
-        scope={scope}
-        onBack={() => {
-          reload()
-          setShowPlanned(false)
-        }}
-      />
-    )
   const rows = list.data?.content ?? []
   /* 미분류는 위 블록에서만 다룬다 — 아래 두 칸에 또 나오면 같은 거래가 두 번 보인다. */
   const unclassified = rows.filter((row) => row.category === 'UNKNOWN')
@@ -221,11 +209,6 @@ function ScopedTransactionReview({
           <button type="button" className="tr-btn" onClick={onBack}>
             ‹ 뒤로가기
           </button>
-          {scope && (
-            <button type="button" className="tr-btn" onClick={() => setShowPlanned(true)}>
-              예정 수입·지출 관리
-            </button>
-          )}
           {onDashboard && (
             <button type="button" className="tr-btn tr-btn-primary" onClick={onDashboard}>
               대시보드로 가기 ›
@@ -586,7 +569,7 @@ function Rules({
   return (
     <section className="tr-rules">
       <div className="tr-rules-head">
-        <h3>분류 규칙</h3>
+        <h3>반복 지출</h3>
         {onRecurring && (
           <button type="button" className="tr-btn tr-btn-primary" onClick={onRecurring}>
             반복 후보 확인하기 ›
@@ -629,7 +612,7 @@ function Rules({
         </div>
       ))}
       {rules.data && rules.data.content.length === 0 && (
-        <p className="tr-empty">아직 만들어진 분류 규칙이 없습니다.</p>
+        <p className="tr-empty">아직 만들어진 항목이 없습니다.</p>
       )}
       {rules.data && totalPages > 1 && (
         <div className="tr-pages">
