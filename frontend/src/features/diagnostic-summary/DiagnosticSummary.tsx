@@ -4,12 +4,18 @@ import { displayTime, loadDiagnosticSummary, metricValue } from './api'
 import { useReadScope } from './scope'
 
 /** The final prototype's existing one-line diagnosis block; no chart data comes from this API. */
-export function DiagnosticSummary({ previewCharts = true }: { previewCharts?: boolean }) {
+export function DiagnosticSummary({
+  previewCharts = true,
+  month,
+}: {
+  previewCharts?: boolean
+  month?: string
+}) {
   const context = useReadScope()
   const scope = context.scope
   const query = useQuery({
-    queryKey: ['diagnostic-summary', ...context.key],
-    queryFn: ({ signal }) => loadDiagnosticSummary(scope!, signal),
+    queryKey: ['diagnostic-summary', ...context.key, month ?? 'current'],
+    queryFn: ({ signal }) => loadDiagnosticSummary(scope!, signal, month),
     enabled: !!scope,
     retry: false,
     refetchOnWindowFocus: false,

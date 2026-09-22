@@ -23,7 +23,7 @@ it('/#dash-plan은 현재 적용 결과가 없을 때 예시 계획으로 대체
   expect(screen.getByText('로그인한 뒤 확인해 주세요.')).toBeInTheDocument()
   expect(screen.queryByLabelText('맞춤 계획 일정')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '계획 수정하기' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '다른 계획 만들기' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '다른 계획 만들기' })).toBeEnabled()
   expect(screen.queryByRole('img', { name: /비교 보기/ })).not.toBeInTheDocument()
 })
 

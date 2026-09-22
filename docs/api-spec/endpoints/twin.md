@@ -1198,14 +1198,16 @@ TWIN 기본 예상/조회 응답의 `costComponents`와 월별 운영비 집계�
   "summary": {"cashIn": 3000, "cashOut": 1000, "netCashFlow": 2000, "transactionCount": 2},
   "page": 1, "size": 20, "totalElements": 2, "totalPages": 1,
   "items": [
-    {"id": "cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG", "date": "2026-09-15", "direction": "IN", "amount": 3000, "category": "OTHER", "displayName": "김○○"},
+    {"id": "cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG", "date": "2026-09-15", "direction": "IN", "amount": 3000, "category": "OTHER", "displayName": "김철수"},
     {"id": null, "date": "2026-09-14", "direction": "OUT", "amount": 1000, "category": "RENT", "displayName": null}
   ]
 }
 ```
 
 summary는 선택 월 전체이고 방향 필터는 `totalElements`와 `items`에만 적용된다. `id`와
-`displayName`은 새 버전에서 캡처한 공개 ID/마스킹 이름이며 구버전 또는 원천 누락은 `null`이다.
+`displayName`은 새 버전에서 캡처한 공개 ID/원래 거래처명이다. 본인 사업장 권한 검증 후 제공한다.
+이전에 마스킹한 이름은 그대로 보존하고, 구버전의 필드 누락 또는 원천 누락은 `null`이다.
+기존 분석에 없는 원명을 현재 원장으로 대체하지 않으며 원명 표시는 새 분석부터 적용한다.
 현재 TX-01을 다시 조회하여 과거 거래·표시명을 보충하거나 내부 PK를 노출하지 않는다.
 `INCOMPLETE`와 0건은 해당 월 자료가 완전하다는 보증이 아니다. 읽기 전용 근거 화면에서
 분류 수정·현재 거래 링크를 제공하지 않는다. 합계·원천 cutoff·정렬은 [FIN-I29](../internal/twin-public.md#fin-i29-동결-월별-상세-2026-09-17-구현-팀-review-유지)를 따른다.

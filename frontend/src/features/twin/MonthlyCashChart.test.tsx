@@ -3,6 +3,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { MonthlyCashChart } from './MonthlyCashChart'
 
 afterEach(cleanup)
+it('floors ten-thousand-won labels without rounding up', () => {
+  render(<MonthlyCashChart months={[{ month: '2026-09', cashIn: 21338999 }]} onSelect={() => {}} />)
+  expect(screen.getByText('2,133')).toBeVisible()
+  expect(screen.getByText('평균 2,133')).toBeVisible()
+  expect(screen.queryByText('2,133.9')).not.toBeInTheDocument()
+})
 it('shows observed extrema and average and opens the selected month', () => {
   const select = vi.fn()
   render(

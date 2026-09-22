@@ -42,7 +42,7 @@ class TwinMonthDetailTest {
     @LocalServerPort int port;
     private static final ZoneId KST=ZoneId.of("Asia/Seoul");
 
-    @Test void frozenAmountsIdentityAndMaskedNameSurviveSourceMutationAndPaging() {
+    @Test void frozenAmountsIdentityAndOriginalNameSurviveSourceMutationAndPaging() {
         long business=Math.abs(UUID.randomUUID().getMostSignificantBits()%1_000_000_000)+10_000;
         long store=business+1;
         Instant at=clock.instant().minusSeconds(3600);
@@ -70,8 +70,8 @@ class TwinMonthDetailTest {
         var second=details.detail(ctx,version.versionNo(),month.toString(),"ALL",2,1);
         assertThat(second.summary()).isEqualTo(all.summary());
         assertThat(List.of(all.items().getFirst().id(),second.items().getFirst().id())).containsExactly(in,out);
-        assertThat(all.items().getFirst().displayName()).isEqualTo("김○○");
-        assertThat(second.items().getFirst().displayName()).isEqualTo("임○○");
+        assertThat(all.items().getFirst().displayName()).isEqualTo("김철수");
+        assertThat(second.items().getFirst().displayName()).isEqualTo("임대인");
         assertThat(second.items().getFirst().category()).isEqualTo("RENT");
         assertThat(details.detail(ctx,version.versionNo(),month.toString(),"ALL",1,1).items()).isEqualTo(all.items());
         var filtered=details.detail(ctx,version.versionNo(),month.toString(),"OUT",1,20);
@@ -79,6 +79,20 @@ class TwinMonthDetailTest {
         assertThat(filtered.summary()).isEqualTo(all.summary());
         event(business,store,"OUT",10000,"신규",occurred,"OTHER",true);
         assertThat(details.detail(ctx,version.versionNo(),month.toString(),"ALL",1,20).summary()).isEqualTo(all.summary());
+    }
+
+    @Test void previouslyMaskedSnapshotIsNotReconstructedFromCurrentSource() {
+        long business=Math.abs(UUID.randomUUID().getMostSignificantBits()%1_000_000_000)+70_000;
+        long store=business+1;
+        YearMonth month=YearMonth.from(clock.instant().atZone(KST));
+        event(business,store,"IN",100,"홍길동",month.atDay(1).atStartOfDay(KST).toInstant(),"OTHER",true);
+        var version=writer.create(new TwinScope(business,store),"INITIAL_SYNC");
+        jdbc.update("UPDATE financial.financial_twin_cash_flow SET display_name='홍○○' WHERE twin_version_id=?",version.twinVersionId());
+        jdbc.update("UPDATE financial.cash_flow_event SET counterparty_name='현재 다른 이름' WHERE business_id=?",business);
+        var detail=details.detail(new InternalContext(7,business,store,"gateway-api"),version.versionNo(),month.toString(),"ALL",1,20);
+        assertThat(detail.items().getFirst().displayName()).isEqualTo("홍○○");
+        assertThatThrownBy(()->details.detail(new InternalContext(7,business+1,store,"gateway-api"),version.versionNo(),month.toString(),"ALL",1,20))
+            .isInstanceOf(BusinessException.class);
     }
 
     @Test void oldIdentityUnknownAndInvalidScopeOrParametersFailClosed() {
@@ -172,7 +186,7 @@ class TwinMonthDetailTest {
         assertThat(id).startsWith("cfe_");
     }
 
-    @Test void captureMasksAcrossBoundedBatchBoundaryAndPreservesAbsentNames() {
+    @Test void captureOriginalNamesAcrossBoundedBatchBoundaryAndPreservesAbsentNames() {
         long business=Math.abs(UUID.randomUUID().getMostSignificantBits()%1_000_000_000)+60_000;
         long store=business+1;
         YearMonth month=YearMonth.from(clock.instant().atZone(KST));
@@ -189,12 +203,12 @@ class TwinMonthDetailTest {
             .containsExactly(TwinRepository.DISPLAY_BATCH_SIZE,2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=?",Integer.class,version.twinVersionId()))
             .isEqualTo(named+2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=? AND display_name='김○○'",Integer.class,version.twinVersionId()))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=? AND display_name='김철수'",Integer.class,version.twinVersionId()))
             .isEqualTo(named);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=? AND display_name IS NULL",Integer.class,version.twinVersionId()))
             .isEqualTo(2);
         jdbc.update("UPDATE financial.cash_flow_event SET counterparty_name='변경됨' WHERE business_id=?",business);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=? AND display_name='김○○'",Integer.class,version.twinVersionId()))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_cash_flow WHERE twin_version_id=? AND display_name='김철수'",Integer.class,version.twinVersionId()))
             .isEqualTo(named);
     }
 

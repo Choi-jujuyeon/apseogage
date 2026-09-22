@@ -2930,3 +2930,7 @@ CREATE TABLE financial.data_source_request_receipt (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (business_id, operation, idempotency_key)
 );
+
+-- Financial V35: owner display policy; historical snapshots are unchanged.
+COMMENT ON COLUMN financial.financial_twin_cash_flow.display_name IS
+  'Counterparty name frozen at capture for authorized owner month detail; historical masked or absent values are preserved';

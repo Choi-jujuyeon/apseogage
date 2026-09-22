@@ -118,6 +118,7 @@ it('gets a real scoped basis then posts through the authenticated public client 
   const { fetcher } = setup()
   await ask()
   expect(await screen.findByText(answer.answer)).toBeInTheDocument()
+  expect(screen.queryByText(/근거: 내 가게 데이터/)).not.toBeInTheDocument()
   expect(screen.getByText(context.retentionNotice)).toBeInTheDocument()
   expect(screen.getByText('1,234,567원')).toBeInTheDocument()
   expect(screen.getByText(answer.limitations[0]!)).toBeInTheDocument()
@@ -169,11 +170,16 @@ it('keeps send disabled on missing Twin and retries context without manufacturin
       { status: ready ? 200 : 409 },
     ),
   )
-  expect(await screen.findByRole('alert')).toHaveTextContent(/확정/)
+  await screen.findByRole('button', { name: '가게 자료 다시 확인' })
+  expect(screen.queryByText(/확정된 가게 데이터/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/근거: 내 가게 데이터/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '물어보기' })).toBeDisabled()
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '순현금흐름을 알려줘' } })
   ready = true
-  fireEvent.click(screen.getByRole('button', { name: '질의 범위 다시 확인' }))
+  fireEvent.click(screen.getByRole('button', { name: '가게 자료 다시 확인' }))
   await screen.findByText(context.suggestedQuestions[0]!)
+  expect(screen.getByRole('button', { name: '물어보기' })).toBeEnabled()
+  expect(screen.getByRole('textbox')).toHaveValue('순현금흐름을 알려줘')
   expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
 })
 
@@ -360,7 +366,8 @@ it('does not submit during Korean IME composition', async () => {
 
 it('never invents a store id when the selected business has no primary store', async () => {
   const { fetcher } = setup(undefined, false)
-  expect(await screen.findByRole('alert')).toHaveTextContent('대표 매장이 없습니다')
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveAttribute('title',
+    '선택한 가게에 등록된 대표 매장이 없습니다.'))
   expect(screen.getByRole('button', { name: '물어보기' })).toBeDisabled()
   expect(fetcher.mock.calls.every(([path]) => String(path) === '/api/v1/businesses')).toBe(true)
 })
@@ -368,7 +375,7 @@ it('never invents a store id when the selected business has no primary store', a
 it('does not call protected APIs without an authenticated session', () => {
   useSession.getState().clear()
   const { fetcher } = setup()
-  expect(screen.getByRole('alert')).toHaveTextContent('로그인')
+  expect(screen.getByRole('textbox')).toHaveAttribute('title', '로그인한 뒤 질문할 수 있습니다.')
   expect(fetcher).not.toHaveBeenCalled()
 })
 

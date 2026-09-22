@@ -84,8 +84,13 @@ public class RestTwinBasisClient implements TwinBasisPort {
 		}
 
 		if (body == null) {
-			// 404 였다. versionId 없이 한 번 더 묻지 않는다 — 그러면 왕복이 둘이 되고,
-			// 경로/헤더 불일치(진짜 오류)와 구분되지 않는다.
+			// 선택한 계획의 과거 PK 가 없다고 최신 Twin 까지 없는 것은 아니다.
+			// 같은 사업장·매장 헤더로 최신 기준만 한 번 확인한다. 범위 불일치나
+			// 실제 Twin 부재는 두 번째 조회에서도 실패하므로 격리를 우회하지 않는다.
+			if (baseTwinVersionId != null) {
+				Basis latest = fetch(userId, businessId, storeId, null);
+				return new Basis(latest.twinVersion(), latest.asOf(), null);
+			}
 			throw new TwinNotReadyException("Twin 기준을 확인할 수 없다");
 		}
 		if (body.latest() == null) {

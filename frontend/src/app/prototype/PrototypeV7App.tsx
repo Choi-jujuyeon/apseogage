@@ -98,7 +98,10 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       setDraftDialog(null);
       onGo('sim-pick');
     };
-    const requestNew = () => { if (canCreate) draft.revision ? setDraftDialog('new') : startNew(); };
+    const requestNew = () => {
+      if (editorLive || !canCreate) { onGo('sim-intro'); return; }
+      draft.revision ? setDraftDialog('new') : startNew();
+    };
     /* FE-001-2 — 소셜 로그인이 실패해 되돌아온 사유. 로그인·회원가입 화면이 그대로 보여준다 */
     const [socialNotice, setSocialNotice] = React.useState(null);
     const [connectionDraft, setConnectionDraft] = React.useState(null);
@@ -202,7 +205,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'dash-plan': {
-        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={readiness.simulationReady} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={true} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.
@@ -261,7 +264,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
               하고 싶은 일을 카드로 골라 시뮬레이션을 한 번 돌리면, 앞으로 1년이 어떻게 흘러가는지 여기서 분석해드려요.
             </span>
             <span style={{ paddingTop: 6 }}>
-              <DS.Button variant="primary" size="lg" trailing="›" disabled={!canCreate} title={!canCreate ? '현금 예상에 필요한 자료가 부족해요.' : undefined} onClick={() => setView('sim-intro')}>시뮬레이션 돌려보기</DS.Button>
+              <DS.Button variant="primary" size="lg" trailing="›" onClick={() => setView('sim-intro')}>시뮬레이션 돌려보기</DS.Button>
             </span>
           </div>
         )
@@ -276,7 +279,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         )
       },
       saved: {
-        render: () => <><PrototypeHistory live={live} onNew={canCreate ? requestNew : undefined} />{live && readiness.data && !readiness.error && !readiness.loading && !canCreate && <p>새 시뮬레이션에 필요한 비용·현금 자료가 부족해요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
+        render: () => <><PrototypeHistory live={live} onNew={requestNew} />{live && readiness.data && !readiness.error && !readiness.loading && !canCreate && <p>새 시뮬레이션 만들기에서 필요한 가정을 확인할 수 있어요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />

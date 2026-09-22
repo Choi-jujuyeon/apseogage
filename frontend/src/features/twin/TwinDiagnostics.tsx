@@ -1,16 +1,21 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { money, monthLabel, type Baseline } from './model'
 import { useTwin } from './useTwin'
-import {
-  RevenueForecast,
-  TwinNotice,
-  TwinSection,
-  TwinMoreLink,
-  TwinCalculationState,
-} from './TwinReport'
+import { TwinNotice, TwinSection, TwinMoreLink } from './TwinReport'
+import { DiagnosticSummary } from '@/features/diagnostic-summary/DiagnosticSummary'
 import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
 import { MonthlyCashChart } from './MonthlyCashChart'
+
+function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
+  if (state.error)
+    return (
+      <button className={styles.retry} onClick={state.refresh}>
+        분석 다시 확인
+      </button>
+    )
+  return <TwinNotice state={state} />
+}
 
 function DailyForecast({ baseline }: { baseline: Baseline }) {
   const rows = baseline.daily!
@@ -125,44 +130,39 @@ function CashRow({ rows }: { rows: [string, number | string | null | undefined, 
     </div>
   )
 }
-export function TwinDiagnosticSummary({
-  onFlow,
-  summary,
-}: {
-  onFlow: (month?: string) => void
-  summary?: ReactNode
-}) {
+export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => void }) {
   const state = useTwin()
   const { twin } = state.data ?? {}
   const d = twin?.diagnostic
   const months = d?.analyzedMonths ?? []
+  const total = (key: 'cashIn' | 'cashOut' | 'netCashFlow') =>
+    months.length && months.every((month) => month[key] != null)
+      ? months.reduce((sum, month) => sum + month[key]!, 0)
+      : null
+  if (!state.data || state.error) return <DiagnosticReadState state={state} />
   return (
     <>
-      {summary ?? (
-        <div className={styles.insight}>
-          <p className={styles.note}>
-            {d?.analysisStart?.slice(0, 10) ?? '기간 확인 전'} ~{' '}
-            {d?.analysisEnd?.slice(0, 10) ?? '확인 전'} 분석 요약
-          </p>
-          <h2>확인된 돈의 흐름을 살펴보세요.</h2>
-          <p className={styles.note}>
-            관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요. 계산 가능 여부와 관측 품질을 함께
-            확인해 주세요.
-          </p>
-        </div>
-      )}
-      <TwinNotice state={state} />
-      <TwinCalculationState state={state} />
+      <div className={styles.insight}>
+        <p className={styles.note}>
+          {d?.analysisStart?.slice(0, 10) ?? '기간 확인 전'} ~{' '}
+          {d?.analysisEnd?.slice(0, 10) ?? '확인 전'} 분석 요약
+        </p>
+        <h2>최근 1년 현금흐름 요약</h2>
+        <p className={styles.note}>
+          관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요. 계산 가능 여부와 관측 품질을 함께
+          확인해 주세요.
+        </p>
+      </div>
       <TwinSection
-        title={`${twin?.baseDate?.slice(0, 7) ?? '기준월'} 1일부터 분석 시점까지 관측된 돈`}
+        title="분석 기간에 오간 돈"
         note={`분석 기간 ${d?.analysisStart?.slice(0, 10) ?? '확인 전'} ~ ${d?.analysisEnd?.slice(0, 10) ?? '확인 전'} · 관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요.`}
         right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}
       >
         <CashRow
           rows={[
-            ['들어온 돈', d?.actualCashIn, '기준월 관측 누적'],
-            ['나간 돈', d?.actualCashOut, '기준월 관측 누적'],
-            ['남은 돈', d?.actualNetCashFlow, '기준월 관측 순현금흐름'],
+            ['들어온 돈', total('cashIn'), '분석 기간 관측 합계'],
+            ['나간 돈', total('cashOut'), '분석 기간 관측 합계'],
+            ['남은 돈', total('netCashFlow'), '분석 기간 관측 순현금흐름'],
             ['확인된 잔액', d?.currentCashBalance, '분석 시점 계좌 관측 · 가용 현금과 달라요'],
           ]}
         />
@@ -198,13 +198,14 @@ export function TwinDiagnosticFlow({
   const months = d?.analyzedMonths ?? []
   const month = months.find((m) => m.month === selected) ?? months.at(-1)
   const daily = state.data?.baseline.daily
+  if (!state.data || state.error) return <DiagnosticReadState state={state} />
   return (
     <>
+      {month?.month && <DiagnosticSummary previewCharts={false} month={month.month} />}
       <TwinSection
         title="달마다 오간 돈 · 관측 자료"
         note="선택한 달에 확인된 계좌 거래를 보여드려요. 전체 가게 거래와는 범위가 다를 수 있어요."
       >
-        <TwinNotice state={state} />
         <div className={styles.months}>
           {months.map((m) => (
             <button
@@ -305,8 +306,6 @@ export function TwinDiagnosticFlow({
           </p>
         </div>
       </TwinSection>
-      <RevenueForecast state={state} />
-      <TwinCalculationState state={state} />
     </>
   )
 }

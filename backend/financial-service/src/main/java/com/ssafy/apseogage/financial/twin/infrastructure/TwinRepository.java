@@ -2,7 +2,6 @@ package com.ssafy.apseogage.financial.twin.infrastructure;
 
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter.CreatedVersion;
-import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.datasource.domain.ConfidenceLevel;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -292,7 +291,7 @@ public class TwinRepository {
 				.param("now", asOf.atOffset(ZoneOffset.UTC))
 				.update();
 		// Keyset chunks bound memory; JDBC batches bound update roundtrips. The writer's transaction
-		// and REPEATABLE_READ source snapshot still own both copy and masking atomically.
+		// and REPEATABLE_READ source snapshot still own both copy and owner-visible names atomically.
 		long afterId=0;
 		while(true) {
 			var names=jdbcClient.sql("""
@@ -304,23 +303,26 @@ public class TwinRepository {
 					 ORDER BY cf.twin_cash_flow_id
 					 LIMIT :batchSize
 					""").param("version",twinVersionId).param("afterId",afterId).param("batchSize",DISPLAY_BATCH_SIZE)
-				.query((rs,n)->new FrozenDisplay(rs.getLong(1),MaskingRules.personName(rs.getString(2)))).list();
+				.query((rs,n)->new FrozenDisplay(rs.getLong(1),displayName(rs.getString(2)))).list();
 			if(names.isEmpty())break;
 			afterId=names.getLast().id();
-			var masked=names.stream().filter(n->n.masked()!=null).toList();
-			if(!masked.isEmpty())jdbcTemplate.batchUpdate("""
+			var present=names.stream().filter(n->n.name()!=null).toList();
+			if(!present.isEmpty())jdbcTemplate.batchUpdate("""
 					UPDATE financial.financial_twin_cash_flow SET display_name=? WHERE twin_cash_flow_id=?
 					""",new BatchPreparedStatementSetter() {
 					@Override public void setValues(PreparedStatement ps,int index) throws SQLException {
-						ps.setString(1,masked.get(index).masked());ps.setLong(2,masked.get(index).id());
+						ps.setString(1,present.get(index).name());ps.setLong(2,present.get(index).id());
 					}
-					@Override public int getBatchSize(){return masked.size();}
+					@Override public int getBatchSize(){return present.size();}
 				});
 			if(names.size()<DISPLAY_BATCH_SIZE)break;
 		}
 		return copied;
 	}
-	private record FrozenDisplay(long id,String masked) {}
+	private record FrozenDisplay(long id,String name) {}
+	private static String displayName(String name) {
+		return name == null || name.isBlank() ? null : name;
+	}
 
 	/** 확정 반복비의 계산값을 버전 안에 복사한다. 이후 원본을 다시 읽지 않는다. */
 	public int copyRecurringPatterns(long twinVersionId, TwinScope scope, Instant asOf) {
