@@ -100,9 +100,49 @@ class FinancialAccountOwnershipPropagationTest {
         assertThat(promote(BUSINESS, source, TOKEN, "SSAFY_FINANCE")).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"2.0.0", "2.1.20260922"})
+    void explicitlyConnectedSeedAccountUsesConsumedProofWithoutProviderBinding(String version) {
+        seedProof();
+        source("seed_version='" + version + "'");
+        assertThat(promote(BUSINESS, source, TOKEN, "MOCK")).isEqualTo(1);
+        assertThat(promote(BUSINESS, source, TOKEN, "MOCK")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "unconsumed", "unverified", "wrong-mode", "wrong-identity",
+            "wrong-bank", "wrong-provider", "disconnected", "real", "credential", "legacy"})
+    void seedListingAloneNeverActivatesAnAccount(String invalid) {
+        seedProof();
+        switch (invalid) {
+            case "missing" -> jdbc.update("DELETE FROM financial.account_verification WHERE business_id=?", BUSINESS);
+            case "unconsumed" -> proof("used_at=null");
+            case "unverified" -> proof("verification_status='PENDING', verified_at=null, used_at=null");
+            case "wrong-mode" -> proof("adapter_mode='REAL'");
+            case "wrong-identity" -> proof("account_identity_hash='not-selected'");
+            case "wrong-bank" -> proof("bank_code='088'");
+            case "wrong-provider" -> proof("provider='SSAFY_FINANCE'");
+            case "disconnected" -> source("connection_status='DISCONNECTED'");
+            case "real" -> source("is_mock=false");
+            case "credential" -> source("credential_ref='unexpected-binding'");
+            case "legacy" -> source("seed_version='1.0.0'");
+            default -> throw new AssertionError(invalid);
+        }
+        assertThat(promote(BUSINESS, source, TOKEN, "MOCK")).isZero();
+        assertUnverified();
+    }
+
+    private void seedProof() {
+        source("provider='MOCK',is_mock=true,credential_ref=null,seed_version='2.0.0'");
+        proof("provider='MOCK',adapter_mode='MOCK'");
+        jdbc.update("UPDATE financial.account_verification SET account_identity_hash=? WHERE business_id=?",
+                AccountIdentity.of(ProviderCode.MOCK, "004", TOKEN), BUSINESS);
+        jdbc.update("DELETE FROM financial.provider_business_identity WHERE business_id=?", BUSINESS);
+    }
+
     private int promote(long business, long dataSource, String token, String provider) {
         return transaction.execute(s -> repository.activateFromConsumedOwnership(business, dataSource, token,
-                "004", provider, identity(token), Instant.now()));
+                "004", provider, AccountIdentity.of(ProviderCode.valueOf(provider), "004", token), Instant.now()));
     }
     private static String identity(String token) { return AccountIdentity.of(ProviderCode.SSAFY_FINANCE, "004", token); }
     private void proof(String set) { jdbc.update("UPDATE financial.account_verification SET " + set + " WHERE business_id=?", BUSINESS); }

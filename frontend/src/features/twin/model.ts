@@ -9,7 +9,7 @@ export interface TwinScope {
 }
 export type DiagnosticCategory = { category: TransactionCategory; monthlyAverage: number; transactionCount: number }
 // Additive 481 response fields; absence remains compatible with older servers/snapshots.
-export type TwinDiagnostic = components['schemas']['TwinDiagnostic'] & {
+export type TwinDiagnostic = Omit<components['schemas']['TwinDiagnostic'], 'monthlyAverageNetCashFlow' | 'monthlyAverageCashOutByCategory'> & {
   monthlyAverageNetCashFlow?: number | null
   monthlyAverageCashOutByCategory?: DiagnosticCategory[] | null
 }

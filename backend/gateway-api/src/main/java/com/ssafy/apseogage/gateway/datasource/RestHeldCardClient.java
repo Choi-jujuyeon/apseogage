@@ -33,7 +33,12 @@ public class RestHeldCardClient {
             if(type==HeldCardResponses.Connection.class) {
                 if(!n.path("dataSourceId").asText().matches("ds_[A-Za-z0-9]{26}") || !"HELD_CARD".equals(n.path("type").asText()) || !"INITIAL_SYNC".equals(n.path("nextAction").asText())) throw unavailable();
             } else {
-                if(!"EDUCATIONAL_PROVIDER".equals(n.path("provenance").asText())) throw unavailable();
+                if("TEST_FIXTURE".equals(n.path("provenance").asText())) {
+                    if(!n.path("datasetVersion").isTextual() || n.path("datasetVersion").asText().isBlank()
+                        || !n.path("manifestHash").isTextual() || !n.path("manifestHash").asText().matches("[0-9a-f]{64}")) throw unavailable();
+                } else if(!"EDUCATIONAL_PROVIDER".equals(n.path("provenance").asText())
+                    || (!n.path("datasetVersion").isMissingNode() && !n.path("datasetVersion").isNull())
+                    || (!n.path("manifestHash").isMissingNode() && !n.path("manifestHash").isNull())) throw unavailable();
                 if(type==HeldCardResponses.Candidates.class) {
                     if(!n.path("cards").isArray()) throw unavailable();
                 } else if(!n.path("items").isArray() || !"UNKNOWN".equals(n.path("coverageStatus").asText()) || !n.path("analysisApplied").isBoolean() || n.path("analysisApplied").asBoolean()) throw unavailable();

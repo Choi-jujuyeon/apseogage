@@ -10,7 +10,8 @@ public final class HeldCardResponses {
     public record Candidate(String selectionToken,String expiresAt,String issuerName,String cardName,
         String numberMasked,int withdrawalWeekday,String connectedSourceId,String connectionStatus) {}
     @Schema(name = "HeldCardCandidates")
-    public record Candidates(List<Candidate> cards,String provenance) {}
+    public record Candidates(List<Candidate> cards,String provenance,
+        @Schema(nullable=true) String datasetVersion,@Schema(nullable=true) String manifestHash) {}
     @Schema(name = "HeldCardConnection")
     public record Connection(String dataSourceId,String type,String nextAction) {}
     @Schema(name = "HeldCardTransaction")
@@ -19,7 +20,9 @@ public final class HeldCardResponses {
     @Schema(name = "HeldCardBill")
     public record Bill(String month,int week,String billingDate,long totalAmount,String status,String paymentDate,String paymentTime) {}
     @Schema(name = "HeldCardTransactions")
-    public record Transactions(String dataSourceId,List<Transaction> items,int page,int size,long totalElements,String provenance,String coverageStatus,boolean analysisApplied) {}
+    public record Transactions(String dataSourceId,List<Transaction> items,int page,int size,long totalElements,String provenance,String coverageStatus,boolean analysisApplied,
+        @Schema(nullable=true) String datasetVersion,@Schema(nullable=true) String manifestHash) {}
     @Schema(name = "HeldCardBills")
-    public record Bills(String dataSourceId,List<Bill> items,int page,int size,long totalElements,String provenance,String coverageStatus,boolean analysisApplied) {}
+    public record Bills(String dataSourceId,List<Bill> items,int page,int size,long totalElements,String provenance,String coverageStatus,boolean analysisApplied,
+        @Schema(nullable=true) String datasetVersion,@Schema(nullable=true) String manifestHash) {}
 }

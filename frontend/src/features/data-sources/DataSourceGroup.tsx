@@ -121,13 +121,13 @@ function SourceDetail({
   return (
     <>
       {renderLine({ label: '수집 상세', note: evidence(query.data) })}
-      {(query.data.adapterMode !== 'REAL' ||
+      {((query.data.adapterMode !== 'REAL' && !(query.data.adapterMode === 'MOCK' && query.data.type === 'HELD_CARD')) ||
         !['BANK_ACCOUNT', 'HELD_CARD'].includes(query.data.type)) &&
         renderLine({
           label: '직접 수집 안내',
           note: '이 화면의 직접 수집은 실제 계좌·보유 카드만 지원해요. 파일은 연결 화면에서 다시 올려 주세요.',
         })}
-      {query.data.adapterMode === 'REAL' &&
+      {(query.data.adapterMode === 'REAL' || (query.data.adapterMode === 'MOCK' && query.data.type === 'HELD_CARD')) &&
         ['BANK_ACCOUNT', 'HELD_CARD'].includes(query.data.type) && (
           <>
             {query.data.status === 'DISCONNECTED' ||

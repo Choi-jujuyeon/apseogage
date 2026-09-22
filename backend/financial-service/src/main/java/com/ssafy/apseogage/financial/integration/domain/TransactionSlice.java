@@ -66,6 +66,11 @@ public final class TransactionSlice {
 		return new TransactionSlice(transactions, window, declaredCount, false);
 	}
 
+	/** Known available history is narrower than the request; never invent a missing-row count. */
+	public static TransactionSlice limitedHistory(List<NormalizedTransaction> transactions, CollectionWindow window) {
+		return new TransactionSlice(transactions, window, transactions.size(), false);
+	}
+
 	/**
 	 * 수집한 거래 목록.
 	 *

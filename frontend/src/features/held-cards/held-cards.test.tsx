@@ -1,12 +1,49 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { heldCardApi } from './api'
-import { act, render, screen } from '@testing-library/react'
+import { heldCardApi, seedPartialNotice } from './api'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSession } from '@/features/auth'
 import { DataSourceGroup } from '@/features/data-sources/DataSourceGroup'
 import { HeldCardHistory } from './HeldCardHistory'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('allows collected synthetic partial evidence to continue with a warning, never zero or failed work', () => {
+  expect(seedPartialNotice({ status: 'SUCCEEDED', partial: true, processedCount: 12 }, true)).toContain('일부 자료 12건')
+  expect(seedPartialNotice({ status: 'SUCCEEDED', partial: true, processedCount: 0 }, true)).toBeNull()
+  expect(seedPartialNotice({ status: 'FAILED', partial: true, processedCount: 12 }, true)).toBeNull()
+  expect(seedPartialNotice({ status: 'SUCCEEDED', partial: true, processedCount: 12 }, false)).toBeNull()
+})
+
+it('requires seed metadata but accepts real responses without nullable metadata', async () => {
+  const response = { cards: [], provenance: 'TEST_FIXTURE', datasetVersion: '2.0.0', manifestHash: 'a'.repeat(64) }
+  const fetcher = vi.fn(async () => Response.json(response))
+  vi.stubGlobal('fetch', fetcher)
+  expect((await heldCardApi.candidates('biz_seed', new AbortController().signal)).provenance).toBe('TEST_FIXTURE')
+  fetcher.mockImplementation(async () => Response.json({ cards: [], provenance: 'TEST_FIXTURE', datasetVersion: '2.0.0' }))
+  await expect(heldCardApi.candidates('biz_seed', new AbortController().signal)).rejects.toThrow()
+})
+
+it('shows synthetic origin and pages and filters stored two-year card history', async () => {
+  useSession.getState().signIn({ accessToken: 'seed-token', refreshToken: 'refresh', user: { userId: 'usr_seed', nickname: 'owner', email: null } }, false)
+  const calls: URL[] = []
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    const url = new URL(path, 'http://localhost')
+    calls.push(url)
+    const bills = url.pathname.endsWith('held-card-bills')
+    return Response.json({ dataSourceId: 'ds_seed', items: bills ? [] : [{ transactionId: 'tx_' + url.search, date: '2024-09-03', time: '10:30:00', merchantName: '합성 원두 도매', categoryName: '원두', amount: 220000, status: 'APPROVED', billed: true, paymentStatus: 'PAID' }], page: Number(url.searchParams.get('page') ?? 0), size: 20, totalElements: bills ? 0 : 41, provenance: 'TEST_FIXTURE', datasetVersion: '2.0.0', manifestHash: 'a'.repeat(64), coverageStatus: 'UNKNOWN', analysisApplied: false })
+  }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><HeldCardHistory businessId="biz_seed" sourceId="ds_seed" /></QueryClientProvider>)
+  expect(await screen.findByText(/테스트 자료 기반 · 버전 2.0.0/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '승인 내역 다음 페이지' }))
+  expect(await screen.findByText('승인 내역 2페이지')).toBeInTheDocument()
+  expect(calls.some(url => url.searchParams.get('page') === '1')).toBe(true)
+  fireEvent.change(screen.getByLabelText('카드 조회 월'), { target: { value: '2024-09' } })
+  expect(await screen.findByText('승인 내역 1페이지')).toBeInTheDocument()
+  expect(calls.some(url => url.pathname.endsWith('held-card-transactions') && url.searchParams.get('from') === '2024-09-01' && url.searchParams.get('to') === '2024-09-30')).toBe(true)
+  useSession.getState().clear()
+})
 
 it('reads real candidates without substituting preview cards on an empty response', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ cards: [], provenance: 'EDUCATIONAL_PROVIDER' }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
